@@ -1,15 +1,17 @@
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import type { CallOptions } from '@connectrpc/connect';
-import { AgentState } from '@lgtm/api/agents';
+import { AgentState, type PermissionLevel } from '@lgtm/api/agents';
 import { ClientState } from '@lgtm/api/clients';
 import type {
   CreateProjectRequestSchema, CreateProjectResponse, CreateRepositoryRequest, CreateRepositoryResponse,
 } from '@lgtm/api/projects';
+import type { AnswerRequestRequestSchema, PermissionSettingsSchema } from '@lgtm/api/requests';
 import { toast } from '../actions';
 import { notify } from '../lib';
 import { agentActionFailure, agentActionUnresolved } from './agent-copy';
 import { currentLead, currentMachine, retainedAgent } from './agent-records';
 import type { LeadThreadView } from './agent-thread';
+import { requestActionFailure, type RequestAnswer } from './requests';
 import { expireSession, type SessionScope } from './sync';
 
 const requestKeyHeader = 'Lgtm-Request-Key';
@@ -383,4 +385,102 @@ export function bindRealLeadActions(
       },
     };
   };
+}
+
+// ---- requests, levels and permission settings (stage 1, part 2) ------------------------------
+// Each target has at most one call at a time. A call whose outcome is open keeps its key, and a second call
+// with the same body for the same target replays it. A call with another body gets a new key.
+
+type ServerIntent = Retained & { readonly fingerprint: string; pending: boolean };
+const serverIntentsBySession = new WeakMap<SessionScope, Map<string, ServerIntent>>();
+const serverAttemptTimeout = 30_000;
+
+function serverIntents(scope: SessionScope): Map<string, ServerIntent> {
+  let intents = serverIntentsBySession.get(scope);
+  if (!intents) {
+    const sessionIntents = new Map<string, ServerIntent>();
+    intents = sessionIntents;
+    serverIntentsBySession.set(scope, intents);
+    scope.signal.addEventListener('abort', () => {
+      sessionIntents.clear();
+      serverIntentsBySession.delete(scope);
+    }, { once: true });
+  }
+  return intents;
+}
+
+const fingerprint = (body: unknown) => JSON.stringify(body, (_key, value: unknown) => typeof value === 'bigint' ? String(value) : value);
+
+async function retainedServerCall<T>(
+  scope: SessionScope, target: string, body: unknown, call: (options: CallOptions) => Promise<T>,
+): Promise<T | undefined> {
+  const isCurrent = () => scope.isCurrent() && !scope.signal.aborted;
+  if (!isCurrent()) return undefined;
+  const intents = serverIntents(scope);
+  const previous = intents.get(target);
+  if (previous?.pending) return undefined;
+  const print = fingerprint(body);
+  const intent: ServerIntent = previous && previous.fingerprint === print && withinReplayWindow(previous)
+    ? previous : { ...retained(), fingerprint: print, pending: false };
+  intents.set(target, intent);
+  intent.pending = true;
+  notify();
+  try {
+    const reply = await callAction(intent.key, { scope, signal: scope.signal, isCurrent }, call, { timeoutMs: serverAttemptTimeout });
+    if (reply !== undefined && intents.get(target) === intent) intents.delete(target);
+    return reply;
+  } catch (error) {
+    if (!isCurrent() || expireSession(scope, error)) return undefined;
+    if (!agentActionUnresolved(error) && intents.get(target) === intent) intents.delete(target);
+    toast(requestActionFailure(error), 'error');
+    return undefined;
+  } finally {
+    intent.pending = false;
+    if (isCurrent()) notify();
+  }
+}
+
+const answerTarget = (requestId: string) => 'answer:' + requestId;
+const levelTarget = (agentId: string) => 'level:' + agentId;
+const settingsTarget = 'permission-settings';
+
+/** Answers one open request. True when the server stored the answer. */
+export async function answerRequestOnServer(scope: SessionScope, requestId: string, answer: RequestAnswer): Promise<boolean> {
+  const body: MessageInitShape<typeof AnswerRequestRequestSchema> = { requestId, ...answer };
+  const reply = await retainedServerCall(scope, answerTarget(requestId), body,
+    (options) => scope.clients.requests.answerRequest(body, options));
+  return reply !== undefined;
+}
+
+/** True while an answer to the request is on its way to the server. */
+export function requestAnswerPending(scope: SessionScope, requestId: string): boolean {
+  return !!serverIntentsBySession.get(scope)?.get(answerTarget(requestId))?.pending;
+}
+
+/** Sets the permission level of an agent. True when the server stored the level. */
+export async function setAgentLevelOnServer(scope: SessionScope, agentId: string, level: PermissionLevel): Promise<boolean> {
+  const body = { agentId, level };
+  const reply = await retainedServerCall(scope, levelTarget(agentId), body,
+    (options) => scope.clients.agents.setAgentLevel(body, options));
+  return reply !== undefined;
+}
+
+/** True while a change of the agent's level is on its way to the server. */
+export function agentLevelPending(scope: SessionScope, agentId: string): boolean {
+  return !!serverIntentsBySession.get(scope)?.get(levelTarget(agentId))?.pending;
+}
+
+/** Replaces the owner's permission settings. True when the server stored them. */
+export async function setPermissionSettingsOnServer(
+  scope: SessionScope, settings: MessageInitShape<typeof PermissionSettingsSchema>,
+): Promise<boolean> {
+  const body = { settings };
+  const reply = await retainedServerCall(scope, settingsTarget, body,
+    (options) => scope.clients.requests.setPermissionSettings(body, options));
+  return reply !== undefined;
+}
+
+/** True while a change of the permission settings is on its way to the server. */
+export function permissionSettingsPending(scope: SessionScope): boolean {
+  return !!serverIntentsBySession.get(scope)?.get(settingsTarget)?.pending;
 }

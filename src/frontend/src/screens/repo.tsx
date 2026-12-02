@@ -2,9 +2,11 @@
 // repository agent that works there. The owner talks to that agent on the left, as to a project
 // lead, and the views on the right show the main checkout: its command center, its design, its
 // files and its Git. The command center lists the projects, so there is no second list of them.
-import { useEffect, useRef } from 'preact/hooks';
+import type { ComponentChildren, ComponentType } from 'preact';
+import { useEffect, useRef, useState } from 'preact/hooks';
+import { PermissionLevel } from '@lgtm/api/agents';
 import { Icon, cx, href } from '../lib';
-import { byId, mainOf } from '../data';
+import { byId, mainOf, PERMISSION_MODES, HARNESSES } from '../data';
 import * as act from '../actions';
 import { Empty, NotConnected, Tabs, type TabItem } from '../ui';
 import { ProjectShell, TalkToggle } from './mission';
@@ -18,8 +20,20 @@ import { TerminalPanel } from './terminal';
 import { RepoSetup } from './service';
 import { RepoBoard } from './project';
 import { RepoScreens, mocksOf } from './mocks';
-import type { Id, Route, State } from '../types';
+import type { Agent, Id, Repo, Route, State } from '../types';
 import { t } from '../texts';
+import { realLeadChoiceOptions, resolveRealLeadChoice } from '../project-lead';
+import { currentChoices, repositoryAgentOf } from '../server/agent-records';
+import { agentActionFailure, agentActionUnresolved } from '../server/agent-copy';
+import type { ProjectIntent } from '../server/agent-actions';
+import { repositoryAgentIntent, startRepositoryAgent } from '../server/repositories';
+import { captureSession, expireSession, reason } from '../server/sync';
+
+/** The shell that puts an agent's conversation beside the views. The application passes it in. */
+export type AgentShell = ComponentType<{
+  s: State; lead?: Agent | undefined; column?: ComponentChildren; label: string; path: string; home: boolean;
+  tabrow: ComponentChildren; flush: boolean; children: ComponentChildren;
+}>;
 
 const PAGES: [string, string][] = [['screens', 'Screens'], ['file', t('repo.pages.design_file')], ['browser', 'Browser'], ['architecture', 'Architecture']];
 const TITLES: Record<string, string> = { center: t('repo.titles.center'), board: t('repo.titles.board'), design: t('repo.titles.design'), files: t('repo.titles.files'), git: t('repo.titles.git') };
@@ -34,9 +48,10 @@ const REPO_TABS: TabItem[] = [
 function isWatchedRepositoryPage(parts: Route['parts'], child: string): boolean {
   switch (child) {
     case 'center':
-    case 'board':
     case 'terminal':
       return parts.length <= 3;
+    case 'board':
+      return parts.length <= 3 || (parts.length === 4 && (parts[3] === 'table' || parts[3] === 'roadmap'));
     case 'files':
     case 'git':
       return true;
@@ -60,7 +75,7 @@ function isWatchedRepositoryPage(parts: Route['parts'], child: string): boolean 
   }
 }
 
-export function RepoView({ s, repoId, route }: { s: State; repoId: Id; route: Route }) {
+export function RepoView({ s, repoId, route, shell: Shell }: { s: State; repoId: Id; route: Route; shell?: AgentShell }) {
   const r = byId(s.repos, repoId);
   const child = route.parts[2] || 'center';
   const terminal = s.server.repositoryMode && child === 'terminal';
@@ -86,6 +101,22 @@ export function RepoView({ s, repoId, route }: { s: State; repoId: Id; route: Ro
     </div></div>;
 
     const unavailable = <NotConnected what={terminal ? 'The terminal' : tab === 'files' ? 'Files' : 'This page'} />;
+    // On a server that runs agents, the repository agent talks to the owner beside the views, as a project lead does.
+    if (s.server.agentMode && Shell) {
+      const agent = repositoryAgentOf(s, r.id); const who = t('repositories.page.repository_agent');
+      const body = tab === 'center' ? <RepoCenter s={s} repo={r} /> : tab === 'board' ? <RepoBoard s={s} repo={r} route={route} />
+        : tab === 'design' ? <>{designNav()}{unavailable}</> : unavailable;
+      return <div class="workspace"><div class="view">
+        <Shell s={s} lead={agent} column={agent ? undefined : <StartRepositoryAgent key={r.id} s={s} r={r} />} label={who} path={route.path} home={false} flush={tab === 'board'}
+          tabrow={<div class="tabrow" role="tablist" aria-label={t('repo.repo_view.repository_views')}>
+            <TalkToggle s={s} home={false} locked={false} who={who} short={t('repositories.page.agent_short')} />
+            {tabLinks}
+            {tab === 'center' && <div class="tab-end not-phone"><RepoWidgets s={s} /></div>}
+          </div>}>
+          {body}
+        </Shell>
+      </div></div>;
+    }
     return <div class="workspace"><div class="view">
       <div class="tabrow" role="tablist" aria-label={t('repo.repo_view.repository_views')}>
         {tabLinks}
@@ -136,4 +167,98 @@ export function RepoView({ s, repoId, route }: { s: State; repoId: Id; route: Ro
       </ProjectShell>
     </div>
   </div>;
+}
+
+// ---- the start of the repository agent ------------------------------------------------
+// A repository without an agent offers its start in the agent's column. The agent works in the folder that the
+// repository has on the chosen machine, which becomes the main checkout. One click freezes the request with its key,
+// so a second click after a lost reply sends the same request again, and an edit starts a new one.
+const DEFAULT_HARNESS = 'claude';
+interface StartPick { harness?: string; modelId?: string; effortId?: string; permissionLevel: PermissionLevel }
+
+function StartRepositoryAgent({ s, r }: { s: State; r: Repo }) {
+  const [scope] = useState(captureSession);
+  const machines = s.machines.filter((m) => r.folderRecords?.some((f) => f.clientId === m.id));
+  const [goal, setGoal] = useState('');
+  const [clientId, setClientId] = useState(() => (machines.find((m) => m.status === 'online') ?? machines[0])?.id ?? '');
+  const [pick, setPick] = useState<StartPick>({ permissionLevel: PermissionLevel.AUTOMATIC_REVIEW });
+  const [phase, setPhase] = useState<'idle' | 'sending' | 'started'>('idle');
+  const [feedback, setFeedback] = useState('');
+  const intent = useRef<ProjectIntent | null>(null);
+  const edit = (apply: () => void) => { intent.current = null; setFeedback(''); apply(); };
+
+  const choices = scope ? currentChoices(scope) : undefined;
+  const options = scope && choices ? realLeadChoiceOptions(scope, clientId) : [];
+  const harness = pick.harness ?? (options.some((c) => c.harness === DEFAULT_HARNESS) ? DEFAULT_HARNESS : options[0]?.harness);
+  const offered = options.find((c) => c.harness === harness)?.result;
+  const description = offered?.case === 'description' ? offered.value : undefined;
+  const models = description?.models ?? [];
+  const efforts = !description ? [] : pick.modelId === undefined ? description.defaultModelEfforts : models.find((m) => m.id === pick.modelId)?.efforts ?? [];
+  const machine = byId(s.machines, clientId);
+  const choice = scope && harness && machine?.status === 'online' ? resolveRealLeadChoice(scope, clientId, {
+    harness, ...(pick.modelId !== undefined && { modelId: pick.modelId }), ...(pick.effortId !== undefined && { effortId: pick.effortId }),
+    permissionLevel: pick.permissionLevel,
+  }) : undefined;
+  const ready = !!goal.trim() && (!!intent.current || !!choice);
+  const why = feedback || (machine && machine.status !== 'online' ? t('repositories.page.machine_offline', { name: machine.name })
+    : machine && !description ? t('repositories.page.no_signed_in_harness') : '');
+
+  const start = async () => {
+    if (!scope || phase !== 'idle' || !goal.trim()) return;
+    if (!intent.current) {
+      if (!choice) return;
+      intent.current = repositoryAgentIntent({ repositoryId: r.id, clientId, goal, ...choice });
+    }
+    const sent = intent.current;
+    setPhase('sending'); setFeedback('');
+    try {
+      const reply = await startRepositoryAgent(sent, { scope, signal: scope.signal, isCurrent: () => scope.isCurrent() });
+      if (!reply) return setPhase('idle');
+      // The agent joins through the watches, and its conversation then takes this column's place.
+      intent.current = null;
+      setPhase('started');
+    } catch (e) {
+      if (expireSession(scope, e)) return;
+      const unresolved = agentActionUnresolved(e);
+      if (!unresolved && intent.current === sent) intent.current = null;
+      setFeedback(unresolved ? agentActionFailure(e) : reason(e));
+      setPhase('idle');
+    }
+  };
+  const field = (id: string, label: string, control: ComponentChildren) => <div class="field">
+    <label for={id}>{label}</label>
+    {control}
+  </div>;
+  return <form class="col" style="gap:var(--space-3);padding:var(--space-4);overflow:auto;min-height:0" aria-busy={phase !== 'idle'}
+    onSubmit={(e) => { e.preventDefault(); void start(); }}>
+    <h2 class="page-title">{t('repositories.page.repository_agent')}</h2>
+    {field('ra-goal', t('repositories.page.first_message'), <textarea id="ra-goal" class="textarea" rows={4} value={goal}
+      onInput={(e) => { const value = e.currentTarget.value; edit(() => setGoal(value)); }} />)}
+    {field('ra-machine', t('repositories.page.run_on'), <select id="ra-machine" class="select" value={clientId}
+      onChange={(e) => { const value = e.currentTarget.value; edit(() => { setClientId(value); setPick({ permissionLevel: pick.permissionLevel }); }); }}>
+      {machines.map((m) => <option key={m.id} value={m.id} disabled={m.status !== 'online'}>{m.name}</option>)}
+    </select>)}
+    {field('ra-harness', t('repositories.page.harness'), <select id="ra-harness" class="select" value={harness ?? ''} disabled={!options.length}
+      onChange={(e) => { const value = e.currentTarget.value; edit(() => setPick({ harness: value, permissionLevel: pick.permissionLevel })); }}>
+      {options.map((c) => <option key={c.harness} value={c.harness}>{HARNESSES[c.harness]?.name ?? c.harness}</option>)}
+    </select>)}
+    {field('ra-model', t('repositories.page.model'), <select id="ra-model" class="select" value={pick.modelId ?? ''} disabled={!description}
+      onChange={(e) => { const value = e.currentTarget.value; edit(() => setPick({ ...pick, harness, modelId: value || undefined, effortId: undefined } as StartPick)); }}>
+      <option value="">{t('repositories.page.harness_default')}</option>
+      {models.map((m) => <option key={m.id} value={m.id}>{m.label || m.id}</option>)}
+    </select>)}
+    {field('ra-effort', t('repositories.page.effort'), <select id="ra-effort" class="select" value={pick.effortId ?? ''} disabled={!efforts.length}
+      onChange={(e) => { const value = e.currentTarget.value; edit(() => setPick({ ...pick, harness, effortId: value || undefined } as StartPick)); }}>
+      <option value="">{t('repositories.page.harness_default')}</option>
+      {efforts.map((o) => <option key={o.id} value={o.id}>{o.label || o.id}</option>)}
+    </select>)}
+    {field('ra-level', t('repositories.page.permission'), <select id="ra-level" class="select" value={String(pick.permissionLevel)}
+      onChange={(e) => { const value = Number(e.currentTarget.value) as PermissionLevel; edit(() => setPick({ ...pick, permissionLevel: value })); }}>
+      {PERMISSION_MODES.map((mode, i) => <option key={mode} value={String(i + 1)}>{mode}</option>)}
+    </select>)}
+    {why && <p class={feedback ? 'error-text' : 'muted'} role={feedback ? 'alert' : undefined} style="margin:0;overflow-wrap:anywhere">{why}</p>}
+    <span class="row"><button type="submit" class="btn primary" disabled={!ready || phase !== 'idle'} aria-busy={phase !== 'idle'}>
+      {phase === 'idle' ? t('repositories.page.start_repository_agent') : t('repositories.page.starting')}
+    </button></span>
+  </form>;
 }

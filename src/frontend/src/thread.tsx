@@ -5,10 +5,13 @@
 import { Fragment, type ComponentChildren, type VNode } from 'preact';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { agentLabel, agentOf, byId, openRequests, threadOf, threadRouteForRequest } from './data';
-import { Icon, clock, cx, dayLabel, live as liveMode } from './lib';
+import { HOUR, Icon, ago, clock, cx, dayLabel, href, live as liveMode, useNow, useRoute, useStore } from './lib';
+import * as act from './actions';
 import * as chatLive from './live/chat';
-import { Attachments, Avatar, LargeItem, RequestBlock, Rich, ToolBody, type RichProps } from './ui';
-import type { ThreadTool } from '@lgtm/api/agents';
+import { Attachments, Avatar, CodeBox, LargeItem, Menu, RequestBlock, Rich, ToolBody, type RichProps } from './ui';
+import { ThreadItemKind, type ThreadTool } from '@lgtm/api/agents';
+import type { RuleMatch } from '@lgtm/api/requests';
+import { answeredBy, type ServerRequest } from './server/requests';
 import type { LeadThread } from './server/agent-thread';
 import { ToolOutput, hasWholeToolOutput, toolKindLabel } from './tool-output';
 import type { Agent, Attachment, Id, Ms, Request, State, ThreadItem, ToolDetail, ToolLine } from './types';
@@ -93,6 +96,11 @@ export function ThreadView({ rows, layout, center, label, empty, busy, focusId, 
   const [output, setOutput] = useState<{ signal: AbortSignal; item: bigint; title: string }>();
   const column = layout === 'column';
   const thread = history?.read();
+  const s = useStore(); const route = useRoute();
+  // A thread from the server places the card of each request at its item. The address names a request to reach.
+  const asked = real && history ? route.query.get('req') : null;
+  const wanted = focusId ?? (asked ? 'req-' + asked : null);
+  const shownRows = real && history ? withRequestRows(s, rows, thread?.items) : rows;
   const before = thread?.hasOlderItems ? thread.items[0]?.number : undefined;
   const olderFailed = thread?.olderFailed;
   const openOutput = history ? (call: RowOf<'tool'>) => {
@@ -128,10 +136,10 @@ export function ThreadView({ rows, layout, center, label, empty, busy, focusId, 
   // when it is there or as soon as it arrives; until then the thread follows its end.
   useLayoutEffect(() => {
     const el = box.current; if (!el) return;
-    pending.current = focusId || null; atEnd.current = true;
+    pending.current = wanted || null; atEnd.current = true;
     anchor.current = undefined;
     toEnd(el); measure(el);
-  }, [resetKey, focusId]);
+  }, [resetKey, wanted]);
   // It follows new rows while the reader is at the end, and stays where the reader is otherwise.
   useLayoutEffect(() => {
     const el = box.current; if (!el) return;
@@ -169,9 +177,10 @@ export function ThreadView({ rows, layout, center, label, empty, busy, focusId, 
     return () => observer.disconnect();
   }, [history, before, olderFailed, column]);
 
-  const shown = rows.some((row) => row.kind !== 'working' && row.kind !== 'older');
-  const drawn = draw(rows, layout);
-  return <div style="position:relative;display:flex;flex-direction:column;flex:1;min-height:0">
+  const shown = shownRows.some((row) => row.kind !== 'working' && row.kind !== 'older');
+  const drawn = draw(shownRows, layout);
+  const dock = column && real && history ? <WaitingDock s={s} agentId={resetKey} /> : null;
+  return <><div style="position:relative;display:flex;flex-direction:column;flex:1;min-height:0">
     <div ref={box} class={column ? cx('mc-thread', real && 'mc-lead-thread') : cx('thread', center && 'center')} data-thread-layout={layout}
       onScroll={(e) => measure(e.currentTarget)} tabindex={0} aria-busy={busy || undefined} aria-label={label}>
       {column ? <div class="mc-col">{drawn(shown)}</div> : drawn(shown)}
@@ -182,7 +191,7 @@ export function ThreadView({ rows, layout, center, label, empty, busy, focusId, 
     </button>}
     {history && output && output.signal === history.historySignal && !output.signal.aborted &&
       <ToolOutput thread={history} item={output.item} title={output.title} onClose={() => setOutput(undefined)} />}
-  </div>;
+  </div>{dock}</>;
 
   function draw(rows: ThreadRow[], layout: Layout) {
     return (shown: boolean): ComponentChildren => {
@@ -517,4 +526,250 @@ export function samplePageThread(s: State, agentId: Id, now: number, onOpenThrea
 // The answer of a notice, in the thread's own prose. Notices are built outside this file, so the prose stays here.
 export function NoticeAnswer({ text }: { text: string }) {
   return <div class="mc-prose"><Rich mode="inert" text={text} /></div>;
+}
+
+// ---- requests of the server ---------------------------------------------------------------
+// A request that an agent waits on, from the server's request watch (stage 1, part 2). The card in a
+// thread, the Waiting dock, Home and the Questions view draw it from the same parts below.
+
+/** True when a request of the screens came from the server's request watch. */
+export const isServerRequest = (r: Request): r is ServerRequest => 'record' in r && !!(r as ServerRequest).record;
+
+/** The words of a standing rule, such as "Commands that start with go test". */
+export function ruleText(match: RuleMatch | undefined): string {
+  const m = match?.match;
+  switch (m?.case) {
+    case 'command': return tx('permissions.rule.command');
+    case 'commandPrefix': return tx('permissions.rule.command_prefix', { prefix: m.value });
+    case 'folder': return m.value ? tx('permissions.rule.folder', { folder: m.value }) : tx('permissions.rule.whole_folder');
+    case 'host': return tx('permissions.rule.host', { host: m.value });
+    case 'tool': return m.value.server
+      ? tx('permissions.rule.tool_of_server', { name: m.value.name, server: m.value.server })
+      : tx('permissions.rule.tool', { name: m.value.name });
+    default: return '';
+  }
+}
+
+const ACTION_WORDS: Record<string, string> = {
+  read: tx('permissions.action.read'), edit: tx('permissions.action.edit'), execute: tx('permissions.action.execute'),
+  fetch: tx('permissions.action.fetch'), tool: tx('permissions.action.tool'), mode: tx('permissions.action.mode'),
+  sandbox: tx('permissions.action.sandbox'),
+};
+/** What a permission request asks to do, in a few words. Empty for a question. */
+export const requestActionWord = (r: ServerRequest): string => (r.action && ACTION_WORDS[r.action]) || '';
+
+/** The sentence that says how a closed request ended. Empty while it is open. */
+export function requestOutcomeText(r: ServerRequest): string {
+  const by = answeredBy(r.record);
+  switch (r.outcome) {
+    case 'allowed': return tx('permissions.outcome.allowed');
+    case 'denied': return tx('permissions.outcome.denied');
+    case 'allowed-by-rule': return by === 'owner' ? tx('permissions.outcome.allowed_by_owner_rule') : tx('permissions.outcome.allowed_by_rule');
+    case 'denied-by-rule': return by === 'owner' ? tx('permissions.outcome.denied_by_owner_rule') : tx('permissions.outcome.denied_by_rule');
+    case 'refused-by-level': return tx('permissions.outcome.refused_by_level');
+    case 'chosen': return tx('permissions.outcome.chosen', { choice: r.answer || '' });
+    case 'answered': return tx('permissions.outcome.answered', { answer: r.answer || '' });
+    case 'withdrawn': return tx('permissions.outcome.withdrawn');
+    case 'turn-ended': return tx('permissions.outcome.turn_ended');
+    case 'agent-ended': return tx('permissions.outcome.agent_ended');
+    case 'client-restarted': return tx('permissions.outcome.client_restarted');
+    case 'not-delivered': return tx('permissions.outcome.not_delivered');
+    case 'no-active-turn': return tx('permissions.outcome.no_active_turn');
+    default: return '';
+  }
+}
+
+// A group of choices inside a card draws no frame of its own.
+const FIELDSET = { border: 0, padding: 0, margin: 0, minWidth: 0 };
+
+/** Runs an answer and keeps its control busy until the server replied. */
+function useAnswer(): [boolean, (sent: unknown) => void] {
+  const [busy, setBusy] = useState(false);
+  return [busy, (sent) => {
+    if (!(sent instanceof Promise)) return;
+    setBusy(true);
+    void sent.finally(() => setBusy(false));
+  }];
+}
+
+/** What the request is about: the command and its folder, the files, the host or the tool, and the tool's input. */
+export function RequestSubject({ r }: { r: ServerRequest }) {
+  const part = (label: string, body: ComponentChildren) => <section class="qc-part" key={label}><h5>{label}</h5>{body}</section>;
+  const command = r.action === 'execute' || r.command;
+  return <>
+    {command && part(tx('permissions.subject.command'), r.command
+      ? <CodeBox text={r.command} label={tx('permissions.subject.command').toLowerCase()} />
+      : <p class="flat">{tx('permissions.subject.no_command')}</p>)}
+    {r.folder && part(tx('permissions.subject.folder'), <CodeBox text={r.folder} label={tx('permissions.subject.folder').toLowerCase()} />)}
+    {(r.files?.length || r.unresolved) && part(tx('permissions.subject.files'), <>
+      {!!r.files?.length && <ul class="srq-files" style="margin:0;padding-left:18px">{r.files.map((f) => <li key={f} class="mono">{f}</li>)}</ul>}
+      {r.unresolved && <p class="flat muted">{tx('permissions.subject.unresolved')}</p>}
+    </>)}
+    {r.host && part(tx('permissions.subject.host'), <p class="flat mono">{r.host}</p>)}
+    {r.tool && part(tx('permissions.subject.tool'), <p class="flat mono">
+      {r.toolServer ? tx('permissions.subject.tool_of_server', { name: r.tool, server: r.toolServer }) : r.tool}
+    </p>)}
+    {r.preview && part(tx('permissions.subject.input'), <pre class="code" style="margin:0;white-space:pre-wrap;overflow-wrap:anywhere">{r.preview}</pre>)}
+    {r.cut && <p class="flat muted">{tx('permissions.subject.cut')}</p>}
+  </>;
+}
+
+/** The rule that "always" makes: one choice among the request's rule options. The first is chosen at first. */
+export function RuleChoice({ r, value, onChange }: { r: ServerRequest; value: number | undefined; onChange: (id: number) => void }) {
+  const options = r.record.ruleOptions;
+  if (!options.length) return null;
+  if (options.length === 1) return <p class="qc-meta srq-rule"><span>{tx('permissions.rule.label')}</span><b>{ruleText(options[0]!.match)}</b></p>;
+  return <fieldset class="srq-rule qc-meta" style={FIELDSET}>
+    <legend class="muted" style="padding:0;margin-bottom:4px">{tx('permissions.rule.label')}</legend>
+    {options.map((o) => <label key={o.id} class="row" style="gap:6px">
+      <input type="radio" name={'srq-rule-' + r.id} checked={(value ?? options[0]!.id) === o.id} onChange={() => onChange(o.id)} />
+      <span>{ruleText(o.match)}</span>
+    </label>)}
+  </fieldset>;
+}
+
+/**
+ * The answers of an open permission request: Allow and Deny once, each with a menu that answers always for the project
+ * with the chosen rule, or the choices of a Mode request.
+ */
+export function PermissionAnswers({ r, rule, busy, onAnswer, describedBy }: {
+  r: ServerRequest; rule: number | undefined; busy: boolean; onAnswer: (option: string) => void; describedBy?: string;
+}) {
+  if (r.action === 'mode') {
+    return <>{(r.options || []).map((o) => <button key={o.id} type="button" class="btn" disabled={busy} aria-describedby={describedBy} onClick={() => onAnswer(o.id)}>
+      <Icon name={o.kind === 'allow' ? 'check' : 'x'} size={14} />{o.label}
+    </button>)}</>;
+  }
+  const options = r.record.ruleOptions;
+  const chosen = rule ?? options[0]?.id;
+  const split = (label: string, icon: string, once: string, always: string, alwaysLabel: string, more: string) => <span class="split">
+    <button type="button" class="btn" disabled={busy} aria-describedby={describedBy} onClick={() => onAnswer(once)}><Icon name={icon} size={14} />{label}</button>
+    {chosen !== undefined && <Menu class="btn split-more" label={more} disabled={busy} trigger={<Icon name="chevron-down" size={14} />}
+      items={[{ label: alwaysLabel, onSelect: () => onAnswer(always + ':' + chosen) }]} />}
+  </span>;
+  return <>
+    {split(tx('permissions.answer.allow'), 'check', 'allow', 'always', tx('permissions.answer.always_allow'), tx('permissions.answer.more_allow'))}
+    {split(tx('permissions.answer.deny'), 'x', 'deny', 'never', tx('permissions.answer.always_deny'), tx('permissions.answer.more_deny'))}
+  </>;
+}
+
+/** The form of a harness's question: each question with its choices, several choices, or the owner's own text. */
+export function QuestionForm({ r, onSent }: { r: ServerRequest; onSent?: () => void }) {
+  const questions = r.record.body.case === 'question' ? r.record.body.value.questions : [];
+  const [picks, setPicks] = useState<number[][]>(() => questions.map(() => []));
+  const [texts, setTexts] = useState<string[]>(() => questions.map(() => ''));
+  const [busy, run] = useAnswer();
+  const ready = questions.length > 0 && questions.every((_, i) => (picks[i]?.length ?? 0) > 0 || !!texts[i]?.trim());
+  const pick = (q: number, option: number, multiple: boolean) => setPicks(picks.map((list, i) => i !== q ? list
+    : multiple ? (list.includes(option) ? list.filter((x) => x !== option) : [...list, option]) : [option]));
+  const type = (q: number, text: string, multiple: boolean) => {
+    setTexts(texts.map((old, i) => (i === q ? text : old)));
+    // A question of one choice takes either a choice or the owner's own words.
+    if (!multiple && text) setPicks(picks.map((list, i) => (i === q ? [] : list)));
+  };
+  const send = (e: Event) => {
+    e.preventDefault();
+    if (!ready || busy) return;
+    run(act.answerQuestions(r.id, questions.map((_, i) => ({ options: picks[i] ?? [], ...(texts[i]?.trim() && { text: texts[i]!.trim() }) }))));
+    onSent?.();
+  };
+  return <form class="srq-form col" style="gap:12px" onSubmit={send} aria-busy={busy || undefined}>
+    {questions.map((q, i) => {
+      const own = q.ownText || !q.options.length;
+      return <fieldset key={i} class="srq-question col" style={{ ...FIELDSET, gap: '6px' }}>
+        <legend style="padding:0;margin-bottom:4px;font-weight:var(--weight-medium)">{q.header || q.text}</legend>
+        {q.header && q.text && <p class="flat">{q.text}</p>}
+        {q.options.map((o, j) => <label key={j} class="srq-option row" style="gap:6px;align-items:baseline">
+          <input type={q.multiple ? 'checkbox' : 'radio'} name={`srq-${r.id}-${i}`} checked={picks[i]?.includes(j) ?? false}
+            onChange={() => { pick(i, j, q.multiple); if (!q.multiple) setTexts(texts.map((old, k) => (k === i ? '' : old))); }} />
+          <span><b>{o.label}</b>{o.description && <span class="muted"> · {o.description}</span>}</span>
+        </label>)}
+        {own && <input class="input" value={texts[i] ?? ''} aria-label={tx('permissions.question.own_for', { question: q.header || q.text })}
+          placeholder={tx('permissions.question.own')} onInput={(e) => type(i, e.currentTarget.value, q.multiple)} />}
+      </fieldset>;
+    })}
+    <div><button type="submit" class="btn" disabled={!ready || busy}><Icon name="send" size={13} />{tx('permissions.question.send')}</button></div>
+  </form>;
+}
+
+/** One request of the server as a card: in a thread, in the Waiting dock and on Home. */
+export function ServerRequestCard({ s, r, who = true, openThread }: { s: State; r: ServerRequest; who?: boolean; openThread?: string | null | undefined }) {
+  const now = useNow();
+  const [rule, setRule] = useState<number>();
+  const [busy, run] = useAnswer();
+  const open = r.status === 'open';
+  const isQ = r.kind === 'question';
+  const a = agentOf(s, r.agent);
+  const about = 'srq-' + r.id;
+  const action = requestActionWord(r);
+  const outcome = open ? '' : requestOutcomeText(r);
+  const made = !open && r.record.rule ? ruleText(r.record.rule.match) : '';
+  const label = (open ? (isQ ? tx('permissions.card.question') : tx('permissions.card.approval')) : tx('permissions.card.answered')) + ': ' + r.title;
+  return <section class={cx('req qc srq', r.kind, !open && 'done')} id={'req-' + r.id} tabindex={-1} aria-label={label} aria-busy={busy || undefined}>
+    <div class="qc-top">
+      <b class="qc-q" id={about}>{r.title || action}</b>
+      {open ? <span class={cx('qc-age', now - r.createdAt >= HOUR && 'long')}>{ago(r.createdAt, now)}</span>
+        : r.answeredAt != null && <span class="qc-age">{clock(r.answeredAt)}</span>}
+    </div>
+    {(who || action) && <p class="qc-meta">
+      {who && <><Avatar agent={a} s={s} size="sm" status={false} /><span>{agentLabel(s, a, { withTeam: true })}</span></>}
+      {action && <span>{action}</span>}
+    </p>}
+    {isQ && r.body && r.body !== r.title && <div class="qc-sum"><Rich mode="inert" text={r.body} /></div>}
+    {!isQ && <RequestSubject r={r} />}
+    {open && !isQ && r.action !== 'mode' && <RuleChoice r={r} value={rule} onChange={setRule} />}
+    {open && isQ && <QuestionForm r={r} />}
+    {!open && <p class={cx('qc-outcome', r.status === 'cancelled' ? 'off' : r.answerKind?.startsWith('reject') ? 'no' : 'yes')} role="status">
+      <b>{outcome || r.answer}</b>
+      {made && <span>{tx('permissions.rule.made', { rule: made })}</span>}
+    </p>}
+    {(open && !isQ || openThread) && <div class="req-actions qc-actions">
+      {open && !isQ && <PermissionAnswers r={r} rule={rule} busy={busy} describedBy={about} onAnswer={(o) => run(act.answerRequest(r.id, o))} />}
+      {openThread && <a class="btn ghost qc-thread" href={href(openThread)} aria-describedby={about}>
+        <Icon name="message-square" size={14} /><span class="qc-thread-word">{tx('ui.brief_card.open_thread')}</span>
+      </a>}
+    </div>}
+  </section>;
+}
+
+/** The request items of a thread from the server, each at its place among the rows. */
+function withRequestRows(s: State, rows: ThreadRow[], items: readonly { number: bigint; requestId?: string | undefined; kind: number }[] | undefined): ThreadRow[] {
+  if (!items) return rows;
+  const cards = items.flatMap((item) => {
+    const r = item.kind === ThreadItemKind.REQUEST && item.requestId ? byId(s.requests, item.requestId) : undefined;
+    return r && isServerRequest(r) ? [{ n: item.number, row: { kind: 'request', key: 'request-' + r.id, body: <ServerRequestCard s={s} r={r} who={false} /> } as ThreadRow }] : [];
+  });
+  if (!cards.length) return rows;
+  const numberOf = (row: ThreadRow): bigint | undefined => {
+    const digits = /^d?(\d+)$/.exec(row.key)?.[1];
+    return digits === undefined ? undefined : BigInt(digits);
+  };
+  const out = [...rows];
+  for (const card of cards) {
+    let at = out.findIndex((row) => row.kind === 'working' || ((n) => n !== undefined && n > card.n)(numberOf(row)));
+    if (at === -1) at = out.length;
+    out.splice(at, 0, card.row);
+  }
+  return out;
+}
+
+/** The decisions that wait for the owner in a real lead's project, above its message box. */
+function WaitingDock({ s, agentId }: { s: State; agentId: Id }) {
+  const lead = byId(s.agents, agentId);
+  const [shown, setShown] = useState(false);
+  if (!lead || lead.role !== 'project-lead') return null;
+  const list = openRequests(s, { project: lead.project }).filter(isServerRequest);
+  if (!list.length) return null;
+  const approvals = list.filter((x) => x.kind === 'approval').length; const questions = list.length - approvals;
+  const kinds = [questions && tx('mission.dock.count_questions', { count: questions }), approvals && tx('mission.dock.count_approvals', { count: approvals })].filter(Boolean).join(' · ');
+  return <div class={cx('mc-dock', shown && 'open')} data-waiting-dock>
+    <button type="button" class="mc-dock-head" aria-expanded={shown} onClick={() => setShown(!shown)}>
+      <b>{tx('mission.dock.waiting_on_count_answers', { count: list.length })}</b>
+      <span class="faint">{kinds}</span>
+      <span class="grow" />
+      <Icon name="chevron-down" size={13} class="chev" />
+    </button>
+    {shown && list.map((r) => <ServerRequestCard key={r.id} s={s} r={r} who={r.agent !== lead.id}
+      openThread={r.agent === lead.id ? null : threadRouteForRequest(s, r)} />)}
+  </div>;
 }

@@ -2,20 +2,23 @@
 //
 // A collection that has moved to the contract is read here and nowhere else. The server sends
 // it once and then sends each change. Compatibility workspaces also hold sample collections.
-import { Code, ConnectError } from '@connectrpc/connect';
+import { Code, ConnectError, type CallOptions } from '@connectrpc/connect';
 import { timestampMs } from '@bufbuild/protobuf/wkt';
 import { AgentService } from '@lgtm/api/agents';
 import { ClientState, FailedClientRequestKind, type Client, type WatchClientsResponse } from '@lgtm/api/clients';
 import { MapState } from '@lgtm/api/map';
 import { PreviewState } from '@lgtm/api/preview';
-import { ProjectService } from '@lgtm/api/projects';
+import { ProjectService, WatchProjectsResponseSchema, type Project as ProjectRecord, type WatchProjectsResponse } from '@lgtm/api/projects';
 import { SignInResult } from '@lgtm/api/session';
 import { FRAMED, persist, store, update } from '../lib';
 import type { FailedMachineRequest, JoiningClient, Machine, Repo, State } from '../types';
 import { BadAddress, SAMPLE, addressLabel, fixedAddress, rememberAddress, rememberedAddress, serverUrl } from './address';
 import { WrongServer, api, onServer, openServer, selectServer, type Api, type ServerCandidate } from './api';
+import { actionOptions, requestKey } from './agent-actions';
+import { agentActionUnresolved } from './agent-copy';
 import { agentRecordsReady, applyAgentMachineChange, projectAgentRecords, reopenAgentWatch, startAgentRecords, type WatchDelivery } from './agent-records';
 import { applyRepositoryChange } from './repositories';
+import { requestsOffered, startRequestRecords } from './requests';
 import { stopWorkRecords } from './work-records';
 import { t } from '../texts';
 
@@ -77,6 +80,7 @@ const watchObservers = new WeakMap<SessionScope, Set<() => void>>();
 let machineFeed: WatchFeed | null = null;
 let repositoryFeed: WatchFeed | null = null;
 let stopAgentRecords: (() => void) | undefined;
+let stopRequestRecords: (() => void) | undefined;
 
 /** Captures the clients and lifetime that own a protected operation. */
 export function captureSession(): SessionScope | null { return session; }
@@ -117,7 +121,11 @@ function stopWatching(): void {
   repositoryFeed = null;
   stopAgentRecords?.();
   stopAgentRecords = undefined;
+  stopRequestRecords?.();
+  stopRequestRecords = undefined;
   stopWorkRecords();
+  projectRecords = new Map();
+  projectKeys.clear();
   controller?.abort();
   controller = null;
 }
@@ -208,6 +216,7 @@ function updateWatchConnection(s: State): void {
 }
 
 function finishWatchUpdate(s: State, scope: SessionScope): void {
+  markArchivedProjects(s);
   if (s.server.repositoryMode && session === scope) updateWatchConnection(s);
   watchObservers.get(scope)?.forEach((observe) => observe());
 }
@@ -292,7 +301,9 @@ function watch(scope: SessionScope): void {
   machineFeed = feed;
   void followWatch(scope, feed, (signal) => scope.clients.clients.watchClients({}, { signal }), applyClientChange);
   if (store.state.server.repositoryMode) startRepositoryWatch(scope);
-  if (store.state.server.agentMode) stopAgentRecords = startAgentRecords(scope);
+  if (store.state.server.agentMode) stopAgentRecords = startAgentRecords(scope, followProjectRecords);
+  // A server without the request service has no requests, and a watch of it would only retry.
+  if (store.state.server.agentMode && requestsOffered()) stopRequestRecords = startRequestRecords(scope);
 }
 
 /** Starts reading the server's records, when nothing reads them yet. */
@@ -415,6 +426,72 @@ export async function signOut(apply: () => void): Promise<void> {
   if (selected !== server || authIntent !== mine) return;
   update(clearMachines);
   apply();
+}
+
+// ---- the projects in worktrees ------------------------------------------------------
+// The display records of a project leave out what stage 1 added to a project: its kind, its merge target, its merge, its
+// archive and its line of the plan. The website reads these from the server's own record here. The records follow the
+// projects watch frame by frame, and a frame that the watch does not accept is undone.
+let projectRecords = new Map<string, ProjectRecord>();
+
+/** The server's record of a project, as the projects watch last delivered it. */
+export function projectRecord(id: string): ProjectRecord | undefined {
+  return projectRecords.get(id);
+}
+
+const isProjectsFrame = (frame: unknown): frame is WatchProjectsResponse =>
+  (frame as { $typeName?: string } | null)?.$typeName === WatchProjectsResponseSchema.typeName;
+
+function followProjectRecords<T>(accept: (frame: T) => boolean, frame: T): void {
+  if (!isProjectsFrame(frame)) {
+    accept(frame);
+    return;
+  }
+  const before = projectRecords;
+  const { change } = frame;
+  if (change.case === 'all') projectRecords = new Map(change.value.projects.map((p) => [p.id, p]));
+  else if (change.case === 'saved') projectRecords = new Map(before).set(change.value.id, change.value);
+  else if (change.case === 'removedId') (projectRecords = new Map(before)).delete(change.value);
+  if (!accept(frame) && projectRecords !== before) projectRecords = before;
+}
+
+// The display records are made again from the watches at each change, so the mark is set again each time.
+// An archived project leaves the tree, and the lists that hide archived projects leave it out.
+function markArchivedProjects(s: State): void {
+  if (!projectRecords.size) return;
+  for (const project of s.projects) {
+    if (projectRecords.get(project.id)?.archived) project.archived = true;
+  }
+}
+
+// A call that got no answer keeps its request key, so a second click with the same request replays it.
+const projectKeys = new Map<string, string>();
+async function projectCall<T>(scope: SessionScope, retained: string, call: (options: CallOptions) => Promise<T>): Promise<T> {
+  scope.signal.throwIfAborted();
+  const key = projectKeys.get(retained) ?? requestKey();
+  projectKeys.set(retained, key);
+  try {
+    const reply = await call(actionOptions(scope, key, scope.signal));
+    projectKeys.delete(retained);
+    return reply;
+  } catch (e) {
+    if (!agentActionUnresolved(e)) projectKeys.delete(retained);
+    expireSession(scope, e);
+    throw e;
+  }
+}
+
+/** Archives a work project whose agents are all final. */
+export async function archiveProject(scope: SessionScope, projectId: string): Promise<ProjectRecord | undefined> {
+  const reply = await projectCall(scope, 'archive:' + projectId, (options) => scope.clients.projects.archiveProject({ projectId }, options));
+  return reply.project;
+}
+
+/** Changes the branch that a work project merges into. */
+export async function setMergeTarget(scope: SessionScope, projectId: string, mergeTarget: string): Promise<ProjectRecord | undefined> {
+  const reply = await projectCall(scope, `merge-target:${projectId}:${mergeTarget}`,
+    (options) => scope.clients.projects.updateProject({ projectId, mergeTarget }, options));
+  return reply.project;
 }
 
 // ---- the clients of the server, which the website calls machines ---------------------

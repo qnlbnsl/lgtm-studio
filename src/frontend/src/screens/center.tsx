@@ -15,12 +15,18 @@ import {
 import * as act from '../actions';
 import { Avatar, Menu, NotConnected } from '../ui';
 import { workflowOf, agentGroups, lastFullRun } from './workflow';
-import type { Agent, Id, Project, Repo, State } from '../types';
+import type { Agent, Id, Project, Repo, Request, State } from '../types';
 import { showCommit, type Worktree } from './git';
 import { showView } from './mission';
 import { t } from '../texts';
-import { projectWorkers, workerStateWord } from '../server/agent-records';
+import { placeOf, projectWorkers, repositoryAgentOf, workerStateWord } from '../server/agent-records';
+import { DECLINE_NOTE_BYTES, approveMerge, declineMerge, readBaseBranch, type BaseBranch } from '../server/repositories';
+import { captureSession, projectRecord, reason } from '../server/sync';
+import { ProjectMergeState, type ProjectMerge } from '@lgtm/api/projects';
+import { timestampMs } from '@bufbuild/protobuf/wkt';
 import { agentRunsLine, harnessName } from '../harnesses';
+import * as work from '../server/work-records';
+import { PhaseScope, SprintLane } from '../server/work-records';
 
 // ---- made-up numbers that stay the same --------------------------------------------
 function rng(seed: string): () => number {
@@ -126,9 +132,13 @@ type Facts = ReturnType<typeof facts>;
 interface PW { s: State; p: Project; f: Facts; now: number }
 
 function NeedsYou({ s, p, f, now }: PW) {
-  return <Widget title={t('center.needs_you.open_requests')} n={f.reqs.length} tone="warn" to={`/p/${p.id}/questions`} wide>
-    {f.reqs.length === 0 ? <None>{t('center.needs_you.nothing_waits_for_you')}</None> : <ul class="cc-rows">
-      {f.reqs.slice(0, 6).map((r) => { const a = agentOf(s, r.agent);
+  return <OpenRequests s={s} p={p} reqs={f.reqs} now={now} />;
+}
+/** The project's open requests, the longest wait first, each a link to where it is answered. */
+function OpenRequests({ s, p, reqs, now }: { s: State; p: Project; reqs: Request[]; now: number }) {
+  return <Widget title={t('center.needs_you.open_requests')} n={reqs.length} tone="warn" to={`/p/${p.id}/questions`} wide>
+    {reqs.length === 0 ? <None>{t('center.needs_you.nothing_waits_for_you')}</None> : <ul class="cc-rows">
+      {reqs.slice(0, 6).map((r) => { const a = agentOf(s, r.agent);
         return <li key={r.id}>
           <a class="cc-row" href={href(routeForRequest(s, r))}>
             <Avatar agent={a} s={s} size="sm" status={false} />
@@ -139,7 +149,7 @@ function NeedsYou({ s, p, f, now }: PW) {
           </a>
         </li>; })}
     </ul>}
-    {f.reqs.length > 6 && <a class="cc-more link" href={href(`/p/${p.id}/questions`)}>{t('center.needs_you.reqs_more', { reqs: f.reqs.length - 6 })}</a>}
+    {reqs.length > 6 && <a class="cc-more link" href={href(`/p/${p.id}/questions`)}>{t('center.needs_you.reqs_more', { reqs: reqs.length - 6 })}</a>}
   </Widget>;
 }
 function Working({ s, p, f }: PW) {
@@ -298,10 +308,67 @@ export function ProjectCenter({ s, project: p }: { s: State; project: Project })
   return s.server.agentMode ? <WorkerCenter s={s} project={p} /> : <SampleProjectCenter s={s} project={p} />;
 }
 
+// The project's phase, its active sprints and its finished tasks, from the server's stage, sprints and tasks.
+function ServerPhase({ p, now }: { p: Project; now: number }) {
+  const stage = work.projectStage(p.id); const phases = work.phasesOf(p.id, PhaseScope.PROJECT);
+  const cur = phases.findIndex((x) => x.id === stage?.phaseId); const name = stage ? work.phaseName(p.id, stage.phaseId) : '';
+  const sprints = work.sprintsOfProject(p.id); const done = sprints.filter((sp) => sp.lane === SprintLane.DONE).length;
+  const statements = (stage?.endResult?.statements ?? []).filter((x) => !x.removed && !x.exclusion);
+  const holds = statements.filter((x) => work.statementDelivery(work.sprintsOfStatement(p.id, x.number)) === 'holds').length;
+  const entered = stage?.phaseEnteredAt ? timestampMs(stage.phaseEnteredAt) : undefined;
+  return <Widget title={t('center.phase.progress')} to={`/p/${p.id}/status`}>
+    <ol class="cc-phase" style={{ gridTemplateColumns: `repeat(${Math.max(1, phases.length)}, minmax(0, 1fr))` }} aria-label={name}>
+      {phases.map((x, i) => <li key={x.id} class={i < cur ? 'done' : i === cur ? 'now' : undefined} data-tip={x.name} data-tip-side="top" />)}
+    </ol>
+    <p class="cc-line"><b>{name}</b>{entered != null && <span class="muted">{t('board.center.entered_ago', { ago: ago(entered, now) })}</span>}</p>
+    <dl class="cc-pairs">
+      <dt>{t('center.phase.sprints')}</dt><dd>{sprints.length ? t('board.status.sprints_done', { done, count: sprints.length }) : <span class="muted">{t('center.phase.none')}</span>}</dd>
+      <dt>{t('center.phase.end_result')}</dt><dd>{statements.length ? <a class="link" href={href(`/p/${p.id}/end-result`)}>{t('board.status.statements_hold', { holds, count: statements.length })}</a> : <span class="muted">{t('center.phase.not_written')}</span>}</dd>
+    </dl>
+  </Widget>;
+}
+function ServerSprints({ p }: { p: Project }) {
+  const list = work.sprintsOfProject(p.id).filter((sp) => sp.lane === SprintLane.IN_PROGRESS || sp.lane === SprintLane.REVIEW);
+  return <Widget title={t('center.sprints.active_sprints')} n={list.length} to={`/p/${p.id}/board`} wide>
+    {list.length === 0 ? <None>{t('center.sprints.no_active_sprints')}</None> : <ul class="cc-rows">
+      {list.map((sp) => { const c = work.sprintCounts(sp.id); const d = c?.done ?? 0; const all = c?.total ?? 0;
+        return <li key={sp.id}>
+          <a class="cc-row sprint" href={href(`/p/${p.id}/sprint/${sp.id}`)}>
+            <span class="tag">{sp.label}</span>
+            <span class="what truncate" title={sp.name}>{sp.name}</span>
+            <span class="kind truncate">{work.phaseName(p.id, sp.phaseId)}</span>
+            <span class="meter"><span class="progress"><i style={{ width: (all ? d / all * 100 : 0) + '%' }} /></span><span class="num">{d}/{all}</span></span>
+          </a>
+        </li>; })}
+    </ul>}
+  </Widget>;
+}
+function ServerThroughput({ p, now }: { p: Project; now: number }) {
+  const today = new Date(now); today.setHours(0, 0, 0, 0);
+  const daily = Array(14).fill(0) as number[];
+  for (const task of work.tasksOfProject(p.id)) {
+    const at = work.finishedAt(task); if (at == null) continue;
+    const back = at >= today.getTime() ? 0 : Math.ceil((today.getTime() - at) / DAY);
+    if (back >= 0 && back < 14) daily[13 - back]! += 1;
+  }
+  const week = sum(daily.slice(7)); const before = sum(daily.slice(0, 7));
+  return <Widget title={t('center.throughput.completed_tasks')}>
+    <Figure name="Last 7 days" value={week} was={week - before} />
+    <Bars data={daily} labels={lastDays(now, 14)} from={7} last="Today" unit="task" label={t('center.throughput.tasks_completed_on_each_of_the')} />
+  </Widget>;
+}
+
 function WorkerCenter({ s, project }: { s: State; project: Project }) {
-  const workers = projectWorkers(s, project);
+  const workers = projectWorkers(s, project); const now = useNow();
+  const offered = work.workOffered();
+  work.useStage(s, project.id);
+  work.useBoard(s, offered ? { projectId: project.id } : null);
   return <div class="cc" data-main>
     <div class="cc-grid">
+      <OpenRequests s={s} p={project} reqs={answerableRequests(s, { project: project.id })} now={now} />
+      {offered && <ServerPhase p={project} now={now} />}
+      {offered && <ServerSprints p={project} />}
+      {offered && <ServerThroughput p={project} now={now} />}
       <Widget title={t('center.workers.workers')} n={workers.length} wide>
         {workers.length === 0 ? <None>{t('center.workers.no_workers')}</None> : <ul class="cc-rows">
           {workers.map((worker) => <li key={worker.id}>
@@ -372,7 +439,7 @@ function Projects({ r, rows = [], real }: { r: Repo; rows?: RepoFacts['rows']; r
   </Widget>;
 }
 /** What the owner wants from the repository. The repository agent keeps it, and makes the projects. */
-function Plan({ s, r }: RW) {
+function Plan({ s, r }: { s: State; r: Repo }) {
   const plan = r.plan || []; const open = plan.filter((g) => g.state === 'open').length;
   // A long plan shows its first eight goals, so the widgets after it stay near.
   const [all, setAll] = useState(false); const shown = all ? plan : plan.slice(0, 8);
@@ -383,9 +450,14 @@ function Plan({ s, r }: RW) {
           <div class={cx('cc-row goal', g.state)}>
             <Icon name={g.state === 'done' ? 'circle-check' : g.state === 'project' ? 'circle-dot' : 'circle'} size={14} class={g.state === 'done' ? 'success-text' : 'faint'} />
             <span class="what truncate">{g.title}</span>
-            {g.state === 'open' ? <span class="kind truncate">{g.note || t('center.plan.no_project')}</span> : p && <a class="kind link truncate" href={href(`/p/${p.id}/center`)}>{g.state === 'done' ? g.note || p.name : p.name}</a>}
+            {g.state === 'open' ? <span class="kind truncate">{g.note || t('center.plan.no_project')}</span>
+              // On a server the project of a line stays in view on a narrow widget, where the column of kinds is hidden.
+              : p ? <a class={cx(!s.server.agentMode && 'kind', 'link truncate')} style={s.server.agentMode ? { flex: '0 1 auto', maxWidth: '38%', fontSize: 'var(--text-sm)' } : undefined}
+                href={href(`/p/${p.id}/center`)}>{g.state === 'done' ? g.note || p.name : p.name}</a>
+              : g.note && <span class="kind truncate" title={g.note}>{g.note}</span>}
           </div>
-          {g.state === 'open' && <button type="button" class="btn sm" onClick={() => act.openDialog({ type: 'new-project', repo: r.id, goal: g.title })}>{t('center.plan.new_project')}</button>}
+          {/* The new project carries the line, so the line shows the project once it exists. */}
+          {g.state === 'open' && <button type="button" class="btn sm" onClick={() => act.openDialog({ type: 'new-project', repo: r.id, goal: g.title, planGoal: g.id })}>{t('center.plan.new_project')}</button>}
         </li>; })}
     </ul>}
     {plan.length > 8 && <button type="button" class="cc-more link" aria-expanded={all} onClick={() => setAll(!all)}>{all ? t('center.plan.show_the_first_8') : t('center.plan.show_all_plan_goals', { plan: plan.length })}</button>}
@@ -452,10 +524,14 @@ function Runs({ f, now }: RW) {
     <Bars data={f.runs} labels={lastWeeks(now, 12)} last="This week" unit="run" label={t('center.runs.full_runs_of_the_base_branch')} />
   </Widget>;
 }
-/** The repository's remote and the folders where it lives. */
+/** The repository's remote and the folders where it lives, and on a server that runs agents, the worktrees of its agents. */
 function Checkouts({ s, r }: { s: State; r: Repo }) {
   const repositoryMode = s.server.repositoryMode;
   const folders = repositoryMode ? r.folderRecords ?? [] : Object.entries(r.folders).map(([clientId, resolvedPath]) => ({ id: clientId, clientId, resolvedPath }));
+  // The main checkout is the folder of the repository's own project, which its agent holds.
+  const agent = s.server.agentMode ? repositoryAgentOf(s, r.id) : undefined;
+  const mainFolder = agent ? projectRecord(agent.project)?.folderId : undefined;
+  const worktrees = s.server.agentMode ? worktreesOf(s, (a) => a === agent || s.projects.some((p) => p.id === a.project && p.repo === r.id)) : [];
   const origin = r.remote || <span class="muted">{repositoryMode && r.remoteOmitted ? '—' : t('center.checkouts.none')}</span>;
   const valueClass = cx('mono', !repositoryMode && 'truncate');
   return <Widget title={t('center.checkouts.checkouts')} to="/machines" wide>
@@ -465,11 +541,49 @@ function Checkouts({ s, r }: { s: State; r: Repo }) {
         const mc = machineOf(s, clientId);
         return [
           <dt key={id}>{mc?.name || clientId}</dt>,
-          <dd key={id + 'f'}><span class={valueClass}>{resolvedPath}</span>{!repositoryMode && mc && mc.status !== 'online' && <span class="muted"> · {mc.status === 'offline' ? t('center.checkouts.offline') : t('center.checkouts.pairing')}</span>}</dd>,
+          <dd key={id + 'f'}><span class={valueClass}>{resolvedPath}</span>{!repositoryMode && mc && mc.status !== 'online' && <span class="muted"> · {mc.status === 'offline' ? t('center.checkouts.offline') : t('center.checkouts.pairing')}</span>}
+            {id === mainFolder && <> <span class="tag">{t('repositories.page.main_checkout')}</span></>}</dd>,
         ];
       })}
+      {worktrees.map(({ agent: a, place, project }) => [
+        <dt key={a.id} class="truncate" title={`${a.name} · ${project}`}>{a.name}<span class="muted"> · {project}</span></dt>,
+        <dd key={a.id + 'w'}><span class="mono">{place.worktreePath}</span>{place.branch && <span class="muted mono"> · {place.branch}</span>}</dd>,
+      ])}
     </dl>
   </Widget>;
+}
+
+/** The agents of the server that work in a worktree, with the name of their project. */
+function worktreesOf(s: State, keep: (agent: Agent) => boolean) {
+  return s.agents.filter(keep).flatMap((agent) => {
+    const place = placeOf(agent);
+    if (!place.worktreePath) return [];
+    const project = agent.role === 'repository-agent' ? byId(s.repos, String(agent.repo))?.name ?? '' : byId(s.projects, agent.project)?.name ?? '';
+    return [{ agent, place, project, machine: machineOf(s, place.clientId)?.name || place.clientId }];
+  }).sort((a, b) => a.machine.localeCompare(b.machine) || a.place.worktreePath!.localeCompare(b.place.worktreePath!));
+}
+
+/** Settings → Machines on a server that runs agents: the worktree of every agent, leads and workers, by machine. */
+export function MachineWorktrees({ s }: { s: State }) {
+  const rows = worktreesOf(s, () => true);
+  return <div class="view-body"><div class="page">
+    <section aria-label={t('repositories.page.worktrees')}>
+      <div class="page-head"><h2 class="page-title">{t('repositories.page.worktrees')}</h2></div>
+      {rows.length === 0 ? <p class="muted" data-empty>{t('repositories.page.no_worktrees')}</p> : <div class="table-wrap"><table class="table">
+        <thead><tr>
+          <th>{t('repositories.page.machine')}</th><th>{t('repositories.page.agent')}</th><th>{t('repositories.page.project')}</th>
+          <th>{t('repositories.page.branch')}</th><th>{t('repositories.page.worktree')}</th>
+        </tr></thead>
+        <tbody>{rows.map(({ agent: a, place, project, machine }) => <tr key={a.id}>
+          <td>{machine}</td>
+          <td><a class="link" href={href(a.role === 'repository-agent' ? `/r/${String(a.repo)}` : routeForAgent(s, a))}>{a.name}</a></td>
+          <td>{project}</td>
+          <td class="mono" style={{ overflowWrap: 'anywhere' }}>{place.branch}</td>
+          <td class="mono" style={{ overflowWrap: 'anywhere' }}>{place.worktreePath}</td>
+        </tr>)}</tbody>
+      </table></div>}
+    </section>
+  </div></div>;
 }
 
 // The order below is the order on the grid: what to open, what waits, the plan, then the numbers.
@@ -486,8 +600,163 @@ function SampleRepoCenter({ s, repo: r }: { s: State; repo: Repo }) {
   }} />;
 }
 
+// ---- a repository's command center on a server that runs agents ------------------------
+const MERGE_WORDS: Partial<Record<ProjectMergeState, string>> = {
+  [ProjectMergeState.WAITING_FOR_OWNER]: t('repositories.merge.waiting'),
+  [ProjectMergeState.MERGING]: t('repositories.merge.merging'),
+  [ProjectMergeState.MERGED]: t('repositories.merge.merged'),
+  [ProjectMergeState.REFUSED]: t('repositories.merge.refused'),
+  [ProjectMergeState.DECLINED]: t('repositories.merge.declined'),
+};
+const workProjects = (s: State, r: Repo) => s.projects.filter((p) => p.repo === r.id && !p.archived);
+
+/** The work projects of the repository, with the state of each lead, its branch and its merge. */
+function RealProjects({ s, r }: { s: State; r: Repo }) {
+  const list = workProjects(s, r);
+  return <Widget title={t('center.projects.projects')} n={list.length} wide end={<button type="button" class="btn sm" onClick={() => act.openDialog({ type: 'new-project', repo: r.id })}><Icon name="plus" size={13} />{t('center.projects.new_project')}</button>}>
+    {list.length === 0 ? <None>{t('center.projects.no_projects')}</None> : <ul class="cc-rows">
+      {list.map((p) => {
+        const lead = s.agents.find((a) => a.id === p.lead); const merge = projectRecord(p.id)?.merge;
+        const word = merge ? MERGE_WORDS[merge.state] : undefined;
+        return <li key={p.id}>
+          <div class="cc-row">
+            {/* The link opens the End result itself, also on a phone where a project first shows its conversation. */}
+            <a class="what truncate" href={href(`/p/${p.id}/end-result`)} onClick={showView} title={p.name}>{p.name}</a>
+            {p.branch && <span class="kind mono truncate" title={p.branch}>{p.branch}</span>}
+            {lead && <span class={cx('tag', lead.state === 'failed' && 'error-text')}>{workerStateWord(lead)}</span>}
+            {word && <span class={cx('tag', merge?.state === ProjectMergeState.WAITING_FOR_OWNER && 'warn-text')}>{word}</span>}
+          </div>
+        </li>;
+      })}
+    </ul>}
+  </Widget>;
+}
+
+const noteBytes = (text: string) => new TextEncoder().encode(text.trim()).length;
+
+/** A merge into the base branch that waits for the owner, with Approve and Decline. */
+function WaitingMerge({ p, merge, now }: { p: Project; merge: ProjectMerge; now: number }) {
+  const [declining, setDeclining] = useState(false); const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false); const [error, setError] = useState('');
+  const send = async (call: (scope: NonNullable<ReturnType<typeof captureSession>>) => Promise<unknown>, done: string) => {
+    const scope = captureSession();
+    if (!scope || busy) return;
+    setBusy(true); setError('');
+    try {
+      await call(scope);
+      if (!scope.isCurrent()) return;
+      setDeclining(false);
+      act.toast(done);
+    } catch (e) {
+      if (scope.isCurrent()) setError(reason(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const approve = () => send((scope) => approveMerge(scope, p.id), t('repositories.page.merge_approved'));
+  const decline = () => send((scope) => declineMerge(scope, p.id, note), t('repositories.page.merge_declined'));
+  const long = noteBytes(note) > DECLINE_NOTE_BYTES; const field = 'decline-note-' + p.id;
+  return <li style="flex-wrap:wrap;column-gap:var(--space-2);padding-block:var(--space-1)">
+    <div class="cc-row">
+      <Icon name="git-merge" size={14} class="faint" />
+      <span class="who truncate" title={p.name}>{p.name}</span>
+      <span class="what truncate" title={`${p.branch} → ${merge.target}`}>{t('repositories.page.merge_into', { target: merge.target })}</span>
+      {merge.requestedAt && <span class="age num">{ago(timestampMs(merge.requestedAt), now)}</span>}
+    </div>
+    <span class="row" style="gap:var(--space-2)">
+      <button type="button" class="btn sm primary" disabled={busy} aria-label={t('repositories.page.approve_the_merge_of', { name: p.name })} onClick={approve}>{t('repositories.page.approve')}</button>
+      <button type="button" class="btn sm" disabled={busy} aria-expanded={declining} aria-label={t('repositories.page.decline_the_merge_of', { name: p.name })} onClick={() => setDeclining(!declining)}>{t('repositories.page.decline')}</button>
+    </span>
+    {declining && <form class="col" style="flex-basis:100%;gap:var(--space-2);padding-block:var(--space-2)" onSubmit={(e) => { e.preventDefault(); if (!long) void decline(); }}>
+      <label class="label" for={field}>{t('repositories.page.note')}</label>
+      <textarea id={field} class="textarea" rows={2} value={note} aria-invalid={long} onInput={(e) => setNote(e.currentTarget.value)} />
+      <span class="row" style="gap:var(--space-2)">
+        <button type="submit" class="btn sm danger" disabled={busy || long} aria-busy={busy}>{t('repositories.page.decline_merge')}</button>
+        <button type="button" class="btn sm" disabled={busy} onClick={() => setDeclining(false)}>{t('repositories.page.cancel')}</button>
+      </span>
+    </form>}
+    {error && <p class="error-text" role="alert" style="flex-basis:100%;margin:0;overflow-wrap:anywhere">{error}</p>}
+  </li>;
+}
+
+/** What waits for the owner in the repository: merges into the base branch first, then the requests of its agents. */
+function RealNeeds({ s, r, now }: { s: State; r: Repo; now: number }) {
+  const projects = workProjects(s, r);
+  const merges = projects.flatMap((p) => {
+    const merge = projectRecord(p.id)?.merge;
+    return merge?.state === ProjectMergeState.WAITING_FOR_OWNER ? [{ p, merge }] : [];
+  });
+  const reqs = answerableRequests(s).filter((q) => projects.some((p) => p.id === q.project));
+  const n = merges.length + reqs.length;
+  return <Widget title={t('center.repo_center.open_requests')} n={n} tone="warn" wide>
+    {n === 0 ? <NoRepoRequests name={r.name} /> : <ul class="cc-rows">
+      {merges.map(({ p, merge }) => <WaitingMerge key={p.id} p={p} merge={merge} now={now} />)}
+      {reqs.map((q) => <li key={q.id}>
+        <a class="cc-row" href={href(routeForRequest(s, q))}>
+          <Avatar agent={agentOf(s, q.agent)} s={s} size="sm" status={false} />
+          <span class="who truncate">{byId(s.projects, q.project)?.name}</span>
+          <span class="what truncate">{q.title}</span>
+          <span class="kind">{KIND_LABEL[q.kind] || q.kind}</span>
+          <span class="age num">{ago(q.createdAt, now)}</span>
+        </a>
+      </li>)}
+    </ul>}
+  </Widget>;
+}
+
+type BaseRead = { phase: 'reading' } | { phase: 'read'; branch: BaseBranch } | { phase: 'refused'; text: string };
+
+/** The latest commits of the base branch, as the machine of the main checkout reads them. */
+function BaseActivity({ s, r, now }: { s: State; r: Repo; now: number }) {
+  const agent = repositoryAgentOf(s, r.id); const [read, setRead] = useState<BaseRead>({ phase: 'reading' }); const [round, setRound] = useState(0);
+  // Only a repository with an agent has a main checkout to read.
+  useEffect(() => {
+    const scope = captureSession();
+    if (!agent || !scope) return undefined;
+    const controller = new AbortController();
+    setRead({ phase: 'reading' });
+    readBaseBranch(scope, r.id, controller.signal).then(
+      (branch) => { if (!controller.signal.aborted) setRead({ phase: 'read', branch }); },
+      (e) => { if (!controller.signal.aborted) setRead({ phase: 'refused', text: reason(e) }); },
+    );
+    return () => controller.abort();
+  }, [r.id, !!agent, round]);
+  const again = <button type="button" class="icon-btn" disabled={!agent || read.phase === 'reading'} aria-label={t('repositories.page.read_the_base_branch_again')} data-tip={t('repositories.page.read_again')} onClick={() => setRound(round + 1)}><Icon name="refresh-cw" size={14} /></button>;
+  return <Widget title={t('center.repo_center.base_branch')} wide end={again}>
+    <p class="cc-line"><b class="mono">{r.main}</b></p>
+    {!agent ? <None>{t('repositories.page.no_main_checkout')}</None>
+      : read.phase === 'reading' ? <p class="cc-none muted" aria-busy="true">{t('repositories.page.reading_the_base_branch')}</p>
+      : read.phase === 'refused' ? <p class="cc-none error-text" role="alert" style="overflow-wrap:anywhere">{read.text}</p>
+      : read.branch.branchMissing ? <None>{t('repositories.page.branch_missing', { branch: r.main })}</None>
+      : read.branch.commits.length === 0 ? <None>{t('repositories.page.no_commits')}</None>
+      : <ul class="cc-rows">{read.branch.commits.map((c) => <li key={c.commit}>
+        <div class="cc-row commit">
+          <Icon name={/^Merge/.test(c.subject) ? 'git-merge' : 'git-commit-horizontal'} size={14} class="faint" />
+          <span class="what truncate" title={c.subject}>{c.subject}</span>
+          <span class="kind truncate" title={`${c.author} · ${c.commit}`}>{c.author}</span>
+          {c.at > 0 && <span class="age num">{ago(c.at, now)}</span>}
+        </div>
+      </li>)}</ul>}
+  </Widget>;
+}
+
+function RealRepoCenter({ s, repo: r }: { s: State; repo: Repo }) {
+  const now = useNow();
+  return <Grid s={s} k={REPO_KEYS} all={REPO_WIDGETS} parts={{
+    projects: <RealProjects s={s} r={r} />,
+    needs: <RealNeeds s={s} r={r} now={now} />,
+    plan: <Plan s={s} r={r} />,
+    merged: <Widget title={t('center.repo_center.sprints_merged')}><NotConnected what="This page" /></Widget>,
+    runs: <Widget title={t('center.repo_center.full_runs')}><NotConnected what="This page" /></Widget>,
+    usage: <Widget title={t('center.repo_center.usage_by_project')} to="/usage"><NotConnected what="This page" /></Widget>,
+    base: <BaseActivity s={s} r={r} now={now} />,
+    about: <Checkouts s={s} r={r} />,
+  }} />;
+}
+
 export function RepoCenter({ s, repo: r }: { s: State; repo: Repo }) {
   if (!s.server.repositoryMode) return <SampleRepoCenter s={s} repo={r} />;
+  if (s.server.agentMode) return <RealRepoCenter s={s} repo={r} />;
   return <Grid s={s} k={REPO_KEYS} all={REPO_WIDGETS} parts={{
     projects: <Projects r={r} real={s.projects.filter((p) => p.repo === r.id && !p.archived)} />,
     needs: <Widget title={t('center.repo_center.open_requests')} wide><NoRepoRequests name={r.name} /></Widget>,

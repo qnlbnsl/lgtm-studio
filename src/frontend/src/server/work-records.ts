@@ -17,15 +17,19 @@ import {
   type Channel as WireChannel, type Post as WirePost, type Sprint as WireSprint, type Task as WireTask,
   type TaskEvent as WireTaskEvent, type TaskSpecSchema, type WatchChannelsResponse, type WatchPostsResponse,
   type WatchSprintsResponse, type WatchTasksResponse, type Workflow, type WorkflowMove,
+  type ProjectStage, type Statement as WireStatement, type WatchProjectStagesResponse,
+  PhaseScope, type GateState, type PhaseOutput, type Team as WireTeam, type WatchTeamsResponse, type WorkflowPhase,
 } from '@lgtm/api/work';
 import { toast } from '../actions';
 import { DAY, update } from '../lib';
 import type { Channel, Id, Post, Sprint, State, Task } from '../types';
 import { actionOptions, requestKey } from './agent-actions';
+import { offers } from './api';
 import { captureSession, followWatch, reason, type SessionScope, type WatchFeed } from './sync';
 
-export { ChannelKind, MoveActor, PostKind, PostStatus, SprintLane, SprintPriority, TaskEventKind, TaskKind, TaskOutcome, TaskState, WorkerComplexity };
-export type { WireChannel, WirePost, WireSprint, WireTask, WireTaskEvent };
+export { ChannelKind, MoveActor, PhaseScope, PostKind, PostStatus, SprintLane, SprintPriority, TaskEventKind, TaskKind, TaskOutcome, TaskState, WorkerComplexity };
+export type { ProjectStage, WireChannel, WirePost, WireSprint, WireStatement, WireTask, WireTaskEvent };
+export type { GateState, PhaseOutput, WireTeam, WorkflowPhase };
 
 /** A board is the sprints of one project with its tasks, or the sprints of every project of a repository. */
 export type BoardTarget = { projectId: Id; repositoryId?: undefined } | { repositoryId: Id; projectId?: undefined };
@@ -122,6 +126,9 @@ export function boardLoaded(target: BoardTarget): boolean {
 export function stopWorkRecords(): void {
   for (const board of [...boards.values()]) closeBoard(board);
   for (const room of [...rooms.values()]) closeRoom(room);
+  for (const watch of [...stages.values()]) closeStage(watch);
+  for (const watch of [...teamWatches.values()]) closeTeams(watch);
+  askedStatements.clear();
   workflows.clear();
   pending.clear();
   readMarks.clear();
@@ -276,9 +283,9 @@ async function act<T>(subject: string, call: (client: Client<typeof WorkService>
   }
 }
 
-/** Moves a sprint into another phase of its workflow. */
-export function moveSprint(sprintId: Id, toPhaseId: string): Promise<boolean> {
-  return act('sprint:' + sprintId, (client, scope, key) => client.moveSprint({ sprintId, toPhaseId },
+/** Moves a sprint into another phase of its workflow. `overrideGate` moves past an unmet gate, after the owner confirmed it. */
+export function moveSprint(sprintId: Id, toPhaseId: string, overrideGate = false): Promise<boolean> {
+  return act('sprint:' + sprintId, (client, scope, key) => client.moveSprint({ sprintId, toPhaseId, overrideGate },
     actionOptions(scope, key, new AbortController().signal))).then((reply) => !!reply);
 }
 
@@ -517,9 +524,322 @@ export function markChannelRead(channelId: Id): void {
     });
 }
 
-/** Sends the owner's message to an agent with the tasks that it names. */
-export function sendWithTasks(agentId: Id, text: string, taskIds: Id[]): Promise<boolean> {
+/** A task or a statement of the end result that a message names. */
+export type MessageRef = { taskId: Id; statementNumber?: undefined } | { statementNumber: number; taskId?: undefined };
+
+/** Sends the owner's message to an agent with the tasks and statements that it names. */
+export function sendWithReferences(agentId: Id, text: string, refs: MessageRef[]): Promise<boolean> {
   return act('send:' + agentId, (_, scope, key) => scope.clients.agents.sendMessage({
-    agentId, text, references: taskIds.map((value) => ({ target: { case: 'taskId' as const, value } })),
+    agentId, text, references: refs.map((r) => ({
+      target: r.taskId !== undefined ? { case: 'taskId' as const, value: r.taskId } : { case: 'statementNumber' as const, value: r.statementNumber },
+    })),
   }, actionOptions(scope, key, new AbortController().signal))).then((reply) => !!reply);
+}
+
+// ---- the end result ----------------------------------------------------------------------
+// A project's stage is its phase and its end result. Its watch opens while a screen shows it, and
+// closes a short while after the last screen leaves, as a board does.
+interface StageWatch {
+  projectId: Id;
+  users: number;
+  linger: ReturnType<typeof setTimeout> | undefined;
+  feed: WatchFeed;
+  stage: ProjectStage | undefined;
+}
+const stages = new Map<Id, StageWatch>();
+
+/** Opens the stage of a project for one screen. The returned function releases it. */
+export function openStage(scope: SessionScope, projectId: Id): () => void {
+  if (workScope !== scope) stopWorkRecords();
+  workScope = scope;
+  let watch = stages.get(projectId);
+  if (!watch) {
+    watch = { projectId, users: 0, linger: undefined, feed: { controller: new AbortController() }, stage: undefined };
+    stages.set(projectId, watch);
+    followStage(scope, watch);
+    ensureWorkflow(scope, projectId);
+  }
+  watch.users++;
+  clearTimeout(watch.linger);
+  watch.linger = undefined;
+  const opened = watch;
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    opened.users--;
+    if (opened.users > 0 || stages.get(projectId) !== opened) return;
+    opened.linger = setTimeout(() => {
+      if (opened.users > 0 || stages.get(projectId) !== opened) return;
+      closeStage(opened);
+      update(() => {});
+    }, lingerMs);
+  };
+}
+
+function closeStage(watch: StageWatch): void {
+  clearTimeout(watch.linger);
+  watch.feed.controller.abort();
+  stages.delete(watch.projectId);
+}
+
+function followStage(scope: SessionScope, watch: StageWatch): void {
+  const { projectId } = watch;
+  void followWatch(scope, watch.feed, (signal) => workClient(scope).watchProjectStages({ projectId }, { signal }), (_, frame: WatchProjectStagesResponse) => {
+    if (stages.get(projectId) !== watch) return;
+    const { change } = frame;
+    if (change.case === 'all') watch.stage = change.value.stages.find((x) => x.id === projectId);
+    else if (change.case === 'saved' && change.value.id === projectId) watch.stage = change.value;
+    else if (change.case === 'removedId' && change.value === projectId) watch.stage = undefined;
+  });
+}
+
+/** Whether the server offers the Board's service. A server without it has no sprints and no end result. */
+export const workOffered = (): boolean => offers(WorkService.typeName);
+
+/** Keeps the stage of a project open while the screen that calls it is shown. A sample workspace, or a server without the service, opens nothing. */
+export function useStage(s: State, projectId: Id | null): void {
+  const scope = s.server.agentMode && workOffered() ? captureSession() : null;
+  useEffect(() => (scope && projectId ? openStage(scope, projectId) : undefined), [scope, projectId]);
+}
+
+/** Whether the open stage of a project holds the server's first snapshot. */
+export const stageLoaded = (projectId: Id): boolean => !!stages.get(projectId)?.feed.attempt?.initialized;
+
+/** The phase and end result of a project, once the server sent them. */
+export const projectStage = (projectId: Id): ProjectStage | undefined => stages.get(projectId)?.stage;
+
+function saveStage(stage: ProjectStage | undefined): void {
+  const watch = stage && stages.get(stage.id);
+  if (watch) watch.stage = stage;
+}
+
+/** Agrees the revision of the end result that the owner read. The server moves the project into its next phase. */
+export function agreeEndResult(projectId: Id, revision: number): Promise<boolean> {
+  return act('end-result:' + projectId, (client, scope, key) => client.agreeEndResult({ projectId, revision },
+    actionOptions(scope, key, new AbortController().signal))).then((reply) => {
+    saveStage(reply?.stage);
+    return !!reply;
+  });
+}
+
+/** Makes an agreed end result a draft again. */
+export function reopenEndResult(projectId: Id): Promise<boolean> {
+  return act('end-result:' + projectId, (client, scope, key) => client.reopenEndResult({ projectId },
+    actionOptions(scope, key, new AbortController().signal))).then((reply) => {
+    saveStage(reply?.stage);
+    return !!reply;
+  });
+}
+
+/** The name of the phase that the owner's agreement enters, from the project's workflow. */
+export function agreementPhase(projectId: Id): string | undefined {
+  const stage = projectStage(projectId);
+  const workflow = workflowOf(projectId);
+  const move = stage && workflow?.moves.find((m) => m.fromPhaseId === stage.phaseId && m.gate === 'end_result_agreed');
+  return move && phaseName(projectId, move.toPhaseId);
+}
+
+/** The sprints of a project's board that deliver a statement, by their numbers. */
+export function sprintsOfStatement(projectId: Id, n: number): WireSprint[] {
+  return [...wire.sprints.values()].filter((sp) => sp.projectId === projectId && sp.statements.includes(n)).sort((a, b) => a.number - b.number);
+}
+
+/**
+ * How far a statement is delivered, in the words of the end result: it holds when every sprint that
+ * delivers it is done, it is in review or being built while one is, and it is not started otherwise.
+ */
+export function statementDelivery(sprints: readonly WireSprint[]): 'holds' | 'review' | 'building' | 'open' {
+  if (sprints.length && sprints.every((sp) => sp.lane === SprintLane.DONE)) return 'holds';
+  if (sprints.some((sp) => sp.lane === SprintLane.REVIEW)) return 'review';
+  if (sprints.some((sp) => sp.lane === SprintLane.IN_PROGRESS || sp.lane === SprintLane.DONE)) return 'building';
+  return 'open';
+}
+
+// A statement that the owner asked about waits here until the composer of its agent takes it as a reference.
+const askedStatements = new Map<Id, number[]>();
+
+/** Puts a statement into the composer of an agent as a reference. */
+export function askAboutStatement(agentId: Id, n: number): void {
+  update(() => {
+    const list = askedStatements.get(agentId) ?? [];
+    if (!list.includes(n)) askedStatements.set(agentId, [...list, n]);
+  });
+}
+
+/** The statements that wait for the composer of an agent. */
+export const askedStatementsOf = (agentId: Id): readonly number[] => askedStatements.get(agentId) ?? [];
+
+/** Takes the statements that wait for the composer of an agent. */
+export function takeAskedStatements(agentId: Id): number[] {
+  const list = askedStatements.get(agentId) ?? [];
+  askedStatements.delete(agentId);
+  return list;
+}
+
+// ---- the phases of a project and of its sprints ----------------------------------------------
+/** The phases of a project's workflow of one scope, in the order of their numbers. Done comes last. */
+export function phasesOf(projectId: Id, scope: PhaseScope): WorkflowPhase[] {
+  const number = (p: WorkflowPhase) => { const n = /^(\d+)\s/.exec(p.name); return n ? Number(n[1]) : Number.MAX_SAFE_INTEGER; };
+  return (workflowOf(projectId)?.phases ?? []).filter((p) => p.scope === scope).sort((a, b) => number(a) - number(b));
+}
+
+/**
+ * Whether a project is in its first phase, 1 Define. A project whose stage the server has not sent
+ * counts as in Define, as every project starts there.
+ */
+export function inDefine(projectId: Id): boolean {
+  const stage = projectStage(projectId);
+  if (!stage) return true;
+  const first = workflowOf(projectId)?.phases.find((p) => p.scope === PhaseScope.PROJECT && p.first);
+  return stage.phaseId === (first?.id ?? 'define');
+}
+
+/** A move out of the project's present phase, with whether its gate is met. The server sends no gates of a project, so the website reads the one it knows. */
+export interface ProjectMove { to: string; name: string; label: string; by: MoveActor; gate: string; met: boolean }
+
+/** The moves out of a project's present phase, from its workflow. */
+export function projectMoves(projectId: Id): ProjectMove[] {
+  const stage = projectStage(projectId);
+  const workflow = workflowOf(projectId);
+  if (!stage || !workflow) return [];
+  return workflow.moves.filter((m) => m.fromPhaseId === stage.phaseId).map((m) => ({
+    to: m.toPhaseId, name: phaseName(projectId, m.toPhaseId), label: m.label, by: m.by, gate: m.gate,
+    met: !m.gate || (m.gate === 'end_result_agreed' && !!stage.endResult?.agreed),
+  }));
+}
+
+/** Moves a project into another of the project's phases, by a move of its workflow. */
+export function moveProject(projectId: Id, toPhaseId: string): Promise<boolean> {
+  return act('project:' + projectId, (client, scope, key) => client.moveProject({ projectId, toPhaseId },
+    actionOptions(scope, key, new AbortController().signal))).then((reply) => {
+    saveStage(reply?.stage);
+    return !!reply;
+  });
+}
+
+/** A move that the owner may make from a sprint's phase. The gate is met when any move into that phase is met. */
+export interface OwnerMove { to: string; name: string; met: boolean; sentence: string }
+
+/** The phases that the owner may move a sprint into, with their gates, from the sprint's list of next moves. */
+export function ownerMovesOf(sp: WireSprint): OwnerMove[] {
+  const byPhase = new Map<string, OwnerMove>();
+  const listed: Pick<GateState, 'toPhaseId' | 'by' | 'gate' | 'met' | 'sentence'>[] = sp.nextMoves.length ? sp.nextMoves
+    : (workflowOf(sp.projectId)?.moves ?? []).filter((m) => m.fromPhaseId === sp.phaseId)
+      .map((m) => ({ toPhaseId: m.toPhaseId, by: m.by, gate: m.gate, met: !m.gate, sentence: '' }));
+  for (const m of listed) {
+    if (m.toPhaseId === sp.phaseId) continue;
+    const known = byPhase.get(m.toPhaseId) ?? { to: m.toPhaseId, name: phaseName(sp.projectId, m.toPhaseId), met: false, sentence: '' };
+    known.met ||= m.met;
+    // With no move met, the sentence of the owner's own move wins, as the server's refusal names it.
+    if (!m.met && (!known.sentence || m.by === MoveActor.OWNER)) known.sentence = m.sentence;
+    byPhase.set(m.toPhaseId, known);
+  }
+  for (const move of byPhase.values()) if (move.met) move.sentence = '';
+  return [...byPhase.values()];
+}
+
+/** The phase of a sprint's workflow that the build loop calls 7 Hand over: the phase that the move with the gate `review_closed` enters. */
+function handoverPhase(projectId: Id): string {
+  return workflowOf(projectId)?.moves.find((m) => m.gate === 'review_closed')?.toPhaseId ?? 'handover';
+}
+
+/**
+ * The link of a sprint's hand-over: the finished page or the pull request that the move into
+ * 7 Hand over carried. Such a move leaves a phase from which the workflow moves into Hand over.
+ */
+export function handoverLink(sp: WireSprint): string | undefined {
+  const into = handoverPhase(sp.projectId);
+  const from = new Set((workflowOf(sp.projectId)?.moves ?? []).filter((m) => m.toPhaseId === into).map((m) => m.fromPhaseId));
+  return [...sp.outputs].reverse().find((o) => o.url && from.has(o.phaseId))?.url;
+}
+
+/** The sprints of a project that a board shows, in the order of their numbers. */
+export const sprintsOfProject = (projectId: Id): WireSprint[] =>
+  [...wire.sprints.values()].filter((sp) => sp.projectId === projectId).sort((a, b) => a.number - b.number);
+
+/** The tasks of a project that a board shows. */
+export const tasksOfProject = (projectId: Id): WireTask[] => [...wire.tasks.values()].filter((t) => t.projectId === projectId);
+
+/** When a done task finished: the time of its newest event, or nothing for a task that is not done. */
+export function finishedAt(task: WireTask): number | undefined {
+  if (task.state !== TaskState.DONE) return undefined;
+  const last = task.history.at(-1)?.at;
+  return last ? timestampMs(last) : undefined;
+}
+
+// ---- the teams of a project --------------------------------------------------------------
+// The teams of a project open while a screen shows them, and close a short while after the last
+// screen leaves, as a board does.
+interface TeamWatch {
+  projectId: Id;
+  users: number;
+  linger: ReturnType<typeof setTimeout> | undefined;
+  feed: WatchFeed;
+  teams: Map<Id, WireTeam>;
+}
+const teamWatches = new Map<Id, TeamWatch>();
+
+/** Opens the teams of a project for one screen. The returned function releases them. */
+export function openTeams(scope: SessionScope, projectId: Id): () => void {
+  if (workScope !== scope) stopWorkRecords();
+  workScope = scope;
+  let watch = teamWatches.get(projectId);
+  if (!watch) {
+    watch = { projectId, users: 0, linger: undefined, feed: { controller: new AbortController() }, teams: new Map() };
+    teamWatches.set(projectId, watch);
+    const opened = watch;
+    void followWatch(scope, watch.feed, (signal) => workClient(scope).watchTeams({ projectId }, { signal }), (_, frame: WatchTeamsResponse) => {
+      if (teamWatches.get(projectId) !== opened) return;
+      applyChange(opened.teams, frame.change, (x) => x.teams);
+    });
+  }
+  watch.users++;
+  clearTimeout(watch.linger);
+  watch.linger = undefined;
+  const opened = watch;
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    opened.users--;
+    if (opened.users > 0 || teamWatches.get(projectId) !== opened) return;
+    opened.linger = setTimeout(() => {
+      if (opened.users > 0 || teamWatches.get(projectId) !== opened) return;
+      closeTeams(opened);
+      update(() => {});
+    }, lingerMs);
+  };
+}
+
+function closeTeams(watch: TeamWatch): void {
+  clearTimeout(watch.linger);
+  watch.feed.controller.abort();
+  teamWatches.delete(watch.projectId);
+}
+
+/** Keeps the teams of a project open while the screen that calls it is shown. A sample workspace, or a server without the service, opens nothing. */
+export function useTeams(s: State, projectId: Id | null): void {
+  const scope = s.server.agentMode && workOffered() ? captureSession() : null;
+  useEffect(() => (scope && projectId ? openTeams(scope, projectId) : undefined), [scope, projectId]);
+}
+
+/** Whether the open teams of a project hold the server's first list. */
+export const teamsLoaded = (projectId: Id): boolean => !!teamWatches.get(projectId)?.feed.attempt?.initialized;
+
+/** The teams of a project, the project lead's team first, then by the time they were made. */
+export function teamsOfProject(projectId: Id): WireTeam[] {
+  const watch = teamWatches.get(projectId);
+  if (!watch) return [];
+  const made = (t: WireTeam) => (t.createdAt ? timestampMs(t.createdAt) : 0);
+  return [...watch.teams.values()].sort((a, b) => Number(!!a.branch) - Number(!!b.branch) || made(a) - made(b));
+}
+
+/** A team of a project whose teams are open. */
+export const wireTeam = (projectId: Id, teamId: Id): WireTeam | undefined => teamWatches.get(projectId)?.teams.get(teamId);
+
+/** Deletes a team whose agents ended and none of whose tasks is queued or claimed. */
+export function deleteTeam(teamId: Id): Promise<boolean> {
+  return act('team:' + teamId, (client, scope, key) => client.deleteTeam({ teamId },
+    actionOptions(scope, key, new AbortController().signal))).then((reply) => !!reply);
 }

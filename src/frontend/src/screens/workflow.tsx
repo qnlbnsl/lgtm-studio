@@ -11,6 +11,9 @@ import { ProjectSettingRow, Section, Switch, markSaved } from './service';
 import type { ComponentChildren } from 'preact';
 import type { Agent, Id, Ms, Project, Route, State } from '../types';
 import { t as tx } from '../texts';
+import { timestampMs, type Timestamp } from '@bufbuild/protobuf/wkt';
+import * as work from '../server/work-records';
+import { MoveActor, PhaseScope, SprintLane, type OwnerMove, type PhaseOutput, type WireSprint } from '../server/work-records';
 
 // ---- the workflow slice: one record for each project ---------------------------------
 export type Severity = 'minor' | 'major' | 'blocker';
@@ -930,6 +933,182 @@ export function StatusNav({ s, project, current }: { s: State; project: Project;
     </a>)}
   </nav>;
 }
+// ---- the Status view of a project on a server ----------------------------------------------
+// The server sends the project's phase, its sprints with the gates of their next moves, and its
+// agents. The Reviews of the Status view come with sprint C. The End result is a view of Status
+// once the project left 1 Define.
+const GATE_WORD: Record<string, string> = {
+  end_result_agreed: tx('board.status.gate.end_result_agreed'), tasks_done: tx('board.status.gate.tasks_done'),
+  review_closed: tx('board.status.gate.review_closed'), fix_users_cannot_see: tx('board.status.gate.fix_users_cannot_see'),
+};
+const gateWord = (gate: string) => GATE_WORD[gate] ?? gate;
+const timeOf = (t: Timestamp | undefined) => (t ? timestampMs(t) : undefined);
+
+/** The views of Status on a server: the Overview, the End result and the Message board. */
+export function ServerStatusNav({ project, current }: { project: Project; current: 'overview' | 'result' }) {
+  const views = [
+    { id: 'overview', label: tx('board.status.nav.overview'), to: `/p/${project.id}/status` },
+    { id: 'result', label: tx('board.status.nav.end_result'), to: `/p/${project.id}/end-result` },
+    { id: 'messages', label: tx('board.status.nav.message_board'), to: `/p/${project.id}/message-board` },
+  ];
+  return <nav class="wf-nav" aria-label={tx('workflow.status_nav.status_views')}>
+    {views.map((v) => <a key={v.id} class="wf-tab" aria-current={current === v.id ? 'page' : undefined} href={href(v.to)}>{v.label}</a>)}
+  </nav>;
+}
+
+/** One output of a move: what the phase that it left produced. */
+function OutputLine({ projectId, o, now }: { projectId: Id; o: PhaseOutput; now: number }) {
+  const at = timeOf(o.at);
+  return <li>
+    <div class="wf-item">
+      <Icon name={o.gateOverridden ? 'triangle-alert' : 'file-text'} size={15} class={o.gateOverridden ? 'warn-text' : undefined} />
+      <span class="lbl">{o.text || tx('board.status.no_text')}</span>
+      <span class="sub truncate">
+        {tx('board.status.output_of', { phase: work.phaseName(projectId, o.phaseId), by: o.byOwner ? tx('board.status.by_you') : tx('board.status.by_lead') })}
+        {at != null && ' · ' + tx('board.status.ago', { ago: ago(at, now) })}
+        {o.gateOverridden && ' · ' + tx('board.status.gate_overridden')}
+      </span>
+      {o.url && <a class="link" href={o.url} target="_blank" rel="noreferrer">{tx('board.status.open_link')}</a>}
+    </div>
+  </li>;
+}
+
+/** The gates of a sprint's next moves, each with the server's sentence when it is not met. */
+function GateList({ sp }: { sp: WireSprint }) {
+  const moves = work.ownerMovesOf(sp);
+  if (!moves.length) return <span class="faint">—</span>;
+  return <ul class="wf-gates">
+    {moves.map((m) => <li key={m.to}>
+      <b>{m.name}</b>
+      {' · '}
+      {m.met ? <span class="success-text">{tx('board.status.gate_met')}</span> : <span class="warn-text">{m.sentence || tx('board.status.gate_not_met')}</span>}
+    </li>)}
+  </ul>;
+}
+
+/** The Overview of Status for a project on a server. */
+export function ServerOverview({ s, p }: { s: State; p: Project }) {
+  // A server without the Board's service has no phases and no sprints, so the Overview shows its agents only.
+  const offered = work.workOffered();
+  work.useStage(s, p.id);
+  work.useBoard(s, offered ? { projectId: p.id } : null);
+  const now = useNow();
+  const [confirm, setConfirm] = useState<{ sp: WireSprint; move: OwnerMove } | null>(null);
+  if (offered && (!work.stageLoaded(p.id) || !work.boardLoaded({ projectId: p.id }))) return <div class="wf-body" aria-busy="true" />;
+  const stage = work.projectStage(p.id);
+  const phases = work.phasesOf(p.id, PhaseScope.PROJECT);
+  const cur = phases.findIndex((x) => x.id === stage?.phaseId);
+  const entered = timeOf(stage?.phaseEnteredAt);
+  const sprints = work.sprintsOfProject(p.id);
+  const open = sprints.filter((sp) => sp.lane !== SprintLane.DONE);
+  const done = sprints.length - open.length;
+  const fixes = sprints.filter((sp) => sp.fix);
+  const statements = (stage?.endResult?.statements ?? []).filter((x) => !x.removed && !x.exclusion);
+  const holds = statements.filter((x) => work.statementDelivery(work.sprintsOfStatement(p.id, x.number)) === 'holds').length;
+  const moves = work.projectMoves(p.id);
+  const choose = (sp: WireSprint, move: OwnerMove) => { if (move.met) void work.moveSprint(sp.id, move.to); else setConfirm({ sp, move }); };
+  const override = async () => { if (confirm && await work.moveSprint(confirm.sp.id, confirm.move.to, true)) setConfirm(null); };
+  return <div class="wf-body">
+    <ol class="wf-strip" style={{ gridTemplateColumns: `repeat(${Math.max(1, phases.length)}, minmax(0, 1fr))` }} aria-label={tx('board.status.phases_of_the_project')}>
+      {phases.map((x, n) => { const st = n < cur ? 'done' : n === cur ? 'now' : 'next';
+        return <li key={x.id} class={st}>
+          <button type="button" aria-current={st === 'now' ? 'step' : undefined}>
+            <span class="mark">{st === 'done' ? <Icon name="check" size={11} /> : st === 'now' ? <i /> : (/^\d+/.exec(x.name)?.[0] ?? '')}</span>
+            <span class="name">{x.name}</span>
+          </button>
+        </li>; })}
+    </ol>
+    <p class="wf-status">
+      {stage && <span>{entered != null ? tx('board.status.in_phase_for', { phase: work.phaseName(p.id, stage.phaseId), ago: ago(entered, now) }) : work.phaseName(p.id, stage.phaseId)}</span>}
+      <span>{sprints.length ? tx('board.status.sprints_done', { done, count: sprints.length }) : tx('workflow.overview.no_sprints')}</span>
+      {statements.length > 0 && <a class="link" href={href(`/p/${p.id}/end-result`)}>{tx('board.status.statements_hold', { holds, count: statements.length })}</a>}
+    </p>
+    <section class="wf-detail wf-open" aria-label={tx('board.status.the_project')}>
+      <dl class="wf-parts">
+        <dt>{tx('board.status.next_moves')}</dt>
+        <dd>
+          {moves.length === 0 ? <span class="muted">{tx('board.status.no_moves')}</span> : <ul class="wf-made" aria-label={tx('board.status.next_moves_of_the_project')}>
+            {moves.map((m) => <li key={m.to + m.by}>
+              <div class="wf-item">
+                <Icon name="arrow-right" size={15} />
+                <span class="lbl">{m.name}</span>
+                <span class="sub truncate">
+                  {m.label}
+                  {' · '}
+                  {m.by === MoveActor.OWNER ? tx('board.status.by_you_word') : tx('board.status.by_lead_word')}
+                  {m.gate && ' · ' + (m.met ? tx('board.status.gate_met') : gateWord(m.gate))}
+                </span>
+                {m.by === MoveActor.OWNER && m.met && <button type="button" class="btn sm" disabled={work.workBusy('project:' + p.id)} onClick={() => void work.moveProject(p.id, m.to)}>
+                  {tx('board.status.move_to', { phase: m.name })}
+                </button>}
+              </div>
+            </li>)}
+          </ul>}
+        </dd>
+        <dt>{tx('workflow.overview.outputs')}</dt>
+        <dd>
+          {(stage?.outputs.length ?? 0) === 0 ? <span class="muted">{tx('board.status.no_outputs')}</span> : <ul class="wf-made" aria-label={tx('board.status.outputs_of_the_project')}>
+            {[...stage!.outputs].reverse().map((o, i) => <OutputLine key={i} projectId={p.id} o={o} now={now} />)}
+          </ul>}
+        </dd>
+      </dl>
+    </section>
+    <div class="section-head wf-sec"><h2>{tx('board.status.sprints')}</h2><span class="count">{open.length}</span></div>
+    <div class="table-wrap">
+      <table class="table" aria-label={tx('board.status.sprints')}>
+        <thead><tr>
+          <th>{tx('workflow.overview.sprint')}</th><th>{tx('board.status.phase')}</th><th>{tx('board.status.in_phase')}</th>
+          <th>{tx('board.status.next_moves')}</th><th>{tx('board.status.hand_over')}</th><th aria-label={tx('board.status.move')} />
+        </tr></thead>
+        <tbody>
+          {open.length === 0 ? <tr><td colspan={6} class="muted" data-empty>{tx('board.status.no_open_sprints')}</td></tr>
+          : open.map((sp) => { const since = timeOf(sp.phaseEnteredAt); const link = work.handoverLink(sp); const own = work.ownerMovesOf(sp);
+            return <tr key={sp.id}>
+              <td class="wrap">
+                <span class="tag">{sp.label}</span>{' '}
+                <a class="wf-strong" href={href(`/p/${p.id}/sprint/${sp.id}`)}>{sp.name}</a>
+                {sp.fix && <span class="badge warn" style="margin-left:6px">{tx('board.status.fix')}</span>}
+              </td>
+              <td class="wrap">{work.phaseName(p.id, sp.phaseId)}</td>
+              <td class="muted num">{since != null ? ago(since, now) : '—'}</td>
+              <td class="wrap"><GateList sp={sp} /></td>
+              <td class="wrap">{link ? <a class="link" href={link} target="_blank" rel="noreferrer">{tx('board.status.hand_over_link')}</a> : <span class="faint">—</span>}</td>
+              <td>
+                <Menu class="btn sm" align="end" width={260} label={tx('board.status.move_sprint', { label: sp.label })} disabled={!own.length || work.workBusy('sprint:' + sp.id)}
+                  trigger={<>{tx('board.status.move')}<Icon name="chevron-down" size={13} /></>}
+                  items={own.map((m) => ({ label: m.name, hint: m.met ? undefined : tx('board.status.gate_not_met'), onSelect: () => choose(sp, m) }))} />
+              </td>
+            </tr>; })}
+        </tbody>
+      </table>
+    </div>
+    {confirm && <section class="wf-detail wf-open" role="alertdialog" aria-label={tx('board.status.move_sprint_to', { label: confirm.sp.label, phase: confirm.move.name })}>
+      <header><h2>{tx('board.status.move_sprint_to', { label: confirm.sp.label, phase: confirm.move.name })}</h2></header>
+      <p><Icon name="triangle-alert" size={14} class="warn-text" /> {confirm.move.sentence || tx('board.status.gate_not_met')}</p>
+      <div class="row" style="gap:8px">
+        <button type="button" class="btn primary" disabled={work.workBusy('sprint:' + confirm.sp.id)} onClick={() => void override()}>{tx('board.status.move_past_the_gate')}</button>
+        <button type="button" class="btn" onClick={() => setConfirm(null)}>{tx('board.status.cancel')}</button>
+      </div>
+    </section>}
+    <Agents s={s} p={p} />
+    <div class="section-head wf-sec"><h2>{tx('workflow.overview.fix_sprints')}</h2><span class="count">{fixes.length}</span></div>
+    <div class="table-wrap">
+      <table class="table wf-fixes" aria-label={tx('workflow.overview.fix_sprints')}>
+        <thead><tr><th>{tx('workflow.overview.sprint')}</th><th>{tx('workflow.overview.name')}</th><th>{tx('workflow.overview.reason')}</th><th>{tx('board.status.phase')}</th></tr></thead>
+        <tbody>
+          {fixes.length === 0 ? <tr><td colspan={4} class="muted" data-empty>{tx('workflow.overview.no_fix_sprints')}</td></tr>
+          : fixes.map((sp) => <tr key={sp.id}>
+            <td class="wrap"><span class="tag">{sp.label}</span></td>
+            <td class="wrap"><a class="wf-strong" href={href(`/p/${p.id}/sprint/${sp.id}`)}>{sp.name}</a></td>
+            <td class="wrap muted">{sp.fixReason ?? ''}</td>
+            <td class="wrap muted">{work.phaseName(p.id, sp.phaseId)}</td>
+          </tr>)}
+        </tbody>
+      </table>
+    </div>
+  </div>;
+}
+
 export function WorkflowTab({ s, project, route }: { s: State; project: Project; route: Route }) {
   const w = ensure(s, project); const view = route.parts[3] || 'overview';
   // The end result and Actions are views of the project, and the settings are a page of the project's Settings.

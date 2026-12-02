@@ -3,7 +3,8 @@
 import type { ComponentChildren } from 'preact';
 import { useState, useEffect, useRef } from 'preact/hooks';
 import { Icon, cx, href, useMedia, ago, clock, dayLabel, useNow, HOUR } from '../lib';
-import { agentOf, agentLabel, questionRoute, taskPathById } from '../data';
+import { agentOf, agentLabel, questionRoute, taskPathById, threadRouteForRequest } from '../data';
+import { PermissionAnswers, QuestionForm, RequestSubject, RuleChoice, isServerRequest, requestActionWord, requestOutcomeText, ruleText } from '../thread';
 import * as act from '../actions';
 import { Avatar, Back, Empty, Cited, CodeBox, ListResizer, Menu } from '../ui';
 import { defineOf } from '../define';
@@ -30,6 +31,10 @@ const OWN = '__own'; const REC = '__rec';
 // a card opens the page with the agent's recommendation declined.
 function QuestionDoc({ s, r, declined }: { s: State; r: Request; declined: boolean }) {
   const now = useNow(); const a = agentOf(s, r.agent); const own = useRef<HTMLInputElement>(null);
+  // A request from the server answers through its own record: its rule choices, the choices of a Mode request, and a form.
+  const srv = isServerRequest(r) ? r : null;
+  const [rule, setRule] = useState<number>(); const [busy, setBusy] = useState(false);
+  const run = (sent: unknown) => { if (sent instanceof Promise) { setBusy(true); void sent.finally(() => setBusy(false)); } };
   const [pick, setPick] = useState<string[]>([]); const [text, setText] = useState('');
   const done = r.status !== 'open'; const off = r.status === 'cancelled'; const opts = r.options || []; const isA = r.kind === 'approval';
   const multi = !isA && !!r.multi;
@@ -69,7 +74,9 @@ function QuestionDoc({ s, r, declined }: { s: State; r: Request; declined: boole
   const background = r.what || (r.body && r.body !== title ? r.body : undefined);
   const st = r.statement ? defineOf(s, r.project)?.statements.find((x) => x.n === r.statement)?.lead || s.workflow?.[r.project]?.result.statements[r.statement - 1]?.text : null;
   const asker = <span>{agentLabel(s, a, { withTeam: true })}</span>;
-  const discuss = <button type="button" class="btn sm qd-thread" onClick={() => act.openSidePanel(r.agent)}><Icon name="message-square" size={13} />{t('questions.question_doc.discuss')}</button>;
+  const discuss = srv
+    ? <a class="btn sm qd-thread" href={href(threadRouteForRequest(s, r))}><Icon name="message-square" size={13} />{t('questions.question_doc.discuss')}</a>
+    : <button type="button" class="btn sm qd-thread" onClick={() => act.openSidePanel(r.agent)}><Icon name="message-square" size={13} />{t('questions.question_doc.discuss')}</button>;
   const blocks = r.blocks && (r.task ? <a class="link mono" href={href(taskPathById(r.project, r.task))}>{r.blocks}</a> : <span class="mono">{r.blocks}</span>);
   const about = st && <a class="link" href={href(`/p/${r.project}/end-result`)}>{r.statement}. {st}</a>;
   const state: [string, ComponentChildren, string?] = off ? ['Status', 'Cancelled'] : done ? ['Answered', when || 'Yes', 'num']
@@ -78,7 +85,8 @@ function QuestionDoc({ s, r, declined }: { s: State; r: Request; declined: boole
   const facts = <p class="qd-meta">{asker}{blocks && <span><i>{t('questions.question_doc.blocks')}</i>{blocks}</span>}{isA && r.tool && <span><i>{t('questions.question_doc.tool')}</i>{r.tool}</span>}<span class={state[2]}><i>{state[0]}</i>{state[1]}</span>{about && <span class="qd-about"><i>{t('questions.question_doc.statement')}</i>{about}</span>}</p>;
   // A section is a ruled part of the report.
   const sec = (name: string, body: ComponentChildren) => <section class="qd-sec" key={name}><h3>{name}</h3>{body}</section>;
-  const command = isA && sec('Command', <div class="qd-body qd-cmd">
+  const command = isA && srv ? sec(requestActionWord(srv) || 'Command', <div class="qd-body qd-cmd"><RequestSubject r={srv} /></div>)
+    : isA && sec('Command', <div class="qd-body qd-cmd">
     {r.command ? <CodeBox text={r.command} label={t('questions.question_doc.command')} /> : <p>{t('questions.question_doc.hidden_by_the_harness_you_cannot')}</p>}
     <h4>{t('questions.question_doc.folder')}</h4>
     <CodeBox text={r.folder} label={t('questions.question_doc.folder_2')} />
@@ -90,7 +98,19 @@ function QuestionDoc({ s, r, declined }: { s: State; r: Request; declined: boole
     <button type="button" class="btn" onClick={() => act.answerRequest(r.id, o)}><Icon name={icon} size={14} />{label}</button>
     <Menu class="btn split-more" label={t('questions.question_doc.more_ways_to_o', { o })} trigger={<Icon name="chevron-down" size={14} />} items={[{ label: always, onSelect: () => act.answerRequest(r.id, alwaysId) }]} />
   </span>;
-  const answers = isA
+  const outcome = srv && done ? requestOutcomeText(srv) : '';
+  const made = srv && done && srv.record.rule ? ruleText(srv.record.rule.match) : '';
+  const serverAnswers = srv && (isA
+    ? sec('Decision', done ? <p class="qd-body qd-decided">
+      {off ? outcome || t('questions.question_doc.cancelled') : <>{r.answer}{mine}</>}
+      {!off && outcome && <span class="muted"> {outcome}</span>}
+      {made && <span class="muted"> {t('permissions.rule.made', { rule: made })}</span>}
+    </p> : <div class="qd-body" aria-busy={busy || undefined}>
+      {srv.action !== 'mode' && <RuleChoice r={srv} value={rule} onChange={setRule} />}
+      <div class="qd-decide"><PermissionAnswers r={srv} rule={rule} busy={busy} onAnswer={(o) => run(act.answerRequest(r.id, o))} /></div>
+    </div>)
+    : sec('Answers', done ? <p class="qd-body qd-decided">{outcome || r.answer}</p> : <div class="qd-body"><QuestionForm r={srv} /></div>));
+  const answers = serverAnswers || (isA
     ? sec('Decision', done ? <p class="qd-body qd-decided">{off ? t('questions.question_doc.cancelled') : <>{r.answer}{mine}</>}</p> : <div class="qd-body qd-decide">
       {split(allowLabel && allowLabel !== 'Allow' ? allowLabel : 'Allow', 'check', 'allow', 'Always allow', 'always')}
       {split('Deny', 'x', 'deny', 'Always deny', 'never')}
@@ -107,7 +127,7 @@ function QuestionDoc({ s, r, declined }: { s: State; r: Request; declined: boole
         </span></li>}
       </ul>
       {!done && <button type="button" class="btn qd-send" disabled={!ready} onClick={send}><Icon name="send" size={13} />{t('questions.question_doc.send_answer')}</button>}
-    </div>);
+    </div>));
   const refs = (r.refs?.length ?? 0) > 0 && sec('References', <ol class="qd-refs qd-body">{r.refs!.map((f, i) => <li key={f}><span class="qc-cite">[{i + 1}]</span><a class="link mono" href={href(`/p/${r.project}/files?f=${encodeURIComponent(f)}`)}>{f}</a></li>)}</ol>);
   return <article class={cx('qd', done && 'done')} id={'req-' + r.id} aria-labelledby={'qd-' + r.id}>
     <header class="qd-head"><h2 id={'qd-' + r.id}>{title}</h2>{discuss}</header>

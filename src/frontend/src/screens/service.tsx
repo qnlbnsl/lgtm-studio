@@ -18,6 +18,10 @@ import * as act from '../actions';
 import * as board from '../live/board';
 import * as mocks from '../live/mocks';
 import * as server from '../server/sync';
+import type { PermissionLevel } from '@lgtm/api/agents';
+import { agentLevelPending, permissionSettingsPending, setPermissionSettingsOnServer } from '../server/agent-actions';
+import { retainedAgent } from '../server/agent-records';
+import { currentPermissionSettings, permissionLevel, permissionMode, requestsOffered } from '../server/requests';
 import {
   addRepository, defaultFolderMachine, folderFailure, folderIntent, folderMachineRemoved, folderNetwork,
   folderRejected, folderRepositoryMissing, inspectFolder, type FolderIntent,
@@ -1651,14 +1655,67 @@ const PERMISSION_HINT: Record<string, string> = {
   'Automatic review': tx('service.permission_hint.automatic_review'),
   'Full access': tx('service.permission_hint.full_access'),
 };
-function PermissionPicker({ value, onChange, name }: { value: string | null; onChange: (mode: string) => unknown; name: string }) {
-  return <div class="svc-radios" role="radiogroup" aria-label={tx('service.permission_picker.permission')}>
+function PermissionPicker({ value, onChange, name, label }: { value: string | null; onChange: (mode: string) => unknown; name: string; label?: string }) {
+  return <div class="svc-radios" role="radiogroup" aria-label={label ?? tx('service.permission_picker.permission')}>
     {PERMISSION_MODES.map((p) => <label key={p} class={cx('svc-radio', value === p && 'on')}>
     <input type="radio" name={name} checked={value === p} onChange={() => onChange(p)} />
     <span><b>{p}</b><small>{PERMISSION_HINT[p]}</small></span>
   </label>)}
   </div>;
 }
+
+// ---- the permission settings of a server (stage 1, part 2) -------------------------
+interface PermissionSettingsDraft { leadLevel: PermissionLevel; workerLevel: PermissionLevel; rulesAnswer: boolean }
+/**
+ * The owner's permission settings on a server. A change shows at once and goes to the server. The watch then
+ * confirms it, and a refused change shows the server's value again.
+ */
+function usePermissionSettings() {
+  const scope = server.captureSession();
+  const saved = scope ? currentPermissionSettings(scope) : undefined;
+  const [draft, setDraft] = useState<PermissionSettingsDraft>();
+  const savedKey = saved ? `${saved.leadLevel}/${saved.workerLevel}/${saved.rulesAnswer}` : '';
+  useEffect(() => setDraft(undefined), [savedKey]);
+  const shown: PermissionSettingsDraft | undefined = draft ?? (saved && { leadLevel: saved.leadLevel, workerLevel: saved.workerLevel, rulesAnswer: saved.rulesAnswer });
+  const pending = !!scope && permissionSettingsPending(scope);
+  const change = async (patch: Partial<PermissionSettingsDraft>) => {
+    if (!scope || !shown || pending) return;
+    const next = { ...shown, ...patch };
+    setDraft(next);
+    const stored = await setPermissionSettingsOnServer(scope, next);
+    if (!scope.isCurrent()) return;
+    if (stored) markSaved();
+    else setDraft(undefined);
+  };
+  return { shown, pending, change };
+}
+const settingsFieldset = 'border:0;padding:0;margin:0;min-width:0';
+function ServerPermissionDefaults(_: ScreenProps) {
+  const { shown, pending, change } = usePermissionSettings();
+  return <fieldset disabled={!shown || pending} aria-busy={!shown || pending} style={settingsFieldset}>
+    <div class="svc-rows">
+      <Row label={tx('permissions.settings.lead_level')} hint={tx('permissions.settings.lead_level_hint')} top>
+        <PermissionPicker name="df-lead-level" label={tx('permissions.settings.lead_level')} value={shown ? permissionMode(shown.leadLevel) : null}
+          onChange={(mode) => change({ leadLevel: permissionLevel(mode) })} />
+      </Row>
+      <Row label={tx('permissions.settings.worker_level')} hint={tx('permissions.settings.worker_level_hint')} top>
+        <PermissionPicker name="df-worker-level" label={tx('permissions.settings.worker_level')} value={shown ? permissionMode(shown.workerLevel) : null}
+          onChange={(mode) => change({ workerLevel: permissionLevel(mode) })} />
+      </Row>
+    </div>
+  </fieldset>;
+}
+function ServerStandingRules(_: ScreenProps) {
+  const { shown, pending, change } = usePermissionSettings();
+  return <div class="svc-rows" aria-busy={!shown || pending}>
+    <Row label={tx('permissions.settings.rules_answer')} hint={tx('permissions.settings.rules_answer_hint')}>
+      <Switch on={shown?.rulesAnswer} label={tx('permissions.settings.rules_answer')} disabled={!shown || pending} onChange={(rulesAnswer) => change({ rulesAnswer })} />
+    </Row>
+  </div>;
+}
+// The sections of Settings that a server with the request service makes real. The other sections are not connected.
+const SERVER_SECTIONS: Record<string, ComponentType<ScreenProps>> = { defaults: ServerPermissionDefaults, 'stall-watch': ServerStandingRules };
+
 function Appearance({ s }: ScreenProps) {
   const p = s.prefs;
   return <div class="svc-rows">
@@ -2033,11 +2090,12 @@ export function ServiceSettings({ s, route }: { s: State; route: Route }) {
   // The GitHub section is drawn on sample data only. The service has no GitHub connection yet.
   const sections = SECTIONS.filter((x) => !live.on || x[0] !== 'github');
   const cur = sections.find((x) => x[0] === want) || sections[0]!; const Body = cur[3];
+  const ServerBody = s.server.agentMode && requestsOffered() ? SERVER_SECTIONS[cur[0]] : undefined;
   if (!live.on) return <SettingsShell s={s} current={cur[0]}>
     <div class="svc-pane" data-main>
-      {s.server.repositoryMode && cur[0] !== 'appearance' ? <NotConnected what="This page" /> : <>
+      {s.server.repositoryMode && cur[0] !== 'appearance' && !ServerBody ? <NotConnected what="This page" /> : <>
         <div class="page-head"><h1 class="page-title">{cur[1]}</h1><span class="sub">{cur[4]}</span><Saved s={s} /></div>
-        <Body key={cur[0]} s={s} />
+        {ServerBody ? <ServerBody key={'server-' + cur[0]} s={s} /> : <Body key={cur[0]} s={s} />}
       </>}
     </div>
   </SettingsShell>;
@@ -2343,5 +2401,45 @@ export function ProjectSettings({ s, project: p, page }: { s: State; project: Pr
         </Row>
       </div>
     </Section>}
+  </div>;
+}
+
+// ---- one project's settings on a server (stage 1, part 2) ------------------------------
+/**
+ * Project Settings → Agents → Permissions of a project on a server: the level of the project's lead. The server
+ * stores the level and the lead's session takes it; lowering the lead also lowers its running workers above it.
+ * Until the session took the level, the agent's record names it as requested.
+ */
+export function RealProjectSettings({ s, project: p }: { s: State; project: Project }) {
+  const scope = server.captureSession();
+  const lead = byId(s.agents, p.lead);
+  const record = scope && lead ? retainedAgent(scope, lead.id)?.agent : undefined;
+  const requested = record?.requestedLevel !== undefined ? permissionMode(record.requestedLevel) : '';
+  const pending = !!scope && !!lead && agentLevelPending(scope, lead.id);
+  const [draft, setDraft] = useState<string>();
+  useEffect(() => setDraft(undefined), [lead?.permission, requested]);
+  const value = draft ?? (requested || lead?.permission || '');
+  const change = async (mode: string) => {
+    if (!lead || !scope || pending || mode === value) return;
+    setDraft(mode);
+    const stored = await act.setAgentConfig(lead.id, { permission: mode });
+    if (!scope.isCurrent()) return;
+    if (stored === true) markSaved();
+    else setDraft(undefined);
+  };
+  return <div class="page svc-project" aria-busy={pending}>
+    <Section title={tx('service.project_settings.permissions')}>
+      <div class="svc-rows">
+        <ProjectSettingRow label={tx('permissions.settings.project_lead')} id="ps-lead-level" hint={tx('permissions.settings.project_lead_hint')}>
+          <span class="col" style="gap:4px">
+            <select id="ps-lead-level" class="select" value={value} disabled={!lead || pending} onChange={(e) => { const mode = e.currentTarget.value; e.currentTarget.value = value; void change(mode); }}>
+              {!value && <option value="" disabled />}
+              {PERMISSION_MODES.map((mode) => <option key={mode} value={mode}>{mode}</option>)}
+            </select>
+            {requested && requested !== lead?.permission && <span class="muted" role="status">{tx('permissions.settings.level_requested', { level: requested })}</span>}
+          </span>
+        </ProjectSettingRow>
+      </div>
+    </Section>
   </div>;
 }

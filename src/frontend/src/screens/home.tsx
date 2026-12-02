@@ -11,7 +11,10 @@ import { homeTab } from '../define';
 import * as act from '../actions';
 import * as board from '../live/board';
 import { RequestBlock, Avatar, Menu, Empty, StateWord } from '../ui';
-import type { Id, Project, Request, Route, State } from '../types';
+import { ServerRequestCard, isServerRequest } from '../thread';
+import { ProjectKind, ProjectMergeState, type Project as ProjectRecord } from '@lgtm/api/projects';
+import * as server from '../server/sync';
+import type { Agent, Id, Project, Request, Route, State, Status } from '../types';
 import { t as tx } from '../texts';
 
 const KINDS = ['question', 'approval', 'merge', 'failed'];
@@ -81,7 +84,9 @@ function RequestRow({ s, r, now, ex, onToggle: toggle }: { s: State; r: Request;
     </tr>
     {ex && <tr class="rq-detail">
       <td colspan={COLS.length}>
-        <RequestBlock s={s} request={r} variant="detail" primary={true} openThread={threadRouteForRequest(s, r)} />
+        {isServerRequest(r)
+          ? <ServerRequestCard s={s} r={r} who={false} openThread={threadRouteForRequest(s, r)} />
+          : <RequestBlock s={s} request={r} variant="detail" primary={true} openThread={threadRouteForRequest(s, r)} />}
       </td>
     </tr>}
   </>;
@@ -204,7 +209,55 @@ export function StageDots({ stage }: { stage: string }) {
     <span>{stage}</span>
   </span>;
 }
+// ---- projects of the server --------------------------------------------------------
+// A project of the server shows the state of its merge in place of the sample's stage words, its lead's state and last
+// output as its activity, its branch as the way into its code, and "Archive" once all its agents are final.
+const MERGE_STATUS: Partial<Record<ProjectMergeState, Status>> = {
+  [ProjectMergeState.WAITING_FOR_OWNER]: { word: tx('repositories.merge.waiting'), tone: 'warn' },
+  [ProjectMergeState.MERGING]: { word: tx('repositories.merge.merging'), tone: 'ok' },
+  [ProjectMergeState.MERGED]: { word: tx('repositories.merge.merged'), tone: null },
+  [ProjectMergeState.REFUSED]: { word: tx('repositories.merge.refused'), tone: 'warn' },
+  [ProjectMergeState.DECLINED]: { word: tx('repositories.merge.declined'), tone: null },
+};
+const LEAD_WORDS: Record<string, string> = {
+  starting: tx('mission.state_word.starting'), working: tx('mission.state_word.working'), idle: tx('mission.state_word.idle'),
+  stopped: tx('mission.state_word.stopped'), failed: tx('server.agent_records.failed'),
+};
+const serverProject = (s: State, p: Project): ProjectRecord | undefined => (s.server.agentMode ? server.projectRecord(p.id) : undefined);
+/** The status of a project: an open request first, then its merge, then the state of its agents. */
+function statusOf(s: State, p: Project): Status {
+  const status = projectStatus(s, p);
+  if (status.tone === 'warn' || p.archived) return status;
+  const merge = serverProject(s, p)?.merge;
+  return (merge && MERGE_STATUS[merge.state]) || status;
+}
+function leadActivity(lead: Agent, now: number): string {
+  const word = LEAD_WORDS[lead.state] ?? lead.state;
+  return lead.lastOutputAt ? tx('repositories.all_projects.activity', { state: word, ago: ago(lead.lastOutputAt, now) }) : word;
+}
+const finalState = (a: Agent) => a.state === 'stopped' || a.state === 'failed';
+function archiveServerProject(p: Project) {
+  act.openDialog({
+    type: 'confirm', title: tx('repositories.archive.archive_name', { name: p.name }), body: tx('repositories.archive.body'),
+    action: tx('repositories.archive.archive_project'), pendingLabel: tx('repositories.archive.archiving'), danger: false, waitForReply: true,
+    onConfirm: async () => {
+      const scope = server.captureSession();
+      if (!scope) return false;
+      try {
+        await server.archiveProject(scope, p.id);
+        if (scope.isCurrent()) act.toast(tx('repositories.archive.project_archived'));
+        return scope.isCurrent();
+      } catch (e) {
+        if (scope.isCurrent()) act.toast(server.reason(e), 'error');
+        return false;
+      }
+    },
+  });
+}
+
 export function ProjectTable({ s, projects, showRepo = true }: { s: State; projects: Project[]; showRepo?: boolean }) {
+  const now = useNow();
+  const real = s.server.agentMode;
   return <table class="table">
     <thead>
       <tr>
@@ -221,7 +274,9 @@ export function ProjectTable({ s, projects, showRepo = true }: { s: State; proje
     </thead>
     <tbody>
       {projects.map((p) => {
-      const st = projectStatus(s, p); const lead = leadOf(s, p); const ags = agentsOfProject(s, p.id); const working = ags.filter((a) => a.state === 'working').length;
+      const st = statusOf(s, p); const lead = leadOf(s, p); const ags = agentsOfProject(s, p.id); const working = ags.filter((a) => a.state === 'working').length;
+      const record = serverProject(s, p);
+      const archivable = real && !p.archived && record?.kind !== ProjectKind.REPOSITORY && ags.every(finalState);
       return <tr key={p.id} class={cx('click', st.tone === 'warn' && 's-warn', st.tone === 'ok' && 's-ok')} onClick={() => go(`/p/${p.id}/${homeTab()}`)}>
         <td class="state-cell">
           <a href={href(`/p/${p.id}/${homeTab()}`)} style="font-weight:var(--weight-medium)" onClick={(e) => e.stopPropagation()}>
@@ -231,12 +286,15 @@ export function ProjectTable({ s, projects, showRepo = true }: { s: State; proje
         {showRepo && <td class="mono muted">{repoOf(s, p).name}</td>}
         <td>{p.archived ? <span class="muted">—</span> : <StageDots stage={p.stage} />}</td>
         <td><StateWord status={st} /></td>
-        <td class="muted truncate" style="max-width:260px">{p.archived ? '—' : (lead.activity || agentStatus(s, lead).word)}</td>
+        <td class="muted truncate" style="max-width:260px">{p.archived ? '—' : real ? leadActivity(lead, now) : (lead.activity || agentStatus(s, lead).word)}</td>
         <td class="num muted">{p.archived ? '—' : tx('home.project_table.working_of_ags', { working, ags: ags.length })}</td>
         <td class="muted">{machineOf(s, p.machine)?.name}</td>
-        <td class="mono muted">{p.branch}</td>
+        <td class="mono muted">{real && p.branch ? <button type="button" class="link mono" aria-label={tx('repositories.code.code_of_name', { name: p.name })}
+          onClick={(e) => { e.stopPropagation(); act.openDialog({ type: 'project-code', project: p.id }); }}>{p.branch}</button> : p.branch}</td>
         <td style="text-align:right">
-          {p.archived && <button type="button" class="btn sm" aria-busy={board.busy('project:' + p.id)} disabled={board.busy('project:' + p.id)} onClick={(e) => { e.stopPropagation(); act.archiveProject(p.id, false); }}>
+          {archivable && <button type="button" class="btn sm" aria-label={tx('repositories.archive.archive_name_label', { name: p.name })}
+            onClick={(e) => { e.stopPropagation(); archiveServerProject(p); }}>{tx('repositories.archive.archive')}</button>}
+          {!real && p.archived && <button type="button" class="btn sm" aria-busy={board.busy('project:' + p.id)} disabled={board.busy('project:' + p.id)} onClick={(e) => { e.stopPropagation(); act.archiveProject(p.id, false); }}>
           {tx('home.project_table.restore')}
         </button>}
         </td>
@@ -248,10 +306,13 @@ export function ProjectTable({ s, projects, showRepo = true }: { s: State; proje
 }
 export function AllProjects({ s }: { s: State }) {
   const [q, setQ] = useState(''); const [status, setStatus] = useState('all');
+  // On a server, All lists the projects that are not archived, and the Archived filter lists the others.
+  const real = s.server.agentMode;
   let ps = [...s.projects].sort((a, b) => (a.archived ? 1 : 0) - (b.archived ? 1 : 0));
-  const counts: Record<string, number> = { all: ps.length, needs: ps.filter((p) => projectStatus(s, p).tone === 'warn').length, archived: ps.filter((p) => p.archived).length };
+  const inAll = (p: Project) => !real || !p.archived;
+  const counts: Record<string, number> = { all: ps.filter(inAll).length, needs: ps.filter((p) => statusOf(s, p).tone === 'warn').length, archived: ps.filter((p) => p.archived).length };
   ps = ps.filter((p) => (!q || `${p.name} ${repoOf(s, p).name} ${p.branch} ${p.goal}`.toLowerCase().includes(q.toLowerCase()))
-    && (status === 'all' || (status === 'needs' && projectStatus(s, p).tone === 'warn') || (status === 'archived' && p.archived)));
+    && ((status === 'all' && inAll(p)) || (status === 'needs' && statusOf(s, p).tone === 'warn') || (status === 'archived' && p.archived)));
   return <div class="view">
     <div class="home-head">
       <h1>{tx('home.all_projects.all_projects')}</h1>

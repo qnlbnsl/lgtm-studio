@@ -893,9 +893,18 @@ export function ReadOnlyBar({ s, agent, center, onLead }: ReadOnlyBarProps) {
 /** A task or a file the owner can attach to a message. The live website adds the engine's reference. */
 export type ContextItem = { k: string; label: string; icon: string; reference?: { _tag: string; [more: string]: unknown } };
 type ContextChoice = string | ContextItem;
+const isLeadRole = (a: Agent) => a.role === 'project-lead' || a.role === 'team-lead';
+// A statement of the end result as a reference of a message. Its key is the statement's number.
+const statementItem = (x: { number: number; text: string }): ContextItem => ({
+  k: String(x.number), icon: 'hash',
+  label: x.text ? tx('board.composer.statement_text', { number: x.number, text: x.text }) : tx('board.composer.statement', { number: x.number }),
+  reference: { _tag: 'statement', number: x.number },
+});
 function ContextPicker({ s, agent, onAdd, onClose }: { s: State; agent: Agent; onAdd: (x: ContextChoice) => void; onClose: () => void }) {
-  // A message to an agent of the server names tasks of the agent's project. Files wait for the Files view.
+  // A message to an agent of the server names tasks of the agent's project, and a message to a lead also
+  // statements of the project's end result. Files wait for the Files view.
   const fromServer = !!s.server.agentMode;
+  const withStatements = fromServer && isLeadRole(agent);
   const [q, setQ] = useState('');
   const [found, setFound] = useState<ContextItem[]>([]);
   useEffect(() => {
@@ -909,9 +918,13 @@ function ContextPicker({ s, agent, onAdd, onClose }: { s: State; agent: Agent; o
   const match = (x: ContextItem) => x.label.toLowerCase().includes(q.toLowerCase());
   const serverTasks: ContextItem[] = fromServer ? s.tasks.filter((t) => t.project === agent.project && t.state !== 'dropped')
     .map((t) => ({ k: t.id, label: `${t.label} ${t.title}`, icon: 'list-checks', reference: { _tag: 'task', id: t.id } })) : [];
+  const serverStatements: ContextItem[] = withStatements ? (work.projectStage(agent.project)?.endResult?.statements ?? [])
+    .filter((x) => !x.removed).map(statementItem) : [];
+  const S = serverStatements.filter(match).slice(0, 8);
   const T = fromServer ? serverTasks.filter(match).slice(0, 8) : liveMode.on ? found.filter((x) => x.reference!._tag === 'task') : tasks.filter(match).slice(0, 6);
   const F = fromServer ? [] : liveMode.on ? found.filter((x) => x.reference!._tag === 'file') : files.filter(match).slice(0, 6);
   useKey((e) => { if (e.key === 'Escape') { e.stopPropagation(); onClose(); } }, []);
+  const search = withStatements ? tx('board.composer.search_tasks_and_statements') : fromServer ? tx('board.composer.search_tasks') : tx('ui.context_picker.search_tasks_and_files');
   const row = (x: ContextItem) => <button type="button" key={x.k} class="menu-item" onClick={() => onAdd(liveMode.on || fromServer ? x : x.k)}>
     <Icon name={x.icon} size={14} />
     <span class="truncate">{x.label}</span>
@@ -919,11 +932,12 @@ function ContextPicker({ s, agent, onAdd, onClose }: { s: State; agent: Agent; o
   return <div class="menu" style="position:absolute;left:8px;bottom:calc(100% + 4px);width:min(380px,calc(100% - 16px))">
     <div class="search" style="padding:2px">
       <Icon name="search" size={14} />
-      <input class="input" autofocus placeholder={fromServer ? tx('board.composer.search_tasks') : tx('ui.context_picker.search_tasks_and_files')} aria-label={fromServer ? tx('board.composer.search_tasks') : tx('ui.context_picker.search_tasks_and_files')} value={q} onInput={(e) => setQ((e.target as HTMLInputElement).value)} />
+      <input class="input" autofocus placeholder={search} aria-label={search} value={q} onInput={(e) => setQ((e.target as HTMLInputElement).value)} />
     </div>
+    {S.length > 0 && <><div class="menu-label">{tx('board.composer.statements')}</div>{S.map(row)}</>}
     {T.length > 0 && <><div class="menu-label">{tx('ui.context_picker.tasks')}</div>{T.map(row)}</>}
     {F.length > 0 && <><div class="menu-label">{tx('ui.context_picker.files')}</div>{F.map(row)}</>}
-    {!T.length && !F.length && <div class="menu-label">{tx('ui.context_picker.nothing_matches_q', { q })}</div>}
+    {!S.length && !T.length && !F.length && <div class="menu-label">{tx('ui.context_picker.nothing_matches_q', { q })}</div>}
   </div>;
 }
 // Files and images go with a message. They come from the paperclip button, a drop on the
@@ -1005,7 +1019,19 @@ export function Composer({ s, agentId, center, bare = false, leadActions }: Comp
   // On the server, a message names tasks of the agent's project. The project's tasks load while the owner picks them.
   const taskRefs = !!leadActions && !!s.server.agentMode;
   work.useBoard(s, taskRefs && (picking || ctx.length > 0) && s.projects.some((p) => p.id === a.project) ? { projectId: a.project } : null);
-  const referenced = ctx.flatMap((c) => typeof c !== 'string' && c.reference?._tag === 'task' ? [String(c.reference.id)] : []);
+  // A message to a lead also names statements of the end result. A statement that the owner asked about from the end result arrives as a chip.
+  const statementRefs = taskRefs && isLeadRole(a);
+  const asked = statementRefs ? work.askedStatementsOf(agentId) : [];
+  work.useStage(s, statementRefs && (picking || ctx.length > 0 || asked.length > 0) ? a.project : null);
+  useEffect(() => {
+    if (!asked.length) return;
+    const shown = work.projectStage(a.project)?.endResult?.statements ?? [];
+    const items = work.takeAskedStatements(agentId).map((n) => statementItem(shown.find((x) => x.number === n) ?? { number: n, text: '' }));
+    setCtx((cur) => [...cur, ...items.filter((x) => !cur.some((c) => typeof c !== 'string' && c.reference?._tag === 'statement' && c.k === x.k))]);
+  }, [agentId, asked.join(',')]);
+  const referenced: work.MessageRef[] = ctx.flatMap((c): work.MessageRef[] => typeof c === 'string' ? []
+    : c.reference?._tag === 'task' ? [{ taskId: String(c.reference.id) }]
+      : c.reference?._tag === 'statement' ? [{ statementNumber: Number(c.reference.number) }] : []);
   const sendingRefs = work.workBusy('send:' + agentId);
   const patch = (id: Id, ch: Partial<Attachment>) => setFiles((cur) => cur.map((x) => (x.id === id ? { ...x, ...ch } : x)));
   const addFiles = (list: FileList | File[]) => {
@@ -1030,9 +1056,9 @@ export function Composer({ s, agentId, center, bare = false, leadActions }: Comp
   const ready = (draft.trim() || files.length) && !chatLive.busy('agent:' + agentId) && live && !files.some((f) => f.working);
   const send = async () => {
     if (leadActions && referenced.length) {
-      // A message that names tasks carries their references, so the agent receives each task's title and state.
+      // A message that names tasks or statements carries their references, so the agent receives each one's words.
       if (!leadActions.canSend || sendingRefs) return;
-      if (await work.sendWithTasks(agentId, leadActions.draft, referenced)) { leadActions.setDraft(''); setCtx([]); setPicking(false); }
+      if (await work.sendWithReferences(agentId, leadActions.draft, referenced)) { leadActions.setDraft(''); setCtx([]); setPicking(false); }
       return;
     }
     if (leadActions) { leadActions.send(); return; } if (!ready) return; if ((!draft.trim() && !files.length) || files.some((f) => f.working)) return; const sent = await act.sendMessage(agentId, draft, ctx, files.map(sentForm).map(({ file, small, working, useOriginal, ...f }) => f)); if (liveMode.on && !sent) return; setCtx([]); setFiles([]); bump((n) => n + 1); };
@@ -1044,6 +1070,7 @@ export function Composer({ s, agentId, center, bare = false, leadActions }: Comp
   };
   const onKey = (e: KeyboardEvent) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } };
   const addCtx = (k: ContextChoice) => { setCtx((c) => (c.some((x) => ((x as ContextItem).k || x) === ((k as ContextItem).k || k)) ? c : [...c, k])); setPicking(false); if (!leadActions) act.setDraft(key, draft.replace(/@$/, '')); bump((n) => n + 1); ta.current?.focus(); };
+  const pickLabel = statementRefs ? tx('board.composer.add_a_task_or_a_statement') : taskRefs ? tx('board.composer.add_a_task') : tx('ui.composer.add_a_task_or_a_file');
   const h = HARNESSES[a.harness]!;
   const subs = s.subscriptions.filter((x) => x.harness === a.harness);
   const busyLine = liveMode.on && a.configuration?.status === 'pending' ? tx('ui.composer.model_and_effort_apply_from_the') : liveMode.on && ['refused', 'unsupported', 'unavailable'].includes(a.configuration?.status as string) ? a.configuration!.status + ': ' + (a.configuration!.reason || '') : pending ? tx('ui.composer.working_on_your_message') : (a.state === 'working' || a.state === 'waiting') && a.activity ? a.activity : null;
@@ -1133,7 +1160,7 @@ export function Composer({ s, agentId, center, bare = false, leadActions }: Comp
       <label class="sr" for={'composer-' + agentId}>{leadActions ? tx('ui.composer.message') : tx('ui.composer.message_name_enter_sends_shift_and', { name: a.name })}</label>
       <textarea ref={ta} id={'composer-' + agentId} rows={1} placeholder={leadActions ? tx('ui.composer.message') : tx('ui.composer.message_the_name', { name: a.name.toLowerCase() })} value={draft} onInput={onInput} onKeyDown={onKey} onPaste={onPaste} disabled={!leadActions && !live} />
       <div class="tools-row">
-        {(!leadActions || taskRefs) && <button type="button" class="pick" aria-expanded={picking} onClick={() => setPicking(!picking)} aria-label={taskRefs ? tx('board.composer.add_a_task') : tx('ui.composer.add_a_task_or_a_file')} data-tip={taskRefs ? tx('board.composer.add_a_task') : tx('ui.composer.add_a_task_or_a_file')} data-tip-side="top">
+        {(!leadActions || taskRefs) && <button type="button" class="pick" aria-expanded={picking} onClick={() => setPicking(!picking)} aria-label={pickLabel} data-tip={pickLabel} data-tip-side="top">
           <Icon name="at-sign" size={14} />
           <span class="not-narrow">{tx('ui.composer.context')}</span>
         </button>}

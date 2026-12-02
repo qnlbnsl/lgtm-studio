@@ -10,6 +10,7 @@ import { ClientService } from '@lgtm/api/clients';
 import { MapService } from '@lgtm/api/map';
 import { PreviewService } from '@lgtm/api/preview';
 import { ProjectService } from '@lgtm/api/projects';
+import { RequestService } from '@lgtm/api/requests';
 import { SessionService, type GetServerResponse } from '@lgtm/api/session';
 import { UsageService } from '@lgtm/api/usage';
 import { WorkService } from '@lgtm/api/work';
@@ -27,6 +28,7 @@ export interface Api {
   agents: Client<typeof AgentService>;
   usage: Client<typeof UsageService>;
   work: Client<typeof WorkService>;
+  requests: Client<typeof RequestService>;
 }
 export interface ServerCandidate { url: string; clients: Api; server: GetServerResponse }
 let current: ServerCandidate | null = null;
@@ -68,6 +70,7 @@ export async function openServer(url: string, sample: { signedIn: boolean }): Pr
     agents: createClient(AgentService, transport),
     usage: createClient(UsageService, transport),
     work: createClient(WorkService, transport),
+    requests: createClient(RequestService, transport),
   };
   const server = await clients.session.getServer({}, { timeoutMs: 6000 });
   if (server.product !== 'lgtm-studio') throw new WrongServer(t('server.api.open_server.what_answers_there_is_not_an'));

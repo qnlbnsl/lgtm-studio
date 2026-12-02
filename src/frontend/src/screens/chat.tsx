@@ -14,6 +14,7 @@ import * as act from '../actions';
 import { NoticeAnswer, ThreadView, samplePageThread, type ThreadRow } from '../thread';
 import { Avatar, Composer, Menu, Empty, StateWord, canMessage, ReadOnlyBar, Rich, useRealLeadActions } from '../ui';
 import { followLeadThread, type LeadThreadView } from '../server/agent-thread';
+import { survivalFailureText, survivalNoteText } from '../server/agent-copy';
 import { captureSession, type SessionScope } from '../server/sync';
 import { agentRunsLine } from '../harnesses';
 import type { Agent, Id, Project, Route, State } from '../types';
@@ -163,6 +164,7 @@ const AGENT_FAILURE: Partial<Record<AgentFailureReason, string>> = {
   [AgentFailureReason.INSTRUCTIONS_MISSING]: tx('mission.lead_failure.instructions_missing'),
   [AgentFailureReason.WORKTREE_REFUSED]: tx('mission.lead_failure.worktree_refused'),
   [AgentFailureReason.ACCOUNT_CHANGED]: tx('usage.live.account_changed'),
+  ...survivalFailureText,
 };
 const agentFailure = (record: AgentRecord): string => (record.failure && AGENT_FAILURE[record.failure.reason]) || tx('mission.lead_failure.the_agent_failed');
 
@@ -209,6 +211,7 @@ const threadNoteText: Partial<Record<ThreadNoteKind, string>> = {
   [ThreadNoteKind.CANCELLATION_UNCONFIRMED]: tx('mission.lead_note_text.cancellation_unconfirmed'),
   [ThreadNoteKind.AGENT_FAILED]: tx('mission.lead_note_text.agent_failed'),
   [ThreadNoteKind.AGENT_RESUMED]: tx('mission.lead_note_text.agent_resumed'),
+  ...survivalNoteText,
 };
 
 const threadToolStatus: Partial<Record<ToolStatus, string>> = {

@@ -1,7 +1,7 @@
 import { timestampMs } from '@bufbuild/protobuf/wkt';
 import { AgentRole, AgentState, type Agent, type HarnessChoice } from '@lgtm/api/agents';
 import type { Client, WatchClientsResponse } from '@lgtm/api/clients';
-import type { Project } from '@lgtm/api/projects';
+import { ProjectKind, type Project } from '@lgtm/api/projects';
 import { PERMISSION_MODES } from '../data';
 import { store } from '../lib';
 import { t } from '../texts';
@@ -88,9 +88,25 @@ const stateWords: Record<string, string> = {
   failed: t('server.agent_records.failed'),
 };
 
-export function workerStateWord(worker: DisplayWorker): string {
+export function workerStateWord(worker: Pick<DisplayAgent, 'state'>): string {
   return stateWords[worker.state] ?? t('server.agent_records.unknown');
 }
+
+/** The repository agent of a repository, which is the lead of the repository's own project. */
+export interface RepositoryAgent extends DisplayAgent {
+  role: 'repository-agent';
+  /** The repository whose main checkout the agent works in. */
+  repo: string;
+}
+
+/** The repository agent of a repository, when the server has one. */
+export function repositoryAgentOf(s: State, repoId: string): RepositoryAgent | undefined {
+  return s.agents.find((agent): agent is RepositoryAgent => agent.role === 'repository-agent' && agent.repo === repoId);
+}
+
+/** The machine and the worktree of an agent, as the agents watch last sent them. */
+export interface AgentPlace { clientId: string; branch?: string; worktreePath?: string }
+export const placeOf = (agent: DisplayAgent): AgentPlace => agent as DisplayAgent & AgentPlace;
 
 function displayAgent(agent: Agent, role: DisplayAgent['role']): DisplayAgent {
   return {
@@ -100,6 +116,9 @@ function displayAgent(agent: Agent, role: DisplayAgent['role']): DisplayAgent {
     state: displayStates[agent.state] ?? 'unknown', activity: '', task: null, context: 0, turns: 0, tokens: 0,
     workState: '', startedAt: agent.startedAt ? timestampMs(agent.startedAt) : 0,
     ...(agent.lastOutputAt && { lastOutputAt: timestampMs(agent.lastOutputAt) }),
+    clientId: agent.clientId,
+    ...(agent.branch && { branch: agent.branch }),
+    ...(agent.worktreePath && { worktreePath: agent.worktreePath }),
   };
 }
 
@@ -125,15 +144,30 @@ export function projectAgentRecords(s: State): void {
     if (siblings) siblings.push(worker);
     else workersByLead.set(startedByAgentId, [worker]);
   }
+  const repositoryAgents = new Map<string, string>();
   for (const project of records.projects.values()) {
     const repo = repos.get(project.repositoryId);
     const lead = records.agents.get(project.leadAgentId);
-    if (!repo || !lead || lead.projectId !== project.id || lead.role !== AgentRole.PROJECT_LEAD) continue;
+    if (!repo || !lead || lead.projectId !== project.id) continue;
+    // The repository agent is the lead of the repository's own project. That project is no project of the
+    // tree or of All projects: the agent shows under its repository, and its workers beside it.
+    if (project.kind === ProjectKind.REPOSITORY) {
+      if (lead.role !== AgentRole.REPOSITORY_AGENT && lead.role !== AgentRole.PROJECT_LEAD) continue;
+      if (repositoryAgents.has(repo.id)) continue;
+      repositoryAgents.set(repo.id, lead.id);
+      agents.push({ ...displayAgent(lead, 'repository-agent'), repo: repo.id });
+      for (const worker of workersByLead.get(lead.id) ?? []) {
+        if (worker.project === project.id) agents.push(worker);
+      }
+      continue;
+    }
+    if (lead.role !== AgentRole.PROJECT_LEAD) continue;
     const folder = repo.folderRecords?.find((f) => f.id === project.folderId && f.clientId === project.clientId);
     projects.push({
       id: project.id, repo: repo.id, lead: lead.id, machine: project.clientId, name: project.name,
       goal: project.goal, branch: project.branch ?? '', stage: 'Define', assignment: { state: '', rows: {} },
       folder: folder?.resolvedPath ?? '', prefix: '', phase: '', createdAt: 0,
+      ...(project.archived && { archived: true }),
     });
     agents.push(displayAgent(lead, 'project-lead'));
     for (const worker of workersByLead.get(lead.id) ?? []) {
@@ -142,6 +176,15 @@ export function projectAgentRecords(s: State): void {
   }
   s.projects = projects;
   s.agents = agents;
+  // A repository names its agent, so the screens of the sample and of the server read it in one place.
+  if (s.repos.some((repo) => repo.agent !== repositoryAgents.get(repo.id))) {
+    s.repos = s.repos.map((repo) => {
+      const agent = repositoryAgents.get(repo.id);
+      if (repo.agent === agent) return repo;
+      const { agent: _old, ...rest } = repo;
+      return agent ? { ...rest, agent } : rest;
+    });
+  }
 }
 
 function usesSlot(agent: Agent): boolean {

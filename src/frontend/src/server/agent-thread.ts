@@ -1,8 +1,20 @@
 import { equals } from '@bufbuild/protobuf';
-import { AgentSchema, type Agent, type GetToolOutputResponse, type ThreadItem } from '@lgtm/api/agents';
+import { timestampMs } from '@bufbuild/protobuf/wkt';
+import { AgentSchema, ThreadItemKind, type Agent, type GetToolOutputResponse, type ThreadItem } from '@lgtm/api/agents';
 import { notify } from '../lib';
+import type { ThreadItem as DisplayThreadItem } from '../types';
 import { currentLead, type WatchDelivery } from './agent-records';
 import { expireSession, followWatch, observeWatchUpdates, refreshAgents, type SessionScope, type WatchFeed } from './sync';
+
+/**
+ * The card of a request in a thread from the server, as the item that the thread of the screens draws. The item
+ * holds only its place; the card reads the request from `s.requests`, which the request watch fills. Any other
+ * item is undefined.
+ */
+export function requestThreadItem(item: ThreadItem): DisplayThreadItem | undefined {
+  if (item.kind !== ThreadItemKind.REQUEST || !item.requestId) return undefined;
+  return { id: String(item.number), type: 'request', ts: item.beganAt ? timestampMs(item.beganAt) : 0, requestId: item.requestId };
+}
 
 export interface LeadThreadView {
   items: readonly ThreadItem[];

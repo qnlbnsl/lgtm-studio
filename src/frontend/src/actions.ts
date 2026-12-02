@@ -2,6 +2,9 @@ import { errorText } from './live/reads';
 import * as liveGit from './live/git';
 import * as server from './server/sync';
 import * as chat from './live/chat';
+import { RequestState } from '@lgtm/api/requests';
+import * as serverActions from './server/agent-actions';
+import { currentRequest, permissionLevel, questionAnswer, readAnswer, type QuestionReply } from './server/requests';
 // Everything that changes the mock's state, and the small simulation that makes agents
 // answer and move. Nothing here talks to a service. Each change the real product sends to the
 // engine is also reported to engine.js, under the RPC tag the real client API uses.
@@ -202,10 +205,20 @@ export function resumeAgent(agentId: Id): unknown {
     threadOf(s, agentId).push({ id: uid('m'), type: 'note', ts: Date.now(), text: `You resumed ${a.name}.` });
   });
 }
-export function setAgentConfig(agentId: Id, patch: Partial<Agent>): unknown { if (live.on) return chat.setAgentConfig(agentId, patch); engine.call('configure', { agentId, ...patch }); update((s) => { Object.assign(agentOf(s, agentId), patch); }); }
+export function setAgentConfig(agentId: Id, patch: Partial<Agent>): unknown {
+  if (S().server.agentMode && patch.permission !== undefined) return setLevelOnServer(agentId, patch.permission);
+  if (live.on) return chat.setAgentConfig(agentId, patch); engine.call('configure', { agentId, ...patch }); update((s) => { Object.assign(agentOf(s, agentId), patch); });
+}
+// On a server the level changes when the server stores it, and the agents watch then shows it.
+function setLevelOnServer(agentId: Id, mode: string): Promise<boolean> | undefined {
+  const scope = server.captureSession(); const level = permissionLevel(mode);
+  if (!scope || !level) return;
+  return serverActions.setAgentLevelOnServer(scope, agentId, level);
+}
 
 // ---- requests ------------------------------------------------------------------
 export function answerRequest(requestId: Id, optionId: string | null, text?: string): unknown {
+  if (S().server.agentMode) return answerOnServer(requestId, (record) => readAnswer(record, optionId, text));
   if (live.on && S().worktrees?.some((w) => w.review?.id === requestId)) return liveGit.answerReview(requestId, optionId!);
   if (live.on) return chat.answerRequest(requestId, optionId, text);
   const s = S(); const r = byId(s.requests, requestId); if (!r || r.status !== 'open') return;
@@ -257,6 +270,22 @@ export function answerRequest(requestId: Id, optionId: string | null, text?: str
     engine.push('agent.message', { agentId: ag.id, message });
     threadOf(st, ag.id).push(message);
   }), 1400);
+}
+// On a server a request closes when the server stores the answer, and the request watch then shows it. An answer
+// that the request does not offer, or one to a request that no longer waits, sends nothing.
+function answerOnServer(requestId: Id, read: (record: NonNullable<ReturnType<typeof currentRequest>>) => ReturnType<typeof readAnswer>): Promise<boolean> | undefined {
+  const scope = server.captureSession();
+  const record = scope && currentRequest(scope, requestId);
+  if (!scope || !record || record.state !== RequestState.OPEN) return;
+  const answer = read(record);
+  if (!answer) return;
+  return serverActions.answerRequestOnServer(scope, requestId, answer);
+}
+/** Answers every question of a harness's form on a server, one reply for each question in order. */
+export function answerQuestions(requestId: Id, replies: QuestionReply[]): Promise<boolean> | undefined {
+  if (!S().server.agentMode) return;
+  return answerOnServer(requestId, (record) => record.body.case === 'question' && replies.length === record.body.value.questions.length
+    ? questionAnswer(replies) : undefined);
 }
 export function declinePhoneOffer(): unknown { if (live.on) return chat.declinePhoneOffer(); update((s) => { s.phoneOffer = 'declined'; }); remember('phoneOffer', 'declined'); }
 

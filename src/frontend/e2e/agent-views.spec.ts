@@ -693,7 +693,7 @@ viewTest('Second review finding 1 shows the missing page at an inherited view na
   }
 });
 
-viewTest('Second review finding 2 keeps the named Status and Settings pages unavailable', async ({ page, rig }) => {
+viewTest('Second review finding 2 keeps the named Status pages unavailable and connects Project Settings', async ({ page, rig }) => {
   test.setTimeout(90_000);
   await page.goto(rig.web);
   const peer = await rig.freshPeer();
@@ -702,7 +702,7 @@ viewTest('Second review finding 2 keeps the named Status and Settings pages unav
   // `status/review` and `settings/agents` are recognized at HEAD. They are the positive controls of the sweep.
   // `status/overview` and `settings/general` are the two addresses of the review. `status/messages` is the third
   // named page of the sample's Status views, and the plan's inventory names it among the Status subviews.
-  for (const suffix of ['status/review', 'settings/agents', 'status/overview', 'settings/general', 'status/messages']) {
+  for (const suffix of ['status/review', 'status/overview', 'status/messages']) {
     const path = projectRoot + '/' + suffix;
     await test.step(path, async () => {
       await navigate(page, path);
@@ -710,6 +710,19 @@ viewTest('Second review finding 2 keeps the named Status and Settings pages unav
       await address(page, path);
       await expect(body.getByText(unavailableBody, exact),
         'The joined project keeps ' + path + ' and shows the existing unavailable body.').toBeVisible();
+      await expect(body.getByText(missingPage, exact)).toHaveCount(0);
+      await noSampleActions(page);
+    });
+  }
+  // Stage 1 connects Project Settings: General shows the group Code (s1-repo-W2), and Agents shows the lead's
+  // permission level (s1-perm-W3). Both addresses stay recognized and show no sample action.
+  for (const suffix of ['settings/general', 'settings/agents']) {
+    const path = projectRoot + '/' + suffix;
+    await test.step(path, async () => {
+      await navigate(page, path);
+      await showView(page);
+      await address(page, path);
+      await expect(body.getByText(unavailableBody, exact)).toHaveCount(0);
       await expect(body.getByText(missingPage, exact)).toHaveCount(0);
       await noSampleActions(page);
     });

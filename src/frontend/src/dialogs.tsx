@@ -14,6 +14,7 @@ import * as board from './live/board';
 import * as mocks from './live/mocks';
 import { PermissionLevel } from '@lgtm/api/agents';
 import { ClientState } from '@lgtm/api/clients';
+import { ProjectKind } from '@lgtm/api/projects';
 import { realLeadChoiceOptions, resolveRealLeadChoice, useProjectLead } from './project-lead';
 import { Dialog, registerDialog, Avatar, Empty, MergeFacts, Menu } from './ui';
 import { defaultFolderMachine, folderRejected } from './server/folders';
@@ -21,9 +22,11 @@ import {
   actionReplayWindow, createProject, createRepository, projectIntent, repositoryIntent, withinReplayWindow, type ProjectIntent, type RepositoryIntent,
 } from './server/agent-actions';
 import { agentActionFailure, agentActionUnresolved } from './server/agent-copy';
-import { currentChoices, currentMachine, projectReady } from './server/agent-records';
+import { currentChoices, currentMachine, projectReady, retainedAgent } from './server/agent-records';
 import * as server from './server/sync';
-import type { Agent, DialogState, Id, State } from './types';
+import type { SessionScope } from './server/sync';
+import { currentPermissionSettings } from './server/requests';
+import type { Agent, DialogState, Id, Project, State } from './types';
 import type { GitFile, GitReview } from './screens/git';
 import { t as tx } from './texts';
 
@@ -196,7 +199,8 @@ const DEFAULT_LEAD_HARNESS = 'claude';
 interface LeadPick { harness?: string; modelId?: string; modelLabel?: string; effortId?: string; effortLabel?: string; permissionLevel?: PermissionLevel }
 // Once the form was submitted, Run on and Repository each keep their own selection, and only an explicit choice of
 // the person in that selector replaces one. The fact is part of the form, so every path that carries the form carries it.
-interface CreationForm { goal: string; clientId: string; repo: string; name: string; lead: LeadPick; submitted: boolean }
+// The merge target is a branch name, or empty for the repository's main branch. The line of the plan comes with the dialog.
+interface CreationForm { goal: string; clientId: string; repo: string; name: string; lead: LeadPick; mergeTarget: string; planGoalId?: string; submitted: boolean }
 interface RepositoryStage { intent: RepositoryIntent; confirmed?: { repositoryId: string; folderId: string } }
 interface ProjectStage { intent: ProjectIntent; receipt?: { projectId: string; leadAgentId: string } }
 // What the Add to round trip hands back: the form, and the retained requests with the session that their keys belong to.
@@ -224,6 +228,11 @@ function replayLeft(intent: RepositoryIntent | ProjectIntent): number {
 // A timer cannot follow a wall clock that jumps, so an open replay window is checked again at this interval.
 const replayCheckInterval = 1000;
 
+// The level that New project chooses first: the owner's default level of a new lead, or Automatic review while the
+// server sends no permission settings (stage 1, part 2).
+const defaultLeadLevel = (scope: SessionScope | null): PermissionLevel =>
+  (scope && currentPermissionSettings(scope)?.leadLevel) || PermissionLevel.AUTOMATIC_REVIEW;
+
 function RealNewProject({ s, d }: DialogProps) {
   const carried: CreationDraft | undefined = d.draft;
   const [scope] = useState(server.captureSession);
@@ -247,6 +256,8 @@ function RealNewProject({ s, d }: DialogProps) {
       repo: d.repo || s.repos[0]?.id || NEW_REPOSITORY,
       name: d.newRepo ?? '',
       lead: { ...d.lead },
+      mergeTarget: d.mergeTarget ?? '',
+      ...(d.planGoal && { planGoalId: d.planGoal }),
       submitted: false,
     };
   };
@@ -260,7 +271,7 @@ function RealNewProject({ s, d }: DialogProps) {
   const [progress, renderProgress] = useState(creation.current);
   const [, recheck] = useState({});
   const [feedback, setFeedback] = useState('');
-  const { goal, clientId, repo, name, lead } = form.current;
+  const { goal, clientId, repo, name, lead, mergeTarget } = form.current;
 
   const isCurrent = () => !!scope?.isCurrent() && store.state.dialog === d;
   const setProgress = (next: CreationProgress | null) => {
@@ -274,7 +285,8 @@ function RealNewProject({ s, d }: DialogProps) {
     const next = { ...previous, ...patch };
     const repositoryChanged = next.clientId !== previous.clientId || next.repo !== previous.repo ||
       (next.repo === NEW_REPOSITORY && next.name !== previous.name);
-    const projectChanged = repositoryChanged || next.goal !== previous.goal || !sameLead(next.lead, previous.lead);
+    const projectChanged = repositoryChanged || next.goal !== previous.goal || !sameLead(next.lead, previous.lead) ||
+      next.mergeTarget !== previous.mergeTarget;
     if (!repositoryChanged && !projectChanged && next.name === previous.name) return;
     form.current = next;
     const waiting = creation.current?.phase === 'joining';
@@ -293,7 +305,7 @@ function RealNewProject({ s, d }: DialogProps) {
     const { modelId, effortId, permissionLevel } = f.lead;
     return resolveRealLeadChoice(scope, f.clientId, {
       harness: leadHarness(f.lead, realLeadChoiceOptions(scope, f.clientId)), ...(modelId !== undefined && { modelId }), ...(effortId !== undefined && { effortId }),
-      ...(permissionLevel !== undefined && { permissionLevel }),
+      permissionLevel: permissionLevel ?? defaultLeadLevel(scope),
     });
   };
   const freshProject = (f: CreationForm): ProjectIntent['body'] | undefined => {
@@ -304,8 +316,11 @@ function RealNewProject({ s, d }: DialogProps) {
     const repositoryId = f.repo === NEW_REPOSITORY ? repository.current?.confirmed?.repositoryId
       : snapshot && byId(snapshot.repos, f.repo)?.folders[f.clientId] ? f.repo : undefined;
     if (!repositoryId) return undefined;
+    const target = f.mergeTarget.trim();
     return {
       clientId: f.clientId, repositoryId, goal: f.goal, harness: choice.harness,
+      ...(target && { mergeTarget: target }),
+      ...(f.planGoalId && { planGoalId: f.planGoalId }),
       ...(choice.modelId !== undefined && { modelId: choice.modelId }),
       ...(choice.effortId !== undefined && { effortId: choice.effortId }),
       permissionLevel: choice.permissionLevel,
@@ -337,6 +352,9 @@ function RealNewProject({ s, d }: DialogProps) {
     project.current = null;
     act.closeDialog();
     go(`/p/${receipt.projectId}/end-result`);
+    // The server chose the project's branch when it created the project.
+    const branch = server.projectRecord(receipt.projectId)?.branch;
+    if (branch) act.toast(tx('repositories.new_project.works_on_branch', { branch }));
   };
   useLayoutEffect(finishJoin);
 
@@ -470,7 +488,7 @@ function RealNewProject({ s, d }: DialogProps) {
   // A model and an effort belong to their harness, so a new harness clears them, and a new model keeps the harness.
   const pickLead = (next: LeadPick) => edit({ lead: { ...next, ...(lead.permissionLevel !== undefined && { permissionLevel: lead.permissionLevel }) } });
   // PERMISSION_MODES lists the levels in the order of the contract's values, which start at 1.
-  const level = PERMISSION_MODES[(lead.permissionLevel ?? PermissionLevel.AUTOMATIC_REVIEW) - 1]!;
+  const level = PERMISSION_MODES[(lead.permissionLevel ?? defaultLeadLevel(scope)) - 1]!;
   const sameHarness: LeadPick = lead.harness === undefined ? {} : { harness: lead.harness };
   const shown = (list: readonly { id: string; label: string }[], id: string | undefined, saved: string | undefined, empty: string) => {
     const option = id === undefined ? undefined : list.find((o) => o.id === id);
@@ -511,6 +529,11 @@ function RealNewProject({ s, d }: DialogProps) {
       <label for="np-newrepo">{tx('dialogs.real_new_project.new_repository_name')}</label>
       <input id="np-newrepo" class="input" value={name} onInput={(e) => edit({ name: e.currentTarget.value })} />
     </div>}
+    <div class="field new-project-row">
+      <label for="np-merge">{tx('repositories.code.merge_into')}</label>
+      <input id="np-merge" class="input mono" value={mergeTarget} placeholder={r?.main || 'main'} autocomplete="off" spellcheck={false}
+        onInput={(e) => edit({ mergeTarget: e.currentTarget.value })} />
+    </div>
     {!hasRepo && r && m && <div class="callout warn" style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
       <Icon name="triangle-alert" size={15} />
       <span class="grow">{tx('dialogs.real_new_project.name_is_not_on_name_2', { name: r.name, name_2: m.name })}</span>
@@ -627,6 +650,68 @@ function CompatibilityNewProject({ s, d }: DialogProps) {
   </Dialog>;
 }
 registerDialog('new-project', NewProject);
+
+// ---- the code of a project ----------------------------------------------------------
+/**
+ * The code of a project: its branch, its worktree, its machine and its merge target. A work project of stage 1 has a
+ * worktree and a merge target. A project from before stage 1 works in its folder and has no merge target. The machine
+ * is shown and not chosen, because the worktree and the branch live on it. Project Settings → General → Code shows the
+ * same section.
+ */
+export function ProjectCode({ s, project }: { s: State; project: Project }) {
+  const [scope] = useState(server.captureSession);
+  const record = server.projectRecord(project.id);
+  const lead = scope ? retainedAgent(scope, project.lead)?.agent : undefined;
+  const saved = record?.mergeTarget ?? '';
+  const [target, setTarget] = useState(saved);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState('');
+  useEffect(() => { setTarget(saved); }, [saved]);
+  const work = record?.kind === ProjectKind.WORK;
+  const none = <span class="muted">{tx('repositories.code.none')}</span>;
+  const changed = target.trim() !== '' && target.trim() !== saved;
+  const save = async () => {
+    if (!scope || !changed || pending) return;
+    setPending(true);
+    setError('');
+    try {
+      await server.setMergeTarget(scope, project.id, target.trim());
+      if (scope.isCurrent()) act.toast(tx('repositories.code.merge_target_saved'));
+    } catch (e) {
+      if (scope.isCurrent()) setError(server.reason(e));
+    } finally {
+      setPending(false);
+    }
+  };
+  return <div class="col" style="gap:var(--space-3)">
+    <dl class="dl facts">
+      <dt>{tx('repositories.code.branch')}</dt>
+      <dd class="mono" style="overflow-wrap:anywhere">{project.branch || none}</dd>
+      <dt>{work ? tx('repositories.code.worktree') : tx('repositories.code.folder')}</dt>
+      <dd class="mono" style="overflow-wrap:anywhere">{(work ? lead?.worktreePath : project.folder) || none}</dd>
+      <dt>{tx('repositories.code.machine')}</dt>
+      <dd>{byId(s.machines, project.machine)?.name || project.machine}</dd>
+    </dl>
+    {work && <form class="field" onSubmit={(e) => { e.preventDefault(); void save(); }}>
+      <label for={'merge-target-' + project.id}>{tx('repositories.code.merge_into')}</label>
+      <div class="row" style="gap:var(--space-2)">
+        <input id={'merge-target-' + project.id} class="input mono grow" value={target} autocomplete="off" spellcheck={false}
+          onInput={(e) => { setTarget(e.currentTarget.value); setError(''); }} />
+        <button type="submit" class="btn" disabled={!changed || pending} aria-busy={pending}>{tx('repositories.code.save')}</button>
+      </div>
+      {error && <span class="why" role="alert" style={{ overflowWrap: 'anywhere' }}>{error}</span>}
+    </form>}
+  </div>;
+}
+
+function ProjectCodeDialog({ s, d }: DialogProps) {
+  const project = byId(s.projects, d.project);
+  if (!project) return null;
+  return <Dialog title={tx('repositories.code.code_of_name', { name: project.name })} size="narrow" onClose={act.closeDialog}>
+    <ProjectCode s={s} project={project} />
+  </Dialog>;
+}
+registerDialog('project-code', ProjectCodeDialog);
 
 // ---- merge review -----------------------------------------------------------------
 function MergeReview({ s, d }: DialogProps) {

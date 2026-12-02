@@ -17,10 +17,10 @@ import {
 import * as act from './actions';
 import * as engine from './engine';
 import { Avatar, Menu, DialogHost, Toasts, Resizer, Composer, Tabs, Kbd, StateWord, canMessage, ReadOnlyBar, Empty, NotConnected, type TabItem } from './ui';
-import './dialogs';
+import { ProjectCode } from './dialogs';
 import { ThreadView, samplePageThread } from './thread';
 import { Home, AllProjects } from './screens/home';
-import { Board, SprintPage, TaskPage, TeamPage, AgentPage, RepoPage } from './screens/project';
+import { Board, SprintPage, TaskPage, TeamPage, AgentPage, RepoPage, ServerTeams, ServerTeamPage } from './screens/project';
 import { ChatTab, RealAgentThread } from './screens/chat';
 import { QuestionsTab, questionsOf, waitingQuestions } from './screens/questions';
 import { ProjectShell, StageMark, TalkToggle, TalkPick, showView, EndResultView } from './screens/mission';
@@ -31,10 +31,11 @@ import { TerminalTab, TerminalPanel, termPlace, seedTerminal } from './screens/t
 import { DesignTab, seedMocks } from './screens/mocks';
 import { RepoDesign } from './screens/design';
 import { RepoView } from './screens/repo';
-import { ProjectCenter, ProjectWidgets } from './screens/center';
+import { MachineWorktrees, ProjectCenter, ProjectWidgets } from './screens/center';
 import { MessagesTab, AgentsTab, seedBoard } from './screens/messages';
-import { WorkflowSettings, WorkflowTab, ActionsTab, StatusNav, actionsFailed, seedWorkflow } from './screens/workflow';
-import { Machines, Harnesses, Notifications, ServiceSettings, SettingsShell, ProjectSettings, seedService, Saved, machineAction } from './screens/service';
+import { WorkflowSettings, WorkflowTab, ActionsTab, StatusNav, actionsFailed, seedWorkflow, ServerStatusNav, ServerOverview } from './screens/workflow';
+import { inDefine, phaseName, projectStage, useStage, workOffered } from './server/work-records';
+import { Machines, Harnesses, Notifications, ServiceSettings, SettingsShell, ProjectSettings, RealProjectSettings, seedService, Saved, machineAction } from './screens/service';
 import { PreviewSettings } from './screens/browser';
 import { Login, FirstRun, seedAuth } from './screens/auth';
 import { Connect } from './screens/connect';
@@ -84,10 +85,24 @@ function TreeRow({ kind, depth, open, onToggle, to, current, icon, label, state,
     {action}
   </div>;
 }
+// A worker of a server that waits on the owner shows the count of its open requests in place of its state.
+function workerTreeState(s: State, worker: ReturnType<typeof projectWorkers>[number]): { state: ComponentChildren; tone: string | null } {
+  const waiting = answerableRequests(s, { agent: worker.id }).length;
+  return waiting ? { state: tx('permissions.tree.count_requests', { count: waiting }), tone: 'warn' }
+    : { state: workerStateWord(worker), tone: worker.state === 'failed' ? 'error' : null };
+}
+// The repository agent stands first under its repository. On a server it shows its state, as a worker does.
+function RepositoryAgentRow({ s, agent, repoId }: { s: State; agent: Agent; repoId: string }) {
+  const real = !!s.server.agentMode;
+  return <TreeRow kind="agent" depth={1} to={'/r/' + repoId} current={false} icon={<Avatar agent={agent} s={s} size="sm" status={!real} />}
+    label={tx('app.project_tree.repository_agent')} title={real ? tx('app.project_tree.repository_agent') + ' · ' + agentRunsLine(s, agent) : undefined}
+    state={real ? workerStateWord(agent) : null} tone={real && agent.state === 'failed' ? 'error' : null} />;
+}
 function ProjectTree({ s, route }: { s: State; route: Route }) {
   const path = route.path; const pinned = s.prefs.pinned || [];
   const repositoryMode = s.server.repositoryMode;
-  const only = !repositoryMode && s.prefs.onlyNeedingYou;
+  // The filter keeps the projects with open requests, on the sample and on a server that runs agents.
+  const only = (!repositoryMode || !!s.server.agentMode) && s.prefs.onlyNeedingYou;
   const repos = s.repos.map((r) => ({ r, projects: s.projects.filter((p) => p.repo === r.id && !p.archived && (!only || answerableRequests(s, { project: p.id }).length)) })).filter((x) => !only || x.projects.length);
   if (!repos.length) return <div class="empty" data-empty style="padding:12px 8px">
     <strong>{tx('app.project_tree.no_open_requests')}</strong>
@@ -101,7 +116,7 @@ function ProjectTree({ s, route }: { s: State; route: Route }) {
           <Icon name="plus" size={13} />
         </button>} />
       {ropen && <div class="tree-children" style="--guide:13px">
-        {!live.on && r.agent && byId(s.agents, r.agent) && <TreeRow kind="agent" depth={1} to={'/r/' + r.id} current={false} icon={<Avatar agent={byId(s.agents, r.agent)!} s={s} size="sm" />} label={tx('app.project_tree.repository_agent')} />}
+        {!live.on && r.agent && byId(s.agents, r.agent) && <RepositoryAgentRow s={s} agent={byId(s.agents, r.agent)!} repoId={r.id} />}
         {projects.length === 0 && <div class="tree-row" style="padding-left:38px"><span class="faint">{tx('app.project_tree.no_projects')}</span></div>}
         {projects.map((p) => {
           const pk = 'project:' + p.id; const popen = s.expanded[pk] ?? false;
@@ -117,7 +132,7 @@ function ProjectTree({ s, route }: { s: State; route: Route }) {
               {s.server.agentMode && projectWorkers(s, p).map((worker) => <TreeRow key={worker.id} kind="agent" depth={2}
                 to={routeForAgent(s, worker)} current={inProject && route.parts[2] === 'conversation' && route.parts[3] === worker.id}
                 icon={<Avatar agent={worker} s={s} size="sm" status={false} />} label={worker.name} title={worker.name + ' · ' + agentRunsLine(s, worker)}
-                state={workerStateWord(worker)} tone={worker.state === 'failed' ? 'error' : null} />)}
+                {...workerTreeState(s, worker)} />)}
               {teamsOf(s, p.id).map((t) => {
                 const tk = 'team:' + t.id; const topen = s.expanded[tk] ?? false; const tn = answerableRequests(s, { team: t.id }).length;
                 return <div key={t.id}>
@@ -501,14 +516,14 @@ const ANY = '*';
 const REAL_VIEWS: Record<string, { name: string; subs: string[][] }> = {
   'end-result': { name: '', subs: [[]] }, questions: { name: '', subs: [[], [ANY]] },
   center: { name: 'Command center', subs: [[]] },
-  status: { name: 'Status', subs: [[], ['overview'], ['review'], ['messages'], ['result'], ['runs']] },
+  status: { name: '', subs: [[], ['overview'], ['review'], ['messages'], ['result'], ['runs']] },
   actions: { name: 'Actions', subs: [[]] },
   design: { name: 'Design', subs: [[], ...['screens', 'changes', 'components', 'data', 'file', 'browser', 'architecture'].map((v) => [v]), ['screen', ANY], ['file', ANY], ['file', ANY, ANY]] },
   files: { name: 'Files', subs: [[]] }, git: { name: 'Git', subs: [[]] },
   settings: { name: 'Settings', subs: [[], ['general'], ['agents'], ['workflow'], ['previews']] },
   board: { name: '', subs: [[], ['table'], ['roadmap']] },
   sprint: { name: '', subs: [[ANY], [ANY, 'requests'], [ANY, 'tasks'], [ANY, 'plan'], [ANY, 'tasks', ANY]] },
-  task: { name: 'Task', subs: [[ANY]] }, team: { name: 'Team', subs: [[ANY]] }, agents: { name: 'Agents', subs: [[]] },
+  task: { name: 'Task', subs: [[ANY]] }, team: { name: '', subs: [[], [ANY]] }, agents: { name: 'Agents', subs: [[]] },
   conversation: { name: 'Conversation', subs: [[], [ANY]] }, chat: { name: 'Chat', subs: [[], [ANY]] },
   'message-board': { name: '', subs: [[], [ANY], ['post', ANY]] },
   terminal: { name: 'The terminal', subs: [[]] },
@@ -520,8 +535,10 @@ const realView = (tab: string, rest: string[]) => {
 };
 const REAL_TABS = ['end-result', 'center', 'board', 'questions', 'status', 'message-board', 'actions', 'design', 'files', 'git', 'settings'];
 
-function RealProjectShell({ s, lead, path, home, tabrow, flush, list = false, children }: {
-  s: State; lead: Agent; path: string; home: boolean; tabrow: ComponentChildren; flush: boolean; list?: boolean; children: ComponentChildren;
+// `column` takes the place of the agent's conversation, such as the start of a repository agent that does not exist yet.
+function RealProjectShell({ s, lead, column, label, path, home, tabrow, flush, list = false, children }: {
+  s: State; lead?: Agent | undefined; column?: ComponentChildren; label?: string; path: string; home: boolean; tabrow: ComponentChildren; flush: boolean;
+  list?: boolean; children: ComponentChildren;
 }) {
   const scope = server.captureSession();
   const narrow = useMedia('(max-width: 1100px)');
@@ -563,8 +580,8 @@ function RealProjectShell({ s, lead, path, home, tabrow, flush, list = false, ch
   return <div ref={root} class={cx('mc', narrow && 'narrow')}>
     {tabrow}
     <div ref={cols} class={cx('mc-cols', !both && 'solo')} style={both && s.prefs.talkWidth ? { '--talk-w': s.prefs.talkWidth + 'px' } : undefined}>
-      {talk && <section ref={talkEl} class="mc-talk" aria-label={lead.name}>
-        {scope && <RealAgentThread key={lead.id} s={s} agent={lead} scope={scope} />}
+      {talk && <section ref={talkEl} class="mc-talk" aria-label={label ?? lead?.name}>
+        {column ?? (scope && lead && <RealAgentThread key={lead.id} s={s} agent={lead} scope={scope} />)}
         {both && <Resizer side="right" label={tx('mission.project_shell.resize_the_conversation')} tip={false}
           value={widths.talk} min={320} max={Math.max(320, widths.all - 360)} reset={null} onChange={(v) => act.setPref('talkWidth', v)} />}
       </section>}
@@ -575,12 +592,26 @@ function RealProjectShell({ s, lead, path, home, tabrow, flush, list = false, ch
   </div>;
 }
 
+// Project Settings → General of a project on a server. Its one group is Code: the branch, the worktree, the machine
+// and the merge target.
+function RealProjectGeneral({ s, project }: { s: State; project: Project }) {
+  return <div class="page" data-main>
+    <section class="col" style="gap:var(--space-3);max-width:720px" aria-label={tx('repositories.page.code')}>
+      <h2 class="page-title">{tx('repositories.page.code')}</h2>
+      <ProjectCode s={s} project={project} />
+    </section>
+  </div>;
+}
 function ProjectView({ s, route, project }: { s: State; route: Route; project: Project }) {
   useEffect(() => { if (live.on && route.parts[2] !== 'design') void mocks.loadMocks(project.id); }, [project.id, s.boardRevision]);
   const tab = route.parts[2] || homeTab(s, project); const lead = leadOf(s, project);
   // A project of the real workspace keeps every address it is given. Its views show only what the server sends.
   const real = !!s.server.agentMode;
   const realPage = real ? realView(tab, route.parts.slice(3)) : null;
+  // The phase of a project on a server. Past 1 Define, the End result is a view of Status and the Command center is the first view.
+  useStage(s, real ? project.id : null);
+  const realDefined = real && !inDefine(project.id);
+  const realStage = real ? projectStage(project.id) : undefined;
   // An old address moves to the address of the page that took its place, so a page has one address.
   const oldTask = tab === 'task' ? byId(s.tasks, route.parts[3]) : undefined;
   // The four words that were in an address before 2026-11-23. Each keeps the rest of its address.
@@ -626,7 +657,7 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
     // The mock has a view for the questions of a project. The live website does not have it yet.
     !live.on && { id: 'questions', label: 'Questions', count: waitingQuestions(s, project.id).length, tone: 'warn' },
     // The view says where the project is, so its tab carries the stage. The address keeps its old name.
-    { id: 'status', label: <>Status<span class="tab-word">{project.stage}</span></> },
+    { id: 'status', label: <>Status<span class="tab-word">{realStage ? phaseName(project.id, realStage.phaseId) : project.stage}</span></> },
     // The server's Message board has its own tab. In the mock it is a page of Status.
     real && { id: 'message-board', label: 'Messages' },
     // Actions says in a word when the last full run failed. Its old address was a tab of Status.
@@ -655,7 +686,7 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
   const status = tab === 'status' || !live.on && (tab === 'agents' || tab === 'message-board') || defined && tab === 'end-result';
   // The terminal is a panel under the view, as in a code editor. Its old address opens the board with the panel.
   const term = !live.on && !real && (!!s.prefs.termOpen || tab === 'terminal');
-  const current = real ? (realPage && REAL_TABS.includes(tab) ? tab : realPage && tab === 'sprint' ? 'board' : null) : actions ? 'actions' : viewed ? null : status ? 'status' : ['sprint', 'task'].includes(tab) ? 'board' : tab === 'team' ? (live.on ? null : 'status') : lost ? null : !live.on && tab === 'conversation' ? (defined ? 'center' : 'end-result') : tab;
+  const current = real ? (realPage && REAL_TABS.includes(tab) ? (tab === 'end-result' && realDefined ? 'status' : tab) : realPage && tab === 'sprint' ? 'board' : realPage && tab === 'team' ? 'status' : null) : actions ? 'actions' : viewed ? null : status ? 'status' : ['sprint', 'task'].includes(tab) ? 'board' : tab === 'team' ? (live.on ? null : 'status') : lost ? null : !live.on && tab === 'conversation' ? (defined ? 'center' : 'end-result') : tab;
   // The panel docks the lead beside every view except Chat, which is the thread itself.
   // The Project view holds the lead's conversation itself.
   const docked = side || (tab === 'conversation' || tab === 'end-result' ? null : lead);
@@ -673,12 +704,26 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
     </div>
   </div>;
   let body: ComponentChildren;
-  if (real) body = realPage && tab === 'end-result' ? <EndResultView s={s} project={project} />
+  if (real) body = realPage && (tab === 'end-result' && realDefined || tab === 'status' && p3 === 'result') ? <div class="ag-view">
+      <ServerStatusNav project={project} current="result" />
+      <EndResultView s={s} project={project} />
+    </div>
+    : realPage && tab === 'end-result' ? <EndResultView s={s} project={project} />
+    // A server without the Board's service sends no phases, sprints or teams. The Reviews come with sprint C.
+    : realPage && tab === 'status' && (!p3 || p3 === 'overview') && workOffered() ? <div class="wf" data-main>
+      <ServerStatusNav project={project} current="overview" />
+      <ServerOverview s={s} p={project} />
+    </div>
+    : realPage && tab === 'status' ? <NotConnected what="Status" />
+    : realPage && tab === 'team' && workOffered() ? (p3 ? <ServerTeamPage s={s} project={project} teamId={p3} /> : <ServerTeams s={s} project={project} />)
+    : realPage && tab === 'team' ? <NotConnected what="Team" />
     : realPage && tab === 'questions' ? <QuestionsTab s={s} project={project} route={route} />
     : realPage && tab === 'center' ? <ProjectCenter s={s} project={project} />
     : realPage && tab === 'board' ? <Board s={s} project={project} route={route} />
     : realPage && tab === 'sprint' ? <SprintPage s={s} project={project} sprintId={route.parts[3]!} tab={route.parts[4]} task={route.parts[5]} />
     : realPage && tab === 'message-board' ? <MessagesTab s={s} project={project} route={route} />
+    : realPage && tab === 'settings' && (!p3 || p3 === 'general') ? <RealProjectGeneral s={s} project={project} />
+    : realPage && tab === 'settings' ? <RealProjectSettings s={s} project={project} />
     : realPage ? <NotConnected what={realPage.name} />
     : <div class="page">
       <Empty title={tx('app.project_view.this_page_does_not_exist')}>
@@ -746,10 +791,13 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
   const focus = !!s.ui.focus && (tab === 'board' || tab === 'design' && p3 === 'architecture');
   if (real) {
     const home = current === 'end-result' && homeTab(s, project) === 'end-result';
+    // A team lead chosen in the switch takes the project lead's place in the conversation's column.
+    const talkTo = side && side.role === 'team-lead' ? side : lead;
     return <div class="workspace"><div class="view">
-      <RealProjectShell s={s} lead={lead} path={route.path} home={home} flush={fill} list={!!realPage && tab === 'message-board'} tabrow={<div class="tabrow" role="tablist"
+      <RealProjectShell s={s} lead={talkTo} path={route.path} home={home} flush={fill} list={!!realPage && tab === 'message-board'} tabrow={<div class="tabrow" role="tablist"
         aria-label={tx('app.project_view.project_views')} onClick={(e) => { if ((e.target as Element).closest('.tab')) showView(); }}>
         <TalkToggle s={s} home={home} locked={false} />
+        <TalkPick s={s} project={project} current={talkTo} />
         <Tabs tabs={tabs} current={current} base={`/p/${project.id}/`} />
       </div>}>
         {body}
@@ -878,10 +926,10 @@ function App() {
     </div>
   </div>;
   // The live website keeps the older repository page until the engine knows a repository agent.
-  else if (top === 'r') content = !live.on ? <RepoView s={s} repoId={route.parts[1]!} route={route} /> : route.parts[2] === 'design' ? <RepoDesign s={s} repoId={route.parts[1]!} route={route} /> : <RepoPage s={s} repoId={route.parts[1]!} />;
+  else if (top === 'r') content = !live.on ? <RepoView s={s} repoId={route.parts[1]!} route={route} shell={RealProjectShell} /> : route.parts[2] === 'design' ? <RepoDesign s={s} repoId={route.parts[1]!} route={route} /> : <RepoPage s={s} repoId={route.parts[1]!} />;
   else if (top === 'projects') content = <AllProjects s={s} />;
   else if (!live.on && ['machines', 'subscriptions', 'harnesses', 'notifications', 'workflows'].includes(top)) content = <SettingsShell s={s} current={top === 'subscriptions' ? 'harnesses' : top}>
-    <div class="svc-page">{top === 'machines' ? <Machines s={s} /> : top === 'notifications' ? <Notifications s={s} /> : s.server.agentMode && top !== 'workflows' ? <RealHarnesses s={s} /> : s.server.repositoryMode ? <NotConnected what="This page" /> : top === 'workflows' ? <Workflows s={s} /> : <Harnesses s={s} />}</div>
+    <div class="svc-page">{top === 'machines' ? <><Machines s={s} />{s.server.agentMode && <MachineWorktrees s={s} />}</> : top === 'notifications' ? <Notifications s={s} /> : s.server.agentMode && top !== 'workflows' ? <RealHarnesses s={s} /> : s.server.repositoryMode ? <NotConnected what="This page" /> : top === 'workflows' ? <Workflows s={s} /> : <Harnesses s={s} />}</div>
   </SettingsShell>;
   else if (top === 'machines') content = <Machines s={s} />;
   else if (top === 'subscriptions' || top === 'harnesses') content = <Harnesses s={s} />;

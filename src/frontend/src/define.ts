@@ -10,6 +10,7 @@ import { sampleLater } from './actions';
 import * as engine from './engine';
 import type { Id, Ms, Project, State, ThreadItem, ToolLine } from './types';
 import { t } from './texts';
+import { inDefine } from './server/work-records';
 
 // ---- the record --------------------------------------------------------------------
 /** One statement of the end result: its lead sentence, the rest, and what changed. */
@@ -125,7 +126,10 @@ export const openQuestions = (d: DefineRecord | null | undefined): DefineQuestio
 // Callers pass the state and the project. The choice does not depend on them yet.
 // A project opens on its command center, decided by the owner on 2026-11-23. One that is still being
 // defined has nothing to report yet, so it opens on its end result. The live website opens the board.
-export const homeTab = (_s?: State, p?: Project): string => (live.on ? 'board' : p?.stage === 'Define' ? 'end-result' : 'center');
+// A project of the server is in Define until its stage says otherwise; the sample and the live website read the project's stage.
+const definedYet = (s: State | undefined, p: Project | undefined): boolean =>
+  !p || (s?.server.agentMode ? !inDefine(p.id) : p.stage !== 'Define');
+export const homeTab = (s?: State, p?: Project): string => (live.on ? 'board' : definedYet(s ?? store.state, p) ? 'center' : 'end-result');
 // A project made while the page is open starts with an empty draft.
 export function startDefine(s: State, pid: Id, goal: string): void {
   s.define = s.define || {};

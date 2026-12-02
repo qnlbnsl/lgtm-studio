@@ -18,7 +18,10 @@ import { taskPath, nextLabel } from '../data';
 import type { Agent, Id, Project, Repo, Route, Sprint, State, Task, TaskEvent } from '../types';
 import { t as tx } from '../texts';
 import * as work from '../server/work-records';
-import { TaskEventKind, TaskKind, TaskOutcome, WorkerComplexity, type WireTask } from '../server/work-records';
+import { TaskEventKind, TaskKind, TaskOutcome, WorkerComplexity, type WireTask, type WireTeam } from '../server/work-records';
+import { AgentState } from '@lgtm/api/agents';
+import { retainedAgent, workerStateWord } from '../server/agent-records';
+import { captureSession } from '../server/sync';
 
 // ---- status line ----------------------------------------------------------------
 // The project's stage and phase as one quiet line that links to Workflow.
@@ -985,6 +988,149 @@ export function TeamPage({ s, project, teamId }: { s: State; project: Project; t
     <div class="table-wrap" data-main><TaskTable s={s} tasks={tasks} showSprint={true} /></div>
   </div>;
 }
+
+// ---- the teams of a project on a server ---------------------------------------------
+// The server sends each team with its lead, its branch and its sprints. The agents of a team are its
+// lead and the workers that the lead started. A team lead that the website does not list yet is
+// named from the agents watch.
+const AGENT_STATE_WORD: Partial<Record<AgentState, string>> = {
+  [AgentState.STARTING]: 'starting', [AgentState.WORKING]: 'working', [AgentState.IDLE]: 'idle', [AgentState.STOPPED]: 'stopped', [AgentState.FAILED]: 'failed',
+};
+const ENDED = new Set(['stopped', 'failed']);
+interface TeamLead { name: string; state: string; agent: Agent | undefined }
+function teamLeadOf(s: State, team: WireTeam): TeamLead {
+  const known = s.agents.find((a) => a.id === team.leadAgentId);
+  if (known) return { name: known.name, state: known.state, agent: known };
+  const scope = captureSession();
+  const raw = scope ? retainedAgent(scope, team.leadAgentId)?.agent : undefined;
+  return { name: raw?.name ?? tx('board.team.agent_gone'), state: raw ? AGENT_STATE_WORD[raw.state] ?? '' : 'stopped', agent: undefined };
+}
+const startedBy = (a: Agent): string | undefined => (a as Agent & { startedByAgentId?: string }).startedByAgentId;
+/** The agents of a team that the website lists: its lead and the workers that the lead started, or that name the team. */
+const membersOf = (s: State, team: WireTeam): Agent[] =>
+  s.agents.filter((a) => a.project === team.projectId && (a.id === team.leadAgentId || startedBy(a) === team.leadAgentId || a.team === team.id));
+const tasksOfWireTeam = (team: WireTeam): WireTask[] =>
+  work.tasksOfProject(team.projectId).filter((t) => team.sprintIds.includes(t.sprintId)).sort((a, b) => a.label.localeCompare(b.label, 'en', { numeric: true }));
+
+/** Whether the owner may delete a team: not the project lead's own team, every agent ended, and no task queued or claimed. */
+function deletable(s: State, project: Project, team: WireTeam): boolean {
+  if (team.deleted || team.leadAgentId === project.lead) return false;
+  if (!ENDED.has(teamLeadOf(s, team).state) || membersOf(s, team).some((a) => !ENDED.has(a.state))) return false;
+  return !tasksOfWireTeam(team).some((t) => t.state === work.TaskState.QUEUED || t.state === work.TaskState.CLAIMED);
+}
+
+/** The teams of a project on a server: each with its lead, branch, sprints and agents. */
+export function ServerTeams({ s, project }: { s: State; project: Project }) {
+  const offered = work.workOffered();
+  work.useTeams(s, project.id);
+  work.useBoard(s, offered ? { projectId: project.id } : null);
+  if (offered && !work.teamsLoaded(project.id)) return <div class="page" aria-busy="true" />;
+  const teams = work.teamsOfProject(project.id);
+  return <div class="page" data-main>
+    <div class="page-head"><h1 class="page-title">{tx('board.team.teams')}</h1><span class="count">{teams.length}</span></div>
+    <div class="table-wrap">
+      <table class="table" aria-label={tx('board.team.teams')}>
+        <thead><tr>
+          <th>{tx('board.team.team')}</th><th>{tx('board.team.lead')}</th><th>{tx('board.team.branch')}</th>
+          <th class="num">{tx('board.team.sprints')}</th><th class="num">{tx('board.team.agents')}</th>
+        </tr></thead>
+        <tbody>
+          {teams.length === 0 ? <tr><td colspan={5} class="muted" data-empty>{tx('board.team.no_teams')}</td></tr>
+          : teams.map((team) => { const lead = teamLeadOf(s, team);
+            return <tr key={team.id} class={cx(team.deleted && 'muted')}>
+              <td class="wrap">
+                <a class="wf-strong" href={href(`/p/${project.id}/team/${team.id}`)}>{team.name}</a>
+                {team.deleted && <span class="badge" style="margin-left:6px">{tx('board.team.deleted')}</span>}
+              </td>
+              <td class="wrap">{lead.name}</td>
+              <td class="wrap mono">{team.branch ?? project.branch}</td>
+              <td class="num">{team.sprintIds.length}</td>
+              <td class="num">{Math.max(membersOf(s, team).length, 1)}</td>
+            </tr>; })}
+        </tbody>
+      </table>
+    </div>
+  </div>;
+}
+
+/** One team of a project on a server: its lead, its branch, its sprints, its agents and its tasks. */
+export function ServerTeamPage({ s, project, teamId }: { s: State; project: Project; teamId: Id }) {
+  const offered = work.workOffered();
+  work.useTeams(s, project.id);
+  work.useBoard(s, offered ? { projectId: project.id } : null);
+  if (offered && !work.teamsLoaded(project.id)) return <div class="page" aria-busy="true" />;
+  const team = work.wireTeam(project.id, teamId);
+  if (!team) return <div class="page">
+    <Empty title={tx('project.team_page.this_team_does_not_exist')}>
+      <a class="link" href={href(`/p/${project.id}/team`)}>{tx('board.team.all_teams')}</a>
+    </Empty>
+  </div>;
+  const lead = teamLeadOf(s, team);
+  const members = membersOf(s, team);
+  const sprints = work.sprintsOfProject(project.id).filter((sp) => team.sprintIds.includes(sp.id));
+  const tasks = tasksOfWireTeam(team);
+  const own = team.leadAgentId === project.lead;
+  const holder = (id: string | undefined) => (id && s.agents.find((a) => a.id === id)?.name) || '';
+  return <div class="page" data-main>
+    <Back path={`/p/${project.id}/team`} class="page-back" />
+    <div class="page-head">
+      <h1 class="page-title">{team.name}</h1>
+      <span class="sub mono">{team.branch ?? project.branch}</span>
+      {team.deleted && <span class="badge">{tx('board.team.deleted')}</span>}
+      <span class="grow" />
+      {lead.agent && <a class="btn" href={href(routeForAgent(s, lead.agent))}><Icon name="message-square" size={14} />{tx('board.team.open_the_lead')}</a>}
+      {!own && !team.deleted && <button type="button" class="btn danger" disabled={!deletable(s, project, team) || work.workBusy('team:' + team.id)} onClick={() => void work.deleteTeam(team.id)}>
+        <Icon name="trash-2" size={14} />{tx('board.team.delete_team')}
+      </button>}
+    </div>
+    <p class="muted">{tx('board.team.led_by', { b: (children) => <b>{children}</b>, name: lead.name, state: lead.state ? workerStateWord({ state: lead.state }) : '' })}</p>
+    <div class="section-head"><h2>{tx('board.team.sprints')}</h2><span class="count">{sprints.length}</span></div>
+    {sprints.length === 0 ? <p class="muted" data-empty>{tx('board.team.no_sprints')}</p> : <ul class="wf-made">
+      {sprints.map((sp) => <li key={sp.id}>
+        <a class="wf-item" href={href(`/p/${project.id}/sprint/${sp.id}`)}>
+          <Icon name="kanban" size={15} />
+          <span class="lbl">{tx('board.team.sprint_line', { label: sp.label, name: sp.name })}</span>
+          <span class="sub truncate">{work.phaseName(project.id, sp.phaseId)}</span>
+        </a>
+      </li>)}
+    </ul>}
+    <div class="section-head"><h2>{tx('board.team.agents')}</h2><span class="count">{members.length}</span></div>
+    <div class="table-wrap">
+      <table class="table" aria-label={tx('board.team.agents_of_the_team')}>
+        <thead><tr><th>{tx('board.team.agent')}</th><th>{tx('project.team_page.status')}</th><th>{tx('project.team_page.task')}</th><th>{tx('project.team_page.harness_and_model')}</th></tr></thead>
+        <tbody>
+          {members.length === 0 ? <tr><td colspan={4} class="muted" data-empty>{tx('board.team.no_agents')}</td></tr>
+          : members.map((a) => <tr key={a.id}>
+            <td class="wrap"><a href={href(routeForAgent(s, a))} style="font-weight:var(--weight-medium)">{a.name}</a></td>
+            <td class={a.state === 'failed' ? 'error-text' : 'muted'}>{workerStateWord(a)}</td>
+            <td class="wrap muted">{a.task || '—'}</td>
+            <td class="muted">{HARNESSES[a.harness]?.name || a.harness}{a.model ? ' · ' + a.model : ''}</td>
+          </tr>)}
+        </tbody>
+      </table>
+    </div>
+    <div class="section-head" style="margin-top:var(--gap-group)"><h2>{tx('board.team.tasks')}</h2><span class="count">{tasks.length}</span></div>
+    <div class="table-wrap">
+      <table class="table" aria-label={tx('board.team.tasks_of_the_team')}>
+        <thead><tr><th>{tx('project.task_table.task')}</th><th>{tx('project.task_table.title')}</th><th>{tx('project.task_table.state')}</th><th>{tx('project.task_table.owner')}</th><th class="num">{tx('project.task_table.points')}</th></tr></thead>
+        <tbody>
+          {tasks.length === 0 ? <tr><td colspan={5} class="muted" data-empty>{tx('project.task_table.no_tasks')}</td></tr>
+          : tasks.map((t) => <tr key={t.id}>
+            <td><a class="mono" href={href(`/p/${project.id}/sprint/${t.sprintId}/tasks/${t.id}`)}>{t.label}</a></td>
+            <td class="wrap">{t.title}</td>
+            <td class="muted">{serverTaskWord(TASK_STATE_WORD_OF[t.state] ?? '')}</td>
+            <td class="muted">{holder(t.holderAgentId) || (t.holderAgentId ? tx('board.team.agent_gone') : '—')}</td>
+            <td class="num muted">{t.points}</td>
+          </tr>)}
+        </tbody>
+      </table>
+    </div>
+  </div>;
+}
+const TASK_STATE_WORD_OF: Record<number, string> = {
+  [work.TaskState.QUEUED]: 'queue', [work.TaskState.CLAIMED]: 'active', [work.TaskState.REVIEW]: 'review',
+  [work.TaskState.BLOCKED]: 'blocked', [work.TaskState.DONE]: 'done', [work.TaskState.DROPPED]: 'dropped',
+};
 
 // ---- repository page ------------------------------------------------------------
 export function RepoPage({ s, repoId }: { s: State; repoId: Id }) {
