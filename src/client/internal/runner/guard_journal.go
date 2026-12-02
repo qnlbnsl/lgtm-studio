@@ -100,6 +100,13 @@ type guardJournal struct {
 	// A keeper writes it when it hands its agent over, and the session of the next keeper numbers
 	// its requests after it, so that a number stays unique within the start.
 	Requests uint64 `json:"requests,omitempty"`
+	// PendingBoot is the boot identity of the machine when the client wrote the pending record of
+	// a start or of a handover. A record that names no process yet proves by it that the machine
+	// restarted since (finding m2 of the conformance review of full survival).
+	PendingBoot string `json:"pending_boot,omitempty"`
+	// Handover says that the record belongs to the keeper of the current build that takes over a
+	// start that had started. Its start's end is therefore never one before the start.
+	Handover bool `json:"handover,omitempty"`
 }
 
 // kept reports whether a keeper wrote the record.

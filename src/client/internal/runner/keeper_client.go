@@ -427,6 +427,9 @@ func bootChanged(record guardJournal) bool {
 		recorded = record.BootIdentity
 	}
 	if recorded == "" {
+		recorded = record.PendingBoot
+	}
+	if recorded == "" {
 		return false
 	}
 	boot, err := nativeGuardBoot()
@@ -436,7 +439,9 @@ func bootChanged(record guardJournal) bool {
 // recoveryEvidence names the end of a start that the recovery found without a release. ended is
 // the reason that the attach decided, or zero. A start whose record names an earlier boot ended
 // with a restart of the machine. A start of a keeper whose AgentStarted no client took ended
-// before it started.
+// before it started. "Client updated" is always reported as AgentEnded, as the design and the
+// server's inbox have it, and the server fails a lead that had not started as before its start
+// (finding m1 of the conformance review of full survival).
 func (r *Runner) recoveryEvidence(record guardJournal, ended linkv1.AgentReportReason) releaseEvidence {
 	if ended == 0 && bootChanged(record) {
 		ended = reasonMachineRestarted
@@ -444,7 +449,13 @@ func (r *Runner) recoveryEvidence(record guardJournal, ended linkv1.AgentReportR
 	if ended == 0 {
 		return releaseEvidence{Reason: linkv1.AgentReportReason_AGENT_REPORT_REASON_CLIENT_RESTARTED}
 	}
-	return releaseEvidence{Reason: ended, BeforeStart: record.kept() && r.readTaken(record) == 0}
+	if ended == reasonClientUpdated {
+		return releaseEvidence{Reason: ended}
+	}
+	// A start whose record is still pending launched no process, so it had not started. A
+	// handover's start had (finding m2 of the conformance review of full survival).
+	unstarted := record.kept() && r.readTaken(record) == 0 || record.pendingWithoutLaunch()
+	return releaseEvidence{Reason: ended, BeforeStart: unstarted && !record.Handover}
 }
 
 // keeperInnerJournal is the journal of the guard that a keeper's runner started.
@@ -1051,7 +1062,14 @@ func (r *Runner) takeStarted(l *lead, event *linkv1.Event, mark keeperTakenMark)
 	preparing := l.preparing
 	r.mu.Unlock()
 	if !preparing {
-		_, err := r.emitTaken(l, event, mark)
+		// A start that this process attached in its recovery before its AgentStarted was numbered
+		// answers the earlier process's StartAgent now (keptStartAction).
+		number, err := r.emitTaken(l, event, mark)
+		if number > 0 {
+			r.mu.Lock()
+			closeOnce(l.startNumber)
+			r.mu.Unlock()
+		}
 		return err
 	}
 	err := r.checkpoint(r.ctx, "before-agent-started-buffered", l, 0)
@@ -1383,7 +1401,12 @@ func (r *Runner) keeperRecovery(ctx context.Context, record guardJournal) (*lead
 	l := newLead(record.AgentID, record.StartID, r.opts.RunID)
 	l.record, l.held, l.keeper, l.kept, l.worktree = record, true, link, true, record.Worktree
 	l.startNumber = make(chan struct{})
-	close(l.startNumber)
+	if link.taken > 0 {
+		// The keeper's first report is its AgentStarted, so a keeper with a numbered report has
+		// started. A keeper without one is still in its setup, or holds its AgentStarted for this
+		// process, and takeStarted closes the channel once it is numbered.
+		close(l.startNumber)
+	}
 	if checkout := reopenCheckout(record); checkout != nil {
 		if r.claims.claimFor(l.id, l.agent, record.SharedClaimAgent, checkout.Path, checkout.Dir) == 0 {
 			l.checkout = checkout
@@ -1670,8 +1693,10 @@ func (r *Runner) respawnKeeper(l *lead, old *keeperLink) (*keeperLink, error) {
 		AgentID: record.AgentID, StartID: record.StartID, RunID: l.run, Phase: guardPendingLaunch,
 		CheckoutPath: record.CheckoutPath, Device: record.Device, Inode: record.Inode, Unborn: record.Unborn,
 		FirstCommit: record.FirstCommit, Worktree: record.Worktree, SharedClaimAgent: record.SharedClaimAgent,
-		Requests: written.Requests,
+		Requests: written.Requests, Handover: true,
 	}
+	// A restart of the machine before the new keeper writes its record is proved by the boot.
+	pending.PendingBoot, _ = nativeGuardBoot()
 	r.mu.Lock()
 	err = r.saveJournal(pending)
 	if err == nil {

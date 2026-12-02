@@ -357,8 +357,15 @@ func (r *clientRun) admitAgentCommand(cmd *linkv1.Command, canStart func() bool)
 }
 
 // agentCommandStart returns the start of a command that a keeper runs, or "". The runner names
-// it, so that every command that a keeper runs, such as AnswerRequest, has its start written.
+// it, so that every command that a keeper runs, such as AnswerRequest, has its start written. A
+// StartAgent's start is its own identifier: a later process whose recovery attached that start's
+// keeper hands the StartAgent to the runner again, which answers it when the keeper's AgentStarted
+// is numbered, instead of answering it as interrupted (finding M1 of the conformance review of
+// full survival).
 func agentCommandStart(cmd *linkv1.Command) string {
+	if cmd.GetStartAgent() != nil {
+		return cmd.GetId()
+	}
 	return runner.KeptCommandStart(cmd)
 }
 

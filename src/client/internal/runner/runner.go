@@ -406,6 +406,11 @@ func (r *Runner) admitStart(id string, request *linkv1.StartAgent, canStart func
 	if r.closing {
 		return nil, errRunnerStopping
 	}
+	if l := r.leads[id]; l != nil && l.kept && l.keeper != nil && l.agent == request.GetAgentId() {
+		// The link hands an earlier process's StartAgent to the runner again when this process
+		// attached the start's keeper in its recovery.
+		return r.keptStartAction(l), nil
+	}
 	_, exists := r.leads[id]
 	_, err := readGuardJournal(r.journalPath(id))
 	if exists || err == nil {
@@ -619,6 +624,8 @@ func (r *Runner) prepareStart(ctx context.Context, l *lead, request *linkv1.Star
 	l.record.Device, l.record.Inode = uint64(stat.Dev), stat.Ino
 	l.record.Unborn = checkout.Unborn
 	l.record.Phase = guardPendingLaunch
+	// A restart of the machine before any process of the start names itself is proved by the boot.
+	l.record.PendingBoot, _ = nativeGuardBoot()
 	if r.saveJournal(l.record) != nil {
 		return reasonOther
 	}

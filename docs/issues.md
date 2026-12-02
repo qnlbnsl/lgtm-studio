@@ -2460,3 +2460,17 @@ A set-up whose clone was stored but whose repository agent could not start now s
 What must hold: the command center offers "Decline" for an approved merge that was refused, and Repository setup names the refused agent.
 Where: `src/frontend/src/screens/center.tsx`, `src/frontend/src/screens/service.tsx` and `src/frontend/src/texts/en.json`.
 It does not block the move.
+
+## 1887. The browser check of permissions (P7) runs against fixture servers, not against the Go server
+
+Found on 2026-12-02 by the conformance review of stage 1, permissions (finding m2). State: open.
+The design's check P7 says that the website shows and answers permission requests in the browser against a real server.
+The specs `src/frontend/e2e/permission-requests.spec.ts`, `permission-screens.spec.ts` and `permission-settings.spec.ts` serve replies that the specs write themselves, through `src/frontend/e2e/support/agent-server.ts`.
+They prove the screens, but not that the website and the Go server agree on the rule options, the outcomes and the errors of `AnswerRequest`.
+The fix of the review did not write the check in `src/linktest/`, because that suite is written in Go and starts no browser, so it cannot run the website's code.
+The paired checks P1 to P6 in `src/linktest/stage_one_permissions_test.go` already prove the server's side of the same calls through the public contract.
+What must hold: one browser spec drives the website against the Go server, with a test PostgreSQL and the stand-in harness of `src/linktest/` that asks a permission.
+No browser spec starts the Go server today, so this needs a harness of its own: the server, PostgreSQL, a client with the stand-in, and the built website on one loopback address.
+Such a harness would also serve every other browser check that a design asks to run against a real server.
+Until then, the owner's check P8 on the deployed stack covers the same ground by hand.
+It does not block the move.
