@@ -2,6 +2,7 @@ package workflow_test
 
 import (
 	"crypto/sha256"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -196,5 +197,32 @@ func TestInvalidFiles(t *testing.T) {
 	}
 	if got, err := workflow.Parse(camel); err != nil || !proto.Equal(got, base) {
 		t.Fatalf("A file with the JSON names of the contract did not read back (%v).", err)
+	}
+}
+
+// Issues 1890 and 1891: the steps of 3 Plan follow the review settings of the same file. They
+// name no round number, because full_rounds and approval_from_round hold those, and a workflow
+// file with other settings stays true. A round fixes its blockers and majors in the plan, and a
+// minor goes into the builder's task as a note.
+func TestShippedPlanStepsFollowTheSettings(t *testing.T) {
+	steps := workflow.Phase(workflow.Shipped().Workflow, "plan").GetSteps()
+	if found := regexp.MustCompile(`(?i)round \d`).FindAllString(steps, -1); len(found) > 0 {
+		t.Errorf("The steps of 3 Plan name round numbers %q, which the review settings hold.", found)
+	}
+	if strings.Contains(steps, "Fold everything") {
+		t.Error("The steps of 3 Plan still fold every finding of a round, minors included.")
+	}
+	lines := strings.Split(steps, "\n")
+	for _, line := range []string{
+		"Report not clean -> Blockers, majors fixed: Fix blockers and majors in the plan; put each minor into its builder's task as a note",
+		"Blockers, majors fixed -> Full rounds done?: Script counts",
+		"Full rounds done? -> Full review: no",
+		"Full rounds done? -> Approval round?: yes",
+		"Approval round? -> Blockers, majors review: no",
+		"Approval round? -> Approve next round?: yes: ping the owner, says why [OWNER]",
+	} {
+		if !slices.Contains(lines, line) {
+			t.Errorf("The steps of 3 Plan lack the line %q.", line)
+		}
 	}
 }

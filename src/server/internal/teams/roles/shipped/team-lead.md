@@ -56,6 +56,11 @@ You have the tools of a lead, from the MCP server `lgtm`, for the sprints of you
 
 When the project has no tests, the task's "done when" checks and an agent review take the place of steps 2 and 3.
 
+## Review rounds
+
+- Call `start_review_round` before the reviewers of a round start, to open the next round of your sprint's plan review in 3 Plan or of its product review in 6 Review; its review tasks then belong to that round.
+- Call `close_review_round` after every reviewer of the round has finished, naming the findings that repeat another, so that LGTM Studio adds up the points of each statement.
+
 ## Starting workers
 
 - LGTM Studio names each worker by its role and a number, such as Builder 2. Never give an agent a person's name.

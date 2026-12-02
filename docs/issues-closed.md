@@ -25275,3 +25275,37 @@ State: closed on 2026-12-02 as a duplicate of issue 1687 (s1-issues-cleanup). Is
 ## 1691. Three more limits of the same rule, in the status of a checkout
 
 State: closed on 2026-12-02 as a duplicate of issue 1685 (s1-issues-cleanup). Points 1 and 2 were fixed by s1-fix-b17, with `TestPrivateStatusReadsNothingOutside` in `src/client/internal/folders/status_reads_linux_test.go`. Point 3, a checkout that changes while Git compares it, shares its repair with issue 1685, which now holds it.
+
+## 1890. The steps of 3 Plan count review rounds that the workflow's settings hold
+
+Found on 2026-12-02 by the orchestrator, while reviewing the design of additions and review brakes. State: open.
+The block "Next round" of 3 Plan in the shipped workflow counts rounds 3, 4 and 6, and the main flow compares the plans for "minors past round 3".
+The review settings of the same file hold these numbers as `full_rounds` 3 and `approval_from_round` 5, so a workflow file with other settings would contradict its own steps.
+The text also stops the review for good after round 6, while the server sets no last round, and the design decided on 2026-11-11 that there is no hard limit.
+What must hold: the steps follow the review settings, and name no round number that a setting holds.
+Where: the steps of the phase `plan` in `src/server/internal/workflow/build-loop.json`.
+It does not block the move.
+
+State: closed on 2026-12-02 as fixed (s1-fix-review-texts). The block "Next round" now asks whether the full rounds are done and whether the next round needs the owner's approval, and it names no number. The line that ended the review after round 6 is gone. The main flow compares the plans when only minors remain after the full rounds. The review settings are unchanged. `TestShippedPlanStepsFollowTheSettings` in `src/server/internal/workflow/workflow_test.go` failed before the fix on the ten round numbers and passes after it.
+
+## 1891. The steps of 3 Plan fold every finding of a review round, minors included
+
+Found on 2026-12-02 by the orchestrator, while reviewing the design of additions and review brakes. State: open.
+The block "Next round" of 3 Plan says "Fold everything" after a report that is not clean.
+The design of the build loop of 2026-12-01 and the reviewer's instructions do not say that a minor is folded into the plan.
+What must hold: a blocker and a major are fixed in the plan, and a minor goes into its builder's task as a note without being folded into the plan.
+Where: the steps of the phase `plan` in `src/server/internal/workflow/build-loop.json`.
+It does not block the move.
+
+State: closed on 2026-12-02 as fixed (s1-fix-review-texts). The step now reads "Fix blockers and majors in the plan; put each minor into its builder's task as a note". `TestShippedPlanStepsFollowTheSettings` in `src/server/internal/workflow/workflow_test.go` failed before the fix and passes after it.
+
+## 1892. The shipped instructions of the project lead and the team lead do not name the tools of a review round
+
+Found on 2026-12-02 by the orchestrator, while reviewing the design of additions and review brakes. State: open.
+Both leads have the tools `start_review_round` and `close_review_round` since sprint C of the build loop.
+The shipped files `lead.md` and `team-lead.md` name neither tool, so a lead learns of them only from the tool list of its harness.
+What must hold: both files name the two tools where they describe a review, each with one sentence on when the lead calls it.
+Where: `src/server/internal/teams/roles/shipped/lead.md` and `team-lead.md`.
+It does not block the move.
+
+State: closed on 2026-12-02 as fixed (s1-fix-review-texts). Both files gain a section "Review rounds" after the build loop: a lead calls `start_review_round` before the reviewers of a round start, and `close_review_round` after every reviewer of the round has finished, naming the findings that repeat another. `TestShippedLeadsNameTheReviewRoundTools` in `src/server/internal/teams/roles/shipped_tools_test.go` failed before the fix for both roles and passes after it.
