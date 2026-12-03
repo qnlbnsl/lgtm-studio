@@ -35,10 +35,13 @@
 
 import type { GenFile, GenMessage, GenService } from "@bufbuild/protobuf/codegenv2";
 import type { Message } from "@bufbuild/protobuf";
+import type { Timestamp } from "@bufbuild/protobuf/wkt";
+import type { GitIdentity, ServeRequestSchema, ServeResponseSchema } from "./serve_pb.js";
 import type { Event, EventAck, Heartbeat, HeartbeatAck } from "./events_pb.js";
 import type { Command, CommandResult, MachineState } from "./commands_pb.js";
-import type { Timestamp } from "@bufbuild/protobuf/wkt";
 import type { CallToolRequestSchema, CallToolResponseSchema } from "./tools_pb.js";
+import type { GetSignInRequestSchema, GetSignInResponseSchema, PutSignInRequestSchema, PutSignInResponseSchema } from "./signins_pb.js";
+import type { GetTestSourceRequestSchema, GetTestSourceResponseSchema, HasTestSourceRequestSchema, HasTestSourceResponseSchema, PutTestSourceRequestSchema, PutTestSourceResponseSchema } from "./tests_pb.js";
 
 /**
  * Describes the file lgtm/link/v1/link.proto.
@@ -79,7 +82,7 @@ export declare const GetStartInstructionsRequestSchema: GenMessage<GetStartInstr
  */
 export declare type GetStartInstructionsResponse = Message<"lgtm.link.v1.GetStartInstructionsResponse"> & {
   /**
-   * The composed instructions, valid UTF-8 of at most 32,768 bytes. Their SHA-256 equals
+   * The composed instructions, valid UTF-8 of at most 53,248 bytes. Their SHA-256 equals
    * StartAgent.instructions_sha256 of the start.
    *
    * @generated from field: string text = 1;
@@ -92,6 +95,306 @@ export declare type GetStartInstructionsResponse = Message<"lgtm.link.v1.GetStar
  * Use `create(GetStartInstructionsResponseSchema)` to create a new message.
  */
 export declare const GetStartInstructionsResponseSchema: GenMessage<GetStartInstructionsResponse>;
+
+/**
+ * ReadAttachmentRequest names a part of an attached file. Stage 2, part 8.
+ *
+ * @generated from message lgtm.link.v1.ReadAttachmentRequest
+ */
+export declare type ReadAttachmentRequest = Message<"lgtm.link.v1.ReadAttachmentRequest"> & {
+  /**
+   * The identifier of the agent.
+   *
+   * @generated from field: string agent_id = 1;
+   */
+  agentId: string;
+
+  /**
+   * The identifier of the StartAgent command.
+   *
+   * @generated from field: string start_id = 2;
+   */
+  startId: string;
+
+  /**
+   * The identifier of the attachment.
+   *
+   * @generated from field: string attachment_id = 3;
+   */
+  attachmentId: string;
+
+  /**
+   * The offset of the first byte to read. An offset past the size gets out_of_range.
+   *
+   * @generated from field: uint64 offset = 4;
+   */
+  offset: bigint;
+};
+
+/**
+ * Describes the message lgtm.link.v1.ReadAttachmentRequest.
+ * Use `create(ReadAttachmentRequestSchema)` to create a new message.
+ */
+export declare const ReadAttachmentRequestSchema: GenMessage<ReadAttachmentRequest>;
+
+/**
+ * ReadAttachmentResponse holds a part of an attached file. Stage 2, part 8.
+ *
+ * @generated from message lgtm.link.v1.ReadAttachmentResponse
+ */
+export declare type ReadAttachmentResponse = Message<"lgtm.link.v1.ReadAttachmentResponse"> & {
+  /**
+   * The bytes from the offset, at most 1,048,576. Empty at the size.
+   *
+   * @generated from field: bytes data = 1;
+   */
+  data: Uint8Array;
+
+  /**
+   * The size of the whole file in bytes.
+   *
+   * @generated from field: uint64 size = 2;
+   */
+  size: bigint;
+};
+
+/**
+ * Describes the message lgtm.link.v1.ReadAttachmentResponse.
+ * Use `create(ReadAttachmentResponseSchema)` to create a new message.
+ */
+export declare const ReadAttachmentResponseSchema: GenMessage<ReadAttachmentResponse>;
+
+/**
+ * GetPushTokenRequest names the repository whose pushing account the machine needs.
+ * Stage 2, part 9.
+ *
+ * @generated from message lgtm.link.v1.GetPushTokenRequest
+ */
+export declare type GetPushTokenRequest = Message<"lgtm.link.v1.GetPushTokenRequest"> & {
+  /**
+   * The folder of the repository's main checkout.
+   *
+   * @generated from field: string folder_id = 1;
+   */
+  folderId: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.GetPushTokenRequest.
+ * Use `create(GetPushTokenRequestSchema)` to create a new message.
+ */
+export declare const GetPushTokenRequestSchema: GenMessage<GetPushTokenRequest>;
+
+/**
+ * GetPushTokenResponse holds the token of the account that pushes for a repository.
+ * Stage 2, part 9.
+ *
+ * @generated from message lgtm.link.v1.GetPushTokenResponse
+ */
+export declare type GetPushTokenResponse = Message<"lgtm.link.v1.GetPushTokenResponse"> & {
+  /**
+   * The token, valid for at most one hour.
+   *
+   * @generated from field: string token = 1;
+   */
+  token: string;
+
+  /**
+   * The time after which the token no longer works.
+   *
+   * @generated from field: google.protobuf.Timestamp expires_at = 2;
+   */
+  expiresAt?: Timestamp | undefined;
+
+  /**
+   * The name and address of the account for Git.
+   *
+   * @generated from field: lgtm.link.v1.GitIdentity identity = 3;
+   */
+  identity?: GitIdentity | undefined;
+};
+
+/**
+ * Describes the message lgtm.link.v1.GetPushTokenResponse.
+ * Use `create(GetPushTokenResponseSchema)` to create a new message.
+ */
+export declare const GetPushTokenResponseSchema: GenMessage<GetPushTokenResponse>;
+
+/**
+ * GetStartFilesRequest names a page of the agent files of one start. Stage 2, part 10.
+ *
+ * @generated from message lgtm.link.v1.GetStartFilesRequest
+ */
+export declare type GetStartFilesRequest = Message<"lgtm.link.v1.GetStartFilesRequest"> & {
+  /**
+   * The identifier of the agent.
+   *
+   * @generated from field: string agent_id = 1;
+   */
+  agentId: string;
+
+  /**
+   * The identifier of the StartAgent command.
+   *
+   * @generated from field: string start_id = 2;
+   */
+  startId: string;
+
+  /**
+   * The page, from 0.
+   *
+   * @generated from field: uint32 page = 3;
+   */
+  page: number;
+};
+
+/**
+ * Describes the message lgtm.link.v1.GetStartFilesRequest.
+ * Use `create(GetStartFilesRequestSchema)` to create a new message.
+ */
+export declare const GetStartFilesRequestSchema: GenMessage<GetStartFilesRequest>;
+
+/**
+ * GetStartFilesResponse holds a page of the agent files of one start. A page holds whole files of
+ * at most 262,144 bytes together. The hash of a start's files is SHA-256 over the files of every
+ * page in order. The files are sorted by path in ascending byte order, and no path appears twice.
+ * Each file adds the path's length as a 4-byte big-endian number, the path, one byte that is 1 for
+ * a program and 0 otherwise, the content's length as a 4-byte big-endian number, and the content.
+ * Stage 2, part 10.
+ *
+ * @generated from message lgtm.link.v1.GetStartFilesResponse
+ */
+export declare type GetStartFilesResponse = Message<"lgtm.link.v1.GetStartFilesResponse"> & {
+  /**
+   * The files of this page.
+   *
+   * @generated from field: repeated lgtm.link.v1.AgentFile files = 1;
+   */
+  files: AgentFile[];
+
+  /**
+   * The number of pages.
+   *
+   * @generated from field: uint32 pages = 2;
+   */
+  pages: number;
+};
+
+/**
+ * Describes the message lgtm.link.v1.GetStartFilesResponse.
+ * Use `create(GetStartFilesResponseSchema)` to create a new message.
+ */
+export declare const GetStartFilesResponseSchema: GenMessage<GetStartFilesResponse>;
+
+/**
+ * AgentFile is one file of an agent's harness folder. A path is settings.json, mcp.json,
+ * config.toml, cli-config.json, .gemini/settings.json, or a file of a skill under skills/<name>/
+ * or .gemini/skills/<name>/. Stage 2, part 10.
+ *
+ * @generated from message lgtm.link.v1.AgentFile
+ */
+export declare type AgentFile = Message<"lgtm.link.v1.AgentFile"> & {
+  /**
+   * The path relative to the harness folder.
+   *
+   * @generated from field: string path = 1;
+   */
+  path: string;
+
+  /**
+   * The file's content.
+   *
+   * @generated from field: bytes content = 2;
+   */
+  content: Uint8Array;
+
+  /**
+   * True when the file is a program, written with mode 0700.
+   *
+   * @generated from field: bool program = 3;
+   */
+  program: boolean;
+};
+
+/**
+ * Describes the message lgtm.link.v1.AgentFile.
+ * Use `create(AgentFileSchema)` to create a new message.
+ */
+export declare const AgentFileSchema: GenMessage<AgentFile>;
+
+/**
+ * GetStartSecretsRequest names the start whose secrets the runner needs. Stage 2, part 10.
+ *
+ * @generated from message lgtm.link.v1.GetStartSecretsRequest
+ */
+export declare type GetStartSecretsRequest = Message<"lgtm.link.v1.GetStartSecretsRequest"> & {
+  /**
+   * The identifier of the agent.
+   *
+   * @generated from field: string agent_id = 1;
+   */
+  agentId: string;
+
+  /**
+   * The identifier of the StartAgent command.
+   *
+   * @generated from field: string start_id = 2;
+   */
+  startId: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.GetStartSecretsRequest.
+ * Use `create(GetStartSecretsRequestSchema)` to create a new message.
+ */
+export declare const GetStartSecretsRequestSchema: GenMessage<GetStartSecretsRequest>;
+
+/**
+ * GetStartSecretsResponse holds the secrets of the tool servers of one start. Stage 2, part 10.
+ *
+ * @generated from message lgtm.link.v1.GetStartSecretsResponse
+ */
+export declare type GetStartSecretsResponse = Message<"lgtm.link.v1.GetStartSecretsResponse"> & {
+  /**
+   * The secrets, at most 64.
+   *
+   * @generated from field: repeated lgtm.link.v1.StartSecret secrets = 1;
+   */
+  secrets: StartSecret[];
+};
+
+/**
+ * Describes the message lgtm.link.v1.GetStartSecretsResponse.
+ * Use `create(GetStartSecretsResponseSchema)` to create a new message.
+ */
+export declare const GetStartSecretsResponseSchema: GenMessage<GetStartSecretsResponse>;
+
+/**
+ * StartSecret is one secret that the runner puts into the harness's environment. Stage 2, part 10.
+ *
+ * @generated from message lgtm.link.v1.StartSecret
+ */
+export declare type StartSecret = Message<"lgtm.link.v1.StartSecret"> & {
+  /**
+   * The variable's name.
+   *
+   * @generated from field: string variable = 1;
+   */
+  variable: string;
+
+  /**
+   * The variable's value.
+   *
+   * @generated from field: string value = 2;
+   */
+  value: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.StartSecret.
+ * Use `create(StartSecretSchema)` to create a new message.
+ */
+export declare const StartSecretSchema: GenMessage<StartSecret>;
 
 /**
  * JoinToken is what the owner copies from the Machines page to a new machine.
@@ -769,6 +1072,120 @@ export declare const LinkService: GenService<{
     methodKind: "unary";
     input: typeof CallToolRequestSchema;
     output: typeof CallToolResponseSchema;
+  },
+  /**
+   * GetSignIn returns the secret of a sign-in for this machine, a call beside the stream from
+   * stage 2 under the rules of GetStartInstructions. Neither the reply nor its body is stored or
+   * logged.
+   *
+   * @generated from rpc lgtm.link.v1.LinkService.GetSignIn
+   */
+  getSignIn: {
+    methodKind: "unary";
+    input: typeof GetSignInRequestSchema;
+    output: typeof GetSignInResponseSchema;
+  },
+  /**
+   * PutSignIn stores a sign-in that the machine read or renewed, a call beside the stream from
+   * stage 2 under the rules of GetStartInstructions. Neither the request nor its body is stored in
+   * a log.
+   *
+   * @generated from rpc lgtm.link.v1.LinkService.PutSignIn
+   */
+  putSignIn: {
+    methodKind: "unary";
+    input: typeof PutSignInRequestSchema;
+    output: typeof PutSignInResponseSchema;
+  },
+  /**
+   * ReadAttachment returns a part of a file that the owner attached to a message of the start, a
+   * call beside the stream from stage 2 under the rules of GetStartInstructions.
+   *
+   * @generated from rpc lgtm.link.v1.LinkService.ReadAttachment
+   */
+  readAttachment: {
+    methodKind: "unary";
+    input: typeof ReadAttachmentRequestSchema;
+    output: typeof ReadAttachmentResponseSchema;
+  },
+  /**
+   * Serve carries the server's calls to the machine for the website's pages, a call beside the
+   * stream from stage 2 under the rules of GetStartInstructions. serve.proto describes its frames.
+   *
+   * @generated from rpc lgtm.link.v1.LinkService.Serve
+   */
+  serve: {
+    methodKind: "bidi_streaming";
+    input: typeof ServeRequestSchema;
+    output: typeof ServeResponseSchema;
+  },
+  /**
+   * GetPushToken returns the token of the account that pushes for a repository, valid for at most
+   * one hour, and the Git identity of that account, a call beside the stream from stage 2 under
+   * the rules of GetSignIn. Neither is stored or logged.
+   *
+   * @generated from rpc lgtm.link.v1.LinkService.GetPushToken
+   */
+  getPushToken: {
+    methodKind: "unary";
+    input: typeof GetPushTokenRequestSchema;
+    output: typeof GetPushTokenResponseSchema;
+  },
+  /**
+   * GetStartFiles returns a page of the agent files of one start, a call beside the stream from
+   * stage 2 under the rules of GetStartInstructions. Its reply may be 262,144 bytes.
+   *
+   * @generated from rpc lgtm.link.v1.LinkService.GetStartFiles
+   */
+  getStartFiles: {
+    methodKind: "unary";
+    input: typeof GetStartFilesRequestSchema;
+    output: typeof GetStartFilesResponseSchema;
+  },
+  /**
+   * GetStartSecrets returns the secrets of the tool servers of one start, a call beside the stream
+   * from stage 2 under the rules of GetStartInstructions. Like GetSignIn, it is never stored or
+   * logged.
+   *
+   * @generated from rpc lgtm.link.v1.LinkService.GetStartSecrets
+   */
+  getStartSecrets: {
+    methodKind: "unary";
+    input: typeof GetStartSecretsRequestSchema;
+    output: typeof GetStartSecretsResponseSchema;
+  },
+  /**
+   * HasTestSource asks whether the server holds a packed source, a call beside the stream from
+   * stage 2 under the rules of GetStartInstructions.
+   *
+   * @generated from rpc lgtm.link.v1.LinkService.HasTestSource
+   */
+  hasTestSource: {
+    methodKind: "unary";
+    input: typeof HasTestSourceRequestSchema;
+    output: typeof HasTestSourceResponseSchema;
+  },
+  /**
+   * PutTestSource sends a packed source, header first, a call beside the stream from stage 2 under
+   * the rules of GetStartInstructions.
+   *
+   * @generated from rpc lgtm.link.v1.LinkService.PutTestSource
+   */
+  putTestSource: {
+    methodKind: "client_streaming";
+    input: typeof PutTestSourceRequestSchema;
+    output: typeof PutTestSourceResponseSchema;
+  },
+  /**
+   * GetTestSource returns the packed source of a job, header first, a call beside the stream from
+   * stage 2 under the rules of GetStartInstructions.
+   *
+   * @generated from rpc lgtm.link.v1.LinkService.GetTestSource
+   */
+  getTestSource: {
+    methodKind: "server_streaming";
+    input: typeof GetTestSourceRequestSchema;
+    output: typeof GetTestSourceResponseSchema;
   },
 }>;
 

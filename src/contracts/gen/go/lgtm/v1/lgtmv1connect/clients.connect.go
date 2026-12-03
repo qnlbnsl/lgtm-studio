@@ -62,6 +62,12 @@ const (
 	// ClientServiceRemoveClientProcedure is the fully-qualified name of the ClientService's
 	// RemoveClient RPC.
 	ClientServiceRemoveClientProcedure = "/lgtm.v1.ClientService/RemoveClient"
+	// ClientServiceSetClientAgentLimitProcedure is the fully-qualified name of the ClientService's
+	// SetClientAgentLimit RPC.
+	ClientServiceSetClientAgentLimitProcedure = "/lgtm.v1.ClientService/SetClientAgentLimit"
+	// ClientServiceSetClientRolesProcedure is the fully-qualified name of the ClientService's
+	// SetClientRoles RPC.
+	ClientServiceSetClientRolesProcedure = "/lgtm.v1.ClientService/SetClientRoles"
 )
 
 // ClientServiceClient is a client for the lgtm.v1.ClientService service.
@@ -97,6 +103,12 @@ type ClientServiceClient interface {
 	ReconnectClient(context.Context, *connect.Request[v1.ReconnectClientRequest]) (*connect.Response[v1.ReconnectClientResponse], error)
 	// RemoveClient disconnects a client and forgets it. It removes a client that waits for approval in the same way.
 	RemoveClient(context.Context, *connect.Request[v1.RemoveClientRequest]) (*connect.Response[v1.RemoveClientResponse], error)
+	// SetClientAgentLimit sets the limit of agents of a client, 1 to 64, or clears it with 0. It
+	// requires Lgtm-Request-Key. Stage 2, part 9.
+	SetClientAgentLimit(context.Context, *connect.Request[v1.SetClientAgentLimitRequest]) (*connect.Response[v1.SetClientAgentLimitResponse], error)
+	// SetClientRoles sets whether a client runs agents, tests or both, and its test slots. Neither
+	// role on gets `invalid_argument`. It requires Lgtm-Request-Key. Stage 2, part 11.
+	SetClientRoles(context.Context, *connect.Request[v1.SetClientRolesRequest]) (*connect.Response[v1.SetClientRolesResponse], error)
 }
 
 // NewClientServiceClient constructs a client for the lgtm.v1.ClientService service. By default, it
@@ -158,6 +170,18 @@ func NewClientServiceClient(httpClient connect.HTTPClient, baseURL string, opts 
 			connect.WithSchema(clientServiceMethods.ByName("RemoveClient")),
 			connect.WithClientOptions(opts...),
 		),
+		setClientAgentLimit: connect.NewClient[v1.SetClientAgentLimitRequest, v1.SetClientAgentLimitResponse](
+			httpClient,
+			baseURL+ClientServiceSetClientAgentLimitProcedure,
+			connect.WithSchema(clientServiceMethods.ByName("SetClientAgentLimit")),
+			connect.WithClientOptions(opts...),
+		),
+		setClientRoles: connect.NewClient[v1.SetClientRolesRequest, v1.SetClientRolesResponse](
+			httpClient,
+			baseURL+ClientServiceSetClientRolesProcedure,
+			connect.WithSchema(clientServiceMethods.ByName("SetClientRoles")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -171,6 +195,8 @@ type clientServiceClient struct {
 	scanClientHarnesses *connect.Client[v1.ScanClientHarnessesRequest, v1.ScanClientHarnessesResponse]
 	reconnectClient     *connect.Client[v1.ReconnectClientRequest, v1.ReconnectClientResponse]
 	removeClient        *connect.Client[v1.RemoveClientRequest, v1.RemoveClientResponse]
+	setClientAgentLimit *connect.Client[v1.SetClientAgentLimitRequest, v1.SetClientAgentLimitResponse]
+	setClientRoles      *connect.Client[v1.SetClientRolesRequest, v1.SetClientRolesResponse]
 }
 
 // WatchClients calls lgtm.v1.ClientService.WatchClients.
@@ -213,6 +239,16 @@ func (c *clientServiceClient) RemoveClient(ctx context.Context, req *connect.Req
 	return c.removeClient.CallUnary(ctx, req)
 }
 
+// SetClientAgentLimit calls lgtm.v1.ClientService.SetClientAgentLimit.
+func (c *clientServiceClient) SetClientAgentLimit(ctx context.Context, req *connect.Request[v1.SetClientAgentLimitRequest]) (*connect.Response[v1.SetClientAgentLimitResponse], error) {
+	return c.setClientAgentLimit.CallUnary(ctx, req)
+}
+
+// SetClientRoles calls lgtm.v1.ClientService.SetClientRoles.
+func (c *clientServiceClient) SetClientRoles(ctx context.Context, req *connect.Request[v1.SetClientRolesRequest]) (*connect.Response[v1.SetClientRolesResponse], error) {
+	return c.setClientRoles.CallUnary(ctx, req)
+}
+
 // ClientServiceHandler is an implementation of the lgtm.v1.ClientService service.
 type ClientServiceHandler interface {
 	// WatchClients sends every client once, and then each change as it happens.
@@ -246,6 +282,12 @@ type ClientServiceHandler interface {
 	ReconnectClient(context.Context, *connect.Request[v1.ReconnectClientRequest]) (*connect.Response[v1.ReconnectClientResponse], error)
 	// RemoveClient disconnects a client and forgets it. It removes a client that waits for approval in the same way.
 	RemoveClient(context.Context, *connect.Request[v1.RemoveClientRequest]) (*connect.Response[v1.RemoveClientResponse], error)
+	// SetClientAgentLimit sets the limit of agents of a client, 1 to 64, or clears it with 0. It
+	// requires Lgtm-Request-Key. Stage 2, part 9.
+	SetClientAgentLimit(context.Context, *connect.Request[v1.SetClientAgentLimitRequest]) (*connect.Response[v1.SetClientAgentLimitResponse], error)
+	// SetClientRoles sets whether a client runs agents, tests or both, and its test slots. Neither
+	// role on gets `invalid_argument`. It requires Lgtm-Request-Key. Stage 2, part 11.
+	SetClientRoles(context.Context, *connect.Request[v1.SetClientRolesRequest]) (*connect.Response[v1.SetClientRolesResponse], error)
 }
 
 // NewClientServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -303,6 +345,18 @@ func NewClientServiceHandler(svc ClientServiceHandler, opts ...connect.HandlerOp
 		connect.WithSchema(clientServiceMethods.ByName("RemoveClient")),
 		connect.WithHandlerOptions(opts...),
 	)
+	clientServiceSetClientAgentLimitHandler := connect.NewUnaryHandler(
+		ClientServiceSetClientAgentLimitProcedure,
+		svc.SetClientAgentLimit,
+		connect.WithSchema(clientServiceMethods.ByName("SetClientAgentLimit")),
+		connect.WithHandlerOptions(opts...),
+	)
+	clientServiceSetClientRolesHandler := connect.NewUnaryHandler(
+		ClientServiceSetClientRolesProcedure,
+		svc.SetClientRoles,
+		connect.WithSchema(clientServiceMethods.ByName("SetClientRoles")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/lgtm.v1.ClientService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case ClientServiceWatchClientsProcedure:
@@ -321,6 +375,10 @@ func NewClientServiceHandler(svc ClientServiceHandler, opts ...connect.HandlerOp
 			clientServiceReconnectClientHandler.ServeHTTP(w, r)
 		case ClientServiceRemoveClientProcedure:
 			clientServiceRemoveClientHandler.ServeHTTP(w, r)
+		case ClientServiceSetClientAgentLimitProcedure:
+			clientServiceSetClientAgentLimitHandler.ServeHTTP(w, r)
+		case ClientServiceSetClientRolesProcedure:
+			clientServiceSetClientRolesHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -360,4 +418,12 @@ func (UnimplementedClientServiceHandler) ReconnectClient(context.Context, *conne
 
 func (UnimplementedClientServiceHandler) RemoveClient(context.Context, *connect.Request[v1.RemoveClientRequest]) (*connect.Response[v1.RemoveClientResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.ClientService.RemoveClient is not implemented"))
+}
+
+func (UnimplementedClientServiceHandler) SetClientAgentLimit(context.Context, *connect.Request[v1.SetClientAgentLimitRequest]) (*connect.Response[v1.SetClientAgentLimitResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.ClientService.SetClientAgentLimit is not implemented"))
+}
+
+func (UnimplementedClientServiceHandler) SetClientRoles(context.Context, *connect.Request[v1.SetClientRolesRequest]) (*connect.Response[v1.SetClientRolesResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.ClientService.SetClientRoles is not implemented"))
 }

@@ -42,9 +42,11 @@ func TestRevisionFourLinkSchema(t *testing.T) {
 			t.Fatal(err)
 		}
 		// Stage 1 amended revision 4 in place and added requests.proto and usage.proto, because nothing has shipped.
-		want := []string{"agents.proto", "commands.proto", "events.proto", "folders.proto", "link.proto", "requests.proto", "tools.proto", "usage.proto"}
+		// Stage 2 amended it again on 2026-12-02 and added actions, labels, previews, serve, signins and tests.
+		want := []string{"actions.proto", "agents.proto", "commands.proto", "events.proto", "folders.proto", "labels.proto", "link.proto",
+			"previews.proto", "requests.proto", "serve.proto", "signins.proto", "tests.proto", "tools.proto", "usage.proto"}
 		if len(revisions) != 4 || revisions[3].Revision != 4 || len(revisions[3].Files) != len(want) {
-			t.Fatal("the final freeze record must be revision 4 and have eight files")
+			t.Fatal("the final freeze record must be revision 4 and have fourteen files")
 		}
 		for _, name := range want {
 			if _, ok := revisions[3].Files[name]; !ok {
@@ -88,8 +90,10 @@ func TestRevisionFourLinkSchema(t *testing.T) {
 			t.Fatal(err)
 		}
 		methods := d.(protoreflect.ServiceDescriptor).Methods()
-		if methods.Len() != 4 {
-			t.Errorf("LinkService must declare Join, Open and the two calls beside the stream, found %d", methods.Len())
+		// Stage 2 added ten calls: GetSignIn, PutSignIn, ReadAttachment, Serve, GetPushToken, GetStartFiles,
+		// GetStartSecrets, HasTestSource, PutTestSource and GetTestSource.
+		if methods.Len() != 14 {
+			t.Errorf("LinkService must declare Join, Open, the two calls beside the stream and the ten of stage 2, found %d", methods.Len())
 		}
 		for _, name := range []protoreflect.Name{"GetStartInstructions", "CallTool"} {
 			m := methods.ByName(name)

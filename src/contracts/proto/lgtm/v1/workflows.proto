@@ -1,0 +1,132 @@
+// The workflows of the build loop as the owner edits them. Stage 2, part 9, sprint D.
+syntax = "proto3";
+
+package lgtm.v1;
+
+import "google/protobuf/timestamp.proto";
+import "lgtm/v1/work.proto";
+
+option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1;lgtmv1";
+
+// WorkflowService lists, reads, checks, saves and deletes the workflows of the service and of each
+// repository. Every call requires a website session. SaveWorkflow and DeleteWorkflow require
+// Lgtm-Request-Key under the rules of AgentService, and the others only read. GetServer lists
+// lgtm.v1.WorkflowService when the server has it.
+service WorkflowService {
+  // ListWorkflows lists every workflow.
+  rpc ListWorkflows(ListWorkflowsRequest) returns (ListWorkflowsResponse);
+  // GetWorkflowDefinition reads a workflow at a version.
+  rpc GetWorkflowDefinition(GetWorkflowDefinitionRequest) returns (GetWorkflowDefinitionResponse);
+  // ValidateWorkflow checks a workflow without saving it.
+  rpc ValidateWorkflow(ValidateWorkflowRequest) returns (ValidateWorkflowResponse);
+  // SaveWorkflow saves a workflow as its scope's next version. A base version that is not the
+  // latest gets `aborted`. Its read limit is 200 KiB.
+  rpc SaveWorkflow(SaveWorkflowRequest) returns (SaveWorkflowResponse);
+  // DeleteWorkflow deletes the override of a scope.
+  rpc DeleteWorkflow(DeleteWorkflowRequest) returns (DeleteWorkflowResponse);
+}
+
+// WorkflowScope is where a workflow applies.
+enum WorkflowScope {
+  WORKFLOW_SCOPE_UNSPECIFIED = 0;
+  // The workflow that LGTM Studio ships.
+  WORKFLOW_SCOPE_SHIPPED = 1;
+  // The service's override.
+  WORKFLOW_SCOPE_SERVICE = 2;
+  // A repository's override.
+  WORKFLOW_SCOPE_REPOSITORY = 3;
+}
+
+// WorkflowEntry is one workflow in the list.
+message WorkflowEntry {
+  // Where it applies.
+  WorkflowScope scope = 1;
+  // The repository of a repository's override. Absent otherwise.
+  optional string repository_id = 2;
+  // The workflow's name.
+  string name = 3;
+  // Its latest version.
+  uint32 version = 4;
+  // When the latest version was saved.
+  google.protobuf.Timestamp saved_at = 5;
+  // The projects that use it now.
+  uint32 projects = 6;
+}
+
+// ListWorkflowsRequest asks for every workflow.
+message ListWorkflowsRequest {}
+
+// ListWorkflowsResponse holds every workflow.
+message ListWorkflowsResponse {
+  // The workflows.
+  repeated WorkflowEntry entries = 1;
+}
+
+// GetWorkflowDefinitionRequest names a workflow and a version.
+message GetWorkflowDefinitionRequest {
+  // Where it applies.
+  WorkflowScope scope = 1;
+  // The repository of a repository's override. Absent otherwise.
+  optional string repository_id = 2;
+  // The version. Absent for the latest.
+  optional uint32 version = 3;
+}
+
+// GetWorkflowDefinitionResponse holds a workflow and its versions.
+message GetWorkflowDefinitionResponse {
+  // The workflow.
+  Workflow workflow = 1;
+  // Its version.
+  uint32 version = 2;
+  // Every version of the scope.
+  repeated WorkflowVersion versions = 3;
+}
+
+// WorkflowVersion is one saved version of a workflow.
+message WorkflowVersion {
+  // The version.
+  uint32 version = 1;
+  // When it was saved.
+  google.protobuf.Timestamp saved_at = 2;
+}
+
+// ValidateWorkflowRequest holds a workflow to check.
+message ValidateWorkflowRequest {
+  // The workflow.
+  Workflow workflow = 1;
+}
+
+// ValidateWorkflowResponse holds the problems of a workflow.
+message ValidateWorkflowResponse {
+  // The problems. Empty for a valid workflow.
+  repeated WorkflowProblem problems = 1;
+}
+
+// SaveWorkflowRequest saves a workflow.
+message SaveWorkflowRequest {
+  // Where it applies.
+  WorkflowScope scope = 1;
+  // The repository of a repository's override. Absent otherwise.
+  optional string repository_id = 2;
+  // The version that the page read, 0 for a new override.
+  uint32 base_version = 3;
+  // The workflow.
+  Workflow workflow = 4;
+}
+
+// SaveWorkflowResponse holds the saved version.
+message SaveWorkflowResponse {
+  // The new version.
+  uint32 version = 1;
+}
+
+// DeleteWorkflowRequest names an override to delete.
+message DeleteWorkflowRequest {
+  // Where it applies.
+  WorkflowScope scope = 1;
+  // The repository of a repository's override. Absent otherwise.
+  optional string repository_id = 2;
+}
+
+// DeleteWorkflowResponse is the empty receipt of a deletion.
+message DeleteWorkflowResponse {}

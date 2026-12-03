@@ -37,7 +37,7 @@ var headerLine = regexp.MustCompile(`^(rpc|message|enum) (\S+)`)
 // TestEveryLinkNameIsDescribed makes sure that no message, enum or method of the link goes without a description (item 6).
 func TestEveryLinkNameIsDescribed(t *testing.T) {
 	named := map[string]int{}
-	for _, f := range []string{"events", "commands", "join", "open", "folders", "link-agents", "link-revision-4", "link-stage-1"} {
+	for _, f := range []string{"events", "commands", "join", "open", "folders", "link-agents", "link-revision-4", "link-stage-1", "link-stage-2"} {
 		raw, err := os.ReadFile(filepath.Join("testdata", "golden", f+".txt"))
 		if err != nil {
 			t.Fatalf("cannot read the description %s.txt: %v", f, err)

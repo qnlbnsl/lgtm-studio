@@ -35,6 +35,9 @@ package lgtm.link.v1;
 import "google/protobuf/timestamp.proto";
 import "lgtm/link/v1/commands.proto";
 import "lgtm/link/v1/events.proto";
+import "lgtm/link/v1/serve.proto";
+import "lgtm/link/v1/signins.proto";
+import "lgtm/link/v1/tests.proto";
 import "lgtm/link/v1/tools.proto";
 
 option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1;linkv1";
@@ -266,6 +269,50 @@ service LinkService {
   // request returns the first reply and acts once. The same identifier with another request gets
   // `already_exists`. The client tries a call that gets `unavailable` again for up to 30 seconds.
   rpc CallTool(CallToolRequest) returns (CallToolResponse);
+
+  // GetSignIn returns the secret of a sign-in for this machine, a call beside the stream from
+  // stage 2 under the rules of GetStartInstructions. Neither the reply nor its body is stored or
+  // logged.
+  rpc GetSignIn(GetSignInRequest) returns (GetSignInResponse);
+
+  // PutSignIn stores a sign-in that the machine read or renewed, a call beside the stream from
+  // stage 2 under the rules of GetStartInstructions. Neither the request nor its body is stored in
+  // a log.
+  rpc PutSignIn(PutSignInRequest) returns (PutSignInResponse);
+
+  // ReadAttachment returns a part of a file that the owner attached to a message of the start, a
+  // call beside the stream from stage 2 under the rules of GetStartInstructions.
+  rpc ReadAttachment(ReadAttachmentRequest) returns (ReadAttachmentResponse);
+
+  // Serve carries the server's calls to the machine for the website's pages, a call beside the
+  // stream from stage 2 under the rules of GetStartInstructions. serve.proto describes its frames.
+  rpc Serve(stream ServeRequest) returns (stream ServeResponse);
+
+  // GetPushToken returns the token of the account that pushes for a repository, valid for at most
+  // one hour, and the Git identity of that account, a call beside the stream from stage 2 under
+  // the rules of GetSignIn. Neither is stored or logged.
+  rpc GetPushToken(GetPushTokenRequest) returns (GetPushTokenResponse);
+
+  // GetStartFiles returns a page of the agent files of one start, a call beside the stream from
+  // stage 2 under the rules of GetStartInstructions. Its reply may be 262,144 bytes.
+  rpc GetStartFiles(GetStartFilesRequest) returns (GetStartFilesResponse);
+
+  // GetStartSecrets returns the secrets of the tool servers of one start, a call beside the stream
+  // from stage 2 under the rules of GetStartInstructions. Like GetSignIn, it is never stored or
+  // logged.
+  rpc GetStartSecrets(GetStartSecretsRequest) returns (GetStartSecretsResponse);
+
+  // HasTestSource asks whether the server holds a packed source, a call beside the stream from
+  // stage 2 under the rules of GetStartInstructions.
+  rpc HasTestSource(HasTestSourceRequest) returns (HasTestSourceResponse);
+
+  // PutTestSource sends a packed source, header first, a call beside the stream from stage 2 under
+  // the rules of GetStartInstructions.
+  rpc PutTestSource(stream PutTestSourceRequest) returns (PutTestSourceResponse);
+
+  // GetTestSource returns the packed source of a job, header first, a call beside the stream from
+  // stage 2 under the rules of GetStartInstructions.
+  rpc GetTestSource(GetTestSourceRequest) returns (stream GetTestSourceResponse);
 }
 
 // GetStartInstructionsRequest names the start whose role instructions the runner needs.
@@ -278,9 +325,104 @@ message GetStartInstructionsRequest {
 
 // GetStartInstructionsResponse holds the composed role instructions of one start.
 message GetStartInstructionsResponse {
-  // The composed instructions, valid UTF-8 of at most 32,768 bytes. Their SHA-256 equals
+  // The composed instructions, valid UTF-8 of at most 53,248 bytes. Their SHA-256 equals
   // StartAgent.instructions_sha256 of the start.
   string text = 1;
+}
+
+// ReadAttachmentRequest names a part of an attached file. Stage 2, part 8.
+message ReadAttachmentRequest {
+  // The identifier of the agent.
+  string agent_id = 1;
+  // The identifier of the StartAgent command.
+  string start_id = 2;
+  // The identifier of the attachment.
+  string attachment_id = 3;
+  // The offset of the first byte to read. An offset past the size gets out_of_range.
+  uint64 offset = 4;
+}
+
+// ReadAttachmentResponse holds a part of an attached file. Stage 2, part 8.
+message ReadAttachmentResponse {
+  // The bytes from the offset, at most 1,048,576. Empty at the size.
+  bytes data = 1;
+  // The size of the whole file in bytes.
+  uint64 size = 2;
+}
+
+// GetPushTokenRequest names the repository whose pushing account the machine needs.
+// Stage 2, part 9.
+message GetPushTokenRequest {
+  // The folder of the repository's main checkout.
+  string folder_id = 1;
+}
+
+// GetPushTokenResponse holds the token of the account that pushes for a repository.
+// Stage 2, part 9.
+message GetPushTokenResponse {
+  // The token, valid for at most one hour.
+  string token = 1;
+  // The time after which the token no longer works.
+  google.protobuf.Timestamp expires_at = 2;
+  // The name and address of the account for Git.
+  GitIdentity identity = 3;
+}
+
+// GetStartFilesRequest names a page of the agent files of one start. Stage 2, part 10.
+message GetStartFilesRequest {
+  // The identifier of the agent.
+  string agent_id = 1;
+  // The identifier of the StartAgent command.
+  string start_id = 2;
+  // The page, from 0.
+  uint32 page = 3;
+}
+
+// GetStartFilesResponse holds a page of the agent files of one start. A page holds whole files of
+// at most 262,144 bytes together. The hash of a start's files is SHA-256 over the files of every
+// page in order. The files are sorted by path in ascending byte order, and no path appears twice.
+// Each file adds the path's length as a 4-byte big-endian number, the path, one byte that is 1 for
+// a program and 0 otherwise, the content's length as a 4-byte big-endian number, and the content.
+// Stage 2, part 10.
+message GetStartFilesResponse {
+  // The files of this page.
+  repeated AgentFile files = 1;
+  // The number of pages.
+  uint32 pages = 2;
+}
+
+// AgentFile is one file of an agent's harness folder. A path is settings.json, mcp.json,
+// config.toml, cli-config.json, .gemini/settings.json, or a file of a skill under skills/<name>/
+// or .gemini/skills/<name>/. Stage 2, part 10.
+message AgentFile {
+  // The path relative to the harness folder.
+  string path = 1;
+  // The file's content.
+  bytes content = 2;
+  // True when the file is a program, written with mode 0700.
+  bool program = 3;
+}
+
+// GetStartSecretsRequest names the start whose secrets the runner needs. Stage 2, part 10.
+message GetStartSecretsRequest {
+  // The identifier of the agent.
+  string agent_id = 1;
+  // The identifier of the StartAgent command.
+  string start_id = 2;
+}
+
+// GetStartSecretsResponse holds the secrets of the tool servers of one start. Stage 2, part 10.
+message GetStartSecretsResponse {
+  // The secrets, at most 64.
+  repeated StartSecret secrets = 1;
+}
+
+// StartSecret is one secret that the runner puts into the harness's environment. Stage 2, part 10.
+message StartSecret {
+  // The variable's name.
+  string variable = 1;
+  // The variable's value.
+  string value = 2;
 }
 
 // JoinToken is what the owner copies from the Machines page to a new machine.

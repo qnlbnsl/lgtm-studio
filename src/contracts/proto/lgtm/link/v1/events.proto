@@ -56,9 +56,13 @@ syntax = "proto3";
 package lgtm.link.v1;
 
 import "google/protobuf/timestamp.proto";
+import "lgtm/link/v1/actions.proto";
 import "lgtm/link/v1/agents.proto";
 import "lgtm/link/v1/folders.proto";
+import "lgtm/link/v1/previews.proto";
 import "lgtm/link/v1/requests.proto";
+import "lgtm/link/v1/signins.proto";
+import "lgtm/link/v1/tests.proto";
 import "lgtm/link/v1/usage.proto";
 
 option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1;linkv1";
@@ -110,9 +114,37 @@ message Event {
     BranchMerged branch_merged = 44;
     // The latest commits of a branch, or a fixed refusal. Stage 1.
     BranchLogSeen branch_log_seen = 45;
+    // The address and the code of a device sign-in. Stage 2, part 6.
+    SignInCode sign_in_code = 46;
+    // The end of a sign-in attempt. Stage 2, part 6.
+    SignInFinished sign_in_finished = 47;
+    // A piece of the output of a sign-in program. Stage 2, part 6.
+    SignInOutput sign_in_output = 48;
+    // How much of the context window a conversation uses. Stage 2, part 8.
+    ContextObserved context_observed = 49;
+    // The plan of an action run that started. Stage 2, part 9.
+    ActionRunStarted action_run_started = 50;
+    // A change of one step of an action run. Stage 2, part 9.
+    ActionStepChanged action_step_changed = 51;
+    // The end of an action run. Stage 2, part 9.
+    ActionRunEnded action_run_ended = 52;
+    // A change of the state of a preview. Stage 2, part 9.
+    PreviewObserved preview_observed = 53;
+    // A piece of the output of a harness's installation. Stage 2, part 10.
+    HarnessInstallOutput harness_install_output = 54;
+    // The test tools of a runner. Stage 2, part 11.
+    TestToolsFound test_tools_found = 55;
+    // A page of the items of a test suite. Stage 2, part 11.
+    TestsListed tests_listed = 56;
+    // Results of a test job. Stage 2, part 11.
+    TestResults test_results = 57;
+    // The end of a part of a test suite. Stage 2, part 11.
+    TestPartEnded test_part_ended = 58;
+    // The source that a machine packed for a test run. Stage 2, part 11.
+    TestSourcePacked test_source_packed = 59;
 
     // Leave 13–15 and 25–39 unassigned. Revision 4 used 24 for steering. Stage 1 used 40 to 45.
-    // Leave 46 onward open.
+    // Stage 2 used 46 to 59. Leave 60 onward open.
   }
 }
 
@@ -145,6 +177,69 @@ message Facts {
   // The canonical usable configured repository root, at most 8,192 bytes. It is separate
   // from the display workspace. Omit it when unsafe or unavailable.
   optional string repository_root = 7;
+  // The machine's processor architecture, such as amd64 or arm64. Stage 2, part 11.
+  optional string arch = 8;
+  // The result of the probe of the machine's sandbox. Absent before the client probed.
+  // Stage 2, part 12.
+  optional Isolation isolation = 9;
+}
+
+// Isolation is the result of the probe of a machine's sandbox. The server refuses Facts whose
+// isolation has an unspecified kind or state, or names outside the bounds. The client sends Facts
+// again when memory_high changed by more than a tenth. Stage 2, part 12.
+message Isolation {
+  // The sandbox of the machine.
+  IsolationKind kind = 1;
+  // Whether the sandbox works.
+  IsolationState state = 2;
+  // The version of bubblewrap, at most 64 bytes. Absent for Seatbelt.
+  optional string version = 3;
+  // Each harness whose own sandbox started inside LGTM Studio's, at most 16 names of at most
+  // 32 bytes.
+  repeated string nested_harnesses = 4;
+  // The limits of memory and processor of each agent. Absent without limits.
+  optional IsolationLimits limits = 5;
+  // Whether the private network of each agent works.
+  IsolationState private_network = 6;
+}
+
+// IsolationLimits are the limits that the sandbox sets for each agent, as last set.
+// Stage 2, part 12.
+message IsolationLimits {
+  // The hard limit of memory in bytes.
+  uint64 memory_max = 1;
+  // The limit of memory in bytes above which the machine slows the agent down.
+  uint64 memory_high = 2;
+  // The share of one processor in percent.
+  uint32 cpu_quota_percent = 3;
+}
+
+// IsolationKind is the sandbox of a machine. Stage 2, part 12.
+enum IsolationKind {
+  ISOLATION_KIND_UNSPECIFIED = 0;
+  // bubblewrap on Linux.
+  ISOLATION_KIND_BUBBLEWRAP = 1;
+  // Seatbelt on macOS.
+  ISOLATION_KIND_SEATBELT = 2;
+}
+
+// IsolationState is whether a part of the sandbox works. Stage 2, part 12.
+enum IsolationState {
+  ISOLATION_STATE_UNSPECIFIED = 0;
+  // The probe passed.
+  ISOLATION_STATE_WORKS = 1;
+  // The program of the sandbox is missing.
+  ISOLATION_STATE_MISSING = 2;
+  // The machine refused the sandbox.
+  ISOLATION_STATE_REFUSED = 3;
+}
+
+// HarnessInstallOutput carries a piece of the output of a harness's installation. Stage 2, part 10.
+message HarnessInstallOutput {
+  // The harness slug.
+  string harness = 1;
+  // The output, at most 64 KiB in one event.
+  bytes output = 2;
 }
 
 // HarnessesFound lists each harness the machine looked for. The server counts the machine's
@@ -161,6 +256,9 @@ message Harness {
   // Its version, at most 64 bytes. Absent when the harness is not installed, or when its
   // version could not be read.
   optional string version = 2;
+  // The path of the harness's program, at most 1,024 bytes. Absent when the harness runs from the
+  // client's cache of pinned parts. Stage 2, part 10.
+  optional string path = 3;
 }
 
 // Heartbeat says that the machine is there, with its load. The machine sends one every 10

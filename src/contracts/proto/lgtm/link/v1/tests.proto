@@ -1,0 +1,336 @@
+// The test runs that runners carry out. Stage 2, part 11.
+//
+// The server splits a test run into jobs and sends each job to a runner that fits it. Every
+// identifier is a canonical version 7 UUID, and a tree identifier is 40 or 64 lowercase
+// hexadecimal characters. A suite key follows rule 25 of the design, an operating system is linux
+// or macos, and an item is valid text without a zero byte or a line break, at most 1 KiB. An output
+// is at most 16 KiB, cut at a character boundary from the start. A page of items holds at most
+// 40 KiB, and a leg holds at most 20,000 items.
+//
+// A source is a packed tree of at most 256 MiB, sent in chunks of 1 to 32 KiB. PutTestSource and
+// HasTestSource with an agent owner come from the agent's machine, for its current start. With a
+// run owner they come from the machine that received that run's PackTestSource. GetTestSource comes
+// from a runner that holds an open job of a run whose source is that tree.
+syntax = "proto3";
+
+package lgtm.link.v1;
+
+option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1;linkv1";
+
+// TestTool is one test tool that a runner found.
+message TestTool {
+  // The tool's name, at most 32 bytes of lowercase letters, digits and dashes.
+  string name = 1;
+  // The tool's version, at most 64 bytes. Absent when unknown.
+  optional string version = 2;
+}
+
+// TestToolsFound reports the test tools of a runner.
+message TestToolsFound {
+  // The tools that the runner found.
+  repeated TestTool tools = 1;
+  // True when the runner can cap the memory of a run, by rule 64 of the design.
+  bool memory_cap = 2;
+}
+
+// AgentStartRef names one start of an agent.
+message AgentStartRef {
+  // The identifier of the agent.
+  string agent_id = 1;
+  // The identifier of the StartAgent command.
+  string start_id = 2;
+}
+
+// TestSourceHeader describes a packed source.
+message TestSourceHeader {
+  // Who sends the source. Exactly one is present.
+  oneof owner {
+    // The start of an agent that packed its checkout.
+    AgentStartRef agent = 1;
+    // The run whose PackTestSource packed the source.
+    string run_id = 2;
+  }
+  // The tree identifier of the source.
+  string tree_id = 3;
+  // The size of the packed source in bytes.
+  uint64 size_bytes = 4;
+  // The SHA-256 of the packed source, 32 bytes.
+  bytes sha256 = 5;
+}
+
+// PutTestSourceRequest is one frame of a packed source that a machine sends: the header first,
+// then the data.
+message PutTestSourceRequest {
+  // The frame. Exactly one is present.
+  oneof part {
+    // The header, in the first frame only.
+    TestSourceHeader header = 1;
+    // A piece of the packed source, 1 to 32 KiB.
+    bytes data = 2;
+  }
+}
+
+// HasTestSourceRequest asks whether the server holds a source.
+message HasTestSourceRequest {
+  // The source's header.
+  TestSourceHeader header = 1;
+}
+
+// HasTestSourceResponse says whether the server holds a source.
+message HasTestSourceResponse {
+  // True when the server holds the source, so it need not be sent.
+  bool held = 1;
+}
+
+// PutTestSourceResponse says whether the server stored a source.
+message PutTestSourceResponse {
+  // True when the server stored the source.
+  bool stored = 1;
+}
+
+// GetTestSourceRequest asks for the source of a job.
+message GetTestSourceRequest {
+  // The identifier of the job.
+  string job_id = 1;
+  // The tree identifier of the source.
+  string tree_id = 2;
+}
+
+// GetTestSourceResponse is one frame of a packed source that a runner receives: the header first,
+// then the data.
+message GetTestSourceResponse {
+  // The frame. Exactly one is present.
+  oneof part {
+    // The header, in the first frame only.
+    TestSourceHeader header = 1;
+    // A piece of the packed source, 1 to 32 KiB.
+    bytes data = 2;
+  }
+}
+
+// TestSource is the source of a run.
+message TestSource {
+  // The tree identifier of the source.
+  string tree_id = 1;
+  // The commit on which the source is based. Absent for an unborn checkout.
+  optional string commit = 2;
+  // True when the source holds changes beyond the commit.
+  bool with_changes = 3;
+  // True when the changed paths are known.
+  bool changed_paths_known = 4;
+  // The paths that changed since the base of the branch.
+  repeated string changed_paths = 5;
+  // The test definition of the source. Absent when the source has none.
+  optional string definition = 6;
+  // The markers that the source holds.
+  repeated string markers = 7;
+}
+
+// TestScope is which tests a run runs.
+enum TestScope {
+  TEST_SCOPE_UNSPECIFIED = 0;
+  // The tests that the changed paths affect.
+  TEST_SCOPE_CHANGED = 1;
+  // Every test.
+  TEST_SCOPE_ALL = 2;
+}
+
+// ListTests asks a runner for the items of a suite. Done means the runner recorded the job, and
+// the job's reports follow. A runner that holds another job answers COMMAND_OUTCOME_FAILED, and
+// the server queues the job again.
+message ListTests {
+  // The identifier of the run.
+  string run_id = 1;
+  // The identifier of the job.
+  string job_id = 2;
+  // The suite's key.
+  string suite_key = 3;
+  // The operating system of the leg.
+  string os = 4;
+  // The tree identifier of the source.
+  string tree_id = 5;
+  // The size of the packed source in bytes.
+  uint64 source_bytes = 6;
+  // The SHA-256 of the packed source, 32 bytes.
+  bytes source_sha256 = 7;
+  // The test definition.
+  string definition = 8;
+  // Which tests the run runs.
+  TestScope scope = 9;
+  // True when the changed paths are known.
+  bool changed_paths_known = 10;
+  // The paths that changed since the base of the branch.
+  repeated string changed_paths = 11;
+}
+
+// RunTestPart asks a runner to run one part of a suite. Done means the runner recorded the job,
+// and the job's reports follow. A runner that holds another job answers COMMAND_OUTCOME_FAILED, and
+// the server queues the job again.
+message RunTestPart {
+  // The identifier of the run.
+  string run_id = 1;
+  // The identifier of the job.
+  string job_id = 2;
+  // The job that listed the items. Absent when the server knew them.
+  optional string list_job_id = 3;
+  // The suite's key.
+  string suite_key = 4;
+  // The operating system of the leg.
+  string os = 5;
+  // The tree identifier of the source.
+  string tree_id = 6;
+  // The size of the packed source in bytes.
+  uint64 source_bytes = 7;
+  // The SHA-256 of the packed source, 32 bytes.
+  bytes source_sha256 = 8;
+  // The test definition.
+  string definition = 9;
+  // The page of items, from 0.
+  uint32 page = 10;
+  // The number of pages of items.
+  uint32 pages = 11;
+  // The items of this page.
+  repeated string items = 12;
+  // The budget of each test in milliseconds.
+  uint32 test_budget_milliseconds = 13;
+  // The tests with a budget of their own.
+  repeated TestBudgetException exceptions = 14;
+  // True when the part runs one failed item alone again.
+  bool solo_rerun = 15;
+}
+
+// TestBudgetException is the budget of one test.
+message TestBudgetException {
+  // The test's item.
+  string item = 1;
+  // Its budget in milliseconds.
+  uint32 budget_milliseconds = 2;
+}
+
+// StopTestJob stops a job.
+message StopTestJob {
+  // The identifier of the job.
+  string job_id = 1;
+}
+
+// PackTestSource asks the machine of a checkout to pack its source for a run.
+message PackTestSource {
+  // The identifier of the run.
+  string run_id = 1;
+  // The exact saved working-tree root.
+  string resolved_path = 2;
+  // The saved first commit. Absent for an unborn checkout.
+  optional string first_commit = 3;
+  // The branch to pack.
+  string branch = 4;
+}
+
+// TestsListed reports one page of the items of a suite.
+message TestsListed {
+  // The identifier of the job.
+  string job_id = 1;
+  // The page, from 0.
+  uint32 page = 2;
+  // The number of pages.
+  uint32 pages = 3;
+  // The number of items of the suite.
+  uint32 item_count = 4;
+  // The items of this page.
+  repeated string items = 5;
+  // The time that preparing took, in milliseconds.
+  uint32 prepare_milliseconds = 6;
+  // Why the job could not list. Absent for a job that listed.
+  optional TestJobFault fault = 7;
+}
+
+// TestResults reports results of a job.
+message TestResults {
+  // The identifier of the job.
+  string job_id = 1;
+  // The results.
+  repeated TestItemResult results = 2;
+}
+
+// TestItemResult is the result of one item.
+message TestItemResult {
+  // The item.
+  string item = 1;
+  // How the item ended.
+  TestItemOutcome outcome = 2;
+  // The time the item took, in milliseconds.
+  uint32 duration_milliseconds = 3;
+  // The item's output. Absent for an item that passed.
+  optional string output = 4;
+}
+
+// TestPartEnded reports the end of a part.
+message TestPartEnded {
+  // The identifier of the job.
+  string job_id = 1;
+  // Why the job did not finish. Unspecified for a job that finished.
+  TestJobFault fault = 2;
+  // The time that preparing took, in milliseconds.
+  uint32 prepare_milliseconds = 3;
+  // The wall time of the part, in milliseconds.
+  uint64 wall_milliseconds = 4;
+  // The number of results that the part reported.
+  uint32 result_count = 5;
+  // The output of the part. Absent without one.
+  optional string output = 6;
+}
+
+// TestSourcePacked reports the source that PackTestSource packed.
+message TestSourcePacked {
+  // The identifier of the run.
+  string run_id = 1;
+  // The source or the fault. Exactly one is present.
+  oneof result {
+    // The packed source.
+    TestSource source = 2;
+    // Why the source could not be packed.
+    TestJobFault fault = 3;
+  }
+  // The size of the packed source in bytes.
+  uint64 size_bytes = 4;
+  // The SHA-256 of the packed source, 32 bytes.
+  bytes sha256 = 5;
+}
+
+// TestItemOutcome is how one item ended.
+enum TestItemOutcome {
+  TEST_ITEM_OUTCOME_UNSPECIFIED = 0;
+  // The item passed.
+  TEST_ITEM_OUTCOME_PASSED = 1;
+  // The item failed.
+  TEST_ITEM_OUTCOME_FAILED = 2;
+  // The item was skipped.
+  TEST_ITEM_OUTCOME_SKIPPED = 3;
+  // The item was stopped at its budget.
+  TEST_ITEM_OUTCOME_STOPPED_AT_LIMIT = 4;
+  // The item did not run.
+  TEST_ITEM_OUTCOME_MISSING = 5;
+  // The item failed beside others and passed alone.
+  TEST_ITEM_OUTCOME_FAILS_BESIDE_OTHERS = 6;
+  // The item reached the cap of memory.
+  TEST_ITEM_OUTCOME_MEMORY_CAP = 7;
+}
+
+// TestJobFault is why a job did not finish.
+enum TestJobFault {
+  // The job finished.
+  TEST_JOB_FAULT_UNSPECIFIED = 0;
+  // Preparing the source failed.
+  TEST_JOB_FAULT_PREPARE_FAILED = 1;
+  // The source could not be fetched.
+  TEST_JOB_FAULT_SOURCE_UNAVAILABLE = 2;
+  // A test tool is missing.
+  TEST_JOB_FAULT_TOOL_MISSING = 3;
+  // The test definition is not valid.
+  TEST_JOB_FAULT_DEFINITION_INVALID = 4;
+  // The job was stopped.
+  TEST_JOB_FAULT_STOPPED = 5;
+  // The runner was interrupted.
+  TEST_JOB_FAULT_INTERRUPTED = 6;
+  // No more specific fault applies.
+  TEST_JOB_FAULT_OTHER = 7;
+}

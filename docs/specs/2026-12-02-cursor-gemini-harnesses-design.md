@@ -218,7 +218,7 @@ The messages of part 6 in the new files `lgtm/link/v1/signins.proto` and `lgtm/v
 | File and message | Exact change |
 |---|---|
 | `lgtm/link/v1/signins.proto`, `GetSignInResponse` | The oneof `material` holds `string claude_token = 2`, `bytes codex_session = 3`, `string api_key = 4` and `bytes gemini_document = 5`, and the `PlatformSecret platform` of part 6, sprint C. An `api_key` is a key of any harness: a Cursor key, a Gemini key, or a key of part 6, rule 77. A Gemini platform is `vertex`. |
-| `lgtm/link/v1/signins.proto`, `PutSignInRequest` | `bytes codex_session = 4` becomes `oneof document { bytes codex_session = 4; bytes gemini_document = 5; }`. A Gemini document is sent without `attempt_id`. |
+| `lgtm/link/v1/signins.proto`, `PutSignInRequest` | `bytes codex_session = 4` becomes `oneof document { bytes codex_session = 4; bytes gemini_document = 5; }`. A Gemini document is sent without `attempt_id`. On 2026-12-02 the contract followed part 6, sprint C, which replaces `codex_session` by `session_document` for every harness: the oneof is `oneof document { bytes session_document = 4; string claude_token = 5; }`, and a Gemini document travels as `session_document`. |
 | `lgtm/link/v1/agents.proto`, `StartAgent.harness` and `DescribeHarness.harness` | The comments name `claude`, `codex`, `gemini` and `cursor`. A start or description of another harness is refused. |
 | `lgtm/link/v1/agents.proto`, `HarnessDescription` | The comment says that the efforts may be empty for a harness that has none, and that a Cursor description never lists a model whose identifier sets `fast=true`. |
 | `lgtm/link/v1/tools.proto`, `StartWorkerRequest.harness` and `fallback_harnesses` | The comments name the four supported slugs. |
@@ -235,7 +235,7 @@ A `GetSignInResponse` and a `PutSignInRequest` stay the only link messages that 
 | `lgtm/v1/signins.proto`, `ReplaceClaudeToken` | It is renamed `ReplaceSignInSecret`. `ReplaceSignInSecretRequest` has `string sign_in_id = 1` and `oneof secret { string claude_token = 2; string api_key = 3; string gemini_document = 4; }`. `ReplaceSignInSecretResponse` has `SignIn sign_in = 1`. A secret of another harness than the sign-in's gets `invalid_argument`. |
 | `lgtm/v1/agents.proto`, `HarnessChoice.harness` and `Agent.harness` | The comments name the four slugs. |
 | `lgtm/v1/projects.proto`, `CreateProjectRequest.harness` | The comment names the four slugs. |
-| `lgtm/v1/agents.proto`, `SendMessageRequest` | Add `bool send_now` [next free, after the attachments of part 8]. Its comment holds rules 53 to 56. |
+| `lgtm/v1/agents.proto`, `SendMessageRequest` | Add `bool send_now` [5, after `attachment_ids = 4` of part 8]. Its comment holds rules 53 to 56. |
 
 No other message changes. A Gemini or Cursor usage account uses the messages of the usage design and part 6 as they are.
 

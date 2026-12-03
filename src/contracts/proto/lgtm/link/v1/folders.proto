@@ -10,6 +10,8 @@ syntax = "proto3";
 
 package lgtm.link.v1;
 
+import "lgtm/link/v1/serve.proto";
+
 option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1;linkv1";
 
 // LookAtFolder performs read-only inspection of local repository facts without execution of
@@ -247,6 +249,11 @@ message MergeBranch {
   // The message of the merge commit, at most 4,096 bytes. Empty for a fixed message that names
   // the branch.
   string message = 6;
+  // True to remove the credit lines of agents from the message. Stage 2, part 9.
+  bool remove_credits = 7;
+  // The author and committer of the merge commit. Absent for the checkout's own setting.
+  // Stage 2, part 9.
+  optional GitIdentity identity = 8;
 }
 
 // BranchMerged reports the result of one merge command. The server checks the machine, operation

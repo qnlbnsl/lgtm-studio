@@ -1,0 +1,231 @@
+// The terminals that the owner opens on a machine. Stage 2, part 9, sprint C.
+syntax = "proto3";
+
+package lgtm.v1;
+
+import "google/protobuf/timestamp.proto";
+import "lgtm/v1/checkouts.proto";
+import "lgtm/v1/common.proto";
+
+option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1;lgtmv1";
+
+// TerminalService opens terminals on machines and carries their output and input. Every call
+// requires a website session. OpenTerminal, RenameTerminal and CloseTerminal require
+// Lgtm-Request-Key under the rules of AgentService, and the others take none. GetServer lists
+// lgtm.v1.TerminalService when the server has it.
+service TerminalService {
+  // WatchTerminals sends every terminal, then each change. An ended terminal stays in the list for
+  // 10 minutes.
+  rpc WatchTerminals(WatchTerminalsRequest) returns (stream WatchTerminalsResponse);
+  // OpenTerminal opens a terminal.
+  rpc OpenTerminal(OpenTerminalRequest) returns (OpenTerminalResponse);
+  // AttachTerminal streams a terminal's output from an offset.
+  rpc AttachTerminal(AttachTerminalRequest) returns (stream AttachTerminalResponse);
+  // WriteTerminal sends input to a terminal. Its read limit is 8 KiB.
+  rpc WriteTerminal(WriteTerminalRequest) returns (WriteTerminalResponse);
+  // ResizeTerminal resizes a terminal.
+  rpc ResizeTerminal(ResizeTerminalRequest) returns (ResizeTerminalResponse);
+  // TakeOverTerminal makes an attachment the one that holds the input.
+  rpc TakeOverTerminal(TakeOverTerminalRequest) returns (TakeOverTerminalResponse);
+  // RenameTerminal renames a terminal.
+  rpc RenameTerminal(RenameTerminalRequest) returns (RenameTerminalResponse);
+  // CloseTerminal closes a terminal.
+  rpc CloseTerminal(CloseTerminalRequest) returns (CloseTerminalResponse);
+}
+
+// Terminal is one terminal.
+message Terminal {
+  // The identifier of the terminal.
+  string id = 1;
+  // The terminal's name.
+  string name = 2;
+  // Where the terminal runs.
+  TerminalPlace place = 3;
+  // The machine that runs it.
+  string client_id = 4;
+  // The label of its folder.
+  string folder_label = 5;
+  // Whether it is open.
+  TerminalState state = 6;
+  // When it opened.
+  google.protobuf.Timestamp opened_at = 7;
+  // The shell's exit code. Absent while it is open.
+  optional int32 exit_code = 8;
+}
+
+// TerminalState is whether a terminal is open.
+enum TerminalState {
+  TERMINAL_STATE_UNSPECIFIED = 0;
+  // The terminal is open.
+  TERMINAL_STATE_OPEN = 1;
+  // The terminal ended.
+  TERMINAL_STATE_ENDED = 2;
+}
+
+// TerminalPlace is where a terminal runs.
+message TerminalPlace {
+  // The owner of the terminal. Exactly one is present.
+  oneof place {
+    // A project.
+    string project_id = 1;
+    // A repository.
+    string repository_id = 2;
+    // A machine.
+    string client_id = 3;
+  }
+  // The checkout in which the shell starts. Absent for the machine's home folder.
+  optional CheckoutRef checkout = 4;
+}
+
+// WatchTerminalsRequest asks for every terminal and its changes.
+message WatchTerminalsRequest {}
+
+// WatchTerminalsResponse carries every terminal or one change.
+message WatchTerminalsResponse {
+  // The snapshot or the change. Exactly one is present.
+  oneof change {
+    // The first message holds every terminal.
+    TerminalList all = 1;
+    // A terminal that is new or changed.
+    Terminal saved = 2;
+    // The identifier of a terminal that left the list.
+    string removed_id = 3;
+  }
+  // The position of this response in the server's change feed.
+  FeedPosition position = 4;
+}
+
+// TerminalList holds every terminal in one snapshot.
+message TerminalList {
+  // The terminals.
+  repeated Terminal terminals = 1;
+}
+
+// OpenTerminalRequest opens a terminal.
+message OpenTerminalRequest {
+  // Where the terminal runs.
+  TerminalPlace place = 1;
+  // The terminal's name.
+  string name = 2;
+  // The columns of the terminal.
+  uint32 cols = 3;
+  // The rows of the terminal.
+  uint32 rows = 4;
+}
+
+// OpenTerminalResponse holds the new terminal.
+message OpenTerminalResponse {
+  // The terminal.
+  Terminal terminal = 1;
+}
+
+// AttachTerminalRequest names a terminal and the offset from which the page needs its output.
+message AttachTerminalRequest {
+  // The identifier of the terminal.
+  string terminal_id = 1;
+  // The output offset from which the page reads.
+  uint64 offset = 2;
+}
+
+// AttachTerminalResponse carries one change of an attached terminal.
+message AttachTerminalResponse {
+  // The change. Exactly one is present.
+  oneof change {
+    // The first message, which names the attachment.
+    TerminalAttached attached = 1;
+    // A piece of output.
+    TerminalOutput output = 2;
+    // True when this attachment holds the input, false when another took it over.
+    bool holds_input = 3;
+    // The terminal ended.
+    TerminalEnd end = 4;
+  }
+}
+
+// TerminalAttached names an attachment of a terminal.
+message TerminalAttached {
+  // The identifier of the attachment.
+  string attach_id = 1;
+  // True when this attachment holds the input.
+  bool holds_input = 2;
+  // The oldest offset that the machine still holds.
+  uint64 oldest_offset = 3;
+}
+
+// TerminalOutput is a piece of a terminal's output.
+message TerminalOutput {
+  // The offset of the piece's first byte.
+  uint64 offset = 1;
+  // The output, at most 32,768 bytes.
+  bytes data = 2;
+}
+
+// TerminalEnd says that a terminal ended.
+message TerminalEnd {
+  // The shell's exit code. Absent when unknown.
+  optional int32 exit_code = 1;
+}
+
+// WriteTerminalRequest sends input to a terminal.
+message WriteTerminalRequest {
+  // The identifier of the terminal.
+  string terminal_id = 1;
+  // The attachment that holds the input.
+  string attach_id = 2;
+  // The order of this input in the attachment, from 1, without gaps.
+  uint64 sequence = 3;
+  // The input, 1 to 4,096 bytes.
+  bytes data = 4;
+}
+
+// WriteTerminalResponse is the empty receipt of input.
+message WriteTerminalResponse {}
+
+// ResizeTerminalRequest resizes a terminal.
+message ResizeTerminalRequest {
+  // The identifier of the terminal.
+  string terminal_id = 1;
+  // The attachment that holds the input.
+  string attach_id = 2;
+  // The columns of the terminal.
+  uint32 cols = 3;
+  // The rows of the terminal.
+  uint32 rows = 4;
+}
+
+// ResizeTerminalResponse is the empty receipt of a resize.
+message ResizeTerminalResponse {}
+
+// TakeOverTerminalRequest makes an attachment the one that holds the input.
+message TakeOverTerminalRequest {
+  // The identifier of the terminal.
+  string terminal_id = 1;
+  // The attachment that takes the input.
+  string attach_id = 2;
+}
+
+// TakeOverTerminalResponse is the empty receipt of a take-over.
+message TakeOverTerminalResponse {}
+
+// RenameTerminalRequest renames a terminal.
+message RenameTerminalRequest {
+  // The identifier of the terminal.
+  string terminal_id = 1;
+  // The new name.
+  string name = 2;
+}
+
+// RenameTerminalResponse holds the renamed terminal.
+message RenameTerminalResponse {
+  // The terminal.
+  Terminal terminal = 1;
+}
+
+// CloseTerminalRequest closes a terminal.
+message CloseTerminalRequest {
+  // The identifier of the terminal.
+  string terminal_id = 1;
+}
+
+// CloseTerminalResponse is the empty receipt of a close.
+message CloseTerminalResponse {}

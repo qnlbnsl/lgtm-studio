@@ -152,6 +152,64 @@ export declare type Client = Message<"lgtm.v1.Client"> & {
    * @generated from field: repeated lgtm.v1.FailedClientRequest failed_requests = 20;
    */
   failedRequests: FailedClientRequest[];
+
+  /**
+   * True when the owner set agent_limit, false when the client reported it. Stage 2, part 9.
+   *
+   * @generated from field: bool agent_limit_by_owner = 21;
+   */
+  agentLimitByOwner: boolean;
+
+  /**
+   * True when the client runs agents. Stage 2, part 11.
+   *
+   * @generated from field: bool runs_agents = 22;
+   */
+  runsAgents: boolean;
+
+  /**
+   * True when the client runs tests. Stage 2, part 11.
+   *
+   * @generated from field: bool runs_tests = 23;
+   */
+  runsTests: boolean;
+
+  /**
+   * The number of test jobs at a time. 0 means the number of processors. Stage 2, part 11.
+   *
+   * @generated from field: uint32 test_slots = 24;
+   */
+  testSlots: number;
+
+  /**
+   * The processor architecture, such as amd64 or arm64. Absent when unknown. Stage 2, part 11.
+   *
+   * @generated from field: optional string arch = 25;
+   */
+  arch?: string | undefined;
+
+  /**
+   * The test tools that the runner found. Stage 2, part 11.
+   *
+   * @generated from field: repeated lgtm.v1.InstalledHarness test_tools = 26;
+   */
+  testTools: InstalledHarness[];
+
+  /**
+   * Whether the runner can cap the memory of a run. Absent before the runner reported its tools.
+   * Stage 2, part 11.
+   *
+   * @generated from field: optional bool test_memory_cap = 27;
+   */
+  testMemoryCap?: boolean | undefined;
+
+  /**
+   * The result of the probe of the client's sandbox. Absent until the client reported a probe.
+   * Stage 2, part 12.
+   *
+   * @generated from field: optional lgtm.v1.ClientIsolation isolation = 28;
+   */
+  isolation?: ClientIsolation | undefined;
 };
 
 /**
@@ -159,6 +217,102 @@ export declare type Client = Message<"lgtm.v1.Client"> & {
  * Use `create(ClientSchema)` to create a new message.
  */
 export declare const ClientSchema: GenMessage<Client>;
+
+/**
+ * ClientIsolation is the result of the probe of a client's sandbox. Stage 2, part 12.
+ *
+ * @generated from message lgtm.v1.ClientIsolation
+ */
+export declare type ClientIsolation = Message<"lgtm.v1.ClientIsolation"> & {
+  /**
+   * The sandbox of the client.
+   *
+   * @generated from field: lgtm.v1.ClientIsolationKind kind = 1;
+   */
+  kind: ClientIsolationKind;
+
+  /**
+   * Whether the sandbox works.
+   *
+   * @generated from field: lgtm.v1.ClientIsolationState state = 2;
+   */
+  state: ClientIsolationState;
+
+  /**
+   * The version of bubblewrap. Absent for Seatbelt.
+   *
+   * @generated from field: optional string version = 3;
+   */
+  version?: string | undefined;
+
+  /**
+   * Each harness whose own sandbox started inside LGTM Studio's.
+   *
+   * @generated from field: repeated string nested_harnesses = 4;
+   */
+  nestedHarnesses: string[];
+
+  /**
+   * The time of the event that carried the probe.
+   *
+   * @generated from field: google.protobuf.Timestamp probed_at = 5;
+   */
+  probedAt?: Timestamp | undefined;
+
+  /**
+   * The limits of memory and processor of each agent. Absent without limits.
+   *
+   * @generated from field: optional lgtm.v1.ClientIsolationLimits limits = 6;
+   */
+  limits?: ClientIsolationLimits | undefined;
+
+  /**
+   * Whether the private network of each agent works.
+   *
+   * @generated from field: lgtm.v1.ClientIsolationState private_network = 7;
+   */
+  privateNetwork: ClientIsolationState;
+};
+
+/**
+ * Describes the message lgtm.v1.ClientIsolation.
+ * Use `create(ClientIsolationSchema)` to create a new message.
+ */
+export declare const ClientIsolationSchema: GenMessage<ClientIsolation>;
+
+/**
+ * ClientIsolationLimits are the limits that the sandbox sets for each agent. Stage 2, part 12.
+ *
+ * @generated from message lgtm.v1.ClientIsolationLimits
+ */
+export declare type ClientIsolationLimits = Message<"lgtm.v1.ClientIsolationLimits"> & {
+  /**
+   * The hard limit of memory in bytes.
+   *
+   * @generated from field: uint64 memory_max = 1;
+   */
+  memoryMax: bigint;
+
+  /**
+   * The limit of memory in bytes above which the machine slows the agent down.
+   *
+   * @generated from field: uint64 memory_high = 2;
+   */
+  memoryHigh: bigint;
+
+  /**
+   * The share of one processor in percent.
+   *
+   * @generated from field: uint32 cpu_quota_percent = 3;
+   */
+  cpuQuotaPercent: number;
+};
+
+/**
+ * Describes the message lgtm.v1.ClientIsolationLimits.
+ * Use `create(ClientIsolationLimitsSchema)` to create a new message.
+ */
+export declare const ClientIsolationLimitsSchema: GenMessage<ClientIsolationLimits>;
 
 /**
  * FailedClientRequest is a recent command failure that a person can ask to run again.
@@ -211,6 +365,14 @@ export declare type InstalledHarness = Message<"lgtm.v1.InstalledHarness"> & {
    * @generated from field: optional string version = 2;
    */
   version?: string | undefined;
+
+  /**
+   * The path of its program. Absent when it runs from the client's cache of pinned parts.
+   * Stage 2, part 10.
+   *
+   * @generated from field: optional string path = 3;
+   */
+  path?: string | undefined;
 };
 
 /**
@@ -390,6 +552,20 @@ export declare type ApproveClientRequest = Message<"lgtm.v1.ApproveClientRequest
    * @generated from field: string name = 2;
    */
   name: string;
+
+  /**
+   * True when the client runs agents. Stage 2, part 11.
+   *
+   * @generated from field: bool runs_agents = 3;
+   */
+  runsAgents: boolean;
+
+  /**
+   * True when the client runs tests. Stage 2, part 11.
+   *
+   * @generated from field: bool runs_tests = 4;
+   */
+  runsTests: boolean;
 };
 
 /**
@@ -532,6 +708,171 @@ export declare type RemoveClientResponse = Message<"lgtm.v1.RemoveClientResponse
  * Use `create(RemoveClientResponseSchema)` to create a new message.
  */
 export declare const RemoveClientResponseSchema: GenMessage<RemoveClientResponse>;
+
+/**
+ * SetClientAgentLimitRequest sets the limit of agents of a client. Stage 2, part 9.
+ *
+ * @generated from message lgtm.v1.SetClientAgentLimitRequest
+ */
+export declare type SetClientAgentLimitRequest = Message<"lgtm.v1.SetClientAgentLimitRequest"> & {
+  /**
+   * The identifier of the client.
+   *
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * The limit, 1 to 64, or 0 to clear it.
+   *
+   * @generated from field: uint32 limit = 2;
+   */
+  limit: number;
+};
+
+/**
+ * Describes the message lgtm.v1.SetClientAgentLimitRequest.
+ * Use `create(SetClientAgentLimitRequestSchema)` to create a new message.
+ */
+export declare const SetClientAgentLimitRequestSchema: GenMessage<SetClientAgentLimitRequest>;
+
+/**
+ * SetClientAgentLimitResponse is the empty receipt of a new limit. Stage 2, part 9.
+ *
+ * @generated from message lgtm.v1.SetClientAgentLimitResponse
+ */
+export declare type SetClientAgentLimitResponse = Message<"lgtm.v1.SetClientAgentLimitResponse"> & {
+};
+
+/**
+ * Describes the message lgtm.v1.SetClientAgentLimitResponse.
+ * Use `create(SetClientAgentLimitResponseSchema)` to create a new message.
+ */
+export declare const SetClientAgentLimitResponseSchema: GenMessage<SetClientAgentLimitResponse>;
+
+/**
+ * SetClientRolesRequest sets the roles of a client. Stage 2, part 11.
+ *
+ * @generated from message lgtm.v1.SetClientRolesRequest
+ */
+export declare type SetClientRolesRequest = Message<"lgtm.v1.SetClientRolesRequest"> & {
+  /**
+   * The identifier of the client.
+   *
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * True when the client runs agents.
+   *
+   * @generated from field: bool runs_agents = 2;
+   */
+  runsAgents: boolean;
+
+  /**
+   * True when the client runs tests.
+   *
+   * @generated from field: bool runs_tests = 3;
+   */
+  runsTests: boolean;
+
+  /**
+   * The number of test jobs at a time. 0 means the number of processors.
+   *
+   * @generated from field: uint32 test_slots = 4;
+   */
+  testSlots: number;
+};
+
+/**
+ * Describes the message lgtm.v1.SetClientRolesRequest.
+ * Use `create(SetClientRolesRequestSchema)` to create a new message.
+ */
+export declare const SetClientRolesRequestSchema: GenMessage<SetClientRolesRequest>;
+
+/**
+ * SetClientRolesResponse is the empty receipt of new roles. Stage 2, part 11.
+ *
+ * @generated from message lgtm.v1.SetClientRolesResponse
+ */
+export declare type SetClientRolesResponse = Message<"lgtm.v1.SetClientRolesResponse"> & {
+};
+
+/**
+ * Describes the message lgtm.v1.SetClientRolesResponse.
+ * Use `create(SetClientRolesResponseSchema)` to create a new message.
+ */
+export declare const SetClientRolesResponseSchema: GenMessage<SetClientRolesResponse>;
+
+/**
+ * ClientIsolationKind is the sandbox of a client. Stage 2, part 12.
+ *
+ * @generated from enum lgtm.v1.ClientIsolationKind
+ */
+export enum ClientIsolationKind {
+  /**
+   * @generated from enum value: CLIENT_ISOLATION_KIND_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * bubblewrap on Linux.
+   *
+   * @generated from enum value: CLIENT_ISOLATION_KIND_BUBBLEWRAP = 1;
+   */
+  BUBBLEWRAP = 1,
+
+  /**
+   * Seatbelt on macOS.
+   *
+   * @generated from enum value: CLIENT_ISOLATION_KIND_SEATBELT = 2;
+   */
+  SEATBELT = 2,
+}
+
+/**
+ * Describes the enum lgtm.v1.ClientIsolationKind.
+ */
+export declare const ClientIsolationKindSchema: GenEnum<ClientIsolationKind>;
+
+/**
+ * ClientIsolationState is whether a part of the sandbox works. Stage 2, part 12.
+ *
+ * @generated from enum lgtm.v1.ClientIsolationState
+ */
+export enum ClientIsolationState {
+  /**
+   * @generated from enum value: CLIENT_ISOLATION_STATE_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * The probe passed.
+   *
+   * @generated from enum value: CLIENT_ISOLATION_STATE_WORKS = 1;
+   */
+  WORKS = 1,
+
+  /**
+   * The program of the sandbox is missing.
+   *
+   * @generated from enum value: CLIENT_ISOLATION_STATE_MISSING = 2;
+   */
+  MISSING = 2,
+
+  /**
+   * The machine refused the sandbox.
+   *
+   * @generated from enum value: CLIENT_ISOLATION_STATE_REFUSED = 3;
+   */
+  REFUSED = 3,
+}
+
+/**
+ * Describes the enum lgtm.v1.ClientIsolationState.
+ */
+export declare const ClientIsolationStateSchema: GenEnum<ClientIsolationState>;
 
 /**
  * FailedClientRequestKind identifies which action the person asked for.
@@ -706,6 +1047,28 @@ export declare const ClientService: GenService<{
     methodKind: "unary";
     input: typeof RemoveClientRequestSchema;
     output: typeof RemoveClientResponseSchema;
+  },
+  /**
+   * SetClientAgentLimit sets the limit of agents of a client, 1 to 64, or clears it with 0. It
+   * requires Lgtm-Request-Key. Stage 2, part 9.
+   *
+   * @generated from rpc lgtm.v1.ClientService.SetClientAgentLimit
+   */
+  setClientAgentLimit: {
+    methodKind: "unary";
+    input: typeof SetClientAgentLimitRequestSchema;
+    output: typeof SetClientAgentLimitResponseSchema;
+  },
+  /**
+   * SetClientRoles sets whether a client runs agents, tests or both, and its test slots. Neither
+   * role on gets `invalid_argument`. It requires Lgtm-Request-Key. Stage 2, part 11.
+   *
+   * @generated from rpc lgtm.v1.ClientService.SetClientRoles
+   */
+  setClientRoles: {
+    methodKind: "unary";
+    input: typeof SetClientRolesRequestSchema;
+    output: typeof SetClientRolesResponseSchema;
   },
 }>;
 

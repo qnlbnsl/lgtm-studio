@@ -1,0 +1,114 @@
+// The action runs of a machine. Stage 2, part 9, sprint F.
+//
+// The server sends RunAction to start one action file of a checkout, and the machine reports the
+// run's plan, each step's change and the run's end.
+syntax = "proto3";
+
+package lgtm.link.v1;
+
+option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1;linkv1";
+
+// RunAction starts one action file. The command expires after 2 minutes. Done means the run started.
+message RunAction {
+  // The identifier of the run.
+  string run_id = 1;
+  // The absolute checkout in which the run starts.
+  string checkout_path = 2;
+  // The commit that the run checks.
+  string commit = 3;
+  // The action file relative to the checkout's root.
+  string file = 4;
+  // The branch that the run names.
+  string branch = 5;
+}
+
+// CancelActionRun stops a run. The command expires after 2 minutes.
+message CancelActionRun {
+  // The identifier of the run.
+  string run_id = 1;
+}
+
+// ActionRunStarted reports the plan of a run that started.
+message ActionRunStarted {
+  // The identifier of the run.
+  string run_id = 1;
+  // The jobs of the run, at most 64.
+  repeated ActionJobPlan jobs = 2;
+}
+
+// ActionJobPlan is one planned job of a run.
+message ActionJobPlan {
+  // The job's identifier.
+  string id = 1;
+  // The job's name.
+  string name = 2;
+  // The names of its steps, at most 64.
+  repeated string steps = 3;
+}
+
+// ActionStepChanged reports a change of one step of a run.
+message ActionStepChanged {
+  // The identifier of the run.
+  string run_id = 1;
+  // The index of the job.
+  uint32 job = 2;
+  // The index of the step.
+  uint32 step = 3;
+  // The step's new state.
+  RunState state = 4;
+  // The exit code of an ended step. Absent otherwise.
+  optional int32 exit_code = 5;
+}
+
+// ActionRunEnded reports the end of a run.
+message ActionRunEnded {
+  // The identifier of the run.
+  string run_id = 1;
+  // How the run ended.
+  RunState outcome = 2;
+  // A fixed sentence about the end, at most 512 bytes.
+  string reason = 3;
+  // The counts of the tests that the run reported. Absent without them.
+  optional TestCounts tests = 4;
+}
+
+// RunState is the state of a run, a job or a step.
+enum RunState {
+  RUN_STATE_UNSPECIFIED = 0;
+  // It waits to start.
+  RUN_STATE_QUEUED = 1;
+  // It runs.
+  RUN_STATE_RUNNING = 2;
+  // It passed.
+  RUN_STATE_PASSED = 3;
+  // It failed.
+  RUN_STATE_FAILED = 4;
+  // It was cancelled.
+  RUN_STATE_CANCELLED = 5;
+  // It could not run.
+  RUN_STATE_ERRORED = 6;
+  // It was skipped.
+  RUN_STATE_SKIPPED = 7;
+}
+
+// TestCounts holds the counts of the tests that a run reported.
+message TestCounts {
+  // The tests that passed.
+  uint32 passed = 1;
+  // The tests that failed.
+  uint32 failed = 2;
+  // The tests that were skipped.
+  uint32 skipped = 3;
+  // The failed tests, at most 50.
+  repeated TestFailure failures = 4;
+}
+
+// TestFailure is one failed test of a run.
+message TestFailure {
+  // The test's name.
+  string name = 1;
+  // The test's file.
+  string file = 2;
+  // The failure's message.
+  string message = 3;
+}

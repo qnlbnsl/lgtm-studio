@@ -1275,6 +1275,13 @@ export enum RequestAction {
    * @generated from enum value: REQUEST_ACTION_SANDBOX = 7;
    */
   SANDBOX = 7,
+
+  /**
+   * Reading a copy of a file that the owner labelled personal. Stage 2, part 9.
+   *
+   * @generated from enum value: REQUEST_ACTION_PERSONAL_FILE = 8;
+   */
+  PERSONAL_FILE = 8,
 }
 
 /**

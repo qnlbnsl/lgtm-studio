@@ -1,0 +1,990 @@
+// The calls that the server makes to a machine over the service stream. Stage 2, part 9.
+//
+// LinkService.Serve is a call beside the stream under the rules of GetStartInstructions. The
+// client opens it with ServeOpen and the server answers ServeReady. The server then sends a
+// MachineCall for each call of a website page, and the client answers with a CallReply. Bytes of a
+// call travel as CallBytes in either direction, with credit for at most 8 chunks in flight, and
+// CallEnd ends a call. Every call identifier is a lowercase UUID.
+syntax = "proto3";
+
+package lgtm.link.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1;linkv1";
+
+// ServeRequest is one frame from the client on the service stream.
+message ServeRequest {
+  // The frame. Exactly one is present.
+  oneof up {
+    // The first frame, which opens the service stream.
+    ServeOpen open = 1;
+    // The reply that heads a call's result.
+    CallReply reply = 2;
+    // A piece of a call's bytes.
+    CallBytes bytes = 3;
+    // The end of a call.
+    CallEnd end = 4;
+    // Credit for more of the server's bytes of a call.
+    CallCredit credit = 5;
+  }
+}
+
+// ServeOpen opens the service stream. It carries nothing.
+message ServeOpen {}
+
+// ServeResponse is one frame from the server on the service stream.
+message ServeResponse {
+  // The frame. Exactly one is present.
+  oneof down {
+    // The first frame, which says the server took the stream.
+    ServeReady ready = 1;
+    // A new call.
+    MachineCall call = 2;
+    // A piece of a call's bytes.
+    CallBytes bytes = 3;
+    // The end of a call.
+    CallEnd end = 4;
+    // Credit for more of the client's bytes of a call.
+    CallCredit credit = 5;
+  }
+}
+
+// ServeReady says that the server took the service stream. It carries nothing.
+message ServeReady {}
+
+// MachineCall is one call of the server to the machine.
+message MachineCall {
+  // The identifier of the call, a lowercase UUID.
+  string call_id = 1;
+  // True when the call changes the checkout or the machine.
+  bool changes = 2;
+  // The absolute checkout, at most 8,192 bytes. Empty for a call without a checkout.
+  string checkout_path = 3;
+  // What the machine does. Exactly one is present.
+  oneof kind {
+    // List one folder of the checkout.
+    ListFolder list_folder = 10;
+    // Find files of the checkout by name.
+    SearchFiles search_files = 11;
+    // Read a file, or a file at a commit.
+    ReadFile read_file = 12;
+    // Write a text file whose content the page saw.
+    WriteFile write_file = 13;
+    // Read the status of the checkout.
+    GitStatus git_status = 14;
+    // Read the difference of one file.
+    GitDiff git_diff = 15;
+    // Read a page of the history.
+    GitLog git_log = 16;
+    // Read one commit with its files.
+    GitShowCommit git_show_commit = 17;
+    // Stage or unstage files.
+    GitStage git_stage = 18;
+    // Discard changes of files.
+    GitDiscard git_discard = 19;
+    // Commit the staged changes.
+    GitCommit git_commit = 20;
+    // Merge a ref into the checkout's branch.
+    GitMergeRef git_merge_ref = 21;
+    // Read the parts of a conflicted file.
+    GitConflict git_conflict = 22;
+    // Resolve a conflicted file.
+    GitResolve git_resolve = 23;
+    // Finish or abort a merge.
+    GitFinishMerge git_finish_merge = 24;
+    // Write a text with a harness, such as a commit message. Sprint B.
+    GenerateText generate_text = 25;
+    // Open a terminal. Sprint C.
+    OpenTerminal open_terminal = 26;
+    // Attach a new service stream to a living terminal. Sprint C.
+    AttachTerminal attach_terminal = 27;
+    // Resize a terminal. Sprint C.
+    ResizeTerminal resize_terminal = 28;
+    // Close a terminal. Sprint C.
+    CloseTerminal close_terminal = 29;
+    // List the action files of the checkout. Sprint F.
+    ListActions list_actions = 30;
+    // Read the log of one step of an action run. Sprint F.
+    ReadActionLog read_action_log = 31;
+    // Count the changes between two refs. Sprint F.
+    GitDiffStat git_diff_stat = 32;
+    // Pass one request to a running preview. Sprint G.
+    HttpExchange http_exchange = 33;
+    // Read the facts of the codebase map. Sprint G.
+    StatMap stat_map = 34;
+    // Resolve paths at a commit to their objects. Sprint H.
+    ResolveObjects resolve_objects = 35;
+    // Read the facts of one file. Sprint H.
+    StatFile stat_file = 36;
+    // Create a file or a folder.
+    CreateEntry create_entry = 37;
+    // Rename or move a file or a folder.
+    MoveEntry move_entry = 38;
+    // Delete a file or a folder.
+    DeleteEntry delete_entry = 39;
+    // List the archived files of a repository. Sprint J.
+    ListArchive list_archive = 40;
+    // Restore an archived file. Sprint J.
+    RestoreArchived restore_archived = 41;
+    // Read the owner's own settings of a harness. Stage 2, part 10.
+    ReadOwnSettings read_own_settings = 42;
+  }
+}
+
+// CallReply heads the result of a call. A reply arm has the number of its call's arm.
+message CallReply {
+  // The identifier of the call.
+  string call_id = 1;
+  // The result. Exactly one is present.
+  oneof result {
+    // The call failed.
+    CallError error = 2;
+    // The entries of a folder.
+    ListFolderReply list_folder = 10;
+    // The paths that match a search.
+    SearchFilesReply search_files = 11;
+    // The facts of the file, which precede its bytes.
+    FileInfo read_file = 12;
+    // The written file.
+    WriteFileReply write_file = 13;
+    // The status of the checkout.
+    GitStatusReply git_status = 14;
+    // The facts of the difference, which precede its patch.
+    GitDiffReply git_diff = 15;
+    // A page of the history.
+    GitLogReply git_log = 16;
+    // One commit with its files.
+    GitShowCommitReply git_show_commit = 17;
+    // The files were staged or unstaged.
+    GitDone git_stage = 18;
+    // The changes were discarded.
+    GitDone git_discard = 19;
+    // The new commit.
+    GitCommitReply git_commit = 20;
+    // How the merge went.
+    GitMergeReply git_merge_ref = 21;
+    // The parts of a conflicted file.
+    GitConflictReply git_conflict = 22;
+    // The file was resolved.
+    GitDone git_resolve = 23;
+    // The commit that finished the merge.
+    GitCommitReply git_finish_merge = 24;
+    // The text that the harness wrote.
+    GenerateTextReply generate_text = 25;
+    // The terminal was opened.
+    TerminalOpened open_terminal = 26;
+    // The terminal was attached.
+    TerminalOpened attach_terminal = 27;
+    // The terminal was resized.
+    GitDone resize_terminal = 28;
+    // The terminal was closed.
+    GitDone close_terminal = 29;
+    // The action files of the checkout.
+    ListActionsReply list_actions = 30;
+    // The facts of a step's log, which precede its bytes.
+    FileInfo read_action_log = 31;
+    // The counts of the changes.
+    GitDiffStatReply git_diff_stat = 32;
+    // The head of the preview's response, which precedes its body.
+    HttpResponseHead http_exchange = 33;
+    // The facts of the codebase map.
+    MapStat stat_map = 34;
+    // The objects of the paths.
+    ResolvedObjects resolve_objects = 35;
+    // The facts of the file.
+    FileInfo stat_file = 36;
+    // The entry was created.
+    EntryDone create_entry = 37;
+    // The entry was moved.
+    EntryDone move_entry = 38;
+    // The entry was deleted.
+    EntryDone delete_entry = 39;
+    // The archived files.
+    ListArchiveReply list_archive = 40;
+    // The archived file was restored.
+    EntryDone restore_archived = 41;
+    // The owner's own settings of the harness.
+    OwnSettings read_own_settings = 42;
+  }
+}
+
+// CallError says why a call failed.
+message CallError {
+  // The fixed kind of the failure.
+  CallErrorKind kind = 1;
+  // A fixed sentence of at most 256 bytes.
+  string detail = 2;
+}
+
+// CallErrorKind is the fixed kind of a failed call.
+enum CallErrorKind {
+  CALL_ERROR_KIND_UNSPECIFIED = 0;
+  // The path or the object does not exist.
+  CALL_ERROR_KIND_NOT_FOUND = 1;
+  // The path leaves the checkout.
+  CALL_ERROR_KIND_OUTSIDE = 2;
+  // The checkout or the file is read-only.
+  CALL_ERROR_KIND_READ_ONLY = 3;
+  // The file changed since the page read it.
+  CALL_ERROR_KIND_CHANGED = 4;
+  // The file or the result is above its limit.
+  CALL_ERROR_KIND_TOO_LARGE = 5;
+  // The checkout has changes that the call cannot keep.
+  CALL_ERROR_KIND_DIRTY = 6;
+  // No merge is in progress.
+  CALL_ERROR_KIND_NO_MERGE = 7;
+  // Git failed.
+  CALL_ERROR_KIND_GIT_FAILED = 8;
+  // The machine does not support the call.
+  CALL_ERROR_KIND_UNSUPPORTED = 9;
+  // The machine has too many calls in progress.
+  CALL_ERROR_KIND_BUSY = 10;
+  // No more specific kind applies.
+  CALL_ERROR_KIND_OTHER = 11;
+  // The path already exists.
+  CALL_ERROR_KIND_EXISTS = 12;
+  // The folder changed since the page showed it.
+  CALL_ERROR_KIND_FOLDER_CHANGED = 13;
+}
+
+// CallBytes is a piece of a call's bytes.
+message CallBytes {
+  // The identifier of the call.
+  string call_id = 1;
+  // The offset of the first byte of the piece.
+  uint64 offset = 2;
+  // The bytes, 1 to 32,768 of them.
+  bytes data = 3;
+}
+
+// CallEnd ends a call.
+message CallEnd {
+  // The identifier of the call.
+  string call_id = 1;
+  // Why the call failed. Absent for a clean end.
+  CallError error = 2;
+  // The exit code of a process that the call ran. Absent without one.
+  optional int32 exit_code = 3;
+}
+
+// CallCredit lets the other side send more chunks of a call.
+message CallCredit {
+  // The identifier of the call.
+  string call_id = 1;
+  // The number of further chunks, 1 to 8.
+  uint32 chunks = 2;
+}
+
+// ListFolder lists one folder of the checkout.
+message ListFolder {
+  // The folder relative to the checkout's root. Empty for the root.
+  string path = 1;
+}
+
+// ListFolderReply holds the entries of a folder.
+message ListFolderReply {
+  // The entries, at most 2,000.
+  repeated FolderEntry entries = 1;
+  // True when the folder holds more entries than the reply.
+  bool truncated = 2;
+}
+
+// FolderEntry is one entry of a folder.
+message FolderEntry {
+  // The entry's name, at most 255 bytes.
+  string name = 1;
+  // What the entry is.
+  EntryKind kind = 2;
+  // The size of a file in bytes.
+  uint64 size = 3;
+  // The entry's state in Git.
+  GitMark mark = 4;
+}
+
+// EntryKind is what a folder entry is.
+enum EntryKind {
+  ENTRY_KIND_UNSPECIFIED = 0;
+  // A regular file.
+  ENTRY_KIND_FILE = 1;
+  // A folder.
+  ENTRY_KIND_FOLDER = 2;
+  // A symbolic link.
+  ENTRY_KIND_LINK = 3;
+  // Any other kind of entry.
+  ENTRY_KIND_OTHER = 4;
+}
+
+// GitMark is the state of an entry in Git.
+enum GitMark {
+  GIT_MARK_UNSPECIFIED = 0;
+  // Git knows the entry and it has no change.
+  GIT_MARK_CLEAN = 1;
+  // The entry changed.
+  GIT_MARK_MODIFIED = 2;
+  // The entry was added.
+  GIT_MARK_ADDED = 3;
+  // The entry was deleted.
+  GIT_MARK_DELETED = 4;
+  // The entry was renamed.
+  GIT_MARK_RENAMED = 5;
+  // Git does not track the entry.
+  GIT_MARK_UNTRACKED = 6;
+  // Git ignores the entry.
+  GIT_MARK_IGNORED = 7;
+  // The entry has a conflict.
+  GIT_MARK_CONFLICTED = 8;
+}
+
+// SearchFiles finds files of the checkout by name.
+message SearchFiles {
+  // The text to find, 1 to 256 bytes.
+  string query = 1;
+  // The most paths to return, 1 to 200.
+  uint32 limit = 2;
+}
+
+// SearchFilesReply holds the paths that match a search.
+message SearchFilesReply {
+  // The paths relative to the checkout's root.
+  repeated string paths = 1;
+  // True when more paths match than the reply holds.
+  bool truncated = 2;
+}
+
+// ReadFile reads a part of a file. The reply FileInfo comes first, then the bytes as CallBytes,
+// then CallEnd.
+message ReadFile {
+  // The file relative to the checkout's root.
+  string path = 1;
+  // The offset of the first byte to read.
+  uint64 offset = 2;
+  // The number of bytes to read, at most 1,048,576.
+  uint64 length = 3;
+  // A full hexadecimal object name, to read the file at a commit. Absent for the working tree.
+  optional string commit = 4;
+}
+
+// FileInfo holds the facts of a file.
+message FileInfo {
+  // The size of the whole file in bytes.
+  uint64 size = 1;
+  // The sniffed media type.
+  string media_type = 2;
+  // What kind of content the file holds.
+  FileKind kind = 3;
+  // The SHA-256 of the whole file, 32 bytes.
+  bytes sha256 = 4;
+  // True when the file cannot be written.
+  bool read_only = 5;
+  // The time the file last changed.
+  google.protobuf.Timestamp modified_at = 6;
+}
+
+// FileKind is the kind of content of a file.
+enum FileKind {
+  FILE_KIND_UNSPECIFIED = 0;
+  // Text that the page can show and edit.
+  FILE_KIND_TEXT = 1;
+  // A picture that the page can show.
+  FILE_KIND_IMAGE = 2;
+  // Any other content.
+  FILE_KIND_BINARY = 3;
+}
+
+// WriteFile writes a text file. The server sends the text as CallBytes and a CallEnd, and the
+// client replies after the last byte.
+message WriteFile {
+  // The file relative to the checkout's root.
+  string path = 1;
+  // The SHA-256 of the content that the page read, 32 bytes. Empty for a new file.
+  bytes base_sha256 = 2;
+  // The size of the new text, at most 1,048,576 bytes.
+  uint64 size = 3;
+}
+
+// WriteFileReply holds the facts of the written file.
+message WriteFileReply {
+  // The SHA-256 of the written content, 32 bytes.
+  bytes sha256 = 1;
+}
+
+// GitStatus reads the status of the checkout.
+message GitStatus {
+  // The ref that ahead and behind compare with. Absent for the branch's upstream.
+  optional string parent_ref = 1;
+}
+
+// GitStatusReply holds the status of the checkout.
+message GitStatusReply {
+  // The checked-out branch. Absent for a detached head.
+  optional string branch = 1;
+  // The commit of the head.
+  string head = 2;
+  // The commits that the branch has and the parent does not. Absent without a parent.
+  optional uint32 ahead = 3;
+  // The commits that the parent has and the branch does not. Absent without a parent.
+  optional uint32 behind = 4;
+  // The changed paths, at most 2,000, cut to fit the message.
+  repeated GitChange changes = 5;
+  // True when the checkout has more changes than the reply.
+  bool truncated = 6;
+  // The merge in progress. Absent without one.
+  optional GitMergeState merge = 7;
+}
+
+// GitChange is one changed path.
+message GitChange {
+  // The path relative to the checkout's root.
+  string path = 1;
+  // The path before a rename. Absent otherwise.
+  optional string old_path = 2;
+  // The status letter of the index, or a space.
+  string index = 3;
+  // The status letter of the working tree, or a space.
+  string worktree = 4;
+  // The lines added. Absent when unknown.
+  optional uint32 added = 5;
+  // The lines deleted. Absent when unknown.
+  optional uint32 deleted = 6;
+  // True when Git treats the file as binary.
+  bool binary = 7;
+}
+
+// GitMergeState is a merge in progress.
+message GitMergeState {
+  // The ref that is being merged.
+  string from_ref = 1;
+  // The conflicted paths, at most 500.
+  repeated string conflicted = 2;
+}
+
+// GitDiff reads the difference of one file. The reply comes first, then the patch as CallBytes,
+// at most 2 MiB, then CallEnd.
+message GitDiff {
+  // The file relative to the checkout's root.
+  string path = 1;
+  // Which difference to read.
+  DiffSide side = 2;
+  // The commit, for the side of a commit.
+  optional string commit = 3;
+  // The lines of context, 0 to 20.
+  uint32 context = 4;
+}
+
+// DiffSide is which difference of a file to read.
+enum DiffSide {
+  DIFF_SIDE_UNSPECIFIED = 0;
+  // The staged changes.
+  DIFF_SIDE_STAGED = 1;
+  // The changes that are not staged.
+  DIFF_SIDE_UNSTAGED = 2;
+  // The changes of a commit.
+  DIFF_SIDE_COMMIT = 3;
+}
+
+// GitDiffReply holds the facts of a difference.
+message GitDiffReply {
+  // The size of the patch in bytes.
+  uint64 size = 1;
+  // True when Git treats the file as binary.
+  bool binary = 2;
+  // True when the patch is above its limit and is not sent.
+  bool large = 3;
+}
+
+// GitLog reads a page of the history.
+message GitLog {
+  // The commit after which the page starts. Absent for the head.
+  optional string after = 1;
+  // The most commits to return, 1 to 30.
+  uint32 limit = 2;
+}
+
+// GitLogReply holds a page of the history.
+message GitLogReply {
+  // The commits, cut to fit the message.
+  repeated GitCommitInfo commits = 1;
+  // True when older commits follow.
+  bool more = 2;
+}
+
+// GitCommitInfo describes one commit.
+message GitCommitInfo {
+  // The commit's object name.
+  string hash = 1;
+  // The object names of its parents.
+  repeated string parents = 2;
+  // The author's name, at most 256 bytes.
+  string author_name = 3;
+  // The author's time.
+  google.protobuf.Timestamp author_time = 4;
+  // The first line of the message, at most 512 bytes.
+  string subject = 5;
+  // The refs that point at the commit, at most 8.
+  repeated string refs = 6;
+}
+
+// GitShowCommit reads one commit with its files.
+message GitShowCommit {
+  // The commit's object name.
+  string commit = 1;
+}
+
+// GitShowCommitReply holds one commit with its files.
+message GitShowCommitReply {
+  // The commit.
+  GitCommitInfo commit = 1;
+  // The rest of the message, at most 4 KiB.
+  string body = 2;
+  // The changed files, at most 300.
+  repeated GitChange files = 3;
+  // True when the commit changed more files than the reply.
+  bool truncated = 4;
+}
+
+// GitStage stages or unstages files.
+message GitStage {
+  // The paths, at most 500.
+  repeated string paths = 1;
+  // True for every changed path.
+  bool all = 2;
+  // True to unstage instead.
+  bool unstage = 3;
+}
+
+// GitDiscard discards the changes of files.
+message GitDiscard {
+  // The paths, at most 500.
+  repeated string paths = 1;
+  // True for every changed path.
+  bool all = 2;
+}
+
+// GitDone says that a call that returns nothing succeeded.
+message GitDone {}
+
+// GitIdentity is the name and address that Git records for a commit. Sprint B.
+message GitIdentity {
+  // The name, 1 to 256 bytes.
+  string name = 1;
+  // The address, 3 to 254 bytes.
+  string email = 2;
+}
+
+// GitCommit commits the staged changes.
+message GitCommit {
+  // The message, 1 to 4,096 bytes.
+  string message = 1;
+  // Commit only these paths, at most 100. Empty for every staged change.
+  repeated string only_paths = 2;
+  // The author and committer. Absent for the checkout's own setting. Sprint B.
+  optional GitIdentity identity = 3;
+}
+
+// GitCommitReply holds the new commit.
+message GitCommitReply {
+  // The commit's object name.
+  string commit = 1;
+}
+
+// GitMergeRef merges a ref into the checkout's branch.
+message GitMergeRef {
+  // The ref to merge.
+  string ref = 1;
+  // True to make a merge commit even when a fast forward is possible.
+  bool no_fast_forward = 2;
+  // The message of the merge commit, at most 4,096 bytes.
+  string message = 3;
+  // The author and committer. Absent for the checkout's own setting. Sprint B.
+  optional GitIdentity identity = 4;
+  // True to remove the credit lines of agents from the message. Sprint B.
+  bool remove_credits = 5;
+}
+
+// GitMergeReply says how a merge went.
+message GitMergeReply {
+  // How the merge went.
+  GitMergeOutcome outcome = 1;
+  // The new commit. Empty without one.
+  string commit = 2;
+  // The conflicted paths.
+  repeated string conflicted = 3;
+}
+
+// GitMergeOutcome is how a merge went.
+enum GitMergeOutcome {
+  GIT_MERGE_OUTCOME_UNSPECIFIED = 0;
+  // The ref was merged.
+  GIT_MERGE_OUTCOME_MERGED = 1;
+  // The branch already held the ref.
+  GIT_MERGE_OUTCOME_UP_TO_DATE = 2;
+  // The merge stopped with conflicts.
+  GIT_MERGE_OUTCOME_CONFLICTS = 3;
+}
+
+// GitConflict reads the parts of a conflicted file.
+message GitConflict {
+  // The file relative to the checkout's root.
+  string path = 1;
+}
+
+// GitConflictReply holds the parts of a conflicted file.
+message GitConflictReply {
+  // The parts in the order of the file.
+  repeated ConflictPart parts = 1;
+  // A fingerprint of the file, which a resolution sends back.
+  bytes fingerprint = 2;
+  // True when the file is above its limit and holds no parts.
+  bool too_large = 3;
+}
+
+// ConflictPart is a run of agreed lines or one conflict block.
+message ConflictPart {
+  // The part. Exactly one is present.
+  oneof part {
+    // Lines that both sides agree on.
+    ConflictLines agreed = 1;
+    // A block where the sides differ.
+    ConflictBlock block = 2;
+  }
+}
+
+// ConflictLines holds lines that both sides agree on.
+message ConflictLines {
+  // The lines.
+  repeated string lines = 1;
+}
+
+// ConflictBlock holds the lines of both sides and of their base.
+message ConflictBlock {
+  // The lines of the checkout's branch.
+  repeated string ours = 1;
+  // The lines of the common base.
+  repeated string base = 2;
+  // The lines of the merged ref.
+  repeated string theirs = 3;
+}
+
+// GitResolve resolves a conflicted file.
+message GitResolve {
+  // The file relative to the checkout's root.
+  string path = 1;
+  // The fingerprint that GitConflictReply gave.
+  bytes fingerprint = 2;
+  // One choice for each block.
+  repeated ConflictChoice choices = 3;
+  // True to mark the file as resolved as it is.
+  bool mark_only = 4;
+}
+
+// ConflictChoice is the choice for one conflict block.
+enum ConflictChoice {
+  CONFLICT_CHOICE_UNSPECIFIED = 0;
+  // Keep the lines of the checkout's branch.
+  CONFLICT_CHOICE_OURS = 1;
+  // Keep the lines of the merged ref.
+  CONFLICT_CHOICE_THEIRS = 2;
+  // Keep both, ours first.
+  CONFLICT_CHOICE_BOTH = 3;
+}
+
+// GitFinishMerge finishes or aborts a merge.
+message GitFinishMerge {
+  // True to abort the merge.
+  bool abort = 1;
+}
+
+// CreateEntry creates a file or a folder.
+message CreateEntry {
+  // The new path relative to the checkout's root.
+  string path = 1;
+  // A file or a folder.
+  EntryKind kind = 2;
+}
+
+// MoveEntry renames or moves a file or a folder.
+message MoveEntry {
+  // The path to move.
+  string from_path = 1;
+  // The new path.
+  string to_path = 2;
+}
+
+// DeleteEntry deletes a file or a folder.
+message DeleteEntry {
+  // The path to delete.
+  string path = 1;
+  // The number of entries that the page showed for a folder, or 0 for a file.
+  uint32 expected_entries = 2;
+}
+
+// EntryDone says that a change of an entry succeeded.
+message EntryDone {}
+
+// GenerateText writes a text with a harness, such as a commit message. Sprint B.
+message GenerateText {
+  // The harness slug.
+  string harness = 1;
+  // The model identifier.
+  string model_id = 2;
+  // The effort identifier. Absent for the model's default.
+  optional string effort_id = 3;
+  // The prompt, at most 57,344 bytes.
+  string prompt = 4;
+  // The sign-in of stage 2, part 6. Absent for the preferred sign-in.
+  optional string sign_in_id = 5;
+}
+
+// GenerateTextReply holds the text that the harness wrote.
+message GenerateTextReply {
+  // The text, at most 4 KiB.
+  string text = 1;
+}
+
+// OpenTerminal opens a terminal. The call stays open while the terminal lives. The client sends
+// output as CallBytes, whose offset is the terminal's output offset. The server sends input as
+// CallBytes. The shell's end is a CallEnd with its exit code. Sprint C.
+message OpenTerminal {
+  // The identifier of the terminal.
+  string terminal_id = 1;
+  // The absolute folder in which the shell starts.
+  string cwd = 2;
+  // The columns of the terminal.
+  uint32 cols = 3;
+  // The rows of the terminal.
+  uint32 rows = 4;
+}
+
+// AttachTerminal takes the place of a terminal's open call after a new service stream. Sprint C.
+message AttachTerminal {
+  // The identifier of the terminal.
+  string terminal_id = 1;
+  // The output offset from which the server needs output again.
+  uint64 offset = 2;
+}
+
+// TerminalOpened holds the output offsets of a terminal. Sprint C.
+message TerminalOpened {
+  // The oldest offset that the machine still holds.
+  uint64 oldest_offset = 1;
+  // The offset of the next byte of output.
+  uint64 next_offset = 2;
+}
+
+// ResizeTerminal resizes a terminal. Sprint C.
+message ResizeTerminal {
+  // The identifier of the terminal.
+  string terminal_id = 1;
+  // The columns of the terminal.
+  uint32 cols = 2;
+  // The rows of the terminal.
+  uint32 rows = 3;
+}
+
+// CloseTerminal closes a terminal. Sprint C.
+message CloseTerminal {
+  // The identifier of the terminal.
+  string terminal_id = 1;
+}
+
+// ListActions lists the action files of the checkout. Sprint F.
+message ListActions {}
+
+// ListActionsReply holds the action files of the checkout, cut to fit the message. Sprint F.
+message ListActionsReply {
+  // The action files.
+  repeated ActionFile actions = 1;
+}
+
+// ActionFile is one action file of the checkout. Sprint F.
+message ActionFile {
+  // The file relative to the checkout's root.
+  string path = 1;
+  // The action's name.
+  string name = 2;
+  // The lines of its triggers, at most 32.
+  repeated string trigger_lines = 3;
+  // Its jobs.
+  repeated ActionJob jobs = 4;
+  // The parts of the file that the machine cannot run.
+  repeated string unsupported = 5;
+}
+
+// ActionJob is one job of an action file. Sprint F.
+message ActionJob {
+  // The job's identifier.
+  string id = 1;
+  // The job's name.
+  string name = 2;
+  // The jobs that it waits for.
+  repeated string needs = 3;
+  // Its steps.
+  repeated ActionStep steps = 4;
+}
+
+// ActionStep is one step of a job. Sprint F.
+message ActionStep {
+  // The step's name.
+  string name = 1;
+  // The command it runs, at most 2 KiB. Absent for a step that uses an action.
+  optional string run = 2;
+  // The action it uses. Absent for a step that runs a command.
+  optional string uses = 3;
+  // True when the machine can run the step.
+  bool supported = 4;
+}
+
+// ReadActionLog reads the log of one step of an action run. The reply FileInfo precedes the bytes.
+// Sprint F.
+message ReadActionLog {
+  // The identifier of the run.
+  string run_id = 1;
+  // The index of the job.
+  uint32 job = 2;
+  // The index of the step.
+  uint32 step = 3;
+  // The offset of the first byte to read.
+  uint64 offset = 4;
+  // The number of bytes to read, at most 262,144.
+  uint64 length = 5;
+}
+
+// GitDiffStat counts the changes between two refs. Sprint F.
+message GitDiffStat {
+  // The base ref.
+  string base_ref = 1;
+  // The head ref.
+  string head_ref = 2;
+}
+
+// GitDiffStatReply holds the counts of the changes between two refs. Sprint F.
+message GitDiffStatReply {
+  // The changed files.
+  uint32 files = 1;
+  // The added lines.
+  uint64 added = 2;
+  // The deleted lines.
+  uint64 deleted = 3;
+}
+
+// HttpExchange passes one request to a running preview. The request body follows as CallBytes.
+// Sprint G.
+message HttpExchange {
+  // The identifier of the preview.
+  string preview_id = 1;
+  // The request method.
+  string method = 2;
+  // The request target, at most 8 KiB.
+  string target = 3;
+  // The request headers, at most 100 of at most 8 KiB each.
+  repeated HttpHeader headers = 4;
+}
+
+// HttpResponseHead is the head of a preview's response. The body follows as CallBytes. Sprint G.
+message HttpResponseHead {
+  // The status code.
+  uint32 status = 1;
+  // The response headers.
+  repeated HttpHeader headers = 2;
+}
+
+// HttpHeader is one header of a request or a response. Sprint G.
+message HttpHeader {
+  // The header's name.
+  string name = 1;
+  // The header's value.
+  string value = 2;
+}
+
+// StatMap reads the facts of the codebase map. Sprint G.
+message StatMap {}
+
+// MapStat holds the facts of the codebase map. Sprint G.
+message MapStat {
+  // True when the map's page exists.
+  bool exists = 1;
+  // The size of the page in bytes.
+  uint64 size = 2;
+  // The time the page last changed.
+  google.protobuf.Timestamp modified_at = 3;
+  // The counts that the map records. Absent when it records none.
+  optional MapCounts counts = 4;
+}
+
+// MapCounts holds the counts that the codebase map records. Sprint G.
+message MapCounts {
+  // The time the map was made.
+  google.protobuf.Timestamp generated_at = 1;
+  // The files of the map.
+  optional uint32 files = 2;
+  // The lines of the map.
+  optional uint32 lines = 3;
+  // The parts of the map.
+  optional uint32 parts = 4;
+  // The links of the map.
+  optional uint32 links = 5;
+}
+
+// ResolveObjects resolves paths at a commit to their objects. Sprint H.
+message ResolveObjects {
+  // The commit.
+  string commit = 1;
+  // The paths, at most 600.
+  repeated string paths = 2;
+}
+
+// ResolvedObjects holds the objects of the paths in the same order, empty for a missing path.
+// Sprint H.
+message ResolvedObjects {
+  // The object names.
+  repeated string objects = 1;
+}
+
+// StatFile reads the facts of one file. Its reply is FileInfo. Sprint H.
+message StatFile {
+  // The file relative to the checkout's root.
+  string path = 1;
+}
+
+// ListArchive lists the archived files of the repository that checkout_path names. Sprint J.
+message ListArchive {}
+
+// ListArchiveReply holds the archived files of a repository. Sprint J.
+message ListArchiveReply {
+  // The archived files, at most 2,000.
+  repeated ArchivedFile files = 1;
+}
+
+// ArchivedFile is one archived file of a repository. Sprint J.
+message ArchivedFile {
+  // The path relative to the repository's root.
+  string path = 1;
+  // The size in bytes.
+  uint64 size = 2;
+  // The time the file was archived.
+  google.protobuf.Timestamp changed_at = 3;
+}
+
+// RestoreArchived restores an archived file of the repository that checkout_path names. Its reply
+// is EntryDone. Sprint J.
+message RestoreArchived {
+  // The path relative to the repository's root.
+  string path = 1;
+}
+
+// ReadOwnSettings reads the owner's own settings of a harness on the machine. Stage 2, part 10.
+message ReadOwnSettings {
+  // The harness slug.
+  string harness = 1;
+}
+
+// OwnSettings holds the owner's own settings of a harness. Stage 2, part 10.
+message OwnSettings {
+  // True when the machine found a settings file.
+  bool found = 1;
+  // The document, at most 65,536 bytes.
+  bytes document = 2;
+  // The file's name under the owner's harness folder.
+  string source = 3;
+}

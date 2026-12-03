@@ -189,8 +189,8 @@ The keeper protocol stays at version 1, because its changes are added fields and
 | `lgtm/link/v1/agents.proto`, new `Compact` | `string agent_id = 1`; `string start_id = 2`; `uint64 turn = 3`, the item number of the note that began the turn. Expires after 2 minutes. Done as for `Prompt`. Unsupported when the harness has no compaction command. |
 | `lgtm/link/v1/agents.proto`, new `ContextObserved` | `string agent_id = 1`; `string start_id = 2`; `string run_id = 3`; `uint64 used_tokens = 4`; `uint64 window_tokens = 5`. Must match the agent, start and producing run. |
 | `OutputNoteKind` | `OUTPUT_NOTE_KIND_COMPACTED = 3`; `OUTPUT_NOTE_KIND_COMPACTION_FAILED = 4`. |
-| `lgtm/link/v1/commands.proto`, `Command.action` | `SetChoices set_choices = 45`; `Compact compact = 46`. |
-| `lgtm/link/v1/events.proto`, `Event.report` | `ContextObserved context_observed = 46`. The comment's open range moves to 47. |
+| `lgtm/link/v1/commands.proto`, `Command.action` | `SetChoices set_choices = 48`; `Compact compact = 49`. On 2026-12-02 the contract moved them from 45 and 46, because part 6 took 45 to 47. |
+| `lgtm/link/v1/events.proto`, `Event.report` | `ContextObserved context_observed = 49`. On 2026-12-02 the contract moved it from 46, because part 6 took 46 to 48. After stage 2 the comment's open range starts at 60. |
 | `lgtm/link/v1/link.proto`, `LinkService` | `rpc ReadAttachment(ReadAttachmentRequest) returns (ReadAttachmentResponse)`, a call beside the stream. |
 | `ReadAttachmentRequest` | `string agent_id = 1`; `string start_id = 2`; `string attachment_id = 3`; `uint64 offset = 4`. |
 | `ReadAttachmentResponse` | `bytes data = 1`, at most 1,048,576 bytes; `uint64 size = 2`, the whole size. An offset at the size returns empty data. An offset past it gets `out_of_range`. |
@@ -209,11 +209,11 @@ The keeper protocol stays at version 1, because its changes are added fields and
 | `lgtm/v1/agents.proto`, `AgentService` | `rpc SetAgentChoices(SetAgentChoicesRequest) returns (SetAgentChoicesResponse)` and `rpc CompactAgent(CompactAgentRequest) returns (CompactAgentResponse)`. Both require `Lgtm-Request-Key` and follow the service's rules of receipts. |
 | `SetAgentChoicesRequest` | `string agent_id = 1`; `string model_id = 2`; `optional string effort_id = 3`; `optional string sign_in_id = 4`, a sign-in of part 6 of the agent's harness. `SetAgentChoicesResponse` is empty. |
 | `CompactAgentRequest` | `string agent_id = 1`. `CompactAgentResponse` has `uint64 turn = 1`. |
-| `Agent` | `optional string requested_model_id = 27`; `optional string requested_effort_id = 28`; `ContextUse context = 29`, absent without a reading. |
+| `Agent` | `optional string requested_model_id = 28`; `optional string requested_effort_id = 29`; `ContextUse context = 30`, absent without a reading. On 2026-12-02 the contract moved them from 27 to 29, because part 6 took 27 for `sign_in_id`. |
 | New `ContextUse` | `uint64 used_tokens = 1`; `uint64 window_tokens = 2`; `google.protobuf.Timestamp observed_at = 3`. |
 | `SendMessageRequest` | `repeated string attachment_ids = 4`, at most 10. With attachments, `text` may be blank. |
 | `ThreadItem` | `repeated Attachment attachments = 15`, for a user item of the owner. |
-| `ThreadNoteKind` | `THREAD_NOTE_KIND_CHOICES_CHANGED = 23`, with the labels as subject; `THREAD_NOTE_KIND_CHOICES_NOT_CHANGED = 24`; `THREAD_NOTE_KIND_COMPACTION_REQUESTED = 25`; `THREAD_NOTE_KIND_COMPACTED = 26`; `THREAD_NOTE_KIND_COMPACTION_FAILED = 27`. |
+| `ThreadNoteKind` | `THREAD_NOTE_KIND_CHOICES_CHANGED = 24`, with the labels as subject; `THREAD_NOTE_KIND_CHOICES_NOT_CHANGED = 25`; `THREAD_NOTE_KIND_COMPACTION_REQUESTED = 26`; `THREAD_NOTE_KIND_COMPACTED = 27`; `THREAD_NOTE_KIND_COMPACTION_FAILED = 28`. On 2026-12-02 the contract moved them from 23 to 27, because part 6 took 23 for `THREAD_NOTE_KIND_SIGN_IN_RENEWED`. |
 | New file `lgtm/v1/attachments.proto`, `AttachmentService` | `rpc CreateAttachment(CreateAttachmentRequest) returns (CreateAttachmentResponse)`, which requires `Lgtm-Request-Key`; `rpc PutAttachmentPart(PutAttachmentPartRequest) returns (PutAttachmentPartResponse)`, which takes no key because a part is idempotent by its offset; `rpc ReadAttachmentPart(ReadAttachmentPartRequest) returns (ReadAttachmentPartResponse)`, which only reads. Every call requires an owner session. |
 | `CreateAttachmentRequest` | `string agent_id = 1`; `string name = 2`; `uint64 size = 3`, from 1 through 33,554,432; `string declared_media_type = 4`, kept for nothing but a diagnostic; `optional uint64 resized_from_bytes = 5`, the size of the original when the page resized a photo. |
 | `CreateAttachmentResponse` | `string attachment_id = 1`; `uint32 part_size = 2`, which is 1,048,576. |
@@ -221,7 +221,7 @@ The keeper protocol stays at version 1, because its changes are added fields and
 | `PutAttachmentPartResponse` | `uint64 received = 1`; `Attachment attachment = 2`, present once every byte has arrived. |
 | `ReadAttachmentPartRequest` | `string attachment_id = 1`; `uint64 offset = 2`. |
 | `ReadAttachmentPartResponse` | `bytes data = 1`, at most 1,048,576 bytes; `uint64 size = 2`; `string media_type = 3`. |
-| `Attachment` | `string id = 1`; `string name = 2`; `uint64 size = 3`; `string media_type = 4`, the sniffed type; `AttachmentKind kind = 5`; `optional uint64 resized_from_bytes = 6`. |
+| `Attachment` | It is declared in `lgtm/v1/agents.proto` beside `ThreadItem`, with `AttachmentKind`, so that `agents.proto` keeps its two imports. `string id = 1`; `string name = 2`; `uint64 size = 3`; `string media_type = 4`, the sniffed type; `AttachmentKind kind = 5`; `optional uint64 resized_from_bytes = 6`. |
 | `AttachmentKind` | `ATTACHMENT_KIND_UNSPECIFIED = 0`, `ATTACHMENT_KIND_IMAGE = 1`, `ATTACHMENT_KIND_FILE = 2`. |
 
 The sentences of the new refusals are these.

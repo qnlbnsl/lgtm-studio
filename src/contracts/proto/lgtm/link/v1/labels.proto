@@ -1,0 +1,37 @@
+// The labels of files of a repository. Stage 2, part 9, sprint J.
+//
+// The owner labels a file or a folder as personal or scratch. The server sends the labels of a repository to
+// the machine that holds its main checkout, and the machine keeps them out of Git.
+syntax = "proto3";
+
+package lgtm.link.v1;
+
+option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1;linkv1";
+
+// FileLabels sends every label of a repository. Done means the client stored the revision and
+// wrote info/exclude.
+message FileLabels {
+  // The folder of the repository's main checkout.
+  string folder_id = 1;
+  // The revision of the labels, which grows with each change.
+  uint64 revision = 2;
+  // The labelled paths, at most 2,000.
+  repeated LabeledPath paths = 3;
+}
+
+// LabeledPath is one labelled path.
+message LabeledPath {
+  // The path relative to the repository's root.
+  string path = 1;
+  // The path's label.
+  FileLabel label = 2;
+}
+
+// FileLabel is the label of a file.
+enum FileLabel {
+  FILE_LABEL_UNSPECIFIED = 0;
+  // A personal file, hidden from agents until the owner allows a read of a copy.
+  FILE_LABEL_PERSONAL = 1;
+  // A scratch file, kept out of Git, archived after 7 days and deleted after 30.
+  FILE_LABEL_SCRATCH = 2;
+}

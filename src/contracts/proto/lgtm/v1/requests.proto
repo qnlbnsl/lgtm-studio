@@ -410,4 +410,6 @@ enum RequestAction {
   REQUEST_ACTION_MODE = 6;
   // Widening the harness's own sandbox.
   REQUEST_ACTION_SANDBOX = 7;
+  // Reading a copy of a file that the owner labelled personal. Stage 2, part 9.
+  REQUEST_ACTION_PERSONAL_FILE = 8;
 }

@@ -809,6 +809,13 @@ export declare type Task = Message<"lgtm.v1.Task"> & {
    * @generated from field: optional uint32 round = 34;
    */
   round?: number | undefined;
+
+  /**
+   * The test run that let the task complete. Absent otherwise. Stage 2, part 11.
+   *
+   * @generated from field: optional string test_run_id = 35;
+   */
+  testRunId?: string | undefined;
 };
 
 /**
@@ -1807,8 +1814,9 @@ export declare type GetWorkflowResponse = Message<"lgtm.v1.GetWorkflowResponse">
   source: WorkflowSource;
 
   /**
-   * The name of the file it came from, relative to the server's folder of workflow files. Empty
-   * for the shipped workflow.
+   * The label of the scope that the workflow came from, such as the service's override or a
+   * repository's. From stage 2, part 9, WORKFLOW_SOURCE_SERVER means the service's override.
+   * Empty for the shipped workflow.
    *
    * @generated from field: string file = 3;
    */

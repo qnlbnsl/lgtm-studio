@@ -75,9 +75,14 @@ syntax = "proto3";
 package lgtm.link.v1;
 
 import "google/protobuf/timestamp.proto";
+import "lgtm/link/v1/actions.proto";
 import "lgtm/link/v1/agents.proto";
 import "lgtm/link/v1/folders.proto";
+import "lgtm/link/v1/labels.proto";
+import "lgtm/link/v1/previews.proto";
 import "lgtm/link/v1/requests.proto";
+import "lgtm/link/v1/signins.proto";
+import "lgtm/link/v1/tests.proto";
 
 option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1;linkv1";
 
@@ -124,9 +129,37 @@ message Command {
     MergeBranch merge_branch = 43;
     // Read the latest commits of a branch. Stage 1.
     ReadBranchLog read_branch_log = 44;
+    // Start a sign-in attempt of a harness. Stage 2, part 6.
+    BeginSignIn begin_sign_in = 45;
+    // End a waiting sign-in attempt. Stage 2, part 6.
+    CancelSignIn cancel_sign_in = 46;
+    // Send the owner's keys to the sign-in program of an attempt. Stage 2, part 6.
+    SignInInput sign_in_input = 47;
+    // Change the model and the effort of a living session. Stage 2, part 8.
+    SetChoices set_choices = 48;
+    // Compact the conversation of an idle agent. Stage 2, part 8.
+    Compact compact = 49;
+    // Start one action file of a checkout. Stage 2, part 9.
+    RunAction run_action = 50;
+    // Stop an action run. Stage 2, part 9.
+    CancelActionRun cancel_action_run = 51;
+    // Start a preview. Stage 2, part 9.
+    RunPreview run_preview = 52;
+    // Stop a preview. Stage 2, part 9.
+    StopPreviewCommand stop_preview = 53;
+    // Send every label of a repository's files. Stage 2, part 9.
+    FileLabels file_labels = 54;
+    // List the items of a test suite. Stage 2, part 11.
+    ListTests list_tests = 55;
+    // Run one part of a test suite. Stage 2, part 11.
+    RunTestPart run_test_part = 56;
+    // Stop a test job. Stage 2, part 11.
+    StopTestJob stop_test_job = 57;
+    // Pack the source of a checkout for a test run. Stage 2, part 11.
+    PackTestSource pack_test_source = 58;
 
     // Leave 14–15, 22–23 and 25–39 unassigned. Revision 4 used 24 for steering. Stage 1 used 40
-    // to 44. Leave 45 onward open.
+    // to 44. Stage 2 used 45 to 58. Leave 59 onward open.
   }
 }
 
@@ -212,6 +245,15 @@ message MachineState {
   string name = 2;
   // 1 for the first standing of a machine id. It grows with each change, and it never wraps.
   uint64 revision = 3;
+  // The limit of agents that the owner set, 1 to 64. Absent when the owner set none, and then the
+  // machine's own limit applies. Stage 2, part 9.
+  optional uint32 agent_limit = 4;
+  // True when the machine runs agents. Stage 2, part 11.
+  bool runs_agents = 5;
+  // True when the machine runs tests. Stage 2, part 11.
+  bool runs_tests = 6;
+  // The number of test jobs at a time. 0 means the number of processors. Stage 2, part 11.
+  uint32 test_slots = 7;
 }
 
 // Approval is whether the owner let the machine work.

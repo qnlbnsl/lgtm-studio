@@ -162,6 +162,14 @@ export declare type AccountUsage = Message<"lgtm.v1.AccountUsage"> & {
    * @generated from field: string id = 8;
    */
   id: string;
+
+  /**
+   * The sign-in of part 6 whose account the row shows. The website labels such a row with the
+   * sign-in's name. Absent for a harness without sign-ins of the server. Stage 2, part 6.
+   *
+   * @generated from field: optional string sign_in_id = 9;
+   */
+  signInId?: string | undefined;
 };
 
 /**

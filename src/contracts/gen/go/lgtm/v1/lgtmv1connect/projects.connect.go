@@ -80,6 +80,15 @@ const (
 	// ProjectServiceUpdateRepositoryProcedure is the fully-qualified name of the ProjectService's
 	// UpdateRepository RPC.
 	ProjectServiceUpdateRepositoryProcedure = "/lgtm.v1.ProjectService/UpdateRepository"
+	// ProjectServiceRestoreProjectProcedure is the fully-qualified name of the ProjectService's
+	// RestoreProject RPC.
+	ProjectServiceRestoreProjectProcedure = "/lgtm.v1.ProjectService/RestoreProject"
+	// ProjectServiceDeleteProjectProcedure is the fully-qualified name of the ProjectService's
+	// DeleteProject RPC.
+	ProjectServiceDeleteProjectProcedure = "/lgtm.v1.ProjectService/DeleteProject"
+	// ProjectServiceSetProjectSettingsProcedure is the fully-qualified name of the ProjectService's
+	// SetProjectSettings RPC.
+	ProjectServiceSetProjectSettingsProcedure = "/lgtm.v1.ProjectService/SetProjectSettings"
 )
 
 // ProjectServiceClient is a client for the lgtm.v1.ProjectService service.
@@ -179,6 +188,9 @@ type ProjectServiceClient interface {
 	// An explicit model or effort must be in the current usable harness description for
 	// that machine and the chosen or default model, as applicable.
 	// From stage 1, an omitted permission uses the lead level of the permission settings.
+	// From stage 2, a sign-in of another harness, a sign-in that is turned off, or one not usable on
+	// the machine returns `failed_precondition`, and so does a machine whose isolation is absent or
+	// not "Works".
 	//
 	// From stage 1, a work project no longer reserves the folder. The server chooses its branch,
 	// lgtm/<words>-<six characters>, and the lead starts in a new worktree on that branch, made from
@@ -234,6 +246,13 @@ type ProjectServiceClient interface {
 	// from the next merge request on. The server does not ask a machine whether the branch exists.
 	// An invalid branch name returns `invalid_argument`, and an unknown repository `not_found`.
 	UpdateRepository(context.Context, *connect.Request[v1.UpdateRepositoryRequest]) (*connect.Response[v1.UpdateRepositoryResponse], error)
+	// RestoreProject requires Lgtm-Request-Key. It restores an archived project. Stage 2, part 9.
+	RestoreProject(context.Context, *connect.Request[v1.RestoreProjectRequest]) (*connect.Response[v1.RestoreProjectResponse], error)
+	// DeleteProject requires Lgtm-Request-Key. It deletes an archived project. Stage 2, part 9.
+	DeleteProject(context.Context, *connect.Request[v1.DeleteProjectRequest]) (*connect.Response[v1.DeleteProjectResponse], error)
+	// SetProjectSettings requires Lgtm-Request-Key. It replaces the settings of a project.
+	// Stage 2, part 9.
+	SetProjectSettings(context.Context, *connect.Request[v1.SetProjectSettingsRequest]) (*connect.Response[v1.SetProjectSettingsResponse], error)
 }
 
 // NewProjectServiceClient constructs a client for the lgtm.v1.ProjectService service. By default,
@@ -337,26 +356,47 @@ func NewProjectServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 			connect.WithSchema(projectServiceMethods.ByName("UpdateRepository")),
 			connect.WithClientOptions(opts...),
 		),
+		restoreProject: connect.NewClient[v1.RestoreProjectRequest, v1.RestoreProjectResponse](
+			httpClient,
+			baseURL+ProjectServiceRestoreProjectProcedure,
+			connect.WithSchema(projectServiceMethods.ByName("RestoreProject")),
+			connect.WithClientOptions(opts...),
+		),
+		deleteProject: connect.NewClient[v1.DeleteProjectRequest, v1.DeleteProjectResponse](
+			httpClient,
+			baseURL+ProjectServiceDeleteProjectProcedure,
+			connect.WithSchema(projectServiceMethods.ByName("DeleteProject")),
+			connect.WithClientOptions(opts...),
+		),
+		setProjectSettings: connect.NewClient[v1.SetProjectSettingsRequest, v1.SetProjectSettingsResponse](
+			httpClient,
+			baseURL+ProjectServiceSetProjectSettingsProcedure,
+			connect.WithSchema(projectServiceMethods.ByName("SetProjectSettings")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
 // projectServiceClient implements ProjectServiceClient.
 type projectServiceClient struct {
-	watchRepositories *connect.Client[v1.WatchRepositoriesRequest, v1.WatchRepositoriesResponse]
-	inspectFolder     *connect.Client[v1.InspectFolderRequest, v1.InspectFolderResponse]
-	addRepository     *connect.Client[v1.AddRepositoryRequest, v1.AddRepositoryResponse]
-	watchProjects     *connect.Client[v1.WatchProjectsRequest, v1.WatchProjectsResponse]
-	createRepository  *connect.Client[v1.CreateRepositoryRequest, v1.CreateRepositoryResponse]
-	createProject     *connect.Client[v1.CreateProjectRequest, v1.CreateProjectResponse]
-	trackRepository   *connect.Client[v1.TrackRepositoryRequest, v1.TrackRepositoryResponse]
-	untrackRepository *connect.Client[v1.UntrackRepositoryRequest, v1.UntrackRepositoryResponse]
-	setUpRepository   *connect.Client[v1.SetUpRepositoryRequest, v1.SetUpRepositoryResponse]
-	updateProject     *connect.Client[v1.UpdateProjectRequest, v1.UpdateProjectResponse]
-	archiveProject    *connect.Client[v1.ArchiveProjectRequest, v1.ArchiveProjectResponse]
-	approveMerge      *connect.Client[v1.ApproveMergeRequest, v1.ApproveMergeResponse]
-	declineMerge      *connect.Client[v1.DeclineMergeRequest, v1.DeclineMergeResponse]
-	readBaseBranch    *connect.Client[v1.ReadBaseBranchRequest, v1.ReadBaseBranchResponse]
-	updateRepository  *connect.Client[v1.UpdateRepositoryRequest, v1.UpdateRepositoryResponse]
+	watchRepositories  *connect.Client[v1.WatchRepositoriesRequest, v1.WatchRepositoriesResponse]
+	inspectFolder      *connect.Client[v1.InspectFolderRequest, v1.InspectFolderResponse]
+	addRepository      *connect.Client[v1.AddRepositoryRequest, v1.AddRepositoryResponse]
+	watchProjects      *connect.Client[v1.WatchProjectsRequest, v1.WatchProjectsResponse]
+	createRepository   *connect.Client[v1.CreateRepositoryRequest, v1.CreateRepositoryResponse]
+	createProject      *connect.Client[v1.CreateProjectRequest, v1.CreateProjectResponse]
+	trackRepository    *connect.Client[v1.TrackRepositoryRequest, v1.TrackRepositoryResponse]
+	untrackRepository  *connect.Client[v1.UntrackRepositoryRequest, v1.UntrackRepositoryResponse]
+	setUpRepository    *connect.Client[v1.SetUpRepositoryRequest, v1.SetUpRepositoryResponse]
+	updateProject      *connect.Client[v1.UpdateProjectRequest, v1.UpdateProjectResponse]
+	archiveProject     *connect.Client[v1.ArchiveProjectRequest, v1.ArchiveProjectResponse]
+	approveMerge       *connect.Client[v1.ApproveMergeRequest, v1.ApproveMergeResponse]
+	declineMerge       *connect.Client[v1.DeclineMergeRequest, v1.DeclineMergeResponse]
+	readBaseBranch     *connect.Client[v1.ReadBaseBranchRequest, v1.ReadBaseBranchResponse]
+	updateRepository   *connect.Client[v1.UpdateRepositoryRequest, v1.UpdateRepositoryResponse]
+	restoreProject     *connect.Client[v1.RestoreProjectRequest, v1.RestoreProjectResponse]
+	deleteProject      *connect.Client[v1.DeleteProjectRequest, v1.DeleteProjectResponse]
+	setProjectSettings *connect.Client[v1.SetProjectSettingsRequest, v1.SetProjectSettingsResponse]
 }
 
 // WatchRepositories calls lgtm.v1.ProjectService.WatchRepositories.
@@ -432,6 +472,21 @@ func (c *projectServiceClient) ReadBaseBranch(ctx context.Context, req *connect.
 // UpdateRepository calls lgtm.v1.ProjectService.UpdateRepository.
 func (c *projectServiceClient) UpdateRepository(ctx context.Context, req *connect.Request[v1.UpdateRepositoryRequest]) (*connect.Response[v1.UpdateRepositoryResponse], error) {
 	return c.updateRepository.CallUnary(ctx, req)
+}
+
+// RestoreProject calls lgtm.v1.ProjectService.RestoreProject.
+func (c *projectServiceClient) RestoreProject(ctx context.Context, req *connect.Request[v1.RestoreProjectRequest]) (*connect.Response[v1.RestoreProjectResponse], error) {
+	return c.restoreProject.CallUnary(ctx, req)
+}
+
+// DeleteProject calls lgtm.v1.ProjectService.DeleteProject.
+func (c *projectServiceClient) DeleteProject(ctx context.Context, req *connect.Request[v1.DeleteProjectRequest]) (*connect.Response[v1.DeleteProjectResponse], error) {
+	return c.deleteProject.CallUnary(ctx, req)
+}
+
+// SetProjectSettings calls lgtm.v1.ProjectService.SetProjectSettings.
+func (c *projectServiceClient) SetProjectSettings(ctx context.Context, req *connect.Request[v1.SetProjectSettingsRequest]) (*connect.Response[v1.SetProjectSettingsResponse], error) {
+	return c.setProjectSettings.CallUnary(ctx, req)
 }
 
 // ProjectServiceHandler is an implementation of the lgtm.v1.ProjectService service.
@@ -531,6 +586,9 @@ type ProjectServiceHandler interface {
 	// An explicit model or effort must be in the current usable harness description for
 	// that machine and the chosen or default model, as applicable.
 	// From stage 1, an omitted permission uses the lead level of the permission settings.
+	// From stage 2, a sign-in of another harness, a sign-in that is turned off, or one not usable on
+	// the machine returns `failed_precondition`, and so does a machine whose isolation is absent or
+	// not "Works".
 	//
 	// From stage 1, a work project no longer reserves the folder. The server chooses its branch,
 	// lgtm/<words>-<six characters>, and the lead starts in a new worktree on that branch, made from
@@ -586,6 +644,13 @@ type ProjectServiceHandler interface {
 	// from the next merge request on. The server does not ask a machine whether the branch exists.
 	// An invalid branch name returns `invalid_argument`, and an unknown repository `not_found`.
 	UpdateRepository(context.Context, *connect.Request[v1.UpdateRepositoryRequest]) (*connect.Response[v1.UpdateRepositoryResponse], error)
+	// RestoreProject requires Lgtm-Request-Key. It restores an archived project. Stage 2, part 9.
+	RestoreProject(context.Context, *connect.Request[v1.RestoreProjectRequest]) (*connect.Response[v1.RestoreProjectResponse], error)
+	// DeleteProject requires Lgtm-Request-Key. It deletes an archived project. Stage 2, part 9.
+	DeleteProject(context.Context, *connect.Request[v1.DeleteProjectRequest]) (*connect.Response[v1.DeleteProjectResponse], error)
+	// SetProjectSettings requires Lgtm-Request-Key. It replaces the settings of a project.
+	// Stage 2, part 9.
+	SetProjectSettings(context.Context, *connect.Request[v1.SetProjectSettingsRequest]) (*connect.Response[v1.SetProjectSettingsResponse], error)
 }
 
 // NewProjectServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -685,6 +750,24 @@ func NewProjectServiceHandler(svc ProjectServiceHandler, opts ...connect.Handler
 		connect.WithSchema(projectServiceMethods.ByName("UpdateRepository")),
 		connect.WithHandlerOptions(opts...),
 	)
+	projectServiceRestoreProjectHandler := connect.NewUnaryHandler(
+		ProjectServiceRestoreProjectProcedure,
+		svc.RestoreProject,
+		connect.WithSchema(projectServiceMethods.ByName("RestoreProject")),
+		connect.WithHandlerOptions(opts...),
+	)
+	projectServiceDeleteProjectHandler := connect.NewUnaryHandler(
+		ProjectServiceDeleteProjectProcedure,
+		svc.DeleteProject,
+		connect.WithSchema(projectServiceMethods.ByName("DeleteProject")),
+		connect.WithHandlerOptions(opts...),
+	)
+	projectServiceSetProjectSettingsHandler := connect.NewUnaryHandler(
+		ProjectServiceSetProjectSettingsProcedure,
+		svc.SetProjectSettings,
+		connect.WithSchema(projectServiceMethods.ByName("SetProjectSettings")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/lgtm.v1.ProjectService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case ProjectServiceWatchRepositoriesProcedure:
@@ -717,6 +800,12 @@ func NewProjectServiceHandler(svc ProjectServiceHandler, opts ...connect.Handler
 			projectServiceReadBaseBranchHandler.ServeHTTP(w, r)
 		case ProjectServiceUpdateRepositoryProcedure:
 			projectServiceUpdateRepositoryHandler.ServeHTTP(w, r)
+		case ProjectServiceRestoreProjectProcedure:
+			projectServiceRestoreProjectHandler.ServeHTTP(w, r)
+		case ProjectServiceDeleteProjectProcedure:
+			projectServiceDeleteProjectHandler.ServeHTTP(w, r)
+		case ProjectServiceSetProjectSettingsProcedure:
+			projectServiceSetProjectSettingsHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -784,4 +873,16 @@ func (UnimplementedProjectServiceHandler) ReadBaseBranch(context.Context, *conne
 
 func (UnimplementedProjectServiceHandler) UpdateRepository(context.Context, *connect.Request[v1.UpdateRepositoryRequest]) (*connect.Response[v1.UpdateRepositoryResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.ProjectService.UpdateRepository is not implemented"))
+}
+
+func (UnimplementedProjectServiceHandler) RestoreProject(context.Context, *connect.Request[v1.RestoreProjectRequest]) (*connect.Response[v1.RestoreProjectResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.ProjectService.RestoreProject is not implemented"))
+}
+
+func (UnimplementedProjectServiceHandler) DeleteProject(context.Context, *connect.Request[v1.DeleteProjectRequest]) (*connect.Response[v1.DeleteProjectResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.ProjectService.DeleteProject is not implemented"))
+}
+
+func (UnimplementedProjectServiceHandler) SetProjectSettings(context.Context, *connect.Request[v1.SetProjectSettingsRequest]) (*connect.Response[v1.SetProjectSettingsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.ProjectService.SetProjectSettings is not implemented"))
 }

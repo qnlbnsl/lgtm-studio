@@ -64,6 +64,12 @@ const (
 	// AgentServiceSetAgentLevelProcedure is the fully-qualified name of the AgentService's
 	// SetAgentLevel RPC.
 	AgentServiceSetAgentLevelProcedure = "/lgtm.v1.AgentService/SetAgentLevel"
+	// AgentServiceSetAgentChoicesProcedure is the fully-qualified name of the AgentService's
+	// SetAgentChoices RPC.
+	AgentServiceSetAgentChoicesProcedure = "/lgtm.v1.AgentService/SetAgentChoices"
+	// AgentServiceCompactAgentProcedure is the fully-qualified name of the AgentService's CompactAgent
+	// RPC.
+	AgentServiceCompactAgentProcedure = "/lgtm.v1.AgentService/CompactAgent"
 )
 
 // AgentServiceClient is a client for the lgtm.v1.AgentService service.
@@ -147,6 +153,14 @@ type AgentServiceClient interface {
 	// the level could not be lowered. A raising that fails keeps the old level with its note.
 	// A stopped or failed agent stores the level for its next start.
 	SetAgentLevel(context.Context, *connect.Request[v1.SetAgentLevelRequest]) (*connect.Response[v1.SetAgentLevelResponse], error)
+	// SetAgentChoices requires Lgtm-Request-Key. It changes the model and the effort of an agent,
+	// and from stage 2, part 6, its sign-in. A living agent gets the command SetChoices, and
+	// requested_model_id and requested_effort_id hold the values until the command is done. A change
+	// of model and effort applies from the next turn. Stage 2, part 8.
+	SetAgentChoices(context.Context, *connect.Request[v1.SetAgentChoicesRequest]) (*connect.Response[v1.SetAgentChoicesResponse], error)
+	// CompactAgent requires Lgtm-Request-Key. It asks the harness of an idle agent to compact its
+	// conversation, as a turn, and returns the turn's number. Stage 2, part 8.
+	CompactAgent(context.Context, *connect.Request[v1.CompactAgentRequest]) (*connect.Response[v1.CompactAgentResponse], error)
 }
 
 // NewAgentServiceClient constructs a client for the lgtm.v1.AgentService service. By default, it
@@ -220,6 +234,18 @@ func NewAgentServiceClient(httpClient connect.HTTPClient, baseURL string, opts .
 			connect.WithSchema(agentServiceMethods.ByName("SetAgentLevel")),
 			connect.WithClientOptions(opts...),
 		),
+		setAgentChoices: connect.NewClient[v1.SetAgentChoicesRequest, v1.SetAgentChoicesResponse](
+			httpClient,
+			baseURL+AgentServiceSetAgentChoicesProcedure,
+			connect.WithSchema(agentServiceMethods.ByName("SetAgentChoices")),
+			connect.WithClientOptions(opts...),
+		),
+		compactAgent: connect.NewClient[v1.CompactAgentRequest, v1.CompactAgentResponse](
+			httpClient,
+			baseURL+AgentServiceCompactAgentProcedure,
+			connect.WithSchema(agentServiceMethods.ByName("CompactAgent")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -235,6 +261,8 @@ type agentServiceClient struct {
 	listThreadItems     *connect.Client[v1.ListThreadItemsRequest, v1.ListThreadItemsResponse]
 	getToolOutput       *connect.Client[v1.GetToolOutputRequest, v1.GetToolOutputResponse]
 	setAgentLevel       *connect.Client[v1.SetAgentLevelRequest, v1.SetAgentLevelResponse]
+	setAgentChoices     *connect.Client[v1.SetAgentChoicesRequest, v1.SetAgentChoicesResponse]
+	compactAgent        *connect.Client[v1.CompactAgentRequest, v1.CompactAgentResponse]
 }
 
 // WatchAgents calls lgtm.v1.AgentService.WatchAgents.
@@ -285,6 +313,16 @@ func (c *agentServiceClient) GetToolOutput(ctx context.Context, req *connect.Req
 // SetAgentLevel calls lgtm.v1.AgentService.SetAgentLevel.
 func (c *agentServiceClient) SetAgentLevel(ctx context.Context, req *connect.Request[v1.SetAgentLevelRequest]) (*connect.Response[v1.SetAgentLevelResponse], error) {
 	return c.setAgentLevel.CallUnary(ctx, req)
+}
+
+// SetAgentChoices calls lgtm.v1.AgentService.SetAgentChoices.
+func (c *agentServiceClient) SetAgentChoices(ctx context.Context, req *connect.Request[v1.SetAgentChoicesRequest]) (*connect.Response[v1.SetAgentChoicesResponse], error) {
+	return c.setAgentChoices.CallUnary(ctx, req)
+}
+
+// CompactAgent calls lgtm.v1.AgentService.CompactAgent.
+func (c *agentServiceClient) CompactAgent(ctx context.Context, req *connect.Request[v1.CompactAgentRequest]) (*connect.Response[v1.CompactAgentResponse], error) {
+	return c.compactAgent.CallUnary(ctx, req)
 }
 
 // AgentServiceHandler is an implementation of the lgtm.v1.AgentService service.
@@ -368,6 +406,14 @@ type AgentServiceHandler interface {
 	// the level could not be lowered. A raising that fails keeps the old level with its note.
 	// A stopped or failed agent stores the level for its next start.
 	SetAgentLevel(context.Context, *connect.Request[v1.SetAgentLevelRequest]) (*connect.Response[v1.SetAgentLevelResponse], error)
+	// SetAgentChoices requires Lgtm-Request-Key. It changes the model and the effort of an agent,
+	// and from stage 2, part 6, its sign-in. A living agent gets the command SetChoices, and
+	// requested_model_id and requested_effort_id hold the values until the command is done. A change
+	// of model and effort applies from the next turn. Stage 2, part 8.
+	SetAgentChoices(context.Context, *connect.Request[v1.SetAgentChoicesRequest]) (*connect.Response[v1.SetAgentChoicesResponse], error)
+	// CompactAgent requires Lgtm-Request-Key. It asks the harness of an idle agent to compact its
+	// conversation, as a turn, and returns the turn's number. Stage 2, part 8.
+	CompactAgent(context.Context, *connect.Request[v1.CompactAgentRequest]) (*connect.Response[v1.CompactAgentResponse], error)
 }
 
 // NewAgentServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -437,6 +483,18 @@ func NewAgentServiceHandler(svc AgentServiceHandler, opts ...connect.HandlerOpti
 		connect.WithSchema(agentServiceMethods.ByName("SetAgentLevel")),
 		connect.WithHandlerOptions(opts...),
 	)
+	agentServiceSetAgentChoicesHandler := connect.NewUnaryHandler(
+		AgentServiceSetAgentChoicesProcedure,
+		svc.SetAgentChoices,
+		connect.WithSchema(agentServiceMethods.ByName("SetAgentChoices")),
+		connect.WithHandlerOptions(opts...),
+	)
+	agentServiceCompactAgentHandler := connect.NewUnaryHandler(
+		AgentServiceCompactAgentProcedure,
+		svc.CompactAgent,
+		connect.WithSchema(agentServiceMethods.ByName("CompactAgent")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/lgtm.v1.AgentService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case AgentServiceWatchAgentsProcedure:
@@ -459,6 +517,10 @@ func NewAgentServiceHandler(svc AgentServiceHandler, opts ...connect.HandlerOpti
 			agentServiceGetToolOutputHandler.ServeHTTP(w, r)
 		case AgentServiceSetAgentLevelProcedure:
 			agentServiceSetAgentLevelHandler.ServeHTTP(w, r)
+		case AgentServiceSetAgentChoicesProcedure:
+			agentServiceSetAgentChoicesHandler.ServeHTTP(w, r)
+		case AgentServiceCompactAgentProcedure:
+			agentServiceCompactAgentHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -506,4 +568,12 @@ func (UnimplementedAgentServiceHandler) GetToolOutput(context.Context, *connect.
 
 func (UnimplementedAgentServiceHandler) SetAgentLevel(context.Context, *connect.Request[v1.SetAgentLevelRequest]) (*connect.Response[v1.SetAgentLevelResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.AgentService.SetAgentLevel is not implemented"))
+}
+
+func (UnimplementedAgentServiceHandler) SetAgentChoices(context.Context, *connect.Request[v1.SetAgentChoicesRequest]) (*connect.Response[v1.SetAgentChoicesResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.AgentService.SetAgentChoices is not implemented"))
+}
+
+func (UnimplementedAgentServiceHandler) CompactAgent(context.Context, *connect.Request[v1.CompactAgentRequest]) (*connect.Response[v1.CompactAgentResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.AgentService.CompactAgent is not implemented"))
 }

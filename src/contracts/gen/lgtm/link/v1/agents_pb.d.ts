@@ -41,6 +41,7 @@
 
 import type { GenEnum, GenFile, GenMessage } from "@bufbuild/protobuf/codegenv2";
 import type { Message } from "@bufbuild/protobuf";
+import type { GitIdentity } from "./serve_pb.js";
 import type { AccountUsageObserved, TurnModelUsage } from "./usage_pb.js";
 
 /**
@@ -194,6 +195,15 @@ export declare const HeldAgentStartSchema: GenMessage<HeldAgentStart>;
  * before it writes the first message. A different or unverifiable account fails the start with
  * AGENT_REPORT_REASON_ACCOUNT_CHANGED, and the client describes the harness again.
  *
+ * From stage 2, a start of a harness that the server holds sign-ins for runs with the sign-in that
+ * sign_in_id names, fetched with LinkService.GetSignIn into a harness folder of the agent's own. A
+ * start of such a harness without a sign-in fails as signed out. A start with a nonempty
+ * files_sha256 fetches its agent files with LinkService.GetStartFiles and compares their SHA-256
+ * before it writes the goal; a mismatch fails the start with
+ * AGENT_REPORT_REASON_INSTRUCTIONS_MISSING. A start whose machine sandbox did not pass its probe,
+ * or in which a harness's own sandbox does not start at the start's level, fails with
+ * AGENT_REPORT_REASON_ISOLATION_UNAVAILABLE.
+ *
  * Open the exact saved checkout. Check its working-tree root and first commit and launch in the
  * same opened directory. For an unborn checkout compare an absent commit to an absent commit.
  * Refuse with FOLDER_MISSING when the checkout is absent. Refuse with FOLDER_CHANGED for a
@@ -213,7 +223,8 @@ export declare type StartAgent = Message<"lgtm.link.v1.StartAgent"> & {
   agentId: string;
 
   /**
-   * The selected harness slug, at most 32 bytes. Sprint 5 uses claude.
+   * The selected harness slug, at most 32 bytes: claude, codex, gemini or cursor. A start of
+   * another harness is refused.
    *
    * @generated from field: string harness = 2;
    */
@@ -326,6 +337,54 @@ export declare type StartAgent = Message<"lgtm.link.v1.StartAgent"> & {
    * @generated from field: optional string account_id = 17;
    */
   accountId?: string | undefined;
+
+  /**
+   * The sign-in that the server holds for this start, a lowercase UUID of 36 bytes. Absent for a
+   * harness without sign-ins of the server. Stage 2, part 6.
+   *
+   * @generated from field: optional string sign_in_id = 18;
+   */
+  signInId?: string | undefined;
+
+  /**
+   * The name and address that Git records for the agent's commits. Absent for the checkout's own
+   * setting. Stage 2, part 9.
+   *
+   * @generated from field: optional lgtm.link.v1.GitIdentity git_identity = 19;
+   */
+  gitIdentity?: GitIdentity | undefined;
+
+  /**
+   * True when the agent's commits carry no credit lines of agents. Stage 2, part 9.
+   *
+   * @generated from field: bool remove_credits = 20;
+   */
+  removeCredits: boolean;
+
+  /**
+   * The SHA-256 of the start's agent files, by the hash of GetStartFilesResponse. Empty for a
+   * harness without agent files, and 32 bytes otherwise. Stage 2, part 10.
+   *
+   * @generated from field: bytes files_sha256 = 21;
+   */
+  filesSha256: Uint8Array;
+
+  /**
+   * The SHA-256 values of the repository files that the owner approved for the repository, each
+   * 32 bytes. The runner gives the repository file to the agent only when its SHA-256 is one of
+   * them. Stage 2, part 10.
+   *
+   * @generated from field: repeated bytes approved_repository_files = 22;
+   */
+  approvedRepositoryFiles: Uint8Array[];
+
+  /**
+   * Further folders that the sandbox gives the agent to read and not to write, at most 16.
+   * Stage 2, part 12.
+   *
+   * @generated from field: repeated string read_only_folders = 23;
+   */
+  readOnlyFolders: string[];
 };
 
 /**
@@ -367,11 +426,19 @@ export declare type Prompt = Message<"lgtm.link.v1.Prompt"> & {
   turn: bigint;
 
   /**
-   * The nonblank message, at most 32,768 bytes.
+   * The message, at most 32,768 bytes. It is nonblank unless the prompt carries attachments.
    *
    * @generated from field: string text = 4;
    */
   text: string;
+
+  /**
+   * The files that the owner attached, at most 10. The keeper receives the prompt only after the
+   * client wrote and checked every file. Stage 2, part 8.
+   *
+   * @generated from field: repeated lgtm.link.v1.MessageAttachment attachments = 5;
+   */
+  attachments: MessageAttachment[];
 };
 
 /**
@@ -379,6 +446,62 @@ export declare type Prompt = Message<"lgtm.link.v1.Prompt"> & {
  * Use `create(PromptSchema)` to create a new message.
  */
 export declare const PromptSchema: GenMessage<Prompt>;
+
+/**
+ * MessageAttachment is a file that the owner attached to a message. The client fetches its bytes
+ * with LinkService.ReadAttachment. Stage 2, part 8.
+ *
+ * @generated from message lgtm.link.v1.MessageAttachment
+ */
+export declare type MessageAttachment = Message<"lgtm.link.v1.MessageAttachment"> & {
+  /**
+   * The identifier of the attachment, a version 7 UUID.
+   *
+   * @generated from field: string attachment_id = 1;
+   */
+  attachmentId: string;
+
+  /**
+   * The masked display name, at most 255 bytes.
+   *
+   * @generated from field: string name = 2;
+   */
+  name: string;
+
+  /**
+   * The sniffed media type, at most 128 bytes.
+   *
+   * @generated from field: string media_type = 3;
+   */
+  mediaType: string;
+
+  /**
+   * Whether the file is a picture or another file.
+   *
+   * @generated from field: lgtm.link.v1.AttachmentKind kind = 4;
+   */
+  kind: AttachmentKind;
+
+  /**
+   * The size of the file in bytes.
+   *
+   * @generated from field: uint64 size = 5;
+   */
+  size: bigint;
+
+  /**
+   * The SHA-256 of the file, 32 bytes.
+   *
+   * @generated from field: bytes sha256 = 6;
+   */
+  sha256: Uint8Array;
+};
+
+/**
+ * Describes the message lgtm.link.v1.MessageAttachment.
+ * Use `create(MessageAttachmentSchema)` to create a new message.
+ */
+export declare const MessageAttachmentSchema: GenMessage<MessageAttachment>;
 
 /**
  * Steer puts a message into the running turn of a working agent. The command expires after
@@ -442,11 +565,18 @@ export declare type Steer = Message<"lgtm.link.v1.Steer"> & {
   item: bigint;
 
   /**
-   * The nonblank message, at most 32,768 bytes.
+   * The message, at most 32,768 bytes. It is nonblank unless the message carries attachments.
    *
    * @generated from field: string text = 5;
    */
   text: string;
+
+  /**
+   * The files that the owner attached, at most 10. Stage 2, part 8.
+   *
+   * @generated from field: repeated lgtm.link.v1.MessageAttachment attachments = 6;
+   */
+  attachments: MessageAttachment[];
 };
 
 /**
@@ -454,6 +584,133 @@ export declare type Steer = Message<"lgtm.link.v1.Steer"> & {
  * Use `create(SteerSchema)` to create a new message.
  */
 export declare const SteerSchema: GenMessage<Steer>;
+
+/**
+ * SetChoices changes the model and the effort of a living session. The command expires after
+ * 2 minutes. Done means the adapter confirmed both values. Stage 2, part 8.
+ *
+ * @generated from message lgtm.link.v1.SetChoices
+ */
+export declare type SetChoices = Message<"lgtm.link.v1.SetChoices"> & {
+  /**
+   * The identifier of the agent.
+   *
+   * @generated from field: string agent_id = 1;
+   */
+  agentId: string;
+
+  /**
+   * The start to which the change belongs.
+   *
+   * @generated from field: string start_id = 2;
+   */
+  startId: string;
+
+  /**
+   * The model identifier, at most 128 bytes.
+   *
+   * @generated from field: string model_id = 3;
+   */
+  modelId: string;
+
+  /**
+   * The effort identifier, at most 128 bytes. Absent for the model's default.
+   *
+   * @generated from field: optional string effort_id = 4;
+   */
+  effortId?: string | undefined;
+};
+
+/**
+ * Describes the message lgtm.link.v1.SetChoices.
+ * Use `create(SetChoicesSchema)` to create a new message.
+ */
+export declare const SetChoicesSchema: GenMessage<SetChoices>;
+
+/**
+ * Compact asks the harness to compact the conversation of an idle agent, as a turn. The command
+ * expires after 2 minutes. Done as for Prompt. Unsupported when the harness has no compaction
+ * command. Stage 2, part 8.
+ *
+ * @generated from message lgtm.link.v1.Compact
+ */
+export declare type Compact = Message<"lgtm.link.v1.Compact"> & {
+  /**
+   * The identifier of the agent.
+   *
+   * @generated from field: string agent_id = 1;
+   */
+  agentId: string;
+
+  /**
+   * The start to which the turn belongs.
+   *
+   * @generated from field: string start_id = 2;
+   */
+  startId: string;
+
+  /**
+   * The item number of the note that began the turn.
+   *
+   * @generated from field: uint64 turn = 3;
+   */
+  turn: bigint;
+};
+
+/**
+ * Describes the message lgtm.link.v1.Compact.
+ * Use `create(CompactSchema)` to create a new message.
+ */
+export declare const CompactSchema: GenMessage<Compact>;
+
+/**
+ * ContextObserved reports how much of the model's context window the conversation uses. It must
+ * match the agent, the start and the producing run. Stage 2, part 8.
+ *
+ * @generated from message lgtm.link.v1.ContextObserved
+ */
+export declare type ContextObserved = Message<"lgtm.link.v1.ContextObserved"> & {
+  /**
+   * The identifier of the agent.
+   *
+   * @generated from field: string agent_id = 1;
+   */
+  agentId: string;
+
+  /**
+   * The identifier of the StartAgent command.
+   *
+   * @generated from field: string start_id = 2;
+   */
+  startId: string;
+
+  /**
+   * The client run that produced the reading.
+   *
+   * @generated from field: string run_id = 3;
+   */
+  runId: string;
+
+  /**
+   * The tokens of the conversation's context after the last model response.
+   *
+   * @generated from field: uint64 used_tokens = 4;
+   */
+  usedTokens: bigint;
+
+  /**
+   * The context window of the model, in tokens.
+   *
+   * @generated from field: uint64 window_tokens = 5;
+   */
+  windowTokens: bigint;
+};
+
+/**
+ * Describes the message lgtm.link.v1.ContextObserved.
+ * Use `create(ContextObservedSchema)` to create a new message.
+ */
+export declare const ContextObservedSchema: GenMessage<ContextObserved>;
 
 /**
  * MessageDelivered reports how one message of a Steer reached the agent. It must match the agent,
@@ -599,15 +856,34 @@ export declare const StopAgentSchema: GenMessage<StopAgent>;
  * command for that machine and harness. After history repair, keep the latest stored description
  * unless a valid inventory or a later matching description changes its selectability.
  *
+ * From stage 2, a description of a harness whose program the scan did not find, with install set,
+ * installs the pinned parts, streams their output as HarnessInstallOutput, and scans again.
+ *
  * @generated from message lgtm.link.v1.DescribeHarness
  */
 export declare type DescribeHarness = Message<"lgtm.link.v1.DescribeHarness"> & {
   /**
-   * The harness slug, at most 32 bytes. Sprint 5 uses claude.
+   * The harness slug, at most 32 bytes: claude, codex, gemini or cursor. A description of another
+   * harness is refused.
    *
    * @generated from field: string harness = 1;
    */
   harness: string;
+
+  /**
+   * The sign-in with which the machine describes the harness. Absent for a harness without sign-ins
+   * of the server. Stage 2, part 6.
+   *
+   * @generated from field: optional string sign_in_id = 2;
+   */
+  signInId?: string | undefined;
+
+  /**
+   * True when the machine installs the pinned parts of the harness first. Stage 2, part 10.
+   *
+   * @generated from field: bool install = 3;
+   */
+  install: boolean;
 };
 
 /**
@@ -684,6 +960,8 @@ export declare const HarnessDescribedSchema: GenMessage<HarnessDescribed>;
  * A signed-in base with the required auto mode remains usable with empty optional lists.
  * Report OTHER if the signed-in base or its required mode cannot be represented.
  * Signed-out with choices is descriptive only. Signed-out without choices yields a fixed refusal.
+ * The efforts may be empty for a harness that has none. A Cursor description never lists a model
+ * whose identifier sets fast=true.
  *
  * @generated from message lgtm.link.v1.HarnessDescription
  */
@@ -746,6 +1024,14 @@ export declare type HarnessDescription = Message<"lgtm.link.v1.HarnessDescriptio
    * @generated from field: lgtm.link.v1.AccountUsageObserved account_usage = 8;
    */
   accountUsage?: AccountUsageObserved | undefined;
+
+  /**
+   * The account that the harness signed in with, as the harness names it, at most 256 bytes.
+   * Absent when the harness names none. Stage 2, part 6.
+   *
+   * @generated from field: optional string account = 9;
+   */
+  account?: string | undefined;
 };
 
 /**
@@ -889,6 +1175,14 @@ export declare type AgentStarted = Message<"lgtm.link.v1.AgentStarted"> & {
    * @generated from field: optional string worktree_path = 9;
    */
   worktreePath?: string | undefined;
+
+  /**
+   * The repository file of the checkout, CLAUDE.md or AGENTS.md. Absent when the checkout has
+   * none. Stage 2, part 10.
+   *
+   * @generated from field: optional lgtm.link.v1.RepositoryFile repository_file = 10;
+   */
+  repositoryFile?: RepositoryFile | undefined;
 };
 
 /**
@@ -896,6 +1190,56 @@ export declare type AgentStarted = Message<"lgtm.link.v1.AgentStarted"> & {
  * Use `create(AgentStartedSchema)` to create a new message.
  */
 export declare const AgentStartedSchema: GenMessage<AgentStarted>;
+
+/**
+ * RepositoryFile describes the instruction file of a repository and whether the agent got it.
+ * Stage 2, part 10.
+ *
+ * @generated from message lgtm.link.v1.RepositoryFile
+ */
+export declare type RepositoryFile = Message<"lgtm.link.v1.RepositoryFile"> & {
+  /**
+   * The file's name, CLAUDE.md or AGENTS.md.
+   *
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * The file's size in bytes.
+   *
+   * @generated from field: uint64 size = 2;
+   */
+  size: bigint;
+
+  /**
+   * The SHA-256 of the file's text, 32 bytes.
+   *
+   * @generated from field: bytes sha256 = 3;
+   */
+  sha256: Uint8Array;
+
+  /**
+   * True when the runner gave the file to the agent.
+   *
+   * @generated from field: bool given = 4;
+   */
+  given: boolean;
+
+  /**
+   * The file's text, at most 32,768 bytes, sent only for a file that is neither approved nor
+   * refused.
+   *
+   * @generated from field: optional string text = 5;
+   */
+  text?: string | undefined;
+};
+
+/**
+ * Describes the message lgtm.link.v1.RepositoryFile.
+ * Use `create(RepositoryFileSchema)` to create a new message.
+ */
+export declare const RepositoryFileSchema: GenMessage<RepositoryFile>;
 
 /**
  * AgentStartFailed confirms cleanup of a start that never succeeded.
@@ -1391,6 +1735,37 @@ export enum AgentToolSet {
 export declare const AgentToolSetSchema: GenEnum<AgentToolSet>;
 
 /**
+ * AttachmentKind is whether an attached file is a picture. Stage 2, part 8.
+ *
+ * @generated from enum lgtm.link.v1.AttachmentKind
+ */
+export enum AttachmentKind {
+  /**
+   * @generated from enum value: ATTACHMENT_KIND_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * A picture that the harness passes to the model as an image.
+   *
+   * @generated from enum value: ATTACHMENT_KIND_IMAGE = 1;
+   */
+  IMAGE = 1,
+
+  /**
+   * Any other file, which the harness gets as a link.
+   *
+   * @generated from enum value: ATTACHMENT_KIND_FILE = 2;
+   */
+  FILE = 2,
+}
+
+/**
+ * Describes the enum lgtm.link.v1.AttachmentKind.
+ */
+export declare const AttachmentKindSchema: GenEnum<AttachmentKind>;
+
+/**
  * MessageDeliveryOutcome is how a message reached the agent, or that it did not.
  *
  * @generated from enum lgtm.link.v1.MessageDeliveryOutcome
@@ -1620,6 +1995,20 @@ export enum OutputNoteKind {
    * @generated from enum value: OUTPUT_NOTE_KIND_MODE_SET_BACK = 2;
    */
   MODE_SET_BACK = 2,
+
+  /**
+   * The harness compacted the conversation. Stage 2, part 8.
+   *
+   * @generated from enum value: OUTPUT_NOTE_KIND_COMPACTED = 3;
+   */
+  COMPACTED = 3,
+
+  /**
+   * The harness could not compact the conversation. Stage 2, part 8.
+   *
+   * @generated from enum value: OUTPUT_NOTE_KIND_COMPACTION_FAILED = 4;
+   */
+  COMPACTION_FAILED = 4,
 }
 
 /**
@@ -1789,7 +2178,8 @@ export enum AgentReportReason {
   SESSION_MISSING = 12,
 
   /**
-   * The start's role instructions could not be fetched or did not match their SHA-256.
+   * The start's role instructions or, from stage 2, its agent files could not be fetched or did
+   * not match their SHA-256.
    *
    * @generated from enum value: AGENT_REPORT_REASON_INSTRUCTIONS_MISSING = 13;
    */
@@ -1825,6 +2215,21 @@ export enum AgentReportReason {
    * @generated from enum value: AGENT_REPORT_REASON_ACCOUNT_CHANGED = 17;
    */
   ACCOUNT_CHANGED = 17,
+
+  /**
+   * The machine's sandbox did not pass its probe, or a harness's own sandbox does not start inside
+   * it at the start's level. Stage 2, part 12.
+   *
+   * @generated from enum value: AGENT_REPORT_REASON_ISOLATION_UNAVAILABLE = 18;
+   */
+  ISOLATION_UNAVAILABLE = 18,
+
+  /**
+   * The agent's processes reached the memory limit of its sandbox. Stage 2, part 12.
+   *
+   * @generated from enum value: AGENT_REPORT_REASON_MEMORY_LIMIT = 19;
+   */
+  MEMORY_LIMIT = 19,
 }
 
 /**

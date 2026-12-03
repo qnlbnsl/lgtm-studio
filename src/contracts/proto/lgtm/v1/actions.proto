@@ -1,0 +1,308 @@
+// The action runs of a project or a repository. Stage 2, part 9, sprint F.
+syntax = "proto3";
+
+package lgtm.v1;
+
+import "google/protobuf/timestamp.proto";
+import "lgtm/v1/common.proto";
+
+option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1;lgtmv1";
+
+// ActionService lists the action files of a checkout, runs them on a machine, and shows their
+// runs. Every call requires a website session. RunAction and CancelActionRun require
+// Lgtm-Request-Key under the rules of AgentService, and the others only read. GetServer lists
+// lgtm.v1.ActionService when the server has it.
+service ActionService {
+  // ListActions lists the action files of a project or a repository.
+  rpc ListActions(ListActionsRequest) returns (ListActionsResponse);
+  // RunAction runs one action file.
+  rpc RunAction(RunActionRequest) returns (RunActionResponse);
+  // CancelActionRun stops a run.
+  rpc CancelActionRun(CancelActionRunRequest) returns (CancelActionRunResponse);
+  // WatchActionRuns sends the newest 200 runs, then each change.
+  rpc WatchActionRuns(WatchActionRunsRequest) returns (stream WatchActionRunsResponse);
+  // ReadActionLog reads the log of one step.
+  rpc ReadActionLog(ReadActionLogRequest) returns (ReadActionLogResponse);
+  // GetMergeEvidence collects what the owner sees before a merge of a project.
+  rpc GetMergeEvidence(GetMergeEvidenceRequest) returns (GetMergeEvidenceResponse);
+}
+
+// ListActionsRequest names a project or a repository.
+message ListActionsRequest {
+  // The project. Empty when the repository is named.
+  string project_id = 1;
+  // The repository. Empty when the project is named.
+  string repository_id = 2;
+}
+
+// ListActionsResponse holds the action files.
+message ListActionsResponse {
+  // The action files.
+  repeated ActionFile actions = 1;
+}
+
+// ActionFile is one action file of a checkout.
+message ActionFile {
+  // The file relative to the checkout's root.
+  string path = 1;
+  // The action's name.
+  string name = 2;
+  // The lines of its triggers, at most 32.
+  repeated string trigger_lines = 3;
+  // Its jobs.
+  repeated ActionJob jobs = 4;
+  // The parts of the file that the machine cannot run.
+  repeated string unsupported = 5;
+}
+
+// ActionJob is one job of an action file.
+message ActionJob {
+  // The job's identifier.
+  string id = 1;
+  // The job's name.
+  string name = 2;
+  // The jobs that it waits for.
+  repeated string needs = 3;
+  // Its steps.
+  repeated ActionStep steps = 4;
+}
+
+// ActionStep is one step of a job.
+message ActionStep {
+  // The step's name.
+  string name = 1;
+  // The command it runs, at most 2 KiB. Absent for a step that uses an action.
+  optional string run = 2;
+  // The action it uses. Absent for a step that runs a command.
+  optional string uses = 3;
+  // True when the machine can run the step.
+  bool supported = 4;
+}
+
+// RunActionRequest names an action file to run.
+message RunActionRequest {
+  // The project. Empty when the repository is named.
+  string project_id = 1;
+  // The repository. Empty when the project is named.
+  string repository_id = 2;
+  // The action file relative to the checkout's root.
+  string path = 3;
+}
+
+// RunActionResponse holds the new run.
+message RunActionResponse {
+  // The run.
+  ActionRun run = 1;
+}
+
+// CancelActionRunRequest names a run to stop.
+message CancelActionRunRequest {
+  // The identifier of the run.
+  string run_id = 1;
+}
+
+// CancelActionRunResponse is the empty receipt of a cancellation.
+message CancelActionRunResponse {}
+
+// ActionRun is one run of an action file.
+message ActionRun {
+  // The identifier of the run.
+  string id = 1;
+  // The project. Empty for a run of a repository.
+  string project_id = 2;
+  // The repository.
+  string repository_id = 3;
+  // The action file relative to the checkout's root.
+  string path = 4;
+  // The action's name.
+  string name = 5;
+  // The commit that the run checks.
+  string commit = 6;
+  // The branch that the run names.
+  string branch = 7;
+  // The run's state.
+  RunState state = 8;
+  // A fixed sentence about the end. Empty before the end.
+  string reason = 9;
+  // When the run was made.
+  google.protobuf.Timestamp created_at = 10;
+  // When the run started. Absent before.
+  optional google.protobuf.Timestamp started_at = 11;
+  // When the run ended. Absent before.
+  optional google.protobuf.Timestamp ended_at = 12;
+  // The counts of the tests that the run reported. Absent without them.
+  optional TestCounts tests = 13;
+  // The jobs of the run.
+  repeated RunJob jobs = 14;
+  // The machine that ran it.
+  string client_id = 15;
+  // The role of the run for its project.
+  ActionRole role = 16;
+}
+
+// RunJob is one job of a run.
+message RunJob {
+  // The job's identifier.
+  string id = 1;
+  // The job's name.
+  string name = 2;
+  // The job's state.
+  RunState state = 3;
+  // Its steps.
+  repeated RunStep steps = 4;
+}
+
+// RunStep is one step of a job of a run.
+message RunStep {
+  // The step's name.
+  string name = 1;
+  // The step's state.
+  RunState state = 2;
+  // The exit code of an ended step. Absent otherwise.
+  optional int32 exit_code = 3;
+  // When the step started. Absent before.
+  optional google.protobuf.Timestamp started_at = 4;
+  // When the step ended. Absent before.
+  optional google.protobuf.Timestamp ended_at = 5;
+}
+
+// RunState is the state of a run, a job or a step.
+enum RunState {
+  RUN_STATE_UNSPECIFIED = 0;
+  // It waits to start.
+  RUN_STATE_QUEUED = 1;
+  // It runs.
+  RUN_STATE_RUNNING = 2;
+  // It passed.
+  RUN_STATE_PASSED = 3;
+  // It failed.
+  RUN_STATE_FAILED = 4;
+  // It was cancelled.
+  RUN_STATE_CANCELLED = 5;
+  // It could not run.
+  RUN_STATE_ERRORED = 6;
+  // It was skipped.
+  RUN_STATE_SKIPPED = 7;
+}
+
+// ActionRole is the role of a run for its project.
+enum ActionRole {
+  ACTION_ROLE_UNSPECIFIED = 0;
+  // The check of a change.
+  ACTION_ROLE_CHECK = 1;
+  // The full run.
+  ACTION_ROLE_FULL_RUN = 2;
+}
+
+// TestCounts holds the counts of the tests that a run reported.
+message TestCounts {
+  // The tests that passed.
+  uint32 passed = 1;
+  // The tests that failed.
+  uint32 failed = 2;
+  // The tests that were skipped.
+  uint32 skipped = 3;
+  // The failed tests, at most 50.
+  repeated TestFailure failures = 4;
+}
+
+// TestFailure is one failed test of a run.
+message TestFailure {
+  // The test's name.
+  string name = 1;
+  // The test's file.
+  string file = 2;
+  // The failure's message.
+  string message = 3;
+}
+
+// WatchActionRunsRequest names a project or a repository.
+message WatchActionRunsRequest {
+  // The project. Empty when the repository is named.
+  string project_id = 1;
+  // The repository. Empty when the project is named.
+  string repository_id = 2;
+}
+
+// WatchActionRunsResponse carries the newest runs or one change.
+message WatchActionRunsResponse {
+  // The snapshot or the change. Exactly one is present.
+  oneof change {
+    // The first message holds the newest 200 runs.
+    ActionRunList all = 1;
+    // A run that is new or changed.
+    ActionRun saved = 2;
+    // The identifier of a run that left the list.
+    string removed_id = 3;
+  }
+  // The position of this response in the server's change feed.
+  FeedPosition position = 4;
+}
+
+// ActionRunList holds the newest runs in one snapshot.
+message ActionRunList {
+  // The runs.
+  repeated ActionRun runs = 1;
+}
+
+// ReadActionLogRequest names a part of the log of one step.
+message ReadActionLogRequest {
+  // The identifier of the run.
+  string run_id = 1;
+  // The index of the job.
+  uint32 job = 2;
+  // The index of the step.
+  uint32 step = 3;
+  // The offset of the first byte to read.
+  uint64 offset = 4;
+}
+
+// ReadActionLogResponse holds a part of the log of one step.
+message ReadActionLogResponse {
+  // The bytes from the offset, at most 262,144.
+  bytes data = 1;
+  // The size of the whole log in bytes.
+  uint64 size = 2;
+  // True when the log is no longer kept.
+  bool gone = 3;
+}
+
+// GetMergeEvidenceRequest names a project.
+message GetMergeEvidenceRequest {
+  // The project.
+  string project_id = 1;
+}
+
+// GetMergeEvidenceResponse holds what the owner sees before a merge of a project.
+message GetMergeEvidenceResponse {
+  // The project's branch.
+  string branch = 1;
+  // The commit of the branch's head.
+  string head = 2;
+  // The merge target.
+  string target = 3;
+  // The latest full run. Absent without one.
+  optional ActionRun full_run = 4;
+  // True when the full run checked the head.
+  bool full_run_on_head = 5;
+  // The latest review. Absent without one.
+  optional ReviewEvidence review = 6;
+  // The changed files.
+  uint32 files = 7;
+  // The added lines.
+  uint64 added = 8;
+  // The deleted lines.
+  uint64 deleted = 9;
+}
+
+// ReviewEvidence is the latest review of a project.
+message ReviewEvidence {
+  // The sprint of the review.
+  string sprint_id = 1;
+  // The round of the review.
+  uint32 round = 2;
+  // The verdict.
+  string verdict = 3;
+  // The grade, from 0 to 10.
+  uint32 grade = 4;
+}

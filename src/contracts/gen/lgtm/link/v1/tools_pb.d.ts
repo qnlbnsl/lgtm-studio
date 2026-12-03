@@ -42,6 +42,7 @@ import type { GenEnum, GenFile, GenMessage } from "@bufbuild/protobuf/codegenv2"
 import type { Message } from "@bufbuild/protobuf";
 import type { PermissionLevel } from "./agents_pb.js";
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
+import type { TestScope, TestSource } from "./tests_pb.js";
 
 /**
  * Describes the file lgtm/link/v1/tools.proto.
@@ -335,6 +336,56 @@ export declare type CallToolRequest = Message<"lgtm.link.v1.CallToolRequest"> & 
      */
     value: RemovePlanGoalRequest;
     case: "removePlanGoal";
+  } | {
+    /**
+     * Record the mockups of the project's design. A lead. Stage 2, part 9.
+     *
+     * @generated from field: lgtm.link.v1.RecordMocksRequest record_mocks = 42;
+     */
+    value: RecordMocksRequest;
+    case: "recordMocks";
+  } | {
+    /**
+     * Record the design file of the repository. A lead. Stage 2, part 9.
+     *
+     * @generated from field: lgtm.link.v1.RecordDesignRequest record_design = 43;
+     */
+    value: RecordDesignRequest;
+    case: "recordDesign";
+  } | {
+    /**
+     * Ask the owner for a copy of a personal file. Every agent. Stage 2, part 9.
+     *
+     * @generated from field: lgtm.link.v1.RequestPersonalFileRequest request_personal_file = 44;
+     */
+    value: RequestPersonalFileRequest;
+    case: "requestPersonalFile";
+  } | {
+    /**
+     * Propose a row of models for the project. A project lead. Stage 2, part 10.
+     *
+     * @generated from field: lgtm.link.v1.ProposeModelsRequest propose_models = 45;
+     */
+    value: ProposeModelsRequest;
+    case: "proposeModels";
+  } | {
+    /**
+     * Start a test run of the caller's checkout. A lead, a worker and the agent of a repository.
+     * Stage 2, part 11.
+     *
+     * @generated from field: lgtm.link.v1.RunTestsRequest run_tests = 46;
+     */
+    value: RunTestsRequest;
+    case: "runTests";
+  } | {
+    /**
+     * Read the server's account of a test run. A lead, a worker and the agent of a repository.
+     * Stage 2, part 11.
+     *
+     * @generated from field: lgtm.link.v1.ReadTestRunRequest read_test_run = 47;
+     */
+    value: ReadTestRunRequest;
+    case: "readTestRun";
   } | { case: undefined; value?: undefined };
 };
 
@@ -605,6 +656,54 @@ export declare type CallToolResponse = Message<"lgtm.link.v1.CallToolResponse"> 
     case: "removePlanGoal";
   } | {
     /**
+     * The revision of the recorded mockups.
+     *
+     * @generated from field: lgtm.link.v1.RecordMocksResult record_mocks = 42;
+     */
+    value: RecordMocksResult;
+    case: "recordMocks";
+  } | {
+    /**
+     * The revision of the recorded design file.
+     *
+     * @generated from field: lgtm.link.v1.RecordDesignResult record_design = 43;
+     */
+    value: RecordDesignResult;
+    case: "recordDesign";
+  } | {
+    /**
+     * The path of the copy of the personal file.
+     *
+     * @generated from field: lgtm.link.v1.RequestPersonalFileResult request_personal_file = 44;
+     */
+    value: RequestPersonalFileResult;
+    case: "requestPersonalFile";
+  } | {
+    /**
+     * That the row is proposed.
+     *
+     * @generated from field: lgtm.link.v1.ProposeModelsResult propose_models = 45;
+     */
+    value: ProposeModelsResult;
+    case: "proposeModels";
+  } | {
+    /**
+     * The test run that started.
+     *
+     * @generated from field: lgtm.link.v1.RunTestsResult run_tests = 46;
+     */
+    value: RunTestsResult;
+    case: "runTests";
+  } | {
+    /**
+     * The server's account of the test run.
+     *
+     * @generated from field: lgtm.link.v1.ReadTestRunResult read_test_run = 47;
+     */
+    value: ReadTestRunResult;
+    case: "readTestRun";
+  } | {
+    /**
      * The server refused the call.
      *
      * @generated from field: lgtm.link.v1.ToolRefusal refusal = 20;
@@ -642,8 +741,9 @@ export declare type StartWorkerRequest = Message<"lgtm.link.v1.StartWorkerReques
   task: string;
 
   /**
-   * The harness slug, at most 32 bytes. From stage 1 it may be empty: the server then chooses, by
-   * the rule of reviews of the other vendor for a review task, and the lead's harness otherwise.
+   * The harness slug, at most 32 bytes: claude, codex, gemini or cursor. From stage 1 it may be
+   * empty: the server then chooses, by the rule of reviews of the other vendor for a review task,
+   * and the lead's harness otherwise.
    *
    * @generated from field: string harness = 3;
    */
@@ -713,7 +813,7 @@ export declare type StartWorkerRequest = Message<"lgtm.link.v1.StartWorkerReques
 
   /**
    * The harnesses to try in order when the named harness is close to a usage limit, at most 8, each
-   * a supported slug without repeats. Empty for the named harness only. A list together with
+   * a supported slug without repeats: claude, codex, gemini or cursor. Empty for the named harness only. A list together with
    * model_id or effort_id is invalid, because those name a choice of one harness.
    *
    * @generated from field: repeated string fallback_harnesses = 12;
@@ -2222,6 +2322,14 @@ export declare type FinishTaskRequest = Message<"lgtm.link.v1.FinishTaskRequest"
    * @generated from field: repeated lgtm.link.v1.Finding findings = 9;
    */
   findings: Finding[];
+
+  /**
+   * The tree of the checkout that the client packed for the finish. The client fills it, never the
+   * agent. Stage 2, part 11.
+   *
+   * @generated from field: optional string tree_id = 10;
+   */
+  treeId?: string | undefined;
 };
 
 /**
@@ -3578,6 +3686,722 @@ export declare type RemovePlanGoalResult = Message<"lgtm.link.v1.RemovePlanGoalR
 export declare const RemovePlanGoalResultSchema: GenMessage<RemovePlanGoalResult>;
 
 /**
+ * RecordMocksRequest records the mockups of the project's design at a commit. The whole request is
+ * at most 60 KiB. Stage 2, part 9.
+ *
+ * @generated from message lgtm.link.v1.RecordMocksRequest
+ */
+export declare type RecordMocksRequest = Message<"lgtm.link.v1.RecordMocksRequest"> & {
+  /**
+   * The commit that holds the mockups.
+   *
+   * @generated from field: string commit = 1;
+   */
+  commit: string;
+
+  /**
+   * The screens, at most 64.
+   *
+   * @generated from field: repeated lgtm.link.v1.MockScreenRecord screens = 2;
+   */
+  screens: MockScreenRecord[];
+
+  /**
+   * The components, at most 128.
+   *
+   * @generated from field: repeated lgtm.link.v1.MockComponentRecord components = 3;
+   */
+  components: MockComponentRecord[];
+
+  /**
+   * The fields of the records that the screens show, at most 256.
+   *
+   * @generated from field: repeated lgtm.link.v1.MockFieldRecord fields = 4;
+   */
+  fields: MockFieldRecord[];
+
+  /**
+   * A note for the owner, at most 4 KiB.
+   *
+   * @generated from field: string note = 5;
+   */
+  note: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.RecordMocksRequest.
+ * Use `create(RecordMocksRequestSchema)` to create a new message.
+ */
+export declare const RecordMocksRequestSchema: GenMessage<RecordMocksRequest>;
+
+/**
+ * MockScreenRecord is one screen of the mockups. Stage 2, part 9.
+ *
+ * @generated from message lgtm.link.v1.MockScreenRecord
+ */
+export declare type MockScreenRecord = Message<"lgtm.link.v1.MockScreenRecord"> & {
+  /**
+   * The screen's identifier, 1 to 64 bytes of lowercase letters, digits and dashes.
+   *
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * The screen's name.
+   *
+   * @generated from field: string name = 2;
+   */
+  name: string;
+
+  /**
+   * Whether the screen is for a phone or a desktop.
+   *
+   * @generated from field: lgtm.link.v1.ScreenKind kind = 3;
+   */
+  kind: ScreenKind;
+
+  /**
+   * The path of the screen's page in the commit.
+   *
+   * @generated from field: string path = 4;
+   */
+  path: string;
+
+  /**
+   * A note about the screen.
+   *
+   * @generated from field: string note = 5;
+   */
+  note: string;
+
+  /**
+   * The states of the screen, at most 16.
+   *
+   * @generated from field: repeated lgtm.link.v1.MockStateRecord states = 6;
+   */
+  states: MockStateRecord[];
+};
+
+/**
+ * Describes the message lgtm.link.v1.MockScreenRecord.
+ * Use `create(MockScreenRecordSchema)` to create a new message.
+ */
+export declare const MockScreenRecordSchema: GenMessage<MockScreenRecord>;
+
+/**
+ * MockStateRecord is one state of a screen. Stage 2, part 9.
+ *
+ * @generated from message lgtm.link.v1.MockStateRecord
+ */
+export declare type MockStateRecord = Message<"lgtm.link.v1.MockStateRecord"> & {
+  /**
+   * The state's name.
+   *
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * The path of the state's page in the commit.
+   *
+   * @generated from field: string path = 2;
+   */
+  path: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.MockStateRecord.
+ * Use `create(MockStateRecordSchema)` to create a new message.
+ */
+export declare const MockStateRecordSchema: GenMessage<MockStateRecord>;
+
+/**
+ * MockComponentRecord is one component of the mockups. Stage 2, part 9.
+ *
+ * @generated from message lgtm.link.v1.MockComponentRecord
+ */
+export declare type MockComponentRecord = Message<"lgtm.link.v1.MockComponentRecord"> & {
+  /**
+   * The component's identifier.
+   *
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * The component's name.
+   *
+   * @generated from field: string name = 2;
+   */
+  name: string;
+
+  /**
+   * True when the website uses the real component.
+   *
+   * @generated from field: bool real = 3;
+   */
+  real: boolean;
+
+  /**
+   * The path of the component's demonstration page.
+   *
+   * @generated from field: string demo_path = 4;
+   */
+  demoPath: string;
+
+  /**
+   * The path of the component's source.
+   *
+   * @generated from field: string source_path = 5;
+   */
+  sourcePath: string;
+
+  /**
+   * A note about the component.
+   *
+   * @generated from field: string note = 6;
+   */
+  note: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.MockComponentRecord.
+ * Use `create(MockComponentRecordSchema)` to create a new message.
+ */
+export declare const MockComponentRecordSchema: GenMessage<MockComponentRecord>;
+
+/**
+ * MockFieldRecord is one field of a record that the screens show. Stage 2, part 9.
+ *
+ * @generated from message lgtm.link.v1.MockFieldRecord
+ */
+export declare type MockFieldRecord = Message<"lgtm.link.v1.MockFieldRecord"> & {
+  /**
+   * The record that holds the field.
+   *
+   * @generated from field: string entity = 1;
+   */
+  entity: string;
+
+  /**
+   * The field's name.
+   *
+   * @generated from field: string name = 2;
+   */
+  name: string;
+
+  /**
+   * A sample value of the field.
+   *
+   * @generated from field: string sample = 3;
+   */
+  sample: string;
+
+  /**
+   * How the field matches the contract.
+   *
+   * @generated from field: lgtm.link.v1.FieldMatch match = 4;
+   */
+  match: FieldMatch;
+
+  /**
+   * A note about the field.
+   *
+   * @generated from field: string note = 5;
+   */
+  note: string;
+
+  /**
+   * The screens that show the field.
+   *
+   * @generated from field: repeated string screen_ids = 6;
+   */
+  screenIds: string[];
+};
+
+/**
+ * Describes the message lgtm.link.v1.MockFieldRecord.
+ * Use `create(MockFieldRecordSchema)` to create a new message.
+ */
+export declare const MockFieldRecordSchema: GenMessage<MockFieldRecord>;
+
+/**
+ * RecordMocksResult holds the revision of the recorded mockups. Stage 2, part 9.
+ *
+ * @generated from message lgtm.link.v1.RecordMocksResult
+ */
+export declare type RecordMocksResult = Message<"lgtm.link.v1.RecordMocksResult"> & {
+  /**
+   * The revision of the mockups after the call.
+   *
+   * @generated from field: uint32 revision = 1;
+   */
+  revision: number;
+
+  /**
+   * The screens whose pages changed.
+   *
+   * @generated from field: repeated string changed_screens = 2;
+   */
+  changedScreens: string[];
+};
+
+/**
+ * Describes the message lgtm.link.v1.RecordMocksResult.
+ * Use `create(RecordMocksResultSchema)` to create a new message.
+ */
+export declare const RecordMocksResultSchema: GenMessage<RecordMocksResult>;
+
+/**
+ * RecordDesignRequest records the design file of the repository at a commit. Stage 2, part 9.
+ *
+ * @generated from message lgtm.link.v1.RecordDesignRequest
+ */
+export declare type RecordDesignRequest = Message<"lgtm.link.v1.RecordDesignRequest"> & {
+  /**
+   * The commit that holds the design file.
+   *
+   * @generated from field: string commit = 1;
+   */
+  commit: string;
+
+  /**
+   * The path of the OpenPencil file.
+   *
+   * @generated from field: string file = 2;
+   */
+  file: string;
+
+  /**
+   * The flows of the design, at most 64.
+   *
+   * @generated from field: repeated lgtm.link.v1.DesignFlowRecord flows = 3;
+   */
+  flows: DesignFlowRecord[];
+
+  /**
+   * The components of the design, at most 128.
+   *
+   * @generated from field: repeated lgtm.link.v1.DesignComponentRecord components = 4;
+   */
+  components: DesignComponentRecord[];
+
+  /**
+   * The values of the design and of the website, at most 512.
+   *
+   * @generated from field: repeated lgtm.link.v1.DesignValueRecord values = 5;
+   */
+  values: DesignValueRecord[];
+};
+
+/**
+ * Describes the message lgtm.link.v1.RecordDesignRequest.
+ * Use `create(RecordDesignRequestSchema)` to create a new message.
+ */
+export declare const RecordDesignRequestSchema: GenMessage<RecordDesignRequest>;
+
+/**
+ * DesignFlowRecord is one state of a screen in the design file. Stage 2, part 9.
+ *
+ * @generated from message lgtm.link.v1.DesignFlowRecord
+ */
+export declare type DesignFlowRecord = Message<"lgtm.link.v1.DesignFlowRecord"> & {
+  /**
+   * The screen's name.
+   *
+   * @generated from field: string screen = 1;
+   */
+  screen: string;
+
+  /**
+   * The state's name.
+   *
+   * @generated from field: string state = 2;
+   */
+  state: string;
+
+  /**
+   * The path of the state's picture.
+   *
+   * @generated from field: string path = 3;
+   */
+  path: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.DesignFlowRecord.
+ * Use `create(DesignFlowRecordSchema)` to create a new message.
+ */
+export declare const DesignFlowRecordSchema: GenMessage<DesignFlowRecord>;
+
+/**
+ * DesignComponentRecord is one component of the design file. Stage 2, part 9.
+ *
+ * @generated from message lgtm.link.v1.DesignComponentRecord
+ */
+export declare type DesignComponentRecord = Message<"lgtm.link.v1.DesignComponentRecord"> & {
+  /**
+   * The component's name.
+   *
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * The group of the component.
+   *
+   * @generated from field: string group = 2;
+   */
+  group: string;
+
+  /**
+   * The rows of its table of variants.
+   *
+   * @generated from field: repeated string rows = 3;
+   */
+  rows: string[];
+
+  /**
+   * The columns of its table of variants.
+   *
+   * @generated from field: repeated string columns = 4;
+   */
+  columns: string[];
+
+  /**
+   * The property that the table varies.
+   *
+   * @generated from field: string property = 5;
+   */
+  property: string;
+
+  /**
+   * The path of the component's demonstration page.
+   *
+   * @generated from field: string demo_path = 6;
+   */
+  demoPath: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.DesignComponentRecord.
+ * Use `create(DesignComponentRecordSchema)` to create a new message.
+ */
+export declare const DesignComponentRecordSchema: GenMessage<DesignComponentRecord>;
+
+/**
+ * DesignValueRecord is one value of the design file beside the website's value. Stage 2, part 9.
+ *
+ * @generated from message lgtm.link.v1.DesignValueRecord
+ */
+export declare type DesignValueRecord = Message<"lgtm.link.v1.DesignValueRecord"> & {
+  /**
+   * The group of the value.
+   *
+   * @generated from field: lgtm.link.v1.DesignGroup group = 1;
+   */
+  group: DesignGroup;
+
+  /**
+   * The value's name.
+   *
+   * @generated from field: string name = 2;
+   */
+  name: string;
+
+  /**
+   * The value in the design file.
+   *
+   * @generated from field: string design_value = 3;
+   */
+  designValue: string;
+
+  /**
+   * The value on the website.
+   *
+   * @generated from field: string website_value = 4;
+   */
+  websiteValue: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.DesignValueRecord.
+ * Use `create(DesignValueRecordSchema)` to create a new message.
+ */
+export declare const DesignValueRecordSchema: GenMessage<DesignValueRecord>;
+
+/**
+ * RecordDesignResult holds the revision of the recorded design file. Stage 2, part 9.
+ *
+ * @generated from message lgtm.link.v1.RecordDesignResult
+ */
+export declare type RecordDesignResult = Message<"lgtm.link.v1.RecordDesignResult"> & {
+  /**
+   * The revision of the design file after the call.
+   *
+   * @generated from field: uint64 revision = 1;
+   */
+  revision: bigint;
+};
+
+/**
+ * Describes the message lgtm.link.v1.RecordDesignResult.
+ * Use `create(RecordDesignResultSchema)` to create a new message.
+ */
+export declare const RecordDesignResultSchema: GenMessage<RecordDesignResult>;
+
+/**
+ * RequestPersonalFileRequest asks the owner for a copy of a file labelled personal. The request is
+ * a permission request of the action REQUEST_ACTION_PERSONAL_FILE. Stage 2, part 9.
+ *
+ * @generated from message lgtm.link.v1.RequestPersonalFileRequest
+ */
+export declare type RequestPersonalFileRequest = Message<"lgtm.link.v1.RequestPersonalFileRequest"> & {
+  /**
+   * The path relative to the repository's root.
+   *
+   * @generated from field: string path = 1;
+   */
+  path: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.RequestPersonalFileRequest.
+ * Use `create(RequestPersonalFileRequestSchema)` to create a new message.
+ */
+export declare const RequestPersonalFileRequestSchema: GenMessage<RequestPersonalFileRequest>;
+
+/**
+ * RequestPersonalFileResult holds the path of the copy that the owner allowed. Stage 2, part 9.
+ *
+ * @generated from message lgtm.link.v1.RequestPersonalFileResult
+ */
+export declare type RequestPersonalFileResult = Message<"lgtm.link.v1.RequestPersonalFileResult"> & {
+  /**
+   * The path of the copy in the agent's attachment folder.
+   *
+   * @generated from field: string copy_path = 1;
+   */
+  copyPath: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.RequestPersonalFileResult.
+ * Use `create(RequestPersonalFileResultSchema)` to create a new message.
+ */
+export declare const RequestPersonalFileResultSchema: GenMessage<RequestPersonalFileResult>;
+
+/**
+ * ProposeModelsRequest proposes a row of models for the lead's project, by rule 53b of the design.
+ * The row shows as proposed, and the project's agents keep the current row until the owner
+ * approves it. Stage 2, part 10.
+ *
+ * @generated from message lgtm.link.v1.ProposeModelsRequest
+ */
+export declare type ProposeModelsRequest = Message<"lgtm.link.v1.ProposeModelsRequest"> & {
+  /**
+   * The kind of work: builder, test_writer, reviewer or lead.
+   *
+   * @generated from field: string role = 1;
+   */
+  role: string;
+
+  /**
+   * The complexity: low, medium or high.
+   *
+   * @generated from field: string complexity = 2;
+   */
+  complexity: string;
+
+  /**
+   * The harness slug.
+   *
+   * @generated from field: string harness = 3;
+   */
+  harness: string;
+
+  /**
+   * The model identifier, at most 128 bytes.
+   *
+   * @generated from field: string model_id = 4;
+   */
+  modelId: string;
+
+  /**
+   * The effort identifier, at most 128 bytes. Absent for the model's default.
+   *
+   * @generated from field: optional string effort_id = 5;
+   */
+  effortId?: string | undefined;
+};
+
+/**
+ * Describes the message lgtm.link.v1.ProposeModelsRequest.
+ * Use `create(ProposeModelsRequestSchema)` to create a new message.
+ */
+export declare const ProposeModelsRequestSchema: GenMessage<ProposeModelsRequest>;
+
+/**
+ * ProposeModelsResult says that the row is proposed. Stage 2, part 10.
+ *
+ * @generated from message lgtm.link.v1.ProposeModelsResult
+ */
+export declare type ProposeModelsResult = Message<"lgtm.link.v1.ProposeModelsResult"> & {
+};
+
+/**
+ * Describes the message lgtm.link.v1.ProposeModelsResult.
+ * Use `create(ProposeModelsResultSchema)` to create a new message.
+ */
+export declare const ProposeModelsResultSchema: GenMessage<ProposeModelsResult>;
+
+/**
+ * RunTestsRequest starts a test run of the caller's checkout. The client fills source, never the
+ * agent: the tool server refuses an argument source or tree_id from the agent as an undeclared
+ * argument. A request whose tree the server does not hold for that agent gets invalid_argument.
+ * Stage 2, part 11.
+ *
+ * @generated from message lgtm.link.v1.RunTestsRequest
+ */
+export declare type RunTestsRequest = Message<"lgtm.link.v1.RunTestsRequest"> & {
+  /**
+   * Which tests the run runs.
+   *
+   * @generated from field: lgtm.link.v1.TestScope scope = 1;
+   */
+  scope: TestScope;
+
+  /**
+   * The suites to run. Empty for every suite.
+   *
+   * @generated from field: repeated string suites = 2;
+   */
+  suites: string[];
+
+  /**
+   * The commit to test. Absent for the checkout as it is.
+   *
+   * @generated from field: optional string commit = 3;
+   */
+  commit?: string | undefined;
+
+  /**
+   * The source that the client packed.
+   *
+   * @generated from field: lgtm.link.v1.TestSource source = 4;
+   */
+  source?: TestSource | undefined;
+};
+
+/**
+ * Describes the message lgtm.link.v1.RunTestsRequest.
+ * Use `create(RunTestsRequestSchema)` to create a new message.
+ */
+export declare const RunTestsRequestSchema: GenMessage<RunTestsRequest>;
+
+/**
+ * RunTestsResult holds the test run that started. Stage 2, part 11.
+ *
+ * @generated from message lgtm.link.v1.RunTestsResult
+ */
+export declare type RunTestsResult = Message<"lgtm.link.v1.RunTestsResult"> & {
+  /**
+   * The identifier of the run.
+   *
+   * @generated from field: string run_id = 1;
+   */
+  runId: string;
+
+  /**
+   * The legs of the run.
+   *
+   * @generated from field: repeated lgtm.link.v1.TestLegStatus legs = 2;
+   */
+  legs: TestLegStatus[];
+};
+
+/**
+ * Describes the message lgtm.link.v1.RunTestsResult.
+ * Use `create(RunTestsResultSchema)` to create a new message.
+ */
+export declare const RunTestsResultSchema: GenMessage<RunTestsResult>;
+
+/**
+ * TestLegStatus is the state of one leg of a test run. Stage 2, part 11.
+ *
+ * @generated from message lgtm.link.v1.TestLegStatus
+ */
+export declare type TestLegStatus = Message<"lgtm.link.v1.TestLegStatus"> & {
+  /**
+   * The suite's key.
+   *
+   * @generated from field: string suite_key = 1;
+   */
+  suiteKey: string;
+
+  /**
+   * The operating system of the leg.
+   *
+   * @generated from field: string os = 2;
+   */
+  os: string;
+
+  /**
+   * A word of the public TestLegState, such as running or passed.
+   *
+   * @generated from field: string state = 3;
+   */
+  state: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.TestLegStatus.
+ * Use `create(TestLegStatusSchema)` to create a new message.
+ */
+export declare const TestLegStatusSchema: GenMessage<TestLegStatus>;
+
+/**
+ * ReadTestRunRequest reads the server's account of a test run. Stage 2, part 11.
+ *
+ * @generated from message lgtm.link.v1.ReadTestRunRequest
+ */
+export declare type ReadTestRunRequest = Message<"lgtm.link.v1.ReadTestRunRequest"> & {
+  /**
+   * The identifier of the run.
+   *
+   * @generated from field: string run_id = 1;
+   */
+  runId: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.ReadTestRunRequest.
+ * Use `create(ReadTestRunRequestSchema)` to create a new message.
+ */
+export declare const ReadTestRunRequestSchema: GenMessage<ReadTestRunRequest>;
+
+/**
+ * ReadTestRunResult holds the server's account of a test run. Stage 2, part 11.
+ *
+ * @generated from message lgtm.link.v1.ReadTestRunResult
+ */
+export declare type ReadTestRunResult = Message<"lgtm.link.v1.ReadTestRunResult"> & {
+  /**
+   * The account, at most 32 KiB.
+   *
+   * @generated from field: string text = 1;
+   */
+  text: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.ReadTestRunResult.
+ * Use `create(ReadTestRunResultSchema)` to create a new message.
+ */
+export declare const ReadTestRunResultSchema: GenMessage<ReadTestRunResult>;
+
+/**
  * MessageWorkerDelivery is how the server sent a message to a worker.
  *
  * @generated from enum lgtm.link.v1.MessageWorkerDelivery
@@ -4072,6 +4896,34 @@ export enum ToolRefusalKind {
    * @generated from enum value: TOOL_REFUSAL_KIND_UNKNOWN_PLAN_GOAL = 45;
    */
   UNKNOWN_PLAN_GOAL = 45,
+
+  /**
+   * A recorded mockup names a path that the commit does not hold. Stage 2, part 9.
+   *
+   * @generated from enum value: TOOL_REFUSAL_KIND_MOCK_PATH_MISSING = 46;
+   */
+  MOCK_PATH_MISSING = 46,
+
+  /**
+   * The task's latest test run did not pass. Stage 2, part 11.
+   *
+   * @generated from enum value: TOOL_REFUSAL_KIND_TESTS_NOT_PASSED = 47;
+   */
+  TESTS_NOT_PASSED = 47,
+
+  /**
+   * The repository has no test definition. Stage 2, part 11.
+   *
+   * @generated from enum value: TOOL_REFUSAL_KIND_NO_TEST_DEFINITION = 48;
+   */
+  NO_TEST_DEFINITION = 48,
+
+  /**
+   * The test run does not exist. Stage 2, part 11.
+   *
+   * @generated from enum value: TOOL_REFUSAL_KIND_UNKNOWN_TEST_RUN = 49;
+   */
+  UNKNOWN_TEST_RUN = 49,
 }
 
 /**
@@ -4734,4 +5586,139 @@ export enum PlanGoalState {
  * Describes the enum lgtm.link.v1.PlanGoalState.
  */
 export declare const PlanGoalStateSchema: GenEnum<PlanGoalState>;
+
+/**
+ * ScreenKind is the kind of device of a screen. Stage 2, part 9.
+ *
+ * @generated from enum lgtm.link.v1.ScreenKind
+ */
+export enum ScreenKind {
+  /**
+   * @generated from enum value: SCREEN_KIND_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * A screen of a phone.
+   *
+   * @generated from enum value: SCREEN_KIND_PHONE = 1;
+   */
+  PHONE = 1,
+
+  /**
+   * A screen of a desktop.
+   *
+   * @generated from enum value: SCREEN_KIND_DESKTOP = 2;
+   */
+  DESKTOP = 2,
+}
+
+/**
+ * Describes the enum lgtm.link.v1.ScreenKind.
+ */
+export declare const ScreenKindSchema: GenEnum<ScreenKind>;
+
+/**
+ * FieldMatch is how a field of the mockups matches the contract. Stage 2, part 9.
+ *
+ * @generated from enum lgtm.link.v1.FieldMatch
+ */
+export enum FieldMatch {
+  /**
+   * @generated from enum value: FIELD_MATCH_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * The contract has the field as the mockups show it.
+   *
+   * @generated from enum value: FIELD_MATCH_MATCHES = 1;
+   */
+  MATCHES = 1,
+
+  /**
+   * The contract has the field in another form.
+   *
+   * @generated from enum value: FIELD_MATCH_DIFFERS = 2;
+   */
+  DIFFERS = 2,
+
+  /**
+   * The contract does not have the field.
+   *
+   * @generated from enum value: FIELD_MATCH_NEW = 3;
+   */
+  NEW = 3,
+
+  /**
+   * Nobody checked the field.
+   *
+   * @generated from enum value: FIELD_MATCH_UNCHECKED = 4;
+   */
+  UNCHECKED = 4,
+}
+
+/**
+ * Describes the enum lgtm.link.v1.FieldMatch.
+ */
+export declare const FieldMatchSchema: GenEnum<FieldMatch>;
+
+/**
+ * DesignGroup is the group of a value of the design file. Stage 2, part 9.
+ *
+ * @generated from enum lgtm.link.v1.DesignGroup
+ */
+export enum DesignGroup {
+  /**
+   * @generated from enum value: DESIGN_GROUP_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * Colours and their roles.
+   *
+   * @generated from enum value: DESIGN_GROUP_PALETTE = 1;
+   */
+  PALETTE = 1,
+
+  /**
+   * Fonts and sizes of type.
+   *
+   * @generated from enum value: DESIGN_GROUP_TYPE = 2;
+   */
+  TYPE = 2,
+
+  /**
+   * The sizes of spacing.
+   *
+   * @generated from enum value: DESIGN_GROUP_SPACE = 3;
+   */
+  SPACE = 3,
+
+  /**
+   * Corners, borders and shadows.
+   *
+   * @generated from enum value: DESIGN_GROUP_SHAPE = 4;
+   */
+  SHAPE = 4,
+
+  /**
+   * Animation and its timing.
+   *
+   * @generated from enum value: DESIGN_GROUP_MOTION = 5;
+   */
+  MOTION = 5,
+
+  /**
+   * The icons and their sizes.
+   *
+   * @generated from enum value: DESIGN_GROUP_ICONS = 6;
+   */
+  ICONS = 6,
+}
+
+/**
+ * Describes the enum lgtm.link.v1.DesignGroup.
+ */
+export declare const DesignGroupSchema: GenEnum<DesignGroup>;
 

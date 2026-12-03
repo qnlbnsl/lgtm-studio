@@ -79,8 +79,13 @@ import type { GenEnum, GenFile, GenMessage } from "@bufbuild/protobuf/codegenv2"
 import type { Message } from "@bufbuild/protobuf";
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
 import type { CloneRepository, LookAtFolder, MakeRepository, MergeBranch, ReadBranchLog } from "./folders_pb.js";
-import type { CancelTurn, DescribeHarness, Prompt, StartAgent, Steer, StopAgent } from "./agents_pb.js";
+import type { CancelTurn, Compact, DescribeHarness, Prompt, SetChoices, StartAgent, Steer, StopAgent } from "./agents_pb.js";
 import type { AnswerRequest, SetLevel } from "./requests_pb.js";
+import type { BeginSignIn, CancelSignIn, SignInInput } from "./signins_pb.js";
+import type { CancelActionRun, RunAction } from "./actions_pb.js";
+import type { RunPreview, StopPreviewCommand } from "./previews_pb.js";
+import type { FileLabels } from "./labels_pb.js";
+import type { ListTests, PackTestSource, RunTestPart, StopTestJob } from "./tests_pb.js";
 
 /**
  * Describes the file lgtm/link/v1/commands.proto.
@@ -248,6 +253,118 @@ export declare type Command = Message<"lgtm.link.v1.Command"> & {
      */
     value: ReadBranchLog;
     case: "readBranchLog";
+  } | {
+    /**
+     * Start a sign-in attempt of a harness. Stage 2, part 6.
+     *
+     * @generated from field: lgtm.link.v1.BeginSignIn begin_sign_in = 45;
+     */
+    value: BeginSignIn;
+    case: "beginSignIn";
+  } | {
+    /**
+     * End a waiting sign-in attempt. Stage 2, part 6.
+     *
+     * @generated from field: lgtm.link.v1.CancelSignIn cancel_sign_in = 46;
+     */
+    value: CancelSignIn;
+    case: "cancelSignIn";
+  } | {
+    /**
+     * Send the owner's keys to the sign-in program of an attempt. Stage 2, part 6.
+     *
+     * @generated from field: lgtm.link.v1.SignInInput sign_in_input = 47;
+     */
+    value: SignInInput;
+    case: "signInInput";
+  } | {
+    /**
+     * Change the model and the effort of a living session. Stage 2, part 8.
+     *
+     * @generated from field: lgtm.link.v1.SetChoices set_choices = 48;
+     */
+    value: SetChoices;
+    case: "setChoices";
+  } | {
+    /**
+     * Compact the conversation of an idle agent. Stage 2, part 8.
+     *
+     * @generated from field: lgtm.link.v1.Compact compact = 49;
+     */
+    value: Compact;
+    case: "compact";
+  } | {
+    /**
+     * Start one action file of a checkout. Stage 2, part 9.
+     *
+     * @generated from field: lgtm.link.v1.RunAction run_action = 50;
+     */
+    value: RunAction;
+    case: "runAction";
+  } | {
+    /**
+     * Stop an action run. Stage 2, part 9.
+     *
+     * @generated from field: lgtm.link.v1.CancelActionRun cancel_action_run = 51;
+     */
+    value: CancelActionRun;
+    case: "cancelActionRun";
+  } | {
+    /**
+     * Start a preview. Stage 2, part 9.
+     *
+     * @generated from field: lgtm.link.v1.RunPreview run_preview = 52;
+     */
+    value: RunPreview;
+    case: "runPreview";
+  } | {
+    /**
+     * Stop a preview. Stage 2, part 9.
+     *
+     * @generated from field: lgtm.link.v1.StopPreviewCommand stop_preview = 53;
+     */
+    value: StopPreviewCommand;
+    case: "stopPreview";
+  } | {
+    /**
+     * Send every label of a repository's files. Stage 2, part 9.
+     *
+     * @generated from field: lgtm.link.v1.FileLabels file_labels = 54;
+     */
+    value: FileLabels;
+    case: "fileLabels";
+  } | {
+    /**
+     * List the items of a test suite. Stage 2, part 11.
+     *
+     * @generated from field: lgtm.link.v1.ListTests list_tests = 55;
+     */
+    value: ListTests;
+    case: "listTests";
+  } | {
+    /**
+     * Run one part of a test suite. Stage 2, part 11.
+     *
+     * @generated from field: lgtm.link.v1.RunTestPart run_test_part = 56;
+     */
+    value: RunTestPart;
+    case: "runTestPart";
+  } | {
+    /**
+     * Stop a test job. Stage 2, part 11.
+     *
+     * @generated from field: lgtm.link.v1.StopTestJob stop_test_job = 57;
+     */
+    value: StopTestJob;
+    case: "stopTestJob";
+  } | {
+    /**
+     * Pack the source of a checkout for a test run. Stage 2, part 11.
+     *
+     * @generated from field: lgtm.link.v1.PackTestSource pack_test_source = 58;
+     */
+    value: PackTestSource;
+    case: "packTestSource";
   } | { case: undefined; value?: undefined };
 };
 
@@ -400,6 +517,35 @@ export declare type MachineState = Message<"lgtm.link.v1.MachineState"> & {
    * @generated from field: uint64 revision = 3;
    */
   revision: bigint;
+
+  /**
+   * The limit of agents that the owner set, 1 to 64. Absent when the owner set none, and then the
+   * machine's own limit applies. Stage 2, part 9.
+   *
+   * @generated from field: optional uint32 agent_limit = 4;
+   */
+  agentLimit?: number | undefined;
+
+  /**
+   * True when the machine runs agents. Stage 2, part 11.
+   *
+   * @generated from field: bool runs_agents = 5;
+   */
+  runsAgents: boolean;
+
+  /**
+   * True when the machine runs tests. Stage 2, part 11.
+   *
+   * @generated from field: bool runs_tests = 6;
+   */
+  runsTests: boolean;
+
+  /**
+   * The number of test jobs at a time. 0 means the number of processors. Stage 2, part 11.
+   *
+   * @generated from field: uint32 test_slots = 7;
+   */
+  testSlots: number;
 };
 
 /**

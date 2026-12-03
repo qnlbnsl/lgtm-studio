@@ -97,7 +97,8 @@ export declare type Preview = Message<"lgtm.v1.Preview"> & {
 export declare const PreviewSchema: GenMessage<Preview>;
 
 /**
- * One address at which a running product can be read. `url` is a full address, or a path on the server.
+ * One address at which a running product can be read. `url` is a full address on a display port
+ * of the Go server, or a path on the mock server's own address.
  *
  * @generated from message lgtm.v1.PreviewFrame
  */
@@ -428,8 +429,9 @@ export declare const PreviewStateSchema: GenEnum<PreviewState>;
  *
  * The product's pages are code that agents wrote. The server treats them as it treats a
  * codebase map: it serves them at a frame's own address, which is its own key, ends after a
- * short time, and never carries the owner's session. A real server serves each preview from a
- * hostname of its own, apart from the website's. Only then may the frame keep its own storage.
+ * short time, and never carries the owner's session. The Go server serves each open frame on a
+ * display port of its own, from the range that LGTM_DISPLAY_PORTS sets, 8790 to 8809 by default,
+ * so the port is the frame's own origin, apart from the website's.
  *
  * @generated from service lgtm.v1.PreviewService
  */

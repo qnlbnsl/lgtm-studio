@@ -20,6 +20,8 @@ message lgtm.link.v1.MergeBranch
   4 target string
   5 branch string
   6 message string
+  7 remove_credits bool
+  8 identity lgtm.link.v1.GitIdentity optional
 message lgtm.link.v1.BranchMerged
   1 operation_id string
   2 command_id string
@@ -145,6 +147,7 @@ enum lgtm.link.v1.RequestAction
   5 REQUEST_ACTION_TOOL
   6 REQUEST_ACTION_MODE
   7 REQUEST_ACTION_SANDBOX
+  8 REQUEST_ACTION_PERSONAL_FILE
 message lgtm.link.v1.PlanSprintRequest
   1 name string
   2 goal string
@@ -286,6 +289,7 @@ message lgtm.link.v1.FinishTaskRequest
   7 grade uint32 optional
   8 flags lgtm.link.v1.LedgerFlag repeated
   9 findings lgtm.link.v1.Finding repeated
+  10 tree_id string optional
 message lgtm.link.v1.FinishTaskResult
   1 state lgtm.link.v1.TaskState
 message lgtm.link.v1.PostRequest
@@ -536,6 +540,7 @@ message lgtm.link.v1.AccountUsageObserved
   4 limits lgtm.link.v1.AccountLimitReading repeated
   5 ordinary_usage_allowed bool optional
   6 observed_at google.protobuf.Timestamp
+  7 sign_in_id string optional
 message lgtm.link.v1.AccountLimitReading
   1 key string
   2 model_id string optional

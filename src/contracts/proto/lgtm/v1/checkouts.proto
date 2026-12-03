@@ -1,0 +1,770 @@
+// The files and the Git state of the checkouts of a project or a repository. Stage 2, part 9.
+syntax = "proto3";
+
+package lgtm.v1;
+
+import "google/protobuf/timestamp.proto";
+import "lgtm/v1/common.proto";
+
+option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1;lgtmv1";
+
+// FileService lists, reads and changes the files of a checkout through its machine. Every call
+// requires a website session. Each call that changes something requires Lgtm-Request-Key under
+// the rules of AgentService. GetServer lists lgtm.v1.FileService when the server has it.
+//
+// An unknown checkout, folder or agent gets `not_found`. A path that breaks a rule gets
+// `invalid_argument` with "The path is not valid." The error kinds of a machine call become codes:
+// NOT_FOUND is `not_found`, OUTSIDE is `invalid_argument` with "The path is not valid.", READ_ONLY
+// is `failed_precondition`, CHANGED is `aborted`, TOO_LARGE is `resource_exhausted`, DIRTY and
+// NO_MERGE are `failed_precondition`, EXISTS is `already_exists` with "The path already exists.",
+// FOLDER_CHANGED is `aborted` with "The folder changed since you opened it.", and the others are
+// `internal` with the call's detail.
+service FileService {
+  // ListCheckouts lists the checkouts of a project or a repository. It only reads.
+  rpc ListCheckouts(ListCheckoutsRequest) returns (ListCheckoutsResponse);
+  // ListFolder lists one folder of a checkout. It only reads.
+  rpc ListFolder(ListFolderRequest) returns (ListFolderResponse);
+  // SearchFiles finds files of a checkout by name. It only reads.
+  rpc SearchFiles(SearchFilesRequest) returns (SearchFilesResponse);
+  // ReadFile reads a part of a file. It only reads.
+  rpc ReadFile(ReadFileRequest) returns (ReadFileResponse);
+  // WriteFile writes a text file whose content the page read. Its read limit is 1 MiB and 4 KiB.
+  rpc WriteFile(WriteFileRequest) returns (WriteFileResponse);
+  // CreateEntry creates a file or a folder.
+  rpc CreateEntry(CreateEntryRequest) returns (CreateEntryResponse);
+  // RenameEntry renames or moves a file or a folder.
+  rpc RenameEntry(RenameEntryRequest) returns (RenameEntryResponse);
+  // DeleteEntry deletes a file or a folder.
+  rpc DeleteEntry(DeleteEntryRequest) returns (DeleteEntryResponse);
+  // SetFileLabel labels a path of a repository, or removes its label with FILE_LABEL_UNSPECIFIED.
+  // A scratch label on a tracked path gets `failed_precondition` with "The file is in Git."
+  // Sprint J.
+  rpc SetFileLabel(SetFileLabelRequest) returns (SetFileLabelResponse);
+  // WatchFileLabels sends every label of a repository, then each change. It only reads. Sprint J.
+  rpc WatchFileLabels(WatchFileLabelsRequest) returns (stream WatchFileLabelsResponse);
+  // ListArchive lists the archived scratch files of a repository. It only reads. Sprint J.
+  rpc ListArchive(ListArchiveRequest) returns (ListArchiveResponse);
+  // RestoreArchived restores an archived scratch file. Sprint J.
+  rpc RestoreArchived(RestoreArchivedRequest) returns (RestoreArchivedResponse);
+}
+
+// GitService reads and changes the Git state of a checkout through its machine, under the rules
+// of FileService.
+service GitService {
+  // GetGitStatus reads the status of a checkout. It only reads.
+  rpc GetGitStatus(GetGitStatusRequest) returns (GetGitStatusResponse);
+  // GetGitDiff reads the difference of one file. It only reads.
+  rpc GetGitDiff(GetGitDiffRequest) returns (GetGitDiffResponse);
+  // ListCommits reads a page of the history. It only reads.
+  rpc ListCommits(ListCommitsRequest) returns (ListCommitsResponse);
+  // GetCommit reads one commit with its files. It only reads.
+  rpc GetCommit(GetCommitRequest) returns (GetCommitResponse);
+  // StageFiles stages or unstages files.
+  rpc StageFiles(StageFilesRequest) returns (StageFilesResponse);
+  // DiscardChanges discards changes of files.
+  rpc DiscardChanges(DiscardChangesRequest) returns (DiscardChangesResponse);
+  // CommitChanges commits the staged changes.
+  rpc CommitChanges(CommitChangesRequest) returns (CommitChangesResponse);
+  // UpdateFromBase merges the base of a checkout's branch into it.
+  rpc UpdateFromBase(UpdateFromBaseRequest) returns (UpdateFromBaseResponse);
+  // CheckIntegration lists what blocks the integration of a team's branch. It only reads.
+  rpc CheckIntegration(CheckIntegrationRequest) returns (CheckIntegrationResponse);
+  // IntegrateTeam merges a team's branch into its project's branch.
+  rpc IntegrateTeam(IntegrateTeamRequest) returns (IntegrateTeamResponse);
+  // GetConflict reads the parts of a conflicted file. It only reads.
+  rpc GetConflict(GetConflictRequest) returns (GetConflictResponse);
+  // ResolveConflict resolves a conflicted file.
+  rpc ResolveConflict(ResolveConflictRequest) returns (ResolveConflictResponse);
+  // FinishMerge finishes or aborts a merge.
+  rpc FinishMerge(FinishMergeRequest) returns (FinishMergeResponse);
+  // GenerateCommitMessage writes a commit message for the staged changes with the service's
+  // model. It takes no request key. Sprint B.
+  rpc GenerateCommitMessage(GenerateCommitMessageRequest) returns (GenerateCommitMessageResponse);
+}
+
+// CheckoutRef names a checkout.
+message CheckoutRef {
+  // The checkout. Exactly one is present.
+  oneof place {
+    // A saved folder, such as a repository's main checkout.
+    string folder_id = 1;
+    // The worktree of an agent.
+    string agent_id = 2;
+  }
+}
+
+// Checkout describes one checkout of a project or a repository.
+message Checkout {
+  // The checkout.
+  CheckoutRef ref = 1;
+  // The checkout's label.
+  string label = 2;
+  // What the checkout is.
+  CheckoutKind kind = 3;
+  // The checked-out branch. Absent for a detached head.
+  optional string branch = 4;
+  // The machine that holds the checkout.
+  string client_id = 5;
+  // The machine's name.
+  string client_name = 6;
+  // The agent that works in the checkout. Absent without one.
+  optional string agent_id = 7;
+  // The ref that the branch compares with. Absent without one.
+  optional string parent_ref = 8;
+  // True when the owner may not change the checkout.
+  bool read_only = 9;
+  // True when the machine is online.
+  bool online = 10;
+  // The project of the checkout.
+  string project_id = 11;
+}
+
+// CheckoutKind is what a checkout is.
+enum CheckoutKind {
+  CHECKOUT_KIND_UNSPECIFIED = 0;
+  // The repository's main checkout.
+  CHECKOUT_KIND_MAIN = 1;
+  // The worktree of a project.
+  CHECKOUT_KIND_PROJECT = 2;
+  // The worktree of a team.
+  CHECKOUT_KIND_TEAM = 3;
+  // The worktree of a worker.
+  CHECKOUT_KIND_WORKER = 4;
+}
+
+// ListCheckoutsRequest names a project or a repository.
+message ListCheckoutsRequest {
+  // The project. Empty when the repository is named.
+  string project_id = 1;
+  // The repository. Empty when the project is named.
+  string repository_id = 2;
+}
+
+// ListCheckoutsResponse holds the checkouts.
+message ListCheckoutsResponse {
+  // The checkouts.
+  repeated Checkout checkouts = 1;
+}
+
+// ListFolderRequest names a folder of a checkout.
+message ListFolderRequest {
+  // The checkout.
+  CheckoutRef checkout = 1;
+  // The folder relative to the checkout's root. Empty for the root.
+  string path = 2;
+}
+
+// ListFolderResponse holds the entries of a folder.
+message ListFolderResponse {
+  // The entries, at most 2,000.
+  repeated FileEntry entries = 1;
+  // True when the folder holds more entries than the reply.
+  bool truncated = 2;
+}
+
+// FileEntry is one entry of a folder.
+message FileEntry {
+  // The entry's name, at most 255 bytes.
+  string name = 1;
+  // What the entry is.
+  FileEntryKind kind = 2;
+  // The size of a file in bytes.
+  uint64 size = 3;
+  // The entry's state in Git.
+  FileMark mark = 4;
+  // The entry's label. Unspecified without one. Sprint J.
+  FileLabel label = 5;
+  // True when Git tracks the entry. Sprint J.
+  bool tracked = 6;
+}
+
+// FileEntryKind is what a folder entry is.
+enum FileEntryKind {
+  FILE_ENTRY_KIND_UNSPECIFIED = 0;
+  // A regular file.
+  FILE_ENTRY_KIND_FILE = 1;
+  // A folder.
+  FILE_ENTRY_KIND_FOLDER = 2;
+  // A symbolic link.
+  FILE_ENTRY_KIND_LINK = 3;
+  // Any other kind of entry.
+  FILE_ENTRY_KIND_OTHER = 4;
+}
+
+// FileMark is the state of an entry in Git.
+enum FileMark {
+  FILE_MARK_UNSPECIFIED = 0;
+  // Git knows the entry and it has no change.
+  FILE_MARK_CLEAN = 1;
+  // The entry changed.
+  FILE_MARK_MODIFIED = 2;
+  // The entry was added.
+  FILE_MARK_ADDED = 3;
+  // The entry was deleted.
+  FILE_MARK_DELETED = 4;
+  // The entry was renamed.
+  FILE_MARK_RENAMED = 5;
+  // Git does not track the entry.
+  FILE_MARK_UNTRACKED = 6;
+  // Git ignores the entry.
+  FILE_MARK_IGNORED = 7;
+  // The entry has a conflict.
+  FILE_MARK_CONFLICTED = 8;
+}
+
+// SearchFilesRequest finds files of a checkout by name.
+message SearchFilesRequest {
+  // The checkout.
+  CheckoutRef checkout = 1;
+  // The text to find, 1 to 256 bytes.
+  string query = 2;
+  // The most paths to return, 1 to 200.
+  uint32 limit = 3;
+}
+
+// SearchFilesResponse holds the paths that match.
+message SearchFilesResponse {
+  // The paths relative to the checkout's root.
+  repeated string paths = 1;
+  // True when more paths match than the reply holds.
+  bool truncated = 2;
+}
+
+// ReadFileRequest names a part of a file.
+message ReadFileRequest {
+  // The checkout.
+  CheckoutRef checkout = 1;
+  // The file relative to the checkout's root.
+  string path = 2;
+  // The offset of the first byte to read.
+  uint64 offset = 3;
+}
+
+// ReadFileResponse holds a part of a file.
+message ReadFileResponse {
+  // The facts of the file.
+  FileDetails details = 1;
+  // The bytes from the offset, at most 1,048,576.
+  bytes data = 2;
+  // True when the file goes on after these bytes.
+  bool more = 3;
+}
+
+// FileDetails holds the facts of a file.
+message FileDetails {
+  // The size of the whole file in bytes.
+  uint64 size = 1;
+  // The sniffed media type.
+  string media_type = 2;
+  // What kind of content the file holds.
+  FileKind kind = 3;
+  // The SHA-256 of the whole file, 32 bytes.
+  bytes sha256 = 4;
+  // True when the file cannot be written.
+  bool read_only = 5;
+  // The time the file last changed.
+  google.protobuf.Timestamp modified_at = 6;
+}
+
+// FileKind is the kind of content of a file.
+enum FileKind {
+  FILE_KIND_UNSPECIFIED = 0;
+  // Text that the page can show and edit.
+  FILE_KIND_TEXT = 1;
+  // A picture that the page can show.
+  FILE_KIND_IMAGE = 2;
+  // Any other content.
+  FILE_KIND_BINARY = 3;
+}
+
+// WriteFileRequest writes a text file.
+message WriteFileRequest {
+  // The checkout.
+  CheckoutRef checkout = 1;
+  // The file relative to the checkout's root.
+  string path = 2;
+  // The SHA-256 of the content that the page read, 32 bytes. Empty for a new file.
+  bytes base_sha256 = 3;
+  // The new text, at most 1,048,576 bytes.
+  string text = 4;
+}
+
+// WriteFileResponse holds the facts of the written file.
+message WriteFileResponse {
+  // The SHA-256 of the written content, 32 bytes.
+  bytes sha256 = 1;
+}
+
+// CreateEntryRequest creates a file or a folder.
+message CreateEntryRequest {
+  // The checkout.
+  CheckoutRef checkout = 1;
+  // The new path relative to the checkout's root.
+  string path = 2;
+  // A file or a folder.
+  FileEntryKind kind = 3;
+}
+
+// CreateEntryResponse is the empty receipt of a new entry.
+message CreateEntryResponse {}
+
+// RenameEntryRequest renames or moves a file or a folder.
+message RenameEntryRequest {
+  // The checkout.
+  CheckoutRef checkout = 1;
+  // The path to move.
+  string from_path = 2;
+  // The new path.
+  string to_path = 3;
+}
+
+// RenameEntryResponse is the empty receipt of a move.
+message RenameEntryResponse {}
+
+// DeleteEntryRequest deletes a file or a folder.
+message DeleteEntryRequest {
+  // The checkout.
+  CheckoutRef checkout = 1;
+  // The path to delete.
+  string path = 2;
+  // The number of entries that the page showed for a folder, or 0 for a file.
+  uint32 expected_entries = 3;
+}
+
+// DeleteEntryResponse is the empty receipt of a deletion.
+message DeleteEntryResponse {}
+
+// FileLabel is the label of a file. Sprint J.
+enum FileLabel {
+  FILE_LABEL_UNSPECIFIED = 0;
+  // A personal file, hidden from agents until the owner allows a read of a copy.
+  FILE_LABEL_PERSONAL = 1;
+  // A scratch file, kept out of Git, archived after 7 days and deleted after 30.
+  FILE_LABEL_SCRATCH = 2;
+}
+
+// LabeledPath is one labelled path of a repository. Sprint J.
+message LabeledPath {
+  // The path relative to the repository's root, which identifies the record.
+  string path = 1;
+  // The path's label.
+  FileLabel label = 2;
+}
+
+// SetFileLabelRequest labels a path of a repository. Sprint J.
+message SetFileLabelRequest {
+  // The repository.
+  string repository_id = 1;
+  // The path relative to the repository's root.
+  string path = 2;
+  // The label. Unspecified removes the label.
+  FileLabel label = 3;
+}
+
+// SetFileLabelResponse is the empty receipt of a label. Sprint J.
+message SetFileLabelResponse {}
+
+// WatchFileLabelsRequest names the repository whose labels the page shows. Sprint J.
+message WatchFileLabelsRequest {
+  // The repository.
+  string repository_id = 1;
+}
+
+// WatchFileLabelsResponse carries every label of a repository or one change. Sprint J.
+message WatchFileLabelsResponse {
+  // The snapshot or the change. Exactly one is present.
+  oneof change {
+    // The first message holds every labelled path.
+    LabeledPathList all = 1;
+    // A path whose label is new or changed.
+    LabeledPath saved = 2;
+    // A path whose label was removed.
+    string removed_id = 3;
+  }
+  // The position of this response in the server's change feed.
+  FeedPosition position = 4;
+}
+
+// LabeledPathList holds every labelled path of a repository in one snapshot. Sprint J.
+message LabeledPathList {
+  // The labelled paths.
+  repeated LabeledPath paths = 1;
+}
+
+// ListArchiveRequest names the main checkout of a repository. Sprint J.
+message ListArchiveRequest {
+  // The repository's main checkout.
+  CheckoutRef checkout = 1;
+}
+
+// ListArchiveResponse holds the archived scratch files of a repository. Sprint J.
+message ListArchiveResponse {
+  // The archived files, at most 2,000.
+  repeated ArchivedFile files = 1;
+}
+
+// ArchivedFile is one archived scratch file. Sprint J.
+message ArchivedFile {
+  // The path relative to the repository's root.
+  string path = 1;
+  // The size in bytes.
+  uint64 size = 2;
+  // The time the file was archived.
+  google.protobuf.Timestamp changed_at = 3;
+}
+
+// RestoreArchivedRequest names an archived scratch file to restore. Sprint J.
+message RestoreArchivedRequest {
+  // The repository's main checkout.
+  CheckoutRef checkout = 1;
+  // The path relative to the repository's root.
+  string path = 2;
+}
+
+// RestoreArchivedResponse is the empty receipt of a restore. Sprint J.
+message RestoreArchivedResponse {}
+
+// GetGitStatusRequest names a checkout.
+message GetGitStatusRequest {
+  // The checkout.
+  CheckoutRef checkout = 1;
+}
+
+// GetGitStatusResponse holds the status of a checkout.
+message GetGitStatusResponse {
+  // The status.
+  GitStatus status = 1;
+}
+
+// GitStatus is the status of a checkout.
+message GitStatus {
+  // The checked-out branch. Absent for a detached head.
+  optional string branch = 1;
+  // The commit of the head.
+  string head = 2;
+  // The commits that the branch has and the parent does not. Absent without a parent.
+  optional uint32 ahead = 3;
+  // The commits that the parent has and the branch does not. Absent without a parent.
+  optional uint32 behind = 4;
+  // The changed paths, at most 2,000.
+  repeated GitChange changes = 5;
+  // True when the checkout has more changes than the reply.
+  bool truncated = 6;
+  // The merge in progress. Absent without one.
+  optional GitMergeState merge = 7;
+}
+
+// GitChange is one changed path.
+message GitChange {
+  // The path relative to the checkout's root.
+  string path = 1;
+  // The path before a rename. Absent otherwise.
+  optional string old_path = 2;
+  // The status letter of the index, or a space.
+  string index = 3;
+  // The status letter of the working tree, or a space.
+  string worktree = 4;
+  // The lines added. Absent when unknown.
+  optional uint32 added = 5;
+  // The lines deleted. Absent when unknown.
+  optional uint32 deleted = 6;
+  // True when Git treats the file as binary.
+  bool binary = 7;
+}
+
+// GitMergeState is a merge in progress.
+message GitMergeState {
+  // The ref that is being merged.
+  string from_ref = 1;
+  // The conflicted paths, at most 500.
+  repeated string conflicted = 2;
+}
+
+// GetGitDiffRequest names the difference of one file.
+message GetGitDiffRequest {
+  // The checkout.
+  CheckoutRef checkout = 1;
+  // The file relative to the checkout's root.
+  string path = 2;
+  // Which difference to read.
+  DiffSide side = 3;
+  // The commit, for the side of a commit.
+  optional string commit = 4;
+  // The lines of context, 0 to 20.
+  uint32 context = 5;
+}
+
+// DiffSide is which difference of a file to read.
+enum DiffSide {
+  DIFF_SIDE_UNSPECIFIED = 0;
+  // The staged changes.
+  DIFF_SIDE_STAGED = 1;
+  // The changes that are not staged.
+  DIFF_SIDE_UNSTAGED = 2;
+  // The changes of a commit.
+  DIFF_SIDE_COMMIT = 3;
+}
+
+// GetGitDiffResponse holds the difference of one file.
+message GetGitDiffResponse {
+  // True when Git treats the file as binary.
+  bool binary = 1;
+  // True when the patch is above its limit of 2 MiB and is not sent.
+  bool large = 2;
+  // The patch.
+  string patch = 3;
+}
+
+// ListCommitsRequest names a page of the history.
+message ListCommitsRequest {
+  // The checkout.
+  CheckoutRef checkout = 1;
+  // The commit after which the page starts. Absent for the head.
+  optional string after = 2;
+  // The most commits to return, 1 to 30.
+  uint32 limit = 3;
+}
+
+// ListCommitsResponse holds a page of the history.
+message ListCommitsResponse {
+  // The commits.
+  repeated GitCommitInfo commits = 1;
+  // True when older commits follow.
+  bool more = 2;
+}
+
+// GitCommitInfo describes one commit.
+message GitCommitInfo {
+  // The commit's object name.
+  string hash = 1;
+  // The object names of its parents.
+  repeated string parents = 2;
+  // The author's name, at most 256 bytes.
+  string author_name = 3;
+  // The author's time.
+  google.protobuf.Timestamp author_time = 4;
+  // The first line of the message, at most 512 bytes.
+  string subject = 5;
+  // The refs that point at the commit, at most 8.
+  repeated string refs = 6;
+}
+
+// GetCommitRequest names one commit.
+message GetCommitRequest {
+  // The checkout.
+  CheckoutRef checkout = 1;
+  // The commit's object name.
+  string commit = 2;
+}
+
+// GetCommitResponse holds one commit with its files.
+message GetCommitResponse {
+  // The commit.
+  GitCommitInfo commit = 1;
+  // The rest of the message, at most 4 KiB.
+  string body = 2;
+  // The changed files, at most 300.
+  repeated GitChange files = 3;
+  // True when the commit changed more files than the reply.
+  bool truncated = 4;
+}
+
+// StageFilesRequest stages or unstages files.
+message StageFilesRequest {
+  // The checkout.
+  CheckoutRef checkout = 1;
+  // The paths, at most 500.
+  repeated string paths = 2;
+  // True for every changed path.
+  bool all = 3;
+  // True to unstage instead.
+  bool unstage = 4;
+}
+
+// StageFilesResponse is the empty receipt of a stage.
+message StageFilesResponse {}
+
+// DiscardChangesRequest discards changes of files.
+message DiscardChangesRequest {
+  // The checkout.
+  CheckoutRef checkout = 1;
+  // The paths, at most 500.
+  repeated string paths = 2;
+  // True for every changed path.
+  bool all = 3;
+}
+
+// DiscardChangesResponse is the empty receipt of a discard.
+message DiscardChangesResponse {}
+
+// CommitChangesRequest commits the staged changes.
+message CommitChangesRequest {
+  // The checkout.
+  CheckoutRef checkout = 1;
+  // The message, 1 to 4,096 bytes.
+  string message = 2;
+  // Commit only these paths, at most 100. Empty for every staged change.
+  repeated string only_paths = 3;
+}
+
+// CommitChangesResponse holds the new commit.
+message CommitChangesResponse {
+  // The commit's object name.
+  string commit = 1;
+}
+
+// UpdateFromBaseRequest names a checkout whose branch takes its base.
+message UpdateFromBaseRequest {
+  // The checkout.
+  CheckoutRef checkout = 1;
+}
+
+// UpdateFromBaseResponse says how the merge went.
+message UpdateFromBaseResponse {
+  // How the merge went.
+  GitMergeResult result = 1;
+}
+
+// GitMergeResult says how a merge went.
+message GitMergeResult {
+  // How the merge went.
+  GitMergeOutcome outcome = 1;
+  // The new commit. Empty without one.
+  string commit = 2;
+  // The conflicted paths.
+  repeated string conflicted = 3;
+}
+
+// GitMergeOutcome is how a merge went.
+enum GitMergeOutcome {
+  GIT_MERGE_OUTCOME_UNSPECIFIED = 0;
+  // The ref was merged.
+  GIT_MERGE_OUTCOME_MERGED = 1;
+  // The branch already held the ref.
+  GIT_MERGE_OUTCOME_UP_TO_DATE = 2;
+  // The merge stopped with conflicts.
+  GIT_MERGE_OUTCOME_CONFLICTS = 3;
+}
+
+// CheckIntegrationRequest names a team.
+message CheckIntegrationRequest {
+  // The team.
+  string team_id = 1;
+}
+
+// CheckIntegrationResponse lists what blocks the integration.
+message CheckIntegrationResponse {
+  // Each blocker as a fixed sentence. Empty when nothing blocks.
+  repeated string blockers = 1;
+}
+
+// IntegrateTeamRequest names a team whose branch is merged.
+message IntegrateTeamRequest {
+  // The team.
+  string team_id = 1;
+}
+
+// IntegrateTeamResponse says how the merge went.
+message IntegrateTeamResponse {
+  // How the merge went.
+  GitMergeResult result = 1;
+}
+
+// GetConflictRequest names a conflicted file.
+message GetConflictRequest {
+  // The checkout.
+  CheckoutRef checkout = 1;
+  // The file relative to the checkout's root.
+  string path = 2;
+}
+
+// GetConflictResponse holds the parts of a conflicted file.
+message GetConflictResponse {
+  // The parts in the order of the file.
+  repeated ConflictPart parts = 1;
+  // A fingerprint of the file, which a resolution sends back.
+  bytes fingerprint = 2;
+  // True when the file is above its limit and holds no parts.
+  bool too_large = 3;
+}
+
+// ConflictPart is a run of agreed lines or one conflict block.
+message ConflictPart {
+  // The part. Exactly one is present.
+  oneof part {
+    // Lines that both sides agree on.
+    ConflictLines agreed = 1;
+    // A block where the sides differ.
+    ConflictBlock block = 2;
+  }
+}
+
+// ConflictLines holds lines that both sides agree on.
+message ConflictLines {
+  // The lines.
+  repeated string lines = 1;
+}
+
+// ConflictBlock holds the lines of both sides and of their base.
+message ConflictBlock {
+  // The lines of the checkout's branch.
+  repeated string ours = 1;
+  // The lines of the common base.
+  repeated string base = 2;
+  // The lines of the merged ref.
+  repeated string theirs = 3;
+}
+
+// ResolveConflictRequest resolves a conflicted file.
+message ResolveConflictRequest {
+  // The checkout.
+  CheckoutRef checkout = 1;
+  // The file relative to the checkout's root.
+  string path = 2;
+  // The fingerprint that GetConflict gave.
+  bytes fingerprint = 3;
+  // One choice for each block.
+  repeated ConflictChoice choices = 4;
+  // True to mark the file as resolved as it is.
+  bool mark_only = 5;
+}
+
+// ConflictChoice is the choice for one conflict block.
+enum ConflictChoice {
+  CONFLICT_CHOICE_UNSPECIFIED = 0;
+  // Keep the lines of the checkout's branch.
+  CONFLICT_CHOICE_OURS = 1;
+  // Keep the lines of the merged ref.
+  CONFLICT_CHOICE_THEIRS = 2;
+  // Keep both, ours first.
+  CONFLICT_CHOICE_BOTH = 3;
+}
+
+// ResolveConflictResponse is the empty receipt of a resolution.
+message ResolveConflictResponse {}
+
+// FinishMergeRequest finishes or aborts a merge.
+message FinishMergeRequest {
+  // The checkout.
+  CheckoutRef checkout = 1;
+  // True to abort the merge.
+  bool abort = 2;
+}
+
+// FinishMergeResponse holds the commit that finished the merge.
+message FinishMergeResponse {
+  // The commit. Absent for an aborted merge.
+  optional string commit = 1;
+}
+
+// GenerateCommitMessageRequest names a checkout whose staged changes need a message. Sprint B.
+message GenerateCommitMessageRequest {
+  // The checkout.
+  CheckoutRef checkout = 1;
+}
+
+// GenerateCommitMessageResponse holds the written message. Sprint B.
+message GenerateCommitMessageResponse {
+  // The message.
+  string message = 1;
+}

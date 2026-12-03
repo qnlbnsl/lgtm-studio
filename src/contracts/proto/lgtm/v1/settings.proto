@@ -1,0 +1,197 @@
+// The settings and the status of the service. Stage 2, part 9.
+syntax = "proto3";
+
+package lgtm.v1;
+
+import "google/protobuf/timestamp.proto";
+import "lgtm/v1/common.proto";
+import "lgtm/v1/projects.proto";
+
+option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1;lgtmv1";
+
+// SettingsService reads and changes the settings of the service, and reads its status. Every call
+// requires a website session. Each call that changes something requires Lgtm-Request-Key under
+// the rules of AgentService. GetServer lists lgtm.v1.SettingsService when the server has it.
+service SettingsService {
+  // WatchServiceSettings sends the settings, then each change. It only reads.
+  rpc WatchServiceSettings(WatchServiceSettingsRequest) returns (stream WatchServiceSettingsResponse);
+  // SetServiceSettings replaces the settings. A base revision that is not the latest gets
+  // `aborted`.
+  rpc SetServiceSettings(SetServiceSettingsRequest) returns (SetServiceSettingsResponse);
+  // GetServerStatus reads the status of the server. It only reads.
+  rpc GetServerStatus(GetServerStatusRequest) returns (GetServerStatusResponse);
+  // CheckForUpdate asks whether a newer version exists. It only reads.
+  rpc CheckForUpdate(CheckForUpdateRequest) returns (CheckForUpdateResponse);
+  // RestartServer restarts the server.
+  rpc RestartServer(RestartServerRequest) returns (RestartServerResponse);
+}
+
+// ServiceSettings are the settings of the service.
+message ServiceSettings {
+  // The revision of the settings, which grows with each change.
+  uint64 revision = 1;
+  // True when commits carry no credit lines of agents.
+  bool remove_agent_credits = 2;
+  // The address at which the website reaches the server. Empty for the address of the request.
+  string public_address = 3;
+  // Whose account pushes and opens pull requests.
+  GithubAs github_as = 4;
+  // Field 5 is kept free.
+  reserved 5;
+  // The model that writes commit messages. Absent for none.
+  optional GitMessagesModel git_messages = 6;
+  // True when the owner may open terminals. From sprint C.
+  bool terminals_enabled = 7;
+  // The rules for agents that stall. From sprint D.
+  StallWatch stall = 8;
+  // True when the owner dismissed the offer of the phone. From sprint E.
+  bool phone_offer_dismissed = 9;
+  // True when the owner finished the first run. From sprint E.
+  bool first_run_done = 10;
+}
+
+// GitMessagesModel is the model that writes commit messages.
+message GitMessagesModel {
+  // The harness slug.
+  string harness = 1;
+  // The model identifier.
+  string model_id = 2;
+  // The effort identifier. Absent for the model's default.
+  optional string effort_id = 3;
+}
+
+// StallWatch holds the rules for agents that stall. The defaults are the mock's. Sprint D.
+message StallWatch {
+  // True when the rules apply. True by default.
+  bool on = 1;
+  // The minutes of silence after which a worker counts as stalled, 1 to 240, 10 by default.
+  uint32 worker_minutes = 2;
+  // The minutes of silence after which a lead counts as stalled, 1 to 240, 20 by default.
+  uint32 lead_minutes = 3;
+  // The minutes after which an assigned task that did not start counts, 1 to 120, 5 by default.
+  uint32 assigned_minutes = 4;
+  // True when a stalled agent is woken once before anything else. True by default.
+  bool wake_once = 5;
+  // The stalls after which the agent is replaced, 1 to 9, 3 by default.
+  uint32 replace_after = 6;
+  // The minutes to wait for usage to free up, 1 to 120, 5 by default.
+  uint32 usage_wait_minutes = 7;
+  // The tries to wait for usage, 0 to 99, 12 by default.
+  uint32 usage_tries = 8;
+  // The restarts after a crash, 0 to 9, 1 by default.
+  uint32 crash_restarts = 9;
+  // The minutes after which an idle team counts as stalled, 5 to 1,440, 60 by default.
+  uint32 team_idle_minutes = 10;
+}
+
+// ServiceSettingsView is the settings with the address that takes effect.
+message ServiceSettingsView {
+  // The settings.
+  ServiceSettings settings = 1;
+  // The public address that takes effect.
+  string effective_public_address = 2;
+}
+
+// WatchServiceSettingsRequest asks for the settings and their changes.
+message WatchServiceSettingsRequest {}
+
+// WatchServiceSettingsResponse carries the settings or a change to them.
+message WatchServiceSettingsResponse {
+  // The snapshot or the change. Exactly one is present.
+  oneof change {
+    // The first message holds the one record of the settings.
+    ServiceSettingsViewList all = 1;
+    // The settings after a change.
+    ServiceSettingsView saved = 2;
+    // The shared removal field. The settings are never removed.
+    string removed_id = 3;
+  }
+  // The position of this response in the server's change feed.
+  FeedPosition position = 4;
+}
+
+// ServiceSettingsViewList holds the settings in one snapshot.
+message ServiceSettingsViewList {
+  // The one record of the settings.
+  repeated ServiceSettingsView views = 1;
+}
+
+// SetServiceSettingsRequest replaces the settings.
+message SetServiceSettingsRequest {
+  // The revision that the page read.
+  uint64 base_revision = 1;
+  // The new settings, whose revision is ignored.
+  ServiceSettings settings = 2;
+}
+
+// SetServiceSettingsResponse holds the settings after the change.
+message SetServiceSettingsResponse {
+  // The settings.
+  ServiceSettings settings = 1;
+}
+
+// GetServerStatusRequest asks for the status of the server.
+message GetServerStatusRequest {}
+
+// GetServerStatusResponse holds the status of the server.
+message GetServerStatusResponse {
+  // The server's version.
+  string version = 1;
+  // The revision of the website contract that the server speaks.
+  uint32 contract = 2;
+  // When the server started.
+  google.protobuf.Timestamp started_at = 3;
+  // True when the database answers.
+  bool database_ok = 4;
+  // The state of the vault.
+  VaultState vault = 5;
+  // The machines that are online.
+  uint32 machines_online = 6;
+  // The machines that the server knows.
+  uint32 machines = 7;
+  // The server's data folder.
+  string data_folder = 8;
+  // The server's licence.
+  string licence = 9;
+}
+
+// VaultState is the state of the vault.
+enum VaultState {
+  VAULT_STATE_UNSPECIFIED = 0;
+  // The vault answers.
+  VAULT_STATE_READY = 1;
+  // The vault is sealed.
+  VAULT_STATE_SEALED = 2;
+  // The server cannot reach the vault.
+  VAULT_STATE_UNREACHABLE = 3;
+}
+
+// CheckForUpdateRequest asks whether a newer version exists.
+message CheckForUpdateRequest {}
+
+// CheckForUpdateResponse says whether a newer version exists.
+message CheckForUpdateResponse {
+  // The result of the check.
+  UpdateCheck result = 1;
+  // The newest version. Empty when unknown.
+  string newest_version = 2;
+}
+
+// UpdateCheck is the result of a check for an update.
+enum UpdateCheck {
+  UPDATE_CHECK_UNSPECIFIED = 0;
+  // The server runs the newest version.
+  UPDATE_CHECK_UP_TO_DATE = 1;
+  // A newer version exists.
+  UPDATE_CHECK_NEWER = 2;
+  // The server has no source of versions.
+  UPDATE_CHECK_NO_SOURCE = 3;
+  // The source could not be read.
+  UPDATE_CHECK_UNREADABLE = 4;
+}
+
+// RestartServerRequest asks the server to restart.
+message RestartServerRequest {}
+
+// RestartServerResponse is the empty receipt of a restart.
+message RestartServerResponse {}

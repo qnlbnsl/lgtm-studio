@@ -265,8 +265,11 @@ func (x *MapFacts) GetLinks() uint32 {
 type MapFrame struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Id    string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	// The address of the page. It is a full address, or a path on the server's own address.
-	// A page read from it must be shown in a frame with `sandbox="allow-scripts allow-popups"`.
+	// The address of the page. The Go server gives each open frame a display port of its own, from
+	// the range that LGTM_DISPLAY_PORTS sets, 8790 to 8809 by default, and the address is
+	// <scheme>://<display host>:<port>/?lgtm_frame=<key>. The display host is the host of the public
+	// address, or 127.0.0.1 without one. The mock server gives a path on its own address. A page
+	// read from it must be shown in a frame with `sandbox="allow-scripts allow-popups"`.
 	Url string `protobuf:"bytes,2,opt,name=url,proto3" json:"url,omitempty"`
 	// When the address stops working. A page that is already open keeps working.
 	ExpiresAt     *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=expires_at,json=expiresAt,proto3" json:"expires_at,omitempty"`

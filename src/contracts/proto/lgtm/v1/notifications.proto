@@ -1,0 +1,242 @@
+// The notifications of the service and their carriers. Stage 2, part 9, sprint E.
+syntax = "proto3";
+
+package lgtm.v1;
+
+import "google/protobuf/timestamp.proto";
+import "lgtm/v1/common.proto";
+
+option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1;lgtmv1";
+
+// NotificationService reads and changes the settings of notifications, and lists the
+// notifications. Every call requires a website session. Each call that changes something requires
+// Lgtm-Request-Key under the rules of AgentService, except SendTestNotification, which takes none.
+// The two watches only read. ntfy is the only carrier, by the owner's decision of 2026-12-02.
+// GetServer lists lgtm.v1.NotificationService when the server has it.
+service NotificationService {
+  // WatchNotificationSettings sends the settings, then each change.
+  rpc WatchNotificationSettings(WatchNotificationSettingsRequest) returns (stream WatchNotificationSettingsResponse);
+  // SetNotificationSettings replaces the settings. A base revision that is not the latest gets
+  // `aborted`.
+  rpc SetNotificationSettings(SetNotificationSettingsRequest) returns (SetNotificationSettingsResponse);
+  // SendTestNotification sends a test through a carrier.
+  rpc SendTestNotification(SendTestNotificationRequest) returns (SendTestNotificationResponse);
+  // WatchNotifications sends the newest 200 notifications, then each change.
+  rpc WatchNotifications(WatchNotificationsRequest) returns (stream WatchNotificationsResponse);
+  // RetryNotification sends a failed notification again.
+  rpc RetryNotification(RetryNotificationRequest) returns (RetryNotificationResponse);
+  // MarkNotificationsRead marks notifications as read.
+  rpc MarkNotificationsRead(MarkNotificationsReadRequest) returns (MarkNotificationsReadResponse);
+}
+
+// NotificationSettings are the settings of notifications. Email has no field, by the owner's
+// decision of 2026-12-02.
+message NotificationSettings {
+  // The revision of the settings, which grows with each change.
+  uint64 revision = 1;
+  // The ntfy carrier.
+  NtfyCarrier ntfy = 2;
+  // The events that are on.
+  repeated NotifyEvent events = 3;
+  // The quiet hours.
+  QuietHours quiet = 4;
+}
+
+// NtfyCarrier is the setting of the ntfy carrier.
+message NtfyCarrier {
+  // True when the carrier sends.
+  bool enabled = 1;
+  // The address of the ntfy server.
+  string server = 2;
+  // The topic.
+  string topic = 3;
+  // True when a token is stored. The token itself never leaves the server.
+  bool token_set = 4;
+}
+
+// QuietHours are the hours in which notifications wait.
+message QuietHours {
+  // True when the quiet hours apply.
+  bool on = 1;
+  // The start as HH:MM.
+  string start = 2;
+  // The end as HH:MM.
+  string end = 3;
+  // The time zone of start and end.
+  string time_zone = 4;
+  // True when urgent notifications go out during the quiet hours.
+  bool urgent_bypass = 5;
+}
+
+// NotifyEvent is an event that can send a notification.
+enum NotifyEvent {
+  NOTIFY_EVENT_UNSPECIFIED = 0;
+  // An agent asks a question.
+  NOTIFY_EVENT_QUESTION = 1;
+  // An agent waits for an approval.
+  NOTIFY_EVENT_APPROVAL = 2;
+  // A merge waits for the owner.
+  NOTIFY_EVENT_MERGE = 3;
+  // An agent failed.
+  NOTIFY_EVENT_AGENT_FAILED = 4;
+  // A sprint is done.
+  NOTIFY_EVENT_SPRINT_DONE = 5;
+  // An account reached a limit.
+  NOTIFY_EVENT_ACCOUNT_LIMIT = 6;
+  // A post waits for the owner.
+  NOTIFY_EVENT_POST_WAITING = 7;
+}
+
+// NotifyCarrier is a carrier of notifications. A later carrier adds a value.
+enum NotifyCarrier {
+  NOTIFY_CARRIER_UNSPECIFIED = 0;
+  // The ntfy service.
+  NOTIFY_CARRIER_NTFY = 1;
+}
+
+// WatchNotificationSettingsRequest asks for the settings and their changes.
+message WatchNotificationSettingsRequest {}
+
+// WatchNotificationSettingsResponse carries the settings or a change to them.
+message WatchNotificationSettingsResponse {
+  // The snapshot or the change. Exactly one is present.
+  oneof change {
+    // The first message holds the one record of the settings.
+    NotificationSettingsList all = 1;
+    // The settings after a change.
+    NotificationSettings saved = 2;
+    // The shared removal field. The settings are never removed.
+    string removed_id = 3;
+  }
+  // The position of this response in the server's change feed.
+  FeedPosition position = 4;
+}
+
+// NotificationSettingsList holds the settings in one snapshot.
+message NotificationSettingsList {
+  // The one record of the settings.
+  repeated NotificationSettings settings = 1;
+}
+
+// SetNotificationSettingsRequest replaces the settings.
+message SetNotificationSettingsRequest {
+  // The revision that the page read.
+  uint64 base_revision = 1;
+  // The new settings, whose revision is ignored.
+  NotificationSettings settings = 2;
+  // A new ntfy token, at most 512 bytes. Absent keeps the stored token.
+  optional string ntfy_token = 3;
+  // True to remove the stored ntfy token.
+  bool clear_ntfy_token = 4;
+}
+
+// SetNotificationSettingsResponse holds the settings after the change.
+message SetNotificationSettingsResponse {
+  // The settings.
+  NotificationSettings settings = 1;
+}
+
+// SendTestNotificationRequest names the carrier of a test.
+message SendTestNotificationRequest {
+  // The carrier.
+  NotifyCarrier carrier = 1;
+}
+
+// SendTestNotificationResponse says whether the carrier took the test.
+message SendTestNotificationResponse {
+  // True when the carrier accepted the test.
+  bool accepted = 1;
+  // Why the carrier refused it. Empty when it accepted.
+  string reason = 2;
+}
+
+// Notification is one notification.
+message Notification {
+  // The identifier of the notification.
+  string id = 1;
+  // The event that sent it.
+  NotifyEvent event = 2;
+  // The title, at most 256 bytes.
+  string title = 3;
+  // The route of the website that it opens.
+  string route = 4;
+  // When it was made.
+  google.protobuf.Timestamp created_at = 5;
+  // True when the owner read it.
+  bool read = 6;
+  // The state of its delivery as a whole.
+  DeliveryState state = 7;
+  // Its delivery through each carrier.
+  repeated Delivery deliveries = 8;
+}
+
+// Delivery is the delivery of a notification through one carrier.
+message Delivery {
+  // The carrier.
+  NotifyCarrier carrier = 1;
+  // The state of the delivery.
+  DeliveryState state = 2;
+  // Why it failed or waits. Empty otherwise.
+  string reason = 3;
+  // When the state last changed.
+  google.protobuf.Timestamp at = 4;
+}
+
+// DeliveryState is the state of a delivery.
+enum DeliveryState {
+  DELIVERY_STATE_UNSPECIFIED = 0;
+  // It waits to be sent.
+  DELIVERY_STATE_PENDING = 1;
+  // It was sent.
+  DELIVERY_STATE_SENT = 2;
+  // It waits for the end of the quiet hours.
+  DELIVERY_STATE_HELD = 3;
+  // It failed.
+  DELIVERY_STATE_FAILED = 4;
+  // No carrier is on.
+  DELIVERY_STATE_NO_CARRIER = 5;
+}
+
+// WatchNotificationsRequest asks for the notifications and their changes.
+message WatchNotificationsRequest {}
+
+// WatchNotificationsResponse carries the notifications or one change.
+message WatchNotificationsResponse {
+  // The snapshot or the change. Exactly one is present.
+  oneof change {
+    // The first message holds the newest 200 notifications.
+    NotificationList all = 1;
+    // A notification that is new or changed.
+    Notification saved = 2;
+    // The identifier of a notification that left the list.
+    string removed_id = 3;
+  }
+  // The position of this response in the server's change feed.
+  FeedPosition position = 4;
+}
+
+// NotificationList holds the newest notifications in one snapshot.
+message NotificationList {
+  // The notifications.
+  repeated Notification notifications = 1;
+}
+
+// RetryNotificationRequest names a failed notification.
+message RetryNotificationRequest {
+  // The identifier of the notification.
+  string id = 1;
+}
+
+// RetryNotificationResponse is the empty receipt of a retry.
+message RetryNotificationResponse {}
+
+// MarkNotificationsReadRequest names the notifications to mark as read.
+message MarkNotificationsReadRequest {
+  // The identifiers of the notifications.
+  repeated string ids = 1;
+  // True to mark every notification.
+  bool all = 2;
+}
+
+// MarkNotificationsReadResponse is the empty receipt of the marks.
+message MarkNotificationsReadResponse {}

@@ -11,6 +11,7 @@ message lgtm.link.v1.Steer
   3 turn uint64
   4 item uint64
   5 text string
+  6 attachments lgtm.link.v1.MessageAttachment repeated
 message lgtm.link.v1.MessageDelivered
   1 agent_id string
   2 start_id string
@@ -72,6 +73,12 @@ message lgtm.link.v1.CallToolRequest
   39 list_plan lgtm.link.v1.ListPlanRequest oneof=tool
   40 set_plan_goal lgtm.link.v1.SetPlanGoalRequest oneof=tool
   41 remove_plan_goal lgtm.link.v1.RemovePlanGoalRequest oneof=tool
+  42 record_mocks lgtm.link.v1.RecordMocksRequest oneof=tool
+  43 record_design lgtm.link.v1.RecordDesignRequest oneof=tool
+  44 request_personal_file lgtm.link.v1.RequestPersonalFileRequest oneof=tool
+  45 propose_models lgtm.link.v1.ProposeModelsRequest oneof=tool
+  46 run_tests lgtm.link.v1.RunTestsRequest oneof=tool
+  47 read_test_run lgtm.link.v1.ReadTestRunRequest oneof=tool
 message lgtm.link.v1.CallToolResponse
   10 start_worker lgtm.link.v1.StartWorkerResult oneof=result
   11 message_worker lgtm.link.v1.MessageWorkerResult oneof=result
@@ -104,6 +111,12 @@ message lgtm.link.v1.CallToolResponse
   39 list_plan lgtm.link.v1.ListPlanResult oneof=result
   40 set_plan_goal lgtm.link.v1.SetPlanGoalResult oneof=result
   41 remove_plan_goal lgtm.link.v1.RemovePlanGoalResult oneof=result
+  42 record_mocks lgtm.link.v1.RecordMocksResult oneof=result
+  43 record_design lgtm.link.v1.RecordDesignResult oneof=result
+  44 request_personal_file lgtm.link.v1.RequestPersonalFileResult oneof=result
+  45 propose_models lgtm.link.v1.ProposeModelsResult oneof=result
+  46 run_tests lgtm.link.v1.RunTestsResult oneof=result
+  47 read_test_run lgtm.link.v1.ReadTestRunResult oneof=result
   20 refusal lgtm.link.v1.ToolRefusal oneof=result
 message lgtm.link.v1.StartWorkerRequest
   1 role lgtm.link.v1.WorkerRole
@@ -226,3 +239,7 @@ enum lgtm.link.v1.ToolRefusalKind
   43 TOOL_REFUSAL_KIND_MERGE_UNAVAILABLE
   44 TOOL_REFUSAL_KIND_PLAN_FULL
   45 TOOL_REFUSAL_KIND_UNKNOWN_PLAN_GOAL
+  46 TOOL_REFUSAL_KIND_MOCK_PATH_MISSING
+  47 TOOL_REFUSAL_KIND_TESTS_NOT_PASSED
+  48 TOOL_REFUSAL_KIND_NO_TEST_DEFINITION
+  49 TOOL_REFUSAL_KIND_UNKNOWN_TEST_RUN

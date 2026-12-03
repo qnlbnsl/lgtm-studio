@@ -1,0 +1,84 @@
+// The files that the owner attaches to a message of an agent. Stage 2, part 8.
+syntax = "proto3";
+
+package lgtm.v1;
+
+import "lgtm/v1/agents.proto";
+
+option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1;lgtmv1";
+
+// AttachmentService uploads and reads the files that the owner attaches to a message. Every call
+// requires an owner session. The page uploads a file in parts of at most 1,048,576 bytes, and then
+// names the attachment in SendMessageRequest.attachment_ids. Attachment and AttachmentKind are in
+// agents.proto, because a thread item carries them.
+//
+// An unknown attachment gets `not_found` with "The attachment was not found." A size over a limit
+// gets `invalid_argument` with "{name} is larger than 100 MB", and a count or total over a limit
+// gets `resource_exhausted` with "The message holds too many files." An empty or invalid name gets
+// `invalid_argument` with "The request body is invalid."
+service AttachmentService {
+  // CreateAttachment requires Lgtm-Request-Key. It makes an empty attachment for an agent.
+  rpc CreateAttachment(CreateAttachmentRequest) returns (CreateAttachmentResponse);
+  // PutAttachmentPart takes no request key, because a part is idempotent by its offset.
+  rpc PutAttachmentPart(PutAttachmentPartRequest) returns (PutAttachmentPartResponse);
+  // ReadAttachmentPart only reads.
+  rpc ReadAttachmentPart(ReadAttachmentPartRequest) returns (ReadAttachmentPartResponse);
+}
+
+// CreateAttachmentRequest makes an empty attachment for an agent.
+message CreateAttachmentRequest {
+  // The agent whose message the file joins.
+  string agent_id = 1;
+  // The file's name.
+  string name = 2;
+  // The file's size, from 1 through 33,554,432 bytes.
+  uint64 size = 3;
+  // The media type that the page declared, kept for nothing but a diagnostic.
+  string declared_media_type = 4;
+  // The size of the original when the page resized a photo. Absent otherwise.
+  optional uint64 resized_from_bytes = 5;
+}
+
+// CreateAttachmentResponse names the new attachment.
+message CreateAttachmentResponse {
+  // The identifier of the attachment.
+  string attachment_id = 1;
+  // The size of each part, which is 1,048,576 bytes.
+  uint32 part_size = 2;
+}
+
+// PutAttachmentPartRequest uploads one part of an attachment.
+message PutAttachmentPartRequest {
+  // The identifier of the attachment.
+  string attachment_id = 1;
+  // The offset of the part's first byte.
+  uint64 offset = 2;
+  // The part, from 1 through 1,048,576 bytes.
+  bytes data = 3;
+}
+
+// PutAttachmentPartResponse says how much of the attachment arrived.
+message PutAttachmentPartResponse {
+  // The number of bytes received so far.
+  uint64 received = 1;
+  // The attachment, present once every byte has arrived.
+  Attachment attachment = 2;
+}
+
+// ReadAttachmentPartRequest names a part of an attachment.
+message ReadAttachmentPartRequest {
+  // The identifier of the attachment.
+  string attachment_id = 1;
+  // The offset of the first byte to read.
+  uint64 offset = 2;
+}
+
+// ReadAttachmentPartResponse holds a part of an attachment.
+message ReadAttachmentPartResponse {
+  // The bytes from the offset, at most 1,048,576.
+  bytes data = 1;
+  // The size of the whole file in bytes.
+  uint64 size = 2;
+  // The sniffed media type.
+  string media_type = 3;
+}

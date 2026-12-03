@@ -29,6 +29,18 @@ The owner chose Protocol Buffers and gRPC, a protocol for remote procedure calls
 | `usage.proto` | `UsageService` | The limits of each harness account, the recorded tokens with estimated prices, and usage findings |
 | `connections.proto` | `ConnectionService` | Connected GitHub accounts and a search of their repositories |
 | `streams.proto` | `StreamService` | One shared stream that carries several watches of a page, so that a page on HTTP/1.1 keeps connections free for its other calls |
+| `signins.proto` | `SignInService` | The sign-ins of each harness that the server holds, their attempts on a machine, and the methods each harness offers |
+| `attachments.proto` | `AttachmentService` | The pictures and files that the owner attaches to a message |
+| `checkouts.proto` | `FileService`, `GitService` | The files and the Git state of the checkouts of a project or a repository, and the labels of files |
+| `settings.proto` | `SettingsService` | The settings and the status of the service |
+| `terminals.proto` | `TerminalService` | The terminals that the owner opens on a machine |
+| `workflows.proto` | `WorkflowService` | The workflows of the build loop of the service and of each repository |
+| `notifications.proto` | `NotificationService` | The settings of notifications, their carrier, and the list of notifications |
+| `actions.proto` | `ActionService` | The action files of a checkout, their runs, and what the owner sees before a merge |
+| `mockups.proto` | `MockupService` | The mockups that a lead recorded and the design file of a repository |
+| `agent_files.proto` | `AgentFilesService` | The levels of the files that each agent starts with, their history, and the approvals of a repository file |
+| `harness_settings.proto` | `HarnessSettingsService` | The defaults of each harness, the models of each kind of work, installation, and the import of the owner's own settings |
+| `tests.proto` | `TestService` | The test runs that the testing client carries out on runners, and the test settings of a repository |
 
 A browser cannot speak gRPC itself. The website uses the Connect protocol over `fetch`.
 A server that answers Connect can answer gRPC from the same files.
@@ -52,6 +64,12 @@ sample behavior when `sample` is true. Both sample transports omit the service l
 | `tools.proto` | | The requests, results and refusals of LGTM Studio's tools for an agent, carried by `CallTool` |
 | `requests.proto` | | The requests that an agent waits on, their answers, and a change of an agent's level |
 | `usage.proto` | | The limits of an account as a session observed them, and the token counts of a turn |
+| `signins.proto` | | The sign-in attempts on a machine, and the sign-ins that the calls `GetSignIn` and `PutSignIn` carry |
+| `serve.proto` | | The calls that the server makes on a machine through the stream `Serve` |
+| `actions.proto` | | The runs of action files on a machine and their reports |
+| `previews.proto` | | The previews that a machine runs and their reports |
+| `labels.proto` | | The labels of the files of a repository that a machine applies |
+| `tests.proto` | | The test tools of a machine, the parts of a test run, and the test sources of `HasTestSource`, `PutTestSource` and `GetTestSource` |
 
 ### The keeper protocol in `lgtm.keeper.v1`
 
@@ -78,6 +96,7 @@ and the frame `EndNow` keep their numbers in every version.
 - On 2026-12-01, stage 1 amended revision 4 in place, because nothing has shipped. It added `requests.proto` and `usage.proto` and changed the revision 4 line of the record. Run the gate with `LGTM_LINK_BASE` set to the full commit of the landed revision 3 freeze, which keeps the lines of revisions 1 to 3 byte for byte.
 - On 2026-12-02, issue 1821 amended revision 4 in place again with the same base. `FolderFacts` gained `current_commit`, the commit that a checkout's HEAD names.
 - On 2026-12-02, issues 1884 and 1885 amended revision 4 in place again with the same base. The comments of `FolderFacts.remote` and `FolderFacts.main_branch` changed and no field changed. The client sends the Secure Shell shorthand `user@host:owner/repo.git` as `ssh://host/owner/repo.git`, and it asks the remote for its default branch when a checkout has no `refs/remotes/origin/HEAD`.
+- On 2026-12-02, stage 2 amended revision 4 in place again with the same base. It added `actions.proto`, `labels.proto`, `previews.proto`, `serve.proto`, `signins.proto` and `tests.proto`, ten calls of `LinkService`, and new arms, fields and values in the other files. The keeper protocol stays at version 1, because it only gained fields and arms.
 - Every message, field and call has a comment that says what it is for.
 
 ## What a server must do beyond the messages

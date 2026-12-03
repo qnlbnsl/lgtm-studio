@@ -1,0 +1,425 @@
+// The sign-ins of harnesses that the server holds. Stage 2, parts 6 and 7.
+syntax = "proto3";
+
+package lgtm.v1;
+
+import "google/protobuf/timestamp.proto";
+import "lgtm/v1/common.proto";
+import "lgtm/v1/usage.proto";
+
+option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1;lgtmv1";
+
+// SignInService manages the sign-ins of harnesses that the server holds and hands to machines.
+// Every call requires a website session. Each call that changes something requires
+// Lgtm-Request-Key under the rules of AgentService. GetServer lists lgtm.v1.SignInService when the
+// server has it.
+//
+// An unknown harness, a name or token outside its bounds, and a token for a Codex sign-in get
+// `invalid_argument`. A kind or a platform that the harness does not offer, and a variable outside
+// the platform's list, get `invalid_argument`. A name that its harness already has gets
+// `already_exists`. An unknown sign-in or attempt gets `not_found`. OpenBao out of reach gets
+// `unavailable`, and the database keeps no half of the change.
+service SignInService {
+  // WatchSignIns sends every sign-in, then each change.
+  rpc WatchSignIns(WatchSignInsRequest) returns (stream WatchSignInsResponse);
+  // AddSignIn adds a sign-in, last in the order of its harness.
+  rpc AddSignIn(AddSignInRequest) returns (AddSignInResponse);
+  // ReplaceSignInSecret replaces the secret of a sign-in. A secret of another harness than the
+  // sign-in's gets `invalid_argument`.
+  rpc ReplaceSignInSecret(ReplaceSignInSecretRequest) returns (ReplaceSignInSecretResponse);
+  // UpdateSignIn renames, turns on or off, moves, or sets the model of a sign-in.
+  rpc UpdateSignIn(UpdateSignInRequest) returns (UpdateSignInResponse);
+  // RemoveSignIn stops the agents of a sign-in and removes it.
+  rpc RemoveSignIn(RemoveSignInRequest) returns (RemoveSignInResponse);
+  // CheckSignIn describes the harness with the sign-in on each machine. The outcomes arrive
+  // through the watch.
+  rpc CheckSignIn(CheckSignInRequest) returns (CheckSignInResponse);
+  // StartMachineSignIn starts a sign-in attempt on one machine. A machine without the harness or
+  // offline gets `failed_precondition`. A second waiting attempt of the same sign-in gets
+  // `already_exists`.
+  rpc StartMachineSignIn(StartMachineSignInRequest) returns (StartMachineSignInResponse);
+  // CancelMachineSignIn ends a waiting attempt.
+  rpc CancelMachineSignIn(CancelMachineSignInRequest) returns (CancelMachineSignInResponse);
+  // FollowSignInOutput streams the masked output of an attempt's sign-in program, with offsets. It
+  // only reads.
+  rpc FollowSignInOutput(FollowSignInOutputRequest) returns (stream FollowSignInOutputResponse);
+  // SendSignInInput sends the owner's keys to an attempt's sign-in program.
+  rpc SendSignInInput(SendSignInInputRequest) returns (SendSignInInputResponse);
+  // SignOut removes the secret of a sign-in, or the session of one machine. The record stays.
+  rpc SignOut(SignInServiceSignOutRequest) returns (SignInServiceSignOutResponse);
+  // SetMachinePreferred marks or unmarks a sign-in as the one for new agents on a machine.
+  rpc SetMachinePreferred(SetMachinePreferredRequest) returns (SetMachinePreferredResponse);
+  // WatchSignInMethods sends the kinds and platforms that each harness offers, from the
+  // preflight's fixture. It only reads.
+  rpc WatchSignInMethods(WatchSignInMethodsRequest) returns (stream WatchSignInMethodsResponse);
+}
+
+// WatchSignInsRequest asks for every sign-in and its changes.
+message WatchSignInsRequest {}
+
+// WatchSignInsResponse carries every sign-in or one change.
+message WatchSignInsResponse {
+  // The snapshot or the change. Exactly one is present.
+  oneof change {
+    // The first message holds every sign-in.
+    SignInList all = 1;
+    // A sign-in that is new or changed.
+    SignIn saved = 2;
+    // The identifier of a removed sign-in.
+    string removed_id = 3;
+  }
+  // The position of this response in the server's change feed.
+  FeedPosition position = 4;
+}
+
+// SignInList holds every sign-in in one snapshot.
+message SignInList {
+  // The sign-ins in the order of each harness.
+  repeated SignIn sign_ins = 1;
+}
+
+// SignIn is one sign-in of a harness.
+message SignIn {
+  // The identifier, a lowercase UUID.
+  string id = 1;
+  // The harness slug: claude, codex, gemini or cursor.
+  string harness = 2;
+  // The owner's name for it, unique for its harness.
+  string name = 3;
+  // True when new agents may use it.
+  bool enabled = 4;
+  // Its place in the order of its harness, from 0.
+  uint32 position = 5;
+  // The model for new agents that name none. Absent for the harness's default.
+  optional string default_model_id = 6;
+  // When it was added.
+  google.protobuf.Timestamp added_at = 7;
+  // When its secret last changed.
+  google.protobuf.Timestamp secret_changed_at = 8;
+  // Its state on each machine.
+  repeated SignInMachine machines = 9;
+  // Its latest attempt, shown for one hour after it ends. Absent otherwise.
+  optional SignInAttempt attempt = 10;
+  // The windows of the limits of its account, as AccountUsage shows them.
+  repeated AccountUsageLimit limits = 11;
+  // Whether it is a subscription, a key or a cloud platform. Stage 2, part 6, sprint C.
+  SignInKind kind = 12;
+  // The platform of a cloud platform sign-in: bedrock, vertex or foundry. Absent otherwise.
+  optional string platform = 13;
+}
+
+// SignInKind is what a sign-in holds.
+enum SignInKind {
+  SIGN_IN_KIND_UNSPECIFIED = 0;
+  // A subscription that a person signs in with.
+  SIGN_IN_KIND_SUBSCRIPTION = 1;
+  // A key of the vendor's programming interface.
+  SIGN_IN_KIND_KEY = 2;
+  // A cloud platform with its variables and credentials file.
+  SIGN_IN_KIND_PLATFORM = 3;
+}
+
+// SignInMachine is the state of a sign-in on one machine.
+message SignInMachine {
+  // The machine.
+  string client_id = 1;
+  // Whether the sign-in works there.
+  SignInMachineState state = 2;
+  // When the server last checked it there.
+  google.protobuf.Timestamp checked_at = 3;
+  // The account that the harness reported there, at most 256 bytes. Absent when unknown.
+  optional string account = 4;
+  // True when the sign-in is the one for new agents of its harness on this machine.
+  bool preferred = 5;
+}
+
+// SignInMachineState is whether a sign-in works on a machine.
+enum SignInMachineState {
+  SIGN_IN_MACHINE_STATE_UNSPECIFIED = 0;
+  // Nobody checked it there yet.
+  SIGN_IN_MACHINE_STATE_NOT_CHECKED = 1;
+  // It works there.
+  SIGN_IN_MACHINE_STATE_WORKS = 2;
+  // The harness refused it there.
+  SIGN_IN_MACHINE_STATE_REFUSED = 3;
+  // The machine has no session of it.
+  SIGN_IN_MACHINE_STATE_NO_SESSION = 4;
+  // The owner signed it out there.
+  SIGN_IN_MACHINE_STATE_SIGNED_OUT = 5;
+}
+
+// SignInAttempt is one attempt to sign a machine in.
+message SignInAttempt {
+  // The identifier, a lowercase UUID.
+  string id = 1;
+  // The machine.
+  string client_id = 2;
+  // Where the attempt is.
+  SignInAttemptState state = 3;
+  // The address of a device sign-in. Absent otherwise.
+  optional string verification_url = 4;
+  // The code of a device sign-in. Absent otherwise.
+  optional string user_code = 5;
+  // When the attempt expires.
+  google.protobuf.Timestamp expires_at = 6;
+}
+
+// SignInAttemptState is where an attempt is.
+enum SignInAttemptState {
+  SIGN_IN_ATTEMPT_STATE_UNSPECIFIED = 0;
+  // The machine is starting the sign-in.
+  SIGN_IN_ATTEMPT_STATE_STARTING = 1;
+  // The sign-in waits for the owner.
+  SIGN_IN_ATTEMPT_STATE_WAITING_FOR_OWNER = 2;
+  // The machine signed in.
+  SIGN_IN_ATTEMPT_STATE_SIGNED_IN = 3;
+  // The attempt expired.
+  SIGN_IN_ATTEMPT_STATE_EXPIRED = 4;
+  // The attempt was cancelled.
+  SIGN_IN_ATTEMPT_STATE_CANCELLED = 5;
+  // The attempt failed.
+  SIGN_IN_ATTEMPT_STATE_FAILED = 6;
+}
+
+// SignInMethod is how a machine signs a harness in.
+enum SignInMethod {
+  SIGN_IN_METHOD_UNSPECIFIED = 0;
+  // The harness's own sign-in program runs in the sign-in terminal.
+  SIGN_IN_METHOD_TERMINAL = 1;
+  // The harness's device sign-in shows an address and a code.
+  SIGN_IN_METHOD_DEVICE_CODE = 2;
+  // The machine takes the sign-in that a login folder already holds.
+  SIGN_IN_METHOD_EXISTING_FOLDER = 3;
+}
+
+// PlatformSecret holds the secrets of a cloud platform sign-in.
+message PlatformSecret {
+  // The platform: bedrock, vertex or foundry.
+  string platform = 1;
+  // The platform's variables, at most 16, from the platform's list.
+  repeated SecretVariable variables = 2;
+  // The credentials file, at most 32,768 bytes. Absent without one.
+  optional bytes credentials_file = 3;
+}
+
+// SecretVariable is one variable of a cloud platform sign-in.
+message SecretVariable {
+  // The variable's name, at most 64 bytes.
+  string name = 1;
+  // The variable's value, at most 4,096 bytes.
+  string value = 2;
+}
+
+// AddSignInRequest adds a sign-in. The arm of the secret sets the kind: a key is api_key, a cloud
+// platform is platform, and a subscription is claude_token, gemini_document or no secret. A
+// Claude Code subscription requires claude_token, a Cursor key api_key, and a Gemini subscription
+// gemini_document. A Codex subscription refuses every secret, and a Codex sign-in accepts api_key.
+message AddSignInRequest {
+  // The harness slug.
+  string harness = 1;
+  // The owner's name for it.
+  string name = 2;
+  // The secret. At most one is present.
+  oneof secret {
+    // The token that claude setup-token printed.
+    string claude_token = 3;
+    // A key of the harness's vendor.
+    string api_key = 4;
+    // A Gemini session document.
+    string gemini_document = 5;
+    // The secrets of a cloud platform.
+    PlatformSecret platform = 6;
+  }
+}
+
+// AddSignInResponse holds the new sign-in.
+message AddSignInResponse {
+  // The sign-in.
+  SignIn sign_in = 1;
+}
+
+// ReplaceSignInSecretRequest replaces the secret of a sign-in.
+message ReplaceSignInSecretRequest {
+  // The identifier of the sign-in.
+  string sign_in_id = 1;
+  // The new secret. Exactly one is present.
+  oneof secret {
+    // The token that claude setup-token printed.
+    string claude_token = 2;
+    // A key of the harness's vendor.
+    string api_key = 3;
+    // A Gemini session document.
+    string gemini_document = 4;
+    // The secrets of a cloud platform.
+    PlatformSecret platform = 5;
+  }
+}
+
+// ReplaceSignInSecretResponse holds the sign-in after the change.
+message ReplaceSignInSecretResponse {
+  // The sign-in.
+  SignIn sign_in = 1;
+}
+
+// UpdateSignInRequest changes a sign-in. An absent field keeps its value.
+message UpdateSignInRequest {
+  // The identifier of the sign-in.
+  string sign_in_id = 1;
+  // The new name.
+  optional string name = 2;
+  // True to turn it on, false to turn it off.
+  optional bool enabled = 3;
+  // The new place in the order. A place past the end moves it last.
+  optional uint32 position = 4;
+  // The model for new agents. A present empty value clears it.
+  optional string default_model_id = 5;
+}
+
+// UpdateSignInResponse holds the sign-in after the change.
+message UpdateSignInResponse {
+  // The sign-in.
+  SignIn sign_in = 1;
+}
+
+// RemoveSignInRequest names a sign-in to remove.
+message RemoveSignInRequest {
+  // The identifier of the sign-in.
+  string sign_in_id = 1;
+}
+
+// RemoveSignInResponse is the empty receipt of a removal.
+message RemoveSignInResponse {}
+
+// CheckSignInRequest names a sign-in to check.
+message CheckSignInRequest {
+  // The identifier of the sign-in.
+  string sign_in_id = 1;
+}
+
+// CheckSignInResponse is the empty receipt of a check.
+message CheckSignInResponse {}
+
+// StartMachineSignInRequest starts a sign-in attempt on one machine.
+message StartMachineSignInRequest {
+  // The identifier of the sign-in.
+  string sign_in_id = 1;
+  // The machine.
+  string client_id = 2;
+  // How the machine signs in.
+  SignInMethod method = 3;
+  // The absolute login folder for the method of an existing folder. Absent for the harness's own
+  // folder of the owner.
+  optional string login_folder = 4;
+}
+
+// StartMachineSignInResponse holds the new attempt.
+message StartMachineSignInResponse {
+  // The attempt.
+  SignInAttempt attempt = 1;
+}
+
+// CancelMachineSignInRequest names an attempt to end.
+message CancelMachineSignInRequest {
+  // The identifier of the attempt.
+  string attempt_id = 1;
+}
+
+// CancelMachineSignInResponse is the empty receipt of a cancellation.
+message CancelMachineSignInResponse {}
+
+// FollowSignInOutputRequest names the attempt whose output the page shows.
+message FollowSignInOutputRequest {
+  // The identifier of the attempt.
+  string attempt_id = 1;
+}
+
+// FollowSignInOutputResponse carries a piece of the masked output of an attempt.
+message FollowSignInOutputResponse {
+  // The offset of the first byte of the piece in the attempt's output.
+  uint64 offset = 1;
+  // The masked output.
+  bytes data = 2;
+}
+
+// SendSignInInputRequest sends the owner's keys to an attempt's sign-in program.
+message SendSignInInputRequest {
+  // The identifier of the attempt.
+  string attempt_id = 1;
+  // The order of this input in the attempt, from 1, without gaps.
+  uint64 sequence = 2;
+  // The bytes the owner typed, at most 4,096 bytes.
+  bytes data = 3;
+}
+
+// SendSignInInputResponse is the empty receipt of the input.
+message SendSignInInputResponse {}
+
+// SignInServiceSignOutRequest signs a sign-in out.
+message SignInServiceSignOutRequest {
+  // The identifier of the sign-in.
+  string sign_in_id = 1;
+  // The machine whose session ends, for a sign-in with sessions. Absent to remove the secret.
+  optional string client_id = 2;
+}
+
+// SignInServiceSignOutResponse is the empty receipt of a sign-out.
+message SignInServiceSignOutResponse {}
+
+// SetMachinePreferredRequest marks or unmarks a sign-in as preferred on a machine.
+message SetMachinePreferredRequest {
+  // The identifier of the sign-in.
+  string sign_in_id = 1;
+  // The machine.
+  string client_id = 2;
+  // True to mark it, false to unmark it.
+  bool preferred = 3;
+}
+
+// SetMachinePreferredResponse is the empty receipt of the mark.
+message SetMachinePreferredResponse {}
+
+// WatchSignInMethodsRequest asks for the sign-in methods of every harness.
+message WatchSignInMethodsRequest {}
+
+// WatchSignInMethodsResponse carries the methods of every harness or one change.
+message WatchSignInMethodsResponse {
+  // The snapshot or the change. Exactly one is present.
+  oneof change {
+    // The first message holds the methods of every harness.
+    HarnessSignInMethodsList all = 1;
+    // The methods of one harness that are new or changed.
+    HarnessSignInMethods saved = 2;
+    // The slug of a harness whose methods were removed.
+    string removed_id = 3;
+  }
+  // The position of this response in the server's change feed.
+  FeedPosition position = 4;
+}
+
+// HarnessSignInMethodsList holds the methods of every harness in one snapshot.
+message HarnessSignInMethodsList {
+  // The methods of each harness.
+  repeated HarnessSignInMethods harnesses = 1;
+}
+
+// HarnessSignInMethods holds the kinds and platforms that one harness offers.
+message HarnessSignInMethods {
+  // The harness slug, which identifies the record.
+  string harness = 1;
+  // The kinds that the harness offers.
+  repeated SignInKind kinds = 2;
+  // The cloud platforms that the harness offers.
+  repeated PlatformFields platforms = 3;
+}
+
+// PlatformFields lists the fields of one cloud platform.
+message PlatformFields {
+  // The platform: bedrock, vertex or foundry.
+  string platform = 1;
+  // The names of every variable that the platform accepts.
+  repeated string variables = 2;
+  // The names of the variables that are secret.
+  repeated string secret_variables = 3;
+  // True when the platform takes a credentials file.
+  bool credentials_file = 4;
+}

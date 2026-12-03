@@ -710,6 +710,21 @@ export declare type Project = Message<"lgtm.v1.Project"> & {
    * @generated from field: optional string plan_goal_id = 14;
    */
   planGoalId?: string | undefined;
+
+  /**
+   * The project's settings. Stage 2, part 9.
+   *
+   * @generated from field: lgtm.v1.ProjectSettings settings = 15;
+   */
+  settings?: ProjectSettings | undefined;
+
+  /**
+   * Further folders that the sandbox gives the project's agents to read and not to write, at most
+   * 16. Stage 2, part 12.
+   *
+   * @generated from field: repeated string read_only_folders = 16;
+   */
+  readOnlyFolders: string[];
 };
 
 /**
@@ -894,7 +909,7 @@ export declare type CreateProjectRequest = Message<"lgtm.v1.CreateProjectRequest
   goal: string;
 
   /**
-   * The requested harness, up to 32 bytes.
+   * The requested harness, up to 32 bytes: claude, codex, gemini or cursor.
    *
    * @generated from field: string harness = 4;
    */
@@ -943,6 +958,14 @@ export declare type CreateProjectRequest = Message<"lgtm.v1.CreateProjectRequest
    * @generated from field: optional string plan_goal_id = 10;
    */
   planGoalId?: string | undefined;
+
+  /**
+   * The sign-in of the lead, a sign-in of part 6 of the harness. Absent for the preferred sign-in
+   * on the machine. Stage 2, part 6.
+   *
+   * @generated from field: optional string sign_in_id = 11;
+   */
+  signInId?: string | undefined;
 };
 
 /**
@@ -1142,11 +1165,32 @@ export declare type UpdateProjectRequest = Message<"lgtm.v1.UpdateProjectRequest
   projectId: string;
 
   /**
-   * The new merge target, a branch name of at most 255 bytes.
+   * The new merge target, a branch name of at most 255 bytes. Empty keeps the merge target.
    *
    * @generated from field: string merge_target = 2;
    */
   mergeTarget: string;
+
+  /**
+   * The new name. Absent keeps the name. Stage 2, part 9.
+   *
+   * @generated from field: optional string name = 3;
+   */
+  name?: string | undefined;
+
+  /**
+   * The new goal. Absent keeps the goal. Stage 2, part 9.
+   *
+   * @generated from field: optional string goal = 4;
+   */
+  goal?: string | undefined;
+
+  /**
+   * The new read-only folders. Absent keeps them. Stage 2, part 12.
+   *
+   * @generated from field: optional lgtm.v1.ReadOnlyFolders read_only_folders = 5;
+   */
+  readOnlyFolders?: ReadOnlyFolders | undefined;
 };
 
 /**
@@ -1154,6 +1198,26 @@ export declare type UpdateProjectRequest = Message<"lgtm.v1.UpdateProjectRequest
  * Use `create(UpdateProjectRequestSchema)` to create a new message.
  */
 export declare const UpdateProjectRequestSchema: GenMessage<UpdateProjectRequest>;
+
+/**
+ * ReadOnlyFolders holds the further read-only folders of a project. Stage 2, part 12.
+ *
+ * @generated from message lgtm.v1.ReadOnlyFolders
+ */
+export declare type ReadOnlyFolders = Message<"lgtm.v1.ReadOnlyFolders"> & {
+  /**
+   * The absolute folders, at most 16.
+   *
+   * @generated from field: repeated string paths = 1;
+   */
+  paths: string[];
+};
+
+/**
+ * Describes the message lgtm.v1.ReadOnlyFolders.
+ * Use `create(ReadOnlyFoldersSchema)` to create a new message.
+ */
+export declare const ReadOnlyFoldersSchema: GenMessage<ReadOnlyFolders>;
 
 /**
  * UpdateProjectResponse returns the project as it is now.
@@ -1436,6 +1500,211 @@ export declare type BaseBranchCommit = Message<"lgtm.v1.BaseBranchCommit"> & {
  * Use `create(BaseBranchCommitSchema)` to create a new message.
  */
 export declare const BaseBranchCommitSchema: GenMessage<BaseBranchCommit>;
+
+/**
+ * RestoreProjectRequest names an archived project to restore. Stage 2, part 9.
+ *
+ * @generated from message lgtm.v1.RestoreProjectRequest
+ */
+export declare type RestoreProjectRequest = Message<"lgtm.v1.RestoreProjectRequest"> & {
+  /**
+   * The identifier of the project.
+   *
+   * @generated from field: string project_id = 1;
+   */
+  projectId: string;
+};
+
+/**
+ * Describes the message lgtm.v1.RestoreProjectRequest.
+ * Use `create(RestoreProjectRequestSchema)` to create a new message.
+ */
+export declare const RestoreProjectRequestSchema: GenMessage<RestoreProjectRequest>;
+
+/**
+ * RestoreProjectResponse holds the restored project. Stage 2, part 9.
+ *
+ * @generated from message lgtm.v1.RestoreProjectResponse
+ */
+export declare type RestoreProjectResponse = Message<"lgtm.v1.RestoreProjectResponse"> & {
+  /**
+   * The project after the restore.
+   *
+   * @generated from field: lgtm.v1.Project project = 1;
+   */
+  project?: Project | undefined;
+};
+
+/**
+ * Describes the message lgtm.v1.RestoreProjectResponse.
+ * Use `create(RestoreProjectResponseSchema)` to create a new message.
+ */
+export declare const RestoreProjectResponseSchema: GenMessage<RestoreProjectResponse>;
+
+/**
+ * DeleteProjectRequest names an archived project to delete. Stage 2, part 9.
+ *
+ * @generated from message lgtm.v1.DeleteProjectRequest
+ */
+export declare type DeleteProjectRequest = Message<"lgtm.v1.DeleteProjectRequest"> & {
+  /**
+   * The identifier of the project.
+   *
+   * @generated from field: string project_id = 1;
+   */
+  projectId: string;
+};
+
+/**
+ * Describes the message lgtm.v1.DeleteProjectRequest.
+ * Use `create(DeleteProjectRequestSchema)` to create a new message.
+ */
+export declare const DeleteProjectRequestSchema: GenMessage<DeleteProjectRequest>;
+
+/**
+ * DeleteProjectResponse is the empty receipt of a deletion. Stage 2, part 9.
+ *
+ * @generated from message lgtm.v1.DeleteProjectResponse
+ */
+export declare type DeleteProjectResponse = Message<"lgtm.v1.DeleteProjectResponse"> & {
+};
+
+/**
+ * Describes the message lgtm.v1.DeleteProjectResponse.
+ * Use `create(DeleteProjectResponseSchema)` to create a new message.
+ */
+export declare const DeleteProjectResponseSchema: GenMessage<DeleteProjectResponse>;
+
+/**
+ * SetProjectSettingsRequest replaces the settings of a project. Stage 2, part 9.
+ *
+ * @generated from message lgtm.v1.SetProjectSettingsRequest
+ */
+export declare type SetProjectSettingsRequest = Message<"lgtm.v1.SetProjectSettingsRequest"> & {
+  /**
+   * The identifier of the project.
+   *
+   * @generated from field: string project_id = 1;
+   */
+  projectId: string;
+
+  /**
+   * The new settings.
+   *
+   * @generated from field: lgtm.v1.ProjectSettings settings = 2;
+   */
+  settings?: ProjectSettings | undefined;
+};
+
+/**
+ * Describes the message lgtm.v1.SetProjectSettingsRequest.
+ * Use `create(SetProjectSettingsRequestSchema)` to create a new message.
+ */
+export declare const SetProjectSettingsRequestSchema: GenMessage<SetProjectSettingsRequest>;
+
+/**
+ * SetProjectSettingsResponse holds the project with its new settings. Stage 2, part 9.
+ *
+ * @generated from message lgtm.v1.SetProjectSettingsResponse
+ */
+export declare type SetProjectSettingsResponse = Message<"lgtm.v1.SetProjectSettingsResponse"> & {
+  /**
+   * The project after the change.
+   *
+   * @generated from field: lgtm.v1.Project project = 1;
+   */
+  project?: Project | undefined;
+};
+
+/**
+ * Describes the message lgtm.v1.SetProjectSettingsResponse.
+ * Use `create(SetProjectSettingsResponseSchema)` to create a new message.
+ */
+export declare const SetProjectSettingsResponseSchema: GenMessage<SetProjectSettingsResponse>;
+
+/**
+ * ProjectSettings are the settings of one project. An absent field keeps the effective value.
+ * Stage 2, part 9.
+ *
+ * @generated from message lgtm.v1.ProjectSettings
+ */
+export declare type ProjectSettings = Message<"lgtm.v1.ProjectSettings"> & {
+  /**
+   * True when agents review the work. Absent for the workflow's value.
+   *
+   * @generated from field: optional bool agent_review = 1;
+   */
+  agentReview?: boolean | undefined;
+
+  /**
+   * The rounds of a full review, 1 to 20. Absent for the workflow's value.
+   *
+   * @generated from field: optional uint32 full_rounds = 2;
+   */
+  fullRounds?: number | undefined;
+
+  /**
+   * The points of the stuck rule, 1 to 100. Absent for the workflow's value.
+   *
+   * @generated from field: optional uint32 stuck_points = 3;
+   */
+  stuckPoints?: number | undefined;
+
+  /**
+   * A lead's cap of points, 0 to 1,000. Absent for the workflow's value.
+   *
+   * @generated from field: optional uint32 lead_cap_points = 4;
+   */
+  leadCapPoints?: number | undefined;
+
+  /**
+   * True when fix sprints that users cannot see merge on their own. True for a new project.
+   *
+   * @generated from field: bool auto_merge_fix = 5;
+   */
+  autoMergeFix: boolean;
+
+  /**
+   * True when commits carry no credit lines of agents.
+   *
+   * @generated from field: optional bool remove_credits = 6;
+   */
+  removeCredits?: boolean | undefined;
+
+  /**
+   * Whose account pushes and opens pull requests for the project.
+   *
+   * @generated from field: optional lgtm.v1.GithubAs github_as = 7;
+   */
+  githubAs?: GithubAs | undefined;
+
+  /**
+   * The action file that checks a change. From sprint F.
+   *
+   * @generated from field: optional string check_action = 8;
+   */
+  checkAction?: string | undefined;
+
+  /**
+   * The action file of a full run. From sprint F.
+   *
+   * @generated from field: optional string full_run_action = 9;
+   */
+  fullRunAction?: string | undefined;
+
+  /**
+   * True when the full run runs every night. True for a new project. From sprint F.
+   *
+   * @generated from field: bool nightly_full_run = 10;
+   */
+  nightlyFullRun: boolean;
+};
+
+/**
+ * Describes the message lgtm.v1.ProjectSettings.
+ * Use `create(ProjectSettingsSchema)` to create a new message.
+ */
+export declare const ProjectSettingsSchema: GenMessage<ProjectSettings>;
 
 /**
  * RepositorySetupState is whether a set-up clones or failed.
@@ -1767,6 +2036,39 @@ export enum MergeRefusalReason {
 export declare const MergeRefusalReasonSchema: GenEnum<MergeRefusalReason>;
 
 /**
+ * GithubAs is whose account acts on GitHub. Stage 2, part 9.
+ *
+ * @generated from enum lgtm.v1.GithubAs
+ */
+export enum GithubAs {
+  /**
+   * Unspecified means the bot.
+   *
+   * @generated from enum value: GITHUB_AS_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * The bot of LGTM Studio.
+   *
+   * @generated from enum value: GITHUB_AS_BOT = 1;
+   */
+  BOT = 1,
+
+  /**
+   * The owner's own account.
+   *
+   * @generated from enum value: GITHUB_AS_OWNER = 2;
+   */
+  OWNER = 2,
+}
+
+/**
+ * Describes the enum lgtm.v1.GithubAs.
+ */
+export declare const GithubAsSchema: GenEnum<GithubAs>;
+
+/**
  * ProjectService follows stored projects and repositories, creates them and inspects folders.
  * Every call requires a session at entry. The session rules of SessionService apply.
  *
@@ -1988,6 +2290,9 @@ export declare const ProjectService: GenService<{
    * An explicit model or effort must be in the current usable harness description for
    * that machine and the chosen or default model, as applicable.
    * From stage 1, an omitted permission uses the lead level of the permission settings.
+   * From stage 2, a sign-in of another harness, a sign-in that is turned off, or one not usable on
+   * the machine returns `failed_precondition`, and so does a machine whose isolation is absent or
+   * not "Works".
    *
    * From stage 1, a work project no longer reserves the folder. The server chooses its branch,
    * lgtm/<words>-<six characters>, and the lead starts in a new worktree on that branch, made from
@@ -2121,6 +2426,37 @@ export declare const ProjectService: GenService<{
     methodKind: "unary";
     input: typeof UpdateRepositoryRequestSchema;
     output: typeof UpdateRepositoryResponseSchema;
+  },
+  /**
+   * RestoreProject requires Lgtm-Request-Key. It restores an archived project. Stage 2, part 9.
+   *
+   * @generated from rpc lgtm.v1.ProjectService.RestoreProject
+   */
+  restoreProject: {
+    methodKind: "unary";
+    input: typeof RestoreProjectRequestSchema;
+    output: typeof RestoreProjectResponseSchema;
+  },
+  /**
+   * DeleteProject requires Lgtm-Request-Key. It deletes an archived project. Stage 2, part 9.
+   *
+   * @generated from rpc lgtm.v1.ProjectService.DeleteProject
+   */
+  deleteProject: {
+    methodKind: "unary";
+    input: typeof DeleteProjectRequestSchema;
+    output: typeof DeleteProjectResponseSchema;
+  },
+  /**
+   * SetProjectSettings requires Lgtm-Request-Key. It replaces the settings of a project.
+   * Stage 2, part 9.
+   *
+   * @generated from rpc lgtm.v1.ProjectService.SetProjectSettings
+   */
+  setProjectSettings: {
+    methodKind: "unary";
+    input: typeof SetProjectSettingsRequestSchema;
+    output: typeof SetProjectSettingsResponseSchema;
   },
 }>;
 

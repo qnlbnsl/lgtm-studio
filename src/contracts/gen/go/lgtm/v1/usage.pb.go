@@ -521,7 +521,10 @@ type AccountUsage struct {
 	// The windows of the account's limits.
 	Limits []*AccountUsageLimit `protobuf:"bytes,7,rep,name=limits,proto3" json:"limits,omitempty"`
 	// The server's stable identifier for the row, which names the machine and harness pair.
-	Id            string `protobuf:"bytes,8,opt,name=id,proto3" json:"id,omitempty"`
+	Id string `protobuf:"bytes,8,opt,name=id,proto3" json:"id,omitempty"`
+	// The sign-in of part 6 whose account the row shows. The website labels such a row with the
+	// sign-in's name. Absent for a harness without sign-ins of the server. Stage 2, part 6.
+	SignInId      *string `protobuf:"bytes,9,opt,name=sign_in_id,json=signInId,proto3,oneof" json:"sign_in_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -608,6 +611,13 @@ func (x *AccountUsage) GetLimits() []*AccountUsageLimit {
 func (x *AccountUsage) GetId() string {
 	if x != nil {
 		return x.Id
+	}
+	return ""
+}
+
+func (x *AccountUsage) GetSignInId() string {
+	if x != nil && x.SignInId != nil {
+		return *x.SignInId
 	}
 	return ""
 }
@@ -1522,7 +1532,7 @@ const file_lgtm_v1_usage_proto_rawDesc = "" +
 	"\bposition\x18\x04 \x01(\v2\x15.lgtm.v1.FeedPositionR\bpositionB\b\n" +
 	"\x06change\"E\n" +
 	"\x10AccountUsageList\x121\n" +
-	"\baccounts\x18\x01 \x03(\v2\x15.lgtm.v1.AccountUsageR\baccounts\"\xd8\x02\n" +
+	"\baccounts\x18\x01 \x03(\v2\x15.lgtm.v1.AccountUsageR\baccounts\"\x8a\x03\n" +
 	"\fAccountUsage\x12\x1d\n" +
 	"\n" +
 	"account_id\x18\x01 \x01(\tR\taccountId\x12\x1b\n" +
@@ -1533,8 +1543,11 @@ const file_lgtm_v1_usage_proto_rawDesc = "" +
 	"observedAt\x129\n" +
 	"\x16ordinary_usage_allowed\x18\x06 \x01(\bH\x00R\x14ordinaryUsageAllowed\x88\x01\x01\x122\n" +
 	"\x06limits\x18\a \x03(\v2\x1a.lgtm.v1.AccountUsageLimitR\x06limits\x12\x0e\n" +
-	"\x02id\x18\b \x01(\tR\x02idB\x19\n" +
-	"\x17_ordinary_usage_allowed\"\x83\x03\n" +
+	"\x02id\x18\b \x01(\tR\x02id\x12!\n" +
+	"\n" +
+	"sign_in_id\x18\t \x01(\tH\x01R\bsignInId\x88\x01\x01B\x19\n" +
+	"\x17_ordinary_usage_allowedB\r\n" +
+	"\v_sign_in_id\"\x83\x03\n" +
 	"\x11AccountUsageLimit\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x1e\n" +
 	"\bmodel_id\x18\x02 \x01(\tH\x00R\amodelId\x88\x01\x01\x12*\n" +

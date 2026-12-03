@@ -1,0 +1,244 @@
+// The settings of harnesses: the defaults of new leads and of each harness, the run mode, the
+// models of each kind of work, the installation, and the import of the owner's own settings.
+// Stage 2, part 10, sprint B.
+syntax = "proto3";
+
+package lgtm.v1;
+
+import "lgtm/v1/common.proto";
+
+option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1;lgtmv1";
+
+// HarnessSettingsService reads and changes the settings of harnesses. Every call requires a
+// website session. Each call that changes something requires Lgtm-Request-Key under the rules of
+// AgentService. GetServer lists lgtm.v1.HarnessSettingsService when the server has it.
+service HarnessSettingsService {
+  // WatchHarnessSettings sends the settings, then each change. It only reads.
+  rpc WatchHarnessSettings(WatchHarnessSettingsRequest) returns (stream WatchHarnessSettingsResponse);
+  // SetHarnessSettings replaces the settings. The run mode RUN_MODE_INTERACTIVE is refused with
+  // "Not built yet." until its part is built.
+  rpc SetHarnessSettings(SetHarnessSettingsRequest) returns (SetHarnessSettingsResponse);
+  // WatchModels sends the models of each kind of work of a level, then each change. It only reads.
+  rpc WatchModels(WatchModelsRequest) returns (stream WatchModelsResponse);
+  // SaveModelRow saves a row of models of a level. A row without choices removes the level's row.
+  // The owner's own change of a row is approved at once. The change arrives through the watch.
+  rpc SaveModelRow(SaveModelRowRequest) returns (SaveModelRowResponse);
+  // ApproveModelRow makes a row that a lead proposed the project's row.
+  rpc ApproveModelRow(ApproveModelRowRequest) returns (ApproveModelRowResponse);
+  // RefuseModelRow removes a row that a lead proposed.
+  rpc RefuseModelRow(RefuseModelRowRequest) returns (RefuseModelRowResponse);
+  // InstallHarness installs the pinned parts of a harness on a machine. A harness other than
+  // claude or codex, an offline machine, or a harness that is installed gets
+  // `failed_precondition`.
+  rpc InstallHarness(InstallHarnessRequest) returns (InstallHarnessResponse);
+  // ReadOwnSettings reads the owner's own settings of a harness on a machine, merged over the
+  // global document, with the keys it leaves out. It only reads; "Import" is
+  // AgentFilesService.SaveDocument.
+  rpc ReadOwnSettings(ReadOwnSettingsRequest) returns (ReadOwnSettingsResponse);
+}
+
+// HarnessSettings are the settings of harnesses.
+message HarnessSettings {
+  // The harness of a new project lead. Absent for none.
+  optional string lead_harness = 1;
+  // The model of a new project lead. Absent for the harness's default.
+  optional string lead_model_id = 2;
+  // The effort of a new project lead. Absent for the model's default.
+  optional string lead_effort_id = 3;
+  // The defaults of each harness.
+  repeated HarnessDefault harnesses = 4;
+}
+
+// HarnessDefault holds the defaults of one harness.
+message HarnessDefault {
+  // The harness slug.
+  string harness = 1;
+  // The default model. Absent for the harness's default.
+  optional string model_id = 2;
+  // The default effort. Absent for the model's default.
+  optional string effort_id = 3;
+  // The mode in which new agents of the harness start. Unspecified means ACP.
+  RunMode run_mode = 4;
+}
+
+// RunMode is how the client runs a harness.
+enum RunMode {
+  RUN_MODE_UNSPECIFIED = 0;
+  // Through the Agent Client Protocol, the default.
+  RUN_MODE_ACP = 1;
+  // The harness's own terminal program, held by a keeper. It is a part of its own after stage 2.
+  RUN_MODE_INTERACTIVE = 2;
+}
+
+// WatchHarnessSettingsRequest asks for the settings and their changes.
+message WatchHarnessSettingsRequest {}
+
+// WatchHarnessSettingsResponse carries the settings or a change to them.
+message WatchHarnessSettingsResponse {
+  // The snapshot or the change. Exactly one is present.
+  oneof change {
+    // The first message holds the one record of the settings.
+    HarnessSettingsList all = 1;
+    // The settings after a change.
+    HarnessSettings saved = 2;
+    // The shared removal field. The settings are never removed.
+    string removed_id = 3;
+  }
+  // The position of this response in the server's change feed.
+  FeedPosition position = 4;
+}
+
+// HarnessSettingsList holds the settings in one snapshot.
+message HarnessSettingsList {
+  // The one record of the settings.
+  repeated HarnessSettings settings = 1;
+}
+
+// SetHarnessSettingsRequest replaces the settings.
+message SetHarnessSettingsRequest {
+  // The new settings.
+  HarnessSettings settings = 1;
+}
+
+// SetHarnessSettingsResponse holds the settings after the change.
+message SetHarnessSettingsResponse {
+  // The settings.
+  HarnessSettings settings = 1;
+}
+
+// WatchModelsRequest names a level of the models.
+message WatchModelsRequest {
+  // The project of a project's level. Absent for the global level.
+  optional string project_id = 1;
+}
+
+// WatchModelsResponse carries the models of a level or a change to them.
+message WatchModelsResponse {
+  // The snapshot or the change. Exactly one is present.
+  oneof change {
+    // The first message holds the one record of the level.
+    ModelTableList all = 1;
+    // The level after a change.
+    ModelTable saved = 2;
+    // The shared removal field. A level is never removed.
+    string removed_id = 3;
+  }
+  // The position of this response in the server's change feed.
+  FeedPosition position = 4;
+}
+
+// ModelTableList holds the models of a level in one snapshot.
+message ModelTableList {
+  // The one record of the level.
+  repeated ModelTable tables = 1;
+}
+
+// ModelTable holds the models of each kind of work of one level.
+message ModelTable {
+  // The registry of the level after every level above it.
+  repeated ModelRow effective = 1;
+  // Only this level's rows.
+  repeated ModelRow overrides = 2;
+  // The revision of the level, which grows with each change.
+  uint64 revision = 3;
+}
+
+// ModelRow is the models of one kind of work of one harness.
+message ModelRow {
+  // The harness slug.
+  string harness = 1;
+  // The role: builder, test_writer, reviewer or lead.
+  string role = 2;
+  // The complexity: low, medium or high.
+  string complexity = 3;
+  // The choices in order.
+  repeated ModelChoice choices = 4;
+  // True when a lead proposed the row and the owner has not approved it.
+  bool proposed = 5;
+  // The lead that proposed the row. Empty for the owner's row.
+  string proposed_by = 6;
+}
+
+// ModelChoice is one model with its effort.
+message ModelChoice {
+  // The model identifier.
+  string model_id = 1;
+  // The effort identifier.
+  string effort_id = 2;
+}
+
+// SaveModelRowRequest saves a row of models of a level.
+message SaveModelRowRequest {
+  // The project of a project's level. Absent for the global level.
+  optional string project_id = 1;
+  // The revision that the page read.
+  uint64 base_revision = 2;
+  // The row.
+  ModelRow row = 3;
+}
+
+// SaveModelRowResponse is the empty receipt of a row. The change arrives through the watch.
+message SaveModelRowResponse {}
+
+// ApproveModelRowRequest names a proposed row of a project.
+message ApproveModelRowRequest {
+  // The project.
+  string project_id = 1;
+  // The harness slug of the row.
+  string harness = 2;
+  // The role of the row.
+  string role = 3;
+  // The complexity of the row.
+  string complexity = 4;
+}
+
+// ApproveModelRowResponse is the empty receipt of an approval.
+message ApproveModelRowResponse {}
+
+// RefuseModelRowRequest names a proposed row of a project.
+message RefuseModelRowRequest {
+  // The project.
+  string project_id = 1;
+  // The harness slug of the row.
+  string harness = 2;
+  // The role of the row.
+  string role = 3;
+  // The complexity of the row.
+  string complexity = 4;
+}
+
+// RefuseModelRowResponse is the empty receipt of a refusal.
+message RefuseModelRowResponse {}
+
+// InstallHarnessRequest names a machine and a harness to install.
+message InstallHarnessRequest {
+  // The machine.
+  string client_id = 1;
+  // The harness slug.
+  string harness = 2;
+}
+
+// InstallHarnessResponse is the empty receipt of an installation.
+message InstallHarnessResponse {}
+
+// ReadOwnSettingsRequest names a machine and a harness.
+message ReadOwnSettingsRequest {
+  // The machine.
+  string client_id = 1;
+  // The harness slug.
+  string harness = 2;
+}
+
+// ReadOwnSettingsResponse holds the owner's own settings merged over the global document.
+message ReadOwnSettingsResponse {
+  // True when the machine found a settings file.
+  bool found = 1;
+  // The global document with the import merged over it.
+  string merged = 2;
+  // The paths of the keys that the import leaves out.
+  repeated string left_out = 3;
+  // The file's name under the owner's harness folder.
+  string source = 4;
+  // The revision of the global level that the merge read.
+  uint64 base_revision = 5;
+}

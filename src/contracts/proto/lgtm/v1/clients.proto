@@ -45,6 +45,12 @@ service ClientService {
   rpc ReconnectClient(ReconnectClientRequest) returns (ReconnectClientResponse);
   // RemoveClient disconnects a client and forgets it. It removes a client that waits for approval in the same way.
   rpc RemoveClient(RemoveClientRequest) returns (RemoveClientResponse);
+  // SetClientAgentLimit sets the limit of agents of a client, 1 to 64, or clears it with 0. It
+  // requires Lgtm-Request-Key. Stage 2, part 9.
+  rpc SetClientAgentLimit(SetClientAgentLimitRequest) returns (SetClientAgentLimitResponse);
+  // SetClientRoles sets whether a client runs agents, tests or both, and its test slots. Neither
+  // role on gets `invalid_argument`. It requires Lgtm-Request-Key. Stage 2, part 11.
+  rpc SetClientRoles(SetClientRolesRequest) returns (SetClientRolesResponse);
 }
 
 message Client {
@@ -94,6 +100,72 @@ message Client {
   // Storing a command of a different kind after the failure leaves the entry visible.
   // Removing the machine clears its entries through the existing removed_id arm.
   repeated FailedClientRequest failed_requests = 20;
+  // True when the owner set agent_limit, false when the client reported it. Stage 2, part 9.
+  bool agent_limit_by_owner = 21;
+  // True when the client runs agents. Stage 2, part 11.
+  bool runs_agents = 22;
+  // True when the client runs tests. Stage 2, part 11.
+  bool runs_tests = 23;
+  // The number of test jobs at a time. 0 means the number of processors. Stage 2, part 11.
+  uint32 test_slots = 24;
+  // The processor architecture, such as amd64 or arm64. Absent when unknown. Stage 2, part 11.
+  optional string arch = 25;
+  // The test tools that the runner found. Stage 2, part 11.
+  repeated InstalledHarness test_tools = 26;
+  // Whether the runner can cap the memory of a run. Absent before the runner reported its tools.
+  // Stage 2, part 11.
+  optional bool test_memory_cap = 27;
+  // The result of the probe of the client's sandbox. Absent until the client reported a probe.
+  // Stage 2, part 12.
+  optional ClientIsolation isolation = 28;
+}
+
+// ClientIsolation is the result of the probe of a client's sandbox. Stage 2, part 12.
+message ClientIsolation {
+  // The sandbox of the client.
+  ClientIsolationKind kind = 1;
+  // Whether the sandbox works.
+  ClientIsolationState state = 2;
+  // The version of bubblewrap. Absent for Seatbelt.
+  optional string version = 3;
+  // Each harness whose own sandbox started inside LGTM Studio's.
+  repeated string nested_harnesses = 4;
+  // The time of the event that carried the probe.
+  google.protobuf.Timestamp probed_at = 5;
+  // The limits of memory and processor of each agent. Absent without limits.
+  optional ClientIsolationLimits limits = 6;
+  // Whether the private network of each agent works.
+  ClientIsolationState private_network = 7;
+}
+
+// ClientIsolationLimits are the limits that the sandbox sets for each agent. Stage 2, part 12.
+message ClientIsolationLimits {
+  // The hard limit of memory in bytes.
+  uint64 memory_max = 1;
+  // The limit of memory in bytes above which the machine slows the agent down.
+  uint64 memory_high = 2;
+  // The share of one processor in percent.
+  uint32 cpu_quota_percent = 3;
+}
+
+// ClientIsolationKind is the sandbox of a client. Stage 2, part 12.
+enum ClientIsolationKind {
+  CLIENT_ISOLATION_KIND_UNSPECIFIED = 0;
+  // bubblewrap on Linux.
+  CLIENT_ISOLATION_KIND_BUBBLEWRAP = 1;
+  // Seatbelt on macOS.
+  CLIENT_ISOLATION_KIND_SEATBELT = 2;
+}
+
+// ClientIsolationState is whether a part of the sandbox works. Stage 2, part 12.
+enum ClientIsolationState {
+  CLIENT_ISOLATION_STATE_UNSPECIFIED = 0;
+  // The probe passed.
+  CLIENT_ISOLATION_STATE_WORKS = 1;
+  // The program of the sandbox is missing.
+  CLIENT_ISOLATION_STATE_MISSING = 2;
+  // The machine refused the sandbox.
+  CLIENT_ISOLATION_STATE_REFUSED = 3;
 }
 
 // FailedClientRequest is a recent command failure that a person can ask to run again.
@@ -131,6 +203,9 @@ message InstalledHarness {
   string harness = 1;
   // Its version. Absent when the harness is not installed.
   optional string version = 2;
+  // The path of its program. Absent when it runs from the client's cache of pinned parts.
+  // Stage 2, part 10.
+  optional string path = 3;
 }
 
 message WatchClientsRequest {}
@@ -177,6 +252,10 @@ message ApproveClientRequest {
   string id = 1;
   // The name the owner gives the client. Two clients cannot have the same name.
   string name = 2;
+  // True when the client runs agents. Stage 2, part 11.
+  bool runs_agents = 3;
+  // True when the client runs tests. Stage 2, part 11.
+  bool runs_tests = 4;
 }
 
 message ApproveClientResponse {
@@ -208,3 +287,29 @@ message RemoveClientRequest {
 }
 
 message RemoveClientResponse {}
+
+// SetClientAgentLimitRequest sets the limit of agents of a client. Stage 2, part 9.
+message SetClientAgentLimitRequest {
+  // The identifier of the client.
+  string id = 1;
+  // The limit, 1 to 64, or 0 to clear it.
+  uint32 limit = 2;
+}
+
+// SetClientAgentLimitResponse is the empty receipt of a new limit. Stage 2, part 9.
+message SetClientAgentLimitResponse {}
+
+// SetClientRolesRequest sets the roles of a client. Stage 2, part 11.
+message SetClientRolesRequest {
+  // The identifier of the client.
+  string id = 1;
+  // True when the client runs agents.
+  bool runs_agents = 2;
+  // True when the client runs tests.
+  bool runs_tests = 3;
+  // The number of test jobs at a time. 0 means the number of processors.
+  uint32 test_slots = 4;
+}
+
+// SetClientRolesResponse is the empty receipt of new roles. Stage 2, part 11.
+message SetClientRolesResponse {}

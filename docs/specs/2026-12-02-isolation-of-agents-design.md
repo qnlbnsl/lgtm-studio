@@ -227,10 +227,10 @@ Each named field, each arm of a oneof and each enum value after its zero value t
 
 | File and message | Exact fields |
 |---|---|
-| `lgtm/link/v1/events.proto`, `Facts` | Add `optional Isolation isolation` [8]. A client that has not probed yet leaves it out. |
+| `lgtm/link/v1/events.proto`, `Facts` | Add `optional Isolation isolation` [9, moved from 8 on 2026-12-02, because part 11 took 8 for `arch`]. A client that has not probed yet leaves it out. |
 | `lgtm/link/v1/events.proto`, new `Isolation` | `IsolationKind kind = 1`, `IsolationState state = 2`, `optional string version = 3`, `repeated string nested_harnesses = 4`, `optional IsolationLimits limits = 5`, absent without limits, and `IsolationState private_network = 6`, from sprint B. `IsolationLimits` has `uint64 memory_max = 1`, `uint64 memory_high = 2`, in bytes as last set, and `uint32 cpu_quota_percent = 3`. The client sends `Facts` again when `memory_high` changed by more than a tenth. The version is the bubblewrap's version, at most 64 bytes, and absent for Seatbelt. `nested_harnesses` names each harness whose own sandbox started inside LGTM Studio's, at most 16 names of at most 32 bytes. |
 | `lgtm/link/v1/events.proto`, new enums | `IsolationKind` has `ISOLATION_KIND_UNSPECIFIED = 0`, then `ISOLATION_KIND_BUBBLEWRAP` and `ISOLATION_KIND_SEATBELT`. `IsolationState` has `ISOLATION_STATE_UNSPECIFIED = 0`, then `ISOLATION_STATE_WORKS`, `ISOLATION_STATE_MISSING` and `ISOLATION_STATE_REFUSED`. |
-| `lgtm/link/v1/agents.proto`, `StartAgent` | Add `repeated string read_only_folders` [next free], at most 16, by rules 51a to 51d. |
+| `lgtm/link/v1/agents.proto`, `StartAgent` | Add `repeated string read_only_folders` [23], at most 16, by rules 51a to 51d. |
 | `lgtm/link/v1/agents.proto`, `AgentReportReason` | Add `AGENT_REPORT_REASON_ISOLATION_UNAVAILABLE` [18] and `AGENT_REPORT_REASON_MEMORY_LIMIT` [19]. Its comment says that the machine's sandbox did not pass its probe, or that a harness's own sandbox does not start inside it at the start's level. |
 
 The server refuses `Facts` whose `isolation` has an unspecified kind or state, or names outside the bounds, as it refuses other invalid facts (`validFacts` in `src/server/internal/link/inbox.go`).
@@ -239,11 +239,11 @@ The server refuses `Facts` whose `isolation` has an unspecified kind or state, o
 
 | File and message | Exact fields |
 |---|---|
-| `lgtm/v1/clients.proto`, `Client` | Add `optional ClientIsolation isolation` [21]. It is absent until the machine reported a probe. |
+| `lgtm/v1/clients.proto`, `Client` | Add `optional ClientIsolation isolation` [28, moved from 21 on 2026-12-02, because parts 9 and 11 took 21 to 27]. It is absent until the machine reported a probe. |
 | `lgtm/v1/clients.proto`, new `ClientIsolation` | `ClientIsolationKind kind = 1`, `ClientIsolationState state = 2`, `optional string version = 3`, `repeated string nested_harnesses = 4`, `google.protobuf.Timestamp probed_at = 5`, `optional ClientIsolationLimits limits = 6` and `ClientIsolationState private_network = 7`. `ClientIsolationLimits` has the fields of `IsolationLimits`. `probed_at` is the time of the event that carried the facts. |
 | `lgtm/v1/clients.proto`, new enums | `ClientIsolationKind` has `CLIENT_ISOLATION_KIND_UNSPECIFIED = 0`, then `CLIENT_ISOLATION_KIND_BUBBLEWRAP` and `CLIENT_ISOLATION_KIND_SEATBELT`. `ClientIsolationState` has `CLIENT_ISOLATION_STATE_UNSPECIFIED = 0`, then `CLIENT_ISOLATION_STATE_WORKS`, `CLIENT_ISOLATION_STATE_MISSING` and `CLIENT_ISOLATION_STATE_REFUSED`. |
 | `lgtm/v1/agents.proto`, `AgentFailureReason` | Add `AGENT_FAILURE_REASON_ISOLATION_UNAVAILABLE` [23] and `AGENT_FAILURE_REASON_MEMORY_LIMIT` [24]. |
-| `lgtm/v1/projects.proto`, `Project` and `UpdateProjectRequest` | Each adds `repeated string read_only_folders` [next free]. In `UpdateProjectRequest` it sits in a message `ReadOnlyFolders { repeated string paths = 1; }` under `optional`, so that an absent field changes nothing. |
+| `lgtm/v1/projects.proto`, `Project` and `UpdateProjectRequest` | Each adds `repeated string read_only_folders` [16 in `Project`; 5 in `UpdateProjectRequest`, as `optional ReadOnlyFolders read_only_folders`]. In `UpdateProjectRequest` it sits in a message `ReadOnlyFolders { repeated string paths = 1; }` under `optional`, so that an absent field changes nothing. |
 | `lgtm/v1/projects.proto`, `CreateProject` | No new field. Its comment adds that a machine whose isolation is absent or not "Works" gets `failed_precondition`. |
 
 ## Work items

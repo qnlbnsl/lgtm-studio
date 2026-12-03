@@ -113,6 +113,7 @@ const actionWords: Record<RequestAction, string> = {
   [RequestAction.TOOL]: 'tool',
   [RequestAction.MODE]: 'mode',
   [RequestAction.SANDBOX]: 'sandbox',
+  [RequestAction.PERSONAL_FILE]: 'personal_file',
 };
 
 /** Fields that only a request from the server has, beside the fields of the sample's requests. */

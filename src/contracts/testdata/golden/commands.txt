@@ -18,6 +18,20 @@ message lgtm.link.v1.Command
   42 clone_repository lgtm.link.v1.CloneRepository oneof=action
   43 merge_branch lgtm.link.v1.MergeBranch oneof=action
   44 read_branch_log lgtm.link.v1.ReadBranchLog oneof=action
+  45 begin_sign_in lgtm.link.v1.BeginSignIn oneof=action
+  46 cancel_sign_in lgtm.link.v1.CancelSignIn oneof=action
+  47 sign_in_input lgtm.link.v1.SignInInput oneof=action
+  48 set_choices lgtm.link.v1.SetChoices oneof=action
+  49 compact lgtm.link.v1.Compact oneof=action
+  50 run_action lgtm.link.v1.RunAction oneof=action
+  51 cancel_action_run lgtm.link.v1.CancelActionRun oneof=action
+  52 run_preview lgtm.link.v1.RunPreview oneof=action
+  53 stop_preview lgtm.link.v1.StopPreviewCommand oneof=action
+  54 file_labels lgtm.link.v1.FileLabels oneof=action
+  55 list_tests lgtm.link.v1.ListTests oneof=action
+  56 run_test_part lgtm.link.v1.RunTestPart oneof=action
+  57 stop_test_job lgtm.link.v1.StopTestJob oneof=action
+  58 pack_test_source lgtm.link.v1.PackTestSource oneof=action
 message lgtm.link.v1.CommandResult
   1 command_id string
   2 attempt uint32
@@ -33,6 +47,10 @@ message lgtm.link.v1.MachineState
   1 approval lgtm.link.v1.Approval
   2 name string
   3 revision uint64
+  4 agent_limit uint32 optional
+  5 runs_agents bool
+  6 runs_tests bool
+  7 test_slots uint32
 enum lgtm.link.v1.CommandOutcome
   0 COMMAND_OUTCOME_UNSPECIFIED
   1 COMMAND_OUTCOME_DONE

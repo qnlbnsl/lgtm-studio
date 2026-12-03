@@ -1017,7 +1017,12 @@ type MergeBranch struct {
 	Branch string `protobuf:"bytes,5,opt,name=branch,proto3" json:"branch,omitempty"`
 	// The message of the merge commit, at most 4,096 bytes. Empty for a fixed message that names
 	// the branch.
-	Message       string `protobuf:"bytes,6,opt,name=message,proto3" json:"message,omitempty"`
+	Message string `protobuf:"bytes,6,opt,name=message,proto3" json:"message,omitempty"`
+	// True to remove the credit lines of agents from the message. Stage 2, part 9.
+	RemoveCredits bool `protobuf:"varint,7,opt,name=remove_credits,json=removeCredits,proto3" json:"remove_credits,omitempty"`
+	// The author and committer of the merge commit. Absent for the checkout's own setting.
+	// Stage 2, part 9.
+	Identity      *GitIdentity `protobuf:"bytes,8,opt,name=identity,proto3,oneof" json:"identity,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1092,6 +1097,20 @@ func (x *MergeBranch) GetMessage() string {
 		return x.Message
 	}
 	return ""
+}
+
+func (x *MergeBranch) GetRemoveCredits() bool {
+	if x != nil {
+		return x.RemoveCredits
+	}
+	return false
+}
+
+func (x *MergeBranch) GetIdentity() *GitIdentity {
+	if x != nil {
+		return x.Identity
+	}
+	return nil
 }
 
 // BranchMerged reports the result of one merge command. The server checks the machine, operation
@@ -1604,7 +1623,7 @@ var File_lgtm_link_v1_folders_proto protoreflect.FileDescriptor
 
 const file_lgtm_link_v1_folders_proto_rawDesc = "" +
 	"\n" +
-	"\x1algtm/link/v1/folders.proto\x12\flgtm.link.v1\"E\n" +
+	"\x1algtm/link/v1/folders.proto\x12\flgtm.link.v1\x1a\x18lgtm/link/v1/serve.proto\"E\n" +
 	"\fLookAtFolder\x12!\n" +
 	"\foperation_id\x18\x01 \x01(\tR\voperationId\x12\x12\n" +
 	"\x04path\x18\x02 \x01(\tR\x04path\"\xc4\x01\n" +
@@ -1654,15 +1673,18 @@ const file_lgtm_link_v1_folders_proto_rawDesc = "" +
 	"command_id\x18\x02 \x01(\tR\tcommandId\x121\n" +
 	"\x05facts\x18\x03 \x01(\v2\x19.lgtm.link.v1.FolderFactsH\x00R\x05facts\x126\n" +
 	"\arefusal\x18\x04 \x01(\x0e2\x1a.lgtm.link.v1.CloneRefusalH\x00R\arefusalB\b\n" +
-	"\x06result\"\xd8\x01\n" +
+	"\x06result\"\xc8\x02\n" +
 	"\vMergeBranch\x12!\n" +
 	"\foperation_id\x18\x01 \x01(\tR\voperationId\x12#\n" +
 	"\rresolved_path\x18\x02 \x01(\tR\fresolvedPath\x12&\n" +
 	"\ffirst_commit\x18\x03 \x01(\tH\x00R\vfirstCommit\x88\x01\x01\x12\x16\n" +
 	"\x06target\x18\x04 \x01(\tR\x06target\x12\x16\n" +
 	"\x06branch\x18\x05 \x01(\tR\x06branch\x12\x18\n" +
-	"\amessage\x18\x06 \x01(\tR\amessageB\x0f\n" +
-	"\r_first_commit\"\xa2\x02\n" +
+	"\amessage\x18\x06 \x01(\tR\amessage\x12%\n" +
+	"\x0eremove_credits\x18\a \x01(\bR\rremoveCredits\x12:\n" +
+	"\bidentity\x18\b \x01(\v2\x19.lgtm.link.v1.GitIdentityH\x01R\bidentity\x88\x01\x01B\x0f\n" +
+	"\r_first_commitB\v\n" +
+	"\t_identity\"\xa2\x02\n" +
 	"\fBranchMerged\x12!\n" +
 	"\foperation_id\x18\x01 \x01(\tR\voperationId\x12\x1d\n" +
 	"\n" +
@@ -1763,6 +1785,7 @@ var file_lgtm_link_v1_folders_proto_goTypes = []any{
 	(*BranchLogSeen)(nil),    // 15: lgtm.link.v1.BranchLogSeen
 	(*BranchLog)(nil),        // 16: lgtm.link.v1.BranchLog
 	(*BranchCommit)(nil),     // 17: lgtm.link.v1.BranchCommit
+	(*GitIdentity)(nil),      // 18: lgtm.link.v1.GitIdentity
 }
 var file_lgtm_link_v1_folders_proto_depIdxs = []int32{
 	6,  // 0: lgtm.link.v1.FolderSeen.facts:type_name -> lgtm.link.v1.FolderFacts
@@ -1771,16 +1794,17 @@ var file_lgtm_link_v1_folders_proto_depIdxs = []int32{
 	1,  // 3: lgtm.link.v1.RepositoryMade.refusal:type_name -> lgtm.link.v1.RepositoryRefusal
 	6,  // 4: lgtm.link.v1.RepositoryCloned.facts:type_name -> lgtm.link.v1.FolderFacts
 	2,  // 5: lgtm.link.v1.RepositoryCloned.refusal:type_name -> lgtm.link.v1.CloneRefusal
-	13, // 6: lgtm.link.v1.BranchMerged.merged:type_name -> lgtm.link.v1.MergeDone
-	3,  // 7: lgtm.link.v1.BranchMerged.refusal:type_name -> lgtm.link.v1.MergeRefusal
-	16, // 8: lgtm.link.v1.BranchLogSeen.log:type_name -> lgtm.link.v1.BranchLog
-	0,  // 9: lgtm.link.v1.BranchLogSeen.refusal:type_name -> lgtm.link.v1.FolderRefusal
-	17, // 10: lgtm.link.v1.BranchLog.commits:type_name -> lgtm.link.v1.BranchCommit
-	11, // [11:11] is the sub-list for method output_type
-	11, // [11:11] is the sub-list for method input_type
-	11, // [11:11] is the sub-list for extension type_name
-	11, // [11:11] is the sub-list for extension extendee
-	0,  // [0:11] is the sub-list for field type_name
+	18, // 6: lgtm.link.v1.MergeBranch.identity:type_name -> lgtm.link.v1.GitIdentity
+	13, // 7: lgtm.link.v1.BranchMerged.merged:type_name -> lgtm.link.v1.MergeDone
+	3,  // 8: lgtm.link.v1.BranchMerged.refusal:type_name -> lgtm.link.v1.MergeRefusal
+	16, // 9: lgtm.link.v1.BranchLogSeen.log:type_name -> lgtm.link.v1.BranchLog
+	0,  // 10: lgtm.link.v1.BranchLogSeen.refusal:type_name -> lgtm.link.v1.FolderRefusal
+	17, // 11: lgtm.link.v1.BranchLog.commits:type_name -> lgtm.link.v1.BranchCommit
+	12, // [12:12] is the sub-list for method output_type
+	12, // [12:12] is the sub-list for method input_type
+	12, // [12:12] is the sub-list for extension type_name
+	12, // [12:12] is the sub-list for extension extendee
+	0,  // [0:12] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_link_v1_folders_proto_init() }
@@ -1788,6 +1812,7 @@ func file_lgtm_link_v1_folders_proto_init() {
 	if File_lgtm_link_v1_folders_proto != nil {
 		return
 	}
+	file_lgtm_link_v1_serve_proto_init()
 	file_lgtm_link_v1_folders_proto_msgTypes[1].OneofWrappers = []any{
 		(*FolderSeen_Facts)(nil),
 		(*FolderSeen_Refusal)(nil),

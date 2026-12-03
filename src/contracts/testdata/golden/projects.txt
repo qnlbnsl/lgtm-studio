@@ -81,6 +81,8 @@ message lgtm.v1.Project
   12 archived bool
   13 started_by_agent_id string optional
   14 plan_goal_id string optional
+  15 settings lgtm.v1.ProjectSettings
+  16 read_only_folders string repeated
 message lgtm.v1.CreateRepositoryRequest
   1 client_id string
   2 name string
@@ -98,6 +100,7 @@ message lgtm.v1.CreateProjectRequest
   8 kind lgtm.v1.ProjectKind
   9 merge_target string optional
   10 plan_goal_id string optional
+  11 sign_in_id string optional
 message lgtm.v1.CreateProjectResponse
   1 project_id string
   2 lead_agent_id string
@@ -144,6 +147,9 @@ message lgtm.v1.SetUpRepositoryResponse
 message lgtm.v1.UpdateProjectRequest
   1 project_id string
   2 merge_target string
+  3 name string optional
+  4 goal string optional
+  5 read_only_folders lgtm.v1.ReadOnlyFolders optional
 message lgtm.v1.UpdateProjectResponse
   1 project lgtm.v1.Project
 message lgtm.v1.ArchiveProjectRequest
@@ -213,3 +219,41 @@ enum lgtm.v1.MergeRefusalReason
   10 MERGE_REFUSAL_REASON_UNKNOWN
   11 MERGE_REFUSAL_REASON_NOT_TAKEN
   12 MERGE_REFUSAL_REASON_MACHINE_REMOVED
+message lgtm.v1.ReadOnlyFolders
+  1 paths string repeated
+message lgtm.v1.UpdateRepositoryRequest
+  1 repository_id string
+  2 main_branch string
+message lgtm.v1.UpdateRepositoryResponse
+  1 repository lgtm.v1.Repository
+message lgtm.v1.RestoreProjectRequest
+  1 project_id string
+message lgtm.v1.RestoreProjectResponse
+  1 project lgtm.v1.Project
+message lgtm.v1.DeleteProjectRequest
+  1 project_id string
+message lgtm.v1.DeleteProjectResponse
+message lgtm.v1.SetProjectSettingsRequest
+  1 project_id string
+  2 settings lgtm.v1.ProjectSettings
+message lgtm.v1.SetProjectSettingsResponse
+  1 project lgtm.v1.Project
+message lgtm.v1.ProjectSettings
+  1 agent_review bool optional
+  2 full_rounds uint32 optional
+  3 stuck_points uint32 optional
+  4 lead_cap_points uint32 optional
+  5 auto_merge_fix bool
+  6 remove_credits bool optional
+  7 github_as lgtm.v1.GithubAs optional
+  8 check_action string optional
+  9 full_run_action string optional
+  10 nightly_full_run bool
+enum lgtm.v1.GithubAs
+  0 GITHUB_AS_UNSPECIFIED
+  1 GITHUB_AS_BOT
+  2 GITHUB_AS_OWNER
+rpc lgtm.v1.ProjectService.UpdateRepository lgtm.v1.UpdateRepositoryRequest lgtm.v1.UpdateRepositoryResponse
+rpc lgtm.v1.ProjectService.RestoreProject lgtm.v1.RestoreProjectRequest lgtm.v1.RestoreProjectResponse
+rpc lgtm.v1.ProjectService.DeleteProject lgtm.v1.DeleteProjectRequest lgtm.v1.DeleteProjectResponse
+rpc lgtm.v1.ProjectService.SetProjectSettings lgtm.v1.SetProjectSettingsRequest lgtm.v1.SetProjectSettingsResponse

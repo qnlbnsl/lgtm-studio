@@ -189,6 +189,9 @@ service ProjectService {
   // An explicit model or effort must be in the current usable harness description for
   // that machine and the chosen or default model, as applicable.
   // From stage 1, an omitted permission uses the lead level of the permission settings.
+  // From stage 2, a sign-in of another harness, a sign-in that is turned off, or one not usable on
+  // the machine returns `failed_precondition`, and so does a machine whose isolation is absent or
+  // not "Works".
   //
   // From stage 1, a work project no longer reserves the folder. The server chooses its branch,
   // lgtm/<words>-<six characters>, and the lead starts in a new worktree on that branch, made from
@@ -253,6 +256,16 @@ service ProjectService {
   // from the next merge request on. The server does not ask a machine whether the branch exists.
   // An invalid branch name returns `invalid_argument`, and an unknown repository `not_found`.
   rpc UpdateRepository(UpdateRepositoryRequest) returns (UpdateRepositoryResponse);
+
+  // RestoreProject requires Lgtm-Request-Key. It restores an archived project. Stage 2, part 9.
+  rpc RestoreProject(RestoreProjectRequest) returns (RestoreProjectResponse);
+
+  // DeleteProject requires Lgtm-Request-Key. It deletes an archived project. Stage 2, part 9.
+  rpc DeleteProject(DeleteProjectRequest) returns (DeleteProjectResponse);
+
+  // SetProjectSettings requires Lgtm-Request-Key. It replaces the settings of a project.
+  // Stage 2, part 9.
+  rpc SetProjectSettings(SetProjectSettingsRequest) returns (SetProjectSettingsResponse);
 }
 
 // WatchRepositoriesRequest asks for the entire repository collection and its changes.
@@ -511,6 +524,11 @@ message Project {
   optional string started_by_agent_id = 13;
   // The line of the plan that the project carries. Absent without one.
   optional string plan_goal_id = 14;
+  // The project's settings. Stage 2, part 9.
+  ProjectSettings settings = 15;
+  // Further folders that the sandbox gives the project's agents to read and not to write, at most
+  // 16. Stage 2, part 12.
+  repeated string read_only_folders = 16;
 }
 
 // ProjectKind is whether a project is ordinary work or the repository's own project.
@@ -621,7 +639,7 @@ message CreateProjectRequest {
   string repository_id = 2;
   // The exact goal to save and send to the lead, up to 32,768 bytes.
   string goal = 3;
-  // The requested harness, up to 32 bytes.
+  // The requested harness, up to 32 bytes: claude, codex, gemini or cursor.
   string harness = 4;
   // The requested model, if supplied. A present identifier is one to 128 bytes.
   optional string model_id = 5;
@@ -637,6 +655,9 @@ message CreateProjectRequest {
   optional string merge_target = 9;
   // The line of the plan that the project carries. Absent without one.
   optional string plan_goal_id = 10;
+  // The sign-in of the lead, a sign-in of part 6 of the harness. Absent for the preferred sign-in
+  // on the machine. Stage 2, part 6.
+  optional string sign_in_id = 11;
 }
 
 // CreateProjectResponse returns the saved identifiers used by the project and agent watches.
@@ -695,8 +716,20 @@ message SetUpRepositoryResponse {
 message UpdateProjectRequest {
   // The identifier of the project.
   string project_id = 1;
-  // The new merge target, a branch name of at most 255 bytes.
+  // The new merge target, a branch name of at most 255 bytes. Empty keeps the merge target.
   string merge_target = 2;
+  // The new name. Absent keeps the name. Stage 2, part 9.
+  optional string name = 3;
+  // The new goal. Absent keeps the goal. Stage 2, part 9.
+  optional string goal = 4;
+  // The new read-only folders. Absent keeps them. Stage 2, part 12.
+  optional ReadOnlyFolders read_only_folders = 5;
+}
+
+// ReadOnlyFolders holds the further read-only folders of a project. Stage 2, part 12.
+message ReadOnlyFolders {
+  // The absolute folders, at most 16.
+  repeated string paths = 1;
 }
 
 // UpdateProjectResponse returns the project as it is now.
@@ -781,4 +814,74 @@ message BaseBranchCommit {
   string author = 3;
   // The commit time.
   google.protobuf.Timestamp committed_at = 4;
+}
+
+// RestoreProjectRequest names an archived project to restore. Stage 2, part 9.
+message RestoreProjectRequest {
+  // The identifier of the project.
+  string project_id = 1;
+}
+
+// RestoreProjectResponse holds the restored project. Stage 2, part 9.
+message RestoreProjectResponse {
+  // The project after the restore.
+  Project project = 1;
+}
+
+// DeleteProjectRequest names an archived project to delete. Stage 2, part 9.
+message DeleteProjectRequest {
+  // The identifier of the project.
+  string project_id = 1;
+}
+
+// DeleteProjectResponse is the empty receipt of a deletion. Stage 2, part 9.
+message DeleteProjectResponse {}
+
+// SetProjectSettingsRequest replaces the settings of a project. Stage 2, part 9.
+message SetProjectSettingsRequest {
+  // The identifier of the project.
+  string project_id = 1;
+  // The new settings.
+  ProjectSettings settings = 2;
+}
+
+// SetProjectSettingsResponse holds the project with its new settings. Stage 2, part 9.
+message SetProjectSettingsResponse {
+  // The project after the change.
+  Project project = 1;
+}
+
+// ProjectSettings are the settings of one project. An absent field keeps the effective value.
+// Stage 2, part 9.
+message ProjectSettings {
+  // True when agents review the work. Absent for the workflow's value.
+  optional bool agent_review = 1;
+  // The rounds of a full review, 1 to 20. Absent for the workflow's value.
+  optional uint32 full_rounds = 2;
+  // The points of the stuck rule, 1 to 100. Absent for the workflow's value.
+  optional uint32 stuck_points = 3;
+  // A lead's cap of points, 0 to 1,000. Absent for the workflow's value.
+  optional uint32 lead_cap_points = 4;
+  // True when fix sprints that users cannot see merge on their own. True for a new project.
+  bool auto_merge_fix = 5;
+  // True when commits carry no credit lines of agents.
+  optional bool remove_credits = 6;
+  // Whose account pushes and opens pull requests for the project.
+  optional GithubAs github_as = 7;
+  // The action file that checks a change. From sprint F.
+  optional string check_action = 8;
+  // The action file of a full run. From sprint F.
+  optional string full_run_action = 9;
+  // True when the full run runs every night. True for a new project. From sprint F.
+  bool nightly_full_run = 10;
+}
+
+// GithubAs is whose account acts on GitHub. Stage 2, part 9.
+enum GithubAs {
+  // Unspecified means the bot.
+  GITHUB_AS_UNSPECIFIED = 0;
+  // The bot of LGTM Studio.
+  GITHUB_AS_BOT = 1;
+  // The owner's own account.
+  GITHUB_AS_OWNER = 2;
 }

@@ -117,7 +117,10 @@ type AccountUsageObserved struct {
 	// say so for the verified active account.
 	OrdinaryUsageAllowed *bool `protobuf:"varint,5,opt,name=ordinary_usage_allowed,json=ordinaryUsageAllowed,proto3,oneof" json:"ordinary_usage_allowed,omitempty"`
 	// When the machine read the limits, by its own clock. It may come before the event's append.
-	ObservedAt    *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=observed_at,json=observedAt,proto3" json:"observed_at,omitempty"`
+	ObservedAt *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=observed_at,json=observedAt,proto3" json:"observed_at,omitempty"`
+	// The sign-in that the server holds for the session that read the limits. Absent for a harness
+	// without sign-ins of the server. Stage 2, part 6.
+	SignInId      *string `protobuf:"bytes,7,opt,name=sign_in_id,json=signInId,proto3,oneof" json:"sign_in_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -192,6 +195,13 @@ func (x *AccountUsageObserved) GetObservedAt() *timestamppb.Timestamp {
 		return x.ObservedAt
 	}
 	return nil
+}
+
+func (x *AccountUsageObserved) GetSignInId() string {
+	if x != nil && x.SignInId != nil {
+		return *x.SignInId
+	}
+	return ""
 }
 
 // AccountLimitReading is one window of one limit of an account.
@@ -376,7 +386,7 @@ var File_lgtm_link_v1_usage_proto protoreflect.FileDescriptor
 
 const file_lgtm_link_v1_usage_proto_rawDesc = "" +
 	"\n" +
-	"\x18lgtm/link/v1/usage.proto\x12\flgtm.link.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\xb9\x02\n" +
+	"\x18lgtm/link/v1/usage.proto\x12\flgtm.link.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\xeb\x02\n" +
 	"\x14AccountUsageObserved\x12\x18\n" +
 	"\aharness\x18\x01 \x01(\tR\aharness\x12\x1d\n" +
 	"\n" +
@@ -385,8 +395,11 @@ const file_lgtm_link_v1_usage_proto_rawDesc = "" +
 	"\x06limits\x18\x04 \x03(\v2!.lgtm.link.v1.AccountLimitReadingR\x06limits\x129\n" +
 	"\x16ordinary_usage_allowed\x18\x05 \x01(\bH\x00R\x14ordinaryUsageAllowed\x88\x01\x01\x12;\n" +
 	"\vobserved_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
-	"observedAtB\x19\n" +
-	"\x17_ordinary_usage_allowed\"\xc6\x02\n" +
+	"observedAt\x12!\n" +
+	"\n" +
+	"sign_in_id\x18\a \x01(\tH\x01R\bsignInId\x88\x01\x01B\x19\n" +
+	"\x17_ordinary_usage_allowedB\r\n" +
+	"\v_sign_in_id\"\xc6\x02\n" +
 	"\x13AccountLimitReading\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x1e\n" +
 	"\bmodel_id\x18\x02 \x01(\tH\x00R\amodelId\x88\x01\x01\x12*\n" +

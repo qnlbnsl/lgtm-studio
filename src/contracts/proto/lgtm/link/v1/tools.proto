@@ -39,6 +39,7 @@ package lgtm.link.v1;
 
 import "google/protobuf/timestamp.proto";
 import "lgtm/link/v1/agents.proto";
+import "lgtm/link/v1/tests.proto";
 
 option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1;linkv1";
 
@@ -116,6 +117,20 @@ message CallToolRequest {
     SetPlanGoalRequest set_plan_goal = 40;
     // Remove a line of the plan. The agent of a repository.
     RemovePlanGoalRequest remove_plan_goal = 41;
+    // Record the mockups of the project's design. A lead. Stage 2, part 9.
+    RecordMocksRequest record_mocks = 42;
+    // Record the design file of the repository. A lead. Stage 2, part 9.
+    RecordDesignRequest record_design = 43;
+    // Ask the owner for a copy of a personal file. Every agent. Stage 2, part 9.
+    RequestPersonalFileRequest request_personal_file = 44;
+    // Propose a row of models for the project. A project lead. Stage 2, part 10.
+    ProposeModelsRequest propose_models = 45;
+    // Start a test run of the caller's checkout. A lead, a worker and the agent of a repository.
+    // Stage 2, part 11.
+    RunTestsRequest run_tests = 46;
+    // Read the server's account of a test run. A lead, a worker and the agent of a repository.
+    // Stage 2, part 11.
+    ReadTestRunRequest read_test_run = 47;
 
     // Leave 20 unassigned, because the result's refusal uses it.
   }
@@ -187,6 +202,18 @@ message CallToolResponse {
     SetPlanGoalResult set_plan_goal = 40;
     // That the line is removed.
     RemovePlanGoalResult remove_plan_goal = 41;
+    // The revision of the recorded mockups.
+    RecordMocksResult record_mocks = 42;
+    // The revision of the recorded design file.
+    RecordDesignResult record_design = 43;
+    // The path of the copy of the personal file.
+    RequestPersonalFileResult request_personal_file = 44;
+    // That the row is proposed.
+    ProposeModelsResult propose_models = 45;
+    // The test run that started.
+    RunTestsResult run_tests = 46;
+    // The server's account of the test run.
+    ReadTestRunResult read_test_run = 47;
     // The server refused the call.
     ToolRefusal refusal = 20;
   }
@@ -199,8 +226,9 @@ message StartWorkerRequest {
   // The nonblank task, at most 32,768 bytes. It is the worker's first message. With task_id, the
   // server composes the first message from the board's task, and this text may be empty.
   string task = 2;
-  // The harness slug, at most 32 bytes. From stage 1 it may be empty: the server then chooses, by
-  // the rule of reviews of the other vendor for a review task, and the lead's harness otherwise.
+  // The harness slug, at most 32 bytes: claude, codex, gemini or cursor. From stage 1 it may be
+  // empty: the server then chooses, by the rule of reviews of the other vendor for a review task,
+  // and the lead's harness otherwise.
   string harness = 3;
   // The model identifier, at most 128 bytes. Absent for the adapter default.
   optional string model_id = 4;
@@ -225,7 +253,7 @@ message StartWorkerRequest {
   // The sprint of a team lead, which only the project lead starts. Absent for another role.
   optional string sprint_id = 11;
   // The harnesses to try in order when the named harness is close to a usage limit, at most 8, each
-  // a supported slug without repeats. Empty for the named harness only. A list together with
+  // a supported slug without repeats: claude, codex, gemini or cursor. Empty for the named harness only. A list together with
   // model_id or effort_id is invalid, because those name a choice of one harness.
   repeated string fallback_harnesses = 12;
 }
@@ -479,6 +507,14 @@ enum ToolRefusalKind {
   TOOL_REFUSAL_KIND_PLAN_FULL = 44;
   // The line of the plan does not exist.
   TOOL_REFUSAL_KIND_UNKNOWN_PLAN_GOAL = 45;
+  // A recorded mockup names a path that the commit does not hold. Stage 2, part 9.
+  TOOL_REFUSAL_KIND_MOCK_PATH_MISSING = 46;
+  // The task's latest test run did not pass. Stage 2, part 11.
+  TOOL_REFUSAL_KIND_TESTS_NOT_PASSED = 47;
+  // The repository has no test definition. Stage 2, part 11.
+  TOOL_REFUSAL_KIND_NO_TEST_DEFINITION = 48;
+  // The test run does not exist. Stage 2, part 11.
+  TOOL_REFUSAL_KIND_UNKNOWN_TEST_RUN = 49;
 }
 
 // PlanSprintRequest plans a sprint of the caller's project. A plan is text, the path of a file in
@@ -822,6 +858,9 @@ message FinishTaskRequest {
   repeated LedgerFlag flags = 8;
   // The findings of a review task of a round, at most 48.
   repeated Finding findings = 9;
+  // The tree of the checkout that the client packed for the finish. The client fills it, never the
+  // agent. Stage 2, part 11.
+  optional string tree_id = 10;
 }
 
 // FinishTaskResult is the task's new state.
@@ -1410,3 +1449,256 @@ message RemovePlanGoalRequest {
 
 // RemovePlanGoalResult says that the line is removed.
 message RemovePlanGoalResult {}
+
+// RecordMocksRequest records the mockups of the project's design at a commit. The whole request is
+// at most 60 KiB. Stage 2, part 9.
+message RecordMocksRequest {
+  // The commit that holds the mockups.
+  string commit = 1;
+  // The screens, at most 64.
+  repeated MockScreenRecord screens = 2;
+  // The components, at most 128.
+  repeated MockComponentRecord components = 3;
+  // The fields of the records that the screens show, at most 256.
+  repeated MockFieldRecord fields = 4;
+  // A note for the owner, at most 4 KiB.
+  string note = 5;
+}
+
+// MockScreenRecord is one screen of the mockups. Stage 2, part 9.
+message MockScreenRecord {
+  // The screen's identifier, 1 to 64 bytes of lowercase letters, digits and dashes.
+  string id = 1;
+  // The screen's name.
+  string name = 2;
+  // Whether the screen is for a phone or a desktop.
+  ScreenKind kind = 3;
+  // The path of the screen's page in the commit.
+  string path = 4;
+  // A note about the screen.
+  string note = 5;
+  // The states of the screen, at most 16.
+  repeated MockStateRecord states = 6;
+}
+
+// MockStateRecord is one state of a screen. Stage 2, part 9.
+message MockStateRecord {
+  // The state's name.
+  string name = 1;
+  // The path of the state's page in the commit.
+  string path = 2;
+}
+
+// ScreenKind is the kind of device of a screen. Stage 2, part 9.
+enum ScreenKind {
+  SCREEN_KIND_UNSPECIFIED = 0;
+  // A screen of a phone.
+  SCREEN_KIND_PHONE = 1;
+  // A screen of a desktop.
+  SCREEN_KIND_DESKTOP = 2;
+}
+
+// MockComponentRecord is one component of the mockups. Stage 2, part 9.
+message MockComponentRecord {
+  // The component's identifier.
+  string id = 1;
+  // The component's name.
+  string name = 2;
+  // True when the website uses the real component.
+  bool real = 3;
+  // The path of the component's demonstration page.
+  string demo_path = 4;
+  // The path of the component's source.
+  string source_path = 5;
+  // A note about the component.
+  string note = 6;
+}
+
+// MockFieldRecord is one field of a record that the screens show. Stage 2, part 9.
+message MockFieldRecord {
+  // The record that holds the field.
+  string entity = 1;
+  // The field's name.
+  string name = 2;
+  // A sample value of the field.
+  string sample = 3;
+  // How the field matches the contract.
+  FieldMatch match = 4;
+  // A note about the field.
+  string note = 5;
+  // The screens that show the field.
+  repeated string screen_ids = 6;
+}
+
+// FieldMatch is how a field of the mockups matches the contract. Stage 2, part 9.
+enum FieldMatch {
+  FIELD_MATCH_UNSPECIFIED = 0;
+  // The contract has the field as the mockups show it.
+  FIELD_MATCH_MATCHES = 1;
+  // The contract has the field in another form.
+  FIELD_MATCH_DIFFERS = 2;
+  // The contract does not have the field.
+  FIELD_MATCH_NEW = 3;
+  // Nobody checked the field.
+  FIELD_MATCH_UNCHECKED = 4;
+}
+
+// RecordMocksResult holds the revision of the recorded mockups. Stage 2, part 9.
+message RecordMocksResult {
+  // The revision of the mockups after the call.
+  uint32 revision = 1;
+  // The screens whose pages changed.
+  repeated string changed_screens = 2;
+}
+
+// RecordDesignRequest records the design file of the repository at a commit. Stage 2, part 9.
+message RecordDesignRequest {
+  // The commit that holds the design file.
+  string commit = 1;
+  // The path of the OpenPencil file.
+  string file = 2;
+  // The flows of the design, at most 64.
+  repeated DesignFlowRecord flows = 3;
+  // The components of the design, at most 128.
+  repeated DesignComponentRecord components = 4;
+  // The values of the design and of the website, at most 512.
+  repeated DesignValueRecord values = 5;
+}
+
+// DesignFlowRecord is one state of a screen in the design file. Stage 2, part 9.
+message DesignFlowRecord {
+  // The screen's name.
+  string screen = 1;
+  // The state's name.
+  string state = 2;
+  // The path of the state's picture.
+  string path = 3;
+}
+
+// DesignComponentRecord is one component of the design file. Stage 2, part 9.
+message DesignComponentRecord {
+  // The component's name.
+  string name = 1;
+  // The group of the component.
+  string group = 2;
+  // The rows of its table of variants.
+  repeated string rows = 3;
+  // The columns of its table of variants.
+  repeated string columns = 4;
+  // The property that the table varies.
+  string property = 5;
+  // The path of the component's demonstration page.
+  string demo_path = 6;
+}
+
+// DesignValueRecord is one value of the design file beside the website's value. Stage 2, part 9.
+message DesignValueRecord {
+  // The group of the value.
+  DesignGroup group = 1;
+  // The value's name.
+  string name = 2;
+  // The value in the design file.
+  string design_value = 3;
+  // The value on the website.
+  string website_value = 4;
+}
+
+// DesignGroup is the group of a value of the design file. Stage 2, part 9.
+enum DesignGroup {
+  DESIGN_GROUP_UNSPECIFIED = 0;
+  // Colours and their roles.
+  DESIGN_GROUP_PALETTE = 1;
+  // Fonts and sizes of type.
+  DESIGN_GROUP_TYPE = 2;
+  // The sizes of spacing.
+  DESIGN_GROUP_SPACE = 3;
+  // Corners, borders and shadows.
+  DESIGN_GROUP_SHAPE = 4;
+  // Animation and its timing.
+  DESIGN_GROUP_MOTION = 5;
+  // The icons and their sizes.
+  DESIGN_GROUP_ICONS = 6;
+}
+
+// RecordDesignResult holds the revision of the recorded design file. Stage 2, part 9.
+message RecordDesignResult {
+  // The revision of the design file after the call.
+  uint64 revision = 1;
+}
+
+// RequestPersonalFileRequest asks the owner for a copy of a file labelled personal. The request is
+// a permission request of the action REQUEST_ACTION_PERSONAL_FILE. Stage 2, part 9.
+message RequestPersonalFileRequest {
+  // The path relative to the repository's root.
+  string path = 1;
+}
+
+// RequestPersonalFileResult holds the path of the copy that the owner allowed. Stage 2, part 9.
+message RequestPersonalFileResult {
+  // The path of the copy in the agent's attachment folder.
+  string copy_path = 1;
+}
+
+// ProposeModelsRequest proposes a row of models for the lead's project, by rule 53b of the design.
+// The row shows as proposed, and the project's agents keep the current row until the owner
+// approves it. Stage 2, part 10.
+message ProposeModelsRequest {
+  // The kind of work: builder, test_writer, reviewer or lead.
+  string role = 1;
+  // The complexity: low, medium or high.
+  string complexity = 2;
+  // The harness slug.
+  string harness = 3;
+  // The model identifier, at most 128 bytes.
+  string model_id = 4;
+  // The effort identifier, at most 128 bytes. Absent for the model's default.
+  optional string effort_id = 5;
+}
+
+// ProposeModelsResult says that the row is proposed. Stage 2, part 10.
+message ProposeModelsResult {}
+
+// RunTestsRequest starts a test run of the caller's checkout. The client fills source, never the
+// agent: the tool server refuses an argument source or tree_id from the agent as an undeclared
+// argument. A request whose tree the server does not hold for that agent gets invalid_argument.
+// Stage 2, part 11.
+message RunTestsRequest {
+  // Which tests the run runs.
+  TestScope scope = 1;
+  // The suites to run. Empty for every suite.
+  repeated string suites = 2;
+  // The commit to test. Absent for the checkout as it is.
+  optional string commit = 3;
+  // The source that the client packed.
+  TestSource source = 4;
+}
+
+// RunTestsResult holds the test run that started. Stage 2, part 11.
+message RunTestsResult {
+  // The identifier of the run.
+  string run_id = 1;
+  // The legs of the run.
+  repeated TestLegStatus legs = 2;
+}
+
+// TestLegStatus is the state of one leg of a test run. Stage 2, part 11.
+message TestLegStatus {
+  // The suite's key.
+  string suite_key = 1;
+  // The operating system of the leg.
+  string os = 2;
+  // A word of the public TestLegState, such as running or passed.
+  string state = 3;
+}
+
+// ReadTestRunRequest reads the server's account of a test run. Stage 2, part 11.
+message ReadTestRunRequest {
+  // The identifier of the run.
+  string run_id = 1;
+}
+
+// ReadTestRunResult holds the server's account of a test run. Stage 2, part 11.
+message ReadTestRunResult {
+  // The account, at most 32 KiB.
+  string text = 1;
+}

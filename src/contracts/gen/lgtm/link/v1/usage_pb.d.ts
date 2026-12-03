@@ -82,6 +82,14 @@ export declare type AccountUsageObserved = Message<"lgtm.link.v1.AccountUsageObs
    * @generated from field: google.protobuf.Timestamp observed_at = 6;
    */
   observedAt?: Timestamp | undefined;
+
+  /**
+   * The sign-in that the server holds for the session that read the limits. Absent for a harness
+   * without sign-ins of the server. Stage 2, part 6.
+   *
+   * @generated from field: optional string sign_in_id = 7;
+   */
+  signInId?: string | undefined;
 };
 
 /**

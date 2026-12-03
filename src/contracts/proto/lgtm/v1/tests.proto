@@ -1,0 +1,507 @@
+// The test runs that the testing client carries out on runners. Stage 2, part 11.
+syntax = "proto3";
+
+package lgtm.v1;
+
+import "google/protobuf/timestamp.proto";
+import "lgtm/v1/common.proto";
+
+option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1;lgtmv1";
+
+// TestService shows the test runs of a repository and changes its test settings. Every call
+// requires a website session. Each call that changes something requires Lgtm-Request-Key under
+// the rules of AgentService. GetServer lists lgtm.v1.TestService when the server has it.
+//
+// An unknown run, proposal or repository gets `not_found`. A definition that is not valid in a
+// proposal is stored with its error, and is never sent to a runner.
+service TestService {
+  // WatchTestRuns sends the newest 50 runs of a repository, then each committed change. It only
+  // reads.
+  rpc WatchTestRuns(WatchTestRunsRequest) returns (stream WatchTestRunsResponse);
+  // GetTestRun reads one run with its failed, over-budget and slowest results. It only reads.
+  rpc GetTestRun(GetTestRunRequest) returns (GetTestRunResponse);
+  // ListTestResults reads a page of the results of a run. It only reads.
+  rpc ListTestResults(ListTestResultsRequest) returns (ListTestResultsResponse);
+  // WatchTestBell sends the entries of the bell of tests, then each change. It only reads.
+  rpc WatchTestBell(WatchTestBellRequest) returns (stream WatchTestBellResponse);
+  // StartTestRun starts a run of a repository's suites. Sprint 2.
+  rpc StartTestRun(StartTestRunRequest) returns (StartTestRunResponse);
+  // StopTestRun stops a run.
+  rpc StopTestRun(StopTestRunRequest) returns (StopTestRunResponse);
+  // GetTestSettings reads the test definition, its proposals and the budgets of a repository. It
+  // only reads.
+  rpc GetTestSettings(GetTestSettingsRequest) returns (GetTestSettingsResponse);
+  // DecideTestProposal approves or refuses a proposed test definition. Approving a proposal with
+  // an error gets `failed_precondition`.
+  rpc DecideTestProposal(DecideTestProposalRequest) returns (DecideTestProposalResponse);
+  // SetTestBudgets sets the budgets of a suite.
+  rpc SetTestBudgets(SetTestBudgetsRequest) returns (SetTestBudgetsResponse);
+  // GetTestTrend reads the last 30 finished runs of scope all that ran a suite. It only reads.
+  // Sprint 2.
+  rpc GetTestTrend(GetTestTrendRequest) returns (GetTestTrendResponse);
+}
+
+// WatchTestRunsRequest names a repository and, optionally, a project.
+message WatchTestRunsRequest {
+  // The repository.
+  string repository_id = 1;
+  // The project. Absent for every run of the repository.
+  optional string project_id = 2;
+}
+
+// WatchTestRunsResponse carries the newest runs or one change.
+message WatchTestRunsResponse {
+  // The snapshot or the change. Exactly one is present.
+  oneof change {
+    // The first message holds the newest 50 runs.
+    TestRunList all = 1;
+    // A run that is new or changed.
+    TestRun saved = 2;
+    // The identifier of a run that left the list.
+    string removed_id = 3;
+  }
+  // The position of this response in the server's change feed.
+  FeedPosition position = 4;
+}
+
+// TestRunList holds the newest runs in one snapshot.
+message TestRunList {
+  // The runs.
+  repeated TestRun runs = 1;
+}
+
+// TestRun is one run of tests.
+message TestRun {
+  // The identifier of the run.
+  string id = 1;
+  // The repository.
+  string repository_id = 2;
+  // The project. Absent for a run of the repository.
+  optional string project_id = 3;
+  // The agent that started it. Absent for the owner's run.
+  optional string agent_id = 4;
+  // Which tests the run runs.
+  TestScope scope = 5;
+  // The commit on which the source is based. Absent for an unborn checkout.
+  optional string commit = 6;
+  // The tree identifier of the source.
+  string tree_id = 7;
+  // True when the source holds changes beyond the commit.
+  bool with_changes = 8;
+  // The run's state.
+  TestRunState state = 9;
+  // When the run was made.
+  google.protobuf.Timestamp created_at = 10;
+  // When the run finished. Absent before.
+  google.protobuf.Timestamp finished_at = 11;
+  // The items of the run.
+  uint32 items = 12;
+  // The items that finished.
+  uint32 items_done = 13;
+  // The items that failed.
+  uint32 items_failed = 14;
+  // The sum of the items' times, in milliseconds.
+  uint64 test_milliseconds = 15;
+  // The wall time of the run, in milliseconds.
+  uint64 wall_milliseconds = 16;
+  // The legs of the run, one for each suite and operating system.
+  repeated TestLeg legs = 17;
+  // The SHA-256 of the test definition that the run used, in hexadecimal.
+  string definition_sha256 = 18;
+  // True when the run's definition differs from the repository's approved one.
+  bool definition_differs = 19;
+}
+
+// TestScope is which tests a run runs. It mirrors the link's values.
+enum TestScope {
+  TEST_SCOPE_UNSPECIFIED = 0;
+  // The tests that the changed paths affect.
+  TEST_SCOPE_CHANGED = 1;
+  // Every test.
+  TEST_SCOPE_ALL = 2;
+}
+
+// TestRunState is the state of a run.
+enum TestRunState {
+  TEST_RUN_STATE_UNSPECIFIED = 0;
+  // The run waits.
+  TEST_RUN_STATE_QUEUED = 1;
+  // The run runs.
+  TEST_RUN_STATE_RUNNING = 2;
+  // The run passed.
+  TEST_RUN_STATE_PASSED = 3;
+  // The run failed.
+  TEST_RUN_STATE_FAILED = 4;
+  // The run passed but went over a budget.
+  TEST_RUN_STATE_OVER_BUDGET = 5;
+  // No machine fits a leg of the run.
+  TEST_RUN_STATE_NO_MACHINE_FITS = 6;
+  // The run was stopped.
+  TEST_RUN_STATE_STOPPED = 7;
+  // The run could not run.
+  TEST_RUN_STATE_ERRORED = 8;
+}
+
+// TestLeg is one suite of a run on one operating system.
+message TestLeg {
+  // The suite's key.
+  string suite_key = 1;
+  // The operating system.
+  string os = 2;
+  // The leg's state.
+  TestLegState state = 3;
+  // The needs that no machine meets.
+  repeated TestNeed unmet = 4;
+  // The parts of the leg.
+  repeated TestPart parts = 5;
+  // The items of the leg.
+  uint32 items = 6;
+  // The items that failed.
+  uint32 items_failed = 7;
+  // The sum of the items' times, in milliseconds.
+  uint64 test_milliseconds = 8;
+  // The budget of the suite, in milliseconds. Absent without one.
+  optional uint64 suite_budget_milliseconds = 9;
+}
+
+// TestLegState is the state of a leg.
+enum TestLegState {
+  TEST_LEG_STATE_UNSPECIFIED = 0;
+  // The leg waits.
+  TEST_LEG_STATE_WAITING = 1;
+  // A runner lists the leg's items.
+  TEST_LEG_STATE_LISTING = 2;
+  // The leg runs.
+  TEST_LEG_STATE_RUNNING = 3;
+  // The leg passed.
+  TEST_LEG_STATE_PASSED = 4;
+  // The leg failed.
+  TEST_LEG_STATE_FAILED = 5;
+  // The leg passed but went over a budget.
+  TEST_LEG_STATE_OVER_BUDGET = 6;
+  // No machine fits the leg.
+  TEST_LEG_STATE_NO_MACHINE_FITS = 7;
+  // The changes do not affect the leg.
+  TEST_LEG_STATE_NOT_AFFECTED = 8;
+  // The leg was stopped.
+  TEST_LEG_STATE_STOPPED = 9;
+  // The leg could not run.
+  TEST_LEG_STATE_ERRORED = 10;
+}
+
+// TestNeed is one need of a leg that no machine meets.
+message TestNeed {
+  // The kind of the need.
+  TestNeedKind kind = 1;
+  // The value that is needed.
+  string value = 2;
+}
+
+// TestNeedKind is the kind of a need of a leg.
+enum TestNeedKind {
+  TEST_NEED_KIND_UNSPECIFIED = 0;
+  // An operating system.
+  TEST_NEED_KIND_OS = 1;
+  // A processor architecture.
+  TEST_NEED_KIND_ARCH = 2;
+  // A test tool.
+  TEST_NEED_KIND_TOOL = 3;
+  // An amount of memory.
+  TEST_NEED_KIND_MEMORY = 4;
+  // A number of processors.
+  TEST_NEED_KIND_PROCESSORS = 5;
+  // A runner that is online.
+  TEST_NEED_KIND_ONLINE = 6;
+}
+
+// TestPart is one part of a leg that one runner runs.
+message TestPart {
+  // The identifier of the part.
+  string id = 1;
+  // The runner.
+  string client_id = 2;
+  // The part's state.
+  TestPartState state = 3;
+  // The items of the part.
+  uint32 items = 4;
+  // The items that finished.
+  uint32 items_done = 5;
+  // The planned time of the part, in milliseconds.
+  uint64 planned_milliseconds = 6;
+  // The time that preparing took, in milliseconds. Absent before.
+  optional uint32 prepare_milliseconds = 7;
+  // The wall time of the part, in milliseconds. Absent before its end.
+  optional uint64 wall_milliseconds = 8;
+}
+
+// TestPartState is the state of a part.
+enum TestPartState {
+  TEST_PART_STATE_UNSPECIFIED = 0;
+  // The part waits.
+  TEST_PART_STATE_QUEUED = 1;
+  // The runner prepares the source.
+  TEST_PART_STATE_PREPARING = 2;
+  // The part runs.
+  TEST_PART_STATE_RUNNING = 3;
+  // The part finished.
+  TEST_PART_STATE_FINISHED = 4;
+  // The part moved to another runner.
+  TEST_PART_STATE_MOVED = 5;
+  // The part could not run.
+  TEST_PART_STATE_ERRORED = 6;
+}
+
+// GetTestRunRequest names a run.
+message GetTestRunRequest {
+  // The identifier of the run.
+  string run_id = 1;
+}
+
+// GetTestRunResponse holds one run with its notable results.
+message GetTestRunResponse {
+  // The run.
+  TestRun run = 1;
+  // The failed results.
+  repeated TestResult failed = 2;
+  // The results over their budget.
+  repeated TestResult over_budget = 3;
+  // The 20 slowest results.
+  repeated TestResult slowest = 4;
+}
+
+// TestResult is the result of one item.
+message TestResult {
+  // The suite's key.
+  string suite_key = 1;
+  // The operating system.
+  string os = 2;
+  // The item.
+  string item = 3;
+  // How the item ended.
+  TestResultOutcome outcome = 4;
+  // The time the item took, in milliseconds.
+  uint32 duration_milliseconds = 5;
+  // The item's budget, in milliseconds. Absent for the suite's budget of a test.
+  optional uint32 budget_milliseconds = 6;
+  // The item's output. Absent for an item that passed.
+  optional string output = 7;
+  // The runner.
+  string client_id = 8;
+}
+
+// TestResultOutcome is how one item ended. It mirrors the link's TestItemOutcome.
+enum TestResultOutcome {
+  TEST_RESULT_OUTCOME_UNSPECIFIED = 0;
+  // The item passed.
+  TEST_RESULT_OUTCOME_PASSED = 1;
+  // The item failed.
+  TEST_RESULT_OUTCOME_FAILED = 2;
+  // The item was skipped.
+  TEST_RESULT_OUTCOME_SKIPPED = 3;
+  // The item was stopped at its budget.
+  TEST_RESULT_OUTCOME_STOPPED_AT_LIMIT = 4;
+  // The item did not run.
+  TEST_RESULT_OUTCOME_MISSING = 5;
+  // The item failed beside others and passed alone.
+  TEST_RESULT_OUTCOME_FAILS_BESIDE_OTHERS = 6;
+  // The item reached the cap of memory.
+  TEST_RESULT_OUTCOME_MEMORY_CAP = 7;
+}
+
+// ListTestResultsRequest names a page of the results of a run.
+message ListTestResultsRequest {
+  // The identifier of the run.
+  string run_id = 1;
+  // The size of the page, 200 by default and at most 1,000.
+  uint32 page_size = 2;
+  // The token of the page. Empty for the first page.
+  string page_token = 3;
+}
+
+// ListTestResultsResponse holds a page of the results of a run.
+message ListTestResultsResponse {
+  // The results.
+  repeated TestResult results = 1;
+  // The token of the next page. Empty after the last page.
+  string next_page_token = 2;
+}
+
+// WatchTestBellRequest asks for the entries of the bell of tests and their changes.
+message WatchTestBellRequest {}
+
+// WatchTestBellResponse carries the entries of the bell of tests or one change.
+message WatchTestBellResponse {
+  // The snapshot or the change. Exactly one is present.
+  oneof change {
+    // The first message holds every entry.
+    TestBellEntryList all = 1;
+    // An entry that is new or changed.
+    TestBellEntry saved = 2;
+    // The identifier of the proposal or run of an entry that left the bell.
+    string removed_id = 3;
+  }
+  // The position of this response in the server's change feed.
+  FeedPosition position = 4;
+}
+
+// TestBellEntryList holds every entry of the bell of tests in one snapshot.
+message TestBellEntryList {
+  // The entries.
+  repeated TestBellEntry entries = 1;
+}
+
+// TestBellEntry is one entry of the bell of tests, by rules 62 and 63 of the design.
+message TestBellEntry {
+  // The repository.
+  string repository_id = 1;
+  // The entry. Exactly one is present.
+  oneof entry {
+    // A new proposal of a test definition.
+    TestProposal proposal = 2;
+    // A failed run that the owner started.
+    TestRun failed_run = 3;
+  }
+}
+
+// StartTestRunRequest starts a run of a repository's suites. Sprint 2.
+message StartTestRunRequest {
+  // The repository.
+  string repository_id = 1;
+  // The suites. Empty for every suite.
+  repeated string suites = 2;
+}
+
+// StartTestRunResponse holds the new run. Sprint 2.
+message StartTestRunResponse {
+  // The run.
+  TestRun run = 1;
+}
+
+// StopTestRunRequest names a run to stop.
+message StopTestRunRequest {
+  // The identifier of the run.
+  string run_id = 1;
+}
+
+// StopTestRunResponse is the empty receipt of a stop.
+message StopTestRunResponse {}
+
+// GetTestSettingsRequest names a repository.
+message GetTestSettingsRequest {
+  // The repository.
+  string repository_id = 1;
+}
+
+// GetTestSettingsResponse holds the test settings of a repository.
+message GetTestSettingsResponse {
+  // The approved test definition. Absent without one.
+  optional string definition = 1;
+  // Where the definition came from.
+  TestDefinitionSource source = 2;
+  // The SHA-256 of the definition, in hexadecimal.
+  string definition_sha256 = 3;
+  // The proposed definitions.
+  repeated TestProposal proposals = 4;
+  // The budgets of each suite.
+  repeated TestBudget budgets = 5;
+}
+
+// TestDefinitionSource is where a test definition came from.
+enum TestDefinitionSource {
+  TEST_DEFINITION_SOURCE_UNSPECIFIED = 0;
+  // The repository's file.
+  TEST_DEFINITION_SOURCE_FILE = 1;
+  // A preset of LGTM Studio.
+  TEST_DEFINITION_SOURCE_PRESET = 2;
+}
+
+// TestProposal is a proposed test definition.
+message TestProposal {
+  // The identifier of the proposal.
+  string id = 1;
+  // The definition.
+  string definition = 2;
+  // The SHA-256 of the definition, in hexadecimal.
+  string sha256 = 3;
+  // The error of a definition that is not valid. Absent for a valid one.
+  optional string error = 4;
+  // When the server saw the proposal.
+  google.protobuf.Timestamp seen_at = 5;
+  // The run that brought the proposal.
+  string run_id = 6;
+}
+
+// TestBudget holds the budgets of one suite. The two proposed fields are read-only, and
+// SetTestBudgets ignores them.
+message TestBudget {
+  // The suite's key.
+  string suite_key = 1;
+  // The budget of the suite, 1 to 86,400 seconds. Absent without one.
+  optional uint32 suite_budget_seconds = 2;
+  // The budget of each test, 1 to 3,600 seconds.
+  uint32 test_budget_seconds = 3;
+  // The tests with a budget of their own, at most 200.
+  repeated TestBudgetItem exceptions = 4;
+  // The budget of the suite that the first full run proposes. Absent without one.
+  optional uint32 proposed_suite_budget_seconds = 5;
+  // The run that proposed it. Absent without one.
+  optional string proposed_from_run_id = 6;
+}
+
+// TestBudgetItem is the budget of one test.
+message TestBudgetItem {
+  // The test's item.
+  string item = 1;
+  // Its budget, 1 to 3,600 seconds.
+  uint32 budget_seconds = 2;
+}
+
+// DecideTestProposalRequest approves or refuses a proposal.
+message DecideTestProposalRequest {
+  // The identifier of the proposal.
+  string proposal_id = 1;
+  // True to approve, false to refuse.
+  bool approve = 2;
+}
+
+// DecideTestProposalResponse is the empty receipt of a decision.
+message DecideTestProposalResponse {}
+
+// SetTestBudgetsRequest sets the budgets of a suite.
+message SetTestBudgetsRequest {
+  // The repository.
+  string repository_id = 1;
+  // The budgets.
+  TestBudget budget = 2;
+}
+
+// SetTestBudgetsResponse is the empty receipt of new budgets.
+message SetTestBudgetsResponse {}
+
+// GetTestTrendRequest names a suite of a repository. Sprint 2.
+message GetTestTrendRequest {
+  // The repository.
+  string repository_id = 1;
+  // The suite's key.
+  string suite_key = 2;
+}
+
+// GetTestTrendResponse holds the last 30 finished runs of scope all that ran the suite. Sprint 2.
+message GetTestTrendResponse {
+  // The points, oldest first.
+  repeated TestTrendPoint points = 1;
+}
+
+// TestTrendPoint is one finished run of a suite.
+message TestTrendPoint {
+  // The identifier of the run.
+  string run_id = 1;
+  // When the run finished.
+  google.protobuf.Timestamp finished_at = 2;
+  // The sum of the items' times, in milliseconds.
+  uint64 test_milliseconds = 3;
+  // The wall time, in milliseconds.
+  uint64 wall_milliseconds = 4;
+  // The state of the suite's leg.
+  TestLegState state = 5;
+}

@@ -2317,7 +2317,9 @@ type Task struct {
 	// The review series of a review task of a round. Absent otherwise.
 	SeriesId *string `protobuf:"bytes,33,opt,name=series_id,json=seriesId,proto3,oneof" json:"series_id,omitempty"`
 	// The round of a review task of a round. Absent otherwise.
-	Round         *uint32 `protobuf:"varint,34,opt,name=round,proto3,oneof" json:"round,omitempty"`
+	Round *uint32 `protobuf:"varint,34,opt,name=round,proto3,oneof" json:"round,omitempty"`
+	// The test run that let the task complete. Absent otherwise. Stage 2, part 11.
+	TestRunId     *string `protobuf:"bytes,35,opt,name=test_run_id,json=testRunId,proto3,oneof" json:"test_run_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2588,6 +2590,13 @@ func (x *Task) GetRound() uint32 {
 		return *x.Round
 	}
 	return 0
+}
+
+func (x *Task) GetTestRunId() string {
+	if x != nil && x.TestRunId != nil {
+		return *x.TestRunId
+	}
+	return ""
 }
 
 // TaskEvent is one event in the history of a task.
@@ -4403,8 +4412,9 @@ type GetWorkflowResponse struct {
 	Workflow *Workflow `protobuf:"bytes,1,opt,name=workflow,proto3" json:"workflow,omitempty"`
 	// Where the effective workflow came from.
 	Source WorkflowSource `protobuf:"varint,2,opt,name=source,proto3,enum=lgtm.v1.WorkflowSource" json:"source,omitempty"`
-	// The name of the file it came from, relative to the server's folder of workflow files. Empty
-	// for the shipped workflow.
+	// The label of the scope that the workflow came from, such as the service's override or a
+	// repository's. From stage 2, part 9, WORKFLOW_SOURCE_SERVER means the service's override.
+	// Empty for the shipped workflow.
 	File string `protobuf:"bytes,3,opt,name=file,proto3" json:"file,omitempty"`
 	// The SHA-256 of the file.
 	Sha256 []byte `protobuf:"bytes,4,opt,name=sha256,proto3" json:"sha256,omitempty"`
@@ -7250,7 +7260,7 @@ const file_lgtm_v1_work_proto_rawDesc = "" +
 	"\bposition\x18\x04 \x01(\v2\x15.lgtm.v1.FeedPositionR\bpositionB\b\n" +
 	"\x06change\"/\n" +
 	"\bTaskList\x12#\n" +
-	"\x05tasks\x18\x01 \x03(\v2\r.lgtm.v1.TaskR\x05tasks\"\xc0\n" +
+	"\x05tasks\x18\x01 \x03(\v2\r.lgtm.v1.TaskR\x05tasks\"\xf5\n" +
 	"\n" +
 	"\x04Task\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
@@ -7291,7 +7301,9 @@ const file_lgtm_v1_work_proto_rawDesc = "" +
 	"sameVendor\x12#\n" +
 	"\rholder_vendor\x18  \x01(\tR\fholderVendor\x12 \n" +
 	"\tseries_id\x18! \x01(\tH\bR\bseriesId\x88\x01\x01\x12\x19\n" +
-	"\x05round\x18\" \x01(\rH\tR\x05round\x88\x01\x01B\x0f\n" +
+	"\x05round\x18\" \x01(\rH\tR\x05round\x88\x01\x01\x12#\n" +
+	"\vtest_run_id\x18# \x01(\tH\n" +
+	"R\ttestRunId\x88\x01\x01B\x0f\n" +
 	"\r_plan_sectionB\x12\n" +
 	"\x10_holder_agent_idB\n" +
 	"\n" +
@@ -7304,7 +7316,8 @@ const file_lgtm_v1_work_proto_rawDesc = "" +
 	"\x06_gradeB\f\n" +
 	"\n" +
 	"_series_idB\b\n" +
-	"\x06_round\"\xfa\x02\n" +
+	"\x06_roundB\x0e\n" +
+	"\f_test_run_id\"\xfa\x02\n" +
 	"\tTaskEvent\x12*\n" +
 	"\x02at\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\x02at\x12*\n" +
 	"\x04kind\x18\x02 \x01(\x0e2\x16.lgtm.v1.TaskEventKindR\x04kind\x12\x1e\n" +

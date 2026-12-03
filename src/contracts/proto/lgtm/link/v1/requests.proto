@@ -224,4 +224,7 @@ enum RequestAction {
   REQUEST_ACTION_MODE = 6;
   // Widening the harness's own sandbox, which Codex asks for.
   REQUEST_ACTION_SANDBOX = 7;
+  // Reading a file that the owner labelled personal, which the tool request_personal_file asks
+  // for. Stage 2, part 9.
+  REQUEST_ACTION_PERSONAL_FILE = 8;
 }

@@ -19,6 +19,20 @@ message lgtm.link.v1.Event
   43 repository_cloned lgtm.link.v1.RepositoryCloned oneof=report
   44 branch_merged lgtm.link.v1.BranchMerged oneof=report
   45 branch_log_seen lgtm.link.v1.BranchLogSeen oneof=report
+  46 sign_in_code lgtm.link.v1.SignInCode oneof=report
+  47 sign_in_finished lgtm.link.v1.SignInFinished oneof=report
+  48 sign_in_output lgtm.link.v1.SignInOutput oneof=report
+  49 context_observed lgtm.link.v1.ContextObserved oneof=report
+  50 action_run_started lgtm.link.v1.ActionRunStarted oneof=report
+  51 action_step_changed lgtm.link.v1.ActionStepChanged oneof=report
+  52 action_run_ended lgtm.link.v1.ActionRunEnded oneof=report
+  53 preview_observed lgtm.link.v1.PreviewObserved oneof=report
+  54 harness_install_output lgtm.link.v1.HarnessInstallOutput oneof=report
+  55 test_tools_found lgtm.link.v1.TestToolsFound oneof=report
+  56 tests_listed lgtm.link.v1.TestsListed oneof=report
+  57 test_results lgtm.link.v1.TestResults oneof=report
+  58 test_part_ended lgtm.link.v1.TestPartEnded oneof=report
+  59 test_source_packed lgtm.link.v1.TestSourcePacked oneof=report
 message lgtm.link.v1.EventAck
   1 through uint64
 message lgtm.link.v1.Facts
@@ -29,11 +43,14 @@ message lgtm.link.v1.Facts
   5 workspace string
   6 agent_limit uint32
   7 repository_root string optional
+  8 arch string optional
+  9 isolation lgtm.link.v1.Isolation optional
 message lgtm.link.v1.HarnessesFound
   1 harnesses lgtm.link.v1.Harness repeated
 message lgtm.link.v1.Harness
   1 name string
   2 version string optional
+  3 path string optional
 message lgtm.link.v1.Heartbeat
   1 cpu_percent uint32 optional
   2 memory_percent uint32 optional

@@ -13,6 +13,7 @@
 
 import type { GenEnum, GenFile, GenMessage } from "@bufbuild/protobuf/codegenv2";
 import type { Message } from "@bufbuild/protobuf";
+import type { GitIdentity } from "./serve_pb.js";
 
 /**
  * Describes the file lgtm/link/v1/folders.proto.
@@ -474,6 +475,21 @@ export declare type MergeBranch = Message<"lgtm.link.v1.MergeBranch"> & {
    * @generated from field: string message = 6;
    */
   message: string;
+
+  /**
+   * True to remove the credit lines of agents from the message. Stage 2, part 9.
+   *
+   * @generated from field: bool remove_credits = 7;
+   */
+  removeCredits: boolean;
+
+  /**
+   * The author and committer of the merge commit. Absent for the checkout's own setting.
+   * Stage 2, part 9.
+   *
+   * @generated from field: optional lgtm.link.v1.GitIdentity identity = 8;
+   */
+  identity?: GitIdentity | undefined;
 };
 
 /**

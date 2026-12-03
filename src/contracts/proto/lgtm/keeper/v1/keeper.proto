@@ -149,6 +149,10 @@ message AgentCommand {
     lgtm.link.v1.AnswerRequest answer_request = 6;
     // Set the session's mode to a new level.
     lgtm.link.v1.SetLevel set_level = 7;
+    // Change the session's model and effort. Stage 2, part 8.
+    lgtm.link.v1.SetChoices set_choices = 8;
+    // Compact the conversation. Stage 2, part 8.
+    lgtm.link.v1.Compact compact = 9;
   }
 }
 
@@ -181,6 +185,8 @@ message Report {
     lgtm.link.v1.RequestClosed request_closed = 7;
     // The limits of the account, as the session observed them.
     lgtm.link.v1.AccountUsageObserved account_usage_observed = 8;
+    // How much of the context window the conversation uses. Stage 2, part 8.
+    lgtm.link.v1.ContextObserved context_observed = 10;
   }
   // For a text piece or a piece of a tool's output: the last frame of secrets of the attached client
   // that the keeper had added when it screened the piece. Zero says that the keeper screened it

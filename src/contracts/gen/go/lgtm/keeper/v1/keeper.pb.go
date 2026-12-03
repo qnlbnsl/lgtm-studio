@@ -677,6 +677,8 @@ type AgentCommand struct {
 	//	*AgentCommand_StopAgent
 	//	*AgentCommand_AnswerRequest
 	//	*AgentCommand_SetLevel
+	//	*AgentCommand_SetChoices
+	//	*AgentCommand_Compact
 	Command       isAgentCommand_Command `protobuf_oneof:"command"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -780,6 +782,24 @@ func (x *AgentCommand) GetSetLevel() *v1.SetLevel {
 	return nil
 }
 
+func (x *AgentCommand) GetSetChoices() *v1.SetChoices {
+	if x != nil {
+		if x, ok := x.Command.(*AgentCommand_SetChoices); ok {
+			return x.SetChoices
+		}
+	}
+	return nil
+}
+
+func (x *AgentCommand) GetCompact() *v1.Compact {
+	if x != nil {
+		if x, ok := x.Command.(*AgentCommand_Compact); ok {
+			return x.Compact
+		}
+	}
+	return nil
+}
+
 type isAgentCommand_Command interface {
 	isAgentCommand_Command()
 }
@@ -814,6 +834,16 @@ type AgentCommand_SetLevel struct {
 	SetLevel *v1.SetLevel `protobuf:"bytes,7,opt,name=set_level,json=setLevel,proto3,oneof"`
 }
 
+type AgentCommand_SetChoices struct {
+	// Change the session's model and effort. Stage 2, part 8.
+	SetChoices *v1.SetChoices `protobuf:"bytes,8,opt,name=set_choices,json=setChoices,proto3,oneof"`
+}
+
+type AgentCommand_Compact struct {
+	// Compact the conversation. Stage 2, part 8.
+	Compact *v1.Compact `protobuf:"bytes,9,opt,name=compact,proto3,oneof"`
+}
+
 func (*AgentCommand_Prompt) isAgentCommand_Command() {}
 
 func (*AgentCommand_Steer) isAgentCommand_Command() {}
@@ -825,6 +855,10 @@ func (*AgentCommand_StopAgent) isAgentCommand_Command() {}
 func (*AgentCommand_AnswerRequest) isAgentCommand_Command() {}
 
 func (*AgentCommand_SetLevel) isAgentCommand_Command() {}
+
+func (*AgentCommand_SetChoices) isAgentCommand_Command() {}
+
+func (*AgentCommand_Compact) isAgentCommand_Command() {}
 
 // CommandDone gives the outcome of a command that the keeper took, after the reports that the
 // command caused.
@@ -898,6 +932,7 @@ type Report struct {
 	//	*Report_RequestAsked
 	//	*Report_RequestClosed
 	//	*Report_AccountUsageObserved
+	//	*Report_ContextObserved
 	Report isReport_Report `protobuf_oneof:"report"`
 	// For a text piece or a piece of a tool's output: the last frame of secrets of the attached client
 	// that the keeper had added when it screened the piece. Zero says that the keeper screened it
@@ -1015,6 +1050,15 @@ func (x *Report) GetAccountUsageObserved() *v1.AccountUsageObserved {
 	return nil
 }
 
+func (x *Report) GetContextObserved() *v1.ContextObserved {
+	if x != nil {
+		if x, ok := x.Report.(*Report_ContextObserved); ok {
+			return x.ContextObserved
+		}
+	}
+	return nil
+}
+
 func (x *Report) GetSecretFrames() uint64 {
 	if x != nil {
 		return x.SecretFrames
@@ -1061,6 +1105,11 @@ type Report_AccountUsageObserved struct {
 	AccountUsageObserved *v1.AccountUsageObserved `protobuf:"bytes,8,opt,name=account_usage_observed,json=accountUsageObserved,proto3,oneof"`
 }
 
+type Report_ContextObserved struct {
+	// How much of the context window the conversation uses. Stage 2, part 8.
+	ContextObserved *v1.ContextObserved `protobuf:"bytes,10,opt,name=context_observed,json=contextObserved,proto3,oneof"`
+}
+
 func (*Report_AgentStarted) isReport_Report() {}
 
 func (*Report_ThreadOutput) isReport_Report() {}
@@ -1074,6 +1123,8 @@ func (*Report_RequestAsked) isReport_Report() {}
 func (*Report_RequestClosed) isReport_Report() {}
 
 func (*Report_AccountUsageObserved) isReport_Report() {}
+
+func (*Report_ContextObserved) isReport_Report() {}
 
 // ReportsTaken says that the client wrote every report through a sequence into its buffer.
 type ReportsTaken struct {
@@ -1903,7 +1954,7 @@ const file_lgtm_keeper_v1_keeper_proto_rawDesc = "" +
 	"command_id\x18\x01 \x01(\tR\tcommandId\x12;\n" +
 	"\aoutcome\x18\x02 \x01(\x0e2\x1c.lgtm.link.v1.CommandOutcomeH\x00R\aoutcome\x88\x01\x01B\n" +
 	"\n" +
-	"\b_outcome\"\x89\x03\n" +
+	"\b_outcome\"\xf9\x03\n" +
 	"\fAgentCommand\x12\x1d\n" +
 	"\n" +
 	"command_id\x18\x01 \x01(\tR\tcommandId\x12.\n" +
@@ -1914,12 +1965,15 @@ const file_lgtm_keeper_v1_keeper_proto_rawDesc = "" +
 	"\n" +
 	"stop_agent\x18\x05 \x01(\v2\x17.lgtm.link.v1.StopAgentH\x00R\tstopAgent\x12D\n" +
 	"\x0eanswer_request\x18\x06 \x01(\v2\x1b.lgtm.link.v1.AnswerRequestH\x00R\ranswerRequest\x125\n" +
-	"\tset_level\x18\a \x01(\v2\x16.lgtm.link.v1.SetLevelH\x00R\bsetLevelB\t\n" +
+	"\tset_level\x18\a \x01(\v2\x16.lgtm.link.v1.SetLevelH\x00R\bsetLevel\x12;\n" +
+	"\vset_choices\x18\b \x01(\v2\x18.lgtm.link.v1.SetChoicesH\x00R\n" +
+	"setChoices\x121\n" +
+	"\acompact\x18\t \x01(\v2\x15.lgtm.link.v1.CompactH\x00R\acompactB\t\n" +
 	"\acommand\"d\n" +
 	"\vCommandDone\x12\x1d\n" +
 	"\n" +
 	"command_id\x18\x01 \x01(\tR\tcommandId\x126\n" +
-	"\aoutcome\x18\x02 \x01(\x0e2\x1c.lgtm.link.v1.CommandOutcomeR\aoutcome\"\xc7\x04\n" +
+	"\aoutcome\x18\x02 \x01(\x0e2\x1c.lgtm.link.v1.CommandOutcomeR\aoutcome\"\x93\x05\n" +
 	"\x06Report\x12\x1a\n" +
 	"\bsequence\x18\x01 \x01(\x04R\bsequence\x12A\n" +
 	"\ragent_started\x18\x02 \x01(\v2\x1a.lgtm.link.v1.AgentStartedH\x00R\fagentStarted\x12A\n" +
@@ -1929,7 +1983,9 @@ const file_lgtm_keeper_v1_keeper_proto_rawDesc = "" +
 	"\x11message_delivered\x18\x05 \x01(\v2\x1e.lgtm.link.v1.MessageDeliveredH\x00R\x10messageDelivered\x12A\n" +
 	"\rrequest_asked\x18\x06 \x01(\v2\x1a.lgtm.link.v1.RequestAskedH\x00R\frequestAsked\x12D\n" +
 	"\x0erequest_closed\x18\a \x01(\v2\x1b.lgtm.link.v1.RequestClosedH\x00R\rrequestClosed\x12Z\n" +
-	"\x16account_usage_observed\x18\b \x01(\v2\".lgtm.link.v1.AccountUsageObservedH\x00R\x14accountUsageObserved\x12#\n" +
+	"\x16account_usage_observed\x18\b \x01(\v2\".lgtm.link.v1.AccountUsageObservedH\x00R\x14accountUsageObserved\x12J\n" +
+	"\x10context_observed\x18\n" +
+	" \x01(\v2\x1d.lgtm.link.v1.ContextObservedH\x00R\x0fcontextObserved\x12#\n" +
 	"\rsecret_frames\x18\t \x01(\x04R\fsecretFramesB\b\n" +
 	"\x06report\"9\n" +
 	"\fReportsTaken\x12)\n" +
@@ -2016,17 +2072,20 @@ var file_lgtm_keeper_v1_keeper_proto_goTypes = []any{
 	(*v1.StopAgent)(nil),                    // 25: lgtm.link.v1.StopAgent
 	(*v1.AnswerRequest)(nil),                // 26: lgtm.link.v1.AnswerRequest
 	(*v1.SetLevel)(nil),                     // 27: lgtm.link.v1.SetLevel
-	(*v1.AgentStarted)(nil),                 // 28: lgtm.link.v1.AgentStarted
-	(*v1.ThreadOutput)(nil),                 // 29: lgtm.link.v1.ThreadOutput
-	(*v1.TurnEnded)(nil),                    // 30: lgtm.link.v1.TurnEnded
-	(*v1.MessageDelivered)(nil),             // 31: lgtm.link.v1.MessageDelivered
-	(*v1.RequestAsked)(nil),                 // 32: lgtm.link.v1.RequestAsked
-	(*v1.RequestClosed)(nil),                // 33: lgtm.link.v1.RequestClosed
-	(*v1.AccountUsageObserved)(nil),         // 34: lgtm.link.v1.AccountUsageObserved
-	(*v1.CallToolRequest)(nil),              // 35: lgtm.link.v1.CallToolRequest
-	(*v1.CallToolResponse)(nil),             // 36: lgtm.link.v1.CallToolResponse
-	(*v1.GetStartInstructionsResponse)(nil), // 37: lgtm.link.v1.GetStartInstructionsResponse
-	(v1.AgentReportReason)(0),               // 38: lgtm.link.v1.AgentReportReason
+	(*v1.SetChoices)(nil),                   // 28: lgtm.link.v1.SetChoices
+	(*v1.Compact)(nil),                      // 29: lgtm.link.v1.Compact
+	(*v1.AgentStarted)(nil),                 // 30: lgtm.link.v1.AgentStarted
+	(*v1.ThreadOutput)(nil),                 // 31: lgtm.link.v1.ThreadOutput
+	(*v1.TurnEnded)(nil),                    // 32: lgtm.link.v1.TurnEnded
+	(*v1.MessageDelivered)(nil),             // 33: lgtm.link.v1.MessageDelivered
+	(*v1.RequestAsked)(nil),                 // 34: lgtm.link.v1.RequestAsked
+	(*v1.RequestClosed)(nil),                // 35: lgtm.link.v1.RequestClosed
+	(*v1.AccountUsageObserved)(nil),         // 36: lgtm.link.v1.AccountUsageObserved
+	(*v1.ContextObserved)(nil),              // 37: lgtm.link.v1.ContextObserved
+	(*v1.CallToolRequest)(nil),              // 38: lgtm.link.v1.CallToolRequest
+	(*v1.CallToolResponse)(nil),             // 39: lgtm.link.v1.CallToolResponse
+	(*v1.GetStartInstructionsResponse)(nil), // 40: lgtm.link.v1.GetStartInstructionsResponse
+	(v1.AgentReportReason)(0),               // 41: lgtm.link.v1.AgentReportReason
 }
 var file_lgtm_keeper_v1_keeper_proto_depIdxs = []int32{
 	1,  // 0: lgtm.keeper.v1.KeeperFrame.attach:type_name -> lgtm.keeper.v1.Attach
@@ -2055,25 +2114,28 @@ var file_lgtm_keeper_v1_keeper_proto_depIdxs = []int32{
 	25, // 23: lgtm.keeper.v1.AgentCommand.stop_agent:type_name -> lgtm.link.v1.StopAgent
 	26, // 24: lgtm.keeper.v1.AgentCommand.answer_request:type_name -> lgtm.link.v1.AnswerRequest
 	27, // 25: lgtm.keeper.v1.AgentCommand.set_level:type_name -> lgtm.link.v1.SetLevel
-	21, // 26: lgtm.keeper.v1.CommandDone.outcome:type_name -> lgtm.link.v1.CommandOutcome
-	28, // 27: lgtm.keeper.v1.Report.agent_started:type_name -> lgtm.link.v1.AgentStarted
-	29, // 28: lgtm.keeper.v1.Report.thread_output:type_name -> lgtm.link.v1.ThreadOutput
-	30, // 29: lgtm.keeper.v1.Report.turn_ended:type_name -> lgtm.link.v1.TurnEnded
-	31, // 30: lgtm.keeper.v1.Report.message_delivered:type_name -> lgtm.link.v1.MessageDelivered
-	32, // 31: lgtm.keeper.v1.Report.request_asked:type_name -> lgtm.link.v1.RequestAsked
-	33, // 32: lgtm.keeper.v1.Report.request_closed:type_name -> lgtm.link.v1.RequestClosed
-	34, // 33: lgtm.keeper.v1.Report.account_usage_observed:type_name -> lgtm.link.v1.AccountUsageObserved
-	35, // 34: lgtm.keeper.v1.ToolCall.request:type_name -> lgtm.link.v1.CallToolRequest
-	36, // 35: lgtm.keeper.v1.ToolAnswer.response:type_name -> lgtm.link.v1.CallToolResponse
-	10, // 36: lgtm.keeper.v1.ToolAnswer.unavailable:type_name -> lgtm.keeper.v1.ToolUnavailable
-	37, // 37: lgtm.keeper.v1.Instructions.response:type_name -> lgtm.link.v1.GetStartInstructionsResponse
-	13, // 38: lgtm.keeper.v1.Instructions.unavailable:type_name -> lgtm.keeper.v1.InstructionsUnavailable
-	38, // 39: lgtm.keeper.v1.GroupGone.reason:type_name -> lgtm.link.v1.AgentReportReason
-	40, // [40:40] is the sub-list for method output_type
-	40, // [40:40] is the sub-list for method input_type
-	40, // [40:40] is the sub-list for extension type_name
-	40, // [40:40] is the sub-list for extension extendee
-	0,  // [0:40] is the sub-list for field type_name
+	28, // 26: lgtm.keeper.v1.AgentCommand.set_choices:type_name -> lgtm.link.v1.SetChoices
+	29, // 27: lgtm.keeper.v1.AgentCommand.compact:type_name -> lgtm.link.v1.Compact
+	21, // 28: lgtm.keeper.v1.CommandDone.outcome:type_name -> lgtm.link.v1.CommandOutcome
+	30, // 29: lgtm.keeper.v1.Report.agent_started:type_name -> lgtm.link.v1.AgentStarted
+	31, // 30: lgtm.keeper.v1.Report.thread_output:type_name -> lgtm.link.v1.ThreadOutput
+	32, // 31: lgtm.keeper.v1.Report.turn_ended:type_name -> lgtm.link.v1.TurnEnded
+	33, // 32: lgtm.keeper.v1.Report.message_delivered:type_name -> lgtm.link.v1.MessageDelivered
+	34, // 33: lgtm.keeper.v1.Report.request_asked:type_name -> lgtm.link.v1.RequestAsked
+	35, // 34: lgtm.keeper.v1.Report.request_closed:type_name -> lgtm.link.v1.RequestClosed
+	36, // 35: lgtm.keeper.v1.Report.account_usage_observed:type_name -> lgtm.link.v1.AccountUsageObserved
+	37, // 36: lgtm.keeper.v1.Report.context_observed:type_name -> lgtm.link.v1.ContextObserved
+	38, // 37: lgtm.keeper.v1.ToolCall.request:type_name -> lgtm.link.v1.CallToolRequest
+	39, // 38: lgtm.keeper.v1.ToolAnswer.response:type_name -> lgtm.link.v1.CallToolResponse
+	10, // 39: lgtm.keeper.v1.ToolAnswer.unavailable:type_name -> lgtm.keeper.v1.ToolUnavailable
+	40, // 40: lgtm.keeper.v1.Instructions.response:type_name -> lgtm.link.v1.GetStartInstructionsResponse
+	13, // 41: lgtm.keeper.v1.Instructions.unavailable:type_name -> lgtm.keeper.v1.InstructionsUnavailable
+	41, // 42: lgtm.keeper.v1.GroupGone.reason:type_name -> lgtm.link.v1.AgentReportReason
+	43, // [43:43] is the sub-list for method output_type
+	43, // [43:43] is the sub-list for method input_type
+	43, // [43:43] is the sub-list for extension type_name
+	43, // [43:43] is the sub-list for extension extendee
+	0,  // [0:43] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_keeper_v1_keeper_proto_init() }
@@ -2109,6 +2171,8 @@ func file_lgtm_keeper_v1_keeper_proto_init() {
 		(*AgentCommand_StopAgent)(nil),
 		(*AgentCommand_AnswerRequest)(nil),
 		(*AgentCommand_SetLevel)(nil),
+		(*AgentCommand_SetChoices)(nil),
+		(*AgentCommand_Compact)(nil),
 	}
 	file_lgtm_keeper_v1_keeper_proto_msgTypes[6].OneofWrappers = []any{
 		(*Report_AgentStarted)(nil),
@@ -2118,6 +2182,7 @@ func file_lgtm_keeper_v1_keeper_proto_init() {
 		(*Report_RequestAsked)(nil),
 		(*Report_RequestClosed)(nil),
 		(*Report_AccountUsageObserved)(nil),
+		(*Report_ContextObserved)(nil),
 	}
 	file_lgtm_keeper_v1_keeper_proto_msgTypes[9].OneofWrappers = []any{
 		(*ToolAnswer_Response)(nil),

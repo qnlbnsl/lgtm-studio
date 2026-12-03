@@ -1,0 +1,50 @@
+// The previews that a machine runs. Stage 2, part 9, sprint G.
+//
+// The server sends RunPreview to start the running product of a checkout, and the machine reports
+// each change of its state. Requests reach a preview through the machine call HttpExchange.
+syntax = "proto3";
+
+package lgtm.link.v1;
+
+option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1;linkv1";
+
+// RunPreview starts a preview. The command expires after 2 minutes. Done means the process started.
+message RunPreview {
+  // The identifier of the preview.
+  string preview_id = 1;
+  // The absolute checkout in which the preview runs.
+  string checkout_path = 2;
+  // The command that starts the preview.
+  string command = 3;
+  // The port on which the preview answers.
+  uint32 port = 4;
+}
+
+// StopPreviewCommand stops a preview. The command expires after 2 minutes.
+message StopPreviewCommand {
+  // The identifier of the preview.
+  string preview_id = 1;
+}
+
+// PreviewObserved reports a change of the state of a preview.
+message PreviewObserved {
+  // The identifier of the preview.
+  string preview_id = 1;
+  // The preview's new state.
+  PreviewRunState state = 2;
+  // The error of a failed preview, at most 2 KiB. Empty otherwise.
+  string error = 3;
+}
+
+// PreviewRunState is the state of a preview's process.
+enum PreviewRunState {
+  PREVIEW_RUN_STATE_UNSPECIFIED = 0;
+  // The process is starting.
+  PREVIEW_RUN_STATE_STARTING = 1;
+  // The preview answers.
+  PREVIEW_RUN_STATE_RUNNING = 2;
+  // The process stopped.
+  PREVIEW_RUN_STATE_STOPPED = 3;
+  // The process failed.
+  PREVIEW_RUN_STATE_FAILED = 4;
+}

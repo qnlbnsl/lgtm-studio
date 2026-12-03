@@ -216,7 +216,8 @@ func (x *Preview) GetRepositoryId() string {
 	return ""
 }
 
-// One address at which a running product can be read. `url` is a full address, or a path on the server.
+// One address at which a running product can be read. `url` is a full address on a display port
+// of the Go server, or a path on the mock server's own address.
 type PreviewFrame struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`

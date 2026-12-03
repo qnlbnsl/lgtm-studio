@@ -136,8 +136,11 @@ export declare type MapFrame = Message<"lgtm.v1.MapFrame"> & {
   id: string;
 
   /**
-   * The address of the page. It is a full address, or a path on the server's own address.
-   * A page read from it must be shown in a frame with `sandbox="allow-scripts allow-popups"`.
+   * The address of the page. The Go server gives each open frame a display port of its own, from
+   * the range that LGTM_DISPLAY_PORTS sets, 8790 to 8809 by default, and the address is
+   * <scheme>://<display host>:<port>/?lgtm_frame=<key>. The display host is the host of the public
+   * address, or 127.0.0.1 without one. The mock server gives a path on its own address. A page
+   * read from it must be shown in a frame with `sandbox="allow-scripts allow-popups"`.
    *
    * @generated from field: string url = 2;
    */

@@ -19,6 +19,7 @@ message lgtm.v1.AccountUsage
   6 ordinary_usage_allowed bool optional
   7 limits lgtm.v1.AccountUsageLimit repeated
   8 id string
+  9 sign_in_id string optional
 message lgtm.v1.AccountUsageLimit
   1 key string
   2 model_id string optional

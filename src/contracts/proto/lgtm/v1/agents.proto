@@ -25,7 +25,8 @@ option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1
 // A malformed identifier, turn or choice returns `invalid_argument` with
 // "The identifier, turn, or agent choice is invalid."
 // An unknown agent returns `not_found` with "The agent was not found."
-// The actions are SendMessage, CancelReply, StopAgent, ResumeAgent and SetAgentLevel.
+// The actions are SendMessage, CancelReply, StopAgent, ResumeAgent, SetAgentLevel and, from
+// stage 2, SetAgentChoices and CompactAgent.
 // ListThreadItems and GetToolOutput only read, and take no request key.
 // From sprint 7 every call works for a worker as it does for a lead.
 service AgentService {
@@ -117,6 +118,16 @@ service AgentService {
   // the level could not be lowered. A raising that fails keeps the old level with its note.
   // A stopped or failed agent stores the level for its next start.
   rpc SetAgentLevel(SetAgentLevelRequest) returns (SetAgentLevelResponse);
+
+  // SetAgentChoices requires Lgtm-Request-Key. It changes the model and the effort of an agent,
+  // and from stage 2, part 6, its sign-in. A living agent gets the command SetChoices, and
+  // requested_model_id and requested_effort_id hold the values until the command is done. A change
+  // of model and effort applies from the next turn. Stage 2, part 8.
+  rpc SetAgentChoices(SetAgentChoicesRequest) returns (SetAgentChoicesResponse);
+
+  // CompactAgent requires Lgtm-Request-Key. It asks the harness of an idle agent to compact its
+  // conversation, as a turn, and returns the turn's number. Stage 2, part 8.
+  rpc CompactAgent(CompactAgentRequest) returns (CompactAgentResponse);
 }
 
 // WatchAgentsRequest asks for the whole collection of agents.
@@ -154,7 +165,7 @@ message Agent {
   AgentRole role = 4;
   // The agent's display name.
   string name = 5;
-  // The harness selected for this agent.
+  // The harness selected for this agent: claude, codex, gemini or cursor.
   string harness = 6;
   // The model reported by the session, or the requested model before a report arrives.
   // An absent value leaves the adapter's model default in effect.
@@ -205,6 +216,27 @@ message Agent {
   optional PermissionLevel requested_level = 25;
   // The team that the agent belongs to. Absent before the agent has a team.
   optional string team_id = 26;
+  // The sign-in with which the agent's current start runs. Absent for a harness without sign-ins
+  // of the server. Stage 2, part 6.
+  optional string sign_in_id = 27;
+  // The model that a SetChoices command waits to apply. Absent otherwise. Stage 2, part 8.
+  optional string requested_model_id = 28;
+  // The effort that a SetChoices command waits to apply. Absent otherwise. Stage 2, part 8.
+  optional string requested_effort_id = 29;
+  // How much of the context window the conversation uses. Absent without a reading.
+  // Stage 2, part 8.
+  ContextUse context = 30;
+}
+
+// ContextUse is the latest reading of how much of the context window a conversation uses.
+// Stage 2, part 8.
+message ContextUse {
+  // The tokens of the conversation's context after the last model response.
+  uint64 used_tokens = 1;
+  // The context window of the model, in tokens.
+  uint64 window_tokens = 2;
+  // The server time at which the reading arrived.
+  google.protobuf.Timestamp observed_at = 3;
 }
 
 // AgentRole describes what an agent does for a project.
@@ -276,6 +308,11 @@ enum AgentFailureReason {
   AGENT_FAILURE_REASON_CLIENT_UPDATED = 21;
   // The account selected for the start could not be verified on the machine.
   AGENT_FAILURE_REASON_ACCOUNT_CHANGED = 22;
+  // The machine's sandbox did not pass its probe, or a harness's own sandbox does not start inside
+  // it at the start's level. Stage 2, part 12.
+  AGENT_FAILURE_REASON_ISOLATION_UNAVAILABLE = 23;
+  // The agent's processes reached the memory limit of its sandbox. Stage 2, part 12.
+  AGENT_FAILURE_REASON_MEMORY_LIMIT = 24;
 }
 
 // WatchThreadRequest selects the thread of one agent.
@@ -348,6 +385,33 @@ message ThreadItem {
   repeated MessageReference references = 13;
   // The post that a delivered message carries. Absent otherwise.
   optional string post_id = 14;
+  // The files that the owner attached to a user item. Stage 2, part 8.
+  repeated Attachment attachments = 15;
+}
+
+// Attachment is a file that the owner attached to a message. Stage 2, part 8.
+message Attachment {
+  // The identifier of the attachment.
+  string id = 1;
+  // The file's display name.
+  string name = 2;
+  // The file's size in bytes.
+  uint64 size = 3;
+  // The sniffed media type.
+  string media_type = 4;
+  // Whether the file is a picture or another file.
+  AttachmentKind kind = 5;
+  // The size of the original when the page resized a photo. Absent otherwise.
+  optional uint64 resized_from_bytes = 6;
+}
+
+// AttachmentKind is whether an attached file is a picture. Stage 2, part 8.
+enum AttachmentKind {
+  ATTACHMENT_KIND_UNSPECIFIED = 0;
+  // A picture.
+  ATTACHMENT_KIND_IMAGE = 1;
+  // Any other file.
+  ATTACHMENT_KIND_FILE = 2;
 }
 
 // MessageReference names one thing of the agent's project that a message refers to.
@@ -485,6 +549,21 @@ enum ThreadNoteKind {
   THREAD_NOTE_KIND_LEVEL_NOT_RAISED = 21;
   // The machine set back a mode of the session that was above the agent's level.
   THREAD_NOTE_KIND_MODE_SET_BACK = 22;
+  // A new secret of the agent's sign-in took effect, with the sign-in's name as the subject.
+  // Stage 2, part 6.
+  THREAD_NOTE_KIND_SIGN_IN_RENEWED = 23;
+  // The model and the effort changed, with their labels as the subject. Stage 2, part 8.
+  THREAD_NOTE_KIND_CHOICES_CHANGED = 24;
+  // The model and the effort could not be changed. Stage 2, part 8.
+  THREAD_NOTE_KIND_CHOICES_NOT_CHANGED = 25;
+  // The owner asked for a compaction of the conversation. Stage 2, part 8.
+  THREAD_NOTE_KIND_COMPACTION_REQUESTED = 26;
+  // The harness compacted the conversation. Stage 2, part 8.
+  THREAD_NOTE_KIND_COMPACTED = 27;
+  // The harness could not compact the conversation. Stage 2, part 8.
+  THREAD_NOTE_KIND_COMPACTION_FAILED = 28;
+  // A new setup of the agent's files took effect at a new start. Stage 2, part 10.
+  THREAD_NOTE_KIND_SETUP_RENEWED = 29;
 }
 
 // WatchHarnessChoicesRequest asks for the choices on every machine.
@@ -516,7 +595,7 @@ message HarnessChoice {
   string id = 1;
   // The machine that reported this result.
   string client_id = 2;
-  // The harness the result describes.
+  // The harness the result describes: claude, codex, gemini or cursor.
   string harness = 3;
   oneof result {
     // The harness description. Only a signed-in description is selectable.
@@ -524,6 +603,9 @@ message HarnessChoice {
     // A fixed description failure. The choice is unavailable.
     HarnessDescriptionFailure failure = 5;
   }
+  // The sign-in with which the machine described the harness. Absent for a harness without
+  // sign-ins of the server. Stage 2, part 6.
+  optional string sign_in_id = 6;
 }
 
 // HarnessDescription lists the choices reported by a harness adapter.
@@ -577,6 +659,17 @@ message SendMessageRequest {
   string text = 2;
   // The tasks and statements of the agent's project that the message names, at most 16.
   repeated MessageReference references = 3;
+  // The attachments that the owner uploaded for the message, at most 10. With attachments, the
+  // text may be blank. Stage 2, part 8.
+  repeated string attachment_ids = 4;
+  // True to cancel the running turn and send the message as the first message of a new turn, by
+  // rules 53 to 56 of part 7. On an idle agent it is an ordinary send. On a working agent the
+  // server stores the message and the owner's cancellation of the running turn in one write, as
+  // CancelReply does, and sends CancelTurn for that turn; the message is never steered into the
+  // cancelled turn. When the cancelled turn has ended, the message goes as a Prompt before any
+  // other waiting message. When the cancellation fails or the harness ignores it, the rules of
+  // CancelReply apply, and the message waits as an ordinary message does. Stage 2, part 7.
+  bool send_now = 5;
 }
 
 // SendMessageResponse identifies the accepted turn.
@@ -664,6 +757,33 @@ message SetAgentLevelRequest {
 
 // SetAgentLevelResponse is the empty receipt for the stored level.
 message SetAgentLevelResponse {}
+
+// SetAgentChoicesRequest names an agent and its new choices. Stage 2, part 8.
+message SetAgentChoicesRequest {
+  // The agent whose choices change.
+  string agent_id = 1;
+  // The model identifier.
+  string model_id = 2;
+  // The effort identifier. Absent for the model's default.
+  optional string effort_id = 3;
+  // A sign-in of part 6 of the agent's harness. Absent to keep the agent's sign-in.
+  optional string sign_in_id = 4;
+}
+
+// SetAgentChoicesResponse is the empty receipt for the stored choices. Stage 2, part 8.
+message SetAgentChoicesResponse {}
+
+// CompactAgentRequest names the agent whose conversation is compacted. Stage 2, part 8.
+message CompactAgentRequest {
+  // The agent to compact.
+  string agent_id = 1;
+}
+
+// CompactAgentResponse identifies the turn of the compaction. Stage 2, part 8.
+message CompactAgentResponse {
+  // The item number of the note that began the turn.
+  uint64 turn = 1;
+}
 
 // PermissionLevel describes the review and approval policy for an agent.
 enum PermissionLevel {

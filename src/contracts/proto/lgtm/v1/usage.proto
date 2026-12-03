@@ -81,6 +81,9 @@ message AccountUsage {
   repeated AccountUsageLimit limits = 7;
   // The server's stable identifier for the row, which names the machine and harness pair.
   string id = 8;
+  // The sign-in of part 6 whose account the row shows. The website labels such a row with the
+  // sign-in's name. Absent for a harness without sign-ins of the server. Stage 2, part 6.
+  optional string sign_in_id = 9;
 }
 
 // AccountUsageLimit is one window of one limit of an account.

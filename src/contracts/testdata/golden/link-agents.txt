@@ -24,6 +24,12 @@ message lgtm.link.v1.StartAgent
   15 tool_set lgtm.link.v1.AgentToolSet
   16 worktree_start_point string optional
   17 account_id string optional
+  18 sign_in_id string optional
+  19 git_identity lgtm.link.v1.GitIdentity optional
+  20 remove_credits bool
+  21 files_sha256 bytes
+  22 approved_repository_files bytes repeated
+  23 read_only_folders string repeated
   reserved 10-10
   reserved offers_tools
 message lgtm.link.v1.Prompt
@@ -31,6 +37,7 @@ message lgtm.link.v1.Prompt
   2 start_id string
   3 turn uint64
   4 text string
+  5 attachments lgtm.link.v1.MessageAttachment repeated
 message lgtm.link.v1.CancelTurn
   1 agent_id string
   2 start_id string
@@ -40,6 +47,8 @@ message lgtm.link.v1.StopAgent
   2 start_id string
 message lgtm.link.v1.DescribeHarness
   1 harness string
+  2 sign_in_id string optional
+  3 install bool
 message lgtm.link.v1.HarnessDescribed
   1 command_id string
   2 harness string
@@ -54,6 +63,7 @@ message lgtm.link.v1.HarnessDescription
   6 cut bool
   7 account_id string optional
   8 account_usage lgtm.link.v1.AccountUsageObserved
+  9 account string optional
 message lgtm.link.v1.HarnessOption
   1 id string
   2 label string
@@ -76,6 +86,7 @@ message lgtm.link.v1.AgentStarted
   7 effort_id string optional
   8 mode_id string optional
   9 worktree_path string optional
+  10 repository_file lgtm.link.v1.RepositoryFile optional
 message lgtm.link.v1.AgentStartFailed
   1 agent_id string
   2 start_id string
@@ -118,6 +129,8 @@ enum lgtm.link.v1.OutputNoteKind
   0 OUTPUT_NOTE_KIND_UNSPECIFIED
   1 OUTPUT_NOTE_KIND_PERMISSION_REFUSED
   2 OUTPUT_NOTE_KIND_MODE_SET_BACK
+  3 OUTPUT_NOTE_KIND_COMPACTED
+  4 OUTPUT_NOTE_KIND_COMPACTION_FAILED
 message lgtm.link.v1.TurnEnded
   1 agent_id string
   2 start_id string
@@ -159,6 +172,8 @@ enum lgtm.link.v1.AgentReportReason
   15 AGENT_REPORT_REASON_MACHINE_RESTARTED
   16 AGENT_REPORT_REASON_CLIENT_UPDATED
   17 AGENT_REPORT_REASON_ACCOUNT_CHANGED
+  18 AGENT_REPORT_REASON_ISOLATION_UNAVAILABLE
+  19 AGENT_REPORT_REASON_MEMORY_LIMIT
 enum lgtm.link.v1.PermissionLevel
   0 PERMISSION_LEVEL_UNSPECIFIED
   1 PERMISSION_LEVEL_READ_ONLY

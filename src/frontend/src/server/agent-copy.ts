@@ -43,6 +43,14 @@ const noteText: Record<ThreadNoteKind, string | undefined> = {
   [ThreadNoteKind.LEVEL_NOT_LOWERED]: t('mission.lead_note_text.level_not_lowered'),
   [ThreadNoteKind.LEVEL_NOT_RAISED]: t('mission.lead_note_text.level_not_raised'),
   [ThreadNoteKind.MODE_SET_BACK]: t('mission.lead_note_text.mode_set_back'),
+  // The kinds of stage 2 show the neutral sentence until their screens are built.
+  [ThreadNoteKind.SIGN_IN_RENEWED]: unknownNote,
+  [ThreadNoteKind.CHOICES_CHANGED]: unknownNote,
+  [ThreadNoteKind.CHOICES_NOT_CHANGED]: unknownNote,
+  [ThreadNoteKind.COMPACTION_REQUESTED]: unknownNote,
+  [ThreadNoteKind.COMPACTED]: unknownNote,
+  [ThreadNoteKind.COMPACTION_FAILED]: unknownNote,
+  [ThreadNoteKind.SETUP_RENEWED]: unknownNote,
 };
 /** The sentence of a note in a thread. A kind that this page does not know has a fixed neutral sentence. */
 export const threadNoteText = (kind: ThreadNoteKind): string | undefined =>

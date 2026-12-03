@@ -76,6 +76,114 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+// IsolationKind is the sandbox of a machine. Stage 2, part 12.
+type IsolationKind int32
+
+const (
+	IsolationKind_ISOLATION_KIND_UNSPECIFIED IsolationKind = 0
+	// bubblewrap on Linux.
+	IsolationKind_ISOLATION_KIND_BUBBLEWRAP IsolationKind = 1
+	// Seatbelt on macOS.
+	IsolationKind_ISOLATION_KIND_SEATBELT IsolationKind = 2
+)
+
+// Enum value maps for IsolationKind.
+var (
+	IsolationKind_name = map[int32]string{
+		0: "ISOLATION_KIND_UNSPECIFIED",
+		1: "ISOLATION_KIND_BUBBLEWRAP",
+		2: "ISOLATION_KIND_SEATBELT",
+	}
+	IsolationKind_value = map[string]int32{
+		"ISOLATION_KIND_UNSPECIFIED": 0,
+		"ISOLATION_KIND_BUBBLEWRAP":  1,
+		"ISOLATION_KIND_SEATBELT":    2,
+	}
+)
+
+func (x IsolationKind) Enum() *IsolationKind {
+	p := new(IsolationKind)
+	*p = x
+	return p
+}
+
+func (x IsolationKind) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (IsolationKind) Descriptor() protoreflect.EnumDescriptor {
+	return file_lgtm_link_v1_events_proto_enumTypes[0].Descriptor()
+}
+
+func (IsolationKind) Type() protoreflect.EnumType {
+	return &file_lgtm_link_v1_events_proto_enumTypes[0]
+}
+
+func (x IsolationKind) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use IsolationKind.Descriptor instead.
+func (IsolationKind) EnumDescriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_events_proto_rawDescGZIP(), []int{0}
+}
+
+// IsolationState is whether a part of the sandbox works. Stage 2, part 12.
+type IsolationState int32
+
+const (
+	IsolationState_ISOLATION_STATE_UNSPECIFIED IsolationState = 0
+	// The probe passed.
+	IsolationState_ISOLATION_STATE_WORKS IsolationState = 1
+	// The program of the sandbox is missing.
+	IsolationState_ISOLATION_STATE_MISSING IsolationState = 2
+	// The machine refused the sandbox.
+	IsolationState_ISOLATION_STATE_REFUSED IsolationState = 3
+)
+
+// Enum value maps for IsolationState.
+var (
+	IsolationState_name = map[int32]string{
+		0: "ISOLATION_STATE_UNSPECIFIED",
+		1: "ISOLATION_STATE_WORKS",
+		2: "ISOLATION_STATE_MISSING",
+		3: "ISOLATION_STATE_REFUSED",
+	}
+	IsolationState_value = map[string]int32{
+		"ISOLATION_STATE_UNSPECIFIED": 0,
+		"ISOLATION_STATE_WORKS":       1,
+		"ISOLATION_STATE_MISSING":     2,
+		"ISOLATION_STATE_REFUSED":     3,
+	}
+)
+
+func (x IsolationState) Enum() *IsolationState {
+	p := new(IsolationState)
+	*p = x
+	return p
+}
+
+func (x IsolationState) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (IsolationState) Descriptor() protoreflect.EnumDescriptor {
+	return file_lgtm_link_v1_events_proto_enumTypes[1].Descriptor()
+}
+
+func (IsolationState) Type() protoreflect.EnumType {
+	return &file_lgtm_link_v1_events_proto_enumTypes[1]
+}
+
+func (x IsolationState) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use IsolationState.Descriptor instead.
+func (IsolationState) EnumDescriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_events_proto_rawDescGZIP(), []int{1}
+}
+
 // Event is one numbered report.
 type Event struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -108,6 +216,20 @@ type Event struct {
 	//	*Event_RepositoryCloned
 	//	*Event_BranchMerged
 	//	*Event_BranchLogSeen
+	//	*Event_SignInCode
+	//	*Event_SignInFinished
+	//	*Event_SignInOutput
+	//	*Event_ContextObserved
+	//	*Event_ActionRunStarted
+	//	*Event_ActionStepChanged
+	//	*Event_ActionRunEnded
+	//	*Event_PreviewObserved
+	//	*Event_HarnessInstallOutput
+	//	*Event_TestToolsFound
+	//	*Event_TestsListed
+	//	*Event_TestResults
+	//	*Event_TestPartEnded
+	//	*Event_TestSourcePacked
 	Report        isEvent_Report `protobuf_oneof:"report"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -326,6 +448,132 @@ func (x *Event) GetBranchLogSeen() *BranchLogSeen {
 	return nil
 }
 
+func (x *Event) GetSignInCode() *SignInCode {
+	if x != nil {
+		if x, ok := x.Report.(*Event_SignInCode); ok {
+			return x.SignInCode
+		}
+	}
+	return nil
+}
+
+func (x *Event) GetSignInFinished() *SignInFinished {
+	if x != nil {
+		if x, ok := x.Report.(*Event_SignInFinished); ok {
+			return x.SignInFinished
+		}
+	}
+	return nil
+}
+
+func (x *Event) GetSignInOutput() *SignInOutput {
+	if x != nil {
+		if x, ok := x.Report.(*Event_SignInOutput); ok {
+			return x.SignInOutput
+		}
+	}
+	return nil
+}
+
+func (x *Event) GetContextObserved() *ContextObserved {
+	if x != nil {
+		if x, ok := x.Report.(*Event_ContextObserved); ok {
+			return x.ContextObserved
+		}
+	}
+	return nil
+}
+
+func (x *Event) GetActionRunStarted() *ActionRunStarted {
+	if x != nil {
+		if x, ok := x.Report.(*Event_ActionRunStarted); ok {
+			return x.ActionRunStarted
+		}
+	}
+	return nil
+}
+
+func (x *Event) GetActionStepChanged() *ActionStepChanged {
+	if x != nil {
+		if x, ok := x.Report.(*Event_ActionStepChanged); ok {
+			return x.ActionStepChanged
+		}
+	}
+	return nil
+}
+
+func (x *Event) GetActionRunEnded() *ActionRunEnded {
+	if x != nil {
+		if x, ok := x.Report.(*Event_ActionRunEnded); ok {
+			return x.ActionRunEnded
+		}
+	}
+	return nil
+}
+
+func (x *Event) GetPreviewObserved() *PreviewObserved {
+	if x != nil {
+		if x, ok := x.Report.(*Event_PreviewObserved); ok {
+			return x.PreviewObserved
+		}
+	}
+	return nil
+}
+
+func (x *Event) GetHarnessInstallOutput() *HarnessInstallOutput {
+	if x != nil {
+		if x, ok := x.Report.(*Event_HarnessInstallOutput); ok {
+			return x.HarnessInstallOutput
+		}
+	}
+	return nil
+}
+
+func (x *Event) GetTestToolsFound() *TestToolsFound {
+	if x != nil {
+		if x, ok := x.Report.(*Event_TestToolsFound); ok {
+			return x.TestToolsFound
+		}
+	}
+	return nil
+}
+
+func (x *Event) GetTestsListed() *TestsListed {
+	if x != nil {
+		if x, ok := x.Report.(*Event_TestsListed); ok {
+			return x.TestsListed
+		}
+	}
+	return nil
+}
+
+func (x *Event) GetTestResults() *TestResults {
+	if x != nil {
+		if x, ok := x.Report.(*Event_TestResults); ok {
+			return x.TestResults
+		}
+	}
+	return nil
+}
+
+func (x *Event) GetTestPartEnded() *TestPartEnded {
+	if x != nil {
+		if x, ok := x.Report.(*Event_TestPartEnded); ok {
+			return x.TestPartEnded
+		}
+	}
+	return nil
+}
+
+func (x *Event) GetTestSourcePacked() *TestSourcePacked {
+	if x != nil {
+		if x, ok := x.Report.(*Event_TestSourcePacked); ok {
+			return x.TestSourcePacked
+		}
+	}
+	return nil
+}
+
 type isEvent_Report interface {
 	isEvent_Report()
 }
@@ -420,6 +668,76 @@ type Event_BranchLogSeen struct {
 	BranchLogSeen *BranchLogSeen `protobuf:"bytes,45,opt,name=branch_log_seen,json=branchLogSeen,proto3,oneof"`
 }
 
+type Event_SignInCode struct {
+	// The address and the code of a device sign-in. Stage 2, part 6.
+	SignInCode *SignInCode `protobuf:"bytes,46,opt,name=sign_in_code,json=signInCode,proto3,oneof"`
+}
+
+type Event_SignInFinished struct {
+	// The end of a sign-in attempt. Stage 2, part 6.
+	SignInFinished *SignInFinished `protobuf:"bytes,47,opt,name=sign_in_finished,json=signInFinished,proto3,oneof"`
+}
+
+type Event_SignInOutput struct {
+	// A piece of the output of a sign-in program. Stage 2, part 6.
+	SignInOutput *SignInOutput `protobuf:"bytes,48,opt,name=sign_in_output,json=signInOutput,proto3,oneof"`
+}
+
+type Event_ContextObserved struct {
+	// How much of the context window a conversation uses. Stage 2, part 8.
+	ContextObserved *ContextObserved `protobuf:"bytes,49,opt,name=context_observed,json=contextObserved,proto3,oneof"`
+}
+
+type Event_ActionRunStarted struct {
+	// The plan of an action run that started. Stage 2, part 9.
+	ActionRunStarted *ActionRunStarted `protobuf:"bytes,50,opt,name=action_run_started,json=actionRunStarted,proto3,oneof"`
+}
+
+type Event_ActionStepChanged struct {
+	// A change of one step of an action run. Stage 2, part 9.
+	ActionStepChanged *ActionStepChanged `protobuf:"bytes,51,opt,name=action_step_changed,json=actionStepChanged,proto3,oneof"`
+}
+
+type Event_ActionRunEnded struct {
+	// The end of an action run. Stage 2, part 9.
+	ActionRunEnded *ActionRunEnded `protobuf:"bytes,52,opt,name=action_run_ended,json=actionRunEnded,proto3,oneof"`
+}
+
+type Event_PreviewObserved struct {
+	// A change of the state of a preview. Stage 2, part 9.
+	PreviewObserved *PreviewObserved `protobuf:"bytes,53,opt,name=preview_observed,json=previewObserved,proto3,oneof"`
+}
+
+type Event_HarnessInstallOutput struct {
+	// A piece of the output of a harness's installation. Stage 2, part 10.
+	HarnessInstallOutput *HarnessInstallOutput `protobuf:"bytes,54,opt,name=harness_install_output,json=harnessInstallOutput,proto3,oneof"`
+}
+
+type Event_TestToolsFound struct {
+	// The test tools of a runner. Stage 2, part 11.
+	TestToolsFound *TestToolsFound `protobuf:"bytes,55,opt,name=test_tools_found,json=testToolsFound,proto3,oneof"`
+}
+
+type Event_TestsListed struct {
+	// A page of the items of a test suite. Stage 2, part 11.
+	TestsListed *TestsListed `protobuf:"bytes,56,opt,name=tests_listed,json=testsListed,proto3,oneof"`
+}
+
+type Event_TestResults struct {
+	// Results of a test job. Stage 2, part 11.
+	TestResults *TestResults `protobuf:"bytes,57,opt,name=test_results,json=testResults,proto3,oneof"`
+}
+
+type Event_TestPartEnded struct {
+	// The end of a part of a test suite. Stage 2, part 11.
+	TestPartEnded *TestPartEnded `protobuf:"bytes,58,opt,name=test_part_ended,json=testPartEnded,proto3,oneof"`
+}
+
+type Event_TestSourcePacked struct {
+	// The source that a machine packed for a test run. Stage 2, part 11.
+	TestSourcePacked *TestSourcePacked `protobuf:"bytes,59,opt,name=test_source_packed,json=testSourcePacked,proto3,oneof"`
+}
+
 func (*Event_Facts) isEvent_Report() {}
 
 func (*Event_HarnessesFound) isEvent_Report() {}
@@ -455,6 +773,34 @@ func (*Event_RepositoryCloned) isEvent_Report() {}
 func (*Event_BranchMerged) isEvent_Report() {}
 
 func (*Event_BranchLogSeen) isEvent_Report() {}
+
+func (*Event_SignInCode) isEvent_Report() {}
+
+func (*Event_SignInFinished) isEvent_Report() {}
+
+func (*Event_SignInOutput) isEvent_Report() {}
+
+func (*Event_ContextObserved) isEvent_Report() {}
+
+func (*Event_ActionRunStarted) isEvent_Report() {}
+
+func (*Event_ActionStepChanged) isEvent_Report() {}
+
+func (*Event_ActionRunEnded) isEvent_Report() {}
+
+func (*Event_PreviewObserved) isEvent_Report() {}
+
+func (*Event_HarnessInstallOutput) isEvent_Report() {}
+
+func (*Event_TestToolsFound) isEvent_Report() {}
+
+func (*Event_TestsListed) isEvent_Report() {}
+
+func (*Event_TestResults) isEvent_Report() {}
+
+func (*Event_TestPartEnded) isEvent_Report() {}
+
+func (*Event_TestSourcePacked) isEvent_Report() {}
 
 // EventAck tells the machine which events it may forget.
 //
@@ -526,8 +872,13 @@ type Facts struct {
 	// The canonical usable configured repository root, at most 8,192 bytes. It is separate
 	// from the display workspace. Omit it when unsafe or unavailable.
 	RepositoryRoot *string `protobuf:"bytes,7,opt,name=repository_root,json=repositoryRoot,proto3,oneof" json:"repository_root,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// The machine's processor architecture, such as amd64 or arm64. Stage 2, part 11.
+	Arch *string `protobuf:"bytes,8,opt,name=arch,proto3,oneof" json:"arch,omitempty"`
+	// The result of the probe of the machine's sandbox. Absent before the client probed.
+	// Stage 2, part 12.
+	Isolation     *Isolation `protobuf:"bytes,9,opt,name=isolation,proto3,oneof" json:"isolation,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Facts) Reset() {
@@ -609,6 +960,234 @@ func (x *Facts) GetRepositoryRoot() string {
 	return ""
 }
 
+func (x *Facts) GetArch() string {
+	if x != nil && x.Arch != nil {
+		return *x.Arch
+	}
+	return ""
+}
+
+func (x *Facts) GetIsolation() *Isolation {
+	if x != nil {
+		return x.Isolation
+	}
+	return nil
+}
+
+// Isolation is the result of the probe of a machine's sandbox. The server refuses Facts whose
+// isolation has an unspecified kind or state, or names outside the bounds. The client sends Facts
+// again when memory_high changed by more than a tenth. Stage 2, part 12.
+type Isolation struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The sandbox of the machine.
+	Kind IsolationKind `protobuf:"varint,1,opt,name=kind,proto3,enum=lgtm.link.v1.IsolationKind" json:"kind,omitempty"`
+	// Whether the sandbox works.
+	State IsolationState `protobuf:"varint,2,opt,name=state,proto3,enum=lgtm.link.v1.IsolationState" json:"state,omitempty"`
+	// The version of bubblewrap, at most 64 bytes. Absent for Seatbelt.
+	Version *string `protobuf:"bytes,3,opt,name=version,proto3,oneof" json:"version,omitempty"`
+	// Each harness whose own sandbox started inside LGTM Studio's, at most 16 names of at most
+	// 32 bytes.
+	NestedHarnesses []string `protobuf:"bytes,4,rep,name=nested_harnesses,json=nestedHarnesses,proto3" json:"nested_harnesses,omitempty"`
+	// The limits of memory and processor of each agent. Absent without limits.
+	Limits *IsolationLimits `protobuf:"bytes,5,opt,name=limits,proto3,oneof" json:"limits,omitempty"`
+	// Whether the private network of each agent works.
+	PrivateNetwork IsolationState `protobuf:"varint,6,opt,name=private_network,json=privateNetwork,proto3,enum=lgtm.link.v1.IsolationState" json:"private_network,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *Isolation) Reset() {
+	*x = Isolation{}
+	mi := &file_lgtm_link_v1_events_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Isolation) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Isolation) ProtoMessage() {}
+
+func (x *Isolation) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_events_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Isolation.ProtoReflect.Descriptor instead.
+func (*Isolation) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_events_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *Isolation) GetKind() IsolationKind {
+	if x != nil {
+		return x.Kind
+	}
+	return IsolationKind_ISOLATION_KIND_UNSPECIFIED
+}
+
+func (x *Isolation) GetState() IsolationState {
+	if x != nil {
+		return x.State
+	}
+	return IsolationState_ISOLATION_STATE_UNSPECIFIED
+}
+
+func (x *Isolation) GetVersion() string {
+	if x != nil && x.Version != nil {
+		return *x.Version
+	}
+	return ""
+}
+
+func (x *Isolation) GetNestedHarnesses() []string {
+	if x != nil {
+		return x.NestedHarnesses
+	}
+	return nil
+}
+
+func (x *Isolation) GetLimits() *IsolationLimits {
+	if x != nil {
+		return x.Limits
+	}
+	return nil
+}
+
+func (x *Isolation) GetPrivateNetwork() IsolationState {
+	if x != nil {
+		return x.PrivateNetwork
+	}
+	return IsolationState_ISOLATION_STATE_UNSPECIFIED
+}
+
+// IsolationLimits are the limits that the sandbox sets for each agent, as last set.
+// Stage 2, part 12.
+type IsolationLimits struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The hard limit of memory in bytes.
+	MemoryMax uint64 `protobuf:"varint,1,opt,name=memory_max,json=memoryMax,proto3" json:"memory_max,omitempty"`
+	// The limit of memory in bytes above which the machine slows the agent down.
+	MemoryHigh uint64 `protobuf:"varint,2,opt,name=memory_high,json=memoryHigh,proto3" json:"memory_high,omitempty"`
+	// The share of one processor in percent.
+	CpuQuotaPercent uint32 `protobuf:"varint,3,opt,name=cpu_quota_percent,json=cpuQuotaPercent,proto3" json:"cpu_quota_percent,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *IsolationLimits) Reset() {
+	*x = IsolationLimits{}
+	mi := &file_lgtm_link_v1_events_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *IsolationLimits) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*IsolationLimits) ProtoMessage() {}
+
+func (x *IsolationLimits) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_events_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use IsolationLimits.ProtoReflect.Descriptor instead.
+func (*IsolationLimits) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_events_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *IsolationLimits) GetMemoryMax() uint64 {
+	if x != nil {
+		return x.MemoryMax
+	}
+	return 0
+}
+
+func (x *IsolationLimits) GetMemoryHigh() uint64 {
+	if x != nil {
+		return x.MemoryHigh
+	}
+	return 0
+}
+
+func (x *IsolationLimits) GetCpuQuotaPercent() uint32 {
+	if x != nil {
+		return x.CpuQuotaPercent
+	}
+	return 0
+}
+
+// HarnessInstallOutput carries a piece of the output of a harness's installation. Stage 2, part 10.
+type HarnessInstallOutput struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The harness slug.
+	Harness string `protobuf:"bytes,1,opt,name=harness,proto3" json:"harness,omitempty"`
+	// The output, at most 64 KiB in one event.
+	Output        []byte `protobuf:"bytes,2,opt,name=output,proto3" json:"output,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *HarnessInstallOutput) Reset() {
+	*x = HarnessInstallOutput{}
+	mi := &file_lgtm_link_v1_events_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *HarnessInstallOutput) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*HarnessInstallOutput) ProtoMessage() {}
+
+func (x *HarnessInstallOutput) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_events_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use HarnessInstallOutput.ProtoReflect.Descriptor instead.
+func (*HarnessInstallOutput) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_events_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *HarnessInstallOutput) GetHarness() string {
+	if x != nil {
+		return x.Harness
+	}
+	return ""
+}
+
+func (x *HarnessInstallOutput) GetOutput() []byte {
+	if x != nil {
+		return x.Output
+	}
+	return nil
+}
+
 // HarnessesFound lists each harness the machine looked for. The server counts the machine's
 // harnesses as scanned once it holds one.
 type HarnessesFound struct {
@@ -621,7 +1200,7 @@ type HarnessesFound struct {
 
 func (x *HarnessesFound) Reset() {
 	*x = HarnessesFound{}
-	mi := &file_lgtm_link_v1_events_proto_msgTypes[3]
+	mi := &file_lgtm_link_v1_events_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -633,7 +1212,7 @@ func (x *HarnessesFound) String() string {
 func (*HarnessesFound) ProtoMessage() {}
 
 func (x *HarnessesFound) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_link_v1_events_proto_msgTypes[3]
+	mi := &file_lgtm_link_v1_events_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -646,7 +1225,7 @@ func (x *HarnessesFound) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HarnessesFound.ProtoReflect.Descriptor instead.
 func (*HarnessesFound) Descriptor() ([]byte, []int) {
-	return file_lgtm_link_v1_events_proto_rawDescGZIP(), []int{3}
+	return file_lgtm_link_v1_events_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *HarnessesFound) GetHarnesses() []*Harness {
@@ -663,14 +1242,17 @@ type Harness struct {
 	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	// Its version, at most 64 bytes. Absent when the harness is not installed, or when its
 	// version could not be read.
-	Version       *string `protobuf:"bytes,2,opt,name=version,proto3,oneof" json:"version,omitempty"`
+	Version *string `protobuf:"bytes,2,opt,name=version,proto3,oneof" json:"version,omitempty"`
+	// The path of the harness's program, at most 1,024 bytes. Absent when the harness runs from the
+	// client's cache of pinned parts. Stage 2, part 10.
+	Path          *string `protobuf:"bytes,3,opt,name=path,proto3,oneof" json:"path,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Harness) Reset() {
 	*x = Harness{}
-	mi := &file_lgtm_link_v1_events_proto_msgTypes[4]
+	mi := &file_lgtm_link_v1_events_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -682,7 +1264,7 @@ func (x *Harness) String() string {
 func (*Harness) ProtoMessage() {}
 
 func (x *Harness) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_link_v1_events_proto_msgTypes[4]
+	mi := &file_lgtm_link_v1_events_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -695,7 +1277,7 @@ func (x *Harness) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Harness.ProtoReflect.Descriptor instead.
 func (*Harness) Descriptor() ([]byte, []int) {
-	return file_lgtm_link_v1_events_proto_rawDescGZIP(), []int{4}
+	return file_lgtm_link_v1_events_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *Harness) GetName() string {
@@ -708,6 +1290,13 @@ func (x *Harness) GetName() string {
 func (x *Harness) GetVersion() string {
 	if x != nil && x.Version != nil {
 		return *x.Version
+	}
+	return ""
+}
+
+func (x *Harness) GetPath() string {
+	if x != nil && x.Path != nil {
+		return *x.Path
 	}
 	return ""
 }
@@ -728,7 +1317,7 @@ type Heartbeat struct {
 
 func (x *Heartbeat) Reset() {
 	*x = Heartbeat{}
-	mi := &file_lgtm_link_v1_events_proto_msgTypes[5]
+	mi := &file_lgtm_link_v1_events_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -740,7 +1329,7 @@ func (x *Heartbeat) String() string {
 func (*Heartbeat) ProtoMessage() {}
 
 func (x *Heartbeat) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_link_v1_events_proto_msgTypes[5]
+	mi := &file_lgtm_link_v1_events_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -753,7 +1342,7 @@ func (x *Heartbeat) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Heartbeat.ProtoReflect.Descriptor instead.
 func (*Heartbeat) Descriptor() ([]byte, []int) {
-	return file_lgtm_link_v1_events_proto_rawDescGZIP(), []int{5}
+	return file_lgtm_link_v1_events_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *Heartbeat) GetCpuPercent() uint32 {
@@ -781,7 +1370,7 @@ type HeartbeatAck struct {
 
 func (x *HeartbeatAck) Reset() {
 	*x = HeartbeatAck{}
-	mi := &file_lgtm_link_v1_events_proto_msgTypes[6]
+	mi := &file_lgtm_link_v1_events_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -793,7 +1382,7 @@ func (x *HeartbeatAck) String() string {
 func (*HeartbeatAck) ProtoMessage() {}
 
 func (x *HeartbeatAck) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_link_v1_events_proto_msgTypes[6]
+	mi := &file_lgtm_link_v1_events_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -806,15 +1395,14 @@ func (x *HeartbeatAck) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HeartbeatAck.ProtoReflect.Descriptor instead.
 func (*HeartbeatAck) Descriptor() ([]byte, []int) {
-	return file_lgtm_link_v1_events_proto_rawDescGZIP(), []int{6}
+	return file_lgtm_link_v1_events_proto_rawDescGZIP(), []int{9}
 }
 
 var File_lgtm_link_v1_events_proto protoreflect.FileDescriptor
 
 const file_lgtm_link_v1_events_proto_rawDesc = "" +
 	"\n" +
-	"\x19lgtm/link/v1/events.proto\x12\flgtm.link.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x19lgtm/link/v1/agents.proto\x1a\x1algtm/link/v1/folders.proto\x1a\x1blgtm/link/v1/requests.proto\x1a\x18lgtm/link/v1/usage.proto\"\xcb\n" +
-	"\n" +
+	"\x19lgtm/link/v1/events.proto\x12\flgtm.link.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1algtm/link/v1/actions.proto\x1a\x19lgtm/link/v1/agents.proto\x1a\x1algtm/link/v1/folders.proto\x1a\x1blgtm/link/v1/previews.proto\x1a\x1blgtm/link/v1/requests.proto\x1a\x1algtm/link/v1/signins.proto\x1a\x18lgtm/link/v1/tests.proto\x1a\x18lgtm/link/v1/usage.proto\"\xd9\x12\n" +
 	"\x05Event\x12\x16\n" +
 	"\x06number\x18\x01 \x01(\x04R\x06number\x12;\n" +
 	"\vhappened_at\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
@@ -840,10 +1428,25 @@ const file_lgtm_link_v1_events_proto_rawDesc = "" +
 	"\x16account_usage_observed\x18* \x01(\v2\".lgtm.link.v1.AccountUsageObservedH\x00R\x14accountUsageObserved\x12M\n" +
 	"\x11repository_cloned\x18+ \x01(\v2\x1e.lgtm.link.v1.RepositoryClonedH\x00R\x10repositoryCloned\x12A\n" +
 	"\rbranch_merged\x18, \x01(\v2\x1a.lgtm.link.v1.BranchMergedH\x00R\fbranchMerged\x12E\n" +
-	"\x0fbranch_log_seen\x18- \x01(\v2\x1b.lgtm.link.v1.BranchLogSeenH\x00R\rbranchLogSeenB\b\n" +
+	"\x0fbranch_log_seen\x18- \x01(\v2\x1b.lgtm.link.v1.BranchLogSeenH\x00R\rbranchLogSeen\x12<\n" +
+	"\fsign_in_code\x18. \x01(\v2\x18.lgtm.link.v1.SignInCodeH\x00R\n" +
+	"signInCode\x12H\n" +
+	"\x10sign_in_finished\x18/ \x01(\v2\x1c.lgtm.link.v1.SignInFinishedH\x00R\x0esignInFinished\x12B\n" +
+	"\x0esign_in_output\x180 \x01(\v2\x1a.lgtm.link.v1.SignInOutputH\x00R\fsignInOutput\x12J\n" +
+	"\x10context_observed\x181 \x01(\v2\x1d.lgtm.link.v1.ContextObservedH\x00R\x0fcontextObserved\x12N\n" +
+	"\x12action_run_started\x182 \x01(\v2\x1e.lgtm.link.v1.ActionRunStartedH\x00R\x10actionRunStarted\x12Q\n" +
+	"\x13action_step_changed\x183 \x01(\v2\x1f.lgtm.link.v1.ActionStepChangedH\x00R\x11actionStepChanged\x12H\n" +
+	"\x10action_run_ended\x184 \x01(\v2\x1c.lgtm.link.v1.ActionRunEndedH\x00R\x0eactionRunEnded\x12J\n" +
+	"\x10preview_observed\x185 \x01(\v2\x1d.lgtm.link.v1.PreviewObservedH\x00R\x0fpreviewObserved\x12Z\n" +
+	"\x16harness_install_output\x186 \x01(\v2\".lgtm.link.v1.HarnessInstallOutputH\x00R\x14harnessInstallOutput\x12H\n" +
+	"\x10test_tools_found\x187 \x01(\v2\x1c.lgtm.link.v1.TestToolsFoundH\x00R\x0etestToolsFound\x12>\n" +
+	"\ftests_listed\x188 \x01(\v2\x19.lgtm.link.v1.TestsListedH\x00R\vtestsListed\x12>\n" +
+	"\ftest_results\x189 \x01(\v2\x19.lgtm.link.v1.TestResultsH\x00R\vtestResults\x12E\n" +
+	"\x0ftest_part_ended\x18: \x01(\v2\x1b.lgtm.link.v1.TestPartEndedH\x00R\rtestPartEnded\x12N\n" +
+	"\x12test_source_packed\x18; \x01(\v2\x1e.lgtm.link.v1.TestSourcePackedH\x00R\x10testSourcePackedB\b\n" +
 	"\x06report\"$\n" +
 	"\bEventAck\x12\x18\n" +
-	"\athrough\x18\x01 \x01(\x04R\athrough\"\xf8\x01\n" +
+	"\athrough\x18\x01 \x01(\x04R\athrough\"\xe4\x02\n" +
 	"\x05Facts\x12\x0e\n" +
 	"\x02os\x18\x01 \x01(\tR\x02os\x12\x14\n" +
 	"\x05cores\x18\x02 \x01(\rR\x05cores\x12!\n" +
@@ -852,22 +1455,57 @@ const file_lgtm_link_v1_events_proto_rawDesc = "" +
 	"\tworkspace\x18\x05 \x01(\tR\tworkspace\x12\x1f\n" +
 	"\vagent_limit\x18\x06 \x01(\rR\n" +
 	"agentLimit\x12,\n" +
-	"\x0frepository_root\x18\a \x01(\tH\x00R\x0erepositoryRoot\x88\x01\x01B\x12\n" +
-	"\x10_repository_root\"E\n" +
+	"\x0frepository_root\x18\a \x01(\tH\x00R\x0erepositoryRoot\x88\x01\x01\x12\x17\n" +
+	"\x04arch\x18\b \x01(\tH\x01R\x04arch\x88\x01\x01\x12:\n" +
+	"\tisolation\x18\t \x01(\v2\x17.lgtm.link.v1.IsolationH\x02R\tisolation\x88\x01\x01B\x12\n" +
+	"\x10_repository_rootB\a\n" +
+	"\x05_archB\f\n" +
+	"\n" +
+	"_isolation\"\xd4\x02\n" +
+	"\tIsolation\x12/\n" +
+	"\x04kind\x18\x01 \x01(\x0e2\x1b.lgtm.link.v1.IsolationKindR\x04kind\x122\n" +
+	"\x05state\x18\x02 \x01(\x0e2\x1c.lgtm.link.v1.IsolationStateR\x05state\x12\x1d\n" +
+	"\aversion\x18\x03 \x01(\tH\x00R\aversion\x88\x01\x01\x12)\n" +
+	"\x10nested_harnesses\x18\x04 \x03(\tR\x0fnestedHarnesses\x12:\n" +
+	"\x06limits\x18\x05 \x01(\v2\x1d.lgtm.link.v1.IsolationLimitsH\x01R\x06limits\x88\x01\x01\x12E\n" +
+	"\x0fprivate_network\x18\x06 \x01(\x0e2\x1c.lgtm.link.v1.IsolationStateR\x0eprivateNetworkB\n" +
+	"\n" +
+	"\b_versionB\t\n" +
+	"\a_limits\"}\n" +
+	"\x0fIsolationLimits\x12\x1d\n" +
+	"\n" +
+	"memory_max\x18\x01 \x01(\x04R\tmemoryMax\x12\x1f\n" +
+	"\vmemory_high\x18\x02 \x01(\x04R\n" +
+	"memoryHigh\x12*\n" +
+	"\x11cpu_quota_percent\x18\x03 \x01(\rR\x0fcpuQuotaPercent\"H\n" +
+	"\x14HarnessInstallOutput\x12\x18\n" +
+	"\aharness\x18\x01 \x01(\tR\aharness\x12\x16\n" +
+	"\x06output\x18\x02 \x01(\fR\x06output\"E\n" +
 	"\x0eHarnessesFound\x123\n" +
-	"\tharnesses\x18\x01 \x03(\v2\x15.lgtm.link.v1.HarnessR\tharnesses\"H\n" +
+	"\tharnesses\x18\x01 \x03(\v2\x15.lgtm.link.v1.HarnessR\tharnesses\"j\n" +
 	"\aHarness\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1d\n" +
-	"\aversion\x18\x02 \x01(\tH\x00R\aversion\x88\x01\x01B\n" +
+	"\aversion\x18\x02 \x01(\tH\x00R\aversion\x88\x01\x01\x12\x17\n" +
+	"\x04path\x18\x03 \x01(\tH\x01R\x04path\x88\x01\x01B\n" +
 	"\n" +
-	"\b_version\"\x80\x01\n" +
+	"\b_versionB\a\n" +
+	"\x05_path\"\x80\x01\n" +
 	"\tHeartbeat\x12$\n" +
 	"\vcpu_percent\x18\x01 \x01(\rH\x00R\n" +
 	"cpuPercent\x88\x01\x01\x12*\n" +
 	"\x0ememory_percent\x18\x02 \x01(\rH\x01R\rmemoryPercent\x88\x01\x01B\x0e\n" +
 	"\f_cpu_percentB\x11\n" +
 	"\x0f_memory_percent\"\x0e\n" +
-	"\fHeartbeatAckBIZGgithub.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1;linkv1b\x06proto3"
+	"\fHeartbeatAck*k\n" +
+	"\rIsolationKind\x12\x1e\n" +
+	"\x1aISOLATION_KIND_UNSPECIFIED\x10\x00\x12\x1d\n" +
+	"\x19ISOLATION_KIND_BUBBLEWRAP\x10\x01\x12\x1b\n" +
+	"\x17ISOLATION_KIND_SEATBELT\x10\x02*\x86\x01\n" +
+	"\x0eIsolationState\x12\x1f\n" +
+	"\x1bISOLATION_STATE_UNSPECIFIED\x10\x00\x12\x19\n" +
+	"\x15ISOLATION_STATE_WORKS\x10\x01\x12\x1b\n" +
+	"\x17ISOLATION_STATE_MISSING\x10\x02\x12\x1b\n" +
+	"\x17ISOLATION_STATE_REFUSED\x10\x03BIZGgithub.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1;linkv1b\x06proto3"
 
 var (
 	file_lgtm_link_v1_events_proto_rawDescOnce sync.Once
@@ -881,59 +1519,97 @@ func file_lgtm_link_v1_events_proto_rawDescGZIP() []byte {
 	return file_lgtm_link_v1_events_proto_rawDescData
 }
 
-var file_lgtm_link_v1_events_proto_msgTypes = make([]protoimpl.MessageInfo, 7)
+var file_lgtm_link_v1_events_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
+var file_lgtm_link_v1_events_proto_msgTypes = make([]protoimpl.MessageInfo, 10)
 var file_lgtm_link_v1_events_proto_goTypes = []any{
-	(*Event)(nil),                 // 0: lgtm.link.v1.Event
-	(*EventAck)(nil),              // 1: lgtm.link.v1.EventAck
-	(*Facts)(nil),                 // 2: lgtm.link.v1.Facts
-	(*HarnessesFound)(nil),        // 3: lgtm.link.v1.HarnessesFound
-	(*Harness)(nil),               // 4: lgtm.link.v1.Harness
-	(*Heartbeat)(nil),             // 5: lgtm.link.v1.Heartbeat
-	(*HeartbeatAck)(nil),          // 6: lgtm.link.v1.HeartbeatAck
-	(*timestamppb.Timestamp)(nil), // 7: google.protobuf.Timestamp
-	(*FolderSeen)(nil),            // 8: lgtm.link.v1.FolderSeen
-	(*AgentStarted)(nil),          // 9: lgtm.link.v1.AgentStarted
-	(*AgentStartFailed)(nil),      // 10: lgtm.link.v1.AgentStartFailed
-	(*ThreadOutput)(nil),          // 11: lgtm.link.v1.ThreadOutput
-	(*TurnEnded)(nil),             // 12: lgtm.link.v1.TurnEnded
-	(*AgentEnded)(nil),            // 13: lgtm.link.v1.AgentEnded
-	(*HarnessDescribed)(nil),      // 14: lgtm.link.v1.HarnessDescribed
-	(*RepositoryMade)(nil),        // 15: lgtm.link.v1.RepositoryMade
-	(*AgentStarts)(nil),           // 16: lgtm.link.v1.AgentStarts
-	(*MessageDelivered)(nil),      // 17: lgtm.link.v1.MessageDelivered
-	(*RequestAsked)(nil),          // 18: lgtm.link.v1.RequestAsked
-	(*RequestClosed)(nil),         // 19: lgtm.link.v1.RequestClosed
-	(*AccountUsageObserved)(nil),  // 20: lgtm.link.v1.AccountUsageObserved
-	(*RepositoryCloned)(nil),      // 21: lgtm.link.v1.RepositoryCloned
-	(*BranchMerged)(nil),          // 22: lgtm.link.v1.BranchMerged
-	(*BranchLogSeen)(nil),         // 23: lgtm.link.v1.BranchLogSeen
+	(IsolationKind)(0),            // 0: lgtm.link.v1.IsolationKind
+	(IsolationState)(0),           // 1: lgtm.link.v1.IsolationState
+	(*Event)(nil),                 // 2: lgtm.link.v1.Event
+	(*EventAck)(nil),              // 3: lgtm.link.v1.EventAck
+	(*Facts)(nil),                 // 4: lgtm.link.v1.Facts
+	(*Isolation)(nil),             // 5: lgtm.link.v1.Isolation
+	(*IsolationLimits)(nil),       // 6: lgtm.link.v1.IsolationLimits
+	(*HarnessInstallOutput)(nil),  // 7: lgtm.link.v1.HarnessInstallOutput
+	(*HarnessesFound)(nil),        // 8: lgtm.link.v1.HarnessesFound
+	(*Harness)(nil),               // 9: lgtm.link.v1.Harness
+	(*Heartbeat)(nil),             // 10: lgtm.link.v1.Heartbeat
+	(*HeartbeatAck)(nil),          // 11: lgtm.link.v1.HeartbeatAck
+	(*timestamppb.Timestamp)(nil), // 12: google.protobuf.Timestamp
+	(*FolderSeen)(nil),            // 13: lgtm.link.v1.FolderSeen
+	(*AgentStarted)(nil),          // 14: lgtm.link.v1.AgentStarted
+	(*AgentStartFailed)(nil),      // 15: lgtm.link.v1.AgentStartFailed
+	(*ThreadOutput)(nil),          // 16: lgtm.link.v1.ThreadOutput
+	(*TurnEnded)(nil),             // 17: lgtm.link.v1.TurnEnded
+	(*AgentEnded)(nil),            // 18: lgtm.link.v1.AgentEnded
+	(*HarnessDescribed)(nil),      // 19: lgtm.link.v1.HarnessDescribed
+	(*RepositoryMade)(nil),        // 20: lgtm.link.v1.RepositoryMade
+	(*AgentStarts)(nil),           // 21: lgtm.link.v1.AgentStarts
+	(*MessageDelivered)(nil),      // 22: lgtm.link.v1.MessageDelivered
+	(*RequestAsked)(nil),          // 23: lgtm.link.v1.RequestAsked
+	(*RequestClosed)(nil),         // 24: lgtm.link.v1.RequestClosed
+	(*AccountUsageObserved)(nil),  // 25: lgtm.link.v1.AccountUsageObserved
+	(*RepositoryCloned)(nil),      // 26: lgtm.link.v1.RepositoryCloned
+	(*BranchMerged)(nil),          // 27: lgtm.link.v1.BranchMerged
+	(*BranchLogSeen)(nil),         // 28: lgtm.link.v1.BranchLogSeen
+	(*SignInCode)(nil),            // 29: lgtm.link.v1.SignInCode
+	(*SignInFinished)(nil),        // 30: lgtm.link.v1.SignInFinished
+	(*SignInOutput)(nil),          // 31: lgtm.link.v1.SignInOutput
+	(*ContextObserved)(nil),       // 32: lgtm.link.v1.ContextObserved
+	(*ActionRunStarted)(nil),      // 33: lgtm.link.v1.ActionRunStarted
+	(*ActionStepChanged)(nil),     // 34: lgtm.link.v1.ActionStepChanged
+	(*ActionRunEnded)(nil),        // 35: lgtm.link.v1.ActionRunEnded
+	(*PreviewObserved)(nil),       // 36: lgtm.link.v1.PreviewObserved
+	(*TestToolsFound)(nil),        // 37: lgtm.link.v1.TestToolsFound
+	(*TestsListed)(nil),           // 38: lgtm.link.v1.TestsListed
+	(*TestResults)(nil),           // 39: lgtm.link.v1.TestResults
+	(*TestPartEnded)(nil),         // 40: lgtm.link.v1.TestPartEnded
+	(*TestSourcePacked)(nil),      // 41: lgtm.link.v1.TestSourcePacked
 }
 var file_lgtm_link_v1_events_proto_depIdxs = []int32{
-	7,  // 0: lgtm.link.v1.Event.happened_at:type_name -> google.protobuf.Timestamp
-	2,  // 1: lgtm.link.v1.Event.facts:type_name -> lgtm.link.v1.Facts
-	3,  // 2: lgtm.link.v1.Event.harnesses_found:type_name -> lgtm.link.v1.HarnessesFound
-	8,  // 3: lgtm.link.v1.Event.folder_seen:type_name -> lgtm.link.v1.FolderSeen
-	9,  // 4: lgtm.link.v1.Event.agent_started:type_name -> lgtm.link.v1.AgentStarted
-	10, // 5: lgtm.link.v1.Event.agent_start_failed:type_name -> lgtm.link.v1.AgentStartFailed
-	11, // 6: lgtm.link.v1.Event.thread_output:type_name -> lgtm.link.v1.ThreadOutput
-	12, // 7: lgtm.link.v1.Event.turn_ended:type_name -> lgtm.link.v1.TurnEnded
-	13, // 8: lgtm.link.v1.Event.agent_ended:type_name -> lgtm.link.v1.AgentEnded
-	14, // 9: lgtm.link.v1.Event.harness_described:type_name -> lgtm.link.v1.HarnessDescribed
-	15, // 10: lgtm.link.v1.Event.repository_made:type_name -> lgtm.link.v1.RepositoryMade
-	16, // 11: lgtm.link.v1.Event.agent_starts:type_name -> lgtm.link.v1.AgentStarts
-	17, // 12: lgtm.link.v1.Event.message_delivered:type_name -> lgtm.link.v1.MessageDelivered
-	18, // 13: lgtm.link.v1.Event.request_asked:type_name -> lgtm.link.v1.RequestAsked
-	19, // 14: lgtm.link.v1.Event.request_closed:type_name -> lgtm.link.v1.RequestClosed
-	20, // 15: lgtm.link.v1.Event.account_usage_observed:type_name -> lgtm.link.v1.AccountUsageObserved
-	21, // 16: lgtm.link.v1.Event.repository_cloned:type_name -> lgtm.link.v1.RepositoryCloned
-	22, // 17: lgtm.link.v1.Event.branch_merged:type_name -> lgtm.link.v1.BranchMerged
-	23, // 18: lgtm.link.v1.Event.branch_log_seen:type_name -> lgtm.link.v1.BranchLogSeen
-	4,  // 19: lgtm.link.v1.HarnessesFound.harnesses:type_name -> lgtm.link.v1.Harness
-	20, // [20:20] is the sub-list for method output_type
-	20, // [20:20] is the sub-list for method input_type
-	20, // [20:20] is the sub-list for extension type_name
-	20, // [20:20] is the sub-list for extension extendee
-	0,  // [0:20] is the sub-list for field type_name
+	12, // 0: lgtm.link.v1.Event.happened_at:type_name -> google.protobuf.Timestamp
+	4,  // 1: lgtm.link.v1.Event.facts:type_name -> lgtm.link.v1.Facts
+	8,  // 2: lgtm.link.v1.Event.harnesses_found:type_name -> lgtm.link.v1.HarnessesFound
+	13, // 3: lgtm.link.v1.Event.folder_seen:type_name -> lgtm.link.v1.FolderSeen
+	14, // 4: lgtm.link.v1.Event.agent_started:type_name -> lgtm.link.v1.AgentStarted
+	15, // 5: lgtm.link.v1.Event.agent_start_failed:type_name -> lgtm.link.v1.AgentStartFailed
+	16, // 6: lgtm.link.v1.Event.thread_output:type_name -> lgtm.link.v1.ThreadOutput
+	17, // 7: lgtm.link.v1.Event.turn_ended:type_name -> lgtm.link.v1.TurnEnded
+	18, // 8: lgtm.link.v1.Event.agent_ended:type_name -> lgtm.link.v1.AgentEnded
+	19, // 9: lgtm.link.v1.Event.harness_described:type_name -> lgtm.link.v1.HarnessDescribed
+	20, // 10: lgtm.link.v1.Event.repository_made:type_name -> lgtm.link.v1.RepositoryMade
+	21, // 11: lgtm.link.v1.Event.agent_starts:type_name -> lgtm.link.v1.AgentStarts
+	22, // 12: lgtm.link.v1.Event.message_delivered:type_name -> lgtm.link.v1.MessageDelivered
+	23, // 13: lgtm.link.v1.Event.request_asked:type_name -> lgtm.link.v1.RequestAsked
+	24, // 14: lgtm.link.v1.Event.request_closed:type_name -> lgtm.link.v1.RequestClosed
+	25, // 15: lgtm.link.v1.Event.account_usage_observed:type_name -> lgtm.link.v1.AccountUsageObserved
+	26, // 16: lgtm.link.v1.Event.repository_cloned:type_name -> lgtm.link.v1.RepositoryCloned
+	27, // 17: lgtm.link.v1.Event.branch_merged:type_name -> lgtm.link.v1.BranchMerged
+	28, // 18: lgtm.link.v1.Event.branch_log_seen:type_name -> lgtm.link.v1.BranchLogSeen
+	29, // 19: lgtm.link.v1.Event.sign_in_code:type_name -> lgtm.link.v1.SignInCode
+	30, // 20: lgtm.link.v1.Event.sign_in_finished:type_name -> lgtm.link.v1.SignInFinished
+	31, // 21: lgtm.link.v1.Event.sign_in_output:type_name -> lgtm.link.v1.SignInOutput
+	32, // 22: lgtm.link.v1.Event.context_observed:type_name -> lgtm.link.v1.ContextObserved
+	33, // 23: lgtm.link.v1.Event.action_run_started:type_name -> lgtm.link.v1.ActionRunStarted
+	34, // 24: lgtm.link.v1.Event.action_step_changed:type_name -> lgtm.link.v1.ActionStepChanged
+	35, // 25: lgtm.link.v1.Event.action_run_ended:type_name -> lgtm.link.v1.ActionRunEnded
+	36, // 26: lgtm.link.v1.Event.preview_observed:type_name -> lgtm.link.v1.PreviewObserved
+	7,  // 27: lgtm.link.v1.Event.harness_install_output:type_name -> lgtm.link.v1.HarnessInstallOutput
+	37, // 28: lgtm.link.v1.Event.test_tools_found:type_name -> lgtm.link.v1.TestToolsFound
+	38, // 29: lgtm.link.v1.Event.tests_listed:type_name -> lgtm.link.v1.TestsListed
+	39, // 30: lgtm.link.v1.Event.test_results:type_name -> lgtm.link.v1.TestResults
+	40, // 31: lgtm.link.v1.Event.test_part_ended:type_name -> lgtm.link.v1.TestPartEnded
+	41, // 32: lgtm.link.v1.Event.test_source_packed:type_name -> lgtm.link.v1.TestSourcePacked
+	5,  // 33: lgtm.link.v1.Facts.isolation:type_name -> lgtm.link.v1.Isolation
+	0,  // 34: lgtm.link.v1.Isolation.kind:type_name -> lgtm.link.v1.IsolationKind
+	1,  // 35: lgtm.link.v1.Isolation.state:type_name -> lgtm.link.v1.IsolationState
+	6,  // 36: lgtm.link.v1.Isolation.limits:type_name -> lgtm.link.v1.IsolationLimits
+	1,  // 37: lgtm.link.v1.Isolation.private_network:type_name -> lgtm.link.v1.IsolationState
+	9,  // 38: lgtm.link.v1.HarnessesFound.harnesses:type_name -> lgtm.link.v1.Harness
+	39, // [39:39] is the sub-list for method output_type
+	39, // [39:39] is the sub-list for method input_type
+	39, // [39:39] is the sub-list for extension type_name
+	39, // [39:39] is the sub-list for extension extendee
+	0,  // [0:39] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_link_v1_events_proto_init() }
@@ -941,9 +1617,13 @@ func file_lgtm_link_v1_events_proto_init() {
 	if File_lgtm_link_v1_events_proto != nil {
 		return
 	}
+	file_lgtm_link_v1_actions_proto_init()
 	file_lgtm_link_v1_agents_proto_init()
 	file_lgtm_link_v1_folders_proto_init()
+	file_lgtm_link_v1_previews_proto_init()
 	file_lgtm_link_v1_requests_proto_init()
+	file_lgtm_link_v1_signins_proto_init()
+	file_lgtm_link_v1_tests_proto_init()
 	file_lgtm_link_v1_usage_proto_init()
 	file_lgtm_link_v1_events_proto_msgTypes[0].OneofWrappers = []any{
 		(*Event_Facts)(nil),
@@ -964,22 +1644,38 @@ func file_lgtm_link_v1_events_proto_init() {
 		(*Event_RepositoryCloned)(nil),
 		(*Event_BranchMerged)(nil),
 		(*Event_BranchLogSeen)(nil),
+		(*Event_SignInCode)(nil),
+		(*Event_SignInFinished)(nil),
+		(*Event_SignInOutput)(nil),
+		(*Event_ContextObserved)(nil),
+		(*Event_ActionRunStarted)(nil),
+		(*Event_ActionStepChanged)(nil),
+		(*Event_ActionRunEnded)(nil),
+		(*Event_PreviewObserved)(nil),
+		(*Event_HarnessInstallOutput)(nil),
+		(*Event_TestToolsFound)(nil),
+		(*Event_TestsListed)(nil),
+		(*Event_TestResults)(nil),
+		(*Event_TestPartEnded)(nil),
+		(*Event_TestSourcePacked)(nil),
 	}
 	file_lgtm_link_v1_events_proto_msgTypes[2].OneofWrappers = []any{}
-	file_lgtm_link_v1_events_proto_msgTypes[4].OneofWrappers = []any{}
-	file_lgtm_link_v1_events_proto_msgTypes[5].OneofWrappers = []any{}
+	file_lgtm_link_v1_events_proto_msgTypes[3].OneofWrappers = []any{}
+	file_lgtm_link_v1_events_proto_msgTypes[7].OneofWrappers = []any{}
+	file_lgtm_link_v1_events_proto_msgTypes[8].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_lgtm_link_v1_events_proto_rawDesc), len(file_lgtm_link_v1_events_proto_rawDesc)),
-			NumEnums:      0,
-			NumMessages:   7,
+			NumEnums:      2,
+			NumMessages:   10,
 			NumExtensions: 0,
 			NumServices:   0,
 		},
 		GoTypes:           file_lgtm_link_v1_events_proto_goTypes,
 		DependencyIndexes: file_lgtm_link_v1_events_proto_depIdxs,
+		EnumInfos:         file_lgtm_link_v1_events_proto_enumTypes,
 		MessageInfos:      file_lgtm_link_v1_events_proto_msgTypes,
 	}.Build()
 	File_lgtm_link_v1_events_proto = out.File

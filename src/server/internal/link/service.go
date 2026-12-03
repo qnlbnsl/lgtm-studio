@@ -8,12 +8,16 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1/linkv1connect"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
 // Service handles machine joins and streams.
 type Service struct {
+	// The calls of stage 2 that no part answers yet reply with `unimplemented`.
+	linkv1connect.UnimplementedLinkServiceHandler
+
 	store        *store.Store
 	tokens       *machines.Tokens
 	serverKey    ed25519.PublicKey

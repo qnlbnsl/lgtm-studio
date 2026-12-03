@@ -15,7 +15,7 @@ import { file_lgtm_v1_common } from "./common_pb.js";
  * Describes the file lgtm/v1/clients.proto.
  */
 export const file_lgtm_v1_clients = /*@__PURE__*/
-  fileDesc("ChVsZ3RtL3YxL2NsaWVudHMucHJvdG8SB2xndG0udjEizQQKBkNsaWVudBIKCgJpZBgBIAEoCRIMCgRuYW1lGAIgASgJEiMKBXN0YXRlGAMgASgOMhQubGd0bS52MS5DbGllbnRTdGF0ZRIUCgxob3N0c19zZXJ2ZXIYBCABKAgSDwoHYWRkcmVzcxgFIAEoCRIRCgl3b3Jrc3BhY2UYBiABKAkSCgoCb3MYByABKAkSDwoHdmVyc2lvbhgIIAEoCRITCgthZ2VudF9saW1pdBgJIAEoDRINCgVjb3JlcxgKIAEoDRIYChBtZW1vcnlfZ2lnYWJ5dGVzGAsgASgNEhgKC2NwdV9wZXJjZW50GAwgASgNSACIAQESGwoObWVtb3J5X3BlcmNlbnQYDSABKA1IAYgBARItCglsYXN0X3NlZW4YDiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEjAKDGNvbm5lY3RlZF9hdBgPIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASGQoRaGFybmVzc2VzX3NjYW5uZWQYECABKAgSLAoJaGFybmVzc2VzGBEgAygLMhkubGd0bS52MS5JbnN0YWxsZWRIYXJuZXNzEhAKCHRva2VuX2lkGBIgASgJEjUKD2ZhaWxlZF9yZXF1ZXN0cxgUIAMoCzIcLmxndG0udjEuRmFpbGVkQ2xpZW50UmVxdWVzdEIOCgxfY3B1X3BlcmNlbnRCEQoPX21lbW9yeV9wZXJjZW50SgQIExAUUhxldmVudF9oaXN0b3J5X25lZWRzX3JlY292ZXJ5IoABChNGYWlsZWRDbGllbnRSZXF1ZXN0EgoKAmlkGAEgASgJEi4KBGtpbmQYAiABKA4yIC5sZ3RtLnYxLkZhaWxlZENsaWVudFJlcXVlc3RLaW5kEi0KCWZhaWxlZF9hdBgDIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAiRQoQSW5zdGFsbGVkSGFybmVzcxIPCgdoYXJuZXNzGAEgASgJEhQKB3ZlcnNpb24YAiABKAlIAIgBAUIKCghfdmVyc2lvbiIVChNXYXRjaENsaWVudHNSZXF1ZXN0IqUBChRXYXRjaENsaWVudHNSZXNwb25zZRIiCgNhbGwYASABKAsyEy5sZ3RtLnYxLkNsaWVudExpc3RIABIgCgVzYXZlZBgCIAEoCzIPLmxndG0udjEuQ2xpZW50SAASFAoKcmVtb3ZlZF9pZBgDIAEoCUgAEicKCHBvc2l0aW9uGAQgASgLMhUubGd0bS52MS5GZWVkUG9zaXRpb25CCAoGY2hhbmdlIi4KCkNsaWVudExpc3QSIAoHY2xpZW50cxgBIAMoCzIPLmxndG0udjEuQ2xpZW50IhoKGENyZWF0ZUNsaWVudFRva2VuUmVxdWVzdCJ9ChlDcmVhdGVDbGllbnRUb2tlblJlc3BvbnNlEhAKCHRva2VuX2lkGAEgASgJEg0KBXRva2VuGAIgASgJEi4KCmV4cGlyZXNfYXQYAyABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEg8KB2FkZHJlc3MYBCABKAkiLAoYUmV2b2tlQ2xpZW50VG9rZW5SZXF1ZXN0EhAKCHRva2VuX2lkGAEgASgJIhsKGVJldm9rZUNsaWVudFRva2VuUmVzcG9uc2UiMAoUQXBwcm92ZUNsaWVudFJlcXVlc3QSCgoCaWQYASABKAkSDAoEbmFtZRgCIAEoCSI4ChVBcHByb3ZlQ2xpZW50UmVzcG9uc2USHwoGY2xpZW50GAEgASgLMg8ubGd0bS52MS5DbGllbnQiLwoTUmVuYW1lQ2xpZW50UmVxdWVzdBIKCgJpZBgBIAEoCRIMCgRuYW1lGAIgASgJIhYKFFJlbmFtZUNsaWVudFJlc3BvbnNlIigKGlNjYW5DbGllbnRIYXJuZXNzZXNSZXF1ZXN0EgoKAmlkGAEgASgJIh0KG1NjYW5DbGllbnRIYXJuZXNzZXNSZXNwb25zZSIkChZSZWNvbm5lY3RDbGllbnRSZXF1ZXN0EgoKAmlkGAEgASgJIhkKF1JlY29ubmVjdENsaWVudFJlc3BvbnNlIiEKE1JlbW92ZUNsaWVudFJlcXVlc3QSCgoCaWQYASABKAkiFgoUUmVtb3ZlQ2xpZW50UmVzcG9uc2UqnAEKF0ZhaWxlZENsaWVudFJlcXVlc3RLaW5kEioKJkZBSUxFRF9DTElFTlRfUkVRVUVTVF9LSU5EX1VOU1BFQ0lGSUVEEAASLQopRkFJTEVEX0NMSUVOVF9SRVFVRVNUX0tJTkRfU0NBTl9IQVJORVNTRVMQARImCiJGQUlMRURfQ0xJRU5UX1JFUVVFU1RfS0lORF9SRVNUQVJUEAIqnwEKC0NsaWVudFN0YXRlEhwKGENMSUVOVF9TVEFURV9VTlNQRUNJRklFRBAAEiUKIUNMSUVOVF9TVEFURV9XQUlUSU5HX0ZPUl9BUFBST1ZBTBABEhgKFENMSUVOVF9TVEFURV9KT0lOSU5HEAISFwoTQ0xJRU5UX1NUQVRFX09OTElORRADEhgKFENMSUVOVF9TVEFURV9PRkZMSU5FEAQyuAUKDUNsaWVudFNlcnZpY2USTQoMV2F0Y2hDbGllbnRzEhwubGd0bS52MS5XYXRjaENsaWVudHNSZXF1ZXN0Gh0ubGd0bS52MS5XYXRjaENsaWVudHNSZXNwb25zZTABEloKEUNyZWF0ZUNsaWVudFRva2VuEiEubGd0bS52MS5DcmVhdGVDbGllbnRUb2tlblJlcXVlc3QaIi5sZ3RtLnYxLkNyZWF0ZUNsaWVudFRva2VuUmVzcG9uc2USWgoRUmV2b2tlQ2xpZW50VG9rZW4SIS5sZ3RtLnYxLlJldm9rZUNsaWVudFRva2VuUmVxdWVzdBoiLmxndG0udjEuUmV2b2tlQ2xpZW50VG9rZW5SZXNwb25zZRJOCg1BcHByb3ZlQ2xpZW50Eh0ubGd0bS52MS5BcHByb3ZlQ2xpZW50UmVxdWVzdBoeLmxndG0udjEuQXBwcm92ZUNsaWVudFJlc3BvbnNlEksKDFJlbmFtZUNsaWVudBIcLmxndG0udjEuUmVuYW1lQ2xpZW50UmVxdWVzdBodLmxndG0udjEuUmVuYW1lQ2xpZW50UmVzcG9uc2USYAoTU2NhbkNsaWVudEhhcm5lc3NlcxIjLmxndG0udjEuU2NhbkNsaWVudEhhcm5lc3Nlc1JlcXVlc3QaJC5sZ3RtLnYxLlNjYW5DbGllbnRIYXJuZXNzZXNSZXNwb25zZRJUCg9SZWNvbm5lY3RDbGllbnQSHy5sZ3RtLnYxLlJlY29ubmVjdENsaWVudFJlcXVlc3QaIC5sZ3RtLnYxLlJlY29ubmVjdENsaWVudFJlc3BvbnNlEksKDFJlbW92ZUNsaWVudBIcLmxndG0udjEuUmVtb3ZlQ2xpZW50UmVxdWVzdBodLmxndG0udjEuUmVtb3ZlQ2xpZW50UmVzcG9uc2VCRFpCZ2l0aHViLmNvbS9xbmxibnNsL2xndG0tc3R1ZGlvL3NyYy9jb250cmFjdHMvZ2VuL2dvL2xndG0vdjE7bGd0bXYxYgZwcm90bzM", [file_google_protobuf_timestamp, file_lgtm_v1_common]);
+  fileDesc("ChVsZ3RtL3YxL2NsaWVudHMucHJvdG8SB2xndG0udjEi5QYKBkNsaWVudBIKCgJpZBgBIAEoCRIMCgRuYW1lGAIgASgJEiMKBXN0YXRlGAMgASgOMhQubGd0bS52MS5DbGllbnRTdGF0ZRIUCgxob3N0c19zZXJ2ZXIYBCABKAgSDwoHYWRkcmVzcxgFIAEoCRIRCgl3b3Jrc3BhY2UYBiABKAkSCgoCb3MYByABKAkSDwoHdmVyc2lvbhgIIAEoCRITCgthZ2VudF9saW1pdBgJIAEoDRINCgVjb3JlcxgKIAEoDRIYChBtZW1vcnlfZ2lnYWJ5dGVzGAsgASgNEhgKC2NwdV9wZXJjZW50GAwgASgNSACIAQESGwoObWVtb3J5X3BlcmNlbnQYDSABKA1IAYgBARItCglsYXN0X3NlZW4YDiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEjAKDGNvbm5lY3RlZF9hdBgPIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASGQoRaGFybmVzc2VzX3NjYW5uZWQYECABKAgSLAoJaGFybmVzc2VzGBEgAygLMhkubGd0bS52MS5JbnN0YWxsZWRIYXJuZXNzEhAKCHRva2VuX2lkGBIgASgJEjUKD2ZhaWxlZF9yZXF1ZXN0cxgUIAMoCzIcLmxndG0udjEuRmFpbGVkQ2xpZW50UmVxdWVzdBIcChRhZ2VudF9saW1pdF9ieV9vd25lchgVIAEoCBITCgtydW5zX2FnZW50cxgWIAEoCBISCgpydW5zX3Rlc3RzGBcgASgIEhIKCnRlc3Rfc2xvdHMYGCABKA0SEQoEYXJjaBgZIAEoCUgCiAEBEi0KCnRlc3RfdG9vbHMYGiADKAsyGS5sZ3RtLnYxLkluc3RhbGxlZEhhcm5lc3MSHAoPdGVzdF9tZW1vcnlfY2FwGBsgASgISAOIAQESMAoJaXNvbGF0aW9uGBwgASgLMhgubGd0bS52MS5DbGllbnRJc29sYXRpb25IBIgBAUIOCgxfY3B1X3BlcmNlbnRCEQoPX21lbW9yeV9wZXJjZW50QgcKBV9hcmNoQhIKEF90ZXN0X21lbW9yeV9jYXBCDAoKX2lzb2xhdGlvbkoECBMQFFIcZXZlbnRfaGlzdG9yeV9uZWVkc19yZWNvdmVyeSLOAgoPQ2xpZW50SXNvbGF0aW9uEioKBGtpbmQYASABKA4yHC5sZ3RtLnYxLkNsaWVudElzb2xhdGlvbktpbmQSLAoFc3RhdGUYAiABKA4yHS5sZ3RtLnYxLkNsaWVudElzb2xhdGlvblN0YXRlEhQKB3ZlcnNpb24YAyABKAlIAIgBARIYChBuZXN0ZWRfaGFybmVzc2VzGAQgAygJEi0KCXByb2JlZF9hdBgFIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASMwoGbGltaXRzGAYgASgLMh4ubGd0bS52MS5DbGllbnRJc29sYXRpb25MaW1pdHNIAYgBARI2Cg9wcml2YXRlX25ldHdvcmsYByABKA4yHS5sZ3RtLnYxLkNsaWVudElzb2xhdGlvblN0YXRlQgoKCF92ZXJzaW9uQgkKB19saW1pdHMiWwoVQ2xpZW50SXNvbGF0aW9uTGltaXRzEhIKCm1lbW9yeV9tYXgYASABKAQSEwoLbWVtb3J5X2hpZ2gYAiABKAQSGQoRY3B1X3F1b3RhX3BlcmNlbnQYAyABKA0igAEKE0ZhaWxlZENsaWVudFJlcXVlc3QSCgoCaWQYASABKAkSLgoEa2luZBgCIAEoDjIgLmxndG0udjEuRmFpbGVkQ2xpZW50UmVxdWVzdEtpbmQSLQoJZmFpbGVkX2F0GAMgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCJhChBJbnN0YWxsZWRIYXJuZXNzEg8KB2hhcm5lc3MYASABKAkSFAoHdmVyc2lvbhgCIAEoCUgAiAEBEhEKBHBhdGgYAyABKAlIAYgBAUIKCghfdmVyc2lvbkIHCgVfcGF0aCIVChNXYXRjaENsaWVudHNSZXF1ZXN0IqUBChRXYXRjaENsaWVudHNSZXNwb25zZRIiCgNhbGwYASABKAsyEy5sZ3RtLnYxLkNsaWVudExpc3RIABIgCgVzYXZlZBgCIAEoCzIPLmxndG0udjEuQ2xpZW50SAASFAoKcmVtb3ZlZF9pZBgDIAEoCUgAEicKCHBvc2l0aW9uGAQgASgLMhUubGd0bS52MS5GZWVkUG9zaXRpb25CCAoGY2hhbmdlIi4KCkNsaWVudExpc3QSIAoHY2xpZW50cxgBIAMoCzIPLmxndG0udjEuQ2xpZW50IhoKGENyZWF0ZUNsaWVudFRva2VuUmVxdWVzdCJ9ChlDcmVhdGVDbGllbnRUb2tlblJlc3BvbnNlEhAKCHRva2VuX2lkGAEgASgJEg0KBXRva2VuGAIgASgJEi4KCmV4cGlyZXNfYXQYAyABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEg8KB2FkZHJlc3MYBCABKAkiLAoYUmV2b2tlQ2xpZW50VG9rZW5SZXF1ZXN0EhAKCHRva2VuX2lkGAEgASgJIhsKGVJldm9rZUNsaWVudFRva2VuUmVzcG9uc2UiWQoUQXBwcm92ZUNsaWVudFJlcXVlc3QSCgoCaWQYASABKAkSDAoEbmFtZRgCIAEoCRITCgtydW5zX2FnZW50cxgDIAEoCBISCgpydW5zX3Rlc3RzGAQgASgIIjgKFUFwcHJvdmVDbGllbnRSZXNwb25zZRIfCgZjbGllbnQYASABKAsyDy5sZ3RtLnYxLkNsaWVudCIvChNSZW5hbWVDbGllbnRSZXF1ZXN0EgoKAmlkGAEgASgJEgwKBG5hbWUYAiABKAkiFgoUUmVuYW1lQ2xpZW50UmVzcG9uc2UiKAoaU2NhbkNsaWVudEhhcm5lc3Nlc1JlcXVlc3QSCgoCaWQYASABKAkiHQobU2NhbkNsaWVudEhhcm5lc3Nlc1Jlc3BvbnNlIiQKFlJlY29ubmVjdENsaWVudFJlcXVlc3QSCgoCaWQYASABKAkiGQoXUmVjb25uZWN0Q2xpZW50UmVzcG9uc2UiIQoTUmVtb3ZlQ2xpZW50UmVxdWVzdBIKCgJpZBgBIAEoCSIWChRSZW1vdmVDbGllbnRSZXNwb25zZSI3ChpTZXRDbGllbnRBZ2VudExpbWl0UmVxdWVzdBIKCgJpZBgBIAEoCRINCgVsaW1pdBgCIAEoDSIdChtTZXRDbGllbnRBZ2VudExpbWl0UmVzcG9uc2UiYAoVU2V0Q2xpZW50Um9sZXNSZXF1ZXN0EgoKAmlkGAEgASgJEhMKC3J1bnNfYWdlbnRzGAIgASgIEhIKCnJ1bnNfdGVzdHMYAyABKAgSEgoKdGVzdF9zbG90cxgEIAEoDSIYChZTZXRDbGllbnRSb2xlc1Jlc3BvbnNlKoYBChNDbGllbnRJc29sYXRpb25LaW5kEiUKIUNMSUVOVF9JU09MQVRJT05fS0lORF9VTlNQRUNJRklFRBAAEiQKIENMSUVOVF9JU09MQVRJT05fS0lORF9CVUJCTEVXUkFQEAESIgoeQ0xJRU5UX0lTT0xBVElPTl9LSU5EX1NFQVRCRUxUEAIqqAEKFENsaWVudElzb2xhdGlvblN0YXRlEiYKIkNMSUVOVF9JU09MQVRJT05fU1RBVEVfVU5TUEVDSUZJRUQQABIgChxDTElFTlRfSVNPTEFUSU9OX1NUQVRFX1dPUktTEAESIgoeQ0xJRU5UX0lTT0xBVElPTl9TVEFURV9NSVNTSU5HEAISIgoeQ0xJRU5UX0lTT0xBVElPTl9TVEFURV9SRUZVU0VEEAMqnAEKF0ZhaWxlZENsaWVudFJlcXVlc3RLaW5kEioKJkZBSUxFRF9DTElFTlRfUkVRVUVTVF9LSU5EX1VOU1BFQ0lGSUVEEAASLQopRkFJTEVEX0NMSUVOVF9SRVFVRVNUX0tJTkRfU0NBTl9IQVJORVNTRVMQARImCiJGQUlMRURfQ0xJRU5UX1JFUVVFU1RfS0lORF9SRVNUQVJUEAIqnwEKC0NsaWVudFN0YXRlEhwKGENMSUVOVF9TVEFURV9VTlNQRUNJRklFRBAAEiUKIUNMSUVOVF9TVEFURV9XQUlUSU5HX0ZPUl9BUFBST1ZBTBABEhgKFENMSUVOVF9TVEFURV9KT0lOSU5HEAISFwoTQ0xJRU5UX1NUQVRFX09OTElORRADEhgKFENMSUVOVF9TVEFURV9PRkZMSU5FEAQy7QYKDUNsaWVudFNlcnZpY2USTQoMV2F0Y2hDbGllbnRzEhwubGd0bS52MS5XYXRjaENsaWVudHNSZXF1ZXN0Gh0ubGd0bS52MS5XYXRjaENsaWVudHNSZXNwb25zZTABEloKEUNyZWF0ZUNsaWVudFRva2VuEiEubGd0bS52MS5DcmVhdGVDbGllbnRUb2tlblJlcXVlc3QaIi5sZ3RtLnYxLkNyZWF0ZUNsaWVudFRva2VuUmVzcG9uc2USWgoRUmV2b2tlQ2xpZW50VG9rZW4SIS5sZ3RtLnYxLlJldm9rZUNsaWVudFRva2VuUmVxdWVzdBoiLmxndG0udjEuUmV2b2tlQ2xpZW50VG9rZW5SZXNwb25zZRJOCg1BcHByb3ZlQ2xpZW50Eh0ubGd0bS52MS5BcHByb3ZlQ2xpZW50UmVxdWVzdBoeLmxndG0udjEuQXBwcm92ZUNsaWVudFJlc3BvbnNlEksKDFJlbmFtZUNsaWVudBIcLmxndG0udjEuUmVuYW1lQ2xpZW50UmVxdWVzdBodLmxndG0udjEuUmVuYW1lQ2xpZW50UmVzcG9uc2USYAoTU2NhbkNsaWVudEhhcm5lc3NlcxIjLmxndG0udjEuU2NhbkNsaWVudEhhcm5lc3Nlc1JlcXVlc3QaJC5sZ3RtLnYxLlNjYW5DbGllbnRIYXJuZXNzZXNSZXNwb25zZRJUCg9SZWNvbm5lY3RDbGllbnQSHy5sZ3RtLnYxLlJlY29ubmVjdENsaWVudFJlcXVlc3QaIC5sZ3RtLnYxLlJlY29ubmVjdENsaWVudFJlc3BvbnNlEksKDFJlbW92ZUNsaWVudBIcLmxndG0udjEuUmVtb3ZlQ2xpZW50UmVxdWVzdBodLmxndG0udjEuUmVtb3ZlQ2xpZW50UmVzcG9uc2USYAoTU2V0Q2xpZW50QWdlbnRMaW1pdBIjLmxndG0udjEuU2V0Q2xpZW50QWdlbnRMaW1pdFJlcXVlc3QaJC5sZ3RtLnYxLlNldENsaWVudEFnZW50TGltaXRSZXNwb25zZRJRCg5TZXRDbGllbnRSb2xlcxIeLmxndG0udjEuU2V0Q2xpZW50Um9sZXNSZXF1ZXN0Gh8ubGd0bS52MS5TZXRDbGllbnRSb2xlc1Jlc3BvbnNlQkRaQmdpdGh1Yi5jb20vcW5sYm5zbC9sZ3RtLXN0dWRpby9zcmMvY29udHJhY3RzL2dlbi9nby9sZ3RtL3YxO2xndG12MWIGcHJvdG8z", [file_google_protobuf_timestamp, file_lgtm_v1_common]);
 
 /**
  * Describes the message lgtm.v1.Client.
@@ -25,143 +25,213 @@ export const ClientSchema = /*@__PURE__*/
   messageDesc(file_lgtm_v1_clients, 0);
 
 /**
+ * Describes the message lgtm.v1.ClientIsolation.
+ * Use `create(ClientIsolationSchema)` to create a new message.
+ */
+export const ClientIsolationSchema = /*@__PURE__*/
+  messageDesc(file_lgtm_v1_clients, 1);
+
+/**
+ * Describes the message lgtm.v1.ClientIsolationLimits.
+ * Use `create(ClientIsolationLimitsSchema)` to create a new message.
+ */
+export const ClientIsolationLimitsSchema = /*@__PURE__*/
+  messageDesc(file_lgtm_v1_clients, 2);
+
+/**
  * Describes the message lgtm.v1.FailedClientRequest.
  * Use `create(FailedClientRequestSchema)` to create a new message.
  */
 export const FailedClientRequestSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_v1_clients, 1);
+  messageDesc(file_lgtm_v1_clients, 3);
 
 /**
  * Describes the message lgtm.v1.InstalledHarness.
  * Use `create(InstalledHarnessSchema)` to create a new message.
  */
 export const InstalledHarnessSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_v1_clients, 2);
+  messageDesc(file_lgtm_v1_clients, 4);
 
 /**
  * Describes the message lgtm.v1.WatchClientsRequest.
  * Use `create(WatchClientsRequestSchema)` to create a new message.
  */
 export const WatchClientsRequestSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_v1_clients, 3);
+  messageDesc(file_lgtm_v1_clients, 5);
 
 /**
  * Describes the message lgtm.v1.WatchClientsResponse.
  * Use `create(WatchClientsResponseSchema)` to create a new message.
  */
 export const WatchClientsResponseSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_v1_clients, 4);
+  messageDesc(file_lgtm_v1_clients, 6);
 
 /**
  * Describes the message lgtm.v1.ClientList.
  * Use `create(ClientListSchema)` to create a new message.
  */
 export const ClientListSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_v1_clients, 5);
+  messageDesc(file_lgtm_v1_clients, 7);
 
 /**
  * Describes the message lgtm.v1.CreateClientTokenRequest.
  * Use `create(CreateClientTokenRequestSchema)` to create a new message.
  */
 export const CreateClientTokenRequestSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_v1_clients, 6);
+  messageDesc(file_lgtm_v1_clients, 8);
 
 /**
  * Describes the message lgtm.v1.CreateClientTokenResponse.
  * Use `create(CreateClientTokenResponseSchema)` to create a new message.
  */
 export const CreateClientTokenResponseSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_v1_clients, 7);
+  messageDesc(file_lgtm_v1_clients, 9);
 
 /**
  * Describes the message lgtm.v1.RevokeClientTokenRequest.
  * Use `create(RevokeClientTokenRequestSchema)` to create a new message.
  */
 export const RevokeClientTokenRequestSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_v1_clients, 8);
+  messageDesc(file_lgtm_v1_clients, 10);
 
 /**
  * Describes the message lgtm.v1.RevokeClientTokenResponse.
  * Use `create(RevokeClientTokenResponseSchema)` to create a new message.
  */
 export const RevokeClientTokenResponseSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_v1_clients, 9);
+  messageDesc(file_lgtm_v1_clients, 11);
 
 /**
  * Describes the message lgtm.v1.ApproveClientRequest.
  * Use `create(ApproveClientRequestSchema)` to create a new message.
  */
 export const ApproveClientRequestSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_v1_clients, 10);
+  messageDesc(file_lgtm_v1_clients, 12);
 
 /**
  * Describes the message lgtm.v1.ApproveClientResponse.
  * Use `create(ApproveClientResponseSchema)` to create a new message.
  */
 export const ApproveClientResponseSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_v1_clients, 11);
+  messageDesc(file_lgtm_v1_clients, 13);
 
 /**
  * Describes the message lgtm.v1.RenameClientRequest.
  * Use `create(RenameClientRequestSchema)` to create a new message.
  */
 export const RenameClientRequestSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_v1_clients, 12);
+  messageDesc(file_lgtm_v1_clients, 14);
 
 /**
  * Describes the message lgtm.v1.RenameClientResponse.
  * Use `create(RenameClientResponseSchema)` to create a new message.
  */
 export const RenameClientResponseSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_v1_clients, 13);
+  messageDesc(file_lgtm_v1_clients, 15);
 
 /**
  * Describes the message lgtm.v1.ScanClientHarnessesRequest.
  * Use `create(ScanClientHarnessesRequestSchema)` to create a new message.
  */
 export const ScanClientHarnessesRequestSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_v1_clients, 14);
+  messageDesc(file_lgtm_v1_clients, 16);
 
 /**
  * Describes the message lgtm.v1.ScanClientHarnessesResponse.
  * Use `create(ScanClientHarnessesResponseSchema)` to create a new message.
  */
 export const ScanClientHarnessesResponseSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_v1_clients, 15);
+  messageDesc(file_lgtm_v1_clients, 17);
 
 /**
  * Describes the message lgtm.v1.ReconnectClientRequest.
  * Use `create(ReconnectClientRequestSchema)` to create a new message.
  */
 export const ReconnectClientRequestSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_v1_clients, 16);
+  messageDesc(file_lgtm_v1_clients, 18);
 
 /**
  * Describes the message lgtm.v1.ReconnectClientResponse.
  * Use `create(ReconnectClientResponseSchema)` to create a new message.
  */
 export const ReconnectClientResponseSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_v1_clients, 17);
+  messageDesc(file_lgtm_v1_clients, 19);
 
 /**
  * Describes the message lgtm.v1.RemoveClientRequest.
  * Use `create(RemoveClientRequestSchema)` to create a new message.
  */
 export const RemoveClientRequestSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_v1_clients, 18);
+  messageDesc(file_lgtm_v1_clients, 20);
 
 /**
  * Describes the message lgtm.v1.RemoveClientResponse.
  * Use `create(RemoveClientResponseSchema)` to create a new message.
  */
 export const RemoveClientResponseSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_v1_clients, 19);
+  messageDesc(file_lgtm_v1_clients, 21);
+
+/**
+ * Describes the message lgtm.v1.SetClientAgentLimitRequest.
+ * Use `create(SetClientAgentLimitRequestSchema)` to create a new message.
+ */
+export const SetClientAgentLimitRequestSchema = /*@__PURE__*/
+  messageDesc(file_lgtm_v1_clients, 22);
+
+/**
+ * Describes the message lgtm.v1.SetClientAgentLimitResponse.
+ * Use `create(SetClientAgentLimitResponseSchema)` to create a new message.
+ */
+export const SetClientAgentLimitResponseSchema = /*@__PURE__*/
+  messageDesc(file_lgtm_v1_clients, 23);
+
+/**
+ * Describes the message lgtm.v1.SetClientRolesRequest.
+ * Use `create(SetClientRolesRequestSchema)` to create a new message.
+ */
+export const SetClientRolesRequestSchema = /*@__PURE__*/
+  messageDesc(file_lgtm_v1_clients, 24);
+
+/**
+ * Describes the message lgtm.v1.SetClientRolesResponse.
+ * Use `create(SetClientRolesResponseSchema)` to create a new message.
+ */
+export const SetClientRolesResponseSchema = /*@__PURE__*/
+  messageDesc(file_lgtm_v1_clients, 25);
+
+/**
+ * Describes the enum lgtm.v1.ClientIsolationKind.
+ */
+export const ClientIsolationKindSchema = /*@__PURE__*/
+  enumDesc(file_lgtm_v1_clients, 0);
+
+/**
+ * ClientIsolationKind is the sandbox of a client. Stage 2, part 12.
+ *
+ * @generated from enum lgtm.v1.ClientIsolationKind
+ */
+export const ClientIsolationKind = /*@__PURE__*/
+  tsEnum(ClientIsolationKindSchema);
+
+/**
+ * Describes the enum lgtm.v1.ClientIsolationState.
+ */
+export const ClientIsolationStateSchema = /*@__PURE__*/
+  enumDesc(file_lgtm_v1_clients, 1);
+
+/**
+ * ClientIsolationState is whether a part of the sandbox works. Stage 2, part 12.
+ *
+ * @generated from enum lgtm.v1.ClientIsolationState
+ */
+export const ClientIsolationState = /*@__PURE__*/
+  tsEnum(ClientIsolationStateSchema);
 
 /**
  * Describes the enum lgtm.v1.FailedClientRequestKind.
  */
 export const FailedClientRequestKindSchema = /*@__PURE__*/
-  enumDesc(file_lgtm_v1_clients, 0);
+  enumDesc(file_lgtm_v1_clients, 2);
 
 /**
  * FailedClientRequestKind identifies which action the person asked for.
@@ -175,7 +245,7 @@ export const FailedClientRequestKind = /*@__PURE__*/
  * Describes the enum lgtm.v1.ClientState.
  */
 export const ClientStateSchema = /*@__PURE__*/
-  enumDesc(file_lgtm_v1_clients, 1);
+  enumDesc(file_lgtm_v1_clients, 3);
 
 /**
  * @generated from enum lgtm.v1.ClientState

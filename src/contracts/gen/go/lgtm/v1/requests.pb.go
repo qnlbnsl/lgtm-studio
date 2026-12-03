@@ -300,6 +300,8 @@ const (
 	RequestAction_REQUEST_ACTION_MODE RequestAction = 6
 	// Widening the harness's own sandbox.
 	RequestAction_REQUEST_ACTION_SANDBOX RequestAction = 7
+	// Reading a copy of a file that the owner labelled personal. Stage 2, part 9.
+	RequestAction_REQUEST_ACTION_PERSONAL_FILE RequestAction = 8
 )
 
 // Enum value maps for RequestAction.
@@ -313,16 +315,18 @@ var (
 		5: "REQUEST_ACTION_TOOL",
 		6: "REQUEST_ACTION_MODE",
 		7: "REQUEST_ACTION_SANDBOX",
+		8: "REQUEST_ACTION_PERSONAL_FILE",
 	}
 	RequestAction_value = map[string]int32{
-		"REQUEST_ACTION_UNSPECIFIED": 0,
-		"REQUEST_ACTION_READ":        1,
-		"REQUEST_ACTION_EDIT":        2,
-		"REQUEST_ACTION_EXECUTE":     3,
-		"REQUEST_ACTION_FETCH":       4,
-		"REQUEST_ACTION_TOOL":        5,
-		"REQUEST_ACTION_MODE":        6,
-		"REQUEST_ACTION_SANDBOX":     7,
+		"REQUEST_ACTION_UNSPECIFIED":   0,
+		"REQUEST_ACTION_READ":          1,
+		"REQUEST_ACTION_EDIT":          2,
+		"REQUEST_ACTION_EXECUTE":       3,
+		"REQUEST_ACTION_FETCH":         4,
+		"REQUEST_ACTION_TOOL":          5,
+		"REQUEST_ACTION_MODE":          6,
+		"REQUEST_ACTION_SANDBOX":       7,
+		"REQUEST_ACTION_PERSONAL_FILE": 8,
 	}
 )
 
@@ -2507,7 +2511,7 @@ const file_lgtm_v1_requests_proto_rawDesc = "" +
 	"\x0fRequestDecision\x12 \n" +
 	"\x1cREQUEST_DECISION_UNSPECIFIED\x10\x00\x12\x1a\n" +
 	"\x16REQUEST_DECISION_ALLOW\x10\x01\x12\x19\n" +
-	"\x15REQUEST_DECISION_DENY\x10\x02*\xe5\x01\n" +
+	"\x15REQUEST_DECISION_DENY\x10\x02*\x87\x02\n" +
 	"\rRequestAction\x12\x1e\n" +
 	"\x1aREQUEST_ACTION_UNSPECIFIED\x10\x00\x12\x17\n" +
 	"\x13REQUEST_ACTION_READ\x10\x01\x12\x17\n" +
@@ -2516,7 +2520,8 @@ const file_lgtm_v1_requests_proto_rawDesc = "" +
 	"\x14REQUEST_ACTION_FETCH\x10\x04\x12\x17\n" +
 	"\x13REQUEST_ACTION_TOOL\x10\x05\x12\x17\n" +
 	"\x13REQUEST_ACTION_MODE\x10\x06\x12\x1a\n" +
-	"\x16REQUEST_ACTION_SANDBOX\x10\a2\x8a\x03\n" +
+	"\x16REQUEST_ACTION_SANDBOX\x10\a\x12 \n" +
+	"\x1cREQUEST_ACTION_PERSONAL_FILE\x10\b2\x8a\x03\n" +
 	"\x0eRequestService\x12P\n" +
 	"\rWatchRequests\x12\x1d.lgtm.v1.WatchRequestsRequest\x1a\x1e.lgtm.v1.WatchRequestsResponse0\x01\x12N\n" +
 	"\rAnswerRequest\x12\x1d.lgtm.v1.AnswerRequestRequest\x1a\x1e.lgtm.v1.AnswerRequestResponse\x12n\n" +

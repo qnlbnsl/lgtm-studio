@@ -254,6 +254,20 @@ type Command struct {
 	//	*Command_CloneRepository
 	//	*Command_MergeBranch
 	//	*Command_ReadBranchLog
+	//	*Command_BeginSignIn
+	//	*Command_CancelSignIn
+	//	*Command_SignInInput
+	//	*Command_SetChoices
+	//	*Command_Compact
+	//	*Command_RunAction
+	//	*Command_CancelActionRun
+	//	*Command_RunPreview
+	//	*Command_StopPreview
+	//	*Command_FileLabels
+	//	*Command_ListTests
+	//	*Command_RunTestPart
+	//	*Command_StopTestJob
+	//	*Command_PackTestSource
 	Action        isCommand_Action `protobuf_oneof:"action"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -461,6 +475,132 @@ func (x *Command) GetReadBranchLog() *ReadBranchLog {
 	return nil
 }
 
+func (x *Command) GetBeginSignIn() *BeginSignIn {
+	if x != nil {
+		if x, ok := x.Action.(*Command_BeginSignIn); ok {
+			return x.BeginSignIn
+		}
+	}
+	return nil
+}
+
+func (x *Command) GetCancelSignIn() *CancelSignIn {
+	if x != nil {
+		if x, ok := x.Action.(*Command_CancelSignIn); ok {
+			return x.CancelSignIn
+		}
+	}
+	return nil
+}
+
+func (x *Command) GetSignInInput() *SignInInput {
+	if x != nil {
+		if x, ok := x.Action.(*Command_SignInInput); ok {
+			return x.SignInInput
+		}
+	}
+	return nil
+}
+
+func (x *Command) GetSetChoices() *SetChoices {
+	if x != nil {
+		if x, ok := x.Action.(*Command_SetChoices); ok {
+			return x.SetChoices
+		}
+	}
+	return nil
+}
+
+func (x *Command) GetCompact() *Compact {
+	if x != nil {
+		if x, ok := x.Action.(*Command_Compact); ok {
+			return x.Compact
+		}
+	}
+	return nil
+}
+
+func (x *Command) GetRunAction() *RunAction {
+	if x != nil {
+		if x, ok := x.Action.(*Command_RunAction); ok {
+			return x.RunAction
+		}
+	}
+	return nil
+}
+
+func (x *Command) GetCancelActionRun() *CancelActionRun {
+	if x != nil {
+		if x, ok := x.Action.(*Command_CancelActionRun); ok {
+			return x.CancelActionRun
+		}
+	}
+	return nil
+}
+
+func (x *Command) GetRunPreview() *RunPreview {
+	if x != nil {
+		if x, ok := x.Action.(*Command_RunPreview); ok {
+			return x.RunPreview
+		}
+	}
+	return nil
+}
+
+func (x *Command) GetStopPreview() *StopPreviewCommand {
+	if x != nil {
+		if x, ok := x.Action.(*Command_StopPreview); ok {
+			return x.StopPreview
+		}
+	}
+	return nil
+}
+
+func (x *Command) GetFileLabels() *FileLabels {
+	if x != nil {
+		if x, ok := x.Action.(*Command_FileLabels); ok {
+			return x.FileLabels
+		}
+	}
+	return nil
+}
+
+func (x *Command) GetListTests() *ListTests {
+	if x != nil {
+		if x, ok := x.Action.(*Command_ListTests); ok {
+			return x.ListTests
+		}
+	}
+	return nil
+}
+
+func (x *Command) GetRunTestPart() *RunTestPart {
+	if x != nil {
+		if x, ok := x.Action.(*Command_RunTestPart); ok {
+			return x.RunTestPart
+		}
+	}
+	return nil
+}
+
+func (x *Command) GetStopTestJob() *StopTestJob {
+	if x != nil {
+		if x, ok := x.Action.(*Command_StopTestJob); ok {
+			return x.StopTestJob
+		}
+	}
+	return nil
+}
+
+func (x *Command) GetPackTestSource() *PackTestSource {
+	if x != nil {
+		if x, ok := x.Action.(*Command_PackTestSource); ok {
+			return x.PackTestSource
+		}
+	}
+	return nil
+}
+
 type isCommand_Action interface {
 	isCommand_Action()
 }
@@ -545,6 +685,76 @@ type Command_ReadBranchLog struct {
 	ReadBranchLog *ReadBranchLog `protobuf:"bytes,44,opt,name=read_branch_log,json=readBranchLog,proto3,oneof"`
 }
 
+type Command_BeginSignIn struct {
+	// Start a sign-in attempt of a harness. Stage 2, part 6.
+	BeginSignIn *BeginSignIn `protobuf:"bytes,45,opt,name=begin_sign_in,json=beginSignIn,proto3,oneof"`
+}
+
+type Command_CancelSignIn struct {
+	// End a waiting sign-in attempt. Stage 2, part 6.
+	CancelSignIn *CancelSignIn `protobuf:"bytes,46,opt,name=cancel_sign_in,json=cancelSignIn,proto3,oneof"`
+}
+
+type Command_SignInInput struct {
+	// Send the owner's keys to the sign-in program of an attempt. Stage 2, part 6.
+	SignInInput *SignInInput `protobuf:"bytes,47,opt,name=sign_in_input,json=signInInput,proto3,oneof"`
+}
+
+type Command_SetChoices struct {
+	// Change the model and the effort of a living session. Stage 2, part 8.
+	SetChoices *SetChoices `protobuf:"bytes,48,opt,name=set_choices,json=setChoices,proto3,oneof"`
+}
+
+type Command_Compact struct {
+	// Compact the conversation of an idle agent. Stage 2, part 8.
+	Compact *Compact `protobuf:"bytes,49,opt,name=compact,proto3,oneof"`
+}
+
+type Command_RunAction struct {
+	// Start one action file of a checkout. Stage 2, part 9.
+	RunAction *RunAction `protobuf:"bytes,50,opt,name=run_action,json=runAction,proto3,oneof"`
+}
+
+type Command_CancelActionRun struct {
+	// Stop an action run. Stage 2, part 9.
+	CancelActionRun *CancelActionRun `protobuf:"bytes,51,opt,name=cancel_action_run,json=cancelActionRun,proto3,oneof"`
+}
+
+type Command_RunPreview struct {
+	// Start a preview. Stage 2, part 9.
+	RunPreview *RunPreview `protobuf:"bytes,52,opt,name=run_preview,json=runPreview,proto3,oneof"`
+}
+
+type Command_StopPreview struct {
+	// Stop a preview. Stage 2, part 9.
+	StopPreview *StopPreviewCommand `protobuf:"bytes,53,opt,name=stop_preview,json=stopPreview,proto3,oneof"`
+}
+
+type Command_FileLabels struct {
+	// Send every label of a repository's files. Stage 2, part 9.
+	FileLabels *FileLabels `protobuf:"bytes,54,opt,name=file_labels,json=fileLabels,proto3,oneof"`
+}
+
+type Command_ListTests struct {
+	// List the items of a test suite. Stage 2, part 11.
+	ListTests *ListTests `protobuf:"bytes,55,opt,name=list_tests,json=listTests,proto3,oneof"`
+}
+
+type Command_RunTestPart struct {
+	// Run one part of a test suite. Stage 2, part 11.
+	RunTestPart *RunTestPart `protobuf:"bytes,56,opt,name=run_test_part,json=runTestPart,proto3,oneof"`
+}
+
+type Command_StopTestJob struct {
+	// Stop a test job. Stage 2, part 11.
+	StopTestJob *StopTestJob `protobuf:"bytes,57,opt,name=stop_test_job,json=stopTestJob,proto3,oneof"`
+}
+
+type Command_PackTestSource struct {
+	// Pack the source of a checkout for a test run. Stage 2, part 11.
+	PackTestSource *PackTestSource `protobuf:"bytes,58,opt,name=pack_test_source,json=packTestSource,proto3,oneof"`
+}
+
 func (*Command_ScanHarnesses) isCommand_Action() {}
 
 func (*Command_SetState) isCommand_Action() {}
@@ -576,6 +786,34 @@ func (*Command_CloneRepository) isCommand_Action() {}
 func (*Command_MergeBranch) isCommand_Action() {}
 
 func (*Command_ReadBranchLog) isCommand_Action() {}
+
+func (*Command_BeginSignIn) isCommand_Action() {}
+
+func (*Command_CancelSignIn) isCommand_Action() {}
+
+func (*Command_SignInInput) isCommand_Action() {}
+
+func (*Command_SetChoices) isCommand_Action() {}
+
+func (*Command_Compact) isCommand_Action() {}
+
+func (*Command_RunAction) isCommand_Action() {}
+
+func (*Command_CancelActionRun) isCommand_Action() {}
+
+func (*Command_RunPreview) isCommand_Action() {}
+
+func (*Command_StopPreview) isCommand_Action() {}
+
+func (*Command_FileLabels) isCommand_Action() {}
+
+func (*Command_ListTests) isCommand_Action() {}
+
+func (*Command_RunTestPart) isCommand_Action() {}
+
+func (*Command_StopTestJob) isCommand_Action() {}
+
+func (*Command_PackTestSource) isCommand_Action() {}
 
 // CommandResult answers one attempt of a command.
 //
@@ -806,7 +1044,16 @@ type MachineState struct {
 	// The name the owner gave the machine. Empty while it waits for approval.
 	Name string `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
 	// 1 for the first standing of a machine id. It grows with each change, and it never wraps.
-	Revision      uint64 `protobuf:"varint,3,opt,name=revision,proto3" json:"revision,omitempty"`
+	Revision uint64 `protobuf:"varint,3,opt,name=revision,proto3" json:"revision,omitempty"`
+	// The limit of agents that the owner set, 1 to 64. Absent when the owner set none, and then the
+	// machine's own limit applies. Stage 2, part 9.
+	AgentLimit *uint32 `protobuf:"varint,4,opt,name=agent_limit,json=agentLimit,proto3,oneof" json:"agent_limit,omitempty"`
+	// True when the machine runs agents. Stage 2, part 11.
+	RunsAgents bool `protobuf:"varint,5,opt,name=runs_agents,json=runsAgents,proto3" json:"runs_agents,omitempty"`
+	// True when the machine runs tests. Stage 2, part 11.
+	RunsTests bool `protobuf:"varint,6,opt,name=runs_tests,json=runsTests,proto3" json:"runs_tests,omitempty"`
+	// The number of test jobs at a time. 0 means the number of processors. Stage 2, part 11.
+	TestSlots     uint32 `protobuf:"varint,7,opt,name=test_slots,json=testSlots,proto3" json:"test_slots,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -862,11 +1109,39 @@ func (x *MachineState) GetRevision() uint64 {
 	return 0
 }
 
+func (x *MachineState) GetAgentLimit() uint32 {
+	if x != nil && x.AgentLimit != nil {
+		return *x.AgentLimit
+	}
+	return 0
+}
+
+func (x *MachineState) GetRunsAgents() bool {
+	if x != nil {
+		return x.RunsAgents
+	}
+	return false
+}
+
+func (x *MachineState) GetRunsTests() bool {
+	if x != nil {
+		return x.RunsTests
+	}
+	return false
+}
+
+func (x *MachineState) GetTestSlots() uint32 {
+	if x != nil {
+		return x.TestSlots
+	}
+	return 0
+}
+
 var File_lgtm_link_v1_commands_proto protoreflect.FileDescriptor
 
 const file_lgtm_link_v1_commands_proto_rawDesc = "" +
 	"\n" +
-	"\x1blgtm/link/v1/commands.proto\x12\flgtm.link.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x19lgtm/link/v1/agents.proto\x1a\x1algtm/link/v1/folders.proto\x1a\x1blgtm/link/v1/requests.proto\"\xe2\b\n" +
+	"\x1blgtm/link/v1/commands.proto\x12\flgtm.link.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1algtm/link/v1/actions.proto\x1a\x19lgtm/link/v1/agents.proto\x1a\x1algtm/link/v1/folders.proto\x1a\x19lgtm/link/v1/labels.proto\x1a\x1blgtm/link/v1/previews.proto\x1a\x1blgtm/link/v1/requests.proto\x1a\x1algtm/link/v1/signins.proto\x1a\x18lgtm/link/v1/tests.proto\"\xe6\x0f\n" +
 	"\aCommand\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x18\n" +
 	"\aattempt\x18\x02 \x01(\rR\aattempt\x129\n" +
@@ -891,7 +1166,26 @@ const file_lgtm_link_v1_commands_proto_rawDesc = "" +
 	"\tset_level\x18) \x01(\v2\x16.lgtm.link.v1.SetLevelH\x00R\bsetLevel\x12J\n" +
 	"\x10clone_repository\x18* \x01(\v2\x1d.lgtm.link.v1.CloneRepositoryH\x00R\x0fcloneRepository\x12>\n" +
 	"\fmerge_branch\x18+ \x01(\v2\x19.lgtm.link.v1.MergeBranchH\x00R\vmergeBranch\x12E\n" +
-	"\x0fread_branch_log\x18, \x01(\v2\x1b.lgtm.link.v1.ReadBranchLogH\x00R\rreadBranchLogB\b\n" +
+	"\x0fread_branch_log\x18, \x01(\v2\x1b.lgtm.link.v1.ReadBranchLogH\x00R\rreadBranchLog\x12?\n" +
+	"\rbegin_sign_in\x18- \x01(\v2\x19.lgtm.link.v1.BeginSignInH\x00R\vbeginSignIn\x12B\n" +
+	"\x0ecancel_sign_in\x18. \x01(\v2\x1a.lgtm.link.v1.CancelSignInH\x00R\fcancelSignIn\x12?\n" +
+	"\rsign_in_input\x18/ \x01(\v2\x19.lgtm.link.v1.SignInInputH\x00R\vsignInInput\x12;\n" +
+	"\vset_choices\x180 \x01(\v2\x18.lgtm.link.v1.SetChoicesH\x00R\n" +
+	"setChoices\x121\n" +
+	"\acompact\x181 \x01(\v2\x15.lgtm.link.v1.CompactH\x00R\acompact\x128\n" +
+	"\n" +
+	"run_action\x182 \x01(\v2\x17.lgtm.link.v1.RunActionH\x00R\trunAction\x12K\n" +
+	"\x11cancel_action_run\x183 \x01(\v2\x1d.lgtm.link.v1.CancelActionRunH\x00R\x0fcancelActionRun\x12;\n" +
+	"\vrun_preview\x184 \x01(\v2\x18.lgtm.link.v1.RunPreviewH\x00R\n" +
+	"runPreview\x12E\n" +
+	"\fstop_preview\x185 \x01(\v2 .lgtm.link.v1.StopPreviewCommandH\x00R\vstopPreview\x12;\n" +
+	"\vfile_labels\x186 \x01(\v2\x18.lgtm.link.v1.FileLabelsH\x00R\n" +
+	"fileLabels\x128\n" +
+	"\n" +
+	"list_tests\x187 \x01(\v2\x17.lgtm.link.v1.ListTestsH\x00R\tlistTests\x12?\n" +
+	"\rrun_test_part\x188 \x01(\v2\x19.lgtm.link.v1.RunTestPartH\x00R\vrunTestPart\x12?\n" +
+	"\rstop_test_job\x189 \x01(\v2\x19.lgtm.link.v1.StopTestJobH\x00R\vstopTestJob\x12H\n" +
+	"\x10pack_test_source\x18: \x01(\v2\x1c.lgtm.link.v1.PackTestSourceH\x00R\x0epackTestSourceB\b\n" +
 	"\x06action\"\xbb\x01\n" +
 	"\rCommandResult\x12\x1d\n" +
 	"\n" +
@@ -902,11 +1196,20 @@ const file_lgtm_link_v1_commands_proto_rawDesc = "" +
 	"\rScanHarnesses\"\t\n" +
 	"\aRestart\"<\n" +
 	"\bSetState\x120\n" +
-	"\x05state\x18\x01 \x01(\v2\x1a.lgtm.link.v1.MachineStateR\x05state\"r\n" +
+	"\x05state\x18\x01 \x01(\v2\x1a.lgtm.link.v1.MachineStateR\x05state\"\x87\x02\n" +
 	"\fMachineState\x122\n" +
 	"\bapproval\x18\x01 \x01(\x0e2\x16.lgtm.link.v1.ApprovalR\bapproval\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1a\n" +
-	"\brevision\x18\x03 \x01(\x04R\brevision*\xc6\x01\n" +
+	"\brevision\x18\x03 \x01(\x04R\brevision\x12$\n" +
+	"\vagent_limit\x18\x04 \x01(\rH\x00R\n" +
+	"agentLimit\x88\x01\x01\x12\x1f\n" +
+	"\vruns_agents\x18\x05 \x01(\bR\n" +
+	"runsAgents\x12\x1d\n" +
+	"\n" +
+	"runs_tests\x18\x06 \x01(\bR\trunsTests\x12\x1d\n" +
+	"\n" +
+	"test_slots\x18\a \x01(\rR\ttestSlotsB\x0e\n" +
+	"\f_agent_limit*\xc6\x01\n" +
 	"\x0eCommandOutcome\x12\x1f\n" +
 	"\x1bCOMMAND_OUTCOME_UNSPECIFIED\x10\x00\x12\x18\n" +
 	"\x14COMMAND_OUTCOME_DONE\x10\x01\x12\x1a\n" +
@@ -957,6 +1260,20 @@ var file_lgtm_link_v1_commands_proto_goTypes = []any{
 	(*CloneRepository)(nil),       // 19: lgtm.link.v1.CloneRepository
 	(*MergeBranch)(nil),           // 20: lgtm.link.v1.MergeBranch
 	(*ReadBranchLog)(nil),         // 21: lgtm.link.v1.ReadBranchLog
+	(*BeginSignIn)(nil),           // 22: lgtm.link.v1.BeginSignIn
+	(*CancelSignIn)(nil),          // 23: lgtm.link.v1.CancelSignIn
+	(*SignInInput)(nil),           // 24: lgtm.link.v1.SignInInput
+	(*SetChoices)(nil),            // 25: lgtm.link.v1.SetChoices
+	(*Compact)(nil),               // 26: lgtm.link.v1.Compact
+	(*RunAction)(nil),             // 27: lgtm.link.v1.RunAction
+	(*CancelActionRun)(nil),       // 28: lgtm.link.v1.CancelActionRun
+	(*RunPreview)(nil),            // 29: lgtm.link.v1.RunPreview
+	(*StopPreviewCommand)(nil),    // 30: lgtm.link.v1.StopPreviewCommand
+	(*FileLabels)(nil),            // 31: lgtm.link.v1.FileLabels
+	(*ListTests)(nil),             // 32: lgtm.link.v1.ListTests
+	(*RunTestPart)(nil),           // 33: lgtm.link.v1.RunTestPart
+	(*StopTestJob)(nil),           // 34: lgtm.link.v1.StopTestJob
+	(*PackTestSource)(nil),        // 35: lgtm.link.v1.PackTestSource
 }
 var file_lgtm_link_v1_commands_proto_depIdxs = []int32{
 	8,  // 0: lgtm.link.v1.Command.expires_at:type_name -> google.protobuf.Timestamp
@@ -976,14 +1293,28 @@ var file_lgtm_link_v1_commands_proto_depIdxs = []int32{
 	19, // 14: lgtm.link.v1.Command.clone_repository:type_name -> lgtm.link.v1.CloneRepository
 	20, // 15: lgtm.link.v1.Command.merge_branch:type_name -> lgtm.link.v1.MergeBranch
 	21, // 16: lgtm.link.v1.Command.read_branch_log:type_name -> lgtm.link.v1.ReadBranchLog
-	0,  // 17: lgtm.link.v1.CommandResult.outcome:type_name -> lgtm.link.v1.CommandOutcome
-	7,  // 18: lgtm.link.v1.SetState.state:type_name -> lgtm.link.v1.MachineState
-	1,  // 19: lgtm.link.v1.MachineState.approval:type_name -> lgtm.link.v1.Approval
-	20, // [20:20] is the sub-list for method output_type
-	20, // [20:20] is the sub-list for method input_type
-	20, // [20:20] is the sub-list for extension type_name
-	20, // [20:20] is the sub-list for extension extendee
-	0,  // [0:20] is the sub-list for field type_name
+	22, // 17: lgtm.link.v1.Command.begin_sign_in:type_name -> lgtm.link.v1.BeginSignIn
+	23, // 18: lgtm.link.v1.Command.cancel_sign_in:type_name -> lgtm.link.v1.CancelSignIn
+	24, // 19: lgtm.link.v1.Command.sign_in_input:type_name -> lgtm.link.v1.SignInInput
+	25, // 20: lgtm.link.v1.Command.set_choices:type_name -> lgtm.link.v1.SetChoices
+	26, // 21: lgtm.link.v1.Command.compact:type_name -> lgtm.link.v1.Compact
+	27, // 22: lgtm.link.v1.Command.run_action:type_name -> lgtm.link.v1.RunAction
+	28, // 23: lgtm.link.v1.Command.cancel_action_run:type_name -> lgtm.link.v1.CancelActionRun
+	29, // 24: lgtm.link.v1.Command.run_preview:type_name -> lgtm.link.v1.RunPreview
+	30, // 25: lgtm.link.v1.Command.stop_preview:type_name -> lgtm.link.v1.StopPreviewCommand
+	31, // 26: lgtm.link.v1.Command.file_labels:type_name -> lgtm.link.v1.FileLabels
+	32, // 27: lgtm.link.v1.Command.list_tests:type_name -> lgtm.link.v1.ListTests
+	33, // 28: lgtm.link.v1.Command.run_test_part:type_name -> lgtm.link.v1.RunTestPart
+	34, // 29: lgtm.link.v1.Command.stop_test_job:type_name -> lgtm.link.v1.StopTestJob
+	35, // 30: lgtm.link.v1.Command.pack_test_source:type_name -> lgtm.link.v1.PackTestSource
+	0,  // 31: lgtm.link.v1.CommandResult.outcome:type_name -> lgtm.link.v1.CommandOutcome
+	7,  // 32: lgtm.link.v1.SetState.state:type_name -> lgtm.link.v1.MachineState
+	1,  // 33: lgtm.link.v1.MachineState.approval:type_name -> lgtm.link.v1.Approval
+	34, // [34:34] is the sub-list for method output_type
+	34, // [34:34] is the sub-list for method input_type
+	34, // [34:34] is the sub-list for extension type_name
+	34, // [34:34] is the sub-list for extension extendee
+	0,  // [0:34] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_link_v1_commands_proto_init() }
@@ -991,9 +1322,14 @@ func file_lgtm_link_v1_commands_proto_init() {
 	if File_lgtm_link_v1_commands_proto != nil {
 		return
 	}
+	file_lgtm_link_v1_actions_proto_init()
 	file_lgtm_link_v1_agents_proto_init()
 	file_lgtm_link_v1_folders_proto_init()
+	file_lgtm_link_v1_labels_proto_init()
+	file_lgtm_link_v1_previews_proto_init()
 	file_lgtm_link_v1_requests_proto_init()
+	file_lgtm_link_v1_signins_proto_init()
+	file_lgtm_link_v1_tests_proto_init()
 	file_lgtm_link_v1_commands_proto_msgTypes[0].OneofWrappers = []any{
 		(*Command_ScanHarnesses)(nil),
 		(*Command_SetState)(nil),
@@ -1011,7 +1347,22 @@ func file_lgtm_link_v1_commands_proto_init() {
 		(*Command_CloneRepository)(nil),
 		(*Command_MergeBranch)(nil),
 		(*Command_ReadBranchLog)(nil),
+		(*Command_BeginSignIn)(nil),
+		(*Command_CancelSignIn)(nil),
+		(*Command_SignInInput)(nil),
+		(*Command_SetChoices)(nil),
+		(*Command_Compact)(nil),
+		(*Command_RunAction)(nil),
+		(*Command_CancelActionRun)(nil),
+		(*Command_RunPreview)(nil),
+		(*Command_StopPreview)(nil),
+		(*Command_FileLabels)(nil),
+		(*Command_ListTests)(nil),
+		(*Command_RunTestPart)(nil),
+		(*Command_StopTestJob)(nil),
+		(*Command_PackTestSource)(nil),
 	}
+	file_lgtm_link_v1_commands_proto_msgTypes[5].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{

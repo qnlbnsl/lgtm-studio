@@ -56,13 +56,17 @@
 // @generated from file lgtm/link/v1/events.proto (package lgtm.link.v1, syntax proto3)
 /* eslint-disable */
 
-import type { GenFile, GenMessage } from "@bufbuild/protobuf/codegenv2";
+import type { GenEnum, GenFile, GenMessage } from "@bufbuild/protobuf/codegenv2";
 import type { Message } from "@bufbuild/protobuf";
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
 import type { BranchLogSeen, BranchMerged, FolderSeen, RepositoryCloned, RepositoryMade } from "./folders_pb.js";
-import type { AgentEnded, AgentStarted, AgentStartFailed, AgentStarts, HarnessDescribed, MessageDelivered, ThreadOutput, TurnEnded } from "./agents_pb.js";
+import type { AgentEnded, AgentStarted, AgentStartFailed, AgentStarts, ContextObserved, HarnessDescribed, MessageDelivered, ThreadOutput, TurnEnded } from "./agents_pb.js";
 import type { RequestAsked, RequestClosed } from "./requests_pb.js";
 import type { AccountUsageObserved } from "./usage_pb.js";
+import type { SignInCode, SignInFinished, SignInOutput } from "./signins_pb.js";
+import type { ActionRunEnded, ActionRunStarted, ActionStepChanged } from "./actions_pb.js";
+import type { PreviewObserved } from "./previews_pb.js";
+import type { TestPartEnded, TestResults, TestsListed, TestSourcePacked, TestToolsFound } from "./tests_pb.js";
 
 /**
  * Describes the file lgtm/link/v1/events.proto.
@@ -241,6 +245,118 @@ export declare type Event = Message<"lgtm.link.v1.Event"> & {
      */
     value: BranchLogSeen;
     case: "branchLogSeen";
+  } | {
+    /**
+     * The address and the code of a device sign-in. Stage 2, part 6.
+     *
+     * @generated from field: lgtm.link.v1.SignInCode sign_in_code = 46;
+     */
+    value: SignInCode;
+    case: "signInCode";
+  } | {
+    /**
+     * The end of a sign-in attempt. Stage 2, part 6.
+     *
+     * @generated from field: lgtm.link.v1.SignInFinished sign_in_finished = 47;
+     */
+    value: SignInFinished;
+    case: "signInFinished";
+  } | {
+    /**
+     * A piece of the output of a sign-in program. Stage 2, part 6.
+     *
+     * @generated from field: lgtm.link.v1.SignInOutput sign_in_output = 48;
+     */
+    value: SignInOutput;
+    case: "signInOutput";
+  } | {
+    /**
+     * How much of the context window a conversation uses. Stage 2, part 8.
+     *
+     * @generated from field: lgtm.link.v1.ContextObserved context_observed = 49;
+     */
+    value: ContextObserved;
+    case: "contextObserved";
+  } | {
+    /**
+     * The plan of an action run that started. Stage 2, part 9.
+     *
+     * @generated from field: lgtm.link.v1.ActionRunStarted action_run_started = 50;
+     */
+    value: ActionRunStarted;
+    case: "actionRunStarted";
+  } | {
+    /**
+     * A change of one step of an action run. Stage 2, part 9.
+     *
+     * @generated from field: lgtm.link.v1.ActionStepChanged action_step_changed = 51;
+     */
+    value: ActionStepChanged;
+    case: "actionStepChanged";
+  } | {
+    /**
+     * The end of an action run. Stage 2, part 9.
+     *
+     * @generated from field: lgtm.link.v1.ActionRunEnded action_run_ended = 52;
+     */
+    value: ActionRunEnded;
+    case: "actionRunEnded";
+  } | {
+    /**
+     * A change of the state of a preview. Stage 2, part 9.
+     *
+     * @generated from field: lgtm.link.v1.PreviewObserved preview_observed = 53;
+     */
+    value: PreviewObserved;
+    case: "previewObserved";
+  } | {
+    /**
+     * A piece of the output of a harness's installation. Stage 2, part 10.
+     *
+     * @generated from field: lgtm.link.v1.HarnessInstallOutput harness_install_output = 54;
+     */
+    value: HarnessInstallOutput;
+    case: "harnessInstallOutput";
+  } | {
+    /**
+     * The test tools of a runner. Stage 2, part 11.
+     *
+     * @generated from field: lgtm.link.v1.TestToolsFound test_tools_found = 55;
+     */
+    value: TestToolsFound;
+    case: "testToolsFound";
+  } | {
+    /**
+     * A page of the items of a test suite. Stage 2, part 11.
+     *
+     * @generated from field: lgtm.link.v1.TestsListed tests_listed = 56;
+     */
+    value: TestsListed;
+    case: "testsListed";
+  } | {
+    /**
+     * Results of a test job. Stage 2, part 11.
+     *
+     * @generated from field: lgtm.link.v1.TestResults test_results = 57;
+     */
+    value: TestResults;
+    case: "testResults";
+  } | {
+    /**
+     * The end of a part of a test suite. Stage 2, part 11.
+     *
+     * @generated from field: lgtm.link.v1.TestPartEnded test_part_ended = 58;
+     */
+    value: TestPartEnded;
+    case: "testPartEnded";
+  } | {
+    /**
+     * The source that a machine packed for a test run. Stage 2, part 11.
+     *
+     * @generated from field: lgtm.link.v1.TestSourcePacked test_source_packed = 59;
+     */
+    value: TestSourcePacked;
+    case: "testSourcePacked";
   } | { case: undefined; value?: undefined };
 };
 
@@ -331,6 +447,21 @@ export declare type Facts = Message<"lgtm.link.v1.Facts"> & {
    * @generated from field: optional string repository_root = 7;
    */
   repositoryRoot?: string | undefined;
+
+  /**
+   * The machine's processor architecture, such as amd64 or arm64. Stage 2, part 11.
+   *
+   * @generated from field: optional string arch = 8;
+   */
+  arch?: string | undefined;
+
+  /**
+   * The result of the probe of the machine's sandbox. Absent before the client probed.
+   * Stage 2, part 12.
+   *
+   * @generated from field: optional lgtm.link.v1.Isolation isolation = 9;
+   */
+  isolation?: Isolation | undefined;
 };
 
 /**
@@ -338,6 +469,126 @@ export declare type Facts = Message<"lgtm.link.v1.Facts"> & {
  * Use `create(FactsSchema)` to create a new message.
  */
 export declare const FactsSchema: GenMessage<Facts>;
+
+/**
+ * Isolation is the result of the probe of a machine's sandbox. The server refuses Facts whose
+ * isolation has an unspecified kind or state, or names outside the bounds. The client sends Facts
+ * again when memory_high changed by more than a tenth. Stage 2, part 12.
+ *
+ * @generated from message lgtm.link.v1.Isolation
+ */
+export declare type Isolation = Message<"lgtm.link.v1.Isolation"> & {
+  /**
+   * The sandbox of the machine.
+   *
+   * @generated from field: lgtm.link.v1.IsolationKind kind = 1;
+   */
+  kind: IsolationKind;
+
+  /**
+   * Whether the sandbox works.
+   *
+   * @generated from field: lgtm.link.v1.IsolationState state = 2;
+   */
+  state: IsolationState;
+
+  /**
+   * The version of bubblewrap, at most 64 bytes. Absent for Seatbelt.
+   *
+   * @generated from field: optional string version = 3;
+   */
+  version?: string | undefined;
+
+  /**
+   * Each harness whose own sandbox started inside LGTM Studio's, at most 16 names of at most
+   * 32 bytes.
+   *
+   * @generated from field: repeated string nested_harnesses = 4;
+   */
+  nestedHarnesses: string[];
+
+  /**
+   * The limits of memory and processor of each agent. Absent without limits.
+   *
+   * @generated from field: optional lgtm.link.v1.IsolationLimits limits = 5;
+   */
+  limits?: IsolationLimits | undefined;
+
+  /**
+   * Whether the private network of each agent works.
+   *
+   * @generated from field: lgtm.link.v1.IsolationState private_network = 6;
+   */
+  privateNetwork: IsolationState;
+};
+
+/**
+ * Describes the message lgtm.link.v1.Isolation.
+ * Use `create(IsolationSchema)` to create a new message.
+ */
+export declare const IsolationSchema: GenMessage<Isolation>;
+
+/**
+ * IsolationLimits are the limits that the sandbox sets for each agent, as last set.
+ * Stage 2, part 12.
+ *
+ * @generated from message lgtm.link.v1.IsolationLimits
+ */
+export declare type IsolationLimits = Message<"lgtm.link.v1.IsolationLimits"> & {
+  /**
+   * The hard limit of memory in bytes.
+   *
+   * @generated from field: uint64 memory_max = 1;
+   */
+  memoryMax: bigint;
+
+  /**
+   * The limit of memory in bytes above which the machine slows the agent down.
+   *
+   * @generated from field: uint64 memory_high = 2;
+   */
+  memoryHigh: bigint;
+
+  /**
+   * The share of one processor in percent.
+   *
+   * @generated from field: uint32 cpu_quota_percent = 3;
+   */
+  cpuQuotaPercent: number;
+};
+
+/**
+ * Describes the message lgtm.link.v1.IsolationLimits.
+ * Use `create(IsolationLimitsSchema)` to create a new message.
+ */
+export declare const IsolationLimitsSchema: GenMessage<IsolationLimits>;
+
+/**
+ * HarnessInstallOutput carries a piece of the output of a harness's installation. Stage 2, part 10.
+ *
+ * @generated from message lgtm.link.v1.HarnessInstallOutput
+ */
+export declare type HarnessInstallOutput = Message<"lgtm.link.v1.HarnessInstallOutput"> & {
+  /**
+   * The harness slug.
+   *
+   * @generated from field: string harness = 1;
+   */
+  harness: string;
+
+  /**
+   * The output, at most 64 KiB in one event.
+   *
+   * @generated from field: bytes output = 2;
+   */
+  output: Uint8Array;
+};
+
+/**
+ * Describes the message lgtm.link.v1.HarnessInstallOutput.
+ * Use `create(HarnessInstallOutputSchema)` to create a new message.
+ */
+export declare const HarnessInstallOutputSchema: GenMessage<HarnessInstallOutput>;
 
 /**
  * HarnessesFound lists each harness the machine looked for. The server counts the machine's
@@ -380,6 +631,14 @@ export declare type Harness = Message<"lgtm.link.v1.Harness"> & {
    * @generated from field: optional string version = 2;
    */
   version?: string | undefined;
+
+  /**
+   * The path of the harness's program, at most 1,024 bytes. Absent when the harness runs from the
+   * client's cache of pinned parts. Stage 2, part 10.
+   *
+   * @generated from field: optional string path = 3;
+   */
+  path?: string | undefined;
 };
 
 /**
@@ -433,4 +692,73 @@ export declare type HeartbeatAck = Message<"lgtm.link.v1.HeartbeatAck"> & {
  * Use `create(HeartbeatAckSchema)` to create a new message.
  */
 export declare const HeartbeatAckSchema: GenMessage<HeartbeatAck>;
+
+/**
+ * IsolationKind is the sandbox of a machine. Stage 2, part 12.
+ *
+ * @generated from enum lgtm.link.v1.IsolationKind
+ */
+export enum IsolationKind {
+  /**
+   * @generated from enum value: ISOLATION_KIND_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * bubblewrap on Linux.
+   *
+   * @generated from enum value: ISOLATION_KIND_BUBBLEWRAP = 1;
+   */
+  BUBBLEWRAP = 1,
+
+  /**
+   * Seatbelt on macOS.
+   *
+   * @generated from enum value: ISOLATION_KIND_SEATBELT = 2;
+   */
+  SEATBELT = 2,
+}
+
+/**
+ * Describes the enum lgtm.link.v1.IsolationKind.
+ */
+export declare const IsolationKindSchema: GenEnum<IsolationKind>;
+
+/**
+ * IsolationState is whether a part of the sandbox works. Stage 2, part 12.
+ *
+ * @generated from enum lgtm.link.v1.IsolationState
+ */
+export enum IsolationState {
+  /**
+   * @generated from enum value: ISOLATION_STATE_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * The probe passed.
+   *
+   * @generated from enum value: ISOLATION_STATE_WORKS = 1;
+   */
+  WORKS = 1,
+
+  /**
+   * The program of the sandbox is missing.
+   *
+   * @generated from enum value: ISOLATION_STATE_MISSING = 2;
+   */
+  MISSING = 2,
+
+  /**
+   * The machine refused the sandbox.
+   *
+   * @generated from enum value: ISOLATION_STATE_REFUSED = 3;
+   */
+  REFUSED = 3,
+}
+
+/**
+ * Describes the enum lgtm.link.v1.IsolationState.
+ */
+export declare const IsolationStateSchema: GenEnum<IsolationState>;
 

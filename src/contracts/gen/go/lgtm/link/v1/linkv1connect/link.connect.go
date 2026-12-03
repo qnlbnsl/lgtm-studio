@@ -73,6 +73,33 @@ const (
 	LinkServiceGetStartInstructionsProcedure = "/lgtm.link.v1.LinkService/GetStartInstructions"
 	// LinkServiceCallToolProcedure is the fully-qualified name of the LinkService's CallTool RPC.
 	LinkServiceCallToolProcedure = "/lgtm.link.v1.LinkService/CallTool"
+	// LinkServiceGetSignInProcedure is the fully-qualified name of the LinkService's GetSignIn RPC.
+	LinkServiceGetSignInProcedure = "/lgtm.link.v1.LinkService/GetSignIn"
+	// LinkServicePutSignInProcedure is the fully-qualified name of the LinkService's PutSignIn RPC.
+	LinkServicePutSignInProcedure = "/lgtm.link.v1.LinkService/PutSignIn"
+	// LinkServiceReadAttachmentProcedure is the fully-qualified name of the LinkService's
+	// ReadAttachment RPC.
+	LinkServiceReadAttachmentProcedure = "/lgtm.link.v1.LinkService/ReadAttachment"
+	// LinkServiceServeProcedure is the fully-qualified name of the LinkService's Serve RPC.
+	LinkServiceServeProcedure = "/lgtm.link.v1.LinkService/Serve"
+	// LinkServiceGetPushTokenProcedure is the fully-qualified name of the LinkService's GetPushToken
+	// RPC.
+	LinkServiceGetPushTokenProcedure = "/lgtm.link.v1.LinkService/GetPushToken"
+	// LinkServiceGetStartFilesProcedure is the fully-qualified name of the LinkService's GetStartFiles
+	// RPC.
+	LinkServiceGetStartFilesProcedure = "/lgtm.link.v1.LinkService/GetStartFiles"
+	// LinkServiceGetStartSecretsProcedure is the fully-qualified name of the LinkService's
+	// GetStartSecrets RPC.
+	LinkServiceGetStartSecretsProcedure = "/lgtm.link.v1.LinkService/GetStartSecrets"
+	// LinkServiceHasTestSourceProcedure is the fully-qualified name of the LinkService's HasTestSource
+	// RPC.
+	LinkServiceHasTestSourceProcedure = "/lgtm.link.v1.LinkService/HasTestSource"
+	// LinkServicePutTestSourceProcedure is the fully-qualified name of the LinkService's PutTestSource
+	// RPC.
+	LinkServicePutTestSourceProcedure = "/lgtm.link.v1.LinkService/PutTestSource"
+	// LinkServiceGetTestSourceProcedure is the fully-qualified name of the LinkService's GetTestSource
+	// RPC.
+	LinkServiceGetTestSourceProcedure = "/lgtm.link.v1.LinkService/GetTestSource"
 )
 
 // LinkServiceClient is a client for the lgtm.link.v1.LinkService service.
@@ -247,6 +274,40 @@ type LinkServiceClient interface {
 	// request returns the first reply and acts once. The same identifier with another request gets
 	// `already_exists`. The client tries a call that gets `unavailable` again for up to 30 seconds.
 	CallTool(context.Context, *connect.Request[v1.CallToolRequest]) (*connect.Response[v1.CallToolResponse], error)
+	// GetSignIn returns the secret of a sign-in for this machine, a call beside the stream from
+	// stage 2 under the rules of GetStartInstructions. Neither the reply nor its body is stored or
+	// logged.
+	GetSignIn(context.Context, *connect.Request[v1.GetSignInRequest]) (*connect.Response[v1.GetSignInResponse], error)
+	// PutSignIn stores a sign-in that the machine read or renewed, a call beside the stream from
+	// stage 2 under the rules of GetStartInstructions. Neither the request nor its body is stored in
+	// a log.
+	PutSignIn(context.Context, *connect.Request[v1.PutSignInRequest]) (*connect.Response[v1.PutSignInResponse], error)
+	// ReadAttachment returns a part of a file that the owner attached to a message of the start, a
+	// call beside the stream from stage 2 under the rules of GetStartInstructions.
+	ReadAttachment(context.Context, *connect.Request[v1.ReadAttachmentRequest]) (*connect.Response[v1.ReadAttachmentResponse], error)
+	// Serve carries the server's calls to the machine for the website's pages, a call beside the
+	// stream from stage 2 under the rules of GetStartInstructions. serve.proto describes its frames.
+	Serve(context.Context) *connect.BidiStreamForClient[v1.ServeRequest, v1.ServeResponse]
+	// GetPushToken returns the token of the account that pushes for a repository, valid for at most
+	// one hour, and the Git identity of that account, a call beside the stream from stage 2 under
+	// the rules of GetSignIn. Neither is stored or logged.
+	GetPushToken(context.Context, *connect.Request[v1.GetPushTokenRequest]) (*connect.Response[v1.GetPushTokenResponse], error)
+	// GetStartFiles returns a page of the agent files of one start, a call beside the stream from
+	// stage 2 under the rules of GetStartInstructions. Its reply may be 262,144 bytes.
+	GetStartFiles(context.Context, *connect.Request[v1.GetStartFilesRequest]) (*connect.Response[v1.GetStartFilesResponse], error)
+	// GetStartSecrets returns the secrets of the tool servers of one start, a call beside the stream
+	// from stage 2 under the rules of GetStartInstructions. Like GetSignIn, it is never stored or
+	// logged.
+	GetStartSecrets(context.Context, *connect.Request[v1.GetStartSecretsRequest]) (*connect.Response[v1.GetStartSecretsResponse], error)
+	// HasTestSource asks whether the server holds a packed source, a call beside the stream from
+	// stage 2 under the rules of GetStartInstructions.
+	HasTestSource(context.Context, *connect.Request[v1.HasTestSourceRequest]) (*connect.Response[v1.HasTestSourceResponse], error)
+	// PutTestSource sends a packed source, header first, a call beside the stream from stage 2 under
+	// the rules of GetStartInstructions.
+	PutTestSource(context.Context) *connect.ClientStreamForClient[v1.PutTestSourceRequest, v1.PutTestSourceResponse]
+	// GetTestSource returns the packed source of a job, header first, a call beside the stream from
+	// stage 2 under the rules of GetStartInstructions.
+	GetTestSource(context.Context, *connect.Request[v1.GetTestSourceRequest]) (*connect.ServerStreamForClient[v1.GetTestSourceResponse], error)
 }
 
 // NewLinkServiceClient constructs a client for the lgtm.link.v1.LinkService service. By default, it
@@ -284,6 +345,66 @@ func NewLinkServiceClient(httpClient connect.HTTPClient, baseURL string, opts ..
 			connect.WithSchema(linkServiceMethods.ByName("CallTool")),
 			connect.WithClientOptions(opts...),
 		),
+		getSignIn: connect.NewClient[v1.GetSignInRequest, v1.GetSignInResponse](
+			httpClient,
+			baseURL+LinkServiceGetSignInProcedure,
+			connect.WithSchema(linkServiceMethods.ByName("GetSignIn")),
+			connect.WithClientOptions(opts...),
+		),
+		putSignIn: connect.NewClient[v1.PutSignInRequest, v1.PutSignInResponse](
+			httpClient,
+			baseURL+LinkServicePutSignInProcedure,
+			connect.WithSchema(linkServiceMethods.ByName("PutSignIn")),
+			connect.WithClientOptions(opts...),
+		),
+		readAttachment: connect.NewClient[v1.ReadAttachmentRequest, v1.ReadAttachmentResponse](
+			httpClient,
+			baseURL+LinkServiceReadAttachmentProcedure,
+			connect.WithSchema(linkServiceMethods.ByName("ReadAttachment")),
+			connect.WithClientOptions(opts...),
+		),
+		serve: connect.NewClient[v1.ServeRequest, v1.ServeResponse](
+			httpClient,
+			baseURL+LinkServiceServeProcedure,
+			connect.WithSchema(linkServiceMethods.ByName("Serve")),
+			connect.WithClientOptions(opts...),
+		),
+		getPushToken: connect.NewClient[v1.GetPushTokenRequest, v1.GetPushTokenResponse](
+			httpClient,
+			baseURL+LinkServiceGetPushTokenProcedure,
+			connect.WithSchema(linkServiceMethods.ByName("GetPushToken")),
+			connect.WithClientOptions(opts...),
+		),
+		getStartFiles: connect.NewClient[v1.GetStartFilesRequest, v1.GetStartFilesResponse](
+			httpClient,
+			baseURL+LinkServiceGetStartFilesProcedure,
+			connect.WithSchema(linkServiceMethods.ByName("GetStartFiles")),
+			connect.WithClientOptions(opts...),
+		),
+		getStartSecrets: connect.NewClient[v1.GetStartSecretsRequest, v1.GetStartSecretsResponse](
+			httpClient,
+			baseURL+LinkServiceGetStartSecretsProcedure,
+			connect.WithSchema(linkServiceMethods.ByName("GetStartSecrets")),
+			connect.WithClientOptions(opts...),
+		),
+		hasTestSource: connect.NewClient[v1.HasTestSourceRequest, v1.HasTestSourceResponse](
+			httpClient,
+			baseURL+LinkServiceHasTestSourceProcedure,
+			connect.WithSchema(linkServiceMethods.ByName("HasTestSource")),
+			connect.WithClientOptions(opts...),
+		),
+		putTestSource: connect.NewClient[v1.PutTestSourceRequest, v1.PutTestSourceResponse](
+			httpClient,
+			baseURL+LinkServicePutTestSourceProcedure,
+			connect.WithSchema(linkServiceMethods.ByName("PutTestSource")),
+			connect.WithClientOptions(opts...),
+		),
+		getTestSource: connect.NewClient[v1.GetTestSourceRequest, v1.GetTestSourceResponse](
+			httpClient,
+			baseURL+LinkServiceGetTestSourceProcedure,
+			connect.WithSchema(linkServiceMethods.ByName("GetTestSource")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -293,6 +414,16 @@ type linkServiceClient struct {
 	open                 *connect.Client[v1.OpenRequest, v1.OpenResponse]
 	getStartInstructions *connect.Client[v1.GetStartInstructionsRequest, v1.GetStartInstructionsResponse]
 	callTool             *connect.Client[v1.CallToolRequest, v1.CallToolResponse]
+	getSignIn            *connect.Client[v1.GetSignInRequest, v1.GetSignInResponse]
+	putSignIn            *connect.Client[v1.PutSignInRequest, v1.PutSignInResponse]
+	readAttachment       *connect.Client[v1.ReadAttachmentRequest, v1.ReadAttachmentResponse]
+	serve                *connect.Client[v1.ServeRequest, v1.ServeResponse]
+	getPushToken         *connect.Client[v1.GetPushTokenRequest, v1.GetPushTokenResponse]
+	getStartFiles        *connect.Client[v1.GetStartFilesRequest, v1.GetStartFilesResponse]
+	getStartSecrets      *connect.Client[v1.GetStartSecretsRequest, v1.GetStartSecretsResponse]
+	hasTestSource        *connect.Client[v1.HasTestSourceRequest, v1.HasTestSourceResponse]
+	putTestSource        *connect.Client[v1.PutTestSourceRequest, v1.PutTestSourceResponse]
+	getTestSource        *connect.Client[v1.GetTestSourceRequest, v1.GetTestSourceResponse]
 }
 
 // Join calls lgtm.link.v1.LinkService.Join.
@@ -313,6 +444,56 @@ func (c *linkServiceClient) GetStartInstructions(ctx context.Context, req *conne
 // CallTool calls lgtm.link.v1.LinkService.CallTool.
 func (c *linkServiceClient) CallTool(ctx context.Context, req *connect.Request[v1.CallToolRequest]) (*connect.Response[v1.CallToolResponse], error) {
 	return c.callTool.CallUnary(ctx, req)
+}
+
+// GetSignIn calls lgtm.link.v1.LinkService.GetSignIn.
+func (c *linkServiceClient) GetSignIn(ctx context.Context, req *connect.Request[v1.GetSignInRequest]) (*connect.Response[v1.GetSignInResponse], error) {
+	return c.getSignIn.CallUnary(ctx, req)
+}
+
+// PutSignIn calls lgtm.link.v1.LinkService.PutSignIn.
+func (c *linkServiceClient) PutSignIn(ctx context.Context, req *connect.Request[v1.PutSignInRequest]) (*connect.Response[v1.PutSignInResponse], error) {
+	return c.putSignIn.CallUnary(ctx, req)
+}
+
+// ReadAttachment calls lgtm.link.v1.LinkService.ReadAttachment.
+func (c *linkServiceClient) ReadAttachment(ctx context.Context, req *connect.Request[v1.ReadAttachmentRequest]) (*connect.Response[v1.ReadAttachmentResponse], error) {
+	return c.readAttachment.CallUnary(ctx, req)
+}
+
+// Serve calls lgtm.link.v1.LinkService.Serve.
+func (c *linkServiceClient) Serve(ctx context.Context) *connect.BidiStreamForClient[v1.ServeRequest, v1.ServeResponse] {
+	return c.serve.CallBidiStream(ctx)
+}
+
+// GetPushToken calls lgtm.link.v1.LinkService.GetPushToken.
+func (c *linkServiceClient) GetPushToken(ctx context.Context, req *connect.Request[v1.GetPushTokenRequest]) (*connect.Response[v1.GetPushTokenResponse], error) {
+	return c.getPushToken.CallUnary(ctx, req)
+}
+
+// GetStartFiles calls lgtm.link.v1.LinkService.GetStartFiles.
+func (c *linkServiceClient) GetStartFiles(ctx context.Context, req *connect.Request[v1.GetStartFilesRequest]) (*connect.Response[v1.GetStartFilesResponse], error) {
+	return c.getStartFiles.CallUnary(ctx, req)
+}
+
+// GetStartSecrets calls lgtm.link.v1.LinkService.GetStartSecrets.
+func (c *linkServiceClient) GetStartSecrets(ctx context.Context, req *connect.Request[v1.GetStartSecretsRequest]) (*connect.Response[v1.GetStartSecretsResponse], error) {
+	return c.getStartSecrets.CallUnary(ctx, req)
+}
+
+// HasTestSource calls lgtm.link.v1.LinkService.HasTestSource.
+func (c *linkServiceClient) HasTestSource(ctx context.Context, req *connect.Request[v1.HasTestSourceRequest]) (*connect.Response[v1.HasTestSourceResponse], error) {
+	return c.hasTestSource.CallUnary(ctx, req)
+}
+
+// PutTestSource calls lgtm.link.v1.LinkService.PutTestSource.
+func (c *linkServiceClient) PutTestSource(ctx context.Context) *connect.ClientStreamForClient[v1.PutTestSourceRequest, v1.PutTestSourceResponse] {
+	return c.putTestSource.CallClientStream(ctx)
+}
+
+// GetTestSource calls lgtm.link.v1.LinkService.GetTestSource.
+func (c *linkServiceClient) GetTestSource(ctx context.Context, req *connect.Request[v1.GetTestSourceRequest]) (*connect.ServerStreamForClient[v1.GetTestSourceResponse], error) {
+	return c.getTestSource.CallServerStream(ctx, req)
 }
 
 // LinkServiceHandler is an implementation of the lgtm.link.v1.LinkService service.
@@ -487,6 +668,40 @@ type LinkServiceHandler interface {
 	// request returns the first reply and acts once. The same identifier with another request gets
 	// `already_exists`. The client tries a call that gets `unavailable` again for up to 30 seconds.
 	CallTool(context.Context, *connect.Request[v1.CallToolRequest]) (*connect.Response[v1.CallToolResponse], error)
+	// GetSignIn returns the secret of a sign-in for this machine, a call beside the stream from
+	// stage 2 under the rules of GetStartInstructions. Neither the reply nor its body is stored or
+	// logged.
+	GetSignIn(context.Context, *connect.Request[v1.GetSignInRequest]) (*connect.Response[v1.GetSignInResponse], error)
+	// PutSignIn stores a sign-in that the machine read or renewed, a call beside the stream from
+	// stage 2 under the rules of GetStartInstructions. Neither the request nor its body is stored in
+	// a log.
+	PutSignIn(context.Context, *connect.Request[v1.PutSignInRequest]) (*connect.Response[v1.PutSignInResponse], error)
+	// ReadAttachment returns a part of a file that the owner attached to a message of the start, a
+	// call beside the stream from stage 2 under the rules of GetStartInstructions.
+	ReadAttachment(context.Context, *connect.Request[v1.ReadAttachmentRequest]) (*connect.Response[v1.ReadAttachmentResponse], error)
+	// Serve carries the server's calls to the machine for the website's pages, a call beside the
+	// stream from stage 2 under the rules of GetStartInstructions. serve.proto describes its frames.
+	Serve(context.Context, *connect.BidiStream[v1.ServeRequest, v1.ServeResponse]) error
+	// GetPushToken returns the token of the account that pushes for a repository, valid for at most
+	// one hour, and the Git identity of that account, a call beside the stream from stage 2 under
+	// the rules of GetSignIn. Neither is stored or logged.
+	GetPushToken(context.Context, *connect.Request[v1.GetPushTokenRequest]) (*connect.Response[v1.GetPushTokenResponse], error)
+	// GetStartFiles returns a page of the agent files of one start, a call beside the stream from
+	// stage 2 under the rules of GetStartInstructions. Its reply may be 262,144 bytes.
+	GetStartFiles(context.Context, *connect.Request[v1.GetStartFilesRequest]) (*connect.Response[v1.GetStartFilesResponse], error)
+	// GetStartSecrets returns the secrets of the tool servers of one start, a call beside the stream
+	// from stage 2 under the rules of GetStartInstructions. Like GetSignIn, it is never stored or
+	// logged.
+	GetStartSecrets(context.Context, *connect.Request[v1.GetStartSecretsRequest]) (*connect.Response[v1.GetStartSecretsResponse], error)
+	// HasTestSource asks whether the server holds a packed source, a call beside the stream from
+	// stage 2 under the rules of GetStartInstructions.
+	HasTestSource(context.Context, *connect.Request[v1.HasTestSourceRequest]) (*connect.Response[v1.HasTestSourceResponse], error)
+	// PutTestSource sends a packed source, header first, a call beside the stream from stage 2 under
+	// the rules of GetStartInstructions.
+	PutTestSource(context.Context, *connect.ClientStream[v1.PutTestSourceRequest]) (*connect.Response[v1.PutTestSourceResponse], error)
+	// GetTestSource returns the packed source of a job, header first, a call beside the stream from
+	// stage 2 under the rules of GetStartInstructions.
+	GetTestSource(context.Context, *connect.Request[v1.GetTestSourceRequest], *connect.ServerStream[v1.GetTestSourceResponse]) error
 }
 
 // NewLinkServiceHandler builds an HTTP handler from the service implementation. It returns the path
@@ -520,6 +735,66 @@ func NewLinkServiceHandler(svc LinkServiceHandler, opts ...connect.HandlerOption
 		connect.WithSchema(linkServiceMethods.ByName("CallTool")),
 		connect.WithHandlerOptions(opts...),
 	)
+	linkServiceGetSignInHandler := connect.NewUnaryHandler(
+		LinkServiceGetSignInProcedure,
+		svc.GetSignIn,
+		connect.WithSchema(linkServiceMethods.ByName("GetSignIn")),
+		connect.WithHandlerOptions(opts...),
+	)
+	linkServicePutSignInHandler := connect.NewUnaryHandler(
+		LinkServicePutSignInProcedure,
+		svc.PutSignIn,
+		connect.WithSchema(linkServiceMethods.ByName("PutSignIn")),
+		connect.WithHandlerOptions(opts...),
+	)
+	linkServiceReadAttachmentHandler := connect.NewUnaryHandler(
+		LinkServiceReadAttachmentProcedure,
+		svc.ReadAttachment,
+		connect.WithSchema(linkServiceMethods.ByName("ReadAttachment")),
+		connect.WithHandlerOptions(opts...),
+	)
+	linkServiceServeHandler := connect.NewBidiStreamHandler(
+		LinkServiceServeProcedure,
+		svc.Serve,
+		connect.WithSchema(linkServiceMethods.ByName("Serve")),
+		connect.WithHandlerOptions(opts...),
+	)
+	linkServiceGetPushTokenHandler := connect.NewUnaryHandler(
+		LinkServiceGetPushTokenProcedure,
+		svc.GetPushToken,
+		connect.WithSchema(linkServiceMethods.ByName("GetPushToken")),
+		connect.WithHandlerOptions(opts...),
+	)
+	linkServiceGetStartFilesHandler := connect.NewUnaryHandler(
+		LinkServiceGetStartFilesProcedure,
+		svc.GetStartFiles,
+		connect.WithSchema(linkServiceMethods.ByName("GetStartFiles")),
+		connect.WithHandlerOptions(opts...),
+	)
+	linkServiceGetStartSecretsHandler := connect.NewUnaryHandler(
+		LinkServiceGetStartSecretsProcedure,
+		svc.GetStartSecrets,
+		connect.WithSchema(linkServiceMethods.ByName("GetStartSecrets")),
+		connect.WithHandlerOptions(opts...),
+	)
+	linkServiceHasTestSourceHandler := connect.NewUnaryHandler(
+		LinkServiceHasTestSourceProcedure,
+		svc.HasTestSource,
+		connect.WithSchema(linkServiceMethods.ByName("HasTestSource")),
+		connect.WithHandlerOptions(opts...),
+	)
+	linkServicePutTestSourceHandler := connect.NewClientStreamHandler(
+		LinkServicePutTestSourceProcedure,
+		svc.PutTestSource,
+		connect.WithSchema(linkServiceMethods.ByName("PutTestSource")),
+		connect.WithHandlerOptions(opts...),
+	)
+	linkServiceGetTestSourceHandler := connect.NewServerStreamHandler(
+		LinkServiceGetTestSourceProcedure,
+		svc.GetTestSource,
+		connect.WithSchema(linkServiceMethods.ByName("GetTestSource")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/lgtm.link.v1.LinkService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case LinkServiceJoinProcedure:
@@ -530,6 +805,26 @@ func NewLinkServiceHandler(svc LinkServiceHandler, opts ...connect.HandlerOption
 			linkServiceGetStartInstructionsHandler.ServeHTTP(w, r)
 		case LinkServiceCallToolProcedure:
 			linkServiceCallToolHandler.ServeHTTP(w, r)
+		case LinkServiceGetSignInProcedure:
+			linkServiceGetSignInHandler.ServeHTTP(w, r)
+		case LinkServicePutSignInProcedure:
+			linkServicePutSignInHandler.ServeHTTP(w, r)
+		case LinkServiceReadAttachmentProcedure:
+			linkServiceReadAttachmentHandler.ServeHTTP(w, r)
+		case LinkServiceServeProcedure:
+			linkServiceServeHandler.ServeHTTP(w, r)
+		case LinkServiceGetPushTokenProcedure:
+			linkServiceGetPushTokenHandler.ServeHTTP(w, r)
+		case LinkServiceGetStartFilesProcedure:
+			linkServiceGetStartFilesHandler.ServeHTTP(w, r)
+		case LinkServiceGetStartSecretsProcedure:
+			linkServiceGetStartSecretsHandler.ServeHTTP(w, r)
+		case LinkServiceHasTestSourceProcedure:
+			linkServiceHasTestSourceHandler.ServeHTTP(w, r)
+		case LinkServicePutTestSourceProcedure:
+			linkServicePutTestSourceHandler.ServeHTTP(w, r)
+		case LinkServiceGetTestSourceProcedure:
+			linkServiceGetTestSourceHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -553,4 +848,44 @@ func (UnimplementedLinkServiceHandler) GetStartInstructions(context.Context, *co
 
 func (UnimplementedLinkServiceHandler) CallTool(context.Context, *connect.Request[v1.CallToolRequest]) (*connect.Response[v1.CallToolResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.link.v1.LinkService.CallTool is not implemented"))
+}
+
+func (UnimplementedLinkServiceHandler) GetSignIn(context.Context, *connect.Request[v1.GetSignInRequest]) (*connect.Response[v1.GetSignInResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.link.v1.LinkService.GetSignIn is not implemented"))
+}
+
+func (UnimplementedLinkServiceHandler) PutSignIn(context.Context, *connect.Request[v1.PutSignInRequest]) (*connect.Response[v1.PutSignInResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.link.v1.LinkService.PutSignIn is not implemented"))
+}
+
+func (UnimplementedLinkServiceHandler) ReadAttachment(context.Context, *connect.Request[v1.ReadAttachmentRequest]) (*connect.Response[v1.ReadAttachmentResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.link.v1.LinkService.ReadAttachment is not implemented"))
+}
+
+func (UnimplementedLinkServiceHandler) Serve(context.Context, *connect.BidiStream[v1.ServeRequest, v1.ServeResponse]) error {
+	return connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.link.v1.LinkService.Serve is not implemented"))
+}
+
+func (UnimplementedLinkServiceHandler) GetPushToken(context.Context, *connect.Request[v1.GetPushTokenRequest]) (*connect.Response[v1.GetPushTokenResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.link.v1.LinkService.GetPushToken is not implemented"))
+}
+
+func (UnimplementedLinkServiceHandler) GetStartFiles(context.Context, *connect.Request[v1.GetStartFilesRequest]) (*connect.Response[v1.GetStartFilesResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.link.v1.LinkService.GetStartFiles is not implemented"))
+}
+
+func (UnimplementedLinkServiceHandler) GetStartSecrets(context.Context, *connect.Request[v1.GetStartSecretsRequest]) (*connect.Response[v1.GetStartSecretsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.link.v1.LinkService.GetStartSecrets is not implemented"))
+}
+
+func (UnimplementedLinkServiceHandler) HasTestSource(context.Context, *connect.Request[v1.HasTestSourceRequest]) (*connect.Response[v1.HasTestSourceResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.link.v1.LinkService.HasTestSource is not implemented"))
+}
+
+func (UnimplementedLinkServiceHandler) PutTestSource(context.Context, *connect.ClientStream[v1.PutTestSourceRequest]) (*connect.Response[v1.PutTestSourceResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.link.v1.LinkService.PutTestSource is not implemented"))
+}
+
+func (UnimplementedLinkServiceHandler) GetTestSource(context.Context, *connect.Request[v1.GetTestSourceRequest], *connect.ServerStream[v1.GetTestSourceResponse]) error {
+	return connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.link.v1.LinkService.GetTestSource is not implemented"))
 }

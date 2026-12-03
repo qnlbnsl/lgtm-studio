@@ -139,6 +139,8 @@ var webProcedures = map[string]bool{
 	lgtmv1connect.ClientServiceScanClientHarnessesProcedure: true,
 	lgtmv1connect.ClientServiceReconnectClientProcedure:     true,
 	lgtmv1connect.ClientServiceRemoveClientProcedure:        true,
+	lgtmv1connect.ClientServiceSetClientAgentLimitProcedure: true,
+	lgtmv1connect.ClientServiceSetClientRolesProcedure:      true,
 
 	lgtmv1connect.ProjectServiceWatchRepositoriesProcedure: true,
 	lgtmv1connect.ProjectServiceInspectFolderProcedure:     true,
@@ -313,7 +315,9 @@ func NewHandler(options Options) http.Handler {
 			lgtmv1connect.ClientServiceRenameClientProcedure,
 			lgtmv1connect.ClientServiceScanClientHarnessesProcedure,
 			lgtmv1connect.ClientServiceReconnectClientProcedure,
-			lgtmv1connect.ClientServiceRemoveClientProcedure)
+			lgtmv1connect.ClientServiceRemoveClientProcedure,
+			lgtmv1connect.ClientServiceSetClientAgentLimitProcedure,
+			lgtmv1connect.ClientServiceSetClientRolesProcedure)
 	}
 	webDecoding := connect.WithConditionalHandlerOptions(func(spec connect.Spec) []connect.HandlerOption {
 		switch spec.Procedure {

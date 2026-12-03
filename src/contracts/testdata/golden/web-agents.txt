@@ -43,6 +43,10 @@ message lgtm.v1.Agent
   24 lost_at google.protobuf.Timestamp optional
   25 requested_level lgtm.v1.PermissionLevel optional
   26 team_id string optional
+  27 sign_in_id string optional
+  28 requested_model_id string optional
+  29 requested_effort_id string optional
+  30 context lgtm.v1.ContextUse
 enum lgtm.v1.AgentRole
   0 AGENT_ROLE_UNSPECIFIED
   1 AGENT_ROLE_PROJECT_LEAD
@@ -85,6 +89,8 @@ enum lgtm.v1.AgentFailureReason
   20 AGENT_FAILURE_REASON_MACHINE_RESTARTED
   21 AGENT_FAILURE_REASON_CLIENT_UPDATED
   22 AGENT_FAILURE_REASON_ACCOUNT_CHANGED
+  23 AGENT_FAILURE_REASON_ISOLATION_UNAVAILABLE
+  24 AGENT_FAILURE_REASON_MEMORY_LIMIT
 message lgtm.v1.WatchThreadRequest
   1 agent_id string
 message lgtm.v1.WatchThreadResponse
@@ -111,6 +117,7 @@ message lgtm.v1.ThreadItem
   12 request_id string optional
   13 references lgtm.v1.MessageReference repeated
   14 post_id string optional
+  15 attachments lgtm.v1.Attachment repeated
 message lgtm.v1.ThreadTool
   1 title string
   2 status lgtm.v1.ToolStatus
@@ -152,6 +159,13 @@ enum lgtm.v1.ThreadNoteKind
   20 THREAD_NOTE_KIND_LEVEL_NOT_LOWERED
   21 THREAD_NOTE_KIND_LEVEL_NOT_RAISED
   22 THREAD_NOTE_KIND_MODE_SET_BACK
+  23 THREAD_NOTE_KIND_SIGN_IN_RENEWED
+  24 THREAD_NOTE_KIND_CHOICES_CHANGED
+  25 THREAD_NOTE_KIND_CHOICES_NOT_CHANGED
+  26 THREAD_NOTE_KIND_COMPACTION_REQUESTED
+  27 THREAD_NOTE_KIND_COMPACTED
+  28 THREAD_NOTE_KIND_COMPACTION_FAILED
+  29 THREAD_NOTE_KIND_SETUP_RENEWED
 message lgtm.v1.WatchHarnessChoicesRequest
 message lgtm.v1.WatchHarnessChoicesResponse
   1 all lgtm.v1.HarnessChoiceList oneof=change
@@ -166,6 +180,7 @@ message lgtm.v1.HarnessChoice
   3 harness string
   4 description lgtm.v1.HarnessDescription oneof=result
   5 failure lgtm.v1.HarnessDescriptionFailure oneof=result
+  6 sign_in_id string optional
 message lgtm.v1.HarnessDescription
   1 adapter_version string
   2 signed_in bool
@@ -189,6 +204,8 @@ message lgtm.v1.SendMessageRequest
   1 agent_id string
   2 text string
   3 references lgtm.v1.MessageReference repeated
+  4 attachment_ids string repeated
+  5 send_now bool
 message lgtm.v1.SendMessageResponse
   1 turn uint64
   2 item uint64
@@ -259,6 +276,33 @@ message lgtm.v1.SetAgentLevelRequest
   1 agent_id string
   2 level lgtm.v1.PermissionLevel
 message lgtm.v1.SetAgentLevelResponse
+message lgtm.v1.ContextUse
+  1 used_tokens uint64
+  2 window_tokens uint64
+  3 observed_at google.protobuf.Timestamp
+message lgtm.v1.Attachment
+  1 id string
+  2 name string
+  3 size uint64
+  4 media_type string
+  5 kind lgtm.v1.AttachmentKind
+  6 resized_from_bytes uint64 optional
+message lgtm.v1.SetAgentChoicesRequest
+  1 agent_id string
+  2 model_id string
+  3 effort_id string optional
+  4 sign_in_id string optional
+message lgtm.v1.SetAgentChoicesResponse
+message lgtm.v1.CompactAgentRequest
+  1 agent_id string
+message lgtm.v1.CompactAgentResponse
+  1 turn uint64
+enum lgtm.v1.AttachmentKind
+  0 ATTACHMENT_KIND_UNSPECIFIED
+  1 ATTACHMENT_KIND_IMAGE
+  2 ATTACHMENT_KIND_FILE
+rpc lgtm.v1.AgentService.SetAgentChoices lgtm.v1.SetAgentChoicesRequest lgtm.v1.SetAgentChoicesResponse
+rpc lgtm.v1.AgentService.CompactAgent lgtm.v1.CompactAgentRequest lgtm.v1.CompactAgentResponse
 connect AgentServiceWatchAgentsProcedure /lgtm.v1.AgentService/WatchAgents
 connect AgentServiceWatchThreadProcedure /lgtm.v1.AgentService/WatchThread
 connect AgentServiceWatchHarnessChoicesProcedure /lgtm.v1.AgentService/WatchHarnessChoices
@@ -269,3 +313,5 @@ connect AgentServiceResumeAgentProcedure /lgtm.v1.AgentService/ResumeAgent
 connect AgentServiceListThreadItemsProcedure /lgtm.v1.AgentService/ListThreadItems
 connect AgentServiceGetToolOutputProcedure /lgtm.v1.AgentService/GetToolOutput
 connect AgentServiceSetAgentLevelProcedure /lgtm.v1.AgentService/SetAgentLevel
+connect AgentServiceSetAgentChoicesProcedure /lgtm.v1.AgentService/SetAgentChoices
+connect AgentServiceCompactAgentProcedure /lgtm.v1.AgentService/CompactAgent

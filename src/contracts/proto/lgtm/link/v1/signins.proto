@@ -1,0 +1,179 @@
+// The sign-ins of a harness that the server holds, as the link carries them. Stage 2, parts 6 and 7.
+//
+// The server keeps every sign-in of a harness, and a client receives it for each start. A sign-in
+// or attempt identifier is a lowercase UUID of 36 bytes. A Claude Code token and a key are one to
+// 4,096 bytes of printable ASCII without spaces. A session document is one to 32,768 bytes of
+// JSON: a Codex session holds an object tokens with access_token and refresh_token, and a Gemini
+// document holds a nonempty string refresh_token.
+//
+// GetSignInResponse and PutSignInRequest are the only link messages that hold a secret. Neither is
+// stored in the client's event buffer, the server's command table, or a log, and the server logs
+// neither call's body.
+syntax = "proto3";
+
+package lgtm.link.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1;linkv1";
+
+// BeginSignIn starts a sign-in attempt on the machine. The command expires after 15 minutes.
+// Done means the attempt began. Its address and code arrive as SignInCode, the output of a
+// terminal method as SignInOutput, and its end as SignInFinished.
+message BeginSignIn {
+  // The identifier of the attempt.
+  string attempt_id = 1;
+  // The sign-in that the attempt signs in.
+  string sign_in_id = 2;
+  // The harness slug: claude, codex, gemini or cursor.
+  string harness = 3;
+  // How the machine signs in.
+  SignInMethod method = 4;
+  // The absolute login folder for the method of an existing folder, at most 8,192 bytes. Absent
+  // for the harness's own folder of the owner.
+  optional string login_folder = 5;
+}
+
+// SignInMethod is how a machine signs a harness in.
+enum SignInMethod {
+  SIGN_IN_METHOD_UNSPECIFIED = 0;
+  // The harness's own sign-in program runs in a pseudo-terminal whose output the page shows.
+  SIGN_IN_METHOD_TERMINAL = 1;
+  // The harness's device sign-in shows an address and a code to the owner.
+  SIGN_IN_METHOD_DEVICE_CODE = 2;
+  // The machine takes the sign-in that a login folder already holds.
+  SIGN_IN_METHOD_EXISTING_FOLDER = 3;
+}
+
+// CancelSignIn ends a waiting attempt. The command expires after 2 minutes.
+message CancelSignIn {
+  // The identifier of the attempt.
+  string attempt_id = 1;
+}
+
+// SignInInput sends the owner's keys to the sign-in program of an attempt. The command expires
+// after 2 minutes.
+message SignInInput {
+  // The identifier of the attempt.
+  string attempt_id = 1;
+  // The order of this input in the attempt, from 1, without gaps.
+  uint64 sequence = 2;
+  // The bytes the owner typed, at most 4,096 bytes.
+  bytes data = 3;
+}
+
+// SignInCode reports the address and the code of a device sign-in.
+message SignInCode {
+  // The identifier of the attempt.
+  string attempt_id = 1;
+  // The address that the owner opens, at most 512 bytes, with the scheme https.
+  string verification_url = 2;
+  // The code that the owner enters, one to 32 bytes of letters, digits and dashes.
+  string user_code = 3;
+  // The time after which the code no longer works.
+  google.protobuf.Timestamp expires_at = 4;
+}
+
+// SignInOutput carries a piece of the output of an attempt's sign-in program, masked.
+message SignInOutput {
+  // The identifier of the attempt.
+  string attempt_id = 1;
+  // The offset of the first byte of the piece in the attempt's output.
+  uint64 offset = 2;
+  // The masked output, at most 16,384 bytes.
+  bytes data = 3;
+}
+
+// SignInFinished reports how an attempt ended.
+message SignInFinished {
+  // The identifier of the attempt.
+  string attempt_id = 1;
+  // How the attempt ended.
+  SignInOutcome outcome = 2;
+}
+
+// SignInOutcome is the end of an attempt, from a fixed list. The vendor's text stays on the machine.
+enum SignInOutcome {
+  SIGN_IN_OUTCOME_UNSPECIFIED = 0;
+  // The machine signed in and sent the result with PutSignIn.
+  SIGN_IN_OUTCOME_SIGNED_IN = 1;
+  // The code or the attempt expired.
+  SIGN_IN_OUTCOME_EXPIRED = 2;
+  // The owner or the server cancelled the attempt.
+  SIGN_IN_OUTCOME_CANCELLED = 3;
+  // The harness is not installed on the machine.
+  SIGN_IN_OUTCOME_HARNESS_MISSING = 4;
+  // No more specific outcome applies.
+  SIGN_IN_OUTCOME_OTHER = 5;
+}
+
+// GetSignInRequest names the sign-in whose secret the machine fetches for a start.
+message GetSignInRequest {
+  // The identifier of the sign-in.
+  string sign_in_id = 1;
+}
+
+// GetSignInResponse holds the secret of a sign-in for this machine. It is never stored or logged.
+message GetSignInResponse {
+  // The revision of the secret, which grows with each change.
+  uint64 revision = 1;
+  // The secret. Exactly one is present.
+  oneof material {
+    // The long-lived token of a Claude Code subscription.
+    string claude_token = 2;
+    // The machine's Codex session document, auth.json.
+    bytes codex_session = 3;
+    // A key of any harness: a Cursor key, a Gemini key, or a key of a vendor's programming
+    // interface.
+    string api_key = 4;
+    // The machine's Gemini session document.
+    bytes gemini_document = 5;
+    // The secrets of a cloud platform sign-in.
+    PlatformSecret platform = 6;
+  }
+}
+
+// PlatformSecret holds the secrets of a cloud platform sign-in.
+message PlatformSecret {
+  // The platform: bedrock, vertex or foundry. A Gemini platform is vertex.
+  string platform = 1;
+  // The platform's variables, at most 16, from the fixed list of the platform.
+  repeated SecretVariable variables = 2;
+  // The credentials file, at most 32,768 bytes, such as a service account file. Absent without one.
+  optional bytes credentials_file = 3;
+}
+
+// SecretVariable is one variable of the environment of a cloud platform sign-in.
+message SecretVariable {
+  // The variable's name, at most 64 bytes.
+  string name = 1;
+  // The variable's value, at most 4,096 bytes.
+  string value = 2;
+}
+
+// PutSignInRequest stores a sign-in that the machine read or renewed. The server refuses a call
+// without attempt_id for a machine that has no session of that sign-in, and one with an attempt_id
+// that does not name a waiting attempt of this machine.
+message PutSignInRequest {
+  // The identifier of the sign-in.
+  string sign_in_id = 1;
+  // The revision of the secret that the machine holds. The server refuses an older one.
+  uint64 base_revision = 2;
+  // The attempt that produced the sign-in. Absent for a renewal and for a Gemini document.
+  optional string attempt_id = 3;
+  // The secret. Exactly one is present.
+  oneof document {
+    // A session document of any harness, such as Codex's auth.json or Gemini's document.
+    bytes session_document = 4;
+    // The token that claude setup-token printed in the sign-in terminal.
+    string claude_token = 5;
+  }
+}
+
+// PutSignInResponse says whether the server stored the sign-in.
+message PutSignInResponse {
+  // The revision of the secret after the call.
+  uint64 revision = 1;
+  // True when the server stored the document.
+  bool stored = 2;
+}

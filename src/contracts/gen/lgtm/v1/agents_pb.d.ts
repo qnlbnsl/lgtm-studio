@@ -139,7 +139,7 @@ export declare type Agent = Message<"lgtm.v1.Agent"> & {
   name: string;
 
   /**
-   * The harness selected for this agent.
+   * The harness selected for this agent: claude, codex, gemini or cursor.
    *
    * @generated from field: string harness = 6;
    */
@@ -293,6 +293,36 @@ export declare type Agent = Message<"lgtm.v1.Agent"> & {
    * @generated from field: optional string team_id = 26;
    */
   teamId?: string | undefined;
+
+  /**
+   * The sign-in with which the agent's current start runs. Absent for a harness without sign-ins
+   * of the server. Stage 2, part 6.
+   *
+   * @generated from field: optional string sign_in_id = 27;
+   */
+  signInId?: string | undefined;
+
+  /**
+   * The model that a SetChoices command waits to apply. Absent otherwise. Stage 2, part 8.
+   *
+   * @generated from field: optional string requested_model_id = 28;
+   */
+  requestedModelId?: string | undefined;
+
+  /**
+   * The effort that a SetChoices command waits to apply. Absent otherwise. Stage 2, part 8.
+   *
+   * @generated from field: optional string requested_effort_id = 29;
+   */
+  requestedEffortId?: string | undefined;
+
+  /**
+   * How much of the context window the conversation uses. Absent without a reading.
+   * Stage 2, part 8.
+   *
+   * @generated from field: lgtm.v1.ContextUse context = 30;
+   */
+  context?: ContextUse | undefined;
 };
 
 /**
@@ -300,6 +330,41 @@ export declare type Agent = Message<"lgtm.v1.Agent"> & {
  * Use `create(AgentSchema)` to create a new message.
  */
 export declare const AgentSchema: GenMessage<Agent>;
+
+/**
+ * ContextUse is the latest reading of how much of the context window a conversation uses.
+ * Stage 2, part 8.
+ *
+ * @generated from message lgtm.v1.ContextUse
+ */
+export declare type ContextUse = Message<"lgtm.v1.ContextUse"> & {
+  /**
+   * The tokens of the conversation's context after the last model response.
+   *
+   * @generated from field: uint64 used_tokens = 1;
+   */
+  usedTokens: bigint;
+
+  /**
+   * The context window of the model, in tokens.
+   *
+   * @generated from field: uint64 window_tokens = 2;
+   */
+  windowTokens: bigint;
+
+  /**
+   * The server time at which the reading arrived.
+   *
+   * @generated from field: google.protobuf.Timestamp observed_at = 3;
+   */
+  observedAt?: Timestamp | undefined;
+};
+
+/**
+ * Describes the message lgtm.v1.ContextUse.
+ * Use `create(ContextUseSchema)` to create a new message.
+ */
+export declare const ContextUseSchema: GenMessage<ContextUse>;
 
 /**
  * AgentFailure distinguishes failures before and after an applied start.
@@ -551,6 +616,13 @@ export declare type ThreadItem = Message<"lgtm.v1.ThreadItem"> & {
    * @generated from field: optional string post_id = 14;
    */
   postId?: string | undefined;
+
+  /**
+   * The files that the owner attached to a user item. Stage 2, part 8.
+   *
+   * @generated from field: repeated lgtm.v1.Attachment attachments = 15;
+   */
+  attachments: Attachment[];
 };
 
 /**
@@ -558,6 +630,61 @@ export declare type ThreadItem = Message<"lgtm.v1.ThreadItem"> & {
  * Use `create(ThreadItemSchema)` to create a new message.
  */
 export declare const ThreadItemSchema: GenMessage<ThreadItem>;
+
+/**
+ * Attachment is a file that the owner attached to a message. Stage 2, part 8.
+ *
+ * @generated from message lgtm.v1.Attachment
+ */
+export declare type Attachment = Message<"lgtm.v1.Attachment"> & {
+  /**
+   * The identifier of the attachment.
+   *
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * The file's display name.
+   *
+   * @generated from field: string name = 2;
+   */
+  name: string;
+
+  /**
+   * The file's size in bytes.
+   *
+   * @generated from field: uint64 size = 3;
+   */
+  size: bigint;
+
+  /**
+   * The sniffed media type.
+   *
+   * @generated from field: string media_type = 4;
+   */
+  mediaType: string;
+
+  /**
+   * Whether the file is a picture or another file.
+   *
+   * @generated from field: lgtm.v1.AttachmentKind kind = 5;
+   */
+  kind: AttachmentKind;
+
+  /**
+   * The size of the original when the page resized a photo. Absent otherwise.
+   *
+   * @generated from field: optional uint64 resized_from_bytes = 6;
+   */
+  resizedFromBytes?: bigint | undefined;
+};
+
+/**
+ * Describes the message lgtm.v1.Attachment.
+ * Use `create(AttachmentSchema)` to create a new message.
+ */
+export declare const AttachmentSchema: GenMessage<Attachment>;
 
 /**
  * MessageReference names one thing of the agent's project that a message refers to.
@@ -781,7 +908,7 @@ export declare type HarnessChoice = Message<"lgtm.v1.HarnessChoice"> & {
   clientId: string;
 
   /**
-   * The harness the result describes.
+   * The harness the result describes: claude, codex, gemini or cursor.
    *
    * @generated from field: string harness = 3;
    */
@@ -807,6 +934,14 @@ export declare type HarnessChoice = Message<"lgtm.v1.HarnessChoice"> & {
     value: HarnessDescriptionFailure;
     case: "failure";
   } | { case: undefined; value?: undefined };
+
+  /**
+   * The sign-in with which the machine described the harness. Absent for a harness without
+   * sign-ins of the server. Stage 2, part 6.
+   *
+   * @generated from field: optional string sign_in_id = 6;
+   */
+  signInId?: string | undefined;
 };
 
 /**
@@ -958,6 +1093,27 @@ export declare type SendMessageRequest = Message<"lgtm.v1.SendMessageRequest"> &
    * @generated from field: repeated lgtm.v1.MessageReference references = 3;
    */
   references: MessageReference[];
+
+  /**
+   * The attachments that the owner uploaded for the message, at most 10. With attachments, the
+   * text may be blank. Stage 2, part 8.
+   *
+   * @generated from field: repeated string attachment_ids = 4;
+   */
+  attachmentIds: string[];
+
+  /**
+   * True to cancel the running turn and send the message as the first message of a new turn, by
+   * rules 53 to 56 of part 7. On an idle agent it is an ordinary send. On a working agent the
+   * server stores the message and the owner's cancellation of the running turn in one write, as
+   * CancelReply does, and sends CancelTurn for that turn; the message is never steered into the
+   * cancelled turn. When the cancelled turn has ended, the message goes as a Prompt before any
+   * other waiting message. When the cancellation fails or the harness ignores it, the rules of
+   * CancelReply apply, and the message waits as an ordinary message does. Stage 2, part 7.
+   *
+   * @generated from field: bool send_now = 5;
+   */
+  sendNow: boolean;
 };
 
 /**
@@ -1266,6 +1422,101 @@ export declare type SetAgentLevelResponse = Message<"lgtm.v1.SetAgentLevelRespon
 export declare const SetAgentLevelResponseSchema: GenMessage<SetAgentLevelResponse>;
 
 /**
+ * SetAgentChoicesRequest names an agent and its new choices. Stage 2, part 8.
+ *
+ * @generated from message lgtm.v1.SetAgentChoicesRequest
+ */
+export declare type SetAgentChoicesRequest = Message<"lgtm.v1.SetAgentChoicesRequest"> & {
+  /**
+   * The agent whose choices change.
+   *
+   * @generated from field: string agent_id = 1;
+   */
+  agentId: string;
+
+  /**
+   * The model identifier.
+   *
+   * @generated from field: string model_id = 2;
+   */
+  modelId: string;
+
+  /**
+   * The effort identifier. Absent for the model's default.
+   *
+   * @generated from field: optional string effort_id = 3;
+   */
+  effortId?: string | undefined;
+
+  /**
+   * A sign-in of part 6 of the agent's harness. Absent to keep the agent's sign-in.
+   *
+   * @generated from field: optional string sign_in_id = 4;
+   */
+  signInId?: string | undefined;
+};
+
+/**
+ * Describes the message lgtm.v1.SetAgentChoicesRequest.
+ * Use `create(SetAgentChoicesRequestSchema)` to create a new message.
+ */
+export declare const SetAgentChoicesRequestSchema: GenMessage<SetAgentChoicesRequest>;
+
+/**
+ * SetAgentChoicesResponse is the empty receipt for the stored choices. Stage 2, part 8.
+ *
+ * @generated from message lgtm.v1.SetAgentChoicesResponse
+ */
+export declare type SetAgentChoicesResponse = Message<"lgtm.v1.SetAgentChoicesResponse"> & {
+};
+
+/**
+ * Describes the message lgtm.v1.SetAgentChoicesResponse.
+ * Use `create(SetAgentChoicesResponseSchema)` to create a new message.
+ */
+export declare const SetAgentChoicesResponseSchema: GenMessage<SetAgentChoicesResponse>;
+
+/**
+ * CompactAgentRequest names the agent whose conversation is compacted. Stage 2, part 8.
+ *
+ * @generated from message lgtm.v1.CompactAgentRequest
+ */
+export declare type CompactAgentRequest = Message<"lgtm.v1.CompactAgentRequest"> & {
+  /**
+   * The agent to compact.
+   *
+   * @generated from field: string agent_id = 1;
+   */
+  agentId: string;
+};
+
+/**
+ * Describes the message lgtm.v1.CompactAgentRequest.
+ * Use `create(CompactAgentRequestSchema)` to create a new message.
+ */
+export declare const CompactAgentRequestSchema: GenMessage<CompactAgentRequest>;
+
+/**
+ * CompactAgentResponse identifies the turn of the compaction. Stage 2, part 8.
+ *
+ * @generated from message lgtm.v1.CompactAgentResponse
+ */
+export declare type CompactAgentResponse = Message<"lgtm.v1.CompactAgentResponse"> & {
+  /**
+   * The item number of the note that began the turn.
+   *
+   * @generated from field: uint64 turn = 1;
+   */
+  turn: bigint;
+};
+
+/**
+ * Describes the message lgtm.v1.CompactAgentResponse.
+ * Use `create(CompactAgentResponseSchema)` to create a new message.
+ */
+export declare const CompactAgentResponseSchema: GenMessage<CompactAgentResponse>;
+
+/**
  * AgentRole describes what an agent does for a project.
  *
  * @generated from enum lgtm.v1.AgentRole
@@ -1501,12 +1752,58 @@ export enum AgentFailureReason {
    * @generated from enum value: AGENT_FAILURE_REASON_ACCOUNT_CHANGED = 22;
    */
   ACCOUNT_CHANGED = 22,
+
+  /**
+   * The machine's sandbox did not pass its probe, or a harness's own sandbox does not start inside
+   * it at the start's level. Stage 2, part 12.
+   *
+   * @generated from enum value: AGENT_FAILURE_REASON_ISOLATION_UNAVAILABLE = 23;
+   */
+  ISOLATION_UNAVAILABLE = 23,
+
+  /**
+   * The agent's processes reached the memory limit of its sandbox. Stage 2, part 12.
+   *
+   * @generated from enum value: AGENT_FAILURE_REASON_MEMORY_LIMIT = 24;
+   */
+  MEMORY_LIMIT = 24,
 }
 
 /**
  * Describes the enum lgtm.v1.AgentFailureReason.
  */
 export declare const AgentFailureReasonSchema: GenEnum<AgentFailureReason>;
+
+/**
+ * AttachmentKind is whether an attached file is a picture. Stage 2, part 8.
+ *
+ * @generated from enum lgtm.v1.AttachmentKind
+ */
+export enum AttachmentKind {
+  /**
+   * @generated from enum value: ATTACHMENT_KIND_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * A picture.
+   *
+   * @generated from enum value: ATTACHMENT_KIND_IMAGE = 1;
+   */
+  IMAGE = 1,
+
+  /**
+   * Any other file.
+   *
+   * @generated from enum value: ATTACHMENT_KIND_FILE = 2;
+   */
+  FILE = 2,
+}
+
+/**
+ * Describes the enum lgtm.v1.AttachmentKind.
+ */
+export declare const AttachmentKindSchema: GenEnum<AttachmentKind>;
 
 /**
  * MessageOrigin says who sent a user item.
@@ -1870,6 +2167,56 @@ export enum ThreadNoteKind {
    * @generated from enum value: THREAD_NOTE_KIND_MODE_SET_BACK = 22;
    */
   MODE_SET_BACK = 22,
+
+  /**
+   * A new secret of the agent's sign-in took effect, with the sign-in's name as the subject.
+   * Stage 2, part 6.
+   *
+   * @generated from enum value: THREAD_NOTE_KIND_SIGN_IN_RENEWED = 23;
+   */
+  SIGN_IN_RENEWED = 23,
+
+  /**
+   * The model and the effort changed, with their labels as the subject. Stage 2, part 8.
+   *
+   * @generated from enum value: THREAD_NOTE_KIND_CHOICES_CHANGED = 24;
+   */
+  CHOICES_CHANGED = 24,
+
+  /**
+   * The model and the effort could not be changed. Stage 2, part 8.
+   *
+   * @generated from enum value: THREAD_NOTE_KIND_CHOICES_NOT_CHANGED = 25;
+   */
+  CHOICES_NOT_CHANGED = 25,
+
+  /**
+   * The owner asked for a compaction of the conversation. Stage 2, part 8.
+   *
+   * @generated from enum value: THREAD_NOTE_KIND_COMPACTION_REQUESTED = 26;
+   */
+  COMPACTION_REQUESTED = 26,
+
+  /**
+   * The harness compacted the conversation. Stage 2, part 8.
+   *
+   * @generated from enum value: THREAD_NOTE_KIND_COMPACTED = 27;
+   */
+  COMPACTED = 27,
+
+  /**
+   * The harness could not compact the conversation. Stage 2, part 8.
+   *
+   * @generated from enum value: THREAD_NOTE_KIND_COMPACTION_FAILED = 28;
+   */
+  COMPACTION_FAILED = 28,
+
+  /**
+   * A new setup of the agent's files took effect at a new start. Stage 2, part 10.
+   *
+   * @generated from enum value: THREAD_NOTE_KIND_SETUP_RENEWED = 29;
+   */
+  SETUP_RENEWED = 29,
 }
 
 /**
@@ -2016,7 +2363,8 @@ export declare const ToolStatusSchema: GenEnum<ToolStatus>;
  * A malformed identifier, turn or choice returns `invalid_argument` with
  * "The identifier, turn, or agent choice is invalid."
  * An unknown agent returns `not_found` with "The agent was not found."
- * The actions are SendMessage, CancelReply, StopAgent, ResumeAgent and SetAgentLevel.
+ * The actions are SendMessage, CancelReply, StopAgent, ResumeAgent, SetAgentLevel and, from
+ * stage 2, SetAgentChoices and CompactAgent.
  * ListThreadItems and GetToolOutput only read, and take no request key.
  * From sprint 7 every call works for a worker as it does for a lead.
  *
@@ -2181,6 +2529,30 @@ export declare const AgentService: GenService<{
     methodKind: "unary";
     input: typeof SetAgentLevelRequestSchema;
     output: typeof SetAgentLevelResponseSchema;
+  },
+  /**
+   * SetAgentChoices requires Lgtm-Request-Key. It changes the model and the effort of an agent,
+   * and from stage 2, part 6, its sign-in. A living agent gets the command SetChoices, and
+   * requested_model_id and requested_effort_id hold the values until the command is done. A change
+   * of model and effort applies from the next turn. Stage 2, part 8.
+   *
+   * @generated from rpc lgtm.v1.AgentService.SetAgentChoices
+   */
+  setAgentChoices: {
+    methodKind: "unary";
+    input: typeof SetAgentChoicesRequestSchema;
+    output: typeof SetAgentChoicesResponseSchema;
+  },
+  /**
+   * CompactAgent requires Lgtm-Request-Key. It asks the harness of an idle agent to compact its
+   * conversation, as a turn, and returns the turn's number. Stage 2, part 8.
+   *
+   * @generated from rpc lgtm.v1.AgentService.CompactAgent
+   */
+  compactAgent: {
+    methodKind: "unary";
+    input: typeof CompactAgentRequestSchema;
+    output: typeof CompactAgentResponseSchema;
   },
 }>;
 

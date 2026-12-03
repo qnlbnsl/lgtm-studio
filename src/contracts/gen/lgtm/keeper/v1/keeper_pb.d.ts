@@ -32,7 +32,7 @@
 import type { GenFile, GenMessage } from "@bufbuild/protobuf/codegenv2";
 import type { Message } from "@bufbuild/protobuf";
 import type { CommandOutcome } from "../../link/v1/commands_pb.js";
-import type { AgentReportReason, AgentStarted, CancelTurn, MessageDelivered, Prompt, Steer, StopAgent, ThreadOutput, TurnEnded } from "../../link/v1/agents_pb.js";
+import type { AgentReportReason, AgentStarted, CancelTurn, Compact, ContextObserved, MessageDelivered, Prompt, SetChoices, Steer, StopAgent, ThreadOutput, TurnEnded } from "../../link/v1/agents_pb.js";
 import type { AnswerRequest, RequestAsked, RequestClosed, SetLevel } from "../../link/v1/requests_pb.js";
 import type { AccountUsageObserved } from "../../link/v1/usage_pb.js";
 import type { CallToolRequest, CallToolResponse } from "../../link/v1/tools_pb.js";
@@ -430,6 +430,22 @@ export declare type AgentCommand = Message<"lgtm.keeper.v1.AgentCommand"> & {
      */
     value: SetLevel;
     case: "setLevel";
+  } | {
+    /**
+     * Change the session's model and effort. Stage 2, part 8.
+     *
+     * @generated from field: lgtm.link.v1.SetChoices set_choices = 8;
+     */
+    value: SetChoices;
+    case: "setChoices";
+  } | {
+    /**
+     * Compact the conversation. Stage 2, part 8.
+     *
+     * @generated from field: lgtm.link.v1.Compact compact = 9;
+     */
+    value: Compact;
+    case: "compact";
   } | { case: undefined; value?: undefined };
 };
 
@@ -541,6 +557,14 @@ export declare type Report = Message<"lgtm.keeper.v1.Report"> & {
      */
     value: AccountUsageObserved;
     case: "accountUsageObserved";
+  } | {
+    /**
+     * How much of the context window the conversation uses. Stage 2, part 8.
+     *
+     * @generated from field: lgtm.link.v1.ContextObserved context_observed = 10;
+     */
+    value: ContextObserved;
+    case: "contextObserved";
   } | { case: undefined; value?: undefined };
 
   /**

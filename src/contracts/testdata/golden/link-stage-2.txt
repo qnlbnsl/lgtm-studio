@@ -1,0 +1,857 @@
+message lgtm.link.v1.MessageAttachment
+  1 attachment_id string
+  2 name string
+  3 media_type string
+  4 kind lgtm.link.v1.AttachmentKind
+  5 size uint64
+  6 sha256 bytes
+message lgtm.link.v1.SetChoices
+  1 agent_id string
+  2 start_id string
+  3 model_id string
+  4 effort_id string optional
+message lgtm.link.v1.Compact
+  1 agent_id string
+  2 start_id string
+  3 turn uint64
+message lgtm.link.v1.ContextObserved
+  1 agent_id string
+  2 start_id string
+  3 run_id string
+  4 used_tokens uint64
+  5 window_tokens uint64
+message lgtm.link.v1.RepositoryFile
+  1 name string
+  2 size uint64
+  3 sha256 bytes
+  4 given bool
+  5 text string optional
+enum lgtm.link.v1.AttachmentKind
+  0 ATTACHMENT_KIND_UNSPECIFIED
+  1 ATTACHMENT_KIND_IMAGE
+  2 ATTACHMENT_KIND_FILE
+message lgtm.link.v1.Isolation
+  1 kind lgtm.link.v1.IsolationKind
+  2 state lgtm.link.v1.IsolationState
+  3 version string optional
+  4 nested_harnesses string repeated
+  5 limits lgtm.link.v1.IsolationLimits optional
+  6 private_network lgtm.link.v1.IsolationState
+message lgtm.link.v1.IsolationLimits
+  1 memory_max uint64
+  2 memory_high uint64
+  3 cpu_quota_percent uint32
+message lgtm.link.v1.HarnessInstallOutput
+  1 harness string
+  2 output bytes
+enum lgtm.link.v1.IsolationKind
+  0 ISOLATION_KIND_UNSPECIFIED
+  1 ISOLATION_KIND_BUBBLEWRAP
+  2 ISOLATION_KIND_SEATBELT
+enum lgtm.link.v1.IsolationState
+  0 ISOLATION_STATE_UNSPECIFIED
+  1 ISOLATION_STATE_WORKS
+  2 ISOLATION_STATE_MISSING
+  3 ISOLATION_STATE_REFUSED
+message lgtm.link.v1.ReadAttachmentRequest
+  1 agent_id string
+  2 start_id string
+  3 attachment_id string
+  4 offset uint64
+message lgtm.link.v1.ReadAttachmentResponse
+  1 data bytes
+  2 size uint64
+message lgtm.link.v1.GetPushTokenRequest
+  1 folder_id string
+message lgtm.link.v1.GetPushTokenResponse
+  1 token string
+  2 expires_at google.protobuf.Timestamp
+  3 identity lgtm.link.v1.GitIdentity
+message lgtm.link.v1.GetStartFilesRequest
+  1 agent_id string
+  2 start_id string
+  3 page uint32
+message lgtm.link.v1.GetStartFilesResponse
+  1 files lgtm.link.v1.AgentFile repeated
+  2 pages uint32
+message lgtm.link.v1.AgentFile
+  1 path string
+  2 content bytes
+  3 program bool
+message lgtm.link.v1.GetStartSecretsRequest
+  1 agent_id string
+  2 start_id string
+message lgtm.link.v1.GetStartSecretsResponse
+  1 secrets lgtm.link.v1.StartSecret repeated
+message lgtm.link.v1.StartSecret
+  1 variable string
+  2 value string
+rpc lgtm.link.v1.LinkService.GetSignIn lgtm.link.v1.GetSignInRequest lgtm.link.v1.GetSignInResponse
+rpc lgtm.link.v1.LinkService.PutSignIn lgtm.link.v1.PutSignInRequest lgtm.link.v1.PutSignInResponse
+rpc lgtm.link.v1.LinkService.ReadAttachment lgtm.link.v1.ReadAttachmentRequest lgtm.link.v1.ReadAttachmentResponse
+rpc lgtm.link.v1.LinkService.Serve stream lgtm.link.v1.ServeRequest stream lgtm.link.v1.ServeResponse
+rpc lgtm.link.v1.LinkService.GetPushToken lgtm.link.v1.GetPushTokenRequest lgtm.link.v1.GetPushTokenResponse
+rpc lgtm.link.v1.LinkService.GetStartFiles lgtm.link.v1.GetStartFilesRequest lgtm.link.v1.GetStartFilesResponse
+rpc lgtm.link.v1.LinkService.GetStartSecrets lgtm.link.v1.GetStartSecretsRequest lgtm.link.v1.GetStartSecretsResponse
+rpc lgtm.link.v1.LinkService.HasTestSource lgtm.link.v1.HasTestSourceRequest lgtm.link.v1.HasTestSourceResponse
+rpc lgtm.link.v1.LinkService.PutTestSource stream lgtm.link.v1.PutTestSourceRequest lgtm.link.v1.PutTestSourceResponse
+rpc lgtm.link.v1.LinkService.GetTestSource lgtm.link.v1.GetTestSourceRequest stream lgtm.link.v1.GetTestSourceResponse
+message lgtm.link.v1.RecordMocksRequest
+  1 commit string
+  2 screens lgtm.link.v1.MockScreenRecord repeated
+  3 components lgtm.link.v1.MockComponentRecord repeated
+  4 fields lgtm.link.v1.MockFieldRecord repeated
+  5 note string
+message lgtm.link.v1.MockScreenRecord
+  1 id string
+  2 name string
+  3 kind lgtm.link.v1.ScreenKind
+  4 path string
+  5 note string
+  6 states lgtm.link.v1.MockStateRecord repeated
+message lgtm.link.v1.MockStateRecord
+  1 name string
+  2 path string
+message lgtm.link.v1.MockComponentRecord
+  1 id string
+  2 name string
+  3 real bool
+  4 demo_path string
+  5 source_path string
+  6 note string
+message lgtm.link.v1.MockFieldRecord
+  1 entity string
+  2 name string
+  3 sample string
+  4 match lgtm.link.v1.FieldMatch
+  5 note string
+  6 screen_ids string repeated
+message lgtm.link.v1.RecordMocksResult
+  1 revision uint32
+  2 changed_screens string repeated
+message lgtm.link.v1.RecordDesignRequest
+  1 commit string
+  2 file string
+  3 flows lgtm.link.v1.DesignFlowRecord repeated
+  4 components lgtm.link.v1.DesignComponentRecord repeated
+  5 values lgtm.link.v1.DesignValueRecord repeated
+message lgtm.link.v1.DesignFlowRecord
+  1 screen string
+  2 state string
+  3 path string
+message lgtm.link.v1.DesignComponentRecord
+  1 name string
+  2 group string
+  3 rows string repeated
+  4 columns string repeated
+  5 property string
+  6 demo_path string
+message lgtm.link.v1.DesignValueRecord
+  1 group lgtm.link.v1.DesignGroup
+  2 name string
+  3 design_value string
+  4 website_value string
+message lgtm.link.v1.RecordDesignResult
+  1 revision uint64
+message lgtm.link.v1.RequestPersonalFileRequest
+  1 path string
+message lgtm.link.v1.RequestPersonalFileResult
+  1 copy_path string
+message lgtm.link.v1.ProposeModelsRequest
+  1 role string
+  2 complexity string
+  3 harness string
+  4 model_id string
+  5 effort_id string optional
+message lgtm.link.v1.ProposeModelsResult
+message lgtm.link.v1.RunTestsRequest
+  1 scope lgtm.link.v1.TestScope
+  2 suites string repeated
+  3 commit string optional
+  4 source lgtm.link.v1.TestSource
+message lgtm.link.v1.RunTestsResult
+  1 run_id string
+  2 legs lgtm.link.v1.TestLegStatus repeated
+message lgtm.link.v1.TestLegStatus
+  1 suite_key string
+  2 os string
+  3 state string
+message lgtm.link.v1.ReadTestRunRequest
+  1 run_id string
+message lgtm.link.v1.ReadTestRunResult
+  1 text string
+enum lgtm.link.v1.ScreenKind
+  0 SCREEN_KIND_UNSPECIFIED
+  1 SCREEN_KIND_PHONE
+  2 SCREEN_KIND_DESKTOP
+enum lgtm.link.v1.FieldMatch
+  0 FIELD_MATCH_UNSPECIFIED
+  1 FIELD_MATCH_MATCHES
+  2 FIELD_MATCH_DIFFERS
+  3 FIELD_MATCH_NEW
+  4 FIELD_MATCH_UNCHECKED
+enum lgtm.link.v1.DesignGroup
+  0 DESIGN_GROUP_UNSPECIFIED
+  1 DESIGN_GROUP_PALETTE
+  2 DESIGN_GROUP_TYPE
+  3 DESIGN_GROUP_SPACE
+  4 DESIGN_GROUP_SHAPE
+  5 DESIGN_GROUP_MOTION
+  6 DESIGN_GROUP_ICONS
+message lgtm.link.v1.BeginSignIn
+  1 attempt_id string
+  2 sign_in_id string
+  3 harness string
+  4 method lgtm.link.v1.SignInMethod
+  5 login_folder string optional
+message lgtm.link.v1.CancelSignIn
+  1 attempt_id string
+message lgtm.link.v1.SignInInput
+  1 attempt_id string
+  2 sequence uint64
+  3 data bytes
+message lgtm.link.v1.SignInCode
+  1 attempt_id string
+  2 verification_url string
+  3 user_code string
+  4 expires_at google.protobuf.Timestamp
+message lgtm.link.v1.SignInOutput
+  1 attempt_id string
+  2 offset uint64
+  3 data bytes
+message lgtm.link.v1.SignInFinished
+  1 attempt_id string
+  2 outcome lgtm.link.v1.SignInOutcome
+message lgtm.link.v1.GetSignInRequest
+  1 sign_in_id string
+message lgtm.link.v1.GetSignInResponse
+  1 revision uint64
+  2 claude_token string oneof=material
+  3 codex_session bytes oneof=material
+  4 api_key string oneof=material
+  5 gemini_document bytes oneof=material
+  6 platform lgtm.link.v1.PlatformSecret oneof=material
+message lgtm.link.v1.PlatformSecret
+  1 platform string
+  2 variables lgtm.link.v1.SecretVariable repeated
+  3 credentials_file bytes optional
+message lgtm.link.v1.SecretVariable
+  1 name string
+  2 value string
+message lgtm.link.v1.PutSignInRequest
+  1 sign_in_id string
+  2 base_revision uint64
+  3 attempt_id string optional
+  4 session_document bytes oneof=document
+  5 claude_token string oneof=document
+message lgtm.link.v1.PutSignInResponse
+  1 revision uint64
+  2 stored bool
+enum lgtm.link.v1.SignInMethod
+  0 SIGN_IN_METHOD_UNSPECIFIED
+  1 SIGN_IN_METHOD_TERMINAL
+  2 SIGN_IN_METHOD_DEVICE_CODE
+  3 SIGN_IN_METHOD_EXISTING_FOLDER
+enum lgtm.link.v1.SignInOutcome
+  0 SIGN_IN_OUTCOME_UNSPECIFIED
+  1 SIGN_IN_OUTCOME_SIGNED_IN
+  2 SIGN_IN_OUTCOME_EXPIRED
+  3 SIGN_IN_OUTCOME_CANCELLED
+  4 SIGN_IN_OUTCOME_HARNESS_MISSING
+  5 SIGN_IN_OUTCOME_OTHER
+message lgtm.link.v1.ServeRequest
+  1 open lgtm.link.v1.ServeOpen oneof=up
+  2 reply lgtm.link.v1.CallReply oneof=up
+  3 bytes lgtm.link.v1.CallBytes oneof=up
+  4 end lgtm.link.v1.CallEnd oneof=up
+  5 credit lgtm.link.v1.CallCredit oneof=up
+message lgtm.link.v1.ServeOpen
+message lgtm.link.v1.ServeResponse
+  1 ready lgtm.link.v1.ServeReady oneof=down
+  2 call lgtm.link.v1.MachineCall oneof=down
+  3 bytes lgtm.link.v1.CallBytes oneof=down
+  4 end lgtm.link.v1.CallEnd oneof=down
+  5 credit lgtm.link.v1.CallCredit oneof=down
+message lgtm.link.v1.ServeReady
+message lgtm.link.v1.MachineCall
+  1 call_id string
+  2 changes bool
+  3 checkout_path string
+  10 list_folder lgtm.link.v1.ListFolder oneof=kind
+  11 search_files lgtm.link.v1.SearchFiles oneof=kind
+  12 read_file lgtm.link.v1.ReadFile oneof=kind
+  13 write_file lgtm.link.v1.WriteFile oneof=kind
+  14 git_status lgtm.link.v1.GitStatus oneof=kind
+  15 git_diff lgtm.link.v1.GitDiff oneof=kind
+  16 git_log lgtm.link.v1.GitLog oneof=kind
+  17 git_show_commit lgtm.link.v1.GitShowCommit oneof=kind
+  18 git_stage lgtm.link.v1.GitStage oneof=kind
+  19 git_discard lgtm.link.v1.GitDiscard oneof=kind
+  20 git_commit lgtm.link.v1.GitCommit oneof=kind
+  21 git_merge_ref lgtm.link.v1.GitMergeRef oneof=kind
+  22 git_conflict lgtm.link.v1.GitConflict oneof=kind
+  23 git_resolve lgtm.link.v1.GitResolve oneof=kind
+  24 git_finish_merge lgtm.link.v1.GitFinishMerge oneof=kind
+  25 generate_text lgtm.link.v1.GenerateText oneof=kind
+  26 open_terminal lgtm.link.v1.OpenTerminal oneof=kind
+  27 attach_terminal lgtm.link.v1.AttachTerminal oneof=kind
+  28 resize_terminal lgtm.link.v1.ResizeTerminal oneof=kind
+  29 close_terminal lgtm.link.v1.CloseTerminal oneof=kind
+  30 list_actions lgtm.link.v1.ListActions oneof=kind
+  31 read_action_log lgtm.link.v1.ReadActionLog oneof=kind
+  32 git_diff_stat lgtm.link.v1.GitDiffStat oneof=kind
+  33 http_exchange lgtm.link.v1.HttpExchange oneof=kind
+  34 stat_map lgtm.link.v1.StatMap oneof=kind
+  35 resolve_objects lgtm.link.v1.ResolveObjects oneof=kind
+  36 stat_file lgtm.link.v1.StatFile oneof=kind
+  37 create_entry lgtm.link.v1.CreateEntry oneof=kind
+  38 move_entry lgtm.link.v1.MoveEntry oneof=kind
+  39 delete_entry lgtm.link.v1.DeleteEntry oneof=kind
+  40 list_archive lgtm.link.v1.ListArchive oneof=kind
+  41 restore_archived lgtm.link.v1.RestoreArchived oneof=kind
+  42 read_own_settings lgtm.link.v1.ReadOwnSettings oneof=kind
+message lgtm.link.v1.CallReply
+  1 call_id string
+  2 error lgtm.link.v1.CallError oneof=result
+  10 list_folder lgtm.link.v1.ListFolderReply oneof=result
+  11 search_files lgtm.link.v1.SearchFilesReply oneof=result
+  12 read_file lgtm.link.v1.FileInfo oneof=result
+  13 write_file lgtm.link.v1.WriteFileReply oneof=result
+  14 git_status lgtm.link.v1.GitStatusReply oneof=result
+  15 git_diff lgtm.link.v1.GitDiffReply oneof=result
+  16 git_log lgtm.link.v1.GitLogReply oneof=result
+  17 git_show_commit lgtm.link.v1.GitShowCommitReply oneof=result
+  18 git_stage lgtm.link.v1.GitDone oneof=result
+  19 git_discard lgtm.link.v1.GitDone oneof=result
+  20 git_commit lgtm.link.v1.GitCommitReply oneof=result
+  21 git_merge_ref lgtm.link.v1.GitMergeReply oneof=result
+  22 git_conflict lgtm.link.v1.GitConflictReply oneof=result
+  23 git_resolve lgtm.link.v1.GitDone oneof=result
+  24 git_finish_merge lgtm.link.v1.GitCommitReply oneof=result
+  25 generate_text lgtm.link.v1.GenerateTextReply oneof=result
+  26 open_terminal lgtm.link.v1.TerminalOpened oneof=result
+  27 attach_terminal lgtm.link.v1.TerminalOpened oneof=result
+  28 resize_terminal lgtm.link.v1.GitDone oneof=result
+  29 close_terminal lgtm.link.v1.GitDone oneof=result
+  30 list_actions lgtm.link.v1.ListActionsReply oneof=result
+  31 read_action_log lgtm.link.v1.FileInfo oneof=result
+  32 git_diff_stat lgtm.link.v1.GitDiffStatReply oneof=result
+  33 http_exchange lgtm.link.v1.HttpResponseHead oneof=result
+  34 stat_map lgtm.link.v1.MapStat oneof=result
+  35 resolve_objects lgtm.link.v1.ResolvedObjects oneof=result
+  36 stat_file lgtm.link.v1.FileInfo oneof=result
+  37 create_entry lgtm.link.v1.EntryDone oneof=result
+  38 move_entry lgtm.link.v1.EntryDone oneof=result
+  39 delete_entry lgtm.link.v1.EntryDone oneof=result
+  40 list_archive lgtm.link.v1.ListArchiveReply oneof=result
+  41 restore_archived lgtm.link.v1.EntryDone oneof=result
+  42 read_own_settings lgtm.link.v1.OwnSettings oneof=result
+message lgtm.link.v1.CallError
+  1 kind lgtm.link.v1.CallErrorKind
+  2 detail string
+message lgtm.link.v1.CallBytes
+  1 call_id string
+  2 offset uint64
+  3 data bytes
+message lgtm.link.v1.CallEnd
+  1 call_id string
+  2 error lgtm.link.v1.CallError
+  3 exit_code int32 optional
+message lgtm.link.v1.CallCredit
+  1 call_id string
+  2 chunks uint32
+message lgtm.link.v1.ListFolder
+  1 path string
+message lgtm.link.v1.ListFolderReply
+  1 entries lgtm.link.v1.FolderEntry repeated
+  2 truncated bool
+message lgtm.link.v1.FolderEntry
+  1 name string
+  2 kind lgtm.link.v1.EntryKind
+  3 size uint64
+  4 mark lgtm.link.v1.GitMark
+message lgtm.link.v1.SearchFiles
+  1 query string
+  2 limit uint32
+message lgtm.link.v1.SearchFilesReply
+  1 paths string repeated
+  2 truncated bool
+message lgtm.link.v1.ReadFile
+  1 path string
+  2 offset uint64
+  3 length uint64
+  4 commit string optional
+message lgtm.link.v1.FileInfo
+  1 size uint64
+  2 media_type string
+  3 kind lgtm.link.v1.FileKind
+  4 sha256 bytes
+  5 read_only bool
+  6 modified_at google.protobuf.Timestamp
+message lgtm.link.v1.WriteFile
+  1 path string
+  2 base_sha256 bytes
+  3 size uint64
+message lgtm.link.v1.WriteFileReply
+  1 sha256 bytes
+message lgtm.link.v1.GitStatus
+  1 parent_ref string optional
+message lgtm.link.v1.GitStatusReply
+  1 branch string optional
+  2 head string
+  3 ahead uint32 optional
+  4 behind uint32 optional
+  5 changes lgtm.link.v1.GitChange repeated
+  6 truncated bool
+  7 merge lgtm.link.v1.GitMergeState optional
+message lgtm.link.v1.GitChange
+  1 path string
+  2 old_path string optional
+  3 index string
+  4 worktree string
+  5 added uint32 optional
+  6 deleted uint32 optional
+  7 binary bool
+message lgtm.link.v1.GitMergeState
+  1 from_ref string
+  2 conflicted string repeated
+message lgtm.link.v1.GitDiff
+  1 path string
+  2 side lgtm.link.v1.DiffSide
+  3 commit string optional
+  4 context uint32
+message lgtm.link.v1.GitDiffReply
+  1 size uint64
+  2 binary bool
+  3 large bool
+message lgtm.link.v1.GitLog
+  1 after string optional
+  2 limit uint32
+message lgtm.link.v1.GitLogReply
+  1 commits lgtm.link.v1.GitCommitInfo repeated
+  2 more bool
+message lgtm.link.v1.GitCommitInfo
+  1 hash string
+  2 parents string repeated
+  3 author_name string
+  4 author_time google.protobuf.Timestamp
+  5 subject string
+  6 refs string repeated
+message lgtm.link.v1.GitShowCommit
+  1 commit string
+message lgtm.link.v1.GitShowCommitReply
+  1 commit lgtm.link.v1.GitCommitInfo
+  2 body string
+  3 files lgtm.link.v1.GitChange repeated
+  4 truncated bool
+message lgtm.link.v1.GitStage
+  1 paths string repeated
+  2 all bool
+  3 unstage bool
+message lgtm.link.v1.GitDiscard
+  1 paths string repeated
+  2 all bool
+message lgtm.link.v1.GitDone
+message lgtm.link.v1.GitIdentity
+  1 name string
+  2 email string
+message lgtm.link.v1.GitCommit
+  1 message string
+  2 only_paths string repeated
+  3 identity lgtm.link.v1.GitIdentity optional
+message lgtm.link.v1.GitCommitReply
+  1 commit string
+message lgtm.link.v1.GitMergeRef
+  1 ref string
+  2 no_fast_forward bool
+  3 message string
+  4 identity lgtm.link.v1.GitIdentity optional
+  5 remove_credits bool
+message lgtm.link.v1.GitMergeReply
+  1 outcome lgtm.link.v1.GitMergeOutcome
+  2 commit string
+  3 conflicted string repeated
+message lgtm.link.v1.GitConflict
+  1 path string
+message lgtm.link.v1.GitConflictReply
+  1 parts lgtm.link.v1.ConflictPart repeated
+  2 fingerprint bytes
+  3 too_large bool
+message lgtm.link.v1.ConflictPart
+  1 agreed lgtm.link.v1.ConflictLines oneof=part
+  2 block lgtm.link.v1.ConflictBlock oneof=part
+message lgtm.link.v1.ConflictLines
+  1 lines string repeated
+message lgtm.link.v1.ConflictBlock
+  1 ours string repeated
+  2 base string repeated
+  3 theirs string repeated
+message lgtm.link.v1.GitResolve
+  1 path string
+  2 fingerprint bytes
+  3 choices lgtm.link.v1.ConflictChoice repeated
+  4 mark_only bool
+message lgtm.link.v1.GitFinishMerge
+  1 abort bool
+message lgtm.link.v1.CreateEntry
+  1 path string
+  2 kind lgtm.link.v1.EntryKind
+message lgtm.link.v1.MoveEntry
+  1 from_path string
+  2 to_path string
+message lgtm.link.v1.DeleteEntry
+  1 path string
+  2 expected_entries uint32
+message lgtm.link.v1.EntryDone
+message lgtm.link.v1.GenerateText
+  1 harness string
+  2 model_id string
+  3 effort_id string optional
+  4 prompt string
+  5 sign_in_id string optional
+message lgtm.link.v1.GenerateTextReply
+  1 text string
+message lgtm.link.v1.OpenTerminal
+  1 terminal_id string
+  2 cwd string
+  3 cols uint32
+  4 rows uint32
+message lgtm.link.v1.AttachTerminal
+  1 terminal_id string
+  2 offset uint64
+message lgtm.link.v1.TerminalOpened
+  1 oldest_offset uint64
+  2 next_offset uint64
+message lgtm.link.v1.ResizeTerminal
+  1 terminal_id string
+  2 cols uint32
+  3 rows uint32
+message lgtm.link.v1.CloseTerminal
+  1 terminal_id string
+message lgtm.link.v1.ListActions
+message lgtm.link.v1.ListActionsReply
+  1 actions lgtm.link.v1.ActionFile repeated
+message lgtm.link.v1.ActionFile
+  1 path string
+  2 name string
+  3 trigger_lines string repeated
+  4 jobs lgtm.link.v1.ActionJob repeated
+  5 unsupported string repeated
+message lgtm.link.v1.ActionJob
+  1 id string
+  2 name string
+  3 needs string repeated
+  4 steps lgtm.link.v1.ActionStep repeated
+message lgtm.link.v1.ActionStep
+  1 name string
+  2 run string optional
+  3 uses string optional
+  4 supported bool
+message lgtm.link.v1.ReadActionLog
+  1 run_id string
+  2 job uint32
+  3 step uint32
+  4 offset uint64
+  5 length uint64
+message lgtm.link.v1.GitDiffStat
+  1 base_ref string
+  2 head_ref string
+message lgtm.link.v1.GitDiffStatReply
+  1 files uint32
+  2 added uint64
+  3 deleted uint64
+message lgtm.link.v1.HttpExchange
+  1 preview_id string
+  2 method string
+  3 target string
+  4 headers lgtm.link.v1.HttpHeader repeated
+message lgtm.link.v1.HttpResponseHead
+  1 status uint32
+  2 headers lgtm.link.v1.HttpHeader repeated
+message lgtm.link.v1.HttpHeader
+  1 name string
+  2 value string
+message lgtm.link.v1.StatMap
+message lgtm.link.v1.MapStat
+  1 exists bool
+  2 size uint64
+  3 modified_at google.protobuf.Timestamp
+  4 counts lgtm.link.v1.MapCounts optional
+message lgtm.link.v1.MapCounts
+  1 generated_at google.protobuf.Timestamp
+  2 files uint32 optional
+  3 lines uint32 optional
+  4 parts uint32 optional
+  5 links uint32 optional
+message lgtm.link.v1.ResolveObjects
+  1 commit string
+  2 paths string repeated
+message lgtm.link.v1.ResolvedObjects
+  1 objects string repeated
+message lgtm.link.v1.StatFile
+  1 path string
+message lgtm.link.v1.ListArchive
+message lgtm.link.v1.ListArchiveReply
+  1 files lgtm.link.v1.ArchivedFile repeated
+message lgtm.link.v1.ArchivedFile
+  1 path string
+  2 size uint64
+  3 changed_at google.protobuf.Timestamp
+message lgtm.link.v1.RestoreArchived
+  1 path string
+message lgtm.link.v1.ReadOwnSettings
+  1 harness string
+message lgtm.link.v1.OwnSettings
+  1 found bool
+  2 document bytes
+  3 source string
+enum lgtm.link.v1.CallErrorKind
+  0 CALL_ERROR_KIND_UNSPECIFIED
+  1 CALL_ERROR_KIND_NOT_FOUND
+  2 CALL_ERROR_KIND_OUTSIDE
+  3 CALL_ERROR_KIND_READ_ONLY
+  4 CALL_ERROR_KIND_CHANGED
+  5 CALL_ERROR_KIND_TOO_LARGE
+  6 CALL_ERROR_KIND_DIRTY
+  7 CALL_ERROR_KIND_NO_MERGE
+  8 CALL_ERROR_KIND_GIT_FAILED
+  9 CALL_ERROR_KIND_UNSUPPORTED
+  10 CALL_ERROR_KIND_BUSY
+  11 CALL_ERROR_KIND_OTHER
+  12 CALL_ERROR_KIND_EXISTS
+  13 CALL_ERROR_KIND_FOLDER_CHANGED
+enum lgtm.link.v1.EntryKind
+  0 ENTRY_KIND_UNSPECIFIED
+  1 ENTRY_KIND_FILE
+  2 ENTRY_KIND_FOLDER
+  3 ENTRY_KIND_LINK
+  4 ENTRY_KIND_OTHER
+enum lgtm.link.v1.GitMark
+  0 GIT_MARK_UNSPECIFIED
+  1 GIT_MARK_CLEAN
+  2 GIT_MARK_MODIFIED
+  3 GIT_MARK_ADDED
+  4 GIT_MARK_DELETED
+  5 GIT_MARK_RENAMED
+  6 GIT_MARK_UNTRACKED
+  7 GIT_MARK_IGNORED
+  8 GIT_MARK_CONFLICTED
+enum lgtm.link.v1.FileKind
+  0 FILE_KIND_UNSPECIFIED
+  1 FILE_KIND_TEXT
+  2 FILE_KIND_IMAGE
+  3 FILE_KIND_BINARY
+enum lgtm.link.v1.DiffSide
+  0 DIFF_SIDE_UNSPECIFIED
+  1 DIFF_SIDE_STAGED
+  2 DIFF_SIDE_UNSTAGED
+  3 DIFF_SIDE_COMMIT
+enum lgtm.link.v1.GitMergeOutcome
+  0 GIT_MERGE_OUTCOME_UNSPECIFIED
+  1 GIT_MERGE_OUTCOME_MERGED
+  2 GIT_MERGE_OUTCOME_UP_TO_DATE
+  3 GIT_MERGE_OUTCOME_CONFLICTS
+enum lgtm.link.v1.ConflictChoice
+  0 CONFLICT_CHOICE_UNSPECIFIED
+  1 CONFLICT_CHOICE_OURS
+  2 CONFLICT_CHOICE_THEIRS
+  3 CONFLICT_CHOICE_BOTH
+message lgtm.link.v1.RunAction
+  1 run_id string
+  2 checkout_path string
+  3 commit string
+  4 file string
+  5 branch string
+message lgtm.link.v1.CancelActionRun
+  1 run_id string
+message lgtm.link.v1.ActionRunStarted
+  1 run_id string
+  2 jobs lgtm.link.v1.ActionJobPlan repeated
+message lgtm.link.v1.ActionJobPlan
+  1 id string
+  2 name string
+  3 steps string repeated
+message lgtm.link.v1.ActionStepChanged
+  1 run_id string
+  2 job uint32
+  3 step uint32
+  4 state lgtm.link.v1.RunState
+  5 exit_code int32 optional
+message lgtm.link.v1.ActionRunEnded
+  1 run_id string
+  2 outcome lgtm.link.v1.RunState
+  3 reason string
+  4 tests lgtm.link.v1.TestCounts optional
+message lgtm.link.v1.TestCounts
+  1 passed uint32
+  2 failed uint32
+  3 skipped uint32
+  4 failures lgtm.link.v1.TestFailure repeated
+message lgtm.link.v1.TestFailure
+  1 name string
+  2 file string
+  3 message string
+enum lgtm.link.v1.RunState
+  0 RUN_STATE_UNSPECIFIED
+  1 RUN_STATE_QUEUED
+  2 RUN_STATE_RUNNING
+  3 RUN_STATE_PASSED
+  4 RUN_STATE_FAILED
+  5 RUN_STATE_CANCELLED
+  6 RUN_STATE_ERRORED
+  7 RUN_STATE_SKIPPED
+message lgtm.link.v1.RunPreview
+  1 preview_id string
+  2 checkout_path string
+  3 command string
+  4 port uint32
+message lgtm.link.v1.StopPreviewCommand
+  1 preview_id string
+message lgtm.link.v1.PreviewObserved
+  1 preview_id string
+  2 state lgtm.link.v1.PreviewRunState
+  3 error string
+enum lgtm.link.v1.PreviewRunState
+  0 PREVIEW_RUN_STATE_UNSPECIFIED
+  1 PREVIEW_RUN_STATE_STARTING
+  2 PREVIEW_RUN_STATE_RUNNING
+  3 PREVIEW_RUN_STATE_STOPPED
+  4 PREVIEW_RUN_STATE_FAILED
+message lgtm.link.v1.FileLabels
+  1 folder_id string
+  2 revision uint64
+  3 paths lgtm.link.v1.LabeledPath repeated
+message lgtm.link.v1.LabeledPath
+  1 path string
+  2 label lgtm.link.v1.FileLabel
+enum lgtm.link.v1.FileLabel
+  0 FILE_LABEL_UNSPECIFIED
+  1 FILE_LABEL_PERSONAL
+  2 FILE_LABEL_SCRATCH
+message lgtm.link.v1.TestTool
+  1 name string
+  2 version string optional
+message lgtm.link.v1.TestToolsFound
+  1 tools lgtm.link.v1.TestTool repeated
+  2 memory_cap bool
+message lgtm.link.v1.AgentStartRef
+  1 agent_id string
+  2 start_id string
+message lgtm.link.v1.TestSourceHeader
+  1 agent lgtm.link.v1.AgentStartRef oneof=owner
+  2 run_id string oneof=owner
+  3 tree_id string
+  4 size_bytes uint64
+  5 sha256 bytes
+message lgtm.link.v1.PutTestSourceRequest
+  1 header lgtm.link.v1.TestSourceHeader oneof=part
+  2 data bytes oneof=part
+message lgtm.link.v1.HasTestSourceRequest
+  1 header lgtm.link.v1.TestSourceHeader
+message lgtm.link.v1.HasTestSourceResponse
+  1 held bool
+message lgtm.link.v1.PutTestSourceResponse
+  1 stored bool
+message lgtm.link.v1.GetTestSourceRequest
+  1 job_id string
+  2 tree_id string
+message lgtm.link.v1.GetTestSourceResponse
+  1 header lgtm.link.v1.TestSourceHeader oneof=part
+  2 data bytes oneof=part
+message lgtm.link.v1.TestSource
+  1 tree_id string
+  2 commit string optional
+  3 with_changes bool
+  4 changed_paths_known bool
+  5 changed_paths string repeated
+  6 definition string optional
+  7 markers string repeated
+message lgtm.link.v1.ListTests
+  1 run_id string
+  2 job_id string
+  3 suite_key string
+  4 os string
+  5 tree_id string
+  6 source_bytes uint64
+  7 source_sha256 bytes
+  8 definition string
+  9 scope lgtm.link.v1.TestScope
+  10 changed_paths_known bool
+  11 changed_paths string repeated
+message lgtm.link.v1.RunTestPart
+  1 run_id string
+  2 job_id string
+  3 list_job_id string optional
+  4 suite_key string
+  5 os string
+  6 tree_id string
+  7 source_bytes uint64
+  8 source_sha256 bytes
+  9 definition string
+  10 page uint32
+  11 pages uint32
+  12 items string repeated
+  13 test_budget_milliseconds uint32
+  14 exceptions lgtm.link.v1.TestBudgetException repeated
+  15 solo_rerun bool
+message lgtm.link.v1.TestBudgetException
+  1 item string
+  2 budget_milliseconds uint32
+message lgtm.link.v1.StopTestJob
+  1 job_id string
+message lgtm.link.v1.PackTestSource
+  1 run_id string
+  2 resolved_path string
+  3 first_commit string optional
+  4 branch string
+message lgtm.link.v1.TestsListed
+  1 job_id string
+  2 page uint32
+  3 pages uint32
+  4 item_count uint32
+  5 items string repeated
+  6 prepare_milliseconds uint32
+  7 fault lgtm.link.v1.TestJobFault optional
+message lgtm.link.v1.TestResults
+  1 job_id string
+  2 results lgtm.link.v1.TestItemResult repeated
+message lgtm.link.v1.TestItemResult
+  1 item string
+  2 outcome lgtm.link.v1.TestItemOutcome
+  3 duration_milliseconds uint32
+  4 output string optional
+message lgtm.link.v1.TestPartEnded
+  1 job_id string
+  2 fault lgtm.link.v1.TestJobFault
+  3 prepare_milliseconds uint32
+  4 wall_milliseconds uint64
+  5 result_count uint32
+  6 output string optional
+message lgtm.link.v1.TestSourcePacked
+  1 run_id string
+  2 source lgtm.link.v1.TestSource oneof=result
+  3 fault lgtm.link.v1.TestJobFault oneof=result
+  4 size_bytes uint64
+  5 sha256 bytes
+enum lgtm.link.v1.TestScope
+  0 TEST_SCOPE_UNSPECIFIED
+  1 TEST_SCOPE_CHANGED
+  2 TEST_SCOPE_ALL
+enum lgtm.link.v1.TestItemOutcome
+  0 TEST_ITEM_OUTCOME_UNSPECIFIED
+  1 TEST_ITEM_OUTCOME_PASSED
+  2 TEST_ITEM_OUTCOME_FAILED
+  3 TEST_ITEM_OUTCOME_SKIPPED
+  4 TEST_ITEM_OUTCOME_STOPPED_AT_LIMIT
+  5 TEST_ITEM_OUTCOME_MISSING
+  6 TEST_ITEM_OUTCOME_FAILS_BESIDE_OTHERS
+  7 TEST_ITEM_OUTCOME_MEMORY_CAP
+enum lgtm.link.v1.TestJobFault
+  0 TEST_JOB_FAULT_UNSPECIFIED
+  1 TEST_JOB_FAULT_PREPARE_FAILED
+  2 TEST_JOB_FAULT_SOURCE_UNAVAILABLE
+  3 TEST_JOB_FAULT_TOOL_MISSING
+  4 TEST_JOB_FAULT_DEFINITION_INVALID
+  5 TEST_JOB_FAULT_STOPPED
+  6 TEST_JOB_FAULT_INTERRUPTED
+  7 TEST_JOB_FAULT_OTHER

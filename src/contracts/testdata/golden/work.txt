@@ -120,6 +120,7 @@ message lgtm.v1.Task
   32 holder_vendor string
   33 series_id string optional
   34 round uint32 optional
+  35 test_run_id string optional
 message lgtm.v1.TaskEvent
   1 at google.protobuf.Timestamp
   2 kind lgtm.v1.TaskEventKind

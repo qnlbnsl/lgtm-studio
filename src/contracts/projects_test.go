@@ -21,13 +21,14 @@ func TestProjectsMatchItsDescription(t *testing.T) {
 	if err != nil {
 		t.Fatal("the repository service has no generated projects.proto descriptor")
 	}
-	if file.Package() != "lgtm.v1" || file.Messages().Len() != 40 || file.Services().Len() != 1 {
-		t.Errorf("projects.proto has package %s, %d messages and %d services, want lgtm.v1, forty messages and one service",
+	if file.Package() != "lgtm.v1" || file.Messages().Len() != 48 || file.Services().Len() != 1 {
+		t.Errorf("projects.proto has package %s, %d messages and %d services, want lgtm.v1, forty-eight messages and one service",
 			file.Package(), file.Messages().Len(), file.Services().Len())
 	}
 	// Issue 1885 added UpdateRepository, the owner's correction of a repository's main branch.
-	if service := file.Services().ByName("ProjectService"); service == nil || service.Methods().Len() != 15 {
-		t.Error("ProjectService must declare exactly fifteen methods, of which stage 1 added nine")
+	// Stage 2 added RestoreProject, DeleteProject and SetProjectSettings, and eight messages.
+	if service := file.Services().ByName("ProjectService"); service == nil || service.Methods().Len() != 18 {
+		t.Error("ProjectService must declare exactly eighteen methods, of which stage 1 added nine and stage 2 three")
 	}
 }
 

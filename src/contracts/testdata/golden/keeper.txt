@@ -44,6 +44,8 @@ message lgtm.keeper.v1.AgentCommand
   5 stop_agent lgtm.link.v1.StopAgent oneof=command
   6 answer_request lgtm.link.v1.AnswerRequest oneof=command
   7 set_level lgtm.link.v1.SetLevel oneof=command
+  8 set_choices lgtm.link.v1.SetChoices oneof=command
+  9 compact lgtm.link.v1.Compact oneof=command
 message lgtm.keeper.v1.CommandDone
   1 command_id string
   2 outcome lgtm.link.v1.CommandOutcome
@@ -56,6 +58,7 @@ message lgtm.keeper.v1.Report
   6 request_asked lgtm.link.v1.RequestAsked oneof=report
   7 request_closed lgtm.link.v1.RequestClosed oneof=report
   8 account_usage_observed lgtm.link.v1.AccountUsageObserved oneof=report
+  10 context_observed lgtm.link.v1.ContextObserved oneof=report
   9 secret_frames uint64
 message lgtm.keeper.v1.ReportsTaken
   1 through_sequence uint64

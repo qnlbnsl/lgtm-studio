@@ -1,0 +1,408 @@
+// The mockups and the design file of a project or a repository. Stage 2, part 9, sprint H.
+syntax = "proto3";
+
+package lgtm.v1;
+
+import "google/protobuf/timestamp.proto";
+import "lgtm/v1/common.proto";
+import "lgtm/v1/map.proto";
+
+option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1;lgtmv1";
+
+// MockupService shows the mockups that a lead recorded and the design file of a repository, and
+// carries the owner's approvals and feedback. Every call requires a website session. Each call
+// that changes something requires Lgtm-Request-Key under the rules of AgentService. The watches
+// and the frames only read. A frame's page is untrusted content, served as the page of a codebase
+// map is. GetServer lists lgtm.v1.MockupService when the server has it.
+service MockupService {
+  // WatchMockups sends the mockups of a project or a repository, then each change.
+  rpc WatchMockups(WatchMockupsRequest) returns (stream WatchMockupsResponse);
+  // OpenMockFrame returns a short-lived address of the page of a screen or a component.
+  rpc OpenMockFrame(OpenMockFrameRequest) returns (OpenMockFrameResponse);
+  // ReleaseMockFrame ends the address of a frame.
+  rpc ReleaseMockFrame(ReleaseMockFrameRequest) returns (ReleaseMockFrameResponse);
+  // ApproveScreen approves one screen.
+  rpc ApproveScreen(ApproveScreenRequest) returns (ApproveScreenResponse);
+  // ApproveDesign approves the whole design of a project.
+  rpc ApproveDesign(ApproveDesignRequest) returns (ApproveDesignResponse);
+  // SendMockFeedback sends the owner's feedback on a screen or the whole design to the lead.
+  rpc SendMockFeedback(SendMockFeedbackRequest) returns (SendMockFeedbackResponse);
+  // MarkMockChangesSeen marks changes of screens as seen.
+  rpc MarkMockChangesSeen(MarkMockChangesSeenRequest) returns (MarkMockChangesSeenResponse);
+  // WatchDesignFile sends the design file of a repository, then each change.
+  rpc WatchDesignFile(WatchDesignFileRequest) returns (stream WatchDesignFileResponse);
+  // CreateDesignFile creates an empty design file in a repository.
+  rpc CreateDesignFile(CreateDesignFileRequest) returns (CreateDesignFileResponse);
+  // OpenDesignEditor returns a short-lived address of the editor of the design file.
+  rpc OpenDesignEditor(OpenDesignEditorRequest) returns (OpenDesignEditorResponse);
+}
+
+// WatchMockupsRequest names a project or a repository.
+message WatchMockupsRequest {
+  // The project. Empty when the repository is named.
+  string project_id = 1;
+  // The repository. Empty when the project is named.
+  string repository_id = 2;
+}
+
+// WatchMockupsResponse carries the mockups or a change to them.
+message WatchMockupsResponse {
+  // The snapshot or the change. Exactly one is present.
+  oneof change {
+    // The first message holds the one record of the mockups.
+    MockupStateList all = 1;
+    // The mockups after a change.
+    MockupState saved = 2;
+    // The shared removal field. The record is never removed.
+    string removed_id = 3;
+  }
+  // The position of this response in the server's change feed.
+  FeedPosition position = 4;
+}
+
+// MockupStateList holds the mockups in one snapshot.
+message MockupStateList {
+  // The one record of the mockups.
+  repeated MockupState states = 1;
+}
+
+// MockupState is the recorded mockups of a project or a repository.
+message MockupState {
+  // The revision of the mockups.
+  uint32 revision = 1;
+  // The commit that holds them.
+  string commit = 2;
+  // When the owner approved the design. Absent before.
+  optional google.protobuf.Timestamp approved_at = 3;
+  // The screens.
+  repeated MockScreen screens = 4;
+  // The changes of screens.
+  repeated MockChange changes = 5;
+  // The components.
+  repeated MockComponent components = 6;
+  // The fields of the records that the screens show.
+  repeated MockField fields = 7;
+  // The lead's note.
+  string note = 8;
+  // The projects that use each screen.
+  repeated ScreenUse uses = 9;
+}
+
+// MockScreen is one screen of the mockups.
+message MockScreen {
+  // The screen's identifier.
+  string id = 1;
+  // The screen's name.
+  string name = 2;
+  // Whether the screen is for a phone or a desktop.
+  ScreenKind kind = 3;
+  // Whether the owner approved it.
+  MockStatus status = 4;
+  // The screen's revision.
+  uint32 rev = 5;
+  // When the screen last changed.
+  google.protobuf.Timestamp updated_at = 6;
+  // A note about the screen.
+  string note = 7;
+  // The names of its states.
+  repeated string states = 8;
+  // The owner's comments.
+  repeated MockComment comments = 9;
+}
+
+// ScreenKind is the kind of device of a screen.
+enum ScreenKind {
+  SCREEN_KIND_UNSPECIFIED = 0;
+  // A screen of a phone.
+  SCREEN_KIND_PHONE = 1;
+  // A screen of a desktop.
+  SCREEN_KIND_DESKTOP = 2;
+}
+
+// MockStatus is whether the owner approved a screen.
+enum MockStatus {
+  MOCK_STATUS_UNSPECIFIED = 0;
+  // The screen is a draft.
+  MOCK_STATUS_DRAFT = 1;
+  // The screen changed after an approval.
+  MOCK_STATUS_CHANGED = 2;
+  // The owner approved the screen.
+  MOCK_STATUS_APPROVED = 3;
+}
+
+// MockComment is one comment of the owner on a screen.
+message MockComment {
+  // The comment.
+  string text = 1;
+  // When the owner wrote it.
+  google.protobuf.Timestamp at = 2;
+}
+
+// MockChange is one change of a screen.
+message MockChange {
+  // The identifier of the change.
+  string id = 1;
+  // The screen.
+  string screen_id = 2;
+  // The revision before the change.
+  uint32 from_rev = 3;
+  // The revision after the change.
+  uint32 to_rev = 4;
+  // When the change was recorded.
+  google.protobuf.Timestamp at = 5;
+  // The agent that recorded it.
+  string agent_id = 6;
+  // True when the owner saw it.
+  bool seen = 7;
+}
+
+// MockComponent is one component of the mockups.
+message MockComponent {
+  // The component's identifier.
+  string id = 1;
+  // The component's name.
+  string name = 2;
+  // True when the website uses the real component.
+  bool real = 3;
+  // The screens that show it.
+  repeated string screen_ids = 4;
+  // A note about the component.
+  string note = 5;
+  // True when it has a demonstration page.
+  bool has_demo = 6;
+}
+
+// MockField is one field of a record that the screens show.
+message MockField {
+  // The record that holds the field.
+  string entity = 1;
+  // The field's name.
+  string name = 2;
+  // A sample value of the field.
+  string sample = 3;
+  // How the field matches the contract.
+  FieldMatch match = 4;
+  // A note about the field.
+  string note = 5;
+  // The screens that show the field.
+  repeated string screen_ids = 6;
+}
+
+// FieldMatch is how a field of the mockups matches the contract.
+enum FieldMatch {
+  FIELD_MATCH_UNSPECIFIED = 0;
+  // The contract has the field as the mockups show it.
+  FIELD_MATCH_MATCHES = 1;
+  // The contract has the field in another form.
+  FIELD_MATCH_DIFFERS = 2;
+  // The contract does not have the field.
+  FIELD_MATCH_NEW = 3;
+  // Nobody checked the field.
+  FIELD_MATCH_UNCHECKED = 4;
+}
+
+// ScreenUse lists the projects that use a screen.
+message ScreenUse {
+  // The screen.
+  string screen_id = 1;
+  // The projects.
+  repeated string project_ids = 2;
+}
+
+// OpenMockFrameRequest names the page of a screen or a component.
+message OpenMockFrameRequest {
+  // The project. Empty when the repository is named.
+  string project_id = 1;
+  // The repository. Empty when the project is named.
+  string repository_id = 2;
+  // The screen. Empty when the component is named.
+  string screen_id = 3;
+  // The component. Empty when the screen is named.
+  string component_id = 4;
+  // The state of the screen. Absent for its first state.
+  optional string state = 5;
+  // The revision of the screen. Absent for the latest.
+  optional uint32 rev = 6;
+}
+
+// OpenMockFrameResponse holds the address of the frame.
+message OpenMockFrameResponse {
+  // The frame.
+  MapFrame frame = 1;
+}
+
+// ReleaseMockFrameRequest names a frame to end.
+message ReleaseMockFrameRequest {
+  // The identifier of the frame.
+  string id = 1;
+}
+
+// ReleaseMockFrameResponse is the empty receipt of a release.
+message ReleaseMockFrameResponse {}
+
+// ApproveScreenRequest names a screen to approve.
+message ApproveScreenRequest {
+  // The project.
+  string project_id = 1;
+  // The screen.
+  string screen_id = 2;
+}
+
+// ApproveScreenResponse is the empty receipt of an approval.
+message ApproveScreenResponse {}
+
+// ApproveDesignRequest names a project whose design the owner approves.
+message ApproveDesignRequest {
+  // The project.
+  string project_id = 1;
+}
+
+// ApproveDesignResponse is the empty receipt of an approval.
+message ApproveDesignResponse {}
+
+// SendMockFeedbackRequest carries the owner's feedback.
+message SendMockFeedbackRequest {
+  // The project.
+  string project_id = 1;
+  // The screen. Absent for the whole design.
+  optional string screen_id = 2;
+  // The feedback, 1 to 4,096 bytes.
+  string text = 3;
+}
+
+// SendMockFeedbackResponse is the empty receipt of feedback.
+message SendMockFeedbackResponse {}
+
+// MarkMockChangesSeenRequest names changes that the owner saw.
+message MarkMockChangesSeenRequest {
+  // The project.
+  string project_id = 1;
+  // The changes.
+  repeated string change_ids = 2;
+}
+
+// MarkMockChangesSeenResponse is the empty receipt of the marks.
+message MarkMockChangesSeenResponse {}
+
+// WatchDesignFileRequest names a repository.
+message WatchDesignFileRequest {
+  // The repository.
+  string repository_id = 1;
+}
+
+// WatchDesignFileResponse carries the design file or a change to it.
+message WatchDesignFileResponse {
+  // The snapshot or the change. Exactly one is present.
+  oneof change {
+    // The first message holds the one record of the design file.
+    DesignFileList all = 1;
+    // The design file after a change.
+    DesignFile saved = 2;
+    // The shared removal field. The record is never removed.
+    string removed_id = 3;
+  }
+  // The position of this response in the server's change feed.
+  FeedPosition position = 4;
+}
+
+// DesignFileList holds the design file in one snapshot.
+message DesignFileList {
+  // The one record of the design file.
+  repeated DesignFile files = 1;
+}
+
+// DesignFile is the recorded design file of a repository.
+message DesignFile {
+  // True when the repository has a design file.
+  bool exists = 1;
+  // The path of the OpenPencil file.
+  string path = 2;
+  // When the file last changed. Absent without a file.
+  optional google.protobuf.Timestamp modified_at = 3;
+  // The commit that holds the record.
+  string commit = 4;
+  // The flows of the design.
+  repeated DesignFlow flows = 5;
+  // The components of the design.
+  repeated DesignComponent components = 6;
+  // The values of the design and of the website.
+  repeated DesignValue values = 7;
+}
+
+// DesignFlow is one state of a screen in the design file.
+message DesignFlow {
+  // The screen's name.
+  string screen = 1;
+  // The state's name.
+  string state = 2;
+  // The path of the state's picture.
+  string path = 3;
+}
+
+// DesignComponent is one component of the design file.
+message DesignComponent {
+  // The component's name.
+  string name = 1;
+  // The group of the component.
+  string group = 2;
+  // The rows of its table of variants.
+  repeated string rows = 3;
+  // The columns of its table of variants.
+  repeated string columns = 4;
+  // The property that the table varies.
+  string property = 5;
+  // The path of the component's demonstration page.
+  string demo_path = 6;
+}
+
+// DesignValue is one value of the design file beside the website's value.
+message DesignValue {
+  // The group of the value.
+  DesignGroup group = 1;
+  // The value's name.
+  string name = 2;
+  // The value in the design file.
+  string design_value = 3;
+  // The value on the website.
+  string website_value = 4;
+}
+
+// DesignGroup is the group of a value of the design file.
+enum DesignGroup {
+  DESIGN_GROUP_UNSPECIFIED = 0;
+  // Colours and their roles.
+  DESIGN_GROUP_PALETTE = 1;
+  // Fonts and sizes of type.
+  DESIGN_GROUP_TYPE = 2;
+  // The sizes of spacing.
+  DESIGN_GROUP_SPACE = 3;
+  // Corners, borders and shadows.
+  DESIGN_GROUP_SHAPE = 4;
+  // Animation and its timing.
+  DESIGN_GROUP_MOTION = 5;
+  // The icons and their sizes.
+  DESIGN_GROUP_ICONS = 6;
+}
+
+// CreateDesignFileRequest names a repository.
+message CreateDesignFileRequest {
+  // The repository.
+  string repository_id = 1;
+}
+
+// CreateDesignFileResponse is the empty receipt of a new design file.
+message CreateDesignFileResponse {}
+
+// OpenDesignEditorRequest names a project or a repository.
+message OpenDesignEditorRequest {
+  // The project. Empty when the repository is named.
+  string project_id = 1;
+  // The repository. Empty when the project is named.
+  string repository_id = 2;
+}
+
+// OpenDesignEditorResponse holds the address of the editor.
+message OpenDesignEditorResponse {
+  // The frame of the editor.
+  MapFrame frame = 1;
+}

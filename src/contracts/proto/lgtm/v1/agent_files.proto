@@ -1,0 +1,520 @@
+// The files that each agent starts with: the guardrail text, the harness documents, the skills,
+// the secrets of tool servers, the texts of the roles, and the repository file. Stage 2, part 10.
+syntax = "proto3";
+
+package lgtm.v1;
+
+import "google/protobuf/timestamp.proto";
+import "lgtm/v1/agents.proto";
+import "lgtm/v1/common.proto";
+
+option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1;lgtmv1";
+
+// AgentFilesService reads and changes the levels of agent files: the global level, the level of
+// each repository and the level of each project. Every call requires a website session. Each call
+// that changes something requires Lgtm-Request-Key under the rules of AgentService. GetServer lists
+// lgtm.v1.AgentFilesService when the server has it.
+//
+// A call that names both a project and a repository gets `invalid_argument`, and one that names
+// neither means the global level. A text, a document, a skill or a role text outside its bounds
+// gets `invalid_argument`. A document with a reserved key gets `invalid_argument` with the key's
+// path in the message. An unknown project or agent gets `not_found`. A save from an older revision
+// gets `aborted`. A save that would make a composition too large gets `failed_precondition`.
+service AgentFilesService {
+  // WatchLevel sends a whole level, then each committed change. It only reads.
+  rpc WatchLevel(WatchLevelRequest) returns (stream WatchLevelResponse);
+  // SaveText saves the guardrail text of a level.
+  rpc SaveText(SaveTextRequest) returns (SaveTextResponse);
+  // SaveDocument saves the document of one harness of a level. "Import" of the owner's own
+  // settings is a SaveDocument too.
+  rpc SaveDocument(SaveDocumentRequest) returns (SaveDocumentResponse);
+  // SaveSkill saves a skill of a level with its files. Its read limit is 512 KiB.
+  rpc SaveSkill(SaveSkillRequest) returns (SaveSkillResponse);
+  // RemoveSkill removes a skill of a level.
+  rpc RemoveSkill(RemoveSkillRequest) returns (RemoveSkillResponse);
+  // WatchToolSecrets sends the names of the secrets of tool servers, never their values, then each
+  // change. It only reads.
+  rpc WatchToolSecrets(WatchToolSecretsRequest) returns (stream WatchToolSecretsResponse);
+  // SetToolSecret stores a secret of tool servers in OpenBao.
+  rpc SetToolSecret(SetToolSecretRequest) returns (SetToolSecretResponse);
+  // RemoveToolSecret removes a secret. A secret that a document names gets `failed_precondition`.
+  rpc RemoveToolSecret(RemoveToolSecretRequest) returns (RemoveToolSecretResponse);
+  // WatchRoleTexts sends the text of every role, then each change. It only reads.
+  rpc WatchRoleTexts(WatchRoleTextsRequest) returns (stream WatchRoleTextsResponse);
+  // SaveRoleText saves the text of a role, or restores the shipped text.
+  rpc SaveRoleText(SaveRoleTextRequest) returns (SaveRoleTextResponse);
+  // GetAgentSetup shows what the current start of an agent received. A secret shows as its
+  // reference, never its value. An agent that has not started gets `failed_precondition`. It only
+  // reads.
+  rpc GetAgentSetup(GetAgentSetupRequest) returns (GetAgentSetupResponse);
+  // ListLevelHistory lists the revisions of a level, newest first. It only reads.
+  rpc ListLevelHistory(ListLevelHistoryRequest) returns (ListLevelHistoryResponse);
+  // GetLevelRevision reads a level as it was at a revision. A revision outside the history gets
+  // `not_found`. The website computes the differences. It only reads.
+  rpc GetLevelRevision(GetLevelRevisionRequest) returns (GetLevelRevisionResponse);
+  // RestoreLevelRevision saves an older revision of a level as its next revision.
+  rpc RestoreLevelRevision(RestoreLevelRevisionRequest) returns (RestoreLevelRevisionResponse);
+  // RestartChangedAgents marks every agent whose setup changed since its start to start again.
+  rpc RestartChangedAgents(RestartChangedAgentsRequest) returns (RestartChangedAgentsResponse);
+  // ListRepositoryFileApprovals lists the repository files of a repository that wait, that the
+  // owner approved, and that the owner refused. It only reads.
+  rpc ListRepositoryFileApprovals(ListRepositoryFileApprovalsRequest) returns (ListRepositoryFileApprovalsResponse);
+  // ApproveRepositoryFile approves the content of a repository file of a repository by its
+  // SHA-256.
+  rpc ApproveRepositoryFile(ApproveRepositoryFileRequest) returns (ApproveRepositoryFileResponse);
+  // RefuseRepositoryFile refuses the content of a repository file, or withdraws an approval.
+  rpc RefuseRepositoryFile(RefuseRepositoryFileRequest) returns (RefuseRepositoryFileResponse);
+}
+
+// WatchLevelRequest names a level.
+message WatchLevelRequest {
+  // The project of a project's level. Absent otherwise.
+  optional string project_id = 1;
+  // The repository of a repository's level. Absent otherwise.
+  optional string repository_id = 2;
+}
+
+// WatchLevelResponse carries a whole level or a change to it.
+message WatchLevelResponse {
+  // The snapshot or the change. Exactly one is present.
+  oneof change {
+    // The first message holds the one record of the level.
+    LevelList all = 1;
+    // The level after a change.
+    Level saved = 2;
+    // The shared removal field. A level is never removed.
+    string removed_id = 3;
+  }
+  // The position of this response in the server's change feed.
+  FeedPosition position = 4;
+}
+
+// LevelList holds a level in one snapshot.
+message LevelList {
+  // The one record of the level.
+  repeated Level levels = 1;
+}
+
+// Level is one level of agent files.
+message Level {
+  // The project of a project's level. Absent otherwise.
+  optional string project_id = 1;
+  // The revision of the level, which grows with each change.
+  uint64 revision = 2;
+  // The guardrail text.
+  string text = 3;
+  // Whether the text adds to the level above or replaces it.
+  LevelMode text_mode = 4;
+  // The document of each harness.
+  repeated HarnessDocument documents = 5;
+  // The skills.
+  repeated Skill skills = 6;
+  // When the level last changed.
+  google.protobuf.Timestamp changed_at = 7;
+  // The repository of a repository's level. Absent otherwise.
+  optional string repository_id = 8;
+  // LGTM Studio's own keys of each harness, read-only.
+  repeated HarnessDocument fixed = 9;
+  // The number of agents whose setup changed since their start, which RestartChangedAgents
+  // starts again.
+  uint32 changed_agents = 10;
+}
+
+// LevelMode is whether a part of a level adds to the level above or replaces it.
+enum LevelMode {
+  // The global level uses the unspecified mode.
+  LEVEL_MODE_UNSPECIFIED = 0;
+  // The part adds to the level above.
+  LEVEL_MODE_ADD = 1;
+  // The part replaces the level above.
+  LEVEL_MODE_REPLACE = 2;
+}
+
+// HarnessDocument is the settings document of one harness.
+message HarnessDocument {
+  // The harness slug.
+  string harness = 1;
+  // The document.
+  string text = 2;
+  // Whether it adds to the level above or replaces it.
+  LevelMode mode = 3;
+}
+
+// Skill is one skill with its files.
+message Skill {
+  // The skill's name.
+  string name = 1;
+  // The text of SKILL.md.
+  string text = 2;
+  // The skill's other files.
+  repeated SkillFile files = 3;
+}
+
+// SkillFile is one file of a skill.
+message SkillFile {
+  // The path relative to the skill's folder.
+  string path = 1;
+  // The file's content.
+  bytes content = 2;
+  // True when the file is a program, written with mode 0700.
+  bool program = 3;
+}
+
+// SaveTextRequest saves the guardrail text of a level.
+message SaveTextRequest {
+  // The project of a project's level. Absent otherwise.
+  optional string project_id = 1;
+  // The revision that the page read.
+  uint64 base_revision = 2;
+  // The new text.
+  string text = 3;
+  // Whether the text adds to the level above or replaces it.
+  LevelMode mode = 4;
+  // The repository of a repository's level. Absent otherwise.
+  optional string repository_id = 5;
+}
+
+// SaveTextResponse holds the level after the change.
+message SaveTextResponse {
+  // The level.
+  Level level = 1;
+}
+
+// SaveDocumentRequest saves the document of one harness of a level.
+message SaveDocumentRequest {
+  // The project of a project's level. Absent otherwise.
+  optional string project_id = 1;
+  // The revision that the page read.
+  uint64 base_revision = 2;
+  // The harness slug.
+  string harness = 3;
+  // The new document.
+  string text = 4;
+  // Whether it adds to the level above or replaces it.
+  LevelMode mode = 5;
+  // The repository of a repository's level. Absent otherwise.
+  optional string repository_id = 6;
+}
+
+// SaveDocumentResponse holds the level after the change.
+message SaveDocumentResponse {
+  // The level.
+  Level level = 1;
+}
+
+// SaveSkillRequest saves a skill of a level.
+message SaveSkillRequest {
+  // The project of a project's level. Absent otherwise.
+  optional string project_id = 1;
+  // The revision that the page read.
+  uint64 base_revision = 2;
+  // The skill's name.
+  string name = 3;
+  // The text of SKILL.md.
+  string text = 4;
+  // The skill's other files, which replace its files.
+  repeated SkillFile files = 5;
+  // The repository of a repository's level. Absent otherwise.
+  optional string repository_id = 6;
+}
+
+// SaveSkillResponse holds the level after the change.
+message SaveSkillResponse {
+  // The level.
+  Level level = 1;
+}
+
+// RemoveSkillRequest removes a skill of a level.
+message RemoveSkillRequest {
+  // The project of a project's level. Absent otherwise.
+  optional string project_id = 1;
+  // The revision that the page read.
+  uint64 base_revision = 2;
+  // The skill's name.
+  string name = 3;
+  // The repository of a repository's level. Absent otherwise.
+  optional string repository_id = 4;
+}
+
+// RemoveSkillResponse holds the level after the change.
+message RemoveSkillResponse {
+  // The level.
+  Level level = 1;
+}
+
+// WatchToolSecretsRequest asks for the secrets of tool servers and their changes.
+message WatchToolSecretsRequest {}
+
+// WatchToolSecretsResponse carries every secret's name or one change.
+message WatchToolSecretsResponse {
+  // The snapshot or the change. Exactly one is present.
+  oneof change {
+    // The first message holds every secret's name.
+    ToolSecretList all = 1;
+    // A secret that is new or changed.
+    ToolSecret saved = 2;
+    // The name of a removed secret.
+    string removed_id = 3;
+  }
+  // The position of this response in the server's change feed.
+  FeedPosition position = 4;
+}
+
+// ToolSecretList holds every secret's name in one snapshot.
+message ToolSecretList {
+  // The secrets.
+  repeated ToolSecret secrets = 1;
+}
+
+// ToolSecret names a secret of tool servers, never its value.
+message ToolSecret {
+  // The secret's name, which identifies the record.
+  string name = 1;
+  // When its value last changed.
+  google.protobuf.Timestamp changed_at = 2;
+}
+
+// SetToolSecretRequest stores a secret of tool servers.
+message SetToolSecretRequest {
+  // The secret's name.
+  string name = 1;
+  // The secret's value.
+  string value = 2;
+}
+
+// SetToolSecretResponse is the empty receipt of a stored secret.
+message SetToolSecretResponse {}
+
+// RemoveToolSecretRequest names a secret to remove.
+message RemoveToolSecretRequest {
+  // The secret's name.
+  string name = 1;
+}
+
+// RemoveToolSecretResponse is the empty receipt of a removal.
+message RemoveToolSecretResponse {}
+
+// WatchRoleTextsRequest asks for the texts of the roles and their changes.
+message WatchRoleTextsRequest {}
+
+// WatchRoleTextsResponse carries the text of every role or one change.
+message WatchRoleTextsResponse {
+  // The snapshot or the change. Exactly one is present.
+  oneof change {
+    // The first message holds the text of every role.
+    RoleTextList all = 1;
+    // The text of a role that changed.
+    RoleText saved = 2;
+    // The shared removal field. A role is never removed.
+    string removed_id = 3;
+  }
+  // The position of this response in the server's change feed.
+  FeedPosition position = 4;
+}
+
+// RoleTextList holds the text of every role in one snapshot.
+message RoleTextList {
+  // The texts.
+  repeated RoleText roles = 1;
+}
+
+// RoleText is the text of one role.
+message RoleText {
+  // The role.
+  AgentRole role = 1;
+  // The text that LGTM Studio ships.
+  string shipped_text = 2;
+  // The owner's text. Absent for the shipped text.
+  optional string text = 3;
+  // When the owner's text last changed. Absent for the shipped text.
+  optional google.protobuf.Timestamp changed_at = 4;
+}
+
+// SaveRoleTextRequest saves the text of a role.
+message SaveRoleTextRequest {
+  // The role.
+  AgentRole role = 1;
+  // The owner's text. Absent restores the shipped text.
+  optional string text = 2;
+}
+
+// SaveRoleTextResponse holds the text after the change.
+message SaveRoleTextResponse {
+  // The role's text.
+  RoleText role = 1;
+}
+
+// GetAgentSetupRequest names an agent.
+message GetAgentSetupRequest {
+  // The agent.
+  string agent_id = 1;
+}
+
+// GetAgentSetupResponse shows what the current start of an agent received.
+message GetAgentSetupResponse {
+  // The current start.
+  string start_id = 1;
+  // The composed instructions.
+  string instructions = 2;
+  // The agent files, with each secret as its reference.
+  repeated StartFile files = 3;
+  // The repository file. Absent when the checkout has none.
+  optional RepositoryFile repository_file = 4;
+  // True when the levels changed since the start.
+  bool changed_since = 5;
+  // When the start's setup was composed.
+  google.protobuf.Timestamp composed_at = 6;
+  // LGTM Studio's own keys as the start passed them.
+  repeated StartFile fixed = 7;
+}
+
+// StartFile is one file that a start received.
+message StartFile {
+  // The path relative to the harness folder.
+  string path = 1;
+  // The file's text.
+  string text = 2;
+}
+
+// RepositoryFile describes the instruction file of a repository and whether the agent got it. It
+// is a copy of the link's message of the same name.
+message RepositoryFile {
+  // The file's name, CLAUDE.md or AGENTS.md.
+  string name = 1;
+  // The file's size in bytes.
+  uint64 size = 2;
+  // The SHA-256 of the file's text, 32 bytes.
+  bytes sha256 = 3;
+  // True when the runner gave the file to the agent.
+  bool given = 4;
+  // The file's text, at most 32,768 bytes, for a file that is neither approved nor refused.
+  optional string text = 5;
+}
+
+// ListLevelHistoryRequest names a level.
+message ListLevelHistoryRequest {
+  // The project of a project's level. Absent otherwise.
+  optional string project_id = 1;
+  // The repository of a repository's level. Absent otherwise.
+  optional string repository_id = 2;
+}
+
+// ListLevelHistoryResponse holds the revisions of a level.
+message ListLevelHistoryResponse {
+  // The revisions, at most 200, newest first.
+  repeated LevelRevision revisions = 1;
+}
+
+// LevelRevision is one revision of a level.
+message LevelRevision {
+  // The revision.
+  uint64 revision = 1;
+  // When it was saved.
+  google.protobuf.Timestamp changed_at = 2;
+  // What changed, each text, document:<harness> or skill:<name>.
+  repeated string changed = 3;
+}
+
+// GetLevelRevisionRequest names a revision of a level.
+message GetLevelRevisionRequest {
+  // The project of a project's level. Absent otherwise.
+  optional string project_id = 1;
+  // The repository of a repository's level. Absent otherwise.
+  optional string repository_id = 2;
+  // The revision.
+  uint64 revision = 3;
+}
+
+// GetLevelRevisionResponse holds a level as it was at a revision.
+message GetLevelRevisionResponse {
+  // The level.
+  Level level = 1;
+}
+
+// RestoreLevelRevisionRequest saves an older revision as the next one.
+message RestoreLevelRevisionRequest {
+  // The project of a project's level. Absent otherwise.
+  optional string project_id = 1;
+  // The repository of a repository's level. Absent otherwise.
+  optional string repository_id = 2;
+  // The revision that the page read.
+  uint64 base_revision = 3;
+  // The revision to restore.
+  uint64 revision = 4;
+}
+
+// RestoreLevelRevisionResponse holds the level after the restore.
+message RestoreLevelRevisionResponse {
+  // The level.
+  Level level = 1;
+}
+
+// RestartChangedAgentsRequest asks to start the changed agents again.
+message RestartChangedAgentsRequest {}
+
+// RestartChangedAgentsResponse says how many agents were marked.
+message RestartChangedAgentsResponse {
+  // The number of agents that start again.
+  uint32 marked = 1;
+}
+
+// ListRepositoryFileApprovalsRequest names a repository.
+message ListRepositoryFileApprovalsRequest {
+  // The repository.
+  string repository_id = 1;
+}
+
+// ListRepositoryFileApprovalsResponse holds the repository files of a repository.
+message ListRepositoryFileApprovalsResponse {
+  // The files that wait, that the owner approved, and that the owner refused.
+  repeated RepositoryFileApproval approvals = 1;
+}
+
+// RepositoryFileApproval is the owner's decision on one content of a repository file.
+message RepositoryFileApproval {
+  // The SHA-256 of the file's text, 32 bytes.
+  bytes sha256 = 1;
+  // The file's name, CLAUDE.md or AGENTS.md.
+  string name = 2;
+  // The owner's decision.
+  RepositoryFileDecision decision = 3;
+  // The file's text.
+  string text = 4;
+  // When the server first saw the content.
+  google.protobuf.Timestamp seen_at = 5;
+  // When the owner decided. Absent while it waits.
+  optional google.protobuf.Timestamp decided_at = 6;
+}
+
+// RepositoryFileDecision is the owner's decision on a repository file.
+enum RepositoryFileDecision {
+  REPOSITORY_FILE_DECISION_UNSPECIFIED = 0;
+  // The content waits for the owner, as a request on the bell.
+  REPOSITORY_FILE_DECISION_WAITING = 1;
+  // The owner approved the content.
+  REPOSITORY_FILE_DECISION_APPROVED = 2;
+  // The owner refused the content, or withdrew its approval.
+  REPOSITORY_FILE_DECISION_REFUSED = 3;
+}
+
+// ApproveRepositoryFileRequest approves one content of a repository file.
+message ApproveRepositoryFileRequest {
+  // The repository.
+  string repository_id = 1;
+  // The SHA-256 of the file's text, 32 bytes.
+  bytes sha256 = 2;
+}
+
+// ApproveRepositoryFileResponse is the empty receipt of an approval.
+message ApproveRepositoryFileResponse {}
+
+// RefuseRepositoryFileRequest refuses one content of a repository file, or withdraws its approval.
+message RefuseRepositoryFileRequest {
+  // The repository.
+  string repository_id = 1;
+  // The SHA-256 of the file's text, 32 bytes.
+  bytes sha256 = 2;
+}
+
+// RefuseRepositoryFileResponse is the empty receipt of a refusal.
+message RefuseRepositoryFileResponse {}
