@@ -16,6 +16,7 @@ import { SessionService } from '@lgtm/api/session';
 import { expect, type Page } from '@playwright/test';
 import { controlledAgentWatch, serveAgentServer } from './support/agent-server';
 import { serveWebsite, test } from './support/repository-server';
+import { checkShippedAgentFiles } from './support/shipped-agent-files';
 
 type LevelInit = MessageInitShape<typeof LevelSchema>;
 type ApprovalInit = MessageInitShape<typeof RepositoryFileApprovalSchema>;
@@ -243,6 +244,20 @@ async function recorded<T>(list: readonly T[], index: number, label: string): Pr
   return list[index]!;
 }
 const part = (page: Page, title: string) => page.getByRole('region', { name: title, ...exact });
+
+filesTest('the global agent files show all four sets of fixed keys and Gemini statistics are off', async ({ page, rig }) => {
+  rig.publish('global', {
+    ...globalLevel,
+    documents: [...globalLevel.documents!, { harness: 'gemini', text: '{"privacy":{"usageStatisticsEnabled":false}}' }],
+    fixed: [
+      ...globalLevel.fixed!,
+      { harness: 'gemini', text: '{"context":{"fileName":"GEMINI.md"}}' },
+      { harness: 'cursor', text: '{"mcpServers":{"lgtm":{}}}' },
+    ],
+  });
+  await enter(page, rig, '/agent-files');
+  await checkShippedAgentFiles(page);
+});
 
 filesTest('the global page saves the text and a document, names a reserved key, shows LGTM Studio\'s keys, and restarts the changed agents', async ({ page, rig }) => {
   await enter(page, rig, '/agent-files');

@@ -435,7 +435,7 @@ func TestPartInPages(t *testing.T) {
 	rec := newRecorder()
 	r := newTestRunner(t, t.TempDir(), source, rec, func(o *Options) { o.StopMinimum = 500 * time.Millisecond })
 	definition := definitionText(t, map[string]any{"key": "p", "kind": "command",
-		"command": map[string]string{"list": "echo never", "run": "./item.sh {item}"}})
+		"command": map[string]string{"list": "printf '%s\\n' fast slow third never", "run": "./item.sh {item}"}})
 	job := newID()
 	page := func(n uint32, items ...string) *linkv1.Command {
 		return &linkv1.Command{Id: newID(), Action: &linkv1.Command_RunTestPart{RunTestPart: &linkv1.RunTestPart{

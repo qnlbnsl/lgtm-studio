@@ -560,6 +560,7 @@ func (r *Runner) runStart(ctx context.Context, l *lead, request *linkv1.StartAge
 		AgentId: l.agent, StartId: l.id, RunId: l.run, SessionId: session.id,
 		ModelId: r.optionalKey(choices.ModelID, 128), EffortId: r.optionalKey(choices.EffortID, 128),
 		ModeId: r.optionalKey(choices.ModeID, 128), RepositoryFile: repositoryFile,
+		SkippedReadOnlyFolders: session.process.skippedReadOnlyFolders,
 	}
 	if l.checkout.Branch != nil {
 		started.CheckedOutBranch = r.optionalKey(*l.checkout.Branch, 1024)
@@ -609,8 +610,11 @@ const startPrepared linkv1.AgentReportReason = -1
 func (r *Runner) prepareStart(ctx context.Context, l *lead, request *linkv1.StartAgent, canStart func() bool) linkv1.AgentReportReason {
 	reason := reasonOther
 	var checkout *folders.Reserved
+	_, _, isolated := r.opts.Isolation.startIsolation(request)
 	switch {
 	case !l.held:
+	case !isolated:
+		reason = errIsolationUnavailable.Reason()
 	case r.opts.keeperCheckout != nil:
 		// The keeper's client opened and checked the folder, and keeps its claim.
 		checkout = r.opts.keeperCheckout
@@ -650,6 +654,10 @@ func (r *Runner) prepareStart(ctx context.Context, l *lead, request *linkv1.Star
 		return startupReason(ctx.Err())
 	}
 	if checkout == nil {
+		if reason == errIsolationUnavailable.Reason() {
+			// The refused start never opened its worktree. Leave any earlier checkout alone.
+			l.worktree, l.record.Worktree = false, false
+		}
 		return reason
 	}
 	var stat unix.Stat_t
@@ -1082,6 +1090,9 @@ func (r *Runner) sealRelease(l *lead, evidence *releaseEvidence) error {
 	var saved releaseEvidence
 	sealed := json.Unmarshal(record.ReleaseReason, &saved) == nil && saved.Sealed
 	if !sealed {
+		if record.MemoryLimit && evidence.Reason != 0 && evidence.Reason != reasonStopped && evidence.Reason != reasonClientUpdated {
+			evidence.Reason = linkv1.AgentReportReason_AGENT_REPORT_REASON_MEMORY_LIMIT
+		}
 		record.FirstCommit = r.firstCommit(ctx, record, l.checkout)
 	}
 	if evidence.Reason != 0 {

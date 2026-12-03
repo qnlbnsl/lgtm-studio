@@ -1,0 +1,117 @@
+import type { MessageInitShape } from '@bufbuild/protobuf';
+import { AgentService } from '@lgtm/api/agents';
+import { ClientService, ClientState } from '@lgtm/api/clients';
+import { HarnessInstallState, HarnessSettingsService, type FollowHarnessInstallResponseSchema } from '@lgtm/api/harness_settings';
+import { ProjectService } from '@lgtm/api/projects';
+import { SessionService } from '@lgtm/api/session';
+import { expect, type Page } from '@playwright/test';
+import { serveAgentServer } from './support/agent-server';
+import { controlledWatch, serveWebsite, test } from './support/repository-server';
+
+const machine = { id: 'desk', name: 'Studio', state: ClientState.ONLINE, harnessesScanned: true };
+const installId = 'b902011c-9f05-4163-bec7-587077064af3';
+const exact = { exact: true };
+
+const installTest = test.extend<{ rig: Awaited<ReturnType<typeof peer>> & { website: string } }>({
+  rig: async ({ page, website }, use) => {
+    const web = await serveWebsite(website);
+    try {
+      const rig = await peer(web.origin);
+      try {
+        await page.addInitScript((origin) => localStorage.setItem('lgtm:server', origin), rig.server.origin);
+        await use({ ...rig, website: web.origin });
+      } finally {
+        await rig.server.stop();
+      }
+    } finally {
+      await web.stop();
+    }
+  },
+});
+installTest.use({ ignoreHTTPSErrors: true });
+
+async function peer(pageOrigin: string) {
+  const inventory = controlledWatch<{ change: { case: 'all'; value: { clients: (typeof machine & { harnesses?: { harness: string; version: string }[] })[] } } }>();
+  const install = controlledWatch<MessageInitShape<typeof FollowHarnessInstallResponseSchema>>();
+  const watched: string[] = [];
+  const server = await serveAgentServer({ pageOrigin, tls: true, routes(router) {
+    router.rpc(SessionService.method.getServer, () => ({
+      product: 'lgtm-studio', contract: 1, signedIn: true,
+      services: [ProjectService.typeName, AgentService.typeName, HarnessSettingsService.typeName],
+    }));
+    router.rpc(ProjectService.method.watchRepositories, async function* (_, { signal }) {
+      yield { change: { case: 'all', value: { repositories: [] } } };
+      await untilAborted(signal);
+    });
+    router.rpc(ProjectService.method.watchProjects, async function* (_, { signal }) {
+      yield { change: { case: 'all', value: { projects: [] } } };
+      await untilAborted(signal);
+    });
+    router.rpc(AgentService.method.watchAgents, async function* (_, { signal }) {
+      yield { change: { case: 'all', value: { agents: [] } } };
+      await untilAborted(signal);
+    });
+    router.rpc(AgentService.method.watchHarnessChoices, async function* (_, { signal }) {
+      yield { change: { case: 'all', value: { choices: [] } } };
+      await untilAborted(signal);
+    });
+    router.rpc(ClientService.method.watchClients, (_, { signal }) => inventory.read(signal));
+    router.rpc(HarnessSettingsService.method.installHarness, ({ clientId, harness }) => {
+      expect([clientId, harness]).toEqual([machine.id, 'codex']);
+      return { installId };
+    });
+    router.rpc(HarnessSettingsService.method.followHarnessInstall, (body, { signal }) => {
+      watched.push(body.installId);
+      return install.read(signal);
+    });
+  } });
+  return { server, inventory, install, watched };
+}
+
+function untilAborted(signal: AbortSignal): Promise<void> {
+  return new Promise((done) => {
+    if (signal.aborted) done();
+    else signal.addEventListener('abort', () => done(), { once: true });
+  });
+}
+
+async function start(page: Page, rig: Awaited<ReturnType<typeof peer>> & { website: string }) {
+  await page.goto(rig.website + '/#/harnesses');
+  await expect.poll(() => rig.inventory.attempts.length).toBeGreaterThan(0);
+  rig.inventory.attempts.at(-1)!.send({ change: { case: 'all', value: { clients: [machine] } } });
+  await page.getByRole('region', { name: 'Codex', ...exact }).getByRole('button', { name: 'Install on Studio', ...exact }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('group', { name: 'Codex', ...exact }).getByText('0.172.0', exact)).toBeVisible();
+  await dialog.getByRole('button', { name: 'Install', ...exact }).click();
+  await expect.poll(() => rig.watched).toEqual([installId]);
+  return dialog;
+}
+
+installTest('Install on shows growing output and keeps it at the final import step', async ({ page, rig }) => {
+  const dialog = await start(page, rig);
+  const feed = rig.install.attempts[0]!;
+  const output = dialog.getByText('Downloading the archive.', exact);
+  feed.send({ state: HarnessInstallState.RUNNING, output: new TextEncoder().encode('Downloading the archive.\n') });
+  await expect(output).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Skip', ...exact })).toHaveCount(0);
+  feed.send('end');
+  await expect.poll(() => rig.watched).toEqual([installId, installId]);
+  rig.inventory.attempts.at(-1)!.send({ change: { case: 'all', value: { clients: [
+    { ...machine, harnesses: [{ harness: 'codex', version: '0.172.0' }] },
+  ] } } });
+  rig.install.attempts[1]!.send({
+    state: HarnessInstallState.INSTALLED, output: new TextEncoder().encode('Downloading the archive.\nInstalled.\n'),
+  });
+  await expect(dialog.getByRole('button', { name: 'Skip', ...exact })).toBeVisible();
+  await expect(dialog.getByText('Downloading the archive. Installed.', exact)).toBeVisible();
+});
+
+installTest('a failed installation keeps the output and offers another attempt', async ({ page, rig }) => {
+  const dialog = await start(page, rig);
+  rig.install.attempts[0]!.send({
+    state: HarnessInstallState.FAILED, output: new TextEncoder().encode('The archive check failed.\n'),
+  });
+  await expect(dialog.getByRole('alert')).toHaveText('The installation failed.');
+  await expect(dialog.getByText('The archive check failed.', exact)).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Install', ...exact })).toBeEnabled();
+});

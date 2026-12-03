@@ -2520,8 +2520,11 @@ type AgentStarted struct {
 	// The repository file of the checkout, CLAUDE.md or AGENTS.md. Absent when the checkout has
 	// none. Stage 2, part 10.
 	RepositoryFile *RepositoryFile `protobuf:"bytes,10,opt,name=repository_file,json=repositoryFile,proto3,oneof" json:"repository_file,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// The project paths the sandbox could not mount read-only, in the spelling sent with the start.
+	// At most 16 paths, each at most 1,024 bytes. Stage 2, part 12.
+	SkippedReadOnlyFolders []string `protobuf:"bytes,11,rep,name=skipped_read_only_folders,json=skippedReadOnlyFolders,proto3" json:"skipped_read_only_folders,omitempty"`
+	unknownFields          protoimpl.UnknownFields
+	sizeCache              protoimpl.SizeCache
 }
 
 func (x *AgentStarted) Reset() {
@@ -2620,6 +2623,13 @@ func (x *AgentStarted) GetWorktreePath() string {
 func (x *AgentStarted) GetRepositoryFile() *RepositoryFile {
 	if x != nil {
 		return x.RepositoryFile
+	}
+	return nil
+}
+
+func (x *AgentStarted) GetSkippedReadOnlyFolders() []string {
+	if x != nil {
+		return x.SkippedReadOnlyFolders
 	}
 	return nil
 }
@@ -3613,7 +3623,7 @@ const file_lgtm_link_v1_agents_proto_rawDesc = "" +
 	"\fHarnessModel\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05label\x18\x02 \x01(\tR\x05label\x125\n" +
-	"\aefforts\x18\x03 \x03(\v2\x1b.lgtm.link.v1.HarnessOptionR\aefforts\"\xe7\x03\n" +
+	"\aefforts\x18\x03 \x03(\v2\x1b.lgtm.link.v1.HarnessOptionR\aefforts\"\xa2\x04\n" +
 	"\fAgentStarted\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x19\n" +
 	"\bstart_id\x18\x02 \x01(\tR\astartId\x12\x15\n" +
@@ -3626,7 +3636,8 @@ const file_lgtm_link_v1_agents_proto_rawDesc = "" +
 	"\amode_id\x18\b \x01(\tH\x03R\x06modeId\x88\x01\x01\x12(\n" +
 	"\rworktree_path\x18\t \x01(\tH\x04R\fworktreePath\x88\x01\x01\x12J\n" +
 	"\x0frepository_file\x18\n" +
-	" \x01(\v2\x1c.lgtm.link.v1.RepositoryFileH\x05R\x0erepositoryFile\x88\x01\x01B\x15\n" +
+	" \x01(\v2\x1c.lgtm.link.v1.RepositoryFileH\x05R\x0erepositoryFile\x88\x01\x01\x129\n" +
+	"\x19skipped_read_only_folders\x18\v \x03(\tR\x16skippedReadOnlyFoldersB\x15\n" +
 	"\x13_checked_out_branchB\v\n" +
 	"\t_model_idB\f\n" +
 	"\n" +

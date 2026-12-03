@@ -15,7 +15,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/watch"
 )
 
-func serveWatch[T any](ctx context.Context, s *Service, topic string, read func(context.Context, *store.ReadTx) (T, error),
+func serveWatch[T any](ctx context.Context, s *Service, topic, scope string, read func(context.Context, *store.ReadTx) (T, error),
 	send func(context.Context, watch.Message[T]) error) error {
 	defer transport.BoundLinkEnd(ctx, transport.SendTimeout)
 	verifier, ok := api.SessionVerifier(ctx)
@@ -36,6 +36,7 @@ func serveWatch[T any](ctx context.Context, s *Service, topic string, read func(
 	}
 	source := watch.Source[T]{
 		Topic: topic,
+		Scope: scope,
 		Authorize: func(ctx context.Context, tx *store.ReadTx) error {
 			err := s.options.Sessions.CheckInRead(ctx, tx, verifier)
 			if errors.Is(err, auth.ErrNoSession) {
@@ -54,6 +55,8 @@ func serveWatch[T any](ctx context.Context, s *Service, topic string, read func(
 	}
 	err := watch.Serve(ctx, s.options.Store, s.options.Follower, source, send)
 	switch {
+	case errors.Is(err, errInstallEnded):
+		return nil
 	case errors.Is(err, watch.ErrWatchUnauthorized):
 		return connect.NewError(connect.CodeUnauthenticated, err)
 	case errors.Is(err, watch.ErrAuthorizationUnavailable), errors.Is(err, store.ErrFeedUnavailable):
@@ -66,7 +69,7 @@ func serveWatch[T any](ctx context.Context, s *Service, topic string, read func(
 }
 
 func (s *Service) WatchHarnessSettings(ctx context.Context, _ *connect.Request[webv1.WatchHarnessSettingsRequest], stream *connect.ServerStream[webv1.WatchHarnessSettingsResponse]) error {
-	return serveWatch(ctx, s, settingsTopic, func(ctx context.Context, tx *store.ReadTx) (*webv1.HarnessSettings, error) {
+	return serveWatch(ctx, s, settingsTopic, "", func(ctx context.Context, tx *store.ReadTx) (*webv1.HarnessSettings, error) {
 		return readSettings(ctx, tx)
 	}, func(ctx context.Context, msg watch.Message[*webv1.HarnessSettings]) error {
 		response := &webv1.WatchHarnessSettingsResponse{Position: &webv1.FeedPosition{Value: uint64(msg.Position)}}
@@ -87,7 +90,7 @@ func (s *Service) WatchModels(ctx context.Context, req *connect.Request[webv1.Wa
 		return err
 	}
 	var revision uint64
-	return serveWatch(ctx, s, selection.ModelsTopic, func(ctx context.Context, tx *store.ReadTx) (*webv1.ModelTable, error) {
+	return serveWatch(ctx, s, selection.ModelsTopic, "", func(ctx context.Context, tx *store.ReadTx) (*webv1.ModelTable, error) {
 		return selection.ModelTable(ctx, tx, project)
 	}, func(ctx context.Context, msg watch.Message[*webv1.ModelTable]) error {
 		response := &webv1.WatchModelsResponse{Position: &webv1.FeedPosition{Value: uint64(msg.Position)}}

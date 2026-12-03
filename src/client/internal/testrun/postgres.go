@@ -100,6 +100,11 @@ func (s postgresStarter) startDocker(ctx context.Context, jobID, password string
 		"--env", "POSTGRES_USER=" + postgresLogin, "--env", "POSTGRES_PASSWORD=" + password,
 		"--env", "POSTGRES_DB=" + postgresDB,
 		"--mount", "type=tmpfs,destination=/var/lib/postgresql/data,tmpfs-size=8g"}
+	var cap *memoryCap
+	if s.launch != nil && s.launch.cap != nil {
+		cap = s.launch.cap
+		args = append(args, "--cgroup-parent", cap.dockerParent())
+	}
 	var socket string
 	if loopback {
 		dir, err := os.MkdirTemp(shortTempRoot(), "lgtm-pgsock-")
@@ -132,7 +137,19 @@ func (s postgresStarter) startDocker(ctx context.Context, jobID, password string
 	}
 	if !regexp.MustCompile(`^[0-9a-f]{64}$`).MatchString(container) {
 		removeJobContainers(context.WithoutCancel(ctx), s.env, jobID)
+		if socket != "" {
+			_ = os.RemoveAll(socket)
+		}
 		return nil, fmt.Errorf("testrun: docker did not name the container of the database")
+	}
+	if cap != nil {
+		// The Docker daemon starts PostgreSQL outside the client's process tree. Verify which
+		// group owns it before giving the suite the database.
+		pid, err := s.docker(ctx, "inspect", "--format", "{{.State.Pid}}", container)
+		if err != nil || !cap.containsProcess(pid) {
+			stop()
+			return nil, fmt.Errorf("testrun: the Docker database is outside the memory cap")
+		}
 	}
 	deadline := time.Now().Add(postgresReady)
 	for {
@@ -183,9 +200,9 @@ func (s postgresStarter) startPrograms(ctx context.Context, jobID, password stri
 			"--auth=scram-sha-256", "-E", "UTF8", "--no-sync"},
 		dir: folders.tmp, env: s.env, limit: postgresReady,
 	})
-	if initdb.err != nil || initdb.exitCode != 0 {
+	if initdb.failed() {
 		cleanup()
-		return nil, fmt.Errorf("testrun: initdb failed: %s", tailText(initdb.output, 2048))
+		return nil, fmt.Errorf("testrun: initdb failed: %s", tailText(initdb.failureOutput(), 2048))
 	}
 	port, err := freePort()
 	if err != nil {
@@ -198,10 +215,10 @@ func (s postgresStarter) startPrograms(ctx context.Context, jobID, password stri
 			"-o", options, "start"},
 		dir: folders.tmp, env: s.env, limit: postgresReady + 10*time.Second, detach: true,
 	})
-	if start.err != nil || start.exitCode != 0 {
+	if start.failed() {
 		log, _ := os.ReadFile(filepath.Join(root, "server.log"))
 		cleanup()
-		return nil, fmt.Errorf("testrun: the database did not start: %s %s", tailText(start.output, 1024), tailText(string(log), 1024))
+		return nil, fmt.Errorf("testrun: the database did not start: %s %s", tailText(string(log), 1024), tailText(start.failureOutput(), 1024))
 	}
 	if loopback {
 		return &database{url: socketURL(password, socket), stop: cleanup}, nil

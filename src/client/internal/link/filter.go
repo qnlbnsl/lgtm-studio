@@ -443,6 +443,9 @@ func (f *OutgoingFilter) filterReport(event *linkv1.Event) (*linkv1.Event, error
 		f.omitKey(&started.EffortId, 128)
 		f.omitKey(&started.ModeId, 128)
 		f.omitKey(&started.WorktreePath, 8192)
+		started.SkippedReadOnlyFolders = slices.DeleteFunc(started.SkippedReadOnlyFolders, func(folder string) bool {
+			return f.containsSecret(folder)
+		})
 		if file := started.RepositoryFile; file != nil && !f.screenRepositoryFile(file) {
 			return nil, errInvalidReport
 		}
@@ -506,7 +509,8 @@ func (f *OutgoingFilter) filterReport(event *linkv1.Event) (*linkv1.Event, error
 	case *linkv1.Event_HarnessInstallOutput:
 		// The output of an installation is its recipe and its course, which the runner writes itself
 		// (stage 2, part 10, rule 52). A piece that holds a secret is refused.
-		if !validHarnessInstallOutput(report.HarnessInstallOutput) {
+		output := report.HarnessInstallOutput
+		if !validHarnessInstallOutput(output) || len(output.GetOutput()) > installOutputLimit {
 			return nil, errInvalidReport
 		}
 	case *linkv1.Event_SignInFinished:
@@ -882,12 +886,12 @@ var signInOutputData = (&linkv1.SignInOutput{}).ProtoReflect().Descriptor().Fiel
 // text (stage 2, part 10, rule 52).
 var harnessInstallOutputData = (&linkv1.HarnessInstallOutput{}).ProtoReflect().Descriptor().Fields().ByName("output").FullName()
 
-// validHarnessInstallOutput checks a piece of an installation's output: a harness that the runner
-// knows, and one to 65,536 bytes.
+// validHarnessInstallOutput checks the shape of an install piece. The wire budget also bounds
+// pieces saved before the current output limit, so replay can read them without losing their number.
 func validHarnessInstallOutput(output *linkv1.HarnessInstallOutput) bool {
 	size := len(output.GetOutput())
 	return output != nil && len(output.GetHarness()) <= harnessSlugLimit && runner.KnownHarness(output.GetHarness()) &&
-		size > 0 && size <= installOutputLimit
+		size > 0 && size <= eventWireLimit
 }
 
 // Limits of the reports of a sign-in attempt, from link revision 4 as amended on 2026-12-02.

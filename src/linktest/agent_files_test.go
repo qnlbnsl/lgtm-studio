@@ -628,6 +628,8 @@ func TestAgentFilesRepositoryLevel(t *testing.T) {
 	if json.Unmarshal([]byte(gemini), &shipped) != nil || shipped.Privacy.UsageStatisticsEnabled == nil || *shipped.Privacy.UsageStatisticsEnabled {
 		t.Error("The global Gemini document does not turn the usage statistics off.")
 	}
+	runPairedBrowser(t, f.server.URL, "show the three levels of Agent files", repositoryLevelBrowserScript,
+		"LGTM_AGENT_FILES_REPOSITORY="+repoA, "LGTM_AGENT_FILES_PROJECT="+projectA, "LGTM_AGENT_FILES_CODEX_PROJECT="+codexProject)
 }
 
 // H14. Skills of several files and secrets. A skill with SKILL.md, a reference and a script reaches

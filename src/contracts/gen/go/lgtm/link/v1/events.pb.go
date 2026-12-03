@@ -1138,7 +1138,7 @@ type HarnessInstallOutput struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The harness slug.
 	Harness string `protobuf:"bytes,1,opt,name=harness,proto3" json:"harness,omitempty"`
-	// The output, at most 64 KiB in one event.
+	// The output, at most 32,768 bytes in one event.
 	Output        []byte `protobuf:"bytes,2,opt,name=output,proto3" json:"output,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

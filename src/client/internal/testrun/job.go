@@ -240,11 +240,11 @@ func (j *job) work(started time.Time) (linkv1.TestJobFault, string, time.Time) {
 		memory, err := startMemoryCap(ctx, r.opts.SystemEnv, capBytes)
 		if err != nil {
 			r.logger.Warn("test_memory_cap_unavailable", "job_id", j.id, "message", err.Error())
-		} else {
-			ws.memory = memory
-			launch.cap = memory
-			launch.extraEnv = runtimeVariables(r.opts.SystemEnv)
+			return j.listFault(faultPrepare, err.Error(), started)
 		}
+		ws.memory = memory
+		launch.cap = memory
+		launch.extraEnv = runtimeVariables(r.opts.SystemEnv)
 	}
 
 	var databaseURL string

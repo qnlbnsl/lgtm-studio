@@ -158,7 +158,10 @@ func TestLoadSystemAccountsKnowsThisUser(t *testing.T) {
 }
 
 func TestGroupRuleAcceptsGroupOnlyBelowPrefix(t *testing.T) {
-	root := t.TempDir()
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	prefix := filepath.Join(root, "homebrew")
 	inside := filepath.Join(prefix, "bin")
 	gid := groupWritable(t, inside)
@@ -226,7 +229,10 @@ func TestScanAcceptsNvmCheckout(t *testing.T) {
 }
 
 func TestGitExemptPrefixOnly(t *testing.T) {
-	root := t.TempDir()
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	prefix := filepath.Join(root, "Homebrew")
 	sibling := filepath.Join(root, "checkout")
 	for _, dir := range []string{prefix, sibling} {

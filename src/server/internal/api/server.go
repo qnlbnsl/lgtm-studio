@@ -140,7 +140,7 @@ const signInSecretReadMaxBytes = 512 << 10
 // envelope and the framing of a compressed message whose content fits the bound.
 const bodyFraming = 1 << 10
 
-// linkReadLimit bounds each incoming Link message after decompression.
+// linkReadLimit bounds each incoming Link message. Open also applies it to the wire length.
 const linkReadLimit = 64 << 10
 
 // fileWriteReadMaxBytes allows a save of 1 MiB of text and the other fields of its request.
@@ -445,6 +445,7 @@ var webProcedures = map[string]bool{
 	lgtmv1connect.HarnessSettingsServiceApproveModelRowProcedure:      true,
 	lgtmv1connect.HarnessSettingsServiceRefuseModelRowProcedure:       true,
 	lgtmv1connect.HarnessSettingsServiceInstallHarnessProcedure:       true,
+	lgtmv1connect.HarnessSettingsServiceFollowHarnessInstallProcedure: true,
 	lgtmv1connect.HarnessSettingsServiceReadOwnSettingsProcedure:      true,
 }
 
@@ -808,6 +809,7 @@ func NewHandler(options Options) http.Handler {
 			lgtmv1connect.HarnessSettingsServiceApproveModelRowProcedure,
 			lgtmv1connect.HarnessSettingsServiceRefuseModelRowProcedure,
 			lgtmv1connect.HarnessSettingsServiceInstallHarnessProcedure,
+			lgtmv1connect.HarnessSettingsServiceFollowHarnessInstallProcedure,
 			lgtmv1connect.HarnessSettingsServiceReadOwnSettingsProcedure)
 	}
 	if options.AgentFiles != nil {

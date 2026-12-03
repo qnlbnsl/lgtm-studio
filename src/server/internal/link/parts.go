@@ -61,6 +61,8 @@ const (
 	ReportHarnessDescribed ReportKind = "harness_described"
 	ReportRepositoryMade   ReportKind = "repository_made"
 	ReportHarnessesFound   ReportKind = "harnesses_found"
+	// ReportHarnessInstallOutput carries the output of an explicit installation.
+	ReportHarnessInstallOutput ReportKind = "harness_install_output"
 	// ReportAccountUsageObserved is a reading of an account's limits. Stage 1, part 4.
 	ReportAccountUsageObserved ReportKind = "account_usage_observed"
 	// ReportRequestAsked is a request that an agent waits on. Stage 1, part 2.

@@ -743,10 +743,10 @@ func (h *commandHandler) runDescription(ctx context.Context, id string, request 
 }
 
 // installOutputLimit is the most output in one HarnessInstallOutput.
-const installOutputLimit = 64 << 10
+const installOutputLimit = 32 << 10
 
 // installOutput returns the writer of an installation's output, which sends each piece of at most
-// 64 KiB as HarnessInstallOutput. The output only shows the installation's course, so a piece that
+// 32 kibibytes as HarnessInstallOutput. The output only shows the installation's course, so a piece that
 // cannot be sent is dropped and the installation goes on.
 func installOutput(ctx context.Context, harness string, emit requiredEmitter) func([]byte) {
 	return func(output []byte) {

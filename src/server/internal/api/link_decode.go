@@ -12,6 +12,7 @@ import (
 
 const linkEventLimit = 48 << 10
 const linkDescriptionLimit = 32 << 10
+const startWithSkippedFoldersLimit = 60 << 10
 
 var errMalformedLinkFrame = errors.New(messageMalformedJoin)
 
@@ -39,7 +40,11 @@ func (linkOpenProto) Unmarshal(data []byte, message any) error {
 		if err != nil {
 			return err
 		}
-		if eventSize > linkEventLimit || descriptionSize > linkDescriptionLimit {
+		eventLimit := linkEventLimit
+		if len(event.GetAgentStarted().GetSkippedReadOnlyFolders()) > 0 {
+			eventLimit = startWithSkippedFoldersLimit
+		}
+		if eventSize > eventLimit || descriptionSize > linkDescriptionLimit {
 			event.Report = nil
 		}
 	}

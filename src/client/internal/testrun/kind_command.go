@@ -60,8 +60,8 @@ func (k *commandKind) list(ctx context.Context, w *workspace) ([]string, string,
 		return []string{k.suite.Key}, "", nil
 	}
 	result := w.shell(ctx, c.List, w.folders.source, defaultPrepareMax, listOutputLimit)
-	if result.err != nil || result.exitCode != 0 || result.atLimit {
-		return nil, fmt.Sprintf("$ %s\n%s", c.List, tailText(result.output, outputLimit)), fmt.Errorf("testrun: the list command failed")
+	if result.failed() {
+		return nil, fmt.Sprintf("$ %s\n%s", c.List, tailText(result.failureOutput(), outputLimit)), fmt.Errorf("testrun: the list command failed")
 	}
 	items, output, err := parseItems(result.output)
 	if err == nil {
@@ -70,15 +70,10 @@ func (k *commandKind) list(ctx context.Context, w *workspace) ([]string, string,
 	return items, output, err
 }
 
-// missing returns the named items that the runner knows the suite does not have (rule 52): any
-// item but the suite's key for a whole command, and an item that the lister's own list did not
-// print. A runner that did not list the suite does not list it again, and runs the items.
+// missing returns the named items that the suite did not list (rule 52).
 func (k *commandKind) missing(_ context.Context, _ *workspace, items []string) []string {
 	known := []string{k.suite.Key}
 	if k.suite.Command.Whole == "" {
-		if k.listed == nil {
-			return nil
-		}
 		known = k.listed
 	}
 	var missing []string
@@ -111,7 +106,13 @@ func parseItems(output string) ([]string, string, error) {
 // 1 KiB, fit in it.
 const listOutputLimit = 32 << 20
 
-func (k *commandKind) ready(context.Context, *workspace, []string) (string, error) { return "", nil }
+func (k *commandKind) ready(ctx context.Context, w *workspace, items []string) (string, error) {
+	if len(items) == 0 || k.suite.Command.Whole != "" || k.listed != nil {
+		return "", nil
+	}
+	_, output, err := k.list(ctx, w)
+	return output, err
+}
 
 func (k *commandKind) run(ctx context.Context, w *workspace, item string, limit time.Duration) itemResult {
 	c := k.suite.Command

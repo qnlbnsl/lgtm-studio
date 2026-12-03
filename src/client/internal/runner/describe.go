@@ -15,6 +15,7 @@ import (
 	"golang.org/x/sys/unix"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/sandbox"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
@@ -117,10 +118,15 @@ func (d *describer) guarded(ctx context.Context, launch adapterLaunch, limit tim
 	if err != nil {
 		return acpSetupFailed
 	}
-	journal := filepath.Join(d.stateDir, "runner", filepath.Base(path)+".json")
+	startID := filepath.Base(path)
+	journal := filepath.Join(d.stateDir, "runner", startID+".json")
 	remove := true
 	defer func() {
 		if remove {
+			if err := sandbox.RemoveTempFolder(d.stateDir, startID); err != nil {
+				result = errGuardJournal
+				return
+			}
 			_ = os.Remove(journal)
 			_ = os.Remove(journal + ".lease")
 			_ = os.RemoveAll(path)

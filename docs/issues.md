@@ -835,3 +835,13 @@ Whether skills are compared by name at all is open, because an empty `settingSou
 What must hold: a refused start names its real cause, and the owner decides how built-in skills are checked.
 Where: `handleStartReport` in `src/client/internal/runner/acp_wire.go`; `adapterBuiltinsForVersion` in `src/client/internal/runner/adapter_pins.go`.
 It does not block the move.
+
+## 1895. The real-browser check of a pending Codex sign-in times out under load
+
+Found on 2026-12-03 in two full runs of the paired checks with eight in parallel. State: open.
+`TestCodexSignInThroughTheDeviceCode` waits 15 seconds for the button "Actions for Work" on the Harnesses page and does not find it.
+The check passes alone on the host every time.
+Its browser action now prints each page's address and headings when it fails, so the next failure shows which page was open.
+What must hold: the check passes in a full parallel run.
+Where: `codexDeviceBrowserScript` in `src/linktest/browser_test.go`.
+It does not block the move.

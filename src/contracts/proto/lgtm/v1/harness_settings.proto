@@ -31,6 +31,9 @@ service HarnessSettingsService {
   // claude or codex, an offline machine, or a harness that is installed gets
   // `failed_precondition`.
   rpc InstallHarness(InstallHarnessRequest) returns (InstallHarnessResponse);
+  // FollowHarnessInstall sends the installation's retained output and state, then each change.
+  // The stream ends after the terminal state and may be reopened with the same identifier.
+  rpc FollowHarnessInstall(FollowHarnessInstallRequest) returns (stream FollowHarnessInstallResponse);
   // ReadOwnSettings reads the owner's own settings of a harness on a machine, merged over the
   // global document, with the keys it leaves out. It only reads; "Import" is
   // AgentFilesService.SaveDocument.
@@ -218,8 +221,29 @@ message InstallHarnessRequest {
   string harness = 2;
 }
 
-// InstallHarnessResponse is the empty receipt of an installation.
-message InstallHarnessResponse {}
+// InstallHarnessResponse identifies the queued installation.
+message InstallHarnessResponse {
+  string install_id = 1;
+}
+
+// FollowHarnessInstallRequest selects one installation from its receipt.
+message FollowHarnessInstallRequest {
+  string install_id = 1;
+}
+
+enum HarnessInstallState {
+  HARNESS_INSTALL_STATE_UNSPECIFIED = 0;
+  HARNESS_INSTALL_STATE_RUNNING = 1;
+  HARNESS_INSTALL_STATE_INSTALLED = 2;
+  HARNESS_INSTALL_STATE_FAILED = 3;
+}
+
+// FollowHarnessInstallResponse replaces the previous snapshot for the installation.
+message FollowHarnessInstallResponse {
+  // The first 64 KiB of the output, including all earlier pieces that fit.
+  bytes output = 1;
+  HarnessInstallState state = 2;
+}
 
 // ReadOwnSettingsRequest names a machine and a harness.
 message ReadOwnSettingsRequest {

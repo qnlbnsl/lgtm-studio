@@ -79,6 +79,8 @@ func selectPreset(markers []string) (approvedDefinition, bool, error) {
 			if has["uv.lock"] {
 				suite.Prepare = []string{"uv sync"}
 				suite.Needs.Tools = []string{"uv"}
+			} else if !has["requirements.txt"] {
+				suite.Prepare[0] = `python3 -m venv "$HOME/venv" && "$HOME/venv/bin/pip" install .`
 			}
 		}
 		definition.Suites = append(definition.Suites, suite)

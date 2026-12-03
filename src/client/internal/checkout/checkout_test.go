@@ -42,8 +42,17 @@ func write(t *testing.T, path, text string) {
 	}
 }
 
+// isolateGlobalGitConfig gives Git an empty home. The checkout strips GIT_CONFIG_GLOBAL.
+func isolateGlobalGitConfig(t *testing.T) {
+	t.Helper()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", home)
+}
+
 func newFixture(t *testing.T) fixture {
 	t.Helper()
+	isolateGlobalGitConfig(t)
 	base, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)

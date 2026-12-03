@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/sandbox"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
@@ -107,13 +108,17 @@ func (r *Runner) RecoverDescriptions(ctx context.Context) error {
 		if err != nil {
 			return errGuardUnproved
 		}
+		startID := strings.TrimSuffix(name, ".json")
+		if err := sandbox.RemoveTempFolder(r.opts.StateDir, startID); err != nil {
+			return errGuardJournal
+		}
 		if err := os.Remove(path); err != nil {
 			return errGuardJournal
 		}
 		if err := os.Remove(path + ".lease"); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return errGuardJournal
 		}
-		if err := os.RemoveAll(filepath.Join(r.opts.StateDir, strings.TrimSuffix(name, ".json"))); err != nil {
+		if err := os.RemoveAll(filepath.Join(r.opts.StateDir, startID)); err != nil {
 			return errGuardJournal
 		}
 	}

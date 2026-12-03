@@ -81,7 +81,7 @@ func judge(item string, result processResult, passed, skipped bool) itemResult {
 		r.output = withWords(result.output, atLimitWords)
 	case result.memoryCap:
 		r.outcome = outcomeMemoryCap
-		r.output = withWords(result.output, memoryCapWords)
+		r.output = result.failureOutput()
 	case result.err != nil:
 		r.outcome = outcomeFailed
 		r.output = withWords(result.output, result.err.Error())

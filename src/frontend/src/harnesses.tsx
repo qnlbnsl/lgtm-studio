@@ -2,14 +2,14 @@
 // Every harness is shown the same way. The server sends one choice record for each machine and harness pair.
 import { HarnessDescriptionFailure, type HarnessChoice, type HarnessOption } from '@lgtm/api/agents';
 import { LevelMode } from '@lgtm/api/agent_files';
-import type { ReadOwnSettingsResponse } from '@lgtm/api/harness_settings';
+import { HarnessInstallState, type ReadOwnSettingsResponse } from '@lgtm/api/harness_settings';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { Icon, cx, parseRoute, store } from './lib';
 import { HARNESSES, HARNESS_ORDER, byId } from './data';
 import * as act from './actions';
 import { currentChoices, currentMachine } from './server/agent-records';
 import { agentFilesOffered, saveDocument, staleSave } from './server/agent-files';
-import { harnessSettingsOffered, installHarness, readOwnSettings, useHarnessSettings } from './server/harness-settings';
+import { followHarnessInstall, harnessSettingsOffered, installHarness, readOwnSettings, useHarnessSettings } from './server/harness-settings';
 import * as server from './server/sync';
 import type { Agent, DialogState, Machine, State } from './types';
 import { AddSignInButton, SignInsSeg, signInsOffered } from './signins';
@@ -225,6 +225,8 @@ function InstallHarnessDialog({ s, d }: { s: State; d: DialogState }) {
   const [scope] = useState(server.captureSession);
   const [machineId, setMachineId] = useState<string | undefined>(d.machine);
   const [stage, setStage] = useState<'recipe' | 'requested' | 'import'>('recipe');
+  const [installId, setInstallId] = useState('');
+  const [output, setOutput] = useState('');
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
   const [preview, setPreview] = useState<ReadOwnSettingsResponse>();
@@ -235,8 +237,25 @@ function InstallHarnessDialog({ s, d }: { s: State; d: DialogState }) {
   const current = () => scope?.isCurrent() && store.state.dialog === d;
   useEffect(() => () => readController.current?.abort(), []);
   useEffect(() => {
-    if (stage === 'requested' && installed) setStage('import');
-  }, [stage, installed]);
+    if (stage === 'requested' && !installId && installed) setStage('import');
+  }, [stage, installId, installed]);
+  useEffect(() => {
+    if (!scope || !installId) return;
+    const controller = new AbortController();
+    const decoder = new TextDecoder();
+    void followHarnessInstall(scope, installId, controller.signal, ({ state, output }) => {
+      if (!current()) return;
+      setOutput(decoder.decode(output));
+      if (state === HarnessInstallState.INSTALLED) setStage('import');
+      if (state === HarnessInstallState.FAILED) {
+        setStage('recipe');
+        setError(t('harness_settings.install_failed'));
+      }
+    }).catch((failure) => {
+      if (!controller.signal.aborted && current()) setError(server.reason(failure));
+    });
+    return () => controller.abort();
+  }, [scope, installId]);
 
   const finish = (id: string) => {
     if (d.forAccount) act.openDialog({ type: 'sign-in-add', harness, machine: id });
@@ -246,9 +265,13 @@ function InstallHarnessDialog({ s, d }: { s: State; d: DialogState }) {
     if (!scope || !machine || pending || !canInstall(machine, harness)) return;
     setPending(true);
     setError('');
+    setOutput('');
     try {
-      await installHarness(scope, machine.id, harness);
-      if (current()) setStage('requested');
+      const receipt = await installHarness(scope, machine.id, harness);
+      if (current()) {
+        setInstallId(receipt.installId);
+        setStage('requested');
+      }
     } catch (failure) {
       if (current()) setError(server.reason(failure));
     } finally {
@@ -334,6 +357,7 @@ function InstallHarnessDialog({ s, d }: { s: State; d: DialogState }) {
         {(pending || stage === 'requested') && <p role="status">{t('service.add_subscription.installing')}</p>}
       </>}
     </> : <p role="alert">{t('harness_settings.machine_unavailable')}</p>}
+    {output && <CodeBox text={output} label={t('service.add_subscription.install_output')} />}
     {error && <p role="alert" class="error-text">{error}</p>}
   </Dialog>;
 }

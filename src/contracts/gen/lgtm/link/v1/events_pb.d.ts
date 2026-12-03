@@ -577,7 +577,7 @@ export declare type HarnessInstallOutput = Message<"lgtm.link.v1.HarnessInstallO
   harness: string;
 
   /**
-   * The output, at most 64 KiB in one event.
+   * The output, at most 32,768 bytes in one event.
    *
    * @generated from field: bytes output = 2;
    */

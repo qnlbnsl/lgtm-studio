@@ -595,6 +595,8 @@ func TestCodexSignInThroughTheDeviceCode(t *testing.T) {
 	if _, held := f.sessionRevision(t, work, studio.id); held {
 		t.Fatal("The server holds a session before the owner approved the code.")
 	}
+	runPairedBrowser(t, f.server.URL, "show the pending Codex device sign-in", codexDeviceBrowserScript,
+		"LGTM_DEVICE_ADDRESS="+codexDeviceURL, "LGTM_DEVICE_CODE=CODE-0002")
 	if writeLifecycleFile(approval, nil) != nil {
 		t.Fatal("Could not approve the code.")
 	}

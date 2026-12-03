@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -762,6 +763,20 @@ func testFolderDecodedBudget(t *testing.T) {
 					sendHandshake(t, peer, eventFrame(event))
 					requireEventAck(t, peer, event.GetNumber())
 				}
+				edge := folderFactsEvent(3, operation, command)
+				facts := edge.GetFolderSeen().GetFacts()
+				wire, err := protojson.Marshal(eventFrame(edge))
+				if err != nil || len(wire) >= folderOuterBudget {
+					t.Fatal("The starting JSON frame did not fit in the outer budget.")
+				}
+				facts.MainBranch += strings.Repeat("m", folderOuterBudget-len(wire))
+				sendHandshake(t, peer, eventFrame(edge))
+				requireEventAck(t, peer, 3)
+				edge.Number = 4
+				facts.MainBranch += "m"
+				sendHandshake(t, peer, eventFrame(edge))
+				requireOpenEnd(t, peer, connect.CodeInvalidArgument, openInvalid, "")
+				requireFolderMark(t, f, m.ID, 3)
 			} else {
 				stream := f.admit(t, m.ID, 1)
 				invalidText := folderFactsEvent(3, operation, command)

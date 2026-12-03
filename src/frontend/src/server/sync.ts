@@ -174,7 +174,7 @@ export function expireSession(scope: SessionScope, error: unknown): boolean {
   return true;
 }
 
-function waitForRetry(signal: AbortSignal, delay: number): Promise<void> {
+export function waitForRetry(signal: AbortSignal, delay: number): Promise<void> {
   if (signal.aborted) return Promise.resolve();
   return new Promise((done) => {
     const timer = setTimeout(finish, delay);

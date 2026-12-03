@@ -96,8 +96,8 @@ func (k *goKind) listTests(ctx context.Context, w *workspace, importPath string)
 		argv: []string{pkg.program, "-test.list", "^(Test|Example)"}, dir: pkg.dir, env: w.env,
 		limit: goListLimit, keep: listOutputLimit,
 	})
-	if result.err != nil || result.exitCode != 0 {
-		k.setFailure(importPath, result.output)
+	if result.failed() {
+		k.setFailure(importPath, result.failureOutput())
 		return nil, false
 	}
 	tests := []string{}
@@ -172,8 +172,8 @@ func (k *goKind) findPackages(ctx context.Context, w *workspace, patterns []stri
 	args = append(args, "--")
 	args = append(args, patterns...)
 	result := w.launch.run(ctx, process{argv: args, dir: w.folders.source, env: w.env, limit: goListLimit, keep: listOutputLimit})
-	if result.err != nil || result.exitCode != 0 {
-		return nil, "$ go list\n" + tailText(result.output, outputLimit), fmt.Errorf("testrun: go list failed")
+	if result.failed() {
+		return nil, "$ go list\n" + tailText(result.failureOutput(), outputLimit), fmt.Errorf("testrun: go list failed")
 	}
 	var paths []string
 	for line := range strings.SplitSeq(result.output, "\n") {
@@ -222,8 +222,8 @@ func (k *goKind) build(ctx context.Context, w *workspace, paths []string) (strin
 			defer k.mu.Unlock()
 			pkg := k.packages[importPath]
 			switch {
-			case result.err != nil || result.exitCode != 0:
-				pkg.failure = result.output
+			case result.failed():
+				pkg.failure = result.failureOutput()
 				if pkg.failure == "" {
 					pkg.failure = "The test program did not compile."
 				}

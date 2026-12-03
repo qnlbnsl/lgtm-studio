@@ -82,6 +82,7 @@ type guardJournal struct {
 	FirstCommit         *string         `json:"first_commit,omitempty"`
 	ReleaseReason       json.RawMessage `json:"release_reason,omitempty"`
 	GroupGone           bool            `json:"group_gone,omitempty"`
+	MemoryLimit         bool            `json:"memory_limit,omitempty"`
 
 	// The keeper of the start. KeeperDir holds the keeper's socket and the journal of its guard.
 	KeeperPID       int    `json:"keeper_pid,omitempty"`

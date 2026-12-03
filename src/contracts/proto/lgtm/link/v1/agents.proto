@@ -575,6 +575,9 @@ message AgentStarted {
   // The repository file of the checkout, CLAUDE.md or AGENTS.md. Absent when the checkout has
   // none. Stage 2, part 10.
   optional RepositoryFile repository_file = 10;
+  // The project paths the sandbox could not mount read-only, in the spelling sent with the start.
+  // At most 16 paths, each at most 1,024 bytes. Stage 2, part 12.
+  repeated string skipped_read_only_folders = 11;
 }
 
 // RepositoryFile describes the instruction file of a repository and whether the agent got it.

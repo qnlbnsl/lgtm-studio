@@ -14,6 +14,7 @@ import (
 // added and deleted lines of the head against its merge base with the base, so that a change of the
 // base after the fork does not count, and an unknown ref is NOT_FOUND.
 func TestDiffStatCountsAgainstTheMergeBase(t *testing.T) {
+	isolateGlobalGitConfig(t)
 	dir := t.TempDir()
 	run := func(args ...string) string {
 		out, err := gitOutput(context.Background(), findGit(), dir, nil,

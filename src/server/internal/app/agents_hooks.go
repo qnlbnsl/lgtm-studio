@@ -5,6 +5,7 @@ import (
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/harnesssettings"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/signins"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
@@ -68,6 +69,7 @@ func registerAgentHooks(state *link.State, service *agents.Service, edit func(*l
 			link.ReportHarnessDescribed: func(ctx context.Context, tx *store.Tx, machineID string, event *linkv1.Event) error {
 				return service.ApplyHarnessDescribed(ctx, tx, machineID, event.GetHarnessDescribed())
 			},
+			link.ReportHarnessInstallOutput: harnesssettings.ApplyInstallOutput,
 			link.ReportHarnessesFound: func(ctx context.Context, tx *store.Tx, machineID string, event *linkv1.Event) error {
 				return service.ApplyHarnessesFound(ctx, tx, machineID, event.GetHarnessesFound())
 			},
@@ -83,7 +85,7 @@ func registerAgentHooks(state *link.State, service *agents.Service, edit func(*l
 			link.CommandSteer:           settle,
 			link.CommandCancelTurn:      settle,
 			link.CommandStopAgent:       settle,
-			link.CommandDescribeHarness: settle,
+			link.CommandDescribeHarness: harnesssettings.SettleInstall,
 			// The level of a living agent, stage 1, part 2.
 			link.CommandSetLevel: service.SettleLevel,
 			// The model and effort of a living agent and a compaction by hand, stage 2, part 8.

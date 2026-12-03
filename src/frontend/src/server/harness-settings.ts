@@ -1,14 +1,15 @@
 import { useEffect, useState } from 'preact/hooks';
 import type { MessageInitShape } from '@bufbuild/protobuf';
-import type { CallOptions } from '@connectrpc/connect';
+import { Code, ConnectError, type CallOptions } from '@connectrpc/connect';
 import {
-  HarnessSettingsService, type HarnessSettings, type ModelRow, type ModelRowSchema, type ModelTable,
+  HarnessInstallState, HarnessSettingsService, type HarnessSettings, type ModelRow, type ModelRowSchema, type ModelTable,
+  type FollowHarnessInstallResponse,
 } from '@lgtm/api/harness_settings';
 import { update } from '../lib';
 import { offers } from './api';
 import { actionOptions, requestKey } from './agent-actions';
 import { agentActionUnresolved } from './agent-copy';
-import { expireSession, followWatch, type SessionScope, type WatchFeed } from './sync';
+import { expireSession, followWatch, waitForRetry, type SessionScope, type WatchFeed } from './sync';
 
 export const harnessSettingsOffered = () => offers(HarnessSettingsService.typeName);
 
@@ -102,6 +103,27 @@ export async function decideModelRow(scope: SessionScope, projectId: string, { h
 
 export const installHarness = (scope: SessionScope, clientId: string, harness: string) =>
   mutate(scope, ['install', clientId, harness], (options) => scope.clients.harnessSettings.installHarness({ clientId, harness }, options));
+
+/** Each opening reads a full snapshot, so reconnecting continues without repeating output. */
+export async function followHarnessInstall(scope: SessionScope, installId: string, signal: AbortSignal,
+    show: (snapshot: FollowHarnessInstallResponse) => void): Promise<void> {
+  const both = AbortSignal.any([scope.signal, signal]);
+  for (let delay = 500; !both.aborted; delay = Math.min(delay * 2, 8000)) {
+    try {
+      for await (const snapshot of scope.clients.harnessSettings.followHarnessInstall({ installId }, { signal: both })) {
+        if (both.aborted) return;
+        show(snapshot);
+        if (snapshot.state !== HarnessInstallState.RUNNING) return;
+        delay = 500;
+      }
+    } catch (error) {
+      if (both.aborted || expireSession(scope, error)) return;
+      const code = ConnectError.from(error).code;
+      if (code !== Code.Unavailable && code !== Code.Aborted && code !== Code.DeadlineExceeded) throw error;
+    }
+    await waitForRetry(both, delay);
+  }
+}
 
 export async function readOwnSettings(scope: SessionScope, clientId: string, harness: string, signal: AbortSignal) {
   try {

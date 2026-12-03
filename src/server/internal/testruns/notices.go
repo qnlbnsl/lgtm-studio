@@ -20,7 +20,7 @@ const accountLimit = 32 << 10
 const listedFailures = 20
 
 // outputExcerpt is the most bytes of one result's output in an account.
-const outputExcerpt = 1 << 10
+const outputExcerpt = 2 << 10
 
 // deliverNotices sends the end of each finished run to the agent that made it, one write for each
 // run, with the lock of the agent's machine. Without a delivery installed, the notices wait.
@@ -86,7 +86,11 @@ func runAccount(ctx context.Context, q machines.Querier, runID string, notice bo
 	} else {
 		fmt.Fprintf(&b, "Test run %s is %s.\n", run.GetId(), stateWord(run.GetState().String(), "TEST_RUN_STATE_"))
 	}
-	fmt.Fprintf(&b, "Items: %d, done %d, failed %d. Test time %d ms.\n", run.GetItems(), run.GetItemsDone(), run.GetItemsFailed(), run.GetTestMilliseconds())
+	fmt.Fprintf(&b, "Items: %d, done %d, failed %d. Test time %d ms.", run.GetItems(), run.GetItemsDone(), run.GetItemsFailed(), run.GetTestMilliseconds())
+	if run.GetFinishedAt() != nil {
+		fmt.Fprintf(&b, " Wall time %d ms.", run.GetWallMilliseconds())
+	}
+	b.WriteByte('\n')
 	if run.GetDefinitionDiffers() {
 		b.WriteString("The test definition in the checkout differs from the approved one, so the run used the approved one, and the owner sees the file as a proposal.\n")
 	}
@@ -110,7 +114,11 @@ func runAccount(ctx context.Context, q machines.Querier, runID string, notice bo
 		fmt.Fprintf(&b, "\n%s on %s: %s %s in %d ms.\n", result.GetSuiteKey(), result.GetOs(), result.GetItem(),
 			stateWord(result.GetOutcome().String(), "TEST_RESULT_OUTCOME_"), result.GetDurationMilliseconds())
 		if output := result.GetOutput(); output != "" {
-			b.WriteString(clip(output, outputExcerpt))
+			start := max(0, len(output)-outputExcerpt)
+			for start < len(output) && !utf8.RuneStart(output[start]) {
+				start++
+			}
+			b.WriteString(output[start:])
 			b.WriteString("\n")
 		}
 	}

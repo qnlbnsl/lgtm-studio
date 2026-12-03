@@ -1200,6 +1200,14 @@ export declare type AgentStarted = Message<"lgtm.link.v1.AgentStarted"> & {
    * @generated from field: optional lgtm.link.v1.RepositoryFile repository_file = 10;
    */
   repositoryFile?: RepositoryFile | undefined;
+
+  /**
+   * The project paths the sandbox could not mount read-only, in the spelling sent with the start.
+   * At most 16 paths, each at most 1,024 bytes. Stage 2, part 12.
+   *
+   * @generated from field: repeated string skipped_read_only_folders = 11;
+   */
+  skippedReadOnlyFolders: string[];
 };
 
 /**

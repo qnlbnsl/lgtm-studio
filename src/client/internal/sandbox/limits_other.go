@@ -25,3 +25,6 @@ func (l *Limiter) Loop(context.Context, func() int, func(Limits)) {}
 
 // Wrap returns the command as it is.
 func (l *Limiter) Wrap(command Command) Command { return command }
+
+// ControlProgram is empty on a platform without systemd scopes.
+func (l *Limiter) ControlProgram() string { return "" }

@@ -46,7 +46,7 @@ func (s *Store) appendReport(ctx context.Context, filter *OutgoingFilter, event 
 	}
 	number, err := s.appendAtNext(ctx, func(number uint64) ([]byte, string, error) {
 		report.Number = number
-		if proto.Size(report) <= eventWireLimit {
+		if proto.Size(report) <= reportWireLimit(report) {
 			var checkoutPath string
 			if saveCheckout {
 				checkoutPath = report.GetFolderSeen().GetFacts().GetResolvedPath()

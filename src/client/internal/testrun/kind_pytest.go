@@ -20,10 +20,10 @@ func (pytestKind) list(ctx context.Context, w *workspace) ([]string, string, err
 		env: w.env, loopback: w.suite.loopback(), limit: defaultPrepareMax, keep: listOutputLimit,
 	})
 	// Pytest exits with status 5 when it collects no tests.
-	if result.err == nil && !result.atLimit && result.exitCode == 5 {
+	if result.err == nil && !result.atLimit && !result.memoryCap && result.exitCode == 5 {
 		return nil, "", nil
 	}
-	if result.err != nil || result.exitCode != 0 || result.atLimit {
+	if result.failed() {
 		return fileListError(kindPytest, result)
 	}
 

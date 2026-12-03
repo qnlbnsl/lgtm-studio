@@ -143,15 +143,8 @@ ON CONFLICT (tree_id) DO NOTHING`, header.GetTreeId(), uploadID, int64(header.Ge
 			return err
 		}
 		stored = tag.RowsAffected() == 1
-		if !stored {
-			var digest []byte
-			if err := tx.QueryRow(ctx, `SELECT sha256 FROM test_sources WHERE tree_id = $1`, header.GetTreeId()).Scan(&digest); err != nil {
-				return err
-			}
-			if !bytes.Equal(digest, header.GetSha256()) {
-				return errSourceMismatch
-			}
-		}
+		// Another packing may have a different digest, as in HasTestSource. This upload
+		// already matched its own header, so it can bind the canonical tree to its owner.
 		return holdSource(ctx, tx, header)
 	})
 	if err != nil || !stored {

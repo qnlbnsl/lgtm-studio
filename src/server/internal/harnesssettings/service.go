@@ -23,7 +23,7 @@ type Options struct {
 	Sessions *auth.Sessions
 	Follower *store.Follower
 	Shutdown context.Context
-	Install  func(context.Context, *store.Tx, string, string) error
+	Install  func(context.Context, *store.Tx, string, string) (string, error)
 	Machines interface {
 		Call(context.Context, string, machinecalls.Request) (machinecalls.Result, error)
 	}
@@ -183,7 +183,14 @@ func (s *Service) InstallHarness(ctx context.Context, req *connect.Request[webv1
 	response := &webv1.InstallHarnessResponse{}
 	err := s.write(ctx, req.Header(), lgtmv1connect.HarnessSettingsServiceInstallHarnessProcedure, req.Msg, response,
 		func(ctx context.Context, tx *store.Tx) error {
-			return s.options.Install(ctx, tx, req.Msg.GetClientId(), req.Msg.GetHarness())
+			machine, harness := req.Msg.GetClientId(), req.Msg.GetHarness()
+			id, err := s.options.Install(ctx, tx, machine, harness)
+			if err != nil {
+				return err
+			}
+			response.InstallId = id
+			_, err = tx.Exec(ctx, "INSERT INTO harness_installs (id, machine_id, harness) VALUES ($1, $2, $3)", id, machine, harness)
+			return err
 		})
 	if err != nil {
 		return nil, err

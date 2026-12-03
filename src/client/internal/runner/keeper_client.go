@@ -446,6 +446,9 @@ func bootChanged(record guardJournal) bool {
 // inbox have it, and the server fails a lead that had not started as before its start (finding m1
 // of the conformance review of full survival).
 func (r *Runner) recoveryEvidence(record guardJournal, ended linkv1.AgentReportReason) releaseEvidence {
+	if ended == 0 && record.MemoryLimit {
+		ended = linkv1.AgentReportReason_AGENT_REPORT_REASON_MEMORY_LIMIT
+	}
 	if ended == 0 && bootChanged(record) {
 		ended = reasonMachineRestarted
 	}
@@ -488,6 +491,11 @@ func recoverKeptUnderLease(ctx context.Context, path string, lease *os.File, rec
 		if err := recoverGuard(ctx, inner, nil); err != nil {
 			return err
 		}
+		proof, err := readGuardJournal(inner)
+		if err != nil {
+			return errGuardJournal
+		}
+		record.MemoryLimit = proof.MemoryLimit
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return errGuardJournal
 	}

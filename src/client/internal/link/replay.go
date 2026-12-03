@@ -18,6 +18,8 @@ const (
 	reportVersion    byte = 1
 	eventWireLimit        = 48 << 10
 	linkMessageLimit      = 64 << 10
+	// A start can carry a 32 KiB repository file, an 8 KiB worktree path and 16 folder names.
+	startWithSkippedFoldersLimit = 60 << 10
 )
 
 var errInvalidReport = errors.New("link: invalid report")
@@ -160,6 +162,10 @@ func (r *replay) next(handoff ...func(*linkv1.Event)) (*linkv1.Event, error) {
 		}
 		return nil, errReplayHeld
 	}
+	// Fit older install output after screening the whole piece. Keep its durable event number.
+	if output := event.GetHarnessInstallOutput(); len(output.GetOutput()) > installOutputLimit {
+		output.Output = output.Output[:installOutputLimit]
+	}
 	if len(handoff) != 0 && handoff[0] != nil {
 		handoff[0](event)
 	}
@@ -191,10 +197,17 @@ func decodeNumberedReport(number uint64, data []byte) (*linkv1.Event, error) {
 		return nil, err
 	}
 	report.Number = number
-	if proto.Size(report) > eventWireLimit {
+	if proto.Size(report) > reportWireLimit(report) {
 		return nil, ErrStoreDamaged
 	}
 	return report, nil
+}
+
+func reportWireLimit(event *linkv1.Event) int {
+	if len(event.GetAgentStarted().GetSkippedReadOnlyFolders()) > 0 {
+		return startWithSkippedFoldersLimit
+	}
+	return eventWireLimit
 }
 
 func decodeReport(data []byte) (*linkv1.Event, error) {
@@ -374,6 +387,7 @@ func validAgentReport(event *linkv1.Event) bool {
 			validOptionalReportString(started.ModelId, choiceIDLimit) &&
 			validOptionalReportString(started.EffortId, choiceIDLimit) &&
 			validOptionalReportString(started.ModeId, choiceIDLimit) &&
+			validSkippedReadOnlyFolders(started.SkippedReadOnlyFolders) &&
 			validOptionalReportString(started.WorktreePath, worktreePathLimit)
 	case *linkv1.Event_AgentStartFailed:
 		if report == nil {
@@ -453,6 +467,18 @@ func validAgentReport(event *linkv1.Event) bool {
 	}
 }
 
+func validSkippedReadOnlyFolders(folders []string) bool {
+	if len(folders) > 16 {
+		return false
+	}
+	for _, folder := range folders {
+		if !validReportString(folder, 1024) || (!strings.HasPrefix(folder, "/") && !strings.HasPrefix(folder, "~/")) {
+			return false
+		}
+	}
+	return true
+}
+
 // contextTokenLimit bounds both numbers of ContextObserved, as the runner bounds a reading.
 const contextTokenLimit = 10_000_000
 
@@ -483,6 +509,7 @@ func validStartFailureReason(reason linkv1.AgentReportReason) bool {
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_MACHINE_RESTARTED,
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_ACCOUNT_CHANGED,
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_ISOLATION_UNAVAILABLE,
+		linkv1.AgentReportReason_AGENT_REPORT_REASON_MEMORY_LIMIT,
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_OTHER:
 		return true
 	}
@@ -500,6 +527,7 @@ func validEndReason(reason linkv1.AgentReportReason) bool {
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_STOPPED,
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_MACHINE_RESTARTED,
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_CLIENT_UPDATED,
+		linkv1.AgentReportReason_AGENT_REPORT_REASON_MEMORY_LIMIT,
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_OTHER:
 		return true
 	}

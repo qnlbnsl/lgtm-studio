@@ -33,7 +33,7 @@ func (playwrightKind) list(ctx context.Context, w *workspace) ([]string, string,
 		argv: []string{tool, "test", "--list", "--reporter=json", "--pass-with-no-tests"},
 		dir:  w.folders.source, env: env, loopback: w.suite.loopback(), limit: defaultPrepareMax,
 	})
-	if result.err != nil || result.exitCode != 0 || result.atLimit {
+	if result.failed() {
 		return fileListError(kindPlaywright, result)
 	}
 
@@ -132,7 +132,7 @@ func missingTestFile(item string) itemResult {
 
 func fileListError(name string, result processResult) ([]string, string, error) {
 	err := fmt.Errorf("the %s list failed", name)
-	output := withWords(result.output, err.Error())
+	output := withWords(result.failureOutput(), err.Error())
 	if result.err != nil {
 		output = withWords(output, result.err.Error())
 	}

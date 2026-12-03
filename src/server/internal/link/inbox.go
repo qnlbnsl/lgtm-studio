@@ -19,6 +19,10 @@ import (
 )
 
 const commandEventLimit = 48 << 10
+const harnessInstallPieceLimit = 32 << 10
+
+// startWithSkippedFoldersLimit fits 16 names alongside the worktree path and repository file.
+const startWithSkippedFoldersLimit = 60 << 10
 
 var (
 	ErrEventNumberZero = store.NewDomainError("The event number is outside the allowed range.")
@@ -222,7 +226,11 @@ func validRepositoryRoot(root *string) bool {
 
 // permittedReportKind classifies the shape even when replay skips the report's effect.
 func permittedReportKind(approval machines.Approval, event *linkv1.Event) ReportKind {
-	if proto.Size(event) > commandEventLimit {
+	limit := commandEventLimit
+	if len(event.GetAgentStarted().GetSkippedReadOnlyFolders()) > 0 {
+		limit = startWithSkippedFoldersLimit
+	}
+	if proto.Size(event) > limit {
 		return ""
 	}
 	if report, ok := event.GetReport().(*linkv1.Event_Facts); ok && report != nil && validFacts(report.Facts) {
@@ -280,6 +288,10 @@ func ordinaryReportKind(event *linkv1.Event) ReportKind {
 	case *linkv1.Event_HarnessDescribed:
 		if report != nil && validHarnessDescribed(report.HarnessDescribed) {
 			return ReportHarnessDescribed
+		}
+	case *linkv1.Event_HarnessInstallOutput:
+		if report != nil && validHarnessInstallOutput(report.HarnessInstallOutput) {
+			return ReportHarnessInstallOutput
 		}
 	case *linkv1.Event_RepositoryMade:
 		if report != nil && validRepositoryMade(report.RepositoryMade) {
@@ -540,6 +552,7 @@ func validAgentStarted(report *linkv1.AgentStarted) bool {
 		validOptionalReportText(report.ModelId, 128) &&
 		validOptionalReportText(report.EffortId, 128) &&
 		validOptionalReportText(report.ModeId, 128) &&
+		validReadOnlyFolders(report.SkippedReadOnlyFolders) &&
 		(report.WorktreePath == nil || validResolvedPath(*report.WorktreePath))
 }
 
@@ -648,6 +661,11 @@ func validTurnEnded(report *linkv1.TurnEnded) bool {
 	return report != nil && validReportAgent(report.AgentId, report.StartId, report.RunId) &&
 		validCommandTurn(report.Turn) && report.Outcome >= linkv1.TurnOutcome_TURN_OUTCOME_FINISHED &&
 		report.Outcome <= linkv1.TurnOutcome_TURN_OUTCOME_FAILED
+}
+
+func validHarnessInstallOutput(report *linkv1.HarnessInstallOutput) bool {
+	return (report.GetHarness() == "claude" || report.GetHarness() == "codex") &&
+		len(report.GetOutput()) > 0 && len(report.GetOutput()) <= harnessInstallPieceLimit
 }
 
 func validHarnessDescribed(report *linkv1.HarnessDescribed) bool {

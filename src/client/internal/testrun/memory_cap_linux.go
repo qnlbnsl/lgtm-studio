@@ -3,9 +3,9 @@
 package testrun
 
 import (
-	"bufio"
 	"bytes"
 	"context"
+	"crypto/rand"
 	"fmt"
 	"os"
 	"os/exec"
@@ -39,7 +39,7 @@ type memoryCap struct {
 // memoryCapSupported says whether this runner can cap the memory of a run: it has a systemd user
 // session whose manager may set the memory of its units (rule 66).
 func memoryCapSupported(ctx context.Context, env []string) bool {
-	if lookPath("systemd-run", env) == "" || lookPath("systemctl", env) == "" {
+	if lookPath("systemd-run", env) == "" || lookPath("systemctl", env) == "" || lookPath("env", env) == "" {
 		return false
 	}
 	ctx, cancel := context.WithTimeout(ctx, systemdCallLimit)
@@ -49,8 +49,14 @@ func memoryCapSupported(ctx context.Context, env []string) bool {
 	if err != nil || !strings.HasPrefix(manager, "/") {
 		return false
 	}
-	controls, err := os.ReadFile(filepath.Join(cgroupRoot, manager, "cgroup.subtree_control"))
-	return err == nil && containsWord(string(controls), "memory")
+	controls, err := os.ReadFile(filepath.Join(cgroupRoot, manager, "cgroup.controllers"))
+	if err != nil || !containsWord(string(controls), "memory") {
+		return false
+	}
+	// A user manager can be running without support for the scope policy that records a kill.
+	probe := systemdCommand(ctx, env, "systemd-run", "--user", "--scope", "--quiet", "--collect",
+		"--property=OOMPolicy=stop", "--", lookPath("true", env))
+	return probe.Run() == nil
 }
 
 // memoryCapBytes is the cap of a runner with memoryBytes: its memory minus 2 gibibytes, or 80
@@ -67,8 +73,15 @@ func memoryCapBytes(memoryBytes uint64) uint64 {
 // startMemoryCap sets the slice's limits and keeps the slice alive for the part with a holder
 // process, so that its counters stay readable between items.
 func startMemoryCap(ctx context.Context, env []string, capBytes uint64) (*memoryCap, error) {
+	// The kernel enforces limits in pages. Round down so the applied value stays within the cap.
+	page := uint64(os.Getpagesize())
+	capBytes -= capBytes % page
+	if capBytes == 0 {
+		return nil, fmt.Errorf("testrun: the memory cap of the runner is smaller than a page")
+	}
+	limit := strconv.FormatUint(capBytes, 10)
 	m := &memoryCap{env: env}
-	holder := systemdCommand(context.WithoutCancel(ctx), env, "systemd-run", m.scopeArgs("sleep", "2147483647")...)
+	holder := systemdCommand(context.WithoutCancel(ctx), env, "systemd-run", m.scopeArgs("", "sleep", "2147483647")...)
 	holder.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	if err := holder.Start(); err != nil {
 		return nil, fmt.Errorf("testrun: could not start the holder of the slice: %w", err)
@@ -77,7 +90,7 @@ func startMemoryCap(ctx context.Context, env []string, capBytes uint64) (*memory
 	callCtx, cancel := context.WithTimeout(ctx, systemdCallLimit)
 	defer cancel()
 	set := systemdCommand(callCtx, env, "systemctl", "--user", "set-property", "--runtime", sliceName,
-		"MemoryMax="+strconv.FormatUint(capBytes, 10), "MemorySwapMax=0")
+		"MemoryMax="+limit, "MemorySwapMax=0")
 	if out, err := set.CombinedOutput(); err != nil {
 		m.stop()
 		return nil, fmt.Errorf("testrun: could not set the cap of the slice: %v: %s", err, bytes.TrimSpace(out))
@@ -86,9 +99,10 @@ func startMemoryCap(ctx context.Context, env []string, capBytes uint64) (*memory
 	for range 50 {
 		out, err := systemdCommand(callCtx, env, "systemctl", "--user", "show", "--property=ControlGroup", "--value", sliceName).Output()
 		group := strings.TrimSpace(string(out))
-		if err == nil && strings.HasPrefix(group, "/") {
-			if _, err := os.Stat(filepath.Join(cgroupRoot, group, "memory.events")); err == nil {
-				m.group = filepath.Join(cgroupRoot, group)
+		if err == nil && strings.HasPrefix(group, "/") && group != "/" {
+			path := filepath.Join(cgroupRoot, group)
+			if hasMemoryLimits(path, limit) {
+				m.group = path
 				return m, nil
 			}
 		}
@@ -101,40 +115,93 @@ func startMemoryCap(ctx context.Context, env []string, capBytes uint64) (*memory
 		}
 	}
 	m.stop()
-	return nil, fmt.Errorf("testrun: the slice %s did not appear", sliceName)
+	return nil, fmt.Errorf("testrun: the slice %s did not show the configured memory and swap limits", sliceName)
 }
 
-func (m *memoryCap) scopeArgs(argv ...string) []string {
+func hasMemoryLimits(group, limit string) bool {
+	memory, memErr := os.ReadFile(filepath.Join(group, "memory.max"))
+	swap, swapErr := os.ReadFile(filepath.Join(group, "memory.swap.max"))
+	return memErr == nil && swapErr == nil && strings.TrimSpace(string(memory)) == limit && strings.TrimSpace(string(swap)) == "0"
+}
+
+func (m *memoryCap) scopeArgs(unit string, argv ...string) []string {
+	args := []string{"--user", "--scope", "--quiet", "--slice=" + sliceName}
+	if unit == "" {
+		args = append(args, "--collect")
+	} else {
+		// Failed scopes stay loaded until the launcher has read their result.
+		args = append(args, "--unit="+unit, "--property=MemoryAccounting=yes", "--property=OOMPolicy=stop")
+	}
 	// The scope runs without the session bus address, so that a browser cannot move itself out of
 	// the slice (rule 65), and without the runtime folder, which only systemd-run needs.
-	return append([]string{"--user", "--scope", "--quiet", "--collect", "--slice=" + sliceName, "--",
-		"env", "-u", "XDG_RUNTIME_DIR", "-u", "DBUS_SESSION_BUS_ADDRESS"}, argv...)
+	args = append(args, "--", lookPath("env", m.env), "-u", "XDG_RUNTIME_DIR", "-u", "DBUS_SESSION_BUS_ADDRESS")
+	return append(args, argv...)
 }
 
 // wrap runs argv inside a scope of the slice.
-func (m *memoryCap) wrap(argv []string) []string {
-	return append([]string{"systemd-run"}, m.scopeArgs(argv...)...)
+func (m *memoryCap) wrap(argv []string) ([]string, string) {
+	unit := "lgtm-test-" + rand.Text() + ".scope"
+	return append([]string{lookPath("systemd-run", m.env)}, m.scopeArgs(unit, argv...)...), unit
 }
 
-// oomKills returns how many processes the cap of the slice ended so far.
-func (m *memoryCap) oomKills() uint64 {
-	if m == nil || m.group == "" {
-		return 0
-	}
-	file, err := os.Open(filepath.Join(m.group, "memory.events"))
+// capEvents counts out-of-memory conditions raised by the slice's own memory limit.
+func (m *memoryCap) capEvents() uint64 {
+	data, err := os.ReadFile(filepath.Join(m.group, "memory.events.local"))
 	if err != nil {
 		return 0
 	}
-	defer file.Close()
-	scanner := bufio.NewScanner(file)
-	for scanner.Scan() {
-		name, value, _ := strings.Cut(scanner.Text(), " ")
-		if name == "oom_kill" {
+	for line := range strings.SplitSeq(string(data), "\n") {
+		if value, ok := strings.CutPrefix(line, "oom "); ok {
 			n, _ := strconv.ParseUint(value, 10, 64)
 			return n
 		}
 	}
 	return 0
+}
+
+// scopeEndedAtCap uses the scope's own result to identify the victim. A sibling can fail its
+// assertions during the same interval without being the process that the limit ended.
+func (m *memoryCap) scopeEndedAtCap(ctx context.Context, unit string) bool {
+	ctx, cancel := context.WithTimeout(ctx, systemdCallLimit)
+	defer cancel()
+	for range 3 {
+		out, err := systemdCommand(ctx, m.env, "systemctl", "--user", "show", unit, "--property=Result", "--value").Output()
+		if err != nil {
+			return false
+		}
+		if result := strings.TrimSpace(string(out)); result == "oom-kill" {
+			// Wait for the scope to finish stopping before clearing its failed state.
+			_ = systemdCommand(ctx, m.env, "systemctl", "--user", "stop", unit).Run()
+			_ = systemdCommand(ctx, m.env, "systemctl", "--user", "reset-failed", unit).Run()
+			return true
+		} else if result != "success" {
+			return false
+		}
+		// The process can exit before the service manager sees the kernel's notification.
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(25 * time.Millisecond):
+		}
+	}
+	return false
+}
+
+// dockerParent names the slice for a Docker daemon using the cgroupfs driver.
+func (m *memoryCap) dockerParent() string {
+	return strings.TrimPrefix(m.group, cgroupRoot)
+}
+
+func (m *memoryCap) containsProcess(pid string) bool {
+	number, err := strconv.Atoi(pid)
+	if err != nil || number <= 0 {
+		return false
+	}
+	data, err := os.ReadFile(filepath.Join("/proc", strconv.Itoa(number), "cgroup"))
+	if err != nil {
+		return false
+	}
+	return strings.HasPrefix(string(data), "0::"+m.dockerParent()+"/")
 }
 
 // stop ends the holder. The slice stays with its limits for the next part.
@@ -150,20 +217,10 @@ func (m *memoryCap) stop() {
 // systemdCommand runs a program of systemd with the client's environment, which holds the runtime
 // folder that the user's service manager needs, and without the session bus address.
 func systemdCommand(ctx context.Context, env []string, name string, args ...string) *exec.Cmd {
-	cmd := exec.CommandContext(ctx, name, args...)
+	cmd := exec.CommandContext(ctx, lookPath(name, env), args...)
 	cmd.Env = withoutVariable(env, "DBUS_SESSION_BUS_ADDRESS")
 	cmd.WaitDelay = time.Second
 	return cmd
-}
-
-func withoutVariable(env []string, name string) []string {
-	out := make([]string, 0, len(env))
-	for _, entry := range env {
-		if !strings.HasPrefix(entry, name+"=") {
-			out = append(out, entry)
-		}
-	}
-	return out
 }
 
 func containsWord(text, word string) bool {

@@ -316,8 +316,9 @@ func (r *Runner) prepareCodexRelay(launch *adapterLaunch, limits func(*linkv1.Ac
 	})
 	script := "#!/bin/sh\nexec " + shellQuote(r.opts.HelperExecutable) + " " + UsageRelayRole + " " + shellQuote(dir) + " \"$@\"\n"
 	scriptPath := filepath.Join(dir, usageRelayScript)
+	configPath := filepath.Join(dir, usageRelayConfig)
 	if strings.ContainsAny(dir+r.opts.HelperExecutable, "\x00\n") ||
-		os.WriteFile(filepath.Join(dir, usageRelayConfig), setup, 0o600) != nil ||
+		os.WriteFile(configPath, setup, 0o600) != nil ||
 		os.WriteFile(scriptPath, []byte(script), 0o500) != nil {
 		remove()
 		return func() {}
@@ -329,11 +330,18 @@ func (r *Runner) prepareCodexRelay(launch *adapterLaunch, limits func(*linkv1.Ac
 	}
 	r.relays.starts[key] = &usageRelayStart{limits: limits, dir: dir}
 	r.relays.mu.Unlock()
-	members := make(map[string][32]byte, len(launch.Members)+1)
+	members := make(map[string][32]byte, len(launch.Members)+2)
 	for path, sum := range launch.Members {
 		members[path] = sum
 	}
 	members[scriptPath] = sha256.Sum256([]byte(script))
+	if launch.Sandbox != nil {
+		// The relay needs only its checked configuration file and its socket in the sandbox.
+		members[configPath] = sha256.Sum256(setup)
+		box := *launch.Sandbox
+		box.RelaySocket = socket
+		launch.Sandbox = &box
+	}
 	launch.Members, launch.CodexOverride = members, scriptPath
 	return func() {
 		r.relays.mu.Lock()

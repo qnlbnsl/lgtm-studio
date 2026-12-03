@@ -45,6 +45,8 @@ type sandboxLaunch struct {
 	ClientProgram string `json:",omitempty"`
 	// ToolSocket is the socket of the start's tool server, or empty without tools.
 	ToolSocket string `json:",omitempty"`
+	// RelaySocket is the usage relay's socket for this Codex launch.
+	RelaySocket string `json:",omitempty"`
 	// ReadOnlyFolders are the read-only folders of the agent's project (rules 51a to 51d).
 	ReadOnlyFolders []string `json:",omitempty"`
 	// AttachmentsFolder is the agent's folder of attached files in the state folder, which every
@@ -64,6 +66,9 @@ type sandboxLaunch struct {
 type sandboxScope struct {
 	Prefix    []string
 	Variables []string `json:",omitempty"`
+	Systemctl string   `json:",omitempty"`
+	// Unit is assigned by the guard supervisor for this invocation.
+	Unit string `json:",omitempty"`
 }
 
 // errIsolationUnavailable fails a start on a machine whose sandbox did not pass its probe, or whose
@@ -279,13 +284,8 @@ func (i *Isolation) startLaunch(launch adapterLaunch, startID, agentFolder, tool
 	if i == nil || i.opts.StandIn {
 		return launch, nil
 	}
-	result, digest, ok := i.working()
+	result, digest, ok := i.startIsolation(request)
 	if !ok {
-		return adapterLaunch{}, errIsolationUnavailable
-	}
-	if request.GetHarness() == codexHarness &&
-		request.GetPermissionLevel() != linkv1.PermissionLevel_PERMISSION_LEVEL_FULL_ACCESS &&
-		!slices.Contains(result.Nested, codexHarness) {
 		return adapterLaunch{}, errIsolationUnavailable
 	}
 	launch, err := i.attach(launch, result, digest, startID, agentFolder, toolSocket, request.GetReadOnlyFolders())
@@ -297,6 +297,18 @@ func (i *Isolation) startLaunch(launch adapterLaunch, startID, agentFolder, tool
 		launch.Sandbox.AttachmentsFolder = folder
 	}
 	return launch, nil
+}
+
+// startIsolation checks rules 27 and 37 against the same probe that a launch will use.
+func (i *Isolation) startIsolation(request *linkv1.StartAgent) (sandbox.Result, [32]byte, bool) {
+	if i == nil || i.opts.StandIn {
+		return sandbox.Result{}, [32]byte{}, true
+	}
+	result, digest, ok := i.working()
+	allowsCodex := request.GetHarness() != codexHarness ||
+		request.GetPermissionLevel() == linkv1.PermissionLevel_PERMISSION_LEVEL_FULL_ACCESS ||
+		slices.Contains(result.Nested, codexHarness)
+	return result, digest, ok && allowsCodex
 }
 
 // otherLaunch returns the launch of a description, an account read or a sign-in with its sandbox,
@@ -335,7 +347,7 @@ func (i *Isolation) attach(launch adapterLaunch, result sandbox.Result, digest [
 	}
 	if result.Limits != nil && i.limiter != nil {
 		if prefix := i.limiter.Wrap(sandbox.Command{}).Args; len(prefix) > 0 {
-			box.Scope = &sandboxScope{Prefix: prefix, Variables: slices.Clone(i.opts.ScopeVariables)}
+			box.Scope = &sandboxScope{Prefix: prefix, Variables: slices.Clone(i.opts.ScopeVariables), Systemctl: i.limiter.ControlProgram()}
 		}
 	}
 	// Sprint B: a machine whose private network works gives each start its own (rules 52 and 57).
@@ -440,7 +452,7 @@ func validSandboxLaunch(launch adapterLaunch) bool {
 			return false
 		}
 	}
-	for _, path := range []string{box.GitFolder, box.ClientProgram, box.ToolSocket} {
+	for _, path := range []string{box.GitFolder, box.ClientProgram, box.ToolSocket, box.RelaySocket} {
 		if path != "" && !cleanSandboxPath(path) {
 			return false
 		}
@@ -453,8 +465,11 @@ func validSandboxLaunch(launch adapterLaunch) bool {
 			return false
 		}
 	}
-	if scope := box.Scope; scope != nil && (len(scope.Prefix) == 0 || !cleanSandboxPath(scope.Prefix[0])) {
-		return false
+	if scope := box.Scope; scope != nil {
+		if len(scope.Prefix) == 0 || !cleanSandboxPath(scope.Prefix[0]) ||
+			scope.Systemctl != "" && !cleanSandboxPath(scope.Systemctl) {
+			return false
+		}
 	}
 	if box.Pasta != "" && !cleanSandboxPath(box.Pasta) {
 		return false
@@ -510,7 +525,7 @@ func sandboxCommand(launch adapterLaunch, env []string, dir *os.File) (*exec.Cmd
 		AgentFolder: box.AgentFolder, AgentFolderFile: dir, GitFolder: box.GitFolder,
 		SearchPath: environmentValue(env, "PATH"), Members: members,
 		ClientProgram: box.ClientProgram, ToolSocket: box.ToolSocket, ReadOnlyFolders: box.ReadOnlyFolders,
-		AttachmentsFolder: box.AttachmentsFolder,
+		AttachmentsFolder: box.AttachmentsFolder, RelaySocket: box.RelaySocket,
 	}
 	if signIn := launch.SignIn; signIn != nil {
 		spec.HarnessFolder = signIn.Home
@@ -547,7 +562,7 @@ func sandboxCommand(launch adapterLaunch, env []string, dir *os.File) (*exec.Cmd
 	// sandbox when pasta fails. A sandbox that never starts ends the wait when the plan closes.
 	plan.JoinNetwork()
 	if scope := box.Scope; scope != nil {
-		command.Args = append(slices.Clone(scope.Prefix), command.Args...)
+		command.Args = append(scope.commandPrefix(), command.Args...)
 		command.Path = scope.Prefix[0]
 		// systemd-run reaches the user's manager through these, and the scope removes them inside.
 		env = append(slices.Clone(env), scope.Variables...)

@@ -58,6 +58,9 @@ const (
 	// HarnessSettingsServiceInstallHarnessProcedure is the fully-qualified name of the
 	// HarnessSettingsService's InstallHarness RPC.
 	HarnessSettingsServiceInstallHarnessProcedure = "/lgtm.v1.HarnessSettingsService/InstallHarness"
+	// HarnessSettingsServiceFollowHarnessInstallProcedure is the fully-qualified name of the
+	// HarnessSettingsService's FollowHarnessInstall RPC.
+	HarnessSettingsServiceFollowHarnessInstallProcedure = "/lgtm.v1.HarnessSettingsService/FollowHarnessInstall"
 	// HarnessSettingsServiceReadOwnSettingsProcedure is the fully-qualified name of the
 	// HarnessSettingsService's ReadOwnSettings RPC.
 	HarnessSettingsServiceReadOwnSettingsProcedure = "/lgtm.v1.HarnessSettingsService/ReadOwnSettings"
@@ -83,6 +86,9 @@ type HarnessSettingsServiceClient interface {
 	// claude or codex, an offline machine, or a harness that is installed gets
 	// `failed_precondition`.
 	InstallHarness(context.Context, *connect.Request[v1.InstallHarnessRequest]) (*connect.Response[v1.InstallHarnessResponse], error)
+	// FollowHarnessInstall sends the installation's retained output and state, then each change.
+	// The stream ends after the terminal state and may be reopened with the same identifier.
+	FollowHarnessInstall(context.Context, *connect.Request[v1.FollowHarnessInstallRequest]) (*connect.ServerStreamForClient[v1.FollowHarnessInstallResponse], error)
 	// ReadOwnSettings reads the owner's own settings of a harness on a machine, merged over the
 	// global document, with the keys it leaves out. It only reads; "Import" is
 	// AgentFilesService.SaveDocument.
@@ -142,6 +148,12 @@ func NewHarnessSettingsServiceClient(httpClient connect.HTTPClient, baseURL stri
 			connect.WithSchema(harnessSettingsServiceMethods.ByName("InstallHarness")),
 			connect.WithClientOptions(opts...),
 		),
+		followHarnessInstall: connect.NewClient[v1.FollowHarnessInstallRequest, v1.FollowHarnessInstallResponse](
+			httpClient,
+			baseURL+HarnessSettingsServiceFollowHarnessInstallProcedure,
+			connect.WithSchema(harnessSettingsServiceMethods.ByName("FollowHarnessInstall")),
+			connect.WithClientOptions(opts...),
+		),
 		readOwnSettings: connect.NewClient[v1.ReadOwnSettingsRequest, v1.ReadOwnSettingsResponse](
 			httpClient,
 			baseURL+HarnessSettingsServiceReadOwnSettingsProcedure,
@@ -160,6 +172,7 @@ type harnessSettingsServiceClient struct {
 	approveModelRow      *connect.Client[v1.ApproveModelRowRequest, v1.ApproveModelRowResponse]
 	refuseModelRow       *connect.Client[v1.RefuseModelRowRequest, v1.RefuseModelRowResponse]
 	installHarness       *connect.Client[v1.InstallHarnessRequest, v1.InstallHarnessResponse]
+	followHarnessInstall *connect.Client[v1.FollowHarnessInstallRequest, v1.FollowHarnessInstallResponse]
 	readOwnSettings      *connect.Client[v1.ReadOwnSettingsRequest, v1.ReadOwnSettingsResponse]
 }
 
@@ -198,6 +211,11 @@ func (c *harnessSettingsServiceClient) InstallHarness(ctx context.Context, req *
 	return c.installHarness.CallUnary(ctx, req)
 }
 
+// FollowHarnessInstall calls lgtm.v1.HarnessSettingsService.FollowHarnessInstall.
+func (c *harnessSettingsServiceClient) FollowHarnessInstall(ctx context.Context, req *connect.Request[v1.FollowHarnessInstallRequest]) (*connect.ServerStreamForClient[v1.FollowHarnessInstallResponse], error) {
+	return c.followHarnessInstall.CallServerStream(ctx, req)
+}
+
 // ReadOwnSettings calls lgtm.v1.HarnessSettingsService.ReadOwnSettings.
 func (c *harnessSettingsServiceClient) ReadOwnSettings(ctx context.Context, req *connect.Request[v1.ReadOwnSettingsRequest]) (*connect.Response[v1.ReadOwnSettingsResponse], error) {
 	return c.readOwnSettings.CallUnary(ctx, req)
@@ -223,6 +241,9 @@ type HarnessSettingsServiceHandler interface {
 	// claude or codex, an offline machine, or a harness that is installed gets
 	// `failed_precondition`.
 	InstallHarness(context.Context, *connect.Request[v1.InstallHarnessRequest]) (*connect.Response[v1.InstallHarnessResponse], error)
+	// FollowHarnessInstall sends the installation's retained output and state, then each change.
+	// The stream ends after the terminal state and may be reopened with the same identifier.
+	FollowHarnessInstall(context.Context, *connect.Request[v1.FollowHarnessInstallRequest], *connect.ServerStream[v1.FollowHarnessInstallResponse]) error
 	// ReadOwnSettings reads the owner's own settings of a harness on a machine, merged over the
 	// global document, with the keys it leaves out. It only reads; "Import" is
 	// AgentFilesService.SaveDocument.
@@ -278,6 +299,12 @@ func NewHarnessSettingsServiceHandler(svc HarnessSettingsServiceHandler, opts ..
 		connect.WithSchema(harnessSettingsServiceMethods.ByName("InstallHarness")),
 		connect.WithHandlerOptions(opts...),
 	)
+	harnessSettingsServiceFollowHarnessInstallHandler := connect.NewServerStreamHandler(
+		HarnessSettingsServiceFollowHarnessInstallProcedure,
+		svc.FollowHarnessInstall,
+		connect.WithSchema(harnessSettingsServiceMethods.ByName("FollowHarnessInstall")),
+		connect.WithHandlerOptions(opts...),
+	)
 	harnessSettingsServiceReadOwnSettingsHandler := connect.NewUnaryHandler(
 		HarnessSettingsServiceReadOwnSettingsProcedure,
 		svc.ReadOwnSettings,
@@ -300,6 +327,8 @@ func NewHarnessSettingsServiceHandler(svc HarnessSettingsServiceHandler, opts ..
 			harnessSettingsServiceRefuseModelRowHandler.ServeHTTP(w, r)
 		case HarnessSettingsServiceInstallHarnessProcedure:
 			harnessSettingsServiceInstallHarnessHandler.ServeHTTP(w, r)
+		case HarnessSettingsServiceFollowHarnessInstallProcedure:
+			harnessSettingsServiceFollowHarnessInstallHandler.ServeHTTP(w, r)
 		case HarnessSettingsServiceReadOwnSettingsProcedure:
 			harnessSettingsServiceReadOwnSettingsHandler.ServeHTTP(w, r)
 		default:
@@ -337,6 +366,10 @@ func (UnimplementedHarnessSettingsServiceHandler) RefuseModelRow(context.Context
 
 func (UnimplementedHarnessSettingsServiceHandler) InstallHarness(context.Context, *connect.Request[v1.InstallHarnessRequest]) (*connect.Response[v1.InstallHarnessResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.HarnessSettingsService.InstallHarness is not implemented"))
+}
+
+func (UnimplementedHarnessSettingsServiceHandler) FollowHarnessInstall(context.Context, *connect.Request[v1.FollowHarnessInstallRequest], *connect.ServerStream[v1.FollowHarnessInstallResponse]) error {
+	return connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.HarnessSettingsService.FollowHarnessInstall is not implemented"))
 }
 
 func (UnimplementedHarnessSettingsServiceHandler) ReadOwnSettings(context.Context, *connect.Request[v1.ReadOwnSettingsRequest]) (*connect.Response[v1.ReadOwnSettingsResponse], error) {

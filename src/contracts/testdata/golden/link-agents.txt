@@ -88,6 +88,7 @@ message lgtm.link.v1.AgentStarted
   8 mode_id string optional
   9 worktree_path string optional
   10 repository_file lgtm.link.v1.RepositoryFile optional
+  11 skipped_read_only_folders string repeated
 message lgtm.link.v1.AgentStartFailed
   1 agent_id string
   2 start_id string

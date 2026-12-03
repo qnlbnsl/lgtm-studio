@@ -1460,6 +1460,7 @@
   "harness_settings.import": "Import",
   "harness_settings.import_from": "Import settings from {machine}",
   "harness_settings.import_preview": "merged settings",
+  "harness_settings.install_failed": "The installation failed.",
   "harness_settings.installed_on": "Installed on {machine}",
   "harness_settings.left_out": "Left out",
   "harness_settings.machine_unavailable": "Machine unavailable",

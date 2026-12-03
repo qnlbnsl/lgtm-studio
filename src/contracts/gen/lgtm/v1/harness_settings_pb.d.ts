@@ -615,11 +615,15 @@ export declare type InstallHarnessRequest = Message<"lgtm.v1.InstallHarnessReque
 export declare const InstallHarnessRequestSchema: GenMessage<InstallHarnessRequest>;
 
 /**
- * InstallHarnessResponse is the empty receipt of an installation.
+ * InstallHarnessResponse identifies the queued installation.
  *
  * @generated from message lgtm.v1.InstallHarnessResponse
  */
 export declare type InstallHarnessResponse = Message<"lgtm.v1.InstallHarnessResponse"> & {
+  /**
+   * @generated from field: string install_id = 1;
+   */
+  installId: string;
 };
 
 /**
@@ -627,6 +631,49 @@ export declare type InstallHarnessResponse = Message<"lgtm.v1.InstallHarnessResp
  * Use `create(InstallHarnessResponseSchema)` to create a new message.
  */
 export declare const InstallHarnessResponseSchema: GenMessage<InstallHarnessResponse>;
+
+/**
+ * FollowHarnessInstallRequest selects one installation from its receipt.
+ *
+ * @generated from message lgtm.v1.FollowHarnessInstallRequest
+ */
+export declare type FollowHarnessInstallRequest = Message<"lgtm.v1.FollowHarnessInstallRequest"> & {
+  /**
+   * @generated from field: string install_id = 1;
+   */
+  installId: string;
+};
+
+/**
+ * Describes the message lgtm.v1.FollowHarnessInstallRequest.
+ * Use `create(FollowHarnessInstallRequestSchema)` to create a new message.
+ */
+export declare const FollowHarnessInstallRequestSchema: GenMessage<FollowHarnessInstallRequest>;
+
+/**
+ * FollowHarnessInstallResponse replaces the previous snapshot for the installation.
+ *
+ * @generated from message lgtm.v1.FollowHarnessInstallResponse
+ */
+export declare type FollowHarnessInstallResponse = Message<"lgtm.v1.FollowHarnessInstallResponse"> & {
+  /**
+   * The first 64 KiB of the output, including all earlier pieces that fit.
+   *
+   * @generated from field: bytes output = 1;
+   */
+  output: Uint8Array;
+
+  /**
+   * @generated from field: lgtm.v1.HarnessInstallState state = 2;
+   */
+  state: HarnessInstallState;
+};
+
+/**
+ * Describes the message lgtm.v1.FollowHarnessInstallResponse.
+ * Use `create(FollowHarnessInstallResponseSchema)` to create a new message.
+ */
+export declare const FollowHarnessInstallResponseSchema: GenMessage<FollowHarnessInstallResponse>;
 
 /**
  * ReadOwnSettingsRequest names a machine and a harness.
@@ -735,6 +782,36 @@ export enum RunMode {
 export declare const RunModeSchema: GenEnum<RunMode>;
 
 /**
+ * @generated from enum lgtm.v1.HarnessInstallState
+ */
+export enum HarnessInstallState {
+  /**
+   * @generated from enum value: HARNESS_INSTALL_STATE_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: HARNESS_INSTALL_STATE_RUNNING = 1;
+   */
+  RUNNING = 1,
+
+  /**
+   * @generated from enum value: HARNESS_INSTALL_STATE_INSTALLED = 2;
+   */
+  INSTALLED = 2,
+
+  /**
+   * @generated from enum value: HARNESS_INSTALL_STATE_FAILED = 3;
+   */
+  FAILED = 3,
+}
+
+/**
+ * Describes the enum lgtm.v1.HarnessInstallState.
+ */
+export declare const HarnessInstallStateSchema: GenEnum<HarnessInstallState>;
+
+/**
  * HarnessSettingsService reads and changes the settings of harnesses. Every call requires a
  * website session. Each call that changes something requires Lgtm-Request-Key under the rules of
  * AgentService. GetServer lists lgtm.v1.HarnessSettingsService when the server has it.
@@ -815,6 +892,17 @@ export declare const HarnessSettingsService: GenService<{
     methodKind: "unary";
     input: typeof InstallHarnessRequestSchema;
     output: typeof InstallHarnessResponseSchema;
+  },
+  /**
+   * FollowHarnessInstall sends the installation's retained output and state, then each change.
+   * The stream ends after the terminal state and may be reopened with the same identifier.
+   *
+   * @generated from rpc lgtm.v1.HarnessSettingsService.FollowHarnessInstall
+   */
+  followHarnessInstall: {
+    methodKind: "server_streaming";
+    input: typeof FollowHarnessInstallRequestSchema;
+    output: typeof FollowHarnessInstallResponseSchema;
   },
   /**
    * ReadOwnSettings reads the owner's own settings of a harness on a machine, merged over the

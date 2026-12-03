@@ -322,9 +322,9 @@ func runPrepare(ctx context.Context, launch *launcher, suite *Suite, dir string,
 		if ctx.Err() != nil {
 			return result.output, ctx.Err()
 		}
-		if result.err != nil || result.exitCode != 0 {
+		if result.failed() {
 			var out bytes.Buffer
-			fmt.Fprintf(&out, "$ %s\n%s", text, result.output)
+			fmt.Fprintf(&out, "$ %s\n%s", text, result.failureOutput())
 			if result.err != nil {
 				fmt.Fprintf(&out, "\n%v", result.err)
 			}

@@ -1,0 +1,157 @@
+package linktest
+
+import (
+	"context"
+	"net"
+	"net/http"
+	"net/http/httputil"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+// runPairedBrowser serves the built website and the Go server on one origin through the
+// Unix socket bridge. Only the browser and its loopback proxy enter the new network namespace.
+func runPairedBrowser(t *testing.T, serverURL, action, script string, env ...string) string {
+	t.Helper()
+	frontend, err := filepath.Abs(filepath.Join("..", "frontend"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dist := os.Getenv("LGTM_TEST_POOL_SITE")
+	if !filepath.IsAbs(dist) {
+		t.Fatal("Set LGTM_TEST_POOL_SITE to the absolute path of a fresh website built with VITE_LGTM_SERVER=/.")
+	}
+	if _, err := os.Stat(filepath.Join(dist, "index.html")); err != nil {
+		t.Fatalf("Build the website before running a paired browser check: %v.", err)
+	}
+	target, err := url.Parse(serverURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var protocols http.Protocols
+	protocols.SetUnencryptedHTTP2(true)
+	transport := &http.Transport{Protocols: &protocols}
+	defer transport.CloseIdleConnections()
+	proxy := &httputil.ReverseProxy{
+		Rewrite: func(r *httputil.ProxyRequest) {
+			r.SetURL(target)
+			r.Out.Host = r.In.Host
+		},
+		Transport:     transport,
+		FlushInterval: -1,
+	}
+	files := http.FileServer(http.Dir(dist))
+	dir, err := os.MkdirTemp("", "w")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(dir)
+	socket := filepath.Join(dir, "web")
+	listener, err := net.Listen("unix", socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/lgtm.v1.") {
+			proxy.ServeHTTP(w, r)
+			return
+		}
+		files.ServeHTTP(w, r)
+	})
+	site := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second}
+	go func() { _ = site.Serve(listener) }()
+	defer site.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 55*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "unshare", "-rn", "sh", "-c",
+		`ip link set lo up && exec node --experimental-strip-types --disable-warning=ExperimentalWarning --input-type=module -e "$1"`,
+		"paired-browser", script)
+	cmd.Dir = filepath.Dir(filepath.Dir(frontend))
+	cmd.Env = append(os.Environ(), "LGTM_REAL_SERVER_SOCKET="+socket, "LGTM_REAL_SERVER_PORT="+target.Port(),
+		"LGTM_POOL_URL="+serverURL, "LGTM_REAL_SERVER_PASSWORD="+fixturePassword)
+	cmd.Env = append(cmd.Env, env...)
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("The browser action %q failed: %v. %s", action, err, output)
+	}
+	return strings.TrimSpace(string(output))
+}
+
+const codexDeviceBrowserScript = `
+import { chromium, expect } from '@playwright/test';
+import bridge from './src/frontend/e2e/real-server/bridge.ts';
+import { exact, signIn } from './src/frontend/e2e/real-server/support.ts';
+
+const closeBridge = await bridge();
+let browser;
+try {
+  browser = await chromium.launch();
+  const page = await browser.newPage({ baseURL: process.env.LGTM_POOL_URL });
+  page.setDefaultTimeout(15_000);
+  const check = expect.configure({ timeout: 15_000 });
+  await signIn(page);
+  // This fixture has no repository, so the first sign-in opens setup.
+  await page.getByRole('button', { name: 'Skip setup', ...exact }).click();
+  await check(page).toHaveURL(/#\/home$/);
+  await page.goto('/#/harnesses');
+  const work = page.getByRole('region', { name: 'Codex', ...exact }).getByRole('group', { name: 'Work', ...exact });
+  await work.getByRole('button', { name: 'Actions for Work', ...exact }).click();
+  await page.getByRole('menuitem', { name: 'Sign in on Studio', ...exact }).click();
+  const dialog = page.getByRole('dialog', { name: 'Sign in · Work', ...exact });
+  const address = process.env.LGTM_DEVICE_ADDRESS;
+  await check(dialog.getByRole('link', { name: address, ...exact })).toHaveAttribute('href', address);
+  await check(dialog.getByText(process.env.LGTM_DEVICE_CODE, exact)).toBeVisible();
+} catch (error) {
+  const pages = browser?.contexts().flatMap((context) => context.pages()) ?? [];
+  for (const open of pages) {
+    console.error('page at failure:', open.url(), JSON.stringify(await open.locator('h1, h2, [role=region]').allTextContents().catch(() => [])).slice(0, 2000));
+  }
+  throw error;
+} finally {
+  await browser?.close();
+  await closeBridge();
+}
+`
+
+const repositoryLevelBrowserScript = `
+import { chromium, expect } from '@playwright/test';
+import bridge from './src/frontend/e2e/real-server/bridge.ts';
+import { exact, signIn } from './src/frontend/e2e/real-server/support.ts';
+import { checkShippedAgentFiles } from './src/frontend/e2e/support/shipped-agent-files.ts';
+
+const closeBridge = await bridge();
+let browser;
+try {
+  browser = await chromium.launch();
+  const page = await browser.newPage({ baseURL: process.env.LGTM_POOL_URL });
+  page.setDefaultTimeout(15_000);
+  const check = expect.configure({ timeout: 15_000 });
+  await signIn(page);
+  await page.goto('/#/agent-files');
+  await check(page.getByRole('textbox', { name: 'Guardrail text', ...exact })).toHaveValue('H13 global rule.');
+  await checkShippedAgentFiles(page);
+
+  const codex = page.getByRole('textbox', { name: 'Codex configuration', ...exact });
+  const codexMode = page.getByRole('combobox', { name: 'Mode of Codex configuration', ...exact });
+  await page.goto('/#/r/' + process.env.LGTM_AGENT_FILES_REPOSITORY + '/settings/agent-files');
+  await check(page.getByRole('textbox', { name: 'Guardrail text', ...exact })).toHaveValue('H13 repository rule.');
+  await check(codex).toHaveValue(/file_opener = "none"/);
+  await check(codexMode.locator('option:checked')).toHaveText('Replace global');
+
+  await page.goto('/#/p/' + process.env.LGTM_AGENT_FILES_PROJECT + '/settings/agent-files');
+  await check(page.getByRole('textbox', { name: 'Guardrail text', ...exact })).toHaveValue('H13 project rule.');
+  await check(page.getByRole('combobox', { name: 'Mode of Guardrail text', ...exact }).locator('option:checked')).toHaveText('Add to repository');
+
+  await page.goto('/#/p/' + process.env.LGTM_AGENT_FILES_CODEX_PROJECT + '/settings/agent-files');
+  await check(codex).toHaveValue(/show_raw_agent_reasoning = false/);
+  await check(codexMode.locator('option:checked')).toHaveText('Add to repository');
+} finally {
+  await browser?.close();
+  await closeBridge();
+}
+`

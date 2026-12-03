@@ -173,6 +173,9 @@ func (l *Limiter) Wrap(command Command) Command {
 	return Command{Path: systemdRun, Args: args, ExtraFiles: command.ExtraFiles}
 }
 
+// ControlProgram returns the systemctl program that reads an agent scope's ending.
+func (l *Limiter) ControlProgram() string { return l.program(l.Systemctl, "systemctl") }
+
 func (l *Limiter) setProperties(ctx context.Context, properties ...string) error {
 	args := append([]string{"--user", "set-property", "--runtime", l.slice()}, properties...)
 	_, err := l.run(ctx, l.program(l.Systemctl, "systemctl"), args...)

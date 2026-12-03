@@ -51,6 +51,17 @@ type processResult struct {
 	err error
 }
 
+func (r processResult) failed() bool {
+	return r.err != nil || r.signaled || r.exitCode != 0 || r.atLimit || r.memoryCap
+}
+
+func (r processResult) failureOutput() string {
+	if r.memoryCap {
+		return withWords(r.output, memoryCapWords)
+	}
+	return r.output
+}
+
 // launcher starts the processes of a part: inside the scope of the memory cap when the runner
 // has one, and in a namespace with only loopback when the suite asks for it.
 type launcher struct {
@@ -66,9 +77,10 @@ func (l *launcher) run(ctx context.Context, p process) processResult {
 		argv = loopbackWrap(argv)
 	}
 	env := p.env
+	var unit string
 	if l != nil && l.cap != nil {
-		argv = l.cap.wrap(argv)
-		env = append(append([]string(nil), env...), l.extraEnv...)
+		argv, unit = l.cap.wrap(argv)
+		env = append(withoutVariable(env, "DBUS_SESSION_BUS_ADDRESS"), l.extraEnv...)
 	}
 	// The program is found on the search path of the process, not of the client.
 	program := argv[0]
@@ -85,9 +97,9 @@ func (l *launcher) run(ctx context.Context, p process) processResult {
 	tail := &tailWriter{limit: cmp.Or(p.keep, outputLimit)}
 	cmd.Stdout, cmd.Stderr = tail, tail
 	cmd.WaitDelay = processWaitDelay
-	var before uint64
-	if l != nil && l.cap != nil {
-		before = l.cap.oomKills()
+	var capEvents uint64
+	if unit != "" {
+		capEvents = l.cap.capEvents()
 	}
 	started := time.Now()
 	if err := cmd.Start(); err != nil {
@@ -135,14 +147,21 @@ func (l *launcher) run(ctx context.Context, p process) processResult {
 	if err != nil && cmd.ProcessState == nil {
 		result.err = err
 	}
-	// The kernel ends a process of the slice at the cap, and systemd then stops the rest of its
-	// scope with a signal. An item that ended badly while the slice's count of such ends grew is
-	// one that the cap ended (rule 66).
-	if l != nil && l.cap != nil && !result.atLimit && ctx.Err() == nil &&
-		(result.signaled || result.exitCode != 0) && l.cap.oomKills() > before {
-		result.memoryCap = true
+	if unit != "" && l.cap.capEvents() > capEvents {
+		killed := l.cap.scopeEndedAtCap(context.WithoutCancel(ctx), unit)
+		result.memoryCap = killed && !result.atLimit && ctx.Err() == nil
 	}
 	return result
+}
+
+func withoutVariable(env []string, name string) []string {
+	out := make([]string, 0, len(env))
+	for _, entry := range env {
+		if !strings.HasPrefix(entry, name+"=") {
+			out = append(out, entry)
+		}
+	}
+	return out
 }
 
 func killGroup(group int) {

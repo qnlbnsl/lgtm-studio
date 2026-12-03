@@ -59,7 +59,8 @@ func (s *Service) requestHarnessDescription(ctx context.Context, tx *store.Tx, m
 	if err != nil {
 		return err
 	}
-	return s.queueHarnessDescription(ctx, tx, machineID, choiceHarness, startSignInID(signIn), false)
+	_, err = s.queueHarnessDescription(ctx, tx, machineID, choiceHarness, startSignInID(signIn), false)
+	return err
 }
 
 // RefreshHarnessSignIn describes an installed harness when its preferred sign-in differs from
@@ -77,7 +78,7 @@ WHERE machine_id = $1 AND harness = $2 AND present`, machineID, harness, signInI
 		return false, err
 	}
 	if changed {
-		if err := s.queueHarnessDescription(ctx, tx, machineID, harness, signInID, false); err != nil {
+		if _, err := s.queueHarnessDescription(ctx, tx, machineID, harness, signInID, false); err != nil {
 			return false, err
 		}
 	}
@@ -86,32 +87,33 @@ WHERE machine_id = $1 AND harness = $2 AND present`, machineID, harness, signInI
 
 // QueueHarnessInstall requests an installation and tracks the resulting description. The caller
 // checked the inventory and holds the machine lock.
-func (s *Service) QueueHarnessInstall(ctx context.Context, tx *store.Tx, machineID, harness string) error {
-	var payload []byte
+func (s *Service) QueueHarnessInstall(ctx context.Context, tx *store.Tx, machineID, harness string) (string, error) {
+	var pending bool
 	err := tx.QueryRow(ctx, `
-SELECT c.payload FROM harness_choices h JOIN link_commands c ON c.id = h.describe_command_id
-WHERE h.machine_id = $1 AND h.harness = $2 AND c.outcome IS NULL AND c.expires_at > clock_timestamp()`, machineID, harness).Scan(&payload)
-	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return err
+SELECT EXISTS (
+  SELECT 1 FROM harness_installs
+  WHERE machine_id = $1 AND harness = $2 AND state = 1
+)`, machineID, harness).Scan(&pending)
+	if err != nil {
+		return "", err
 	}
-	var pending linkv1.Command
-	if err == nil && proto.Unmarshal(payload, &pending) == nil && pending.GetDescribeHarness().GetInstall() {
-		return connect.NewError(connect.CodeFailedPrecondition, errors.New("This harness is already being installed on the machine."))
+	if pending {
+		return "", connect.NewError(connect.CodeFailedPrecondition, errors.New("This harness is already being installed on the machine."))
 	}
 	signIn, err := s.chooseLeadSignIn(ctx, tx, machineID, harness, nil)
 	if err != nil {
-		return err
+		return "", err
 	}
 	return s.queueHarnessDescription(ctx, tx, machineID, harness, startSignInID(signIn), true)
 }
 
-func (s *Service) queueHarnessDescription(ctx context.Context, tx *store.Tx, machineID, choiceHarness string, signInID *string, install bool) error {
+func (s *Service) queueHarnessDescription(ctx context.Context, tx *store.Tx, machineID, choiceHarness string, signInID *string, install bool) (string, error) {
 	command := &linkv1.Command{Action: &linkv1.Command_DescribeHarness{
 		DescribeHarness: &linkv1.DescribeHarness{Harness: choiceHarness, SignInId: signInID, Install: install},
 	}}
 	commandID, err := s.commands.EnqueueCommand(ctx, tx, machineID, command, 5*time.Minute)
 	if err != nil {
-		return err
+		return "", err
 	}
 
 	var id string
@@ -120,12 +122,12 @@ UPDATE harness_choices SET describe_command_id = $3, sign_in_id = $4
 WHERE machine_id = $1 AND harness = $2 AND present
 RETURNING id`, machineID, choiceHarness, commandID, signInID).Scan(&id)
 	if !errors.Is(err, pgx.ErrNoRows) {
-		return err
+		return commandID, err
 	}
 
 	id, err = store.NewID()
 	if err != nil {
-		return err
+		return "", err
 	}
 	err = tx.QueryRow(ctx, `
 INSERT INTO harness_choices (id, machine_id, harness, present, describe_command_id, sign_in_id)
@@ -134,9 +136,9 @@ ON CONFLICT (machine_id, harness) DO UPDATE
 SET present = true, describe_command_id = EXCLUDED.describe_command_id, sign_in_id = EXCLUDED.sign_in_id
 RETURNING id`, id, machineID, choiceHarness, commandID, signInID).Scan(&id)
 	if err != nil {
-		return err
+		return "", err
 	}
-	return recordHarnessChoice(ctx, tx, id, store.Saved)
+	return commandID, recordHarnessChoice(ctx, tx, id, store.Saved)
 }
 
 // ApplyHarnessDescribed saves the result of the newest description command for this pair.

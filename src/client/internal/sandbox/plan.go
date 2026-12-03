@@ -37,6 +37,8 @@ type Spec struct {
 	ClientProgram string
 	// ToolSocket is t.sock in the keeper's socket folder, or empty for a start without tools.
 	ToolSocket string
+	// RelaySocket is the socket of the Codex usage relay, or empty without a relay.
+	RelaySocket string
 	// AttachmentsFolder is the agent's own folder of attached files, or empty.
 	AttachmentsFolder string
 	// HarnessFolder is the agent's harness folder of part 6, or empty.
@@ -175,7 +177,7 @@ func NewPlan(spec Spec) (*Plan, error) {
 		path     string
 		writable bool
 	}{
-		{spec.ClientProgram, false}, {spec.ToolSocket, true}, {spec.HarnessFolder, true},
+		{spec.ClientProgram, false}, {spec.ToolSocket, true}, {spec.RelaySocket, true}, {spec.HarnessFolder, true},
 		{spec.CodexSessionFolder, true}, {spec.SSHAuthSocket, true},
 		{spec.CloudCredentialsFile, false},
 	} {

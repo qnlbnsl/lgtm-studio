@@ -6,12 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net"
-	"net/http"
-	"net/http/httputil"
-	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -671,68 +666,8 @@ func testingPoolBrowser(t *testing.T, f *testingFixture, action string) string {
 
 func testingPoolBrowserAt(t *testing.T, f *testingFixture, action, path, reviewLabel string) string {
 	t.Helper()
-	frontend, err := filepath.Abs(filepath.Join("..", "frontend"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	dist := os.Getenv("LGTM_TEST_POOL_SITE")
-	if !filepath.IsAbs(dist) {
-		t.Fatal("Set LGTM_TEST_POOL_SITE to the absolute path of a fresh website built with VITE_LGTM_SERVER=/.")
-	}
-	if _, err := os.Stat(filepath.Join(dist, "index.html")); err != nil {
-		t.Fatalf("Build the website before running a paired browser check: %v.", err)
-	}
-	target, err := url.Parse(f.server.URL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var protocols http.Protocols
-	protocols.SetUnencryptedHTTP2(true)
-	transport := &http.Transport{Protocols: &protocols}
-	defer transport.CloseIdleConnections()
-	proxy := &httputil.ReverseProxy{
-		Rewrite: func(r *httputil.ProxyRequest) {
-			r.SetURL(target)
-			r.Out.Host = r.In.Host
-		},
-		Transport:     transport,
-		FlushInterval: -1,
-	}
-	files := http.FileServer(http.Dir(dist))
-	dir, err := os.MkdirTemp("", "w")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer os.RemoveAll(dir)
-	socket := filepath.Join(dir, "web")
-	listener, err := net.Listen("unix", socket)
-	if err != nil {
-		t.Fatal(err)
-	}
-	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasPrefix(r.URL.Path, "/lgtm.v1.") {
-			proxy.ServeHTTP(w, r)
-			return
-		}
-		files.ServeHTTP(w, r)
-	})
-	site := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second}
-	go func() { _ = site.Serve(listener) }()
-	defer site.Close()
-	ctx, cancel := context.WithTimeout(t.Context(), 55*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, "unshare", "-rn", "sh", "-c",
-		`ip link set lo up && exec node --experimental-strip-types --disable-warning=ExperimentalWarning --input-type=module -e "$1"`,
-		"pool-browser", testingPoolBrowserScript)
-	cmd.Dir = filepath.Dir(filepath.Dir(frontend))
-	cmd.Env = append(os.Environ(), "LGTM_REAL_SERVER_SOCKET="+socket, "LGTM_REAL_SERVER_PORT="+target.Port(),
-		"LGTM_POOL_URL="+f.server.URL, "LGTM_POOL_PATH="+path,
-		"LGTM_REAL_SERVER_PASSWORD="+fixturePassword, "LGTM_POOL_ACTION="+action, "LGTM_POOL_REVIEW_LABEL="+reviewLabel)
-	output, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("The browser action %q failed: %v. %s", action, err, output)
-	}
-	return strings.TrimSpace(string(output))
+	return runPairedBrowser(t, f.server.URL, action, testingPoolBrowserScript,
+		"LGTM_POOL_PATH="+path, "LGTM_POOL_ACTION="+action, "LGTM_POOL_REVIEW_LABEL="+reviewLabel)
 }
 
 const testingPoolBrowserScript = `

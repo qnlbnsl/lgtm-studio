@@ -92,6 +92,24 @@ Synapse fork. It is at `docs/message-board/features.md` in the
     can watch it and type into it. Use this for Claude when the 5-hour limit
     matters: Claude in ACP mode runs through the Agent SDK, which T3 Code
     reports drains the 5-hour limit faster than interactive Claude Code.
+  - **Agents' sessions in the terminal panel belong to the interactive mode**
+    (decided 2026-12-03). An interactive agent's session is watched
+    read-only. "Take over agent session" on an ACP agent cancels its turn,
+    closes its ACP session, and opens the harness's own program resumed on
+    the same conversation, where the owner works directly. "Give back" lets
+    the running work end, closes the program, and resumes the agent over
+    ACP; the owner may keep it interactive instead. Posts to the agent wait
+    while the owner holds it. See
+    [the agent terminal design](specs/2026-12-03-agent-terminal-design.md),
+    rules 6 to 12.
+  - **A shell tool of LGTM Studio's tool server** (idea, 2026-12-03, for
+    later). The `lgtm` tool server offers a shell tool that runs each
+    command in a pseudo-terminal held by a keeper on the client, and the
+    harness's built-in shell is turned off for agents. Every agent's command
+    then lives in the client, so the owner watches it live and takes over
+    the same process, in the ACP mode and for every harness. It needs a
+    check that each harness can turn off its built-in shell, and that agents
+    work as well with this tool.
   - Both kinds of agent share one board, roster and thread view. Only the way
     a post is delivered differs: an ACP agent receives it as a prompt, and an
     interactive agent receives it through its hooks or a typed nudge when it

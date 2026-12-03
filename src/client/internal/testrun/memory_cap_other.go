@@ -20,8 +20,14 @@ func startMemoryCap(context.Context, []string, uint64) (*memoryCap, error) {
 	return nil, errNoMemoryCap
 }
 
-func (m *memoryCap) wrap(argv []string) []string { return argv }
+func (m *memoryCap) wrap(argv []string) ([]string, string) { return argv, "" }
 
-func (m *memoryCap) oomKills() uint64 { return 0 }
+func (m *memoryCap) capEvents() uint64 { return 0 }
+
+func (m *memoryCap) scopeEndedAtCap(context.Context, string) bool { return false }
+
+func (m *memoryCap) dockerParent() string { return "" }
+
+func (m *memoryCap) containsProcess(string) bool { return false }
 
 func (m *memoryCap) stop() {}

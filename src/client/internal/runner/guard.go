@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -40,6 +41,8 @@ type guardSpec struct {
 type guardProcess struct {
 	Input  io.WriteCloser
 	Output io.ReadCloser
+	// skippedReadOnlyFolders comes from the leader's mount plan before the adapter starts.
+	skippedReadOnlyFolders []string
 
 	control          *os.File
 	done             chan struct{}
@@ -165,8 +168,20 @@ func startGuard(ctx context.Context, spec guardSpec) (*guardProcess, error) {
 	case guardAdapterFailed:
 		return nil, errGuardAdapter
 	case guardStarted:
+		var skipped [2]byte
+		if _, err := io.ReadFull(status.read, skipped[:]); err != nil {
+			return nil, guardStartupError(ctx, errGuardStart)
+		}
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
+		}
+		if box := spec.Launch.Sandbox; box != nil {
+			mask := binary.LittleEndian.Uint16(skipped[:])
+			for i, folder := range box.ReadOnlyFolders {
+				if mask&(uint16(1)<<i) != 0 {
+					process.skippedReadOnlyFolders = append(process.skippedReadOnlyFolders, folder)
+				}
+			}
 		}
 	default:
 		return nil, guardStartupError(ctx, errGuardStart)
@@ -353,6 +368,7 @@ func superviseGuard(handoff guardHandoff, record guardJournal, control, status, 
 	}
 	defer closeGuardFiles(gate.read, gate.write, report.read, report.write)
 	handoff.Leader, handoff.ParentPID = true, os.Getpid()
+	scope := nameGuardScope(handoff.Launch.Sandbox)
 	startupLimit := cmp.Or(handoff.StartupLimit, guardStartupLimit)
 	ctx, cancel := context.WithTimeout(context.Background(), startupLimit)
 	cmd, err := startGuardHelper(ctx, helper, handoff, gate.read, report.write, dir, lease, os.Stdin, os.Stdout)
@@ -393,6 +409,8 @@ func superviseGuard(handoff guardHandoff, record guardJournal, control, status, 
 	if group.terminate(watch) != nil {
 		return 1
 	}
+	memoryLimit, failedScope := scope.scopeEnd()
+	record.MemoryLimit = memoryLimit
 	record.GroupGone = true
 	if !validGuardLease(handoff.JournalPath, lease) || writeGuardJournal(handoff.JournalPath, record) != nil {
 		return 1
@@ -400,6 +418,9 @@ func superviseGuard(handoff guardHandoff, record guardJournal, control, status, 
 	// Only now can the kernel reuse the leader's process identifier. On macOS
 	// terminate reaped the leader already, and Wait only releases what is left.
 	_ = cmd.Wait()
+	if failedScope {
+		scope.resetFailed()
+	}
 	if handoff.CommandFileLimit != 0 && outcome != guardAdapterExited {
 		return guardCommandFailedExit
 	}
@@ -417,7 +438,12 @@ func runGuardGate(control, status, gate, report *os.File, watch func() (bool, er
 	case guardAdapterFailed:
 		writeGuardByte(status, guardAdapterFailed)
 	case guardStarted:
-		if writeGuardByte(status, guardStarted) {
+		var message [3]byte
+		message[0] = guardStarted
+		if _, err := io.ReadFull(report, message[1:]); err != nil {
+			return 0
+		}
+		if _, err := status.Write(message[:]); err == nil {
 			return waitGuardMessage(control, report, watch)
 		}
 	}
@@ -511,7 +537,18 @@ func runGuardLeader(handoff guardHandoff, gate, status, dir *os.File) int {
 	}
 	plan.Close()
 	closeGuardFiles(os.Stdin, os.Stdout)
-	writeGuardByte(status, guardStarted)
+	var message [3]byte
+	message[0] = guardStarted
+	if plan != nil {
+		var skipped uint16
+		for i, folder := range launch.Sandbox.ReadOnlyFolders {
+			if slices.Contains(plan.Skipped, folder) || slices.Contains(plan.Refused, folder) {
+				skipped |= uint16(1) << i
+			}
+		}
+		binary.LittleEndian.PutUint16(message[1:], skipped)
+	}
+	_, _ = status.Write(message[:])
 	if err := cmd.Wait(); err != nil && handoff.CommandFileLimit != 0 {
 		writeGuardByte(status, guardAdapterFailed)
 	} else {

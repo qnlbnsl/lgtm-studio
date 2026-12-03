@@ -238,7 +238,7 @@ enum IsolationState {
 message HarnessInstallOutput {
   // The harness slug.
   string harness = 1;
-  // The output, at most 64 KiB in one event.
+  // The output, at most 32,768 bytes in one event.
   bytes output = 2;
 }
 
