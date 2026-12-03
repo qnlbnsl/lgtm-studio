@@ -5,11 +5,14 @@ import (
 	"testing"
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/runner"
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/sandbox"
 )
 
-// TestMain lets the test binary serve as the guard helper of the normal client, which starts
-// its own executable with the agent-guard role.
+// TestMain serves the helper roles that the client starts by running its own executable.
 func TestMain(m *testing.M) {
+	if len(os.Args) >= 2 && os.Args[1] == sandbox.ProbeRole {
+		os.Exit(sandbox.ProbeMain(os.Args[2:]))
+	}
 	if len(os.Args) == 2 && os.Args[1] == "agent-guard" {
 		os.Exit(runner.GuardMain())
 	}

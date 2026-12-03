@@ -57,7 +57,7 @@ func TestKilledClientStderrClosesWhileKeeperLives(t *testing.T) {
 		t.Fatal("the killed client's standard error stayed open")
 	}
 	leg.end <- connect.NewError(connect.CodeUnavailable, errors.New("the client process ended"))
-	if !sprint5IsKeeper(keeper.KeeperPID) {
+	if !sprint5IsKeeper(keeper.KeeperPID, tools.helper) {
 		t.Fatal("the keeper did not outlive its killed client")
 	}
 }

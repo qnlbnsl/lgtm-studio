@@ -662,15 +662,9 @@ func (k *keeper) spaceAvailable() <-chan struct{} {
 func (k *keeper) emit(_ context.Context, event *linkv1.Event) (uint64, error) {
 	switch report := event.GetReport().(type) {
 	case *linkv1.Event_AgentEnded:
-		return k.inner.CommitRelease(event, func() (uint64, error) {
-			k.ended(report.AgentEnded.GetReason(), false)
-			return 1, nil
-		})
+		return k.emitEnd(event, report.AgentEnded.GetReason(), false)
 	case *linkv1.Event_AgentStartFailed:
-		return k.inner.CommitRelease(event, func() (uint64, error) {
-			k.ended(report.AgentStartFailed.GetReason(), true)
-			return 1, nil
-		})
+		return k.emitEnd(event, report.AgentStartFailed.GetReason(), true)
 	}
 	report := keeperReport(0, event)
 	if report == nil {
@@ -705,6 +699,16 @@ func (k *keeper) emit(_ context.Context, event *linkv1.Event) (uint64, error) {
 		k.conn.push(&keeperv1.KeeperFrame{Frame: &keeperv1.KeeperFrame_Report{Report: report}})
 	}
 	return k.sequence, nil
+}
+
+func (k *keeper) emitEnd(event *linkv1.Event, reason linkv1.AgentReportReason, before bool) (uint64, error) {
+	number, err := k.inner.CommitRelease(event, func() (uint64, error) { return 1, nil })
+	if err == nil && number != 0 {
+		// The client reads the guard's journal under its lease after hearing the end.
+		// CommitRelease must finish writing and release that lease before we tell it.
+		k.ended(reason, before)
+	}
+	return number, err
 }
 
 // ended tells the client how the agent ended, after the proof that its group is gone. An adapter

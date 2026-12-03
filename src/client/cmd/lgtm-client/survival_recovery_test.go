@@ -6,8 +6,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -43,7 +46,7 @@ func (e *sprint5Env) kept(t *testing.T, start string) sprint5KeptRecord {
 		var record sprint5KeptRecord
 		if data, err := os.ReadFile(path); err == nil && json.Unmarshal(data, &record) == nil &&
 			record.Phase == "kept" && record.KeeperPID > 1 {
-			if !sprint5IsKeeper(record.KeeperPID) || filepath.Dir(record.KeeperDir) != filepath.Join(e.state, "runner") {
+			if !sprint5IsKeeper(record.KeeperPID, e.tools.helper) || filepath.Dir(record.KeeperDir) != filepath.Join(e.state, "runner") {
 				t.Fatal("the kept record of the start names no living keeper in the client's state folder")
 			}
 			return record
@@ -83,7 +86,7 @@ func (e *sprint5Env) killKeeper(t *testing.T, start string) {
 		t.Fatal("could not kill the keeper of the start")
 	}
 	deadline := time.Now().Add(30 * time.Second)
-	for sprint5IsKeeper(keeper.KeeperPID) {
+	for sprint5IsKeeper(keeper.KeeperPID, e.tools.helper) {
 		if time.Now().After(deadline) {
 			t.Fatal("the killed keeper did not exit")
 		}
@@ -93,9 +96,17 @@ func (e *sprint5Env) killKeeper(t *testing.T, start string) {
 
 // sprint5IsKeeper reports whether a living process runs a client program with the keeper's role.
 // A zombie has ended.
-func sprint5IsKeeper(pid int) bool {
+func sprint5IsKeeper(pid int, helper string) bool {
 	if pid <= 1 {
 		return false
+	}
+	if runtime.GOOS == "darwin" {
+		data, err := exec.Command("/bin/ps", "-ww", "-p", strconv.Itoa(pid), "-o", "stat=", "-o", "command=").Output()
+		if err != nil {
+			return false
+		}
+		status, command, _ := strings.Cut(strings.TrimSpace(string(data)), " ")
+		return status != "" && !strings.HasPrefix(status, "Z") && strings.TrimSpace(command) == helper+" "+runner.KeeperRole
 	}
 	if data, err := os.ReadFile(filepath.Join("/proc", strconv.Itoa(pid), "stat")); err != nil {
 		return false
@@ -107,5 +118,5 @@ func sprint5IsKeeper(pid int) bool {
 		return false
 	}
 	args := bytes.Split(bytes.TrimRight(data, "\x00"), []byte{0})
-	return len(args) == 2 && string(args[1]) == runner.KeeperRole
+	return len(args) == 2 && string(args[0]) == helper && string(args[1]) == runner.KeeperRole
 }

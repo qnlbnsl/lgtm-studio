@@ -1223,6 +1223,11 @@ func (r *Runner) CommitRelease(event *linkv1.Event, commit func() (uint64, error
 		// The numbered event wins. Recovery can safely repeat the evidence.
 		r.fault = err
 	}
+	if l.keeper != nil && l.keeper.end != nil {
+		// Acknowledge the keeper's end once the event is durable. The client may stop
+		// as soon as the event reaches the peer, while the release worker is still returning.
+		l.keeper.endNow()
+	}
 	if l.record.kept() {
 		r.removeKeeperFiles(l.record)
 	}

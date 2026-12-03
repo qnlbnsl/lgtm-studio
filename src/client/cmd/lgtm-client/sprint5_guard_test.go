@@ -730,7 +730,7 @@ func testSprint5OpenedDirectory(t *testing.T, tools *sprint5Tools, substitute bo
 	steps = append(steps, sprint5OpenAndPrompt()...)
 	tools.script(t, start.GetId(), append(steps, sprint5Fields{"mark_file": "goal-read"}, sprint5Fields{"wait_file": "never-released"}))
 
-	e.client(t)
+	client := e.client(t)
 	leg := e.accept(t)
 	leg.welcome(0)
 	leg.startup()
@@ -773,5 +773,18 @@ func testSprint5OpenedDirectory(t *testing.T, tools *sprint5Tools, substitute bo
 		leg.until("the started lead", func(map[string]*linkv1.CommandResult) bool {
 			return leg.find(func(e *linkv1.Event) bool { return e.GetAgentStarted().GetStartId() == start.GetId() }) != nil
 		})
+	}
+	// A refused launch must release the keeper connection so the client can stop.
+	leg.end <- errors.New("the fixture ended the stream")
+	if err := client.cmd.Process.Signal(syscall.SIGTERM); err != nil {
+		t.Fatalf("could not stop the client: %v", err)
+	}
+	select {
+	case <-client.done:
+		if client.status != 0 {
+			t.Fatalf("the client exited with status %d, want 0", client.status)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the client did not exit after the launch settled")
 	}
 }

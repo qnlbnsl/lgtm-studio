@@ -1144,14 +1144,8 @@ func (r *Runner) keeperGone(l *lead, link *keeperLink, gone *keeperv1.GroupGone)
 		l.beforeStart = gone.GetBeforeStarted()
 	}
 	l.preparing = false
-	job := r.startReleaseLocked(l, releaseEvidence{Reason: l.endReason, BeforeStart: l.beforeStart})
+	r.startReleaseLocked(l, releaseEvidence{Reason: l.endReason, BeforeStart: l.beforeStart})
 	r.mu.Unlock()
-	r.workers.Go(func() {
-		// The keeper waits for EndNow as the client's word that it took the end.
-		if waitRelease(r.ctx, job) == nil {
-			link.endNow()
-		}
-	})
 }
 
 // keeperLost starts the release of a start whose keeper connection closed without an end. The client

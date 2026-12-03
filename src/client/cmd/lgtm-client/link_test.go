@@ -34,6 +34,7 @@ import (
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/enroll"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/link"
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/sandbox"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/state"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1/linkv1connect"
@@ -47,6 +48,14 @@ const (
 )
 
 var commandRunIDPattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
+
+// TestMain sends sandbox probes from the command fixture through the command's normal entry point.
+func TestMain(m *testing.M) {
+	if len(os.Args) >= 2 && os.Args[1] == sandbox.ProbeRole {
+		main()
+	}
+	os.Exit(m.Run())
+}
 
 // TestLinkCommandProcess enters main in a subprocess so exit status, signals
 // and standard input cross the same boundary as they do in the installer.
