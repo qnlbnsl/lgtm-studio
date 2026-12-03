@@ -2862,3 +2862,12 @@ Each item is agreed for later, and its design names it in its additions list.
 - **A proxy for the harness's sign-in** (agreed for later, part 12): hold the sign-in outside the sandbox, so that an agent's commands never see it.
 - **A filter of system calls** (agreed for later, part 12): filter the system calls inside an agent's sandbox.
 - **A deny of the keychain on macOS** (agreed for later, part 12): deny the keychain's services in the macOS sandbox profile.
+
+## Later items of the bot identity design
+
+Recorded on 2026-12-03 from the owner's answers to `docs/specs/2026-12-03-bot-identity-design.md`.
+
+- **Unlocking the owner's GPG key from the website** (agreed for later): the owner types the passphrase of the GNU Privacy Guard (GPG) key on the website, and the client unlocks the key on the machine. Agents otherwise hang on a passphrase prompt in a terminal or a pinentry window, and the design makes such a signature fail instead.
+- **Other forges as providers** (agreed for later): forges other than GitHub, such as GitLab, Forgejo and Bitbucket, become providers of pushes and pull requests. A document says how the community adds a provider through a pull request.
+- **A public GitHub App for a managed service** (idea of the owner): a public App that anyone can install, offered as a paid managed service. Until then, every App is private and belongs to one account.
+- **A personal token beside the App** (idea of the owner, 2026-12-03): use a personal token for a scope that the App cannot have, while the App stays the main way that the server uses GitHub.
