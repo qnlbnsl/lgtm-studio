@@ -3,6 +3,8 @@ package runner
 import (
 	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -186,6 +188,12 @@ func TestCodexToolsPermission(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			// A directory named after the subtest can make the socket path too long on macOS.
+			socketDir, err := os.MkdirTemp("/tmp", "lgtm-codex-")
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = os.RemoveAll(socketDir) })
 			for _, tools := range []bool{true, false} {
 				want := tc.want
 				if !tools && want == allow {
@@ -196,7 +204,9 @@ func TestCodexToolsPermission(t *testing.T) {
 				if want == allow {
 					reply = "allow_once"
 				}
-				f := newRunnerFixture(t, build, 1)
+				f := newRunnerFixture(t, build, 1, func(opts *Options) {
+					opts.toolsSocket = filepath.Join(socketDir, fmt.Sprintf("tools-%t.sock", tools))
+				})
 				dir := f.repo(t, fmt.Sprintf("lead-%t", tools))
 				script := codexOpen(true).turn(runnerGoal)
 				for _, frame := range tc.frames {

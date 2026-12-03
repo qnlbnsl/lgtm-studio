@@ -101,8 +101,8 @@ type Runner struct {
 type record struct {
 	ID    string `json:"id"`
 	Group int    `json:"group"`
-	// Start is the start time of the group's leader in the clock ticks of /proc on Linux, and zero
-	// elsewhere. It tells a later client that the group is still the preview's.
+	// Start records when the group's leader started. It tells a later client that the group is
+	// still the preview's when the leader is alive.
 	Start uint64 `json:"start,omitempty"`
 }
 
@@ -483,31 +483,6 @@ func ownGroup(line record) bool {
 	}
 	start := processStart(line.Group)
 	return start != 0 && start == line.Start
-}
-
-// processStart reads the start time of a process from /proc on Linux. It returns zero where /proc
-// does not exist.
-func processStart(pid int) uint64 {
-	data, err := os.ReadFile(filepath.Join("/proc", strconv.Itoa(pid), "stat"))
-	if err != nil {
-		return 0
-	}
-	// The command name in parentheses may hold spaces, so the fields count from its end.
-	text := string(data)
-	end := strings.LastIndexByte(text, ')')
-	if end < 0 {
-		return 0
-	}
-	fields := strings.Fields(text[end+1:])
-	// The start time is field 22 of the line, the 20th after the command name.
-	if len(fields) < 20 {
-		return 0
-	}
-	start, err := strconv.ParseUint(fields[19], 10, 64)
-	if err != nil {
-		return 0
-	}
-	return start
 }
 
 // readState reads the previews that run, from the state file.

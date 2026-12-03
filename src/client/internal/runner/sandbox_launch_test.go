@@ -60,9 +60,9 @@ func testSandboxProgram(t *testing.T) string {
 	return ""
 }
 
-// A launch in the sandbox gets the environment of rules 15 to 18: no runtime folder, no session
-// bus, /tmp as the temporary folder, the owner's home path, and SSH_AUTH_SOCK only as a declared
-// pair of the owner.
+// The guard prepares the environment of rules 15 to 18: it drops the runtime folder and session
+// bus and passes SSH_AUTH_SOCK only as a declared pair. Linux gets /tmp. On macOS, the Seatbelt
+// command sets the agent home and the start's temporary folder later, under rules 42 and 43.
 func TestSandboxedLaunchEnvironment(t *testing.T) {
 	source := []string{
 		"PATH=/usr/bin:/bin", "HOME=/home/owner", "TMPDIR=/home/owner/tmp", "TMP=/var/tmp", "TEMP=/x",
@@ -85,9 +85,17 @@ func TestSandboxedLaunchEnvironment(t *testing.T) {
 			t.Errorf("rule 15: the sandboxed adapter received %s", name)
 		case "SSH_AUTH_SOCK":
 			t.Error("rule 18: SSH_AUTH_SOCK passed without the owner's pair")
+		case "TMPDIR", "TMP", "TEMP":
+			if runtime.GOOS != "linux" {
+				t.Errorf("the guard passed %s before the sandbox command set it: %q", name, env)
+			}
 		}
 	}
-	for _, want := range []string{"HOME=/home/owner", "TMPDIR=/tmp", "TMP=/tmp", "TEMP=/tmp", "PATH=/usr/bin:/bin"} {
+	wants := []string{"HOME=/home/owner", "PATH=/usr/bin:/bin"}
+	if runtime.GOOS == "linux" {
+		wants = append(wants, "TMPDIR=/tmp", "TMP=/tmp", "TEMP=/tmp")
+	}
+	for _, want := range wants {
 		if !slices.Contains(env, want) {
 			t.Errorf("rules 16 and 17: the sandboxed environment lacks %s: %q", want, env)
 		}
