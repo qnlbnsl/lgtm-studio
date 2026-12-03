@@ -1,7 +1,7 @@
 // Package signins keeps the sign-ins of harnesses that the server holds and hands to machines.
 //
-// A sign-in belongs to one harness. Its secret lives only in OpenBao: a Claude Code token under
-// sign-ins/<id>, which serves every machine, and the session of one machine under
+// A sign-in belongs to one harness. Its secret lives only in OpenBao: a shared token, key or cloud
+// platform document under sign-ins/<id>, which serves every machine, and a machine session under
 // sign-ins/<id>/machines/<machine id>. PostgreSQL keeps the identifier, harness, name, place in the
 // order, enabled state, model for new agents, revisions and times, and the state of each sign-in on
 // each machine. No reply of the public interface, no log line, no stored command, no event and no
@@ -115,7 +115,7 @@ func validModel(model string) bool {
 	return len(model) <= maxModelBytes && validToken(model)
 }
 
-// tokenName names the OpenBao entry of a sign-in's token.
+// tokenName names the OpenBao entry of a sign-in's shared secret.
 func tokenName(id string) string { return "sign-ins/" + id }
 
 // sessionName names the OpenBao entry of one machine's session of a sign-in.
@@ -134,6 +134,8 @@ func publicError(err error) error {
 		return connectErr
 	case errors.Is(err, errSecretKind):
 		return connect.NewError(connect.CodeInvalidArgument, errSecretKind)
+	case errors.Is(err, errInvalidPlatform), errors.Is(err, errPlatformFields):
+		return connect.NewError(connect.CodeInvalidArgument, err)
 	case errors.Is(err, errNameTaken):
 		return connect.NewError(connect.CodeAlreadyExists, errNameTaken)
 	case errors.Is(err, errNoSignIn):

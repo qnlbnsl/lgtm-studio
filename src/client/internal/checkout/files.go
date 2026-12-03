@@ -6,13 +6,18 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
+	"errors"
 	"io"
 	"io/fs"
+	"math"
 	"net/http"
 	"os"
 	"path"
+	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -30,6 +35,12 @@ const (
 	maxNameBytes   = 255
 	sniffBytes     = 512
 )
+
+// MaxDesignFileBytes is the most bytes of a save of the design editor (stage 2, part 9, sprint H).
+const MaxDesignFileBytes = 64 << 20
+
+// detailDesignLarge refuses a save of the design editor that is too large.
+const detailDesignLarge = "The design file is larger than 64 MiB."
 
 // ListFolder lists one folder of the checkout: folders first, then the other entries, each by name
 // in byte order, with their Git marks. `.git` is left out. It returns at most 2,000 entries.
@@ -172,6 +183,81 @@ type FileRead struct {
 	Data []byte
 }
 
+// ResolveObjects reads the object names of paths in a single commit, in request order.
+func (c *Checkout) ResolveObjects(ctx context.Context, request *linkv1.ResolveObjects) (*linkv1.ResolvedObjects, error) {
+	paths, commit := request.GetPaths(), request.GetCommit()
+	if len(paths) > 600 {
+		return nil, refuse(linkv1.CallErrorKind_CALL_ERROR_KIND_TOO_LARGE, "The call names too many paths.")
+	}
+	var input bytes.Buffer
+	for _, name := range paths {
+		if err := ValidPath(name); err != nil {
+			return nil, err
+		}
+		input.WriteString(commit + ":" + name)
+		input.WriteByte(0)
+	}
+	badCommit := refuse(linkv1.CallErrorKind_CALL_ERROR_KIND_NOT_FOUND, "The commit does not exist.")
+	if !validObjectName(commit) {
+		return nil, badCommit
+	}
+	if resolved, ok := c.resolveCommit(ctx, commit); !ok || resolved != commit {
+		return nil, badCommit
+	}
+
+	// Nul-terminated input lets Git look up paths containing line breaks. A missing path is
+	// echoed exactly, so consume the entire record before reading the next object name.
+	output, err := gitOutput(ctx, c.git, c.Path, input.Bytes(), "cat-file", "-z", "--batch-check=%(objectname)")
+	if err != nil {
+		return nil, gitFailed()
+	}
+	objects := make([]string, len(paths))
+	for i, name := range paths {
+		if rest, missing := bytes.CutPrefix(output, []byte(commit+":"+name+" missing\n")); missing {
+			output = rest
+			continue
+		}
+		object, rest, ok := bytes.Cut(output, []byte{'\n'})
+		if !ok || !validObjectName(string(object)) {
+			return nil, gitFailed()
+		}
+		objects[i], output = string(object), rest
+	}
+	if len(output) != 0 {
+		return nil, gitFailed()
+	}
+	return &linkv1.ResolvedObjects{Objects: objects}, nil
+}
+
+// StatFile returns the same facts as ReadFile, without sending any file bytes.
+func (c *Checkout) StatFile(ctx context.Context, name string) (*linkv1.FileInfo, error) {
+	if err := c.beneath(name); err != nil {
+		return nil, err
+	}
+	// Check the resolved name as well, so a symbolic link cannot name a file in .git.
+	resolved, err := filepath.EvalSymlinks(filepath.Join(c.Path, filepath.FromSlash(name)))
+	if err != nil {
+		return nil, fileError(err)
+	}
+	relative, err := filepath.Rel(c.Path, resolved)
+	if err != nil {
+		return nil, outside()
+	}
+	relative = filepath.ToSlash(relative)
+	info, err := c.statFollowing(relative)
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, notFound()
+	}
+	read, err := c.ReadFile(ctx, &linkv1.ReadFile{Path: relative})
+	if err != nil {
+		return nil, err
+	}
+	return read.Info, nil
+}
+
 // ReadFile reads the facts of a file and at most 1 MiB of it from offset, from the working tree or
 // at a commit. A file of more than 64 MiB is refused.
 func (c *Checkout) ReadFile(ctx context.Context, request *linkv1.ReadFile) (*FileRead, error) {
@@ -279,20 +365,35 @@ func isSVG(name string, content []byte) bool {
 // WriteFile replaces an existing text file with text, when its content is still the one whose
 // SHA-256 the page opened. The text is UTF-8 of at most 1 MiB. The client writes a temporary file
 // in the same folder with the file's mode, flushes it to disk, and renames it over the file.
+// A save of the design editor replaces an existing file with any bytes of at most 64 MiB, also in
+// the main checkout, where a repository's design file lives (stage 2, part 9, sprint H).
 func (c *Checkout) WriteFile(request *linkv1.WriteFile, text []byte) (*linkv1.WriteFileReply, error) {
-	if err := c.writableAt(request.GetPath()); err != nil {
-		return nil, err
-	}
-	if len(text) > maxTextBytes || uint64(len(text)) != request.GetSize() {
-		return nil, refuse(linkv1.CallErrorKind_CALL_ERROR_KIND_TOO_LARGE, detailTextLarge)
-	}
-	if !utf8.Valid(text) {
-		return nil, refuse(linkv1.CallErrorKind_CALL_ERROR_KIND_OTHER, detailNotText)
+	design := request.GetDesignFile()
+	if design {
+		if err := ValidPath(request.GetPath()); err != nil {
+			return nil, err
+		}
+		if len(text) > MaxDesignFileBytes || uint64(len(text)) != request.GetSize() {
+			return nil, refuse(linkv1.CallErrorKind_CALL_ERROR_KIND_TOO_LARGE, detailDesignLarge)
+		}
+	} else {
+		if err := c.writableAt(request.GetPath()); err != nil {
+			return nil, err
+		}
+		if len(text) > maxTextBytes || uint64(len(text)) != request.GetSize() {
+			return nil, refuse(linkv1.CallErrorKind_CALL_ERROR_KIND_TOO_LARGE, detailTextLarge)
+		}
+		if !utf8.Valid(text) {
+			return nil, refuse(linkv1.CallErrorKind_CALL_ERROR_KIND_OTHER, detailNotText)
+		}
 	}
 	name := request.GetPath()
 	info, err := c.statPath(name)
 	if err != nil {
 		return nil, err
+	}
+	if !info.Mode().IsRegular() && design {
+		return nil, refuse(linkv1.CallErrorKind_CALL_ERROR_KIND_OTHER, detailBadPath)
 	}
 	if !info.Mode().IsRegular() {
 		return nil, refuse(linkv1.CallErrorKind_CALL_ERROR_KIND_OTHER, detailNotText)
@@ -543,3 +644,116 @@ func randomSuffix() string {
 	_, _ = rand.Read(raw[:])
 	return hex.EncodeToString(raw[:])
 }
+
+// The codebase map of a checkout (sprint G of part 9 of stage 2): Floorplan's page and its graph.
+const (
+	mapPage  = "floorplan/index.html"
+	mapGraph = "floorplan/graph.json"
+	// maxMapGraph is the largest graph whose counts the client reads.
+	maxMapGraph = 32 << 20
+)
+
+// StatMap reads the facts of the codebase map: whether its page exists, the page's size and last
+// change, and the counts of its graph when the graph is at most 32 MiB. A page or a graph that is
+// a symbolic link, lies under one, or is not a regular file counts as absent.
+func (c *Checkout) StatMap() (*linkv1.MapStat, error) {
+	page, err := c.regularFile(mapPage)
+	if err != nil {
+		return nil, err
+	}
+	if page == nil {
+		return &linkv1.MapStat{}, nil
+	}
+	stat := &linkv1.MapStat{Exists: true, Size: uint64(max(page.Size(), 0)), ModifiedAt: timestamppb.New(page.ModTime())}
+	stat.Counts = c.mapCounts()
+	return stat, nil
+}
+
+// regularFile returns the facts of a regular file at path, or nil when the path does not exist, an
+// element of it is a symbolic link, or it is not a regular file.
+func (c *Checkout) regularFile(path string) (os.FileInfo, error) {
+	// Each element is read without following it, and a link ends the walk, so nothing outside the
+	// checkout is reached.
+	prefix := ""
+	var info os.FileInfo
+	for element := range strings.SplitSeq(path, "/") {
+		if prefix != "" {
+			prefix += "/"
+		}
+		prefix += element
+		var err error
+		info, err = c.root.Lstat(prefix)
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil, nil
+		}
+		if err != nil {
+			return nil, fileError(err)
+		}
+		if info.Mode()&fs.ModeSymlink != 0 {
+			return nil, nil
+		}
+	}
+	if !info.Mode().IsRegular() {
+		return nil, nil
+	}
+	return info, nil
+}
+
+// mapCounts reads the counts of Floorplan's graph: meta.generatedAt, meta.counts.files and
+// meta.counts.loc, and the numbers of its nodes and links. It returns nil when the graph is absent,
+// too large or not valid.
+func (c *Checkout) mapCounts() *linkv1.MapCounts {
+	info, err := c.regularFile(mapGraph)
+	if err != nil || info == nil || info.Size() > maxMapGraph {
+		return nil
+	}
+	file, err := c.root.Open(mapGraph)
+	if err != nil {
+		return nil
+	}
+	defer file.Close()
+	opened, err := file.Stat()
+	if err != nil || !os.SameFile(info, opened) {
+		return nil
+	}
+	data, err := io.ReadAll(io.LimitReader(file, maxMapGraph+1))
+	if err != nil || len(data) > maxMapGraph {
+		return nil
+	}
+	var graph struct {
+		Meta struct {
+			GeneratedAt string `json:"generatedAt"`
+			Counts      struct {
+				Files *float64 `json:"files"`
+				Loc   *float64 `json:"loc"`
+			} `json:"counts"`
+		} `json:"meta"`
+		Nodes []json.RawMessage `json:"nodes"`
+		Links []json.RawMessage `json:"links"`
+	}
+	if err := json.Unmarshal(data, &graph); err != nil {
+		return nil
+	}
+	counts := &linkv1.MapCounts{Files: mapCount(graph.Meta.Counts.Files), Lines: mapCount(graph.Meta.Counts.Loc)}
+	if at, err := time.Parse(time.RFC3339Nano, graph.Meta.GeneratedAt); err == nil {
+		counts.GeneratedAt = timestamppb.New(at)
+	}
+	if graph.Nodes != nil {
+		counts.Parts = mapCount(mapNumber(len(graph.Nodes)))
+	}
+	if graph.Links != nil {
+		counts.Links = mapCount(mapNumber(len(graph.Links)))
+	}
+	return counts
+}
+
+// mapCount turns a number of the graph into a count, or nil when it is not a whole number that fits.
+func mapCount(value *float64) *uint32 {
+	if value == nil || *value < 0 || *value > math.MaxUint32 || *value != math.Trunc(*value) {
+		return nil
+	}
+	n := uint32(*value)
+	return &n
+}
+
+func mapNumber(value int) *float64 { number := float64(value); return &number }

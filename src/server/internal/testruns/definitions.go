@@ -218,8 +218,15 @@ func parseSuite(message json.RawMessage) (Suite, error) {
 		if err := checkCommand(raw.Command); err != nil {
 			return Suite{}, err
 		}
+	case "playwright", "pytest":
+		if _, goSettings := keys["go"]; goSettings {
+			return Suite{}, fmt.Errorf("a suite of the kind %s has no go object.", raw.Kind)
+		}
+		if _, commandSettings := keys["command"]; commandSettings {
+			return Suite{}, fmt.Errorf("a suite of the kind %s has no command object.", raw.Kind)
+		}
 	default:
-		return Suite{}, errors.New("the kind must be go or command.")
+		return Suite{}, errors.New("the kind must be go, command, playwright or pytest.")
 	}
 	if _, present := keys["os"]; !present {
 		suite.OS = []string{"linux"}

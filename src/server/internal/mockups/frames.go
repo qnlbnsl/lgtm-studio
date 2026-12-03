@@ -1,0 +1,389 @@
+package mockups
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"io"
+	"net/http"
+	"net/url"
+	"path"
+	"strconv"
+	"strings"
+	"sync"
+
+	"connectrpc.com/connect"
+	"github.com/jackc/pgx/v5"
+	"google.golang.org/protobuf/types/known/timestamppb"
+	"google.golang.org/protobuf/types/known/wrapperspb"
+
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/display"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machinecalls"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+)
+
+const (
+	frameOwner   = "mockups:"
+	readChunk    = 1 << 20
+	maxFrameFile = 64 << 20
+	// A design file from the editor is any bytes, up to the largest file that a frame reads.
+	maxDesignSave = maxFrameFile
+)
+
+var errAgentOffline = store.NewDomainError("The machine is not connected.")
+
+func framePage(req *webv1.OpenMockFrameRequest, m *linkv1.RecordMocksRequest) string {
+	if id := req.GetScreenId(); id != "" {
+		for _, screen := range m.Screens {
+			if screen.Id != id {
+				continue
+			}
+			if req.State == nil {
+				return screen.Path
+			}
+			for _, state := range screen.States {
+				if state.Name == req.GetState() {
+					return state.Path
+				}
+			}
+		}
+		return ""
+	}
+	for _, component := range m.Components {
+		if component.Id == req.GetComponentId() {
+			return component.DemoPath
+		}
+	}
+	return ""
+}
+
+func (s *Service) OpenMockFrame(ctx context.Context, req *connect.Request[webv1.OpenMockFrameRequest]) (*connect.Response[webv1.OpenMockFrameResponse], error) {
+	t, err := newTarget(req.Msg.GetProjectId(), req.Msg.GetRepositoryId())
+	if err != nil {
+		return nil, publicError(err)
+	}
+	screen, component := req.Msg.GetScreenId(), req.Msg.GetComponentId()
+	if (screen == "") == (component == "") || (screen != "" && !screenID.MatchString(screen)) ||
+		(component != "" && (!validID(component) || req.Msg.State != nil || req.Msg.Rev != nil)) ||
+		(req.Msg.Rev != nil && req.Msg.GetRev() == 0) {
+		return nil, publicError(errInvalid)
+	}
+	var m mockRevision
+	err = s.options.Store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
+		if _, err := resolveTarget(ctx, tx, t, false); err != nil {
+			return err
+		}
+		var err error
+		m, err = selectMock(ctx, tx, t.key(), screen, req.Msg.GetRev())
+		if errors.Is(err, pgx.ErrNoRows) {
+			return errNotFound
+		}
+		return err
+	})
+	if err != nil {
+		return nil, publicError(err)
+	}
+	entry := framePage(req.Msg, m.record)
+	if entry == "" {
+		return nil, publicError(errNotFound)
+	}
+	handler := display.CommitPage(entry, func(ctx context.Context, name string) ([]byte, error) {
+		return s.readCommitted(ctx, m.place, m.record.Commit, name)
+	})
+	frame, err := s.openFrame(ctx, t, handler)
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(&webv1.OpenMockFrameResponse{Frame: frame}), nil
+}
+
+func (s *Service) openFrame(ctx context.Context, t target, handler http.Handler) (*webv1.MapFrame, error) {
+	if s.options.Display == nil {
+		return nil, connect.NewError(connect.CodeUnavailable, errors.New("The server has no display ports."))
+	}
+	f, err := s.options.Display.Open(ctx, display.Spec{Kind: display.KindPage, Owner: frameOwner + t.key(), Handler: handler})
+	if err != nil {
+		return nil, publicError(err)
+	}
+	return &webv1.MapFrame{Id: f.ID, Url: f.URL, ExpiresAt: timestamppb.New(f.ExpiresAt)}, nil
+}
+
+func (s *Service) ReleaseMockFrame(_ context.Context, req *connect.Request[webv1.ReleaseMockFrameRequest]) (*connect.Response[webv1.ReleaseMockFrameResponse], error) {
+	id := req.Msg.GetId()
+	if !validID(id) {
+		return nil, publicError(errInvalid)
+	}
+	if s.options.Display != nil {
+		if owner, ok := s.options.Display.Owner(id); ok && strings.HasPrefix(owner, frameOwner) {
+			s.options.Display.Release(id)
+		}
+	}
+	return connect.NewResponse(&webv1.ReleaseMockFrameResponse{}), nil
+}
+
+func (s *Service) readCommitted(ctx context.Context, p place, commit, name string) ([]byte, error) {
+	if !validPath(name) {
+		return nil, publicError(errNotFound)
+	}
+	var data []byte
+	for {
+		result, err := s.call(ctx, p, machinecalls.Request{Call: &linkv1.MachineCall{
+			Kind: &linkv1.MachineCall_ReadFile{ReadFile: &linkv1.ReadFile{
+				Path: name, Commit: &commit, Offset: uint64(len(data)), Length: readChunk,
+			}},
+		}, Download: readChunk})
+		if err != nil {
+			return nil, err
+		}
+		if failure := result.Reply.GetError(); failure != nil {
+			switch failure.GetKind() {
+			case linkv1.CallErrorKind_CALL_ERROR_KIND_NOT_FOUND, linkv1.CallErrorKind_CALL_ERROR_KIND_OUTSIDE:
+				return nil, publicError(errNotFound)
+			case linkv1.CallErrorKind_CALL_ERROR_KIND_TOO_LARGE:
+				return nil, connect.NewError(connect.CodeResourceExhausted, errors.New("The file is larger than 64 MiB."))
+			default:
+				return nil, publicError(errMachineReply)
+			}
+		}
+		info := result.Reply.GetReadFile()
+		if info == nil || result.EndError != nil {
+			return nil, publicError(errMachineReply)
+		}
+		if info.Size > maxFrameFile || len(data)+len(result.Data) > maxFrameFile {
+			return nil, connect.NewError(connect.CodeResourceExhausted, errors.New("The file is larger than 64 MiB."))
+		}
+		data = append(data, result.Data...)
+		if uint64(len(data)) == info.Size {
+			return data, nil
+		}
+		if len(result.Data) != readChunk || uint64(len(data)) > info.Size {
+			return nil, publicError(errMachineReply)
+		}
+	}
+}
+
+func (s *Service) OpenDesignEditor(ctx context.Context, req *connect.Request[webv1.OpenDesignEditorRequest]) (*connect.Response[webv1.OpenDesignEditorResponse], error) {
+	t, err := newTarget(req.Msg.GetProjectId(), req.Msg.GetRepositoryId())
+	if err != nil {
+		return nil, publicError(err)
+	}
+	upstream, err := url.Parse(s.options.EditorURL)
+	if err != nil || upstream.Host == "" || upstream.User != nil || (upstream.Scheme != "http" && upstream.Scheme != "https") {
+		return nil, connect.NewError(connect.CodeUnavailable, errors.New("The design editor is not available."))
+	}
+	// A project's editor opens the design file of its newest mockups, read at their commit and
+	// saved into the checkout that recorded them. A repository's editor opens its design file,
+	// saved into the repository agent's checkout.
+	var file editorFile
+	err = s.options.Store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
+		if _, err := resolveTarget(ctx, tx, t, false); err != nil {
+			return err
+		}
+		if t.projectID != "" {
+			m, err := selectMock(ctx, tx, t.key(), "", 0)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return errNotFound
+			}
+			if err != nil {
+				return err
+			}
+			if m.record.GetDesignFile() == "" {
+				return errNoDesign
+			}
+			recorded := m.place
+			file = editorFile{name: m.record.DesignFile, commit: m.record.Commit, read: m.place,
+				writer: func(context.Context, *store.ReadTx) (place, error) { return recorded, nil }}
+			return nil
+		}
+		design, err := selectDesign(ctx, tx, t.repositoryID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return errNotFound
+		}
+		repository := t.repositoryID
+		file = editorFile{name: design.record.GetFile(), commit: design.record.GetCommit(), read: design.place,
+			writer: func(ctx context.Context, tx *store.ReadTx) (place, error) {
+				return repositoryAgent(ctx, tx, repository)
+			}}
+		return err
+	})
+	if err != nil {
+		return nil, publicError(err)
+	}
+	filePath := "/files/" + path.Base(file.name)
+	handler := display.EditorPage(upstream, filePath, s.editorFile(t, file))
+	frame, err := s.openFrame(ctx, t, handler)
+	if err != nil {
+		return nil, err
+	}
+	address, err := url.Parse(frame.Url)
+	if err != nil {
+		s.options.Display.Release(frame.Id)
+		return nil, publicError(err)
+	}
+	query := address.Query()
+	fileURL := url.URL{Scheme: address.Scheme, Host: address.Host, Path: filePath, RawQuery: address.RawQuery}
+	query.Set("file", fileURL.String())
+	address.RawQuery = query.Encode()
+	frame.Url = address.String()
+	return connect.NewResponse(&webv1.OpenDesignEditorResponse{Frame: frame}), nil
+}
+
+// editorFile is the design file of an editor frame: where it is read, and where a save goes.
+type editorFile struct {
+	name, commit string
+	read         place
+	writer       func(context.Context, *store.ReadTx) (place, error)
+}
+
+func (s *Service) editorFile(t target, file editorFile) http.Handler {
+	name, commit := file.name, file.commit
+	var mu sync.Mutex
+	var saved, lastBase []byte
+	var lastKey string
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		switch r.Method {
+		case http.MethodGet, http.MethodHead:
+			data, err := s.readCommitted(r.Context(), file.read, commit, name)
+			if err != nil {
+				if connect.CodeOf(err) == connect.CodeNotFound {
+					http.NotFound(w, r)
+					return
+				}
+				w.WriteHeader(http.StatusBadGateway)
+				return
+			}
+			digest := sha256.Sum256(data)
+			w.Header().Set("ETag", designETag(digest[:]))
+			w.Header().Set("Content-Type", "application/octet-stream")
+			w.Header().Set("Content-Length", strconv.Itoa(len(data)))
+			if r.Method == http.MethodGet {
+				_, _ = w.Write(data)
+			}
+		case http.MethodPut:
+			keys := r.Header.Values(store.RequestKeyHeader)
+			if len(keys) != 1 || keys[0] == "" {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			if origin := r.Header.Get("Origin"); origin != "" {
+				u, err := url.Parse(origin)
+				if err != nil || !strings.EqualFold(u.Host, r.Host) || (u.Scheme != "http" && u.Scheme != "https") {
+					w.WriteHeader(http.StatusForbidden)
+					return
+				}
+			}
+			body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxDesignSave))
+			if err != nil {
+				w.WriteHeader(http.StatusRequestEntityTooLarge)
+				return
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			newDigest := sha256.Sum256(body)
+			if keys[0] == lastKey && bytes.Equal(newDigest[:], saved) && r.Header.Get("If-Match") == designETag(lastBase) {
+				w.Header().Set("ETag", designETag(saved))
+				w.WriteHeader(http.StatusNoContent)
+				return
+			}
+			base := saved
+			if base == nil {
+				data, err := s.readCommitted(r.Context(), file.read, commit, name)
+				if err != nil {
+					w.WriteHeader(http.StatusBadGateway)
+					return
+				}
+				digest := sha256.Sum256(data)
+				base = digest[:]
+			}
+			if r.Header.Get("If-Match") != designETag(base) {
+				w.WriteHeader(http.StatusPreconditionFailed)
+				return
+			}
+			digest, status := s.saveEditorFile(r.Context(), r.Header, t, file.writer, name, base, body)
+			if status == http.StatusNoContent {
+				lastKey, lastBase = keys[0], base
+				saved = digest
+				w.Header().Set("ETag", designETag(digest))
+			}
+			w.WriteHeader(status)
+		default:
+			w.Header().Set("Allow", "GET, HEAD, PUT")
+			w.WriteHeader(http.StatusMethodNotAllowed)
+		}
+	})
+}
+
+func designETag(digest []byte) string { return `"` + hex.EncodeToString(digest) + `"` }
+
+func (s *Service) saveEditorFile(ctx context.Context, header http.Header, t target,
+	writer func(context.Context, *store.ReadTx) (place, error), name string, base, content []byte) ([]byte, int) {
+	var p place
+	err := s.options.Store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
+		var err error
+		p, err = writer(ctx, tx)
+		return err
+	})
+	if err != nil {
+		return nil, http.StatusBadGateway
+	}
+	// The receipt binds the save key to the checkout, the original content and the new digest.
+	contentHash := sha256.Sum256(content)
+	fingerprint := []byte(t.key() + "\x00" + p.machine + "\x00" + p.checkout + "\x00" + name + "\x00")
+	fingerprint = append(fingerprint, base...)
+	fingerprint = append(fingerprint, contentHash[:]...)
+	const saveProcedure = "/lgtm.v1.MockupService/SaveEditorFile"
+	id, err := machinecalls.NewReceipts(s.options.Store).CallID(ctx, header, saveProcedure, wrapperspb.Bytes(fingerprint))
+	switch connect.CodeOf(err) {
+	case connect.CodeInvalidArgument:
+		return nil, http.StatusBadRequest
+	case connect.CodeAlreadyExists:
+		return nil, http.StatusConflict
+	}
+	if err != nil {
+		return nil, http.StatusBadGateway
+	}
+	result, err := s.call(ctx, p, machinecalls.Request{
+		Call: &linkv1.MachineCall{CallId: id, Changes: true, Kind: &linkv1.MachineCall_WriteFile{WriteFile: &linkv1.WriteFile{
+			Path: name, BaseSha256: base, Size: uint64(len(content)), DesignFile: true,
+		}}},
+		Upload: content,
+	})
+	if err != nil {
+		return nil, http.StatusBadGateway
+	}
+	switch result.Reply.GetError().GetKind() {
+	case linkv1.CallErrorKind_CALL_ERROR_KIND_CHANGED:
+		return nil, http.StatusPreconditionFailed
+	case linkv1.CallErrorKind_CALL_ERROR_KIND_READ_ONLY:
+		return nil, http.StatusForbidden
+	}
+	digest := result.Reply.GetWriteFile().GetSha256()
+	if result.EndError != nil || len(digest) != sha256.Size {
+		return nil, http.StatusBadGateway
+	}
+	_, err = s.options.Store.WriteOnce(ctx, store.Request{
+		Key: id, Caller: "editor notice", Procedure: saveProcedure, ReceiptSafe: true,
+		FingerprintVersion: 1, Fingerprints: map[int16][]byte{1: fingerprint},
+	}, func(ctx context.Context, tx *store.Tx) ([]byte, error) {
+		if _, err := s.options.Held(ctx, tx, p.machine); err != nil {
+			return nil, err
+		}
+		if err := s.options.Agents.SendNotice(ctx, tx, p.machine, p.agent, p.agent, "The owner changed "+name+"."); err != nil {
+			return nil, err
+		}
+		if t.projectID != "" {
+			return nil, nil
+		}
+		return nil, tx.RecordOnce(store.ChangeRef{Topic: designTopic, Scope: t.key(), Key: t.key(), Change: store.Saved})
+	})
+	if err != nil {
+		return nil, http.StatusBadGateway
+	}
+	return digest, http.StatusNoContent
+}

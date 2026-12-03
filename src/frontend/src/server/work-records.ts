@@ -1156,6 +1156,16 @@ export function scoreOf(series: WireReviewSeries, statement: string, round: numb
 export const reviewTasksOf = (series: WireReviewSeries, round: number): WireTask[] =>
   [...wire.tasks.values()].filter((t) => t.seriesId === series.id && t.round === round).sort((a, b) => a.number - b.number);
 
+/** The verdicts of the reviews that the server added for individual tasks. */
+export function taskReviewVerdicts(tasks: readonly WireTask[]): WireTask[] {
+  return tasks.filter((t) => t.kind === TaskKind.REVIEW && t.subjectTaskId && t.seriesId === undefined && t.round === undefined &&
+    (t.verdict === ReviewVerdict.PASS || t.verdict === ReviewVerdict.CHANGES));
+}
+
+/** The test run that let the build task of a review task complete (testing client, rule 58), or undefined. */
+export const testRunOfReview = (review: WireTask): string | undefined =>
+  review.subjectTaskId ? wire.tasks.get(review.subjectTaskId)?.testRunId : undefined;
+
 function saveSeries(series: WireReviewSeries | undefined, mark: number): void {
   const watch = series && reviewWatches.get(series.projectId);
   if (watch && series && replyIsNewest('series:', series.id, mark)) watch.series.set(series.id, series);

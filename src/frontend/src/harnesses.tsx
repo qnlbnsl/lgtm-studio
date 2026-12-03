@@ -1,17 +1,24 @@
 // The harnesses of a real workspace: what each machine found, and what each harness described about itself.
 // Every harness is shown the same way. The server sends one choice record for each machine and harness pair.
 import { HarnessDescriptionFailure, type HarnessChoice, type HarnessOption } from '@lgtm/api/agents';
-import { Icon, cx } from './lib';
-import { HARNESSES, byId } from './data';
+import { LevelMode } from '@lgtm/api/agent_files';
+import type { ReadOwnSettingsResponse } from '@lgtm/api/harness_settings';
+import { useEffect, useRef, useState } from 'preact/hooks';
+import { Icon, cx, parseRoute, store } from './lib';
+import { HARNESSES, HARNESS_ORDER, byId } from './data';
 import * as act from './actions';
-import { currentChoices } from './server/agent-records';
+import { currentChoices, currentMachine } from './server/agent-records';
+import { agentFilesOffered, saveDocument, staleSave } from './server/agent-files';
+import { harnessSettingsOffered, installHarness, readOwnSettings, useHarnessSettings } from './server/harness-settings';
 import * as server from './server/sync';
-import type { Agent, Machine, State } from './types';
-import { AddSignInButton, SignInsSeg } from './signins';
+import type { Agent, DialogState, Machine, State } from './types';
+import { AddSignInButton, SignInsSeg, signInsOffered } from './signins';
+import { HarnessDefaults, ModelsOfWork, useSaveHarnessDefaults } from './models';
+import { CodeBox, Dialog, registerDialog } from './ui';
 import { t } from './texts';
 
 /** The harnesses that can run a lead today, in the order the website offers them. */
-export const LEAD_HARNESSES: readonly string[] = ['claude', 'codex'];
+export const LEAD_HARNESSES = HARNESS_ORDER;
 
 export const harnessName = (id: string): string => HARNESSES[id]?.name ?? id;
 
@@ -42,7 +49,11 @@ export function signInState(choice: HarnessChoice | undefined): { word: string; 
 /** The machine's harness state for its Machines row: the version the scan found, and the sign-in. */
 export function machineHarnessLine(machine: Machine, harness: string): { text: string; icon: string; tone: string } {
   const version = machine.harnesses?.[harness];
-  const state = signInState(choiceOf(choices(), machine.id, harness));
+  const choice = choiceOf(choices(), machine.id, harness);
+  if (!choice && machine.harnesses && !Object.hasOwn(machine.harnesses, harness)) {
+    return { text: t('service.machine_detail.not_installed'), icon: 'circle-alert', tone: 'faint' };
+  }
+  const state = signInState(choice);
   return {
     text: [version, state.word].filter(Boolean).join(' · '),
     icon: state.tone === 'success' ? 'circle-check' : 'circle-alert',
@@ -50,11 +61,16 @@ export function machineHarnessLine(machine: Machine, harness: string): { text: s
   };
 }
 
-/** The harnesses a machine has: the ones its scan found, and the ones it described. */
+/** The supported harnesses and any other harnesses the machine reported. */
 export function machineHarnesses(machine: Machine): string[] {
-  const found = Object.entries(machine.harnesses ?? {}).filter(([, version]) => version !== null).map(([id]) => id);
+  return ordered([...HARNESS_ORDER, ...reportedHarnesses(machine)]);
+}
+
+/** The harnesses a machine found or described. */
+function reportedHarnesses(machine: Machine): string[] {
+  const found = Object.keys(machine.harnesses ?? {});
   const described = choices().filter((choice) => choice.clientId === machine.id).map((choice) => choice.harness);
-  return ordered([...found, ...described]);
+  return [...found, ...described];
 }
 
 function ordered(ids: Iterable<string>): string[] {
@@ -97,9 +113,11 @@ function scanAll(s: State): void {
 
 const joined = (list: readonly HarnessOption[]) => list.map((o) => o.label || o.id).join(', ');
 
-function MachineHarness({ machine, harness, choice }: { machine: Machine; harness: string; choice: HarnessChoice | undefined }) {
+function MachineHarness({ machine, harness, choice, install }: { machine: Machine; harness: string; choice: HarnessChoice | undefined; install: boolean }) {
   const state = signInState(choice);
-  const version = machine.harnesses?.[harness];
+  const scope = server.captureSession();
+  const program = scope && currentMachine(scope, machine.id)?.harnesses.find((item) => item.harness === harness);
+  const version = program?.version ?? machine.harnesses?.[harness];
   const description = choice?.result.case === 'description' ? choice.result.value : undefined;
   return <div class="svc-seg" role="group" aria-label={machine.name}>
     <h3 class="svc-seg-title">{machine.name}</h3>
@@ -107,7 +125,11 @@ function MachineHarness({ machine, harness, choice }: { machine: Machine; harnes
       <dt>{t('harnesses.machine.sign_in')}</dt>
       <dd class={cx(state.tone === 'success' && 'success-text', state.tone === 'warn' && 'warn-text', state.tone === 'error' && 'error-text')}>{state.word}</dd>
       <dt>{t('harnesses.machine.version')}</dt>
-      <dd>{version ? <span class="mono">{version}</span> : <span class="muted">{t('harnesses.machine.not_found')}</span>}</dd>
+      <dd>{version ? <span class="mono">{version}</span> : <span class="muted">{t(program ? 'harnesses.machine.not_reported' : 'harnesses.machine.not_found')}</span>}</dd>
+      {program?.path && <>
+        <dt>{t('service.harnesses.install_location')}</dt>
+        <dd><code style={{ overflowWrap: 'anywhere' }}>{program.path}</code></dd>
+      </>}
       {description && <>
         <dt>{t('harnesses.machine.adapter')}</dt>
         <dd>{description.adapterVersion ? <span class="mono">{description.adapterVersion}</span> : <span class="muted">{t('harnesses.machine.not_reported')}</span>}</dd>
@@ -128,14 +150,29 @@ function MachineHarness({ machine, harness, choice }: { machine: Machine; harnes
         <dd>{description.modes.length ? joined(description.modes) : <span class="muted">{t('harnesses.machine.not_reported')}</span>}</dd>
       </>}
     </dl>
+    {install && <button type="button" class="btn sm" onClick={() => act.openDialog({ type: 'real-harness-install', harness, machine: machine.id })}>
+      {t('harness_catalog.install_harness.install_on_name', { name: machine.name })}
+    </button>}
     {description?.cut && <p class="muted" style="margin-top:var(--space-2)">{t('harnesses.machine.cut')}</p>}
   </div>;
 }
 
 /** The Harnesses page of a real workspace. */
 export function RealHarnesses({ s }: { s: State }) {
+  const selected = parseRoute().query.get('harness');
+  useEffect(() => {
+    if (selected) document.getElementById('harness-' + selected)?.scrollIntoView({ block: 'start' });
+  }, [selected]);
   const list = choices();
-  const ids = ordered([...LEAD_HARNESSES, ...s.machines.flatMap(machineHarnesses)]);
+  const offered = harnessSettingsOffered();
+  const scope = server.captureSession();
+  const settings = useHarnessSettings(scope);
+  const saving = useSaveHarnessDefaults(settings);
+  const ids = ordered([
+    ...HARNESS_ORDER,
+    ...(settings?.harnesses.map((item) => item.harness) ?? []),
+    ...s.machines.flatMap(reportedHarnesses),
+  ]);
   const online = s.machines.some((m) => m.status === 'online');
   return <div class="view-body">
     <div class="page">
@@ -148,22 +185,230 @@ export function RealHarnesses({ s }: { s: State }) {
         </button>
       </div>
       <div data-main>
+        {offered && <section class="svc-card svc-card-defaults">
+          <HarnessDefaults listed={LEAD_HARNESSES} choices={list} settings={settings} {...saving} />
+        </section>}
         {ids.map((harness) => {
-          const machines = s.machines.filter((m) => machineHarnesses(m).includes(harness));
+          const installable = offered ? s.machines.filter((m) => canInstall(m, harness)) : [];
+          const machines = s.machines.filter((m) => reportedHarnesses(m).includes(harness) || installable.includes(m));
           const signedIn = machines.filter((m) => signInState(choiceOf(list, m.id, harness)).tone === 'success').length;
           return <section key={harness} id={'harness-' + harness} class="svc-harness svc-card" aria-label={harnessName(harness)}>
             <div class="section-head svc-card-head">
               <h2>{harnessName(harness)}</h2>
               <span class={cx('badge outline', !signedIn && 'warn')}>{t('harnesses.card.signed_in_on', { count: signedIn })}</span>
               <span class="grow" />
-              <AddSignInButton harness={harness} />
+              {installable.length > 0 && signInsOffered() && (harness === 'claude' || harness === 'codex')
+                ? <button type="button" class="btn sm" onClick={() => act.openDialog({ type: 'real-harness-install', harness, forAccount: true })}>
+                  <Icon name="plus" size={13} />{t('service.harnesses.add_account')}
+                </button>
+                : <AddSignInButton harness={harness} />}
             </div>
-            {machines.map((m) => <MachineHarness key={m.id} machine={m} harness={harness} choice={choiceOf(list, m.id, harness)} />)}
+            {offered && <HarnessDefaults listed={ids} choices={list} settings={settings} harness={harness} {...saving} />}
+            {machines.map((m) => <MachineHarness key={m.id} machine={m} harness={harness} choice={choiceOf(list, m.id, harness)} install={installable.includes(m)} />)}
             {machines.length === 0 && <div class="svc-seg"><p class="muted">{t('harnesses.card.on_no_machine')}</p></div>}
             <SignInsSeg s={s} harness={harness} />
           </section>;
         })}
+        {offered && <ModelsOfWork />}
       </div>
     </div>
   </div>;
+}
+
+function canInstall(machine: Machine, harness: string): boolean {
+  return LEAD_HARNESSES.includes(harness) && machine.status === 'online' &&
+    machine.harnesses != null && !Object.hasOwn(machine.harnesses, harness);
+}
+
+function InstallHarnessDialog({ s, d }: { s: State; d: DialogState }) {
+  const harness: string = d.harness;
+  const [scope] = useState(server.captureSession);
+  const [machineId, setMachineId] = useState<string | undefined>(d.machine);
+  const [stage, setStage] = useState<'recipe' | 'requested' | 'import'>('recipe');
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState('');
+  const [preview, setPreview] = useState<ReadOwnSettingsResponse>();
+  const readController = useRef<AbortController | null>(null);
+  const machine = byId(s.machines, machineId);
+  const record = scope && machine && currentMachine(scope, machine.id);
+  const installed = !!record && record.harnesses.some((item) => item.harness === harness);
+  const current = () => scope?.isCurrent() && store.state.dialog === d;
+  useEffect(() => () => readController.current?.abort(), []);
+  useEffect(() => {
+    if (stage === 'requested' && installed) setStage('import');
+  }, [stage, installed]);
+
+  const finish = (id: string) => {
+    if (d.forAccount) act.openDialog({ type: 'sign-in-add', harness, machine: id });
+    else act.closeDialog();
+  };
+  const install = async () => {
+    if (!scope || !machine || pending || !canInstall(machine, harness)) return;
+    setPending(true);
+    setError('');
+    try {
+      await installHarness(scope, machine.id, harness);
+      if (current()) setStage('requested');
+    } catch (failure) {
+      if (current()) setError(server.reason(failure));
+    } finally {
+      if (current()) setPending(false);
+    }
+  };
+  const read = async () => {
+    if (!scope || !machine || pending) return;
+    const controller = new AbortController();
+    readController.current = controller;
+    setPending(true);
+    setError('');
+    setPreview(undefined);
+    try {
+      const result = await readOwnSettings(scope, machine.id, harness, controller.signal);
+      if (current()) setPreview(result);
+    } catch (failure) {
+      if (current()) setError(server.reason(failure));
+    } finally {
+      if (current()) setPending(false);
+    }
+  };
+  const importPreview = async () => {
+    if (!scope || !machine || !preview?.found || pending) return;
+    setPending(true);
+    setError('');
+    try {
+      await saveDocument(scope, {}, preview.baseRevision, harness, preview.merged, LevelMode.UNSPECIFIED);
+      if (current()) finish(machine.id);
+    } catch (failure) {
+      if (current()) {
+        if (staleSave(failure)) setPreview(undefined);
+        setError(staleSave(failure) ? t('agent_files.not_saved_changed') : server.reason(failure));
+      }
+    } finally {
+      if (current()) setPending(false);
+    }
+  };
+  const close = () => { if (!pending) act.closeDialog(); };
+  const title = t(d.forAccount ? 'service.add_subscription.add_account_name' : 'harness_catalog.install_harness.install_name', { name: harnessName(harness) });
+  if (!machine && !machineId) return <Dialog title={title} onClose={close} foot={
+    <button type="button" class="btn" onClick={close}>{t('service.add_subscription.cancel')}</button>
+  }>
+    <h3>{t('service.add_subscription.machine')}</h3>
+    <div class="svc-rows">
+      {s.machines.filter((item) => canInstall(item, harness) || (item.status === 'online' && reportedHarnesses(item).includes(harness))).map((item) =>
+        <button key={item.id} type="button" class="btn" onClick={() => canInstall(item, harness) ? setMachineId(item.id) : finish(item.id)}>
+          {canInstall(item, harness) ? t('harness_catalog.install_harness.install_on_name', { name: item.name }) : item.name}
+        </button>)}
+    </div>
+  </Dialog>;
+
+  const importing = stage === 'import';
+  const importOffered = agentFilesOffered();
+  const importLabel = t('harness_settings.import_from', { machine: machine?.name ?? '' });
+  return <Dialog title={title} onClose={close} foot={<>
+    {importing && machine ? <>
+      <button type="button" class="btn" onClick={() => finish(machine.id)} disabled={pending}>{t('harness_settings.skip')}</button>
+      {importOffered && (preview?.found
+        ? <button type="button" class="btn primary" onClick={() => void importPreview()} disabled={pending}>{t('harness_settings.import')}</button>
+        : <button type="button" class="btn primary" onClick={() => void read()} disabled={pending || !!preview}>{importLabel}</button>)}
+    </> : <>
+      <button type="button" class="btn" onClick={close} disabled={pending}>{t('service.add_subscription.cancel')}</button>
+      {stage === 'recipe' && <button type="button" class="btn primary" onClick={() => void install()} disabled={pending || !machine || !canInstall(machine, harness)}>
+        {pending ? t('service.add_subscription.installing') : t('service.add_subscription.install')}
+      </button>}
+    </>}
+  </>}>
+    {machine ? <>
+      {importing ? <>
+        <p class="success-text" role="status">{t('harness_settings.installed_on', { machine: machine.name })}</p>
+        {importOffered && <h3>{importLabel}</h3>}
+        {preview && (preview.found ? <>
+          <p class="mono">{preview.source}</p>
+          <CodeBox label={t('harness_settings.import_preview')} text={preview.merged} />
+          <h4>{t('harness_settings.left_out')}</h4>
+          {preview.leftOut.length ? <ul>{preview.leftOut.map((key) => <li key={key}><code>{key}</code></li>)}</ul>
+            : <p class="muted">{t('service.project_settings.none')}</p>}
+        </> : <p role="status">{t('harness_settings.no_settings_file')}</p>)}
+      </> : <>
+        <p>{machine.name}</p>
+        <InstallRecipe harness={harness} os={record?.os} arch={record?.arch} />
+        {(pending || stage === 'requested') && <p role="status">{t('service.add_subscription.installing')}</p>}
+      </>}
+    </> : <p role="alert">{t('harness_settings.machine_unavailable')}</p>}
+    {error && <p role="alert" class="error-text">{error}</p>}
+  </Dialog>;
+}
+registerDialog('real-harness-install', InstallHarnessDialog);
+
+// These are display copies of the release facts in the client's adapter pins.
+// The machine chooses and verifies its own archive when it handles InstallHarness.
+const claudeRelease = 'https://github.com/agentclientprotocol/claude-agent-acp/releases';
+const codexRelease = 'https://github.com/openai/codex/releases';
+const ripgrepRelease = 'https://github.com/BurntSushi/ripgrep/releases';
+const pinFacts = {
+  claudeBundle: ['Claude Code 2.1.331 · Claude Code ACP adapter', '0.113.0', claudeRelease + '/tag/v0.113.0', 'Apache-2.0 · Anthropic terms', claudeRelease + '/download/v0.113.0/'],
+  codexAdapter: ['Codex ACP adapter', '2.12.1', 'https://www.npmjs.com/package/@agentclientprotocol/codex-acp/v/2.12.1', 'Apache-2.0', 'https://registry.npmjs.org/@agentclientprotocol/codex-acp/-/'],
+  codexProgram: ['Codex', '0.172.0', codexRelease + '/tag/rust-v0.172.0', 'Apache-2.0', codexRelease + '/download/rust-v0.172.0/'],
+  codexHost: ['Codex tool host', '0.172.0', codexRelease + '/tag/rust-v0.172.0', 'Apache-2.0', codexRelease + '/download/rust-v0.172.0/'],
+  bwrap: ['bubblewrap', '0.172.0 (Codex release)', 'https://github.com/containers/bubblewrap', 'LGPL-2.0-or-later', codexRelease + '/download/rust-v0.172.0/'],
+  node: ['Node.js', '26.13.1', 'https://nodejs.org/dist/v26.13.1/', 'MIT', 'https://nodejs.org/dist/v26.13.1/'],
+  ripgrep: ['ripgrep', '15.2.0', ripgrepRelease + '/tag/15.2.0', 'MIT / Unlicense', ripgrepRelease + '/download/15.2.0/'],
+} as const;
+
+const installPins: readonly (readonly [string, string, keyof typeof pinFacts, string, string])[] = [
+  ['codex', '', 'codexAdapter', 'codex-acp-2.12.1.tgz', 'eb0823ed12856193624dd1aeaf293f4fe63d4d44ef82666a35a4567923986cce'],
+  ['claude', 'darwin-arm64', 'claudeBundle', 'claude-agent-acp-darwin-arm64.zip', '68064a101b35cb4b671861270909435c083fdcd35701043394d6e376b192b482'],
+  ['claude', 'darwin-amd64', 'claudeBundle', 'claude-agent-acp-darwin-x64.zip', '3ecfe12daa3171bc9a2dbdb07b616ac053e360aa548f69c61f051b8450d9078b'],
+  ['claude', 'linux-arm64', 'claudeBundle', 'claude-agent-acp-linux-arm64.tar.gz', 'b695145e2ef07bb8ff9ce8aa9277e5538ff834a6c625fc4b5710116ded228abf'],
+  ['claude', 'linux-amd64', 'claudeBundle', 'claude-agent-acp-linux-x64.tar.gz', '493595c4caef6dfb5d20f187ae96f887188262a281b0db95bb794d1977ddaf02'],
+  ['claude', 'linux-arm64', 'claudeBundle', 'claude-agent-acp-linux-arm64-musl.tar.gz', '1d0bc41870ea7eab5cd1c0d499143fc6ee8a47bdfa59cad0daf467166c32a04f'],
+  ['claude', 'linux-amd64', 'claudeBundle', 'claude-agent-acp-linux-x64-musl.tar.gz', 'f57b8a21a9519f7864449f835a9d99dddebd630d94c352ebd23b946569f1a9b8'],
+  ['codex', 'linux-amd64', 'node', 'node-v26.13.1-linux-x64.tar.gz', '518674de2b621728a5e4486f5fb3b7d2900bb3cc4aa97969edaa463db99f9778'],
+  ['codex', 'linux-arm64', 'node', 'node-v26.13.1-linux-arm64.tar.gz', '80a330b35415382878df18d41afbd106ea89bfb3be0087d6608e289a14c5cc7d'],
+  ['codex', 'darwin-arm64', 'node', 'node-v26.13.1-darwin-arm64.tar.gz', 'aec2514ea1ceb2ba52455e9ec65986f6749a06dd759e5db2a72e6889668c9735'],
+  ['codex', 'linux-amd64', 'codexProgram', 'codex-x86_64-unknown-linux-musl.tar.gz', 'a2342a8f7f68f088be30620ccfe9cb84162c93a6b56177855961cda3ed6be392'],
+  ['codex', 'linux-arm64', 'codexProgram', 'codex-aarch64-unknown-linux-musl.tar.gz', '0b99526c185a4425fe96a2214fb7b6a6a7f7c1471883b7afbebe97e15e83e79e'],
+  ['codex', 'darwin-arm64', 'codexProgram', 'codex-aarch64-apple-darwin.tar.gz', 'bd121f8abd6b28b3fc476da04a348e25a83e89eda19d39107f68f8e966053092'],
+  ['codex', 'linux-amd64', 'codexHost', 'codex-code-mode-host-x86_64-unknown-linux-musl.tar.gz', '20b0a4bcf332415a5997914c943d04af6c3627af0c379fdbf65400550e352bb4'],
+  ['codex', 'linux-arm64', 'codexHost', 'codex-code-mode-host-aarch64-unknown-linux-musl.tar.gz', 'b6637ebaa353ea3a934d40e3751289a9a39ed81cf96fe3fa3afea11e3840dc68'],
+  ['codex', 'darwin-arm64', 'codexHost', 'codex-code-mode-host-aarch64-apple-darwin.tar.gz', 'eab24f88e6e20c881d8c11b7f70ee220fd19a94c586ec6bcead12a20e02cb6e4'],
+  ['codex', 'linux-amd64', 'bwrap', 'bwrap-x86_64-unknown-linux-musl.tar.gz', 'e3968d3fdca4d9e078c118a52b2d0d76c7b55a03fc012cc210c544e9e60561d8'],
+  ['codex', 'linux-arm64', 'bwrap', 'bwrap-aarch64-unknown-linux-musl.tar.gz', '930aa531c655619af55ba6ea0323bb739ffeb33a2fafd509c5b9a1706718b305'],
+  ['codex', 'linux-amd64', 'ripgrep', 'ripgrep-15.2.0-x86_64-unknown-linux-musl.tar.gz', '33e15bcf1624b25cdd2a55813a47a2f95dbe126268203e76aa6a585d1e7b149c'],
+  ['codex', 'linux-arm64', 'ripgrep', 'ripgrep-15.2.0-aarch64-unknown-linux-gnu.tar.gz', 'a740b91c82eaf9914cfedd353572f2791cbe0162c84101ee0951058f4dcbc90d'],
+  ['codex', 'darwin-arm64', 'ripgrep', 'ripgrep-15.2.0-aarch64-apple-darwin.tar.gz', '3750b2e93f37e0c692657da574d7019a101c0084da05a790c83fd335bad973e4'],
+];
+
+function InstallRecipe({ harness, os, arch }: { harness: string; os?: string; arch?: string }) {
+  const platform = (os ?? '').toLowerCase().replace(/^macos$/, 'darwin');
+  const relevant = installPins.filter(([id, target]) => id === harness &&
+    (!target || ((!platform || target.startsWith(platform + '-')) && (!arch || target.endsWith('-' + arch)))));
+  const parts = [...new Set(relevant.map((pin) => pin[2]))];
+  if (!parts.length) return <p class="muted">{t('harness_settings.recipe_unavailable')}</p>;
+  return <section aria-label={t('service.add_subscription.install_recipe')}>
+    {parts.map((part) => {
+      const [name, version, publisher, licence, source] = pinFacts[part];
+      return <div key={part} class="svc-seg" role="group" aria-label={name}>
+        <h3 class="svc-seg-title">{name}</h3>
+        <dl class="dl hc-facts">
+          <dt>{t('harness_catalog.install_harness.version')}</dt><dd class="mono">{version}</dd>
+          <dt>{t('harness_catalog.install_harness.publisher_s_page')}</dt><dd><a class="link" href={publisher} target="_blank" rel="noreferrer">{name}</a></dd>
+          <dt>{t('harness_catalog.install_harness.licence')}</dt><dd>{licence}</dd>
+        </dl>
+        {relevant.filter((pin) => pin[2] === part).map(([, , , archive, checksum], index, variants) => {
+          const extract = archive.endsWith('.zip') ? 'unzip ' + archive : 'tar -xf ' + archive;
+          const commands = [
+            'curl --fail --location --output ' + archive + ' ' + source + archive,
+            'echo "' + checksum + '  ' + archive + '" | sha256sum --check',
+            extract,
+          ].join(' &&\n');
+          const content = <>
+            <p>{t('harness_catalog.install_harness.checksum')} <code style={{ overflowWrap: 'anywhere' }}>{checksum}</code></p>
+            <CodeBox label={t('harness_catalog.install_harness.install_commands')} text={commands} />
+          </>;
+          return variants.length === 1 ? <div key={archive}>{content}</div>
+            : <details key={archive} open={index === 0}><summary>{archive}</summary>{content}</details>;
+        })}
+      </div>;
+    })}
+  </section>;
 }

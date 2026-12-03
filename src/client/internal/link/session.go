@@ -15,10 +15,12 @@ import (
 
 	"connectrpc.com/connect"
 
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/actions"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/config"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/enroll"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/folders"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/harness"
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/previews"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/runner"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/state"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/testrun"
@@ -64,9 +66,20 @@ type RunOptions struct {
 	// Tests, when present, runs the test jobs of the machine while its standing has the role Tests
 	// (stage 2, part 11). Run binds it to the run's reports and shuts it down before it returns.
 	Tests *testrun.Runner
+	// Previews, when present, runs the previews of RunPreview and StopPreviewCommand (stage 2, part
+	// 9, sprint G). Run binds it to the run's required reports, and it then reports the previews of
+	// an earlier client as stopped.
+	Previews *previews.Runner
+	// Actions, when present, runs the actions of RunAction and CancelActionRun (stage 2, part 9,
+	// sprint F). Run binds it to the run's required reports, and it then reports the runs of an
+	// earlier client as errored.
+	Actions *actions.Runner
 	// Isolation, when present, is the probe of the machine's sandbox, which Facts reports (stage 2,
 	// part 12). The first Facts of a run probes, and each scan of harnesses probes again.
 	Isolation *runner.Isolation
+	// Labels, when present, keeps the labels of FileLabels and writes info/exclude (stage 2, part
+	// 9, sprint J). Without it the command is unsupported.
+	Labels LabelsApplier
 }
 
 // ServiceStream is the client's side of LinkService.Serve.
@@ -314,8 +327,13 @@ func (r *clientRun) startRunner() error {
 			initRepository: initRepository, checkpoint: r.opts.RunnerCheckpoint, signIns: r.runner,
 			fetch:      r.fetchMessageFiles,
 			agentLimit: r.runner.SetAgentLimit,
+			previews:   r.opts.Previews,
+			labels:     r.opts.Labels,
+			actions:    r.opts.Actions,
 		})
 		r.commands.required = r.appendRunnerRequired
+		r.opts.Previews.Bind(r.ctx, previews.Emit(r.appendRunnerRequired))
+		r.opts.Actions.Bind(r.ctx, actions.Emit(r.appendRunnerRequired))
 	}
 	if err := r.runner.RecoverDescriptions(r.ctx); err != nil {
 		return err
@@ -479,7 +497,7 @@ func (r *clientRun) attempt(ctx context.Context, welcomed func()) error {
 	welcomed()
 	r.opts.Calls.setToken(token)
 
-	stopServe := r.openServiceStream(ctx, client, token)
+	stopServe := r.openServiceStream(ctx, token)
 	live := &liveSession{run: r}
 	r.live = live
 	restart, err := live.serve(ctx, s, retire, bounds)
@@ -1265,8 +1283,9 @@ const (
 // it ends, while that stream lives. A newer service stream of the machine ends an older one with
 // aborted, and a token that the server no longer knows gets unauthenticated; after either, the
 // service stream waits for the next Welcome. The returned function ends the service stream and
-// waits for its end.
-func (r *clientRun) openServiceStream(ctx context.Context, client linkv1connect.LinkServiceClient, token string) func() {
+// waits for its end. The client of the link's stream carries one request on its one connection, so
+// each service stream opens a client and a connection of its own.
+func (r *clientRun) openServiceStream(ctx context.Context, token string) func() {
 	if r.opts.Serve == nil || token == "" {
 		return func() {}
 	}
@@ -1276,10 +1295,14 @@ func (r *clientRun) openServiceStream(ctx context.Context, client linkv1connect.
 		defer close(done)
 		delay := serveRetryFirst
 		for ctx.Err() == nil {
-			stream := client.Serve(ctx)
-			stream.RequestHeader().Set(linkTokenHeader, token)
 			started := time.Now()
-			err := r.opts.Serve(ctx, stream)
+			client, retire, err := newRunLinkClient(r.opts.Server)
+			if err == nil {
+				stream := client.Serve(ctx)
+				stream.RequestHeader().Set(linkTokenHeader, token)
+				err = r.opts.Serve(ctx, stream)
+				retire()
+			}
 			if ctx.Err() != nil {
 				return
 			}

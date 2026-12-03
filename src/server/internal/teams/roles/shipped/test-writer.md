@@ -48,6 +48,7 @@ You have the tools of a worker, from the MCP server `lgtm`.
 
 - Write a few end-to-end checks for each visible outcome, and unit tests for new code. Write nothing more.
 - Each new test fails before the change and passes after it, once. Run it once, not in a loop.
+- Use `run_tests` to run tests on the test pool and `read_test_run` to read the results. Set the scope to `changed` for an affected check and `all` for the whole suite.
 - A test does not wait for a real time limit of the product. Shorten the limit through the test's settings instead.
 
 ## Your tests are frozen

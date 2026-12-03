@@ -1,6 +1,6 @@
 // The Workflow tab: where a project is in the default build loop, its review rounds,
 // its test runs, its end-result page, and the settings of the loop.
-import { useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 import { Icon, cx, href, go, swap, useQuery, ago, clock, dayLabel, useNow, plural, update, uid, live, MIN, HOUR, DAY } from '../lib';
 import { PHASES, byId, agentOf, agentsOfTeam, sprintsOf, answerableRequests, teamsOf, teamName, leadOf, repoOf, routeForAgent, routeForRequest, KIND_LABEL, agentLabel } from '../data';
 import { ACTIONS, actionPath, type ActionFile } from '../actions-data';
@@ -14,6 +14,11 @@ import { t as tx } from '../texts';
 import { timestampMs, type Timestamp } from '@bufbuild/protobuf/wkt';
 import * as work from '../server/work-records';
 import { MoveActor, PhaseScope, SprintLane, type OwnerMove, type PhaseOutput, type WireSprint } from '../server/work-records';
+import * as actions from '../server/actions';
+import { captureSession, reason } from '../server/sync';
+import { failure as settingsFailure, projectSettings, setProjectSettings, type ProjectSettings } from '../server/settings';
+import { duration as testDuration, testsOffered, useRunTimes } from '../server/tests';
+import { ServerActions } from './tests';
 
 // ---- the workflow slice: one record for each project ---------------------------------
 export type Severity = 'minor' | 'major' | 'blocker';
@@ -907,13 +912,330 @@ function Settings({ s, p, w }: TabProps) {
 // The workflow's settings, as a page of the project's Settings.
 // On a server, the page reads and writes the project's settings there.
 export function WorkflowSettings({ s, project }: { s: State; project: Project }) {
-  if (s.server.agentMode) return <ServerWorkflowSettings s={s} project={project} />;
+  if (s.server.agentMode) return <>
+    <ServerWorkflowSettings s={s} project={project} />
+    {actions.actionsOffered() && <ServerTestSettings project={project} />}
+  </>;
   return <Settings s={s} p={project} w={ensure(s, project)} />;
 }
 // Actions is a view of its own in the row of views: it is where a run is started and read.
 export const actionsFailed = (s: State, project: Project) => { const last = lastFullRun(ensure(s, project)); return !!last && last.failed > 0 && !last.expected && !last.running; };
 export function ActionsTab({ s, project, route }: { s: State; project: Project; route: Route }) {
+  if (s.server.agentMode && actions.actionsOffered()) return <div class="wf" data-main><ServerRuns key={project.id} s={s} p={project} route={route} /></div>;
   return <div class="wf" data-main><Runs key={project.id} s={s} p={project} w={ensure(s, project)} route={route} /></div>;
+}
+/** True when the newest finished full run on a server project's branch failed, while the project is shown. */
+export function useFailedFullRun(project: Project, on: boolean): boolean {
+  const { runs } = actions.useActionRuns(on ? captureSession() : null, on ? project.id : null);
+  return on && actions.fullRunFailed(runs, project.branch);
+}
+
+// ---- the Actions view on a server --------------------------------------------------------------
+// The same layout as the sample's: the runs on the left with the open run beside them, and a rail on the right that
+// lists the action files of the project's checkout. The chosen action and the open run are in the address.
+const runTone = (state: actions.RunState) => actions.tone(state);
+/** The action files of a project, read when a page that shows them opens. */
+function useActionFiles(projectId: string): { files: actions.ActionFile[] | null; error: string } {
+  const scope = captureSession();
+  const [got, setGot] = useState<{ files: actions.ActionFile[] | null; error: string }>({ files: null, error: '' });
+  useEffect(() => {
+    if (!scope) return undefined;
+    let current = true;
+    actions.listActions(scope, projectId).then((files) => { if (current) setGot({ files, error: '' }); },
+      (e: unknown) => { if (current) setGot((g) => ({ files: g.files, error: reason(e) })); });
+    return () => { current = false; };
+  }, [scope, projectId]);
+  return got;
+}
+function ServerRuns({ s, p, route }: { s: State; p: Project; route: Route }) {
+  const scope = captureSession();
+  const now = useNow(5000);
+  const { runs, ready } = actions.useActionRuns(scope, p.id);
+  const { files, error } = useActionFiles(p.id);
+  const [starting, setStarting] = useState(false);
+  const chosen = route.query.get('action'); const rid = route.query.get('run');
+  const testsView = route.query.get('view') === 'tests' && testsOffered();
+  const show = (q: Record<string, string | null>) => { const n = new URLSearchParams(); for (const [k, v] of Object.entries(q)) if (v) n.set(k, v); swap(`/p/${p.id}/actions${n.size ? '?' + n : ''}`); };
+  // Every action file, and the file of a run whose file is no longer listed.
+  const paths = [...new Set([...(files ?? []).map((f) => f.path), ...runs.map((r) => r.path)])];
+  const fileOf = (path: string) => files?.find((f) => f.path === path);
+  const name = (path: string) => { const f = fileOf(path); return f ? actions.nameOf(f) : runs.find((r) => r.path === path)?.name || actions.slugOf(path); };
+  const shown = runs.filter((r) => !chosen || actions.slugOf(r.path) === chosen);
+  const sel = shown.find((r) => r.id === rid) ?? shown[0];
+  const start = async (f: actions.ActionFile) => {
+    if (!scope || starting) return;
+    setStarting(true);
+    try {
+      const run = await actions.runAction(scope, p.id, f.path);
+      if (run && scope.isCurrent()) show({ run: run.id });
+    } catch (e) {
+      if (scope.isCurrent()) act.toast(reason(e), 'error');
+    } finally {
+      setStarting(false);
+    }
+  };
+  const bar = <div class="wf-bar">
+    <Back path={route.path} />
+    <div class="seg">
+      <button type="button" aria-pressed={!chosen && !testsView} onClick={() => show({})}>
+        {tx('workflow.runs.all')}
+        <span class="faint num">{runs.length}</span>
+      </button>
+      {paths.map((path) => <button type="button" key={path} aria-pressed={!testsView && chosen === actions.slugOf(path)} onClick={() => show({ action: actions.slugOf(path) })}>
+        {name(path)}
+        <span class="faint num">{runs.filter((r) => r.path === path).length}</span>
+      </button>)}
+      {testsOffered() && <button type="button" aria-pressed={testsView} onClick={() => show({ view: 'tests' })}>{tx('action_runs.test_runs')}</button>}
+    </div>
+    <span class="grow" />
+    <Menu class="btn" label={tx('workflow.runs.run_an_action')} align="end" width={248} disabled={p.archived || starting || !files?.length}
+      trigger={<><Icon name="play" size={13} />{tx('workflow.runs.run_action')}<Icon name="chevron-down" size={13} /></>}
+      items={(files ?? []).map((f) => ({ label: actions.nameOf(f), hint: f.path.split('/').pop(), onSelect: () => void start(f) }))} />
+  </div>;
+  if (testsView) return <>
+    <div class="wf-body wf-wide" style="padding-bottom:0">{bar}</div>
+    <ServerActions s={s} project={p} route={route} />
+  </>;
+  return <div class="wf-body wf-wide ac-outer">
+    {bar}
+    <div class="ac-wrap">
+      <div class="wf-actions">
+        <ul class="wf-runlist" aria-label={tx('workflow.runs.runs')} aria-busy={!ready}>
+          {ready && shown.length === 0 && <li class="muted wf-none" data-empty>{tx('workflow.runs.no_runs')}</li>}
+          {shown.map((r) => { const t = runTone(r.state); const at = actions.createdMs(r);
+            const values = { tone_word: <span class={t === 'fail' ? 'error-text' : undefined}>{actions.stateWord(r.state)}</span>, kind: <span class="mono">{r.branch}</span>, commit: <span class="mono">{actions.shortCommit(r.commit)}</span> };
+            return <li key={r.id}>
+              <button type="button" aria-current={sel?.id === r.id ? 'true' : undefined} onClick={() => show({ action: chosen, run: r.id })}>
+                <StepIcon tone={t} />
+                <span class="what">
+                  <b title={r.path}>{r.name || name(r.path)}</b>
+                  <small class="muted">
+                    {ago(at, now) === 'now' ? tx('workflow.runs.tone_word_kind_commit_just_now', values) : tx('workflow.runs.tone_word_kind_commit_ago', { ...values, ago: ago(at, now) })}
+                  </small>
+                </span>
+              </button>
+            </li>; })}
+        </ul>
+        {/* The open job and step are chosen again when the run gets its jobs and when it ends. */}
+        <ServerRunDetail key={sel ? `${sel.id}:${sel.jobs.length}:${actions.open(sel.state)}` : 'none'} p={p} r={sel} now={now} file={sel && fileOf(sel.path)} />
+      </div>
+      <aside class="ac-rail" aria-label={tx('workflow.runs.actions')}>
+        <h3>{tx('workflow.runs.actions')}</h3>
+        {error && <p class="error-text" role="alert">{error}</p>}
+        {files?.length === 0 && <p class="muted" data-empty>{tx('action_runs.no_action_files')}</p>}
+        {(files ?? []).map((a) => { const slug = actions.slugOf(a.path); const on = chosen === slug && !testsView;
+          return <div key={a.path} class="ac-def">
+            {/* The name shows the runs of this action, and a second click shows every run again. */}
+            <button type="button" class="ac-def-name" aria-pressed={on} data-tip={a.triggerLines.join('\n') || null} data-tip-side="left" onClick={() => show(on ? {} : { action: slug })}>{actions.nameOf(a)}</button>
+            <a class="link mono ac-def-file" href={href(`/p/${p.id}/files?f=${encodeURIComponent(a.path)}`)} aria-label={tx('workflow.runs.open_action_path', { action_path: a.path })}>{a.path.split('/').pop()}</a>
+            {a.unsupported.length > 0 && <small class="warn-text">{tx('action_runs.not_run_here', { keys: a.unsupported.join(', ') })}</small>}
+            {on && <ActionOutline a={a} />}
+          </div>; })}
+      </aside>
+    </div>
+  </div>;
+}
+/** The triggers of an action file, and its jobs with their steps. */
+function ActionOutline({ a }: { a: actions.ActionFile }) {
+  return <div class="col" style="gap:4px;font-size:var(--text-xs)" aria-label={tx('action_runs.outline', { name: actions.nameOf(a) })}>
+    {a.triggerLines.length > 0 && <pre class="mono muted" style="margin:0;white-space:pre-wrap">{a.triggerLines.join('\n')}</pre>}
+    {a.jobs.map((j) => <div key={j.id}>
+      <b>{j.name || j.id}</b>
+      <ul class="muted" style="padding-left:12px">
+        {j.steps.map((x, k) => <li key={k} class={cx(!x.supported && 'warn-text')}>{x.name || x.uses || x.run}</li>)}
+      </ul>
+    </div>)}
+  </div>;
+}
+/** One run: its outcome, counts, commit, branch and times, its jobs with their steps and logs, and its failed tests. */
+function ServerRunDetail({ p, r, now, file }: { p: Project; r: actions.ActionRun | undefined; now: number; file: actions.ActionFile | undefined }) {
+  const jobs = r?.jobs ?? [];
+  const firstBad = jobs.findIndex((j) => { const t = runTone(j.state); return t === 'fail' || t === 'run'; });
+  const [ji, setJi] = useState(Math.max(0, firstBad));
+  const job = jobs[ji] ?? jobs[0];
+  const pick = (j: actions.ActionRun['jobs'][number] | undefined) => { if (!j) return -1; const k = j.steps.findIndex((x) => { const t = runTone(x.state); return t === 'fail' || t === 'run'; }); return k; };
+  const [open, setOpen] = useState(() => pick(job));
+  const t = r ? runTone(r.state) : 'queued';
+  const took = r ? actions.elapsed(r.startedAt, r.endedAt, now) : undefined;
+  const at = r ? actions.createdMs(r) : 0;
+  const counts = r?.tests;
+  return <section class="wf-rundetail" aria-label={tx('workflow.run_detail.run')}>
+    <header class="wf-runhead">
+      {r ? <>
+        <StepIcon tone={t} size={16} />
+        <b>{r.name || actions.slugOf(r.path)}</b>
+        <span class="truncate muted">{r.role === actions.ActionRole.CHECK ? tx('action_runs.role.check') : r.role === actions.ActionRole.FULL_RUN ? tx('action_runs.role.full_run') : ''}</span>
+        <span class="grow" />
+        <span class="tag commit" title={r.commit}>{actions.shortCommit(r.commit)}</span>
+      </> : <span class="muted">{tx('workflow.run_detail.no_run_selected')}</span>}
+    </header>
+    {r && <div class="wf-runmeta">
+      <span class={cx('wf-res', t)}>{actions.stateWord(r.state)}</span>
+      {counts && <>
+        <span class="num">{tx('workflow.run_detail.fmt_passed', { fmt: fmt(counts.passed) })}</span>
+        {counts.failed > 0 && <span class="num error-text">{tx('workflow.run_detail.fmt_failed', { fmt: fmt(counts.failed) })}</span>}
+        {counts.skipped > 0 && <span class="num muted">{tx('workflow.run_detail.fmt_skipped', { fmt: fmt(counts.skipped) })}</span>}
+      </>}
+      <span class="muted"><span class="mono">{r.branch}</span></span>
+      <span class="muted num">
+        {took !== undefined && !actions.open(r.state) ? actions.span(took) + ' ·' : r.state === actions.RunState.RUNNING ? tx('workflow.run_detail.started') : ''}
+        {' '}
+        {ago(at, now) === 'now' ? tx('workflow.run_detail.just_now') : tx('workflow.run_detail.ago', { ago: ago(at, now) })}
+      </span>
+      <a class="link mono" href={href(`/p/${p.id}/files?f=${encodeURIComponent(r.path)}`)}>{r.path}</a>
+      {r.reason && <span class={cx(t === 'fail' ? 'error-text' : 'muted')}>{r.reason}</span>}
+    </div>}
+    <div class="wf-jobs">
+      <nav class="wf-joblist" aria-label={tx('workflow.run_detail.jobs')}>
+        <h3>{tx('workflow.run_detail.jobs')}</h3>
+        {jobs.length === 0 && <p class="muted wf-none" data-empty>{tx('workflow.run_detail.no_jobs')}</p>}
+        {jobs.map((j, k) => <button type="button" key={j.id || k} aria-current={k === ji ? 'true' : undefined} onClick={() => { setJi(k); setOpen(pick(j)); }}>
+          <StepIcon tone={runTone(j.state)} />
+          <span class="truncate">{j.name || j.id}</span>
+        </button>)}
+      </nav>
+      <div class="wf-steps">
+        <h3>{job ? job.name || job.id : tx('workflow.run_detail.steps')}</h3>
+        {(!job || job.steps.length === 0) && <p class="muted wf-none" data-empty>{tx('workflow.run_detail.no_steps')}</p>}
+        {r && job && job.steps.map((x, k) => { const step = actions.elapsed(x.startedAt, x.endedAt, now);
+          return <div key={k} class={cx('wf-step-row', open === k && 'open')}>
+            <button type="button" aria-expanded={open === k} onClick={() => setOpen(open === k ? -1 : k)}>
+              <Icon name="chevron-right" size={13} class="twist" />
+              <StepIcon tone={runTone(x.state)} />
+              <span class="grow truncate">{x.name}</span>
+              <span class="muted num">{step === undefined ? '' : actions.span(step)}</span>
+            </button>
+            {open === k && <StepLog runId={r.id} job={jobs.indexOf(job)} step={k} growing={actions.open(x.state)} />}
+          </div>; })}
+      </div>
+    </div>
+    {counts && counts.failures.length > 0 && <div class="wf-steps" aria-label={tx('action_runs.failed_tests')}>
+      <h3>{tx('action_runs.failed_tests')}</h3>
+      <pre class="wf-log">
+        {counts.failures.flatMap((f, n) => [
+          <span key={n + 'f'} class="bad"><i>{n + 1}</i>{f.file ? `${f.file} · ${f.name}` : f.name}</span>,
+          ...(f.message ? [<span key={n + 'm'}><i />{f.message}</span>] : []),
+        ])}
+      </pre>
+    </div>}
+    {file && file.unsupported.length > 0 && <p class="warn-text" style="padding:0 var(--space-4) var(--space-3)">{tx('action_runs.not_run_here', { keys: file.unsupported.join(', ') })}</p>}
+  </section>;
+}
+// The log of a step stays on its machine. The page reads it in parts, and again every two seconds while the step runs.
+const LOG_SHOWN = 1 << 20;
+function StepLog({ runId, job, step, growing }: { runId: string; job: number; step: number; growing: boolean }) {
+  const [log, setLog] = useState<{ text: string; gone: boolean; error: string; read: boolean }>({ text: '', gone: false, error: '', read: false });
+  useEffect(() => {
+    const scope = captureSession();
+    if (!scope) return undefined;
+    let current = true; let offset = 0n; let timer: ReturnType<typeof setTimeout> | undefined;
+    const decoder = new TextDecoder();
+    const read = async (): Promise<void> => {
+      try {
+        const part = await actions.readActionLog(scope, runId, job, step, offset);
+        if (!current) return;
+        offset += BigInt(part.data.length);
+        const more = decoder.decode(part.data, { stream: true });
+        setLog((l) => { const text = l.text + more; return { text: text.length > LOG_SHOWN ? text.slice(text.length - LOG_SHOWN) : text, gone: part.gone, error: '', read: true }; });
+        if (part.gone) return;
+        if (part.data.length > 0 && offset < part.size) { void read(); return; }
+        if (growing) timer = setTimeout(() => void read(), 2000);
+      } catch (e) {
+        if (current) setLog((l) => ({ ...l, error: reason(e), read: true }));
+      }
+    };
+    void read();
+    return () => { current = false; if (timer) clearTimeout(timer); };
+  }, [runId, job, step, growing]);
+  if (log.error) return <p class="error-text wf-none" role="alert">{log.error}</p>;
+  if (log.gone) return <p class="muted wf-none">{tx('action_runs.log_gone')}</p>;
+  const lines = log.text ? log.text.replace(/\n$/, '').split('\n') : [];
+  return <pre class="wf-log" aria-busy={!log.read} aria-label={tx('action_runs.log')}>
+    {lines.length === 0 && log.read ? <span class="muted"><i />{tx('action_runs.no_output')}</span>
+      : lines.map((line, n) => <span key={n} class={cx(/^(FAIL|\s*✕|Error|##\[error\])/.test(line) && 'bad')}><i>{n + 1}</i>{line}</span>)}
+  </pre>;
+}
+
+// ---- the tests of a project's Workflow settings on a server ----------------------------------------
+// A project names its check and its full run among the action files. A run of one of them carries that role.
+function ServerTestSettings({ project: p }: { project: Project }) {
+  const Row = ProjectSettingRow;
+  const { files, error } = useActionFiles(p.id);
+  const record = projectSettings(p.id);
+  const [busy, setBusy] = useState(false);
+  const save = async (edit: (n: ProjectSettings) => void) => {
+    if (busy) return;
+    setBusy(true);
+    const scope = captureSession();
+    try {
+      await setProjectSettings(p.id, edit);
+      if (scope?.isCurrent()) markSaved();
+    } catch (e) {
+      if (scope?.isCurrent()) act.toast(settingsFailure(e), 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+  const choose = (value: string | undefined, id: string, label: string, set: (n: ProjectSettings, v: string | undefined) => void) => {
+    const paths = [...new Set([...(files ?? []).map((f) => f.path), ...(value ? [value] : [])])];
+    return <select id={id} class="select mono" aria-label={label} disabled={busy || files === null} value={value ?? ''}
+      onChange={(e) => { const v = e.currentTarget.value || undefined; if (v !== value) void save((n) => set(n, v)); }}>
+      <option value="">{tx('action_runs.settings.none')}</option>
+      {paths.map((path) => { const f = files?.find((x) => x.path === path); return <option key={path} value={path}>{f ? `${actions.nameOf(f)} · ${path.split('/').pop()}` : path}</option>; })}
+    </select>;
+  };
+  return <div class="page svc-project" style="padding-top:0" aria-busy={busy}>
+    <Section title={tx('workflow.settings.tests')}>
+      <div class="svc-rows">
+        <Row label={tx('action_runs.role.full_run')} id="wf-full-run-action" hint={tx('workflow.settings.runs_the_whole_suite_on_a')}>
+          {choose(record.fullRunAction, 'wf-full-run-action', tx('action_runs.role.full_run'), (n, v) => { n.fullRunAction = v; })}
+        </Row>
+        <Row label={tx('action_runs.role.check')} id="wf-check-action" hint={tx('workflow.settings.runs_the_tests_of_one_task')}>
+          {choose(record.checkAction, 'wf-check-action', tx('action_runs.role.check'), (n, v) => { n.checkAction = v; })}
+        </Row>
+        <Row label={tx('workflow.settings.nightly_full_run')} hint={tx('workflow.settings.runs_when_the_code_changed_that')}>
+          <Switch on={record.nightlyFullRun} disabled={busy} onChange={(v) => void save((n) => { n.nightlyFullRun = v; })} label={tx('workflow.settings.nightly_full_run')} />
+        </Row>
+      </div>
+      {error && <p class="error-text" role="alert">{error}</p>}
+    </Section>
+  </div>;
+}
+
+// ---- the current checks on Status, on a server ----------------------------------------------------
+/** The newest run of the project's check and of its full run on the project's branch. */
+function ServerChecks({ p }: { p: Project }) {
+  const now = useNow();
+  const { runs, ready } = actions.useActionRuns(captureSession(), p.id);
+  const line = (role: actions.ActionRole, label: string) => {
+    const run = actions.newestOf(runs, role, p.branch);
+    const t = run ? runTone(run.state) : 'queued';
+    const to = run ? `/p/${p.id}/actions?action=${encodeURIComponent(actions.slugOf(run.path))}&run=${encodeURIComponent(run.id)}` : `/p/${p.id}/actions`;
+    const counts = run?.tests;
+    const parts = run ? [
+      actions.stateWord(run.state),
+      ...(counts ? [counts.failed ? tx('workflow.run_detail.fmt_failed', { fmt: fmt(counts.failed) }) : tx('workflow.run_detail.fmt_passed', { fmt: fmt(counts.passed) })] : []),
+      actions.shortCommit(run.commit),
+      ago(actions.createdMs(run), now) === 'now' ? tx('workflow.run_detail.just_now') : tx('workflow.run_detail.ago', { ago: ago(actions.createdMs(run), now) }),
+    ] : [ready ? tx('workflow.checks.no_run') : ''];
+    return <li key={role}>
+      <a class={cx('wf-item', t === 'fail' && 'error')} href={href(to)}>
+        <Icon name="test-tube-diagonal" size={15} />
+        <span class="lbl">{label}</span>
+        <span class="sub truncate">{parts.join(' · ')}</span>
+        <Icon name="chevron-right" size={14} class="go" />
+      </a>
+    </li>;
+  };
+  return <section class="wf-agents" aria-label={tx('workflow.checks.checks')} aria-busy={!ready}>
+    <div class="wf-group">
+      <div class="wf-group-head"><h3>{tx('workflow.checks.checks')}</h3></div>
+      <ul class="wf-made">
+        {line(actions.ActionRole.CHECK, tx('action_runs.role.check'))}
+        {line(actions.ActionRole.FULL_RUN, tx('action_runs.role.full_run'))}
+      </ul>
+    </div>
+  </section>;
 }
 // The tabs of the Status view. The message board is the third one in the mock: Status is where the
 // agents are, and the board is where they talk. Its address is its own.
@@ -1102,6 +1424,7 @@ export function ServerOverview({ s, p }: { s: State; p: Project }) {
       </div>
     </section>}
     <Agents s={s} p={p} />
+    {actions.actionsOffered() && <ServerChecks p={p} />}
     <div class="section-head wf-sec"><h2>{tx('workflow.overview.fix_sprints')}</h2><span class="count">{fixes.length}</span></div>
     <div class="table-wrap">
       <table class="table wf-fixes" aria-label={tx('workflow.overview.fix_sprints')}>
@@ -1139,6 +1462,33 @@ const FLAG_WORD: Record<number, string> = {
   [work.LedgerFlag.UNVERIFIED_CLAIM]: tx('board.reviews.flag.unverified_claim'), [work.LedgerFlag.INSTRUCTION_BREACH]: tx('board.reviews.flag.instruction_breach'),
   [work.LedgerFlag.TEST_GAMING]: tx('board.reviews.flag.test_gaming'), [work.LedgerFlag.SCOPE_CREEP]: tx('board.reviews.flag.scope_creep'), [work.LedgerFlag.STUB]: tx('board.reviews.flag.stub'),
 };
+/** A review's verdict, with the test time and wall time of the run that let its build task complete. */
+function VerdictCell({ t }: { t: work.WireTask }) {
+  const times = useRunTimes(work.testRunOfReview(t));
+  return <td class="wrap">
+    {VERDICT_WORD[t.verdict ?? 0] ?? '—'}
+    {times && <span class="muted num">
+      {' · '}{tx('tests.runs.test_time', { time: testDuration(times.test) })}{' · '}{tx('tests.runs.wall_time', { time: testDuration(times.wall) })}
+    </span>}
+  </td>;
+}
+
+function TaskReviewTable({ projectId, tasks }: { projectId: Id; tasks: work.WireTask[] }) {
+  const title = tx('board.reviews.task_reviews');
+  return <>
+    <div class="section-head wf-sec"><h2>{title}</h2><span class="count">{tasks.length}</span></div>
+    <div class="table-wrap">
+      <table class="table" aria-label={title}>
+        <thead><tr><th>{tx('board.reviews.col.task')}</th><th>{tx('board.reviews.col.verdict')}</th></tr></thead>
+        <tbody>{tasks.map((t) => <tr key={t.id}>
+          <td class="wrap"><a class="tag" href={href(`/p/${projectId}/sprint/${t.sprintId}/tasks/${t.id}`)}>{t.label}</a>{' '}{t.title}</td>
+          <VerdictCell t={t} />
+        </tr>)}</tbody>
+      </table>
+    </div>
+  </>;
+}
+
 /** "You kept E2", "You changed E2" or "You dropped E2". */
 function decisionWords(x: work.WireStuckStatement): string {
   const values = { statement: x.statement };
@@ -1310,9 +1660,13 @@ export function ServerReviews({ s, p }: { s: State; p: Project }) {
   const [sid, setSid] = useQuery('series'); const [rq, setRq] = useQuery('round');
   if (!work.reviewsLoaded(p.id) || !work.boardLoaded({ projectId: p.id })) return <div class="wf-body" aria-busy="true" />;
   const all = work.reviewsOfProject(p.id);
+  const taskReviews = work.taskReviewVerdicts(work.tasksOfProject(p.id));
+  const verdicts = taskReviews.length ? <TaskReviewTable projectId={p.id} tasks={taskReviews} /> : null;
   if (!all.length) return <div class="wf-body">
-    <p class="wf-status"><span>{tx('workflow.review.no_review')}</span></p>
-    <p class="muted wf-none" data-empty>{tx('workflow.review.no_findings')}</p>
+    {verdicts ?? <>
+      <p class="wf-status"><span>{tx('workflow.review.no_review')}</span></p>
+      <p class="muted wf-none" data-empty>{tx('workflow.review.no_findings')}</p>
+    </>}
   </div>;
   const series = all.find((x) => x.id === sid) ?? all[0]!;
   const sprint = work.wireSprint(series.sprintId);
@@ -1401,7 +1755,7 @@ export function ServerReviews({ s, p }: { s: State; p: Project }) {
                 {t.holderVendor && <span class="muted"> · {t.holderVendor}</span>}
                 {t.sameVendor && <span class="badge warn" style="margin-left:6px">{tx('board.reviews.same_vendor')}</span>}
               </td>
-              <td>{VERDICT_WORD[t.verdict ?? 0] ?? '—'}</td>
+              <VerdictCell t={t} />
               <td class="num">{t.grade !== undefined ? tx('board.reviews.grade', { grade: t.grade }) : '—'}</td>
               <td class="wrap">{t.flags.length ? t.flags.map((f) => FLAG_WORD[f] ?? '').filter(Boolean).join(', ') : <span class="faint">—</span>}</td>
             </tr>)}
@@ -1437,6 +1791,7 @@ export function ServerReviews({ s, p }: { s: State; p: Project }) {
         </table>
       </div>
     </>}
+    {verdicts}
   </div>;
 }
 

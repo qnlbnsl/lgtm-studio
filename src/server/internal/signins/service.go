@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"net/http"
+	"slices"
 	"strconv"
 	"time"
 
@@ -40,21 +41,19 @@ type CurrentStartFunc func(ctx context.Context, tx *store.Tx, machineID, signInI
 
 // Service implements the generated SignInService and answers the two link calls of sign-ins.
 type Service struct {
-	// WatchSignInMethods belongs to the methods of sprint C, and answers `unimplemented` until that
-	// item lands. The attempts are in attempts.go.
-	lgtmv1connect.UnimplementedSignInServiceHandler
+	store          *store.Store
+	sessions       *auth.Sessions
+	secrets        Secrets
+	registry       *machines.Registry
+	commands       Commands
+	follower       *store.Follower
+	watchShutdown  context.Context
+	platformFields []*lgtmv1.PlatformFields
 
-	store         *store.Store
-	sessions      *auth.Sessions
-	secrets       Secrets
-	registry      *machines.Registry
-	commands      Commands
-	follower      *store.Follower
-	watchShutdown context.Context
-
-	stopAgents    StopAgentsFunc
-	secretChanged SecretChangedFunc
-	currentStart  CurrentStartFunc
+	stopAgents         StopAgentsFunc
+	secretChanged      SecretChangedFunc
+	currentStart       CurrentStartFunc
+	refreshDescription func(context.Context, *store.Tx, string, string, *string) (bool, error)
 
 	// outputs keeps the output of each attempt in memory only (rule 74).
 	outputs attemptOutputs
@@ -72,6 +71,8 @@ type Options struct {
 	Follower *store.Follower
 	// Shutdown ends every watch with `unavailable` when it ends. Nil never ends.
 	Shutdown context.Context
+	// PlatformFields holds the pinned Claude Code methods recorded by the preflight.
+	PlatformFields []*lgtmv1.PlatformFields
 }
 
 // NewService returns the Sign-ins service.
@@ -79,6 +80,7 @@ func NewService(options Options) *Service {
 	return &Service{
 		store: options.Store, sessions: options.Sessions, secrets: options.Secrets, registry: options.Registry,
 		commands: options.Commands, follower: options.Follower, watchShutdown: options.Shutdown,
+		platformFields: slices.Clone(options.PlatformFields),
 	}
 }
 
@@ -95,8 +97,8 @@ func (s *Service) SetCurrentStart(current CurrentStartFunc) { s.currentStart = c
 // is set before the server serves.
 func (s *Service) SetSecretChanged(changed SecretChangedFunc) { s.secretChanged = changed }
 
-// AddSignIn adds a sign-in, last in the order of its harness. A Claude Code sign-in may come with
-// its token, or wait for a sign-in on a machine. A Codex sign-in refuses every secret.
+// AddSignIn adds a sign-in, last in the order of its harness. An omitted secret creates a
+// subscription that waits for a sign-in on a machine.
 func (s *Service) AddSignIn(ctx context.Context, req *connect.Request[lgtmv1.AddSignInRequest]) (*connect.Response[lgtmv1.AddSignInResponse], error) {
 	key, err := requestKey(req.Header())
 	if err != nil {
@@ -109,28 +111,36 @@ func (s *Service) AddSignIn(ctx context.Context, req *connect.Request[lgtmv1.Add
 	if !validName(msg.GetName()) {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errInvalidName)
 	}
-	token := ""
+	input := secretInput{kind: subscriptionKind}
+	var material []byte
 	switch secret := msg.GetSecret().(type) {
 	case nil:
 	case *lgtmv1.AddSignInRequest_ClaudeToken:
-		if msg.GetHarness() != HarnessClaude {
-			return nil, connect.NewError(connect.CodeInvalidArgument, errInvalidSecret)
-		}
-		if !validToken(secret.ClaudeToken) {
-			return nil, connect.NewError(connect.CodeInvalidArgument, errInvalidToken)
-		}
-		token = secret.ClaudeToken
+		input.token = secret.ClaudeToken
+	case *lgtmv1.AddSignInRequest_ApiKey:
+		input = secretInput{kind: keyKind, token: secret.ApiKey}
+	case *lgtmv1.AddSignInRequest_Platform:
+		input = secretInput{kind: platformKind, platform: secret.Platform}
 	default:
-		// Keys and cloud platforms arrive with sprint C, and the Gemini document with part 7.
 		return nil, connect.NewError(connect.CodeInvalidArgument, errInvalidSecret)
+	}
+	if msg.GetSecret() != nil {
+		material, err = s.validateSecret(msg.GetHarness(), input)
+		if err != nil {
+			return nil, publicError(err)
+		}
+		defer clear(material)
 	}
 	id, err := store.NewID()
 	if err != nil {
 		return nil, publicError(err)
 	}
-	write := receipt(key, lgtmv1connect.SignInServiceAddSignInProcedure, msg.GetHarness(), msg.GetName(),
-		strconv.FormatBool(token != ""))
-	wroteToken := false
+	fields := []string{msg.GetHarness(), msg.GetName(), strconv.FormatBool(material != nil)}
+	if input.kind != subscriptionKind {
+		fields = append(fields, input.kind, input.platform.GetPlatform())
+	}
+	write := receipt(key, lgtmv1connect.SignInServiceAddSignInProcedure, fields...)
+	wroteSecret := false
 	reply, err := s.store.WriteOnce(ctx, write, func(ctx context.Context, tx *store.Tx) ([]byte, error) {
 		if err := lockHarness(ctx, tx, msg.GetHarness()); err != nil {
 			return nil, err
@@ -146,22 +156,30 @@ SELECT EXISTS (SELECT FROM sign_ins WHERE harness = $1 AND name = $2),
 		if taken {
 			return nil, errNameTaken
 		}
+		var descriptionMachines []string
 		revision := 0
-		if token != "" {
+		if material != nil {
 			revision = 1
+			descriptionMachines, err = s.lockDescriptionMachines(ctx, tx, "", true)
+			if err != nil {
+				return nil, err
+			}
 		}
 		_, err = tx.Exec(ctx, `
-INSERT INTO sign_ins (id, harness, name, position, enabled, has_token, revision, added_at, secret_changed_at)
-VALUES ($1, $2, $3, $4, true, $5, $6, clock_timestamp(), clock_timestamp())`,
-			id, msg.GetHarness(), msg.GetName(), count, token != "", revision)
+INSERT INTO sign_ins (id, harness, name, position, enabled, has_token, revision, added_at, secret_changed_at, kind, platform)
+VALUES ($1, $2, $3, $4, true, $5, $6, clock_timestamp(), clock_timestamp(), $7, nullif($8, ''))`,
+			id, msg.GetHarness(), msg.GetName(), count, material != nil, revision, input.kind, input.platform.GetPlatform())
 		if err != nil {
 			return nil, err
 		}
-		if token != "" {
-			if err := s.secrets.WriteSecret(ctx, tokenName(id), []byte(token)); err != nil {
+		if err := s.refreshDescriptions(ctx, tx, msg.GetHarness(), descriptionMachines); err != nil {
+			return nil, err
+		}
+		if material != nil {
+			if err := s.secrets.WriteSecret(ctx, tokenName(id), material); err != nil {
 				return nil, errVault
 			}
-			wroteToken = true
+			wroteSecret = true
 		}
 		if err := recordChange(tx, id, store.Saved); err != nil {
 			return nil, err
@@ -173,7 +191,7 @@ VALUES ($1, $2, $3, $4, true, $5, $6, clock_timestamp(), clock_timestamp())`,
 		return proto.Marshal(&lgtmv1.AddSignInResponse{SignIn: signIn})
 	})
 	if err != nil {
-		if wroteToken {
+		if wroteSecret {
 			s.forgetUnstoredToken(ctx, id, err)
 		}
 		return nil, publicError(err)
@@ -204,9 +222,8 @@ func (s *Service) forgetUnstoredToken(ctx context.Context, id string, cause erro
 	})
 }
 
-// ReplaceSignInSecret replaces the token of a Claude Code sign-in. Every machine's state of the
-// sign-in goes back to not checked, and the living agents of the sign-in take the new token after
-// their current turn.
+// ReplaceSignInSecret replaces the shared secret of a sign-in. Its kind stays fixed, every
+// machine's state goes back to not checked, and living agents take the secret after their turn.
 func (s *Service) ReplaceSignInSecret(ctx context.Context, req *connect.Request[lgtmv1.ReplaceSignInSecretRequest]) (*connect.Response[lgtmv1.ReplaceSignInSecretResponse], error) {
 	key, err := requestKey(req.Header())
 	if err != nil {
@@ -216,25 +233,52 @@ func (s *Service) ReplaceSignInSecret(ctx context.Context, req *connect.Request[
 	if !lowerUUID.MatchString(msg.GetSignInId()) {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errInvalidID)
 	}
-	secret, ok := msg.GetSecret().(*lgtmv1.ReplaceSignInSecretRequest_ClaudeToken)
-	if !ok {
+	var input secretInput
+	switch secret := msg.GetSecret().(type) {
+	case *lgtmv1.ReplaceSignInSecretRequest_ClaudeToken:
+		input = secretInput{kind: subscriptionKind, token: secret.ClaudeToken}
+	case *lgtmv1.ReplaceSignInSecretRequest_ApiKey:
+		input = secretInput{kind: keyKind, token: secret.ApiKey}
+	case *lgtmv1.ReplaceSignInSecretRequest_Platform:
+		input = secretInput{kind: platformKind, platform: secret.Platform}
+	default:
 		return nil, connect.NewError(connect.CodeInvalidArgument, errInvalidSecret)
 	}
-	if !validToken(secret.ClaudeToken) {
+	if input.kind != platformKind && !validToken(input.token) {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errInvalidToken)
 	}
 	id := msg.GetSignInId()
-	write := receipt(key, lgtmv1connect.SignInServiceReplaceSignInSecretProcedure, id)
+	fields := []string{id}
+	if input.kind != subscriptionKind {
+		fields = append(fields, input.kind, input.platform.GetPlatform())
+	}
+	write := receipt(key, lgtmv1connect.SignInServiceReplaceSignInSecretProcedure, fields...)
 	reply, err := s.store.WriteOnce(ctx, write, func(ctx context.Context, tx *store.Tx) ([]byte, error) {
+		descriptionMachines, err := s.lockMachinesForSecretChange(ctx, tx, input.kind)
+		if err != nil {
+			return nil, err
+		}
 		r, err := lockRecord(ctx, tx, id)
 		if err != nil {
 			return nil, err
 		}
-		if r.harness != HarnessClaude {
+		if r.kind != input.kind {
 			return nil, errSecretKind
 		}
-		if err := s.secrets.WriteSecret(ctx, tokenName(id), []byte(secret.ClaudeToken)); err != nil {
-			return nil, errVault
+		material, err := s.validateSecret(r.harness, input)
+		if err != nil {
+			return nil, err
+		}
+		defer clear(material)
+		if input.kind == platformKind {
+			if r.hasToken {
+				if err := s.queueCredentialDeletion(ctx, tx, r, descriptionMachines); err != nil {
+					return nil, err
+				}
+			}
+			if _, err := tx.Exec(ctx, `UPDATE sign_ins SET platform = $2 WHERE id = $1`, id, input.platform.GetPlatform()); err != nil {
+				return nil, err
+			}
 		}
 		if _, err := tx.Exec(ctx, `
 UPDATE sign_ins SET has_token = true, revision = revision + 1, secret_changed_at = clock_timestamp()
@@ -250,6 +294,9 @@ UPDATE sign_in_machines SET state = 'not_checked', checked_at = NULL WHERE sign_
 				return nil, err
 			}
 		}
+		if err := s.refreshDescriptions(ctx, tx, r.harness, descriptionMachines); err != nil {
+			return nil, err
+		}
 		if err := recordChange(tx, id, store.Saved); err != nil {
 			return nil, err
 		}
@@ -257,7 +304,14 @@ UPDATE sign_in_machines SET state = 'not_checked', checked_at = NULL WHERE sign_
 		if err != nil {
 			return nil, err
 		}
-		return proto.Marshal(&lgtmv1.ReplaceSignInSecretResponse{SignIn: signIn})
+		response, err := proto.Marshal(&lgtmv1.ReplaceSignInSecretResponse{SignIn: signIn})
+		if err != nil {
+			return nil, err
+		}
+		if err := s.secrets.WriteSecret(ctx, tokenName(id), material); err != nil {
+			return nil, errVault
+		}
+		return response, nil
 	})
 	if err != nil {
 		return nil, publicError(err)
@@ -297,6 +351,13 @@ func (s *Service) UpdateSignIn(ctx context.Context, req *connect.Request[lgtmv1.
 		}
 		if err := lockHarness(ctx, tx, current.harness); err != nil {
 			return nil, err
+		}
+		var descriptionMachines []string
+		if msg.Enabled != nil || msg.Position != nil {
+			descriptionMachines, err = s.lockDescriptionMachines(ctx, tx, "", true)
+			if err != nil {
+				return nil, err
+			}
 		}
 		r, err := lockRecord(ctx, tx, id)
 		if err != nil {
@@ -345,6 +406,9 @@ func (s *Service) UpdateSignIn(ctx context.Context, req *connect.Request[lgtmv1.
 			}
 		}
 		if err := recordChange(tx, id, store.Saved); err != nil {
+			return nil, err
+		}
+		if err := s.refreshDescriptions(ctx, tx, r.harness, descriptionMachines); err != nil {
 			return nil, err
 		}
 		signIn, err := projectOne(ctx, tx, id)
@@ -419,12 +483,21 @@ func (s *Service) RemoveSignIn(ctx context.Context, req *connect.Request[lgtmv1.
 		if err := lockHarness(ctx, tx, current.harness); err != nil {
 			return nil, err
 		}
+		descriptionMachines, err := s.lockMachinesForSecretChange(ctx, tx, current.kind)
+		if err != nil {
+			return nil, err
+		}
 		r, err := lockRecord(ctx, tx, id)
 		if err != nil {
 			return nil, err
 		}
 		if s.stopAgents != nil {
 			if err := s.stopAgents(ctx, tx, id); err != nil {
+				return nil, err
+			}
+		}
+		if r.kind == platformKind {
+			if err := s.queueCredentialDeletion(ctx, tx, r, descriptionMachines); err != nil {
 				return nil, err
 			}
 		}
@@ -449,6 +522,9 @@ UPDATE sign_ins SET position = position - 1 WHERE harness = $1 AND position > $2
 			return nil, err
 		}
 		if err := recordChanges(tx, moved); err != nil {
+			return nil, err
+		}
+		if err := s.refreshDescriptions(ctx, tx, r.harness, descriptionMachines); err != nil {
 			return nil, err
 		}
 		return []byte{}, recordChange(tx, id, store.Removed)
@@ -487,6 +563,7 @@ func (s *Service) CheckSignIn(ctx context.Context, req *connect.Request[lgtmv1.C
 		if err != nil {
 			return nil, err
 		}
+		slices.Sort(targets)
 		for _, machineID := range targets {
 			if _, err := s.registry.Lock(ctx, tx, machineID); err != nil {
 				if errors.Is(err, machines.ErrNoMachine) {
@@ -564,12 +641,25 @@ func (s *Service) SignOut(ctx context.Context, req *connect.Request[lgtmv1.SignI
 	}
 	write := receipt(key, lgtmv1connect.SignInServiceSignOutProcedure, id, optionalText(msg.ClientId))
 	_, err = s.store.WriteOnce(ctx, write, func(ctx context.Context, tx *store.Tx) ([]byte, error) {
+		current, err := readRecord(ctx, tx, id)
+		if err != nil {
+			return nil, err
+		}
+		descriptionMachines, err := s.lockMachinesForSecretChange(ctx, tx, current.kind)
+		if err != nil {
+			return nil, err
+		}
 		r, err := lockRecord(ctx, tx, id)
 		if err != nil {
 			return nil, err
 		}
 		if r.hasToken {
-			// A token serves every machine, so a sign-out on one machine ends it everywhere.
+			// A shared secret serves every machine, so signing out ends it everywhere.
+			if r.kind == platformKind {
+				if err := s.queueCredentialDeletion(ctx, tx, r, descriptionMachines); err != nil {
+					return nil, err
+				}
+			}
 			if err := s.secrets.DeleteSecret(ctx, tokenName(id)); err != nil {
 				return nil, errVault
 			}
@@ -580,6 +670,9 @@ WHERE id = $1`, id); err != nil {
 			}
 			if _, err := tx.Exec(ctx, `
 UPDATE sign_in_machines SET state = 'signed_out', preferred = false WHERE sign_in_id = $1`, id); err != nil {
+				return nil, err
+			}
+			if err := s.refreshDescriptions(ctx, tx, r.harness, descriptionMachines); err != nil {
 				return nil, err
 			}
 			return []byte{}, recordChange(tx, id, store.Saved)
@@ -600,6 +693,9 @@ UPDATE sign_in_machines
 SET state = 'signed_out', preferred = false, has_session = false,
     session_revision = session_revision + CASE WHEN has_session THEN 1 ELSE 0 END
 WHERE sign_in_id = $1 AND ($2::text IS NULL OR machine_id = $2)`, id, msg.ClientId); err != nil {
+			return nil, err
+		}
+		if err := s.refreshDescriptions(ctx, tx, r.harness, descriptionMachines); err != nil {
 			return nil, err
 		}
 		return []byte{}, recordChange(tx, id, store.Saved)
@@ -629,6 +725,10 @@ func (s *Service) SetMachinePreferred(ctx context.Context, req *connect.Request[
 	write := receipt(key, lgtmv1connect.SignInServiceSetMachinePreferredProcedure, id, machineID,
 		strconv.FormatBool(msg.GetPreferred()))
 	_, err = s.store.WriteOnce(ctx, write, func(ctx context.Context, tx *store.Tx) ([]byte, error) {
+		descriptionMachines, err := s.lockDescriptionMachines(ctx, tx, machineID, true)
+		if err != nil {
+			return nil, err
+		}
 		r, err := lockRecord(ctx, tx, id)
 		if err != nil {
 			return nil, err
@@ -648,6 +748,9 @@ func (s *Service) SetMachinePreferred(ctx context.Context, req *connect.Request[
 		if !msg.GetPreferred() {
 			if _, err := tx.Exec(ctx, `
 UPDATE sign_in_machines SET preferred = false WHERE sign_in_id = $1 AND machine_id = $2`, id, machineID); err != nil {
+				return nil, err
+			}
+			if err := s.refreshDescriptions(ctx, tx, r.harness, descriptionMachines); err != nil {
 				return nil, err
 			}
 			return []byte{}, recordChange(tx, id, store.Saved)
@@ -670,6 +773,9 @@ WHERE machine_id = $1 AND harness = $2 AND preferred AND sign_in_id <> $3 RETURN
 		if _, err := tx.Exec(ctx, `
 INSERT INTO sign_in_machines (sign_in_id, harness, machine_id, preferred) VALUES ($1, $2, $3, true)
 ON CONFLICT (sign_in_id, machine_id) DO UPDATE SET preferred = true`, id, r.harness, machineID); err != nil {
+			return nil, err
+		}
+		if err := s.refreshDescriptions(ctx, tx, r.harness, descriptionMachines); err != nil {
 			return nil, err
 		}
 		return []byte{}, recordChange(tx, id, store.Saved)

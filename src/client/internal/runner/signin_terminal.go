@@ -236,6 +236,10 @@ func (a *signInAttempt) queue(data []byte) bool {
 // existing folder, for Claude Code. A login folder is absolute and clean, and only an existing
 // folder names one.
 func validSignInBegin(request *linkv1.BeginSignIn) bool {
+	if request.GetHarness() == codexHarness {
+		// Sprint B adds the attempts of Codex (signin_codex.go).
+		return validCodexSignInBegin(request)
+	}
 	if request.GetHarness() != claudeHarness || request.GetAttemptId() == "" || request.GetSignInId() == "" {
 		return false
 	}
@@ -256,10 +260,12 @@ func (r *Runner) runSignIn(ctx context.Context, limit time.Duration, attempt *si
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	var outcome linkv1.SignInOutcome
-	switch request.GetMethod() {
-	case linkv1.SignInMethod_SIGN_IN_METHOD_TERMINAL:
+	switch {
+	case request.GetHarness() == codexHarness:
+		outcome = r.codexSignIn(ctx, limit, request, emit)
+	case request.GetMethod() == linkv1.SignInMethod_SIGN_IN_METHOD_TERMINAL:
 		outcome = r.terminalSignIn(ctx, limit, attempt, request, emit)
-	case linkv1.SignInMethod_SIGN_IN_METHOD_EXISTING_FOLDER:
+	case request.GetMethod() == linkv1.SignInMethod_SIGN_IN_METHOD_EXISTING_FOLDER:
 		outcome = r.folderSignIn(ctx, request)
 	}
 	switch {

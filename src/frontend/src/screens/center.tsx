@@ -697,16 +697,27 @@ function RealNeeds({ s, r, now }: { s: State; r: Repo; now: number }) {
   // The repository's own project is no project of the list, and the requests of its agents wait here too.
   const own = repositoryAgentOf(s, r.id)?.project;
   const reqs = answerableRequests(s).filter((q) => q.project === own || projects.some((p) => p.id === q.project));
+  const statementCounts = new Map<Id, number>();
+  for (const q of reqs) {
+    if (q.kind === 'question' && q.statement !== undefined) statementCounts.set(q.project, (statementCounts.get(q.project) ?? 0) + 1);
+  }
   const n = merges.length + reqs.length;
   return <Widget title={t('center.repo_center.open_requests')} n={n} tone="warn" wide>
     {n === 0 ? <NoRepoRequests name={r.name} /> : <ul class="cc-rows">
       {merges.map(({ p, merge }) => <WaitingMerge key={p.id} p={p} merge={merge} now={now} />)}
+      {projects.filter((p) => statementCounts.has(p.id)).map((p) => <li key={'result:' + p.id}>
+        <a class="cc-row" href={href(`/p/${p.id}/end-result`)}>
+          <Avatar agent={leadOf(s, p)} s={s} size="sm" status={false} />
+          <span class="who truncate">{p.name}</span>
+          <span class="what truncate">{t('center.repo_needs.count_questions_about_the_end_result', { count: statementCounts.get(p.id)! })}</span>
+        </a>
+      </li>)}
       {reqs.map((q) => <li key={q.id}>
         <a class="cc-row" href={href(routeForRequest(s, q))}>
           <Avatar agent={agentOf(s, q.agent)} s={s} size="sm" status={false} />
           <span class="who truncate">{byId(s.projects, q.project)?.name ?? agentOf(s, q.agent)?.name}</span>
           <span class="what truncate">{q.title}</span>
-          <span class="kind">{KIND_LABEL[q.kind] || q.kind}</span>
+          <span class="kind">{q.kind === 'question' && q.statement !== undefined ? t('mission.question.statement', { statement: q.statement }) : KIND_LABEL[q.kind] || q.kind}</span>
           <span class="age num">{ago(q.createdAt, now)}</span>
         </a>
       </li>)}

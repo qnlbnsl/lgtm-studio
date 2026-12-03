@@ -78,6 +78,9 @@ type Options struct {
 	// SignInStore is the link's caller of PutSignIn, which a sign-in attempt uses
 	// (signin_terminal.go). An attempt fails while it is nil.
 	SignInStore SignInStore
+	// StartFiles is the link's caller of GetStartFiles and GetStartSecrets (agent_files.go). A start
+	// with a files hash fails as "instructions missing" while it is nil.
+	StartFiles StartFiles
 	// Isolation is the sandbox of the machine (stage 2, part 12). Every launch of the runner runs in
 	// it, and a start fails while its last probe is not "Works". Nil runs every launch without a
 	// sandbox, as the runner of a keeper does: its launches carry their sandbox from the client.
@@ -197,7 +200,8 @@ type lead struct {
 	stopLatch      chan struct{}
 	release        *releaseJob
 	turn           *runnerTurn
-	latest         uint64
+	latest         uint64 // Highest thread item admitted as a turn.
+	dispatchOrder  uint64 // Highest server dispatch revision admitted for this start.
 	// instructions are the start's composed role instructions, fetched before its session opens.
 	instructions string
 	// worktree says that the start holds its agent's place and asked for a worktree of its own,
@@ -287,6 +291,10 @@ func New(ctx context.Context, opts Options) (*Runner, error) {
 	if opts.keeperCheckout == nil {
 		// The client's runner sees every numbered report, also those that its keepers send.
 		r.opts.Emit = r.observeUsage(opts.Emit)
+	}
+	if opts.keeperCheckout == nil && opts.SignIns != nil && opts.SignInStore != nil {
+		// The client's runner sends each Codex session that a harness renewed (signin_codex.go).
+		r.workers.Go(r.watchCodexSessions)
 	}
 	return r, nil
 }
@@ -519,8 +527,11 @@ func (r *Runner) runStart(ctx context.Context, l *lead, request *linkv1.StartAge
 	if err != nil {
 		return r.finishStartup(ctx, l, startupReason(err))
 	}
+	// The repository file of the ready folder follows the instructions when the owner approved its
+	// content (stage 2, part 10, rules 30 to 34a).
+	repositoryFile, given := readRepositoryFile(l.checkout.Dir, request.GetHarness(), request.GetApprovedRepositoryFiles())
 	r.mu.Lock()
-	l.instructions = instructions
+	l.instructions = withRepositoryFile(instructions, given)
 	r.mu.Unlock()
 	session, choices, err := r.openStart(setupCtx, l, request)
 	if err != nil {
@@ -548,7 +559,7 @@ func (r *Runner) runStart(ctx context.Context, l *lead, request *linkv1.StartAge
 	started := &linkv1.AgentStarted{
 		AgentId: l.agent, StartId: l.id, RunId: l.run, SessionId: session.id,
 		ModelId: r.optionalKey(choices.ModelID, 128), EffortId: r.optionalKey(choices.EffortID, 128),
-		ModeId: r.optionalKey(choices.ModeID, 128),
+		ModeId: r.optionalKey(choices.ModeID, 128), RepositoryFile: repositoryFile,
 	}
 	if l.checkout.Branch != nil {
 		started.CheckedOutBranch = r.optionalKey(*l.checkout.Branch, 1024)
@@ -707,6 +718,10 @@ func (r *Runner) openStart(ctx context.Context, l *lead, request *linkv1.StartAg
 	// adapter gets the whole server, with the secret's value and the time limit of a call, in
 	// CODEX_CONFIG, because its session cannot set that limit (issue 1861).
 	// The agent's folder of attached files is made outside the runner's lock.
+	profile := harnessProfileOf(request.GetHarness())
+	if profile == nil {
+		return nil, sessionChoices{}, errGuardAdapter
+	}
 	attachments := r.agentAttachments(request.GetAgentId())
 	r.mu.Lock()
 	setup := acpSessionSetup{Harness: request.GetHarness(), ResumeID: request.GetResumeSessionId(), Instructions: l.instructions}
@@ -714,7 +729,17 @@ func (r *Runner) openStart(ctx context.Context, l *lead, request *linkv1.StartAg
 	setup.Attachments = attachments
 	setup.Limits = r.signInLimitSink(request.GetHarness(), request.GetAccountId(), request.GetSignInId())
 	// A start with removal of credits turns Claude Code's credit lines off (stage 2, part 9).
-	setup.RemoveCredits = request.GetRemoveCredits() && request.GetHarness() != codexHarness
+	setup.RemoveCredits = request.GetRemoveCredits() && profile.sessionCredits
+	// A start whose agent files are in its harness folder reads them, and names their tool servers
+	// (stage 2, part 10, rule 26). The guard needs only the folder and the secrets, so the servers
+	// and the skills stay with the session and its start report.
+	startFiles := launch.SignIn
+	if signIn := launch.SignIn; signIn != nil && signIn.AgentFiles && signIn.Home != "" {
+		setup.UserSettings, setup.Servers = true, signIn.Servers
+		shown := *signIn
+		shown.Servers, shown.Skills = nil, nil
+		launch.SignIn = &shown
+	}
 	l.toolSet = request.GetToolSet()
 	r.mu.Unlock()
 	env := r.opts.Env
@@ -724,7 +749,7 @@ func (r *Runner) openStart(ctx context.Context, l *lead, request *linkv1.StartAg
 		if err != nil {
 			return nil, sessionChoices{}, err
 		}
-		if request.GetHarness() != codexHarness {
+		if profile.toolSecretInEnvironment {
 			env = granted
 		}
 		if box := launch.Sandbox; box != nil && setup.Tools != nil && len(setup.Tools.Args) == 2 {
@@ -736,8 +761,10 @@ func (r *Runner) openStart(ctx context.Context, l *lead, request *linkv1.StartAg
 	}
 	// The agent's commits carry the account that pushes for the project (stage 2, part 9).
 	env = withGitIdentity(env, request.GetGitIdentity())
-	if request.GetHarness() == codexHarness {
+	if profile.toolsInLaunch {
 		launch.CodexTools = setup.Tools
+	}
+	if profile.limitsByRelay {
 		// A Codex start of a bound account observes Codex's limit updates through the relay.
 		relayDone := r.prepareCodexRelay(&launch, setup.Limits)
 		r.mu.Lock()
@@ -786,7 +813,7 @@ func (r *Runner) openStart(ctx context.Context, l *lead, request *linkv1.StartAg
 	l.session = session
 	r.mu.Unlock()
 	session.filter = r.opts.Filter
-	session.builtins = adapterBuiltinsForVersion(launch.Version)
+	session.builtins = startBuiltins(adapterBuiltinsForVersion(launch.Version), startFiles)
 	session.logger = r.opts.Logger
 	session.requests.continueAfter(r.opts.requestsBefore)
 	choices, err := session.configure(ctx, request)
@@ -1490,8 +1517,9 @@ func (r *Runner) Shutdown(ctx context.Context) error {
 
 // resolver returns the pinned adapter resolution of a harness, or nil without a cache.
 func (r *Runner) resolver(harness string) func(context.Context, bool) (adapterLaunch, error) {
-	if harness == codexHarness {
-		return r.codex
+	profile := harnessProfileOf(harness)
+	if profile == nil || profile.resolver == nil {
+		return nil
 	}
-	return r.adapter
+	return profile.resolver(r)
 }

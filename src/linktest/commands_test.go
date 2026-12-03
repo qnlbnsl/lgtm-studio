@@ -389,14 +389,33 @@ func countPrior(priors []uint64, prior uint64) int {
 
 func TestLinkRestartReplaysAfterDroppedResult(t *testing.T) {
 	requirePostgres(t)
-	f := newCommandFixture(t, relayControls{})
+	var firstRestart atomic.Pointer[linkv1.Command]
+	var dropped atomic.Bool
+	f := newCommandFixture(t, relayControls{
+		beforeReply: func(_ context.Context, reply *linkv1.OpenResponse) bool {
+			if command := reply.GetCommand(); command.GetRestart() != nil && command.GetAttempt() == 1 {
+				firstRestart.Store(command)
+			}
+			return true
+		},
+		dropResult: func(result noticeResult) bool {
+			command := firstRestart.Load()
+			if command == nil || result.id != command.GetId() || result.attempt != command.GetAttempt() {
+				return false
+			}
+			dropped.Store(true)
+			return true
+		},
+	})
 	firstRun, firstLeg := f.startApproved(t, 75)
-	f.dropNext.Store(true)
 	requestRestart(t, f)
 	first := waitForCommand(t, firstLeg, restartAction, 0)
 	waitForResult(t, firstLeg, first, commandDone)
 	firstRun.expectExit(t, 75)
 	receive(t, firstLeg.done, "the restarted client's first stream to close")
+	if !dropped.Load() {
+		t.Fatal("The relay did not drop the first restart result.")
+	}
 	requirePending(t, f.db, first)
 	requireReceipt(t, f.opts, first, commandDone)
 

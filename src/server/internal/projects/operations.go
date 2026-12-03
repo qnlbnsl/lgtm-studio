@@ -198,7 +198,7 @@ func (s *Service) startFolderOperation(ctx context.Context, tx *store.Tx, key st
 		}}
 	} else {
 		command.Action = &linkv1.Command_LookAtFolder{LookAtFolder: &linkv1.LookAtFolder{
-			OperationId: id, Path: request.typedPath,
+			OperationId: id, Path: request.typedPath, SaveCheckout: request.kind == "add",
 		}}
 	}
 	commandID, err := s.commands.EnqueueCommand(ctx, tx, request.machineID, &command, folderCommandTTL)

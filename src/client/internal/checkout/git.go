@@ -831,6 +831,15 @@ func (c *Checkout) MergeRef(ctx context.Context, request *linkv1.GitMergeRef) (*
 	if dirty {
 		return nil, refuse(linkv1.CallErrorKind_CALL_ERROR_KIND_DIRTY, detailDirty)
 	}
+	if request.GetIdentity() == nil {
+		_, code, err := gitRun(ctx, c.git, c.Path, nil, -1, "var", "GIT_COMMITTER_IDENT")
+		if err != nil {
+			return nil, gitFailed()
+		}
+		if code != 0 {
+			identity = folders.FallbackMergeIdentityArgs()
+		}
+	}
 	before, _ := c.gitRead(ctx, "rev-parse", "--verify", "--quiet", "HEAD")
 	args := append(identity, "merge", "--no-verify", "--no-edit", "--no-stat", "-q")
 	if request.GetNoFastForward() {
@@ -900,4 +909,29 @@ func (c *Checkout) FinishMerge(ctx context.Context, request *linkv1.GitFinishMer
 		return nil, gitFailed()
 	}
 	return &linkv1.GitCommitReply{Commit: strings.TrimSpace(string(head))}, nil
+}
+
+// DiffStat counts the changes of the head ref against its merge base with the base ref: the changed
+// files, and their added and deleted lines (stage 2, part 9, sprint F, the evidence of a merge). A
+// binary file counts as a changed file without lines. A ref that is not a commit gets NOT_FOUND.
+func (c *Checkout) DiffStat(ctx context.Context, request *linkv1.GitDiffStat) (*linkv1.GitDiffStatReply, error) {
+	base, ok := c.resolveCommit(ctx, request.GetBaseRef())
+	if !ok {
+		return nil, refuse(linkv1.CallErrorKind_CALL_ERROR_KIND_NOT_FOUND, "The ref is not known.")
+	}
+	head, ok := c.resolveCommit(ctx, request.GetHeadRef())
+	if !ok {
+		return nil, refuse(linkv1.CallErrorKind_CALL_ERROR_KIND_NOT_FOUND, "The ref is not known.")
+	}
+	out, err := c.gitRead(ctx, "diff", "--no-ext-diff", "--no-textconv", "--numstat", "-z", "--end-of-options", base+"..."+head)
+	if err != nil {
+		return nil, gitFailed()
+	}
+	reply := &linkv1.GitDiffStatReply{}
+	for _, count := range parseNumstat(out) {
+		reply.Files++
+		reply.Added += uint64(count.added)
+		reply.Deleted += uint64(count.deleted)
+	}
+	return reply, nil
 }

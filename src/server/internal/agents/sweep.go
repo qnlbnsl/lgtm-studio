@@ -3,6 +3,7 @@ package agents
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -16,8 +17,8 @@ import (
 const (
 	agentSweepInterval = 30 * time.Second
 	stopCommandTTL     = 2 * time.Minute
-	// workerStallAfter is how long a working worker may store no output in a turn before its lead
-	// hears of it.
+	// workerStallAfter is how long a working worker may store no output in a turn before it counts
+	// as stalled, when no settings of the stall watch are installed. With them, the settings decide.
 	workerStallAfter = 10 * time.Minute
 )
 
@@ -46,7 +47,17 @@ func (s *Service) RunSweep(ctx context.Context, report func(error)) {
 
 func (s *Service) sweep(ctx context.Context, now *time.Time) error {
 	var machineIDs []string
+	var rules stallRules
 	if err := s.store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
+		// The settings of the stall watch hold for the whole sweep. Stage 2, part 9, sprint D.
+		var err error
+		if rules, err = s.readStallRules(ctx, tx); err != nil {
+			return err
+		}
+		watched, err := stallMachines(ctx, tx, rules, now)
+		if err != nil {
+			return err
+		}
 		rows, err := tx.Query(ctx, `
 SELECT machine_id FROM agents
 WHERE state = 'starting' AND start_id IS NOT NULL AND holds_folder
@@ -54,28 +65,30 @@ WHERE state = 'starting' AND start_id IS NOT NULL AND holds_folder
 UNION
 SELECT machine_id FROM agent_stop_intents WHERE command_id IS NULL
 UNION
-SELECT a.machine_id FROM agents a
-WHERE `+stalledWorkerCondition+`
-    AND `+stallSince+` <= COALESCE($1::timestamptz, statement_timestamp()) - $2::bigint * interval '1 microsecond'
-UNION
 SELECT n.machine_id FROM agent_waiting_notices n JOIN agents l ON l.id = n.lead_id
 WHERE l.state IN ('working', 'idle')
-ORDER BY machine_id`, now, s.limits.Stall.Microseconds())
+ORDER BY machine_id`, now)
 		if err != nil {
 			return err
 		}
-		machineIDs, err = pgx.CollectRows(rows, pgx.RowTo[string])
-		return err
+		if machineIDs, err = pgx.CollectRows(rows, pgx.RowTo[string]); err != nil {
+			return err
+		}
+		machineIDs = append(machineIDs, watched...)
+		slices.Sort(machineIDs)
+		machineIDs = slices.Compact(machineIDs)
+		return nil
 	}); err != nil {
 		return errAgentSweep
 	}
+	s.noteWorkerTime(rules)
 
 	var result error
 	for _, machineID := range machineIDs {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		if err := s.sweepMachine(ctx, machineID, now); err != nil {
+		if err := s.sweepMachine(ctx, machineID, now, rules); err != nil {
 			result = errAgentSweep
 		}
 	}
@@ -87,7 +100,7 @@ type stopTarget struct {
 	StartID string
 }
 
-func (s *Service) sweepMachine(ctx context.Context, machineID string, now *time.Time) error {
+func (s *Service) sweepMachine(ctx context.Context, machineID string, now *time.Time, rules stallRules) error {
 	return s.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
 		machine, err := s.registry.Lock(ctx, tx, machineID)
 		if errors.Is(err, machines.ErrNoMachine) {
@@ -128,68 +141,24 @@ ORDER BY id`, machineID, checkedAt)
 		if err != nil || !held {
 			return err
 		}
-		if err := s.noticeStalledWorkers(ctx, tx, machineID, checkedAt); err != nil {
+		if err := s.watchStalls(ctx, tx, machine, checkedAt, rules); err != nil {
 			return err
 		}
 		return s.sendWaitingNotices(ctx, tx, machineID, "")
 	})
 }
 
-// stalledWorkerCondition selects a working worker, aliased a, whose stall in its active turn the
-// lead has not yet heard of.
-const stalledWorkerCondition = `a.started_by_agent_id IS NOT NULL AND a.state = 'working' AND a.active_turn IS NOT NULL
-    AND a.stalled_turn IS DISTINCT FROM a.active_turn`
-
 // stallSince is the moment from which a worker's silence counts: its last stored output, the
 // beginning of its active turn, or the beginning of its run, whichever is latest.
 const stallSince = `GREATEST(a.last_output_at, a.started_at,
     (SELECT i.began_at FROM thread_items i WHERE i.agent_id = a.id AND i.number = a.active_turn))`
 
-type stalledWorker struct {
-	AgentID string
-	Turn    int64
-}
-
-// noticeStalledWorkers records each stalled worker of the machine once in its turn, and passes the
-// stall to the registered function in this write.
-func (s *Service) noticeStalledWorkers(ctx context.Context, tx *store.Tx, machineID string, checkedAt time.Time) error {
-	rows, err := tx.Query(ctx, `
-SELECT a.id, a.active_turn FROM agents a
-WHERE a.machine_id = $1 AND `+stalledWorkerCondition+`
-    AND `+stallSince+` <= $2::timestamptz - $3::bigint * interval '1 microsecond'
-ORDER BY a.id`, machineID, checkedAt, s.limits.Stall.Microseconds())
-	if err != nil {
-		return err
-	}
-	stalled, err := pgx.CollectRows(rows, pgx.RowToStructByPos[stalledWorker])
-	if err != nil {
-		return err
-	}
-	for _, worker := range stalled {
-		// A worker that waits for the owner's answer to a request is not stalled. Its stall is not
-		// recorded either, so the sweep looks at it again once it no longer waits. A request that
-		// closed within the stall counts as a wait as well, so that the worker's silence counts from
-		// the owner's answer, not from its output before the wait.
-		waiting, err := s.requestWaiting(ctx, tx, worker.AgentID, checkedAt.Add(-s.limits.Stall))
-		if err != nil {
-			return err
-		}
-		if waiting {
-			continue
-		}
-		if _, err := tx.Exec(ctx, "UPDATE agents SET stalled_turn = $2 WHERE id = $1", worker.AgentID, worker.Turn); err != nil {
-			return err
-		}
-		if err := s.workerChanged(ctx, tx, worker.AgentID, WorkerChange{Kind: WorkerStalled, Turn: worker.Turn}); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// WorkerStall returns how long a working worker may store no output in a turn before its lead
-// hears of it.
+// WorkerStall returns how long a working worker may store no output in a turn before it counts as
+// stalled: the worker time of the latest sweep, which the text of a worker's notice names.
 func (s *Service) WorkerStall() time.Duration {
+	if stall, ok := stallWorkerTimes.Load(s); ok {
+		return stall.(time.Duration)
+	}
 	return s.limits.Stall
 }
 

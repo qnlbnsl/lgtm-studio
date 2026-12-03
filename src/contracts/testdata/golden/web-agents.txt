@@ -166,6 +166,7 @@ enum lgtm.v1.ThreadNoteKind
   27 THREAD_NOTE_KIND_COMPACTED
   28 THREAD_NOTE_KIND_COMPACTION_FAILED
   29 THREAD_NOTE_KIND_SETUP_RENEWED
+  30 THREAD_NOTE_KIND_SIGN_IN_REMOVED
 message lgtm.v1.WatchHarnessChoicesRequest
 message lgtm.v1.WatchHarnessChoicesResponse
   1 all lgtm.v1.HarnessChoiceList oneof=change

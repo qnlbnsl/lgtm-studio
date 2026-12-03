@@ -33,15 +33,18 @@ type guardSpec struct {
 	// Terminal is the pseudo-terminal of a sign-in program (signin_terminal.go). The program uses it
 	// as its standard input, output and error, and Input and Output stay nil. The caller keeps it.
 	Terminal *os.File
+	// CommandFileLimit caps each file written by a one-shot command and records its exit result.
+	CommandFileLimit uint64
 }
 
 type guardProcess struct {
 	Input  io.WriteCloser
 	Output io.ReadCloser
 
-	control *os.File
-	done    chan struct{}
-	result  error
+	control          *os.File
+	done             chan struct{}
+	result           error
+	commandSucceeded bool // Read after GroupGone succeeds.
 }
 
 var errGuardStart = errors.New("runner: guard could not start")
@@ -53,10 +56,14 @@ const (
 	guardStarted       = 's'
 	guardAdapterFailed = 'f'
 	guardAdapterExited = 'e'
+	// This exit code reports command failure after the guard has proved the group is gone.
+	guardCommandFailedExit = 2
 
 	guardStartupLimit = 120 * time.Second
 	guardTermGrace    = 250 * time.Millisecond
 	guardKillLimit    = 5 * time.Second
+	// The handoff can carry environment values that expand when encoded. It travels by pipe.
+	guardHandoffLimit = keeperHandoffLimit
 
 	// guardCleanupLimit is the supervisor's one budget from the end of the
 	// session to the proof that the group is gone.
@@ -126,6 +133,7 @@ func startGuard(ctx context.Context, spec guardSpec) (*guardProcess, error) {
 	handoff := guardHandoff{
 		ParentPID: os.Getpid(), JournalPath: spec.JournalPath, Launch: spec.Launch, Env: env,
 		StartupLimit: spec.StartupLimit, Terminal: spec.Terminal != nil,
+		CommandFileLimit: spec.CommandFileLimit,
 	}
 	cmd, err := startGuardHelper(ctx, helper, handoff, control.read, status.write, spec.Directory, lease, stdin, stdout)
 	if err != nil {
@@ -134,9 +142,12 @@ func startGuard(ctx context.Context, spec guardSpec) (*guardProcess, error) {
 	closeGuardFiles(lease, control.read, status.write, input.read, output.write)
 	process := &guardProcess{Input: input.write, Output: output.read, control: control.write, done: make(chan struct{})}
 	go func() {
-		if cmd.Wait() != nil {
+		err := cmd.Wait()
+		commandFailed := spec.CommandFileLimit != 0 && cmd.ProcessState.ExitCode() == guardCommandFailedExit
+		if err != nil && !commandFailed {
 			process.result = errGuardUnproved
 		} else {
+			process.commandSucceeded = err == nil
 			// The start's temporary folder goes after the proof of the end (stage 2, part 12, rule 23).
 			removeSandboxTemp(spec.Launch)
 		}
@@ -225,12 +236,13 @@ type guardHandoff struct {
 	StartupLimit time.Duration `json:",omitempty"`
 	// Terminal says that standard input and output are the pseudo-terminal of a sign-in program,
 	// which also takes it as its standard error.
-	Terminal bool `json:",omitempty"`
+	Terminal         bool   `json:",omitempty"`
+	CommandFileLimit uint64 `json:",omitempty"`
 }
 
 func startGuardHelper(ctx context.Context, helper string, handoff guardHandoff, control, status, dir, lease, input, output *os.File) (*exec.Cmd, error) {
 	data, err := json.Marshal(handoff)
-	if err != nil || len(data) > guardJournalLimit {
+	if err != nil || len(data) > guardHandoffLimit {
 		return nil, errGuardStart
 	}
 	reader, writer, err := os.Pipe()
@@ -291,9 +303,9 @@ func GuardMain() int {
 	defer closeGuardFiles(controlFile, statusFile, dir, lease, handoffFile)
 
 	var handoff guardHandoff
-	data, err := io.ReadAll(io.LimitReader(handoffFile, guardJournalLimit+1))
+	data, err := io.ReadAll(io.LimitReader(handoffFile, guardHandoffLimit+1))
 	closeGuardFiles(handoffFile)
-	if err != nil || len(data) > guardJournalLimit || json.Unmarshal(data, &handoff) != nil ||
+	if err != nil || len(data) > guardHandoffLimit || json.Unmarshal(data, &handoff) != nil ||
 		handoff.ParentPID <= 1 || handoff.ParentPID != os.Getppid() ||
 		!filepath.IsAbs(handoff.JournalPath) || filepath.Clean(handoff.JournalPath) != handoff.JournalPath ||
 		filepath.Ext(handoff.JournalPath) != ".json" || !validGuardLease(handoff.JournalPath, lease) {
@@ -368,8 +380,9 @@ func superviseGuard(handoff guardHandoff, record guardJournal, control, status, 
 	record.SupervisorPID, record.SupervisorStartTime = os.Getpid(), supervisorStart
 	record.GuardPID, record.GroupID = pid, group.identity.GroupID
 	record.GuardStartTime, record.BootIdentity = group.identity.StartTime, group.identity.BootIdentity
+	var outcome byte
 	if writeGuardJournal(handoff.JournalPath, record) == nil {
-		runGuardGate(control, status, gate.write, report.read, watch)
+		outcome = runGuardGate(control, status, gate.write, report.read, watch)
 	}
 	closeGuardFiles(gate.write)
 	if beforeGuardTermination != nil {
@@ -387,14 +400,17 @@ func superviseGuard(handoff guardHandoff, record guardJournal, control, status, 
 	// Only now can the kernel reuse the leader's process identifier. On macOS
 	// terminate reaped the leader already, and Wait only releases what is left.
 	_ = cmd.Wait()
+	if handoff.CommandFileLimit != 0 && outcome != guardAdapterExited {
+		return guardCommandFailedExit
+	}
 	return 0
 }
 
-func runGuardGate(control, status, gate, report *os.File, watch func() (bool, error)) {
+func runGuardGate(control, status, gate, report *os.File, watch func() (bool, error)) byte {
 	if !writeGuardByte(status, guardPrepared) ||
 		waitGuardMessage(control, nil, watch) != guardAllowSpawn ||
 		!writeGuardByte(gate, guardAllowSpawn) {
-		return
+		return 0
 	}
 	closeGuardFiles(gate)
 	switch waitGuardMessage(control, report, watch) {
@@ -402,9 +418,10 @@ func runGuardGate(control, status, gate, report *os.File, watch func() (bool, er
 		writeGuardByte(status, guardAdapterFailed)
 	case guardStarted:
 		if writeGuardByte(status, guardStarted) {
-			waitGuardMessage(control, report, watch)
+			return waitGuardMessage(control, report, watch)
 		}
 	}
+	return 0
 }
 
 // The control pipe has priority over queued status bytes. A closed client
@@ -457,7 +474,8 @@ func runGuardLeader(handoff guardHandoff, gate, status, dir *os.File) int {
 	closeGuardFiles(gate)
 	launch := handoff.Launch
 	env, ok := guardEnvironment(handoff.Env, launch)
-	if !ok || !validGuardLaunch(launch) || unix.Fchdir(int(dir.Fd())) != nil {
+	methodEnv, methodOK := methodEnvironment(launch)
+	if !ok || !methodOK || !validGuardLaunch(launch) || unix.Fchdir(int(dir.Fd())) != nil {
 		writeGuardByte(status, guardAdapterFailed)
 		return 1
 	}
@@ -468,7 +486,7 @@ func runGuardLeader(handoff guardHandoff, gate, status, dir *os.File) int {
 	}
 	defer closeGuardLaunchMembers(members)
 	cmd := exec.Command(launch.Program, launch.Args...)
-	cmd.Env = withoutAgentEnvironmentDeclaration(env)
+	cmd.Env = append(withoutAgentEnvironmentDeclaration(env), methodEnv...)
 	// A launch with a sandbox starts the adapter inside it (stage 2, part 12, rule 1).
 	var plan *sandbox.Plan
 	if launch.Sandbox != nil {
@@ -487,16 +505,33 @@ func runGuardLeader(handoff guardHandoff, gate, status, dir *os.File) int {
 	if beforeGuardAdapterStartForTest != nil {
 		beforeGuardAdapterStartForTest()
 	}
-	if !guardLaunchMembersMatch(members) || cmd.Start() != nil {
+	if !capGuardFileSize(handoff.CommandFileLimit) || !guardLaunchMembersMatch(members) || cmd.Start() != nil {
 		writeGuardByte(status, guardAdapterFailed)
 		return 1
 	}
 	plan.Close()
 	closeGuardFiles(os.Stdin, os.Stdout)
 	writeGuardByte(status, guardStarted)
-	_ = cmd.Wait()
-	writeGuardByte(status, guardAdapterExited)
+	if err := cmd.Wait(); err != nil && handoff.CommandFileLimit != 0 {
+		writeGuardByte(status, guardAdapterFailed)
+	} else {
+		writeGuardByte(status, guardAdapterExited)
+	}
 	return 0
+}
+
+// The guard leader sets both limits so the command and its children inherit the cap.
+func capGuardFileSize(size uint64) bool {
+	if size == 0 {
+		return true
+	}
+	var limit unix.Rlimit
+	if unix.Getrlimit(unix.RLIMIT_FSIZE, &limit) != nil {
+		return false
+	}
+	limit.Cur = min(limit.Cur, size)
+	limit.Max = min(limit.Max, size)
+	return unix.Setrlimit(unix.RLIMIT_FSIZE, &limit) == nil
 }
 
 func validGuardLaunch(launch adapterLaunch) bool {
@@ -506,7 +541,10 @@ func validGuardLaunch(launch adapterLaunch) bool {
 	if !validSandboxLaunch(launch) {
 		return false
 	}
-	if !knownHarness(launch.Harness) && launch.Harness != "" {
+	// A launch names a harness with a profile, or the empty name of Claude Code (stage 2, part 7,
+	// rule 2).
+	profile := harnessProfileOf(launch.Harness)
+	if profile == nil {
 		return false
 	}
 	for _, override := range []string{launch.ClaudeOverride, launch.CodexOverride} {
@@ -517,9 +555,9 @@ func validGuardLaunch(launch adapterLaunch) bool {
 			return false
 		}
 	}
-	// The folder that a Codex adapter finds first on its search path holds a verified ripgrep.
+	// The folder that the adapter finds first on its search path holds a verified ripgrep.
 	if folder := launch.CodexSearchPath; folder != "" {
-		if launch.Harness != codexHarness || !filepath.IsAbs(folder) || filepath.Clean(folder) != folder {
+		if !profile.searchPath || !filepath.IsAbs(folder) || filepath.Clean(folder) != folder {
 			return false
 		}
 		if _, ok := launch.Members[filepath.Join(folder, codexRipgrepName)]; !ok {
@@ -531,7 +569,11 @@ func validGuardLaunch(launch adapterLaunch) bool {
 		if signIn.Home != "" && (!filepath.IsAbs(signIn.Home) || filepath.Clean(signIn.Home) != signIn.Home) {
 			return false
 		}
-		if signIn.ClaudeToken != "" && (launch.Harness == codexHarness || !validClaudeToken(signIn.ClaudeToken)) {
+		if signIn.ClaudeToken != "" && (!profile.signInToken || !validClaudeToken(signIn.ClaudeToken)) {
+			return false
+		}
+		// The secrets of a start's tool servers (stage 2, part 10, rule 15e).
+		if !validStartSecrets(signIn.Secrets) {
 			return false
 		}
 	}
@@ -621,9 +663,11 @@ func guardEnvironment(source []string, launch adapterLaunch) ([]string, bool) {
 			}
 		case "NO_BROWSER", "ENABLE_CLAUDEAI_MCP_SERVERS", "DISABLE_AUTOUPDATER":
 			continue
-		case "CLAUDE_CONFIG_DIR", "CODEX_HOME", "CLAUDE_CODE_OAUTH_TOKEN":
-			// The harness folder and the token of a sign-in come only from the client's launch,
-			// never from the service's environment (stage 2, part 6, rule 28).
+		case "CLAUDE_CONFIG_DIR", "CODEX_HOME", "CLAUDE_CODE_OAUTH_TOKEN",
+			"GEMINI_CLI_HOME", "CURSOR_CONFIG_DIR", "XDG_CONFIG_HOME", "CURSOR_API_KEY":
+			// The harness folder and the token or key of a sign-in come only from the client's
+			// launch, never from the service's environment (stage 2, part 6, rule 28, and part 7,
+			// rule 19).
 			continue
 		case "APP_SERVER_LOGS":
 			// The Codex adapter 2.12.1 writes a log file into this folder, and its first line holds
@@ -642,29 +686,21 @@ func guardEnvironment(source []string, launch adapterLaunch) ([]string, bool) {
 	if launch.Sandbox != nil {
 		env = sandboxEnvironment(env)
 	}
-	if launch.Harness == codexHarness {
+	// The secrets of a start's tool servers come only from the client's launch (stage 2, part 10,
+	// rule 15e).
+	env = append(env, startSecretEnvironment(launch.SignIn)...)
+	// The fixed variables of the harness come from its profile. A harness without one gets none,
+	// and never Claude Code's (stage 2, part 7, rules 1 and 2).
+	profile := harnessProfileOf(launch.Harness)
+	if profile == nil {
+		return nil, false
+	}
+	if profile.searchPath {
 		env = withCodexSearchPath(env, launch.CodexSearchPath)
-		if signIn := launch.SignIn; signIn != nil && signIn.Home != "" {
-			env = append(env, "CODEX_HOME="+signIn.Home)
-		}
-		return append(env, codexEnvironment(launch.CodexOverride, launch.CodexTools)...), true
 	}
-	if signIn := launch.SignIn; signIn != nil {
-		if signIn.Home != "" {
-			env = append(env, "CLAUDE_CONFIG_DIR="+signIn.Home)
-		}
-		if signIn.ClaudeToken != "" {
-			env = append(env, "CLAUDE_CODE_OAUTH_TOKEN="+signIn.ClaudeToken)
-		}
+	if profile.environment != nil {
+		env = append(env, profile.environment(launch)...)
 	}
-	if launch.ClaudeOverride != "" {
-		env = append(env, "CLAUDE_CODE_EXECUTABLE="+launch.ClaudeOverride)
-	}
-	env = append(env,
-		"CLAUDE_CODE_DISABLE_AUTO_MEMORY=1",
-		"ENABLE_CLAUDEAI_MCP_SERVERS=false",
-		"DISABLE_AUTOUPDATER=1",
-	)
 	return env, true
 }
 

@@ -126,11 +126,11 @@ func (d *describer) generate(ctx context.Context, request *linkv1.GenerateText) 
 		return "", err
 	}
 	if signInHarness(d.harness) && request.SignInId != nil {
-		token, err := fetchClaudeToken(ctx, d.signIns, request.GetSignInId())
+		signIn, err := fetchHarnessSignIn(ctx, d.signIns, d.stateDir, d.harness, request.GetSignInId())
 		if err != nil {
 			return "", err
 		}
-		launch.SignIn = &harnessSignIn{ClaudeToken: token}
+		launch.SignIn = signIn
 	}
 	var text generatedText
 	err = d.guarded(ctx, launch, generateLimit, func(ctx context.Context, process *guardProcess, dir *os.File) error {

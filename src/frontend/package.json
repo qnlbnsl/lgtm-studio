@@ -16,6 +16,7 @@
     "@connectrpc/connect-web": "catalog:",
     "@lgtm/api": "workspace:*",
     "@lgtm/mock-server": "workspace:*",
+    "@xterm/xterm": "5.5.0",
     "preact": "catalog:"
   },
   "devDependencies": {

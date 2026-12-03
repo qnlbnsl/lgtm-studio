@@ -36,14 +36,18 @@ type Settings struct {
 
 // refusedAgentEnvironmentPrefixes start the names that the runner keeps away from an agent on
 // purpose: LGTM Studio's own variables, among them the variable of the tools' secret, the
-// harnesses' own variables and the keys of an application programming interface.
-var refusedAgentEnvironmentPrefixes = []string{"LGTM_", "CLAUDE_", "CODEX_", "ANTHROPIC_", "OPENAI_"}
+// harnesses' own variables and the keys of an application programming interface. Gemini's,
+// Google's, Cursor's and xAI's names are refused by stage 2, part 7, rule 19. The cloud sign-in
+// variables are refused by part 6, rule 79.
+var refusedAgentEnvironmentPrefixes = []string{"LGTM_", "CLAUDE_", "CODEX_", "ANTHROPIC_", "OPENAI_",
+	"GEMINI_", "GOOGLE_", "CURSOR_", "XAI_", "AWS_", "CLOUD_ML_"}
 
 // RefusedAgentEnvironmentName reports whether an owner may not set the name for the agents. A
-// name is refused when it is PATH or HOME, when it starts with a refused prefix, or when it is
-// not a portable variable name: a letter or an underscore, then letters, digits or underscores.
+// name is refused when it is PATH, HOME or XDG_CONFIG_HOME, which moves Cursor's settings and
+// sign-in on Linux, or DEFAULT_AUTH_REQUEST, which directs the Codex adapter to sign in. A name
+// is also refused when it starts with a refused prefix or is not a portable variable name.
 func RefusedAgentEnvironmentName(name string) bool {
-	if name == "" || name == "PATH" || name == "HOME" {
+	if name == "" || name == "PATH" || name == "HOME" || name == "XDG_CONFIG_HOME" || name == "DEFAULT_AUTH_REQUEST" {
 		return true
 	}
 	for i, r := range name {

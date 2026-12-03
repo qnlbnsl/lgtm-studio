@@ -18,7 +18,7 @@ import (
 
 const steerWaitingRefusal = "Earlier messages have not reached the agent yet."
 
-// TestSteerJoinsRunningTurn checks that a message to a working lead joins its active turn as Steer,
+// TestSteerJoinsRunningTurn checks that a message to a working lead can steer into its active turn,
 // and that the report "steered" settles it without changing the turn.
 func TestSteerJoinsRunningTurn(t *testing.T) {
 	f := newSteerFixture(t)
@@ -32,10 +32,14 @@ func TestSteerJoinsRunningTurn(t *testing.T) {
 	f.requireAgent(t, lead, "working", 2)
 	f.requireMessage(t, lead, 3, 2, "owner", "sent")
 	steers := f.commands.steersOf(lead)
-	if len(steers) != 1 || !proto.Equal(steers[0].steer, &linkv1.Steer{
-		AgentId: lead.agent, StartId: lead.start, Turn: 2, Item: 3, Text: "Also update the notes.",
-	}) || steers[0].ttl != 2*time.Minute {
-		t.Fatalf("SendMessage queued %d Steer commands, want one naming turn 2 and item 3 that expires after two minutes.", len(steers))
+	if len(steers) != 1 {
+		t.Fatalf("SendMessage queued %d Steer commands, want one.", len(steers))
+	}
+	wantSteer := &linkv1.Steer{
+		AgentId: lead.agent, StartId: lead.start, Turn: 2, Item: 3, Text: "Also update the notes.", SteerOnly: true,
+	}
+	if !proto.Equal(steers[0].steer, wantSteer) || steers[0].ttl != 2*time.Minute {
+		t.Fatal("SendMessage must queue the exact steering-only command for turn 2 and item 3 with a two-minute lifetime.")
 	}
 	if prompts := f.agentCommands(t, lead, link.CommandPrompt); len(prompts) != 1 {
 		t.Errorf("The lead has %d prompts, want only the one that began turn 2.", len(prompts))
@@ -101,7 +105,7 @@ func TestSteerWaitingLimit(t *testing.T) {
 	f.send(t, lead, "One more.", 2, 11)
 }
 
-// TestSteerOutcomes checks the command outcomes of Steer and the report "withheld".
+// TestSteerOutcomes checks delivery through Steer and the transfer of ownership to Prompt.
 func TestSteerOutcomes(t *testing.T) {
 	notDelivered := webv1.ThreadNoteKind_THREAD_NOTE_KIND_MESSAGE_NOT_DELIVERED
 
@@ -117,32 +121,62 @@ func TestSteerOutcomes(t *testing.T) {
 		f.requireWaiting(t, lead)
 	})
 
-	t.Run("ExpiredOwnTurnBecomesIdle", func(t *testing.T) {
-		f := newSteerFixture(t)
-		lead := f.idleLead(t, f.connected)
-		f.send(t, lead, "Start the work.", 2, 2)
-		f.send(t, lead, "Follow-up.", 2, 3)
-		f.turnEnd(t, lead, lead.run, 2, linkv1.TurnOutcome_TURN_OUTCOME_FINISHED)
-		f.requireAgent(t, lead, "working", 3)
-		f.settleSteer(t, lead, 0, link.OutcomeExpired)
-		f.requireMessage(t, lead, 3, 3, "owner", "not_delivered")
-		f.requireAgent(t, lead, "idle", 0)
-	})
+	for _, test := range []struct {
+		name    string
+		outcome link.SettlementOutcome
+	}{
+		{"ExpiredOwnTurnBecomesIdle", link.OutcomeExpired},
+		{"TimedOutOwnTurnFails", link.OutcomeTimedOut},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			f := newSteerFixture(t)
+			lead := f.idleLead(t, f.connected)
+			f.send(t, lead, "Start the work.", 2, 2)
+			f.send(t, lead, "Follow-up.", 2, 3)
+			f.requireAgent(t, lead, "working", 2)
+			f.requireMessage(t, lead, 3, 2, "owner", "sent")
+			f.requireWaiting(t, lead, 3)
 
-	t.Run("TimedOutOwnTurnFails", func(t *testing.T) {
-		f := newSteerFixture(t)
-		lead := f.idleLead(t, f.connected)
-		f.send(t, lead, "Start the work.", 2, 2)
-		f.send(t, lead, "Follow-up.", 2, 3)
-		f.turnEnd(t, lead, lead.run, 2, linkv1.TurnOutcome_TURN_OUTCOME_FINISHED)
-		f.settleSteer(t, lead, 0, link.OutcomeTimedOut)
-		f.requireMessage(t, lead, 3, 3, "owner", "not_delivered")
-		if !storetest.Scalar[bool](t, f.observer, `
-SELECT state = 'failed' AND failure_reason = 'machine_did_not_answer' FROM agents WHERE id = $1`, lead.agent) {
-			t.Error("A timed-out Steer of the message's own turn did not fail the lead with machine did not answer.")
-		}
-		requireSettlementIntent(t, f.leadReportsFixture, lead, true)
-	})
+			f.turnEnd(t, lead, lead.run, 2, linkv1.TurnOutcome_TURN_OUTCOME_FINISHED)
+			f.requireAgent(t, lead, "working", 3)
+			f.requireMessage(t, lead, 3, 3, "owner", "sent")
+			f.requireWaiting(t, lead, 3)
+			prompts, ids := f.agentCommandIDs(t, lead, link.CommandPrompt)
+			wantPrompt := &linkv1.Prompt{
+				AgentId: lead.agent, StartId: lead.start, Turn: 3, Text: "Follow-up.", DispatchOrder: 4,
+			}
+			if len(prompts) != 2 || !proto.Equal(prompts[1].GetPrompt(), wantPrompt) {
+				t.Fatal("TurnEnded must queue the exact Prompt for item 3 at thread revision 4.")
+			}
+
+			before := f.observe(t, lead)
+			f.settleSteer(t, lead, 0, test.outcome)
+			f.requireNoAction(t, lead, before)
+			f.requireWaiting(t, lead, 3)
+
+			prompt := prompts[1]
+			prompt.Id, prompt.Attempt = ids[1], 1
+			settleAgentDouble(t, f.leadReportsFixture, link.Settlement{
+				MachineID: lead.machine, Command: prompt, Outcome: test.outcome,
+			})
+			f.requireMessage(t, lead, 3, 3, "owner", "not_delivered")
+			f.requireNote(t, lead, 4, 3, 6, notDelivered)
+			f.requireWaiting(t, lead)
+			f.requireLastTurn(t, lead, 3)
+			if test.outcome == link.OutcomeExpired {
+				f.requireAgent(t, lead, "idle", 0)
+				requireSettlementIntent(t, f.leadReportsFixture, lead, false)
+				return
+			}
+			if !storetest.Scalar[bool](t, f.observer, `
+SELECT state = 'failed' AND active_turn IS NULL AND failure_reason = 'machine_did_not_answer'
+FROM agents WHERE id = $1`, lead.agent) {
+				t.Error("The timed-out Prompt must fail the lead with machine did not answer and clear its active turn.")
+			}
+			f.requireNote(t, lead, 5, 3, 7, webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_FAILED)
+			requireSettlementIntent(t, f.leadReportsFixture, lead, true)
+		})
+	}
 
 	t.Run("DoneAndInterruptedChangeNothing", func(t *testing.T) {
 		f := newSteerFixture(t)

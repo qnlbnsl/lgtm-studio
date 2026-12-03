@@ -21,9 +21,10 @@ const (
 )
 
 // grantedName matches the names that deploy/openbao-server-policy.hcl grants beside the signing
-// key: anything under github/, a sign-in's token at sign-ins/<id>, and a machine's session at
-// sign-ins/<id>/machines/<machine id>. Every other name is refused, as the policy refuses it.
-var grantedName = regexp.MustCompile(`^(github/.*|sign-ins/[^/]+(/machines/[^/]+)?)$`)
+// key: anything under github/, a sign-in's token at sign-ins/<id>, a machine's session at
+// sign-ins/<id>/machines/<machine id>, the token of ntfy at notifications/ntfy-token, and a secret of
+// tool servers at agent-secrets/<name>. Every other name is refused, as the policy refuses it.
+var grantedName = regexp.MustCompile(`^(github/.*|sign-ins/[^/]+(/machines/[^/]+)?|notifications/ntfy-token|agent-secrets/[^/]+)$`)
 
 // secretName returns the name of a secret's request path under root, when the policy grants it.
 func secretName(path, root string) (string, bool) {

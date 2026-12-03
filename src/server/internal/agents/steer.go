@@ -67,12 +67,11 @@ func (s *Service) DeliverMessage(ctx context.Context, tx *store.Tx, machineID, a
 }
 
 func (s *Service) deliverMessage(ctx context.Context, tx *store.Tx, machineID string, lead actionLead, origin MessageOrigin, text string) (DeliveredMessage, error) {
-	return s.deliverMessageWith(ctx, tx, machineID, lead, origin, text, nil)
+	return s.deliverMessageWith(ctx, tx, machineID, lead, origin, text, nil, false)
 }
 
-// deliverMessageWith delivers a message whose Prompt or Steer carries the records of its
-// attachments to the machine. Stage 2, part 8.
-func (s *Service) deliverMessageWith(ctx context.Context, tx *store.Tx, machineID string, lead actionLead, origin MessageOrigin, text string, files []*linkv1.MessageAttachment) (DeliveredMessage, error) {
+// deliverMessageWith delivers a message with its attachments and the owner's choice to send now.
+func (s *Service) deliverMessageWith(ctx context.Context, tx *store.Tx, machineID string, lead actionLead, origin MessageOrigin, text string, files []*linkv1.MessageAttachment, sendNow bool) (DeliveredMessage, error) {
 	if lead.final() {
 		return DeliveredMessage{}, errActionEnded
 	}
@@ -94,7 +93,7 @@ func (s *Service) deliverMessageWith(ctx context.Context, tx *store.Tx, machineI
 	if lead.activeTurn == nil {
 		return s.promptIdleAgent(ctx, tx, machineID, lead, origin, text, files)
 	}
-	return s.steerWorkingAgent(ctx, tx, machineID, lead, origin, text, files)
+	return s.deliverWorkingMessage(ctx, tx, machineID, lead, origin, text, files, sendNow)
 }
 
 // messageCommandTTL is the lifetime of a Prompt or Steer. One that names attachments lives five
@@ -134,9 +133,9 @@ WHERE id = $1 RETURNING last_turn, thread_revision`, lead.agentID).Scan(&turn, &
 	return DeliveredMessage{Turn: uint64(turn), Item: uint64(turn)}, recordLeadReference(tx, false, "agents", "", lead.agentID)
 }
 
-// steerWorkingAgent stores the message in the active turn, marks it waiting and queues Steer.
-// The agent stays working.
-func (s *Service) steerWorkingAgent(ctx context.Context, tx *store.Tx, machineID string, lead actionLead, origin MessageOrigin, text string, files []*linkv1.MessageAttachment) (DeliveredMessage, error) {
+// deliverWorkingMessage stores the waiting message and queues its Steer or the cancellation
+// of the active turn. The agent stays working.
+func (s *Service) deliverWorkingMessage(ctx context.Context, tx *store.Tx, machineID string, lead actionLead, origin MessageOrigin, text string, files []*linkv1.MessageAttachment, sendNow bool) (DeliveredMessage, error) {
 	var waiting int
 	err := tx.QueryRow(ctx, "SELECT count(*) FROM agent_waiting_messages WHERE agent_id = $1 AND start_id = $2",
 		lead.agentID, *lead.startID).Scan(&waiting)
@@ -161,15 +160,19 @@ WHERE id = $1 RETURNING last_item_number, thread_revision`, lead.agentID).Scan(&
 		lead.agentID, item, *lead.startID); err != nil {
 		return DeliveredMessage{}, err
 	}
+	delivered := DeliveredMessage{Turn: uint64(turn), Item: uint64(item)}
+	if sendNow {
+		return delivered, s.cancelReply(ctx, tx, machineID, lead, delivered.Turn)
+	}
 	if _, err := s.commands.EnqueueCommand(ctx, tx, machineID, &linkv1.Command{
 		Action: &linkv1.Command_Steer{Steer: &linkv1.Steer{
 			AgentId: lead.agentID, StartId: *lead.startID, Turn: uint64(turn), Item: uint64(item), Text: text,
-			Attachments: files,
+			Attachments: files, SteerOnly: true,
 		}},
 	}, s.messageCommandTTL(files)); err != nil {
 		return DeliveredMessage{}, err
 	}
-	return DeliveredMessage{Turn: uint64(turn), Item: uint64(item)}, nil
+	return delivered, nil
 }
 
 // insertMessageItem stores a user item at the number, turn and revision allocated by the caller.
@@ -211,7 +214,7 @@ func (s *Service) ApplyMessageDelivered(ctx context.Context, tx *store.Tx, machi
 		return err
 	}
 	item := int64(report.Item)
-	turn, found, err := settleWaitingMessage(ctx, tx, report.AgentId, report.StartId, item, delivery)
+	turn, found, err := settleWaitingMessage(ctx, tx, report.AgentId, report.StartId, item, delivery, delivery == "steered")
 	if err != nil || !found {
 		return err
 	}
@@ -250,7 +253,7 @@ func (s *Service) settleSteer(ctx context.Context, tx *store.Tx, machineID strin
 		// The restored machine may never have received the message, so it no longer holds a turn.
 		note = webv1.ThreadNoteKind_THREAD_NOTE_KIND_HISTORY_RESTORED
 	default:
-		// Done means MessageDelivered was buffered. Interrupted leaves the run change in charge.
+		// Done leaves delivery to its report or a later Prompt. Interrupted leaves the run change in charge.
 		return nil
 	}
 	lead, err := readLeadForReport(ctx, tx, machineID, target.agentID, target.startID)
@@ -258,7 +261,7 @@ func (s *Service) settleSteer(ctx context.Context, tx *store.Tx, machineID strin
 		return err
 	}
 	item := target.turn
-	turn, found, err := settleWaitingMessage(ctx, tx, target.agentID, target.startID, item, "not_delivered")
+	turn, found, err := settleWaitingMessage(ctx, tx, target.agentID, target.startID, item, "not_delivered", true)
 	if err != nil || !found {
 		return err
 	}
@@ -276,9 +279,10 @@ func (s *Service) settleSteer(ctx context.Context, tx *store.Tx, machineID strin
 
 // settleWaitingMessage ends the wait of one message, saves its delivery and returns its turn.
 // It reports false when the message no longer waits.
-func settleWaitingMessage(ctx context.Context, tx *store.Tx, agentID, startID string, item int64, delivery string) (int64, bool, error) {
-	tag, err := tx.Exec(ctx, "DELETE FROM agent_waiting_messages WHERE agent_id = $1 AND item = $2 AND start_id = $3",
-		agentID, item, startID)
+func settleWaitingMessage(ctx context.Context, tx *store.Tx, agentID, startID string, item int64, delivery string, steerOnly bool) (int64, bool, error) {
+	tag, err := tx.Exec(ctx, `
+DELETE FROM agent_waiting_messages WHERE agent_id = $1 AND item = $2 AND start_id = $3
+    AND (NOT $4 OR NOT dispatched)`, agentID, item, startID, steerOnly)
 	if err != nil || tag.RowsAffected() == 0 {
 		return 0, false, err
 	}
@@ -316,7 +320,7 @@ func withholdWaitingMessages(ctx context.Context, tx *store.Tx, agentID string) 
 		return err
 	}
 	for _, message := range waiting {
-		turn, found, err := settleWaitingMessage(ctx, tx, agentID, message.StartID, message.Item, "not_delivered")
+		turn, found, err := settleWaitingMessage(ctx, tx, agentID, message.StartID, message.Item, "not_delivered", false)
 		if err != nil {
 			return err
 		}
@@ -331,21 +335,12 @@ func withholdWaitingMessages(ctx context.Context, tx *store.Tx, agentID string) 
 	return nil
 }
 
-// continueAfterTurn ends the active turn of a live agent. The oldest message that still waits
-// becomes the next active turn, so the agent never shows idle while a message waits.
-// Without one the agent becomes idle.
+// continueAfterTurn selects a waiting message for the next turn, giving Send now priority.
 func (s *Service) continueAfterTurn(ctx context.Context, tx *store.Tx, agentID, startID string, ended int64, held bool) error {
-	var next int64
-	err := tx.QueryRow(ctx, `
-SELECT item FROM agent_waiting_messages WHERE agent_id = $1 AND start_id = $2 AND item <> $3
-ORDER BY item LIMIT 1`, agentID, startID, ended).Scan(&next)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return s.finishLeadState(ctx, tx, agentID, "idle", "", false, held, ended, webv1.ThreadNoteKind_THREAD_NOTE_KIND_UNSPECIFIED)
-	}
-	if err != nil {
+	if prompted, err := s.promptWaitingMessage(ctx, tx, agentID, startID, ended); err != nil || prompted {
 		return err
 	}
-	return s.beginMessageTurn(ctx, tx, agentID, startID, next)
+	return s.finishLeadState(ctx, tx, agentID, "idle", "", false, held, ended, webv1.ThreadNoteKind_THREAD_NOTE_KIND_UNSPECIFIED)
 }
 
 // beginMessageTurn moves a message into a turn of its own and makes that turn active.

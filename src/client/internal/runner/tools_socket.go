@@ -359,13 +359,27 @@ func (r *Runner) relayTool(ctx context.Context, secret string, call *linkv1.Call
 		if tests.GetScope() == linkv1.TestScope_TEST_SCOPE_UNSPECIFIED {
 			tests.Scope = linkv1.TestScope_TEST_SCOPE_CHANGED
 		}
-		source, err := r.packTestSource(ctx, folder, agent, start, tests.GetCommit())
-		if err != nil {
-			return nil, err
+		// A keeper has no link of its own. It passes the call on without a source, and its client
+		// packs the source before the call leaves the machine (answerKeeperTool).
+		tests.Source = nil
+		if _, linked := r.opts.Tools.(testsource.Sender); linked {
+			source, err := r.packTestSource(ctx, folder, agent, start, tests.GetCommit())
+			if err != nil {
+				return nil, err
+			}
+			tests.Source = source
 		}
-		tests.Source = source
 		request.Tool = &linkv1.CallToolRequest_RunTests{RunTests: tests}
-	case *linkv1.CallToolRequest_ReadTestRun:
+	case *linkv1.CallToolRequest_ReadTestRun, *linkv1.CallToolRequest_RunAction:
+		request.Tool = call.GetTool()
+	case *linkv1.CallToolRequest_RecordMocks, *linkv1.CallToolRequest_RecordDesign, *linkv1.CallToolRequest_ReplyOnMockup:
+		request.Tool = call.GetTool()
+	case *linkv1.CallToolRequest_ProposeModels, *linkv1.CallToolRequest_AskOwner:
+		// A lead proposes its project's models (stage 2, part 10), and every set asks the owner
+		// (part 9). The server refuses a caller that may not use the tool.
+		request.Tool = call.GetTool()
+	case *linkv1.CallToolRequest_RequestPersonalFile:
+		// The server asks the owner; the client copies the file after "Allow once" (sprint J).
 		request.Tool = tool
 	default:
 		return nil, errToolsRefused
@@ -374,6 +388,8 @@ func (r *Runner) relayTool(ctx context.Context, secret string, call *linkv1.Call
 	defer cancel()
 	response, err := r.opts.Tools.CallTool(ctx, request)
 	switch {
+	case err == nil && response.GetResult() != nil && request.GetRequestPersonalFile() != nil:
+		return r.personalFileCopy(folder, agent, request.GetCallId(), request.GetRequestPersonalFile().GetPath(), response)
 	case err == nil && response.GetResult() != nil:
 		return response, nil
 	case err == nil:

@@ -121,28 +121,33 @@ WHERE a.id = $1`, agentID).Scan(&repositoryID, &projectID, &projectKind)
 	if err != nil {
 		return nil, err
 	}
-	approved, found, err := readApproved(ctx, tx, repositoryID)
+	effective, found, err := readApproved(ctx, tx, repositoryID)
 	if err != nil {
 		return nil, err
 	}
+	approvedDigest := effective.SHA256
 	if !found {
-		// Rule 29: without an approved definition, the file of the source becomes a proposal.
-		if source.Definition != nil {
-			if _, err := proposeDefinition(ctx, tx, repositoryID, "", source.GetDefinition(), nil); err != nil {
-				return nil, err
-			}
+		effective, found, err = rememberSourcePreset(ctx, tx, repositoryID, source.GetMarkers())
+		if err != nil {
+			return nil, err
 		}
+	}
+	differs := false
+	if source.Definition != nil {
+		proposalRunID := runID
+		if !found {
+			proposalRunID = ""
+		}
+		if differs, err = proposeDefinition(ctx, tx, repositoryID, proposalRunID, source.GetDefinition(), approvedDigest); err != nil {
+			return nil, err
+		}
+	}
+	if !found {
 		p.kick()
 		return nil, refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NO_TEST_DEFINITION,
 			"The repository has no approved test definition. The owner approves one on the Tests view.")
 	}
-	differs := false
-	if source.Definition != nil {
-		if differs, err = proposeDefinition(ctx, tx, repositoryID, runID, source.GetDefinition(), approved.SHA256); err != nil {
-			return nil, err
-		}
-	}
-	definition, err := ParseDefinition(approved.Text)
+	definition, err := ParseDefinition(effective.Text)
 	if err != nil {
 		return nil, refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NO_TEST_DEFINITION, "The approved test definition is not valid.")
 	}
@@ -168,8 +173,9 @@ INSERT INTO test_runs (id, repository_id, project_id, agent_id, agent_machine_id
     changed_paths_known, changed_paths, state)
 VALUES ($1, $2, $3, $4, $5, 'check', $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, 'queued')`,
 		runID, repositoryID, project, agentID, machineID, int32(scope), source.Commit, source.GetTreeId(),
-		source.GetWithChanges(), size, digest, approved.Text, approved.SHA256, differs,
-		source.GetChangedPathsKnown(), nonNil(source.GetChangedPaths()))
+		source.GetWithChanges(), size, digest, effective.Text, effective.SHA256, differs,
+		scope == linkv1.TestScope_TEST_SCOPE_CHANGED && source.GetChangedPathsKnown(),
+		changedPathsForRun(scope, source))
 	if err != nil {
 		return nil, err
 	}
@@ -185,6 +191,13 @@ VALUES ($1, $2, $3, $4, $5, 'check', $6, $7, $8, $9, $10, $11, $12, $13, $14, $1
 	}
 	p.kick()
 	return &linkv1.RunTestsResult{RunId: runID, Legs: legs}, nil
+}
+
+func changedPathsForRun(scope linkv1.TestScope, source *linkv1.TestSource) []string {
+	if scope != linkv1.TestScope_TEST_SCOPE_CHANGED || !source.GetChangedPathsKnown() {
+		return []string{}
+	}
+	return nonNil(source.GetChangedPaths())
 }
 
 func dedupe(keys []string) []string {
@@ -204,6 +217,12 @@ func nonNil(values []string) []string {
 // ends at once as "No machine fits" with its unmet needs (rule 38); every other leg waits for its
 // list job.
 func (p *Part) makeLegs(ctx context.Context, tx *store.Tx, runID, repositoryID string, suites []Suite) ([]*linkv1.TestLegStatus, error) {
+	var changedKnown bool
+	var changed []string
+	if err := tx.QueryRow(ctx, `SELECT scope = 1 AND changed_paths_known, changed_paths FROM test_runs WHERE id = $1`,
+		runID).Scan(&changedKnown, &changed); err != nil {
+		return nil, err
+	}
 	runners, err := p.readRunners(ctx, tx)
 	if err != nil {
 		return nil, err
@@ -223,7 +242,9 @@ func (p *Part) makeLegs(ctx context.Context, tx *store.Tx, runID, repositoryID s
 		for _, os := range suite.OS {
 			unmet := closestUnmet(suite, os, runners)
 			state := legWaiting
-			if len(unmet) > 0 {
+			if changedKnown && len(suitePaths(suite, changed)) == 0 {
+				state, unmet = legNotAffected, nil
+			} else if len(unmet) > 0 {
 				state = legNoMachineFits
 			}
 			encoded, err := json.Marshal(nonNilNeeds(unmet))
@@ -300,6 +321,8 @@ GROUP BY l.items, l.suite_budget_ms`, runID, suiteKey, os, failedOutcomes).Scan(
 		default:
 			state = legPassed
 		}
+	case legNoMachineFits:
+		state = legNoMachineFits
 	case linkv1.TestJobFault_TEST_JOB_FAULT_STOPPED.String():
 		state = legStopped
 	default:
@@ -333,26 +356,60 @@ WHERE run_id = $1 AND suite_key = $2 AND os = $3 AND state = 'queued'`, runID, s
 	return p.finishRunIfDone(ctx, tx, runID)
 }
 
+// lockRun serializes changes from different machines within the same run.
+func lockRun(ctx context.Context, tx *store.Tx, runID string) (bool, error) {
+	var open bool
+	err := tx.QueryRow(ctx, `SELECT finished_at IS NULL FROM test_runs WHERE id = $1 FOR UPDATE`, runID).Scan(&open)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	return open, err
+}
+
 // finishRunIfDone ends a run when every leg has ended: its outcome is the worst of its legs (rule
 // 48). The agent that made it hears of it through the loop, and a failed run of the owner becomes
 // an entry of the bell (rule 63).
 func (p *Part) finishRunIfDone(ctx context.Context, tx *store.Tx, runID string) error {
 	var repositoryID, class string
-	var open bool
+	var open, packing bool
 	var states []string
 	err := tx.QueryRow(ctx, `
-SELECT r.repository_id, r.class, r.finished_at IS NULL,
+SELECT r.repository_id, r.class, r.finished_at IS NULL, r.packing_machine_id IS NOT NULL,
        coalesce(array_agg(l.state) FILTER (WHERE l.state IS NOT NULL), '{}')
 FROM test_runs r LEFT JOIN test_legs l ON l.run_id = r.id
-WHERE r.id = $1 GROUP BY r.id`, runID).Scan(&repositoryID, &class, &open, &states)
-	if err != nil || !open {
+WHERE r.id = $1 GROUP BY r.id`, runID).Scan(&repositoryID, &class, &open, &packing, &states)
+	if err != nil || !open || packing {
 		return err
+	}
+	for _, state := range states {
+		if state == legWaiting || state == legListing || state == legRunning {
+			return recordRun(tx, repositoryID, runID)
+		}
+	}
+	if err := summarizeResults(ctx, tx, runID); err != nil {
+		return err
+	}
+	if err := rememberItemTimes(ctx, tx, runID, repositoryID); err != nil {
+		return err
+	}
+	tag, err := tx.Exec(ctx, `
+UPDATE test_legs l SET state = 'over_budget'
+FROM (SELECT suite_key, sum(archived_test_ms) AS total FROM test_legs WHERE run_id = $1 GROUP BY suite_key) a
+WHERE l.run_id = $1 AND l.suite_key = a.suite_key AND l.state = 'passed' AND l.suite_budget_ms < a.total`, runID)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() != 0 {
+		states = append(states, legOverBudget)
+	}
+	if class == "full" {
+		if err := proposeSuiteBudgets(ctx, tx, runID, repositoryID); err != nil {
+			return err
+		}
 	}
 	outcome := legPassed
 	for _, state := range states {
 		switch state {
-		case legWaiting, legListing, legRunning:
-			return recordRun(tx, repositoryID, runID)
 		case legNotAffected:
 			state = legPassed
 		}
@@ -370,7 +427,8 @@ WHERE id = $1`, runID, outcome, bell); err != nil {
 	if class == "full" && outcome == legPassed {
 		// A later passing run of the owner removes the failed runs of the repository from the bell.
 		cleared, err := collectStrings(ctx, tx, `
-UPDATE test_runs SET bell = false WHERE repository_id = $1 AND bell AND id <> $2 RETURNING id`, repositoryID, runID)
+UPDATE test_runs SET bell = false WHERE repository_id = $1 AND bell
+  AND (created_at, id) < (SELECT created_at, id FROM test_runs WHERE id = $2) RETURNING id`, repositoryID, runID)
 		if err != nil {
 			return err
 		}
@@ -478,7 +536,8 @@ ORDER BY r.created_at DESC, r.id DESC LIMIT $4`, filter.repositoryID, filter.pro
 func readLegs(ctx context.Context, q machines.Querier, ids []string, byID map[string]*lgtmv1.TestRun) error {
 	rows, err := q.Query(ctx, `
 SELECT l.run_id, l.suite_key, l.os, l.state, l.unmet, l.items, l.suite_budget_ms,
-       coalesce(a.failed, 0), coalesce(a.done, 0), coalesce(a.total, 0)
+       greatest(a.failed, l.archived_items_failed), greatest(a.done, l.archived_items_done),
+       greatest(a.total, l.archived_test_ms)
 FROM test_legs l
 LEFT JOIN LATERAL (
     SELECT count(*) FILTER (WHERE r.outcome = ANY($2)) AS failed, count(*) AS done, sum(r.duration_ms)::bigint AS total
@@ -528,8 +587,8 @@ ORDER BY l.run_id, l.position`, ids, failedOutcomes)
 		return err
 	}
 	rows, err = q.Query(ctx, `
-SELECT j.run_id, j.suite_key, j.os, j.id, coalesce(j.machine_id, ''), j.state, j.item_count, j.prepare_ms, j.wall_ms,
-       (SELECT count(*) FROM test_results r WHERE r.job_id = j.id)
+SELECT j.run_id, j.suite_key, j.os, j.id, coalesce(j.machine_id, ''), j.state, j.item_count, j.prepare_ms, j.wall_ms, j.planned_ms,
+       greatest(j.archived_items_done, (SELECT count(*) FROM test_results r WHERE r.job_id = j.id))
 FROM test_jobs j WHERE j.run_id = ANY($1) AND j.kind = 'part'
 ORDER BY j.created_at, j.id`, ids)
 	if err != nil {
@@ -543,7 +602,7 @@ ORDER BY j.created_at, j.id`, ids)
 		var wall *int64
 		var done int64
 		part := &lgtmv1.TestPart{}
-		if err := rows.Scan(&runID, &suite, &os, &part.Id, &part.ClientId, &state, &items, &prepare, &wall, &done); err != nil {
+		if err := rows.Scan(&runID, &suite, &os, &part.Id, &part.ClientId, &state, &items, &prepare, &wall, &part.PlannedMilliseconds, &done); err != nil {
 			return err
 		}
 		part.Items = uint32(items)
@@ -623,6 +682,8 @@ func partState(state string, done int64) lgtmv1.TestPartState {
 		return lgtmv1.TestPartState_TEST_PART_STATE_RUNNING
 	case "finished", "stopped":
 		return lgtmv1.TestPartState_TEST_PART_STATE_FINISHED
+	case "moved":
+		return lgtmv1.TestPartState_TEST_PART_STATE_MOVED
 	case "errored":
 		return lgtmv1.TestPartState_TEST_PART_STATE_ERRORED
 	}

@@ -1,0 +1,749 @@
+package agents
+
+import (
+	"context"
+	"errors"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+)
+
+// The stall watch of stage 2, part 9, sprint D ("The stall watch" in
+// docs/specs/2026-12-02-rest-of-the-website-design.md). The agent sweep runs it for each machine,
+// in the write that holds the machine's lock, with the settings that the sweep read at its start.
+
+const (
+	// stallWakeWait is the time between the wake of a stalled agent and the notice to its lead,
+	// when the agent stays silent.
+	stallWakeWait = 10 * time.Minute
+	// crashWindow is the time in which the restarts after a crash are counted.
+	crashWindow = time.Hour
+
+	usageTryMessage     = "LGTM Studio tries again after the usage limit. Continue the work where it stopped."
+	crashRestartMessage = "The harness's process died, and LGTM Studio started it again on this conversation. " +
+		"Commands and tool calls that were running then were stopped. Check their effects, then continue the work where it stopped."
+)
+
+// StallEventKind is the kind of an event of the stall watch that the Teams part tells a lead.
+type StallEventKind int
+
+const (
+	// StallLeadSilent is a team lead that stayed silent after its wake, or for the lead time
+	// without a wake. LeadID is its project lead.
+	StallLeadSilent StallEventKind = iota + 1
+	// StallAssignedNotStarted is a task that its holder had not started when the assigned time
+	// passed. AgentID is the holder, LeadID its lead, and TaskID the task.
+	StallAssignedNotStarted
+	// StallReplaced is a worker that the watch stopped after its stalls in a row. TaskID is the
+	// task that returned to the queue, or empty.
+	StallReplaced
+	// StallTeamClosed is an idle team whose agents the watch stopped. AgentID is the team lead and
+	// LeadID its project lead.
+	StallTeamClosed
+)
+
+// StallEvent is one event of the stall watch, passed in the write of the sweep.
+type StallEvent struct {
+	Kind StallEventKind
+	// MachineID runs the agent and its lead.
+	MachineID string
+	// AgentID is the agent that the event is about, and LeadID is the lead that hears of it.
+	AgentID, LeadID string
+	// TaskID is the task of the event, or empty.
+	TaskID string
+	// Silence is the time of the rule that the agent passed.
+	Silence time.Duration
+	// Stalls is the number of stalls in a row of a replaced worker.
+	Stalls int
+}
+
+// StallHooks are the answers that the stall watch needs from other parts. The app wires them in,
+// so that this package imports neither the Settings part nor the Board part.
+type StallHooks struct {
+	// Watch reads the service's settings of the stall watch. Without it the sweep follows the rule
+	// of sprint 7 alone: a worker that stays silent for Limits.Stall is told to its lead.
+	Watch func(ctx context.Context, q machines.Querier) (*webv1.StallWatch, error)
+	// Notice tells a lead of an event. Without it no such event is told.
+	Notice func(ctx context.Context, tx *store.Tx, event StallEvent) error
+	// Requeue returns the claimed task of a replaced worker to the queue, and returns its
+	// identifier, or empty when the worker held none. Without it the task stays with the worker.
+	Requeue func(ctx context.Context, tx *store.Tx, workerID string) (string, error)
+}
+
+// The hooks and the worker time of each service. The Service type predates the stall watch, so
+// they are kept beside it, as the Board part keeps its wake function.
+var (
+	stallHookSets    sync.Map // *Service → StallHooks
+	stallWorkerTimes sync.Map // *Service → time.Duration
+)
+
+// SetStallHooks installs the answers of the stall watch before the service starts serving.
+func (s *Service) SetStallHooks(hooks StallHooks) {
+	stallHookSets.Store(s, hooks)
+}
+
+func (s *Service) stallHooks() StallHooks {
+	hooks, _ := stallHookSets.Load(s)
+	installed, _ := hooks.(StallHooks)
+	return installed
+}
+
+// stallRules are the settings of the stall watch as times and counts. A zero time or count turns
+// its rule off.
+type stallRules struct {
+	on                     bool
+	worker, lead, assigned time.Duration
+	wakeOnce               bool
+	wakeWait               time.Duration
+	replaceAfter           int
+	usageWait              time.Duration
+	usageTries             int
+	crashRestarts          int
+	teamIdle               time.Duration
+}
+
+// readStallRules reads the settings of the stall watch. A test that shortens Limits.Stall shortens
+// the worker time and the wait after a wake with it, so that it waits for no limit of the product.
+func (s *Service) readStallRules(ctx context.Context, q machines.Querier) (stallRules, error) {
+	hooks := s.stallHooks()
+	if hooks.Watch == nil {
+		return stallRules{on: true, worker: s.limits.Stall}, nil
+	}
+	watch, err := hooks.Watch(ctx, q)
+	if err != nil {
+		return stallRules{}, err
+	}
+	minutes := func(value uint32) time.Duration { return time.Duration(value) * time.Minute }
+	rules := stallRules{
+		on: watch.GetOn(), worker: minutes(watch.GetWorkerMinutes()), lead: minutes(watch.GetLeadMinutes()),
+		assigned: minutes(watch.GetAssignedMinutes()), wakeOnce: watch.GetWakeOnce(), wakeWait: stallWakeWait,
+		replaceAfter: int(watch.GetReplaceAfter()), usageWait: minutes(watch.GetUsageWaitMinutes()),
+		usageTries: int(watch.GetUsageTries()), crashRestarts: int(watch.GetCrashRestarts()),
+		teamIdle: minutes(watch.GetTeamIdleMinutes()),
+	}
+	if s.limits.Stall != workerStallAfter {
+		rules.worker, rules.wakeWait = s.limits.Stall, s.limits.Stall
+	}
+	return rules, nil
+}
+
+// noteWorkerTime keeps the worker time of the current sweep for the text of a worker's notice.
+func (s *Service) noteWorkerTime(rules stallRules) {
+	if rules.worker > 0 {
+		stallWorkerTimes.Store(s, rules.worker)
+	}
+}
+
+// silenceThreshold is the shortest time of silence after which some agent stalls, or zero.
+func (r stallRules) silenceThreshold() time.Duration {
+	switch {
+	case r.worker > 0 && r.lead > 0:
+		return min(r.worker, r.lead)
+	case r.worker > 0:
+		return r.worker
+	default:
+		return r.lead
+	}
+}
+
+// stallMachines returns the machines on which the stall watch may have something to do at the
+// supplied time, or at the database's time when it is nil.
+func stallMachines(ctx context.Context, tx *store.ReadTx, rules stallRules, now *time.Time) ([]string, error) {
+	if !rules.on {
+		return nil, nil
+	}
+	var arms []string
+	args := []any{now}
+	if threshold := rules.silenceThreshold(); threshold > 0 {
+		args = append(args, threshold.Microseconds())
+		arms = append(arms, `
+SELECT a.machine_id FROM agents a
+WHERE a.state = 'working' AND a.active_turn IS NOT NULL
+    AND `+stallSince+` <= COALESCE($1::timestamptz, statement_timestamp()) - $`+strconv.Itoa(len(args))+`::bigint * interval '1 microsecond'
+    AND NOT EXISTS (SELECT FROM agent_stalls st WHERE st.agent_id = a.id AND st.turn = a.active_turn
+        AND (st.told_at IS NOT NULL OR (st.woken_at IS NOT NULL AND a.last_output_at > st.woken_at)))`)
+	}
+	if rules.usageWait > 0 {
+		arms = append(arms, `
+SELECT a.machine_id FROM agents a WHERE a.state = 'idle' AND `+usageLimitedTurn+`
+    AND NOT EXISTS (SELECT FROM agent_usage_waits w WHERE w.agent_id = a.id AND w.turn = a.last_turn)`)
+	}
+	if rules.crashRestarts > 0 {
+		arms = append(arms, `
+SELECT a.machine_id FROM agents a WHERE `+crashedAgent("COALESCE($1::timestamptz, statement_timestamp())"))
+	}
+	if rules.assigned > 0 {
+		arms = append(arms, `
+SELECT a.machine_id FROM tasks t JOIN agents a ON a.id = t.holder_agent_id
+WHERE t.state = 'claimed' AND a.started_by_agent_id IS NOT NULL AND a.state IN ('starting', 'working', 'idle')
+    AND EXISTS (SELECT FROM task_events ev WHERE ev.task_id = t.id AND ev.kind IN (3, 4)
+        AND (a.last_output_at IS NULL OR a.last_output_at < ev.at)
+        AND NOT EXISTS (SELECT FROM task_assignment_stalls s WHERE s.task_id = t.id AND s.event_number = ev.number))`)
+	}
+	if rules.teamIdle > 0 {
+		arms = append(arms, `
+SELECT a.machine_id FROM teams tm JOIN agents a ON a.id = tm.id
+WHERE NOT tm.deleted AND a.state = 'idle'
+    AND NOT EXISTS (SELECT FROM team_idle_closes c WHERE c.team_lead_id = tm.id AND c.start_id = a.start_id)`)
+	}
+	if len(arms) == 0 {
+		return nil, nil
+	}
+	rows, err := tx.Query(ctx, strings.Join(arms, "\nUNION")+"\nORDER BY machine_id", args...)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[string])
+}
+
+// usageLimitedTurn holds when the latest turn of the agent, aliased a, ended at a usage limit.
+const usageLimitedTurn = `EXISTS (SELECT FROM thread_items i WHERE i.agent_id = a.id AND i.turn = a.last_turn
+    AND i.kind = 'note' AND i.note_kind = 3)`
+
+// crashedAgent holds when the agent, aliased a, failed because its harness process died, its
+// earlier start is cleaned up, the watch has not decided its failed start, and it was active within
+// the window of crash restarts before the time at, so that an old failure is not resumed.
+func crashedAgent(at string) string {
+	return `a.state = 'failed' AND a.failure_reason = 'process_ended' AND NOT a.holds_folder
+    AND a.resume_mark IS NULL AND a.start_id IS NOT NULL
+    AND NOT EXISTS (SELECT FROM agent_crash_restarts c WHERE c.agent_id = a.id AND c.failed_start_id = a.start_id)
+    AND GREATEST(a.created_at, a.started_at, a.last_output_at) > ` + at + ` - ` +
+		strconv.FormatInt(crashWindow.Microseconds(), 10) + ` * interval '1 microsecond'`
+}
+
+// watchStalls applies every rule of the stall watch to the agents of one machine. The caller's
+// write holds the machine's lock, and the machine can receive commands.
+func (s *Service) watchStalls(ctx context.Context, tx *store.Tx, machine machines.Machine, checkedAt time.Time, rules stallRules) error {
+	if !rules.on {
+		return nil
+	}
+	if err := s.watchSilence(ctx, tx, machine, checkedAt, rules); err != nil {
+		return err
+	}
+	if err := s.watchAssignedWork(ctx, tx, machine.ID, checkedAt, rules); err != nil {
+		return err
+	}
+	if err := s.watchUsageLimits(ctx, tx, machine, checkedAt, rules); err != nil {
+		return err
+	}
+	if err := s.watchCrashes(ctx, tx, machine.ID, checkedAt, rules); err != nil {
+		return err
+	}
+	return s.watchIdleTeams(ctx, tx, machine, checkedAt, rules)
+}
+
+// stallKind is how the watch treats a silent agent.
+type stallKind int
+
+const (
+	stallOfWorker stallKind = iota + 1
+	stallOfTeamLead
+	stallOfProjectLead
+)
+
+type silentAgent struct {
+	ID         string
+	Turn       int64
+	Role       string
+	LeadID     *string
+	Repository bool
+	Since      time.Time
+	LastOutput *time.Time
+	Recorded   bool
+	WokenAt    *time.Time
+	ToldAt     *time.Time
+}
+
+// kind says how the watch treats the agent and the time of its rule, or zero when it is not
+// watched: a worker by the worker time, and a team lead or a project lead by the lead time. The
+// repository agent is not watched.
+func (a silentAgent) kind(rules stallRules) (stallKind, time.Duration) {
+	switch {
+	case a.Role == "team_lead" && a.LeadID != nil:
+		return stallOfTeamLead, rules.lead
+	case a.Role == "lead" && !a.Repository:
+		return stallOfProjectLead, rules.lead
+	case a.Role != "lead" && a.Role != "team_lead" && a.LeadID != nil:
+		return stallOfWorker, rules.worker
+	}
+	return 0, 0
+}
+
+// watchSilence handles the agents of the machine that work and store no output: a new stall wakes
+// the agent once, or tells at once without a wake, and a woken agent that stays silent for the
+// wait after the wake is told. A worker's stall in a row on the same work may replace it.
+func (s *Service) watchSilence(ctx context.Context, tx *store.Tx, machine machines.Machine, checkedAt time.Time, rules stallRules) error {
+	if rules.silenceThreshold() == 0 {
+		return nil
+	}
+	rows, err := tx.Query(ctx, `
+SELECT a.id, a.active_turn, a.role, a.started_by_agent_id, coalesce(p.kind = 'repository', false), `+stallSince+`,
+    a.last_output_at, st.agent_id IS NOT NULL, st.woken_at, st.told_at
+FROM agents a
+LEFT JOIN projects p ON p.id = a.project_id AND p.machine_id = a.machine_id
+LEFT JOIN agent_stalls st ON st.agent_id = a.id AND st.turn = a.active_turn
+WHERE a.machine_id = $1 AND a.state = 'working' AND a.active_turn IS NOT NULL
+ORDER BY a.id`, machine.ID)
+	if err != nil {
+		return err
+	}
+	agents, err := pgx.CollectRows(rows, pgx.RowToStructByPos[silentAgent])
+	if err != nil {
+		return err
+	}
+	for _, agent := range agents {
+		kind, silence := agent.kind(rules)
+		if kind == 0 || silence == 0 {
+			continue
+		}
+		switch {
+		case !agent.Recorded:
+			if agent.Since.After(checkedAt.Add(-silence)) {
+				continue
+			}
+			if err := s.newStall(ctx, tx, machine, agent, kind, silence, checkedAt, rules); err != nil {
+				return err
+			}
+		case agent.WokenAt != nil && agent.ToldAt == nil:
+			// Output after the wake ends the stall. Silence for the wait after it is told.
+			if agent.LastOutput != nil && agent.LastOutput.After(*agent.WokenAt) {
+				continue
+			}
+			if agent.WokenAt.Add(rules.wakeWait).After(checkedAt) {
+				continue
+			}
+			if err := s.tellStall(ctx, tx, machine.ID, agent, kind, silence, checkedAt); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// newStall records the first stall of an agent in its turn. A worker that waits for the owner's
+// answer to a request is not stalled, and nothing is recorded, so the sweep looks at it again once
+// it no longer waits. A request that closed within the time counts as a wait as well.
+func (s *Service) newStall(ctx context.Context, tx *store.Tx, machine machines.Machine, agent silentAgent, kind stallKind, silence time.Duration, checkedAt time.Time, rules stallRules) error {
+	waiting, err := s.requestWaiting(ctx, tx, agent.ID, checkedAt.Add(-silence))
+	if err != nil || waiting {
+		return err
+	}
+	var task *string
+	if kind == stallOfWorker && rules.replaceAfter > 0 {
+		if task, err = claimedTask(ctx, tx, agent.ID); err != nil {
+			return err
+		}
+		streak, err := stallStreak(ctx, tx, agent.ID, agent.Turn, task, rules.replaceAfter)
+		if err != nil {
+			return err
+		}
+		if streak+1 >= rules.replaceAfter {
+			return s.replaceWorker(ctx, tx, machine, agent, task, streak+1, checkedAt)
+		}
+	}
+	if !rules.wakeOnce {
+		if err := insertStall(ctx, tx, agent, task, checkedAt, nil); err != nil {
+			return err
+		}
+		return s.tellStall(ctx, tx, machine.ID, agent, kind, silence, checkedAt)
+	}
+	text := "You have written nothing for " + spanText(silence) + ". Say what you are doing."
+	_, err = s.DeliverMessage(ctx, tx, machine.ID, agent.ID, MessageOrigin{Kind: webv1.MessageOrigin_MESSAGE_ORIGIN_LGTM_STUDIO}, text)
+	if noticeWaits(err) {
+		// The agent cannot receive the wake now. Every such refusal comes before a write, and the
+		// next sweep tries again.
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return insertStall(ctx, tx, agent, task, checkedAt, &checkedAt)
+}
+
+func insertStall(ctx context.Context, tx *store.Tx, agent silentAgent, task *string, checkedAt time.Time, wokenAt *time.Time) error {
+	_, err := tx.Exec(ctx, `
+INSERT INTO agent_stalls (agent_id, turn, task_id, noticed_at, woken_at) VALUES ($1, $2, $3, $4, $5)`,
+		agent.ID, agent.Turn, task, checkedAt, wokenAt)
+	return err
+}
+
+// tellStall tells the lead of a stalled agent: a worker's lead through the notice of sprint 7, a
+// team lead's project lead through the Teams part, and the owner of a project lead's stall. A
+// project lead's stall is recorded for the owner and the agent's record changes; the contract has
+// no field for it on the bell yet.
+func (s *Service) tellStall(ctx context.Context, tx *store.Tx, machineID string, agent silentAgent, kind stallKind, silence time.Duration, checkedAt time.Time) error {
+	if _, err := tx.Exec(ctx, `
+UPDATE agent_stalls SET told_at = $3, told_owner = $4 WHERE agent_id = $1 AND turn = $2`,
+		agent.ID, agent.Turn, checkedAt, kind == stallOfProjectLead); err != nil {
+		return err
+	}
+	switch kind {
+	case stallOfWorker:
+		if _, err := tx.Exec(ctx, "UPDATE agents SET stalled_turn = $2 WHERE id = $1", agent.ID, agent.Turn); err != nil {
+			return err
+		}
+		return s.workerChanged(ctx, tx, agent.ID, WorkerChange{Kind: WorkerStalled, Turn: agent.Turn})
+	case stallOfTeamLead:
+		notice := s.stallHooks().Notice
+		if notice == nil {
+			return nil
+		}
+		return notice(ctx, tx, StallEvent{Kind: StallLeadSilent, MachineID: machineID, AgentID: agent.ID, LeadID: *agent.LeadID, Silence: silence})
+	default:
+		return recordLeadReference(tx, false, "agents", "", agent.ID)
+	}
+}
+
+// claimedTask returns the task that the worker holds as claimed, or nil.
+func claimedTask(ctx context.Context, tx *store.Tx, workerID string) (*string, error) {
+	var task string
+	err := tx.QueryRow(ctx, "SELECT id FROM tasks WHERE holder_agent_id = $1 AND state = 'claimed'", workerID).Scan(&task)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &task, nil
+}
+
+// stallStreak counts the stalls in a row of the agent before the turn, on the same task: each
+// earlier stall counts while it held the same task and no turn of the agent began between it and
+// the next stall. It counts at most limit stalls.
+func stallStreak(ctx context.Context, tx *store.Tx, agentID string, turn int64, task *string, limit int) (int, error) {
+	rows, err := tx.Query(ctx, `
+SELECT st.turn, st.task_id IS NOT DISTINCT FROM $3,
+    (SELECT count(*) FROM thread_items i WHERE i.agent_id = st.agent_id AND i.number = i.turn AND i.number > st.turn AND i.number < $2)
+FROM agent_stalls st WHERE st.agent_id = $1 AND st.turn < $2
+ORDER BY st.turn DESC LIMIT $4`, agentID, turn, task, limit)
+	if err != nil {
+		return 0, err
+	}
+	type earlierStall struct {
+		Turn     int64
+		SameTask bool
+		Turns    int64
+	}
+	earlier, err := pgx.CollectRows(rows, pgx.RowToStructByPos[earlierStall])
+	if err != nil {
+		return 0, err
+	}
+	// Turns counts the turns that began after each earlier stall and before the new one. The
+	// stalls are in a row while only stalled turns began in between.
+	streak := 0
+	for i, stall := range earlier {
+		if !stall.SameTask || stall.Turns != int64(i) {
+			break
+		}
+		streak++
+	}
+	return streak, nil
+}
+
+// replaceWorker stops a worker after its stalls in a row, returns its task to the queue, and tells
+// its lead.
+func (s *Service) replaceWorker(ctx context.Context, tx *store.Tx, machine machines.Machine, agent silentAgent, task *string, stalls int, checkedAt time.Time) error {
+	if _, err := tx.Exec(ctx, `
+INSERT INTO agent_stalls (agent_id, turn, task_id, noticed_at, told_at, replaced) VALUES ($1, $2, $3, $4, $4, true)`,
+		agent.ID, agent.Turn, task, checkedAt); err != nil {
+		return err
+	}
+	if err := s.watchStop(ctx, tx, machine, agent.ID); err != nil {
+		return err
+	}
+	hooks := s.stallHooks()
+	var requeued string
+	if hooks.Requeue != nil {
+		var err error
+		if requeued, err = hooks.Requeue(ctx, tx, agent.ID); err != nil {
+			return err
+		}
+	}
+	if hooks.Notice == nil {
+		return nil
+	}
+	return hooks.Notice(ctx, tx, StallEvent{Kind: StallReplaced, MachineID: machine.ID, AgentID: agent.ID,
+		LeadID: *agent.LeadID, TaskID: requeued, Stalls: stalls})
+}
+
+// watchStop stops an agent for the watch, as the owner's StopAgent and a lead's stop_worker do, so
+// that it ends stopped. An agent that has ended already is left alone.
+func (s *Service) watchStop(ctx context.Context, tx *store.Tx, machine machines.Machine, agentID string) error {
+	target := actionLead{agentID: agentID}
+	if err := tx.QueryRow(ctx, "SELECT start_id, state, active_turn FROM agents WHERE id = $1",
+		agentID).Scan(&target.startID, &target.state, &target.activeTurn); err != nil {
+		return err
+	}
+	if err := s.stopAgent(ctx, tx, machine, target); err != nil && !errors.Is(err, errActionEnded) {
+		return err
+	}
+	return nil
+}
+
+// watchAssignedWork tells the lead of each task of the machine that its holder got as an
+// assignment or a claim and has not started on within the assigned time: the holder stored no
+// output since. The lead hears of each assignment once.
+func (s *Service) watchAssignedWork(ctx context.Context, tx *store.Tx, machineID string, checkedAt time.Time, rules stallRules) error {
+	notice := s.stallHooks().Notice
+	if rules.assigned == 0 || notice == nil {
+		return nil
+	}
+	rows, err := tx.Query(ctx, `
+SELECT t.id, e.number, a.id, a.started_by_agent_id
+FROM tasks t
+JOIN agents a ON a.id = t.holder_agent_id
+JOIN LATERAL (
+    SELECT ev.number, ev.at FROM task_events ev WHERE ev.task_id = t.id AND ev.kind IN ($4, $5)
+    ORDER BY ev.number DESC LIMIT 1
+) e ON true
+WHERE a.machine_id = $1 AND t.state = 'claimed' AND a.started_by_agent_id IS NOT NULL
+    AND a.state IN ('starting', 'working', 'idle')
+    AND e.at <= $2::timestamptz - $3::bigint * interval '1 microsecond'
+    AND (a.last_output_at IS NULL OR a.last_output_at < e.at)
+    AND NOT EXISTS (SELECT FROM task_assignment_stalls s WHERE s.task_id = t.id AND s.event_number = e.number)
+ORDER BY t.id`, machineID, checkedAt, rules.assigned.Microseconds(),
+		int32(webv1.TaskEventKind_TASK_EVENT_KIND_CLAIMED), int32(webv1.TaskEventKind_TASK_EVENT_KIND_ASSIGNED))
+	if err != nil {
+		return err
+	}
+	type unstarted struct {
+		TaskID      string
+		EventNumber int32
+		HolderID    string
+		LeadID      string
+	}
+	tasks, err := pgx.CollectRows(rows, pgx.RowToStructByPos[unstarted])
+	if err != nil {
+		return err
+	}
+	for _, task := range tasks {
+		waiting, err := s.requestWaiting(ctx, tx, task.HolderID, checkedAt.Add(-rules.assigned))
+		if err != nil {
+			return err
+		}
+		if waiting {
+			continue
+		}
+		if _, err := tx.Exec(ctx, `
+INSERT INTO task_assignment_stalls (task_id, event_number, told_at) VALUES ($1, $2, $3)`,
+			task.TaskID, task.EventNumber, checkedAt); err != nil {
+			return err
+		}
+		if err := notice(ctx, tx, StallEvent{Kind: StallAssignedNotStarted, MachineID: machineID, AgentID: task.HolderID,
+			LeadID: task.LeadID, TaskID: task.TaskID, Silence: rules.assigned}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// watchUsageLimits tries again each idle agent of the machine whose latest turn a usage limit
+// ended, once the wait after that turn passed, with a turn of its own. After the last try, the
+// agent is stopped. The tries count from the agent's last turn that no usage limit ended.
+func (s *Service) watchUsageLimits(ctx context.Context, tx *store.Tx, machine machines.Machine, checkedAt time.Time, rules stallRules) error {
+	if rules.usageWait == 0 {
+		return nil
+	}
+	rows, err := tx.Query(ctx, `
+SELECT a.id, a.last_turn, coalesce(w.tries, 0), w.turn = a.last_turn
+FROM agents a LEFT JOIN agent_usage_waits w ON w.agent_id = a.id
+WHERE a.machine_id = $1 AND a.state = 'idle' AND `+usageLimitedTurn+`
+    AND (SELECT max(i.began_at) FROM thread_items i WHERE i.agent_id = a.id AND i.turn = a.last_turn
+        AND i.kind = 'note' AND i.note_kind = 3) <= $2::timestamptz - $3::bigint * interval '1 microsecond'
+ORDER BY a.id`, machine.ID, checkedAt, rules.usageWait.Microseconds())
+	if err != nil {
+		return err
+	}
+	type limited struct {
+		ID      string
+		Turn    int64
+		Tries   int
+		ActedOn *bool
+	}
+	agents, err := pgx.CollectRows(rows, pgx.RowToStructByPos[limited])
+	if err != nil {
+		return err
+	}
+	for _, agent := range agents {
+		if agent.ActedOn != nil && *agent.ActedOn {
+			continue
+		}
+		givenUp := agent.Tries >= rules.usageTries
+		if givenUp {
+			// The failure comes to the owner; the contract has no field for it on the bell yet, so
+			// the stop and the record of the given-up tries are what the owner sees.
+			if err := s.watchStop(ctx, tx, machine, agent.ID); err != nil {
+				return err
+			}
+		} else {
+			delivered, err := s.DeliverMessage(ctx, tx, machine.ID, agent.ID,
+				MessageOrigin{Kind: webv1.MessageOrigin_MESSAGE_ORIGIN_LGTM_STUDIO}, usageTryMessage)
+			if noticeWaits(err) {
+				continue
+			}
+			if err != nil {
+				return err
+			}
+			if delivered.Turn == delivered.Item {
+				if _, err := tx.Exec(ctx, `
+UPDATE thread_items SET delivery = 'began_turn' WHERE agent_id = $1 AND number = $2`, agent.ID, int64(delivered.Item)); err != nil {
+					return err
+				}
+			}
+			agent.Tries++
+		}
+		if _, err := tx.Exec(ctx, `
+INSERT INTO agent_usage_waits (agent_id, turn, tries, given_up, at) VALUES ($1, $2, $3, $4, $5)
+ON CONFLICT (agent_id) DO UPDATE SET turn = EXCLUDED.turn, tries = EXCLUDED.tries, given_up = EXCLUDED.given_up, at = EXCLUDED.at`,
+			agent.ID, agent.Turn, agent.Tries, givenUp, checkedAt); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// watchCrashes resumes each agent of the machine that failed because its harness process died, at
+// most the allowed restarts in one hour. A restart's start that fails before it starts ends the
+// restarts, and so does a refused resume.
+func (s *Service) watchCrashes(ctx context.Context, tx *store.Tx, machineID string, checkedAt time.Time, rules stallRules) error {
+	if rules.crashRestarts == 0 || s.commands == nil {
+		return nil
+	}
+	rows, err := tx.Query(ctx, `
+SELECT a.id, a.start_id, a.failure_before_start
+    AND EXISTS (SELECT FROM agent_crash_restarts c WHERE c.agent_id = a.id AND c.resumed_start_id = a.start_id),
+    (SELECT count(*) FROM agent_crash_restarts c WHERE c.agent_id = a.id AND c.resumed_start_id IS NOT NULL
+        AND c.at > $2::timestamptz - $3::bigint * interval '1 microsecond')
+FROM agents a
+WHERE a.machine_id = $1 AND `+crashedAgent("$2::timestamptz")+`
+ORDER BY a.role <> 'lead', a.id`, machineID, checkedAt, crashWindow.Microseconds())
+	if err != nil {
+		return err
+	}
+	type crashed struct {
+		ID, StartID   string
+		RestartFailed bool
+		Recent        int64
+	}
+	agents, err := pgx.CollectRows(rows, pgx.RowToStructByPos[crashed])
+	if err != nil {
+		return err
+	}
+	for _, agent := range agents {
+		var resumed *string
+		if !agent.RestartFailed && agent.Recent < int64(rules.crashRestarts) {
+			// A savepoint keeps a refusal that comes after a write from leaving any part of it.
+			if _, err := tx.Exec(ctx, "SAVEPOINT crash_restart"); err != nil {
+				return err
+			}
+			_, err := s.resumeLocked(ctx, tx, machineID, agent.ID, resumeRequest{crash: true})
+			switch {
+			case err == nil:
+				if _, err := tx.Exec(ctx, "RELEASE SAVEPOINT crash_restart"); err != nil {
+					return err
+				}
+				var start string
+				if err := tx.QueryRow(ctx, "SELECT start_id FROM agents WHERE id = $1", agent.ID).Scan(&start); err != nil {
+					return err
+				}
+				resumed = &start
+			case errors.Is(err, errResumeNotReady):
+				// The start gate is closed for the whole machine, so the restart waits for a later sweep.
+				_, err := tx.Exec(ctx, "ROLLBACK TO SAVEPOINT crash_restart")
+				return err
+			case automaticResumeRefused(err) || errors.Is(err, errActionNoAgent):
+				if _, err := tx.Exec(ctx, "ROLLBACK TO SAVEPOINT crash_restart"); err != nil {
+					return err
+				}
+			default:
+				return err
+			}
+		}
+		if _, err := tx.Exec(ctx, `
+INSERT INTO agent_crash_restarts (agent_id, failed_start_id, at, resumed_start_id) VALUES ($1, $2, $3, $4)`,
+			agent.ID, agent.StartID, checkedAt, resumed); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// watchIdleTeams closes each team of the machine whose lead and living workers have all been idle
+// for the idle time, and whose sprints have no queued or claimed task: its agents stop, workers
+// first, and its branch stays. The project lead hears of it. A team lead's start is closed once.
+func (s *Service) watchIdleTeams(ctx context.Context, tx *store.Tx, machine machines.Machine, checkedAt time.Time, rules stallRules) error {
+	if rules.teamIdle == 0 {
+		return nil
+	}
+	rows, err := tx.Query(ctx, `
+SELECT tm.id, l.start_id, l.started_by_agent_id
+FROM teams tm JOIN agents l ON l.id = tm.id
+WHERE l.machine_id = $1 AND NOT tm.deleted AND l.state = 'idle' AND l.started_by_agent_id IS NOT NULL
+    AND l.start_id IS NOT NULL
+    AND NOT EXISTS (SELECT FROM team_idle_closes c WHERE c.team_lead_id = tm.id AND c.start_id = l.start_id)
+    AND NOT EXISTS (SELECT FROM agents w WHERE w.started_by_agent_id = tm.id AND w.state NOT IN ('idle', 'stopped', 'failed'))
+    AND NOT EXISTS (SELECT FROM tasks t WHERE t.sprint_id = ANY (tm.sprint_ids) AND t.state IN ('queued', 'claimed'))
+    AND (SELECT max(GREATEST(m.started_at, m.last_output_at,
+            (SELECT max(i.began_at) FROM thread_items i WHERE i.agent_id = m.id)))
+        FROM agents m WHERE (m.id = tm.id OR m.started_by_agent_id = tm.id) AND m.state = 'idle')
+        <= $2::timestamptz - $3::bigint * interval '1 microsecond'
+ORDER BY tm.id`, machine.ID, checkedAt, rules.teamIdle.Microseconds())
+	if err != nil {
+		return err
+	}
+	type idleTeam struct {
+		LeadID, StartID, ProjectLeadID string
+	}
+	teams, err := pgx.CollectRows(rows, pgx.RowToStructByPos[idleTeam])
+	if err != nil {
+		return err
+	}
+	for _, team := range teams {
+		rows, err := tx.Query(ctx, "SELECT id FROM agents WHERE started_by_agent_id = $1 AND state = 'idle' ORDER BY id", team.LeadID)
+		if err != nil {
+			return err
+		}
+		workers, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		if err != nil {
+			return err
+		}
+		for _, agentID := range append(workers, team.LeadID) {
+			if err := s.watchStop(ctx, tx, machine, agentID); err != nil {
+				return err
+			}
+		}
+		if _, err := tx.Exec(ctx, `
+INSERT INTO team_idle_closes (team_lead_id, start_id, closed_at) VALUES ($1, $2, $3)`, team.LeadID, team.StartID, checkedAt); err != nil {
+			return err
+		}
+		if notice := s.stallHooks().Notice; notice != nil {
+			if err := notice(ctx, tx, StallEvent{Kind: StallTeamClosed, MachineID: machine.ID, AgentID: team.LeadID,
+				LeadID: team.ProjectLeadID, Silence: rules.teamIdle}); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// spanText writes a time of the stall watch in whole minutes, or in seconds when it is shorter
+// than a minute or not a whole number of minutes, as the notices of the Teams part do.
+func spanText(span time.Duration) string {
+	if span >= time.Minute && span%time.Minute == 0 {
+		if minutes := int64(span / time.Minute); minutes != 1 {
+			return strconv.FormatInt(minutes, 10) + " minutes"
+		}
+		return "1 minute"
+	}
+	if seconds := max(int64(span/time.Second), 1); seconds != 1 {
+		return strconv.FormatInt(seconds, 10) + " seconds"
+	}
+	return "1 second"
+}

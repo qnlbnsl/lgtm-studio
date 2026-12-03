@@ -96,11 +96,12 @@ func TestSuiteReadsItsDatabaseVariable(t *testing.T) {
 	if got := r.Begin(cmd, 1); got != outcomeDone {
 		t.Fatalf("Begin answered %v", got)
 	}
-	ended := rec.ended(t, job, 2*time.Minute)
+	part := runListed(t, r, rec, cmd, 1)
+	ended := rec.ended(t, part, 2*time.Minute)
 	if ended.GetFault() != faultNone {
 		t.Fatalf("the part ended %v: %s", ended.GetFault(), ended.GetOutput())
 	}
-	if result := rec.results(job)["db"]; result.GetOutcome() != outcomePassed {
+	if result := rec.results(part)["db"]; result.GetOutcome() != outcomePassed {
 		t.Errorf("the suite ended %v: %s", result.GetOutcome(), result.GetOutput())
 	}
 	out, _ := exec.Command("docker", "ps", "--all", "--quiet", "--filter", "label="+postgresLabel+"="+job).Output()

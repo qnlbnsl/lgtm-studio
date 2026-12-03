@@ -13,7 +13,7 @@ const exact = { exact: true };
 // The desk finds Claude Code on its search path, and runs the pinned Codex that its scan does not see.
 const desk = {
   id: 'desk', name: 'Desk machine', state: ClientState.ONLINE, agentLimit: 4, harnessesScanned: true,
-  harnesses: [{ harness: 'claude', version: '2.4.1' }, { harness: 'codex' }],
+  harnesses: [{ harness: 'claude', version: '2.4.1' }],
 };
 const laptop = {
   id: 'laptop', name: 'Laptop machine', state: ClientState.ONLINE, agentLimit: 4, harnessesScanned: true,
@@ -118,7 +118,7 @@ async function open(page: Page, rig: Rig, path: string) {
 codexTest('the Harnesses page shows Codex beside Claude Code with its version, sign-in and description', async ({ page, rig }) => {
   await open(page, rig, '/harnesses');
   const cards = page.locator('section.svc-harness');
-  await expect(cards.locator('h2')).toHaveText(['Claude Code', 'Codex']);
+  await expect(cards.locator('h2')).toHaveText(['Claude Code', 'Codex', 'Gemini CLI', 'Cursor']);
 
   const codex = page.getByRole('region', { name: 'Codex', ...exact });
   await expect(codex.getByText('Signed in on 1 machine', exact)).toBeVisible();

@@ -16,6 +16,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/folders"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/runner"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/sandbox"
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/terminal"
 )
 
 // version is set by an installer with -ldflags "-X main.version=<v>".
@@ -50,6 +51,9 @@ func runContext(ctx context.Context, args []string, stdin io.Reader, stdout, std
 		case runner.KeeperRole:
 			// The keeper of one agent, which the client starts and which outlives it.
 			return runner.KeeperMain()
+		case terminal.KeeperRole:
+			// The keeper of one of the owner's shells, which the client starts and which outlives it.
+			return terminal.KeeperMain()
 		case runner.EndAgentsRole:
 			// The removal of the client ends every agent of the machine first.
 			dir, err := config.StateDir(os.Getenv)

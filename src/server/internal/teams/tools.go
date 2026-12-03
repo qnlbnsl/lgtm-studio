@@ -14,6 +14,7 @@ import (
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/actions"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
@@ -122,9 +123,29 @@ func (p *Part) call(ctx context.Context, tx *store.Tx, machineID string, req *li
 
 func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *linkv1.CallToolRequest) (*linkv1.CallToolResponse, error) {
 	leadID := req.GetAgentId()
+	switch req.GetTool().(type) {
+	case *linkv1.CallToolRequest_RecordMocks, *linkv1.CallToolRequest_RecordDesign, *linkv1.CallToolRequest_ReplyOnMockup:
+		if record := p.parts().mockups; record != nil {
+			return record(ctx, tx, machineID, req)
+		}
+		return nil, connect.NewError(connect.CodeUnimplemented, errors.New("The mockups service is not installed."))
+	case *linkv1.CallToolRequest_RunAction:
+		actionRuns := p.parts().actions
+		if actionRuns == nil {
+			return nil, connect.NewError(connect.CodeUnimplemented, errors.New("The actions service is not installed."))
+		}
+		if _, err := agents.CheckToolAgent(ctx, tx, machineID, req.GetAgentId()); err != nil {
+			return nil, err
+		}
+		return actionRuns.RunActionTool(ctx, tx, req.GetAgentId(), req.GetRunAction())
+	}
 	// Every agent with tools asks the owner. Stage 2, part 9, sprint I.
 	if ask, ok := req.GetTool().(*linkv1.CallToolRequest_AskOwner); ok {
 		return p.askOwner(ctx, tx, machineID, leadID, ask.AskOwner)
+	}
+	// Every agent with tools asks for a copy of a personal file. Stage 2, part 9, sprint J.
+	if personal, ok := req.GetTool().(*linkv1.CallToolRequest_RequestPersonalFile); ok {
+		return p.requestPersonalFile(ctx, tx, machineID, leadID, personal.RequestPersonalFile)
 	}
 	if set, ok := boardToolSet(req); ok {
 		return p.runBoard(ctx, tx, machineID, leadID, set, req)
@@ -374,10 +395,30 @@ type withParts struct {
 	reviews      *reviews.Reviews
 	repositories Repositories
 	tests        *testruns.Part
+	actions      *actions.Part
+	mockups      mockupTool
 	// asks and grants are the Requests part's ask_owner and the Projects part's grants of a lead.
 	// Stage 2, part 9, sprint I.
 	asks   Asker
 	grants LeadGrantReader
+	// personalFiles is the Labels part's request_personal_file. Stage 2, part 9, sprint J.
+	personalFiles PersonalFiles
+}
+
+type mockupTool func(context.Context, *store.Tx, string, *linkv1.CallToolRequest) (*linkv1.CallToolResponse, error)
+
+// SetMockups installs the handler for record_mocks, record_design and reply_on_mockup.
+func (p *Part) SetMockups(record mockupTool) {
+	parts := p.parts()
+	parts.mockups = record
+	p.workers = parts
+}
+
+// SetActions installs the part that answers run_action before the server serves.
+func (p *Part) SetActions(actions *actions.Part) {
+	parts := p.parts()
+	parts.actions = actions
+	p.workers = parts
 }
 
 // SetTests installs the test runs of stage 2, part 11, which answer run_tests and read_test_run.
@@ -773,4 +814,34 @@ func cutText(text string, limit int) string {
 		end--
 	}
 	return text[:end]
+}
+
+// PersonalFiles answers request_personal_file in Link's write. The Labels part implements it.
+// Stage 2, part 9, sprint J.
+type PersonalFiles interface {
+	RequestPersonalFile(ctx context.Context, tx *store.Tx, machineID, agentID string, req *linkv1.RequestPersonalFileRequest) (*linkv1.RequestPersonalFileResult, error)
+}
+
+// SetPersonalFiles installs the Labels part, which answers request_personal_file. Call it once,
+// before the server serves. Without it, the tool answers `unimplemented`.
+func (p *Part) SetPersonalFiles(files PersonalFiles) {
+	parts := p.parts()
+	parts.personalFiles = files
+	p.workers = parts
+}
+
+// requestPersonalFile answers request_personal_file of any working agent with tools.
+func (p *Part) requestPersonalFile(ctx context.Context, tx *store.Tx, machineID, callerID string, req *linkv1.RequestPersonalFileRequest) (*linkv1.CallToolResponse, error) {
+	files := p.parts().personalFiles
+	if files == nil {
+		return nil, connect.NewError(connect.CodeUnimplemented, errors.New("The Labels part is not installed."))
+	}
+	if _, err := agents.CheckToolAgent(ctx, tx, machineID, callerID); err != nil {
+		return nil, err
+	}
+	result, err := files.RequestPersonalFile(ctx, tx, machineID, callerID, req)
+	if err != nil {
+		return nil, err
+	}
+	return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_RequestPersonalFile{RequestPersonalFile: result}}, nil
 }

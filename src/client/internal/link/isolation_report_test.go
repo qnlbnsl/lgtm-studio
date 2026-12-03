@@ -1,0 +1,106 @@
+package link
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"runtime"
+	"testing"
+
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/config"
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/harness"
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/runner"
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+)
+
+func TestScanReportsRestoredIsolationBeforeHarnesses(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("the test uses a stand-in for bubblewrap")
+	}
+	home := t.TempDir()
+	program := filepath.Join(home, "bwrap")
+	if err := os.WriteFile(program, []byte("#!/bin/sh\nexit 1\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	isolation := runner.NewIsolation(t.Context(), runner.IsolationOptions{
+		StateFolder: filepath.Join(home, "state"), Home: home, Bubblewrap: program,
+		Pasta: filepath.Join(home, "missing-pasta"),
+	})
+	probes := fixtureReportProbes()
+	scan := probes.scan
+	const works = linkv1.IsolationState_ISOLATION_STATE_WORKS
+	probes.scan = func(ctx context.Context, opts harness.ScanOptions) []harness.Found {
+		if got := isolation.Facts().GetState(); got != works {
+			t.Errorf("sandbox state when scanning harnesses = %s, want Works", got)
+		}
+		return scan(ctx, opts)
+	}
+	var reports []*linkv1.Event
+	r := newReporter(config.Settings{}, "v", harness.ScanOptions{},
+		func(payload []byte) (uint64, error) {
+			event, err := decodeReport(payload)
+			if err != nil {
+				return 0, err
+			}
+			reports = append(reports, event)
+			return uint64(len(reports)), nil
+		}, nil, probes)
+	r.useIsolation(isolation)
+	if err := r.captureFacts(); err != nil {
+		t.Fatal(err)
+	}
+	if len(reports) != 1 {
+		t.Fatalf("initial report count = %d, want 1", len(reports))
+	}
+	if got := reports[0].GetFacts().GetIsolation().GetState(); got != linkv1.IsolationState_ISOLATION_STATE_REFUSED {
+		t.Fatalf("initial sandbox state = %s, want Refused", got)
+	}
+
+	// The replacement supplies the version and the result of the probe subprocess.
+	const restoredProgram = `#!/bin/sh
+if [ "$1" = --version ]; then
+  echo 'bubblewrap 0.11.0'
+else
+  echo 'sandbox-probe ok'
+fi
+`
+	if err := os.WriteFile(program, []byte(restoredProgram), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if committed, err := r.scanHarnesses(t.Context(), true); err != nil || !committed {
+		t.Fatalf("requested scan committed = %t, error = %v", committed, err)
+	}
+	if len(reports) != 3 {
+		t.Fatalf("report count after the restore = %d, want 3", len(reports))
+	}
+	restored, inventory := reports[1], reports[2]
+	if got := restored.GetFacts().GetIsolation().GetState(); got != works {
+		t.Errorf("first report after the restore is %T with isolation %s, want Facts with Works", restored.GetReport(), got)
+	}
+	if inventory.GetHarnessesFound() == nil {
+		t.Errorf("second report after the restore is %T, want HarnessesFound", inventory.GetReport())
+	}
+}
+
+func TestIsolationRefusalCanBeEncodedAndReplayed(t *testing.T) {
+	const reason = linkv1.AgentReportReason_AGENT_REPORT_REASON_ISOLATION_UNAVAILABLE
+	event := &linkv1.Event{
+		HappenedAt: timestamppb.New(tNow),
+		Report: &linkv1.Event_AgentStartFailed{AgentStartFailed: &linkv1.AgentStartFailed{
+			AgentId: sprint5ID(1), StartId: sprint5ID(2), RunId: sprint5ID(3), Reason: reason,
+		}},
+	}
+	payload, err := (*OutgoingFilter)(nil).encodeFilteredReport(event)
+	if err != nil {
+		t.Fatalf("encoding the isolation start refusal for the outbox: %v", err)
+	}
+	replayed, err := decodeNumberedReport(1, payload)
+	if err != nil {
+		t.Fatalf("decoding the isolation start refusal for replay: %v", err)
+	}
+	if got := replayed.GetAgentStartFailed().GetReason(); got != reason {
+		t.Errorf("replayed start failure reason = %s, want %s", got, reason)
+	}
+}

@@ -1,0 +1,11 @@
+name: greet
+description: Stands in for a published action.
+inputs:
+  who:
+    description: Whom to greet.
+    default: world
+runs:
+  using: composite
+  steps:
+    - run: echo "greeting ${{ inputs.who }}"
+      shell: bash

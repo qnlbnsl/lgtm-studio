@@ -1,6 +1,7 @@
 message lgtm.link.v1.LookAtFolder
   1 operation_id string
   2 path string
+  3 save_checkout bool
 message lgtm.link.v1.FolderSeen
   1 operation_id string
   2 command_id string

@@ -270,7 +270,9 @@ func (b *Board) ownerMoveProject(ctx context.Context, tx *store.Tx, projectID, t
 func loadStage(ctx context.Context, q querier, projectID string) (*webv1.ProjectStage, bool, error) {
 	stage := &webv1.ProjectStage{Id: projectID}
 	var entered time.Time
-	err := q.QueryRow(ctx, "SELECT phase_id, phase_entered_at FROM project_stages WHERE project_id = $1", projectID).
+	err := q.QueryRow(ctx, `
+SELECT s.phase_id, s.phase_entered_at FROM project_stages s
+JOIN projects p ON p.id = s.project_id AND NOT p.deleted WHERE s.project_id = $1`, projectID).
 		Scan(&stage.PhaseId, &entered)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, false, nil
@@ -306,7 +308,9 @@ SELECT phase_id, text, url, at, by_owner, gate_overridden FROM project_outputs W
 
 // listStages reads the stage of one project, or of every project when the identifier is empty.
 func listStages(ctx context.Context, q querier, projectID string) ([]*webv1.ProjectStage, error) {
-	rows, err := q.Query(ctx, "SELECT project_id FROM project_stages WHERE $1 = '' OR project_id = $1 ORDER BY project_id", projectID)
+	rows, err := q.Query(ctx, `
+SELECT s.project_id FROM project_stages s JOIN projects p ON p.id = s.project_id AND NOT p.deleted
+WHERE $1 = '' OR s.project_id = $1 ORDER BY s.project_id`, projectID)
 	if err != nil {
 		return nil, err
 	}

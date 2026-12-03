@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"slices"
@@ -14,6 +15,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/labels"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"google.golang.org/protobuf/reflect/protoreflect"
 )
@@ -288,6 +290,10 @@ func toolResult(response *linkv1.CallToolResponse) map[string]any {
 		value = map[string]any{"archived": true}
 	case *linkv1.CallToolResponse_RemovePlanGoal:
 		value = map[string]any{"removed": true}
+	case *linkv1.CallToolResponse_ProposeModels:
+		value = map[string]any{"proposed": true}
+	case *linkv1.CallToolResponse_RunAction:
+		value = map[string]any{"run_id": result.RunAction.GetRunId()}
 	case *linkv1.CallToolResponse_ListWorkers:
 		workers := make([]map[string]any, 0, len(result.ListWorkers.GetWorkers()))
 		for _, worker := range result.ListWorkers.GetWorkers() {
@@ -305,7 +311,7 @@ func toolResult(response *linkv1.CallToolResponse) map[string]any {
 		message := response.ProtoReflect()
 		field := message.WhichOneof(message.Descriptor().Oneofs().ByName("result"))
 		if field == nil || !(boardTools[string(field.Name())] || projectTools[string(field.Name())] ||
-			testTools[string(field.Name())] || askTools[string(field.Name())]) || field.Message() == nil {
+			testTools[string(field.Name())] || askTools[string(field.Name())] || mockupTools[string(field.Name())]) || field.Message() == nil {
 			return toolError("LGTM Studio's server returned no result.")
 		}
 		value = toolValue(message.Get(field).Message())
@@ -350,10 +356,20 @@ func toolRequest(name string, raw json.RawMessage) (*linkv1.CallToolRequest, str
 	if len(bytes.TrimSpace(raw)) == 0 || string(bytes.TrimSpace(raw)) == "null" {
 		raw = json.RawMessage("{}")
 	}
-	if boardTools[name] {
+	if name == "run_action" {
+		request, refusal := boardToolRequest(name, raw)
+		if refusal != "" {
+			return nil, refusal
+		}
+		if action := request.GetRunAction(); action.GetPath() == "" || action.GetCommit() == "" {
+			return nil, "The action path and commit are required."
+		}
+		return request, ""
+	}
+	if boardTools[name] || mockupTools[name] {
 		return boardToolRequest(name, raw)
 	}
-	if projectTools[name] || testTools[name] || askTools[name] {
+	if projectTools[name] || testTools[name] || askTools[name] || name == proposeModelsTool {
 		request, refusal := boardToolRequest(name, raw)
 		if refusal == "" {
 			clearEmptyOptionalText(request.ProtoReflect())
@@ -517,6 +533,16 @@ func toolDefinitions() []map[string]any {
 		name   string
 		schema map[string]any
 	}{
+		{proposeModelsTool, object("Propose a model assignment for a role and complexity in your project. "+
+			"The current assignment stays active until the owner approves the proposal.", map[string]any{
+			"role": map[string]any{"type": "string", "enum": []string{"builder", "test_writer", "reviewer", "lead"},
+				"description": "The role that would use the model assignment."},
+			"complexity": map[string]any{"type": "string", "enum": []string{"low", "medium", "high"},
+				"description": "The task complexity that would use the model assignment."},
+			"harness":   str("The harness slug."),
+			"model_id":  map[string]any{"type": "string", "maxLength": 128, "description": "The model identifier."},
+			"effort_id": map[string]any{"type": "string", "maxLength": 128, "description": "The effort identifier. Omit it for the model's default."},
+		}, "role", "complexity", "harness", "model_id")},
 		{"start_worker", object("Start a worker on your machine, in a worktree of your repository on a branch of its own, "+
 			"or in your checkout beside you. Returns its identifier, its name, the branch of its worktree, and the harness, "+
 			"model and effort it starts with; an empty model_id or effort_id is the harness's default. same_vendor is true "+
@@ -558,7 +584,15 @@ func toolDefinitions() []map[string]any {
 	// set lists its tools in one order.
 	definitions := append(boardToolDefinitions(str, object), testToolDefinitions(str, object)...)
 	definitions = append(definitions, askToolDefinitions(str, object)...)
-	for _, tool := range append(definitions, projectToolDefinitions(str, object)...) {
+	definitions = append(definitions, projectToolDefinitions(str, object)...)
+	definitions = append(definitions, mockupToolDefinitions(str, object)...)
+	definitions = append(definitions, toolSchema{"run_action", object(
+		"Queue a GitHub Actions workflow on a commit of your checkout. The call returns the run identifier. You will receive a notice when the run ends.",
+		map[string]any{
+			"path":   str("The repository-relative path of the .yml or .yaml file in .github/workflows/."),
+			"commit": str("The full Git commit identifier in lowercase hexadecimal."),
+		}, "path", "commit")})
+	for _, tool := range definitions {
 		tools = append(tools, struct {
 			name   string
 			schema map[string]any
@@ -636,31 +670,35 @@ func (p *acpPermission) readToolMark(d *acpDecoder) error {
 // server. Claude Code marks the tool in the request. On Codex the request names a call of the
 // turn, which codexCalls remembers with its server and tool. Every other request is refused.
 func (s *acpSession) allowsTool(pending *acpPending, request acpPermission) bool {
-	if s.setup.Tools == nil || request.allow == "" {
+	profile := harnessProfileOf(s.harness)
+	if profile == nil || s.setup.Tools == nil || request.allow == "" {
 		return false
 	}
-	if s.harness != codexHarness {
+	if profile.toolsMarkedByServer {
 		return request.server == toolsServerName
 	}
 	return pending != nil && pending.output != nil && pending.output.sink.calls.approves(request)
 }
 
+const proposeModelsTool = "propose_models"
+
 // The tools of each set (items s1-loop-A-C1, s1-repo-C3, s1-loop-B-C1 and s1-loop-C-C1). A lead has
 // its workers' tools and every tool of the board except claim_task and finish_task, with
 // write_end_result and move_project of sprint B, and the review rounds of sprint C. A team lead lists the same tools, and the server refuses it the tools
-// of a project lead. A worker has the tools of its tasks and the posts. The agent of a repository
-// has the set of a lead and the ten tools of projects and of the plan. Every set has ask_owner
-// (stage 2, part 9, sprint I).
+// of a project lead, including propose_models (stage 2, part 10). A worker has the tools of its
+// tasks and the posts. The repository agent shares the lead's general tools and has its own
+// project and plan tools. Every set has ask_owner and run_action (stage 2, part 9).
 var (
-	leadToolNames = []string{"start_worker", "message_worker", "read_worker", "stop_worker", "list_workers",
+	leadAndRepositoryToolNames = []string{"start_worker", "message_worker", "read_worker", "stop_worker", "list_workers",
 		"plan_sprint", "update_sprint", "move_sprint", "add_tasks", "update_task", "assign_task",
 		"list_tasks", "read_task", "post", "read_posts", "write_end_result", "move_project",
-		"start_review_round", "close_review_round", "run_tests", "read_test_run", "ask_owner"}
+		"start_review_round", "close_review_round", "run_tests", "read_test_run", "ask_owner", "request_personal_file", "record_mocks", "reply_on_mockup", "run_action"}
 	workerToolNames = []string{"list_tasks", "read_task", "claim_task", "finish_task", "post", "read_posts",
-		"run_tests", "read_test_run", "ask_owner"}
-	repositoryToolNames = append(slices.Clone(leadToolNames), "start_project", "list_projects", "read_project",
+		"run_tests", "read_test_run", "ask_owner", "request_personal_file", "record_mocks", "reply_on_mockup", "run_action"}
+	leadToolNames       = append([]string{proposeModelsTool}, leadAndRepositoryToolNames...)
+	repositoryToolNames = append(slices.Clone(leadAndRepositoryToolNames), "start_project", "list_projects", "read_project",
 		"message_project", "stop_project", "merge_project", "archive_project", "list_plan", "set_plan_goal",
-		"remove_plan_goal")
+		"remove_plan_goal", "record_design")
 )
 
 // boardTools are the twelve tools of the board of sprint A, the two tools of sprint B and the two
@@ -712,9 +750,11 @@ func testToolDefinitions(str func(string) map[string]any,
 }
 
 // askTools holds ask_owner, the tool by which an agent asks the owner a question or a decision
-// (stage 2, part 9, sprint I, item s2-rest-I-C). Its request and result are written field by
-// field like those of the board, and an empty optional text is absent.
-var askTools = map[string]bool{"ask_owner": true}
+// (stage 2, part 9, sprint I, item s2-rest-I-C), and request_personal_file, by which an agent asks
+// for a copy of a file that the owner labelled "Personal" (sprint J, item s2-rest-J-C). Their
+// requests and results are written field by field like those of the board, and an empty optional
+// text is absent.
+var askTools = map[string]bool{"ask_owner": true, "request_personal_file": true}
 
 // askToolDefinitions returns the schema of ask_owner. str and object are the helpers of
 // toolDefinitions. The names of the arguments are the names of the contract's fields, because
@@ -751,7 +791,135 @@ func askToolDefinitions(str func(string) map[string]any,
 				"whose project asks before it: the grant that the question asks for, plan to create sprints and teams, " +
 				"or start_work to start workers. Absent for another question."},
 		}, "question")},
+		{"request_personal_file", object("Ask the owner for a copy of a file of your repository that the owner "+
+			"labelled Personal, which reads as missing in your folder. The owner allows or denies the request. When "+
+			"allowed, the call returns copy_path, a copy of the file that you may read. A denial is an error.", map[string]any{
+			"path": text(4096, "The file's path relative to the repository's root, with / between folders."),
+		}, "path")},
 	}
+}
+
+// mockupTools holds the recording tools of sprint H and the reply under the owner's comment. Their
+// argument and result fields use the names from the contract.
+var mockupTools = map[string]bool{"record_mocks": true, "reply_on_mockup": true, "record_design": true}
+
+func mockupToolDefinitions(str func(string) map[string]any,
+	object func(string, map[string]any, ...string) map[string]any) []toolSchema {
+	words := func(description string, values ...string) map[string]any {
+		return map[string]any{"type": "string", "enum": values, "description": description}
+	}
+	list := func(limit int, items map[string]any, description string) map[string]any {
+		return map[string]any{"type": "array", "items": items, "maxItems": limit, "description": description}
+	}
+	record := func(properties map[string]any, required ...string) map[string]any {
+		return map[string]any{"type": "object", "properties": properties, "required": required, "additionalProperties": false}
+	}
+	commit := map[string]any{"type": "string", "pattern": "^[0-9a-f]{40}([0-9a-f]{24})?$",
+		"description": "The full Git commit that holds the files."}
+	state := record(map[string]any{
+		"name": str("The name of the state."),
+		"path": str("The path of the state's page in the commit."),
+	}, "name", "path")
+	screen := record(map[string]any{
+		"id": map[string]any{"type": "string", "pattern": "^[a-z0-9-]{1,64}$",
+			"description": "The screen identifier. Keep it across revisions."},
+		"name":   str("The name of the screen."),
+		"kind":   words("The screen size.", "phone", "desktop"),
+		"path":   str("The path of the screen's HTML page in the commit."),
+		"note":   str("A note about the screen."),
+		"states": list(16, state, "The states of the screen."),
+	}, "id", "name", "kind", "path")
+	component := record(map[string]any{
+		"id":          str("The component identifier."),
+		"name":        str("The name of the component."),
+		"real":        map[string]any{"type": "boolean", "description": "True for a real component. False for a draft."},
+		"demo_path":   str("The path of its example page in the commit."),
+		"source_path": str("The path of its source in the commit."),
+		"note":        str("A note about the component."),
+		"screen_ids": map[string]any{"type": "array", "items": str("A screen identifier of this request."),
+			"description": "The screens that show the component."},
+	}, "id", "name")
+	field := record(map[string]any{
+		"entity": str("The entity that holds the field."),
+		"name":   str("The name of the field."),
+		"sample": str("A sample value of the field."),
+		"match":  words("How the field compares with the schema.", "matches", "differs", "new", "unchecked"),
+		"note":   str("A note about the field."),
+		"screen_ids": map[string]any{"type": "array", "items": str("A screen identifier."),
+			"description": "The screens that use the field."},
+	}, "entity", "name", "match")
+	flow := record(map[string]any{
+		"screen": str("The screen in the flow."),
+		"state":  str("The state of the screen."),
+		"path":   str("The path of the state's page in the commit."),
+	}, "screen", "state", "path")
+	designComponent := record(map[string]any{
+		"name":  str("The name of the component."),
+		"group": str("The group of the component."),
+		"rows": map[string]any{"type": "array", "items": str("A variant name."),
+			"description": "The rows of the variant table."},
+		"columns": map[string]any{"type": "array", "items": str("A variant name."),
+			"description": "The columns of the variant table."},
+		"property":  str("The property that the variant table varies."),
+		"demo_path": str("The path of its example page in the commit."),
+	}, "name")
+	designValue := record(map[string]any{
+		"group":         words("The group of the value.", "palette", "type", "space", "shape", "motion", "icons"),
+		"name":          str("The name of the value."),
+		"design_value":  str("The value in the design."),
+		"website_value": str("The value on the website."),
+	}, "group", "name")
+	return []toolSchema{
+		{"record_mocks", object("Record mockups from a commit. The call returns the revision and the screens whose pages changed. "+
+			"The request may hold at most 60 KiB.", map[string]any{
+			"commit":     commit,
+			"screens":    list(64, screen, "The screens of the mockups."),
+			"components": list(128, component, "The components of the mockups."),
+			"fields":     list(256, field, "The data fields that the screens use."),
+			"note":       map[string]any{"type": "string", "maxLength": 4096, "description": "A note for the owner."},
+			"design_file": str("The path of the mockups' OpenPencil file in the commit, when they have one. " +
+				"The owner's saves of it in the editor reach your checkout."),
+		}, "commit", "screens")},
+		{"reply_on_mockup", object("Answer under the owner's comment on a screen or on the whole design. "+
+			"The reply shows under the comment. The call returns the reply's comment_id.", map[string]any{
+			"comment_id": str("The identifier of the owner's comment, from the owner's feedback."),
+			"text":       map[string]any{"type": "string", "minLength": 1, "maxLength": 4096, "description": "The reply."},
+			"rev": map[string]any{"type": "integer", "minimum": 1,
+				"description": "The revision of the comment's screen that made the change. Not for a comment on the whole design."},
+		}, "comment_id", "text")},
+		{"record_design", object("Record the repository's OpenPencil file from a commit. The call returns the revision.", map[string]any{
+			"commit":     commit,
+			"file":       str("The path of the OpenPencil file in the commit."),
+			"flows":      list(64, flow, "The screens and states of the design flows."),
+			"components": list(128, designComponent, "The components and variants of the design."),
+			"values":     list(512, designValue, "The design values beside the website's values."),
+		}, "commit", "file")},
+	}
+}
+
+// errPersonalCopy says that the owner allowed a personal file and the client could not copy it.
+var errPersonalCopy = errors.New("The owner allowed the file, but the machine could not copy it.")
+
+// personalFileCopy finishes request_personal_file after the server's answer (stage 2, part 9,
+// sprint J). The server returns the result only when the owner chose "Allow once"; the client then
+// copies the file from the agent's folder, outside the sandbox, into the agent's folder of attached
+// files, which the sandbox shows read-only, and returns the copy's path. A refusal reaches the agent
+// as it is.
+func (r *Runner) personalFileCopy(folder, agent, callID, path string, response *linkv1.CallToolResponse) (*linkv1.CallToolResponse, error) {
+	allowed := response.GetRequestPersonalFile()
+	if allowed == nil {
+		return response, nil
+	}
+	dir := r.agentAttachments(agent)
+	if folder == "" || dir == "" {
+		return nil, errPersonalCopy
+	}
+	copyPath, err := labels.CopyPersonal(dir, folder, path, callID)
+	if err != nil {
+		return nil, errPersonalCopy
+	}
+	allowed.CopyPath = copyPath
+	return response, nil
 }
 
 // toolsOfSet returns the definitions of the tools of one set, in the order of toolDefinitions. A

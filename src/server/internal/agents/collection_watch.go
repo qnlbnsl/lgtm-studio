@@ -15,6 +15,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/api"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/auth"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/publicerr"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/transport"
@@ -69,9 +70,12 @@ SELECT a.id, a.project_id, a.machine_id, a.name, a.harness, a.model_id, a.effort
        -- An agent without the record of its project has no team.
        CASE WHEN pk.id IS NULL THEN NULL WHEN a.role IN ('lead', 'team_lead') THEN a.id ELSE a.started_by_agent_id END,
        a.requested_model_id, a.requested_effort_id, a.context_used_tokens, a.context_window_tokens,
-       a.context_observed_at
-FROM agents AS a
-LEFT JOIN projects AS pk ON pk.id = a.project_id AND pk.machine_id = a.machine_id`
+       a.context_observed_at, a.sign_in_id, m.isolation
+FROM (SELECT a.* FROM agents a WHERE NOT EXISTS (
+    SELECT FROM projects p WHERE p.id = a.project_id AND p.deleted
+)) AS a
+LEFT JOIN projects AS pk ON pk.id = a.project_id AND pk.machine_id = a.machine_id
+LEFT JOIN machines AS m ON m.id = a.machine_id`
 
 const choiceCollectionSelect = `SELECT id, machine_id, harness, result FROM harness_choices WHERE present`
 
@@ -141,6 +145,7 @@ func scanAgentCollectionRecord(row pgx.Row) (*webv1.Agent, error) {
 	var started, lastOutput, lost *time.Time
 	var opensNewSession, folderFree, repositoryProject, archived bool
 	var choice []byte
+	var machine machines.Machine
 	var contextUsed, contextWindow *int64
 	var contextAt *time.Time
 	err := row.Scan(&agent.Id, &agent.ProjectId, &agent.ClientId, &agent.Name, &agent.Harness, &agent.ModelId,
@@ -149,7 +154,7 @@ func scanAgentCollectionRecord(row pgx.Row) (*webv1.Agent, error) {
 		&opensNewSession, &choice, &folderFree,
 		&role, &agent.StartedByAgentId, &agent.Task, &agent.Branch, &agent.WorktreePath, &lost,
 		&repositoryProject, &archived, &agent.RequestedLevel, &agent.TeamId,
-		&agent.RequestedModelId, &agent.RequestedEffortId, &contextUsed, &contextWindow, &contextAt)
+		&agent.RequestedModelId, &agent.RequestedEffortId, &contextUsed, &contextWindow, &contextAt, &agent.SignInId, &machine.Isolation)
 	if err != nil {
 		return nil, err
 	}
@@ -165,7 +170,8 @@ func scanAgentCollectionRecord(row pgx.Row) (*webv1.Agent, error) {
 		// The same conditions as ResumeAgent, apart from the machine's connection. While a connection
 		// exists, its start gate counts: the client's inventory has arrived and no unknown start waits.
 		agent.ResumeOpensNewSession = opensNewSession
-		agent.CanResume = !agent.HoldsFolder && folderFree && choiceSignedIn(choice) && !archived
+		agent.CanResume = !agent.HoldsFolder && folderFree && !archived &&
+			(reportedIsolationUnavailable(machine) || choiceSignedIn(choice))
 	}
 	agent.State = webv1.AgentState(webv1.AgentState_value["AGENT_STATE_"+strings.ToUpper(state)])
 	if failure != nil {
@@ -200,7 +206,8 @@ func choiceSignedIn(result []byte) bool {
 // because a new description can change whether each can be resumed.
 func recordResumableLeads(ctx context.Context, tx *store.Tx, machineID, harness string) error {
 	return recordFinalLeads(ctx, tx, `
-SELECT id FROM agents WHERE machine_id = $1 AND harness = $2 AND state IN ('stopped', 'failed') ORDER BY id`,
+SELECT a.id FROM agents a WHERE a.machine_id = $1 AND a.harness = $2 AND a.state IN ('stopped', 'failed')
+AND NOT EXISTS (SELECT FROM projects p WHERE p.id = a.project_id AND p.deleted) ORDER BY a.id`,
 		machineID, harness)
 }
 
@@ -209,7 +216,8 @@ SELECT id FROM agents WHERE machine_id = $1 AND harness = $2 AND state IN ('stop
 // and a start that the server did not know keeps it closed until its cleanup.
 func recordMachineFinalLeads(ctx context.Context, tx *store.Tx, machineID string) error {
 	return recordFinalLeads(ctx, tx, `
-SELECT id FROM agents WHERE machine_id = $1 AND state IN ('stopped', 'failed') ORDER BY id`, machineID)
+SELECT a.id FROM agents a WHERE a.machine_id = $1 AND a.state IN ('stopped', 'failed')
+AND NOT EXISTS (SELECT FROM projects p WHERE p.id = a.project_id AND p.deleted) ORDER BY a.id`, machineID)
 }
 
 // recordFolderNeighbours saves every other final lead whose project uses a folder,
@@ -217,7 +225,7 @@ SELECT id FROM agents WHERE machine_id = $1 AND state IN ('stopped', 'failed') O
 func recordFolderNeighbours(ctx context.Context, tx *store.Tx, folderID, agentID string) error {
 	return recordFinalLeads(ctx, tx, `
 SELECT a.id FROM agents AS a JOIN projects AS p ON p.id = a.project_id AND p.machine_id = a.machine_id
-WHERE p.folder_id = $1 AND a.id <> $2 AND a.state IN ('stopped', 'failed') ORDER BY a.id`,
+WHERE p.folder_id = $1 AND NOT p.deleted AND a.id <> $2 AND a.state IN ('stopped', 'failed') ORDER BY a.id`,
 		folderID, agentID)
 }
 

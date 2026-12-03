@@ -1,0 +1,371 @@
+// Previews and the architecture map on a server (item s2-rest-G-W of docs/specs/2026-12-02-rest-of-the-website-design.md).
+//
+// The website is the real build. A fixture server answers the watches that a project and a repository need, and
+// PreviewService and MapService from records in memory. A second loopback server stands in for a display port: it
+// serves a frame's page when the request carries the frame's key, sets a cookie, and serves the page's script only
+// with that cookie. The paired checks G1 to G4 run the real server and client; these checks cover the website's half.
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { timestampFromMs } from '@bufbuild/protobuf/wkt';
+import { Code, ConnectError, type ConnectRouter, type HandlerContext } from '@connectrpc/connect';
+import { AgentRole, AgentService, AgentState } from '@lgtm/api/agents';
+import { ClientService, ClientState } from '@lgtm/api/clients';
+import { MapService, MapState } from '@lgtm/api/map';
+import { PreviewService, PreviewState, type Preview } from '@lgtm/api/preview';
+import { ProjectService } from '@lgtm/api/projects';
+import { SessionService } from '@lgtm/api/session';
+import { WorkService } from '@lgtm/api/work';
+import { expect, type Page } from '@playwright/test';
+import { controlledAgentWatch, serveAgentServer } from './support/agent-server';
+import { serveWebsite, test } from './support/repository-server';
+
+const exact = { exact: true };
+const machine = { id: 'pm-machine', name: 'Preview machine', state: ClientState.ONLINE, agentLimit: 4 };
+const other = { id: 'pm-other', name: 'Second machine', state: ClientState.ONLINE, agentLimit: 4 };
+const folder = { id: 'pm-folder', clientId: machine.id, resolvedPath: '/fixture/pm' };
+const repository = { id: 'pm-repo', name: 'Preview repository', mainBranch: 'main', folders: [folder] };
+const project = { id: 'pm-project', name: 'Preview project', leadAgentId: 'pm-lead', repositoryId: repository.id, folderId: folder.id, clientId: machine.id };
+const lead = { id: project.leadAgentId, name: 'Project lead', projectId: project.id, clientId: machine.id, role: AgentRole.PROJECT_LEAD, harness: 'claude', state: AgentState.IDLE, threadRevision: 1n };
+const root = `/p/${project.id}`;
+
+const untilAborted = (signal: AbortSignal) => new Promise<void>((done) => {
+  if (signal.aborted) done();
+  else signal.addEventListener('abort', () => done(), { once: true });
+});
+
+interface Call { method: string; key: string | null; body: Record<string, unknown> }
+interface MapRecord { state: MapState; building: boolean; modifiedAt: number; generatedAt: number }
+
+// The stand-in of a display port. The key passes once and sets a cookie; the script needs the cookie.
+async function displayPort() {
+  const keys = new Set<string>();
+  const seen: { path: string; cookie: string }[] = [];
+  const server = createServer((request: IncomingMessage, response: ServerResponse) => {
+    const url = new URL(request.url ?? '/', 'http://127.0.0.1');
+    const cookie = request.headers.cookie ?? '';
+    seen.push({ path: url.pathname, cookie });
+    const key = url.searchParams.get('lgtm_frame');
+    const passed = key && keys.has(key) ? key : /lgtm_pass=(\w+)/.exec(cookie)?.[1];
+    if (!passed || !keys.has(passed)) { response.writeHead(404).end(); return; }
+    if (key) response.setHeader('Set-Cookie', `lgtm_pass=${key}; Path=/; HttpOnly; SameSite=Lax`);
+    if (url.pathname === '/app.js') {
+      response.writeHead(200, { 'Content-Type': 'text/javascript' }).end("document.getElementById('said').textContent = 'The script ran.';");
+    } else if (url.pathname === '/map') {
+      response.writeHead(200, { 'Content-Type': 'text/html' }).end('<!doctype html><title>Map</title><h1>Codebase map page</h1>');
+    } else {
+      response.writeHead(200, { 'Content-Type': 'text/html' }).end('<!doctype html><title>Product</title><h1>Product page</h1><p id="said"></p><script src="/app.js"></script>');
+    }
+  });
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+  const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  return {
+    origin, keys, seen,
+    stop: () => new Promise<void>((done) => { server.closeAllConnections(); server.close(() => done()); }),
+  };
+}
+
+type Display = Awaited<ReturnType<typeof displayPort>>;
+
+function fixture(display: Display) {
+  const calls: Call[] = [];
+  const state = { offered: true, frames: 0 };
+  const previews = new Map<string, Preview[]>();
+  const maps = new Map<string, MapRecord>();
+  const listeners = new Set<() => void>();
+  const changed = () => { for (const l of listeners) l(); };
+  const placeOf = (r: { projectId: string; repositoryId: string }) => r.repositoryId ? 'r:' + r.repositoryId : 'p:' + r.projectId;
+  const preview = (place: string, p: Partial<Preview> & { id: string; name: string }) => ({
+    projectId: place.startsWith('p:') ? place.slice(2) : '', repositoryId: place.startsWith('r:') ? place.slice(2) : '',
+    command: 'pnpm dev', port: 5173, clientId: machine.id, clientName: machine.name, branch: place.startsWith('r:') ? 'main' : 'lgtm/preview-project',
+    state: PreviewState.STOPPED, error: '', ...p,
+  }) as Preview;
+  previews.set('p:' + project.id, [
+    preview('p:' + project.id, { id: 'pv-web', name: 'Website' }),
+    preview('p:' + project.id, { id: 'pv-docs', name: 'Docs', command: 'pnpm docs', port: 4000, state: PreviewState.FAILED, error: 'Error: listen EADDRINUSE 4000' }),
+  ]);
+  previews.set('r:' + repository.id, [preview('r:' + repository.id, { id: 'pv-main', name: 'Main site', command: 'make serve', port: 8000 })]);
+  maps.set('p:' + project.id, { state: MapState.NONE, building: false, modifiedAt: 0, generatedAt: 0 });
+  maps.set('r:' + repository.id, { state: MapState.READY, building: false, modifiedAt: Date.now() - 3 * 3600_000, generatedAt: Date.now() - 3 * 3600_000 });
+  const find = (id: string) => [...previews.values()].flat().find((p) => p.id === id);
+  const record = (method: string, context: HandlerContext, body: Record<string, unknown>) => {
+    calls.push({ method, key: context.requestHeader.get('Lgtm-Request-Key'), body });
+  };
+  const frame = (path: string) => {
+    const key = `key${++state.frames}`;
+    display.keys.add(key);
+    return { id: `frame-${state.frames}`, url: `${display.origin}${path}?lgtm_frame=${key}`, expiresAt: timestampFromMs(Date.now() + 600_000) };
+  };
+  async function* watch<T>(signal: AbortSignal, read: () => T) {
+    let wake = () => {};
+    const listener = () => wake();
+    listeners.add(listener);
+    try {
+      while (!signal.aborted) {
+        const next = new Promise<void>((done) => { wake = done; });
+        yield read();
+        await Promise.race([next, untilAborted(signal)]);
+      }
+    } finally { listeners.delete(listener); }
+  }
+
+  function routes(router: ConnectRouter) {
+    router.rpc(SessionService.method.getServer, () => ({
+      product: 'lgtm-studio', contract: 1, signedIn: true,
+      services: [ProjectService.typeName, AgentService.typeName, WorkService.typeName, ...(state.offered ? [PreviewService.typeName, MapService.typeName] : [])],
+    }));
+    router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
+      yield { change: { case: 'all', value: { clients: [machine, other] } } };
+      await untilAborted(signal);
+    });
+    router.rpc(ProjectService.method.watchRepositories, async function* (_, { signal }) {
+      yield { change: { case: 'all', value: { repositories: [repository] } } };
+      await untilAborted(signal);
+    });
+    router.rpc(ProjectService.method.watchProjects, async function* (_, { signal }) {
+      yield { change: { case: 'all', value: { projects: [project] } } };
+      await untilAborted(signal);
+    });
+    router.rpc(AgentService.method.watchAgents, async function* (_, { signal }) {
+      yield { change: { case: 'all', value: { agents: [lead] } } };
+      await untilAborted(signal);
+    });
+    router.rpc(AgentService.method.watchHarnessChoices, async function* () {
+      yield { change: { case: 'all', value: { choices: [] } } };
+    });
+    for (const method of [WorkService.method.watchSprints, WorkService.method.watchTasks, WorkService.method.watchChannels, WorkService.method.watchPosts, AgentService.method.watchThread]) {
+      controlledAgentWatch(method).register(router);
+    }
+
+    router.service(PreviewService, {
+      watchPreviews: (request, { signal }) => {
+        record('watchPreviews', { requestHeader: new Headers() } as HandlerContext, { projectId: request.projectId, repositoryId: request.repositoryId });
+        return watch(signal, () => ({ previews: previews.get(placeOf(request)) ?? [] }));
+      },
+      savePreview: (request, context) => {
+        record('savePreview', context, { id: request.id, projectId: request.projectId, repositoryId: request.repositoryId, name: request.name, command: request.command, port: request.port, clientId: request.clientId });
+        const place = placeOf(request);
+        const list = previews.get(place) ?? [];
+        if (list.some((p) => p.name === request.name && p.id !== request.id)) throw new ConnectError(`The project already has a preview named ${request.name}.`, Code.AlreadyExists);
+        const client = [machine, other].find((m) => m.id === request.clientId) ?? machine;
+        const saved = request.id
+          ? Object.assign(list.find((p) => p.id === request.id)!, { name: request.name, command: request.command, port: request.port, clientId: client.id, clientName: client.name })
+          : preview(place, { id: `pv-${list.length + 1}-new`, name: request.name, command: request.command, port: request.port, clientId: client.id, clientName: client.name });
+        if (!request.id) list.push(saved);
+        previews.set(place, list);
+        changed();
+        return { preview: saved };
+      },
+      removePreview: (request, context) => {
+        record('removePreview', context, { id: request.id });
+        for (const [place, list] of previews) previews.set(place, list.filter((p) => p.id !== request.id));
+        changed();
+        return {};
+      },
+      startPreview: (request, context) => {
+        record('startPreview', context, { id: request.id });
+        Object.assign(find(request.id)!, { state: PreviewState.STARTING, error: '' });
+        changed();
+        return {};
+      },
+      stopPreview: (request, context) => {
+        record('stopPreview', context, { id: request.id });
+        Object.assign(find(request.id)!, { state: PreviewState.STOPPED });
+        changed();
+        return {};
+      },
+      openPreview: (request, context) => {
+        record('openPreview', context, { id: request.id });
+        return { frame: frame('/') };
+      },
+      releasePreview: (request, context) => { record('releasePreview', context, { id: request.id }); return {}; },
+    });
+
+    router.service(MapService, {
+      watchMap: (request, { signal }) => {
+        record('watchMap', { requestHeader: new Headers() } as HandlerContext, { projectId: request.projectId, repositoryId: request.repositoryId });
+        return watch(signal, () => {
+          const m = maps.get(placeOf(request))!;
+          return {
+            map: {
+              projectId: request.projectId, repositoryId: request.repositoryId, state: m.state, building: m.building, sizeBytes: 2048n,
+              ...(m.modifiedAt && { modifiedAt: timestampFromMs(m.modifiedAt), facts: { generatedAt: timestampFromMs(m.generatedAt), files: 120, lines: 8400, parts: 9, links: 210 } }),
+            },
+          };
+        });
+      },
+      buildMap: (request, context) => {
+        record('buildMap', context, { projectId: request.projectId, repositoryId: request.repositoryId });
+        maps.get(placeOf(request))!.building = true;
+        changed();
+        return {};
+      },
+      openMap: (request, context) => {
+        record('openMap', context, { projectId: request.projectId, repositoryId: request.repositoryId });
+        return { frame: frame('/map') };
+      },
+      releaseMap: (request, context) => { record('releaseMap', context, { id: request.id }); return {}; },
+    });
+  }
+  return {
+    routes, calls, state, previews, maps,
+    callsOf: (method: string) => calls.filter((c) => c.method === method),
+    setPreview(id: string, change: Partial<Preview>) { Object.assign(find(id)!, change); changed(); },
+    setMap(place: string, change: Partial<MapRecord>) { Object.assign(maps.get(place)!, change); changed(); },
+  };
+}
+
+type Fixture = ReturnType<typeof fixture>;
+const designTest = test.extend<{ site: { origin: string; server: Fixture; display: Display } }>({
+  site: async ({ page, website }, use) => {
+    const web = await serveWebsite(website);
+    const display = await displayPort();
+    try {
+      const server = fixture(display);
+      const peer = await serveAgentServer({ pageOrigin: web.origin, tls: true, routes: server.routes });
+      try {
+        const allowed = new Set([web.origin, peer.origin, display.origin]);
+        await page.route('**/*', (route) => allowed.has(new URL(route.request().url()).origin) ? route.continue() : route.abort());
+        await page.addInitScript((origin) => localStorage.setItem('lgtm:server', origin), peer.origin);
+        await use({ origin: web.origin, server, display });
+      } finally {
+        await peer.stop();
+      }
+    } finally {
+      await display.stop();
+      await web.stop();
+    }
+  },
+});
+designTest.use({ ignoreHTTPSErrors: true });
+designTest.beforeEach(({}, info) => {
+  designTest.skip(info.project.name === 'phone', 'The phone draws the same pages; the desktop run covers the calls.');
+});
+
+const toast = (page: Page) => page.locator('.toasts');
+const designRow = (page: Page) => page.getByRole('navigation', { name: 'Design views', ...exact });
+const keyed = (call: Call | undefined) => expect(call?.key, `${call?.method} carries a request key.`).toMatch(/^[0-9a-f]{32}$/);
+
+designTest('the Design view shows Browser and Architecture when the server offers them, and says not connected otherwise', async ({ page, site }) => {
+  await page.goto(`${site.origin}/#${root}/design`);
+  // The row holds only the pages that the server answers, and the first of them opens.
+  await expect(designRow(page).getByRole('link')).toHaveText(['Browser', 'Architecture']);
+  await expect(designRow(page).getByRole('link', { name: 'Browser', ...exact })).toHaveAttribute('aria-current', 'page');
+  await expect(page.locator('.bw-pick')).toContainText('Website');
+  await designRow(page).getByRole('link', { name: 'Architecture', ...exact }).click();
+  await expect(page.getByRole('button', { name: 'Draw the architecture', ...exact })).toBeVisible();
+  // Settings has a Previews page.
+  await page.goto(`${site.origin}/#${root}/settings`);
+  await expect(page.getByRole('navigation', { name: 'Settings pages', ...exact }).getByRole('link', { name: 'Previews', ...exact })).toBeVisible();
+  // A server without the two services keeps the view, and says that it is not connected.
+  site.server.state.offered = false;
+  await page.goto(`${site.origin}/#${root}/design/browser`);
+  await page.reload();
+  await expect(page.getByText(/not connected/i).first()).toBeVisible();
+  await expect(page.locator('.bw-pick')).toHaveCount(0);
+});
+
+designTest('Settings → Previews adds, changes and removes previews with request keys, and refuses a duplicate name', async ({ page, site }) => {
+  await page.goto(`${site.origin}/#${root}/settings/previews`);
+  await expect(page.getByRole('textbox', { name: 'Name of Website', ...exact })).toHaveValue('Website');
+  // A new preview with a name, a command, a port and a machine.
+  await page.getByRole('textbox', { name: 'Name of the new preview', ...exact }).fill('Storybook');
+  await page.getByRole('textbox', { name: 'Command of the new preview', ...exact }).fill('pnpm storybook');
+  await page.getByRole('textbox', { name: 'Port of the new preview', ...exact }).fill('6006');
+  await page.getByRole('combobox', { name: 'Machine of the new preview', ...exact }).selectOption({ label: other.name });
+  await page.getByRole('button', { name: 'Add preview', ...exact }).click();
+  await expect(toast(page)).toContainText('Added Storybook');
+  const added = site.server.callsOf('savePreview')[0];
+  keyed(added);
+  expect(added!.body).toEqual({ id: '', projectId: project.id, repositoryId: '', name: 'Storybook', command: 'pnpm storybook', port: 6006, clientId: other.id });
+  await expect(page.getByRole('textbox', { name: 'Name of Storybook', ...exact })).toHaveValue('Storybook');
+  // A change of the command saves when the cursor leaves the field.
+  const command = page.getByRole('textbox', { name: 'Command of Website', ...exact });
+  await command.fill('pnpm dev --host');
+  await command.press('Enter');
+  await expect(toast(page)).toContainText('Preview saved');
+  const changed = site.server.callsOf('savePreview')[1];
+  keyed(changed);
+  expect(changed!.body).toMatchObject({ id: 'pv-web', command: 'pnpm dev --host', port: 5173 });
+  // A duplicate name is refused on its field, with the server's sentence.
+  const name = page.getByRole('textbox', { name: 'Name of Docs', ...exact });
+  await name.fill('Website');
+  await name.press('Enter');
+  await expect(page.getByRole('alert').filter({ hasText: 'The project already has a preview named Website.' })).toBeVisible();
+  await expect(name).toHaveAttribute('aria-invalid', 'true');
+  // A preview is removed after a confirm.
+  await page.getByRole('button', { name: 'Remove Storybook', ...exact }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Remove preview', ...exact }).click();
+  await expect(page.getByRole('textbox', { name: 'Name of Storybook', ...exact })).toHaveCount(0);
+  keyed(site.server.callsOf('removePreview')[0]);
+  // A preview's state opens it in Browser.
+  await page.getByRole('link', { name: /Stopped/ }).first().click();
+  await expect(page).toHaveURL(/\/design\/browser\?show=pv-web$/);
+});
+
+designTest('Browser starts a preview, shows it in a frame with its scripts, reloads, opens a new tab, and stops it', async ({ page, site }) => {
+  await page.goto(`${site.origin}/#${root}/design/browser?show=pv-docs`);
+  // A failed preview shows its error, and the bar names its machine and port.
+  await expect(page.getByText('Docs failed to start', exact)).toBeVisible();
+  await expect(page.getByText('Error: listen EADDRINUSE 4000', exact)).toBeVisible();
+  await expect(page.locator('.bw-where')).toHaveText(`${machine.name}:4000`);
+  await expect(page.locator('.bw-where')).toHaveAttribute('title', `pnpm docs on ${machine.name}, in lgtm/preview-project`);
+  // Start sends the request with a key, and the page shows the preview starting.
+  await page.goto(`${site.origin}/#${root}/design/browser?show=pv-web`);
+  await page.getByRole('button', { name: 'Run pnpm dev', ...exact }).click();
+  await expect(page.getByText('Starting Website', exact)).toBeVisible();
+  keyed(site.server.callsOf('startPreview')[0]);
+  // A running preview shows in a frame. The frame is its own origin, so its cookie carries the script.
+  site.server.setPreview('pv-web', { state: PreviewState.RUNNING, startedAt: timestampFromMs(Date.now()) });
+  const frame = page.locator('iframe.bw-frame');
+  await expect(frame).toHaveAttribute('sandbox', /allow-same-origin/);
+  await expect(frame).toHaveAttribute('sandbox', /allow-scripts/);
+  const inside = page.frameLocator('iframe.bw-frame');
+  await expect(inside.getByRole('heading', { name: 'Product page', ...exact })).toBeVisible();
+  await expect(inside.getByText('The script ran.', exact)).toBeVisible();
+  const first = await frame.getAttribute('src');
+  // Reload opens a new address and gives the first one back.
+  await page.getByRole('button', { name: 'Reload', ...exact }).click();
+  await expect(frame).not.toHaveAttribute('src', first!);
+  await expect.poll(() => site.server.callsOf('releasePreview').length).toBeGreaterThanOrEqual(1);
+  // The new tab opens the frame's address.
+  const second = await frame.getAttribute('src');
+  await expect(page.getByRole('link', { name: 'Open in a new tab', ...exact })).toHaveAttribute('href', second!);
+  // Stop sends the request with a key.
+  await page.getByRole('button', { name: 'Stop', ...exact }).click();
+  await expect(page.getByText('Website is not running', exact)).toBeVisible();
+  keyed(site.server.callsOf('stopPreview')[0]);
+});
+
+designTest('Architecture asks for the map, shows it being built, and then shows it in a frame', async ({ page, site }) => {
+  await page.goto(`${site.origin}/#${root}/design/architecture`);
+  await page.getByRole('button', { name: 'Draw the architecture', ...exact }).click();
+  await expect(page.getByText('An agent is reading the code', exact)).toBeVisible();
+  const build = site.server.callsOf('buildMap')[0];
+  keyed(build);
+  expect(build!.body).toEqual({ projectId: project.id, repositoryId: '' });
+  // The turn ends with a map.
+  const built = Date.now() - 5 * 60_000;
+  site.server.setMap('p:' + project.id, { state: MapState.READY, building: false, modifiedAt: built, generatedAt: built });
+  const frame = page.locator('iframe.map-frame');
+  await expect(frame).toHaveAttribute('sandbox', 'allow-scripts allow-popups');
+  await expect(page.frameLocator('iframe.map-frame').getByRole('heading', { name: 'Codebase map page', ...exact })).toBeVisible();
+  // The bar says when the map was built, and its counts are on the line's tip.
+  await expect(page.locator('.map-facts')).toHaveText(/^Built [45] min ago$/);
+  await expect(page.locator('.map-facts')).toHaveAttribute('data-tip', '120 files, 8,400 lines');
+  // Update asks again, and the button shows the map being built.
+  await page.getByRole('button', { name: 'Update', ...exact }).click();
+  await expect(page.getByRole('button', { name: 'Updating', ...exact })).toBeDisabled();
+  keyed(site.server.callsOf('buildMap')[1]);
+});
+
+designTest('a repository\'s Design view shows the previews and the map of its main checkout', async ({ page, site }) => {
+  await page.goto(`${site.origin}/#/r/${repository.id}/design`);
+  await expect(designRow(page).getByRole('link')).toHaveText(['Browser', 'Architecture']);
+  await expect(page.locator('.bw-pick')).toContainText('Main site');
+  expect(site.server.callsOf('watchPreviews').at(-1)!.body).toEqual({ projectId: '', repositoryId: repository.id });
+  await expect(page.locator('.bw-where')).toHaveAttribute('title', `make serve on ${machine.name}, in main`);
+  await designRow(page).getByRole('link', { name: 'Architecture', ...exact }).click();
+  await expect(page.frameLocator('iframe.map-frame').getByRole('heading', { name: 'Codebase map page', ...exact })).toBeVisible();
+  expect(site.server.callsOf('openMap').at(-1)!.body).toEqual({ projectId: '', repositoryId: repository.id });
+  await expect(page.locator('.map-facts')).toHaveText(/^Built (2 hr 59 min|3 hr) ago$/);
+});

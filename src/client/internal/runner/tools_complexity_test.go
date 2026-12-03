@@ -36,7 +36,7 @@ func TestStartWorkerComplexity(t *testing.T) {
 			} `json:"properties"`
 		} `json:"inputSchema"`
 	}
-	data, _ := json.Marshal(toolDefinitions()[0])
+	data, _ := json.Marshal(requireToolDefinition(t, "start_worker"))
 	if err := json.Unmarshal(data, &schema); err != nil {
 		t.Fatal(err)
 	}

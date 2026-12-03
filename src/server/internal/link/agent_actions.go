@@ -2,6 +2,7 @@ package link
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"math"
 	"path"
@@ -9,6 +10,7 @@ import (
 	"strings"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
 const (
@@ -43,6 +45,11 @@ func agentCommandAction(command *linkv1.Command) (string, *linkv1.Command, error
 				AccountId:          copyOptionalString(start.AccountId),
 				ReadOnlyFolders:    append([]string(nil), start.ReadOnlyFolders...),
 				SignInId:           copyOptionalString(start.SignInId),
+				GitIdentity:        copyGitIdentity(start.GitIdentity),
+				RemoveCredits:      start.RemoveCredits,
+				// The hash of the agent files and the approved repository files. Stage 2, part 10.
+				FilesSha256:             bytes.Clone(start.FilesSha256),
+				ApprovedRepositoryFiles: cloneHashes(start.ApprovedRepositoryFiles),
 			}},
 		}, nil
 	case *linkv1.Command_Prompt:
@@ -51,13 +58,14 @@ func agentCommandAction(command *linkv1.Command) (string, *linkv1.Command, error
 		}
 		prompt := action.Prompt
 		if !validAgentTarget(prompt.AgentId, prompt.StartId) || !validCommandTurn(prompt.Turn) ||
+			prompt.DispatchOrder > math.MaxInt64 ||
 			!validReportText(prompt.Text, agentTextLimit) || !validMessageBody(prompt.Text, prompt.Attachments) {
 			break
 		}
 		return string(CommandPrompt), &linkv1.Command{
 			Action: &linkv1.Command_Prompt{Prompt: &linkv1.Prompt{
 				AgentId: prompt.AgentId, StartId: prompt.StartId, Turn: prompt.Turn, Text: prompt.Text,
-				Attachments: copyMessageAttachments(prompt.Attachments),
+				Attachments: copyMessageAttachments(prompt.Attachments), DispatchOrder: prompt.DispatchOrder,
 			}},
 		}, nil
 	case *linkv1.Command_Steer:
@@ -72,7 +80,7 @@ func agentCommandAction(command *linkv1.Command) (string, *linkv1.Command, error
 		return string(CommandSteer), &linkv1.Command{
 			Action: &linkv1.Command_Steer{Steer: &linkv1.Steer{
 				AgentId: steer.AgentId, StartId: steer.StartId, Turn: steer.Turn, Item: steer.Item, Text: steer.Text,
-				Attachments: copyMessageAttachments(steer.Attachments),
+				Attachments: copyMessageAttachments(steer.Attachments), SteerOnly: steer.SteerOnly,
 			}},
 		}, nil
 	case *linkv1.Command_CancelTurn:
@@ -110,6 +118,7 @@ func agentCommandAction(command *linkv1.Command) (string, *linkv1.Command, error
 			Action: &linkv1.Command_DescribeHarness{DescribeHarness: &linkv1.DescribeHarness{
 				Harness:  action.DescribeHarness.Harness,
 				SignInId: copyOptionalString(action.DescribeHarness.SignInId),
+				Install:  action.DescribeHarness.Install,
 			}},
 		}, nil
 	case *linkv1.Command_MakeRepository:
@@ -290,7 +299,51 @@ func validStartAgent(start *linkv1.StartAgent) bool {
 		validReportText(start.Goal, agentTextLimit) && validStartGoal(start) &&
 		start.OpeningTurn <= math.MaxInt64 &&
 		(start.AccountId == nil || usageAccountID.MatchString(*start.AccountId)) &&
-		validReadOnlyFolders(start.ReadOnlyFolders) && validOptionalSignInID(start.SignInId)
+		validReadOnlyFolders(start.ReadOnlyFolders) && validOptionalSignInID(start.SignInId) &&
+		(len(start.FilesSha256) == 0 || len(start.FilesSha256) == sha256.Size) &&
+		validApprovedRepositoryFiles(start.ApprovedRepositoryFiles)
+}
+
+// maxApprovedRepositoryFiles bounds the approved contents of a repository file that a start
+// carries. Stage 2, part 10, rule 34a.
+const maxApprovedRepositoryFiles = 64
+
+// validApprovedRepositoryFiles accepts at most 64 SHA-256 values of 32 bytes each.
+func validApprovedRepositoryFiles(hashes [][]byte) bool {
+	if len(hashes) > maxApprovedRepositoryFiles {
+		return false
+	}
+	for _, hash := range hashes {
+		if len(hash) != sha256.Size {
+			return false
+		}
+	}
+	return true
+}
+
+// cloneHashes copies a list of hashes, and keeps an empty list absent.
+func cloneHashes(hashes [][]byte) [][]byte {
+	var out [][]byte
+	for _, hash := range hashes {
+		out = append(out, bytes.Clone(hash))
+	}
+	return out
+}
+
+// RecordStartFiles records the hash of the agent files of an agent's current start, which
+// GetStartFiles checks its reply against. The part that stores a start's files calls it in the
+// write that stores the start, after the command. Stage 2, part 10.
+func RecordStartFiles(ctx context.Context, tx *store.Tx, machineID, agentID, startID string, hash []byte) error {
+	if len(hash) != sha256.Size {
+		_, err := tx.Exec(ctx, "DELETE FROM link_start_files WHERE machine_id = $1 AND agent_id = $2", machineID, agentID)
+		return err
+	}
+	_, err := tx.Exec(ctx, `
+INSERT INTO link_start_files (machine_id, agent_id, start_id, files_sha256)
+VALUES ($1, $2, $3, $4)
+ON CONFLICT (machine_id, agent_id) DO UPDATE
+SET start_id = EXCLUDED.start_id, files_sha256 = EXCLUDED.files_sha256`, machineID, agentID, startID, hash)
+	return err
 }
 
 // signInID is a lowercase UUID of 36 bytes, the form of a sign-in's identifier. Stage 2, part 6.

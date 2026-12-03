@@ -53,7 +53,7 @@ type channelRow struct {
 
 const channelRowSelect = `
 SELECT id, project_id, kind, name, coalesce(lead_agent_id, ''), coalesce(member_a, ''), coalesce(member_b, ''), archived
-FROM channels`
+FROM (SELECT c.* FROM channels c JOIN projects p ON p.id = c.project_id AND NOT p.deleted) AS channels`
 
 func scanChannelRow(row pgx.Row) (channelRow, error) {
 	var c channelRow
@@ -309,7 +309,7 @@ SELECT c.id, c.project_id, c.kind, c.name, c.lead_agent_id, c.last_post_at, c.ar
         SELECT a.id FROM agents a WHERE a.project_id = c.project_id AND a.role IN ('lead', 'team_lead')
         ORDER BY a.role <> 'lead', a.id)
     ELSE array_remove(ARRAY[c.member_a, c.member_b], '') END
-FROM channels c`
+FROM channels c JOIN projects p ON p.id = c.project_id AND NOT p.deleted`
 
 // listChannels reads the channels that match a condition on c, with the owner's unread count, the
 // posts that wait for a reply, and the members.

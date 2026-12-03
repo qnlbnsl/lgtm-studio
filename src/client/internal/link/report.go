@@ -82,6 +82,9 @@ type reporter struct {
 
 var errReadFacts = errors.New("link: could not read machine facts")
 
+// harnessPathLimit is the most bytes of a harness's path in HarnessesFound.
+const harnessPathLimit = 1024
+
 func newReporter(settings config.Settings, version string, options harness.ScanOptions, appendReport func([]byte) (uint64, error), logger *slog.Logger, probes reportProbes) *reporter {
 	return newReporterWithContextAppend(settings, version, options, func(_ context.Context, payload []byte) (uint64, error) {
 		return appendReport(payload)
@@ -118,6 +121,12 @@ func newReporterWithEventAppend(settings config.Settings, version string, option
 	if options.Logger == nil {
 		options.Logger = logger
 	}
+	// The pinned parts in the client's cache count as an installed harness (stage 2, part 10,
+	// rule 51).
+	if options.Pinned == nil && options.AdapterCache != "" {
+		cache := options.AdapterCache
+		options.Pinned = func(name harness.Name) (string, bool) { return runner.PinnedInCache(cache, string(name)) }
+	}
 	return &reporter{
 		settings: settings, version: version, options: options,
 		append: appendReport, logger: logger, probes: probes,
@@ -150,7 +159,7 @@ func (r *reporter) factsEvent(ctx context.Context) (*linkv1.Event, error) {
 	return &linkv1.Event{
 		HappenedAt: captured,
 		Report: &linkv1.Event_Facts{Facts: &linkv1.Facts{
-			Os:             facts.OS,
+			Os:             r.factsOS(facts.OS),
 			Cores:          max(facts.Cores, 1),
 			MemoryBytes:    facts.MemoryBytes,
 			ClientVersion:  facts.ClientVersion,
@@ -240,11 +249,12 @@ func (r *reporter) scanHarnesses(ctx context.Context, requested bool) (bool, err
 	if ctx.Err() != nil {
 		return false, nil
 	}
+	// HarnessesFound can trigger descriptions that use the current sandbox probe.
+	if err := r.probeIsolation(ctx); err != nil {
+		return false, err
+	}
 	order := r.order.Add(1)
 	committed, err := r.publish(ctx, harnessReport, order, r.harnessEvent(ctx), requested)
-	if err == nil {
-		err = r.probeIsolation(ctx)
-	}
 	if err == nil {
 		// A machine with the role Tests reports its test tools after each scan (stage 2, part 11,
 		// rule 7).
@@ -254,6 +264,15 @@ func (r *reporter) scanHarnesses(ctx context.Context, requested bool) (bool, err
 }
 
 // rolesOf returns the roles of the machine's standing.
+// factsOS is the operating system that Facts reports: the machine's, or the one that a test
+// option of the runner names (stage 2, part 11, check T8).
+func (r *reporter) factsOS(machine string) string {
+	if named := r.tests.ReportedOS(); named != "" {
+		return named
+	}
+	return machine
+}
+
 func (r *reporter) rolesOf() (agents, tests bool) {
 	if r.roles == nil {
 		return true, false
@@ -290,9 +309,11 @@ func (r *reporter) harnessEvent(ctx context.Context) *linkv1.Event {
 		found = r.probes.scan(ctx, r.options)
 	}
 	versions := make(map[string]string, len(found))
+	paths := make(map[string]string, len(found))
 	for _, row := range found {
 		if row.Installed {
 			versions[string(row.Harness)] = row.Version
+			paths[string(row.Harness)] = row.Path
 		}
 	}
 	defs := harness.Definitions()
@@ -301,6 +322,11 @@ func (r *reporter) harnessEvent(ctx context.Context) *linkv1.Event {
 		row := &linkv1.Harness{Name: string(def.Name)}
 		if version := versions[row.Name]; version != "" {
 			row.Version = proto.String(version)
+			// The program's path leaves the machine (stage 2, part 10, rule 50). A harness that runs
+			// from the cache of pinned parts has none, and a path that does not fit is left out.
+			if path := paths[row.Name]; path != "" && len(path) <= harnessPathLimit && utf8.ValidString(path) {
+				row.Path = proto.String(path)
+			}
 		}
 		rows = append(rows, row)
 	}

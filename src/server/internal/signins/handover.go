@@ -23,8 +23,7 @@ var namingActions = []string{"start_agent", "describe_harness", "begin_sign_in"}
 // HandOut answers GetSignIn for an authenticated machine. It runs in the link's write, which holds
 // the machine's lock. It answers only for an enabled sign-in that an unsettled command of this
 // machine names, or that the current start of an agent of this machine names, and any other
-// request gets `permission_denied`. A sign-in with a token hands out the token; a sign-in with
-// sessions hands out only this machine's session.
+// request gets `permission_denied`. A sign-in hands out its shared secret or this machine's session.
 func (s *Service) HandOut(ctx context.Context, tx *store.Tx, machineID string, req *linkv1.GetSignInRequest) (*linkv1.GetSignInResponse, error) {
 	id := req.GetSignInId()
 	r, err := readRecord(ctx, tx, id)
@@ -44,19 +43,42 @@ func (s *Service) HandOut(ctx context.Context, tx *store.Tx, machineID string, r
 	if !named {
 		return nil, connect.NewError(connect.CodePermissionDenied, errDenied)
 	}
+	if r.kind != subscriptionKind {
+		// Serialize the vault read with replacement so the material matches the row's revision.
+		r, err = lockRecord(ctx, tx, id)
+		if errors.Is(err, errNoSignIn) || (err == nil && !r.enabled) {
+			return nil, connect.NewError(connect.CodePermissionDenied, errDenied)
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
 	if r.hasToken {
-		token, found, err := s.secrets.ReadSecret(ctx, tokenName(id))
-		defer clear(token)
+		material, found, err := s.secrets.ReadSecret(ctx, tokenName(id))
+		defer clear(material)
 		switch {
 		case err != nil:
 			return nil, connect.NewError(connect.CodeUnavailable, errVault)
 		case !found:
 			return nil, connect.NewError(connect.CodeFailedPrecondition, errNoSecret)
 		}
-		return &linkv1.GetSignInResponse{
-			Revision: uint64(r.revision),
-			Material: &linkv1.GetSignInResponse_ClaudeToken{ClaudeToken: string(token)},
-		}, nil
+		response := &linkv1.GetSignInResponse{Revision: uint64(r.revision)}
+		switch r.kind {
+		case keyKind:
+			response.Material = &linkv1.GetSignInResponse_ApiKey{ApiKey: string(material)}
+		case platformKind:
+			document := &linkv1.PlatformSecret{}
+			if err := proto.Unmarshal(material, document); err != nil || r.platform == nil || document.GetPlatform() != *r.platform {
+				return nil, connect.NewError(connect.CodeFailedPrecondition, errNoSecret)
+			}
+			response.Material = &linkv1.GetSignInResponse_Platform{Platform: document}
+		default:
+			response.Material = &linkv1.GetSignInResponse_ClaudeToken{ClaudeToken: string(material)}
+		}
+		return response, nil
+	}
+	if r.kind != subscriptionKind {
+		return nil, connect.NewError(connect.CodeFailedPrecondition, errNoSecret)
 	}
 	row, found, err := readMachineRow(ctx, tx, id, machineID)
 	if err != nil {
@@ -133,6 +155,13 @@ func commandNames(payload []byte, id string) bool {
 // A call with an attempt stores the result of the attempt (attempts.go).
 func (s *Service) Receive(ctx context.Context, tx *store.Tx, machineID string, req *linkv1.PutSignInRequest) (*linkv1.PutSignInResponse, error) {
 	if req.AttemptId != nil {
+		r, err := readRecord(ctx, tx, req.GetSignInId())
+		if errors.Is(err, errNoSignIn) || (err == nil && r.kind != subscriptionKind) {
+			return nil, connect.NewError(connect.CodeFailedPrecondition, errNoAttempt)
+		}
+		if err != nil {
+			return nil, err
+		}
 		return s.receiveAttempt(ctx, tx, machineID, req)
 	}
 	session, ok := req.GetDocument().(*linkv1.PutSignInRequest_SessionDocument)
@@ -147,6 +176,9 @@ func (s *Service) Receive(ctx context.Context, tx *store.Tx, machineID string, r
 	}
 	if err != nil {
 		return nil, err
+	}
+	if r.kind != subscriptionKind {
+		return nil, connect.NewError(connect.CodeFailedPrecondition, errNoSession)
 	}
 	if !validSession(r.harness, session.SessionDocument) {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errInvalidDocument)

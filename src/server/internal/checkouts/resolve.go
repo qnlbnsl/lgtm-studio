@@ -46,7 +46,7 @@ const agentCheckoutQuery = `
 SELECT a.id, a.machine_id, a.name, a.role, coalesce(a.branch, ''), coalesce(a.worktree_path, ''), a.project_id,
     a.state, coalesce(p.merge_target, ''), coalesce(starter.branch, '')
 FROM agents a
-JOIN projects p ON p.id = a.project_id
+JOIN projects p ON p.id = a.project_id AND NOT p.deleted
 LEFT JOIN agents starter ON starter.id = a.started_by_agent_id`
 
 // folderCheckoutQuery reads a repository's folder, its main branch, and the repository's project.

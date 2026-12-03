@@ -40,6 +40,12 @@ const (
 	CommandRunTestPart    CommandKind = "run_test_part"
 	CommandStopTestJob    CommandKind = "stop_test_job"
 	CommandPackTestSource CommandKind = "pack_test_source"
+	// The two commands of previews. Stage 2, part 9, sprint G.
+	CommandRunPreview  CommandKind = "run_preview"
+	CommandStopPreview CommandKind = "stop_preview"
+	// The two commands of action runs. Stage 2, part 9, sprint F.
+	CommandRunAction       CommandKind = "run_action"
+	CommandCancelActionRun CommandKind = "cancel_action_run"
 )
 
 type ReportKind string
@@ -76,6 +82,15 @@ const (
 	ReportTestResults      ReportKind = "test_results"
 	ReportTestPartEnded    ReportKind = "test_part_ended"
 	ReportTestSourcePacked ReportKind = "test_source_packed"
+	// ReportSignInCode is the address and the one-time code of a device sign-in. Stage 2, part 6,
+	// sprint B.
+	ReportSignInCode ReportKind = "sign_in_code"
+	// ReportPreviewObserved is a change of the state of a preview. Stage 2, part 9, sprint G.
+	ReportPreviewObserved ReportKind = "preview_observed"
+	// The plan, the change of a step and the end of an action run. Stage 2, part 9, sprint F.
+	ReportActionRunStarted  ReportKind = "action_run_started"
+	ReportActionStepChanged ReportKind = "action_step_changed"
+	ReportActionRunEnded    ReportKind = "action_run_ended"
 )
 
 type SettlementOutcome string
@@ -165,7 +180,19 @@ type PartHooks struct {
 	// TestSources answers the three calls of test sources beside the stream. One part provides it.
 	// Stage 2, part 11.
 	TestSources TestSources
+	// StartFiles and StartSecrets answer GetStartFiles and GetStartSecrets beside the stream for a
+	// current start. One part provides both. The reply of StartSecrets is never stored or logged.
+	// The part also reads the repository file of AgentStarted through ReportObserved. Stage 2,
+	// part 10.
+	StartFiles   StartFilesHandler
+	StartSecrets StartSecretsHandler
 }
+
+// StartFilesHandler returns one page of the agent files of a start. Stage 2, part 10.
+type StartFilesHandler func(context.Context, *store.Tx, string, *linkv1.GetStartFilesRequest) (*linkv1.GetStartFilesResponse, error)
+
+// StartSecretsHandler returns the secrets of the tool servers of a start. Stage 2, part 10.
+type StartSecretsHandler func(context.Context, *store.Tx, string, *linkv1.GetStartSecretsRequest) (*linkv1.GetStartSecretsResponse, error)
 
 // TestSources keeps the sources of test runs. Link authenticates the machine of the current stream
 // and checks each message's shape; the part checks who may send or fetch a source. Stage 2, part 11.
@@ -298,6 +325,12 @@ func (s *State) RegisterPart(hooks PartHooks) error {
 	if hooks.TestSources != nil && s.testSources() != nil {
 		return errDuplicatePartRoute
 	}
+	if (hooks.StartFiles == nil) != (hooks.StartSecrets == nil) {
+		return errPartOwnerSet
+	}
+	if files, _ := s.startFileHandlers(); hooks.StartFiles != nil && files != nil {
+		return errDuplicatePartRoute
+	}
 	maps.Copy(s.commandSettled, hooks.CommandSettled)
 	maps.Copy(s.reportApplied, hooks.ReportApplied)
 	if hooks.GetStartInstructions != nil {
@@ -322,6 +355,8 @@ func (s *State) RegisterPart(hooks PartHooks) error {
 		GetSignIn:          hooks.GetSignIn,
 		PutSignIn:          hooks.PutSignIn,
 		TestSources:        hooks.TestSources,
+		StartFiles:         hooks.StartFiles,
+		StartSecrets:       hooks.StartSecrets,
 	})
 	return nil
 }
@@ -475,6 +510,17 @@ func (s *State) signInHandlers() (GetSignInHandler, PutSignInHandler) {
 	for _, hooks := range s.lifecycleHooks {
 		if hooks.GetSignIn != nil {
 			return hooks.GetSignIn, hooks.PutSignIn
+		}
+	}
+	return nil, nil
+}
+
+// startFileHandlers returns the registered answers of a start's files and secrets, or nil.
+// Stage 2, part 10.
+func (s *State) startFileHandlers() (StartFilesHandler, StartSecretsHandler) {
+	for _, hooks := range s.lifecycleHooks {
+		if hooks.StartFiles != nil {
+			return hooks.StartFiles, hooks.StartSecrets
 		}
 	}
 	return nil, nil

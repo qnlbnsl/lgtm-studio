@@ -409,7 +409,7 @@ function EndResult({ s, project, d, lead }: { s: State; project: Project; d: Def
 // A project of the server keeps its end result on the server. The lead writes it, and the owner agrees
 // it or reopens it here. Each statement shows its earlier wordings, the sprints that deliver it with
 // their phase, and the outputs of those sprints as its evidence.
-function ServerStatement({ project, x, agreed, lead }: { project: Project; x: WireStatement; agreed: boolean; lead: Agent }) {
+function ServerStatement({ s, project, x, agreed, lead, questions }: { s: State; project: Project; x: WireStatement; agreed: boolean; lead: Agent; questions: Request[] }) {
   const [was, setWas] = useState(false); const [proof, setProof] = useState(false);
   const sprints = work.sprintsOfStatement(project.id, x.number);
   const evidence = sprints.flatMap((sp) => sp.outputs.filter((o) => o.text || o.url).map((o) => ({ sp, o })));
@@ -421,6 +421,10 @@ function ServerStatement({ project, x, agreed, lead }: { project: Project; x: Wi
     <div class="t">
       <p>{x.text}</p>
       <div class="mc-st-foot">
+        {questions.map((q) => <a key={q.id} class="mc-open-q" href={href(routeForRequest(s, q))}>
+          <Icon name="circle-help" size={13} />
+          {q.title}
+        </a>)}
         {sprints.map((sp) => <a key={sp.id} class="mc-open-q" href={href(`/p/${project.id}/sprint/${sp.id}`)}>
           <Icon name="flag" size={13} />
           {tx('board.end_result.sprint_phase', { label: sp.label, name: sp.name, phase: work.phaseName(sp.projectId, sp.phaseId) })}
@@ -466,6 +470,8 @@ function ServerEndResult({ s, project, lead }: { s: State; project: Project; lea
   const all = [...(er?.statements ?? [])].sort((a, b) => a.number - b.number);
   const statements = all.filter((x) => !x.exclusion);
   const exclusions = all.filter((x) => x.exclusion && !x.removed);
+  const questions = answerableRequests(s, { project: project.id, kind: 'question' });
+  const questionsFor = (statement: number) => questions.filter((q) => q.statement === statement);
   const written = !!er && er.revision > 0;
   const agreed = !!er?.agreed;
   const busy = work.workBusy('end-result:' + project.id);
@@ -490,12 +496,12 @@ function ServerEndResult({ s, project, lead }: { s: State; project: Project; lea
         <h3 class="mc-label">{tx('mission.end_result.statements', { statements: <span class="num">{statements.length || ''}</span> })}</h3>
         <ol class="mc-sts">
           {loaded && statements.length === 0 && <li class="mc-st none" data-empty><span class="n" /><div class="t"><p class="muted">{tx('mission.end_result.no_statements')}</p></div></li>}
-          {statements.map((x) => <ServerStatement key={x.number} project={project} x={x} agreed={agreed} lead={lead} />)}
+          {statements.map((x) => <ServerStatement key={x.number} s={s} project={project} x={x} agreed={agreed} lead={lead} questions={questionsFor(x.number)} />)}
         </ol>
       </section>
       {written && <section>
         <h3 class="mc-label">{tx('mission.end_result.out_of_scope')}</h3>
-        {exclusions.length ? <ol class="mc-sts">{exclusions.map((x) => <ServerStatement key={x.number} project={project} x={x} agreed={false} lead={lead} />)}</ol>
+        {exclusions.length ? <ol class="mc-sts">{exclusions.map((x) => <ServerStatement key={x.number} s={s} project={project} x={x} agreed={false} lead={lead} questions={questionsFor(x.number)} />)}</ol>
           : <p class="muted">{tx('mission.end_result.none')}</p>}
       </section>}
       {er?.nextSteps && <section>

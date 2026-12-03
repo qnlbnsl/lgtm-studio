@@ -234,7 +234,7 @@ func (s *acpSession) describeQuestion(request *acpElicitation) (*linkv1.Question
 		// leaves the text of a single question in the message. Codex's form names the question in
 		// title and its header in description.
 		header, text := field.title, field.description
-		if s.harness == codexHarness {
+		if profile := harnessProfileOf(s.harness); profile != nil && profile.questionInTitle {
 			header, text = field.description, field.title
 		}
 		if text == "" && len(request.fields)-len(request.ownFields()) == 1 {

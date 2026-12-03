@@ -18,6 +18,9 @@ import type { LeadThread } from './server/agent-thread';
 import { SIGN_IN_HARNESSES, SignInMachineState, ofHarness, signInsOffered, stateOn, usableOn, useSignIns } from './server/signins';
 import { captureSession, type SessionScope } from './server/sync';
 import * as work from './server/work-records';
+// The recommendation and "Accept" of a request from the server, for BriefCard. Stage 2, part 9, sprint I.
+import { answerRequestOnServer, requestAnswerPending } from './server/agent-actions';
+import { LeadGrantKind, type Request as RequestRecord } from '@lgtm/api/requests';
 import type { Agent, Attachment, DialogState, Id, Request, RequestOption, State, Status, ThreadItem, ToolDetail as ToolDetailRecord } from './types';
 import { t as tx } from './texts';
 
@@ -533,7 +536,45 @@ export function requestOutcome(r: Request, rec: RequestOption | null | undefined
 /** Where "Open thread" leads: an address, or a function that opens the thread in place. */
 export type OpenThread = string | (() => void) | null | undefined;
 interface CardProps { s: State; r: Request; openThread?: OpenThread; who?: boolean }
-function BriefCard({ s, r, openThread, who }: CardProps) {
+/**
+ * What a question of ask_owner from the server carries beside its text (stage 2, part 9, sprint I): the recommendation
+ * that "Accept" answers with, its rationale and references, the task and sprint that it blocks, the statement of the end
+ * result that it is about, and the grant that a lead asks for. Undefined for a request of the sample or the old engine.
+ */
+interface AskedBrief {
+  recommendation?: string; rationale?: string; references: string[]; taskId?: string; sprintId?: string; statement?: number;
+  grant: LeadGrantKind; accepted: boolean;
+}
+function askedBrief(r: Request): AskedBrief | undefined {
+  const record = (r as Request & { record?: RequestRecord }).record;
+  if (!record || record.body.case !== 'question') return undefined;
+  return {
+    recommendation: record.recommendation, rationale: record.rationale, references: record.references, taskId: record.taskId,
+    sprintId: record.sprintId, statement: record.statement, grant: record.grant, accepted: record.answer?.answer.case === 'accepted',
+  };
+}
+/** True when a request from the server has a recommendation, evidence, blocked work or a grant, so BriefCard draws it. */
+export function briefOfServer(r: Request): boolean {
+  const b = askedBrief(r);
+  return !!b && (b.recommendation !== undefined || b.rationale !== undefined || b.references.length > 0 || b.taskId !== undefined
+    || b.statement !== undefined || b.grant !== LeadGrantKind.UNSPECIFIED);
+}
+/** The answer that "Accept" gives: the option that the recommendation names, or the recommendation or the grant itself. */
+function askedRecommendation(b: AskedBrief, options: RequestOption[]): RequestOption | null {
+  const grant = b.grant === LeadGrantKind.PLAN ? tx('ui.brief_card.grant_plan') : b.grant === LeadGrantKind.START_WORK ? tx('ui.brief_card.grant_start') : undefined;
+  const label = b.recommendation ?? grant;
+  if (label === undefined) return null;
+  return options.find((o) => o.label === label) ?? { id: 'accept', label, primary: true };
+}
+function BriefCard({ s, r: shown, openThread, who }: CardProps) {
+  const asked = askedBrief(shown);
+  // The board of the project names the task and the sprint that a question blocks.
+  work.useBoard(s, asked?.taskId !== undefined || asked?.sprintId !== undefined ? { projectId: shown.project } : null);
+  const askedRec = asked ? askedRecommendation(asked, shown.options || []) : null;
+  // An accepted question reads as answered with the recommendation.
+  const r = asked?.accepted && askedRec ? { ...shown, answer: askedRec.label } : shown;
+  const scope = asked ? captureSession() : null;
+  const accepting = !!scope && requestAnswerPending(scope, r.id);
   const now = useNow(); const a = agentOf(s, r.agent); const isQ = r.kind === 'question';
   const toView = (isQ || r.kind === 'approval') && questionsView.on && !liveMode.on;
   const [open, setOpen] = useState(() => !toView && s.ui.panelReq === r.id);
@@ -543,11 +584,16 @@ function BriefCard({ s, r, openThread, who }: CardProps) {
   const approvalEffect = r.projectApprovalEffect;
   const approvalOutcome = r.projectApprovalOutcome || (r.answer === 'Accepted' ? tx('ui.brief_card.approval_recorded') : tx('ui.brief_card.approval_not_recorded_ask_again_if'));
   const opts = r.options || [];
-  const rec = isQ ? opts.find((o) => o.primary) || null : null;
+  const rec = isQ ? (asked ? askedRec : opts.find((o) => o.primary) || null) : null;
   const heading = r.brief || r.title;
   const brief = isQ && r.body && (heading === r.body || r.body.startsWith(heading + '\n')) ? 'Question' : heading;
   const summary = r.summary && r.summary !== r.body ? r.summary : null;
-  const recShort = isQ ? r.recShort || r.recommendation : null; const id = 'qc-' + r.id;
+  const recShort = isQ ? (asked ? rec?.label : r.recShort || r.recommendation) : null; const id = 'qc-' + r.id;
+  // "Accept" on a question of ask_owner answers with the recommendation, or records the grant.
+  const accept = () => asked && scope ? answerRequestOnServer(scope, r.id, { answer: { case: 'accept', value: true } }) : act.answerRequest(r.id, rec!.id);
+  const askedTask = asked?.taskId !== undefined ? s.tasks.find((t) => t.id === asked.taskId) ?? work.wireTask(asked.taskId) : undefined;
+  const askedSprint = asked?.sprintId !== undefined ? work.wireSprint(asked.sprintId) : undefined;
+  const blocks = asked ? askedTask && <a class="link" href={href(taskPathById(r.project, askedTask.id))}>{askedTask.label} {askedTask.title}</a> : r.blocks;
   // Two cards on one page have buttons of the same name. Each button is described by its card's question.
   const about = 'qq-' + r.id;
   // The answers on the brief, and the rest in the report.
@@ -600,7 +646,9 @@ function BriefCard({ s, r, openThread, who }: CardProps) {
   const report = <div class="qc-report" id={id}>
     <p class="qc-meta">
       {who && <><Avatar agent={a} s={s} size="sm" status={false} /><span>{tx('ui.brief_card.asked_by_agent_label', { agent_label: agentLabel(s, a, { withTeam: true }) })}</span></>}
-      {r.blocks && <span>{tx('ui.brief_card.blocks', { blocks: r.blocks })}</span>}
+      {blocks && <span>{tx('ui.brief_card.blocks', { blocks })}</span>}
+      {askedSprint && <a class="link" href={href(`/p/${r.project}/sprint/${askedSprint.id}`)}>{tx('ui.brief_card.sprint', { label: askedSprint.label, name: askedSprint.name })}</a>}
+      {asked?.statement !== undefined && <a class="link" href={href(`/p/${r.project}/end-result`)}>{tx('ui.brief_card.statement', { n: asked.statement })}</a>}
       {!isQ && r.tool && <span>{tx('ui.brief_card.tool', { tool: r.tool })}</span>}
     </p>
     {isQ && summary && r.body && <section class="qc-part q"><h5>{tx('ui.brief_card.question')}</h5><Rich mode="active" text={r.body} pid={r.project} /></section>}
@@ -612,7 +660,7 @@ function BriefCard({ s, r, openThread, who }: CardProps) {
       </section>}
     {r.what && <section class="qc-part"><h5>{tx('ui.brief_card.background')}</h5><Paras list={r.what} /></section>}
     {(r.whyText || r.why) && <section class="qc-part why"><h5>{tx('ui.brief_card.impact')}</h5><Paras list={r.whyText || r.why} /></section>}
-    {r.recWhy && <section class="qc-part reco"><h5><Icon name="sparkles" size={13} />{tx('ui.brief_card.rationale')}</h5><Paras list={r.recWhy} /></section>}
+    {(asked ? asked.rationale : r.recWhy) && <section class="qc-part reco"><h5><Icon name="sparkles" size={13} />{tx('ui.brief_card.rationale')}</h5><Paras list={asked ? asked.rationale : r.recWhy} /></section>}
     {(others.length > 0 || (isQ && !done)) && <section class="qc-part">
         <h5>{tx('ui.brief_card.other_answers')}</h5>
         <ul class="qc-opts">
@@ -631,9 +679,9 @@ function BriefCard({ s, r, openThread, who }: CardProps) {
           </li>}
         </ul>
       </section>}
-    {r.refs?.length! > 0 && <section class="qc-part refs">
+    {(asked ? asked.references : r.refs)?.length! > 0 && <section class="qc-part refs">
         <h5>{tx('ui.brief_card.references')}</h5>
-        <ol>{r.refs!.map((f, i) => <li key={f}><span class="qc-cite">[{i + 1}]</span><span class="mono">{f}</span></li>)}</ol>
+        <ol>{(asked ? asked.references : r.refs)!.map((f, i) => <li key={f}><span class="qc-cite">[{i + 1}]</span><span class="mono">{f}</span></li>)}</ol>
       </section>}
   </div>;
   return <section aria-busy={liveMode.on && chatLive.requestBusy(r)} class={cx('req qc', r.kind, open && 'open', done && 'done')} id={'req-' + r.id} tabindex={-1} aria-label={(done ? 'Answered: ' : isQ ? 'Question: ' : 'Approval: ') + brief}>
@@ -674,7 +722,7 @@ function BriefCard({ s, r, openThread, who }: CardProps) {
         {!isQ && liveMode.on && opts.filter((o) => !['allow_once', 'allow_always', 'reject_once', 'reject_always'].includes(o.kind!)
         || (o.kind === 'allow_always' && !opts.some((x) => x.kind === 'allow_once')) || (o.kind === 'reject_always' && !opts.some((x) => x.kind === 'reject_once')))
         .map((o) => <button key={o.id} disabled={chatLive.requestBusy(r)} type="button" class="btn" onClick={() => answer(o.id)}>{o.label}</button>)}
-        {rec && !declined && <button disabled={liveMode.on && chatLive.requestBusy(r)} type="button" class="btn" aria-describedby={about} onClick={() => act.answerRequest(r.id, rec.id)}>
+        {rec && !declined && <button disabled={liveMode.on && chatLive.requestBusy(r) || accepting} aria-busy={accepting || undefined} type="button" class="btn" aria-describedby={about} onClick={accept}>
         <Icon name="sparkles" size={14} class="qc-star" />
         {tx('ui.brief_card.accept')}
       </button>}
@@ -1151,10 +1199,13 @@ export function Composer({ s, agentId, center, bare = false, leadActions }: Comp
       ? { key: f.id + ':small', upload: { blob: small, name: f.small!.name, declaredType: 'image/jpeg', resizedFrom: f.size } }
       : { key: f.id + ':original', upload: { blob: f.file!, name: f.name, declaredType: f.file?.type ?? '' } };
   };
-  const filesReady = !!leadActions && files.length > 0 && !uploading && !files.some((f) => f.working) && (leadActions.canSendFiles || !!leadActions.canSubmitDraft);
-  const sendFiles = async (actions: LeadActions) => {
+  const filesReady = (sendNow = false) => !!leadActions && files.length > 0 && !uploading && !files.some((f) => f.working) &&
+    (leadActions.canSendFiles || (sendNow ? leadActions.canSubmitSendNow : leadActions.canSubmitDraft));
+  const messageReferences = (): MessageReference[] => referenced.map((r) => ({ target: r.taskId !== undefined
+    ? { case: 'taskId', value: r.taskId } : { case: 'statementNumber', value: r.statementNumber! } }));
+  const sendFiles = async (actions: LeadActions, sendNow: boolean) => {
     const scope = captureSession();
-    if (!filesReady || !scope) return;
+    if (!filesReady(sendNow) || !scope) return;
     const chosen = files.map(uploadOf);
     const done = chosen.map((c) => uploaded.current.get(c.key));
     setUploading(true);
@@ -1162,20 +1213,26 @@ export function Composer({ s, agentId, center, bare = false, leadActions }: Comp
     try { ids = await uploadAttachments(scope, agentId, chosen.map((c) => c.upload), done); } finally { setUploading(false); }
     chosen.forEach((c, i) => { if (done[i]) uploaded.current.set(c.key, done[i]!); });
     if (!ids) return;
-    // The message names its tasks and statements beside its files.
-    const refs: MessageReference[] = referenced.map((r) => ({ target: r.taskId !== undefined
-      ? { case: 'taskId' as const, value: r.taskId } : { case: 'statementNumber' as const, value: r.statementNumber! } }));
-    if (await actions.send(ids, refs)) { setFiles([]); setCtx([]); setPicking(false); smalls.current.clear(); uploaded.current.clear(); }
+    if (await actions.send(ids, messageReferences(), sendNow)) { setFiles([]); setCtx([]); setPicking(false); smalls.current.clear(); uploaded.current.clear(); }
   };
-  const send = async () => {
-    if (leadActions && files.length) { await sendFiles(leadActions); return; }
+  const send = async (sendNow = false) => {
+    if (leadActions && files.length) { await sendFiles(leadActions, sendNow); return; }
+    if (leadActions && sendNow) {
+      if (sendingRefs || !leadActions.canSubmitSendNow) return;
+      if (await leadActions.send([], messageReferences(), true)) { setCtx([]); setPicking(false); }
+      return;
+    }
     if (leadActions && referenced.length) {
       // A message that names tasks or statements carries their references, so the agent receives each one's words.
       if (!leadActions.canSend || sendingRefs) return;
       if (await work.sendWithReferences(agentId, leadActions.draft, referenced)) { leadActions.setDraft(''); setCtx([]); setPicking(false); }
       return;
     }
-    if (leadActions) { leadActions.send(); return; } if (!ready) return; if ((!draft.trim() && !files.length) || files.some((f) => f.working)) return; const sent = await act.sendMessage(agentId, draft, ctx, files.map(sentForm).map(({ file, small, working, useOriginal, ...f }) => f)); if (liveMode.on && !sent) return; setCtx([]); setFiles([]); bump((n) => n + 1); };
+    if (leadActions) { leadActions.send(); return; } if (!ready) return;
+    if (sendNow && !liveMode.on) act.stopReply(agentId);
+    const sent = await act.sendMessage(agentId, draft, ctx, files.map(sentForm).map(({ file, small, working, useOriginal, ...f }) => f));
+    if (liveMode.on && !sent) return; setCtx([]); setFiles([]); bump((n) => n + 1);
+  };
   const onInput = (e: Event) => {
     const v = (e.target as HTMLTextAreaElement).value;
     if (leadActions) { leadActions.setDraft(v); return; }
@@ -1191,6 +1248,11 @@ export function Composer({ s, agentId, center, bare = false, leadActions }: Comp
   const canStop = a.state === 'working' || a.state === 'waiting';
   const cancelTurn = leadActions?.cancelTurn;
   const canSubmitDraft = leadActions?.canSubmitDraft ?? leadActions?.canSend;
+  const showSendNow = leadActions ? cancelTurn !== undefined : !liveMode.on && (canStop || pending);
+  const canSendNow = leadActions
+    ? !sendingRefs && (files.length ? filesReady(true) : leadActions.canSubmitSendNow)
+    : !!ready;
+  const bareStop = bare && a.state === 'working' && !ready;
   const machineId = leadActions ? a.failure?.machine || projectOf(s, a.project)?.machine : undefined;
   const machineName = machineId ? machineOf(s, machineId)?.name : undefined;
   // On the server, the menus list the models and efforts of the agent's machine. A change waits for the next turn,
@@ -1325,10 +1387,10 @@ export function Composer({ s, agentId, center, bare = false, leadActions }: Comp
           {cancelTurn !== undefined && <button type="button" class="send stop" disabled={!leadActions.canCancel} aria-label={tx('ui.composer.stop_this_reply')} data-tip={tx('ui.composer.stop_this_reply')} data-tip-side="left" onClick={() => leadActions.cancel(cancelTurn)}>
             <Icon name="square" size={12} />
           </button>}
-          {(cancelTurn === undefined || canSubmitDraft || files.length > 0) && <button type="button" class="send" aria-label={tx('ui.composer.send')} aria-busy={sendingRefs || uploading}
-            disabled={files.length ? !filesReady : !canSubmitDraft || sendingRefs || referenced.length > 0 && !leadActions.canSend} onClick={send}>
+          <button type="button" class="send" aria-label={tx('ui.composer.send')} aria-busy={sendingRefs || uploading}
+            disabled={files.length ? !filesReady() : !canSubmitDraft || sendingRefs || referenced.length > 0 && !leadActions.canSend} onClick={() => send()}>
             <Icon name="arrow-up" size={15} />
-          </button>}
+          </button>
         </> : <>
         <Menu class="pick" side="top" label={tx('ui.composer.subscription')} trigger={<><span class="truncate">{subLabel(s, a.subscription)}</span><Icon name="chevron-down" size={12} /></>} items={[{ heading: tx('ui.composer.subscription') }, ...subs.map((x) => ({ label: `${h.name} · ${x.name}`, sub: machineOf(s, x.machine).name, checked: x.id === a.subscription, disabled: !usableSubscription(x), why: x.signInKnown === false ? 'Not reported' : x.signedIn ? null : 'Signed out', onSelect: () => act.setAgentConfig(a.id, { subscription: x.id }) }))]} />
         <Menu class="pick" side="top" label={tx('ui.composer.model')} trigger={<><span>{a.model}</span><Icon name="chevron-down" size={12} /></>} items={[{ heading: tx('ui.composer.model_from_the_next_turn') }, ...(liveMode.on ? a.models || [] : h.models).map((m: any) => ({ label: m.label || m.id || m, checked: (m.id || m) === a.model, disabled: chatLive.busy('agent:' + a.id), onSelect: () => act.setAgentConfig(a.id, { model: m.id || m }) }))]} />
@@ -1338,14 +1400,15 @@ export function Composer({ s, agentId, center, bare = false, leadActions }: Comp
           ? <button type="button" class="send stop" disabled={chatLive.busy('agent:' + agentId)} aria-label={tx('ui.composer.stop_this_reply')} data-tip={tx('ui.composer.stop_this_reply')} data-tip-side="left" onClick={() => act.stopReply(agentId)}>
             <Icon name="square" size={12} />
           </button>
-          : bare && a.state === 'working' && !ready
-            ? <button type="button" class="send stop" aria-label={tx('ui.composer.stop_agent')} data-tip={tx('ui.composer.stop_agent')} data-tip-side="left" onClick={() => act.stopAgent(a.id)}>
+          : bareStop && <button type="button" class="send stop" aria-label={tx('ui.composer.stop_agent')} data-tip={tx('ui.composer.stop_agent')} data-tip-side="left" onClick={() => act.stopAgent(a.id)}>
               <Icon name="square" size={12} />
-            </button>
-            : <button type="button" class="send" aria-label={tx('ui.composer.send')} disabled={!ready} onClick={send}>
-              <Icon name="arrow-up" size={15} />
             </button>}
+        {(showSendNow || (!pending && !bareStop)) && <button type="button" class="send" aria-label={tx('ui.composer.send')} disabled={!ready} onClick={() => send()}>
+          <Icon name="arrow-up" size={15} />
+        </button>}
         </>}
+        {showSendNow && <button type="button" class="send" style="width:auto; margin-left:0; padding:0 6px; white-space:nowrap"
+          disabled={!canSendNow} onClick={() => send(true)}>{tx('ui.composer.send_now')}</button>}
       </div>
     </div>
   </div>;

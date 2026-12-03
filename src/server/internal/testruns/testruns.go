@@ -140,15 +140,13 @@ func (p *Part) Register(state *link.State) error {
 			link.ReportTestsListed:      p.testsListed,
 			link.ReportTestResults:      p.testResults,
 			link.ReportTestPartEnded:    p.testPartEnded,
-			link.ReportTestSourcePacked: ignoreReport,
+			link.ReportTestSourcePacked: p.testSourcePacked,
 		},
 		MachineRemoved: p.machineRemoved,
 	})
 }
 
 func ignoreSettlement(context.Context, *store.Tx, link.Settlement) error { return nil }
-
-func ignoreReport(context.Context, *store.Tx, string, *linkv1.Event) error { return nil }
 
 // kick wakes the loop. A write that queued a job or ended a run calls it; the loop's next pass reads
 // the committed state, and its tick catches a kick that came before the commit.

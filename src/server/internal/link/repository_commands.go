@@ -72,7 +72,15 @@ func cleanMergeBranch(merge *linkv1.MergeBranch) *linkv1.MergeBranch {
 	return &linkv1.MergeBranch{
 		OperationId: merge.OperationId, ResolvedPath: merge.ResolvedPath, FirstCommit: copyOptionalString(merge.FirstCommit),
 		Target: merge.Target, Branch: merge.Branch, Message: merge.Message,
+		Identity: copyGitIdentity(merge.Identity), RemoveCredits: merge.RemoveCredits,
 	}
+}
+
+func copyGitIdentity(identity *linkv1.GitIdentity) *linkv1.GitIdentity {
+	if identity == nil {
+		return nil
+	}
+	return &linkv1.GitIdentity{Name: identity.GetName(), Email: identity.GetEmail()}
 }
 
 // cleanReadBranchLog returns a copy of a valid branch log command with only its declared fields, or

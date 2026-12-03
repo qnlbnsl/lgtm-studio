@@ -2812,8 +2812,11 @@ type WriteFile struct {
 	Path string `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
 	// The SHA-256 of the content that the page read, 32 bytes. Empty for a new file.
 	BaseSha256 []byte `protobuf:"bytes,2,opt,name=base_sha256,json=baseSha256,proto3" json:"base_sha256,omitempty"`
-	// The size of the new text, at most 1,048,576 bytes.
-	Size          uint64 `protobuf:"varint,3,opt,name=size,proto3" json:"size,omitempty"`
+	// The size of the new text, at most 1,048,576 bytes, or of a design file, at most 67,108,864 bytes.
+	Size uint64 `protobuf:"varint,3,opt,name=size,proto3" json:"size,omitempty"`
+	// True for a save of the design editor (stage 2, part 9, sprint H). The content is any bytes, and
+	// the main checkout accepts it, because a repository's design file lives there.
+	DesignFile    bool `protobuf:"varint,4,opt,name=design_file,json=designFile,proto3" json:"design_file,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2867,6 +2870,13 @@ func (x *WriteFile) GetSize() uint64 {
 		return x.Size
 	}
 	return 0
+}
+
+func (x *WriteFile) GetDesignFile() bool {
+	if x != nil {
+		return x.DesignFile
+	}
+	return false
 }
 
 // WriteFileReply holds the facts of the written file.
@@ -6694,12 +6704,14 @@ const file_lgtm_link_v1_serve_proto_rawDesc = "" +
 	"\x06sha256\x18\x04 \x01(\fR\x06sha256\x12\x1b\n" +
 	"\tread_only\x18\x05 \x01(\bR\breadOnly\x12;\n" +
 	"\vmodified_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
-	"modifiedAt\"T\n" +
+	"modifiedAt\"u\n" +
 	"\tWriteFile\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12\x1f\n" +
 	"\vbase_sha256\x18\x02 \x01(\fR\n" +
 	"baseSha256\x12\x12\n" +
-	"\x04size\x18\x03 \x01(\x04R\x04size\"(\n" +
+	"\x04size\x18\x03 \x01(\x04R\x04size\x12\x1f\n" +
+	"\vdesign_file\x18\x04 \x01(\bR\n" +
+	"designFile\"(\n" +
 	"\x0eWriteFileReply\x12\x16\n" +
 	"\x06sha256\x18\x01 \x01(\fR\x06sha256\">\n" +
 	"\tGitStatus\x12\"\n" +

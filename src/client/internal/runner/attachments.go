@@ -160,7 +160,8 @@ func validAttachmentType(mediaType string) bool {
 }
 
 // sniffAttachmentType finds a file's type from its first 512 bytes by the server's rule: a HEIC
-// photo by its brand, and every other file by net/http.DetectContentType.
+// photo by its brand, and every other file by net/http.DetectContentType, without parameters, as
+// the server stores it ("text/plain; charset=utf-8" is "text/plain").
 func sniffAttachmentType(head []byte) string {
 	if len(head) >= 12 {
 		switch string(head[4:12]) {
@@ -168,7 +169,8 @@ func sniffAttachmentType(head []byte) string {
 			return attachmentHEIC
 		}
 	}
-	return http.DetectContentType(head)
+	mediaType, _, _ := strings.Cut(http.DetectContentType(head), ";")
+	return strings.TrimSpace(mediaType)
 }
 
 // attachmentImageType reports whether a type is one of the four raster types of a picture.
@@ -228,6 +230,7 @@ func privateAttachmentFolders(root, agent string) (string, error) {
 // file that is already there and matches is not fetched again, so a restart of the client fetches
 // only a file that is missing or that does not match. A file that does not match is never left in
 // the folder. Each file is written to a temporary file of the folder and renamed into place.
+// After verification, the client tries to make a JPEG copy of each HEIC photo.
 func FetchMessageFiles(ctx context.Context, root, agent string, item uint64, list []*linkv1.MessageAttachment, read AttachmentReader) error {
 	if item == 0 || read == nil || !validMessageFiles(list) {
 		return errAttachmentMismatch
@@ -247,6 +250,11 @@ func FetchMessageFiles(ctx context.Context, root, agent string, item uint64, lis
 		}
 		if err := fetchAttachment(ctx, dir, path, file, read); err != nil {
 			return err
+		}
+	}
+	for i, file := range list {
+		if file.GetMediaType() == attachmentHEIC {
+			convertAttachmentHEIC(ctx, attachmentPath(dir, i+1, file))
 		}
 	}
 	return nil
@@ -366,17 +374,25 @@ func promptBlocks(text string, files *messageFiles) ([]map[string]string, error)
 	listing.WriteString("The owner attached these files to the message. They are in a folder outside your worktree.\n")
 	for i, file := range files.list {
 		path := attachmentPath(files.dir, i+1, file)
-		picture := file.GetKind() == linkv1.AttachmentKind_ATTACHMENT_KIND_IMAGE && file.GetSize() <= attachmentImageBlockLimit
+		size, mediaType := file.GetSize(), file.GetMediaType()
+		picture := file.GetKind() == linkv1.AttachmentKind_ATTACHMENT_KIND_IMAGE && size <= attachmentImageBlockLimit
 		data, err := checkAttachmentFile(path, file, picture)
 		if err != nil {
 			return nil, err
 		}
-		fmt.Fprintf(&listing, "%d. %s, %d bytes, %s: %s", i+1, file.GetName(), file.GetSize(), file.GetMediaType(), path)
+		if mediaType == attachmentHEIC {
+			jpegPath := heicJPEGPath(path)
+			if jpegSize, jpegData, ok := readConvertedHEIC(jpegPath); ok {
+				path, size, mediaType, data = jpegPath, jpegSize, attachmentJPEG, jpegData
+				picture = jpegData != nil
+			}
+		}
+		fmt.Fprintf(&listing, "%d. %s, %d bytes, %s: %s", i+1, file.GetName(), size, mediaType, path)
 		if picture {
 			images = append(images, map[string]string{
-				"type": "image", "mimeType": file.GetMediaType(), "data": base64.StdEncoding.EncodeToString(data),
+				"type": "image", "mimeType": mediaType, "data": base64.StdEncoding.EncodeToString(data),
 			})
-		} else if file.GetKind() == linkv1.AttachmentKind_ATTACHMENT_KIND_IMAGE || file.GetMediaType() == attachmentHEIC {
+		} else if attachmentImageType(mediaType) || mediaType == attachmentHEIC {
 			listing.WriteString(" (sent as a file)")
 		}
 		listing.WriteString("\n")

@@ -19,8 +19,9 @@ import * as board from '../live/board';
 import * as mocks from '../live/mocks';
 import * as server from '../server/sync';
 import { PermissionLevel } from '@lgtm/api/agents';
+import { ClientIsolationKind, ClientIsolationState, type ClientIsolation } from '@lgtm/api/clients';
 import { agentChoicesPending, agentLevelPending, permissionSettingsPending, setAgentChoicesOnServer, setPermissionSettingsOnServer } from '../server/agent-actions';
-import { agentChoiceMenus, currentChoices, retainedAgent } from '../server/agent-records';
+import { agentChoiceMenus, currentChoices, currentMachine, retainedAgent } from '../server/agent-records';
 import { agentActionFailure, agentActionUnresolved } from '../server/agent-copy';
 import {
   connectGitHub as connectAccount, connectionsOffered, disconnectGitHub, listGitHubAccounts, QUERY_BYTES, searchGitHub, TOKEN_BYTES,
@@ -37,20 +38,31 @@ import {
 import { Avatar, Menu, Dialog, registerDialog, Empty, NotConnected, StateWord, CodeBox, SettingHelp } from '../ui';
 import { CloneFailureReason, type FolderFacts } from '@lgtm/api/projects';
 import { workflowOf } from '../server/work-records';
+// The teams of a project, a grant of its leads and the call with a request key, for sprint I of part 9.
+import { deleteTeam as deleteServerTeam, teamsOfProject, useTeams } from '../server/work-records';
+import { actionOptions, requestKey } from '../server/agent-actions';
+import { LeadGrantSchema, LeadGrantSetting, type LeadGrant } from '@lgtm/api/projects';
 import type { ComponentChildren, ComponentType, TargetedEvent } from 'preact';
 import type { Agent, DialogState, Harness, HarnessRecipe, Id, JoiningClient, Loose, Machine, Ms, Notification, Project, ProjectAssignment, Repo, Route, Settings, State, Subscription, Team } from '../types';
 import type { SignInCheck } from '../live/signin';
 import type * as liveSettings from '../live/project-settings';
 import { t as tx } from '../texts';
 import { harnessName, machineHarnessLine, machineHarnesses } from '../harnesses';
+import { ModelsOfWork } from '../models';
 import * as settings from '../server/settings';
+import * as notify from '../server/notifications';
+import { NtfyCarrierSchema, QuietHoursSchema } from '@lgtm/api/notifications';
 import { onServer } from '../server/api';
+import { terminalsOffered } from '../server/terminals';
 import { create } from '@bufbuild/protobuf';
 import { timestampMs } from '@bufbuild/protobuf/wkt';
 import { GitMessagesModelSchema } from '@lgtm/api/settings';
+import { StallWatchSchema } from '@lgtm/api/settings';
+import * as wf from '../server/workflows';
 import { MachineSignInCount } from '../signins';
 import { ApprovalRoles, BOTH_ROLES, MachineRolesDetail, RunnerFacts, RunnerTools, rolesChosen } from './tests';
 import { runsAgents } from '../server/tests';
+import { agentFilesOffered } from '../agent-files';
 
 interface ScreenProps { s: State }
 interface DialogProps { s: State; d: DialogState }
@@ -197,9 +209,40 @@ function reportedInstallations(m: Machine) {
   return Object.entries(m.harnesses ?? {}).filter(([, version]) => version !== null);
 }
 
+const ISOLATION_STATES: Partial<Record<ClientIsolationState, string>> = {
+  [ClientIsolationState.WORKS]: tx('service.machine_detail.isolation_works'),
+  [ClientIsolationState.MISSING]: tx('service.machine_detail.isolation_missing'),
+  [ClientIsolationState.REFUSED]: tx('service.machine_detail.isolation_refused'),
+};
+const memoryShare = new Intl.NumberFormat('en', { maximumFractionDigits: 1 });
+
+function MachineIsolationRows({ isolation }: { isolation: ClientIsolation }) {
+  const state = ISOLATION_STATES[isolation.state];
+  if (!state) return null;
+  const kind = isolation.kind === ClientIsolationKind.SEATBELT ? tx('service.machine_detail.isolation_seatbelt')
+    : isolation.kind === ClientIsolationKind.BUBBLEWRAP ? tx('service.machine_detail.isolation_bubblewrap') : undefined;
+  const implementation = kind && isolation.version && isolation.kind === ClientIsolationKind.BUBBLEWRAP
+    ? `${kind} ${isolation.version}` : kind;
+  const bytes = isolation.limits?.memoryHigh;
+  // A probe that names no private network, such as one from before sprint B, shows no row.
+  const network = ISOLATION_STATES[isolation.privateNetwork];
+  const limit = bytes === undefined ? tx('service.machine_detail.no_limits')
+    : bytes >= 1024n ** 3n ? tx('service.machine_detail.memory_gib', { value: memoryShare.format(Number(bytes) / 1024 ** 3) })
+    : tx('service.machine_detail.memory_mib', { value: memoryShare.format(Number(bytes) / 1024 ** 2) });
+  return <>
+    <dt>{tx('service.machine_detail.isolation')}</dt>
+    <dd>{implementation ? `${implementation} · ${state}` : state}</dd>
+    <dt>{tx('service.machine_detail.limits')}</dt>
+    <dd>{limit}</dd>
+    {network && <><dt>{tx('service.machine_detail.private_network')}</dt><dd>{network}</dd></>}
+  </>;
+}
+
 function MachineDetail({ s, m, now }: { s: State; m: Machine; now: Ms }) {
   const repositoryMode = s.server.repositoryMode;
   const agentMode = s.server.agentMode;
+  const scope = server.captureSession();
+  const isolation = scope && currentMachine(scope, m.id)?.isolation;
   const ags = machineAgents(s, m.id);
   const linkedAgents = agentMode ? ags : ags.filter(running);
   const details = s.machineDetails;
@@ -241,6 +284,7 @@ function MachineDetail({ s, m, now }: { s: State; m: Machine; now: Ms }) {
         <dd>
           {repositoryMode && settings.settingsOffered() ? <AgentLimit m={m} /> : repositoryMode ? <>{tx('service.machine_detail.limit_at_once', { limit: m.slots.limit })}</> : <Num id={'lim-' + m.id} value={live.on ? '' : m.slots.limit} min={1} max={64} unit="at once" onChange={(v) => update(() => { m.slots.limit = v; })} />}
         </dd>
+        {isolation && <MachineIsolationRows isolation={isolation} />}
       </dl>
       <MachineRolesDetail m={m} />
     </div>
@@ -1904,6 +1948,7 @@ function QuietForm({ s }: ScreenProps) {
 }
 
 export function Notifications({ s }: ScreenProps) {
+  if (s.server.repositoryMode && notify.notificationsOffered()) return <ServerNotifications s={s} />;
   if (s.server.repositoryMode) return <div class="view-body">
     <div class="page">
       <div class="page-head"><h1 class="page-title">{tx('service.notifications.notifications')}</h1></div>
@@ -1911,6 +1956,235 @@ export function Notifications({ s }: ScreenProps) {
     </div>
   </div>;
   return <NotificationSettings s={s} />;
+}
+
+// ---- notifications on a server (sprint E of the rest of the website) ----------------------------------------------
+// ntfy is the only carrier, by the owner's decision of 2026-12-02, so the page shows no email section on a server.
+const SERVER_EVENTS: [event: notify.NotifyEvent, label: string, hint: string][] = [
+  [notify.NotifyEvent.QUESTION, EVENTS[0]![1], EVENTS[0]![2]],
+  [notify.NotifyEvent.APPROVAL, EVENTS[1]![1], EVENTS[1]![2]],
+  [notify.NotifyEvent.MERGE, EVENTS[2]![1], EVENTS[2]![2]],
+  [notify.NotifyEvent.AGENT_FAILED, EVENTS[3]![1], EVENTS[3]![2]],
+  [notify.NotifyEvent.SPRINT_DONE, EVENTS[4]![1], EVENTS[4]![2]],
+  [notify.NotifyEvent.ACCOUNT_LIMIT, tx('service.extra_events.account_attention'), ''],
+  [notify.NotifyEvent.POST_WAITING, tx('service.extra_events.board_post_awaiting_reply'), ''],
+];
+// The mock's kind of a notification, which names its chip and its colour.
+const SERVER_KIND: Partial<Record<notify.NotifyEvent, string>> = {
+  [notify.NotifyEvent.QUESTION]: 'question', [notify.NotifyEvent.APPROVAL]: 'approval', [notify.NotifyEvent.MERGE]: 'merge',
+  [notify.NotifyEvent.AGENT_FAILED]: 'failed', [notify.NotifyEvent.SPRINT_DONE]: 'sprint',
+};
+const serverKindLabel = (event: notify.NotifyEvent): string =>
+  NOTE_KIND[SERVER_KIND[event] ?? ''] ?? SERVER_EVENTS.find((x) => x[0] === event)?.[1] ?? tx('service.notification_settings.attention_needed');
+const SERVER_DELIVERY: Partial<Record<notify.DeliveryState, string>> = {
+  [notify.DeliveryState.SENT]: 'sent', [notify.DeliveryState.FAILED]: 'failed', [notify.DeliveryState.HELD]: 'quiet',
+  [notify.DeliveryState.NO_CARRIER]: 'off', [notify.DeliveryState.PENDING]: 'pending',
+};
+const deliveryWords = (key: string): [string, string] => key === 'pending' ? [tx('notifications.pending'), 'muted'] : DELIVERY[key] || DELIVERY.off!;
+async function saveNotify(edit: (next: notify.NotificationSettings) => void, token?: notify.TokenChange): Promise<boolean> {
+  const result = await notify.saveNotificationSettings(edit, token);
+  if (result.refused) act.toast(result.refused, 'error');
+  return result.stored;
+}
+
+function ServerNotifications(_: ScreenProps) {
+  const now = useNow();
+  const set = notify.notificationSettings();
+  const list = notify.notificationHistory();
+  const saving = notify.notificationSettingsSaving();
+  const ntfy = set?.ntfy;
+  const on = !!ntfy?.enabled && !!ntfy.server;
+  const rows = list ?? [];
+  const unread = rows.filter((n) => !n.read).length;
+  const failed = rows.filter((n) => n.state === notify.DeliveryState.FAILED).length;
+  const [showAll, setShowAll] = useState(false);
+  const shown = showAll ? rows : rows.slice(0, 12);
+  const call = (run: () => Promise<unknown>) => { run().catch((error) => act.toast(notify.failure(error), 'error')); };
+  const open = (n: notify.Notification) => {
+    if (!n.read) call(() => notify.markNotificationsRead([n.id]));
+    go(n.route);
+  };
+  const setEvent = (event: notify.NotifyEvent, value: boolean) => void saveNotify((next) => {
+    next.events = value ? [...new Set([...next.events, event])] : next.events.filter((x) => x !== event);
+  });
+  let lastDay: string | null = null;
+  return <div class="view-body">
+    <div class="page">
+      <div class="page-head">
+        <h1 class="page-title">{tx('service.notification_settings.notifications')}</h1>
+        <span class="sub row" style="gap:6px">
+          <i class={cx('dot', on ? (failed ? 'failed' : 'working') : 'idle')} />
+          {on ? tx('service.notification_settings.sending_to_ntfy_topic', { ntfy_topic: <span class="mono">{ntfy!.topic}</span> }) : tx('service.notification_settings.not_set_up')}
+        </span>
+      </div>
+      <fieldset class="svc-split" disabled={!set || saving} aria-busy={!set || saving} style="border:0;padding:0;margin:0;min-width:0">
+        <div class="svc-side">
+          <Section title={tx('service.notification_settings.ntfy')} sub={tx('service.notification_settings.send_alerts_to_your_ntfy_topic')}>
+            {notify.phoneInvitationOpen() && <div class="callout info" style="align-items:center;margin-bottom:var(--space-3)">
+              <Icon name="smartphone" size={15} />
+              <span class="grow">{tx('service.notification_settings.alerts_reach_your_phone_when_an')}</span>
+              <button type="button" class="icon-btn sm" aria-label={tx('service.notification_settings.dismiss')} onClick={() => void notify.dismissPhoneInvitation().then((r) => r.refused && act.toast(r.refused, 'error'))}>
+                <Icon name="x" size={13} />
+              </button>
+            </div>}
+            {set && <ServerNtfyForm key={`${ntfy?.server}\n${ntfy?.topic}`} settings={set} />}
+          </Section>
+          <Section title={tx('service.notification_settings.events')}>
+            <div class={cx('svc-rows', !on && 'svc-off')}>
+              {SERVER_EVENTS.map(([event, label, hint]) => <Row key={event} label={label} hint={hint || undefined}>
+                <Switch on={!!set?.events.includes(event)} label={label} onChange={(v) => setEvent(event, v)} />
+              </Row>)}
+            </div>
+          </Section>
+          <Section title={tx('service.notification_settings.quiet_hours')}>
+            {set && <ServerQuietForm key={JSON.stringify(set.quiet ?? {})} settings={set} />}
+          </Section>
+        </div>
+        <div class="svc-main" data-main>
+          <Section title={tx('service.notification_settings.recent_notifications')} sub={unread ? tx('service.notification_settings.unread', { unread }) : tx('service.notification_settings.all_read')} action={<button type="button" class="btn sm ghost" disabled={!unread} onClick={() => call(() => notify.markNotificationsRead([], true))}>
+            <Icon name="check" size={13} />
+            {tx('service.notification_settings.mark_all_read')}
+          </button>}>
+            {list && rows.length === 0 && <Empty title={tx('service.notification_settings.no_notifications')} icon="bell" />}
+            <ul class="svc-notes" aria-busy={!list}>
+              {shown.map((n) => {
+                const ts = notify.createdMs(n);
+                const d = dayLabel(ts, now); const head = d !== lastDay ? <li class="svc-day" key={'d' + n.id}>{d}</li> : null; lastDay = d;
+                const kind = SERVER_KIND[n.event] ?? 'other';
+                const del = SERVER_DELIVERY[n.state] ?? 'off'; const [dw, dc] = deliveryWords(del);
+                const reasons = n.deliveries.filter((x) => x.reason).map((x) => `ntfy: ${x.reason}`).join(' · ');
+                return <>
+                  {head}
+                  <li key={n.id} class={cx('svc-note', !n.read && 'unread', kind === 'failed' && 'failed')}>
+                    <i class="pip" aria-label={n.read ? null! : tx('service.notification_settings.unread_2')} />
+                    <span class={cx('kind', kind === 'failed' ? 'failed' : n.read ? 'closed' : kind)}>{serverKindLabel(n.event)}</span>
+                    {n.route ? <a class="title truncate" href={href(n.route)} onClick={(e) => { e.preventDefault(); open(n); }}>{n.title}</a>
+                      : <span class="title truncate">{n.title}</span>}
+                    <span class="from muted truncate">{tx('service.notification_settings.lgtm_studio')}</span>
+                    <span class={cx('del', dc)} title={reasons || (del === 'off' ? tx('service.notification_settings.notifications_were_not_set_up') : null!)}>
+                      {del === 'failed' ? <Icon name="circle-alert" size={13} /> : del === 'sent' ? <Icon name="check" size={13} /> : null}
+                      {dw}
+                      {del === 'failed' && <button type="button" class="link" onClick={() => { act.toast(tx('service.notification_settings.sending_again')); call(() => notify.retryNotification(n.id)); }}>
+                        {tx('service.notification_settings.retry')}
+                      </button>}
+                    </span>
+                    <time class="muted">{now - ts < DAY ? clock(ts) : tx('service.notification_settings.ago', { ago: ago(ts, now) })}</time>
+                  </li>
+                </>;
+              })}
+            </ul>
+            {rows.length > 12 && <button type="button" class="btn sm ghost" style="margin-top:6px" onClick={() => setShowAll(!showAll)}>
+              {showAll ? tx('service.notification_settings.show_fewer') : tx('service.notification_settings.show_all_list', { list: rows.length })}
+            </button>}
+          </Section>
+        </div>
+      </fieldset>
+    </div>
+  </div>;
+}
+
+function ServerNtfyForm({ settings: set }: { settings: notify.NotificationSettings }) {
+  const saved = set.ntfy ?? create(NtfyCarrierSchema);
+  const configured = !!saved.server;
+  const [f, setF] = useState({ server: saved.server, topic: saved.topic, token: '' }); const [show, setShow] = useState(false);
+  const [testing, setTesting] = useState(false);
+  const dirty = f.server !== saved.server || f.topic !== saved.topic || !!f.token;
+  const bad = notify.ntfyServerProblem(f.server.trim());
+  const badTopic = notify.ntfyTopicProblem(f.topic.trim());
+  const badToken = notify.ntfyTokenProblem(f.token);
+  const can = f.server.trim() && f.topic.trim() && !bad && !badTopic && !badToken && dirty;
+  const fld = (k: string) => (e: Field) => setF({ ...f, [k]: e.currentTarget.value });
+  const carrier = (patch: Partial<{ enabled: boolean; server: string; topic: string }>) => (next: notify.NotificationSettings) => {
+    next.ntfy = create(NtfyCarrierSchema, { enabled: saved.enabled, server: saved.server, topic: saved.topic, ...patch });
+  };
+  const save = async () => {
+    if (!can) return;
+    const token = f.token;
+    const stored = await saveNotify(carrier({ server: f.server.trim(), topic: f.topic.trim(), enabled: configured ? saved.enabled : true }), token ? { set: token } : undefined);
+    if (!stored) return;
+    setF((x) => ({ ...x, token: '' }));
+    if (!configured) act.toast(tx('service.ntfy_form.notifications_are_on'));
+  };
+  const test = async () => {
+    setTesting(true);
+    try {
+      const result = await notify.sendTestNotification();
+      if (result.accepted) act.toast(tx('service.send_test.test_sent_to_ntfy_topic', { ntfy_topic: saved.topic }), 'ok');
+      else act.toast(result.reason || tx('service.send_test.could_not_reach_server', { server: saved.server }), 'error');
+    } catch (error) {
+      act.toast(notify.failure(error), 'error');
+    } finally {
+      setTesting(false);
+    }
+  };
+  const off = () => act.confirm({ title: tx('service.ntfy_form.turn_off_notifications'), body: tx('service.ntfy_form.the_server_topic_and_token_are'), action: tx('service.ntfy_form.turn_off'),
+    onConfirm: () => void saveNotify(carrier({ enabled: false, server: '', topic: '' }), saved.tokenSet ? { clear: true } : undefined) });
+  return <form class="svc-form" aria-label={tx('service.ntfy_form.ntfy_delivery')} onSubmit={(e) => { e.preventDefault(); void save(); }}>
+    {configured && <Row label={tx('service.ntfy_form.ntfy_delivery')}>
+      <Switch on={saved.enabled} label={tx('service.ntfy_form.ntfy_enabled')} onChange={(enabled) => void saveNotify(carrier({ enabled }))} />
+    </Row>}
+    <div class="field">
+      <label for="nt-server">{tx('service.ntfy_form.ntfy_server')}</label>
+      <input id="nt-server" class="input mono" value={f.server} onInput={fld('server')} placeholder="https://ntfy.example.com" spellcheck={'false' as unknown as boolean} autocapitalize="off" />
+      {bad && <span class="error">{bad}</span>}
+    </div>
+    <div class="field">
+      <label for="nt-topic">{tx('service.ntfy_form.topic')}</label>
+      <input id="nt-topic" class="input mono" value={f.topic} onInput={fld('topic')} placeholder={tx('service.ntfy_form.lgtm_alerts')} spellcheck={'false' as unknown as boolean} autocapitalize="off" />
+      {badTopic ? <span class="error">{badTopic}</span> : <span class="hint">{tx('service.ntfy_form.subscribe_to_the_same_topic_in')}</span>}
+    </div>
+    <div class="field">
+      <label for="nt-token">{tx('service.ntfy_form.access_token_optional', { span: (children) => <span class="faint" style="font-weight:var(--weight-body)">{children}</span> })}</label>
+      <span class="row">
+        <input id="nt-token" class="input mono grow" type={(show ? 'text' : 'password') as 'text'} value={f.token} onInput={fld('token')} placeholder={saved.tokenSet ? tx('service.ntfy_form.token_is_set_enter_a_replacement') : tx('service.ntfy_form.tk')} autocomplete="off" spellcheck={'false' as unknown as boolean} />
+        <button type="button" class="btn icon" aria-label={show ? tx('service.ntfy_form.hide_the_token') : tx('service.ntfy_form.show_the_token')} aria-pressed={show} onClick={() => setShow(!show)}>
+          <Icon name={show ? 'eye-off' : 'eye'} size={14} />
+        </button>
+      </span>
+      {badToken && <span class="error">{badToken}</span>}
+    </div>
+    <div class="row" style="flex-wrap:wrap">
+      <button type="submit" class="btn primary" disabled={!can}>{configured ? tx('service.ntfy_form.save_changes') : tx('service.ntfy_form.turn_on')}</button>
+      <button type="button" class="btn" disabled={!configured || dirty || !saved.enabled || testing} aria-busy={testing} data-tip={!configured ? tx('service.ntfy_form.turn_notifications_on_first') : dirty ? tx('service.ntfy_form.save_your_changes_first') : null!} onClick={() => void test()}>
+        <Icon name="send" size={13} />
+        {tx('service.ntfy_form.send_a_test')}
+      </button>
+      <span class="grow" />
+      {saved.tokenSet && <button type="button" class="btn ghost" onClick={() => void saveNotify(() => {}, { clear: true })}>{tx('service.ntfy_form.clear_token')}</button>}
+      {configured && <button type="button" class="btn ghost" onClick={off}>{tx('service.ntfy_form.turn_off')}</button>}
+    </div>
+  </form>;
+}
+
+function ServerQuietForm({ settings: set }: { settings: notify.NotificationSettings }) {
+  const saved = set.quiet;
+  const zone = saved?.timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+  const initial = { on: !!saved?.on, start: saved?.start || '22:00', end: saved?.end || '07:00', timeZone: zone, urgentBypass: !!saved?.urgentBypass };
+  const [f, setF] = useState(initial);
+  const dirty = (Object.keys(initial) as (keyof typeof initial)[]).some((k) => f[k] !== initial[k]) || !saved;
+  const patch = (p: Partial<typeof initial>) => setF({ ...f, ...p });
+  const save = () => void saveNotify((next) => { next.quiet = create(QuietHoursSchema, { ...f, timeZone: f.timeZone.trim() }); });
+  return <form class="svc-form" aria-label={tx('service.quiet_form.quiet_hours')} onSubmit={(e) => { e.preventDefault(); save(); }}>
+    <Row label={tx('service.quiet_form.hold_alerts_at_night')} hint={tx('service.quiet_form.open_alerts_are_sent_when_quiet')}>
+      <Switch on={f.on} label={tx('service.quiet_form.quiet_hours')} onChange={(on) => patch({ on })} />
+    </Row>
+    <div class="field">
+      <label for="q-from">{tx('service.quiet_form.from')}</label>
+      <input id="q-from" class="input" type="time" value={f.start} onInput={(e) => patch({ start: e.currentTarget.value })} />
+    </div>
+    <div class="field">
+      <label for="q-to">{tx('service.quiet_form.quiet_hours_end')}</label>
+      <input id="q-to" class="input" type="time" value={f.end} onInput={(e) => patch({ end: e.currentTarget.value })} />
+    </div>
+    <div class="field">
+      <label for="q-zone">{tx('service.quiet_form.time_zone')}</label>
+      <input id="q-zone" class="input" value={f.timeZone} onInput={(e) => patch({ timeZone: e.currentTarget.value })} placeholder={tx('service.quiet_form.america_chicago')} spellcheck={'false' as unknown as boolean} />
+    </div>
+    <Row label={tx('service.quiet_form.let_urgent_alerts_through')} hint={tx('service.quiet_form.agent_failures_account_problems_and_a')}>
+      <Switch on={f.urgentBypass} label={tx('service.quiet_form.let_urgent_alerts_through')} onChange={(urgentBypass) => patch({ urgentBypass })} />
+    </Row>
+    <button type="submit" class="btn primary" disabled={!dirty || !f.start || !f.end || !f.timeZone.trim()}>{tx('service.quiet_form.save_quiet_hours')}</button>
+  </form>;
 }
 
 function NotificationSettings({ s }: ScreenProps) {
@@ -2095,12 +2369,53 @@ function ServerCredits() {
     </Row>
   </div>;
 }
-// Defaults on a server: the permission levels of new agents from the request service, and the removal of credits from
-// the settings of the service.
+// The workspace folder of new repositories, and the need-to-know of new teams, in the settings of the service. Stage 2,
+// part 9, sprint I. The folder is empty for none, or an absolute path of at most 4,096 bytes.
+const WORKSPACE_BYTES = 4096;
+function workspaceProblem(value: string): string | null {
+  if (!value) return null;
+  if (!value.startsWith('/')) return tx('settings.defaults.workspace_absolute');
+  return new TextEncoder().encode(value).length > WORKSPACE_BYTES ? tx('settings.defaults.workspace_length') : null;
+}
+function ServerWorkspace() {
+  const { record, saving, save } = useServiceSettings();
+  const saved = record?.settings.workspaceFolder ?? '';
+  const [draft, setDraft] = useState<string | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const commit = async (value: string) => {
+    const next = value.trim();
+    const wrong = workspaceProblem(next);
+    setProblem(wrong);
+    if (wrong) return;
+    if (next !== saved && !await save((n) => { n.workspaceFolder = next; })) return;
+    setDraft(null);
+  };
+  return <div class="svc-rows" aria-busy={!record || saving}>
+    <Row label={tx('service.defaults.where_is_your_workspace')} id="df-workspace" hint={tx('service.defaults.lgtm_studio_s_git_commands_work')}>
+      <input id="df-workspace" class="input mono" value={draft ?? saved} disabled={!record || saving} spellcheck={false} aria-invalid={problem ? true : undefined}
+        onInput={(e) => { setDraft(e.currentTarget.value); setProblem(null); }} onChange={(e) => void commit(e.currentTarget.value)} />
+      {problem && <span class="svc-err">{problem}</span>}
+    </Row>
+  </div>;
+}
+function ServerNeedToKnowDefault() {
+  const { record, saving, save } = useServiceSettings();
+  return <div class="svc-rows" aria-busy={!record || saving}>
+    <Row label={tx('service.defaults.need_to_know_messages')} hint={tx('service.defaults.new_teams_keep_direct_messages_private')}>
+      <Switch on={record?.settings.needToKnow} label={tx('service.defaults.need_to_know_messages')} disabled={!record || saving}
+        onChange={(v) => save((next) => { next.needToKnow = v; })} />
+    </Row>
+  </div>;
+}
+// Defaults on a server, in the mock's order: the workspace folder, the permission levels of new agents from the request
+// service, then the need-to-know of new teams and the removal of credits from the settings of the service.
 function ServerDefaults(props: ScreenProps) {
+  const offered = settings.settingsOffered();
   return <>
+    {offered && <ServerWorkspace />}
     {requestsOffered() && <ServerPermissionDefaults {...props} />}
-    {settings.settingsOffered() && <ServerCredits />}
+    {offered && <ServerNeedToKnowDefault />}
+    {offered && <ServerCredits />}
   </>;
 }
 // Remote access on a server: the public address behind the owner's proxy, or the forwarding of a port without one.
@@ -2122,7 +2437,7 @@ function ServerRemote({ s }: ScreenProps) {
   const port = page.port || (page.protocol === 'https:' ? '443' : '80');
   const host = (s.machines.find((m) => m.here)?.name ?? page.hostname).toLowerCase();
   const local = `${page.protocol}//127.0.0.1:${port}`;
-  return <form onSubmit={(e) => { e.preventDefault(); void submit(); }} aria-busy={!record || saving}>
+  return <>{terminalsOffered() && <ServerTerminalSwitch />}<form onSubmit={(e) => { e.preventDefault(); void submit(); }} aria-busy={!record || saving}>
     <fieldset disabled={!record || saving} style={settingsFieldset}>
       <div class="svc-rows">
         <Row label={tx('service.remote.behind_your_https_proxy')} hint={tx('service.remote.turn_on_when_a_proxy_such')}>
@@ -2145,7 +2460,17 @@ function ServerRemote({ s }: ScreenProps) {
       {dirty && <button type="button" class="btn ghost" disabled={saving} onClick={() => setEdits({})}>{tx('service.remote.discard')}</button>}
       <span class="muted" style="font-size:var(--text-sm)">{!dirty ? tx('service.remote.no_unsaved_changes') : bad ? tx('service.remote.fix_the_marked_field_to_save') : ''}</span>
     </div>
-  </form>;
+  </form></>;
+}
+// The switch of the terminals on a server (sprint C). Turning it off closes every terminal.
+function ServerTerminalSwitch() {
+  const { record, saving, save } = useServiceSettings();
+  return <div class="svc-rows" aria-busy={!record || saving}>
+    <Row label={tx('service.remote.project_terminal')} hint={tx('service.remote.turning_it_on_lets_signed_in')}>
+      <Switch on={record?.settings.terminalsEnabled} label={tx('service.remote.project_terminal')} disabled={!record || saving}
+        onChange={(v) => save((next) => { next.terminalsEnabled = v; })} />
+    </Row>
+  </div>;
 }
 // The models that the machines describe, by harness, for the model of Git messages. A model that two machines describe
 // is listed once, with the efforts of its latest description.
@@ -2292,10 +2617,144 @@ const SERVER_SECTIONS: Record<string, ComponentType<ScreenProps>> = { 'stall-wat
 const SETTINGS_SECTIONS: Record<string, ComponentType<ScreenProps>> = { remote: ServerRemote, git: ServerGitMessages, about: ServerAbout };
 /** The section of Settings that a server draws: Connections with its connections, Defaults and the sections of sprint B with its settings, the others with its requests. */
 const serverSection = (id: string): ComponentType<ScreenProps> | undefined =>
-  id === 'connections' ? (connectionsOffered() || settings.settingsOffered() ? RealConnections : undefined)
+  id === 'stall-watch' && settings.settingsOffered() ? ServerStallWatch
+    : id === 'workflow' ? (wf.workflowsOffered() ? ServerWorkflowDefaults : undefined)
+    : id === 'connections' ? (connectionsOffered() || settings.settingsOffered() ? RealConnections : undefined)
     : id === 'defaults' ? (requestsOffered() || settings.settingsOffered() ? ServerDefaults : undefined)
     : settings.settingsOffered() && SETTINGS_SECTIONS[id] ? SETTINGS_SECTIONS[id]
     : requestsOffered() ? SERVER_SECTIONS[id] : undefined;
+
+// ---- the stall watch and the workflow on a server (stage 2, part 9, sprint D) ------------------
+// The mock's values, which a new server also holds.
+const STALL_DEFAULTS = { on: true, workerMinutes: 10, leadMinutes: 20, assignedMinutes: 5, wakeOnce: true, replaceAfter: 3, usageWaitMinutes: 5, usageTries: 12, crashRestarts: 1, teamIdleMinutes: 60 };
+/** A whole number that is saved when the field is left. A value outside its range is not sent, and the field shows the stored value again. */
+function SavedNum({ id, value, unit, min, max, disabled, onSave }: { id: string; value: number | undefined; unit?: string; min: number; max: number; disabled?: boolean; onSave: (v: number) => unknown }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const commit = (text: string) => {
+    setDraft(null);
+    const v = Number(text);
+    if (text !== '' && Number.isInteger(v) && v >= min && v <= max && v !== value) void onSave(v);
+  };
+  return <span class="row" style="gap:6px">
+    <input id={id} class="input num-field" type="number" inputmode="numeric" min={min} max={max} disabled={disabled} value={draft ?? (value === undefined ? '' : String(value))}
+      onInput={(e) => setDraft(e.currentTarget.value)} onChange={(e) => commit(e.currentTarget.value)} />
+    {unit && <span class="muted">{unit}</span>}
+  </span>;
+}
+// Stall watch on a server: the rules of the service's settings, and the standing rules of the request service.
+function ServerStallWatch(props: ScreenProps) {
+  const { record, saving, save } = useServiceSettings();
+  const w = record?.settings.stall ?? create(StallWatchSchema, STALL_DEFAULTS);
+  const disabled = !record || saving;
+  const set = (patch: Partial<typeof STALL_DEFAULTS>) => save((n) => { const next = n.stall ?? create(StallWatchSchema, STALL_DEFAULTS); Object.assign(next, patch); n.stall = next; });
+  const num = (id: string, label: string, key: keyof typeof STALL_DEFAULTS, min: number, max: number, unit: string, hint?: string) => <Row label={label} id={id} hint={hint}>
+    <SavedNum id={id} value={w[key] as number} min={min} max={max} unit={unit} disabled={disabled} onSave={(v) => set({ [key]: v })} />
+  </Row>;
+  return <div class="svc-rows" aria-busy={disabled}>
+    <Row label={tx('service.stall_watch.stall_watch')} hint={tx('service.stall_watch.the_part_of_the_service_that')}>
+      <Switch on={w.on} label={tx('service.stall_watch.stall_watch')} disabled={disabled} onChange={(v) => set({ on: v })} />
+    </Row>
+    <div class={cx('svc-group', !w.on && 'svc-off')}>
+      <h3>{tx('service.stall_watch.stall_detection')}</h3>
+      {num('sd-a', tx('service.stall_watch.assigned_not_started'), 'assignedMinutes', 1, 120, 'minutes')}
+      {num('sd-w', tx('service.stall_watch.worker_no_output'), 'workerMinutes', 1, 240, 'minutes')}
+      {num('sd-l', tx('service.stall_watch.lead_no_output'), 'leadMinutes', 1, 240, 'minutes')}
+      <Row label={tx('service.stall_watch.wake_it_once_first')} hint={tx('service.stall_watch.a_stuck_agent_gets_one_wake')}>
+        <Switch on={w.wakeOnce} label={tx('service.stall_watch.wake_it_once_first')} disabled={disabled} onChange={(v) => set({ wakeOnce: v })} />
+      </Row>
+      {num('sd-r', tx('service.stall_watch.replace_the_worker'), 'replaceAfter', 1, 9, 'stalls', tx('service.stall_watch.after_this_many_stalls_in_a'))}
+      <h3>{tx('service.stall_watch.failure_handling')}</h3>
+      {num('sd-c', tx('service.stall_watch.wait_after_a_usage_limit'), 'usageWaitMinutes', 1, 120, 'minutes')}
+      {num('sd-cr', tx('service.stall_watch.try_again'), 'usageTries', 0, 99, 'times', tx('service.stall_watch.then_the_agent_stops_and_the'))}
+      {num('sd-x', tx('service.stall_watch.restart_after_a_crash'), 'crashRestarts', 0, 9, 'times')}
+      {num('sd-i', tx('service.stall_watch.close_an_idle_team'), 'teamIdleMinutes', 5, 1440, 'minutes', tx('service.stall_watch.a_team_with_no_work_for'))}
+      {requestsOffered() && <>
+        <h3>{tx('service.stall_watch.approvals')}</h3>
+        <ServerStandingRules {...props} />
+      </>}
+    </div>
+  </div>;
+}
+// Workflow on a server: the order of the overrides, "Check again", and the defaults of new projects, which are the
+// settings of the service's override. A change clones the shipped workflow as the service's override when none exists.
+function ServerWorkflowDefaults({ s }: ScreenProps) {
+  const [entries, setEntries] = useState<wf.WorkflowEntry[] | null>(null);
+  const [base, setBase] = useState<{ version: number; workflow: wf.Workflow } | null>(null);
+  const [busy, setBusy] = useState(false), [error, setError] = useState('');
+  const [checked, setChecked] = useState<'loading' | { at: number; same: boolean } | null>(null);
+  const [scope] = useState(server.captureSession);
+  const mark = (list: wf.WorkflowEntry[]) => list.map((e) => `${e.scope}:${e.repositoryId ?? ''}:${e.version}`).join(',');
+  const load = async () => {
+    const list = await wf.listWorkflows();
+    const own = list.find((e) => e.scope === wf.WorkflowScope.SERVICE);
+    const r = await wf.readWorkflow({ scope: own ? wf.WorkflowScope.SERVICE : wf.WorkflowScope.SHIPPED });
+    if (!scope?.isCurrent()) return list;
+    setEntries(list); setBase({ version: own ? r.version : 0, workflow: r.workflow! }); setError('');
+    return list;
+  };
+  useEffect(() => { load().catch((e) => { if (scope?.isCurrent()) setError(wf.failure(e)); }); }, []);
+  const service = entries?.find((e) => e.scope === wf.WorkflowScope.SERVICE);
+  const values = base ? wf.settingsOf(base.workflow) : undefined;
+  const change = async (edit: (n: NonNullable<typeof values>) => void) => {
+    if (!base || busy) return;
+    const next = wf.copyWorkflow(base.workflow);
+    next.settings = wf.settingsOf(next);
+    edit(next.settings);
+    setBusy(true);
+    try { await wf.saveWorkflow({ scope: wf.WorkflowScope.SERVICE }, base.version, next); await load(); markSaved(); }
+    catch (e) { act.toast(wf.failure(e), 'error'); await load().catch(() => {}); }
+    finally { if (scope?.isCurrent()) setBusy(false); }
+  };
+  const checkAgain = async () => {
+    if (checked === 'loading') return;
+    const before = entries ? mark(entries) : '';
+    setChecked('loading');
+    try { const list = await load(); if (scope?.isCurrent()) setChecked({ at: Date.now(), same: mark(list) === before }); }
+    catch (e) { if (scope?.isCurrent()) { setChecked(null); setError(wf.failure(e)); } }
+  };
+  const disabled = !values || busy;
+  return <div class="svc-rows" aria-busy={!entries || busy}>
+    {error && <p class="error-text" role="alert" style="margin:0">{error}</p>}
+    <Row label={tx('service.workflow_settings.workflow')} hint={tx('service.workflow_settings.lgtm_studio_ships_one_workflow_override')}>
+      <span class="row"><a class="link" href={href('/workflows')} style="font-weight:var(--weight-medium)">{tx('service.workflow_settings.build_loop')}</a><span class="badge outline">{tx('service.workflow_settings.default')}</span></span>
+    </Row>
+    <Row label={tx('service.workflow_settings.your_overrides')} hint={tx('service.workflow_settings.files_here_replace_the_default_workflow')} top>
+      <span class="row" style="flex-wrap:wrap">
+        <ul class="svc-lines grow" aria-label={tx('service.workflow_settings.your_overrides')}>
+          <li>
+            <Icon name={service ? 'circle-check' : 'circle'} size={14} class={service ? 'success-text' : 'faint'} />
+            <span class="mono">build-loop.json</span>
+            <span class="muted">{!entries ? '' : service ? tx('workflows.workflows.version', { version: service.version }) : tx('service.workflow_settings.not_found_the_default_is_used')}</span>
+          </li>
+        </ul>
+        <button type="button" class="btn" aria-busy={checked === 'loading'} onClick={() => void checkAgain()}>
+          {checked === 'loading' ? tx('service.workflow_settings.checking') : tx('service.workflow_settings.check_again')}
+        </button>
+      </span>
+      {checked && checked !== 'loading' && <span class="svc-hint" role="status">{checked.same ? tx('service.workflow_settings.checked_at_clock_nothing_changed', { clock: clock(checked.at) }) : tx('settings.workflow.checked_at', { clock: clock(checked.at) })}</span>}
+    </Row>
+    <Row label={tx('service.workflow_settings.one_repository')} hint={tx('service.workflow_settings.a_lgtm_folder_in_a_repository')} top>
+      <ul class="svc-lines" aria-label={tx('service.workflow_settings.one_repository')}>
+        {s.repos.map((r) => { const own = entries?.find((e) => e.scope === wf.WorkflowScope.REPOSITORY && e.repositoryId === r.id);
+          return <li key={r.id}>
+            <Icon name="folder-git-2" size={14} class="faint" />
+            <a class="link mono" href={href('/r/' + r.id)}>{r.name}</a>
+            {own ? <><span class="mono">.lgtm/build-loop.json</span><span class="muted">{tx('workflows.workflows.version', { version: own.version })}</span></>
+              : <span class="muted">{entries ? tx('service.workflow_settings.no_lgtm_folder') : ''}</span>}
+          </li>; })}
+      </ul>
+    </Row>
+    <Row label={tx('service.workflow_settings.write_tests_first')} hint={tx('service.workflow_settings.new_projects_start_with_tests_on')}>
+      <Switch on={values?.testsFirst} label={tx('service.workflow_settings.write_tests_first')} disabled={disabled} onChange={(v) => void change((n) => { n.testsFirst = v; })} />
+    </Row>
+    <Row label={tx('service.workflow_settings.agent_review')} hint={tx('service.workflow_settings.reviewers_score_each_change_in_rounds')}>
+      <Switch on={values?.agentReview} label={tx('service.workflow_settings.agent_review')} disabled={disabled} onChange={(v) => void change((n) => { n.agentReview = v; })} />
+    </Row>
+    <Row label={tx('service.workflow_settings.review_rounds')} id="wf-r" hint={tx('service.workflow_settings.a_minor_finding_scores_1_point')}>
+      <SavedNum id="wf-r" value={values?.fullRounds} min={1} max={20} unit="at most" disabled={disabled} onSave={(v) => change((n) => { n.fullRounds = v; })} />
+    </Row>
+  </div>;
+}
 
 function Appearance({ s }: ScreenProps) {
   const p = s.prefs;
@@ -2746,7 +3205,7 @@ export function SettingsShell({ s, current, children }: { s: State; current: str
   return <div class="view-body">
     <div class="svc-settings">
       <nav class="svc-nav" aria-label={tx('service.settings_shell.settings')}>
-        {SETTINGS_PAGES.map(([id, label, icon]) => <a key={id} class="nav-item" href={href('/' + id)} aria-current={current === id ? 'page' : undefined}>
+        {[...SETTINGS_PAGES, ...(agentFilesOffered() ? [['agent-files', tx('agent_files.nav'), 'file-text'] as [string, string, string]] : [])].map(([id, label, icon]) => <a key={id} class="nav-item" href={href('/' + id)} aria-current={current === id ? 'page' : undefined}>
           <Icon name={icon} size={15} />
           <span>{label}</span>
           {id === 'machines' && <span class="muted svc-nav-n">{tx('service.settings_shell.online_of_machines_online', { online: s.machines.filter((m) => m.status === 'online').length, machines: s.machines.length })}</span>}
@@ -3155,6 +3614,7 @@ export function RealProjectSettings({ s, project: p }: { s: State; project: Proj
       </div>
       {menus?.pending && <span class="muted" role="status">{tx('ui.composer.model_and_effort_apply_from_the')}</span>}
     </Section>
+    <ModelsOfWork key={p.id} projectId={p.id} />
     <Section title={tx('service.project_settings.permissions')}>
       <div class="svc-rows">
         <ProjectSettingRow label={tx('permissions.settings.project_lead')} id="ps-lead-level" hint={tx('permissions.settings.project_lead_hint')}>
@@ -3166,9 +3626,164 @@ export function RealProjectSettings({ s, project: p }: { s: State; project: Proj
             {requested && requested !== lead?.permission && <span class="muted" role="status">{tx('permissions.settings.level_requested', { level: requested })}</span>}
           </span>
         </ProjectSettingRow>
+        <ServerLeadGrants project={p} />
       </div>
     </Section>
+    <ServerTeams s={s} project={p} />
   </div>;
+}
+
+// ---- one project's machine for new agents, its leads' grants and its teams on a server (stage 2, part 9, sprint I) ----
+/** Runs a change of a project's settings of sprint I, and marks the page saved when the server stored it. */
+async function saveSprintI(edit: (n: settings.ProjectSettings) => void, projectId: string): Promise<boolean> {
+  const stored = await projectChange(() => settings.setProjectSettings(projectId, edit));
+  if (stored) markSaved();
+  return stored;
+}
+/**
+ * "Runs on": the machine where the project's new agents start. Running agents stay where they are. The lead's machine
+ * is no setting of its own, so choosing it clears the setting.
+ */
+function ServerRunsOn({ s, project: p }: { s: State; project: Project }) {
+  const Row = ProjectSettingRow;
+  const record = settings.projectSettings(p.id);
+  const chosen = record.newAgentsClientId ?? p.machine;
+  const [busy, setBusy] = useState(false);
+  const repo = s.repos.find((r) => r.id === p.repo);
+  const m = s.machines.find((x) => x.id === chosen);
+  const choose = async (id: string) => {
+    if (busy || id === chosen) return;
+    setBusy(true);
+    await saveSprintI((n) => { if (id === p.machine) delete n.newAgentsClientId; else n.newAgentsClientId = id; }, p.id);
+    setBusy(false);
+  };
+  return <div class="svc-rows">
+    <Row label={tx('service.project_settings.runs_on')} id="ps-machine" hint={tx('service.project_settings.new_agents_start_here_running_agents')}>
+      <select id="ps-machine" class="select" value={chosen} disabled={busy} aria-busy={busy}
+        onChange={(e) => { const v = e.currentTarget.value; e.currentTarget.value = chosen; void choose(v); }}>
+        {!m && <option value={chosen} disabled />}
+        {s.machines.map((x) => {
+          const here = !!repo?.folders[x.id];
+          return <option key={x.id} value={x.id} disabled={x.id !== p.machine && (x.status !== 'online' || !here)}>
+            {x.name}
+            {x.status !== 'online' ? tx('service.project_settings.offline') : !here && repo ? tx('service.project_settings.name_is_not_on_it', { name: repo.name }) : ''}
+          </option>;
+        })}
+      </select>
+      {m && m.status !== 'online' && <span class="svc-err">{tx('service.project_settings.name_is_offline', { name: m.name })}</span>}
+    </Row>
+  </div>;
+}
+
+const GRANT_WORD: Record<LeadGrantSetting, string> = {
+  [LeadGrantSetting.UNSPECIFIED]: 'allowed', [LeadGrantSetting.ALLOWED]: 'allowed', [LeadGrantSetting.DENIED]: 'denied', [LeadGrantSetting.ASK]: 'ask',
+};
+const GRANT_SETTING: Record<string, LeadGrantSetting> = { allowed: LeadGrantSetting.ALLOWED, denied: LeadGrantSetting.DENIED, ask: LeadGrantSetting.ASK };
+/**
+ * "Lead may plan" and "Lead may start work": allowed, not allowed, or asked for. A lead's request that the owner accepts
+ * shows as granted until the owner withdraws it. A new setting starts without a grant, as the mock's does.
+ */
+function ServerLeadGrants({ project: p }: { project: Project }) {
+  const Row = ProjectSettingRow;
+  const record = settings.projectSettings(p.id);
+  const [busy, setBusy] = useState(false);
+  const save = async (field: 'leadMayPlan' | 'leadMayStart', setting: LeadGrantSetting) => {
+    if (busy) return;
+    setBusy(true);
+    await saveSprintI((n) => { n[field] = create(LeadGrantSchema, { setting, granted: false }); }, p.id);
+    setBusy(false);
+  };
+  const rows: [field: 'leadMayPlan' | 'leadMayStart', name: string, label: string, help: string][] = [
+    ['leadMayPlan', tx('service.project_settings.project_planning'), tx('service.project_settings.lead_may_plan'), tx('service.project_settings.the_lead_can_create_sprints_teams')],
+    ['leadMayStart', tx('service.project_settings.starting_work'), tx('service.project_settings.lead_may_start_work'), tx('service.project_settings.the_lead_can_start_workers_and')],
+  ];
+  return <>{rows.map(([field, name, label, help]) => {
+    const value: LeadGrant | undefined = record[field];
+    const word = GRANT_WORD[value?.setting ?? LeadGrantSetting.UNSPECIFIED] ?? 'allowed';
+    return <Row key={field} label={label} id={'ps-permission-' + field} hint={help}>
+      <span class="row ps-grant" aria-busy={busy}>
+        <select id={'ps-permission-' + field} class="select" aria-label={tx('service.project_settings.name_permission', { name })} value={word} disabled={busy}
+          onChange={(e) => { const v = e.currentTarget.value; e.currentTarget.value = word; if (v !== word) void save(field, GRANT_SETTING[v]!); }}>
+          <option value="allowed">{tx('service.project_settings.allowed')}</option>
+          <option value="denied">{tx('service.project_settings.not_allowed')}</option>
+          <option value="ask">{tx('service.project_settings.always_ask_for_permission')}</option>
+        </select>
+        {word === 'ask' && <>
+          <span role="status" class="muted" aria-label={tx('service.project_settings.name_grant', { name })}>
+            {value?.granted ? tx('service.project_settings.granted') : tx('service.project_settings.not_granted')}
+          </span>
+          {value?.granted && <button type="button" class="btn sm" aria-label={tx('service.project_settings.withdraw_name', { name })} disabled={busy}
+            onClick={() => void save(field, LeadGrantSetting.ASK)}>
+            {tx('service.project_settings.withdraw')}
+          </button>}
+        </>}
+      </span>
+    </Row>;
+  })}</>;
+}
+
+// A change of a team's need-to-know keeps its request key while its outcome is unknown, so a second click sends the
+// same request.
+const needToKnowKeys = new Map<string, string>();
+async function setTeamNeedToKnow(teamId: string, on: boolean): Promise<void> {
+  const scope = server.captureSession();
+  if (!scope) throw new Error(tx('server.sync.reason.the_server_did_not_answer'));
+  const intent = `${teamId}:${on}`;
+  const key = needToKnowKeys.get(intent) ?? requestKey();
+  needToKnowKeys.set(intent, key);
+  try {
+    await scope.clients.work.setTeamNeedToKnow({ teamId, on }, actionOptions(scope, key, scope.signal));
+    needToKnowKeys.delete(intent);
+  } catch (error) {
+    if (!agentActionUnresolved(error)) needToKnowKeys.delete(intent);
+    throw error;
+  }
+}
+/** The teams of a project with their need-to-know switches, as the mock's Teams of Project Settings. */
+function ServerTeams({ s, project: p }: { s: State; project: Project }) {
+  useTeams(s, p.id);
+  const teams = teamsOfProject(p.id).filter((t) => !t.deleted);
+  const [drafts, setDrafts] = useState<Record<string, boolean>>({});
+  const [busy, setBusy] = useState<string | null>(null);
+  // A switch shows the owner's choice until the teams watch brings the same value.
+  const wire = teams.map((t) => `${t.id}:${t.needToKnow}`).join(',');
+  useEffect(() => setDrafts((d) => Object.fromEntries(Object.entries(d).filter(([id, on]) => teams.find((t) => t.id === id)?.needToKnow !== on))), [wire]);
+  const toggle = async (teamId: string, on: boolean) => {
+    if (busy) return;
+    setBusy(teamId);
+    setDrafts((d) => ({ ...d, [teamId]: on }));
+    if (await projectChange(() => setTeamNeedToKnow(teamId, on))) markSaved();
+    else setDrafts((d) => { const { [teamId]: _, ...rest } = d; return rest; });
+    setBusy(null);
+  };
+  const remove = (teamId: string, name: string) => act.confirm({ title: tx('service.project_settings.delete_team_name', { team_name: name }), waitForReply: true,
+    action: tx('service.project_settings.delete_team'), danger: true, body: tx('service.project_settings.stop_its_agents_and_delete_or'),
+    onConfirm: () => deleteServerTeam(teamId) });
+  return <Section title={tx('service.project_settings.teams')} sub={teams.length ? null : tx('service.project_settings.none')}>
+    {teams.length > 0 && <div class="table-wrap svc-teams">
+      <table class="table">
+        <thead><tr>
+          <th>{tx('service.project_settings.team')}</th><th>{tx('service.project_settings.branch')}</th>
+          <th><span class="setting-label">{tx('service.project_settings.need_to_know')}<SettingHelp label={tx('service.project_settings.need_to_know')}>{tx('service.project_settings.the_team_s_agents_see_only')}</SettingHelp></span></th>
+          <th class="c-act" aria-label={tx('service.project_settings.delete')} />
+        </tr></thead>
+        <tbody>
+          {teams.map((t) => <tr key={t.id}>
+            <td>{t.name}</td>
+            <td class="mono muted truncate-start" title={t.branch ?? p.branch}>{ltr(t.branch ?? p.branch)}</td>
+            <td><Switch on={drafts[t.id] ?? t.needToKnow} disabled={busy === t.id} label={tx('service.project_settings.need_to_know_for_team_name', { team_name: t.name })}
+              onChange={(v) => void toggle(t.id, v)} /></td>
+            <td class="c-act">
+              {t.branch && <button type="button" class="icon-btn sm" aria-label={tx('service.project_settings.delete_team_name_2', { team_name: t.name })} data-tip={tx('service.project_settings.delete_team')} data-tip-side="left"
+                onClick={() => remove(t.id, t.name)}>
+                <Icon name="trash-2" size={14} />
+              </button>}
+            </td>
+          </tr>)}
+        </tbody>
+      </table>
+    </div>}
+  </Section>;
 }
 
 // ---- one project's General and Workflow pages on a server (stage 2, part 9, sprint B) -----------
@@ -3187,6 +3802,39 @@ async function projectChange(call: () => Promise<unknown>, done?: string): Promi
     return false;
   }
 }
+
+function ServerReadOnlyFolders({ projectId }: { projectId: string }) {
+  const saved = server.projectRecord(projectId)?.readOnlyFolders.join('\n') ?? '';
+  const [draft, setDraft] = useState<string>();
+  const [busy, setBusy] = useState(false);
+  const value = draft ?? saved;
+  const paths = value.split('\n').filter(Boolean);
+  const save = async () => {
+    const scope = server.captureSession();
+    if (!scope || busy) return;
+    setBusy(true);
+    if (await projectChange(() => server.setReadOnlyFolders(scope, projectId, paths))) {
+      setDraft(undefined);
+      markSaved();
+    }
+    setBusy(false);
+  };
+  return <div class="svc-rows">
+    <ProjectSettingRow label={tx('service.project_settings.read_only_folders')} id="ps-read-only-folders" top>
+      <textarea id="ps-read-only-folders" class="textarea mono" rows={3} value={value} disabled={busy}
+        onInput={(e) => setDraft(e.currentTarget.value)} />
+      {paths.join('\n') !== saved && <span class="row" style="margin-top:6px">
+        <button type="button" class="btn sm primary" disabled={busy} aria-busy={busy} onClick={() => void save()}>
+          {tx('service.project_settings.save_read_only_folders')}
+        </button>
+        <button type="button" class="btn sm ghost" disabled={busy} onClick={() => setDraft(undefined)}>
+          {tx('service.project_settings.discard')}
+        </button>
+      </span>}
+    </ProjectSettingRow>
+  </div>;
+}
+
 /**
  * Project Settings → General of a project on a server: its name and goal, the account that acts for it on GitHub, its
  * code, and archiving, restoring and deleting it. `code` is the group of the project's branch, worktree and merge target.
@@ -3272,11 +3920,13 @@ export function ServerProjectGeneral({ s, project: p, code }: { s: State; projec
           </select>
         </Row>
       </div>}
+      <ServerRunsOn s={s} project={p} />
+      <ServerReadOnlyFolders key={p.id} projectId={p.id} />
     </Section>
     <Section title={tx('service.project_settings.archive_and_delete')}>
       <div class="svc-rows svc-danger">
         {p.archived
-          ? offered && <Row label={tx('service.project_settings.restore_this_project')} hint={tx('settings.project.restore_hint')}>
+          ? offered &&<Row label={tx('service.project_settings.restore_this_project')} hint={tx('settings.project.restore_hint')}>
             <button type="button" class="btn" aria-busy={busy === 'restore'} disabled={!!busy} onClick={restore}>
               <Icon name="archive-restore" size={13} />
               {tx('service.project_settings.restore')}

@@ -77,8 +77,11 @@ type acpSession struct {
 	// Setup and configuration are called in series by the session owner.
 	version string
 	config  []acpConfig
-	filter  OutputFilter
-	ready   bool
+	// olderChoices says that config was made from the older shape of choices, modes and models,
+	// which are changed by methods of their own (acp_choices.go). It is set when the session opens.
+	olderChoices bool
+	filter       OutputFilter
+	ready        bool
 
 	// The session owner supplies the pinned adapter's built-ins before prompting.
 	builtins acpBuiltins
@@ -119,6 +122,9 @@ type acpSession struct {
 type acpBuiltins struct {
 	Plugins []string
 	Skills  []string
+	// Servers are the tool servers beside lgtm that a start names, those of its mcp.json
+	// (agent_files.go, startBuiltins).
+	Servers []string
 }
 
 // turnFailure returns the fixed reason for a failed start report.
@@ -195,6 +201,11 @@ type acpSessionSetup struct {
 	// RemoveCredits turns Claude Code's credit lines off for the session (harness_profile.go,
 	// claudeCreditSetting). Another harness has no such setting and is left as it is.
 	RemoveCredits bool
+	// UserSettings opens a Claude Code session with the source user, so that it reads the agent files
+	// of its harness folder (stage 2, part 10, rule 26). Servers are the tool servers of the start's
+	// mcp.json, which session/new names beside lgtm.
+	UserSettings bool
+	Servers      []acpMCPServer
 }
 
 // acpToolServer is the tool server that the harness starts as a child process.
@@ -217,6 +228,11 @@ func openSessionWithSetup(ctx context.Context, process *guardProcess, directory 
 	harness, resumeID := setup.Harness, setup.ResumeID
 	if !acpDirectoryMatches(directory) {
 		return nil, acpFolderChanged
+	}
+	// A harness without a profile is refused, and never runs as Claude Code (stage 2, part 7, rule 2).
+	profile := harnessProfileOf(harness)
+	if profile == nil {
+		return nil, acpSetupFailed
 	}
 	s := &acpSession{
 		process: process, dir: directory, harness: harness, setup: setup,
@@ -277,17 +293,17 @@ func openSessionWithSetup(ctx context.Context, process *guardProcess, directory 
 	s.version = init.AgentInfo.Version
 	resume := init.AgentCapabilities.SessionCapabilities.Resume
 	s.capabilities = acpCapabilities{
-		Steering: init.Meta.Steering.Supported,
+		Steering: init.Meta.Steering.Supported && profile.steering,
 		Resume:   len(resume) != 0 && string(resume) != "null" && string(resume) != "false",
 		Load:     init.AgentCapabilities.LoadSession,
 	}
 
 	var opened struct {
-		ID     string      `json:"sessionId"`
-		Config []acpConfig `json:"configOptions"`
+		ID string `json:"sessionId"`
+		acpOpenedChoices
 	}
 	if resumeID != "" {
-		if err := s.reopen(ctx, harness, directory.Name(), resumeID, &opened.Config); err != nil {
+		if err := s.reopen(ctx, harness, directory.Name(), resumeID, &opened.acpOpenedChoices); err != nil {
 			return nil, err
 		}
 		opened.ID = resumeID
@@ -300,7 +316,7 @@ func openSessionWithSetup(ctx context.Context, process *guardProcess, directory 
 	s.mu.Lock()
 	s.id = opened.ID
 	s.mu.Unlock()
-	s.config = opened.Config
+	s.config, s.olderChoices = opened.choices()
 	succeeded = true
 	return s, nil
 }
@@ -349,19 +365,30 @@ func acpNewSessionParams(directory string) any {
 // (src/CodexAcpClient.ts, resolveSessionInstructions, newSession and resumeSession), so that the
 // instructions are an addition, as they are for Claude Code.
 func (s *acpSession) sessionParams(directory string) any {
-	if s.harness == codexHarness {
-		// A Codex session names no MCP server. The server lgtm of a start with tools is in the
-		// adapter's CODEX_CONFIG, with the time limit of a call (codexSessionConfig).
-		params := harnessNewSessionParams(s.harness, directory).(map[string]any)
-		if s.setup.Instructions != "" {
-			params["systemPrompt"] = map[string]any{
-				"mode":    "append",
-				"content": []map[string]string{{"type": "text", "text": s.setup.Instructions}},
-			}
-		}
-		s.addAttachmentsDirectory(params)
-		return params
+	profile := harnessProfileOf(s.harness)
+	if profile == nil {
+		return nil
 	}
+	return newSessionParams(profile, s, directory)
+}
+
+// codexSessionParams are the parameters of a Codex session. A Codex session names no MCP server.
+// The server lgtm of a start with tools is in the adapter's CODEX_CONFIG, with the time limit of a
+// call (codexSessionConfig).
+func codexSessionParams(s *acpSession, directory string) map[string]any {
+	params := map[string]any{"cwd": directory, "mcpServers": []any{}}
+	if s.setup.Instructions != "" {
+		params["systemPrompt"] = map[string]any{
+			"mode":    "append",
+			"content": []map[string]string{{"type": "text", "text": s.setup.Instructions}},
+		}
+	}
+	s.addAttachmentsDirectory(params)
+	return params
+}
+
+// claudeSessionParams are the parameters of a Claude Code session.
+func claudeSessionParams(s *acpSession, directory string) map[string]any {
 	params := acpNewSessionParams(directory).(map[string]any)
 	meta := params["_meta"].(map[string]any)
 	options := meta["claudeCode"].(map[string]any)["options"].(map[string]any)
@@ -376,6 +403,16 @@ func (s *acpSession) sessionParams(directory string) any {
 	}
 	if s.setup.Instructions != "" {
 		meta["systemPrompt"] = map[string]string{"append": s.setup.Instructions}
+	}
+	if s.setup.UserSettings {
+		// The source user reads settings.json and skills of CLAUDE_CONFIG_DIR, the agent's own folder.
+		// strictMcpConfig stays, so only the servers that session/new names load.
+		options["settingSources"] = append([]string(nil), claudeAgentSettingSources...)
+		servers, _ := params["mcpServers"].([]any)
+		for _, server := range s.setup.Servers {
+			servers = append(servers, server.params())
+		}
+		params["mcpServers"] = servers
 	}
 	if s.setup.RemoveCredits {
 		options["settings"] = withoutClaudeCredits(options["settings"])
@@ -460,7 +497,7 @@ func (s *acpSession) call(ctx context.Context, method string, params, result any
 		// The adapter answers a choice it cannot apply with an error and keeps the old value. The pinned
 		// Claude Code adapter answers an internal error when the account's provider refuses a model,
 		// for example with a rate limit, so any error of a change is a refused choice.
-		if reply.code != 0 && method == "session/set_config_option" {
+		if reply.code != 0 && s.choiceMethod(method) {
 			return acpChoiceRefused
 		}
 		if reply.code == acpResourceNotFound && (method == acpResumeMethod || method == acpLoadMethod) {
@@ -521,13 +558,16 @@ func (s *acpSession) setConfig(ctx context.Context, category, value string) erro
 	var reply struct {
 		Config []acpConfig `json:"configOptions"`
 	}
-	err := s.call(ctx, "session/set_config_option", map[string]string{
-		"sessionId": s.id, "configId": option.ID, "value": value,
-	}, &reply, nil)
-	if err != nil {
+	method, params := s.choiceRequest(s.id, option.ID, value)
+	if err := s.call(ctx, method, params, &reply, nil); err != nil {
 		return err
 	}
-	s.config = reply.Config
+	if s.olderChoices {
+		// The older shape answers with no values (acp_choices.go).
+		s.applyOlderChoice(option.ID, value)
+	} else {
+		s.config = reply.Config
+	}
 	applied := s.selectConfig(category)
 	if applied.Current != value || !applied.offers(value) {
 		return acpChoiceRefused

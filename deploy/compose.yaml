@@ -167,6 +167,9 @@ services:
       LGTM_PUBLIC_URL: http://127.0.0.1:${LGTM_WEB_PORT:-8787}
       # The public origin of the owner's proxy, when it is set, is an origin of the stack too.
       LGTM_ALLOWED_ORIGINS: https://127.0.0.1:${LGTM_WEB_HTTPS_PORT:-8788},https://localhost:${LGTM_WEB_HTTPS_PORT:-8788}${LGTM_WEB_PUBLIC_ORIGIN:+,${LGTM_WEB_PUBLIC_ORIGIN}}
+      # The display ports. Each open frame of a preview, the map or a mockup gets one of them, so
+      # that a page never shares the website's origin. The same range is published below.
+      LGTM_DISPLAY_PORTS: ${LGTM_DISPLAY_PORTS:-8790-8809}
       LGTM_POSTGRES_HOST: postgres
       LGTM_POSTGRES_PORT: "5432"
       LGTM_POSTGRES_DATABASE: lgtm_app
@@ -178,6 +181,8 @@ services:
       # The folder of workflow files: build-loop.json and repositories/<id>.json replace the
       # shipped build loop. stack-prepare.sh makes the folder in the state directory.
       LGTM_WORKFLOWS_FOLDER: /etc/lgtm/workflows
+      # OpenPencil's web editor, the service editor below. The server passes it into a frame.
+      LGTM_OPENPENCIL_URL: http://editor:8080
     depends_on:
       postgres:
         condition: service_healthy
@@ -203,8 +208,12 @@ services:
         target: /etc/lgtm/workflows
         bind:
           create_host_path: false
-    # The server publishes no port. The web server reaches it on the internal network app.
-    networks: [app, data, vault]
+    # The web server reaches the server on the internal network app. The server publishes only its
+    # display ports, on loopback and with the same numbers on both sides, because a frame's address
+    # names the port that the server listens on. The network display carries them.
+    ports:
+      - "127.0.0.1:${LGTM_DISPLAY_PORTS:-8790-8809}:${LGTM_DISPLAY_PORTS:-8790-8809}"
+    networks: [app, data, vault, display]
     # The start period covers a first start that migrates the database.
     healthcheck:
       test: ["CMD", "/usr/local/bin/lgtm-server", "health"]
@@ -252,6 +261,32 @@ services:
       timeout: 3s
       retries: 3
 
+  # OpenPencil's web editor at its pinned commit, built from deploy/editor.Dockerfile. It is static
+  # and keeps no state. Only the server reaches it, on the internal network app, and passes it into
+  # a frame of a display port, where the server also serves the design file.
+  editor:
+    build:
+      context: ../third_party/open-pencil
+      dockerfile: ../../deploy/editor.Dockerfile
+      target: runtime
+      additional_contexts:
+        openpencil: https://github.com/open-pencil/open-pencil.git#cb717376a6252b0387f95d1e8bf33a0b196eb9bf
+    image: lgtm-editor:${LGTM_IMAGE_TAG:-local}
+    user: "10004:10004"
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    restart: unless-stopped
+    networks: [app]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/"]
+      start_period: 30s
+      start_interval: 1s
+      interval: 30s
+      timeout: 3s
+      retries: 3
+
 configs:
   prepare-script:
     file: ./stack-prepare.sh
@@ -268,6 +303,12 @@ networks:
     internal: true
   vault:
     internal: true
+  # The server's display ports to the host's published ports. A published port needs a network
+  # that is not internal. The bridge translates no address on the way out, so the server's packets
+  # leave with their private address, and no host beyond this computer can answer them.
+  display:
+    driver_opts:
+      com.docker.network.bridge.enable_ip_masquerade: "false"
 
 volumes:
   pgdata:

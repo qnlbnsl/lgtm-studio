@@ -12,6 +12,7 @@ message lgtm.link.v1.Steer
   4 item uint64
   5 text string
   6 attachments lgtm.link.v1.MessageAttachment repeated
+  7 steer_only bool
 message lgtm.link.v1.MessageDelivered
   1 agent_id string
   2 start_id string
@@ -80,6 +81,8 @@ message lgtm.link.v1.CallToolRequest
   46 run_tests lgtm.link.v1.RunTestsRequest oneof=tool
   47 read_test_run lgtm.link.v1.ReadTestRunRequest oneof=tool
   48 ask_owner lgtm.link.v1.AskOwnerRequest oneof=tool
+  49 reply_on_mockup lgtm.link.v1.ReplyOnMockupRequest oneof=tool
+  50 run_action lgtm.link.v1.RunActionRequest oneof=tool
 message lgtm.link.v1.CallToolResponse
   10 start_worker lgtm.link.v1.StartWorkerResult oneof=result
   11 message_worker lgtm.link.v1.MessageWorkerResult oneof=result
@@ -119,6 +122,8 @@ message lgtm.link.v1.CallToolResponse
   46 run_tests lgtm.link.v1.RunTestsResult oneof=result
   47 read_test_run lgtm.link.v1.ReadTestRunResult oneof=result
   48 ask_owner lgtm.link.v1.AskOwnerResult oneof=result
+  49 reply_on_mockup lgtm.link.v1.ReplyOnMockupResult oneof=result
+  50 run_action lgtm.link.v1.RunActionResult oneof=result
   20 refusal lgtm.link.v1.ToolRefusal oneof=result
 message lgtm.link.v1.StartWorkerRequest
   1 role lgtm.link.v1.WorkerRole
@@ -247,3 +252,4 @@ enum lgtm.link.v1.ToolRefusalKind
   49 TOOL_REFUSAL_KIND_UNKNOWN_TEST_RUN
   50 TOOL_REFUSAL_KIND_GRANT_NEEDED
   51 TOOL_REFUSAL_KIND_GRANT_DENIED
+  52 TOOL_REFUSAL_KIND_UNKNOWN_MOCK_COMMENT

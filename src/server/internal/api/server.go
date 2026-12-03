@@ -75,6 +75,9 @@ type Options struct {
 	// Settings is the service's settings, the server's status, the update check and the restart.
 	// GetServer lists it when it is mounted. Stage 2, part 9, sprint B.
 	Settings lgtmv1connect.SettingsServiceHandler
+	// Notifications is the settings of ntfy, the events, quiet hours, the test and the history of
+	// notifications. GetServer lists it when it is mounted. Stage 2, part 9, sprint E.
+	Notifications lgtmv1connect.NotificationServiceHandler
 	// Files and Git are the files and the Git state of the checkouts, through the machines' service
 	// streams. GetServer lists each when it is mounted. Stage 2, part 9.
 	Files lgtmv1connect.FileServiceHandler
@@ -88,6 +91,25 @@ type Options struct {
 	// Attachments is the files that the owner attaches to a message. GetServer lists it when it is
 	// mounted. Stage 2, part 8.
 	Attachments lgtmv1connect.AttachmentServiceHandler
+	// AgentFiles is the guardrail texts, harness documents, skills, secrets of tool servers, role
+	// texts and repository files that agents start with. GetServer lists it when it is mounted.
+	// Stage 2, part 10.
+	AgentFiles lgtmv1connect.AgentFilesServiceHandler
+	// HarnessSettings holds the harness defaults and the model assignments of stage 2, part 10.
+	HarnessSettings lgtmv1connect.HarnessSettingsServiceHandler
+	// Terminals is the terminals that the owner opens on machines. GetServer lists it when it is
+	// mounted. Stage 2, part 9, sprint C.
+	Terminals lgtmv1connect.TerminalServiceHandler
+	// Previews and Maps are the running products of projects and repositories and their codebase
+	// maps, each shown in a frame on a display port. GetServer lists each when it is mounted.
+	// Stage 2, part 9, sprint G.
+	Previews lgtmv1connect.PreviewServiceHandler
+	Maps     lgtmv1connect.MapServiceHandler
+	// Actions runs the action files of projects and repositories. GetServer lists it when it is
+	// mounted. Stage 2, part 9, sprint F.
+	Actions lgtmv1connect.ActionServiceHandler
+	// Mockups presents recorded designs and carries the owner's approvals and feedback.
+	Mockups lgtmv1connect.MockupServiceHandler
 	// Streams mounts StreamService, which carries the website's watches over one shared stream.
 	// GetServer lists it when it is mounted.
 	Streams bool
@@ -111,6 +133,9 @@ const protectedReadMaxBytes = 32 << 10
 // textReadMaxBytes allows for escaped text and the other fields in a large text request.
 const textReadMaxBytes = 256 << 10
 
+// signInSecretReadMaxBytes fits a credentials file encoded in base64 and escaped platform variables.
+const signInSecretReadMaxBytes = 512 << 10
+
 // bodyFraming is what a request body may carry beyond its message bound: the five bytes of an
 // envelope and the framing of a compressed message whose content fits the bound.
 const bodyFraming = 1 << 10
@@ -131,6 +156,10 @@ const attachmentPartReadMaxBytes = 1<<20 + 4<<10
 // attachmentLinkReadLimit is the read limit of the machine's ReadAttachment, whose request holds
 // three identifiers and an offset. Stage 2, part 8.
 const attachmentLinkReadLimit = 1 << 10
+
+// terminalWriteReadMaxBytes is the read limit of WriteTerminal, whose input is at most 4,096
+// bytes. Stage 2, part 9, sprint C.
+const terminalWriteReadMaxBytes = 8 << 10
 
 const healthPath = "/healthz"
 
@@ -158,11 +187,15 @@ var linkProcedures = map[string]bool{
 	linkv1connect.LinkServiceCallToolProcedure:             true,
 	linkv1connect.LinkServiceServeProcedure:                true,
 	linkv1connect.LinkServiceGetSignInProcedure:            true,
+	linkv1connect.LinkServiceGetPushTokenProcedure:         true,
 	linkv1connect.LinkServicePutSignInProcedure:            true,
 	linkv1connect.LinkServiceHasTestSourceProcedure:        true,
 	linkv1connect.LinkServicePutTestSourceProcedure:        true,
 	linkv1connect.LinkServiceGetTestSourceProcedure:        true,
 	linkv1connect.LinkServiceReadAttachmentProcedure:       true,
+	// The agent files and the secrets of a start, stage 2, part 10.
+	linkv1connect.LinkServiceGetStartFilesProcedure:   true,
+	linkv1connect.LinkServiceGetStartSecretsProcedure: true,
 }
 
 // webProcedures holds every generated procedure of the web services.
@@ -210,6 +243,14 @@ var webProcedures = map[string]bool{
 	lgtmv1connect.SettingsServiceCheckForUpdateProcedure:       true,
 	lgtmv1connect.SettingsServiceRestartServerProcedure:        true,
 
+	// The notifications, stage 2, part 9, sprint E.
+	lgtmv1connect.NotificationServiceWatchNotificationSettingsProcedure: true,
+	lgtmv1connect.NotificationServiceSetNotificationSettingsProcedure:   true,
+	lgtmv1connect.NotificationServiceSendTestNotificationProcedure:      true,
+	lgtmv1connect.NotificationServiceWatchNotificationsProcedure:        true,
+	lgtmv1connect.NotificationServiceRetryNotificationProcedure:         true,
+	lgtmv1connect.NotificationServiceMarkNotificationsReadProcedure:     true,
+
 	lgtmv1connect.AgentServiceWatchAgentsProcedure:         true,
 	lgtmv1connect.AgentServiceWatchThreadProcedure:         true,
 	lgtmv1connect.AgentServiceWatchHarnessChoicesProcedure: true,
@@ -229,6 +270,17 @@ var webProcedures = map[string]bool{
 	lgtmv1connect.MapServiceOpenMapProcedure:    true,
 	lgtmv1connect.MapServiceReleaseMapProcedure: true,
 
+	lgtmv1connect.MockupServiceWatchMockupsProcedure:        true,
+	lgtmv1connect.MockupServiceOpenMockFrameProcedure:       true,
+	lgtmv1connect.MockupServiceReleaseMockFrameProcedure:    true,
+	lgtmv1connect.MockupServiceApproveScreenProcedure:       true,
+	lgtmv1connect.MockupServiceApproveDesignProcedure:       true,
+	lgtmv1connect.MockupServiceSendMockFeedbackProcedure:    true,
+	lgtmv1connect.MockupServiceMarkMockChangesSeenProcedure: true,
+	lgtmv1connect.MockupServiceWatchDesignFileProcedure:     true,
+	lgtmv1connect.MockupServiceCreateDesignFileProcedure:    true,
+	lgtmv1connect.MockupServiceOpenDesignEditorProcedure:    true,
+
 	lgtmv1connect.PreviewServiceWatchPreviewsProcedure:  true,
 	lgtmv1connect.PreviewServiceStartPreviewProcedure:   true,
 	lgtmv1connect.PreviewServiceStopPreviewProcedure:    true,
@@ -236,6 +288,13 @@ var webProcedures = map[string]bool{
 	lgtmv1connect.PreviewServiceReleasePreviewProcedure: true,
 	lgtmv1connect.PreviewServiceSavePreviewProcedure:    true,
 	lgtmv1connect.PreviewServiceRemovePreviewProcedure:  true,
+
+	lgtmv1connect.ActionServiceListActionsProcedure:      true,
+	lgtmv1connect.ActionServiceRunActionProcedure:        true,
+	lgtmv1connect.ActionServiceCancelActionRunProcedure:  true,
+	lgtmv1connect.ActionServiceWatchActionRunsProcedure:  true,
+	lgtmv1connect.ActionServiceReadActionLogProcedure:    true,
+	lgtmv1connect.ActionServiceGetMergeEvidenceProcedure: true,
 
 	lgtmv1connect.WorkServiceWatchSprintsProcedure:       true,
 	lgtmv1connect.WorkServiceWatchTasksProcedure:         true,
@@ -303,6 +362,11 @@ var webProcedures = map[string]bool{
 	lgtmv1connect.FileServiceCreateEntryProcedure:   true,
 	lgtmv1connect.FileServiceRenameEntryProcedure:   true,
 	lgtmv1connect.FileServiceDeleteEntryProcedure:   true,
+	// The labels on files and the archive of scratch files, stage 2, part 9, sprint J.
+	lgtmv1connect.FileServiceSetFileLabelProcedure:    true,
+	lgtmv1connect.FileServiceWatchFileLabelsProcedure: true,
+	lgtmv1connect.FileServiceListArchiveProcedure:     true,
+	lgtmv1connect.FileServiceRestoreArchivedProcedure: true,
 
 	lgtmv1connect.GitServiceGetGitStatusProcedure:     true,
 	lgtmv1connect.GitServiceGetGitDiffProcedure:       true,
@@ -326,6 +390,16 @@ var webProcedures = map[string]bool{
 	lgtmv1connect.WorkflowServiceSaveWorkflowProcedure:          true,
 	lgtmv1connect.WorkflowServiceDeleteWorkflowProcedure:        true,
 
+	// The terminals, stage 2, part 9, sprint C.
+	lgtmv1connect.TerminalServiceWatchTerminalsProcedure:   true,
+	lgtmv1connect.TerminalServiceOpenTerminalProcedure:     true,
+	lgtmv1connect.TerminalServiceAttachTerminalProcedure:   true,
+	lgtmv1connect.TerminalServiceWriteTerminalProcedure:    true,
+	lgtmv1connect.TerminalServiceResizeTerminalProcedure:   true,
+	lgtmv1connect.TerminalServiceTakeOverTerminalProcedure: true,
+	lgtmv1connect.TerminalServiceRenameTerminalProcedure:   true,
+	lgtmv1connect.TerminalServiceCloseTerminalProcedure:    true,
+
 	// The test runs, stage 2, part 11.
 	lgtmv1connect.TestServiceWatchTestRunsProcedure:      true,
 	lgtmv1connect.TestServiceGetTestRunProcedure:         true,
@@ -342,6 +416,36 @@ var webProcedures = map[string]bool{
 	lgtmv1connect.AttachmentServiceCreateAttachmentProcedure:   true,
 	lgtmv1connect.AttachmentServicePutAttachmentPartProcedure:  true,
 	lgtmv1connect.AttachmentServiceReadAttachmentPartProcedure: true,
+
+	// The agent files, stage 2, part 10.
+	lgtmv1connect.AgentFilesServiceWatchLevelProcedure:                  true,
+	lgtmv1connect.AgentFilesServiceSaveTextProcedure:                    true,
+	lgtmv1connect.AgentFilesServiceSaveDocumentProcedure:                true,
+	lgtmv1connect.AgentFilesServiceSaveSkillProcedure:                   true,
+	lgtmv1connect.AgentFilesServiceRemoveSkillProcedure:                 true,
+	lgtmv1connect.AgentFilesServiceWatchToolSecretsProcedure:            true,
+	lgtmv1connect.AgentFilesServiceSetToolSecretProcedure:               true,
+	lgtmv1connect.AgentFilesServiceRemoveToolSecretProcedure:            true,
+	lgtmv1connect.AgentFilesServiceWatchRoleTextsProcedure:              true,
+	lgtmv1connect.AgentFilesServiceSaveRoleTextProcedure:                true,
+	lgtmv1connect.AgentFilesServiceGetAgentSetupProcedure:               true,
+	lgtmv1connect.AgentFilesServiceListLevelHistoryProcedure:            true,
+	lgtmv1connect.AgentFilesServiceGetLevelRevisionProcedure:            true,
+	lgtmv1connect.AgentFilesServiceRestoreLevelRevisionProcedure:        true,
+	lgtmv1connect.AgentFilesServiceRestartChangedAgentsProcedure:        true,
+	lgtmv1connect.AgentFilesServiceListRepositoryFileApprovalsProcedure: true,
+	lgtmv1connect.AgentFilesServiceApproveRepositoryFileProcedure:       true,
+	lgtmv1connect.AgentFilesServiceRefuseRepositoryFileProcedure:        true,
+
+	// The harness settings and model rows, stage 2, part 10.
+	lgtmv1connect.HarnessSettingsServiceWatchHarnessSettingsProcedure: true,
+	lgtmv1connect.HarnessSettingsServiceSetHarnessSettingsProcedure:   true,
+	lgtmv1connect.HarnessSettingsServiceWatchModelsProcedure:          true,
+	lgtmv1connect.HarnessSettingsServiceSaveModelRowProcedure:         true,
+	lgtmv1connect.HarnessSettingsServiceApproveModelRowProcedure:      true,
+	lgtmv1connect.HarnessSettingsServiceRefuseModelRowProcedure:       true,
+	lgtmv1connect.HarnessSettingsServiceInstallHarnessProcedure:       true,
+	lgtmv1connect.HarnessSettingsServiceReadOwnSettingsProcedure:      true,
 }
 
 // workProcedures holds every procedure of WorkService. The parts of the board answer them, and a
@@ -530,6 +634,18 @@ func NewHandler(options Options) http.Handler {
 			lgtmv1connect.SettingsServiceCheckForUpdateProcedure,
 			lgtmv1connect.SettingsServiceRestartServerProcedure)
 	}
+	if options.Notifications != nil {
+		// The redacting decoder keeps a token of ntfy in a malformed body out of the error's sentence.
+		_, handler := lgtmv1connect.NewNotificationServiceHandler(options.Notifications,
+			protocol, guard, readLimit, redactMalformedWebBody())
+		r.register(transport.WithWriteDeadline(handler),
+			lgtmv1connect.NotificationServiceWatchNotificationSettingsProcedure,
+			lgtmv1connect.NotificationServiceSetNotificationSettingsProcedure,
+			lgtmv1connect.NotificationServiceSendTestNotificationProcedure,
+			lgtmv1connect.NotificationServiceWatchNotificationsProcedure,
+			lgtmv1connect.NotificationServiceRetryNotificationProcedure,
+			lgtmv1connect.NotificationServiceMarkNotificationsReadProcedure)
+	}
 	if options.Requests != nil {
 		_, handler := lgtmv1connect.NewRequestServiceHandler(redactingRequestService{options.Requests},
 			protocol, guard, readLimit, redactMalformedWebBody())
@@ -559,7 +675,12 @@ func NewHandler(options Options) http.Handler {
 			lgtmv1connect.FileServiceWriteFileProcedure,
 			lgtmv1connect.FileServiceCreateEntryProcedure,
 			lgtmv1connect.FileServiceRenameEntryProcedure,
-			lgtmv1connect.FileServiceDeleteEntryProcedure)
+			lgtmv1connect.FileServiceDeleteEntryProcedure,
+			// Stage 2, part 9, sprint J.
+			lgtmv1connect.FileServiceSetFileLabelProcedure,
+			lgtmv1connect.FileServiceWatchFileLabelsProcedure,
+			lgtmv1connect.FileServiceListArchiveProcedure,
+			lgtmv1connect.FileServiceRestoreArchivedProcedure)
 	}
 	if options.Git != nil {
 		_, handler := lgtmv1connect.NewGitServiceHandler(options.Git,
@@ -580,6 +701,68 @@ func NewHandler(options Options) http.Handler {
 			lgtmv1connect.GitServiceFinishMergeProcedure,
 			// Stage 2, part 9, sprint B: the generated commit message.
 			lgtmv1connect.GitServiceGenerateCommitMessageProcedure)
+	}
+	if options.Terminals != nil {
+		_, handler := lgtmv1connect.NewTerminalServiceHandler(options.Terminals,
+			protocol, guard, readLimit, redactMalformedWebBody())
+		r.register(transport.WithWriteDeadline(handler),
+			lgtmv1connect.TerminalServiceWatchTerminalsProcedure,
+			lgtmv1connect.TerminalServiceOpenTerminalProcedure,
+			lgtmv1connect.TerminalServiceAttachTerminalProcedure,
+			lgtmv1connect.TerminalServiceWriteTerminalProcedure,
+			lgtmv1connect.TerminalServiceResizeTerminalProcedure,
+			lgtmv1connect.TerminalServiceTakeOverTerminalProcedure,
+			lgtmv1connect.TerminalServiceRenameTerminalProcedure,
+			lgtmv1connect.TerminalServiceCloseTerminalProcedure)
+	}
+	// Stage 2, part 9, sprint G: previews and codebase maps.
+	if options.Previews != nil {
+		_, handler := lgtmv1connect.NewPreviewServiceHandler(options.Previews,
+			protocol, guard, readLimit, redactMalformedWebBody())
+		r.register(transport.WithWriteDeadline(handler),
+			lgtmv1connect.PreviewServiceWatchPreviewsProcedure,
+			lgtmv1connect.PreviewServiceStartPreviewProcedure,
+			lgtmv1connect.PreviewServiceStopPreviewProcedure,
+			lgtmv1connect.PreviewServiceOpenPreviewProcedure,
+			lgtmv1connect.PreviewServiceReleasePreviewProcedure,
+			lgtmv1connect.PreviewServiceSavePreviewProcedure,
+			lgtmv1connect.PreviewServiceRemovePreviewProcedure)
+	}
+	// Stage 2, part 9, sprint F: action runs.
+	if options.Actions != nil {
+		_, handler := lgtmv1connect.NewActionServiceHandler(options.Actions,
+			protocol, guard, readLimit, redactMalformedWebBody())
+		r.register(transport.WithWriteDeadline(handler),
+			lgtmv1connect.ActionServiceListActionsProcedure,
+			lgtmv1connect.ActionServiceRunActionProcedure,
+			lgtmv1connect.ActionServiceCancelActionRunProcedure,
+			lgtmv1connect.ActionServiceWatchActionRunsProcedure,
+			lgtmv1connect.ActionServiceReadActionLogProcedure,
+			lgtmv1connect.ActionServiceGetMergeEvidenceProcedure)
+	}
+	if options.Maps != nil {
+		_, handler := lgtmv1connect.NewMapServiceHandler(options.Maps,
+			protocol, guard, readLimit, redactMalformedWebBody())
+		r.register(transport.WithWriteDeadline(handler),
+			lgtmv1connect.MapServiceWatchMapProcedure,
+			lgtmv1connect.MapServiceBuildMapProcedure,
+			lgtmv1connect.MapServiceOpenMapProcedure,
+			lgtmv1connect.MapServiceReleaseMapProcedure)
+	}
+	if options.Mockups != nil {
+		_, handler := lgtmv1connect.NewMockupServiceHandler(options.Mockups,
+			protocol, guard, readLimit, redactMalformedWebBody())
+		r.register(transport.WithWriteDeadline(handler),
+			lgtmv1connect.MockupServiceWatchMockupsProcedure,
+			lgtmv1connect.MockupServiceOpenMockFrameProcedure,
+			lgtmv1connect.MockupServiceReleaseMockFrameProcedure,
+			lgtmv1connect.MockupServiceApproveScreenProcedure,
+			lgtmv1connect.MockupServiceApproveDesignProcedure,
+			lgtmv1connect.MockupServiceSendMockFeedbackProcedure,
+			lgtmv1connect.MockupServiceMarkMockChangesSeenProcedure,
+			lgtmv1connect.MockupServiceWatchDesignFileProcedure,
+			lgtmv1connect.MockupServiceCreateDesignFileProcedure,
+			lgtmv1connect.MockupServiceOpenDesignEditorProcedure)
 	}
 	if options.Workflows != nil {
 		_, handler := lgtmv1connect.NewWorkflowServiceHandler(options.Workflows,
@@ -613,6 +796,24 @@ func NewHandler(options Options) http.Handler {
 			lgtmv1connect.AttachmentServiceCreateAttachmentProcedure,
 			lgtmv1connect.AttachmentServicePutAttachmentPartProcedure,
 			lgtmv1connect.AttachmentServiceReadAttachmentPartProcedure)
+	}
+	if options.HarnessSettings != nil {
+		_, handler := lgtmv1connect.NewHarnessSettingsServiceHandler(options.HarnessSettings,
+			protocol, guard, readLimit, redactMalformedWebBody())
+		r.register(transport.WithWriteDeadline(handler),
+			lgtmv1connect.HarnessSettingsServiceWatchHarnessSettingsProcedure,
+			lgtmv1connect.HarnessSettingsServiceSetHarnessSettingsProcedure,
+			lgtmv1connect.HarnessSettingsServiceWatchModelsProcedure,
+			lgtmv1connect.HarnessSettingsServiceSaveModelRowProcedure,
+			lgtmv1connect.HarnessSettingsServiceApproveModelRowProcedure,
+			lgtmv1connect.HarnessSettingsServiceRefuseModelRowProcedure,
+			lgtmv1connect.HarnessSettingsServiceInstallHarnessProcedure,
+			lgtmv1connect.HarnessSettingsServiceReadOwnSettingsProcedure)
+	}
+	if options.AgentFiles != nil {
+		_, handler := lgtmv1connect.NewAgentFilesServiceHandler(options.AgentFiles,
+			protocol, guard, readLimit, redactMalformedWebBody())
+		r.register(transport.WithWriteDeadline(handler), agentFilesProcedures...)
 	}
 	if options.Streams {
 		// A watch on the shared stream runs through this router, with the checks of a direct call.
@@ -815,6 +1016,9 @@ func (r *router) serveWeb(w http.ResponseWriter, req *http.Request, procedure st
 		if r.web[lgtmv1connect.SettingsServiceWatchServiceSettingsProcedure] != nil {
 			services = append(services, lgtmv1connect.SettingsServiceName)
 		}
+		if r.web[lgtmv1connect.NotificationServiceWatchNotificationsProcedure] != nil {
+			services = append(services, lgtmv1connect.NotificationServiceName)
+		}
 		if r.web[lgtmv1connect.StreamServiceOpenStreamsProcedure] != nil {
 			services = append(services, lgtmv1connect.StreamServiceName)
 		}
@@ -830,8 +1034,29 @@ func (r *router) serveWeb(w http.ResponseWriter, req *http.Request, procedure st
 		if r.web[lgtmv1connect.TestServiceWatchTestRunsProcedure] != nil {
 			services = append(services, lgtmv1connect.TestServiceName)
 		}
+		if r.web[lgtmv1connect.TerminalServiceWatchTerminalsProcedure] != nil {
+			services = append(services, lgtmv1connect.TerminalServiceName)
+		}
 		if r.web[lgtmv1connect.AttachmentServiceCreateAttachmentProcedure] != nil {
 			services = append(services, lgtmv1connect.AttachmentServiceName)
+		}
+		if r.web[lgtmv1connect.HarnessSettingsServiceWatchHarnessSettingsProcedure] != nil {
+			services = append(services, lgtmv1connect.HarnessSettingsServiceName)
+		}
+		if r.web[lgtmv1connect.AgentFilesServiceWatchLevelProcedure] != nil {
+			services = append(services, lgtmv1connect.AgentFilesServiceName)
+		}
+		if r.web[lgtmv1connect.PreviewServiceWatchPreviewsProcedure] != nil {
+			services = append(services, lgtmv1connect.PreviewServiceName)
+		}
+		if r.web[lgtmv1connect.MapServiceWatchMapProcedure] != nil {
+			services = append(services, lgtmv1connect.MapServiceName)
+		}
+		if r.web[lgtmv1connect.ActionServiceWatchActionRunsProcedure] != nil {
+			services = append(services, lgtmv1connect.ActionServiceName)
+		}
+		if r.web[lgtmv1connect.MockupServiceWatchMockupsProcedure] != nil {
+			services = append(services, lgtmv1connect.MockupServiceName)
 		}
 		ctx = context.WithValue(ctx, serviceDiscoveryKey{}, services)
 	}
@@ -871,10 +1096,19 @@ func webReadMaxBytes(procedure string) int {
 		return textReadMaxBytes
 	case lgtmv1connect.FileServiceWriteFileProcedure:
 		return fileWriteReadMaxBytes
+	case lgtmv1connect.SignInServiceAddSignInProcedure, lgtmv1connect.SignInServiceReplaceSignInSecretProcedure:
+		return signInSecretReadMaxBytes
 	case lgtmv1connect.WorkflowServiceSaveWorkflowProcedure, lgtmv1connect.WorkflowServiceValidateWorkflowProcedure:
 		return workflowReadMaxBytes
+	case lgtmv1connect.TerminalServiceWriteTerminalProcedure:
+		return terminalWriteReadMaxBytes
 	case lgtmv1connect.AttachmentServicePutAttachmentPartProcedure:
 		return attachmentPartReadMaxBytes
+	case lgtmv1connect.AgentFilesServiceSaveSkillProcedure:
+		return agentFilesSkillReadMaxBytes
+	case lgtmv1connect.AgentFilesServiceSaveTextProcedure, lgtmv1connect.AgentFilesServiceSaveDocumentProcedure,
+		lgtmv1connect.AgentFilesServiceSaveRoleTextProcedure:
+		return textReadMaxBytes
 	}
 	if sessionProcedures[procedure] {
 		return sessionReadMaxBytes
@@ -954,6 +1188,32 @@ func (s redactingUsageService) WatchAccountUsage(ctx context.Context, req *conne
 		return connect.NewError(connect.CodeInvalidArgument, errors.New(messageMalformed))
 	}
 	return s.UsageServiceHandler.WatchAccountUsage(ctx, req, stream)
+}
+
+// agentFilesSkillReadMaxBytes is the read limit of SaveSkill, whose skill holds up to 256 KiB.
+// Stage 2, part 10.
+const agentFilesSkillReadMaxBytes = 512 << 10
+
+// agentFilesProcedures holds every procedure of AgentFilesService. Stage 2, part 10.
+var agentFilesProcedures = []string{
+	lgtmv1connect.AgentFilesServiceWatchLevelProcedure,
+	lgtmv1connect.AgentFilesServiceSaveTextProcedure,
+	lgtmv1connect.AgentFilesServiceSaveDocumentProcedure,
+	lgtmv1connect.AgentFilesServiceSaveSkillProcedure,
+	lgtmv1connect.AgentFilesServiceRemoveSkillProcedure,
+	lgtmv1connect.AgentFilesServiceWatchToolSecretsProcedure,
+	lgtmv1connect.AgentFilesServiceSetToolSecretProcedure,
+	lgtmv1connect.AgentFilesServiceRemoveToolSecretProcedure,
+	lgtmv1connect.AgentFilesServiceWatchRoleTextsProcedure,
+	lgtmv1connect.AgentFilesServiceSaveRoleTextProcedure,
+	lgtmv1connect.AgentFilesServiceGetAgentSetupProcedure,
+	lgtmv1connect.AgentFilesServiceListLevelHistoryProcedure,
+	lgtmv1connect.AgentFilesServiceGetLevelRevisionProcedure,
+	lgtmv1connect.AgentFilesServiceRestoreLevelRevisionProcedure,
+	lgtmv1connect.AgentFilesServiceRestartChangedAgentsProcedure,
+	lgtmv1connect.AgentFilesServiceListRepositoryFileApprovalsProcedure,
+	lgtmv1connect.AgentFilesServiceApproveRepositoryFileProcedure,
+	lgtmv1connect.AgentFilesServiceRefuseRepositoryFileProcedure,
 }
 
 // signInProcedures holds every procedure of SignInService. The calls of the sign-in methods answer

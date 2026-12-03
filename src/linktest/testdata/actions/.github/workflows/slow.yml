@@ -1,0 +1,14 @@
+name: Slow
+on: workflow_dispatch
+jobs:
+  slow:
+    name: Slow
+    runs-on: self-hosted
+    steps:
+      - name: Sleep
+        run: |
+          (sleep 300) &
+          echo "$!" > "$HOME/actions-slow-child"
+          echo "$$" > "$HOME/actions-slow-shell"
+          echo "sleeping"
+          sleep 300

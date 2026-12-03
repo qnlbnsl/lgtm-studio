@@ -28,7 +28,7 @@ const (
 	attachmentAgent = "0190a000-0000-7000-8000-0000000000a1"
 	typePNG         = "image/png"
 	typePDF         = "application/pdf"
-	typeText        = "text/plain; charset=utf-8"
+	typeText        = "text/plain"
 )
 
 func attachmentID(n int) string { return fmt.Sprintf("0190a000-0000-7000-8000-%012d", n) }

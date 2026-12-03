@@ -1,36 +1,48 @@
 // The sign-ins of harnesses that the server holds (stage 2, part 6, item s2-signin-web).
 //
-// The server keeps each secret in OpenBao and hands it to the machines itself. A token leaves this website once, in
-// AddSignIn or ReplaceSignInSecret, and no reply carries it back. Every other call names a sign-in by its identifier.
+// The server keeps each secret in OpenBao and hands it to the machines itself. The website submits secrets through
+// AddSignIn or ReplaceSignInSecret. No reply carries a secret back.
 // The website reads the sign-ins through one watch, which a screen holds open while it shows them.
 import { useEffect, useState } from 'preact/hooks';
 import { timestampMs } from '@bufbuild/protobuf/wkt';
-import type { CallOptions } from '@connectrpc/connect';
+import type { MessageInitShape } from '@bufbuild/protobuf';
+import { Code, ConnectError, type CallOptions } from '@connectrpc/connect';
 import {
-  SignInAttemptState, SignInMachineState, SignInMethod, SignInService,
+  SignInAttemptState, SignInKind, SignInMachineState, SignInMethod, SignInService,
+  type AddSignInRequestSchema, type HarnessSignInMethods, type PlatformFields,
   type SignIn, type SignInAttempt, type SignInMachine, type WatchSignInsResponse,
 } from '@lgtm/api/signins';
+import { HARNESS_ORDER } from '../data';
 import { offers } from './api';
 import { actionOptions, requestKey } from './agent-actions';
 import { agentActionUnresolved } from './agent-copy';
 import { expireSession, type SessionScope } from './sync';
 
-export { SignInAttemptState, SignInMachineState, SignInMethod };
-export type { SignIn, SignInAttempt, SignInMachine };
+export { SignInAttemptState, SignInKind, SignInMachineState, SignInMethod };
+export type { PlatformFields, SignIn, SignInAttempt, SignInMachine };
 
 /** True when the connected server holds the sign-ins of harnesses. */
 export const signInsOffered = (): boolean => offers(SignInService.typeName);
 
-/** The harnesses whose sign-ins the server holds in this part. Cursor and Gemini follow in part 7. */
-export const SIGN_IN_HARNESSES: readonly string[] = ['claude', 'codex'];
+/** The harnesses whose sign-ins the server holds, in website order. */
+export const SIGN_IN_HARNESSES = HARNESS_ORDER;
+
+/**
+ * Codex shows an address and a one-time code. The other harnesses run their sign-in program in the terminal.
+ */
+export const machineMethod = (harness: string): SignInMethod =>
+  harness === 'codex' ? SignInMethod.DEVICE_CODE : SignInMethod.TERMINAL;
 
 /** The longest name of a sign-in, in bytes (rule 9). */
 export const NAME_BYTES = 64;
-/** The longest Claude Code token, in bytes (rule 4). */
+/** The longest Claude Code token or key, in bytes (rules 4 and 77). */
 export const TOKEN_BYTES = 4096;
+export const VARIABLE_BYTES = 4096;
+export const CREDENTIALS_BYTES = 32768;
+const GEMINI_DOCUMENT_BYTES = 32768;
 /** The longest piece of input that one SendSignInInput carries, in bytes. */
 export const INPUT_BYTES = 4096;
-const bytes = (text: string) => new TextEncoder().encode(text).length;
+export const bytes = (text: string) => new TextEncoder().encode(text).length;
 
 /** Why a name cannot be used, or null. A name is 1 to 64 bytes and unique within its harness. */
 export function nameProblem(name: string, harness: string, list: readonly SignIn[], except?: string): 'empty' | 'long' | 'taken' | null {
@@ -41,8 +53,24 @@ export function nameProblem(name: string, harness: string, list: readonly SignIn
   return null;
 }
 
-/** True when a Claude Code token has the shape of rule 4: 1 to 4,096 bytes of printable ASCII without spaces. */
-export const tokenShaped = (token: string): boolean => token.length > 0 && token.length <= TOKEN_BYTES && /^[\x21-\x7e]+$/.test(token);
+/** A token or key is 1 to 4,096 bytes of printable ASCII without spaces. */
+export const tokenShaped = (token: string): boolean => token.length > 0 && token.length <= TOKEN_BYTES && !/[^!-~]/.test(token);
+
+/** A Gemini sign-in document is JSON with a nonempty refresh token. */
+export function geminiDocumentShaped(value: string): boolean {
+  if (!value || bytes(value) > GEMINI_DOCUMENT_BYTES) return false;
+  try {
+    const document: unknown = JSON.parse(value);
+    return document !== null && typeof document === 'object' && !Array.isArray(document) &&
+      'refresh_token' in document && typeof document.refresh_token === 'string' && document.refresh_token.length > 0;
+  } catch {
+    return false;
+  }
+}
+
+/** Records from before kinds were added describe subscriptions. */
+export const signInKind = (signIn: SignIn): SignInKind =>
+  signIn.kind === SignInKind.UNSPECIFIED ? SignInKind.SUBSCRIPTION : signIn.kind;
 
 // ---- what a sign-in is on each machine --------------------------------------------------------
 /** The state of a sign-in on a machine. A machine without an entry has not been checked. */
@@ -171,6 +199,48 @@ export function useSignIns(scope: SessionScope | null): SignInsView {
   return { rows: [...feed.rows.values()], ready: feed.ready };
 }
 
+type Methods = Pick<HarnessSignInMethods, 'kinds' | 'platforms'>;
+const subscriptionOnly: Methods = { kinds: [SignInKind.SUBSCRIPTION], platforms: [] };
+
+/** Follows the available methods while a dialog needs them. Null means the snapshot offers no methods. */
+export function useSignInMethods(scope: SessionScope | null, harness: string): Methods | null | undefined {
+  const [methods, setMethods] = useState<Methods | null>();
+  useEffect(() => {
+    setMethods(undefined);
+    if (!scope) return;
+    const controller = new AbortController();
+    const signal = AbortSignal.any([scope.signal, controller.signal]);
+    void (async () => {
+      for (let wait = 500; !signal.aborted && scope.isCurrent(); wait = Math.min(wait * 2, 8000)) {
+        let receivedSnapshot = false;
+        try {
+          for await (const { change } of scope.clients.signIns.watchSignInMethods({}, { signal })) {
+            if (signal.aborted || !scope.isCurrent()) return;
+            if (change.case === 'all') {
+              receivedSnapshot = true;
+              setMethods(change.value.harnesses.find((entry) => entry.harness === harness) ?? null);
+            } else if (receivedSnapshot && change.case === 'saved' && change.value.harness === harness) {
+              setMethods(change.value);
+            } else if (receivedSnapshot && change.case === 'removedId' && change.value === harness) {
+              setMethods(null);
+            }
+            wait = 500;
+          }
+        } catch (error) {
+          if (signal.aborted || expireSession(scope, error)) return;
+          if (ConnectError.from(error).code === Code.Unimplemented) {
+            setMethods(subscriptionOnly);
+            return;
+          }
+        }
+        await pause(signal, wait);
+      }
+    })();
+    return () => controller.abort();
+  }, [scope, harness]);
+  return methods;
+}
+
 // ---- actions -------------------------------------------------------------------------------------
 async function call<T>(scope: SessionScope, run: () => Promise<T>): Promise<T> {
   scope.signal.throwIfAborted();
@@ -198,25 +268,34 @@ async function keyed<T>(scope: SessionScope, intent: string, run: (options: Call
   }
 }
 
-// An intent that holds a token is kept under a digest of the token, so the token itself stays nowhere.
+// A secret contributes only a digest to the retry intent.
 async function digest(text: string): Promise<string> {
   const sum = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
   return Array.from(new Uint8Array(sum), (byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
-/** Adds a sign-in, last in the order of its harness. A Claude Code token is sent once and never shown again. */
-export async function addSignIn(scope: SessionScope, harness: string, name: string, claudeToken?: string): Promise<SignIn | undefined> {
-  const secret = claudeToken ? { case: 'claudeToken' as const, value: claudeToken } : { case: undefined };
-  const intent = JSON.stringify(['add', harness, name, claudeToken ? await digest(claudeToken) : '']);
+export type SignInSecret = Exclude<NonNullable<MessageInitShape<typeof AddSignInRequestSchema>['secret']>, { case: undefined }>;
+
+async function secretIntent(secret: SignInSecret | undefined): Promise<unknown> {
+  if (!secret) return null;
+  if (secret.case !== 'platform') return [secret.case, await digest(secret.value)];
+  const { platform, variables, credentialsFile } = secret.value;
+  const pairs = variables?.map(({ name, value }) => [name, value]).sort(([a], [b]) => (a ?? '').localeCompare(b ?? ''));
+  return [secret.case, await digest(JSON.stringify([platform, pairs, credentialsFile && Array.from(credentialsFile)]))];
+}
+
+/** Adds a sign-in, last in the order of its harness. */
+export async function addSignIn(scope: SessionScope, harness: string, name: string, secret?: SignInSecret): Promise<SignIn | undefined> {
+  const intent = JSON.stringify(['add', harness, name, await secretIntent(secret)]);
   const reply = await keyed(scope, intent, (options) => scope.clients.signIns.addSignIn({ harness, name, secret }, options));
   return reply.signIn;
 }
 
-/** Replaces the Claude Code token of a sign-in. */
-export async function replaceToken(scope: SessionScope, signInId: string, claudeToken: string): Promise<SignIn | undefined> {
-  const intent = JSON.stringify(['replace', signInId, await digest(claudeToken)]);
+/** Replaces a sign-in's secret in place. */
+export async function replaceSignInSecret(scope: SessionScope, signInId: string, secret: SignInSecret): Promise<SignIn | undefined> {
+  const intent = JSON.stringify(['replace', signInId, await secretIntent(secret)]);
   const reply = await keyed(scope, intent, (options) => scope.clients.signIns.replaceSignInSecret(
-    { signInId, secret: { case: 'claudeToken', value: claudeToken } }, options));
+    { signInId, secret }, options));
   return reply.signIn;
 }
 

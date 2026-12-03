@@ -74,6 +74,7 @@ func ProjectWithPresence(machine Machine, presence *Presence) *lgtmv1.Client {
 			client.Harnesses = append(client.Harnesses, &lgtmv1.InstalledHarness{
 				Harness: harness.GetName(),
 				Version: harness.Version,
+				Path:    harness.Path,
 			})
 		}
 	}
@@ -94,6 +95,7 @@ func projectIsolation(machine Machine) *lgtmv1.ClientIsolation {
 		Version:         isolation.Version,
 		NestedHarnesses: isolation.GetNestedHarnesses(),
 		ProbedAt:        timestamppb.New(*machine.IsolationAt),
+		PrivateNetwork:  lgtmv1.ClientIsolationState(lgtmv1.ClientIsolationState_value["CLIENT_"+isolation.GetPrivateNetwork().String()]),
 	}
 	if limits := isolation.GetLimits(); limits != nil {
 		projected.Limits = &lgtmv1.ClientIsolationLimits{

@@ -88,6 +88,37 @@ func rowAt(plan *Plan, path string) (Row, bool) {
 	return Row{}, false
 }
 
+func TestPlanShowsOnlyTheAgentsAttachmentsReadOnly(t *testing.T) {
+	l := newLayout(t)
+	root := filepath.Join(l.state, "attachments")
+	own := filepath.Join(root, "agent-1")
+	other := filepath.Join(root, "agent-2")
+	writeFile(t, filepath.Join(own, "1", "1.txt"), "own attachment")
+	writeFile(t, filepath.Join(other, "1", "1.txt"), "another agent's attachment")
+	l.spec.AttachmentsFolder = own
+
+	plan, err := NewPlan(l.spec)
+	if err != nil {
+		t.Fatalf("NewPlan: %v", err)
+	}
+	defer plan.Close()
+	if row, ok := rowAt(plan, own); !ok || row.Kind != RowBind || row.Source != own || row.Writable {
+		t.Errorf("attachments row = %+v, found = %v; want a read-only bind at %q", row, ok, own)
+	}
+	for _, row := range plan.Rows {
+		if row.Kind != RowBind && row.Kind != RowBindFD {
+			continue
+		}
+		source := row.Source
+		if row.Kind == RowBindFD && source == "" {
+			source = row.Target
+		}
+		if source != "" && within(other, source) {
+			t.Errorf("a row exposes another agent's attachments: %+v", row)
+		}
+	}
+}
+
 // TestPlanShowsEveryRowOfThePathsTable checks each row of the design's paths table, and that the
 // rest of the owner's home and of the state folder is shown by no row.
 func TestPlanShowsEveryRowOfThePathsTable(t *testing.T) {

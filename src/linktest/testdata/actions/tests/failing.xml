@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="unit" tests="2">
+  <testcase classname="pkg" name="TestGood"/>
+  <testcase classname="pkg" name="TestBad" file="pkg/bad_test.go"><failure message="want 2, got 3">bad_test.go:12</failure></testcase>
+</testsuite>

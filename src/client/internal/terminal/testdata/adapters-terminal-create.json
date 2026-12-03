@@ -1,0 +1,26 @@
+{
+  "checked_on": "2026-12-02",
+  "rule": "Item s2-rest-C-C first confirms terminal/create on both pinned adapters and records it in a fixture (docs/specs/2026-12-02-rest-of-the-website-design.md, Terminals).",
+  "method": "The pinned archives were downloaded, their SHA-256 digests compared with the pins of src/client/internal/runner, and the bundled JavaScript searched for every use of the client method terminal/create and of the client capability terminal.",
+  "adapters": [
+    {
+      "name": "claude-agent-acp",
+      "version": "0.113.0",
+      "archive": "claude-agent-acp-linux-x64.tar.gz",
+      "archive_sha256": "493595c4caef6dfb5d20f187ae96f887188262a281b0db95bb794d1977ddaf02",
+      "calls_terminal_create": false,
+      "reads_client_capability_terminal": false,
+      "evidence": "terminal/create appears only in the protocol library's table of client methods and in its createTerminal helper, which no code of the adapter calls. The only reads of clientCapabilities that name a terminal are auth.terminal and _meta.terminal-auth, which concern the sign-in. Shell commands run inside Claude Code, and their output reaches the client as _meta.terminal_output_delta of tool_call_update."
+    },
+    {
+      "name": "codex-acp",
+      "version": "2.12.1",
+      "archive": "codex-acp-2.12.1.tgz",
+      "archive_sha256": "eb0823ed12856193624dd1aeaf293f4fe63d4d44ef82666a35a4567923986cce",
+      "calls_terminal_create": false,
+      "reads_client_capability_terminal": false,
+      "evidence": "terminal/create appears only in the protocol library's table of client methods and in its createTerminal helper, which no code of the adapter calls. Shell commands run inside Codex, and their output reaches the client as _meta.terminal_output_delta of tool_call_update."
+    }
+  ],
+  "consequence": "Neither pinned adapter runs an agent's command in a terminal of the client. By the design's own rule, such a harness runs its commands as today, and they show in its thread only. The runner does not declare the client capability terminal, because nothing would call it."
+}

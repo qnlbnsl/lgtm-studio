@@ -18,13 +18,49 @@ import (
 
 // The tools of a set, in the order of the tool server's list (item s1-loop-A-C1).
 var (
-	wantLeadTools = []string{"start_worker", "message_worker", "read_worker", "stop_worker", "list_workers",
+	wantLeadToolsBeforeMockups = []string{"start_worker", "message_worker", "read_worker", "stop_worker", "list_workers",
 		"plan_sprint", "update_sprint", "move_sprint", "add_tasks", "update_task", "assign_task",
 		"list_tasks", "read_task", "post", "read_posts", "write_end_result", "move_project",
-		"start_review_round", "close_review_round", "run_tests", "read_test_run", "ask_owner"}
+		"start_review_round", "close_review_round", "run_tests", "read_test_run", "ask_owner", "request_personal_file"}
+	wantLeadTools   = slices.Concat([]string{"propose_models"}, wantLeadToolsBeforeMockups, []string{"record_mocks", "reply_on_mockup", "run_action"})
 	wantWorkerTools = []string{"list_tasks", "read_task", "claim_task", "finish_task", "post", "read_posts",
-		"run_tests", "read_test_run", "ask_owner"}
+		"run_tests", "read_test_run", "ask_owner", "request_personal_file", "record_mocks", "reply_on_mockup", "run_action"}
+	wantRepositoryTools = slices.Concat(wantLeadToolsBeforeMockups, wantProjectTools, []string{"record_mocks", "reply_on_mockup", "record_design", "run_action"})
 )
+
+func requireToolDefinition(t *testing.T, name string) map[string]any {
+	t.Helper()
+	for _, definition := range toolDefinitions() {
+		if definition["name"] == name {
+			return definition
+		}
+	}
+	t.Fatalf("The tool server does not define %s.", name)
+	return nil
+}
+
+func TestProposeModelsTool(t *testing.T) {
+	request, refusal := toolRequest("propose_models", json.RawMessage(
+		`{"role":"lead","complexity":"high","harness":"codex","model_id":"named","effort_id":"high"}`))
+	want := &linkv1.ProposeModelsRequest{
+		Role: "lead", Complexity: "high", Harness: "codex", ModelId: "named", EffortId: proto.String("high"),
+	}
+	if refusal != "" || !proto.Equal(request.GetProposeModels(), want) {
+		t.Fatalf("The proposal became %v with refusal %q.", request, refusal)
+	}
+	request, refusal = toolRequest("propose_models", json.RawMessage(
+		`{"role":"lead","complexity":"high","harness":"codex","model_id":"named","effort_id":""}`))
+	want.EffortId = nil
+	if refusal != "" || !proto.Equal(request.GetProposeModels(), want) {
+		t.Fatalf("The proposal with default effort became %v with refusal %q.", request, refusal)
+	}
+	response := &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_ProposeModels{
+		ProposeModels: &linkv1.ProposeModelsResult{},
+	}}
+	if got := toolResultText(t, response); got != `{"proposed":true}` {
+		t.Fatalf("The proposal confirmation became %s.", got)
+	}
+}
 
 // listToolNames asks the tool server of one start for its list and returns the names.
 func listToolNames(t *testing.T, server *acpToolServer) ([]string, string) {
@@ -159,7 +195,7 @@ func TestToolSetLists(t *testing.T) {
 	}{
 		{linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD, wantLeadTools},
 		{linkv1.AgentToolSet_AGENT_TOOL_SET_WORKER, wantWorkerTools},
-		{linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY, append(slices.Clone(wantLeadTools), wantProjectTools...)},
+		{linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY, wantRepositoryTools},
 	}
 	for i, tc := range cases {
 		start := "start-" + string(rune('a'+i))
@@ -316,14 +352,20 @@ func TestBoardToolSchemas(t *testing.T) {
 			}
 		}
 	}
-	listed := 0
+	want := make(map[string]bool)
+	for _, names := range [][]string{wantLeadTools, wantWorkerTools, wantRepositoryTools} {
+		for _, name := range names {
+			want[name] = true
+		}
+	}
 	for _, definition := range toolDefinitions() {
 		name, _ := definition["name"].(string)
+		if !want[name] {
+			t.Fatalf("the tool server defines an unexpected or duplicate tool %q", name)
+		}
+		delete(want, name)
 		if slices.Contains(wantProjectTools, name) {
 			continue
-		}
-		if !slices.Contains(wantLeadTools, name) && !slices.Contains(wantWorkerTools, name) {
-			t.Fatalf("the tool server defines %s, which no set of sprints A to C holds", name)
 		}
 		field := request.Fields().ByName(protoreflect.Name(name))
 		if field == nil || field.ContainingOneof() == nil || field.ContainingOneof().Name() != "tool" {
@@ -337,10 +379,9 @@ func TestBoardToolSchemas(t *testing.T) {
 			t.Fatalf("the schema of %s is not a closed object", name)
 		}
 		check(name, field.Message(), schema)
-		listed++
 	}
-	if listed != 24 {
-		t.Fatalf("the tool server defines %d tools, want 24", listed)
+	for name := range want {
+		t.Errorf("the tool server is missing the definition for %q", name)
 	}
 }
 

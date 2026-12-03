@@ -9,6 +9,8 @@ import { captureSession } from '../server/sync';
 import { validateWorkflow as sampleError, workflowRoles as roles } from '../workflow-contracts';
 import type { Repo, State } from '../types';
 import { t } from '../texts';
+import * as wf from '../server/workflows';
+import { timestampMs } from '@bufbuild/protobuf/wkt';
 
 // The shape of a workflow file, as packages/contracts/src/workflows.ts defines it.
 export interface WorkflowStep { from: string; to: string; when: string; role: string }
@@ -118,7 +120,11 @@ function OrderButtons({ name, index, count, move }: { name: string; index: numbe
     </button>
   </>;
 }
+/** The Workflows page: the server's workflows when it has them, else the sample's or the old engine's. */
 export function Workflows({ s }: { s: State }) {
+  return !live.on && s.server.repositoryMode && wf.workflowsOffered() ? <ServerWorkflows s={s} /> : <SampleWorkflows s={s} />;
+}
+function SampleWorkflows({ s }: { s: State }) {
   const [folders, setFolders] = useState<WorkflowFolder[]>([]);
   const [items, setItems] = useState<WorkflowSummary[]>([]), [record, setRecord] = useState<WorkflowRecord | null>(null), [draft, setDraft] = useState<WorkflowDefinition | null>(null);
   const [selected, setSelected] = useState<string | null | undefined>(null), [repoId, setRepoId] = useState('');
@@ -362,5 +368,390 @@ export function Workflows({ s }: { s: State }) {
       </div>
     </div>
     {cloning && <CloneDialog repositories={s.repos || []} repoId={repoId} pending={pending} error={cloneError} close={() => setCloning(false)} onClone={clone} />}
+  </div>;
+}
+
+// ---- the workflows of a server (stage 2, part 9, sprint D) -----------------------------------------------------------
+// The server keeps the shipped workflow, the service's override and one override for each repository. The editor edits
+// the contract's workflow: phases that hold blocks, each block with a role and its steps, and moves between phases or
+// their blocks, with a condition, a gate and who makes them. Each save is a version, and discarding edits belongs to the page.
+const ROLE_LABEL: Record<number, () => string> = {
+  [wf.AgentRole.PROJECT_LEAD]: () => t('workflows.server.role_project_lead'),
+  [wf.AgentRole.TEAM_LEAD]: () => t('workflows.server.role_team_lead'),
+  [wf.AgentRole.BUILDER]: () => t('workflows.server.role_builder'),
+  [wf.AgentRole.TEST_WRITER]: () => t('workflows.server.role_test_writer'),
+  [wf.AgentRole.REVIEWER]: () => t('workflows.server.role_reviewer'),
+};
+const roleLabel = (role: number) => ROLE_LABEL[role]?.() ?? '';
+const VENDOR_LABEL: [wf.ReviewVendorRule, () => string][] = [
+  [wf.ReviewVendorRule.OTHER_PREFERRED, () => t('workflows.server.vendor_other_preferred')],
+  [wf.ReviewVendorRule.OTHER_REQUIRED, () => t('workflows.server.vendor_other_required')],
+  [wf.ReviewVendorRule.ANY, () => t('workflows.server.vendor_any')],
+];
+type Place = wf.WorkflowPlace;
+interface Opened { place: Place; name: string; version: number; versions: WorkflowVersion[]; workflow: wf.Workflow }
+// A side of a move in the editor's selects: a phase, or a phase and one of its blocks.
+const sideKey = (phase: string, block: string) => block ? phase + '/' + block : phase;
+const sideOf = (key: string) => { const [phase = '', block = ''] = key.split('/'); return { phase, block }; };
+const samePlace = (a: Place | undefined, b: Place | undefined) => !!a && !!b && a.scope === b.scope && (a.repositoryId ?? '') === (b.repositoryId ?? '');
+const placeOfEntry = (e: wf.WorkflowEntry): Place => ({ scope: e.scope, repositoryId: e.repositoryId });
+
+function ServerCloneDialog({ repositories, repoId, taken, onClone, close, pending, error }: { repositories: Repo[]; repoId: string; taken: (target: string) => boolean;
+  onClone: (name: string, target: string) => void; close: () => void; pending: boolean; error: string }) {
+  const [name, setName] = useState(''); const [target, setTarget] = useState('user');
+  const repository = repositories.find((r) => r.id === repoId);
+  return <Dialog title={t('workflows.clone_dialog.clone_workflow')} onClose={() => !pending && close()} onSubmit={() => onClone(name, target)} foot={<>
+      <button type="button" class="btn" disabled={pending} onClick={close}>{t('workflows.clone_dialog.cancel')}</button>
+      <button class="btn primary" type="submit" disabled={pending || !name.trim() || taken(target)}>{t('workflows.clone_dialog.create_copy')}</button>
+    </>}>
+    <div class="field">
+      <label for="wfl-clone-name">{t('workflows.clone_dialog.workflow_name')}</label>
+      <input id="wfl-clone-name" class="input" value={name} onInput={(e) => setName(e.currentTarget.value)} disabled={pending} autofocus />
+    </div>
+    <div class="field">
+      <label for="wfl-target">{t('workflows.clone_dialog.save_in')}</label>
+      <select id="wfl-target" class="input" value={target} disabled={pending} onChange={(e) => setTarget(e.currentTarget.value)}>
+        <option value="user" disabled={taken('user')}>{t('workflows.clone_dialog.your_workflows')}</option>
+        <option value="repository" disabled={!repoId || taken('repository')}>
+          {repository ? t('workflows.clone_dialog.this_repository_name', { name: repository.name }) : t('workflows.clone_dialog.this_repository_choose_a_repository_first')}
+        </option>
+      </select>
+    </div>
+    {taken(target) && <p class="muted">{t('workflows.sample.that_workflow_already_exists')}</p>}
+    {error && <p role="alert">{error}</p>}
+  </Dialog>;
+}
+
+function ServerWorkflows({ s }: { s: State }) {
+  const [entries, setEntries] = useState<wf.WorkflowEntry[]>([]);
+  const [repoId, setRepoId] = useState('');
+  const [record, setRecord] = useState<Opened | null>(null), [draft, setDraft] = useState<wf.Workflow | null>(null);
+  // The selection: a phase, and one of its blocks or none for the phase itself.
+  const [selected, setSelected] = useState<{ phase: string; block: string } | null>(null);
+  const [error, setError] = useState(''), [problems, setProblems] = useState<string[]>([]), [checking, setChecking] = useState(false);
+  const [pending, setPending] = useState(false), [status, setStatus] = useState(''), [restored, setRestored] = useState<number | null>(null);
+  const [cloning, setCloning] = useState(false), [cloneError, setCloneError] = useState('');
+  const [from, setFrom] = useState(''), [to, setTo] = useState(''), [when, setWhen] = useState(''), [gate, setGate] = useState(''), [by, setBy] = useState<wf.MoveActor>(wf.MoveActor.LEAD);
+  const generation = useRef(0);
+  const [scope] = useState(captureSession);
+  const current = () => !!scope?.isCurrent();
+  const readOnly = record?.place.scope === wf.WorkflowScope.SHIPPED;
+  const dirty = !!record && !!draft && !wf.sameWorkflow(record.workflow, draft);
+  // The list shows the shipped workflow, the service's override, and the chosen repository's.
+  const shown = entries.filter((e) => e.scope !== wf.WorkflowScope.REPOSITORY || e.repositoryId === repoId);
+  const accept = (o: Opened) => {
+    setRecord(o); setDraft(wf.copyWorkflow(o.workflow));
+    const first = o.workflow.phases[0];
+    setSelected(first ? { phase: first.id, block: first.blocks[0]?.id ?? '' } : null);
+    setProblems([]); setError(''); setStatus(''); setRestored(null);
+  };
+  const read = async (place: Place, name: string): Promise<Opened> => {
+    const r = await wf.readWorkflow(place);
+    return { place, name, version: r.version, versions: r.versions.map((v) => ({ version: v.version, savedAt: v.savedAt ? timestampMs(v.savedAt) : 0 })), workflow: r.workflow! };
+  };
+  const loadList = async () => { const list = await wf.listWorkflows(); if (current()) setEntries(list); return list; };
+  const open = async (entry: wf.WorkflowEntry | undefined) => {
+    if (!entry) { setRecord(null); setDraft(null); return; }
+    setPending(true); setError('');
+    try { const o = await read(placeOfEntry(entry), entry.name); if (current()) accept(o); } catch (e) { if (current()) setError(wf.failure(e)); } finally { if (current()) setPending(false); }
+  };
+  const leave = (action: () => unknown) => dirty ? confirm({ title: t('workflows.workflows.discard_changes'), body: t('workflows.workflows.your_unsaved_workflow_changes_will_be'), action: t('workflows.workflows.discard_changes_2'), onConfirm: action }) : action();
+  useEffect(() => {
+    let active = true; setPending(true); setError('');
+    wf.listWorkflows().then(async (list) => {
+      if (!active || !current()) return;
+      setEntries(list);
+      // The open workflow stays open when the chosen repository still lists it; otherwise the first one opens.
+      const visible = list.filter((e) => e.scope !== wf.WorkflowScope.REPOSITORY || e.repositoryId === repoId);
+      if (record && visible.some((e) => samePlace(placeOfEntry(e), record.place))) return;
+      const first = visible[0];
+      const o = first && await read(placeOfEntry(first), first.name);
+      if (active && current()) { if (o) accept(o); else { setRecord(null); setDraft(null); } }
+    }).catch((e) => active && current() && setError(wf.failure(e))).finally(() => active && current() && setPending(false));
+    return () => { active = false; };
+  }, [repoId]);
+  // The server checks every draft and returns every problem with its place.
+  useEffect(() => {
+    if (!draft || readOnly) return;
+    const g = ++generation.current; setChecking(true);
+    wf.validateWorkflow(draft).then((list) => { if (g === generation.current && current()) setProblems(list); })
+      .catch((e) => { if (g === generation.current && current()) setProblems([wf.failure(e)]); })
+      .finally(() => { if (g === generation.current && current()) setChecking(false); });
+    return () => { generation.current++; };
+  }, [draft]);
+  useEffect(() => { const f = (e: BeforeUnloadEvent) => { if (dirty) { e.preventDefault(); e.returnValue = ''; } }; window.addEventListener('beforeunload', f); return () => window.removeEventListener('beforeunload', f); }, [dirty]);
+  const edit = (fn: (d: wf.Workflow) => unknown) => { if (readOnly || !draft) return; const d = wf.copyWorkflow(draft); fn(d); setDraft(d); setStatus(''); setChecking(true); };
+  const restore = async (v: number) => {
+    if (!record) return;
+    setPending(true); setError('');
+    try {
+      const r = await wf.readWorkflow(record.place, v);
+      if (!current()) return;
+      const w = wf.copyWorkflow(r.workflow!); setDraft(w); setRestored(v); setStatus('');
+      const first = w.phases[0]; setSelected(first ? { phase: first.id, block: first.blocks[0]?.id ?? '' } : null);
+    } catch (e) { if (current()) setError(wf.failure(e)); } finally { if (current()) setPending(false); }
+  };
+  // Restoring a version is an ordinary save of its copy, on the latest version.
+  const save = async () => {
+    if (!record || !draft || pending || checking || problems.length || !dirty || readOnly) return;
+    setPending(true); setError('');
+    try {
+      const version = await wf.saveWorkflow(record.place, record.version, draft);
+      const [o] = await Promise.all([read(record.place, draft.name), loadList()]);
+      if (!current()) return;
+      accept(o); setStatus(t('workflows.workflows.saved_as_version', { version }));
+    } catch (e) {
+      // A refused save may mean that another page saved first, so the list shows the newer version.
+      if (current()) { setError(wf.failure(e)); await loadList().catch(() => {}); }
+    } finally { if (current()) setPending(false); }
+  };
+  const targetOf = (target: string): Place => target === 'repository' ? { scope: wf.WorkflowScope.REPOSITORY, repositoryId: repoId } : { scope: wf.WorkflowScope.SERVICE };
+  const taken = (target: string) => entries.some((e) => samePlace(placeOfEntry(e), targetOf(target)));
+  // A clone copies the open workflow into a scope that has no override, as its version 1.
+  const clone = async (name: string, target: string) => {
+    if (pending || !record) return;
+    setPending(true); setCloneError('');
+    try {
+      const place = targetOf(target);
+      const copy = wf.copyWorkflow(record.workflow); copy.name = name.trim();
+      await wf.saveWorkflow(place, 0, copy);
+      const [o] = await Promise.all([read(place, copy.name), loadList()]);
+      if (!current()) return;
+      accept(o); setCloning(false);
+    } catch (e) { if (current()) setCloneError(wf.failure(e)); } finally { if (current()) setPending(false); }
+  };
+  const remove = () => confirm({ title: t('workflows.workflows.delete_workflow'), body: t('workflows.workflows.delete_this_workflow_file_permanently'), action: t('workflows.workflows.delete_workflow_2'), danger: true, waitForReply: true,
+    onConfirm: async () => {
+      if (!record) return true;
+      setPending(true);
+      try {
+        await wf.deleteWorkflow(record.place);
+        const list = await loadList();
+        if (current()) await open(list.find((e) => e.scope !== wf.WorkflowScope.REPOSITORY || e.repositoryId === repoId));
+        return true;
+      } catch (e) { if (current()) setError(wf.failure(e)); return false; } finally { if (current()) setPending(false); }
+    } });
+
+  const phaseIndex = new Map(draft?.phases.map((p, i) => [p.id, i]) ?? []);
+  const phase = draft?.phases.find((p) => p.id === selected?.phase) ?? draft?.phases[0];
+  const block = phase?.blocks.find((b) => b.id === selected?.block);
+  const phaseName = (id: string) => draft?.phases.find((p) => p.id === id)?.name ?? id;
+  const sideName = (phaseId: string, blockId: string) => blockId ? draft?.phases.find((p) => p.id === phaseId)?.blocks.find((b) => b.id === blockId)?.name ?? blockId : phaseName(phaseId);
+  const back = (m: wf.WorkflowMove) => (phaseIndex.get(m.toPhaseId) ?? 0) <= (phaseIndex.get(m.fromPhaseId) ?? 0);
+  const sides = draft?.phases.flatMap((p) => [{ key: sideKey(p.id, ''), label: p.name }, ...p.blocks.map((b) => ({ key: sideKey(p.id, b.id), label: `${p.name}: ${b.name}` }))]) ?? [];
+  const movesFrom = (phaseId: string, blockId: string) => draft?.moves.map((m, i) => ({ m, i })).filter(({ m }) => m.fromPhaseId === phaseId && m.fromBlockId === blockId) ?? [];
+  const select = (phaseId: string, blockId: string) => setSelected({ phase: phaseId, block: blockId });
+  const reorder = <T,>(array: T[], index: number, delta: number) => { const [item] = array.splice(index, 1); array.splice(index + delta, 0, item!); };
+  const inPhase = (d: wf.Workflow) => d.phases.find((p) => p.id === phase!.id)!;
+  const inBlock = (d: wf.Workflow) => inPhase(d).blocks.find((b) => b.id === block!.id)!;
+  const edge = (m: wf.WorkflowMove, i: number) => <div class="wfl-edge" key={i}>
+    <span aria-label={back(m) ? t('workflows.workflows.go_back') : t('workflows.workflows.go_forward')}>{back(m) ? '↶' : '→'}</span>
+    {' '}
+    <button type="button" onClick={() => { select(m.toPhaseId, m.toBlockId); document.getElementById(`wfl-${m.toPhaseId}-${m.toBlockId}`)?.scrollIntoView({ block: 'nearest', inline: 'center' }); }}>
+      {sideName(m.toPhaseId, m.toBlockId)}
+    </button>
+    <small>{m.label}{m.gate && <> · <span class="mono">{m.gate}</span></>}</small>
+  </div>;
+  const settings = draft ? wf.settingsOf(draft) : undefined;
+  const flags: [keyof NonNullable<typeof settings>, string][] = [['tests', t('workflows.workflows.tests')], ['testsFirst', t('workflows.server.tests_first')], ['agentReview', t('workflows.workflows.agent_review')], ['planReview', t('workflows.server.plan_review')]];
+  const counts: [keyof NonNullable<typeof settings>, string][] = [['fullRounds', t('workflows.workflows.full_review_rounds')], ['approvalFromRound', t('workflows.workflows.approval_after_round')],
+    ['stuckPoints', t('workflows.workflows.stuck_points')], ['stuckSharePercent', t('workflows.workflows.stuck_share')], ['stuckRounds', t('workflows.workflows.stuck_rounds')], ['leadCapPoints', t('settings.workflow.lead_cap')]];
+  const setSetting = (k: string, v: unknown) => edit((d) => { d.settings = wf.settingsOf(d); (d.settings as unknown as Record<string, unknown>)[k] = v; });
+  const older = record?.versions.filter((v) => v.version !== record.version) ?? [];
+  const entryNote = (e: wf.WorkflowEntry) => e.scope === wf.WorkflowScope.SHIPPED ? t('workflows.workflows.default_read_only') : e.scope === wf.WorkflowScope.REPOSITORY ? t('workflows.workflows.repository_workflow') : t('workflows.workflows.your_workflow');
+
+  return <div class="wfl" data-main>
+    <div class="page-head"><h1>{t('workflows.workflows.workflows')}</h1></div>
+    <div class="wfl-toolbar">
+      <label for="wfl-repository">{t('workflows.workflows.repository')}</label>
+      <select id="wfl-repository" class="input" disabled={pending} value={repoId} onChange={(e) => { const value = e.currentTarget.value; e.currentTarget.value = repoId; leave(() => setRepoId(value)); }}>
+        <option value="">{t('workflows.workflows.your_workflows')}</option>
+        {(s.repos || []).map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+      </select>
+    </div>
+    {error && <p role="alert">{error}</p>}
+    <div class="wfl-layout" aria-busy={pending}>
+      <ul class="wfl-list" aria-label={t('workflows.workflows.workflows')}>
+        {shown.map((e) => <li key={e.scope + ':' + (e.repositoryId ?? '')}>
+          <button type="button" disabled={pending} aria-current={samePlace(record?.place, placeOfEntry(e)) ? 'true' : undefined} onClick={() => leave(() => open(e))}>{e.name}</button>
+          <small>{entryNote(e)}</small>
+        </li>)}
+      </ul>
+      <div class="wfl-content">
+        {draft && record && settings && <>
+        <div class="wfl-toolbar">
+          <h2>{draft.name}</h2>
+          {!readOnly && (older.length > 0
+            ? <Menu class="btn sm" align="start" width={240} disabled={pending} trigger={<><Icon name="history" size={14} />{t('workflows.workflows.version', { version: record.version })}<Icon name="chevron-down" size={13} /></>}
+              items={older.map((v) => ({ label: t('workflows.workflows.version', { version: v.version }), hint: Date.now() - v.savedAt < 60000 ? t('workflows.workflows.just_now') : t('workflows.workflows.ago', { ago: ago(v.savedAt, Date.now()) }), checked: restored === v.version, onSelect: () => leave(() => restore(v.version)) }))} />
+            : <span class="muted">{t('workflows.workflows.version', { version: record.version })}</span>)}
+          <span class="grow" />
+          <button class="btn" type="button" disabled={pending} onClick={() => leave(() => { setCloneError(''); setCloning(true); })}>{t('workflows.workflows.clone')}</button>
+          {!readOnly && <>
+            <button type="button" class="btn primary" disabled={pending || checking || problems.length > 0 || !dirty} onClick={save}>{t('workflows.workflows.save_as_version', { version: record.version + 1 })}</button>
+            <button type="button" class="btn" disabled={pending || !dirty} onClick={() => accept(record)}>{t('workflows.workflows.discard_changes_2')}</button>
+            <button type="button" class="btn danger" disabled={pending} onClick={remove}>{t('workflows.workflows.delete')}</button>
+          </>}
+        </div>
+        <p class="wfl-state" role="status">
+          {readOnly ? t('workflows.workflows.default_read_only') : problems[0] || (checking ? t('workflows.workflows.validating') : status || (dirty ? (restored != null ? t('workflows.workflows.version_restored_is_in_the_editor', { restored }) : t('workflows.workflows.unsaved_changes')) : t('workflows.workflows.no_unsaved_changes')))}
+        </p>
+        {!readOnly && problems.length > 1 && <ul class="wfl-problems">{problems.slice(1).map((p, i) => <li key={i}>{p}</li>)}</ul>}
+        <p class="muted">{t('workflows.workflows.forward_back')}</p>
+        <div class="wfl-picture" tabindex={0} role="region" aria-label={t('workflows.workflows.workflow_phases')}>
+          {draft.phases.map((p, pi) => <section class="wfl-phase" key={p.id}>
+            <h3><button type="button" onClick={() => select(p.id, '')}>{pi + 1}. <span>{p.name}</span> →</button></h3>
+            <ol>
+              {wf.blocksOf(p).map((b) => { const blockId = b.implicit ? '' : b.id; return <li key={b.id}>
+                <button id={`wfl-${p.id}-${blockId}`} class="wfl-block" type="button" aria-pressed={selected?.phase === p.id && selected.block === blockId} onClick={() => select(p.id, blockId)}>
+                  <b>{b.name}</b>
+                  <small>{roleLabel(b.role)}</small>
+                </button>
+                {movesFrom(p.id, blockId).map(({ m, i }) => edge(m, i))}
+              </li>; })}
+            </ol>
+            {p.blocks.length > 0 && movesFrom(p.id, '').map(({ m, i }) => edge(m, i))}
+          </section>)}
+        </div>
+        <fieldset class="wfl-editor" disabled={pending}>
+          <legend>{readOnly ? t('workflows.workflows.block_details') : t('workflows.workflows.visual_editor')}</legend>
+          {!readOnly && <>
+            <div class="field">
+              <label for="wfl-name">{t('workflows.workflows.workflow_name')}</label>
+              <input id="wfl-name" class="input" value={draft.name} onInput={(e) => { const v = e.currentTarget.value; edit((d) => { d.name = v; }); }} />
+            </div>
+            <div class="wfl-toolbar">
+              <button type="button" class="btn" onClick={() => {
+                const p = wf.newPhase(draft, phase, t('workflows.server.new_phase'), t('workflows.server.new_block'));
+                edit((d) => { const at = phase ? d.phases.findIndex((x) => x.id === phase.id) + 1 : d.phases.length; d.phases.splice(at, 0, p); });
+                select(p.id, p.blocks[0]!.id);
+              }}>{t('workflows.workflows.add_phase')}</button>
+            </div>
+          </>}
+          {phase && <section class="wfl-section">
+            <h3>{t('workflows.workflows.phase')}{phase.name}</h3>
+            {readOnly ? phase.steps && <pre class="wfl-steps">{phase.steps}</pre> : <>
+              <div class="field">
+                <label for="wfl-phase-name">{t('workflows.workflows.phase_name')}</label>
+                <input id="wfl-phase-name" class="input" value={phase.name} onInput={(e) => { const v = e.currentTarget.value; edit((d) => { inPhase(d).name = v; }); }} />
+              </div>
+              <div class="field">
+                <label for="wfl-phase-steps">{t('workflows.server.phase_steps')}</label>
+                <textarea id="wfl-phase-steps" class="input" rows={6} value={phase.steps} onInput={(e) => { const v = e.currentTarget.value; edit((d) => { inPhase(d).steps = v; }); }} />
+              </div>
+              <div class="wfl-toolbar">
+                <OrderButtons name="phase" index={draft.phases.indexOf(phase)} count={draft.phases.length} move={(delta) => edit((d) => reorder(d.phases, draft.phases.indexOf(phase), delta))} />
+                <button type="button" class="btn" onClick={() => { edit((d) => { d.phases = d.phases.filter((p) => p.id !== phase.id); d.moves = d.moves.filter((m) => m.fromPhaseId !== phase.id && m.toPhaseId !== phase.id); }); setSelected(null); }}>
+                  {t('workflows.workflows.remove_phase')}
+                </button>
+                <button type="button" class="btn" onClick={() => { const b = wf.newBlock(draft, t('workflows.server.new_block')); edit((d) => { inPhase(d).blocks.push(b); }); select(phase.id, b.id); }}>
+                  {t('workflows.workflows.add_block')}
+                </button>
+              </div>
+            </>}
+          </section>}
+          {phase && block && <section class="wfl-section">
+            <h3>{t('workflows.workflows.block')}{block.name}</h3>
+            {readOnly ? <><p>{roleLabel(block.role)}</p>{block.steps && <pre class="wfl-steps">{block.steps}</pre>}</> : <>
+              <div class="field">
+                <label for="wfl-block-name">{t('workflows.workflows.block_name')}</label>
+                <input id="wfl-block-name" class="input" value={block.name} onInput={(e) => { const v = e.currentTarget.value; edit((d) => { inBlock(d).name = v; }); }} />
+              </div>
+              <div class="field">
+                <label for="wfl-role">{t('workflows.workflows.role')}</label>
+                <select id="wfl-role" class="input" value={String(block.role)} onChange={(e) => { const v = Number(e.currentTarget.value); edit((d) => { inBlock(d).role = v; }); }}>
+                  {wf.BLOCK_ROLES.map((r) => <option key={r} value={String(r)}>{roleLabel(r)}</option>)}
+                </select>
+              </div>
+              <div class="field">
+                <label for="wfl-block-steps">{t('workflows.server.block_steps')}</label>
+                <textarea id="wfl-block-steps" class="input" rows={6} value={block.steps} onInput={(e) => { const v = e.currentTarget.value; edit((d) => { inBlock(d).steps = v; }); }} />
+              </div>
+              <div class="wfl-toolbar">
+                <OrderButtons name="block" index={phase.blocks.indexOf(block)} count={phase.blocks.length} move={(delta) => edit((d) => reorder(inPhase(d).blocks, phase.blocks.indexOf(block), delta))} />
+                <button type="button" class="btn" onClick={() => { edit((d) => { const p = inPhase(d); p.blocks = p.blocks.filter((b) => b.id !== block.id); d.moves = d.moves.filter((m) => m.fromBlockId !== block.id && m.toBlockId !== block.id); }); select(phase.id, ''); }}>
+                  {t('workflows.workflows.remove_block')}
+                </button>
+              </div>
+            </>}
+          </section>}
+          {phase && <section class="wfl-section">
+            <h3>{t('workflows.workflows.moves_from_this_block')}</h3>
+            <ul>
+              {movesFrom(phase.id, block?.id ?? '').map(({ m, i }) => <li class="wfl-toolbar" key={i}>
+                <span>{back(m) ? '↶' : '→'} {sideName(m.toPhaseId, m.toBlockId)}: {m.label}{m.gate && <> · <span class="mono">{m.gate}</span></>} · {m.by === wf.MoveActor.OWNER ? t('workflows.server.by_owner') : t('workflows.server.by_lead')}</span>
+                {!readOnly && <button type="button" class="btn sm" aria-label={t('workflows.workflows.remove_move_to_move_name', { move_name: sideName(m.toPhaseId, m.toBlockId) })} onClick={() => edit((d) => { d.moves.splice(i, 1); })}>
+                  {t('workflows.workflows.remove_move')}
+                </button>}
+              </li>)}
+            </ul>
+          </section>}
+          {!readOnly && <section class="wfl-section">
+            <h3>{t('workflows.workflows.add_a_move')}</h3>
+            <div class="wfl-toolbar">
+              <label>
+                {t('workflows.workflows.from')}
+                <select class="input" aria-label={t('workflows.workflows.move_from')} value={from} onChange={(e) => setFrom(e.currentTarget.value)}>
+                  <option value="">{t('workflows.workflows.choose_a_block')}</option>
+                  {sides.map((x) => <option key={x.key} value={x.key}>{x.label}</option>)}
+                </select>
+              </label>
+              <span>→</span>
+              <label>
+                {t('workflows.workflows.to')}
+                <select class="input" aria-label={t('workflows.workflows.move_to')} value={to} onChange={(e) => setTo(e.currentTarget.value)}>
+                  <option value="">{t('workflows.workflows.choose_a_block')}</option>
+                  {sides.map((x) => <option key={x.key} value={x.key}>{x.label}</option>)}
+                </select>
+              </label>
+            </div>
+            <div class="field">
+              <label for="wfl-when">{t('workflows.workflows.move_when')}</label>
+              <input id="wfl-when" class="input" value={when} onInput={(e) => setWhen(e.currentTarget.value)} />
+            </div>
+            <div class="wfl-toolbar">
+              <label>
+                {t('workflows.server.gate')}
+                <select class="input" aria-label={t('workflows.server.gate')} value={gate} onChange={(e) => setGate(e.currentTarget.value)}>
+                  <option value="">{t('workflows.server.no_gate')}</option>
+                  {wf.GATES.map((g) => <option key={g} value={g}>{g}</option>)}
+                </select>
+              </label>
+              <label>
+                {t('workflows.server.moved_by')}
+                <select class="input" aria-label={t('workflows.server.moved_by')} value={String(by)} onChange={(e) => setBy(Number(e.currentTarget.value))}>
+                  <option value={String(wf.MoveActor.LEAD)}>{t('workflows.server.by_lead')}</option>
+                  <option value={String(wf.MoveActor.OWNER)}>{t('workflows.server.by_owner')}</option>
+                </select>
+              </label>
+            </div>
+            <button type="button" class="btn" disabled={!sides.some((x) => x.key === from) || !sides.some((x) => x.key === to) || !when.trim()}
+              onClick={() => { const m = wf.newMove(sideOf(from), sideOf(to), when.trim(), by, gate); edit((d) => { d.moves.push(m); }); setWhen(''); setGate(''); }}>
+              {t('workflows.workflows.add_move')}
+            </button>
+          </section>}
+          <section class="wfl-section">
+            <h3>{t('workflows.workflows.settings')}</h3>
+            {flags.map(([k, name]) => <div class="field" key={k}>
+              <label for={'wfl-setting-' + k}>{name}</label>
+              <input id={'wfl-setting-' + k} type="checkbox" checked={!!settings[k]} disabled={readOnly} onChange={(e) => setSetting(k, e.currentTarget.checked)} />
+            </div>)}
+            <div class="field">
+              <label for="wfl-setting-reviewVendor">{t('workflows.server.review_vendor')}</label>
+              <select id="wfl-setting-reviewVendor" class="input" value={String(settings.reviewVendor)} disabled={readOnly} onChange={(e) => setSetting('reviewVendor', Number(e.currentTarget.value))}>
+                {VENDOR_LABEL.map(([v, name]) => <option key={v} value={String(v)}>{name()}</option>)}
+              </select>
+            </div>
+            {counts.map(([k, name]) => <div class="field" key={k}>
+              <label for={'wfl-setting-' + k}>{name}</label>
+              <input id={'wfl-setting-' + k} class="input" type="number" min={0} value={String(settings[k] ?? 0)} disabled={readOnly}
+                onInput={(e) => { const v = Number(e.currentTarget.value); if (e.currentTarget.value !== '' && Number.isInteger(v) && v >= 0) setSetting(k, v); }} />
+            </div>)}
+          </section>
+        </fieldset>
+      </>}
+      </div>
+    </div>
+    {cloning && <ServerCloneDialog repositories={s.repos || []} repoId={repoId} taken={taken} pending={pending} error={cloneError} close={() => setCloning(false)} onClone={clone} />}
   </div>;
 }

@@ -1,0 +1,22 @@
+{"level":"info","msg":"Using docker host 'unix:///var/run/docker.sock', and daemon socket 'unix:///var/run/docker.sock'","time":"2026-12-02T20:36:06-06:00"}
+{"dryrun":false,"job":"Edge/database","jobID":"database","level":"info","matrix":{},"msg":"⭐ Run Set up job","step":"Set up job","stepid":["--setup-job"],"time":"2026-12-02T20:36:06-06:00"}
+{"dryrun":false,"job":"Edge/database","jobID":"database","level":"info","matrix":{},"msg":"  ✅  Success - Set up job","step":"Set up job","stepResult":"success","stepid":["--setup-job"],"time":"2026-12-02T20:36:06-06:00"}
+{"dryrun":false,"job":"Edge/database","jobID":"database","level":"info","matrix":{},"msg":"⭐ Run Main exit 1","stage":"Main","step":"exit 1","stepID":["lgtm-refused"],"time":"2026-12-02T20:36:06-06:00"}
+{"dryrun":false,"executionTime":4565961,"job":"Edge/database","jobID":"database","level":"info","matrix":{},"msg":"  ❌  Failure - Main exit 1 [4.565961ms]","stage":"Main","step":"exit 1","stepID":["lgtm-refused"],"stepResult":"failure","time":"2026-12-02T20:36:06-06:00"}
+{"dryrun":false,"job":"Edge/database","jobID":"database","level":"error","matrix":{},"msg":"exit status 1","stage":"Main","step":"exit 1","stepID":["lgtm-refused"],"time":"2026-12-02T20:36:06-06:00"}
+{"dryrun":false,"job":"Edge/database","jobID":"database","level":"info","matrix":{},"msg":"⭐ Run Complete job","step":"Complete job","stepid":["--complete-job"],"time":"2026-12-02T20:36:06-06:00"}
+{"dryrun":false,"job":"Edge/database","jobID":"database","level":"info","matrix":{},"msg":"  ✅  Success - Complete job","step":"Complete job","stepResult":"success","stepid":["--complete-job"],"time":"2026-12-02T20:36:06-06:00"}
+{"dryrun":false,"job":"Edge/database","jobID":"database","jobResult":"failure","level":"info","matrix":{},"msg":"🏁  Job failed","time":"2026-12-02T20:36:06-06:00"}
+{"dryrun":false,"job":"Edge/failing ","jobID":"failing","level":"info","matrix":{},"msg":"⭐ Run Set up job","step":"Set up job","stepid":["--setup-job"],"time":"2026-12-02T20:36:06-06:00"}
+{"dryrun":false,"job":"Edge/failing ","jobID":"failing","level":"info","matrix":{},"msg":"  ✅  Success - Set up job","step":"Set up job","stepResult":"success","stepid":["--setup-job"],"time":"2026-12-02T20:36:07-06:00"}
+{"dryrun":false,"job":"Edge/failing ","jobID":"failing","level":"info","matrix":{},"msg":"⭐ Run Main actions/checkout@v4","stage":"Main","step":"actions/checkout@v4","stepID":["0"],"time":"2026-12-02T20:36:07-06:00"}
+{"dryrun":false,"executionTime":3093991,"job":"Edge/failing ","jobID":"failing","level":"info","matrix":{},"msg":"  ✅  Success - Main actions/checkout@v4 [3.093991ms]","stage":"Main","step":"actions/checkout@v4","stepID":["0"],"stepResult":"success","time":"2026-12-02T20:36:07-06:00"}
+{"dryrun":false,"job":"Edge/failing ","jobID":"failing","level":"info","matrix":{},"msg":"⭐ Run Main Write a failing report","stage":"Main","step":"Write a failing report","stepID":["1"],"time":"2026-12-02T20:36:07-06:00"}
+{"dryrun":false,"executionTime":5992225,"job":"Edge/failing ","jobID":"failing","level":"info","matrix":{},"msg":"  ✅  Success - Main Write a failing report [5.992225ms]","stage":"Main","step":"Write a failing report","stepID":["1"],"stepResult":"success","time":"2026-12-02T20:36:07-06:00"}
+{"dryrun":false,"job":"Edge/failing ","jobID":"failing","level":"info","matrix":{},"msg":"⭐ Run Main Exit seven","stage":"Main","step":"Exit seven","stepID":["2"],"time":"2026-12-02T20:36:07-06:00"}
+{"dryrun":false,"executionTime":2943287,"job":"Edge/failing ","jobID":"failing","level":"info","matrix":{},"msg":"  ❌  Failure - Main Exit seven [2.943287ms]","stage":"Main","step":"Exit seven","stepID":["2"],"stepResult":"failure","time":"2026-12-02T20:36:07-06:00"}
+{"dryrun":false,"job":"Edge/failing ","jobID":"failing","level":"error","matrix":{},"msg":"exit status 7","stage":"Main","step":"Exit seven","stepID":["2"],"time":"2026-12-02T20:36:07-06:00"}
+{"dryrun":false,"job":"Edge/failing ","jobID":"failing","level":"info","matrix":{},"msg":"⭐ Run Complete job","step":"Complete job","stepid":["--complete-job"],"time":"2026-12-02T20:36:07-06:00"}
+{"dryrun":false,"job":"Edge/failing ","jobID":"failing","level":"info","matrix":{},"msg":"  ✅  Success - Complete job","step":"Complete job","stepResult":"success","stepid":["--complete-job"],"time":"2026-12-02T20:36:07-06:00"}
+{"dryrun":false,"job":"Edge/failing ","jobID":"failing","jobResult":"failure","level":"info","matrix":{},"msg":"🏁  Job failed","time":"2026-12-02T20:36:07-06:00"}
+Error: Job 'database' failed

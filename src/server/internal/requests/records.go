@@ -165,13 +165,15 @@ func (s stored) public() (*webv1.Request, error) {
 	return record, nil
 }
 
+const visibleRequest = `NOT EXISTS (SELECT FROM projects p WHERE p.id = q.project_id AND p.deleted)`
+
 // readPublic reads the requests that a watch shows: every open one and the newest closed ones.
 func readPublic(ctx context.Context, q machines.Querier) ([]*webv1.Request, error) {
-	rows, err := readStored(ctx, q, `WHERE q.open ORDER BY q.asked_at, q.id`)
+	rows, err := readStored(ctx, q, `WHERE `+visibleRequest+` AND q.open ORDER BY q.asked_at, q.id`)
 	if err != nil {
 		return nil, err
 	}
-	closed, err := readStored(ctx, q, `WHERE NOT q.open ORDER BY q.closed_at DESC, q.id DESC LIMIT $1`, closedLimit)
+	closed, err := readStored(ctx, q, `WHERE `+visibleRequest+` AND NOT q.open ORDER BY q.closed_at DESC, q.id DESC LIMIT $1`, closedLimit)
 	if err != nil {
 		return nil, err
 	}
@@ -188,7 +190,7 @@ func readPublic(ctx context.Context, q machines.Querier) ([]*webv1.Request, erro
 
 // readOne reads one request for the website.
 func readOne(ctx context.Context, q machines.Querier, id string) (*webv1.Request, bool, error) {
-	rows, err := readStored(ctx, q, `WHERE q.id = $1`, id)
+	rows, err := readStored(ctx, q, `WHERE `+visibleRequest+` AND q.id = $1`, id)
 	if err != nil || len(rows) == 0 {
 		return nil, false, err
 	}

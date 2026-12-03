@@ -462,10 +462,11 @@ var accountReads usageReads
 // usageLaunchFor returns the launch that reads the account of a harness, or false when the launch
 // has no verified program for it.
 func usageLaunchFor(harness string, launch adapterLaunch) (adapterLaunch, bool) {
-	if harness == codexHarness {
-		return codexUsageLaunch(launch)
+	profile := harnessProfileOf(harness)
+	if profile == nil || profile.usageLaunch == nil || profile.readAccount == nil {
+		return adapterLaunch{}, false
 	}
-	return claudeUsageLaunch(launch)
+	return profile.usageLaunch(launch)
 }
 
 // readAccount reads the active sign-in of the describer's harness, and its limits when withLimits
@@ -480,11 +481,7 @@ func (d *describer) readAccount(ctx context.Context, launch adapterLaunch, withL
 		var account usageAccount
 		err := d.guarded(ctx, usage, usageProbeLimit, func(ctx context.Context, process *guardProcess, _ *os.File) error {
 			var err error
-			if d.harness == codexHarness {
-				account, err = readCodexAccount(ctx, process, withLimits)
-			} else {
-				account, err = readClaudeAccount(ctx, process, withLimits)
-			}
+			account, err = harnessProfileOf(d.harness).readAccount(ctx, process, withLimits)
 			return err
 		})
 		switch {
@@ -558,9 +555,7 @@ func (r *Runner) checkStartAccount(ctx context.Context, l *lead, request *linkv1
 		harness: harness, stateDir: r.opts.StateDir, helper: r.opts.HelperExecutable, env: r.opts.Env,
 		filter: r.opts.Filter, start: r.opts.StartGuard, startupLimit: r.opts.GuardStartupLimit,
 	}
-	if harness != codexHarness {
-		d.harness = ""
-	}
+	d.harness = profileHarness(harness)
 	if signInHarness(harness) {
 		// The account of the start's sign-in, read in a new harness folder (harness_home.go).
 		launch.SignIn = r.accountSignIn(l)
@@ -664,13 +659,20 @@ func turnUsageRows(harness string, quota []acpQuotaRow) []usageTurnRow {
 		}
 		row := usageTurnRow{model: entry.Model, cacheRead: usageCount(count.CachedInputTokens), output: usageCount(count.OutputTokens)}
 		input := usageCount(count.InputTokens)
-		if harness == codexHarness {
+		profile := harnessProfileOf(harness)
+		if profile == nil {
+			continue
+		}
+		if profile.inputHoldsCacheReads {
 			if input != nil && row.cacheRead != nil && *input >= *row.cacheRead {
 				row.input = proto.Uint64(*input - *row.cacheRead)
 			}
-			row.cacheWrite = proto.Uint64(0)
 		} else {
 			row.input = input
+		}
+		if profile.noCacheWrites {
+			row.cacheWrite = proto.Uint64(0)
+		} else {
 			row.cacheWrite = usageCount(count.CachedWriteTokens)
 		}
 		rows = append(rows, row)
@@ -712,7 +714,8 @@ func (s *acpSession) takeTurnUsage(reply <-chan linkv1.TurnOutcome) []*linkv1.Tu
 // context of both harnesses (context_use.go). Only a frame that is complete within the reader's
 // buffer is read, and a usage_update is far smaller.
 func (s *acpSession) tapUsage(reader *bufio.Reader, session string) {
-	limits := s.harness != codexHarness && s.setup.Limits != nil
+	profile := harnessProfileOf(s.harness)
+	limits := profile != nil && profile.limitsInUsageUpdates && s.setup.Limits != nil
 	if !limits && s.setup.Context == nil {
 		return
 	}
@@ -931,10 +934,7 @@ func (r *Runner) rereadUsage(binding usageBinding, signIn string) {
 		defer r.workers.Done()
 		ctx, cancel := context.WithTimeout(r.ctx, usageProbeLimit+acpCleanupLimit)
 		defer cancel()
-		harness := binding.harness
-		if harness != codexHarness {
-			harness = ""
-		}
+		harness := profileHarness(binding.harness)
 		var launch adapterLaunch
 		var err error
 		switch {
@@ -953,11 +953,11 @@ func (r *Runner) rereadUsage(binding usageBinding, signIn string) {
 			filter: r.opts.Filter, start: r.opts.StartGuard, startupLimit: r.opts.GuardStartupLimit,
 		}
 		if signIn != "" && signInHarness(binding.harness) {
-			token, err := fetchClaudeToken(ctx, r.opts.SignIns, signIn)
+			fetched, err := fetchHarnessSignIn(ctx, r.opts.SignIns, r.opts.StateDir, binding.harness, signIn)
 			if err != nil {
 				return
 			}
-			launch.SignIn = &harnessSignIn{ClaudeToken: token}
+			launch.SignIn = fetched
 		}
 		account, err := d.readAccount(ctx, launch, true)
 		if err != nil || account.subject == "" || !account.read {

@@ -17,6 +17,8 @@ import (
 // record is one row of sign_ins.
 type record struct {
 	id, harness, name string
+	kind              string
+	platform          *string
 	position          int32
 	enabled           bool
 	defaultModel      *string
@@ -35,14 +37,15 @@ type machineRow struct {
 	sessionRevision            int64
 }
 
-const recordColumns = `id, harness, name, position, enabled, default_model_id, has_token, revision, added_at, secret_changed_at`
+const recordColumns = `id, harness, name, position, enabled, default_model_id, has_token, revision, added_at, secret_changed_at,
+    kind, platform`
 
 const machineColumns = `sign_in_id, machine_id, state, checked_at, account, preferred, has_session, session_revision`
 
 func scanRecord(row interface{ Scan(...any) error }) (record, error) {
 	var r record
 	err := row.Scan(&r.id, &r.harness, &r.name, &r.position, &r.enabled, &r.defaultModel, &r.hasToken,
-		&r.revision, &r.addedAt, &r.secretChangedAt)
+		&r.revision, &r.addedAt, &r.secretChangedAt, &r.kind, &r.platform)
 	return r, err
 }
 
@@ -233,7 +236,7 @@ func publicSignIn(r record, installed []string, rows map[string]machineRow) *lgt
 	out := &lgtmv1.SignIn{
 		Id: r.id, Harness: r.harness, Name: r.name, Enabled: r.enabled, Position: uint32(r.position),
 		DefaultModelId: r.defaultModel, AddedAt: timestamppb.New(r.addedAt),
-		SecretChangedAt: timestamppb.New(r.secretChangedAt), Kind: lgtmv1.SignInKind_SIGN_IN_KIND_SUBSCRIPTION,
+		SecretChangedAt: timestamppb.New(r.secretChangedAt), Kind: methodKind(r.kind), Platform: r.platform,
 	}
 	hasSessions := false
 	for _, row := range rows {
@@ -278,7 +281,7 @@ func machineState(r record, row machineRow, found, hasSessions bool) lgtmv1.Sign
 		return lgtmv1.SignInMachineState_SIGN_IN_MACHINE_STATE_SIGNED_OUT
 	}
 	if !r.hasToken && !(found && row.hasSession) {
-		if r.harness == HarnessCodex || hasSessions {
+		if r.kind == subscriptionKind && (r.harness == HarnessCodex || hasSessions) {
 			return lgtmv1.SignInMachineState_SIGN_IN_MACHINE_STATE_NO_SESSION
 		}
 		return lgtmv1.SignInMachineState_SIGN_IN_MACHINE_STATE_SIGNED_OUT

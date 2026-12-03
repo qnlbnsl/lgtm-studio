@@ -100,12 +100,13 @@ func ValidPath(path string) error {
 // `.GIT` as `.git`, so every spelling counts.
 func isGitName(name string) bool { return strings.EqualFold(name, ".git") }
 
-// Locator finds the checkouts that the client knows: the folders under its workspace and the
-// worktrees that its runner made for agents, with the main checkout of each repository that holds
-// such a worktree.
+// Locator finds saved repositories, checkouts in the workspace, and main checkouts that hold
+// an agent's worktree.
 type Locator struct {
 	// Workspace is the client's repositories folder, the runner's workspace.
 	Workspace string
+	// StateDir is the client's private state folder.
+	StateDir string
 	// Git is the Git program. Empty finds `git` on the search path.
 	Git string
 }
@@ -162,7 +163,7 @@ func (l Locator) Open(ctx context.Context, path string) (*Checkout, error) {
 	case state.PlaceWorktree:
 	case state.PlaceRepository:
 	default:
-		if !l.holdsAgentWorktree(ctx, git, workspace, resolved) {
+		if !state.RepositorySaved(l.StateDir, resolved) && !l.holdsAgentWorktree(ctx, git, workspace, resolved) {
 			return nil, unknown
 		}
 		place = state.PlaceRepository

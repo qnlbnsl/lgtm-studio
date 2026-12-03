@@ -324,6 +324,11 @@ func (s *Service) finishRenewal(ctx context.Context, tx *store.Tx, machineID, ag
 UPDATE agents SET sign_in_renewal = NULL WHERE id = $1 RETURNING sign_in_id, session_id`, agentID).Scan(&signInID, &session); err != nil {
 		return err
 	}
+	// "Restart changed agents" of part 10 takes the same renewal, and its note names the setup.
+	setupRenewed, err := s.setupRenewed(ctx, tx, agentID)
+	if err != nil {
+		return err
+	}
 	refresh := link.UseFeedRefresh(ctx)
 	// An agent that cannot start again stays stopped, as after the owner's Stop, and a worker's
 	// lead hears of its end.
@@ -339,7 +344,7 @@ UPDATE agents SET sign_in_renewal = NULL WHERE id = $1 RETURNING sign_in_id, ses
 	if _, err := tx.Exec(ctx, "SAVEPOINT sign_in_renewal"); err != nil {
 		return err
 	}
-	_, err := s.resumeLocked(ctx, tx, machineID, agentID, resumeRequest{automatic: true, withoutTurn: true})
+	_, err = s.resumeLocked(ctx, tx, machineID, agentID, resumeRequest{automatic: true, withoutTurn: true})
 	switch {
 	case err == nil:
 		if _, err := tx.Exec(ctx, "RELEASE SAVEPOINT sign_in_renewal"); err != nil {
@@ -352,6 +357,9 @@ UPDATE agents SET sign_in_renewal = NULL WHERE id = $1 RETURNING sign_in_id, ses
 		return stayStopped()
 	default:
 		return err
+	}
+	if setupRenewed {
+		return appendLeadNote(ctx, tx, agentID, lastTurn, webv1.ThreadNoteKind_THREAD_NOTE_KIND_SETUP_RENEWED, refresh)
 	}
 	var current *string
 	if err := tx.QueryRow(ctx, "SELECT sign_in_id FROM agents WHERE id = $1", agentID).Scan(&current); err != nil {
@@ -423,28 +431,22 @@ RETURNING number, revision`, agentID, *subject, int32(webv1.ThreadNoteKind_THREA
 // such as a check of the Sign-ins part. A settled command keeps no payload, so a report that comes
 // after its settlement names none; the description of the Agents part also keeps its sign-in in
 // harness_choices.
-func describedSignIn(ctx context.Context, tx *store.Tx, machineID, commandID string) (*string, error) {
-	var payload []byte
-	err := tx.QueryRow(ctx, `
-SELECT payload FROM link_commands
-WHERE id = $1 AND machine_id = $2 AND action = 'describe_harness' AND outcome IS NULL`, commandID, machineID).Scan(&payload)
-	if errors.Is(err, pgx.ErrNoRows) {
-		var stored *string
-		err := tx.QueryRow(ctx, `
-SELECT sign_in_id FROM harness_choices WHERE machine_id = $1 AND describe_command_id = $2`, machineID, commandID).Scan(&stored)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, nil
-		}
-		return stored, err
-	}
+func describedSignIn(ctx context.Context, tx *store.Tx, machineID, harness, commandID string) (*string, error) {
+	command, err := link.PendingHarnessDescription(ctx, tx, machineID, harness, commandID)
 	if err != nil {
 		return nil, err
 	}
-	var command linkv1.Command
-	if proto.Unmarshal(payload, &command) != nil {
+	if command != nil {
+		return command.SignInId, nil
+	}
+	var stored *string
+	err = tx.QueryRow(ctx, `
+SELECT sign_in_id FROM harness_choices WHERE machine_id = $1 AND harness = $2 AND describe_command_id = $3 AND present`,
+		machineID, harness, commandID).Scan(&stored)
+	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
-	return command.GetDescribeHarness().SignInId, nil
+	return stored, err
 }
 
 // recordDescribedOutcome records the outcome of a description that ran with a sign-in (rule 40): a
@@ -460,7 +462,7 @@ func (s *Service) recordDescribedOutcome(ctx context.Context, tx *store.Tx, mach
 		// Another failure says nothing about the sign-in.
 		return nil
 	}
-	signInID, err := describedSignIn(ctx, tx, machineID, report.GetCommandId())
+	signInID, err := describedSignIn(ctx, tx, machineID, report.GetHarness(), report.GetCommandId())
 	if err != nil || signInID == nil {
 		return err
 	}

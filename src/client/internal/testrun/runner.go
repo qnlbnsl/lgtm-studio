@@ -33,7 +33,8 @@ type Options struct {
 	// address. A test process never sees it.
 	SystemEnv []string
 	// OS is the operating system of the legs that this runner takes, linux or macos. Empty means
-	// the one it runs on.
+	// the one it runs on. A named system is also the one that the client reports in its facts:
+	// the paired checks make a Linux machine a runner of macOS this way.
 	OS string
 	// Processors and MemoryBytes are the machine's facts.
 	Processors  int
@@ -54,13 +55,21 @@ type Options struct {
 type Runner struct {
 	opts   Options
 	logger *slog.Logger
-	ctx    context.Context
-	cancel context.CancelFunc
-	jobs   sync.WaitGroup
+	// reportedOS is the system that the options named, or empty.
+	reportedOS string
+	ctx        context.Context
+	cancel     context.CancelFunc
+	jobs       sync.WaitGroup
+	// keeps counts the timers of kept folders, apart from the jobs.
+	keeps sync.WaitGroup
 
-	mu    sync.Mutex
-	emit  Emit
-	job   *job
+	mu   sync.Mutex
+	emit Emit
+	job  *job
+	// next is a job that arrived while the list job in job ended. It starts when that job ends.
+	next *job
+	// kept is the prepared folder that a list job keeps for its own part (rule 52).
+	kept  *prepared
 	tools map[string]string
 	// capOK says whether the runner can cap the memory of a run, once it is known.
 	capOK    bool
@@ -72,6 +81,7 @@ func New(opts Options) (*Runner, error) {
 	if !filepath.IsAbs(opts.StateDir) {
 		return nil, errors.New("testrun: the state folder must be absolute")
 	}
+	reportedOS := opts.OS
 	if opts.OS == "" {
 		opts.OS = hostOS()
 	}
@@ -89,7 +99,17 @@ func New(opts Options) (*Runner, error) {
 		logger = slog.New(slog.DiscardHandler)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	return &Runner{opts: opts, logger: logger, ctx: ctx, cancel: cancel}, nil
+	return &Runner{opts: opts, logger: logger, ctx: ctx, cancel: cancel, reportedOS: reportedOS}, nil
+}
+
+// ReportedOS returns the operating system that the options named in place of the machine's, or
+// an empty string. The client reports it in its facts, so that the server sends this runner the
+// legs of that system.
+func (r *Runner) ReportedOS() string {
+	if r == nil {
+		return ""
+	}
+	return r.reportedOS
 }
 
 func hostOS() string {
@@ -113,9 +133,17 @@ func (r *Runner) Bind(emit Emit) {
 	markers, _ := os.ReadDir(r.folder("jobs"))
 	var left []string
 	for _, marker := range markers {
-		if validJobID(marker.Name()) {
-			left = append(left, marker.Name())
+		if !validJobID(marker.Name()) {
+			continue
 		}
+		// A list that kept its folder for its part has ended and was reported. Only its folder
+		// and its database are left.
+		if data, err := os.ReadFile(r.folder("jobs", marker.Name())); err == nil && string(data) == keptMarker {
+			r.clearLeftovers(marker.Name())
+			_ = os.Remove(r.folder("jobs", marker.Name()))
+			continue
+		}
+		left = append(left, marker.Name())
 	}
 	if len(left) == 0 {
 		return
@@ -197,14 +225,24 @@ func (r *Runner) Begin(cmd *linkv1.Command, slots uint32) linkv1.CommandOutcome 
 	if !ok {
 		return linkv1.CommandOutcome_COMMAND_OUTCOME_FAILED
 	}
-	if j := r.job; j != nil {
-		if j.id != spec.id || j.started || spec.list || !j.addPage(spec) {
+	// Another page of a part that waits for its pages.
+	for _, j := range []*job{r.job, r.next} {
+		if j == nil || j.id != spec.id {
+			continue
+		}
+		if j.started || spec.list || !j.addPage(spec) {
 			return linkv1.CommandOutcome_COMMAND_OUTCOME_FAILED
 		}
-		if j.complete() {
+		if j == r.job && j.complete() {
 			r.start(j)
 		}
 		return linkv1.CommandOutcome_COMMAND_OUTCOME_DONE
+	}
+	// A list that reported its items is about to end, and the server may send the part of the
+	// lister at once: it waits for the list's end and takes its folder.
+	waits := r.job != nil && r.job.spec.list && r.job.listed.Load() && r.next == nil && spec.listJobID == r.job.id
+	if r.job != nil && !waits {
+		return linkv1.CommandOutcome_COMMAND_OUTCOME_FAILED
 	}
 	if err := r.mark(spec.id); err != nil {
 		r.logger.Warn("test_job_not_recorded", "job_id", spec.id, "message", err.Error())
@@ -215,6 +253,10 @@ func (r *Runner) Begin(cmd *linkv1.Command, slots uint32) linkv1.CommandOutcome 
 		slotCount = r.opts.Processors
 	}
 	j := newJob(r, spec, slotCount)
+	if waits {
+		r.next = j
+		return linkv1.CommandOutcome_COMMAND_OUTCOME_DONE
+	}
 	r.job = j
 	if j.complete() {
 		r.start(j)
@@ -234,29 +276,147 @@ func (r *Runner) mark(id string) error {
 func (r *Runner) start(j *job) {
 	j.started = true
 	r.jobs.Go(func() {
-		reported := j.run()
-		r.mu.Lock()
-		if r.job == j {
-			r.job = nil
-		}
-		r.mu.Unlock()
-		if reported {
+		if reported := j.run(); reported && j.handover == nil {
 			_ = os.Remove(r.folder("jobs", j.id))
 		}
 	})
+}
+
+// release frees the runner from a job whose work ended, before the job reports its end: a list
+// hands its prepared folder over, and a job that waited for the end starts. The record of a list
+// that keeps its folder says so, and a later client removes the folder without a report.
+func (r *Runner) release(j *job) {
+	kept := j.handover
+	if kept != nil && (r.ctx.Err() != nil || os.WriteFile(r.folder("jobs", j.id), []byte(keptMarker), 0o600) != nil) {
+		kept.release()
+		kept, j.handover = nil, nil
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.job == j {
+		r.job = nil
+	}
+	if kept != nil {
+		r.kept = kept
+		r.keeps.Go(func() { r.expire(kept) })
+	}
+	if next := r.next; next != nil && r.job == nil {
+		r.next, r.job = nil, next
+		if next.complete() {
+			r.start(next)
+		}
+	}
+}
+
+// keptMarker is the content of the record of a list job that ended and keeps its folder for its
+// part. A later client removes the folder without a report.
+const keptMarker = "kept"
+
+// keepFor is how long a list keeps its prepared folder for its part. The server sends the part at
+// once, unless a check of an agent comes first.
+const keepFor = 5 * time.Minute
+
+// prepared is the prepared folder of a part: the unpacked source after prepare, the database and
+// the memory cap of the part, and the suite's kind with what it built. A list job hands it to its
+// own part (rule 52).
+type prepared struct {
+	r       *Runner
+	listJob string
+	spec    jobSpec
+	folders partFolders
+	memory  *memoryCap
+	db      *database
+	kind    suiteKind
+	work    *workspace
+	// taken is closed when the part takes the folder, or when another job removes it.
+	taken chan struct{}
+	once  sync.Once
+}
+
+func newPrepared(r *Runner, spec jobSpec) *prepared {
+	return &prepared{r: r, listJob: spec.id, spec: spec, taken: make(chan struct{})}
+}
+
+// release stops the database and the cap and removes the folder, once. A kept folder also loses
+// the record of its list.
+func (p *prepared) release() {
+	p.once.Do(func() {
+		if p.db != nil {
+			p.db.stop()
+		}
+		p.memory.stop()
+		if p.folders.root != "" {
+			_ = os.RemoveAll(p.folders.root)
+		}
+		if data, err := os.ReadFile(p.r.folder("jobs", p.listJob)); err == nil && string(data) == keptMarker {
+			_ = os.Remove(p.r.folder("jobs", p.listJob))
+		}
+	})
+}
+
+// fits says whether a part may take the folder of a list: it names the list, and runs the same
+// suite of the same tree and definition on the same system.
+func (p *prepared) fits(spec jobSpec) bool {
+	return !spec.list && spec.listJobID == p.listJob && spec.treeID == p.spec.treeID &&
+		spec.suiteKey == p.spec.suiteKey && spec.os == p.spec.os && spec.definition == p.spec.definition
+}
+
+// takeKept returns the kept folder when the job is the part of its list. Any other job removes
+// the kept folder, because a runner does one job at a time.
+func (r *Runner) takeKept(spec jobSpec) *prepared {
+	r.mu.Lock()
+	kept := r.kept
+	r.kept = nil
+	r.mu.Unlock()
+	if kept == nil {
+		return nil
+	}
+	close(kept.taken)
+	if kept.fits(spec) {
+		return kept
+	}
+	kept.release()
+	return nil
+}
+
+// expire removes a kept folder that no part took in time, or when the client stops.
+func (r *Runner) expire(kept *prepared) {
+	timer := time.NewTimer(keepFor)
+	defer timer.Stop()
+	select {
+	case <-kept.taken:
+		return
+	case <-timer.C:
+	case <-r.ctx.Done():
+	}
+	r.mu.Lock()
+	mine := r.kept == kept
+	if mine {
+		r.kept = nil
+	}
+	r.mu.Unlock()
+	if mine {
+		kept.release()
+	}
 }
 
 // Stop stops a job. A job that the runner does not hold is already gone, and nothing happens.
 func (r *Runner) Stop(jobID string) {
 	r.mu.Lock()
 	j := r.job
+	if r.next != nil && r.next.id == jobID {
+		j = r.next
+	}
 	if j == nil || j.id != jobID {
 		r.mu.Unlock()
 		return
 	}
 	if !j.started {
-		// A part that waits for its pages ends without running.
+		// A part that waits for its pages, or for the end of its list, ends without running.
 		j.started = true
+		if r.next == j {
+			r.next = nil
+		}
 		r.mu.Unlock()
 		r.jobs.Go(func() {
 			reported := j.end(linkv1.TestJobFault_TEST_JOB_FAULT_STOPPED, "", time.Now())
@@ -280,13 +440,15 @@ func (r *Runner) Stop(jobID string) {
 func (r *Runner) Shutdown() {
 	r.cancel()
 	r.jobs.Wait()
+	// No job is left to keep a folder, so the timers of kept folders are counted to their end.
+	r.keeps.Wait()
 }
 
 // Busy says whether the runner holds a job.
 func (r *Runner) Busy() bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return r.job != nil
+	return r.job != nil || r.next != nil
 }
 
 func validJobID(id string) bool {

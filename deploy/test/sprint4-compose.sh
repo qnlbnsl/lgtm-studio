@@ -36,14 +36,24 @@ assert_compose_model() {
     ' <<<"$model" >/dev/null 2>&1 ||
         fail 'Compose did not use the selected private tag for both images.'
 
-    # The plain website and the website over HTTPS each have one private loopback port.
-    jq -e --arg port "$LGTM_WEB_PORT" --arg https "${LGTM_WEB_HTTPS_PORT:-}" '
-        (.services.web.ports | sort_by(.target)) == [
+    # The plain website and the website over HTTPS each have one private loopback port. The
+    # server publishes the fixture's own display ports on loopback, each at the same number inside,
+    # and never the everyday stack's 8790 to 8809 (stage 2, part 9, sprint G).
+    jq -e --arg port "$LGTM_WEB_PORT" --arg https "${LGTM_WEB_HTTPS_PORT:-}" \
+        --arg display "${LGTM_DISPLAY_PORTS:-}" '
+        ($display | split("-") | map(tonumber)) as $range
+        | (.services.web.ports | sort_by(.target)) == [
             {mode:"ingress", host_ip:"127.0.0.1", published:$port, target:8080, protocol:"tcp"},
             {mode:"ingress", host_ip:"127.0.0.1", published:$https, target:8443, protocol:"tcp"}]
-        and (.services | del(.web) | all(.[]; (.ports // []) == []))
+        and ($range | length) == 2 and $range[0] <= $range[1] and $range[1] - $range[0] < 20
+        and ($range[1] < 8790 or $range[0] > 8809)
+        and .services.server.environment.LGTM_DISPLAY_PORTS == $display
+        and (.services.server.ports | sort_by(.target)) ==
+            [range($range[0]; $range[1] + 1) | {mode:"ingress", host_ip:"127.0.0.1",
+                published:tostring, target:., protocol:"tcp"}]
+        and (.services | del(.web, .server) | all(.[]; (.ports // []) == []))
     ' <<<"$model" >/dev/null 2>&1 ||
-        fail 'Compose did not publish exactly two loopback bindings at the fixture website ports.'
+        fail 'Compose did not publish exactly the two website ports and the fixture display ports on loopback.'
 
     jq -e --arg port "$LGTM_WEB_PORT" --arg https "${LGTM_WEB_HTTPS_PORT:-}" '
         .services.server.environment.LGTM_PUBLIC_URL == ("http://127.0.0.1:" + $port)
@@ -63,16 +73,17 @@ assert_compose_model() {
             (if .key == "postgres" or .key == "prepare" then
                 [["pgdata", "/var/lib/postgresql/data"]] else [] end)))
         and .services.postgres.environment.PGDATA == "/var/lib/postgresql/data/pgdata"
-        and (.networks | keys) == ["app", "data", "edge", "vault"]
+        and (.networks | keys) == ["app", "data", "display", "edge", "vault"]
         and (.networks | to_entries | all(.[];
             .value.name == ($project + "_" + .key) and .value.external != true
             and (.value.driver // "bridge") == "bridge"
-            and (.value.internal // false) == (.key != "edge")))
+            and (.value.internal // false) == (.key != "edge" and .key != "display")))
+        and .networks.display.driver_opts == {"com.docker.network.bridge.enable_ip_masquerade": "false"}
         and (.services.postgres | names) == ["data"]
         and (.services.openbao | names) == ["data", "vault"]
         and (.services["openbao-init"] | names) == ["vault"]
         and (.services.prepare | names) == [] and .services.prepare.network_mode == "none"
-        and (.services.server | names) == ["app", "data", "vault"]
+        and (.services.server | names) == ["app", "data", "display", "vault"]
         and (.services.web | names) == ["app", "edge"]
     ' <<<"$model" >/dev/null 2>&1 ||
         fail 'Compose did not retain the existing pgdata storage and private network topology.'

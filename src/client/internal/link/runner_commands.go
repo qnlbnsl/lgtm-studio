@@ -1,6 +1,7 @@
 package link
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"errors"
@@ -14,7 +15,9 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/actions"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/folders"
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/previews"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/runner"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
@@ -57,7 +60,51 @@ type runnerCommandOptions struct {
 	// messages orders the messages of each agent while the files of one of them are fetched. The
 	// owner makes it at the first message.
 	messages *messageFetches
+	// previews runs the previews of RunPreview and StopPreviewCommand (stage 2, part 9, sprint G).
+	// Nil answers them unsupported.
+	previews previewRunner
+	// labels keeps the labels of FileLabels and writes info/exclude (stage 2, part 9, sprint J).
+	// Nil answers the command unsupported.
+	labels LabelsApplier
+	// actions runs the actions of RunAction and CancelActionRun (stage 2, part 9, sprint F). Nil
+	// answers them unsupported.
+	actions actionRunner
 }
+
+// actionRunner is the runner of actions. Each call returns the outcome of its command at once, and
+// the run reports its plan, steps and end through the emitter.
+type actionRunner interface {
+	Run(*linkv1.RunAction, actions.Emit) linkv1.CommandOutcome
+	Cancel(*linkv1.CancelActionRun) linkv1.CommandOutcome
+}
+
+// actionBranchLimit bounds the branch of RunAction.
+const actionBranchLimit = 255
+
+// LabelsApplier keeps the labels of a repository. An error fails the command: done means that the
+// client stored the revision and wrote info/exclude.
+type LabelsApplier interface {
+	ApplyCommand(context.Context, *linkv1.FileLabels) error
+}
+
+// fileLabelsLimit is the most paths of FileLabels, and fileLabelsBudget bounds its Git runs.
+const (
+	fileLabelsLimit  = 2000
+	fileLabelsBudget = 20 * time.Second
+)
+
+// previewRunner is the runner of previews. Each call returns the outcome of its command at once,
+// and the preview reports its states through the emitter.
+type previewRunner interface {
+	Run(*linkv1.RunPreview, previews.Emit) linkv1.CommandOutcome
+	Stop(*linkv1.StopPreviewCommand, previews.Emit) linkv1.CommandOutcome
+}
+
+// Limits of the preview commands, from the rules of "Previews".
+const (
+	previewCommandLimit = 1024
+	previewPortMost     = 65535
+)
 
 // signInRunner is the runner's side of the sign-in attempts (stage 2, part 6, rules 63 to 66). Each
 // call returns the outcome of its command at once. An attempt reports its output and its end
@@ -91,6 +138,12 @@ const (
 	runnerSignIn
 	runnerSignInInput
 	runnerSignInCancel
+	runnerPreviewRun
+	runnerPreviewStop
+	runnerFileLabels
+	runnerActionRun
+	runnerActionCancel
+	runnerDeleteSignInCredentials
 )
 
 // runnerWork is a command of Sprint 5 that runs outside the owner. The owner alone reads and
@@ -218,6 +271,52 @@ func runnerCommandKind(msg *linkv1.Command) (runnerKind, error) {
 			return 0, ErrInvalidCommand
 		}
 		return runnerSignInCancel, nil
+	case *linkv1.Command_DeleteSignInCredentials:
+		if action == nil {
+			return 0, ErrInvalidCommand
+		}
+		cleanup := action.DeleteSignInCredentials
+		if cleanup.GetHarness() != "claude" || !validCommandID(cleanup.GetSignInId()) || cleanup.GetThroughRevision() == 0 {
+			return 0, ErrInvalidCommand
+		}
+		return runnerDeleteSignInCredentials, nil
+	case *linkv1.Command_RunPreview:
+		run := action.RunPreview
+		if action == nil || run == nil || !validCommandID(run.GetPreviewId()) ||
+			!commandString(run.GetCheckoutPath(), resolvedPathLimit) || !filepath.IsAbs(run.GetCheckoutPath()) ||
+			filepath.Clean(run.GetCheckoutPath()) != run.GetCheckoutPath() ||
+			!commandString(run.GetCommand(), previewCommandLimit) || run.GetPort() == 0 || run.GetPort() > previewPortMost {
+			return 0, ErrInvalidCommand
+		}
+		return runnerPreviewRun, nil
+	case *linkv1.Command_StopPreview:
+		if action == nil || action.StopPreview == nil || !validCommandID(action.StopPreview.GetPreviewId()) {
+			return 0, ErrInvalidCommand
+		}
+		return runnerPreviewStop, nil
+	case *linkv1.Command_FileLabels:
+		labels := action.FileLabels
+		checkout := labels.GetCheckoutPath()
+		if action == nil || labels == nil || !commandString(labels.GetFolderId(), 64) || len(labels.GetPaths()) > fileLabelsLimit ||
+			!commandString(checkout, resolvedPathLimit) || !filepath.IsAbs(checkout) || filepath.Clean(checkout) != checkout {
+			return 0, ErrInvalidCommand
+		}
+		return runnerFileLabels, nil
+	case *linkv1.Command_RunAction:
+		run := action.RunAction
+		if action == nil || run == nil || !validCommandID(run.GetRunId()) ||
+			!commandString(run.GetCheckoutPath(), resolvedPathLimit) || !filepath.IsAbs(run.GetCheckoutPath()) ||
+			filepath.Clean(run.GetCheckoutPath()) != run.GetCheckoutPath() || !actions.ValidCommit(run.GetCommit()) ||
+			!actions.ValidFile(run.GetFile()) || len(run.GetBranch()) > actionBranchLimit ||
+			(run.GetBranch() != "" && !commandString(run.GetBranch(), actionBranchLimit)) {
+			return 0, ErrInvalidCommand
+		}
+		return runnerActionRun, nil
+	case *linkv1.Command_CancelActionRun:
+		if action == nil || action.CancelActionRun == nil || !validCommandID(action.CancelActionRun.GetRunId()) {
+			return 0, ErrInvalidCommand
+		}
+		return runnerActionCancel, nil
 	default:
 		return 0, nil
 	}
@@ -375,6 +474,16 @@ func (h *commandHandler) runnerKeysUnsafe(msg *linkv1.Command) bool {
 		keys = []string{action.SignInInput.GetAttemptId()}
 	case *linkv1.Command_CancelSignIn:
 		keys = []string{action.CancelSignIn.GetAttemptId()}
+	case *linkv1.Command_RunPreview:
+		keys = []string{action.RunPreview.GetPreviewId()}
+	case *linkv1.Command_StopPreview:
+		keys = []string{action.StopPreview.GetPreviewId()}
+	case *linkv1.Command_FileLabels:
+		keys = []string{action.FileLabels.GetFolderId()}
+	case *linkv1.Command_RunAction:
+		keys = []string{action.RunAction.GetRunId()}
+	case *linkv1.Command_CancelActionRun:
+		keys = []string{action.CancelActionRun.GetRunId()}
 	}
 	for _, key := range keys {
 		if h.filter.containsSecret(key) {
@@ -466,6 +575,20 @@ func (h *commandHandler) startRunner(ctx context.Context, attempt commandAttempt
 		go h.runCreation(ctx, attempt.id, msg.GetMakeRepository(), budget, canStart, h.required)
 	case runnerSignIn, runnerSignInInput, runnerSignInCancel:
 		return h.finishCommand(ctx, attempt, h.signInOutcome(msg, kind))
+	case runnerDeleteSignInCredentials:
+		cleaner, ok := h.runner.signIns.(interface {
+			DeleteSignInCredentials(*linkv1.DeleteSignInCredentials) linkv1.CommandOutcome
+		})
+		if !ok {
+			return h.finishCommand(ctx, attempt, outcomeUnsupported)
+		}
+		return h.finishCommand(ctx, attempt, cleaner.DeleteSignInCredentials(msg.GetDeleteSignInCredentials()))
+	case runnerPreviewRun, runnerPreviewStop:
+		return h.finishCommand(ctx, attempt, h.previewOutcome(msg, kind))
+	case runnerFileLabels:
+		return h.finishCommand(ctx, attempt, h.fileLabelsOutcome(ctx, msg.GetFileLabels()))
+	case runnerActionRun, runnerActionCancel:
+		return h.finishCommand(ctx, attempt, h.actionOutcome(msg, kind))
 	default:
 		return ErrStoreDamaged
 	}
@@ -487,6 +610,46 @@ func (h *commandHandler) signInOutcome(msg *linkv1.Command, kind runnerKind) lin
 	default:
 		return signIns.CancelSignIn(msg.GetCancelSignIn())
 	}
+}
+
+// previewOutcome hands a preview command to the runner of previews, which answers at once. A
+// preview reports its states through the fenced emitter of required reports.
+func (h *commandHandler) previewOutcome(msg *linkv1.Command, kind runnerKind) linkv1.CommandOutcome {
+	held := h.runner.previews
+	if held == nil || h.required == nil {
+		return outcomeUnsupported
+	}
+	if kind == runnerPreviewRun {
+		return held.Run(msg.GetRunPreview(), previews.Emit(h.required))
+	}
+	return held.Stop(msg.GetStopPreview(), previews.Emit(h.required))
+}
+
+// actionOutcome hands an action command to the runner of actions, which answers at once. A run
+// reports its plan, steps and end through the fenced emitter of required reports.
+func (h *commandHandler) actionOutcome(msg *linkv1.Command, kind runnerKind) linkv1.CommandOutcome {
+	held := h.runner.actions
+	if held == nil || h.required == nil {
+		return outcomeUnsupported
+	}
+	if kind == runnerActionRun {
+		return held.Run(msg.GetRunAction(), actions.Emit(h.required))
+	}
+	return held.Cancel(msg.GetCancelActionRun())
+}
+
+// fileLabelsOutcome keeps the labels of a repository and writes info/exclude at once (stage 2, part
+// 9, sprint J). The command is done when both happened.
+func (h *commandHandler) fileLabelsOutcome(ctx context.Context, labels *linkv1.FileLabels) linkv1.CommandOutcome {
+	if h.runner.labels == nil {
+		return outcomeUnsupported
+	}
+	ctx, cancel := context.WithTimeout(ctx, fileLabelsBudget)
+	defer cancel()
+	if h.runner.labels.ApplyCommand(ctx, labels) != nil {
+		return outcomeFailed
+	}
+	return outcomeDone
 }
 
 // complete hands a result to the owner. A stopping process leaves the started receipt for
@@ -548,8 +711,16 @@ func (h *commandHandler) runDescription(ctx context.Context, id string, request 
 	completion := runnerCompletion{id: id, outcome: outcomeExpired}
 	if now, ok := clock.startingAt(admission, expiry); ok {
 		describeCtx, cancel := context.WithTimeout(ctx, expiry.Sub(now))
+		if request.GetInstall() {
+			describeCtx = runner.WithInstallOutput(describeCtx, installOutput(describeCtx, request.GetHarness(), emit))
+		}
 		described, err := h.runner.describe(describeCtx, id, request)
 		cancel()
+		if request.GetInstall() && ctx.Err() == nil && h.scan != nil {
+			// After an installation the machine scans again, so that the harness counts as installed
+			// (stage 2, part 10, rule 52).
+			_, _ = h.scan(ctx, false)
+		}
 		switch {
 		case ctx.Err() != nil:
 			return
@@ -569,6 +740,24 @@ func (h *commandHandler) runDescription(ctx context.Context, id string, request 
 		return
 	}
 	h.complete(ctx, completion)
+}
+
+// installOutputLimit is the most output in one HarnessInstallOutput.
+const installOutputLimit = 64 << 10
+
+// installOutput returns the writer of an installation's output, which sends each piece of at most
+// 64 KiB as HarnessInstallOutput. The output only shows the installation's course, so a piece that
+// cannot be sent is dropped and the installation goes on.
+func installOutput(ctx context.Context, harness string, emit requiredEmitter) func([]byte) {
+	return func(output []byte) {
+		for len(output) > 0 && emit != nil && ctx.Err() == nil {
+			piece := output[:min(len(output), installOutputLimit)]
+			output = output[len(piece):]
+			_, _ = emit(ctx, &linkv1.Event{HappenedAt: timestamppb.Now(), Report: &linkv1.Event_HarnessInstallOutput{
+				HarnessInstallOutput: &linkv1.HarnessInstallOutput{Harness: harness, Output: bytes.Clone(piece)},
+			}})
+		}
+	}
 }
 
 func (h *commandHandler) runCreation(ctx context.Context, id string, request *linkv1.MakeRepository, budget time.Duration, canStart func() bool, emit requiredEmitter) {

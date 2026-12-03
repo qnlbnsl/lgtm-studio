@@ -2,11 +2,17 @@
 // The page is an agent's output. It is read from a short-lived address and shown in a sandboxed
 // frame, so it can never read the owner's session.
 import { useEffect, useState } from 'preact/hooks';
+import { MapService } from '@lgtm/api/map';
 import { Icon, ago, store, update, useKey, useNow } from '../lib';
 import * as act from '../actions';
 import * as server from '../server/sync';
+import { offers } from '../server/api';
+import { keyedCall, placeOf } from './browser';
 import type { Project, State } from '../types';
 import { t } from '../texts';
+
+/** True when the server answers the codebase map of a project or a repository. */
+export const mapsOffered = (): boolean => offers(MapService.typeName);
 
 export function MapTab({ s, project }: { s: State; project: Project }) {
   // A map is a wide drawing, so the view can take the whole window, as the board can.
@@ -29,7 +35,7 @@ export function MapTab({ s, project }: { s: State; project: Project }) {
     return () => { closed = true; if (opened) void server.releaseMap(opened.id); };
   }, [project.id, version]);
 
-  const build = () => { void server.buildMap(project.id).catch((e) => act.toast(server.reason(e), 'error')); };
+  const build = () => { void keyedCall('build-map:' + project.id, (c, o) => c.maps.buildMap(placeOf(project.id), o)).catch((e) => act.toast(server.reason(e), 'error')); };
   if (error && !map) return <div class="map"><div class="map-none"><Icon name="triangle-alert" size={20} class="error-text" /><strong>{error}</strong></div></div>;
   if (!map) return <div class="map" aria-busy="true" />;
 
@@ -45,11 +51,12 @@ export function MapTab({ s, project }: { s: State; project: Project }) {
     </div>;
   }
 
-  // The map's own page counts its files and lines, so this line says only how old the map is.
+  // The map's own page counts its files and lines, so this line says only how old the map is. The counts are its tip.
   const built = map.facts?.generatedAt || map.modifiedAt;
+  const counts = [map.facts?.files !== undefined && t('map.map_tab.files', { count: map.facts.files, n: map.facts.files.toLocaleString('en') }), map.facts?.lines !== undefined && t('map.map_tab.lines', { count: map.facts.lines, n: map.facts.lines.toLocaleString('en') })].filter(Boolean).join(', ');
   return <div class="map">
     <div class="map-bar">
-      <span class="map-facts">{(ago(built, now) === 'now') ? t('map.map_tab.built_just_now') : t('map.map_tab.built_ago', { ago: ago(built, now) })}</span>
+      <span class="map-facts" data-tip={counts || undefined}>{(ago(built, now) === 'now') ? t('map.map_tab.built_just_now') : t('map.map_tab.built_ago', { ago: ago(built, now) })}</span>
       {error && <span class="error-text truncate" role="alert">{error}</span>}
       <span class="grow" />
       <button type="button" class="btn sm" disabled={map.building} onClick={build}>

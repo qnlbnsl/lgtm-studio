@@ -1,0 +1,14 @@
+name: Slow
+on: workflow_dispatch
+jobs:
+  slow:
+    runs-on: self-hosted
+    timeout-minutes: 10
+    steps:
+      - name: Sleep
+        run: |
+          (sleep 300) &
+          echo "started"
+          sleep 300
+      - name: Never
+        run: echo never

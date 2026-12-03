@@ -11,7 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
-// MaxWriteChanges is the largest number of feed references that one write may record.
+// MaxWriteChanges is the largest number of individual references that one write may record.
 const MaxWriteChanges = 256
 
 // ErrTooManyChanges reports a write that recorded more than MaxWriteChanges references.
@@ -46,9 +46,10 @@ type FeedRow struct {
 // Tx exposes queries within the lifetime of a Store write callback.
 // It buffers the recorded changes until the store flushes them before commit.
 type Tx struct {
-	tx      pgx.Tx
-	changes []ChangeRef
-	err     error
+	tx       pgx.Tx
+	changes  []ChangeRef
+	removals []ChangeRef
+	err      error
 }
 
 func (tx *Tx) Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error) {
@@ -99,6 +100,23 @@ func (tx *Tx) RecordOnce(change ChangeRef) error {
 	return tx.Record(change)
 }
 
+// RecordRemovals buffers the removals of a collection that is being hidden in this write.
+// These are appended together after the individual references.
+func (tx *Tx) RecordRemovals(changes []ChangeRef) error {
+	if tx.err != nil {
+		return tx.err
+	}
+	for _, change := range changes {
+		if change.Change != Removed || change.Topic == "" || change.Key == "" ||
+			!validText(change.Topic) || !validText(change.Scope) || !validText(change.Key) {
+			tx.err = errInvalidChange
+			return tx.err
+		}
+	}
+	tx.removals = append(tx.removals, changes...)
+	return nil
+}
+
 // validText reports whether PostgreSQL can store the value as text.
 func validText(value string) bool {
 	return utf8.ValidString(value) && !strings.ContainsRune(value, 0)
@@ -130,7 +148,7 @@ func (s *Store) writeFeed(ctx context.Context, write func(context.Context, *Tx) 
 			return err
 		}
 		hooks, _ := ptx.Conn().Config().Tracer.(feedTestHooks)
-		if err := flushFeed(ctx, ptx, tx.changes, hooks); err != nil {
+		if err := flushFeed(ctx, ptx, tx.changes, tx.removals, hooks); err != nil {
 			return err
 		}
 		if hooks != nil {
@@ -142,8 +160,8 @@ func (s *Store) writeFeed(ctx context.Context, write func(context.Context, *Tx) 
 
 // flushFeed allocates feed positions under a transaction-level advisory lock.
 // PostgreSQL releases the lock only when the transaction ends, so positions become visible in commit order.
-func flushFeed(ctx context.Context, tx pgx.Tx, changes []ChangeRef, hooks feedTestHooks) error {
-	if len(changes) == 0 {
+func flushFeed(ctx context.Context, tx pgx.Tx, changes, removals []ChangeRef, hooks feedTestHooks) error {
+	if len(changes) == 0 && len(removals) == 0 {
 		return nil
 	}
 	// Deferred domain checks run here, while this writer holds no feed lock.
@@ -162,6 +180,15 @@ func flushFeed(ctx context.Context, tx pgx.Tx, changes []ChangeRef, hooks feedTe
 	for _, change := range changes {
 		batch.Queue("INSERT INTO feed (topic, scope, key, change) VALUES ($1, $2, $3, $4)",
 			change.Topic, change.Scope, change.Key, string(change.Change))
+	}
+	if len(removals) > 0 {
+		topics, scopes, keys := make([]string, len(removals)), make([]string, len(removals)), make([]string, len(removals))
+		for i, change := range removals {
+			topics[i], scopes[i], keys[i] = change.Topic, change.Scope, change.Key
+		}
+		batch.Queue(`INSERT INTO feed (topic, scope, key, change)
+SELECT topic, scope, key, 'removed' FROM unnest($1::text[], $2::text[], $3::text[]) AS r(topic, scope, key)`,
+			topics, scopes, keys)
 	}
 	batch.Queue("SELECT pg_notify('lgtm_feed_changed', '')")
 	return tx.SendBatch(ctx, batch).Close()

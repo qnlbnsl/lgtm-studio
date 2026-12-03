@@ -647,6 +647,8 @@ const (
 	ThreadNoteKind_THREAD_NOTE_KIND_COMPACTION_FAILED ThreadNoteKind = 28
 	// A new setup of the agent's files took effect at a new start. Stage 2, part 10.
 	ThreadNoteKind_THREAD_NOTE_KIND_SETUP_RENEWED ThreadNoteKind = 29
+	// The agent stopped because its sign-in was removed. Stage 2, part 6.
+	ThreadNoteKind_THREAD_NOTE_KIND_SIGN_IN_REMOVED ThreadNoteKind = 30
 )
 
 // Enum value maps for ThreadNoteKind.
@@ -682,6 +684,7 @@ var (
 		27: "THREAD_NOTE_KIND_COMPACTED",
 		28: "THREAD_NOTE_KIND_COMPACTION_FAILED",
 		29: "THREAD_NOTE_KIND_SETUP_RENEWED",
+		30: "THREAD_NOTE_KIND_SIGN_IN_REMOVED",
 	}
 	ThreadNoteKind_value = map[string]int32{
 		"THREAD_NOTE_KIND_UNSPECIFIED":                0,
@@ -714,6 +717,7 @@ var (
 		"THREAD_NOTE_KIND_COMPACTED":                  27,
 		"THREAD_NOTE_KIND_COMPACTION_FAILED":          28,
 		"THREAD_NOTE_KIND_SETUP_RENEWED":              29,
+		"THREAD_NOTE_KIND_SIGN_IN_REMOVED":            30,
 	}
 )
 
@@ -4086,7 +4090,7 @@ const file_lgtm_v1_agents_proto_rawDesc = "" +
 	"\x16THREAD_ITEM_KIND_AGENT\x10\x02\x12\x1a\n" +
 	"\x16THREAD_ITEM_KIND_TOOLS\x10\x03\x12\x19\n" +
 	"\x15THREAD_ITEM_KIND_NOTE\x10\x04\x12\x1c\n" +
-	"\x18THREAD_ITEM_KIND_REQUEST\x10\x05*\x8b\t\n" +
+	"\x18THREAD_ITEM_KIND_REQUEST\x10\x05*\xb1\t\n" +
 	"\x0eThreadNoteKind\x12 \n" +
 	"\x1cTHREAD_NOTE_KIND_UNSPECIFIED\x10\x00\x12\x1e\n" +
 	"\x1aTHREAD_NOTE_KIND_CANCELLED\x10\x01\x12\x1c\n" +
@@ -4118,7 +4122,8 @@ const file_lgtm_v1_agents_proto_rawDesc = "" +
 	"%THREAD_NOTE_KIND_COMPACTION_REQUESTED\x10\x1a\x12\x1e\n" +
 	"\x1aTHREAD_NOTE_KIND_COMPACTED\x10\x1b\x12&\n" +
 	"\"THREAD_NOTE_KIND_COMPACTION_FAILED\x10\x1c\x12\"\n" +
-	"\x1eTHREAD_NOTE_KIND_SETUP_RENEWED\x10\x1d*\xcc\x01\n" +
+	"\x1eTHREAD_NOTE_KIND_SETUP_RENEWED\x10\x1d\x12$\n" +
+	" THREAD_NOTE_KIND_SIGN_IN_REMOVED\x10\x1e*\xcc\x01\n" +
 	"\x19HarnessDescriptionFailure\x12+\n" +
 	"'HARNESS_DESCRIPTION_FAILURE_UNSPECIFIED\x10\x00\x12/\n" +
 	"+HARNESS_DESCRIPTION_FAILURE_ADAPTER_MISSING\x10\x01\x12*\n" +

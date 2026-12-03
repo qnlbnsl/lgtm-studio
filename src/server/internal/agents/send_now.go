@@ -1,0 +1,88 @@
+package agents
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"strings"
+
+	"github.com/jackc/pgx/v5"
+
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+)
+
+// sendNowReference marks the thread item of a waiting override. The thread only exposes task,
+// statement and attachment references. The waiting row controls when this marker takes effect.
+const sendNowReference = "send-now"
+
+// promptWaitingMessage opens the next turn and enqueues its Prompt in the same write.
+func (s *Service) promptWaitingMessage(ctx context.Context, tx *store.Tx, agentID, startID string, ended int64) (bool, error) {
+	var item int64
+	var text, machineID string
+	var references []string
+	err := tx.QueryRow(ctx, `
+SELECT w.item, t.text, a.machine_id, t.message_references
+FROM agent_waiting_messages w
+JOIN thread_items t ON t.agent_id = w.agent_id AND t.number = w.item
+JOIN agents a ON a.id = w.agent_id
+WHERE w.agent_id = $1 AND w.start_id = $2 AND w.item <> $3 AND NOT w.dispatched
+ORDER BY ($4 = ANY(t.message_references)) DESC, w.item LIMIT 1`, agentID, startID, ended, sendNowReference).Scan(&item, &text, &machineID, &references)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+
+	var files []*linkv1.MessageAttachment
+	if slices.ContainsFunc(references, func(ref string) bool { return strings.HasPrefix(ref, attachmentReferencePrefix) }) {
+		files, err = waitingMessageAttachments(ctx, tx, agentID, startID, item)
+		if err != nil {
+			return false, err
+		}
+	}
+	if err := s.beginMessageTurn(ctx, tx, agentID, startID, item); err != nil {
+		return false, err
+	}
+	var dispatchOrder uint64
+	if err := tx.QueryRow(ctx, "SELECT state_thread_revision FROM agents WHERE id = $1", agentID).Scan(&dispatchOrder); err != nil {
+		return false, err
+	}
+	if _, err := s.commands.EnqueueCommand(ctx, tx, machineID, &linkv1.Command{
+		Action: &linkv1.Command_Prompt{Prompt: &linkv1.Prompt{
+			AgentId: agentID, StartId: startID, Turn: uint64(item), Text: text, Attachments: files,
+			DispatchOrder: dispatchOrder,
+		}},
+	}, s.messageCommandTTL(files)); err != nil {
+		return false, err
+	}
+	// The prompt owns delivery now. Keep the row for its MessageDelivered report.
+	_, err = tx.Exec(ctx, "UPDATE agent_waiting_messages SET dispatched = true WHERE agent_id = $1 AND item = $2 AND start_id = $3",
+		agentID, item, startID)
+	return true, err
+}
+
+// waitingMessageAttachments reads the files bound to the pending message, in their stored order.
+func waitingMessageAttachments(ctx context.Context, tx *store.Tx, agentID, startID string, item int64) ([]*linkv1.MessageAttachment, error) {
+	rows, err := tx.Query(ctx, `
+SELECT id, name, size, sha256, media_type, kind
+FROM attachments
+WHERE agent_id = $1 AND sent_start_id = $2 AND sent_item = $3
+ORDER BY sent_position`, agentID, startID, item)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (*linkv1.MessageAttachment, error) {
+		file := new(linkv1.MessageAttachment)
+		var kind string
+		if err := row.Scan(&file.AttachmentId, &file.Name, &file.Size, &file.Sha256, &file.MediaType, &kind); err != nil {
+			return nil, err
+		}
+		file.Kind = linkv1.AttachmentKind_ATTACHMENT_KIND_FILE
+		if kind == "image" {
+			file.Kind = linkv1.AttachmentKind_ATTACHMENT_KIND_IMAGE
+		}
+		return file, nil
+	})
+}

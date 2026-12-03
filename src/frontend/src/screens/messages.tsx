@@ -123,7 +123,8 @@ function channelAbout(s: State, ch: Channel): string {
   if (fromServer(s)) {
     const lead = ch.kind === 'team' ? agentOf(s, work.wireChannel(ch.id)?.leadAgentId) : undefined;
     return ch.kind === 'leads' ? tx('messages.channel_about.the_project_lead_and_every_team')
-      : ch.kind === 'team' ? (lead ? tx('board.messages.team_of', { lead: lead.name }) : ch.name || '') : tx('messages.post.direct_message');
+      : ch.kind === 'team' ? (lead ? tx('board.messages.team_of', { lead: lead.name }) : ch.name || '')
+      : privateOnServer(s, ch) ? tx('messages.channel_about.need_to_know_readable_by_these_two_and_you') : tx('messages.post.direct_message');
   }
   if (ch.kind === 'leads') return tx('messages.channel_about.the_project_lead_and_every_team');
   if (ch.kind === 'team') return teamName(teamOf(s, ch.team));
@@ -131,7 +132,19 @@ function channelAbout(s: State, ch: Channel): string {
   if (same && t && t.needToKnow) return tx('messages.channel_about.need_to_know_readable_by_these');
   return same && t ? tx('messages.channel_about.direct_message_inside_team_name', { team_name: teamName(t) }) : tx('messages.channel_about.direct_message_between_two_leads');
 }
-const isPrivate = (s: State, ch: Channel): boolean => { const t = ch.kind === 'dm' && (teamOf(s, (agentOf(s, ch.members[0]) || { team: null }).team) as ReturnType<typeof teamOf> | undefined); return !!(t && t.needToKnow && ch.members.every((m) => agentOf(s, m).team === t.id)); };
+// A team's need-to-know on a server, from the teams watch (stage 2, part 9, sprint I). A team channel belongs to the team
+// that its lead leads. A direct message is private when its agents are of one need-to-know team. The owner reads it all.
+const serverChannelTeam = (ch: Channel) => {
+  const lead = work.wireChannel(ch.id)?.leadAgentId;
+  return lead ? work.teamsOfProject(ch.project).find((t) => !t.deleted && t.leadAgentId === lead) : undefined;
+};
+function privateOnServer(s: State, ch: Channel): boolean {
+  if (ch.kind !== 'dm' || ch.members.length < 2) return false;
+  const teams = ch.members.map((m) => byId(s.agents, m)?.team);
+  const t = teams[0];
+  return !!t && teams.every((x) => x === t) && !!work.wireTeam(ch.project, t)?.needToKnow;
+}
+const isPrivate = (s: State, ch: Channel): boolean => { if (fromServer(s)) return privateOnServer(s, ch); const t = ch.kind === 'dm' && (teamOf(s, (agentOf(s, ch.members[0]) || { team: null }).team) as ReturnType<typeof teamOf> | undefined); return !!(t && t.needToKnow && ch.members.every((m) => agentOf(s, m).team === t.id)); };
 const unreadOf = (s: State, ch: Channel): number => fromServer(s) ? work.wireChannel(ch.id)?.ownerUnread ?? 0 : live.on ? s.boardUnread?.[ch.id] || 0 : s.posts.filter((p) => p.channel === ch.id && p.from !== 'owner' && p.ts > (s.boardRead[ch.id] || 0)).length;
 const waitingIn = (s: State, ch: Channel, now: number): BoardPost[] => s.posts.filter((p) => p.channel === ch.id && replyState(s, p, now)?.answered === false);
 // Task and sprint labels in a post become links.
@@ -396,6 +409,7 @@ export function MessagesTab({ s, project, route }: { s: State; project: Project;
   // The server's Message board, and the project's tasks that its posts name.
   work.useMessages(s, srv ? pid : null);
   work.useBoard(s, srv ? { projectId: pid } : null);
+  work.useTeams(s, srv ? pid : null);
   const channels = s.channels.filter((c) => c.project === pid);
   // The search and the filters are in the address, so Back returns to them. Another channel starts without them.
   const [qv, setQ] = useQuery('q'); const [kind, setKind] = useQuery('kind'); const [from, setFrom] = useQuery('from'); const [oq, setOq] = useQuery('open');
@@ -447,6 +461,7 @@ export function MessagesTab({ s, project, route }: { s: State; project: Project;
   const members = ch ? ch.members.map((m) => agentOf(s, m)).filter((m): m is Agent => !!m) : [];
   const memberIds = live.on || srv ? ch?.members || [] : members.map((m) => m.id);
   const team = ch && ch.team ? teamOf(s, ch.team) : undefined;
+  const needToKnow = srv ? !!(ch && serverChannelTeam(ch)?.needToKnow) : !!team?.needToKnow;
   const waiting = ch ? waitingIn(s, ch, now).length : total;
 
   // The posts that the owner has not read, by channel.
@@ -488,7 +503,7 @@ export function MessagesTab({ s, project, route }: { s: State; project: Project;
             <span class="about truncate">
               {ch.kind === 'team' && team ? <a href={href(`/p/${pid}/team/${team.id}`)}>{teamName(team)}</a> : channelAbout(s, ch)}
             </span>
-            {team && team.needToKnow && <span class="badge outline" data-tip={tx('messages.messages_tab.workers_post_only_to_their_lead')}>
+            {needToKnow && <span class="badge outline" data-tip={tx('messages.messages_tab.workers_post_only_to_their_lead')}>
               <Icon name="lock" size={11} />
               {tx('messages.messages_tab.need_to_know')}
             </span>}

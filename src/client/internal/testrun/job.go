@@ -2,13 +2,16 @@ package testrun
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -48,6 +51,14 @@ type jobSpec struct {
 	pages      uint32
 	items      []string
 	budgets    budgets
+	// listJobID names the list whose prepared folder a part may take (rule 52).
+	listJobID string
+	// scope, changedKnown and changedPaths select the items of a list (rules 54 and 55).
+	scope        linkv1.TestScope
+	changedKnown bool
+	changedPaths []string
+	// soloRerun says that the part runs failed items alone again (rule 56).
+	soloRerun bool
 }
 
 func jobSpecOf(cmd *linkv1.Command) (jobSpec, bool) {
@@ -57,7 +68,7 @@ func jobSpecOf(cmd *linkv1.Command) (jobSpec, bool) {
 		return jobSpec{
 			id: c.GetJobId(), runID: c.GetRunId(), list: true, suiteKey: c.GetSuiteKey(), os: c.GetOs(),
 			treeID: c.GetTreeId(), size: c.GetSourceBytes(), digest: c.GetSourceSha256(), definition: c.GetDefinition(),
-			pages: 1,
+			pages: 1, scope: c.GetScope(), changedKnown: c.GetChangedPathsKnown(), changedPaths: c.GetChangedPaths(),
 		}, true
 	case cmd.GetRunTestPart() != nil:
 		c := cmd.GetRunTestPart()
@@ -68,7 +79,8 @@ func jobSpecOf(cmd *linkv1.Command) (jobSpec, bool) {
 			id: c.GetJobId(), runID: c.GetRunId(), suiteKey: c.GetSuiteKey(), os: c.GetOs(),
 			treeID: c.GetTreeId(), size: c.GetSourceBytes(), digest: c.GetSourceSha256(), definition: c.GetDefinition(),
 			page: c.GetPage(), pages: c.GetPages(), items: c.GetItems(),
-			budgets: newBudgets(c.GetTestBudgetMilliseconds(), c.GetExceptions(), 0),
+			budgets:   newBudgets(c.GetTestBudgetMilliseconds(), c.GetExceptions(), 0),
+			listJobID: c.GetListJobId(), soloRerun: c.GetSoloRerun(),
 		}, true
 	}
 	return jobSpec{}, false
@@ -89,6 +101,10 @@ type job struct {
 
 	// results counts the results that the job reported.
 	results atomic.Uint32
+	// listed says that a list job reported its items.
+	listed atomic.Bool
+	// handover is the prepared folder that a list job keeps for its part.
+	handover *prepared
 }
 
 func newJob(r *Runner, spec jobSpec, slots int) *job {
@@ -137,6 +153,8 @@ func (j *job) run() bool {
 	if j.stopped.Load() {
 		fault, output = faultStopped, ""
 	}
+	// The runner takes its next job while this one reports its end.
+	j.r.release(j)
 	return j.endWith(fault, output, started, prepared)
 }
 
@@ -145,10 +163,15 @@ func (j *job) run() bool {
 func (j *job) work(started time.Time) (linkv1.TestJobFault, string, time.Time) {
 	r := j.r
 	ctx := j.ctx
+	// The lister's own part takes the folder that its list prepared (rule 52).
+	if kept := r.takeKept(j.spec); kept != nil {
+		defer kept.release()
+		return j.runPrepared(kept, started)
+	}
 	if j.spec.os != r.opts.OS {
 		return j.listFault(faultOther, fmt.Sprintf("This runner runs %s, and the leg is %s.", r.opts.OS, j.spec.os), started)
 	}
-	definition, err := ParseDefinition(j.spec.definition)
+	definition, err := parseJobDefinition(j.spec.definition)
 	if err != nil {
 		return j.listFault(faultDefinition, err.Error(), started)
 	}
@@ -156,10 +179,24 @@ func (j *job) work(started time.Time) (linkv1.TestJobFault, string, time.Time) {
 	if err != nil {
 		return j.listFault(faultDefinition, "The definition has no suite "+j.spec.suiteKey+".", started)
 	}
-	kind := kindOf(suite)
+	kind := jobKind(suite)
 	if kind == nil {
 		return j.listFault(faultDefinition, "This runner cannot run the kind "+suite.Kind+".", started)
 	}
+	// A leg whose paths match no change is not affected, and is not prepared (rule 55).
+	changes := changesOf(j.spec)
+	if changes != nil && len(changes.matching(suite)) == 0 {
+		if !j.reportListed(nil, time.Since(started)) {
+			return faultOther, "", time.Now()
+		}
+		return faultNone, "", time.Now()
+	}
+	ws := newPrepared(r, j.spec)
+	defer func() {
+		if j.handover != ws {
+			ws.release()
+		}
+	}()
 	tools, capOK := r.knownTools(ctx)
 	missing := missingTools(suite, tools)
 	if suite.loopback() {
@@ -186,7 +223,7 @@ func (j *job) work(started time.Time) (linkv1.TestJobFault, string, time.Time) {
 		return j.listFault(faultSource, err.Error(), started)
 	}
 	folders, err := newPartFolders(r.folder("parts", j.id))
-	defer func() { _ = os.RemoveAll(folders.root) }()
+	ws.folders = folders
 	if err != nil {
 		return j.listFault(faultOther, "The folder of the part could not be made.", started)
 	}
@@ -204,7 +241,7 @@ func (j *job) work(started time.Time) (linkv1.TestJobFault, string, time.Time) {
 		if err != nil {
 			r.logger.Warn("test_memory_cap_unavailable", "job_id", j.id, "message", err.Error())
 		} else {
-			defer memory.stop()
+			ws.memory = memory
 			launch.cap = memory
 			launch.extraEnv = runtimeVariables(r.opts.SystemEnv)
 		}
@@ -220,7 +257,7 @@ func (j *job) work(started time.Time) (linkv1.TestJobFault, string, time.Time) {
 			}
 			return j.listFault(faultPrepare, err.Error(), started)
 		}
-		defer db.stop()
+		ws.db = db
 		databaseURL = db.url
 	}
 
@@ -229,43 +266,59 @@ func (j *job) work(started time.Time) (linkv1.TestJobFault, string, time.Time) {
 		return j.listFault(faultOther, "The caches could not be made.", started)
 	}
 	env := partEnvironment(r.opts.Env, folders, caches, suite, databaseURL)
-	work := &workspace{launch: launch, folders: folders, env: env, suite: suite, slots: j.slots}
+	work := &workspace{launch: launch, folders: folders, env: env, suite: suite, slots: j.slots, changes: changes}
 	if output, err := runPrepare(ctx, launch, suite, folders.source, env); err != nil {
 		return j.listFault(faultPrepare, output, started)
 	}
+	ws.kind, ws.work = kind, work
+	return j.runPrepared(ws, started)
+}
 
-	var items []string
-	if j.spec.list {
-		listed, output, err := kind.list(ctx, work)
-		if err != nil {
-			return j.listFault(faultPrepare, output, started)
+func jobKind(suite *Suite) suiteKind {
+	switch suite.Kind {
+	case kindPlaywright:
+		return playwrightKind{}
+	case kindPytest:
+		return pytestKind{}
+	default:
+		return kindOf(suite)
+	}
+}
+
+// parseJobDefinition checks the options common to all kinds before dispatch. File kinds
+// have no kind-specific options and use the same common checks as a Go suite without options.
+func parseJobDefinition(text string) (*Definition, error) {
+	if len(text) > definitionLimit || !utf8.ValidString(text) {
+		return nil, fmt.Errorf("%w: the file is larger than 16 KiB or is not text", errDefinitionBad)
+	}
+	decoder := json.NewDecoder(strings.NewReader(text))
+	decoder.DisallowUnknownFields()
+	var definition Definition
+	if err := decoder.Decode(&definition); err != nil {
+		return nil, fmt.Errorf("%w: %v", errDefinitionBad, err)
+	}
+	if _, err := decoder.Token(); !errors.Is(err, io.EOF) {
+		return nil, fmt.Errorf("%w: the file holds more than one object", errDefinitionBad)
+	}
+	kinds := make([]string, len(definition.Suites))
+	for i := range definition.Suites {
+		suite := &definition.Suites[i]
+		kinds[i] = suite.Kind
+		if suite.Kind != kindPlaywright && suite.Kind != kindPytest {
+			continue
 		}
-		items = listed
-	} else {
-		items = j.items()
-		if output, err := kind.ready(ctx, work, items); err != nil {
-			return faultPrepare, output, time.Now()
+		if suite.Go != nil || suite.Command != nil {
+			return nil, fmt.Errorf("%w: suite %s has options for another kind", errDefinitionBad, suite.Key)
 		}
+		suite.Kind = kindGo
 	}
-	prepared := time.Now()
-	if j.spec.list {
-		if !j.reportListed(items, prepared.Sub(started)) {
-			return faultOther, "", prepared
-		}
+	if err := definition.check(); err != nil {
+		return nil, fmt.Errorf("%w: %v", errDefinitionBad, err)
 	}
-	if ctx.Err() != nil {
-		return faultStopped, "", prepared
+	for i, kind := range kinds {
+		definition.Suites[i].Kind = kind
 	}
-	// In sprint 1, the lister runs every item of its leg (rule 44).
-	reports := newResultBatch(j)
-	runPool(ctx, items, j.slots, func(ctx context.Context, item string) itemResult {
-		return kind.run(ctx, work, item, j.spec.budgets.stopLimit(item))
-	}, reports.add)
-	reports.close()
-	if ctx.Err() != nil {
-		return faultStopped, "", prepared
-	}
-	return faultNone, "", prepared
+	return &definition, nil
 }
 
 // listFault ends a job before its items ran. A list job reports the fault in TestsListed too.
@@ -307,6 +360,7 @@ func (j *job) reportListed(items []string, prepare time.Duration) bool {
 			return false
 		}
 	}
+	j.listed.Store(true)
 	return true
 }
 

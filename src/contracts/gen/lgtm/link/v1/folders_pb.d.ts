@@ -45,6 +45,13 @@ export declare type LookAtFolder = Message<"lgtm.link.v1.LookAtFolder"> & {
    * @generated from field: string path = 2;
    */
   path: string;
+
+  /**
+   * AddRepository asks the client to remember the resolved checkout when inspection succeeds.
+   *
+   * @generated from field: bool save_checkout = 3;
+   */
+  saveCheckout: boolean;
 };
 
 /**

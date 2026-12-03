@@ -10,8 +10,8 @@
 import { Code, ConnectError, type CallOptions } from '@connectrpc/connect';
 import { timestampMs } from '@bufbuild/protobuf/wkt';
 import {
-  CheckoutKind, ConflictChoice, DiffSide, FileEntryKind, FileKind, FileMark, FileService, GitMergeOutcome, GitService,
-  type Checkout, type CheckoutRef, type FileDetails, type FileEntry, type GetConflictResponse, type GetCommitResponse,
+  CheckoutKind, ConflictChoice, DiffSide, FileEntryKind, FileKind, FileLabel, FileMark, FileService, GitMergeOutcome, GitService,
+  type ArchivedFile, type Checkout, type CheckoutRef, type FileDetails, type FileEntry, type GetConflictResponse, type GetCommitResponse,
   type GitCommitInfo, type GitMergeResult, type GitStatus,
 } from '@lgtm/api/checkouts';
 import { notify } from '../lib';
@@ -21,8 +21,8 @@ import { actionOptions, requestKey } from './agent-actions';
 import { captureSession, expireSession, type SessionScope } from './sync';
 import type { Hunk, GitLine } from '../screens/git';
 
-export { CheckoutKind, ConflictChoice, DiffSide, FileEntryKind, FileKind, FileMark, GitMergeOutcome };
-export type { Checkout, CheckoutRef, FileDetails, FileEntry, GitCommitInfo, GitStatus };
+export { CheckoutKind, ConflictChoice, DiffSide, FileEntryKind, FileKind, FileLabel, FileMark, GitMergeOutcome };
+export type { ArchivedFile, Checkout, CheckoutRef, FileDetails, FileEntry, GitCommitInfo, GitStatus };
 
 /** True when the server answers Files. */
 export const filesOffered = (): boolean => offers(FileService.typeName);
@@ -49,7 +49,7 @@ const SENTENCES = new Set([
   'The machine is not connected.', 'The machine did not answer in time.', 'The machine is busy.', 'The path is not valid.',
   'The main checkout is read-only here.', 'The file changed since you opened it.', 'The file is larger than 64 MiB.',
   'The checkout has uncommitted changes.', 'The agent of this checkout is working.', 'The team cannot be integrated yet.',
-  'The conflict changed.', 'The path already exists.', 'The folder changed since you opened it.',
+  'The conflict changed.', 'The path already exists.', 'The folder changed since you opened it.', 'The file is in Git.',
 ]);
 
 /** The sentence that a failed call shows. */
@@ -96,12 +96,17 @@ export interface CheckoutView {
 let owner: SessionScope | null = null;
 let places = new Map<string, PlaceView>();
 let views = new Map<string, CheckoutView>();
+let labelFeeds = new Map<string, LabelsView>();
 const keys = new Map<string, string>();
 
 // Everything read belongs to one session. A new session starts empty.
 function session(): SessionScope | null {
   const scope = captureSession();
-  if (scope !== owner) { owner = scope; places = new Map(); views = new Map(); keys.clear(); }
+  if (scope !== owner) {
+    owner = scope; places = new Map(); views = new Map(); keys.clear();
+    for (const feed of labelFeeds.values()) feed.controller.abort();
+    labelFeeds = new Map();
+  }
   return scope;
 }
 
@@ -258,6 +263,105 @@ export async function deleteEntry(key: string, path: string, expected: number): 
 
 export const hex = (bytes: Uint8Array): string => Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
 export { changedSince };
+
+// ---- labels on files (sprint J) ------------------------------------------------------------
+// The server keeps the labels of each repository, with paths relative to the repository's root, so every checkout of
+// the repository shows the same labels. A label on a folder covers everything below it. The page follows the labels
+// of a repository while the session lasts.
+export interface LabelsView {
+  /** The labelled paths, each with its own label. */
+  paths: Map<string, FileLabel>;
+  /** True after the server sent every label once. */
+  ready: boolean;
+  controller: AbortController;
+}
+
+function pause(signal: AbortSignal, delay: number): Promise<void> {
+  return new Promise((done) => {
+    if (signal.aborted) { done(); return; }
+    const finish = () => { clearTimeout(timer); signal.removeEventListener('abort', finish); done(); };
+    const timer = setTimeout(finish, delay);
+    signal.addEventListener('abort', finish, { once: true });
+  });
+}
+
+// Follows the labels of one repository. A server without labels answers unimplemented, and the page then shows the
+// labels that the listings carry.
+async function followLabels(scope: SessionScope, repositoryId: string, feed: LabelsView): Promise<void> {
+  const signal = AbortSignal.any([scope.signal, feed.controller.signal]);
+  for (let wait = 500; !signal.aborted && scope.isCurrent(); wait = Math.min(wait * 2, 8000)) {
+    let fresh = false;
+    try {
+      for await (const { change } of scope.clients.files.watchFileLabels({ repositoryId }, { signal })) {
+        if (signal.aborted || labelFeeds.get(repositoryId) !== feed) return;
+        if (change.case === 'all') { feed.paths = new Map(change.value.paths.map((p) => [p.path, p.label])); feed.ready = true; fresh = true; }
+        else if (!fresh) continue;
+        else if (change.case === 'saved') {
+          if (change.value.label === FileLabel.UNSPECIFIED) feed.paths.delete(change.value.path);
+          else feed.paths.set(change.value.path, change.value.label);
+        } else if (change.case === 'removedId') feed.paths.delete(change.value);
+        wait = 500;
+        notify();
+      }
+    } catch (error) {
+      if (signal.aborted || expireSession(scope, error)) return;
+      if (error instanceof ConnectError && error.code === Code.Unimplemented) return;
+    }
+    if (labelFeeds.get(repositoryId) !== feed) return;
+    await pause(signal, wait);
+  }
+}
+
+/** The labels of a repository. The first read starts following them. */
+export function labelsView(repositoryId: string): LabelsView | undefined {
+  const scope = session();
+  if (!scope || !repositoryId) return undefined;
+  let feed = labelFeeds.get(repositoryId);
+  if (!feed) {
+    feed = { paths: new Map(), ready: false, controller: new AbortController() };
+    labelFeeds.set(repositoryId, feed);
+    void followLabels(scope, repositoryId, feed);
+  }
+  return feed;
+}
+
+/** The label that covers a path, and the labelled path it comes from: the path itself or a folder above it. */
+export interface PathLabel { label: FileLabel; from: string }
+export function labelOf(view: LabelsView | undefined, path: string): PathLabel | undefined {
+  if (!view) return undefined;
+  for (let at = path; at; at = at.includes('/') ? at.slice(0, at.lastIndexOf('/')) : '') {
+    const label = view.paths.get(at);
+    if (label) return { label, from: at };
+  }
+  return undefined;
+}
+
+/**
+ * Labels a path of a repository, or removes its label with FileLabel.UNSPECIFIED. `key` is the checkout the owner
+ * chose the path in. The page shows the new label at once, and the watch confirms it.
+ */
+export async function setFileLabel(key: string, repositoryId: string, path: string, label: FileLabel): Promise<void> {
+  await change(key, `label:${repositoryId}:${path}:${label}`,
+    (scope, options) => scope.clients.files.setFileLabel({ repositoryId, path, label }, options));
+  const feed = labelFeeds.get(repositoryId);
+  if (feed) { if (label === FileLabel.UNSPECIFIED) feed.paths.delete(path); else feed.paths.set(path, label); }
+  notify();
+  void listFolder(key, parentOf(path));
+}
+
+/** Lists the archived scratch files of a repository on the machine of its main checkout. */
+export async function listArchive(key: string): Promise<ArchivedFile[]> {
+  const reply = await read(key, (scope, options) => scope.clients.files.listArchive({ checkout: checkoutOf(key) }, options));
+  return reply.files;
+}
+
+/** Moves an archived scratch file back to its path. */
+export async function restoreArchived(key: string, path: string): Promise<void> {
+  await change(key, `restore:${key}:${path}`, (scope, options) => scope.clients.files.restoreArchived({ checkout: checkoutOf(key), path }, options));
+  for (const view of views.values()) refreshFolders(view.key);
+}
+
+const parentOf = (path: string) => path.split('/').slice(0, -1).join('/');
 
 // ---- Git -----------------------------------------------------------------------------
 /** Reads a checkout's status, and its merge's conflicted files when one is open. */

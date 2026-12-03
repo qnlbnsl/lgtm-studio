@@ -202,19 +202,20 @@ func TestReportInventoryAndLoad(t *testing.T) {
 			t.Fatalf("inventory length = %d, want all four scan entries", len(got))
 		}
 		for i, row := range got {
+			// The program's path leaves the machine since stage 2, part 10, rule 50.
 			want := &linkv1.Harness{
 				Name:    string(defs[i].Name),
 				Version: proto.String(versions[defs[i].Name]),
+				Path:    proto.String("/fixture/private-executable"),
 			}
 			if !proto.Equal(row, want) {
-				t.Errorf("inventory entry %d has the wrong name or optional version for %s", i, want.Name)
+				t.Errorf("inventory entry %d has the wrong name, optional version or path for %s", i, want.Name)
 			}
 			checkReportString(t, "harness name", row.GetName(), 32)
 			checkReportString(t, "harness version", row.GetVersion(), 64)
 		}
-		if bytes.Contains(encoded, []byte("fixture/private-executable")) ||
-			bytes.Contains(encoded, []byte("fixture private diagnostic")) {
-			t.Error("inventory contains local path or diagnostic data")
+		if bytes.Contains(encoded, []byte("fixture private diagnostic")) {
+			t.Error("inventory contains diagnostic data")
 		}
 		log.sequences(t, 1, 2)
 

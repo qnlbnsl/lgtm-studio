@@ -45,13 +45,14 @@ const noteText: Record<ThreadNoteKind, string | undefined> = {
   [ThreadNoteKind.MODE_SET_BACK]: t('mission.lead_note_text.mode_set_back'),
   // The kinds of stage 2 show the neutral sentence until their screens are built.
   [ThreadNoteKind.SIGN_IN_RENEWED]: unknownNote,
+  [ThreadNoteKind.SIGN_IN_REMOVED]: t('mission.lead_note_text.sign_in_removed'),
   // The extras of a conversation, stage 2, part 8. A change of choices names its labels, see threadNote.
   [ThreadNoteKind.CHOICES_CHANGED]: t('mission.lead_note_text.choices_changed_without_labels'),
   [ThreadNoteKind.CHOICES_NOT_CHANGED]: t('mission.lead_note_text.choices_not_changed'),
   [ThreadNoteKind.COMPACTION_REQUESTED]: t('mission.lead_note_text.compaction_requested'),
   [ThreadNoteKind.COMPACTED]: t('mission.lead_note_text.compacted'),
   [ThreadNoteKind.COMPACTION_FAILED]: t('mission.lead_note_text.compaction_failed'),
-  [ThreadNoteKind.SETUP_RENEWED]: unknownNote,
+  [ThreadNoteKind.SETUP_RENEWED]: t('agent_files.setup_renewed_note'),
 };
 /** The sentence of a note in a thread. A kind that this page does not know has a fixed neutral sentence. */
 export const threadNoteText = (kind: ThreadNoteKind): string | undefined =>
@@ -125,6 +126,7 @@ export function agentActionFailure(error: unknown): string {
   if (error instanceof ConnectError) {
     const { code, rawMessage } = error;
     if (agentRefusals[code]?.includes(rawMessage)) return rawMessage;
+    if (code === Code.FailedPrecondition && rawMessage.startsWith('Isolation unavailable on ')) return rawMessage;
     if (code === Code.DeadlineExceeded || code === Code.Unavailable || (code === Code.Unknown && error.cause instanceof TypeError)) {
       return noAnswer;
     }

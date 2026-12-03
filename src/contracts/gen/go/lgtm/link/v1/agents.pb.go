@@ -1285,6 +1285,7 @@ func (x *StartAgent) GetReadOnlyFolders() []string {
 // Prompt sends a message to an idle agent. The command expires after 2 minutes.
 // Done means the text was written or a partial write led to confirmed teardown and a buffered
 // AgentEnded. A done prompt leaves the turn's completion to a matching terminal report.
+// A prompt with dispatch_order reports MessageDelivered before the turn's output and TurnEnded.
 // If the exact turn is still active at the repair cutoff for history_restored, add one
 // THREAD_NOTE_KIND_HISTORY_RESTORED on that turn. Keep the turn active for a matching
 // terminal report or a fresh cancellation of that exact turn.
@@ -1300,7 +1301,10 @@ type Prompt struct {
 	Text string `protobuf:"bytes,4,opt,name=text,proto3" json:"text,omitempty"`
 	// The files that the owner attached, at most 10. The keeper receives the prompt only after the
 	// client wrote and checked every file. Stage 2, part 8.
-	Attachments   []*MessageAttachment `protobuf:"bytes,5,rep,name=attachments,proto3" json:"attachments,omitempty"`
+	Attachments []*MessageAttachment `protobuf:"bytes,5,rep,name=attachments,proto3" json:"attachments,omitempty"`
+	// The thread revision when the server selected this waiting message for a turn.
+	// A later selection may name an older message item. A zero value uses turn-number order.
+	DispatchOrder uint64 `protobuf:"varint,6,opt,name=dispatch_order,json=dispatchOrder,proto3" json:"dispatch_order,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1368,6 +1372,13 @@ func (x *Prompt) GetAttachments() []*MessageAttachment {
 		return x.Attachments
 	}
 	return nil
+}
+
+func (x *Prompt) GetDispatchOrder() uint64 {
+	if x != nil {
+		return x.DispatchOrder
+	}
+	return 0
 }
 
 // MessageAttachment is a file that the owner attached to a message. The client fetches its bytes
@@ -1463,7 +1474,8 @@ func (x *MessageAttachment) GetSha256() []byte {
 }
 
 // Steer puts a message into the running turn of a working agent. The command expires after
-// 2 minutes. Done means MessageDelivered for the message's item was buffered, with any outcome.
+// 2 minutes. With steer_only, Done without MessageDelivered leaves the message waiting on the
+// server for its next Prompt. Otherwise Done means MessageDelivered was buffered.
 //
 // The server stores a message to a working agent as a user item of its active turn, and that
 // message belongs to the active turn until the client says otherwise.
@@ -1471,14 +1483,14 @@ func (x *MessageAttachment) GetSha256() []byte {
 //     method. When the adapter answers that the message entered the turn, the runner reports
 //     MessageDelivered with MESSAGE_DELIVERY_OUTCOME_STEERED.
 //   - When the named turn has ended, or the adapter answers that a prompt is required, the runner
-//     writes the message as an ordinary prompt. The message's item then begins a new turn, whose
+//     leaves the message waiting for the server when steer_only is set. Otherwise it writes the
+//     message as an ordinary prompt. The message's item then begins a new turn, whose
 //     number is the number of that item. The runner reports MessageDelivered with
 //     MESSAGE_DELIVERY_OUTCOME_BEGAN_TURN before any output of the new turn.
-//   - A harness that offers no steering holds the message until the running turn ends, and then
-//     writes it as in the step before.
-//   - Several waiting messages are written one after another, each as its own turn, in the order of
-//     their items. A cancellation never drops a message. A message that waits for the end of a
-//     cancelled turn begins the next turn.
+//   - A harness that offers no steering also leaves the message waiting when steer_only is set.
+//     For a legacy Steer it holds the message until the turn ends and writes it as in the step before.
+//   - Legacy waiting messages are written one after another, each as its own turn, in item order.
+//     A cancellation never drops a message. With steer_only the server chooses what runs next.
 //   - When the agent ends before a message was written, the runner reports MessageDelivered with
 //     MESSAGE_DELIVERY_OUTCOME_WITHHELD.
 //   - The ordered sender numbers TurnEnded of a turn before MessageDelivered of a message that began
@@ -1503,7 +1515,9 @@ type Steer struct {
 	// The message, at most 32,768 bytes. It is nonblank unless the message carries attachments.
 	Text string `protobuf:"bytes,5,opt,name=text,proto3" json:"text,omitempty"`
 	// The files that the owner attached, at most 10. Stage 2, part 8.
-	Attachments   []*MessageAttachment `protobuf:"bytes,6,rep,name=attachments,proto3" json:"attachments,omitempty"`
+	Attachments []*MessageAttachment `protobuf:"bytes,6,rep,name=attachments,proto3" json:"attachments,omitempty"`
+	// Only attempt delivery into the named turn. The server chooses the next prompt after TurnEnded.
+	SteerOnly     bool `protobuf:"varint,7,opt,name=steer_only,json=steerOnly,proto3" json:"steer_only,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1578,6 +1592,13 @@ func (x *Steer) GetAttachments() []*MessageAttachment {
 		return x.Attachments
 	}
 	return nil
+}
+
+func (x *Steer) GetSteerOnly() bool {
+	if x != nil {
+		return x.SteerOnly
+	}
+	return false
 }
 
 // SetChoices changes the model and the effort of a living session. The command expires after
@@ -3501,13 +3522,14 @@ const file_lgtm_link_v1_agents_proto_rawDesc = "" +
 	"\v_account_idB\r\n" +
 	"\v_sign_in_idB\x0f\n" +
 	"\r_git_identityJ\x04\b\n" +
-	"\x10\vR\foffers_tools\"\xa9\x01\n" +
+	"\x10\vR\foffers_tools\"\xd0\x01\n" +
 	"\x06Prompt\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x19\n" +
 	"\bstart_id\x18\x02 \x01(\tR\astartId\x12\x12\n" +
 	"\x04turn\x18\x03 \x01(\x04R\x04turn\x12\x12\n" +
 	"\x04text\x18\x04 \x01(\tR\x04text\x12A\n" +
-	"\vattachments\x18\x05 \x03(\v2\x1f.lgtm.link.v1.MessageAttachmentR\vattachments\"\xc9\x01\n" +
+	"\vattachments\x18\x05 \x03(\v2\x1f.lgtm.link.v1.MessageAttachmentR\vattachments\x12%\n" +
+	"\x0edispatch_order\x18\x06 \x01(\x04R\rdispatchOrder\"\xc9\x01\n" +
 	"\x11MessageAttachment\x12#\n" +
 	"\rattachment_id\x18\x01 \x01(\tR\fattachmentId\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1d\n" +
@@ -3515,14 +3537,16 @@ const file_lgtm_link_v1_agents_proto_rawDesc = "" +
 	"media_type\x18\x03 \x01(\tR\tmediaType\x120\n" +
 	"\x04kind\x18\x04 \x01(\x0e2\x1c.lgtm.link.v1.AttachmentKindR\x04kind\x12\x12\n" +
 	"\x04size\x18\x05 \x01(\x04R\x04size\x12\x16\n" +
-	"\x06sha256\x18\x06 \x01(\fR\x06sha256\"\xbc\x01\n" +
+	"\x06sha256\x18\x06 \x01(\fR\x06sha256\"\xdb\x01\n" +
 	"\x05Steer\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x19\n" +
 	"\bstart_id\x18\x02 \x01(\tR\astartId\x12\x12\n" +
 	"\x04turn\x18\x03 \x01(\x04R\x04turn\x12\x12\n" +
 	"\x04item\x18\x04 \x01(\x04R\x04item\x12\x12\n" +
 	"\x04text\x18\x05 \x01(\tR\x04text\x12A\n" +
-	"\vattachments\x18\x06 \x03(\v2\x1f.lgtm.link.v1.MessageAttachmentR\vattachments\"\x8d\x01\n" +
+	"\vattachments\x18\x06 \x03(\v2\x1f.lgtm.link.v1.MessageAttachmentR\vattachments\x12\x1d\n" +
+	"\n" +
+	"steer_only\x18\a \x01(\bR\tsteerOnly\"\x8d\x01\n" +
 	"\n" +
 	"SetChoices\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x19\n" +

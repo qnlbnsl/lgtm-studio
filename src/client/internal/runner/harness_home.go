@@ -32,9 +32,32 @@ var errHarnessHome = errors.New("runner: the harness folder could not be made")
 // CLAUDE_CONFIG_DIR to Claude Code and as CODEX_HOME to Codex, and ClaudeToken as
 // CLAUDE_CODE_OAUTH_TOKEN. The token lives in memory and in the handoffs that pipes carry to a
 // keeper and a guard. It is never written into a file, a journal or a log.
+//
+// APIKey and CloudEnv also travel through the pipes. CloudFile names the separately cached
+// credential document that the sandbox exposes read-only.
+//
+// CodexSession is the machine's session folder of a Codex sign-in, sign-ins/codex/<sign-in id> in
+// the state folder, to which the links auth.json and auth.lock of the harness folder lead
+// (signin_codex.go). It holds no secret itself, and the sandbox shows it writable, so that a renewal
+// of Codex reaches the shared session.
+//
+// The agent files of a start (agent_files.go, stage 2, part 10) add the rest of the launch that the
+// client gives a start's harness: AgentFiles says that the client wrote the start's files into Home,
+// Servers are the tool servers of its mcp.json in the form of session/new, Skills the names of its
+// skills, which the start report may list, and Secrets the values of its secret references, which
+// the guard passes in the harness's environment (start_secrets.go). The values live as the token
+// does: in memory and in the handoffs that pipes carry.
 type harnessSignIn struct {
-	Home        string `json:",omitempty"`
-	ClaudeToken string `json:",omitempty"`
+	Home         string         `json:",omitempty"`
+	ClaudeToken  string         `json:",omitempty"`
+	CodexSession string         `json:",omitempty"`
+	APIKey       string         `json:",omitempty"`
+	CloudEnv     []string       `json:",omitempty"`
+	CloudFile    string         `json:",omitempty"`
+	AgentFiles   bool           `json:",omitempty"`
+	Servers      []acpMCPServer `json:",omitempty"`
+	Skills       []string       `json:",omitempty"`
+	Secrets      []startSecret  `json:",omitempty"`
 }
 
 // SignInFetcher is the link's caller of GetSignIn. The process gives the runner one that registers
@@ -44,10 +67,10 @@ type SignInFetcher interface {
 }
 
 // signInHarness reports whether starts and descriptions of a harness run with a sign-in of the
-// server and a harness folder of their own. Sprint A covers Claude Code. Codex keeps the owner's
-// folder until sprint B builds its sessions.
+// server and a harness folder of their own. Sprint A covers Claude Code, and sprint B Codex with its
+// sessions (signin_codex.go). Cursor and Gemini keep the owner's folder until part 7.
 func signInHarness(harness string) bool {
-	return harness == claudeHarness
+	return harness == claudeHarness || harness == codexHarness
 }
 
 // validClaudeToken accepts one to 4,096 bytes of printable ASCII without spaces.
@@ -135,35 +158,33 @@ func newDescriptionHome(stateDir string) (string, error) {
 	return home, nil
 }
 
-// fetchClaudeToken fetches the token of a Claude Code sign-in. A sign-in that cannot be fetched,
-// that the server refuses or whose material is not a valid token fails as signed out (rule 30). A
-// context that ended keeps its own error.
-func fetchClaudeToken(ctx context.Context, fetcher SignInFetcher, signInID string) (string, error) {
-	if fetcher == nil {
-		return "", acpSignedOut
+func fetchSignIn(ctx context.Context, fetcher SignInFetcher, signInID string) (*linkv1.GetSignInResponse, error) {
+	if fetcher == nil || !validSignInID(signInID) {
+		return nil, acpSignedOut
 	}
 	response, err := fetcher.GetSignIn(ctx, signInID)
 	if err != nil {
 		if ctx.Err() != nil {
-			return "", ctx.Err()
+			return nil, ctx.Err()
 		}
-		return "", acpSignedOut
+		return nil, acpSignedOut
 	}
-	token := response.GetClaudeToken()
-	if !validClaudeToken(token) {
-		return "", acpSignedOut
-	}
-	return token, nil
+	return response, nil
 }
 
-// prepareSignIn gives a start of a covered harness its harness folder and the token of its sign-in,
+// prepareSignIn gives a start of a covered harness its harness folder and sign-in,
 // before the check of its account and its launch. A runner inside a keeper takes both from the
 // launch that its client handed over.
 func (r *Runner) prepareSignIn(ctx context.Context, l *lead, request *linkv1.StartAgent) linkv1.AgentReportReason {
 	if r.opts.keeperCheckout != nil || !signInHarness(request.GetHarness()) {
 		return startPrepared
 	}
-	if _, err := r.leadSignIn(ctx, l, request); err != nil {
+	signIn, err := r.leadSignIn(ctx, l, request)
+	if err != nil {
+		return startupReason(err)
+	}
+	// The agent files reach the harness folder before the launch or the keeper (part 10, rule 24).
+	if err := r.prepareAgentFiles(ctx, l, request, signIn); err != nil {
 		return startupReason(err)
 	}
 	return startPrepared
@@ -185,11 +206,20 @@ func (r *Runner) leadSignIn(ctx context.Context, l *lead, request *linkv1.StartA
 	}
 	signIn := &harnessSignIn{Home: home}
 	if request.SignInId != nil {
-		token, err := fetchClaudeToken(ctx, r.opts.SignIns, request.GetSignInId())
+		fetched, err := fetchHarnessSignIn(ctx, r.opts.SignIns, r.opts.StateDir, request.GetHarness(), request.GetSignInId())
 		if err != nil {
 			return harnessSignIn{}, err
 		}
-		signIn.ClaudeToken = token
+		signIn = fetched
+	}
+	signIn.Home = home
+	if request.GetHarness() == codexHarness {
+		// The client writes the one setting of Codex and the links to the machine's session into the
+		// agent's folder at every start, so that a resume with another sign-in finds its session
+		// (rule 25). A start without a sign-in gets no links (rule 29).
+		if prepareCodexHome(home, signIn.CodexSession, signIn.APIKey != "") != nil {
+			return harnessSignIn{}, acpSetupFailed
+		}
 	}
 	r.mu.Lock()
 	if l.signIn == nil {
@@ -213,7 +243,7 @@ func (r *Runner) signInLaunch(ctx context.Context, l *lead, request *linkv1.Star
 	return launch, nil
 }
 
-// accountSignIn returns the token of a start's sign-in for a reading of its account, which runs in
+// accountSignIn returns the material of a start's sign-in for a reading of its account, which runs in
 // a new harness folder of its own, as a description does.
 func (r *Runner) accountSignIn(l *lead) *harnessSignIn {
 	r.mu.Lock()
@@ -221,7 +251,43 @@ func (r *Runner) accountSignIn(l *lead) *harnessSignIn {
 	if l.signIn == nil {
 		return nil
 	}
-	return &harnessSignIn{ClaudeToken: l.signIn.ClaudeToken}
+	signIn := l.signIn.material()
+	return &signIn
+}
+
+// material copies the sign-in for a temporary harness home.
+func (s *harnessSignIn) material() harnessSignIn {
+	if s == nil {
+		return harnessSignIn{}
+	}
+	return harnessSignIn{
+		ClaudeToken: s.ClaudeToken, CodexSession: s.CodexSession, APIKey: s.APIKey,
+		CloudEnv: s.CloudEnv, CloudFile: s.CloudFile,
+	}
+}
+
+// fetchHarnessSignIn reads the material for a start or a description once, then prepares it for
+// the selected harness.
+func fetchHarnessSignIn(ctx context.Context, fetcher SignInFetcher, stateDir, harness, signInID string) (*harnessSignIn, error) {
+	response, err := fetchSignIn(ctx, fetcher, signInID)
+	if err != nil {
+		return nil, err
+	}
+	switch {
+	case response.GetApiKey() != "" && validClaudeToken(response.GetApiKey()) && signInHarness(harness):
+		return &harnessSignIn{APIKey: response.GetApiKey()}, nil
+	case harness == claudeHarness && validClaudeToken(response.GetClaudeToken()):
+		return &harnessSignIn{ClaudeToken: response.GetClaudeToken()}, nil
+	case harness == claudeHarness && response.GetPlatform() != nil:
+		return platformSignIn(stateDir, signInID, response.GetRevision(), response.GetPlatform())
+	case harness == codexHarness && len(response.GetSessionDocument()) != 0:
+		folder, err := cacheCodexSession(stateDir, signInID, response)
+		if err != nil {
+			return nil, err
+		}
+		return &harnessSignIn{CodexSession: folder}, nil
+	}
+	return nil, acpSignedOut
 }
 
 // describeSignIn fetches the sign-in that a description names. A description without one runs
@@ -230,11 +296,7 @@ func (d *describer) describeSignIn(ctx context.Context, command *linkv1.Describe
 	if !signInHarness(command.GetHarness()) || command.SignInId == nil {
 		return nil, nil
 	}
-	token, err := fetchClaudeToken(ctx, d.signIns, command.GetSignInId())
-	if err != nil {
-		return nil, err
-	}
-	return &harnessSignIn{ClaudeToken: token}, nil
+	return fetchHarnessSignIn(ctx, d.signIns, d.stateDir, command.GetHarness(), command.GetSignInId())
 }
 
 // withDescriptionHome gives a Claude Code launch of a description or of a reading of an account a
@@ -248,9 +310,11 @@ func (d *describer) withDescriptionHome(launch adapterLaunch) (adapterLaunch, fu
 	if err != nil {
 		return adapterLaunch{}, nil, err
 	}
-	signIn := harnessSignIn{Home: home}
-	if launch.SignIn != nil {
-		signIn.ClaudeToken = launch.SignIn.ClaudeToken
+	signIn := launch.SignIn.material()
+	signIn.Home = home
+	if launch.Harness == codexHarness && prepareCodexHome(home, signIn.CodexSession, signIn.APIKey != "") != nil {
+		_ = os.RemoveAll(home)
+		return adapterLaunch{}, nil, errHarnessHome
 	}
 	launch.SignIn = &signIn
 	return launch, func(keep bool) {

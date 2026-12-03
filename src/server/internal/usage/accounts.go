@@ -2,6 +2,8 @@ package usage
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"strings"
 	"time"
@@ -85,7 +87,29 @@ func ReadSignInAccount(ctx context.Context, q machines.Querier, machineID, signI
 		return Account{}, "", false, err
 	}
 	accountID, err := signInAccountOn(ctx, q, signInID, machineID)
+	if accountID == windowlessAccountID(signInID) {
+		// This binding belongs to the ledger. A worker has no vendor account to verify.
+		accountID = ""
+	}
 	return accounts[0], accountID, err == nil, err
+}
+
+// windowlessAccountID groups token counts across all machines that use a key or platform.
+// It has the shape of a usage account identifier and is independent of the secret.
+func windowlessAccountID(signInID string) string {
+	digest := sha256.Sum256([]byte(SignInSlotID(signInID)))
+	return hex.EncodeToString(digest[:])
+}
+
+func isWindowlessSignIn(ctx context.Context, q machines.Querier, signInID, harness string) (bool, error) {
+	if signInID == "" {
+		return false, nil
+	}
+	var windowless bool
+	err := q.QueryRow(ctx, `SELECT EXISTS (SELECT FROM sign_ins
+WHERE id = $1 AND harness = $2 AND kind IN ('key', 'platform'))`,
+		signInID, harness).Scan(&windowless)
+	return windowless, err
 }
 
 // signInAccountOn returns the identifier that a machine reported for a sign-in's account, or empty.
@@ -150,6 +174,10 @@ FROM usage_accounts AS a `+where+` ORDER BY a.id COLLATE "C"`, args...)
 		var account Account
 		err := row.Scan(&account.ID, &account.MachineID, &account.Harness, &account.AccountID, &account.SignedIn,
 			&account.ObservedAt, &account.OrdinaryUsageAllowed, &account.Denied)
+		if signInID, ok := signInOfSlot(account.ID); ok && account.Denied && account.ObservedAt != nil &&
+			account.AccountID == windowlessAccountID(signInID) && time.Since(*account.ObservedAt) >= windowlessQuotaPeriod {
+			account.Denied = false
+		}
 		return account, err
 	})
 	if err != nil || len(accounts) == 0 {
@@ -191,8 +219,9 @@ func unsigned(value *int32) *uint32 {
 }
 
 // ApplyHarnessDescribed binds the machine's harness slot to the described account and stores the
-// description's first reading. It reads the report before Agents applies it, and acts only on the
-// newest description command of a present pair, as Agents does.
+// description's first reading. The newest description of a present pair owns the machine slot.
+// A pending description that names a server sign-in, including Check sign-in, owns a reading of
+// that sign-in's account.
 func (s *Service) ApplyHarnessDescribed(ctx context.Context, tx *store.Tx, machineID string, report *linkv1.HarnessDescribed) error {
 	harness := report.GetHarness()
 	if !supportedHarness(harness) {
@@ -206,7 +235,17 @@ SELECT sign_in_id FROM harness_choices
 WHERE machine_id = $1 AND harness = $2 AND describe_command_id = $3 AND present`,
 		machineID, harness, report.GetCommandId()).Scan(&signInID)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return nil
+		command, err := link.PendingHarnessDescription(ctx, tx, machineID, harness, report.GetCommandId())
+		if err != nil || command.GetSignInId() == "" {
+			return err
+		}
+		var exists bool
+		err = tx.QueryRow(ctx, "SELECT EXISTS (SELECT FROM sign_ins WHERE id = $1 AND harness = $2)",
+			command.GetSignInId(), harness).Scan(&exists)
+		if err != nil || !exists {
+			return err
+		}
+		return applySignInDescribed(ctx, tx, machineID, harness, command.GetSignInId(), report)
 	}
 	if err != nil {
 		return err
@@ -278,12 +317,20 @@ func (s *Service) ApplyAccountUsageObserved(ctx context.Context, tx *store.Tx, m
 // signed out forgets the machine's account of the sign-in, and the row keeps the readings of the
 // other machines.
 func applySignInDescribed(ctx context.Context, tx *store.Tx, machineID, harness, signInID string, report *linkv1.HarnessDescribed) error {
-	if err := removeSlot(ctx, tx, SlotID(machineID, harness)); err != nil {
+	if err := RemoveMachineHarnessAccount(ctx, tx, machineID, harness); err != nil {
 		return err
 	}
 	description := report.GetDescription()
 	switch {
 	case description != nil && description.GetSignedIn():
+		windowless, err := isWindowlessSignIn(ctx, tx, signInID, harness)
+		if err != nil {
+			return err
+		}
+		if windowless {
+			accountID := windowlessAccountID(signInID)
+			return bindSignInAccount(ctx, tx, signInID, machineID, harness, &accountID)
+		}
 		if err := bindSignInAccount(ctx, tx, signInID, machineID, harness, description.AccountId); err != nil {
 			return err
 		}
@@ -299,6 +346,11 @@ func applySignInDescribed(ctx context.Context, tx *store.Tx, machineID, harness,
 	default:
 		return nil
 	}
+}
+
+// RemoveMachineHarnessAccount retires the machine's own usage row when a server sign-in covers it.
+func RemoveMachineHarnessAccount(ctx context.Context, tx *store.Tx, machineID, harness string) error {
+	return removeSlot(ctx, tx, SlotID(machineID, harness))
 }
 
 // bindSignInAccount records the account that a machine reports for a sign-in. The client derives
@@ -367,7 +419,7 @@ WHERE NOT usage_accounts.signed_in OR $5 OR ($4 AND usage_accounts.account_id = 
 // The newest reading of each window wins, whichever machine sent it (rule 48).
 func applySignInReading(ctx context.Context, tx *store.Tx, machineID, signInID string, reading *linkv1.AccountUsageObserved) error {
 	accountID, err := signInAccountOn(ctx, tx, signInID, machineID)
-	if err != nil || accountID == "" || accountID != reading.GetAccountId() {
+	if err != nil || accountID == "" || accountID != reading.GetAccountId() || accountID == windowlessAccountID(signInID) {
 		return err
 	}
 	return storeReading(ctx, tx, SignInSlotID(signInID), reading)
@@ -411,6 +463,14 @@ func (s *Service) RemoveMachine(ctx context.Context, tx *store.Tx, machineID str
 // binding would fail it after every sign-in change. An unknown account leaves the start without
 // one, and nothing is checked.
 func (s *Service) PrepareAgentStart(ctx context.Context, tx *store.Tx, machineID string, start *linkv1.StartAgent) error {
+	windowless, err := isWindowlessSignIn(ctx, tx, start.GetSignInId(), start.GetHarness())
+	if err != nil {
+		return err
+	}
+	if windowless {
+		start.AccountId = nil
+		return nil
+	}
 	if start.AccountId != nil {
 		return nil
 	}
@@ -443,12 +503,24 @@ ORDER BY bound_at DESC LIMIT 1`, start.GetAgentId(), machineID, start.GetHarness
 	return nil
 }
 
-// AgentStartEnqueued records the account that the stored start command carries.
+// AgentStartEnqueued records the account of the stored start. Keys and platforms use a shared
+// ledger binding that stays on the server.
 func (s *Service) AgentStartEnqueued(ctx context.Context, tx *store.Tx, machineID, startID string, start *linkv1.StartAgent) error {
-	_, err := tx.Exec(ctx, `
+	accountID := start.GetAccountId()
+	windowless, err := isWindowlessSignIn(ctx, tx, start.GetSignInId(), start.GetHarness())
+	if err != nil {
+		return err
+	}
+	if windowless {
+		accountID = windowlessAccountID(start.GetSignInId())
+		if err := bindSignInAccount(ctx, tx, start.GetSignInId(), machineID, start.GetHarness(), &accountID); err != nil {
+			return err
+		}
+	}
+	_, err = tx.Exec(ctx, `
 INSERT INTO usage_starts (start_id, agent_id, machine_id, harness, account_id)
 VALUES ($1, $2, $3, $4, $5) ON CONFLICT (start_id) DO NOTHING`,
-		startID, start.GetAgentId(), machineID, start.GetHarness(), start.GetAccountId())
+		startID, start.GetAgentId(), machineID, start.GetHarness(), accountID)
 	return err
 }
 
@@ -640,7 +712,8 @@ SELECT sign_in_id FROM usage_sign_in_accounts WHERE machine_id = $1 AND account_
 	}
 	tag, err := tx.Exec(ctx, `
 UPDATE usage_accounts AS a SET denied = true
-WHERE a.id = $1 AND (a.account_id = $2 OR a.id <> a.machine_id) AND a.signed_in AND NOT a.denied AND NOT EXISTS (
+WHERE a.id = $1 AND (a.account_id = $2 OR a.id <> a.machine_id) AND a.signed_in
+  AND NOT a.denied AND NOT EXISTS (
     SELECT FROM usage_limits AS l
     WHERE l.account_row = a.id AND (l.signal = $3 OR l.used_basis_points >= $4)
       AND (l.resets_at IS NULL OR l.resets_at > clock_timestamp())

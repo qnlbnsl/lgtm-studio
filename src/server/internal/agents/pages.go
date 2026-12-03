@@ -65,12 +65,11 @@ func (s *Service) readThread(ctx context.Context, agentID string, read func(cont
 		if !threadIDPattern.MatchString(agentID) {
 			return errThreadID
 		}
-		var exists bool
-		if err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT FROM agents WHERE id = $1)", agentID).Scan(&exists); err != nil {
-			return err
-		}
-		if !exists {
+		var revision uint64
+		if err := tx.QueryRow(ctx, visibleThread, agentID).Scan(&revision); errors.Is(err, pgx.ErrNoRows) {
 			return errThreadMissing
+		} else if err != nil {
+			return err
 		}
 		return read(ctx, tx)
 	})

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="unit" tests="4">
+  <testcase classname="pkg" name="TestOne"/>
+  <testcase classname="pkg" name="TestTwo"/>
+  <testcase classname="pkg" name="TestThree"/>
+  <testcase classname="pkg" name="TestLater"><skipped/></testcase>
+</testsuite>

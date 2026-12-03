@@ -88,7 +88,7 @@ func TestRealServerBrowser(t *testing.T) {
 	built := buildTools(t, root)
 	for _, spec := range specs {
 		t.Run(strings.TrimSuffix(filepath.Base(spec), ".spec.ts"), func(t *testing.T) {
-			s := startStack(t, built, site)
+			s := startStack(t, built, site, filepath.Base(spec) == codexDeviceSpec)
 			s.runSpec(t, root, spec)
 		})
 	}
@@ -139,18 +139,19 @@ type stack struct {
 	socket    string
 	port      int
 	logs      []string
+	codex     bool
 
 	mu     sync.Mutex
 	plan   map[string]any
 	starts []string
 }
 
-func startStack(t *testing.T, built tools, site string) *stack {
+func startStack(t *testing.T, built tools, site string, codex bool) *stack {
 	t.Helper()
 	logs := t.TempDir()
 	serverLog := openLog(t, filepath.Join(logs, "server.log"))
 	clientLog := openLog(t, filepath.Join(logs, "client.log"))
-	s := &stack{logs: []string{serverLog.Name(), clientLog.Name()}}
+	s := &stack{logs: []string{serverLog.Name(), clientLog.Name()}, codex: codex}
 	s.server = servertest.Start(t, servertest.Options{Password: password, Log: serverLog})
 	s.page = s.server.Clients(t)
 	signedIn := *s.server.HTTPClient
@@ -185,6 +186,9 @@ func startStack(t *testing.T, built tools, site string) *stack {
 	standIn, err := os.ReadFile(built.standIn)
 	if err != nil || os.WriteFile(filepath.Join(s.scripts, "claude"), standIn, 0o700) != nil {
 		t.Fatal("Could not install the companion of the harness.")
+	}
+	if codex {
+		s.installCodexDevice(t, home, standIn)
 	}
 	s.writeScript(t, "usage-claude.json", map[string]any{"email": "owner@example.test", "organization": "organization-fixture",
 		"usage": map[string]any{"rate_limits_available": true, "rate_limits": map[string]any{}}})
@@ -514,6 +518,9 @@ func (s *stack) serveWebsite(t *testing.T, site string) {
 //   - GET /machine answers the machine's identifier.
 func (s *stack) controls(t *testing.T) http.Handler {
 	mux := http.NewServeMux()
+	if s.codex {
+		mux.HandleFunc("POST /approve-codex-device", s.approveCodexDevice)
+	}
 	mux.HandleFunc("POST /plan", func(w http.ResponseWriter, r *http.Request) {
 		var plan map[string]any
 		if json.NewDecoder(r.Body).Decode(&plan) != nil {

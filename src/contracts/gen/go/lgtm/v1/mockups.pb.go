@@ -494,7 +494,9 @@ type MockupState struct {
 	// The lead's note.
 	Note string `protobuf:"bytes,8,opt,name=note,proto3" json:"note,omitempty"`
 	// The projects that use each screen.
-	Uses          []*ScreenUse `protobuf:"bytes,9,rep,name=uses,proto3" json:"uses,omitempty"`
+	Uses []*ScreenUse `protobuf:"bytes,9,rep,name=uses,proto3" json:"uses,omitempty"`
+	// The comments on the whole design and the replies under them, oldest first.
+	Comments      []*MockComment `protobuf:"bytes,10,rep,name=comments,proto3" json:"comments,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -592,6 +594,13 @@ func (x *MockupState) GetUses() []*ScreenUse {
 	return nil
 }
 
+func (x *MockupState) GetComments() []*MockComment {
+	if x != nil {
+		return x.Comments
+	}
+	return nil
+}
+
 // MockScreen is one screen of the mockups.
 type MockScreen struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -611,7 +620,7 @@ type MockScreen struct {
 	Note string `protobuf:"bytes,7,opt,name=note,proto3" json:"note,omitempty"`
 	// The names of its states.
 	States []string `protobuf:"bytes,8,rep,name=states,proto3" json:"states,omitempty"`
-	// The owner's comments.
+	// The owner's comments on the screen and the replies under them, oldest first.
 	Comments      []*MockComment `protobuf:"bytes,9,rep,name=comments,proto3" json:"comments,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -710,13 +719,21 @@ func (x *MockScreen) GetComments() []*MockComment {
 	return nil
 }
 
-// MockComment is one comment of the owner on a screen.
+// MockComment is one comment of the owner, or an agent's reply under one.
 type MockComment struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The comment.
 	Text string `protobuf:"bytes,1,opt,name=text,proto3" json:"text,omitempty"`
-	// When the owner wrote it.
-	At            *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=at,proto3" json:"at,omitempty"`
+	// When it was written.
+	At *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=at,proto3" json:"at,omitempty"`
+	// The comment's identifier, stable across watches.
+	Id string `protobuf:"bytes,3,opt,name=id,proto3" json:"id,omitempty"`
+	// The agent that wrote the reply. Empty for the owner's comment.
+	AgentId string `protobuf:"bytes,4,opt,name=agent_id,json=agentId,proto3" json:"agent_id,omitempty"`
+	// The comment that this reply answers. Empty for the owner's comment.
+	ReplyTo string `protobuf:"bytes,5,opt,name=reply_to,json=replyTo,proto3" json:"reply_to,omitempty"`
+	// The revision of the screen that the reply names. Compare opens it. Absent without one.
+	Rev           *uint32 `protobuf:"varint,6,opt,name=rev,proto3,oneof" json:"rev,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -763,6 +780,34 @@ func (x *MockComment) GetAt() *timestamppb.Timestamp {
 		return x.At
 	}
 	return nil
+}
+
+func (x *MockComment) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *MockComment) GetAgentId() string {
+	if x != nil {
+		return x.AgentId
+	}
+	return ""
+}
+
+func (x *MockComment) GetReplyTo() string {
+	if x != nil {
+		return x.ReplyTo
+	}
+	return ""
+}
+
+func (x *MockComment) GetRev() uint32 {
+	if x != nil && x.Rev != nil {
+		return *x.Rev
+	}
+	return 0
 }
 
 // MockChange is one change of a screen.
@@ -1328,7 +1373,9 @@ type ApproveScreenRequest struct {
 	// The project.
 	ProjectId string `protobuf:"bytes,1,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
 	// The screen.
-	ScreenId      string `protobuf:"bytes,2,opt,name=screen_id,json=screenId,proto3" json:"screen_id,omitempty"`
+	ScreenId string `protobuf:"bytes,2,opt,name=screen_id,json=screenId,proto3" json:"screen_id,omitempty"`
+	// The revision of the screen that the owner saw. A newer revision refuses the approval.
+	Rev           uint32 `protobuf:"varint,3,opt,name=rev,proto3" json:"rev,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1377,6 +1424,13 @@ func (x *ApproveScreenRequest) GetScreenId() string {
 	return ""
 }
 
+func (x *ApproveScreenRequest) GetRev() uint32 {
+	if x != nil {
+		return x.Rev
+	}
+	return 0
+}
+
 // ApproveScreenResponse is the empty receipt of an approval.
 type ApproveScreenResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -1418,7 +1472,9 @@ func (*ApproveScreenResponse) Descriptor() ([]byte, []int) {
 type ApproveDesignRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The project.
-	ProjectId     string `protobuf:"bytes,1,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
+	ProjectId string `protobuf:"bytes,1,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
+	// The revision of the mockups that the owner saw. A newer revision refuses the approval.
+	Revision      uint32 `protobuf:"varint,2,opt,name=revision,proto3" json:"revision,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1458,6 +1514,13 @@ func (x *ApproveDesignRequest) GetProjectId() string {
 		return x.ProjectId
 	}
 	return ""
+}
+
+func (x *ApproveDesignRequest) GetRevision() uint32 {
+	if x != nil {
+		return x.Revision
+	}
+	return 0
 }
 
 // ApproveDesignResponse is the empty receipt of an approval.
@@ -2306,7 +2369,8 @@ func (*CreateDesignFileResponse) Descriptor() ([]byte, []int) {
 	return file_lgtm_v1_mockups_proto_rawDescGZIP(), []int{30}
 }
 
-// OpenDesignEditorRequest names a project or a repository.
+// OpenDesignEditorRequest names a project, whose newest mockups name their design file, or a
+// repository, whose design file is recorded.
 type OpenDesignEditorRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The project. Empty when the repository is named.
@@ -2424,7 +2488,7 @@ const file_lgtm_v1_mockups_proto_rawDesc = "" +
 	"\bposition\x18\x04 \x01(\v2\x15.lgtm.v1.FeedPositionR\bpositionB\b\n" +
 	"\x06change\"?\n" +
 	"\x0fMockupStateList\x12,\n" +
-	"\x06states\x18\x01 \x03(\v2\x14.lgtm.v1.MockupStateR\x06states\"\x91\x03\n" +
+	"\x06states\x18\x01 \x03(\v2\x14.lgtm.v1.MockupStateR\x06states\"\xc3\x03\n" +
 	"\vMockupState\x12\x1a\n" +
 	"\brevision\x18\x01 \x01(\rR\brevision\x12\x16\n" +
 	"\x06commit\x18\x02 \x01(\tR\x06commit\x12@\n" +
@@ -2437,7 +2501,9 @@ const file_lgtm_v1_mockups_proto_rawDesc = "" +
 	"components\x12*\n" +
 	"\x06fields\x18\a \x03(\v2\x12.lgtm.v1.MockFieldR\x06fields\x12\x12\n" +
 	"\x04note\x18\b \x01(\tR\x04note\x12&\n" +
-	"\x04uses\x18\t \x03(\v2\x12.lgtm.v1.ScreenUseR\x04usesB\x0e\n" +
+	"\x04uses\x18\t \x03(\v2\x12.lgtm.v1.ScreenUseR\x04uses\x120\n" +
+	"\bcomments\x18\n" +
+	" \x03(\v2\x14.lgtm.v1.MockCommentR\bcommentsB\x0e\n" +
 	"\f_approved_at\"\xb1\x02\n" +
 	"\n" +
 	"MockScreen\x12\x0e\n" +
@@ -2450,10 +2516,15 @@ const file_lgtm_v1_mockups_proto_rawDesc = "" +
 	"updated_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\tupdatedAt\x12\x12\n" +
 	"\x04note\x18\a \x01(\tR\x04note\x12\x16\n" +
 	"\x06states\x18\b \x03(\tR\x06states\x120\n" +
-	"\bcomments\x18\t \x03(\v2\x14.lgtm.v1.MockCommentR\bcomments\"M\n" +
+	"\bcomments\x18\t \x03(\v2\x14.lgtm.v1.MockCommentR\bcomments\"\xb2\x01\n" +
 	"\vMockComment\x12\x12\n" +
 	"\x04text\x18\x01 \x01(\tR\x04text\x12*\n" +
-	"\x02at\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\x02at\"\xc6\x01\n" +
+	"\x02at\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\x02at\x12\x0e\n" +
+	"\x02id\x18\x03 \x01(\tR\x02id\x12\x19\n" +
+	"\bagent_id\x18\x04 \x01(\tR\aagentId\x12\x19\n" +
+	"\breply_to\x18\x05 \x01(\tR\areplyTo\x12\x15\n" +
+	"\x03rev\x18\x06 \x01(\rH\x00R\x03rev\x88\x01\x01B\x06\n" +
+	"\x04_rev\"\xc6\x01\n" +
 	"\n" +
 	"MockChange\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1b\n" +
@@ -2497,15 +2568,17 @@ const file_lgtm_v1_mockups_proto_rawDesc = "" +
 	"\x05frame\x18\x01 \x01(\v2\x11.lgtm.v1.MapFrameR\x05frame\")\n" +
 	"\x17ReleaseMockFrameRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"\x1a\n" +
-	"\x18ReleaseMockFrameResponse\"R\n" +
+	"\x18ReleaseMockFrameResponse\"d\n" +
 	"\x14ApproveScreenRequest\x12\x1d\n" +
 	"\n" +
 	"project_id\x18\x01 \x01(\tR\tprojectId\x12\x1b\n" +
-	"\tscreen_id\x18\x02 \x01(\tR\bscreenId\"\x17\n" +
-	"\x15ApproveScreenResponse\"5\n" +
+	"\tscreen_id\x18\x02 \x01(\tR\bscreenId\x12\x10\n" +
+	"\x03rev\x18\x03 \x01(\rR\x03rev\"\x17\n" +
+	"\x15ApproveScreenResponse\"Q\n" +
 	"\x14ApproveDesignRequest\x12\x1d\n" +
 	"\n" +
-	"project_id\x18\x01 \x01(\tR\tprojectId\"\x17\n" +
+	"project_id\x18\x01 \x01(\tR\tprojectId\x12\x1a\n" +
+	"\brevision\x18\x02 \x01(\rR\brevision\"\x17\n" +
 	"\x15ApproveDesignResponse\"|\n" +
 	"\x17SendMockFeedbackRequest\x12\x1d\n" +
 	"\n" +
@@ -2676,49 +2749,50 @@ var file_lgtm_v1_mockups_proto_depIdxs = []int32{
 	11, // 7: lgtm.v1.MockupState.components:type_name -> lgtm.v1.MockComponent
 	12, // 8: lgtm.v1.MockupState.fields:type_name -> lgtm.v1.MockField
 	13, // 9: lgtm.v1.MockupState.uses:type_name -> lgtm.v1.ScreenUse
-	0,  // 10: lgtm.v1.MockScreen.kind:type_name -> lgtm.v1.ScreenKind
-	1,  // 11: lgtm.v1.MockScreen.status:type_name -> lgtm.v1.MockStatus
-	38, // 12: lgtm.v1.MockScreen.updated_at:type_name -> google.protobuf.Timestamp
-	9,  // 13: lgtm.v1.MockScreen.comments:type_name -> lgtm.v1.MockComment
-	38, // 14: lgtm.v1.MockComment.at:type_name -> google.protobuf.Timestamp
-	38, // 15: lgtm.v1.MockChange.at:type_name -> google.protobuf.Timestamp
-	2,  // 16: lgtm.v1.MockField.match:type_name -> lgtm.v1.FieldMatch
-	39, // 17: lgtm.v1.OpenMockFrameResponse.frame:type_name -> lgtm.v1.MapFrame
-	28, // 18: lgtm.v1.WatchDesignFileResponse.all:type_name -> lgtm.v1.DesignFileList
-	29, // 19: lgtm.v1.WatchDesignFileResponse.saved:type_name -> lgtm.v1.DesignFile
-	37, // 20: lgtm.v1.WatchDesignFileResponse.position:type_name -> lgtm.v1.FeedPosition
-	29, // 21: lgtm.v1.DesignFileList.files:type_name -> lgtm.v1.DesignFile
-	38, // 22: lgtm.v1.DesignFile.modified_at:type_name -> google.protobuf.Timestamp
-	30, // 23: lgtm.v1.DesignFile.flows:type_name -> lgtm.v1.DesignFlow
-	31, // 24: lgtm.v1.DesignFile.components:type_name -> lgtm.v1.DesignComponent
-	32, // 25: lgtm.v1.DesignFile.values:type_name -> lgtm.v1.DesignValue
-	3,  // 26: lgtm.v1.DesignValue.group:type_name -> lgtm.v1.DesignGroup
-	39, // 27: lgtm.v1.OpenDesignEditorResponse.frame:type_name -> lgtm.v1.MapFrame
-	4,  // 28: lgtm.v1.MockupService.WatchMockups:input_type -> lgtm.v1.WatchMockupsRequest
-	14, // 29: lgtm.v1.MockupService.OpenMockFrame:input_type -> lgtm.v1.OpenMockFrameRequest
-	16, // 30: lgtm.v1.MockupService.ReleaseMockFrame:input_type -> lgtm.v1.ReleaseMockFrameRequest
-	18, // 31: lgtm.v1.MockupService.ApproveScreen:input_type -> lgtm.v1.ApproveScreenRequest
-	20, // 32: lgtm.v1.MockupService.ApproveDesign:input_type -> lgtm.v1.ApproveDesignRequest
-	22, // 33: lgtm.v1.MockupService.SendMockFeedback:input_type -> lgtm.v1.SendMockFeedbackRequest
-	24, // 34: lgtm.v1.MockupService.MarkMockChangesSeen:input_type -> lgtm.v1.MarkMockChangesSeenRequest
-	26, // 35: lgtm.v1.MockupService.WatchDesignFile:input_type -> lgtm.v1.WatchDesignFileRequest
-	33, // 36: lgtm.v1.MockupService.CreateDesignFile:input_type -> lgtm.v1.CreateDesignFileRequest
-	35, // 37: lgtm.v1.MockupService.OpenDesignEditor:input_type -> lgtm.v1.OpenDesignEditorRequest
-	5,  // 38: lgtm.v1.MockupService.WatchMockups:output_type -> lgtm.v1.WatchMockupsResponse
-	15, // 39: lgtm.v1.MockupService.OpenMockFrame:output_type -> lgtm.v1.OpenMockFrameResponse
-	17, // 40: lgtm.v1.MockupService.ReleaseMockFrame:output_type -> lgtm.v1.ReleaseMockFrameResponse
-	19, // 41: lgtm.v1.MockupService.ApproveScreen:output_type -> lgtm.v1.ApproveScreenResponse
-	21, // 42: lgtm.v1.MockupService.ApproveDesign:output_type -> lgtm.v1.ApproveDesignResponse
-	23, // 43: lgtm.v1.MockupService.SendMockFeedback:output_type -> lgtm.v1.SendMockFeedbackResponse
-	25, // 44: lgtm.v1.MockupService.MarkMockChangesSeen:output_type -> lgtm.v1.MarkMockChangesSeenResponse
-	27, // 45: lgtm.v1.MockupService.WatchDesignFile:output_type -> lgtm.v1.WatchDesignFileResponse
-	34, // 46: lgtm.v1.MockupService.CreateDesignFile:output_type -> lgtm.v1.CreateDesignFileResponse
-	36, // 47: lgtm.v1.MockupService.OpenDesignEditor:output_type -> lgtm.v1.OpenDesignEditorResponse
-	38, // [38:48] is the sub-list for method output_type
-	28, // [28:38] is the sub-list for method input_type
-	28, // [28:28] is the sub-list for extension type_name
-	28, // [28:28] is the sub-list for extension extendee
-	0,  // [0:28] is the sub-list for field type_name
+	9,  // 10: lgtm.v1.MockupState.comments:type_name -> lgtm.v1.MockComment
+	0,  // 11: lgtm.v1.MockScreen.kind:type_name -> lgtm.v1.ScreenKind
+	1,  // 12: lgtm.v1.MockScreen.status:type_name -> lgtm.v1.MockStatus
+	38, // 13: lgtm.v1.MockScreen.updated_at:type_name -> google.protobuf.Timestamp
+	9,  // 14: lgtm.v1.MockScreen.comments:type_name -> lgtm.v1.MockComment
+	38, // 15: lgtm.v1.MockComment.at:type_name -> google.protobuf.Timestamp
+	38, // 16: lgtm.v1.MockChange.at:type_name -> google.protobuf.Timestamp
+	2,  // 17: lgtm.v1.MockField.match:type_name -> lgtm.v1.FieldMatch
+	39, // 18: lgtm.v1.OpenMockFrameResponse.frame:type_name -> lgtm.v1.MapFrame
+	28, // 19: lgtm.v1.WatchDesignFileResponse.all:type_name -> lgtm.v1.DesignFileList
+	29, // 20: lgtm.v1.WatchDesignFileResponse.saved:type_name -> lgtm.v1.DesignFile
+	37, // 21: lgtm.v1.WatchDesignFileResponse.position:type_name -> lgtm.v1.FeedPosition
+	29, // 22: lgtm.v1.DesignFileList.files:type_name -> lgtm.v1.DesignFile
+	38, // 23: lgtm.v1.DesignFile.modified_at:type_name -> google.protobuf.Timestamp
+	30, // 24: lgtm.v1.DesignFile.flows:type_name -> lgtm.v1.DesignFlow
+	31, // 25: lgtm.v1.DesignFile.components:type_name -> lgtm.v1.DesignComponent
+	32, // 26: lgtm.v1.DesignFile.values:type_name -> lgtm.v1.DesignValue
+	3,  // 27: lgtm.v1.DesignValue.group:type_name -> lgtm.v1.DesignGroup
+	39, // 28: lgtm.v1.OpenDesignEditorResponse.frame:type_name -> lgtm.v1.MapFrame
+	4,  // 29: lgtm.v1.MockupService.WatchMockups:input_type -> lgtm.v1.WatchMockupsRequest
+	14, // 30: lgtm.v1.MockupService.OpenMockFrame:input_type -> lgtm.v1.OpenMockFrameRequest
+	16, // 31: lgtm.v1.MockupService.ReleaseMockFrame:input_type -> lgtm.v1.ReleaseMockFrameRequest
+	18, // 32: lgtm.v1.MockupService.ApproveScreen:input_type -> lgtm.v1.ApproveScreenRequest
+	20, // 33: lgtm.v1.MockupService.ApproveDesign:input_type -> lgtm.v1.ApproveDesignRequest
+	22, // 34: lgtm.v1.MockupService.SendMockFeedback:input_type -> lgtm.v1.SendMockFeedbackRequest
+	24, // 35: lgtm.v1.MockupService.MarkMockChangesSeen:input_type -> lgtm.v1.MarkMockChangesSeenRequest
+	26, // 36: lgtm.v1.MockupService.WatchDesignFile:input_type -> lgtm.v1.WatchDesignFileRequest
+	33, // 37: lgtm.v1.MockupService.CreateDesignFile:input_type -> lgtm.v1.CreateDesignFileRequest
+	35, // 38: lgtm.v1.MockupService.OpenDesignEditor:input_type -> lgtm.v1.OpenDesignEditorRequest
+	5,  // 39: lgtm.v1.MockupService.WatchMockups:output_type -> lgtm.v1.WatchMockupsResponse
+	15, // 40: lgtm.v1.MockupService.OpenMockFrame:output_type -> lgtm.v1.OpenMockFrameResponse
+	17, // 41: lgtm.v1.MockupService.ReleaseMockFrame:output_type -> lgtm.v1.ReleaseMockFrameResponse
+	19, // 42: lgtm.v1.MockupService.ApproveScreen:output_type -> lgtm.v1.ApproveScreenResponse
+	21, // 43: lgtm.v1.MockupService.ApproveDesign:output_type -> lgtm.v1.ApproveDesignResponse
+	23, // 44: lgtm.v1.MockupService.SendMockFeedback:output_type -> lgtm.v1.SendMockFeedbackResponse
+	25, // 45: lgtm.v1.MockupService.MarkMockChangesSeen:output_type -> lgtm.v1.MarkMockChangesSeenResponse
+	27, // 46: lgtm.v1.MockupService.WatchDesignFile:output_type -> lgtm.v1.WatchDesignFileResponse
+	34, // 47: lgtm.v1.MockupService.CreateDesignFile:output_type -> lgtm.v1.CreateDesignFileResponse
+	36, // 48: lgtm.v1.MockupService.OpenDesignEditor:output_type -> lgtm.v1.OpenDesignEditorResponse
+	39, // [39:49] is the sub-list for method output_type
+	29, // [29:39] is the sub-list for method input_type
+	29, // [29:29] is the sub-list for extension type_name
+	29, // [29:29] is the sub-list for extension extendee
+	0,  // [0:29] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_v1_mockups_proto_init() }
@@ -2734,6 +2808,7 @@ func file_lgtm_v1_mockups_proto_init() {
 		(*WatchMockupsResponse_RemovedId)(nil),
 	}
 	file_lgtm_v1_mockups_proto_msgTypes[3].OneofWrappers = []any{}
+	file_lgtm_v1_mockups_proto_msgTypes[5].OneofWrappers = []any{}
 	file_lgtm_v1_mockups_proto_msgTypes[10].OneofWrappers = []any{}
 	file_lgtm_v1_mockups_proto_msgTypes[18].OneofWrappers = []any{}
 	file_lgtm_v1_mockups_proto_msgTypes[23].OneofWrappers = []any{

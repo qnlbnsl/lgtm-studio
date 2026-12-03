@@ -87,7 +87,11 @@ type FileLabels struct {
 	// The revision of the labels, which grows with each change.
 	Revision uint64 `protobuf:"varint,2,opt,name=revision,proto3" json:"revision,omitempty"`
 	// The labelled paths, at most 2,000.
-	Paths         []*LabeledPath `protobuf:"bytes,3,rep,name=paths,proto3" json:"paths,omitempty"`
+	Paths []*LabeledPath `protobuf:"bytes,3,rep,name=paths,proto3" json:"paths,omitempty"`
+	// The absolute, clean path of the folder on the machine, at most 8,192 bytes. The machine knows
+	// no folder identifiers, so it writes info/exclude and finds the repository's worktrees through
+	// this path. Added on 2026-12-02 for item s2-rest-J-C.
+	CheckoutPath  string `protobuf:"bytes,4,opt,name=checkout_path,json=checkoutPath,proto3" json:"checkout_path,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -141,6 +145,13 @@ func (x *FileLabels) GetPaths() []*LabeledPath {
 		return x.Paths
 	}
 	return nil
+}
+
+func (x *FileLabels) GetCheckoutPath() string {
+	if x != nil {
+		return x.CheckoutPath
+	}
+	return ""
 }
 
 // LabeledPath is one labelled path.
@@ -202,12 +213,13 @@ var File_lgtm_link_v1_labels_proto protoreflect.FileDescriptor
 
 const file_lgtm_link_v1_labels_proto_rawDesc = "" +
 	"\n" +
-	"\x19lgtm/link/v1/labels.proto\x12\flgtm.link.v1\"v\n" +
+	"\x19lgtm/link/v1/labels.proto\x12\flgtm.link.v1\"\x9b\x01\n" +
 	"\n" +
 	"FileLabels\x12\x1b\n" +
 	"\tfolder_id\x18\x01 \x01(\tR\bfolderId\x12\x1a\n" +
 	"\brevision\x18\x02 \x01(\x04R\brevision\x12/\n" +
-	"\x05paths\x18\x03 \x03(\v2\x19.lgtm.link.v1.LabeledPathR\x05paths\"P\n" +
+	"\x05paths\x18\x03 \x03(\v2\x19.lgtm.link.v1.LabeledPathR\x05paths\x12#\n" +
+	"\rcheckout_path\x18\x04 \x01(\tR\fcheckoutPath\"P\n" +
 	"\vLabeledPath\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12-\n" +
 	"\x05label\x18\x02 \x01(\x0e2\x17.lgtm.link.v1.FileLabelR\x05label*X\n" +

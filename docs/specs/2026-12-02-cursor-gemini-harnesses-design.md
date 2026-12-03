@@ -208,6 +208,10 @@ The owner decided on 2026-12-02 that the owner can override a running turn, for 
 55. When the cancelled turn has ended, the server sends the message as a `Prompt` that begins a new turn, before any other waiting message. Permission requests and questions of the cancelled turn close as they do for `CancelReply`.
 56. When the cancellation fails or the harness ignores it, the rules of `CancelReply` apply as they are, and the message waits as an ordinary message does. This holds for Claude Code, Codex, Gemini and Cursor, because it uses only `CancelTurn` and `Prompt`.
 
+The server sends ordinary follow-ups as `Steer` with `steer_only` set. The runner can deliver one into its named turn while that turn still accepts steering. If the runner needs a new turn, it completes the steering command and leaves the message waiting on the server.
+
+After applying `TurnEnded`, the server selects the oldest "Send now" message, followed by ordinary messages in item order, one `Prompt` per turn. Each selected prompt carries the thread revision at selection as `dispatch_order`. The runner uses that revision to admit prompts in dispatch order even when the next prompt names an older thread item. The runner reports delivery before any output of the selected prompt. Output and cancellation address the turn by its item number.
+
 ## Contract changes
 
 Link revision 4 and the public interface are amended in place.

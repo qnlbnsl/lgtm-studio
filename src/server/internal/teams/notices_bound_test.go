@@ -43,7 +43,7 @@ func TestNoticeOfManyFinishedTasksFitsAMessage(t *testing.T) {
 	exec("The stand-in tables could not be made", `
 CREATE TABLE repository_folders (id text PRIMARY KEY, machine_id text NOT NULL, resolved_path text NOT NULL);
 CREATE TABLE projects (id text PRIMARY KEY, repository_id text NOT NULL, machine_id text NOT NULL, lead_agent_id text NOT NULL,
-    folder_id text NOT NULL);
+    folder_id text NOT NULL, deleted boolean NOT NULL DEFAULT false);
 CREATE TABLE agents (id text PRIMARY KEY, project_id text NOT NULL, machine_id text NOT NULL, name text NOT NULL,
     role text NOT NULL, started_by_agent_id text, harness text NOT NULL, model_id text, effort_id text, state text NOT NULL,
     start_id text, active_turn bigint, failure_reason text, branch text, worktree_path text, last_answer_turn bigint);

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/runner"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	bolt "go.etcd.io/bbolt"
 	"google.golang.org/protobuf/proto"
@@ -353,9 +354,10 @@ const (
 	toolOutputLimit     = 1 << 20
 )
 
-// describedHarness names the harnesses whose adapter the runner can describe and start.
+// describedHarness names the harnesses whose adapter the runner can describe and start: those with
+// a profile in the runner (stage 2, part 7, rule 2).
 func describedHarness(name string) bool {
-	return name == "claude" || name == "codex"
+	return runner.KnownHarness(name)
 }
 
 // validAgentReport checks the shape of the reports that Sprint 5 and revision 4 add.
@@ -427,8 +429,16 @@ func validAgentReport(event *linkv1.Event) bool {
 		return report != nil && validContextObserved(report.ContextObserved)
 	case *linkv1.Event_SignInOutput:
 		return report != nil && validSignInOutput(report.SignInOutput)
+	case *linkv1.Event_HarnessInstallOutput:
+		return report != nil && validHarnessInstallOutput(report.HarnessInstallOutput)
 	case *linkv1.Event_SignInFinished:
 		return report != nil && validSignInFinished(report.SignInFinished)
+	case *linkv1.Event_SignInCode:
+		return report != nil && validSignInCode(report.SignInCode)
+	case *linkv1.Event_PreviewObserved:
+		return report != nil && validPreviewObserved(report.PreviewObserved)
+	case *linkv1.Event_ActionRunStarted, *linkv1.Event_ActionStepChanged, *linkv1.Event_ActionRunEnded:
+		return validActionReport(event)
 	case *linkv1.Event_MessageDelivered:
 		if report == nil {
 			return false
@@ -472,6 +482,7 @@ func validStartFailureReason(reason linkv1.AgentReportReason) bool {
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_WORKTREE_REFUSED,
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_MACHINE_RESTARTED,
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_ACCOUNT_CHANGED,
+		linkv1.AgentReportReason_AGENT_REPORT_REASON_ISOLATION_UNAVAILABLE,
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_OTHER:
 		return true
 	}

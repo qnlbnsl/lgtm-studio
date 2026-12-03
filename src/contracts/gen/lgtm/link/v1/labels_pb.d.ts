@@ -42,6 +42,15 @@ export declare type FileLabels = Message<"lgtm.link.v1.FileLabels"> & {
    * @generated from field: repeated lgtm.link.v1.LabeledPath paths = 3;
    */
   paths: LabeledPath[];
+
+  /**
+   * The absolute, clean path of the folder on the machine, at most 8,192 bytes. The machine knows
+   * no folder identifiers, so it writes info/exclude and finds the repository's worktrees through
+   * this path. Added on 2026-12-02 for item s2-rest-J-C.
+   *
+   * @generated from field: string checkout_path = 4;
+   */
+  checkoutPath: string;
 };
 
 /**

@@ -98,7 +98,7 @@ SELECT p.id, p.project_id, p.channel_id, p.sequence, p.author_agent_id, p.kind, 
     p.needs_reply, p.status, p.reply_to_post_id, p.task_id, p.sent_at, p.answered_at`
 
 const postSelect = postColumns + `
-FROM posts p`
+FROM posts p JOIN projects project ON project.id = p.project_id AND NOT project.deleted`
 
 func scanPostRow(row pgx.Row, extra ...any) (postRow, error) {
 	var p postRow

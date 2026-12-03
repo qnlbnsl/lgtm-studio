@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 	"sync"
 	"time"
 	"unicode/utf8"
@@ -15,6 +16,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/enroll"
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/folders"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/testsource"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/transport"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -27,7 +29,9 @@ const linkTokenHeader = "Lgtm-Link-Token"
 
 // Limits of the calls beside the stream, from revision 4.
 const (
-	instructionsLimit = 32768
+	// instructionsLimit holds the role instructions and the guardrail text of every level (stage
+	// 2, part 10, rule 17).
+	instructionsLimit = 53248
 	// toolCallBudget is how long a tool call tries to reach the server. A call is held while the
 	// server is away, so that a restart or an update of the server does not fail it.
 	toolCallBudget = 10 * time.Minute
@@ -283,6 +287,74 @@ func (c *Calls) ReadAttachment(ctx context.Context, agentID, startID, attachment
 	return result, nil
 }
 
+// Bounds of the replies of GetStartFiles and GetStartSecrets (stage 2, part 10, rules 15b and 23).
+const (
+	startFilesPageLimit = 256 << 10
+	startSecretsLimit   = 64
+)
+
+// GetStartFiles returns one page of the agent files of a start (stage 2, part 10, rule 23). A page
+// holds whole files of at most 256 KiB together, so the reply goes through the client of
+// ReadAttachment, whose read limit takes it. It tries until ctx ends; the runner bounds it by the
+// start's 120 seconds. Checking the files and their hash is the runner's work.
+func (c *Calls) GetStartFiles(ctx context.Context, request *linkv1.GetStartFilesRequest) (*linkv1.GetStartFilesResponse, error) {
+	if c == nil || !validLinkCommandID(request.GetAgentId()) || !validLinkCommandID(request.GetStartId()) {
+		return nil, fmt.Errorf("%w: the agent or the start is not a canonical identifier", ErrCallRefused)
+	}
+	message := &linkv1.GetStartFilesRequest{AgentId: request.GetAgentId(), StartId: request.GetStartId(), Page: request.GetPage()}
+	if err := c.screen(message); err != nil {
+		return nil, err
+	}
+	var result *linkv1.GetStartFilesResponse
+	err := c.withToken(ctx, func(ctx context.Context, _ linkv1connect.LinkServiceClient, token string) error {
+		c.mu.Lock()
+		client := c.attachments
+		c.mu.Unlock()
+		if client == nil {
+			return connect.NewError(connect.CodeUnavailable, errors.New("no client of large replies"))
+		}
+		call := connect.NewRequest(message)
+		call.Header().Set(linkTokenHeader, token)
+		response, err := client.GetStartFiles(ctx, call)
+		if err != nil {
+			return err
+		}
+		result = response.Msg
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	size := 0
+	for _, file := range result.GetFiles() {
+		size += len(file.GetContent())
+	}
+	if size > startFilesPageLimit || result.GetPages() == 0 {
+		return nil, fmt.Errorf("%w: the page breaks its limit", ErrCallRefused)
+	}
+	return result, nil
+}
+
+// GetStartSecrets returns the values of the secrets of the current start (stage 2, part 10, rule
+// 15e). The reply holds secrets: it is never stored or logged, and the caller has the output filter
+// learn every value before it uses one. Checking the names and the values is the runner's work.
+func (c *Calls) GetStartSecrets(ctx context.Context, request *linkv1.GetStartSecretsRequest) (*linkv1.GetStartSecretsResponse, error) {
+	if !validLinkCommandID(request.GetAgentId()) || !validLinkCommandID(request.GetStartId()) {
+		return nil, fmt.Errorf("%w: the agent or the start is not a canonical identifier", ErrCallRefused)
+	}
+	message := &linkv1.GetStartSecretsRequest{AgentId: request.GetAgentId(), StartId: request.GetStartId()}
+	response, err := call(ctx, c, message, func(ctx context.Context, client linkv1connect.LinkServiceClient, request *connect.Request[linkv1.GetStartSecretsRequest]) (*connect.Response[linkv1.GetStartSecretsResponse], error) {
+		return client.GetStartSecrets(ctx, request)
+	})
+	if err != nil {
+		return nil, err
+	}
+	if len(response.GetSecrets()) > startSecretsLimit {
+		return nil, fmt.Errorf("%w: the reply holds more than 64 secrets", ErrCallRefused)
+	}
+	return response, nil
+}
+
 // GetSignIn fetches the secret of a sign-in for a start or a description of this machine (stage 2,
 // part 6, rule 15). It tries until ctx ends; the runner bounds it by the start's 120 seconds. The
 // reply holds a secret: it is never stored or logged, and the caller registers it with the
@@ -300,6 +372,33 @@ func (c *Calls) GetSignIn(ctx context.Context, signInID string) (*linkv1.GetSign
 	if response.GetMaterial() == nil {
 		return nil, fmt.Errorf("%w: the reply holds no sign-in", ErrCallRefused)
 	}
+	return response, nil
+}
+
+// GetPushToken fetches credentials for one push using the current stream's token. The caller
+// keeps the reply in memory and uses it before the stated expiry.
+func (c *Calls) GetPushToken(ctx context.Context, folderID string) (*linkv1.GetPushTokenResponse, error) {
+	if !validCommandID(folderID) {
+		return nil, fmt.Errorf("%w: the folder is not a canonical identifier", ErrCallRefused)
+	}
+	response, err := call(ctx, c, &linkv1.GetPushTokenRequest{FolderId: folderID}, func(ctx context.Context, client linkv1connect.LinkServiceClient, request *connect.Request[linkv1.GetPushTokenRequest]) (*connect.Response[linkv1.GetPushTokenResponse], error) {
+		return client.GetPushToken(ctx, request)
+	})
+	if err != nil {
+		return nil, err
+	}
+	token, expiry := response.GetToken(), response.GetExpiresAt()
+	now := time.Now()
+	if token == "" || len(token) > 1024 ||
+		strings.ContainsFunc(token, func(r rune) bool { return r < '!' || r > '~' }) ||
+		!expiry.IsValid() || !expiry.AsTime().After(now) || expiry.AsTime().After(now.Add(time.Hour)) ||
+		!folders.ValidIdentity(response.GetIdentity()) {
+		return nil, fmt.Errorf("%w: the push credentials break a value rule", ErrCallRefused)
+	}
+	c.mu.Lock()
+	filter := c.filter
+	c.mu.Unlock()
+	filter.AddSecrets(token)
 	return response, nil
 }
 

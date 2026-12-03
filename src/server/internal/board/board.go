@@ -85,10 +85,11 @@ type LeadMessageFunc func(ctx context.Context, tx *store.Tx, machineID, leadID, 
 
 // Board is the Board part.
 type Board struct {
-	db        *store.Store
-	registry  *machines.Registry
-	workflows *workflow.Service
-	tellLead  LeadMessageFunc
+	db             *store.Store
+	registry       *machines.Registry
+	workflows      *workflow.Service
+	tellLead       LeadMessageFunc
+	mergeFixSprint func(context.Context, *store.Tx, string, string) (string, error)
 }
 
 // New returns the Board part over the store, the machines' registry and the Workflow part.
@@ -99,6 +100,12 @@ func New(db *store.Store, registry *machines.Registry, workflows *workflow.Servi
 // SetLeadMessages installs the function that tells a lead what the owner changed. Call it once,
 // before the server serves. Without it, the lead is not told.
 func (b *Board) SetLeadMessages(tell LeadMessageFunc) { b.tellLead = tell }
+
+// SetFixSprintMerge installs the automatic integration of an invisible fix sprint. The function
+// returns a gate refusal sentence when the run or the checkout prevents an integration.
+func (b *Board) SetFixSprintMerge(merge func(context.Context, *store.Tx, string, string) (string, error)) {
+	b.mergeFixSprint = merge
+}
 
 // Refusal is a rule that an agent's call broke. The Teams part returns it as the refusal of the
 // tool call, with its kind and its one sentence.

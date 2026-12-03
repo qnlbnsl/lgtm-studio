@@ -53,6 +53,8 @@ You have the tools of a worker, from the MCP server `lgtm`.
 - **Plan.** Each claim about today's code holds at the named commit. Write a detail that only code can answer as a check to run after the build.
 - **Tests.** Each test names the behaviour it guards, follows the end result, and fails on its assertion, not on a crash or a missing import.
 - **Code.** Every question for the files your task lists is answered. A question you cannot answer inside them is marked unverified, with the file you would need.
+- **Real time limits.** Report a test that waits for a real time limit of the product. The test should shorten the limit through its settings.
+- **Parallel tests.** Report a test that cannot run beside other tests. The test run calls out an item that passes only when rerun alone.
 - **Strength.** The listed tests go red when the code is broken as your task says.
 
 ## Findings

@@ -95,6 +95,11 @@ func TestSprintFiveLinkActionShape(t *testing.T) {
 			})
 		})
 	}
+	t.Run("DescribeHarnessInstall", func(t *testing.T) {
+		requireSprintFiveActionShape(t, "describe_harness", &linkv1.Command{
+			Action: &linkv1.Command_DescribeHarness{DescribeHarness: &linkv1.DescribeHarness{Harness: "codex", Install: true}},
+		})
+	})
 	t.Run("MissingArm", func(t *testing.T) {
 		missing := []*linkv1.Command{
 			nil, {},

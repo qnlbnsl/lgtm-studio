@@ -1,0 +1,21 @@
+name: Matrix
+on: workflow_dispatch
+jobs:
+  unit:
+    name: Unit
+    runs-on: self-hosted
+    strategy:
+      matrix:
+        part: [one, two]
+    steps:
+      - name: Run a part
+        run: echo "part ${{ matrix.part }}"
+  database:
+    name: Database
+    runs-on: self-hosted
+    services:
+      db:
+        image: postgres
+    steps:
+      - name: Use the database
+        run: echo never

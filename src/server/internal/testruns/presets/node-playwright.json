@@ -1,0 +1,7 @@
+{
+  "key": "browser",
+  "kind": "playwright",
+  "needs": {"tools": ["node", "npm"]},
+  "prepare": ["npm install", "PATH=\"$PWD/node_modules/.bin:$PATH\" playwright install chromium"],
+  "network": "loopback"
+}

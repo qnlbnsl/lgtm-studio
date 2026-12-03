@@ -22,6 +22,9 @@ const platformKind = KindSeatbelt
 // seatbeltProgram is the sandbox program that the probe and Choose take. Tests replace it.
 var seatbeltProgram = SandboxExec
 
+// mDNSResponderSocket is the socket through which macOS resolves names.
+const mDNSResponderSocket = "/private/var/run/mDNSResponder"
+
 // devices are the devices that the sandbox may write, as /dev on Linux holds only these.
 var devices = []string{"/dev/null", "/dev/zero", "/dev/random", "/dev/urandom", "/dev/tty", "/dev/ptmx", "/dev/dtracehelper"}
 
@@ -146,6 +149,8 @@ func seatbeltProfile(plan *Plan) (string, error) {
 				// Rule 42: the copy in the agent home is readable through the agent home, and
 				// no write reaches it.
 				w.rule("deny", "file-write*", "literal", filepath.Join(agentHome, ".gitconfig"))
+			case row.Source == HiddenEntry(state):
+				// A personal file is denied by its path below (sprint J of part 9).
 			default:
 				// The agent home and the start's temporary folder show at their own paths
 				// (rules 42 and 43); every other row shows at its host path.
@@ -189,6 +194,27 @@ func seatbeltProfile(plan *Plan) (string, error) {
 				}
 			}
 		}
+	}
+	// Sprint J of part 9: each path that the owner labelled "Personal" is denied last, so that no
+	// row of the agent's folder shows it again.
+	for _, path := range plan.Hidden {
+		w.rule("deny", "file-read*", "subpath", path)
+		w.rule("deny", "file-write*", "subpath", path)
+	}
+	// Rule 58: no outbound connection reaches the loopback addresses, or a local socket outside the
+	// paths of the paths table. The socket of mDNSResponder stays reachable, because every name
+	// lookup of macOS goes through it. Other outbound connections stay allowed.
+	w.line(`(deny network-outbound (remote ip "localhost:*"))`)
+	w.line(`(deny network-outbound (remote unix-socket (subpath "/")))`)
+	for _, path := range append(shown, mDNSResponderSocket) {
+		literal, err := sbplString(resolvePath(path))
+		if err != nil {
+			if w.err == nil {
+				w.err = err
+			}
+			continue
+		}
+		w.line("(allow network-outbound (remote unix-socket (subpath " + literal + ")))")
 	}
 	// Rule 45: a signal reaches only a process of the same sandbox.
 	w.line("(deny signal)")

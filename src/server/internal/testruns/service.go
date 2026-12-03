@@ -177,6 +177,20 @@ func (p *Part) stopRun(ctx context.Context, tx *store.Tx, runID string) error {
 UPDATE test_jobs SET stop_requested = true WHERE run_id = $1 AND state = 'sent'`, runID); err != nil {
 		return err
 	}
+	if _, err := tx.Exec(ctx, `
+UPDATE test_jobs SET state = 'stopped', ended_at = clock_timestamp() WHERE run_id = $1 AND state = 'queued'`, runID); err != nil {
+		return err
+	}
+	var packingRepository string
+	err = tx.QueryRow(ctx, `
+UPDATE test_runs SET state = 'stopped', finished_at = clock_timestamp(), started_at = created_at, packing_machine_id = NULL
+WHERE id = $1 AND packing_machine_id IS NOT NULL RETURNING repository_id`, runID).Scan(&packingRepository)
+	if err == nil {
+		return recordRun(tx, packingRepository, runID)
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return err
+	}
 	type openLeg struct {
 		SuiteKey, OS string
 		Held         bool
@@ -207,8 +221,8 @@ FROM test_legs l WHERE l.run_id = $1 AND l.state IN ('waiting', 'listing', 'runn
 	return recordRun(tx, repositoryID, runID)
 }
 
-// GetTestSettings reads the approved definition, the open proposals and the budgets of a
-// repository. A suite of the approved definition without a budget of its own shows the default.
+// GetTestSettings reads the effective definition, the open proposals and the budgets of a
+// repository. A suite without a budget of its own shows the default.
 func (p *Part) GetTestSettings(ctx context.Context, req *connect.Request[lgtmv1.GetTestSettingsRequest]) (*connect.Response[lgtmv1.GetTestSettingsResponse], error) {
 	repositoryID := req.Msg.GetRepositoryId()
 	if !lowerUUID.MatchString(repositoryID) {
@@ -219,16 +233,24 @@ func (p *Part) GetTestSettings(ctx context.Context, req *connect.Request[lgtmv1.
 		if err := checkRepository(ctx, tx, repositoryID); err != nil {
 			return err
 		}
-		approved, found, err := readApproved(ctx, tx, repositoryID)
+		effective, found, err := readApproved(ctx, tx, repositoryID)
 		if err != nil {
 			return err
 		}
+		source := lgtmv1.TestDefinitionSource_TEST_DEFINITION_SOURCE_FILE
+		if !found {
+			effective, found, err = readRecordedPreset(ctx, tx, repositoryID)
+			if err != nil {
+				return err
+			}
+			source = lgtmv1.TestDefinitionSource_TEST_DEFINITION_SOURCE_PRESET
+		}
 		var keys []string
 		if found {
-			response.Definition = &approved.Text
-			response.Source = lgtmv1.TestDefinitionSource_TEST_DEFINITION_SOURCE_FILE
-			response.DefinitionSha256 = hexText(approved.SHA256)
-			if definition, err := ParseDefinition(approved.Text); err == nil {
+			response.Definition = &effective.Text
+			response.Source = source
+			response.DefinitionSha256 = hexText(effective.SHA256)
+			if definition, err := ParseDefinition(effective.Text); err == nil {
 				for _, suite := range definition.Suites {
 					keys = append(keys, suite.Key)
 				}

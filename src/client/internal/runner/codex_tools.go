@@ -33,10 +33,12 @@ const codexCallLimit = 64
 // lgtmTools are the tools of the server lgtm, of every set: the five tools of a lead's workers,
 // the twelve tools of the board, the two tools of sprint B, the two tools of the review rounds of
 // sprint C, the ten tools of the agent of a repository, the two tools of test runs of stage 2,
-// part 11, and ask_owner of stage 2, part 9. A start's tool
-// server lists only the tools of its set, and the server refuses a tool of another set, so the
-// approval does not depend on the set.
+// part 11, and ask_owner, request_personal_file, record_mocks, reply_on_mockup, record_design and
+// run_action of stage 2, part 9. A start's tool server lists only the tools of its set, and the
+// server refuses a tool of another set, so the approval does not depend on the set.
 var lgtmTools = map[string]bool{
+	proposeModelsTool: true,
+
 	"start_worker": true, "message_worker": true, "read_worker": true, "stop_worker": true, "list_workers": true,
 	"plan_sprint": true, "update_sprint": true, "move_sprint": true, "add_tasks": true, "update_task": true,
 	"assign_task": true, "list_tasks": true, "read_task": true, "claim_task": true, "finish_task": true,
@@ -44,7 +46,8 @@ var lgtmTools = map[string]bool{
 	"start_review_round": true, "close_review_round": true,
 	"start_project": true, "list_projects": true, "read_project": true, "message_project": true, "stop_project": true,
 	"merge_project": true, "archive_project": true, "list_plan": true, "set_plan_goal": true, "remove_plan_goal": true,
-	"run_tests": true, "read_test_run": true, "ask_owner": true,
+	"run_tests": true, "read_test_run": true, "ask_owner": true, "request_personal_file": true,
+	"record_mocks": true, "reply_on_mockup": true, "record_design": true, "run_action": true,
 }
 
 // codexCalls are the calls of the server lgtm that run in a turn, by call identifier, with their

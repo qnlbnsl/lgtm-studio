@@ -3,6 +3,7 @@ package machinecalls
 import (
 	"context"
 	"errors"
+	"io"
 	"sync"
 	"time"
 
@@ -49,11 +50,13 @@ type Hub struct {
 
 	mu    sync.Mutex
 	conns map[string]*conn
+	// waiters close when the machine's next service stream is ready. Stage 2, part 9, sprint C.
+	waiters map[string][]chan struct{}
 }
 
 // NewHub creates the hub of one server.
 func NewHub(limits Limits) *Hub {
-	return &Hub{limits: limits.withDefaults(), conns: make(map[string]*conn)}
+	return &Hub{limits: limits.withDefaults(), conns: make(map[string]*conn), waiters: make(map[string][]chan struct{})}
 }
 
 // conn is one service stream of a machine.
@@ -61,6 +64,8 @@ type conn struct {
 	ctx    context.Context
 	cancel context.CancelCauseFunc
 	stream Stream
+	// ready closes after ServeReady went out. No call is sent on the stream before it.
+	ready chan struct{}
 
 	sendMu sync.Mutex
 
@@ -86,7 +91,48 @@ func (h *Hub) Online(machineID string) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	c := h.conns[machineID]
-	return c != nil && c.ctx.Err() == nil
+	return c != nil && c.ctx.Err() == nil && c.isReady()
+}
+
+func (c *conn) isReady() bool {
+	select {
+	case <-c.ready:
+		return true
+	default:
+		return false
+	}
+}
+
+// WaitOnline waits until the machine has a service stream that is ready for calls. It returns at
+// once when the machine has one. Stage 2, part 9, sprint C: a terminal attaches again on each new
+// service stream.
+func (h *Hub) WaitOnline(ctx context.Context, machineID string) error {
+	h.mu.Lock()
+	if c := h.conns[machineID]; c != nil && c.ctx.Err() == nil && c.isReady() {
+		h.mu.Unlock()
+		return nil
+	}
+	wake := make(chan struct{})
+	h.waiters[machineID] = append(h.waiters[machineID], wake)
+	h.mu.Unlock()
+	select {
+	case <-wake:
+		return nil
+	case <-ctx.Done():
+		h.mu.Lock()
+		list := h.waiters[machineID]
+		for i, w := range list {
+			if w == wake {
+				h.waiters[machineID] = append(list[:i:i], list[i+1:]...)
+				break
+			}
+		}
+		if len(h.waiters[machineID]) == 0 {
+			delete(h.waiters, machineID)
+		}
+		h.mu.Unlock()
+		return context.Cause(ctx)
+	}
 }
 
 // Serve runs one service stream of a machine until it ends. The first frame must be ServeOpen. A
@@ -117,7 +163,7 @@ func (h *Hub) Serve(ctx context.Context, machineID string, stream Stream) error 
 	}
 	life, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
-	c := &conn{ctx: life, cancel: cancel, stream: stream, calls: make(map[string]*openCall)}
+	c := &conn{ctx: life, cancel: cancel, stream: stream, calls: make(map[string]*openCall), ready: make(chan struct{})}
 
 	h.mu.Lock()
 	older := h.conns[machineID]
@@ -137,9 +183,23 @@ func (h *Hub) Serve(ctx context.Context, machineID string, stream Stream) error 
 	if err := c.send(&linkv1.ServeResponse{Down: &linkv1.ServeResponse_Ready{Ready: &linkv1.ServeReady{}}}); err != nil {
 		return err
 	}
+	// Calls wait for ServeReady, so that the machine reads it first. The waiters for a new stream
+	// of the machine go now.
+	h.mu.Lock()
+	close(c.ready)
+	wake := h.waiters[machineID]
+	delete(h.waiters, machineID)
+	h.mu.Unlock()
+	for _, w := range wake {
+		close(w)
+	}
 	// The receive loop ends when the stream fails, which the transport causes once Serve returns.
 	go c.receive()
 	<-life.Done()
+	// A send that began before the end may still write; the transport closes the stream once Serve
+	// returns, so Serve waits for it. Later sends see the ended context and do not write.
+	c.sendMu.Lock()
+	c.sendMu.Unlock()
 	cause := context.Cause(life)
 	switch {
 	case errors.Is(cause, errReplaced):
@@ -206,7 +266,7 @@ func (h *Hub) current(machineID string) *conn {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	c := h.conns[machineID]
-	if c == nil || c.ctx.Err() != nil {
+	if c == nil || c.ctx.Err() != nil || !c.isReady() {
 		return nil
 	}
 	return c
@@ -371,10 +431,13 @@ func (w waiter) upload(data []byte) (*linkv1.CallReply, error) {
 }
 
 // download gathers the bytes after the reply until the call's end, and credits them in batches.
+// A piece's offset is the offset of its first byte in what the call reads, so a read from an offset
+// starts there; each later piece follows the one before it.
 func (w waiter) download(result Result, limit int) (Result, error) {
 	timer := time.NewTimer(w.h.limits.Idle)
 	defer timer.Stop()
 	uncredited := 0
+	var base uint64
 	for {
 		frame, err := w.next(timer)
 		if err != nil {
@@ -384,7 +447,10 @@ func (w waiter) download(result Result, limit int) (Result, error) {
 		switch up := frame.GetUp().(type) {
 		case *linkv1.ServeRequest_Bytes:
 			data := up.Bytes.GetData()
-			if len(data) < 1 || len(data) > ChunkBytes || up.Bytes.GetOffset() != uint64(len(result.Data)) ||
+			if len(result.Data) == 0 {
+				base = up.Bytes.GetOffset()
+			}
+			if len(data) < 1 || len(data) > ChunkBytes || up.Bytes.GetOffset()-base != uint64(len(result.Data)) ||
 				len(result.Data)+len(data) > limit {
 				return Result{}, broken()
 			}
@@ -408,4 +474,327 @@ func (w waiter) download(result Result, limit int) (Result, error) {
 			return Result{}, broken()
 		}
 	}
+}
+
+// Long is a call that stays open after its reply, such as the open call of a terminal: the machine
+// sends bytes after the reply until its CallEnd, the server sends bytes to the machine, each side
+// keeps to the other's credit, and no time limit applies between messages. It ends with the
+// machine's CallEnd, with the loss of its service stream, or with Close. A newer service stream
+// takes a long call over only through a new call that its caller makes on it, such as
+// AttachTerminal. Stage 2, part 9, sprint C.
+type Long struct {
+	h    *Hub
+	c    *conn
+	id   string
+	call *openCall
+
+	// pieces holds the machine's bytes and its end, in order.
+	pieces chan Piece
+	// finished closes when the call ended; err holds why, nil after a CallEnd.
+	finished chan struct{}
+	err      error
+	closed   chan struct{}
+	stop     sync.Once
+
+	mu sync.Mutex
+	// credit is how many more chunks the server may send to the machine.
+	credit   int
+	credited chan struct{}
+	// uncredited counts the machine's chunks that the server took and did not credit yet.
+	uncredited int
+
+	writeMu sync.Mutex
+	// written is the offset of the server's next byte on the call.
+	written uint64
+}
+
+// Piece is one message of the machine on a long call: bytes, or the end.
+type Piece struct {
+	// Offset and Data are a piece of the machine's bytes.
+	Offset uint64
+	Data   []byte
+	// End is true for the machine's CallEnd. ExitCode and EndError are its fields.
+	End      bool
+	ExitCode *int32
+	EndError *linkv1.CallError
+}
+
+// Open sends a call that stays open after its reply. A reply with the error arm ends the call and
+// is returned with a nil Long, so that the caller maps its kind. The machine's bytes before the
+// reply break the rules of the stream.
+func (h *Hub) Open(ctx context.Context, machineID string, call *linkv1.MachineCall) (*Long, *linkv1.CallReply, error) {
+	c := h.current(machineID)
+	if c == nil {
+		return nil, nil, NotConnected()
+	}
+	if call.GetCallId() == "" {
+		id, err := store.NewID()
+		if err != nil {
+			return nil, nil, err
+		}
+		call.CallId = id
+	}
+	id := call.GetCallId()
+	open := &openCall{inbox: make(chan *linkv1.ServeRequest, inboxFrames), broken: make(chan struct{})}
+	c.mu.Lock()
+	switch {
+	case c.calls[id] != nil:
+		c.mu.Unlock()
+		return nil, nil, connect.NewError(connect.CodeAborted, errors.New(sentenceInProgress))
+	case len(c.calls) >= h.limits.MaxOpen:
+		c.mu.Unlock()
+		return nil, nil, busy()
+	}
+	c.calls[id] = open
+	c.mu.Unlock()
+	l := &Long{
+		h: h, c: c, id: id, call: open, pieces: make(chan Piece, creditWindow+1),
+		finished: make(chan struct{}), closed: make(chan struct{}), credit: creditWindow, credited: make(chan struct{}, 1),
+	}
+	reply, err := l.awaitReply(ctx, call)
+	if err != nil || reply.GetError() != nil {
+		l.forget()
+		if err != nil && ctx.Err() != nil && c.ctx.Err() == nil {
+			_ = c.send(&linkv1.ServeResponse{Down: &linkv1.ServeResponse_End{End: &linkv1.CallEnd{CallId: id,
+				Error: &linkv1.CallError{Kind: linkv1.CallErrorKind_CALL_ERROR_KIND_OTHER, Detail: "The page left the call."}}}})
+		}
+		return nil, reply, err
+	}
+	go l.route()
+	return l, reply, nil
+}
+
+// awaitReply sends the call and waits for its reply within the reply limit.
+func (l *Long) awaitReply(ctx context.Context, call *linkv1.MachineCall) (*linkv1.CallReply, error) {
+	if err := l.c.send(&linkv1.ServeResponse{Down: &linkv1.ServeResponse_Call{Call: call}}); err != nil {
+		return nil, err
+	}
+	w := waiter{h: l.h, c: l.c, ctx: ctx, call: l.call, id: l.id}
+	timer := time.NewTimer(l.h.limits.Reply)
+	defer timer.Stop()
+	for {
+		frame, err := w.next(timer)
+		if err != nil {
+			return nil, err
+		}
+		switch up := frame.GetUp().(type) {
+		case *linkv1.ServeRequest_Reply:
+			if up.Reply.GetResult() == nil {
+				return nil, broken()
+			}
+			return up.Reply, nil
+		case *linkv1.ServeRequest_End:
+			if up.End.GetError() == nil {
+				return nil, broken()
+			}
+			return &linkv1.CallReply{CallId: l.id, Result: &linkv1.CallReply_Error{Error: up.End.GetError()}}, nil
+		case *linkv1.ServeRequest_Credit:
+			// Credit before any byte of the server is kept for later.
+			l.addCredit(up.Credit.GetChunks())
+		default:
+			return nil, broken()
+		}
+	}
+}
+
+// route sorts the machine's frames of the call until it ends: bytes and the end go to Next, and
+// credit lets Write send more.
+func (l *Long) route() {
+	defer l.forget()
+	for {
+		select {
+		case frame := <-l.call.inbox:
+			switch up := frame.GetUp().(type) {
+			case *linkv1.ServeRequest_Bytes:
+				data := up.Bytes.GetData()
+				if len(data) < 1 || len(data) > ChunkBytes {
+					l.finish(broken())
+					return
+				}
+				if !l.deliver(Piece{Offset: up.Bytes.GetOffset(), Data: data}) {
+					return
+				}
+			case *linkv1.ServeRequest_Credit:
+				if !l.addCredit(up.Credit.GetChunks()) {
+					l.finish(broken())
+					return
+				}
+			case *linkv1.ServeRequest_End:
+				piece := Piece{End: true, EndError: up.End.GetError()}
+				if up.End.ExitCode != nil {
+					code := up.End.GetExitCode()
+					piece.ExitCode = &code
+				}
+				if l.deliver(piece) {
+					l.finish(nil)
+				}
+				return
+			default:
+				l.finish(broken())
+				return
+			}
+		case <-l.call.broken:
+			l.finish(broken())
+			return
+		case <-l.c.ctx.Done():
+			l.finish(NotConnected())
+			return
+		case <-l.closed:
+			l.finish(errLongClosed)
+			return
+		}
+	}
+}
+
+// errLongClosed is why a long call that its caller closed ended.
+var errLongClosed = errors.New("The call was closed.")
+
+// deliver hands a piece to Next. A machine that keeps to its credit never fills the queue.
+func (l *Long) deliver(piece Piece) bool {
+	select {
+	case l.pieces <- piece:
+		return true
+	default:
+		l.finish(broken())
+		return false
+	}
+}
+
+func (l *Long) addCredit(chunks uint32) bool {
+	if chunks < 1 || chunks > creditWindow {
+		return false
+	}
+	l.mu.Lock()
+	l.credit = min(l.credit+int(chunks), creditWindow)
+	l.mu.Unlock()
+	select {
+	case l.credited <- struct{}{}:
+	default:
+	}
+	return true
+}
+
+func (l *Long) finish(err error) {
+	l.mu.Lock()
+	select {
+	case <-l.finished:
+	default:
+		l.err = err
+		close(l.finished)
+	}
+	l.mu.Unlock()
+}
+
+// forget removes the call from its stream. Later frames of it are dropped.
+func (l *Long) forget() {
+	l.c.mu.Lock()
+	if l.c.calls[l.id] == l.call {
+		delete(l.c.calls, l.id)
+	}
+	l.c.mu.Unlock()
+}
+
+// ID is the identifier of the call.
+func (l *Long) ID() string { return l.id }
+
+// Next returns the machine's next piece. The pieces that came before the end of the call come
+// first. After the call ended, Next returns why: nil after the machine's CallEnd was returned as
+// a piece, `unavailable` after the stream was lost.
+func (l *Long) Next(ctx context.Context) (Piece, error) {
+	select {
+	case piece := <-l.pieces:
+		return piece, l.took(piece)
+	default:
+	}
+	select {
+	case piece := <-l.pieces:
+		return piece, l.took(piece)
+	case <-l.finished:
+		select {
+		case piece := <-l.pieces:
+			return piece, l.took(piece)
+		default:
+		}
+		if l.err == nil {
+			return Piece{}, io.EOF
+		}
+		return Piece{}, l.err
+	case <-ctx.Done():
+		return Piece{}, context.Cause(ctx)
+	}
+}
+
+// took credits the machine's chunks in batches as the caller takes them.
+func (l *Long) took(piece Piece) error {
+	if piece.End {
+		return nil
+	}
+	l.mu.Lock()
+	l.uncredited++
+	chunks := 0
+	if l.uncredited >= creditBatch {
+		chunks, l.uncredited = l.uncredited, 0
+	}
+	l.mu.Unlock()
+	if chunks == 0 {
+		return nil
+	}
+	return l.c.send(&linkv1.ServeResponse{Down: &linkv1.ServeResponse_Credit{Credit: &linkv1.CallCredit{CallId: l.id, Chunks: uint32(chunks)}}})
+}
+
+// Write sends bytes to the machine on the call, in chunks that keep to the machine's credit. It
+// waits for credit until ctx ends or the call ends.
+func (l *Long) Write(ctx context.Context, data []byte) error {
+	l.writeMu.Lock()
+	defer l.writeMu.Unlock()
+	for len(data) > 0 {
+		for {
+			l.mu.Lock()
+			if l.credit > 0 {
+				l.credit--
+				l.mu.Unlock()
+				break
+			}
+			l.mu.Unlock()
+			select {
+			case <-l.credited:
+			case <-l.finished:
+				return l.endError()
+			case <-ctx.Done():
+				return context.Cause(ctx)
+			}
+		}
+		select {
+		case <-l.finished:
+			return l.endError()
+		default:
+		}
+		size := min(len(data), ChunkBytes)
+		if err := l.c.send(&linkv1.ServeResponse{Down: &linkv1.ServeResponse_Bytes{Bytes: &linkv1.CallBytes{
+			CallId: l.id, Offset: l.written, Data: data[:size]}}}); err != nil {
+			return err
+		}
+		l.written += uint64(size)
+		data = data[size:]
+	}
+	return nil
+}
+
+// endError is the error of a write on a call that ended.
+func (l *Long) endError() error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.err == nil || errors.Is(l.err, errLongClosed) {
+		return NotConnected()
+	}
+	return l.err
+}
+
+// Done closes when the call ended.
+func (l *Long) Done() <-chan struct{} { return l.finished }
+
+// Close ends the call on the server and sends nothing to the machine: the machine keeps what the
+// call opened, such as a terminal, until another call ends it.
+func (l *Long) Close() {
+	l.stop.Do(func() { close(l.closed) })
 }

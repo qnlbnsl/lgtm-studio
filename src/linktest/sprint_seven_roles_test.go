@@ -1,23 +1,19 @@
 package linktest
 
 import (
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
 	"connectrpc.com/connect"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
-	"github.com/qnlbnsl/lgtm-studio/src/server/servertest"
+	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
 )
 
-// The check T6 of sprint 7: a role file replaces the shipped instructions.
-//
-// The server's settings name the replacing folder. The check sets it through the field
-// RolesFolder of servertest.Options, and names the builder's file builder.md.
+// The check T6 of sprint 7 uses the role texts of stage 2, part 10.
 func TestSprintSevenRoles(t *testing.T) {
-	t.Run("ReplacingFile", parallel(testSprintSevenRoleFile))
+	t.Run("StoredText", parallel(testSprintSevenRoleText))
 }
 
 // builderInstructions waits for the builder with the task and returns the instructions that its
@@ -34,23 +30,28 @@ func (f *sprintSevenFixture) builderInstructions(t *testing.T, lead, task string
 	return text
 }
 
-// T6. A builder file in the replacing folder reaches the next builder's session. An oversized
-// file and a link in its place fall back to the shipped text.
-func testSprintSevenRoleFile(t *testing.T) {
-	roles := t.TempDir()
-	if !setSprintSevenServerField(&servertest.Options{}, roles, "RolesFolder") {
-		t.Fatal("servertest.Options has no text RolesFolder, so the check cannot name the replacing folder of role files.")
+// A saved role text reaches the next builder, survives a refused oversized edit, and can be restored.
+func testSprintSevenRoleText(t *testing.T) {
+	f := newSprintSevenFixture(t, lifecycleOptions{})
+	files := lgtmv1connect.NewAgentFilesServiceClient(copyProjectHTTPClient(f.server.HTTPClient), f.server.URL)
+	save := func(text *string) (*webv1.SaveRoleTextResponse, error) {
+		reply, err := files.SaveRoleText(t.Context(), keyed(&webv1.SaveRoleTextRequest{
+			Role: webv1.AgentRole_AGENT_ROLE_BUILDER, Text: text,
+		}))
+		if err != nil {
+			return nil, err
+		}
+		return reply.Msg, nil
 	}
 	replacing := "Sprint seven replacing builder instructions " + newPairedID()
-	oversized := "Sprint seven oversized builder instructions " + newPairedID()
-	linked := "Sprint seven linked builder instructions " + newPairedID()
-	builder := filepath.Join(roles, "builder.md")
-	if os.WriteFile(builder, []byte(replacing+"\n"), 0o600) != nil {
-		t.Fatal("Could not write the replacing builder file.")
+	reply, err := save(&replacing)
+	if err != nil {
+		t.Fatalf("Saving the builder text failed: %v.", err)
 	}
-	f := newSprintSevenFixture(t, lifecycleOptions{server: func(o *servertest.Options) {
-		setSprintSevenServerField(o, roles, "RolesFolder")
-	}})
+	shipped := reply.GetRole().GetShippedText()
+	if shipped == "" {
+		t.Fatal("The builder has no shipped text.")
+	}
 	tasks := []string{"the first builder's task", "the second builder's task", "the third builder's task"}
 	f.plan7 = func(n int, id string, _ *linkv1.StartAgent) sprintSevenConfig {
 		config := f.config(id)
@@ -68,29 +69,27 @@ func testSprintSevenRoleFile(t *testing.T) {
 		}
 		return config
 	}
-	lead, leadStart, _ := f.createLead(t, "sprint seven role file goal")
+	lead, leadStart, _ := f.createLead(t, "sprint seven stored role text goal")
 	f.started(t, leadStart, "started-1")
-	if text := f.builderInstructions(t, lead, tasks[0]); !strings.Contains(text, replacing) {
-		t.Fatal("The builder file of the replacing folder did not reach the next builder's session.")
+	if text := f.builderInstructions(t, lead, tasks[0]); !strings.Contains(text, replacing) || strings.Contains(text, shipped) {
+		t.Fatal("The saved text did not replace the shipped text in the next builder's session.")
 	}
 
-	// A file of more than 24 kibibytes falls back to the shipped text.
-	if os.WriteFile(builder, []byte(oversized+"\n"+strings.Repeat("x", 24<<10)+"\n"), 0o600) != nil {
-		t.Fatal("Could not write the oversized builder file.")
+	oversized := strings.Repeat("x", (24<<10)+1)
+	if _, err := save(&oversized); connect.CodeOf(err) != connect.CodeInvalidArgument {
+		t.Fatalf("Saving oversized role text answered %v, want invalid_argument.", err)
 	}
 	f.nextBuilder(t, lead, leadStart, "started-2")
-	if text := f.builderInstructions(t, lead, tasks[1]); strings.Contains(text, oversized) || strings.Contains(text, replacing) {
-		t.Fatal("An oversized builder file did not fall back to the shipped instructions.")
+	if text := f.builderInstructions(t, lead, tasks[1]); !strings.Contains(text, replacing) || strings.Contains(text, shipped) {
+		t.Fatal("The refused edit changed the text of the next builder.")
 	}
 
-	// A link in the file's place falls back to the shipped text.
-	target := filepath.Join(t.TempDir(), "builder.md")
-	if os.WriteFile(target, []byte(linked+"\n"), 0o600) != nil || os.Remove(builder) != nil || os.Symlink(target, builder) != nil {
-		t.Fatal("Could not put a link in the builder file's place.")
+	if _, err := save(nil); err != nil {
+		t.Fatalf("Restoring the shipped builder text failed: %v.", err)
 	}
 	f.nextBuilder(t, lead, leadStart, "started-3")
-	if text := f.builderInstructions(t, lead, tasks[2]); strings.Contains(text, linked) || strings.Contains(text, replacing) {
-		t.Fatal("A link in the builder file's place did not fall back to the shipped instructions.")
+	if text := f.builderInstructions(t, lead, tasks[2]); !strings.Contains(text, shipped) || strings.Contains(text, replacing) {
+		t.Fatal("The restored shipped text did not reach the next builder's session.")
 	}
 }
 

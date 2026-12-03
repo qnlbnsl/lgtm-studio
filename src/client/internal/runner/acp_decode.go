@@ -681,9 +681,10 @@ func (r *acpStartReportProof) readMessage(d *acpDecoder, builtins acpBuiltins) e
 			r.cwd, err = readACPReportedDirectory(d)
 			return true, err
 		case "mcp_servers":
-			// The only MCP server a session may report is lgtm, the runner's own tool server of a
-			// start that the server offers tools to. Claude Code loads no other server, because
-			// session/new sets strictMcpConfig and names no server but lgtm.
+			// The MCP servers a session may report are lgtm, the runner's own tool server of a
+			// start that the server offers tools to, and the servers of the start's mcp.json (stage 2,
+			// part 10, rule 27). Claude Code loads no other server, because session/new sets
+			// strictMcpConfig and names no other server.
 			clean, err := acpReadStartList(d, func() (bool, error) {
 				var name string
 				seenName := false
@@ -702,7 +703,7 @@ func (r *acpStartReportProof) readMessage(d *acpDecoder, builtins acpBuiltins) e
 					name = value
 					return true, err
 				})
-				if name != toolsServerName {
+				if name != toolsServerName && (name == "" || !slices.Contains(builtins.Servers, name)) {
 					r.refuse("mcp_servers", name)
 					return false, err
 				}

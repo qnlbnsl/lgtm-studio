@@ -3,9 +3,18 @@ package serve
 import (
 	"context"
 	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"sync/atomic"
 	"time"
 
+	"google.golang.org/protobuf/proto"
+
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/actions"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/checkout"
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/harness"
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/terminal"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
@@ -25,7 +34,7 @@ func changing(machineCall *linkv1.MachineCall) bool {
 	case *linkv1.MachineCall_WriteFile, *linkv1.MachineCall_GitStage, *linkv1.MachineCall_GitDiscard,
 		*linkv1.MachineCall_GitCommit, *linkv1.MachineCall_GitMergeRef, *linkv1.MachineCall_GitResolve,
 		*linkv1.MachineCall_GitFinishMerge, *linkv1.MachineCall_CreateEntry, *linkv1.MachineCall_MoveEntry,
-		*linkv1.MachineCall_DeleteEntry:
+		*linkv1.MachineCall_DeleteEntry, *linkv1.MachineCall_RestoreArchived:
 		return true
 	}
 	return false
@@ -52,7 +61,25 @@ func (s *Server) dispatch(c *call, machineCall *linkv1.MachineCall) {
 		s.generate(c, id, generate)
 		return
 	}
-	if !sprintA(machineCall) {
+	if s.terminalCall(c, machineCall) {
+		return
+	}
+	if exchange := machineCall.GetHttpExchange(); exchange != nil {
+		s.exchange(c, id, exchange)
+		return
+	}
+	if s.archiveCall(c, machineCall) {
+		return
+	}
+	if s.actionCall(c, machineCall) {
+		return
+	}
+	if own := machineCall.GetReadOwnSettings(); own != nil {
+		_ = c.session.send(reply(s.readOwnSettings(id, own)))
+		return
+	}
+	if !sprintA(machineCall) && machineCall.GetStatMap() == nil &&
+		machineCall.GetResolveObjects() == nil && machineCall.GetStatFile() == nil {
 		_ = c.session.send(replyError(id, linkv1.CallErrorKind_CALL_ERROR_KIND_UNSUPPORTED, detailUnsupported))
 		return
 	}
@@ -66,7 +93,11 @@ func (s *Server) dispatch(c *call, machineCall *linkv1.MachineCall) {
 	}
 	var text []byte
 	if write := machineCall.GetWriteFile(); write != nil {
-		if write.GetSize() > maxWriteBytes {
+		if write.GetDesignFile() && write.GetSize() > checkout.MaxDesignFileBytes {
+			_ = c.session.send(replyError(id, linkv1.CallErrorKind_CALL_ERROR_KIND_TOO_LARGE, "The design file is larger than 64 MiB."))
+			return
+		}
+		if !write.GetDesignFile() && write.GetSize() > maxWriteBytes {
 			_ = c.session.send(replyError(id, linkv1.CallErrorKind_CALL_ERROR_KIND_TOO_LARGE, "The text is larger than 1 MiB."))
 			return
 		}
@@ -89,6 +120,136 @@ func (s *Server) dispatch(c *call, machineCall *linkv1.MachineCall) {
 	frame := reply(result)
 	s.receipts.finish(entry, []*linkv1.ServeRequest{frame})
 	_ = c.session.send(frame)
+}
+
+// readOwnSettings answers ReadOwnSettings (stage 2, part 10, rule 53d): the owner's own settings
+// file of a harness in the home folder of the client's user, read outside any sandbox. It changes
+// nothing, so it keeps no receipt. The document leaves the machine screened.
+func (s *Server) readOwnSettings(id string, request *linkv1.ReadOwnSettings) *linkv1.CallReply {
+	failed := func(kind linkv1.CallErrorKind, detail string) *linkv1.CallReply {
+		return &linkv1.CallReply{CallId: id, Result: &linkv1.CallReply_Error{Error: &linkv1.CallError{Kind: kind, Detail: detail}}}
+	}
+	home, _ := os.UserHomeDir()
+	own, err := harness.ReadOwnSettings(home, request.GetHarness())
+	switch {
+	case errors.Is(err, harness.ErrOwnSettingsHarness):
+		return failed(linkv1.CallErrorKind_CALL_ERROR_KIND_UNSUPPORTED, "The machine reads no settings of this harness.")
+	case errors.Is(err, harness.ErrOwnSettingsTooLarge):
+		return failed(linkv1.CallErrorKind_CALL_ERROR_KIND_TOO_LARGE, "The settings file is larger than 64 KiB.")
+	case err != nil:
+		return failed(linkv1.CallErrorKind_CALL_ERROR_KIND_OTHER, "The settings file cannot be read.")
+	}
+	document, err := s.screen(own.Document)
+	if err != nil {
+		return failed(linkv1.CallErrorKind_CALL_ERROR_KIND_OTHER, detailScreen)
+	}
+	return &linkv1.CallReply{CallId: id, Result: &linkv1.CallReply_ReadOwnSettings{ReadOwnSettings: &linkv1.OwnSettings{
+		Found: own.Found, Document: document, Source: own.Source,
+	}}}
+}
+
+// Archive holds the archived scratch files of each repository on the machine (stage 2, part 9,
+// sprint J). A refusal carries its kind through a method CallError.
+type Archive interface {
+	ListArchive(ctx context.Context, checkout string) ([]*linkv1.ArchivedFile, error)
+	RestoreArchived(ctx context.Context, checkout, path string) error
+}
+
+// archiveLimit is the most bytes of a reply of ListArchive, with room for its frame.
+const archiveLimit = 65536 - 1024
+
+// archiveCall answers ListArchive and RestoreArchived, and reports whether the call was one of them.
+// Each names the main checkout of a repository that the client knows. A restore changes the
+// checkout, so it keeps a receipt like every change.
+func (s *Server) archiveCall(c *call, machineCall *linkv1.MachineCall) bool {
+	id := machineCall.GetCallId()
+	switch machineCall.GetKind().(type) {
+	case *linkv1.MachineCall_ListArchive:
+		if s.opts.Archive == nil {
+			_ = c.session.send(replyError(id, linkv1.CallErrorKind_CALL_ERROR_KIND_UNSUPPORTED, detailUnsupported))
+			return true
+		}
+		_ = c.session.send(reply(s.listArchive(c.ctx, machineCall)))
+		return true
+	case *linkv1.MachineCall_RestoreArchived:
+		if s.opts.Archive == nil {
+			_ = c.session.send(replyError(id, linkv1.CallErrorKind_CALL_ERROR_KIND_UNSUPPORTED, detailUnsupported))
+			return true
+		}
+	default:
+		return false
+	}
+	if entry, ok := s.receipts.lookup(id); ok {
+		s.repeat(c, entry)
+		return true
+	}
+	entry, first := s.receipts.begin(id)
+	if !first {
+		s.repeat(c, entry)
+		return true
+	}
+	// A restore that started runs to its end, also when its stream ends.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(c.ctx), changeLimit)
+	defer cancel()
+	frame := reply(s.restoreArchived(ctx, machineCall))
+	s.receipts.finish(entry, []*linkv1.ServeRequest{frame})
+	_ = c.session.send(frame)
+	return true
+}
+
+// listArchive returns the archived files of the checkout's repository, as many as fit one message.
+func (s *Server) listArchive(ctx context.Context, machineCall *linkv1.MachineCall) *linkv1.CallReply {
+	id := machineCall.GetCallId()
+	path, refusal := s.checkoutPath(ctx, machineCall)
+	if refusal != nil {
+		return &linkv1.CallReply{CallId: id, Result: &linkv1.CallReply_Error{Error: refusal}}
+	}
+	files, err := s.opts.Archive.ListArchive(ctx, path)
+	if err != nil {
+		return &linkv1.CallReply{CallId: id, Result: &linkv1.CallReply_Error{Error: archiveError(err)}}
+	}
+	listed := &linkv1.ListArchiveReply{Files: files}
+	result := &linkv1.CallReply{CallId: id, Result: &linkv1.CallReply_ListArchive{ListArchive: listed}}
+	for len(listed.Files) > 0 && proto.Size(reply(result)) > archiveLimit {
+		listed.Files = listed.Files[:len(listed.Files)*9/10]
+	}
+	return result
+}
+
+// restoreArchived moves an archived file back to its path in the checkout.
+func (s *Server) restoreArchived(ctx context.Context, machineCall *linkv1.MachineCall) *linkv1.CallReply {
+	id := machineCall.GetCallId()
+	path, refusal := s.checkoutPath(ctx, machineCall)
+	if refusal == nil {
+		if err := s.opts.Archive.RestoreArchived(ctx, path, machineCall.GetRestoreArchived().GetPath()); err != nil {
+			refusal = archiveError(err)
+		}
+	}
+	if refusal != nil {
+		return &linkv1.CallReply{CallId: id, Result: &linkv1.CallReply_Error{Error: refusal}}
+	}
+	return &linkv1.CallReply{CallId: id, Result: &linkv1.CallReply_RestoreArchived{RestoreArchived: &linkv1.EntryDone{}}}
+}
+
+// checkoutPath checks the checkout of a call as every call of Files does, and returns its resolved
+// path.
+func (s *Server) checkoutPath(ctx context.Context, machineCall *linkv1.MachineCall) (string, *linkv1.CallError) {
+	opened, refusal := s.open(ctx, machineCall)
+	if refusal != nil {
+		return "", refusal
+	}
+	defer opened.Close()
+	return opened.Path, nil
+}
+
+// archiveError keeps the kind and sentence of a refusal of the archive, and turns any other error
+// into OTHER with the fixed sentence of the checkout package.
+func archiveError(err error) *linkv1.CallError {
+	var refusal interface{ CallError() *linkv1.CallError }
+	if errors.As(err, &refusal) {
+		return refusal.CallError()
+	}
+	return checkout.AsCallError(err)
 }
 
 // generate answers GenerateText (stage 2, part 9). It reads no checkout and changes nothing, so it
@@ -314,6 +475,27 @@ func (s *Server) read(c *call, machineCall *linkv1.MachineCall) {
 		}
 		shown.Body = string(body)
 		send(&linkv1.CallReply{Result: &linkv1.CallReply_GitShowCommit{GitShowCommit: shown}})
+	case *linkv1.MachineCall_StatMap:
+		stat, err := opened.StatMap()
+		if err != nil {
+			failed(err)
+			return
+		}
+		send(&linkv1.CallReply{Result: &linkv1.CallReply_StatMap{StatMap: stat}})
+	case *linkv1.MachineCall_ResolveObjects:
+		objects, err := opened.ResolveObjects(ctx, kind.ResolveObjects)
+		if err != nil {
+			failed(err)
+			return
+		}
+		send(&linkv1.CallReply{Result: &linkv1.CallReply_ResolveObjects{ResolveObjects: objects}})
+	case *linkv1.MachineCall_StatFile:
+		info, err := opened.StatFile(ctx, kind.StatFile.GetPath())
+		if err != nil {
+			failed(err)
+			return
+		}
+		send(&linkv1.CallReply{Result: &linkv1.CallReply_StatFile{StatFile: info}})
 	case *linkv1.MachineCall_GitConflict:
 		parts, err := opened.Conflict(ctx, kind.GitConflict)
 		if err != nil {
@@ -390,6 +572,400 @@ func (s *Server) screenConflict(conflict *linkv1.GitConflictReply) error {
 			for _, list := range [][]string{block.Ours, block.Base, block.Theirs} {
 				if err := lines(list); err != nil {
 					return err
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// Previews passes the HTTP requests of a preview's frame to a preview that runs (sprint G of part 9
+// of stage 2). The caller closes the body of the response.
+type Previews interface {
+	Exchange(ctx context.Context, request *linkv1.HttpExchange, body []byte) (*linkv1.HttpResponseHead, io.ReadCloser, *linkv1.CallError)
+}
+
+// Limits of the passing of HTTP, from the rules of "Previews".
+const (
+	// maxRequestBody is the most bytes of a request's body.
+	maxRequestBody = 8 << 20
+	// maxResponseBody is the most bytes of a response's body.
+	maxResponseBody = 64 << 20
+	// responseBlock is the most bytes of a response that the client reads at once.
+	responseBlock = 8 * ChunkBytes
+	// detailResponseTooLarge refuses a response above its limit.
+	detailResponseTooLarge = "The response is larger than 64 MiB."
+	// detailResponseBroken ends a response that the preview did not finish.
+	detailResponseBroken = "The machine could not complete the call."
+)
+
+// exchange answers HttpExchange. The server sends the request's body as CallBytes and always ends
+// it with CallEnd, also when the body is empty. The client then passes the request to the preview,
+// replies with the head of the response, sends its body as CallBytes, and ends the call with
+// CallEnd. A response body is passed as it is: the owner decided on 2026-12-02 that what a product
+// serves is not screened.
+func (s *Server) exchange(c *call, id string, request *linkv1.HttpExchange) {
+	if s.opts.Previews == nil {
+		_ = c.session.send(replyError(id, linkv1.CallErrorKind_CALL_ERROR_KIND_UNSUPPORTED, detailUnsupported))
+		return
+	}
+	body, err := c.receiveInput(maxRequestBody)
+	if err != nil {
+		s.inputFailed(c, err)
+		return
+	}
+	head, response, refusal := s.opts.Previews.Exchange(c.ctx, request, body)
+	if refusal != nil {
+		_ = c.session.send(reply(&linkv1.CallReply{CallId: id, Result: &linkv1.CallReply_Error{Error: refusal}}))
+		return
+	}
+	defer response.Close()
+	if err := c.session.send(reply(&linkv1.CallReply{CallId: id, Result: &linkv1.CallReply_HttpExchange{HttpExchange: head}})); err != nil {
+		return
+	}
+	end := &linkv1.CallEnd{CallId: id}
+	block := make([]byte, responseBlock)
+	var offset uint64
+	for {
+		n, readErr := response.Read(block)
+		if n > 0 {
+			if offset+uint64(n) > maxResponseBody {
+				end.Error = &linkv1.CallError{Kind: linkv1.CallErrorKind_CALL_ERROR_KIND_TOO_LARGE, Detail: detailResponseTooLarge}
+				break
+			}
+			if err := c.sendBytes(offset, block[:n]); err != nil {
+				if c.ctx.Err() != nil && !errors.Is(err, errIdle) {
+					return
+				}
+				end.Error = &linkv1.CallError{Kind: linkv1.CallErrorKind_CALL_ERROR_KIND_OTHER, Detail: detailIdle}
+				break
+			}
+			offset += uint64(n)
+		}
+		if errors.Is(readErr, io.EOF) {
+			break
+		}
+		if readErr != nil {
+			if c.ctx.Err() != nil {
+				return
+			}
+			end.Error = &linkv1.CallError{Kind: linkv1.CallErrorKind_CALL_ERROR_KIND_OTHER, Detail: detailResponseBroken}
+			break
+		}
+	}
+	_ = c.session.send(&linkv1.ServeRequest{Up: &linkv1.ServeRequest_End{End: end}})
+}
+
+// The fixed sentences of the terminal calls (stage 2, part 9, sprint C).
+const (
+	detailTerminalUnknown = "The machine does not hold this terminal."
+	detailTerminalLimit   = "The machine runs 8 terminals."
+	detailTerminalSize    = "The terminal size is not valid."
+	detailTerminalFolder  = "The folder of the terminal is not known."
+	detailTerminalStart   = "The terminal could not start."
+)
+
+// terminalCall answers OpenTerminal, AttachTerminal, ResizeTerminal and CloseTerminal, and says
+// whether the call was one of them. An open and an attach stay open while the terminal lives: the
+// shell's output leaves as CallBytes at its output offsets, the server's CallBytes are the input,
+// and the shell's end is a CallEnd with its exit code. The end of the call or of its stream only
+// detaches: the shell lives on in its keeper.
+func (s *Server) terminalCall(c *call, machineCall *linkv1.MachineCall) bool {
+	id := machineCall.GetCallId()
+	switch machineCall.GetKind().(type) {
+	case *linkv1.MachineCall_OpenTerminal, *linkv1.MachineCall_AttachTerminal,
+		*linkv1.MachineCall_ResizeTerminal, *linkv1.MachineCall_CloseTerminal:
+	default:
+		return false
+	}
+	terminals := s.opts.Terminals
+	if terminals == nil {
+		_ = c.session.send(replyError(id, linkv1.CallErrorKind_CALL_ERROR_KIND_UNSUPPORTED, detailUnsupported))
+		return true
+	}
+	refuse := func(refusal *linkv1.CallError) {
+		_ = c.session.send(reply(&linkv1.CallReply{CallId: id, Result: &linkv1.CallReply_Error{Error: refusal}}))
+	}
+	switch kind := machineCall.GetKind().(type) {
+	case *linkv1.MachineCall_OpenTerminal:
+		open := kind.OpenTerminal
+		folder, refusal := s.terminalFolder(c.ctx, open.GetCwd())
+		if refusal != nil {
+			refuse(refusal)
+			return true
+		}
+		attachment, err := terminals.Open(c.ctx, open.GetTerminalId(), folder, open.GetCols(), open.GetRows())
+		if err != nil {
+			refuse(terminalError(err))
+			return true
+		}
+		s.carryTerminal(c, attachment, &linkv1.CallReply{CallId: id, Result: &linkv1.CallReply_OpenTerminal{
+			OpenTerminal: &linkv1.TerminalOpened{OldestOffset: attachment.Oldest, NextOffset: attachment.Next}}})
+	case *linkv1.MachineCall_AttachTerminal:
+		attach := kind.AttachTerminal
+		attachment, err := terminals.Attach(c.ctx, attach.GetTerminalId(), attach.GetOffset())
+		if err != nil {
+			refuse(terminalError(err))
+			return true
+		}
+		s.carryTerminal(c, attachment, &linkv1.CallReply{CallId: id, Result: &linkv1.CallReply_AttachTerminal{
+			AttachTerminal: &linkv1.TerminalOpened{OldestOffset: attachment.Oldest, NextOffset: attachment.Next}}})
+	case *linkv1.MachineCall_ResizeTerminal:
+		resize := kind.ResizeTerminal
+		if err := terminals.Resize(c.ctx, resize.GetTerminalId(), resize.GetCols(), resize.GetRows()); err != nil {
+			refuse(terminalError(err))
+			return true
+		}
+		_ = c.session.send(reply(&linkv1.CallReply{CallId: id, Result: &linkv1.CallReply_ResizeTerminal{ResizeTerminal: &linkv1.GitDone{}}}))
+	case *linkv1.MachineCall_CloseTerminal:
+		// A close changes the machine, so a repeat gets its first reply.
+		entry, first := s.receipts.begin(id)
+		if !first {
+			s.repeat(c, entry)
+			return true
+		}
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(c.ctx), changeLimit)
+		defer cancel()
+		result := &linkv1.CallReply{CallId: id, Result: &linkv1.CallReply_CloseTerminal{CloseTerminal: &linkv1.GitDone{}}}
+		if err := terminals.Close(ctx, kind.CloseTerminal.GetTerminalId()); err != nil {
+			result.Result = &linkv1.CallReply_Error{Error: terminalError(err)}
+		}
+		frame := reply(result)
+		s.receipts.finish(entry, []*linkv1.ServeRequest{frame})
+		_ = c.session.send(frame)
+	}
+	return true
+}
+
+// terminalFolder checks the folder of a new terminal: a checkout that the client knows, or the
+// client's workspace folder for a terminal of the machine.
+func (s *Server) terminalFolder(ctx context.Context, cwd string) (string, *linkv1.CallError) {
+	unknown := &linkv1.CallError{Kind: linkv1.CallErrorKind_CALL_ERROR_KIND_NOT_FOUND, Detail: detailTerminalFolder}
+	if !filepath.IsAbs(cwd) || filepath.Clean(cwd) != cwd {
+		return "", unknown
+	}
+	if opened, err := s.opts.Locator.Open(ctx, cwd); err == nil {
+		path := opened.Path
+		opened.Close()
+		return path, nil
+	}
+	if workspace := s.opts.Locator.Workspace; workspace != "" {
+		resolved, err := filepath.EvalSymlinks(cwd)
+		own, ownErr := filepath.EvalSymlinks(workspace)
+		if err == nil && ownErr == nil && resolved == own {
+			return resolved, nil
+		}
+	}
+	return "", unknown
+}
+
+// terminalError turns a refusal of the terminals into the error of a call.
+func terminalError(err error) *linkv1.CallError {
+	refusal := func(kind linkv1.CallErrorKind, detail string) *linkv1.CallError {
+		return &linkv1.CallError{Kind: kind, Detail: detail}
+	}
+	switch {
+	case errors.Is(err, terminal.ErrNotFound):
+		return refusal(linkv1.CallErrorKind_CALL_ERROR_KIND_NOT_FOUND, detailTerminalUnknown)
+	case errors.Is(err, terminal.ErrLimit):
+		return refusal(linkv1.CallErrorKind_CALL_ERROR_KIND_BUSY, detailTerminalLimit)
+	case errors.Is(err, terminal.ErrSize):
+		return refusal(linkv1.CallErrorKind_CALL_ERROR_KIND_OTHER, detailTerminalSize)
+	case errors.Is(err, terminal.ErrID):
+		return refusal(linkv1.CallErrorKind_CALL_ERROR_KIND_OTHER, detailBadCall)
+	case errors.Is(err, terminal.ErrFolder):
+		return refusal(linkv1.CallErrorKind_CALL_ERROR_KIND_NOT_FOUND, detailTerminalFolder)
+	}
+	return refusal(linkv1.CallErrorKind_CALL_ERROR_KIND_OTHER, detailTerminalStart)
+}
+
+// carryTerminal sends the reply of an open or an attach, then carries the terminal's bytes both
+// ways until the shell ends, the server ends the call, or the stream ends.
+func (s *Server) carryTerminal(c *call, attachment *terminal.Attachment, head *linkv1.CallReply) {
+	defer attachment.Close()
+	if c.session.send(reply(head)) != nil {
+		return
+	}
+	end := func(refusal *linkv1.CallError, code *int32) {
+		_ = c.session.send(&linkv1.ServeRequest{Up: &linkv1.ServeRequest_End{End: &linkv1.CallEnd{CallId: c.id, Error: refusal, ExitCode: code}}})
+	}
+	var detaching atomic.Bool
+	output := make(chan struct{})
+	go func() {
+		defer close(output)
+		for {
+			event, err := attachment.Receive()
+			if err != nil {
+				// A keeper that is gone ends the call. A detach that this side made, and a newer
+				// attachment that took the terminal, send nothing: the newer call carries it.
+				if !detaching.Load() && c.ctx.Err() == nil && !errors.Is(err, terminal.ErrTaken) {
+					end(&linkv1.CallError{Kind: linkv1.CallErrorKind_CALL_ERROR_KIND_NOT_FOUND, Detail: detailTerminalUnknown}, nil)
+				}
+				return
+			}
+			if event.Exited {
+				code := event.ExitCode
+				end(nil, &code)
+				return
+			}
+			if err := c.sendBytes(event.Offset, event.Data); err != nil {
+				if errors.Is(err, errIdle) {
+					end(&linkv1.CallError{Kind: linkv1.CallErrorKind_CALL_ERROR_KIND_OTHER, Detail: detailIdle}, nil)
+				}
+				return
+			}
+		}
+	}()
+	detach := func() {
+		detaching.Store(true)
+		_ = attachment.Close()
+		<-output
+	}
+	// The input counts its bytes from 0 in each call, and each chunk is credited after the shell
+	// took it.
+	var expected uint64
+	for {
+		select {
+		case <-output:
+			return
+		case chunk := <-c.input:
+			data := chunk.GetData()
+			if chunk.GetOffset() != expected || len(data) == 0 || len(data) > ChunkBytes {
+				detach()
+				end(&linkv1.CallError{Kind: linkv1.CallErrorKind_CALL_ERROR_KIND_OTHER, Detail: detailBadCall}, nil)
+				return
+			}
+			// A write that fails ends the output too, which reports it.
+			_ = attachment.Write(data)
+			expected += uint64(len(data))
+			credit := &linkv1.ServeRequest{Up: &linkv1.ServeRequest_Credit{Credit: &linkv1.CallCredit{CallId: c.id, Chunks: 1}}}
+			if c.session.send(credit) != nil {
+				detach()
+				return
+			}
+		case <-c.inputEnd:
+			detach()
+			return
+		case <-c.ctx.Done():
+			detach()
+			return
+		}
+	}
+}
+
+// detailActionCall ends a call of the actions that the machine could not complete.
+const detailActionCall = "The machine could not complete the call."
+
+// actionCall answers ListActions, ReadActionLog and GitDiffStat (stage 2, part 9, sprint F), and
+// says whether the call was one of them. Each only reads. The texts of the action files and of a log
+// leave the machine through the client's outgoing filter.
+func (s *Server) actionCall(c *call, machineCall *linkv1.MachineCall) bool {
+	id := machineCall.GetCallId()
+	send := func(result *linkv1.CallReply) { result.CallId = id; _ = c.session.send(reply(result)) }
+	refuse := func(refusal *linkv1.CallError) {
+		send(&linkv1.CallReply{Result: &linkv1.CallReply_Error{Error: refusal}})
+	}
+	switch kind := machineCall.GetKind().(type) {
+	case *linkv1.MachineCall_ListActions:
+		opened, refusal := s.open(c.ctx, machineCall)
+		if refusal != nil {
+			refuse(refusal)
+			return true
+		}
+		defer opened.Close()
+		listed, err := actions.List(opened.Path)
+		if err != nil {
+			refuse(&linkv1.CallError{Kind: linkv1.CallErrorKind_CALL_ERROR_KIND_OTHER, Detail: detailActionCall})
+			return true
+		}
+		if err := s.screenActions(listed); err != nil {
+			refuse(checkout.AsCallError(err))
+			return true
+		}
+		send(&linkv1.CallReply{Result: &linkv1.CallReply_ListActions{ListActions: listed}})
+	case *linkv1.MachineCall_ReadActionLog:
+		if s.opts.ActionLogs == "" {
+			refuse(&linkv1.CallError{Kind: linkv1.CallErrorKind_CALL_ERROR_KIND_UNSUPPORTED, Detail: detailUnsupported})
+			return true
+		}
+		part, err := actions.ReadLog(s.opts.ActionLogs, kind.ReadActionLog)
+		if err != nil {
+			var refusal *actions.LogError
+			if errors.As(err, &refusal) {
+				refuse(refusal.CallError())
+			} else {
+				refuse(&linkv1.CallError{Kind: linkv1.CallErrorKind_CALL_ERROR_KIND_OTHER, Detail: detailActionCall})
+			}
+			return true
+		}
+		data, err := s.screen(part.Data)
+		if err != nil {
+			refuse(checkout.AsCallError(err))
+			return true
+		}
+		send(&linkv1.CallReply{Result: &linkv1.CallReply_ReadActionLog{ReadActionLog: part.Info}})
+		c.finishBytes(kind.ReadActionLog.GetOffset(), data)
+	case *linkv1.MachineCall_GitDiffStat:
+		opened, refusal := s.open(c.ctx, machineCall)
+		if refusal != nil {
+			refuse(refusal)
+			return true
+		}
+		defer opened.Close()
+		stat, err := opened.DiffStat(c.ctx, kind.GitDiffStat)
+		if err != nil {
+			refuse(checkout.AsCallError(err))
+			return true
+		}
+		send(&linkv1.CallReply{Result: &linkv1.CallReply_GitDiffStat{GitDiffStat: stat}})
+	default:
+		return false
+	}
+	return true
+}
+
+// screenActions masks every text of the action files.
+func (s *Server) screenActions(listed *linkv1.ListActionsReply) error {
+	mask := func(field *string) error {
+		masked, err := s.screen([]byte(*field))
+		if err != nil {
+			return err
+		}
+		*field = string(masked)
+		return nil
+	}
+	maskAll := func(list []string) error {
+		for i := range list {
+			if err := mask(&list[i]); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	for _, file := range listed.GetActions() {
+		if err := mask(&file.Name); err != nil {
+			return err
+		}
+		if err := maskAll(file.TriggerLines); err != nil {
+			return err
+		}
+		if err := maskAll(file.Unsupported); err != nil {
+			return err
+		}
+		for _, job := range file.GetJobs() {
+			if err := mask(&job.Name); err != nil {
+				return err
+			}
+			for _, step := range job.GetSteps() {
+				if err := mask(&step.Name); err != nil {
+					return err
+				}
+				for _, field := range []*string{step.Run, step.Uses} {
+					if field != nil {
+						if err := mask(field); err != nil {
+							return err
+						}
+					}
 				}
 			}
 		}

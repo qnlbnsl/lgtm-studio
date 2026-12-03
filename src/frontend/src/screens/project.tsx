@@ -5,11 +5,12 @@ import { Icon, cx, href, go, swap, useQuery, useMedia, ago, clock, dayLabel, use
 import {
   STAGES, PHASES, COLUMNS, PRIORITIES, TASK_STATES, sprintsOf, epicsOf, tasksOfSprint, tasksOfTeam, teamOf, teamName, teamsOf, agentOf, agentsOfTeam, agentsOfProject,
   requestsOfSprint, requestsOfTask, openRequests, sprintProgress, agentStatus, byId, repoOf, machineOf, leadOf, routeForAgent, agentLabel, HARNESSES, subLabel,
-  moveNeeds, nextLane, LANE_STAGE, CONTEXT_WARN_PERCENT,
+  moveNeeds, nextLane, LANE_STAGE, CONTEXT_WARN_PERCENT, threadRouteForRequest,
 } from '../data';
 import * as act from '../actions';
 import * as board from '../live/board';
 import { Avatar, Back, RequestBlock, Empty, StateWord, AgentLine, Menu } from '../ui';
+import { isServerRequest, ServerRequestCard } from '../thread';
 import { ProjectTable } from './home';
 import { AgentChanges } from './git';
 import type { ComponentChildren, JSX, TargetedDragEvent, TargetedKeyboardEvent } from 'preact';
@@ -623,7 +624,9 @@ export function SprintPage({ s, project, sprintId, tab, task }: { s: State; proj
       <div class={cx('tk-pane', cur === 'plan' && !real && sp.plan && 'framed')} data-space-waive="empty-pane" role="tabpanel" aria-label={tabs.find(([id]) => id === cur)![1]}>
         {cur === 'requests' && <div class="tk-pad">
           <div class="stack tk-reqs">
-            {reqs.map((r) => <RequestBlock key={r.id} s={s} request={r} openThread={() => act.openSidePanel(r.agent, r.id)} />)}
+            {reqs.map((r) => isServerRequest(r)
+              ? <ServerRequestCard key={r.id} s={s} r={r} openThread={threadRouteForRequest(s, r)} />
+              : <RequestBlock key={r.id} s={s} request={r} openThread={() => act.openSidePanel(r.agent, r.id)} />)}
           </div>
         </div>}
         {open && <div class="tk-pad">{real ? <ServerTaskDoc s={s} project={project} t={open} onClose={() => setTab('tasks')} /> : <TaskDoc s={s} project={project} t={open} onClose={() => setTab('tasks')} />}</div>}

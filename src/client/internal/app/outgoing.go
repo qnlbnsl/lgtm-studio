@@ -10,12 +10,14 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"path/filepath"
 	"slices"
 	"sync/atomic"
 	"syscall"
 	"time"
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/link"
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/runner"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
@@ -92,25 +94,80 @@ func codexRunnerSignInReader(path string) func() ([]string, error) {
 		if err != nil || len(data) > maxClaudeSignInBytes {
 			return nil, link.ErrCredentialScreening
 		}
-		var credentials *struct {
-			APIKey *string `json:"OPENAI_API_KEY"`
-			Tokens *struct {
-				IDToken      string `json:"id_token"`
-				AccessToken  string `json:"access_token"`
-				RefreshToken string `json:"refresh_token"`
-			} `json:"tokens"`
+		values, ok := codexSessionValues(data)
+		if !ok {
+			return nil, link.ErrCredentialScreening
 		}
-		if json.Unmarshal(data, &credentials) != nil || credentials == nil {
+		return secretForms(values...), nil
+	}
+}
+
+// codexSessionValues returns the secrets of a Codex auth.json: the API key and the tokens of a
+// ChatGPT sign-in. It is false for a document that is not a JSON object.
+func codexSessionValues(data []byte) ([]string, bool) {
+	var credentials *struct {
+		APIKey *string `json:"OPENAI_API_KEY"`
+		Tokens *struct {
+			IDToken      string `json:"id_token"`
+			AccessToken  string `json:"access_token"`
+			RefreshToken string `json:"refresh_token"`
+		} `json:"tokens"`
+	}
+	if json.Unmarshal(data, &credentials) != nil || credentials == nil {
+		return nil, false
+	}
+	var values []string
+	if credentials.APIKey != nil {
+		values = append(values, *credentials.APIKey)
+	}
+	if tokens := credentials.Tokens; tokens != nil {
+		values = append(values, tokens.IDToken, tokens.AccessToken, tokens.RefreshToken)
+	}
+	return values, true
+}
+
+// codexSessionTokens returns the secrets of a Codex session that the server hands out, which holds
+// an object tokens with access_token and refresh_token.
+func codexSessionTokens(data []byte) ([]string, bool) {
+	var session struct {
+		Tokens *struct {
+			AccessToken  string `json:"access_token"`
+			RefreshToken string `json:"refresh_token"`
+		} `json:"tokens"`
+	}
+	if json.Unmarshal(data, &session) != nil || session.Tokens == nil ||
+		session.Tokens.AccessToken == "" || session.Tokens.RefreshToken == "" {
+		return nil, false
+	}
+	return codexSessionValues(data)
+}
+
+// codexSessionsReader reads the session file of each Codex sign-in that the client holds,
+// sign-ins/codex/<sign-in id>/auth.json in the state folder (stage 2, part 6, rule 33). It reads
+// them on every refresh of the filter, so a renewal that Codex wrote is masked from then on.
+func codexSessionsReader(stateDir string) func() ([]string, error) {
+	sessions := filepath.Join(stateDir, "sign-ins", "codex")
+	return func() ([]string, error) {
+		entries, err := os.ReadDir(sessions)
+		if errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
+			// No folder holds no session, also when the state path is not a folder at all.
+			return nil, nil
+		}
+		if err != nil {
 			return nil, link.ErrCredentialScreening
 		}
 		var values []string
-		if credentials.APIKey != nil {
-			values = append(values, *credentials.APIKey)
+		for _, entry := range entries {
+			if !entry.IsDir() {
+				continue
+			}
+			found, err := codexRunnerSignInReader(filepath.Join(sessions, entry.Name(), "auth.json"))()
+			if err != nil {
+				return nil, err
+			}
+			values = append(values, found...)
 		}
-		if tokens := credentials.Tokens; tokens != nil {
-			values = append(values, tokens.IDToken, tokens.AccessToken, tokens.RefreshToken)
-		}
-		return secretForms(values...), nil
+		return values, nil
 	}
 }
 
@@ -179,9 +236,21 @@ func (s filteredSignIns) GetSignIn(ctx context.Context, signInID string) (*linkv
 		s.filter.AddSecrets(secretForms(material.ClaudeToken)...)
 	case *linkv1.GetSignInResponse_ApiKey:
 		s.filter.AddSecrets(secretForms(material.ApiKey)...)
+	case *linkv1.GetSignInResponse_SessionDocument:
+		// A Codex session holds an object tokens (sprint B, rule 33). A session of a Claude Code
+		// login folder waits for its own item, and none is handed on unmasked.
+		values, ok := codexSessionTokens(material.SessionDocument)
+		if !ok {
+			return nil, link.ErrCallRefused
+		}
+		s.filter.AddSecrets(secretForms(values...)...)
+	case *linkv1.GetSignInResponse_Platform:
+		values, ok := runner.PlatformSecrets(material.Platform)
+		if !ok {
+			return nil, link.ErrCallRefused
+		}
+		s.filter.AddSecrets(secretForms(values...)...)
 	default:
-		// A session document or a cloud platform belongs to sprints B and C, which mask their own
-		// values. Until then no runner takes one, and none is handed on unmasked.
 		return nil, link.ErrCallRefused
 	}
 	return response, nil

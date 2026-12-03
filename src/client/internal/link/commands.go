@@ -315,7 +315,8 @@ func (h *commandHandler) handle(ctx context.Context, msg *linkv1.Command) (resta
 			h.startScan(ctx, h.active, clock, admission, cmd.ExpiresAt)
 			return false, nil
 		}
-		if agents, _, _ := h.machineRoles(); !agents && (isFolder || operationKind != 0 || kind != 0) {
+		if agents, _, _ := h.machineRoles(); !agents &&
+			(isFolder || operationKind != 0 || kind != 0 && kind != runnerDeleteSignInCredentials) {
 			// A machine without the role Agents answers every agent and folder command, and
 			// DescribeHarness, as unsupported (stage 2, part 11, rule 5).
 			unlock()

@@ -27,9 +27,6 @@ type Config struct {
 	AllowPrivateStack     bool
 	OpenBaoAddr           string
 	OpenBaoCredentialFile string
-	// RolesFolder names the folder whose role files replace the shipped role instructions.
-	// Empty means that every role uses its shipped file.
-	RolesFolder string
 	// WorkflowsFolder names the folder of workflow files whose build-loop.json replaces the shipped
 	// workflow for the whole server, and whose repositories/<repository identifier>.json replaces it
 	// for the projects of one repository. Empty means that every project uses the shipped workflow.
@@ -41,6 +38,11 @@ type Config struct {
 	// DataFolder names the server's data folder, which Settings → About shows. Empty means that
 	// About shows none.
 	DataFolder string
+	// DisplayPorts are the ports on which the server serves frames, one open frame on each port:
+	// pages of agents and running products, which never share the website's origin. LGTM_DISPLAY_PORTS
+	// names a range such as 8790-8809, the default, or one port, and holds at most 20 ports. An empty
+	// value turns frames off. Stage 2, part 9, sprint G.
+	DisplayPorts []int
 	// PrivateStackInvalid records that LGTM_ALLOW_PRIVATE_STACK is neither true nor false, so the
 	// application names that setting and not the PostgreSQL settings.
 	PrivateStackInvalid bool
@@ -66,19 +68,20 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 		Password:              value("LGTM_WEB_PASSWORD"),
 		OpenBaoAddr:           value("LGTM_OPENBAO_ADDR"),
 		OpenBaoCredentialFile: value("LGTM_OPENBAO_CREDENTIAL_FILE"),
-		RolesFolder:           value("LGTM_ROLES_FOLDER"),
 		WorkflowsFolder:       value("LGTM_WORKFLOWS_FOLDER"),
 		ReleaseURL:            value("LGTM_RELEASE_URL"),
 		DataFolder:            value("LGTM_DATA_FOLDER"),
 	}
+	ports, err := displayPorts(withDefault("LGTM_DISPLAY_PORTS", defaultDisplayPorts))
+	if err != nil {
+		return cfg, err
+	}
+	cfg.DisplayPorts = ports
 	if cfg.ReleaseURL != "" && !validReleaseURL(cfg.ReleaseURL) {
 		return cfg, errors.New("LGTM_RELEASE_URL must be an https address or a loopback http address")
 	}
 	if cfg.DataFolder != "" && (!filepath.IsAbs(cfg.DataFolder) || strings.ContainsRune(cfg.DataFolder, 0)) {
 		return cfg, errors.New("LGTM_DATA_FOLDER must be an absolute path")
-	}
-	if cfg.RolesFolder != "" && (!filepath.IsAbs(cfg.RolesFolder) || strings.ContainsRune(cfg.RolesFolder, 0)) {
-		return cfg, errors.New("LGTM_ROLES_FOLDER must be an absolute path")
 	}
 	if cfg.WorkflowsFolder != "" && (!filepath.IsAbs(cfg.WorkflowsFolder) || strings.ContainsRune(cfg.WorkflowsFolder, 0)) {
 		return cfg, errors.New("LGTM_WORKFLOWS_FOLDER must be an absolute path")
@@ -140,6 +143,39 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 	}
 	cfg.Postgres, err = postgresPool(host, uint16(port), database, user, password, sslMode)
 	return cfg, err
+}
+
+// defaultDisplayPorts is the range of display ports of the design of part 9.
+const defaultDisplayPorts = "8790-8809"
+
+// maxDisplayPorts is the most frames that are open at once.
+const maxDisplayPorts = 20
+
+// displayPorts reads a range of display ports such as 8790-8809, or one port. An empty value has
+// no ports.
+func displayPorts(raw string) ([]int, error) {
+	invalid := errors.New("LGTM_DISPLAY_PORTS must be a range of at most 20 ports, such as 8790-8809")
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return nil, nil
+	}
+	first, last, isRange := strings.Cut(raw, "-")
+	if !isRange {
+		last = first
+	}
+	low, err := strconv.ParseUint(strings.TrimSpace(first), 10, 16)
+	if err != nil || low == 0 {
+		return nil, invalid
+	}
+	high, err := strconv.ParseUint(strings.TrimSpace(last), 10, 16)
+	if err != nil || high < low || high-low >= maxDisplayPorts {
+		return nil, invalid
+	}
+	ports := make([]int, 0, high-low+1)
+	for port := low; port <= high; port++ {
+		ports = append(ports, int(port))
+	}
+	return ports, nil
 }
 
 // validReleaseURL accepts an https address with a host, or an http address of a loopback host,

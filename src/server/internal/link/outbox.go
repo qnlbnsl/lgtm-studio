@@ -130,12 +130,17 @@ func commandAction(command *linkv1.Command) (string, *linkv1.Command, error) {
 		if err != nil {
 			break
 		}
+		if limit := state.AgentLimit; limit != nil && (*limit < 1 || *limit > 64) {
+			break
+		}
 		return "set_state", &linkv1.Command{
 			Action: &linkv1.Command_SetState{SetState: &linkv1.SetState{
 				State: &linkv1.MachineState{
 					Approval: state.GetApproval(), Name: name, Revision: state.GetRevision(),
 					// The roles and test slots of stage 2, part 11.
 					RunsAgents: state.GetRunsAgents(), RunsTests: state.GetRunsTests(), TestSlots: state.GetTestSlots(),
+					// The owner's agent limit of stage 2, part 9, sprint B.
+					AgentLimit: state.AgentLimit,
 				},
 			}},
 		}, nil
@@ -157,7 +162,7 @@ func commandAction(command *linkv1.Command) (string, *linkv1.Command, error) {
 		}
 		return string(CommandLookAtFolder), &linkv1.Command{
 			Action: &linkv1.Command_LookAtFolder{LookAtFolder: &linkv1.LookAtFolder{
-				OperationId: operationID, Path: typedPath,
+				OperationId: operationID, Path: typedPath, SaveCheckout: action.LookAtFolder.GetSaveCheckout(),
 			}},
 		}, nil
 	default:
@@ -167,6 +172,18 @@ func commandAction(command *linkv1.Command) (string, *linkv1.Command, error) {
 		}
 		// The commands of a sign-in attempt, stage 2, part 6.
 		if kind, clean, ok := signInCommandAction(command); ok {
+			return kind, clean, nil
+		}
+		// The commands of previews, stage 2, part 9, sprint G.
+		if kind, clean, ok := previewCommandAction(command); ok {
+			return kind, clean, nil
+		}
+		// The labels on files of a repository, stage 2, part 9, sprint J.
+		if kind, clean, ok := labelsCommandAction(command); ok {
+			return kind, clean, nil
+		}
+		// The commands of action runs, stage 2, part 9, sprint F.
+		if kind, clean, ok := actionCommandAction(command); ok {
 			return kind, clean, nil
 		}
 		return agentCommandAction(command)

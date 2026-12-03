@@ -530,6 +530,13 @@ export async function setMergeTarget(scope: SessionScope, projectId: string, mer
   return reply.project;
 }
 
+/** Replaces the project's read-only folders. An empty list clears them. */
+export async function setReadOnlyFolders(scope: SessionScope, projectId: string, paths: string[]): Promise<ProjectRecord | undefined> {
+  const reply = await projectCall(scope, `read-only-folders:${projectId}:${JSON.stringify(paths)}`,
+    (options) => scope.clients.projects.updateProject({ projectId, readOnlyFolders: { paths } }, options));
+  return reply.project;
+}
+
 // ---- the clients of the server, which the website calls machines ---------------------
 async function machineCall<T>(scope: SessionScope, call: (clients: Api['clients']) => Promise<T>): Promise<T> {
   scope.signal.throwIfAborted();

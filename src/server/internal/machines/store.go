@@ -354,6 +354,8 @@ func (r *Registry) ApplyIsolation(ctx context.Context, tx *store.Tx, id string, 
 	saved := &linkv1.Isolation{
 		Kind: isolation.GetKind(), State: isolation.GetState(), Version: isolation.Version,
 		NestedHarnesses: isolation.GetNestedHarnesses(),
+		// The private network of sprint B; unspecified from a client that has none to report.
+		PrivateNetwork: isolation.GetPrivateNetwork(),
 	}
 	if limits := isolation.GetLimits(); limits != nil {
 		saved.Limits = &linkv1.IsolationLimits{
@@ -393,6 +395,9 @@ func (r *Registry) ApplyHarnesses(ctx context.Context, tx *store.Tx, id string, 
 		entry := &linkv1.Harness{Name: harness.GetName()}
 		if harness != nil && harness.Version != nil {
 			entry.Version = proto.String(harness.GetVersion())
+		}
+		if found := harness.GetPath(); found != "" && len(found) <= 1024 && utf8.ValidString(found) && !strings.ContainsRune(found, 0) {
+			entry.Path = proto.String(found)
 		}
 		inventory.Harnesses = append(inventory.Harnesses, entry)
 	}

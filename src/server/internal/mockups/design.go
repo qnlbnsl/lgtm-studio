@@ -1,0 +1,215 @@
+package mockups
+
+import (
+	"context"
+	"errors"
+
+	"connectrpc.com/connect"
+	"github.com/jackc/pgx/v5"
+	"google.golang.org/protobuf/proto"
+
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machinecalls"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/transport"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/watch"
+)
+
+const createMessage = "Create the repository's design file with OpenPencil, commit it, and record it with record_design."
+
+func designPaths(req *linkv1.RecordDesignRequest) ([]string, error) {
+	if req == nil || !validCommit(req.GetCommit()) || !validPath(req.GetFile()) ||
+		len(req.Flows) > 64 || len(req.Components) > 128 || len(req.Values) > 512 {
+		return nil, errInvalid
+	}
+	paths := []string{req.File}
+	for _, flow := range req.Flows {
+		if !validPath(flow.GetPath()) {
+			return nil, errInvalid
+		}
+		paths = append(paths, flow.Path)
+	}
+	for _, component := range req.Components {
+		if component == nil {
+			return nil, errInvalid
+		}
+		if name := component.GetDemoPath(); name != "" {
+			if !validPath(name) {
+				return nil, errInvalid
+			}
+			paths = append(paths, name)
+		}
+	}
+	for _, value := range req.Values {
+		if value.GetGroup() < linkv1.DesignGroup_DESIGN_GROUP_PALETTE || value.GetGroup() > linkv1.DesignGroup_DESIGN_GROUP_ICONS {
+			return nil, errInvalid
+		}
+	}
+	return paths, nil
+}
+
+func (s *Service) recordDesign(ctx context.Context, tx *store.Tx, c caller, req *linkv1.RecordDesignRequest) (*linkv1.RecordDesignResult, error) {
+	paths, err := designPaths(req)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := s.resolveObjects(ctx, c.place, req.Commit, paths); err != nil {
+		return nil, err
+	}
+	t, err := resolveTarget(ctx, tx, c.target, true)
+	if err != nil {
+		return nil, err
+	}
+	data, err := proto.Marshal(req)
+	if err != nil {
+		return nil, err
+	}
+	result := new(linkv1.RecordDesignResult)
+	err = tx.QueryRow(ctx, `
+INSERT INTO design_file_revisions (repository_id, revision, agent_id, machine_id, checkout_path, record)
+SELECT $1, coalesce(max(revision), 0) + 1, $2, $3, $4, $5 FROM design_file_revisions WHERE repository_id = $1
+RETURNING revision`, t.repositoryID, c.agent, c.machine, c.checkout, data).Scan(&result.Revision)
+	if err != nil {
+		return nil, err
+	}
+	return result, tx.RecordOnce(store.ChangeRef{Topic: designTopic, Scope: t.key(), Key: t.key(), Change: store.Saved})
+}
+
+type designRevision struct {
+	place
+	record *linkv1.RecordDesignRequest
+}
+
+func selectDesign(ctx context.Context, q querier, repository string) (designRevision, error) {
+	var revision designRevision
+	var data []byte
+	err := q.QueryRow(ctx, `
+SELECT machine_id, checkout_path, agent_id, record FROM design_file_revisions WHERE repository_id = $1
+ORDER BY revision DESC LIMIT 1`, repository).Scan(&revision.machine, &revision.checkout, &revision.agent, &data)
+	if err == nil {
+		revision.record = new(linkv1.RecordDesignRequest)
+		err = proto.Unmarshal(data, revision.record)
+	}
+	return revision, err
+}
+
+type designSnapshot struct {
+	file *webv1.DesignFile
+	main place
+}
+
+func readDesign(ctx context.Context, q querier, t target) (designSnapshot, error) {
+	var view designSnapshot
+	if _, err := resolveTarget(ctx, q, t, false); err != nil {
+		return view, err
+	}
+	view.file = &webv1.DesignFile{}
+	revision, err := selectDesign(ctx, q, t.repositoryID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return view, nil
+	}
+	if err != nil {
+		return view, err
+	}
+	r := revision.record
+	view.file.Exists, view.file.Path, view.file.Commit = true, r.File, r.Commit
+	for _, flow := range r.Flows {
+		view.file.Flows = append(view.file.Flows, &webv1.DesignFlow{Screen: flow.Screen, State: flow.State, Path: flow.Path})
+	}
+	for _, c := range r.Components {
+		view.file.Components = append(view.file.Components, &webv1.DesignComponent{
+			Name: c.Name, Group: c.Group, Rows: c.Rows, Columns: c.Columns, Property: c.Property, DemoPath: c.DemoPath,
+		})
+	}
+	for _, v := range r.Values {
+		view.file.Values = append(view.file.Values, &webv1.DesignValue{
+			Group: webv1.DesignGroup(v.Group), Name: v.Name, DesignValue: v.DesignValue, WebsiteValue: v.WebsiteValue,
+		})
+	}
+	err = q.QueryRow(ctx, `
+SELECT f.machine_id, f.resolved_path FROM repository_folders f
+WHERE f.repository_id = $1
+ORDER BY (f.machine_id = $2 AND f.resolved_path = $3) DESC, f.id LIMIT 1`,
+		t.repositoryID, revision.machine, revision.checkout).Scan(&view.main.machine, &view.main.checkout)
+	if errors.Is(err, pgx.ErrNoRows) {
+		err = nil
+	}
+	return view, err
+}
+
+func (s *Service) WatchDesignFile(ctx context.Context, req *connect.Request[webv1.WatchDesignFileRequest], stream *connect.ServerStream[webv1.WatchDesignFileResponse]) error {
+	t, err := newTarget("", req.Msg.GetRepositoryId())
+	if err != nil {
+		return publicError(err)
+	}
+	return serveWatch(ctx, s, designTopic, t.key(), func(ctx context.Context, tx *store.ReadTx) (designSnapshot, error) {
+		return readDesign(ctx, tx, t)
+	}, func(ctx context.Context, message watch.Message[designSnapshot]) error {
+		reply := &webv1.WatchDesignFileResponse{Position: &webv1.FeedPosition{Value: uint64(message.Position)}}
+		switch {
+		case message.Snapshot != nil:
+			file := s.withFileStat(ctx, message.Snapshot.Records[0])
+			reply.Change = &webv1.WatchDesignFileResponse_All{All: &webv1.DesignFileList{Files: []*webv1.DesignFile{file}}}
+		case message.Saved != nil:
+			reply.Change = &webv1.WatchDesignFileResponse_Saved{Saved: s.withFileStat(ctx, *message.Saved)}
+		default:
+			reply.Change = &webv1.WatchDesignFileResponse_RemovedId{RemovedId: message.RemovedKey}
+		}
+		return transport.Send(ctx, func() error { return stream.Send(reply) })
+	})
+}
+
+func (s *Service) withFileStat(ctx context.Context, view designSnapshot) *webv1.DesignFile {
+	if !view.file.GetExists() || view.main.checkout == "" {
+		return view.file
+	}
+	result, err := s.call(ctx, view.main, machinecalls.Request{Call: &linkv1.MachineCall{
+		Kind: &linkv1.MachineCall_StatFile{StatFile: &linkv1.StatFile{Path: view.file.Path}},
+	}})
+	if err == nil {
+		view.file.ModifiedAt = result.Reply.GetStatFile().GetModifiedAt()
+	}
+	return view.file
+}
+
+func (s *Service) CreateDesignFile(ctx context.Context, req *connect.Request[webv1.CreateDesignFileRequest]) (*connect.Response[webv1.CreateDesignFileResponse], error) {
+	t, err := newTarget("", req.Msg.GetRepositoryId())
+	if err != nil {
+		return nil, publicError(err)
+	}
+	err = s.write(ctx, req.Header(), lgtmv1connect.MockupServiceCreateDesignFileProcedure, req.Msg, func(ctx context.Context, tx *store.Tx) error {
+		if _, err := resolveTarget(ctx, tx, t, false); err != nil {
+			return err
+		}
+		p, err := repositoryAgent(ctx, tx, t.repositoryID)
+		if err != nil {
+			return err
+		}
+		held, err := s.options.Held(ctx, tx, p.machine)
+		if err != nil {
+			return err
+		}
+		if !held {
+			return errAgentOffline
+		}
+		if current, err := repositoryAgent(ctx, tx, t.repositoryID); err != nil || current != p {
+			if err != nil {
+				return err
+			}
+			return errChanged
+		}
+		_, err = s.options.Agents.DeliverMessage(ctx, tx, p.machine, p.agent,
+			agents.MessageOrigin{Kind: webv1.MessageOrigin_MESSAGE_ORIGIN_LGTM_STUDIO}, createMessage)
+		if agents.CannotReceive(err) {
+			return errNoAgent
+		}
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(&webv1.CreateDesignFileResponse{}), nil
+}

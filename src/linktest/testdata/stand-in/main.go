@@ -59,9 +59,10 @@ type config struct {
 	Replay []string `json:"replay"`
 	// Options are the session's configuration options in the shape of ACP.
 	Options []map[string]any `json:"options"`
-	// Turns holds the actions of each prompt in order. A prompt beyond the list answers
-	// "answer: " followed by its text.
-	Turns [][]action `json:"turns"`
+	// Turns holds the actions of each prompt in order. An unscripted prompt echoes its text
+	// unless the prompt ends because the account has no usage left.
+	Turns [][]action   `json:"turns"`
+	Usage *promptUsage `json:"usage"`
 }
 
 // action is one step of a turn. Exactly one field is set.
@@ -105,6 +106,9 @@ type action struct {
 	// Environment writes the marker file Marks+Environment with the stand-in's environment, as a
 	// JSON list of NAME=value entries in order. An agent's commands inherit this environment.
 	Environment string `json:"environment,omitempty"`
+	// Isolation tries what an agent's commands would try inside its sandbox, and writes down each
+	// outcome (stage 2, part 12; see isolation.go).
+	Isolation *isolationStep `json:"isolation,omitempty"`
 }
 
 // lingerLimit bounds how long a lingering stand-in outlives its input, so that a check that
@@ -221,6 +225,9 @@ func main() {
 	if usageMain(os.Args) { // The roles of the checks of account usage (usage.go).
 		return
 	}
+	if isolationMain(os.Args) { // The background process of the checks of isolation (isolation.go).
+		return
+	}
 	if len(os.Args) != 2 {
 		fmt.Fprintln(os.Stderr, "Use stand-in with one configuration file.")
 		os.Exit(2)
@@ -245,6 +252,9 @@ func run(path string, input io.Reader, output io.Writer) error {
 	if json.Unmarshal(data, &cfg) != nil {
 		return errors.New("The configuration is not valid JSON.")
 	}
+	signInStart(path, &cfg) // The checks of sign-ins held by the server (signins.go).
+	// The checks of guardrail files (agentfiles.go).
+	agentFilesStart(path, &cfg)
 	s := &standIn{cfg: cfg, out: output, turns: make(chan *turn, 64)}
 	if cfg.Journal != "" {
 		s.journal, err = os.OpenFile(cfg.Journal, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
@@ -328,6 +338,9 @@ func (s *standIn) handle(line []byte) error {
 		}
 		return s.open(message, false)
 	case "session/set_config_option":
+		if s.refusedOption(message) { // The checks of the extras of a conversation (extras.go).
+			return s.fail(message.ID, -32602, "Invalid params")
+		}
 		return s.setOption(message)
 	case "session/prompt":
 		return s.prompt(message)
@@ -388,7 +401,7 @@ func (s *standIn) open(message frame, fresh bool) error {
 	_ = json.Unmarshal(message.Params, &params)
 	session := s.cfg.SessionID
 	if !fresh {
-		if !slices.Contains(s.cfg.Sessions, params.SessionID) {
+		if !slices.Contains(s.cfg.Sessions, params.SessionID) && !signInSessionSaved(params.SessionID) {
 			return s.write(map[string]any{"jsonrpc": "2.0", "id": message.ID, "error": map[string]any{
 				"code": -32002, "message": "Resource not found", "data": map[string]string{"sessionId": params.SessionID},
 			}})
@@ -397,11 +410,13 @@ func (s *standIn) open(message frame, fresh bool) error {
 	}
 	s.mu.Lock()
 	s.session, s.cwd, s.reports = session, params.CWD, asksForStartReport(params.Meta)
+	signInRecord(session, message.Method, "")
 	if len(params.MCPServers) == 0 {
 		params.MCPServers = codexConfigServers()
 	}
 	s.servers, s.allowed = params.MCPServers, allowRules(params.Meta)
 	s.mu.Unlock()
+	agentFilesOpen(message) // The checks of guardrail files (agentfiles.go).
 	if message.Method == "session/load" {
 		// A load replays the saved conversation before it answers.
 		for _, text := range s.cfg.Replay {
@@ -479,6 +494,7 @@ func (s *standIn) prompt(message frame) error {
 			"code": -32002, "message": "Resource not found", "data": map[string]string{"sessionId": params.SessionID},
 		}})
 	}
+	signInRecord(params.SessionID, "prompt", text.String())
 	index := s.prompts
 	s.prompts++
 	reports, cwd := s.reports, s.cwd
@@ -488,6 +504,10 @@ func (s *standIn) prompt(message frame) error {
 	actions := []action{{Text: "answer: " + text.String()}}
 	if index < len(s.cfg.Turns) {
 		actions = s.cfg.Turns[index]
+	} else if s.cfg.Usage.exhausted(index) {
+		actions = nil
+	} else if text.String() == compactCommand { // The harness's own compaction (extras.go).
+		actions = compactActions()
 	}
 	if slices.ContainsFunc(actions, func(step action) bool { return step.Report }) {
 		reports = false
@@ -615,10 +635,14 @@ func (s *standIn) step(current *turn, step action) bool {
 		os.Exit(*step.Exit)
 	case step.Call != nil && step.Call.Server == permissionServer: // The permission checks (permissions.go).
 		return s.permissionStep(current, *step.Call)
+	case step.Call != nil && step.Call.Server == extrasServer: // The extras of a conversation (extras.go).
+		return s.extrasStep(current, *step.Call)
 	case step.Call != nil && step.Call.Tool == listToolsTool:
 		return s.listTools(current, *step.Call)
 	case step.Call != nil:
 		return s.callTool(current, *step.Call)
+	case step.Isolation != nil:
+		return s.runIsolation(current, *step.Isolation)
 	case step.Environment != "":
 		env := os.Environ()
 		slices.Sort(env)
@@ -782,7 +806,7 @@ func (s *standIn) startReport(session, cwd string) error {
 	return s.write(object{{"jsonrpc", "2.0"}, {"method", "_claude/sdkMessage"}, {"params", object{
 		{"sessionId", session},
 		{"message", object{{"type", "system"}, {"subtype", "init"}, {"cwd", cwd},
-			{"mcp_servers", servers}, {"plugins", []any{}}, {"skills", []string{}}}},
+			{"mcp_servers", servers}, {"plugins", []any{}}, {"skills", agentFilesSkills()}}},
 	}}})
 }
 

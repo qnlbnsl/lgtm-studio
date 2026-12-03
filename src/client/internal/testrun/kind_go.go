@@ -27,6 +27,8 @@ type goPackage struct {
 	dir     string
 	program string
 	failure string
+	// tests are the tests and examples that the program lists, once a part asked for them.
+	tests []string
 }
 
 // goKind is the kind go. An item is the import path and a test's name, separated by one space.
@@ -52,6 +54,11 @@ func (k *goKind) list(ctx context.Context, w *workspace) ([]string, string, erro
 	if err != nil {
 		return nil, output, err
 	}
+	if w.changes != nil {
+		if paths, output, err = k.selectChanged(ctx, w, paths, w.changes.matching(k.suite)); err != nil {
+			return nil, output, err
+		}
+	}
 	if output, err := k.build(ctx, w, paths); err != nil {
 		return nil, output, err
 	}
@@ -65,25 +72,73 @@ func (k *goKind) list(ctx context.Context, w *workspace) ([]string, string, erro
 		if pkg.program == "" {
 			continue
 		}
-		result := w.launch.run(ctx, process{
-			argv: []string{pkg.program, "-test.list", "^(Test|Example)"}, dir: pkg.dir, env: w.env,
-			limit: goListLimit, keep: listOutputLimit,
-		})
-		if result.err != nil || result.exitCode != 0 {
-			// A test program that cannot list fails as its package.
-			k.setFailure(importPath, result.output)
+		tests, ok := k.listTests(ctx, w, importPath)
+		if !ok {
 			items = append(items, importPath+" "+buildFailed)
 			continue
 		}
-		for line := range strings.SplitSeq(result.output, "\n") {
-			name := strings.TrimSpace(line)
-			if goTestName.MatchString(name) {
-				items = append(items, importPath+" "+name)
-			}
+		for _, name := range tests {
+			items = append(items, importPath+" "+name)
 		}
 	}
 	slices.Sort(items)
 	return slices.Compact(items), "", nil
+}
+
+// listTests lists the tests and examples of a package's test program, once. A program that cannot
+// list fails as its package.
+func (k *goKind) listTests(ctx context.Context, w *workspace, importPath string) ([]string, bool) {
+	pkg := k.pkg(importPath)
+	if pkg.tests != nil {
+		return pkg.tests, true
+	}
+	result := w.launch.run(ctx, process{
+		argv: []string{pkg.program, "-test.list", "^(Test|Example)"}, dir: pkg.dir, env: w.env,
+		limit: goListLimit, keep: listOutputLimit,
+	})
+	if result.err != nil || result.exitCode != 0 {
+		k.setFailure(importPath, result.output)
+		return nil, false
+	}
+	tests := []string{}
+	for line := range strings.SplitSeq(result.output, "\n") {
+		if name := strings.TrimSpace(line); goTestName.MatchString(name) {
+			tests = append(tests, name)
+		}
+	}
+	slices.Sort(tests)
+	k.mu.Lock()
+	pkg = k.packages[importPath]
+	pkg.tests = tests
+	k.packages[importPath] = pkg
+	k.mu.Unlock()
+	return tests, true
+}
+
+// missing returns the named items whose package the source does not hold, or whose test program
+// lists no such test (rule 52). A package that does not compile is not missing: its items fail
+// with the compiler's output. The item of a failed build is missing where the package compiles.
+func (k *goKind) missing(ctx context.Context, w *workspace, items []string) []string {
+	var missing []string
+	for _, item := range items {
+		importPath, name, ok := strings.Cut(item, " ")
+		pkg := k.pkg(importPath)
+		switch {
+		case !ok || pkg.dir == "":
+			missing = append(missing, item)
+		case pkg.failure != "":
+		case pkg.program == "":
+			missing = append(missing, item)
+		case name == buildFailed:
+			missing = append(missing, item)
+		default:
+			tests, listed := k.listTests(ctx, w, importPath)
+			if _, found := slices.BinarySearch(tests, name); listed && !found {
+				missing = append(missing, item)
+			}
+		}
+	}
+	return missing
 }
 
 // ready builds the test programs of the packages that the items name.

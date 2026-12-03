@@ -30,15 +30,12 @@ import (
 // PostgreSQL, with the stand-in of sprint 6 as the adapter of every agent. A lead's stand-in calls
 // LGTM Studio's tools through the real tool process that the client gives its session.
 //
-// The design leaves three names to the builders of sprint 7, and the checks choose these:
+// The sprint 7 checks use these names:
 //   - The arguments of a tool are the fields of its request in tools.proto, by their names in the
 //     proto file. A role is one of builder, test_writer and reviewer. A permission level is the
 //     name of its value without the prefix, in lower case, such as automatic_review.
-//   - The file of a role in the replacing folder is named after the role with the extension .md,
-//     such as builder.md.
-//   - The replacing folder is set through the field RolesFolder of servertest.Options, and the time
-//     after which a worker stalls through the field WorkerStall of its Limits. A case that needs
-//     one of them fails on its own assertion while the field is missing.
+//   - The time after which a worker stalls is set through the field WorkerStall of the server's
+//     test limits.
 
 const (
 	sprintSevenTask   = "sprint seven builder task"

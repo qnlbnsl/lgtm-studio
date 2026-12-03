@@ -5,19 +5,26 @@
 // the sample engine inside this page.
 import { createClient, createRouterTransport, type Client, type Transport } from '@connectrpc/connect';
 import { createConnectTransport } from '@connectrpc/connect-web';
+import { ActionService } from '@lgtm/api/actions';
+import { AgentFilesService } from '@lgtm/api/agent_files';
 import { AgentService } from '@lgtm/api/agents';
 import { FileService, GitService } from '@lgtm/api/checkouts';
 import { ClientService } from '@lgtm/api/clients';
+import { HarnessSettingsService } from '@lgtm/api/harness_settings';
 import { MapService } from '@lgtm/api/map';
+import { MockupService } from '@lgtm/api/mockups';
+import { NotificationService } from '@lgtm/api/notifications';
 import { PreviewService } from '@lgtm/api/preview';
 import { ProjectService } from '@lgtm/api/projects';
 import { RequestService } from '@lgtm/api/requests';
 import { SessionService, type GetServerResponse } from '@lgtm/api/session';
 import { SettingsService } from '@lgtm/api/settings';
 import { SignInService } from '@lgtm/api/signins';
+import { TerminalService } from '@lgtm/api/terminals';
 import { TestService } from '@lgtm/api/tests';
 import { UsageService } from '@lgtm/api/usage';
 import { WorkService } from '@lgtm/api/work';
+import { WorkflowService } from '@lgtm/api/workflows';
 import { SAMPLE } from './address';
 import { offersSharedStreams, sharingTransport } from './shared-streams';
 import { t } from '../texts';
@@ -27,7 +34,10 @@ export const CONTRACT = 1;
 export interface Api {
   session: Client<typeof SessionService>;
   clients: Client<typeof ClientService>;
+  harnessSettings: Client<typeof HarnessSettingsService>;
   maps: Client<typeof MapService>;
+  mockups: Client<typeof MockupService>;
+  notifications: Client<typeof NotificationService>;
   previews: Client<typeof PreviewService>;
   projects: Client<typeof ProjectService>;
   agents: Client<typeof AgentService>;
@@ -39,6 +49,10 @@ export interface Api {
   signIns: Client<typeof SignInService>;
   settings: Client<typeof SettingsService>;
   tests: Client<typeof TestService>;
+  agentFiles: Client<typeof AgentFilesService>;
+  workflows: Client<typeof WorkflowService>;
+  terminals: Client<typeof TerminalService>;
+  actions: Client<typeof ActionService>;
 }
 export interface ServerCandidate { url: string; clients: Api; server: GetServerResponse }
 let current: ServerCandidate | null = null;
@@ -77,7 +91,10 @@ export async function openServer(url: string, sample: { signedIn: boolean }): Pr
   const clients: Api = {
     session: createClient(SessionService, transport),
     clients: createClient(ClientService, transport),
+    harnessSettings: createClient(HarnessSettingsService, transport),
     maps: createClient(MapService, transport),
+    mockups: createClient(MockupService, transport),
+    notifications: createClient(NotificationService, transport),
     previews: createClient(PreviewService, transport),
     projects: createClient(ProjectService, transport),
     agents: createClient(AgentService, transport),
@@ -89,6 +106,10 @@ export async function openServer(url: string, sample: { signedIn: boolean }): Pr
     signIns: createClient(SignInService, transport),
     settings: createClient(SettingsService, transport),
     tests: createClient(TestService, transport),
+    agentFiles: createClient(AgentFilesService, transport),
+    workflows: createClient(WorkflowService, transport),
+    terminals: createClient(TerminalService, transport),
+    actions: createClient(ActionService, transport),
   };
   const server = await clients.session.getServer({}, { timeoutMs: 6000 });
   if (server.product !== 'lgtm-studio') throw new WrongServer(t('server.api.open_server.what_answers_there_is_not_an'));

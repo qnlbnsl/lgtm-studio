@@ -15,11 +15,13 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/harnesssettings"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/selection"
 )
 
 const (
@@ -130,6 +132,9 @@ type resumeRequest struct {
 	// withoutTurn resumes the saved session of an idle agent and writes no message. It applies only
 	// to an automatic resume of an agent that has a saved session.
 	withoutTurn bool
+	// crash is a restart of the stall watch after the agent's harness process died. Its turn opens
+	// with the fixed message of a crash. Stage 2, part 9, sprint D.
+	crash bool
 }
 
 // carriedMessage is a message that waited for its delivery when the agent ended, and that an
@@ -146,14 +151,16 @@ type carriedMessage struct {
 func (s *Service) resumeLocked(ctx context.Context, tx *store.Tx, machineID, agentID string, req resumeRequest) (int64, error) {
 	message := req.message
 	var lead resumeLead
+	var machine machines.Machine
 	if err := tx.QueryRow(ctx, `
 SELECT state, holds_folder, session_id, coalesce(failure_reason, ''), failure_before_start,
        harness, model_id, effort_id, permission_level, last_turn, project_id,
-       coalesce((SELECT p.archived FROM projects p WHERE p.id = agents.project_id AND p.machine_id = agents.machine_id), false)
+       coalesce((SELECT p.archived FROM projects p WHERE p.id = agents.project_id AND p.machine_id = agents.machine_id), false),
+       (SELECT m.isolation FROM machines m WHERE m.id = agents.machine_id)
 FROM agents WHERE id = $1 AND machine_id = $2`, agentID, machineID).Scan(
 		&lead.state, &lead.holdsFolder, &lead.sessionID, &lead.failureReason, &lead.beforeStart,
 		&lead.harness, &lead.modelID, &lead.effortID, &lead.permission, &lead.lastTurn, &lead.projectID,
-		&lead.archived); err != nil {
+		&lead.archived, &machine.Isolation); err != nil {
 		return 0, err
 	}
 	if lead.state != "stopped" && lead.state != "failed" {
@@ -181,6 +188,9 @@ FROM agents WHERE id = $1 AND machine_id = $2`, agentID, machineID).Scan(
 	if start.ReadOnlyFolders, err = projects.ReadOnlyFolders(ctx, tx, lead.projectID); err != nil {
 		return 0, err
 	}
+	if start.GitIdentity, start.RemoveCredits, err = s.startGit(ctx, tx, lead.projectID); err != nil {
+		return 0, err
+	}
 	folderID, originalGoal = folder.id, folder.goal
 	// A resumed agent keeps the tool set of its first start. The repository agent has the tools of
 	// a lead and the tools for projects and the plan, and a worker has the tools of a worker.
@@ -196,7 +206,9 @@ FROM agents WHERE id = $1 AND machine_id = $2`, agentID, machineID).Scan(
 	if err != nil {
 		return 0, err
 	}
-	if !description.GetSignedIn() {
+	// Descriptions also run inside isolation. A failed probe takes precedence over a missing
+	// signed-in description, so the client can report the isolation failure to the thread.
+	if !reportedIsolationUnavailable(machine) && !description.GetSignedIn() {
 		return 0, errResumeSignedOut
 	}
 	// The resumed start receives the agent's recorded sign-in while it can be used, and otherwise
@@ -206,6 +218,22 @@ FROM agents WHERE id = $1 AND machine_id = $2`, agentID, machineID).Scan(
 		return 0, err
 	}
 	start.SignInId = startSignInID(signIn)
+	if start.ModelId == nil || start.EffortId == nil {
+		defaults, err := harnesssettings.Defaults(ctx, tx, lead.harness)
+		if err != nil {
+			return 0, err
+		}
+		var signInModelID string
+		if lead.resumeOpensNewSession() && signIn != nil {
+			signInModelID = signIn.DefaultModel
+		}
+		choice := selection.ResolveStartDefaults(selection.Candidate{Harness: lead.harness,
+			Model: start.GetModelId(), Effort: start.GetEffortId()}, signInModelID, defaults,
+			func(model, effort string) bool {
+				return supportsLeadSelection(lead.harness, description, model, effort)
+			})
+		start.ModelId, start.EffortId = optionalChoice(choice.Model), optionalChoice(choice.Effort)
+	}
 
 	origin := ownerMessage
 	if message == "" {
@@ -226,6 +254,11 @@ FROM agents WHERE id = $1 AND machine_id = $2`, agentID, machineID).Scan(
 		// The runner resumes the session and writes nothing, so the start opens no turn.
 		start.ResumeSessionId = lead.sessionID
 		start.Goal = ""
+	case req.crash:
+		// The restart after a crash opens its turn with the fixed message of a crash.
+		start.ResumeSessionId = lead.sessionID
+		message = crashRestartMessage
+		start.Goal = crashRestartMessage
 	case req.automatic:
 		// The resumed turn opens with the fixed message of a restart. The messages that never
 		// reported their delivery follow it in the order of their items: inside the opening
@@ -263,12 +296,11 @@ FROM agents WHERE id = $1 AND machine_id = $2`, agentID, machineID).Scan(
 		start.OpeningTurn = uint64(lastItem + 2)
 	}
 
-	instructions, err := s.composeResumeInstructions(ctx, tx, agentID)
+	// A resume composes the instructions, the guardrail text and the agent files as they are now,
+	// so a change since the earlier start reaches it. Stage 2, part 10, rule 36.
+	instructions, plan, err := s.composeResumeInstructions(ctx, tx, agentID, lead.projectID, lead.harness, start)
 	if err != nil {
 		return 0, err
-	}
-	if s.roles != nil {
-		start.InstructionsSha256 = instructions.Hash()
 	}
 	// A resume of the session expects the account of the agent's latest start when it is known. A
 	// start that opens a new session expects the slot's current account, which the client checks.
@@ -296,10 +328,8 @@ FROM agents WHERE id = $1 AND machine_id = $2`, agentID, machineID).Scan(
 			return 0, err
 		}
 	}
-	if s.roles != nil {
-		if err := instructions.Save(ctx, tx, machineID, agentID, startID); err != nil {
-			return 0, err
-		}
+	if err := s.saveStartSetup(ctx, tx, instructions, plan, machineID, agentID, startID); err != nil {
+		return 0, err
 	}
 	if err := folder.reserve(ctx, tx, agentID, startID); err != nil {
 		return 0, err
@@ -319,14 +349,14 @@ FROM agents WHERE id = $1 AND machine_id = $2`, agentID, machineID).Scan(
 UPDATE agents SET state = 'starting', start_id = $2, run_id = NULL,
     session_id = CASE WHEN $3 THEN NULL ELSE session_id END, mode_id = NULL,
     failure_reason = NULL, failure_before_start = false, holds_folder = true, lost_at = NULL,
-    resume_mark = NULL, start_without_turn = $4,
+    resume_mark = NULL, start_without_turn = $4, model_id = $5, effort_id = $6,
     created_at = clock_timestamp(), started_at = NULL, last_output_at = NULL,
     start_turn = CASE WHEN $4 THEN start_turn ELSE last_item_number + 1 END,
     last_turn = CASE WHEN $4 THEN last_turn ELSE last_item_number + 1 END,
     last_item_number = CASE WHEN $4 THEN last_item_number ELSE last_item_number + 1 END,
     thread_revision = CASE WHEN $4 THEN thread_revision ELSE thread_revision + 1 END,
     state_thread_revision = CASE WHEN $4 THEN thread_revision ELSE thread_revision + 1 END
-WHERE id = $1 RETURNING start_turn, thread_revision`, agentID, startID, start.ResumeSessionId == nil, withoutTurn).Scan(&turn, &revision)
+WHERE id = $1 RETURNING start_turn, thread_revision`, agentID, startID, start.ResumeSessionId == nil, withoutTurn, start.ModelId, start.EffortId).Scan(&turn, &revision)
 	if err != nil {
 		return 0, err
 	}
@@ -496,24 +526,35 @@ RETURNING failure_reason, last_turn`, agentID).Scan(&reason, &lastTurn)
 }
 
 // composeResumeInstructions composes the instructions of the agent's role again, from the files
-// as they are now. The role is that of the agent's latest stored instructions; an agent without
-// stored instructions is a lead, the only role that a start without instructions had.
-func (s *Service) composeResumeInstructions(ctx context.Context, tx *store.Tx, agentID string) (roles.Instructions, error) {
+// as they are now, with the guardrail text and the agent files of the agent's project (stage 2,
+// part 10). The role is that of the agent's latest stored instructions; an agent without stored
+// instructions is a lead, the only role that a start without instructions had.
+func (s *Service) composeResumeInstructions(ctx context.Context, tx *store.Tx, agentID, projectID, harness string, start *linkv1.StartAgent) (roles.Instructions, roles.StartPlan, error) {
 	if s.roles == nil {
-		return roles.Instructions{}, nil
+		return roles.Instructions{}, nil, nil
 	}
 	role, found, err := roles.RoleOf(ctx, tx, agentID)
 	if err != nil {
-		return roles.Instructions{}, err
+		return roles.Instructions{}, nil, err
 	}
 	if !found {
 		role = webv1.AgentRole_AGENT_ROLE_PROJECT_LEAD
 	}
 	var name string
 	if err := tx.QueryRow(ctx, "SELECT name FROM agents WHERE id = $1", agentID).Scan(&name); err != nil {
-		return roles.Instructions{}, err
+		return roles.Instructions{}, nil, err
 	}
-	return s.roles.Compose(role, name)
+	return s.composeStart(ctx, tx, role, name, projectID, harness, start)
+}
+
+// reportedIsolationUnavailable reports that the machine explicitly reported a failed probe.
+func reportedIsolationUnavailable(machine machines.Machine) bool {
+	switch machine.LastIsolation().GetState() {
+	case linkv1.IsolationState_ISOLATION_STATE_MISSING, linkv1.IsolationState_ISOLATION_STATE_REFUSED:
+		return true
+	default:
+		return false
+	}
 }
 
 func resumeWriteError(err error) error {

@@ -7,10 +7,13 @@ import (
 	"github.com/jackc/pgx/v5"
 	"google.golang.org/protobuf/proto"
 
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/harnesssettings"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/selection"
 )
 
 var _ projects.AgentLifecycle = (*Service)(nil)
@@ -27,11 +30,16 @@ SELECT count(*) FROM agents WHERE machine_id = $1
 	return count, err
 }
 
-// CreateLead saves a starting lead and its first user item under the caller's machine lock. It
-// chooses the lead's sign-in: the one that lead.SignInId names, or the preferred sign-in of the
-// harness on the machine (rule 42). It sets lead.SignInId to the chosen sign-in, and lead.ModelId
-// to the sign-in's model for new agents when the lead names no model (rule 11), so that the caller's
-// start carries both. Stage 2, part 6.
+type leadChoiceSelected struct{}
+
+// WithSelectedLeadChoice marks a context where the repository agent already supplies one
+// registry candidate, at its requested complexity.
+func WithSelectedLeadChoice(ctx context.Context) context.Context {
+	return context.WithValue(ctx, leadChoiceSelected{}, true)
+}
+
+// CreateLead saves a starting lead and its first user item under the caller's machine lock.
+// It returns the selected model, effort and sign-in in lead.
 func (s *Service) CreateLead(ctx context.Context, tx *store.Tx, lead *webv1.Agent, goal string) error {
 	description, err := requireLeadChoice(ctx, tx, lead)
 	if err != nil {
@@ -42,7 +50,37 @@ func (s *Service) CreateLead(ctx context.Context, tx *store.Tx, lead *webv1.Agen
 		return err
 	}
 	lead.SignInId = startSignInID(signIn)
-	lead.ModelId = signInModel(lead.GetHarness(), description, signIn, lead.ModelId, lead.EffortId)
+	defaults, err := harnesssettings.Defaults(ctx, tx, lead.GetHarness())
+	if err != nil {
+		return err
+	}
+	candidates := []selection.Candidate{{Harness: lead.GetHarness(), Model: lead.GetModelId(), Effort: lead.GetEffortId()}}
+	if ctx.Value(leadChoiceSelected{}) == nil {
+		registry, err := selection.ForProject(ctx, tx, lead.GetProjectId())
+		if err != nil {
+			return err
+		}
+		candidates = registry.StartCandidates(lead.GetHarness(), "lead", linkv1.WorkerComplexity_WORKER_COMPLEXITY_MEDIUM, lead.ModelId, lead.EffortId)
+	}
+	supports := func(model, effort string) bool {
+		return supportsLeadSelection(lead.GetHarness(), description, model, effort)
+	}
+	signInModelID := ""
+	if signIn != nil {
+		signInModelID = signIn.DefaultModel
+	}
+	found := false
+	for _, candidate := range candidates {
+		choice := selection.ResolveStartDefaults(candidate, signInModelID, defaults, supports)
+		if supports(choice.Model, choice.Effort) {
+			lead.ModelId, lead.EffortId = optionalChoice(choice.Model), optionalChoice(choice.Effort)
+			found = true
+			break
+		}
+	}
+	if !found {
+		return projects.ErrLeadChoiceUnavailable
+	}
 	var signInRevision *int64
 	if signIn != nil {
 		signInRevision = &signIn.Revision
@@ -80,8 +118,7 @@ WHERE id = $1 AND (start_id IS NULL OR start_id = $2)`, agentID, startID)
 	return nil
 }
 
-// requireLeadChoice checks the lead's choice against the machine's latest description of its
-// harness, and returns that description.
+// requireLeadChoice reads the machine's latest usable description of the lead's harness.
 func requireLeadChoice(ctx context.Context, tx *store.Tx, lead *webv1.Agent) (*webv1.HarnessDescription, error) {
 	if !leadHarness(lead.GetHarness()) {
 		return nil, projects.ErrLeadChoiceUnavailable
@@ -90,7 +127,7 @@ func requireLeadChoice(ctx context.Context, tx *store.Tx, lead *webv1.Agent) (*w
 	if err != nil {
 		return nil, err
 	}
-	if !supportsLeadSelection(lead.GetHarness(), description, lead.GetModelId(), lead.GetEffortId()) {
+	if !supportsLeadSelection(lead.GetHarness(), description, "", "") {
 		return nil, projects.ErrLeadChoiceUnavailable
 	}
 	return description, nil

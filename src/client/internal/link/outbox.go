@@ -7,6 +7,7 @@ import (
 	"errors"
 	"math"
 
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/state"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	bolt "go.etcd.io/bbolt"
 	"google.golang.org/protobuf/proto"
@@ -18,12 +19,18 @@ type Event struct {
 	Payload []byte
 }
 
+var errSaveCheckout = errors.New("link: could not save the checkout in client state")
+
 // Append stores a payload and returns its number after the commit.
 func (s *Store) Append(payload []byte) (uint64, error) {
 	return s.appendContext(context.Background(), payload)
 }
 
 func (s *Store) appendFilteredReport(ctx context.Context, filter *OutgoingFilter, event *linkv1.Event) (uint64, error) {
+	return s.appendReport(ctx, filter, event, false)
+}
+
+func (s *Store) appendReport(ctx context.Context, filter *OutgoingFilter, event *linkv1.Event, saveCheckout bool) (uint64, error) {
 	if err := ctx.Err(); err != nil {
 		return 0, err
 	}
@@ -37,21 +44,26 @@ func (s *Store) appendFilteredReport(ctx context.Context, filter *OutgoingFilter
 	if err != nil {
 		return 0, errInvalidReport
 	}
-	number, err := s.appendAtNext(ctx, func(number uint64) ([]byte, error) {
+	number, err := s.appendAtNext(ctx, func(number uint64) ([]byte, string, error) {
 		report.Number = number
 		if proto.Size(report) <= eventWireLimit {
-			return payload, nil
+			var checkoutPath string
+			if saveCheckout {
+				checkoutPath = report.GetFolderSeen().GetFacts().GetResolvedPath()
+			}
+			return payload, checkoutPath, nil
 		}
 		seen := report.GetFolderSeen()
 		if seen.GetFacts() == nil {
-			return nil, ErrEventTooLarge
+			return nil, "", ErrEventTooLarge
 		}
 		seen.Result = &linkv1.FolderSeen_Refusal{Refusal: linkv1.FolderRefusal_FOLDER_REFUSAL_PATH_NOT_USABLE}
 		if proto.Size(report) > eventWireLimit {
-			return nil, ErrEventTooLarge
+			return nil, "", ErrEventTooLarge
 		}
 		report.Number = 0
-		return encodeReport(report)
+		refusal, err := encodeReport(report)
+		return refusal, "", err
 	})
 	if errors.Is(err, ErrSequenceExhausted) && s.Len() != 0 {
 		// Let the last legal event drain before stopping for exhaustion.
@@ -61,11 +73,12 @@ func (s *Store) appendFilteredReport(ctx context.Context, filter *OutgoingFilter
 }
 
 func (s *Store) appendContext(ctx context.Context, payload []byte) (uint64, error) {
-	return s.appendAtNext(ctx, func(uint64) ([]byte, error) { return payload, nil })
+	return s.appendAtNext(ctx, func(uint64) ([]byte, string, error) { return payload, "", nil })
 }
 
 // appendAtNext prepares and commits a payload using the same proposed number.
-func (s *Store) appendAtNext(ctx context.Context, prepare func(uint64) ([]byte, error)) (uint64, error) {
+// A nonempty checkout path is saved before the report can reach the server.
+func (s *Store) appendAtNext(ctx context.Context, prepare func(uint64) (payload []byte, checkoutPath string, err error)) (uint64, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := s.ready(); err != nil {
@@ -75,7 +88,7 @@ func (s *Store) appendAtNext(ctx context.Context, prepare func(uint64) ([]byte, 
 		return 0, err
 	}
 	n := s.events.next
-	payload, err := prepare(n)
+	payload, checkoutPath, err := prepare(n)
 	if err != nil {
 		return 0, err
 	}
@@ -88,6 +101,17 @@ func (s *Store) appendAtNext(ctx context.Context, prepare func(uint64) ([]byte, 
 	size := int64(len(payload))
 	if s.events.count >= s.opts.MaxEvents || size > s.opts.MaxBytes-s.events.bytes {
 		return 0, ErrOutboxFull
+	}
+	if checkoutPath != "" {
+		if s.fenced {
+			return 0, context.Canceled
+		}
+		if err := ctx.Err(); err != nil {
+			return 0, err
+		}
+		if err := state.RememberRepository(s.stateDir, checkoutPath); err != nil {
+			return 0, errSaveCheckout
+		}
 	}
 	key, next := numberKey(n), numberKey(n+1)
 	if err := s.updateContext(ctx, func(tx *bolt.Tx) error {

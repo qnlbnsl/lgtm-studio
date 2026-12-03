@@ -249,6 +249,11 @@ func (s stored) acceptable() bool {
 func (s *Service) answeredByTool(ctx context.Context, tx *store.Tx, refresh bool, request stored,
 	outcome webv1.RequestOutcome, answer *webv1.RequestAnswer, msg *webv1.AnswerRequestRequest,
 ) error {
+	// A permission request of a tool is a request of the action "Personal file". Stage 2, part 9,
+	// sprint J.
+	if request.kind == permissionKind {
+		return s.answeredPersonalFile(ctx, tx, refresh, request, outcome, answer)
+	}
 	question, err := request.question()
 	if err != nil {
 		return err

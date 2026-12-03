@@ -6,14 +6,16 @@ import { useState, useEffect, useMemo } from 'preact/hooks';
 import { Icon, cx, update, ago, useNow, persist, remember, useMedia, plural, href, MIN, HOUR, DAY } from '../lib';
 import { byId, agentOf, leadOf, teamOf, teamName, machineOf, placePath, isMain } from '../data';
 import * as act from '../actions';
-import { Avatar, Back, OwnerAvatar, Menu, Empty, ListResizer } from '../ui';
+import { Avatar, Back, OwnerAvatar, Menu, Empty, ListResizer, Dialog, MergeFacts, registerDialog } from '../ui';
 import type { ComponentChildren } from 'preact';
-import type { Id, Ms, State, Project, Team, MergeEvidence, MergeDelivery } from '../types';
+import type { DialogState, Id, Ms, State, Project, Team, MergeEvidence, MergeDelivery } from '../types';
 import { t as tx } from '../texts';
 import { timestampMs } from '@bufbuild/protobuf/wkt';
 import { ProjectMergeState } from '@lgtm/api/projects';
 import * as co from '../server/checkouts';
-import { projectRecord, reason } from '../server/sync';
+import { captureSession, projectRecord, reason } from '../server/sync';
+import * as actions from '../server/actions';
+import { approveMerge } from '../server/repositories';
 import { generateCommitMessage, serviceSettings, settingsOffered } from '../server/settings';
 
 // ---- the Git records --------------------------------------------------------------
@@ -1108,6 +1110,11 @@ function ServerIntegrate({ s, w, project, lead }: { s: State; w: Worktree; proje
         {w.behind ? tx('git.integrate.count_commits_ahead_of_parent_and', { count: w.ahead, parent, behind: w.behind }) : tx('git.integrate.count_commits_ahead_of_parent_only', { count: w.ahead, parent })}
       </span>
       {update}
+      {/* A merge that waits for the owner opens its review with the evidence that the server collects. */}
+      {waiting && actions.actionsOffered() && <button type="button" class="btn sm primary"
+        onClick={() => act.openDialog({ type: 'server-merge-review', projectId: project.id, branch: w.branch, target: merge.target, commits: w.ahead })}>
+        {tx('git.integrate.open_merge_review')}
+      </button>}
     </div>;
   }
   const line = !w.ahead && !w.behind ? tx('git.integrate.up_to_date_with_parent', { parent })
@@ -1138,6 +1145,66 @@ function ServerIntegrate({ s, w, project, lead }: { s: State; w: Worktree; proje
     </button>
   </div>;
 }
+// The review of a project's merge on a server: the newest full run on the branch's head, the newest product review, and
+// the size of the change against the merge target. Approve sends the owner's approval.
+function ServerMergeReview({ d, s }: { d: DialogState; s: State }) {
+  const [ev, setEv] = useState<actions.GetMergeEvidenceResponse | null>(null);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    const scope = captureSession();
+    if (!scope) return undefined;
+    let current = true;
+    actions.getMergeEvidence(scope, d.projectId).then((x) => { if (current) setEv(x); }, (e: unknown) => { if (current) setError(reason(e)); });
+    return () => { current = false; };
+  }, [d.projectId]);
+  const run = ev?.fullRun; const review = ev?.review;
+  const testsOk = !!run && run.state === actions.RunState.PASSED && !!ev?.fullRunOnHead;
+  const reviewOk = !!review && review.verdict.toLowerCase() === 'pass';
+  const evidence: MergeEvidence = {
+    tests: run ? {
+      ok: testsOk, text: '', value: actions.stateWord(run.state),
+      sub: ev!.fullRunOnHead ? tx('action_runs.merge.on_head', { commit: actions.shortCommit(run.commit) }) : tx('action_runs.merge.not_on_head', { commit: actions.shortCommit(run.commit) }),
+    } : { ok: false, text: '', value: tx('action_runs.merge.no_full_run') },
+    review: review ? { ok: reviewOk, text: '', value: tx('action_runs.merge.review_value', { verdict: review.verdict, grade: review.grade }), sub: tx('action_runs.merge.round', { round: review.round }) }
+      : { ok: false, text: '', value: tx('workflow.checks.no_review') },
+    commits: d.commits, files: ev?.files ?? 0, ...(ev && { add: Number(ev.added), del: Number(ev.deleted) }), conflicts: null,
+  };
+  const target = ev?.target || d.target; const branch = ev?.branch || d.branch;
+  const approve = async () => {
+    const scope = captureSession();
+    if (!scope || busy) return;
+    setBusy(true); setError('');
+    try {
+      await approveMerge(scope, d.projectId);
+      if (!scope.isCurrent()) return;
+      act.closeDialog();
+      act.toast(tx('repositories.page.merge_approved'));
+    } catch (e) {
+      if (scope.isCurrent()) setError(reason(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const ok = testsOk && reviewOk;
+  return <Dialog title={tx('action_runs.merge.title', { branch, target })} size="wide" onClose={act.closeDialog} foot={<>
+    <span class="why">{tx('dialogs.merge_review.only_you_can_merge_into_target', { target })}</span>
+    <button type="button" class="btn" onClick={act.closeDialog}>{tx('dialogs.merge_review.cancel')}</button>
+    <button type="button" class={cx('btn', ok && 'primary')} disabled={busy || !ev} onClick={() => void approve()}>
+      {ok ? tx('dialogs.merge_review.approve_and_merge') : tx('dialogs.merge_review.approve_without_evidence')}
+    </button>
+  </>}>
+    <div aria-busy={!ev && !error}>
+      {ev && <MergeFacts s={s} r={{ evidence, source: branch, target }} />}
+    </div>
+    {run?.tests && run.tests.failures.length > 0 && <ul class="col" aria-label={tx('action_runs.failed_tests')} style="gap:2px">
+      {run.tests.failures.map((f, n) => <li key={n} class="error-text truncate" title={f.message}>{f.file ? `${f.file} · ${f.name}` : f.name}</li>)}
+    </ul>}
+    {run && <a class="link" href={href(`/p/${d.projectId}/actions?run=${encodeURIComponent(run.id)}`)} onClick={act.closeDialog}>{tx('workflow.result.runs')}</a>}
+    {error && <p class="error-text" role="alert">{error}</p>}
+  </Dialog>;
+}
+registerDialog('server-merge-review', ServerMergeReview);
 function Integrate({ s, w, project, lead }: { s: State; w: Worktree; project: Project; lead?: Worktree | undefined }) {
   if (w.serverKey) return <ServerIntegrate s={s} w={w} project={project} lead={lead} />;
   return <SampleIntegrate s={s} w={w} project={project} />;

@@ -188,6 +188,7 @@ type steerLane struct {
 type steerMessage struct {
 	turn, item uint64
 	text       string
+	steerOnly  bool
 	// files are the message's attached files, or nil (attachments.go).
 	files    *messageFiles
 	previous <-chan struct{}
@@ -196,7 +197,7 @@ type steerMessage struct {
 	cancelled bool
 }
 
-// Steer puts a message into the running turn, or writes it as the next turn.
+// Steer tries to put a message into the running turn. Legacy commands may open a new turn.
 func (r *Runner) Steer(ctx context.Context, request *linkv1.Steer, canStart func() bool) (linkv1.CommandOutcome, error) {
 	run, err := r.admitSteer(request, canStart)
 	if err != nil {
@@ -217,7 +218,8 @@ func (r *Runner) admitSteer(request *linkv1.Steer, canStart func() bool) (action
 		return nil, errRunnerStopping
 	}
 	l := r.leads[request.StartId]
-	if l == nil || l.agent != request.AgentId || l.session == nil || l.turn == nil || request.Item <= l.latest {
+	if l == nil || l.agent != request.AgentId || l.session == nil || l.turn == nil ||
+		!request.GetSteerOnly() && request.Item <= l.latest {
 		return r.action(func(ctx context.Context) (linkv1.CommandOutcome, error) {
 			return refusedAction(ctx, canStart)
 		}), nil
@@ -231,7 +233,7 @@ func (r *Runner) admitSteer(request *linkv1.Steer, canStart func() bool) (action
 		}
 	}
 	m := &steerMessage{
-		turn: request.Turn, item: request.Item, text: request.Text,
+		turn: request.Turn, item: request.Item, text: request.Text, steerOnly: request.GetSteerOnly(),
 		files:    r.messageFilesOf(request.GetAgentId(), request.GetItem(), request.GetAttachments()),
 		previous: lane.tail, placed: make(chan struct{}),
 	}
@@ -264,19 +266,23 @@ func (r *Runner) runSteer(ctx context.Context, l *lead, m *steerMessage, canStar
 			return r.reportMessage(ctx, l, m.item, linkv1.MessageDeliveryOutcome_MESSAGE_DELIVERY_OUTCOME_WITHHELD)
 		}
 		host := l.turn
-		if !host.finished {
-			if steering && host.number == m.turn && steerableTurn(host) && l.session.capabilities.Steering {
-				host.steering++
-				r.mu.Unlock()
-				outcome, err, done := r.steerTurn(ctx, l, host, m)
-				if done {
-					return outcome, err
-				}
-				// The adapter has no running turn, or it refused the call: the message waits for
-				// the end of the turn and then begins the next one.
-				steering = false
-				continue
+		if steering && host.number == m.turn && steerableTurn(host) && l.session.capabilities.Steering {
+			host.steering++
+			r.mu.Unlock()
+			outcome, err, done := r.steerTurn(ctx, l, host, m)
+			if done {
+				return outcome, err
 			}
+			steering = false
+			continue
+		}
+		if m.steerOnly {
+			// The server holds the message and selects a Prompt after it applies TurnEnded.
+			r.placeMessageLocked(l, m)
+			r.mu.Unlock()
+			return actionDone, nil
+		}
+		if !host.finished {
 			// A harness without steering, or a turn that is not the named one, holds the message
 			// until the turn has its terminal report.
 			wait := host.numbered
@@ -381,7 +387,7 @@ func (r *Runner) beginMessageTurn(ctx context.Context, l *lead, m *steerMessage,
 	t.previous = l.turn.numbered
 	t.message, t.delivered = m, make(chan struct{})
 	t.files = m.files
-	l.turn, l.latest = t, t.number
+	l.turn, l.latest = t, max(l.latest, t.number)
 	r.mu.Unlock()
 	// The prompt checks the deadline again just before its first byte.
 	return r.runPrompt(ctx, l, t, m.text, canStart)
@@ -430,10 +436,12 @@ func (r *Runner) announceMessage(ctx context.Context, l *lead, t *runnerTurn, er
 // settleMessageLocked gives the message that begins turn t its place and releases the turn's
 // output. It does nothing for a turn without a message and for a settled one.
 func (r *Runner) settleMessageLocked(l *lead, t *runnerTurn) {
-	if t.message == nil {
+	if t.delivered == nil {
 		return
 	}
-	r.placeMessageLocked(l, t.message)
+	if t.message != nil {
+		r.placeMessageLocked(l, t.message)
+	}
 	select {
 	case <-t.delivered:
 	default:

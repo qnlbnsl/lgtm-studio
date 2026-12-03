@@ -23,7 +23,7 @@ const chunkBytes = 1 << 20
 // gives it its code.
 var (
 	errNotSourceOwner = store.NewDomainError("The header does not name a current start of an agent of this machine.")
-	errRunOwner       = store.NewDomainError("Sources of runs that the owner starts arrive with sprint 2.")
+	errRunOwner       = store.NewDomainError("The header does not name a test run that this machine is packing.")
 	errSourceMismatch = store.NewDomainError("The source does not match the byte count and the digest of its header.")
 	errNotSourceJob   = store.NewDomainError("The machine holds no open job of a run of that tree.")
 	errSourceGone     = store.NewDomainError("The server no longer holds the source.")
@@ -43,12 +43,18 @@ func sourceError(err error) error {
 	return err
 }
 
-// checkSourceOwner checks that the owner of a header is a current start of an agent of the machine
-// (rule 19). The owner of a run arrives with "Run all tests" of sprint 2.
+// checkSourceOwner checks that the machine owns the header's agent start or is packing its run.
 func checkSourceOwner(ctx context.Context, q machines.Querier, machineID string, header *linkv1.TestSourceHeader) error {
 	agent := header.GetAgent()
 	if agent == nil {
-		return errRunOwner
+		allowed, err := ownsPackingRun(ctx, q, machineID, header.GetRunId())
+		if err != nil {
+			return err
+		}
+		if !allowed {
+			return errRunOwner
+		}
+		return nil
 	}
 	var current bool
 	if err := q.QueryRow(ctx, `
@@ -63,11 +69,11 @@ SELECT EXISTS (SELECT FROM agents WHERE id = $1 AND start_id = $2 AND machine_id
 	return nil
 }
 
-// holdSource lets the start of the header's agent name a held tree in run_tests.
+// holdSource binds the tree to the header's agent start or packing run.
 func holdSource(ctx context.Context, tx *store.Tx, header *linkv1.TestSourceHeader) error {
 	agent := header.GetAgent()
 	if agent == nil {
-		return nil
+		return holdPackingSource(ctx, tx, header)
 	}
 	_, err := tx.Exec(ctx, `
 INSERT INTO test_source_holders (tree_id, agent_id, start_id) VALUES ($1, $2, $3)
@@ -75,30 +81,26 @@ ON CONFLICT DO NOTHING`, header.GetTreeId(), agent.GetAgentId(), agent.GetStartI
 	return err
 }
 
-// HasTestSource answers whether the server holds the tree of the header with the same byte count
-// and digest. A held tree becomes usable by the header's agent start, so that a second run of the
-// same tree sends no new source.
+// HasTestSource answers whether the server holds the tree of the header (rule 19). It binds a held
+// tree to the header's agent start or packing run. The byte count and the digest are not compared,
+// because git archive of a tree stamps its files with the time of the packing, so two packings of
+// one tree differ.
 func (p *Part) HasTestSource(ctx context.Context, tx *store.Tx, machineID string, header *linkv1.TestSourceHeader) (bool, error) {
 	if err := checkSourceOwner(ctx, tx, machineID, header); err != nil {
 		return false, sourceError(err)
 	}
-	var size int64
-	var digest []byte
-	err := tx.QueryRow(ctx, `SELECT size_bytes, sha256 FROM test_sources WHERE tree_id = $1`,
-		header.GetTreeId()).Scan(&size, &digest)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return false, nil
-	}
-	if err != nil {
+	var held bool
+	err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT FROM test_sources WHERE tree_id = $1)`, header.GetTreeId()).Scan(&held)
+	if err != nil || !held {
 		return false, err
-	}
-	if uint64(size) != header.GetSizeBytes() || !bytes.Equal(digest, header.GetSha256()) {
-		return false, nil
 	}
 	if _, err := tx.Exec(ctx, `UPDATE test_sources SET used_at = clock_timestamp() WHERE tree_id = $1`, header.GetTreeId()); err != nil {
 		return false, err
 	}
-	return true, holdSource(ctx, tx, header)
+	if err := holdSource(ctx, tx, header); err != nil {
+		return false, sourceError(err)
+	}
+	return true, nil
 }
 
 // StoreTestSource stores a source in chunks of 1 MiB, each in its own write, and records it when

@@ -358,11 +358,12 @@ SELECT l.id, p.id, p.name, NULL::text, ARRAY(
     ORDER BY s.number), false, l.created_at, 0,
     coalesce((SELECT n.need_to_know FROM team_need_to_know n WHERE n.team_id = l.id), $3::boolean)
 FROM projects p JOIN agents l ON l.id = p.lead_agent_id
-WHERE ($1 = '' OR p.id = $1) AND ($2 = '' OR l.id = $2)
+WHERE NOT p.deleted AND ($1 = '' OR p.id = $1) AND ($2 = '' OR l.id = $2)
 UNION ALL
 SELECT tm.id, tm.project_id, tm.name, a.branch, tm.sprint_ids, tm.deleted, tm.created_at, tm.number,
     coalesce((SELECT n.need_to_know FROM team_need_to_know n WHERE n.team_id = tm.id), $3::boolean)
-FROM teams tm LEFT JOIN agents a ON a.id = tm.id
+FROM teams tm JOIN projects p ON p.id = tm.project_id AND NOT p.deleted
+LEFT JOIN agents a ON a.id = tm.id
 WHERE ($1 = '' OR tm.project_id = $1) AND ($2 = '' OR tm.id = $2)
 ORDER BY 8, 1`
 

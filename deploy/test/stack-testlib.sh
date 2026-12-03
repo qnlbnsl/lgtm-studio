@@ -11,16 +11,19 @@ set -o pipefail
 export LC_ALL=C
 
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
+# shellcheck source=deploy/test/test-ports.sh
+source "$root/deploy/test/test-ports.sh" || { printf 'test-ports.sh could not be loaded.\n' >&2; exit 2; }
 PGIMG='postgres:16.16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d'
 BAOIMG='openbao/openbao:2.7.3@sha256:ba4b133eb9586630024e71a617e66f37f29cc3534cdd46a6233e098ceded8dc9'
 
-declare -A NCHECKS=() FAILED=()
+declare -A NCHECKS=() FAILED=() DISPLAY_PORTS=()
 ASSERTIONS=()
 PASSED=0
 FAILCOUNT=0
 STACKS=()
 P=''
 STATE=''
+DPORTS=''
 OUT=''
 RC=0
 WORK=$(mktemp -d)
@@ -64,15 +67,27 @@ rnd() { od -An -N4 -tx1 /dev/urandom | tr -d ' \n'; }
 # Projects and state folders
 # ---------------------------------------------------------------------------
 
+# Each stack has display ports of its own, so that its server never publishes the everyday
+# stack's 8790 to 8809 or another test stack's range.
 stack_new() {
     P=lgtm-s1v-$(rnd)
     STATE=$(mktemp -d)
     STACKS+=("$P|$STATE")
+    DPORTS=$(test_display_ports) || {
+        printf 'No free display ports could be chosen for the stack %s.\n' "$P" >&2
+        exit 2
+    }
+    DISPLAY_PORTS[$P]=$DPORTS
 }
 
-stack_use() { P=$1; STATE=$2; }
+# DPORTS is the display range of the current stack. It is exported, because an associative array
+# does not reach the child shells that run the exported helpers.
+stack_use() { P=$1; STATE=$2; DPORTS=${DISPLAY_PORTS[$1]:-$DPORTS}; }
 
-envrun() { env LGTM_STACK_STATE_DIR="$STATE" COMPOSE_PROJECT_NAME="$P" "$@"; }
+envrun() {
+    env LGTM_STACK_STATE_DIR="$STATE" COMPOSE_PROJECT_NAME="$P" \
+        LGTM_DISPLAY_PORTS="${DPORTS:?the stack has no display ports}" "$@"
+}
 
 # dc runs Docker Compose on the stack's own file in the current project.
 dc() { ( cd "$root" && envrun docker compose -f deploy/compose.yaml -p "$P" "$@" ); }
@@ -315,6 +330,6 @@ compose_config() { dc --profile '*' config --format json 2>/dev/null; }
 
 neg() { ! "$@"; }
 
-export root PGIMG BAOIMG WORK P STATE
+export root PGIMG BAOIMG WORK P STATE DPORTS
 export_fns() { export -f $(declare -F | awk '{print $3}'); }
 export_fns

@@ -1,0 +1,214 @@
+package roles
+
+import (
+	"context"
+	"crypto/sha256"
+	"errors"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+)
+
+// The replacing texts of the roles that the owner saves on the page "Agent files". Stage 2, part
+// 10, rules 39 to 41.
+
+const (
+	// MaxRoleTextBytes is the largest replacing text of a role (rule 39).
+	MaxRoleTextBytes = 24 << 10
+	// MaxComposedBytes is the largest composed text of a start, the role's text and the guardrail
+	// text together (rule 17).
+	MaxComposedBytes = 52 << 10
+	// TextsTopic is the feed topic of the role texts. A change's key is the role's number.
+	TextsTopic = "role_texts"
+)
+
+// Querier reads rows in a write or a read.
+type Querier interface {
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+}
+
+// Roles lists the roles that have a text, in the order of the page.
+var Roles = []webv1.AgentRole{
+	webv1.AgentRole_AGENT_ROLE_PROJECT_LEAD, webv1.AgentRole_AGENT_ROLE_BUILDER, webv1.AgentRole_AGENT_ROLE_TEST_WRITER,
+	webv1.AgentRole_AGENT_ROLE_REVIEWER, webv1.AgentRole_AGENT_ROLE_TEAM_LEAD, webv1.AgentRole_AGENT_ROLE_REPOSITORY_AGENT,
+}
+
+var errNoRole = errors.New("The role has no text.")
+
+// StartSetup is the part of agent files as the starts of agents use it. Stage 2, part 10.
+type StartSetup interface {
+	// PlanStart composes the guardrail text and the agent files of a start of the project on the
+	// harness, in the write that stores the start.
+	PlanStart(ctx context.Context, q Querier, projectID, harness string) (StartPlan, error)
+	// SetupRenewed reports whether "Restart changed agents" asked for the renewal that ends now,
+	// and forgets the mark.
+	SetupRenewed(ctx context.Context, tx *store.Tx, agentID string) (bool, error)
+}
+
+// StartPlan is the composition of one start.
+type StartPlan interface {
+	// Apply puts the hash of the files and the approved repository files into the start, and the
+	// guardrail text after the role's text into the instructions.
+	Apply(start *linkv1.StartAgent, instructions Instructions) (Instructions, error)
+	// Save stores the plan as the setup of the agent's latest start, after its command.
+	Save(ctx context.Context, tx *store.Tx, machineID, agentID, startID string) error
+}
+
+// ComposeStart composes the instructions of a start and puts their hash into the start. With the
+// part of agent files, the instructions carry the owner's text of the role and the guardrail text
+// of the project, and the start the hash of its agent files (rules 17, 18 and 21 of part 10).
+func (l *Library) ComposeStart(ctx context.Context, q Querier, role webv1.AgentRole, name, projectID, harness string, start *linkv1.StartAgent) (Instructions, StartPlan, error) {
+	if l.setup == nil {
+		instructions, err := l.Compose(role, name)
+		if err != nil {
+			return Instructions{}, nil, err
+		}
+		start.InstructionsSha256 = instructions.Hash()
+		return instructions, nil, nil
+	}
+	instructions, err := l.ComposeIn(ctx, q, role, name)
+	if err != nil {
+		return Instructions{}, nil, err
+	}
+	plan, err := l.setup.PlanStart(ctx, q, projectID, harness)
+	if err != nil {
+		return Instructions{}, nil, err
+	}
+	start.InstructionsSha256 = instructions.Hash()
+	if instructions, err = plan.Apply(start, instructions); err != nil {
+		return Instructions{}, nil, err
+	}
+	return instructions, plan, nil
+}
+
+// SaveStart stores the instructions and the plan of a start with the start, after its command.
+// They replace those of the agent's earlier start.
+func SaveStart(ctx context.Context, tx *store.Tx, instructions Instructions, plan StartPlan, machineID, agentID, startID string) error {
+	if err := instructions.Save(ctx, tx, machineID, agentID, startID); err != nil {
+		return err
+	}
+	if plan == nil {
+		return nil
+	}
+	return plan.Save(ctx, tx, machineID, agentID, startID)
+}
+
+// SetupRenewed reports whether the renewal that ends now was asked for by "Restart changed
+// agents". Without the part of agent files it never was.
+func (l *Library) SetupRenewed(ctx context.Context, tx *store.Tx, agentID string) (bool, error) {
+	if l == nil || l.setup == nil {
+		return false, nil
+	}
+	return l.setup.SetupRenewed(ctx, tx, agentID)
+}
+
+// ShippedText returns the text that LGTM Studio ships for a role.
+func ShippedText(role webv1.AgentRole) (string, error) {
+	file, ok := fileName(role)
+	if !ok {
+		return "", errNoRole
+	}
+	body, err := shipped.ReadFile("shipped/" + file)
+	return string(body), err
+}
+
+// ComposeIn returns the instructions of a role for the agent of the given name, with the owner's
+// replacing text of the role when one is stored (rule 40). Without one, it composes as Compose does.
+func (l *Library) ComposeIn(ctx context.Context, q Querier, role webv1.AgentRole, name string) (Instructions, error) {
+	text, found, err := replacingText(ctx, q, role)
+	if err != nil {
+		return Instructions{}, err
+	}
+	if !found {
+		return l.Compose(role, name)
+	}
+	plain, err := l.Compose(role, name)
+	if err != nil {
+		return Instructions{}, err
+	}
+	composed := "LGTM Studio calls you " + name + ".\n\n" + text
+	if len(composed) > MaxInstructionsBytes || !validText(composed) {
+		return plain, nil
+	}
+	return Instructions{Role: plain.Role, Text: composed, SHA256: sha256.Sum256([]byte(composed))}, nil
+}
+
+// WithGuardrail returns the instructions followed by a blank line and the guardrail text of the
+// agent's project (rule 17). An empty guardrail text leaves the instructions as they are.
+func (i Instructions) WithGuardrail(guardrail string) (Instructions, error) {
+	if guardrail == "" {
+		return i, nil
+	}
+	text := i.Text + "\n\n" + guardrail
+	if len(text) > MaxComposedBytes || !validText(text) {
+		return Instructions{}, errInvalidComposition
+	}
+	return Instructions{Role: i.Role, Text: text, SHA256: sha256.Sum256([]byte(text))}, nil
+}
+
+func replacingText(ctx context.Context, q Querier, role webv1.AgentRole) (string, bool, error) {
+	if q == nil {
+		return "", false, nil
+	}
+	var text string
+	err := q.QueryRow(ctx, "SELECT text FROM role_texts WHERE role = $1", int32(role)).Scan(&text)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", false, nil
+	}
+	return text, err == nil, err
+}
+
+// ReadTexts returns the text of every role, or of the one role that is named.
+func ReadTexts(ctx context.Context, q Querier, only webv1.AgentRole) ([]*webv1.RoleText, error) {
+	texts := []*webv1.RoleText{}
+	for _, role := range Roles {
+		if only != webv1.AgentRole_AGENT_ROLE_UNSPECIFIED && role != only {
+			continue
+		}
+		shippedText, err := ShippedText(role)
+		if err != nil {
+			return nil, err
+		}
+		entry := &webv1.RoleText{Role: role, ShippedText: shippedText}
+		var text string
+		var changed time.Time
+		err = q.QueryRow(ctx, "SELECT text, changed_at FROM role_texts WHERE role = $1", int32(role)).Scan(&text, &changed)
+		switch {
+		case errors.Is(err, pgx.ErrNoRows):
+		case err != nil:
+			return nil, err
+		default:
+			entry.Text = proto.String(text)
+			entry.ChangedAt = timestamppb.New(changed)
+		}
+		texts = append(texts, entry)
+	}
+	return texts, nil
+}
+
+// SaveText stores the owner's text of a role, or removes it when text is nil, which restores the
+// shipped text (rules 39 and 41). The caller checked the text's bounds.
+func SaveText(ctx context.Context, tx *store.Tx, role webv1.AgentRole, text *string) error {
+	if _, ok := fileName(role); !ok {
+		return errNoRole
+	}
+	var err error
+	if text == nil {
+		_, err = tx.Exec(ctx, "DELETE FROM role_texts WHERE role = $1", int32(role))
+	} else {
+		_, err = tx.Exec(ctx, `
+INSERT INTO role_texts (role, text, changed_at) VALUES ($1, $2, clock_timestamp())
+ON CONFLICT (role) DO UPDATE SET text = EXCLUDED.text, changed_at = EXCLUDED.changed_at`, int32(role), *text)
+	}
+	if err != nil {
+		return err
+	}
+	return tx.Record(store.ChangeRef{Topic: TextsTopic, Key: role.String(), Change: store.Saved})
+}

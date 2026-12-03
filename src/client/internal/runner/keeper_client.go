@@ -28,6 +28,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/folders"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/sandbox"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/state"
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/testsource"
 	keeperv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/keeper/v1"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
@@ -1222,7 +1223,39 @@ func (r *Runner) answerKeeperTool(l *lead, link *keeperLink, call *keeperv1.Tool
 		err = context.DeadlineExceeded
 	default:
 		ctx, cancel := context.WithDeadline(r.ctx, deadline)
-		response, err = r.opts.Tools.CallTool(ctx, request)
+		// A keeper sends run_tests without a source, because only the client holds the link that
+		// stores one (rules 15 to 19 of the testing client).
+		if tests := request.GetRunTests(); tests != nil && tests.GetSource() == nil {
+			r.mu.Lock()
+			folder := ""
+			if l.checkout != nil {
+				folder = l.checkout.Path
+			}
+			r.mu.Unlock()
+			var source *linkv1.TestSource
+			if source, err = r.packTestSource(ctx, folder, request.GetAgentId(), request.GetStartId(), tests.GetCommit()); err != nil {
+				response, err = toolsRefusal(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_OTHER, err), nil
+			}
+			tests.Source = source
+		}
+		// A keeper runs with the agent's environment only, which names no Git, so the client adds
+		// the tree of a finish's commit that the keeper could not name (rule 57 of the testing client).
+		if finish := request.GetFinishTask(); finish != nil && finish.TreeId == nil && finish.GetCommit() != "" {
+			r.mu.Lock()
+			folder := ""
+			if l.checkout != nil {
+				folder = l.checkout.Path
+			}
+			r.mu.Unlock()
+			if folder != "" {
+				if tree, treeErr := testsource.TreeOf(ctx, folder, finish.GetCommit(), testsource.Options{}); treeErr == nil {
+					finish.TreeId = &tree
+				}
+			}
+		}
+		if response == nil && err == nil {
+			response, err = r.opts.Tools.CallTool(ctx, request)
+		}
 		cancel()
 	}
 	switch {

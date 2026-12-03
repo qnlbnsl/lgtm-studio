@@ -399,8 +399,11 @@ message WriteFile {
   string path = 1;
   // The SHA-256 of the content that the page read, 32 bytes. Empty for a new file.
   bytes base_sha256 = 2;
-  // The size of the new text, at most 1,048,576 bytes.
+  // The size of the new text, at most 1,048,576 bytes, or of a design file, at most 67,108,864 bytes.
   uint64 size = 3;
+  // True for a save of the design editor (stage 2, part 9, sprint H). The content is any bytes, and
+  // the main checkout accepts it, because a repository's design file lives there.
+  bool design_file = 4;
 }
 
 // WriteFileReply holds the facts of the written file.

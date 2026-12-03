@@ -11,18 +11,18 @@ import type { Client } from '@lgtm/api/clients';
 import {
   TestDefinitionSource, TestLegState, TestNeedKind, TestPartState, TestResultOutcome, TestRunState, TestScope, TestService,
   type GetTestRunResponse, type GetTestSettingsResponse, type TestBellEntry, type TestBudget, type TestLeg, type TestNeed,
-  type TestBellEntryList, type TestResult, type TestRun, type TestRunList,
+  type TestBellEntryList, type TestResult, type TestRun, type TestRunList, type TestTrendPoint,
 } from '@lgtm/api/tests';
 import type { Machine } from '../types';
 import { update } from '../lib';
 import { offers } from './api';
 import { actionOptions, requestKey } from './agent-actions';
 import { agentActionUnresolved } from './agent-copy';
-import { expireSession, type SessionScope } from './sync';
+import { captureSession, expireSession, type SessionScope } from './sync';
 import { t } from '../texts';
 
 export { TestDefinitionSource, TestLegState, TestNeedKind, TestPartState, TestResultOutcome, TestRunState, TestScope };
-export type { GetTestRunResponse, GetTestSettingsResponse, TestBellEntry, TestBudget, TestLeg, TestNeed, TestResult, TestRun };
+export type { GetTestRunResponse, GetTestSettingsResponse, TestBellEntry, TestBudget, TestLeg, TestNeed, TestResult, TestRun, TestTrendPoint };
 
 /** True when the connected server runs tests on machines with the role "Tests". */
 export const testsOffered = (): boolean => offers(TestService.typeName);
@@ -327,3 +327,46 @@ export async function setTestBudgets(scope: SessionScope, repositoryId: string, 
 }
 /** The bounds of a budget (SetTestBudgets): a test 1 to 3,600 seconds, a suite 1 to 86,400 seconds, 200 exceptions. */
 export const BUDGET_LIMITS = { test: 3600, suite: 86_400, exceptions: 200 } as const;
+
+// ---- the pool (item s2-tests-web-pool) -----------------------------------------------------------
+/**
+ * Starts a run of every suite on the head of the repository's base branch (rule 60). The server refuses it with
+ * `failed_precondition` while the machine of the main checkout is offline.
+ */
+export async function startTestRun(scope: SessionScope, repositoryId: string): Promise<TestRun | undefined> {
+  const reply = await keyed(scope, JSON.stringify(['start', repositoryId]), (options) =>
+    scope.clients.tests.startTestRun({ repositoryId, suites: [] }, options));
+  return reply.run;
+}
+/** The last 30 finished full runs of one suite, oldest first. */
+export async function getTestTrend(scope: SessionScope, repositoryId: string, suiteKey: string): Promise<TestTrendPoint[]> {
+  const reply = await call(scope, () => scope.clients.tests.getTestTrend({ repositoryId, suiteKey }, { signal: scope.signal }));
+  const at = (p: TestTrendPoint) => (p.finishedAt ? timestampMs(p.finishedAt) : 0);
+  return [...reply.points].sort((a, b) => at(a) - at(b));
+}
+
+// A finished run does not change, so the website reads its times once in a session.
+const runTimes = new Map<string, { scope: SessionScope; run: TestRun | null }>();
+/**
+ * The test time and wall time of a run, such as the run that let a build task complete (rule 58), or null while the
+ * website reads it. A run that the server does not know stays null.
+ */
+export function useRunTimes(runId: string | undefined): { test: bigint; wall: bigint } | null {
+  const scope = runId && testsOffered() ? captureSession() : null;
+  const [, redraw] = useState(0);
+  const held = runId ? runTimes.get(runId) : undefined;
+  const known = held && held.scope === scope ? held : undefined;
+  useEffect(() => {
+    if (!scope || !runId || known) return undefined;
+    let gone = false;
+    const entry = { scope, run: null as TestRun | null };
+    runTimes.set(runId, entry);
+    void getTestRun(scope, runId).then((reply) => {
+      entry.run = reply.run ?? null;
+      if (!gone) redraw((n) => n + 1);
+    }, () => { if (runTimes.get(runId) === entry) runTimes.delete(runId); });
+    return () => { gone = true; };
+  }, [scope, runId, !!known]);
+  const run = known?.run;
+  return run && !runOpen(run) ? { test: run.testMilliseconds, wall: run.wallMilliseconds } : null;
+}

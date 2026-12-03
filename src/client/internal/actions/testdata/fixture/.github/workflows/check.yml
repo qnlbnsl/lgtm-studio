@@ -1,0 +1,40 @@
+name: Check
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+env:
+  GREETING: hello
+jobs:
+  build:
+    name: Build
+    runs-on: ubuntu-latest
+    outputs:
+      word: ${{ steps.word.outputs.word }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Show the facts
+        run: |
+          echo "facts ci=$CI sha=$GITHUB_SHA ref=$GITHUB_REF_NAME pager=$PAGER"
+          test -f README.md && echo "checked out"
+      - id: word
+        name: Expression
+        run: echo "word=${{ format('{0}-{1}', env.GREETING, 'world') }}" >> "$GITHUB_OUTPUT"
+      - name: Allowed to fail
+        continue-on-error: true
+        run: exit 3
+      - name: Published action
+        uses: example/greet@v1
+        with:
+          who: owner
+      - name: Report
+        run: cp passing.xml "$LGTM_TEST_REPORTS/passing.xml"
+  test:
+    needs: build
+    runs-on: self-hosted
+    strategy:
+      matrix:
+        n: [1, 2]
+    steps:
+      - name: Matrix
+        run: echo "matrix ${{ matrix.n }} got ${{ needs.build.outputs.word }}"

@@ -397,6 +397,7 @@ export declare const StartAgentSchema: GenMessage<StartAgent>;
  * Prompt sends a message to an idle agent. The command expires after 2 minutes.
  * Done means the text was written or a partial write led to confirmed teardown and a buffered
  * AgentEnded. A done prompt leaves the turn's completion to a matching terminal report.
+ * A prompt with dispatch_order reports MessageDelivered before the turn's output and TurnEnded.
  * If the exact turn is still active at the repair cutoff for history_restored, add one
  * THREAD_NOTE_KIND_HISTORY_RESTORED on that turn. Keep the turn active for a matching
  * terminal report or a fresh cancellation of that exact turn.
@@ -439,6 +440,14 @@ export declare type Prompt = Message<"lgtm.link.v1.Prompt"> & {
    * @generated from field: repeated lgtm.link.v1.MessageAttachment attachments = 5;
    */
   attachments: MessageAttachment[];
+
+  /**
+   * The thread revision when the server selected this waiting message for a turn.
+   * A later selection may name an older message item. A zero value uses turn-number order.
+   *
+   * @generated from field: uint64 dispatch_order = 6;
+   */
+  dispatchOrder: bigint;
 };
 
 /**
@@ -505,7 +514,8 @@ export declare const MessageAttachmentSchema: GenMessage<MessageAttachment>;
 
 /**
  * Steer puts a message into the running turn of a working agent. The command expires after
- * 2 minutes. Done means MessageDelivered for the message's item was buffered, with any outcome.
+ * 2 minutes. With steer_only, Done without MessageDelivered leaves the message waiting on the
+ * server for its next Prompt. Otherwise Done means MessageDelivered was buffered.
  *
  * The server stores a message to a working agent as a user item of its active turn, and that
  * message belongs to the active turn until the client says otherwise.
@@ -513,14 +523,14 @@ export declare const MessageAttachmentSchema: GenMessage<MessageAttachment>;
  *   method. When the adapter answers that the message entered the turn, the runner reports
  *   MessageDelivered with MESSAGE_DELIVERY_OUTCOME_STEERED.
  * - When the named turn has ended, or the adapter answers that a prompt is required, the runner
- *   writes the message as an ordinary prompt. The message's item then begins a new turn, whose
+ *   leaves the message waiting for the server when steer_only is set. Otherwise it writes the
+ *   message as an ordinary prompt. The message's item then begins a new turn, whose
  *   number is the number of that item. The runner reports MessageDelivered with
  *   MESSAGE_DELIVERY_OUTCOME_BEGAN_TURN before any output of the new turn.
- * - A harness that offers no steering holds the message until the running turn ends, and then
- *   writes it as in the step before.
- * - Several waiting messages are written one after another, each as its own turn, in the order of
- *   their items. A cancellation never drops a message. A message that waits for the end of a
- *   cancelled turn begins the next turn.
+ * - A harness that offers no steering also leaves the message waiting when steer_only is set.
+ *   For a legacy Steer it holds the message until the turn ends and writes it as in the step before.
+ * - Legacy waiting messages are written one after another, each as its own turn, in item order.
+ *   A cancellation never drops a message. With steer_only the server chooses what runs next.
  * - When the agent ends before a message was written, the runner reports MessageDelivered with
  *   MESSAGE_DELIVERY_OUTCOME_WITHHELD.
  * - The ordered sender numbers TurnEnded of a turn before MessageDelivered of a message that began
@@ -577,6 +587,13 @@ export declare type Steer = Message<"lgtm.link.v1.Steer"> & {
    * @generated from field: repeated lgtm.link.v1.MessageAttachment attachments = 6;
    */
   attachments: MessageAttachment[];
+
+  /**
+   * Only attempt delivery into the named turn. The server chooses the next prompt after TurnEnded.
+   *
+   * @generated from field: bool steer_only = 7;
+   */
+  steerOnly: boolean;
 };
 
 /**

@@ -9,6 +9,7 @@ import (
 
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	lgtmv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
@@ -336,8 +337,8 @@ func TestAttemptRefusalsAndEnds(t *testing.T) {
 		{"an unknown machine", claude.GetId(), "0190a000-0000-7000-8000-00000000abce", terminal, nil, connect.CodeNotFound},
 		{"an offline machine", claude.GetId(), offline, terminal, nil, connect.CodeFailedPrecondition},
 		{"a machine without the harness", claude.GetId(), bare, terminal, nil, connect.CodeFailedPrecondition},
-		{"a Codex sign-in before sprint B", codex.GetId(), studio, terminal, nil, connect.CodeFailedPrecondition},
-		{"the device code before sprint B", claude.GetId(), studio, lgtmv1.SignInMethod_SIGN_IN_METHOD_DEVICE_CODE, nil, connect.CodeFailedPrecondition},
+		{"a Codex sign-in with the terminal", codex.GetId(), studio, terminal, nil, connect.CodeFailedPrecondition},
+		{"a Claude Code sign-in with the device code", claude.GetId(), studio, lgtmv1.SignInMethod_SIGN_IN_METHOD_DEVICE_CODE, nil, connect.CodeFailedPrecondition},
 		{"no method", claude.GetId(), studio, lgtmv1.SignInMethod_SIGN_IN_METHOD_UNSPECIFIED, nil, connect.CodeInvalidArgument},
 		{"a terminal with a folder", claude.GetId(), studio, terminal, &folder, connect.CodeInvalidArgument},
 		{"a relative folder", claude.GetId(), studio, lgtmv1.SignInMethod_SIGN_IN_METHOD_EXISTING_FOLDER, &relative, connect.CodeInvalidArgument},
@@ -407,5 +408,204 @@ func TestAttemptRefusalsAndEnds(t *testing.T) {
 	f.inLink(t, func(ctx context.Context, tx *store.Tx) error { return f.service.MachineRemoved(ctx, tx, studio) })
 	if got := f.attemptOf(t, claude.GetId()); got != nil {
 		t.Fatalf("The watch shows %v after the machine was removed, want no attempt.", got)
+	}
+}
+
+func code(attemptID, url, userCode string, expires time.Time) *linkv1.Event {
+	return &linkv1.Event{Report: &linkv1.Event_SignInCode{SignInCode: &linkv1.SignInCode{
+		AttemptId: attemptID, VerificationUrl: url, UserCode: userCode, ExpiresAt: timestamppb.New(expires),
+	}}}
+}
+
+func (f *attemptFixture) reportCode(t *testing.T, machineID string, event *linkv1.Event) {
+	t.Helper()
+	f.inLink(t, func(ctx context.Context, tx *store.Tx) error {
+		return f.service.ApplySignInCode(ctx, tx, machineID, event)
+	})
+}
+
+// Rules 50 to 55 and 58 of sprint B: the device sign-in of Codex. StartMachineSignIn sends
+// BeginSignIn with the device code, SignInCode of the attempt's machine shows the address and the
+// code until the attempt ends, the session arrives with PutSignIn and the attempt and becomes this
+// machine's session only, and a second attempt replaces the session and hands it to the living
+// agents after their turn (rule 21), while the first session of a machine restarts no agent.
+func TestDeviceCodeAttemptStoresTheSession(t *testing.T) {
+	f := newAttemptFixture(t, "signins_attempt_device")
+	studio := f.addMachine(t, "studio", HarnessCodex)
+	laptop := f.addMachine(t, "laptop", HarnessCodex)
+	f.link.online[studio] = true
+	var handedOver []string
+	f.service.SetSecretChanged(func(_ context.Context, _ *store.Tx, id string) error {
+		handedOver = append(handedOver, id)
+		return nil
+	})
+	signIn := f.add(t, HarnessCodex, "ChatGPT", "")
+	device := lgtmv1.SignInMethod_SIGN_IN_METHOD_DEVICE_CODE
+
+	folder := "/home/owner/.codex"
+	_, err := f.start(t, signIn.GetId(), studio, device, &folder)
+	requireCode(t, err, connect.CodeInvalidArgument)
+	attempt, err := f.start(t, signIn.GetId(), studio, device, nil)
+	if err != nil {
+		t.Fatalf("StartMachineSignIn with the device code failed: %v", err)
+	}
+	begin := f.link.last(t)
+	sent := begin.command.GetBeginSignIn()
+	if begin.machineID != studio || begin.ttl != 15*time.Minute || sent.GetAttemptId() != attempt.GetId() ||
+		sent.GetHarness() != HarnessCodex || sent.GetMethod() != linkv1.SignInMethod_SIGN_IN_METHOD_DEVICE_CODE ||
+		sent.LoginFolder != nil || !link.ValidBeginSignIn(sent) {
+		t.Fatalf("The machine got %v for %s, want BeginSignIn of the attempt with the device code.", begin.command, begin.ttl)
+	}
+
+	const address, userCode = "https://auth.openai.com/codex/device", "ABCD-1234"
+	expires := time.Now().Add(10 * time.Minute).Truncate(time.Microsecond)
+	f.reportCode(t, laptop, code(attempt.GetId(), address, "OTHER-0000", expires))
+	if shown := f.attemptOf(t, signIn.GetId()); shown.UserCode != nil || shown.VerificationUrl != nil {
+		t.Fatalf("The watch shows %v after another machine's code, want no code.", shown)
+	}
+	f.reportCode(t, studio, code(attempt.GetId(), address, userCode, expires))
+	f.settleBegin(t, studio, begin, link.OutcomeDone)
+	shown := f.attemptOf(t, signIn.GetId())
+	if shown.GetState() != lgtmv1.SignInAttemptState_SIGN_IN_ATTEMPT_STATE_WAITING_FOR_OWNER ||
+		shown.GetVerificationUrl() != address || shown.GetUserCode() != userCode || !shown.GetExpiresAt().AsTime().Equal(expires) {
+		t.Fatalf("The watch shows %v, want the address, the code and its expiry while it waits for the owner.", shown)
+	}
+	_, err = f.service.SendSignInInput(t.Context(), request(f.fixture, &lgtmv1.SendSignInInputRequest{
+		AttemptId: attempt.GetId(), Sequence: 1, Data: []byte("keys"),
+	}))
+	requireCode(t, err, connect.CodeFailedPrecondition)
+
+	put := func(attemptID string, document *linkv1.PutSignInRequest) (*linkv1.PutSignInResponse, error) {
+		document.SignInId, document.AttemptId = signIn.GetId(), &attemptID
+		return f.receive(t, studio, document)
+	}
+	_, err = put(attempt.GetId(), &linkv1.PutSignInRequest{Document: &linkv1.PutSignInRequest_ClaudeToken{ClaudeToken: firstToken}})
+	requireCode(t, err, connect.CodeFailedPrecondition)
+	_, err = put(attempt.GetId(), &linkv1.PutSignInRequest{Document: &linkv1.PutSignInRequest_SessionDocument{SessionDocument: []byte(`{"a":1}`)}})
+	requireCode(t, err, connect.CodeInvalidArgument)
+	reply, err := put(attempt.GetId(), &linkv1.PutSignInRequest{Document: &linkv1.PutSignInRequest_SessionDocument{
+		SessionDocument: codexSession("deviceAccessOfTheOwner"),
+	}})
+	if err != nil || !reply.GetStored() || reply.GetRevision() != 1 {
+		t.Fatalf("PutSignIn with the attempt returned %v, %v, want stored at revision 1.", reply, err)
+	}
+	if got, _ := f.secrets.get(sessionName(signIn.GetId(), studio)); got != string(codexSession("deviceAccessOfTheOwner")) {
+		t.Fatal("OpenBao does not hold the document as the machine's session.")
+	}
+	if len(handedOver) != 0 {
+		t.Fatalf("The first session of a machine was handed to living agents %v, want none.", handedOver)
+	}
+	states := map[string]lgtmv1.SignInMachineState{}
+	for _, m := range f.snapshot(t)[0].GetMachines() {
+		states[m.GetClientId()] = m.GetState()
+	}
+	if states[studio] != lgtmv1.SignInMachineState_SIGN_IN_MACHINE_STATE_NOT_CHECKED ||
+		states[laptop] != lgtmv1.SignInMachineState_SIGN_IN_MACHINE_STATE_NO_SESSION {
+		t.Fatalf("The machines show %v, want not checked on the machine and no session on the other.", states)
+	}
+	f.report(t, studio, finished(attempt.GetId(), linkv1.SignInOutcome_SIGN_IN_OUTCOME_SIGNED_IN))
+	shown = f.attemptOf(t, signIn.GetId())
+	if shown.GetState() != lgtmv1.SignInAttemptState_SIGN_IN_ATTEMPT_STATE_SIGNED_IN || shown.UserCode != nil || shown.VerificationUrl != nil {
+		t.Fatalf("The watch shows %v, want signed in without the code.", shown)
+	}
+	// A late code of an ended attempt changes nothing.
+	f.reportCode(t, studio, code(attempt.GetId(), address, "LATE-0001", expires))
+	if shown := f.attemptOf(t, signIn.GetId()); shown.UserCode != nil {
+		t.Fatalf("The watch shows %v after a late code, want no code.", shown)
+	}
+
+	// Rule 58: a new attempt on a machine that has a session replaces it when it succeeds.
+	second, err := f.start(t, signIn.GetId(), studio, device, nil)
+	if err != nil {
+		t.Fatalf("A second device sign-in on the machine was refused: %v", err)
+	}
+	f.reportCode(t, studio, code(second.GetId(), address, "WXYZ-9876", expires))
+	reply, err = put(second.GetId(), &linkv1.PutSignInRequest{Document: &linkv1.PutSignInRequest_SessionDocument{
+		SessionDocument: codexSession("replacedAccessOfTheOwner"),
+	}})
+	if err != nil || !reply.GetStored() || reply.GetRevision() != 2 {
+		t.Fatalf("PutSignIn of the second attempt returned %v, %v, want stored at revision 2.", reply, err)
+	}
+	if got, _ := f.secrets.get(sessionName(signIn.GetId(), studio)); got != string(codexSession("replacedAccessOfTheOwner")) {
+		t.Fatal("OpenBao does not hold the replaced session.")
+	}
+	if len(handedOver) != 1 || handedOver[0] != signIn.GetId() {
+		t.Fatalf("The replaced session was handed to living agents %v, want once for the sign-in.", handedOver)
+	}
+	dump := f.dump(t)
+	for _, secret := range []string{"deviceAccessOfTheOwner", "replacedAccessOfTheOwner"} {
+		if strings.Contains(dump, secret) {
+			t.Fatalf("A row of the database holds %q.", secret)
+		}
+	}
+}
+
+// Rules 53, 56 and 57: the bounds of SignInCode, a code that expires before the attempt, and a
+// cancelled device sign-in that forgets its code and stores no session.
+func TestDeviceCodeBoundsAndEnds(t *testing.T) {
+	valid := &linkv1.SignInCode{
+		AttemptId: "0190a000-0000-7000-8000-00000000abcd", VerificationUrl: "https://auth.openai.com/codex/device",
+		UserCode: "ABCD-1234", ExpiresAt: timestamppb.Now(),
+	}
+	if !link.ValidSignInCode(valid) {
+		t.Fatal("The link refuses a valid SignInCode.")
+	}
+	for name, change := range map[string]func(c *linkv1.SignInCode){
+		"no attempt":         func(c *linkv1.SignInCode) { c.AttemptId = "" },
+		"an http address":    func(c *linkv1.SignInCode) { c.VerificationUrl = "http://auth.openai.com/codex/device" },
+		"no host":            func(c *linkv1.SignInCode) { c.VerificationUrl = "https:///codex/device" },
+		"a user in the host": func(c *linkv1.SignInCode) { c.VerificationUrl = "https://owner@auth.openai.com/codex" },
+		"a long address":     func(c *linkv1.SignInCode) { c.VerificationUrl = "https://auth.openai.com/" + strings.Repeat("a", 490) },
+		"no code":            func(c *linkv1.SignInCode) { c.UserCode = "" },
+		"a long code":        func(c *linkv1.SignInCode) { c.UserCode = strings.Repeat("A", 33) },
+		"a space in a code":  func(c *linkv1.SignInCode) { c.UserCode = "ABCD 1234" },
+		"no expiry":          func(c *linkv1.SignInCode) { c.ExpiresAt = nil },
+	} {
+		bad := proto.Clone(valid).(*linkv1.SignInCode)
+		change(bad)
+		if link.ValidSignInCode(bad) {
+			t.Fatalf("The link accepts a SignInCode with %s.", name)
+		}
+	}
+
+	f := newAttemptFixture(t, "signins_attempt_device_ends")
+	studio := f.addMachine(t, "studio", HarnessCodex)
+	f.link.online[studio] = true
+	signIn := f.add(t, HarnessCodex, "ChatGPT", "")
+	device := lgtmv1.SignInMethod_SIGN_IN_METHOD_DEVICE_CODE
+
+	// A code that already expired ends what the watch shows, and the attempt no longer blocks.
+	first, err := f.start(t, signIn.GetId(), studio, device, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.reportCode(t, studio, code(first.GetId(), "https://auth.openai.com/codex/device", "OLD-0001", time.Now().Add(-time.Second)))
+	f.requireState(t, signIn.GetId(), lgtmv1.SignInAttemptState_SIGN_IN_ATTEMPT_STATE_EXPIRED)
+	attemptID := first.GetId()
+	_, err = f.receive(t, studio, &linkv1.PutSignInRequest{SignInId: signIn.GetId(), AttemptId: &attemptID,
+		Document: &linkv1.PutSignInRequest_SessionDocument{SessionDocument: codexSession("tooLate")}})
+	requireCode(t, err, connect.CodeFailedPrecondition)
+
+	// The owner cancels a waiting device sign-in: the code goes, and no session is stored.
+	second, err := f.start(t, signIn.GetId(), studio, device, nil)
+	if err != nil {
+		t.Fatalf("A new attempt after an expired code was refused: %v", err)
+	}
+	f.reportCode(t, studio, code(second.GetId(), "https://auth.openai.com/codex/device", "NEW-0002", time.Now().Add(10*time.Minute)))
+	if _, err := f.service.CancelMachineSignIn(t.Context(), request(f.fixture, &lgtmv1.CancelMachineSignInRequest{AttemptId: second.GetId()})); err != nil {
+		t.Fatalf("CancelMachineSignIn failed: %v", err)
+	}
+	if got := f.link.last(t).command.GetCancelSignIn().GetAttemptId(); got != second.GetId() {
+		t.Fatalf("The machine got CancelSignIn of %q, want the attempt.", got)
+	}
+	shown := f.attemptOf(t, signIn.GetId())
+	if shown.GetState() != lgtmv1.SignInAttemptState_SIGN_IN_ATTEMPT_STATE_CANCELLED || shown.UserCode != nil {
+		t.Fatalf("The watch shows %v, want cancelled without the code.", shown)
+	}
+	if strings.Contains(f.dump(t), "NEW-0002") {
+		t.Fatal("A row of the database still holds the code of a cancelled attempt.")
+	}
+	if _, held := f.secrets.get(sessionName(signIn.GetId(), studio)); held {
+		t.Fatal("A cancelled or expired device sign-in left a session.")
 	}
 }

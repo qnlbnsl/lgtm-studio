@@ -9,6 +9,7 @@ package selection
 import (
 	"bytes"
 	"cmp"
+	"context"
 	_ "embed"
 	"encoding/json"
 	"errors"
@@ -205,6 +206,26 @@ var shippedRegistry = sync.OnceValue(func() *Registry {
 // Shipped returns the registry that ships with the server.
 func Shipped() *Registry { return shippedRegistry() }
 
+// ForProject returns the registry after the global and project overrides. A store using
+// only the earlier selection schema has the shipped registry.
+func ForProject(ctx context.Context, q registryQuerier, projectID string) (*Registry, error) {
+	var installed bool
+	if err := q.QueryRow(ctx, "SELECT to_regclass('harness_model_scopes') IS NOT NULL").Scan(&installed); err != nil {
+		return nil, err
+	}
+	if !installed {
+		return Shipped(), nil
+	}
+	global, local, err := readModelScopes(ctx, q, projectID)
+	if err != nil {
+		return nil, err
+	}
+	if len(global.GetOverrides())+len(local.GetOverrides()) == 0 {
+		return Shipped(), nil
+	}
+	return Shipped().WithOverrides(global.Overrides, local.Overrides), nil
+}
+
 // Choices returns the ordered choices for a harness, a role and a complexity, or nil when the
 // registry holds none. Unspecified means medium. The caller may change the returned list.
 func (r *Registry) Choices(harness, role string, complexity linkv1.WorkerComplexity) []Choice {
@@ -217,6 +238,24 @@ func (r *Registry) Choices(harness, role string, complexity linkv1.WorkerComplex
 	}
 	return slices.Clone(r.lists[harness][role][word])
 }
+
+// StartCandidates applies a named effort to the registry, including when a request pins the
+// model. The registry may supply an effort for that model, while the model stays pinned.
+func (r *Registry) StartCandidates(harness, role string, complexity linkv1.WorkerComplexity, model, effort *string) []Candidate {
+	if model == nil || effort != nil {
+		return r.Candidates(harness, role, complexity, model, effort)
+	}
+	var candidates []Candidate
+	for _, choice := range r.Choices(harness, role, complexity) {
+		if choice.Model == *model && choice.Effort != "" {
+			candidates = append(candidates, Candidate{Harness: harness, Model: *model, Effort: choice.Effort})
+		}
+	}
+	return append(candidates, Candidate{Harness: harness, Model: *model})
+}
+
+// ShippedVendor returns the vendor metadata. Model overrides hold no vendor metadata.
+func ShippedVendor(harness, model string) string { return Shipped().Vendor(harness, model) }
 
 // Harnesses returns the harnesses of the registry in the order of the file.
 func (r *Registry) Harnesses() []string { return slices.Clone(r.order) }

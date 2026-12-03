@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/binary"
 	"errors"
 
 	"connectrpc.com/connect"
@@ -17,9 +18,16 @@ import (
 )
 
 const (
-	linkTokenHeader   = "Lgtm-Link-Token"
-	unaryLinkLimit    = 64 << 10
-	instructionsLimit = 32 << 10
+	linkTokenHeader = "Lgtm-Link-Token"
+	unaryLinkLimit  = 64 << 10
+	// instructionsLimit is the bound of the composed instructions, the role's text and the
+	// guardrail text together. Stage 2, part 10, rule 17.
+	instructionsLimit = 52 << 10
+	// startFilesReplyLimit bounds a page of GetStartFiles: 256 KiB of the files' contents, and
+	// their paths and framing. Stage 2, part 10, rule 23.
+	startFilesReplyLimit = 256<<10 + 16<<10
+	// startFilesPages bounds the pages of a start's files, whose contents are at most 1 MiB.
+	startFilesPages = 64
 )
 
 var errUnauthenticatedLink = store.NewDomainError("The call requires the current connection token.")
@@ -59,6 +67,116 @@ WHERE machine_id = $1 AND agent_id = $2 AND start_id = $3`, machineID, msg.GetAg
 				return nil, connect.NewError(connect.CodeInternal, errors.New("The stored start instructions do not match the command."))
 			}
 			return reply, nil
+		})
+}
+
+// GetStartFiles returns a page of the agent files of a current start, including before
+// AgentStarted. Link reads every page from the part and checks the files against the hash that it
+// recorded with the start's command, so a page never comes from other files. Stage 2, part 10.
+func (s *Service) GetStartFiles(ctx context.Context, req *connect.Request[linkv1.GetStartFilesRequest]) (*connect.Response[linkv1.GetStartFilesResponse], error) {
+	msg := req.Msg
+	return serveUnaryLinkWithin(ctx, s, req.Header().Values(linkTokenHeader),
+		validAgentTarget(msg.GetAgentId(), msg.GetStartId()) && msg.GetPage() < startFilesPages && proto.Size(msg) <= unaryLinkLimit,
+		startFilesReplyLimit,
+		func(ctx context.Context, tx *store.Tx, state *State, machineID, admittedRun string) (*linkv1.GetStartFilesResponse, error) {
+			agentState, run, err := readUnaryStart(ctx, tx, machineID, msg.GetAgentId(), msg.GetStartId())
+			if err != nil {
+				return nil, err
+			}
+			if !currentUnaryStart(agentState) || (run != "" && run != admittedRun) {
+				return nil, wrongUnaryStart()
+			}
+			var hash []byte
+			err = tx.QueryRow(ctx, `
+SELECT files_sha256 FROM link_start_files
+WHERE machine_id = $1 AND agent_id = $2 AND start_id = $3`, machineID, msg.GetAgentId(), msg.GetStartId()).Scan(&hash)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("The current start has no agent files."))
+			}
+			if err != nil {
+				return nil, err
+			}
+			files, _ := state.startFileHandlers()
+			if files == nil {
+				return nil, connect.NewError(connect.CodeUnimplemented, errors.New("No part answers requests for agent files."))
+			}
+			var all []*linkv1.AgentFile
+			var reply *linkv1.GetStartFilesResponse
+			for page := uint32(0); ; page++ {
+				part, err := files(ctx, tx, machineID, &linkv1.GetStartFilesRequest{AgentId: msg.GetAgentId(), StartId: msg.GetStartId(), Page: page})
+				if err != nil {
+					return nil, err
+				}
+				if part.GetPages() == 0 || part.GetPages() > startFilesPages || page >= part.GetPages() {
+					return nil, connect.NewError(connect.CodeInternal, errors.New("The stored agent files do not match the command."))
+				}
+				all = append(all, part.GetFiles()...)
+				if page == msg.GetPage() {
+					reply = part
+				}
+				if page+1 == part.GetPages() {
+					break
+				}
+			}
+			if reply == nil {
+				return nil, connect.NewError(connect.CodeOutOfRange, errors.New("The start's agent files have no such page."))
+			}
+			if !bytes.Equal(startFilesHash(all), hash) {
+				return nil, connect.NewError(connect.CodeInternal, errors.New("The stored agent files do not match the command."))
+			}
+			return reply, nil
+		})
+}
+
+// startFilesHash is the hash of a start's files of link revision 4: for each file in the order of
+// its path, the path's length as a 4-byte big-endian number, the path, one byte that is 1 for a
+// program, the content's length as a 4-byte big-endian number, and the content. A path that comes
+// twice or out of order gives no hash.
+func startFilesHash(files []*linkv1.AgentFile) []byte {
+	h := sha256.New()
+	var length [4]byte
+	for i, file := range files {
+		if i > 0 && files[i-1].GetPath() >= file.GetPath() {
+			return nil
+		}
+		binary.BigEndian.PutUint32(length[:], uint32(len(file.GetPath())))
+		h.Write(length[:])
+		h.Write([]byte(file.GetPath()))
+		if file.GetProgram() {
+			h.Write([]byte{1})
+		} else {
+			h.Write([]byte{0})
+		}
+		binary.BigEndian.PutUint32(length[:], uint32(len(file.GetContent())))
+		h.Write(length[:])
+		h.Write(file.GetContent())
+	}
+	return h.Sum(nil)
+}
+
+// GetStartSecrets hands the machine of the current stream the secrets of the tool servers of a
+// current start. Neither the request nor the reply is stored or logged. Stage 2, part 10.
+func (s *Service) GetStartSecrets(ctx context.Context, req *connect.Request[linkv1.GetStartSecretsRequest]) (*connect.Response[linkv1.GetStartSecretsResponse], error) {
+	msg := req.Msg
+	return serveUnaryLink(ctx, s, req.Header().Values(linkTokenHeader),
+		validAgentTarget(msg.GetAgentId(), msg.GetStartId()) && proto.Size(msg) <= unaryLinkLimit,
+		func(ctx context.Context, tx *store.Tx, state *State, machineID, admittedRun string) (*linkv1.GetStartSecretsResponse, error) {
+			agentState, run, err := readUnaryStart(ctx, tx, machineID, msg.GetAgentId(), msg.GetStartId())
+			if err != nil {
+				return nil, err
+			}
+			if !currentUnaryStart(agentState) || (run != "" && run != admittedRun) {
+				return nil, wrongUnaryStart()
+			}
+			_, secrets := state.startFileHandlers()
+			if secrets == nil {
+				return nil, connect.NewError(connect.CodeUnimplemented, errors.New("No part answers requests for a start's secrets."))
+			}
+			reply, err := secrets(ctx, tx, machineID, msg)
+			if err == nil && len(reply.GetSecrets()) > 64 {
+				return nil, connect.NewError(connect.CodeInternal, errors.New("The start names too many secrets."))
+			}
+			return reply, err
 		})
 }
 
@@ -116,6 +234,25 @@ func (s *Service) GetSignIn(ctx context.Context, req *connect.Request[linkv1.Get
 			}
 			return get(ctx, tx, machineID, msg)
 		})
+}
+
+// GetPushToken hands push credentials to the machine of the current stream. The provider
+// checks which folders the machine may request. The reply is kept out of logs and storage.
+func (s *Service) GetPushToken(ctx context.Context, req *connect.Request[linkv1.GetPushTokenRequest]) (*connect.Response[linkv1.GetPushTokenResponse], error) {
+	msg := req.Msg
+	response, err := serveUnaryLink(ctx, s, req.Header().Values(linkTokenHeader),
+		runUUID.MatchString(msg.GetFolderId()) && proto.Size(msg) <= unaryLinkLimit,
+		func(ctx context.Context, tx *store.Tx, _ *State, machineID, _ string) (*linkv1.GetPushTokenResponse, error) {
+			if s.getPushToken == nil {
+				return nil, connect.NewError(connect.CodeUnimplemented, errors.New("No part answers requests for push credentials."))
+			}
+			return s.getPushToken(ctx, tx, machineID, msg)
+		})
+	if err != nil {
+		return nil, err
+	}
+	response.Header().Set("Cache-Control", "no-store")
+	return response, nil
 }
 
 // PutSignIn stores a sign-in that the machine of the current stream read or renewed. Neither the

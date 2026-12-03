@@ -43,8 +43,9 @@ func TestProjectClient(t *testing.T) {
 	})
 
 	version := "1.4.2"
+	path := "/fixture/bin/codex"
 	harnesses, err := proto.Marshal(&linkv1.HarnessesFound{Harnesses: []*linkv1.Harness{
-		{Name: "codex", Version: &version}, {Name: "claude"},
+		{Name: "codex", Version: &version, Path: &path}, {Name: "claude"},
 	}})
 	if err != nil {
 		t.Fatal(err)
@@ -77,7 +78,7 @@ UPDATE machines SET facts = $2, harnesses = $3, harnesses_scanned = true,
 				State: lgtmv1.ClientState_CLIENT_STATE_OFFLINE, Address: "192.0.2.14", LastSeen: timestamppb.New(lastSeen),
 				Os: "Linux", Cores: 8, MemoryGigabytes: tc.wantGB, Version: "0.3.1", Workspace: "workspace", AgentLimit: 3,
 				HarnessesScanned: true, Harnesses: []*lgtmv1.InstalledHarness{
-					{Harness: "codex", Version: &version}, {Harness: "claude"},
+					{Harness: "codex", Version: &version, Path: &path}, {Harness: "claude"},
 				},
 			}
 			if got := machines.Project(e.mustGet(t, waiting.ID)); !proto.Equal(got, want) {

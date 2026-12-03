@@ -87,6 +87,42 @@ func (r *relay) Join(ctx context.Context, call *connect.Request[linkv1.JoinReque
 	return connect.NewResponse(reply.Msg), nil
 }
 
+// Serve forwards machine calls and replies between the real server and client.
+func (r *relay) Serve(ctx context.Context, down *connect.BidiStream[linkv1.ServeRequest, linkv1.ServeResponse]) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	up := r.upstream.Serve(ctx)
+	defer up.CloseResponse()
+	up.RequestHeader().Set(sprintSevenTokenHeader, down.RequestHeader().Get(sprintSevenTokenHeader))
+	go func() {
+		defer up.CloseRequest()
+		for {
+			frame, err := down.Receive()
+			if err == nil {
+				err = up.Send(frame)
+			}
+			if err != nil {
+				if !errors.Is(err, io.EOF) {
+					cancel()
+				}
+				return
+			}
+		}
+	}()
+	for {
+		frame, err := up.Receive()
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if err := down.Send(frame); err != nil {
+			return err
+		}
+	}
+}
+
 type legObservation struct {
 	hello                   helloObservation
 	acknowledgedEventNumber uint64

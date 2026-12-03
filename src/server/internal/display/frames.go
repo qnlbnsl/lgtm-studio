@@ -1,0 +1,471 @@
+// Package display serves frames on the server's display ports, stage 2, part 9, sprint G. A frame
+// is an address at which the website shows a page that an agent or a running product made. Each
+// open frame has a display port of its own, so the page never shares the website's origin. The key
+// in the frame's address is its only pass, and the page never receives the owner's session.
+package display
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/base32"
+	"errors"
+	"mime"
+	"net"
+	"net/http"
+	"net/http/httputil"
+	"net/url"
+	"path"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"connectrpc.com/connect"
+
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+)
+
+// Kind says how long a frame lives.
+type Kind int
+
+const (
+	// KindPage is a page of an agent, such as the codebase map or a mockup. It ends a fixed time
+	// after it opens. A page that is open keeps working, because it needs no further request.
+	KindPage Kind = iota + 1
+	// KindPreview is a running product. It ends a time after its last request.
+	KindPreview
+)
+
+// The production limits of frames, from the design of part 9.
+const (
+	// MaxFrames is the most frames that are open at once.
+	MaxFrames = 20
+	// defaultPageLife is how long a page frame lives after it opens.
+	defaultPageLife = 10 * time.Minute
+	// defaultPreviewIdle is how long a preview frame lives after its last request.
+	defaultPreviewIdle = 10 * time.Minute
+	// defaultSweep is how often the listener ends frames whose time is up.
+	defaultSweep = 15 * time.Second
+	// keyBytes is the length of a frame's key before its encoding.
+	keyBytes = 32
+)
+
+// The fixed sentences of display ports.
+const (
+	sentenceNoPorts   = "The server has no display ports."
+	sentencePortsUsed = "Every display port is in use."
+)
+
+var keyEncoding = base32.StdEncoding.WithPadding(base32.NoPadding)
+
+// Options configure the listener. A zero duration means the production value.
+type Options struct {
+	// Ports are the display ports, from LGTM_DISPLAY_PORTS. A port 0 takes a free port of the
+	// system, for tests. At most MaxFrames are used.
+	Ports []int
+	// BindHost is the host that each port listens on, the host of the server's listen address.
+	BindHost string
+	// Address returns the public address, whose scheme and host make each frame's address. An
+	// empty address gives http and 127.0.0.1.
+	Address func(context.Context) (string, error)
+	// Listen opens a port. Nil uses net.Listen.
+	Listen func(network, address string) (net.Listener, error)
+	// Now is the clock. Nil uses time.Now.
+	Now func() time.Time
+	// PageLife, PreviewIdle and Sweep shorten the limits in tests.
+	PageLife, PreviewIdle, Sweep time.Duration
+}
+
+// Spec is what a new frame shows.
+type Spec struct {
+	Kind Kind
+	// Owner is what the frame shows, such as a preview's identifier. EndOwner ends every frame of
+	// one owner.
+	Owner string
+	// Handler answers every request that carries the frame's key or cookie. The listener has
+	// removed the website's cookies and the frame's key from the request.
+	Handler http.Handler
+}
+
+// Frame is an open frame as the website receives it.
+type Frame struct {
+	ID        string
+	URL       string
+	Port      int
+	ExpiresAt time.Time
+}
+
+// Listener holds the open frames and their ports.
+type Listener struct {
+	options Options
+
+	mu     sync.Mutex
+	frames map[string]*frame
+	// busy holds the configured ports that serve a frame.
+	busy   map[int]bool
+	closed bool
+}
+
+// frame is one open frame on its own port.
+type frame struct {
+	id, key, owner string
+	kind           Kind
+	port           int
+	handler        http.Handler
+	server         *http.Server
+	// secure is true when the frame's address is https, so that its cookie needs a secure transport.
+	secure bool
+	// slot is the configured port that the frame holds.
+	slot int
+
+	mu       sync.Mutex
+	deadline time.Time
+	ended    bool
+}
+
+// New creates the listener. No port is opened before a frame needs it.
+func New(options Options) *Listener {
+	if options.Now == nil {
+		options.Now = time.Now
+	}
+	if options.Listen == nil {
+		options.Listen = net.Listen
+	}
+	if options.PageLife <= 0 {
+		options.PageLife = defaultPageLife
+	}
+	if options.PreviewIdle <= 0 {
+		options.PreviewIdle = defaultPreviewIdle
+	}
+	if options.Sweep <= 0 {
+		options.Sweep = defaultSweep
+	}
+	if len(options.Ports) > MaxFrames {
+		options.Ports = options.Ports[:MaxFrames]
+	}
+	return &Listener{options: options, frames: make(map[string]*frame), busy: make(map[int]bool)}
+}
+
+// Open gives a new frame a free display port and returns its address.
+func (l *Listener) Open(ctx context.Context, spec Spec) (Frame, error) {
+	if spec.Handler == nil || (spec.Kind != KindPage && spec.Kind != KindPreview) {
+		return Frame{}, errors.New("A frame needs a handler and a kind.")
+	}
+	if len(l.options.Ports) == 0 {
+		return Frame{}, connect.NewError(connect.CodeUnavailable, errors.New(sentenceNoPorts))
+	}
+	scheme, host, err := l.displayHost(ctx)
+	if err != nil {
+		return Frame{}, err
+	}
+	id, err := store.NewID()
+	if err != nil {
+		return Frame{}, err
+	}
+	raw := make([]byte, keyBytes)
+	if _, err := rand.Read(raw); err != nil {
+		return Frame{}, err
+	}
+	f := &frame{
+		id: id, key: strings.ToLower(keyEncoding.EncodeToString(raw)), owner: spec.Owner, kind: spec.Kind,
+		handler: spec.Handler, secure: scheme == "https",
+	}
+	f.deadline = l.options.Now().Add(l.life(spec.Kind))
+
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.closed {
+		return Frame{}, connect.NewError(connect.CodeUnavailable, errors.New(sentenceNoPorts))
+	}
+	listener, slot, err := l.takePort()
+	if err != nil {
+		return Frame{}, err
+	}
+	f.slot = slot
+	f.port = listener.Addr().(*net.TCPAddr).Port
+	f.server = &http.Server{
+		Handler:           l.serveFrame(f),
+		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       2 * time.Minute,
+	}
+	l.frames[id] = f
+	go func() { _ = f.server.Serve(listener) }()
+
+	address := url.URL{Scheme: scheme, Host: net.JoinHostPort(host, strconv.Itoa(f.port)), Path: "/",
+		RawQuery: keyParameter + "=" + f.key}
+	return Frame{ID: id, URL: address.String(), Port: f.port, ExpiresAt: f.deadline}, nil
+}
+
+// takePort opens the first free display port. The caller holds the lock.
+func (l *Listener) takePort() (net.Listener, int, error) {
+	used := 0
+	for _, f := range l.frames {
+		if !f.isEnded() {
+			used++
+		}
+	}
+	if used >= MaxFrames {
+		return nil, 0, connect.NewError(connect.CodeResourceExhausted, errors.New(sentencePortsUsed))
+	}
+	for i, port := range l.options.Ports {
+		// A port 0 is a free port of the system, so each of them is its own slot.
+		slot := port
+		if port == 0 {
+			slot = -1 - i
+		}
+		if l.busy[slot] {
+			continue
+		}
+		listener, err := l.options.Listen("tcp", net.JoinHostPort(l.options.BindHost, strconv.Itoa(port)))
+		if err != nil {
+			// Something else holds the port, so the next one is tried.
+			continue
+		}
+		l.busy[slot] = true
+		return listener, slot, nil
+	}
+	return nil, 0, connect.NewError(connect.CodeResourceExhausted, errors.New(sentencePortsUsed))
+}
+
+// displayHost returns the scheme and the host of frame addresses.
+func (l *Listener) displayHost(ctx context.Context) (string, string, error) {
+	address := ""
+	if l.options.Address != nil {
+		var err error
+		if address, err = l.options.Address(ctx); err != nil {
+			return "", "", err
+		}
+	}
+	if address == "" {
+		return "http", "127.0.0.1", nil
+	}
+	parsed, err := url.Parse(address)
+	if err != nil || parsed.Hostname() == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
+		return "http", "127.0.0.1", nil
+	}
+	return parsed.Scheme, parsed.Hostname(), nil
+}
+
+func (l *Listener) life(kind Kind) time.Duration {
+	if kind == KindPreview {
+		return l.options.PreviewIdle
+	}
+	return l.options.PageLife
+}
+
+// Release ends one frame. It reports whether the frame was open.
+func (l *Listener) Release(id string) bool {
+	l.mu.Lock()
+	f := l.frames[id]
+	l.mu.Unlock()
+	if f == nil {
+		return false
+	}
+	return l.end(f)
+}
+
+// EndOwner ends every frame of one owner, such as a preview that stopped.
+func (l *Listener) EndOwner(owner string) {
+	l.mu.Lock()
+	var ending []*frame
+	for _, f := range l.frames {
+		if f.owner == owner {
+			ending = append(ending, f)
+		}
+	}
+	l.mu.Unlock()
+	for _, f := range ending {
+		l.end(f)
+	}
+}
+
+// Owner returns the owner of an open frame.
+func (l *Listener) Owner(id string) (string, bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	f := l.frames[id]
+	if f == nil || f.isEnded() {
+		return "", false
+	}
+	return f.owner, true
+}
+
+// end closes a frame's port. It reports whether this call ended it.
+func (l *Listener) end(f *frame) bool {
+	f.mu.Lock()
+	if f.ended {
+		f.mu.Unlock()
+		return false
+	}
+	f.ended = true
+	f.mu.Unlock()
+	_ = f.server.Close()
+	l.mu.Lock()
+	delete(l.frames, f.id)
+	delete(l.busy, f.slot)
+	l.mu.Unlock()
+	return true
+}
+
+// Run ends the frames whose time is up until ctx ends, and then ends every frame.
+func (l *Listener) Run(ctx context.Context) {
+	ticker := time.NewTicker(l.options.Sweep)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			l.Close()
+			return
+		case <-ticker.C:
+			l.sweep()
+		}
+	}
+}
+
+// sweep ends every frame whose time is up.
+func (l *Listener) sweep() {
+	now := l.options.Now()
+	l.mu.Lock()
+	var ending []*frame
+	for _, f := range l.frames {
+		if f.expired(now) {
+			ending = append(ending, f)
+		}
+	}
+	l.mu.Unlock()
+	for _, f := range ending {
+		l.end(f)
+	}
+}
+
+// Close ends every frame and refuses new ones.
+func (l *Listener) Close() {
+	l.mu.Lock()
+	l.closed = true
+	ending := make([]*frame, 0, len(l.frames))
+	for _, f := range l.frames {
+		ending = append(ending, f)
+	}
+	l.mu.Unlock()
+	for _, f := range ending {
+		l.end(f)
+	}
+}
+
+func (f *frame) isEnded() bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.ended
+}
+
+func (f *frame) expired(now time.Time) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return !now.Before(f.deadline)
+}
+
+// touch moves a preview frame's end after a request.
+func (f *frame) touch(now time.Time, idle time.Duration) {
+	if f.kind != KindPreview {
+		return
+	}
+	f.mu.Lock()
+	f.deadline = now.Add(idle)
+	f.mu.Unlock()
+}
+
+const mockPagePolicy = "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; " +
+	"img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' data: blob:; " +
+	"connect-src 'none'; form-action 'none'; base-uri 'none'; webrtc 'block'; sandbox allow-scripts allow-popups"
+
+// CommitPage serves an entry page and its assets from one folder at a fixed commit. Read returns
+// the contents of a file inside that commit.
+func CommitPage(entry string, read func(context.Context, string) ([]byte, error)) http.Handler {
+	folder := path.Dir(entry)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			w.Header().Set("Allow", "GET, HEAD")
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		name := entry
+		if r.URL.Path != "/" {
+			relative := strings.TrimPrefix(r.URL.Path, "/")
+			if !frameFilePath(relative) {
+				http.NotFound(w, r)
+				return
+			}
+			name = path.Join(folder, relative)
+		}
+		data, err := read(r.Context(), name)
+		if err != nil {
+			if connect.CodeOf(err) == connect.CodeNotFound {
+				http.NotFound(w, r)
+				return
+			}
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		}
+		media := mime.TypeByExtension(path.Ext(name))
+		if media == "" {
+			media = http.DetectContentType(data)
+		}
+		w.Header().Set("Content-Type", media)
+		w.Header().Set("Content-Security-Policy", mockPagePolicy)
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Content-Length", strconv.Itoa(len(data)))
+		if r.Method == http.MethodGet {
+			_, _ = w.Write(data)
+		}
+	})
+}
+
+func frameFilePath(name string) bool {
+	if name == "" || strings.ContainsAny(name, "\x00\\") {
+		return false
+	}
+	for element := range strings.SplitSeq(name, "/") {
+		if element == "" || element == "." || element == ".." || strings.EqualFold(element, ".git") {
+			return false
+		}
+	}
+	return true
+}
+
+// EditorPage passes the static editor through the frame port and routes its one design file to
+// the server. The editor receives neither cookies nor browser authorization headers.
+func EditorPage(upstream *url.URL, filePath string, file http.Handler) http.Handler {
+	proxy := &httputil.ReverseProxy{
+		Rewrite: func(request *httputil.ProxyRequest) {
+			request.SetURL(upstream)
+			query := request.Out.URL.Query()
+			query.Del("file")
+			request.Out.URL.RawQuery = query.Encode()
+			request.Out.Header.Del("Cookie")
+			request.Out.Header.Del("Authorization")
+			request.Out.Header.Del("Referer")
+		},
+		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, _ error) {
+			http.Error(w, "The design editor is not available.", http.StatusBadGateway)
+		},
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		if r.URL.Path == filePath && frameFilePath(strings.TrimPrefix(filePath, "/")) {
+			file.ServeHTTP(w, r)
+			return
+		}
+		if strings.HasPrefix(r.URL.Path, "/files/") {
+			http.NotFound(w, r)
+			return
+		}
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			w.Header().Set("Allow", "GET, HEAD")
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		proxy.ServeHTTP(w, r)
+	})
+}

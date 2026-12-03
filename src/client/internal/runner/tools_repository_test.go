@@ -30,9 +30,8 @@ func TestRepositoryToolSet(t *testing.T) {
 		}
 		return list
 	}
-	want := append(slices.Clone(wantLeadTools), wantProjectTools...)
-	if got := names(linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY); !slices.Equal(got, want) {
-		t.Fatalf("the agent of a repository lists %q, want %q", got, want)
+	if got := names(linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY); !slices.Equal(got, wantRepositoryTools) {
+		t.Fatalf("the agent of a repository lists %q, want %q", got, wantRepositoryTools)
 	}
 	for _, set := range []linkv1.AgentToolSet{linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD, linkv1.AgentToolSet_AGENT_TOOL_SET_WORKER} {
 		for _, name := range names(set) {

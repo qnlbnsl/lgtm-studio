@@ -117,6 +117,21 @@ func runAccount(ctx context.Context, q machines.Querier, runID string, notice bo
 	if run.GetItemsFailed() > listedFailures {
 		fmt.Fprintf(&b, "\n%d more items failed.\n", run.GetItemsFailed()-listedFailures)
 	}
+	// The tests over budget and the ten slowest tests (rule 49), as GetTestRun reads them.
+	for _, list := range []struct{ title, where string }{
+		{"Over budget", "duration_ms > budget_ms"}, {"Slowest", "true"},
+	} {
+		results, err := readResults(ctx, q, runID, list.where, "duration_ms DESC, item", 10, 0)
+		if err != nil {
+			return "", err
+		}
+		if len(results) > 0 {
+			fmt.Fprintf(&b, "\n%s:\n", list.title)
+		}
+		for _, result := range results {
+			fmt.Fprintf(&b, "%s on %s: %s in %d ms.\n", result.GetSuiteKey(), result.GetOs(), result.GetItem(), result.GetDurationMilliseconds())
+		}
+	}
 	return clip(b.String(), accountLimit), nil
 }
 

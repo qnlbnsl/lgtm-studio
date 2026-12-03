@@ -15,16 +15,20 @@ import (
 	"strings"
 	"time"
 
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/actions"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/checkout"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/config"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/enroll"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/folders"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/harness"
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/labels"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/link"
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/previews"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/runner"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/serve"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/state"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/sysinfo"
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/terminal"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/testrun"
 )
 
@@ -66,6 +70,9 @@ type RunnerFixture struct {
 	// probes it and runs every launch inside it. Empty means a stand-in that reports a working
 	// sandbox and confines nothing, for the paired checks that do not check isolation.
 	Bubblewrap string
+	// Pasta replaces the system's pasta of the private network (sprint B of part 12). Empty means
+	// the system's; a path where no pasta lies makes the private network "Missing".
+	Pasta string
 }
 
 var (
@@ -174,7 +181,7 @@ func Run(ctx context.Context, opts Options) (status int) {
 	}
 	linkOptions := link.RunOptions{
 		Server: server, Credential: credential, Folder: folder, Settings: settings,
-		ScanOptions: harness.DefaultScanOptions(opts.Getenv), Version: opts.Version, Logger: logger,
+		ScanOptions: scanOptions(opts.Getenv, paths.Dir), Version: opts.Version, Logger: logger,
 		Filter:                  filter,
 		OnFolderInspectionStart: opts.OnFolderInspectionStart,
 		AfterFolderReport:       opts.AfterFolderReport,
@@ -198,10 +205,55 @@ func Run(ctx context.Context, opts Options) (status int) {
 			return made, err
 		}
 	}
+	// The previews of the machine (stage 2, part 9, sprint G). The runner stops the previews that an
+	// earlier client left running, the link reports them as stopped at its start, and this client's
+	// previews stop when it ends.
+	previewRunner, err := newPreviewRunner(opts, paths.Dir, settings, logger)
+	if err != nil {
+		logger.Error("client_start_failed", "code", "preview_runner_failed", "message", err.Error())
+		return 1
+	}
+	defer previewRunner.Shutdown()
+	linkOptions.Previews = previewRunner
+	// The actions of the machine (stage 2, part 9, sprint F). The runner stops a run that an earlier
+	// client left, the link reports it as errored at its start, and this client's run stops when it
+	// ends. The logs of the steps live 7 days.
+	actionRunner, err := newActionRunner(opts, paths.Dir, settings, logger)
+	if err != nil {
+		logger.Error("client_start_failed", "code", "action_runner_failed", "message", err.Error())
+		return 1
+	}
+	defer actionRunner.Shutdown()
+	linkOptions.Actions = actionRunner
+	actionLogs, stopActionLogs := context.WithCancel(ctx)
+	defer stopActionLogs()
+	go sweepActionLogs(actionLogs, actions.LogsRoot(paths.Dir), logger)
+	// The owner's shells run in keepers that outlive the client, and a restarted client finds them
+	// again in its state folder (part 9 of stage 2, sprint C).
+	terminals := terminal.NewManager(terminal.Options{StateDir: paths.Dir, Helper: linkOptions.RunnerHelper})
+	if held := terminals.Recover(); held > 0 {
+		logger.Info("terminals_recovered", "count", held)
+	}
+	// The labels of files of each repository (part 9 of stage 2, sprint J): FileLabels, the archive
+	// calls, and the hourly sweep of scratch files.
+	fileLabels := labels.Open(paths.Dir)
+	linkOptions.Labels = fileLabels
+	sweepInterval, err := scratchSweepInterval(opts)
+	if err != nil {
+		logger.Error("client_start_failed", "message", err.Error())
+		return 1
+	}
+	sweeps, stopSweeps := context.WithCancel(ctx)
+	defer stopSweeps()
+	go fileLabels.Run(sweeps, sweepInterval, logger)
 	services := serve.New(serve.Options{
-		Locator:  checkout.Locator{Workspace: filepath.Clean(settings.RepositoriesFolder)},
-		Screen:   filter.ScreenServeText,
-		Generate: generator.GenerateText,
+		Locator:    checkout.Locator{Workspace: filepath.Clean(settings.RepositoriesFolder), StateDir: paths.Dir},
+		Screen:     filter.ScreenServeText,
+		Generate:   generator.GenerateText,
+		Previews:   previewRunner,
+		ActionLogs: actions.LogsRoot(paths.Dir),
+		Terminals:  terminals,
+		Archive:    fileLabels,
 	})
 	linkOptions.Serve = func(ctx context.Context, stream link.ServiceStream) error { return services.Serve(ctx, stream) }
 	// The test runner takes the jobs of a machine with the role Tests (stage 2, part 11).
@@ -233,21 +285,85 @@ func Run(ctx context.Context, opts Options) (status int) {
 	}
 }
 
+// newActionRunner makes the runner of the machine's actions. A run gets the agents' environment, in
+// a checkout that the client knows.
+func newActionRunner(opts Options, stateDir string, settings config.Settings, logger *slog.Logger) (*actions.Runner, error) {
+	locator := checkout.Locator{Workspace: filepath.Clean(settings.RepositoriesFolder), StateDir: stateDir}
+	return actions.New(actions.Options{
+		StateDir:  stateDir,
+		Workspace: filepath.Clean(settings.RepositoriesFolder),
+		Env:       runnerEnvironment(opts.Getenv, settings.AgentEnvironment),
+		Check: func(ctx context.Context, path string) (string, error) {
+			opened, err := locator.Open(ctx, path)
+			if err != nil {
+				return "", err
+			}
+			defer opened.Close()
+			return opened.Path, nil
+		},
+		Logger: logger,
+	})
+}
+
+// sweepActionLogs removes the logs of action runs 7 days after their last change, at the start and
+// then each hour.
+func sweepActionLogs(ctx context.Context, root string, logger *slog.Logger) {
+	ticker := time.NewTicker(time.Hour)
+	defer ticker.Stop()
+	for {
+		if err := actions.SweepLogs(root, time.Now()); err != nil {
+			logger.Warn("action_logs_cleanup_failed", "message", "Could not remove the old logs of action runs.")
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
+// newPreviewRunner makes the runner of the machine's previews. A preview runs with the agents'
+// environment, in a checkout that the client knows.
+func newPreviewRunner(opts Options, stateDir string, settings config.Settings, logger *slog.Logger) (*previews.Runner, error) {
+	locator := checkout.Locator{Workspace: filepath.Clean(settings.RepositoriesFolder), StateDir: stateDir}
+	return previews.New(previews.Options{
+		StateDir: stateDir,
+		Env:      runnerEnvironment(opts.Getenv, settings.AgentEnvironment),
+		Check: func(ctx context.Context, path string) (string, error) {
+			opened, err := locator.Open(ctx, path)
+			if err != nil {
+				return "", err
+			}
+			defer opened.Close()
+			return opened.Path, nil
+		},
+		Logger: logger,
+	})
+}
+
 // runnerSignInSource reads the sign-in values of every harness that an agent may run: Claude Code
 // and Codex. The output filter masks each of them.
 func runnerSignInSource(opts Options) func() ([]string, error) {
 	home := opts.Getenv("HOME")
-	var codex func() ([]string, error)
+	var codex, sessions func() ([]string, error)
 	if home != "" {
 		codex = codexRunnerSignInReader(filepath.Join(home, ".codex", "auth.json"))
 	}
+	// The Codex sessions that the client holds for the server's sign-ins (stage 2, part 6, rule 33).
+	stateDir := opts.StateDir
+	if stateDir == "" {
+		stateDir, _ = config.StateDir(opts.Getenv)
+	}
+	if filepath.IsAbs(stateDir) {
+		sessions = codexSessionsReader(filepath.Clean(stateDir))
+	}
 	if fixture := opts.Runner; fixture != nil && fixture.SignInPath != "" {
-		return joinSignInSources(claudeRunnerSignInReader(opts.Getenv, fixture.SignInPath, true), codex)
+		return joinSignInSources(claudeRunnerSignInReader(opts.Getenv, fixture.SignInPath, true), codex, sessions)
 	}
 	if home == "" {
-		return nil
+		return sessions
 	}
-	return joinSignInSources(claudeRunnerSignInReader(opts.Getenv, claudeSignInPath(home), true), codex)
+	return joinSignInSources(claudeRunnerSignInReader(opts.Getenv, claudeSignInPath(home), true), codex, sessions)
 }
 
 // claudeSignInPath returns the owner's own sign-in file of Claude Code. An agent runs in a harness
@@ -263,6 +379,15 @@ const fixtureKeeperClientWait = 2 * time.Minute
 // KeeperLogName is the file of the state folder to which the keepers of the client's agents append
 // their log, for example the refusal of a start report (issue 1819).
 const KeeperLogName = "keepers.log"
+
+// scanOptions returns where the client's scan looks for harnesses. The cache of pinned parts is the
+// folder adapter of the state folder that the client opened, where the runner installs them, also
+// when Options.StateDir names a folder apart from the environment's.
+func scanOptions(getenv func(string) string, stateDir string) harness.ScanOptions {
+	options := harness.DefaultScanOptions(getenv)
+	options.AdapterCache = filepath.Join(stateDir, "adapter")
+	return options
+}
 
 // runnerOptions holds the runner's options that every client shares: its limits, its environment
 // and the output filter of the link, which the keepers of its agents apply too.
@@ -300,8 +425,23 @@ func runnerOptions(linkOptions *link.RunOptions, opts Options, stateDir string) 
 		settings.SignIns = filteredSignIns{calls: calls, filter: filter}
 		// A sign-in attempt stores what it read, after the filter learned it (rules 64, 66 and 74).
 		settings.SignInStore = filteredSignIns{calls: calls, filter: filter, puts: calls}
+		// A start fetches its agent files and the values of its secrets, and the filter learns each
+		// value before a launch holds it (stage 2, part 10, rules 15e, 15f and 23).
+		settings.StartFiles = filteredStartFiles{Calls: calls, filter: filter}
 	}
 	return settings
+}
+
+// filteredStartFiles is the runner's caller of GetStartFiles and GetStartSecrets. MaskStartSecrets
+// adds every form that secretForms makes of each value to the output filter, so the keepers get it
+// through FilterSecrets (stage 2, part 10, rule 15f).
+type filteredStartFiles struct {
+	*link.Calls
+	filter *link.OutgoingFilter
+}
+
+func (s filteredStartFiles) MaskStartSecrets(values ...string) {
+	s.filter.AddSecrets(secretForms(values...)...)
 }
 
 func configureRunner(linkOptions *link.RunOptions, opts Options, stateDir string) error {
@@ -350,6 +490,7 @@ func newIsolation(ctx context.Context, opts Options, stateDir, helper string) *r
 	options := runner.IsolationOptions{StateFolder: stateDir, Home: home, ClientProgram: helper, SearchPath: searchPath}
 	if fixture := opts.Runner; fixture != nil {
 		options.Bubblewrap = fixture.Bubblewrap
+		options.Pasta = fixture.Pasta
 		options.StandIn = fixture.Bubblewrap == ""
 	} else {
 		options.AdapterCacheDir = filepath.Join(stateDir, "adapter")
@@ -504,11 +645,32 @@ const (
 	testStopMinimumVariable = "LGTM_CLIENT_TEST_STOP_MINIMUM"
 	// testMemoryCapVariable replaces the cap of memory of a run (rule 64) with a number of bytes.
 	testMemoryCapVariable = "LGTM_CLIENT_TEST_MEMORY_CAP_BYTES"
+	// testOSVariable replaces the operating system that the client reports and whose legs its
+	// runner takes, linux or macos, so that a paired check has a runner of macOS on Linux (check
+	// T8).
+	testOSVariable = "LGTM_CLIENT_TEST_OS"
+	// scratchSweepVariable replaces the hour between two sweeps of scratch files (stage 2, part 9,
+	// sprint J) with a duration such as 1s, so that a paired check sees a sweep at once.
+	scratchSweepVariable = "LGTM_CLIENT_SCRATCH_SWEEP_INTERVAL"
 )
 
 // testSystemNames are the variables of the client that the test runner's own helpers get: Docker,
 // systemd and the PostgreSQL programs. A test process never sees them.
 var testSystemNames = []string{"HOME", "XDG_RUNTIME_DIR", "DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_CONFIG", "DOCKER_CERT_PATH", "DOCKER_TLS_VERIFY"}
+
+// scratchSweepInterval returns the time between two sweeps of scratch files: an hour, or the
+// duration of LGTM_CLIENT_SCRATCH_SWEEP_INTERVAL.
+func scratchSweepInterval(opts Options) (time.Duration, error) {
+	value := opts.Getenv(scratchSweepVariable)
+	if value == "" {
+		return labels.SweepInterval, nil
+	}
+	interval, err := time.ParseDuration(value)
+	if err != nil || interval <= 0 {
+		return 0, errors.New(scratchSweepVariable + " is not a positive duration")
+	}
+	return interval, nil
+}
 
 // newTestRunner makes the test runner of the client. Its sources come through the calls beside
 // the stream.
@@ -534,6 +696,13 @@ func newTestRunner(opts Options, stateDir string, calls *link.Calls, logger *slo
 			return nil, errors.New(testMemoryCapVariable + " is not a positive number of bytes")
 		}
 		runnerOptions.MemoryCapBytes = capBytes
+	}
+	switch value := opts.Getenv(testOSVariable); value {
+	case "":
+	case "linux", "macos":
+		runnerOptions.OS = value
+	default:
+		return nil, errors.New(testOSVariable + " is neither linux nor macos")
 	}
 	if facts, err := sysinfo.ReadFacts(opts.Version); err == nil {
 		runnerOptions.Processors, runnerOptions.MemoryBytes = int(facts.Cores), facts.MemoryBytes

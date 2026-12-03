@@ -1220,6 +1220,8 @@ func TestServerLinkRevisionThreeFeedBudget(t *testing.T) {
 	if revisionThreeMark(t, observer, machine.ID) != inventoryNumber || !revisionThreeReady(t, observer, machine.ID) {
 		t.Error("The inventory did not commit one mark advance with readiness.")
 	}
+	inventoryTx := storetest.Scalar[string](t, observer, `SELECT xmin::text FROM link_machines
+		WHERE machine_id=$1 AND event_mark=$2`, machine.ID, int64(inventoryNumber))
 	if !storetest.Scalar[bool](t, observer, `SELECT count(*)=$2 FROM link_commands
 		WHERE id = ANY($1) AND outcome='done' AND finished_at IS NOT NULL AND staged_event_number IS NULL`, stops, len(stops)) {
 		t.Error("The inventory write did not settle every covered stop result with its outcome.")
@@ -1252,7 +1254,8 @@ func TestServerLinkRevisionThreeFeedBudget(t *testing.T) {
 		t.Error("The inventory write dropped an owner stop intent before the client confirmed its lead's exit.")
 	}
 
-	if refs := storetest.Scalar[int64](t, observer, "SELECT count(*) FROM feed WHERE position>$1", head); refs > 7 {
+	// The notification follower observes the inventory commit and publishes its own feed rows.
+	if refs := storetest.Scalar[int64](t, observer, "SELECT count(*) FROM feed WHERE position>$1 AND xmin::text=$2", head, inventoryTx); refs > 7 {
 		t.Errorf("The inventory write published %d feed references. Want at most seven.", refs)
 	}
 	for _, topic := range []string{"agents", "agent_thread"} {

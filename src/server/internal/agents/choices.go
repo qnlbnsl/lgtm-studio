@@ -5,6 +5,8 @@ import (
 	"errors"
 	"time"
 
+	"connectrpc.com/connect"
+
 	"github.com/jackc/pgx/v5"
 	"google.golang.org/protobuf/proto"
 
@@ -57,9 +59,55 @@ func (s *Service) requestHarnessDescription(ctx context.Context, tx *store.Tx, m
 	if err != nil {
 		return err
 	}
-	signInID := startSignInID(signIn)
+	return s.queueHarnessDescription(ctx, tx, machineID, choiceHarness, startSignInID(signIn), false)
+}
+
+// RefreshHarnessSignIn describes an installed harness when its preferred sign-in differs from
+// the last request. It reports whether a server sign-in now covers the installed pair.
+// The caller holds the machine lock.
+func (s *Service) RefreshHarnessSignIn(ctx context.Context, tx *store.Tx, machineID, harness string, signInID *string) (bool, error) {
+	var changed bool
+	err := tx.QueryRow(ctx, `
+SELECT sign_in_id IS DISTINCT FROM $3 FROM harness_choices
+WHERE machine_id = $1 AND harness = $2 AND present`, machineID, harness, signInID).Scan(&changed)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if changed {
+		if err := s.queueHarnessDescription(ctx, tx, machineID, harness, signInID, false); err != nil {
+			return false, err
+		}
+	}
+	return signInID != nil, nil
+}
+
+// QueueHarnessInstall requests an installation and tracks the resulting description. The caller
+// checked the inventory and holds the machine lock.
+func (s *Service) QueueHarnessInstall(ctx context.Context, tx *store.Tx, machineID, harness string) error {
+	var payload []byte
+	err := tx.QueryRow(ctx, `
+SELECT c.payload FROM harness_choices h JOIN link_commands c ON c.id = h.describe_command_id
+WHERE h.machine_id = $1 AND h.harness = $2 AND c.outcome IS NULL AND c.expires_at > clock_timestamp()`, machineID, harness).Scan(&payload)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return err
+	}
+	var pending linkv1.Command
+	if err == nil && proto.Unmarshal(payload, &pending) == nil && pending.GetDescribeHarness().GetInstall() {
+		return connect.NewError(connect.CodeFailedPrecondition, errors.New("This harness is already being installed on the machine."))
+	}
+	signIn, err := s.chooseLeadSignIn(ctx, tx, machineID, harness, nil)
+	if err != nil {
+		return err
+	}
+	return s.queueHarnessDescription(ctx, tx, machineID, harness, startSignInID(signIn), true)
+}
+
+func (s *Service) queueHarnessDescription(ctx context.Context, tx *store.Tx, machineID, choiceHarness string, signInID *string, install bool) error {
 	command := &linkv1.Command{Action: &linkv1.Command_DescribeHarness{
-		DescribeHarness: &linkv1.DescribeHarness{Harness: choiceHarness, SignInId: signInID},
+		DescribeHarness: &linkv1.DescribeHarness{Harness: choiceHarness, SignInId: signInID, Install: install},
 	}}
 	commandID, err := s.commands.EnqueueCommand(ctx, tx, machineID, command, 5*time.Minute)
 	if err != nil {

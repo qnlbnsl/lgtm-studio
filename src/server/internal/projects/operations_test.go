@@ -296,7 +296,7 @@ WHERE o.request_key = $1`, c.key).Scan(&id, &commandID, &machine, &kind, &target
 		t.Error("The operation did not preserve the requested machine, kind, target and open state.")
 	}
 	wantCommand := &linkv1.Command{Action: &linkv1.Command_LookAtFolder{LookAtFolder: &linkv1.LookAtFolder{
-		OperationId: id, Path: c.path,
+		OperationId: id, Path: c.path, SaveCheckout: c.add,
 	}}}
 	var command linkv1.Command
 	if action != "look_at_folder" || !pending || proto.Unmarshal(payload, &command) != nil || !proto.Equal(&command, wantCommand) {

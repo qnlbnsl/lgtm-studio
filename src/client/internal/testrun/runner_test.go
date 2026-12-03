@@ -237,6 +237,29 @@ func listCommand(source *testSource, definition, suite string) (*linkv1.Command,
 
 const outcomeDone = linkv1.CommandOutcome_COMMAND_OUTCOME_DONE
 
+// runListed sends the lister its own part with every listed item once the list reported them, as
+// the server does from sprint 2 (rules 44 and 52), and returns the part's job. A list that
+// reported a fault or no item has no part, and its own job is returned.
+func runListed(t *testing.T, r *Runner, rec *recorder, list *linkv1.Command, slots uint32) string {
+	t.Helper()
+	l := list.GetListTests()
+	waitFor(t, func() bool { _, pages := rec.listed(l.GetJobId()); return len(pages) > 0 })
+	items, pages := rec.listed(l.GetJobId())
+	if pages[0].Fault != nil || len(items) == 0 {
+		return l.GetJobId()
+	}
+	part := newID()
+	cmd := &linkv1.Command{Id: newID(), Action: &linkv1.Command_RunTestPart{RunTestPart: &linkv1.RunTestPart{
+		RunId: l.GetRunId(), JobId: part, ListJobId: proto.String(l.GetJobId()), SuiteKey: l.GetSuiteKey(), Os: l.GetOs(),
+		TreeId: l.GetTreeId(), SourceBytes: l.GetSourceBytes(), SourceSha256: l.GetSourceSha256(),
+		Definition: l.GetDefinition(), Pages: 1, Items: items,
+	}}}
+	if got := r.Begin(cmd, slots); got != outcomeDone {
+		t.Fatalf("the lister's part was answered %v", got)
+	}
+	return part
+}
+
 // itemScript passes, fails with output, or checks the environment that rule 11 gives a test.
 const itemScript = `#!/bin/sh
 case "$1" in
@@ -255,8 +278,9 @@ esac
 exit 9
 `
 
-// A list job of the kind command lists its items sorted, runs every item in its own process, and
-// reports each outcome with the output of a failed item, under the environment of rule 11.
+// A list job of the kind command lists its items sorted, and its part runs every item in its own
+// process and reports each outcome with the output of a failed item, under the environment of
+// rule 11.
 func TestListJobRunsEveryItem(t *testing.T) {
 	source := packSource(t, map[string]string{"item.sh": itemScript})
 	rec := newRecorder()
@@ -271,7 +295,8 @@ func TestListJobRunsEveryItem(t *testing.T) {
 	if got := r.Begin(cmd, 2); got != outcomeDone {
 		t.Fatalf("Begin answered %v", got)
 	}
-	ended := rec.ended(t, job, 20*time.Second)
+	part := runListed(t, r, rec, cmd, 2)
+	ended := rec.ended(t, part, 20*time.Second)
 	if ended.GetFault() != faultNone || ended.GetResultCount() != 3 {
 		t.Fatalf("the part ended with %v and %d results: %s", ended.GetFault(), ended.GetResultCount(), ended.GetOutput())
 	}
@@ -279,7 +304,7 @@ func TestListJobRunsEveryItem(t *testing.T) {
 	if !slices.Equal(items, []string{"a", "b", "env"}) || pages[0].GetItemCount() != 3 {
 		t.Fatalf("listed %v", items)
 	}
-	results := rec.results(job)
+	results := rec.results(part)
 	if results["a"].GetOutcome() != outcomePassed || results["a"].Output != nil {
 		t.Errorf("a: %v", results["a"])
 	}
@@ -301,15 +326,14 @@ func TestBusyRunnerAndStop(t *testing.T) {
 	rec := newRecorder()
 	r := newTestRunner(t, t.TempDir(), source, rec, func(o *Options) { o.StopMinimum = time.Minute })
 	definition := definitionText(t, map[string]any{"key": "slow", "kind": "command", "command": map[string]string{"whole": "sleep 60"}})
-	first, job := listCommand(source, definition, "slow")
+	first, job := partCommand(source, definition, "slow", "", "slow")
 	if got := r.Begin(first, 1); got != outcomeDone {
 		t.Fatalf("Begin answered %v", got)
 	}
-	second, _ := listCommand(source, definition, "slow")
+	second, _ := partCommand(source, definition, "slow", "", "slow")
 	if got := r.Begin(second, 1); got != linkv1.CommandOutcome_COMMAND_OUTCOME_FAILED {
 		t.Fatalf("a second job was answered %v", got)
 	}
-	waitFor(t, func() bool { items, _ := rec.listed(job); return len(items) == 1 })
 	started := time.Now()
 	r.Stop(job)
 	ended := rec.ended(t, job, 10*time.Second)
@@ -320,7 +344,7 @@ func TestBusyRunnerAndStop(t *testing.T) {
 		t.Errorf("the stop took %s", time.Since(started))
 	}
 	waitFor(t, func() bool { return !r.Busy() })
-	third, _ := listCommand(source, definition, "slow")
+	third, _ := partCommand(source, definition, "slow", "", "slow")
 	if got := r.Begin(third, 1); got != outcomeDone {
 		t.Fatalf("after the stop, a job was answered %v", got)
 	}
@@ -333,11 +357,10 @@ func TestInterruptedJobAfterRestart(t *testing.T) {
 	first := newRecorder()
 	r := newTestRunner(t, state, source, first, func(o *Options) { o.StopMinimum = time.Minute })
 	definition := definitionText(t, map[string]any{"key": "slow", "kind": "command", "command": map[string]string{"whole": "sleep 60"}})
-	cmd, job := listCommand(source, definition, "slow")
+	cmd, job := partCommand(source, definition, "slow", "", "slow")
 	if got := r.Begin(cmd, 1); got != outcomeDone {
 		t.Fatalf("Begin answered %v", got)
 	}
-	waitFor(t, func() bool { items, _ := first.listed(job); return len(items) == 1 })
 	r.Shutdown()
 	first.mu.Lock()
 	for _, event := range first.events {
@@ -580,15 +603,16 @@ func TestLoopbackSuite(t *testing.T) {
 	check := `links=$(ip -o link | grep -vc ': lo:'); [ "$links" = 0 ] || { ip -o link; exit 1; }; ip -o link show lo | grep -q UP`
 	definition := definitionText(t, map[string]any{"key": "browser", "kind": "command", "network": "loopback",
 		"command": map[string]string{"whole": check}})
-	cmd, job := listCommand(source, definition, "browser")
+	cmd, _ := listCommand(source, definition, "browser")
 	if got := r.Begin(cmd, 1); got != outcomeDone {
 		t.Fatalf("Begin answered %v", got)
 	}
-	ended := rec.ended(t, job, 20*time.Second)
+	part := runListed(t, r, rec, cmd, 1)
+	ended := rec.ended(t, part, 20*time.Second)
 	if ended.GetFault() != faultNone {
 		t.Fatalf("the part ended %v: %s", ended.GetFault(), ended.GetOutput())
 	}
-	if result := rec.results(job)["browser"]; result.GetOutcome() != outcomePassed {
+	if result := rec.results(part)["browser"]; result.GetOutcome() != outcomePassed {
 		t.Errorf("the item ended %v: %s", result.GetOutcome(), result.GetOutput())
 	}
 }

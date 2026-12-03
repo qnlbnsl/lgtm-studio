@@ -27,10 +27,11 @@ type folderInspectionHooks struct {
 }
 
 type activeFolder struct {
-	attempt     commandAttempt
-	operationID string
-	cancel      context.CancelFunc
-	afterReport func(context.Context, uint64) error
+	attempt      commandAttempt
+	operationID  string
+	saveCheckout bool
+	cancel       context.CancelFunc
+	afterReport  func(context.Context, uint64) error
 }
 
 type folderInspection struct {
@@ -43,7 +44,10 @@ func (h *commandHandler) startFolder(ctx context.Context, attempt commandAttempt
 	ctx, cancel := context.WithTimeout(ctx, folderInspectionBudget)
 	hooks, _ := ctx.Value(folderInspectionHooksKey{}).(folderInspectionHooks)
 	operationID := action.GetOperationId()
-	h.folder = &activeFolder{attempt: attempt, operationID: operationID, cancel: cancel, afterReport: hooks.afterReport}
+	h.folder = &activeFolder{
+		attempt: attempt, operationID: operationID, saveCheckout: action.GetSaveCheckout(),
+		cancel: cancel, afterReport: hooks.afterReport,
+	}
 	path, home, filter := action.GetPath(), h.folderHome, h.filter
 	reads, completed, inspect := h.folderReads, h.folderCompleted, inspectFolder
 	canStart := func() bool { return clock.canStart(admission, expiry) }
@@ -122,14 +126,14 @@ func (h *commandHandler) finishFolder(ctx context.Context, inspection folderInsp
 		seen.Result = &linkv1.FolderSeen_Refusal{Refusal: inspection.refusal}
 	}
 	event := &linkv1.Event{HappenedAt: timestamppb.Now(), Report: &linkv1.Event_FolderSeen{FolderSeen: seen}}
-	number, err := h.store.appendFilteredReport(ctx, h.filter, event)
+	number, err := h.store.appendReport(ctx, h.filter, event, folder.saveCheckout)
 	switch {
 	case err == nil:
 		if folder.afterReport != nil && folder.afterReport(ctx, number) != nil {
 			return errFolderReportInterrupted
 		}
 		return h.finishCommand(ctx, folder.attempt, outcomeDone)
-	case errors.Is(err, ErrOutboxFull), errors.Is(err, ErrEventTooLarge):
+	case errors.Is(err, ErrOutboxFull), errors.Is(err, ErrEventTooLarge), errors.Is(err, errSaveCheckout):
 		return h.finishCommand(ctx, folder.attempt, outcomeFailed)
 	case ctx.Err() != nil && errors.Is(err, ctx.Err()):
 		return nil

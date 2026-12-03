@@ -146,6 +146,7 @@ A task is the only context the worker has. Write it so that it stands alone.
 
 - Each visible outcome gets a few end-to-end checks. New code gets its unit tests. Nothing more is required.
 - Each new test fails before the change and passes after it, once.
+- Use `run_tests` for checks of your own work and `read_test_run` to read the outcome. A build task needs a passing run for its commit's tree while the workflow has tests on.
 - No repeat loops, and no reruns of a whole suite to chase a timing failure. Write such a failure down and move on.
 
 ## The sandbox

@@ -1,0 +1,8 @@
+{
+  "key": "go",
+  "kind": "go",
+  "needs": {"tools": ["go"]},
+  "prepare": ["go mod download"],
+  "paths": ["*.go", "go.mod", "go.sum", "testdata", "**/testdata/**"],
+  "go": {"packages": ["./..."]}
+}

@@ -2,9 +2,11 @@ package machines
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"connectrpc.com/connect"
+	"google.golang.org/protobuf/proto"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	lgtmv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
@@ -61,4 +63,43 @@ func (s *Service) queueConnectedAction(ctx context.Context, write store.Request,
 		}
 		return s.commands.Enqueue(ctx, tx, id, command, 2*time.Minute)
 	})
+}
+
+// CheckHarnessInstall locks an online machine and requires the harness to be absent from its
+// inventory. The caller queues the installation under this lock.
+func (s *Service) CheckHarnessInstall(ctx context.Context, tx *store.Tx, id, harness string) error {
+	precondition := func(message string) error {
+		return connect.NewError(connect.CodeFailedPrecondition, errors.New(message))
+	}
+	if harness != "claude" && harness != "codex" {
+		return precondition("This harness cannot be installed from LGTM Studio.")
+	}
+	machine, err := s.registry.Lock(ctx, tx, id)
+	if errors.Is(err, ErrNoMachine) {
+		return precondition(errNotOnline.Error())
+	}
+	if err != nil {
+		return err
+	}
+	if machine.Approval != ApprovalApproved || s.link == nil {
+		return precondition(errNotOnline.Error())
+	}
+	presence, err := s.link.Presence(ctx, tx, []string{id})
+	if err != nil {
+		return err
+	}
+	if online := presence[id]; !online.Held || !online.FactsReceived || !online.HarnessesReceived {
+		return precondition(errNotOnline.Error())
+	}
+	var inventory linkv1.HarnessesFound
+	if err := proto.Unmarshal(machine.Harnesses, &inventory); err != nil {
+		return err
+	}
+	for _, found := range inventory.GetHarnesses() {
+		// The inventory includes rows without a version for absent harnesses.
+		if found.GetName() == harness && found.GetVersion() != "" {
+			return precondition("This harness is already installed on the machine.")
+		}
+	}
+	return nil
 }

@@ -3,6 +3,7 @@ package testruns
 import (
 	"context"
 	"errors"
+	"math"
 
 	"github.com/jackc/pgx/v5"
 
@@ -13,44 +14,52 @@ import (
 
 // sentJob is a job that a runner holds, as a report of that runner names it.
 type sentJob struct {
-	ID, RunID, SuiteKey, OS, Kind, RepositoryID string
-	StopRequested                               bool
+	ID, RunID, SuiteKey, OS, Kind, RepositoryID, MachineID string
+	StopRequested                                          bool
 }
 
 // readSentJob returns the job of a report when the reporting machine holds it and its kind
 // matches. A late report of a job that moved or ended returns false, and changes nothing.
 func readSentJob(ctx context.Context, tx *store.Tx, machineID, jobID, kind string) (sentJob, bool, error) {
-	var job sentJob
+	job := sentJob{ID: jobID, MachineID: machineID}
 	err := tx.QueryRow(ctx, `
-SELECT j.id, j.run_id, j.suite_key, j.os, j.kind, r.repository_id, j.stop_requested
-FROM test_jobs j JOIN test_runs r ON r.id = j.run_id
+SELECT j.run_id FROM test_jobs j JOIN test_runs r ON r.id = j.run_id
 WHERE j.id = $1 AND j.machine_id = $2 AND j.state = 'sent' AND j.kind = $3 AND r.finished_at IS NULL
-FOR UPDATE OF j`, jobID, machineID, kind).Scan(&job.ID, &job.RunID, &job.SuiteKey, &job.OS, &job.Kind,
-		&job.RepositoryID, &job.StopRequested)
+FOR UPDATE OF r`, jobID, machineID, kind).Scan(&job.RunID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return sentJob{}, false, nil
+	}
+	if err != nil {
+		return sentJob{}, false, err
+	}
+	err = tx.QueryRow(ctx, `
+SELECT j.suite_key, j.os, j.kind, r.repository_id, j.stop_requested
+FROM test_jobs j JOIN test_runs r ON r.id = j.run_id
+WHERE j.id = $1 AND j.machine_id = $2 AND j.state = 'sent' AND j.kind = $3 AND r.finished_at IS NULL`,
+		jobID, machineID, kind).Scan(&job.SuiteKey, &job.OS, &job.Kind, &job.RepositoryID, &job.StopRequested)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return sentJob{}, false, nil
 	}
 	return job, err == nil, err
 }
 
-// testsListed stores one page of a list. When every page has arrived, a leg without items ends as
-// not affected, and any other leg gets one part with every item, held for the lister so that it
-// does not prepare the source again (rule 36).
+// testsListed stores one page of a list. An empty list ends the leg as not affected. A complete
+// list of items goes through the pool planner.
 func (p *Part) testsListed(ctx context.Context, tx *store.Tx, machineID string, event *linkv1.Event) error {
 	listed := event.GetTestsListed()
 	job, found, err := readSentJob(ctx, tx, machineID, listed.GetJobId(), "list")
 	if err != nil || !found {
 		return err
 	}
-	if listed.Fault != nil {
-		if _, err := tx.Exec(ctx, `
-UPDATE test_jobs SET state = 'errored', fault = $2, prepare_ms = $3, ended_at = clock_timestamp() WHERE id = $1`,
-			job.ID, listed.GetFault().String(), int32(listed.GetPrepareMilliseconds())); err != nil {
-			return err
-		}
-		fault := listed.GetFault()
+	if listed.Fault != nil || job.StopRequested {
+		fault, state := listed.GetFault(), "errored"
 		if job.StopRequested {
-			fault = linkv1.TestJobFault_TEST_JOB_FAULT_STOPPED
+			fault, state = linkv1.TestJobFault_TEST_JOB_FAULT_STOPPED, "stopped"
+		}
+		if _, err := tx.Exec(ctx, `
+UPDATE test_jobs SET state = $2, fault = $3, prepare_ms = $4, ended_at = clock_timestamp() WHERE id = $1`,
+			job.ID, state, fault.String(), milliseconds(listed.GetPrepareMilliseconds())); err != nil {
+			return err
 		}
 		return p.finishLeg(ctx, tx, job.RunID, job.SuiteKey, job.OS, fault.String())
 	}
@@ -72,14 +81,19 @@ UPDATE test_jobs SET state = 'errored', fault = $2, prepare_ms = $3, ended_at = 
 	if err := tx.QueryRow(ctx, `
 UPDATE test_jobs SET item_count = $2, list_pages = $3, prepare_ms = $4 WHERE id = $1
 RETURNING (SELECT count(*) FROM test_list_pages WHERE job_id = $1), (SELECT count(*) FROM test_listed_items WHERE job_id = $1)`,
-		job.ID, int32(listed.GetItemCount()), int32(listed.GetPages()), int32(listed.GetPrepareMilliseconds())).Scan(&pages, &items); err != nil {
+		job.ID, int32(listed.GetItemCount()), int32(listed.GetPages()), milliseconds(listed.GetPrepareMilliseconds())).Scan(&pages, &items); err != nil {
 		return err
 	}
 	if pages < int64(listed.GetPages()) {
 		return nil
 	}
-	if items > link.TestLegItemLimit {
-		items = link.TestLegItemLimit
+	if items > link.TestLegItemLimit || items != int64(listed.GetItemCount()) {
+		fault := linkv1.TestJobFault_TEST_JOB_FAULT_OTHER.String()
+		if _, err := tx.Exec(ctx, `UPDATE test_jobs SET state = 'errored', fault = $2, ended_at = clock_timestamp()
+WHERE id = $1`, job.ID, fault); err != nil {
+			return err
+		}
+		return p.finishLeg(ctx, tx, job.RunID, job.SuiteKey, job.OS, fault)
 	}
 	if _, err := tx.Exec(ctx, `UPDATE test_jobs SET state = 'finished', ended_at = clock_timestamp() WHERE id = $1`, job.ID); err != nil {
 		return err
@@ -91,14 +105,11 @@ RETURNING (SELECT count(*) FROM test_list_pages WHERE job_id = $1), (SELECT coun
 	if items == 0 {
 		return p.endLeg(ctx, tx, job.RunID, job.SuiteKey, job.OS, legNotAffected, nil)
 	}
-	partID, err := store.NewID()
+	names, err := collectStrings(ctx, tx, `SELECT item FROM test_listed_items WHERE job_id = $1 ORDER BY item`, job.ID)
 	if err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `
-INSERT INTO test_jobs (id, run_id, suite_key, os, kind, machine_id, list_job_id, state, item_count)
-VALUES ($1, $2, $3, $4, 'part', $5, $6, 'queued', $7)`, partID, job.RunID, job.SuiteKey, job.OS, machineID, job.ID,
-		int32(items)); err != nil {
+	if err := p.planLeg(ctx, tx, job, names); err != nil {
 		return err
 	}
 	p.kick()
@@ -124,9 +135,10 @@ func (p *Part) testResults(ctx context.Context, tx *store.Tx, machineID string, 
 		}
 		if _, err := tx.Exec(ctx, `
 INSERT INTO test_results (run_id, suite_key, os, item, job_id, machine_id, outcome, duration_ms, budget_ms, output)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+SELECT $1, $2, $3, i.item, $5, $6, $7, $8, $9, $10
+FROM test_part_items i WHERE i.job_id = $5 AND i.item = $4
 ON CONFLICT DO NOTHING`, job.RunID, job.SuiteKey, job.OS, result.GetItem(), job.ID, machineID, outcome,
-			int64(result.GetDurationMilliseconds()), int64(budget.itemBudgetMilliseconds(result.GetItem())), result.Output); err != nil {
+			milliseconds(result.GetDurationMilliseconds()), int64(budget.itemBudgetMilliseconds(result.GetItem())), result.Output); err != nil {
 			return err
 		}
 	}
@@ -137,12 +149,41 @@ ON CONFLICT DO NOTHING`, job.RunID, job.SuiteKey, job.OS, result.GetItem(), job.
 func (p *Part) testPartEnded(ctx context.Context, tx *store.Tx, machineID string, event *linkv1.Event) error {
 	ended := event.GetTestPartEnded()
 	job, found, err := readSentJob(ctx, tx, machineID, ended.GetJobId(), "part")
-	if err != nil || !found {
+	if err != nil {
 		return err
 	}
+	if !found {
+		// An unfinished list can also report interruption after the runner restarts.
+		list, held, err := readSentJob(ctx, tx, machineID, ended.GetJobId(), "list")
+		if err != nil || !held {
+			return err
+		}
+		if ended.GetFault() == linkv1.TestJobFault_TEST_JOB_FAULT_INTERRUPTED && !list.StopRequested {
+			return requeueJob(ctx, tx, list.ID)
+		}
+		fault := ended.GetFault()
+		if list.StopRequested {
+			fault = linkv1.TestJobFault_TEST_JOB_FAULT_STOPPED
+		}
+		if _, err := tx.Exec(ctx, `UPDATE test_jobs SET state = 'errored', fault = $2, ended_at = clock_timestamp()
+WHERE id = $1`, list.ID, fault.String()); err != nil {
+			return err
+		}
+		return p.finishLeg(ctx, tx, list.RunID, list.SuiteKey, list.OS, fault.String())
+	}
 	fault := ended.GetFault()
-	if job.StopRequested && fault != linkv1.TestJobFault_TEST_JOB_FAULT_UNSPECIFIED {
+	if job.StopRequested {
 		fault = linkv1.TestJobFault_TEST_JOB_FAULT_STOPPED
+	}
+	if fault == linkv1.TestJobFault_TEST_JOB_FAULT_INTERRUPTED {
+		choices, err := p.poolChoices(ctx, tx, job, "")
+		if err != nil {
+			return err
+		}
+		if len(choices) > 0 {
+			return p.movePart(ctx, tx, job, false, choices)
+		}
+		return requeueJob(ctx, tx, job.ID)
 	}
 	state, faultText := "finished", (*string)(nil)
 	if fault != linkv1.TestJobFault_TEST_JOB_FAULT_UNSPECIFIED {
@@ -155,15 +196,41 @@ func (p *Part) testPartEnded(ctx context.Context, tx *store.Tx, machineID string
 	}
 	if _, err := tx.Exec(ctx, `
 UPDATE test_jobs SET state = $2, fault = $3, prepare_ms = $4, wall_ms = $5, output = $6, ended_at = clock_timestamp()
-WHERE id = $1`, job.ID, state, faultText, int32(ended.GetPrepareMilliseconds()), int64(ended.GetWallMilliseconds()),
+WHERE id = $1`, job.ID, state, faultText, milliseconds(ended.GetPrepareMilliseconds()), min(ended.GetWallMilliseconds(), math.MaxInt64),
 		ended.Output); err != nil {
 		return err
 	}
-	leg := ""
-	if faultText != nil {
-		leg = *faultText
+	return p.finishParts(ctx, tx, job)
+}
+
+func milliseconds(value uint32) int32 {
+	return int32(min(value, math.MaxInt32))
+}
+
+// finishParts waits for all live parts of this leg, including any replacements.
+func (p *Part) finishParts(ctx context.Context, tx *store.Tx, job sentJob) error {
+	var pending, errored, unavailable, stopped bool
+	err := tx.QueryRow(ctx, `
+SELECT coalesce(bool_or(state IN ('queued', 'sent')), false),
+       coalesce(bool_or(state = 'errored'), false), coalesce(bool_or(fault = $4), false), coalesce(bool_or(state = 'stopped'), false)
+FROM test_jobs WHERE run_id = $1 AND suite_key = $2 AND os = $3 AND kind = 'part'`,
+		job.RunID, job.SuiteKey, job.OS, legNoMachineFits).Scan(&pending, &errored, &unavailable, &stopped)
+	if err != nil {
+		return err
 	}
-	return p.finishLeg(ctx, tx, job.RunID, job.SuiteKey, job.OS, leg)
+	if pending {
+		return recordRun(tx, job.RepositoryID, job.RunID)
+	}
+	fault := ""
+	switch {
+	case errored:
+		fault = linkv1.TestJobFault_TEST_JOB_FAULT_OTHER.String()
+	case unavailable:
+		fault = legNoMachineFits
+	case stopped:
+		fault = linkv1.TestJobFault_TEST_JOB_FAULT_STOPPED.String()
+	}
+	return p.finishLeg(ctx, tx, job.RunID, job.SuiteKey, job.OS, fault)
 }
 
 // jobSettled acts on the end of a test command. A command that the runner ran is followed by its
@@ -171,28 +238,20 @@ WHERE id = $1`, job.ID, state, faultText, int32(ended.GetPrepareMilliseconds()),
 // command that failed, expired or was cut off puts the job back in the queue, for any fitting
 // runner.
 func (p *Part) jobSettled(ctx context.Context, tx *store.Tx, settlement link.Settlement) error {
-	var jobID string
+	var jobID, kind string
 	switch action := settlement.Command.GetAction().(type) {
 	case *linkv1.Command_ListTests:
-		jobID = action.ListTests.GetJobId()
+		jobID, kind = action.ListTests.GetJobId(), "list"
 	case *linkv1.Command_RunTestPart:
-		jobID = action.RunTestPart.GetJobId()
+		jobID, kind = action.RunTestPart.GetJobId(), "part"
 	default:
 		return nil
 	}
 	if settlement.Outcome == link.OutcomeDone {
 		return nil
 	}
-	var job sentJob
-	err := tx.QueryRow(ctx, `
-SELECT j.id, j.run_id, j.suite_key, j.os, j.kind, r.repository_id, j.stop_requested
-FROM test_jobs j JOIN test_runs r ON r.id = j.run_id
-WHERE j.id = $1 AND j.machine_id = $2 AND j.state = 'sent' FOR UPDATE OF j`, jobID, settlement.MachineID).Scan(
-		&job.ID, &job.RunID, &job.SuiteKey, &job.OS, &job.Kind, &job.RepositoryID, &job.StopRequested)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil
-	}
-	if err != nil {
+	job, found, err := readSentJob(ctx, tx, settlement.MachineID, jobID, kind)
+	if err != nil || !found {
 		return err
 	}
 	if settlement.Outcome == link.OutcomeUnsupported || job.StopRequested {
@@ -203,6 +262,9 @@ WHERE j.id = $1 AND j.machine_id = $2 AND j.state = 'sent' FOR UPDATE OF j`, job
 		if _, err := tx.Exec(ctx, `UPDATE test_jobs SET state = $2, fault = $3, ended_at = clock_timestamp() WHERE id = $1`,
 			job.ID, state, fault.String()); err != nil {
 			return err
+		}
+		if kind == "part" {
+			return p.finishParts(ctx, tx, job)
 		}
 		return p.finishLeg(ctx, tx, job.RunID, job.SuiteKey, job.OS, fault.String())
 	}
@@ -223,7 +285,7 @@ func requeueJob(ctx context.Context, tx *store.Tx, jobID string) error {
 		return err
 	}
 	_, err := tx.Exec(ctx, `
-UPDATE test_jobs SET state = 'queued', machine_id = NULL, list_job_id = NULL, sent_at = NULL, stop_sent = false
+UPDATE test_jobs SET state = 'queued', machine_id = NULL, list_job_id = NULL, sent_at = NULL, offline_since = NULL, stop_sent = false
 WHERE id = $1`, jobID)
 	return err
 }
@@ -231,17 +293,29 @@ WHERE id = $1`, jobID)
 // machineRemoved puts the jobs of a removed machine back in the queue. It runs in the removed
 // machine's write and touches no other machine.
 func (p *Part) machineRemoved(ctx context.Context, tx *store.Tx, machineID string) error {
-	ids, err := collectStrings(ctx, tx, `
-SELECT id FROM test_jobs WHERE machine_id = $1 AND state IN ('queued', 'sent') ORDER BY id`, machineID)
+	rows, err := tx.Query(ctx, `
+SELECT j.id, j.run_id, $1::text FROM test_jobs j JOIN test_runs r ON r.id = j.run_id
+WHERE j.machine_id = $1 AND j.state IN ('queued', 'sent') AND r.finished_at IS NULL
+ORDER BY j.run_id, j.id`, machineID)
 	if err != nil {
 		return err
 	}
-	for _, id := range ids {
-		if err := requeueJob(ctx, tx, id); err != nil {
+	jobs, err := pgx.CollectRows(rows, pgx.RowToStructByPos[heldTestJob])
+	if err != nil {
+		return err
+	}
+	for _, job := range jobs {
+		open, err := lockRun(ctx, tx, job.RunID)
+		if err != nil {
 			return err
 		}
+		if open {
+			if err := requeueJob(ctx, tx, job.ID); err != nil {
+				return err
+			}
+		}
 	}
-	if len(ids) > 0 {
+	if len(jobs) > 0 {
 		p.kick()
 	}
 	return nil

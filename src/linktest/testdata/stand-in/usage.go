@@ -66,11 +66,17 @@ type usageCodex struct {
 
 // usageConfig is the part of an adapter's configuration that the paired checks of usage add.
 type usageConfig struct {
-	Codex     bool   `json:"codex"`
-	SessionID string `json:"session_id"`
-	Usage     *struct {
-		Turns []usageTurn `json:"turns"`
-	} `json:"usage"`
+	Codex     bool         `json:"codex"`
+	SessionID string       `json:"session_id"`
+	Usage     *promptUsage `json:"usage"`
+}
+
+type promptUsage struct {
+	Turns []usageTurn `json:"turns"`
+}
+
+func (u *promptUsage) exhausted(turn int) bool {
+	return u != nil && turn < len(u.Turns) && u.Turns[turn].NoUsageLeft
 }
 
 // usageTurn is what one prompt's reply reports. A prompt beyond the list reports nothing.

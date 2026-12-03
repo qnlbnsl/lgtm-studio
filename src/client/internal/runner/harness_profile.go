@@ -18,51 +18,32 @@ const (
 	codexHarness  = "codex"
 )
 
-func knownHarness(name string) bool {
-	return name == claudeHarness || name == codexHarness
-}
-
-// harnessPermissionMode maps a permission level to the mode that the harness's adapter offers.
-//
-// The modes of the Codex adapter 2.12.1 are read-only, workspace-write, agent and
-// agent-full-access. Read-only asks before every change, so it serves both narrow levels.
+// harnessPermissionMode maps a permission level to the mode that the harness's profile names, or
+// "" for a harness without a profile.
 func harnessPermissionMode(harness string, level linkv1.PermissionLevel) string {
-	if harness != codexHarness {
-		return permissionMode(level)
-	}
-	switch level {
-	case linkv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY,
-		linkv1.PermissionLevel_PERMISSION_LEVEL_ASK_BEFORE_EVERY_CHANGE:
-		return "read-only"
-	case linkv1.PermissionLevel_PERMISSION_LEVEL_EDIT_WITHOUT_ASKING:
-		return "workspace-write"
-	case linkv1.PermissionLevel_PERMISSION_LEVEL_AUTOMATIC_REVIEW:
-		return "agent"
-	case linkv1.PermissionLevel_PERMISSION_LEVEL_FULL_ACCESS:
-		return "agent-full-access"
-	default:
-		return ""
-	}
+	return harnessProfileOf(harness).levelMode(level)
 }
 
-// harnessRecognizedMode keeps the modes that a level maps to. Permission profiles of the
-// owner's Codex configuration are not reported.
+// harnessRecognizedMode keeps the modes that a level maps to. Other modes, such as the permission
+// profiles of the owner's Codex configuration, are not reported.
 func harnessRecognizedMode(harness string) func(string) bool {
-	if harness != codexHarness {
-		return recognizedPermissionMode
-	}
+	profile := harnessProfileOf(harness)
 	return func(id string) bool {
-		switch id {
-		case "read-only", "workspace-write", "agent", "agent-full-access":
-			return true
+		if profile == nil || id == "" {
+			return false
+		}
+		for _, mode := range profile.levelModes {
+			if mode == id {
+				return true
+			}
 		}
 		return false
 	}
 }
 
 // harnessModeLevel returns the level whose mode the harness names by the identifier, or the
-// unspecified level for a mode that no level maps to. Codex's read-only serves two levels, and the
-// lower one is its level.
+// unspecified level for a mode that no level maps to. A mode that serves two levels, such as
+// Codex's read-only, has the lower one as its level.
 func harnessModeLevel(harness, mode string) linkv1.PermissionLevel {
 	for level := linkv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY; level <= linkv1.PermissionLevel_PERMISSION_LEVEL_FULL_ACCESS; level++ {
 		if mode != "" && harnessPermissionMode(harness, level) == mode {
@@ -91,8 +72,8 @@ func requestOptionMode(harness, option string) string {
 	case "exit-plan-bypass":
 		return "bypassPermissions"
 	case "allow-once":
-		if harness != codexHarness {
-			return "plan"
+		if profile := harnessProfileOf(harness); profile != nil {
+			return profile.allowOnceMode
 		}
 		return ""
 	}
@@ -108,13 +89,22 @@ func harnessDefaultMode(harness string) string {
 	return harnessPermissionMode(harness, linkv1.PermissionLevel_PERMISSION_LEVEL_AUTOMATIC_REVIEW)
 }
 
-// harnessNewSessionParams returns the parameters of session/new for the harness.
-// Both send no tool server of their own.
+// harnessNewSessionParams returns the parameters of session/new of a session without a start's
+// tools, instructions or attachments.
 func harnessNewSessionParams(harness, directory string) any {
-	if harness != codexHarness {
-		return acpNewSessionParams(directory)
+	profile := harnessProfileOf(harness)
+	if profile == nil {
+		return nil
 	}
-	return map[string]any{"cwd": directory, "mcpServers": []any{}}
+	return newSessionParams(profile, &acpSession{harness: harness}, directory)
+}
+
+// newSessionParams returns the parameters of session/new for the profile.
+func newSessionParams(profile *harnessProfile, s *acpSession, directory string) map[string]any {
+	if profile.sessionParams == nil {
+		return plainSessionParams(s, directory)
+	}
+	return profile.sessionParams(s, directory)
 }
 
 // harnessCompactionCommand returns the text of the harness's own compaction command, which the
@@ -123,9 +113,8 @@ func harnessNewSessionParams(harness, directory string) any {
 // prompt /compact to Claude Code as its command, and the pinned Codex adapter 2.12.1 runs it as
 // the turn command compact (classifyPrompt). Both run it as a turn.
 func harnessCompactionCommand(harness string) string {
-	switch harness {
-	case "", claudeHarness, codexHarness:
-		return "/compact"
+	if profile := harnessProfileOf(harness); profile != nil {
+		return profile.compactionCommand
 	}
 	return ""
 }
@@ -133,7 +122,8 @@ func harnessCompactionCommand(harness string) string {
 // harnessHasStartReport says whether every turn must begin with the adapter's start report.
 // Only the Claude Code adapter sends one. A Codex turn is proved by its written prompt.
 func harnessHasStartReport(harness string) bool {
-	return harness != codexHarness
+	profile := harnessProfileOf(harness)
+	return profile != nil && profile.startReport
 }
 
 // codexSessionConfig is the configuration that the Codex adapter merges into every
@@ -198,6 +188,39 @@ func codexEnvironment(codex string, tools *acpToolServer) []string {
 		env = append(env, "CODEX_PATH="+codex)
 	}
 	return env
+}
+
+// codexLaunchEnvironment is the fixed environment of a Codex launch: the harness folder of its
+// sign-in, and the variables of codexEnvironment.
+func codexLaunchEnvironment(launch adapterLaunch) []string {
+	var env []string
+	if signIn := launch.SignIn; signIn != nil && signIn.Home != "" {
+		env = append(env, "CODEX_HOME="+signIn.Home)
+	}
+	return append(env, codexEnvironment(launch.CodexOverride, launch.CodexTools)...)
+}
+
+// claudeEnvironment is the fixed environment of a Claude Code launch: the harness folder and the
+// token of its sign-in, the pinned Claude Code, and the settings that keep the owner's memory,
+// connectors and updates away from an agent.
+func claudeEnvironment(launch adapterLaunch) []string {
+	var env []string
+	if signIn := launch.SignIn; signIn != nil {
+		if signIn.Home != "" {
+			env = append(env, "CLAUDE_CONFIG_DIR="+signIn.Home)
+		}
+		if signIn.ClaudeToken != "" {
+			env = append(env, "CLAUDE_CODE_OAUTH_TOKEN="+signIn.ClaudeToken)
+		}
+	}
+	if launch.ClaudeOverride != "" {
+		env = append(env, "CLAUDE_CODE_EXECUTABLE="+launch.ClaudeOverride)
+	}
+	return append(env,
+		"CLAUDE_CODE_DISABLE_AUTO_MEMORY=1",
+		"ENABLE_CLAUDEAI_MCP_SERVERS=false",
+		"DISABLE_AUTOUPDATER=1",
+	)
 }
 
 // claudeCreditSetting is the setting of the pinned Claude Code that turns its credit lines off: the

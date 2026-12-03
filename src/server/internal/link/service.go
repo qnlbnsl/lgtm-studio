@@ -34,6 +34,7 @@ type Service struct {
 	serveCalls ServeFunc
 	// readAttachment answers ReadAttachment. Nil answers it with `unimplemented`. Stage 2, part 8.
 	readAttachment ReadAttachmentFunc
+	getPushToken   GetPushTokenFunc
 }
 
 type streamingService struct {
@@ -77,6 +78,12 @@ type ReadAttachmentFunc func(ctx context.Context, tx *store.Tx, machineID string
 // SetReadAttachment installs the part that answers ReadAttachment. It is called before the server
 // serves.
 func (s *Service) SetReadAttachment(read ReadAttachmentFunc) { s.readAttachment = read }
+
+// GetPushTokenFunc resolves credentials for a folder on an authenticated machine.
+type GetPushTokenFunc func(ctx context.Context, tx *store.Tx, machineID string, req *linkv1.GetPushTokenRequest) (*linkv1.GetPushTokenResponse, error)
+
+// SetGetPushToken installs the credential provider before the server serves.
+func (s *Service) SetGetPushToken(get GetPushTokenFunc) { s.getPushToken = get }
 
 // errServeStreamEnded ends a service stream when the stream of its token ends.
 var errServeStreamEnded = errors.New("The stream of this machine ended.")

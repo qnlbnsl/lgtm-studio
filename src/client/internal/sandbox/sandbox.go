@@ -60,6 +60,11 @@ type Result struct {
 	Limits *Limits
 	// Program is the sandbox program that the probe used. It is empty when the state is Missing.
 	Program string
+	// PrivateNetwork is the state of the private network (sprint B, rule 56). It is unknown when
+	// the sandbox itself does not work.
+	PrivateNetwork State
+	// Pasta is the pasta that joins each private network on Linux, when PrivateNetwork works.
+	Pasta string
 }
 
 // The bounds of the contract's Isolation message.
@@ -84,7 +89,11 @@ func (r Result) Proto() *linkv1.Isolation {
 	if kind == linkv1.IsolationKind_ISOLATION_KIND_UNSPECIFIED || state == linkv1.IsolationState_ISOLATION_STATE_UNSPECIFIED {
 		return nil
 	}
-	out := &linkv1.Isolation{Kind: kind, State: state}
+	out := &linkv1.Isolation{Kind: kind, State: state, PrivateNetwork: map[State]linkv1.IsolationState{
+		StateWorks:   linkv1.IsolationState_ISOLATION_STATE_WORKS,
+		StateMissing: linkv1.IsolationState_ISOLATION_STATE_MISSING,
+		StateRefused: linkv1.IsolationState_ISOLATION_STATE_REFUSED,
+	}[r.PrivateNetwork]}
 	if r.Version != "" && r.Kind == KindBubblewrap {
 		version := r.Version
 		if len(version) > maxVersionBytes {

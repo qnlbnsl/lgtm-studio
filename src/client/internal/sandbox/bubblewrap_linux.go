@@ -115,6 +115,11 @@ func BubblewrapCommand(program string, plan *Plan, argv []string) (Command, erro
 			return Command{}, errors.New("sandbox: unknown row")
 		}
 	}
+	// Sprint B: a private network has its own namespace, and its first program waits until pasta
+	// joined it (rule 52).
+	netArgs, netFiles := plan.net.bubblewrapArgs(3 + len(files))
+	args = append(args, netArgs...)
+	files = append(files, netFiles...)
 	if plan.Dir != "" {
 		args = append(args, "--chdir", plan.Dir)
 	}

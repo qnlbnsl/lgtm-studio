@@ -99,6 +99,7 @@ func (f *createProjectFixture) applyLimit(t *testing.T, machine string, limit ui
 // createProjectAgentsDouble writes its lead, user item, binding and feed references in the supplied transaction.
 type createProjectAgentsDouble struct {
 	rejectChoices bool
+	defaultEffort string
 }
 
 func (*createProjectAgentsDouble) CountHeldLeads(ctx context.Context, tx *store.Tx, machine string) (uint32, error) {
@@ -114,6 +115,9 @@ func (d *createProjectAgentsDouble) CreateLead(ctx context.Context, tx *store.Tx
 	validEffort := lead.EffortId == nil || lead.GetEffortId() == "effort" || lead.GetEffortId() == strings.Repeat("e", 128)
 	if d.rejectChoices || !validModel || !validEffort {
 		return projects.ErrLeadChoiceUnavailable
+	}
+	if lead.EffortId == nil && d.defaultEffort != "" {
+		lead.EffortId = proto.String(d.defaultEffort)
 	}
 	encoded, err := proto.Marshal(lead)
 	if err != nil {
@@ -975,6 +979,27 @@ func TestCreateProjectUnconfirmedCommit(t *testing.T) {
 		t.Fatal("A retry after the unconfirmed commit must recover the original project and lead.")
 	}
 	f.requireUnchanged(t, committed)
+}
+
+func TestCreateProjectStartsWithResolvedEffort(t *testing.T) {
+	base := newOperationFixture(t)
+	base.approve(t)
+	f := newCreateProjectFixture(t, base)
+	f.applyLimit(t, f.machine, 2)
+	f.agents.defaultEffort = "resolved"
+	repo := seedSprintFiveRepository(t, f.observer)
+	f.addFolder(t, f.machine, repo, "/work/resolved-effort", nil)
+	s := f.projectService(t, f.db, f.commands)
+	reply := requireCreatedProject(t, runCreateProject(t.Context(), s, createProjectRequest(f.machine, repo), "resolved-effort"))
+	payload := observeCreateProject[[]byte](t, f, `
+SELECT c.payload FROM link_commands c JOIN project_test_leads a ON a.start_id = c.id WHERE a.id = $1`, reply.GetLeadAgentId())
+	var command linkv1.Command
+	if err := proto.Unmarshal(payload, &command); err != nil {
+		t.Fatal(err)
+	}
+	if got := command.GetStartAgent().GetEffortId(); got != f.agents.defaultEffort {
+		t.Fatalf("The first start has effort %q, want %q.", got, f.agents.defaultEffort)
+	}
 }
 
 // TestCreateProjectLeadLevelFromSettings checks that a request that names no level gives the lead

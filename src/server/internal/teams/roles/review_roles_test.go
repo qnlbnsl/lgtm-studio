@@ -12,7 +12,7 @@ import (
 // leaves a reviewer's harness to LGTM Studio. The builder learns that its finished task goes to
 // review, and the reviewer finishes a review task with a verdict, a grade and flags.
 func TestShippedReviewInstructions(t *testing.T) {
-	library := New("", nil)
+	library := Library{}
 	want := map[webv1.AgentRole][]string{
 		webv1.AgentRole_AGENT_ROLE_PROJECT_LEAD: {
 			"| `write_end_result` |", "| `move_project` |", "after the owner agreed the end result",

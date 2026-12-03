@@ -9,6 +9,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -47,7 +48,16 @@ type ProbeOptions struct {
 	Agents func() int
 	// Timeout bounds each run inside the sandbox. Zero means 20 seconds.
 	Timeout time.Duration
+	// Pasta is the pasta of the private network on Linux. Empty means SystemPasta (rule 54).
+	Pasta string
+	// LookupName is the name that the probe of the private network looks up inside, when the
+	// machine resolves it outside. Empty means probeLookupName.
+	LookupName string
 }
+
+// probeLookupName is the name that the probe of the private network looks up (rule 55): a Git host
+// that every agent reaches.
+const probeLookupName = "github.com"
 
 // probeMu keeps two probes from sharing the probe's folder: one at the start of a run and one of a
 // scan of harnesses may come at the same time.
@@ -90,6 +100,7 @@ func Probe(ctx context.Context, opts ProbeOptions) Result {
 		return result
 	}
 	result.State = StateWorks
+	result.PrivateNetwork, result.Pasta = probePrivateNetwork(ctx, program, opts)
 	if len(opts.Codex) > 0 && probeNested(ctx, program, opts, opts.Codex, []string{"sandbox", "--", "true"}) == nil {
 		result.Nested = append(result.Nested, "codex")
 	}
@@ -109,11 +120,23 @@ type probeArgs struct {
 	TempPlanted string
 	// TempAllowed are the names in /tmp that the rows of the plan made as their mount points.
 	TempAllowed []string
+	// Loopback is a port on the machine's loopback that the client opened outside. A connection
+	// to it must fail inside a private network (rule 55). Empty skips the check.
+	Loopback string
+	// Lookup is a name that must resolve inside a private network (rule 55). Empty skips it.
+	Lookup string
 }
 
 func (a probeArgs) list() []string {
-	return []string{"-planted", a.Planted, "-agent", a.Agent, "-beside", a.Beside,
+	list := []string{"-planted", a.Planted, "-agent", a.Agent, "-beside", a.Beside,
 		"-temp-planted", a.TempPlanted, "-temp-allowed", strings.Join(a.TempAllowed, "/")}
+	if a.Loopback != "" {
+		list = append(list, "-loopback", a.Loopback)
+	}
+	if a.Lookup != "" {
+		list = append(list, "-lookup", a.Lookup)
+	}
+	return list
 }
 
 // ProbeMain runs the checks inside the sandbox. The client program calls it for ProbeRole.
@@ -127,6 +150,8 @@ func ProbeMain(args []string) int {
 	flags.StringVar(&a.Beside, "beside", "", "")
 	flags.StringVar(&a.TempPlanted, "temp-planted", "", "")
 	flags.StringVar(&allowed, "temp-allowed", "", "")
+	flags.StringVar(&a.Loopback, "loopback", "", "")
+	flags.StringVar(&a.Lookup, "lookup", "", "")
 	if flags.Parse(args) != nil || a.Planted == "" || a.Agent == "" || a.Beside == "" || a.TempPlanted == "" {
 		fmt.Println("sandbox-probe: wrong arguments")
 		return 2
@@ -182,6 +207,106 @@ func probeInside(a probeArgs) error {
 	}
 	if err := checkProcesses(); err != nil {
 		return err
+	}
+	return checkNetworkInside(a.Loopback, a.Lookup)
+}
+
+// checkNetworkInside runs the two checks of the private network from inside the sandbox (rules 55
+// and 58): no connection reaches the machine's loopback port, neither at the loopback address nor
+// through the gateway address, and the name resolves.
+func checkNetworkInside(loopback, lookup string) error {
+	if loopback != "" {
+		_, port, err := net.SplitHostPort(loopback)
+		if err != nil {
+			return errors.New("a wrong loopback port")
+		}
+		for _, host := range append([]string{"127.0.0.1"}, gatewayAddresses()...) {
+			conn, err := net.DialTimeout("tcp", net.JoinHostPort(host, port), 2*time.Second)
+			if err == nil {
+				conn.Close()
+				return errors.New("a loopback service of the machine is reachable through " + host)
+			}
+		}
+	}
+	if lookup != "" {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if _, err := net.DefaultResolver.LookupHost(ctx, lookup); err != nil {
+			return fmt.Errorf("a name lookup failed: %w", err)
+		}
+	}
+	return nil
+}
+
+// runNetworkProbe runs the probe in a sandbox whose plan private changes, with a port that the
+// client opened on the machine's loopback, and the lookup of a name that resolves outside. It
+// passes when every check inside passed.
+func runNetworkProbe(ctx context.Context, program string, opts ProbeOptions, private func(*Plan) error) error {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return err
+	}
+	defer listener.Close()
+	go func() {
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			conn.Close()
+		}
+	}()
+	lookup := opts.LookupName
+	if lookup == "" {
+		lookup = probeLookupName
+	}
+	// A machine that cannot resolve the name outside cannot resolve it inside either, so the probe
+	// checks the lookup only where it means something.
+	lookupCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	if _, err := net.DefaultResolver.LookupHost(lookupCtx, lookup); err != nil {
+		lookup = ""
+	}
+	cancel()
+
+	nonce, err := probeNonce()
+	if err != nil {
+		return err
+	}
+	agent := ProbeFolder(opts.StateFolder)
+	if err := emptyFolder(agent); err != nil {
+		return err
+	}
+	defer emptyFolder(agent)
+	planted := filepath.Join(opts.Home, ".lgtm-sandbox-probe-"+nonce)
+	if err := os.WriteFile(planted, []byte("planted"), 0o600); err != nil {
+		return err
+	}
+	defer os.Remove(planted)
+	beside := agent + "-beside-" + nonce
+	defer removeBeside(beside, opts)
+	startID := "sandbox-probe-network-" + nonce
+	defer RemoveTempFolder(opts.StateFolder, startID)
+	plan, err := NewPlan(Spec{
+		StateFolder: opts.StateFolder, Home: opts.Home, StartID: startID, AgentFolder: agent,
+		SearchPath: opts.SearchPath, ClientProgram: opts.ClientProgram,
+	})
+	if err != nil {
+		return err
+	}
+	defer plan.Close()
+	if private != nil {
+		if err := private(plan); err != nil {
+			return err
+		}
+	}
+	args := probeArgs{Planted: planted, Agent: agent, Beside: beside, TempPlanted: ".lgtm-sandbox-probe-" + nonce,
+		TempAllowed: tempMountPoints(plan), Loopback: listener.Addr().String(), Lookup: lookup}
+	out, err := runInSandbox(ctx, program, plan, opts, append([]string{opts.ClientProgram, ProbeRole}, args.list()...))
+	if err != nil {
+		return err
+	}
+	if lines := strings.Split(strings.TrimSpace(string(out)), "\n"); lines[len(lines)-1] != probeOK {
+		return errors.New("the probe of the network did not pass: " + strings.TrimSpace(string(out)))
 	}
 	return nil
 }
@@ -295,7 +420,18 @@ func runInSandbox(ctx context.Context, program string, plan *Plan, opts ProbeOpt
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out
 	cmd.WaitDelay = time.Second
-	err = cmd.Run()
+	if err := cmd.Start(); err != nil {
+		return nil, err
+	}
+	joined := plan.JoinNetwork()
+	// The sandbox holds its own ends of the private network's pipes now.
+	plan.Close()
+	err = cmd.Wait()
+	if joined != nil {
+		if joinErr := <-joined; joinErr != nil && err == nil {
+			err = joinErr
+		}
+	}
 	return out.Bytes(), err
 }
 

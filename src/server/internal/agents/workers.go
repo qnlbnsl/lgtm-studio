@@ -15,11 +15,11 @@ import (
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/harnesssettings"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/settings"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/selection"
 )
 
@@ -245,11 +245,15 @@ SELECT role, state, project_id, harness, permission_level, branch, worktree_path
 	if teamLead {
 		choiceRole = "lead"
 	}
+	registry, err := selection.ForProject(ctx, tx, lead.projectID)
+	if err != nil {
+		return StartedWorker{}, err
+	}
 	var launch workerLaunch
 	var accountID string
 	var sameVendor bool
 	if serverChoosesReviewer {
-		launch, accountID, sameVendor, err = s.chooseReviewLaunch(ctx, tx, machineID, request, choiceRole, lead.harness)
+		launch, accountID, sameVendor, err = s.chooseReviewLaunch(ctx, tx, machineID, registry, request, choiceRole, lead.harness)
 	} else {
 		if request.Harness == "" {
 			request.Harness = lead.harness
@@ -258,9 +262,9 @@ SELECT role, state, project_id, harness, permission_level, branch, worktree_path
 				return StartedWorker{}, errWorkerFallbacks
 			}
 		}
-		launch, accountID, err = s.chooseWorkerLaunch(ctx, tx, machineID, request, choiceRole)
+		launch, accountID, err = s.chooseWorkerLaunch(ctx, tx, machineID, registry, request, choiceRole)
 		if err == nil && request.Review != nil {
-			sameVendor, err = s.checkNamedReviewer(ctx, tx, machineID, request, choiceRole, launch.Candidate)
+			sameVendor, err = s.checkNamedReviewer(ctx, tx, machineID, registry, request, choiceRole, launch.Candidate)
 		}
 	}
 	if err != nil {
@@ -361,12 +365,11 @@ WHERE p.id = $1 AND p.machine_id = $2`, lead.projectID, machineID).Scan(&folderI
 	} else {
 		start.SharedClaimAgentId = proto.String(request.LeadID)
 	}
-	var instructions roles.Instructions
-	if s.roles != nil {
-		if instructions, err = s.roles.Compose(request.Role, worker.Name); err != nil {
-			return StartedWorker{}, err
-		}
-		start.InstructionsSha256 = instructions.Hash()
+	// The start's instructions carry the guardrail text of its project after its role's text, and
+	// the start carries the hash of its agent files. Stage 2, part 10.
+	instructions, plan, err := s.composeStart(ctx, tx, request.Role, worker.Name, lead.projectID, launch.Harness, start)
+	if err != nil {
+		return StartedWorker{}, err
 	}
 	// The start expects the account whose usage the choice was checked against.
 	if accountID != "" {
@@ -406,10 +409,8 @@ INSERT INTO agents (
 			return StartedWorker{}, err
 		}
 	}
-	if s.roles != nil {
-		if err := instructions.Save(ctx, tx, machineID, workerID, worker.StartID); err != nil {
-			return StartedWorker{}, err
-		}
+	if err := s.saveStartSetup(ctx, tx, instructions, plan, machineID, workerID, worker.StartID); err != nil {
+		return StartedWorker{}, err
 	}
 	origin := MessageOrigin{Kind: webv1.MessageOrigin_MESSAGE_ORIGIN_AGENT, AgentID: request.LeadID}
 	if err := insertMessageItem(ctx, tx, workerID, worker.StartID, firstTurn, firstTurn, firstRevision, origin, request.Task); err != nil {
@@ -468,13 +469,13 @@ func optionalChoice(id string) *string {
 //
 // Link's account binding names the account of each harness, and the Usage part, when registered,
 // provides it. An account of unknown identity, or without a reading, excludes nothing.
-func (s *Service) chooseWorkerLaunch(ctx context.Context, tx *store.Tx, machineID string, request WorkerStart, role string) (workerLaunch, string, error) {
+func (s *Service) chooseWorkerLaunch(ctx context.Context, tx *store.Tx, machineID string, registry *selection.Registry, request WorkerStart, role string) (workerLaunch, string, error) {
 	if !leadHarness(request.Harness) {
 		return workerLaunch{}, "", errWorkerChoice
 	}
 	now := time.Now()
 	for i, harness := range append([]string{request.Harness}, request.FallbackHarnesses...) {
-		launch, accountID, outcome, err := s.launchOn(ctx, tx, machineID, harness, request, role, now)
+		launch, accountID, outcome, err := s.launchOn(ctx, tx, machineID, harness, registry, request, role, now)
 		if err != nil {
 			return workerLaunch{}, "", err
 		}
@@ -490,7 +491,7 @@ func (s *Service) chooseWorkerLaunch(ctx context.Context, tx *store.Tx, machineI
 
 // launchOn returns the first choice of one harness that the machine's latest description offers
 // and that the account's usage does not exclude, with the account that its start expects.
-func (s *Service) launchOn(ctx context.Context, tx *store.Tx, machineID, harness string, request WorkerStart, role string,
+func (s *Service) launchOn(ctx context.Context, tx *store.Tx, machineID, harness string, registry *selection.Registry, request WorkerStart, role string,
 	now time.Time) (workerLaunch, string, selection.Outcome, error) {
 	description, err := readLeadHarnessDescription(ctx, tx, machineID, harness)
 	if err != nil {
@@ -508,9 +509,21 @@ func (s *Service) launchOn(ctx context.Context, tx *store.Tx, machineID, harness
 	}
 	isolated := selection.IsolationAllows(harness,
 		request.PermissionLevel == webv1.PermissionLevel_PERMISSION_LEVEL_FULL_ACCESS, machine.LastIsolation())
-	candidates := selection.Shipped().Candidates(harness, role, request.Complexity, request.ModelID, request.EffortID)
-	offered := func(candidate selection.Candidate) bool {
-		return isolated && supportsLeadSelection(harness, description, candidate.Model, candidate.Effort)
+	defaults, err := harnesssettings.Defaults(ctx, tx, harness)
+	if err != nil {
+		return workerLaunch{}, "", 0, err
+	}
+	candidates := registry.StartCandidates(harness, role, request.Complexity, request.ModelID, request.EffortID)
+	supports := func(model, effort string) bool {
+		return isolated && supportsLeadSelection(harness, description, model, effort)
+	}
+	offered := func(candidate selection.Candidate) bool { return supports(candidate.Model, candidate.Effort) }
+	resolve := func(signIn string) []selection.Candidate {
+		resolved := make([]selection.Candidate, 0, len(candidates))
+		for _, candidate := range candidates {
+			resolved = append(resolved, selection.ResolveStartDefaults(candidate, signIn, defaults, supports))
+		}
+		return resolved
 	}
 	held, err := s.harnessSignIns(ctx, tx, harness)
 	if err != nil {
@@ -519,49 +532,46 @@ func (s *Service) launchOn(ctx context.Context, tx *store.Tx, machineID, harness
 	if held {
 		// The harness's starts receive a sign-in of the server, and the usage of each sign-in's
 		// account filters it. Stage 2, part 6.
-		return s.launchWithSignIn(ctx, tx, machineID, harness, candidates, offered, description, now)
+		return s.launchWithSignIn(ctx, tx, machineID, harness, resolve, offered, now)
 	}
-	launch, outcome := selection.Choose(candidates, now, offered, limits)
+	launch, outcome := selection.Choose(resolve(""), now, offered, limits)
 	return workerLaunch{Candidate: launch}, accountID, outcome, nil
 }
 
-// launchWithSignIn returns the first choice of the harness that the description offers, on the
-// first sign-in in the order of the harness that is enabled, usable on the machine and not excluded
-// by the usage of its account (rules 43 and 44 of stage 2, part 6), with the account that the
-// machine reported for that sign-in. The choice names the sign-in. A choice of the adapter's default
-// model takes the sign-in's model for new agents when the description lists it (rule 11).
-func (s *Service) launchWithSignIn(ctx context.Context, tx *store.Tx, machineID, harness string, candidates []selection.Candidate,
-	offered func(selection.Candidate) bool, description *webv1.HarnessDescription, now time.Time) (workerLaunch, string, selection.Outcome, error) {
+// launchWithSignIn tries the choices of each usable sign-in in its preferred order. Each
+// account's usage gate sees the resolved model that the start would actually receive.
+func (s *Service) launchWithSignIn(ctx context.Context, tx *store.Tx, machineID, harness string, resolve func(string) []selection.Candidate,
+	offered func(selection.Candidate) bool, now time.Time) (workerLaunch, string, selection.Outcome, error) {
 	signIns, err := s.signIns.Candidates(ctx, tx, machineID, harness)
 	if err != nil {
 		return workerLaunch{}, "", 0, err
 	}
-	accounts := make([]selection.Usage, len(signIns))
-	accountIDs := make([]string, len(signIns))
-	for i, signIn := range signIns {
-		if s.signIns.Usage == nil {
-			continue
-		}
-		accountID, limits, found, err := s.signIns.Usage(ctx, tx, machineID, harness, signIn.ID)
-		if err != nil {
-			return workerLaunch{}, "", 0, err
-		}
-		if found {
-			accounts[i] = limits
-		}
-		accountIDs[i] = accountID
+	result := selection.Unavailable
+	if len(signIns) == 0 && slices.ContainsFunc(resolve(""), offered) {
+		result = selection.UsageLimited
 	}
-	launch, index, outcome := selection.ChooseSignIn(candidates, now, offered, accounts)
-	if outcome != selection.Chosen {
-		return workerLaunch{}, "", outcome, nil
-	}
-	signIn := signIns[index]
-	if launch.Model == "" {
-		if model := signInModel(harness, description, &signIn, nil, optionalChoice(launch.Effort)); model != nil {
-			launch.Model = *model
+	for _, signIn := range signIns {
+		var accountID string
+		var account selection.Usage
+		if s.signIns.Usage != nil {
+			id, limits, found, err := s.signIns.Usage(ctx, tx, machineID, harness, signIn.ID)
+			if err != nil {
+				return workerLaunch{}, "", 0, err
+			}
+			accountID = id
+			if found {
+				account = limits
+			}
+		}
+		launch, outcome := selection.Choose(resolve(signIn.DefaultModel), now, offered, account)
+		if outcome == selection.Chosen {
+			return workerLaunch{Candidate: launch, SignInID: signIn.ID, SignInRevision: signIn.Revision}, accountID, outcome, nil
+		}
+		if outcome == selection.UsageLimited {
+			result = outcome
 		}
 	}
-	return workerLaunch{Candidate: launch, SignInID: signIn.ID, SignInRevision: signIn.Revision}, accountIDs[index], selection.Chosen, nil
+	return workerLaunch{}, "", result, nil
 }
 
 // workerLaunch is a launch choice of a worker with the sign-in of the server that its start
@@ -582,24 +592,24 @@ type reviewLaunch struct {
 // reviewOffers returns the harnesses of the registry, in the order of its file, that can start a
 // reviewer now: signed in, with a choice that the description offers, and not close to a usage limit.
 // limited are the harnesses that offered a choice and that usage excluded, with their vendors.
-func (s *Service) reviewOffers(ctx context.Context, tx *store.Tx, machineID string, request WorkerStart, role string) (
+func (s *Service) reviewOffers(ctx context.Context, tx *store.Tx, machineID string, registry *selection.Registry, request WorkerStart, role string) (
 	offers []selection.Offer, launches map[string]reviewLaunch, limited []selection.Offer, err error) {
 	launches = map[string]reviewLaunch{}
 	now := time.Now()
-	for _, harness := range selection.Shipped().Harnesses() {
+	for _, harness := range registry.Harnesses() {
 		if !leadHarness(harness) {
 			continue
 		}
-		launch, accountID, outcome, err := s.launchOn(ctx, tx, machineID, harness, request, role, now)
+		launch, accountID, outcome, err := s.launchOn(ctx, tx, machineID, harness, registry, request, role, now)
 		if err != nil {
 			return nil, nil, nil, err
 		}
 		switch outcome {
 		case selection.Chosen:
-			offers = append(offers, selection.Offer{Harness: harness, Vendor: selection.Shipped().Vendor(harness, launch.Model)})
+			offers = append(offers, selection.Offer{Harness: harness, Vendor: registry.Vendor(harness, launch.Model)})
 			launches[harness] = reviewLaunch{launch: launch, accountID: accountID}
 		case selection.UsageLimited:
-			limited = append(limited, selection.Offer{Harness: harness, Vendor: selection.Shipped().Vendor(harness, "")})
+			limited = append(limited, selection.Offer{Harness: harness, Vendor: registry.Vendor(harness, "")})
 		}
 	}
 	return offers, launches, limited, nil
@@ -619,9 +629,9 @@ func usageBlockedReview(offers, limited []selection.Offer, review *ReviewChoice,
 // chooseReviewLaunch chooses the harness of a reviewer that the lead started without one: the first
 // harness of the registry whose vendor differs from the subject holder's, or, by the workflow's
 // rule, one of the same vendor with the mark. sameVendor reports the mark.
-func (s *Service) chooseReviewLaunch(ctx context.Context, tx *store.Tx, machineID string, request WorkerStart, role, leadOwn string) (
+func (s *Service) chooseReviewLaunch(ctx context.Context, tx *store.Tx, machineID string, registry *selection.Registry, request WorkerStart, role, leadOwn string) (
 	launch workerLaunch, accountID string, sameVendor bool, err error) {
-	offers, launches, limited, err := s.reviewOffers(ctx, tx, machineID, request, role)
+	offers, launches, limited, err := s.reviewOffers(ctx, tx, machineID, registry, request, role)
 	if err != nil {
 		return workerLaunch{}, "", false, err
 	}
@@ -642,16 +652,16 @@ func (s *Service) chooseReviewLaunch(ctx context.Context, tx *store.Tx, machineI
 // checkNamedReviewer checks a reviewer's harness that the lead named by the workflow's rule. A harness of the subject holder's vendor is refused while a harness of
 // another vendor can start, unless the rule is "any"; without one, "other required" refuses it. It
 // reports whether the reviewer runs on the subject holder's vendor.
-func (s *Service) checkNamedReviewer(ctx context.Context, tx *store.Tx, machineID string, request WorkerStart, role string,
+func (s *Service) checkNamedReviewer(ctx context.Context, tx *store.Tx, machineID string, registry *selection.Registry, request WorkerStart, role string,
 	launch selection.Candidate) (bool, error) {
 	review := request.Review
-	if selection.Shipped().Vendor(launch.Harness, launch.Model) != review.SubjectVendor {
+	if registry.Vendor(launch.Harness, launch.Model) != review.SubjectVendor {
 		return false, nil
 	}
 	if review.Rule == webv1.ReviewVendorRule_REVIEW_VENDOR_RULE_ANY {
 		return true, nil
 	}
-	offers, _, limited, err := s.reviewOffers(ctx, tx, machineID, request, role)
+	offers, _, limited, err := s.reviewOffers(ctx, tx, machineID, registry, request, role)
 	if err != nil {
 		return false, err
 	}

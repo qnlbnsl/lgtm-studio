@@ -36,10 +36,10 @@ type runnerTurn struct {
 
 	// replied records that the adapter answered the turn's prompt.
 	replied bool
-	// message is the message of a Steer that begins this turn, or nil. delivered is closed once
-	// its MessageDelivered was buffered, or once no report will follow. The turn's output and its
-	// terminal report wait for it, so that they follow the report that the message began the turn.
-	message   *steerMessage
+	// message holds the lane place of a legacy Steer that begins this turn.
+	message *steerMessage
+	// delivered is closed when the queued message's delivery report is buffered, or when no report
+	// will follow. The turn's output and terminal report wait for it.
 	delivered chan struct{}
 	// steering counts the steering calls into this turn that have no report yet. The turn's
 	// terminal report waits for them, so that a steered message is numbered inside its turn.
@@ -78,7 +78,7 @@ func (r *Runner) admitPrompt(request *linkv1.Prompt, canStart func() bool) (acti
 		return nil, errRunnerCommand
 	}
 	files := r.messageFilesOf(request.GetAgentId(), request.GetTurn(), request.GetAttachments())
-	return r.admitTurnWith(request.GetAgentId(), request.GetStartId(), request.GetTurn(), func(*acpSession) string {
+	return r.admitTurnWith(request.GetAgentId(), request.GetStartId(), request.GetTurn(), request.GetDispatchOrder(), func(*acpSession) string {
 		return request.GetText()
 	}, files, canStart)
 }
@@ -86,11 +86,11 @@ func (r *Runner) admitPrompt(request *linkv1.Prompt, canStart func() bool) (acti
 // admitTurn admits one exact turn on an idle session, whose prompt text writes. A text of "" says
 // that the harness has no such prompt, and the command is unsupported.
 func (r *Runner) admitTurn(agent, start string, turn uint64, text func(*acpSession) string, canStart func() bool) (action, error) {
-	return r.admitTurnWith(agent, start, turn, text, nil, canStart)
+	return r.admitTurnWith(agent, start, turn, 0, text, nil, canStart)
 }
 
 // admitTurnWith is admitTurn for a message with attached files. With files, the text may be "".
-func (r *Runner) admitTurnWith(agent, start string, turn uint64, text func(*acpSession) string, files *messageFiles, canStart func() bool) (action, error) {
+func (r *Runner) admitTurnWith(agent, start string, turn, dispatchOrder uint64, text func(*acpSession) string, files *messageFiles, canStart func() bool) (action, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.closing {
@@ -98,7 +98,8 @@ func (r *Runner) admitTurnWith(agent, start string, turn uint64, text func(*acpS
 	}
 	l := r.leads[start]
 	if l == nil || l.agent != agent || l.preparing || l.session == nil ||
-		l.endReason != 0 || turn <= l.latest || !l.turn.finished && l.turn.report == nil {
+		l.endReason != 0 || !l.turn.finished && l.turn.report == nil || turn == l.turn.number ||
+		dispatchOrder == 0 && turn <= l.latest || dispatchOrder != 0 && dispatchOrder <= l.dispatchOrder {
 		return r.action(func(ctx context.Context) (linkv1.CommandOutcome, error) {
 			return refusedAction(ctx, canStart)
 		}), nil
@@ -112,7 +113,11 @@ func (r *Runner) admitTurnWith(agent, start string, turn uint64, text func(*acpS
 	t := newRunnerTurn(turn)
 	t.previous = previous.numbered
 	t.files = files
-	l.turn, l.latest = t, t.number
+	if dispatchOrder != 0 {
+		t.delivered = make(chan struct{})
+	}
+	l.turn, l.latest = t, max(l.latest, t.number)
+	l.dispatchOrder = max(l.dispatchOrder, dispatchOrder)
 	return r.action(func(ctx context.Context) (linkv1.CommandOutcome, error) {
 		return r.runPrompt(ctx, l, t, prompt, canStart)
 	}), nil
@@ -151,7 +156,7 @@ func (r *Runner) runPrompt(ctx context.Context, l *lead, t *runnerTurn, text str
 	}
 	r.mu.Unlock()
 
-	if t.message != nil {
+	if t.delivered != nil {
 		return r.announceMessage(ctx, l, t, err, partial, job)
 	}
 	switch {
@@ -418,7 +423,8 @@ func (r *Runner) cancelTurn(ctx context.Context, request *linkv1.CancelTurn, can
 		r.mu.Unlock()
 		return actionFailed, nil
 	}
-	if request.Turn < l.latest {
+	t := l.turn
+	if request.Turn <= l.latest && t != nil && request.Turn != t.number {
 		r.mu.Unlock()
 		return actionDone, nil
 	}
@@ -436,7 +442,6 @@ func (r *Runner) cancelTurn(ctx context.Context, request *linkv1.CancelTurn, can
 		}
 	}
 
-	t := l.turn
 	switch {
 	case l.interrupted:
 		r.mu.Unlock()
@@ -444,7 +449,7 @@ func (r *Runner) cancelTurn(ctx context.Context, request *linkv1.CancelTurn, can
 	case l.endReason != 0:
 		r.mu.Unlock()
 		return actionDone, r.waitLeadRelease(ctx, l)
-	case request.Turn != l.latest || t == nil || t.finished && t.report == nil:
+	case t == nil || request.Turn != t.number || t.finished && t.report == nil:
 		r.signalEndLocked(l, reasonOther, true)
 		if !l.preparing {
 			r.startReleaseLocked(l, releaseEvidence{Reason: l.endReason})

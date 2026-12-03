@@ -1154,11 +1154,19 @@ export declare type WriteFile = Message<"lgtm.link.v1.WriteFile"> & {
   baseSha256: Uint8Array;
 
   /**
-   * The size of the new text, at most 1,048,576 bytes.
+   * The size of the new text, at most 1,048,576 bytes, or of a design file, at most 67,108,864 bytes.
    *
    * @generated from field: uint64 size = 3;
    */
   size: bigint;
+
+  /**
+   * True for a save of the design editor (stage 2, part 9, sprint H). The content is any bytes, and
+   * the main checkout accepts it, because a repository's design file lives there.
+   *
+   * @generated from field: bool design_file = 4;
+   */
+  designFile: boolean;
 };
 
 /**

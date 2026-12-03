@@ -28,6 +28,7 @@ type leadReportState struct {
 	activeTurn  *int64
 	lastTurn    int64
 	holdsFolder bool
+	signInID    *string
 }
 
 func (lead *leadReportState) final() bool {
@@ -37,9 +38,9 @@ func (lead *leadReportState) final() bool {
 func readLeadForReport(ctx context.Context, tx *store.Tx, machineID, agentID, startID string) (*leadReportState, error) {
 	var lead leadReportState
 	err := tx.QueryRow(ctx, `
-SELECT state, run_id, active_turn, last_turn, holds_folder FROM agents
+SELECT state, run_id, active_turn, last_turn, holds_folder, sign_in_id FROM agents
 WHERE machine_id = $1 AND id = $2 AND start_id = $3`, machineID, agentID, startID).
-		Scan(&lead.state, &lead.runID, &lead.activeTurn, &lead.lastTurn, &lead.holdsFolder)
+		Scan(&lead.state, &lead.runID, &lead.activeTurn, &lead.lastTurn, &lead.holdsFolder, &lead.signInID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -186,6 +187,12 @@ func (s *Service) ApplyTurnEnded(ctx context.Context, tx *store.Tx, machineID st
 			return err
 		}
 	}
+	// A retry allowance resets only on a report that a turn actually ended without a usage limit.
+	if report.Outcome != linkv1.TurnOutcome_TURN_OUTCOME_NO_USAGE_LEFT {
+		if _, err := tx.Exec(ctx, "DELETE FROM agent_usage_waits WHERE agent_id = $1", report.AgentId); err != nil {
+			return err
+		}
+	}
 	if report.Outcome == linkv1.TurnOutcome_TURN_OUTCOME_SIGNED_OUT {
 		if err := s.describeHarnessAgain(ctx, tx, machineID, report.AgentId); err != nil {
 			return err
@@ -277,11 +284,23 @@ func (s *Service) applyLeadRelease(ctx context.Context, tx *store.Tx, machineID,
 			return err
 		}
 	}
+	removedSignIn := false
+	if intent != nil && intent.ownerRequestedBy != nil {
+		removedSignIn = *intent.ownerRequestedBy == stopOwnerSignInRemoved
+		// Removal can happen after a stop was queued for the owner or a secret renewal.
+		if !removedSignIn && lead.signInID != nil && s.signIns.Name != nil {
+			_, found, err := s.signIns.Name(ctx, tx, *lead.signInID)
+			if err != nil {
+				return err
+			}
+			removedSignIn = !found
+		}
+	}
 	// A start that the new secret of its sign-in ended starts again on its saved conversation
 	// (rule 21 of stage 2, part 6).
 	if renewing, err := renewalStopping(ctx, tx, agentID); err != nil {
 		return err
-	} else if renewing && !lead.final() && !startFailed && intent != nil {
+	} else if renewing && !removedSignIn && !lead.final() && !startFailed && intent != nil {
 		return s.finishRenewal(ctx, tx, machineID, agentID, lead.lastTurn)
 	}
 	if lead.final() {
@@ -300,6 +319,9 @@ UPDATE agents SET holds_folder = false, state_thread_revision = thread_revision 
 		turn = *lead.activeTurn
 	}
 	switch {
+	case removedSignIn:
+		state, reason, beforeStart = "stopped", "", false
+		note = webv1.ThreadNoteKind_THREAD_NOTE_KIND_SIGN_IN_REMOVED
 	case !startFailed && intent != nil && intent.ownerRequestedBy != nil:
 		state, reason, beforeStart = "stopped", "", false
 		note = webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_STOPPED

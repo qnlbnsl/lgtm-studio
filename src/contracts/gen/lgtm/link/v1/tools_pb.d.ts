@@ -395,6 +395,23 @@ export declare type CallToolRequest = Message<"lgtm.link.v1.CallToolRequest"> & 
      */
     value: AskOwnerRequest;
     case: "askOwner";
+  } | {
+    /**
+     * Answer under a comment of the owner on the mockups. A project lead or a team lead. Stage 2,
+     * part 9, sprint H.
+     *
+     * @generated from field: lgtm.link.v1.ReplyOnMockupRequest reply_on_mockup = 49;
+     */
+    value: ReplyOnMockupRequest;
+    case: "replyOnMockup";
+  } | {
+    /**
+     * Start an action from the caller's checkout. Every agent with tools. Stage 2, part 9, sprint F.
+     *
+     * @generated from field: lgtm.link.v1.RunActionRequest run_action = 50;
+     */
+    value: RunActionRequest;
+    case: "runAction";
   } | { case: undefined; value?: undefined };
 };
 
@@ -719,6 +736,22 @@ export declare type CallToolResponse = Message<"lgtm.link.v1.CallToolResponse"> 
      */
     value: AskOwnerResult;
     case: "askOwner";
+  } | {
+    /**
+     * The reply that was kept.
+     *
+     * @generated from field: lgtm.link.v1.ReplyOnMockupResult reply_on_mockup = 49;
+     */
+    value: ReplyOnMockupResult;
+    case: "replyOnMockup";
+  } | {
+    /**
+     * The run accepted by the action queue.
+     *
+     * @generated from field: lgtm.link.v1.RunActionResult run_action = 50;
+     */
+    value: RunActionResult;
+    case: "runAction";
   } | {
     /**
      * The server refused the call.
@@ -3743,6 +3776,14 @@ export declare type RecordMocksRequest = Message<"lgtm.link.v1.RecordMocksReques
    * @generated from field: string note = 5;
    */
   note: string;
+
+  /**
+   * The path of the OpenPencil file of the mockups in the commit. Empty without one. "Edit design"
+   * opens it, and a save there writes it into the caller's checkout. Stage 2, part 9, sprint H.
+   *
+   * @generated from field: string design_file = 6;
+   */
+  designFile: string;
 };
 
 /**
@@ -3880,6 +3921,13 @@ export declare type MockComponentRecord = Message<"lgtm.link.v1.MockComponentRec
    * @generated from field: string note = 6;
    */
   note: string;
+
+  /**
+   * The screens that show the component, each one of the request's screens.
+   *
+   * @generated from field: repeated string screen_ids = 7;
+   */
+  screenIds: string[];
 };
 
 /**
@@ -3969,6 +4017,109 @@ export declare type RecordMocksResult = Message<"lgtm.link.v1.RecordMocksResult"
  * Use `create(RecordMocksResultSchema)` to create a new message.
  */
 export declare const RecordMocksResultSchema: GenMessage<RecordMocksResult>;
+
+/**
+ * ReplyOnMockupRequest answers under a comment of the owner on the caller's project's mockups.
+ * Stage 2, part 9, sprint H.
+ *
+ * @generated from message lgtm.link.v1.ReplyOnMockupRequest
+ */
+export declare type ReplyOnMockupRequest = Message<"lgtm.link.v1.ReplyOnMockupRequest"> & {
+  /**
+   * The comment to answer. A reply under a reply answers its first comment.
+   *
+   * @generated from field: string comment_id = 1;
+   */
+  commentId: string;
+
+  /**
+   * The reply, 1 to 4,096 bytes.
+   *
+   * @generated from field: string text = 2;
+   */
+  text: string;
+
+  /**
+   * The revision of the comment's screen that made the change. Absent when the reply names none,
+   * and always absent under a comment on the whole design.
+   *
+   * @generated from field: optional uint32 rev = 3;
+   */
+  rev?: number | undefined;
+};
+
+/**
+ * Describes the message lgtm.link.v1.ReplyOnMockupRequest.
+ * Use `create(ReplyOnMockupRequestSchema)` to create a new message.
+ */
+export declare const ReplyOnMockupRequestSchema: GenMessage<ReplyOnMockupRequest>;
+
+/**
+ * ReplyOnMockupResult holds the reply that was kept. Stage 2, part 9, sprint H.
+ *
+ * @generated from message lgtm.link.v1.ReplyOnMockupResult
+ */
+export declare type ReplyOnMockupResult = Message<"lgtm.link.v1.ReplyOnMockupResult"> & {
+  /**
+   * The identifier of the reply.
+   *
+   * @generated from field: string comment_id = 1;
+   */
+  commentId: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.ReplyOnMockupResult.
+ * Use `create(ReplyOnMockupResultSchema)` to create a new message.
+ */
+export declare const ReplyOnMockupResultSchema: GenMessage<ReplyOnMockupResult>;
+
+/**
+ * RunActionRequest names an action file and a commit of the calling agent's checkout.
+ *
+ * @generated from message lgtm.link.v1.RunActionRequest
+ */
+export declare type RunActionRequest = Message<"lgtm.link.v1.RunActionRequest"> & {
+  /**
+   * A repository-relative path directly in .github/workflows/, ending in .yml or .yaml.
+   *
+   * @generated from field: string path = 1;
+   */
+  path: string;
+
+  /**
+   * The full Git object name of the commit, in lowercase hexadecimal.
+   *
+   * @generated from field: string commit = 2;
+   */
+  commit: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.RunActionRequest.
+ * Use `create(RunActionRequestSchema)` to create a new message.
+ */
+export declare const RunActionRequestSchema: GenMessage<RunActionRequest>;
+
+/**
+ * RunActionResult identifies the queued run. The agent receives its outcome as a notice.
+ *
+ * @generated from message lgtm.link.v1.RunActionResult
+ */
+export declare type RunActionResult = Message<"lgtm.link.v1.RunActionResult"> & {
+  /**
+   * The identifier of the action run.
+   *
+   * @generated from field: string run_id = 1;
+   */
+  runId: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.RunActionResult.
+ * Use `create(RunActionResultSchema)` to create a new message.
+ */
+export declare const RunActionResultSchema: GenMessage<RunActionResult>;
 
 /**
  * RecordDesignRequest records the design file of the repository at a commit. Stage 2, part 9.
@@ -5067,6 +5218,13 @@ export enum ToolRefusalKind {
    * @generated from enum value: TOOL_REFUSAL_KIND_GRANT_DENIED = 51;
    */
   GRANT_DENIED = 51,
+
+  /**
+   * The comment of the mockups does not exist in the caller's project. Stage 2, part 9, sprint H.
+   *
+   * @generated from enum value: TOOL_REFUSAL_KIND_UNKNOWN_MOCK_COMMENT = 52;
+   */
+  UNKNOWN_MOCK_COMMENT = 52,
 }
 
 /**

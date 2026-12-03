@@ -16,10 +16,13 @@ import { ProjectKind, ProjectMergeState, type Project as ProjectRecord } from '@
 import * as server from '../server/sync';
 import { projectPhaseName, useEveryStage } from '../server/work-records';
 import { restoreProject, settingsOffered } from '../server/settings';
+import { dismissPhoneInvitation, notificationsOffered, phoneInvitationOpen } from '../server/notifications';
+import { agentFilesOffered, RepositoryFileApprovalRow, useRepositoryFileBellEntries, type RepositoryFileBellEntry } from '../agent-files';
 import type { Agent, Id, Project, Request, Route, State, Status } from '../types';
 import { t as tx } from '../texts';
 
 const KINDS = ['question', 'approval', 'merge', 'failed'];
+const REPOSITORY_FILE = 'repository-file';
 // The old Questions and Approvals tabs are now the Type filter on this page.
 const KIND_FROM_ROUTE: Record<string, string> = { questions: 'question', approvals: 'approval' };
 
@@ -41,12 +44,30 @@ const COLS: Col[] = [
 ];
 
 function PhoneOffer({ s }: { s: State }) {
+  if (s.server.repositoryMode) return notificationsOffered() ? <ServerPhoneOffer /> : null;
   if (s.phoneOffer !== 'open' || !live.on && s.settings.ntfyServer) return null;
   return <div class="phone-offer" role="note" aria-busy={busy('phone-offer')}>
     <Icon name="smartphone" size={14} />
     <span>{tx('home.phone_offer.notifications_are_off')}</span>
     <a class="btn sm" href={href('/notifications')}>{tx('home.phone_offer.set_up')}</a>
     <button type="button" class="btn sm ghost" disabled={busy('phone-offer')} onClick={act.declinePhoneOffer}>{tx('home.phone_offer.dismiss')}</button>
+  </div>;
+}
+// On a server, the invitation shows until ntfy is on or the owner dismisses it, and the dismissal is a setting.
+function ServerPhoneOffer() {
+  const [dismissing, setDismissing] = useState(false);
+  if (!phoneInvitationOpen()) return null;
+  const dismiss = async () => {
+    setDismissing(true);
+    const result = await dismissPhoneInvitation();
+    setDismissing(false);
+    if (result.refused) act.toast(result.refused, 'error');
+  };
+  return <div class="phone-offer" role="note" aria-busy={dismissing}>
+    <Icon name="smartphone" size={14} />
+    <span>{tx('home.phone_offer.notifications_are_off')}</span>
+    <a class="btn sm" href={href('/notifications')}>{tx('home.phone_offer.set_up')}</a>
+    <button type="button" class="btn sm ghost" disabled={dismissing} onClick={() => void dismiss()}>{tx('home.phone_offer.dismiss')}</button>
   </div>;
 }
 
@@ -94,12 +115,36 @@ function RequestRow({ s, r, now, ex, onToggle: toggle }: { s: State; r: Request;
   </>;
 }
 
+function RepositoryFileRow({ file, ex, toggle }: { file: RepositoryFileBellEntry; ex: boolean; toggle: () => void }) {
+  return <>
+    <tr class={cx('click rq s-warn', ex && 'expanded')} aria-expanded={ex} onClick={toggle}>
+      <td class="state-cell rq-title">
+        <button type="button" class="rq-toggle" aria-expanded={ex} aria-label={(ex ? 'Hide ' : 'Show ') + file.label} onClick={(e) => { e.stopPropagation(); toggle(); }}>
+          <Icon name="chevron-right" size={14} />
+        </button>
+        <span class="truncate">{file.label}</span>
+      </td>
+      <td><span class="kind approval">{tx('agent_files.repository_file')}</span></td>
+      <td class="mono muted">{file.repositoryName}</td>
+      <td class="rq-project" />
+      <td />
+      <td />
+      <td class="num rq-wait">{file.hint}</td>
+    </tr>
+    {ex && <tr class="rq-detail"><td colspan={COLS.length}>
+      <ul class="af-approvals">
+        <RepositoryFileApprovalRow scope={server.captureSession()} repositoryId={file.repositoryId} row={file.row} rows={file.rows} />
+      </ul>
+    </td></tr>}
+  </>;
+}
+
 export function Home({ s, route }: { s: State; route: Route }) {
   useEffect(watchHome, []);
   const now = useNow();
   // Each request opens and closes on its own, by the owner's rule of 2026-11-20 for every collapsible thing (issue 1549).
   const [openIds, setOpenIds] = useState<ReadonlySet<Id>>(() => new Set());
-  const toggle = (id: Id) => { const next = new Set(openIds); if (next.has(id)) next.delete(id); else { next.add(id); void loadRequest(id); } setOpenIds(next); };
+  const toggle = (id: Id, readRequest = true) => { const next = new Set(openIds); if (next.has(id)) next.delete(id); else { next.add(id); if (readRequest) void loadRequest(id); } setOpenIds(next); };
   const [q, setQ] = useState('');
   const [sort, setSort] = useState({ col: 'waiting', dir: 'desc' });
   const [f, setF] = useState<{ repo: Id | null; project: Id | null }>({ repo: null, project: null });
@@ -108,6 +153,12 @@ export function Home({ s, route }: { s: State; route: Route }) {
   const setKind = (k: string | null) => go(k ? `/home?type=${k}` : '/home');
 
   const all = answerableRequests(s);
+  const files = useRepositoryFileBellEntries(s);
+  const fileKind = tx('agent_files.repository_file');
+  const filesInScope = (skip?: string) => files.filter((file) => !f.project
+    && (skip === 'kind' || !kind || kind === REPOSITORY_FILE)
+    && (skip === 'repo' || !f.repo || file.repositoryId === f.repo)
+    && (!q || `${file.label} ${fileKind}`.toLowerCase().includes(q.toLowerCase())));
   const inScope = (r: Request, skip?: string) => {
     const p = projectOf(s, r.project);
     if (skip !== 'kind' && kind && r.kind !== kind) return false;
@@ -118,12 +169,20 @@ export function Home({ s, route }: { s: State; route: Route }) {
   };
   // Each filter counts what the other filters leave, so its numbers add up to the table.
   const kindItems = KINDS.map((k) => ({ id: k, label: KIND_LABEL[k], n: all.filter((r) => r.kind === k && inScope(r, 'kind')).length }));
-  const repoItems = s.repos.map((r) => ({ id: r.id, label: r.name, n: all.filter((x) => projectOf(s, x.project).repo === r.id && inScope(x, 'repo')).length }));
+  if (s.server.agentMode && agentFilesOffered()) kindItems.push({ id: REPOSITORY_FILE, label: fileKind, n: filesInScope('kind').length });
+  const repoFiles = filesInScope('repo');
+  const repoItems = s.repos.map((r) => ({ id: r.id, label: r.name, n: all.filter((x) => projectOf(s, x.project).repo === r.id && inScope(x, 'repo')).length
+    + repoFiles.filter((file) => file.repositoryId === r.id).length }));
   const projItems = s.projects.filter((p) => !p.archived && (!f.repo || p.repo === f.repo)).map((p) => ({ id: p.id, label: p.name, n: all.filter((x) => x.project === p.id && inScope(x, 'project')).length }));
 
   const col = COLS.find((c) => c.id === sort.col)!;
-  const cmp = (a: Request, b: Request) => { const x = col.key(s, a), y = col.key(s, b); return (x < y ? -1 : x > y ? 1 : 0) * (sort.dir === 'asc' ? 1 : -1); };
-  const rows = all.filter((r) => inScope(r)).sort(cmp);
+  const rows = [
+    ...all.filter((r) => inScope(r)).map((r) => ({ r, value: col.key(s, r) })),
+    ...filesInScope().map((file) => {
+      const values: Record<string, string | number> = { title: file.label.toLowerCase(), type: KINDS.length, repo: file.repositoryName, stage: -1, waiting: -file.seenAt };
+      return { file, value: values[col.id] ?? '' };
+    }),
+  ].sort(({ value: x }, { value: y }) => (x < y ? -1 : x > y ? 1 : 0) * (sort.dir === 'asc' ? 1 : -1));
   const done = answered ? s.requests.filter((r) => (r.status === 'answered' || r.status === 'cancelled') && inScope(r)).sort((a, b) => b.answeredAt! - a.answeredAt!) : [];
   const anyFilter = kind || f.repo || f.project || q;
   const clickSort = (c: Col) => setSort(sort.col === c.id ? { col: c.id, dir: sort.dir === 'asc' ? 'desc' : 'asc' } : { col: c.id, dir: c.num ? 'desc' : 'asc' });
@@ -131,7 +190,7 @@ export function Home({ s, route }: { s: State; route: Route }) {
   return <div class="view home">
     <div class="home-head">
       <h1>{tx('home.home.needs_attention')}</h1>
-      <span class={cx('count', all.length && 'warn')}>{all.length}</span>
+      <span class={cx('count', (all.length || files.length) && 'warn')}>{all.length + files.length}</span>
       <span class="grow" />
       <PhoneOffer s={s} />
     </div>
@@ -181,7 +240,9 @@ export function Home({ s, route }: { s: State; route: Route }) {
           </tr>
         </thead>
         <tbody>
-          {rows.map((r) => <RequestRow key={r.id} s={s} r={r} now={now} ex={openIds.has(r.id)} onToggle={() => toggle(r.id)} />)}
+          {rows.map((entry) => 'file' in entry
+            ? <RepositoryFileRow key={entry.file.id} file={entry.file} ex={openIds.has(entry.file.id)} toggle={() => toggle(entry.file.id, false)} />
+            : <RequestRow key={entry.r.id} s={s} r={entry.r} now={now} ex={openIds.has(entry.r.id)} onToggle={() => toggle(entry.r.id)} />)}
           {rows.length === 0 && <tr class="rq-none">
             <td colspan={COLS.length} data-empty>
               {anyFilter ? <>

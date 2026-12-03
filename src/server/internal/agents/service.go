@@ -3,10 +3,13 @@ package agents
 import (
 	"cmp"
 	"context"
-	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/auth"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
@@ -61,6 +64,66 @@ type Service struct {
 	// signIns holds the answers of the Sign-ins part. Without them no start carries a sign-in.
 	// Stage 2, part 6.
 	signIns SignInHooks
+}
+
+// composeStart composes the instructions of a start, and with the part of agent files the plan
+// of the start's guardrail text and agent files, and puts their hashes into the start (rules 17,
+// 18 and 21 of part 10). Without role instructions a start carries none of them.
+func (s *Service) composeStart(ctx context.Context, tx *store.Tx, role webv1.AgentRole, name, projectID, harness string, start *linkv1.StartAgent) (roles.Instructions, roles.StartPlan, error) {
+	if s.roles == nil {
+		return roles.Instructions{}, nil, nil
+	}
+	return s.roles.ComposeStart(ctx, tx, role, name, projectID, harness, start)
+}
+
+// saveStartSetup stores the instructions and the agent files of a start with the start, after its
+// command. It replaces those of the agent's earlier start.
+func (s *Service) saveStartSetup(ctx context.Context, tx *store.Tx, instructions roles.Instructions, plan roles.StartPlan, machineID, agentID, startID string) error {
+	if s.roles == nil {
+		return nil
+	}
+	return roles.SaveStart(ctx, tx, instructions, plan, machineID, agentID, startID)
+}
+
+// RenewSetup starts a living agent again at its next idle moment, on its saved conversation, so
+// that it gets the agent files of a composition made then (part 10, rules 38f to 38h). It takes the
+// renewal after a turn of part 6, rule 21: an idle agent's start ends at once, and a working or
+// starting agent's when its turn ends. It runs in the caller's write.
+func (s *Service) RenewSetup(ctx context.Context, tx *store.Tx, agentID string) error {
+	agents, err := livingAgent(ctx, tx, agentID)
+	if err != nil || len(agents) == 0 {
+		return err
+	}
+	locked, err := s.lockAgentMachines(ctx, tx, agents)
+	if err != nil {
+		return err
+	}
+	agent := agents[0]
+	if _, err := tx.Exec(ctx, `
+UPDATE agents SET sign_in_renewal = 'waiting' WHERE id = $1 AND sign_in_renewal IS NULL`, agent.ID); err != nil {
+		return err
+	}
+	if _, ok := locked[agent.MachineID]; !ok {
+		return nil
+	}
+	return s.renewWhenIdle(ctx, tx, agent.MachineID, agent.ID)
+}
+
+// livingAgent reads the agent when it is living and has a start.
+func livingAgent(ctx context.Context, tx *store.Tx, agentID string) ([]signInAgent, error) {
+	rows, err := tx.Query(ctx, `
+SELECT id, machine_id, start_id, state FROM agents
+WHERE id = $1 AND state NOT IN ('failed', 'stopped') AND start_id IS NOT NULL`, agentID)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[signInAgent])
+}
+
+// setupRenewed reports whether "Restart changed agents" asked for the renewal that ends now, and
+// forgets the mark.
+func (s *Service) setupRenewed(ctx context.Context, tx *store.Tx, agentID string) (bool, error) {
+	return s.roles.SetupRenewed(ctx, tx, agentID)
 }
 
 // SignInChoice is a sign-in that a start may receive. Stage 2, part 6.

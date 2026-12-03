@@ -47,6 +47,7 @@
 .mk-comments .who { display: flex; align-items: baseline; gap: 8px; }
 .mk-comments .who b { font-weight: var(--weight-strong); }
 .mk-comments time { color: var(--color-faint); font-size: var(--text-xs); }
+.mk-comments li.mk-reply { padding-left: var(--space-4); }
 .mk-say { display: flex; gap: var(--space-2); margin-top: 4px; }
 
 /* ---- changes ---------------------------------------------------------------------------- */

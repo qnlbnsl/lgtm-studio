@@ -11,16 +11,18 @@ import * as act from '../actions';
 import { Empty, NotConnected, Tabs, type TabItem } from '../ui';
 import { ProjectShell, TalkToggle } from './mission';
 import { RepoDesign } from './design';
-import { BrowserPage } from './browser';
-import { MapTab } from './map';
+import { BrowserPage, previewsOffered } from './browser';
+import { MapTab, mapsOffered } from './map';
+import { mockupsOffered } from '../server/mockups';
 import { FilesTab, ServerFilesTab } from './files';
 import { filesOffered, gitOffered } from '../server/checkouts';
 import { GitTab } from './git';
 import { RepoCenter, RepoWidgets } from './center';
-import { TerminalPanel } from './terminal';
+import { ServerTerminalPanel, TerminalPanel } from './terminal';
+import { terminalsOffered } from '../server/terminals';
 import { RepoSetup, cloneFailure } from './service';
 import { RepoBoard } from './project';
-import { RepoScreens, mocksOf } from './mocks';
+import { RepoScreens, ServerDesignTab, mocksOf } from './mocks';
 import type { Agent, Id, Repo, Route, State } from '../types';
 import { t } from '../texts';
 import { realLeadChoiceOptions, resolveRealLeadChoice } from '../project-lead';
@@ -31,6 +33,7 @@ import { repoTracking, repositoryAgentIntent, startRepositoryAgent } from '../se
 import { captureSession, expireSession, reason } from '../server/sync';
 import { RepoTests } from './tests';
 import { testsOffered } from '../server/tests';
+import { AgentFilesPage, agentFilesOffered } from '../agent-files';
 
 /** The shell that puts an agent's conversation beside the views. The application passes it in. */
 export type AgentShell = ComponentType<{
@@ -60,6 +63,8 @@ function isWatchedRepositoryPage(parts: Route['parts'], child: string): boolean 
       return true;
     case 'tests':
       return parts.length <= 3 && testsOffered();
+    case 'settings':
+      return (parts.length <= 3 || parts.length === 4 && parts[3] === 'agent-files') && agentFilesOffered();
     case 'design':
       switch (parts[3]) {
         case undefined:
@@ -86,9 +91,11 @@ export function RepoView({ s, repoId, route, shell: Shell }: { s: State; repoId:
   const terminal = s.server.repositoryMode && child === 'terminal';
   // The Tests view of stage 2, part 11 is a view of a repository on a server that runs tests.
   const testsTab = s.server.repositoryMode && testsOffered();
-  const repoTabs = testsTab ? [...REPO_TABS, { id: 'tests', label: t('tests.view.tab') }] : REPO_TABS;
+  // A repository's Settings hold its level of agent files (stage 2, part 10).
+  const settingsTab = s.server.repositoryMode && agentFilesOffered();
+  const repoTabs = [...REPO_TABS, ...(testsTab ? [{ id: 'tests', label: t('tests.view.tab') }] : []), ...(settingsTab ? [{ id: 'settings', label: t('agent_files.settings_tab') }] : [])];
   const tab = terminal || repoTabs.some(({ id }) => id === child) ? child : 'center';
-  const title = terminal ? t('repo.repo_view.terminal') : TITLES[tab];
+  const title = terminal ? t('repo.repo_view.terminal') : tab === 'settings' ? t('agent_files.settings_tab') : TITLES[tab];
   useEffect(() => { if (!r) return undefined; document.title = `${title} · ${r.name} · LGTM Studio`; return () => { document.title = 'LGTM Studio'; }; }, [title, r?.name]);
   const row = useRef<HTMLElement>(null);
   if (!r) return <div class="view-body"><div class="page"><div class="empty" data-empty><strong>{t('repo.repo_view.this_repository_is_not_known')}</strong><span><a class="link" href={href('/home')}>{t('repo.repo_view.go_to_home')}</a></span></div></div></div>;
@@ -108,23 +115,34 @@ export function RepoView({ s, repoId, route, shell: Shell }: { s: State; repoId:
       <Empty title={t('repo.repo_view.this_page_does_not_exist')}><a class="link" href={href('/home')}>{t('repo.repo_view.go_to_home')}</a></Empty>
     </div></div>;
 
-    const unavailable = <NotConnected what={terminal ? 'The terminal' : tab === 'files' ? 'Files' : 'This page'} />;
+    // On a server that answers terminals, the panel under the view holds the repository's terminals, and the old address
+    // of the terminal shows the command center with the panel.
+    const serverTerm = terminalsOffered() && (!!s.prefs.termOpen || terminal);
+    const withTerm = (view: ComponentChildren) => serverTerm ? <div class="with-term"><div class="wt-view fill">{view}</div><ServerTerminalPanel s={s} place={{ repositoryId: r.id }} /></div> : view;
+    const unavailable = terminal && terminalsOffered() ? <RepoCenter s={s} repo={r} /> : <NotConnected what={terminal ? 'The terminal' : tab === 'files' ? 'Files' : 'This page'} />;
+    const settingsBody = tab === 'settings' && settingsTab ? <div class="wf" data-main>
+      <nav class="wf-nav" aria-label={t('agent_files.settings_pages')}>
+        <a class="wf-tab" aria-current="page" href={href(`/r/${r.id}/settings/agent-files`)}>{t('agent_files.nav')}</a>
+      </nav>
+      <AgentFilesPage s={s} levelKey={{ repositoryId: r.id }} repositoryId={r.id} />
+    </div> : null;
     // Files and Git show the main checkout when the server answers them.
     const code = terminal ? null : tab === 'tests' && testsTab ? <RepoTests s={s} repo={r} route={route} /> : tab === 'files' && filesOffered() ? <ServerFilesTab s={s} place={{ repositoryId: r.id }} base={`/r/${r.id}`} name={r.name} route={route} />
-      : tab === 'git' && gitOffered() ? <GitTab s={s} project={mainOf(s, r)} place={{ repositoryId: r.id }} /> : null;
+      : tab === 'git' && gitOffered() ? <GitTab s={s} project={mainOf(s, r)} place={{ repositoryId: r.id }} />
+      : tab === 'design' && (mockupsOffered() || previewsOffered() || mapsOffered()) ? <ServerDesignTab s={s} place={mainOf(s, r)} base={`/r/${r.id}/design`} route={route} /> : null;
     // On a server that runs agents, the repository agent talks to the owner beside the views, as a project lead does.
     if (s.server.agentMode && Shell) {
       const agent = repositoryAgentOf(s, r.id); const who = t('repositories.page.repository_agent');
-      const body = tab === 'center' ? <RepoCenter s={s} repo={r} /> : tab === 'board' ? <RepoBoard s={s} repo={r} route={route} />
-        : tab === 'design' ? <>{designNav()}{unavailable}</> : code ?? unavailable;
+      const body = settingsBody ? settingsBody : tab === 'center' ? <RepoCenter s={s} repo={r} /> : tab === 'board' ? <RepoBoard s={s} repo={r} route={route} />
+        : tab === 'design' && !code ? <>{designNav()}{unavailable}</> : code ?? unavailable;
       return <div class="workspace"><div class="view">
-        <Shell s={s} lead={agent} column={agent ? undefined : <StartRepositoryAgent key={r.id} s={s} r={r} />} label={who} path={route.path} home={false} flush={tab === 'board' || !!code}
+        <Shell s={s} lead={agent} column={agent ? undefined : <StartRepositoryAgent key={r.id} s={s} r={r} />} label={who} path={route.path} home={false} flush={tab === 'board' || !!code || serverTerm}
           tabrow={<nav class="tabrow" aria-label={t('repo.repo_view.repository_views')}>
             <TalkToggle s={s} home={false} locked={false} who={who} short={t('repositories.page.agent_short')} />
             {tabLinks}
             {tab === 'center' && <div class="tab-end not-phone"><RepoWidgets s={s} /></div>}
           </nav>}>
-          {body}
+          {withTerm(body)}
         </Shell>
       </div></div>;
     }
@@ -133,8 +151,8 @@ export function RepoView({ s, repoId, route, shell: Shell }: { s: State; repoId:
         {tabLinks}
         {tab === 'center' && <div class="tab-end not-phone"><RepoWidgets s={s} /></div>}
       </nav>
-      <div class="view-body" style={code ? 'overflow:hidden;display:flex;flex-direction:column' : ''}>
-        {tab === 'center' ? <RepoCenter s={s} repo={r} /> : tab === 'design' ? <>{designNav()}{unavailable}</> : code ?? unavailable}
+      <div class="view-body" style={code || serverTerm ? 'overflow:hidden;display:flex;flex-direction:column' : ''}>
+        {withTerm(settingsBody ? settingsBody : tab === 'center' ? <RepoCenter s={s} repo={r} /> : tab === 'design' && !code ? <>{designNav()}{unavailable}</> : code ?? unavailable)}
       </div>
     </div></div>;
   }

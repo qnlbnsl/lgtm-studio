@@ -7,7 +7,7 @@ import { useState, useEffect, useMemo } from 'preact/hooks';
 import { Icon, cx, go, swap, href, useMedia, plural, update, uid, isMac } from '../lib';
 import { machineOf, agentOf, byId, placePath } from '../data';
 import * as act from '../actions';
-import { Menu, Dialog, registerDialog, fileSize, ListResizer, Back } from '../ui';
+import { Menu, Dialog, registerDialog, fileSize, ListResizer, Back, type MenuItem } from '../ui';
 import { listFiles, fileText, svgUrl, TEXT_LIMIT } from '../files-data';
 import { CodeEditor } from '../editor';
 import type { Id, State, Project, Route, DialogState } from '../types';
@@ -341,11 +341,31 @@ const KIND_WORDS: Partial<Record<co.CheckoutKind, string>> = {
 const parentOf = (path: string) => path.split('/').slice(0, -1).join('/');
 const joinPath = (folder: string, name: string) => (folder ? folder + '/' : '') + name;
 
+// ---- labels on files (sprint J) --------------------------------------------------------
+// A label belongs to a path of the repository, so every checkout shows it. The tree marks the labelled path itself,
+// and a tracked path under a label carries the mark "In Git", because a label does not reach Git's history.
+const LABEL_WORDS: Partial<Record<co.FileLabel, string>> = {
+  [co.FileLabel.PERSONAL]: t('checkouts.labels.personal'), [co.FileLabel.SCRATCH]: t('checkouts.labels.scratch'),
+};
+/** The label that covers a path. Before the server sent the labels, the listing's label stands for the path's own. */
+function entryLabel(labels: co.LabelsView | undefined, path: string, entry: co.FileEntry | undefined): co.PathLabel | undefined {
+  if (labels?.ready) return co.labelOf(labels, path);
+  return entry?.label ? { label: entry.label, from: path } : undefined;
+}
+function LabelTags({ labels, path, entry }: { labels: co.LabelsView | undefined; path: string; entry: co.FileEntry }) {
+  const lab = entryLabel(labels, path, entry);
+  if (!lab) return null;
+  return <>
+    {lab.from === path && <span class={cx('tag fx-label', lab.label === co.FileLabel.PERSONAL ? 'personal' : 'scratch')}>{LABEL_WORDS[lab.label]}</span>}
+    {entry.tracked && <span class="tag fx-tracked" title={t('checkouts.labels.tracked_title')}>{t('checkouts.labels.in_git')}</span>}
+  </>;
+}
+
 interface ServerTreeProps {
   ckey: string; path: string; depth: number; open: Set<string>; toggle: (path: string) => void; sel: string | null; folder: string | null;
-  pick: (path: string) => void; dirty: Set<string>;
+  pick: (path: string) => void; dirty: Set<string>; labels: co.LabelsView | undefined;
 }
-function ServerTree({ ckey, path, depth, open, toggle, sel, folder, pick, dirty }: ServerTreeProps) {
+function ServerTree({ ckey, path, depth, open, toggle, sel, folder, pick, dirty, labels }: ServerTreeProps) {
   const view = co.folderView(ckey, path);
   if (!view.loaded) return <li class="fx-none" role="none">{t('checkouts.reading')}</li>;
   if (view.error && !view.entries.length) return <li class="fx-none" role="none">{view.error}</li>;
@@ -359,10 +379,11 @@ function ServerTree({ ckey, path, depth, open, toggle, sel, folder, pick, dirty 
             <Icon name="chevron-right" size={13} class="fx-chev" />
             <Icon name="folder" size={14} class="faint" />
             <span class="truncate">{e.name}</span>
+            <LabelTags labels={labels} path={p} entry={e} />
             {changedMark(e.mark) && <i class="fx-dot" title={t('files.tree.has_changes')} />}
           </button>
           {isOpen && <ul role="group">
-            <ServerTree ckey={ckey} path={p} depth={depth + 1} open={open} toggle={toggle} sel={sel} folder={folder} pick={pick} dirty={dirty} />
+            <ServerTree ckey={ckey} path={p} depth={depth + 1} open={open} toggle={toggle} sel={sel} folder={folder} pick={pick} dirty={dirty} labels={labels} />
           </ul>}
         </li>;
       }
@@ -372,6 +393,7 @@ function ServerTree({ ckey, path, depth, open, toggle, sel, folder, pick, dirty 
           <span class="fx-chev" />
           <Icon name={e.kind === co.FileEntryKind.LINK ? 'link' : ICON[extOf(e.name)] || 'file'} size={14} class="faint" />
           <span class="truncate">{e.name}</span>
+          <LabelTags labels={labels} path={p} entry={e} />
           {dirty.has(p) && <i class="fx-unsaved" title={t('files.tree.not_saved')} />}
           {letter && <span class={cx('fx-st', SERVER_STATUS[letter][0])} title={SERVER_STATUS[letter][1]}>{letter}</span>}
         </button>
@@ -435,6 +457,44 @@ function CommitServerFile({ d }: { d: DialogState }) {
 }
 registerDialog('checkout-commit-file', CommitServerFile);
 
+// The archive of a repository's scratch files on the machine of its main checkout. "Restore" moves one back to its
+// path when that path is free.
+function ScratchArchive({ d }: { d: DialogState }) {
+  const [files, setFiles] = useState<co.ArchivedFile[] | null>(null);
+  const [error, setError] = useState('');
+  const [pending, setPending] = useState<string | null>(null);
+  useEffect(() => {
+    let current = true;
+    co.listArchive(d.key).then((list) => { if (current) setFiles(list); }, (e) => { if (current) { setError(co.failure(e)); setFiles([]); } });
+    return () => { current = false; };
+  }, [d.key]);
+  const restore = async (path: string) => {
+    setPending(path); setError('');
+    try {
+      await co.restoreArchived(d.key, path);
+      setFiles((list) => (list ?? []).filter((f) => f.path !== path));
+      act.toast(t('checkouts.archive.restored', { path }));
+    } catch (e) { setError(co.failure(e)); } finally { setPending(null); }
+  };
+  return <Dialog title={t('checkouts.archive.title')} onClose={act.closeDialog}>
+    {error && <p class="error" role="alert">{error}</p>}
+    {files === null ? <p class="muted">{t('checkouts.reading')}</p>
+      : files.length === 0 ? !error && <p class="muted" data-empty>{t('checkouts.archive.empty')}</p>
+      : <ul class="fx-archive" aria-label={t('checkouts.archive.title')} style="list-style:none;margin:0;padding:0">
+        {files.map((f) => <li key={f.path} class="row" style="gap:8px;padding:4px 0">
+          <Icon name="file" size={14} class="faint" />
+          <span class="mono truncate-start grow" title={f.path}>{ltr(f.path)}</span>
+          <span class="muted">{fileSize(Number(f.size))}</span>
+          {f.changedAt && <span class="muted">{new Date(timestampMs(f.changedAt)).toLocaleDateString('en-GB')}</span>}
+          <button type="button" class="btn sm" disabled={pending !== null} aria-busy={pending === f.path} aria-label={t('checkouts.archive.restore_path', { path: f.path })} onClick={() => void restore(f.path)}>
+            <Icon name="archive-restore" size={13} />{t('checkouts.archive.restore')}
+          </button>
+        </li>)}
+      </ul>}
+  </Dialog>;
+}
+registerDialog('checkout-archive', ScratchArchive);
+
 /** A file as the page opened it from a server. */
 interface ServerOpen {
   key: string; path: string; reading: boolean; error: string;
@@ -467,6 +527,9 @@ export function ServerFilesTab({ s, place, base, name, route }: { s: State; plac
   const offline = !!c && (!watchOnline || !!view?.offline);
   const readOnly = !c || c.readOnly || offline;
   const sel = route.query.get('f');
+  const repositoryId = 'repositoryId' in place ? place.repositoryId : byId(s.projects, place.projectId)?.repo ?? '';
+  const labels = co.labelsView(repositoryId);
+  const mainCheckout = list.find((x) => x.kind === co.CheckoutKind.MAIN);
   const [open, setOpen] = useState(() => new Set<string>());
   const [folder, setFolder] = useState<string | null>(null);
   const [q, setQ] = useState('');
@@ -519,8 +582,27 @@ export function ServerFilesTab({ s, place, base, name, route }: { s: State; plac
   const shown = textFile ? drafts.get(kd(sel)) ?? saved : '';
   const lines = textFile ? shown.replace(/\n$/, '').split('\n').length : 0;
   const isDirty = textFile && !!sel && dirty.has(sel);
-  const entry = sel ? co.checkoutView(key).folders.get(parentOf(sel))?.entries.find((e) => e.name === sel.split('/').pop()) : undefined;
+  const entryOf = (path: string) => co.checkoutView(key).folders.get(parentOf(path))?.entries.find((e) => e.name === path.split('/').pop());
+  const entry = sel ? entryOf(sel) : undefined;
   const letter = entry && MARK_LETTER[entry.mark];
+  const selLabel = sel ? entryLabel(labels, sel, entry) : undefined;
+  // The owner labels a file or a folder of any checkout, also of the main checkout and of a machine that is offline,
+  // because the server keeps the labels.
+  const labelItems = (path: string): MenuItem[] => {
+    if (!repositoryId || !key) return [];
+    const listed = entryOf(path);
+    const own = labels?.ready ? labels.paths.get(path) ?? co.FileLabel.UNSPECIFIED : listed?.label ?? co.FileLabel.UNSPECIFIED;
+    const choose = (label: co.FileLabel) => {
+      if (label === own) return;
+      co.setFileLabel(key, repositoryId, path, label).then(
+        () => act.toast(label ? t('checkouts.labels.labelled', { path, label: LABEL_WORDS[label]! }) : t('checkouts.labels.removed', { path })),
+        (e) => act.toast(co.failure(e), 'error'));
+    };
+    return [{ heading: t('checkouts.labels.label') },
+      { label: t('checkouts.labels.none'), checked: own === co.FileLabel.UNSPECIFIED, onSelect: () => choose(co.FileLabel.UNSPECIFIED) },
+      { label: LABEL_WORDS[co.FileLabel.PERSONAL], icon: 'eye-off', checked: own === co.FileLabel.PERSONAL, onSelect: () => choose(co.FileLabel.PERSONAL) },
+      { label: LABEL_WORDS[co.FileLabel.SCRATCH], icon: 'archive', checked: own === co.FileLabel.SCRATCH, onSelect: () => choose(co.FileLabel.SCRATCH) }];
+  };
   const edit = (text: string) => { const was = drafts.has(kd(sel)); if (text === saved) drafts.delete(kd(sel)); else drafts.set(kd(sel), text); if (was !== drafts.has(kd(sel))) bump((n) => n + 1); };
   const [saving, setSaving] = useState(false);
   const save = async () => {
@@ -595,17 +677,19 @@ export function ServerFilesTab({ s, place, base, name, route }: { s: State; plac
             <Icon name="git-branch" size={13} class="faint" />
             <span class="mono truncate-start" title={c?.branch ?? c?.label}>{ltr(c?.branch ?? c?.label ?? t('files.files_tab.no_worktree'))}</span>
             <Icon name="chevrons-up-down" size={12} class="faint" />
-          </>} items={list.map((x) => ({
+          </>} items={[...list.map((x): MenuItem => ({
             label: <span class="mono">{x.branch ?? x.label}</span>, checked: co.refKey(x.ref) === key,
             sub: [machineOf(s, x.clientId)?.name || x.clientName, KIND_WORDS[x.kind]].filter(Boolean).join(' · '),
             onSelect: () => update((st) => { st.inspecting[co.placeKey(place)] = co.refKey(x.ref); }),
-          }))} />
-        {c && !c.readOnly && <Menu class="icon-btn sm" align="end" label={t('checkouts.files.new')} disabled={readOnly} trigger={<Icon name="plus" size={14} />} width={240} items={[
-          { label: t('checkouts.files.new_file'), icon: 'file', onSelect: () => create(co.FileEntryKind.FILE) },
-          { label: t('checkouts.files.new_folder'), icon: 'folder', onSelect: () => create(co.FileEntryKind.FOLDER) },
-          ...(folder ? [{ sep: true }, { label: t('checkouts.files.rename_name', { name: String(folder.split('/').pop()) }), icon: 'pencil', onSelect: () => rename(folder) },
+          })), ...(mainCheckout ? [{ sep: true }, { label: t('checkouts.archive.title'), icon: 'archive', onSelect: () => act.openDialog({ type: 'checkout-archive', key: co.refKey(mainCheckout.ref) }) }] : [])]} />
+        {c && !c.readOnly && <Menu class="icon-btn sm" align="end" label={t('checkouts.files.new')} disabled={readOnly && !folder} trigger={<Icon name="plus" size={14} />} width={240} items={[
+          ...(readOnly ? [] : [{ label: t('checkouts.files.new_file'), icon: 'file', onSelect: () => create(co.FileEntryKind.FILE) },
+            { label: t('checkouts.files.new_folder'), icon: 'folder', onSelect: () => create(co.FileEntryKind.FOLDER) }]),
+          ...(folder && !readOnly ? [{ sep: true }, { label: t('checkouts.files.rename_name', { name: String(folder.split('/').pop()) }), icon: 'pencil', onSelect: () => rename(folder) },
             { label: t('checkouts.files.delete_name', { name: String(folder.split('/').pop()) }), icon: 'trash-2', onSelect: () => void remove(folder, true) }] : []),
+          ...(folder ? [...(readOnly ? [] : [{ sep: true }]), ...labelItems(folder)] : []),
         ]} />}
+        {c?.readOnly && folder && repositoryId && <Menu class="icon-btn sm" align="end" label={t('checkouts.labels.folder_menu', { name: String(folder.split('/').pop()) })} trigger={<Icon name="ellipsis" size={14} />} width={240} items={labelItems(folder)} />}
       </div>
       <div class="fx-mach">
         <i class={cx('dot', offline ? 'failed' : 'working')} />
@@ -630,7 +714,7 @@ export function ServerFilesTab({ s, place, base, name, route }: { s: State; plac
         {found.paths.length === 0 && <li class="fx-none" data-empty>{found.error || t('files.files_tab.no_file_matches')}</li>}
       </ul>
         : c && <ul role="tree" aria-label={t('files.files_tab.files_in_branch', { branch: c.branch ?? c.label })}>
-          <ServerTree ckey={key} path="" depth={0} open={open} toggle={toggle} sel={sel} folder={folder} pick={pick} dirty={dirty} />
+          <ServerTree ckey={key} path="" depth={0} open={open} toggle={toggle} sel={sel} folder={folder} pick={pick} dirty={dirty} labels={labels} />
         </ul>}
     </div>
   </aside>;
@@ -646,6 +730,9 @@ export function ServerFilesTab({ s, place, base, name, route }: { s: State; plac
       <b>{crumbs[crumbs.length - 1]}</b>
     </div>
     {letter && <span class={cx('fx-st', SERVER_STATUS[letter][0])}>{SERVER_STATUS[letter][1]}</span>}
+    {selLabel && <span class={cx('badge fx-label', selLabel.label === co.FileLabel.PERSONAL ? 'info' : 'outline')}
+      title={selLabel.from !== sel ? t('checkouts.labels.label_of', { path: selLabel.from }) : undefined}>{LABEL_WORDS[selLabel.label]}</span>}
+    {selLabel && entry?.tracked && <span class="badge warn fx-tracked" title={t('checkouts.labels.tracked_title')}>{t('checkouts.labels.in_git')}</span>}
     <span class="fx-gap" />
     {details && <span class="fx-size muted" title={modified}>{lines ? t('files.files_tab.count_lines', { count: lines }) : ''}{fileSize(Number(details.size))}</span>}
     {textFile && c?.readOnly && <span class="fx-ro muted" title={t('files.files_tab.agents_never_edit_the_base_branch')}><Icon name="lock" size={12} />{t('files.files_tab.read_only')}</span>}
@@ -667,6 +754,7 @@ export function ServerFilesTab({ s, place, base, name, route }: { s: State; plac
       ...(readOnly || !details ? [] : [{ sep: true },
         { label: t('checkouts.files.rename'), icon: 'pencil', onSelect: () => rename(sel!) },
         { label: t('checkouts.files.delete'), icon: 'trash-2', onSelect: () => void remove(sel!, false) }]),
+      ...(details && repositoryId ? [{ sep: true }, ...labelItems(sel!)] : []),
     ]} />
   </div>;
 

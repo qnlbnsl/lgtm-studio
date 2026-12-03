@@ -4,20 +4,63 @@
 // lead's column, and the layout `page` is the Chat screen and the side panel.
 import { Fragment, type ComponentChildren, type VNode } from 'preact';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
-import { agentLabel, agentOf, byId, openRequests, projectOf, taskPath, threadOf, threadRouteForRequest } from './data';
+import { agentLabel, agentOf, byId, isMain, openRequests, projectOf, taskPath, threadOf, threadRouteForRequest } from './data';
 import { HOUR, Icon, ago, clock, cx, dayLabel, go, href, live as liveMode, update, useNow, useRoute, useStore } from './lib';
 import * as act from './actions';
 import * as chatLive from './live/chat';
-import { Attachments, Avatar, CodeBox, LargeItem, Menu, RequestBlock, Rich, ToolBody, type RichProps } from './ui';
+import { Attachments, Avatar, CodeBox, LargeItem, Menu, RequestBlock, Rich, ToolBody, briefOfServer, type RichProps } from './ui';
 import { ThreadItemKind, type ThreadTool } from '@lgtm/api/agents';
 import type { RuleMatch } from '@lgtm/api/requests';
 import { answeredBy, type ServerRequest } from './server/requests';
 import type { LeadThread, MessageReferenceView } from './server/agent-thread';
 import { projectStage, useBoard, workOffered } from './server/work-records';
 import { ToolOutput, hasWholeToolOutput, toolKindLabel } from './tool-output';
-import { pasteCommand } from './screens/terminal';
+import { pasteCommand, pasteServerCommand } from './screens/terminal';
+import { terminalsOffered } from './server/terminals';
 import type { Agent, Attachment, Id, Ms, Request, State, ThreadItem, ToolDetail, ToolLine } from './types';
 import { t as tx } from './texts';
+
+// ---- "Paste in terminal" on a server ---------------------------------------------------------------------
+// The text of a real agent is drawn inert. On a server that answers terminals, each shell block of an agent's message
+// still gets the button, which puts the command at the prompt of the project's terminal without running it.
+const SHELL_WORDS = ['sh', 'bash', 'zsh', 'shell', 'console'];
+/** The text cut at its shell blocks. A block keeps its fence lines, and `command` holds its lines. */
+export function shellParts(text: string): { text: string; command?: string }[] {
+  const lines = text.replace(/\r\n?/g, '\n').split('\n');
+  const parts: { text: string; command?: string }[] = [];
+  let plain: string[] = [];
+  const flush = () => { if (plain.join('').trim()) parts.push({ text: plain.join('\n') }); plain = []; };
+  for (let i = 0; i < lines.length; i++) {
+    const open = /^(`{3,}|~{3,})\s*([\w.+#-]*)\s*$/.exec(lines[i]!);
+    if (!open) { plain.push(lines[i]!); continue; }
+    const marker = open[1]!;
+    const closes = (line: string) => { const m = /^(`{3,}|~{3,})\s*$/.exec(line); return !!m && m[1]![0] === marker[0] && m[1]!.length >= marker.length; };
+    let end = i + 1;
+    while (end < lines.length && !closes(lines[end]!)) end++;
+    const block = lines.slice(i, Math.min(end + 1, lines.length));
+    if (SHELL_WORDS.includes(open[2]!.toLowerCase())) {
+      flush();
+      parts.push({ text: block.join('\n'), command: lines.slice(i + 1, end).join('\n') });
+    } else plain.push(...block);
+    i = end;
+  }
+  flush();
+  return parts;
+}
+function AgentText({ row }: { row: RowOf<'agent'> }) {
+  const projectId = row.agent?.project;
+  const project = useStore().projects.find((p) => p.id === projectId);
+  if (row.text.mode !== 'inert' || !project || isMain(project) || !terminalsOffered()) return <Rich {...row.text} />;
+  const parts = shellParts(row.text.text ?? '');
+  if (!parts.some((x) => x.command !== undefined)) return <Rich {...row.text} />;
+  return <>{parts.map((x, i) => x.command === undefined ? <Rich key={i} mode="inert" text={x.text} /> : <div key={i} class="cmd">
+    <Rich mode="inert" text={x.text} />
+    <button type="button" class="btn sm" onClick={() => pasteServerCommand(project.id, x.command!)}>
+      <Icon name="square-terminal" size={13} />
+      {tx('ui.rich.paste_in_terminal')}
+    </button>
+  </div>)}</>;
+}
 
 /** One line of a sample run that already has its own summary. */
 export interface ThreadActivityLine { verb: string; arg: string; failed?: boolean | undefined }
@@ -256,7 +299,7 @@ function columnRow(row: ThreadRow, head: boolean): VNode | null {
         <b>{row.name}</b>
         {row.ts != null && <time>{clock(row.ts)}</time>}
       </div>}
-      <div class="mc-prose"><Rich {...row.text} />{row.refs && <ReferenceTags refs={row.refs} />}</div>
+      <div class="mc-prose">{row.kind === 'agent' ? <AgentText row={row} /> : <Rich {...row.text} />}{row.refs && <ReferenceTags refs={row.refs} />}</div>
       {row.kind === 'agent' && row.requests && <div class="mc-asks">{row.requests}</div>}
       {!head && row.everyClock && row.ts != null && <time>{clock(row.ts)}</time>}
     </div>;
@@ -290,7 +333,7 @@ function pageRow(row: ThreadRow): VNode | null {
     case 'agent': return <div class="msg" key={row.key}>
       <Avatar agent={row.agent} status={false} />
       <div class="meta"><span class="who">{row.name}</span>{row.ts != null && <time>{clock(row.ts)}</time>}</div>
-      <div class="body"><Rich {...row.text} />{row.refs && <ReferenceTags refs={row.refs} />}</div>
+      <div class="body"><AgentText row={row} />{row.refs && <ReferenceTags refs={row.refs} />}</div>
       {row.requests && <div class="req-stack">{row.requests}</div>}
     </div>;
     case 'peer': return <div class="msg peer" key={row.key}>
@@ -612,7 +655,7 @@ export function ruleText(match: RuleMatch | undefined): string {
 const ACTION_WORDS: Record<string, string> = {
   read: tx('permissions.action.read'), edit: tx('permissions.action.edit'), execute: tx('permissions.action.execute'),
   fetch: tx('permissions.action.fetch'), tool: tx('permissions.action.tool'), mode: tx('permissions.action.mode'),
-  sandbox: tx('permissions.action.sandbox'),
+  sandbox: tx('permissions.action.sandbox'), personal_file: tx('permissions.action.personal_file'),
 };
 /** What a permission request asks to do, in a few words. Empty for a question. */
 export const requestActionWord = (r: ServerRequest): string => (r.action && ACTION_WORDS[r.action]) || '';
@@ -675,7 +718,8 @@ export function RequestSubject({ r }: { r: ServerRequest }) {
 
 /** The rule that "always" makes: one choice among the request's rule options. The first is chosen at first. */
 export function RuleChoice({ r, value, onChange }: { r: ServerRequest; value: number | undefined; onChange: (id: number) => void }) {
-  const options = r.record.ruleOptions;
+  // No standing rule answers a request for a personal file (stage 2, part 9, sprint J).
+  const options = r.action === 'personal_file' ? [] : r.record.ruleOptions;
   if (!options.length) return null;
   if (options.length === 1) return <p class="qc-meta srq-rule"><span>{tx('permissions.rule.label')}</span><b>{ruleText(options[0]!.match)}</b></p>;
   return <fieldset class="srq-rule qc-meta" style={FIELDSET}>
@@ -700,7 +744,7 @@ export function PermissionAnswers({ r, rule, busy, onAnswer, describedBy }: {
     </button>)}</>;
   }
   const options = r.record.ruleOptions;
-  const chosen = rule ?? options[0]?.id;
+  const chosen = r.action === 'personal_file' ? undefined : rule ?? options[0]?.id;
   const split = (label: string, icon: string, once: string, always: string, alwaysLabel: string, more: string) => <span class="split">
     <button type="button" class="btn" disabled={busy} aria-describedby={describedBy} onClick={() => onAnswer(once)}><Icon name={icon} size={14} />{label}</button>
     {chosen !== undefined && <Menu class="btn split-more" label={more} disabled={busy} trigger={<Icon name="chevron-down" size={14} />}
@@ -753,6 +797,9 @@ export function QuestionForm({ r, onSent }: { r: ServerRequest; onSent?: () => v
 
 /** One request of the server as a card: in a thread, in the Waiting dock and on Home. */
 export function ServerRequestCard({ s, r, who = true, openThread }: { s: State; r: ServerRequest; who?: boolean; openThread?: string | null | undefined }) {
+  // A question of ask_owner with a recommendation, evidence, blocked work or a grant is the mock's brief card, with
+  // "Accept". Stage 2, part 9, sprint I. A request keeps these fields for its life, so the card's hooks keep their order.
+  if (briefOfServer(r)) return <RequestBlock s={s} request={r} openThread={openThread} who={who} />;
   const now = useNow();
   const [rule, setRule] = useState<number>();
   const [busy, run] = useAnswer();

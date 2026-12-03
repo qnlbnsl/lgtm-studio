@@ -19,6 +19,7 @@ import { survivalFailureText, threadNote, threadToolStatus } from '../server/age
 import { captureSession, type SessionScope } from '../server/sync';
 import { agentRunsLine } from '../harnesses';
 import { RefusedStartNote } from '../signins';
+import { agentFilesOffered, openSetup } from '../agent-files';
 import { waitingWord } from './tests';
 import type { Agent, Id, Project, Route, State } from '../types';
 import { t as tx } from '../texts';
@@ -167,6 +168,8 @@ const AGENT_FAILURE: Partial<Record<AgentFailureReason, string>> = {
   [AgentFailureReason.INSTRUCTIONS_MISSING]: tx('mission.lead_failure.instructions_missing'),
   [AgentFailureReason.WORKTREE_REFUSED]: tx('mission.lead_failure.worktree_refused'),
   [AgentFailureReason.ACCOUNT_CHANGED]: tx('usage.live.account_changed'),
+  [AgentFailureReason.ISOLATION_UNAVAILABLE]: tx('mission.lead_failure.isolation_unavailable'),
+  [AgentFailureReason.MEMORY_LIMIT]: tx('mission.lead_failure.memory_limit'),
   ...survivalFailureText,
 };
 const agentFailure = (record: AgentRecord): string => (record.failure && AGENT_FAILURE[record.failure.reason]) || tx('mission.lead_failure.the_agent_failed');
@@ -258,7 +261,7 @@ function realRows(s: State, scope: SessionScope, view: LeadThreadView, agent: Ag
       row = { kind: 'note', key, icon: 'key-round', text: tx('signins.renewed_note', { name: content.value.subject }) };
     } else if (content.case === 'note') {
       const shown = threadNote(content.value.kind, content.value.subject || undefined);
-      if (shown) row = { kind: 'note', key, icon: 'dot', text: shown.text, subject: shown.subject };
+      if (shown) row = { kind: 'note', key, icon: content.value.kind === ThreadNoteKind.SETUP_RENEWED ? 'refresh-cw' : 'dot', text: shown.text, subject: shown.subject };
     } else if (content.case === 'text') {
       const refs = messageRefs(agent.project, messageReferences(item));
       if (item.kind !== ThreadItemKind.USER) {
@@ -318,9 +321,14 @@ export function RealAgentThread({ s, agent, scope, project }: { s: State; agent:
   const composerState = { ...s, agents: s.agents.map((a) => a.id === agent.id ? shown : a) };
   const runs = agentRunsLine(s, shown);
   const status = <span class="truncate" style="display:block;min-width:0" title={runs}>{word && <span class="muted">{word}</span>}<span class="faint">{word ? ' · ' + runs : runs}</span></span>;
-  const menu = actions.showStop && <Menu class="icon-btn" align="end" label={tx('mission.real_lead_column.agent_actions')} trigger={<Icon name="ellipsis" size={16} />} items={[
-    { label: tx('mission.real_lead_column.compact_conversation'), icon: 'minimize-2', disabled: !actions.canCompact, onSelect: actions.compact },
-    { label: tx('mission.real_lead_column.stop_agent'), icon: 'circle-stop', disabled: !actions.canStop, onSelect: actions.stop },
+  // "Setup" shows what the agent's start received, when the server keeps agent files (stage 2, part 10).
+  const setup = agentFilesOffered();
+  const menu = (actions.showStop || setup) && <Menu class="icon-btn" align="end" label={tx('mission.real_lead_column.agent_actions')} trigger={<Icon name="ellipsis" size={16} />} items={[
+    ...(actions.showStop ? [
+      { label: tx('mission.real_lead_column.compact_conversation'), icon: 'minimize-2', disabled: !actions.canCompact, onSelect: actions.compact },
+      { label: tx('mission.real_lead_column.stop_agent'), icon: 'circle-stop', disabled: !actions.canStop, onSelect: actions.stop },
+    ] : []),
+    ...(setup ? [{ label: tx('agent_files.menu_setup'), icon: 'file-text', onSelect: () => openSetup(agent.id) }] : []),
   ]} />;
   const content = <>
     {project ? <header class="chat-head">

@@ -188,6 +188,9 @@ export function displayRequest(record: RequestRecord): ServerRequest {
     kind: record.body.case === 'question' ? 'question' : 'approval',
     title: '', createdAt: record.askedAt ? timestampMs(record.askedAt) : 0,
     status: open ? 'open' : answeredOutcomes.has(record.outcome) ? 'answered' : 'cancelled',
+    ...(record.taskId && { task: record.taskId }),
+    ...(record.sprintId && { sprint: record.sprintId }),
+    ...(record.statement !== undefined && { statement: record.statement }),
   };
   if (!open) {
     const outcome = outcomeWords[record.outcome];

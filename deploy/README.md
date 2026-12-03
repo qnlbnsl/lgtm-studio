@@ -267,6 +267,39 @@ the service with the same machine identity. If a coding agent is installed
 in a new directory, add that directory to your shell's search path and run
 the installer again so the service can find it.
 
+### What a machine needs to run agents in a sandbox
+
+Every agent runs in a sandbox that the client puts around its harness. The
+sandbox hides the owner's home folder, the client's state folder and the
+other checkouts, and it lets the agent write only its own folders. A machine
+whose sandbox does not work runs no agent. Its details on the Machines page
+show "Isolation" with "Missing" or "Refused", and New project on it is
+refused.
+
+On Linux, the sandbox is bubblewrap, and it needs user namespaces of the
+kernel for the user who runs the client. The client uses `/usr/bin/bwrap`
+when root owns it. Otherwise, the client installs the bubblewrap of the Codex
+release in its own cache and uses that copy. Ubuntu 24.04 and later allow a
+user namespace only to `/usr/bin/bwrap`, through the AppArmor profile
+`bwrap-userns-restrict`, so install the distribution's `bubblewrap` package
+there. On other distributions, the installed copy works when the kernel
+allows user namespaces, which is the default. The client checks its sandbox
+at each start and at each scan of the machine's harnesses, and a scan after a
+repair is enough.
+
+A Codex agent below "Full access" also needs Codex's own sandbox to start
+inside the client's. The machine's details name the harnesses whose own
+sandbox starts there. Where Codex's sandbox does not start, a Codex agent
+runs only at "Full access".
+
+On Linux, the agents of a machine share a part of its memory and processors
+through the systemd user slice `lgtm-agents.slice`. The limits need the
+running systemd user manager that the client's service already needs. Without
+it, the agents run without limits.
+
+On macOS, the sandbox is Seatbelt, which the system's `/usr/bin/sandbox-exec`
+applies. It needs no installation.
+
 ### The agents' limit and environment
 
 A machine runs at most four agents at a time by default. A lead with a test
@@ -274,8 +307,9 @@ writer, a builder and a reviewer fills that. Pass `--agent-limit N`, with a
 number from 1 to 64, to raise the limit of this computer.
 
 An agent receives the client service's search path, home folder, user, shell,
-language, terminal, temporary folder, time zone, runtime folder of the user
-and session bus. It receives no other variable of the service. Pass
+language, terminal, temporary folder and time zone. The sandbox hides the
+user's runtime folder and session bus. The guard removes `XDG_RUNTIME_DIR`
+and `DBUS_SESSION_BUS_ADDRESS` from the agent's environment. Pass
 `--agent-env NAME` to give every agent of this machine the value that the
 variable `NAME` has in the shell that runs the installer. Repeat the option
 for each name, up to 32 names. A value holds at most 4096 bytes. Every agent

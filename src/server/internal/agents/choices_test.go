@@ -23,7 +23,7 @@ const harnessChoicesTopic = "harness_choices"
 func TestAgentHarnessChoiceReports(t *testing.T) {
 	t.Run("InventoryAndNewestResult", func(t *testing.T) {
 		f := newLeadRecordsFixture(t)
-		requireRecordsWrite(t, f.db.Migrate(t.Context(), machines.Migrations(), Migrations(), link.Migrations()), "The fixture could not migrate the Link schema.")
+		requireRecordsWrite(t, f.db.Migrate(t.Context(), machines.Migrations(), Migrations(), projects.Migrations(), link.Migrations()), "The fixture could not migrate the Link schema.")
 		f.service.commands = link.NewState(f.db, f.registry, nil)
 		machine, other := f.machine(t), f.machine(t)
 		found := func(machineID string, entries ...*linkv1.Harness) int64 {

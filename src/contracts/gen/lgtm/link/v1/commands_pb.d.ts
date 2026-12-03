@@ -81,7 +81,7 @@ import type { Timestamp } from "@bufbuild/protobuf/wkt";
 import type { CloneRepository, LookAtFolder, MakeRepository, MergeBranch, ReadBranchLog } from "./folders_pb.js";
 import type { CancelTurn, Compact, DescribeHarness, Prompt, SetChoices, StartAgent, Steer, StopAgent } from "./agents_pb.js";
 import type { AnswerRequest, SetLevel } from "./requests_pb.js";
-import type { BeginSignIn, CancelSignIn, SignInInput } from "./signins_pb.js";
+import type { BeginSignIn, CancelSignIn, DeleteSignInCredentials, SignInInput } from "./signins_pb.js";
 import type { CancelActionRun, RunAction } from "./actions_pb.js";
 import type { RunPreview, StopPreviewCommand } from "./previews_pb.js";
 import type { FileLabels } from "./labels_pb.js";
@@ -365,6 +365,14 @@ export declare type Command = Message<"lgtm.link.v1.Command"> & {
      */
     value: PackTestSource;
     case: "packTestSource";
+  } | {
+    /**
+     * Delete cached credentials of a cloud sign-in. Stage 2, part 6.
+     *
+     * @generated from field: lgtm.link.v1.DeleteSignInCredentials delete_sign_in_credentials = 59;
+     */
+    value: DeleteSignInCredentials;
+    case: "deleteSignInCredentials";
   } | { case: undefined; value?: undefined };
 };
 

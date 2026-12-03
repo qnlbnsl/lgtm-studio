@@ -39,6 +39,8 @@ type eventSnapshot struct {
 
 // Store holds the open database and its last committed event counts.
 type Store struct {
+	stateDir string
+
 	mu      sync.Mutex
 	db      *bolt.DB
 	release func()
@@ -146,7 +148,7 @@ func openStore(f *state.Folder, opts StoreOptions, create bool) (_ *Store, err e
 	}
 
 	return &Store{
-		db: db, release: release, opts: opts, events: events,
+		db: db, stateDir: paths.Dir, release: release, opts: opts, events: events,
 		changed: make(chan struct{}, 1),
 		running: make(map[string]time.Time),
 	}, nil

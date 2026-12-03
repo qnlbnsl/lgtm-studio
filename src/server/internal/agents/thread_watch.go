@@ -35,6 +35,9 @@ var (
 	errThreadWatchStopping = store.NewDomainError("The server is stopping.")
 )
 
+const visibleThread = `SELECT a.thread_revision FROM agents a WHERE a.id = $1
+AND NOT EXISTS (SELECT FROM projects p WHERE p.id = a.project_id AND p.deleted)`
+
 // WatchThread streams a replacement window and the ordered changes of one thread.
 func (s *Service) WatchThread(ctx context.Context, req *connect.Request[webv1.WatchThreadRequest], stream *connect.ServerStream[webv1.WatchThreadResponse]) error {
 	defer transport.BoundLinkEnd(ctx, transport.SendTimeout)
@@ -73,7 +76,7 @@ func (s *Service) WatchThread(ctx context.Context, req *connect.Request[webv1.Wa
 			if !threadIDPattern.MatchString(agentID) {
 				return nil, errThreadID
 			}
-			err := tx.QueryRow(ctx, "SELECT thread_revision FROM agents WHERE id = $1", agentID).Scan(&revision)
+			err := tx.QueryRow(ctx, visibleThread, agentID).Scan(&revision)
 			if errors.Is(err, pgx.ErrNoRows) {
 				return nil, errThreadMissing
 			}
@@ -88,6 +91,13 @@ func (s *Service) WatchThread(ctx context.Context, req *connect.Request[webv1.Wa
 			return items, nil
 		},
 		Load: func(ctx context.Context, tx *store.ReadTx, key string) (*webv1.ThreadItem, bool, error) {
+			var current uint64
+			if err := tx.QueryRow(ctx, visibleThread, agentID).Scan(&current); err != nil {
+				if errors.Is(err, pgx.ErrNoRows) {
+					return nil, false, nil
+				}
+				return nil, false, err
+			}
 			item, err := loadThreadSave(ctx, tx, agentID, key)
 			return item, err == nil, err
 		},
@@ -101,7 +111,14 @@ func (s *Service) WatchThread(ctx context.Context, req *connect.Request[webv1.Wa
 			return err
 		}
 		if message.Saved == nil {
-			return store.ErrWatchLagged
+			if message.RemovedKey != agentID {
+				return nil
+			}
+			response := &webv1.WatchThreadResponse{
+				Position: &webv1.FeedPosition{Value: uint64(message.Position)},
+				Change:   &webv1.WatchThreadResponse_RemovedId{RemovedId: agentID},
+			}
+			return transport.Send(ctx, func() error { return stream.Send(response) })
 		}
 		// A save of an item outside the window is sent too. The website takes only its revision and
 		// keeps an older page as it read it, and a state published at that revision still applies.

@@ -6,7 +6,7 @@ import { useState, useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 import { Icon, cx, followed, go, store, update, useKey } from './lib';
 import {
   usableSubscription, projectOf, repoOf, agentOf, teamOf, teamName, machineOf, subOf, byId, HARNESSES, openRequests, agentStatus, projectStatus, routeForAgent,
-  PERMISSION_MODES,
+  HARNESS_ORDER, PERMISSION_MODES,
 } from './data';
 import { homeTab } from './define';
 import * as act from './actions';
@@ -25,6 +25,7 @@ import {
 } from './server/agent-actions';
 import { agentActionFailure, agentActionUnresolved } from './server/agent-copy';
 import { currentChoices, currentMachine, projectReady, retainedAgent } from './server/agent-records';
+import { useHarnessSettings } from './server/harness-settings';
 import * as server from './server/sync';
 import type { SessionScope } from './server/sync';
 import { currentPermissionSettings } from './server/requests';
@@ -102,6 +103,9 @@ function Switcher({ s }: { s: State }) {
     ...(usagePage ? [['/usage', 'Usage', 'gauge'] as [string, string, string]] : []), ...(workflowsPage ? [['/workflows', 'Workflows', 'workflow'] as [string, string, string]] : []),
     ['/notifications', 'Notifications', 'smartphone'], ['/settings', tx('dialogs.switcher.service_settings'), 'settings']];
   for (const [to, label, icon] of pages) all.push({ kind: 'Page', label, sub: '', text: '', to, icon });
+  if (s.server.agentMode) for (const id of HARNESS_ORDER) {
+    all.push({ kind: 'Page', label: HARNESSES[id]?.name ?? id, sub: '', text: tx('service.harnesses.harnesses'), to: `/harnesses?harness=${id}`, icon: 'key-round' });
+  }
   const ql = q.trim();
   const found = ql
     ? all.map((x): [number, SearchItem] => [searchScore(ql, x), x]).filter(([n]) => n > 0).sort((a, b) => b[0] - a[0] || KIND_ORDER[a[1].kind]! - KIND_ORDER[b[1].kind]!).map(([, x]) => x)
@@ -250,6 +254,7 @@ const defaultLeadLevel = (scope: SessionScope | null): PermissionLevel =>
 function RealNewProject({ s, d }: DialogProps) {
   const carried: CreationDraft | undefined = d.draft;
   const [scope] = useState(server.captureSession);
+  const defaults = useHarnessSettings(scope);
   const returnedMachine: string | undefined = d.machine;
   const returnedRepo: string | undefined = d.repo;
   const attachmentChanged = carried && (
@@ -285,7 +290,20 @@ function RealNewProject({ s, d }: DialogProps) {
   const [progress, renderProgress] = useState(creation.current);
   const [, recheck] = useState({});
   const [feedback, setFeedback] = useState('');
-  const { goal, clientId, repo, name, lead, mergeTarget } = form.current;
+  const { goal, clientId, repo, name, mergeTarget } = form.current;
+
+  const leadFor = (f: CreationForm): LeadPick => {
+    const pick = f.lead;
+    if (!scope || f.submitted || pick.harness !== undefined || pick.modelId !== undefined || pick.effortId !== undefined || !defaults?.leadHarness) return pick;
+    const option = realLeadChoiceOptions(scope, f.clientId).find((choice) => choice.harness === defaults.leadHarness);
+    if (option?.result.case !== 'description') return pick;
+    const description = option.result.value;
+    const model = description.models.find((item) => item.id === defaults.leadModelId);
+    const effort = (model?.efforts ?? (defaults.leadModelId === undefined ? description.defaultModelEfforts : []))
+      .find((item) => item.id === defaults.leadEffortId);
+    return { ...pick, harness: option.harness, modelId: model?.id, effortId: effort?.id };
+  };
+  const lead = leadFor(form.current);
 
   const isCurrent = () => !!scope?.isCurrent() && store.state.dialog === d;
   const setProgress = (next: CreationProgress | null) => {
@@ -316,9 +334,10 @@ function RealNewProject({ s, d }: DialogProps) {
 
   const freshChoice = (f: CreationForm) => {
     if (!scope || currentMachine(scope, f.clientId)?.state !== ClientState.ONLINE) return undefined;
-    const { modelId, effortId, permissionLevel } = f.lead;
+    const pick = leadFor(f);
+    const { modelId, effortId, permissionLevel } = pick;
     return resolveRealLeadChoice(scope, f.clientId, {
-      harness: leadHarness(f.lead, realLeadChoiceOptions(scope, f.clientId)), ...(modelId !== undefined && { modelId }), ...(effortId !== undefined && { effortId }),
+      harness: leadHarness(pick, realLeadChoiceOptions(scope, f.clientId)), ...(modelId !== undefined && { modelId }), ...(effortId !== undefined && { effortId }),
       permissionLevel: permissionLevel ?? defaultLeadLevel(scope),
     });
   };
@@ -446,7 +465,7 @@ function RealNewProject({ s, d }: DialogProps) {
       return;
     }
     // The submission is the form as submitted, so a later edit is a different object and stops the chain.
-    if (!form.current!.submitted) form.current = { ...form.current!, submitted: true };
+    if (!form.current!.submitted) form.current = { ...form.current!, lead: leadFor(form.current!), submitted: true };
     const submission = form.current!;
     setFeedback('');
     if (step.kind === 'repository') {

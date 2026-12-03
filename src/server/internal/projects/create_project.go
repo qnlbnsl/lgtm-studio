@@ -413,7 +413,7 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
 	}
 	start := &linkv1.StartAgent{
 		AgentId: leadID, Harness: msg.Harness, ResolvedPath: folder.resolvedPath, FirstCommit: folder.firstCommit,
-		Goal: msg.Goal, ModelId: lead.ModelId, EffortId: msg.EffortId, SignInId: lead.SignInId,
+		Goal: msg.Goal, ModelId: lead.ModelId, EffortId: lead.EffortId, SignInId: lead.SignInId,
 		PermissionLevel: linkv1.PermissionLevel(linkv1.PermissionLevel_value[permission.String()]),
 		// A new agent's goal is its first thread item, so it opens turn 1.
 		OpeningTurn: 1,
@@ -424,16 +424,19 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
 		WorktreeBranch: branch, WorktreeStartPoint: mergeTarget,
 	}
 	var instructions roles.Instructions
+	var plan roles.StartPlan
 	if s.roles != nil {
 		// The repository agent is stored as a lead, and its instructions are those of its own role.
 		role := lead.Role
 		if kind == projectKindRepository {
 			role = webv1.AgentRole_AGENT_ROLE_REPOSITORY_AGENT
 		}
-		if instructions, err = s.roles.Compose(role, lead.Name); err != nil {
+		// With the part of agent files, the lead's instructions carry the owner's text of its role
+		// and the guardrail text of its project, and its start the hash of its agent files. Stage 2,
+		// part 10.
+		if instructions, plan, err = s.roles.ComposeStart(ctx, tx, role, lead.Name, id, msg.Harness, start); err != nil {
 			return nil, err
 		}
-		start.InstructionsSha256 = instructions.Hash()
 	}
 	// The lead's start carries the account that pushes for the project and the removal of agent
 	// credits. Stage 2, part 9, sprint B.
@@ -463,7 +466,7 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
 		}
 	}
 	if s.roles != nil {
-		if err := instructions.Save(ctx, tx, msg.ClientId, leadID, startID); err != nil {
+		if err := roles.SaveStart(ctx, tx, instructions, plan, msg.ClientId, leadID, startID); err != nil {
 			return nil, err
 		}
 	}

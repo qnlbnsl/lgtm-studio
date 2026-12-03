@@ -1,0 +1,152 @@
+package runner
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+)
+
+// Tests of the repository file (stage 2, part 10, rules 30 to 34a).
+
+func plantRepository(t *testing.T, files map[string]string) *os.File {
+	t.Helper()
+	root := t.TempDir()
+	for path, text := range files {
+		full := filepath.Join(root, path)
+		_ = os.MkdirAll(filepath.Dir(full), 0o700)
+		if os.WriteFile(full, []byte(text), 0o600) != nil {
+			t.Fatal("plant a file of the repository")
+		}
+	}
+	dir, err := os.Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = dir.Close() })
+	return dir
+}
+
+func sum(text string) []byte {
+	s := sha256.Sum256([]byte(text))
+	return s[:]
+}
+
+// TestRepositoryFileNeedsTheOwnersApproval checks rules 30 to 34a: the file of each harness, the
+// import line, the bound, and that only an approved content reaches the agent.
+func TestRepositoryFileNeedsTheOwnersApproval(t *testing.T) {
+	agents := "# Rules\nRun the tests.\n"
+	repo := map[string]string{"CLAUDE.md": "@AGENTS.md\n", "AGENTS.md": agents}
+	dir := plantRepository(t, repo)
+
+	t.Run("a file that is not approved becomes a request", func(t *testing.T) {
+		report, given := readRepositoryFile(dir, claudeHarness, [][]byte{sum("an earlier content")})
+		if report == nil || report.GetName() != "CLAUDE.md" || report.GetGiven() || given != "" {
+			t.Fatalf("the report is %v and the agent got %q, want CLAUDE.md not given", report, given)
+		}
+		// The import line is replaced by the text of AGENTS.md; the approval covers that text.
+		if report.GetText() != strings.TrimSuffix(agents, "\n")+"\n" || !bytes.Equal(report.GetSha256(), sum(report.GetText())) ||
+			report.GetSize() != uint64(len(report.GetText())) {
+			t.Fatalf("the report holds %q of %d bytes", report.GetText(), report.GetSize())
+		}
+	})
+
+	t.Run("an approved file reaches the agent", func(t *testing.T) {
+		text := strings.TrimSuffix(agents, "\n") + "\n"
+		report, given := readRepositoryFile(dir, claudeHarness, [][]byte{sum("other"), sum(text)})
+		if !report.GetGiven() || given != text || report.Text != nil {
+			t.Fatalf("the approved file gave %q, report %v", given, report)
+		}
+	})
+
+	t.Run("Codex reads AGENTS.md first", func(t *testing.T) {
+		report, _ := readRepositoryFile(dir, codexHarness, nil)
+		if report.GetName() != "AGENTS.md" || report.GetText() != agents {
+			t.Fatalf("Codex read %q: %q", report.GetName(), report.GetText())
+		}
+		only := plantRepository(t, map[string]string{"CLAUDE.md": "Only Claude.\n"})
+		if report, _ := readRepositoryFile(only, codexHarness, nil); report.GetName() != "CLAUDE.md" {
+			t.Fatalf("Codex without AGENTS.md read %q", report.GetName())
+		}
+	})
+
+	t.Run("an import is replaced once and only inside the folder", func(t *testing.T) {
+		outside := filepath.Join(t.TempDir(), "secret.md")
+		_ = os.WriteFile(outside, []byte("outside"), 0o600)
+		d := plantRepository(t, map[string]string{
+			"CLAUDE.md": "@docs/a.md\n@../x.md\n@" + outside + "\n @docs/a.md\n@link.md\n",
+			"docs/a.md": "A\n@docs/b.md\n",
+			"docs/b.md": "B\n",
+		})
+		_ = os.Symlink(outside, filepath.Join(d.Name(), "link.md"))
+		report, _ := readRepositoryFile(d, claudeHarness, nil)
+		want := "A\n@docs/b.md\n@../x.md\n@" + outside + "\n @docs/a.md\n@link.md\n"
+		if report.GetText() != want {
+			t.Fatalf("the text is %q, want %q", report.GetText(), want)
+		}
+	})
+
+	t.Run("a file too large or not UTF-8 is not given", func(t *testing.T) {
+		large := strings.Repeat("x", repositoryFileLimit+1)
+		for name, files := range map[string]map[string]string{
+			"too large":           {"CLAUDE.md": large},
+			"too large by import": {"CLAUDE.md": "@AGENTS.md\n", "AGENTS.md": large},
+			"not UTF-8":           {"CLAUDE.md": "\xff\xfe"},
+		} {
+			report, given := readRepositoryFile(plantRepository(t, files), claudeHarness, [][]byte{sum(files["CLAUDE.md"])})
+			if report == nil || report.GetGiven() || given != "" || report.Text != nil || len(report.GetSha256()) != sha256.Size {
+				t.Errorf("%s: the report is %v and the agent got %d bytes", name, report, len(given))
+			}
+		}
+	})
+
+	t.Run("a repository without a file names none", func(t *testing.T) {
+		if report, given := readRepositoryFile(plantRepository(t, map[string]string{"README.md": "x"}), claudeHarness, nil); report != nil || given != "" {
+			t.Fatalf("a repository without a file named %v", report)
+		}
+	})
+
+	if got := withRepositoryFile("role", "rules"); got != "role\n\nrules" {
+		t.Errorf("the system prompt is %q, want the file after a blank line", got)
+	}
+	if got := withRepositoryFile("", "rules"); got != "rules" {
+		t.Errorf("a start without instructions has the prompt %q", got)
+	}
+}
+
+// TestStartReportsItsRepositoryFile checks rules 33 and 34 through a whole start: the file is read
+// from the start's folder after it is ready, its approved text follows the instructions in the
+// session's system prompt, and AgentStarted names it.
+func TestStartReportsItsRepositoryFile(t *testing.T) {
+	build := buildACPFixture(t)
+	f := newRunnerFixture(t, build, 2)
+	dir := f.repo(t, "lead")
+	text := "Run the tests.\n"
+	if os.WriteFile(filepath.Join(dir, "AGENTS.md"), []byte(text), 0o600) != nil ||
+		os.WriteFile(filepath.Join(dir, "CLAUDE.md"), []byte("@AGENTS.md\n"), 0o600) != nil {
+		t.Fatal("plant the repository file")
+	}
+	f.script(t, runnerStart, acpAutoScript().turn(runnerGoal).reply(acpFields{"stopReason": "end_turn"}).wait("stay"), false)
+	command := runnerStartCommand(runnerAgent, runnerStart, dir, nil)
+	command.GetStartAgent().ApprovedRepositoryFiles = [][]byte{sum(text)}
+	f.admit(t, command, nil).require(t, runnerDone)
+	started := f.waitReport(t, func(event *linkv1.Event) bool { return event.GetAgentStarted() != nil }).GetAgentStarted()
+	file := started.GetRepositoryFile()
+	if file == nil || file.GetName() != "CLAUDE.md" || !file.GetGiven() || file.GetSize() != uint64(len(text)) || file.Text != nil {
+		t.Fatalf("AgentStarted names the repository file %v", file)
+	}
+	f.runner.mu.Lock()
+	l := f.runner.leads[runnerStart]
+	instructions := ""
+	if l != nil {
+		instructions = l.instructions
+	}
+	f.runner.mu.Unlock()
+	if instructions != text {
+		t.Errorf("the session's system prompt is %q, want the approved file", instructions)
+	}
+}

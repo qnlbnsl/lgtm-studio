@@ -17,6 +17,10 @@ message FileLabels {
   uint64 revision = 2;
   // The labelled paths, at most 2,000.
   repeated LabeledPath paths = 3;
+  // The absolute, clean path of the folder on the machine, at most 8,192 bytes. The machine knows
+  // no folder identifiers, so it writes info/exclude and finds the repository's worktrees through
+  // this path. Added on 2026-12-02 for item s2-rest-J-C.
+  string checkout_path = 4;
 }
 
 // LabeledPath is one labelled path.

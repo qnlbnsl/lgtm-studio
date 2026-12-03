@@ -27,7 +27,8 @@ import (
 )
 
 // The attempts of a sign-in on one machine. Stage 2, part 6, rules 50 to 58 for the terminal method
-// of Claude Code (rules 63, 64 and 74) and for a login folder (rules 66 to 68).
+// of Claude Code (rules 63, 64 and 74), for a login folder (rules 66 to 68), and for the device
+// sign-in of Codex (rules 52 to 58 and 65, sprint B).
 //
 // The owner starts an attempt for one sign-in and one machine. The server stores the attempt and
 // sends BeginSignIn. The machine relays the masked output of its sign-in program as SignInOutput,
@@ -35,6 +36,10 @@ import (
 // reports the end as SignInFinished. The output of an attempt is kept in the server's memory only,
 // at most 64 KiB, and never logged or stored. The watch shows the latest attempt of a sign-in for
 // one hour after it ends.
+//
+// A device sign-in relays no output. Its machine reports the vendor's address and a one-time code
+// as SignInCode, which the watch shows while the attempt waits for the owner, and which the table
+// forgets when the attempt ends.
 
 const (
 	// attemptLifetime is how long an attempt and its BeginSignIn live (rule 51).
@@ -61,6 +66,7 @@ const (
 const (
 	methodTerminal       = "terminal"
 	methodExistingFolder = "existing_folder"
+	methodDeviceCode     = "device_code"
 )
 
 // The refusals of the attempt calls. None of them repeats a value of the request.
@@ -71,7 +77,7 @@ var (
 	errInvalidInput   = errors.New("The input must be 1 to 4,096 bytes with a sequence from 1.")
 	errUnauthorized   = errors.New("Sign in to continue.")
 	errFollowStopping = errors.New("The server is stopping.")
-	errMethodLater    = store.NewDomainError("This harness cannot sign in on a machine with that method yet.")
+	errMethodLater    = store.NewDomainError("This harness cannot sign in on a machine with that method.")
 	errNotInstalled   = store.NewDomainError("The harness is not installed on the machine.")
 	errOffline        = store.NewDomainError("The machine is offline.")
 	errAttemptOpen    = store.NewDomainError("The sign-in already has a waiting attempt.")
@@ -109,14 +115,17 @@ type attempt struct {
 	expiresAt                              time.Time
 	endedAt                                *time.Time
 	open                                   bool
+	// verificationURL and userCode are the code of a device sign-in while the attempt has not ended.
+	verificationURL, userCode *string
 }
 
 const attemptColumns = `id, sign_in_id, machine_id, method, state, stored, expires_at, ended_at,
-    ended_at IS NULL AND expires_at > clock_timestamp()`
+    ended_at IS NULL AND expires_at > clock_timestamp(), verification_url, user_code`
 
 func scanAttempt(row interface{ Scan(...any) error }) (attempt, error) {
 	var a attempt
-	err := row.Scan(&a.id, &a.signInID, &a.machineID, &a.method, &a.state, &a.stored, &a.expiresAt, &a.endedAt, &a.open)
+	err := row.Scan(&a.id, &a.signInID, &a.machineID, &a.method, &a.state, &a.stored, &a.expiresAt, &a.endedAt, &a.open,
+		&a.verificationURL, &a.userCode)
 	return a, err
 }
 
@@ -138,11 +147,12 @@ func lockAttempt(ctx context.Context, tx *store.Tx, id string) (attempt, error) 
 	return a, err
 }
 
-// endAttempt ends an open attempt in a final state and records the change of its sign-in. An
-// attempt that already ended keeps its end.
+// endAttempt ends an open attempt in a final state, forgets the code of a device sign-in, and
+// records the change of its sign-in. An attempt that already ended keeps its end.
 func endAttempt(ctx context.Context, tx *store.Tx, a attempt, state string) error {
 	tag, err := tx.Exec(ctx, `
-UPDATE sign_in_attempts SET state = $2, ended_at = clock_timestamp() WHERE id = $1 AND ended_at IS NULL`, a.id, state)
+UPDATE sign_in_attempts SET state = $2, ended_at = clock_timestamp(), verification_url = NULL, user_code = NULL
+WHERE id = $1 AND ended_at IS NULL`, a.id, state)
 	if err != nil || tag.RowsAffected() == 0 {
 		return err
 	}
@@ -172,10 +182,16 @@ func publicAttemptState(a attempt) lgtmv1.SignInAttemptState {
 	}
 }
 
+// publicAttempt projects an attempt. The code of a device sign-in shows only while the attempt is
+// open.
 func publicAttempt(a attempt) *lgtmv1.SignInAttempt {
-	return &lgtmv1.SignInAttempt{
+	shown := &lgtmv1.SignInAttempt{
 		Id: a.id, ClientId: a.machineID, State: publicAttemptState(a), ExpiresAt: timestamppb.New(a.expiresAt),
 	}
+	if a.open && a.verificationURL != nil && a.userCode != nil {
+		shown.VerificationUrl, shown.UserCode = proto.String(*a.verificationURL), proto.String(*a.userCode)
+	}
+	return shown
 }
 
 // readShownAttempts returns the latest attempt of each sign-in, or of onlyID, that is open or ended
@@ -200,10 +216,10 @@ ORDER BY sign_in_id, started_at DESC, id`, onlyID, pgtype.Interval{Microseconds:
 	return shown, rows.Err()
 }
 
-// StartMachineSignIn starts an attempt of a Claude Code sign-in on one online machine that has the
-// harness: its own sign-in program in a terminal, or the sign-in that a login folder holds. A
-// second waiting attempt of the same sign-in gets `already_exists`. The device sign-in of Codex
-// arrives with sprint B.
+// StartMachineSignIn starts an attempt of a sign-in on one online machine that has the harness. A
+// Claude Code sign-in runs its own sign-in program in a terminal; a Codex sign-in runs the device
+// sign-in of the pinned app-server (rules 52 and 65); either may take the sign-in that a login
+// folder holds (rule 66). A second waiting attempt of the same sign-in gets `already_exists`.
 func (s *Service) StartMachineSignIn(ctx context.Context, req *connect.Request[lgtmv1.StartMachineSignInRequest]) (*connect.Response[lgtmv1.StartMachineSignInResponse], error) {
 	key, err := requestKey(req.Header())
 	if err != nil {
@@ -230,7 +246,10 @@ func (s *Service) StartMachineSignIn(ctx context.Context, req *connect.Request[l
 		}
 		method = methodExistingFolder
 	case lgtmv1.SignInMethod_SIGN_IN_METHOD_DEVICE_CODE:
-		return nil, connect.NewError(connect.CodeFailedPrecondition, errMethodLater)
+		if msg.LoginFolder != nil {
+			return nil, connect.NewError(connect.CodeInvalidArgument, errInvalidFolder)
+		}
+		method = methodDeviceCode
 	default:
 		return nil, connect.NewError(connect.CodeInvalidArgument, errInvalidMethod)
 	}
@@ -256,7 +275,7 @@ func (s *Service) StartMachineSignIn(ctx context.Context, req *connect.Request[l
 		if err != nil {
 			return nil, err
 		}
-		if r.harness != HarnessClaude {
+		if r.kind != subscriptionKind || !methodOffered(r.harness, method) {
 			return nil, errMethodLater
 		}
 		installed, err := installedMachines(ctx, tx, r.harness)
@@ -275,7 +294,7 @@ func (s *Service) StartMachineSignIn(ctx context.Context, req *connect.Request[l
 		}
 		// An attempt that passed its expiry without an end ends now, so that it no longer blocks.
 		if _, err := tx.Exec(ctx, `
-UPDATE sign_in_attempts SET state = 'expired', ended_at = clock_timestamp()
+UPDATE sign_in_attempts SET state = 'expired', ended_at = clock_timestamp(), verification_url = NULL, user_code = NULL
 WHERE sign_in_id = $1 AND ended_at IS NULL AND expires_at <= clock_timestamp()`, id); err != nil {
 			return nil, err
 		}
@@ -299,8 +318,11 @@ VALUES ($1, $2, $3, $4, 'starting', clock_timestamp(), clock_timestamp() + $5::i
 			return nil, err
 		}
 		linkMethod := linkv1.SignInMethod_SIGN_IN_METHOD_TERMINAL
-		if method == methodExistingFolder {
+		switch method {
+		case methodExistingFolder:
 			linkMethod = linkv1.SignInMethod_SIGN_IN_METHOD_EXISTING_FOLDER
+		case methodDeviceCode:
+			linkMethod = linkv1.SignInMethod_SIGN_IN_METHOD_DEVICE_CODE
 		}
 		command := &linkv1.Command{Action: &linkv1.Command_BeginSignIn{BeginSignIn: &linkv1.BeginSignIn{
 			AttemptId: attemptID, SignInId: id, Harness: r.harness, Method: linkMethod, LoginFolder: msg.LoginFolder,
@@ -326,6 +348,21 @@ VALUES ($1, $2, $3, $4, 'starting', clock_timestamp(), clock_timestamp() + $5::i
 	}
 	s.outputs.open(response.GetAttempt().GetId())
 	return connect.NewResponse(response), nil
+}
+
+// methodOffered reports whether a harness signs in on a machine with a method. Claude Code runs
+// `claude setup-token` in the terminal (rule 64), and Codex runs the device sign-in (rule 65). Both
+// take a login folder (rule 66).
+func methodOffered(harness, method string) bool {
+	switch method {
+	case methodExistingFolder:
+		return harness == HarnessClaude || harness == HarnessCodex
+	case methodTerminal:
+		return harness == HarnessClaude
+	case methodDeviceCode:
+		return harness == HarnessCodex
+	}
+	return false
 }
 
 // CancelMachineSignIn ends an open attempt at once and tells its machine to end the program. An
@@ -579,6 +616,30 @@ func (s *Service) ApplySignInOutput(ctx context.Context, tx *store.Tx, machineID
 	return nil
 }
 
+// ApplySignInCode shows the vendor's address and one-time code of an open device sign-in of this
+// machine (rule 54). The attempt waits for the owner from then on, also before its BeginSignIn
+// settles. A code that expires before the attempt brings the attempt's expiry forward; a later
+// code never extends it. A code of an attempt that ended, of another machine, or of another method
+// is dropped. It runs in the link's write; a code that a retried write applies again is the same.
+func (s *Service) ApplySignInCode(ctx context.Context, tx *store.Tx, machineID string, event *linkv1.Event) error {
+	reported := event.GetSignInCode()
+	a, err := lockAttempt(ctx, tx, reported.GetAttemptId())
+	if errors.Is(err, errUnknownAttempt) ||
+		(err == nil && (a.machineID != machineID || a.method != methodDeviceCode || !a.open)) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `
+UPDATE sign_in_attempts
+SET state = 'waiting_for_owner', verification_url = $2, user_code = $3, expires_at = least(expires_at, $4)
+WHERE id = $1`, a.id, reported.GetVerificationUrl(), reported.GetUserCode(), reported.GetExpiresAt().AsTime()); err != nil {
+		return err
+	}
+	return recordChange(tx, a.signInID, store.Saved)
+}
+
 // ApplySignInFinished ends an attempt with the machine's outcome. Signed in counts only when the
 // machine stored the sign-in with PutSignIn and this attempt; otherwise the attempt failed. A
 // harness that is missing ends as failed. It runs in the link's write.
@@ -643,10 +704,12 @@ WHERE machine_id = $1 AND ended_at IS NULL AND state = 'waiting_for_owner' ORDER
 // receiveAttempt answers PutSignIn with an attempt. It runs in the link's write, which holds the
 // machine's lock. The attempt must be an open attempt of this machine and of this sign-in. The
 // terminal method stores a Claude Code token as the sign-in's token, which serves every machine;
-// the method of a login folder stores the document as this machine's session (rules 64 and 66).
-// Either change raises the sign-in's revision, sets the state of each machine that the secret serves
-// to not checked, and hands the new secret to the living agents of the sign-in after their turn (rule 21). The base
-// revision does not apply: the attempt decides.
+// the method of a login folder and the device sign-in of Codex store the document as this
+// machine's session, which replaces an earlier one (rules 58, 64 and 66). A token sets the state of
+// every machine to not checked, a session that of this machine. A token, and a session that
+// replaces one, raise the sign-in's revision and hand the new secret to the living agents of the
+// sign-in after their turn (rule 21). No living agent holds the first session of a machine, so it
+// changes only the session's revision. The base revision does not apply: the attempt decides.
 func (s *Service) receiveAttempt(ctx context.Context, tx *store.Tx, machineID string, req *linkv1.PutSignInRequest) (*linkv1.PutSignInResponse, error) {
 	refused := connect.NewError(connect.CodeFailedPrecondition, errNoAttempt)
 	a, err := lockAttempt(ctx, tx, req.GetAttemptId())
@@ -659,6 +722,13 @@ func (s *Service) receiveAttempt(ctx context.Context, tx *store.Tx, machineID st
 	if a.machineID != machineID || a.signInID != req.GetSignInId() || !a.open {
 		return nil, refused
 	}
+	descriptionMachines := []string{machineID}
+	if _, token := req.GetDocument().(*linkv1.PutSignInRequest_ClaudeToken); token {
+		descriptionMachines, err = s.lockDescriptionMachines(ctx, tx, "", false)
+		if err != nil {
+			return nil, err
+		}
+	}
 	r, err := lockRecord(ctx, tx, a.signInID)
 	if errors.Is(err, errNoSignIn) {
 		return nil, refused
@@ -667,6 +737,8 @@ func (s *Service) receiveAttempt(ctx context.Context, tx *store.Tx, machineID st
 		return nil, err
 	}
 	var revision int64
+	// replaced is false only for the first session of a machine, which no living agent holds.
+	replaced := true
 	switch document := req.GetDocument().(type) {
 	case *linkv1.PutSignInRequest_ClaudeToken:
 		if a.method != methodTerminal || r.harness != HarnessClaude {
@@ -690,12 +762,18 @@ UPDATE sign_in_machines SET state = 'not_checked', checked_at = NULL WHERE sign_
 		}
 		s.outputs.scrub(a.id, []byte(document.ClaudeToken))
 	case *linkv1.PutSignInRequest_SessionDocument:
-		if a.method != methodExistingFolder {
+		if a.method != methodExistingFolder && !(a.method == methodDeviceCode && r.harness == HarnessCodex) {
 			return nil, refused
 		}
 		if !validSession(r.harness, document.SessionDocument) {
 			return nil, connect.NewError(connect.CodeInvalidArgument, errInvalidDocument)
 		}
+		previous, found, err := lockMachineRow(ctx, tx, r.id, machineID)
+		if err != nil {
+			return nil, err
+		}
+		// A machine that signed out keeps its revision, and its agents keep running (rule 70).
+		replaced = found && previous.sessionRevision > 0
 		if err := s.secrets.WriteSecret(ctx, sessionName(r.id, machineID), document.SessionDocument); err != nil {
 			return nil, connect.NewError(connect.CodeUnavailable, errVault)
 		}
@@ -706,10 +784,12 @@ SET has_session = true, session_revision = sign_in_machines.session_revision + 1
 RETURNING session_revision`, r.id, r.harness, machineID).Scan(&revision); err != nil {
 			return nil, err
 		}
-		// The sign-in's revision rises too, so that the living agents of the sign-in take the new
-		// session after their turn (rule 21).
+		// A session that replaces one raises the sign-in's revision too, so that the living agents of
+		// the sign-in take the new session after their turn (rule 21). The first session of a machine
+		// changes only the time.
 		if _, err := tx.Exec(ctx, `
-UPDATE sign_ins SET revision = revision + 1, secret_changed_at = clock_timestamp() WHERE id = $1`, r.id); err != nil {
+UPDATE sign_ins SET revision = revision + CASE WHEN $2 THEN 1 ELSE 0 END, secret_changed_at = clock_timestamp()
+WHERE id = $1`, r.id, replaced); err != nil {
 			return nil, err
 		}
 	default:
@@ -718,10 +798,13 @@ UPDATE sign_ins SET revision = revision + 1, secret_changed_at = clock_timestamp
 	if _, err := tx.Exec(ctx, `UPDATE sign_in_attempts SET stored = true WHERE id = $1`, a.id); err != nil {
 		return nil, err
 	}
-	if s.secretChanged != nil {
+	if s.secretChanged != nil && replaced {
 		if err := s.secretChanged(ctx, tx, r.id); err != nil {
 			return nil, err
 		}
+	}
+	if err := s.refreshDescriptions(ctx, tx, r.harness, descriptionMachines); err != nil {
+		return nil, err
 	}
 	if err := recordChange(tx, r.id, store.Saved); err != nil {
 		return nil, err

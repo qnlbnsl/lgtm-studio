@@ -450,12 +450,44 @@ func (s *Service) DeleteProject(ctx context.Context, req *connect.Request[webv1.
 		if err := tx.Record(store.ChangeRef{Topic: "projects", Key: msg.ProjectId, Change: store.Removed}); err != nil {
 			return nil, err
 		}
-		return []byte{}, tx.RecordOnce(store.ChangeRef{Topic: "agents", Key: agentsRefreshKey, Change: store.Saved})
+		return []byte{}, recordDeletedProjectCollections(ctx, tx, msg.ProjectId)
 	})
 	if err != nil {
 		return nil, projectSettingsError(err)
 	}
 	return connect.NewResponse(&webv1.DeleteProjectResponse{}), nil
+}
+
+// recordDeletedProjectCollections removes project records from their watches in the deletion write.
+// A thread's removal is keyed by its agent because the entire thread leaves the website.
+func recordDeletedProjectCollections(ctx context.Context, tx *store.Tx, id string) error {
+	rows, err := tx.Query(ctx, `
+SELECT 'agents' AS topic, '' AS scope, id AS key FROM agents WHERE project_id = $1
+UNION ALL SELECT 'agent_thread', id, id FROM agents WHERE project_id = $1
+UNION ALL SELECT 'sprints', $1, id FROM sprints WHERE project_id = $1
+UNION ALL SELECT 'repository_sprints', repository_id, id FROM sprints WHERE project_id = $1
+UNION ALL SELECT 'tasks', $1, id FROM tasks WHERE project_id = $1
+UNION ALL SELECT 'posts', $1, id FROM posts WHERE project_id = $1
+UNION ALL SELECT 'channels', $1, id FROM channels WHERE project_id = $1
+UNION ALL SELECT 'requests', '', id FROM requests WHERE project_id = $1
+UNION ALL SELECT 'reviews', $1, id FROM review_series WHERE project_id = $1
+UNION ALL SELECT 'teams', $1, id FROM teams WHERE project_id = $1
+UNION ALL SELECT 'teams', id, lead_agent_id FROM projects WHERE id = $1
+UNION ALL SELECT 'project_stages', $1, project_id FROM project_stages WHERE project_id = $1
+UNION ALL SELECT 'every_project_stage', '', project_id FROM project_stages WHERE project_id = $1
+ORDER BY topic, scope, key`, id)
+	if err != nil {
+		return err
+	}
+	changes, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (store.ChangeRef, error) {
+		ref := store.ChangeRef{Change: store.Removed}
+		err := row.Scan(&ref.Topic, &ref.Scope, &ref.Key)
+		return ref, err
+	})
+	if err != nil {
+		return err
+	}
+	return tx.RecordRemovals(changes)
 }
 
 // lockOwnedProject takes the lock of the project's machine, then the project's row, and returns

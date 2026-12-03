@@ -16,10 +16,11 @@ import { currentChoices, retainedAgent } from './server/agent-records';
 import { captureSession, reason, type SessionScope } from './server/sync';
 import { windowState, type LimitView } from './server/usage';
 import {
-  SIGN_IN_HARNESSES, SignInAttemptState, SignInMachineState, SignInMethod, addSignIn, attemptOpen, cancelMachineSignIn,
-  checkSignIn, checkedAt, followOutput, machineEntry, nameProblem, ofHarness, preferredOn, removeSignIn, replaceToken,
-  sendInput, setPreferred, signInsOffered, signOut, startMachineSignIn, stateOn, tokenShaped, updateSignIn, usableOn,
-  useSignIns, workingOn, INPUT_BYTES, type SignIn, type SignInAttempt,
+  SIGN_IN_HARNESSES, SignInAttemptState, SignInKind, SignInMachineState, SignInMethod, addSignIn, attemptOpen, bytes, cancelMachineSignIn,
+  checkSignIn, checkedAt, followOutput, geminiDocumentShaped, machineEntry, machineMethod, nameProblem, ofHarness, preferredOn, removeSignIn, replaceSignInSecret,
+  sendInput, setPreferred, signInKind, signInsOffered, signOut, startMachineSignIn, stateOn, tokenShaped, updateSignIn, usableOn,
+  useSignInMethods, useSignIns, workingOn, CREDENTIALS_BYTES, INPUT_BYTES, VARIABLE_BYTES,
+  type PlatformFields, type SignIn, type SignInAttempt, type SignInSecret,
 } from './server/signins';
 import type { Agent, DialogState, Machine, State } from './types';
 import { t } from './texts';
@@ -29,7 +30,38 @@ export { signInsOffered, useSignIns, preferredOn, workingOn, usableOn };
 const harnessName = (id: string): string => HARNESSES[id]?.name ?? id;
 const machineName = (s: State, id: string): string => byId(s.machines, id)?.name ?? id;
 /** The command that prints a sign-in's secret, or signs a machine in, for the owner's own terminal. */
-const COMMAND: Record<string, string> = { claude: 'claude setup-token', codex: 'codex login --device-auth' };
+const COMMAND: Record<string, string> = {
+  claude: 'claude setup-token', codex: 'codex login --device-auth', gemini: 'gemini', cursor: 'agent login',
+};
+
+const KIND_WORD: Partial<Record<SignInKind, string>> = {
+  [SignInKind.SUBSCRIPTION]: t('signins.kind.subscription'),
+  [SignInKind.KEY]: t('signins.kind.key'),
+  [SignInKind.PLATFORM]: t('signins.kind.platform'),
+};
+const PLATFORM_WORD = new Map([
+  ['bedrock', t('signins.platform.bedrock')], ['vertex', t('signins.platform.vertex')], ['foundry', t('signins.platform.foundry')],
+]);
+const platformWord = (harness: string, platform: string): string =>
+  harness === 'gemini' && platform === 'vertex' ? t('signins.platform.gemini_vertex') : PLATFORM_WORD.get(platform) ?? platform;
+const replaceWord = (harness: string, kind: SignInKind): string => {
+  if (kind === SignInKind.KEY) return t('signins.replace_key');
+  if (kind === SignInKind.PLATFORM) return t('signins.replace_credentials');
+  return t(harness === 'gemini' ? 'signins.replace_document' : 'signins.replace_token');
+};
+const keyWord = (harness: string): string => {
+  if (harness === 'gemini') return t('signins.key.gemini');
+  if (harness === 'cursor') return t('signins.key.cursor');
+  return t('signins.kind.key');
+};
+const usesLoginFolder = (harness: string): boolean => harness === 'claude' || harness === 'codex';
+const hasPastedSubscription = (harness: string): boolean => harness === 'claude' || harness === 'gemini';
+
+function subscriptionSecret(harness: string, value: string): SignInSecret | undefined {
+  if (harness === 'gemini' && geminiDocumentShaped(value)) return { case: 'geminiDocument', value };
+  if (harness === 'claude' && tokenShaped(value.trim())) return { case: 'claudeToken', value: value.trim() };
+  return undefined;
+}
 
 // ---- words -----------------------------------------------------------------------------------------
 /** The word and tone of a sign-in's state on one machine. */
@@ -154,7 +186,11 @@ function SignInRow({ s, scope, x, list, first, last, now }: { s: State; scope: S
   const machines = machinesOf(s, x);
   const agents = agentsOf(s, scope, x.id);
   const active = agents.filter((a) => a.active).length;
+  const kind = signInKind(x);
+  const subscription = kind === SignInKind.SUBSCRIPTION;
+  const kindLine = [KIND_WORD[kind], x.platform && platformWord(x.harness, x.platform)].filter(Boolean).join(' · ');
   const works = machines.some((m) => stateOn(x, m.id) === SignInMachineState.WORKS);
+  const canSignOut = works || (!subscription && (machines.length === 0 || machines.some((m) => usableOn(x, m.id))));
   const needs = machines.filter((m) => !usableOn(x, m.id) || stateOn(x, m.id) === SignInMachineState.REFUSED);
   const preferredHere = machines.filter((m) => machineEntry(x, m.id)?.preferred);
   const accounts = [...new Set(x.machines.map((e) => e.account).filter(Boolean))].join(', ');
@@ -165,7 +201,7 @@ function SignInRow({ s, scope, x, list, first, last, now }: { s: State; scope: S
     for (const m of c.result.value.models) if (!models.has(m.id)) models.set(m.id, m.label || m.id);
   }
   if (x.defaultModelId && !models.has(x.defaultModelId)) models.set(x.defaultModelId, x.defaultModelId);
-  const limits = limitViews(x);
+  const limits = subscription ? limitViews(x) : [];
   const five = limits.find((l) => l.windowMinutes === 300) ?? limits.find((l) => /five|5h|primary/i.test(l.key));
   const week = limits.find((l) => l.windowMinutes === 10080) ?? limits.find((l) => /seven|week|secondary/i.test(l.key));
   const run = (work: Promise<unknown>) => { void work.catch((e) => fail(scope, e)); };
@@ -185,10 +221,10 @@ function SignInRow({ s, scope, x, list, first, last, now }: { s: State; scope: S
     !first && { label: t('signins.move_up'), icon: 'arrow-up', onSelect: () => run(updateSignIn(scope, x.id, { position: Math.max(0, x.position - 1) })) },
     !last && { label: t('signins.move_down'), icon: 'arrow-down', onSelect: () => run(updateSignIn(scope, x.id, { position: x.position + 1 })) },
     { label: t('service.sub_row.check_sign_in_again'), icon: 'refresh-cw', onSelect: () => run(checkSignIn(scope, x.id)) },
-    x.harness === 'claude' && { label: t('signins.replace_token'), icon: 'key-round', onSelect: () => act.openDialog({ type: 'sign-in-machine', signIn: x.id, token: true }) },
+    (!subscription || hasPastedSubscription(x.harness)) && { label: replaceWord(x.harness, kind), icon: 'key-round', onSelect: () => act.openDialog({ type: 'sign-in-machine', signIn: x.id, token: true }) },
     { sep: true },
-    ...needs.map((m): MenuItem => ({ label: t('signins.sign_in_on', { machine: m.name }), icon: 'log-in', onSelect: () => act.openDialog({ type: 'sign-in-machine', signIn: x.id, machine: m.id }) })),
-    works && { label: t('service.sub_row.sign_out'), icon: 'log-out', onSelect: () => act.confirm({
+    ...(subscription ? needs.map((m): MenuItem => ({ label: t('signins.sign_in_on', { machine: m.name }), icon: 'log-in', onSelect: () => act.openDialog({ type: 'sign-in-machine', signIn: x.id, machine: m.id }) })) : []),
+    canSignOut && { label: t('service.sub_row.sign_out'), icon: 'log-out', onSelect: () => act.confirm({
       title: t('service.sub_row.sign_out_of_name_2', { name: harnessName(x.harness), name_2: x.name }), body: t('signins.sign_out_body'),
       action: t('service.sub_row.sign_out'), onConfirm: () => run(signOut(scope, x.id)),
     }) },
@@ -208,6 +244,7 @@ function SignInRow({ s, scope, x, list, first, last, now }: { s: State; scope: S
             <b>{x.name}</b>
             {preferredHere.length > 0 && x.enabled && <span class="badge outline" data-tip={t('service.sub_row.new_name_agents_on_name_2_2', { name: harnessName(x.harness), name_2: preferredHere.map((m) => m.name).join(', ') })}>{t('service.sub_row.default')}</span>}
           </span>
+          <span class="muted" style="font-size:var(--text-sm)">{kindLine}</span>
           <span class="muted truncate" style="font-size:var(--text-sm)">{[accounts, machines.map((m) => m.name).join(', ')].filter(Boolean).join(' · ')}</span>
         </div>
       </div>
@@ -288,8 +325,15 @@ function plainTerminal(): (text: string) => string {
   };
 }
 
-/** One sign-in attempt in the sign-in terminal: its output, the owner's keys, and its end. */
-function useAttempt(scope: SessionScope | null, attempt: SignInAttempt | undefined) {
+/**
+ * One sign-in attempt on a machine. For Claude Code it runs in the sign-in terminal, with its output and the owner's
+ * keys. For Codex it is the device sign-in, whose address and code arrive through the watch and which has no terminal.
+ * A waiting device sign-in outlives its dialog, because the owner approves the code in another tab, so a dialog opened
+ * again takes up the open attempt that the watch reports and can cancel it.
+ */
+function useAttempt(scope: SessionScope | null, attempt: SignInAttempt | undefined, harness: string) {
+  const method = machineMethod(harness);
+  const device = method === SignInMethod.DEVICE_CODE;
   const [attemptId, setAttemptId] = useState<string | null>(null);
   const [output, setOutput] = useState('');
   const [error, setError] = useState('');
@@ -300,14 +344,16 @@ function useAttempt(scope: SessionScope | null, attempt: SignInAttempt | undefin
   const follow = useRef<AbortController | null>(null);
   const decoder = useRef(new TextDecoder());
   useEffect(() => () => follow.current?.abort(), []);
-  const running = !!attemptId && (attempt?.id !== attemptId || attemptOpen(attempt));
+  const current = attemptId ?? (device && attempt && attemptOpen(attempt) ? attempt.id : null);
+  const running = !!current && (attempt?.id !== current || attemptOpen(attempt));
   const start = async (signInId: string, clientId: string) => {
     if (!scope || pending || running) return;
     setPending(true); setError(''); setOutput(''); render.current = plainTerminal(); sequence.current = 0; decoder.current = new TextDecoder();
     try {
-      const begun = await startMachineSignIn(scope, signInId, clientId, SignInMethod.TERMINAL);
+      const begun = await startMachineSignIn(scope, signInId, clientId, method);
       if (!begun) return;
       setAttemptId(begun.id);
+      if (device) return;
       follow.current?.abort();
       const controller = new AbortController();
       follow.current = controller;
@@ -326,18 +372,87 @@ function useAttempt(scope: SessionScope | null, attempt: SignInAttempt | undefin
     queue.current = queue.current.then(() => sendInput(scope, attemptId, next, data)).catch((e) => { if (scope.isCurrent()) setError(reason(e)); });
   };
   const stop = () => {
-    if (!scope || !attemptId || !running) return;
-    void cancelMachineSignIn(scope, attemptId).catch((e) => { if (scope.isCurrent()) setError(reason(e)); });
+    if (!scope || !current || !running) return;
+    void cancelMachineSignIn(scope, current).catch((e) => { if (scope.isCurrent()) setError(reason(e)); });
   };
+  /** Closing the dialog ends a terminal, whose program needs the open page, and leaves a device sign-in waiting. */
+  const leave = () => { if (!device) stop(); };
   // The mock's terminal panel reads this shape. A server's attempt has no local check, so `check` stays empty.
   const panel: TerminalState = { start: async () => {}, stop, write, session: attemptId, output, check: null, error, pending, running };
-  return { start, panel, attemptId, running, pending, error };
+  /** True while the sign-in terminal of this dialog shows. */
+  const shown = !device && !!attemptId;
+  return { start, stop, leave, panel, shown, device, running, pending, error };
+}
+
+/** The button that ends a waiting device sign-in. */
+function CancelAttempt({ attempt }: { attempt: ReturnType<typeof useAttempt> }) {
+  if (!attempt.device || !attempt.running) return null;
+  return <button type="button" class="btn" onClick={attempt.stop}>{t('signins.cancel_sign_in')}</button>;
 }
 
 // ---- Add account -----------------------------------------------------------------------------------
 type Folder = 'existing' | 'separate' | 'advanced';
 function machinesWith(s: State, harness: string): Machine[] {
   return s.machines.filter((m) => hasHarness(m, harness));
+}
+
+function useCredentialDraft(kind: SignInKind | undefined, platform: PlatformFields | undefined) {
+  const [key, setKey] = useState('');
+  const [draft, setDraft] = useState<{ platform: string; values: Record<string, string>; file?: File }>();
+  const current = platform && draft?.platform === platform.platform ? draft : undefined;
+  const values = current?.values ?? {};
+  const variables = (platform?.variables ?? []).flatMap((name) => {
+    const value = values[name];
+    return value ? [{ name, value }] : [];
+  });
+  const credentials = platform?.credentialsFile ? current?.file : undefined;
+  const keyValid = tokenShaped(key);
+  const fileTooLarge = !!credentials && credentials.size > CREDENTIALS_BYTES;
+  const longVariable = variables.find(({ value }) => bytes(value) > VARIABLE_BYTES)?.name;
+  const error = kind === SignInKind.KEY && key && !keyValid ? t('signins.key_shape')
+    : fileTooLarge ? t('signins.credentials_too_large')
+    : longVariable ? t('signins.variable_too_long', { name: longVariable }) : '';
+  return {
+    key, setKey, values, error,
+    setVariable(name: string, value: string) {
+      if (platform) setDraft({ ...current, platform: platform.platform, values: { ...values, [name]: value } });
+    },
+    setFile(file: File | undefined) {
+      if (platform) setDraft({ platform: platform.platform, values, file });
+    },
+    ready: kind === SignInKind.KEY ? keyValid : !!platform && !error,
+    clear() { setKey(''); setDraft(undefined); },
+    async secret(): Promise<SignInSecret> {
+      if (kind === SignInKind.KEY) return { case: 'apiKey', value: key };
+      const credentialsFile = credentials ? new Uint8Array(await credentials.arrayBuffer()) : undefined;
+      return { case: 'platform', value: { platform: platform!.platform, variables, credentialsFile } };
+    },
+  };
+}
+
+function CredentialFields({ harness, kind, platform, draft, pending }: {
+  harness: string; kind: SignInKind | undefined; platform: PlatformFields | undefined; draft: ReturnType<typeof useCredentialDraft>; pending: boolean;
+}) {
+  return <>
+    {kind === SignInKind.KEY && <div class="field">
+      <label for="si-key">{keyWord(harness)}</label>
+      <input id="si-key" class="input mono" type="password" autocomplete="off" spellcheck={false}
+        disabled={pending} value={draft.key} onInput={(e) => draft.setKey(e.currentTarget.value)} />
+    </div>}
+    {platform?.variables.map((name, i) => <div class="field" key={name}>
+      <label for={'si-variable-' + i}>{name}</label>
+      <input id={'si-variable-' + i} class="input mono"
+        {...(platform.secretVariables.includes(name) ? { type: 'password' as const } : { type: 'text' as const })}
+        autocomplete="off" spellcheck={false} disabled={pending} value={draft.values[name] ?? ''}
+        onInput={(e) => draft.setVariable(name, e.currentTarget.value)} />
+    </div>)}
+    {platform?.credentialsFile && <div class="field">
+      <label for="si-credentials">{t('signins.credentials_file')}</label>
+      <input id="si-credentials" class="input" type="file" disabled={pending}
+        onChange={(e) => draft.setFile(e.currentTarget.files?.[0])} />
+    </div>}
+    {draft.error && <p class="error-text" role="alert">{draft.error}</p>}
+  </>;
 }
 
 function AddSignIn({ s, d }: { s: State; d: DialogState }) {
@@ -349,61 +464,105 @@ function AddSignIn({ s, d }: { s: State; d: DialogState }) {
   const [machine, setMachine] = useState<string>(d.machine ?? candidates.find((m) => m.status === 'online')?.id ?? '');
   const [folder, setFolder] = useState<Folder>(() => rows.some((x) => x.harness === harness) ? 'separate' : 'existing');
   const [home, setHome] = useState('');
-  const [token, setToken] = useState('');
+  const [secretText, setSecretText] = useState('');
   const [added, setAdded] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
+  const [pickedKind, setKind] = useState(SignInKind.SUBSCRIPTION);
+  const [pickedPlatform, setPlatform] = useState('');
+  const methods = useSignInMethods(scope, harness);
+  const kinds = (methods?.kinds ?? []).filter((kind) => KIND_WORD[kind] && (kind !== SignInKind.PLATFORM || methods?.platforms.length));
+  const kind = added ? SignInKind.SUBSCRIPTION : kinds.includes(pickedKind) ? pickedKind : kinds[0];
+  const subscription = kind === SignInKind.SUBSCRIPTION;
+  const platforms = kind === SignInKind.PLATFORM ? methods?.platforms ?? [] : [];
+  const platform = platforms.find((p) => p.platform === pickedPlatform) ?? platforms[0];
+  const credentials = useCredentialDraft(kind, platform);
   const signIn = rows.find((x) => x.id === added);
-  const terminal = useAttempt(scope, signIn?.attempt);
-  const m = byId(s.machines, machine);
+  const terminal = useAttempt(scope, signIn?.attempt, harness);
+  const m = byId(candidates, machine);
+  const loginFolder = usesLoginFolder(harness);
   const problem = nameProblem(name, harness, rows, added ?? undefined);
-  const why = !m ? t('signins.no_machine', { name: harnessName(harness) }) : m.status !== 'online' ? t('service.add_subscription.name_is_offline', { name: m.name })
-    : problem === 'empty' ? t('service.add_subscription.give_the_account_a_name') : problem === 'taken' ? t('service.add_subscription.this_harness_already_has_an_account')
-    : problem === 'long' ? t('signins.name_too_long') : folder === 'advanced' && !home.trim().startsWith('/') ? t('service.add_subscription.use_an_absolute_login_folder') : '';
-  const pastes = harness === 'claude' && folder === 'separate';
-  const tokenWhy = pastes && token && !tokenShaped(token.trim()) ? t('signins.token_shape') : '';
-  const close = () => { terminal.panel.stop(); act.closeDialog(); };
+  const nameWhy = problem === 'empty' ? t('service.add_subscription.give_the_account_a_name') : problem === 'taken' ? t('service.add_subscription.this_harness_already_has_an_account')
+    : problem === 'long' ? t('signins.name_too_long') : '';
+  const machineWhy = !m ? t('signins.no_machine', { name: harnessName(harness) })
+    : m.status !== 'online' ? t('service.add_subscription.name_is_offline', { name: m.name })
+    : loginFolder && folder === 'advanced' && !home.trim().startsWith('/') ? t('service.add_subscription.use_an_absolute_login_folder') : '';
+  const pastes = subscription && (harness === 'gemini' || (harness === 'claude' && folder === 'separate'));
+  const secret = pastes ? subscriptionSecret(harness, secretText) : undefined;
+  const why = nameWhy || (subscription && !(harness === 'gemini' && secret) ? machineWhy : '');
+  // A separate Codex sign-in has no secret to paste. Its session comes from the device sign-in on the chosen machine.
+  const device = harness === 'codex' && folder === 'separate';
+  const close = () => { terminal.leave(); act.closeDialog(); };
   const current = () => !!scope?.isCurrent();
   // The record comes first, so that an attempt has a sign-in to store into. A second click reuses it.
-  const ensure = async (withToken: boolean): Promise<string | undefined> => {
+  const ensure = async (material?: SignInSecret): Promise<string | undefined> => {
     if (added) return added;
-    const made = await addSignIn(scope!, harness, name.trim(), withToken ? token.trim() : undefined);
+    const made = await addSignIn(scope!, harness, name.trim(), material);
     if (made) setAdded(made.id);
     return made?.id;
   };
+  const attempt = signIn?.attempt;
+  const attemptBusy = attemptOpen(attempt) || terminal.pending || terminal.running;
+  const blocked = !kind || !!why || pending || (subscription
+    ? attemptBusy || (pastes && !secret)
+    : !credentials.ready);
   const submit = async () => {
-    if (!scope || why || pending || (pastes && !tokenShaped(token.trim()))) return;
+    if (!scope || blocked) return;
     setPending(true); setError('');
     try {
-      if (pastes) {
-        if (added) await replaceToken(scope, added, token.trim());
-        else await ensure(true);
+      if (!subscription) {
+        await addSignIn(scope, harness, name.trim(), await credentials.secret());
         if (current()) act.closeDialog();
         return;
       }
-      const id = await ensure(false);
-      if (id && current()) await startMachineSignIn(scope, id, machine, SignInMethod.EXISTING_FOLDER, folder === 'advanced' ? home.trim() : undefined);
+      if (secret) {
+        if (added) await replaceSignInSecret(scope, added, secret);
+        else await ensure(secret);
+        if (current()) act.closeDialog();
+        return;
+      }
+      const id = await ensure();
+      if (id && current() && (device || !loginFolder)) await terminal.start(id, machine);
+      else if (id && current()) await startMachineSignIn(scope, id, machine, SignInMethod.EXISTING_FOLDER, folder === 'advanced' ? home.trim() : undefined);
     } catch (e) { if (current()) setError(reason(e)); } finally { if (current()) setPending(false); }
   };
   const here = async () => {
-    if (!scope || why || pending) return;
+    if (!scope || !subscription || nameWhy || machineWhy || pending || attemptBusy) return;
     setPending(true); setError('');
     try {
-      const id = await ensure(false);
+      const id = await ensure();
       if (id && current()) await terminal.start(id, machine);
     } catch (e) { if (current()) setError(reason(e)); } finally { if (current()) setPending(false); }
   };
-  const attempt = signIn?.attempt;
-  return <Dialog title={t('service.add_subscription.add_account_name', { name: harnessName(harness) })} size={terminal.attemptId ? 'signin-wide' : ''}
+  return <Dialog title={t('service.add_subscription.add_account_name', { name: harnessName(harness) })} size={terminal.shown ? 'signin-wide' : ''}
     onClose={pending ? () => {} : close} onSubmit={submit} foot={<>
       <button type="button" class="btn" disabled={pending} onClick={close}>{added ? t('service.add_subscription.done') : t('service.add_subscription.cancel')}</button>
-      <button type="submit" class="btn primary" disabled={!!why || pending || (pastes && !tokenShaped(token.trim())) || (!pastes && attemptOpen(attempt))}>{t('service.add_subscription.add_account')}</button>
+      <button type="submit" class="btn primary" disabled={blocked}>{t('service.add_subscription.add_account')}</button>
     </>}>
+    {kinds.length > 0 && <div class="field">
+      <label for="si-kind">{t('signins.kind')}</label>
+      <select id="si-kind" class="select" value={kind} disabled={!!added || pending} onChange={(e) => {
+        setKind(Number(e.currentTarget.value)); setPlatform(''); setSecretText(''); credentials.clear(); setError('');
+      }}>
+        {kinds.map((option) => <option key={option} value={option}>{KIND_WORD[option]}</option>)}
+      </select>
+    </div>}
+    {!kind && <p role="status" class="muted">{t(methods === undefined ? 'signins.methods_loading' : 'signins.methods_unavailable')}</p>}
     <div class="field">
       <label for="si-name">{t('service.add_subscription.name')}</label>
-      <input id="si-name" class="input" value={name} onInput={(e) => setName(e.currentTarget.value)} autofocus />
+      <input id="si-name" class="input" value={name} disabled={pending || !!added} onInput={(e) => setName(e.currentTarget.value)} autofocus />
       {name && why && <span class="error">{why}</span>}
     </div>
+    {platform && <div class="field">
+      <label for="si-platform">{t('signins.kind.platform')}</label>
+      <select id="si-platform" class="select" value={platform.platform} disabled={pending} onChange={(e) => {
+        setPlatform(e.currentTarget.value); credentials.clear(); setError('');
+      }}>
+        {platforms.map((option) => <option key={option.platform} value={option.platform}>{platformWord(harness, option.platform)}</option>)}
+      </select>
+    </div>}
+    {!subscription && <CredentialFields key={platform?.platform ?? kind} harness={harness} kind={kind} platform={platform} draft={credentials} pending={pending} />}
+    {subscription && <>
     <div class="field">
       <label for="si-machine">{t('service.add_subscription.machine')}</label>
       <select id="si-machine" class="select" value={machine} onChange={(e) => setMachine(e.currentTarget.value)}>
@@ -411,7 +570,7 @@ function AddSignIn({ s, d }: { s: State; d: DialogState }) {
         {candidates.map((x) => <option key={x.id} value={x.id} disabled={x.status !== 'online'}>{x.name}{x.status !== 'online' ? t('service.add_subscription.offline') : ''}</option>)}
       </select>
     </div>
-    <fieldset class="signin-folders" disabled={pending || terminal.running}>
+    {loginFolder && <fieldset class="signin-folders" disabled={pending || terminal.running}>
       <legend>{t('service.add_subscription.login_folder')}</legend>
       <label><input type="radio" name="si-folder" value="existing" checked={folder === 'existing'} onChange={() => setFolder('existing')} />{t('service.add_subscription.use_my_existing_sign_in')}</label>
       <label><input type="radio" name="si-folder" value="separate" checked={folder === 'separate'} onChange={() => setFolder('separate')} />{t('service.add_subscription.a_separate_sign_in')}</label>
@@ -420,26 +579,35 @@ function AddSignIn({ s, d }: { s: State; d: DialogState }) {
         <label><input type="radio" name="si-folder" checked={folder === 'advanced'} onChange={() => setFolder('advanced')} />{t('service.add_subscription.use_an_absolute_folder')}</label>
         <input id="si-home" aria-label={t('service.add_subscription.absolute_login_folder')} class="input mono" value={home} onInput={(e) => { setFolder('advanced'); setHome(e.currentTarget.value); }} />
       </details>
-    </fieldset>
+    </fieldset>}
     <p>{t('service.add_subscription.sign_in_here_or_run_the')}</p>
     <CodeBox text={COMMAND[harness] ?? ''} label={t('service.add_subscription.sign_in_command')} />
-    {pastes && <TokenField value={token} onInput={setToken} why={tokenWhy} />}
-    <button type="button" class="btn primary" disabled={!!why || pending || terminal.pending || terminal.running} onClick={() => void here()}>
+    {pastes && <SubscriptionSecretField harness={harness} value={secretText} onInput={setSecretText} invalid={!!secretText && !secret} pending={pending || attemptBusy} />}
+    <button type="button" class="btn primary" disabled={!!nameWhy || !!machineWhy || pending || attemptBusy} onClick={() => void here()}>
       {t('service.add_subscription.sign_in_here')}
     </button>
-    {terminal.attemptId && <TerminalPanel terminal={terminal.panel} />}
+    {terminal.shown && <TerminalPanel terminal={terminal.panel} />}
     {attempt && <AttemptLine attempt={attempt} />}
-    {!terminal.attemptId && terminal.error && <p role="alert">{t('service.add_subscription.error_you_can_use_the_command', { error: terminal.error })}</p>}
+    <CancelAttempt attempt={terminal} />
+    {!terminal.shown && terminal.error && <p role="alert">{t('service.add_subscription.error_you_can_use_the_command', { error: terminal.error })}</p>}
+    </>}
     {error && <p role="alert" class="error-text">{error}</p>}
   </Dialog>;
 }
 registerDialog('sign-in-add', AddSignIn);
 
-function TokenField({ value, onInput, why }: { value: string; onInput: (v: string) => void; why: string }) {
+function SubscriptionSecretField({ harness, value, onInput, invalid, pending }: {
+  harness: string; value: string; onInput: (v: string) => void; invalid: boolean; pending: boolean;
+}) {
+  const document = harness === 'gemini';
   return <div class="field">
-    <label for="si-token">{t('signins.token')}</label>
-    <input id="si-token" class="input mono" type="password" autocomplete="off" spellcheck={false} value={value} onInput={(e) => onInput(e.currentTarget.value)} />
-    {why && <span class="error">{why}</span>}
+    <label for="si-token">{t(document ? 'signins.document' : 'signins.token')}</label>
+    {document
+      ? <textarea id="si-token" class="textarea mono" rows={3} style="-webkit-text-security:disc" autocomplete="off" spellcheck={false}
+          value={value} disabled={pending} onInput={(e) => onInput(e.currentTarget.value)} />
+      : <input id="si-token" class="input mono" type="password" autocomplete="off" spellcheck={false}
+          value={value} disabled={pending} onInput={(e) => onInput(e.currentTarget.value)} />}
+    {invalid && <span class="error">{t(document ? 'signins.document_shape' : 'signins.token_shape')}</span>}
   </div>;
 }
 
@@ -449,37 +617,82 @@ function AttemptLine({ attempt }: { attempt: SignInAttempt }) {
   const tone = attempt.state === SignInAttemptState.SIGNED_IN ? 'success-text' : attempt.state === SignInAttemptState.FAILED || attempt.state === SignInAttemptState.EXPIRED ? 'error-text' : 'muted';
   return <div class="col" style="gap:4px">
     <p role="status" class={tone}>{word}</p>
-    {attempt.verificationUrl?.startsWith('https://') && <p><a class="link" href={attempt.verificationUrl} target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">{attempt.verificationUrl}</a></p>}
-    {attempt.userCode && <p>{t('signins.code')} <b class="mono">{attempt.userCode}</b></p>}
+    {attemptOpen(attempt) && attempt.verificationUrl?.startsWith('https://') && <p><a class="link" href={attempt.verificationUrl} target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">{attempt.verificationUrl}</a></p>}
+    {attemptOpen(attempt) && attempt.userCode && <p>{t('signins.code')} <b class="mono">{attempt.userCode}</b></p>}
   </div>;
 }
 
-// ---- Sign in on a machine, and Replace token --------------------------------------------------------
+// ---- Sign in on a machine, or Replace --------------------------------------------------------------
 function MachineSignIn({ s, d }: { s: State; d: DialogState }) {
   const [scope] = useState(captureSession);
   const { rows } = useSignIns(scope);
   const x = rows.find((y) => y.id === d.signIn);
-  const candidates = x ? machinesWith(s, x.harness) : [];
-  const [machine, setMachine] = useState<string>(d.machine ?? candidates.find((m) => m.status === 'online')?.id ?? '');
-  const [token, setToken] = useState('');
+  if (!scope || !x) return <Dialog title={t('service.harness_sign_in.sign_in_name', { name: '' })} onClose={act.closeDialog}><p class="muted">{t('signins.gone')}</p></Dialog>;
+  return signInKind(x) === SignInKind.SUBSCRIPTION ? <SubscriptionSignIn key={x.id} s={s} d={d} scope={scope} x={x} />
+    : <ReplaceCredentials key={x.id} scope={scope} x={x} />;
+}
+registerDialog('sign-in-machine', MachineSignIn);
+
+function ReplaceCredentials({ scope, x }: { scope: SessionScope; x: SignIn }) {
+  const kind = signInKind(x);
+  const cloud = kind === SignInKind.PLATFORM;
+  const methods = useSignInMethods(cloud ? scope : null, x.harness);
+  const platform = methods?.platforms.find((p) => p.platform === x.platform);
+  const draft = useCredentialDraft(kind, platform);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
-  const terminal = useAttempt(scope, x?.attempt);
-  const m = byId(s.machines, machine);
-  const close = () => { terminal.panel.stop(); act.closeDialog(); };
-  if (!scope || !x) return <Dialog title={t('service.harness_sign_in.sign_in_name', { name: '' })} onClose={act.closeDialog}><p class="muted">{t('signins.gone')}</p></Dialog>;
+  const label = replaceWord(x.harness, kind);
+  const submit = async () => {
+    if (!draft.ready || pending) return;
+    setPending(true); setError('');
+    try {
+      await replaceSignInSecret(scope, x.id, await draft.secret());
+      if (scope.isCurrent()) act.closeDialog();
+    } catch (e) {
+      if (scope.isCurrent()) setError(reason(e));
+    } finally {
+      if (scope.isCurrent()) setPending(false);
+    }
+  };
+  return <Dialog title={t('signins.replace_title', { action: label, name: x.name })} onClose={() => { if (!pending) act.closeDialog(); }} onSubmit={submit} foot={<>
+    <button type="button" class="btn" disabled={pending} onClick={act.closeDialog}>{t('service.add_subscription.cancel')}</button>
+    <button type="submit" class="btn primary" disabled={!draft.ready || pending}>{label}</button>
+  </>}>
+    {cloud && x.platform && <p>{platformWord(x.harness, x.platform)}</p>}
+    {cloud && !platform && <p role="status" class="muted">{t(methods === undefined ? 'signins.methods_loading' : 'signins.methods_unavailable')}</p>}
+    <CredentialFields harness={x.harness} kind={kind} platform={platform} draft={draft} pending={pending} />
+    {error && <p role="alert" class="error-text">{error}</p>}
+  </Dialog>;
+}
+
+function SubscriptionSignIn({ s, d, scope, x }: { s: State; d: DialogState; scope: SessionScope; x: SignIn }) {
+  const candidates = machinesWith(s, x.harness);
+  const [machine, setMachine] = useState<string>(d.machine ?? candidates.find((m) => m.status === 'online')?.id ?? '');
+  const [secretText, setSecretText] = useState('');
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState('');
+  // A device sign-in belongs to one machine, so the dialog of another machine does not take it up.
+  const own = x.harness === 'codex' && x.attempt?.clientId !== machine ? undefined : x.attempt;
+  const terminal = useAttempt(scope, own, x.harness);
+  const m = byId(candidates, machine);
+  const close = () => { terminal.leave(); act.closeDialog(); };
   const offline = !m || m.status !== 'online';
   const run = async (work: () => Promise<unknown>, closes = false) => {
     if (pending) return;
     setPending(true); setError('');
     try { await work(); if (closes && scope.isCurrent()) act.closeDialog(); } catch (e) { if (scope.isCurrent()) setError(reason(e)); } finally { if (scope.isCurrent()) setPending(false); }
   };
-  const pastes = x.harness === 'claude';
-  return <Dialog title={t('service.harness_sign_in.sign_in_name', { name: x.name })} size={terminal.attemptId ? 'signin-wide' : ''} onClose={pending ? () => {} : close}
-    onSubmit={() => { if (pastes && tokenShaped(token.trim())) void run(() => replaceToken(scope, x.id, token.trim()), true); }} foot={<>
+  const pastes = hasPastedSubscription(x.harness);
+  const secret = subscriptionSecret(x.harness, secretText);
+  const replacingDocument = d.token && x.harness === 'gemini';
+  const action = replaceWord(x.harness, SignInKind.SUBSCRIPTION);
+  const title = replacingDocument ? t('signins.replace_title', { action, name: x.name }) : t('service.harness_sign_in.sign_in_name', { name: x.name });
+  const attemptBusy = terminal.pending || terminal.running;
+  return <Dialog title={title} size={terminal.shown ? 'signin-wide' : ''} onClose={pending ? () => {} : close}
+    onSubmit={() => { if (secret && !attemptBusy) void run(() => replaceSignInSecret(scope, x.id, secret), true); }} foot={<>
       <button type="button" class="btn" disabled={pending} onClick={close}>{t('service.harness_sign_in.done')}</button>
-      <button type="button" class="btn" disabled={pending || terminal.running} onClick={() => void run(() => checkSignIn(scope, x.id))}>{t('service.harness_sign_in.check_again')}</button>
-      {pastes && <button type="submit" class="btn primary" disabled={pending || !tokenShaped(token.trim())}>{t('signins.replace_token')}</button>}
+      {!replacingDocument && <button type="button" class="btn" disabled={pending || terminal.running} onClick={() => void run(() => checkSignIn(scope, x.id))}>{t('service.harness_sign_in.check_again')}</button>}
+      {pastes && <button type="submit" class="btn primary" disabled={pending || attemptBusy || !secret}>{action}</button>}
     </>}>
     {!d.token && <div class="field">
       <label for="si-machine">{t('service.add_subscription.machine')}</label>
@@ -488,23 +701,26 @@ function MachineSignIn({ s, d }: { s: State; d: DialogState }) {
         {candidates.map((y) => <option key={y.id} value={y.id} disabled={y.status !== 'online'}>{y.name}{y.status !== 'online' ? t('service.add_subscription.offline') : ''}</option>)}
       </select>
     </div>}
-    <p>{t('service.harness_sign_in.sign_in_here_or_run_this')}</p>
-    <CodeBox text={COMMAND[x.harness] ?? ''} label={t('service.harness_sign_in.sign_in_command')} />
-    {pastes && <TokenField value={token} onInput={setToken} why={token && !tokenShaped(token.trim()) ? t('signins.token_shape') : ''} />}
+    {!replacingDocument && <>
+      <p>{t('service.harness_sign_in.sign_in_here_or_run_this')}</p>
+      <CodeBox text={COMMAND[x.harness] ?? ''} label={t('service.harness_sign_in.sign_in_command')} />
+    </>}
+    {pastes && <SubscriptionSecretField harness={x.harness} value={secretText} onInput={setSecretText} invalid={!!secretText && !secret} pending={pending || attemptBusy} />}
     {!d.token && <div class="row" style="gap:8px;flex-wrap:wrap">
       <button type="button" class="btn primary" disabled={offline || pending || terminal.pending || terminal.running} onClick={() => void terminal.start(x.id, machine)}>
         {t('service.harness_sign_in.sign_in_here')}
       </button>
-      <button type="button" class="btn" disabled={offline || pending || terminal.running} onClick={() => void run(() => startMachineSignIn(scope, x.id, machine, SignInMethod.EXISTING_FOLDER))}>
+      {usesLoginFolder(x.harness) && <button type="button" class="btn" disabled={offline || pending || terminal.running} onClick={() => void run(() => startMachineSignIn(scope, x.id, machine, SignInMethod.EXISTING_FOLDER))}>
         {t('service.add_subscription.use_my_existing_sign_in')}
-      </button>
+      </button>}
     </div>}
-    {terminal.attemptId && <TerminalPanel terminal={terminal.panel} />}
+    {terminal.shown && <TerminalPanel terminal={terminal.panel} />}
     {x.attempt && x.attempt.clientId === machine && <AttemptLine attempt={x.attempt} />}
-    {(error || terminal.error) && !terminal.attemptId && <p role="alert">{t('service.harness_sign_in.error_use_the_command_in_your', { error: error || terminal.error })}</p>}
+    <CancelAttempt attempt={terminal} />
+    {replacingDocument && error && <p role="alert" class="error-text">{error}</p>}
+    {!replacingDocument && (error || terminal.error) && !terminal.shown && <p role="alert">{t('service.harness_sign_in.error_use_the_command_in_your', { error: error || terminal.error })}</p>}
   </Dialog>;
 }
-registerDialog('sign-in-machine', MachineSignIn);
 
 // ---- Remove ------------------------------------------------------------------------------------------
 function RemoveSignIn({ s, d }: { s: State; d: DialogState }) {

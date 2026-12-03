@@ -98,6 +98,8 @@ export interface LeadActions {
   canSend: boolean;
   /** The Send control can also replay the request represented by the current draft. */
   canSubmitDraft?: boolean;
+  /** The Send now control can also replay an unresolved override of the current draft. */
+  canSubmitSendNow: boolean;
   cancelTurn: bigint | undefined;
   canCancel: boolean;
   showStop: boolean;
@@ -117,7 +119,7 @@ export interface LeadActions {
    * Sends the draft. With `attachmentIds`, the message names the uploaded files, and its text may be blank; with
    * `references`, it also names tasks and statements. True when the server accepted the message.
    */
-  send(attachmentIds?: readonly string[], references?: readonly MessageReference[]): Promise<boolean>;
+  send(attachmentIds?: readonly string[], references?: readonly MessageReference[], sendNow?: boolean): Promise<boolean>;
   cancel(turn: bigint): void;
   stop(): void;
   /** Resumes a stopped or failed lead with the draft as its message, or with no message when the draft is blank. */
@@ -155,6 +157,7 @@ type LeadRequest =
     readonly body: {
       readonly agentId: string; readonly text: string;
       readonly attachmentIds?: readonly string[]; readonly references?: readonly MessageReference[];
+      readonly sendNow?: boolean;
     };
   }
   | { readonly kind: 'cancel'; readonly body: { readonly agentId: string; readonly turn: bigint } }
@@ -449,12 +452,13 @@ export function bindRealLeadActions(
     return dispatch(intent);
   }
 
-  function send(attachmentIds: readonly string[] = [], references: readonly MessageReference[] = []): Promise<boolean> {
+  function send(attachmentIds: readonly string[] = [], references: readonly MessageReference[] = [], sendNow = false): Promise<boolean> {
     if (!visible()) return Promise.resolve(false);
     const body = {
       agentId, text: state.draft,
       ...(attachmentIds.length ? { attachmentIds: [...attachmentIds] } : {}),
       ...(references.length ? { references: [...references] } : {}),
+      ...(sendNow ? { sendNow: true } : {}),
     };
     // A send whose outcome is open is sent again under its key while the draft and its files are the same.
     const retry = sendReplay();
@@ -519,6 +523,7 @@ export function bindRealLeadActions(
     const shown = visible();
     const record = shown ? retainedAgent(scope, agentId)?.agent : undefined;
     const refused = record?.state === AgentState.FAILED && record.failure?.reason === AgentFailureReason.SIGNED_OUT;
+    const retry = shown ? sendReplay() : undefined;
     return {
       ...ready,
       signInId: record?.signInId,
@@ -527,7 +532,8 @@ export function bindRealLeadActions(
       choicesBusy: agentChoicesPending(scope, agentId),
       compact, setChoices,
       draft: visible() ? state.draft : '',
-      canSubmitDraft: ready.canSend || (visible() && !!sendReplay()),
+      canSubmitDraft: ready.canSend || (retry?.kind === 'send' && !retry.body.sendNow),
+      canSubmitSendNow: ready.canSend || (retry?.kind === 'send' && !!retry.body.sendNow),
       setDraft(text) {
         if (!visible()) return;
         state.draft = text;

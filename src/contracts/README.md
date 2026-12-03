@@ -98,6 +98,7 @@ and the frame `EndNow` keep their numbers in every version.
 - On 2026-12-02, issues 1884 and 1885 amended revision 4 in place again with the same base. The comments of `FolderFacts.remote` and `FolderFacts.main_branch` changed and no field changed. The client sends the Secure Shell shorthand `user@host:owner/repo.git` as `ssh://host/owner/repo.git`, and it asks the remote for its default branch when a checkout has no `refs/remotes/origin/HEAD`.
 - On 2026-12-02, stage 2 amended revision 4 in place again with the same base. It added `actions.proto`, `labels.proto`, `previews.proto`, `serve.proto`, `signins.proto` and `tests.proto`, ten calls of `LinkService`, and new arms, fields and values in the other files. The keeper protocol stays at version 1, because it only gained fields and arms.
 - On 2026-12-02, sprint I of stage 2, part 9, amended revision 4 in place again with the same base. `tools.proto` gained the tool `ask_owner`, its messages, the enum `LeadGrantKind` and two refusal kinds.
+- On 2026-12-02, sprint H of stage 2, part 9, amended revision 4 in place again with the same base. `tools.proto` gained the tool `reply_on_mockup`, its messages, the refusal kind `UNKNOWN_MOCK_COMMENT`, `RecordMocksRequest.design_file` and `MockComponentRecord.screen_ids`. `serve.proto` gained `WriteFile.design_file`.
 - Every message, field and call has a comment that says what it is for.
 
 ## What a server must do beyond the messages

@@ -236,7 +236,9 @@ func TestTextIsScreenedAndPicturesAreNot(t *testing.T) {
 	main := filepath.Join(base, "workspace", "repo")
 	for _, args := range [][]string{{"init", "-q", "-b", "main", main}, {"-C", main, "-c", "user.name=O", "-c", "user.email=o@example.com", "commit", "-q", "--allow-empty", "-m", "first"},
 		{"-C", main, "worktree", "add", "-q", "-b", "lead", worktree}} {
-		if out, err := exec.Command("git", args...).CombinedOutput(); err != nil {
+		git := exec.Command("git", args...)
+		git.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_CONFIG_NOSYSTEM=1")
+		if out, err := git.CombinedOutput(); err != nil {
 			t.Fatalf("git %v: %v\n%s", args, err, out)
 		}
 	}

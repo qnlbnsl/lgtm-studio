@@ -1,0 +1,18 @@
+name: Full run
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+jobs:
+  suite:
+    name: Suite
+    runs-on: self-hosted
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run the suite
+        run: |
+          if [ -e broken ]; then
+            cp tests/failing.xml "$LGTM_TEST_REPORTS/failing.xml"
+            exit 1
+          fi
+          cp tests/passing.xml "$LGTM_TEST_REPORTS/passing.xml"

@@ -2217,6 +2217,13 @@ export enum ThreadNoteKind {
    * @generated from enum value: THREAD_NOTE_KIND_SETUP_RENEWED = 29;
    */
   SETUP_RENEWED = 29,
+
+  /**
+   * The agent stopped because its sign-in was removed. Stage 2, part 6.
+   *
+   * @generated from enum value: THREAD_NOTE_KIND_SIGN_IN_REMOVED = 30;
+   */
+  SIGN_IN_REMOVED = 30,
 }
 
 /**

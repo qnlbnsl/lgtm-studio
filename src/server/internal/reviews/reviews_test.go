@@ -42,7 +42,7 @@ func newFixture(t *testing.T) *fixture {
 	f.write("The stand-in tables could not be made", func(ctx context.Context, tx *store.Tx) error {
 		_, err := tx.Exec(ctx, `
 CREATE TABLE projects (id text PRIMARY KEY, repository_id text NOT NULL, machine_id text NOT NULL, lead_agent_id text NOT NULL,
-    goal text NOT NULL DEFAULT 'The goal of the project.');
+    goal text NOT NULL DEFAULT 'The goal of the project.', deleted boolean NOT NULL DEFAULT false);
 CREATE TABLE agents (id text PRIMARY KEY, project_id text NOT NULL, machine_id text NOT NULL, name text NOT NULL,
     role text NOT NULL, started_by_agent_id text, harness text NOT NULL, model_id text, effort_id text, state text NOT NULL);
 INSERT INTO projects VALUES ('p1', 'r1', 'm1', 'lead-1');

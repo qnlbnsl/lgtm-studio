@@ -237,7 +237,8 @@ func serveThreadWatch(t *testing.T, f *leadRecordsFixture, trace pgx.QueryTracer
 		config.ConnConfig.Tracer = trace
 		db = openRecordsStore(t, config)
 	}
-	requireRecordsWrite(t, db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), Migrations()), "The watch session schema could not be migrated.")
+	requireRecordsWrite(t, db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), projects.Migrations(), Migrations()),
+		"The watch session schema could not be migrated.")
 	sessions := auth.NewSessions(db, auth.Password{})
 	credential, err := sessions.Issue(t.Context())
 	if err != nil {

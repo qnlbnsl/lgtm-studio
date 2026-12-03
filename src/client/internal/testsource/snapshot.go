@@ -17,6 +17,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -77,6 +78,11 @@ type Source struct {
 	// Size is the archive's size in bytes, and SHA256 its digest.
 	Size   uint64
 	SHA256 []byte
+	// ChangedPathsKnown says that ChangedPaths holds every path that changed between the base of
+	// the folder and the tree, by rule 54. Without a base, or with more than 500 paths or 24 KiB
+	// of paths, the changed paths are unknown.
+	ChangedPathsKnown bool
+	ChangedPaths      []string
 }
 
 // Remove deletes the source's archive.
@@ -87,12 +93,15 @@ func (s *Source) Remove() {
 	}
 }
 
-// Message returns the source in the shape of the link, without changed paths: the client of
-// sprint 1 knows none, so every suite runs in full (rule 54).
+// Message returns the source in the shape of the link, with its changed paths when they are
+// known (rule 54).
 func (s *Source) Message() *linkv1.TestSource {
 	message := &linkv1.TestSource{
 		TreeId: s.TreeID, WithChanges: s.WithChanges, Definition: s.Definition,
-		Markers: append([]string(nil), s.Markers...),
+		Markers: append([]string(nil), s.Markers...), ChangedPathsKnown: s.ChangedPathsKnown,
+	}
+	if s.ChangedPathsKnown {
+		message.ChangedPaths = append([]string(nil), s.ChangedPaths...)
 	}
 	if s.Commit != "" {
 		message.Commit = &s.Commit
@@ -126,6 +135,9 @@ func Snapshot(ctx context.Context, folder, commit string, opts Options) (*Source
 		return nil, err
 	}
 	if source.Markers, err = readMarkers(ctx, git, folder, source.TreeID); err != nil {
+		return nil, err
+	}
+	if source.ChangedPaths, source.ChangedPathsKnown, err = changedSinceBase(ctx, git, folder, source.TreeID); err != nil {
 		return nil, err
 	}
 	if err := pack(ctx, git, folder, opts, source); err != nil {
@@ -185,6 +197,109 @@ func BranchCommit(ctx context.Context, folder, branch string, opts Options) (str
 		return "", ErrBranchMissing
 	}
 	return commit, nil
+}
+
+// The limits of the changed paths of a source, by rule 54.
+const (
+	ChangedPathsMax   = 500
+	ChangedPathsBytes = 24 << 10
+	changedPathMax    = 4096
+	// baseFile names the base of a worktree in the worktree's own Git folder, which neither the
+	// agent's files nor its index show.
+	baseFile = "lgtm-test-base"
+)
+
+// RecordBase records the commit from which a worktree starts, so that a later snapshot of the
+// worktree names the paths that changed since then (rule 54). It writes into the worktree's own
+// Git folder, so the files and the index of the worktree do not change.
+func RecordBase(ctx context.Context, folder, commit string, opts Options) error {
+	git, err := opts.git()
+	if err != nil {
+		return err
+	}
+	if !validObject(commit) {
+		return ErrCommitInvalid
+	}
+	dir, err := gitDir(ctx, git, folder)
+	if err != nil {
+		return err
+	}
+	scratch, err := os.CreateTemp(dir, baseFile+"-*")
+	if err != nil {
+		return ErrUnreadable
+	}
+	defer os.Remove(scratch.Name())
+	_, err = scratch.WriteString(commit + "\n")
+	if err = errors.Join(err, scratch.Close()); err != nil {
+		return ErrUnreadable
+	}
+	if err := os.Rename(scratch.Name(), filepath.Join(dir, baseFile)); err != nil {
+		return ErrUnreadable
+	}
+	return nil
+}
+
+// gitDir returns the Git folder of the work tree at folder: its own folder for a worktree.
+func gitDir(ctx context.Context, git, folder string) (string, error) {
+	out, err := runGit(ctx, git, folder, nil, nil, "rev-parse", "--absolute-git-dir")
+	if err != nil {
+		return "", err
+	}
+	dir := strings.TrimSpace(out)
+	if !filepath.IsAbs(dir) {
+		return "", ErrUnreadable
+	}
+	return dir, nil
+}
+
+// changedSinceBase returns the paths that differ between the recorded base of folder and tree,
+// sorted, and whether they are known. A folder without a base, a base that the folder no longer
+// holds, and a change of more than 500 paths or 24 KiB of paths are unknown, not an error.
+func changedSinceBase(ctx context.Context, git, folder, tree string) ([]string, bool, error) {
+	dir, err := gitDir(ctx, git, folder)
+	if err != nil {
+		return nil, false, nil
+	}
+	data, err := os.ReadFile(filepath.Join(dir, baseFile))
+	base := strings.TrimSpace(string(data))
+	if err != nil || !validObject(base) {
+		return nil, false, nil
+	}
+	if held, err := resolve(ctx, git, folder, nil, base+"^{commit}"); err != nil || held == "" {
+		return nil, false, ctx.Err()
+	}
+	out, err := runGit(ctx, git, folder, nil, nil, "diff-tree", "-r", "-z", "--no-renames", "--name-only", base, tree)
+	if err != nil {
+		return nil, false, ctx.Err()
+	}
+	var paths []string
+	total := 0
+	for path := range strings.SplitSeq(out, "\x00") {
+		if path == "" {
+			continue
+		}
+		total += len(path)
+		if len(paths) == ChangedPathsMax || total > ChangedPathsBytes || !validPath(path) {
+			return nil, false, nil
+		}
+		paths = append(paths, path)
+	}
+	slices.Sort(paths)
+	return paths, true, nil
+}
+
+// validPath says whether a changed path can travel as text: valid UTF-8 of at most 4 KiB without
+// control characters.
+func validPath(path string) bool {
+	if len(path) > changedPathMax || !utf8.ValidString(path) {
+		return false
+	}
+	for _, r := range path {
+		if r < 0x20 || r == 0x7f {
+			return false
+		}
+	}
+	return true
 }
 
 // snapshotWorkTree writes the tree of every file that Git would see into the folder's objects,

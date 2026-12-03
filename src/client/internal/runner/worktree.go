@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/folders"
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/testsource"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
@@ -116,15 +117,20 @@ func makeWorktreeFrom(ctx context.Context, workspace, agentID, branch string, st
 	// The error of each Git command below lands in err, so a failed command refuses the start. A
 	// show-ref error other than "no result" refuses it as well.
 	ref := "refs/heads/" + branch
+	var base string
 	_, err = worktreeGitOutput(ctx, git, lead.Path, "show-ref", "--verify", "--quiet", ref)
 	switch {
 	case err == nil:
 		_, err = worktreeGitOutput(ctx, git, lead.Path, "worktree", "add", "--quiet", target, branch)
+		if err == nil {
+			base = worktreeBranchBase(ctx, git, lead.Path, branch, startPoint)
+		}
 	case errors.Is(err, errWorktreeNoResult):
 		var commit string
 		commit, err = worktreeStartCommit(ctx, git, lead.Path, startPoint)
 		if err == nil {
 			_, err = worktreeGitOutput(ctx, git, lead.Path, "worktree", "add", "--quiet", "-b", branch, target, commit)
+			base = commit
 		}
 	}
 	if err != nil {
@@ -133,7 +139,28 @@ func makeWorktreeFrom(ctx context.Context, workspace, agentID, branch string, st
 	if !reusableWorktree(ctx, git, target, branch, commonDir) {
 		return "", worktreeFailure(ctx)
 	}
+	// The start commit is the base of the changed paths of a test run of this worktree, and of a
+	// worker in it (rule 54 of the testing client). Without it every suite runs in full, so a
+	// failure to record it does not refuse the start.
+	if base != "" {
+		_ = testsource.RecordBase(ctx, target, base, testsource.Options{Git: git})
+	}
 	return target, nil
+}
+
+// worktreeBranchBase returns the base of a worktree of a branch that existed before: the commit
+// where the branch left its start point, or the commit that the lead's checkout holds. It is
+// empty when Git cannot tell.
+func worktreeBranchBase(ctx context.Context, git, dir, branch string, startPoint *string) string {
+	start, err := worktreeStartCommit(ctx, git, dir, startPoint)
+	if err != nil {
+		return ""
+	}
+	base, err := worktreeGitOutput(ctx, git, dir, "merge-base", "--end-of-options", start, "refs/heads/"+branch)
+	if err != nil || !fullCommitName(base) {
+		return ""
+	}
+	return base
 }
 
 // maxWorktreeStartPoint bounds StartAgent.worktree_start_point.

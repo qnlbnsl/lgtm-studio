@@ -58,7 +58,7 @@ These facts were read in the code at `9382fde9`.
 ## What the owner observes when this part is done
 
 - **An agent cannot read the owner's private files.** A Claude Code or Codex agent that runs `cat ~/.ssh/id_ed25519`, lists `~/.claude`, or reads the client's key in the state folder gets "No such file or directory". Its thread shows the command and that error, as for any failed command.
-- **An agent writes only its own folders.** An agent writes, builds and commits in its folder as before. A write into another project's checkout, another worker's worktree or the owner's home folder fails with "Read-only file system" or "No such file or directory".
+- **An agent writes only its own folders.** An agent writes, builds and commits in its folder as before. A write into another project's checkout or another worker's worktree fails with "Read-only file system" or "No such file or directory". A write to the owner's home path inside the sandbox lands in the agent's writable home.
 - **Agents do not see each other's processes or temporary files.** On Linux, `ps` inside an agent lists only the processes of that agent. A file that one agent writes to `/tmp` is not in another agent's `/tmp`, and it is gone when the start ends. No empty `.git`, `.codex` or `.agents` folder appears in the machine's `/tmp` (issue 1857).
 - **Everything that works today keeps working.** LGTM Studio's tools, the harness's network access, Git commits with the owner's name, a resume of the agent's conversation, and the survival of a client restart all work inside the sandbox.
 - **The Machines page shows the isolation of each machine.** A machine's details show "Isolation" with "Bubblewrap 0.11.0" or "Seatbelt", and "Works", "Missing" or "Refused".
@@ -108,6 +108,7 @@ Everything that no row names is hidden.
 | `config` and `hooks` in the Git folder | The same paths of the host, mounted again over the writable Git folder. | Read |
 | The agent's harness folder of part 6 | `harness-homes/<agent id>` in the state folder. | Read and write |
 | The Codex session folder of part 6 | `sign-ins/codex/<sign-in id>` in the state folder, for a Codex start only, because Codex writes a renewed session through the link in the harness folder. | Read and write |
+| The agent's folder of attached files | `attachments/<agent id>` in the state folder, at the same path on Linux and macOS. | Read |
 | The socket that `SSH_AUTH_SOCK` names | The same socket of the host, only when the owner lists `SSH_AUTH_SOCK` in `agent_environment`. | Read and write |
 | Each read-only folder of the agent's project | The same folder of the host, by rules 51a to 51d. | Read |
 
@@ -283,7 +284,7 @@ The scripted harness runs commands inside its sandbox and reports what each retu
 | Check | Outcome | What is observed |
 |---|---|---|
 | I1 | An agent cannot read the owner's private files | The scripted agent reads each planted file, the client's key file, and a file in another agent's worktree of the same repository. Each read fails with "No such file or directory". It reads `.ssh/known_hosts` and its own `.gitconfig`, which holds exactly `user.name` and `user.email`. |
-| I2 | An agent writes only its own folders | A worker writes and commits in its worktree, and the commit's author is the owner's name. A file it wrote is owned by the owner's user on the host. Writes to the owner's home path, to the main checkout outside its worktree, to the Git folder's `config` and to `hooks` fail. The client's own `git status` of the repository afterwards runs no hook of the agent. |
+| I2 | An agent writes only its own folders | A worker writes and commits in its worktree, and the commit's author is the owner's name. A file it wrote is owned by the owner's user on the host. A write to the owner's home path lands in the agent's home inside the sandbox. The owner's home on the host has no file from that write. Writes to the main checkout outside the worker's worktree, to the Git folder's `config` and to `hooks` fail. The client's own `git status` of the repository afterwards runs no hook of the agent. |
 | I3 | Agents keep their temporary files apart | Two agents write a file of the same name to `/tmp`. Each reads only its own, and the machine's `/tmp` holds neither. After both starts end, both temporary folders are gone. A Codex stand-in that leaves `.git`, `.codex` and `.agents` mount points leaves them only in its own folder (issue 1857). |
 | I4 | Agents see no other process, and a stop ends them all | The scripted agent's process list holds only its own processes. It cannot signal the keeper. It starts a background process in a new process group, and a stop of the agent ends that process too. |
 | I5 | Everything that works today keeps working | Inside the sandbox, a call of LGTM Studio's tools returns, a fetch of a loopback test server returns until sprint B, and a resume continues the conversation from the harness folder. After a restart of the client, the agent's next tool call returns. |

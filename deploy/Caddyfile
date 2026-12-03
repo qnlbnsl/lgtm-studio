@@ -15,12 +15,19 @@
 
 # The rules for a request whose host name is a loopback name.
 (app) {
-	# Only the link's long stream may stay silent for ten minutes. Every other request keeps
-	# Caddy's default body limit of one minute. Caddy marks this handler experimental, so the
-	# image is pinned by digest and the stream test guards it.
+	# The machine's link streams may stay silent for ten minutes. Other requests keep Caddy's
+	# default body limit of one minute.
 	timeouts /lgtm.link.v1.LinkService/Open {
 		read_timeout 10m
 	}
+	# The service stream lives beside Open and can be quiet between machine calls.
+	timeouts /lgtm.link.v1.LinkService/Serve {
+		read_timeout 10m
+	}
+	# A page's /lgtm.v1.TerminalService/AttachTerminal stream is quiet while its shell is quiet,
+	# and it needs no time limit here. Its request body ends at once, and Caddy's idle limits of
+	# one minute only stop reads and writes that stall. On 2026-12-02 a quiet stream lasted six
+	# minutes through Caddy 2.11.9 with these limits, over HTTP/1.1 and over h2c.
 
 	@server path /lgtm.v1.* /lgtm.link.v1.*
 	handle @server {

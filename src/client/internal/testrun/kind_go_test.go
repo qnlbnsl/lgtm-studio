@@ -33,7 +33,8 @@ func TestGoSuiteListsAndRunsEachTest(t *testing.T) {
 	if got := r.Begin(cmd, 4); got != outcomeDone {
 		t.Fatalf("Begin answered %v", got)
 	}
-	ended := rec.ended(t, job, 3*time.Minute)
+	part := runListed(t, r, rec, cmd, 4)
+	ended := rec.ended(t, part, 3*time.Minute)
 	if ended.GetFault() != faultNone {
 		t.Fatalf("the part ended %v: %s", ended.GetFault(), ended.GetOutput())
 	}
@@ -49,7 +50,7 @@ func TestGoSuiteListsAndRunsEachTest(t *testing.T) {
 	if !slices.Equal(items, want) {
 		t.Fatalf("listed\n%s\nwant\n%s", strings.Join(items, "\n"), strings.Join(want, "\n"))
 	}
-	results := rec.results(job)
+	results := rec.results(part)
 	for item, outcome := range map[string]outcome{
 		"example.com/suite/a ExampleWord": outcomePassed,
 		"example.com/suite/a TestPass":    outcomePassed,

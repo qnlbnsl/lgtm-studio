@@ -1,0 +1,608 @@
+// Package previews keeps the previews of projects and repositories and answers PreviewService,
+// stage 2, part 9, sprint G. A preview is a command that a machine runs in a checkout. The server
+// starts and stops it with commands, follows its state from the machine's reports, and passes the
+// requests of a preview's frame to the machine as HttpExchange calls on its service stream.
+package previews
+
+import (
+	"context"
+	"encoding/binary"
+	"errors"
+	"net/http"
+	"time"
+
+	"connectrpc.com/connect"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	lgtmv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/api"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/auth"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/display"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machinecalls"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/publicerr"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/transport"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/watch"
+)
+
+// commandLife is the lifetime of RunPreview and StopPreviewCommand.
+const commandLife = 2 * time.Minute
+
+// Commands stores a command for a machine in the caller's write, which holds the machine's lock.
+// Link's state implements it.
+type Commands interface {
+	EnqueueCommand(ctx context.Context, tx *store.Tx, machineID string, action *linkv1.Command, ttl time.Duration) (string, error)
+}
+
+// Machines sends machine calls. The hub of service streams implements it.
+type Machines interface {
+	Call(ctx context.Context, machineID string, req machinecalls.Request) (machinecalls.Result, error)
+}
+
+// Held locks a machine in the caller's write when it exists, and reports whether it is approved
+// and connected.
+type Held func(ctx context.Context, tx *store.Tx, machineID string) (bool, error)
+
+// Parts registers the routes of a part with Link.
+type Parts interface {
+	RegisterPart(link.PartHooks) error
+}
+
+// Options are what the part needs of the server around it.
+type Options struct {
+	Store    *store.Store
+	Sessions *auth.Sessions
+	Follower *store.Follower
+	// Shutdown ends every watch when it ends.
+	Shutdown context.Context
+	Commands Commands
+	Held     Held
+	Display  *display.Listener
+}
+
+// Service answers PreviewService.
+type Service struct {
+	lgtmv1connect.UnimplementedPreviewServiceHandler
+	options Options
+	// machines is set after the hub of service streams exists.
+	machines Machines
+}
+
+// New creates the Previews part.
+func New(options Options) *Service { return &Service{options: options} }
+
+// SetMachines installs the hub that passes a frame's requests to its machine.
+func (s *Service) SetMachines(machines Machines) { s.machines = machines }
+
+// Register installs the settlement of RunPreview, the report of a preview's state and the removal
+// of a machine.
+func (s *Service) Register(parts Parts) error {
+	return parts.RegisterPart(link.PartHooks{
+		CommandSettled: map[link.CommandKind]func(context.Context, *store.Tx, link.Settlement) error{
+			link.CommandRunPreview: s.settleRun,
+		},
+		ReportApplied: map[link.ReportKind]func(context.Context, *store.Tx, string, *linkv1.Event) error{
+			link.ReportPreviewObserved: s.applyObserved,
+		},
+		MachineRemoved: s.machineRemoved,
+	})
+}
+
+// The codes of the part's refusals.
+func publicError(err error) error {
+	var ce *connect.Error
+	switch {
+	case err == nil:
+		return nil
+	case errors.As(err, &ce):
+		return ce
+	case errors.Is(err, errInvalid), errors.Is(err, errName), errors.Is(err, errCommand), errors.Is(err, errPort):
+		return connect.NewError(connect.CodeInvalidArgument, err)
+	case errors.Is(err, errNameTaken):
+		return connect.NewError(connect.CodeAlreadyExists, err)
+	case errors.Is(err, errNoPreview), errors.Is(err, errNoPlace):
+		return connect.NewError(connect.CodeNotFound, err)
+	case errors.Is(err, errNotConnected):
+		return connect.NewError(connect.CodeUnavailable, err)
+	case errors.Is(err, errNoCheckout), errors.Is(err, errNotRunning):
+		return connect.NewError(connect.CodeFailedPrecondition, err)
+	case errors.Is(err, store.ErrInvalidRequestKey):
+		return connect.NewError(connect.CodeInvalidArgument, err)
+	}
+	return publicerr.OrUnreachable(err)
+}
+
+// write runs a changing call once. With a request key, the store keeps the call's receipt and a
+// repeated key answers the stored reply. Without one, the call runs as it is.
+func (s *Service) write(ctx context.Context, header http.Header, procedure string, request proto.Message,
+	apply func(context.Context, *store.Tx) ([]byte, error)) ([]byte, error) {
+	keys := header.Values(store.RequestKeyHeader)
+	if len(keys) == 0 {
+		var reply []byte
+		err := s.options.Store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+			var err error
+			reply, err = apply(ctx, tx)
+			return err
+		})
+		return reply, err
+	}
+	if len(keys) != 1 || keys[0] == "" {
+		return nil, store.ErrInvalidRequestKey
+	}
+	encoded, err := proto.MarshalOptions{Deterministic: true}.Marshal(request)
+	if err != nil {
+		return nil, errInvalid
+	}
+	fingerprint := binary.BigEndian.AppendUint64(nil, uint64(len(procedure)))
+	fingerprint = append(fingerprint, procedure...)
+	fingerprint = append(fingerprint, encoded...)
+	const version = 1
+	return s.options.Store.WriteOnce(ctx, store.Request{
+		Key: keys[0], Caller: "owner", Procedure: procedure, ReceiptSafe: true,
+		FingerprintVersion: version, Fingerprints: map[int16][]byte{version: fingerprint},
+	}, apply)
+}
+
+// requireConnected locks the machine and refuses one that is not approved and connected.
+func (s *Service) requireConnected(ctx context.Context, tx *store.Tx, machineID string) error {
+	held, err := s.options.Held(ctx, tx, machineID)
+	if err != nil {
+		return err
+	}
+	if !held {
+		return errNotConnected
+	}
+	return nil
+}
+
+// stopOnMachine locks the machine and stores StopPreviewCommand for it. A machine that was removed
+// runs nothing, so no command is stored.
+func (s *Service) stopOnMachine(ctx context.Context, tx *store.Tx, r record) error {
+	if _, err := s.options.Held(ctx, tx, r.machineID); err != nil {
+		return err
+	}
+	_, err := s.options.Commands.EnqueueCommand(ctx, tx, r.machineID, &linkv1.Command{
+		Action: &linkv1.Command_StopPreview{StopPreview: &linkv1.StopPreviewCommand{PreviewId: r.id}},
+	}, commandLife)
+	if errors.Is(err, link.ErrUnknownMachine) {
+		return nil
+	}
+	return err
+}
+
+// endFrames ends every open frame of a preview.
+func (s *Service) endFrames(id string) {
+	if s.options.Display != nil {
+		s.options.Display.EndOwner(id)
+	}
+}
+
+// SavePreview adds a preview, or changes one. A change of the command, the port or the machine
+// stops a preview that runs.
+func (s *Service) SavePreview(ctx context.Context, req *connect.Request[lgtmv1.SavePreviewRequest]) (*connect.Response[lgtmv1.SavePreviewResponse], error) {
+	msg := req.Msg
+	if !validText(msg.GetName(), maxNameBytes) {
+		return nil, publicError(errName)
+	}
+	if !validText(msg.GetCommand(), maxCommandBytes) {
+		return nil, publicError(errCommand)
+	}
+	if msg.GetPort() < 1 || msg.GetPort() > 65535 {
+		return nil, publicError(errPort)
+	}
+	if msg.GetClientId() != "" && !validIdentifier(msg.GetClientId()) {
+		return nil, publicError(errInvalid)
+	}
+	where := place{projectID: msg.GetProjectId(), repositoryID: msg.GetRepositoryId()}
+	if msg.GetId() == "" && !where.valid() {
+		return nil, publicError(errInvalid)
+	}
+	stopped := false
+	reply, err := s.write(ctx, req.Header(), lgtmv1connect.PreviewServiceSavePreviewProcedure, msg,
+		func(ctx context.Context, tx *store.Tx) ([]byte, error) {
+			stopped = false
+			r, err := s.save(ctx, tx, msg, where, &stopped)
+			if err != nil {
+				return nil, err
+			}
+			view, err := readOne(ctx, tx, r.id)
+			if err != nil {
+				return nil, err
+			}
+			return proto.Marshal(&lgtmv1.SavePreviewResponse{Preview: view})
+		})
+	if err != nil {
+		return nil, publicError(err)
+	}
+	var response lgtmv1.SavePreviewResponse
+	if err := proto.Unmarshal(reply, &response); err != nil {
+		return nil, publicError(err)
+	}
+	if stopped {
+		s.endFrames(response.GetPreview().GetId())
+	}
+	return connect.NewResponse(&response), nil
+}
+
+// save stores a new or changed definition in the caller's write.
+func (s *Service) save(ctx context.Context, tx *store.Tx, msg *lgtmv1.SavePreviewRequest, where place, stopped *bool) (record, error) {
+	next := record{name: msg.GetName(), command: msg.GetCommand(), port: int(msg.GetPort()), machineID: msg.GetClientId()}
+	if msg.GetId() == "" {
+		exists, err := placeExists(ctx, tx, where)
+		if err != nil {
+			return record{}, err
+		}
+		if !exists {
+			return record{}, errNoPlace
+		}
+		if next.machineID == "" {
+			if next.machineID, err = defaultMachine(ctx, tx, where); err != nil {
+				return record{}, err
+			}
+		}
+		if err := s.requireConnected(ctx, tx, next.machineID); err != nil {
+			return record{}, err
+		}
+		if next.id, err = store.NewID(); err != nil {
+			return record{}, err
+		}
+		next.place = where
+		if err := insertRecord(ctx, tx, next); err != nil {
+			return record{}, err
+		}
+		return next, saved(tx, next)
+	}
+
+	current, err := readRecord(ctx, tx, msg.GetId(), true)
+	if err != nil {
+		return record{}, err
+	}
+	next.id, next.place, next.state = current.id, current.place, current.state
+	if next.machineID == "" {
+		next.machineID = current.machineID
+	}
+	if next.machineID != current.machineID {
+		if err := s.requireConnected(ctx, tx, next.machineID); err != nil {
+			return record{}, err
+		}
+	}
+	if err := updateDefinition(ctx, tx, next); err != nil {
+		return record{}, err
+	}
+	changed := next.command != current.command || next.port != current.port || next.machineID != current.machineID
+	if changed && active(current.state) {
+		if err := s.stopOnMachine(ctx, tx, current); err != nil {
+			return record{}, err
+		}
+		*stopped = true
+		return next, setState(ctx, tx, next, stateStopped, "", false)
+	}
+	return next, saved(tx, next)
+}
+
+// RemovePreview takes a preview away. It stops first when it runs.
+func (s *Service) RemovePreview(ctx context.Context, req *connect.Request[lgtmv1.RemovePreviewRequest]) (*connect.Response[lgtmv1.RemovePreviewResponse], error) {
+	id := req.Msg.GetId()
+	_, err := s.write(ctx, req.Header(), lgtmv1connect.PreviewServiceRemovePreviewProcedure, req.Msg,
+		func(ctx context.Context, tx *store.Tx) ([]byte, error) {
+			r, err := readRecord(ctx, tx, id, true)
+			if err != nil {
+				return nil, err
+			}
+			if active(r.state) {
+				if err := s.stopOnMachine(ctx, tx, r); err != nil {
+					return nil, err
+				}
+			}
+			if _, err := tx.Exec(ctx, `DELETE FROM previews WHERE id = $1`, id); err != nil {
+				return nil, err
+			}
+			return []byte{}, tx.Record(store.ChangeRef{Topic: topic, Scope: r.place.scope(), Key: id, Change: store.Removed})
+		})
+	if err != nil {
+		return nil, publicError(err)
+	}
+	s.endFrames(id)
+	return connect.NewResponse(&lgtmv1.RemovePreviewResponse{}), nil
+}
+
+// StartPreview asks the preview's machine to run its command in the preview's checkout.
+func (s *Service) StartPreview(ctx context.Context, req *connect.Request[lgtmv1.StartPreviewRequest]) (*connect.Response[lgtmv1.StartPreviewResponse], error) {
+	_, err := s.write(ctx, req.Header(), lgtmv1connect.PreviewServiceStartPreviewProcedure, req.Msg,
+		func(ctx context.Context, tx *store.Tx) ([]byte, error) {
+			r, err := readRecord(ctx, tx, req.Msg.GetId(), true)
+			if err != nil {
+				return nil, err
+			}
+			if active(r.state) {
+				// A preview that starts or runs is left as it is.
+				return []byte{}, nil
+			}
+			path, err := checkoutPath(ctx, tx, r)
+			if err != nil {
+				return nil, err
+			}
+			if err := s.requireConnected(ctx, tx, r.machineID); err != nil {
+				return nil, err
+			}
+			if _, err := s.options.Commands.EnqueueCommand(ctx, tx, r.machineID, &linkv1.Command{
+				Action: &linkv1.Command_RunPreview{RunPreview: &linkv1.RunPreview{
+					PreviewId: r.id, CheckoutPath: path, Command: r.command, Port: uint32(r.port),
+				}},
+			}, commandLife); err != nil {
+				return nil, err
+			}
+			return []byte{}, setState(ctx, tx, r, stateStarting, "", true)
+		})
+	if err != nil {
+		return nil, publicError(err)
+	}
+	return connect.NewResponse(&lgtmv1.StartPreviewResponse{}), nil
+}
+
+// StopPreview asks the preview's machine to stop its command. The preview shows stopped at once,
+// and every open frame of it ends.
+func (s *Service) StopPreview(ctx context.Context, req *connect.Request[lgtmv1.StopPreviewRequest]) (*connect.Response[lgtmv1.StopPreviewResponse], error) {
+	id := req.Msg.GetId()
+	_, err := s.write(ctx, req.Header(), lgtmv1connect.PreviewServiceStopPreviewProcedure, req.Msg,
+		func(ctx context.Context, tx *store.Tx) ([]byte, error) {
+			r, err := readRecord(ctx, tx, id, true)
+			if err != nil {
+				return nil, err
+			}
+			if active(r.state) {
+				if err := s.stopOnMachine(ctx, tx, r); err != nil {
+					return nil, err
+				}
+			}
+			if r.state == stateStopped {
+				return []byte{}, nil
+			}
+			return []byte{}, setState(ctx, tx, r, stateStopped, "", false)
+		})
+	if err != nil {
+		return nil, publicError(err)
+	}
+	s.endFrames(id)
+	return connect.NewResponse(&lgtmv1.StopPreviewResponse{}), nil
+}
+
+// OpenPreview gives a frame of a running preview on a display port of its own.
+func (s *Service) OpenPreview(ctx context.Context, req *connect.Request[lgtmv1.OpenPreviewRequest]) (*connect.Response[lgtmv1.OpenPreviewResponse], error) {
+	id := req.Msg.GetId()
+	var r record
+	err := s.options.Store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
+		var err error
+		r, err = readRecord(ctx, tx, id, false)
+		return err
+	})
+	if err != nil {
+		return nil, publicError(err)
+	}
+	if r.state != stateRunning {
+		return nil, publicError(errNotRunning)
+	}
+	if s.options.Display == nil {
+		return nil, connect.NewError(connect.CodeUnavailable, errors.New("The server has no display ports."))
+	}
+	frame, err := s.options.Display.Open(ctx, display.Spec{Kind: display.KindPreview, Owner: id, Handler: s.proxy(id)})
+	if err != nil {
+		return nil, publicError(err)
+	}
+	return connect.NewResponse(&lgtmv1.OpenPreviewResponse{Frame: &lgtmv1.PreviewFrame{
+		Id: frame.ID, Url: frame.URL, ExpiresAt: timestamppb.New(frame.ExpiresAt),
+	}}), nil
+}
+
+// ReleasePreview ends one frame of a preview. A frame that already ended is not an error.
+func (s *Service) ReleasePreview(_ context.Context, req *connect.Request[lgtmv1.ReleasePreviewRequest]) (*connect.Response[lgtmv1.ReleasePreviewResponse], error) {
+	if !validIdentifier(req.Msg.GetId()) {
+		return nil, publicError(errInvalid)
+	}
+	if s.options.Display != nil {
+		if _, ok := s.options.Display.Owner(req.Msg.GetId()); ok {
+			s.options.Display.Release(req.Msg.GetId())
+		}
+	}
+	return connect.NewResponse(&lgtmv1.ReleasePreviewResponse{}), nil
+}
+
+var errWatchStopping = errors.New("The server is stopping.")
+
+// WatchPreviews sends the previews of one place, and the whole list again after each change.
+func (s *Service) WatchPreviews(ctx context.Context, req *connect.Request[lgtmv1.WatchPreviewsRequest], stream *connect.ServerStream[lgtmv1.WatchPreviewsResponse]) error {
+	defer transport.BoundLinkEnd(ctx, transport.SendTimeout)
+	where := place{projectID: req.Msg.GetProjectId(), repositoryID: req.Msg.GetRepositoryId()}
+	if !where.valid() {
+		return publicError(errInvalid)
+	}
+	verifier, ok := api.SessionVerifier(ctx)
+	if !ok {
+		return watchError(watch.ErrWatchUnauthorized, false)
+	}
+	if shutdown := s.options.Shutdown; shutdown != nil {
+		if shutdown.Err() != nil {
+			return watchError(errWatchStopping, false)
+		}
+		var cancel context.CancelCauseFunc
+		ctx, cancel = context.WithCancelCause(ctx)
+		defer cancel(nil)
+		stop := context.AfterFunc(shutdown, func() { cancel(errWatchStopping) })
+		defer stop()
+	}
+	if s.options.Follower == nil || s.options.Sessions == nil {
+		return watchError(store.ErrFeedUnavailable, false)
+	}
+	load := func(ctx context.Context, tx *store.ReadTx) (*lgtmv1.WatchPreviewsResponse, error) {
+		exists, err := placeExists(ctx, tx, where)
+		if err != nil {
+			return nil, err
+		}
+		if !exists {
+			return nil, errNoPlace
+		}
+		list, err := readList(ctx, tx, where)
+		if err != nil {
+			return nil, err
+		}
+		return &lgtmv1.WatchPreviewsResponse{Previews: list}, nil
+	}
+	source := watch.Source[*lgtmv1.WatchPreviewsResponse]{
+		Topic: topic,
+		Scope: where.scope(),
+		Authorize: func(ctx context.Context, tx *store.ReadTx) error {
+			err := s.options.Sessions.CheckInRead(ctx, tx, verifier)
+			if errors.Is(err, auth.ErrNoSession) {
+				return watch.ErrWatchUnauthorized
+			}
+			return err
+		},
+		Snapshot: func(ctx context.Context, tx *store.ReadTx) ([]*lgtmv1.WatchPreviewsResponse, error) {
+			list, err := load(ctx, tx)
+			if err != nil {
+				return nil, err
+			}
+			return []*lgtmv1.WatchPreviewsResponse{list}, nil
+		},
+		// Each change sends the whole list again, so every key loads the list.
+		Load: func(ctx context.Context, tx *store.ReadTx, _ string) (*lgtmv1.WatchPreviewsResponse, bool, error) {
+			list, err := load(ctx, tx)
+			return list, err == nil, err
+		},
+	}
+	sentSnapshot := false
+	err := watch.Serve(ctx, s.options.Store, s.options.Follower, source, func(ctx context.Context, message watch.Message[*lgtmv1.WatchPreviewsResponse]) error {
+		var response *lgtmv1.WatchPreviewsResponse
+		switch {
+		case message.Snapshot != nil && len(message.Snapshot.Records) == 1:
+			response = message.Snapshot.Records[0]
+		case message.Saved != nil:
+			response = *message.Saved
+		case message.RemovedKey != "":
+			// A removal sends the whole list again too, after the watch authorized the change.
+			if err := s.options.Store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
+				var err error
+				response, err = load(ctx, tx)
+				return err
+			}); err != nil {
+				return err
+			}
+		default:
+			return nil
+		}
+		err := transport.Send(ctx, func() error { return stream.Send(response) })
+		if err == nil && message.Snapshot != nil {
+			sentSnapshot = true
+		}
+		return err
+	})
+	return watchError(err, sentSnapshot)
+}
+
+func watchError(err error, sentSnapshot bool) error {
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, watch.ErrWatchUnauthorized):
+		if !sentSnapshot {
+			return connect.NewError(connect.CodeUnauthenticated, errors.New("Sign in to continue."))
+		}
+		return connect.NewError(connect.CodeUnauthenticated, watch.ErrWatchUnauthorized)
+	case errors.Is(err, watch.ErrAuthorizationUnavailable):
+		return connect.NewError(connect.CodeUnavailable, watch.ErrAuthorizationUnavailable)
+	case errors.Is(err, store.ErrWatchLagged):
+		return connect.NewError(connect.CodeAborted, store.ErrWatchLagged)
+	case errors.Is(err, store.ErrFeedUnavailable):
+		return connect.NewError(connect.CodeUnavailable, store.ErrFeedUnavailable)
+	case errors.Is(err, errWatchStopping):
+		return connect.NewError(connect.CodeUnavailable, errWatchStopping)
+	case errors.Is(err, errNoPlace):
+		return connect.NewError(connect.CodeNotFound, errNoPlace)
+	default:
+		return publicerr.OrUnreachable(err)
+	}
+}
+
+// settleRun marks a preview failed when the machine did not take its RunPreview. A start that the
+// machine took is followed by its reports.
+func (s *Service) settleRun(ctx context.Context, tx *store.Tx, settlement link.Settlement) error {
+	run := settlement.Command.GetRunPreview()
+	if run == nil || settlement.Outcome == link.OutcomeDone {
+		return nil
+	}
+	r, err := readRecord(ctx, tx, run.GetPreviewId(), true)
+	if errors.Is(err, errNoPreview) || errors.Is(err, errInvalid) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if r.machineID != settlement.MachineID || r.state != stateStarting {
+		return nil
+	}
+	return setState(ctx, tx, r, stateFailed, sentenceNotStarted, false)
+}
+
+// applyObserved stores the state that the machine reports for one of its previews. A stopped or
+// failed preview ends its frames.
+func (s *Service) applyObserved(ctx context.Context, tx *store.Tx, machineID string, event *linkv1.Event) error {
+	report := event.GetPreviewObserved()
+	r, err := readRecord(ctx, tx, report.GetPreviewId(), true)
+	if errors.Is(err, errNoPreview) || errors.Is(err, errInvalid) {
+		// A removed preview, or one that the machine does not hold, is not followed.
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if r.machineID != machineID {
+		return nil
+	}
+	state := reportedState(report.GetState())
+	failure := ""
+	if state == stateFailed {
+		failure = clip(report.GetError(), link.PreviewErrorLimit)
+	}
+	if state == r.state && failure == r.error {
+		return nil
+	}
+	if !active(state) && s.options.Display != nil {
+		// Closing a frame's port is local and quick, and it waits for no write.
+		go s.endFrames(r.id)
+	}
+	return setState(ctx, tx, r, state, failure, false)
+}
+
+// machineRemoved shows every preview of a removed machine stopped.
+func (s *Service) machineRemoved(ctx context.Context, tx *store.Tx, machineID string) error {
+	rows, err := tx.Query(ctx, `
+UPDATE previews SET state = 'stopped', error = '' WHERE machine_id = $1 AND state IN ('starting', 'running')
+RETURNING id, coalesce(project_id, ''), coalesce(repository_id, '')`, machineID)
+	if err != nil {
+		return err
+	}
+	var changed []record
+	for rows.Next() {
+		var r record
+		if err := rows.Scan(&r.id, &r.place.projectID, &r.place.repositoryID); err != nil {
+			rows.Close()
+			return err
+		}
+		changed = append(changed, r)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, r := range changed {
+		if err := saved(tx, r); err != nil {
+			return err
+		}
+		go s.endFrames(r.id)
+	}
+	return nil
+}

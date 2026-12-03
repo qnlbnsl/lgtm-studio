@@ -144,7 +144,7 @@ UPDATE agents SET active_turn = 2, last_turn = 2, last_item_number = 2,
 		requireRecordsWrite(t, f.create(t, lead, initialRecordsGoal, start), "The fixture lead could not be saved before restart.")
 		f.db.Close()
 		reopened := openRecordsStore(t, f.config)
-		requireRecordsWrite(t, reopened.Migrate(t.Context(), Migrations(), machines.Migrations()), "The Agents migration could not be reapplied after restart.")
+		requireRecordsWrite(t, reopened.Migrate(t.Context(), Migrations(), machines.Migrations(), projects.Migrations()), "The Agents migration could not be reapplied after restart.")
 		var preserved bool
 		err := reopened.Read(t.Context(), func(ctx context.Context, tx *store.ReadTx) error {
 			return tx.QueryRow(ctx, `
@@ -523,7 +523,7 @@ func newLeadRecordsFixture(t *testing.T) *leadRecordsFixture {
 	t.Helper()
 	config := storetest.NewDatabase(t, "agents_records")
 	db := openRecordsStore(t, config)
-	parts := []store.Migrations{machines.Migrations()}
+	parts := []store.Migrations{machines.Migrations(), projects.Migrations()}
 	// A zero manifest leaves the schema absent, which the table assertion detects.
 	if manifest := Migrations(); manifest.Part != "" && manifest.Files != nil {
 		parts = append(parts, manifest)

@@ -10,7 +10,9 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	lgtmv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/actions"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/publicerr"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/settings"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
@@ -110,4 +112,107 @@ func (s *gitService) IntegrateTeam(ctx context.Context, req *connect.Request[lgt
 		return nil, err
 	}
 	return connect.NewResponse(&lgtmv1.IntegrateTeamResponse{Result: result}), nil
+}
+
+// MergeFixSprint integrates the tested commit into the project lead's checkout. The caller holds
+// the project machine's lock. A nonempty refusal sentence leaves the sprint at handover.
+func (s *Service) MergeFixSprint(ctx context.Context, tx *store.Tx, projectID, sprintID string) (string, error) {
+	var enabled, projectBranchIsBase bool
+	var leadID, projectBranch string
+	var fullAction, teamID *string
+	err := tx.QueryRow(ctx, `
+SELECT p.auto_merge_fix, p.lead_agent_id, coalesce(p.branch, ''), p.full_run_action,
+    coalesce(p.branch = p.merge_target OR p.branch = r.main_branch, false),
+    (SELECT t.id FROM teams t WHERE t.project_id = p.id AND NOT t.deleted AND $2 = ANY(t.sprint_ids))
+FROM projects p JOIN repositories r ON r.id = p.repository_id
+WHERE p.id = $1 AND NOT p.deleted`, projectID, sprintID).
+		Scan(&enabled, &leadID, &projectBranch, &fullAction, &projectBranchIsBase, &teamID)
+	if err != nil || !enabled {
+		return "", err
+	}
+	if fullAction == nil {
+		return "The project has no full run configured.", nil
+	}
+	if projectBranchIsBase {
+		return "Only the owner can merge into the repository's base branch.", nil
+	}
+
+	// A sprint assigned to the project lead's team works on the project branch itself.
+	sourceID := leadID
+	if teamID != nil {
+		sourceID = *teamID
+	}
+	source, err := scanAgentCheckout(tx.QueryRow(ctx, agentCheckoutQuery+" WHERE a.id = $1 AND a.project_id = $2", sourceID, projectID))
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && (source.path == "" || source.branch == "")) {
+		return "The fix sprint has no worktree with a branch.", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	status, err := s.status(ctx, source)
+	if err != nil {
+		return "", err
+	}
+	if status.GetBranch() != source.branch || (teamID == nil && source.branch != projectBranch) {
+		return "The worktree is no longer on the fix sprint's branch.", nil
+	}
+	passed, err := actions.PassedFullRun(ctx, tx, projectID, *fullAction, source.branch, status.GetHead())
+	if err != nil {
+		return "", err
+	}
+	if !passed {
+		return "The fix sprint needs a passing full run on its current commit.", nil
+	}
+	if teamID == nil {
+		return "", nil
+	}
+
+	lead, err := scanAgentCheckout(tx.QueryRow(ctx, agentCheckoutQuery+" WHERE a.id = $1 AND a.project_id = $2", leadID, projectID))
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && (lead.path == "" || projectBranch == "" || lead.branch != projectBranch ||
+		lead.machineID != source.machineID || lead.branch == source.branch)) {
+		return "The project lead has no worktree on the project branch to integrate into.", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	destination, err := s.status(ctx, lead)
+	if err != nil {
+		return "", err
+	}
+	if destination.GetBranch() != projectBranch {
+		return "The project lead's worktree is no longer on the project branch.", nil
+	}
+	if len(destination.GetChanges()) > 0 || destination.GetMerge() != nil {
+		return sentenceDirty, nil
+	}
+
+	var git settings.GitChoice
+	if reader, ok := gitChoices.Load(s); ok && reader.(settings.GitReader) != nil {
+		git, err = reader.(settings.GitReader)(ctx, tx, projectID)
+		if err != nil {
+			return "", err
+		}
+	}
+	result, err := s.run(ctx, call{checkout: lead, own: overrides{linkv1.CallErrorKind_CALL_ERROR_KIND_DIRTY: sentenceDirty}},
+		func(call *linkv1.MachineCall) {
+			call.Changes = true
+			call.Kind = &linkv1.MachineCall_GitMergeRef{GitMergeRef: &linkv1.GitMergeRef{
+				Ref: status.GetHead(), NoFastForward: true, Message: mergeMessage(source.branch),
+				Identity: git.Identity, RemoveCredits: git.RemoveCredits,
+			}}
+		})
+	if connect.CodeOf(err) == connect.CodeFailedPrecondition {
+		return sentenceDirty, nil
+	}
+	if err != nil {
+		return "", err
+	}
+	switch result.Reply.GetGitMergeRef().GetOutcome() {
+	case linkv1.GitMergeOutcome_GIT_MERGE_OUTCOME_MERGED, linkv1.GitMergeOutcome_GIT_MERGE_OUTCOME_UP_TO_DATE:
+		return "", nil
+	case linkv1.GitMergeOutcome_GIT_MERGE_OUTCOME_CONFLICTS:
+		return "The fix sprint's merge has conflicts in the project lead's worktree.", nil
+	default:
+		return "", wrongReply()
+	}
 }

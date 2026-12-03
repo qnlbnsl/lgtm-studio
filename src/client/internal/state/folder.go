@@ -290,8 +290,8 @@ const (
 // CheckoutPlace looks up a resolved, absolute checkout path among the checkouts that the client
 // knows by their place: a folder directly in the workspace, which the client made or cloned, or a
 // folder directly in the workspace's worktrees folder, which the runner made for an agent. The
-// caller resolves the symbolic links of both paths first. A main checkout outside the workspace is
-// known only through a worktree of an agent, which the caller asks Git about.
+// caller resolves the symbolic links of both paths first. It checks saved repositories and links
+// to agent worktrees separately.
 func CheckoutPlace(workspace, resolved string) Place {
 	if workspace == "" || !filepath.IsAbs(workspace) || !filepath.IsAbs(resolved) {
 		return PlaceUnknown

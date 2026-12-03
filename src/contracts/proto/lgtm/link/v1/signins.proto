@@ -178,3 +178,14 @@ message PutSignInResponse {
   // True when the server stored the document.
   bool stored = 2;
 }
+
+// DeleteSignInCredentials removes the cached files of a cloud sign-in through a revision.
+// Done means the files were removed or absent and an older fetch cannot recreate them.
+message DeleteSignInCredentials {
+  // The harness slug of the cloud sign-in.
+  string harness = 1;
+  // The identifier of the sign-in.
+  string sign_in_id = 2;
+  // The last revision to remove, inclusive. Must be positive.
+  uint64 through_revision = 3;
+}

@@ -150,18 +150,57 @@ var codexRipgrepRows = []codexPinRow{
 		"a326a1fb48074202e9ad41e4cd1e389eeea372c8c6f7d7e80da81176d5d9430e", 4_014_576},
 }
 
-// adapterPart is one pinned archive that holds exactly one member the launch uses.
-// Other members of the archive are skipped. The member is stored under Stored.
+// adapterPart is one pinned archive whose listed members the launch uses. Its first member is
+// stored under Stored and is the program of the entry. Other members of the archive that the pin
+// does not list are skipped (stage 2, part 7, rule 7).
 type adapterPart struct {
 	URL, Asset, Version string
 	ArchiveSHA256       [32]byte
 	Member, Stored      string
 	MemberSHA256        [32]byte
 	MemberSize          int64
+	// Extras are further members of the same archive, each with its size and digest, stored in the
+	// same entry under its own name.
+	Extras []adapterPartMember
 	// Companions are further archives whose one member each is stored in the same entry, beside
 	// this part's member. Their URLs, assets, digests, members and stored names are used; their
 	// versions are not.
 	Companions []adapterPart
+}
+
+// adapterPartMember is one further member of a part's archive.
+type adapterPartMember struct {
+	Member, Stored string
+	SHA256         [32]byte
+	Size           int64
+}
+
+// validPartMembers reports whether every member of the part is stored under one name inside its
+// entry, and no two members share a stored name.
+func validPartMembers(part *adapterPart) bool {
+	names := map[string]bool{}
+	add := func(member adapterMember) bool {
+		name := member.storedName()
+		if name == "" || name == "." || name == ".." || filepath.Base(name) != name || names[name] {
+			return false
+		}
+		names[name] = true
+		return true
+	}
+	if !add(partMember(part)) {
+		return false
+	}
+	for _, extra := range part.Extras {
+		if extra.Stored == "" || !add(extraMember(extra)) {
+			return false
+		}
+	}
+	for i := range part.Companions {
+		if !add(partMember(&part.Companions[i])) {
+			return false
+		}
+	}
+	return true
 }
 
 // codexPins are the four parts of a Codex launch: the script, Node, Codex and ripgrep.

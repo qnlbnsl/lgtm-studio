@@ -1,4 +1,4 @@
-// The testing client on the website (stage 2, part 11, item s2-tests-web).
+// The testing client on the website (stage 2, part 11, items s2-tests-web and s2-tests-web-pool).
 //
 // The roles of a machine and a runner's facts on the Machines page, the test runs of a project in its Actions tab and of
 // a repository in its Tests view, the repository's approved test definition with its proposals and budgets, the bell's
@@ -6,7 +6,7 @@
 // The run views keep the classes of the mock's Actions view, so a run reads as the mock's run does.
 import { useEffect, useState } from 'preact/hooks';
 import { timestampMs } from '@bufbuild/protobuf/wkt';
-import { Icon, ago, cx, go, swap, useNow } from '../lib';
+import { Icon, ago, cx, go, href, swap, useNow } from '../lib';
 import * as act from '../actions';
 import type { Machine, Project, Repo, Route, State } from '../types';
 import { t as tx } from '../texts';
@@ -240,7 +240,11 @@ function LegDetail({ s, leg }: { s: State; leg: TestLeg }) {
         <b class="truncate">{machineName(s, part.clientId)}</b>
         <span class="muted">{tests.partWord(part.state)}</span>
         <span class="muted num">{tx('tests.runs.part_done', { done: part.itemsDone, items: part.items })}</span>
-        {part.wallMilliseconds !== undefined && <span class="muted num">{tests.duration(part.wallMilliseconds)}</span>}
+        <span class="ts-part-times">
+          {part.plannedMilliseconds > 0n && <span class="muted num">{tx('tests.runs.planned', { time: tests.duration(part.plannedMilliseconds) })}</span>}
+          {part.prepareMilliseconds !== undefined && <span class="muted num">{tx('tests.runs.preparation', { time: tests.duration(part.prepareMilliseconds) })}</span>}
+          {part.wallMilliseconds !== undefined && <span class="muted num">{tx('tests.runs.wall_time', { time: tests.duration(part.wallMilliseconds) })}</span>}
+        </span>
       </li>)}
     </ul>}
   </div>;
@@ -284,6 +288,26 @@ export function useProjectRuns(project: Project | null | undefined, on: boolean)
 }
 
 // ---- the repository's Tests view ----------------------------------------------------------------
+const shippedSettings = new Map([
+  ['go', 'tests.view.shipped_settings_go'],
+  ['playwright', 'tests.view.shipped_settings_node_playwright'],
+  ['pytest', 'tests.view.shipped_settings_python'],
+] as const);
+
+function shippedSuites(definition: string | undefined) {
+  if (!definition) return [];
+  try {
+    const { suites } = JSON.parse(definition);
+    if (!Array.isArray(suites)) return [];
+    return suites.flatMap((suite) => {
+      const label = shippedSettings.get(suite?.kind);
+      return label && typeof suite?.key === 'string' ? [{ key: suite.key, label }] : [];
+    });
+  } catch {
+    return [];
+  }
+}
+
 /** The approved test definition, its proposals, the budgets of its suites, and the repository's runs. */
 export function RepoTests({ s, repo, route }: { s: State; repo: Repo; route: Route }) {
   const scope = captureSession();
@@ -291,6 +315,8 @@ export function RepoTests({ s, repo, route }: { s: State; repo: Repo; route: Rou
   const { runs, ready } = tests.useTestRuns(scope, repo.id);
   const bell = tests.useTestBell(scope);
   const [settings, setSettings] = useState<GetTestSettingsResponse | null>(null);
+  // Each reply of the settings starts the budgets' forms again from the saved values.
+  const [arrivals, setArrivals] = useState(0);
   const [failed, setFailed] = useState('');
   const [busy, setBusy] = useState('');
   // A new proposal reaches the bell, so the view reads the settings again when the repository's proposals change there.
@@ -299,7 +325,7 @@ export function RepoTests({ s, repo, route }: { s: State; repo: Repo; route: Rou
   useEffect(() => {
     if (!scope) return undefined;
     let gone = false;
-    void tests.getTestSettings(scope, repo.id).then((reply) => { if (!gone) { setSettings(reply); setFailed(''); } },
+    void tests.getTestSettings(scope, repo.id).then((reply) => { if (!gone) { setSettings(reply); setArrivals((n) => n + 1); setFailed(''); } },
       (e) => { if (!gone) setFailed(reason(e)); });
     return () => { gone = true; };
   }, [scope, repo.id, proposalsOnBell, reads]);
@@ -311,9 +337,26 @@ export function RepoTests({ s, repo, route }: { s: State; repo: Repo; route: Rou
       act.toast(approve ? tx('tests.view.approved') : tx('tests.view.rejected'));
     }, (e) => { if (scope.isCurrent()) { setBusy(''); said(e); } });
   };
-  const source = settings?.source === tests.TestDefinitionSource.PRESET ? tx('tests.view.shipped_settings') : tx('tests.view.from_the_file');
+  const usesPreset = settings?.source === tests.TestDefinitionSource.PRESET;
+  const presets = usesPreset ? shippedSuites(settings?.definition) : [];
+  const source = usesPreset ? tx(presets.length === 1 ? presets[0].label : 'tests.view.shipped_settings') : tx('tests.view.from_the_file');
+  const [starting, setStarting] = useState(false);
+  const runAll = () => {
+    if (!scope?.isCurrent() || starting) return;
+    setStarting(true);
+    void tests.startTestRun(scope, repo.id).then((run) => {
+      setStarting(false);
+      if (run) { const q = new URLSearchParams(route.query); q.set('run', run.id); swap(`/r/${repo.id}/tests?${q}`); }
+    }, (e) => { if (scope.isCurrent()) { setStarting(false); said(e); } });
+  };
+  // The trend is read again when a full run ends.
+  const fullRunsEnded = runs.filter((run) => run.scope === tests.TestScope.ALL && !tests.runOpen(run)).map((run) => run.id).sort().join();
   return <div class="wf ts-scroll" data-main>
     <div class="wf-body wf-wide ts-view">
+      <div class="wf-bar">
+        <span class="grow" />
+        <button type="button" class="btn" disabled={starting} onClick={runAll}><Icon name="play" size={13} />{tx('tests.view.run_all_tests')}</button>
+      </div>
       <RunsView s={s} runs={runs} ready={ready} base={`/r/${repo.id}/tests`} route={route} empty={tx('tests.runs.no_runs')} />
       {failed && <p class="error-text" role="alert">{failed}</p>}
       <section class="svc-section" aria-label={tx('tests.view.definition')} style="max-width:none">
@@ -321,6 +364,9 @@ export function RepoTests({ s, repo, route }: { s: State; repo: Repo; route: Rou
           <h2>{tx('tests.view.definition')}</h2>
           {settings?.definition !== undefined && <span class="faint" style="font-size:var(--text-sm)">{source}</span>}
         </div>
+        {presets.length > 1 && <ul class="svc-lines">
+          {presets.map(({ key, label }) => <li key={key}><span class="mono">{key}</span><span>{tx(label)}</span></li>)}
+        </ul>}
         {settings && (settings.definition !== undefined ? <pre class="wf-log ts-definition">{settings.definition}</pre>
           : <p class="muted" data-empty>{tx('tests.view.no_definition')}</p>)}
       </section>
@@ -343,14 +389,60 @@ export function RepoTests({ s, repo, route }: { s: State; repo: Repo; route: Rou
       <section class="svc-section" aria-label={tx('tests.view.budgets')} style="max-width:none">
         <div class="section-head"><h2>{tx('tests.view.budgets')}</h2></div>
         {settings && settings.budgets.length === 0 && <p class="muted" data-empty>{tx('tests.view.no_suites')}</p>}
-        {settings?.budgets.map((b) => <SuiteBudget key={b.suiteKey + ':' + reads} repoId={repo.id} budget={b} onSaved={() => setReads((n) => n + 1)} />)}
+        {settings?.budgets.map((b) => <SuiteBudget key={b.suiteKey + ':' + arrivals} repoId={repo.id} budget={b} runs={runs} onSaved={() => setReads((n) => n + 1)} />)}
       </section>
+      {settings && settings.budgets.length > 0 && <section class="svc-section" aria-label={tx('tests.trend.title')} style="max-width:none">
+        <div class="section-head"><h2>{tx('tests.trend.title')}</h2></div>
+        {settings.budgets.map((b) => <SuiteTrend key={b.suiteKey} repoId={repo.id} suiteKey={b.suiteKey} ended={fullRunsEnded} />)}
+      </section>}
     </div>
   </div>;
 }
 
+/** The last 30 full runs of one suite: a bar of test time for each run, and the numbers on request. */
+function SuiteTrend({ repoId, suiteKey, ended }: { repoId: string; suiteKey: string; ended: string }) {
+  const [points, setPoints] = useState<tests.TestTrendPoint[] | null>(null);
+  const [table, setTable] = useState(false);
+  useEffect(() => {
+    const scope = captureSession();
+    if (!scope) return undefined;
+    let gone = false;
+    void tests.getTestTrend(scope, repoId, suiteKey).then((reply) => { if (!gone) setPoints(reply); }, () => {});
+    return () => { gone = true; };
+  }, [repoId, suiteKey, ended]);
+  const label = tx('tests.trend.of_suite', { suite: suiteKey });
+  const day = (p: tests.TestTrendPoint) => p.finishedAt
+    ? new Date(timestampMs(p.finishedAt)).toLocaleString('en-US', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false }) : '';
+  const max = Math.max(1, ...(points ?? []).map((p) => Number(p.testMilliseconds)));
+  const last = points?.at(-1);
+  return <section class="ts-trend" aria-label={label} aria-busy={!points}>
+    <h3 class="mono">{suiteKey}</h3>
+    {points && points.length === 0 && <p class="muted" data-empty>{tx('tests.trend.no_full_runs')}</p>}
+    {last && <p class="row ts-trend-last">
+      <span class={cx('wf-res', tests.tone(last.state, true))}>{tests.legWord(last.state)}</span>
+      <span class="muted num">{tx('tests.runs.test_time', { time: tests.duration(last.testMilliseconds) })}</span>
+      <span class="muted num">{tx('tests.runs.wall_time', { time: tests.duration(last.wallMilliseconds) })}</span>
+    </p>}
+    {points && points.length > 0 && (table ? <div class="table-wrap"><table class="table">
+      <thead><tr><th>{tx('tests.trend.finished')}</th><th class="num">{tx('tests.trend.test_time')}</th><th class="num">{tx('tests.trend.wall_time')}</th><th>{tx('tests.trend.outcome')}</th></tr></thead>
+      <tbody>{[...points].reverse().map((p) => <tr key={p.runId}>
+        <td>{day(p)}</td>
+        <td class="num">{tests.duration(p.testMilliseconds)}</td>
+        <td class="num">{tests.duration(p.wallMilliseconds)}</td>
+        <td>{tests.legWord(p.state)}</td>
+      </tr>)}</tbody>
+    </table></div> : <div class="ts-trend-bars" role="img" aria-label={label}>
+      {points.map((p) => <i key={p.runId} class={tests.tone(p.state, true)} style={{ height: Math.max(6, Number(p.testMilliseconds) / max * 100) + '%' }}
+        data-tip={`${day(p)} · ${tx('tests.runs.test_time', { time: tests.duration(p.testMilliseconds) })} · ${tx('tests.runs.wall_time', { time: tests.duration(p.wallMilliseconds) })} · ${tests.legWord(p.state)}`} data-tip-side="top" />)}
+    </div>)}
+    {points && points.length > 0 && <button type="button" class="link ts-trend-as" aria-pressed={table} onClick={() => setTable(!table)}>
+      {table ? tx('center.bars.show_the_bars') : tx('center.bars.show_the_numbers')}
+    </button>}
+  </section>;
+}
+
 /** The budgets of one suite: of a test, of the suite, and the exceptions for named tests (rules 30 to 33). */
-function SuiteBudget({ repoId, budget, onSaved }: { repoId: string; budget: tests.TestBudget; onSaved: () => void }) {
+function SuiteBudget({ repoId, budget, runs, onSaved }: { repoId: string; budget: tests.TestBudget; runs: TestRun[]; onSaved: () => void }) {
   const [testSeconds, setTestSeconds] = useState(String(budget.testBudgetSeconds));
   const [suiteSeconds, setSuiteSeconds] = useState(budget.suiteBudgetSeconds === undefined ? '' : String(budget.suiteBudgetSeconds));
   const [exceptions, setExceptions] = useState(budget.exceptions.map((x) => ({ item: x.item, seconds: x.budgetSeconds })));
@@ -374,6 +466,7 @@ function SuiteBudget({ repoId, budget, onSaved }: { repoId: string; budget: test
   const id = (part: string) => `budget-${budget.suiteKey}-${part}`;
   return <fieldset class="ts-budget">
     <legend class="mono">{budget.suiteKey}</legend>
+    {budget.proposedSuiteBudgetSeconds !== undefined && <ProposedBudget repoId={repoId} budget={budget} runs={runs} onSaved={onSaved} />}
     <div class="ts-budget-rows">
       <label for={id('test')}>{tx('tests.view.budget_of_a_test')}</label>
       <span class="row" style="gap:6px">
@@ -406,6 +499,40 @@ function SuiteBudget({ repoId, budget, onSaved }: { repoId: string; budget: test
       <button type="button" class="btn primary" disabled={busy || test === null || !suiteValid} onClick={save}>{tx('tests.view.save_budgets')}</button>
     </div>
   </fieldset>;
+}
+
+/**
+ * The suite budget that the server proposed from a first full run (rules 32a to 32c), with the run it came from. "Accept"
+ * saves it with the saved budget of a test and the saved exceptions, and the owner may change the number first.
+ */
+function ProposedBudget({ repoId, budget, runs, onSaved }: { repoId: string; budget: tests.TestBudget; runs: TestRun[]; onSaved: () => void }) {
+  const [seconds, setSeconds] = useState(String(budget.proposedSuiteBudgetSeconds ?? ''));
+  const [busy, setBusy] = useState(false);
+  const n = Number(seconds);
+  const valid = seconds.trim() !== '' && Number.isInteger(n) && n >= 1 && n <= tests.BUDGET_LIMITS.suite;
+  const from = budget.proposedFromRunId ? runs.find((run) => run.id === budget.proposedFromRunId) : undefined;
+  const accept = () => {
+    const scope = captureSession();
+    if (!scope?.isCurrent() || busy || !valid) return;
+    setBusy(true);
+    const exceptions = budget.exceptions.map((x) => ({ item: x.item, seconds: x.budgetSeconds }));
+    void tests.setTestBudgets(scope, repoId, { suiteKey: budget.suiteKey, testSeconds: budget.testBudgetSeconds, suiteSeconds: n, exceptions }).then(() => {
+      setBusy(false); act.toast(tx('tests.view.budget_accepted')); onSaved();
+    }, (e) => { if (scope.isCurrent()) { setBusy(false); said(e); } });
+  };
+  const label = tx('tests.view.proposed_budget');
+  return <div class="ts-proposed" role="group" aria-label={label}>
+    <label for={`budget-${budget.suiteKey}-proposed`}>{label}</label>
+    <span class="row" style="gap:6px">
+      <input id={`budget-${budget.suiteKey}-proposed`} class="input num-field" type="number" inputmode="numeric" min={1} max={tests.BUDGET_LIMITS.suite}
+        value={seconds} onInput={(e) => setSeconds(e.currentTarget.value)} />
+      <span class="muted">{tx('tests.view.seconds')}</span>
+      <button type="button" class="btn sm primary" disabled={busy || !valid} onClick={accept}>{tx('tests.view.accept')}</button>
+    </span>
+    {budget.proposedFromRunId && <a class="link ts-proposed-from" href={href(`/r/${repoId}/tests?run=${budget.proposedFromRunId}`)}>
+      {from ? tx('tests.view.proposed_from_run', { commit: commitOf(from) }) : tx('tests.view.proposed_from_a_run')}
+    </a>}
+  </div>;
 }
 
 // ---- the bell ------------------------------------------------------------------------------------

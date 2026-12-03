@@ -17,6 +17,8 @@ import (
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	lgtmv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/actions"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agentfiles"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/api"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/attachments"
@@ -25,9 +27,16 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/checkouts"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/config"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/connections"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/display"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/harnesssettings"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/labels"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machinecalls"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/maps"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/mockups"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/notify"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/previews"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/requests"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/reviews"
@@ -37,6 +46,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/selection"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/terminals"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/testruns"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/usage"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/vault"
@@ -153,6 +163,13 @@ type Limits struct {
 	// AttachmentUnsent is how long an unsent attachment is kept (production 24 hours), and
 	// AttachmentSweep the interval of its sweep (production ten minutes). Stage 2, part 8.
 	AttachmentUnsent, AttachmentSweep time.Duration
+	// TerminalIdle is how long a terminal without a page lives (production five minutes). Stage 2,
+	// part 9, sprint C.
+	TerminalIdle time.Duration
+	// NotifyPoll is the longest pause between two looks for due notifications (production two
+	// seconds), and NotifyRetry the pause before the automatic retry of a failed delivery
+	// (production one minute). Stage 2, part 9, sprint E.
+	NotifyPoll, NotifyRetry time.Duration
 }
 
 // Start checks the prerequisites in order and returns a listening server, or a *StartupError.
@@ -249,7 +266,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	go st.watchLock()
 
 	migration, cancelMigration := context.WithTimeout(st.life, st.budgets.migration)
-	err = s.Migrate(migration, auth.Migrations(), vault.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), agents.Migrations(), roles.Migrations(), teams.Migrations(), connections.Migrations(), usage.Migrations(), board.Migrations(), workflow.Migrations(), requests.Migrations(), signins.Migrations(), testruns.Migrations(), attachments.Migrations(), settings.Migrations())
+	err = s.Migrate(migration, auth.Migrations(), vault.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), agents.Migrations(), roles.Migrations(), teams.Migrations(), connections.Migrations(), usage.Migrations(), board.Migrations(), workflow.Migrations(), requests.Migrations(), signins.Migrations(), testruns.Migrations(), attachments.Migrations(), settings.Migrations(), terminals.Migrations(), notify.Migrations(), previews.Migrations(), actions.Migrations(), agentfiles.Migrations(), harnesssettings.Migrations(), mockups.Migrations(), labels.Migrations())
 	cancelMigration()
 	if err != nil {
 		line := st.interrupted(migration, lineMigrate)
@@ -348,10 +365,26 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		}
 		return board.WorkerChanged(ctx, tx, change.WorkerID, change.Kind == agents.WorkerEnded)
 	})
+	// The stall watch follows the service's settings, tells leads through the notices, and returns
+	// a replaced worker's task to the queue. Stage 2, part 9, sprint D.
+	agentService.SetStallHooks(agents.StallHooks{
+		Watch: func(ctx context.Context, q machines.Querier) (*lgtmv1.StallWatch, error) {
+			current, err := settings.Read(ctx, q)
+			if err != nil {
+				return nil, err
+			}
+			return current.GetStall(), nil
+		},
+		Notice:  notices.StallWatched,
+		Requeue: teams.RequeueHeldTask,
+	})
 	// The repository agent hears of each change of a merge of its repository's projects.
 	projectService.SetMergeNotices(notices)
 	// Every start of a lead or a worker carries the hash of its composed role instructions.
-	library := roles.New(cfg.RolesFolder, log)
+	library := &roles.Library{}
+	// Every start carries the owner's text of its role, the guardrail text of its project and the
+	// agent files of its harness. Stage 2, part 10.
+	library.UseStartSetup(agentfiles.Starts{Record: link.RecordStartFiles})
 	projectService.SetRoles(library)
 	agentService.SetRoles(library)
 
@@ -441,8 +474,8 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	// The Sign-ins part keeps the harness sign-ins with their secrets in OpenBao, hands them to
 	// machines through the two calls beside the stream, and deletes a removed machine's sessions.
 	// It also runs the attempts of a sign-in on a machine: the settlement of BeginSignIn, the
-	// relayed output and the end of an attempt, and the end of the attempts of a client's earlier
-	// run. Stage 2, part 6.
+	// relayed output, the code of a device sign-in and the end of an attempt, and the end of the
+	// attempts of a client's earlier run. Stage 2, part 6.
 	signInService := signins.NewService(signins.Options{
 		Store: s, Sessions: sessions, Secrets: client, Registry: registry, Commands: state,
 		Follower: follower, Shutdown: st.life,
@@ -456,6 +489,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		ReportApplied: map[link.ReportKind]func(context.Context, *store.Tx, string, *linkv1.Event) error{
 			link.ReportSignInOutput:   signInService.ApplySignInOutput,
 			link.ReportSignInFinished: signInService.ApplySignInFinished,
+			link.ReportSignInCode:     signInService.ApplySignInCode,
 		},
 		RunChanged: signInService.AttemptsRunChanged,
 	}); err != nil {
@@ -474,6 +508,104 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		return agentService.SendNotice(ctx, tx, machineID, agentID, agentID, text)
 	})
 	tools.SetTests(testService)
+	// Stage 2, part 9, sprint G: the previews of projects and repositories run on their machines,
+	// and the codebase map is built by a message to the project's lead. Each shows in a frame on a
+	// display port of its own.
+	displays := display.New(display.Options{
+		Ports: cfg.DisplayPorts, BindHost: displayBindHost(cfg.ListenAddr),
+		Address: func(ctx context.Context) (string, error) {
+			var address string
+			err := s.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
+				var err error
+				address, err = settings.PublicAddress(ctx, tx, cfg.PublicURL)
+				return err
+			})
+			return address, err
+		},
+	})
+	st.workers.Go(func() { displays.Run(st.life) })
+	machineHeld := func(ctx context.Context, tx *store.Tx, machineID string) (bool, error) {
+		machine, err := registry.Lock(ctx, tx, machineID)
+		if errors.Is(err, machines.ErrNoMachine) {
+			return false, nil
+		}
+		if err != nil || machine.Approval != machines.ApprovalApproved {
+			return false, err
+		}
+		presence, err := state.Presence(ctx, tx, []string{machineID})
+		return presence[machineID].Held, err
+	}
+	previewService := previews.New(previews.Options{
+		Store: s, Sessions: sessions, Follower: follower, Shutdown: st.life, Commands: state,
+		Held: machineHeld, Display: displays,
+	})
+	if err := previewService.Register(state); err != nil {
+		return nil, []string{err.Error()}
+	}
+	// Stage 2, part 9, sprint F: the action files of projects and repositories run on their
+	// machines, one at a time on each machine, started by the owner, an agent or a trigger.
+	actionService := actions.New(actions.Options{
+		Store: s, Sessions: sessions, Follower: follower, Shutdown: st.life, Commands: state,
+		Lock: func(ctx context.Context, tx *store.Tx, machineID string) error {
+			_, err := registry.Lock(ctx, tx, machineID)
+			if errors.Is(err, machines.ErrNoMachine) {
+				return nil
+			}
+			return err
+		},
+	})
+	if err := actionService.Register(state); err != nil {
+		return nil, []string{err.Error()}
+	}
+	tools.SetActions(actionService)
+	actionService.SetNotice(func(ctx context.Context, tx *store.Tx, machineID, agentID, text string) error {
+		return agentService.SendNotice(ctx, tx, machineID, agentID, agentID, text)
+	})
+	mapService := maps.New(maps.Options{
+		Store: s, Sessions: sessions, Shutdown: st.life, Held: machineHeld, Display: displays,
+		Deliver: func(ctx context.Context, tx *store.Tx, machineID, agentID, text string) (uint64, error) {
+			delivered, err := agentService.DeliverMessage(ctx, tx, machineID, agentID,
+				agents.MessageOrigin{Kind: lgtmv1.MessageOrigin_MESSAGE_ORIGIN_LGTM_STUDIO}, text)
+			return delivered.Turn, err
+		},
+		CannotReceive: agents.CannotReceive,
+	})
+	if err := mapService.Register(state); err != nil {
+		return nil, []string{err.Error()}
+	}
+	// The labels on files of each repository reach its machines in FileLabels after each change and
+	// after each Welcome, and request_personal_file asks the owner for a copy of a personal file.
+	// Stage 2, part 9, sprint J.
+	labelService := labels.New(labels.Options{
+		Store: s, Sessions: sessions, Follower: follower, Shutdown: st.life, Commands: state, Requests: requestService,
+		Lock: func(ctx context.Context, tx *store.Tx, machineID string) (bool, error) {
+			machine, err := registry.Lock(ctx, tx, machineID)
+			if errors.Is(err, machines.ErrNoMachine) {
+				return false, nil
+			}
+			return machine.Approval == machines.ApprovalApproved, err
+		},
+	})
+	if err := labelService.Register(state); err != nil {
+		return nil, []string{err.Error()}
+	}
+	tools.SetPersonalFiles(labelService)
+	// The agent files: the levels of guardrail texts, documents and skills, the secrets of tool
+	// servers in OpenBao, the role texts, the repository files that AgentStarted names, and the
+	// two calls beside the stream of a start's files and secrets. "Restart changed agents" takes
+	// the renewal after a turn of the Agents part. Stage 2, part 10.
+	agentFilesService := agentfiles.NewService(agentfiles.Options{
+		Store: s, Sessions: sessions, Secrets: client, Follower: follower, Shutdown: st.life,
+	})
+	agentFilesService.SetRestart(agentService.RenewSetup)
+	if err := state.RegisterPart(link.PartHooks{
+		StartFiles: agentfiles.GetStartFiles, StartSecrets: agentFilesService.GetStartSecrets,
+		ReportObserved: map[link.ReportKind]func(context.Context, *store.Tx, string, *linkv1.Event) error{
+			link.ReportAgentStarted: agentFilesService.ObserveAgentStarted,
+		},
+	}); err != nil {
+		return nil, []string{err.Error()}
+	}
 	if err := state.SealSprintFiveParts(); err != nil {
 		return nil, []string{err.Error()}
 	}
@@ -485,6 +617,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	}()
 	st.workers.Go(func() { projectService.RunRetirement(st.life, report) })
 	st.workers.Go(func() { testService.RunSweep(st.life) })
+	st.workers.Go(func() { usageService.RunQuotaSweep(st.life, report) })
 	// The Attachments part keeps the files that the owner attaches to a message, hands them to the
 	// agent's machine through ReadAttachment, and deletes unsent ones after a day. Stage 2, part 8.
 	attachmentService := attachments.NewService(s, attachments.Limits{
@@ -525,11 +658,18 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	// that the machine opens beside its stream. A changing call keeps a receipt under its request
 	// key, and the agent of a worktree hears of each change. Stage 2, part 9.
 	machineCalls := machinecalls.NewHub(machinecalls.Limits{Reply: seams.Limits.MachineCallReply, Idle: seams.Limits.MachineCallIdle})
+	mockupService := mockups.New(mockups.Options{
+		Store: s, Sessions: sessions, Follower: follower, Shutdown: st.life, Display: displays,
+		Agents: agentService, Machines: machineCalls, Held: machineHeld, EditorURL: os.Getenv("LGTM_OPENPENCIL_URL"),
+	})
+	tools.SetMockups(mockupService.CallTool)
 	streamService.SetReadAttachment(attachmentService.ReadForMachine)
+	streamService.SetGetPushToken(connectionService.HandOutPushToken)
 	streamService.SetServe(func(ctx context.Context, machineID string, stream link.ServeStream) error {
 		return machineCalls.Serve(ctx, machineID, stream)
 	})
 	checkoutService := checkouts.New(s, machineCalls, machinecalls.NewReceipts(s), agentService)
+	labelService.SetMachines(machineCalls, machinecalls.NewReceipts(s))
 	// The service's settings: the account that pushes and the removal of credits reach the starts,
 	// the merges and the owner's Git calls; the model for Git messages writes commit messages; a
 	// new team takes need-to-know from them; and a new goal reaches the lead. Stage 2, part 9,
@@ -538,6 +678,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	agentService.SetStartGit(settings.Git)
 	checkoutService.SetGitSettings(settings.Git, settings.GitMessages)
 	work.SetProjectValues(projects.WorkflowValues)
+	work.SetFixSprintMerge(checkoutService.MergeFixSprint)
 	work.SetNeedToKnowDefault(func(ctx context.Context, q machines.Querier) (bool, error) {
 		return settings.NeedToKnow(ctx, q)
 	})
@@ -562,8 +703,43 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	// The owner edits the service's override in the folder of workflow files, and a repository's in
 	// the .lgtm folder of its main checkout through its machine's service stream. Stage 2, part 9.
 	workflowService := workflow.NewWorkflows(workflows, machineCalls, machinecalls.NewReceipts(s))
+	// The owner's terminals run on the machines through their service streams. Stage 2, part 9,
+	// sprint C.
+	terminalService := terminals.New(s, machineCalls, follower, sessions, st.life, terminals.Limits{Idle: seams.Limits.TerminalIdle})
+	st.workers.Go(func() { terminalService.Run(st.life) })
+	previewService.SetMachines(machineCalls)
+	actionService.SetMachines(machineCalls)
+	st.workers.Go(func() { actionService.RunLoop(st.life) })
+	mapService.SetMachines(machineCalls)
+	// The notifier follows the change feed and sends the owner's notifications through ntfy, with
+	// links that start at the public address in effect. Stage 2, part 9, sprint E.
+	notificationService := notify.New(notify.Options{
+		Store: s, Sessions: sessions, Follower: follower, Shutdown: st.life, Secrets: st.vault,
+		Address: func(ctx context.Context) (string, error) {
+			var address string
+			err := s.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
+				var err error
+				address, err = settings.PublicAddress(ctx, tx, cfg.PublicURL)
+				return err
+			})
+			return address, err
+		},
+		Report: report,
+		Limits: notify.Limits{Poll: seams.Limits.NotifyPoll, RetryAfter: seams.Limits.NotifyRetry},
+	})
+	st.workers.Go(func() { notificationService.Run(st.life) })
 	clients := machines.NewService(s, sessions, registry, tokens).
 		WithFollower(follower).WithWatchShutdown(st.life).WithLink(state).WithCommands(state)
+	harnessSettingsService := harnesssettings.New(harnesssettings.Options{
+		Store: s, Sessions: sessions, Follower: follower, Shutdown: st.life, Machines: machineCalls,
+		ImportDocuments: agentfiles.ImportDocuments{},
+		Install: func(ctx context.Context, tx *store.Tx, machineID, harness string) error {
+			if err := clients.CheckHarnessInstall(ctx, tx, machineID, harness); err != nil {
+				return err
+			}
+			return agentService.QueueHarnessInstall(ctx, tx, machineID, harness)
+		},
+	})
 	handler := api.NewHandler(api.Options{
 		Sessions:    sessions,
 		Origins:     origins,
@@ -579,16 +755,26 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		SignIns:     signInService,
 		Settings:    settingsService,
 		Requests:    requestService,
-		Files:       checkoutService.Files(),
+		Files:       labelService.Files(checkoutService.Files()),
 		Git:         checkoutService.Git(),
 		Workflows:   workflowService,
 		Tests:       testService,
 		Attachments: attachmentService,
+		AgentFiles:  agentFilesService,
+		Terminals:   terminalService,
+		Previews:    previewService,
+		Actions:     actionService,
+		Maps:        mapService,
+		Mockups:     mockupService,
 		Streams:     true,
 		// A stop ends each shared stream as promptly as a direct watch.
 		StreamShutdown: st.life,
 		// The panic of a watch on a shared stream goes where net/http logs a direct call's panic.
 		Logger: log,
+		// The notifications through ntfy. Stage 2, part 9, sprint E.
+		Notifications: notificationService,
+
+		HarnessSettings: harnessSettingsService,
 	})
 
 	// The last probe comes immediately before the listener opens.
@@ -822,4 +1008,14 @@ func (s *Server) Close() error {
 	s.cancel(errClosed)
 	<-s.done
 	return s.closeErr
+}
+
+// displayBindHost is the host on which the display ports listen: the host of the listen address,
+// or every address when it names none. Stage 2, part 9, sprint G.
+func displayBindHost(listenAddr string) string {
+	host, _, err := net.SplitHostPort(listenAddr)
+	if err != nil {
+		return "127.0.0.1"
+	}
+	return host
 }

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/checkout"
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/terminal"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
@@ -65,6 +66,18 @@ type Options struct {
 	// Generate writes a text with a harness for GenerateText (stage 2, part 9). Nil, or a result
 	// without a reply and without an error, answers the call unsupported.
 	Generate func(context.Context, *linkv1.GenerateText) (*linkv1.GenerateTextReply, *linkv1.CallError)
+	// Terminals holds the machine's shells for the terminal calls (stage 2, part 9, sprint C). Nil
+	// answers them unsupported.
+	Terminals *terminal.Manager
+	// Previews passes HttpExchange to the machine's previews (stage 2, part 9, sprint G). Nil answers
+	// the call unsupported.
+	Previews Previews
+	// ActionLogs is the folder of the logs of the action runs, for ReadActionLog (stage 2, part 9,
+	// sprint F). Empty answers the call unsupported.
+	ActionLogs string
+	// Archive holds the archived scratch files for ListArchive and RestoreArchived (stage 2, part 9,
+	// sprint J). Nil answers them unsupported.
+	Archive Archive
 }
 
 // Server answers machine calls. One Server serves every service stream of the process, so that its

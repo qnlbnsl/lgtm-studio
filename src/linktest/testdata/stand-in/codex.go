@@ -1,9 +1,15 @@
 package main
 
 import (
+	"bufio"
+	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"os"
+	"path/filepath"
+	"sync"
 	"time"
 )
 
@@ -135,6 +141,167 @@ func (s *standIn) askCodex(current *turn, id string) (answer string, running boo
 			if ended {
 				return "cancelled", false
 			}
+		}
+	}
+}
+
+// The device sign-in of the pinned Codex app-server (stage 2, part 6, rules 50 to 58, checks G7 to
+// G9). When the scripts folder holds device-codex.json beside the copy named codex, that copy plays
+// codex app-server with the device sign-in of Codex 0.172.0
+// (app-server-protocol/src/protocol/v2/account.rs, lines 77 to 181 and 920 to 927):
+//
+//   - account/login/start with the type chatgptDeviceCode answers the type, a loginId, and the
+//     verificationUrl and userCode of device-codex.json.
+//   - When the file that approve names exists, the owner has approved the code. The stand-in writes
+//     the session document of device-codex.json as auth.json into CODEX_HOME, as Codex does with
+//     cli_auth_credentials_store = "file", and sends account/login/completed with success.
+//   - account/login/cancel ends the waiting login, answers, and sends account/login/completed
+//     without success.
+//
+// Every other request is answered as the reading of an account answers it (usage.go), and each
+// method is appended to usage-codex.log as there. The role starts before main, so that main.go and
+// usage.go need no change, and only when device-codex.json exists.
+const codexDeviceAnswers = "device-codex.json"
+
+// codexDevice is device-codex.json.
+type codexDevice struct {
+	VerificationURL string          `json:"verification_url"`
+	UserCode        string          `json:"user_code"`
+	Approve         string          `json:"approve"`
+	Session         json.RawMessage `json:"session"`
+}
+
+func init() {
+	if len(os.Args) != 2 || filepath.Base(os.Args[0]) != "codex" || os.Args[1] != "app-server" {
+		return
+	}
+	dir := filepath.Dir(os.Args[0])
+	if _, err := os.Stat(filepath.Join(dir, codexDeviceAnswers)); err != nil {
+		return
+	}
+	os.Exit(exitCode(serveCodexDevice(dir, os.Stdin, os.Stdout)))
+}
+
+// lockedWriter writes each frame whole, from the reading loop and from a waiting login.
+type lockedWriter struct {
+	mu  sync.Mutex
+	out io.Writer
+}
+
+func (w *lockedWriter) Write(p []byte) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.out.Write(p)
+}
+
+// serveCodexDevice answers the app-server's requests until its input ends.
+func serveCodexDevice(dir string, input io.Reader, output io.Writer) error {
+	out := &lockedWriter{out: output}
+	done := make(chan struct{})
+	var waiting sync.WaitGroup
+	defer waiting.Wait()
+	defer close(done)
+	var mu sync.Mutex
+	cancelled := map[string]chan struct{}{}
+	logins := 0
+	reader := bufio.NewReader(input)
+	for {
+		line, err := reader.ReadBytes('\n')
+		if len(bytes.TrimSpace(line)) > 0 {
+			var message struct {
+				ID     json.RawMessage `json:"id"`
+				Method string          `json:"method"`
+				Params json.RawMessage `json:"params"`
+			}
+			if json.Unmarshal(line, &message) != nil {
+				return errors.New("Codex received a line that is not JSON.")
+			}
+			appendUsageLog(dir, usageCodexLog, message.Method)
+			switch message.Method {
+			case "account/login/start":
+				var params struct {
+					Type string `json:"type"`
+				}
+				var device codexDevice
+				if json.Unmarshal(message.Params, &params) != nil || params.Type != "chatgptDeviceCode" ||
+					readUsageAnswers(filepath.Join(dir, codexDeviceAnswers), &device) != nil {
+					if werr := writeUsageFrame(out, map[string]any{"id": message.ID, "error": map[string]any{"code": -32600, "message": "Invalid request"}}); werr != nil {
+						return werr
+					}
+					continue
+				}
+				logins++
+				loginID := fmt.Sprintf("stand-in-login-%d", logins)
+				stop := make(chan struct{})
+				mu.Lock()
+				cancelled[loginID] = stop
+				mu.Unlock()
+				if werr := writeUsageFrame(out, map[string]any{"id": message.ID, "result": map[string]any{
+					"type": "chatgptDeviceCode", "loginId": loginID,
+					"verificationUrl": device.VerificationURL, "userCode": device.UserCode}}); werr != nil {
+					return werr
+				}
+				waiting.Add(1)
+				go func() {
+					defer waiting.Done()
+					awaitCodexApproval(out, device, loginID, stop, done)
+				}()
+			case "account/login/cancel":
+				var params struct {
+					LoginID string `json:"loginId"`
+				}
+				_ = json.Unmarshal(message.Params, &params)
+				mu.Lock()
+				stop, found := cancelled[params.LoginID]
+				delete(cancelled, params.LoginID)
+				mu.Unlock()
+				status := "notFound"
+				if found {
+					close(stop)
+					status = "canceled"
+				}
+				if werr := writeUsageFrame(out, map[string]any{"id": message.ID, "result": map[string]any{"status": status}}); werr != nil {
+					return werr
+				}
+			default:
+				if werr := answerCodex(dir, out, message.ID, message.Method, message.Params); werr != nil {
+					return werr
+				}
+			}
+		}
+		if err != nil {
+			return nil
+		}
+	}
+}
+
+// awaitCodexApproval waits until the owner approves the code, or the login is cancelled, or the
+// input ends. An approval writes the session as auth.json of CODEX_HOME and completes the login.
+func awaitCodexApproval(out io.Writer, device codexDevice, loginID string, stop, done <-chan struct{}) {
+	completed := func(success bool) {
+		_ = writeUsageFrame(out, map[string]any{"method": "account/login/completed", "params": map[string]any{
+			"loginId": loginID, "success": success, "error": nil}})
+	}
+	ticker := time.NewTicker(20 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-stop:
+			completed(false)
+			return
+		case <-done:
+			return
+		case <-ticker.C:
+			if _, err := os.Stat(device.Approve); device.Approve == "" || err != nil {
+				continue
+			}
+			home := os.Getenv("CODEX_HOME")
+			if home == "" || os.WriteFile(filepath.Join(home, "auth.json"), device.Session, 0o600) != nil {
+				completed(false)
+				return
+			}
+			completed(true)
+			return
 		}
 	}
 }

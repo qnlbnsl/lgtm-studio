@@ -25,3 +25,19 @@ path "lgtm/metadata/server/sign-ins/+" {
 path "lgtm/metadata/server/sign-ins/+/machines/+" {
   capabilities = ["delete"]
 }
+
+path "lgtm/data/server/notifications/ntfy-token" {
+  capabilities = ["read", "create", "update"]
+}
+
+path "lgtm/metadata/server/notifications/ntfy-token" {
+  capabilities = ["delete"]
+}
+
+path "lgtm/data/server/agent-secrets/+" {
+  capabilities = ["read", "create", "update"]
+}
+
+path "lgtm/metadata/server/agent-secrets/+" {
+  capabilities = ["delete"]
+}

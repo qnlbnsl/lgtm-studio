@@ -181,6 +181,13 @@ export declare type MockupState = Message<"lgtm.v1.MockupState"> & {
    * @generated from field: repeated lgtm.v1.ScreenUse uses = 9;
    */
   uses: ScreenUse[];
+
+  /**
+   * The comments on the whole design and the replies under them, oldest first.
+   *
+   * @generated from field: repeated lgtm.v1.MockComment comments = 10;
+   */
+  comments: MockComment[];
 };
 
 /**
@@ -252,7 +259,7 @@ export declare type MockScreen = Message<"lgtm.v1.MockScreen"> & {
   states: string[];
 
   /**
-   * The owner's comments.
+   * The owner's comments on the screen and the replies under them, oldest first.
    *
    * @generated from field: repeated lgtm.v1.MockComment comments = 9;
    */
@@ -266,7 +273,7 @@ export declare type MockScreen = Message<"lgtm.v1.MockScreen"> & {
 export declare const MockScreenSchema: GenMessage<MockScreen>;
 
 /**
- * MockComment is one comment of the owner on a screen.
+ * MockComment is one comment of the owner, or an agent's reply under one.
  *
  * @generated from message lgtm.v1.MockComment
  */
@@ -279,11 +286,39 @@ export declare type MockComment = Message<"lgtm.v1.MockComment"> & {
   text: string;
 
   /**
-   * When the owner wrote it.
+   * When it was written.
    *
    * @generated from field: google.protobuf.Timestamp at = 2;
    */
   at?: Timestamp | undefined;
+
+  /**
+   * The comment's identifier, stable across watches.
+   *
+   * @generated from field: string id = 3;
+   */
+  id: string;
+
+  /**
+   * The agent that wrote the reply. Empty for the owner's comment.
+   *
+   * @generated from field: string agent_id = 4;
+   */
+  agentId: string;
+
+  /**
+   * The comment that this reply answers. Empty for the owner's comment.
+   *
+   * @generated from field: string reply_to = 5;
+   */
+  replyTo: string;
+
+  /**
+   * The revision of the screen that the reply names. Compare opens it. Absent without one.
+   *
+   * @generated from field: optional uint32 rev = 6;
+   */
+  rev?: number | undefined;
 };
 
 /**
@@ -619,6 +654,13 @@ export declare type ApproveScreenRequest = Message<"lgtm.v1.ApproveScreenRequest
    * @generated from field: string screen_id = 2;
    */
   screenId: string;
+
+  /**
+   * The revision of the screen that the owner saw. A newer revision refuses the approval.
+   *
+   * @generated from field: uint32 rev = 3;
+   */
+  rev: number;
 };
 
 /**
@@ -653,6 +695,13 @@ export declare type ApproveDesignRequest = Message<"lgtm.v1.ApproveDesignRequest
    * @generated from field: string project_id = 1;
    */
   projectId: string;
+
+  /**
+   * The revision of the mockups that the owner saw. A newer revision refuses the approval.
+   *
+   * @generated from field: uint32 revision = 2;
+   */
+  revision: number;
 };
 
 /**
@@ -1082,7 +1131,8 @@ export declare type CreateDesignFileResponse = Message<"lgtm.v1.CreateDesignFile
 export declare const CreateDesignFileResponseSchema: GenMessage<CreateDesignFileResponse>;
 
 /**
- * OpenDesignEditorRequest names a project or a repository.
+ * OpenDesignEditorRequest names a project, whose newest mockups name their design file, or a
+ * repository, whose design file is recorded.
  *
  * @generated from message lgtm.v1.OpenDesignEditorRequest
  */

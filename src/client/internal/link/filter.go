@@ -443,6 +443,9 @@ func (f *OutgoingFilter) filterReport(event *linkv1.Event) (*linkv1.Event, error
 		f.omitKey(&started.EffortId, 128)
 		f.omitKey(&started.ModeId, 128)
 		f.omitKey(&started.WorktreePath, 8192)
+		if file := started.RepositoryFile; file != nil && !f.screenRepositoryFile(file) {
+			return nil, errInvalidReport
+		}
 	case *linkv1.Event_AgentStartFailed:
 		if report.AgentStartFailed == nil {
 			return nil, errInvalidReport
@@ -500,8 +503,33 @@ func (f *OutgoingFilter) filterReport(event *linkv1.Event) (*linkv1.Event, error
 		if f.containsSecret(string(report.SignInOutput.GetData())) {
 			return nil, errStaleOutputFilter
 		}
+	case *linkv1.Event_HarnessInstallOutput:
+		// The output of an installation is its recipe and its course, which the runner writes itself
+		// (stage 2, part 10, rule 52). A piece that holds a secret is refused.
+		if !validHarnessInstallOutput(report.HarnessInstallOutput) {
+			return nil, errInvalidReport
+		}
 	case *linkv1.Event_SignInFinished:
 		if !validSignInFinished(report.SignInFinished) {
+			return nil, errInvalidReport
+		}
+	case *linkv1.Event_SignInCode:
+		// The address and the code of a device sign-in. The final check refuses a secret in them.
+		if !validSignInCode(report.SignInCode) {
+			return nil, errInvalidReport
+		}
+	case *linkv1.Event_PreviewObserved:
+		// The error of a failed preview is the end of its output, masked as an agent's output is
+		// (stage 2, part 9, sprint G).
+		observed := report.PreviewObserved
+		if !validPreviewObserved(observed) {
+			return nil, errInvalidReport
+		}
+		observed.Error = f.displayText(observed.GetError(), previewErrorLimit)
+	case *linkv1.Event_ActionRunStarted, *linkv1.Event_ActionStepChanged, *linkv1.Event_ActionRunEnded:
+		// The plan, the steps and the end of an action run (stage 2, part 9, sprint F). Names from
+		// the action file and the texts of failed tests are masked as an agent's output is.
+		if !f.screenActionReport(event) {
 			return nil, errInvalidReport
 		}
 	case *linkv1.Event_AgentStarts, *linkv1.Event_MessageDelivered, *linkv1.Event_RequestClosed:
@@ -717,14 +745,11 @@ func (f *OutgoingFilter) screenDescription(report *linkv1.HarnessDescribed) {
 	}
 }
 
-// describedDefaultMode is the mode of the level "Automatic review" on a described harness. A new
-// lead without a saved level gets it, so a signed-in description must offer it. The Codex adapter
-// offers no mode auto.
+// describedDefaultMode is the mode of the level "Automatic review" on a described harness, as the
+// harness's profile names it. A new lead without a saved level gets it, so a signed-in description
+// must offer it (stage 2, part 7, rule 5).
 func describedDefaultMode(harness string) string {
-	if harness == "codex" {
-		return "agent"
-	}
-	return "auto"
+	return runner.HarnessDefaultMode(harness)
 }
 
 func (f *OutgoingFilter) screenOptions(options []*linkv1.HarnessOption) []*linkv1.HarnessOption {
@@ -799,11 +824,14 @@ func (f *OutgoingFilter) reportTextSafe(message protoreflect.Message) bool {
 			safe = f.reportTextSafe(value.Message())
 		case field.Kind() == protoreflect.StringKind:
 			safe = !f.containsSecret(value.String())
-		case field.FullName() == testSourcePackedSHA256:
-			// The digest of a packed source is the hash of the repository's files, not a text.
+		case field.FullName() == testSourcePackedSHA256, field.FullName() == testSourceHeaderSHA256,
+			field.FullName() == repositoryFileSHA256:
+			// The digest of a packed source is the hash of the repository's files, and the digest of a
+			// repository file the hash of its text (stage 2, part 10, rule 34); neither is a text.
 			safe = true
-		case field.FullName() == signInOutputData:
-			// The masked output of a sign-in program is the only bytes of a report.
+		case field.FullName() == signInOutputData, field.FullName() == harnessInstallOutputData:
+			// The masked output of a sign-in program and the output of an installation are the only
+			// bytes of a report that are text.
 			safe = !f.containsSecret(string(value.Bytes()))
 		case field.Kind() == protoreflect.BytesKind || field.Kind() == protoreflect.GroupKind:
 			safe = false
@@ -816,8 +844,51 @@ func (f *OutgoingFilter) reportTextSafe(message protoreflect.Message) bool {
 // testSourcePackedSHA256 names the digest of TestSourcePacked, which reportTextSafe lets pass.
 var testSourcePackedSHA256 = (&linkv1.TestSourcePacked{}).ProtoReflect().Descriptor().Fields().ByName("sha256").FullName()
 
+// testSourceHeaderSHA256 names the digest of the header of PutTestSource and HasTestSource, the
+// same digest as TestSourcePacked's, which reportTextSafe lets pass.
+var testSourceHeaderSHA256 = (&linkv1.TestSourceHeader{}).ProtoReflect().Descriptor().Fields().ByName("sha256").FullName()
+
+// repositoryFileSHA256 names the digest of a repository file, which reportTextSafe lets pass.
+var repositoryFileSHA256 = (&linkv1.RepositoryFile{}).ProtoReflect().Descriptor().Fields().ByName("sha256").FullName()
+
+// repositoryFileTextLimit is the largest text of a repository file that AgentStarted carries (stage
+// 2, part 10, rule 34b).
+const repositoryFileTextLimit = 32768
+
+// screenRepositoryFile checks the repository file of AgentStarted: CLAUDE.md or AGENTS.md, a
+// SHA-256, and a text only for a file that is not given, of at most 32,768 bytes. A text that holds a
+// known secret is left out, so that the owner's request never carries it; the file then reaches no
+// agent until the owner approves a content without it.
+func (f *OutgoingFilter) screenRepositoryFile(file *linkv1.RepositoryFile) bool {
+	if name := file.GetName(); name != "CLAUDE.md" && name != "AGENTS.md" || len(file.GetSha256()) != sha256.Size {
+		return false
+	}
+	if file.Text == nil {
+		return true
+	}
+	if file.GetGiven() || len(file.GetText()) > repositoryFileTextLimit || !utf8.ValidString(file.GetText()) {
+		return false
+	}
+	if f.containsSecret(file.GetText()) {
+		file.Text = nil
+	}
+	return true
+}
+
 // signInOutputData names the bytes of SignInOutput, which reportTextSafe screens as text.
 var signInOutputData = (&linkv1.SignInOutput{}).ProtoReflect().Descriptor().Fields().ByName("data").FullName()
+
+// harnessInstallOutputData names the bytes of HarnessInstallOutput, which reportTextSafe screens as
+// text (stage 2, part 10, rule 52).
+var harnessInstallOutputData = (&linkv1.HarnessInstallOutput{}).ProtoReflect().Descriptor().Fields().ByName("output").FullName()
+
+// validHarnessInstallOutput checks a piece of an installation's output: a harness that the runner
+// knows, and one to 65,536 bytes.
+func validHarnessInstallOutput(output *linkv1.HarnessInstallOutput) bool {
+	size := len(output.GetOutput())
+	return output != nil && len(output.GetHarness()) <= harnessSlugLimit && runner.KnownHarness(output.GetHarness()) &&
+		size > 0 && size <= installOutputLimit
+}
 
 // Limits of the reports of a sign-in attempt, from link revision 4 as amended on 2026-12-02.
 const (
@@ -838,6 +909,38 @@ func validSignInFinished(finished *linkv1.SignInFinished) bool {
 	return finished != nil && validCommandID(finished.GetAttemptId()) &&
 		finished.GetOutcome() >= linkv1.SignInOutcome_SIGN_IN_OUTCOME_SIGNED_IN &&
 		finished.GetOutcome() <= linkv1.SignInOutcome_SIGN_IN_OUTCOME_OTHER
+}
+
+// Limits of SignInCode, from link revision 4 as amended on 2026-12-02.
+const (
+	signInAddressLimit = 512
+	signInCodeLimit    = 32
+)
+
+// validSignInCode checks the address and the code of a device sign-in: its attempt, an https
+// address of at most 512 bytes, one to 32 letters, digits and dashes, and the time of its expiry.
+// The runner accepts only the host of the pinned Codex's device sign-in.
+func validSignInCode(code *linkv1.SignInCode) bool {
+	if code == nil || !validCommandID(code.GetAttemptId()) || code.GetExpiresAt() == nil || !code.GetExpiresAt().IsValid() {
+		return false
+	}
+	address := code.GetVerificationUrl()
+	parsed, err := url.Parse(address)
+	if len(address) > signInAddressLimit || err != nil || parsed.Scheme != "https" || parsed.Host == "" ||
+		parsed.User != nil || strings.ContainsAny(address, " \t\r\n") {
+		return false
+	}
+	user := code.GetUserCode()
+	if user == "" || len(user) > signInCodeLimit {
+		return false
+	}
+	for i := range len(user) {
+		c := user[i]
+		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c == '-') {
+			return false
+		}
+	}
+	return true
 }
 
 // screenAccountUsage drops a window whose key or model the filter refuses. The account identifier
@@ -1015,4 +1118,110 @@ func validAttachmentType(mediaType string) bool {
 		}
 	}
 	return true
+}
+
+// previewErrorLimit is the most bytes of the error of a preview.
+const previewErrorLimit = 2048
+
+// validPreviewObserved checks the report of a preview's state: its identifier, a known state, and an
+// error of at most 2 KiB that only a failed preview has.
+func validPreviewObserved(observed *linkv1.PreviewObserved) bool {
+	if observed == nil || !validCommandID(observed.GetPreviewId()) || !utf8.ValidString(observed.GetError()) ||
+		len(observed.GetError()) > previewErrorLimit {
+		return false
+	}
+	switch observed.GetState() {
+	case linkv1.PreviewRunState_PREVIEW_RUN_STATE_STARTING, linkv1.PreviewRunState_PREVIEW_RUN_STATE_RUNNING,
+		linkv1.PreviewRunState_PREVIEW_RUN_STATE_STOPPED:
+		return observed.GetError() == ""
+	case linkv1.PreviewRunState_PREVIEW_RUN_STATE_FAILED:
+		return true
+	}
+	return false
+}
+
+// Limits of the reports of an action run, from the rules of "Actions".
+const (
+	actionPlanLimit     = 64
+	actionNameLimit     = 512
+	actionReasonLimit   = 512
+	actionFailuresLimit = 50
+	actionFailureName   = 512
+	actionFailureText   = 1024
+)
+
+// screenActionReport checks the shape of a report of an action run and masks its texts: the names
+// of the plan, the reason of the end, and the name, file and message of each failed test.
+func (f *OutgoingFilter) screenActionReport(event *linkv1.Event) bool {
+	if !validActionReport(event) {
+		return false
+	}
+	switch report := event.GetReport().(type) {
+	case *linkv1.Event_ActionRunStarted:
+		for _, job := range report.ActionRunStarted.GetJobs() {
+			job.Id = f.displayText(normalizeReportString(job.GetId()), actionNameLimit)
+			job.Name = f.displayText(normalizeReportString(job.GetName()), actionNameLimit)
+			for i, step := range job.GetSteps() {
+				job.Steps[i] = f.displayText(normalizeReportString(step), actionNameLimit)
+			}
+		}
+	case *linkv1.Event_ActionRunEnded:
+		ended := report.ActionRunEnded
+		ended.Reason = f.displayText(normalizeReportString(ended.GetReason()), actionReasonLimit)
+		for _, failure := range ended.GetTests().GetFailures() {
+			failure.Name = f.displayText(normalizeReportString(failure.GetName()), actionFailureName)
+			failure.File = f.displayText(normalizeReportString(failure.GetFile()), actionFailureName)
+			failure.Message = f.displayText(normalizeReportString(failure.GetMessage()), actionFailureText)
+		}
+	}
+	return true
+}
+
+// validActionReport checks the shape of a report of an action run: its run, at most 64 jobs of at
+// most 64 steps, a known state, an end that ends, and at most 50 failed tests.
+func validActionReport(event *linkv1.Event) bool {
+	switch report := event.GetReport().(type) {
+	case *linkv1.Event_ActionRunStarted:
+		started := report.ActionRunStarted
+		if started == nil || !validCommandID(started.GetRunId()) || len(started.GetJobs()) > actionPlanLimit {
+			return false
+		}
+		for _, job := range started.GetJobs() {
+			if job == nil || len(job.GetSteps()) > actionPlanLimit {
+				return false
+			}
+		}
+		return true
+	case *linkv1.Event_ActionStepChanged:
+		changed := report.ActionStepChanged
+		return changed != nil && validCommandID(changed.GetRunId()) && changed.GetJob() < actionPlanLimit &&
+			changed.GetStep() < actionPlanLimit && validRunState(changed.GetState())
+	case *linkv1.Event_ActionRunEnded:
+		ended := report.ActionRunEnded
+		if ended == nil || !validCommandID(ended.GetRunId()) || !terminalRunState(ended.GetOutcome()) ||
+			len(ended.GetReason()) > actionReasonLimit || len(ended.GetTests().GetFailures()) > actionFailuresLimit {
+			return false
+		}
+		for _, failure := range ended.GetTests().GetFailures() {
+			if failure == nil {
+				return false
+			}
+		}
+		return true
+	}
+	return false
+}
+
+func validRunState(state linkv1.RunState) bool {
+	return state >= linkv1.RunState_RUN_STATE_QUEUED && state <= linkv1.RunState_RUN_STATE_SKIPPED
+}
+
+// terminalRunState says whether a state ends a run.
+func terminalRunState(state linkv1.RunState) bool {
+	switch state {
+	case linkv1.RunState_RUN_STATE_PASSED, linkv1.RunState_RUN_STATE_FAILED, linkv1.RunState_RUN_STATE_CANCELLED,
+		linkv1.RunState_RUN_STATE_ERRORED:
+		return true
+	}
+	return false
 }

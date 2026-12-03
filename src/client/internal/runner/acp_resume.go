@@ -43,7 +43,7 @@ func finishedTurn() *runnerTurn {
 //
 // The opening request asks for the same options as session/new, so that every later turn of a
 // Claude Code session begins with its start report.
-func (s *acpSession) reopen(ctx context.Context, harness, directory, resume string, config *[]acpConfig) error {
+func (s *acpSession) reopen(ctx context.Context, harness, directory, resume string, choices *acpOpenedChoices) error {
 	if !acpIdentifier(resume, acpResumedSessionLimit) {
 		return acpSetupFailed
 	}
@@ -60,12 +60,6 @@ func (s *acpSession) reopen(ctx context.Context, harness, directory, resume stri
 		return acpSetupFailed
 	}
 	params["sessionId"] = resume
-	var reopened struct {
-		Config []acpConfig `json:"configOptions"`
-	}
-	if err := s.call(ctx, method, params, &reopened, s.checkDirectory); err != nil {
-		return err
-	}
-	*config = reopened.Config
-	return nil
+	// The answer holds the session's choices in either shape (acp_choices.go).
+	return s.call(ctx, method, params, choices, s.checkDirectory)
 }

@@ -310,7 +310,9 @@ type LookAtFolder struct {
 	OperationId string `protobuf:"bytes,1,opt,name=operation_id,json=operationId,proto3" json:"operation_id,omitempty"`
 	// The owner's exact typed path, up to 4,096 bytes. It is absolute, a single tilde, or
 	// starts with a tilde and slash. The website call refuses a longer or invalid path.
-	Path          string `protobuf:"bytes,2,opt,name=path,proto3" json:"path,omitempty"`
+	Path string `protobuf:"bytes,2,opt,name=path,proto3" json:"path,omitempty"`
+	// AddRepository asks the client to remember the resolved checkout when inspection succeeds.
+	SaveCheckout  bool `protobuf:"varint,3,opt,name=save_checkout,json=saveCheckout,proto3" json:"save_checkout,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -357,6 +359,13 @@ func (x *LookAtFolder) GetPath() string {
 		return x.Path
 	}
 	return ""
+}
+
+func (x *LookAtFolder) GetSaveCheckout() bool {
+	if x != nil {
+		return x.SaveCheckout
+	}
+	return false
 }
 
 // FolderSeen reports one folder operation. The authenticated stream identifies the machine.
@@ -1623,10 +1632,11 @@ var File_lgtm_link_v1_folders_proto protoreflect.FileDescriptor
 
 const file_lgtm_link_v1_folders_proto_rawDesc = "" +
 	"\n" +
-	"\x1algtm/link/v1/folders.proto\x12\flgtm.link.v1\x1a\x18lgtm/link/v1/serve.proto\"E\n" +
+	"\x1algtm/link/v1/folders.proto\x12\flgtm.link.v1\x1a\x18lgtm/link/v1/serve.proto\"j\n" +
 	"\fLookAtFolder\x12!\n" +
 	"\foperation_id\x18\x01 \x01(\tR\voperationId\x12\x12\n" +
-	"\x04path\x18\x02 \x01(\tR\x04path\"\xc4\x01\n" +
+	"\x04path\x18\x02 \x01(\tR\x04path\x12#\n" +
+	"\rsave_checkout\x18\x03 \x01(\bR\fsaveCheckout\"\xc4\x01\n" +
 	"\n" +
 	"FolderSeen\x12!\n" +
 	"\foperation_id\x18\x01 \x01(\tR\voperationId\x12\x1d\n" +

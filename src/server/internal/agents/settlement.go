@@ -89,8 +89,14 @@ func (s *Service) applySettlement(ctx context.Context, tx *store.Tx, machineID s
 	case link.CommandPrompt:
 		switch outcome {
 		case link.OutcomeFailed, link.OutcomeExpired, link.OutcomeUnsupported:
-			return s.finishLeadState(ctx, tx, target.agentID, "idle", "", false, lead.holdsFolder, target.turn,
-				webv1.ThreadNoteKind_THREAD_NOTE_KIND_MESSAGE_NOT_DELIVERED)
+			if _, _, err := settleWaitingMessage(ctx, tx, target.agentID, target.startID, target.turn, "not_delivered", false); err != nil {
+				return err
+			}
+			if err := appendSettlementNote(ctx, tx, target.agentID, target.turn,
+				webv1.ThreadNoteKind_THREAD_NOTE_KIND_MESSAGE_NOT_DELIVERED); err != nil {
+				return err
+			}
+			return s.continueAfterTurn(ctx, tx, target.agentID, target.startID, target.turn, lead.holdsFolder)
 		case link.OutcomeTimedOut:
 			return s.failSettledLead(ctx, tx, machineID, target, "machine_did_not_answer", lead.holdsFolder, cutoff)
 		case link.OutcomeHistoryRestored:

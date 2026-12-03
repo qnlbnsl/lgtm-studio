@@ -38,6 +38,7 @@ message lgtm.link.v1.Prompt
   3 turn uint64
   4 text string
   5 attachments lgtm.link.v1.MessageAttachment repeated
+  6 dispatch_order uint64
 message lgtm.link.v1.CancelTurn
   1 agent_id string
   2 start_id string

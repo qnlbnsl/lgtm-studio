@@ -37,9 +37,6 @@ const mergeUndoLimit = 15 * time.Second
 // the server refuses the merge with the reason "unknown", as after a restart.
 var ErrMergeUnknown = errors.New("folders: the merge could not be confirmed undone")
 
-// fallbackMergeIdentity names the merge commit when the client's own Git settings name no one.
-var fallbackMergeIdentity = []string{"-c", "user.name=LGTM Studio", "-c", "user.email=lgtm-studio@localhost"}
-
 // MergeOptions supplies the workspace, screening and the limit of a merge.
 type MergeOptions struct {
 	// Workspace is the client's workspace. Temporary worktrees go into its folder merges.
@@ -219,7 +216,7 @@ func (m *merge) run(ctx context.Context) (MergeResult, error) {
 	} else if _, code, err := m.git1(ctx, m.dir, "var", "GIT_COMMITTER_IDENT"); err != nil {
 		return MergeResult{}, err
 	} else if code != 0 {
-		args = append(args, fallbackMergeIdentity...)
+		args = append(args, FallbackMergeIdentityArgs()...)
 	}
 	message := m.command.GetMessage()
 	if m.command.GetRemoveCredits() {
@@ -557,6 +554,11 @@ func IdentityArgs(identity *linkv1.GitIdentity) []string {
 		"-c", "author.name=" + name, "-c", "author.email=" + email,
 		"-c", "committer.name=" + name, "-c", "committer.email=" + email,
 	}
+}
+
+// FallbackMergeIdentityArgs names a merge commit when Git has no committer identity.
+func FallbackMergeIdentityArgs() []string {
+	return IdentityArgs(&linkv1.GitIdentity{Name: "LGTM Studio", Email: "lgtm-studio@localhost"})
 }
 
 // generatedCredit is the start of the line of a harness that says it wrote a change.

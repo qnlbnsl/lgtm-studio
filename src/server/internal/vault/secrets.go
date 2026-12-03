@@ -16,6 +16,10 @@ const (
 	maxSecretNameBytes   = 256
 )
 
+// NtfyTokenSecret names the token of the owner's ntfy server, which the notifications send with
+// each message. Stage 2, part 9, sprint E.
+const NtfyTokenSecret = "notifications/ntfy-token"
+
 // ErrSecretName reports a secret name outside the allowed form. No request is sent for it.
 var ErrSecretName = errors.New("The secret name is invalid.")
 

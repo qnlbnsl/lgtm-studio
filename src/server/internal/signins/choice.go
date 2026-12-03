@@ -160,4 +160,5 @@ func (s *Service) ConnectAgents(service *agents.Service) {
 		return service.SignInSecretChanged(ctx, tx, id, revision)
 	})
 	s.SetCurrentStart(service.CurrentStartHolds)
+	s.refreshDescription = service.RefreshHarnessSignIn
 }

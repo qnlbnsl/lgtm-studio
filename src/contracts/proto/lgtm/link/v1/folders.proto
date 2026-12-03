@@ -26,6 +26,8 @@ message LookAtFolder {
   // The owner's exact typed path, up to 4,096 bytes. It is absolute, a single tilde, or
   // starts with a tilde and slash. The website call refuses a longer or invalid path.
   string path = 2;
+  // AddRepository asks the client to remember the resolved checkout when inspection succeeds.
+  bool save_checkout = 3;
 }
 
 // FolderSeen reports one folder operation. The authenticated stream identifies the machine.

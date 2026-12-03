@@ -1,0 +1,99 @@
+package harnesssettings
+
+import (
+	"context"
+	"errors"
+
+	"connectrpc.com/connect"
+	"github.com/jackc/pgx/v5"
+	"google.golang.org/protobuf/proto"
+
+	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/selection"
+)
+
+const settingsTopic = "harness_settings"
+
+var harnesses = []string{"claude", "codex", "gemini", "cursor"}
+
+func checkSettings(settings *webv1.HarnessSettings) (*webv1.HarnessSettings, error) {
+	bad := connect.NewError(connect.CodeInvalidArgument, errors.New("The harness settings are invalid."))
+	if settings == nil ||
+		(settings.GetLeadHarness() != "" && !selection.SupportedHarness(settings.GetLeadHarness())) ||
+		!selection.ValidOptionalIdentifier(settings.GetLeadModelId()) ||
+		!selection.ValidOptionalIdentifier(settings.GetLeadEffortId()) {
+		return nil, bad
+	}
+	rows := make(map[string]*webv1.HarnessDefault, len(harnesses))
+	for _, row := range settings.GetHarnesses() {
+		harness := row.GetHarness()
+		if !selection.SupportedHarness(harness) || rows[harness] != nil ||
+			!selection.ValidOptionalIdentifier(row.GetModelId()) || !selection.ValidOptionalIdentifier(row.GetEffortId()) {
+			return nil, bad
+		}
+		switch row.GetRunMode() {
+		case webv1.RunMode_RUN_MODE_INTERACTIVE:
+			return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("Not built yet."))
+		case webv1.RunMode_RUN_MODE_UNSPECIFIED, webv1.RunMode_RUN_MODE_ACP:
+			rows[harness] = row
+		default:
+			return nil, bad
+		}
+	}
+	out := proto.CloneOf(settings)
+	out.Harnesses = nil
+	for _, harness := range harnesses {
+		row := &webv1.HarnessDefault{Harness: harness, RunMode: webv1.RunMode_RUN_MODE_ACP}
+		if saved := rows[harness]; saved != nil {
+			row.ModelId, row.EffortId = saved.ModelId, saved.EffortId
+		}
+		out.Harnesses = append(out.Harnesses, row)
+	}
+	return out, nil
+}
+
+type querier interface {
+	QueryRow(context.Context, string, ...any) pgx.Row
+}
+
+func readSettings(ctx context.Context, q querier) (*webv1.HarnessSettings, error) {
+	var data []byte
+	if err := q.QueryRow(ctx, `SELECT settings FROM harness_settings WHERE id = 1`).Scan(&data); err != nil {
+		return nil, err
+	}
+	settings := &webv1.HarnessSettings{}
+	if err := proto.Unmarshal(data, settings); err != nil {
+		return nil, err
+	}
+	return checkSettings(settings)
+}
+
+// Defaults reads the start defaults for one harness. An earlier store schema has no overrides.
+func Defaults(ctx context.Context, q querier, harness string) (selection.Choice, error) {
+	var installed bool
+	if err := q.QueryRow(ctx, "SELECT to_regclass('harness_settings') IS NOT NULL").Scan(&installed); err != nil || !installed {
+		return selection.Choice{}, err
+	}
+	settings, err := readSettings(ctx, q)
+	if err != nil {
+		return selection.Choice{}, err
+	}
+	for _, row := range settings.GetHarnesses() {
+		if row.GetHarness() == harness {
+			return selection.Choice{Model: row.GetModelId(), Effort: row.GetEffortId()}, nil
+		}
+	}
+	return selection.Choice{}, nil
+}
+
+func saveSettings(ctx context.Context, tx *store.Tx, settings *webv1.HarnessSettings) error {
+	data, err := proto.Marshal(settings)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE harness_settings SET settings = $1 WHERE id = 1`, data); err != nil {
+		return err
+	}
+	return tx.RecordOnce(store.ChangeRef{Topic: settingsTopic, Key: "settings", Change: store.Saved})
+}

@@ -3,15 +3,19 @@ package runner
 import (
 	"cmp"
 	"context"
+	"encoding/hex"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
 	"unicode/utf8"
 
-	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"golang.org/x/sys/unix"
 	"google.golang.org/protobuf/proto"
+
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
 const harnessDescriptionLimit = 32768
@@ -36,12 +40,12 @@ type describer struct {
 func (d *describer) Describe(ctx context.Context, commandID string, command *linkv1.DescribeHarness) (*linkv1.HarnessDescribed, error) {
 	report := &linkv1.HarnessDescribed{CommandId: commandID, Harness: command.GetHarness()}
 	signIn, err := d.describeSignIn(ctx, command)
-	if err == nil {
-		d.signIn, d.signInID = signIn, command.GetSignInId()
-	}
 	var description *linkv1.HarnessDescription
 	if err == nil {
-		description, err = d.probe(ctx)
+		probe := *d
+		probe.signIn, probe.signInID = signIn, command.GetSignInId()
+		probe.installing(ctx, command)
+		description, err = probe.probe(ctx)
 	}
 	if errors.Is(err, errGuardUnproved) {
 		return nil, errGuardUnproved
@@ -91,7 +95,7 @@ func (d *describer) probe(ctx context.Context) (*linkv1.HarnessDescription, erro
 	if err != nil {
 		return nil, err
 	}
-	if description.SignedIn {
+	if description.SignedIn && !d.signIn.usesSharedMethod() {
 		// The account and its limits are read once more, by the harness itself (usage.go).
 		if err := d.attachUsage(ctx, launch, description); err != nil {
 			return nil, err
@@ -260,14 +264,6 @@ func (d *describer) display(text string) string {
 	return text[:outputPrefix([]byte(text), 128)]
 }
 
-func recognizedPermissionMode(id string) bool {
-	switch id {
-	case "plan", "default", "acceptEdits", "auto", "bypassPermissions":
-		return true
-	}
-	return false
-}
-
 func hasDescriptionMode(modes []*linkv1.HarnessOption, required string) bool {
 	for _, option := range modes {
 		if option.Id == required {
@@ -296,4 +292,221 @@ func appendDescriptionModel(description *linkv1.HarnessDescription, option *link
 		return false
 	}
 	return appendDescriptionOptions(description, &model.Efforts, efforts)
+}
+
+// The installation of a harness on a machine (stage 2, part 10, rules 51 and 52). Every description
+// installs the pinned parts of its harness into the client's cache. A description with install set
+// also streams the recipe of the parts and the course of the installation, and the link scans the
+// machine again afterwards.
+
+// adapterCompanionVersion is the version of Claude Code that the pinned adapter's archive carries
+// as its companion: the companion of 0.113.0 answers --version with "2.1.331 (Claude Code)". The
+// scan reports it for Claude Code that runs from the client's cache.
+const adapterCompanionVersion = "2.1.331"
+
+// PinnedPart is one archive of the pinned parts of a harness on this machine, with the facts that
+// the recipe of an installation shows.
+type PinnedPart struct {
+	Name, Version, Publisher, Licence string
+	// Asset is the archive's file name, URL its address, and SHA256 its published checksum in
+	// hexadecimal.
+	Asset, URL, SHA256 string
+}
+
+// PinnedEntry is one entry of the client's cache of pinned parts: its folder, relative to the
+// cache, and its members.
+type PinnedEntry struct {
+	Folder  string
+	Members []PinnedMember
+}
+
+// PinnedMember is one file of an entry and its size.
+type PinnedMember struct {
+	Name string
+	Size int64
+}
+
+// pinnedFact holds the display facts of a part that its pin does not hold.
+type pinnedFact struct{ name, version, publisher, licence string }
+
+var (
+	claudePinnedFact = pinnedFact{"Claude Code " + adapterCompanionVersion + " · Claude Code ACP adapter", adapterReleaseVersion,
+		"https://github.com/" + adapterReleaseRepository + "/releases/tag/" + adapterReleaseTag, "Apache-2.0 · Anthropic terms"}
+	codexAdapterFact = pinnedFact{"Codex ACP adapter", codexAdapterRelease,
+		"https://www.npmjs.com/package/@agentclientprotocol/codex-acp/v/" + codexAdapterRelease, "Apache-2.0"}
+	codexNodeFact  = pinnedFact{"Node.js", codexNodeRelease, "https://nodejs.org/dist/v" + codexNodeRelease + "/", "MIT"}
+	codexFact      = pinnedFact{"Codex", codexRelease, "https://github.com/openai/codex/releases/tag/rust-v" + codexRelease, "Apache-2.0"}
+	codexHostFact  = pinnedFact{"Codex tool host", codexRelease, "https://github.com/openai/codex/releases/tag/rust-v" + codexRelease, "Apache-2.0"}
+	codexBwrapFact = pinnedFact{"bubblewrap", codexRelease + " (Codex release)", "https://github.com/containers/bubblewrap", "LGPL-2.0-or-later"}
+	ripgrepFact    = pinnedFact{"ripgrep", codexRipgrepRelease,
+		"https://github.com/BurntSushi/ripgrep/releases/tag/" + codexRipgrepRelease, "MIT / Unlicense"}
+)
+
+// pinnedCaches returns the caches of a harness's pinned parts on this host, each with its root
+// relative to the cache folder, and the version that the scan reports when every one is in place.
+// A harness without pinned parts for this host has none.
+func pinnedCaches(harness string) ([]*adapterCache, string) {
+	platform := hostAdapterPlatform()
+	switch harness {
+	case "", claudeHarness:
+		pin, ok := adapterPinForPlatform(platform)
+		if !ok {
+			return nil, ""
+		}
+		return []*adapterCache{{pin: pin}}, adapterCompanionVersion
+	case codexHarness:
+		pins, ok := codexPinsForPlatform(platform)
+		if !ok {
+			return nil, ""
+		}
+		var caches []*adapterCache
+		for _, part := range []adapterPart{pins.Node, pins.Script, pins.Codex, pins.Ripgrep} {
+			caches = append(caches, &adapterCache{root: codexHarness, part: &part})
+		}
+		return caches, codexRelease
+	}
+	return nil, ""
+}
+
+// PinnedEntries returns the entries that the pinned parts of a harness take in the client's cache
+// on this host, as a description publishes them.
+func PinnedEntries(harness string) []PinnedEntry {
+	caches, _ := pinnedCaches(harness)
+	entries := make([]PinnedEntry, 0, len(caches))
+	for _, cache := range caches {
+		entry := PinnedEntry{Folder: pinnedEntryFolder(cache)}
+		for _, member := range cache.members() {
+			entry.Members = append(entry.Members, PinnedMember{Name: member.storedName(), Size: member.size})
+		}
+		entries = append(entries, entry)
+	}
+	return entries
+}
+
+func pinnedEntryFolder(cache *adapterCache) string {
+	digest := cache.archiveDigest()
+	return filepath.Join(cache.root, cache.version()+"-"+hex.EncodeToString(digest[:]))
+}
+
+// PinnedInCache reports whether every pinned part of a harness is published in the cache at
+// cacheRoot, and the version that the scan then reports. It looks at the entries' modes and the
+// members' modes and sizes only, so that a scan reads no archive; a start verifies each member's
+// digest before it runs it.
+func PinnedInCache(cacheRoot, harness string) (string, bool) {
+	caches, version := pinnedCaches(harness)
+	if len(caches) == 0 || !filepath.IsAbs(cacheRoot) || !privateAdapterDirectory(cacheRoot) {
+		return "", false
+	}
+	for _, cache := range caches {
+		if !privateAdapterDirectory(filepath.Join(cacheRoot, cache.root)) {
+			return "", false
+		}
+		entry := filepath.Join(cacheRoot, pinnedEntryFolder(cache))
+		members := cache.members()
+		if !publishedAdapterDirectory(entry) {
+			return "", false
+		}
+		if names, err := readAdapterDirectory(entry, len(members)+1); err != nil || len(names) != len(members) {
+			return "", false
+		}
+		for _, member := range members {
+			var stat unix.Stat_t
+			if unix.Lstat(filepath.Join(entry, member.storedName()), &stat) != nil || !publishedAdapterMember(stat, member.size) {
+				return "", false
+			}
+		}
+	}
+	return version, true
+}
+
+// PinnedParts returns the archives of a harness's pinned parts on this host, in the order of the
+// recipe.
+func PinnedParts(harness string) []PinnedPart {
+	platform := hostAdapterPlatform()
+	switch harness {
+	case "", claudeHarness:
+		pin, ok := adapterPinForPlatform(platform)
+		if !ok {
+			return nil
+		}
+		return []PinnedPart{pinnedPart(claudePinnedFact, pin.Asset,
+			"https://github.com/"+adapterReleaseRepository+"/releases/download/"+adapterReleaseTag+"/"+pin.Asset, pin.ArchiveSHA256)}
+	case codexHarness:
+		pins, ok := codexPinsForPlatform(platform)
+		if !ok {
+			return nil
+		}
+		parts := []PinnedPart{
+			pinnedPart(codexAdapterFact, pins.Script.Asset, pins.Script.URL, pins.Script.ArchiveSHA256),
+			pinnedPart(codexNodeFact, pins.Node.Asset, pins.Node.URL, pins.Node.ArchiveSHA256),
+			pinnedPart(codexFact, pins.Codex.Asset, pins.Codex.URL, pins.Codex.ArchiveSHA256),
+		}
+		for _, companion := range pins.Codex.Companions {
+			fact := codexHostFact
+			if companion.Stored == codexBwrapName {
+				fact = codexBwrapFact
+			}
+			parts = append(parts, pinnedPart(fact, companion.Asset, companion.URL, companion.ArchiveSHA256))
+		}
+		return append(parts, pinnedPart(ripgrepFact, pins.Ripgrep.Asset, pins.Ripgrep.URL, pins.Ripgrep.ArchiveSHA256))
+	}
+	return nil
+}
+
+func pinnedPart(fact pinnedFact, asset, url string, digest [32]byte) PinnedPart {
+	return PinnedPart{Name: fact.name, Version: fact.version, Publisher: fact.publisher, Licence: fact.licence,
+		Asset: asset, URL: url, SHA256: hex.EncodeToString(digest[:])}
+}
+
+// InstallRecipe returns the recipe of a harness's pinned parts on this host, which the output of
+// an installation starts with: each part's name, version, publisher's page, licence, checksum and
+// install commands, in the words of the install dialog. The client itself fetches each archive,
+// checks its checksum and unpacks the pinned members into its cache; the commands do the same by
+// hand.
+func InstallRecipe(harness string) []byte {
+	var recipe strings.Builder
+	for _, part := range PinnedParts(harness) {
+		extract := "tar -xf " + part.Asset
+		if strings.HasSuffix(part.Asset, ".zip") {
+			extract = "unzip " + part.Asset
+		}
+		fmt.Fprintf(&recipe, "%s\nVersion: %s\nPublisher's page: %s\nLicence: %s\nChecksum: %s\nInstall commands:\n"+
+			"curl --fail --location --output %s %s &&\necho \"%s  %s\" | sha256sum --check &&\n%s\n\n",
+			part.Name, part.Version, part.Publisher, part.Licence, part.SHA256,
+			part.Asset, part.URL, part.SHA256, part.Asset, extract)
+	}
+	return []byte(recipe.String())
+}
+
+type installOutputKey struct{}
+
+// WithInstallOutput gives a description with install set the writer of its output. The link
+// sends each piece as HarnessInstallOutput.
+func WithInstallOutput(ctx context.Context, write func([]byte)) context.Context {
+	return context.WithValue(ctx, installOutputKey{}, write)
+}
+
+// installing wraps the resolution of a description with install set: before it, the output holds
+// the recipe; after it, whether the pinned parts are installed.
+func (d *describer) installing(ctx context.Context, command *linkv1.DescribeHarness) {
+	write, _ := ctx.Value(installOutputKey{}).(func([]byte))
+	if !command.GetInstall() || write == nil || d.resolve == nil {
+		return
+	}
+	resolve, done := d.resolve, false
+	d.resolve = func(ctx context.Context, install bool) (adapterLaunch, error) {
+		if done || !install {
+			return resolve(ctx, install)
+		}
+		done = true
+		write(InstallRecipe(d.harness))
+		write([]byte("Installing the pinned parts.\n"))
+		launch, err := resolve(ctx, install)
+		if err != nil {
+			write([]byte("The installation failed.\n"))
+		} else {
+			write([]byte("Installed.\n"))
+		}
+		return launch, err
+	}
 }

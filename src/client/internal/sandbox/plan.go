@@ -8,6 +8,8 @@ import (
 	"strings"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/labels"
 )
 
 // Spec names everything that one start shows inside its sandbox. Every path is absolute and keeps
@@ -35,10 +37,14 @@ type Spec struct {
 	ClientProgram string
 	// ToolSocket is t.sock in the keeper's socket folder, or empty for a start without tools.
 	ToolSocket string
+	// AttachmentsFolder is the agent's own folder of attached files, or empty.
+	AttachmentsFolder string
 	// HarnessFolder is the agent's harness folder of part 6, or empty.
 	HarnessFolder string
 	// CodexSessionFolder is the Codex session folder of part 6, for a Codex start only.
 	CodexSessionFolder string
+	// CloudCredentialsFile is the one credential file the agent may read.
+	CloudCredentialsFile string
 	// SSHAuthSocket is the socket of SSH_AUTH_SOCK, only when the owner lists it in agent_environment.
 	SSHAuthSocket string
 	// ReadOnlyFolders are the read-only folders of the agent's project (rules 51a to 51d). A path
@@ -90,7 +96,13 @@ type Plan struct {
 	// folder, or the root, and is therefore not mounted.
 	Refused []string
 
+	// Hidden names each path of the agent's folder that the owner labelled "Personal" and that the
+	// plan hides (stage 2, part 9, sprint J). Seatbelt denies them, as bubblewrap mounts over them.
+	Hidden []string
+
 	opened []*os.File
+	// net is the private network of the start (sprint B), or nil on the machine's network.
+	net *network
 }
 
 // systemPaths are shown read-only when they exist on the host. A link on the host stays a link.
@@ -165,6 +177,7 @@ func NewPlan(spec Spec) (*Plan, error) {
 	}{
 		{spec.ClientProgram, false}, {spec.ToolSocket, true}, {spec.HarnessFolder, true},
 		{spec.CodexSessionFolder, true}, {spec.SSHAuthSocket, true},
+		{spec.CloudCredentialsFile, false},
 	} {
 		if row.path == "" {
 			continue
@@ -199,11 +212,111 @@ func NewPlan(spec Spec) (*Plan, error) {
 			}
 		}
 	}
+	if err := plan.addPersonalPaths(spec); err != nil {
+		return nil, err
+	}
 	if checkout != "" {
 		plan.Rows = append(plan.Rows, Row{Kind: RowRemountRO, Target: checkout})
 	}
+	if folder := spec.AttachmentsFolder; folder != "" {
+		if !cleanAbsolute(folder) {
+			return nil, errors.New("sandbox: not a clean absolute path: " + folder)
+		}
+		if info, err := os.Lstat(folder); err == nil && info.IsDir() {
+			plan.bind(folder, folder, false)
+		}
+	}
 	ok = true
 	return plan, nil
+}
+
+// hiddenEntryName is the empty file of the sandbox's folder that nobody may read, which the plan
+// mounts over each personal file.
+const hiddenEntryName = "hidden-entry"
+
+// HiddenEntry returns the empty file that the plan mounts over each personal file.
+func HiddenEntry(state string) string { return filepath.Join(state, folderName, hiddenEntryName) }
+
+// addPersonalPaths hides each path of the agent's repository that the owner labelled "Personal"
+// (stage 2, part 9, sprint J, "Personal hides a path from agents"). The labels are those that the
+// client stored last, so a new label reaches an agent at its next start. A labelled folder shows as
+// an empty read-only folder, and a labelled file as an empty entry that nobody may read. A path that
+// does not exist, or that a link leads to, gets no row: a mount would create the path in the agent's
+// folder or follow the link out of it.
+func (p *Plan) addPersonalPaths(spec Spec) error {
+	paths := labels.Personal(spec.StateFolder, spec.GitFolder, spec.AgentFolder)
+	if len(paths) == 0 {
+		return nil
+	}
+	entry := HiddenEntry(spec.StateFolder)
+	prepared := false
+	for _, rel := range paths {
+		target, info, ok := agentEntry(spec.AgentFolder, rel)
+		if !ok {
+			continue
+		}
+		switch {
+		case info.IsDir():
+			p.Rows = append(p.Rows, Row{Kind: RowTmpfs, Target: target}, Row{Kind: RowRemountRO, Target: target})
+		case info.Mode().IsRegular():
+			if !prepared {
+				if err := prepareHiddenEntry(entry); err != nil {
+					return err
+				}
+				prepared = true
+			}
+			p.bind(target, entry, false)
+		default:
+			continue
+		}
+		p.Hidden = append(p.Hidden, target)
+	}
+	return nil
+}
+
+// agentEntry returns the path of rel in the agent's folder and its information, when every folder on
+// the way is a folder and not a link, and the entry itself is not a link.
+func agentEntry(agentFolder, rel string) (string, os.FileInfo, bool) {
+	if labels.ValidPath(rel) != nil {
+		return "", nil, false
+	}
+	current := agentFolder
+	elements := strings.Split(rel, "/")
+	for i, element := range elements {
+		current = filepath.Join(current, element)
+		info, err := os.Lstat(current)
+		if err != nil || info.Mode()&os.ModeSymlink != 0 {
+			return "", nil, false
+		}
+		if i == len(elements)-1 {
+			return current, info, true
+		}
+		if !info.IsDir() {
+			return "", nil, false
+		}
+	}
+	return "", nil, false
+}
+
+// prepareHiddenEntry makes the empty file with the mode 0000 that the plan mounts over each personal
+// file. A file of another shape at its name is replaced.
+func prepareHiddenEntry(path string) error {
+	if info, err := os.Lstat(path); err == nil {
+		if info.Mode().IsRegular() && info.Size() == 0 {
+			return os.Chmod(path, 0)
+		}
+		if err := os.Remove(path); err != nil {
+			return err
+		}
+	}
+	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0)
+	if err != nil {
+		return err
+	}
+	if err := file.Close(); err != nil {
+		return err
+	}
+	return os.Chmod(path, 0)
 }
 
 // hiddenCheckout returns the folder that holds a Git folder outside the agent's folder, when that
@@ -230,6 +343,7 @@ func (p *Plan) Close() {
 		_ = file.Close()
 	}
 	p.opened = nil
+	p.net.close()
 }
 
 func (p *Plan) bind(target, source string, writable bool) {

@@ -1,0 +1,295 @@
+import { timestampFromMs } from '@bufbuild/protobuf/wkt';
+import { Code, ConnectError, type ConnectRouter, type HandlerContext } from '@connectrpc/connect';
+import { AgentRole, AgentService, AgentState } from '@lgtm/api/agents';
+import { ClientService, ClientState } from '@lgtm/api/clients';
+import { MapService } from '@lgtm/api/map';
+import { DesignGroup, FieldMatch, MockStatus, MockupService, ScreenKind } from '@lgtm/api/mockups';
+import { ProjectService } from '@lgtm/api/projects';
+import { SessionService } from '@lgtm/api/session';
+import { WorkService } from '@lgtm/api/work';
+import { expect, type Page } from '@playwright/test';
+import { controlledAgentWatch, serveAgentServer } from './support/agent-server';
+import { serveWebsite, test } from './support/repository-server';
+
+const machine = { id: 'mock-machine', name: 'Drawing machine', state: ClientState.ONLINE };
+const folder = { id: 'mock-folder', clientId: machine.id, resolvedPath: '/fixture/mockups' };
+const repository = { id: 'mock-repo', name: 'Drawing repository', mainBranch: 'main', folders: [folder] };
+const project = { id: 'mock-project', name: 'Drawing project', repositoryId: repository.id, folderId: folder.id, clientId: machine.id, leadAgentId: 'mock-lead' };
+const lead = { id: project.leadAgentId, name: 'Project lead', projectId: project.id, clientId: machine.id, role: AgentRole.PROJECT_LEAD, harness: 'claude', state: AgentState.IDLE, threadRevision: 1n };
+const display = 'https://127.0.0.1:18443';
+const projectDesign = '/p/' + project.id + '/design';
+const repositoryDesign = '/r/' + repository.id + '/design';
+const exact = { exact: true };
+
+function ended(signal: AbortSignal) {
+  return new Promise<void>((resolve) => {
+    if (signal.aborted) resolve();
+    else signal.addEventListener('abort', () => resolve(), { once: true });
+  });
+}
+
+const allServices = [ProjectService.typeName, AgentService.typeName, WorkService.typeName, MapService.typeName, MockupService.typeName];
+
+function fixture(services: string[]) {
+  const at = timestampFromMs(Date.now() - 3600_000);
+  const screens = [
+    { id: 'inbox', name: 'Inbox', kind: ScreenKind.PHONE, rev: 2, status: MockStatus.CHANGED, states: ['Empty'], updatedAt: at, comments: [
+      { id: '1', at, text: 'The owner asked for a filter.' },
+      { id: '2', at, text: 'Added the filter.', agentId: lead.id, replyTo: '1', rev: 2 },
+    ] as { id?: string; at: typeof at; text: string; agentId?: string; replyTo?: string; rev?: number }[] },
+    { id: 'settings', name: 'Account settings', kind: ScreenKind.DESKTOP, rev: 1, status: MockStatus.DRAFT, updatedAt: at },
+  ];
+  const change = { id: 'inbox-change', screenId: 'inbox', fromRev: 1, toRev: 2, at, agentId: 'designer', seen: false };
+  const work = {
+    revision: 2, screens, changes: [change], components: [{ id: 'filter', name: 'Filter button', real: true, hasDemo: true, screenIds: ['inbox'] }],
+    fields: [
+      { entity: 'request', name: 'title', match: FieldMatch.MATCHES, sample: 'Review this change', screenIds: ['inbox'] },
+      { entity: 'request', name: 'group', match: FieldMatch.DIFFERS, sample: 'Personal', screenIds: ['settings'] },
+    ], approvedAt: undefined as typeof at | undefined,
+    comments: [{ id: '3', at, text: 'Keep the whole design calm.' }, { id: '4', at, text: 'Calmer colours on every screen.', agentId: lead.id, replyTo: '3' }],
+  };
+  const file = {
+    exists: false, path: 'design/main.pen', modifiedAt: at,
+    flows: [{ screen: 'Inbox', state: 'Empty', path: 'design/empty.html' }],
+    components: [{ name: 'Filter button', group: 'Controls', rows: ['Small'], columns: ['Pressed'], property: 'State', demoPath: 'design/filter.html' }],
+    values: [{ group: DesignGroup.PALETTE, name: 'Accent', designValue: '#123456', websiteValue: '#654321' }, { group: DesignGroup.SPACE, name: 'Inset', designValue: '8px', websiteValue: '12px' }],
+  };
+  const calls: { method: string; key: string | null; body: Record<string, unknown> }[] = [];
+  const record = (method: string, ctx: HandlerContext, body: Record<string, unknown>) =>
+    calls.push({ method, key: ctx.requestHeader.get('Lgtm-Request-Key'), body });
+  const watchers = new Set<() => void>();
+  const changed = () => { for (const wake of watchers) wake(); };
+  async function* follow<T>(signal: AbortSignal, read: (first: boolean) => T) {
+    let wake = () => {};
+    const listener = () => wake();
+    const stop = ended(signal);
+    watchers.add(listener);
+    try {
+      for (let first = true; !signal.aborted; first = false) {
+        const next = new Promise<void>((done) => { wake = done; });
+        yield read(first);
+        await Promise.race([next, stop]);
+      }
+    } finally { watchers.delete(listener); }
+  }
+
+  function routes(router: ConnectRouter) {
+    router.rpc(SessionService.method.getServer, () => ({
+      product: 'lgtm-studio', contract: 1, signedIn: true,
+      services,
+    }));
+    router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
+      yield { change: { case: 'all', value: { clients: [machine] } } };
+      await ended(signal);
+    });
+    router.rpc(ProjectService.method.watchRepositories, async function* (_, { signal }) {
+      yield { change: { case: 'all', value: { repositories: [repository] } } };
+      await ended(signal);
+    });
+    router.rpc(ProjectService.method.watchProjects, async function* (_, { signal }) {
+      yield { change: { case: 'all', value: { projects: [project] } } };
+      await ended(signal);
+    });
+    router.rpc(AgentService.method.watchAgents, async function* (_, { signal }) {
+      yield { change: { case: 'all', value: { agents: [lead] } } };
+      await ended(signal);
+    });
+    router.rpc(AgentService.method.watchHarnessChoices, async function* (_, { signal }) {
+      yield { change: { case: 'all', value: { choices: [] } } };
+      await ended(signal);
+    });
+    controlledAgentWatch(WorkService.method.watchSprints).register(router);
+    controlledAgentWatch(WorkService.method.watchTasks).register(router);
+    controlledAgentWatch(WorkService.method.watchChannels).register(router);
+    controlledAgentWatch(WorkService.method.watchPosts).register(router);
+    controlledAgentWatch(AgentService.method.watchThread).register(router);
+    router.service(MockupService, {
+      watchMockups: (r, ctx) => {
+        record('watchMockups', ctx, r);
+        const read = () => r.repositoryId ? {
+          revision: 1, screens: [screens[0]!], uses: [{ screenId: 'inbox', projectIds: [project.id] }],
+        } : work;
+        return follow(ctx.signal, (first) => first
+          ? { change: { case: 'all', value: { states: [read()] } } }
+          : { change: { case: 'saved', value: read() } });
+      },
+      openMockFrame: (r, ctx) => {
+        record('openMockFrame', ctx, r);
+        return { frame: { id: String(calls.length), url: display + '/' + [r.screenId || r.componentId, r.rev ?? 'latest', r.state ?? 'default'].join('/') } };
+      },
+      releaseMockFrame: (r, ctx) => { record('releaseMockFrame', ctx, r); return {}; },
+      markMockChangesSeen: (r, ctx) => { record('markMockChangesSeen', ctx, r); change.seen = true; changed(); return {}; },
+      sendMockFeedback: (r, ctx) => {
+        record('sendMockFeedback', ctx, r);
+        if (r.text === 'Try again') throw new ConnectError('The machine is not connected.', Code.Unavailable);
+        screens.find((screen) => screen.id === r.screenId)?.comments?.push({ at, text: r.text });
+        changed();
+        return {};
+      },
+      approveScreen: (r, ctx) => { record('approveScreen', ctx, r); screens[0]!.status = MockStatus.APPROVED; changed(); return {}; },
+      approveDesign: (r, ctx) => {
+        record('approveDesign', ctx, r);
+        for (const screen of screens) screen.status = MockStatus.APPROVED;
+        work.approvedAt = at; changed(); return {};
+      },
+      watchDesignFile: (r, ctx) => {
+        record('watchDesignFile', ctx, r);
+        return follow(ctx.signal, (first) => first
+          ? { change: { case: 'all', value: { files: [file.exists ? file : { exists: false }] } } }
+          : { change: { case: 'saved', value: file } });
+      },
+      createDesignFile: (r, ctx) => { record('createDesignFile', ctx, r); file.exists = true; changed(); return {}; },
+      openDesignEditor: (r, ctx) => { record('openDesignEditor', ctx, r); return { frame: { id: 'editor', url: display + '/editor' } }; },
+    });
+  }
+  return { routes, callsOf: (method: string) => calls.filter((c) => c.method === method) };
+}
+
+const check = test.extend<{ services: string[]; site: { origin: string; peer: ReturnType<typeof fixture> } }>({
+  services: [allServices, { option: true }],
+  site: async ({ page, website, services }, use) => {
+    const web = await serveWebsite(website);
+    const peer = fixture(services);
+    try {
+      const server = await serveAgentServer({ pageOrigin: web.origin, tls: true, routes: peer.routes });
+      try {
+        await page.route('**/*', (route) => {
+          const url = new URL(route.request().url());
+          if (url.origin === display) return route.fulfill({ contentType: 'text/html', body: '<h1>Recorded frame</h1>' });
+          return url.origin === server.origin || url.origin === web.origin ? route.continue() : route.abort();
+        });
+        await page.addInitScript((origin) => localStorage.setItem('lgtm:server', origin), server.origin);
+        await use({ origin: web.origin, peer });
+      } finally { await server.stop(); }
+    } finally { await web.stop(); }
+  },
+});
+check.use({ ignoreHTTPSErrors: true });
+const nav = (page: Page) => page.getByRole('navigation', { name: 'Design views' });
+const keyed = (call: { key: string | null } | undefined) => expect(call?.key).toMatch(/^[0-9a-f]{32}$/);
+
+check('mockups open on demand with states, revisions, components and field filters', async ({ page, site }) => {
+  await page.goto(site.origin + '/#' + projectDesign);
+  const inbox = page.getByRole('row').filter({ hasText: 'Inbox' });
+  await expect(inbox).toContainText('Changed');
+  await expect(inbox).toContainText('2');
+  expect(site.peer.callsOf('openMockFrame')).toHaveLength(0);
+  await inbox.getByRole('button', { name: 'Inbox preview', ...exact }).click();
+  await expect(page.frameLocator('iframe[title="Inbox preview"]').getByRole('heading')).toHaveText('Recorded frame');
+  await inbox.getByRole('link', { name: 'Inbox', ...exact }).click();
+  await page.getByRole('button', { name: 'Desktop', ...exact }).click();
+  await expect(page.locator('iframe[title="Inbox preview"]')).toHaveCSS('width', '1180px');
+  await page.getByRole('combobox', { name: 'State', ...exact }).selectOption('Empty');
+  await expect(page.locator('iframe[title="Inbox preview"]')).toHaveAttribute('src', display + '/inbox/2/Empty');
+  await expect(page.locator('iframe[title="Inbox preview"]')).toHaveAttribute('sandbox', 'allow-scripts allow-popups');
+  await page.getByRole('link', { name: 'Next screen', ...exact }).click();
+  await expect(page.locator('iframe[title="Account settings preview"]')).toHaveAttribute('src', display + '/settings/1/default');
+
+  await nav(page).getByRole('link', { name: /^Changes/ }).click();
+  await page.getByRole('button', { name: 'Compare', ...exact }).click();
+  await expect(page.locator('iframe[src="' + display + '/inbox/1/default"]')).toBeVisible();
+  await expect(page.locator('iframe[src="' + display + '/inbox/2/default"]')).toBeVisible();
+  await page.getByRole('button', { name: 'Mark seen', ...exact }).click();
+  await expect(page.getByRole('button', { name: 'Mark seen', ...exact })).toHaveCount(0);
+  const seen = site.peer.callsOf('markMockChangesSeen')[0];
+  expect(seen?.body).toMatchObject({ projectId: project.id, changeIds: ['inbox-change'] });
+  keyed(seen);
+
+  await nav(page).getByRole('link', { name: /^Components/ }).click();
+  const component = page.getByRole('row').filter({ hasText: 'Filter button' });
+  await expect(component).toContainText('Inbox');
+  await component.getByRole('button', { name: 'Filter button preview' }).click();
+  await expect(page.locator('iframe[title="Filter button preview"]')).toBeVisible();
+  await nav(page).getByRole('link', { name: /^Data/ }).click();
+  await page.getByRole('button', { name: /^Differs/ }).click();
+  await expect(page.getByRole('row').filter({ hasText: 'request.group' })).toContainText('Account settings');
+  await expect(page.getByText('request.title', exact)).toHaveCount(0);
+  await expect.poll(() => site.peer.callsOf('releaseMockFrame').length).toBeGreaterThanOrEqual(6);
+});
+
+check('feedback and approval use the project and reflect server updates', async ({ page, site }) => {
+  await page.goto(site.origin + '/#' + projectDesign + '/screen/inbox');
+  await expect(page.getByText('The owner asked for a filter.', exact)).toBeVisible();
+  const comment = page.getByRole('textbox', { name: 'Comment', ...exact });
+  const send = page.locator('.mk-comments').getByRole('button', { name: 'Send', ...exact });
+  await comment.fill('Try again');
+  await send.click();
+  await expect(page.getByText('The machine is not connected.', exact)).toBeVisible();
+  await expect(comment).toHaveValue('Try again');
+  await comment.fill('Add a clear button.');
+  await send.click();
+  await expect(page.getByText('Add a clear button.', exact)).toBeVisible();
+  const screenFeedback = site.peer.callsOf('sendMockFeedback').at(-1);
+  expect(screenFeedback?.body).toMatchObject({ projectId: project.id, screenId: 'inbox', text: 'Add a clear button.' });
+  keyed(screenFeedback);
+  await page.getByRole('button', { name: 'Approve', ...exact }).click();
+  await expect(page.getByText('Approved', exact)).toBeVisible();
+  keyed(site.peer.callsOf('approveScreen')[0]);
+  expect(site.peer.callsOf('approveScreen')[0]?.body).toMatchObject({ projectId: project.id, screenId: 'inbox', rev: 2 });
+
+  await page.getByRole('button', { name: 'Edit design', ...exact }).click();
+  await expect(page.getByRole('dialog').locator('iframe')).toHaveAttribute('src', display + '/editor');
+  expect(site.peer.callsOf('openDesignEditor')[0]?.body).toMatchObject({ projectId: project.id, repositoryId: '' });
+  await page.getByRole('dialog').getByRole('button', { name: 'Close', ...exact }).click();
+
+  await page.goto(site.origin + '/#' + projectDesign);
+  await page.getByRole('button', { name: 'Request changes', ...exact }).click();
+  await page.getByRole('textbox', { name: 'Requested change', ...exact }).fill('Review the whole design.');
+  await page.getByRole('dialog').getByRole('button', { name: 'Send', ...exact }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toHaveCount(0);
+  const designFeedback = site.peer.callsOf('sendMockFeedback').at(-1);
+  expect(designFeedback?.body).toMatchObject({ projectId: project.id, text: 'Review the whole design.' });
+  expect(designFeedback?.body.screenId).toBeUndefined();
+  keyed(designFeedback);
+  await page.getByRole('button', { name: 'Approve design', ...exact }).click();
+  await dialog.getByRole('button', { name: 'Approve design', ...exact }).click();
+  await expect(page.getByText('Design approved. The project moved to Plan.', exact)).toBeVisible();
+  keyed(site.peer.callsOf('approveDesign')[0]);
+  expect(site.peer.callsOf('approveDesign')[0]?.body).toMatchObject({ projectId: project.id, revision: 2 });
+});
+
+check.describe('on a server that offers mockups without previews or maps', () => {
+  check.use({ services: [ProjectService.typeName, AgentService.typeName, WorkService.typeName, MockupService.typeName] });
+
+  check('the project Design opens, and replies show under the comments they answer', async ({ page, site }) => {
+    await page.goto(site.origin + '/#' + projectDesign);
+    const design = page.locator('.mk-comments');
+    await expect(design.getByText('Keep the whole design calm.', exact)).toBeVisible();
+    const designReply = design.locator('li.mk-reply');
+    await expect(designReply).toContainText('Calmer colours on every screen.');
+    await expect(designReply).toContainText(lead.name);
+
+    await page.goto(site.origin + '/#' + projectDesign + '/screen/inbox');
+    const reply = page.locator('.mk-comments li.mk-reply');
+    await expect(reply).toContainText('Added the filter.');
+    await expect(reply).toContainText('Revision 2');
+    await reply.getByRole('button', { name: 'Compare', ...exact }).click();
+    await expect(reply.locator('iframe[src="' + display + '/inbox/1/default"]')).toBeVisible();
+    await expect(reply.locator('iframe[src="' + display + '/inbox/2/default"]')).toBeVisible();
+  });
+});
+
+check('the repository shows projects changing a screen and the recorded design file', async ({ page, site }) => {
+  await page.goto(site.origin + '/#' + repositoryDesign);
+  const projectLink = page.getByRole('row').filter({ hasText: 'Inbox' }).getByRole('link', { name: project.name, ...exact });
+  await expect(projectLink).toHaveAttribute('href', '#' + projectDesign + '/screen/inbox');
+  expect(site.peer.callsOf('watchMockups')[0]?.body).toMatchObject({ repositoryId: repository.id, projectId: '' });
+  await nav(page).getByRole('link', { name: 'Design file', ...exact }).click();
+  await page.getByRole('button', { name: 'Create design file', ...exact }).click();
+  await expect(page.getByText('design/main.pen', exact)).toBeVisible();
+  keyed(site.peer.callsOf('createDesignFile')[0]);
+  await expect(page.getByText('Inbox / Empty', exact).first()).toBeVisible();
+  await page.goto(site.origin + '/#' + repositoryDesign + '/file/components/controls');
+  await expect(page.getByText('Filter button', exact)).toBeVisible();
+  await expect(page.getByText('Pressed', exact)).toBeVisible();
+  await page.goto(site.origin + '/#' + repositoryDesign + '/file/palette/colour');
+  const accent = page.getByRole('row').filter({ hasText: 'Accent' });
+  await expect(accent).toContainText('#123456');
+  await expect(accent).toContainText('#654321');
+  await page.getByRole('button', { name: 'Open in OpenPencil', ...exact }).click();
+  const editor = page.getByRole('dialog').locator('iframe');
+  await expect(editor).toHaveAttribute('src', display + '/editor');
+  await expect(editor).toHaveAttribute('sandbox', /allow-same-origin/);
+  expect(site.peer.callsOf('openDesignEditor')[0]?.body).toMatchObject({ repositoryId: repository.id, projectId: '' });
+});

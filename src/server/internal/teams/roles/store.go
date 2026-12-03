@@ -28,9 +28,10 @@ func Migrations() store.Migrations {
 }
 
 // Save stores the instructions as those of the agent's start, in the write that stores the start.
-// It replaces the instructions of the agent's earlier start.
+// It replaces the instructions of the agent's earlier start. The instructions may carry the
+// guardrail text after the role's text (stage 2, part 10, rule 17).
 func (i Instructions) Save(ctx context.Context, tx *store.Tx, machineID, agentID, startID string) error {
-	if _, ok := fileName(i.Role); !ok || startID == "" || len(i.Text) > MaxInstructionsBytes {
+	if _, ok := fileName(i.Role); !ok || startID == "" || len(i.Text) > MaxComposedBytes {
 		return errInvalidComposition
 	}
 	_, err := tx.Exec(ctx, `

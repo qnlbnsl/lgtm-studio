@@ -15,6 +15,8 @@ const (
 	CommandSignInInput CommandKind = "sign_in_input"
 	// CommandCancelSignIn ends a waiting attempt.
 	CommandCancelSignIn CommandKind = "cancel_sign_in"
+	// CommandDeleteSignInCredentials removes revoked credentials from a machine.
+	CommandDeleteSignInCredentials CommandKind = "delete_sign_in_credentials"
 
 	// ReportSignInOutput is a masked piece of the output of an attempt's program.
 	ReportSignInOutput ReportKind = "sign_in_output"
@@ -64,6 +66,19 @@ func signInCommandAction(command *linkv1.Command) (string, *linkv1.Command, bool
 		return string(CommandCancelSignIn), &linkv1.Command{Action: &linkv1.Command_CancelSignIn{CancelSignIn: &linkv1.CancelSignIn{
 			AttemptId: cancel.AttemptId,
 		}}}, true
+	case *linkv1.Command_DeleteSignInCredentials:
+		if action == nil {
+			return "", nil, false
+		}
+		cleanup := action.DeleteSignInCredentials
+		if cleanup.GetHarness() != "claude" || !runUUID.MatchString(cleanup.GetSignInId()) || cleanup.GetThroughRevision() == 0 {
+			return "", nil, false
+		}
+		return string(CommandDeleteSignInCredentials), &linkv1.Command{Action: &linkv1.Command_DeleteSignInCredentials{
+			DeleteSignInCredentials: &linkv1.DeleteSignInCredentials{
+				Harness: cleanup.Harness, SignInId: cleanup.SignInId, ThroughRevision: cleanup.ThroughRevision,
+			},
+		}}, true
 	}
 	return "", nil, false
 }

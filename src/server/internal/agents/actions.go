@@ -36,8 +36,8 @@ type actionLead struct {
 	activeTurn *int64
 }
 
-// SendMessage stores the owner's message and its command in one keyed write. A message to an idle
-// agent begins a turn, and a message to a working agent joins its active turn.
+// SendMessage stores the owner's message and its command in one keyed write. Send now cancels
+// a working agent's turn and keeps its message for the next turn.
 func (s *Service) SendMessage(ctx context.Context, req *connect.Request[webv1.SendMessageRequest]) (*connect.Response[webv1.SendMessageResponse], error) {
 	agentID, body := req.Msg.GetAgentId(), req.Msg.GetText()
 	if err := validateActionAgent(ctx, agentID); err != nil {
@@ -55,6 +55,11 @@ func (s *Service) SendMessage(ctx context.Context, req *connect.Request[webv1.Se
 	if err != nil {
 		return nil, err
 	}
+	sendNow := req.Msg.GetSendNow()
+	fingerprint := append(append([]string{body}, refs.ordered...), attachmentFingerprint(attachmentIDs)...)
+	if sendNow {
+		fingerprint = append(fingerprint, sendNowReference)
+	}
 	response := new(webv1.SendMessageResponse)
 	err = s.writeAgentAction(ctx, req.Header(), lgtmv1connect.AgentServiceSendMessageProcedure, agentID, response,
 		func(ctx context.Context, tx *store.Tx, machine machines.Machine, lead actionLead) error {
@@ -66,7 +71,7 @@ func (s *Service) SendMessage(ctx context.Context, req *connect.Request[webv1.Se
 			if err != nil {
 				return err
 			}
-			delivered, err := s.deliverMessageWith(ctx, tx, machine.ID, lead, ownerMessage, text, files.Link)
+			delivered, err := s.deliverMessageWith(ctx, tx, machine.ID, lead, ownerMessage, text, files.Link, sendNow)
 			if err != nil {
 				return err
 			}
@@ -74,8 +79,12 @@ func (s *Service) SendMessage(ctx context.Context, req *connect.Request[webv1.Se
 			if err := attachments.MarkSent(ctx, tx, agentID, *lead.startID, delivered.Item, files.IDs); err != nil {
 				return err
 			}
-			return markMessageItem(ctx, tx, agentID, delivered.Item, append(refs.ordered, attachmentReferences(files.Thread)...), "")
-		}, append(append([]string{body}, refs.ordered...), attachmentFingerprint(attachmentIDs)...)...)
+			stored := append(refs.ordered, attachmentReferences(files.Thread)...)
+			if sendNow && lead.activeTurn != nil {
+				stored = append(stored, sendNowReference)
+			}
+			return markMessageItem(ctx, tx, agentID, delivered.Item, stored, "")
+		}, fingerprint...)
 	if err != nil {
 		return nil, err
 	}

@@ -19,7 +19,9 @@ type StartInstructions interface {
 }
 
 const (
-	maxInstructionsBytes = 32 << 10
+	// maxInstructionsBytes is 53,248 bytes: the role instructions and the guardrail text of every
+	// level (stage 2, part 10, rule 17).
+	maxInstructionsBytes = 52 << 10
 	instructionsFirstGap = 200 * time.Millisecond
 	instructionsLastGap  = 5 * time.Second
 )

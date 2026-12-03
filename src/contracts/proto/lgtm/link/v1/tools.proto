@@ -134,6 +134,11 @@ message CallToolRequest {
     ReadTestRunRequest read_test_run = 47;
     // Ask the owner a question or a decision. Every agent with tools. Stage 2, part 9, sprint I.
     AskOwnerRequest ask_owner = 48;
+    // Answer under a comment of the owner on the mockups. A project lead or a team lead. Stage 2,
+    // part 9, sprint H.
+    ReplyOnMockupRequest reply_on_mockup = 49;
+    // Start an action from the caller's checkout. Every agent with tools. Stage 2, part 9, sprint F.
+    RunActionRequest run_action = 50;
 
     // Leave 20 unassigned, because the result's refusal uses it.
   }
@@ -219,6 +224,10 @@ message CallToolResponse {
     ReadTestRunResult read_test_run = 47;
     // The request that the owner will answer.
     AskOwnerResult ask_owner = 48;
+    // The reply that was kept.
+    ReplyOnMockupResult reply_on_mockup = 49;
+    // The run accepted by the action queue.
+    RunActionResult run_action = 50;
     // The server refused the call.
     ToolRefusal refusal = 20;
   }
@@ -525,6 +534,8 @@ enum ToolRefusalKind {
   TOOL_REFUSAL_KIND_GRANT_NEEDED = 50;
   // The project's setting for this work is "not allowed". Stage 2, part 9, sprint I.
   TOOL_REFUSAL_KIND_GRANT_DENIED = 51;
+  // The comment of the mockups does not exist in the caller's project. Stage 2, part 9, sprint H.
+  TOOL_REFUSAL_KIND_UNKNOWN_MOCK_COMMENT = 52;
 }
 
 // PlanSprintRequest plans a sprint of the caller's project. A plan is text, the path of a file in
@@ -1473,6 +1484,9 @@ message RecordMocksRequest {
   repeated MockFieldRecord fields = 4;
   // A note for the owner, at most 4 KiB.
   string note = 5;
+  // The path of the OpenPencil file of the mockups in the commit. Empty without one. "Edit design"
+  // opens it, and a save there writes it into the caller's checkout. Stage 2, part 9, sprint H.
+  string design_file = 6;
 }
 
 // MockScreenRecord is one screen of the mockups. Stage 2, part 9.
@@ -1522,6 +1536,8 @@ message MockComponentRecord {
   string source_path = 5;
   // A note about the component.
   string note = 6;
+  // The screens that show the component, each one of the request's screens.
+  repeated string screen_ids = 7;
 }
 
 // MockFieldRecord is one field of a record that the screens show. Stage 2, part 9.
@@ -1559,6 +1575,38 @@ message RecordMocksResult {
   uint32 revision = 1;
   // The screens whose pages changed.
   repeated string changed_screens = 2;
+}
+
+// ReplyOnMockupRequest answers under a comment of the owner on the caller's project's mockups.
+// Stage 2, part 9, sprint H.
+message ReplyOnMockupRequest {
+  // The comment to answer. A reply under a reply answers its first comment.
+  string comment_id = 1;
+  // The reply, 1 to 4,096 bytes.
+  string text = 2;
+  // The revision of the comment's screen that made the change. Absent when the reply names none,
+  // and always absent under a comment on the whole design.
+  optional uint32 rev = 3;
+}
+
+// ReplyOnMockupResult holds the reply that was kept. Stage 2, part 9, sprint H.
+message ReplyOnMockupResult {
+  // The identifier of the reply.
+  string comment_id = 1;
+}
+
+// RunActionRequest names an action file and a commit of the calling agent's checkout.
+message RunActionRequest {
+  // A repository-relative path directly in .github/workflows/, ending in .yml or .yaml.
+  string path = 1;
+  // The full Git object name of the commit, in lowercase hexadecimal.
+  string commit = 2;
+}
+
+// RunActionResult identifies the queued run. The agent receives its outcome as a notice.
+message RunActionResult {
+  // The identifier of the action run.
+  string run_id = 1;
 }
 
 // RecordDesignRequest records the design file of the repository at a commit. Stage 2, part 9.

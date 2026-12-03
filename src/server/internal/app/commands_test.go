@@ -20,6 +20,40 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/servertest"
 )
 
+func TestServerInstallsAHarnessReportedWithoutAVersion(t *testing.T) {
+	server := servertest.Start(t, servertest.Options{Password: machinesFixturePassword})
+	owner := server.Clients(t)
+	machine := joinAppLink(t, server, owner, "waiting to install a harness")
+	open, _ := applicationLinkStream(t, machine, server.Link())
+	if _, err := owner.ApproveClient(t.Context(), connect.NewRequest(&webv1.ApproveClientRequest{
+		Id: machine.ID, Name: "Install machine",
+	})); err != nil {
+		t.Fatal(err)
+	}
+	appSendCommandDone(t, open, appReceiveCommand(t, open, "The machine did not receive its approval."))
+	appLinkEvent(t, open, 1)
+	// A client reports a row with no version for a harness it could not find.
+	sendAppOpen(t, open, &linkv1.OpenRequest{Kind: &linkv1.OpenRequest_Event{Event: &linkv1.Event{
+		Number: 2, Report: &linkv1.Event_HarnessesFound{HarnessesFound: &linkv1.HarnessesFound{
+			Harnesses: []*linkv1.Harness{{Name: "codex"}},
+		}},
+	}}})
+	if reply, err := open.Receive(); err != nil || reply.GetEventAck().GetThrough() != 2 {
+		t.Fatalf("The machine's inventory was not acknowledged: %v.", err)
+	}
+	appLinkAgentStarts(t, open, 3)
+	settings := lgtmv1connect.NewHarnessSettingsServiceClient(server.HTTPClient, server.URL)
+	request := connect.NewRequest(&webv1.InstallHarnessRequest{ClientId: machine.ID, Harness: "codex"})
+	request.Header().Set(store.RequestKeyHeader, "install-missing-codex")
+	if _, err := settings.InstallHarness(t.Context(), request); err != nil {
+		t.Fatalf("Installing an absent Codex returned %v.", err)
+	}
+	command := appReceiveCommand(t, open, "The machine did not receive the install command.")
+	if action := command.GetDescribeHarness(); action.GetHarness() != "codex" || !action.GetInstall() {
+		t.Fatalf("The install command describes %v, want Codex with install set.", action)
+	}
+}
+
 func TestServerRoutesStoredCommands(t *testing.T) {
 	server := servertest.Start(t, servertest.Options{Password: machinesFixturePassword})
 	_, obs := fixtureLinkConfig(t, server)

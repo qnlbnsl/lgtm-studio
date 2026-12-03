@@ -1054,6 +1054,13 @@ func (b *Board) FinishTask(ctx context.Context, tx *store.Tx, callerID string, r
 	default:
 		return nil, invalid("The outcome must be complete, blocked or handoff.")
 	}
+	var tested *taskTestEvidence
+	if state == stateDone && task.Kind == linkv1.TaskKind_TASK_KIND_BUILD {
+		tested, err = passingTaskRun(ctx, tx, task, req)
+		if err != nil {
+			return nil, err
+		}
+	}
 	// From sprint B, a complete build or tests task goes to review and keeps its holder.
 	if state == stateDone {
 		review, err := goesToReview(ctx, tx, task)
@@ -1098,6 +1105,15 @@ WHERE id = $1`, task.ID, state, holder, int32(req.GetOutcome()), req.GetSummary(
 		nonNil(req.GetFilesChanged()), handoff, verdict, grade, flags, completedBy); err != nil {
 		return nil, err
 	}
+	if tested != nil {
+		if _, err := tx.Exec(ctx, `
+INSERT INTO test_task_runs (task_id, run_id, test_ms, wall_ms) VALUES ($1, $2, $3, $4)
+ON CONFLICT (task_id) DO UPDATE SET run_id = EXCLUDED.run_id,
+    test_ms = EXCLUDED.test_ms, wall_ms = EXCLUDED.wall_ms`,
+			task.ID, tested.RunID, tested.TestMS, tested.WallMS); err != nil {
+			return nil, err
+		}
+	}
 	outcome := req.GetOutcome()
 	if err := addEvent(ctx, tx, task.ID, event{
 		kind: webv1.TaskEventKind_TASK_EVENT_KIND_FINISHED, agent: &worker, outcome: &outcome, commit: req.Commit,
@@ -1106,7 +1122,7 @@ WHERE id = $1`, task.ID, state, holder, int32(req.GetOutcome()), req.GetSummary(
 		return nil, err
 	}
 	if state == stateReview {
-		if err := addReviewTask(ctx, tx, task, req.GetSummary(), req.Commit); err != nil {
+		if err := addReviewTask(ctx, tx, task, req.GetSummary(), req.Commit, tested); err != nil {
 			return nil, err
 		}
 	}
@@ -1116,6 +1132,62 @@ WHERE id = $1`, task.ID, state, holder, int32(req.GetOutcome()), req.GetSummary(
 		}
 	}
 	return &linkv1.FinishTaskResult{State: stateValues[state]}, nil
+}
+
+type taskTestEvidence struct {
+	RunID          string
+	TestMS, WallMS int64
+}
+
+// testGateInstalled lets the Board part also run with its own isolated schema.
+func testGateInstalled(ctx context.Context, q querier) (bool, error) {
+	var installed bool
+	err := q.QueryRow(ctx, `SELECT to_regclass('test_task_runs') IS NOT NULL`).Scan(&installed)
+	return installed, err
+}
+
+func passingTaskRun(ctx context.Context, tx *store.Tx, task taskRow, req *linkv1.FinishTaskRequest) (*taskTestEvidence, error) {
+	settings, err := sprintSettings(ctx, tx, task.SprintID)
+	if err != nil || !settings.GetTests() {
+		return nil, err
+	}
+	installed, err := testGateInstalled(ctx, tx)
+	if err != nil || !installed {
+		return nil, err
+	}
+	const refusal = linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_TESTS_NOT_PASSED
+	if req.GetCommit() == "" || !commitForm.MatchString(req.GetTreeId()) {
+		return nil, refuse(refusal, "A build needs a commit and its tree before the server can look up a passing test run.")
+	}
+	found := &taskTestEvidence{}
+	var passed bool
+	var newestID, newestState string
+	err = tx.QueryRow(ctx, `
+WITH tree_runs AS (
+    SELECT r.* FROM test_runs r JOIN projects p USING (repository_id)
+    WHERE p.id = $1 AND r.tree_id = $2
+), newest AS (
+    SELECT id, state FROM tree_runs ORDER BY created_at DESC, id DESC LIMIT 1
+), admitted AS (
+    SELECT id, started_at, finished_at FROM tree_runs WHERE state = 'passed'
+    ORDER BY finished_at DESC, id DESC LIMIT 1
+)
+SELECT a.id IS NOT NULL, coalesce(a.id, ''), coalesce(n.id, ''), coalesce(n.state, ''),
+       coalesce((SELECT sum(archived_test_ms)::bigint FROM test_legs WHERE run_id = a.id), 0),
+       coalesce((extract(epoch FROM (a.finished_at - a.started_at)) * 1000)::bigint, 0)
+FROM (VALUES (1)) AS row(i) LEFT JOIN newest n ON true LEFT JOIN admitted a ON true`,
+		task.ProjectID, req.GetTreeId()).Scan(&passed, &found.RunID, &newestID, &newestState, &found.TestMS, &found.WallMS)
+	if err != nil {
+		return nil, err
+	}
+	if passed {
+		return found, nil
+	}
+	if newestID == "" {
+		return nil, refuse(refusal, "No test run exists for the tree of this commit in this repository.")
+	}
+	return nil, refuse(refusal, "The newest test run of this commit's tree is "+newestID+" and its state is "+
+		strings.ReplaceAll(newestState, "_", " ")+". A passing run is required.")
 }
 
 // HeldTask returns the task that a worker holds claimed, or found false. The Teams part names it
@@ -1220,7 +1292,9 @@ SELECT t.id, t.project_id, t.sprint_id, t.number, s.number, t.title, t.brief, t.
     t.handoff_note, t.added_by_owner, t.tests_task_id, t.subject_task_id,
     array(SELECT r.id FROM tasks r WHERE r.subject_task_id = t.id ORDER BY r.created_at, r.number),
     t.verdict, t.grade, t.flags, t.same_vendor, coalesce(a.harness, ''), coalesce(a.model_id, ''), t.series_id, t.round
-FROM tasks t JOIN sprints s ON s.id = t.sprint_id LEFT JOIN agents a ON a.id = t.holder_agent_id`
+FROM tasks t JOIN sprints s ON s.id = t.sprint_id
+JOIN projects p ON p.id = t.project_id AND NOT p.deleted
+LEFT JOIN agents a ON a.id = t.holder_agent_id`
 
 // listTasks reads the tasks that match a condition on t, with their history.
 func listTasks(ctx context.Context, q querier, where string, args ...any) ([]*webv1.Task, error) {
@@ -1272,6 +1346,9 @@ func listTasks(ctx context.Context, q querier, where string, args ...any) ([]*we
 	for i, t := range tasks {
 		ids[i], byID[t.Id] = t.Id, t
 	}
+	if err := addTaskTestRuns(ctx, q, ids, byID); err != nil {
+		return nil, err
+	}
 	rows, err = q.Query(ctx, `
 SELECT task_id, at, kind, agent_id, by_owner, harness, model_id, effort_id, outcome, commit, note
 FROM task_events WHERE task_id = ANY($1) ORDER BY task_id, number`, ids)
@@ -1305,4 +1382,24 @@ func loadTask(ctx context.Context, q querier, id string) (*webv1.Task, bool, err
 		return nil, false, err
 	}
 	return tasks[0], true, nil
+}
+
+func addTaskTestRuns(ctx context.Context, q querier, ids []string, tasks map[string]*webv1.Task) error {
+	installed, err := testGateInstalled(ctx, q)
+	if err != nil || !installed {
+		return err
+	}
+	rows, err := q.Query(ctx, `SELECT task_id, run_id FROM test_task_runs WHERE task_id = ANY($1)`, ids)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var taskID, runID string
+		if err := rows.Scan(&taskID, &runID); err != nil {
+			return err
+		}
+		tasks[taskID].TestRunId = &runID
+	}
+	return rows.Err()
 }

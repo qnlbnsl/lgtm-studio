@@ -468,6 +468,41 @@ export declare type PutSignInResponse = Message<"lgtm.link.v1.PutSignInResponse"
 export declare const PutSignInResponseSchema: GenMessage<PutSignInResponse>;
 
 /**
+ * DeleteSignInCredentials removes the cached files of a cloud sign-in through a revision.
+ * Done means the files were removed or absent and an older fetch cannot recreate them.
+ *
+ * @generated from message lgtm.link.v1.DeleteSignInCredentials
+ */
+export declare type DeleteSignInCredentials = Message<"lgtm.link.v1.DeleteSignInCredentials"> & {
+  /**
+   * The harness slug of the cloud sign-in.
+   *
+   * @generated from field: string harness = 1;
+   */
+  harness: string;
+
+  /**
+   * The identifier of the sign-in.
+   *
+   * @generated from field: string sign_in_id = 2;
+   */
+  signInId: string;
+
+  /**
+   * The last revision to remove, inclusive. Must be positive.
+   *
+   * @generated from field: uint64 through_revision = 3;
+   */
+  throughRevision: bigint;
+};
+
+/**
+ * Describes the message lgtm.link.v1.DeleteSignInCredentials.
+ * Use `create(DeleteSignInCredentialsSchema)` to create a new message.
+ */
+export declare const DeleteSignInCredentialsSchema: GenMessage<DeleteSignInCredentials>;
+
+/**
  * SignInMethod is how a machine signs a harness in.
  *
  * @generated from enum lgtm.link.v1.SignInMethod

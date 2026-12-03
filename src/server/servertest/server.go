@@ -43,8 +43,6 @@ type Options struct {
 	ConfigurePostgres func(*pgxpool.Config)
 	// Limits sets the service time limits for each launch. A zero field uses the production value.
 	Limits app.Limits
-	// RolesFolder names the folder whose role files replace the shipped role instructions.
-	RolesFolder string
 	// WorkflowsFolder names the folder of workflow files that replace the shipped build loop for
 	// the whole server (build-loop.json) or for one repository (repositories/<identifier>.json).
 	WorkflowsFolder string
@@ -123,9 +121,6 @@ func Start(t testing.TB, options Options) *Server {
 		"LGTM_ALLOW_PRIVATE_STACK":     "false",
 		"LGTM_OPENBAO_ADDR":            vaultAddr,
 		"LGTM_OPENBAO_CREDENTIAL_FILE": credentialFile,
-	}
-	if options.RolesFolder != "" {
-		env["LGTM_ROLES_FOLDER"] = options.RolesFolder
 	}
 	if options.WorkflowsFolder != "" {
 		env["LGTM_WORKFLOWS_FOLDER"] = options.WorkflowsFolder

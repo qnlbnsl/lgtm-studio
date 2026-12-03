@@ -3,8 +3,10 @@ package board
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -55,7 +57,7 @@ func vendorOf(harness, model string) string {
 	if harness == "" {
 		return ""
 	}
-	return selection.Shipped().Vendor(harness, model)
+	return selection.ShippedVendor(harness, model)
 }
 
 // goesToReview reports whether a task that finishes as complete goes to review: a build or tests
@@ -171,7 +173,7 @@ func checkReviewFinish(task taskRow, req *linkv1.FinishTaskRequest) error {
 // the subject's label, its complexity is the subject's, and its brief holds the subject's brief,
 // "done when" checks, summary and commit, within 16 kibibytes. The summary is cut first; the
 // reviewer reads the rest with read_task.
-func addReviewTask(ctx context.Context, tx *store.Tx, subject taskRow, summary string, commit *string) error {
+func addReviewTask(ctx context.Context, tx *store.Tx, subject taskRow, summary string, commit *string, tested *taskTestEvidence) error {
 	var complexity int32
 	if err := tx.QueryRow(ctx, "SELECT complexity FROM tasks WHERE id = $1", subject.ID).Scan(&complexity); err != nil {
 		return err
@@ -183,6 +185,10 @@ func addReviewTask(ctx context.Context, tx *store.Tx, subject taskRow, summary s
 		head.WriteString("Its commit: " + *commit + "\n")
 	} else {
 		head.WriteString("Its commit: none. Your worktree starts from the head of its holder's branch.\n")
+	}
+	if tested != nil {
+		fmt.Fprintf(&head, "Test run %s passed. Test time was %s. Wall time was %s.\n", tested.RunID,
+			time.Duration(tested.TestMS)*time.Millisecond, time.Duration(tested.WallMS)*time.Millisecond)
 	}
 	head.WriteString("\nIts brief:\n" + subject.Brief + "\n")
 	if subject.DoneWhen != "" {
@@ -299,7 +305,11 @@ func markReviewVendor(ctx context.Context, tx *store.Tx, task taskRow, worker Ag
 	if err != nil {
 		return err
 	}
-	same := vendorOf(subjectHolder.Harness, subjectHolder.ModelID) == vendorOf(worker.Harness, worker.ModelID)
+	registry, err := selection.ForProject(ctx, tx, task.ProjectID)
+	if err != nil {
+		return err
+	}
+	same := registry.Vendor(subjectHolder.Harness, subjectHolder.ModelID) == registry.Vendor(worker.Harness, worker.ModelID)
 	_, err = tx.Exec(ctx, "UPDATE tasks SET same_vendor = $2 WHERE id = $1", task.ID, same)
 	return err
 }
@@ -344,7 +354,11 @@ func ReviewOf(ctx context.Context, q querier, taskID string) (ReviewStart, bool,
 		if err != nil {
 			return ReviewStart{}, false, err
 		}
-		review.SubjectVendor = vendorOf(agent.Harness, agent.ModelID)
+		registry, err := selection.ForProject(ctx, q, task.ProjectID)
+		if err != nil {
+			return ReviewStart{}, false, err
+		}
+		review.SubjectVendor = registry.Vendor(agent.Harness, agent.ModelID)
 		if err := q.QueryRow(ctx, "SELECT branch FROM agents WHERE id = $1", holder).Scan(&branch); err != nil {
 			return ReviewStart{}, false, err
 		}

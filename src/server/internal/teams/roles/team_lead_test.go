@@ -10,7 +10,8 @@ import (
 // Stage 1, part 3, sprint B: a team lead composes its own shipped file, which lists the tools of a
 // lead that it has, names the tools that the project lead keeps, and keeps it off the services.
 func TestShippedTeamLeadInstructions(t *testing.T) {
-	got, err := New("", nil).Compose(webv1.AgentRole_AGENT_ROLE_TEAM_LEAD, "Team lead 1")
+	library := Library{}
+	got, err := library.Compose(webv1.AgentRole_AGENT_ROLE_TEAM_LEAD, "Team lead 1")
 	if err != nil {
 		t.Fatalf("The shipped instructions of a team lead did not compose: %v", err)
 	}

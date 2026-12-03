@@ -59,6 +59,12 @@ func TestPartThreeBReview(t *testing.T) {
 	_, leadStart, project := f.createLead(t, "part three b review goal")
 	f.agree(t, project, leadStart)
 	sprintID := partThreeAText(f.succeeded(t, leadStart, "plan"), "sprint_id")
+	// The gate of a passing test run (rule 57 of the testing client) holds a build task while the
+	// switch tests is on. This check is of the review, so the sprint's copy turns the switch off,
+	// and the paired checks of the testing client check the gate.
+	f.keepChangedCopy(t, sprintID, func(workflow map[string]any) {
+		workflow["settings"].(map[string]any)["tests"] = false
+	})
 	f.writeArguments(t, leadStart, "tasks", map[string]any{"sprint_id": sprintID, "tasks": []any{
 		partThreeATask("Lexer", "build", []string{"lexer.go"})}})
 	lexer := partThreeATaskIDs(t, f.succeeded(t, leadStart, "added"))["1.1"]

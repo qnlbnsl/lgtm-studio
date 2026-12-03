@@ -28,7 +28,7 @@ export function realLeadChoiceOptions(scope: SessionScope, machineId: string): r
   return currentChoices(scope)?.filter((choice) =>
     choice.clientId === machineId && LEAD_HARNESSES.includes(choice.harness) &&
     choice.result.case === 'description' && choice.result.value.signedIn,
-  ) ?? [];
+  ).sort((a, b) => LEAD_HARNESSES.indexOf(a.harness) - LEAD_HARNESSES.indexOf(b.harness)) ?? [];
 }
 
 export function resolveRealLeadChoice(
@@ -121,10 +121,11 @@ export function useProjectLead(s: State, machine: Id): ProjectLeadPick {
   const trigger = (label: string) => <><span class="truncate" title={label}>{label}</span><Icon name="chevron-down" size={12} /></>;
   // The sample dialog names the chosen harness on Harness and the chosen account on Subscription.
   const selectedAccount = available.find((a) => a.id === selected.accountId);
+  const harnessIds = LEAD_HARNESSES.filter((id) => accounts.some((account) => account.harness === id));
   const fields = <div class="field new-project-lead">
     <span class="label">{t('project_lead.use_project_lead.project_lead')}</span>
     <div class="new-project-lead-row" role="group" aria-label={t('project_lead.use_project_lead.project_lead')}>
-      <Menu class="pick" label={t('project_lead.use_project_lead.harness')} disabled={!initialized || !accounts.length} trigger={trigger(harness?.name || t('project_lead.use_project_lead.harness'))} items={[...new Set(accounts.map((a) => a.harness))].map((id) => ({ label: HARNESSES[id]!.name, checked: id === selected.harness, onSelect: () => changeHarness(id) }))} />
+      <Menu class="pick" label={t('project_lead.use_project_lead.harness')} disabled={!initialized || !harnessIds.length} trigger={trigger(harness?.name || t('project_lead.use_project_lead.harness'))} items={harnessIds.map((id) => ({ label: HARNESSES[id]!.name, checked: id === selected.harness, onSelect: () => changeHarness(id) }))} />
       <Menu class="pick" label={t('project_lead.use_project_lead.subscription')} disabled={!initialized || !available.length} trigger={trigger(selectedAccount?.name || t('project_lead.use_project_lead.subscription'))} items={available.map((a) => ({ label: a.name, hint: a.id, checked: a.id === selected.accountId, onSelect: () => setSelected({ ...selected, accountId: a.id, model: '', effort: '' }) }))} />
       <Menu class="pick" label={t('project_lead.use_project_lead.model')} disabled={pending || !models.length} trigger={trigger(modelLabel)} items={[{ label: t('project_lead.use_project_lead.harness_default'), checked: !model, onSelect: () => setSelected({ ...selected, model: '', effort: '' }) }, ...models.map((o) => ({ label: o.label || o.id, checked: o.id === model, onSelect: () => setSelected({ ...selected, model: o.id, effort: '' }) }))]} />
       <Menu class="pick" label={t('project_lead.use_project_lead.effort')} disabled={pending || !efforts.length} trigger={trigger(effortLabel)} items={[{ label: t('project_lead.use_project_lead.harness_default'), checked: !effort, onSelect: () => setSelected({ ...selected, effort: '' }) }, ...efforts.map((o) => ({ label: o.label || o.id, checked: o.id === effort, onSelect: () => setSelected({ ...selected, effort: o.id }) }))]} />

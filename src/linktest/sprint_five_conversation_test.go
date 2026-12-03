@@ -509,16 +509,20 @@ func testPairedSecondMessage(t *testing.T) {
 	if err != nil || !proto.Equal(replay, accepted) {
 		t.Fatalf("The keyed replay did not return the original turn (%s).", connect.CodeOf(err))
 	}
-	if p.commandCount(t, "start_agent") != 1 || p.commandCount(t, "prompt") != 1 || p.commandCount(t, "steer") != 1 {
-		t.Fatal("The goal and two messages did not produce one start, one prompt and one steering command.")
-	}
-	prompts := f.delivered("prompt", p.agent)
-	if len(prompts) != 1 || prompts[0].startID != p.start || prompts[0].turn != accepted.GetTurn() {
-		t.Fatal("The relay did not deliver exactly the accepted second prompt.")
+	// The server sends a message during a turn as a steering command only. A runner that cannot
+	// steer completes it and leaves the message waiting, and the server sends it as the prompt of
+	// the next turn (Send now, in the design of the Cursor and Gemini harnesses).
+	if p.commandCount(t, "start_agent") != 1 || p.commandCount(t, "prompt") != 2 || p.commandCount(t, "steer") != 1 {
+		t.Fatal("The goal and two messages did not produce one start, two prompts and one steering command.")
 	}
 	items := f.thread(t, p.agent)
 	if len(items) != 6 {
 		t.Fatal("The stored conversation did not contain exactly three user messages and three answers.")
+	}
+	prompts := f.delivered("prompt", p.agent)
+	if len(prompts) != 2 || prompts[0].startID != p.start || prompts[0].turn != accepted.GetTurn() ||
+		prompts[1].startID != p.start || prompts[1].turn != items[3].GetNumber() {
+		t.Fatal("The relay did not deliver exactly the accepted second prompt and then the waiting message's prompt.")
 	}
 	requirePairedThreadText(t, items[0], webv1.ThreadItemKind_THREAD_ITEM_KIND_USER, 1, goal)
 	requirePairedThreadText(t, items[1], webv1.ThreadItemKind_THREAD_ITEM_KIND_AGENT, 1, pairedImmediateAnswer)

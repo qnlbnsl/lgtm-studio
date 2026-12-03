@@ -93,7 +93,7 @@ CREATE TABLE repository_folders (id text PRIMARY KEY, repository_id text NOT NUL
 CREATE TABLE machines (id text PRIMARY KEY, host_name text NOT NULL, name text NOT NULL DEFAULT '');
 CREATE TABLE projects (id text PRIMARY KEY, repository_id text NOT NULL, folder_id text NOT NULL,
     machine_id text NOT NULL, lead_agent_id text NOT NULL, name text NOT NULL, branch text, kind text,
-    merge_target text, archived boolean NOT NULL DEFAULT false);
+    merge_target text, archived boolean NOT NULL DEFAULT false, deleted boolean NOT NULL DEFAULT false);
 CREATE TABLE agents (id text PRIMARY KEY, project_id text NOT NULL, machine_id text NOT NULL, name text NOT NULL,
     role text NOT NULL, started_by_agent_id text, branch text, worktree_path text, state text NOT NULL);
 CREATE TABLE teams (id text PRIMARY KEY, project_id text NOT NULL, sprint_ids text[] NOT NULL,

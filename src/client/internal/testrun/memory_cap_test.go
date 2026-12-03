@@ -48,10 +48,11 @@ func TestItemEndedAtMemoryCap(t *testing.T) {
 	}
 	definition := definitionText(t, map[string]any{"key": "mem", "kind": "command",
 		"command": map[string]string{"list": "printf 'hog\\nok\\n'", "run": "./item.sh {item}"}})
-	cmd, job := listCommand(source, definition, "mem")
+	cmd, _ := listCommand(source, definition, "mem")
 	if got := r.Begin(cmd, 2); got != outcomeDone {
 		t.Fatalf("Begin answered %v", got)
 	}
+	job := runListed(t, r, rec, cmd, 2)
 	ended := rec.ended(t, job, time.Minute)
 	if ended.GetFault() != faultNone {
 		t.Fatalf("the part ended %v: %s", ended.GetFault(), ended.GetOutput())

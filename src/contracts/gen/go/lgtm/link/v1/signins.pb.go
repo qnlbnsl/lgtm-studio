@@ -1027,6 +1027,71 @@ func (x *PutSignInResponse) GetStored() bool {
 	return false
 }
 
+// DeleteSignInCredentials removes the cached files of a cloud sign-in through a revision.
+// Done means the files were removed or absent and an older fetch cannot recreate them.
+type DeleteSignInCredentials struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The harness slug of the cloud sign-in.
+	Harness string `protobuf:"bytes,1,opt,name=harness,proto3" json:"harness,omitempty"`
+	// The identifier of the sign-in.
+	SignInId string `protobuf:"bytes,2,opt,name=sign_in_id,json=signInId,proto3" json:"sign_in_id,omitempty"`
+	// The last revision to remove, inclusive. Must be positive.
+	ThroughRevision uint64 `protobuf:"varint,3,opt,name=through_revision,json=throughRevision,proto3" json:"through_revision,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *DeleteSignInCredentials) Reset() {
+	*x = DeleteSignInCredentials{}
+	mi := &file_lgtm_link_v1_signins_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DeleteSignInCredentials) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DeleteSignInCredentials) ProtoMessage() {}
+
+func (x *DeleteSignInCredentials) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_signins_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DeleteSignInCredentials.ProtoReflect.Descriptor instead.
+func (*DeleteSignInCredentials) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_signins_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *DeleteSignInCredentials) GetHarness() string {
+	if x != nil {
+		return x.Harness
+	}
+	return ""
+}
+
+func (x *DeleteSignInCredentials) GetSignInId() string {
+	if x != nil {
+		return x.SignInId
+	}
+	return ""
+}
+
+func (x *DeleteSignInCredentials) GetThroughRevision() uint64 {
+	if x != nil {
+		return x.ThroughRevision
+	}
+	return 0
+}
+
 var File_lgtm_link_v1_signins_proto protoreflect.FileDescriptor
 
 const file_lgtm_link_v1_signins_proto_rawDesc = "" +
@@ -1099,7 +1164,12 @@ const file_lgtm_link_v1_signins_proto_rawDesc = "" +
 	"\v_attempt_id\"G\n" +
 	"\x11PutSignInResponse\x12\x1a\n" +
 	"\brevision\x18\x01 \x01(\x04R\brevision\x12\x16\n" +
-	"\x06stored\x18\x02 \x01(\bR\x06stored*\x8f\x01\n" +
+	"\x06stored\x18\x02 \x01(\bR\x06stored\"|\n" +
+	"\x17DeleteSignInCredentials\x12\x18\n" +
+	"\aharness\x18\x01 \x01(\tR\aharness\x12\x1c\n" +
+	"\n" +
+	"sign_in_id\x18\x02 \x01(\tR\bsignInId\x12)\n" +
+	"\x10through_revision\x18\x03 \x01(\x04R\x0fthroughRevision*\x8f\x01\n" +
 	"\fSignInMethod\x12\x1e\n" +
 	"\x1aSIGN_IN_METHOD_UNSPECIFIED\x10\x00\x12\x1b\n" +
 	"\x17SIGN_IN_METHOD_TERMINAL\x10\x01\x12\x1e\n" +
@@ -1126,27 +1196,28 @@ func file_lgtm_link_v1_signins_proto_rawDescGZIP() []byte {
 }
 
 var file_lgtm_link_v1_signins_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_lgtm_link_v1_signins_proto_msgTypes = make([]protoimpl.MessageInfo, 12)
+var file_lgtm_link_v1_signins_proto_msgTypes = make([]protoimpl.MessageInfo, 13)
 var file_lgtm_link_v1_signins_proto_goTypes = []any{
-	(SignInMethod)(0),             // 0: lgtm.link.v1.SignInMethod
-	(SignInOutcome)(0),            // 1: lgtm.link.v1.SignInOutcome
-	(*BeginSignIn)(nil),           // 2: lgtm.link.v1.BeginSignIn
-	(*CancelSignIn)(nil),          // 3: lgtm.link.v1.CancelSignIn
-	(*SignInInput)(nil),           // 4: lgtm.link.v1.SignInInput
-	(*SignInCode)(nil),            // 5: lgtm.link.v1.SignInCode
-	(*SignInOutput)(nil),          // 6: lgtm.link.v1.SignInOutput
-	(*SignInFinished)(nil),        // 7: lgtm.link.v1.SignInFinished
-	(*GetSignInRequest)(nil),      // 8: lgtm.link.v1.GetSignInRequest
-	(*GetSignInResponse)(nil),     // 9: lgtm.link.v1.GetSignInResponse
-	(*PlatformSecret)(nil),        // 10: lgtm.link.v1.PlatformSecret
-	(*SecretVariable)(nil),        // 11: lgtm.link.v1.SecretVariable
-	(*PutSignInRequest)(nil),      // 12: lgtm.link.v1.PutSignInRequest
-	(*PutSignInResponse)(nil),     // 13: lgtm.link.v1.PutSignInResponse
-	(*timestamppb.Timestamp)(nil), // 14: google.protobuf.Timestamp
+	(SignInMethod)(0),               // 0: lgtm.link.v1.SignInMethod
+	(SignInOutcome)(0),              // 1: lgtm.link.v1.SignInOutcome
+	(*BeginSignIn)(nil),             // 2: lgtm.link.v1.BeginSignIn
+	(*CancelSignIn)(nil),            // 3: lgtm.link.v1.CancelSignIn
+	(*SignInInput)(nil),             // 4: lgtm.link.v1.SignInInput
+	(*SignInCode)(nil),              // 5: lgtm.link.v1.SignInCode
+	(*SignInOutput)(nil),            // 6: lgtm.link.v1.SignInOutput
+	(*SignInFinished)(nil),          // 7: lgtm.link.v1.SignInFinished
+	(*GetSignInRequest)(nil),        // 8: lgtm.link.v1.GetSignInRequest
+	(*GetSignInResponse)(nil),       // 9: lgtm.link.v1.GetSignInResponse
+	(*PlatformSecret)(nil),          // 10: lgtm.link.v1.PlatformSecret
+	(*SecretVariable)(nil),          // 11: lgtm.link.v1.SecretVariable
+	(*PutSignInRequest)(nil),        // 12: lgtm.link.v1.PutSignInRequest
+	(*PutSignInResponse)(nil),       // 13: lgtm.link.v1.PutSignInResponse
+	(*DeleteSignInCredentials)(nil), // 14: lgtm.link.v1.DeleteSignInCredentials
+	(*timestamppb.Timestamp)(nil),   // 15: google.protobuf.Timestamp
 }
 var file_lgtm_link_v1_signins_proto_depIdxs = []int32{
 	0,  // 0: lgtm.link.v1.BeginSignIn.method:type_name -> lgtm.link.v1.SignInMethod
-	14, // 1: lgtm.link.v1.SignInCode.expires_at:type_name -> google.protobuf.Timestamp
+	15, // 1: lgtm.link.v1.SignInCode.expires_at:type_name -> google.protobuf.Timestamp
 	1,  // 2: lgtm.link.v1.SignInFinished.outcome:type_name -> lgtm.link.v1.SignInOutcome
 	10, // 3: lgtm.link.v1.GetSignInResponse.platform:type_name -> lgtm.link.v1.PlatformSecret
 	11, // 4: lgtm.link.v1.PlatformSecret.variables:type_name -> lgtm.link.v1.SecretVariable
@@ -1181,7 +1252,7 @@ func file_lgtm_link_v1_signins_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_lgtm_link_v1_signins_proto_rawDesc), len(file_lgtm_link_v1_signins_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   12,
+			NumMessages:   13,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

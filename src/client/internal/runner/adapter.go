@@ -77,7 +77,7 @@ type adapterCache struct {
 // resolve returns the verified launch of the cached entry. With install set it replaces
 // a missing or damaged entry from one fresh archive first. Every failure is errGuardAdapter.
 func (c *adapterCache) resolve(ctx context.Context, install bool) (adapterLaunch, error) {
-	if c == nil || c.asset() == "" || c.version() == "" ||
+	if c == nil || c.asset() == "" || c.version() == "" || c.part != nil && !validPartMembers(c.part) ||
 		!filepath.IsAbs(c.root) || filepath.Clean(c.root) != c.root {
 		return adapterLaunch{}, errGuardAdapter
 	}
@@ -131,7 +131,7 @@ func (c *adapterCache) verifyEntry(entry string) (adapterLaunch, error) {
 		return adapterLaunch{}, errGuardAdapter
 	}
 	members := c.members()
-	names, err := readAdapterDirectory(entry)
+	names, err := readAdapterDirectory(entry, len(members)+1)
 	if err != nil || len(names) != len(members) {
 		return adapterLaunch{}, errGuardAdapter
 	}
@@ -171,6 +171,9 @@ func (m adapterMember) storedName() string {
 func (c *adapterCache) members() []adapterMember {
 	if c.part != nil {
 		members := []adapterMember{partMember(c.part)}
+		for _, extra := range c.part.Extras {
+			members = append(members, extraMember(extra))
+		}
 		for i := range c.part.Companions {
 			members = append(members, partMember(&c.part.Companions[i]))
 		}
@@ -184,6 +187,10 @@ func (c *adapterCache) members() []adapterMember {
 
 func partMember(part *adapterPart) adapterMember {
 	return adapterMember{name: part.Member, size: part.MemberSize, digest: part.MemberSHA256, stored: part.Stored}
+}
+
+func extraMember(extra adapterPartMember) adapterMember {
+	return adapterMember{name: extra.Member, size: extra.Size, digest: extra.SHA256, stored: extra.Stored}
 }
 
 func (c *adapterCache) asset() string {
@@ -220,13 +227,14 @@ func publishedAdapterDirectory(path string) bool {
 		stat.Mode&0o7777 == 0o500 && int(stat.Uid) == os.Geteuid()
 }
 
-func readAdapterDirectory(path string) ([]string, error) {
+// readAdapterDirectory reads at most limit names of the entry, enough to see one name too many.
+func readAdapterDirectory(path string, limit int) ([]string, error) {
 	dir, err := os.Open(path)
 	if err != nil {
 		return nil, err
 	}
 	defer dir.Close()
-	return dir.Readdirnames(3)
+	return dir.Readdirnames(limit)
 }
 
 // verifyAdapterMember hashes one published member through a descriptor that matches its name.
@@ -325,12 +333,14 @@ func (c *adapterCache) install(ctx context.Context, entry string) (result error)
 
 	members := c.members()
 	if c.part != nil && len(c.part.Companions) > 0 {
-		// The part's own archive holds only its member; each companion's archive holds one more.
-		if err := c.installArchive(ctx, download, staging, c.asset(), c.archiveDigest(), members[:1]); err != nil {
+		// The part's own archive holds its member and its extras; each companion's archive holds one
+		// more.
+		own := 1 + len(c.part.Extras)
+		if err := c.installArchive(ctx, download, staging, c.asset(), c.archiveDigest(), members[:own]); err != nil {
 			return err
 		}
 		for i, companion := range c.part.Companions {
-			if err := c.installCompanion(ctx, staging, companion, members[i+1:i+2]); err != nil {
+			if err := c.installCompanion(ctx, staging, companion, members[own+i:own+i+1]); err != nil {
 				return err
 			}
 		}

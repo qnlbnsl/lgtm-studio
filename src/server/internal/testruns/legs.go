@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -22,6 +23,8 @@ import (
 // commandLifetime is how long a test command waits for its runner.
 const commandLifetime = time.Hour
 
+var errPartBudgetPayload = errors.New("The part's budget exceptions exceed the link message limit.")
+
 // runner is a machine with the role "Tests" as the choice of a runner sees it.
 type runner struct {
 	ID          string
@@ -31,6 +34,7 @@ type runner struct {
 	Tools       map[string]string
 	MemoryBytes uint64
 	Processors  uint32
+	Slots       uint32
 }
 
 // readRunners returns the approved machines with the role "Tests", in the order of their names.
@@ -51,6 +55,10 @@ func (p *Part) readRunners(ctx context.Context, q machines.Querier) ([]runner, e
 			r.Arch = facts.GetArch()
 			r.MemoryBytes = facts.GetMemoryBytes()
 			r.Processors = facts.GetCores()
+		}
+		r.Slots = machine.TestSlots
+		if r.Slots == 0 {
+			r.Slots = max(1, r.Processors)
 		}
 		if found := machine.TestToolsFound(); found != nil {
 			for _, tool := range found.GetTools() {
@@ -250,14 +258,18 @@ LIMIT 200`)
 			}
 			break
 		}
-		if !anyOnline && job.Kind == "list" && time.Since(job.CreatedAt) >= p.limits.OnlineWait {
+		if !anyOnline && job.MachineID == nil && time.Since(job.CreatedAt) >= p.limits.OnlineWait {
 			if err := p.endJobLeg(ctx, job, legNoMachineFits,
-				[]need{{Kind: int32(lgtmv1.TestNeedKind_TEST_NEED_KIND_ONLINE), Value: "online"}}); err != nil {
+				onlineNeed()); err != nil {
 				return err
 			}
 		}
 	}
 	return nil
+}
+
+func onlineNeed() []need {
+	return []need{{Kind: int32(lgtmv1.TestNeedKind_TEST_NEED_KIND_ONLINE), Value: "online"}}
 }
 
 func findSuite(definition Definition, key string) (Suite, bool) {
@@ -272,9 +284,21 @@ func findSuite(definition Definition, key string) (Suite, bool) {
 // endJobLeg ends the leg of a queued job with a state of its own.
 func (p *Part) endJobLeg(ctx context.Context, job queuedJob, state string, unmet []need) error {
 	return p.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+		open, err := lockRun(ctx, tx, job.RunID)
+		if err != nil || !open {
+			return err
+		}
 		var queued bool
 		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT FROM test_jobs WHERE id = $1 AND state = 'queued')`, job.ID).Scan(&queued); err != nil || !queued {
 			return err
+		}
+		if job.Kind == "part" && state == legNoMachineFits {
+			var repositoryID string
+			if err := tx.QueryRow(ctx, `SELECT repository_id FROM test_runs WHERE id = $1`, job.RunID).Scan(&repositoryID); err != nil {
+				return err
+			}
+			return p.partHasNoRunner(ctx, tx, sentJob{ID: job.ID, RunID: job.RunID, SuiteKey: job.SuiteKey,
+				OS: job.OS, RepositoryID: repositoryID}, false, unmet)
 		}
 		return p.endLeg(ctx, tx, job.RunID, job.SuiteKey, job.OS, state, unmet)
 	})
@@ -294,15 +318,20 @@ func (p *Part) sendJob(ctx context.Context, job queuedJob, machineID string) (bo
 	sent := false
 	err := p.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
 		sent = false
-		if _, err := p.registry.Lock(ctx, tx, machineID); err != nil {
-			if errors.Is(err, machines.ErrNoMachine) {
-				return nil
-			}
+		machine, err := p.registry.Lock(ctx, tx, machineID)
+		if errors.Is(err, machines.ErrNoMachine) || (err == nil && (!machine.RunsTests || machine.Approval != machines.ApprovalApproved)) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		open, err := lockRun(ctx, tx, job.RunID)
+		if err != nil || !open {
 			return err
 		}
 		var queued, held bool
 		if err := tx.QueryRow(ctx, `
-SELECT EXISTS (SELECT FROM test_jobs WHERE id = $1 AND state = 'queued'),
+SELECT EXISTS (SELECT FROM test_jobs WHERE id = $1 AND state = 'queued' AND (machine_id IS NULL OR machine_id = $2)),
        EXISTS (SELECT FROM test_jobs WHERE machine_id = $2 AND state = 'sent')`, job.ID, machineID).Scan(&queued, &held); err != nil {
 			return err
 		}
@@ -310,6 +339,17 @@ SELECT EXISTS (SELECT FROM test_jobs WHERE id = $1 AND state = 'queued'),
 			return nil
 		}
 		commands, err := p.jobCommands(ctx, tx, job.ID)
+		if errors.Is(err, errPartBudgetPayload) {
+			if _, err := tx.Exec(ctx, `UPDATE test_jobs SET state = 'errored', output = $2, ended_at = clock_timestamp()
+WHERE id = $1`, job.ID, errPartBudgetPayload.Error()); err != nil {
+				return err
+			}
+			var repositoryID string
+			if err := tx.QueryRow(ctx, `SELECT repository_id FROM test_runs WHERE id = $1`, job.RunID).Scan(&repositoryID); err != nil {
+				return err
+			}
+			return p.finishParts(ctx, tx, sentJob{RunID: job.RunID, SuiteKey: job.SuiteKey, OS: job.OS, RepositoryID: repositoryID})
+		}
 		if err != nil {
 			return err
 		}
@@ -319,7 +359,7 @@ SELECT EXISTS (SELECT FROM test_jobs WHERE id = $1 AND state = 'queued'),
 			}
 		}
 		if _, err := tx.Exec(ctx, `
-UPDATE test_jobs SET state = 'sent', machine_id = $2, sent_at = clock_timestamp() WHERE id = $1`, job.ID, machineID); err != nil {
+UPDATE test_jobs SET state = 'sent', machine_id = $2, sent_at = clock_timestamp(), offline_since = NULL WHERE id = $1`, job.ID, machineID); err != nil {
 			return err
 		}
 		legState := legListing
@@ -344,7 +384,7 @@ UPDATE test_legs SET state = $4 WHERE run_id = $1 AND suite_key = $2 AND os = $3
 }
 
 // jobCommands builds the commands of a job: one ListTests, or the pages of a RunTestPart with
-// every listed item, each page at most 40 KiB of items.
+// its assigned items, each page within the link limit.
 func (p *Part) jobCommands(ctx context.Context, tx *store.Tx, jobID string) ([]*linkv1.Command, error) {
 	var runID, suiteKey, os, kind, treeID, definition, repositoryID string
 	var listJobID *string
@@ -362,6 +402,14 @@ FROM test_jobs j JOIN test_runs r ON r.id = j.run_id WHERE j.id = $1`, jobID).Sc
 		return nil, err
 	}
 	if kind == "list" {
+		if changedKnown {
+			parsed, err := ParseDefinition(definition)
+			if err != nil {
+				return nil, err
+			}
+			suite, _ := findSuite(parsed, suiteKey)
+			changed = suitePaths(suite, changed)
+		}
 		return []*linkv1.Command{{Action: &linkv1.Command_ListTests{ListTests: &linkv1.ListTests{
 			RunId: runID, JobId: jobID, SuiteKey: suiteKey, Os: os, TreeId: treeID, SourceBytes: uint64(sourceBytes),
 			SourceSha256: digest, Definition: definition, Scope: linkv1.TestScope(scope),
@@ -369,56 +417,60 @@ FROM test_jobs j JOIN test_runs r ON r.id = j.run_id WHERE j.id = $1`, jobID).Sc
 		}}}}, nil
 	}
 	items, err := collectStrings(ctx, tx, `
-SELECT i.item FROM test_listed_items i JOIN test_jobs j ON j.list_job_id = i.job_id
-WHERE j.id = $1 ORDER BY i.item`, jobID)
+SELECT i.item FROM test_part_items i JOIN test_jobs j ON j.id = i.job_id
+WHERE i.job_id = $1 AND NOT EXISTS (
+    SELECT FROM test_results r WHERE r.run_id = j.run_id AND r.suite_key = j.suite_key AND r.os = j.os
+    AND r.item = i.item)
+ORDER BY i.position`, jobID)
 	if err != nil {
 		return nil, err
-	}
-	if listJobID == nil {
-		// A part whose lister went away names the items of the leg's list.
-		items, err = collectStrings(ctx, tx, `
-SELECT i.item FROM test_listed_items i JOIN test_jobs l ON l.id = i.job_id
-WHERE l.run_id = $1 AND l.suite_key = $2 AND l.os = $3 AND l.kind = 'list' ORDER BY i.item`, runID, suiteKey, os)
-		if err != nil {
-			return nil, err
-		}
 	}
 	budget, err := readBudget(ctx, tx, repositoryID, suiteKey)
 	if err != nil {
 		return nil, err
 	}
 	var exceptions []*linkv1.TestBudgetException
-	for item, seconds := range budget.Exceptions {
-		exceptions = append(exceptions, &linkv1.TestBudgetException{Item: item, BudgetMilliseconds: seconds * 1000})
+	exceptionBytes := 0
+	for _, item := range items {
+		if seconds, found := budget.Exceptions[item]; found {
+			exception := &linkv1.TestBudgetException{Item: item, BudgetMilliseconds: seconds * 1000}
+			exceptions = append(exceptions, exception)
+			exceptionBytes += proto.Size(exception) + 4
+		}
 	}
-	slices.SortFunc(exceptions, func(a, b *linkv1.TestBudgetException) int { return strings.Compare(a.Item, b.Item) })
-	pages := pageItems(items)
+	// The command envelope, identifiers and source digest leave room for 47 KiB of payload.
+	room := min(link.TestPageLimit, (47<<10)-len(definition)-exceptionBytes)
+	if room < link.TestItemLimit+4 {
+		return nil, errPartBudgetPayload
+	}
+	pages := pageItems(items, room)
 	commands := make([]*linkv1.Command, 0, len(pages))
 	for i, page := range pages {
 		commands = append(commands, &linkv1.Command{Action: &linkv1.Command_RunTestPart{RunTestPart: &linkv1.RunTestPart{
 			RunId: runID, JobId: jobID, ListJobId: listJobID, SuiteKey: suiteKey, Os: os, TreeId: treeID,
 			SourceBytes: uint64(sourceBytes), SourceSha256: digest, Definition: definition,
 			Page: uint32(i), Pages: uint32(len(pages)), Items: page,
+			// The runner runs a part's failed items alone again after its pool. solo_rerun marks only
+			// a part that is such a rerun (rule 56).
 			TestBudgetMilliseconds: budget.TestSeconds * 1000, Exceptions: exceptions,
 		}}})
 	}
 	return commands, nil
 }
 
-// pageItems splits items into pages of at most 40 KiB of items, less room for the other fields of
-// a command, which hold the definition of up to 16 KiB. At least one page is made.
-func pageItems(items []string) [][]string {
-	const pageBytes = link.TestPageLimit - 16<<10 - 4<<10
+// pageItems splits items into pages within the remaining command space. At least one page is made.
+func pageItems(items []string, pageBytes int) [][]string {
 	var pages [][]string
 	var page []string
 	size := 0
 	for _, item := range items {
-		if size+len(item)+4 > pageBytes && len(page) > 0 {
+		itemBytes := 1 + protowire.SizeBytes(len(item))
+		if size+itemBytes > pageBytes && len(page) > 0 {
 			pages = append(pages, page)
 			page, size = nil, 0
 		}
 		page = append(page, item)
-		size += len(item) + 4
+		size += itemBytes
 	}
 	if len(page) > 0 || len(pages) == 0 {
 		pages = append(pages, page)
@@ -444,6 +496,11 @@ SELECT id, machine_id FROM test_jobs WHERE stop_requested AND NOT stop_sent AND 
 	}
 	for _, s := range stops {
 		err := p.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+			var pending bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT FROM test_jobs WHERE id = $1 AND stop_requested AND NOT stop_sent)`,
+				s.JobID).Scan(&pending); err != nil || !pending {
+				return err
+			}
 			if _, err := p.registry.Lock(ctx, tx, s.MachineID); err != nil && !errors.Is(err, machines.ErrNoMachine) {
 				return err
 			} else if err == nil {

@@ -396,6 +396,16 @@ func (b *Board) MoveSprint(ctx context.Context, tx *store.Tx, callerID string, r
 		return nil, err
 	}
 	phase := workflow.Phase(w, move.GetToPhaseId())
+	if b.mergeFixSprint != nil && move.GetGate() == workflow.GateFixUsersCannotSee &&
+		phase.GetLane() == webv1.SprintLane_SPRINT_LANE_DONE {
+		sentence, err := b.mergeFixSprint(ctx, tx, p.ID, sprint.ID)
+		if err != nil {
+			return nil, err
+		}
+		if sentence != "" {
+			return nil, refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_GATE_NOT_MET, sentence)
+		}
+	}
 	heading := "Sprint " + sprint.label() + ", " + sprint.Name + ", entered " + phase.GetName() + "."
 	if err := b.moveSprint(ctx, tx, p, sprint, w, phase, output{text: req.GetOutput(), url: req.OutputUrl}, heading); err != nil {
 		return nil, err
@@ -593,7 +603,8 @@ SELECT s.id, s.project_id, s.number, s.name, s.goal, s.epic, s.priority, s.phase
     count(t.id) FILTER (WHERE t.state = 'done'), count(t.id) FILTER (WHERE t.state = 'dropped'),
     coalesce(sum(t.points) FILTER (WHERE t.state <> 'dropped'), 0),
     coalesce(sum(t.points) FILTER (WHERE t.state = 'done'), 0)
-FROM sprints s LEFT JOIN tasks t ON t.sprint_id = s.id`
+FROM sprints s JOIN projects p ON p.id = s.project_id AND NOT p.deleted
+LEFT JOIN tasks t ON t.sprint_id = s.id`
 
 // listSprints reads the sprints that match a condition on s, with their outputs and next moves.
 func listSprints(ctx context.Context, q querier, where string, args ...any) ([]*webv1.Sprint, error) {

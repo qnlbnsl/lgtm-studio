@@ -46,8 +46,8 @@ type acpLevels struct {
 	settingBack, again bool
 }
 
-// acpLevelCall is one request session/set_config_option that waits for its answer beside a
-// running prompt.
+// acpLevelCall is one request session/set_config_option, or a change of the older shape of choices,
+// that waits for its answer beside a running prompt.
 type acpLevelCall struct {
 	id    uint64
 	reply chan acpLevelReply
@@ -156,9 +156,8 @@ func (s *acpSession) changeOption(ctx context.Context, option, value string) (ac
 		s.levels.mu.Unlock()
 		session := s.id
 		s.mu.Unlock()
-		return s.write(ctx, acpRequest{Version: "2.0", ID: call.id, Method: acpSetConfigMethod, Params: map[string]string{
-			"sessionId": session, "configId": option, "value": value,
-		}})
+		method, params := s.choiceRequest(session, option, value)
+		return s.write(ctx, acpRequest{Version: "2.0", ID: call.id, Method: method, Params: params})
 	})
 	if err != nil {
 		return acpCurrentChoices{}, err
@@ -169,6 +168,10 @@ func (s *acpSession) changeOption(ctx context.Context, option, value string) (ac
 	case reply := <-call.reply:
 		if reply.code != 0 {
 			return acpCurrentChoices{}, acpChoiceRefused
+		}
+		if s.olderChoices {
+			// The older shape answers with no values (acp_choices.go).
+			return s.olderCurrent(option, value), nil
 		}
 		return reply.current, nil
 	case <-s.done:

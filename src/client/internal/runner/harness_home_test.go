@@ -254,13 +254,15 @@ func TestStartLaunchCarriesTheFetchedSignIn(t *testing.T) {
 		}
 	})
 
-	t.Run("a Codex start keeps its launch until sprint B", func(t *testing.T) {
+	t.Run("a Codex start takes no Claude Code token since sprint B", func(t *testing.T) {
+		// Sprint B gives Codex its sessions (signin_codex_test.go), so a Claude Code token is not a
+		// sign-in of a Codex start.
 		fetcher := &signInFetcherDouble{}
 		r, _ := newSignInRunner(t, fetcher)
 		l := &lead{agent: signInTestAgent, id: signInTestStart, run: runnerRun}
-		launch, err := r.resolveLaunch(t.Context(), l, signInStartRequest(codexHarness, proto.String(signInTestID)))
-		if err != nil || launch.SignIn != nil || len(fetcher.requests()) != 0 {
-			t.Fatalf("a Codex start got %+v, %v after %d fetches", launch.SignIn, err, len(fetcher.requests()))
+		_, err := r.resolveLaunch(t.Context(), l, signInStartRequest(codexHarness, proto.String(signInTestID)))
+		if startupReason(err) != linkv1.AgentReportReason_AGENT_REPORT_REASON_SIGNED_OUT || len(fetcher.requests()) != 1 {
+			t.Fatalf("a Codex start ended with %v after %d fetches, want signed out after one", err, len(fetcher.requests()))
 		}
 	})
 

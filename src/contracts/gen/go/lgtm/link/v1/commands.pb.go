@@ -268,6 +268,7 @@ type Command struct {
 	//	*Command_RunTestPart
 	//	*Command_StopTestJob
 	//	*Command_PackTestSource
+	//	*Command_DeleteSignInCredentials
 	Action        isCommand_Action `protobuf_oneof:"action"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -601,6 +602,15 @@ func (x *Command) GetPackTestSource() *PackTestSource {
 	return nil
 }
 
+func (x *Command) GetDeleteSignInCredentials() *DeleteSignInCredentials {
+	if x != nil {
+		if x, ok := x.Action.(*Command_DeleteSignInCredentials); ok {
+			return x.DeleteSignInCredentials
+		}
+	}
+	return nil
+}
+
 type isCommand_Action interface {
 	isCommand_Action()
 }
@@ -755,6 +765,11 @@ type Command_PackTestSource struct {
 	PackTestSource *PackTestSource `protobuf:"bytes,58,opt,name=pack_test_source,json=packTestSource,proto3,oneof"`
 }
 
+type Command_DeleteSignInCredentials struct {
+	// Delete cached credentials of a cloud sign-in. Stage 2, part 6.
+	DeleteSignInCredentials *DeleteSignInCredentials `protobuf:"bytes,59,opt,name=delete_sign_in_credentials,json=deleteSignInCredentials,proto3,oneof"`
+}
+
 func (*Command_ScanHarnesses) isCommand_Action() {}
 
 func (*Command_SetState) isCommand_Action() {}
@@ -814,6 +829,8 @@ func (*Command_RunTestPart) isCommand_Action() {}
 func (*Command_StopTestJob) isCommand_Action() {}
 
 func (*Command_PackTestSource) isCommand_Action() {}
+
+func (*Command_DeleteSignInCredentials) isCommand_Action() {}
 
 // CommandResult answers one attempt of a command.
 //
@@ -1141,7 +1158,7 @@ var File_lgtm_link_v1_commands_proto protoreflect.FileDescriptor
 
 const file_lgtm_link_v1_commands_proto_rawDesc = "" +
 	"\n" +
-	"\x1blgtm/link/v1/commands.proto\x12\flgtm.link.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1algtm/link/v1/actions.proto\x1a\x19lgtm/link/v1/agents.proto\x1a\x1algtm/link/v1/folders.proto\x1a\x19lgtm/link/v1/labels.proto\x1a\x1blgtm/link/v1/previews.proto\x1a\x1blgtm/link/v1/requests.proto\x1a\x1algtm/link/v1/signins.proto\x1a\x18lgtm/link/v1/tests.proto\"\xe6\x0f\n" +
+	"\x1blgtm/link/v1/commands.proto\x12\flgtm.link.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1algtm/link/v1/actions.proto\x1a\x19lgtm/link/v1/agents.proto\x1a\x1algtm/link/v1/folders.proto\x1a\x19lgtm/link/v1/labels.proto\x1a\x1blgtm/link/v1/previews.proto\x1a\x1blgtm/link/v1/requests.proto\x1a\x1algtm/link/v1/signins.proto\x1a\x18lgtm/link/v1/tests.proto\"\xcc\x10\n" +
 	"\aCommand\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x18\n" +
 	"\aattempt\x18\x02 \x01(\rR\aattempt\x129\n" +
@@ -1185,7 +1202,8 @@ const file_lgtm_link_v1_commands_proto_rawDesc = "" +
 	"list_tests\x187 \x01(\v2\x17.lgtm.link.v1.ListTestsH\x00R\tlistTests\x12?\n" +
 	"\rrun_test_part\x188 \x01(\v2\x19.lgtm.link.v1.RunTestPartH\x00R\vrunTestPart\x12?\n" +
 	"\rstop_test_job\x189 \x01(\v2\x19.lgtm.link.v1.StopTestJobH\x00R\vstopTestJob\x12H\n" +
-	"\x10pack_test_source\x18: \x01(\v2\x1c.lgtm.link.v1.PackTestSourceH\x00R\x0epackTestSourceB\b\n" +
+	"\x10pack_test_source\x18: \x01(\v2\x1c.lgtm.link.v1.PackTestSourceH\x00R\x0epackTestSource\x12d\n" +
+	"\x1adelete_sign_in_credentials\x18; \x01(\v2%.lgtm.link.v1.DeleteSignInCredentialsH\x00R\x17deleteSignInCredentialsB\b\n" +
 	"\x06action\"\xbb\x01\n" +
 	"\rCommandResult\x12\x1d\n" +
 	"\n" +
@@ -1238,42 +1256,43 @@ func file_lgtm_link_v1_commands_proto_rawDescGZIP() []byte {
 var file_lgtm_link_v1_commands_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
 var file_lgtm_link_v1_commands_proto_msgTypes = make([]protoimpl.MessageInfo, 6)
 var file_lgtm_link_v1_commands_proto_goTypes = []any{
-	(CommandOutcome)(0),           // 0: lgtm.link.v1.CommandOutcome
-	(Approval)(0),                 // 1: lgtm.link.v1.Approval
-	(*Command)(nil),               // 2: lgtm.link.v1.Command
-	(*CommandResult)(nil),         // 3: lgtm.link.v1.CommandResult
-	(*ScanHarnesses)(nil),         // 4: lgtm.link.v1.ScanHarnesses
-	(*Restart)(nil),               // 5: lgtm.link.v1.Restart
-	(*SetState)(nil),              // 6: lgtm.link.v1.SetState
-	(*MachineState)(nil),          // 7: lgtm.link.v1.MachineState
-	(*timestamppb.Timestamp)(nil), // 8: google.protobuf.Timestamp
-	(*LookAtFolder)(nil),          // 9: lgtm.link.v1.LookAtFolder
-	(*StartAgent)(nil),            // 10: lgtm.link.v1.StartAgent
-	(*Prompt)(nil),                // 11: lgtm.link.v1.Prompt
-	(*CancelTurn)(nil),            // 12: lgtm.link.v1.CancelTurn
-	(*StopAgent)(nil),             // 13: lgtm.link.v1.StopAgent
-	(*DescribeHarness)(nil),       // 14: lgtm.link.v1.DescribeHarness
-	(*MakeRepository)(nil),        // 15: lgtm.link.v1.MakeRepository
-	(*Steer)(nil),                 // 16: lgtm.link.v1.Steer
-	(*AnswerRequest)(nil),         // 17: lgtm.link.v1.AnswerRequest
-	(*SetLevel)(nil),              // 18: lgtm.link.v1.SetLevel
-	(*CloneRepository)(nil),       // 19: lgtm.link.v1.CloneRepository
-	(*MergeBranch)(nil),           // 20: lgtm.link.v1.MergeBranch
-	(*ReadBranchLog)(nil),         // 21: lgtm.link.v1.ReadBranchLog
-	(*BeginSignIn)(nil),           // 22: lgtm.link.v1.BeginSignIn
-	(*CancelSignIn)(nil),          // 23: lgtm.link.v1.CancelSignIn
-	(*SignInInput)(nil),           // 24: lgtm.link.v1.SignInInput
-	(*SetChoices)(nil),            // 25: lgtm.link.v1.SetChoices
-	(*Compact)(nil),               // 26: lgtm.link.v1.Compact
-	(*RunAction)(nil),             // 27: lgtm.link.v1.RunAction
-	(*CancelActionRun)(nil),       // 28: lgtm.link.v1.CancelActionRun
-	(*RunPreview)(nil),            // 29: lgtm.link.v1.RunPreview
-	(*StopPreviewCommand)(nil),    // 30: lgtm.link.v1.StopPreviewCommand
-	(*FileLabels)(nil),            // 31: lgtm.link.v1.FileLabels
-	(*ListTests)(nil),             // 32: lgtm.link.v1.ListTests
-	(*RunTestPart)(nil),           // 33: lgtm.link.v1.RunTestPart
-	(*StopTestJob)(nil),           // 34: lgtm.link.v1.StopTestJob
-	(*PackTestSource)(nil),        // 35: lgtm.link.v1.PackTestSource
+	(CommandOutcome)(0),             // 0: lgtm.link.v1.CommandOutcome
+	(Approval)(0),                   // 1: lgtm.link.v1.Approval
+	(*Command)(nil),                 // 2: lgtm.link.v1.Command
+	(*CommandResult)(nil),           // 3: lgtm.link.v1.CommandResult
+	(*ScanHarnesses)(nil),           // 4: lgtm.link.v1.ScanHarnesses
+	(*Restart)(nil),                 // 5: lgtm.link.v1.Restart
+	(*SetState)(nil),                // 6: lgtm.link.v1.SetState
+	(*MachineState)(nil),            // 7: lgtm.link.v1.MachineState
+	(*timestamppb.Timestamp)(nil),   // 8: google.protobuf.Timestamp
+	(*LookAtFolder)(nil),            // 9: lgtm.link.v1.LookAtFolder
+	(*StartAgent)(nil),              // 10: lgtm.link.v1.StartAgent
+	(*Prompt)(nil),                  // 11: lgtm.link.v1.Prompt
+	(*CancelTurn)(nil),              // 12: lgtm.link.v1.CancelTurn
+	(*StopAgent)(nil),               // 13: lgtm.link.v1.StopAgent
+	(*DescribeHarness)(nil),         // 14: lgtm.link.v1.DescribeHarness
+	(*MakeRepository)(nil),          // 15: lgtm.link.v1.MakeRepository
+	(*Steer)(nil),                   // 16: lgtm.link.v1.Steer
+	(*AnswerRequest)(nil),           // 17: lgtm.link.v1.AnswerRequest
+	(*SetLevel)(nil),                // 18: lgtm.link.v1.SetLevel
+	(*CloneRepository)(nil),         // 19: lgtm.link.v1.CloneRepository
+	(*MergeBranch)(nil),             // 20: lgtm.link.v1.MergeBranch
+	(*ReadBranchLog)(nil),           // 21: lgtm.link.v1.ReadBranchLog
+	(*BeginSignIn)(nil),             // 22: lgtm.link.v1.BeginSignIn
+	(*CancelSignIn)(nil),            // 23: lgtm.link.v1.CancelSignIn
+	(*SignInInput)(nil),             // 24: lgtm.link.v1.SignInInput
+	(*SetChoices)(nil),              // 25: lgtm.link.v1.SetChoices
+	(*Compact)(nil),                 // 26: lgtm.link.v1.Compact
+	(*RunAction)(nil),               // 27: lgtm.link.v1.RunAction
+	(*CancelActionRun)(nil),         // 28: lgtm.link.v1.CancelActionRun
+	(*RunPreview)(nil),              // 29: lgtm.link.v1.RunPreview
+	(*StopPreviewCommand)(nil),      // 30: lgtm.link.v1.StopPreviewCommand
+	(*FileLabels)(nil),              // 31: lgtm.link.v1.FileLabels
+	(*ListTests)(nil),               // 32: lgtm.link.v1.ListTests
+	(*RunTestPart)(nil),             // 33: lgtm.link.v1.RunTestPart
+	(*StopTestJob)(nil),             // 34: lgtm.link.v1.StopTestJob
+	(*PackTestSource)(nil),          // 35: lgtm.link.v1.PackTestSource
+	(*DeleteSignInCredentials)(nil), // 36: lgtm.link.v1.DeleteSignInCredentials
 }
 var file_lgtm_link_v1_commands_proto_depIdxs = []int32{
 	8,  // 0: lgtm.link.v1.Command.expires_at:type_name -> google.protobuf.Timestamp
@@ -1307,14 +1326,15 @@ var file_lgtm_link_v1_commands_proto_depIdxs = []int32{
 	33, // 28: lgtm.link.v1.Command.run_test_part:type_name -> lgtm.link.v1.RunTestPart
 	34, // 29: lgtm.link.v1.Command.stop_test_job:type_name -> lgtm.link.v1.StopTestJob
 	35, // 30: lgtm.link.v1.Command.pack_test_source:type_name -> lgtm.link.v1.PackTestSource
-	0,  // 31: lgtm.link.v1.CommandResult.outcome:type_name -> lgtm.link.v1.CommandOutcome
-	7,  // 32: lgtm.link.v1.SetState.state:type_name -> lgtm.link.v1.MachineState
-	1,  // 33: lgtm.link.v1.MachineState.approval:type_name -> lgtm.link.v1.Approval
-	34, // [34:34] is the sub-list for method output_type
-	34, // [34:34] is the sub-list for method input_type
-	34, // [34:34] is the sub-list for extension type_name
-	34, // [34:34] is the sub-list for extension extendee
-	0,  // [0:34] is the sub-list for field type_name
+	36, // 31: lgtm.link.v1.Command.delete_sign_in_credentials:type_name -> lgtm.link.v1.DeleteSignInCredentials
+	0,  // 32: lgtm.link.v1.CommandResult.outcome:type_name -> lgtm.link.v1.CommandOutcome
+	7,  // 33: lgtm.link.v1.SetState.state:type_name -> lgtm.link.v1.MachineState
+	1,  // 34: lgtm.link.v1.MachineState.approval:type_name -> lgtm.link.v1.Approval
+	35, // [35:35] is the sub-list for method output_type
+	35, // [35:35] is the sub-list for method input_type
+	35, // [35:35] is the sub-list for extension type_name
+	35, // [35:35] is the sub-list for extension extendee
+	0,  // [0:35] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_link_v1_commands_proto_init() }
@@ -1361,6 +1381,7 @@ func file_lgtm_link_v1_commands_proto_init() {
 		(*Command_RunTestPart)(nil),
 		(*Command_StopTestJob)(nil),
 		(*Command_PackTestSource)(nil),
+		(*Command_DeleteSignInCredentials)(nil),
 	}
 	file_lgtm_link_v1_commands_proto_msgTypes[5].OneofWrappers = []any{}
 	type x struct{}

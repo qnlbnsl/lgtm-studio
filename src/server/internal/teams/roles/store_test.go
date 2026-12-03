@@ -36,7 +36,7 @@ func TestStoredInstructions(t *testing.T) {
 		t.Fatalf("The schema could not migrate: %v", err)
 	}
 
-	library := roles.New("", nil)
+	library := roles.Library{}
 	builder, _ := library.Compose(webv1.AgentRole_AGENT_ROLE_BUILDER, "Builder 1")
 	reviewer, _ := library.Compose(webv1.AgentRole_AGENT_ROLE_REVIEWER, "Builder 1")
 	fetch := func(machineID, startID string) (string, error) {

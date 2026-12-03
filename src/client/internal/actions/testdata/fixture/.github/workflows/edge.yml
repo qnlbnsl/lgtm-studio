@@ -1,0 +1,25 @@
+name: Edge
+on: workflow_dispatch
+jobs:
+  failing:
+    runs-on: self-hosted
+    steps:
+      - uses: actions/checkout@v4
+      - name: Write a failing report
+        run: cp failing.xml "$LGTM_TEST_REPORTS/failing.xml"
+      - name: Exit seven
+        run: exit 7
+      - name: Never
+        run: echo never
+  database:
+    runs-on: self-hosted
+    services:
+      db:
+        image: postgres
+    steps:
+      - run: echo never
+  after:
+    needs: database
+    runs-on: self-hosted
+    steps:
+      - run: echo never

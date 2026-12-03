@@ -1,0 +1,352 @@
+package testruns
+
+import (
+	"bytes"
+	"context"
+	"strings"
+	"testing"
+
+	"connectrpc.com/connect"
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"google.golang.org/protobuf/proto"
+)
+
+const poolDefinition = `{"suites":[{"key":"unit","kind":"go","paths":["**/*.go"]}]}`
+
+func poolSource(t *testing.T, f *fixture) *linkv1.TestSource {
+	t.Helper()
+	tree := strings.Repeat("a", 40)
+	if _, err := f.upload(t, f.header(tree, []byte("source")), []byte("source")); err != nil {
+		t.Fatal(err)
+	}
+	f.write(t, func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, `INSERT INTO test_definitions (repository_id, definition, sha256)
+VALUES ($1, $2, sha256(convert_to($2, 'UTF8')))`, f.repository, poolDefinition)
+		return err
+	})
+	return &linkv1.TestSource{TreeId: tree}
+}
+
+func startPoolLeg(t *testing.T, f *fixture, source *linkv1.TestSource, lister string, items []string) string {
+	t.Helper()
+	run, err := f.runTests(t, source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.part.pass(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	commands := f.commands.take(lister)
+	if len(commands) != 1 || commands[0].GetListTests() == nil {
+		t.Fatalf("The lister received %v.", commands)
+	}
+	f.report(t, lister, f.part.testsListed, &linkv1.Event{Report: &linkv1.Event_TestsListed{TestsListed: &linkv1.TestsListed{
+		JobId: commands[0].GetListTests().GetJobId(), Pages: 1, ItemCount: uint32(len(items)), Items: items,
+	}}})
+	return run.GetRunId()
+}
+
+func finishPoolPart(t *testing.T, f *fixture, machine string, part *linkv1.RunTestPart, duration uint32) {
+	t.Helper()
+	results := make([]*linkv1.TestItemResult, 0, len(part.GetItems()))
+	for _, item := range part.GetItems() {
+		results = append(results, &linkv1.TestItemResult{Item: item, DurationMilliseconds: duration, Outcome: linkv1.TestItemOutcome_TEST_ITEM_OUTCOME_PASSED})
+	}
+	f.report(t, machine, f.part.testResults, &linkv1.Event{Report: &linkv1.Event_TestResults{TestResults: &linkv1.TestResults{
+		JobId: part.GetJobId(), Results: results,
+	}}})
+	f.report(t, machine, f.part.testPartEnded, &linkv1.Event{Report: &linkv1.Event_TestPartEnded{TestPartEnded: &linkv1.TestPartEnded{
+		JobId: part.GetJobId(), ResultCount: uint32(len(results)), WallMilliseconds: uint64(duration),
+	}}})
+}
+
+func TestPoolUsesMeasuredItemTimes(t *testing.T) {
+	f := newFixture(t, "test_measured_pool")
+	lister := f.addMachine(t, "alpha", "linux", "amd64", true)
+	source := poolSource(t, f)
+	items := []string{"pkg TestA", "pkg TestB", "pkg TestC", "pkg TestD"}
+	first := startPoolLeg(t, f, source, lister, items)
+	if err := f.part.pass(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	finishPoolPart(t, f, lister, f.commands.take(lister)[0].GetRunTestPart(), 40000)
+	if got := f.run(t, first).GetState(); got != webv1.TestRunState_TEST_RUN_STATE_OVER_BUDGET {
+		t.Fatalf("First run state was %v.", got)
+	}
+	other := f.addMachine(t, "beta", "linux", "amd64", true)
+	second := startPoolLeg(t, f, source, lister, items)
+	parts := f.run(t, second).GetLegs()[0].GetParts()
+	if len(parts) != 2 {
+		t.Fatalf("Measured work should make a second runner worthwhile. Got %v.", parts)
+	}
+	planned := map[string]uint64{}
+	for _, part := range parts {
+		planned[part.GetClientId()] = part.GetPlannedMilliseconds()
+	}
+	if planned[lister] != 120000 || planned[other] != 100000 {
+		t.Fatalf("Planned times were %v. Want 120 seconds on the lister and 100 seconds on the other runner.", planned)
+	}
+}
+
+func TestChangedScopeExcludesUnmatchedLeg(t *testing.T) {
+	f := newFixture(t, "test_pool_changed")
+	f.addMachine(t, "alpha", "linux", "amd64", true)
+	source := poolSource(t, f)
+	source.ChangedPathsKnown = true
+	source.ChangedPaths = []string{"README.md"}
+	run, err := f.runTests(t, source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := run.GetLegs()[0].GetState(); got != "not_affected" {
+		t.Fatalf("A documentation-only change left the Go leg %q.", got)
+	}
+}
+
+func TestFullRunProposesBudgetAndAppearsInTrend(t *testing.T) {
+	f := newFixture(t, "test_pool_proposed_budget")
+	lister := f.addMachine(t, "alpha", "linux", "amd64", true)
+	source := poolSource(t, f)
+	runID := startPoolLeg(t, f, source, lister, []string{"pkg TestA", "pkg TestB"})
+	f.write(t, func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, `UPDATE test_runs SET class = 'full', scope = 2, agent_id = NULL, agent_machine_id = NULL WHERE id = $1`, runID)
+		return err
+	})
+	if err := f.part.pass(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	finishPoolPart(t, f, lister, f.commands.take(lister)[0].GetRunTestPart(), 20000)
+	settings, err := f.part.GetTestSettings(t.Context(), connect.NewRequest(&webv1.GetTestSettingsRequest{RepositoryId: f.repository}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	budget := settings.Msg.GetBudgets()[0]
+	if budget.GetProposedSuiteBudgetSeconds() != 60 || budget.GetProposedFromRunId() != runID || budget.SuiteBudgetSeconds != nil {
+		t.Errorf("The budget was %v. Want a proposal of 60 seconds and no enforced budget.", budget)
+	}
+	trend, err := f.part.GetTestTrend(t.Context(), connect.NewRequest(&webv1.GetTestTrendRequest{RepositoryId: f.repository, SuiteKey: "unit"}))
+	if err != nil || len(trend.Msg.GetPoints()) != 1 || trend.Msg.GetPoints()[0].GetTestMilliseconds() != 40000 {
+		t.Fatalf("The trend was %v, %v.", trend, err)
+	}
+}
+
+func TestOwnerRunWaitsForItsOwnPackedSource(t *testing.T) {
+	f := newFixture(t, "test_owner_pool_pack")
+	source := poolSource(t, f)
+	source.Commit = proto.String(strings.Repeat("b", 40))
+	runner := f.addMachine(t, "alpha", "linux", "amd64", true)
+	f.write(t, func(ctx context.Context, tx *store.Tx) error {
+		if _, err := tx.Exec(ctx, `
+INSERT INTO repository_folders (id, repository_id, machine_id, resolved_path)
+SELECT folder_id, repository_id, machine_id, '/checkout' FROM projects WHERE id = $1`, f.project); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `UPDATE projects SET kind = 'repository', merge_target = NULL WHERE id = $1`, f.project)
+		return err
+	})
+	req := request(f, &webv1.StartTestRunRequest{RepositoryId: f.repository})
+	started, err := f.part.StartTestRun(t.Context(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runID := started.Msg.GetRun().GetId()
+	again, err := f.part.StartTestRun(t.Context(), req)
+	if err != nil || again.Msg.GetRun().GetId() != runID {
+		t.Fatalf("Retry returned %v, %v.", again, err)
+	}
+	commands := f.commands.take(f.agentMachine)
+	if len(commands) != 1 || commands[0].GetPackTestSource().GetBranch() != "main" ||
+		commands[0].GetPackTestSource().GetRunId() != runID {
+		t.Fatalf("The main checkout received %v.", commands)
+	}
+	header := f.header(source.GetTreeId(), []byte("source"))
+	packed := &linkv1.Event{Report: &linkv1.Event_TestSourcePacked{TestSourcePacked: &linkv1.TestSourcePacked{
+		RunId: runID, Result: &linkv1.TestSourcePacked_Source{Source: source},
+		SizeBytes: header.GetSizeBytes(), Sha256: header.GetSha256(),
+	}}}
+	f.report(t, f.agentMachine, f.part.testSourcePacked, packed)
+	if run := f.run(t, runID); run.GetTreeId() != "" || len(run.GetLegs()) != 0 {
+		t.Fatalf("The run used a tree that the checkout never held for this run. Got %v.", run)
+	}
+
+	header.Owner = &linkv1.TestSourceHeader_RunId{RunId: runID}
+	f.write(t, func(ctx context.Context, tx *store.Tx) error {
+		// The upload hook supplies the header after verifying its digest.
+		return holdPackingSource(ctx, tx, header)
+	})
+	f.report(t, runner, f.part.testSourcePacked, packed)
+	f.report(t, f.agentMachine, f.part.testSourcePacked, packed)
+	run := f.run(t, runID)
+	if run.GetCommit() != source.GetCommit() || run.GetTreeId() != source.GetTreeId() ||
+		run.GetScope() != webv1.TestScope_TEST_SCOPE_ALL || len(run.GetLegs()) != 1 {
+		t.Fatalf("The packed base branch did not start the full run. Got %v.", run)
+	}
+}
+
+// A tree that the server already holds from an agent's run serves an owner's run, although this
+// packing's bytes differ: git archive stamps the time of the packing (rule 19). The run keeps the
+// stored byte count and digest, which the runners check (rule 21).
+func TestOwnerRunTakesAHeldTreeWithOtherBytes(t *testing.T) {
+	f := newFixture(t, "test_owner_pool_held")
+	source := poolSource(t, f)
+	source.Commit = proto.String(strings.Repeat("b", 40))
+	stored := f.header(source.GetTreeId(), []byte("source"))
+	f.addMachine(t, "alpha", "linux", "amd64", true)
+	f.write(t, func(ctx context.Context, tx *store.Tx) error {
+		if _, err := tx.Exec(ctx, `
+INSERT INTO repository_folders (id, repository_id, machine_id, resolved_path)
+SELECT folder_id, repository_id, machine_id, '/checkout' FROM projects WHERE id = $1`, f.project); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `UPDATE projects SET kind = 'repository', merge_target = NULL WHERE id = $1`, f.project)
+		return err
+	})
+	started, err := f.part.StartTestRun(t.Context(), request(f, &webv1.StartTestRunRequest{RepositoryId: f.repository}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	runID := started.Msg.GetRun().GetId()
+	header := f.header(source.GetTreeId(), []byte("source packed a second later"))
+	header.Owner = &linkv1.TestSourceHeader_RunId{RunId: runID}
+	f.write(t, func(ctx context.Context, tx *store.Tx) error {
+		held, err := f.part.HasTestSource(ctx, tx, f.agentMachine, header)
+		if err != nil || !held {
+			t.Fatalf("HasTestSource of a held tree with other bytes returned %v, %v. Want held.", held, err)
+		}
+		return nil
+	})
+	f.report(t, f.agentMachine, f.part.testSourcePacked, &linkv1.Event{Report: &linkv1.Event_TestSourcePacked{
+		TestSourcePacked: &linkv1.TestSourcePacked{
+			RunId: runID, Result: &linkv1.TestSourcePacked_Source{Source: source},
+			SizeBytes: header.GetSizeBytes(), Sha256: header.GetSha256(),
+		}}})
+	if run := f.run(t, runID); run.GetTreeId() != source.GetTreeId() || len(run.GetLegs()) != 1 {
+		t.Fatalf("The packed base branch did not start the full run on the held tree. Got %v.", run)
+	}
+	f.write(t, func(ctx context.Context, tx *store.Tx) error {
+		var size int64
+		var digest []byte
+		if err := tx.QueryRow(ctx, "SELECT source_bytes, source_sha256 FROM test_runs WHERE id = $1", runID).
+			Scan(&size, &digest); err != nil {
+			return err
+		}
+		if size != int64(stored.GetSizeBytes()) || !bytes.Equal(digest, stored.GetSha256()) {
+			t.Fatalf("The run holds %d bytes with digest %x. Want the stored source's %d bytes and digest %x.",
+				size, digest, stored.GetSizeBytes(), stored.GetSha256())
+		}
+		return nil
+	})
+}
+
+func TestOwnerPackingLink(t *testing.T) {
+	f := newFixture(t, "testruns_owner_link")
+	cached := poolSource(t, f)
+	runner := f.addMachine(t, "alpha", "linux", "amd64", true)
+	f.write(t, func(ctx context.Context, tx *store.Tx) error {
+		if _, err := tx.Exec(ctx, `
+INSERT INTO repository_folders (id, repository_id, machine_id, resolved_path)
+SELECT folder_id, repository_id, machine_id, '/checkout' FROM projects WHERE id = $1`, f.project); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `UPDATE projects SET kind = 'repository', merge_target = NULL WHERE id = $1`, f.project)
+		return err
+	})
+	state := link.NewState(f.store, f.part.registry, link.NewHub())
+	if err := f.part.Register(state); err != nil {
+		t.Fatal(err)
+	}
+	stream, err := state.BecomeCurrent(t.Context(), f.agentMachine, newID(t), "127.0.0.1",
+		link.RunAnnouncement{ID: newID(t), FirstEventNumber: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	startRun := func(t *testing.T) string {
+		t.Helper()
+		response, err := f.part.StartTestRun(t.Context(), request(f, &webv1.StartTestRunRequest{RepositoryId: f.repository}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return response.Msg.GetRun().GetId()
+	}
+	applyPacked := func(t *testing.T, report *linkv1.TestSourcePacked) {
+		t.Helper()
+		stream.Mark++
+		result, err := state.ApplyEvent(t.Context(), f.agentMachine, stream.ID, &linkv1.Event{
+			Number: stream.Mark, Report: &linkv1.Event_TestSourcePacked{TestSourcePacked: report},
+		})
+		if err != nil || !result.Applied || result.Mark != stream.Mark {
+			t.Fatalf("Applying the packing report returned %v, %v.", result, err)
+		}
+	}
+	hasSource := func(t *testing.T, machine string, header *linkv1.TestSourceHeader) (bool, error) {
+		t.Helper()
+		var held bool
+		var callErr error
+		f.write(t, func(ctx context.Context, tx *store.Tx) error {
+			held, callErr = f.part.HasTestSource(ctx, tx, machine, header)
+			return nil
+		})
+		return held, callErr
+	}
+
+	t.Run("RegisteredFaultReport", func(t *testing.T) {
+		runID := startRun(t)
+		applyPacked(t, &linkv1.TestSourcePacked{
+			RunId: runID, Result: &linkv1.TestSourcePacked_Fault{Fault: linkv1.TestJobFault_TEST_JOB_FAULT_SOURCE_UNAVAILABLE},
+		})
+		if got := f.run(t, runID).GetState(); got != webv1.TestRunState_TEST_RUN_STATE_ERRORED {
+			t.Fatalf("The packing fault left the owner run %v. Want errored.", got)
+		}
+	})
+
+	for _, tc := range []struct {
+		name, tree, data string
+		cached           bool
+	}{
+		{"CacheHit", cached.GetTreeId(), "source", true},
+		{"Upload", strings.Repeat("c", 40), "new source", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			runID := startRun(t)
+			data := []byte(tc.data)
+			header := f.header(tc.tree, data)
+			header.Owner = &linkv1.TestSourceHeader_RunId{RunId: runID}
+
+			if _, err := hasSource(t, runner, header); connect.CodeOf(err) != connect.CodePermissionDenied {
+				t.Fatalf("A different machine checked the source with %v. Want permission_denied.", err)
+			}
+			if _, err := f.part.StoreTestSource(t.Context(), runner, header, func() ([]byte, bool, error) {
+				t.Fatal("A different machine was allowed to send source bytes.")
+				return nil, false, nil
+			}); connect.CodeOf(err) != connect.CodePermissionDenied {
+				t.Fatalf("A different machine uploaded the source with %v. Want permission_denied.", err)
+			}
+			if held, err := hasSource(t, f.agentMachine, header); err != nil || held != tc.cached {
+				t.Fatalf("The packing machine's cache check returned %v, %v. Want %v and no error.", held, err, tc.cached)
+			}
+			if !tc.cached {
+				if stored, err := f.upload(t, header, data); err != nil || !stored {
+					t.Fatalf("The packing machine's upload returned %v, %v.", stored, err)
+				}
+			}
+
+			commit := strings.Repeat("b", 40)
+			applyPacked(t, &linkv1.TestSourcePacked{
+				RunId: runID, SizeBytes: header.GetSizeBytes(), Sha256: header.GetSha256(),
+				Result: &linkv1.TestSourcePacked_Source{Source: &linkv1.TestSource{TreeId: tc.tree, Commit: &commit}},
+			})
+			run := f.run(t, runID)
+			if run.GetTreeId() != tc.tree || run.GetCommit() != commit || len(run.GetLegs()) != 1 ||
+				run.GetLegs()[0].GetState() != webv1.TestLegState_TEST_LEG_STATE_WAITING {
+				t.Fatalf("The owner run did not queue its test leg after packing. Got %v.", run)
+			}
+			if _, err := hasSource(t, f.agentMachine, header); connect.CodeOf(err) != connect.CodePermissionDenied {
+				t.Fatalf("A completed packing job still grants access. Got %v.", err)
+			}
+		})
+	}
+}

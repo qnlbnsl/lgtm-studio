@@ -3,12 +3,17 @@
 // pages on, so the owner sees the product from any device. The page comes through the contract
 // only; see src/contracts/proto/lgtm/v1/preview.proto.
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import type { CallOptions } from '@connectrpc/connect';
+import { PreviewService } from '@lgtm/api/preview';
 import { Icon, cx, href, swap } from '../lib';
 import * as act from '../actions';
 import * as server from '../server/sync';
+import { offers, type Api } from '../server/api';
+import { actionOptions, requestKey } from '../server/agent-actions';
+import { agentActionUnresolved } from '../server/agent-copy';
 import { Menu } from '../ui';
 import { Section } from './service';
-import { placePath } from '../data';
+import { MAIN, placePath } from '../data';
 import type { Project, Route, State } from '../types';
 import { t } from '../texts';
 
@@ -18,6 +23,40 @@ const SIZES: { id: string; label: string; w: number; h: number }[] = [
   { id: 'tablet', label: 'Tablet', w: 820, h: 1180 },
   { id: 'full', label: 'Full', w: 0, h: 0 },
 ];
+/** True when the server answers the previews of a project or a repository. */
+export const previewsOffered = (): boolean => offers(PreviewService.typeName);
+
+// A call that changes a preview or a map carries a request key. A call that got no answer keeps its key, so a second
+// click with the same request is answered from the server's receipt. Any other outcome gives the next click a new key.
+const keys = new Map<string, string>();
+export async function keyedCall(intent: string, call: (clients: Api, options: CallOptions) => Promise<unknown>): Promise<void> {
+  const scope = server.captureSession();
+  if (!scope) throw new Error('The website has no server yet.');
+  const key = keys.get(intent) ?? requestKey();
+  keys.set(intent, key);
+  try {
+    await call(scope.clients, actionOptions(scope, key, scope.signal));
+    keys.delete(intent);
+  } catch (e) {
+    if (!agentActionUnresolved(e)) keys.delete(intent);
+    server.expireSession(scope, e);
+    throw e;
+  }
+}
+/** A project, or the main checkout of a repository, as the calls name it. */
+export const placeOf = (id: string) => (id.startsWith(MAIN) ? { projectId: '', repositoryId: id.slice(MAIN.length) } : { projectId: id, repositoryId: '' });
+const startPreview = (id: string) => keyedCall('start-preview:' + id, (c, o) => c.previews.startPreview({ id }, o));
+const stopPreview = (id: string) => keyedCall('stop-preview:' + id, (c, o) => c.previews.stopPreview({ id }, o));
+const removePreview = (id: string) => keyedCall('remove-preview:' + id, (c, o) => c.previews.removePreview({ id }, o));
+function savePreview(p: { id?: string; projectId: string; name: string; command: string; port: number; machineId: string }) {
+  const request = { id: p.id ?? '', ...placeOf(p.projectId), name: p.name, command: p.command, port: p.port, clientId: p.machineId };
+  return keyedCall('save-preview:' + JSON.stringify(request), (c, o) => c.previews.savePreview(request, o));
+}
+// A frame on a port of its own is its own origin, so it keeps its cookie apart from the website. A frame on the
+// website's own address never gets that origin, because it would share the session.
+const previewSandbox = (url: string) => /^https?:/.test(url) && new URL(url).origin !== location.origin
+  ? 'allow-scripts allow-popups allow-forms allow-same-origin' : 'allow-scripts allow-forms allow-popups';
+
 const STATE_WORD: Record<server.PreviewView['state'], string> = { running: t('browser.state_word.running'), starting: t('browser.state_word.starting'), stopped: t('browser.state_word.stopped'), failed: t('browser.state_word.failed') };
 
 export function BrowserPage({ project, route }: { s: State; project: Project; route: Route }) {
@@ -54,8 +93,8 @@ export function BrowserPage({ project, route }: { s: State; project: Project; ro
   }, [!!frame, size.id]);
   const scale = size.w ? Math.min(1, (room.w - 32) / size.w, (room.h - 32) / size.h) : 1;
 
-  const start = () => { if (cur) void server.startPreview(cur.id).catch((e) => act.toast(server.reason(e), 'error')); };
-  const stop = () => { if (cur) void server.stopPreview(cur.id).catch((e) => act.toast(server.reason(e), 'error')); };
+  const start = () => { if (cur) void startPreview(cur.id).catch((e) => act.toast(server.reason(e), 'error')); };
+  const stop = () => { if (cur) void stopPreview(cur.id).catch((e) => act.toast(server.reason(e), 'error')); };
 
   if (error && !list) return <div class="bw"><div class="bw-none"><Icon name="triangle-alert" size={20} class="error-text" /><strong>{error}</strong></div></div>;
   if (!list) return <div class="bw" aria-busy="true" />;
@@ -95,7 +134,7 @@ export function BrowserPage({ project, route }: { s: State; project: Project; ro
       ? <div class={cx('bw-stage', size.w ? 'sized' : 'full')} ref={stage}>
         {frame && <div class="bw-device" style={size.w ? { width: size.w * scale + 'px', height: size.h * scale + 'px' } : undefined}>
           {/* The product's page is code that agents wrote. It runs without this page's origin, so it cannot use the session. */}
-          <iframe key={frame.id} class="bw-frame" src={frame.url} title={t('browser.browser_page.name_of_name_2', { name: cur.name, name_2: project.name })} sandbox="allow-scripts allow-forms allow-popups" referrerpolicy="no-referrer"
+          <iframe key={frame.id} class="bw-frame" src={frame.url} title={t('browser.browser_page.name_of_name_2', { name: cur.name, name_2: project.name })} sandbox={previewSandbox(frame.url)} referrerpolicy="no-referrer"
             style={size.w ? { width: size.w + 'px', height: size.h + 'px', transform: `scale(${scale})` } : undefined} />
         </div>}
       </div>
@@ -129,12 +168,12 @@ function PreviewRow({ s, project, p, onError }: { s: State; project: Project; p:
   const ready = !!d.name.trim() && !!d.command.trim() && /^\d+$/.test(d.port);
   const save = (next: Draft = d) => {
     if (!next.name.trim() || !next.command.trim() || !/^\d+$/.test(next.port)) { if (p) setD(from()); return; }
-    void server.savePreview({ ...(p ? { id: p.id } : {}), projectId: project.id, name: next.name.trim(), command: next.command.trim(), port: Number(next.port), machineId: next.machineId })
+    void savePreview({ ...(p ? { id: p.id } : {}), projectId: project.id, name: next.name.trim(), command: next.command.trim(), port: Number(next.port), machineId: next.machineId })
       .then(() => { setRefused(null); if (!p) setD(blank); act.toast(p ? t('browser.preview_row.preview_saved') : t('browser.preview_row.added_name', { name: next.name.trim() })); }, (e) => { const text = server.reason(e); setRefused({ field: fieldOf(text), text }); });
   };
   // An existing preview saves a field when the cursor leaves it. A new one waits for its button.
   const field = (k: 'name' | 'command' | 'port', label: string, cls: string, placeholder: string) => <input class={cx('input', cls, refused?.field === k && 'invalid')} aria-invalid={refused?.field === k || undefined} aria-label={p ? t('browser.preview_row.label_of_name', { label, name: p.name }) : t('browser.preview_row.label_of_the_new_preview', { label })} placeholder={p ? undefined : placeholder}
-    inputMode={k === 'port' ? 'numeric' : undefined} maxLength={k === 'port' ? 5 : 200} value={d[k]} onInput={(e) => { if (refused?.field === k) setRefused(null); setD({ ...d, [k]: k === 'port' ? e.currentTarget.value.replace(/\D/g, '') : e.currentTarget.value }); }}
+    inputMode={k === 'port' ? 'numeric' : undefined} maxLength={k === 'port' ? 5 : k === 'name' ? 64 : 1024} value={d[k]} onInput={(e) => { if (refused?.field === k) setRefused(null); setD({ ...d, [k]: k === 'port' ? e.currentTarget.value.replace(/\D/g, '') : e.currentTarget.value }); }}
     onBlur={() => { if (p && changed) save(); }} onKeyDown={(e) => { if (e.key === 'Enter') { if (p) e.currentTarget.blur(); else if (ready) save(); } else if (e.key === 'Escape' && p && changed) { e.stopPropagation(); setRefused(null); setD(from()); } }} />;
   const machines = s.machines.some((m) => m.id === d.machineId) || !p ? s.machines : [...s.machines, { id: p.machineId, name: p.machine, status: 'online' } as State['machines'][number]];
   return <><tr class={cx(refused && 'pv-bad')}>
@@ -153,7 +192,7 @@ function PreviewRow({ s, project, p, onError }: { s: State; project: Project; p:
     <td class="c-act">
       {p && <button type="button" class="icon-btn sm" aria-label={t('browser.preview_row.remove_name', { name: p.name })} data-tip={t('browser.preview_row.remove_preview')} data-tip-side="left"
         onClick={() => act.confirm({ title: t('browser.preview_row.remove_name_2', { name: p.name }), body: p.state === 'running' ? t('browser.preview_row.it_stops_first_the_command_and') : t('browser.preview_row.the_command_and_the_port_are'), action: t('browser.preview_row.remove_preview'), danger: true,
-          onConfirm: () => { void server.removePreview(p.id).catch((e) => onError(server.reason(e))); } })}>
+          onConfirm: () => { void removePreview(p.id).catch((e) => onError(server.reason(e))); } })}>
         <Icon name="trash-2" size={14} />
       </button>}
     </td>

@@ -102,6 +102,7 @@ message lgtm.link.v1.RecordMocksRequest
   3 components lgtm.link.v1.MockComponentRecord repeated
   4 fields lgtm.link.v1.MockFieldRecord repeated
   5 note string
+  6 design_file string
 message lgtm.link.v1.MockScreenRecord
   1 id string
   2 name string
@@ -119,6 +120,7 @@ message lgtm.link.v1.MockComponentRecord
   4 demo_path string
   5 source_path string
   6 note string
+  7 screen_ids string repeated
 message lgtm.link.v1.MockFieldRecord
   1 entity string
   2 name string
@@ -129,6 +131,12 @@ message lgtm.link.v1.MockFieldRecord
 message lgtm.link.v1.RecordMocksResult
   1 revision uint32
   2 changed_screens string repeated
+message lgtm.link.v1.ReplyOnMockupRequest
+  1 comment_id string
+  2 text string
+  3 rev uint32 optional
+message lgtm.link.v1.ReplyOnMockupResult
+  1 comment_id string
 message lgtm.link.v1.RecordDesignRequest
   1 commit string
   2 file string
@@ -247,6 +255,10 @@ message lgtm.link.v1.PutSignInRequest
 message lgtm.link.v1.PutSignInResponse
   1 revision uint64
   2 stored bool
+message lgtm.link.v1.DeleteSignInCredentials
+  1 harness string
+  2 sign_in_id string
+  3 through_revision uint64
 enum lgtm.link.v1.SignInMethod
   0 SIGN_IN_METHOD_UNSPECIFIED
   1 SIGN_IN_METHOD_TERMINAL
@@ -392,6 +404,7 @@ message lgtm.link.v1.WriteFile
   1 path string
   2 base_sha256 bytes
   3 size uint64
+  4 design_file bool
 message lgtm.link.v1.WriteFileReply
   1 sha256 bytes
 message lgtm.link.v1.GitStatus
@@ -664,6 +677,11 @@ message lgtm.link.v1.RunAction
   5 branch string
 message lgtm.link.v1.CancelActionRun
   1 run_id string
+message lgtm.link.v1.RunActionRequest
+  1 path string
+  2 commit string
+message lgtm.link.v1.RunActionResult
+  1 run_id string
 message lgtm.link.v1.ActionRunStarted
   1 run_id string
   2 jobs lgtm.link.v1.ActionJobPlan repeated
@@ -721,6 +739,7 @@ message lgtm.link.v1.FileLabels
   1 folder_id string
   2 revision uint64
   3 paths lgtm.link.v1.LabeledPath repeated
+  4 checkout_path string
 message lgtm.link.v1.LabeledPath
   1 path string
   2 label lgtm.link.v1.FileLabel

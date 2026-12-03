@@ -22,6 +22,53 @@ test_claim_port() {
         mkdir -- "$pool/$port" 2>/dev/null
 }
 
+# test_port_free reports whether a loopback port can be bound now.
+test_port_free() {
+    python3 - "$1" <<'PY' 2>/dev/null
+import socket
+import sys
+
+with socket.socket() as probe:
+    probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    try:
+        probe.bind(("127.0.0.1", int(sys.argv[1])))
+    except OSError:
+        sys.exit(1)
+PY
+}
+
+# test_display_ports prints a range of display ports, such as 41230-41233, for a private test
+# stack's LGTM_DISPLAY_PORTS. The everyday stack publishes 8790 to 8809, and a test stack that kept
+# that default would collide with it and with every other test stack. The range lies in the
+# private range of test_fixture_port_range, so it never holds 8787, 8788, 8443 or 8790 to 8809.
+# Each of its ports can be bound now, and a gate run claims each one. The optional argument is the
+# number of ports, 4 by default and at most 20; a test stack opens few frames.
+test_display_ports() {
+    local count=${1:-4} low high first port attempt free
+    [[ $count =~ ^[1-9][0-9]?$ ]] && ((count <= 20)) || return 1
+    read -r low high < <(test_fixture_port_range) || return 1
+    ((high - low + 1 >= count)) || return 1
+    for ((attempt = 0; attempt < 40; attempt++)); do
+        first=$((low + (RANDOM * 32768 + RANDOM) % (high - low - count + 2)))
+        free=1
+        for ((port = first; port < first + count; port++)); do
+            case $port in
+                8443 | 8787 | 8788 | 879[0-9] | 880[0-9]) free=0 ;;
+            esac
+            ((free)) && test_port_free "$port" || { free=0; break; }
+        done
+        ((free)) || continue
+        for ((port = first; port < first + count; port++)); do
+            test_claim_port "$port" || { free=0; break; }
+        done
+        if ((free)); then
+            printf '%d-%d\n' "$first" $((first + count - 1))
+            return 0
+        fi
+    done
+    return 1
+}
+
 # Run one query of the Docker daemon and keep its output in test_query_result. The query runs as
 # a background job, so that a signal to the calling shell runs its trap at once, and it ends at
 # the deadline of the claim's queries, test_query_deadline. A caller must not run this function

@@ -60,6 +60,14 @@ func TestPartThreeBPhases(t *testing.T) {
 		return config
 	}
 	lead, leadStart, project := f.createLead(t, "part three b phases goal")
+	// A new project merges a fix sprint on its own after a passing full run (sprint B of the rest of
+	// the website), and refuses the move to Done without one. This check is of the gates of stage 1,
+	// so the project turns the automatic merge off; TestStageTwoRestBProjectWorkflow checks the merge.
+	if _, err := f.projects.SetProjectSettings(t.Context(), s1RepoKeyed(&webv1.SetProjectSettingsRequest{
+		ProjectId: project, Settings: &webv1.ProjectSettings{AutoMergeFix: false, NightlyFullRun: false},
+	})); err != nil {
+		t.Fatalf("Could not turn off the automatic merge of fix sprints: %v.", err)
+	}
 	f.agree(t, project, leadStart)
 	parser := partThreeAText(f.succeeded(t, leadStart, "plan"), "sprint_id")
 	fix := partThreeAText(f.succeeded(t, leadStart, "plan-fix"), "sprint_id")

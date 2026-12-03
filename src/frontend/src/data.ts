@@ -43,10 +43,14 @@ export const ROLES: Record<string, { label: string; icon: string }> = {
 };
 export const TASK_STATES: Record<string, string> = { queue: 'Queued', active: 'Active', review: 'In review', blocked: 'Blocked', done: 'Done' };
 export const KIND_LABEL: Record<string, string> = { question: 'Question', approval: 'Approval', merge: 'Merge', failed: 'Failed start' };
+export const HARNESS_ORDER: readonly string[] = ['claude', 'codex', 'gemini', 'cursor'];
+
 function createHarnessCatalog(): Record<string, Harness> {
   return {
     claude: { name: 'Claude Code', models: ['Fable 5.2', 'Opus 5.5', 'Sonnet 5.5', 'Haiku 5.5'], efforts: ['Low', 'Medium', 'High', 'Max'], noEffort: ['Haiku 5.5'], runMode: 'ACP' },
     codex: { name: 'Codex', models: ['GPT-6.1 Sol', 'GPT-6 Luna'], efforts: ['Low', 'Medium', 'High'], noEffort: [], runMode: 'ACP' },
+    gemini: { name: 'Gemini CLI', models: [], efforts: [], noEffort: [], runMode: 'ACP' },
+    cursor: { name: 'Cursor', models: [], efforts: [], noEffort: [], runMode: 'ACP' },
   };
 }
 

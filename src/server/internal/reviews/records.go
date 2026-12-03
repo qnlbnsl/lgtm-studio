@@ -14,7 +14,9 @@ import (
 
 // listSeries reads every review series of a project, oldest first.
 func listSeries(ctx context.Context, q board.Querier, projectID string) ([]*webv1.ReviewSeries, error) {
-	rows, err := q.Query(ctx, "SELECT id FROM review_series WHERE project_id = $1 ORDER BY created_at, id", projectID)
+	rows, err := q.Query(ctx, `
+SELECT r.id FROM review_series r JOIN projects p ON p.id = r.project_id AND NOT p.deleted
+WHERE r.project_id = $1 ORDER BY r.created_at, r.id`, projectID)
 	if err != nil {
 		return nil, err
 	}
@@ -38,7 +40,8 @@ func listSeries(ctx context.Context, q board.Querier, projectID string) ([]*webv
 // loadSeries reads one series with its rounds, findings, scores, stuck statements and the owner's
 // decisions.
 func loadSeries(ctx context.Context, q board.Querier, id string) (*webv1.ReviewSeries, bool, error) {
-	s, found, err := readSeries(ctx, q, id)
+	s, found, err := scanSeries(q.QueryRow(ctx, "SELECT "+seriesColumns+` FROM review_series r WHERE r.id = $1
+AND EXISTS (SELECT FROM projects p WHERE p.id = r.project_id AND NOT p.deleted)`, id))
 	if err != nil || !found {
 		return nil, false, err
 	}

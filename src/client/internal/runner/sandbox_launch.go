@@ -53,6 +53,9 @@ type sandboxLaunch struct {
 	AttachmentsFolder string `json:",omitempty"`
 	// Scope starts the sandbox in the agents' slice, when the machine has limits (rule 51e).
 	Scope *sandboxScope `json:",omitempty"`
+	// Pasta gives the sandbox a private network joined by this pasta (sprint B, rule 52). Empty
+	// shares the machine's network, on a machine whose private network does not work (rule 57).
+	Pasta string `json:",omitempty"`
 }
 
 // sandboxScope is the command line of a systemd user scope in the agents' slice, which comes before
@@ -98,6 +101,8 @@ type IsolationOptions struct {
 	ScopeVariables []string
 	// Timeout bounds each run of the probe. Zero means the sandbox package's bound.
 	Timeout time.Duration
+	// Pasta replaces the system's pasta of the private network. Empty means sandbox.SystemPasta.
+	Pasta string
 }
 
 // Isolation holds the last probe of the machine's sandbox. The client probes at the start of each
@@ -171,7 +176,8 @@ func (i *Isolation) probe(ctx context.Context) sandbox.Result {
 		// The stand-in confines nothing, so Codex's own sandbox starts as it would without one, and
 		// the report names Codex as nested. The server then holds no harness back (rule 28), as
 		// startLaunch does not.
-		result := sandbox.Result{Kind: sandbox.KindBubblewrap, State: sandbox.StateWorks, Nested: []string{codexHarness}}
+		result := sandbox.Result{Kind: sandbox.KindBubblewrap, State: sandbox.StateWorks, Nested: []string{codexHarness},
+			PrivateNetwork: sandbox.StateWorks}
 		i.record(result)
 		return result
 	}
@@ -179,6 +185,7 @@ func (i *Isolation) probe(ctx context.Context) sandbox.Result {
 		StateFolder: i.opts.StateFolder, Home: i.opts.Home, ClientProgram: i.opts.ClientProgram,
 		SearchPath: i.opts.SearchPath, SystemBubblewrap: i.opts.SystemBubblewrap, Pinned: i.opts.Bubblewrap,
 		Codex: i.codexMembers(ctx), Limiter: i.limiter, Agents: i.runningStarts, Timeout: i.opts.Timeout,
+		Pasta: i.opts.Pasta,
 	}
 	if i.opts.Bubblewrap != "" && options.SystemBubblewrap == "" {
 		// A fixed program replaces the system's.
@@ -331,6 +338,10 @@ func (i *Isolation) attach(launch adapterLaunch, result sandbox.Result, digest [
 			box.Scope = &sandboxScope{Prefix: prefix, Variables: slices.Clone(i.opts.ScopeVariables)}
 		}
 	}
+	// Sprint B: a machine whose private network works gives each start its own (rules 52 and 57).
+	if result.PrivateNetwork == sandbox.StateWorks && result.Pasta != "" {
+		box.Pasta = result.Pasta
+	}
 	launch.Sandbox = box
 	// The sandbox shows this file as ~/.gitconfig. A start without it shows no Git settings.
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -445,6 +456,9 @@ func validSandboxLaunch(launch adapterLaunch) bool {
 	if scope := box.Scope; scope != nil && (len(scope.Prefix) == 0 || !cleanSandboxPath(scope.Prefix[0])) {
 		return false
 	}
+	if box.Pasta != "" && !cleanSandboxPath(box.Pasta) {
+		return false
+	}
 	if folder := box.AttachmentsFolder; folder != "" &&
 		(!cleanSandboxPath(folder) || filepath.Dir(folder) != AttachmentsRoot(box.StateFolder)) {
 		return false
@@ -496,9 +510,15 @@ func sandboxCommand(launch adapterLaunch, env []string, dir *os.File) (*exec.Cmd
 		AgentFolder: box.AgentFolder, AgentFolderFile: dir, GitFolder: box.GitFolder,
 		SearchPath: environmentValue(env, "PATH"), Members: members,
 		ClientProgram: box.ClientProgram, ToolSocket: box.ToolSocket, ReadOnlyFolders: box.ReadOnlyFolders,
+		AttachmentsFolder: box.AttachmentsFolder,
 	}
 	if signIn := launch.SignIn; signIn != nil {
 		spec.HarnessFolder = signIn.Home
+		spec.CloudCredentialsFile = signIn.CloudFile
+		if launch.Harness == codexHarness {
+			// The links of a Codex harness folder lead to the machine's session (signin_codex.go).
+			spec.CodexSessionFolder = signIn.CodexSession
+		}
 	}
 	// SSH_AUTH_SOCK reaches the adapter's environment only as the owner's pair (rule 18).
 	if socket := environmentValue(env, "SSH_AUTH_SOCK"); cleanSandboxPath(socket) {
@@ -510,9 +530,12 @@ func sandboxCommand(launch adapterLaunch, env []string, dir *os.File) (*exec.Cmd
 	if err != nil {
 		return nil, nil, err
 	}
-	if folder := box.AttachmentsFolder; folder != "" {
-		if info, err := os.Lstat(folder); err == nil && info.IsDir() {
-			plan.Rows = append(plan.Rows, sandbox.Row{Kind: sandbox.RowBind, Target: folder, Source: folder})
+	// Sprint B: the private network checks its pasta again, and the start fails rather than share
+	// the machine's network that the probe did not choose.
+	if box.Pasta != "" {
+		if err := plan.UsePrivateNetwork(box.Pasta); err != nil {
+			plan.Close()
+			return nil, nil, err
 		}
 	}
 	command, err := sandbox.Wrap(box.Program, plan, append([]string{launch.Program}, launch.Args...))
@@ -520,6 +543,9 @@ func sandboxCommand(launch adapterLaunch, env []string, dir *os.File) (*exec.Cmd
 		plan.Close()
 		return nil, nil, err
 	}
+	// The join waits for the sandbox's start, which the guard's leader makes next, and ends the
+	// sandbox when pasta fails. A sandbox that never starts ends the wait when the plan closes.
+	plan.JoinNetwork()
 	if scope := box.Scope; scope != nil {
 		command.Args = append(slices.Clone(scope.Prefix), command.Args...)
 		command.Path = scope.Prefix[0]

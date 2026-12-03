@@ -86,6 +86,8 @@ message MockupState {
   string note = 8;
   // The projects that use each screen.
   repeated ScreenUse uses = 9;
+  // The comments on the whole design and the replies under them, oldest first.
+  repeated MockComment comments = 10;
 }
 
 // MockScreen is one screen of the mockups.
@@ -106,7 +108,7 @@ message MockScreen {
   string note = 7;
   // The names of its states.
   repeated string states = 8;
-  // The owner's comments.
+  // The owner's comments on the screen and the replies under them, oldest first.
   repeated MockComment comments = 9;
 }
 
@@ -130,12 +132,20 @@ enum MockStatus {
   MOCK_STATUS_APPROVED = 3;
 }
 
-// MockComment is one comment of the owner on a screen.
+// MockComment is one comment of the owner, or an agent's reply under one.
 message MockComment {
   // The comment.
   string text = 1;
-  // When the owner wrote it.
+  // When it was written.
   google.protobuf.Timestamp at = 2;
+  // The comment's identifier, stable across watches.
+  string id = 3;
+  // The agent that wrote the reply. Empty for the owner's comment.
+  string agent_id = 4;
+  // The comment that this reply answers. Empty for the owner's comment.
+  string reply_to = 5;
+  // The revision of the screen that the reply names. Compare opens it. Absent without one.
+  optional uint32 rev = 6;
 }
 
 // MockChange is one change of a screen.
@@ -246,6 +256,8 @@ message ApproveScreenRequest {
   string project_id = 1;
   // The screen.
   string screen_id = 2;
+  // The revision of the screen that the owner saw. A newer revision refuses the approval.
+  uint32 rev = 3;
 }
 
 // ApproveScreenResponse is the empty receipt of an approval.
@@ -255,6 +267,8 @@ message ApproveScreenResponse {}
 message ApproveDesignRequest {
   // The project.
   string project_id = 1;
+  // The revision of the mockups that the owner saw. A newer revision refuses the approval.
+  uint32 revision = 2;
 }
 
 // ApproveDesignResponse is the empty receipt of an approval.
@@ -393,7 +407,8 @@ message CreateDesignFileRequest {
 // CreateDesignFileResponse is the empty receipt of a new design file.
 message CreateDesignFileResponse {}
 
-// OpenDesignEditorRequest names a project or a repository.
+// OpenDesignEditorRequest names a project, whose newest mockups name their design file, or a
+// repository, whose design file is recorded.
 message OpenDesignEditorRequest {
   // The project. Empty when the repository is named.
   string project_id = 1;

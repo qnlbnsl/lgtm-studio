@@ -34,24 +34,35 @@ func (s *Service) ApplyTurnEnded(ctx context.Context, tx *store.Tx, machineID st
 	}
 	// The stage is the one that was current when the turn began. A turn whose opening was not
 	// reported counts as outside a known stage.
-	var harness, projectID, repositoryID, accountID, stageKey string
+	var harness, projectID, repositoryID, accountID, stageKey, signInID string
 	err := tx.QueryRow(ctx, `
-SELECT a.harness, a.project_id, coalesce(p.repository_id, ''), coalesce(b.account_id, ''), coalesce(o.stage_key, '')
+SELECT a.harness, a.project_id, coalesce(p.repository_id, ''), coalesce(b.account_id, ''), coalesce(o.stage_key, ''),
+       coalesce(a.sign_in_id, '')
 FROM agents AS a
 LEFT JOIN projects AS p ON p.id = a.project_id
 LEFT JOIN usage_starts AS b ON b.start_id = a.start_id AND b.agent_id = a.id
 LEFT JOIN usage_open_turns AS o ON o.agent_id = a.id AND o.start_id = a.start_id AND o.turn = a.active_turn
 WHERE a.machine_id = $1 AND a.id = $2 AND a.start_id = $3 AND a.run_id = $4 AND a.active_turn = $5`,
 		machineID, report.GetAgentId(), report.GetStartId(), report.GetRunId(), int64(report.GetTurn())).
-		Scan(&harness, &projectID, &repositoryID, &accountID, &stageKey)
+		Scan(&harness, &projectID, &repositoryID, &accountID, &stageKey, &signInID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	if err := recordTurn(ctx, tx, machineID, harness, projectID, repositoryID, accountID, stageKey, report); err != nil {
+	inserted, err := recordTurn(ctx, tx, machineID, harness, projectID, repositoryID, accountID, stageKey, report)
+	if err != nil || !inserted {
 		return err
+	}
+	if signInID != "" && accountID == windowlessAccountID(signInID) {
+		switch report.GetOutcome() {
+		case linkv1.TurnOutcome_TURN_OUTCOME_NO_USAGE_LEFT:
+			return setWindowlessQuota(ctx, tx, signInID, true)
+		case linkv1.TurnOutcome_TURN_OUTCOME_FINISHED:
+			return setWindowlessQuota(ctx, tx, signInID, false)
+		}
+		return nil
 	}
 	if report.GetOutcome() == linkv1.TurnOutcome_TURN_OUTCOME_NO_USAGE_LEFT {
 		return markExhausted(ctx, tx, machineID, harness, accountID)
@@ -59,7 +70,7 @@ WHERE a.machine_id = $1 AND a.id = $2 AND a.start_id = $3 AND a.run_id = $4 AND 
 	return nil
 }
 
-func recordTurn(ctx context.Context, tx *store.Tx, machineID, harness, projectID, repositoryID, accountID, stageKey string, report *linkv1.TurnEnded) error {
+func recordTurn(ctx context.Context, tx *store.Tx, machineID, harness, projectID, repositoryID, accountID, stageKey string, report *linkv1.TurnEnded) (bool, error) {
 	var rows []priceRow
 	// Counts that break the link's bounds are not trusted, and the turn counts as one without counts.
 	if link.ValidTurnUsage(report.GetUsage()) {
@@ -90,7 +101,7 @@ func recordTurn(ctx context.Context, tx *store.Tx, machineID, harness, projectID
 	// until they commit. Turns therefore become visible in the order of their numbers, so a page's
 	// cutoff names exactly the turns that its first page saw. The lock does not block readers.
 	if _, err := tx.Exec(ctx, "LOCK TABLE usage_turns IN SHARE ROW EXCLUSIVE MODE"); err != nil {
-		return err
+		return false, err
 	}
 	tag, err := tx.Exec(ctx, `
 INSERT INTO usage_turns (agent_id, start_id, turn, machine_id, harness, project_id, repository_id, account_id,
@@ -100,7 +111,7 @@ ON CONFLICT (agent_id, start_id, turn) DO NOTHING`,
 		agentID, startID, turn, machineID, harness, projectID, repositoryID, accountID, accountKey, stageKey,
 		prices.Version, len(rows) != 0, int64(tokens), int64(priced), numericText(cost))
 	if err != nil || tag.RowsAffected() == 0 {
-		return err
+		return false, err
 	}
 	for _, row := range rows {
 		var rowCost *big.Int
@@ -114,10 +125,10 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::numeric)`,
 			agentID, startID, turn, row.modelID, signed64(row.input), signed64(row.cacheRead),
 			signed64(row.cacheWrite), signed64(row.output), int64(row.tokens), row.priced, numericText(rowCost))
 		if err != nil {
-			return err
+			return false, err
 		}
 	}
-	return nil
+	return true, nil
 }
 
 func signed64(value *uint64) *int64 {

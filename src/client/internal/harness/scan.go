@@ -13,6 +13,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/config"
 )
 
 // Problem says why a harness is not installed. It stays on the machine.
@@ -28,7 +30,9 @@ const (
 	ProblemUntrusted Problem = "untrusted folder"
 )
 
-// Found is the result of the scan for one harness. Only Harness and Version leave the machine.
+// Found is the result of the scan for one harness. Only Harness, Version and Path leave the machine.
+// The path leaves it since stage 2, part 10, rule 50. A harness that runs from the client's cache of
+// pinned parts has no path.
 type Found struct {
 	Harness   Name
 	Installed bool
@@ -46,6 +50,13 @@ type ScanOptions struct {
 	Timeout    time.Duration
 	Retries    int
 	Logger     *slog.Logger
+	// AdapterCache is the client's cache of pinned parts, the folder adapter of its state folder.
+	AdapterCache string
+	// Pinned reports the version of a harness whose pinned parts are in the client's cache. A
+	// harness without a program on the search path counts as installed when it reports one (stage 2,
+	// part 10, rule 51). The scan calls it from several goroutines at once. Nil looks only on the
+	// search path.
+	Pinned func(Name) (string, bool)
 }
 
 // The limits of one scan.
@@ -59,14 +70,19 @@ const (
 	RetryDelay = 250 * time.Millisecond
 )
 
-// DefaultScanOptions splits PATH and reads HOME.
+// DefaultScanOptions splits PATH, reads HOME, and names the cache of pinned parts in the client's
+// state folder, where the client's runner keeps it.
 func DefaultScanOptions(getenv func(string) string) ScanOptions {
-	return ScanOptions{
+	options := ScanOptions{
 		SearchPath: filepath.SplitList(getenv("PATH")),
 		Home:       getenv("HOME"),
 		Timeout:    DefaultTimeout,
 		Retries:    DefaultRetries,
 	}
+	if state, err := config.StateDir(getenv); err == nil {
+		options.AdapterCache = filepath.Join(state, "adapter")
+	}
+	return options
 }
 
 // Scan looks for the four harnesses and returns one result for each, in the order of Definitions.
@@ -102,6 +118,12 @@ func scan(ctx context.Context, opts ScanOptions, policy trustPolicy, system []st
 	for i, def := range defs {
 		scans.Go(func() {
 			found[i] = scanWithRetries(ctx, def, dirs, probe, timeout, max(opts.Retries, 0), logger)
+			if found[i].Installed || opts.Pinned == nil || ctx.Err() != nil {
+				return
+			}
+			if version, ok := opts.Pinned(def.Name); ok && version != "" {
+				found[i] = Found{Harness: def.Name, Installed: true, Version: version}
+			}
 		})
 	}
 	scans.Wait()

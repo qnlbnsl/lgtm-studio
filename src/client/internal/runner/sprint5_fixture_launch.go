@@ -23,10 +23,16 @@ func ScriptedLaunch(adapter string, digest [32]byte, scripts string) func(contex
 			return adapterLaunch{}, errGuardAdapter
 		}
 		harness := ""
-		if request == nil {
+		if request != nil {
+			if harnessProfileOf(request.GetHarness()) == nil {
+				return adapterLaunch{}, errGuardAdapter
+			}
+			harness = profileHarness(request.GetHarness())
+		}
+		if start == "" {
+			// A description and the app-server of a sign-in have no start of their own. Their
+			// request names only the harness, so that the launch is the harness's own.
 			start = "describe"
-		} else if request.GetHarness() == codexHarness {
-			harness = codexHarness
 		}
 		launch := adapterLaunch{
 			Program: adapter, Args: []string{filepath.Join(scripts, start+".json")},
@@ -73,7 +79,7 @@ func (r *Runner) Describe(ctx context.Context, id string, request *linkv1.Descri
 	switch {
 	case r.opts.Launch != nil:
 		d.resolve = func(ctx context.Context, _ bool) (adapterLaunch, error) {
-			return r.opts.Launch(ctx, "", nil)
+			return r.opts.Launch(ctx, "", &linkv1.StartAgent{Harness: d.harness})
 		}
 	case r.resolver(d.harness) != nil:
 		// The description is the only path that installs the pinned adapter.

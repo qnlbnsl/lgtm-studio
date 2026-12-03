@@ -3,6 +3,7 @@ package link
 import (
 	"context"
 	"math"
+	"net/url"
 	"path"
 	"regexp"
 	"strings"
@@ -312,9 +313,22 @@ func ordinaryReportKind(event *linkv1.Event) ReportKind {
 		if report != nil && ValidContextObserved(report.ContextObserved) {
 			return ReportContextObserved
 		}
+	case *linkv1.Event_SignInCode:
+		// The code of a device sign-in, stage 2, part 6, sprint B.
+		if report != nil && ValidSignInCode(report.SignInCode) {
+			return ReportSignInCode
+		}
 	default:
 		// The reports of test runs, stage 2, part 11.
 		if kind := testReportKind(event); kind != "" {
+			return kind
+		}
+		// The report of a preview, stage 2, part 9, sprint G.
+		if kind := previewReportKind(event); kind != "" {
+			return kind
+		}
+		// The reports of an action run, stage 2, part 9, sprint F.
+		if kind := actionReportKind(event); kind != "" {
 			return kind
 		}
 		// The reports of a sign-in attempt, stage 2, part 6.
@@ -322,6 +336,188 @@ func ordinaryReportKind(event *linkv1.Event) ReportKind {
 	}
 	return ""
 }
+
+// The bounds of previews. Stage 2, part 9, sprint G.
+const (
+	// PreviewErrorLimit is the most bytes of a failed preview's error.
+	PreviewErrorLimit = 2 << 10
+	// PreviewCommandLimit is the most bytes of a preview's command.
+	PreviewCommandLimit = 1024
+)
+
+// previewReportKind selects the route of a preview's report with a valid shape, or "".
+func previewReportKind(event *linkv1.Event) ReportKind {
+	if report, ok := event.GetReport().(*linkv1.Event_PreviewObserved); ok && report != nil &&
+		ValidPreviewObserved(report.PreviewObserved) {
+		return ReportPreviewObserved
+	}
+	return ""
+}
+
+// ValidPreviewObserved accepts the state of a preview that the server named, with an error of at
+// most 2 KiB only for a failed one.
+func ValidPreviewObserved(report *linkv1.PreviewObserved) bool {
+	if report == nil || !runUUID.MatchString(report.GetPreviewId()) || !validReportText(report.GetError(), PreviewErrorLimit) {
+		return false
+	}
+	switch report.GetState() {
+	case linkv1.PreviewRunState_PREVIEW_RUN_STATE_FAILED:
+		return true
+	case linkv1.PreviewRunState_PREVIEW_RUN_STATE_STARTING, linkv1.PreviewRunState_PREVIEW_RUN_STATE_RUNNING,
+		linkv1.PreviewRunState_PREVIEW_RUN_STATE_STOPPED:
+		return report.GetError() == ""
+	}
+	return false
+}
+
+// previewCommandAction rebuilds a command of previews from its declared fields. It reports false
+// for every other command. Stage 2, part 9, sprint G.
+func previewCommandAction(command *linkv1.Command) (string, *linkv1.Command, bool) {
+	switch action := command.GetAction().(type) {
+	case *linkv1.Command_RunPreview:
+		run := action.RunPreview
+		if run == nil || !runUUID.MatchString(run.GetPreviewId()) || !validResolvedPath(run.GetCheckoutPath()) ||
+			!validRequiredReportText(run.GetCommand(), PreviewCommandLimit) ||
+			run.GetPort() < 1 || run.GetPort() > 65535 {
+			return "", nil, false
+		}
+		return string(CommandRunPreview), &linkv1.Command{Action: &linkv1.Command_RunPreview{RunPreview: &linkv1.RunPreview{
+			PreviewId: run.PreviewId, CheckoutPath: run.CheckoutPath, Command: run.Command, Port: run.Port,
+		}}}, true
+	case *linkv1.Command_StopPreview:
+		if action.StopPreview == nil || !runUUID.MatchString(action.StopPreview.GetPreviewId()) {
+			return "", nil, false
+		}
+		return string(CommandStopPreview), &linkv1.Command{Action: &linkv1.Command_StopPreview{
+			StopPreview: &linkv1.StopPreviewCommand{PreviewId: action.StopPreview.PreviewId},
+		}}, true
+	}
+	return "", nil, false
+}
+
+// The bounds of action runs. Stage 2, part 9, sprint F.
+const (
+	// ActionPlanLimit is the most jobs of a run, and the most steps of a job.
+	ActionPlanLimit = 64
+	// ActionReasonLimit is the most bytes of the reason of a run's end.
+	ActionReasonLimit = 512
+	// ActionFailureLimit is the most failed tests of a run's end.
+	ActionFailureLimit = 50
+	// actionNameLimit is the most bytes of a job's identifier or name, a step's name, a failed
+	// test's name or file, and a branch.
+	actionNameLimit = 512
+	// actionMessageLimit is the most bytes of a failed test's message.
+	actionMessageLimit = 1 << 10
+	// actionFileLimit is the most bytes of the path of an action file.
+	actionFileLimit = 512
+)
+
+// actionReportKind selects the route of an action run's report with a valid shape, or "".
+func actionReportKind(event *linkv1.Event) ReportKind {
+	switch report := event.GetReport().(type) {
+	case *linkv1.Event_ActionRunStarted:
+		if report != nil && validActionRunStarted(report.ActionRunStarted) {
+			return ReportActionRunStarted
+		}
+	case *linkv1.Event_ActionStepChanged:
+		if report != nil && validActionStepChanged(report.ActionStepChanged) {
+			return ReportActionStepChanged
+		}
+	case *linkv1.Event_ActionRunEnded:
+		if report != nil && validActionRunEnded(report.ActionRunEnded) {
+			return ReportActionRunEnded
+		}
+	}
+	return ""
+}
+
+// validActionRunStarted accepts the plan of a run that the server named: at most 64 jobs of at
+// most 64 steps each, with bounded texts.
+func validActionRunStarted(report *linkv1.ActionRunStarted) bool {
+	if report == nil || !runUUID.MatchString(report.GetRunId()) || len(report.GetJobs()) > ActionPlanLimit {
+		return false
+	}
+	for _, job := range report.GetJobs() {
+		if job == nil || !validReportText(job.GetId(), actionNameLimit) || !validReportText(job.GetName(), actionNameLimit) ||
+			len(job.GetSteps()) > ActionPlanLimit {
+			return false
+		}
+		for _, step := range job.GetSteps() {
+			if !validReportText(step, actionNameLimit) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// validActionStepChanged accepts a step of the plan in a known state. Only an ended step carries
+// an exit code.
+func validActionStepChanged(report *linkv1.ActionStepChanged) bool {
+	if report == nil || !runUUID.MatchString(report.GetRunId()) || report.GetJob() >= ActionPlanLimit ||
+		report.GetStep() >= ActionPlanLimit {
+		return false
+	}
+	state := report.GetState()
+	if state < linkv1.RunState_RUN_STATE_QUEUED || state > linkv1.RunState_RUN_STATE_SKIPPED {
+		return false
+	}
+	return report.ExitCode == nil || state >= linkv1.RunState_RUN_STATE_PASSED
+}
+
+// validActionRunEnded accepts the end of a run with an outcome that ends it: passed, failed,
+// cancelled or errored, a reason of at most 512 bytes, and at most 50 failed tests.
+func validActionRunEnded(report *linkv1.ActionRunEnded) bool {
+	if report == nil || !runUUID.MatchString(report.GetRunId()) || !validReportText(report.GetReason(), ActionReasonLimit) {
+		return false
+	}
+	switch report.GetOutcome() {
+	case linkv1.RunState_RUN_STATE_PASSED, linkv1.RunState_RUN_STATE_FAILED, linkv1.RunState_RUN_STATE_CANCELLED,
+		linkv1.RunState_RUN_STATE_ERRORED:
+	default:
+		return false
+	}
+	if tests := report.GetTests(); tests != nil {
+		if len(tests.GetFailures()) > ActionFailureLimit {
+			return false
+		}
+		for _, failure := range tests.GetFailures() {
+			if failure == nil || !validReportText(failure.GetName(), actionNameLimit) ||
+				!validReportText(failure.GetFile(), actionNameLimit) || !validReportText(failure.GetMessage(), actionMessageLimit) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// actionCommandAction rebuilds a command of action runs from its declared fields. It reports false
+// for every other command. Stage 2, part 9, sprint F.
+func actionCommandAction(command *linkv1.Command) (string, *linkv1.Command, bool) {
+	switch action := command.GetAction().(type) {
+	case *linkv1.Command_RunAction:
+		run := action.RunAction
+		if run == nil || !runUUID.MatchString(run.GetRunId()) || !validResolvedPath(run.GetCheckoutPath()) ||
+			!actionCommit.MatchString(run.GetCommit()) || !validRequiredReportText(run.GetFile(), actionFileLimit) ||
+			path.IsAbs(run.GetFile()) || !validReportText(run.GetBranch(), actionNameLimit) {
+			return "", nil, false
+		}
+		return string(CommandRunAction), &linkv1.Command{Action: &linkv1.Command_RunAction{RunAction: &linkv1.RunAction{
+			RunId: run.RunId, CheckoutPath: run.CheckoutPath, Commit: run.Commit, File: run.File, Branch: run.Branch,
+		}}}, true
+	case *linkv1.Command_CancelActionRun:
+		if action.CancelActionRun == nil || !runUUID.MatchString(action.CancelActionRun.GetRunId()) {
+			return "", nil, false
+		}
+		return string(CommandCancelActionRun), &linkv1.Command{Action: &linkv1.Command_CancelActionRun{
+			CancelActionRun: &linkv1.CancelActionRun{RunId: action.CancelActionRun.RunId},
+		}}, true
+	}
+	return "", nil, false
+}
+
+// actionCommit matches a full object name of Git.
+var actionCommit = regexp.MustCompile(`^([0-9a-f]{40}|[0-9a-f]{64})$`)
 
 // The bounds of a reading of the context window. Stage 2, part 8.
 const contextTokenLimit = 10_000_000
@@ -853,4 +1049,26 @@ func validQuestionAsked(asked *linkv1.QuestionAsked) bool {
 func validRequestClosed(report *linkv1.RequestClosed) bool {
 	return report != nil && validReportAgent(report.AgentId, report.StartId, report.RunId) &&
 		validCommandTurn(report.Request)
+}
+
+// The bounds of the code of a device sign-in. Stage 2, part 6, rules 53 and 54.
+const signInAddressLimit = 512
+
+var signInUserCode = regexp.MustCompile(`^[A-Za-z0-9-]{1,32}$`)
+
+// ValidSignInCode accepts the code of an attempt: an https address of at most 512 bytes with a host
+// and no user, a code of 1 to 32 letters, digits and dashes, and an expiry. The machine checks the
+// host against the pinned Codex's device sign-in (rule 53); the server checks only the shape.
+func ValidSignInCode(report *linkv1.SignInCode) bool {
+	if report == nil || !runUUID.MatchString(report.GetAttemptId()) || !signInUserCode.MatchString(report.GetUserCode()) ||
+		report.GetExpiresAt() == nil || report.GetExpiresAt().CheckValid() != nil {
+		return false
+	}
+	address := report.GetVerificationUrl()
+	if len(address) > signInAddressLimit || !validReportText(address, signInAddressLimit) {
+		return false
+	}
+	parsed, err := url.Parse(address)
+	return err == nil && parsed.Scheme == "https" && parsed.Host != "" && parsed.Hostname() != "" && parsed.User == nil &&
+		parsed.Opaque == ""
 }
