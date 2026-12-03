@@ -1,6 +1,11 @@
 package runner
 
-import "encoding/hex"
+import (
+	"context"
+	"encoding/hex"
+	"io"
+	"path/filepath"
+)
 
 // The pinned parts of the Agent Client Protocol (ACP) adapter for Codex.
 //
@@ -254,4 +259,32 @@ func codexPinsForPlatform(platform adapterPlatform) (codexPins, bool) {
 		}
 	}
 	return pins, true
+}
+
+// bubblewrapCacheFolder is the folder of the adapter cache that holds the pinned bubblewrap of the
+// sandbox, in an entry of its own (stage 2, part 12, rule 7). Its one member is stored as bwrap.
+// The entry of Codex keeps its own copy beside codex, because Codex looks for it there (rule 8).
+const bubblewrapCacheFolder = "bubblewrap"
+
+// bubblewrapPinForPlatform selects the pinned bubblewrap of the sandbox: the bwrap of the Codex
+// release, a static musl program that also runs on a GNU host. Only Linux has one.
+func bubblewrapPinForPlatform(platform adapterPlatform) (adapterPart, bool) {
+	if platform.OS != "linux" {
+		return adapterPart{}, false
+	}
+	for _, row := range codexBwrapRows {
+		if row.platform == "linux-"+platform.Arch {
+			return row.part("bwrap-"+codexRelease, codexBwrapName)
+		}
+	}
+	return adapterPart{}, false
+}
+
+// newBubblewrapCache returns the cache of the pinned bubblewrap in the adapter cache at cacheRoot.
+// A resolution with install set fetches the archive of the part when the entry is missing.
+func newBubblewrapCache(cacheRoot string, part adapterPart) *adapterCache {
+	return &adapterCache{
+		root: filepath.Join(cacheRoot, bubblewrapCacheFolder), part: &part,
+		openArchive: func(ctx context.Context, _ string) (io.ReadCloser, error) { return adapterFetch(ctx, part.URL) },
+	}
 }
