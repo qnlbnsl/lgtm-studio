@@ -6,8 +6,8 @@ A line is ticked when the feature works against the Go server, or when it needs 
 
 ## How this list is kept
 
-- The list was made on 2026-11-27 by reading the source of the website in `src/frontend/src/`. It had 248 lines. Ten lines for the features of sprints 6 to 10 were added on 2026-12-01, and three lines for features of stage 1 on 2026-12-02, so it has 261.
-- "When" names the sprint that made a line real. The sprints are in the design [Running an agent](specs/2026-11-27-running-an-agent-design.md), in the order of 2026-11-30.
+- The list was made on 2026-11-27 by reading the source of the website in `src/frontend/src/`. It had 248 lines. Ten lines for the features of sprints 6 to 10 were added on 2026-12-01, and three lines for features of stage 1 on 2026-12-02, bringing it to 261. Stage 2 added 35 lines on 2026-12-03, bringing it to 296.
+- "When" names the sprint or design that made a line real. The sprints are in the design [Running an agent](specs/2026-11-27-running-an-agent-design.md), in the order of 2026-11-30.
 - A line with two sprints is ticked when its last part is real.
 - "After the move" names the part of the work after the move into LGTM Studio that makes the rest of a line real. The twelve parts and their order are in the section "The work after the move" of `.plans/epics/go-rewrite/epic.md`.
 - "After sprint 10" names a later design that the design for running an agent lists, and that no part after the move holds yet.
@@ -18,7 +18,7 @@ A line is ticked when the feature works against the Go server, or when it needs 
 - When a sprint passes its checks, its lines are ticked in the commit that closes the sprint.
 - When a feature is added to the website, a line is added here.
 
-## Counts on 2026-12-02
+## Counts on 2026-12-03
 
 Sprints 4 to 10 are built, with the selection registry and Codex beside Claude Code, through commit 7d69b609.
 Stage 1, parts 1 to 5, was built on 2026-12-01 and 2026-12-02, through commit f41cf1e7.
@@ -26,40 +26,43 @@ On 2026-12-02, seven lines of part 3 were ticked for the website of stage 1 thro
 On 2026-12-02, five lines of part 5 were ticked for tracking, set-up and GitHub accounts, item s1-repo-W3.
 On 2026-12-02, eight lines of part 2 were ticked for requests, answers, standing rules and the lead's level, item s1-perm-X1.
 On 2026-12-02, every unticked line that named a part of stage 1 or a sprint was checked against the website and the server, and against the browser specs of stage 1 (item s1-retick). Thirty-eight lines were ticked, and three lines were added for features of stage 1 that the list lacked.
-On 2026-12-02 the six lines of part 3 that waited for issue 1881 were ticked (item s1-fix-1881). Nine lines, or the rest of them, were left by the designs of stage 1, and no part after the move holds them yet.
-Eighteen unticked lines say which of their parts is already real.
+On 2026-12-02 the six lines of part 3 that waited for issue 1881 were ticked (item s1-fix-1881). Nine lines still waited for a design at the end of stage 1.
+Stage 2, parts 6 to 12, was built on 2026-12-02 and 2026-12-03 through commit bf496be9.
+The pass on 2026-12-03 ticked 106 existing lines and added 35 ticked lines after reading the website, the Go server, the browser specifications, and the paired checks.
+The counts cover committed stage 2 behavior through that revision.
 No line is marked "Not assigned yet".
 A line is counted under the last part after the move that it names.
 On 2026-12-01 the owner sorted the 82 lines that no design named: 80 are kept and 2 wait for later. A kept line goes to the part after the move that it builds on, and otherwise to the rest of the website.
 
 | State | Lines |
 |---|---:|
-| Real today | 99 |
+| Real today | 240 |
 | Works in the browser, needs no server | 24 |
 | Sample mode only, by design | 3 |
-| Ticked | 126 |
+| Ticked | 267 |
 | **Stage 1, retire Herdr** | |
 | 1. Full survival of a restart | 0 |
 | 2. Permissions | 0 |
 | 3. Teams, tasks and the build loop | 0 |
 | 4. Usage of each account | 0 |
 | 5. Repositories in full | 0 |
-| Left by the designs of stage 1, in no part yet | 9 |
+| Left by the designs of stage 1, in no part yet | 0 |
 | **Stage 2, the product** | |
-| 6. The sign-in that the server holds | 12 |
+| 6. The sign-in that the server holds | 0 |
 | 7. Cursor and Gemini | 0 |
-| 8. Conversation extras | 4 |
-| 9. The rest of the website | 94 |
-| 10. Guardrail files and harness settings | 5 |
+| 8. Conversation extras | 1 |
+| 9. The rest of the website | 15 |
+| 10. Guardrail files and harness settings | 1 |
 | 11. The testing client | 0 |
 | 12. Isolation of agents | 0 |
 | After sprint 10: memories | 1 |
-| Later, by the owner's decision of 2026-12-01 | 2 |
+| Later, by the owner’s decision of 2026-12-01 | 2 |
+| Later, by the owner’s decision of 2026-12-02 | 1 |
 | Not assigned yet | 0 |
 | Old engine only | 8 |
-| Total | 261 |
+| Total | 296 |
 
-Stage 1 holds 9 unticked lines, all left by its designs. Stage 2 holds 115. The order of the parts is in `.plans/epics/go-rewrite/epic.md`, "The work after the move" (2026-12-01).
+Stage 1 has no unticked lines of its own. Stage 2 holds 17 unticked lines. The order of the parts is in `.plans/epics/go-rewrite/epic.md`, "The work after the move" (2026-12-01).
 
 ## Signing in and connecting to the server
 
@@ -115,14 +118,14 @@ Stage 1 holds 9 unticked lines, all left by its designs. Stage 2 holds 115. The 
       Where: Settings → Machines → This machine. When: real today.
 - [x] See scanned harness availability and versions.
       Where: Settings → Machines → Harnesses. When: real today.
-- [ ] See how many sample accounts are signed in on a machine.
-      Where: Settings → Machines → Harnesses. When: After the move: the sign-in that the server holds. Since sprint 8 (commit 9cba192e), the machine's details name each harness with its version and whether it is signed in.
+- [x] See how many sample accounts are signed in on a machine.
+      Where: Settings → Machines → Harnesses. When: Stage 2, part 6, [The server holds every sign-in of a harness](specs/2026-12-02-server-holds-every-sign-in-design.md). The machine shows the number of working sign-ins for each harness.
 - [x] See sample repository checkouts, project worktrees, and running agents for a machine.
       Where: Settings → Machines → Repositories, Worktrees and agents. When: sprint 4 for folders, real since 2026-11-28, sprint 5 for running agents, real since 2026-11-29, and after the move: repositories in full, for worktrees. Real since 2026-12-01 (commit 690f8925, item s1-repo-W2): the page lists the worktree of every agent of the machine, workers included.
 - [x] See how many sample agents run on a machine and whether it is at capacity.
       Where: Settings → Machines. When: real today, since 2026-11-29.
-- [ ] Change the displayed machine’s agent limit.
-      Where: Settings → Machines → This machine. When: After the move: the rest of the website, kept by the owner's decision of 2026-12-01.
+- [x] Change the displayed machine’s agent limit.
+      Where: Settings → Machines → This machine. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint B.
 - [x] Pair a machine using an expiring one-use code and confirm its identity and display name.
       Where: Add a machine. When: real today.
 - [x] Cancel pairing and revoke its unused code.
@@ -139,35 +142,55 @@ Stage 1 holds 9 unticked lines, all left by its designs. Stage 2 holds 115. The 
       Where: Open requests (the bell). When: real today, since 2026-11-28.
 - [x] Remove a worker machine after reviewing the affected projects, agents, and accounts.
       Where: Remove machine. When: real today.
+- [x] See each machine’s isolation probe, private network state, and current memory share for agents.
+      Where: Settings → Machines → This machine. When: Stage 2, part 12, [Isolation of agents](specs/2026-12-02-isolation-of-agents-design.md).
+- [x] See a refused start when isolation is unavailable and resume after the machine is ready.
+      Where: New project, Agent thread. When: Stage 2, part 12, [Isolation of agents](specs/2026-12-02-isolation-of-agents-design.md).
+- [x] Approve a machine for agents, tests, or both, and see a test runner’s tools, test slots, and memory cap status.
+      Where: Settings → Machines. When: Stage 2, part 11, [The testing client](specs/2026-12-02-testing-client-design.md).
 
 ## Harnesses, subscriptions, and usage
 
-- [ ] See supported harnesses, installation status, version, executable path, and available models.
-      Where: Settings → Harnesses → Program. When: sprint 8 for the harnesses of each machine with their sign-in, version, adapter, models and efforts, real since 2026-12-01 (commit 9cba192e). The executable path is not shown. After the move: guardrail files and harness settings, for the executable path.
-- [ ] Check the harness inventory again or add a supported harness with its installation instructions.
-      Where: Settings → Harnesses, Add harness. When: After the move: guardrail files and harness settings, kept by the owner's decision of 2026-12-01.
-- [ ] Set the starting harness, model, and effort for new project leads.
-      Where: Settings → Harnesses → Defaults for new project leads. When: After the move: guardrail files and harness settings.
+- [x] See supported harnesses, installation status, version, executable path, and available models.
+      Where: Settings → Harnesses → Program. When: Stage 2, part 10, [Guardrail files and harness settings](specs/2026-12-02-guardrail-files-design.md), sprint B.
+- [x] Choose Gemini or Cursor as a harness for a lead and see them in the harness list, in machine details, and in search.
+      Where: New project, Settings → Harnesses, Settings → Machines, Search. When: Stage 2, part 7, [Cursor and Gemini as harnesses](specs/2026-12-02-cursor-gemini-harnesses-design.md).
+- [x] Check the harness inventory again or add a supported harness with its installation instructions.
+      Where: Settings → Harnesses, Add harness. When: Stage 2, part 10, [Guardrail files and harness settings](specs/2026-12-02-guardrail-files-design.md), sprint B. The recipe is shown before the install. The output grows while it runs.
+- [x] Preview the import of the owner’s harness settings after installation and approve the filtered import or skip it.
+      Where: Settings → Harnesses → Install on. When: Stage 2, part 10, [Guardrail files and harness settings](specs/2026-12-02-guardrail-files-design.md), sprint B.
+- [x] Set the starting harness, model, and effort for new project leads.
+      Where: Settings → Harnesses → Defaults for new project leads. When: Stage 2, part 10, [Guardrail files and harness settings](specs/2026-12-02-guardrail-files-design.md), sprint B.
 - [ ] Set the run mode and default model and effort for a harness.
-      Where: Settings → Harnesses → Defaults for this harness. When: After the move: guardrail files and harness settings.
-- [ ] Add an account with a name and login folder and see installation and sign-in instructions.
-      Where: Add account. When: After the move: the sign-in that the server holds.
-- [ ] Open the account sign-in terminal, see its output, and send input.
-      Where: Add account, Sign in. When: After the move: the sign-in that the server holds.
-- [ ] Sign an account in or out, or check whether it is still signed in.
-      Where: Settings → Harnesses → Accounts, Sign in. When: After the move: the sign-in that the server holds. Since sprint 8 (commit 9cba192e), the Harnesses page shows whether each harness is signed in on each machine, and a scan checks it again.
-- [ ] Enable or disable an account for starting agents.
-      Where: Settings → Harnesses → Accounts. When: After the move: the sign-in that the server holds.
-- [ ] Choose the account preferred for new agents on its machine.
-      Where: Settings → Harnesses → Accounts. When: After the move: the sign-in that the server holds.
-- [ ] Choose an account’s model for new agents.
-      Where: Settings → Harnesses → Accounts. When: After the move: the sign-in that the server holds.
-- [ ] Rename or remove an account after seeing its affected agents.
-      Where: Settings → Harnesses → Accounts. When: After the move: the sign-in that the server holds.
+      Where: Settings → Harnesses → Defaults for this harness. When: Stage 2, part 10, [Guardrail files and harness settings](specs/2026-12-02-guardrail-files-design.md), sprint B. The default model and effort are saved. The Agent Client Protocol mode is the only accepted run mode. Interactive mode waits for the agent terminal design.
+- [x] Add an account with a name and login folder and see installation and sign-in instructions.
+      Where: Add account. When: Stage 2, part 6, [The server holds every sign-in of a harness](specs/2026-12-02-server-holds-every-sign-in-design.md).
+- [x] Open the account sign-in terminal, see its output, and send input.
+      Where: Add account, Sign in. When: Stage 2, part 6, [The server holds every sign-in of a harness](specs/2026-12-02-server-holds-every-sign-in-design.md). Claude Code opens a terminal, and Codex gives a device code.
+- [x] Open the vendor’s device sign-in page with its code or cancel a pending attempt.
+      Where: Settings → Harnesses → Codex → Sign in. When: Stage 2, part 6, [The server holds every sign-in of a harness](specs/2026-12-02-server-holds-every-sign-in-design.md).
+- [x] Add a sign-in with a vendor key or choose a cloud platform and provide its credentials.
+      Where: Settings → Harnesses → Add account. When: Stage 2, part 6, [The server holds every sign-in of a harness](specs/2026-12-02-server-holds-every-sign-in-design.md). The methods offered depend on the harness.
+- [x] Start the Gemini or Cursor sign-in flow on a chosen machine or provide a sign-in that the harness already accepts.
+      Where: Settings → Harnesses → Add account. When: Stage 2, part 7, [Cursor and Gemini as harnesses](specs/2026-12-02-cursor-gemini-harnesses-design.md).
+- [x] Sign an account in or out, or check whether it is still signed in.
+      Where: Settings → Harnesses → Accounts, Sign in. When: Stage 2, part 6, [The server holds every sign-in of a harness](specs/2026-12-02-server-holds-every-sign-in-design.md).
+- [x] Enable or disable an account for starting agents.
+      Where: Settings → Harnesses → Accounts. When: Stage 2, part 6, [The server holds every sign-in of a harness](specs/2026-12-02-server-holds-every-sign-in-design.md).
+- [x] Choose the account preferred for new agents on its machine.
+      Where: Settings → Harnesses → Accounts. When: Stage 2, part 6, [The server holds every sign-in of a harness](specs/2026-12-02-server-holds-every-sign-in-design.md).
+- [x] Choose an account’s model for new agents.
+      Where: Settings → Harnesses → Accounts. When: Stage 2, part 6, [The server holds every sign-in of a harness](specs/2026-12-02-server-holds-every-sign-in-design.md).
+- [x] Rename or remove an account after seeing its affected agents.
+      Where: Settings → Harnesses → Accounts. When: Stage 2, part 6, [The server holds every sign-in of a harness](specs/2026-12-02-server-holds-every-sign-in-design.md).
 - [ ] Clear an account’s reported usage restriction.
       Where: Settings → Harnesses → Accounts. When: old engine only, no place in the rewrite yet.
-- [ ] See account identity, machine, sign-in state, limits, and agents using the account.
-      Where: Settings → Harnesses → Accounts. When: After the move: the sign-in that the server holds. Since sprint 8 (commit 9cba192e), the sign-in state of each harness on each machine is real.
+- [x] See account identity, machine, sign-in state, limits, and agents using the account.
+      Where: Settings → Harnesses → Accounts. When: Stage 2, part 6, [The server holds every sign-in of a harness](specs/2026-12-02-server-holds-every-sign-in-design.md). The limits are shown where the sign-in reports them.
+- [x] Reorder sign-ins for new agents or replace a sign-in’s credentials.
+      Where: Settings → Harnesses → Accounts. When: Stage 2, part 6, [The server holds every sign-in of a harness](specs/2026-12-02-server-holds-every-sign-in-design.md).
+- [x] See when renewed credentials reach an agent or when the sign-in it used was removed.
+      Where: Agent thread. When: Stage 2, part 6, [The server holds every sign-in of a harness](specs/2026-12-02-server-holds-every-sign-in-design.md).
 - [x] See usage totals and estimated application programming interface prices by time period.
       Where: Usage. When: After the move: usage of each account. Real since 2026-12-01 (commit 9ee234a0, item s1-usage-web; the findings since commit a799eb22), proven by the paired checks of item s1-usage-paired.
 - [x] See account usage shares and limit reset times.
@@ -182,6 +205,8 @@ Stage 1 holds 9 unticked lines, all left by its designs. Stage 2 holds 115. The 
       Where: Usage → Findings. When: After the move: usage of each account. Real since 2026-12-01 (commit 9ee234a0, item s1-usage-web; the findings since commit a799eb22), proven by the paired checks of item s1-usage-paired.
 - [x] See on the bell an account that is near one of its limits, until a lower reading arrives.
       Where: Open requests (the bell), Usage. When: After the move: usage of each account. Real since 2026-12-01 (commit 9ee234a0, item s1-usage-web).
+- [x] Open a proposed test definition or the owner’s failed test run from the bell.
+      Where: Open requests (the bell). When: Stage 2, part 11, [The testing client](specs/2026-12-02-testing-client-design.md).
 
 ## Repositories
 
@@ -204,7 +229,7 @@ Stage 1 holds 9 unticked lines, all left by its designs. Stage 2 holds 115. The 
 - [x] See the repository plan and start a project from an open goal.
       Where: Repository → Command center → Plan. When: After the move: repositories in full. Real since 2026-12-01 (commit 690f8925, item s1-repo-W2).
 - [ ] See repository trends for merged sprints, full runs, and usage by project.
-      Where: Repository → Command center. When: After the move: repositories in full, kept by the owner's decision of 2026-12-01. Merged sprints, merged projects and usage by project are real since 2026-12-02 (commit ef3bad7f, item s1-repo-W4). After the move: the rest of the website, for full runs, which wait for Actions.
+      Where: Repository → Command center. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint F. Merged sprints, merged projects, and usage by project are real since 2026-12-02 (commit ef3bad7f). Actions now records runs for a project. The repository’s full-run trend still needs those records.
 
 ## Projects and the Define stage
 
@@ -218,8 +243,8 @@ Stage 1 holds 9 unticked lines, all left by its designs. Stage 2 holds 115. The 
       Where: New project → Project lead. When: sprint 8, real since 2026-12-01 (commits 0a85fca9 and 9cba192e).
 - [x] Choose the lead’s permission level, with Automatic review as the default.
       Where: New project → Permission. When: sprint 10, real since 2026-12-01 (commit e7a05624).
-- [ ] Choose the lead’s account, model, and effort before starting the project.
-      Where: New project → Project lead. When: sprint 5 for model and effort. The sprint 5 part is real since 2026-11-29. After the move: the sign-in that the server holds, for the account.
+- [x] Choose the lead’s account, model, and effort before starting the project.
+      Where: New project → Project lead. When: Stage 2, part 6, [The server holds every sign-in of a harness](specs/2026-12-02-server-holds-every-sign-in-design.md). Sprint 5 supplied the model and effort. New project now offers the eligible sign-ins and selects the preferred one.
 - [x] See the project get a name, branch, worktree, and initial reply.
       Where: End result, Project lead. When: sprint 5 for the name and the first reply, real since 2026-11-29, and after the move: repositories in full, for a branch and a worktree of the project's own, real since 2026-12-01 (commit 690f8925, item s1-repo-W1).
 - [x] Discuss the goal and see the lead turn replies into a draft with questions, statements, and next steps.
@@ -231,7 +256,7 @@ Stage 1 holds 9 unticked lines, all left by its designs. Stage 2 holds 115. The 
 - [x] See phase progress, active sprints, and completed-task throughput.
       Where: Project → Command center. When: After the move: teams, tasks and the build loop, real since 2026-12-02 (commit 690f8925).
 - [ ] See checks, usage, and recent commits.
-      Where: Project → Command center. When: On a server, the Command center shows phase progress, active sprints and finished tasks, and no checks, usage or commits. A project's usage is on the Usage page since 2026-12-01 (commit 9ee234a0); no design places it in the Command center. After the move: the rest of the website, for the checks of Actions and the commits of the Git view.
+      Where: Project → Command center. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint F. Checks are real on Status, usage on Usage, and commits on Git. The Command center still shows phase progress, active sprints, and finished tasks.
 - [x] Hide, reorder, resize, and restore the project or repository command-center widgets.
       Where: Command center → Widgets. When: works in the browser, needs no server.
 
@@ -258,21 +283,23 @@ Stage 1 holds 9 unticked lines, all left by its designs. Stage 2 holds 115. The 
 - [x] Keep a text draft while switching conversations or reloading.
       Where: Message composer. When: works in the browser, needs no server.
 - [ ] Add or remove task and file references for a message.
-      Where: Message composer → Add a task or a file. When: After the move: teams, tasks and the build loop, for tasks and statements, real since 2026-12-01 (commits 9ee234a0 and 690f8925, items s1-loop-A-W2 and s1-loop-B-W1), and drawn in the thread since 2026-12-02 (commit 292f57bf). After the move: the rest of the website, for files, which wait for the Files view.
-- [ ] Attach files or images, choose an original or smaller image, and open a sent image.
-      Where: Message composer, Agent thread. When: After the move: conversation extras.
-- [ ] Change the conversation’s subscription, model, and effort and see context usage.
-      Where: Message composer. When: After the move: conversation extras.
+      Where: Message composer → Add a task or a file. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint A. The composer adds and removes task and statement references. It can also upload a file with a message. The picker still needs file references.
+- [x] Attach files or images, choose an original or smaller image, and open a sent image.
+      Where: Message composer, Agent thread. When: Stage 2, part 8, [Extras of a conversation](specs/2026-12-02-conversation-extras-design.md).
+- [x] Change the conversation’s subscription, model, and effort and see context usage.
+      Where: Message composer. When: Stage 2, part 8, [Extras of a conversation](specs/2026-12-02-conversation-extras-design.md). Sign-ins come from part 6. A running turn keeps its choices until it ends.
 - [x] Stop a reply in progress.
       Where: Message composer. When: real today, since 2026-11-29.
 - [x] Stop an agent or resume a stopped agent.
       Where: Message composer, Agent actions. When: sprint 5 to stop, real since 2026-11-29, and sprint 6 to resume, real since 2026-12-01 (commits 0a85fca9 and fb78e60c).
 - [ ] Read a worker’s conversation and go to its lead when direct replies are disabled.
-      Where: Agent thread. When: Reading a worker's conversation and going to its lead are real since 2026-12-01 (sprint 7). Left by the design of part 3 on 2026-12-01: no setting disables direct replies in the Go rewrite, and the owner can write to every worker. No part after the move holds such a setting.
+      Where: Agent thread. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint I. Reading the worker’s thread and going to its lead are real since sprint 7. Sprint I restricts workers’ recipients. The owner can still reply directly.
 - [ ] Open the standalone Chat view and see the agent’s task, configuration, or peers.
       Where: Chat. When: old engine only, no place in the rewrite yet.
-- [ ] Compact an agent’s conversation context.
-      Where: Chat → Agent actions. When: After the move: conversation extras, for compaction by hand. The old view itself has no place in the rewrite yet.
+- [x] Compact an agent’s conversation context.
+      Where: Project lead, Agent thread → Agent actions. When: Stage 2, part 8, [Extras of a conversation](specs/2026-12-02-conversation-extras-design.md). The action is in the live agent menu when the agent is idle and its harness offers compaction.
+- [x] See a compaction notice when the harness compacts the conversation on its own.
+      Where: Agent thread. When: Stage 2, part 8, [Extras of a conversation](specs/2026-12-02-conversation-extras-design.md).
 
 ## Questions and requests
 
@@ -280,10 +307,10 @@ Stage 1 holds 9 unticked lines, all left by its designs. Stage 2 holds 115. The 
       Where: Home → Needs attention. When: After the move: permissions, kept by the owner's decision of 2026-12-01. Real since 2026-12-01 (commit 690f8925, items s1-perm-W1 and s1-perm-W2).
 - [x] See waiting and answered questions and approvals for a project.
       Where: Questions. When: After the move: permissions, kept by the owner's decision of 2026-12-01. Real since 2026-12-02 (commits 8e9755e5, 4b1b4bd3 and 4363cc16), proven by the paired checks of item s1-perm-X1.
-- [ ] Accept a recommendation from its request card or open the full question to choose a different answer.
-      Where: Needs attention, Agent thread. When: A request card and its full question are real since 2026-12-01 (commit 690f8925, item s1-perm-W2). Left by the designs of parts 2 and 3 on 2026-12-01: a request of the Go server carries no recommendation, and each design leaves such a question to the other. No part after the move holds it yet.
-- [ ] See the recommendation, evidence, source, and work a question or approval blocks.
-      Where: Questions, Needs attention. When: Left by the designs of parts 2 and 3 on 2026-12-01: a request of the Go server carries no recommendation, evidence or blocked work, and each design leaves such a question to the other. No part after the move holds it yet.
+- [x] Accept a recommendation from its request card or open the full question to choose a different answer.
+      Where: Needs attention, Agent thread. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint I. The Accept button uses the recommendation of a question that carries one.
+- [x] See the recommendation, evidence, source, and work a question or approval blocks.
+      Where: Questions, Needs attention. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint I. A question sent through the asking tool can carry these details.
 - [x] Answer a question with suggested choices, your own text, or a supporting note where offered.
       Where: Questions, Waiting, Needs attention. When: After the move: permissions, kept by the owner's decision of 2026-12-01. Real since 2026-12-02 (commits 8e9755e5, 4b1b4bd3 and 4363cc16), proven by the paired checks of item s1-perm-X1.
 - [x] Allow or deny an approval once and inspect or copy the command and folder.
@@ -294,17 +321,19 @@ Stage 1 holds 9 unticked lines, all left by its designs. Stage 2 holds 115. The 
       Where: Questions, Needs attention. When: After the move: permissions, kept by the owner's decision of 2026-12-01. Real since 2026-12-02 (commits 8e9755e5, 4b1b4bd3 and 4363cc16), proven by the paired checks of item s1-perm-X1.
 - [x] See open items in the lead’s Waiting dock and see held or answered items in the transcript.
       Where: Project lead → Waiting. When: After the move: permissions. Real since 2026-12-02 (commits 8e9755e5, 4b1b4bd3 and 4363cc16), proven by the paired checks of item s1-perm-X1.
-- [ ] See evidence for a merge request and approve it or send it back with a note.
-      Where: Review merge, Needs attention, Git. When: After the move: permissions, kept by the owner's decision of 2026-12-01. Since 2026-12-01 (commit 690f8925, item s1-repo-W2), a merge into the base branch waits on the repository's Command center, and the owner approves it or declines it with a note; a line of its own under Repositories. A merge is not a request, so Needs attention does not list it. After the move: the rest of the website, for the evidence of a merge review and the Git view.
-- [ ] See a failed start, run the sign-in flow, or resume once the account is ready.
-      Where: Needs attention, Agent thread, Sign in. When: sprint 5 to see the failed start, real since 2026-11-29, and sprint 6 to resume once the harness is ready, real since 2026-12-01 (commits 0a85fca9 and fb78e60c). After the move: the sign-in that the server holds, for the sign-in flow.
+- [x] See evidence for a merge request and approve it or send it back with a note.
+      Where: Git → Review merge, Repository → Command center. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint F. Git shows the evidence and approves the merge. A decline with a note is on the repository’s Command center.
+- [x] See a failed start, run the sign-in flow, or resume once the account is ready.
+      Where: Needs attention, Agent thread, Sign in. When: Stage 2, part 6, [The server holds every sign-in of a harness](specs/2026-12-02-server-holds-every-sign-in-design.md).
+- [x] Allow or deny a request for a Personal file and see its path before deciding.
+      Where: Open requests (the bell), Questions. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint J.
 
 ## Teams and other agents
 
 - [x] See teams, their branch and lead, and their agents and assignments.
       Where: Team. When: After the move: teams, tasks and the build loop, real since 2026-12-02 (commit 690f8925, with the team leads of item s1-web-after).
 - [ ] See an agent’s current work, team, tasks, uncommitted changes, and commits.
-      Where: Agent conversation → Working on, Team, Tasks. When: After the move: teams, tasks and the build loop, for the work, team and tasks, real since 2026-12-01 (commits 9ee234a0 and 690f8925) on the Board, the Team page and the Command center's workers. After the move: the rest of the website, for uncommitted changes and commits, which wait for the Git view.
+      Where: Agent conversation → Working on, Team, Tasks. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint A. The agent’s work, team, and tasks are real. The Git view of the agent’s checkout now shows changes and commits. The agent’s own page still needs those records.
 - [x] See working, waiting, and idle agents and open their conversations from the activity list.
       Where: Status → Overview → Agents. When: After the move: teams, tasks and the build loop, real since 2026-12-02 (commit 690f8925).
 - [x] Open Git or the terminal from another agent’s actions menu.
@@ -334,8 +363,8 @@ Stage 1 holds 9 unticked lines, all left by its designs. Stage 2 holds 115. The 
       Where: Board. When: works in the browser, needs no server.
 - [x] See a sprint’s goal, team, dependencies, linked statements, and evidence.
       Where: Sprint → About this sprint. When: The goal, the dependencies, the statements that the sprint delivers, and the outputs of its moves as evidence are real since 2026-12-01 (commits 9ee234a0 and 690f8925). The team, with a link to its page, is real since 2026-12-02 (issue 1881, item s1-fix-1881).
-- [ ] See and act on outstanding requests attached to a sprint.
-      Where: Sprint → Requests. When: Left by the designs of parts 2 and 3 on 2026-12-01: part 3 left the requests of a sprint to part 2, and a request of part 2 names its agent and project, not a sprint or a task. No part after the move holds it yet.
+- [x] See and act on outstanding requests attached to a sprint.
+      Where: Sprint → Requests. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint I. A request appears if it names the sprint or a task in it.
 - [x] Move a sprint from its detail page and confirm any override of unmet requirements or team shutdown.
       Where: Sprint. When: The move from the sprint's page is real since 2026-12-01 (commit 9ee234a0). The override of an unmet gate is real on Status → Overview since 2026-12-01 (commit 690f8925, item s1-loop-B-W2). The sprint's page lists the gate of each next move, and asks before it overrides an unmet gate, since 2026-12-02 (issue 1881, item s1-fix-1881). The design of part 3 stops no team on a move of a sprint, so the Go server has no team shutdown to confirm.
 - [x] Read the sprint plan and jump from a task to its part of the plan.
@@ -345,14 +374,14 @@ Stage 1 holds 9 unticked lines, all left by its designs. Stage 2 holds 115. The 
 - [x] Add a task to an open sprint.
       Where: Sprint → Tasks. When: After the move: teams, tasks and the build loop. Real since 2026-12-01 (commit 9ee234a0, item s1-loop-A-W1).
 - [ ] Read a task’s work and handoff history and open its changed files or related commits.
-      Where: Sprint → Tasks → Task. When: After the move: teams, tasks and the build loop, for the history, the handoff note, the commit and the changed files, real since 2026-12-01 (commit 9ee234a0). After the move: the rest of the website, for opening the files and commits, which wait for the Files and Git views.
+      Where: Sprint → Tasks → Task. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint A. The work history, handoff, paths, and commit hash are real since 2026-12-01. Files and Git now open files and commits. The task document still needs links to them.
 
 ## End result and statements
 
 - [x] See the goal, draft or agreement state, numbered statements, exclusions, and next steps.
       Where: End result. When: After the move: teams, tasks and the build loop. Real since 2026-12-01 (commit 690f8925, item s1-loop-B-W1).
-- [ ] Inspect a statement’s previous wording, delivery status, evidence, and related questions when available.
-      Where: End result → Statements. When: The earlier wordings, the delivery status and the evidence are real since 2026-12-01 (commit 690f8925, item s1-loop-B-W1). Left by the designs of parts 2 and 3 on 2026-12-01: a question of part 2 names no statement. No part after the move holds related questions yet.
+- [x] Inspect a statement’s previous wording, delivery status, evidence, and related questions when available.
+      Where: End result → Statements. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint I. The end result now links the requests that name that statement.
 - [x] Reply to the lead about a specific statement.
       Where: End result → Statements, Project lead. When: After the move: teams, tasks and the build loop. Real since 2026-12-01 (commit 690f8925, item s1-loop-B-W1).
 - [x] See active teams for the end result and follow their work.
@@ -366,8 +395,8 @@ Stage 1 holds 9 unticked lines, all left by its designs. Stage 2 holds 115. The 
 
 - [x] See build-loop phases, timing, and outputs for each phase.
       Where: Status → Overview. When: After the move: teams, tasks and the build loop, real since 2026-12-02 (commit 690f8925).
-- [ ] See current checks, workflow gates, and fix sprints with their reasons and progress.
-      Where: Status → Overview. When: The workflow gates and the fix sprints are real since 2026-12-01 (commit 690f8925, item s1-loop-B-W2). After the move: the rest of the website, for the checks, which wait for Actions (sprint F of part 9).
+- [x] See current checks, workflow gates, and fix sprints with their reasons and progress.
+      Where: Status → Overview. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint F. Status adds the newest recorded check and full run to the gates and fix sprints of stage 1.
 - [x] See a stuck statement and decide whether to keep, change, or drop it.
       Where: Status → Overview, Reviews. When: After the move: teams, tasks and the build loop, real since 2026-12-02 (commit 064a3761). The paired check TestPartThreeCStuck proves it.
 - [x] Choose a plan or product review and see its verdict and reviewer scores across rounds.
@@ -376,63 +405,71 @@ Stage 1 holds 9 unticked lines, all left by its designs. Stage 2 holds 115. The 
       Where: Status → Reviews. When: After the move: teams, tasks and the build loop, real since 2026-12-02 (commit 064a3761). The paired check TestPartThreeCStuck proves it.
 - [x] Approve a review round past the workflow's limit of rounds, or stop the review.
       Where: Status → Reviews, Open requests (the bell). When: After the move: teams, tasks and the build loop, real since 2026-12-02 (commit 03d56e2a, item s1-loop-C-W1).
-- [ ] See the failed-full-run indicator and filter or select past runs by action.
-      Where: Actions. When: After the move: the rest of the website, kept by the owner's decision of 2026-12-01.
-- [ ] Run a check, build, or full test action and see it progress.
-      Where: Actions → Run action. When: After the move: the rest of the website, kept by the owner's decision of 2026-12-01.
-- [ ] Inspect run outcomes, commit, timing, test counts, jobs, steps, and logs.
-      Where: Actions → Run. When: After the move: the rest of the website, kept by the owner's decision of 2026-12-01.
-- [ ] Open an action definition in Files.
-      Where: Actions → Actions. When: After the move: the rest of the website, kept by the owner's decision of 2026-12-01.
-- [ ] Browse workflow definitions, their scope, and their phase and block diagrams.
-      Where: Settings → Workflows. When: After the move: the rest of the website, kept by the owner's decision of 2026-12-01.
-- [ ] Clone a workflow as a repository or service-wide override.
-      Where: Workflows → Clone workflow. When: After the move: the rest of the website, kept by the owner's decision of 2026-12-01.
-- [ ] Add, rename, reorder, or remove phases and blocks, and set each block’s role and steps.
-      Where: Workflows → Phase, Block. When: After the move: the rest of the website, kept by the owner's decision of 2026-12-01.
-- [ ] Add or remove moves and their conditions between workflow blocks.
-      Where: Workflows → Moves from this block, Add a move. When: After the move: the rest of the website, kept by the owner's decision of 2026-12-01.
-- [ ] Edit a workflow’s settings and see validation errors before saving.
-      Where: Workflows → Settings. When: After the move: the rest of the website, kept by the owner's decision of 2026-12-01.
-- [ ] Save a workflow version, discard edits, or restore a past version.
-      Where: Workflows → History. When: After the move: the rest of the website, kept by the owner's decision of 2026-12-01.
-- [ ] Delete a workflow override.
-      Where: Workflows. When: After the move: the rest of the website, kept by the owner's decision of 2026-12-01.
+- [x] See the test time and wall time beside a build task’s review verdict.
+      Where: Status → Reviews. When: Stage 2, part 11, [The testing client](specs/2026-12-02-testing-client-design.md).
+- [x] See the failed-full-run indicator and filter or select past runs by action.
+      Where: Actions. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint F.
+- [x] Run a check, build, or full test action and see it progress.
+      Where: Actions → Run action. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint F.
+- [x] Inspect run outcomes, commit, timing, test counts, jobs, steps, and logs.
+      Where: Actions → Run. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint F.
+- [x] See who or what started an Actions run.
+      Where: Actions → Run. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint F.
+- [x] Follow an agent’s test run and see when the agent is waiting for tests.
+      Where: Actions → Test runs, Agent thread. When: Stage 2, part 11, [The testing client](specs/2026-12-02-testing-client-design.md).
+- [x] Inspect the suites and parts of a test run, their machines, durations, test counts, and failures.
+      Where: Actions → Test runs, Repository → Tests. When: Stage 2, part 11, [The testing client](specs/2026-12-02-testing-client-design.md). The run marks uncommitted changes, missing runners, and tests that pass when rerun alone.
+- [x] Open an action definition in Files.
+      Where: Actions → Actions. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint F.
+- [x] Browse workflow definitions, their scope, and their phase and block diagrams.
+      Where: Settings → Workflows. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint D.
+- [x] Clone a workflow as a repository or service-wide override.
+      Where: Workflows → Clone workflow. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint D.
+- [x] Add, rename, reorder, or remove phases and blocks, and set each block’s role and steps.
+      Where: Workflows → Phase, Block. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint D.
+- [x] Add or remove moves and their conditions between workflow blocks.
+      Where: Workflows → Moves from this block, Add a move. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint D.
+- [x] Edit a workflow’s settings and see validation errors before saving.
+      Where: Workflows → Settings. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint D.
+- [x] Save a workflow version, discard edits, or restore a past version.
+      Where: Workflows → History. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint D.
+- [x] Delete a workflow override.
+      Where: Workflows. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint D.
 
 ## Design, mockups, and previews
 
-- [ ] See mockup thumbnails, revisions, approval status, and unseen changes.
-      Where: Design → Screens. When: After the move: the rest of the website, kept by the owner's decision of 2026-12-01.
-- [ ] See which projects are changing a screen in the repository’s main design.
-      Where: Repository → Design → Screens. When: After the move: the rest of the website, kept by the owner's decision of 2026-12-01.
-- [ ] Open a mockup, step through screens, and compare phone and desktop views.
-      Where: Design → Screens → Screen. When: After the move: the rest of the website, kept by the owner's decision of 2026-12-01.
+- [x] See mockup thumbnails, revisions, approval status, and unseen changes.
+      Where: Design → Screens. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint H.
+- [x] See which projects are changing a screen in the repository’s main design.
+      Where: Repository → Design → Screens. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint H.
+- [x] Open a mockup, step through screens, and compare phone and desktop views.
+      Where: Design → Screens → Screen. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint H.
 - [x] Pan, zoom, or fit a mockup, flow, or design sheet on the canvas.
       Where: Design → Screens, Design file. When: works in the browser, needs no server.
-- [ ] Read comments and send feedback on a mockup or the whole design.
-      Where: Design → Comments, Request changes. When: After the move: the rest of the website, kept by the owner's decision of 2026-12-01.
-- [ ] Approve a screen or approve the whole design and advance to planning.
-      Where: Design → Screens. When: After the move: the rest of the website, kept by the owner's decision of 2026-12-01.
-- [ ] Open a mockup or the repository design file in OpenPencil.
-      Where: Design → Screen, Design file. When: After the move: the rest of the website, kept by the owner's decision of 2026-12-01.
-- [ ] Compare previous and revised mockups and mark changes as seen.
-      Where: Design → Changes. When: After the move: the rest of the website, kept by the owner's decision of 2026-12-01.
-- [ ] See mockup components, their visual examples, and the screens that use them.
-      Where: Design → Components. When: After the move: the rest of the website, kept by the owner's decision of 2026-12-01.
-- [ ] Filter mockup fields by schema match and see sample values and usage.
-      Where: Design → Data. When: After the move: the rest of the website, kept by the owner's decision of 2026-12-01.
-- [ ] Create a repository design file and see its path and last change.
-      Where: Design → Design file. When: After the move: the rest of the website, kept by the owner's decision of 2026-12-01.
+- [x] Read comments and send feedback on a mockup or the whole design.
+      Where: Design → Comments, Request changes. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint H.
+- [x] Approve a screen or approve the whole design and advance to planning.
+      Where: Design → Screens. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint H.
+- [x] Open a mockup or the repository design file in OpenPencil.
+      Where: Design → Screen, Design file. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint H. A project’s editor needs a design file in the recorded mockups.
+- [x] Compare previous and revised mockups and mark changes as seen.
+      Where: Design → Changes. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint H.
+- [x] See mockup components, their visual examples, and the screens that use them.
+      Where: Design → Components. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint H.
+- [x] Filter mockup fields by schema match and see sample values and usage.
+      Where: Design → Data. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint H.
+- [x] Create a repository design file and see its path and last change.
+      Where: Design → Design file. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint H. The button asks the repository agent to create, commit and record the file.
 - [ ] Browse screen flows and inspect frames for different product states.
-      Where: Design → Design file → Screens. When: After the move: the rest of the website, kept by the owner's decision of 2026-12-01.
-- [ ] Browse component variants and compare design values with the website’s palette, type, space, shape, motion, and icons.
-      Where: Design → Design file → Components, Palette. When: After the move: the rest of the website, kept by the owner's decision of 2026-12-01.
-- [ ] Choose a preview and see its state, command, branch, machine, port, or error.
-      Where: Design → Browser. When: After the move: the rest of the website, kept by the owner's decision of 2026-12-01.
-- [ ] Start or stop a product preview.
-      Where: Design → Browser. When: After the move: the rest of the website, kept by the owner's decision of 2026-12-01.
-- [ ] View a running preview in a frame, reload it, or open it in a new tab when available.
-      Where: Design → Browser. When: After the move: the rest of the website, kept by the owner's decision of 2026-12-01.
+      Where: Design → Design file → Screens. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint H. Recorded flows, their states, and their paths appear on the design canvas. The recorded frame contents still need to be displayed there.
+- [x] Browse component variants and compare design values with the website’s palette, type, space, shape, motion, and icons.
+      Where: Design → Design file → Components, Palette. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint H.
+- [x] Choose a preview and see its state, command, branch, machine, port, or error.
+      Where: Design → Browser. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint G.
+- [x] Start or stop a product preview.
+      Where: Design → Browser. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint G.
+- [x] View a running preview in a frame, reload it, or open it in a new tab when available.
+      Where: Design → Browser. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint G.
 - [x] Switch the preview between Phone, Tablet, and Full sizes.
       Where: Design → Browser. When: works in the browser, needs no server.
 - [x] Toggle the element picker.
@@ -442,76 +479,84 @@ Stage 1 holds 9 unticked lines, all left by its designs. Stage 2 holds 115. The 
 
 ## Files
 
-- [ ] Choose a worktree and browse or search its files and folders.
-      Where: Project or repository → Files. When: After the move: the rest of the website.
-- [ ] See changed, unsaved, read-only, and offline states for files.
-      Where: Files. When: After the move: the rest of the website.
-- [ ] Open text or images and see file metadata or the binary-file notice.
-      Where: Files → Open file. When: After the move: the rest of the website.
-- [ ] Edit and save a text file in a writable checkout.
-      Where: Files → Open file. When: After the move: the rest of the website.
-- [ ] Commit a saved changed file with a commit message.
-      Where: Files → Commit. When: After the move: the rest of the website.
+- [x] Choose a worktree and browse or search its files and folders.
+      Where: Project or repository → Files. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint A.
+- [x] See changed, unsaved, read-only, and offline states for files.
+      Where: Files. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint A.
+- [x] Open text or images and see file metadata or the binary-file notice.
+      Where: Files → Open file. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint A.
+- [x] Edit and save a text file in a writable checkout.
+      Where: Files → Open file. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint A.
+- [x] Commit a saved changed file with a commit message.
+      Where: Files → Commit. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint A.
+- [x] Create a file or folder, rename or move it, or delete it in a writable checkout.
+      Where: Files → More. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint A.
+- [x] See both versions when a file save is refused because the file changed after it was opened.
+      Where: Files → Open file. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint A.
 - [x] Wrap long lines or copy a file’s path.
       Where: Files → More. When: works in the browser, needs no server.
 - [x] Go from a changed file to Git.
       Where: Files → Open in Git. When: works in the browser, needs no server.
-- [ ] Request a file download.
-      Where: Files → More → Download. When: After the move: the rest of the website.
+- [x] Request a file download.
+      Where: Files → More → Download. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint A.
+- [x] Set or remove a Personal or Scratch label on a file or folder and see it across the repository’s checkouts.
+      Where: Files → More. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint J. A tracked path shows its Git warning.
+- [x] Browse archived Scratch files by checkout and restore one to its original path.
+      Where: Files → Scratch archive. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint J.
 
 ## Git
 
-- [ ] Choose a checkout and see its branch, machine, owner, and ahead or behind counts.
-      Where: Project or repository → Git. When: After the move: the rest of the website.
+- [x] Choose a checkout and see its branch, machine, owner, and ahead or behind counts.
+      Where: Project or repository → Git. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint A.
 - [ ] See whether a project branch is merged and how the merge was delivered.
-      Where: Git. When: After the move: the rest of the website.
-- [ ] See staged and unstaged changes, file status, and line counts.
-      Where: Git → Changes. When: After the move: the rest of the website.
-- [ ] Read changed lines in unified or split view.
-      Where: Git → Changes, History. When: After the move: the rest of the website.
-- [ ] Stage or unstage one file or all files.
-      Where: Git → Changes. When: After the move: the rest of the website.
-- [ ] Discard one file’s unstaged changes or all unstaged changes.
-      Where: Git → Changes. When: After the move: the rest of the website.
-- [ ] Generate a commit message from staged changes or enter one yourself, then commit.
-      Where: Git → Changes. When: After the move: the rest of the website.
-- [ ] Inspect commit history, authors, refs, changed files, and diffs.
-      Where: Git → History. When: After the move: the rest of the website.
+      Where: Git. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint A. Git shows the merge state, target branch, time, and merge commit. How the merge was delivered still waits for the bot identity work.
+- [x] See staged and unstaged changes, file status, and line counts.
+      Where: Git → Changes. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint A.
+- [x] Read changed lines in unified or split view.
+      Where: Git → Changes, History. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint A.
+- [x] Stage or unstage one file or all files.
+      Where: Git → Changes. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint A.
+- [x] Discard one file’s unstaged changes or all unstaged changes.
+      Where: Git → Changes. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint A.
+- [x] Generate a commit message from staged changes or enter one yourself, then commit.
+      Where: Git → Changes. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprints A and B. Sprint A commits the staged change. Sprint B generates the message.
+- [x] Inspect commit history, authors, refs, changed files, and diffs.
+      Where: Git → History. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint A.
 - [x] Copy a commit hash.
       Where: Git → History. When: works in the browser, needs no server.
-- [ ] Update a worktree from its base branch.
-      Where: Git → Update from base. When: After the move: the rest of the website.
-- [ ] Integrate a team branch into its parent and see any blockers.
-      Where: Git → Integrate. When: After the move: the rest of the website.
-- [ ] See conflicted files and compare your version, the base, their version, and the result.
-      Where: Git → Conflicts. When: After the move: the rest of the website.
-- [ ] Choose a resolution for a conflict, mark a file resolved, then continue or abort the merge.
-      Where: Git → Conflicts. When: After the move: the rest of the website.
-- [ ] Prepare a project merge review with test, review, and change evidence.
-      Where: Git → Review merge. When: After the move: the rest of the website.
+- [x] Update a worktree from its base branch.
+      Where: Git → Update from base. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint A.
+- [x] Integrate a team branch into its parent and see any blockers.
+      Where: Git → Integrate. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint A.
+- [x] See conflicted files and compare your version, the base, their version, and the result.
+      Where: Git → Conflicts. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint A.
+- [x] Choose a resolution for a conflict, mark a file resolved, then continue or abort the merge.
+      Where: Git → Conflicts. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint A.
+- [x] Prepare a project merge review with test, review, and change evidence.
+      Where: Git → Review merge. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint F.
 - [ ] Refresh Git data or fetch, pull, and push a worktree.
       Where: Git. When: old engine only, no place in the rewrite yet.
 
 ## Terminals
 
-- [ ] Open or close a terminal beside the project or repository, or choose a repository or machine elsewhere.
-      Where: Navigation → Terminal, Open a terminal in. When: After the move: the rest of the website. Placed by the order of 2026-12-01.
-- [ ] Create, switch, rename, or close terminal sessions in available worktrees.
-      Where: Terminal → Terminal sessions. When: After the move: the rest of the website. Placed by the order of 2026-12-01.
+- [x] Open or close a terminal beside the project or repository, or choose a repository or machine elsewhere.
+      Where: Navigation → Terminal, Open a terminal in. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint C.
+- [x] Create, switch, rename, or close terminal sessions in available worktrees.
+      Where: Terminal → Terminal sessions. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint C.
 - [ ] See the shell prompt, directory, branch, running command, and output.
-      Where: Terminal. When: After the move: the rest of the website. Placed by the order of 2026-12-01.
-- [ ] Run sample shell, file, Git, harness, and test commands and interrupt a running command.
-      Where: Terminal. When: After the move: the rest of the website. Placed by the order of 2026-12-01.
-- [ ] Use command history, completion, clipboard input, and phone keys.
-      Where: Terminal → Extra keys. When: After the move: the rest of the website. Placed by the order of 2026-12-01.
+      Where: Terminal. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint C. The real shell shows its prompt, commands as entered, and output. The panel labels the starting folder. The branch depends on the shell prompt or a Git command. There is no separate display of the running command.
+- [x] Run sample shell, file, Git, harness, and test commands and interrupt a running command.
+      Where: Terminal. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint C. The panel runs the machine’s real shell. Available commands depend on that machine.
+- [x] Use command history, completion, clipboard input, and phone keys.
+      Where: Terminal → Extra keys. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint C. History and completion come from the machine’s shell.
 - [ ] Open and edit a sample file in the simulated terminal editor.
-      Where: Terminal. When: After the move: the rest of the website. Placed by the order of 2026-12-01.
-- [ ] Paste a command from an agent’s message into the project terminal.
-      Where: Project lead, Agent thread, Terminal. When: After the move: the rest of the website. Placed by the order of 2026-12-01.
-- [ ] Change terminal text size, copy output, or clear scrollback.
-      Where: Terminal. When: After the move: the rest of the website. Placed by the order of 2026-12-01.
-- [ ] Watch a read-only session, take it over, or reconnect a lost session.
-      Where: Terminal. When: After the move: the rest of the website. Placed by the order of 2026-12-01.
+      Where: Terminal. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint C. A real terminal runs the machine’s installed editors. The simulated editor remains in sample mode by the terminal design.
+- [x] Paste a command from an agent’s message into the project terminal.
+      Where: Project lead, Agent thread, Terminal. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint C.
+- [x] Change terminal text size, copy output, or clear scrollback.
+      Where: Terminal. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint C.
+- [x] Watch a read-only session, take it over, or reconnect a lost session.
+      Where: Terminal. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint C. This works for owner-opened shells. Watching and taking over an agent’s own session waits for the agent terminal design.
 
 ## Messages and posts
 
@@ -534,10 +579,10 @@ Stage 1 holds 9 unticked lines, all left by its designs. Stage 2 holds 115. The 
 
 ## The architecture map
 
-- [ ] See the current codebase diagram, build time, and any loading or failure state.
-      Where: Project or repository → Design → Architecture. When: After the move: the rest of the website, kept by the owner's decision of 2026-12-01.
-- [ ] Draw the initial diagram or update the existing one.
-      Where: Design → Architecture. When: After the move: the rest of the website, kept by the owner's decision of 2026-12-01.
+- [x] See the current codebase diagram, build time, and any loading or failure state.
+      Where: Project or repository → Design → Architecture. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint G.
+- [x] Draw the initial diagram or update the existing one.
+      Where: Design → Architecture. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint G.
 - [x] Focus on the diagram and leave focus mode with Escape.
       Where: Design → Architecture. When: works in the browser, needs no server.
 
@@ -551,95 +596,119 @@ Stage 1 holds 9 unticked lines, all left by its designs. Stage 2 holds 115. The 
 - [x] Change theme, match the operating system theme, or change density and see the preview.
       Where: Settings → Appearance. When: works in the browser, needs no server.
 - [ ] Set the default workspace folder, permissions, and message visibility for new agents and teams.
-      Where: Settings → Defaults. When: The default levels of a new lead and of a worker are real since 2026-12-01 (commit 690f8925, item s1-perm-W3). Left by the stage 1 designs on 2026-12-01: the default workspace folder, which each machine keeps in the Go rewrite, and message visibility, which waits with need-to-know visibility under Project Settings. No part after the move holds them yet.
-- [ ] Set the default policy for removing agent credits from merges.
-      Where: Settings → Defaults. When: After the move: the rest of the website, kept by the owner's decision of 2026-12-01.
+      Where: Settings → Defaults. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint I. The permission defaults and new-team message visibility take effect. Settings saves the default workspace folder. Repository setup still needs to use it.
+- [x] Set the default policy for removing agent credits from merges.
+      Where: Settings → Defaults. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint B.
 - [ ] Configure the web page, listening port, and connection check-in interval.
       Where: Settings → Remote access. When: Later, by the owner's decision of 2026-12-01.
-- [ ] Set a public address behind a secure proxy or see port-forwarding instructions.
-      Where: Settings → Remote access. When: After the move: the rest of the website, kept by the owner's decision of 2026-12-01.
-- [ ] Set the project terminal preference for the service.
-      Where: Settings → Remote access. When: After the move: the rest of the website. Placed by the order of 2026-12-01.
-- [ ] Enable stall detection and set when assigned work, workers, or leads count as stalled.
-      Where: Settings → Stall watch. When: After the move: the rest of the website, kept by the owner's decision of 2026-12-01.
-- [ ] Set automatic nudges and the number of stalls before replacing a worker.
-      Where: Settings → Stall watch. When: After the move: the rest of the website, kept by the owner's decision of 2026-12-01.
-- [ ] Set capacity wait and retry limits, crash retries, and idle-team shutdown.
-      Where: Settings → Stall watch. When: After the move: the rest of the website, kept by the owner's decision of 2026-12-01.
+- [x] Set a public address behind a secure proxy or see port-forwarding instructions.
+      Where: Settings → Remote access. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint B.
+- [x] Set the project terminal preference for the service.
+      Where: Settings → Remote access. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint C.
+- [x] Enable stall detection and set when assigned work, workers, or leads count as stalled.
+      Where: Settings → Stall watch. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint D.
+- [x] Set automatic nudges and the number of stalls before replacing a worker.
+      Where: Settings → Stall watch. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint D.
+- [x] Set capacity wait and retry limits, crash retries, and idle-team shutdown.
+      Where: Settings → Stall watch. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint D. The wait and retries apply after a usage limit.
 - [x] Set whether standing permission rules can answer future approvals.
       Where: Settings → Stall watch. When: After the move: permissions, kept by the owner's decision of 2026-12-01. Real since 2026-12-02 (commits 8e9755e5, 4b1b4bd3 and 4363cc16), proven by the paired checks of item s1-perm-X1.
 - [ ] Choose the workflow override folder and see repository override precedence.
-      Where: Settings → Workflow. When: After the move: the rest of the website, kept by the owner's decision of 2026-12-01.
-- [ ] Set default test-first work, agent review, and review rounds.
-      Where: Settings → Workflow. When: After the move: the rest of the website, kept by the owner's decision of 2026-12-01.
+      Where: Settings → Workflow. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint D. Settings shows the override order and checks for new versions. The folder is configured when the server starts. The website has no folder picker.
+- [x] Check the workflow overrides again and see whether their versions changed.
+      Where: Settings → Workflow. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint D.
+- [x] Set default test-first work, agent review, and review rounds.
+      Where: Settings → Workflow. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint D.
 - [x] Connect or remove GitHub accounts and see their access and repositories.
       Where: Settings → Connections, Add a repository. When: After the move: repositories in full. Real since 2026-12-02 (item s1-repo-W3).
 - [ ] Choose whose identity appears on pushes and pull requests, with a project override.
-      Where: Settings → Connections, Project Settings → General. When: After the move: the rest of the website, kept by the owner's decision of 2026-12-01.
+      Where: Settings → Connections, Project Settings → General. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint B. The service preference and the project override are saved. Applying the chosen identity to pushes and pull requests waits for the bot identity work.
 - [ ] Choose the model for Git messages and see examples and title constraints.
-      Where: Settings → Git messages. When: After the move: the rest of the website, kept by the owner's decision of 2026-12-01.
-- [ ] See service version, status, data folder, number of machines, and licence.
-      Where: Settings → About. When: After the move: the rest of the website, kept by the owner's decision of 2026-12-01.
-- [ ] Check for an update or request a service restart.
-      Where: Settings → About. When: After the move: the rest of the website, kept by the owner's decision of 2026-12-01.
-- [ ] Rename a project or change its goal.
-      Where: Project Settings → General → Project. When: After the move: the rest of the website, kept by the owner's decision of 2026-12-01.
+      Where: Settings → Git messages. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint B. The model and effort are saved, and the title limit is shown. The page still needs message examples.
+- [x] See service version, status, data folder, number of machines, and licence.
+      Where: Settings → About. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint B.
+- [x] Check for an update or request a service restart.
+      Where: Settings → About. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint B.
+- [x] Rename a project or change its goal.
+      Where: Project Settings → General → Project. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint B.
 - [ ] See the project branch and folder, then choose its merge target or machine for new runs.
-      Where: Project Settings → General → Code. When: After the move: repositories in full. The branch, the worktree, the machine and the merge target are shown, and the merge target is changed, since 2026-12-01 (commit 690f8925, item s1-repo-W1). Left by the design of part 5 for the owner's yes (its addition 6): choosing a project's machine for new runs.
+      Where: Project Settings → General → Code. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint I. The branch, worktree, machine, and merge target are shown. The merge target can be changed. Sprint I saves the machine for new agents. Agent starts still use their existing placement rules.
 - [ ] Set the lead’s subscription, model, and effort.
-      Where: Project Settings → Agents. When: After the move: conversation extras.
-- [ ] Change or approve the proposed harness, model, and effort for each kind of work.
-      Where: Project Settings → Agents → Models. When: After the move: guardrail files and harness settings, kept by the owner's decision of 2026-12-01.
+      Where: Project Settings → Agents. When: Stage 2, part 8, [Extras of a conversation](specs/2026-12-02-conversation-extras-design.md). Project Settings sets the lead’s model and effort. The composer changes the lead’s sign-in. Project Settings still needs that picker.
+- [x] Change or approve the proposed harness, model, and effort for each kind of work.
+      Where: Project Settings → Agents → Models. When: Stage 2, part 10, [Guardrail files and harness settings](specs/2026-12-02-guardrail-files-design.md), sprint B.
+- [x] Edit guardrails, harness documents, and skills at the global, repository, or project level and see the settings supplied by LGTM Studio.
+      Where: Settings, Repository settings, Project Settings → Agent files. When: Stage 2, part 10, [Guardrail files and harness settings](specs/2026-12-02-guardrail-files-design.md), sprint A.
+- [x] Edit a role’s instructions and set or remove the secrets used by tool servers.
+      Where: Settings → Agent files. When: Stage 2, part 10, [Guardrail files and harness settings](specs/2026-12-02-guardrail-files-design.md), sprint A.
+- [x] Compare two revisions of an agent files level and restore a revision.
+      Where: Agent files → History. When: Stage 2, part 10, [Guardrail files and harness settings](specs/2026-12-02-guardrail-files-design.md), sprint A.
+- [x] Read the repository’s instruction file and its changes, then approve or reject the revision.
+      Where: Agent files, Needs attention, Open requests (the bell). When: Stage 2, part 10, [Guardrail files and harness settings](specs/2026-12-02-guardrail-files-design.md), sprint A.
+- [x] See what an agent received when it started and which settings have changed since then.
+      Where: Agent thread → Setup. When: Stage 2, part 10, [Guardrail files and harness settings](specs/2026-12-02-guardrail-files-design.md), sprint A.
+- [x] Ask to restart the agents whose setup has changed when they are next idle.
+      Where: Agent files → Restart changed agents. When: Stage 2, part 10, [Guardrail files and harness settings](specs/2026-12-02-guardrail-files-design.md), sprint A.
+- [x] Add or remove folders that the project’s agents can read.
+      Where: Project Settings. When: Stage 2, part 12, [Isolation of agents](specs/2026-12-02-isolation-of-agents-design.md).
 - [x] Set the project’s agent permission mode.
       Where: Project Settings → Agents → Permissions. When: After the move: permissions. Since sprint 10, the level of a new lead is chosen in New project, a line of its own. Real since 2026-12-02 (commits 8e9755e5, 4b1b4bd3 and 4363cc16), proven by the paired checks of item s1-perm-X1.
-- [ ] Set when the lead may plan or start work, and see or withdraw an existing grant.
-      Where: Project Settings → Agents → Permissions. When: Left by the design of part 3 on 2026-12-01: in the build loop, the owner's agreement of the end result gates the planning. A separate grant would belong to permissions if the owner wants it, and part 2 did not add one.
+- [x] Set when the lead may plan or start work, and see or withdraw an existing grant.
+      Where: Project Settings → Agents → Permissions. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint I. Planning and starting work have separate grant settings.
 - [x] Delete a team after its agents stop and its tasks move away.
       Where: Project Settings → Agents → Teams. When: After the move: teams, tasks and the build loop, real since 2026-12-02 (commit 690f8925). On a server, the button is on the team's own page under Team.
-- [ ] Set team-specific need-to-know message visibility.
-      Where: Project Settings → Agents → Teams. When: Left by the design of part 3 on 2026-12-01: every agent of a team reads its team's channel, and no agent reads another team's channel. A finer rule waits for the owner.
-- [ ] Archive a project or restore it to the active list.
-      Where: Project Settings → General → Archive and delete, All projects. When: After the move: the rest of the website, kept by the owner's decision of 2026-12-01.
-- [ ] Delete an archived project and its associated work from the visible lists.
-      Where: Project Settings → General → Archive and delete. When: After the move: the rest of the website, kept by the owner's decision of 2026-12-01.
-- [ ] Configure project tests and the commands used for a check and a full run.
-      Where: Project Settings → Workflow → Tests. When: After the move: the rest of the website, kept by the owner's decision of 2026-12-01.
-- [ ] Configure project agent review and its round and point limits.
-      Where: Project Settings → Workflow → Review. When: After the move: the rest of the website, kept by the owner's decision of 2026-12-01.
-- [ ] Set whether eligible fix sprints merge automatically and whether merges remove agent credits.
-      Where: Project Settings → Workflow → Merging. When: After the move: the rest of the website, kept by the owner's decision of 2026-12-01.
-- [ ] See configured previews and open one in Browser.
-      Where: Project Settings → Previews. When: After the move: the rest of the website, kept by the owner's decision of 2026-12-01.
-- [ ] Add or edit a preview’s name, command, port, and machine.
-      Where: Project Settings → Previews. When: After the move: the rest of the website, kept by the owner's decision of 2026-12-01.
-- [ ] Remove a preview definition.
-      Where: Project Settings → Previews. When: After the move: the rest of the website, kept by the owner's decision of 2026-12-01.
+- [x] Set team-specific need-to-know message visibility.
+      Where: Project Settings → Agents → Teams. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint I.
+- [x] Archive a project or restore it to the active list.
+      Where: Project Settings → General → Archive and delete, All projects. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint B. Stage 1 could archive a finished project. Sprint B adds restore.
+- [x] Delete an archived project and its associated work from the visible lists.
+      Where: Project Settings → General → Archive and delete. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint B.
+- [x] Configure project tests and the commands used for a check and a full run.
+      Where: Project Settings → Workflow → Tests. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint F. The check and full run are selected from the repository’s GitHub Actions files. Those files define their commands.
+- [x] Schedule the full run at night when the project branch has changed.
+      Where: Project Settings → Workflow → Tests. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint F.
+- [x] See the approved test definition or the premade settings in use and approve or reject a proposed test definition.
+      Where: Repository → Tests. When: Stage 2, part 11, [The testing client](specs/2026-12-02-testing-client-design.md).
+- [x] Set a suite or test budget, add exceptions for named tests, or accept a budget proposed after a full run.
+      Where: Repository → Tests. When: Stage 2, part 11, [The testing client](specs/2026-12-02-testing-client-design.md).
+- [x] Run all tests on the base branch and see the trend of recent full runs by suite.
+      Where: Repository → Tests. When: Stage 2, part 11, [The testing client](specs/2026-12-02-testing-client-design.md).
+- [x] Configure project agent review and its round and point limits.
+      Where: Project Settings → Workflow → Review. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint B.
+- [x] Set whether eligible fix sprints merge automatically and whether merges remove agent credits.
+      Where: Project Settings → Workflow → Merging. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint B.
+- [x] See configured previews and open one in Browser.
+      Where: Project Settings → Previews. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint G.
+- [x] Add or edit a preview’s name, command, port, and machine.
+      Where: Project Settings → Previews. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint G.
+- [x] Remove a preview definition.
+      Where: Project Settings → Previews. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint G.
 
 ## Notifications
 
-- [ ] Set up or enable phone notifications through ntfy, manage its token, and send a test.
-      Where: Settings → Notifications → ntfy. When: After the move: the rest of the website, kept by the owner's decision of 2026-12-01.
+- [x] Set up or enable phone notifications through ntfy, manage its token, and send a test.
+      Where: Settings → Notifications → ntfy. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint E.
 - [ ] Set up or enable email notifications, manage mail credentials, and send a test.
-      Where: Settings → Notifications → Email. When: After the move: the rest of the website, kept by the owner's decision of 2026-12-01.
-- [ ] Choose the events that trigger notifications.
-      Where: Settings → Notifications → Events. When: After the move: the rest of the website, kept by the owner's decision of 2026-12-01.
-- [ ] Set quiet hours and choose whether urgent alerts bypass them.
-      Where: Settings → Notifications → Quiet hours. When: After the move: the rest of the website, kept by the owner's decision of 2026-12-01.
-- [ ] Retry delivery of a failed notification.
-      Where: Settings → Notifications → Recent notifications. When: After the move: the rest of the website, kept by the owner's decision of 2026-12-01.
-- [ ] See notification delivery history and open related work or mark notifications read.
-      Where: Settings → Notifications → Recent notifications. When: After the move: the rest of the website, kept by the owner's decision of 2026-12-01.
-- [ ] Accept the invitation to set up phone alerts or dismiss it.
-      Where: Home, Settings → Notifications. When: After the move: the rest of the website, kept by the owner's decision of 2026-12-01.
+      Where: Settings → Notifications → Email. When: Later, by the owner’s decision of 2026-12-02. Sprint E of part 9 delivers notifications through ntfy.
+- [x] Choose the events that trigger notifications.
+      Where: Settings → Notifications → Events. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint E.
+- [x] Set quiet hours and choose whether urgent alerts bypass them.
+      Where: Settings → Notifications → Quiet hours. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint E.
+- [x] Retry delivery of a failed notification.
+      Where: Settings → Notifications → Recent notifications. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint E.
+- [x] See notification delivery history and open related work or mark notifications read.
+      Where: Settings → Notifications → Recent notifications. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint E.
+- [x] Accept the invitation to set up phone alerts or dismiss it.
+      Where: Home, Settings → Notifications. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint E.
 
 ## First-run setup and sample controls
 
-- [ ] See detected harnesses and sign in to an account or skip this setup step.
-      Where: First run → Harnesses. When: After the move: the sign-in that the server holds.
-- [ ] Choose or enter the first repository folder and see its branch and remote.
-      Where: First run → Repository. When: After the move: the rest of the website, kept by the owner's decision of 2026-12-01.
-- [ ] Enter the first project goal and choose a model for Git messages.
-      Where: First run → First project. When: After the move: the rest of the website, kept by the owner's decision of 2026-12-01.
+- [x] See detected harnesses and sign in to an account or skip this setup step.
+      Where: First run → Harnesses. When: Stage 2, part 6, [The server holds every sign-in of a harness](specs/2026-12-02-server-holds-every-sign-in-design.md).
+- [x] Choose or enter the first repository folder and see its branch and remote.
+      Where: First run → Repository. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint E.
+- [x] Enter the first project goal and choose a model for Git messages.
+      Where: First run → First project. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint E.
 - [x] Skip setup and continue to Home.
       Where: First run → Skip setup. When: works in the browser, needs no server.
 - [x] Switch between sample connection and login states and open the first-run wizard.
