@@ -30,6 +30,11 @@ const (
 	CommandMergeBranch CommandKind = "merge_branch"
 	// CommandReadBranchLog reads the latest commits of a branch. Stage 1, part 5.
 	CommandReadBranchLog CommandKind = "read_branch_log"
+	// CommandSetChoices changes the model and effort of a living session. Stage 2, part 8.
+	CommandSetChoices CommandKind = "set_choices"
+	// CommandCompact asks the harness to compact an idle agent's conversation as a turn. Stage 2,
+	// part 8.
+	CommandCompact CommandKind = "compact"
 )
 
 type ReportKind string
@@ -57,6 +62,8 @@ const (
 	ReportBranchMerged ReportKind = "branch_merged"
 	// ReportBranchLogSeen is the result of a branch log. Stage 1, part 5.
 	ReportBranchLogSeen ReportKind = "branch_log_seen"
+	// ReportContextObserved is a reading of an agent's context window. Stage 2, part 8.
+	ReportContextObserved ReportKind = "context_observed"
 )
 
 type SettlementOutcome string
@@ -107,6 +114,12 @@ type RunChange struct {
 type StartInstructionsHandler func(context.Context, *store.Tx, string, *linkv1.GetStartInstructionsRequest) (*linkv1.GetStartInstructionsResponse, error)
 type CallToolHandler func(context.Context, *store.Tx, string, *linkv1.CallToolRequest) (*linkv1.CallToolResponse, error)
 
+// GetSignInHandler hands the secret of a sign-in to an authenticated machine. Stage 2, part 6.
+type GetSignInHandler func(context.Context, *store.Tx, string, *linkv1.GetSignInRequest) (*linkv1.GetSignInResponse, error)
+
+// PutSignInHandler stores a sign-in that an authenticated machine read or renewed. Stage 2, part 6.
+type PutSignInHandler func(context.Context, *store.Tx, string, *linkv1.PutSignInRequest) (*linkv1.PutSignInResponse, error)
+
 // PartHooks run inside the Link write with its context and transaction.
 // An error aborts the write, and a later attempt may call the hook again.
 // Hooks may write part records, record feed changes, and enqueue for the locked machine.
@@ -133,6 +146,10 @@ type PartHooks struct {
 	// AgentStartEnqueued records it with the command's identifier. One part provides both.
 	PrepareAgentStart  func(context.Context, *store.Tx, string, *linkv1.StartAgent) error
 	AgentStartEnqueued func(context.Context, *store.Tx, string, string, *linkv1.StartAgent) error
+	// GetSignIn and PutSignIn answer the two calls of sign-ins beside the stream. One part provides
+	// both. Neither call's body is stored or logged. Stage 2, part 6.
+	GetSignIn GetSignInHandler
+	PutSignIn PutSignInHandler
 }
 
 // InventoryRole names the part that owns an inventory callback.
@@ -176,12 +193,13 @@ var (
 
 // requiredSettlement names the new settlements whose absent owner fails the write even before the seal.
 // The two commands of requests and levels need an owner, because only an owner enqueues them, and
-// so do the three repository commands.
+// so do the three repository commands and the two commands of a conversation's extras.
 func requiredSettlement(kind CommandKind) bool {
 	switch kind {
 	case CommandStartAgent, CommandPrompt, CommandSteer, CommandCancelTurn, CommandStopAgent, CommandDescribeHarness,
 		CommandMakeRepository, CommandAnswerRequest, CommandSetLevel,
-		CommandCloneRepository, CommandMergeBranch, CommandReadBranchLog:
+		CommandCloneRepository, CommandMergeBranch, CommandReadBranchLog,
+		CommandSetChoices, CommandCompact:
 		return true
 	default:
 		return false
@@ -239,6 +257,14 @@ func (s *State) RegisterPart(hooks PartHooks) error {
 			}
 		}
 	}
+	if (hooks.GetSignIn == nil) != (hooks.PutSignIn == nil) {
+		return errPartOwnerSet
+	}
+	if hooks.GetSignIn != nil {
+		if get, _ := s.signInHandlers(); get != nil {
+			return errDuplicatePartRoute
+		}
+	}
 	maps.Copy(s.commandSettled, hooks.CommandSettled)
 	maps.Copy(s.reportApplied, hooks.ReportApplied)
 	if hooks.GetStartInstructions != nil {
@@ -260,6 +286,8 @@ func (s *State) RegisterPart(hooks PartHooks) error {
 		ReportObserved:     maps.Clone(hooks.ReportObserved),
 		PrepareAgentStart:  hooks.PrepareAgentStart,
 		AgentStartEnqueued: hooks.AgentStartEnqueued,
+		GetSignIn:          hooks.GetSignIn,
+		PutSignIn:          hooks.PutSignIn,
 	})
 	return nil
 }
@@ -406,6 +434,16 @@ func (s *State) PrepareAgentStart(ctx context.Context, tx *store.Tx, machineID s
 		}
 	}
 	return nil
+}
+
+// signInHandlers returns the registered handlers of GetSignIn and PutSignIn, or nil for both.
+func (s *State) signInHandlers() (GetSignInHandler, PutSignInHandler) {
+	for _, hooks := range s.lifecycleHooks {
+		if hooks.GetSignIn != nil {
+			return hooks.GetSignIn, hooks.PutSignIn
+		}
+	}
+	return nil, nil
 }
 
 // AgentStartEnqueued tells the registered part the identifier of a stored agent start.

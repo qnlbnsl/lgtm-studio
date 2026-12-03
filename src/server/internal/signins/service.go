@@ -1,0 +1,738 @@
+package signins
+
+import (
+	"context"
+	"encoding/binary"
+	"errors"
+	"net/http"
+	"strconv"
+	"time"
+
+	"connectrpc.com/connect"
+	"google.golang.org/protobuf/proto"
+
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	lgtmv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/auth"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+)
+
+// Commands is the part of the link that the service uses: the presence of machines and the queue
+// of their commands. The caller of EnqueueCommand holds the machine's lock.
+type Commands interface {
+	Presence(ctx context.Context, q machines.Querier, ids []string) (map[string]machines.Presence, error)
+	EnqueueCommand(ctx context.Context, tx *store.Tx, machineID string, action *linkv1.Command, ttl time.Duration) (string, error)
+}
+
+// StopAgentsFunc stops every living agent whose start used the sign-in, as the owner's Stop does,
+// and records in each agent's thread that its sign-in was removed. It runs in the removal's write.
+type StopAgentsFunc func(ctx context.Context, tx *store.Tx, signInID string) error
+
+// SecretChangedFunc hears, in the write of the change, that the secret of a sign-in changed, so
+// that its living agents take the new secret after their current turn (rule 21).
+type SecretChangedFunc func(ctx context.Context, tx *store.Tx, signInID string) error
+
+// CurrentStartFunc reports, in the link's write, whether the current start of a living agent of the
+// machine received the sign-in. The Agents part records the sign-in of each start.
+type CurrentStartFunc func(ctx context.Context, tx *store.Tx, machineID, signInID string) (bool, error)
+
+// Service implements the generated SignInService and answers the two link calls of sign-ins.
+type Service struct {
+	// StartMachineSignIn, CancelMachineSignIn, FollowSignInOutput, SendSignInInput and
+	// WatchSignInMethods belong to the attempts of sprint B and the methods of sprint C, and answer
+	// `unimplemented` until those items land.
+	lgtmv1connect.UnimplementedSignInServiceHandler
+
+	store         *store.Store
+	sessions      *auth.Sessions
+	secrets       Secrets
+	registry      *machines.Registry
+	commands      Commands
+	follower      *store.Follower
+	watchShutdown context.Context
+
+	stopAgents    StopAgentsFunc
+	secretChanged SecretChangedFunc
+	currentStart  CurrentStartFunc
+}
+
+var _ lgtmv1connect.SignInServiceHandler = (*Service)(nil)
+
+// Options holds the collaborators of the service.
+type Options struct {
+	Store    *store.Store
+	Sessions *auth.Sessions
+	Secrets  Secrets
+	Registry *machines.Registry
+	Commands Commands
+	Follower *store.Follower
+	// Shutdown ends every watch with `unavailable` when it ends. Nil never ends.
+	Shutdown context.Context
+}
+
+// NewService returns the Sign-ins service.
+func NewService(options Options) *Service {
+	return &Service{
+		store: options.Store, sessions: options.Sessions, secrets: options.Secrets, registry: options.Registry,
+		commands: options.Commands, follower: options.Follower, watchShutdown: options.Shutdown,
+	}
+}
+
+// SetStopAgents installs the Agents part's stop of the agents of a removed sign-in. Without it, a
+// removal stops no agent. It is set before the server serves.
+func (s *Service) SetStopAgents(stop StopAgentsFunc) { s.stopAgents = stop }
+
+// SetCurrentStart installs the Agents part's answer to whether a current start of a machine
+// received a sign-in, so that GetSignIn also serves a start whose command has settled. Without it,
+// only an unsettled command names a sign-in. It is set before the server serves.
+func (s *Service) SetCurrentStart(current CurrentStartFunc) { s.currentStart = current }
+
+// SetSecretChanged installs the Agents part's hand-over of a changed secret to living agents. It
+// is set before the server serves.
+func (s *Service) SetSecretChanged(changed SecretChangedFunc) { s.secretChanged = changed }
+
+// AddSignIn adds a sign-in, last in the order of its harness. A Claude Code sign-in may come with
+// its token, or wait for a sign-in on a machine. A Codex sign-in refuses every secret.
+func (s *Service) AddSignIn(ctx context.Context, req *connect.Request[lgtmv1.AddSignInRequest]) (*connect.Response[lgtmv1.AddSignInResponse], error) {
+	key, err := requestKey(req.Header())
+	if err != nil {
+		return nil, err
+	}
+	msg := req.Msg
+	if !validHarness(msg.GetHarness()) {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errInvalidHarness)
+	}
+	if !validName(msg.GetName()) {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errInvalidName)
+	}
+	token := ""
+	switch secret := msg.GetSecret().(type) {
+	case nil:
+	case *lgtmv1.AddSignInRequest_ClaudeToken:
+		if msg.GetHarness() != HarnessClaude {
+			return nil, connect.NewError(connect.CodeInvalidArgument, errInvalidSecret)
+		}
+		if !validToken(secret.ClaudeToken) {
+			return nil, connect.NewError(connect.CodeInvalidArgument, errInvalidToken)
+		}
+		token = secret.ClaudeToken
+	default:
+		// Keys and cloud platforms arrive with sprint C, and the Gemini document with part 7.
+		return nil, connect.NewError(connect.CodeInvalidArgument, errInvalidSecret)
+	}
+	id, err := store.NewID()
+	if err != nil {
+		return nil, publicError(err)
+	}
+	write := receipt(key, lgtmv1connect.SignInServiceAddSignInProcedure, msg.GetHarness(), msg.GetName(),
+		strconv.FormatBool(token != ""))
+	wroteToken := false
+	reply, err := s.store.WriteOnce(ctx, write, func(ctx context.Context, tx *store.Tx) ([]byte, error) {
+		if err := lockHarness(ctx, tx, msg.GetHarness()); err != nil {
+			return nil, err
+		}
+		var taken bool
+		var count int32
+		err := tx.QueryRow(ctx, `
+SELECT EXISTS (SELECT FROM sign_ins WHERE harness = $1 AND name = $2),
+       (SELECT count(*) FROM sign_ins WHERE harness = $1)::integer`, msg.GetHarness(), msg.GetName()).Scan(&taken, &count)
+		if err != nil {
+			return nil, err
+		}
+		if taken {
+			return nil, errNameTaken
+		}
+		revision := 0
+		if token != "" {
+			revision = 1
+		}
+		_, err = tx.Exec(ctx, `
+INSERT INTO sign_ins (id, harness, name, position, enabled, has_token, revision, added_at, secret_changed_at)
+VALUES ($1, $2, $3, $4, true, $5, $6, clock_timestamp(), clock_timestamp())`,
+			id, msg.GetHarness(), msg.GetName(), count, token != "", revision)
+		if err != nil {
+			return nil, err
+		}
+		if token != "" {
+			if err := s.secrets.WriteSecret(ctx, tokenName(id), []byte(token)); err != nil {
+				return nil, errVault
+			}
+			wroteToken = true
+		}
+		if err := recordChange(tx, id, store.Saved); err != nil {
+			return nil, err
+		}
+		signIn, err := projectOne(ctx, tx, id)
+		if err != nil {
+			return nil, err
+		}
+		return proto.Marshal(&lgtmv1.AddSignInResponse{SignIn: signIn})
+	})
+	if err != nil {
+		if wroteToken {
+			s.forgetUnstoredToken(ctx, id, err)
+		}
+		return nil, publicError(err)
+	}
+	response := &lgtmv1.AddSignInResponse{}
+	if err := proto.Unmarshal(reply, response); err != nil {
+		return nil, publicError(err)
+	}
+	return connect.NewResponse(response), nil
+}
+
+// forgetUnstoredToken deletes the token of a new sign-in whose row did not commit, so that no token
+// stays in OpenBao without a sign-in. When the database could not say whether the write committed,
+// the token stays.
+func (s *Service) forgetUnstoredToken(ctx context.Context, id string, cause error) {
+	var failed *store.Error
+	if errors.As(cause, &failed) && failed.Outcome() == store.OutcomeUnknown {
+		return
+	}
+	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), forgetTimeout)
+	defer cancel()
+	_ = s.store.Write(cleanup, func(ctx context.Context, tx *store.Tx) error {
+		var stored bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT FROM sign_ins WHERE id = $1)`, id).Scan(&stored); err != nil || stored {
+			return err
+		}
+		return s.secrets.DeleteSecret(ctx, tokenName(id))
+	})
+}
+
+// ReplaceSignInSecret replaces the token of a Claude Code sign-in. Every machine's state of the
+// sign-in goes back to not checked, and the living agents of the sign-in take the new token after
+// their current turn.
+func (s *Service) ReplaceSignInSecret(ctx context.Context, req *connect.Request[lgtmv1.ReplaceSignInSecretRequest]) (*connect.Response[lgtmv1.ReplaceSignInSecretResponse], error) {
+	key, err := requestKey(req.Header())
+	if err != nil {
+		return nil, err
+	}
+	msg := req.Msg
+	if !lowerUUID.MatchString(msg.GetSignInId()) {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errInvalidID)
+	}
+	secret, ok := msg.GetSecret().(*lgtmv1.ReplaceSignInSecretRequest_ClaudeToken)
+	if !ok {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errInvalidSecret)
+	}
+	if !validToken(secret.ClaudeToken) {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errInvalidToken)
+	}
+	id := msg.GetSignInId()
+	write := receipt(key, lgtmv1connect.SignInServiceReplaceSignInSecretProcedure, id)
+	reply, err := s.store.WriteOnce(ctx, write, func(ctx context.Context, tx *store.Tx) ([]byte, error) {
+		r, err := lockRecord(ctx, tx, id)
+		if err != nil {
+			return nil, err
+		}
+		if r.harness != HarnessClaude {
+			return nil, errSecretKind
+		}
+		if err := s.secrets.WriteSecret(ctx, tokenName(id), []byte(secret.ClaudeToken)); err != nil {
+			return nil, errVault
+		}
+		if _, err := tx.Exec(ctx, `
+UPDATE sign_ins SET has_token = true, revision = revision + 1, secret_changed_at = clock_timestamp()
+WHERE id = $1`, id); err != nil {
+			return nil, err
+		}
+		if _, err := tx.Exec(ctx, `
+UPDATE sign_in_machines SET state = 'not_checked', checked_at = NULL WHERE sign_in_id = $1`, id); err != nil {
+			return nil, err
+		}
+		if s.secretChanged != nil {
+			if err := s.secretChanged(ctx, tx, id); err != nil {
+				return nil, err
+			}
+		}
+		if err := recordChange(tx, id, store.Saved); err != nil {
+			return nil, err
+		}
+		signIn, err := projectOne(ctx, tx, id)
+		if err != nil {
+			return nil, err
+		}
+		return proto.Marshal(&lgtmv1.ReplaceSignInSecretResponse{SignIn: signIn})
+	})
+	if err != nil {
+		return nil, publicError(err)
+	}
+	response := &lgtmv1.ReplaceSignInSecretResponse{}
+	if err := proto.Unmarshal(reply, response); err != nil {
+		return nil, publicError(err)
+	}
+	return connect.NewResponse(response), nil
+}
+
+// UpdateSignIn renames a sign-in, turns it on or off, moves it in the order of its harness, or sets
+// its model for new agents. A sign-in that is turned off loses its marks for new agents.
+func (s *Service) UpdateSignIn(ctx context.Context, req *connect.Request[lgtmv1.UpdateSignInRequest]) (*connect.Response[lgtmv1.UpdateSignInResponse], error) {
+	key, err := requestKey(req.Header())
+	if err != nil {
+		return nil, err
+	}
+	msg := req.Msg
+	if !lowerUUID.MatchString(msg.GetSignInId()) {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errInvalidID)
+	}
+	if msg.Name != nil && !validName(msg.GetName()) {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errInvalidName)
+	}
+	if msg.DefaultModelId != nil && msg.GetDefaultModelId() != "" && !validModel(msg.GetDefaultModelId()) {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errInvalidModel)
+	}
+	id := msg.GetSignInId()
+	write := receipt(key, lgtmv1connect.SignInServiceUpdateSignInProcedure, id,
+		optionalText(msg.Name), optionalText(boolText(msg.Enabled)), optionalText(uintText(msg.Position)),
+		optionalText(msg.DefaultModelId))
+	reply, err := s.store.WriteOnce(ctx, write, func(ctx context.Context, tx *store.Tx) ([]byte, error) {
+		current, err := readRecord(ctx, tx, id)
+		if err != nil {
+			return nil, err
+		}
+		if err := lockHarness(ctx, tx, current.harness); err != nil {
+			return nil, err
+		}
+		r, err := lockRecord(ctx, tx, id)
+		if err != nil {
+			return nil, err
+		}
+		if msg.Name != nil && msg.GetName() != r.name {
+			var taken bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT FROM sign_ins WHERE harness = $1 AND name = $2)`,
+				r.harness, msg.GetName()).Scan(&taken); err != nil {
+				return nil, err
+			}
+			if taken {
+				return nil, errNameTaken
+			}
+			if _, err := tx.Exec(ctx, `UPDATE sign_ins SET name = $2 WHERE id = $1`, id, msg.GetName()); err != nil {
+				return nil, err
+			}
+		}
+		if msg.Enabled != nil {
+			if _, err := tx.Exec(ctx, `UPDATE sign_ins SET enabled = $2 WHERE id = $1`, id, msg.GetEnabled()); err != nil {
+				return nil, err
+			}
+			if !msg.GetEnabled() {
+				if _, err := tx.Exec(ctx, `UPDATE sign_in_machines SET preferred = false WHERE sign_in_id = $1`, id); err != nil {
+					return nil, err
+				}
+			}
+		}
+		if msg.DefaultModelId != nil {
+			var model *string
+			if msg.GetDefaultModelId() != "" {
+				value := msg.GetDefaultModelId()
+				model = &value
+			}
+			if _, err := tx.Exec(ctx, `UPDATE sign_ins SET default_model_id = $2 WHERE id = $1`, id, model); err != nil {
+				return nil, err
+			}
+		}
+		if msg.Position != nil {
+			moved, err := move(ctx, tx, r, msg.GetPosition())
+			if err != nil {
+				return nil, err
+			}
+			if err := recordChanges(tx, moved); err != nil {
+				return nil, err
+			}
+		}
+		if err := recordChange(tx, id, store.Saved); err != nil {
+			return nil, err
+		}
+		signIn, err := projectOne(ctx, tx, id)
+		if err != nil {
+			return nil, err
+		}
+		return proto.Marshal(&lgtmv1.UpdateSignInResponse{SignIn: signIn})
+	})
+	if err != nil {
+		return nil, publicError(err)
+	}
+	response := &lgtmv1.UpdateSignInResponse{}
+	if err := proto.Unmarshal(reply, response); err != nil {
+		return nil, publicError(err)
+	}
+	return connect.NewResponse(response), nil
+}
+
+// move places a sign-in at a new position of its harness's order and shifts the sign-ins between.
+// A position past the end moves it last. It returns the other sign-ins whose position changed.
+func move(ctx context.Context, tx *store.Tx, r record, position uint32) ([]string, error) {
+	var count int64
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM sign_ins WHERE harness = $1`, r.harness).Scan(&count); err != nil {
+		return nil, err
+	}
+	target := int64(position)
+	if target > count-1 {
+		target = count - 1
+	}
+	from := int64(r.position)
+	if target == from {
+		return nil, nil
+	}
+	var moved []string
+	var err error
+	if target < from {
+		moved, err = collectIDs(ctx, tx, `
+UPDATE sign_ins SET position = position + 1
+WHERE harness = $1 AND position >= $2 AND position < $3 AND id <> $4 RETURNING id`, r.harness, target, from, r.id)
+	} else {
+		moved, err = collectIDs(ctx, tx, `
+UPDATE sign_ins SET position = position - 1
+WHERE harness = $1 AND position > $2 AND position <= $3 AND id <> $4 RETURNING id`, r.harness, from, target, r.id)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE sign_ins SET position = $2 WHERE id = $1`, r.id, target); err != nil {
+		return nil, err
+	}
+	return moved, nil
+}
+
+// RemoveSignIn stops the agents that run with a sign-in, deletes its secrets from OpenBao, and
+// removes its records. The secrets go first: when their deletion fails, the sign-in stays, and the
+// owner can remove it again.
+func (s *Service) RemoveSignIn(ctx context.Context, req *connect.Request[lgtmv1.RemoveSignInRequest]) (*connect.Response[lgtmv1.RemoveSignInResponse], error) {
+	key, err := requestKey(req.Header())
+	if err != nil {
+		return nil, err
+	}
+	id := req.Msg.GetSignInId()
+	if !lowerUUID.MatchString(id) {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errInvalidID)
+	}
+	write := receipt(key, lgtmv1connect.SignInServiceRemoveSignInProcedure, id)
+	_, err = s.store.WriteOnce(ctx, write, func(ctx context.Context, tx *store.Tx) ([]byte, error) {
+		current, err := readRecord(ctx, tx, id)
+		if err != nil {
+			return nil, err
+		}
+		if err := lockHarness(ctx, tx, current.harness); err != nil {
+			return nil, err
+		}
+		r, err := lockRecord(ctx, tx, id)
+		if err != nil {
+			return nil, err
+		}
+		if s.stopAgents != nil {
+			if err := s.stopAgents(ctx, tx, id); err != nil {
+				return nil, err
+			}
+		}
+		machineIDs, err := collectIDs(ctx, tx, `SELECT machine_id FROM sign_in_machines WHERE sign_in_id = $1 FOR UPDATE`, id)
+		if err != nil {
+			return nil, err
+		}
+		for _, machineID := range machineIDs {
+			if err := s.secrets.DeleteSecret(ctx, sessionName(id, machineID)); err != nil {
+				return nil, errVault
+			}
+		}
+		if err := s.secrets.DeleteSecret(ctx, tokenName(id)); err != nil {
+			return nil, errVault
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM sign_ins WHERE id = $1`, id); err != nil {
+			return nil, err
+		}
+		moved, err := collectIDs(ctx, tx, `
+UPDATE sign_ins SET position = position - 1 WHERE harness = $1 AND position > $2 RETURNING id`, r.harness, r.position)
+		if err != nil {
+			return nil, err
+		}
+		if err := recordChanges(tx, moved); err != nil {
+			return nil, err
+		}
+		return []byte{}, recordChange(tx, id, store.Removed)
+	})
+	if err != nil {
+		return nil, publicError(err)
+	}
+	return connect.NewResponse(&lgtmv1.RemoveSignInResponse{}), nil
+}
+
+// CheckSignIn describes the harness with the sign-in on each online machine where the sign-in can
+// be used. The outcomes arrive through the watch.
+func (s *Service) CheckSignIn(ctx context.Context, req *connect.Request[lgtmv1.CheckSignInRequest]) (*connect.Response[lgtmv1.CheckSignInResponse], error) {
+	key, err := requestKey(req.Header())
+	if err != nil {
+		return nil, err
+	}
+	id := req.Msg.GetSignInId()
+	if !lowerUUID.MatchString(id) {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errInvalidID)
+	}
+	if s.commands == nil || s.registry == nil {
+		return nil, connect.NewError(connect.CodeUnimplemented, errors.New("No part sends commands to machines."))
+	}
+	write := receipt(key, lgtmv1connect.SignInServiceCheckSignInProcedure, id)
+	_, err = s.store.WriteOnce(ctx, write, func(ctx context.Context, tx *store.Tx) ([]byte, error) {
+		// The sign-in is read without a lock: a hand-over holds a machine's lock and then reads it.
+		r, err := readRecord(ctx, tx, id)
+		if err != nil {
+			return nil, err
+		}
+		if !r.enabled {
+			return nil, errTurnedOff
+		}
+		targets, err := s.checkTargets(ctx, tx, r)
+		if err != nil {
+			return nil, err
+		}
+		for _, machineID := range targets {
+			if _, err := s.registry.Lock(ctx, tx, machineID); err != nil {
+				if errors.Is(err, machines.ErrNoMachine) {
+					continue
+				}
+				return nil, err
+			}
+			signInID := id
+			command := &linkv1.Command{Action: &linkv1.Command_DescribeHarness{
+				DescribeHarness: &linkv1.DescribeHarness{Harness: r.harness, SignInId: &signInID},
+			}}
+			if _, err := s.commands.EnqueueCommand(ctx, tx, machineID, command, describeLifetime); err != nil {
+				return nil, err
+			}
+		}
+		return []byte{}, nil
+	})
+	if err != nil {
+		return nil, publicError(err)
+	}
+	return connect.NewResponse(&lgtmv1.CheckSignInResponse{}), nil
+}
+
+// checkTargets returns the online machines that have the sign-in's harness and can use it.
+func (s *Service) checkTargets(ctx context.Context, tx *store.Tx, r record) ([]string, error) {
+	installed, err := installedMachines(ctx, tx, r.harness)
+	if err != nil || len(installed) == 0 {
+		return nil, err
+	}
+	presence, err := s.commands.Presence(ctx, tx, installed)
+	if err != nil {
+		return nil, err
+	}
+	var targets []string
+	for _, machineID := range installed {
+		if !presence[machineID].Held {
+			continue
+		}
+		row, found, err := readMachineRow(ctx, tx, r.id, machineID)
+		if err != nil {
+			return nil, err
+		}
+		if usableOn(r, row, found) {
+			targets = append(targets, machineID)
+		}
+	}
+	return targets, nil
+}
+
+// readMachineRow reads the row of a sign-in on a machine without a lock.
+func readMachineRow(ctx context.Context, q machines.Querier, id, machineID string) (machineRow, bool, error) {
+	m, err := scanMachineRow(q.QueryRow(ctx, `
+SELECT `+machineColumns+` FROM sign_in_machines WHERE sign_in_id = $1 AND machine_id = $2`, id, machineID))
+	if isNoRows(err) {
+		return machineRow{}, false, nil
+	}
+	return m, err == nil, err
+}
+
+// SignOut removes the token of a sign-in, which serves every machine, or the session of one
+// machine of a sign-in with sessions; without a machine, every session. The record stays and shows
+// signed out there, and loses its marks for new agents there. Agents that run with it keep running.
+func (s *Service) SignOut(ctx context.Context, req *connect.Request[lgtmv1.SignInServiceSignOutRequest]) (*connect.Response[lgtmv1.SignInServiceSignOutResponse], error) {
+	key, err := requestKey(req.Header())
+	if err != nil {
+		return nil, err
+	}
+	msg := req.Msg
+	id := msg.GetSignInId()
+	if !lowerUUID.MatchString(id) {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errInvalidID)
+	}
+	if msg.ClientId != nil && !lowerUUID.MatchString(msg.GetClientId()) {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errInvalidMachine)
+	}
+	write := receipt(key, lgtmv1connect.SignInServiceSignOutProcedure, id, optionalText(msg.ClientId))
+	_, err = s.store.WriteOnce(ctx, write, func(ctx context.Context, tx *store.Tx) ([]byte, error) {
+		r, err := lockRecord(ctx, tx, id)
+		if err != nil {
+			return nil, err
+		}
+		if r.hasToken {
+			// A token serves every machine, so a sign-out on one machine ends it everywhere.
+			if err := s.secrets.DeleteSecret(ctx, tokenName(id)); err != nil {
+				return nil, errVault
+			}
+			if _, err := tx.Exec(ctx, `
+UPDATE sign_ins SET has_token = false, revision = revision + 1, secret_changed_at = clock_timestamp()
+WHERE id = $1`, id); err != nil {
+				return nil, err
+			}
+			if _, err := tx.Exec(ctx, `
+UPDATE sign_in_machines SET state = 'signed_out', preferred = false WHERE sign_in_id = $1`, id); err != nil {
+				return nil, err
+			}
+			return []byte{}, recordChange(tx, id, store.Saved)
+		}
+		machineIDs, err := collectIDs(ctx, tx, `
+SELECT machine_id FROM sign_in_machines
+WHERE sign_in_id = $1 AND ($2::text IS NULL OR machine_id = $2) ORDER BY machine_id FOR UPDATE`, id, msg.ClientId)
+		if err != nil {
+			return nil, err
+		}
+		for _, machineID := range machineIDs {
+			if err := s.secrets.DeleteSecret(ctx, sessionName(id, machineID)); err != nil {
+				return nil, errVault
+			}
+		}
+		if _, err := tx.Exec(ctx, `
+UPDATE sign_in_machines
+SET state = 'signed_out', preferred = false, has_session = false,
+    session_revision = session_revision + CASE WHEN has_session THEN 1 ELSE 0 END
+WHERE sign_in_id = $1 AND ($2::text IS NULL OR machine_id = $2)`, id, msg.ClientId); err != nil {
+			return nil, err
+		}
+		return []byte{}, recordChange(tx, id, store.Saved)
+	})
+	if err != nil {
+		return nil, publicError(err)
+	}
+	return connect.NewResponse(&lgtmv1.SignInServiceSignOutResponse{}), nil
+}
+
+// SetMachinePreferred marks a sign-in as the one for new agents of its harness on a machine, and
+// unmarks the sign-in that held the mark there. Only an enabled sign-in that can be used on the
+// machine can be marked.
+func (s *Service) SetMachinePreferred(ctx context.Context, req *connect.Request[lgtmv1.SetMachinePreferredRequest]) (*connect.Response[lgtmv1.SetMachinePreferredResponse], error) {
+	key, err := requestKey(req.Header())
+	if err != nil {
+		return nil, err
+	}
+	msg := req.Msg
+	id, machineID := msg.GetSignInId(), msg.GetClientId()
+	if !lowerUUID.MatchString(id) {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errInvalidID)
+	}
+	if !lowerUUID.MatchString(machineID) {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errInvalidMachine)
+	}
+	write := receipt(key, lgtmv1connect.SignInServiceSetMachinePreferredProcedure, id, machineID,
+		strconv.FormatBool(msg.GetPreferred()))
+	_, err = s.store.WriteOnce(ctx, write, func(ctx context.Context, tx *store.Tx) ([]byte, error) {
+		r, err := lockRecord(ctx, tx, id)
+		if err != nil {
+			return nil, err
+		}
+		var known bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT FROM machines WHERE id = $1 AND approval = 'approved')`,
+			machineID).Scan(&known); err != nil {
+			return nil, err
+		}
+		if !known {
+			return nil, errNoMachine
+		}
+		row, found, err := lockMachineRow(ctx, tx, id, machineID)
+		if err != nil {
+			return nil, err
+		}
+		if !msg.GetPreferred() {
+			if _, err := tx.Exec(ctx, `
+UPDATE sign_in_machines SET preferred = false WHERE sign_in_id = $1 AND machine_id = $2`, id, machineID); err != nil {
+				return nil, err
+			}
+			return []byte{}, recordChange(tx, id, store.Saved)
+		}
+		if !r.enabled {
+			return nil, errTurnedOff
+		}
+		if !usableOn(r, row, found) {
+			return nil, errNotUsable
+		}
+		previous, err := collectIDs(ctx, tx, `
+UPDATE sign_in_machines SET preferred = false
+WHERE machine_id = $1 AND harness = $2 AND preferred AND sign_in_id <> $3 RETURNING sign_in_id`, machineID, r.harness, id)
+		if err != nil {
+			return nil, err
+		}
+		if err := recordChanges(tx, previous); err != nil {
+			return nil, err
+		}
+		if _, err := tx.Exec(ctx, `
+INSERT INTO sign_in_machines (sign_in_id, harness, machine_id, preferred) VALUES ($1, $2, $3, true)
+ON CONFLICT (sign_in_id, machine_id) DO UPDATE SET preferred = true`, id, r.harness, machineID); err != nil {
+			return nil, err
+		}
+		return []byte{}, recordChange(tx, id, store.Saved)
+	})
+	if err != nil {
+		return nil, publicError(err)
+	}
+	return connect.NewResponse(&lgtmv1.SetMachinePreferredResponse{}), nil
+}
+
+// projectOne reads the projection of one sign-in in the caller's write.
+func projectOne(ctx context.Context, q machines.Querier, id string) (*lgtmv1.SignIn, error) {
+	signIns, err := readSignIns(ctx, q, id)
+	if err != nil {
+		return nil, err
+	}
+	if len(signIns) == 0 {
+		return nil, errNoSignIn
+	}
+	return signIns[0], nil
+}
+
+// requestKey returns the one nonempty request key that a change requires.
+func requestKey(header http.Header) (string, error) {
+	keys := header.Values(store.RequestKeyHeader)
+	if len(keys) != 1 || keys[0] == "" {
+		return "", connect.NewError(connect.CodeInvalidArgument, store.ErrInvalidRequestKey)
+	}
+	return keys[0], nil
+}
+
+// receipt describes a keyed change. Its fingerprint holds the named fields and never a secret.
+func receipt(key, procedure string, fields ...string) store.Request {
+	var fingerprint []byte
+	for _, field := range fields {
+		fingerprint = binary.BigEndian.AppendUint64(fingerprint, uint64(len(field)))
+		fingerprint = append(fingerprint, field...)
+	}
+	const version = 1
+	return store.Request{
+		Key: key, Caller: "owner", Procedure: procedure, ReceiptSafe: true,
+		FingerprintVersion: version, Fingerprints: map[int16][]byte{version: fingerprint},
+	}
+}
+
+// optionalText encodes an absent value apart from every present one.
+func optionalText(value *string) string {
+	if value == nil {
+		return "-"
+	}
+	return "+" + *value
+}
+
+func boolText(value *bool) *string {
+	if value == nil {
+		return nil
+	}
+	text := strconv.FormatBool(*value)
+	return &text
+}
+
+func uintText(value *uint32) *string {
+	if value == nil {
+		return nil
+	}
+	text := strconv.FormatUint(uint64(*value), 10)
+	return &text
+}

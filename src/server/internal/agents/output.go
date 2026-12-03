@@ -263,15 +263,19 @@ SELECT output FROM thread_tool_outputs WHERE agent_id = $1 AND item_number = $2`
 	return false, end > len(output) || output[offset:end] != value, nil
 }
 
-// threadNoteKind returns the thread's note for a note of the runner: "permission refused", or
-// "mode set back" when the runner set back a mode above the agent's level. Any other kind has no
-// note.
+// threadNoteKind returns the thread's note for a note of the runner: "permission refused", "mode
+// set back" when the runner set back a mode above the agent's level, and a compaction that ended or
+// failed (stage 2, part 8). Any other kind has no note.
 func threadNoteKind(kind linkv1.OutputNoteKind) webv1.ThreadNoteKind {
 	switch kind {
 	case linkv1.OutputNoteKind_OUTPUT_NOTE_KIND_PERMISSION_REFUSED:
 		return webv1.ThreadNoteKind_THREAD_NOTE_KIND_PERMISSION_REFUSED
 	case linkv1.OutputNoteKind_OUTPUT_NOTE_KIND_MODE_SET_BACK:
 		return webv1.ThreadNoteKind_THREAD_NOTE_KIND_MODE_SET_BACK
+	case linkv1.OutputNoteKind_OUTPUT_NOTE_KIND_COMPACTED:
+		return webv1.ThreadNoteKind_THREAD_NOTE_KIND_COMPACTED
+	case linkv1.OutputNoteKind_OUTPUT_NOTE_KIND_COMPACTION_FAILED:
+		return webv1.ThreadNoteKind_THREAD_NOTE_KIND_COMPACTION_FAILED
 	default:
 		return webv1.ThreadNoteKind_THREAD_NOTE_KIND_UNSPECIFIED
 	}

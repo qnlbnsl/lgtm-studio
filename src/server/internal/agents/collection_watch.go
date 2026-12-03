@@ -67,7 +67,9 @@ SELECT a.id, a.project_id, a.machine_id, a.name, a.harness, a.model_id, a.effort
        a.requested_level,
        -- A lead leads its own team, and a worker belongs to the team of the lead that started it.
        -- An agent without the record of its project has no team.
-       CASE WHEN pk.id IS NULL THEN NULL WHEN a.role IN ('lead', 'team_lead') THEN a.id ELSE a.started_by_agent_id END
+       CASE WHEN pk.id IS NULL THEN NULL WHEN a.role IN ('lead', 'team_lead') THEN a.id ELSE a.started_by_agent_id END,
+       a.requested_model_id, a.requested_effort_id, a.context_used_tokens, a.context_window_tokens,
+       a.context_observed_at
 FROM agents AS a
 LEFT JOIN projects AS pk ON pk.id = a.project_id AND pk.machine_id = a.machine_id`
 
@@ -139,14 +141,21 @@ func scanAgentCollectionRecord(row pgx.Row) (*webv1.Agent, error) {
 	var started, lastOutput, lost *time.Time
 	var opensNewSession, folderFree, repositoryProject, archived bool
 	var choice []byte
+	var contextUsed, contextWindow *int64
+	var contextAt *time.Time
 	err := row.Scan(&agent.Id, &agent.ProjectId, &agent.ClientId, &agent.Name, &agent.Harness, &agent.ModelId,
 		&agent.EffortId, &agent.PermissionLevel, &state, &agent.ActiveTurn, &failure, &beforeStart,
 		&agent.ThreadRevision, &started, &lastOutput, &agent.HoldsFolder, &agent.Stopping,
 		&opensNewSession, &choice, &folderFree,
 		&role, &agent.StartedByAgentId, &agent.Task, &agent.Branch, &agent.WorktreePath, &lost,
-		&repositoryProject, &archived, &agent.RequestedLevel, &agent.TeamId)
+		&repositoryProject, &archived, &agent.RequestedLevel, &agent.TeamId,
+		&agent.RequestedModelId, &agent.RequestedEffortId, &contextUsed, &contextWindow, &contextAt)
 	if err != nil {
 		return nil, err
+	}
+	if contextWindow != nil && contextUsed != nil && contextAt != nil {
+		agent.Context = &webv1.ContextUse{UsedTokens: uint64(*contextUsed), WindowTokens: uint64(*contextWindow),
+			ObservedAt: timestamppb.New(*contextAt)}
 	}
 	agent.Role = agentRoles[role]
 	if role == "lead" && repositoryProject {

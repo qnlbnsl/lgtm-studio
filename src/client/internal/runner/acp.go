@@ -105,6 +105,11 @@ type acpSession struct {
 	requests acpRequests
 	// levels is the agent's level and the mode option that carries it (level.go).
 	levels acpLevels
+	// choices is the session's model and effort and the options that carry them (choices.go).
+	choices acpChoices
+	// compactions holds the compactions whose terminal update the session already took
+	// (compaction.go).
+	compactions acpCompactions
 
 	// turnUsage holds the token counts of each ended turn until its terminal report takes them
 	// (usage.go). It is guarded by mu.
@@ -181,6 +186,9 @@ type acpSessionSetup struct {
 	Tools *acpToolServer
 	// Limits receives each rate-limit event that the adapter forwards, or is nil (usage.go).
 	Limits func(*linkv1.AccountLimitReading)
+	// Context receives each reading of the context that the adapter reports, or is nil
+	// (context_use.go).
+	Context *contextReporter
 }
 
 // acpToolServer is the tool server that the harness starts as a child process.
@@ -239,8 +247,12 @@ func openSessionWithSetup(ctx context.Context, process *guardProcess, directory 
 	// Without it, the pinned Codex adapter sends an AIR client no output of a shell command, and the
 	// pinned Claude Code adapter sends the command's description and a Markdown console block.
 	// The capability of a form elicitation lets a harness ask the owner a question (elicitation.go).
+	// The capability session.compaction makes both pinned adapters report a compaction as
+	// compaction_update, instead of a tool call or a line of text (compaction.go). The Claude Code
+	// adapter 0.113.0 requires an object.
 	capabilities := map[string]any{
 		"elicitation": map[string]any{"form": map[string]any{}},
+		"session":     map[string]any{"compaction": map[string]any{}},
 		"_meta": map[string]any{
 			"terminal_output_delta": true,
 			"jetbrains": map[string]any{"air": map[string]any{
@@ -565,6 +577,7 @@ func (s *acpSession) configure(ctx context.Context, start *linkv1.StartAgent) (s
 	}
 	choices := sessionChoices{ModeID: mode}
 	s.requests.setLevel(start.GetPermissionLevel())
+	s.choices.configure(model, effort)
 	s.levels.configure(start.GetPermissionLevel(), actualMode)
 	if s.safeKey(model.Current) {
 		choices.ModelID = model.Current

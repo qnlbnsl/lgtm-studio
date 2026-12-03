@@ -1134,6 +1134,23 @@ export function Composer({ s, agentId, center, bare = false, leadActions }: Comp
   const cancelTurn = leadActions?.cancelTurn;
   const canSubmitDraft = leadActions?.canSubmitDraft ?? leadActions?.canSend;
   const machineName = leadActions ? machineOf(s, a.failure?.machine || projectOf(s, a.project)?.machine)?.name : undefined;
+  // On the server, the menus list the models and efforts of the agent's machine. A change waits for the next turn,
+  // and until the machine confirms it the menus show the requested choice with the mock's note as their tip.
+  const menus = leadActions?.choices;
+  const share = <span class={cx('ctxuse', a.context >= CONTEXT_WARN_PERCENT && 'warn-text')} data-tip={tx('ui.composer.share_of_the_context_window_in')} data-tip-side="top">
+    {a.context == null ? '—' : a.context + '%'}
+  </span>;
+  const choiceTip = menus?.pending ? tx('ui.composer.model_and_effort_apply_from_the') : undefined;
+  const choiceMenus = leadActions && menus && <>
+    <Menu class={cx('pick', menus.pending && 'muted')} side="top" label={tx('ui.composer.model')} tip={choiceTip} disabled={leadActions.choicesBusy || !menus.models.length}
+      trigger={<><span class="truncate">{menus.model?.label ?? '—'}</span><Icon name="chevron-down" size={12} /></>}
+      items={[{ heading: tx('ui.composer.model_from_the_next_turn') }, ...menus.models.map((m) => ({ label: m.label, checked: m.id === menus.model?.id,
+        onSelect: () => { if (m.id !== menus.model?.id) leadActions.setChoices(m.id, m.efforts.some((e) => e.id === menus.effort?.id) ? menus.effort?.id : undefined); } }))]} />
+    {menus.efforts.length > 0 && <Menu class={cx('pick', menus.pending && 'muted')} side="top" label={tx('ui.composer.effort')} tip={choiceTip} disabled={leadActions.choicesBusy || !menus.model}
+      trigger={<><span>{menus.effort?.label ?? '—'}</span><Icon name="chevron-down" size={12} /></>}
+      items={[{ heading: tx('ui.composer.effort_from_the_next_turn') }, ...menus.efforts.map((e) => ({ label: e.label, checked: e.id === menus.effort?.id,
+        onSelect: () => { if (menus.model && e.id !== menus.effort?.id) leadActions.setChoices(menus.model.id, e.id); } }))]} />}
+  </>;
 
   // A stopped or failed real lead keeps its message box: Resume sends the box's text, or no message when it is blank.
   if (leadActions && (a.state === 'failed' || a.state === 'stopped')) {
@@ -1160,6 +1177,7 @@ export function Composer({ s, agentId, center, bare = false, leadActions }: Comp
       <div class="composer">
         <label class="sr" for={'composer-' + agentId}>{tx('ui.composer.message')}</label>
         <textarea ref={ta} id={'composer-' + agentId} rows={1} placeholder={tx('ui.composer.message')} value={draft} onInput={onInput} onKeyDown={onResumeKey} />
+        {choiceMenus && <div class="tools-row">{choiceMenus}{share}</div>}
       </div>
     </div>;
   }
@@ -1224,6 +1242,8 @@ export function Composer({ s, agentId, center, bare = false, leadActions }: Comp
           <Icon name="paperclip" size={14} />
         </button>
         {leadActions ? <>
+          {choiceMenus}
+          {choiceMenus && share}
           {cancelTurn !== undefined && <button type="button" class="send stop" disabled={!leadActions.canCancel} aria-label={tx('ui.composer.stop_this_reply')} data-tip={tx('ui.composer.stop_this_reply')} data-tip-side="left" onClick={() => leadActions.cancel(cancelTurn)}>
             <Icon name="square" size={12} />
           </button>}
@@ -1234,9 +1254,7 @@ export function Composer({ s, agentId, center, bare = false, leadActions }: Comp
         <Menu class="pick" side="top" label={tx('ui.composer.subscription')} trigger={<><span class="truncate">{subLabel(s, a.subscription)}</span><Icon name="chevron-down" size={12} /></>} items={[{ heading: tx('ui.composer.subscription') }, ...subs.map((x) => ({ label: `${h.name} · ${x.name}`, sub: machineOf(s, x.machine).name, checked: x.id === a.subscription, disabled: !usableSubscription(x), why: x.signInKnown === false ? 'Not reported' : x.signedIn ? null : 'Signed out', onSelect: () => act.setAgentConfig(a.id, { subscription: x.id }) }))]} />
         <Menu class="pick" side="top" label={tx('ui.composer.model')} trigger={<><span>{a.model}</span><Icon name="chevron-down" size={12} /></>} items={[{ heading: tx('ui.composer.model_from_the_next_turn') }, ...(liveMode.on ? a.models || [] : h.models).map((m: any) => ({ label: m.label || m.id || m, checked: (m.id || m) === a.model, disabled: chatLive.busy('agent:' + a.id), onSelect: () => act.setAgentConfig(a.id, { model: m.id || m }) }))]} />
         <Menu class="pick" side="top" label={tx('ui.composer.effort')} trigger={<><span>{a.effort}</span><Icon name="chevron-down" size={12} /></>} items={[{ heading: tx('ui.composer.effort_from_the_next_turn') }, ...(liveMode.on ? a.efforts || [] : h.efforts).map((m: any) => ({ label: m.label || m.id || m, checked: (m.id || m) === a.effort, disabled: chatLive.busy('agent:' + a.id), onSelect: () => act.setAgentConfig(a.id, { effort: m.id || m }) }))]} />
-        <span class={cx('ctxuse', a.context >= CONTEXT_WARN_PERCENT && 'warn-text')} data-tip={tx('ui.composer.share_of_the_context_window_in')} data-tip-side="top">
-          {a.context == null ? '—' : a.context + '%'}
-        </span>
+        {share}
         {pending
           ? <button type="button" class="send stop" disabled={chatLive.busy('agent:' + agentId)} aria-label={tx('ui.composer.stop_this_reply')} data-tip={tx('ui.composer.stop_this_reply')} data-tip-side="left" onClick={() => act.stopReply(agentId)}>
             <Icon name="square" size={12} />

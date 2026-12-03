@@ -872,6 +872,9 @@ func (s *outputSender) visibleRecord(raw json.RawMessage, titles acpVisibleTitle
 			note.title = string(titles.permission)
 		}
 		return note
+	case acpCompactionMethod:
+		// The harness compacted the conversation, or could not (compaction.go).
+		return &visibleOutput{item: newOutputItem(), note: true, noteKind: compactionNoteKind(frame.Params.Update.Status)}
 	case "session/update":
 		if frame.Params.Update.Kind != "tool_call" && frame.Params.Update.Kind != "tool_call_update" {
 			return nil

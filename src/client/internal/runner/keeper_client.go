@@ -843,7 +843,8 @@ func (r *Runner) resolveLaunch(ctx context.Context, l *lead, request *linkv1.Sta
 	if err != nil {
 		return adapterLaunch{}, errGuardAdapter
 	}
-	return launch, nil
+	// The keeper's launch carries the start's harness folder and sign-in (harness_home.go).
+	return r.signInLaunch(ctx, l, request, launch)
 }
 
 // readKeeper reads the frames of one keeper until its connection closes.
@@ -1271,6 +1272,10 @@ func (r *Runner) admitKept(cmd *linkv1.Command, canStart func() bool) (action, b
 		start, command.Command = action.AnswerRequest.GetStartId(), &keeperv1.AgentCommand_AnswerRequest{AnswerRequest: action.AnswerRequest}
 	case *linkv1.Command_SetLevel:
 		start, command.Command = action.SetLevel.GetStartId(), &keeperv1.AgentCommand_SetLevel{SetLevel: action.SetLevel}
+	case *linkv1.Command_SetChoices:
+		start, command.Command = action.SetChoices.GetStartId(), &keeperv1.AgentCommand_SetChoices{SetChoices: action.SetChoices}
+	case *linkv1.Command_Compact:
+		start, command.Command = action.Compact.GetStartId(), &keeperv1.AgentCommand_Compact{Compact: action.Compact}
 	default:
 		return nil, false
 	}
@@ -1325,7 +1330,7 @@ func (r *Runner) admitKept(cmd *linkv1.Command, canStart func() bool) (action, b
 		l.beforeStart = l.preparing
 	}
 	switch command.GetCommand().(type) {
-	case *keeperv1.AgentCommand_Prompt, *keeperv1.AgentCommand_Steer:
+	case *keeperv1.AgentCommand_Prompt, *keeperv1.AgentCommand_Steer, *keeperv1.AgentCommand_Compact:
 		link.turnOpen = true
 	}
 	answer := link.send(command)
@@ -1348,6 +1353,10 @@ func (r *Runner) admitKept(cmd *linkv1.Command, canStart func() bool) (action, b
 		if level := cmd.GetSetLevel(); level != nil && outcome == actionDone && r.keepStartLevel(start, level.GetLevel()) != nil {
 			return actionFailed, nil
 		}
+		// It applies the model and the effort of the saved request as well (choices.go).
+		if choices := cmd.GetSetChoices(); choices != nil && outcome == actionDone && r.keepStartChoices(start, choices) != nil {
+			return actionFailed, nil
+		}
 		return outcome, nil
 	}), true
 }
@@ -1367,6 +1376,10 @@ func agentOf(cmd *linkv1.Command) string {
 		return action.AnswerRequest.GetAgentId()
 	case *linkv1.Command_SetLevel:
 		return action.SetLevel.GetAgentId()
+	case *linkv1.Command_SetChoices:
+		return action.SetChoices.GetAgentId()
+	case *linkv1.Command_Compact:
+		return action.Compact.GetAgentId()
 	}
 	return ""
 }

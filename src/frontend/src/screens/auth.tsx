@@ -5,7 +5,8 @@ import { Icon, cx, update, go, href, parseRoute, live, refuse, FRAMED } from '..
 import { usableSubscription, HARNESSES, machineOf } from '../data';
 import * as act from '../actions';
 import { AddHarness, SUPPORTED } from './harness-catalog';
-import { changeServer } from '../server/sync';
+import { captureSession, changeServer } from '../server/sync';
+import { FirstRunSignIns, SIGN_IN_STEP_HARNESSES, useSignIns, workingAnywhere } from '../signins';
 import { SAMPLE, serverUrl } from '../server/address';
 import * as board from '../live/board';
 import * as alertsLive from '../live/alerts';
@@ -178,12 +179,15 @@ export function FirstRun({ s }: ScreenProps) {
   const [gitModel, setGitModel] = useState(s.settings.gitModel || 'Haiku 5.5');
   const [goal, setGoal] = useState('');
   const [tried, setTried] = useState(false);
+  // A server that holds the sign-ins signs a harness in through its own dialog (stage 2, part 6).
+  const serverSignIns = useSignIns(s.server.agentMode ? captureSession() : null).rows;
   const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
   useEffect(() => () => timers.current.forEach(clearTimeout), []);
   const later = (fn: () => void, ms: number) => timers.current.push(setTimeout(fn, ms));
 
   const to = (i: number) => { setTried(false); setStep(i); setReach((r) => Math.max(r, i)); };
-  const connected = Object.keys(signin).filter((h) => signin[h] === 'done');
+  const connected = s.server.agentMode ? SIGN_IN_STEP_HARNESSES.filter((h) => workingAnywhere(s, serverSignIns, h))
+    : Object.keys(signin).filter((h) => signin[h] === 'done');
   const startSignin = (h: string) => { setSignin((v) => ({ ...v, [h]: 'waiting' })); later(() => setSignin((v) => (v[h] === 'waiting' ? { ...v, [h]: 'done' } : v)), 2600); };
   // A harness is in the list when its program is on this machine. "Add harness" installs one more.
   const detected: [string, { name: string; version?: string | null }][] = Object.entries(HARNESSES).filter(([id, h]) => h.installed && installing !== id);
@@ -219,7 +223,9 @@ export function FirstRun({ s }: ScreenProps) {
   const skipAll = () => { act.setSession('in'); go('/home'); };
 
   let body;
-  if (step === 0) {
+  if (step === 0 && s.server.agentMode) {
+    body = <FirstRunSignIns s={s} />;
+  } else if (step === 0) {
     body = <>
       <h2>{t('auth.first_run.harnesses')}</h2>
       <ul class="auth-options auth-harnesses" aria-label={t('auth.first_run.detected_harnesses')}>

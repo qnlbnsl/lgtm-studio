@@ -19,8 +19,8 @@ import * as board from '../live/board';
 import * as mocks from '../live/mocks';
 import * as server from '../server/sync';
 import { PermissionLevel } from '@lgtm/api/agents';
-import { agentLevelPending, permissionSettingsPending, setPermissionSettingsOnServer } from '../server/agent-actions';
-import { currentChoices, retainedAgent } from '../server/agent-records';
+import { agentChoicesPending, agentLevelPending, permissionSettingsPending, setAgentChoicesOnServer, setPermissionSettingsOnServer } from '../server/agent-actions';
+import { agentChoiceMenus, currentChoices, retainedAgent } from '../server/agent-records';
 import { agentActionFailure, agentActionUnresolved } from '../server/agent-copy';
 import {
   connectGitHub as connectAccount, connectionsOffered, disconnectGitHub, listGitHubAccounts, QUERY_BYTES, searchGitHub, TOKEN_BYTES,
@@ -42,6 +42,7 @@ import type { SignInCheck } from '../live/signin';
 import type * as liveSettings from '../live/project-settings';
 import { t as tx } from '../texts';
 import { harnessName, machineHarnessLine, machineHarnesses } from '../harnesses';
+import { MachineSignInCount } from '../signins';
 
 interface ScreenProps { s: State }
 interface DialogProps { s: State; d: DialogState }
@@ -246,6 +247,7 @@ function MachineDetail({ s, m, now }: { s: State; m: Machine; now: Ms }) {
           <Icon name={line.icon} size={14} class={line.tone} />
           <b>{harnessName(h)}</b>
           <span class="muted">{line.text}</span>
+          <MachineSignInCount harness={h} clientId={m.id} />
         </li>; }) : repositoryMode ? reportedInstallations(m).map(([h, version]) => <li key={h}>
         <Icon name="circle-check" size={14} class="success-text" />
         <b>{HARNESSES[h]?.name || h}</b>
@@ -2827,7 +2829,55 @@ export function RealProjectSettings({ s, project: p }: { s: State; project: Proj
     if (stored === true) markSaved();
     else setDraft(undefined);
   };
-  return <div class="page svc-project" aria-busy={pending}>
+  // The lead's model and effort, by the same call as the composer's menus. Stage 2, part 8.
+  const menus = scope && lead ? agentChoiceMenus(scope, lead.id) : undefined;
+  const choicesBusy = !!scope && !!lead && agentChoicesPending(scope, lead.id);
+  const [choiceDraft, setChoiceDraft] = useState<{ model: string; effort: string | undefined }>();
+  useEffect(() => setChoiceDraft(undefined), [menus?.model?.id, menus?.effort?.id, menus?.pending]);
+  const modelValue = choiceDraft?.model ?? menus?.model?.id ?? '';
+  const efforts = choiceDraft ? menus?.models.find((m) => m.id === choiceDraft.model)?.efforts ?? [] : menus?.efforts ?? [];
+  const effortValue = choiceDraft ? choiceDraft.effort ?? '' : menus?.effort?.id ?? '';
+  const choose = async (model: string, effort: string | undefined) => {
+    if (!lead || !scope || choicesBusy) return;
+    setChoiceDraft({ model, effort });
+    const stored = await setAgentChoicesOnServer(scope, lead.id, { modelId: model, ...(effort !== undefined && { effortId: effort }) });
+    if (!scope.isCurrent()) return;
+    if (stored) markSaved();
+    else setChoiceDraft(undefined);
+  };
+  const chooseModel = (model: string) => {
+    const offered = menus?.models.find((m) => m.id === model)?.efforts ?? [];
+    void choose(model, offered.some((e) => e.id === effortValue) ? effortValue : undefined);
+  };
+  return <div class="page svc-project" aria-busy={pending || choicesBusy}>
+    <Section title={tx('service.project_settings.models')}>
+      <div class="table-wrap svc-assign">
+        <table class="table">
+          <thead><tr><th>{tx('service.project_settings.work')}</th><th>{tx('service.project_settings.harness')}</th><th>{tx('service.project_settings.model')}</th><th>{tx('service.project_settings.effort')}</th></tr></thead>
+          <tbody><tr>
+            <td><b style="font-weight:var(--weight-medium)">{tx('service.project_settings.lead')}</b></td>
+            <td>{lead ? HARNESSES[lead.harness]?.name || lead.harness : ''}</td>
+            <td>
+              <select class="select" aria-label={tx('service.project_settings.lead_model')} value={modelValue} disabled={!menus?.models.length || choicesBusy}
+                onChange={(e) => { const model = e.currentTarget.value; e.currentTarget.value = modelValue; if (model !== modelValue) chooseModel(model); }}>
+                {!menus?.models.some((m) => m.id === modelValue) && <option value={modelValue} disabled>{menus?.model?.label ?? ''}</option>}
+                {menus?.models.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
+              </select>
+            </td>
+            <td>
+              {efforts.length > 0
+                ? <select class="select" aria-label={tx('service.project_settings.lead_effort')} value={effortValue} disabled={!modelValue || choicesBusy}
+                  onChange={(e) => { const effort = e.currentTarget.value; e.currentTarget.value = effortValue; if (effort !== effortValue) void choose(modelValue, effort); }}>
+                  {!efforts.some((x) => x.id === effortValue) && <option value={effortValue} disabled />}
+                  {efforts.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}
+                </select>
+                : <span class="muted">{tx('service.project_settings.none')}</span>}
+            </td>
+          </tr></tbody>
+        </table>
+      </div>
+      {menus?.pending && <span class="muted" role="status">{tx('ui.composer.model_and_effort_apply_from_the')}</span>}
+    </Section>
     <Section title={tx('service.project_settings.permissions')}>
       <div class="svc-rows">
         <ProjectSettingRow label={tx('permissions.settings.project_lead')} id="ps-lead-level" hint={tx('permissions.settings.project_lead_hint')}>

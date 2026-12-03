@@ -9,7 +9,7 @@ import type { AnswerRequestRequestSchema, PermissionSettingsSchema } from '@lgtm
 import { toast } from '../actions';
 import { notify } from '../lib';
 import { agentActionFailure, agentActionUnresolved } from './agent-copy';
-import { currentLead, currentMachine, retainedAgent } from './agent-records';
+import { agentChoiceMenus, currentLead, currentMachine, retainedAgent, type AgentChoiceMenus } from './agent-records';
 import type { LeadThreadView } from './agent-thread';
 import { requestActionFailure, type RequestAnswer } from './requests';
 import { expireSession, observeWatchUpdates, type SessionScope } from './sync';
@@ -115,10 +115,20 @@ export interface LeadActions {
   resume(): void;
   canReplay(kind: LeadActionKind): boolean;
   replay(kind: LeadActionKind): void;
+  /** True when "Compact conversation" may be sent: the agent is idle and its machine is online. Stage 2, part 8. */
+  canCompact: boolean;
+  /** Asks the harness of the idle agent to compact its conversation, as a turn. */
+  compact(): void;
+  /** The model and effort menus, undefined until the agents watch knows the agent. Stage 2, part 8. */
+  choices: AgentChoiceMenus | undefined;
+  /** True while a change of the model and effort is on its way to the server. */
+  choicesBusy: boolean;
+  /** Changes the model and the effort. A living agent takes them from its next turn, a final one at its next start. */
+  setChoices(modelId: string, effortId: string | undefined): void;
 }
 
 /** The protected actions of a lead, each with its own request key. */
-export type LeadActionKind = 'send' | 'cancel' | 'stop' | 'resume';
+export type LeadActionKind = 'send' | 'cancel' | 'stop' | 'resume' | 'compact';
 
 type LeadRequest =
   | { readonly kind: 'send'; readonly body: { readonly agentId: string; readonly text: string }; readonly generation: number }
@@ -127,6 +137,11 @@ type LeadRequest =
   | {
     readonly kind: 'resume'; readonly body: { readonly agentId: string; readonly text?: string }; readonly generation: number;
     /** The thread revision of the final record that the resume was sent for. */
+    readonly fromRevision: bigint;
+  }
+  | {
+    readonly kind: 'compact'; readonly body: { readonly agentId: string };
+    /** The thread revision of the idle record that the compaction was sent for. */
     readonly fromRevision: bigint;
   };
 type LeadIntent = LeadRequest & Retained & { pending: boolean };
@@ -153,6 +168,12 @@ interface LeadActionState {
    * with a newer revision, or one out of its final state, shows the resume, and the latch ends.
    */
   resumeAcknowledged?: bigint | undefined;
+  compact?: LeadIntent | undefined;
+  /**
+   * The thread revision of the idle record whose compaction the server accepted. The compaction stores its note and
+   * begins a turn, so a newer revision, or a record that is not idle, shows it, and the latch ends.
+   */
+  compactAcknowledged?: bigint | undefined;
   /** The thread of the newest binding of the lead. The release of the latches reads it. */
   thread?: (() => LeadThreadView) | undefined;
   /** Counts the bindings of the lead, so a latch knows whether the thread it was set on is still the one shown. */
@@ -174,6 +195,8 @@ function leadActionState(scope: SessionScope, agentId: string): LeadActionState 
         lead.send = undefined;
         lead.stop = undefined;
         lead.resume = undefined;
+        lead.compact = undefined;
+        lead.compactAcknowledged = undefined;
         lead.cancellations.clear();
       }
       sessionLeads.clear();
@@ -215,6 +238,10 @@ function releaseLatches(scope: SessionScope, agentId: string, state: LeadActionS
   }
   if (record && state.resumeAcknowledged !== undefined && (!final || record.threadRevision !== state.resumeAcknowledged)) {
     state.resumeAcknowledged = undefined;
+  }
+  if (record && state.compactAcknowledged !== undefined &&
+      (record.state !== AgentState.IDLE || record.threadRevision > state.compactAcknowledged)) {
+    state.compactAcknowledged = undefined;
   }
   // The accepted turn may already have finished by the time the unary reply arrives.
   const accepted = state.acceptedTurn;
@@ -274,8 +301,12 @@ export function bindRealLeadActions(
     const resumeReady = active && !!agent && (agent.state === AgentState.STOPPED || agent.state === AgentState.FAILED) &&
       currentMachine(scope, agent.clientId)?.state === ClientState.ONLINE;
     const canResume = resumeReady && agent.canResume && !state.resume?.pending && state.resumeAcknowledged === undefined;
+    // A compaction by hand is a turn of an idle agent, so it waits for any message or compaction already on its way.
+    const canCompact = exactTurnReady && agent.state === AgentState.IDLE && agent.activeTurn === undefined &&
+      !agent.stopping && !localStop && !state.send?.pending && state.acceptedTurn === undefined &&
+      !state.compact?.pending && state.compactAcknowledged === undefined;
     return {
-      canSend, cancelTurn, canCancel, showStop: active && showStop, canStop,
+      canSend, canCompact, cancelTurn, canCancel, showStop: active && showStop, canStop,
       showResume: active && final, canResume, resumeOpensNewSession: active && final && !!record?.resumeOpensNewSession,
       // A lead that failed before its start has no saved session to continue.
       resumeContinuesSession: active && final && !record?.resumeOpensNewSession && !record?.failure?.beforeStart,
@@ -340,6 +371,14 @@ export function bindRealLeadActions(
         if (currentFeedback()) state.draft = '';
       } else if (intent.kind === 'cancel') {
         await callAction(intent.key, attempt, (options) => agents.cancelReply(intent.body, options), options);
+      } else if (intent.kind === 'compact') {
+        await callAction(intent.key, attempt, (options) => agents.compactAgent(intent.body, options), options);
+        if (!isCurrent()) return;
+        const now = currentLead(scope, agentId)?.agent;
+        if (!now || now.state === AgentState.IDLE && now.threadRevision <= intent.fromRevision) {
+          state.compactAcknowledged = intent.fromRevision;
+        }
+        releaseLatches(scope, agentId, state);
       } else if (intent.kind === 'resume') {
         const reply = await callAction(intent.key, attempt, (options) => agents.resumeAgent(intent.body, options), options);
         if (!reply || !isCurrent()) return;
@@ -415,10 +454,31 @@ export function bindRealLeadActions(
     });
   }
 
+  function compact(): void {
+    const record = currentLead(scope, agentId)?.agent;
+    if (!readiness().canCompact || !record) return;
+    // A compaction whose outcome is open is sent again under its key while the record is the one it was sent for.
+    const retry = state.compact;
+    if (replayable(retry) && retry.kind === 'compact' && retry.fromRevision === record.threadRevision) {
+      void dispatch(retry);
+      return;
+    }
+    start({ kind: 'compact', body: { agentId }, fromRevision: record.threadRevision });
+  }
+
+  function setChoices(modelId: string, effortId: string | undefined): void {
+    if (!visible()) return;
+    void setAgentChoicesOnServer(scope, agentId, { modelId, ...(effortId !== undefined && { effortId }) });
+  }
+
   return () => {
     const ready = readiness();
+    const shown = visible();
     return {
       ...ready,
+      choices: shown ? agentChoiceMenus(scope, agentId) : undefined,
+      choicesBusy: agentChoicesPending(scope, agentId),
+      compact, setChoices,
       draft: visible() ? state.draft : '',
       canSubmitDraft: ready.canSend || (visible() && !!sendReplay()),
       setDraft(text) {
@@ -492,6 +552,7 @@ async function retainedServerCall<T>(
 
 const answerTarget = (requestId: string) => 'answer:' + requestId;
 const levelTarget = (agentId: string) => 'level:' + agentId;
+const choicesTarget = (agentId: string) => 'choices:' + agentId;
 const settingsTarget = 'permission-settings';
 
 /** Answers one open request. True when the server stored the answer. */
@@ -533,4 +594,22 @@ export async function setPermissionSettingsOnServer(
 /** True while a change of the permission settings is on its way to the server. */
 export function permissionSettingsPending(scope: SessionScope): boolean {
   return !!serverIntentsBySession.get(scope)?.get(settingsTarget)?.pending;
+}
+
+/**
+ * Changes the model and the effort of an agent. The server checks them against the latest description of the
+ * agent's harness on its machine. True when the server stored them. Stage 2, part 8.
+ */
+export async function setAgentChoicesOnServer(
+  scope: SessionScope, agentId: string, choice: { modelId: string; effortId?: string },
+): Promise<boolean> {
+  const body = { agentId, modelId: choice.modelId, ...(choice.effortId !== undefined && { effortId: choice.effortId }) };
+  const reply = await retainedServerCall(scope, choicesTarget(agentId), body,
+    (options) => scope.clients.agents.setAgentChoices(body, options));
+  return reply !== undefined;
+}
+
+/** True while a change of the agent's model and effort is on its way to the server. */
+export function agentChoicesPending(scope: SessionScope, agentId: string): boolean {
+  return !!serverIntentsBySession.get(scope)?.get(choicesTarget(agentId))?.pending;
 }

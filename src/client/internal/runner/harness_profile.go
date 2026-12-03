@@ -115,6 +115,19 @@ func harnessNewSessionParams(harness, directory string) any {
 	return map[string]any{"cwd": directory, "mcpServers": []any{}}
 }
 
+// harnessCompactionCommand returns the text of the harness's own compaction command, which the
+// runner writes as the prompt of a compaction by hand, or "" for a harness without one. The command
+// belongs to the client, never to the server. The pinned Claude Code adapter 0.113.0 passes the
+// prompt /compact to Claude Code as its command, and the pinned Codex adapter 2.12.1 runs it as
+// the turn command compact (classifyPrompt). Both run it as a turn.
+func harnessCompactionCommand(harness string) string {
+	switch harness {
+	case "", claudeHarness, codexHarness:
+		return "/compact"
+	}
+	return ""
+}
+
 // harnessHasStartReport says whether every turn must begin with the adapter's start report.
 // Only the Claude Code adapter sends one. A Codex turn is proved by its written prompt.
 func harnessHasStartReport(harness string) bool {

@@ -74,11 +74,16 @@ func (s *Service) ApplyAgentStarted(ctx context.Context, tx *store.Tx, machineID
 	}
 
 	// A start that resumed a session without a turn becomes idle, and every other start works on
-	// its opening turn.
+	// its opening turn. A start that opened another session than the saved one clears the reading
+	// of the context window, because the reading belongs to the old session.
 	var opened *int64
 	err = tx.QueryRow(ctx, `
 UPDATE agents SET run_id = $2, session_id = $3, model_id = $4, effort_id = $5, mode_id = $6,
     started_at = clock_timestamp(),
+    context_used_tokens = CASE WHEN session_id IS DISTINCT FROM $3 THEN NULL ELSE context_used_tokens END,
+    context_window_tokens = CASE WHEN session_id IS DISTINCT FROM $3 THEN NULL ELSE context_window_tokens END,
+    context_observed_at = CASE WHEN session_id IS DISTINCT FROM $3 THEN NULL ELSE context_observed_at END,
+    context_event_number = CASE WHEN session_id IS DISTINCT FROM $3 THEN NULL ELSE context_event_number END,
     state = CASE WHEN start_without_turn THEN 'idle' ELSE 'working' END,
     active_turn = CASE WHEN start_without_turn THEN NULL ELSE start_turn END,
     start_without_turn = false, state_thread_revision = thread_revision,

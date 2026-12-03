@@ -13,7 +13,8 @@ import { ProjectShell, TalkToggle } from './mission';
 import { RepoDesign } from './design';
 import { BrowserPage } from './browser';
 import { MapTab } from './map';
-import { FilesTab } from './files';
+import { FilesTab, ServerFilesTab } from './files';
+import { filesOffered, gitOffered } from '../server/checkouts';
 import { GitTab } from './git';
 import { RepoCenter, RepoWidgets } from './center';
 import { TerminalPanel } from './terminal';
@@ -101,13 +102,16 @@ export function RepoView({ s, repoId, route, shell: Shell }: { s: State; repoId:
     </div></div>;
 
     const unavailable = <NotConnected what={terminal ? 'The terminal' : tab === 'files' ? 'Files' : 'This page'} />;
+    // Files and Git show the main checkout when the server answers them.
+    const code = terminal ? null : tab === 'files' && filesOffered() ? <ServerFilesTab s={s} place={{ repositoryId: r.id }} base={`/r/${r.id}`} name={r.name} route={route} />
+      : tab === 'git' && gitOffered() ? <GitTab s={s} project={mainOf(s, r)} place={{ repositoryId: r.id }} /> : null;
     // On a server that runs agents, the repository agent talks to the owner beside the views, as a project lead does.
     if (s.server.agentMode && Shell) {
       const agent = repositoryAgentOf(s, r.id); const who = t('repositories.page.repository_agent');
       const body = tab === 'center' ? <RepoCenter s={s} repo={r} /> : tab === 'board' ? <RepoBoard s={s} repo={r} route={route} />
-        : tab === 'design' ? <>{designNav()}{unavailable}</> : unavailable;
+        : tab === 'design' ? <>{designNav()}{unavailable}</> : code ?? unavailable;
       return <div class="workspace"><div class="view">
-        <Shell s={s} lead={agent} column={agent ? undefined : <StartRepositoryAgent key={r.id} s={s} r={r} />} label={who} path={route.path} home={false} flush={tab === 'board'}
+        <Shell s={s} lead={agent} column={agent ? undefined : <StartRepositoryAgent key={r.id} s={s} r={r} />} label={who} path={route.path} home={false} flush={tab === 'board' || !!code}
           tabrow={<nav class="tabrow" aria-label={t('repo.repo_view.repository_views')}>
             <TalkToggle s={s} home={false} locked={false} who={who} short={t('repositories.page.agent_short')} />
             {tabLinks}
@@ -122,8 +126,8 @@ export function RepoView({ s, repoId, route, shell: Shell }: { s: State; repoId:
         {tabLinks}
         {tab === 'center' && <div class="tab-end not-phone"><RepoWidgets s={s} /></div>}
       </nav>
-      <div class="view-body">
-        {tab === 'center' ? <RepoCenter s={s} repo={r} /> : tab === 'design' ? <>{designNav()}{unavailable}</> : unavailable}
+      <div class="view-body" style={code ? 'overflow:hidden;display:flex;flex-direction:column' : ''}>
+        {tab === 'center' ? <RepoCenter s={s} repo={r} /> : tab === 'design' ? <>{designNav()}{unavailable}</> : code ?? unavailable}
       </div>
     </div></div>;
   }

@@ -390,6 +390,8 @@ func validAgentReport(event *linkv1.Event) bool {
 		closed := report.RequestClosed
 		return closed != nil && validAgentIdentity(closed.GetAgentId(), closed.GetStartId(), closed.GetRunId()) &&
 			validReportNumber(closed.GetRequest())
+	case *linkv1.Event_ContextObserved:
+		return report != nil && validContextObserved(report.ContextObserved)
 	case *linkv1.Event_MessageDelivered:
 		if report == nil {
 			return false
@@ -402,6 +404,17 @@ func validAgentReport(event *linkv1.Event) bool {
 	default:
 		return false
 	}
+}
+
+// contextTokenLimit bounds both numbers of ContextObserved, as the runner bounds a reading.
+const contextTokenLimit = 10_000_000
+
+// validContextObserved checks a reading of the context: its agent, start and producing run, a
+// context window from 1 through 10,000,000 tokens, and tokens in use from 0 through 10,000,000.
+func validContextObserved(observed *linkv1.ContextObserved) bool {
+	return observed != nil && validAgentIdentity(observed.GetAgentId(), observed.GetStartId(), observed.GetRunId()) &&
+		observed.GetWindowTokens() >= 1 && observed.GetWindowTokens() <= contextTokenLimit &&
+		observed.GetUsedTokens() <= contextTokenLimit
 }
 
 func validAgentIdentity(agent, start, run string) bool {
@@ -641,8 +654,8 @@ func validThreadOutput(output *linkv1.ThreadOutput) bool {
 		}
 		note := part.Note
 		return note != nil && output.GetKind() == linkv1.ThreadOutputKind_THREAD_OUTPUT_KIND_NOTE &&
-			(note.GetKind() == linkv1.OutputNoteKind_OUTPUT_NOTE_KIND_PERMISSION_REFUSED ||
-				note.GetKind() == linkv1.OutputNoteKind_OUTPUT_NOTE_KIND_MODE_SET_BACK) &&
+			note.GetKind() >= linkv1.OutputNoteKind_OUTPUT_NOTE_KIND_PERMISSION_REFUSED &&
+			note.GetKind() <= linkv1.OutputNoteKind_OUTPUT_NOTE_KIND_COMPACTION_FAILED &&
 			validOptionalReportString(note.Subject, noteSubjectLimit)
 	default:
 		return false

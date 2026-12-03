@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/link"
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
 const maxClaudeSignInBytes = 64 << 10
@@ -130,6 +131,38 @@ func joinSignInSources(sources ...func() ([]string, error)) func() ([]string, er
 		}
 		return values, nil
 	}
+}
+
+// signInCaller is the link's caller of GetSignIn.
+type signInCaller interface {
+	GetSignIn(ctx context.Context, signInID string) (*linkv1.GetSignInResponse, error)
+}
+
+// filteredSignIns hands the runner each sign-in that the server holds, after the output filter
+// learned its secret in every form that secretForms makes (stage 2, part 6, rules 32 and 74). The
+// filter keeps it, and the keepers receive the new list through FilterSecrets (rule 35). The owner's
+// own sign-in files stay in the filter's source (rule 34).
+type filteredSignIns struct {
+	calls  signInCaller
+	filter *link.OutgoingFilter
+}
+
+func (s filteredSignIns) GetSignIn(ctx context.Context, signInID string) (*linkv1.GetSignInResponse, error) {
+	response, err := s.calls.GetSignIn(ctx, signInID)
+	if err != nil {
+		return nil, err
+	}
+	switch material := response.GetMaterial().(type) {
+	case *linkv1.GetSignInResponse_ClaudeToken:
+		s.filter.AddSecrets(secretForms(material.ClaudeToken)...)
+	case *linkv1.GetSignInResponse_ApiKey:
+		s.filter.AddSecrets(secretForms(material.ApiKey)...)
+	default:
+		// A session document or a cloud platform belongs to sprints B and C, which mask their own
+		// values. Until then no runner takes one, and none is handed on unmasked.
+		return nil, link.ErrCallRefused
+	}
+	return response, nil
 }
 
 func secretForms(values ...string) []string {

@@ -1,0 +1,323 @@
+// Stage 2, part 6, item s2-signin-web: the sign-ins that the server holds, on the Harnesses page, in New project, in
+// a refused start's thread and on a machine's details, against a scripted server that offers the SignInService.
+import type { MessageInitShape } from '@bufbuild/protobuf';
+import { timestampFromMs } from '@bufbuild/protobuf/wkt';
+import { Code, ConnectError } from '@connectrpc/connect';
+import {
+  AgentFailureReason, AgentRole, AgentService, AgentState, PermissionLevel, ThreadItemKind, ThreadNoteKind,
+  type AgentSchema, type HarnessChoiceSchema, type ThreadItemSchema,
+} from '@lgtm/api/agents';
+import { ClientService, ClientState } from '@lgtm/api/clients';
+import { ProjectService, type CreateProjectRequest } from '@lgtm/api/projects';
+import { SessionService } from '@lgtm/api/session';
+import {
+  SignInAttemptState, SignInMachineState, SignInMethod, SignInService,
+  type AddSignInRequest, type SignInSchema, type StartMachineSignInRequest, type WatchSignInsResponseSchema,
+} from '@lgtm/api/signins';
+import { AccountLimitSignal } from '@lgtm/api/usage';
+import { expect, type Page } from '@playwright/test';
+import { controlledAgentWatch, serveAgentServer } from './support/agent-server';
+import { controlledWatch, serveWebsite, test } from './support/repository-server';
+
+type SignInInit = MessageInitShape<typeof SignInSchema>;
+type Agent = MessageInitShape<typeof AgentSchema>;
+type Item = MessageInitShape<typeof ThreadItemSchema>;
+const exact = { exact: true };
+const NOW = Date.parse('2026-12-02T09:00:00Z');
+const MIN = 60_000;
+const ts = (ms: number) => timestampFromMs(ms);
+
+const desk = { id: 'desk', name: 'Desk machine', state: ClientState.ONLINE, agentLimit: 4, harnessesScanned: true, harnesses: [{ harness: 'claude', version: '2.4.1' }] };
+const laptop = { id: 'laptop', name: 'Laptop machine', state: ClientState.ONLINE, agentLimit: 4, harnessesScanned: true, harnesses: [{ harness: 'claude', version: '2.4.1' }] };
+const folder = { id: 'sign-in-folder', clientId: desk.id, resolvedPath: '/fixture/sign-ins' };
+const repository = { id: 'sign-in-repo', name: 'Sign-in repository', mainBranch: 'main', folders: [folder] };
+const project = {
+  id: 'sign-in-project', name: 'Sign-in project', goal: 'Show the sign-ins.', leadAgentId: 'sign-in-lead',
+  repositoryId: repository.id, folderId: folder.id, clientId: desk.id,
+};
+const description = (clientId: string): MessageInitShape<typeof HarnessChoiceSchema> => ({
+  id: clientId + '-claude', clientId, harness: 'claude',
+  result: { case: 'description', value: { signedIn: true, adapterVersion: '0.31.0', modes: [{ id: 'auto', label: 'Auto' }], defaultModelEfforts: [], models: [{ id: 'opus', label: 'Opus 5.5', efforts: [] }] } },
+});
+
+const MAX = '11111111-1111-4111-8111-111111111111';
+const TEAM = '22222222-2222-4222-8222-222222222222';
+const SPARE = '33333333-3333-4333-8333-333333333333';
+const max: SignInInit = {
+  id: MAX, harness: 'claude', name: 'Max', enabled: true, position: 0, addedAt: ts(NOW - 60 * MIN),
+  machines: [
+    { clientId: desk.id, state: SignInMachineState.WORKS, account: 'owner@example.com', preferred: true, checkedAt: ts(NOW - 2 * MIN) },
+    { clientId: laptop.id, state: SignInMachineState.REFUSED, checkedAt: ts(NOW - 2 * MIN) },
+  ],
+  limits: [
+    { key: 'five_hour', windowMinutes: 300, usedBasisPoints: 3400, observedAt: ts(NOW - MIN), resetsAt: ts(NOW + 90 * MIN), signal: AccountLimitSignal.ALLOWED },
+    { key: 'seven_day', windowMinutes: 10080, usedBasisPoints: 6700, observedAt: ts(NOW - MIN), resetsAt: ts(NOW + 3 * 24 * 60 * MIN), signal: AccountLimitSignal.ALLOWED },
+  ],
+};
+const team: SignInInit = {
+  id: TEAM, harness: 'claude', name: 'Team', enabled: true, position: 1,
+  machines: [{ clientId: desk.id, state: SignInMachineState.SIGNED_OUT }, { clientId: laptop.id, state: SignInMachineState.SIGNED_OUT }],
+};
+const spare: SignInInit = {
+  id: SPARE, harness: 'claude', name: 'Spare', enabled: true, position: 2,
+  machines: [{ clientId: desk.id, state: SignInMachineState.WORKS }, { clientId: laptop.id, state: SignInMachineState.NOT_CHECKED }],
+};
+
+const lead: Agent = {
+  id: project.leadAgentId, name: 'Sign-in lead', role: AgentRole.PROJECT_LEAD, projectId: project.id, clientId: desk.id,
+  harness: 'claude', permissionLevel: PermissionLevel.AUTOMATIC_REVIEW, state: AgentState.IDLE, threadRevision: 1n, signInId: MAX,
+  startedAt: ts(NOW - 30 * MIN),
+};
+
+const untilAborted = (signal: AbortSignal) => new Promise<void>((done) => {
+  if (signal.aborted) done();
+  else signal.addEventListener('abort', () => done(), { once: true });
+});
+
+interface Recorded<T> { body: T; key: string | null }
+async function peer(pageOrigin: string) {
+  const agents = controlledAgentWatch(AgentService.method.watchAgents);
+  const thread = controlledAgentWatch(AgentService.method.watchThread);
+  const signIns = controlledWatch<MessageInitShape<typeof WatchSignInsResponseSchema>>();
+  const output = controlledWatch<{ offset: bigint; data: Uint8Array }>();
+  const calls = {
+    add: [] as Recorded<AddSignInRequest>[], update: [] as Recorded<unknown>[], remove: [] as Recorded<unknown>[],
+    preferred: [] as Recorded<unknown>[], start: [] as Recorded<StartMachineSignInRequest>[], input: [] as Recorded<{ sequence: bigint; data: Uint8Array }>[],
+    project: [] as Recorded<CreateProjectRequest>[], check: [] as Recorded<unknown>[],
+  };
+  const key = (header: Headers) => header.get('Lgtm-Request-Key');
+  const server = await serveAgentServer({
+    pageOrigin, tls: true,
+    routes(router) {
+      router.rpc(SessionService.method.getServer, () => ({
+        product: 'lgtm-studio', contract: 1, signedIn: true, services: [ProjectService.typeName, AgentService.typeName, SignInService.typeName],
+      }));
+      router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
+        yield { change: { case: 'all', value: { clients: [desk, laptop] } } };
+        await untilAborted(signal);
+      });
+      router.rpc(ProjectService.method.watchRepositories, async function* (_, { signal }) {
+        yield { change: { case: 'all', value: { repositories: [repository] } } };
+        await untilAborted(signal);
+      });
+      router.rpc(ProjectService.method.watchProjects, async function* (_, { signal }) {
+        yield { change: { case: 'all', value: { projects: [project] } } };
+        await untilAborted(signal);
+      });
+      router.rpc(AgentService.method.watchHarnessChoices, async function* (_, { signal }) {
+        yield { change: { case: 'all', value: { choices: [description(desk.id), description(laptop.id)] } } };
+        await untilAborted(signal);
+      });
+      for (const endpoint of [agents, thread]) endpoint.register(router);
+      router.rpc(SignInService.method.watchSignIns, (_, { signal }) => signIns.read(signal));
+      router.rpc(SignInService.method.addSignIn, (body, context) => {
+        calls.add.push({ body, key: key(context.requestHeader) });
+        return { signIn: { id: '44444444-4444-4444-8444-444444444444', harness: body.harness, name: body.name, enabled: true, position: 3 } };
+      });
+      router.rpc(SignInService.method.updateSignIn, (body, context) => { calls.update.push({ body, key: key(context.requestHeader) }); return {}; });
+      router.rpc(SignInService.method.removeSignIn, (body, context) => { calls.remove.push({ body, key: key(context.requestHeader) }); return {}; });
+      router.rpc(SignInService.method.checkSignIn, (body, context) => { calls.check.push({ body, key: key(context.requestHeader) }); return {}; });
+      router.rpc(SignInService.method.setMachinePreferred, (body, context) => { calls.preferred.push({ body, key: key(context.requestHeader) }); return {}; });
+      router.rpc(SignInService.method.startMachineSignIn, (body, context) => {
+        calls.start.push({ body, key: key(context.requestHeader) });
+        return { attempt: { id: 'attempt-1', clientId: body.clientId, state: SignInAttemptState.STARTING, expiresAt: ts(NOW + 15 * MIN) } };
+      });
+      router.rpc(SignInService.method.followSignInOutput, (_, { signal }) => output.read(signal));
+      router.rpc(SignInService.method.sendSignInInput, (body, context) => {
+        calls.input.push({ body: { sequence: body.sequence, data: body.data }, key: key(context.requestHeader) });
+        return {};
+      });
+      router.rpc(ProjectService.method.createProject, (body, context) => {
+        calls.project.push({ body, key: key(context.requestHeader) });
+        throw new ConnectError('The fixture keeps no project.', Code.FailedPrecondition);
+      });
+    },
+  });
+  return { origin: server.origin, close: server.stop, agents, thread, signIns, output, calls };
+}
+
+type Rig = Awaited<ReturnType<typeof peer>> & { websiteOrigin: string };
+const signInTest = test.extend<{ rig: Rig }>({
+  rig: async ({ page, website }, use) => {
+    const web = await serveWebsite(website);
+    try {
+      const server = await peer(web.origin);
+      try {
+        const allowed = new Set([web.origin, server.origin]);
+        await page.route('**/*', (route) => allowed.has(new URL(route.request().url()).origin) ? route.continue() : route.abort());
+        await page.addInitScript((origin) => localStorage.setItem('lgtm:server', origin), server.origin);
+        await page.clock.setFixedTime(NOW);
+        await use({ ...server, websiteOrigin: web.origin });
+      } finally {
+        await server.close();
+      }
+    } finally {
+      await web.stop();
+    }
+  },
+});
+signInTest.use({ ignoreHTTPSErrors: true });
+
+async function enter(page: Page, rig: Rig, path: string, agents: Agent[] = [lead], list: SignInInit[] | null = [max, team, spare]) {
+  await page.goto(`${rig.websiteOrigin}/#${path}`);
+  // The website is built and started for each test, which takes longer than the default poll on a loaded machine.
+  await expect.poll(() => rig.agents.attempts.length, { timeout: 20_000 }).toBe(1);
+  rig.agents.attempts[0]!.send({ change: { case: 'all', value: { agents } } });
+  if (list) await answerSignIns(rig, list);
+}
+async function answerSignIns(rig: Rig, list: SignInInit[]) {
+  await expect.poll(() => rig.signIns.attempts.length, { timeout: 20_000 }).toBeGreaterThan(0);
+  rig.signIns.attempts.at(-1)!.send({ change: { case: 'all', value: { signIns: list } } });
+}
+async function recorded<T>(list: readonly T[], index: number, label: string): Promise<T> {
+  await expect.poll(() => list.length, { message: label }).toBeGreaterThan(index);
+  return list[index]!;
+}
+const claudeCard = (page: Page) => page.getByRole('region', { name: 'Claude Code', ...exact });
+const row = (page: Page, name: string) => claudeCard(page).getByRole('group', { name, ...exact });
+
+signInTest('the Harnesses page lists each sign-in with its machines, and a pasted token is sent once and never shown', async ({ page, rig }) => {
+  await enter(page, rig, '/harnesses');
+  const maxRow = row(page, 'Max');
+  await expect(maxRow).toContainText('Desk machine · Works');
+  await expect(maxRow).toContainText('Laptop machine · Refused');
+  await expect(maxRow).toContainText('owner@example.com');
+  await expect(maxRow).toContainText('34%');
+  await expect(maxRow).toContainText('67%');
+  await expect(maxRow.getByText('Default', exact)).toBeVisible();
+  await expect(maxRow.getByRole('button', { name: 'Used by 1 agent', ...exact })).toBeVisible();
+  await expect(row(page, 'Team')).toContainText('Desk machine · Signed out');
+  await expect(row(page, 'Spare')).toContainText('Laptop machine · Not checked');
+
+  // The order of the rows is the order of the harness's sign-ins.
+  await expect(claudeCard(page).locator('.svc-sub b').filter({ hasText: /^(Max|Team|Spare)$/ })).toHaveText(['Max', 'Team', 'Spare']);
+
+  await claudeCard(page).getByRole('button', { name: 'Add account', ...exact }).click();
+  const dialog = page.getByRole('dialog', { name: 'Add account · Claude Code', ...exact });
+  await dialog.getByRole('textbox', { name: 'Name', ...exact }).fill('Home');
+  await dialog.getByRole('radio', { name: 'A separate sign-in', ...exact }).check();
+  const token = 'sk-ant-oat01-fixture-token';
+  await dialog.getByLabel('Token', exact).fill('has a space');
+  await expect(dialog.getByText('A token is printable characters without spaces, at most 4,096 bytes.', exact)).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Add account', ...exact })).toBeDisabled();
+  await dialog.getByLabel('Token', exact).fill(token);
+  await dialog.getByRole('button', { name: 'Add account', ...exact }).click();
+  const add = await recorded(rig.calls.add, 0, 'AddSignIn reached the server.');
+  expect(add.body).toMatchObject({ harness: 'claude', name: 'Home', secret: { case: 'claudeToken', value: token } });
+  expect(add.key, 'The change carries a request key.').toBeTruthy();
+  await expect(dialog).toHaveCount(0);
+
+  const home: SignInInit = { id: '44444444-4444-4444-8444-444444444444', harness: 'claude', name: 'Home', enabled: true, position: 3,
+    machines: [{ clientId: desk.id, state: SignInMachineState.WORKS }, { clientId: laptop.id, state: SignInMachineState.WORKS }] };
+  rig.signIns.attempts.at(-1)!.send({ change: { case: 'saved', value: home } });
+  await expect(row(page, 'Home')).toContainText('Desk machine · Works');
+  await expect(page.getByText(token)).toHaveCount(0);
+  expect(await page.content(), 'The page holds no form of the token.').not.toContain(token);
+
+  // A machine's details count the sign-ins that work there. A change of page keeps the open watch and its list.
+  const before = rig.signIns.attempts.length;
+  await page.evaluate(() => { location.hash = '#/machines'; });
+  await page.getByRole('button', { name: 'Show details for Desk machine', ...exact }).click();
+  await expect(page.locator('[data-sign-ins="claude"]').first()).toHaveText('· 3 sign-ins work');
+  expect(rig.signIns.attempts.length, 'The change of page opened no second watch.').toBe(before);
+});
+
+signInTest('the row\'s actions reach the server, and a removal names the agents that stop', async ({ page, rig }) => {
+  const worker: Agent = { ...lead, id: 'sign-in-worker', name: 'Builder 1', role: AgentRole.BUILDER, startedByAgentId: lead.id, state: AgentState.WORKING };
+  const stopped: Agent = { ...lead, id: 'sign-in-old', name: 'Builder 2', role: AgentRole.BUILDER, startedByAgentId: lead.id, state: AgentState.STOPPED };
+  await enter(page, rig, '/harnesses', [lead, worker, stopped]);
+  const maxRow = row(page, 'Max');
+  await expect(maxRow.getByRole('button', { name: 'Used by 3 agents', ...exact })).toBeVisible();
+  const menu = async (label: string) => {
+    await maxRow.getByRole('button', { name: 'Actions for Max', ...exact }).click();
+    await page.getByRole('menuitem', { name: label }).or(page.getByRole('menuitemcheckbox', { name: label })).or(page.getByRole('menuitemradio', { name: label })).first().click();
+  };
+
+  await menu('Turn off');
+  expect((await recorded(rig.calls.update, 0, 'Turn off')).body).toMatchObject({ signInId: MAX, enabled: false });
+  await menu('Use for new agents on Laptop machine');
+  expect((await recorded(rig.calls.preferred, 0, 'The mark for new agents')).body).toMatchObject({ signInId: MAX, clientId: laptop.id, preferred: true });
+  await menu('Move down');
+  expect((await recorded(rig.calls.update, 1, 'Move down')).body).toMatchObject({ signInId: MAX, position: 1 });
+  await maxRow.getByRole('combobox', { name: 'Model for new agents on Max', ...exact }).selectOption({ label: 'Opus 5.5' });
+  expect((await recorded(rig.calls.update, 2, 'The model for new agents')).body).toMatchObject({ signInId: MAX, defaultModelId: 'opus' });
+  await menu('Check sign-in again');
+  expect((await recorded(rig.calls.check, 0, 'Check')).body).toMatchObject({ signInId: MAX });
+
+  await menu('Remove');
+  const dialog = page.getByRole('dialog', { name: 'Remove Claude Code · Max?', ...exact });
+  await expect(dialog.getByText('The 2 active agents on it will stop.', exact)).toBeVisible();
+  const stopping = dialog.getByRole('list', { name: 'Agents that stop', ...exact });
+  await expect(stopping.getByRole('link')).toHaveText(['Sign-in lead', 'Builder 1']);
+  await dialog.getByRole('button', { name: 'Remove sign-in', ...exact }).click();
+  const removal = await recorded(rig.calls.remove, 0, 'RemoveSignIn reached the server.');
+  expect(removal.body).toMatchObject({ signInId: MAX });
+  expect(removal.key).toBeTruthy();
+  await expect(dialog).toHaveCount(0);
+});
+
+signInTest('"Sign in here" runs the sign-in terminal on the chosen machine and sends the owner\'s keys', async ({ page, rig }) => {
+  await enter(page, rig, '/harnesses');
+  await row(page, 'Team').getByRole('button', { name: 'Sign in', ...exact }).click();
+  const dialog = page.getByRole('dialog', { name: 'Sign in · Team', ...exact });
+  await expect(dialog.getByRole('combobox', { name: 'Machine', ...exact })).toHaveValue(desk.id);
+  await dialog.getByRole('button', { name: 'Sign in here', ...exact }).click();
+  const start = await recorded(rig.calls.start, 0, 'StartMachineSignIn reached the server.');
+  expect(start.body).toMatchObject({ signInId: TEAM, clientId: desk.id, method: SignInMethod.TERMINAL });
+
+  await expect.poll(() => rig.output.attempts.length).toBe(1);
+  rig.output.attempts[0]!.send({ offset: 0n, data: new TextEncoder().encode('Open https://claude.example/oauth and paste the code\r\nCode: ') });
+  const log = dialog.getByRole('log', { name: 'Sign-in output', ...exact });
+  await expect(log).toContainText('paste the code');
+  // A piece that repeats output already shown adds nothing.
+  rig.output.attempts[0]!.send({ offset: 0n, data: new TextEncoder().encode('Open https://claude.example/oauth and paste the code\r\nCode: ') });
+  await dialog.getByRole('textbox', { name: 'Sign-in terminal keys', ...exact }).press('a');
+  await dialog.getByRole('textbox', { name: 'Sign-in terminal keys', ...exact }).press('Enter');
+  const first = await recorded(rig.calls.input, 0, 'The first key');
+  const second = await recorded(rig.calls.input, 1, 'The second key');
+  expect([first.body.sequence, new TextDecoder().decode(first.body.data)]).toEqual([1n, 'a']);
+  expect([second.body.sequence, new TextDecoder().decode(second.body.data)]).toEqual([2n, '\r']);
+  await expect(log).toHaveText('Open https://claude.example/oauth and paste the code\nCode: ');
+
+  rig.signIns.attempts.at(-1)!.send({ change: { case: 'saved', value: {
+    ...team, machines: [{ clientId: desk.id, state: SignInMachineState.WORKS }, { clientId: laptop.id, state: SignInMachineState.WORKS }],
+    attempt: { id: 'attempt-1', clientId: desk.id, state: SignInAttemptState.SIGNED_IN, expiresAt: ts(NOW + 15 * MIN) },
+  } } });
+  await expect(dialog.getByRole('status').filter({ hasText: 'Signed in' })).toBeVisible();
+  await expect(row(page, 'Team')).toContainText('Desk machine · Works');
+});
+
+signInTest('New project chooses the preferred sign-in, and a refused start names its sign-in in the thread', async ({ page, rig }) => {
+  const refused: Agent = { ...lead, state: AgentState.FAILED, threadRevision: 2n, failure: { beforeStart: true, reason: AgentFailureReason.SIGNED_OUT } };
+  await enter(page, rig, `/p/${project.id}/conversation/${lead.id}`, [refused], null);
+  await expect.poll(() => rig.thread.attempts.length, { timeout: 20_000 }).toBeGreaterThan(0);
+  const renewed: Item = { number: 2n, turn: 1n, threadRevision: 2n, kind: ThreadItemKind.NOTE, content: { case: 'note', value: { kind: ThreadNoteKind.SIGN_IN_RENEWED, subject: 'Max' } } };
+  const goal: Item = { number: 1n, turn: 1n, threadRevision: 1n, kind: ThreadItemKind.USER, content: { case: 'text', value: project.goal } };
+  rig.thread.attempts.at(-1)!.send({ change: { case: 'all', value: { threadRevision: 2n, items: [goal, renewed] } }, position: { value: 500n } });
+
+  await expect(page.getByText('The new sign-in of Max took effect.', exact)).toBeVisible();
+  // The note of the refused start reads the sign-ins once the thread shows the failed start.
+  await answerSignIns(rig, [max, team, spare]);
+  const note = page.getByRole('note', { name: 'Sign-in refused', ...exact });
+  await expect(note).toContainText('The harness on Desk machine refused the sign-in Max.');
+  await expect(note.getByRole('link', { name: 'Max', ...exact })).toHaveAttribute('href', `#/harnesses?sign-in=${MAX}`);
+  await note.getByRole('button', { name: 'Sign in on Desk machine', ...exact }).click();
+  await expect(page.getByRole('dialog', { name: 'Sign in · Max', ...exact })).toBeVisible();
+  await page.getByRole('dialog', { name: 'Sign in · Max', ...exact }).getByRole('button', { name: 'Done', ...exact }).click();
+
+  await note.getByRole('link', { name: 'Max', ...exact }).click();
+  await expect(row(page, 'Max')).toHaveClass(/usg-here/);
+
+  await page.evaluate((opener) => (window as unknown as { lgtm: { act: { openDialog(d: object): void } } }).lgtm.act.openDialog(opener), { type: 'new-project', machine: desk.id, repo: repository.id });
+  const dialog = page.getByRole('dialog', { name: 'New project', ...exact });
+  await dialog.getByRole('textbox', { name: 'Goal', ...exact }).fill('Start with the spare sign-in.');
+  const account = dialog.getByRole('button', { name: 'Account', ...exact });
+  await expect(account, 'The preferred sign-in on the machine is chosen.').toHaveText('Max');
+  await account.click();
+  // A sign-in that is signed out on the machine is not offered.
+  await expect(page.getByRole('menuitemradio', { name: 'Team', ...exact })).toHaveCount(0);
+  await page.getByRole('menuitemradio', { name: 'Spare', ...exact }).click();
+  await dialog.getByRole('button', { name: 'Create project', ...exact }).click();
+  const created = await recorded(rig.calls.project, 0, 'CreateProject reached the server.');
+  expect(created.body).toMatchObject({ clientId: desk.id, repositoryId: repository.id, harness: 'claude', signInId: SPARE });
+});

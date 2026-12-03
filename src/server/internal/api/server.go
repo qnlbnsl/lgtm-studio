@@ -69,6 +69,13 @@ type Options struct {
 	// Requests is the requests that agents wait on, their answers and the permission settings.
 	// GetServer lists it when it is mounted.
 	Requests lgtmv1connect.RequestServiceHandler
+	// SignIns is the harness sign-ins that the server holds. GetServer lists it when it is mounted.
+	// Stage 2, part 6.
+	SignIns lgtmv1connect.SignInServiceHandler
+	// Files and Git are the files and the Git state of the checkouts, through the machines' service
+	// streams. GetServer lists each when it is mounted. Stage 2, part 9.
+	Files lgtmv1connect.FileServiceHandler
+	Git   lgtmv1connect.GitServiceHandler
 	// Streams mounts StreamService, which carries the website's watches over one shared stream.
 	// GetServer lists it when it is mounted.
 	Streams bool
@@ -99,6 +106,9 @@ const bodyFraming = 1 << 10
 // linkReadLimit bounds each incoming Link message after decompression.
 const linkReadLimit = 64 << 10
 
+// fileWriteReadMaxBytes allows a save of 1 MiB of text and the other fields of its request.
+const fileWriteReadMaxBytes = 1<<20 + 4<<10
+
 const healthPath = "/healthz"
 
 // protocolPrefix starts every path of the contract's packages, web and link alike.
@@ -123,6 +133,9 @@ var linkProcedures = map[string]bool{
 	linkv1connect.LinkServiceOpenProcedure:                 true,
 	linkv1connect.LinkServiceGetStartInstructionsProcedure: true,
 	linkv1connect.LinkServiceCallToolProcedure:             true,
+	linkv1connect.LinkServiceServeProcedure:                true,
+	linkv1connect.LinkServiceGetSignInProcedure:            true,
+	linkv1connect.LinkServicePutSignInProcedure:            true,
 }
 
 // webProcedures holds every generated procedure of the web services.
@@ -168,6 +181,9 @@ var webProcedures = map[string]bool{
 	lgtmv1connect.AgentServiceListThreadItemsProcedure:     true,
 	lgtmv1connect.AgentServiceGetToolOutputProcedure:       true,
 	lgtmv1connect.AgentServiceSetAgentLevelProcedure:       true,
+	// The extras of a conversation, stage 2, part 8.
+	lgtmv1connect.AgentServiceSetAgentChoicesProcedure: true,
+	lgtmv1connect.AgentServiceCompactAgentProcedure:    true,
 
 	lgtmv1connect.MapServiceWatchMapProcedure:   true,
 	lgtmv1connect.MapServiceBuildMapProcedure:   true,
@@ -214,6 +230,20 @@ var webProcedures = map[string]bool{
 	lgtmv1connect.UsageServiceListUsageFindingsProcedure: true,
 	lgtmv1connect.UsageServiceActOnUsageFindingProcedure: true,
 
+	lgtmv1connect.SignInServiceWatchSignInsProcedure:        true,
+	lgtmv1connect.SignInServiceAddSignInProcedure:           true,
+	lgtmv1connect.SignInServiceReplaceSignInSecretProcedure: true,
+	lgtmv1connect.SignInServiceUpdateSignInProcedure:        true,
+	lgtmv1connect.SignInServiceRemoveSignInProcedure:        true,
+	lgtmv1connect.SignInServiceCheckSignInProcedure:         true,
+	lgtmv1connect.SignInServiceStartMachineSignInProcedure:  true,
+	lgtmv1connect.SignInServiceCancelMachineSignInProcedure: true,
+	lgtmv1connect.SignInServiceFollowSignInOutputProcedure:  true,
+	lgtmv1connect.SignInServiceSendSignInInputProcedure:     true,
+	lgtmv1connect.SignInServiceSignOutProcedure:             true,
+	lgtmv1connect.SignInServiceSetMachinePreferredProcedure: true,
+	lgtmv1connect.SignInServiceWatchSignInMethodsProcedure:  true,
+
 	lgtmv1connect.RequestServiceWatchRequestsProcedure:           true,
 	lgtmv1connect.RequestServiceAnswerRequestProcedure:           true,
 	lgtmv1connect.RequestServiceWatchPermissionSettingsProcedure: true,
@@ -222,6 +252,30 @@ var webProcedures = map[string]bool{
 	lgtmv1connect.StreamServiceOpenStreamsProcedure: true,
 	lgtmv1connect.StreamServiceStartStreamProcedure: true,
 	lgtmv1connect.StreamServiceStopStreamProcedure:  true,
+
+	// The checkouts, stage 2, part 9.
+	lgtmv1connect.FileServiceListCheckoutsProcedure: true,
+	lgtmv1connect.FileServiceListFolderProcedure:    true,
+	lgtmv1connect.FileServiceSearchFilesProcedure:   true,
+	lgtmv1connect.FileServiceReadFileProcedure:      true,
+	lgtmv1connect.FileServiceWriteFileProcedure:     true,
+	lgtmv1connect.FileServiceCreateEntryProcedure:   true,
+	lgtmv1connect.FileServiceRenameEntryProcedure:   true,
+	lgtmv1connect.FileServiceDeleteEntryProcedure:   true,
+
+	lgtmv1connect.GitServiceGetGitStatusProcedure:     true,
+	lgtmv1connect.GitServiceGetGitDiffProcedure:       true,
+	lgtmv1connect.GitServiceListCommitsProcedure:      true,
+	lgtmv1connect.GitServiceGetCommitProcedure:        true,
+	lgtmv1connect.GitServiceStageFilesProcedure:       true,
+	lgtmv1connect.GitServiceDiscardChangesProcedure:   true,
+	lgtmv1connect.GitServiceCommitChangesProcedure:    true,
+	lgtmv1connect.GitServiceUpdateFromBaseProcedure:   true,
+	lgtmv1connect.GitServiceCheckIntegrationProcedure: true,
+	lgtmv1connect.GitServiceIntegrateTeamProcedure:    true,
+	lgtmv1connect.GitServiceGetConflictProcedure:      true,
+	lgtmv1connect.GitServiceResolveConflictProcedure:  true,
+	lgtmv1connect.GitServiceFinishMergeProcedure:      true,
 }
 
 // workProcedures holds every procedure of WorkService. The parts of the board answer them, and a
@@ -364,7 +418,9 @@ func NewHandler(options Options) http.Handler {
 			lgtmv1connect.AgentServiceResumeAgentProcedure,
 			lgtmv1connect.AgentServiceListThreadItemsProcedure,
 			lgtmv1connect.AgentServiceGetToolOutputProcedure,
-			lgtmv1connect.AgentServiceSetAgentLevelProcedure)
+			lgtmv1connect.AgentServiceSetAgentLevelProcedure,
+			lgtmv1connect.AgentServiceSetAgentChoicesProcedure,
+			lgtmv1connect.AgentServiceCompactAgentProcedure)
 	}
 	if options.Connections != nil {
 		// The redacting decoder keeps a token in a malformed body out of the error's sentence.
@@ -385,6 +441,12 @@ func NewHandler(options Options) http.Handler {
 			lgtmv1connect.UsageServiceListUsageFindingsProcedure,
 			lgtmv1connect.UsageServiceActOnUsageFindingProcedure)
 	}
+	if options.SignIns != nil {
+		// The redacting decoder keeps a token in a malformed body out of the error's sentence.
+		_, handler := lgtmv1connect.NewSignInServiceHandler(redactingSignInService{options.SignIns},
+			protocol, guard, readLimit, redactMalformedWebBody())
+		r.register(transport.WithWriteDeadline(handler), signInProcedures...)
+	}
 	if options.Requests != nil {
 		_, handler := lgtmv1connect.NewRequestServiceHandler(redactingRequestService{options.Requests},
 			protocol, guard, readLimit, redactMalformedWebBody())
@@ -402,6 +464,37 @@ func NewHandler(options Options) http.Handler {
 		_, handler := lgtmv1connect.NewWorkServiceHandler(work,
 			protocol, guard, readLimit, redactMalformedWebBody())
 		r.register(transport.WithWriteDeadline(handler), workProcedures...)
+	}
+	if options.Files != nil {
+		_, handler := lgtmv1connect.NewFileServiceHandler(options.Files,
+			protocol, guard, readLimit, redactMalformedWebBody())
+		r.register(transport.WithWriteDeadline(handler),
+			lgtmv1connect.FileServiceListCheckoutsProcedure,
+			lgtmv1connect.FileServiceListFolderProcedure,
+			lgtmv1connect.FileServiceSearchFilesProcedure,
+			lgtmv1connect.FileServiceReadFileProcedure,
+			lgtmv1connect.FileServiceWriteFileProcedure,
+			lgtmv1connect.FileServiceCreateEntryProcedure,
+			lgtmv1connect.FileServiceRenameEntryProcedure,
+			lgtmv1connect.FileServiceDeleteEntryProcedure)
+	}
+	if options.Git != nil {
+		_, handler := lgtmv1connect.NewGitServiceHandler(options.Git,
+			protocol, guard, readLimit, redactMalformedWebBody())
+		r.register(transport.WithWriteDeadline(handler),
+			lgtmv1connect.GitServiceGetGitStatusProcedure,
+			lgtmv1connect.GitServiceGetGitDiffProcedure,
+			lgtmv1connect.GitServiceListCommitsProcedure,
+			lgtmv1connect.GitServiceGetCommitProcedure,
+			lgtmv1connect.GitServiceStageFilesProcedure,
+			lgtmv1connect.GitServiceDiscardChangesProcedure,
+			lgtmv1connect.GitServiceCommitChangesProcedure,
+			lgtmv1connect.GitServiceUpdateFromBaseProcedure,
+			lgtmv1connect.GitServiceCheckIntegrationProcedure,
+			lgtmv1connect.GitServiceIntegrateTeamProcedure,
+			lgtmv1connect.GitServiceGetConflictProcedure,
+			lgtmv1connect.GitServiceResolveConflictProcedure,
+			lgtmv1connect.GitServiceFinishMergeProcedure)
 	}
 	if options.Streams {
 		// A watch on the shared stream runs through this router, with the checks of a direct call.
@@ -596,8 +689,17 @@ func (r *router) serveWeb(w http.ResponseWriter, req *http.Request, procedure st
 		if r.web[lgtmv1connect.RequestServiceWatchRequestsProcedure] != nil {
 			services = append(services, lgtmv1connect.RequestServiceName)
 		}
+		if r.web[lgtmv1connect.SignInServiceWatchSignInsProcedure] != nil {
+			services = append(services, lgtmv1connect.SignInServiceName)
+		}
 		if r.web[lgtmv1connect.StreamServiceOpenStreamsProcedure] != nil {
 			services = append(services, lgtmv1connect.StreamServiceName)
+		}
+		if r.web[lgtmv1connect.FileServiceListCheckoutsProcedure] != nil {
+			services = append(services, lgtmv1connect.FileServiceName)
+		}
+		if r.web[lgtmv1connect.GitServiceGetGitStatusProcedure] != nil {
+			services = append(services, lgtmv1connect.GitServiceName)
 		}
 		ctx = context.WithValue(ctx, serviceDiscoveryKey{}, services)
 	}
@@ -635,6 +737,8 @@ func webReadMaxBytes(procedure string) int {
 		lgtmv1connect.WorkServiceAddTaskProcedure,
 		lgtmv1connect.WorkServiceCreatePostProcedure:
 		return textReadMaxBytes
+	case lgtmv1connect.FileServiceWriteFileProcedure:
+		return fileWriteReadMaxBytes
 	}
 	if sessionProcedures[procedure] {
 		return sessionReadMaxBytes
@@ -714,6 +818,37 @@ func (s redactingUsageService) WatchAccountUsage(ctx context.Context, req *conne
 		return connect.NewError(connect.CodeInvalidArgument, errors.New(messageMalformed))
 	}
 	return s.UsageServiceHandler.WatchAccountUsage(ctx, req, stream)
+}
+
+// signInProcedures holds every procedure of SignInService. The calls of the attempts and of the
+// sign-in methods answer "unimplemented" until their items land. Stage 2, part 6.
+var signInProcedures = []string{
+	lgtmv1connect.SignInServiceWatchSignInsProcedure,
+	lgtmv1connect.SignInServiceAddSignInProcedure,
+	lgtmv1connect.SignInServiceReplaceSignInSecretProcedure,
+	lgtmv1connect.SignInServiceUpdateSignInProcedure,
+	lgtmv1connect.SignInServiceRemoveSignInProcedure,
+	lgtmv1connect.SignInServiceCheckSignInProcedure,
+	lgtmv1connect.SignInServiceStartMachineSignInProcedure,
+	lgtmv1connect.SignInServiceCancelMachineSignInProcedure,
+	lgtmv1connect.SignInServiceFollowSignInOutputProcedure,
+	lgtmv1connect.SignInServiceSendSignInInputProcedure,
+	lgtmv1connect.SignInServiceSignOutProcedure,
+	lgtmv1connect.SignInServiceSetMachinePreferredProcedure,
+	lgtmv1connect.SignInServiceWatchSignInMethodsProcedure,
+}
+
+// redactingSignInService refuses a malformed watch request with the fixed sentence, as the unary
+// calls do through their interceptor.
+type redactingSignInService struct {
+	lgtmv1connect.SignInServiceHandler
+}
+
+func (s redactingSignInService) WatchSignIns(ctx context.Context, req *connect.Request[lgtmv1.WatchSignInsRequest], stream *connect.ServerStream[lgtmv1.WatchSignInsResponse]) error {
+	if hasMalformedMark(req) {
+		return connect.NewError(connect.CodeInvalidArgument, errors.New(messageMalformed))
+	}
+	return s.SignInServiceHandler.WatchSignIns(ctx, req, stream)
 }
 
 // redactingRequestService refuses a malformed watch request with the fixed sentence, as the unary

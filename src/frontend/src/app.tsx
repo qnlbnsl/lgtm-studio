@@ -26,7 +26,8 @@ import { QuestionsTab, questionsOf, waitingQuestions } from './screens/questions
 import { ProjectShell, StageMark, TalkToggle, TalkPick, showView, EndResultView, leadAsShown } from './screens/mission';
 import { seedDefine, homeTab } from './define';
 import { GitTab, seedGit } from './screens/git';
-import { FilesTab } from './screens/files';
+import { FilesTab, ServerFilesTab } from './screens/files';
+import { filesOffered, gitOffered } from './server/checkouts';
 import { TerminalTab, TerminalPanel, termPlace, seedTerminal } from './screens/terminal';
 import { DesignTab, seedMocks } from './screens/mocks';
 import { RepoDesign } from './screens/design';
@@ -749,6 +750,9 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
     : realPage && tab === 'message-board' ? <MessagesTab s={s} project={project} route={route} />
     : realPage && tab === 'settings' && (!p3 || p3 === 'general') ? <RealProjectGeneral s={s} project={project} />
     : realPage && tab === 'settings' ? <RealProjectSettings s={s} project={project} />
+    // Files and Git show the project's checkouts when the server answers them.
+    : realPage && tab === 'files' && filesOffered() ? <ServerFilesTab s={s} place={{ projectId: project.id }} base={`/p/${project.id}`} name={project.name} route={route} />
+    : realPage && tab === 'git' && gitOffered() ? <GitTab s={s} project={project} place={{ projectId: project.id }} />
     : realPage ? <NotConnected what={realPage.name} />
     : <div class="page">
       <Empty title={tx('app.project_view.this_page_does_not_exist')}>
@@ -806,7 +810,8 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
       <a class="link" href={href(`/p/${project.id}/${homeTab(s, project)}`)}>{tx('app.project_view.open_project')}</a>
     </Empty>
   </div>;
-  const flush = real ? !!realPage && ['end-result', 'questions', 'board', 'sprint', 'message-board'].includes(tab) : ['end-result', 'conversation', 'terminal', 'git', 'files', 'message-board', 'design', 'board', 'sprint', 'questions'].includes(tab);
+  const serverCode = !!realPage && (tab === 'files' && filesOffered() || tab === 'git' && gitOffered());
+  const flush = real ? !!realPage && ['end-result', 'questions', 'board', 'sprint', 'message-board'].includes(tab) || serverCode : ['end-result', 'conversation', 'terminal', 'git', 'files', 'message-board', 'design', 'board', 'sprint', 'questions'].includes(tab);
   // With the terminal open, the view keeps the upper part and the terminal takes the lower part.
   const fill = !viewed && (flush || tab === 'conversation');
   if (term) body = <div class="with-term">
@@ -819,7 +824,7 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
     // A team lead chosen in the switch takes the project lead's place in the conversation's column.
     const talkTo = side && side.role === 'team-lead' ? side : lead;
     return <div class="workspace"><div class="view">
-      <RealProjectShell s={s} lead={talkTo} path={route.path} home={home} flush={fill} list={!!realPage && (tab === 'message-board' || tab === 'questions')} tabrow={<nav class="tabrow"
+      <RealProjectShell s={s} lead={talkTo} path={route.path} home={home} flush={fill} list={!!realPage && (tab === 'message-board' || tab === 'questions') || serverCode} tabrow={<nav class="tabrow"
         aria-label={tx('app.project_view.project_views')} onClick={(e) => { if ((e.target as Element).closest('.tab')) showView(); }}>
         <TalkToggle s={s} home={home} locked={false} />
         <TalkPick s={s} project={project} current={talkTo} />

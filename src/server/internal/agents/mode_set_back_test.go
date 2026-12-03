@@ -21,6 +21,7 @@ func TestModeSetBackNote(t *testing.T) {
 	f.apply(t, f.machine, note(linkv1.OutputNoteKind_OUTPUT_NOTE_KIND_MODE_SET_BACK))
 	f.requireNote(t, 2, 2, webv1.ThreadNoteKind_THREAD_NOTE_KIND_MODE_SET_BACK, &subject)
 	before := f.state(t)
-	f.apply(t, f.machine, note(linkv1.OutputNoteKind(3)))
+	// Kinds 3 and 4 are the notes of a compaction (stage 2, part 8), so 5 is the first unknown kind.
+	f.apply(t, f.machine, note(linkv1.OutputNoteKind(5)))
 	f.requireUnchanged(t, before)
 }

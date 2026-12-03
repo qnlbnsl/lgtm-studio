@@ -521,6 +521,10 @@ func (d *describer) attachUsage(ctx context.Context, launch adapterLaunch, descr
 	description.AccountId = proto.String(id)
 	if account.read {
 		description.AccountUsage = usageObservation(d.harness, id, true, account.limits, account.ordinary, account.sampledAt, d.filter.SafeKey)
+		if d.signInID != "" {
+			// The reading names the sign-in that the description used (stage 2, part 6, rule 47).
+			description.AccountUsage.SignInId = proto.String(d.signInID)
+		}
 		if proto.Size(description) > harnessDescriptionLimit {
 			description.AccountUsage = nil
 		}
@@ -556,6 +560,10 @@ func (r *Runner) checkStartAccount(ctx context.Context, l *lead, request *linkv1
 	}
 	if harness != codexHarness {
 		d.harness = ""
+	}
+	if signInHarness(harness) {
+		// The account of the start's sign-in, read in a new harness folder (harness_home.go).
+		launch.SignIn = r.accountSignIn(l)
 	}
 	account, err := d.readAccount(ctx, launch, false)
 	if err != nil {
@@ -699,11 +707,13 @@ func (s *acpSession) takeTurnUsage(reply <-chan linkv1.TurnOutcome) []*linkv1.Tu
 	return usage
 }
 
-// tapRateLimit reads the forwarded rate-limit event of a Claude Code usage_update without
-// consuming the frame, which the output decoder reads as before. Only a frame that is complete
-// within the reader's buffer is read, and a usage_update is far smaller.
-func (s *acpSession) tapRateLimit(reader *bufio.Reader, session string) {
-	if s.harness == codexHarness || s.setup.Limits == nil {
+// tapUsage reads a usage_update of the session without consuming the frame, which the output
+// decoder reads as before: the forwarded rate-limit event of Claude Code, and the reading of the
+// context of both harnesses (context_use.go). Only a frame that is complete within the reader's
+// buffer is read, and a usage_update is far smaller.
+func (s *acpSession) tapUsage(reader *bufio.Reader, session string) {
+	limits := s.harness != codexHarness && s.setup.Limits != nil
+	if !limits && s.setup.Context == nil {
 		return
 	}
 	buffered, _ := reader.Peek(reader.Buffered())
@@ -712,8 +722,22 @@ func (s *acpSession) tapRateLimit(reader *bufio.Reader, session string) {
 	}
 	for {
 		if at := bytes.IndexByte(buffered, '\n'); at >= 0 {
-			if reading := claudeRateLimitFrame(buffered[:at], session); reading != nil {
-				s.setup.Limits(reading)
+			update, read := readUsageUpdate(buffered[:at], session)
+			if !read {
+				return
+			}
+			if raw, ok := update.meta["_claude/rateLimit"]; limits && ok {
+				if reading := claudeRateLimit(raw); reading != nil {
+					s.setup.Limits(reading)
+				}
+			}
+			if s.setup.Context != nil {
+				used, size, ok := update.contextReading()
+				if !ok {
+					// A reading without a whole used and size is dropped as an invalid one.
+					used, size = 0, 0
+				}
+				s.setup.Context.observe(used, size)
 			}
 			return
 		}
@@ -734,6 +758,8 @@ type runnerUsage struct {
 	mu sync.Mutex
 	// starts maps a start to the harness and account that the server bound it to.
 	starts map[string]usageBinding
+	// signIns maps a bound start to the sign-in that it runs with.
+	signIns map[string]string
 	// rejectedUntil maps a harness and account to the latest reset of a window that a live reading
 	// rejected.
 	rejectedUntil map[usageBinding]time.Time
@@ -744,6 +770,11 @@ type usageBinding struct {
 }
 
 func (u *runnerUsage) bind(start, harness, account string) {
+	u.bindSignIn(start, harness, account, "")
+}
+
+// bindSignIn binds a start that runs with a sign-in, whose reread of its account uses that sign-in.
+func (u *runnerUsage) bindSignIn(start, harness, account, signIn string) {
 	if !validUsageAccountID(account) {
 		return
 	}
@@ -753,12 +784,32 @@ func (u *runnerUsage) bind(start, harness, account string) {
 		u.starts = make(map[string]usageBinding)
 	}
 	u.starts[start] = usageBinding{usageHarness(harness), account}
+	if signIn != "" {
+		if u.signIns == nil {
+			u.signIns = make(map[string]string)
+		}
+		u.signIns[start] = signIn
+	}
+}
+
+// forget drops the binding of a start that ended.
+func (u *runnerUsage) forget(start string) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	delete(u.starts, start)
+	delete(u.signIns, start)
 }
 
 // limitSink returns the receiver of a session's live rate-limit events. Each event becomes a
 // sparse report of the start's bound account, and a later event of the same window replaces one
 // that waits. A start without a binding reports nothing.
 func (r *Runner) limitSink(harness, account string) func(*linkv1.AccountLimitReading) {
+	return r.signInLimitSink(harness, account, "")
+}
+
+// signInLimitSink is limitSink for a start that runs with a sign-in, which names it in each report
+// (stage 2, part 6, rule 47).
+func (r *Runner) signInLimitSink(harness, account, signIn string) func(*linkv1.AccountLimitReading) {
 	if !validUsageAccountID(account) {
 		return nil
 	}
@@ -801,6 +852,9 @@ func (r *Runner) limitSink(harness, account string) func(*linkv1.AccountLimitRea
 				mu.Unlock()
 				sortUsageLimits(limits)
 				observed := usageObservation(harness, account, false, limits, nil, time.Now(), r.opts.Filter.SafeKey)
+				if signIn != "" {
+					observed.SignInId = proto.String(signIn)
+				}
 				if len(observed.GetLimits()) != 0 {
 					_, _ = r.emit(r.ctx, &linkv1.Event{
 						HappenedAt: timestamppb.Now(), Report: &linkv1.Event_AccountUsageObserved{AccountUsageObserved: observed},
@@ -849,25 +903,23 @@ func (r *Runner) usageReported(event *linkv1.Event) {
 		}
 		u.mu.Lock()
 		binding, bound := u.starts[report.TurnEnded.GetStartId()]
+		signIn := u.signIns[report.TurnEnded.GetStartId()]
 		explained := time.Now().Before(u.rejectedUntil[binding])
 		u.mu.Unlock()
 		if bound && !explained {
-			r.rereadUsage(binding)
+			r.rereadUsage(binding, signIn)
 		}
 	case *linkv1.Event_AgentEnded:
-		u.mu.Lock()
-		delete(u.starts, report.AgentEnded.GetStartId())
-		u.mu.Unlock()
+		u.forget(report.AgentEnded.GetStartId())
 	case *linkv1.Event_AgentStartFailed:
-		u.mu.Lock()
-		delete(u.starts, report.AgentStartFailed.GetStartId())
-		u.mu.Unlock()
+		u.forget(report.AgentStartFailed.GetStartId())
 	}
 }
 
 // rereadUsage reads an account's limits once more after an exhaustion that no live reading
-// explained, and reports the complete reading while the harness is still signed in with it.
-func (r *Runner) rereadUsage(binding usageBinding) {
+// explained, and reports the complete reading while the harness is still signed in with it. A start
+// with a sign-in reads its account with the sign-in's token, fetched again, in a new harness folder.
+func (r *Runner) rereadUsage(binding usageBinding, signIn string) {
 	r.mu.Lock()
 	if r.closing {
 		r.mu.Unlock()
@@ -900,6 +952,13 @@ func (r *Runner) rereadUsage(binding usageBinding) {
 			harness: harness, stateDir: r.opts.StateDir, helper: r.opts.HelperExecutable, env: r.opts.Env,
 			filter: r.opts.Filter, start: r.opts.StartGuard, startupLimit: r.opts.GuardStartupLimit,
 		}
+		if signIn != "" && signInHarness(binding.harness) {
+			token, err := fetchClaudeToken(ctx, r.opts.SignIns, signIn)
+			if err != nil {
+				return
+			}
+			launch.SignIn = &harnessSignIn{ClaudeToken: token}
+		}
 		account, err := d.readAccount(ctx, launch, true)
 		if err != nil || account.subject == "" || !account.read {
 			return
@@ -909,6 +968,9 @@ func (r *Runner) rereadUsage(binding usageBinding) {
 			return
 		}
 		observed := usageObservation(binding.harness, binding.account, true, account.limits, account.ordinary, account.sampledAt, r.opts.Filter.SafeKey)
+		if signIn != "" {
+			observed.SignInId = proto.String(signIn)
+		}
 		_, _ = r.emit(ctx, &linkv1.Event{
 			HappenedAt: timestamppb.Now(), Report: &linkv1.Event_AccountUsageObserved{AccountUsageObserved: observed},
 		})

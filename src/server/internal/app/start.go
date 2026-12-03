@@ -19,13 +19,16 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/api"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/auth"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/checkouts"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/config"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/connections"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machinecalls"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/requests"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/reviews"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/signins"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
@@ -138,6 +141,10 @@ type Limits struct {
 	// WorkerStall is how long a working worker may store no output in a turn before its lead hears
 	// of it (production ten minutes).
 	WorkerStall time.Duration
+	// MachineCallReply is how long a machine call waits for its reply (production 20 seconds), and
+	// MachineCallIdle how long a call that carries bytes waits for its next message (production 60
+	// seconds). Stage 2, part 9.
+	MachineCallReply, MachineCallIdle time.Duration
 }
 
 // Start checks the prerequisites in order and returns a listening server, or a *StartupError.
@@ -225,7 +232,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	go st.watchLock()
 
 	migration, cancelMigration := context.WithTimeout(st.life, st.budgets.migration)
-	err = s.Migrate(migration, auth.Migrations(), vault.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), agents.Migrations(), roles.Migrations(), teams.Migrations(), connections.Migrations(), usage.Migrations(), board.Migrations(), workflow.Migrations(), requests.Migrations())
+	err = s.Migrate(migration, auth.Migrations(), vault.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), agents.Migrations(), roles.Migrations(), teams.Migrations(), connections.Migrations(), usage.Migrations(), board.Migrations(), workflow.Migrations(), requests.Migrations(), signins.Migrations())
 	cancelMigration()
 	if err != nil {
 		line := st.interrupted(migration, lineMigrate)
@@ -407,6 +414,19 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	if err := registerRequestHooks(state, requestService, agentService); err != nil {
 		return nil, []string{err.Error()}
 	}
+	// The Sign-ins part keeps the harness sign-ins with their secrets in OpenBao, hands them to
+	// machines through the two calls beside the stream, and deletes a removed machine's sessions.
+	// Stage 2, part 6.
+	signInService := signins.NewService(signins.Options{
+		Store: s, Sessions: sessions, Secrets: client, Registry: registry, Commands: state,
+		Follower: follower, Shutdown: st.life,
+	})
+	if err := state.RegisterPart(link.PartHooks{
+		GetSignIn: signInService.HandOut, PutSignIn: signInService.Receive,
+		MachineRemoved: signInService.MachineRemoved,
+	}); err != nil {
+		return nil, []string{err.Error()}
+	}
 	if err := state.SealSprintFiveParts(); err != nil {
 		return nil, []string{err.Error()}
 	}
@@ -437,6 +457,14 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		Commands: state,
 	})
 	st.workers.Go(func() { streamService.Run(st.life, follower) })
+	// The website reaches the files and the Git state of each checkout through the service stream
+	// that the machine opens beside its stream. A changing call keeps a receipt under its request
+	// key, and the agent of a worktree hears of each change. Stage 2, part 9.
+	machineCalls := machinecalls.NewHub(machinecalls.Limits{Reply: seams.Limits.MachineCallReply, Idle: seams.Limits.MachineCallIdle})
+	streamService.SetServe(func(ctx context.Context, machineID string, stream link.ServeStream) error {
+		return machineCalls.Serve(ctx, machineID, stream)
+	})
+	checkoutService := checkouts.New(s, machineCalls, machinecalls.NewReceipts(s), agentService)
 	clients := machines.NewService(s, sessions, registry, tokens).
 		WithFollower(follower).WithWatchShutdown(st.life).WithLink(state).WithCommands(state)
 	handler := api.NewHandler(api.Options{
@@ -451,7 +479,10 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		Work:        workService,
 		Reviews:     reviewService,
 		Connections: connectionService,
+		SignIns:     signInService,
 		Requests:    requestService,
+		Files:       checkoutService.Files(),
+		Git:         checkoutService.Git(),
 		Streams:     true,
 		// A stop ends each shared stream as promptly as a direct watch.
 		StreamShutdown: st.life,

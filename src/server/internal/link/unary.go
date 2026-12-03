@@ -102,6 +102,61 @@ SELECT agent_starts_received FROM link_connections WHERE machine_id = $1`, machi
 		})
 }
 
+// GetSignIn hands the secret of a sign-in to the machine of the current stream. The part that
+// answers decides whether the machine may have it. Neither the request nor the reply is stored or
+// logged. Stage 2, part 6.
+func (s *Service) GetSignIn(ctx context.Context, req *connect.Request[linkv1.GetSignInRequest]) (*connect.Response[linkv1.GetSignInResponse], error) {
+	msg := req.Msg
+	return serveUnaryLink(ctx, s, req.Header().Values(linkTokenHeader),
+		runUUID.MatchString(msg.GetSignInId()) && proto.Size(msg) <= unaryLinkLimit,
+		func(ctx context.Context, tx *store.Tx, state *State, machineID, _ string) (*linkv1.GetSignInResponse, error) {
+			get, _ := state.signInHandlers()
+			if get == nil {
+				return nil, connect.NewError(connect.CodeUnimplemented, errors.New("No part answers requests for sign-ins."))
+			}
+			return get(ctx, tx, machineID, msg)
+		})
+}
+
+// PutSignIn stores a sign-in that the machine of the current stream read or renewed. Neither the
+// request nor the reply is stored or logged. Stage 2, part 6.
+func (s *Service) PutSignIn(ctx context.Context, req *connect.Request[linkv1.PutSignInRequest]) (*connect.Response[linkv1.PutSignInResponse], error) {
+	msg := req.Msg
+	return serveUnaryLink(ctx, s, req.Header().Values(linkTokenHeader), validPutSignIn(msg),
+		func(ctx context.Context, tx *store.Tx, state *State, machineID, _ string) (*linkv1.PutSignInResponse, error) {
+			_, put := state.signInHandlers()
+			if put == nil {
+				return nil, connect.NewError(connect.CodeUnimplemented, errors.New("No part answers requests for sign-ins."))
+			}
+			return put(ctx, tx, machineID, msg)
+		})
+}
+
+// validPutSignIn checks the bounds of the contract: identifiers, and one document of one to
+// 32,768 bytes or one token of one to 4,096 printable bytes without spaces.
+func validPutSignIn(msg *linkv1.PutSignInRequest) bool {
+	if !runUUID.MatchString(msg.GetSignInId()) || (msg.AttemptId != nil && !runUUID.MatchString(msg.GetAttemptId())) ||
+		proto.Size(msg) > unaryLinkLimit {
+		return false
+	}
+	switch document := msg.GetDocument().(type) {
+	case *linkv1.PutSignInRequest_SessionDocument:
+		return len(document.SessionDocument) > 0 && len(document.SessionDocument) <= 32768
+	case *linkv1.PutSignInRequest_ClaudeToken:
+		token := document.ClaudeToken
+		if token == "" || len(token) > 4096 {
+			return false
+		}
+		for i := 0; i < len(token); i++ {
+			if token[i] < 0x21 || token[i] > 0x7e {
+				return false
+			}
+		}
+		return true
+	}
+	return false
+}
+
 func validCallTool(msg *linkv1.CallToolRequest) bool {
 	if !validReportAgent(msg.GetAgentId(), msg.GetStartId(), msg.GetRunId()) ||
 		!runUUID.MatchString(msg.GetCallId()) || proto.Size(msg) > unaryLinkLimit {

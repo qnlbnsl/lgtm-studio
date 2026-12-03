@@ -53,11 +53,17 @@ type acpLevelCall struct {
 	reply chan acpLevelReply
 }
 
-// acpLevelReply is the adapter's answer to a change of the mode: an error code, or the current
-// value of the mode option in the result.
+// acpLevelReply is the adapter's answer to a change of a configuration option: an error code, or
+// the current values of the mode, model and effort options in the result.
 type acpLevelReply struct {
-	code int
-	mode string
+	code    int
+	current acpCurrentChoices
+}
+
+// acpCurrentChoices holds the current values of the session's mode, model and effort options, as
+// the first select option of each category names them.
+type acpCurrentChoices struct {
+	mode, model, effort string
 }
 
 // configure records the level that the session's configuration applied, and its mode option.
@@ -116,8 +122,8 @@ func (s *acpSession) setLevel(ctx context.Context, level linkv1.PermissionLevel)
 	if level < applied {
 		s.requests.setLevel(level)
 	}
-	current, err := s.changeMode(ctx, option, mode)
-	confirmed := err == nil && current == mode
+	current, err := s.changeOption(ctx, option, mode)
+	confirmed := err == nil && current.mode == mode
 	l.mu.Lock()
 	l.target = linkv1.PermissionLevel_PERMISSION_LEVEL_UNSPECIFIED
 	if confirmed {
@@ -130,9 +136,9 @@ func (s *acpSession) setLevel(ctx context.Context, level linkv1.PermissionLevel)
 	return confirmed
 }
 
-// changeMode asks the adapter to set its mode option to the mode. It returns the option's current
-// value in the answer. The caller holds the lane.
-func (s *acpSession) changeMode(ctx context.Context, option, mode string) (string, error) {
+// changeOption asks the adapter to set a configuration option to the value, during a turn as well
+// as between turns. It returns the current values of the answer. The caller holds the lane.
+func (s *acpSession) changeOption(ctx context.Context, option, value string) (acpCurrentChoices, error) {
 	call := &acpLevelCall{reply: make(chan acpLevelReply, 1)}
 	defer s.clearLevelCall(call)
 	err := s.withWriter(ctx, func() error {
@@ -151,26 +157,26 @@ func (s *acpSession) changeMode(ctx context.Context, option, mode string) (strin
 		session := s.id
 		s.mu.Unlock()
 		return s.write(ctx, acpRequest{Version: "2.0", ID: call.id, Method: acpSetConfigMethod, Params: map[string]string{
-			"sessionId": session, "configId": option, "value": mode,
+			"sessionId": session, "configId": option, "value": value,
 		}})
 	})
 	if err != nil {
-		return "", err
+		return acpCurrentChoices{}, err
 	}
 	timer := time.NewTimer(levelAnswerLimit)
 	defer timer.Stop()
 	select {
 	case reply := <-call.reply:
 		if reply.code != 0 {
-			return "", acpChoiceRefused
+			return acpCurrentChoices{}, acpChoiceRefused
 		}
-		return reply.mode, nil
+		return reply.current, nil
 	case <-s.done:
-		return "", acpSetupFailed
+		return acpCurrentChoices{}, acpSetupFailed
 	case <-timer.C:
-		return "", context.DeadlineExceeded
+		return acpCurrentChoices{}, context.DeadlineExceeded
 	case <-ctx.Done():
-		return "", ctx.Err()
+		return acpCurrentChoices{}, ctx.Err()
 	}
 }
 
@@ -221,8 +227,8 @@ func (s *acpSession) readLevelReply(ctx context.Context, reader *bufio.Reader, m
 				if key != "configOptions" {
 					return false, nil
 				}
-				mode, err := readModeOption(&d, 2)
-				reply.mode = mode
+				current, err := readCurrentChoices(&d, 2)
+				reply.current = current
 				return true, err
 			})
 		}
@@ -337,9 +343,9 @@ func (s *acpSession) readModeUpdate(ctx context.Context, reader *bufio.Reader, p
 						}
 						return true, err
 					case "configOptions":
-						value, err := readModeOption(&d, 3)
-						if value != "" {
-							mode = value
+						current, err := readCurrentChoices(&d, 3)
+						if current.mode != "" {
+							mode = current.mode
 						}
 						return true, err
 					}
@@ -411,7 +417,7 @@ func (s *acpSession) setModeBackOnce() {
 	option, level := l.option, l.level
 	l.mu.Unlock()
 	if mode := harnessPermissionMode(s.harness, level); mode != "" {
-		_, _ = s.changeMode(ctx, option, mode)
+		_, _ = s.changeOption(ctx, option, mode)
 	}
 }
 
@@ -435,42 +441,48 @@ func (s *acpSession) noteModeSetBack(pending *acpPending, mode string) error {
 	return pending.output.sink.recordWithTitles(record, acpVisibleTitles{permission: []byte(mode)})
 }
 
-// readModeOption reads a list of configuration options and returns the current value of the first
-// select option of the category mode, as selectConfig chooses it.
-func readModeOption(d *acpDecoder, depth int) (string, error) {
+// readCurrentChoices reads a list of configuration options and returns the current values of the
+// first select option of the categories mode, model and thought_level, as selectConfig chooses
+// them.
+func readCurrentChoices(d *acpDecoder, depth int) (acpCurrentChoices, error) {
+	var current acpCurrentChoices
 	if next, err := d.peek(); err != nil || next != '[' {
 		if err != nil {
-			return "", err
+			return current, err
 		}
-		return "", d.value(depth)
+		return current, d.value(depth)
 	}
-	mode, found := "", false
+	var found [3]bool
 	err := acpReadArray(d, func() error {
-		var category, kind, current string
+		var category, kind, value string
 		err := acpReadFields(d, depth+1, func(key string) (bool, error) {
-			var value string
 			var err error
 			switch key {
 			case "category":
-				value, err = readOptionalString(d, depth+2, 64)
-				category = value
+				category, err = readOptionalString(d, depth+2, 64)
 			case "type":
-				value, err = readOptionalString(d, depth+2, 64)
-				kind = value
+				kind, err = readOptionalString(d, depth+2, 64)
 			case "currentValue":
 				value, err = readOptionalString(d, depth+2, 128)
-				current = value
 			default:
 				return false, nil
 			}
 			return true, err
 		})
-		if err == nil && !found && category == "mode" && kind == "select" {
-			mode, found = current, true
+		if err != nil || kind != "select" {
+			return err
 		}
-		return err
+		for i, slot := range []struct {
+			category string
+			value    *string
+		}{{"mode", &current.mode}, {"model", &current.model}, {"thought_level", &current.effort}} {
+			if category == slot.category && !found[i] {
+				*slot.value, found[i] = value, true
+			}
+		}
+		return nil
 	})
-	return mode, err
+	return current, err
 }
 
 // readOptionalString reads a string of at most limit bytes. A longer string and a value of another

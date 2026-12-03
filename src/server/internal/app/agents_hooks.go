@@ -32,14 +32,19 @@ func agentAppSeamsFrom(ctx context.Context) agentAppSeams {
 	return seams
 }
 
-// registerAgentHooks installs the Agents block: eight typed reports, seven settlements,
+// registerAgentHooks installs the Agents block: nine typed reports, nine settlements,
 // the first inventory hook, the only cleanup provider, and the run, admission and removal hooks.
 func registerAgentHooks(state *link.State, service *agents.Service, edit func(*link.PartHooks)) error {
 	settle := service.SettleCommand
 	hooks := link.PartHooks{
 		ReportApplied: map[link.ReportKind]func(context.Context, *store.Tx, string, *linkv1.Event) error{
 			link.ReportAgentStarted: func(ctx context.Context, tx *store.Tx, machineID string, event *linkv1.Event) error {
-				return service.ApplyAgentStarted(ctx, tx, machineID, event.GetAgentStarted())
+				if err := service.ApplyAgentStarted(ctx, tx, machineID, event.GetAgentStarted()); err != nil {
+					return err
+				}
+				// A change of model and effort that waited while the agent started goes out once it is
+				// idle. Stage 2, part 8.
+				return service.SendHeldChoices(ctx, tx, machineID, event.GetAgentStarted().GetAgentId())
 			},
 			link.ReportAgentStartFailed: func(ctx context.Context, tx *store.Tx, machineID string, event *linkv1.Event) error {
 				return service.ApplyAgentStartFailed(ctx, tx, machineID, event.GetAgentStartFailed())
@@ -48,6 +53,11 @@ func registerAgentHooks(state *link.State, service *agents.Service, edit func(*l
 				return service.ApplyThreadOutput(ctx, tx, machineID, event.GetThreadOutput())
 			},
 			link.ReportTurnEnded: func(ctx context.Context, tx *store.Tx, machineID string, event *linkv1.Event) error {
+				// A change of model and effort that waited for the turn's end goes out before any
+				// command of the next turn. Stage 2, part 8.
+				if err := service.SendChoicesAtTurnEnd(ctx, tx, machineID, event.GetTurnEnded()); err != nil {
+					return err
+				}
 				return service.ApplyTurnEnded(ctx, tx, machineID, event.GetTurnEnded())
 			},
 			link.ReportAgentEnded: func(ctx context.Context, tx *store.Tx, machineID string, event *linkv1.Event) error {
@@ -62,16 +72,21 @@ func registerAgentHooks(state *link.State, service *agents.Service, edit func(*l
 			link.ReportMessageDelivered: func(ctx context.Context, tx *store.Tx, machineID string, event *linkv1.Event) error {
 				return service.ApplyMessageDelivered(ctx, tx, machineID, event.GetMessageDelivered())
 			},
+			// The reading of an agent's context window, stage 2, part 8.
+			link.ReportContextObserved: service.ApplyContextObserved,
 		},
 		CommandSettled: map[link.CommandKind]func(context.Context, *store.Tx, link.Settlement) error{
 			link.CommandStartAgent:      settle,
-			link.CommandPrompt:          settle,
+			link.CommandPrompt:          settlePrompt(service),
 			link.CommandSteer:           settle,
 			link.CommandCancelTurn:      settle,
 			link.CommandStopAgent:       settle,
 			link.CommandDescribeHarness: settle,
 			// The level of a living agent, stage 1, part 2.
 			link.CommandSetLevel: service.SettleLevel,
+			// The model and effort of a living agent and a compaction by hand, stage 2, part 8.
+			link.CommandSetChoices: service.SettleChoices,
+			link.CommandCompact:    service.SettleCompact,
 		},
 		StreamAdmitted:     service.StreamAdmitted,
 		RunChanged:         service.RunChanged,
@@ -84,6 +99,17 @@ func registerAgentHooks(state *link.State, service *agents.Service, edit func(*l
 		edit(&hooks)
 	}
 	return state.RegisterPart(hooks)
+}
+
+// settlePrompt settles a Prompt, and then sends a change of model and effort that waited for the
+// turn when a Prompt that did not reach the agent left it idle. Stage 2, part 8.
+func settlePrompt(service *agents.Service) func(context.Context, *store.Tx, link.Settlement) error {
+	return func(ctx context.Context, tx *store.Tx, settlement link.Settlement) error {
+		if err := service.SettleCommand(ctx, tx, settlement); err != nil {
+			return err
+		}
+		return service.SendHeldChoices(ctx, tx, settlement.MachineID, settlement.Command.GetPrompt().GetAgentId())
+	}
 }
 
 // registerUsageHooks installs the Usage block: the route of account readings, observers of the

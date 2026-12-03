@@ -491,6 +491,15 @@ func validGuardLaunch(launch adapterLaunch) bool {
 			return false
 		}
 	}
+	// The harness folder and the token of a sign-in. A token belongs only to Claude Code.
+	if signIn := launch.SignIn; signIn != nil {
+		if signIn.Home != "" && (!filepath.IsAbs(signIn.Home) || filepath.Clean(signIn.Home) != signIn.Home) {
+			return false
+		}
+		if signIn.ClaudeToken != "" && (launch.Harness == codexHarness || !validClaudeToken(signIn.ClaudeToken)) {
+			return false
+		}
+	}
 	for path := range launch.Members {
 		if !filepath.IsAbs(path) || filepath.Clean(path) != path {
 			return false
@@ -577,6 +586,10 @@ func guardEnvironment(source []string, launch adapterLaunch) ([]string, bool) {
 			}
 		case "NO_BROWSER", "ENABLE_CLAUDEAI_MCP_SERVERS", "DISABLE_AUTOUPDATER":
 			continue
+		case "CLAUDE_CONFIG_DIR", "CODEX_HOME", "CLAUDE_CODE_OAUTH_TOKEN":
+			// The harness folder and the token of a sign-in come only from the client's launch,
+			// never from the service's environment (stage 2, part 6, rule 28).
+			continue
 		case "APP_SERVER_LOGS":
 			// The Codex adapter 2.12.1 writes a log file into this folder, and its first line holds
 			// the whole of CODEX_CONFIG, the secret of the tool server included (issue 1850).
@@ -593,7 +606,18 @@ func guardEnvironment(source []string, launch adapterLaunch) ([]string, bool) {
 	}
 	if launch.Harness == codexHarness {
 		env = withCodexSearchPath(env, launch.CodexSearchPath)
+		if signIn := launch.SignIn; signIn != nil && signIn.Home != "" {
+			env = append(env, "CODEX_HOME="+signIn.Home)
+		}
 		return append(env, codexEnvironment(launch.CodexOverride, launch.CodexTools)...), true
+	}
+	if signIn := launch.SignIn; signIn != nil {
+		if signIn.Home != "" {
+			env = append(env, "CLAUDE_CONFIG_DIR="+signIn.Home)
+		}
+		if signIn.ClaudeToken != "" {
+			env = append(env, "CLAUDE_CODE_OAUTH_TOKEN="+signIn.ClaudeToken)
+		}
 	}
 	if launch.ClaudeOverride != "" {
 		env = append(env, "CLAUDE_CODE_EXECUTABLE="+launch.ClaudeOverride)

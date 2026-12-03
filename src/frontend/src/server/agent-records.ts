@@ -1,5 +1,5 @@
 import { timestampMs } from '@bufbuild/protobuf/wkt';
-import { AgentRole, AgentState, type Agent, type HarnessChoice } from '@lgtm/api/agents';
+import { AgentRole, AgentState, type Agent, type ContextUse, type HarnessChoice } from '@lgtm/api/agents';
 import type { Client, WatchClientsResponse } from '@lgtm/api/clients';
 import { ProjectKind, type Project } from '@lgtm/api/projects';
 import { PERMISSION_MODES } from '../data';
@@ -114,12 +114,23 @@ export function repositoryAgentOf(s: State, repoId: string): RepositoryAgent | u
 export interface AgentPlace { clientId: string; branch?: string; worktreePath?: string }
 export const placeOf = (agent: DisplayAgent): AgentPlace => agent as DisplayAgent & AgentPlace;
 
+/**
+ * The share of the context window that a conversation uses, as a whole percent capped at 100. It is null without a
+ * reading, and the screens then show "—". Stage 2, part 8.
+ */
+export function contextPercent(use: ContextUse | undefined): number | null {
+  if (!use || use.windowTokens <= 0n) return null;
+  return Math.min(100, Math.round(Number(use.usedTokens) * 100 / Number(use.windowTokens)));
+}
+
 function displayAgent(agent: Agent, role: DisplayAgent['role']): DisplayAgent {
   return {
     id: agent.id, project: agent.projectId, team: agent.teamId || null, role, name: agent.name,
     harness: agent.harness, subscription: JSON.stringify([agent.clientId, agent.harness]),
     model: agent.modelId ?? '', effort: agent.effortId ?? null, permission: PERMISSION_MODES[agent.permissionLevel - 1] ?? '',
-    state: displayStates[agent.state] ?? 'unknown', activity: '', task: null, context: 0, turns: 0, tokens: 0,
+    // The screens read a null share as no reading, as they do in the live mode.
+    state: displayStates[agent.state] ?? 'unknown', activity: '', task: null, context: contextPercent(agent.context) as number,
+    turns: 0, tokens: 0,
     workState: '', startedAt: agent.startedAt ? timestampMs(agent.startedAt) : 0,
     ...(agent.lastOutputAt && { lastOutputAt: timestampMs(agent.lastOutputAt) }),
     clientId: agent.clientId,
@@ -365,4 +376,54 @@ export function currentMachine(scope: SessionScope, clientId: string): Client | 
 export function currentChoices(scope: SessionScope): readonly HarnessChoice[] | undefined {
   const records = currentRecords(scope);
   if (records?.choicesFeed.attempt?.initialized) return [...records.choices.values()];
+}
+
+/** One choice of a menu of the model or the effort. */
+export interface ChoiceOption { id: string; label: string }
+
+/** The model and effort menus of an agent, from the latest description of its harness on its machine. Stage 2, part 8. */
+export interface AgentChoiceMenus {
+  /** The models that the machine offers, each with its efforts. */
+  models: readonly (ChoiceOption & { efforts: readonly ChoiceOption[] })[];
+  /** The model shown: the requested one while a change waits, otherwise the one in effect. Absent for the default. */
+  model: ChoiceOption | undefined;
+  /** The efforts of the shown model. */
+  efforts: readonly ChoiceOption[];
+  /** The effort shown, by the same rule as the model. Absent for the model's default. */
+  effort: ChoiceOption | undefined;
+  /** True while a change waits for the machine. */
+  pending: boolean;
+}
+
+/**
+ * The menus of an agent's model and effort. They read the last records that the watches accepted, also while a watch
+ * reconnects, because the server checks every choice again. Undefined until the agents watch knows the agent.
+ */
+export function agentChoiceMenus(scope: SessionScope, agentId: string): AgentChoiceMenus | undefined {
+  const records = currentRecords(scope);
+  const agent = records?.agentsSeen ? records.agents.get(agentId) : undefined;
+  if (!records || !agent) return undefined;
+  let description: Extract<HarnessChoice['result'], { case: 'description' }>['value'] | undefined;
+  for (const choice of records.choices.values()) {
+    if (choice.clientId === agent.clientId && choice.harness === agent.harness && choice.result.case === 'description') {
+      description = choice.result.value;
+    }
+  }
+  const models = (description?.models ?? []).map((model) => ({
+    id: model.id, label: model.label || model.id,
+    efforts: model.efforts.map((effort) => ({ id: effort.id, label: effort.label || effort.id })),
+  }));
+  const pending = agent.requestedModelId !== undefined || agent.requestedEffortId !== undefined;
+  const modelId = pending ? agent.requestedModelId ?? agent.modelId : agent.modelId;
+  const effortId = pending ? agent.requestedEffortId : agent.effortId;
+  const offered = models.find((model) => model.id === modelId);
+  const efforts = offered ? offered.efforts : modelId === undefined
+    ? (description?.defaultModelEfforts ?? []).map((effort) => ({ id: effort.id, label: effort.label || effort.id })) : [];
+  return {
+    models,
+    model: offered ?? (modelId === undefined ? undefined : { id: modelId, label: modelId }),
+    efforts,
+    effort: effortId === undefined ? undefined : efforts.find((effort) => effort.id === effortId) ?? { id: effortId, label: effortId },
+    pending,
+  };
 }

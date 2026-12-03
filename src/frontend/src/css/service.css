@@ -131,6 +131,9 @@
 .svc-sub-note { display: flex; align-items: flex-start; gap: 8px; padding: 0 var(--space-4) 9px 35px; font-size: var(--text-sm); }
 .svc-sub-note .icon { margin-top: 1px; flex: none; }
 .svc-sub-agents { display: grid; padding: 4px var(--space-2) 8px 25px; background: var(--color-raised); border-top: 1px solid var(--color-line); }
+/* A sign-in that the server holds has a state on each machine, one under the other. */
+.svc-sub .c-state { display: grid; gap: 2px; }
+.svc-sub-agents .svc-lines li { display: flex; align-items: center; gap: 8px; min-width: 0; }
 
 /* ---- notifications ---------------------------------------------------- */
 .svc-split { display: grid; grid-template-columns: minmax(340px, 460px) minmax(0, 1fr); gap: var(--space-4) var(--space-10); align-items: start; }

@@ -71,6 +71,9 @@ type Options struct {
 	// Tools is the link's caller of CallTool. The runner relays the calls of a start's tool
 	// server through it. A call fails while it is nil.
 	Tools ToolCaller
+	// SignIns is the link's caller of GetSignIn. A start or a description that names a sign-in
+	// fails as signed out while it is nil.
+	SignIns SignInFetcher
 	// Workspace is the client's repositories folder. A start with a worktree branch makes its
 	// worktree in the folder worktrees inside it.
 	Workspace string
@@ -203,6 +206,9 @@ type lead struct {
 	textTaken uint64
 	// relayDone removes the usage relay of a Codex start once its group is gone (usage_relay.go).
 	relayDone func()
+	// signIn is the harness folder and the token of the start's sign-in, fetched once and kept in
+	// memory only (harness_home.go). Runner.mu guards it.
+	signIn *harnessSignIn
 }
 
 type releaseEvidence struct {
@@ -309,6 +315,10 @@ func (r *Runner) Admit(cmd *linkv1.Command, canStart func() bool) (func(context.
 		return r.admitAnswer(cmd.GetAnswerRequest(), canStart)
 	case *linkv1.Command_SetLevel:
 		return r.admitSetLevel(cmd.GetSetLevel(), canStart)
+	case *linkv1.Command_SetChoices:
+		return r.admitSetChoices(cmd.GetSetChoices(), canStart)
+	case *linkv1.Command_Compact:
+		return r.admitCompact(cmd.GetCompact(), canStart)
 	default:
 		return nil, errRunnerCommand
 	}
@@ -330,6 +340,10 @@ func validKeptCommand(cmd *linkv1.Command) bool {
 			action.AnswerRequest.GetRequest() != 0 && action.AnswerRequest.GetAnswer() != nil
 	case *linkv1.Command_SetLevel:
 		return validTarget(action.SetLevel.GetAgentId(), action.SetLevel.GetStartId()) && validLevel(action.SetLevel.GetLevel())
+	case *linkv1.Command_SetChoices:
+		return validChoices(action.SetChoices)
+	case *linkv1.Command_Compact:
+		return validCompact(action.Compact)
 	}
 	return false
 }
@@ -466,11 +480,16 @@ func (r *Runner) runStart(ctx context.Context, l *lead, request *linkv1.StartAge
 	if reason != startPrepared {
 		return r.finishStartup(ctx, l, reason)
 	}
+	// A start of a covered harness gets its harness folder and the token of its sign-in first, so
+	// that the check of its account already uses the sign-in (harness_home.go).
+	if reason := r.prepareSignIn(setupCtx, l, request); reason != startPrepared {
+		return r.finishStartup(ctx, l, reason)
+	}
 	// A start that the server bound to an account checks it before its process is launched.
 	if reason := r.checkStartAccount(setupCtx, l, request); reason != startPrepared {
 		return r.finishStartup(ctx, l, reason)
 	}
-	r.usage.bind(l.id, request.GetHarness(), request.GetAccountId())
+	r.usage.bindSignIn(l.id, request.GetHarness(), request.GetAccountId(), request.GetSignInId())
 	if r.opts.Keepers {
 		return r.runKeeperStart(ctx, setupCtx, l, request)
 	}
@@ -651,6 +670,9 @@ func (r *Runner) openStart(ctx context.Context, l *lead, request *linkv1.StartAg
 	if err != nil {
 		return nil, sessionChoices{}, errGuardAdapter
 	}
+	if launch, err = r.signInLaunch(ctx, l, request, launch); err != nil {
+		return nil, sessionChoices{}, err
+	}
 	if err := r.checkpoint(ctx, "before-guard-spawn", l, 0); err != nil {
 		return nil, sessionChoices{}, err
 	}
@@ -661,7 +683,8 @@ func (r *Runner) openStart(ctx context.Context, l *lead, request *linkv1.StartAg
 	// CODEX_CONFIG, because its session cannot set that limit (issue 1861).
 	r.mu.Lock()
 	setup := acpSessionSetup{Harness: request.GetHarness(), ResumeID: request.GetResumeSessionId(), Instructions: l.instructions}
-	setup.Limits = r.limitSink(request.GetHarness(), request.GetAccountId())
+	setup.Context = r.startContextReporter(l)
+	setup.Limits = r.signInLimitSink(request.GetHarness(), request.GetAccountId(), request.GetSignInId())
 	l.toolSet = request.GetToolSet()
 	r.mu.Unlock()
 	env := r.opts.Env

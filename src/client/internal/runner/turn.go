@@ -72,25 +72,37 @@ func (r *Runner) admitPrompt(request *linkv1.Prompt, canStart func() bool) (acti
 	if !validTarget(request.GetAgentId(), request.GetStartId()) || request.GetTurn() == 0 {
 		return nil, errRunnerCommand
 	}
+	return r.admitTurn(request.GetAgentId(), request.GetStartId(), request.GetTurn(), func(*acpSession) string {
+		return request.GetText()
+	}, canStart)
+}
+
+// admitTurn admits one exact turn on an idle session, whose prompt text writes. A text of "" says
+// that the harness has no such prompt, and the command is unsupported.
+func (r *Runner) admitTurn(agent, start string, turn uint64, text func(*acpSession) string, canStart func() bool) (action, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.closing {
 		return nil, errRunnerStopping
 	}
-	l := r.leads[request.StartId]
-	if l == nil || l.agent != request.AgentId || l.preparing || l.session == nil ||
-		l.endReason != 0 || request.Turn <= l.latest || !l.turn.finished && l.turn.report == nil {
+	l := r.leads[start]
+	if l == nil || l.agent != agent || l.preparing || l.session == nil ||
+		l.endReason != 0 || turn <= l.latest || !l.turn.finished && l.turn.report == nil {
 		return r.action(func(ctx context.Context) (linkv1.CommandOutcome, error) {
 			return refusedAction(ctx, canStart)
 		}), nil
 	}
+	prompt := text(l.session)
+	if prompt == "" {
+		return r.action(func(context.Context) (linkv1.CommandOutcome, error) { return actionUnsupported, nil }), nil
+	}
 
 	previous := l.turn
-	t := newRunnerTurn(request.Turn)
+	t := newRunnerTurn(turn)
 	t.previous = previous.numbered
 	l.turn, l.latest = t, t.number
 	return r.action(func(ctx context.Context) (linkv1.CommandOutcome, error) {
-		return r.runPrompt(ctx, l, t, request.Text, canStart)
+		return r.runPrompt(ctx, l, t, prompt, canStart)
 	}), nil
 }
 
@@ -336,8 +348,13 @@ func (r *Runner) publishTerminal(l *lead, t *runnerTurn, outcome linkv1.TurnOutc
 	r.mu.Lock()
 	event.GetTurnEnded().Usage = t.usage
 	t.report = event
+	session := l.session
 	r.mu.Unlock()
 
+	// The newest reading of the context comes before the turn's end (context_use.go).
+	if session != nil && session.setup.Context != nil {
+		session.setup.Context.flush(r.ctx)
+	}
 	_, err := r.emit(r.ctx, event)
 	r.mu.Lock()
 	defer r.mu.Unlock()

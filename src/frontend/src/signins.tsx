@@ -1,0 +1,621 @@
+// The sign-ins that the server holds, on the screens of a real workspace (stage 2, part 6, item s2-signin-web).
+//
+// The rows and dialogs follow the mock's accounts in screens/service.tsx (`SubRow`, `AddSubscription`,
+// `HarnessSignIn`) and its sign-in terminal in live/signin.tsx. A sign-in belongs to a harness and may work on
+// several machines, so its row shows each machine's state, and the actions of one machine name that machine.
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import type { ComponentChildren } from 'preact';
+import { timestampMs } from '@bufbuild/protobuf/wkt';
+import { AgentState } from '@lgtm/api/agents';
+import { Icon, ago, cx, go, href, useNow } from './lib';
+import { HARNESSES, USAGE_WARN_PERCENT, byId, routeForAgent } from './data';
+import * as act from './actions';
+import { CodeBox, Dialog, Empty, Menu, registerDialog, type MenuItem } from './ui';
+import { TerminalPanel, type SignIn as TerminalState } from './live/signin';
+import { currentChoices, retainedAgent } from './server/agent-records';
+import { captureSession, reason, type SessionScope } from './server/sync';
+import { windowState, type LimitView } from './server/usage';
+import {
+  SIGN_IN_HARNESSES, SignInAttemptState, SignInMachineState, SignInMethod, addSignIn, attemptOpen, cancelMachineSignIn,
+  checkSignIn, checkedAt, followOutput, machineEntry, nameProblem, ofHarness, preferredOn, removeSignIn, replaceToken,
+  sendInput, setPreferred, signInsOffered, signOut, startMachineSignIn, stateOn, tokenShaped, updateSignIn, usableOn,
+  useSignIns, workingOn, INPUT_BYTES, type SignIn, type SignInAttempt,
+} from './server/signins';
+import type { Agent, DialogState, Machine, State } from './types';
+import { t } from './texts';
+
+export { signInsOffered, useSignIns, preferredOn, workingOn, usableOn };
+
+const harnessName = (id: string): string => HARNESSES[id]?.name ?? id;
+const machineName = (s: State, id: string): string => byId(s.machines, id)?.name ?? id;
+/** The command that prints a sign-in's secret, or signs a machine in, for the owner's own terminal. */
+const COMMAND: Record<string, string> = { claude: 'claude setup-token', codex: 'codex login --device-auth' };
+
+// ---- words -----------------------------------------------------------------------------------------
+/** The word and tone of a sign-in's state on one machine. */
+export function stateWord(state: SignInMachineState): { word: string; tone: 'success' | 'warn' | 'error' | null; dot: string } {
+  switch (state) {
+    case SignInMachineState.WORKS: return { word: t('signins.state.works'), tone: 'success', dot: 'working' };
+    case SignInMachineState.REFUSED: return { word: t('signins.state.refused'), tone: 'error', dot: 'failed' };
+    case SignInMachineState.NO_SESSION: return { word: t('signins.state.no_session'), tone: 'warn', dot: 'waiting' };
+    case SignInMachineState.SIGNED_OUT: return { word: t('harnesses.state.signed_out'), tone: 'warn', dot: 'waiting' };
+    default: return { word: t('signins.state.not_checked'), tone: null, dot: 'idle' };
+  }
+}
+const toneClass = (tone: string | null) => cx(tone === 'success' && 'success-text', tone === 'warn' && 'warn-text', tone === 'error' && 'error-text');
+
+const ATTEMPT_WORD: Partial<Record<SignInAttemptState, string>> = {
+  [SignInAttemptState.STARTING]: t('signins.attempt.starting'),
+  [SignInAttemptState.WAITING_FOR_OWNER]: t('signins.attempt.waiting_for_approval'),
+  [SignInAttemptState.SIGNED_IN]: t('harnesses.state.signed_in'),
+  [SignInAttemptState.EXPIRED]: t('signins.attempt.expired'),
+  [SignInAttemptState.CANCELLED]: t('signins.attempt.cancelled'),
+  [SignInAttemptState.FAILED]: t('signins.attempt.failed'),
+};
+
+/** True when a machine's scan found the harness, or the machine described it. */
+function hasHarness(m: Machine, harness: string): boolean {
+  if (m.harnesses && Object.hasOwn(m.harnesses, harness)) return true;
+  const scope = captureSession();
+  return !!scope && (currentChoices(scope) ?? []).some((c) => c.clientId === m.id && c.harness === harness);
+}
+/** The machines a sign-in concerns: those that have its harness, and those that the server reports for it. */
+function machinesOf(s: State, signIn: SignIn): Machine[] {
+  return s.machines.filter((m) => hasHarness(m, signIn.harness) || machineEntry(signIn, m.id));
+}
+
+/** The agents whose start used the sign-in, as the agents watch reports them. */
+export function agentsOf(s: State, scope: SessionScope | null, signInId: string): { agent: Agent; active: boolean }[] {
+  if (!scope) return [];
+  return s.agents.flatMap((agent) => {
+    const record = retainedAgent(scope, agent.id)?.agent;
+    if (record?.signInId !== signInId) return [];
+    return [{ agent, active: record.state !== AgentState.STOPPED && record.state !== AgentState.FAILED }];
+  });
+}
+
+/** The name of a sign-in, when the website knows it. */
+export function signInName(list: readonly SignIn[], id: string | undefined): string | undefined {
+  return id ? list.find((x) => x.id === id)?.name : undefined;
+}
+
+function fail(scope: SessionScope, e: unknown): void {
+  if (scope.isCurrent()) act.toast(reason(e), 'error');
+}
+
+// ---- limits ----------------------------------------------------------------------------------------
+function limitViews(signIn: SignIn): LimitView[] {
+  return signIn.limits.map((l) => ({
+    key: l.key, modelId: l.modelId, windowMinutes: l.windowMinutes, usedBasisPoints: l.usedBasisPoints,
+    observedAt: l.observedAt ? timestampMs(l.observedAt) : 0, resetsAt: l.resetsAt ? timestampMs(l.resetsAt) : 0,
+    signal: l.signal,
+  }));
+}
+const until = (ts: number, now: number): string => ago(2 * now - ts, now);
+function Window({ limit, now }: { limit: LimitView | undefined; now: number }) {
+  const state = limit ? windowState(limit, now) : { kind: 'unknown' as const };
+  if (state.kind === 'rejected') return <span class="error-text">{t('service.sub_state.limit_reached')}</span>;
+  if (state.kind !== 'measured') return <span class="faint">{t('service.sub_row.not_reported')}</span>;
+  const pct = Math.round(state.usedBasisPoints / 100);
+  const tone = pct >= 100 ? 'full' : pct >= USAGE_WARN_PERCENT ? 'warn' : null;
+  return <>
+    <span class="svc-meter wide">
+      <span class="progress" role="img" aria-label={t('service.meter.pct_percent_used', { pct })}><i class={tone ?? undefined} style={{ width: Math.min(100, pct) + '%' }} /></span>
+      <span class={cx('num', tone === 'full' && 'error-text', tone === 'warn' && 'warn-text')}>{pct}%</span>
+    </span>
+    {limit!.resetsAt > 0 && <small class="muted">{t('service.sub_row.resets_in_until', { until: until(limit!.resetsAt, now) })}</small>}
+  </>;
+}
+
+// ---- the list on the Harnesses page ---------------------------------------------------------------
+/** The account rows of one harness on the Harnesses page of a real workspace. */
+export function SignInsSeg({ s, harness }: { s: State; harness: string }) {
+  const [scope] = useState(captureSession);
+  const { rows, ready } = useSignIns(scope);
+  const now = useNow(30_000);
+  if (!scope || !signInsOffered() || !SIGN_IN_HARNESSES.includes(harness)) return null;
+  const own = ofHarness(rows, harness);
+  return <div class="svc-seg" aria-label={t('service.harnesses.accounts')} role="group">
+    <h3 class="svc-seg-title">{t('service.harnesses.accounts')}</h3>
+    <div class="svc-subs" aria-busy={!ready}>
+      <div class="svc-sub-row svc-sub-head" aria-hidden="true">
+        <div class="c-name">{t('service.harnesses.account')}</div>
+        <div>{t('service.harnesses.status')}</div>
+        <div>{t('service.harnesses.5_hours')}</div>
+        <div>{t('service.harnesses.this_week')}</div>
+        <div>{t('service.harnesses.agents')}</div>
+        <div>{t('service.harnesses.model_for_new_agents')}</div>
+        <div />
+      </div>
+      {own.map((x, i) => <SignInRow key={x.id} s={s} scope={scope} x={x} list={rows} first={i === 0} last={i === own.length - 1} now={now} />)}
+      {ready && own.length === 0 && <Empty title={t('service.harnesses.no_name_account', { name: harnessName(harness) })} />}
+    </div>
+  </div>;
+}
+
+/** The button in a harness card's head that opens "Add account". */
+export function AddSignInButton({ harness }: { harness: string }) {
+  if (!signInsOffered() || !SIGN_IN_HARNESSES.includes(harness)) return null;
+  return <button type="button" class="btn sm" onClick={() => act.openDialog({ type: 'sign-in-add', harness })}>
+    <Icon name="plus" size={13} />
+    {t('service.harnesses.add_account')}
+  </button>;
+}
+
+function wanted(): string | null {
+  return new URLSearchParams(location.hash.split('?')[1] || '').get('sign-in');
+}
+
+function SignInRow({ s, scope, x, list, first, last, now }: { s: State; scope: SessionScope; x: SignIn; list: SignIn[]; first: boolean; last: boolean; now: number }) {
+  const here = wanted() === x.id;
+  const [open, setOpen] = useState(here);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (here) ref.current?.scrollIntoView({ block: 'center' }); }, [here]);
+  const machines = machinesOf(s, x);
+  const agents = agentsOf(s, scope, x.id);
+  const active = agents.filter((a) => a.active).length;
+  const works = machines.some((m) => stateOn(x, m.id) === SignInMachineState.WORKS);
+  const needs = machines.filter((m) => !usableOn(x, m.id) || stateOn(x, m.id) === SignInMachineState.REFUSED);
+  const preferredHere = machines.filter((m) => machineEntry(x, m.id)?.preferred);
+  const accounts = [...new Set(x.machines.map((e) => e.account).filter(Boolean))].join(', ');
+  const choices = currentChoices(scope) ?? [];
+  const models = new Map<string, string>();
+  for (const c of choices) {
+    if (c.harness !== x.harness || c.result.case !== 'description') continue;
+    for (const m of c.result.value.models) if (!models.has(m.id)) models.set(m.id, m.label || m.id);
+  }
+  if (x.defaultModelId && !models.has(x.defaultModelId)) models.set(x.defaultModelId, x.defaultModelId);
+  const limits = limitViews(x);
+  const five = limits.find((l) => l.windowMinutes === 300) ?? limits.find((l) => /five|5h|primary/i.test(l.key));
+  const week = limits.find((l) => l.windowMinutes === 10080) ?? limits.find((l) => /seven|week|secondary/i.test(l.key));
+  const run = (work: Promise<unknown>) => { void work.catch((e) => fail(scope, e)); };
+  const items: (MenuItem | false)[] = [
+    ...machines.filter((m) => usableOn(x, m.id)).map((m): MenuItem => {
+      const marked = !!machineEntry(x, m.id)?.preferred;
+      return { label: t('service.sub_row.use_for_new_agents_on_name', { name: m.name }), icon: 'star', checked: marked, disabled: !x.enabled,
+        onSelect: () => run(setPreferred(scope, x.id, m.id, !marked)) };
+    }),
+    { label: x.enabled ? t('service.sub_row.turn_off') : t('service.sub_row.turn_on'), icon: x.enabled ? 'pause' : 'play', hint: x.enabled ? t('service.sub_row.no_agent_starts_on_it_running') : null,
+      onSelect: () => run(updateSignIn(scope, x.id, { enabled: !x.enabled })) },
+    { label: t('service.sub_row.rename'), icon: 'pencil', onSelect: () => act.openDialog({
+      type: 'rename', title: t('signins.rename_title'), value: x.name, waitForReply: true,
+      taken: list.filter((y) => y.harness === x.harness && y.id !== x.id).map((y) => y.name),
+      onRename: (v: string) => updateSignIn(scope, x.id, { name: v }).then(() => true, (e) => { fail(scope, e); return false; }),
+    }) },
+    !first && { label: t('signins.move_up'), icon: 'arrow-up', onSelect: () => run(updateSignIn(scope, x.id, { position: Math.max(0, x.position - 1) })) },
+    !last && { label: t('signins.move_down'), icon: 'arrow-down', onSelect: () => run(updateSignIn(scope, x.id, { position: x.position + 1 })) },
+    { label: t('service.sub_row.check_sign_in_again'), icon: 'refresh-cw', onSelect: () => run(checkSignIn(scope, x.id)) },
+    x.harness === 'claude' && { label: t('signins.replace_token'), icon: 'key-round', onSelect: () => act.openDialog({ type: 'sign-in-machine', signIn: x.id, token: true }) },
+    { sep: true },
+    ...needs.map((m): MenuItem => ({ label: t('signins.sign_in_on', { machine: m.name }), icon: 'log-in', onSelect: () => act.openDialog({ type: 'sign-in-machine', signIn: x.id, machine: m.id }) })),
+    works && { label: t('service.sub_row.sign_out'), icon: 'log-out', onSelect: () => act.confirm({
+      title: t('service.sub_row.sign_out_of_name_2', { name: harnessName(x.harness), name_2: x.name }), body: t('signins.sign_out_body'),
+      action: t('service.sub_row.sign_out'), onConfirm: () => run(signOut(scope, x.id)),
+    }) },
+    { label: t('service.sub_row.remove'), icon: 'trash-2', danger: true, onSelect: () => act.openDialog({ type: 'sign-in-remove', signIn: x.id }) },
+  ];
+  const worst = !x.enabled ? null : machines.map((m) => stateWord(stateOn(x, m.id))).find((w) => w.tone === 'error' || w.tone === 'warn');
+  return <div ref={ref} id={'sign-in-' + x.id} role="group" aria-label={x.name}
+    class={cx('svc-sub', worst?.tone === 'warn' && 'warn', worst?.tone === 'error' && 'error', !x.enabled && 'dim', here && 'usg-here')}>
+    <div class="svc-sub-row">
+      <div class="c-name">
+        <button type="button" class={cx('svc-twist', open && 'open')} aria-expanded={open}
+          aria-label={open ? t('service.sub_row.hide_agents_on_name', { name: x.name }) : t('service.sub_row.show_agents_on_name', { name: x.name })} onClick={() => setOpen(!open)}>
+          <Icon name="chevron-right" size={13} />
+        </button>
+        <div class="col">
+          <span class="row" style="gap:6px">
+            <b>{x.name}</b>
+            {preferredHere.length > 0 && x.enabled && <span class="badge outline" data-tip={t('service.sub_row.new_name_agents_on_name_2_2', { name: harnessName(x.harness), name_2: preferredHere.map((m) => m.name).join(', ') })}>{t('service.sub_row.default')}</span>}
+          </span>
+          <span class="muted truncate" style="font-size:var(--text-sm)">{[accounts, machines.map((m) => m.name).join(', ')].filter(Boolean).join(' · ')}</span>
+        </div>
+      </div>
+      <div class="c-state">
+        {!x.enabled ? <span class="row" style="gap:6px"><i class="dot idle" /><span>{t('service.sub_state.turned_off')}</span></span>
+          : machines.map((m) => { const w = stateWord(stateOn(x, m.id));
+            return <span key={m.id} class="row" style="gap:6px" data-machine={m.id}>
+              <i class={cx('dot', w.dot)} />
+              <span class={toneClass(w.tone)} style={w.tone && w.tone !== 'success' ? 'font-weight:var(--weight-medium)' : ''}>{machines.length > 1 ? m.name + ' · ' + w.word : w.word}</span>
+            </span>; })}
+      </div>
+      <div class="c-use" data-label={t('service.harnesses.5_hours')}><Window limit={five} now={now} /></div>
+      <div class="c-use" data-label={t('service.harnesses.this_week')}><Window limit={week} now={now} /></div>
+      <div class="c-agents" data-label={t('service.harnesses.agents')}>
+        {agents.length ? <>
+          <button type="button" class="link" onClick={() => setOpen(true)}>{t('signins.used_by', { count: agents.length })}</button>
+          <span class="muted">{t('service.sub_row.active_running', { active })}</span>
+        </> : <span class="faint">{t('service.sub_row.none')}</span>}
+      </div>
+      <div class="c-model" data-label={t('service.harnesses.model_for_new_agents')}>
+        <select class="select" aria-label={t('service.sub_row.model_for_new_agents_on_name', { name: x.name })} value={x.defaultModelId ?? ''}
+          onChange={(e) => run(updateSignIn(scope, x.id, { defaultModelId: e.currentTarget.value }))}>
+          <option value="">{t('service.harnesses.harness_default')}</option>
+          {[...models].map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+        </select>
+      </div>
+      <div class="c-act">
+        {!works && needs.length > 0 && <button type="button" class="btn sm primary" onClick={() => act.openDialog({ type: 'sign-in-machine', signIn: x.id, machine: needs[0]!.id })}>{t('service.sub_row.sign_in')}</button>}
+        <Menu class="icon-btn sm" label={t('service.sub_row.actions_for_name', { name: x.name })} align="end" width={250} trigger={<Icon name="ellipsis" size={15} />}
+          items={items.filter((i): i is MenuItem => !!i)} />
+      </div>
+    </div>
+    {open && <div class="svc-sub-agents">
+      <ul class="svc-lines" aria-label={t('signins.machines')}>
+        {machines.map((m) => { const e = machineEntry(x, m.id); const w = stateWord(stateOn(x, m.id)); const at = checkedAt(e);
+          return <li key={m.id}>
+            <i class={cx('dot', w.dot)} />
+            <b>{m.name}</b>
+            <span class={toneClass(w.tone)}>{w.word}</span>
+            {e?.account && <span class="muted truncate">{e.account}</span>}
+            {at > 0 && <span class="faint">{ago(at, now)}</span>}
+          </li>; })}
+      </ul>
+      {agents.length === 0 ? <span class="muted">{t('signins.no_agent_uses_it')}</span> : agents.map(({ agent }) => <a key={agent.id} class="list-row" href={href(routeForAgent(s, agent))}>
+        <b style="font-weight:var(--weight-medium)">{agent.name}</b>
+        <span class="muted truncate grow">{byId(s.projects, agent.project)?.name ?? ''}</span>
+      </a>)}
+    </div>}
+  </div>;
+}
+
+// ---- the sign-in terminal --------------------------------------------------------------------------
+// A bounded plain-text terminal: carriage returns, backspaces and line feeds move the cursor, and every escape
+// sequence is dropped. No output becomes HTML. The text keeps at most 500 lines and 64 kibibytes.
+function plainTerminal(): (text: string) => string {
+  let lines = [''], column = 0, escape = '';
+  return (text) => {
+    for (const ch of text) {
+      if (escape) {
+        escape += ch;
+        const csi = escape.startsWith('\x1b['), osc = escape.startsWith('\x1b]');
+        if (escape.length > 256 || (csi && escape.length > 2 && /[\x40-\x7e]/.test(ch)) || (osc && (ch === '\x07' || escape.endsWith('\x1b\\'))) || (!csi && !osc && escape.length >= 2)) escape = '';
+        continue;
+      }
+      if (ch === '\x1b') { escape = ch; continue; }
+      if (ch === '\r') { column = 0; continue; }
+      if (ch === '\n') { lines.push(''); column = 0; continue; }
+      if (ch === '\b') { column = Math.max(0, column - 1); continue; }
+      if (ch < ' ' && ch !== '\t') continue;
+      const line = lines[lines.length - 1]!;
+      lines[lines.length - 1] = line.padEnd(column, ' ').slice(0, column) + ch + line.slice(column + 1);
+      column++;
+    }
+    if (lines.length > 500) lines = lines.slice(-500);
+    let joined = lines.join('\n');
+    if (joined.length > 65536) { joined = joined.slice(-65536); lines = joined.split('\n'); }
+    return joined;
+  };
+}
+
+/** One sign-in attempt in the sign-in terminal: its output, the owner's keys, and its end. */
+function useAttempt(scope: SessionScope | null, attempt: SignInAttempt | undefined) {
+  const [attemptId, setAttemptId] = useState<string | null>(null);
+  const [output, setOutput] = useState('');
+  const [error, setError] = useState('');
+  const [pending, setPending] = useState(false);
+  const render = useRef(plainTerminal());
+  const sequence = useRef(0);
+  const queue = useRef<Promise<void>>(Promise.resolve());
+  const follow = useRef<AbortController | null>(null);
+  const decoder = useRef(new TextDecoder());
+  useEffect(() => () => follow.current?.abort(), []);
+  const running = !!attemptId && (attempt?.id !== attemptId || attemptOpen(attempt));
+  const start = async (signInId: string, clientId: string) => {
+    if (!scope || pending || running) return;
+    setPending(true); setError(''); setOutput(''); render.current = plainTerminal(); sequence.current = 0; decoder.current = new TextDecoder();
+    try {
+      const begun = await startMachineSignIn(scope, signInId, clientId, SignInMethod.TERMINAL);
+      if (!begun) return;
+      setAttemptId(begun.id);
+      follow.current?.abort();
+      const controller = new AbortController();
+      follow.current = controller;
+      void followOutput(scope, begun.id, controller.signal, (data) => setOutput(render.current(decoder.current.decode(data, { stream: true }))))
+        .catch((e) => { if (!controller.signal.aborted && scope.isCurrent()) setError(reason(e)); });
+    } catch (e) {
+      if (scope.isCurrent()) setError(reason(e));
+    } finally {
+      setPending(false);
+    }
+  };
+  const write = (text: string) => {
+    if (!scope || !attemptId || !text) return;
+    const data = new TextEncoder().encode(text).slice(0, INPUT_BYTES);
+    const next = ++sequence.current;
+    queue.current = queue.current.then(() => sendInput(scope, attemptId, next, data)).catch((e) => { if (scope.isCurrent()) setError(reason(e)); });
+  };
+  const stop = () => {
+    if (!scope || !attemptId || !running) return;
+    void cancelMachineSignIn(scope, attemptId).catch((e) => { if (scope.isCurrent()) setError(reason(e)); });
+  };
+  // The mock's terminal panel reads this shape. A server's attempt has no local check, so `check` stays empty.
+  const panel: TerminalState = { start: async () => {}, stop, write, session: attemptId, output, check: null, error, pending, running };
+  return { start, panel, attemptId, running, pending, error };
+}
+
+// ---- Add account -----------------------------------------------------------------------------------
+type Folder = 'existing' | 'separate' | 'advanced';
+function machinesWith(s: State, harness: string): Machine[] {
+  return s.machines.filter((m) => hasHarness(m, harness));
+}
+
+function AddSignIn({ s, d }: { s: State; d: DialogState }) {
+  const harness: string = d.harness;
+  const [scope] = useState(captureSession);
+  const { rows } = useSignIns(scope);
+  const candidates = machinesWith(s, harness);
+  const [name, setName] = useState('');
+  const [machine, setMachine] = useState<string>(d.machine ?? candidates.find((m) => m.status === 'online')?.id ?? '');
+  const [folder, setFolder] = useState<Folder>(() => rows.some((x) => x.harness === harness) ? 'separate' : 'existing');
+  const [home, setHome] = useState('');
+  const [token, setToken] = useState('');
+  const [added, setAdded] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState('');
+  const signIn = rows.find((x) => x.id === added);
+  const terminal = useAttempt(scope, signIn?.attempt);
+  const m = byId(s.machines, machine);
+  const problem = nameProblem(name, harness, rows, added ?? undefined);
+  const why = !m ? t('signins.no_machine', { name: harnessName(harness) }) : m.status !== 'online' ? t('service.add_subscription.name_is_offline', { name: m.name })
+    : problem === 'empty' ? t('service.add_subscription.give_the_account_a_name') : problem === 'taken' ? t('service.add_subscription.this_harness_already_has_an_account')
+    : problem === 'long' ? t('signins.name_too_long') : folder === 'advanced' && !home.trim().startsWith('/') ? t('service.add_subscription.use_an_absolute_login_folder') : '';
+  const pastes = harness === 'claude' && folder === 'separate';
+  const tokenWhy = pastes && token && !tokenShaped(token.trim()) ? t('signins.token_shape') : '';
+  const close = () => { terminal.panel.stop(); act.closeDialog(); };
+  const current = () => !!scope?.isCurrent();
+  // The record comes first, so that an attempt has a sign-in to store into. A second click reuses it.
+  const ensure = async (withToken: boolean): Promise<string | undefined> => {
+    if (added) return added;
+    const made = await addSignIn(scope!, harness, name.trim(), withToken ? token.trim() : undefined);
+    if (made) setAdded(made.id);
+    return made?.id;
+  };
+  const submit = async () => {
+    if (!scope || why || pending || (pastes && !tokenShaped(token.trim()))) return;
+    setPending(true); setError('');
+    try {
+      if (pastes) {
+        if (added) await replaceToken(scope, added, token.trim());
+        else await ensure(true);
+        if (current()) act.closeDialog();
+        return;
+      }
+      const id = await ensure(false);
+      if (id && current()) await startMachineSignIn(scope, id, machine, SignInMethod.EXISTING_FOLDER, folder === 'advanced' ? home.trim() : undefined);
+    } catch (e) { if (current()) setError(reason(e)); } finally { if (current()) setPending(false); }
+  };
+  const here = async () => {
+    if (!scope || why || pending) return;
+    setPending(true); setError('');
+    try {
+      const id = await ensure(false);
+      if (id && current()) await terminal.start(id, machine);
+    } catch (e) { if (current()) setError(reason(e)); } finally { if (current()) setPending(false); }
+  };
+  const attempt = signIn?.attempt;
+  return <Dialog title={t('service.add_subscription.add_account_name', { name: harnessName(harness) })} size={terminal.attemptId ? 'signin-wide' : ''}
+    onClose={pending ? () => {} : close} onSubmit={submit} foot={<>
+      <button type="button" class="btn" disabled={pending} onClick={close}>{added ? t('service.add_subscription.done') : t('service.add_subscription.cancel')}</button>
+      <button type="submit" class="btn primary" disabled={!!why || pending || (pastes && !tokenShaped(token.trim())) || (!pastes && attemptOpen(attempt))}>{t('service.add_subscription.add_account')}</button>
+    </>}>
+    <div class="field">
+      <label for="si-name">{t('service.add_subscription.name')}</label>
+      <input id="si-name" class="input" value={name} onInput={(e) => setName(e.currentTarget.value)} autofocus />
+      {name && why && <span class="error">{why}</span>}
+    </div>
+    <div class="field">
+      <label for="si-machine">{t('service.add_subscription.machine')}</label>
+      <select id="si-machine" class="select" value={machine} onChange={(e) => setMachine(e.currentTarget.value)}>
+        {!m && <option value="" />}
+        {candidates.map((x) => <option key={x.id} value={x.id} disabled={x.status !== 'online'}>{x.name}{x.status !== 'online' ? t('service.add_subscription.offline') : ''}</option>)}
+      </select>
+    </div>
+    <fieldset class="signin-folders" disabled={pending || terminal.running}>
+      <legend>{t('service.add_subscription.login_folder')}</legend>
+      <label><input type="radio" name="si-folder" value="existing" checked={folder === 'existing'} onChange={() => setFolder('existing')} />{t('service.add_subscription.use_my_existing_sign_in')}</label>
+      <label><input type="radio" name="si-folder" value="separate" checked={folder === 'separate'} onChange={() => setFolder('separate')} />{t('service.add_subscription.a_separate_sign_in')}</label>
+      <details open={folder === 'advanced'}>
+        <summary>{t('service.add_subscription.advanced_login_folder')}</summary>
+        <label><input type="radio" name="si-folder" checked={folder === 'advanced'} onChange={() => setFolder('advanced')} />{t('service.add_subscription.use_an_absolute_folder')}</label>
+        <input id="si-home" aria-label={t('service.add_subscription.absolute_login_folder')} class="input mono" value={home} onInput={(e) => { setFolder('advanced'); setHome(e.currentTarget.value); }} />
+      </details>
+    </fieldset>
+    <p>{t('service.add_subscription.sign_in_here_or_run_the')}</p>
+    <CodeBox text={COMMAND[harness] ?? ''} label={t('service.add_subscription.sign_in_command')} />
+    {pastes && <TokenField value={token} onInput={setToken} why={tokenWhy} />}
+    <button type="button" class="btn primary" disabled={!!why || pending || terminal.pending || terminal.running} onClick={() => void here()}>
+      {t('service.add_subscription.sign_in_here')}
+    </button>
+    {terminal.attemptId && <TerminalPanel terminal={terminal.panel} />}
+    {attempt && <AttemptLine attempt={attempt} />}
+    {!terminal.attemptId && terminal.error && <p role="alert">{t('service.add_subscription.error_you_can_use_the_command', { error: terminal.error })}</p>}
+    {error && <p role="alert" class="error-text">{error}</p>}
+  </Dialog>;
+}
+registerDialog('sign-in-add', AddSignIn);
+
+function TokenField({ value, onInput, why }: { value: string; onInput: (v: string) => void; why: string }) {
+  return <div class="field">
+    <label for="si-token">{t('signins.token')}</label>
+    <input id="si-token" class="input mono" type="password" autocomplete="off" spellcheck={false} value={value} onInput={(e) => onInput(e.currentTarget.value)} />
+    {why && <span class="error">{why}</span>}
+  </div>;
+}
+
+function AttemptLine({ attempt }: { attempt: SignInAttempt }) {
+  const word = ATTEMPT_WORD[attempt.state];
+  if (!word) return null;
+  const tone = attempt.state === SignInAttemptState.SIGNED_IN ? 'success-text' : attempt.state === SignInAttemptState.FAILED || attempt.state === SignInAttemptState.EXPIRED ? 'error-text' : 'muted';
+  return <div class="col" style="gap:4px">
+    <p role="status" class={tone}>{word}</p>
+    {attempt.verificationUrl?.startsWith('https://') && <p><a class="link" href={attempt.verificationUrl} target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">{attempt.verificationUrl}</a></p>}
+    {attempt.userCode && <p>{t('signins.code')} <b class="mono">{attempt.userCode}</b></p>}
+  </div>;
+}
+
+// ---- Sign in on a machine, and Replace token --------------------------------------------------------
+function MachineSignIn({ s, d }: { s: State; d: DialogState }) {
+  const [scope] = useState(captureSession);
+  const { rows } = useSignIns(scope);
+  const x = rows.find((y) => y.id === d.signIn);
+  const candidates = x ? machinesWith(s, x.harness) : [];
+  const [machine, setMachine] = useState<string>(d.machine ?? candidates.find((m) => m.status === 'online')?.id ?? '');
+  const [token, setToken] = useState('');
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState('');
+  const terminal = useAttempt(scope, x?.attempt);
+  const m = byId(s.machines, machine);
+  const close = () => { terminal.panel.stop(); act.closeDialog(); };
+  if (!scope || !x) return <Dialog title={t('service.harness_sign_in.sign_in_name', { name: '' })} onClose={act.closeDialog}><p class="muted">{t('signins.gone')}</p></Dialog>;
+  const offline = !m || m.status !== 'online';
+  const run = async (work: () => Promise<unknown>, closes = false) => {
+    if (pending) return;
+    setPending(true); setError('');
+    try { await work(); if (closes && scope.isCurrent()) act.closeDialog(); } catch (e) { if (scope.isCurrent()) setError(reason(e)); } finally { if (scope.isCurrent()) setPending(false); }
+  };
+  const pastes = x.harness === 'claude';
+  return <Dialog title={t('service.harness_sign_in.sign_in_name', { name: x.name })} size={terminal.attemptId ? 'signin-wide' : ''} onClose={pending ? () => {} : close}
+    onSubmit={() => { if (pastes && tokenShaped(token.trim())) void run(() => replaceToken(scope, x.id, token.trim()), true); }} foot={<>
+      <button type="button" class="btn" disabled={pending} onClick={close}>{t('service.harness_sign_in.done')}</button>
+      <button type="button" class="btn" disabled={pending || terminal.running} onClick={() => void run(() => checkSignIn(scope, x.id))}>{t('service.harness_sign_in.check_again')}</button>
+      {pastes && <button type="submit" class="btn primary" disabled={pending || !tokenShaped(token.trim())}>{t('signins.replace_token')}</button>}
+    </>}>
+    {!d.token && <div class="field">
+      <label for="si-machine">{t('service.add_subscription.machine')}</label>
+      <select id="si-machine" class="select" value={machine} onChange={(e) => setMachine(e.currentTarget.value)}>
+        {!m && <option value="" />}
+        {candidates.map((y) => <option key={y.id} value={y.id} disabled={y.status !== 'online'}>{y.name}{y.status !== 'online' ? t('service.add_subscription.offline') : ''}</option>)}
+      </select>
+    </div>}
+    <p>{t('service.harness_sign_in.sign_in_here_or_run_this')}</p>
+    <CodeBox text={COMMAND[x.harness] ?? ''} label={t('service.harness_sign_in.sign_in_command')} />
+    {pastes && <TokenField value={token} onInput={setToken} why={token && !tokenShaped(token.trim()) ? t('signins.token_shape') : ''} />}
+    {!d.token && <div class="row" style="gap:8px;flex-wrap:wrap">
+      <button type="button" class="btn primary" disabled={offline || pending || terminal.pending || terminal.running} onClick={() => void terminal.start(x.id, machine)}>
+        {t('service.harness_sign_in.sign_in_here')}
+      </button>
+      <button type="button" class="btn" disabled={offline || pending || terminal.running} onClick={() => void run(() => startMachineSignIn(scope, x.id, machine, SignInMethod.EXISTING_FOLDER))}>
+        {t('service.add_subscription.use_my_existing_sign_in')}
+      </button>
+    </div>}
+    {terminal.attemptId && <TerminalPanel terminal={terminal.panel} />}
+    {x.attempt && x.attempt.clientId === machine && <AttemptLine attempt={x.attempt} />}
+    {(error || terminal.error) && !terminal.attemptId && <p role="alert">{t('service.harness_sign_in.error_use_the_command_in_your', { error: error || terminal.error })}</p>}
+  </Dialog>;
+}
+registerDialog('sign-in-machine', MachineSignIn);
+
+// ---- Remove ------------------------------------------------------------------------------------------
+function RemoveSignIn({ s, d }: { s: State; d: DialogState }) {
+  const [scope] = useState(captureSession);
+  const { rows } = useSignIns(scope);
+  const x = rows.find((y) => y.id === d.signIn);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState('');
+  const active = scope && x ? agentsOf(s, scope, x.id).filter((a) => a.active) : [];
+  const remove = async () => {
+    if (!scope || !x || pending) return;
+    setPending(true); setError('');
+    try { await removeSignIn(scope, x.id); if (scope.isCurrent()) act.closeDialog(); } catch (e) { if (scope.isCurrent()) setError(reason(e)); } finally { if (scope.isCurrent()) setPending(false); }
+  };
+  const close = () => { if (!pending) act.closeDialog(); };
+  return <Dialog title={x ? t('service.sub_row.remove_name_2', { name: harnessName(x.harness), name_2: x.name }) : t('signins.remove_sign_in')} onClose={close} onSubmit={remove} foot={<>
+      <button type="button" class="btn" disabled={pending} onClick={close}>{t('service.add_subscription.cancel')}</button>
+      <button type="submit" class="btn danger" disabled={!x || pending} aria-busy={pending}>{t('signins.remove_sign_in')}</button>
+    </>}>
+    {!x ? <p class="muted">{t('signins.gone')}</p> : <>
+      <p style="line-height:1.55">{active.length ? t('signins.remove_stops', { count: active.length }) : t('signins.remove_no_agents')}</p>
+      {active.length > 0 && <ul class="col" style="gap:4px" aria-label={t('signins.agents_that_stop')}>
+        {active.map(({ agent }) => <li key={agent.id} class="row">
+          <Icon name="triangle-alert" size={14} class="warn-text" />
+          <a class="link" href={href(routeForAgent(s, agent))} onClick={() => act.closeDialog()}>{agent.name}</a>
+          <span class="muted truncate">{byId(s.projects, agent.project)?.name ?? ''}</span>
+        </li>)}
+      </ul>}
+    </>}
+    {error && <p role="alert" class="error-text">{error}</p>}
+  </Dialog>;
+}
+registerDialog('sign-in-remove', RemoveSignIn);
+
+// ---- New project ---------------------------------------------------------------------------------------
+/**
+ * The sign-ins that a new project's lead may use: the enabled sign-ins of its harness that can be used on its machine.
+ * The owner's pick holds while it is in the list, and otherwise the preferred one is chosen. Without the service, or
+ * for a harness whose sign-ins the server does not hold yet, nothing is chosen.
+ */
+export function useLeadSignIn(harness: string, clientId: string, picked: string | undefined): { rows: SignIn[]; id: string | undefined; shown: boolean } {
+  const [scope] = useState(captureSession);
+  const { rows } = useSignIns(scope);
+  const own = useMemo(() => ofHarness(rows, harness).filter((x) => x.enabled && usableOn(x, clientId)), [rows, harness, clientId]);
+  const shown = !!scope && signInsOffered() && SIGN_IN_HARNESSES.includes(harness);
+  const id = own.some((x) => x.id === picked) ? picked : preferredOn(rows, harness, clientId)?.id;
+  return { rows: own, id: shown ? id : undefined, shown };
+}
+/** The menu of the lead's sign-in in New project. */
+export function LeadSignInMenu({ lead, onPick, trigger }: {
+  lead: ReturnType<typeof useLeadSignIn>; onPick: (id: string) => void; trigger: (label: string) => ComponentChildren;
+}) {
+  if (!lead.shown) return null;
+  const current = lead.rows.find((x) => x.id === lead.id);
+  return <Menu class="pick" label={t('signins.lead_account')} disabled={!lead.rows.length} trigger={trigger(current?.name ?? t('signins.no_account'))}
+    items={lead.rows.map((x) => ({ label: x.name, checked: x.id === lead.id, onSelect: () => onPick(x.id) }))} />;
+}
+
+// ---- the note of a refused start ------------------------------------------------------------------------
+/** The note of a start that the harness refused: it names the sign-in and opens it, and offers "Sign in on {machine}". */
+export function RefusedStartNote({ s, signInId, clientId }: { s: State; signInId: string; clientId: string }) {
+  const [scope] = useState(captureSession);
+  const { rows } = useSignIns(scope);
+  const x = rows.find((y) => y.id === signInId);
+  if (!x) return null;
+  const machine = machineName(s, clientId);
+  return <div class="callout warn" role="note" aria-label={t('signins.refused_note_label')}>
+    <Icon name="key-round" size={15} />
+    <span class="grow">{t('signins.refused_note', { name: <a class="link" href={href('/harnesses?sign-in=' + x.id)}>{x.name}</a>, machine })}</span>
+    <button type="button" class="btn sm" onClick={() => act.openDialog({ type: 'sign-in-machine', signIn: x.id, machine: clientId })}>{t('signins.sign_in_on', { machine })}</button>
+  </div>;
+}
+
+// ---- the first run ---------------------------------------------------------------------------------------
+/** The first run's step "Harnesses" on a server that holds the sign-ins: each harness with its sign-in, or "Sign in". */
+export function FirstRunSignIns({ s }: { s: State }) {
+  const [scope] = useState(captureSession);
+  const { rows } = useSignIns(scope);
+  const harnesses = SIGN_IN_HARNESSES.filter((h) => machinesWith(s, h).length > 0);
+  return <>
+    <h2>{t('auth.first_run.harnesses')}</h2>
+    <ul class="auth-options auth-harnesses" aria-label={t('auth.first_run.detected_harnesses')}>
+      {harnesses.map((h) => {
+        const works = workingAnywhere(s, rows, h);
+        return <li key={h} class={cx('auth-option', works && 'done')}>
+          <div class="auth-h">
+            <span class="grow"><b>{harnessName(h)}</b></span>
+            {works ? <span class="success-text auth-ok"><Icon name="circle-check" size={14} />{t('auth.first_run.signed_in')}</span>
+              : <button type="button" class="btn sm" onClick={() => act.openDialog({ type: 'sign-in-add', harness: h })}><Icon name="log-in" size={14} /><span>{t('auth.first_run.sign_in')}</span></button>}
+          </div>
+        </li>;
+      })}
+      {harnesses.length === 0 && <li class="auth-h muted" data-empty>{t('auth.first_run.no_harness_detected')}</li>}
+    </ul>
+  </>;
+}
+/** The harnesses of the first run's step on a server that holds the sign-ins. */
+export const SIGN_IN_STEP_HARNESSES = SIGN_IN_HARNESSES;
+/** True when a sign-in of the harness works on some machine. */
+export function workingAnywhere(s: State, rows: readonly SignIn[], harness: string): boolean {
+  return rows.some((x) => x.harness === harness && s.machines.some((m) => stateOn(x, m.id) === SignInMachineState.WORKS));
+}
+
+/** Opens the Harnesses page at a sign-in. */
+export const openSignIn = (id: string): void => go('/harnesses?sign-in=' + id);
+
+// ---- a machine's details ---------------------------------------------------------------------------------
+/** How many sign-ins of a harness work on a machine, beside the harness on the machine's details. */
+export function MachineSignInCount({ harness, clientId }: { harness: string; clientId: string }) {
+  const [scope] = useState(captureSession);
+  const { rows, ready } = useSignIns(scope);
+  if (!ready || !SIGN_IN_HARNESSES.includes(harness)) return null;
+  return <span class="muted" data-sign-ins={harness}>· {t('signins.machine_count', { count: workingOn(rows, harness, clientId) })}</span>;
+}

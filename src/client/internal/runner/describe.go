@@ -26,11 +26,23 @@ type describer struct {
 	resolve      func(context.Context, bool) (adapterLaunch, error)
 	start        func(context.Context, guardSpec) (*guardProcess, error)
 	startupLimit time.Duration
+	// signIns fetches the sign-in that a description names, and signIn and signInID hold it while
+	// the description runs (harness_home.go).
+	signIns  SignInFetcher
+	signIn   *harnessSignIn
+	signInID string
 }
 
 func (d *describer) Describe(ctx context.Context, commandID string, command *linkv1.DescribeHarness) (*linkv1.HarnessDescribed, error) {
 	report := &linkv1.HarnessDescribed{CommandId: commandID, Harness: command.GetHarness()}
-	description, err := d.probe(ctx)
+	signIn, err := d.describeSignIn(ctx, command)
+	if err == nil {
+		d.signIn, d.signInID = signIn, command.GetSignInId()
+	}
+	var description *linkv1.HarnessDescription
+	if err == nil {
+		description, err = d.probe(ctx)
+	}
 	if errors.Is(err, errGuardUnproved) {
 		return nil, errGuardUnproved
 	}
@@ -58,6 +70,10 @@ func (d *describer) probe(ctx context.Context) (*linkv1.HarnessDescription, erro
 	launch, err := d.resolve(ctx, true)
 	if err != nil {
 		return nil, err
+	}
+	if d.signIn != nil {
+		signIn := *d.signIn
+		launch.SignIn = &signIn
 	}
 	var description *linkv1.HarnessDescription
 	err = d.guarded(ctx, launch, cmp.Or(d.startupLimit, guardStartupLimit), func(ctx context.Context, process *guardProcess, dir *os.File) error {
@@ -106,6 +122,13 @@ func (d *describer) guarded(ctx context.Context, launch adapterLaunch, limit tim
 			_ = os.RemoveAll(path)
 		}
 	}()
+	// A covered harness runs in a new harness folder of its own, which goes with the work
+	// (stage 2, part 6, rule 27).
+	launch, removeHome, err := d.withDescriptionHome(launch)
+	if err != nil {
+		return acpSetupFailed
+	}
+	defer func() { removeHome(!remove) }()
 
 	physical, err := filepath.EvalSymlinks(path)
 	if err != nil {

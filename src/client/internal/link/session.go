@@ -56,6 +56,18 @@ type RunOptions struct {
 	// Calls, when present, is the caller of the calls beside the stream that the runner uses. Run
 	// gives it the connection token of each current stream.
 	Calls *Calls
+	// Serve, when present, answers the server's machine calls on one service stream until the
+	// stream or ctx ends. Run opens a service stream after every Welcome that carries a connection
+	// token, and ends it when the stream of that token ends (part 9 of stage 2).
+	Serve func(ctx context.Context, stream ServiceStream) error
+}
+
+// ServiceStream is the client's side of LinkService.Serve.
+type ServiceStream interface {
+	Send(*linkv1.ServeRequest) error
+	Receive() (*linkv1.ServeResponse, error)
+	CloseRequest() error
+	CloseResponse() error
 }
 
 type RunOutcome uint8
@@ -448,9 +460,11 @@ func (r *clientRun) attempt(ctx context.Context, welcomed func()) error {
 	welcomed()
 	r.opts.Calls.setToken(token)
 
+	stopServe := r.openServiceStream(ctx, client, token)
 	live := &liveSession{run: r}
 	r.live = live
 	restart, err := live.serve(ctx, s, retire, bounds)
+	stopServe()
 	r.opts.Calls.dropToken(token)
 	r.commands.setSession(nil)
 	r.live = nil
@@ -1217,5 +1231,57 @@ func commandError(err error) error {
 		return err
 	default:
 		return storeFault{err}
+	}
+}
+
+// Delays of a service stream that ended while the stream of its token lives.
+const (
+	serveRetryFirst = time.Second
+	serveRetryMost  = 30 * time.Second
+)
+
+// openServiceStream opens the service stream beside the stream of token, and opens it again after
+// it ends, while that stream lives. A newer service stream of the machine ends an older one with
+// aborted, and a token that the server no longer knows gets unauthenticated; after either, the
+// service stream waits for the next Welcome. The returned function ends the service stream and
+// waits for its end.
+func (r *clientRun) openServiceStream(ctx context.Context, client linkv1connect.LinkServiceClient, token string) func() {
+	if r.opts.Serve == nil || token == "" {
+		return func() {}
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		delay := serveRetryFirst
+		for ctx.Err() == nil {
+			stream := client.Serve(ctx)
+			stream.RequestHeader().Set(linkTokenHeader, token)
+			started := time.Now()
+			err := r.opts.Serve(ctx, stream)
+			if ctx.Err() != nil {
+				return
+			}
+			switch connect.CodeOf(err) {
+			case connect.CodeAborted, connect.CodeUnauthenticated, connect.CodePermissionDenied, connect.CodeUnimplemented:
+				r.logger.Info("service_stream_ended", "code", connect.CodeOf(err).String())
+				return
+			}
+			if time.Since(started) > serveRetryMost {
+				delay = serveRetryFirst
+			}
+			timer := time.NewTimer(delay)
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				return
+			case <-timer.C:
+			}
+			delay = min(2*delay, serveRetryMost)
+		}
+	}()
+	return func() {
+		cancel()
+		<-done
 	}
 }

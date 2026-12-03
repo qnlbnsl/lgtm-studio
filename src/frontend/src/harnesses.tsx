@@ -7,6 +7,7 @@ import * as act from './actions';
 import { currentChoices } from './server/agent-records';
 import * as server from './server/sync';
 import type { Agent, Machine, State } from './types';
+import { AddSignInButton, SignInsSeg } from './signins';
 import { t } from './texts';
 
 /** The harnesses that can run a lead today, in the order the website offers them. */
@@ -154,9 +155,12 @@ export function RealHarnesses({ s }: { s: State }) {
             <div class="section-head svc-card-head">
               <h2>{harnessName(harness)}</h2>
               <span class={cx('badge outline', !signedIn && 'warn')}>{t('harnesses.card.signed_in_on', { count: signedIn })}</span>
+              <span class="grow" />
+              <AddSignInButton harness={harness} />
             </div>
             {machines.map((m) => <MachineHarness key={m.id} machine={m} harness={harness} choice={choiceOf(list, m.id, harness)} />)}
             {machines.length === 0 && <div class="svc-seg"><p class="muted">{t('harnesses.card.on_no_machine')}</p></div>}
+            <SignInsSeg s={s} harness={harness} />
           </section>;
         })}
       </div>

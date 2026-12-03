@@ -266,3 +266,44 @@ func (f *Folder) Claim(name string) (Paths, func(), error) {
 	})
 	return f.paths, release, nil
 }
+
+// WorktreesFolder is the folder of the client's workspace that holds the worktrees that the runner
+// makes for agents, one folder named after each agent.
+const WorktreesFolder = "worktrees"
+
+// mergesFolder is the folder of the workspace that holds the temporary worktrees of merges. No call
+// of the service stream reaches one.
+const mergesFolder = "merges"
+
+// Place says where a checkout lies among the folders that the client knows.
+type Place uint8
+
+const (
+	// PlaceUnknown is a folder outside the client's workspace.
+	PlaceUnknown Place = iota
+	// PlaceRepository is a folder that the client made or cloned in its workspace.
+	PlaceRepository
+	// PlaceWorktree is the worktree that the runner made for an agent.
+	PlaceWorktree
+)
+
+// CheckoutPlace looks up a resolved, absolute checkout path among the checkouts that the client
+// knows by their place: a folder directly in the workspace, which the client made or cloned, or a
+// folder directly in the workspace's worktrees folder, which the runner made for an agent. The
+// caller resolves the symbolic links of both paths first. A main checkout outside the workspace is
+// known only through a worktree of an agent, which the caller asks Git about.
+func CheckoutPlace(workspace, resolved string) Place {
+	if workspace == "" || !filepath.IsAbs(workspace) || !filepath.IsAbs(resolved) {
+		return PlaceUnknown
+	}
+	workspace, resolved = filepath.Clean(workspace), filepath.Clean(resolved)
+	parent, name := filepath.Dir(resolved), filepath.Base(resolved)
+	switch {
+	case parent == filepath.Join(workspace, WorktreesFolder) && name != "." && name != "..":
+		return PlaceWorktree
+	case parent == workspace && name != WorktreesFolder && name != mergesFolder:
+		return PlaceRepository
+	default:
+		return PlaceUnknown
+	}
+}

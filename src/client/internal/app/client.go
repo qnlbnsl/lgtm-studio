@@ -14,12 +14,14 @@ import (
 	"strings"
 	"time"
 
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/checkout"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/config"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/enroll"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/folders"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/harness"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/runner"
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/serve"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/state"
 )
 
@@ -173,6 +175,13 @@ func Run(ctx context.Context, opts Options) (status int) {
 		logger.Error("client_start_failed", "code", "runner_failed")
 		return 1
 	}
+	// The service stream answers the calls of Files and Git in the checkouts that the client knows
+	// (part 9 of stage 2). Text leaves the machine through the link's filter.
+	services := serve.New(serve.Options{
+		Locator: checkout.Locator{Workspace: filepath.Clean(settings.RepositoriesFolder)},
+		Screen:  filter.ScreenServeText,
+	})
+	linkOptions.Serve = func(ctx context.Context, stream link.ServiceStream) error { return services.Serve(ctx, stream) }
 	outcome, err = runLink(ctx, linkOptions)
 	if err != nil {
 		return 1
@@ -206,9 +215,9 @@ func runnerSignInSource(opts Options) func() ([]string, error) {
 	return joinSignInSources(claudeRunnerSignInReader(opts.Getenv, claudeSignInPath(home), true), codex)
 }
 
-// claudeSignInPath returns the sign-in file that an agent's Claude Code reads. The guard removes an
-// inherited CLAUDE_CONFIG_DIR, and an owner may not set it, so the agent reads the folder .claude in
-// the home folder that runnerEnvironment passes (issue 1791).
+// claudeSignInPath returns the owner's own sign-in file of Claude Code. An agent runs in a harness
+// folder of its own with a sign-in of the server since stage 2, part 6, but it still runs as the
+// owner's user and could read this file, so the filter keeps masking it (rule 34, issue 1791).
 func claudeSignInPath(home string) string {
 	return filepath.Join(home, ".claude", ".credentials.json")
 }
@@ -249,6 +258,11 @@ func runnerOptions(linkOptions *link.RunOptions, opts Options, stateDir string) 
 		// A keeper writes its log to a file of the state folder, not to this process's standard
 		// error, which a parent can wait on until every holder closes it (issue 1819).
 		KeeperLog: filepath.Join(stateDir, KeeperLogName),
+	}
+	if calls := linkOptions.Calls; calls != nil {
+		// A start or a description fetches the sign-in that it names, and the filter learns the
+		// secret first (stage 2, part 6).
+		settings.SignIns = filteredSignIns{calls: calls, filter: filter}
 	}
 	return settings
 }

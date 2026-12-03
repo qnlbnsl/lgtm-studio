@@ -14,9 +14,10 @@ import * as act from '../actions';
 import { NoticeAnswer, ThreadView, messageRefs, samplePageThread, type ThreadRow } from '../thread';
 import { Avatar, Composer, Menu, Empty, StateWord, canMessage, ReadOnlyBar, Rich, useRealLeadActions } from '../ui';
 import { followLeadThread, messageReferences, type LeadThreadView } from '../server/agent-thread';
-import { survivalFailureText, threadNoteText, threadToolStatus } from '../server/agent-copy';
+import { survivalFailureText, threadNote, threadToolStatus } from '../server/agent-copy';
 import { captureSession, type SessionScope } from '../server/sync';
 import { agentRunsLine } from '../harnesses';
+import { RefusedStartNote } from '../signins';
 import type { Agent, Id, Project, Route, State } from '../types';
 import { t as tx } from '../texts';
 
@@ -237,9 +238,12 @@ function realRows(s: State, view: LeadThreadView, agent: Agent, now: number): Th
         status: threadToolStatus(content.value.status), errored: content.value.status === ToolStatus.FAILED,
         tool: { item: item.number, details: content.value },
       };
+    } else if (content.case === 'note' && content.value.kind === ThreadNoteKind.SIGN_IN_RENEWED) {
+      // The subject of a renewal is the sign-in's name (stage 2, part 6, rule 21).
+      row = { kind: 'note', key, icon: 'key-round', text: tx('signins.renewed_note', { name: content.value.subject }) };
     } else if (content.case === 'note') {
-      const sentence = threadNoteText(content.value.kind);
-      if (sentence) row = { kind: 'note', key, icon: 'dot', text: sentence, subject: content.value.subject || undefined };
+      const shown = threadNote(content.value.kind, content.value.subject || undefined);
+      if (shown) row = { kind: 'note', key, icon: 'dot', text: shown.text, subject: shown.subject };
     } else if (content.case === 'text') {
       const refs = messageRefs(agent.project, messageReferences(item));
       if (item.kind !== ThreadItemKind.USER) {
@@ -261,6 +265,11 @@ function realRows(s: State, view: LeadThreadView, agent: Agent, now: number): Th
     if (day && day !== lastDay) rows.push({ kind: 'day', key: 'd' + key, label: day });
     if (day) lastDay = day;
     rows.push(row);
+  }
+  // A start that the harness refused names its sign-in, which opens on the Harnesses page (stage 2, part 6, rules 46 and 73).
+  const failed = view.eligibleAgent;
+  if (failed?.state === AgentState.FAILED && failed.failure?.reason === AgentFailureReason.SIGNED_OUT && failed.signInId) {
+    rows.push({ kind: 'request', key: 'sign-in-refused', body: <RefusedStartNote s={s} signInId={failed.signInId} clientId={failed.clientId} /> });
   }
   if (view.eligibleAgent?.state === AgentState.WORKING) {
     rows.push({ kind: 'working', key: 'working', typing: false, text: tx('mission.lead_rows.working'), agent, name: agent.name });
@@ -293,6 +302,7 @@ export function RealAgentThread({ s, agent, scope, project }: { s: State; agent:
   const runs = agentRunsLine(s, shown);
   const status = <span class="truncate" style="display:block;min-width:0" title={runs}>{word && <span class="muted">{word}</span>}<span class="faint">{word ? ' · ' + runs : runs}</span></span>;
   const menu = actions.showStop && <Menu class="icon-btn" align="end" label={tx('mission.real_lead_column.agent_actions')} trigger={<Icon name="ellipsis" size={16} />} items={[
+    { label: tx('mission.real_lead_column.compact_conversation'), icon: 'minimize-2', disabled: !actions.canCompact, onSelect: actions.compact },
     { label: tx('mission.real_lead_column.stop_agent'), icon: 'circle-stop', disabled: !actions.canStop, onSelect: actions.stop },
   ]} />;
   const content = <>

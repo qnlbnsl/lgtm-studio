@@ -4,13 +4,20 @@ package link
 import (
 	"context"
 	"crypto/ed25519"
+	"crypto/sha256"
+	"encoding/base64"
+	"errors"
 	"slices"
 	"sync/atomic"
 	"time"
 
+	"connectrpc.com/connect"
+
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1/linkv1connect"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/transport"
 )
 
 // Service handles machine joins and streams.
@@ -23,6 +30,8 @@ type Service struct {
 	serverKey    ed25519.PublicKey
 	streaming    *streamingService
 	commandSlots commandSlots
+	// serveCalls runs the service stream of a machine. Nil answers Serve with `unimplemented`.
+	serveCalls ServeFunc
 }
 
 type streamingService struct {
@@ -44,4 +53,71 @@ type streamingService struct {
 // NewService creates the link service for one server.
 func NewService(s *store.Store, t *machines.Tokens, serverKey ed25519.PublicKey) *Service {
 	return &Service{store: s, tokens: t, serverKey: slices.Clone(serverKey)}
+}
+
+// ServeStream is the server's end of one service stream.
+type ServeStream interface {
+	Receive() (*linkv1.ServeRequest, error)
+	Send(*linkv1.ServeResponse) error
+}
+
+// ServeFunc runs one service stream of an authenticated machine until it ends. Stage 2, part 9.
+type ServeFunc func(ctx context.Context, machineID string, stream ServeStream) error
+
+// SetServe installs the part that runs the service streams. It is called before the server serves.
+func (s *Service) SetServe(serve ServeFunc) { s.serveCalls = serve }
+
+// errServeStreamEnded ends a service stream when the stream of its token ends.
+var errServeStreamEnded = errors.New("The stream of this machine ended.")
+
+// Serve carries the server's calls to the machine, a call beside the stream under the rules of
+// GetStartInstructions: it presents the current Lgtm-Link-Token of an approved machine, and it ends
+// when the stream of that token ends.
+func (s *Service) Serve(ctx context.Context, stream *connect.BidiStream[linkv1.ServeRequest, linkv1.ServeResponse]) error {
+	tokens := stream.RequestHeader().Values(linkTokenHeader)
+	if s.streaming == nil || len(tokens) != 1 || len(tokens[0]) != base64.RawURLEncoding.EncodedLen(sha256.Size) {
+		return connect.NewError(connect.CodeUnauthenticated, errUnauthenticatedLink)
+	}
+	if s.serveCalls == nil {
+		return connect.NewError(connect.CodeUnimplemented, errors.New("No part answers service streams."))
+	}
+	hash := sha256.Sum256([]byte(tokens[0]))
+	handle := s.streaming.hub.connectionForToken(hash)
+	if handle == nil {
+		return connect.NewError(connect.CodeUnauthenticated, errUnauthenticatedLink)
+	}
+	var current bool
+	err := s.store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
+		return tx.QueryRow(ctx, `
+SELECT EXISTS (
+    SELECT FROM machines m JOIN link_connections c ON c.machine_id = m.id
+    WHERE m.id = $1 AND m.approval = 'approved' AND c.stream_id = $2)`, handle.machineID, handle.streamID).Scan(&current)
+	})
+	if err != nil {
+		return connect.NewError(connect.CodeUnavailable, errDatabaseUnavailable)
+	}
+	if !current || s.streaming.hub.connectionForToken(hash) != handle {
+		return connect.NewError(connect.CodeUnauthenticated, errUnauthenticatedLink)
+	}
+	life, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	stop := context.AfterFunc(handle.ctx, func() { cancel(errServeStreamEnded) })
+	defer stop()
+	err = s.serveCalls(life, handle.machineID, serveStream{ctx: life, stream: stream})
+	if errors.Is(context.Cause(life), errServeStreamEnded) {
+		return connect.NewError(connect.CodeUnavailable, errServeStreamEnded)
+	}
+	return err
+}
+
+// serveStream bounds each write of the service stream by the link's write deadline.
+type serveStream struct {
+	ctx    context.Context
+	stream *connect.BidiStream[linkv1.ServeRequest, linkv1.ServeResponse]
+}
+
+func (s serveStream) Receive() (*linkv1.ServeRequest, error) { return s.stream.Receive() }
+
+func (s serveStream) Send(msg *linkv1.ServeResponse) error {
+	return transport.Send(s.ctx, func() error { return s.stream.Send(msg) })
 }

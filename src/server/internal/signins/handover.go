@@ -1,0 +1,239 @@
+package signins
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+
+	"connectrpc.com/connect"
+	"google.golang.org/protobuf/proto"
+
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+)
+
+// The refusals of the link calls. They name no sign-in and no secret.
+var (
+	errDenied = errors.New("The machine may not fetch this sign-in now.")
+)
+
+// The commands whose payload may name a sign-in that the machine then fetches. The attempt's
+// command arrives with the attempts of sprint B.
+var namingActions = []string{"start_agent", "describe_harness", "begin_sign_in"}
+
+// HandOut answers GetSignIn for an authenticated machine. It runs in the link's write, which holds
+// the machine's lock. It answers only for an enabled sign-in that an unsettled command of this
+// machine names, or that the current start of an agent of this machine names, and any other
+// request gets `permission_denied`. A sign-in with a token hands out the token; a sign-in with
+// sessions hands out only this machine's session.
+func (s *Service) HandOut(ctx context.Context, tx *store.Tx, machineID string, req *linkv1.GetSignInRequest) (*linkv1.GetSignInResponse, error) {
+	id := req.GetSignInId()
+	r, err := readRecord(ctx, tx, id)
+	if errors.Is(err, errNoSignIn) {
+		return nil, connect.NewError(connect.CodePermissionDenied, errDenied)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if !r.enabled {
+		return nil, connect.NewError(connect.CodePermissionDenied, errDenied)
+	}
+	named, err := s.namedByMachine(ctx, tx, machineID, id)
+	if err != nil {
+		return nil, err
+	}
+	if !named {
+		return nil, connect.NewError(connect.CodePermissionDenied, errDenied)
+	}
+	if r.hasToken {
+		token, found, err := s.secrets.ReadSecret(ctx, tokenName(id))
+		defer clear(token)
+		switch {
+		case err != nil:
+			return nil, connect.NewError(connect.CodeUnavailable, errVault)
+		case !found:
+			return nil, connect.NewError(connect.CodeFailedPrecondition, errNoSecret)
+		}
+		return &linkv1.GetSignInResponse{
+			Revision: uint64(r.revision),
+			Material: &linkv1.GetSignInResponse_ClaudeToken{ClaudeToken: string(token)},
+		}, nil
+	}
+	row, found, err := readMachineRow(ctx, tx, id, machineID)
+	if err != nil {
+		return nil, err
+	}
+	if !found || !row.hasSession {
+		return nil, connect.NewError(connect.CodeFailedPrecondition, errNoSecret)
+	}
+	document, present, err := s.secrets.ReadSecret(ctx, sessionName(id, machineID))
+	switch {
+	case err != nil:
+		return nil, connect.NewError(connect.CodeUnavailable, errVault)
+	case !present:
+		return nil, connect.NewError(connect.CodeFailedPrecondition, errNoSecret)
+	}
+	// The contract names the arm of a session document after Codex. It carries the session
+	// document of every harness, as PutSignIn's session_document does.
+	return &linkv1.GetSignInResponse{
+		Revision: uint64(row.sessionRevision),
+		Material: &linkv1.GetSignInResponse_CodexSession{CodexSession: document},
+	}, nil
+}
+
+// namedByMachine reports whether an unsettled command of the machine, or the current start of an
+// agent of the machine, names the sign-in. A settled command keeps no payload, so the current
+// starts come from the Agents part, which records the sign-in of each start.
+func (s *Service) namedByMachine(ctx context.Context, tx *store.Tx, machineID, id string) (bool, error) {
+	rows, err := tx.Query(ctx, `
+SELECT payload FROM link_commands
+WHERE machine_id = $1 AND outcome IS NULL AND action = ANY($2)`, machineID, namingActions)
+	if err != nil {
+		return false, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var payload []byte
+		if err := rows.Scan(&payload); err != nil {
+			return false, err
+		}
+		if commandNames(payload, id) {
+			return true, nil
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return false, err
+	}
+	rows.Close()
+	if s.currentStart == nil {
+		return false, nil
+	}
+	return s.currentStart(ctx, tx, machineID, id)
+}
+
+// commandNames reports whether a stored command names the sign-in.
+func commandNames(payload []byte, id string) bool {
+	var command linkv1.Command
+	if proto.Unmarshal(payload, &command) != nil {
+		return false
+	}
+	switch {
+	case command.GetStartAgent() != nil:
+		return command.GetStartAgent().GetSignInId() == id
+	case command.GetDescribeHarness() != nil:
+		return command.GetDescribeHarness().GetSignInId() == id
+	case command.GetBeginSignIn() != nil:
+		return command.GetBeginSignIn().GetSignInId() == id
+	}
+	return false
+}
+
+// Receive answers PutSignIn for an authenticated machine. It runs in the link's write, which holds
+// the machine's lock. Without an attempt, it stores a renewed session of a machine that has a
+// session of the sign-in, when the machine's base revision is current, and raises the session's
+// revision by one. When the server has a newer revision, it answers with that revision and stores
+// nothing. A renewal restarts no agent, because every agent of the session reads the same file.
+// A call with an attempt waits for the attempts of sprint B and is refused.
+func (s *Service) Receive(ctx context.Context, tx *store.Tx, machineID string, req *linkv1.PutSignInRequest) (*linkv1.PutSignInResponse, error) {
+	if req.AttemptId != nil {
+		return nil, connect.NewError(connect.CodeFailedPrecondition, errNoAttempt)
+	}
+	session, ok := req.GetDocument().(*linkv1.PutSignInRequest_SessionDocument)
+	if !ok {
+		// A token comes only from the sign-in terminal of an attempt.
+		return nil, connect.NewError(connect.CodeFailedPrecondition, errNoAttempt)
+	}
+	id := req.GetSignInId()
+	r, err := readRecord(ctx, tx, id)
+	if errors.Is(err, errNoSignIn) {
+		return nil, connect.NewError(connect.CodeFailedPrecondition, errNoSession)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if !validSession(r.harness, session.SessionDocument) {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errInvalidDocument)
+	}
+	row, found, err := lockMachineRow(ctx, tx, id, machineID)
+	if err != nil {
+		return nil, err
+	}
+	if !found || !row.hasSession {
+		return nil, connect.NewError(connect.CodeFailedPrecondition, errNoSession)
+	}
+	if req.GetBaseRevision() != uint64(row.sessionRevision) {
+		return &linkv1.PutSignInResponse{Revision: uint64(row.sessionRevision), Stored: false}, nil
+	}
+	if err := s.secrets.WriteSecret(ctx, sessionName(id, machineID), session.SessionDocument); err != nil {
+		return nil, connect.NewError(connect.CodeUnavailable, errVault)
+	}
+	var revision int64
+	if err := tx.QueryRow(ctx, `
+UPDATE sign_in_machines SET session_revision = session_revision + 1
+WHERE sign_in_id = $1 AND machine_id = $2 RETURNING session_revision`, id, machineID).Scan(&revision); err != nil {
+		return nil, err
+	}
+	return &linkv1.PutSignInResponse{Revision: uint64(revision), Stored: true}, nil
+}
+
+// validSession checks the bounds of a session document: one to 32,768 bytes of a JSON object. A
+// Codex session holds an object tokens with a nonempty access_token and refresh_token.
+func validSession(harness string, document []byte) bool {
+	if len(document) == 0 || len(document) > maxSessionBytes {
+		return false
+	}
+	var object map[string]json.RawMessage
+	if json.Unmarshal(document, &object) != nil || object == nil {
+		return false
+	}
+	if harness != HarnessCodex {
+		return true
+	}
+	var tokens struct {
+		AccessToken  *string `json:"access_token"`
+		RefreshToken *string `json:"refresh_token"`
+	}
+	raw, ok := object["tokens"]
+	if !ok || json.Unmarshal(raw, &tokens) != nil {
+		return false
+	}
+	return tokens.AccessToken != nil && *tokens.AccessToken != "" &&
+		tokens.RefreshToken != nil && *tokens.RefreshToken != ""
+}
+
+// MachineRemoved deletes the sessions of a removed machine from OpenBao and its rows of every
+// sign-in (rule 13). It runs in the write of the removal. When OpenBao is out of reach, the removal
+// fails and the machine stays.
+func (s *Service) MachineRemoved(ctx context.Context, tx *store.Tx, machineID string) error {
+	rows, err := tx.Query(ctx, `
+SELECT sign_in_id, has_session FROM sign_in_machines WHERE machine_id = $1 ORDER BY sign_in_id FOR UPDATE`, machineID)
+	if err != nil {
+		return err
+	}
+	var ids, sessions []string
+	for rows.Next() {
+		var id string
+		var hasSession bool
+		if err := rows.Scan(&id, &hasSession); err != nil {
+			rows.Close()
+			return err
+		}
+		ids = append(ids, id)
+		if hasSession {
+			sessions = append(sessions, id)
+		}
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, id := range sessions {
+		if err := s.secrets.DeleteSecret(ctx, sessionName(id, machineID)); err != nil {
+			return errVault
+		}
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM sign_in_machines WHERE machine_id = $1`, machineID); err != nil {
+		return err
+	}
+	return recordChanges(tx, ids)
+}

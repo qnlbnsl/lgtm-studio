@@ -295,8 +295,22 @@ func ordinaryReportKind(event *linkv1.Event) ReportKind {
 		if report != nil && validBranchLogSeen(report.BranchLogSeen) {
 			return ReportBranchLogSeen
 		}
+	case *linkv1.Event_ContextObserved:
+		if report != nil && ValidContextObserved(report.ContextObserved) {
+			return ReportContextObserved
+		}
 	}
 	return ""
+}
+
+// The bounds of a reading of the context window. Stage 2, part 8.
+const contextTokenLimit = 10_000_000
+
+// ValidContextObserved accepts a reading of an exact agent, start and run whose window holds 1
+// through 10,000,000 tokens and whose use holds 0 through 10,000,000 tokens.
+func ValidContextObserved(report *linkv1.ContextObserved) bool {
+	return report != nil && validReportAgent(report.AgentId, report.StartId, report.RunId) &&
+		report.WindowTokens >= 1 && report.WindowTokens <= contextTokenLimit && report.UsedTokens <= contextTokenLimit
 }
 
 func validReportAgent(agentID, startID, runID string) bool {
@@ -369,6 +383,18 @@ func validMessageDelivered(report *linkv1.MessageDelivered) bool {
 
 const toolOutputLimit = 1 << 20
 
+// validOutputNoteKind accepts the notes of the runner: a refused permission, a mode set back, and
+// a compaction that ended or failed (stage 2, part 8).
+func validOutputNoteKind(kind linkv1.OutputNoteKind) bool {
+	switch kind {
+	case linkv1.OutputNoteKind_OUTPUT_NOTE_KIND_PERMISSION_REFUSED, linkv1.OutputNoteKind_OUTPUT_NOTE_KIND_MODE_SET_BACK,
+		linkv1.OutputNoteKind_OUTPUT_NOTE_KIND_COMPACTED, linkv1.OutputNoteKind_OUTPUT_NOTE_KIND_COMPACTION_FAILED:
+		return true
+	default:
+		return false
+	}
+}
+
 func validThreadOutput(report *linkv1.ThreadOutput) bool {
 	if report == nil || !validReportAgent(report.AgentId, report.StartId, report.RunId) ||
 		!runUUID.MatchString(report.ItemId) || !validCommandTurn(report.Turn) {
@@ -388,8 +414,7 @@ func validThreadOutput(report *linkv1.ThreadOutput) bool {
 			validReportText(part.Tool.Preview, 2<<10) && part.Tool.OutputBytes <= toolOutputLimit
 	case *linkv1.ThreadOutput_Note:
 		return report.Kind == linkv1.ThreadOutputKind_THREAD_OUTPUT_KIND_NOTE &&
-			part != nil && part.Note != nil && (part.Note.Kind == linkv1.OutputNoteKind_OUTPUT_NOTE_KIND_PERMISSION_REFUSED ||
-			part.Note.Kind == linkv1.OutputNoteKind_OUTPUT_NOTE_KIND_MODE_SET_BACK) &&
+			part != nil && part.Note != nil && validOutputNoteKind(part.Note.Kind) &&
 			validOptionalReportText(part.Note.Subject, 1024)
 	case *linkv1.ThreadOutput_ToolOutput:
 		return report.Kind == linkv1.ThreadOutputKind_THREAD_OUTPUT_KIND_TOOL_OUTPUT &&

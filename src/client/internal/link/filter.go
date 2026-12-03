@@ -474,6 +474,10 @@ func (f *OutgoingFilter) filterReport(event *linkv1.Event) (*linkv1.Event, error
 			return nil, errInvalidReport
 		}
 		f.screenAccountUsage(report.AccountUsageObserved)
+	case *linkv1.Event_ContextObserved:
+		if !validContextObserved(report.ContextObserved) {
+			return nil, errInvalidReport
+		}
 	case *linkv1.Event_AgentStarts, *linkv1.Event_MessageDelivered, *linkv1.Event_RequestClosed:
 		// Their strings are exact correlations. The final check refuses a match.
 	default:
@@ -822,4 +826,29 @@ func sumUsageCount(a, b *uint64) *uint64 {
 		return proto.Uint64(math.MaxUint64)
 	}
 	return proto.Uint64(*a + *b)
+}
+
+// ServeMessageLimit is the most bytes of one message of the service stream, the link's limit
+// (part 9 of stage 2, "The service stream and machine calls").
+const ServeMessageLimit = linkMessageLimit
+
+// ScreenServeText masks the known secrets in a text that a machine call sends to the server: the
+// text of a file, a patch, the lines of a conflict or the words of a commit. A text without a known
+// secret is returned as it is, byte for byte. The screening fails when the filter's source cannot
+// be read, or when the masked text would still spell a secret. Pictures and other binary files are
+// never screened, by the owner's decision of 2026-12-02 on issue 857.
+func (f *OutgoingFilter) ScreenServeText(text []byte) ([]byte, error) {
+	unlock := f.lockSecrets()
+	defer unlock()
+	if err := f.screeningError(); err != nil {
+		return nil, err
+	}
+	if f == nil || !f.containsSecret(string(text)) {
+		return text, nil
+	}
+	masked, _ := f.maskPrefix(string(text), true)
+	if f.containsSecret(masked) {
+		return nil, ErrCredentialScreening
+	}
+	return []byte(masked), nil
 }

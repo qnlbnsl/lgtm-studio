@@ -887,6 +887,10 @@ func (k *keeper) command(command *keeperv1.AgentCommand) {
 		cmd.Action = &linkv1.Command_AnswerRequest{AnswerRequest: c.AnswerRequest}
 	case *keeperv1.AgentCommand_SetLevel:
 		cmd.Action = &linkv1.Command_SetLevel{SetLevel: c.SetLevel}
+	case *keeperv1.AgentCommand_SetChoices:
+		cmd.Action = &linkv1.Command_SetChoices{SetChoices: c.SetChoices}
+	case *keeperv1.AgentCommand_Compact:
+		cmd.Action = &linkv1.Command_Compact{Compact: c.Compact}
 	}
 	run, err := k.inner.Admit(cmd, nil)
 	if err != nil || run == nil {

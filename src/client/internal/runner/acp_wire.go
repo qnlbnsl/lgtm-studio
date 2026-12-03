@@ -93,9 +93,13 @@ func (s *acpSession) readFrame(ctx context.Context, reader *bufio.Reader) error 
 	s.mu.Unlock()
 	if method == "session/update" {
 		if session == id {
-			s.tapRateLimit(reader, id)
+			s.tapUsage(reader, id)
 			// An update of the session's mode sets back a mode above the agent's level (level.go).
 			if handled, err := s.readModeUpdate(ctx, reader, pending); handled {
+				return err
+			}
+			// A compaction becomes a note of the running turn (compaction.go).
+			if handled, err := s.readCompaction(ctx, reader, pending); handled {
 				return err
 			}
 		}

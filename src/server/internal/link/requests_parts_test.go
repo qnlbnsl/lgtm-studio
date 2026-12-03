@@ -264,7 +264,8 @@ func TestModeSetBackNote(t *testing.T) {
 	if got := ordinaryReportKind(event); got != ReportThreadOutput {
 		t.Errorf("The note of a mode set back was routed to %q.", got)
 	}
-	note.Kind = 3
+	// Kinds 3 and 4 are the notes of a compaction (stage 2, part 8), so 5 is the first unknown kind.
+	note.Kind = 5
 	if ordinaryReportKind(event) != "" {
 		t.Error("A note of an unknown kind found a route.")
 	}

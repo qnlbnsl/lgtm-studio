@@ -68,6 +68,7 @@ func (r *Runner) Describe(ctx context.Context, id string, request *linkv1.Descri
 		harness:  request.GetHarness(),
 		stateDir: r.opts.StateDir, helper: r.opts.HelperExecutable, env: r.opts.Env,
 		filter: r.opts.Filter, start: r.opts.StartGuard, startupLimit: r.opts.GuardStartupLimit,
+		signIns: r.opts.SignIns,
 	}
 	switch {
 	case r.opts.Launch != nil:

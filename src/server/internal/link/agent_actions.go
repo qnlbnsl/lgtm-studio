@@ -168,6 +168,34 @@ func agentCommandAction(command *linkv1.Command) (string, *linkv1.Command, error
 				AgentId: level.AgentId, StartId: level.StartId, Level: level.Level,
 			}},
 		}, nil
+	case *linkv1.Command_SetChoices:
+		if action == nil || action.SetChoices == nil {
+			break
+		}
+		choices := action.SetChoices
+		if !validAgentTarget(choices.AgentId, choices.StartId) || !validRequiredReportText(choices.ModelId, 128) ||
+			!validOptionalReportText(choices.EffortId, 128) {
+			break
+		}
+		return string(CommandSetChoices), &linkv1.Command{
+			Action: &linkv1.Command_SetChoices{SetChoices: &linkv1.SetChoices{
+				AgentId: choices.AgentId, StartId: choices.StartId, ModelId: choices.ModelId,
+				EffortId: copyOptionalString(choices.EffortId),
+			}},
+		}, nil
+	case *linkv1.Command_Compact:
+		if action == nil || action.Compact == nil {
+			break
+		}
+		compact := action.Compact
+		if !validAgentTarget(compact.AgentId, compact.StartId) || !validCommandTurn(compact.Turn) {
+			break
+		}
+		return string(CommandCompact), &linkv1.Command{
+			Action: &linkv1.Command_Compact{Compact: &linkv1.Compact{
+				AgentId: compact.AgentId, StartId: compact.StartId, Turn: compact.Turn,
+			}},
+		}, nil
 	}
 	return "", nil, ErrInvalidMessage
 }

@@ -41,6 +41,9 @@ type adapterLaunch struct {
 	// CodexTools is the tool server lgtm of a Codex start with tools. The guard writes it into the
 	// adapter's CODEX_CONFIG. Only the runner of the start sets it, after it granted the tools.
 	CodexTools *acpToolServer `json:",omitempty"`
+	// SignIn is the harness folder and the secret of a start's or a description's sign-in, which
+	// the guard takes only from here (harness_home.go). Only the client's runner sets it.
+	SignIn *harnessSignIn `json:",omitempty"`
 }
 
 // adapterFileIdentity names one file by its device and file number.

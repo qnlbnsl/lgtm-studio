@@ -199,27 +199,3 @@ func claudeRateLimit(raw json.RawMessage) *linkv1.AccountLimitReading {
 	}
 	return reading
 }
-
-// claudeRateLimitFrame reads the forwarded rate-limit event of one complete session/update line of
-// the named session, or returns nil.
-func claudeRateLimitFrame(line []byte, session string) *linkv1.AccountLimitReading {
-	var frame struct {
-		Method string `json:"method"`
-		Params struct {
-			SessionID string `json:"sessionId"`
-			Update    struct {
-				SessionUpdate string                     `json:"sessionUpdate"`
-				Meta          map[string]json.RawMessage `json:"_meta"`
-			} `json:"update"`
-		} `json:"params"`
-	}
-	if json.Unmarshal(line, &frame) != nil || frame.Method != "session/update" ||
-		frame.Params.SessionID != session || frame.Params.Update.SessionUpdate != "usage_update" {
-		return nil
-	}
-	raw, ok := frame.Params.Update.Meta["_claude/rateLimit"]
-	if !ok {
-		return nil
-	}
-	return claudeRateLimit(raw)
-}

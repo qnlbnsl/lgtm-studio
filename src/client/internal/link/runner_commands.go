@@ -56,6 +56,8 @@ const (
 	runnerSteer
 	runnerAnswer
 	runnerSetLevel
+	runnerSetChoices
+	runnerCompact
 )
 
 // runnerWork is a command of Sprint 5 that runs outside the owner. The owner alone reads and
@@ -138,8 +140,23 @@ func runnerCommandKind(msg *linkv1.Command) (runnerKind, error) {
 			return 0, ErrInvalidCommand
 		}
 		return runnerSetLevel, nil
+	case *linkv1.Command_SetChoices:
+		choices := action.SetChoices
+		if action == nil || choices == nil || !validLinkCommandID(choices.GetAgentId()) || !validLinkCommandID(choices.GetStartId()) ||
+			!commandString(choices.GetModelId(), choiceIDLimit) || !optionalCommandString(choices.EffortId, choiceIDLimit) {
+			return 0, ErrInvalidCommand
+		}
+		return runnerSetChoices, nil
+	case *linkv1.Command_Compact:
+		compact := action.Compact
+		if action == nil || compact == nil || !validLinkCommandID(compact.GetAgentId()) || !validLinkCommandID(compact.GetStartId()) ||
+			compact.GetTurn() == 0 {
+			return 0, ErrInvalidCommand
+		}
+		return runnerCompact, nil
 	case *linkv1.Command_DescribeHarness:
-		if action == nil || action.DescribeHarness == nil || !commandString(action.DescribeHarness.GetHarness(), harnessSlugLimit) {
+		if action == nil || action.DescribeHarness == nil || !commandString(action.DescribeHarness.GetHarness(), harnessSlugLimit) ||
+			!optionalSignInID(action.DescribeHarness.SignInId) {
 			return 0, ErrInvalidCommand
 		}
 		return runnerDescribe, nil
@@ -209,7 +226,13 @@ func validRevisionFourStart(start *linkv1.StartAgent) bool {
 	return optionalCommandString(start.ResumeSessionId, sessionIDLimit) &&
 		(len(hash) == 0 || len(hash) == sha256.Size) &&
 		optionalCommandString(start.WorktreeBranch, worktreeBranchMax) &&
-		(start.SharedClaimAgentId == nil || validLinkCommandID(start.GetSharedClaimAgentId()))
+		(start.SharedClaimAgentId == nil || validLinkCommandID(start.GetSharedClaimAgentId())) &&
+		optionalSignInID(start.SignInId)
+}
+
+// optionalSignInID accepts an absent sign-in or a lowercase UUID of 36 bytes (stage 2, part 6).
+func optionalSignInID(id *string) bool {
+	return id == nil || validCommandID(*id)
 }
 
 func commandString(value string, limit int) bool {
@@ -257,6 +280,13 @@ func (h *commandHandler) runnerKeysUnsafe(msg *linkv1.Command) bool {
 		keys = []string{action.AnswerRequest.GetAgentId(), action.AnswerRequest.GetStartId()}
 	case *linkv1.Command_SetLevel:
 		keys = []string{action.SetLevel.GetAgentId(), action.SetLevel.GetStartId()}
+	case *linkv1.Command_SetChoices:
+		keys = []string{action.SetChoices.GetAgentId(), action.SetChoices.GetStartId(), action.SetChoices.GetModelId()}
+		if action.SetChoices.EffortId != nil {
+			keys = append(keys, action.SetChoices.GetEffortId())
+		}
+	case *linkv1.Command_Compact:
+		keys = []string{action.Compact.GetAgentId(), action.Compact.GetStartId()}
 	case *linkv1.Command_MakeRepository:
 		keys = []string{action.MakeRepository.GetOperationId()}
 	}
@@ -282,7 +312,7 @@ func (h *commandHandler) startRunner(ctx context.Context, attempt commandAttempt
 	canStart := func() bool { return clock.canStart(admission, expiry) }
 	work := &runnerWork{attempt: attempt, kind: kind}
 	switch kind {
-	case runnerStart, runnerPrompt, runnerSteer, runnerCancel, runnerStop, runnerAnswer, runnerSetLevel:
+	case runnerStart, runnerPrompt, runnerSteer, runnerCancel, runnerStop, runnerAnswer, runnerSetLevel, runnerSetChoices, runnerCompact:
 		if h.runner.admit == nil {
 			return h.finishCommand(ctx, attempt, outcomeUnsupported)
 		}

@@ -210,6 +210,26 @@ func (c *Calls) CallTool(ctx context.Context, request *linkv1.CallToolRequest) (
 	return response, nil
 }
 
+// GetSignIn fetches the secret of a sign-in for a start or a description of this machine (stage 2,
+// part 6, rule 15). It tries until ctx ends; the runner bounds it by the start's 120 seconds. The
+// reply holds a secret: it is never stored or logged, and the caller registers it with the
+// output filter before it uses it. Checking the material is the runner's work.
+func (c *Calls) GetSignIn(ctx context.Context, signInID string) (*linkv1.GetSignInResponse, error) {
+	if !validCommandID(signInID) {
+		return nil, fmt.Errorf("%w: the sign-in is not a canonical identifier", ErrCallRefused)
+	}
+	response, err := call(ctx, c, &linkv1.GetSignInRequest{SignInId: signInID}, func(ctx context.Context, client linkv1connect.LinkServiceClient, request *connect.Request[linkv1.GetSignInRequest]) (*connect.Response[linkv1.GetSignInResponse], error) {
+		return client.GetSignIn(ctx, request)
+	})
+	if err != nil {
+		return nil, err
+	}
+	if response.GetMaterial() == nil {
+		return nil, fmt.Errorf("%w: the reply holds no sign-in", ErrCallRefused)
+	}
+	return response, nil
+}
+
 // call sends one request with the current token until a final answer or the end of ctx.
 func call[Req, Res any, Message interface {
 	*Req
