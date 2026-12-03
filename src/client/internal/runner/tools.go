@@ -674,6 +674,11 @@ func (s *acpSession) allowsTool(pending *acpPending, request acpPermission) bool
 	if profile == nil || s.setup.Tools == nil || request.allow == "" {
 		return false
 	}
+	if s.harness == cursorHarness {
+		// The configured allowlist names only this agent's private server. Cursor omits the
+		// provider identifier from permission requests, so titles cannot authorize other calls.
+		return false
+	}
 	if profile.toolsMarkedByServer {
 		return request.server == toolsServerName
 	}

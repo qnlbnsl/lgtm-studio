@@ -131,13 +131,29 @@ func TestWatchSignInMethodsSendsCatalogue(t *testing.T) {
 		t.Fatalf("No methods snapshot arrived: %v", stream.Err())
 	}
 	msg := stream.Msg()
+	basic := []lgtmv1.SignInKind{
+		lgtmv1.SignInKind_SIGN_IN_KIND_SUBSCRIPTION,
+		lgtmv1.SignInKind_SIGN_IN_KIND_KEY,
+	}
+	want := []*lgtmv1.HarnessSignInMethods{
+		{Harness: HarnessClaude, Kinds: basic},
+		{Harness: HarnessCodex, Kinds: basic},
+		{
+			Harness: HarnessGemini, Kinds: append(basic, lgtmv1.SignInKind_SIGN_IN_KIND_PLATFORM),
+			Platforms: []*lgtmv1.PlatformFields{{
+				Platform: "vertex", Variables: []string{"GOOGLE_CLOUD_PROJECT", "GOOGLE_CLOUD_LOCATION", "GOOGLE_API_KEY"},
+				SecretVariables: []string{"GOOGLE_API_KEY"}, CredentialsFile: true,
+			}},
+		},
+		{Harness: HarnessCursor, Kinds: basic},
+	}
 	methods := msg.GetAll().GetHarnesses()
-	if msg.GetPosition() == nil || len(methods) != 2 || methods[0].GetHarness() != HarnessClaude || methods[1].GetHarness() != HarnessCodex {
+	if msg.GetPosition() == nil || len(methods) != len(want) {
 		t.Fatalf("The methods snapshot was %v.", msg)
 	}
-	for _, m := range methods {
-		if len(m.GetKinds()) != 2 || m.GetKinds()[0] != lgtmv1.SignInKind_SIGN_IN_KIND_SUBSCRIPTION || m.GetKinds()[1] != lgtmv1.SignInKind_SIGN_IN_KIND_KEY {
-			t.Fatalf("The kinds for %s were %v.", m.GetHarness(), m.GetKinds())
+	for i, method := range methods {
+		if !proto.Equal(method, want[i]) {
+			t.Errorf("The method at position %d was %v, want %v.", i, method, want[i])
 		}
 	}
 }

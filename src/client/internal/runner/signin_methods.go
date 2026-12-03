@@ -33,6 +33,9 @@ func methodEnvironment(launch adapterLaunch) ([]string, bool) {
 		// The pinned adapter reads the key from OPENAI_API_KEY and sends account/login/start
 		// with type apiKey when its default authentication request selects api-key.
 		return []string{"OPENAI_API_KEY=" + signIn.APIKey, `DEFAULT_AUTH_REQUEST={"methodId":"api-key"}`}, true
+	case cursorHarness:
+		// The Cursor profile supplies the key and selects its in-memory credential store.
+		return nil, true
 	}
 	return nil, false
 }

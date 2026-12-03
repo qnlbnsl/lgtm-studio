@@ -48,16 +48,17 @@ var errHarnessHome = errors.New("runner: the harness folder could not be made")
 // the guard passes in the harness's environment (start_secrets.go). The values live as the token
 // does: in memory and in the handoffs that pipes carry.
 type harnessSignIn struct {
-	Home         string         `json:",omitempty"`
-	ClaudeToken  string         `json:",omitempty"`
-	CodexSession string         `json:",omitempty"`
-	APIKey       string         `json:",omitempty"`
-	CloudEnv     []string       `json:",omitempty"`
-	CloudFile    string         `json:",omitempty"`
-	AgentFiles   bool           `json:",omitempty"`
-	Servers      []acpMCPServer `json:",omitempty"`
-	Skills       []string       `json:",omitempty"`
-	Secrets      []startSecret  `json:",omitempty"`
+	Home          string         `json:",omitempty"`
+	ClaudeToken   string         `json:",omitempty"`
+	CursorSession string         `json:",omitempty"`
+	CodexSession  string         `json:",omitempty"`
+	APIKey        string         `json:",omitempty"`
+	CloudEnv      []string       `json:",omitempty"`
+	CloudFile     string         `json:",omitempty"`
+	AgentFiles    bool           `json:",omitempty"`
+	Servers       []acpMCPServer `json:",omitempty"`
+	Skills        []string       `json:",omitempty"`
+	Secrets       []startSecret  `json:",omitempty"`
 }
 
 // SignInFetcher is the link's caller of GetSignIn. The process gives the runner one that registers
@@ -68,9 +69,9 @@ type SignInFetcher interface {
 
 // signInHarness reports whether starts and descriptions of a harness run with a sign-in of the
 // server and a harness folder of their own. Sprint A covers Claude Code, and sprint B Codex with its
-// sessions (signin_codex.go). Cursor and Gemini keep the owner's folder until part 7.
+// sessions (signin_codex.go). Part 7 adds Cursor.
 func signInHarness(harness string) bool {
-	return harness == claudeHarness || harness == codexHarness
+	return harness == claudeHarness || harness == codexHarness || harness == cursorHarness
 }
 
 // validClaudeToken accepts one to 4,096 bytes of printable ASCII without spaces.
@@ -221,6 +222,9 @@ func (r *Runner) leadSignIn(ctx context.Context, l *lead, request *linkv1.StartA
 			return harnessSignIn{}, acpSetupFailed
 		}
 	}
+	if request.GetHarness() == cursorHarness && prepareCursorHome(home, signIn.CursorSession) != nil {
+		return harnessSignIn{}, acpSetupFailed
+	}
 	r.mu.Lock()
 	if l.signIn == nil {
 		l.signIn = signIn
@@ -262,7 +266,7 @@ func (s *harnessSignIn) material() harnessSignIn {
 	}
 	return harnessSignIn{
 		ClaudeToken: s.ClaudeToken, CodexSession: s.CodexSession, APIKey: s.APIKey,
-		CloudEnv: s.CloudEnv, CloudFile: s.CloudFile,
+		CloudEnv: s.CloudEnv, CloudFile: s.CloudFile, CursorSession: s.CursorSession,
 	}
 }
 
@@ -280,6 +284,12 @@ func fetchHarnessSignIn(ctx context.Context, fetcher SignInFetcher, stateDir, ha
 		return &harnessSignIn{ClaudeToken: response.GetClaudeToken()}, nil
 	case harness == claudeHarness && response.GetPlatform() != nil:
 		return platformSignIn(stateDir, signInID, response.GetRevision(), response.GetPlatform())
+	case harness == cursorHarness && len(response.GetSessionDocument()) != 0:
+		folder, err := cacheCursorSession(stateDir, signInID, response)
+		if err != nil {
+			return nil, err
+		}
+		return &harnessSignIn{CursorSession: folder}, nil
 	case harness == codexHarness && len(response.GetSessionDocument()) != 0:
 		folder, err := cacheCodexSession(stateDir, signInID, response)
 		if err != nil {
@@ -317,6 +327,12 @@ func (d *describer) withDescriptionHome(launch adapterLaunch) (adapterLaunch, fu
 		return adapterLaunch{}, nil, errHarnessHome
 	}
 	launch.SignIn = &signIn
+	if launch.Harness == cursorHarness && !cursorLoginLaunch(launch) &&
+		(prepareCursorHome(home, signIn.CursorSession) != nil ||
+			prepareCursorLaunch(launch, linkv1.PermissionLevel_PERMISSION_LEVEL_AUTOMATIC_REVIEW) != nil) {
+		_ = os.RemoveAll(home)
+		return adapterLaunch{}, nil, errHarnessHome
+	}
 	return launch, func(keep bool) {
 		if !keep {
 			_ = os.RemoveAll(home)

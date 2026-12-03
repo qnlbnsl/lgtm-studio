@@ -651,6 +651,10 @@ func readACPQuota(d *acpDecoder, rows *[]acpQuotaRow) error {
 
 // turnUsageRows converts the quota rows of one turn into disjoint categories.
 func turnUsageRows(harness string, quota []acpQuotaRow) []usageTurnRow {
+	profile := harnessProfileOf(harness)
+	if profile == nil || profile.noTurnUsage {
+		return nil
+	}
 	rows := make([]usageTurnRow, 0, len(quota))
 	for _, entry := range quota {
 		count := entry.TokenCount
@@ -659,10 +663,6 @@ func turnUsageRows(harness string, quota []acpQuotaRow) []usageTurnRow {
 		}
 		row := usageTurnRow{model: entry.Model, cacheRead: usageCount(count.CachedInputTokens), output: usageCount(count.OutputTokens)}
 		input := usageCount(count.InputTokens)
-		profile := harnessProfileOf(harness)
-		if profile == nil {
-			continue
-		}
 		if profile.inputHoldsCacheReads {
 			if input != nil && row.cacheRead != nil && *input >= *row.cacheRead {
 				row.input = proto.Uint64(*input - *row.cacheRead)

@@ -534,6 +534,9 @@ func sandboxCommand(launch adapterLaunch, env []string, dir *os.File) (*exec.Cmd
 			// The links of a Codex harness folder lead to the machine's session (signin_codex.go).
 			spec.CodexSessionFolder = signIn.CodexSession
 		}
+		if launch.Harness == cursorHarness {
+			spec.CodexSessionFolder = signIn.CursorSession
+		}
 	}
 	// SSH_AUTH_SOCK reaches the adapter's environment only as the owner's pair (rule 18).
 	if socket := environmentValue(env, "SSH_AUTH_SOCK"); cleanSandboxPath(socket) {

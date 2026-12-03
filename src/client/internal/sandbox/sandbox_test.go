@@ -17,7 +17,11 @@ type layout struct {
 
 func newLayout(t *testing.T) layout {
 	t.Helper()
-	root := t.TempDir()
+	return newLayoutAt(t, t.TempDir())
+}
+
+func newLayoutAt(t *testing.T, root string) layout {
+	t.Helper()
 	l := layout{root: root, home: filepath.Join(root, "home")}
 	l.state = filepath.Join(l.home, ".local", "state", "lgtm-client")
 	l.main = filepath.Join(l.home, "lgtm", "repositories", "app")
@@ -277,6 +281,49 @@ func TestPlanRefusesReadOnlyFoldersThatExposeTheHomeOrStateFolder(t *testing.T) 
 			t.Errorf("Refused = %v, want %q", plan.Refused, folder)
 		}
 		plan.Close()
+	}
+}
+
+func TestPlanChecksPathAliasesAgainstTheRealHomeAndState(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	alias := filepath.Join(root, "alias")
+	real := filepath.Join(root, "real")
+	mustMkdir(t, real)
+	if err := os.Symlink(real, alias); err != nil {
+		t.Fatal(err)
+	}
+	l := newLayoutAt(t, alias)
+	link := filepath.Join(l.root, "link-to-home")
+	stateSubfolder := filepath.Join(real, "home", ".local", "state", "lgtm-client", "adapter")
+	searchLink := filepath.Join(l.home, "state-on-path")
+	for from, to := range map[string]string{link: l.home, searchLink: stateSubfolder} {
+		if err := os.Symlink(to, from); err != nil {
+			t.Fatal(err)
+		}
+	}
+	l.spec.ReadOnlyFolders = append(l.spec.ReadOnlyFolders, link, stateSubfolder)
+	l.spec.SearchPath += string(os.PathListSeparator) + searchLink
+	plan, err := NewPlan(l.spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer plan.Close()
+	for _, path := range []string{link, stateSubfolder} {
+		if !slices.Contains(plan.Refused, path) {
+			t.Errorf("Refused = %v, want %q", plan.Refused, path)
+		}
+	}
+	for _, path := range []string{link, stateSubfolder, searchLink} {
+		if _, ok := rowAt(plan, path); ok {
+			t.Errorf("the plan shows %s", path)
+		}
+	}
+	versions := filepath.Join(l.home, ".local", "share", "tool", "versions")
+	if row, ok := rowAt(plan, versions); !ok || row.Kind != RowBind || row.Source != versions || row.Writable {
+		t.Errorf("the companion folder at %s has row %+v, found %t, want a read-only bind", versions, row, ok)
 	}
 }
 

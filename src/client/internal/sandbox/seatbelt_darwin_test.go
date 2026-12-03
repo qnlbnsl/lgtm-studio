@@ -12,10 +12,11 @@ import (
 )
 
 // TestSeatbeltProfile checks the text of the profile and the command line of sandbox-exec (rules 42
-// to 47): it allows by default, denies reads under the owner's home and every write, allows again
-// the rows of the plan at their host paths, and later rules lie over earlier ones.
+// to 47 and 58): it allows by default, restricts file access and outbound connections, and applies
+// later rules over earlier ones.
 func TestSeatbeltProfile(t *testing.T) {
 	l := newLayout(t)
+	l.spec.RelaySocket = filepath.Join(l.root, "run", "usage.sock")
 	plan, err := NewPlan(l.spec)
 	if err != nil {
 		t.Fatalf("NewPlan: %v", err)
@@ -109,9 +110,27 @@ func TestSeatbeltProfile(t *testing.T) {
 	if deny, allow := at("(deny signal)"), at("(allow signal (target same-sandbox))"); allow < deny {
 		t.Errorf("the signal allow comes before its deny")
 	}
-	// Rule 46: the network stays shared, so the profile denies none of it in sprint A.
-	if strings.Contains(profile, "network") {
-		t.Errorf("the profile limits the network:\n%s", profile)
+	// Rule 58: outbound connections are allowed by default except to loopback and local sockets.
+	loopbackDeny := at(`(deny network-outbound (remote ip "localhost:*"))`)
+	socketDeny := at(`(deny network-outbound (remote unix-socket (subpath "/")))`)
+	if allowDefault >= loopbackDeny || allowDefault >= socketDeny {
+		t.Error("the outbound denies must come after the default allow")
+	}
+	for _, path := range []string{l.spec.ToolSocket, l.spec.RelaySocket, l.spec.SSHAuthSocket, "/private/var/run/mDNSResponder"} {
+		if allow := at("(allow network-outbound (remote unix-socket (subpath " + q(path) + ")))"); allow <= socketDeny {
+			t.Errorf("the socket exception for %s must come after the socket deny", path)
+		}
+	}
+	for line := range strings.SplitSeq(profile, "\n") {
+		if strings.HasPrefix(line, "(deny network") && line != `(deny network-outbound (remote ip "localhost:*"))` &&
+			line != `(deny network-outbound (remote unix-socket (subpath "/")))` {
+			t.Errorf("the profile denies another part of the network: %s", line)
+		}
+		if strings.HasPrefix(line, "(allow network") &&
+			(!strings.HasPrefix(line, `(allow network-outbound (remote unix-socket (subpath "`) ||
+				line == `(allow network-outbound (remote unix-socket (subpath "/")))`) {
+			t.Errorf("the profile allows more than the designated local sockets: %s", line)
+		}
 	}
 }
 

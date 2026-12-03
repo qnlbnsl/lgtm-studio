@@ -667,7 +667,7 @@ func testCreateProjectSelectionAndAdmission(t *testing.T) {
 		refuse(t, valid, connect.CodeResourceExhausted, createCapacity)
 	})
 	unsupported := proto.CloneOf(valid)
-	unsupported.Harness = "gemini"
+	unsupported.Harness = "unknown"
 	t.Run("MissingCapacityBeforeHarness", func(t *testing.T) {
 		execProjectMigrationSQL(t, f.observer, "UPDATE machines SET facts = NULL WHERE id = $1", f.machine)
 		refuse(t, unsupported, connect.CodeResourceExhausted, createCapacity)
@@ -753,7 +753,7 @@ func testCreateProjectValidBoundaries(t *testing.T) {
 		webv1.PermissionLevel_PERMISSION_LEVEL_AUTOMATIC_REVIEW,
 		webv1.PermissionLevel_PERMISSION_LEVEL_FULL_ACCESS,
 	}
-	f.applyLimit(t, f.machine, uint32(len(levels)))
+	f.applyLimit(t, f.machine, uint32(len(levels)+2))
 	s := f.projectService(t, f.db, f.commands)
 	for i, level := range levels {
 		t.Run(level.String(), func(t *testing.T) {
@@ -774,6 +774,18 @@ func testCreateProjectValidBoundaries(t *testing.T) {
 			before := f.snapshot(t)
 			reply := requireCreatedProject(t, runCreateProject(t.Context(), s, msg, key))
 			f.requireCommit(t, before, reply, msg, key, name, folder)
+		})
+	}
+	for _, harness := range []string{"gemini", "cursor"} {
+		t.Run(harness, func(t *testing.T) {
+			repo := seedSprintFiveRepository(t, f.observer)
+			msg := createProjectRequest(f.machine, repo)
+			msg.Harness = harness
+			folder := f.addFolder(t, f.machine, repo, "/work/"+harness, nil)
+			key := "fixture-" + harness
+			before := f.snapshot(t)
+			reply := requireCreatedProject(t, runCreateProject(t.Context(), s, msg, key))
+			f.requireCommit(t, before, reply, msg, key, createName, folder)
 		})
 	}
 }

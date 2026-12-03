@@ -34,6 +34,7 @@ import (
 	"connectrpc.com/connect"
 
 	lgtmv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/auth"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/transport"
 )
@@ -425,10 +426,22 @@ func codeOfStatus(status int) connect.Code {
 	}
 }
 
-// streamableProcedure reports whether a procedure is a Watch call of the website's contract.
+// followProcedures are the website's server streams that are not named Watch. The website sends
+// every server stream through the shared stream, so a sign-in terminal and a harness install show
+// their output only when the shared stream carries these too.
+var followProcedures = map[string]bool{
+	lgtmv1connect.SignInServiceFollowSignInOutputProcedure:            true,
+	lgtmv1connect.HarnessSettingsServiceFollowHarnessInstallProcedure: true,
+}
+
+// streamableProcedure reports whether a procedure is a server stream of the website's contract:
+// a Watch call or one of followProcedures.
 func streamableProcedure(procedure string) bool {
 	if !webProcedures[procedure] {
 		return false
+	}
+	if followProcedures[procedure] {
+		return true
 	}
 	_, method, ok := strings.Cut(strings.TrimPrefix(procedure, "/"), "/")
 	return ok && strings.HasPrefix(method, "Watch")

@@ -11,9 +11,12 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
+
+	"golang.org/x/sys/unix"
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/actions"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/checkout"
@@ -341,29 +344,88 @@ func newPreviewRunner(opts Options, stateDir string, settings config.Settings, l
 	})
 }
 
-// runnerSignInSource reads the sign-in values of every harness that an agent may run: Claude Code
-// and Codex. The output filter masks each of them.
+// runnerSignInSource reads the known sign-in files of the owner's harnesses and the cached
+// sessions of this client. The output filter masks the credentials from those files.
 func runnerSignInSource(opts Options) func() ([]string, error) {
 	home := opts.Getenv("HOME")
-	var codex, sessions func() ([]string, error)
+	var codex, sessions, cursor, cursorSessions func() ([]string, error)
 	if home != "" {
 		codex = codexRunnerSignInReader(filepath.Join(home, ".codex", "auth.json"))
 	}
-	// The Codex sessions that the client holds for the server's sign-ins (stage 2, part 6, rule 33).
+	if runtime.GOOS == "linux" {
+		xdg := opts.Getenv("XDG_CONFIG_HOME")
+		if xdg == "" && home != "" {
+			xdg = filepath.Join(home, ".config")
+		}
+		if filepath.IsAbs(xdg) {
+			cursor = func() ([]string, error) {
+				return readCursorSignInValues(filepath.Join(xdg, "cursor", "auth.json"))
+			}
+		}
+	}
+	// These are the cached sessions that the client holds for the server's sign-ins.
 	stateDir := opts.StateDir
 	if stateDir == "" {
 		stateDir, _ = config.StateDir(opts.Getenv)
 	}
 	if filepath.IsAbs(stateDir) {
 		sessions = codexSessionsReader(filepath.Clean(stateDir))
+		root := filepath.Join(stateDir, "sign-ins", "cursor")
+		cursorSessions = func() ([]string, error) {
+			entries, err := os.ReadDir(root)
+			if errors.Is(err, os.ErrNotExist) || errors.Is(err, unix.ENOTDIR) {
+				// There are no cached sessions when the state path is a file.
+				return nil, nil
+			}
+			if err != nil {
+				return nil, link.ErrCredentialScreening
+			}
+			var values []string
+			for _, entry := range entries {
+				if !entry.IsDir() {
+					continue
+				}
+				more, err := readCursorSignInValues(filepath.Join(root, entry.Name(), "credentials", "auth.json"))
+				if err != nil {
+					return nil, err
+				}
+				values = append(values, more...)
+			}
+			return values, nil
+		}
 	}
 	if fixture := opts.Runner; fixture != nil && fixture.SignInPath != "" {
-		return joinSignInSources(claudeRunnerSignInReader(opts.Getenv, fixture.SignInPath, true), codex, sessions)
+		return joinSignInSources(claudeRunnerSignInReader(opts.Getenv, fixture.SignInPath, true), codex, sessions, cursor, cursorSessions)
 	}
 	if home == "" {
-		return sessions
+		return joinSignInSources(sessions, cursor, cursorSessions)
 	}
-	return joinSignInSources(claudeRunnerSignInReader(opts.Getenv, claudeSignInPath(home), true), codex, sessions)
+	return joinSignInSources(claudeRunnerSignInReader(opts.Getenv, claudeSignInPath(home), true), codex, sessions, cursor, cursorSessions)
+}
+
+func readCursorSignInValues(path string) ([]string, error) {
+	file, err := os.OpenFile(path, os.O_RDONLY|unix.O_NONBLOCK, 0)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, link.ErrCredentialScreening
+	}
+	defer file.Close()
+	const limit = 32768
+	info, err := file.Stat()
+	if err != nil || !info.Mode().IsRegular() || info.Size() > limit {
+		return nil, link.ErrCredentialScreening
+	}
+	data, err := io.ReadAll(io.LimitReader(file, limit+1))
+	if err != nil || len(data) > limit {
+		return nil, link.ErrCredentialScreening
+	}
+	values, _ := runner.CursorSessionSecrets(data)
+	if values == nil {
+		return nil, link.ErrCredentialScreening
+	}
+	return secretForms(values...), nil
 }
 
 // claudeSignInPath returns the owner's own sign-in file of Claude Code. An agent runs in a harness

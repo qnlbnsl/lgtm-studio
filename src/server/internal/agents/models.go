@@ -29,7 +29,7 @@ func hasHarnessOption(options []*webv1.HarnessOption, id string) bool {
 }
 
 // leadHarnesses are the harnesses that a lead can run on, in the order of the scan.
-var leadHarnesses = []string{"claude", "codex"}
+var leadHarnesses = []string{"claude", "codex", "gemini", "cursor"}
 
 func leadHarness(name string) bool {
 	return slices.Contains(leadHarnesses, name)
@@ -38,10 +38,14 @@ func leadHarness(name string) bool {
 // defaultLeadMode is the mode of the level "Automatic review" on the harness. A description
 // that is signed in must offer it, because a new lead without a saved level gets it.
 func defaultLeadMode(harness string) string {
-	if harness == "codex" {
+	switch harness {
+	case "codex", "cursor":
 		return "agent"
+	case "gemini":
+		return "autoEdit"
+	default:
+		return "auto"
 	}
-	return "auto"
 }
 
 type resumeLead struct {

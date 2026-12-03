@@ -432,7 +432,11 @@ func copyOptionalString(value *string) *string {
 
 // agentHarness names the harnesses that a client can describe and start.
 func agentHarness(name string) bool {
-	return name == "claude" || name == "codex"
+	switch name {
+	case "claude", "codex", "gemini", "cursor":
+		return true
+	}
+	return false
 }
 
 // The bounds of the attachments of a message. Stage 2, part 8.

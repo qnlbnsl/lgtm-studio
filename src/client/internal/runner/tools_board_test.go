@@ -137,7 +137,10 @@ func TestToolSetOfStart(t *testing.T) {
 		{Result: &linkv1.CallToolResponse_ClaimTask{ClaimTask: &linkv1.ClaimTaskResult{Task: &linkv1.ReadTaskResult{
 			Task: &linkv1.TaskSummary{TaskId: "task-1", Label: "1.1", State: linkv1.TaskState_TASK_STATE_CLAIMED}}}}},
 	}}
-	f := newRunnerFixture(t, build, 1, func(opts *Options) { opts.Tools = caller })
+	f := newRunnerFixture(t, build, 1, func(opts *Options) {
+		opts.Tools = caller
+		opts.toolsSocket = shortRunnerSocket(t)
+	})
 	dir := f.repo(t, "worker")
 	f.script(t, runnerStart, codexOpen(true).turn(runnerGoal).text("Working.").
 		reply(acpFields{"stopReason": "end_turn"}).wait("stay"), false)

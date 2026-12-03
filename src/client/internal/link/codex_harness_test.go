@@ -7,7 +7,7 @@ import (
 )
 
 func TestCodexHarnessReports(t *testing.T) {
-	for harness, want := range map[string]bool{"claude": true, "codex": true, "gemini": false, "cursor": false} {
+	for harness, want := range map[string]bool{"claude": true, "codex": true, "cursor": true, "unknown-harness": false} {
 		described := &linkv1.HarnessDescribed{
 			CommandId: "018f0bab-b00f-7a1c-8abc-000000000011", Harness: harness,
 			Result: &linkv1.HarnessDescribed_Failure{Failure: linkv1.HarnessDescriptionFailure_HARNESS_DESCRIPTION_FAILURE_SIGNED_OUT},

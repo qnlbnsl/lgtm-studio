@@ -175,10 +175,28 @@ func appCommandInventory(t *testing.T, stream *appOpenStream, number uint64, ver
 	sendAppOpen(t, stream, &linkv1.OpenRequest{Kind: &linkv1.OpenRequest_Event{Event: &linkv1.Event{
 		Number: number, Report: &linkv1.Event_HarnessesFound{HarnessesFound: harnesses},
 	}}})
-	frame, err := stream.Receive()
-	if err != nil || frame.GetEventAck().GetThrough() != number {
-		t.Fatal("The application did not acknowledge the numbered inventory report.")
+	// The inventory also queues a Gemini description. Either frame can arrive first.
+	var acknowledged bool
+	var description *linkv1.Command
+	for range 2 {
+		frame, err := stream.Receive()
+		if err != nil {
+			t.Fatalf("The Gemini inventory exchange ended (acknowledged=%t, description received=%t): %v.", acknowledged, description != nil, err)
+		}
+		switch {
+		case !acknowledged && frame.GetEventAck().GetThrough() == number:
+			acknowledged = true
+		case description == nil && frame.GetCommand().GetDescribeHarness().GetHarness() == "gemini":
+			description = frame.GetCommand()
+			if description.GetId() == "" || description.GetExpiresAt().CheckValid() != nil ||
+				description.GetDescribeHarness().GetInstall() {
+				t.Fatal("The Gemini inventory received an invalid description command.")
+			}
+		default:
+			t.Fatalf("The Gemini inventory received an unexpected frame (%T).", frame.GetKind())
+		}
 	}
+	appSendCommandDone(t, stream, description)
 }
 
 func appWatchMachine(t *testing.T, watch *connect.ServerStreamForClient[webv1.WatchClientsResponse], id, failure string, match func(*webv1.Client) bool) {
@@ -458,11 +476,11 @@ func TestServerCommandOwnerBoundary(t *testing.T) {
 			t.Fatal("The application did not replay the authorized owner's request.")
 		}
 		if !storetest.Scalar[bool](t, obs, `SELECT
-			(SELECT count(*) FROM link_commands) = 1 AND
+			(SELECT count(*) FROM link_commands) = $3 + 1 AND
 			(SELECT count(*) FROM link_commands WHERE machine_id = $1 AND action = 'scan_harnesses') = 1 AND
 			(SELECT count(*) FROM receipts) = 2 AND
 			(SELECT count(*) FROM feed WHERE topic = 'machine_outbox' AND key = $1) = $2 + 1`,
-			online.ID, before.outboxWakes) {
+			online.ID, before.outboxWakes, before.commands) {
 			t.Fatal("The authorized scan and its replay did not leave exactly one command, receipt, and wake.")
 		}
 	})
@@ -491,6 +509,7 @@ func ownerCommandRequest[T any](body *T, key string, headers http.Header) *conne
 type ownerCommandDigest struct {
 	digest      string
 	outboxWakes int64
+	commands    int64
 }
 
 func appOwnerCommandDigest(t *testing.T, obs *pgx.Conn) ownerCommandDigest {
@@ -501,7 +520,8 @@ func appOwnerCommandDigest(t *testing.T, obs *pgx.Conn) ownerCommandDigest {
 		(SELECT coalesce(jsonb_agg(to_jsonb(r) ORDER BY principal_hash, request_key)::text, '') FROM receipts r) ||
 		(SELECT coalesce(jsonb_agg(to_jsonb(m) ORDER BY id)::text, '') FROM machines m) ||
 		(SELECT coalesce(jsonb_agg(to_jsonb(f) ORDER BY position)::text, '') FROM feed f)),
-		(SELECT count(*) FROM feed WHERE topic = 'machine_outbox')`).Scan(&result.digest, &result.outboxWakes)
+		(SELECT count(*) FROM feed WHERE topic = 'machine_outbox'),
+		(SELECT count(*) FROM link_commands)`).Scan(&result.digest, &result.outboxWakes, &result.commands)
 	if err != nil {
 		t.Fatal("The owner-boundary fixture could not observe its committed state.")
 	}

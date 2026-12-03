@@ -545,7 +545,8 @@ func TestCodexUsageRelay(t *testing.T) {
 	root := claimTestRoot(t)
 	r, err := New(t.Context(), Options{
 		StateDir: root, Limit: 1, RunID: "usage-run", HelperExecutable: build.helper, Filter: fixtureFilter(),
-		Emit: func(context.Context, *linkv1.Event) (uint64, error) { return 1, nil },
+		toolsSocket: shortRunnerSocket(t),
+		Emit:        func(context.Context, *linkv1.Event) (uint64, error) { return 1, nil },
 	})
 	if err != nil {
 		t.Fatal(err)

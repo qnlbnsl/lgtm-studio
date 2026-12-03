@@ -35,10 +35,12 @@ type Secrets interface {
 	DeleteSecret(ctx context.Context, name string) error
 }
 
-// The harnesses whose sign-ins this part keeps. Cursor and Gemini come with part 7.
+// The harnesses whose sign-ins the server keeps.
 const (
 	HarnessClaude = "claude"
 	HarnessCodex  = "codex"
+	HarnessGemini = "gemini"
+	HarnessCursor = "cursor"
 )
 
 // Bounds of the contract.
@@ -81,7 +83,11 @@ var (
 
 // validHarness reports whether this part keeps sign-ins of the harness.
 func validHarness(harness string) bool {
-	return harness == HarnessClaude || harness == HarnessCodex
+	switch harness {
+	case HarnessClaude, HarnessCodex, HarnessGemini, HarnessCursor:
+		return true
+	}
+	return false
 }
 
 // validName accepts 1 to 64 bytes of UTF-8 text without control characters.

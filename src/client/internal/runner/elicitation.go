@@ -43,6 +43,7 @@ const (
 
 // acpElicitation is what the runner reads from a request elicitation/create.
 type acpElicitation struct {
+	extension  string
 	id         json.RawMessage
 	session    string
 	mode       string
@@ -74,7 +75,8 @@ type elicitationOption struct {
 
 // heldQuestion is what the runner needs to answer a held form: its questions in order.
 type heldQuestion struct {
-	fields []questionField
+	fields    []questionField
+	extension string
 }
 
 // questionField names the form's fields of one question, and the values of its options.
@@ -204,7 +206,7 @@ func (s *acpSession) describeQuestion(request *acpElicitation) (*linkv1.Question
 
 	asked := &linkv1.QuestionAsked{}
 	asked.Message, _ = s.requestDisplay(request.message, questionMessageLimit)
-	held := &heldQuestion{}
+	held := &heldQuestion{extension: request.extension}
 	for _, field := range request.fields {
 		if field.own {
 			continue
@@ -356,6 +358,11 @@ func (h *heldQuestion) content(answers *linkv1.QuestionAnswers) (map[string]any,
 // answerQuestion writes the owner's answers to a held form. A form that does not offer the answer
 // is declined, so that it no longer waits, and the answer fails.
 func (s *acpSession) answerQuestion(ctx context.Context, held *heldRequest, answer *linkv1.AnswerRequest) (bool, error) {
+	if held.question.extension != "" {
+		result, offered := held.question.cursorAnswer(answer)
+		err := s.writeElicitationResult(ctx, held.id, result)
+		return offered && err == nil, err
+	}
 	content, offered := held.question.content(answer.GetAnswers())
 	result := map[string]any{"action": "decline"}
 	if offered {
@@ -374,7 +381,11 @@ func (s *acpSession) writeHeldCancel(ctx context.Context, held *heldRequest) err
 func heldCancelFrame(held *heldRequest) map[string]any {
 	result := map[string]any{"outcome": map[string]string{"outcome": "cancelled"}}
 	if held.question != nil {
-		result = map[string]any{"action": "cancel"}
+		if held.question.extension != "" {
+			result = cursorOutcome("cancelled")
+		} else {
+			result = map[string]any{"action": "cancel"}
+		}
 	}
 	return map[string]any{"jsonrpc": "2.0", "id": held.id, "result": result}
 }

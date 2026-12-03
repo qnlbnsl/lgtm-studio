@@ -56,12 +56,14 @@ const (
 )
 
 type acpSession struct {
-	process *guardProcess
-	dir     *os.File
-	writer  chan struct{}
-	done    chan struct{}
-	drained chan struct{}
-	readErr error
+	// cursorRoleSent is guarded by the writer lane.
+	cursorRoleSent bool
+	process        *guardProcess
+	dir            *os.File
+	writer         chan struct{}
+	done           chan struct{}
+	drained        chan struct{}
+	readErr        error
 	// answers holds the reader's answers to the adapter while another write holds the writer
 	// (acp_wire.go, readerWrite). It is made at its first use.
 	answers     chan func() any
@@ -187,7 +189,8 @@ type acpSessionSetup struct {
 	// ResumeID names a saved session, which the session continues instead of opening a new one.
 	ResumeID string
 	// Instructions are the start's role instructions, an addition to the harness's system prompt.
-	Instructions string
+	Instructions             string
+	cursorHome, cursorServer string
 	// Tools is the MCP server lgtm of a start that the server offers tools to, or nil.
 	Tools *acpToolServer
 	// Limits receives each rate-limit event that the adapter forwards, or is nil (usage.go).
@@ -542,8 +545,14 @@ func (c acpConfig) offers(id string) bool {
 }
 
 func (s *acpSession) selectConfig(category string) acpConfig {
+	if s.harness == cursorHarness && category == "thought_level" {
+		return acpConfig{}
+	}
 	for _, option := range s.config {
 		if option.Type == "select" && acpIdentifier(option.ID, 128) && option.Category == category {
+			if s.harness == cursorHarness && category == "model" {
+				return cursorOptions(option)
+			}
 			return option
 		}
 	}
@@ -630,7 +639,7 @@ func (s *acpSession) configure(ctx context.Context, start *linkv1.StartAgent) (s
 	}
 	actualMode := s.selectConfig("mode")
 	model, effort := s.selectConfig("model"), s.selectConfig("thought_level")
-	if !actualMode.offers(mode) ||
+	if !actualMode.offers(mode) || !HarnessModelAllowed(s.harness, model.Current) ||
 		start.ModelId != nil && (model.Current != start.GetModelId() || !model.offers(model.Current)) ||
 		start.EffortId != nil && (effort.Current != start.GetEffortId() || !effort.offers(effort.Current)) {
 		return sessionChoices{}, acpChoiceRefused
@@ -705,9 +714,14 @@ func (s *acpSession) promptWithHooks(ctx context.Context, text string, opts Outp
 		if err := s.setPending(pending); err != nil {
 			return err
 		}
-		return s.writeWithHooks(ctx, acpRequest{Version: "2.0", ID: pending.id, Method: "session/prompt", Params: map[string]any{
+		blocks := s.cursorPromptBlocks(blocks)
+		err := s.writeWithHooks(ctx, acpRequest{Version: "2.0", ID: pending.id, Method: "session/prompt", Params: map[string]any{
 			"sessionId": s.id, "prompt": blocks,
 		}}, hooks)
+		if err == nil && s.harness == cursorHarness {
+			s.cursorRoleSent = true
+		}
+		return err
 	})
 	if err != nil {
 		if s.clearPending(pending) || pending.id == 0 {

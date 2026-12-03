@@ -71,7 +71,8 @@ func signInCommandAction(command *linkv1.Command) (string, *linkv1.Command, bool
 			return "", nil, false
 		}
 		cleanup := action.DeleteSignInCredentials
-		if cleanup.GetHarness() != "claude" || !runUUID.MatchString(cleanup.GetSignInId()) || cleanup.GetThroughRevision() == 0 {
+		if (cleanup.GetHarness() != "claude" && cleanup.GetHarness() != "gemini") ||
+			!runUUID.MatchString(cleanup.GetSignInId()) || cleanup.GetThroughRevision() == 0 {
 			return "", nil, false
 		}
 		return string(CommandDeleteSignInCredentials), &linkv1.Command{Action: &linkv1.Command_DeleteSignInCredentials{

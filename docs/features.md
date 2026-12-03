@@ -2871,3 +2871,9 @@ Recorded on 2026-12-03 from the owner's answers to `docs/specs/2026-12-03-bot-id
 - **Other forges as providers** (agreed for later): forges other than GitHub, such as GitLab, Forgejo and Bitbucket, become providers of pushes and pull requests. A document says how the community adds a provider through a pull request.
 - **A public GitHub App for a managed service** (idea of the owner): a public App that anyone can install, offered as a paid managed service. Until then, every App is private and belongs to one account.
 - **A personal token beside the App** (idea of the owner, 2026-12-03): use a personal token for a scope that the App cannot have, while the App stays the main way that the server uses GitHub.
+
+## A terminal interface of LGTM Studio
+
+Recorded on 2026-12-03 as an idea of the owner, far down the road, after LGTM Studio works.
+
+- **A terminal interface that replaces Herdr** (idea of the owner): LGTM Studio gets its own terminal user interface (TUI), built on the server's contract and friendly to the mouse and to programmers. Herdr is then removed completely. A terminal cannot show pictures, so pictures and other rich content stay on the website.

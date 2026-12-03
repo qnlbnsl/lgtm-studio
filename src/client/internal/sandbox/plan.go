@@ -144,6 +144,7 @@ func NewPlan(spec Spec) (*Plan, error) {
 			return nil, err
 		}
 	}
+	realHome, realState := resolvePath(spec.Home), resolvePath(spec.StateFolder)
 
 	for _, path := range systemPaths {
 		plan.addHostPath(path)
@@ -163,14 +164,14 @@ func NewPlan(spec Spec) (*Plan, error) {
 	}
 	// The read-only folders come right after the agent home, so that every later row lies over
 	// them: a read-only folder that holds the agent's folder still shows that folder writable.
-	plan.addReadOnlyFolders(spec)
+	plan.addReadOnlyFolders(spec, realHome, realState)
 	if exists(GitConfigFile(spec.StateFolder)) {
 		plan.bind(filepath.Join(spec.Home, ".gitconfig"), GitConfigFile(spec.StateFolder), false)
 	}
 	if knownHosts := filepath.Join(spec.Home, ".ssh", "known_hosts"); regularFile(knownHosts) {
 		plan.bind(knownHosts, knownHosts, false)
 	}
-	plan.addSearchPath(spec)
+	plan.addSearchPath(spec, realHome, realState)
 	for _, member := range spec.Members {
 		if !cleanAbsolute(member) {
 			return nil, errors.New("sandbox: a member of the launch is not a clean absolute path: " + member)
@@ -373,10 +374,10 @@ func (p *Plan) addHostPath(path string) {
 
 // addReadOnlyFolders mounts each read-only folder of the project at its own path, from a descriptor
 // opened after its links were resolved (rule 51c).
-func (p *Plan) addReadOnlyFolders(spec Spec) {
+func (p *Plan) addReadOnlyFolders(spec Spec, realHome, realState string) {
 	for _, given := range spec.ReadOnlyFolders {
 		path, ok := expandHome(given, spec.Home)
-		if !ok || !p.safeReadOnly(path, spec) {
+		if !ok || !safeReadOnly(path, spec.Home, spec.StateFolder) {
 			p.Refused = append(p.Refused, given)
 			continue
 		}
@@ -385,7 +386,8 @@ func (p *Plan) addReadOnlyFolders(spec Spec) {
 			p.Skipped = append(p.Skipped, given)
 			continue
 		}
-		if err != nil || !p.safeReadOnly(resolved, spec) {
+		if err != nil || !safeReadOnly(resolved, spec.Home, spec.StateFolder) ||
+			!safeReadOnly(resolved, realHome, realState) {
 			p.Refused = append(p.Refused, given)
 			continue
 		}
@@ -401,9 +403,8 @@ func (p *Plan) addReadOnlyFolders(spec Spec) {
 
 // safeReadOnly refuses a folder that is the root, that holds the owner's home folder, or that
 // holds or lies inside the state folder (rule 51b, and the folders that hold them).
-func (p *Plan) safeReadOnly(path string, spec Spec) bool {
-	return cleanAbsolute(path) && path != "/" && !within(spec.Home, path) &&
-		!within(spec.StateFolder, path) && !within(path, spec.StateFolder)
+func safeReadOnly(path, home, state string) bool {
+	return cleanAbsolute(path) && path != "/" && !within(home, path) && !overlaps(path, state)
 }
 
 // expandHome turns ~/ into the owner's home folder and refuses a path with a component "..".
@@ -427,11 +428,10 @@ func expandHome(path, home string) (string, bool) {
 
 // addSearchPath shows each folder of the search path inside the owner's home, and the folder of
 // each link in it that points elsewhere inside the owner's home, read-only.
-func (p *Plan) addSearchPath(spec Spec) {
+func (p *Plan) addSearchPath(spec Spec, realHome, realState string) {
 	shown := map[string]bool{}
-	allowed := func(dir string) bool {
-		return cleanAbsolute(dir) && within(dir, spec.Home) && dir != spec.Home &&
-			!within(dir, spec.StateFolder) && !within(spec.StateFolder, dir)
+	allowed := func(dir, home, state string) bool {
+		return cleanAbsolute(dir) && within(dir, home) && dir != home && !overlaps(dir, state)
 	}
 	show := func(dir string) {
 		if !shown[dir] {
@@ -440,15 +440,19 @@ func (p *Plan) addSearchPath(spec Spec) {
 		}
 	}
 	for _, dir := range filepath.SplitList(spec.SearchPath) {
-		if !allowed(dir) {
+		if !allowed(dir, spec.Home, spec.StateFolder) {
 			continue
 		}
-		info, err := os.Stat(dir)
+		realDir, err := filepath.EvalSymlinks(dir)
+		if err != nil || !allowed(realDir, realHome, realState) {
+			continue
+		}
+		info, err := os.Stat(realDir)
 		if err != nil || !info.IsDir() {
 			continue
 		}
 		show(dir)
-		entries, err := os.ReadDir(dir)
+		entries, err := os.ReadDir(realDir)
 		if err != nil {
 			continue
 		}
@@ -456,16 +460,34 @@ func (p *Plan) addSearchPath(spec Spec) {
 			if entry.Type()&os.ModeSymlink == 0 {
 				continue
 			}
-			target, err := filepath.EvalSymlinks(filepath.Join(dir, entry.Name()))
+			target, err := filepath.EvalSymlinks(filepath.Join(realDir, entry.Name()))
 			if err != nil {
 				continue
 			}
 			folder := filepath.Dir(target)
-			if allowed(folder) && !within(folder, dir) {
-				show(folder)
+			if !allowed(folder, realHome, realState) {
+				continue
+			}
+			// Keep the home spelling used by the other rows of the plan.
+			mount := filepath.Join(spec.Home, strings.TrimPrefix(folder, realHome))
+			if allowed(mount, spec.Home, spec.StateFolder) && !within(mount, dir) {
+				show(mount)
 			}
 		}
 	}
+}
+
+// resolvePath resolves a path's links and preserves missing components below the nearest existing
+// folder. Seatbelt needs this for socket paths that do not exist yet (rule 47).
+func resolvePath(path string) string {
+	if resolved, err := filepath.EvalSymlinks(path); err == nil {
+		return resolved
+	}
+	parent := filepath.Dir(path)
+	if parent == path {
+		return path
+	}
+	return filepath.Join(resolvePath(parent), filepath.Base(path))
 }
 
 // GitCommonFolder returns the common Git folder of a checkout: its .git folder, or for a worktree
@@ -536,6 +558,10 @@ func cleanAbsolute(path string) bool {
 // within reports whether path is folder or lies inside it.
 func within(path, folder string) bool {
 	return path == folder || folder == "/" || strings.HasPrefix(path, folder+"/")
+}
+
+func overlaps(path, folder string) bool {
+	return within(path, folder) || within(folder, path)
 }
 
 func exists(path string) bool {

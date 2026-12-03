@@ -124,7 +124,7 @@ FOR UPDATE OF r`, msg.RepositoryId, msg.ClientId).Scan(&tracked, &cloneLink, &on
 	if !presence[machine.ID].Held {
 		return nil, errFolderMachineUnavailable
 	}
-	if msg.Harness != "claude" && msg.Harness != "codex" {
+	if !projectHarness(msg.Harness) {
 		return nil, errProjectHarnessUnsupported
 	}
 	parsed, ok := parseTrackedLink(*cloneLink)

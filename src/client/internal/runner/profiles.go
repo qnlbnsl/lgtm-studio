@@ -65,6 +65,8 @@ type harnessProfile struct {
 	// inputHoldsCacheReads says that a turn's input tokens include its cache reads. noCacheWrites
 	// says that the harness reports no cache writes, which count as zero.
 	inputHoldsCacheReads, noCacheWrites bool
+	// noTurnUsage says that the harness has no token readings for a turn.
+	noTurnUsage bool
 	// resolver returns the runner's resolution of the harness's pinned parts.
 	resolver func(r *Runner) func(context.Context, bool) (adapterLaunch, error)
 }
@@ -72,6 +74,7 @@ type harnessProfile struct {
 // harnessProfiles holds the profile of each harness by its slug. The profiles of Gemini and Cursor
 // are added by their own work items.
 var harnessProfiles = map[string]*harnessProfile{
+	cursorHarness: cursorProfile,
 	claudeHarness: {
 		name:              claudeHarness,
 		levelModes:        [5]string{"plan", "default", "acceptEdits", "auto", "bypassPermissions"},

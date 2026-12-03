@@ -237,13 +237,14 @@ func (s filteredSignIns) GetSignIn(ctx context.Context, signInID string) (*linkv
 	case *linkv1.GetSignInResponse_ApiKey:
 		s.filter.AddSecrets(secretForms(material.ApiKey)...)
 	case *linkv1.GetSignInResponse_SessionDocument:
-		// A Codex session holds an object tokens (sprint B, rule 33). A session of a Claude Code
-		// login folder waits for its own item, and none is handed on unmasked.
-		values, ok := codexSessionTokens(material.SessionDocument)
-		if !ok {
+		// The response carries one document without a harness name. Mask each recognized
+		// credential shape before the runner receives it.
+		codex, isCodex := codexSessionTokens(material.SessionDocument)
+		cursor, isCursor := runner.CursorSessionSecrets(material.SessionDocument)
+		if !isCodex && !isCursor {
 			return nil, link.ErrCallRefused
 		}
-		s.filter.AddSecrets(secretForms(values...)...)
+		s.filter.AddSecrets(secretForms(append(codex, cursor...)...)...)
 	case *linkv1.GetSignInResponse_Platform:
 		values, ok := runner.PlatformSecrets(material.Platform)
 		if !ok {

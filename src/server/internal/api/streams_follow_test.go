@@ -1,0 +1,30 @@
+package api
+
+import (
+	"testing"
+
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
+)
+
+// TestSharedStreamCarriesTheFollows: the website sends every server stream through the shared
+// stream, so the sign-in terminal and a harness install show their output only when it carries
+// these two procedures as well as the watches.
+func TestSharedStreamCarriesTheFollows(t *testing.T) {
+	for _, procedure := range []string{
+		lgtmv1connect.SignInServiceFollowSignInOutputProcedure,
+		lgtmv1connect.HarnessSettingsServiceFollowHarnessInstallProcedure,
+		lgtmv1connect.ClientServiceWatchClientsProcedure,
+	} {
+		if !streamableProcedure(procedure) {
+			t.Errorf("The shared stream does not carry %s.", procedure)
+		}
+	}
+	for _, procedure := range []string{
+		lgtmv1connect.ClientServiceCreateClientTokenProcedure,
+		lgtmv1connect.StreamServiceOpenStreamsProcedure,
+	} {
+		if streamableProcedure(procedure) {
+			t.Errorf("The shared stream carries %s, which is not a server stream of the website.", procedure)
+		}
+	}
+}

@@ -151,6 +151,7 @@ type Runner struct {
 	dir     string
 	adapter func(context.Context, bool) (adapterLaunch, error)
 	codex   func(context.Context, bool) (adapterLaunch, error)
+	cursor  func(context.Context, bool) (adapterLaunch, error)
 	ctx     context.Context
 	stop    context.CancelFunc
 
@@ -253,10 +254,11 @@ func New(ctx context.Context, opts Options) (*Runner, error) {
 		(opts.AdapterCacheDir != "" && !filepath.IsAbs(opts.AdapterCacheDir)) {
 		return nil, errRunnerOptions
 	}
-	var adapter, codex func(context.Context, bool) (adapterLaunch, error)
+	var adapter, codex, cursor func(context.Context, bool) (adapterLaunch, error)
 	if opts.Launch == nil && opts.AdapterCacheDir != "" {
 		adapter = newAdapterResolver(ctx, filepath.Clean(opts.AdapterCacheDir))
 		codex = newCodexResolver(ctx, filepath.Join(filepath.Clean(opts.AdapterCacheDir), codexHarness))
+		cursor = newCursorResolver(ctx, filepath.Join(filepath.Clean(opts.AdapterCacheDir), cursorHarness))
 	}
 	opts.Env = append([]string(nil), opts.Env...)
 	if opts.StartGuard == nil {
@@ -283,7 +285,7 @@ func New(ctx context.Context, opts Options) (*Runner, error) {
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	r := &Runner{
-		opts: opts, dir: dir, adapter: adapter, codex: codex, ctx: ctx, stop: cancel, leads: make(map[string]*lead), done: make(chan struct{}),
+		opts: opts, dir: dir, adapter: adapter, codex: codex, cursor: cursor, ctx: ctx, stop: cancel, leads: make(map[string]*lead), done: make(chan struct{}),
 	}
 	if opts.Keepers && opts.Secrets != nil {
 		r.workers.Go(r.refreshKeeperSecrets)
@@ -295,6 +297,7 @@ func New(ctx context.Context, opts Options) (*Runner, error) {
 	if opts.keeperCheckout == nil && opts.SignIns != nil && opts.SignInStore != nil {
 		// The client's runner sends each Codex session that a harness renewed (signin_codex.go).
 		r.workers.Go(r.watchCodexSessions)
+		r.workers.Go(r.watchCursorSessions)
 	}
 	return r, nil
 }
@@ -771,6 +774,18 @@ func (r *Runner) openStart(ctx context.Context, l *lead, request *linkv1.StartAg
 	env = withGitIdentity(env, request.GetGitIdentity())
 	if profile.toolsInLaunch {
 		launch.CodexTools = setup.Tools
+	}
+	if request.GetHarness() == cursorHarness {
+		if err := prepareCursorLaunch(launch, request.GetPermissionLevel()); err != nil {
+			return nil, sessionChoices{}, acpSetupFailed
+		}
+		setup.cursorHome = launch.SignIn.Home
+		if setup.Tools != nil {
+			setup.cursorServer, err = cursorMCPNameFor(setup.cursorHome)
+			if err != nil {
+				return nil, sessionChoices{}, acpSetupFailed
+			}
+		}
 	}
 	if profile.limitsByRelay {
 		// A Codex start of a bound account observes Codex's limit updates through the relay.

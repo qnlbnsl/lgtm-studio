@@ -1,0 +1,217 @@
+package runner
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+)
+
+const (
+	cursorHarness        = "cursor"
+	cursorConfigName     = "cli-config.json"
+	cursorMCPName        = "mcp.json"
+	cursorServerNameFile = "lgtm-server-name"
+)
+
+var cursorProfile = &harnessProfile{
+	name:                    cursorHarness,
+	levelModes:              [5]string{"ask", "agent", "agent", "agent", "agent"},
+	allowOnceMode:           "ask",
+	setModelMethod:          "session/set_model",
+	environment:             cursorEnvironment,
+	toolSecretInEnvironment: true,
+	toolsInLaunch:           true,
+	questionInTitle:         true,
+	noTurnUsage:             true,
+	resolver:                func(r *Runner) func(context.Context, bool) (adapterLaunch, error) { return r.cursor },
+}
+
+// HarnessModelAllowed screens Cursor's parameterized identifiers at every entry that knows the harness.
+func HarnessModelAllowed(harness, model string) bool {
+	if harness != cursorHarness {
+		return true
+	}
+	_, parameters, found := strings.Cut(model, "[")
+	if !found {
+		return true
+	}
+	for parameter := range strings.SplitSeq(strings.TrimSuffix(parameters, "]"), ",") {
+		key, value, _ := strings.Cut(parameter, "=")
+		if strings.EqualFold(strings.TrimSpace(key), "fast") && strings.EqualFold(strings.TrimSpace(value), "true") {
+			return false
+		}
+	}
+	return true
+}
+
+func cursorEnvironment(launch adapterLaunch) []string {
+	signIn := launch.SignIn
+	if signIn == nil || signIn.Home == "" {
+		return nil
+	}
+	home := signIn.Home
+	env := []string{
+		"HOME=" + home,
+		"CURSOR_CONFIG_DIR=" + home,
+		"CURSOR_DATA_DIR=" + home,
+		"NODE_COMPILE_CACHE=" + filepath.Join(home, "compile-cache"),
+	}
+	if launch.Sandbox != nil {
+		env = append(env, "GIT_CONFIG_GLOBAL="+filepath.Join(launch.Sandbox.Home, ".gitconfig"))
+	}
+	if runtime.GOOS == "linux" {
+		env = append(env, "XDG_CONFIG_HOME="+filepath.Join(home, "xdg"))
+	}
+	if signIn.APIKey != "" {
+		env = append(env, "AGENT_CLI_CREDENTIAL_STORE=memory", "CURSOR_API_KEY="+signIn.APIKey)
+	} else {
+		env = append(env, "AGENT_CLI_CREDENTIAL_STORE=file")
+	}
+	if cursorLoginLaunch(launch) {
+		env = append(env, "NO_BROWSER=1", "NO_OPEN_BROWSER=1")
+	}
+	return env
+}
+
+func cursorLoginLaunch(launch adapterLaunch) bool {
+	return len(launch.Args) == 1 && launch.Args[0] == "login"
+}
+
+func cursorApproval(level linkv1.PermissionLevel) (string, []string) {
+	allow := []string{}
+	switch level {
+	case linkv1.PermissionLevel_PERMISSION_LEVEL_FULL_ACCESS:
+		return "unrestricted", allow
+	case linkv1.PermissionLevel_PERMISSION_LEVEL_AUTOMATIC_REVIEW:
+		return "auto-review", allow
+	case linkv1.PermissionLevel_PERMISSION_LEVEL_EDIT_WITHOUT_ASKING:
+		allow = append(allow, "Write(**)")
+	}
+	return "allowlist", allow
+}
+
+func cursorMCPNameFor(home string) (string, error) {
+	path := filepath.Join(home, cursorServerNameFile)
+	data, err := readPrivateFile(path, 64)
+	if errors.Is(err, os.ErrNotExist) {
+		var id [16]byte
+		rand.Read(id[:])
+		name := "lgtm-" + hex.EncodeToString(id[:])
+		if err := writePrivateFile(home, cursorServerNameFile, []byte(name)); err != nil {
+			return "", err
+		}
+		return name, nil
+	}
+	name := string(data)
+	if id, ok := strings.CutPrefix(name, "lgtm-"); ok && len(id) == 32 {
+		if _, decodeErr := hex.DecodeString(id); err == nil && decodeErr == nil {
+			return name, nil
+		}
+	}
+	return "", errHarnessHome
+}
+
+func writeCursorConfig(home, server string, level linkv1.PermissionLevel) error {
+	mode, allow := cursorApproval(level)
+	if server != "" {
+		allow = append(allow, "Mcp("+server+":*)")
+	}
+	config := map[string]any{
+		"version": 1, "editor": map[string]bool{"vimMode": false},
+		"approvalMode": mode,
+		"permissions":  map[string][]string{"allow": allow, "deny": {}},
+		"attribution":  map[string]bool{"attributeCommitsToAgent": false, "attributePRsToAgent": false},
+	}
+	data, err := json.Marshal(config)
+	if err != nil {
+		return err
+	}
+	return writePrivateFile(home, cursorConfigName, data)
+}
+
+// prepareCursorLaunch writes the settings before the guard starts. The tool file uses a reference
+// so the secret lives only in the guard's environment, even while the agent is running.
+func prepareCursorLaunch(launch adapterLaunch, level linkv1.PermissionLevel) error {
+	if launch.SignIn == nil || launch.SignIn.Home == "" {
+		return errHarnessHome
+	}
+	home := launch.SignIn.Home
+	server := ""
+	if tools := launch.CodexTools; tools != nil {
+		var err error
+		server, err = cursorMCPNameFor(home)
+		if err != nil {
+			return err
+		}
+		data, err := json.Marshal(map[string]any{"mcpServers": map[string]any{server: map[string]any{
+			"command": tools.Command, "args": tools.Args,
+			"env": map[string]string{toolsSecretVariable: "${" + toolsSecretVariable + "}"},
+		}}})
+		if err != nil {
+			return err
+		}
+		if err := writePrivateFile(home, cursorMCPName, data); err != nil {
+			return err
+		}
+	} else if err := os.Remove(filepath.Join(home, cursorMCPName)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if err := exposeCursorMCPConfig(home, server != ""); err != nil {
+		return err
+	}
+	return writeCursorConfig(home, server, level)
+}
+
+// The pinned ACP loader reads the user server list under HOME, separately from its CLI settings.
+// A Darwin session links this directory to its machine credentials, so it must stay free of an
+// agent's server configuration.
+func exposeCursorMCPConfig(home string, enabled bool) error {
+	dir := filepath.Join(home, ".cursor")
+	info, err := os.Lstat(dir)
+	if err == nil && info.Mode()&os.ModeSymlink != 0 {
+		return nil
+	}
+	if errors.Is(err, os.ErrNotExist) && !enabled {
+		return nil
+	}
+	if _, err := privateHarnessFolder(dir); err != nil {
+		return err
+	}
+	path := filepath.Join(dir, cursorMCPName)
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if enabled {
+		return os.Symlink(filepath.Join("..", cursorMCPName), path)
+	}
+	return nil
+}
+
+func cursorOptions(config acpConfig) acpConfig {
+	var allowed []acpConfigChoice
+	config.choices(func(choice acpConfigChoice) bool {
+		if HarnessModelAllowed(cursorHarness, choice.ID) {
+			allowed = append(allowed, choice)
+		}
+		return false
+	})
+	config.Options = allowed
+	return config
+}
+
+func (s *acpSession) cursorPromptBlocks(blocks []map[string]string) []map[string]string {
+	if s.harness != cursorHarness || s.cursorRoleSent || s.setup.ResumeID != "" || s.setup.Instructions == "" {
+		return blocks
+	}
+	role := map[string]string{"type": "text", "text": "[Role instructions] " + s.setup.Instructions}
+	return slices.Insert(blocks, 0, role)
+}

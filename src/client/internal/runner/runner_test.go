@@ -724,6 +724,18 @@ type runnerGuard struct {
 	group   int
 }
 
+// shortRunnerSocket keeps the fixture's sockets below the Unix socket path limit on macOS.
+// The usage relay binds its own socket in the same private folder.
+func shortRunnerSocket(t *testing.T) string {
+	t.Helper()
+	dir, err := os.MkdirTemp("/tmp", "lgtm-test-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	return filepath.Join(dir, keeperToolsSocketName)
+}
+
 // newRunnerFixture opens a runner over a scratch state folder. Each configure function may change the options first.
 func newRunnerFixture(t *testing.T, build acpFixtureBuild, limit int, configure ...func(*Options)) *runnerFixture {
 	t.Helper()

@@ -56,17 +56,19 @@ func newUsageWorkersFixture(t *testing.T) *workersFixture {
 	all := []string{"medium", "high", "xhigh"}
 	f.selectionDescription(t, "claude", map[string][]string{"sonnet": all, "opus": all}, "sonnet", "opus")
 	f.selectionDescription(t, "codex", map[string][]string{"gpt-6.2-sol": all}, "gpt-6.2-sol")
-	f.apply(t, f.connected, func(ctx context.Context, tx *store.Tx) error {
-		for harness, account := range map[string]string{"claude": claudeAccount, "codex": codexAccount} {
-			if _, err := tx.Exec(ctx, `
-INSERT INTO usage_accounts (id, machine_id, harness, account_id, signed_in, observed_at) VALUES ($1, $2, $3, $4, true, now())`,
-				usage.SlotID(f.connected, harness), f.connected, harness, account); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
+	f.addUsageAccount(t, "claude", claudeAccount)
+	f.addUsageAccount(t, "codex", codexAccount)
 	return f
+}
+
+func (f *workersFixture) addUsageAccount(t *testing.T, harness, account string) {
+	t.Helper()
+	f.apply(t, f.connected, func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, `
+INSERT INTO usage_accounts (id, machine_id, harness, account_id, signed_in, observed_at) VALUES ($1, $2, $3, $4, true, now())`,
+			usage.SlotID(f.connected, harness), f.connected, harness, account)
+		return err
+	})
 }
 
 // limit stores one window of a harness's account. An empty model is a bucket of the whole account.
@@ -149,12 +151,21 @@ func TestStartWorkerUsageFallback(t *testing.T) {
 	f.limit(t, "codex", "primary", "", 10_000, future)
 	refused(t, builder(medium, "codex"), linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_ACCOUNT_USAGE_LIMIT)
 
+	// The first available fallback wins even when its model has no effort.
+	geminiAccount, cursorAccount := strings.Repeat("e", 64), strings.Repeat("f", 64)
+	f.selectionDescription(t, "gemini", nil, "auto")
+	f.selectionDescription(t, "cursor", nil, "default[]")
+	f.addUsageAccount(t, "gemini", geminiAccount)
+	f.addUsageAccount(t, "cursor", cursorAccount)
+	expect(t, builder(medium, "codex", "gemini", "cursor"), "gemini", "auto", geminiAccount)
+	expect(t, builder(medium, "codex", "cursor", "gemini"), "cursor", "default[]", cursorAccount)
+
 	// A fallback list with a named model, a repeat or an unknown harness is invalid.
 	withModel := builder(medium, "codex")
 	withModel.ModelID = proto.String("opus")
 	refused(t, withModel, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST)
 	refused(t, builder(medium, "codex", "codex"), linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST)
-	refused(t, builder(medium, "cursor"), linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST)
+	refused(t, builder(medium, "unknown"), linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST)
 
 	// After the reset passes, the reading is history and the named harness starts again.
 	f.limit(t, "claude", "five_hour", "", 9900, time.Now().Add(-time.Minute))

@@ -336,7 +336,9 @@ func descriptionAtSize(t *testing.T, size int) *linkv1.HarnessDescription {
 func testHarnessReportShape(t *testing.T, s reportShape) {
 	t.Helper()
 	s.field(t, "harness",
-		sprintFiveStringCase("OtherHarness", "gemini", false),
+		sprintFiveStringCase("Gemini", "gemini", true),
+		sprintFiveStringCase("Cursor", "cursor", true),
+		sprintFiveStringCase("OtherHarness", "unknown", false),
 		sprintFiveStringCase("WrongCase", "Claude", false),
 		sprintFiveStringCase("Empty", "", false),
 		sprintFiveStringCase("UnsupportedAtByteLimit", strings.Repeat("a", 32), false),

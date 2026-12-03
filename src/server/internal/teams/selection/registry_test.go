@@ -1,6 +1,8 @@
 package selection
 
 import (
+	"encoding/json"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -8,8 +10,8 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
-// The shipped registry holds an ordered list for every harness, role and complexity, with the
-// owner's defaults of 2026-12-01. Unspecified means medium.
+// The shipped registry holds an ordered list for every harness, role and complexity.
+// Unspecified means medium.
 func TestShippedRegistry(t *testing.T) {
 	registry := Shipped()
 	want := map[string]map[linkv1.WorkerComplexity][]Choice{
@@ -24,6 +26,13 @@ func TestShippedRegistry(t *testing.T) {
 			linkv1.WorkerComplexity_WORKER_COMPLEXITY_HIGH:   {{"gpt-6.2-sol", "xhigh"}, {"gpt-6.2-sol", "high"}},
 		},
 	}
+	for harness, model := range map[string]string{"gemini": "auto", "cursor": "default[]"} {
+		want[harness] = map[linkv1.WorkerComplexity][]Choice{
+			linkv1.WorkerComplexity_WORKER_COMPLEXITY_LOW:    {{Model: model}},
+			linkv1.WorkerComplexity_WORKER_COMPLEXITY_MEDIUM: {{Model: model}},
+			linkv1.WorkerComplexity_WORKER_COMPLEXITY_HIGH:   {{Model: model}},
+		}
+	}
 	for harness, byComplexity := range want {
 		for _, role := range []string{"builder", "test_writer", "reviewer"} {
 			for complexity, choices := range byComplexity {
@@ -37,7 +46,7 @@ func TestShippedRegistry(t *testing.T) {
 			}
 		}
 	}
-	if got := registry.Choices("gemini", "builder", linkv1.WorkerComplexity_WORKER_COMPLEXITY_LOW); got != nil {
+	if got := registry.Choices("unknown", "builder", linkv1.WorkerComplexity_WORKER_COMPLEXITY_LOW); got != nil {
 		t.Errorf("A harness without entries chose %v; want none.", got)
 	}
 	if got := registry.Choices("claude", "manager", linkv1.WorkerComplexity_WORKER_COMPLEXITY_LOW); got != nil {
@@ -56,6 +65,7 @@ func TestShippedRegistry(t *testing.T) {
 			linkv1.WorkerComplexity_WORKER_COMPLEXITY_HIGH:   {{"gpt-6.2-sol", "xhigh"}, {"gpt-6.2-sol", "high"}},
 		},
 	}
+	leads["gemini"], leads["cursor"] = want["gemini"], want["cursor"]
 	for harness, byComplexity := range leads {
 		for complexity, choices := range byComplexity {
 			if got := registry.Choices(harness, "lead", complexity); !slices.Equal(got, choices) {
@@ -110,5 +120,51 @@ func TestParseRefuses(t *testing.T) {
 				t.Fatalf("The registry %s was accepted.", data)
 			}
 		})
+	}
+}
+
+func TestShippedHarnessChoicesWithoutEfforts(t *testing.T) {
+	registry := Shipped()
+	if got := registry.Harnesses(); !slices.Equal(got, []string{"claude", "codex", "gemini", "cursor"}) {
+		t.Errorf("The harness order was %v.", got)
+	}
+	capture, err := os.Open("../../../../client/internal/runner/testdata/harnesses/cursor/exchange.jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer capture.Close()
+	var cursorDefault string
+	frames := json.NewDecoder(capture)
+	for frames.More() {
+		var frame struct {
+			Result struct {
+				Models struct {
+					CurrentModelID string `json:"currentModelId"`
+				} `json:"models"`
+			} `json:"result"`
+		}
+		if err := frames.Decode(&frame); err != nil {
+			t.Fatal(err)
+		}
+		if cursorDefault = frame.Result.Models.CurrentModelID; cursorDefault != "" {
+			break
+		}
+	}
+	if cursorDefault == "" {
+		t.Fatal("The Cursor preflight did not record a default model.")
+	}
+	for harness, model := range map[string]string{"gemini": "auto", "cursor": cursorDefault} {
+		for _, role := range []string{"builder", "test_writer", "reviewer", "lead"} {
+			choices := registry.Choices(harness, role, linkv1.WorkerComplexity_WORKER_COMPLEXITY_MEDIUM)
+			if len(choices) == 0 || choices[0] != (Choice{Model: model}) {
+				t.Errorf("The %s %s choices did not start with %q and no effort: %v.", harness, role, model, choices)
+			}
+		}
+	}
+	if got := registry.Vendor("gemini", "auto"); got != "google" {
+		t.Errorf("The Gemini model vendor was %q.", got)
+	}
+	if got := registry.Vendor("cursor", "claude-opus-5-5[context=300k,effort=medium,fast=false]"); got != "anthropic" {
+		t.Errorf("The Cursor model's vendor was %q.", got)
 	}
 }

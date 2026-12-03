@@ -95,7 +95,7 @@ func TestUsageReportBounds(t *testing.T) {
 	}
 	over := uint32(10_001)
 	for name, change := range map[string]func(*linkv1.AccountUsageObserved){
-		"an unknown harness":     func(r *linkv1.AccountUsageObserved) { r.Harness = "gemini" },
+		"an unknown harness":     func(r *linkv1.AccountUsageObserved) { r.Harness = "unknown" },
 		"an upper-case account":  func(r *linkv1.AccountUsageObserved) { r.AccountId = strings.ToUpper(account) },
 		"no sample time":         func(r *linkv1.AccountUsageObserved) { r.ObservedAt = nil },
 		"more than 10,000 basis": func(r *linkv1.AccountUsageObserved) { r.Limits[0].UsedBasisPoints = &over },
@@ -119,6 +119,16 @@ func TestUsageReportBounds(t *testing.T) {
 	}
 	if ordinaryReportKind(&linkv1.Event{Report: &linkv1.Event_AccountUsageObserved{AccountUsageObserved: reading()}}) != ReportAccountUsageObserved {
 		t.Error("A valid reading found no route.")
+	}
+	for _, harness := range []string{"gemini", "cursor"} {
+		rejected := &linkv1.AccountUsageObserved{
+			Harness: harness, AccountId: account, ObservedAt: timestamppb.Now(),
+			Limits: []*linkv1.AccountLimitReading{{Key: "quota", Signal: linkv1.LimitSignal_LIMIT_SIGNAL_REJECTED}},
+		}
+		event := &linkv1.Event{Report: &linkv1.Event_AccountUsageObserved{AccountUsageObserved: rejected}}
+		if !ValidAccountUsage(rejected) || ordinaryReportKind(event) != ReportAccountUsageObserved {
+			t.Errorf("A windowless quota rejection for %s was refused or found no route.", harness)
+		}
 	}
 
 	described := func(description *linkv1.HarnessDescription) bool {

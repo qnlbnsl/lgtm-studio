@@ -119,11 +119,21 @@ func (s *acpSession) setLevel(ctx context.Context, level linkv1.PermissionLevel)
 	option, applied := l.option, l.level
 	l.target = level
 	l.mu.Unlock()
+	cursorSettingsChanged := s.harness == cursorHarness && s.setup.cursorHome != "" && level != applied
+	if cursorSettingsChanged && writeCursorConfig(s.setup.cursorHome, s.setup.cursorServer, level) != nil {
+		l.mu.Lock()
+		l.target = linkv1.PermissionLevel_PERMISSION_LEVEL_UNSPECIFIED
+		l.mu.Unlock()
+		return false
+	}
 	if level < applied {
 		s.requests.setLevel(level)
 	}
 	current, err := s.changeOption(ctx, option, mode)
 	confirmed := err == nil && current.mode == mode
+	if cursorSettingsChanged && !confirmed {
+		_ = writeCursorConfig(s.setup.cursorHome, s.setup.cursorServer, applied)
+	}
 	l.mu.Lock()
 	l.target = linkv1.PermissionLevel_PERMISSION_LEVEL_UNSPECIFIED
 	if confirmed {

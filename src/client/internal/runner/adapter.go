@@ -68,7 +68,7 @@ type adapterCache struct {
 	root        string
 	pin         adapterPin
 	openArchive func(context.Context, string) (io.ReadCloser, error)
-	// part replaces pin with one archive whose single used member is stored under its own name.
+	// part replaces pin with an archive whose used members are stored under their listed names.
 	part *adapterPart
 
 	mu sync.Mutex
@@ -131,8 +131,7 @@ func (c *adapterCache) verifyEntry(entry string) (adapterLaunch, error) {
 		return adapterLaunch{}, errGuardAdapter
 	}
 	members := c.members()
-	names, err := readAdapterDirectory(entry, len(members)+1)
-	if err != nil || len(names) != len(members) {
+	if !verifyAdapterLayout(entry, members, c.part != nil && c.part.Nested) {
 		return adapterLaunch{}, errGuardAdapter
 	}
 	launch := adapterLaunch{
@@ -150,6 +149,32 @@ func (c *adapterCache) verifyEntry(entry string) (adapterLaunch, error) {
 		launch.Identities[path] = identity
 	}
 	return launch, nil
+}
+
+func verifyAdapterLayout(entry string, members []adapterMember, nested bool) bool {
+	if !nested {
+		names, err := readAdapterDirectory(entry, len(members)+1)
+		return err == nil && len(names) == len(members)
+	}
+	directories, files := make(map[string]bool), make(map[string]bool)
+	for _, member := range members {
+		name := member.storedName()
+		files[name] = true
+		for dir := filepath.Dir(name); dir != "."; dir = filepath.Dir(dir) {
+			directories[dir] = true
+		}
+	}
+	return filepath.WalkDir(entry, func(path string, file os.DirEntry, err error) error {
+		if err != nil || path == entry {
+			return err
+		}
+		name, err := filepath.Rel(entry, path)
+		if err != nil || file.IsDir() && (!directories[name] || !publishedAdapterDirectory(path)) ||
+			!file.IsDir() && !files[name] {
+			return errGuardAdapter
+		}
+		return nil
+	}) == nil
 }
 
 type adapterMember struct {
@@ -301,11 +326,13 @@ func (c *adapterCache) removeLeftovers() {
 
 // removeAdapterTree removes a cache name. A published directory is read-only to its owner.
 func removeAdapterTree(path string) error {
-	var stat unix.Stat_t
-	if unix.Lstat(path, &stat) == nil && stat.Mode&unix.S_IFMT == unix.S_IFDIR {
-		if err := os.Chmod(path, 0o700); err != nil {
+	if err := filepath.WalkDir(path, func(path string, file os.DirEntry, err error) error {
+		if err != nil || !file.IsDir() {
 			return err
 		}
+		return os.Chmod(path, 0o700)
+	}); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
 	}
 	return os.RemoveAll(path)
 }
@@ -346,6 +373,16 @@ func (c *adapterCache) install(ctx context.Context, entry string) (result error)
 		}
 	} else if err := c.installArchive(ctx, download, staging, c.asset(), c.archiveDigest(), members); err != nil {
 		return err
+	}
+	if c.part != nil && c.part.Nested {
+		if err := filepath.WalkDir(staging, func(path string, file os.DirEntry, err error) error {
+			if err != nil || !file.IsDir() || path == staging {
+				return err
+			}
+			return errors.Join(os.Chmod(path, 0o500), syncAdapterPath(path))
+		}); err != nil {
+			return err
+		}
 	}
 	if err := syncAdapterPath(staging); err != nil {
 		return err
@@ -464,6 +501,9 @@ func (x *adapterExtraction) write(name string, regular bool, size int64, data io
 	}
 	x.seen[name] = true
 	path := filepath.Join(x.dir, member.storedName())
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
 	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL|unix.O_NOFOLLOW, 0o700)
 	if err != nil {
 		return err

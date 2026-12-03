@@ -723,6 +723,17 @@ func guardEnvironment(source []string, launch adapterLaunch) ([]string, bool) {
 	if launch.Sandbox != nil {
 		env = sandboxEnvironment(env)
 	}
+	if launch.Harness == cursorHarness {
+		// These variables belong to the pinned runtime and its private credential store.
+		env = slices.DeleteFunc(env, func(entry string) bool {
+			name, _, _ := strings.Cut(entry, "=")
+			switch name {
+			case "AGENT_CLI_CREDENTIAL_STORE", "NODE_OPTIONS", "NODE_PATH", "NODE_COMPILE_CACHE", "NO_OPEN_BROWSER":
+				return true
+			}
+			return false
+		})
+	}
 	// The secrets of a start's tool servers come only from the client's launch (stage 2, part 10,
 	// rule 15e).
 	env = append(env, startSecretEnvironment(launch.SignIn)...)

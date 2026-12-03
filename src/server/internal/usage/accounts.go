@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -29,10 +30,10 @@ const (
 )
 
 // usageHarnesses are the harnesses whose accounts the server keeps.
-var usageHarnesses = []string{"claude", "codex"}
+var usageHarnesses = []string{"claude", "codex", "gemini", "cursor"}
 
 func supportedHarness(harness string) bool {
-	return harness == "claude" || harness == "codex"
+	return slices.Contains(usageHarnesses, harness)
 }
 
 // SlotID is the stable identifier of the account row of one machine and harness pair.
@@ -94,7 +95,7 @@ func ReadSignInAccount(ctx context.Context, q machines.Querier, machineID, signI
 	return accounts[0], accountID, err == nil, err
 }
 
-// windowlessAccountID groups token counts across all machines that use a key or platform.
+// windowlessAccountID groups token counts across all machines that use a sign-in without readings.
 // It has the shape of a usage account identifier and is independent of the secret.
 func windowlessAccountID(signInID string) string {
 	digest := sha256.Sum256([]byte(SignInSlotID(signInID)))
@@ -107,7 +108,7 @@ func isWindowlessSignIn(ctx context.Context, q machines.Querier, signInID, harne
 	}
 	var windowless bool
 	err := q.QueryRow(ctx, `SELECT EXISTS (SELECT FROM sign_ins
-WHERE id = $1 AND harness = $2 AND kind IN ('key', 'platform'))`,
+WHERE id = $1 AND harness = $2 AND (kind IN ('key', 'platform') OR harness IN ('gemini', 'cursor')))`,
 		signInID, harness).Scan(&windowless)
 	return windowless, err
 }

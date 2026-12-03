@@ -159,6 +159,8 @@ type adapterPart struct {
 	Member, Stored      string
 	MemberSHA256        [32]byte
 	MemberSize          int64
+	// Nested preserves the runtime layout of an archive such as Cursor.
+	Nested bool
 	// Extras are further members of the same archive, each with its size and digest, stored in the
 	// same entry under its own name.
 	Extras []adapterPartMember
@@ -181,7 +183,8 @@ func validPartMembers(part *adapterPart) bool {
 	names := map[string]bool{}
 	add := func(member adapterMember) bool {
 		name := member.storedName()
-		if name == "" || name == "." || name == ".." || filepath.Base(name) != name || names[name] {
+		if name == "" || name == "." || name == ".." || filepath.IsAbs(name) || !filepath.IsLocal(name) || filepath.Clean(name) != name ||
+			!part.Nested && filepath.Base(name) != name || names[name] {
 			return false
 		}
 		names[name] = true
@@ -198,6 +201,13 @@ func validPartMembers(part *adapterPart) bool {
 	for i := range part.Companions {
 		if !add(partMember(&part.Companions[i])) {
 			return false
+		}
+	}
+	for name := range names {
+		for dir := filepath.Dir(name); dir != "."; dir = filepath.Dir(dir) {
+			if names[dir] {
+				return false
+			}
 		}
 	}
 	return true

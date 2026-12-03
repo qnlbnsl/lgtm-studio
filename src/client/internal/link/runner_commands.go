@@ -331,6 +331,9 @@ func validBeginSignIn(begin *linkv1.BeginSignIn) bool {
 		!commandString(begin.GetHarness(), harnessSlugLimit) {
 		return false
 	}
+	if begin.GetHarness() == "cursor" {
+		return begin.GetMethod() == linkv1.SignInMethod_SIGN_IN_METHOD_TERMINAL && begin.LoginFolder == nil
+	}
 	switch begin.GetMethod() {
 	case linkv1.SignInMethod_SIGN_IN_METHOD_TERMINAL, linkv1.SignInMethod_SIGN_IN_METHOD_DEVICE_CODE:
 		return begin.LoginFolder == nil
@@ -394,7 +397,8 @@ func validAnswerRequest(answer *linkv1.AnswerRequest) bool {
 // the branch by Git's rules, and fails a start whose worktree it cannot make.
 func validRevisionFourStart(start *linkv1.StartAgent) bool {
 	hash := start.GetInstructionsSha256()
-	return optionalCommandString(start.ResumeSessionId, sessionIDLimit) &&
+	return runner.HarnessModelAllowed(start.GetHarness(), start.GetModelId()) &&
+		optionalCommandString(start.ResumeSessionId, sessionIDLimit) &&
 		(len(hash) == 0 || len(hash) == sha256.Size) &&
 		optionalCommandString(start.WorktreeBranch, worktreeBranchMax) &&
 		(start.SharedClaimAgentId == nil || validLinkCommandID(start.GetSharedClaimAgentId())) &&

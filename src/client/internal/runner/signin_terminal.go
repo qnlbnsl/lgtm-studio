@@ -236,6 +236,10 @@ func (a *signInAttempt) queue(data []byte) bool {
 // existing folder, for Claude Code. A login folder is absolute and clean, and only an existing
 // folder names one.
 func validSignInBegin(request *linkv1.BeginSignIn) bool {
+	if request.GetHarness() == cursorHarness {
+		return validSignInID(request.GetSignInId()) && request.GetAttemptId() != "" &&
+			request.GetMethod() == linkv1.SignInMethod_SIGN_IN_METHOD_TERMINAL && request.LoginFolder == nil
+	}
 	if request.GetHarness() == codexHarness {
 		// Sprint B adds the attempts of Codex (signin_codex.go).
 		return validCodexSignInBegin(request)
@@ -282,14 +286,31 @@ func (r *Runner) runSignIn(ctx context.Context, limit time.Duration, attempt *si
 	}
 }
 
-// terminalSignIn runs `claude setup-token` under the guard in a pseudo-terminal, in a new harness
-// folder of its own, which goes with the attempt (rule 27). The work folder and the journal are a
-// description's, so that the recovery of descriptions proves the group gone after a crash.
+// terminalSignIn runs the harness's login command under the guard in a pseudo-terminal and a new
+// harness folder. The description work folder and journal allow recovery to prove that the group
+// is gone after a crash.
 func (r *Runner) terminalSignIn(ctx context.Context, limit time.Duration, attempt *signInAttempt, request *linkv1.BeginSignIn, emit SignInEmitter) linkv1.SignInOutcome {
 	env := r.signInEnvironment()
-	launch, ok := signInProgramLaunch(env)
-	if !ok {
-		return linkv1.SignInOutcome_SIGN_IN_OUTCOME_HARNESS_MISSING
+	harness := request.GetHarness()
+	var launch adapterLaunch
+	if harness == cursorHarness {
+		var err error
+		if r.opts.Launch != nil {
+			// Paired checks supply a verified stand-in here, as they do for descriptions.
+			launch, err = r.opts.Launch(ctx, "", &linkv1.StartAgent{Harness: cursorHarness})
+		} else if resolve := r.resolver(cursorHarness); resolve != nil {
+			launch, err = resolve(ctx, false)
+		}
+		if err != nil || launch.Program == "" {
+			return linkv1.SignInOutcome_SIGN_IN_OUTCOME_HARNESS_MISSING
+		}
+		launch.Args = []string{"login"}
+	} else {
+		var ok bool
+		launch, ok = signInProgramLaunch(env)
+		if !ok {
+			return linkv1.SignInOutcome_SIGN_IN_OUTCOME_HARNESS_MISSING
+		}
 	}
 	master, terminal, err := pty.Open()
 	if err != nil {
@@ -303,11 +324,15 @@ func (r *Runner) terminalSignIn(ctx context.Context, limit time.Duration, attemp
 	if start == nil {
 		start = startGuard
 	}
+	var home string
 	d := describer{
-		harness: claudeHarness, stateDir: r.opts.StateDir, helper: r.opts.HelperExecutable, env: env,
+		harness: harness, stateDir: r.opts.StateDir, helper: r.opts.HelperExecutable, env: env,
 		filter: r.opts.Filter, startupLimit: r.opts.GuardStartupLimit,
 		start: func(ctx context.Context, spec guardSpec) (*guardProcess, error) {
 			spec.Terminal = terminal
+			if spec.Launch.SignIn != nil {
+				home = spec.Launch.SignIn.Home
+			}
 			process, err := start(ctx, spec)
 			// The program holds its own copy. Without the client's, the terminal reports the end of
 			// the program to its reader.
@@ -321,7 +346,11 @@ func (r *Runner) terminalSignIn(ctx context.Context, limit time.Duration, attemp
 	}
 	outcome := linkv1.SignInOutcome_SIGN_IN_OUTCOME_OTHER
 	err = d.guarded(ctx, launch, limit, func(ctx context.Context, _ *guardProcess, _ *os.File) error {
-		outcome = conversation.run(ctx)
+		if harness == cursorHarness {
+			outcome = conversation.runCursor(ctx, home)
+		} else {
+			outcome = conversation.run(ctx)
+		}
 		return nil
 	})
 	conversation.close()
@@ -344,9 +373,7 @@ type signInConversation struct {
 	stopWrite   chan struct{}
 }
 
-// run reads the program's output until the program ends, the attempt ends, or the grace after the
-// stored token runs out. It returns the outcome of the program.
-func (c *signInConversation) run(ctx context.Context) linkv1.SignInOutcome {
+func (c *signInConversation) startIO(ctx context.Context) <-chan []byte {
 	pieces := make(chan []byte)
 	c.readStarted = true
 	go func() {
@@ -369,7 +396,13 @@ func (c *signInConversation) run(ctx context.Context) linkv1.SignInOutcome {
 	}()
 	c.stopWrite = make(chan struct{})
 	go c.write()
+	return pieces
+}
 
+// run reads the program's output until the program ends, the attempt ends, or the grace after the
+// stored token runs out. It returns the outcome of the program.
+func (c *signInConversation) run(ctx context.Context) linkv1.SignInOutcome {
+	pieces := c.startIO(ctx)
 	stream := c.runner.opts.Filter.NewText()
 	var scanner claudeTokenScanner
 	outcome := linkv1.SignInOutcome_SIGN_IN_OUTCOME_OTHER

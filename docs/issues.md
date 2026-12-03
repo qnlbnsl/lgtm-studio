@@ -855,3 +855,12 @@ The website changes of the bot identity do not touch these watches.
 What must hold: the check passes every time.
 Where: `openProject` in `src/frontend/e2e/agent-transcript.spec.ts`.
 It does not block the move.
+
+## 1897. A picture in the thread sometimes never loads in the attachments check
+
+Found on 2026-12-03 in the website suite, and in one of four repeated runs alone. State: open.
+`the thread shows pictures and files, reads a picture when it comes into view, and opens it` waits 5 seconds for the picture `shot.png` to get its `blob:` address after it scrolls into view, and sometimes it never does.
+The batch it failed on changed no file of the website.
+What must hold: a picture that comes into view always loads, and the check passes every time.
+Where: `src/frontend/e2e/attachments.spec.ts`, line 225, and the thread's picture loading in `src/frontend/src/`.
+It does not block the move.

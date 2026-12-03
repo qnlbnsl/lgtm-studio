@@ -13,14 +13,21 @@ import (
 // OpenAI's when the file names no vendor. A vendor that is blank or too long is refused.
 func TestRegistryVendors(t *testing.T) {
 	shipped := Shipped()
-	if got := shipped.Harnesses(); !slices.Equal(got, []string{"claude", "codex"}) {
-		t.Errorf("The shipped harnesses are %v in order, want claude, codex.", got)
+	wantOrder := []string{"claude", "codex", "gemini", "cursor"}
+	if got := shipped.Harnesses(); !slices.Equal(got, wantOrder) {
+		t.Errorf("The shipped harnesses are %v in order, want %v.", got, wantOrder)
 	}
 	if got := shipped.Vendor("claude", "opus"); got != "anthropic" {
 		t.Errorf("Claude Code's opus is of %q, want anthropic.", got)
 	}
 	if got := shipped.Vendor("codex", ""); got != "openai" {
 		t.Errorf("Codex's default model is of %q, want openai.", got)
+	}
+	if got := shipped.Vendor("gemini", "auto"); got != "google" {
+		t.Errorf("Gemini's default model is of %q, want google.", got)
+	}
+	if got := shipped.Vendor("cursor", "default[]"); got != "cursor" {
+		t.Errorf("Cursor's default model is of %q, want cursor.", got)
 	}
 
 	list := `[{"model": "m", "effort": "e"}]`

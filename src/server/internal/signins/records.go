@@ -281,7 +281,7 @@ func machineState(r record, row machineRow, found, hasSessions bool) lgtmv1.Sign
 		return lgtmv1.SignInMachineState_SIGN_IN_MACHINE_STATE_SIGNED_OUT
 	}
 	if !r.hasToken && !(found && row.hasSession) {
-		if r.kind == subscriptionKind && (r.harness == HarnessCodex || hasSessions) {
+		if r.kind == subscriptionKind && (r.harness == HarnessCodex || r.harness == HarnessCursor || hasSessions) {
 			return lgtmv1.SignInMachineState_SIGN_IN_MACHINE_STATE_NO_SESSION
 		}
 		return lgtmv1.SignInMachineState_SIGN_IN_MACHINE_STATE_SIGNED_OUT

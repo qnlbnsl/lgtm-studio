@@ -283,19 +283,6 @@ func sbplString(path string) (string, error) {
 	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(path) + `"`, nil
 }
 
-// resolvePath resolves the links of a path, as Seatbelt matches real paths (rule 47). A path that
-// does not exist yet, such as a socket, keeps its last components below its nearest existing folder.
-func resolvePath(path string) string {
-	if resolved, err := filepath.EvalSymlinks(path); err == nil {
-		return resolved
-	}
-	parent := filepath.Dir(path)
-	if parent == path {
-		return path
-	}
-	return filepath.Join(resolvePath(parent), filepath.Base(path))
-}
-
 var (
 	userFolderOnce  sync.Once
 	userFolderValue string

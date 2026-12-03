@@ -106,6 +106,9 @@ func TestProbeWorks(t *testing.T) {
 // TestProbeRefusesAProgramThatDoesNotConfine: a bubblewrap that runs the command without any
 // sandbox fails the checks, and the state is Refused (rule 35). So does one that fails.
 func TestProbeRefusesAProgramThatDoesNotConfine(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("the Linux probe")
+	}
 	for name, body := range map[string]string{
 		"runs without a sandbox": `case "$1" in --version) echo "bubblewrap 0.11.0"; exit 0;; esac
 while [ "$1" != "--" ]; do shift; done; shift; exec "$@"`,

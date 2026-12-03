@@ -1,9 +1,11 @@
 package signins
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"unicode/utf8"
 
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
@@ -43,7 +45,7 @@ func (s *Service) HandOut(ctx context.Context, tx *store.Tx, machineID string, r
 	if !named {
 		return nil, connect.NewError(connect.CodePermissionDenied, errDenied)
 	}
-	if r.kind != subscriptionKind {
+	if r.kind != subscriptionKind || r.harness == HarnessGemini {
 		// Serialize the vault read with replacement so the material matches the row's revision.
 		r, err = lockRecord(ctx, tx, id)
 		if errors.Is(err, errNoSignIn) || (err == nil && !r.enabled) {
@@ -73,7 +75,11 @@ func (s *Service) HandOut(ctx context.Context, tx *store.Tx, machineID string, r
 			}
 			response.Material = &linkv1.GetSignInResponse_Platform{Platform: document}
 		default:
-			response.Material = &linkv1.GetSignInResponse_ClaudeToken{ClaudeToken: string(material)}
+			if r.harness == HarnessGemini {
+				response.Material = &linkv1.GetSignInResponse_GeminiDocument{GeminiDocument: bytes.Clone(material)}
+			} else {
+				response.Material = &linkv1.GetSignInResponse_ClaudeToken{ClaudeToken: string(material)}
+			}
 		}
 		return response, nil
 	}
@@ -148,10 +154,9 @@ func commandNames(payload []byte, id string) bool {
 }
 
 // Receive answers PutSignIn for an authenticated machine. It runs in the link's write, which holds
-// the machine's lock. Without an attempt, it stores a renewed session of a machine that has a
-// session of the sign-in, when the machine's base revision is current, and raises the session's
-// revision by one. When the server has a newer revision, it answers with that revision and stores
-// nothing. A renewal restarts no agent, because every agent of the session reads the same file.
+// the machine’s lock. Without an attempt, it stores a renewal of this machine’s session or of a
+// shared Gemini document when the base revision is current. A stale base returns the current
+// revision without storing anything. A renewal restarts no agent.
 // A call with an attempt stores the result of the attempt (attempts.go).
 func (s *Service) Receive(ctx context.Context, tx *store.Tx, machineID string, req *linkv1.PutSignInRequest) (*linkv1.PutSignInResponse, error) {
 	if req.AttemptId != nil {
@@ -162,7 +167,7 @@ func (s *Service) Receive(ctx context.Context, tx *store.Tx, machineID string, r
 		if err != nil {
 			return nil, err
 		}
-		return s.receiveAttempt(ctx, tx, machineID, req)
+		return s.receiveAttempt(ctx, tx, machineID, r.harness, req)
 	}
 	session, ok := req.GetDocument().(*linkv1.PutSignInRequest_SessionDocument)
 	if !ok {
@@ -182,6 +187,9 @@ func (s *Service) Receive(ctx context.Context, tx *store.Tx, machineID string, r
 	}
 	if !validSession(r.harness, session.SessionDocument) {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errInvalidDocument)
+	}
+	if r.harness == HarnessGemini {
+		return s.renewGeminiDocument(ctx, tx, machineID, req, session.SessionDocument)
 	}
 	row, found, err := lockMachineRow(ctx, tx, id, machineID)
 	if err != nil {
@@ -205,14 +213,64 @@ WHERE sign_in_id = $1 AND machine_id = $2 RETURNING session_revision`, id, machi
 	return &linkv1.PutSignInResponse{Revision: uint64(revision), Stored: true}, nil
 }
 
+// renewGeminiDocument serializes renewals and owner replacements of the shared document.
+func (s *Service) renewGeminiDocument(ctx context.Context, tx *store.Tx, machineID string, req *linkv1.PutSignInRequest, document []byte) (*linkv1.PutSignInResponse, error) {
+	id := req.GetSignInId()
+	named, err := s.namedByMachine(ctx, tx, machineID, id)
+	if err != nil {
+		return nil, err
+	}
+	if !named {
+		return nil, connect.NewError(connect.CodePermissionDenied, errDenied)
+	}
+	r, err := lockRecord(ctx, tx, id)
+	if errors.Is(err, errNoSignIn) || (err == nil && (!r.hasToken || !r.enabled)) {
+		return nil, connect.NewError(connect.CodeFailedPrecondition, errNoSession)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if req.GetBaseRevision() != uint64(r.revision) {
+		return &linkv1.PutSignInResponse{Revision: uint64(r.revision)}, nil
+	}
+	revision, err := advanceSharedSecret(ctx, tx, id)
+	if err != nil {
+		return nil, err
+	}
+	if err := recordChange(tx, id, store.Saved); err != nil {
+		return nil, err
+	}
+	if err := s.secrets.WriteSecret(ctx, tokenName(id), document); err != nil {
+		return nil, connect.NewError(connect.CodeUnavailable, errVault)
+	}
+	return &linkv1.PutSignInResponse{Revision: uint64(revision), Stored: true}, nil
+}
+
+func advanceSharedSecret(ctx context.Context, tx *store.Tx, id string) (int64, error) {
+	var revision int64
+	err := tx.QueryRow(ctx, `
+UPDATE sign_ins SET has_token = true, revision = revision + 1, secret_changed_at = clock_timestamp()
+WHERE id = $1 RETURNING revision`, id).Scan(&revision)
+	return revision, err
+}
+
 // validSession checks the bounds of a session document: one to 32,768 bytes of a JSON object. A
-// Codex session holds an object tokens with a nonempty access_token and refresh_token.
+// Codex session holds its tokens in a nested object. Gemini requires a top-level refresh token.
 func validSession(harness string, document []byte) bool {
 	if len(document) == 0 || len(document) > maxSessionBytes {
 		return false
 	}
 	var object map[string]json.RawMessage
 	if json.Unmarshal(document, &object) != nil || object == nil {
+		return false
+	}
+	refresh, hasRefresh := object["refresh_token"]
+	if harness == HarnessGemini {
+		var token string
+		return hasRefresh && utf8.Valid(document) && json.Unmarshal(refresh, &token) == nil && token != ""
+	}
+	if hasRefresh {
+		// A Gemini document cannot be stored as a session of another harness.
 		return false
 	}
 	if harness != HarnessCodex {

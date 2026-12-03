@@ -36,14 +36,26 @@ var (
 
 // secretInput holds the arm selected on the public request, before validation.
 type secretInput struct {
-	kind     string
-	token    string
-	platform *lgtmv1.PlatformSecret
+	kind           string
+	token          string
+	geminiDocument *string
+	platform       *lgtmv1.PlatformSecret
 }
 
 func (s *Service) validateSecret(harness string, input secretInput) ([]byte, error) {
 	switch input.kind {
 	case subscriptionKind:
+		if input.geminiDocument != nil {
+			if harness != HarnessGemini {
+				return nil, errSecretKind
+			}
+			document := []byte(*input.geminiDocument)
+			if !validSession(harness, document) {
+				clear(document)
+				return nil, errInvalidDocument
+			}
+			return document, nil
+		}
 		if harness != HarnessClaude {
 			return nil, errSecretKind
 		}
@@ -64,6 +76,9 @@ func (s *Service) validateSecret(harness string, input secretInput) ([]byte, err
 
 func (s *Service) platformDocument(harness string, input *lgtmv1.PlatformSecret) ([]byte, error) {
 	var fields *lgtmv1.PlatformFields
+	if harness == HarnessGemini && input.GetPlatform() == "vertex" {
+		fields = geminiVertexFields()
+	}
 	if harness == HarnessClaude && knownPlatform(input.GetPlatform()) {
 		for _, candidate := range s.platformFields {
 			if candidate.GetPlatform() == input.GetPlatform() {
@@ -93,6 +108,15 @@ func (s *Service) platformDocument(harness string, input *lgtmv1.PlatformSecret)
 	return proto.Marshal(document)
 }
 
+// geminiVertexFields lists the settings that Gemini reads for Vertex AI. The client supplies
+// the path to a credential file when the owner provides its contents.
+func geminiVertexFields() *lgtmv1.PlatformFields {
+	return &lgtmv1.PlatformFields{
+		Platform: "vertex", Variables: []string{"GOOGLE_CLOUD_PROJECT", "GOOGLE_CLOUD_LOCATION", "GOOGLE_API_KEY"},
+		SecretVariables: []string{"GOOGLE_API_KEY"}, CredentialsFile: true,
+	}
+}
+
 func knownPlatform(platform string) bool {
 	return platform == "bedrock" || platform == "vertex" || platform == "foundry"
 }
@@ -119,7 +143,12 @@ func (s *Service) methodCatalogue() []*lgtmv1.HarnessSignInMethods {
 	if len(claude.Platforms) != 0 {
 		claude.Kinds = append(claude.Kinds, methodKind(platformKind))
 	}
-	return []*lgtmv1.HarnessSignInMethods{claude, codex}
+	gemini := &lgtmv1.HarnessSignInMethods{
+		Harness: HarnessGemini, Kinds: []lgtmv1.SignInKind{methodKind(subscriptionKind), methodKind(keyKind), methodKind(platformKind)},
+		Platforms: []*lgtmv1.PlatformFields{geminiVertexFields()},
+	}
+	cursor := &lgtmv1.HarnessSignInMethods{Harness: HarnessCursor, Kinds: []lgtmv1.SignInKind{methodKind(subscriptionKind), methodKind(keyKind)}}
+	return []*lgtmv1.HarnessSignInMethods{claude, codex, gemini, cursor}
 }
 
 // WatchSignInMethods sends the methods this build offers. The catalogue is fixed for the lifetime

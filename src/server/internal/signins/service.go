@@ -117,6 +117,8 @@ func (s *Service) AddSignIn(ctx context.Context, req *connect.Request[lgtmv1.Add
 	case nil:
 	case *lgtmv1.AddSignInRequest_ClaudeToken:
 		input.token = secret.ClaudeToken
+	case *lgtmv1.AddSignInRequest_GeminiDocument:
+		input.geminiDocument = &secret.GeminiDocument
 	case *lgtmv1.AddSignInRequest_ApiKey:
 		input = secretInput{kind: keyKind, token: secret.ApiKey}
 	case *lgtmv1.AddSignInRequest_Platform:
@@ -138,6 +140,9 @@ func (s *Service) AddSignIn(ctx context.Context, req *connect.Request[lgtmv1.Add
 	fields := []string{msg.GetHarness(), msg.GetName(), strconv.FormatBool(material != nil)}
 	if input.kind != subscriptionKind {
 		fields = append(fields, input.kind, input.platform.GetPlatform())
+	}
+	if input.geminiDocument != nil {
+		fields = append(fields, "gemini_document")
 	}
 	write := receipt(key, lgtmv1connect.SignInServiceAddSignInProcedure, fields...)
 	wroteSecret := false
@@ -237,6 +242,8 @@ func (s *Service) ReplaceSignInSecret(ctx context.Context, req *connect.Request[
 	switch secret := msg.GetSecret().(type) {
 	case *lgtmv1.ReplaceSignInSecretRequest_ClaudeToken:
 		input = secretInput{kind: subscriptionKind, token: secret.ClaudeToken}
+	case *lgtmv1.ReplaceSignInSecretRequest_GeminiDocument:
+		input = secretInput{kind: subscriptionKind, geminiDocument: &secret.GeminiDocument}
 	case *lgtmv1.ReplaceSignInSecretRequest_ApiKey:
 		input = secretInput{kind: keyKind, token: secret.ApiKey}
 	case *lgtmv1.ReplaceSignInSecretRequest_Platform:
@@ -244,13 +251,16 @@ func (s *Service) ReplaceSignInSecret(ctx context.Context, req *connect.Request[
 	default:
 		return nil, connect.NewError(connect.CodeInvalidArgument, errInvalidSecret)
 	}
-	if input.kind != platformKind && !validToken(input.token) {
+	if input.kind != platformKind && input.geminiDocument == nil && !validToken(input.token) {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errInvalidToken)
 	}
 	id := msg.GetSignInId()
 	fields := []string{id}
 	if input.kind != subscriptionKind {
 		fields = append(fields, input.kind, input.platform.GetPlatform())
+	}
+	if input.geminiDocument != nil {
+		fields = append(fields, "gemini_document")
 	}
 	write := receipt(key, lgtmv1connect.SignInServiceReplaceSignInSecretProcedure, fields...)
 	reply, err := s.store.WriteOnce(ctx, write, func(ctx context.Context, tx *store.Tx) ([]byte, error) {

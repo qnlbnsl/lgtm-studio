@@ -237,6 +237,13 @@ func main() {
 		serveEcho(os.Stdin, os.Stdout)
 		return
 	}
+	if os.Args[1] == "login" {
+		if err := cursorLogin(os.Stdin, os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	if err := run(os.Args[1], os.Stdin, os.Stdout); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
@@ -253,6 +260,9 @@ func run(path string, input io.Reader, output io.Writer) error {
 		return errors.New("The configuration is not valid JSON.")
 	}
 	signInStart(path, &cfg) // The checks of sign-ins held by the server (signins.go).
+	if err := cursorSignInStart(data, &cfg); err != nil {
+		return err
+	}
 	// The checks of guardrail files (agentfiles.go).
 	agentFilesStart(path, &cfg)
 	s := &standIn{cfg: cfg, out: output, turns: make(chan *turn, 64)}
@@ -415,6 +425,9 @@ func (s *standIn) open(message frame, fresh bool) error {
 		params.MCPServers = codexConfigServers()
 	}
 	s.servers, s.allowed = params.MCPServers, allowRules(params.Meta)
+	if len(s.servers) == 0 && os.Getenv("CURSOR_CONFIG_DIR") != "" {
+		s.servers, s.allowed = cursorToolConfig()
+	}
 	s.mu.Unlock()
 	agentFilesOpen(message) // The checks of guardrail files (agentfiles.go).
 	if message.Method == "session/load" {
@@ -633,6 +646,8 @@ func (s *standIn) step(current *turn, step action) bool {
 		}
 	case step.Exit != nil:
 		os.Exit(*step.Exit)
+	case step.Call != nil && isCursorStep(*step.Call):
+		return s.cursorStep(current, *step.Call)
 	case step.Call != nil && step.Call.Server == permissionServer: // The permission checks (permissions.go).
 		return s.permissionStep(current, *step.Call)
 	case step.Call != nil && step.Call.Server == extrasServer: // The extras of a conversation (extras.go).

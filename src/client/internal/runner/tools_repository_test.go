@@ -280,7 +280,8 @@ func TestRepositoryToolRelay(t *testing.T) {
 	caller := &fakeToolCaller{replies: replies}
 	r, err := New(t.Context(), Options{
 		StateDir: t.TempDir(), RunID: "run-1", Limit: 4, Tools: caller,
-		Emit: func(context.Context, *linkv1.Event) (uint64, error) { return 1, nil },
+		toolsSocket: shortRunnerSocket(t),
+		Emit:        func(context.Context, *linkv1.Event) (uint64, error) { return 1, nil },
 	})
 	if err != nil {
 		t.Fatal(err)

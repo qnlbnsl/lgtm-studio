@@ -370,6 +370,10 @@ func pinnedCaches(harness string) ([]*adapterCache, string) {
 			caches = append(caches, &adapterCache{root: codexHarness, part: &part})
 		}
 		return caches, codexRelease
+	case cursorHarness:
+		if part, ok := cursorPinForPlatform(platform); ok {
+			return []*adapterCache{{root: cursorHarness, part: &part}}, cursorRelease
+		}
 	}
 	return nil, ""
 }
@@ -412,7 +416,7 @@ func PinnedInCache(cacheRoot, harness string) (string, bool) {
 		if !publishedAdapterDirectory(entry) {
 			return "", false
 		}
-		if names, err := readAdapterDirectory(entry, len(members)+1); err != nil || len(names) != len(members) {
+		if !verifyAdapterLayout(entry, members, cache.part != nil && cache.part.Nested) {
 			return "", false
 		}
 		for _, member := range members {
@@ -455,6 +459,11 @@ func PinnedParts(harness string) []PinnedPart {
 			parts = append(parts, pinnedPart(fact, companion.Asset, companion.URL, companion.ArchiveSHA256))
 		}
 		return append(parts, pinnedPart(ripgrepFact, pins.Ripgrep.Asset, pins.Ripgrep.URL, pins.Ripgrep.ArchiveSHA256))
+	case cursorHarness:
+		if part, ok := cursorPinForPlatform(platform); ok {
+			fact := pinnedFact{"Cursor", cursorRelease, "https://cursor.com/install", "Cursor terms"}
+			return []PinnedPart{pinnedPart(fact, part.Asset, part.URL, part.ArchiveSHA256)}
+		}
 	}
 	return nil
 }

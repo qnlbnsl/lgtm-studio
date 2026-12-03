@@ -248,6 +248,12 @@ func TestAddSignInKeepsTheTokenOnlyInOpenBao(t *testing.T) {
 	if codex.GetPosition() != 0 {
 		t.Fatalf("The first Codex sign-in is at position %d, want 0, because each harness has its own order.", codex.GetPosition())
 	}
+	for _, harness := range []string{HarnessGemini, HarnessCursor} {
+		signIn := f.add(t, harness, "Personal", "")
+		if signIn.GetHarness() != harness || signIn.GetPosition() != 0 {
+			t.Errorf("The first %s sign-in must have its own position 0, got %v.", harness, signIn)
+		}
+	}
 
 	_, err := f.service.AddSignIn(t.Context(), request(f, &lgtmv1.AddSignInRequest{Harness: HarnessClaude, Name: "Personal"}))
 	requireCode(t, err, connect.CodeAlreadyExists)
@@ -259,7 +265,7 @@ func TestAddSignInKeepsTheTokenOnlyInOpenBao(t *testing.T) {
 		Harness: HarnessClaude, Name: "Spaced", Secret: &lgtmv1.AddSignInRequest_ClaudeToken{ClaudeToken: "has a space"},
 	}))
 	requireCode(t, err, connect.CodeInvalidArgument)
-	_, err = f.service.AddSignIn(t.Context(), request(f, &lgtmv1.AddSignInRequest{Harness: "gemini", Name: "Later"}))
+	_, err = f.service.AddSignIn(t.Context(), request(f, &lgtmv1.AddSignInRequest{Harness: "unknown", Name: "Later"}))
 	requireCode(t, err, connect.CodeInvalidArgument)
 	_, err = f.service.AddSignIn(t.Context(), request(f, &lgtmv1.AddSignInRequest{Harness: HarnessClaude, Name: strings.Repeat("n", 65)}))
 	requireCode(t, err, connect.CodeInvalidArgument)

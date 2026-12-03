@@ -38,7 +38,7 @@ func TestAgentHarnessChoiceReports(t *testing.T) {
 		installed := &linkv1.Harness{Name: "claude", Version: proto.String("1.2")}
 		noVersion := &linkv1.Harness{Name: "claude"}
 		emptyVersion := &linkv1.Harness{Name: "claude", Version: proto.String("")}
-		unsupported := &linkv1.Harness{Name: "gemini", Version: proto.String("2.3")}
+		unsupported := &linkv1.Harness{Name: "unknown", Version: proto.String("2.3")}
 
 		head := found(machine, noVersion, installed, installed, unsupported)
 		firstCommand := requireDescribeCommands(t, f, machine, 1)[0]
@@ -126,6 +126,23 @@ func TestAgentHarnessChoiceReports(t *testing.T) {
 		}
 	})
 
+	t.Run("FourInstalledHarnesses", func(t *testing.T) {
+		f := newLeadRecordsFixture(t)
+		requireRecordsWrite(t, f.db.Migrate(t.Context(), machines.Migrations(), Migrations(), projects.Migrations(), link.Migrations()), "The fixture could not migrate the Link schema.")
+		f.service.commands = link.NewState(f.db, f.registry, nil)
+		machine := f.machine(t)
+		requireRecordsWrite(t, f.write(t, machine, func(ctx context.Context, tx *store.Tx, _ projects.AgentLifecycle) error {
+			return f.service.ApplyHarnessesFound(ctx, tx, machine, &linkv1.HarnessesFound{Harnesses: []*linkv1.Harness{
+				{Name: "cursor", Version: proto.String("2.3")},
+				{Name: "gemini", Version: proto.String("2.3")},
+				{Name: "unknown", Version: proto.String("2.3")},
+				{Name: "codex", Version: proto.String("2.3")},
+				{Name: "claude", Version: proto.String("2.3")},
+			}})
+		}), "Applying a four-harness inventory failed.")
+		requireHarnessDescribeCommands(t, f, machine, "claude", "codex", "gemini", "cursor")
+	})
+
 	t.Run("AcceptedCutDescription", func(t *testing.T) {
 		f := newLeadRecordsFixture(t)
 		machine := f.machine(t)
@@ -169,18 +186,24 @@ func TestAgentHarnessChoiceReports(t *testing.T) {
 
 func requireDescribeCommands(t *testing.T, f *leadRecordsFixture, machine string, count int) []string {
 	t.Helper()
+	return requireHarnessDescribeCommands(t, f, machine, slices.Repeat([]string{"claude"}, count)...)
+}
+
+func requireHarnessDescribeCommands(t *testing.T, f *leadRecordsFixture, machine string, harnesses ...string) []string {
+	t.Helper()
 	ids := storetest.Rows[string](t, f.observer, "SELECT id FROM link_commands WHERE machine_id = $1 ORDER BY seq", machine)
-	if len(ids) != count {
-		t.Fatalf("The machine has %d description commands, want %d.", len(ids), count)
+	if len(ids) != len(harnesses) {
+		t.Fatalf("The machine has %d description commands, want %d.", len(ids), len(harnesses))
 	}
-	for _, id := range ids {
+	for i, id := range ids {
 		if !storetest.Scalar[bool](t, f.observer, "SELECT action = 'describe_harness' AND expires_at - created_at = interval '5 minutes' FROM link_commands WHERE id = $1", id) {
 			t.Error("The inventory did not enqueue a five-minute DescribeHarness.")
 		}
 		data := storetest.Scalar[[]byte](t, f.observer, "SELECT payload FROM link_commands WHERE id = $1", id)
 		var command linkv1.Command
-		if proto.Unmarshal(data, &command) != nil || command.GetDescribeHarness().GetHarness() != "claude" {
-			t.Error("The stored command did not ask to describe Claude.")
+		harness := harnesses[i]
+		if proto.Unmarshal(data, &command) != nil || command.GetDescribeHarness().GetHarness() != harness {
+			t.Errorf("The stored command at position %d did not ask to describe %s.", i, harness)
 		}
 	}
 	return ids

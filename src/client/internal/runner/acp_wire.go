@@ -126,6 +126,14 @@ func (s *acpSession) readFrame(ctx context.Context, reader *bufio.Reader) error 
 	if method == acpCancelRequestMethod {
 		return s.readWithdrawal(ctx, reader)
 	}
+	if s.harness == cursorHarness {
+		switch method {
+		case cursorAskQuestion, cursorCreatePlan:
+			return s.readCursorQuestion(ctx, reader, pending, method)
+		case "cursor/update_todos", "cursor/task", "cursor/generate_image":
+			return skipACPLine(reader)
+		}
+	}
 	if method == acpElicitationMethod {
 		return s.readElicitation(ctx, reader, pending)
 	}

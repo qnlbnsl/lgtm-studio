@@ -272,7 +272,7 @@ func (s *Service) startProject(ctx context.Context, tx *store.Tx, msg *webv1.Cre
 	if held >= min(facts.GetAgentLimit(), maxProjectAgentLimit) {
 		return nil, errProjectAgentLimit
 	}
-	if msg.Harness != "claude" && msg.Harness != "codex" {
+	if !projectHarness(msg.Harness) {
 		return nil, errProjectHarnessUnsupported
 	}
 	// A machine whose last reported probe of its sandbox is absent or not "Works" runs no agent.
@@ -281,6 +281,14 @@ func (s *Service) startProject(ctx context.Context, tx *store.Tx, msg *webv1.Cre
 		return nil, isolationUnavailable(machine.Name)
 	}
 	return s.saveProjectAndStart(ctx, tx, msg, repository, kind, folder, permission)
+}
+
+func projectHarness(harness string) bool {
+	switch harness {
+	case "claude", "codex", "gemini", "cursor":
+		return true
+	}
+	return false
 }
 
 // projectRepository holds the facts of the repository that a new project needs.

@@ -731,7 +731,7 @@ func (f *OutgoingFilter) screenDescription(report *linkv1.HarnessDescribed) {
 	description.Modes = f.screenOptions(description.Modes)
 	description.DefaultModelEfforts = f.screenOptions(description.DefaultModelEfforts)
 	description.Models = slices.DeleteFunc(description.Models, func(model *linkv1.HarnessModel) bool {
-		if !f.safeKey(model.GetId(), 128) {
+		if !f.safeKey(model.GetId(), 128) || !runner.HarnessModelAllowed(report.GetHarness(), model.GetId()) {
 			return true
 		}
 		model.Label = f.displayText(model.Label, 128)
