@@ -10,7 +10,7 @@ import { MapState } from '@lgtm/api/map';
 import { PreviewState } from '@lgtm/api/preview';
 import { ProjectService, WatchProjectsResponseSchema, type Project as ProjectRecord, type WatchProjectsResponse } from '@lgtm/api/projects';
 import { SignInResult } from '@lgtm/api/session';
-import { FRAMED, persist, store, update } from '../lib';
+import { FRAMED, parseRoute, persist, store, swap, update } from '../lib';
 import type { FailedMachineRequest, JoiningClient, Machine, Repo, State } from '../types';
 import { BadAddress, SAMPLE, addressLabel, fixedAddress, rememberAddress, rememberedAddress, serverUrl } from './address';
 import { WrongServer, api, onServer, openServer, selectServer, type Api, type ServerCandidate } from './api';
@@ -20,6 +20,7 @@ import { agentRecordsReady, applyAgentMachineChange, projectAgentRecords, reopen
 import { applyRepositoryChange } from './repositories';
 import { requestsOffered, startRequestRecords } from './requests';
 import { stopWorkRecords } from './work-records';
+import { rolesOf, testsOffered } from './tests';
 import { t } from '../texts';
 
 const toMachine = (c: Client, repositoryMode: boolean): Machine => ({
@@ -34,6 +35,8 @@ const toMachine = (c: Client, repositoryMode: boolean): Machine => ({
   cpu: repositoryMode ? c.cpuPercent : c.cpuPercent ?? 0, mem: repositoryMode ? c.memoryPercent : c.memoryPercent ?? 0,
   cores: c.cores, ram: c.memoryGigabytes, version: c.version,
   harnesses: c.harnessesScanned ? Object.fromEntries(c.harnesses.map((h) => [h.harness, h.version ?? null])) : null,
+  // The roles and a runner's facts of stage 2, part 11. Screens read them through machineRoles in ./tests.
+  roles: rolesOf(c),
 });
 const toJoining = (c: Client): JoiningClient => ({
   id: c.id, host: c.name, address: c.address, os: c.os, cores: c.cores, ram: c.memoryGigabytes, tokenId: c.tokenId,
@@ -477,6 +480,15 @@ function followProjectRecords<T>(accept: (frame: T) => boolean, frame: T): void 
   else if (change.case === 'saved') projectRecords = new Map(before).set(change.value.id, change.value);
   else if (change.case === 'removedId') (projectRecords = new Map(before)).delete(change.value);
   if (!accept(frame) && projectRecords !== before) projectRecords = before;
+  else if (change.case === 'removedId') leaveDeletedProject(change.value, before.get(change.value));
+}
+
+// A deleted project leaves every list through the removed arms of the watches. A page of the project that is open moves
+// to its repository, and the request keys kept for the project's calls are forgotten.
+function leaveDeletedProject(id: string, record: ProjectRecord | undefined): void {
+  for (const key of [...projectKeys.keys()]) if (key.split(':').includes(id)) projectKeys.delete(key);
+  const route = parseRoute();
+  if (route.parts[0] === 'p' && route.parts[1] === id) swap(record?.repositoryId ? '/r/' + record.repositoryId : '/projects');
 }
 
 // The display records are made again from the watches at each change, so the mark is set again each time.
@@ -536,8 +548,13 @@ export async function createClientToken(scope: SessionScope): Promise<ClientToke
 }
 export const revokeClientToken = (scope: SessionScope, tokenId: string) =>
   machineCall(scope, (clients) => clients.revokeClientToken({ tokenId }, { signal: scope.signal })).then(() => {}, () => {});
-export const approveClient = (scope: SessionScope, id: string, name: string) =>
-  machineCall(scope, (clients) => clients.approveClient({ id, name }, { signal: scope.signal })).then(() => {});
+/** The roles of a machine (stage 2, part 11). A server without the TestService takes no roles. */
+export interface ClientRoles { runsAgents: boolean; runsTests: boolean }
+export const approveClient = (scope: SessionScope, id: string, name: string, roles?: ClientRoles) =>
+  machineCall(scope, (clients) => clients.approveClient({ id, name, ...(roles && testsOffered() && roles) }, { signal: scope.signal })).then(() => {});
+/** Sets the roles of an approved machine and its test slots, where zero means the number of processors. */
+export const setClientRoles = (scope: SessionScope, id: string, roles: ClientRoles, testSlots: number) =>
+  machineCall(scope, (clients) => clients.setClientRoles({ id, ...roles, testSlots }, { signal: scope.signal })).then(() => {});
 export const renameClient = (scope: SessionScope, id: string, name: string) =>
   machineCall(scope, (clients) => clients.renameClient({ id, name }, { signal: scope.signal })).then(() => {});
 export const scanClientHarnesses = (scope: SessionScope, id: string) =>

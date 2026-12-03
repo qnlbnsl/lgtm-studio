@@ -48,6 +48,10 @@ func sprintA(machineCall *linkv1.MachineCall) bool {
 // dispatch runs one call and sends its result.
 func (s *Server) dispatch(c *call, machineCall *linkv1.MachineCall) {
 	id := machineCall.GetCallId()
+	if generate := machineCall.GetGenerateText(); generate != nil && s.opts.Generate != nil {
+		s.generate(c, id, generate)
+		return
+	}
 	if !sprintA(machineCall) {
 		_ = c.session.send(replyError(id, linkv1.CallErrorKind_CALL_ERROR_KIND_UNSUPPORTED, detailUnsupported))
 		return
@@ -85,6 +89,29 @@ func (s *Server) dispatch(c *call, machineCall *linkv1.MachineCall) {
 	frame := reply(result)
 	s.receipts.finish(entry, []*linkv1.ServeRequest{frame})
 	_ = c.session.send(frame)
+}
+
+// generate answers GenerateText (stage 2, part 9). It reads no checkout and changes nothing, so it
+// keeps no receipt. The harness's text leaves the machine screened, and a runner that is not ready
+// answers unsupported.
+func (s *Server) generate(c *call, id string, request *linkv1.GenerateText) {
+	written, refusal := s.opts.Generate(c.ctx, request)
+	if refusal == nil && written == nil {
+		refusal = &linkv1.CallError{Kind: linkv1.CallErrorKind_CALL_ERROR_KIND_UNSUPPORTED, Detail: detailUnsupported}
+	}
+	if refusal == nil {
+		text, err := s.screen([]byte(written.GetText()))
+		if err != nil {
+			refusal = checkout.AsCallError(err)
+		} else {
+			written = &linkv1.GenerateTextReply{Text: string(text)}
+		}
+	}
+	if refusal != nil {
+		_ = c.session.send(reply(&linkv1.CallReply{CallId: id, Result: &linkv1.CallReply_Error{Error: refusal}}))
+		return
+	}
+	_ = c.session.send(reply(&linkv1.CallReply{CallId: id, Result: &linkv1.CallReply_GenerateText{GenerateText: written}}))
 }
 
 // repeat answers a changing call that ran before with its first reply, after that call ended.

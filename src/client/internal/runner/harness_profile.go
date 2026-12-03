@@ -2,11 +2,13 @@ package runner
 
 import (
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/folders"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
@@ -196,4 +198,74 @@ func codexEnvironment(codex string, tools *acpToolServer) []string {
 		env = append(env, "CODEX_PATH="+codex)
 	}
 	return env
+}
+
+// claudeCreditSetting is the setting of the pinned Claude Code that turns its credit lines off: the
+// attribution texts of a commit and of a pull request, both empty. The companion of the adapter
+// 0.113.0 reads attribution.commit and attribution.pr from its merged settings, and an empty text
+// leaves out the Co-Authored-By: trailer of a commit and the "Generated with" line of a pull
+// request. Its older setting includeCoAuthoredBy is deprecated there.
+//
+// The setting travels in the session's own settings (`_meta.claudeCode.options.settings`), which
+// Claude Code reads as the settings of its command line. A settings.json in the agent's harness
+// folder would not be read, because session/new sends an empty settingSources list, which turns the
+// user's settings off (stage 2, part 9, "Removal of credits also reaches the harness").
+func claudeCreditSetting() map[string]string {
+	return map[string]string{"commit": "", "pr": ""}
+}
+
+// withoutClaudeCredits adds the credit setting to the settings of a Claude Code session.
+func withoutClaudeCredits(settings any) map[string]any {
+	merged := map[string]any{}
+	switch fixed := settings.(type) {
+	case map[string]bool:
+		for key, value := range fixed {
+			merged[key] = value
+		}
+	case map[string]any:
+		for key, value := range fixed {
+			merged[key] = value
+		}
+	}
+	merged["attribution"] = claudeCreditSetting()
+	return merged
+}
+
+// gitIdentityNames are the variables through which an agent's commits carry the identity of the
+// account that pushes (stage 2, part 9).
+var gitIdentityNames = []string{"GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL"}
+
+// withGitIdentity returns the runner's environment of a start with the identity of the account that
+// pushes, which the guard passes to the adapter because the declaration names it. A start without an
+// identity keeps the environment as it is, and the checkout's own Git identity stays. An environment
+// that the runner does not choose is the client's own, without a declaration of its own.
+func withGitIdentity(env []string, identity *linkv1.GitIdentity) []string {
+	if identity == nil || !folders.ValidIdentity(identity) {
+		return env
+	}
+	if env == nil {
+		env = withoutAgentEnvironmentDeclaration(os.Environ())
+	}
+	values := []string{identity.GetName(), identity.GetEmail(), identity.GetName(), identity.GetEmail()}
+	declared := ""
+	result := make([]string, 0, len(env)+len(gitIdentityNames)+1)
+	for _, entry := range env {
+		name, value, _ := strings.Cut(entry, "=")
+		switch {
+		case name == AgentEnvironmentVariable:
+			declared = value
+			continue
+		case slices.Contains(gitIdentityNames, name):
+			continue
+		}
+		result = append(result, entry)
+	}
+	names := strings.Fields(declared)
+	for i, name := range gitIdentityNames {
+		result = append(result, name+"="+values[i])
+		if !slices.Contains(names, name) {
+			names = append(names, name)
+		}
+	}
+	return append(result, AgentEnvironmentVariable+"="+strings.Join(names, " "))
 }

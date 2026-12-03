@@ -5,6 +5,7 @@ syntax = "proto3";
 package lgtm.v1;
 
 import "google/protobuf/timestamp.proto";
+import "lgtm/v1/agents.proto";
 import "lgtm/v1/common.proto";
 
 option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1;lgtmv1";
@@ -71,6 +72,10 @@ service WorkService {
   // claimed. The team's channel is archived, and its posts stay readable. Another team returns
   // `failed_precondition`.
   rpc DeleteTeam(DeleteTeamRequest) returns (DeleteTeamResponse);
+
+  // SetTeamNeedToKnow turns a team's need-to-know on or off. It requires Lgtm-Request-Key. A
+  // deleted team returns `failed_precondition`. Stage 2, part 9, sprint I.
+  rpc SetTeamNeedToKnow(SetTeamNeedToKnowRequest) returns (SetTeamNeedToKnowResponse);
 
   // WatchProjectStages sends the phase and end result of one project, or of every project, then
   // each change.
@@ -716,6 +721,23 @@ message WorkflowPhase {
   string steps = 5;
   // True for the first phase of its scope.
   bool first = 6;
+  // The blocks of the phase, in their order, at most 32. A phase without blocks is one block: the
+  // phase's own steps, done by its lead. Stage 2, part 9, sprint D.
+  repeated WorkflowBlock blocks = 7;
+}
+
+// WorkflowBlock is one block of a phase: a part of the phase's work that an agent of one role does.
+// Stage 2, part 9, sprint D.
+message WorkflowBlock {
+  // The block's identifier, at most 64 bytes, unique among the blocks of the workflow.
+  string id = 1;
+  // The block's name.
+  string name = 2;
+  // The role of the agent that does the block. The role of a repository's own agent is not one.
+  AgentRole role = 3;
+  // The block's steps: the instructions that the agent of its role receives. The steps of a phase
+  // and of its blocks hold at most 24 kibibytes together.
+  string steps = 4;
 }
 
 // WorkflowMove is one move between phases.
@@ -730,6 +752,12 @@ message WorkflowMove {
   string gate = 4;
   // The move's label.
   string label = 5;
+  // The block of the phase from_phase_id that the move leaves. Empty for the phase as a whole.
+  // Stage 2, part 9, sprint D.
+  string from_block_id = 6;
+  // The block of the phase to_phase_id that the move enters. Empty for the phase as a whole.
+  // Stage 2, part 9, sprint D.
+  string to_block_id = 7;
 }
 
 // WorkflowSettings are the settings of a workflow.
@@ -843,6 +871,24 @@ message Team {
   bool deleted = 7;
   // The server time at which the team was made.
   google.protobuf.Timestamp created_at = 8;
+  // True when the team's direct messages are readable only by the agents in them, and a worker
+  // posts only to its lead or a paired worker. The owner reads every channel all the same. A new
+  // team takes ServiceSettings.need_to_know. Stage 2, part 9, sprint I.
+  bool need_to_know = 9;
+}
+
+// SetTeamNeedToKnowRequest turns a team's need-to-know on or off. Stage 2, part 9, sprint I.
+message SetTeamNeedToKnowRequest {
+  // The identifier of the team.
+  string team_id = 1;
+  // True to turn need-to-know on.
+  bool on = 2;
+}
+
+// SetTeamNeedToKnowResponse returns the team after the change.
+message SetTeamNeedToKnowResponse {
+  // The team as it is now.
+  Team team = 1;
 }
 
 // DeleteTeamRequest names a team to delete.

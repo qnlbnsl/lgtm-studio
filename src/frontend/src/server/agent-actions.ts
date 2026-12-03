@@ -1,6 +1,6 @@
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import type { CallOptions } from '@connectrpc/connect';
-import { AgentState, type PermissionLevel } from '@lgtm/api/agents';
+import { AgentFailureReason, AgentState, type MessageReferenceSchema, type PermissionLevel } from '@lgtm/api/agents';
 import { ClientState } from '@lgtm/api/clients';
 import type {
   CreateProjectRequestSchema, CreateProjectResponse, CreateRepositoryRequest, CreateRepositoryResponse,
@@ -9,6 +9,7 @@ import type { AnswerRequestRequestSchema, PermissionSettingsSchema } from '@lgtm
 import { toast } from '../actions';
 import { notify } from '../lib';
 import { agentActionFailure, agentActionUnresolved } from './agent-copy';
+import { attachmentFailure } from './attachments';
 import { agentChoiceMenus, currentLead, currentMachine, retainedAgent, type AgentChoiceMenus } from './agent-records';
 import type { LeadThreadView } from './agent-thread';
 import { requestActionFailure, type RequestAnswer } from './requests';
@@ -108,7 +109,15 @@ export interface LeadActions {
   resumeOpensNewSession: boolean;
   /** True when a resume continues the saved session from its last turn. */
   resumeContinuesSession: boolean;
-  send(): void;
+  /**
+   * True when a message with files may be sent: the same as `canSend`, but the text may be blank. Stage 2, part 8.
+   */
+  canSendFiles: boolean;
+  /**
+   * Sends the draft. With `attachmentIds`, the message names the uploaded files, and its text may be blank; with
+   * `references`, it also names tasks and statements. True when the server accepted the message.
+   */
+  send(attachmentIds?: readonly string[], references?: readonly MessageReference[]): Promise<boolean>;
   cancel(turn: bigint): void;
   stop(): void;
   /** Resumes a stopped or failed lead with the draft as its message, or with no message when the draft is blank. */
@@ -123,15 +132,31 @@ export interface LeadActions {
   choices: AgentChoiceMenus | undefined;
   /** True while a change of the model and effort is on its way to the server. */
   choicesBusy: boolean;
-  /** Changes the model and the effort. A living agent takes them from its next turn, a final one at its next start. */
-  setChoices(modelId: string, effortId: string | undefined): void;
+  /**
+   * Changes the model and the effort, and with `signInId` the sign-in of part 6. A living agent takes them from its next
+   * turn, a final one at its next start.
+   */
+  setChoices(modelId: string, effortId: string | undefined, signInId?: string): void;
+  /** The sign-in of the agent, as the agents watch reports it. Stage 2, part 6. */
+  signInId: string | undefined;
+  /** The sign-in of a start that the harness refused as signed out, or undefined. Stage 2, part 6, rule 73. */
+  refusedSignIn: string | undefined;
 }
+
+/** A task or a statement that a message names. */
+export type MessageReference = MessageInitShape<typeof MessageReferenceSchema>;
 
 /** The protected actions of a lead, each with its own request key. */
 export type LeadActionKind = 'send' | 'cancel' | 'stop' | 'resume' | 'compact';
 
 type LeadRequest =
-  | { readonly kind: 'send'; readonly body: { readonly agentId: string; readonly text: string }; readonly generation: number }
+  | {
+    readonly kind: 'send'; readonly generation: number;
+    readonly body: {
+      readonly agentId: string; readonly text: string;
+      readonly attachmentIds?: readonly string[]; readonly references?: readonly MessageReference[];
+    };
+  }
   | { readonly kind: 'cancel'; readonly body: { readonly agentId: string; readonly turn: bigint } }
   | { readonly kind: 'stop'; readonly body: { readonly agentId: string } }
   | {
@@ -290,10 +315,11 @@ export function bindRealLeadActions(
     const cancelTurn = active && (shown?.activeTurn ?? 0n) > 0n ? shown?.activeTurn : undefined;
     const localStop = state.stop?.pending || replayable(state.stop) || state.stopAcknowledged;
     // From sprint 6 a message to a working lead joins its active turn, so Send stays open while the lead works.
-    const canSend = exactTurnReady &&
+    const sendReady = exactTurnReady &&
       (agent.state === AgentState.IDLE && agent.activeTurn === undefined || agent.state === AgentState.WORKING) &&
-      !!state.draft.trim() && !state.send?.pending && state.acceptedTurn === undefined &&
-      !agent.stopping && !localStop;
+      !state.send?.pending && state.acceptedTurn === undefined && !agent.stopping && !localStop;
+    // A message with files may have blank text (stage 2, part 8).
+    const canSend = sendReady && !!state.draft.trim();
     const canCancel = cancelTurn !== undefined && (exactTurnReady && !state.cancellations.get(cancelTurn)?.pending ||
       replayable(state.cancellations.get(cancelTurn)));
     const canStop = active && !!record && showStop && !record.stopping && !state.stop?.pending && !state.stopAcknowledged;
@@ -306,7 +332,7 @@ export function bindRealLeadActions(
       !agent.stopping && !localStop && !state.send?.pending && state.acceptedTurn === undefined &&
       !state.compact?.pending && state.compactAcknowledged === undefined;
     return {
-      canSend, canCompact, cancelTurn, canCancel, showStop: active && showStop, canStop,
+      canSend, canSendFiles: sendReady, canCompact, cancelTurn, canCancel, showStop: active && showStop, canStop,
       showResume: active && final, canResume, resumeOpensNewSession: active && final && !!record?.resumeOpensNewSession,
       // A lead that failed before its start has no saved session to continue.
       resumeContinuesSession: active && final && !record?.resumeOpensNewSession && !record?.failure?.beforeStart,
@@ -349,7 +375,8 @@ export function bindRealLeadActions(
     return latest;
   }
 
-  async function dispatch(intent: LeadIntent): Promise<void> {
+  /** Sends an intent. True when the server accepted it. */
+  async function dispatch(intent: LeadIntent): Promise<boolean> {
     intent.pending = true;
     notify();
     const attempt = { scope, signal: scope.signal, isCurrent };
@@ -362,10 +389,14 @@ export function bindRealLeadActions(
     const currentFeedback = () => visible() &&
       (intent.kind !== 'send' && intent.kind !== 'resume' || state.generation === intent.generation);
 
+    let accepted = false;
     try {
       if (intent.kind === 'send') {
-        const reply = await callAction(intent.key, attempt, (options) => agents.sendMessage(intent.body, options), options);
-        if (!reply || !isCurrent()) return;
+        const { attachmentIds, references, ...body } = intent.body;
+        const request = { ...body, ...(attachmentIds && { attachmentIds: [...attachmentIds] }), ...(references && { references: [...references] }) };
+        const reply = await callAction(intent.key, attempt, (options) => agents.sendMessage(request, options), options);
+        if (!reply || !isCurrent()) return false;
+        accepted = true;
         state.acceptedTurn = { turn: reply.turn, ...latchHere() };
         releaseLatches(scope, agentId, state);
         if (currentFeedback()) state.draft = '';
@@ -373,7 +404,7 @@ export function bindRealLeadActions(
         await callAction(intent.key, attempt, (options) => agents.cancelReply(intent.body, options), options);
       } else if (intent.kind === 'compact') {
         await callAction(intent.key, attempt, (options) => agents.compactAgent(intent.body, options), options);
-        if (!isCurrent()) return;
+        if (!isCurrent()) return false;
         const now = currentLead(scope, agentId)?.agent;
         if (!now || now.state === AgentState.IDLE && now.threadRevision <= intent.fromRevision) {
           state.compactAcknowledged = intent.fromRevision;
@@ -381,7 +412,7 @@ export function bindRealLeadActions(
         releaseLatches(scope, agentId, state);
       } else if (intent.kind === 'resume') {
         const reply = await callAction(intent.key, attempt, (options) => agents.resumeAgent(intent.body, options), options);
-        if (!reply || !isCurrent()) return;
+        if (!reply || !isCurrent()) return false;
         const now = currentLead(scope, agentId)?.agent;
         // The watch may already show the resumed lead. Only a lead still shown as final at its old revision is latched.
         if (!now || (now.state === AgentState.STOPPED || now.state === AgentState.FAILED) && now.threadRevision <= intent.fromRevision) {
@@ -397,30 +428,40 @@ export function bindRealLeadActions(
       }
       if (isCurrent()) forget();
     } catch (error) {
-      if (!isCurrent() || expireSession(scope, error)) return;
+      if (!isCurrent() || expireSession(scope, error)) return false;
       if (!agentActionUnresolved(error)) forget();
-      if (currentFeedback()) toast(agentActionFailure(error), 'error');
+      // A refusal of a message with files can name an attachment (stage 2, part 8).
+      if (currentFeedback()) toast(intent.kind === 'send' ? attachmentFailure(error) : agentActionFailure(error), 'error');
     } finally {
       if (isCurrent()) {
         intent.pending = false;
         notify();
       }
     }
+    return accepted;
   }
 
-  function start(request: LeadRequest): void {
+  function start(request: LeadRequest): Promise<boolean> {
     Object.freeze(request.body);
     const intent: LeadIntent = { ...request, ...retained(), pending: false };
     if (intent.kind === 'cancel') state.cancellations.set(intent.body.turn, intent);
     else state[intent.kind] = intent;
-    void dispatch(intent);
+    return dispatch(intent);
   }
 
-  function send(): void {
-    if (!visible()) return;
+  function send(attachmentIds: readonly string[] = [], references: readonly MessageReference[] = []): Promise<boolean> {
+    if (!visible()) return Promise.resolve(false);
+    const body = {
+      agentId, text: state.draft,
+      ...(attachmentIds.length ? { attachmentIds: [...attachmentIds] } : {}),
+      ...(references.length ? { references: [...references] } : {}),
+    };
+    // A send whose outcome is open is sent again under its key while the draft and its files are the same.
     const retry = sendReplay();
-    if (retry) void dispatch(retry);
-    else if (readiness().canSend) start({ kind: 'send', body: { agentId, text: state.draft }, generation: state.generation });
+    if (retry && fingerprint(retry.body) === fingerprint(body)) return dispatch(retry);
+    const ready = readiness();
+    if (!(attachmentIds.length ? ready.canSendFiles : ready.canSend)) return Promise.resolve(false);
+    return start({ kind: 'send', body, generation: state.generation });
   }
 
   function cancel(turn: bigint): void {
@@ -466,16 +507,22 @@ export function bindRealLeadActions(
     start({ kind: 'compact', body: { agentId }, fromRevision: record.threadRevision });
   }
 
-  function setChoices(modelId: string, effortId: string | undefined): void {
+  function setChoices(modelId: string, effortId: string | undefined, signInId?: string): void {
     if (!visible()) return;
-    void setAgentChoicesOnServer(scope, agentId, { modelId, ...(effortId !== undefined && { effortId }) });
+    void setAgentChoicesOnServer(scope, agentId, {
+      modelId, ...(effortId !== undefined && { effortId }), ...(signInId !== undefined && { signInId }),
+    });
   }
 
   return () => {
     const ready = readiness();
     const shown = visible();
+    const record = shown ? retainedAgent(scope, agentId)?.agent : undefined;
+    const refused = record?.state === AgentState.FAILED && record.failure?.reason === AgentFailureReason.SIGNED_OUT;
     return {
       ...ready,
+      signInId: record?.signInId,
+      refusedSignIn: refused ? record.signInId : undefined,
       choices: shown ? agentChoiceMenus(scope, agentId) : undefined,
       choicesBusy: agentChoicesPending(scope, agentId),
       compact, setChoices,
@@ -598,12 +645,16 @@ export function permissionSettingsPending(scope: SessionScope): boolean {
 
 /**
  * Changes the model and the effort of an agent. The server checks them against the latest description of the
- * agent's harness on its machine. True when the server stored them. Stage 2, part 8.
+ * agent's harness on its machine. With `signInId` it also changes the agent's sign-in of part 6. True when the
+ * server stored them. Stage 2, part 8.
  */
 export async function setAgentChoicesOnServer(
-  scope: SessionScope, agentId: string, choice: { modelId: string; effortId?: string },
+  scope: SessionScope, agentId: string, choice: { modelId: string; effortId?: string; signInId?: string },
 ): Promise<boolean> {
-  const body = { agentId, modelId: choice.modelId, ...(choice.effortId !== undefined && { effortId: choice.effortId }) };
+  const body = {
+    agentId, modelId: choice.modelId, ...(choice.effortId !== undefined && { effortId: choice.effortId }),
+    ...(choice.signInId !== undefined && { signInId: choice.signInId }),
+  };
   const reply = await retainedServerCall(scope, choicesTarget(agentId), body,
     (options) => scope.clients.agents.setAgentChoices(body, options));
   return reply !== undefined;

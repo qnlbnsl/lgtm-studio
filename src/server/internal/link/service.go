@@ -32,6 +32,8 @@ type Service struct {
 	commandSlots commandSlots
 	// serveCalls runs the service stream of a machine. Nil answers Serve with `unimplemented`.
 	serveCalls ServeFunc
+	// readAttachment answers ReadAttachment. Nil answers it with `unimplemented`. Stage 2, part 8.
+	readAttachment ReadAttachmentFunc
 }
 
 type streamingService struct {
@@ -66,6 +68,15 @@ type ServeFunc func(ctx context.Context, machineID string, stream ServeStream) e
 
 // SetServe installs the part that runs the service streams. It is called before the server serves.
 func (s *Service) SetServe(serve ServeFunc) { s.serveCalls = serve }
+
+// ReadAttachmentFunc answers the machine's ReadAttachment in the link's write, after the link
+// checked that the request names a current start of the machine. The part decides whether a
+// Prompt or Steer of that agent and start named the attachment. Stage 2, part 8.
+type ReadAttachmentFunc func(ctx context.Context, tx *store.Tx, machineID string, req *linkv1.ReadAttachmentRequest) (*linkv1.ReadAttachmentResponse, error)
+
+// SetReadAttachment installs the part that answers ReadAttachment. It is called before the server
+// serves.
+func (s *Service) SetReadAttachment(read ReadAttachmentFunc) { s.readAttachment = read }
 
 // errServeStreamEnded ends a service stream when the stream of its token ends.
 var errServeStreamEnded = errors.New("The stream of this machine ended.")

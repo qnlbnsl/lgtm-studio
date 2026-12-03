@@ -2,12 +2,14 @@ package agents
 
 import (
 	"context"
+	"encoding/base64"
 	"math"
 	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
+	"google.golang.org/protobuf/proto"
 
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
@@ -58,6 +60,7 @@ func scanDetailedThreadItem(row pgx.Row) (*webv1.ThreadItem, error) {
 		item.Delivery = threadMessageDeliveries[details.delivery]
 		item.OriginAgentId = details.originAgentID
 		item.References = threadMessageReferences(details.references)
+		item.Attachments = threadMessageAttachments(details.references)
 		item.PostId = details.postID
 	}
 	// The card of a request has no content of its own. The Requests part's watch carries it.
@@ -72,7 +75,43 @@ func scanDetailedThreadItem(row pgx.Row) (*webv1.ThreadItem, error) {
 const (
 	taskReferencePrefix      = "task:"
 	statementReferencePrefix = "statement:"
+	// attachmentReferencePrefix marks the record of a file that the owner attached to the message,
+	// kept beside the references in the message's order. A sent attachment's record never
+	// changes, so the thread reads it without the Attachments part. Stage 2, part 8.
+	attachmentReferencePrefix = "attachment:"
 )
+
+// attachmentReferences encodes the records of a message's attachments for its stored item.
+func attachmentReferences(records []*webv1.Attachment) []string {
+	encoded := make([]string, 0, len(records))
+	for _, record := range records {
+		data, err := proto.Marshal(record)
+		if err != nil {
+			continue
+		}
+		encoded = append(encoded, attachmentReferencePrefix+base64.RawURLEncoding.EncodeToString(data))
+	}
+	return encoded
+}
+
+// threadMessageAttachments reads the records of a message's attachments in their order. A record
+// that cannot be read is left out.
+func threadMessageAttachments(stored []string) []*webv1.Attachment {
+	var records []*webv1.Attachment
+	for _, ref := range stored {
+		encoded, found := strings.CutPrefix(ref, attachmentReferencePrefix)
+		if !found {
+			continue
+		}
+		data, err := base64.RawURLEncoding.DecodeString(encoded)
+		record := new(webv1.Attachment)
+		if err != nil || proto.Unmarshal(data, record) != nil {
+			continue
+		}
+		records = append(records, record)
+	}
+	return records
+}
 
 // threadMessageReferences reads the stored references of a message in their order. A stored
 // reference of no known kind is left out.

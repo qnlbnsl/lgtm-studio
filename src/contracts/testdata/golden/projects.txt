@@ -249,6 +249,17 @@ message lgtm.v1.ProjectSettings
   8 check_action string optional
   9 full_run_action string optional
   10 nightly_full_run bool
+  11 new_agents_client_id string optional
+  12 lead_may_plan lgtm.v1.LeadGrant
+  13 lead_may_start lgtm.v1.LeadGrant
+message lgtm.v1.LeadGrant
+  1 setting lgtm.v1.LeadGrantSetting
+  2 granted bool
+enum lgtm.v1.LeadGrantSetting
+  0 LEAD_GRANT_SETTING_UNSPECIFIED
+  1 LEAD_GRANT_SETTING_ALLOWED
+  2 LEAD_GRANT_SETTING_DENIED
+  3 LEAD_GRANT_SETTING_ASK
 enum lgtm.v1.GithubAs
   0 GITHUB_AS_UNSPECIFIED
   1 GITHUB_AS_BOT

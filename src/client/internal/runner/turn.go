@@ -48,6 +48,8 @@ type runnerTurn struct {
 
 	// usage is the tokens of the turn's models, which its terminal report carries (usage.go).
 	usage []*linkv1.TurnModelUsage
+	// files are the attached files of the message that the turn writes, or nil (attachments.go).
+	files *messageFiles
 }
 
 type cancelDelivery struct {
@@ -72,14 +74,23 @@ func (r *Runner) admitPrompt(request *linkv1.Prompt, canStart func() bool) (acti
 	if !validTarget(request.GetAgentId(), request.GetStartId()) || request.GetTurn() == 0 {
 		return nil, errRunnerCommand
 	}
-	return r.admitTurn(request.GetAgentId(), request.GetStartId(), request.GetTurn(), func(*acpSession) string {
+	if !validMessageFiles(request.GetAttachments()) {
+		return nil, errRunnerCommand
+	}
+	files := r.messageFilesOf(request.GetAgentId(), request.GetTurn(), request.GetAttachments())
+	return r.admitTurnWith(request.GetAgentId(), request.GetStartId(), request.GetTurn(), func(*acpSession) string {
 		return request.GetText()
-	}, canStart)
+	}, files, canStart)
 }
 
 // admitTurn admits one exact turn on an idle session, whose prompt text writes. A text of "" says
 // that the harness has no such prompt, and the command is unsupported.
 func (r *Runner) admitTurn(agent, start string, turn uint64, text func(*acpSession) string, canStart func() bool) (action, error) {
+	return r.admitTurnWith(agent, start, turn, text, nil, canStart)
+}
+
+// admitTurnWith is admitTurn for a message with attached files. With files, the text may be "".
+func (r *Runner) admitTurnWith(agent, start string, turn uint64, text func(*acpSession) string, files *messageFiles, canStart func() bool) (action, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.closing {
@@ -93,13 +104,14 @@ func (r *Runner) admitTurn(agent, start string, turn uint64, text func(*acpSessi
 		}), nil
 	}
 	prompt := text(l.session)
-	if prompt == "" {
+	if prompt == "" && files == nil {
 		return r.action(func(context.Context) (linkv1.CommandOutcome, error) { return actionUnsupported, nil }), nil
 	}
 
 	previous := l.turn
 	t := newRunnerTurn(turn)
 	t.previous = previous.numbered
+	t.files = files
 	l.turn, l.latest = t, t.number
 	return r.action(func(ctx context.Context) (linkv1.CommandOutcome, error) {
 		return r.runPrompt(ctx, l, t, prompt, canStart)
@@ -197,6 +209,7 @@ func (r *Runner) writePrompt(ctx context.Context, l *lead, t *runnerTurn, sessio
 		},
 	})
 	return session.promptWithHooks(ctx, text, opts, acpPromptHooks{
+		files: t.files,
 		beforeWrite: func() error {
 			r.mu.Lock()
 			defer r.mu.Unlock()

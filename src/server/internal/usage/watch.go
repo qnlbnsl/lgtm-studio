@@ -97,6 +97,11 @@ func publicAccount(account Account) *webv1.AccountUsage {
 		SignedIn: account.SignedIn, ObservedAt: timestamp(account.ObservedAt),
 		OrdinaryUsageAllowed: account.OrdinaryUsageAllowed,
 	}
+	if signInID, ok := signInOfSlot(account.ID); ok {
+		// The row of a sign-in of the server belongs to no machine. The website labels it with the
+		// sign-in's name. Stage 2, part 6.
+		record.SignInId, record.ClientId = &signInID, ""
+	}
 	if account.Denied {
 		denied := false
 		record.OrdinaryUsageAllowed = &denied

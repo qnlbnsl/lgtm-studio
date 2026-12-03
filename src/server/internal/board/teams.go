@@ -267,6 +267,10 @@ INSERT INTO teams (id, project_id, number, name, sprint_ids) VALUES ($1, $2, $3,
 		teamLead.ID, p.ID, number, "Team "+strconv.Itoa(number), sprint.ID); err != nil {
 		return err
 	}
+	// The new team takes the default need-to-know of the service's settings. Stage 2, part 9.
+	if err := b.keepNeedToKnow(ctx, tx, p.ID, teamLead.ID); err != nil {
+		return err
+	}
 	leads, err := leadsChannel(ctx, tx, p.ID)
 	if err != nil {
 		return err
@@ -345,22 +349,29 @@ func recordTeam(tx *store.Tx, projectID, teamID string) error {
 
 // teamSelect reads the teams of a project ($1, or every project when empty) or one team ($2, or
 // every team when empty): first the project lead's team, then the teams of team leads in the order
-// of their numbers. A deleted team keeps the sprints it held.
+// of their numbers. A deleted team keeps the sprints it held. A team without a stored need-to-know
+// shows the default, $3.
 const teamSelect = `
 SELECT l.id, p.id, p.name, NULL::text, ARRAY(
     SELECT s.id FROM sprints s WHERE s.project_id = p.id
         AND NOT EXISTS (SELECT 1 FROM teams tm WHERE NOT tm.deleted AND s.id = ANY(tm.sprint_ids))
-    ORDER BY s.number), false, l.created_at, 0
+    ORDER BY s.number), false, l.created_at, 0,
+    coalesce((SELECT n.need_to_know FROM team_need_to_know n WHERE n.team_id = l.id), $3::boolean)
 FROM projects p JOIN agents l ON l.id = p.lead_agent_id
 WHERE ($1 = '' OR p.id = $1) AND ($2 = '' OR l.id = $2)
 UNION ALL
-SELECT tm.id, tm.project_id, tm.name, a.branch, tm.sprint_ids, tm.deleted, tm.created_at, tm.number
+SELECT tm.id, tm.project_id, tm.name, a.branch, tm.sprint_ids, tm.deleted, tm.created_at, tm.number,
+    coalesce((SELECT n.need_to_know FROM team_need_to_know n WHERE n.team_id = tm.id), $3::boolean)
 FROM teams tm LEFT JOIN agents a ON a.id = tm.id
 WHERE ($1 = '' OR tm.project_id = $1) AND ($2 = '' OR tm.id = $2)
 ORDER BY 8, 1`
 
-func readTeams(ctx context.Context, q querier, projectID, teamID string) ([]*webv1.Team, error) {
-	rows, err := q.Query(ctx, teamSelect, projectID, teamID)
+func (b *Board) readTeams(ctx context.Context, q querier, projectID, teamID string) ([]*webv1.Team, error) {
+	byDefault, err := b.needToKnowDefault(ctx, q)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := q.Query(ctx, teamSelect, projectID, teamID, byDefault)
 	if err != nil {
 		return nil, err
 	}
@@ -368,20 +379,21 @@ func readTeams(ctx context.Context, q querier, projectID, teamID string) ([]*web
 		var team webv1.Team
 		var created time.Time
 		var number int32
-		err := row.Scan(&team.Id, &team.ProjectId, &team.Name, &team.Branch, &team.SprintIds, &team.Deleted, &created, &number)
+		err := row.Scan(&team.Id, &team.ProjectId, &team.Name, &team.Branch, &team.SprintIds, &team.Deleted, &created, &number,
+			&team.NeedToKnow)
 		team.LeadAgentId, team.CreatedAt = team.Id, timestamppb.New(created)
 		return &team, err
 	})
 }
 
 // listTeams reads the teams of a project.
-func listTeams(ctx context.Context, q querier, projectID string) ([]*webv1.Team, error) {
-	return readTeams(ctx, q, projectID, "")
+func (b *Board) listTeams(ctx context.Context, q querier, projectID string) ([]*webv1.Team, error) {
+	return b.readTeams(ctx, q, projectID, "")
 }
 
 // loadTeam reads one team.
-func loadTeam(ctx context.Context, q querier, id string) (*webv1.Team, bool, error) {
-	teams, err := readTeams(ctx, q, "", id)
+func (b *Board) loadTeam(ctx context.Context, q querier, id string) (*webv1.Team, bool, error) {
+	teams, err := b.readTeams(ctx, q, "", id)
 	if err != nil || len(teams) == 0 {
 		return nil, false, err
 	}
@@ -470,10 +482,10 @@ func (s *Service) WatchTeams(ctx context.Context, req *connect.Request[webv1.Wat
 	source := watch.Source[*webv1.Team]{
 		Topic: topicTeams, Scope: projectID,
 		Snapshot: func(ctx context.Context, tx *store.ReadTx) ([]*webv1.Team, error) {
-			return listTeams(ctx, tx, projectID)
+			return s.board.listTeams(ctx, tx, projectID)
 		},
 		Load: func(ctx context.Context, tx *store.ReadTx, id string) (*webv1.Team, bool, error) {
-			return loadTeam(ctx, tx, id)
+			return s.board.loadTeam(ctx, tx, id)
 		},
 	}
 	return serveWatch(ctx, s, source, func(m watch.Message[*webv1.Team]) error {

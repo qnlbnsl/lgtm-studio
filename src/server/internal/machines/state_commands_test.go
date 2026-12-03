@@ -180,7 +180,7 @@ func (f *stateCommandsFixture) requireNotice(t *testing.T, id string, offset int
 		return
 	}
 	want := &linkv1.Command{Action: &linkv1.Command_SetState{SetState: &linkv1.SetState{
-		State: &linkv1.MachineState{Approval: linkv1.Approval_APPROVAL_APPROVED, Name: name, Revision: revision},
+		State: &linkv1.MachineState{Approval: linkv1.Approval_APPROVAL_APPROVED, Name: name, Revision: revision, RunsAgents: true},
 	}}}
 	var got linkv1.Command
 	if proto.Unmarshal(payload, &got) != nil || !proto.Equal(&got, want) {

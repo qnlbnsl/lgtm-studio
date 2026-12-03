@@ -1,14 +1,26 @@
 package workflow
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
 	"errors"
+	"fmt"
+	"io/fs"
+	"slices"
 	"strings"
+	"sync"
+	"time"
 
 	"connectrpc.com/connect"
 	"github.com/jackc/pgx/v5"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machinecalls"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/publicerr"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
@@ -32,6 +44,10 @@ func (s *Service) Library() *Library { return s.library }
 
 // ForProject returns the effective workflow of a project, read inside the caller's transaction.
 // It returns a not_found error when the project does not exist.
+//
+// The order is repository, service, shipped. A repository's override is the server's copy of the
+// file in the .lgtm folder of its main checkout, so a sprint is planned while its machine is
+// offline. Then come the files of the server's folder, as the library reads them.
 func (s *Service) ForProject(ctx context.Context, q Querier, projectID string) (Effective, error) {
 	if projectID == "" || len(projectID) > maxProjectIDBytes || strings.ContainsRune(projectID, 0) {
 		return Effective{}, connect.NewError(connect.CodeInvalidArgument, errors.New("The project identifier is not valid."))
@@ -44,7 +60,33 @@ func (s *Service) ForProject(ctx context.Context, q Querier, projectID string) (
 	if err != nil {
 		return Effective{}, err
 	}
-	return s.library.Effective(repositoryID), nil
+	return s.forRepository(ctx, q, repositoryID)
+}
+
+// forRepository returns the effective workflow of the projects of a repository.
+func (s *Service) forRepository(ctx context.Context, q Querier, repositoryID string) (Effective, error) {
+	p := place{scope: webv1.WorkflowScope_WORKFLOW_SCOPE_REPOSITORY, repositoryID: repositoryID}
+	own, exists, err := readOverride(ctx, q, p, false)
+	if err != nil {
+		return Effective{}, err
+	}
+	var problems []Problem
+	if exists {
+		workflow, err := Parse(own.body)
+		if err == nil {
+			return Effective{
+				Workflow: workflow,
+				Source:   webv1.WorkflowSource_WORKFLOW_SOURCE_REPOSITORY,
+				File:     repositoryOverrideFile,
+				Body:     own.body,
+				SHA256:   sha256.Sum256(own.body),
+			}, nil
+		}
+		problems = append(problems, Problem{Source: webv1.WorkflowSource_WORKFLOW_SOURCE_REPOSITORY, File: repositoryOverrideFile, Reason: err.Error()})
+	}
+	effective := s.library.Effective(repositoryID)
+	effective.Problems = append(problems, effective.Problems...)
+	return effective, nil
 }
 
 // GetWorkflow returns a project's effective workflow, the file it came from, its SHA-256, and
@@ -65,4 +107,430 @@ func (s *Service) GetWorkflow(ctx context.Context, req *connect.Request[webv1.Ge
 		return nil, connect.NewError(connect.CodeUnavailable, errors.New("The server could not read the project."))
 	}
 	return connect.NewResponse(effective.Response()), nil
+}
+
+// Workflows answers WorkflowService: the shipped workflow and the overrides of the service and of
+// each repository, as files with their versions beside them. The service's override is the file
+// build-loop.json of the owner's folder, the library's folder on the machine that hosts the server.
+// A repository's is .lgtm/build-loop.json of its main checkout, which its machine reads and writes
+// through the service stream.
+type Workflows struct {
+	service  *Service
+	machines Machines
+	callIDs  CallIDs
+	now      func() time.Time
+
+	// saves serializes the changes of overrides, so that the version that a save checks is the one
+	// that it replaces on disk.
+	saves sync.Mutex
+}
+
+var _ lgtmv1connect.WorkflowServiceHandler = (*Workflows)(nil)
+
+// NewWorkflows returns the handler of WorkflowService.
+func NewWorkflows(service *Service, machines Machines, callIDs CallIDs) *Workflows {
+	return &Workflows{service: service, machines: machines, callIDs: callIDs, now: time.Now}
+}
+
+// storeError keeps the part's own refusal and hides the store's details.
+func storeError(err error) error {
+	var own *connect.Error
+	if errors.As(err, &own) {
+		return own
+	}
+	return publicerr.OrUnreachable(err)
+}
+
+// filesOf returns the folder of an override. The service's needs the owner's folder. A repository's
+// is its main checkout on a machine with a service stream.
+func (w *Workflows) filesOf(ctx context.Context, p place) (files, error) {
+	if p.scope != webv1.WorkflowScope_WORKFLOW_SCOPE_REPOSITORY {
+		if w.service.library == nil || w.service.library.folder == "" {
+			return nil, refuse(connect.CodeFailedPrecondition, sentenceNoFolder)
+		}
+		return folderFiles{dir: w.service.library.folder}, nil
+	}
+	type folder struct{ machineID, path string }
+	var folders []folder
+	err := w.service.db.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
+		rows, err := tx.Query(ctx, `
+SELECT machine_id, resolved_path FROM repository_folders WHERE repository_id = $1 ORDER BY id`, p.repositoryID)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var f folder
+			if err := rows.Scan(&f.machineID, &f.path); err != nil {
+				return err
+			}
+			folders = append(folders, f)
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		return nil, storeError(err)
+	}
+	if len(folders) == 0 {
+		return nil, refuse(connect.CodeNotFound, sentenceNoRepository)
+	}
+	if w.machines == nil {
+		return nil, machinecalls.NotConnected()
+	}
+	for _, f := range folders {
+		if w.machines.Online(f.machineID) {
+			return machineFiles{machines: w.machines, machineID: f.machineID, checkout: f.path}, nil
+		}
+	}
+	return nil, machinecalls.NotConnected()
+}
+
+// read reads the record of an override.
+func (w *Workflows) read(ctx context.Context, p place) (override, bool, error) {
+	var o override
+	var exists bool
+	err := w.service.db.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
+		var err error
+		o, exists, err = readOverride(ctx, tx, p, false)
+		return err
+	})
+	if err != nil {
+		return override{}, false, storeError(err)
+	}
+	return o, exists, nil
+}
+
+// ListWorkflows checks the overrides' files again, then lists the shipped workflow and every
+// override with the projects that use each now.
+func (w *Workflows) ListWorkflows(ctx context.Context, _ *connect.Request[webv1.ListWorkflowsRequest]) (*connect.Response[webv1.ListWorkflowsResponse], error) {
+	if err := w.checkAgain(ctx); err != nil {
+		return nil, err
+	}
+	type row struct {
+		p       place
+		version uint32
+		body    []byte
+		savedAt time.Time
+	}
+	var rows []row
+	var projectRepositories []string
+	err := w.service.db.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
+		list, err := tx.Query(ctx, `
+SELECT scope, repository_id, version, body, saved_at FROM workflow_overrides
+ORDER BY scope = 'repository', repository_id`)
+		if err != nil {
+			return err
+		}
+		for list.Next() {
+			var r row
+			var scope string
+			var version int64
+			if err := list.Scan(&scope, &r.p.repositoryID, &version, &r.body, &r.savedAt); err != nil {
+				list.Close()
+				return err
+			}
+			r.p.scope = webv1.WorkflowScope_WORKFLOW_SCOPE_SERVICE
+			if scope == "repository" {
+				r.p.scope = webv1.WorkflowScope_WORKFLOW_SCOPE_REPOSITORY
+			}
+			r.version = uint32(version)
+			rows = append(rows, r)
+		}
+		list.Close()
+		if err := list.Err(); err != nil {
+			return err
+		}
+		projects, err := tx.Query(ctx, `SELECT repository_id FROM projects WHERE NOT archived`)
+		if err != nil {
+			return err
+		}
+		defer projects.Close()
+		for projects.Next() {
+			var repositoryID string
+			if err := projects.Scan(&repositoryID); err != nil {
+				return err
+			}
+			projectRepositories = append(projectRepositories, repositoryID)
+		}
+		return projects.Err()
+	})
+	if err != nil {
+		return nil, storeError(err)
+	}
+
+	// Each project counts for the override that it uses now.
+	shipped := Shipped()
+	entries := []*webv1.WorkflowEntry{{Scope: webv1.WorkflowScope_WORKFLOW_SCOPE_SHIPPED, Name: shipped.Workflow.GetName()}}
+	var service *webv1.WorkflowEntry
+	repositories := map[string]*webv1.WorkflowEntry{}
+	for _, r := range rows {
+		entry := &webv1.WorkflowEntry{Scope: r.p.scope, Version: r.version, SavedAt: timestamppb.New(r.savedAt)}
+		if parsed, err := Parse(r.body); err == nil {
+			entry.Name = parsed.GetName()
+		}
+		if r.p.scope == webv1.WorkflowScope_WORKFLOW_SCOPE_REPOSITORY {
+			entry.RepositoryId = proto.String(r.p.repositoryID)
+			repositories[r.p.repositoryID] = entry
+		} else {
+			service = entry
+		}
+		entries = append(entries, entry)
+	}
+	sources := map[string]webv1.WorkflowSource{}
+	for _, repositoryID := range projectRepositories {
+		if entry := repositories[repositoryID]; entry != nil {
+			entry.Projects++
+			continue
+		}
+		source, known := sources[repositoryID]
+		if !known {
+			source = w.service.library.Effective(repositoryID).Source
+			sources[repositoryID] = source
+		}
+		switch {
+		case source == webv1.WorkflowSource_WORKFLOW_SOURCE_SHIPPED:
+			entries[0].Projects++
+		case source == webv1.WorkflowSource_WORKFLOW_SOURCE_SERVER && service != nil:
+			service.Projects++
+		}
+	}
+	return connect.NewResponse(&webv1.ListWorkflowsResponse{Entries: entries}), nil
+}
+
+// checkAgain reads the file of each override again. A changed file that is valid becomes the next
+// version, and a missing file ends its override. A file that is not valid, and a machine that is
+// offline, keep the last version. It is the "Check again" of Settings → Workflow.
+func (w *Workflows) checkAgain(ctx context.Context) error {
+	places := []place{}
+	if w.service.library != nil && w.service.library.folder != "" {
+		places = append(places, place{scope: webv1.WorkflowScope_WORKFLOW_SCOPE_SERVICE})
+	}
+	err := w.service.db.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
+		rows, err := tx.Query(ctx, `
+SELECT DISTINCT repository_id FROM repository_folders
+UNION SELECT repository_id FROM workflow_overrides WHERE scope = 'repository'
+ORDER BY 1`)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var repositoryID string
+			if err := rows.Scan(&repositoryID); err != nil {
+				return err
+			}
+			if repositoryFileID.MatchString(repositoryID) {
+				places = append(places, place{scope: webv1.WorkflowScope_WORKFLOW_SCOPE_REPOSITORY, repositoryID: repositoryID})
+			}
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		return storeError(err)
+	}
+	for _, p := range places {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		w.checkOne(ctx, p)
+	}
+	return nil
+}
+
+// checkOne reads the file of one override again. It changes nothing when the file cannot be read.
+func (w *Workflows) checkOne(ctx context.Context, p place) {
+	f, err := w.filesOf(ctx, p)
+	if err != nil {
+		return
+	}
+	w.saves.Lock()
+	defer w.saves.Unlock()
+	body, readErr := f.read(ctx, OverrideFile)
+	current, exists, err := w.read(ctx, p)
+	if err != nil {
+		return
+	}
+	switch {
+	case errors.Is(readErr, fs.ErrNotExist):
+		if exists {
+			_ = w.service.db.Write(ctx, func(ctx context.Context, tx *store.Tx) error { return forgetOverride(ctx, tx, p) })
+		}
+	case readErr != nil:
+	case exists && bytes.Equal(body, current.body):
+	default:
+		if _, err := Parse(body); err != nil {
+			return
+		}
+		next := current.version + 1
+		// The copy of the new version is written when the folder allows it.
+		_ = f.write(ctx, VersionFile(next), body)
+		at := w.now()
+		_ = w.service.db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+			return recordVersion(ctx, tx, p, current.version, next, body, "", at)
+		})
+	}
+}
+
+// GetWorkflowDefinition reads a workflow at its latest version or at a kept one, with every kept
+// version of its scope.
+func (w *Workflows) GetWorkflowDefinition(ctx context.Context, req *connect.Request[webv1.GetWorkflowDefinitionRequest]) (*connect.Response[webv1.GetWorkflowDefinitionResponse], error) {
+	if req.Msg.GetScope() == webv1.WorkflowScope_WORKFLOW_SCOPE_SHIPPED {
+		if req.Msg.RepositoryId != nil || req.Msg.GetVersion() != 0 {
+			return nil, refuse(connect.CodeInvalidArgument, sentenceInvalidRequest)
+		}
+		return connect.NewResponse(&webv1.GetWorkflowDefinitionResponse{Workflow: proto.CloneOf(Shipped().Workflow)}), nil
+	}
+	p, err := placeOf(req.Msg.GetScope(), req.Msg.RepositoryId)
+	if err != nil {
+		return nil, err
+	}
+	var current override
+	var exists bool
+	var versions []*webv1.WorkflowVersion
+	err = w.service.db.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
+		var err error
+		current, exists, err = readOverride(ctx, tx, p, false)
+		if err != nil || !exists {
+			return err
+		}
+		versions, err = readVersions(ctx, tx, p)
+		return err
+	})
+	if err != nil {
+		return nil, storeError(err)
+	}
+	if !exists {
+		return nil, refuse(connect.CodeNotFound, sentenceNoOverride)
+	}
+	version, body := current.version, current.body
+	if req.Msg.Version != nil && req.Msg.GetVersion() != current.version {
+		version = req.Msg.GetVersion()
+		if !slices.ContainsFunc(versions, func(v *webv1.WorkflowVersion) bool { return v.GetVersion() == version }) {
+			return nil, refuse(connect.CodeNotFound, sentenceVersionGone)
+		}
+		f, err := w.filesOf(ctx, p)
+		if err != nil {
+			return nil, err
+		}
+		body, err = f.read(ctx, VersionFile(version))
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil, refuse(connect.CodeNotFound, sentenceVersionGone)
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
+	workflow, err := Parse(body)
+	if err != nil {
+		return nil, refuse(connect.CodeFailedPrecondition, sentenceNotValid)
+	}
+	return connect.NewResponse(&webv1.GetWorkflowDefinitionResponse{Workflow: workflow, Version: version, Versions: versions}), nil
+}
+
+// validate returns every problem of a workflow, with the size of its file.
+func validate(w *webv1.Workflow) []string {
+	problems := Problems(w)
+	if w != nil {
+		if body, err := Marshal(w); err != nil || len(body) > MaxFileBytes {
+			problems = append(problems, fmt.Sprintf("The workflow file is larger than %d bytes.", MaxFileBytes))
+		}
+	}
+	return problems
+}
+
+// ValidateWorkflow checks a workflow with the checks of a file, and returns every problem.
+func (w *Workflows) ValidateWorkflow(_ context.Context, req *connect.Request[webv1.ValidateWorkflowRequest]) (*connect.Response[webv1.ValidateWorkflowResponse], error) {
+	problems := []*webv1.WorkflowProblem{}
+	for _, reason := range validate(req.Msg.GetWorkflow()) {
+		problems = append(problems, &webv1.WorkflowProblem{Reason: reason})
+	}
+	return connect.NewResponse(&webv1.ValidateWorkflowResponse{Problems: problems}), nil
+}
+
+// SaveWorkflow saves a workflow as the next version of its scope's override: a copy in the
+// versions folder, then the override's file, then the record. The version that the page edited
+// must be the latest, and the file must still hold it.
+func (w *Workflows) SaveWorkflow(ctx context.Context, req *connect.Request[webv1.SaveWorkflowRequest]) (*connect.Response[webv1.SaveWorkflowResponse], error) {
+	p, err := placeOf(req.Msg.GetScope(), req.Msg.RepositoryId)
+	if err != nil {
+		return nil, err
+	}
+	if len(validate(req.Msg.GetWorkflow())) > 0 {
+		return nil, refuse(connect.CodeInvalidArgument, sentenceNotValid)
+	}
+	body, err := Marshal(req.Msg.GetWorkflow())
+	if err != nil {
+		return nil, refuse(connect.CodeInvalidArgument, sentenceNotValid)
+	}
+	saveID, err := w.callIDs.CallID(ctx, req.Header(), lgtmv1connect.WorkflowServiceSaveWorkflowProcedure, req.Msg)
+	if err != nil {
+		return nil, err
+	}
+	w.saves.Lock()
+	defer w.saves.Unlock()
+	current, exists, err := w.read(ctx, p)
+	if err != nil {
+		return nil, err
+	}
+	if exists && current.saveID == saveID {
+		// The same request under the same key made this version.
+		return connect.NewResponse(&webv1.SaveWorkflowResponse{Version: current.version}), nil
+	}
+	if req.Msg.GetBaseVersion() != current.version {
+		return nil, refuse(connect.CodeAborted, sentenceChanged)
+	}
+	f, err := w.filesOf(ctx, p)
+	if err != nil {
+		return nil, err
+	}
+	// A file that the owner changed by hand since the latest version is not overwritten. A file that
+	// holds this save already is an earlier try of the same request.
+	onDisk, err := f.read(ctx, OverrideFile)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+	case err != nil:
+		return nil, err
+	case !bytes.Equal(onDisk, body) && (!exists || !bytes.Equal(onDisk, current.body)):
+		return nil, refuse(connect.CodeAborted, sentenceChanged)
+	}
+	next := current.version + 1
+	if err := writeVersion(ctx, f, next, body); err != nil {
+		return nil, err
+	}
+	at := w.now()
+	err = w.service.db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+		return recordVersion(ctx, tx, p, current.version, next, body, saveID, at)
+	})
+	if errors.Is(err, errVersionMoved) {
+		return nil, refuse(connect.CodeAborted, sentenceChanged)
+	}
+	if err != nil {
+		return nil, storeError(err)
+	}
+	return connect.NewResponse(&webv1.SaveWorkflowResponse{Version: next}), nil
+}
+
+// DeleteWorkflow removes an override's file and its versions, and its record. Its projects use the
+// next workflow in the order. A scope without an override is already deleted.
+func (w *Workflows) DeleteWorkflow(ctx context.Context, req *connect.Request[webv1.DeleteWorkflowRequest]) (*connect.Response[webv1.DeleteWorkflowResponse], error) {
+	p, err := placeOf(req.Msg.GetScope(), req.Msg.RepositoryId)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := w.callIDs.CallID(ctx, req.Header(), lgtmv1connect.WorkflowServiceDeleteWorkflowProcedure, req.Msg); err != nil {
+		return nil, err
+	}
+	w.saves.Lock()
+	defer w.saves.Unlock()
+	f, err := w.filesOf(ctx, p)
+	if err != nil {
+		return nil, err
+	}
+	if err := removeFiles(ctx, f); err != nil {
+		return nil, err
+	}
+	if err := w.service.db.Write(ctx, func(ctx context.Context, tx *store.Tx) error { return forgetOverride(ctx, tx, p) }); err != nil {
+		return nil, storeError(err)
+	}
+	return connect.NewResponse(&webv1.DeleteWorkflowResponse{}), nil
 }

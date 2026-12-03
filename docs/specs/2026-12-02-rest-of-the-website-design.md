@@ -303,7 +303,7 @@ These facts were read in the code at `1d6ac963`.
 - **A path inside a checkout is relative.** It uses `/`, is at most 4,096 bytes, and holds no empty, `.` or `..` element and no zero byte.
 - **A path never leaves its checkout.** The client opens each element without following a symbolic link that leads out of the checkout. On Linux it uses `openat2` with `RESOLVE_BENEATH`. A path that leaves gets the error kind `OUTSIDE`.
 - **`.git` is never listed, read or written.**
-- **The main checkout is read-only here.** A write, a stage, a discard, a commit, an update, an integration or a conflict choice there gets `failed_precondition` and "The main checkout is read-only here."
+- **The main checkout is read-only here.** A write, a stage, a discard, a commit, an update, an integration or a conflict choice there gets `failed_precondition` and "The main checkout is read-only here." Its folder `.lgtm` is the one exception, by the rule "A repository's `.lgtm` folder is writable" of the workflow editor.
 - **A checkout whose machine is offline** gets `unavailable` and "The machine is not connected." The website keeps its last listing and marks it offline.
 
 ### Files
@@ -418,6 +418,11 @@ These facts were read in the code at `1d6ac963`.
 ### The workflow editor
 
 - **The editor edits phases, blocks and moves, as the mock's editor does.** A phase holds blocks. A block has a name, a role and its steps. A move goes from a block to a block, with its condition and its gate. The workflow's settings are edited beside them. The `Workflow` message of the loop design gains the blocks of each phase, each with a role and steps, and the Workflow part runs a phase by its blocks: a block's role is the role of the agent that does it, and its steps are the instructions that agent receives.
+- **A phase without blocks is one block.** That block has the phase's identifier, name and steps, and the phase's lead does it: the project lead for a phase of the project, and the team lead for a phase of a sprint. So a workflow file without blocks keeps working, and the shipped build loop has no blocks. The orchestrator decided this on 2026-12-02.
+- **The rules of a block.** A phase has at most 32 blocks. A block's identifier has the form of a phase's identifier, and it is unique among the blocks of the workflow. A block has a name and a role. The role is that of a lead or a worker: project lead, team lead, builder, test writer or reviewer. The steps of a phase and of its blocks hold at most 24 KiB together. A move may name a block of the phase that it leaves and a block of the phase that it enters. A move still joins two different phases, and the Board moves a sprint by its phases.
+- **The lead receives the blocks.** When a project or a sprint enters a phase with blocks, the lead's message of the phase holds the phase's steps, then each block in its order, with its name, the agent of its role, and its steps. A move out of the phase names its blocks.
+- **A repository's `.lgtm` folder is writable.** In a main checkout, the client takes `CreateEntry`, `WriteFile` and `DeleteEntry` for the folder `.lgtm` and the entries under it, and refuses them with `READ_ONLY` everywhere else. A path that reaches through a symbolic link, at `.lgtm` or under it, is refused with `READ_ONLY` too. Every other change of a main checkout stays refused, a rename of `.lgtm` included. The facts of a file under `.lgtm` say that it is writable. The orchestrator decided this on 2026-12-02.
+- **The stack's folder of workflow files is writable.** `deploy/compose.yaml` binds the folder of `LGTM_WORKFLOWS_FOLDER` read-write, so that a save of the service's override can reach it. The orchestrator decided this on 2026-12-02.
 - **Overrides are files, as the mock shows.** The owner's overrides are the workflow files of a folder that the owner chooses in Settings → Workflow, `~/.lgtm` by default, on the machine that hosts the server. A repository's overrides are the files of its `.lgtm` folder in the main checkout, and they win over the owner's. The order is repository, owner, shipped, as in the loop design. The server reads and writes these files through that machine's client with the service stream, and "Check again" reads the folder again.
 - **Settings → Workflow chooses the folder and shows the order** and which override applies to each repository. It sets the defaults of test-first work, agent review and review rounds, which are the settings of the service's override. A change there clones the shipped workflow as the service's override when none exists.
 - **A clone** copies a workflow into the service's scope or into a repository's scope that has no override.
@@ -713,6 +718,11 @@ Refusals: an unknown checkout, folder, agent or team gets `not_found`. A path th
 | `SaveWorkflow` | The request has `WorkflowScope scope = 1`, `optional string repository_id = 2`, `uint32 base_version = 3`, 0 for a new override, and `Workflow workflow = 4`. The response has `uint32 version = 1`. Its read limit is 200 KiB. |
 | `DeleteWorkflow` | The request has `WorkflowScope scope = 1` and `optional string repository_id = 2`. The response is empty. |
 | `lgtm/v1/work.proto`, `GetWorkflowResponse` | The field `file` names the scope's label in place of a file name. `WorkflowSource` keeps its values, and `WORKFLOW_SOURCE_SERVER` means the service's override. |
+| `WorkflowPhase` | Add `repeated WorkflowBlock blocks = 7`, at most 32, in their order. A phase without blocks is one block. |
+| `WorkflowBlock`, new | `string id = 1`, at most 64 bytes, unique among the blocks of the workflow; `string name = 2`; `AgentRole role = 3`, of `agents.proto`, any value but `UNSPECIFIED` and `REPOSITORY_AGENT`; `string steps = 4`. `work.proto` imports `agents.proto` for the role. |
+| `WorkflowMove` | Add `string from_block_id = 6` and `string to_block_id = 7`, each a block of the move's phase on that side, or empty for the phase as a whole. |
+
+The item s2-rest-D-S2-2 added the last three rows on 2026-12-02 and amended the contract in place. The workflow file uses the same names, so a file of the shipped build loop stays valid.
 
 ### Sprint E
 
@@ -800,6 +810,26 @@ The first run needs no other change of the contract.
 | `WatchDesignFile` | The request has `string repository_id = 1`. The response has `DesignFile file = 1`: `bool exists = 1`, `string path = 2`, `optional google.protobuf.Timestamp modified_at = 3`, `string commit = 4`, and the flows, components and values of `RecordDesignRequest` as fields 5, 6 and 7. On 2026-12-02 the contract gave the response the shared watch shape that every `Watch` call of `lgtm.v1` must have: `oneof change { DesignFileList all = 1; DesignFile saved = 2; string removed_id = 3; }` and `FeedPosition position = 4`. |
 | `CreateDesignFile` | The request has `string repository_id = 1`. The response is empty. |
 | `OpenDesignEditor` | The request has `string project_id = 1` or `string repository_id = 2`. The response has `MapFrame frame = 1`. |
+
+### Sprint I
+
+The contract item s2-contract-2 wrote this table on 2026-12-02, because the design had none. The numbers are the contract's.
+
+| File and message | Exact fields |
+|---|---|
+| `lgtm/v1/settings.proto`, `ServiceSettings` | Add `string workspace_folder = 11`, an absolute path of at most 4,096 bytes, empty for none, and `bool need_to_know = 12`, the default of a new team. The permission level of new agents is not a new field: it is `PermissionSettings.lead_level` of `RequestService`, which the website already shows in Settings → Defaults. |
+| `lgtm/v1/work.proto`, `Team` | Add `bool need_to_know = 9`. A new team takes `ServiceSettings.need_to_know`. |
+| `lgtm/v1/work.proto`, `WorkService` | Add `rpc SetTeamNeedToKnow(SetTeamNeedToKnowRequest) returns (SetTeamNeedToKnowResponse)`, which requires `Lgtm-Request-Key`. The request has `string team_id = 1` and `bool on = 2`. The response has `Team team = 1`. A deleted team gets `failed_precondition`. |
+| `lgtm/v1/projects.proto`, `ProjectSettings` | Add `optional string new_agents_client_id = 11`, "Runs on", absent for the lead's machine `Project.client_id`; `LeadGrant lead_may_plan = 12`; `LeadGrant lead_may_start = 13`. |
+| `LeadGrant`, new | `LeadGrantSetting setting = 1`; `bool granted = 2`, true after the owner accepted a lead's request for the grant, until the owner withdraws it. `LeadGrantSetting`: `UNSPECIFIED = 0`, which means allowed, `ALLOWED = 1`, `DENIED = 2`, `ASK = 3`, prefixed `LEAD_GRANT_SETTING_`, as the mock's three choices "Allowed", "Not allowed" and "Always ask for permission". |
+| `lgtm/v1/requests.proto`, `Request` | Add `optional string recommendation = 16`, at most 1,024 bytes; `optional string rationale = 17`, at most 4,096 bytes; `repeated string references = 18`, at most 16 of at most 1,024 bytes; `optional string task_id = 19`; `optional string sprint_id = 20`, the sprint of that task; `optional uint32 statement = 21`; `LeadGrantKind grant = 22`. `LeadGrantKind`: `UNSPECIFIED = 0`, `PLAN = 1`, `START_WORK = 2`, prefixed `LEAD_GRANT_KIND_`. |
+| `AnswerRequestRequest.answer`, `RequestAnswer.answer` | Add `bool accept = 6` to the request and `bool accepted = 5` to the stored answer. "Accept" answers with the recommendation, or records the grant. A request without either gets `invalid_argument`. |
+| `lgtm/link/v1/tools.proto`, `CallToolRequest.tool` and `CallToolResponse.result` | Add `AskOwnerRequest ask_owner = 48` and `AskOwnerResult ask_owner = 48`. The tool belongs to every agent with tools. |
+| `AskOwnerRequest`, new | `string question = 1`, nonblank, at most 2,048 bytes; `string header = 2`, at most 128 bytes; `repeated QuestionOption options = 3`, at most 8, of `requests.proto`; `bool multiple = 4`; `optional string recommendation = 5`; `optional string rationale = 6`; `repeated string references = 7`; `optional string task_id = 8`; `optional uint32 statement = 9`; `LeadGrantKind grant = 10`, a copy of the public enum, which only a lead names. A recommendation that equals an option's label makes "Accept" choose that option. |
+| `AskOwnerResult`, new | `string request_id = 1`. The tool returns at once, because a call beside the stream is unary, and the owner's answer reaches the agent as a message of the server. |
+| `ToolRefusalKind` | Add `TOOL_REFUSAL_KIND_GRANT_NEEDED = 50`, for a setting of "ask" without the grant, and `TOOL_REFUSAL_KIND_GRANT_DENIED = 51`, for a setting of "not allowed". |
+
+No tool of a harness's own, such as Claude Code's question tool, can carry a recommendation, so a question that a harness asks keeps the fields of sprint I empty. The tool `ask_owner` is the asking tool that item s2-rest-I-C serves in `tools.go` and `codex_tools.go`.
 
 ### Sprint J
 

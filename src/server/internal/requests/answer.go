@@ -91,6 +91,9 @@ func answerShape(msg *webv1.AnswerRequestRequest) bool {
 		return msg.RuleOption == nil
 	case *webv1.AnswerRequestRequest_Answers:
 		return msg.RuleOption == nil && answer.Answers != nil
+	case *webv1.AnswerRequestRequest_Accept:
+		// "Accept" answers with a recommendation or records a grant. Stage 2, part 9, sprint I.
+		return msg.RuleOption == nil && answer.Accept
 	default:
 		return false
 	}
@@ -124,12 +127,16 @@ func (s *Service) answerInWrite(ctx context.Context, tx *store.Tx, msg *webv1.An
 	if lockErr != nil {
 		return nil, errOffline
 	}
-	held, err := s.machineHeld(ctx, tx, machine)
-	if err != nil {
-		return nil, err
-	}
-	if !held {
-		return nil, errOffline
+	// The answer to a question of ask_owner is a message, which waits while the machine is not
+	// connected. Every other answer is a command that the runner holds.
+	if !request.byTool {
+		held, err := s.machineHeld(ctx, tx, machine)
+		if err != nil {
+			return nil, err
+		}
+		if !held {
+			return nil, errOffline
+		}
 	}
 	level, err := agents.EffectiveLevel(ctx, tx, request.agentID)
 	if err != nil {
@@ -141,6 +148,16 @@ func (s *Service) answerInWrite(ctx context.Context, tx *store.Tx, msg *webv1.An
 	}
 
 	refresh := link.UseFeedRefresh(ctx)
+	if request.byTool {
+		if err := s.answeredByTool(ctx, tx, refresh, request, outcome, answer, msg); err != nil {
+			return nil, err
+		}
+		record, found, err := readOne(ctx, tx, request.id)
+		if err == nil && !found {
+			err = errNoRequest
+		}
+		return record, err
+	}
 	var made *rule
 	if option != nil {
 		r := ruleFromMatch(option.GetMatch(), msg.GetDecision() == webv1.RequestDecision_REQUEST_DECISION_ALLOW)
@@ -197,6 +214,13 @@ func judgeAnswer(request stored, msg *webv1.AnswerRequestRequest, level webv1.Pe
 		question, err := request.question()
 		if err != nil {
 			return 0, nil, nil, nil, err
+		}
+		if msg.GetAccept() {
+			if !request.acceptable() {
+				return 0, nil, nil, nil, errNotOffered
+			}
+			return webv1.RequestOutcome_REQUEST_OUTCOME_ANSWERED,
+				&webv1.RequestAnswer{By: owner, Answer: &webv1.RequestAnswer_Accepted{Accepted: true}}, nil, nil, nil
 		}
 		answers := msg.GetAnswers()
 		if answers == nil || !validAnswers(question, answers) {

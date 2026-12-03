@@ -1,0 +1,138 @@
+package testruns
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+)
+
+// accountLimit is the most bytes of a notice or of the account of read_test_run.
+const accountLimit = 32 << 10
+
+// listedFailures is the most failed results that an account names.
+const listedFailures = 20
+
+// outputExcerpt is the most bytes of one result's output in an account.
+const outputExcerpt = 1 << 10
+
+// deliverNotices sends the end of each finished run to the agent that made it, one write for each
+// run, with the lock of the agent's machine. Without a delivery installed, the notices wait.
+func (p *Part) deliverNotices(ctx context.Context) error {
+	if p.notice == nil {
+		return nil
+	}
+	type pending struct{ ID, AgentID, MachineID string }
+	var notices []pending
+	err := p.store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
+		rows, err := tx.Query(ctx, `
+SELECT id, agent_id, agent_machine_id FROM test_runs WHERE notice_pending ORDER BY finished_at, id LIMIT 100`)
+		if err != nil {
+			return err
+		}
+		notices, err = pgx.CollectRows(rows, pgx.RowToStructByPos[pending])
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	for _, notice := range notices {
+		err := p.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+			if _, err := p.registry.Lock(ctx, tx, notice.MachineID); err != nil && !errors.Is(err, machines.ErrNoMachine) {
+				return err
+			} else if err == nil {
+				var still bool
+				if err := tx.QueryRow(ctx, `SELECT notice_pending FROM test_runs WHERE id = $1 FOR UPDATE`, notice.ID).Scan(&still); err != nil || !still {
+					return err
+				}
+				text, err := runAccount(ctx, tx, notice.ID, true)
+				if err != nil {
+					return err
+				}
+				if err := p.notice(ctx, tx, notice.MachineID, notice.AgentID, text); err != nil {
+					return err
+				}
+			}
+			_, err := tx.Exec(ctx, `UPDATE test_runs SET notice_pending = false WHERE id = $1`, notice.ID)
+			return err
+		})
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// runAccount writes the account of a run that an agent reads: its outcome, each leg, the unmet
+// needs, and the first failed results with an excerpt of their output. It is at most 32 KiB.
+func runAccount(ctx context.Context, q machines.Querier, runID string, notice bool) (string, error) {
+	runs, err := readRuns(ctx, q, runFilter{runID: runID, limit: 1})
+	if err != nil {
+		return "", err
+	}
+	if len(runs) == 0 {
+		return "", errNoRun
+	}
+	run := runs[0]
+	var b strings.Builder
+	if notice {
+		fmt.Fprintf(&b, "Test run %s ended: %s.\n", run.GetId(), stateWord(run.GetState().String(), "TEST_RUN_STATE_"))
+	} else {
+		fmt.Fprintf(&b, "Test run %s is %s.\n", run.GetId(), stateWord(run.GetState().String(), "TEST_RUN_STATE_"))
+	}
+	fmt.Fprintf(&b, "Items: %d, done %d, failed %d. Test time %d ms.\n", run.GetItems(), run.GetItemsDone(), run.GetItemsFailed(), run.GetTestMilliseconds())
+	if run.GetDefinitionDiffers() {
+		b.WriteString("The test definition in the checkout differs from the approved one, so the run used the approved one, and the owner sees the file as a proposal.\n")
+	}
+	for _, leg := range run.GetLegs() {
+		fmt.Fprintf(&b, "Leg %s on %s: %s, %d items, %d failed.", leg.GetSuiteKey(), leg.GetOs(),
+			stateWord(leg.GetState().String(), "TEST_LEG_STATE_"), leg.GetItems(), leg.GetItemsFailed())
+		if len(leg.GetUnmet()) > 0 {
+			var needs []string
+			for _, need := range leg.GetUnmet() {
+				needs = append(needs, stateWord(need.GetKind().String(), "TEST_NEED_KIND_")+" "+need.GetValue())
+			}
+			fmt.Fprintf(&b, " No machine meets: %s.", strings.Join(needs, ", "))
+		}
+		b.WriteString("\n")
+	}
+	failed, err := readResults(ctx, q, runID, "outcome = ANY($2)", "suite_key, os, item", listedFailures, 0)
+	if err != nil {
+		return "", err
+	}
+	for _, result := range failed {
+		fmt.Fprintf(&b, "\n%s on %s: %s %s in %d ms.\n", result.GetSuiteKey(), result.GetOs(), result.GetItem(),
+			stateWord(result.GetOutcome().String(), "TEST_RESULT_OUTCOME_"), result.GetDurationMilliseconds())
+		if output := result.GetOutput(); output != "" {
+			b.WriteString(clip(output, outputExcerpt))
+			b.WriteString("\n")
+		}
+	}
+	if run.GetItemsFailed() > listedFailures {
+		fmt.Fprintf(&b, "\n%d more items failed.\n", run.GetItemsFailed()-listedFailures)
+	}
+	return clip(b.String(), accountLimit), nil
+}
+
+// stateWord turns an enumeration name into a lowercase word, such as over budget.
+func stateWord(name, prefix string) string {
+	return strings.ReplaceAll(strings.ToLower(strings.TrimPrefix(name, prefix)), "_", " ")
+}
+
+// clip shortens a text to at most limit bytes on a rune boundary.
+func clip(text string, limit int) string {
+	if len(text) <= limit {
+		return text
+	}
+	cut := limit
+	for cut > 0 && !utf8.RuneStart(text[cut]) {
+		cut--
+	}
+	return text[:cut]
+}

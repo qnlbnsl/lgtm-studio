@@ -21,6 +21,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/harness"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/runner"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/state"
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/testrun"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/transport"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1/linkv1connect"
@@ -60,6 +61,12 @@ type RunOptions struct {
 	// stream or ctx ends. Run opens a service stream after every Welcome that carries a connection
 	// token, and ends it when the stream of that token ends (part 9 of stage 2).
 	Serve func(ctx context.Context, stream ServiceStream) error
+	// Tests, when present, runs the test jobs of the machine while its standing has the role Tests
+	// (stage 2, part 11). Run binds it to the run's reports and shuts it down before it returns.
+	Tests *testrun.Runner
+	// Isolation, when present, is the probe of the machine's sandbox, which Facts reports (stage 2,
+	// part 12). The first Facts of a run probes, and each scan of harnesses probes again.
+	Isolation *runner.Isolation
 }
 
 // ServiceStream is the client's side of LinkService.Serve.
@@ -154,9 +161,14 @@ func Run(ctx context.Context, opts RunOptions) (RunOutcome, error) {
 	}
 	defer opts.Calls.bindRun(opts.Server, r.announcement.id, opts.Filter)()
 	r.reports = newReporterWithEventAppend(opts.Settings, opts.Version, opts.ScanOptions, r.appendEvent, logger, runReportProbes)
+	r.reports.useIsolation(opts.Isolation)
 	r.commands = newCommandHandler(store, r.reports.scanHarnesses, r.queueResult, nil, logger)
 	r.commands.filter = opts.Filter
 	r.commands.folderHome = opts.ScanOptions.Home
+	if opts.Calls != nil {
+		// PackTestSource sends its source beside the stream (stage 2, part 11).
+		r.commands.sources = opts.Calls
+	}
 	if opts.NewRunner != nil {
 		if err := r.startRunner(); err != nil {
 			canceled := ctx.Err() != nil
@@ -169,6 +181,7 @@ func Run(ctx context.Context, opts RunOptions) (RunOutcome, error) {
 			return runnerFailure(logger, "client_start_failed")
 		}
 	}
+	r.startTests()
 	linkErr := supervise(ctx, r.attempt, opts.ReconnectDelays...)
 	revisionStop := isRevisionRefusal(linkErr)
 	r.removed = isVerifiedRemoval(linkErr)
@@ -191,6 +204,10 @@ func Run(ctx context.Context, opts RunOptions) (RunOutcome, error) {
 	// (issue 1696).
 	if !revisionStop && !interrupted && recoveryStoreCode(recoveryErr) == "" {
 		_, _, scanErr = r.commands.settleScan(completion)
+	}
+	if opts.Tests != nil {
+		// The test jobs end without a report, and the next client reports them as interrupted.
+		opts.Tests.Shutdown()
 	}
 	closeErr := store.Close()
 	if shutdownErr != nil {
@@ -294,7 +311,9 @@ func (r *clientRun) startRunner() error {
 		}
 		r.commands.setRunnerCommands(runnerCommandOptions{
 			admit: r.admitAgentCommand, describe: r.runner.Describe, repositoryRoot: root,
-			initRepository: initRepository, checkpoint: r.opts.RunnerCheckpoint,
+			initRepository: initRepository, checkpoint: r.opts.RunnerCheckpoint, signIns: r.runner,
+			fetch:      r.fetchMessageFiles,
+			agentLimit: r.runner.SetAgentLimit,
 		})
 		r.commands.required = r.appendRunnerRequired
 	}
@@ -967,6 +986,8 @@ func (l *liveSession) serve(ctx context.Context, s *session, retire func(), anno
 				if err == nil {
 					// The generation's AgentStarts is numbered.
 					l.run.inventoryNumbered()
+					// A machine with the role Tests reports its test tools (stage 2, part 11).
+					err = l.run.reports.scanTestTools(scanCtx)
 				}
 			} else {
 				err = l.run.captureFacts()
@@ -1284,4 +1305,20 @@ func (r *clientRun) openServiceStream(ctx context.Context, client linkv1connect.
 		cancel()
 		<-done
 	}
+}
+
+// startTests gives the reporter the machine's roles, and binds the test runner of a machine with
+// the role Tests to the run's required reports (stage 2, part 11). The runner then reports the
+// jobs that a client before a restart left unfinished as interrupted.
+func (r *clientRun) startTests() {
+	r.reports.roles = func() (bool, bool) {
+		agents, tests, _ := r.commands.machineRoles()
+		return agents, tests
+	}
+	if r.opts.Tests == nil {
+		return
+	}
+	r.commands.tests = r.opts.Tests
+	r.reports.tests = r.opts.Tests
+	r.opts.Tests.Bind(r.appendRequiredEvent)
 }

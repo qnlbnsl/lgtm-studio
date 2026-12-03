@@ -304,7 +304,8 @@ func toolResult(response *linkv1.CallToolResponse) map[string]any {
 		// contract's names.
 		message := response.ProtoReflect()
 		field := message.WhichOneof(message.Descriptor().Oneofs().ByName("result"))
-		if field == nil || !(boardTools[string(field.Name())] || projectTools[string(field.Name())]) || field.Message() == nil {
+		if field == nil || !(boardTools[string(field.Name())] || projectTools[string(field.Name())] ||
+			testTools[string(field.Name())] || askTools[string(field.Name())]) || field.Message() == nil {
 			return toolError("LGTM Studio's server returned no result.")
 		}
 		value = toolValue(message.Get(field).Message())
@@ -352,7 +353,7 @@ func toolRequest(name string, raw json.RawMessage) (*linkv1.CallToolRequest, str
 	if boardTools[name] {
 		return boardToolRequest(name, raw)
 	}
-	if projectTools[name] {
+	if projectTools[name] || testTools[name] || askTools[name] {
 		request, refusal := boardToolRequest(name, raw)
 		if refusal == "" {
 			clearEmptyOptionalText(request.ProtoReflect())
@@ -553,7 +554,11 @@ func toolDefinitions() []map[string]any {
 		{"stop_worker", object("Ask one of your workers to stop.", worker, "worker_id")},
 		{"list_workers", object("List your workers with their identifier, name, role and state.", map[string]any{})},
 	}
-	for _, tool := range append(boardToolDefinitions(str, object), projectToolDefinitions(str, object)...) {
+	// The tools of tests and ask_owner stand between the board's and the repository's, so that each
+	// set lists its tools in one order.
+	definitions := append(boardToolDefinitions(str, object), testToolDefinitions(str, object)...)
+	definitions = append(definitions, askToolDefinitions(str, object)...)
+	for _, tool := range append(definitions, projectToolDefinitions(str, object)...) {
 		tools = append(tools, struct {
 			name   string
 			schema map[string]any
@@ -644,13 +649,15 @@ func (s *acpSession) allowsTool(pending *acpPending, request acpPermission) bool
 // its workers' tools and every tool of the board except claim_task and finish_task, with
 // write_end_result and move_project of sprint B, and the review rounds of sprint C. A team lead lists the same tools, and the server refuses it the tools
 // of a project lead. A worker has the tools of its tasks and the posts. The agent of a repository
-// has the set of a lead and the ten tools of projects and of the plan.
+// has the set of a lead and the ten tools of projects and of the plan. Every set has ask_owner
+// (stage 2, part 9, sprint I).
 var (
 	leadToolNames = []string{"start_worker", "message_worker", "read_worker", "stop_worker", "list_workers",
 		"plan_sprint", "update_sprint", "move_sprint", "add_tasks", "update_task", "assign_task",
 		"list_tasks", "read_task", "post", "read_posts", "write_end_result", "move_project",
-		"start_review_round", "close_review_round"}
-	workerToolNames     = []string{"list_tasks", "read_task", "claim_task", "finish_task", "post", "read_posts"}
+		"start_review_round", "close_review_round", "run_tests", "read_test_run", "ask_owner"}
+	workerToolNames = []string{"list_tasks", "read_task", "claim_task", "finish_task", "post", "read_posts",
+		"run_tests", "read_test_run", "ask_owner"}
 	repositoryToolNames = append(slices.Clone(leadToolNames), "start_project", "list_projects", "read_project",
 		"message_project", "stop_project", "merge_project", "archive_project", "list_plan", "set_plan_goal",
 		"remove_plan_goal")
@@ -672,6 +679,79 @@ var boardTools = map[string]bool{
 var projectTools = map[string]bool{
 	"start_project": true, "list_projects": true, "read_project": true, "message_project": true, "stop_project": true,
 	"merge_project": true, "archive_project": true, "list_plan": true, "set_plan_goal": true, "remove_plan_goal": true,
+}
+
+// testTools are the two tools of test runs (stage 2, part 11), which a lead, a worker and the agent
+// of a repository list. Their requests and results are written field by field like those of the
+// board, and an empty optional text is absent. The client fills the source of run_tests and the
+// tree of finish_task; the schemas do not offer them, so an agent that names them is refused.
+var testTools = map[string]bool{"run_tests": true, "read_test_run": true}
+
+// testToolDefinitions returns the schemas of run_tests and read_test_run. str and object are the
+// helpers of toolDefinitions.
+func testToolDefinitions(str func(string) map[string]any,
+	object func(string, map[string]any, ...string) map[string]any) []toolSchema {
+	return []toolSchema{
+		{"run_tests", object("Run the tests of your repository on LGTM Studio's testing machines, never on your own. "+
+			"Without commit, the run tests your checkout as it is now, with its uncommitted changes. The call returns "+
+			"the run's identifier and its suites at once; when the run ends, its outcome, its failed tests and its "+
+			"slowest tests reach you in a message. read_test_run reads the whole run.", map[string]any{
+			"scope": map[string]any{"type": "string", "enum": []string{"changed", "all"}, "description": "changed " +
+				"runs the tests that your changes can affect, and all runs every test. Absent for changed."},
+			"suites": map[string]any{"type": "array", "items": map[string]any{"type": "string", "maxLength": 32},
+				"maxItems": 16, "description": "The keys of the suites to run. Absent for every suite."},
+			"commit": map[string]any{"type": "string", "pattern": "^[0-9a-f]{40}([0-9a-f]{24})?$",
+				"description": "A commit of your checkout to test: 40 or 64 lowercase hexadecimal characters. " +
+					"Absent for your checkout as it is now."},
+		})},
+		{"read_test_run", object("Read LGTM Studio's account of a test run: its outcome, its suites, its failed "+
+			"tests with their output, the tests over budget, and the slowest tests.", map[string]any{
+			"run_id": str("The identifier of a test run."),
+		}, "run_id")},
+	}
+}
+
+// askTools holds ask_owner, the tool by which an agent asks the owner a question or a decision
+// (stage 2, part 9, sprint I, item s2-rest-I-C). Its request and result are written field by
+// field like those of the board, and an empty optional text is absent.
+var askTools = map[string]bool{"ask_owner": true}
+
+// askToolDefinitions returns the schema of ask_owner. str and object are the helpers of
+// toolDefinitions. The names of the arguments are the names of the contract's fields, because
+// boardToolRequest fills the request by them.
+func askToolDefinitions(str func(string) map[string]any,
+	object func(string, map[string]any, ...string) map[string]any) []toolSchema {
+	text := func(limit int, description string) map[string]any {
+		return map[string]any{"type": "string", "maxLength": limit, "description": description}
+	}
+	option := map[string]any{"type": "object", "additionalProperties": false, "required": []string{"label"},
+		"properties": map[string]any{
+			"label":       text(256, "The option's label."),
+			"description": text(1024, "What the option means. Absent for none."),
+		}}
+	return []toolSchema{
+		{"ask_owner", object("Ask the owner a question or a decision. The owner sees it as a request with your "+
+			"recommendation, its rationale, its references, and the task or statement that it is about, and may accept "+
+			"your recommendation. The call returns the request's identifier at once, and the owner's answer reaches you "+
+			"in a message. When you cannot go on without the answer, end your turn.", map[string]any{
+			"question": text(2048, "The question."),
+			"header":   text(128, "A short header of the question. Absent for none."),
+			"options": map[string]any{"type": "array", "items": option, "maxItems": 8,
+				"description": "The options to choose from. Absent for an answer in the owner's own words."},
+			"multiple": map[string]any{"type": "boolean", "description": "True when the owner may choose several options."},
+			"recommendation": text(1024, "The answer that you recommend. When it equals an option's label, accepting it "+
+				"chooses that option. Absent for none."),
+			"rationale": text(4096, "Why you recommend it. Absent for none."),
+			"references": map[string]any{"type": "array", "items": map[string]any{"type": "string", "maxLength": 1024},
+				"maxItems": 16, "description": "The evidence: paths, addresses, commits or post identifiers."},
+			"task_id": str("The task of your project that the question is about and that waits on it. Absent for none."),
+			"statement": map[string]any{"type": "integer", "minimum": 1,
+				"description": "The number of the end result's statement that the question is about. Absent for none."},
+			"grant": map[string]any{"type": "string", "enum": []string{"plan", "start_work"}, "description": "For a lead " +
+				"whose project asks before it: the grant that the question asks for, plan to create sprints and teams, " +
+				"or start_work to start workers. Absent for another question."},
+		}, "question")},
+	}
 }
 
 // toolsOfSet returns the definitions of the tools of one set, in the order of toolDefinitions. A

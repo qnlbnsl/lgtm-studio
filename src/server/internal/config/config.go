@@ -5,11 +5,13 @@ import (
 	"io"
 	"net"
 	"net/netip"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
+	"unicode"
 
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -32,6 +34,13 @@ type Config struct {
 	// workflow for the whole server, and whose repositories/<repository identifier>.json replaces it
 	// for the projects of one repository. Empty means that every project uses the shipped workflow.
 	WorkflowsFolder string
+	// ReleaseURL names the address that answers the newest release of LGTM Studio for the update
+	// check, an https address or a loopback http address. Empty means that the check has no source.
+	// Stage 2, part 9, sprint B.
+	ReleaseURL string
+	// DataFolder names the server's data folder, which Settings → About shows. Empty means that
+	// About shows none.
+	DataFolder string
 	// PrivateStackInvalid records that LGTM_ALLOW_PRIVATE_STACK is neither true nor false, so the
 	// application names that setting and not the PostgreSQL settings.
 	PrivateStackInvalid bool
@@ -59,6 +68,14 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 		OpenBaoCredentialFile: value("LGTM_OPENBAO_CREDENTIAL_FILE"),
 		RolesFolder:           value("LGTM_ROLES_FOLDER"),
 		WorkflowsFolder:       value("LGTM_WORKFLOWS_FOLDER"),
+		ReleaseURL:            value("LGTM_RELEASE_URL"),
+		DataFolder:            value("LGTM_DATA_FOLDER"),
+	}
+	if cfg.ReleaseURL != "" && !validReleaseURL(cfg.ReleaseURL) {
+		return cfg, errors.New("LGTM_RELEASE_URL must be an https address or a loopback http address")
+	}
+	if cfg.DataFolder != "" && (!filepath.IsAbs(cfg.DataFolder) || strings.ContainsRune(cfg.DataFolder, 0)) {
+		return cfg, errors.New("LGTM_DATA_FOLDER must be an absolute path")
 	}
 	if cfg.RolesFolder != "" && (!filepath.IsAbs(cfg.RolesFolder) || strings.ContainsRune(cfg.RolesFolder, 0)) {
 		return cfg, errors.New("LGTM_ROLES_FOLDER must be an absolute path")
@@ -123,6 +140,22 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 	}
 	cfg.Postgres, err = postgresPool(host, uint16(port), database, user, password, sslMode)
 	return cfg, err
+}
+
+// validReleaseURL accepts an https address with a host, or an http address of a loopback host,
+// without a user.
+func validReleaseURL(address string) bool {
+	parsed, err := url.Parse(address)
+	if err != nil || parsed.Host == "" || parsed.User != nil || strings.ContainsFunc(address, unicode.IsSpace) {
+		return false
+	}
+	switch parsed.Scheme {
+	case "https":
+		return true
+	case "http":
+		return strings.EqualFold(parsed.Hostname(), "localhost") || isLoopback(parsed.Hostname())
+	}
+	return false
 }
 
 func isLoopback(host string) bool {

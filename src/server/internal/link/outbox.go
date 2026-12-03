@@ -132,7 +132,11 @@ func commandAction(command *linkv1.Command) (string, *linkv1.Command, error) {
 		}
 		return "set_state", &linkv1.Command{
 			Action: &linkv1.Command_SetState{SetState: &linkv1.SetState{
-				State: &linkv1.MachineState{Approval: state.GetApproval(), Name: name, Revision: state.GetRevision()},
+				State: &linkv1.MachineState{
+					Approval: state.GetApproval(), Name: name, Revision: state.GetRevision(),
+					// The roles and test slots of stage 2, part 11.
+					RunsAgents: state.GetRunsAgents(), RunsTests: state.GetRunsTests(), TestSlots: state.GetTestSlots(),
+				},
 			}},
 		}, nil
 	case *linkv1.Command_Restart:
@@ -157,6 +161,14 @@ func commandAction(command *linkv1.Command) (string, *linkv1.Command, error) {
 			}},
 		}, nil
 	default:
+		// The commands of test runs, stage 2, part 11.
+		if kind, clean, ok := testCommandAction(command); ok {
+			return kind, clean, nil
+		}
+		// The commands of a sign-in attempt, stage 2, part 6.
+		if kind, clean, ok := signInCommandAction(command); ok {
+			return kind, clean, nil
+		}
 		return agentCommandAction(command)
 	}
 	return "", nil, ErrInvalidMessage

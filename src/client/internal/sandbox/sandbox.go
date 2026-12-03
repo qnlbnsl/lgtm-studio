@@ -179,3 +179,9 @@ func prepareFolder(path string) error {
 	}
 	return nil
 }
+
+// Wrap returns the command line of the platform's sandbox that starts argv inside a sandbox of plan:
+// bubblewrap on Linux and Seatbelt on macOS. The runner's guard calls it for each launch.
+func Wrap(program string, plan *Plan, argv []string) (Command, error) {
+	return wrapCommand(program, plan, argv)
+}

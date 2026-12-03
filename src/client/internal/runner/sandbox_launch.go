@@ -1,0 +1,667 @@
+package runner
+
+import (
+	"bufio"
+	"context"
+	"crypto/sha256"
+	"errors"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"golang.org/x/sys/unix"
+
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/sandbox"
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+)
+
+// This file wires the sandbox of stage 2, part 12 (docs/specs/2026-12-02-isolation-of-agents-design.md)
+// into every launch: the probe of the machine and its report in Facts, the refusal of a start on a
+// machine without working isolation (rules 27 and 37), the sandbox that a start, a description and a
+// sign-in carry to the guard's leader, the Git settings file, and the leader's command line.
+
+// sandboxLaunch is the sandbox of one launch. The client fills it, and the guard's leader builds the
+// plan of the start from it, with the agent's folder from the descriptor that the start checked.
+type sandboxLaunch struct {
+	// Program is the sandbox program. It is a member of the launch, so the guard checks its bytes
+	// before the start (rule 4).
+	Program string
+	// StateFolder is the client's state folder, and Home the owner's home folder.
+	StateFolder string
+	Home        string
+	// StartID names the start's temporary folder.
+	StartID string
+	// AgentFolder is the path of the folder that the start opens.
+	AgentFolder string
+	// GitFolder is the common Git folder of the agent's folder, when the client trusts it.
+	GitFolder string `json:",omitempty"`
+	// ClientProgram is the client program, which the harness starts as the tool server.
+	ClientProgram string `json:",omitempty"`
+	// ToolSocket is the socket of the start's tool server, or empty without tools.
+	ToolSocket string `json:",omitempty"`
+	// ReadOnlyFolders are the read-only folders of the agent's project (rules 51a to 51d).
+	ReadOnlyFolders []string `json:",omitempty"`
+	// AttachmentsFolder is the agent's folder of attached files in the state folder, which every
+	// session of the agent names as an additional directory (attachments.go). The sandbox shows it
+	// read-only at its own path.
+	AttachmentsFolder string `json:",omitempty"`
+	// Scope starts the sandbox in the agents' slice, when the machine has limits (rule 51e).
+	Scope *sandboxScope `json:",omitempty"`
+}
+
+// sandboxScope is the command line of a systemd user scope in the agents' slice, which comes before
+// the sandbox's, and the variables with which systemd-run reaches the user's manager. The scope
+// removes those variables before the sandbox starts.
+type sandboxScope struct {
+	Prefix    []string
+	Variables []string `json:",omitempty"`
+}
+
+// errIsolationUnavailable fails a start on a machine whose sandbox did not pass its probe, or whose
+// harness's own sandbox does not start inside it at the start's level (rules 27 and 37).
+var errIsolationUnavailable = acpStartError(linkv1.AgentReportReason_AGENT_REPORT_REASON_ISOLATION_UNAVAILABLE)
+
+// sandboxReadOnlyLimit bounds the read-only folders of a start, as the link does.
+const sandboxReadOnlyLimit = 16
+
+// IsolationOptions say how the client probes its sandbox and confines its launches.
+type IsolationOptions struct {
+	// StateFolder is the client's state folder, and Home the owner's home folder.
+	StateFolder, Home string
+	// ClientProgram is the client program: the probe runs it inside, and a harness starts it as
+	// the tool server.
+	ClientProgram string
+	// SearchPath is the agents' search path.
+	SearchPath string
+	// AdapterCacheDir is the client's adapter cache, which holds the pinned bubblewrap and Codex.
+	// Empty means that no pinned program exists.
+	AdapterCacheDir string
+	// SystemBubblewrap replaces the system's bubblewrap. Empty means sandbox.SystemBubblewrap.
+	SystemBubblewrap string
+	// Bubblewrap is a fixed sandbox program, which replaces the system's and the pinned one. Only
+	// tests set it.
+	Bubblewrap string
+	// StandIn reports a working sandbox without a program and confines nothing. Only the scripted
+	// clients of tests that do not check isolation set it.
+	StandIn bool
+	// Limits puts every sandbox into the agents' slice, when the machine has a systemd user session
+	// (rules 51e to 51j).
+	Limits bool
+	// ScopeVariables are XDG_RUNTIME_DIR and DBUS_SESSION_BUS_ADDRESS of the client, with which
+	// systemd-run reaches the user's manager.
+	ScopeVariables []string
+	// Timeout bounds each run of the probe. Zero means the sandbox package's bound.
+	Timeout time.Duration
+}
+
+// Isolation holds the last probe of the machine's sandbox. The client probes at the start of each
+// run and with each scan of harnesses (rule 30), reports the result in Facts (rule 34), and refuses
+// every start while the last probe is not "Works" (rule 37).
+type Isolation struct {
+	opts    IsolationOptions
+	hooks   adapterCacheHooks
+	codex   func(context.Context, bool) (adapterLaunch, error)
+	limiter *sandbox.Limiter
+
+	probing sync.Mutex
+	mu      sync.Mutex
+	result  sandbox.Result
+	digest  [32]byte
+	probed  bool
+	notify  []func()
+}
+
+// NewIsolation returns the isolation of a client. It reads the adapter cache's hooks of tests from ctx.
+func NewIsolation(ctx context.Context, opts IsolationOptions) *Isolation {
+	i := &Isolation{opts: opts}
+	i.hooks, _ = ctx.Value(adapterCacheHooksKey{}).(adapterCacheHooks)
+	if opts.AdapterCacheDir != "" && filepath.IsAbs(opts.AdapterCacheDir) {
+		i.codex = newCodexResolver(ctx, filepath.Join(filepath.Clean(opts.AdapterCacheDir), codexHarness))
+	}
+	if opts.Limits && !opts.StandIn {
+		i.limiter = sandbox.NewLimiter()
+	}
+	return i
+}
+
+// OnChange registers a function that runs after each change of the limits that is large enough to
+// report. The caller of a probe sends Facts itself (rule 36).
+func (i *Isolation) OnChange(changed func()) {
+	if i == nil || changed == nil {
+		return
+	}
+	i.mu.Lock()
+	i.notify = append(i.notify, changed)
+	i.mu.Unlock()
+}
+
+// Ensure probes the machine once, when no probe ran yet.
+func (i *Isolation) Ensure(ctx context.Context) {
+	if i == nil {
+		return
+	}
+	i.probing.Lock()
+	defer i.probing.Unlock()
+	i.mu.Lock()
+	probed := i.probed
+	i.mu.Unlock()
+	if !probed {
+		i.probe(ctx)
+	}
+}
+
+// Probe checks the sandbox of the machine and keeps the result (rules 30 to 35).
+func (i *Isolation) Probe(ctx context.Context) sandbox.Result {
+	if i == nil {
+		return sandbox.Result{}
+	}
+	i.probing.Lock()
+	defer i.probing.Unlock()
+	return i.probe(ctx)
+}
+
+func (i *Isolation) probe(ctx context.Context) sandbox.Result {
+	if i.opts.StandIn {
+		// The stand-in confines nothing, so Codex's own sandbox starts as it would without one, and
+		// the report names Codex as nested. The server then holds no harness back (rule 28), as
+		// startLaunch does not.
+		result := sandbox.Result{Kind: sandbox.KindBubblewrap, State: sandbox.StateWorks, Nested: []string{codexHarness}}
+		i.record(result)
+		return result
+	}
+	options := sandbox.ProbeOptions{
+		StateFolder: i.opts.StateFolder, Home: i.opts.Home, ClientProgram: i.opts.ClientProgram,
+		SearchPath: i.opts.SearchPath, SystemBubblewrap: i.opts.SystemBubblewrap, Pinned: i.opts.Bubblewrap,
+		Codex: i.codexMembers(ctx), Limiter: i.limiter, Agents: i.runningStarts, Timeout: i.opts.Timeout,
+	}
+	if i.opts.Bubblewrap != "" && options.SystemBubblewrap == "" {
+		// A fixed program replaces the system's.
+		options.SystemBubblewrap = filepath.Join(sandbox.Folder(i.opts.StateFolder), "no-system-bubblewrap")
+	}
+	if options.Pinned == "" {
+		options.Pinned = i.pinnedBubblewrap(ctx, false)
+	}
+	result := sandbox.Probe(ctx, options)
+	if result.State == sandbox.StateMissing && i.opts.Bubblewrap == "" {
+		// Rule 7: a machine without a trusted system bubblewrap gets the pinned copy.
+		if pinned := i.pinnedBubblewrap(ctx, true); pinned != "" {
+			options.Pinned = pinned
+			result = sandbox.Probe(ctx, options)
+		}
+	}
+	i.record(result)
+	return result
+}
+
+// record keeps a probe's result with the digest of its program, which every launch checks.
+func (i *Isolation) record(result sandbox.Result) {
+	var digest [32]byte
+	if result.State == sandbox.StateWorks && !i.opts.StandIn {
+		program, sum, err := sandboxProgramDigest(result.Program)
+		if err != nil {
+			result.State = sandbox.StateRefused
+		} else {
+			result.Program, digest = program, sum
+		}
+	}
+	i.mu.Lock()
+	i.result, i.digest, i.probed = result, digest, true
+	i.mu.Unlock()
+}
+
+func (i *Isolation) changed() {
+	i.mu.Lock()
+	notify := slices.Clone(i.notify)
+	i.mu.Unlock()
+	for _, changed := range notify {
+		changed()
+	}
+}
+
+// Facts returns the last probe as the isolation of Facts, or nil before the first probe.
+func (i *Isolation) Facts() *linkv1.Isolation {
+	if i == nil {
+		return nil
+	}
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	if !i.probed {
+		return nil
+	}
+	return i.result.Proto()
+}
+
+// RunLimits follows the machine's free memory until ctx ends, when the last probe set limits, and
+// reports a change that is large enough (rules 51g and 36).
+func (i *Isolation) RunLimits(ctx context.Context) {
+	if i == nil || i.limiter == nil {
+		return
+	}
+	i.limiter.Loop(ctx, i.runningStarts, func(limits sandbox.Limits) {
+		i.mu.Lock()
+		if i.result.Limits == nil {
+			i.mu.Unlock()
+			return
+		}
+		i.result.Limits = &limits
+		i.mu.Unlock()
+		i.changed()
+	})
+}
+
+// runningStarts counts the starts whose temporary folder exists: each running sandbox has one.
+func (i *Isolation) runningStarts() int {
+	entries, err := os.ReadDir(filepath.Join(sandbox.Folder(i.opts.StateFolder), "tmp"))
+	if err != nil {
+		return 0
+	}
+	return len(entries)
+}
+
+// startLaunch returns the launch of a start with its sandbox, or errIsolationUnavailable on a machine
+// whose last probe is not "Works" (rule 37), and for a Codex start below "Full access" where Codex's
+// own sandbox does not start inside LGTM Studio's (rule 27). A nil isolation and the stand-in of a
+// test return the launch as it is.
+func (i *Isolation) startLaunch(launch adapterLaunch, startID, agentFolder, toolSocket string, request *linkv1.StartAgent) (adapterLaunch, error) {
+	if i == nil || i.opts.StandIn {
+		return launch, nil
+	}
+	result, digest, ok := i.working()
+	if !ok {
+		return adapterLaunch{}, errIsolationUnavailable
+	}
+	if request.GetHarness() == codexHarness &&
+		request.GetPermissionLevel() != linkv1.PermissionLevel_PERMISSION_LEVEL_FULL_ACCESS &&
+		!slices.Contains(result.Nested, codexHarness) {
+		return adapterLaunch{}, errIsolationUnavailable
+	}
+	launch, err := i.attach(launch, result, digest, startID, agentFolder, toolSocket, request.GetReadOnlyFolders())
+	if err != nil {
+		return adapterLaunch{}, err
+	}
+	// The session opens after the adapter started, so the folder of the agent's files is made now.
+	if folder, err := privateAttachmentFolders(AttachmentsRoot(i.opts.StateFolder), request.GetAgentId()); err == nil {
+		launch.Sandbox.AttachmentsFolder = folder
+	}
+	return launch, nil
+}
+
+// otherLaunch returns the launch of a description, an account read or a sign-in with its sandbox,
+// whose agent's folder is the work's own temporary folder (rule 2).
+func (i *Isolation) otherLaunch(launch adapterLaunch, startID, agentFolder string) (adapterLaunch, error) {
+	if i == nil || i.opts.StandIn {
+		return launch, nil
+	}
+	result, digest, ok := i.working()
+	if !ok {
+		return adapterLaunch{}, errIsolationUnavailable
+	}
+	return i.attach(launch, result, digest, startID, agentFolder, "", nil)
+}
+
+func (i *Isolation) working() (sandbox.Result, [32]byte, bool) {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	return i.result, i.digest, i.probed && i.result.State == sandbox.StateWorks && i.result.Program != ""
+}
+
+func (i *Isolation) attach(launch adapterLaunch, result sandbox.Result, digest [32]byte, startID, agentFolder, toolSocket string, readOnly []string) (adapterLaunch, error) {
+	if startID == "" || !cleanSandboxPath(agentFolder) || len(readOnly) > sandboxReadOnlyLimit {
+		return adapterLaunch{}, errIsolationUnavailable
+	}
+	members := make(map[string][32]byte, len(launch.Members)+1)
+	for path, sum := range launch.Members {
+		members[path] = sum
+	}
+	members[result.Program] = digest
+	launch.Members = members
+	box := &sandboxLaunch{
+		Program: result.Program, StateFolder: i.opts.StateFolder, Home: i.opts.Home, StartID: startID,
+		AgentFolder: agentFolder, GitFolder: trustedGitFolder(agentFolder, i.opts.StateFolder, i.opts.Home),
+		ClientProgram: i.opts.ClientProgram, ToolSocket: toolSocket, ReadOnlyFolders: slices.Clone(readOnly),
+	}
+	if result.Limits != nil && i.limiter != nil {
+		if prefix := i.limiter.Wrap(sandbox.Command{}).Args; len(prefix) > 0 {
+			box.Scope = &sandboxScope{Prefix: prefix, Variables: slices.Clone(i.opts.ScopeVariables)}
+		}
+	}
+	launch.Sandbox = box
+	// The sandbox shows this file as ~/.gitconfig. A start without it shows no Git settings.
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_ = writeSandboxGitConfig(ctx, i.opts.StateFolder, i.opts.Home, i.opts.SearchPath)
+	return launch, nil
+}
+
+// codexMembers returns the members of the installed Codex for the nested check of the probe: the
+// Codex program first. It returns nil when Codex is not installed.
+func (i *Isolation) codexMembers(ctx context.Context) []string {
+	if i.codex == nil {
+		return nil
+	}
+	launch, err := i.codex(ctx, false)
+	if err != nil || launch.CodexOverride == "" {
+		return nil
+	}
+	members := []string{launch.CodexOverride}
+	for path := range launch.Members {
+		if path != launch.CodexOverride {
+			members = append(members, path)
+		}
+	}
+	slices.Sort(members[1:])
+	return members
+}
+
+// pinnedBubblewrap returns the pinned bubblewrap of the adapter cache. With install set, it installs
+// the entry when it is missing (rule 7).
+func (i *Isolation) pinnedBubblewrap(ctx context.Context, install bool) string {
+	if i.opts.AdapterCacheDir == "" || !filepath.IsAbs(i.opts.AdapterCacheDir) {
+		return ""
+	}
+	part, ok := bubblewrapPinForPlatform(hostAdapterPlatform())
+	if !ok {
+		return ""
+	}
+	cache := newBubblewrapCache(filepath.Clean(i.opts.AdapterCacheDir), part)
+	if i.hooks.openArchive != nil {
+		cache.openArchive = i.hooks.openArchive
+	}
+	launch, err := cache.resolve(ctx, install)
+	if err != nil {
+		return ""
+	}
+	return launch.Program
+}
+
+// sandboxProgramDigest resolves the links of the sandbox program, so that the guard opens the file
+// itself, and returns its SHA-256.
+func sandboxProgramDigest(program string) (string, [32]byte, error) {
+	resolved, err := filepath.EvalSymlinks(program)
+	if err != nil {
+		return "", [32]byte{}, err
+	}
+	file, err := os.Open(resolved)
+	if err != nil {
+		return "", [32]byte{}, err
+	}
+	defer file.Close()
+	hash := sha256.New()
+	if _, err := io.Copy(hash, file); err != nil {
+		return "", [32]byte{}, err
+	}
+	return resolved, [32]byte(hash.Sum(nil)), nil
+}
+
+// sandboxStartGuard starts every launch of a runner that carries no sandbox yet in one: a
+// description, an account read and a sign-in, each in its own temporary folder (rule 2).
+func sandboxStartGuard(isolation *Isolation, start func(context.Context, guardSpec) (*guardProcess, error)) func(context.Context, guardSpec) (*guardProcess, error) {
+	return func(ctx context.Context, spec guardSpec) (*guardProcess, error) {
+		if spec.Launch.Sandbox == nil && spec.Directory != nil {
+			startID := strings.TrimSuffix(filepath.Base(spec.JournalPath), ".json")
+			launch, err := isolation.otherLaunch(spec.Launch, startID, spec.Directory.Name())
+			if err != nil {
+				return nil, err
+			}
+			spec.Launch = launch
+		}
+		return start(ctx, spec)
+	}
+}
+
+// validSandboxLaunch checks the sandbox of a launch for the guard.
+func validSandboxLaunch(launch adapterLaunch) bool {
+	box := launch.Sandbox
+	if box == nil {
+		return true
+	}
+	if _, ok := launch.Members[box.Program]; !ok {
+		return false
+	}
+	for _, path := range []string{box.StateFolder, box.Home, box.AgentFolder} {
+		if !cleanSandboxPath(path) {
+			return false
+		}
+	}
+	for _, path := range []string{box.GitFolder, box.ClientProgram, box.ToolSocket} {
+		if path != "" && !cleanSandboxPath(path) {
+			return false
+		}
+	}
+	if box.StartID == "" || len(box.ReadOnlyFolders) > sandboxReadOnlyLimit {
+		return false
+	}
+	for _, folder := range box.ReadOnlyFolders {
+		if len(folder) > 1024 || strings.ContainsRune(folder, 0) {
+			return false
+		}
+	}
+	if scope := box.Scope; scope != nil && (len(scope.Prefix) == 0 || !cleanSandboxPath(scope.Prefix[0])) {
+		return false
+	}
+	if folder := box.AttachmentsFolder; folder != "" &&
+		(!cleanSandboxPath(folder) || filepath.Dir(folder) != AttachmentsRoot(box.StateFolder)) {
+		return false
+	}
+	return true
+}
+
+func cleanSandboxPath(path string) bool {
+	return path != "" && filepath.IsAbs(path) && filepath.Clean(path) == path && !strings.ContainsRune(path, 0)
+}
+
+// sandboxEnvironment changes the adapter's environment for a launch in the sandbox (rules 15 to 18):
+// the user's runtime folder and the session bus are removed, and TMPDIR, TMP and TEMP name /tmp.
+// HOME keeps the owner's home path, and SSH_AUTH_SOCK passes only as a declared pair.
+func sandboxEnvironment(env []string) []string {
+	env = slices.DeleteFunc(env, func(entry string) bool {
+		name, _, _ := strings.Cut(entry, "=")
+		switch name {
+		case "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS", "TMPDIR", "TMP", "TEMP":
+			return true
+		}
+		return false
+	})
+	if runtime.GOOS == "linux" {
+		env = append(env, "TMPDIR=/tmp", "TMP=/tmp", "TEMP=/tmp")
+	}
+	return env
+}
+
+// sandboxCommand returns the command that starts the launch inside its sandbox, for the guard's
+// leader, and the plan, whose descriptors the caller closes after the start. The agent's folder is
+// mounted from dir, the folder that the start checked.
+func sandboxCommand(launch adapterLaunch, env []string, dir *os.File) (*exec.Cmd, *sandbox.Plan, error) {
+	box := launch.Sandbox
+	var named, opened unix.Stat_t
+	if unix.Stat(box.AgentFolder, &named) != nil || unix.Fstat(int(dir.Fd()), &opened) != nil ||
+		named.Dev != opened.Dev || named.Ino != opened.Ino {
+		return nil, nil, errors.New("runner: the agent's folder changed")
+	}
+	var members []string
+	for path := range launch.Members {
+		if path != box.Program {
+			members = append(members, path)
+		}
+	}
+	slices.Sort(members)
+	spec := sandbox.Spec{
+		StateFolder: box.StateFolder, Home: box.Home, StartID: box.StartID,
+		AgentFolder: box.AgentFolder, AgentFolderFile: dir, GitFolder: box.GitFolder,
+		SearchPath: environmentValue(env, "PATH"), Members: members,
+		ClientProgram: box.ClientProgram, ToolSocket: box.ToolSocket, ReadOnlyFolders: box.ReadOnlyFolders,
+	}
+	if signIn := launch.SignIn; signIn != nil {
+		spec.HarnessFolder = signIn.Home
+	}
+	// SSH_AUTH_SOCK reaches the adapter's environment only as the owner's pair (rule 18).
+	if socket := environmentValue(env, "SSH_AUTH_SOCK"); cleanSandboxPath(socket) {
+		if info, err := os.Stat(socket); err == nil && info.Mode()&os.ModeSocket != 0 {
+			spec.SSHAuthSocket = socket
+		}
+	}
+	plan, err := sandbox.NewPlan(spec)
+	if err != nil {
+		return nil, nil, err
+	}
+	if folder := box.AttachmentsFolder; folder != "" {
+		if info, err := os.Lstat(folder); err == nil && info.IsDir() {
+			plan.Rows = append(plan.Rows, sandbox.Row{Kind: sandbox.RowBind, Target: folder, Source: folder})
+		}
+	}
+	command, err := sandbox.Wrap(box.Program, plan, append([]string{launch.Program}, launch.Args...))
+	if err != nil {
+		plan.Close()
+		return nil, nil, err
+	}
+	if scope := box.Scope; scope != nil {
+		command.Args = append(slices.Clone(scope.Prefix), command.Args...)
+		command.Path = scope.Prefix[0]
+		// systemd-run reaches the user's manager through these, and the scope removes them inside.
+		env = append(slices.Clone(env), scope.Variables...)
+	}
+	// The plan names the sandbox's temporary folder for the platform (rules 17 and 43).
+	env = slices.DeleteFunc(slices.Clone(env), func(entry string) bool {
+		name, _, _ := strings.Cut(entry, "=")
+		return name == "TMPDIR" || name == "TMP" || name == "TEMP"
+	})
+	env = append(env, plan.Env...)
+	cmd := &exec.Cmd{Path: command.Path, Args: command.Args, Env: env, ExtraFiles: command.ExtraFiles}
+	return cmd, plan, nil
+}
+
+// removeSandboxTemp removes the temporary folder of a sandboxed launch after the guard proved its
+// end (rule 23).
+func removeSandboxTemp(launch adapterLaunch) {
+	if box := launch.Sandbox; box != nil && cleanSandboxPath(box.StateFolder) && box.StartID != "" {
+		_ = sandbox.RemoveTempFolder(box.StateFolder, box.StartID)
+	}
+}
+
+// writeSandboxGitConfig writes the Git settings file of the sandbox with user.name and user.email
+// from the owner's global Git settings, and nothing else. The sandbox shows it as ~/.gitconfig.
+func writeSandboxGitConfig(ctx context.Context, state, home, searchPath string) error {
+	git := findProgram("git", searchPath)
+	var text strings.Builder
+	if git != "" {
+		var values []string
+		for _, key := range []string{"name", "email"} {
+			cmd := exec.CommandContext(ctx, git, "config", "--global", "--get", "user."+key)
+			cmd.Env = []string{"HOME=" + home, "PATH=" + searchPath, "GIT_CONFIG_NOSYSTEM=1"}
+			out, err := cmd.Output()
+			value := strings.TrimSuffix(string(out), "\n")
+			if err != nil || value == "" || strings.ContainsAny(value, "\n\x00") {
+				continue
+			}
+			values = append(values, "\t"+key+" = "+gitConfigQuote(value)+"\n")
+		}
+		if len(values) > 0 {
+			text.WriteString("[user]\n")
+			for _, value := range values {
+				text.WriteString(value)
+			}
+		}
+	}
+	folder := sandbox.Folder(state)
+	if err := os.MkdirAll(folder, 0o700); err != nil {
+		return err
+	}
+	file, err := os.CreateTemp(folder, ".gitconfig-")
+	if err != nil {
+		return err
+	}
+	_, err = file.WriteString(text.String())
+	if closeErr := file.Close(); err == nil {
+		err = closeErr
+	}
+	if err == nil {
+		// A running sandbox keeps the file that it mounted. The next start gets the new one.
+		err = os.Rename(file.Name(), sandbox.GitConfigFile(state))
+	}
+	if err != nil {
+		_ = os.Remove(file.Name())
+	}
+	return err
+}
+
+// gitConfigQuote writes a value of Git's settings in double quotes.
+func gitConfigQuote(value string) string {
+	value = strings.ReplaceAll(value, `\`, `\\`)
+	value = strings.ReplaceAll(value, `"`, `\"`)
+	return `"` + value + `"`
+}
+
+// findProgram returns the first executable file of the name on the search path.
+func findProgram(name, searchPath string) string {
+	for _, dir := range filepath.SplitList(searchPath) {
+		if !filepath.IsAbs(dir) {
+			continue
+		}
+		path := filepath.Join(dir, name)
+		if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() && info.Mode().Perm()&0o111 != 0 {
+			return path
+		}
+	}
+	return ""
+}
+
+// trustedGitFolder returns the common Git folder of the agent's folder, or "" when it has none or
+// the client does not trust it. The agent can rewrite its .git file, so a Git folder outside the
+// agent's folder is shown only when the worktree's own Git folder names the agent's folder back,
+// and the common folder holds neither the owner's home folder nor the state folder.
+func trustedGitFolder(agent, state, home string) string {
+	common, err := sandbox.GitCommonFolder(agent)
+	if err != nil || !cleanSandboxPath(common) {
+		return ""
+	}
+	if within(common, agent) {
+		return common
+	}
+	line, err := firstFileLine(filepath.Join(agent, ".git"))
+	private, ok := strings.CutPrefix(line, "gitdir: ")
+	if err != nil || !ok || !filepath.IsAbs(private) {
+		return ""
+	}
+	private = filepath.Clean(private)
+	back, err := firstFileLine(filepath.Join(private, "gitdir"))
+	if err != nil || filepath.Clean(back) != filepath.Join(agent, ".git") {
+		return ""
+	}
+	if filepath.Dir(filepath.Dir(private)) != common || filepath.Base(filepath.Dir(private)) != "worktrees" {
+		return ""
+	}
+	if common == "/" || within(home, common) || within(state, common) || within(common, state) {
+		return ""
+	}
+	if info, err := os.Lstat(common); err != nil || !info.IsDir() {
+		return ""
+	}
+	return common
+}
+
+// within reports whether path is folder or lies inside it.
+func within(path, folder string) bool {
+	return path == folder || folder == "/" || strings.HasPrefix(path, folder+"/")
+}
+
+func firstFileLine(path string) (string, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer file.Close()
+	scanner := bufio.NewScanner(io.LimitReader(file, 4096))
+	if scanner.Scan() {
+		return strings.TrimSpace(scanner.Text()), nil
+	}
+	if err := scanner.Err(); err != nil {
+		return "", err
+	}
+	return "", errors.New("runner: an empty file")
+}

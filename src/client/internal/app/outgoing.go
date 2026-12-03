@@ -145,6 +145,28 @@ type signInCaller interface {
 type filteredSignIns struct {
 	calls  signInCaller
 	filter *link.OutgoingFilter
+	// puts is the link's caller of PutSignIn, for the sign-in attempts (runner.SignInStore).
+	puts signInPutter
+}
+
+// signInPutter is the link's caller of PutSignIn.
+type signInPutter interface {
+	PutSignIn(ctx context.Context, request *linkv1.PutSignInRequest) (*linkv1.PutSignInResponse, error)
+}
+
+// MaskSignIn makes the filter mask a secret that a sign-in attempt read on this machine, in every
+// form that secretForms makes, before anything that holds it is relayed (rule 74). The keepers get
+// the new list through FilterSecrets.
+func (s filteredSignIns) MaskSignIn(values ...string) {
+	s.filter.AddSecrets(secretForms(values...)...)
+}
+
+// PutSignIn stores the sign-in that an attempt read. Its secret is masked already.
+func (s filteredSignIns) PutSignIn(ctx context.Context, request *linkv1.PutSignInRequest) (*linkv1.PutSignInResponse, error) {
+	if s.puts == nil {
+		return nil, link.ErrCallRefused
+	}
+	return s.puts.PutSignIn(ctx, request)
 }
 
 func (s filteredSignIns) GetSignIn(ctx context.Context, signInID string) (*linkv1.GetSignInResponse, error) {

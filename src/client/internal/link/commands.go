@@ -6,11 +6,14 @@ import (
 	"log/slog"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
 	"google.golang.org/protobuf/proto"
 
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/testrun"
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/testsource"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
@@ -105,6 +108,9 @@ type commandHandler struct {
 	folder          *activeFolder
 	folderReads     chan struct{}
 	folderCompleted chan folderInspection
+	// sources sends the source that PackTestSource packs (stage 2, part 11, rule 22). Without it the
+	// command is unsupported.
+	sources testsource.Sender
 
 	// runner is the boundary of the Sprint 5 actions. work holds their running commands, and
 	// one slot each bounds description and creation.
@@ -119,6 +125,12 @@ type commandHandler struct {
 	// required is the fenced emitter of the process owner for required action reports. The
 	// owner installs it before the first stream.
 	required requiredEmitter
+
+	// tests runs the test jobs of a machine with the role Tests (stage 2, part 11). Without it every
+	// test command is unsupported. roles holds the roles and test slots of the applied standing,
+	// for the reporter's scans, which run beside the owner.
+	tests *testrun.Runner
+	roles atomic.Uint64
 }
 
 func newCommandHandler(store *Store, scan func(context.Context, bool) (bool, error), send func(context.Context, *session, *linkv1.CommandResult) error, elapsed func() (time.Duration, error), logger *slog.Logger) *commandHandler {
@@ -163,6 +175,10 @@ func (h *commandHandler) applyState(state *linkv1.MachineState) {
 	switch {
 	case state.GetRevision() > h.state.GetRevision():
 		h.state = proto.CloneOf(state)
+		h.storeRoles()
+		if h.runner.agentLimit != nil {
+			h.runner.agentLimit(h.state.AgentLimit)
+		}
 	case state.GetRevision() == h.state.GetRevision() && !proto.Equal(state, h.state):
 		h.warnStateConflict()
 	}
@@ -200,6 +216,10 @@ func (h *commandHandler) handle(ctx context.Context, msg *linkv1.Command) (resta
 	}
 	operationKind, err := folderOperationKind(msg)
 	if err != nil || operationKind != 0 && h.folderOperationKeysUnsafe(msg) {
+		return false, ErrInvalidCommand
+	}
+	testCommand, err := testCommandShape(msg)
+	if err != nil || testCommand && h.testKeysUnsafe(msg) {
 		return false, ErrInvalidCommand
 	}
 	folderAction, isFolder := msg.GetAction().(*linkv1.Command_LookAtFolder)
@@ -294,6 +314,19 @@ func (h *commandHandler) handle(ctx context.Context, msg *linkv1.Command) (resta
 			h.active = &activeScan{attempt: attempt}
 			h.startScan(ctx, h.active, clock, admission, cmd.ExpiresAt)
 			return false, nil
+		}
+		if agents, _, _ := h.machineRoles(); !agents && (isFolder || operationKind != 0 || kind != 0) {
+			// A machine without the role Agents answers every agent and folder command, and
+			// DescribeHarness, as unsupported (stage 2, part 11, rule 5).
+			unlock()
+			return false, h.finishCommand(ctx, attempt, outcomeUnsupported)
+		}
+		if testCommand {
+			unlock()
+			if !clock.canStart(admission, cmd.ExpiresAt) {
+				return false, h.finishCommand(ctx, attempt, outcomeExpired)
+			}
+			return false, h.finishCommand(ctx, attempt, h.runTestCommand(msg))
 		}
 		if isFolder {
 			unlock()
@@ -435,4 +468,174 @@ func (h *commandHandler) reply(ctx context.Context, attempt commandAttempt, resu
 		CommandId: attempt.id, Attempt: attempt.number, Outcome: result.outcome,
 		LastEventNumber: result.lastEventNumber,
 	})
+}
+
+// Bits of commandHandler.roles: the roles of the standing and, above them, its test slots.
+const (
+	roleAgentsBit = 1 << 0
+	roleTestsBit  = 1 << 1
+	roleSlotShift = 2
+)
+
+// storeRoles keeps the roles of the applied standing for readers beside the owner. A standing
+// that names neither role is the standing of a machine for agents: at least one role is on
+// (stage 2, part 11, rule 2), and a server that sets no role gives a machine for agents.
+func (h *commandHandler) storeRoles() {
+	agents, tests := h.state.GetRunsAgents(), h.state.GetRunsTests()
+	if !agents && !tests {
+		agents = true
+	}
+	bits := uint64(h.state.GetTestSlots()) << roleSlotShift
+	if agents {
+		bits |= roleAgentsBit
+	}
+	if tests {
+		bits |= roleTestsBit
+	}
+	h.roles.Store(bits)
+}
+
+// machineRoles returns whether the machine runs agents and tests, and its test slots, of which 0
+// means the number of processors. A machine without a standing runs agents.
+func (h *commandHandler) machineRoles() (agents, tests bool, slots uint32) {
+	bits := h.roles.Load()
+	if bits == 0 {
+		return true, false, 0
+	}
+	return bits&roleAgentsBit != 0, bits&roleTestsBit != 0, uint32(bits >> roleSlotShift)
+}
+
+// Limits of the test commands, from link revision 4 as amended on 2026-12-02.
+const (
+	testDefinitionLimit = 16 << 10
+	testItemLimit       = 1 << 10
+	testPageLimit       = 40 << 10
+	testSourceLimit     = 256 << 20
+	testChangedPaths    = 500
+)
+
+// testCommandShape checks the shape of ListTests, RunTestPart and StopTestJob. It returns false for
+// other actions. PackTestSource belongs to the folder commands.
+func testCommandShape(msg *linkv1.Command) (bool, error) {
+	switch action := msg.GetAction().(type) {
+	case *linkv1.Command_ListTests:
+		list := action.ListTests
+		if action == nil || list == nil || !validLinkCommandID(list.GetRunId()) || !validLinkCommandID(list.GetJobId()) ||
+			!validTestSuiteKey(list.GetSuiteKey()) || !validTestOS(list.GetOs()) ||
+			!validTestSource(list.GetTreeId(), list.GetSourceBytes(), list.GetSourceSha256()) ||
+			!validTestDefinition(list.GetDefinition()) ||
+			list.GetScope() < linkv1.TestScope_TEST_SCOPE_CHANGED || list.GetScope() > linkv1.TestScope_TEST_SCOPE_ALL ||
+			len(list.GetChangedPaths()) > testChangedPaths || !validTestStrings(list.GetChangedPaths(), resolvedPathLimit) {
+			return true, ErrInvalidCommand
+		}
+	case *linkv1.Command_RunTestPart:
+		part := action.RunTestPart
+		if action == nil || part == nil || !validLinkCommandID(part.GetRunId()) || !validLinkCommandID(part.GetJobId()) ||
+			part.ListJobId != nil && !validLinkCommandID(part.GetListJobId()) ||
+			!validTestSuiteKey(part.GetSuiteKey()) || !validTestOS(part.GetOs()) ||
+			!validTestSource(part.GetTreeId(), part.GetSourceBytes(), part.GetSourceSha256()) ||
+			!validTestDefinition(part.GetDefinition()) ||
+			part.GetPages() == 0 || part.GetPage() >= part.GetPages() || !validTestItems(part.GetItems()) {
+			return true, ErrInvalidCommand
+		}
+		for _, exception := range part.GetExceptions() {
+			if exception == nil || !validTestItems([]string{exception.GetItem()}) {
+				return true, ErrInvalidCommand
+			}
+		}
+	case *linkv1.Command_StopTestJob:
+		if action == nil || action.StopTestJob == nil || !validLinkCommandID(action.StopTestJob.GetJobId()) {
+			return true, ErrInvalidCommand
+		}
+	default:
+		return false, nil
+	}
+	return true, nil
+}
+
+func validTestSuiteKey(key string) bool {
+	if key == "" || len(key) > 32 || key[0] < 'a' || key[0] > 'z' {
+		return false
+	}
+	for _, r := range key {
+		if !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-') {
+			return false
+		}
+	}
+	return true
+}
+
+func validTestOS(os string) bool { return os == "linux" || os == "macos" }
+
+func validTestSource(tree string, size uint64, digest []byte) bool {
+	if len(tree) != 40 && len(tree) != 64 {
+		return false
+	}
+	for _, r := range tree {
+		if !(r >= '0' && r <= '9' || r >= 'a' && r <= 'f') {
+			return false
+		}
+	}
+	return size > 0 && size <= testSourceLimit && len(digest) == 32
+}
+
+func validTestDefinition(text string) bool {
+	return text != "" && validReportString(text, testDefinitionLimit)
+}
+
+// validTestItems checks one page of items: each valid text without a line break, at most 1 KiB,
+// and the page at most 40 KiB.
+func validTestItems(items []string) bool {
+	total := 0
+	for _, item := range items {
+		total += len(item)
+		if item == "" || !validReportString(item, testItemLimit) || strings.ContainsAny(item, "\r\n") {
+			return false
+		}
+	}
+	return total <= testPageLimit
+}
+
+func validTestStrings(values []string, limit int) bool {
+	for _, value := range values {
+		if !validReportString(value, limit) {
+			return false
+		}
+	}
+	return true
+}
+
+// testKeysUnsafe reports a correlation key of a test command that holds a known secret. The caller
+// holds the filter lock.
+func (h *commandHandler) testKeysUnsafe(msg *linkv1.Command) bool {
+	var keys []string
+	switch action := msg.GetAction().(type) {
+	case *linkv1.Command_ListTests:
+		keys = []string{action.ListTests.GetRunId(), action.ListTests.GetJobId()}
+	case *linkv1.Command_RunTestPart:
+		keys = []string{action.RunTestPart.GetRunId(), action.RunTestPart.GetJobId()}
+	case *linkv1.Command_StopTestJob:
+		keys = []string{action.StopTestJob.GetJobId()}
+	}
+	for _, key := range keys {
+		if h.filter.containsSecret(key) {
+			return true
+		}
+	}
+	return false
+}
+
+// runTestCommand hands a test command to the runner. A machine without the role Tests, or without
+// a runner, answers it as unsupported (rule 6). A job is done when the runner recorded it, and
+// failed when the runner holds another job.
+func (h *commandHandler) runTestCommand(msg *linkv1.Command) linkv1.CommandOutcome {
+	_, tests, slots := h.machineRoles()
+	if !tests || h.tests == nil {
+		return outcomeUnsupported
+	}
+	if stop := msg.GetStopTestJob(); stop != nil {
+		h.tests.Stop(stop.GetJobId())
+		return outcomeDone
+	}
+	return h.tests.Begin(msg, slots)
 }

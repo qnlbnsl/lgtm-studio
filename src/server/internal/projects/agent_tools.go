@@ -201,6 +201,10 @@ func AgentProjectRefusal(err error) (linkv1.ToolRefusalKind, string, bool) {
 		{errProjectRepositoryMissing, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_OTHER},
 		{errFolderMachineUnavailable, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_OTHER},
 	}
+	// A machine without working isolation runs no agent. Stage 2, part 12.
+	if isIsolationUnavailable(err) {
+		return linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_OTHER, err.Error(), true
+	}
 	for _, refusal := range refusals {
 		if errors.Is(err, refusal.err) {
 			return refusal.kind, refusal.err.Error(), true

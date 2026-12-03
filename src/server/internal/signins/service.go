@@ -40,9 +40,8 @@ type CurrentStartFunc func(ctx context.Context, tx *store.Tx, machineID, signInI
 
 // Service implements the generated SignInService and answers the two link calls of sign-ins.
 type Service struct {
-	// StartMachineSignIn, CancelMachineSignIn, FollowSignInOutput, SendSignInInput and
-	// WatchSignInMethods belong to the attempts of sprint B and the methods of sprint C, and answer
-	// `unimplemented` until those items land.
+	// WatchSignInMethods belongs to the methods of sprint C, and answers `unimplemented` until that
+	// item lands. The attempts are in attempts.go.
 	lgtmv1connect.UnimplementedSignInServiceHandler
 
 	store         *store.Store
@@ -56,6 +55,9 @@ type Service struct {
 	stopAgents    StopAgentsFunc
 	secretChanged SecretChangedFunc
 	currentStart  CurrentStartFunc
+
+	// outputs keeps the output of each attempt in memory only (rule 74).
+	outputs attemptOutputs
 }
 
 var _ lgtmv1connect.SignInServiceHandler = (*Service)(nil)

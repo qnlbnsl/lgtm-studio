@@ -1,0 +1,435 @@
+// Package testsource makes the source of a test run on the machine of an agent or of a main
+// checkout, and sends it to the server. Stage 2, part 11, rules 15 to 23 of the design of the
+// testing client.
+//
+// A source is a compressed archive of one Git tree. Without a named commit, the tree holds every
+// file that Git would see in the folder: the tracked files and the new files that are not ignored.
+// It is built with a temporary index file, so the folder's own index and HEAD never change. With a
+// named commit, the tree is that commit's tree.
+package testsource
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"errors"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+	"unicode/utf8"
+
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+)
+
+const (
+	// MaxSourceBytes is the largest packed source, by rule 18.
+	MaxSourceBytes = 256 << 20
+	// DefinitionPath is the test definition of a repository, by rule 24.
+	DefinitionPath = ".lgtm/tests.json"
+	// DefinitionLimit is the largest test definition that a source carries, by rule 23.
+	DefinitionLimit = 16 << 10
+	// gitOutputLimit bounds the output of one Git command that the package reads whole.
+	gitOutputLimit = 1 << 20
+	// emptyTree is the tree identifier of an empty tree in a repository of SHA-1.
+	emptyTree = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
+)
+
+// The errors of a snapshot. Each is a sentence that the agent reads as the tool's error.
+var (
+	ErrNoGit         = errors.New("Git was not found on this machine, so no test source could be packed.")
+	ErrNotRepository = errors.New("The folder is not a Git checkout, so no test source could be packed.")
+	ErrCommitInvalid = errors.New("The argument commit must be 40 or 64 lowercase hexadecimal characters.")
+	ErrCommitMissing = errors.New("The checkout does not hold the named commit, so no run was made.")
+	ErrTooLarge      = errors.New("The test source is larger than 256 mebibytes, so no run was made.")
+	ErrUnreadable    = errors.New("Git could not read the checkout, so no test source could be packed.")
+)
+
+// Options are the settings of a snapshot. Tests set MaxBytes.
+type Options struct {
+	// Git is the Git program. Empty finds git on the search path.
+	Git string
+	// TempDir holds the temporary index and the packed source. Empty is the system's folder.
+	TempDir string
+	// MaxBytes is the largest packed source. Zero is MaxSourceBytes.
+	MaxBytes uint64
+}
+
+// Source is one packed source. Remove deletes its archive.
+type Source struct {
+	// TreeID is the identifier of the packed tree.
+	TreeID string
+	// Commit is HEAD, or the named commit. Empty for a checkout without a commit.
+	Commit string
+	// WithChanges says that the tree differs from the tree of Commit.
+	WithChanges bool
+	// Definition is the text of .lgtm/tests.json in the tree, when it is present, at most 16 KiB
+	// and valid UTF-8.
+	Definition *string
+	// Markers are the marker words of the tree's root, sorted, by rule 35.
+	Markers []string
+	// Archive is the path of the packed source, a tar archive compressed with gzip.
+	Archive string
+	// Size is the archive's size in bytes, and SHA256 its digest.
+	Size   uint64
+	SHA256 []byte
+}
+
+// Remove deletes the source's archive.
+func (s *Source) Remove() {
+	if s != nil && s.Archive != "" {
+		_ = os.Remove(s.Archive)
+		s.Archive = ""
+	}
+}
+
+// Message returns the source in the shape of the link, without changed paths: the client of
+// sprint 1 knows none, so every suite runs in full (rule 54).
+func (s *Source) Message() *linkv1.TestSource {
+	message := &linkv1.TestSource{
+		TreeId: s.TreeID, WithChanges: s.WithChanges, Definition: s.Definition,
+		Markers: append([]string(nil), s.Markers...),
+	}
+	if s.Commit != "" {
+		message.Commit = &s.Commit
+	}
+	return message
+}
+
+// Snapshot packs the source of folder. Without commit, it packs every file that Git would see, by
+// rule 16. With commit, it packs that commit's tree, by rule 17. The caller removes the source.
+func Snapshot(ctx context.Context, folder, commit string, opts Options) (*Source, error) {
+	git, err := opts.git()
+	if err != nil {
+		return nil, err
+	}
+	if commit != "" && !validObject(commit) {
+		return nil, ErrCommitInvalid
+	}
+	if !isCheckout(ctx, git, folder) {
+		return nil, ErrNotRepository
+	}
+	source := &Source{}
+	if commit != "" {
+		if source.TreeID, err = TreeOf(ctx, folder, commit, opts); err != nil {
+			return nil, err
+		}
+		source.Commit = commit
+	} else if err := snapshotWorkTree(ctx, git, folder, opts.TempDir, source); err != nil {
+		return nil, err
+	}
+	if source.Definition, err = readDefinition(ctx, git, folder, source.TreeID); err != nil {
+		return nil, err
+	}
+	if source.Markers, err = readMarkers(ctx, git, folder, source.TreeID); err != nil {
+		return nil, err
+	}
+	if err := pack(ctx, git, folder, opts, source); err != nil {
+		return nil, err
+	}
+	return source, nil
+}
+
+// TreeOf returns the tree of a commit that folder holds. finish_task names it to the server, by
+// rule 57.
+func TreeOf(ctx context.Context, folder, commit string, opts Options) (string, error) {
+	git, err := opts.git()
+	if err != nil {
+		return "", err
+	}
+	if !validObject(commit) {
+		return "", ErrCommitInvalid
+	}
+	held, err := resolve(ctx, git, folder, nil, commit+"^{commit}")
+	switch {
+	case err != nil:
+		return "", err
+	case held == "":
+		return "", ErrCommitMissing
+	}
+	tree, err := resolve(ctx, git, folder, nil, commit+"^{tree}")
+	if err != nil || tree == "" {
+		return "", ErrUnreadable
+	}
+	return tree, nil
+}
+
+// ErrBranchMissing says that a checkout has no branch of the given name.
+var ErrBranchMissing = errors.New("The checkout has no such branch, so no test source could be packed.")
+
+// BranchCommit returns the commit at the head of a local branch of folder, for PackTestSource
+// (rule 22).
+func BranchCommit(ctx context.Context, folder, branch string, opts Options) (string, error) {
+	git, err := opts.git()
+	if err != nil {
+		return "", err
+	}
+	if branch == "" || len(branch) > 255 || strings.HasPrefix(branch, "-") || branch == "HEAD" || !utf8.ValidString(branch) {
+		return "", ErrBranchMissing
+	}
+	if _, err := runGit(ctx, git, folder, nil, nil, "check-ref-format", "refs/heads/"+branch); err != nil {
+		if ctx.Err() != nil {
+			return "", ctx.Err()
+		}
+		return "", ErrBranchMissing
+	}
+	commit, err := resolve(ctx, git, folder, nil, "refs/heads/"+branch+"^{commit}")
+	switch {
+	case err != nil:
+		return "", err
+	case commit == "":
+		return "", ErrBranchMissing
+	}
+	return commit, nil
+}
+
+// snapshotWorkTree writes the tree of every file that Git would see into the folder's objects,
+// through a temporary index: read-tree of HEAD, add -A, and write-tree.
+func snapshotWorkTree(ctx context.Context, git, folder, tempDir string, source *Source) error {
+	head, err := resolve(ctx, git, folder, nil, "HEAD^{commit}")
+	if err != nil {
+		return err
+	}
+	scratch, err := os.MkdirTemp(tempDir, "test-index-")
+	if err != nil {
+		return ErrUnreadable
+	}
+	defer os.RemoveAll(scratch)
+	index := []string{"GIT_INDEX_FILE=" + filepath.Join(scratch, "index")}
+	read := []string{"read-tree", "--empty"}
+	headTree := emptyTree
+	if head != "" {
+		read = []string{"read-tree", head}
+		if headTree, err = resolve(ctx, git, folder, nil, head+"^{tree}"); err != nil || headTree == "" {
+			return ErrUnreadable
+		}
+	}
+	if _, err := runGit(ctx, git, folder, index, nil, read...); err != nil {
+		return err
+	}
+	if _, err := runGit(ctx, git, folder, index, nil, "add", "--all", "--", ":/"); err != nil {
+		return err
+	}
+	out, err := runGit(ctx, git, folder, index, nil, "write-tree")
+	if err != nil {
+		return err
+	}
+	tree := strings.TrimSpace(out)
+	if !validObject(tree) {
+		return ErrUnreadable
+	}
+	source.TreeID, source.Commit = tree, head
+	source.WithChanges = tree != headTree
+	return nil
+}
+
+// pack writes git archive of the tree into a file of TempDir, with its size and SHA-256. A source
+// over its limit is an error, and its file is removed.
+func pack(ctx context.Context, git, folder string, opts Options, source *Source) error {
+	limit := opts.MaxBytes
+	if limit == 0 {
+		limit = MaxSourceBytes
+	}
+	file, err := os.CreateTemp(opts.TempDir, "test-source-*.tar.gz")
+	if err != nil {
+		return ErrUnreadable
+	}
+	keep := false
+	defer func() {
+		_ = file.Close()
+		if !keep {
+			_ = os.Remove(file.Name())
+		}
+	}()
+	digest := sha256.New()
+	out := &limitedWriter{writer: io.MultiWriter(file, digest), limit: limit}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	cmd := gitCommand(ctx, git, folder, nil, "archive", "--format=tar.gz", source.TreeID)
+	cmd.Stdout = out
+	err = cmd.Run()
+	switch {
+	case out.over:
+		return ErrTooLarge
+	case ctx.Err() != nil:
+		return ctx.Err()
+	case err != nil:
+		return ErrUnreadable
+	}
+	if err := file.Sync(); err != nil {
+		return ErrUnreadable
+	}
+	source.Archive, source.Size, source.SHA256 = file.Name(), out.written, digest.Sum(nil)
+	keep = true
+	return nil
+}
+
+// readDefinition returns the test definition of the tree, or nil when the tree has none, when it
+// is larger than 16 KiB, or when it is not valid UTF-8. The server then sees no file.
+func readDefinition(ctx context.Context, git, folder, tree string) (*string, error) {
+	data, found, err := readBlob(ctx, git, folder, tree, DefinitionPath, DefinitionLimit)
+	if err != nil || !found || !utf8.Valid(data) {
+		return nil, err
+	}
+	text := string(data)
+	return &text, nil
+}
+
+// readBlob reads one file of a tree up to limit bytes. A file that is not a regular file, or that
+// is larger than limit, is reported as not found.
+func readBlob(ctx context.Context, git, folder, tree, path string, limit int) ([]byte, bool, error) {
+	out, err := runGit(ctx, git, folder, nil, nil, "ls-tree", "-z", "-l", "--full-tree", tree, "--", path)
+	if err != nil {
+		return nil, false, err
+	}
+	entry := strings.TrimSuffix(out, "\x00")
+	meta, name, cut := strings.Cut(entry, "\t")
+	fields := strings.Fields(meta)
+	if !cut || name != path || len(fields) != 4 || fields[1] != "blob" || (fields[0] != "100644" && fields[0] != "100755") {
+		return nil, false, nil
+	}
+	size, err := strconv.Atoi(fields[3])
+	if err != nil || size > limit || !validObject(fields[2]) {
+		return nil, false, nil
+	}
+	data, err := runGit(ctx, git, folder, nil, nil, "cat-file", "blob", fields[2])
+	if err != nil {
+		return nil, false, err
+	}
+	return []byte(data), true, nil
+}
+
+// isCheckout says whether folder is the top of a Git work tree.
+func isCheckout(ctx context.Context, git, folder string) bool {
+	if !filepath.IsAbs(folder) {
+		return false
+	}
+	out, err := runGit(ctx, git, folder, nil, nil, "rev-parse", "--is-inside-work-tree", "--show-prefix")
+	return err == nil && out == "true\n\n"
+}
+
+// resolve returns the object that name resolves to in folder, or an empty string when it does
+// not exist.
+func resolve(ctx context.Context, git, folder string, env []string, name string) (string, error) {
+	cmd := gitCommand(ctx, git, folder, env, "rev-parse", "--verify", "--quiet", "--end-of-options", name)
+	var out bytes.Buffer
+	cmd.Stdout = &limitedWriter{writer: &out, limit: gitOutputLimit}
+	err := cmd.Run()
+	var exit *exec.ExitError
+	switch {
+	case ctx.Err() != nil:
+		return "", ctx.Err()
+	case errors.As(err, &exit) && exit.ExitCode() == 1 && out.Len() == 0:
+		return "", nil
+	case err != nil:
+		return "", ErrUnreadable
+	}
+	object := strings.TrimSpace(out.String())
+	if !validObject(object) {
+		return "", ErrUnreadable
+	}
+	return object, nil
+}
+
+// runGit runs one Git command and returns its standard output, at most 1 MiB. A failure of Git is
+// ErrUnreadable.
+func runGit(ctx context.Context, git, folder string, env []string, stdin io.Reader, args ...string) (string, error) {
+	cmd := gitCommand(ctx, git, folder, env, args...)
+	cmd.Stdin = stdin
+	var out bytes.Buffer
+	limited := &limitedWriter{writer: &out, limit: gitOutputLimit}
+	cmd.Stdout = limited
+	err := cmd.Run()
+	switch {
+	case ctx.Err() != nil:
+		return "", ctx.Err()
+	case err != nil || limited.over:
+		return "", ErrUnreadable
+	}
+	return out.String(), nil
+}
+
+// gitCommand makes one Git command in folder. The folder's hooks, its file system monitor, a split
+// index and the automatic collection of garbage are off, Git asks no question, and its standard
+// error is dropped. The user's own Git settings stay in use, so that the ignore rules are the ones
+// that the agent's Git sees. No variable of Git from the client's environment reaches it, except
+// those that env names.
+func gitCommand(ctx context.Context, git, folder string, env []string, args ...string) *exec.Cmd {
+	prefix := []string{"-c", "core.hooksPath=" + os.DevNull, "-c", "core.fsmonitor=false",
+		"-c", "core.splitIndex=false", "-c", "gc.auto=0", "-c", "maintenance.auto=false"}
+	cmd := exec.CommandContext(ctx, git, append(prefix, args...)...)
+	cmd.Dir = folder
+	cmd.Env = gitEnvironment(env)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	cmd.Cancel = func() error {
+		if err := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL); err != nil {
+			return os.ErrProcessDone
+		}
+		return nil
+	}
+	cmd.WaitDelay = time.Second
+	return cmd
+}
+
+// gitEnvironment returns the client's environment without any variable of Git or of an askpass
+// program, with fixed settings and extra.
+func gitEnvironment(extra []string) []string {
+	env := make([]string, 0, 40)
+	for _, entry := range os.Environ() {
+		name, _, _ := strings.Cut(entry, "=")
+		switch {
+		case strings.HasPrefix(name, "GIT_"), name == "SSH_ASKPASS", name == "SSH_ASKPASS_REQUIRE",
+			name == "LC_ALL", name == "DISPLAY", name == "WAYLAND_DISPLAY":
+			continue
+		}
+		env = append(env, entry)
+	}
+	env = append(env, "LC_ALL=C", "GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0", "GIT_NO_LAZY_FETCH=1")
+	return append(env, extra...)
+}
+
+func (o Options) git() (string, error) {
+	if o.Git != "" {
+		return o.Git, nil
+	}
+	path, err := exec.LookPath("git")
+	if err != nil || !filepath.IsAbs(path) {
+		return "", ErrNoGit
+	}
+	return path, nil
+}
+
+// validObject says whether id is an object identifier: 40 or 64 lowercase hexadecimal characters.
+func validObject(id string) bool {
+	if len(id) != 40 && len(id) != 64 {
+		return false
+	}
+	for _, c := range id {
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
+}
+
+// limitedWriter passes at most limit bytes and then fails every write.
+type limitedWriter struct {
+	writer  io.Writer
+	limit   uint64
+	written uint64
+	over    bool
+}
+
+func (w *limitedWriter) Write(p []byte) (int, error) {
+	if w.over || uint64(len(p)) > w.limit-w.written {
+		w.over = true
+		return 0, ErrTooLarge
+	}
+	n, err := w.writer.Write(p)
+	w.written += uint64(n)
+	return n, err
+}

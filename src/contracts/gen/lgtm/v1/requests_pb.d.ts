@@ -221,6 +221,60 @@ export declare type Request = Message<"lgtm.v1.Request"> & {
    * @generated from field: optional lgtm.v1.PermissionRule rule = 15;
    */
   rule?: PermissionRule | undefined;
+
+  /**
+   * The answer that the agent recommends, at most 1,024 bytes. Absent when it recommends none.
+   * "Accept" answers with it. Stage 2, part 9, sprint I.
+   *
+   * @generated from field: optional string recommendation = 16;
+   */
+  recommendation?: string | undefined;
+
+  /**
+   * Why the agent recommends it, at most 4,096 bytes. Absent for none. Sprint I.
+   *
+   * @generated from field: optional string rationale = 17;
+   */
+  rationale?: string | undefined;
+
+  /**
+   * The evidence that the agent names: paths, addresses, commits or post identifiers, at most 16,
+   * each at most 1,024 bytes. Sprint I.
+   *
+   * @generated from field: repeated string references = 18;
+   */
+  references: string[];
+
+  /**
+   * The task that the request is about and that waits on it. Absent for none. Sprint I.
+   *
+   * @generated from field: optional string task_id = 19;
+   */
+  taskId?: string | undefined;
+
+  /**
+   * The sprint of that task, so that the sprint's page shows the request. Absent without a task.
+   * Sprint I.
+   *
+   * @generated from field: optional string sprint_id = 20;
+   */
+  sprintId?: string | undefined;
+
+  /**
+   * The number of the end result's statement that a question is about. Absent for none.
+   * Sprint I.
+   *
+   * @generated from field: optional uint32 statement = 21;
+   */
+  statement?: number | undefined;
+
+  /**
+   * The grant of the project that the lead asks for. Unspecified for none. "Accept" records the
+   * grant in the project's settings. Sprint I.
+   *
+   * @generated from field: lgtm.v1.LeadGrantKind grant = 22;
+   */
+  grant: LeadGrantKind;
 };
 
 /**
@@ -271,6 +325,14 @@ export declare type RequestAnswer = Message<"lgtm.v1.RequestAnswer"> & {
      */
     value: QuestionAnswers;
     case: "answers";
+  } | {
+    /**
+     * True when the owner accepted the recommendation or the grant. Stage 2, part 9, sprint I.
+     *
+     * @generated from field: bool accepted = 5;
+     */
+    value: boolean;
+    case: "accepted";
   } | { case: undefined; value?: undefined };
 };
 
@@ -472,6 +534,15 @@ export declare type AnswerRequestRequest = Message<"lgtm.v1.AnswerRequestRequest
      */
     value: QuestionAnswers;
     case: "answers";
+  } | {
+    /**
+     * "Accept": true answers a question with its recommendation, or with its grant. A request
+     * without either returns `invalid_argument`. Stage 2, part 9, sprint I.
+     *
+     * @generated from field: bool accept = 6;
+     */
+    value: boolean;
+    case: "accept";
   } | { case: undefined; value?: undefined };
 
   /**
@@ -1009,6 +1080,37 @@ export declare type QuestionAnswer = Message<"lgtm.v1.QuestionAnswer"> & {
 export declare const QuestionAnswerSchema: GenMessage<QuestionAnswer>;
 
 /**
+ * LeadGrantKind names one grant of a project's lead. Stage 2, part 9, sprint I.
+ *
+ * @generated from enum lgtm.v1.LeadGrantKind
+ */
+export enum LeadGrantKind {
+  /**
+   * @generated from enum value: LEAD_GRANT_KIND_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * ProjectSettings.lead_may_plan: create sprints and teams.
+   *
+   * @generated from enum value: LEAD_GRANT_KIND_PLAN = 1;
+   */
+  PLAN = 1,
+
+  /**
+   * ProjectSettings.lead_may_start: start workers.
+   *
+   * @generated from enum value: LEAD_GRANT_KIND_START_WORK = 2;
+   */
+  START_WORK = 2,
+}
+
+/**
+ * Describes the enum lgtm.v1.LeadGrantKind.
+ */
+export declare const LeadGrantKindSchema: GenEnum<LeadGrantKind>;
+
+/**
  * RequestState is whether a request waits.
  *
  * @generated from enum lgtm.v1.RequestState
@@ -1291,6 +1393,9 @@ export declare const RequestActionSchema: GenEnum<RequestAction>;
 
 /**
  * RequestService follows the requests that agents wait on and lets the owner answer them.
+ * From stage 2, part 9, sprint I, a request is also made by the tool ask_owner of the link. It
+ * shows as a question, with the recommendation, rationale, references, task, sprint, statement
+ * and grant that the agent gave.
  * The session rules of AgentService apply to every call, and its rules of Lgtm-Request-Key apply
  * to AnswerRequest and SetPermissionSettings.
  *

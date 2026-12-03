@@ -105,6 +105,14 @@ WHERE id = $1 RETURNING active_turn`, report.AgentId, report.RunId, report.Sessi
 	if err := recordLeadReference(tx, link.UseFeedRefresh(ctx), "agents", "", report.AgentId); err != nil {
 		return err
 	}
+	// The start began, so its sign-in works on the machine, and an agent that became idle takes a
+	// changed secret of its sign-in now (rules 21 and 40 of stage 2, part 6).
+	if err := s.recordStartOutcome(ctx, tx, machineID, report.AgentId, true); err != nil {
+		return err
+	}
+	if err := s.renewWhenIdle(ctx, tx, machineID, report.AgentId); err != nil {
+		return err
+	}
 	// A lead that was starting or resumed receives the notices about its workers that waited.
 	return s.sendWaitingNotices(ctx, tx, machineID, report.AgentId)
 }
@@ -121,6 +129,13 @@ func (s *Service) ApplyAgentStartFailed(ctx context.Context, tx *store.Tx, machi
 	}
 	if err := s.applyLeadRelease(ctx, tx, machineID, report.AgentId, report.StartId, reason, report.FirstCommit, true); err != nil {
 		return err
+	}
+	if reason == "signed_out" {
+		// The harness refused the start's sign-in on the machine, and the note of the failure names
+		// it (rules 40 and 46 of stage 2, part 6).
+		if err := s.recordStartOutcome(ctx, tx, machineID, report.AgentId, false); err != nil {
+			return err
+		}
 	}
 	if reason == "account_changed" || reason == "signed_out" {
 		return s.describeHarnessAgain(ctx, tx, machineID, report.AgentId)
@@ -187,6 +202,11 @@ func (s *Service) ApplyTurnEnded(ctx context.Context, tx *store.Tx, machineID st
 		return err
 	}
 	if err := s.continueAfterTurn(ctx, tx, report.AgentId, report.StartId, *lead.activeTurn, lead.holdsFolder); err != nil {
+		return err
+	}
+	// An agent that became idle takes a changed secret of its sign-in now (rule 21 of stage 2,
+	// part 6). One that a waiting message keeps working takes it after that turn.
+	if err := s.renewWhenIdle(ctx, tx, machineID, report.AgentId); err != nil {
 		return err
 	}
 	if err := s.workerChanged(ctx, tx, report.AgentId, WorkerChange{Kind: WorkerTurnEnded, Turn: *lead.activeTurn, Outcome: report.Outcome}); err != nil {
@@ -256,6 +276,13 @@ func (s *Service) applyLeadRelease(ctx context.Context, tx *store.Tx, machineID,
 		if err := s.deleteStopIntent(ctx, tx, machineID, agentID, startID); err != nil {
 			return err
 		}
+	}
+	// A start that the new secret of its sign-in ended starts again on its saved conversation
+	// (rule 21 of stage 2, part 6).
+	if renewing, err := renewalStopping(ctx, tx, agentID); err != nil {
+		return err
+	} else if renewing && !lead.final() && !startFailed && intent != nil {
+		return s.finishRenewal(ctx, tx, machineID, agentID, lead.lastTurn)
 	}
 	if lead.final() {
 		_, err := tx.Exec(ctx, `
@@ -448,6 +475,14 @@ func startFailureReason(reason linkv1.AgentReportReason) string {
 	case linkv1.AgentReportReason_AGENT_REPORT_REASON_MACHINE_RESTARTED:
 		// The machine restarted before the start finished. The agent resumes by itself.
 		return "machine_restarted"
+	case linkv1.AgentReportReason_AGENT_REPORT_REASON_ISOLATION_UNAVAILABLE:
+		// The machine's sandbox did not pass its probe, or a harness's own sandbox does not start
+		// inside it at the start's level. The watch publishes it as
+		// AGENT_FAILURE_REASON_ISOLATION_UNAVAILABLE. Stage 2, part 12.
+		return "isolation_unavailable"
+	case linkv1.AgentReportReason_AGENT_REPORT_REASON_MEMORY_LIMIT:
+		// The memory limit of the machine's agents ended the harness. Stage 2, part 12.
+		return "memory_limit"
 	case linkv1.AgentReportReason_AGENT_REPORT_REASON_OTHER:
 		return "other"
 	default:
@@ -475,6 +510,9 @@ func leadEndReason(reason linkv1.AgentReportReason) string {
 	case linkv1.AgentReportReason_AGENT_REPORT_REASON_CLIENT_UPDATED:
 		// A new client program could not keep the agent. The agent resumes by itself.
 		return "client_updated"
+	case linkv1.AgentReportReason_AGENT_REPORT_REASON_MEMORY_LIMIT:
+		// The memory limit of the machine's agents ended the harness. Stage 2, part 12.
+		return "memory_limit"
 	case linkv1.AgentReportReason_AGENT_REPORT_REASON_OTHER:
 		return "other"
 	default:

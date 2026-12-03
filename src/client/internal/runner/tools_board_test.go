@@ -21,8 +21,9 @@ var (
 	wantLeadTools = []string{"start_worker", "message_worker", "read_worker", "stop_worker", "list_workers",
 		"plan_sprint", "update_sprint", "move_sprint", "add_tasks", "update_task", "assign_task",
 		"list_tasks", "read_task", "post", "read_posts", "write_end_result", "move_project",
-		"start_review_round", "close_review_round"}
-	wantWorkerTools = []string{"list_tasks", "read_task", "claim_task", "finish_task", "post", "read_posts"}
+		"start_review_round", "close_review_round", "run_tests", "read_test_run", "ask_owner"}
+	wantWorkerTools = []string{"list_tasks", "read_task", "claim_task", "finish_task", "post", "read_posts",
+		"run_tests", "read_test_run", "ask_owner"}
 )
 
 // listToolNames asks the tool server of one start for its list and returns the names.
@@ -338,8 +339,8 @@ func TestBoardToolSchemas(t *testing.T) {
 		check(name, field.Message(), schema)
 		listed++
 	}
-	if listed != 21 {
-		t.Fatalf("the tool server defines %d tools, want 21", listed)
+	if listed != 24 {
+		t.Fatalf("the tool server defines %d tools, want 24", listed)
 	}
 }
 

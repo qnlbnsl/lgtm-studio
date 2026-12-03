@@ -3,6 +3,7 @@ package usage
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -37,6 +38,21 @@ func SlotID(machineID, harness string) string {
 	return machineID + "/" + harness
 }
 
+// signInSlotPrefix begins the identifier of the account row of a sign-in. Stage 2, part 6.
+const signInSlotPrefix = "sign-in/"
+
+// SignInSlotID is the stable identifier of the account row of a sign-in of the server, which every
+// machine that uses the sign-in shares (rule 48 of stage 2, part 6). The row's machine column holds
+// the same identifier, because the row belongs to no machine.
+func SignInSlotID(signInID string) string {
+	return signInSlotPrefix + signInID
+}
+
+// signInOfSlot returns the sign-in of an account row, or false for the row of a machine.
+func signInOfSlot(id string) (string, bool) {
+	return strings.CutPrefix(id, signInSlotPrefix)
+}
+
 // Limit is one stored window of an account's limits.
 type Limit struct {
 	Key             string
@@ -58,6 +74,29 @@ type Account struct {
 	OrdinaryUsageAllowed *bool
 	Denied               bool
 	Limits               []Limit
+}
+
+// ReadSignInAccount reads the account row of a sign-in, if a machine described it, with the
+// identifier that this machine reported for the sign-in's account. The identifier is empty while
+// this machine reported none. The usage of the row counts on every machine.
+func ReadSignInAccount(ctx context.Context, q machines.Querier, machineID, signInID string) (Account, string, bool, error) {
+	accounts, err := readAccounts(ctx, q, "WHERE a.id = $1", SignInSlotID(signInID))
+	if err != nil || len(accounts) == 0 {
+		return Account{}, "", false, err
+	}
+	accountID, err := signInAccountOn(ctx, q, signInID, machineID)
+	return accounts[0], accountID, err == nil, err
+}
+
+// signInAccountOn returns the identifier that a machine reported for a sign-in's account, or empty.
+func signInAccountOn(ctx context.Context, q machines.Querier, signInID, machineID string) (string, error) {
+	var accountID string
+	err := q.QueryRow(ctx, `
+SELECT account_id FROM usage_sign_in_accounts WHERE sign_in_id = $1 AND machine_id = $2`, signInID, machineID).Scan(&accountID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil
+	}
+	return accountID, err
 }
 
 // ReadAccount reads the account of one machine and harness pair, if the machine described it.
@@ -159,15 +198,23 @@ func (s *Service) ApplyHarnessDescribed(ctx context.Context, tx *store.Tx, machi
 	if !supportedHarness(harness) {
 		return nil
 	}
-	var newest bool
+	// The newest description of the pair may run with a sign-in of the server, whose account row
+	// the sign-in keys (rule 48 of stage 2, part 6).
+	var signInID *string
 	err := tx.QueryRow(ctx, `
-SELECT EXISTS (SELECT FROM harness_choices
-               WHERE machine_id = $1 AND harness = $2 AND describe_command_id = $3 AND present)`,
-		machineID, harness, report.GetCommandId()).Scan(&newest)
-	if err != nil || !newest {
+SELECT sign_in_id FROM harness_choices
+WHERE machine_id = $1 AND harness = $2 AND describe_command_id = $3 AND present`,
+		machineID, harness, report.GetCommandId()).Scan(&signInID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
 		return err
 	}
 	description := report.GetDescription()
+	if signInID != nil {
+		return applySignInDescribed(ctx, tx, machineID, harness, *signInID, report)
+	}
 	switch {
 	case description != nil && description.GetSignedIn():
 		if err := bindAccount(ctx, tx, machineID, harness, description.AccountId); err != nil {
@@ -212,17 +259,135 @@ func (s *Service) ApplyHarnessesFound(ctx context.Context, tx *store.Tx, machine
 }
 
 // ApplyAccountUsageObserved stores a reading that the machine sent while the harness worked. A
-// reading of another account than the slot's current binding changes nothing.
+// reading of another account than the slot's current binding changes nothing. A reading that names
+// a sign-in of the server goes to the sign-in's row (rule 47 of stage 2, part 6).
 func (s *Service) ApplyAccountUsageObserved(ctx context.Context, tx *store.Tx, machineID string, event *linkv1.Event) error {
 	reading := event.GetAccountUsageObserved()
 	if !supportedHarness(reading.GetHarness()) || reading.GetAccountId() == "" {
 		return nil
 	}
+	if reading.SignInId != nil {
+		return applySignInReading(ctx, tx, machineID, reading.GetSignInId(), reading)
+	}
 	return applyReading(ctx, tx, machineID, reading)
 }
 
-// RemoveMachine removes the current account rows of a removed machine. Recorded turns stay.
+// applySignInDescribed binds a sign-in's row to the account that a description with the sign-in
+// names on the machine, and stores the description's first reading. The machine's own row of the
+// harness goes, because its agents now run with the server's sign-ins. A description that reports
+// signed out forgets the machine's account of the sign-in, and the row keeps the readings of the
+// other machines.
+func applySignInDescribed(ctx context.Context, tx *store.Tx, machineID, harness, signInID string, report *linkv1.HarnessDescribed) error {
+	if err := removeSlot(ctx, tx, SlotID(machineID, harness)); err != nil {
+		return err
+	}
+	description := report.GetDescription()
+	switch {
+	case description != nil && description.GetSignedIn():
+		if err := bindSignInAccount(ctx, tx, signInID, machineID, harness, description.AccountId); err != nil {
+			return err
+		}
+		if reading := description.GetAccountUsage(); reading != nil && reading.GetAccountId() != "" &&
+			reading.GetAccountId() == description.GetAccountId() {
+			return applySignInReading(ctx, tx, machineID, signInID, reading)
+		}
+		return nil
+	case description != nil,
+		report.GetFailure() == linkv1.HarnessDescriptionFailure_HARNESS_DESCRIPTION_FAILURE_SIGNED_OUT:
+		_, err := tx.Exec(ctx, `DELETE FROM usage_sign_in_accounts WHERE sign_in_id = $1 AND machine_id = $2`, signInID, machineID)
+		return err
+	default:
+		return nil
+	}
+}
+
+// bindSignInAccount records the account that a machine reports for a sign-in. The client derives
+// the account's identifier with a key of its own machine, so each machine's identifier is kept
+// apart, and a reading is compared with the identifier of the machine that sent it. When a machine
+// reports another account than it reported before under the same sign-in, the readings of the old
+// account are dropped (rule 49). A failed read of the account keeps everything; a read without an
+// identity forgets the machine's account.
+func bindSignInAccount(ctx context.Context, tx *store.Tx, signInID, machineID, harness string, described *string) error {
+	id := SignInSlotID(signInID)
+	if described == nil {
+		return ensureSignInSlot(ctx, tx, id, harness, nil, false)
+	}
+	if *described == "" {
+		if _, err := tx.Exec(ctx, `DELETE FROM usage_sign_in_accounts WHERE sign_in_id = $1 AND machine_id = $2`,
+			signInID, machineID); err != nil {
+			return err
+		}
+		return ensureSignInSlot(ctx, tx, id, harness, nil, false)
+	}
+	previous, err := signInAccountOn(ctx, tx, signInID, machineID)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `
+INSERT INTO usage_sign_in_accounts (sign_in_id, machine_id, account_id) VALUES ($1, $2, $3)
+ON CONFLICT (sign_in_id, machine_id) DO UPDATE SET account_id = EXCLUDED.account_id`, signInID, machineID, *described); err != nil {
+		return err
+	}
+	return ensureSignInSlot(ctx, tx, id, harness, described, previous != "" && previous != *described)
+}
+
+// ensureSignInSlot keeps the row of a sign-in as a signed-in account. The row shows the identifier
+// of the first machine that reported the account, or of the machine whose change of account reset
+// it; the identifiers of every machine are in usage_sign_in_accounts. reset drops the readings, the
+// provider's decision and a denial, as for a changed account.
+func ensureSignInSlot(ctx context.Context, tx *store.Tx, id, harness string, accountID *string, reset bool) error {
+	if reset {
+		if _, err := tx.Exec(ctx, "DELETE FROM usage_limits WHERE account_row = $1", id); err != nil {
+			return err
+		}
+	}
+	initial := ""
+	if accountID != nil {
+		initial = *accountID
+	}
+	tag, err := tx.Exec(ctx, `
+INSERT INTO usage_accounts (id, machine_id, harness, account_id, signed_in) VALUES ($1, $1, $2, $3, true)
+ON CONFLICT (id) DO UPDATE SET
+    account_id = CASE WHEN $4 AND ($5 OR usage_accounts.account_id = '') THEN EXCLUDED.account_id
+        ELSE usage_accounts.account_id END,
+    signed_in = true,
+    observed_at = CASE WHEN $5 THEN NULL ELSE usage_accounts.observed_at END,
+    ordinary_usage_allowed = CASE WHEN $5 THEN NULL ELSE usage_accounts.ordinary_usage_allowed END,
+    denied = CASE WHEN $5 THEN false ELSE usage_accounts.denied END
+WHERE NOT usage_accounts.signed_in OR $5 OR ($4 AND usage_accounts.account_id = '')`,
+		id, harness, initial, accountID != nil, reset)
+	if err != nil || tag.RowsAffected() == 0 {
+		return err
+	}
+	return recordAccount(ctx, tx, id, store.Saved)
+}
+
+// applySignInReading stores a reading of a sign-in's account that a machine sent. A reading of
+// another account than the one that the same machine reported for the sign-in changes nothing.
+// The newest reading of each window wins, whichever machine sent it (rule 48).
+func applySignInReading(ctx context.Context, tx *store.Tx, machineID, signInID string, reading *linkv1.AccountUsageObserved) error {
+	accountID, err := signInAccountOn(ctx, tx, signInID, machineID)
+	if err != nil || accountID == "" || accountID != reading.GetAccountId() {
+		return err
+	}
+	return storeReading(ctx, tx, SignInSlotID(signInID), reading)
+}
+
+// removeSlot removes an account row and its readings.
+func removeSlot(ctx context.Context, tx *store.Tx, id string) error {
+	tag, err := tx.Exec(ctx, "DELETE FROM usage_accounts WHERE id = $1", id)
+	if err != nil || tag.RowsAffected() == 0 {
+		return err
+	}
+	return recordAccount(ctx, tx, id, store.Removed)
+}
+
+// RemoveMachine removes the current account rows of a removed machine and the accounts that it
+// reported for sign-ins. The rows of the sign-ins stay. Recorded turns stay.
 func (s *Service) RemoveMachine(ctx context.Context, tx *store.Tx, machineID string) error {
+	if _, err := tx.Exec(ctx, "DELETE FROM usage_sign_in_accounts WHERE machine_id = $1", machineID); err != nil {
+		return err
+	}
 	rows, err := tx.Query(ctx, "DELETE FROM usage_accounts WHERE machine_id = $1 RETURNING id", machineID)
 	if err != nil {
 		return err
@@ -258,7 +423,14 @@ ORDER BY bound_at DESC LIMIT 1`, start.GetAgentId(), machineID, start.GetHarness
 			return err
 		}
 	}
-	if accountID == "" {
+	if accountID == "" && start.SignInId != nil {
+		// A start with a sign-in of the server expects the account that the machine reported for
+		// the sign-in. Stage 2, part 6.
+		var err error
+		if accountID, err = signInAccountOn(ctx, tx, start.GetSignInId(), machineID); err != nil {
+			return err
+		}
+	} else if accountID == "" {
 		err := tx.QueryRow(ctx, "SELECT account_id FROM usage_accounts WHERE id = $1 AND signed_in",
 			SlotID(machineID, start.GetHarness())).Scan(&accountID)
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
@@ -343,12 +515,8 @@ ON CONFLICT (id) DO UPDATE SET account_id = EXCLUDED.account_id, signed_in = EXC
 func applyReading(ctx context.Context, tx *store.Tx, machineID string, reading *linkv1.AccountUsageObserved) error {
 	id := SlotID(machineID, reading.GetHarness())
 	var current string
-	var signedIn, denied bool
-	var newest *time.Time
-	var allowed *bool
-	err := tx.QueryRow(ctx, `
-SELECT account_id, signed_in, observed_at, ordinary_usage_allowed, denied FROM usage_accounts WHERE id = $1`, id).
-		Scan(&current, &signedIn, &newest, &allowed, &denied)
+	var signedIn bool
+	err := tx.QueryRow(ctx, `SELECT account_id, signed_in FROM usage_accounts WHERE id = $1`, id).Scan(&current, &signedIn)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
@@ -357,6 +525,23 @@ SELECT account_id, signed_in, observed_at, ordinary_usage_allowed, denied FROM u
 	}
 	if !signedIn || current == "" || current != reading.GetAccountId() {
 		return nil
+	}
+	return storeReading(ctx, tx, id, reading)
+}
+
+// storeReading stores a reading of the account of a row whose binding the caller checked.
+func storeReading(ctx context.Context, tx *store.Tx, id string, reading *linkv1.AccountUsageObserved) error {
+	var signedIn, denied bool
+	var newest *time.Time
+	var allowed *bool
+	err := tx.QueryRow(ctx, `
+SELECT signed_in, observed_at, ordinary_usage_allowed, denied FROM usage_accounts WHERE id = $1`, id).
+		Scan(&signedIn, &newest, &allowed, &denied)
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && !signedIn) {
+		return nil
+	}
+	if err != nil {
+		return err
 	}
 	var observedAt time.Time
 	if err := tx.QueryRow(ctx, "SELECT least($1::timestamptz, clock_timestamp())",
@@ -442,9 +627,20 @@ func markExhausted(ctx context.Context, tx *store.Tx, machineID, harness, accoun
 		return nil
 	}
 	id := SlotID(machineID, harness)
+	// An account that the machine reported for a sign-in of the server is the sign-in's row, which
+	// any machine's identifier of the account may name. Stage 2, part 6.
+	var signInID string
+	err := tx.QueryRow(ctx, `
+SELECT sign_in_id FROM usage_sign_in_accounts WHERE machine_id = $1 AND account_id = $2 LIMIT 1`, machineID, accountID).Scan(&signInID)
+	switch {
+	case err == nil:
+		id = SignInSlotID(signInID)
+	case !errors.Is(err, pgx.ErrNoRows):
+		return err
+	}
 	tag, err := tx.Exec(ctx, `
 UPDATE usage_accounts AS a SET denied = true
-WHERE a.id = $1 AND a.account_id = $2 AND a.signed_in AND NOT a.denied AND NOT EXISTS (
+WHERE a.id = $1 AND (a.account_id = $2 OR a.id <> a.machine_id) AND a.signed_in AND NOT a.denied AND NOT EXISTS (
     SELECT FROM usage_limits AS l
     WHERE l.account_row = a.id AND (l.signal = $3 OR l.used_basis_points >= $4)
       AND (l.resets_at IS NULL OR l.resets_at > clock_timestamp())

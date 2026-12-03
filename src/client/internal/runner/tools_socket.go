@@ -18,8 +18,10 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/testsource"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
 )
 
 // ToolCaller is the caller of LinkService.CallTool that the link offers the runner. It fills the
@@ -297,9 +299,12 @@ func (r *Runner) toolSetOf(secret string) (linkv1.AgentToolSet, error) {
 func (r *Runner) relayTool(ctx context.Context, secret string, call *linkv1.CallToolRequest) (*linkv1.CallToolResponse, error) {
 	r.mu.Lock()
 	l := r.liveToolLeadLocked(secret)
-	var agent, start, run string
+	var agent, start, run, folder string
 	if l != nil {
 		agent, start, run = l.agent, l.id, l.run
+		if l.checkout != nil {
+			folder = l.checkout.Path
+		}
 	}
 	r.mu.Unlock()
 	if l == nil {
@@ -323,7 +328,7 @@ func (r *Runner) relayTool(ctx context.Context, secret string, call *linkv1.Call
 	case *linkv1.CallToolRequest_PlanSprint, *linkv1.CallToolRequest_UpdateSprint, *linkv1.CallToolRequest_MoveSprint,
 		*linkv1.CallToolRequest_AddTasks, *linkv1.CallToolRequest_UpdateTask, *linkv1.CallToolRequest_AssignTask,
 		*linkv1.CallToolRequest_ListTasks, *linkv1.CallToolRequest_ReadTask, *linkv1.CallToolRequest_ClaimTask,
-		*linkv1.CallToolRequest_FinishTask, *linkv1.CallToolRequest_Post, *linkv1.CallToolRequest_ReadPosts,
+		*linkv1.CallToolRequest_Post, *linkv1.CallToolRequest_ReadPosts,
 		*linkv1.CallToolRequest_WriteEndResult, *linkv1.CallToolRequest_MoveProject,
 		*linkv1.CallToolRequest_StartReviewRound, *linkv1.CallToolRequest_CloseReviewRound:
 		// The tools of the board. The server refuses a tool of another set than the start's.
@@ -335,6 +340,33 @@ func (r *Runner) relayTool(ctx context.Context, secret string, call *linkv1.Call
 		// The tools of the agent of a repository (item s1-repo-C3). The server refuses them to any
 		// other caller with NOT_A_REPOSITORY_AGENT.
 		request.Tool = call.GetTool()
+	case *linkv1.CallToolRequest_FinishTask:
+		// The client names the tree of the finish's commit, for the gate of rule 57 of the testing
+		// client. A commit that the checkout does not hold has no tree, and the server decides.
+		finish := proto.CloneOf(tool.FinishTask)
+		finish.TreeId = nil
+		if commit := finish.GetCommit(); commit != "" && folder != "" {
+			if tree, err := testsource.TreeOf(ctx, folder, commit, testsource.Options{}); err == nil {
+				finish.TreeId = &tree
+			}
+		}
+		request.Tool = &linkv1.CallToolRequest_FinishTask{FinishTask: finish}
+	case *linkv1.CallToolRequest_RunTests:
+		// The client packs the source of the agent's checkout before the call leaves, by rules 15
+		// to 19 of the testing client. The agent's turn waits for the call, so no edit lands
+		// between the call and the snapshot.
+		tests := proto.CloneOf(tool.RunTests)
+		if tests.GetScope() == linkv1.TestScope_TEST_SCOPE_UNSPECIFIED {
+			tests.Scope = linkv1.TestScope_TEST_SCOPE_CHANGED
+		}
+		source, err := r.packTestSource(ctx, folder, agent, start, tests.GetCommit())
+		if err != nil {
+			return nil, err
+		}
+		tests.Source = source
+		request.Tool = &linkv1.CallToolRequest_RunTests{RunTests: tests}
+	case *linkv1.CallToolRequest_ReadTestRun:
+		request.Tool = tool
 	default:
 		return nil, errToolsRefused
 	}
@@ -351,6 +383,43 @@ func (r *Runner) relayTool(ctx context.Context, secret string, call *linkv1.Call
 	default:
 		return nil, cmp.Or(toolRelayError(err), errToolsRefused)
 	}
+}
+
+// testSourceFolder names the runner's folder of packed sources. A source lives there only while
+// its call sends it.
+const testSourceFolder = "test-sources"
+
+// packTestSource snapshots the agent's checkout, or the named commit of it, makes sure that the
+// server holds the source, and returns the source of the call. An error is the sentence that the
+// agent reads, and no run is made.
+func (r *Runner) packTestSource(ctx context.Context, folder, agent, start, commit string) (*linkv1.TestSource, error) {
+	sender, ok := r.opts.Tools.(testsource.Sender)
+	if !ok {
+		return nil, errToolsNoLink
+	}
+	if folder == "" {
+		return nil, testsource.ErrNotRepository
+	}
+	scratch := filepath.Join(r.dir, testSourceFolder)
+	if err := os.MkdirAll(scratch, 0o700); err != nil {
+		return nil, testsource.ErrUnreadable
+	}
+	source, err := testsource.Snapshot(ctx, folder, commit, testsource.Options{TempDir: scratch})
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, errToolsNoAnswer
+		}
+		return nil, err
+	}
+	defer source.Remove()
+	owner := testsource.AgentOwner(&linkv1.AgentStartRef{AgentId: agent, StartId: start})
+	if err := testsource.Upload(ctx, sender, source, owner); err != nil {
+		if ctx.Err() != nil {
+			return nil, errToolsNoAnswer
+		}
+		return nil, testsource.ErrNotStored
+	}
+	return source.Message(), nil
 }
 
 // toolRelayError keeps a link error that says the server could not be reached. The link's caller

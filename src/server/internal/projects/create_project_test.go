@@ -85,7 +85,12 @@ func (f *createProjectFixture) projectService(t *testing.T, db *store.Store, com
 func (f *createProjectFixture) applyLimit(t *testing.T, machine string, limit uint32) {
 	t.Helper()
 	if err := f.db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
-		return f.registry.ApplyFacts(ctx, tx, machine, &linkv1.Facts{Os: "Linux", AgentLimit: limit})
+		if err := f.registry.ApplyFacts(ctx, tx, machine, &linkv1.Facts{Os: "Linux", AgentLimit: limit}); err != nil {
+			return err
+		}
+		// From stage 2, part 12, a machine runs agents only when its sandbox works.
+		return f.registry.ApplyIsolation(ctx, tx, machine, &linkv1.Isolation{
+			Kind: linkv1.IsolationKind_ISOLATION_KIND_BUBBLEWRAP, State: linkv1.IsolationState_ISOLATION_STATE_WORKS}, time.Now())
 	}); err != nil {
 		t.Fatal("The machine fixture could not apply its agent limit.")
 	}

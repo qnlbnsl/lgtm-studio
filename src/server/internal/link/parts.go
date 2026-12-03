@@ -35,6 +35,11 @@ const (
 	// CommandCompact asks the harness to compact an idle agent's conversation as a turn. Stage 2,
 	// part 8.
 	CommandCompact CommandKind = "compact"
+	// The four commands of test runs. Stage 2, part 11.
+	CommandListTests      CommandKind = "list_tests"
+	CommandRunTestPart    CommandKind = "run_test_part"
+	CommandStopTestJob    CommandKind = "stop_test_job"
+	CommandPackTestSource CommandKind = "pack_test_source"
 )
 
 type ReportKind string
@@ -64,6 +69,13 @@ const (
 	ReportBranchLogSeen ReportKind = "branch_log_seen"
 	// ReportContextObserved is a reading of an agent's context window. Stage 2, part 8.
 	ReportContextObserved ReportKind = "context_observed"
+	// The reports of test runs. Stage 2, part 11. The Machines part stores ReportTestToolsFound
+	// before a part's route sees it.
+	ReportTestToolsFound   ReportKind = "test_tools_found"
+	ReportTestsListed      ReportKind = "tests_listed"
+	ReportTestResults      ReportKind = "test_results"
+	ReportTestPartEnded    ReportKind = "test_part_ended"
+	ReportTestSourcePacked ReportKind = "test_source_packed"
 )
 
 type SettlementOutcome string
@@ -150,6 +162,24 @@ type PartHooks struct {
 	// both. Neither call's body is stored or logged. Stage 2, part 6.
 	GetSignIn GetSignInHandler
 	PutSignIn PutSignInHandler
+	// TestSources answers the three calls of test sources beside the stream. One part provides it.
+	// Stage 2, part 11.
+	TestSources TestSources
+}
+
+// TestSources keeps the sources of test runs. Link authenticates the machine of the current stream
+// and checks each message's shape; the part checks who may send or fetch a source. Stage 2, part 11.
+type TestSources interface {
+	// HasTestSource answers in Link's write, which holds the lock of the machine, whether the
+	// server holds the tree of the header, and lets the header's owner use a held tree.
+	HasTestSource(ctx context.Context, tx *store.Tx, machineID string, header *linkv1.TestSourceHeader) (bool, error)
+	// StoreTestSource checks the header's owner, reads the data with next until it reports no
+	// more, and stores the source when its byte count and digest match the header. It runs its own
+	// writes, and it never holds the machine's lock.
+	StoreTestSource(ctx context.Context, machineID string, header *linkv1.TestSourceHeader, next func() ([]byte, bool, error)) (bool, error)
+	// SendTestSource checks that the machine holds an open job of a run of the tree, then sends the
+	// header and the data in order.
+	SendTestSource(ctx context.Context, machineID, jobID, treeID string, send func(*linkv1.GetTestSourceResponse) error) error
 }
 
 // InventoryRole names the part that owns an inventory callback.
@@ -265,6 +295,9 @@ func (s *State) RegisterPart(hooks PartHooks) error {
 			return errDuplicatePartRoute
 		}
 	}
+	if hooks.TestSources != nil && s.testSources() != nil {
+		return errDuplicatePartRoute
+	}
 	maps.Copy(s.commandSettled, hooks.CommandSettled)
 	maps.Copy(s.reportApplied, hooks.ReportApplied)
 	if hooks.GetStartInstructions != nil {
@@ -288,6 +321,7 @@ func (s *State) RegisterPart(hooks PartHooks) error {
 		AgentStartEnqueued: hooks.AgentStartEnqueued,
 		GetSignIn:          hooks.GetSignIn,
 		PutSignIn:          hooks.PutSignIn,
+		TestSources:        hooks.TestSources,
 	})
 	return nil
 }
@@ -444,6 +478,16 @@ func (s *State) signInHandlers() (GetSignInHandler, PutSignInHandler) {
 		}
 	}
 	return nil, nil
+}
+
+// testSources returns the registered keeper of test sources, or nil. Stage 2, part 11.
+func (s *State) testSources() TestSources {
+	for _, hooks := range s.lifecycleHooks {
+		if hooks.TestSources != nil {
+			return hooks.TestSources
+		}
+	}
+	return nil
 }
 
 // AgentStartEnqueued tells the registered part the identifier of a stored agent start.

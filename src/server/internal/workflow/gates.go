@@ -123,8 +123,10 @@ func count(n int, one, many string) string {
 }
 
 // StepsMessage composes the message that brings a phase's steps to the lead: the heading, the
-// phase's steps, the settings that apply, and the moves out of the phase with their gates. The
-// message is cut to MaxStepsMessageBytes on a character boundary.
+// phase's steps, its blocks in their order with the role and the steps of each, the settings that
+// apply, and the moves out of the phase with their blocks and gates. A phase without blocks is one
+// block, which its lead does, and its message names no block. The message is cut to
+// MaxStepsMessageBytes on a character boundary.
 func StepsMessage(w *webv1.Workflow, phaseID, heading string) string {
 	phase := Phase(w, phaseID)
 	var b strings.Builder
@@ -133,10 +135,22 @@ func StepsMessage(w *webv1.Workflow, phaseID, heading string) string {
 	if phase != nil {
 		name = phase.GetName()
 	}
+	blocks := phase.GetBlocks()
 	if steps := strings.TrimRight(phase.GetSteps(), "\n"); steps != "" {
 		b.WriteString("\n\nThe steps of " + name + ":\n" + steps)
-	} else {
+	} else if len(blocks) == 0 {
 		b.WriteString("\n\n" + name + " has no steps.")
+	}
+	if len(blocks) > 0 {
+		b.WriteString("\n\n" + name + " runs in " + count(len(blocks), "block", "blocks") + ", in this order.")
+	}
+	for i, block := range blocks {
+		fmt.Fprintf(&b, "\n\nBlock %d, %s, is done by %s.", i+1, block.GetName(), roleWords(block.GetRole()))
+		if steps := strings.TrimRight(block.GetSteps(), "\n"); steps != "" {
+			b.WriteString(" Its steps:\n" + steps)
+		} else {
+			b.WriteString(" It has no steps.")
+		}
 	}
 	b.WriteString("\n\nThe settings: " + settingsWords(w.GetSettings()))
 	var moves []string
@@ -144,7 +158,14 @@ func StepsMessage(w *webv1.Workflow, phaseID, heading string) string {
 		if move.GetFromPhaseId() != phaseID {
 			continue
 		}
-		line := "- To " + phaseName(w, move.GetToPhaseId()) + ", by " + actorWords(move.GetBy()) + " (" + move.GetLabel() + ")"
+		line := "- To " + phaseName(w, move.GetToPhaseId())
+		if from := move.GetFromBlockId(); from != "" {
+			line = "- From the block " + blockName(w, from) + " to " + phaseName(w, move.GetToPhaseId())
+		}
+		if to := move.GetToBlockId(); to != "" {
+			line += ", block " + blockName(w, to)
+		}
+		line += ", by " + actorWords(move.GetBy()) + " (" + move.GetLabel() + ")"
 		if condition := gateConditions[move.GetGate()]; condition != "" {
 			line += ", " + condition
 		}
@@ -163,6 +184,30 @@ func phaseName(w *webv1.Workflow, id string) string {
 		return phase.GetName()
 	}
 	return id
+}
+
+func blockName(w *webv1.Workflow, id string) string {
+	if block := Block(w, id); block != nil {
+		return block.GetName()
+	}
+	return id
+}
+
+// roleWords names the agent of a block's role.
+func roleWords(role webv1.AgentRole) string {
+	switch role {
+	case webv1.AgentRole_AGENT_ROLE_PROJECT_LEAD:
+		return "the project lead"
+	case webv1.AgentRole_AGENT_ROLE_TEAM_LEAD:
+		return "the team lead"
+	case webv1.AgentRole_AGENT_ROLE_BUILDER:
+		return "a builder"
+	case webv1.AgentRole_AGENT_ROLE_TEST_WRITER:
+		return "a test writer"
+	case webv1.AgentRole_AGENT_ROLE_REVIEWER:
+		return "a reviewer"
+	}
+	return "the lead"
 }
 
 func actorWords(by webv1.MoveActor) string {

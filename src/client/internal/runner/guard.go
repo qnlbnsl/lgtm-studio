@@ -20,6 +20,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/config"
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/sandbox"
 )
 
 type guardSpec struct {
@@ -29,6 +30,9 @@ type guardSpec struct {
 	Env          []string
 	JournalPath  string
 	StartupLimit time.Duration
+	// Terminal is the pseudo-terminal of a sign-in program (signin_terminal.go). The program uses it
+	// as its standard input, output and error, and Input and Output stay nil. The caller keeps it.
+	Terminal *os.File
 }
 
 type guardProcess struct {
@@ -101,8 +105,16 @@ func startGuard(ctx context.Context, spec guardSpec) (*guardProcess, error) {
 	}
 
 	var control, status, input, output guardPipe
-	if !openGuardPipes(&control, &status, &input, &output) {
+	pipes := []*guardPipe{&control, &status, &input, &output}
+	if spec.Terminal != nil {
+		pipes = pipes[:2]
+	}
+	if !openGuardPipes(pipes...) {
 		return nil, errGuardStart
+	}
+	stdin, stdout := input.read, output.write
+	if spec.Terminal != nil {
+		stdin, stdout = spec.Terminal, spec.Terminal
 	}
 	started := false
 	defer func() {
@@ -113,9 +125,9 @@ func startGuard(ctx context.Context, spec guardSpec) (*guardProcess, error) {
 	}()
 	handoff := guardHandoff{
 		ParentPID: os.Getpid(), JournalPath: spec.JournalPath, Launch: spec.Launch, Env: env,
-		StartupLimit: spec.StartupLimit,
+		StartupLimit: spec.StartupLimit, Terminal: spec.Terminal != nil,
 	}
-	cmd, err := startGuardHelper(ctx, helper, handoff, control.read, status.write, spec.Directory, lease, input.read, output.write)
+	cmd, err := startGuardHelper(ctx, helper, handoff, control.read, status.write, spec.Directory, lease, stdin, stdout)
 	if err != nil {
 		return nil, guardStartupError(ctx, err)
 	}
@@ -124,6 +136,9 @@ func startGuard(ctx context.Context, spec guardSpec) (*guardProcess, error) {
 	go func() {
 		if cmd.Wait() != nil {
 			process.result = errGuardUnproved
+		} else {
+			// The start's temporary folder goes after the proof of the end (stage 2, part 12, rule 23).
+			removeSandboxTemp(spec.Launch)
 		}
 		close(process.done)
 	}()
@@ -208,6 +223,9 @@ type guardHandoff struct {
 	Launch       adapterLaunch
 	Env          []string
 	StartupLimit time.Duration `json:",omitempty"`
+	// Terminal says that standard input and output are the pseudo-terminal of a sign-in program,
+	// which also takes it as its standard error.
+	Terminal bool `json:",omitempty"`
 }
 
 func startGuardHelper(ctx context.Context, helper string, handoff guardHandoff, control, status, dir, lease, input, output *os.File) (*exec.Cmd, error) {
@@ -451,8 +469,21 @@ func runGuardLeader(handoff guardHandoff, gate, status, dir *os.File) int {
 	defer closeGuardLaunchMembers(members)
 	cmd := exec.Command(launch.Program, launch.Args...)
 	cmd.Env = withoutAgentEnvironmentDeclaration(env)
+	// A launch with a sandbox starts the adapter inside it (stage 2, part 12, rule 1).
+	var plan *sandbox.Plan
+	if launch.Sandbox != nil {
+		var err error
+		if cmd, plan, err = sandboxCommand(launch, cmd.Env, dir); err != nil {
+			writeGuardByte(status, guardAdapterFailed)
+			return 1
+		}
+		defer plan.Close()
+	}
 	cmd.Stdin, cmd.Stdout = os.Stdin, os.Stdout
-	// A nil Stderr attaches the null device.
+	// A nil Stderr attaches the null device. A sign-in program writes its errors to its terminal.
+	if handoff.Terminal {
+		cmd.Stderr = os.Stdout
+	}
 	if beforeGuardAdapterStartForTest != nil {
 		beforeGuardAdapterStartForTest()
 	}
@@ -460,6 +491,7 @@ func runGuardLeader(handoff guardHandoff, gate, status, dir *os.File) int {
 		writeGuardByte(status, guardAdapterFailed)
 		return 1
 	}
+	plan.Close()
 	closeGuardFiles(os.Stdin, os.Stdout)
 	writeGuardByte(status, guardStarted)
 	_ = cmd.Wait()
@@ -469,6 +501,9 @@ func runGuardLeader(handoff guardHandoff, gate, status, dir *os.File) int {
 
 func validGuardLaunch(launch adapterLaunch) bool {
 	if _, ok := launch.Members[launch.Program]; !ok {
+		return false
+	}
+	if !validSandboxLaunch(launch) {
 		return false
 	}
 	if !knownHarness(launch.Harness) && launch.Harness != "" {
@@ -603,6 +638,9 @@ func guardEnvironment(source []string, launch adapterLaunch) ([]string, bool) {
 			return nil, false
 		}
 		env = append(env, value)
+	}
+	if launch.Sandbox != nil {
+		env = sandboxEnvironment(env)
 	}
 	if launch.Harness == codexHarness {
 		env = withCodexSearchPath(env, launch.CodexSearchPath)

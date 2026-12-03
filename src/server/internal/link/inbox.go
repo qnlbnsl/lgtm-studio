@@ -6,6 +6,7 @@ import (
 	"path"
 	"regexp"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
@@ -160,6 +161,10 @@ func (s *State) applyReport(ctx context.Context, tx *store.Tx, machine machines.
 		if err := s.registry.ApplyFacts(ctx, tx, machine.ID, facts); err != nil {
 			return err
 		}
+		// The probe of the machine's sandbox carries the time of its event. Stage 2, part 12.
+		if err := s.registry.ApplyIsolation(ctx, tx, machine.ID, facts.GetIsolation(), eventTime(event)); err != nil {
+			return err
+		}
 		factsReceived = machine.Approval == machines.ApprovalApproved
 		received := facts.RepositoryRoot != nil
 		rootReceived = &received
@@ -171,6 +176,14 @@ func (s *State) applyReport(ctx context.Context, tx *store.Tx, machine machines.
 			return err
 		}
 		harnessesReceived = true
+	case ReportTestToolsFound:
+		// The Machines part keeps the test tools of a runner, stage 2, part 11.
+		if err := s.registry.ApplyTestTools(ctx, tx, machine.ID, event.GetTestToolsFound()); err != nil {
+			return err
+		}
+		if err := s.dispatchReport(ctx, tx, kind, machine.ID, event); err != nil {
+			return err
+		}
 	case "", reportAgentStarts:
 		return nil
 	default:
@@ -299,6 +312,13 @@ func ordinaryReportKind(event *linkv1.Event) ReportKind {
 		if report != nil && ValidContextObserved(report.ContextObserved) {
 			return ReportContextObserved
 		}
+	default:
+		// The reports of test runs, stage 2, part 11.
+		if kind := testReportKind(event); kind != "" {
+			return kind
+		}
+		// The reports of a sign-in attempt, stage 2, part 6.
+		return signInReportKind(event)
 	}
 	return ""
 }
@@ -345,6 +365,8 @@ func validAgentStartFailed(report *linkv1.AgentStartFailed) bool {
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_WORKTREE_REFUSED,
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_ACCOUNT_CHANGED,
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_MACHINE_RESTARTED,
+		linkv1.AgentReportReason_AGENT_REPORT_REASON_ISOLATION_UNAVAILABLE,
+		linkv1.AgentReportReason_AGENT_REPORT_REASON_MEMORY_LIMIT,
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_OTHER:
 		return true
 	default:
@@ -367,6 +389,7 @@ func validAgentEnded(report *linkv1.AgentEnded) bool {
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_STOPPED,
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_MACHINE_RESTARTED,
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_CLIENT_UPDATED,
+		linkv1.AgentReportReason_AGENT_REPORT_REASON_MEMORY_LIMIT,
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_OTHER:
 		return true
 	default:
@@ -529,8 +552,40 @@ func validRequiredReportText(text string, limit int) bool {
 }
 
 func validFacts(facts *linkv1.Facts) bool {
-	return facts.GetCores() >= 1 && validReportText(facts.GetOs(), 64) &&
-		validReportText(facts.GetClientVersion(), 64) && validReportText(facts.GetWorkspace(), 256)
+	return facts.GetCores() >= 1 && validReportText(facts.GetOs(), 64) && validOptionalReportText(facts.Arch, 32) &&
+		validReportText(facts.GetClientVersion(), 64) && validReportText(facts.GetWorkspace(), 256) &&
+		(facts.Isolation == nil || validIsolation(facts.Isolation))
+}
+
+// validIsolation accepts a probe with a known kind and state, a version of at most 64 bytes, and at
+// most 16 harness names of 1 to 32 bytes. The private network may be unspecified before sprint B.
+// Stage 2, part 12.
+func validIsolation(isolation *linkv1.Isolation) bool {
+	if isolation.Kind != linkv1.IsolationKind_ISOLATION_KIND_BUBBLEWRAP && isolation.Kind != linkv1.IsolationKind_ISOLATION_KIND_SEATBELT {
+		return false
+	}
+	knownState := func(state linkv1.IsolationState) bool {
+		return state >= linkv1.IsolationState_ISOLATION_STATE_WORKS && state <= linkv1.IsolationState_ISOLATION_STATE_REFUSED
+	}
+	if !knownState(isolation.State) ||
+		(isolation.PrivateNetwork != linkv1.IsolationState_ISOLATION_STATE_UNSPECIFIED && !knownState(isolation.PrivateNetwork)) ||
+		!validOptionalReportText(isolation.Version, 64) || len(isolation.NestedHarnesses) > 16 {
+		return false
+	}
+	for _, harness := range isolation.NestedHarnesses {
+		if !validRequiredReportText(harness, 32) {
+			return false
+		}
+	}
+	return true
+}
+
+// eventTime is when the machine made the report, or the server's time when the event names none.
+func eventTime(event *linkv1.Event) time.Time {
+	if at := event.GetHappenedAt(); at != nil && at.IsValid() {
+		return at.AsTime()
+	}
+	return time.Now()
 }
 
 func validHarnesses(report *linkv1.HarnessesFound) bool {

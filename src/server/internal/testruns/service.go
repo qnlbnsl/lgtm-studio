@@ -1,0 +1,413 @@
+package testruns
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/binary"
+	"errors"
+	"net/http"
+	"regexp"
+	"slices"
+	"strconv"
+	"time"
+
+	"connectrpc.com/connect"
+	"github.com/jackc/pgx/v5"
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	lgtmv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+)
+
+// lowerUUID matches the identifiers that the server makes.
+var lowerUUID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+
+// The sizes of the lists of GetTestRun and ListTestResults.
+const (
+	notableLimit     = 200
+	slowestLimit     = 20
+	defaultPageSize  = 200
+	largestPageSize  = 1000
+	largestPageIndex = 1 << 30
+)
+
+// GetTestRun reads one run with its failed, over-budget and slowest results.
+func (p *Part) GetTestRun(ctx context.Context, req *connect.Request[lgtmv1.GetTestRunRequest]) (*connect.Response[lgtmv1.GetTestRunResponse], error) {
+	id := req.Msg.GetRunId()
+	if !lowerUUID.MatchString(id) {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errInvalidID)
+	}
+	response := &lgtmv1.GetTestRunResponse{}
+	err := p.store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
+		runs, err := readRuns(ctx, tx, runFilter{runID: id, limit: 1})
+		if err != nil {
+			return err
+		}
+		if len(runs) == 0 {
+			return errNoRun
+		}
+		response.Run = runs[0]
+		if response.Failed, err = readResults(ctx, tx, id, "outcome = ANY($2)", "suite_key, os, item", notableLimit, 0); err != nil {
+			return err
+		}
+		if response.OverBudget, err = readResults(ctx, tx, id, "duration_ms > budget_ms", "duration_ms DESC, item", notableLimit, 0); err != nil {
+			return err
+		}
+		response.Slowest, err = readResults(ctx, tx, id, "true", "duration_ms DESC, item", slowestLimit, 0)
+		return err
+	})
+	if err != nil {
+		return nil, publicError(err)
+	}
+	return connect.NewResponse(response), nil
+}
+
+// ListTestResults reads a page of the results of a run, in the order of suite, system and item.
+// The page token is the position of the page's first result.
+func (p *Part) ListTestResults(ctx context.Context, req *connect.Request[lgtmv1.ListTestResultsRequest]) (*connect.Response[lgtmv1.ListTestResultsResponse], error) {
+	id := req.Msg.GetRunId()
+	if !lowerUUID.MatchString(id) {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errInvalidID)
+	}
+	size := int(req.Msg.GetPageSize())
+	switch {
+	case size == 0:
+		size = defaultPageSize
+	case size > largestPageSize:
+		size = largestPageSize
+	}
+	offset := 0
+	if token := req.Msg.GetPageToken(); token != "" {
+		value, err := strconv.Atoi(token)
+		if err != nil || value <= 0 || value > largestPageIndex || strconv.Itoa(value) != token {
+			return nil, connect.NewError(connect.CodeInvalidArgument, errInvalidPage)
+		}
+		offset = value
+	}
+	response := &lgtmv1.ListTestResultsResponse{}
+	err := p.store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
+		var exists bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT FROM test_runs WHERE id = $1)`, id).Scan(&exists); err != nil {
+			return err
+		}
+		if !exists {
+			return errNoRun
+		}
+		results, err := readResults(ctx, tx, id, "true", "suite_key, os, item", size+1, offset)
+		if err != nil {
+			return err
+		}
+		if len(results) > size {
+			results = results[:size]
+			response.NextPageToken = strconv.Itoa(offset + size)
+		}
+		response.Results = results
+		return nil
+	})
+	if err != nil {
+		return nil, publicError(err)
+	}
+	return connect.NewResponse(response), nil
+}
+
+// readResults reads results of a run that match a fixed condition. The condition and the order
+// are constants of this file, never input.
+func readResults(ctx context.Context, q machines.Querier, runID, where, order string, limit, offset int) ([]*lgtmv1.TestResult, error) {
+	rows, err := q.Query(ctx, `
+SELECT r.suite_key, r.os, r.item, r.outcome, r.duration_ms, r.budget_ms, l.test_budget_ms, r.output, r.machine_id
+FROM test_results r JOIN test_legs l USING (run_id, suite_key, os)
+WHERE r.run_id = $1 AND (`+where+`) AND $2::integer[] IS NOT NULL
+ORDER BY `+order+` LIMIT $3 OFFSET $4`, runID, failedOutcomes, limit, offset)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	results := []*lgtmv1.TestResult{}
+	for rows.Next() {
+		result := &lgtmv1.TestResult{}
+		var outcome, duration, budget, testBudget int32
+		if err := rows.Scan(&result.SuiteKey, &result.Os, &result.Item, &outcome, &duration, &budget, &testBudget,
+			&result.Output, &result.ClientId); err != nil {
+			return nil, err
+		}
+		result.Outcome = lgtmv1.TestResultOutcome(outcome)
+		result.DurationMilliseconds = uint32(duration)
+		if budget != testBudget {
+			value := uint32(budget)
+			result.BudgetMilliseconds = &value
+		}
+		results = append(results, result)
+	}
+	return results, rows.Err()
+}
+
+// StopTestRun stops a run: a queued job ends at once, and a runner that holds a job hears StopTestJob
+// from the loop. A run that has ended stays as it is.
+func (p *Part) StopTestRun(ctx context.Context, req *connect.Request[lgtmv1.StopTestRunRequest]) (*connect.Response[lgtmv1.StopTestRunResponse], error) {
+	key, err := requestKey(req.Header())
+	if err != nil {
+		return nil, err
+	}
+	id := req.Msg.GetRunId()
+	if !lowerUUID.MatchString(id) {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errInvalidID)
+	}
+	_, err = p.store.WriteOnce(ctx, receipt(key, lgtmv1connect.TestServiceStopTestRunProcedure, id), func(ctx context.Context, tx *store.Tx) ([]byte, error) {
+		return []byte{}, p.stopRun(ctx, tx, id)
+	})
+	if err != nil {
+		return nil, publicError(err)
+	}
+	p.kick()
+	return connect.NewResponse(&lgtmv1.StopTestRunResponse{}), nil
+}
+
+func (p *Part) stopRun(ctx context.Context, tx *store.Tx, runID string) error {
+	var open bool
+	err := tx.QueryRow(ctx, `SELECT finished_at IS NULL FROM test_runs WHERE id = $1 FOR UPDATE`, runID).Scan(&open)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return errNoRun
+	}
+	if err != nil || !open {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `
+UPDATE test_jobs SET stop_requested = true WHERE run_id = $1 AND state = 'sent'`, runID); err != nil {
+		return err
+	}
+	type openLeg struct {
+		SuiteKey, OS string
+		Held         bool
+	}
+	rows, err := tx.Query(ctx, `
+SELECT l.suite_key, l.os, EXISTS (SELECT FROM test_jobs j WHERE j.run_id = l.run_id AND j.suite_key = l.suite_key
+                                  AND j.os = l.os AND j.state = 'sent')
+FROM test_legs l WHERE l.run_id = $1 AND l.state IN ('waiting', 'listing', 'running') ORDER BY l.position`, runID)
+	if err != nil {
+		return err
+	}
+	legs, err := pgx.CollectRows(rows, pgx.RowToStructByPos[openLeg])
+	if err != nil {
+		return err
+	}
+	for _, leg := range legs {
+		if leg.Held {
+			continue
+		}
+		if err := p.endLeg(ctx, tx, runID, leg.SuiteKey, leg.OS, legStopped, nil); err != nil {
+			return err
+		}
+	}
+	var repositoryID string
+	if err := tx.QueryRow(ctx, `SELECT repository_id FROM test_runs WHERE id = $1`, runID).Scan(&repositoryID); err != nil {
+		return err
+	}
+	return recordRun(tx, repositoryID, runID)
+}
+
+// GetTestSettings reads the approved definition, the open proposals and the budgets of a
+// repository. A suite of the approved definition without a budget of its own shows the default.
+func (p *Part) GetTestSettings(ctx context.Context, req *connect.Request[lgtmv1.GetTestSettingsRequest]) (*connect.Response[lgtmv1.GetTestSettingsResponse], error) {
+	repositoryID := req.Msg.GetRepositoryId()
+	if !lowerUUID.MatchString(repositoryID) {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errInvalidID)
+	}
+	response := &lgtmv1.GetTestSettingsResponse{}
+	err := p.store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
+		if err := checkRepository(ctx, tx, repositoryID); err != nil {
+			return err
+		}
+		approved, found, err := readApproved(ctx, tx, repositoryID)
+		if err != nil {
+			return err
+		}
+		var keys []string
+		if found {
+			response.Definition = &approved.Text
+			response.Source = lgtmv1.TestDefinitionSource_TEST_DEFINITION_SOURCE_FILE
+			response.DefinitionSha256 = hexText(approved.SHA256)
+			if definition, err := ParseDefinition(approved.Text); err == nil {
+				for _, suite := range definition.Suites {
+					keys = append(keys, suite.Key)
+				}
+			}
+		}
+		if response.Proposals, err = readProposals(ctx, tx, repositoryID, ""); err != nil {
+			return err
+		}
+		stored, err := collectStrings(ctx, tx, `SELECT suite_key FROM test_budgets WHERE repository_id = $1 ORDER BY suite_key`, repositoryID)
+		if err != nil {
+			return err
+		}
+		for _, key := range stored {
+			if !slices.Contains(keys, key) {
+				keys = append(keys, key)
+			}
+		}
+		for _, key := range keys {
+			budget, err := readBudget(ctx, tx, repositoryID, key)
+			if err != nil {
+				return err
+			}
+			response.Budgets = append(response.Budgets, budget.project(key))
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, publicError(err)
+	}
+	return connect.NewResponse(response), nil
+}
+
+func checkRepository(ctx context.Context, q machines.Querier, repositoryID string) error {
+	var exists bool
+	if err := q.QueryRow(ctx, `SELECT EXISTS (SELECT FROM repositories WHERE id = $1)`, repositoryID).Scan(&exists); err != nil {
+		return err
+	}
+	if !exists {
+		return errNoRepository
+	}
+	return nil
+}
+
+// readProposals reads the open proposals of a repository, or one open proposal by its identifier.
+func readProposals(ctx context.Context, q machines.Querier, repositoryID, id string) ([]*lgtmv1.TestProposal, error) {
+	rows, err := q.Query(ctx, `
+SELECT id, definition, sha256, error, seen_at, run_id FROM test_proposals
+WHERE decision IS NULL AND ($1 = '' OR repository_id = $1) AND ($2 = '' OR id = $2)
+ORDER BY seen_at, id`, repositoryID, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	proposals := []*lgtmv1.TestProposal{}
+	for rows.Next() {
+		proposal := &lgtmv1.TestProposal{}
+		var digest []byte
+		var seen time.Time
+		if err := rows.Scan(&proposal.Id, &proposal.Definition, &digest, &proposal.Error, &seen, &proposal.RunId); err != nil {
+			return nil, err
+		}
+		proposal.Sha256 = hexText(digest)
+		proposal.SeenAt = timestamppb.New(seen)
+		proposals = append(proposals, proposal)
+	}
+	return proposals, rows.Err()
+}
+
+// DecideTestProposal approves or rejects a proposal. An approved proposal becomes the definition
+// that later runs use. A proposal with an error can only be rejected.
+func (p *Part) DecideTestProposal(ctx context.Context, req *connect.Request[lgtmv1.DecideTestProposalRequest]) (*connect.Response[lgtmv1.DecideTestProposalResponse], error) {
+	key, err := requestKey(req.Header())
+	if err != nil {
+		return nil, err
+	}
+	id := req.Msg.GetProposalId()
+	if !lowerUUID.MatchString(id) {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errInvalidID)
+	}
+	approve := req.Msg.GetApprove()
+	write := receipt(key, lgtmv1connect.TestServiceDecideTestProposalProcedure, id, strconv.FormatBool(approve))
+	_, err = p.store.WriteOnce(ctx, write, func(ctx context.Context, tx *store.Tx) ([]byte, error) {
+		var repositoryID, definition string
+		var digest []byte
+		var problem, decision *string
+		err := tx.QueryRow(ctx, `
+SELECT repository_id, definition, sha256, error, decision FROM test_proposals WHERE id = $1 FOR UPDATE`, id).Scan(
+			&repositoryID, &definition, &digest, &problem, &decision)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, errNoProposal
+		}
+		if err != nil {
+			return nil, err
+		}
+		if decision != nil {
+			return nil, errProposalClosed
+		}
+		outcome := "rejected"
+		if approve {
+			if problem != nil {
+				return nil, errProposalError
+			}
+			if _, err := ParseDefinition(definition); err != nil {
+				return nil, errProposalError
+			}
+			outcome = "approved"
+			if _, err := tx.Exec(ctx, `
+INSERT INTO test_definitions (repository_id, definition, sha256) VALUES ($1, $2, $3)
+ON CONFLICT (repository_id) DO UPDATE SET definition = EXCLUDED.definition, sha256 = EXCLUDED.sha256,
+    approved_at = clock_timestamp()`, repositoryID, definition, digest); err != nil {
+				return nil, err
+			}
+		}
+		if _, err := tx.Exec(ctx, `
+UPDATE test_proposals SET decision = $2, decided_at = clock_timestamp() WHERE id = $1`, id, outcome); err != nil {
+			return nil, err
+		}
+		return []byte{}, tx.Record(store.ChangeRef{Topic: bellTopic, Key: id, Change: store.Removed})
+	})
+	if err != nil {
+		return nil, publicError(err)
+	}
+	return connect.NewResponse(&lgtmv1.DecideTestProposalResponse{}), nil
+}
+
+// SetTestBudgets replaces the budgets of one suite of a repository.
+func (p *Part) SetTestBudgets(ctx context.Context, req *connect.Request[lgtmv1.SetTestBudgetsRequest]) (*connect.Response[lgtmv1.SetTestBudgetsResponse], error) {
+	key, err := requestKey(req.Header())
+	if err != nil {
+		return nil, err
+	}
+	repositoryID := req.Msg.GetRepositoryId()
+	if !lowerUUID.MatchString(repositoryID) {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errInvalidID)
+	}
+	budget := req.Msg.GetBudget()
+	if !validBudget(budget) {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errInvalidBudget)
+	}
+	fields := []string{repositoryID, budget.GetSuiteKey(), strconv.FormatUint(uint64(budget.GetTestBudgetSeconds()), 10)}
+	if budget.SuiteBudgetSeconds != nil {
+		fields = append(fields, "+"+strconv.FormatUint(uint64(budget.GetSuiteBudgetSeconds()), 10))
+	} else {
+		fields = append(fields, "-")
+	}
+	for _, exception := range budget.GetExceptions() {
+		fields = append(fields, exception.GetItem(), strconv.FormatUint(uint64(exception.GetBudgetSeconds()), 10))
+	}
+	_, err = p.store.WriteOnce(ctx, receipt(key, lgtmv1connect.TestServiceSetTestBudgetsProcedure, fields...), func(ctx context.Context, tx *store.Tx) ([]byte, error) {
+		if err := checkRepository(ctx, tx, repositoryID); err != nil {
+			return nil, err
+		}
+		return []byte{}, writeBudget(ctx, tx, repositoryID, budget)
+	})
+	if err != nil {
+		return nil, publicError(err)
+	}
+	return connect.NewResponse(&lgtmv1.SetTestBudgetsResponse{}), nil
+}
+
+func requestKey(header http.Header) (string, error) {
+	keys := header.Values(store.RequestKeyHeader)
+	if len(keys) != 1 || keys[0] == "" {
+		return "", connect.NewError(connect.CodeInvalidArgument, store.ErrInvalidRequestKey)
+	}
+	return keys[0], nil
+}
+
+// receipt describes a keyed change of the owner. Its fingerprint holds the digest of the named
+// fields, so that a long list of exceptions stays small.
+func receipt(key, procedure string, fields ...string) store.Request {
+	digest := sha256.New()
+	for _, field := range fields {
+		digest.Write(binary.BigEndian.AppendUint64(nil, uint64(len(field))))
+		digest.Write([]byte(field))
+	}
+	const version = 1
+	return store.Request{
+		Key: key, Caller: "owner", Procedure: procedure, ReceiptSafe: true,
+		FingerprintVersion: version, Fingerprints: map[int16][]byte{version: digest.Sum(nil)},
+	}
+}

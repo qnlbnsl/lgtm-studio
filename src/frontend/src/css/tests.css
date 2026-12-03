@@ -1,0 +1,42 @@
+/* The testing client of stage 2, part 11: the roles of a machine, a runner's facts, the runs of a project or of a
+   repository, and the repository's Tests view. A run keeps the classes of the mock's Actions view (workflow.css). */
+
+/* ---- the roles of a machine ---------------------------------------------------------- */
+.ts-roles { display: inline-flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; }
+.ts-role { display: inline-flex; align-items: center; gap: 6px; font-size: var(--text-sm); }
+.ts-facts { display: flex; flex-wrap: wrap; gap: 0 var(--space-3); padding-left: 42px; font-size: var(--text-xs); line-height: 1.5; white-space: normal; }
+.ts-fact { white-space: nowrap; }
+.ts-slots { width: 5.5em; }
+.ts-machine { margin-top: var(--space-4); }
+
+/* ---- a run ------------------------------------------------------------------------------ */
+.ts-runs { min-height: 360px; }
+.ts-leg h3 { overflow-wrap: anywhere; }
+.ts-needs { display: grid; gap: 2px; padding: 4px 8px; }
+.ts-needs li { display: flex; align-items: center; gap: 6px; min-height: 22px; }
+.ts-parts { padding: 4px 8px; }
+.ts-results { display: grid; gap: var(--space-4); padding: var(--space-3) var(--space-4) var(--space-4); border-top: 1px solid var(--color-line); min-width: 0; }
+.ts-result h3 { font-size: var(--text-xs); font-weight: var(--weight-strong); color: var(--color-faint); letter-spacing: .04em; text-transform: uppercase; margin-bottom: 6px; }
+.ts-result ul, .ts-result ol { display: grid; gap: var(--space-2); }
+.ts-result li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 var(--space-3); min-width: 0; font-size: var(--text-sm); }
+.ts-result .ts-where { grid-column: 1 / -1; font-size: var(--text-xs); }
+.ts-result .ts-time { white-space: nowrap; text-align: right; }
+.ts-result .wf-log.ts-output { grid-column: 1 / -1; margin: 4px 0 0; }
+.ts-item { min-width: 0; overflow-wrap: anywhere; }
+.wf-log.ts-output, .wf-log.ts-definition { margin-left: 0; padding: 8px 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ts-none { padding: var(--space-2) 0; }
+
+/* ---- the Tests view of a repository ------------------------------------------------------- */
+.ts-scroll { overflow: auto; flex: 1 1 auto; min-height: 0; }
+.wf-log.ts-definition { margin: 6px 0 0; max-height: 320px; overflow-y: auto; }
+.ts-proposal { display: grid; gap: 6px; padding: var(--space-3) 0; border-bottom: 1px solid var(--color-line); min-width: 0; }
+.ts-proposal p { overflow-wrap: anywhere; }
+.ts-budget { display: grid; gap: var(--space-3); padding: var(--space-3) var(--space-4); margin: var(--space-3) 0 0; border: 1px solid var(--color-line); border-radius: var(--radius-md); min-width: 0; }
+.ts-budget legend { padding: 0 6px; font-weight: var(--weight-strong); }
+.ts-budget h3 { font-size: var(--text-xs); font-weight: var(--weight-strong); color: var(--color-faint); letter-spacing: .04em; text-transform: uppercase; }
+.ts-budget-rows { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px var(--space-4); align-items: center; }
+.ts-add .input.grow { min-width: 12em; flex: 1 1 16em; }
+@media (max-width: 640px) {
+  .ts-facts { padding-left: 0; }
+  .ts-budget-rows { grid-template-columns: minmax(0, 1fr); }
+}

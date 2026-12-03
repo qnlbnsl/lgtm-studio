@@ -19,6 +19,7 @@ import (
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/api"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/attachments"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
@@ -42,7 +43,12 @@ func (s *Service) SendMessage(ctx context.Context, req *connect.Request[webv1.Se
 	if err := validateActionAgent(ctx, agentID); err != nil {
 		return nil, err
 	}
-	if !validMessageText(body) {
+	// A message with attachments may have blank text. Stage 2, part 8.
+	attachmentIDs := req.Msg.GetAttachmentIds()
+	if len(attachmentIDs) > attachments.MessageCount {
+		return nil, connect.NewError(connect.CodeResourceExhausted, attachments.ErrTooMany)
+	}
+	if !validMessageText(body) && (len(attachmentIDs) == 0 || (body != "" && !validLeadReportText(body, messageTextLimit))) {
 		return nil, agentActionError(connect.CodeInvalidArgument, "The goal or message is invalid.")
 	}
 	refs, err := s.checkMessageReferences(ctx, agentID, body, req.Msg.GetReferences())
@@ -56,17 +62,34 @@ func (s *Service) SendMessage(ctx context.Context, req *connect.Request[webv1.Se
 			if err != nil {
 				return err
 			}
-			delivered, err := s.deliverMessage(ctx, tx, machine.ID, lead, ownerMessage, text)
+			files, err := attachments.Ready(ctx, tx, agentID, attachmentIDs)
+			if err != nil {
+				return err
+			}
+			delivered, err := s.deliverMessageWith(ctx, tx, machine.ID, lead, ownerMessage, text, files.Link)
 			if err != nil {
 				return err
 			}
 			response.Turn, response.Item = delivered.Turn, delivered.Item
-			return markMessageItem(ctx, tx, agentID, delivered.Item, refs.ordered, "")
-		}, append([]string{body}, refs.ordered...)...)
+			if err := attachments.MarkSent(ctx, tx, agentID, *lead.startID, delivered.Item, files.IDs); err != nil {
+				return err
+			}
+			return markMessageItem(ctx, tx, agentID, delivered.Item, append(refs.ordered, attachmentReferences(files.Thread)...), "")
+		}, append(append([]string{body}, refs.ordered...), attachmentFingerprint(attachmentIDs)...)...)
 	if err != nil {
 		return nil, err
 	}
 	return connect.NewResponse(response), nil
+}
+
+// attachmentFingerprint marks each attachment that a message names for the request's fingerprint,
+// so that a message without attachments keeps its fingerprint. Stage 2, part 8.
+func attachmentFingerprint(ids []string) []string {
+	marked := make([]string, 0, len(ids))
+	for _, id := range ids {
+		marked = append(marked, attachmentReferencePrefix+id)
+	}
+	return marked
 }
 
 // maxMessageReferences is the most references that one message of the owner carries.
@@ -393,6 +416,9 @@ func (s *Service) writeAgentAction(ctx context.Context, header http.Header, proc
 	})
 	if errors.Is(err, errActionMessagesWaiting) {
 		return connect.NewError(connect.CodeFailedPrecondition, errActionMessagesWaiting)
+	}
+	if refusal := attachments.Refusal(err); refusal != nil {
+		return refusal
 	}
 	if err != nil {
 		return agentActionWriteError(err)

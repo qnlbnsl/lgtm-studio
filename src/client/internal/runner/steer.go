@@ -88,9 +88,9 @@ func (r *acpSteerReply) read(d *acpDecoder, key string) error {
 	})
 }
 
-// steer asks the adapter to put the text into the running turn. With the option idleBehavior set to
-// promptRequired, an adapter whose turn has ended leaves the text unwritten and says so.
-func (s *acpSession) steer(ctx context.Context, text string) acpSteerOutcome {
+// steer asks the adapter to put the message's blocks into the running turn. With the option
+// idleBehavior set to promptRequired, an adapter whose turn has ended leaves them unwritten and says so.
+func (s *acpSession) steer(ctx context.Context, blocks []map[string]string) acpSteerOutcome {
 	if !s.capabilities.Steering {
 		return steerRefused
 	}
@@ -114,7 +114,7 @@ func (s *acpSession) steer(ctx context.Context, text string) acpSteerOutcome {
 		s.mu.Unlock()
 		return s.write(ctx, acpRequest{Version: "2.0", ID: call.id, Method: acpSteerMethod, Params: map[string]any{
 			"sessionId": s.id,
-			"prompt":    []map[string]string{{"type": "text", "text": text}},
+			"prompt":    blocks,
 			"_meta":     map[string]any{"steering": map[string]string{"idleBehavior": "promptRequired"}},
 		}})
 	})
@@ -188,8 +188,10 @@ type steerLane struct {
 type steerMessage struct {
 	turn, item uint64
 	text       string
-	previous   <-chan struct{}
-	placed     chan struct{}
+	// files are the message's attached files, or nil (attachments.go).
+	files    *messageFiles
+	previous <-chan struct{}
+	placed   chan struct{}
 	// cancelled records a cancellation of the message's own turn before the turn existed.
 	cancelled bool
 }
@@ -205,7 +207,8 @@ func (r *Runner) Steer(ctx context.Context, request *linkv1.Steer, canStart func
 
 func (r *Runner) admitSteer(request *linkv1.Steer, canStart func() bool) (action, error) {
 	if !validTarget(request.GetAgentId(), request.GetStartId()) || request.GetTurn() == 0 ||
-		request.GetItem() <= request.GetTurn() || request.GetText() == "" || len(request.GetText()) > steerTextLimit {
+		request.GetItem() <= request.GetTurn() || len(request.GetText()) > steerTextLimit ||
+		request.GetText() == "" && len(request.GetAttachments()) == 0 || !validMessageFiles(request.GetAttachments()) {
 		return nil, errRunnerCommand
 	}
 	r.mu.Lock()
@@ -229,6 +232,7 @@ func (r *Runner) admitSteer(request *linkv1.Steer, canStart func() bool) (action
 	}
 	m := &steerMessage{
 		turn: request.Turn, item: request.Item, text: request.Text,
+		files:    r.messageFilesOf(request.GetAgentId(), request.GetItem(), request.GetAttachments()),
 		previous: lane.tail, placed: make(chan struct{}),
 	}
 	lane.tail = m.placed
@@ -297,7 +301,17 @@ func steerableTurn(t *runnerTurn) bool {
 // steerTurn calls the steering method for a message while the host turn holds its terminal report.
 // It reports done when the message has its place.
 func (r *Runner) steerTurn(ctx context.Context, l *lead, host *runnerTurn, m *steerMessage) (linkv1.CommandOutcome, error, bool) {
-	outcome := l.session.steer(ctx, m.text)
+	blocks, err := promptBlocks(m.text, m.files)
+	if err != nil {
+		// A file that changed after its fetch keeps the message from the agent. The server gives the
+		// message its note from the failed outcome.
+		r.mu.Lock()
+		r.placeMessageLocked(l, m)
+		r.mu.Unlock()
+		r.steerFinished(host)
+		return actionFailed, nil, true
+	}
+	outcome := l.session.steer(ctx, blocks)
 	switch outcome {
 	case steerInjected:
 		r.mu.Lock()
@@ -366,6 +380,7 @@ func (r *Runner) beginMessageTurn(ctx context.Context, l *lead, m *steerMessage,
 	t := newRunnerTurn(m.item)
 	t.previous = l.turn.numbered
 	t.message, t.delivered = m, make(chan struct{})
+	t.files = m.files
 	l.turn, l.latest = t, t.number
 	r.mu.Unlock()
 	// The prompt checks the deadline again just before its first byte.

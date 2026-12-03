@@ -46,8 +46,10 @@ var partThreeALeadTools = []string{
 	"list_tasks", "read_task", "post", "read_posts",
 }
 
-// partThreeAWorkerTools are the six tools of a worker.
-var partThreeAWorkerTools = []string{"list_tasks", "read_task", "claim_task", "finish_task", "post", "read_posts"}
+// partThreeAWorkerTools are the nine tools of a worker: the six of the board, the two of test runs
+// (stage 2, part 11) and ask_owner (stage 2, part 9), which every set lists.
+var partThreeAWorkerTools = []string{"list_tasks", "read_task", "claim_task", "finish_task", "post", "read_posts",
+	"run_tests", "read_test_run", "ask_owner"}
 
 // partThreeAFixture is the fixture of sprint 7 with a client of WorkService.
 type partThreeAFixture struct {

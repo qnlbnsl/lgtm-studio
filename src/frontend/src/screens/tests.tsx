@@ -1,0 +1,435 @@
+// The testing client on the website (stage 2, part 11, item s2-tests-web).
+//
+// The roles of a machine and a runner's facts on the Machines page, the test runs of a project in its Actions tab and of
+// a repository in its Tests view, the repository's approved test definition with its proposals and budgets, the bell's
+// entries of a proposal and of a failed run of the owner, and "Waiting for tests" for an idle agent with an open run.
+// The run views keep the classes of the mock's Actions view, so a run reads as the mock's run does.
+import { useEffect, useState } from 'preact/hooks';
+import { timestampMs } from '@bufbuild/protobuf/wkt';
+import { Icon, ago, cx, go, swap, useNow } from '../lib';
+import * as act from '../actions';
+import type { Machine, Project, Repo, Route, State } from '../types';
+import { t as tx } from '../texts';
+import { captureSession, reason, setClientRoles, type ClientRoles } from '../server/sync';
+import * as tests from '../server/tests';
+import type { GetTestRunResponse, GetTestSettingsResponse, TestLeg, TestResult, TestRun } from '../server/tests';
+import '../css/tests.css';
+
+const said = (e: unknown) => act.toast(reason(e), 'error');
+
+// ---- the roles of a machine ----------------------------------------------------------------------
+/** A switch with its word beside it. */
+function RoleSwitch({ on, label, onChange, disabled }: { on: boolean; label: string; onChange: (on: boolean) => void; disabled?: boolean }) {
+  return <span class="ts-role">
+    <button type="button" class="switch" role="switch" aria-checked={on} aria-label={label} disabled={disabled} onClick={() => onChange(!on)} />
+    <span aria-hidden="true">{label}</span>
+  </span>;
+}
+
+/** The two roles of a machine in its approval (rule 2). Both are on at first, and at least one stays on to approve. */
+export function ApprovalRoles({ value, onChange }: { value: ClientRoles; onChange: (roles: ClientRoles) => void }) {
+  if (!tests.testsOffered()) return null;
+  return <span class="ts-roles" role="group" aria-label={tx('tests.roles.roles')}>
+    <RoleSwitch on={value.runsAgents} label={tx('tests.roles.agents')} onChange={(runsAgents) => onChange({ ...value, runsAgents })} />
+    <RoleSwitch on={value.runsTests} label={tx('tests.roles.tests')} onChange={(runsTests) => onChange({ ...value, runsTests })} />
+  </span>;
+}
+/** The roles of a new approval: both on. */
+export const BOTH_ROLES: ClientRoles = { runsAgents: true, runsTests: true };
+/** True when an approval may be sent with these roles. */
+export const rolesChosen = (roles: ClientRoles): boolean => !tests.testsOffered() || roles.runsAgents || roles.runsTests;
+
+/** The facts of a runner under its name on the Machines page, with "No memory cap" when no cap holds there (rule 66). */
+export function RunnerFacts({ m }: { m: Machine }) {
+  const roles = tests.machineRoles(m);
+  if (!roles?.runsTests) return null;
+  const facts = tx('tests.machine.facts', {
+    os: m.os || '—', arch: roles.arch || '—', cores: m.cores ?? 0, ram: m.ram ?? 0, slots: tests.slotsOf(m, roles),
+  });
+  // Each fact stays on one line, so a narrow column wraps between facts.
+  const pieces = facts.split(' · ');
+  return <span class="ts-facts">
+    <span class="muted">{pieces.map((piece, i) => <span key={i} class="ts-fact">{piece}{i < pieces.length - 1 ? ' · ' : ''}</span>)}</span>
+    {roles.memoryCap === false && <span class="warn-text ts-fact">{tx('tests.machine.no_memory_cap')}</span>}
+  </span>;
+}
+
+/** The test tools of a runner as tags, in the Harnesses column. */
+export function RunnerTools({ m }: { m: Machine }) {
+  const roles = tests.machineRoles(m);
+  if (!roles?.runsTests) return null;
+  return <>{roles.tools.map((x) => <span key={x.name} class="tag" style="margin-right:4px">{x.version ? `${x.name} ${x.version}` : x.name}</span>)}</>;
+}
+
+/** The roles, the slots, the processor type and the tools of a machine, in its details. */
+export function MachineRolesDetail({ m }: { m: Machine }) {
+  const roles = tests.machineRoles(m);
+  const [busy, setBusy] = useState(false);
+  if (!roles) return null;
+  const save = (next: ClientRoles, slots: number) => {
+    const scope = captureSession();
+    if (!scope?.isCurrent() || busy) return;
+    setBusy(true);
+    void setClientRoles(scope, m.id, next, slots).then(() => setBusy(false), (e) => { if (scope.isCurrent()) { setBusy(false); said(e); } });
+  };
+  const current: ClientRoles = { runsAgents: roles.runsAgents, runsTests: roles.runsTests };
+  // The last role on cannot be turned off: the server refuses a machine without a role.
+  const flip = (key: keyof ClientRoles) => (on: boolean) => save({ ...current, [key]: on }, roles.testSlots);
+  const most = m.cores || 4096;
+  return <div class="ts-machine">
+    <h3>{tx('tests.roles.roles')}</h3>
+    <div class="ts-roles">
+      <RoleSwitch on={roles.runsAgents} label={tx('tests.roles.agents')} disabled={busy || roles.runsAgents && !roles.runsTests} onChange={flip('runsAgents')} />
+      <RoleSwitch on={roles.runsTests} label={tx('tests.roles.tests')} disabled={busy || roles.runsTests && !roles.runsAgents} onChange={flip('runsTests')} />
+    </div>
+    {roles.runsTests && <>
+      <dl class="dl" style="margin-top:6px">
+        <dt><label for={'slots-' + m.id}>{tx('tests.machine.test_slots')}</label></dt>
+        <dd>
+          <span class="row" style="gap:6px">
+            <input id={'slots-' + m.id} key={roles.testSlots} class="input num-field ts-slots" type="number" inputmode="numeric" min={1} max={most}
+              defaultValue={String(tests.slotsOf(m, roles))} disabled={busy}
+              onChange={(e) => { const v = Number(e.currentTarget.value); if (Number.isInteger(v) && v >= 1 && v <= most) save(current, v); }} />
+            <span class="muted" style="white-space:nowrap">{tx('tests.machine.at_once')}</span>
+          </span>
+        </dd>
+        <dt>{tx('tests.machine.processor')}</dt>
+        <dd class="mono">{roles.arch || '—'}</dd>
+        {roles.memoryCap === false && <><dt>{tx('tests.machine.memory')}</dt><dd class="warn-text">{tx('tests.machine.no_memory_cap')}</dd></>}
+      </dl>
+      <h3 style="margin-top:var(--space-4)">{tx('tests.machine.tools')}</h3>
+      <ul class="svc-lines" aria-label={tx('tests.machine.tools')}>
+        {roles.tools.map((x) => <li key={x.name}><b>{x.name}</b>{' '}<span class="muted">{x.version ?? ''}</span></li>)}
+        {roles.tools.length === 0 && <li class="muted">{tx('tests.machine.no_tools')}</li>}
+      </ul>
+    </>}
+  </div>;
+}
+
+// ---- "Waiting for tests" -------------------------------------------------------------------------
+/** "Waiting for tests" for an idle agent with an open run of its own (rule 50), or null. */
+export function waitingWord(agent: { id: string; state: string }): string | null {
+  return agent.state === 'idle' && tests.testsOffered() && tests.waitingForTests(agent.id) ? tx('tests.waiting_for_tests') : null;
+}
+
+// ---- runs ----------------------------------------------------------------------------------------
+const commitOf = (run: TestRun) => (run.commit ?? run.treeId).slice(0, 7);
+const timeOf = (run: TestRun) => (run.createdAt ? timestampMs(run.createdAt) : 0);
+const legKey = (leg: TestLeg) => leg.suiteKey + '/' + leg.os;
+const legName = (leg: Pick<TestLeg, 'suiteKey' | 'os'>) => tx('tests.runs.leg', { suite: leg.suiteKey, os: tests.osWord(leg.os) });
+const StateIcon = ({ tone }: { tone: string }) => <span class={cx('wf-res', tone)}>
+  <Icon name={({ run: 'loader-circle', skip: 'minus', exp: 'circle-dot', fail: 'circle-x', pass: 'circle-check' } as Record<string, string>)[tone]!} size={14} class={tone === 'run' ? 'wf-spin' : ''} />
+</span>;
+
+function runTitle(s: State, run: TestRun): string {
+  if (!run.agentId) return tx('tests.runs.full_run');
+  const agent = s.agents.find((a) => a.id === run.agentId);
+  return tx('tests.runs.check_of', { agent: agent?.name ?? tx('tests.runs.ended_agent') });
+}
+const machineName = (s: State, id: string) => s.machines.find((m) => m.id === id)?.name ?? id;
+
+/** The runs of a project or of a repository: the list on the left, and the open run beside it. */
+function RunsView({ s, runs, ready, base, route, empty }: { s: State; runs: TestRun[]; ready: boolean; base: string; route: Route; empty: string }) {
+  const now = useNow(5000);
+  const rid = route.query.get('run');
+  const sel = runs.find((r) => r.id === rid) ?? runs[0];
+  const show = (id: string) => { const q = new URLSearchParams(route.query); q.set('run', id); swap(`${base}?${q}`); };
+  if (!runs.length) return <p class="muted ts-none" data-empty aria-busy={!ready}>{ready ? empty : ''}</p>;
+  return <div class="wf-actions ts-runs">
+    <ul class="wf-runlist" aria-label={tx('workflow.runs.runs')}>
+      {runs.map((run) => { const tone = tests.tone(run.state); const at = timeOf(run);
+        return <li key={run.id}>
+          <button type="button" aria-current={sel?.id === run.id ? 'true' : undefined} onClick={() => show(run.id)}>
+            <StateIcon tone={tone} />
+            <span class="what">
+              <b>{runTitle(s, run)}</b>
+              <small class="muted">
+                <span class={tone === 'fail' ? 'error-text' : undefined}>{tests.runWord(run.state)}</span>
+                {' · '}<span class="mono">{commitOf(run)}</span>
+                {run.withChanges && <> · {tx('tests.runs.with_changes')}</>}
+                {at > 0 && <> · {ago(at, now) === 'now' ? tx('workflow.run_detail.just_now') : tx('workflow.run_detail.ago', { ago: ago(at, now) })}</>}
+              </small>
+            </span>
+          </button>
+        </li>; })}
+    </ul>
+    {sel ? <RunDetail key={sel.id + ':' + sel.state} s={s} run={sel} /> : <section class="wf-rundetail" aria-label={tx('workflow.run_detail.run')}>
+      <header class="wf-runhead"><span class="muted">{tx('workflow.run_detail.no_run_selected')}</span></header>
+    </section>}
+  </div>;
+}
+
+/** One run: its outcome, its suites with their machines, and once it ended, its failures and its slowest tests. */
+function RunDetail({ s, run }: { s: State; run: TestRun }) {
+  const open = tests.runOpen(run);
+  const first = run.legs.findIndex((leg) => { const tone = tests.tone(leg.state, true); return tone === 'fail' || tone === 'run'; });
+  const [pick, setPick] = useState(run.legs[Math.max(0, first)] ? legKey(run.legs[Math.max(0, first)]!) : '');
+  const leg = run.legs.find((x) => legKey(x) === pick) ?? run.legs[0];
+  const [page, setPage] = useState<GetTestRunResponse | null>(null);
+  const [stopping, setStopping] = useState(false);
+  useEffect(() => {
+    if (open) return undefined;
+    const scope = captureSession();
+    if (!scope) return undefined;
+    let gone = false;
+    void tests.getTestRun(scope, run.id).then((reply) => { if (!gone) setPage(reply); }, () => {});
+    return () => { gone = true; };
+  }, [run.id, open]);
+  const stop = () => {
+    const scope = captureSession();
+    if (!scope?.isCurrent() || stopping) return;
+    setStopping(true);
+    void tests.stopTestRun(scope, run.id).catch((e) => { if (scope.isCurrent()) { setStopping(false); said(e); } });
+  };
+  const tone = tests.tone(run.state);
+  return <section class="wf-rundetail" aria-label={tx('workflow.run_detail.run')}>
+    <header class="wf-runhead">
+      <StateIcon tone={tone} />
+      <b>{runTitle(s, run)}</b>
+      <span class="grow" />
+      {open && <button type="button" class="btn sm" disabled={stopping} onClick={stop}>{tx('tests.runs.stop')}</button>}
+      <span class="tag commit" title={run.treeId}>{commitOf(run)}</span>
+    </header>
+    <div class="wf-runmeta">
+      <span class={cx('wf-res', tone)}>{tests.runWord(run.state)}</span>
+      <span class="num">{tx('tests.runs.done_of', { done: run.itemsDone, items: run.items })}</span>
+      {run.itemsFailed > 0 && <span class="num error-text">{tx('tests.runs.failed_count', { count: run.itemsFailed })}</span>}
+      <span class="muted">{run.scope === tests.TestScope.ALL ? tx('tests.runs.all') : tx('tests.runs.changed')}</span>
+      {run.withChanges && <span class="muted">{tx('tests.runs.with_changes')}</span>}
+      {!open && <span class="muted num">{tx('tests.runs.test_time', { time: tests.duration(run.testMilliseconds) })}</span>}
+      {!open && <span class="muted num">{tx('tests.runs.wall_time', { time: tests.duration(run.wallMilliseconds) })}</span>}
+    </div>
+    <div class="wf-jobs">
+      <nav class="wf-joblist" aria-label={tx('tests.runs.suites')}>
+        <h3>{tx('tests.runs.suites')}</h3>
+        {run.legs.length === 0 && <p class="muted wf-none" data-empty>{tx('tests.runs.no_suites')}</p>}
+        {run.legs.map((x) => <button type="button" key={legKey(x)} aria-current={leg && legKey(leg) === legKey(x) ? 'true' : undefined} onClick={() => setPick(legKey(x))}>
+          <StateIcon tone={tests.tone(x.state, true)} />
+          <span class="truncate">{legName(x)}</span>
+        </button>)}
+      </nav>
+      <div class="wf-steps">
+        {leg && <LegDetail s={s} leg={leg} />}
+      </div>
+    </div>
+    {page && <div class="ts-results">
+      <Results label={tx('tests.runs.failed_tests')} rows={page.failed} output />
+      <Results label={tx('tests.runs.over_budget')} rows={page.overBudget} budget />
+      <Results label={tx('tests.runs.slowest_tests')} rows={page.slowest} ordered />
+    </div>}
+  </section>;
+}
+
+function LegDetail({ s, leg }: { s: State; leg: TestLeg }) {
+  const tone = tests.tone(leg.state, true);
+  return <div class="ts-leg">
+    <h3>{legName(leg)}</h3>
+    <p class="row" style="gap:8px;padding:0 8px">
+      <span class={cx('wf-res', tone)}>{tests.legWord(leg.state)}</span>
+      {leg.items > 0 && <span class="muted num">{tx('tests.runs.items', { count: leg.items })}</span>}
+      {leg.itemsFailed > 0 && <span class="num error-text">{tx('tests.runs.failed_count', { count: leg.itemsFailed })}</span>}
+      {leg.testMilliseconds > 0n && <span class="muted num">{tx('tests.runs.test_time', { time: tests.duration(leg.testMilliseconds) })}</span>}
+      {leg.suiteBudgetMilliseconds !== undefined && <span class="muted num">{tx('tests.runs.suite_budget', { time: tests.duration(leg.suiteBudgetMilliseconds) })}</span>}
+    </p>
+    {leg.unmet.length > 0 && <ul class="ts-needs" aria-label={tx('tests.runs.unmet_needs')}>
+      {leg.unmet.map((need, i) => <li key={i}><Icon name="circle-x" size={13} class="error-text" />{tests.needWord(need)}</li>)}
+    </ul>}
+    {leg.parts.length > 0 && <ul class="svc-lines ts-parts" aria-label={tx('tests.runs.machines')}>
+      {leg.parts.map((part) => <li key={part.id}>
+        <Icon name="server" size={14} class="faint" />
+        <b class="truncate">{machineName(s, part.clientId)}</b>
+        <span class="muted">{tests.partWord(part.state)}</span>
+        <span class="muted num">{tx('tests.runs.part_done', { done: part.itemsDone, items: part.items })}</span>
+        {part.wallMilliseconds !== undefined && <span class="muted num">{tests.duration(part.wallMilliseconds)}</span>}
+      </li>)}
+    </ul>}
+  </div>;
+}
+
+function Results({ label, rows, output, budget, ordered }: { label: string; rows: TestResult[]; output?: boolean; budget?: boolean; ordered?: boolean }) {
+  if (!rows.length) return null;
+  const List = ordered ? 'ol' : 'ul';
+  return <section class="ts-result" aria-label={label}>
+    <h3>{label}</h3>
+    <List>
+      {rows.map((r, i) => <li key={i}>
+        <span class="mono ts-item">{r.item}</span>
+        <span class="num ts-time">{budget && r.budgetMilliseconds !== undefined
+          ? tx('tests.runs.of_budget', { time: tests.duration(r.durationMilliseconds), budget: tests.duration(r.budgetMilliseconds) })
+          : tests.duration(r.durationMilliseconds)}</span>
+        <span class="muted ts-where">
+          {legName(r)}
+          {r.outcome !== tests.TestResultOutcome.PASSED && <> · <span class="error-text">{tests.outcomeWord(r.outcome)}</span></>}
+        </span>
+        {output && r.output && <pre class="wf-log ts-output">{r.output}</pre>}
+      </li>)}
+    </List>
+  </section>;
+}
+
+/** The project's Actions tab on a server that runs tests: the project's runs, newest first. */
+export function ServerActions({ s, project, route }: { s: State; project: Project; route: Route }) {
+  const scope = captureSession();
+  const { runs, ready } = tests.useTestRuns(scope, project.repo, project.id);
+  return <div class="wf" data-main>
+    <div class="wf-body wf-wide">
+      <RunsView s={s} runs={runs} ready={ready} base={`/p/${project.id}/actions`} route={route} empty={tx('tests.runs.no_runs')} />
+    </div>
+  </div>;
+}
+
+/** Keeps the runs of the shown project open, so its idle agents can show "Waiting for tests". */
+export function useProjectRuns(project: Project | null | undefined, on: boolean): void {
+  tests.useTestRuns(on ? captureSession() : null, on ? project?.repo : undefined, project?.id);
+}
+
+// ---- the repository's Tests view ----------------------------------------------------------------
+/** The approved test definition, its proposals, the budgets of its suites, and the repository's runs. */
+export function RepoTests({ s, repo, route }: { s: State; repo: Repo; route: Route }) {
+  const scope = captureSession();
+  const now = useNow(30_000);
+  const { runs, ready } = tests.useTestRuns(scope, repo.id);
+  const bell = tests.useTestBell(scope);
+  const [settings, setSettings] = useState<GetTestSettingsResponse | null>(null);
+  const [failed, setFailed] = useState('');
+  const [busy, setBusy] = useState('');
+  // A new proposal reaches the bell, so the view reads the settings again when the repository's proposals change there.
+  const proposalsOnBell = bell.filter((x) => x.repositoryId === repo.id && x.entry.case === 'proposal').map(tests.bellId).sort().join();
+  const [reads, setReads] = useState(0);
+  useEffect(() => {
+    if (!scope) return undefined;
+    let gone = false;
+    void tests.getTestSettings(scope, repo.id).then((reply) => { if (!gone) { setSettings(reply); setFailed(''); } },
+      (e) => { if (!gone) setFailed(reason(e)); });
+    return () => { gone = true; };
+  }, [scope, repo.id, proposalsOnBell, reads]);
+  const decide = (id: string, approve: boolean) => {
+    if (!scope?.isCurrent() || busy) return;
+    setBusy(id);
+    void tests.decideTestProposal(scope, id, approve).then(() => {
+      setBusy(''); setReads((n) => n + 1);
+      act.toast(approve ? tx('tests.view.approved') : tx('tests.view.rejected'));
+    }, (e) => { if (scope.isCurrent()) { setBusy(''); said(e); } });
+  };
+  const source = settings?.source === tests.TestDefinitionSource.PRESET ? tx('tests.view.shipped_settings') : tx('tests.view.from_the_file');
+  return <div class="wf ts-scroll" data-main>
+    <div class="wf-body wf-wide ts-view">
+      <RunsView s={s} runs={runs} ready={ready} base={`/r/${repo.id}/tests`} route={route} empty={tx('tests.runs.no_runs')} />
+      {failed && <p class="error-text" role="alert">{failed}</p>}
+      <section class="svc-section" aria-label={tx('tests.view.definition')} style="max-width:none">
+        <div class="section-head">
+          <h2>{tx('tests.view.definition')}</h2>
+          {settings?.definition !== undefined && <span class="faint" style="font-size:var(--text-sm)">{source}</span>}
+        </div>
+        {settings && (settings.definition !== undefined ? <pre class="wf-log ts-definition">{settings.definition}</pre>
+          : <p class="muted" data-empty>{tx('tests.view.no_definition')}</p>)}
+      </section>
+      <section class="svc-section" aria-label={tx('tests.view.proposals')} style="max-width:none">
+        <div class="section-head"><h2>{tx('tests.view.proposals')}</h2><span class="count">{settings?.proposals.length ?? 0}</span></div>
+        {settings && settings.proposals.length === 0 && <p class="muted" data-empty>{tx('tests.view.no_proposals')}</p>}
+        {settings?.proposals.map((p) => { const seen = p.seenAt ? timestampMs(p.seenAt) : 0;
+          return <div key={p.id} class="ts-proposal" role="group" aria-label={tx('tests.view.proposal')}>
+            <div class="row" style="gap:8px;flex-wrap:wrap">
+              <b>{tx('tests.view.proposal')}</b>
+              {seen > 0 && <span class="muted">{ago(seen, now) === 'now' ? tx('workflow.run_detail.just_now') : tx('workflow.run_detail.ago', { ago: ago(seen, now) })}</span>}
+              <span class="grow" />
+              <button type="button" class="btn sm primary" disabled={!!p.error || !!busy} onClick={() => decide(p.id, true)}>{tx('tests.view.approve')}</button>
+              <button type="button" class="btn sm" disabled={!!busy} onClick={() => decide(p.id, false)}>{tx('tests.view.reject')}</button>
+            </div>
+            {p.error && <p class="error-text">{p.error}</p>}
+            <pre class="wf-log ts-definition">{p.definition}</pre>
+          </div>; })}
+      </section>
+      <section class="svc-section" aria-label={tx('tests.view.budgets')} style="max-width:none">
+        <div class="section-head"><h2>{tx('tests.view.budgets')}</h2></div>
+        {settings && settings.budgets.length === 0 && <p class="muted" data-empty>{tx('tests.view.no_suites')}</p>}
+        {settings?.budgets.map((b) => <SuiteBudget key={b.suiteKey + ':' + reads} repoId={repo.id} budget={b} onSaved={() => setReads((n) => n + 1)} />)}
+      </section>
+    </div>
+  </div>;
+}
+
+/** The budgets of one suite: of a test, of the suite, and the exceptions for named tests (rules 30 to 33). */
+function SuiteBudget({ repoId, budget, onSaved }: { repoId: string; budget: tests.TestBudget; onSaved: () => void }) {
+  const [testSeconds, setTestSeconds] = useState(String(budget.testBudgetSeconds));
+  const [suiteSeconds, setSuiteSeconds] = useState(budget.suiteBudgetSeconds === undefined ? '' : String(budget.suiteBudgetSeconds));
+  const [exceptions, setExceptions] = useState(budget.exceptions.map((x) => ({ item: x.item, seconds: x.budgetSeconds })));
+  const [item, setItem] = useState(''); const [itemSeconds, setItemSeconds] = useState('');
+  const [busy, setBusy] = useState(false);
+  const whole = (text: string, most: number) => { const n = Number(text); return text.trim() !== '' && Number.isInteger(n) && n >= 1 && n <= most ? n : null; };
+  const test = whole(testSeconds, tests.BUDGET_LIMITS.test);
+  const suite = suiteSeconds.trim() === '' ? null : whole(suiteSeconds, tests.BUDGET_LIMITS.suite);
+  const suiteValid = suiteSeconds.trim() === '' || suite !== null;
+  const newSeconds = whole(itemSeconds, tests.BUDGET_LIMITS.test);
+  const canAdd = !!item.trim() && newSeconds !== null && !exceptions.some((x) => x.item === item.trim()) && exceptions.length < tests.BUDGET_LIMITS.exceptions;
+  const add = () => { if (!canAdd) return; setExceptions([...exceptions, { item: item.trim(), seconds: newSeconds! }]); setItem(''); setItemSeconds(''); };
+  const save = () => {
+    const scope = captureSession();
+    if (!scope?.isCurrent() || busy || test === null || !suiteValid) return;
+    setBusy(true);
+    void tests.setTestBudgets(scope, repoId, { suiteKey: budget.suiteKey, testSeconds: test, suiteSeconds: suite, exceptions }).then(() => {
+      setBusy(false); act.toast(tx('tests.view.budgets_saved')); onSaved();
+    }, (e) => { if (scope.isCurrent()) { setBusy(false); said(e); } });
+  };
+  const id = (part: string) => `budget-${budget.suiteKey}-${part}`;
+  return <fieldset class="ts-budget">
+    <legend class="mono">{budget.suiteKey}</legend>
+    <div class="ts-budget-rows">
+      <label for={id('test')}>{tx('tests.view.budget_of_a_test')}</label>
+      <span class="row" style="gap:6px">
+        <input id={id('test')} class="input num-field" type="number" inputmode="numeric" min={1} max={tests.BUDGET_LIMITS.test} value={testSeconds} onInput={(e) => setTestSeconds(e.currentTarget.value)} />
+        <span class="muted">{tx('tests.view.seconds')}</span>
+      </span>
+      <label for={id('suite')}>{tx('tests.view.budget_of_the_suite')}</label>
+      <span class="row" style="gap:6px">
+        <input id={id('suite')} class="input num-field" type="number" inputmode="numeric" min={1} max={tests.BUDGET_LIMITS.suite} value={suiteSeconds} onInput={(e) => setSuiteSeconds(e.currentTarget.value)} />
+        <span class="muted">{tx('tests.view.seconds')}</span>
+      </span>
+    </div>
+    <h3>{tx('tests.view.exceptions')}</h3>
+    <ul class="svc-lines" aria-label={tx('tests.view.exceptions')}>
+      {exceptions.map((x) => <li key={x.item}>
+        <span class="mono grow ts-item">{x.item}</span>
+        <span class="num">{tests.duration(x.seconds * 1000)}</span>
+        <button type="button" class="icon-btn sm" aria-label={tx('tests.view.remove_exception', { item: x.item })} onClick={() => setExceptions(exceptions.filter((y) => y.item !== x.item))}>
+          <Icon name="x" size={13} />
+        </button>
+      </li>)}
+      {exceptions.length === 0 && <li class="muted">{tx('tests.view.no_exceptions')}</li>}
+    </ul>
+    <div class="row ts-add" style="gap:6px;flex-wrap:wrap">
+      <input class="input mono grow" aria-label={tx('tests.view.new_exception_item')} value={item} onInput={(e) => setItem(e.currentTarget.value)} />
+      <input class="input num-field" type="number" inputmode="numeric" min={1} max={tests.BUDGET_LIMITS.test} aria-label={tx('tests.view.new_exception_seconds')} value={itemSeconds} onInput={(e) => setItemSeconds(e.currentTarget.value)} />
+      <button type="button" class="btn sm" disabled={!canAdd} onClick={add}>{tx('tests.view.add_exception')}</button>
+    </div>
+    <div class="row" style="justify-content:flex-end">
+      <button type="button" class="btn primary" disabled={busy || test === null || !suiteValid} onClick={save}>{tx('tests.view.save_budgets')}</button>
+    </div>
+  </fieldset>;
+}
+
+// ---- the bell ------------------------------------------------------------------------------------
+export interface TestBellEntries { entries: { id: string; label: string; hint: string; onSelect: () => void }[]; proposals: number; failed: number }
+/** The bell's entries of the testing client: an open proposal (rule 62) and a failed run of the owner (rule 63). */
+export function useTestBellEntries(s: State): TestBellEntries {
+  const now = useNow(30_000);
+  const rows = tests.useTestBell(tests.testsOffered() ? captureSession() : null);
+  const entries: TestBellEntries['entries'] = [];
+  let proposals = 0; let failed = 0;
+  for (const row of rows) {
+    const repo = s.repos.find((r) => r.id === row.repositoryId)?.name ?? tx('tests.bell.a_repository');
+    const { entry } = row;
+    if (entry.case === 'proposal') {
+      proposals++;
+      const seen = entry.value.seenAt ? timestampMs(entry.value.seenAt) : 0;
+      entries.push({ id: 'test-proposal:' + entry.value.id, label: tx('tests.bell.proposal', { repo }),
+        hint: seen ? tx('workflow.run_detail.ago', { ago: ago(seen, now) }) : '', onSelect: () => go(`/r/${row.repositoryId}/tests`) });
+    } else if (entry.case === 'failedRun') {
+      failed++;
+      const run = entry.value;
+      entries.push({ id: 'test-run:' + run.id, label: tx('tests.bell.failed_run', { outcome: tests.runWord(run.state), repo }),
+        hint: commitOf(run), onSelect: () => go(run.projectId ? `/p/${run.projectId}/actions?run=${run.id}` : `/r/${row.repositoryId}/tests?run=${run.id}`) });
+    }
+  }
+  return { entries, proposals, failed };
+}

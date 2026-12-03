@@ -5,7 +5,9 @@ import (
 	"crypto/sha256"
 	"errors"
 	"os"
+	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -13,6 +15,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/folders"
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/runner"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
@@ -42,7 +45,34 @@ type runnerCommandOptions struct {
 	// checkpoint observes named points of a command. Its arguments are the point, the agent,
 	// the command identifier and a number.
 	checkpoint func(context.Context, string, string, string, uint64) error
+	// signIns runs the sign-in attempts of BeginSignIn, SignInInput and CancelSignIn.
+	signIns signInRunner
+	// agentLimit applies the owner's limit of agents of the machine's standing to new starts
+	// (stage 2, part 9). Nil leaves the machine's own limit.
+	agentLimit func(*uint32)
+	// fetch writes the files of a Prompt or a Steer into the client's folder of the message and
+	// checks them, before the link hands the message to the runner (stage 2, part 8). Nil fails a
+	// message with files.
+	fetch func(context.Context, *linkv1.Command) error
+	// messages orders the messages of each agent while the files of one of them are fetched. The
+	// owner makes it at the first message.
+	messages *messageFetches
 }
+
+// signInRunner is the runner's side of the sign-in attempts (stage 2, part 6, rules 63 to 66). Each
+// call returns the outcome of its command at once. An attempt reports its output and its end
+// through the emitter that BeginSignIn receives.
+type signInRunner interface {
+	BeginSignIn(*linkv1.BeginSignIn, runner.SignInEmitter) linkv1.CommandOutcome
+	SignInInput(*linkv1.SignInInput) linkv1.CommandOutcome
+	CancelSignIn(*linkv1.CancelSignIn) linkv1.CommandOutcome
+}
+
+// Limits of the sign-in commands, from link revision 4 as amended on 2026-12-02.
+const (
+	signInInputLimit = 4096
+	loginFolderLimit = 8192
+)
 
 type runnerKind uint8
 
@@ -58,6 +88,9 @@ const (
 	runnerSetLevel
 	runnerSetChoices
 	runnerCompact
+	runnerSignIn
+	runnerSignInInput
+	runnerSignInCancel
 )
 
 // runnerWork is a command of Sprint 5 that runs outside the owner. The owner alone reads and
@@ -96,21 +129,22 @@ func runnerCommandKind(msg *linkv1.Command) (runnerKind, error) {
 			!optionalCommandString(start.EffortId, choiceIDLimit) ||
 			start.GetPermissionLevel() < linkv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY ||
 			start.GetPermissionLevel() > linkv1.PermissionLevel_PERMISSION_LEVEL_FULL_ACCESS ||
-			!(commandMessage(start.GetGoal()) || resumeWithoutTurn(start)) || !validRevisionFourStart(start) {
+			!(commandMessage(start.GetGoal()) || resumeWithoutTurn(start)) || !validRevisionFourStart(start) ||
+			start.GitIdentity != nil && !folders.ValidIdentity(start.GetGitIdentity()) {
 			return 0, ErrInvalidCommand
 		}
 		return runnerStart, nil
 	case *linkv1.Command_Prompt:
 		prompt := action.Prompt
 		if action == nil || prompt == nil || !validLinkCommandID(prompt.GetAgentId()) || !validLinkCommandID(prompt.GetStartId()) ||
-			prompt.GetTurn() == 0 || !commandMessage(prompt.GetText()) {
+			prompt.GetTurn() == 0 || !attachedMessage(prompt.GetText(), prompt.GetAttachments()) {
 			return 0, ErrInvalidCommand
 		}
 		return runnerPrompt, nil
 	case *linkv1.Command_Steer:
 		steer := action.Steer
 		if action == nil || steer == nil || !validLinkCommandID(steer.GetAgentId()) || !validLinkCommandID(steer.GetStartId()) ||
-			steer.GetTurn() == 0 || steer.GetItem() == 0 || !commandMessage(steer.GetText()) {
+			steer.GetTurn() == 0 || steer.GetItem() == 0 || !attachedMessage(steer.GetText(), steer.GetAttachments()) {
 			return 0, ErrInvalidCommand
 		}
 		return runnerSteer, nil
@@ -167,8 +201,45 @@ func runnerCommandKind(msg *linkv1.Command) (runnerKind, error) {
 			return 0, ErrInvalidCommand
 		}
 		return runnerRepository, nil
+	case *linkv1.Command_BeginSignIn:
+		if action == nil || !validBeginSignIn(action.BeginSignIn) {
+			return 0, ErrInvalidCommand
+		}
+		return runnerSignIn, nil
+	case *linkv1.Command_SignInInput:
+		input := action.SignInInput
+		if action == nil || input == nil || !validCommandID(input.GetAttemptId()) || input.GetSequence() == 0 ||
+			input.GetSequence() > 1<<63-1 || len(input.GetData()) == 0 || len(input.GetData()) > signInInputLimit {
+			return 0, ErrInvalidCommand
+		}
+		return runnerSignInInput, nil
+	case *linkv1.Command_CancelSignIn:
+		if action == nil || action.CancelSignIn == nil || !validCommandID(action.CancelSignIn.GetAttemptId()) {
+			return 0, ErrInvalidCommand
+		}
+		return runnerSignInCancel, nil
 	default:
 		return 0, nil
+	}
+}
+
+// validBeginSignIn checks the shape of BeginSignIn: its attempt and sign-in, a harness, a method,
+// and a login folder only for the method of an existing folder, absolute and clean. The runner
+// judges whether it offers the harness and the method.
+func validBeginSignIn(begin *linkv1.BeginSignIn) bool {
+	if begin == nil || !validCommandID(begin.GetAttemptId()) || !validCommandID(begin.GetSignInId()) ||
+		!commandString(begin.GetHarness(), harnessSlugLimit) {
+		return false
+	}
+	switch begin.GetMethod() {
+	case linkv1.SignInMethod_SIGN_IN_METHOD_TERMINAL, linkv1.SignInMethod_SIGN_IN_METHOD_DEVICE_CODE:
+		return begin.LoginFolder == nil
+	case linkv1.SignInMethod_SIGN_IN_METHOD_EXISTING_FOLDER:
+		folder := begin.GetLoginFolder()
+		return begin.LoginFolder == nil ||
+			commandString(folder, loginFolderLimit) && filepath.IsAbs(folder) && filepath.Clean(folder) == folder
+	default:
+		return false
 	}
 }
 
@@ -249,6 +320,15 @@ func resumeWithoutTurn(start *linkv1.StartAgent) bool {
 	return start.GetGoal() == "" && start.ResumeSessionId != nil && start.GetOpeningTurn() == 0
 }
 
+// attachedMessage accepts the text and the files of a Prompt or a Steer: a nonblank text, or files
+// with a text that may be blank (stage 2, part 8).
+func attachedMessage(text string, files []*linkv1.MessageAttachment) bool {
+	if len(files) == 0 {
+		return commandMessage(text)
+	}
+	return len(text) <= commandTextLimit && utf8.ValidString(text) && validMessageAttachments(files)
+}
+
 // commandMessage accepts a nonblank goal or prompt. The text reaches the harness unchanged.
 func commandMessage(text string) bool {
 	return len(text) <= commandTextLimit && utf8.ValidString(text) && strings.TrimSpace(text) != ""
@@ -289,6 +369,12 @@ func (h *commandHandler) runnerKeysUnsafe(msg *linkv1.Command) bool {
 		keys = []string{action.Compact.GetAgentId(), action.Compact.GetStartId()}
 	case *linkv1.Command_MakeRepository:
 		keys = []string{action.MakeRepository.GetOperationId()}
+	case *linkv1.Command_BeginSignIn:
+		keys = []string{action.BeginSignIn.GetAttemptId(), action.BeginSignIn.GetSignInId()}
+	case *linkv1.Command_SignInInput:
+		keys = []string{action.SignInInput.GetAttemptId()}
+	case *linkv1.Command_CancelSignIn:
+		keys = []string{action.CancelSignIn.GetAttemptId()}
 	}
 	for _, key := range keys {
 		if h.filter.containsSecret(key) {
@@ -315,6 +401,20 @@ func (h *commandHandler) startRunner(ctx context.Context, attempt commandAttempt
 	case runnerStart, runnerPrompt, runnerSteer, runnerCancel, runnerStop, runnerAnswer, runnerSetLevel, runnerSetChoices, runnerCompact:
 		if h.runner.admit == nil {
 			return h.finishCommand(ctx, attempt, outcomeUnsupported)
+		}
+		switch kind {
+		case runnerPrompt, runnerSteer:
+			if h.startMessage(ctx, attempt, msg, work, clock, expiry, canStart) {
+				return nil
+			}
+		case runnerCancel:
+			// The cancellation of a turn that a message begins whose files are still fetched ends
+			// the fetch, and the message never reaches the runner.
+			if cancel := msg.GetCancelTurn(); h.runner.messages.abort(cancel.GetStartId(), cancel.GetTurn()) {
+				return h.finishCommand(ctx, attempt, outcomeDone)
+			}
+		case runnerStop:
+			h.runner.messages.abort(msg.GetStopAgent().GetStartId(), 0)
 		}
 		run, err := h.runner.admit(msg, canStart)
 		if err != nil {
@@ -364,10 +464,29 @@ func (h *commandHandler) startRunner(ctx context.Context, attempt commandAttempt
 			budget += max(expiry.Sub(now), 0)
 		}
 		go h.runCreation(ctx, attempt.id, msg.GetMakeRepository(), budget, canStart, h.required)
+	case runnerSignIn, runnerSignInInput, runnerSignInCancel:
+		return h.finishCommand(ctx, attempt, h.signInOutcome(msg, kind))
 	default:
 		return ErrStoreDamaged
 	}
 	return nil
+}
+
+// signInOutcome hands a sign-in command to the runner, which answers at once. An attempt reports
+// through the fenced emitter of required reports.
+func (h *commandHandler) signInOutcome(msg *linkv1.Command, kind runnerKind) linkv1.CommandOutcome {
+	signIns := h.runner.signIns
+	if signIns == nil || h.required == nil {
+		return outcomeUnsupported
+	}
+	switch kind {
+	case runnerSignIn:
+		return signIns.BeginSignIn(msg.GetBeginSignIn(), runner.SignInEmitter(h.required))
+	case runnerSignInInput:
+		return signIns.SignInInput(msg.GetSignInInput())
+	default:
+		return signIns.CancelSignIn(msg.GetCancelSignIn())
+	}
 }
 
 // complete hands a result to the owner. A stopping process leaves the started receipt for
@@ -623,4 +742,188 @@ func (r *clientRun) releaseNumbering() {
 		r.helloHeld = false
 		r.store.notifySpace()
 	}
+}
+
+// messageFetches orders the messages of each agent while the files of one of them are fetched
+// (stage 2, part 8). The client fetches a message's files before it hands the message to the
+// runner, which can take minutes; a later Prompt or Steer of the same agent waits for that hand-over,
+// so that the runner receives an agent's messages in the server's order.
+type messageFetches struct {
+	mu sync.Mutex
+	// tails is the latest message of each agent that was not handed over yet.
+	tails map[string]*messageFetch
+	// active holds every message that was not handed over yet.
+	active map[*messageFetch]struct{}
+}
+
+// messageFetch is one message that waits for its files or for an earlier message of its agent.
+type messageFetch struct {
+	agent, start string
+	// own is the turn that the message begins as a prompt: a Prompt's turn or a Steer's item.
+	own uint64
+	// handed is closed once the message was handed to the runner, or never will be.
+	handed chan struct{}
+	cancel context.CancelFunc
+	// aborted and admitted are guarded by messageFetches.mu.
+	aborted, admitted bool
+}
+
+// abort ends the fetches of the start's messages that were not handed over yet: with a turn, only
+// the message that begins that turn; with zero, every message of the start. It reports whether it
+// ended one. A nil list ends nothing.
+func (m *messageFetches) abort(start string, turn uint64) bool {
+	if m == nil {
+		return false
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	found := false
+	for f := range m.active {
+		if f.start == start && (turn == 0 || f.own == turn) && !f.admitted {
+			f.aborted = true
+			f.cancel()
+			found = true
+		}
+	}
+	return found
+}
+
+// handOver admits the message unless it was aborted, and lets the agent's next message go on.
+func (m *messageFetches) handOver(f *messageFetch, admit func() (func(context.Context) (linkv1.CommandOutcome, error), error)) (func(context.Context) (linkv1.CommandOutcome, error), error, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	defer m.releaseLocked(f)
+	if f.aborted {
+		return nil, nil, false
+	}
+	f.admitted = true
+	run, err := admit()
+	return run, err, true
+}
+
+// release lets the agent's next message go on without a hand-over of f.
+func (m *messageFetches) release(f *messageFetch) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.releaseLocked(f)
+}
+
+func (m *messageFetches) releaseLocked(f *messageFetch) {
+	delete(m.active, f)
+	if m.tails[f.agent] == f {
+		delete(m.tails, f.agent)
+	}
+	select {
+	case <-f.handed:
+	default:
+		close(f.handed)
+	}
+}
+
+// messageOf returns the agent, the start, the turn that the message begins as a prompt, and the
+// files of a Prompt or a Steer.
+func messageOf(msg *linkv1.Command) (agent, start string, own uint64, files []*linkv1.MessageAttachment) {
+	if prompt := msg.GetPrompt(); prompt != nil {
+		return prompt.GetAgentId(), prompt.GetStartId(), prompt.GetTurn(), prompt.GetAttachments()
+	}
+	steer := msg.GetSteer()
+	return steer.GetAgentId(), steer.GetStartId(), steer.GetItem(), steer.GetAttachments()
+}
+
+// startMessage runs a Prompt or a Steer that has files, or that follows a message of its agent that
+// was not handed over yet: it fetches the files, and then hands the message to the runner. It
+// reports false for a message that the owner admits at once. The fetch ends at the command's expiry.
+func (h *commandHandler) startMessage(ctx context.Context, attempt commandAttempt, msg *linkv1.Command, work *runnerWork, clock serverClock, expiry time.Time, canStart func() bool) bool {
+	agent, start, own, files := messageOf(msg)
+	if h.runner.messages == nil {
+		h.runner.messages = &messageFetches{tails: make(map[string]*messageFetch), active: make(map[*messageFetch]struct{})}
+	}
+	messages := h.runner.messages
+	messages.mu.Lock()
+	previous := messages.tails[agent]
+	if len(files) == 0 && previous == nil {
+		messages.mu.Unlock()
+		return false
+	}
+	budget := time.Duration(0)
+	if now := clock.upperBound(); !now.IsZero() {
+		budget = max(expiry.Sub(now), 0)
+	}
+	fetchCtx, cancel := context.WithTimeout(ctx, budget)
+	f := &messageFetch{agent: agent, start: start, own: own, handed: make(chan struct{}), cancel: cancel}
+	messages.tails[agent] = f
+	messages.active[f] = struct{}{}
+	messages.mu.Unlock()
+	h.work[attempt.id] = work
+	go h.runMessage(ctx, fetchCtx, attempt.id, msg, messages, f, previous, h.runner.fetch, h.runner.admit, canStart)
+	return true
+}
+
+// runMessage waits for the agent's earlier message, fetches the files, and hands the message to the
+// runner. A fetch that fails, also by a cancellation, fails the message, and the server gives it the
+// note that it did not reach the agent.
+func (h *commandHandler) runMessage(ctx, fetchCtx context.Context, id string, msg *linkv1.Command, messages *messageFetches, f, previous *messageFetch,
+	fetch func(context.Context, *linkv1.Command) error,
+	admit func(*linkv1.Command, func() bool) (func(context.Context) (linkv1.CommandOutcome, error), error),
+	canStart func() bool,
+) {
+	defer f.cancel()
+	failed := runnerCompletion{id: id, outcome: outcomeFailed}
+	if previous != nil {
+		select {
+		case <-previous.handed:
+		case <-ctx.Done():
+			messages.release(f)
+			return
+		}
+	}
+	if _, _, _, files := messageOf(msg); len(files) > 0 {
+		err := errors.New("link: no fetch of attached files")
+		if fetch != nil {
+			err = fetch(fetchCtx, msg)
+		}
+		if ctx.Err() != nil {
+			messages.release(f)
+			return
+		}
+		if err != nil {
+			messages.release(f)
+			if !canStart() {
+				failed.outcome = outcomeExpired
+			}
+			h.complete(ctx, failed)
+			return
+		}
+	}
+	run, err, handed := messages.handOver(f, func() (func(context.Context) (linkv1.CommandOutcome, error), error) {
+		return admit(msg, canStart)
+	})
+	switch {
+	case !handed || err == nil && run == nil:
+		h.complete(ctx, failed)
+	case err != nil:
+		// An admission error is a local fault; the owner stops, as for a message without files.
+		h.complete(ctx, runnerCompletion{id: id, err: err})
+	default:
+		h.runAdmitted(ctx, id, run)
+	}
+}
+
+// fetchMessageFiles is the link's fetch of a message's files: it reads each file with
+// ReadAttachment into the message's folder of the client's state folder, and checks it there.
+func (r *clientRun) fetchMessageFiles(ctx context.Context, msg *linkv1.Command) error {
+	calls := r.opts.Calls
+	if calls == nil {
+		return ErrCallUnavailable
+	}
+	agent, start, item, files := messageOf(msg)
+	read := func(ctx context.Context, attachment string, offset uint64) ([]byte, uint64, error) {
+		response, err := calls.ReadAttachment(ctx, agent, start, attachment, offset)
+		if err != nil {
+			return nil, 0, err
+		}
+		return response.GetData(), response.GetSize(), nil
+	}
+	root := runner.AttachmentsRoot(r.opts.Folder.Paths().Dir)
+	return runner.FetchMessageFiles(ctx, root, agent, item, files, read)
 }

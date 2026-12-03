@@ -97,7 +97,7 @@ func TestApplyFactsAndHarnesses(t *testing.T) {
 	}); err != nil {
 		t.Fatal("Renaming the fixture machine failed.")
 	}
-	wantApproved := &linkv1.MachineState{Approval: linkv1.Approval_APPROVAL_APPROVED, Name: "Renamed station", Revision: 3}
+	wantApproved := &linkv1.MachineState{Approval: linkv1.Approval_APPROVAL_APPROVED, Name: "Renamed station", Revision: 3, RunsAgents: true}
 	if !proto.Equal(machines.Standing(e.mustGet(t, m.ID)), wantApproved) {
 		t.Error("Approved standing did not use the saved name and revision.")
 	}

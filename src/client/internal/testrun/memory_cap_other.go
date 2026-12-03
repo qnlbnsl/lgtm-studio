@@ -1,0 +1,27 @@
+//go:build !linux
+
+package testrun
+
+import (
+	"context"
+	"errors"
+)
+
+var errNoMemoryCap = errors.New("testrun: this runner has no memory cap")
+
+// memoryCap does nothing outside Linux: a runner on macOS runs without a cap (rule 66).
+type memoryCap struct{}
+
+func memoryCapSupported(context.Context, []string) bool { return false }
+
+func memoryCapBytes(memoryBytes uint64) uint64 { return memoryBytes }
+
+func startMemoryCap(context.Context, []string, uint64) (*memoryCap, error) {
+	return nil, errNoMemoryCap
+}
+
+func (m *memoryCap) wrap(argv []string) []string { return argv }
+
+func (m *memoryCap) oomKills() uint64 { return 0 }
+
+func (m *memoryCap) stop() {}

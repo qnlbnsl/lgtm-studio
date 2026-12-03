@@ -6,7 +6,9 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/signins"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/selection"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/usage"
 )
 
@@ -135,4 +137,20 @@ func registerUsageHooks(state *link.State, service *usage.Service) error {
 		AgentStartEnqueued: service.AgentStartEnqueued,
 		MachineRemoved:     service.RemoveMachine,
 	})
+}
+
+// connectSignIns joins the Sign-ins part and the Agents part, stage 2, part 6. Each start,
+// resume and description of a harness with sign-ins of the server receives one, a worker's choice
+// reads the usage of each sign-in's account, the removal of a sign-in stops its agents, a changed
+// secret reaches each living agent after its turn, and a machine may fetch the sign-in of an agent's
+// current start.
+func connectSignIns(signIns *signins.Service, agentService *agents.Service) {
+	agentService.SetSignIns(signins.AgentHooks(func(ctx context.Context, tx *store.Tx, machineID, _, signInID string) (string, selection.Usage, bool, error) {
+		account, accountID, found, err := usage.ReadSignInAccount(ctx, tx, machineID, signInID)
+		if !found {
+			return accountID, nil, false, err
+		}
+		return accountID, account, true, err
+	}))
+	signIns.ConnectAgents(agentService)
 }

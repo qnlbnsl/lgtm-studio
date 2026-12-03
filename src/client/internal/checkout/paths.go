@@ -224,6 +224,44 @@ func (c *Checkout) writable() error {
 	return nil
 }
 
+// lgtmFolder is the folder of a main checkout that holds the repository's workflow overrides. The
+// server writes it through the service stream, so it is the one exception to the read-only main
+// checkout (sprint D of part 9 of stage 2).
+const lgtmFolder = ".lgtm"
+
+// writableAt refuses a creation, a save or a deletion of path in a main checkout, unless path is
+// the folder .lgtm or lies under it, and no element of path is a symbolic link. A link could
+// otherwise carry the write into another folder of the checkout. A worktree takes every path.
+func (c *Checkout) writableAt(path string) error {
+	if !c.ReadOnly {
+		return nil
+	}
+	if path != lgtmFolder && !strings.HasPrefix(path, lgtmFolder+"/") {
+		return readOnly()
+	}
+	if err := ValidPath(path); err != nil {
+		return err
+	}
+	prefix := ""
+	for element := range strings.SplitSeq(path, "/") {
+		if prefix != "" {
+			prefix += "/"
+		}
+		prefix += element
+		info, err := c.root.Lstat(prefix)
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		if err != nil {
+			return fileError(err)
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			return readOnly()
+		}
+	}
+	return nil
+}
+
 // beneath checks that path names nothing outside the checkout. It does not require the path to
 // exist; a missing element is the caller's to report.
 func (c *Checkout) beneath(path string) error {

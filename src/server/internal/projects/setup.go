@@ -70,6 +70,9 @@ func (s *Service) SetUpRepository(ctx context.Context, req *connect.Request[webv
 		return s.startSetup(ctx, tx, msg)
 	})
 	if err != nil {
+		if errors.Is(err, errMachineRunsNoAgents) {
+			return nil, connect.NewError(connect.CodeFailedPrecondition, errMachineRunsNoAgents)
+		}
 		return nil, trackError(err)
 	}
 	var response webv1.SetUpRepositoryResponse
@@ -110,6 +113,9 @@ FOR UPDATE OF r`, msg.RepositoryId, msg.ClientId).Scan(&tracked, &cloneLink, &on
 	}
 	if machine.Approval != machines.ApprovalApproved || s.commands == nil {
 		return nil, errFolderMachineUnavailable
+	}
+	if !machine.RunsAgents {
+		return nil, errMachineRunsNoAgents
 	}
 	presence, err := s.commands.Presence(ctx, tx, []string{machine.ID})
 	if err != nil {
@@ -237,6 +243,12 @@ func (s *Service) startSetupAgent(ctx context.Context, tx *store.Tx, repositoryI
 		Kind: webv1.ProjectKind_PROJECT_KIND_REPOSITORY,
 	}
 	_, err := s.startProject(ctx, tx, request, choice.permission)
+	// A machine without working isolation refuses the agent as the refusals below do. Stage 2,
+	// part 12.
+	if isIsolationUnavailable(err) {
+		_, err = tx.Exec(ctx, "ROLLBACK TO SAVEPOINT repository_setup_agent")
+		return false, err
+	}
 	for _, refusal := range setupAgentRefusals {
 		if errors.Is(err, refusal) {
 			_, err = tx.Exec(ctx, "ROLLBACK TO SAVEPOINT repository_setup_agent")

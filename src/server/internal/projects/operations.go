@@ -72,6 +72,10 @@ func (s *Service) AddRepository(ctx context.Context, req *connect.Request[webv1.
 	return connect.NewResponse(&response), nil
 }
 
+// errMachineRunsNoAgents refuses a repository on a machine without the role "Agents" (rule 5 of
+// stage 2, part 11).
+var errMachineRunsNoAgents = store.NewDomainError("The machine does not run agents.")
+
 func (s *Service) runFolderOperation(ctx context.Context, header http.Header, request folderRequest, response proto.Message) error {
 	if !projectID.MatchString(request.machineID) {
 		return invalidFolderInput()
@@ -106,6 +110,9 @@ func (s *Service) runFolderOperation(ctx context.Context, header http.Header, re
 	if err != nil {
 		if errors.Is(err, errRepositoryRootUnusable) {
 			return connect.NewError(connect.CodeFailedPrecondition, errRepositoryRootUnusable)
+		}
+		if errors.Is(err, errMachineRunsNoAgents) {
+			return connect.NewError(connect.CodeFailedPrecondition, errMachineRunsNoAgents)
 		}
 		return folderOperationError(err)
 	}
@@ -163,6 +170,9 @@ func (s *Service) startFolderOperation(ctx context.Context, tx *store.Tx, key st
 	}
 	if machine.Approval != machines.ApprovalApproved || s.commands == nil {
 		return nil, errFolderMachineUnavailable
+	}
+	if !machine.RunsAgents {
+		return nil, errMachineRunsNoAgents
 	}
 	presence, err := s.commands.Presence(ctx, tx, []string{request.machineID})
 	if err != nil {

@@ -82,6 +82,24 @@ func Choose(candidates []Candidate, now time.Time, offered func(Candidate) bool,
 	return Candidate{}, Unavailable
 }
 
+// ChooseSignIn returns the first candidate of one harness that the machine's description offers,
+// on the first sign-in, in the order of the harness, whose account does not exclude it, with the
+// index of that sign-in (rule 43 of stage 2, part 6). accounts holds the usage of each sign-in's
+// account, nil where it is unknown. A harness without a usable sign-in is skipped as a harness whose
+// accounts are all near their limit (rule 44); a description that offers no candidate keeps the
+// refusal of the choice.
+func ChooseSignIn(candidates []Candidate, now time.Time, offered func(Candidate) bool, accounts []Usage) (Candidate, int, Outcome) {
+	if !slices.ContainsFunc(candidates, offered) {
+		return Candidate{}, -1, Unavailable
+	}
+	for i, account := range accounts {
+		if candidate, outcome := Choose(candidates, now, offered, account); outcome == Chosen {
+			return candidate, i, Chosen
+		}
+	}
+	return Candidate{}, -1, UsageLimited
+}
+
 // ValidFallbacks reports whether a lead's fallback list is usable for a worker of the named harness:
 // at most MaxFallbacks harnesses, each supported, none repeated and none the named harness, and no
 // list together with a named model or effort, because those name a choice of one harness.
@@ -100,4 +118,20 @@ func ValidFallbacks(named string, fallbacks []string, supported func(string) boo
 		seen[harness] = true
 	}
 	return true
+}
+
+// ownSandboxHarnesses are the harnesses that put a sandbox of their own around their agent's
+// commands. Stage 2, part 12.
+var ownSandboxHarnesses = []string{"codex"}
+
+// IsolationAllows reports whether a worker of the harness can start on a machine at a level. A
+// harness with a sandbox of its own runs below "Full access" only where the machine's probe found
+// that sandbox starting inside LGTM Studio's. At "Full access" the harness runs no sandbox of its
+// own. A machine that reported no probe allows it, because the client refuses its every start for
+// the missing probe (rules 27, 28 and 37 of part 12).
+func IsolationAllows(harness string, fullAccess bool, isolation *linkv1.Isolation) bool {
+	if fullAccess || isolation == nil || !slices.Contains(ownSandboxHarnesses, harness) {
+		return true
+	}
+	return slices.Contains(isolation.GetNestedHarnesses(), harness)
 }

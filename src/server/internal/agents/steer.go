@@ -6,6 +6,7 @@ import (
 	"math"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -66,6 +67,12 @@ func (s *Service) DeliverMessage(ctx context.Context, tx *store.Tx, machineID, a
 }
 
 func (s *Service) deliverMessage(ctx context.Context, tx *store.Tx, machineID string, lead actionLead, origin MessageOrigin, text string) (DeliveredMessage, error) {
+	return s.deliverMessageWith(ctx, tx, machineID, lead, origin, text, nil)
+}
+
+// deliverMessageWith delivers a message whose Prompt or Steer carries the records of its
+// attachments to the machine. Stage 2, part 8.
+func (s *Service) deliverMessageWith(ctx context.Context, tx *store.Tx, machineID string, lead actionLead, origin MessageOrigin, text string, files []*linkv1.MessageAttachment) (DeliveredMessage, error) {
 	if lead.final() {
 		return DeliveredMessage{}, errActionEnded
 	}
@@ -85,13 +92,23 @@ func (s *Service) deliverMessage(ctx context.Context, tx *store.Tx, machineID st
 		return DeliveredMessage{}, errActionInternal
 	}
 	if lead.activeTurn == nil {
-		return s.promptIdleAgent(ctx, tx, machineID, lead, origin, text)
+		return s.promptIdleAgent(ctx, tx, machineID, lead, origin, text, files)
 	}
-	return s.steerWorkingAgent(ctx, tx, machineID, lead, origin, text)
+	return s.steerWorkingAgent(ctx, tx, machineID, lead, origin, text, files)
+}
+
+// messageCommandTTL is the lifetime of a Prompt or Steer. One that names attachments lives five
+// times the lifetime of a turn's command, 10 minutes instead of 2 in production, so that a fetch of
+// 200 mebibytes fits a slow link. Stage 2, part 8.
+func (s *Service) messageCommandTTL(files []*linkv1.MessageAttachment) time.Duration {
+	if len(files) > 0 {
+		return 5 * s.limits.Turn
+	}
+	return s.limits.Turn
 }
 
 // promptIdleAgent opens the next turn at the message's item and queues Prompt.
-func (s *Service) promptIdleAgent(ctx context.Context, tx *store.Tx, machineID string, lead actionLead, origin MessageOrigin, text string) (DeliveredMessage, error) {
+func (s *Service) promptIdleAgent(ctx context.Context, tx *store.Tx, machineID string, lead actionLead, origin MessageOrigin, text string, files []*linkv1.MessageAttachment) (DeliveredMessage, error) {
 	var turn, revision int64
 	err := tx.QueryRow(ctx, `
 UPDATE agents SET last_item_number = last_item_number + 1, last_turn = last_item_number + 1,
@@ -106,9 +123,9 @@ WHERE id = $1 RETURNING last_turn, thread_revision`, lead.agentID).Scan(&turn, &
 	}
 	if _, err := s.commands.EnqueueCommand(ctx, tx, machineID, &linkv1.Command{
 		Action: &linkv1.Command_Prompt{Prompt: &linkv1.Prompt{
-			AgentId: lead.agentID, StartId: *lead.startID, Turn: uint64(turn), Text: text,
+			AgentId: lead.agentID, StartId: *lead.startID, Turn: uint64(turn), Text: text, Attachments: files,
 		}},
-	}, s.limits.Turn); err != nil {
+	}, s.messageCommandTTL(files)); err != nil {
 		return DeliveredMessage{}, err
 	}
 	if err := s.openedTurn(ctx, tx, lead.agentID, *lead.startID, turn); err != nil {
@@ -119,7 +136,7 @@ WHERE id = $1 RETURNING last_turn, thread_revision`, lead.agentID).Scan(&turn, &
 
 // steerWorkingAgent stores the message in the active turn, marks it waiting and queues Steer.
 // The agent stays working.
-func (s *Service) steerWorkingAgent(ctx context.Context, tx *store.Tx, machineID string, lead actionLead, origin MessageOrigin, text string) (DeliveredMessage, error) {
+func (s *Service) steerWorkingAgent(ctx context.Context, tx *store.Tx, machineID string, lead actionLead, origin MessageOrigin, text string, files []*linkv1.MessageAttachment) (DeliveredMessage, error) {
 	var waiting int
 	err := tx.QueryRow(ctx, "SELECT count(*) FROM agent_waiting_messages WHERE agent_id = $1 AND start_id = $2",
 		lead.agentID, *lead.startID).Scan(&waiting)
@@ -147,8 +164,9 @@ WHERE id = $1 RETURNING last_item_number, thread_revision`, lead.agentID).Scan(&
 	if _, err := s.commands.EnqueueCommand(ctx, tx, machineID, &linkv1.Command{
 		Action: &linkv1.Command_Steer{Steer: &linkv1.Steer{
 			AgentId: lead.agentID, StartId: *lead.startID, Turn: uint64(turn), Item: uint64(item), Text: text,
+			Attachments: files,
 		}},
-	}, s.limits.Turn); err != nil {
+	}, s.messageCommandTTL(files)); err != nil {
 		return DeliveredMessage{}, err
 	}
 	return DeliveredMessage{Turn: uint64(turn), Item: uint64(item)}, nil

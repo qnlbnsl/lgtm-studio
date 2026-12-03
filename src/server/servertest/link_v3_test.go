@@ -323,6 +323,9 @@ func (p *revisionThreePeer) awaitRefusal(t *testing.T, what string) error {
 func revisionThreeFacts(os string, root *string) *linkv1.Event {
 	return &linkv1.Event{Report: &linkv1.Event_Facts{Facts: &linkv1.Facts{
 		Os: os, Cores: 2, AgentLimit: 64, RepositoryRoot: root,
+		// From stage 2, part 12, a machine runs agents only when its sandbox works.
+		Isolation: &linkv1.Isolation{Kind: linkv1.IsolationKind_ISOLATION_KIND_BUBBLEWRAP,
+			State: linkv1.IsolationState_ISOLATION_STATE_WORKS},
 	}}}
 }
 

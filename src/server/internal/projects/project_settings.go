@@ -5,6 +5,8 @@ import (
 	"encoding/binary"
 	"errors"
 	"strings"
+	"sync"
+	"unicode"
 	"unicode/utf8"
 
 	"connectrpc.com/connect"
@@ -14,6 +16,7 @@ import (
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/settings"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
@@ -93,22 +96,43 @@ func validBranchName(branch string) bool {
 	return true
 }
 
-// UpdateProject changes the merge target of a work project in one keyed write.
+// UpdateProject changes the merge target of a work project, the read-only folders of any project,
+// and its name and goal, in one keyed write. An empty merge target keeps it, and absent folders,
+// name and goal keep them. A new name changes no branch, and a new goal reaches the lead as a
+// notice.
 func (s *Service) UpdateProject(ctx context.Context, req *connect.Request[webv1.UpdateProjectRequest]) (*connect.Response[webv1.UpdateProjectResponse], error) {
 	msg := req.Msg
 	if msg == nil || !projectID.MatchString(msg.ProjectId) {
 		return nil, projectError(connect.CodeInvalidArgument, "The identifier, turn, or agent choice is invalid.")
 	}
-	if !validBranchName(msg.MergeTarget) {
+	// A request that changes nothing keeps the refusal of an empty merge target.
+	nothingElse := msg.ReadOnlyFolders == nil && msg.Name == nil && msg.Goal == nil
+	if (msg.MergeTarget != "" || nothingElse) && !validBranchName(msg.MergeTarget) {
 		return nil, projectBranchError()
 	}
-	receipt, err := projectSettingsReceipt(req.Header(), lgtmv1connect.ProjectServiceUpdateProjectProcedure, msg.ProjectId, msg.MergeTarget)
+	name, err := projectName(msg.Name)
+	if err != nil {
+		return nil, err
+	}
+	if msg.Goal != nil && !validGoal(msg.GetGoal()) {
+		return nil, projectError(connect.CodeInvalidArgument, "The goal must be 1 to 4,096 bytes of text.")
+	}
+	var folders []string
+	if msg.ReadOnlyFolders != nil {
+		var err error
+		if folders, err = readOnlyFolders(msg.ReadOnlyFolders.GetPaths()); err != nil {
+			return nil, err
+		}
+	}
+	receipt, err := projectSettingsReceipt(req.Header(), lgtmv1connect.ProjectServiceUpdateProjectProcedure,
+		append(append([]string{msg.ProjectId, msg.MergeTarget}, readOnlyFolderFields(msg.ReadOnlyFolders)...),
+			nameGoalFields(msg)...)...)
 	if err != nil {
 		return nil, err
 	}
 	reply, err := s.store.WriteOnce(ctx, receipt, func(ctx context.Context, tx *store.Tx) ([]byte, error) {
 		var kind *string
-		err := tx.QueryRow(ctx, "SELECT kind FROM projects WHERE id = $1 FOR UPDATE", msg.ProjectId).Scan(&kind)
+		err := tx.QueryRow(ctx, "SELECT kind FROM projects WHERE id = $1 AND NOT deleted FOR UPDATE", msg.ProjectId).Scan(&kind)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, errProjectMissing
 		}
@@ -116,10 +140,20 @@ func (s *Service) UpdateProject(ctx context.Context, req *connect.Request[webv1.
 			return nil, err
 		}
 		// Only a work project has a branch of its own that merges into a target.
-		if kind == nil || *kind != projectKindWork {
+		if msg.MergeTarget != "" && (kind == nil || *kind != projectKindWork) {
 			return nil, errProjectNoMergeTarget
 		}
-		if _, err := tx.Exec(ctx, "UPDATE projects SET merge_target = $2 WHERE id = $1", msg.ProjectId, msg.MergeTarget); err != nil {
+		if msg.MergeTarget != "" {
+			if _, err := tx.Exec(ctx, "UPDATE projects SET merge_target = $2 WHERE id = $1", msg.ProjectId, msg.MergeTarget); err != nil {
+				return nil, err
+			}
+		}
+		if msg.ReadOnlyFolders != nil {
+			if err := saveReadOnlyFolders(ctx, tx, msg.ProjectId, folders); err != nil {
+				return nil, err
+			}
+		}
+		if err := s.saveNameAndGoal(ctx, tx, msg.ProjectId, name, msg.Goal); err != nil {
 			return nil, err
 		}
 		return savedProjectReply(ctx, tx, msg.ProjectId, func(project *webv1.Project) proto.Message {
@@ -252,11 +286,350 @@ func projectSettingsError(err error) error {
 	switch err {
 	case errProjectMissing:
 		return connect.NewError(connect.CodeNotFound, err)
-	case errProjectNoMergeTarget, errProjectRepositoryKind:
+	case errProjectNoMergeTarget, errProjectRepositoryKind, errProjectRepositoryRestore:
 		return connect.NewError(connect.CodeInvalidArgument, err)
-	case errProjectAgentsNotStopped, errProjectMergeOpen:
+	case errProjectAgentsNotStopped, errProjectMergeOpen, errProjectNotArchived:
 		return connect.NewError(connect.CodeFailedPrecondition, err)
 	default:
 		return folderOperationError(err)
 	}
+}
+
+// The bounds of a project's name and goal. Stage 2, part 9, sprint B.
+const (
+	maxProjectNameRunes = 80
+	// maxNewGoalBytes bounds a goal that the owner sets in the project's settings. A goal at the
+	// creation of a project may be longer.
+	maxNewGoalBytes = 4096
+)
+
+var (
+	errProjectNotArchived = store.NewDomainError("Only an archived project can be deleted.")
+	// errProjectRepositoryRestore refuses to restore a repository's own project, which only the
+	// removal of its machine archives.
+	errProjectRepositoryRestore = store.NewDomainError("The repository's own project cannot be restored.")
+)
+
+// projectName checks a new name: 1 to 80 characters of text after trimming. It returns the trimmed
+// name, or nil when the request keeps the name.
+func projectName(name *string) (*string, error) {
+	if name == nil {
+		return nil, nil
+	}
+	trimmed := strings.TrimSpace(*name)
+	if trimmed == "" || utf8.RuneCountInString(trimmed) > maxProjectNameRunes || !utf8.ValidString(trimmed) ||
+		strings.ContainsFunc(trimmed, unicode.IsControl) {
+		return nil, projectError(connect.CodeInvalidArgument, "The name must be 1 to 80 characters.")
+	}
+	return &trimmed, nil
+}
+
+// validGoal accepts 1 to 4,096 bytes of UTF-8 text without a zero byte.
+func validGoal(goal string) bool {
+	return strings.TrimSpace(goal) != "" && len(goal) <= maxNewGoalBytes && utf8.ValidString(goal) && !strings.ContainsRune(goal, 0)
+}
+
+// nameGoalFields are the fingerprint fields of a new name and goal. Absent ones add none, so that
+// an earlier request keeps its fingerprint.
+func nameGoalFields(msg *webv1.UpdateProjectRequest) []string {
+	var fields []string
+	if msg.Name != nil {
+		fields = append(fields, "name", msg.GetName())
+	}
+	if msg.Goal != nil {
+		fields = append(fields, "goal", msg.GetGoal())
+	}
+	return fields
+}
+
+// GoalNotice stores a notice for the lead of a project, in the caller's write. The Agents part
+// implements it.
+type GoalNotice func(ctx context.Context, tx *store.Tx, machineID, leadID, text string) error
+
+// goalNotices holds the notice of each service. The Service type belongs to the Projects part's
+// shared file, so the notice is kept beside it.
+var goalNotices sync.Map
+
+// SetGoalNotices installs the notice that tells a lead of a new goal. Call it once, before the
+// server serves. Without it a new goal sends no notice.
+func (s *Service) SetGoalNotices(notice GoalNotice) { goalNotices.Store(s, notice) }
+
+// saveNameAndGoal stores a new name and goal. A goal that changed sends the lead the notice "The
+// owner changed the goal: {goal}".
+func (s *Service) saveNameAndGoal(ctx context.Context, tx *store.Tx, id string, name, goal *string) error {
+	if name != nil {
+		if _, err := tx.Exec(ctx, "UPDATE projects SET name = $2 WHERE id = $1", id, *name); err != nil {
+			return err
+		}
+	}
+	if goal == nil {
+		return nil
+	}
+	var machineID, leadID, before string
+	if err := tx.QueryRow(ctx, "SELECT machine_id, lead_agent_id, goal FROM projects WHERE id = $1", id).
+		Scan(&machineID, &leadID, &before); err != nil {
+		return err
+	}
+	if before == *goal {
+		return nil
+	}
+	if _, err := tx.Exec(ctx, "UPDATE projects SET goal = $2 WHERE id = $1", id, *goal); err != nil {
+		return err
+	}
+	if notice, ok := goalNotices.Load(s); ok && leadID != "" {
+		return notice.(GoalNotice)(ctx, tx, machineID, leadID, "The owner changed the goal: "+*goal)
+	}
+	return nil
+}
+
+// RestoreProject makes an archived work project active again. Its agents stay as they are. An
+// active project stays active.
+func (s *Service) RestoreProject(ctx context.Context, req *connect.Request[webv1.RestoreProjectRequest]) (*connect.Response[webv1.RestoreProjectResponse], error) {
+	msg := req.Msg
+	if msg == nil || !projectID.MatchString(msg.ProjectId) {
+		return nil, projectError(connect.CodeInvalidArgument, "The identifier, turn, or agent choice is invalid.")
+	}
+	receipt, err := projectSettingsReceipt(req.Header(), lgtmv1connect.ProjectServiceRestoreProjectProcedure, msg.ProjectId)
+	if err != nil {
+		return nil, err
+	}
+	reply, err := s.store.WriteOnce(ctx, receipt, func(ctx context.Context, tx *store.Tx) ([]byte, error) {
+		kind, archived, err := s.lockOwnedProject(ctx, tx, msg.ProjectId)
+		if err != nil {
+			return nil, err
+		}
+		if kind == projectKindRepository {
+			return nil, errProjectRepositoryRestore
+		}
+		if archived {
+			if _, err := tx.Exec(ctx, "UPDATE projects SET archived = false WHERE id = $1", msg.ProjectId); err != nil {
+				return nil, err
+			}
+			// The agents watch publishes that the agents of the project can resume again.
+			if err := tx.RecordOnce(store.ChangeRef{Topic: "agents", Key: agentsRefreshKey, Change: store.Saved}); err != nil {
+				return nil, err
+			}
+		}
+		return savedProjectReply(ctx, tx, msg.ProjectId, func(project *webv1.Project) proto.Message {
+			return &webv1.RestoreProjectResponse{Project: project}
+		})
+	})
+	if err != nil {
+		return nil, projectSettingsError(err)
+	}
+	var response webv1.RestoreProjectResponse
+	if err := proto.Unmarshal(reply, &response); err != nil {
+		return nil, projectError(connect.CodeInternal, messageProjectInternal)
+	}
+	return connect.NewResponse(&response), nil
+}
+
+// DeleteProject hides an archived work project for good. The project leaves the projects watch
+// through its removed arm. Nothing on a machine is removed, and a deleted project cannot be
+// restored.
+func (s *Service) DeleteProject(ctx context.Context, req *connect.Request[webv1.DeleteProjectRequest]) (*connect.Response[webv1.DeleteProjectResponse], error) {
+	msg := req.Msg
+	if msg == nil || !projectID.MatchString(msg.ProjectId) {
+		return nil, projectError(connect.CodeInvalidArgument, "The identifier, turn, or agent choice is invalid.")
+	}
+	receipt, err := projectSettingsReceipt(req.Header(), lgtmv1connect.ProjectServiceDeleteProjectProcedure, msg.ProjectId)
+	if err != nil {
+		return nil, err
+	}
+	_, err = s.store.WriteOnce(ctx, receipt, func(ctx context.Context, tx *store.Tx) ([]byte, error) {
+		kind, archived, err := s.lockOwnedProject(ctx, tx, msg.ProjectId)
+		if err != nil {
+			return nil, err
+		}
+		if kind != projectKindWork || !archived {
+			return nil, errProjectNotArchived
+		}
+		if _, err := tx.Exec(ctx, "UPDATE projects SET deleted = true WHERE id = $1", msg.ProjectId); err != nil {
+			return nil, err
+		}
+		if err := tx.Record(store.ChangeRef{Topic: "projects", Key: msg.ProjectId, Change: store.Removed}); err != nil {
+			return nil, err
+		}
+		return []byte{}, tx.RecordOnce(store.ChangeRef{Topic: "agents", Key: agentsRefreshKey, Change: store.Saved})
+	})
+	if err != nil {
+		return nil, projectSettingsError(err)
+	}
+	return connect.NewResponse(&webv1.DeleteProjectResponse{}), nil
+}
+
+// lockOwnedProject takes the lock of the project's machine, then the project's row, and returns
+// its kind and whether it is archived. A deleted project is missing.
+func (s *Service) lockOwnedProject(ctx context.Context, tx *store.Tx, id string) (string, bool, error) {
+	var machineID string
+	err := tx.QueryRow(ctx, "SELECT machine_id FROM projects WHERE id = $1 AND NOT deleted", id).Scan(&machineID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", false, errProjectMissing
+	}
+	if err != nil {
+		return "", false, err
+	}
+	if _, err := s.registry.Lock(ctx, tx, machineID); err != nil && !errors.Is(err, machines.ErrNoMachine) {
+		return "", false, err
+	}
+	var kind *string
+	var archived bool
+	err = tx.QueryRow(ctx, "SELECT kind, archived FROM projects WHERE id = $1 AND NOT deleted FOR UPDATE", id).Scan(&kind, &archived)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", false, errProjectMissing
+	}
+	if err != nil {
+		return "", false, err
+	}
+	if kind == nil {
+		return "", archived, nil
+	}
+	return *kind, archived, nil
+}
+
+// projectSettingsColumns are the columns of a project's settings of sprint B, in the order of
+// settingsRow.targets.
+const projectSettingsColumns = `agent_review, full_rounds, stuck_points, lead_cap_points, auto_merge_fix,
+    remove_credits, github_as, check_action, full_run_action, nightly_full_run`
+
+// settingsRow is the part of a project's row that holds the settings of sprint B.
+type settingsRow struct {
+	agentReview                            *bool
+	fullRounds, stuckPoints, leadCapPoints *int32
+	autoMergeFix                           bool
+	removeCredits                          *bool
+	githubAs                               *int16
+	checkAction, fullRunAction             *string
+	nightlyFullRun                         bool
+}
+
+// targets are the scan targets of projectSettingsColumns.
+func (r *settingsRow) targets() []any {
+	return []any{&r.agentReview, &r.fullRounds, &r.stuckPoints, &r.leadCapPoints, &r.autoMergeFix,
+		&r.removeCredits, &r.githubAs, &r.checkAction, &r.fullRunAction, &r.nightlyFullRun}
+}
+
+// isDefault reports whether every setting has the value of a new project.
+func (r settingsRow) isDefault() bool {
+	return r.agentReview == nil && r.fullRounds == nil && r.stuckPoints == nil && r.leadCapPoints == nil &&
+		r.autoMergeFix && r.removeCredits == nil && r.githubAs == nil && r.checkAction == nil &&
+		r.fullRunAction == nil && r.nightlyFullRun
+}
+
+// projectSettings returns the settings that a project carries: nil while every setting of sprints
+// B and I has the value of a new project, so that a project's record stays as it was. A website
+// reads an absent record as the defaults: automatic merge of fix sprints and the nightly full run
+// on, and nothing overridden.
+func projectSettings(b settingsRow, lead leadSettingsRow) *webv1.ProjectSettings {
+	if b.isDefault() && lead == (leadSettingsRow{}) {
+		return nil
+	}
+	settings := lead.settings()
+	if settings == nil {
+		settings = &webv1.ProjectSettings{}
+	}
+	settings.AgentReview = b.agentReview
+	settings.FullRounds = unsigned(b.fullRounds)
+	settings.StuckPoints = unsigned(b.stuckPoints)
+	settings.LeadCapPoints = unsigned(b.leadCapPoints)
+	settings.AutoMergeFix = b.autoMergeFix
+	settings.RemoveCredits = b.removeCredits
+	if b.githubAs != nil {
+		as := webv1.GithubAs(*b.githubAs)
+		settings.GithubAs = &as
+	}
+	settings.CheckAction = b.checkAction
+	settings.FullRunAction = b.fullRunAction
+	settings.NightlyFullRun = b.nightlyFullRun
+	return settings
+}
+
+func unsigned(value *int32) *uint32 {
+	if value == nil {
+		return nil
+	}
+	converted := uint32(*value)
+	return &converted
+}
+
+func signed(value *uint32) *int32 {
+	if value == nil {
+		return nil
+	}
+	converted := int32(*value)
+	return &converted
+}
+
+// maxActionPathBytes bounds the path of an action file of sprint F.
+const maxActionPathBytes = 512
+
+// validProjectSettings checks the settings of sprint B: the rounds of a full review 1 to 20, the
+// points of the stuck rule 1 to 100, a lead's cap 0 to 1,000, the bot or the owner, and the paths
+// of the check and the full run.
+func validProjectSettings(settings *webv1.ProjectSettings) bool {
+	inside := func(value *uint32, low, high uint32) bool { return value == nil || low <= *value && *value <= high }
+	action := func(path *string) bool {
+		return path == nil || *path != "" && len(*path) <= maxActionPathBytes && utf8.ValidString(*path) &&
+			!strings.ContainsFunc(*path, unicode.IsControl)
+	}
+	as := settings.GithubAs == nil || settings.GetGithubAs() == webv1.GithubAs_GITHUB_AS_BOT ||
+		settings.GetGithubAs() == webv1.GithubAs_GITHUB_AS_OWNER
+	return inside(settings.FullRounds, 1, 20) && inside(settings.StuckPoints, 1, 100) &&
+		inside(settings.LeadCapPoints, 0, 1000) && as && action(settings.CheckAction) && action(settings.FullRunAction)
+}
+
+// saveProjectSettings stores the settings of sprint B of a project, in the write of
+// SetProjectSettings. A change reaches the sprints that are planned after it.
+func saveProjectSettings(ctx context.Context, tx *store.Tx, id string, settings *webv1.ProjectSettings) error {
+	var githubAs *int16
+	if settings.GithubAs != nil {
+		as := int16(settings.GetGithubAs())
+		githubAs = &as
+	}
+	tag, err := tx.Exec(ctx, `
+UPDATE projects SET agent_review = $2, full_rounds = $3, stuck_points = $4, lead_cap_points = $5,
+    auto_merge_fix = $6, remove_credits = $7, github_as = $8, check_action = $9, full_run_action = $10,
+    nightly_full_run = $11
+WHERE id = $1 AND NOT deleted`, id, settings.AgentReview, signed(settings.FullRounds), signed(settings.StuckPoints),
+		signed(settings.LeadCapPoints), settings.GetAutoMergeFix(), settings.RemoveCredits, githubAs,
+		settings.CheckAction, settings.FullRunAction, settings.GetNightlyFullRun())
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return errProjectMissing
+	}
+	return nil
+}
+
+// gitChoices holds the reader of the account that pushes and of the removal of credits of each
+// service, beside the Service type of the part's shared file.
+var gitChoices sync.Map
+
+// SetGitChoice installs the reader of the account that pushes for a project and of the removal of
+// agent credits, which each merge of a project carries. Call it once, before the server serves.
+// Without it a merge carries neither, and the checkout's own Git identity stays.
+func (s *Service) SetGitChoice(read settings.GitReader) { gitChoices.Store(s, read) }
+
+func (s *Service) gitChoice(ctx context.Context, tx *store.Tx, projectID string) (settings.GitChoice, error) {
+	if read, ok := gitChoices.Load(s); ok {
+		return read.(settings.GitReader)(ctx, tx, projectID)
+	}
+	return settings.GitChoice{}, nil
+}
+
+// WorkflowValues reads a project's own values of its workflow settings, which the Board writes
+// into the copy of each new sprint's workflow. A project that the server does not hold has none.
+// Stage 2, part 9, sprint B.
+func WorkflowValues(ctx context.Context, tx *store.Tx, projectID string) (*webv1.ProjectSettings, error) {
+	var b settingsRow
+	err := tx.QueryRow(ctx, "SELECT "+projectSettingsColumns+" FROM projects WHERE id = $1", projectID).Scan(b.targets()...)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return &webv1.ProjectSettings{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &webv1.ProjectSettings{AgentReview: b.agentReview, FullRounds: unsigned(b.fullRounds),
+		StuckPoints: unsigned(b.stuckPoints), LeadCapPoints: unsigned(b.leadCapPoints)}, nil
 }

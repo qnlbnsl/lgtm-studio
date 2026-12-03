@@ -210,7 +210,7 @@ func (c *Checkout) ReadFile(ctx context.Context, request *linkv1.ReadFile) (*Fil
 		return nil, refuse(linkv1.CallErrorKind_CALL_ERROR_KIND_TOO_LARGE, detailTooLarge)
 	}
 	facts := describe(request.GetPath(), whole)
-	facts.ReadOnly = c.ReadOnly || info.Mode().Perm()&0o200 == 0
+	facts.ReadOnly = c.writableAt(request.GetPath()) != nil || info.Mode().Perm()&0o200 == 0
 	facts.ModifiedAt = timestamppb.New(info.ModTime())
 	return &FileRead{Info: facts, Data: part(whole, request.GetOffset(), request.GetLength())}, nil
 }
@@ -280,7 +280,7 @@ func isSVG(name string, content []byte) bool {
 // SHA-256 the page opened. The text is UTF-8 of at most 1 MiB. The client writes a temporary file
 // in the same folder with the file's mode, flushes it to disk, and renames it over the file.
 func (c *Checkout) WriteFile(request *linkv1.WriteFile, text []byte) (*linkv1.WriteFileReply, error) {
-	if err := c.writable(); err != nil {
+	if err := c.writableAt(request.GetPath()); err != nil {
 		return nil, err
 	}
 	if len(text) > maxTextBytes || uint64(len(text)) != request.GetSize() {
@@ -373,7 +373,7 @@ func (c *Checkout) syncFolder(folder string) {
 // CreateEntry creates an empty file or an empty folder at a path that does not exist. Its parent
 // folder must exist.
 func (c *Checkout) CreateEntry(request *linkv1.CreateEntry) error {
-	if err := c.writable(); err != nil {
+	if err := c.writableAt(request.GetPath()); err != nil {
 		return err
 	}
 	name := request.GetPath()
@@ -459,7 +459,7 @@ func (c *Checkout) MoveEntry(request *linkv1.MoveEntry) error {
 // number of entries that the page showed, and a different number refuses the deletion. A folder that
 // holds a `.git` entry anywhere is refused, so that no repository inside is removed.
 func (c *Checkout) DeleteEntry(request *linkv1.DeleteEntry) error {
-	if err := c.writable(); err != nil {
+	if err := c.writableAt(request.GetPath()); err != nil {
 		return err
 	}
 	name := request.GetPath()

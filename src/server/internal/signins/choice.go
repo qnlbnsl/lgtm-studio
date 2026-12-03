@@ -1,0 +1,163 @@
+package signins
+
+import (
+	"context"
+	"errors"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+)
+
+// choiceColumns read a sign-in with whether it can be used on the machine of $1, and whether it is
+// marked there for new agents. A token serves every machine, and a session serves its own.
+const choiceColumns = `s.id, s.name, s.revision, s.default_model_id,
+    s.has_token OR coalesce(m.has_session, false), coalesce(m.preferred, false)`
+
+const choiceFrom = ` FROM sign_ins AS s
+LEFT JOIN sign_in_machines AS m ON m.sign_in_id = s.id AND m.machine_id = $1`
+
+// chosen is a sign-in with its standing on one machine.
+type chosen struct {
+	choice    agents.SignInChoice
+	usable    bool
+	preferred bool
+}
+
+func scanChosen(row pgx.Row) (chosen, error) {
+	var c chosen
+	var model *string
+	err := row.Scan(&c.choice.ID, &c.choice.Name, &c.choice.Revision, &model, &c.usable, &c.preferred)
+	if model != nil {
+		c.choice.DefaultModel = *model
+	}
+	return c, err
+}
+
+// Held reports whether the server holds a sign-in of the harness. A harness of which it holds none
+// starts without a sign-in, and the harness then reports itself signed out on the machine.
+func Held(ctx context.Context, q machines.Querier, harness string) (bool, error) {
+	var held bool
+	err := q.QueryRow(ctx, `SELECT EXISTS (SELECT FROM sign_ins WHERE harness = $1)`, harness).Scan(&held)
+	return held, err
+}
+
+// Usable returns the sign-in when it belongs to the harness, is enabled, and can be used on the
+// machine (rules 10 and 45).
+func Usable(ctx context.Context, q machines.Querier, machineID, harness, id string) (agents.SignInChoice, bool, error) {
+	if !lowerUUID.MatchString(id) {
+		return agents.SignInChoice{}, false, nil
+	}
+	c, err := scanChosen(q.QueryRow(ctx, `SELECT `+choiceColumns+choiceFrom+`
+WHERE s.id = $2 AND s.harness = $3 AND s.enabled`, machineID, id, harness))
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && !c.usable) {
+		return agents.SignInChoice{}, false, nil
+	}
+	if err != nil {
+		return agents.SignInChoice{}, false, err
+	}
+	return c.choice, true, nil
+}
+
+// Candidates returns the enabled sign-ins of the harness that can be used on the machine, in the
+// order of the harness (rule 43).
+func Candidates(ctx context.Context, q machines.Querier, machineID, harness string) ([]agents.SignInChoice, error) {
+	all, err := standings(ctx, q, machineID, harness)
+	if err != nil {
+		return nil, err
+	}
+	var out []agents.SignInChoice
+	for _, c := range all {
+		if c.usable {
+			out = append(out, c.choice)
+		}
+	}
+	return out, nil
+}
+
+// Preferred returns the preferred sign-in of the harness on the machine (rule 8): the one marked
+// for new agents there while it is enabled and usable there, and otherwise the first enabled
+// sign-in in the order that can be used there.
+func Preferred(ctx context.Context, q machines.Querier, machineID, harness string) (agents.SignInChoice, bool, error) {
+	all, err := standings(ctx, q, machineID, harness)
+	if err != nil {
+		return agents.SignInChoice{}, false, err
+	}
+	for _, c := range all {
+		if c.usable && c.preferred {
+			return c.choice, true, nil
+		}
+	}
+	for _, c := range all {
+		if c.usable {
+			return c.choice, true, nil
+		}
+	}
+	return agents.SignInChoice{}, false, nil
+}
+
+// standings reads every enabled sign-in of the harness with its standing on the machine.
+func standings(ctx context.Context, q machines.Querier, machineID, harness string) ([]chosen, error) {
+	rows, err := q.Query(ctx, `SELECT `+choiceColumns+choiceFrom+`
+WHERE s.harness = $2 AND s.enabled ORDER BY s.position`, machineID, harness)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []chosen
+	for rows.Next() {
+		c, err := scanChosen(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+// Name returns the name of a sign-in, and false when it no longer exists.
+func Name(ctx context.Context, q machines.Querier, id string) (string, bool, error) {
+	var name string
+	err := q.QueryRow(ctx, `SELECT name FROM sign_ins WHERE id = $1`, id).Scan(&name)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", false, nil
+	}
+	return name, err == nil, err
+}
+
+// Revision returns the revision of a sign-in's secret, and false when it no longer exists.
+func Revision(ctx context.Context, q machines.Querier, id string) (int64, bool, error) {
+	var revision int64
+	err := q.QueryRow(ctx, `SELECT revision FROM sign_ins WHERE id = $1`, id).Scan(&revision)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, false, nil
+	}
+	return revision, err == nil, err
+}
+
+// AgentHooks returns the answers of this part that the Agents part needs for each start, each
+// description and each report of a machine. usage reads the usage account of a sign-in as a
+// machine sees it; nil excludes nothing.
+func AgentHooks(usage agents.SignInUsageFunc) agents.SignInHooks {
+	return agents.SignInHooks{
+		Held: Held, Usable: Usable, Preferred: Preferred, Candidates: Candidates, Name: Name,
+		Outcome: RecordOutcome, Usage: usage,
+	}
+}
+
+// ConnectAgents installs the Agents part's side of this part's hooks: the stop of a removed
+// sign-in's agents (rule 12), the new start of an agent whose sign-in's secret changed (rule 21),
+// and whether the current start of a machine's agent received a sign-in (rule 16).
+func (s *Service) ConnectAgents(service *agents.Service) {
+	s.SetStopAgents(service.StopSignInAgents)
+	s.SetSecretChanged(func(ctx context.Context, tx *store.Tx, id string) error {
+		revision, found, err := Revision(ctx, tx, id)
+		if err != nil || !found {
+			return err
+		}
+		return service.SignInSecretChanged(ctx, tx, id, revision)
+	})
+	s.SetCurrentStart(service.CurrentStartHolds)
+}

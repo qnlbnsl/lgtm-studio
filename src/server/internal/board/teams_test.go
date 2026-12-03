@@ -19,7 +19,7 @@ func (f *fixture) teams(projectID string) []*webv1.Team {
 	var teams []*webv1.Team
 	if err := f.db.Read(f.t.Context(), func(ctx context.Context, tx *store.ReadTx) error {
 		var err error
-		teams, err = listTeams(ctx, tx, projectID)
+		teams, err = f.board.listTeams(ctx, tx, projectID)
 		return err
 	}); err != nil {
 		f.t.Fatalf("The teams could not be read: %v", err)

@@ -17,6 +17,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
 )
@@ -176,6 +177,10 @@ FROM agents WHERE id = $1 AND machine_id = $2`, agentID, machineID).Scan(
 	if err != nil {
 		return 0, err
 	}
+	// A resume carries the project's read-only folders as they are now. Stage 2, part 12, rule 51d.
+	if start.ReadOnlyFolders, err = projects.ReadOnlyFolders(ctx, tx, lead.projectID); err != nil {
+		return 0, err
+	}
 	folderID, originalGoal = folder.id, folder.goal
 	// A resumed agent keeps the tool set of its first start. The repository agent has the tools of
 	// a lead and the tools for projects and the plan, and a worker has the tools of a worker.
@@ -194,6 +199,13 @@ FROM agents WHERE id = $1 AND machine_id = $2`, agentID, machineID).Scan(
 	if !description.GetSignedIn() {
 		return 0, errResumeSignedOut
 	}
+	// The resumed start receives the agent's recorded sign-in while it can be used, and otherwise
+	// the preferred sign-in, which the agent's record then names (rule 45). Stage 2, part 6.
+	signIn, err := s.chooseResumeSignIn(ctx, tx, machineID, agentID, lead.harness)
+	if err != nil {
+		return 0, err
+	}
+	start.SignInId = startSignInID(signIn)
 
 	origin := ownerMessage
 	if message == "" {
@@ -276,6 +288,9 @@ FROM agents WHERE id = $1 AND machine_id = $2`, agentID, machineID).Scan(
 	}
 
 	// Every write of the resume follows the stored command.
+	if err := recordStartSignIn(ctx, tx, agentID, signIn); err != nil {
+		return 0, err
+	}
 	if binds {
 		if err := binding.AgentStartEnqueued(ctx, tx, machineID, startID, start); err != nil {
 			return 0, err

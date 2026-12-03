@@ -14,8 +14,10 @@ import (
 
 const projectSelect = `
 SELECT id, repository_id, folder_id, machine_id, lead_agent_id, name, goal, branch,
-    kind, coalesce(merge_target, ''), archived, started_by_agent_id, plan_goal_id
-FROM projects`
+    kind, coalesce(merge_target, ''), archived, started_by_agent_id, plan_goal_id, read_only_folders,
+    new_agents_machine_id, lead_may_plan, lead_may_plan_granted, lead_may_start, lead_may_start_granted,
+    ` + projectSettingsColumns + `
+FROM (SELECT * FROM projects WHERE NOT deleted) AS projects`
 
 // WatchProjects streams the project snapshot and subsequent changes for a live session.
 func (s *Service) WatchProjects(
@@ -74,10 +76,21 @@ func loadProject(ctx context.Context, tx *store.ReadTx, id string) (*webv1.Proje
 func scanProject(row pgx.Row) (*webv1.Project, error) {
 	var project webv1.Project
 	var kind *string
-	if err := row.Scan(&project.Id, &project.RepositoryId, &project.FolderId, &project.ClientId,
+	var lead leadSettingsRow
+	var settings settingsRow
+	if err := row.Scan(append([]any{&project.Id, &project.RepositoryId, &project.FolderId, &project.ClientId,
 		&project.LeadAgentId, &project.Name, &project.Goal, &project.Branch,
-		&kind, &project.MergeTarget, &project.Archived, &project.StartedByAgentId, &project.PlanGoalId); err != nil {
+		&kind, &project.MergeTarget, &project.Archived, &project.StartedByAgentId, &project.PlanGoalId,
+		&project.ReadOnlyFolders, &lead.machine, &lead.plan, &lead.planGranted, &lead.start, &lead.startGranted},
+		settings.targets()...)...); err != nil {
 		return nil, err
+	}
+	// The settings of a project of sprint B, with the machine for new agents and the grants of the
+	// leads of sprint I. Stage 2, part 9. A deleted project is in no list.
+	project.Settings = projectSettings(settings, lead)
+	// A project without read-only folders carries none. Stage 2, part 12.
+	if len(project.ReadOnlyFolders) == 0 {
+		project.ReadOnlyFolders = nil
 	}
 	// A project from before stage 1 has no kind.
 	switch {

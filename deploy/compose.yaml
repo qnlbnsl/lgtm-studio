@@ -196,10 +196,11 @@ services:
         read_only: true
         bind:
           create_host_path: false
+      # The bind is read-write, so that a save of the service's workflow override from the
+      # website reaches the folder.
       - type: bind
         source: ${LGTM_STACK_STATE_DIR:-./.state}/workflows
         target: /etc/lgtm/workflows
-        read_only: true
         bind:
           create_host_path: false
     # The server publishes no port. The web server reaches it on the internal network app.

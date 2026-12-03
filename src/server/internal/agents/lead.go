@@ -27,19 +27,36 @@ SELECT count(*) FROM agents WHERE machine_id = $1
 	return count, err
 }
 
-// CreateLead saves a starting lead and its first user item under the caller's machine lock.
+// CreateLead saves a starting lead and its first user item under the caller's machine lock. It
+// chooses the lead's sign-in: the one that lead.SignInId names, or the preferred sign-in of the
+// harness on the machine (rule 42). It sets lead.SignInId to the chosen sign-in, and lead.ModelId
+// to the sign-in's model for new agents when the lead names no model (rule 11), so that the caller's
+// start carries both. Stage 2, part 6.
 func (s *Service) CreateLead(ctx context.Context, tx *store.Tx, lead *webv1.Agent, goal string) error {
-	if err := requireLeadChoice(ctx, tx, lead); err != nil {
+	description, err := requireLeadChoice(ctx, tx, lead)
+	if err != nil {
 		return err
 	}
+	signIn, err := s.chooseLeadSignIn(ctx, tx, lead.GetClientId(), lead.GetHarness(), lead.SignInId)
+	if err != nil {
+		return err
+	}
+	lead.SignInId = startSignInID(signIn)
+	lead.ModelId = signInModel(lead.GetHarness(), description, signIn, lead.ModelId, lead.EffortId)
+	var signInRevision *int64
+	if signIn != nil {
+		signInRevision = &signIn.Revision
+	}
 	const firstTurn, firstRevision int64 = 1, 1
-	_, err := tx.Exec(ctx, `
+	_, err = tx.Exec(ctx, `
 INSERT INTO agents (
     id, project_id, machine_id, name, harness, model_id, effort_id, permission_level,
-    state, holds_folder, last_turn, last_item_number, thread_revision, state_thread_revision, branch
-) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'starting', true, $9, $9, $10, $10, $11)`,
+    state, holds_folder, last_turn, last_item_number, thread_revision, state_thread_revision, branch,
+    sign_in_id, sign_in_revision
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'starting', true, $9, $9, $10, $10, $11, $12, $13)`,
 		lead.GetId(), lead.GetProjectId(), lead.GetClientId(), lead.GetName(), lead.GetHarness(),
-		lead.ModelId, lead.EffortId, int32(lead.GetPermissionLevel()), firstTurn, firstRevision, lead.Branch)
+		lead.ModelId, lead.EffortId, int32(lead.GetPermissionLevel()), firstTurn, firstRevision, lead.Branch,
+		lead.SignInId, signInRevision)
 	if err != nil {
 		return err
 	}
@@ -63,18 +80,20 @@ WHERE id = $1 AND (start_id IS NULL OR start_id = $2)`, agentID, startID)
 	return nil
 }
 
-func requireLeadChoice(ctx context.Context, tx *store.Tx, lead *webv1.Agent) error {
+// requireLeadChoice checks the lead's choice against the machine's latest description of its
+// harness, and returns that description.
+func requireLeadChoice(ctx context.Context, tx *store.Tx, lead *webv1.Agent) (*webv1.HarnessDescription, error) {
 	if !leadHarness(lead.GetHarness()) {
-		return projects.ErrLeadChoiceUnavailable
+		return nil, projects.ErrLeadChoiceUnavailable
 	}
 	description, err := readLeadHarnessDescription(ctx, tx, lead.GetClientId(), lead.GetHarness())
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if !supportsLeadSelection(lead.GetHarness(), description, lead.GetModelId(), lead.GetEffortId()) {
-		return projects.ErrLeadChoiceUnavailable
+		return nil, projects.ErrLeadChoiceUnavailable
 	}
-	return nil
+	return description, nil
 }
 
 func readLeadHarnessDescription(ctx context.Context, q machines.Querier, machineID, harness string) (*webv1.HarnessDescription, error) {

@@ -30,12 +30,20 @@ type stored struct {
 	rule                                              *rule
 	ruleCreatedAt                                     *time.Time
 	ruleFrom                                          *string
+	// The fields of sprint I: a question of the tool ask_owner, and what it carries.
+	byTool                    bool
+	recommendation, rationale *string
+	references                []string
+	taskID, sprintID          *string
+	statement                 *int32
+	grant                     int16
 }
 
 const storedColumns = `q.id, q.agent_id, q.project_id, q.machine_id, q.start_id, q.run_id, q.turn, q.number,
     q.thread_item, q.asked_at, q.kind, q.body, q.action, q.agent_folder, q.open, q.outcome, q.closed_at,
     q.answer, q.command_id, r.id, r.allow, r.action, r.match_kind, r.match_text, r.tool_server, r.created_at,
-    r.from_request_id`
+    r.from_request_id, q.by_tool, q.recommendation, q.rationale, q.reference_links, q.task_id, q.sprint_id,
+    q.statement, q.lead_grant`
 
 const storedFrom = ` FROM requests AS q LEFT JOIN permission_rules AS r ON r.id = q.rule_id `
 
@@ -47,7 +55,8 @@ func scanStored(row pgx.Row) (stored, error) {
 	err := row.Scan(&s.id, &s.agentID, &s.projectID, &s.machineID, &s.startID, &s.runID, &s.turn, &s.number,
 		&s.threadItem, &s.askedAt, &s.kind, &s.body, &s.action, &s.agentFolder, &s.open, &s.outcome, &s.closedAt,
 		&s.answer, &s.commandID, &ruleID, &ruleAllow, &ruleAction, &ruleKind, &ruleText, &ruleServer, &s.ruleCreatedAt,
-		&s.ruleFrom)
+		&s.ruleFrom, &s.byTool, &s.recommendation, &s.rationale, &s.references, &s.taskID, &s.sprintID,
+		&s.statement, &s.grant)
 	if err != nil {
 		return stored{}, err
 	}
@@ -105,6 +114,17 @@ func (s stored) public() (*webv1.Request, error) {
 	if s.closedAt != nil {
 		record.ClosedAt = timestamppb.New(*s.closedAt)
 	}
+	// A recommendation, its evidence, its task and sprint, its statement and a lead's grant.
+	// Stage 2, part 9, sprint I.
+	record.Recommendation, record.Rationale, record.TaskId, record.SprintId = s.recommendation, s.rationale, s.taskID, s.sprintID
+	if len(s.references) > 0 {
+		record.References = s.references
+	}
+	if s.statement != nil {
+		statement := uint32(*s.statement)
+		record.Statement = &statement
+	}
+	record.Grant = webv1.LeadGrantKind(s.grant)
 	switch s.kind {
 	case permissionKind:
 		permission := new(webv1.PermissionAsked)

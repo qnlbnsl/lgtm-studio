@@ -68,20 +68,27 @@ if check $V "the vault is up and uninitialized" vault_up; then
         | .secret_id_ttl == 0 and .secret_id_num_uses == 0 and .token_type == "batch" and .token_ttl == 900
           and .token_max_ttl == 900 and .token_no_default_policy == true and .token_policies == ["lgtm-server"]' "$WORK/role.json"
     bao_run "$tok" policy read lgtm-server >"$WORK/policy.hcl" 2>/dev/null
-    # The policy is three blocks: the signing key, and the data and metadata of the named secrets
-    # under github/ that the Connections part keeps. caps <path> prints the sorted capabilities of one block.
+    # The policy is seven blocks: the signing key, the data and metadata of the named secrets under
+    # github/ that the Connections part keeps, and the data and metadata of a sign-in's token at
+    # sign-ins/<id> and of a machine's session at sign-ins/<id>/machines/<machine id>, which the
+    # Sign-ins part keeps. caps <path> prints the sorted capabilities of one block.
     caps() { awk -v p="\"$1\"" '$1 == "path" && $2 == p { inside = 1; next } inside && /^}/ { exit }
         inside { while (match($0, /"[a-z]+"/)) { print substr($0, RSTART + 1, RLENGTH - 2); $0 = substr($0, RSTART + RLENGTH) } }' \
         "$WORK/policy.hcl" | sort | tr "\n" " "; }
-    check $V "the policy names three paths" test "$(grep -c '^[[:space:]]*path[[:space:]]' "$WORK/policy.hcl")" = 3
+    check $V "the policy names seven paths" test "$(grep -c '^[[:space:]]*path[[:space:]]' "$WORK/policy.hcl")" = 7
     check $V "the policy paths are the signing key and the named secrets" test \
         "$(sed -n 's/^[[:space:]]*path[[:space:]]*"\([^"]*\)".*/\1/p' "$WORK/policy.hcl" | sort | tr "\n" " ")" = \
-        "lgtm/data/server/github/* lgtm/data/server/link/signing-key lgtm/metadata/server/github/* "
+        "lgtm/data/server/github/* lgtm/data/server/link/signing-key lgtm/data/server/sign-ins/+ lgtm/data/server/sign-ins/+/machines/+ lgtm/metadata/server/github/* lgtm/metadata/server/sign-ins/+ lgtm/metadata/server/sign-ins/+/machines/+ "
     check $V "the signing key grants read, create and update only" test "$(caps lgtm/data/server/link/signing-key)" = "create read update "
     check $V "the named secrets grant read, create and update only" test "$(caps 'lgtm/data/server/github/*')" = "create read update "
     check $V "the metadata of named secrets grants delete only" test "$(caps 'lgtm/metadata/server/github/*')" = "delete "
+    check $V "a sign-in's token grants read, create and update only" test "$(caps 'lgtm/data/server/sign-ins/+')" = "create read update "
+    check $V "a machine's session grants read, create and update only" test "$(caps 'lgtm/data/server/sign-ins/+/machines/+')" = "create read update "
+    check $V "the metadata of a sign-in's token grants delete only" test "$(caps 'lgtm/metadata/server/sign-ins/+')" = "delete "
+    check $V "the metadata of a machine's session grants delete only" test "$(caps 'lgtm/metadata/server/sign-ins/+/machines/+')" = "delete "
     check $V "the policy holds no other wildcard" bash -c '
-        ! sed "s#server/github/\*\"#server/github/\"#" "$1" | grep -Eq "[*+]|sudo|list|deny"' _ "$WORK/policy.hcl"
+        ! sed -e "s#server/github/\*\"#server/github/\"#" -e "s#server/sign-ins/+/machines/+\"#server/sign-ins/x/machines/x\"#" \
+            -e "s#server/sign-ins/+\"#server/sign-ins/x\"#" "$1" | grep -Eq "[*+]|sudo|list|deny"' _ "$WORK/policy.hcl"
     bao_run "$tok" secrets list -format=json >"$WORK/mounts.json" 2>/dev/null
     check $V "the engine at lgtm is key-value version 2" jq -e '.["lgtm/"].type == "kv" and .["lgtm/"].options.version == "2"' "$WORK/mounts.json"
     bao_run "$tok" auth list -format=json >"$WORK/auths.json" 2>/dev/null
@@ -130,6 +137,21 @@ if check $V "the vault is up and uninitialized" vault_up; then
     check $V "the server deletes a named secret with every version" as_server 'bao delete lgtm/metadata/server/github/probe'
     check $V "a deleted named secret reads as absent" secret_absent
     check $V "the signing key survives the named secrets" test -n "$(as_server "$KEY_READ")"
+
+    # The sign-in secrets of the Sign-ins part, and the denials around them.
+    sign_in=lgtm/data/server/sign-ins/0190a000-0000-7000-8000-0000000000b2
+    session=$sign_in/machines/0190a000-0000-7000-8000-0000000000c3
+    kv_put() { as_server "printf '{\"data\":{\"value_b64\":\"%s\"}}' $2 | bao write -format=json $1 -"; }
+    check $V "the server writes a sign-in's token" kv_put "$sign_in" dG9rZW4=
+    check $V "the server writes a machine's session" kv_put "$session" c2Vzc2lvbg==
+    check $V "the server reads a machine's session back" as_server "bao read $session"
+    check $V "the sign-ins cannot be listed" forbidden 'bao list lgtm/metadata/server/sign-ins'
+    check $V "the sign-ins folder itself cannot be written" forbidden 'bao write lgtm/data/server/sign-ins v=1'
+    check $V "a sibling under a sign-in cannot be written" forbidden "bao write $sign_in/other v=1"
+    check $V "a path below a session cannot be written" forbidden "bao write $session/more v=1"
+    check $V "a sign-in's token cannot be soft-deleted" forbidden "bao delete $sign_in"
+    check $V "the server deletes a machine's session" as_server "bao delete ${session/data/metadata}"
+    check $V "the server deletes a sign-in's token" as_server "bao delete ${sign_in/data/metadata}"
 
     check $V "the policy cannot be read" denied 'bao read sys/policies/acl/lgtm-server'
     check $V "policies cannot be listed" denied 'bao list sys/policies/acl'

@@ -1,11 +1,13 @@
 package link
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -19,7 +21,9 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/config"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/folders"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/harness"
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/runner"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/sysinfo"
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/testrun"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
@@ -35,6 +39,9 @@ type reportKind uint8
 const (
 	factsReport reportKind = iota
 	harnessReport
+	// testToolsReport is the report TestToolsFound of a machine with the role Tests (stage 2,
+	// part 11).
+	testToolsReport
 	reportKindCount
 )
 
@@ -60,6 +67,12 @@ type reporter struct {
 	logger         *slog.Logger
 	probes         reportProbes
 	order          atomic.Uint64
+	// roles returns the roles of the machine's standing. Nil means a machine for agents.
+	roles func() (agents, tests bool)
+	// tests scans the test tools of a machine with the role Tests.
+	tests *testrun.Runner
+	// isolation is the probe of the machine's sandbox, which Facts reports (stage 2, part 12).
+	isolation *runner.Isolation
 
 	// The probes run independently. The publisher serializes appends and logs.
 	mu     sync.Mutex
@@ -144,8 +157,52 @@ func (r *reporter) factsEvent(ctx context.Context) (*linkv1.Event, error) {
 			Workspace:      reportWorkspace(r.settings.RepositoriesFolder, r.options.Home),
 			AgentLimit:     r.settings.AgentLimit,
 			RepositoryRoot: root,
+			Arch:           optionalFact(facts.Arch),
+			Isolation:      r.probedIsolation(ctx),
 		}},
 	}, nil
+}
+
+// useIsolation binds the probe of the machine's sandbox to the reports. A change of the limits
+// that is large enough sends Facts again (rule 36 of stage 2, part 12).
+func (r *reporter) useIsolation(isolation *runner.Isolation) {
+	if isolation == nil {
+		return
+	}
+	r.isolation = isolation
+	isolation.OnChange(func() { _ = r.captureFacts() })
+}
+
+// probedIsolation returns the last probe of the sandbox. The first Facts of a run probes (rule 30).
+func (r *reporter) probedIsolation(ctx context.Context) *linkv1.Isolation {
+	if r.isolation == nil {
+		return nil
+	}
+	r.isolation.Ensure(ctx)
+	return r.isolation.Facts()
+}
+
+// probeIsolation probes the sandbox again with a scan of harnesses, and sends Facts when the result
+// changed (rules 30 and 36). Facts with the same result would tell the server nothing new.
+func (r *reporter) probeIsolation(ctx context.Context) error {
+	if r.isolation == nil || ctx.Err() != nil {
+		return nil
+	}
+	before := r.isolation.Facts()
+	r.isolation.Probe(ctx)
+	if proto.Equal(before, r.isolation.Facts()) {
+		return nil
+	}
+	order := r.order.Add(1)
+	event, err := r.factsEvent(ctx)
+	if errors.Is(err, errReadFacts) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	_, err = r.publish(ctx, factsReport, order, event, false)
+	return err
 }
 
 // prepareRepositoryRoot creates a private default folder if it is missing.
@@ -184,12 +241,54 @@ func (r *reporter) scanHarnesses(ctx context.Context, requested bool) (bool, err
 		return false, nil
 	}
 	order := r.order.Add(1)
-	return r.publish(ctx, harnessReport, order, r.harnessEvent(ctx), requested)
+	committed, err := r.publish(ctx, harnessReport, order, r.harnessEvent(ctx), requested)
+	if err == nil {
+		err = r.probeIsolation(ctx)
+	}
+	if err == nil {
+		// A machine with the role Tests reports its test tools after each scan (stage 2, part 11,
+		// rule 7).
+		err = r.scanTestTools(ctx)
+	}
+	return committed, err
+}
+
+// rolesOf returns the roles of the machine's standing.
+func (r *reporter) rolesOf() (agents, tests bool) {
+	if r.roles == nil {
+		return true, false
+	}
+	return r.roles()
+}
+
+// scanTestTools publishes TestToolsFound when the machine has the role Tests and a runner.
+func (r *reporter) scanTestTools(ctx context.Context) error {
+	if _, tests := r.rolesOf(); !tests || r.tests == nil || ctx.Err() != nil {
+		return nil
+	}
+	order := r.order.Add(1)
+	event := &linkv1.Event{HappenedAt: timestamppb.New(r.probes.now()),
+		Report: &linkv1.Event_TestToolsFound{TestToolsFound: r.tests.ScanTools(ctx)}}
+	_, err := r.publish(ctx, testToolsReport, order, event, false)
+	return err
+}
+
+// optionalFact returns a fact that the machine may lack.
+func optionalFact(value string) *string {
+	if value == "" {
+		return nil
+	}
+	return proto.String(value)
 }
 
 func (r *reporter) harnessEvent(ctx context.Context) *linkv1.Event {
 	captured := timestamppb.New(r.probes.now())
-	found := r.probes.scan(ctx, r.options)
+	var found []harness.Found
+	if agents, _ := r.rolesOf(); agents {
+		// A machine without the role Agents runs no harness program and reports none (stage 2,
+		// part 11, rule 5).
+		found = r.probes.scan(ctx, r.options)
+	}
 	versions := make(map[string]string, len(found))
 	for _, row := range found {
 		if row.Installed {
@@ -240,11 +339,13 @@ func (r *reporter) flush() error {
 	if r.fault != nil {
 		return r.fault
 	}
-	first, second := &r.queues[factsReport], &r.queues[harnessReport]
-	if first.pending.order > second.pending.order {
-		first, second = second, first
+	queues := make([]*reportQueue, 0, reportKindCount)
+	for i := range r.queues {
+		queues = append(queues, &r.queues[i])
 	}
-	for _, queue := range []*reportQueue{first, second} {
+	// The pending reports commit in the order of their observation.
+	slices.SortStableFunc(queues, func(a, b *reportQueue) int { return cmp.Compare(a.pending.order, b.pending.order) })
+	for _, queue := range queues {
 		if queue.pending.order != 0 {
 			if _, err := r.appendSnapshot(context.Background(), queue, queue.pending); err != nil {
 				return err

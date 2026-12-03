@@ -32,7 +32,8 @@ const codexCallLimit = 64
 
 // lgtmTools are the tools of the server lgtm, of every set: the five tools of a lead's workers,
 // the twelve tools of the board, the two tools of sprint B, the two tools of the review rounds of
-// sprint C, and the ten tools of the agent of a repository. A start's tool
+// sprint C, the ten tools of the agent of a repository, the two tools of test runs of stage 2,
+// part 11, and ask_owner of stage 2, part 9. A start's tool
 // server lists only the tools of its set, and the server refuses a tool of another set, so the
 // approval does not depend on the set.
 var lgtmTools = map[string]bool{
@@ -43,6 +44,7 @@ var lgtmTools = map[string]bool{
 	"start_review_round": true, "close_review_round": true,
 	"start_project": true, "list_projects": true, "read_project": true, "message_project": true, "stop_project": true,
 	"merge_project": true, "archive_project": true, "list_plan": true, "set_plan_goal": true, "remove_plan_goal": true,
+	"run_tests": true, "read_test_run": true, "ask_owner": true,
 }
 
 // codexCalls are the calls of the server lgtm that run in a turn, by call identifier, with their

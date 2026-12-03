@@ -87,8 +87,12 @@ func (s *Service) SetAgentChoices(ctx context.Context, req *connect.Request[webv
 	if !validLeadReportText(model, choiceLimit) || !validOptionalLeadReportText(effort, choiceLimit) {
 		return nil, invalidActionID()
 	}
-	if req.Msg.SignInId != nil {
-		// The agents keep no sign-in until the starts of part 6 record one (s2-signin-server-starts).
+	signInID := req.Msg.SignInId
+	if signInID != nil && !validSignInID(*signInID) {
+		return nil, invalidActionID()
+	}
+	if signInID != nil && !s.signInsHeld() {
+		// A server without the Sign-ins part keeps no sign-in of an agent.
 		return nil, agentActionError(connect.CodeUnimplemented, "The sign-in of an agent cannot be changed yet.")
 	}
 	keys := req.Header().Values(store.RequestKeyHeader)
@@ -104,6 +108,11 @@ func (s *Service) SetAgentChoices(ctx context.Context, req *connect.Request[webv
 		fingerprint = binary.BigEndian.AppendUint64(fingerprint, uint64(len(*effort)))
 		fingerprint = append(fingerprint, *effort...)
 	}
+	if signInID != nil {
+		// A sign-in follows a marker, so that it never reads as an effort.
+		fingerprint = append(fingerprint, 0xff)
+		fingerprint = append(fingerprint, *signInID...)
+	}
 	const version = 1
 	receipt := store.Request{
 		Key: keys[0], Caller: actionOwner, Procedure: lgtmv1connect.AgentServiceSetAgentChoicesProcedure, ReceiptSafe: true,
@@ -111,7 +120,7 @@ func (s *Service) SetAgentChoices(ctx context.Context, req *connect.Request[webv
 	}
 	response := new(webv1.SetAgentChoicesResponse)
 	reply, err := s.store.WriteOnce(ctx, receipt, func(ctx context.Context, tx *store.Tx) ([]byte, error) {
-		if err := s.setAgentChoices(ctx, tx, agentID, model, effort); err != nil {
+		if err := s.setAgentChoicesAndSignIn(ctx, tx, agentID, model, effort, signInID); err != nil {
 			return nil, err
 		}
 		return proto.Marshal(response)
@@ -130,12 +139,21 @@ func choicesWriteError(err error) error {
 	if errors.Is(err, errChoiceUnavailable) {
 		return connect.NewError(connect.CodeFailedPrecondition, errChoiceUnavailable)
 	}
+	if errors.Is(err, ErrLeadSignInUnavailable) {
+		return connect.NewError(connect.CodeFailedPrecondition, ErrLeadSignInUnavailable)
+	}
 	return agentActionWriteError(err)
 }
 
 // setAgentChoices applies the owner's model and effort in one write under the lock of the agent's
 // machine.
 func (s *Service) setAgentChoices(ctx context.Context, tx *store.Tx, agentID, model string, effort *string) error {
+	return s.setAgentChoicesAndSignIn(ctx, tx, agentID, model, effort, nil)
+}
+
+// setAgentChoicesAndSignIn applies the owner's model, effort and sign-in in one write under the
+// lock of the agent's machine. A nil sign-in keeps the agent's sign-in.
+func (s *Service) setAgentChoicesAndSignIn(ctx context.Context, tx *store.Tx, agentID, model string, effort, signInID *string) error {
 	var machineID string
 	err := tx.QueryRow(ctx, "SELECT machine_id FROM agents WHERE id = $1", agentID).Scan(&machineID)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -158,6 +176,11 @@ func (s *Service) setAgentChoices(ctx context.Context, tx *store.Tx, agentID, mo
 	}
 	if !supportsLeadSelection(agent.harness, description, model, deref(effort)) {
 		return errChoiceUnavailable
+	}
+	if signInID != nil {
+		if err := s.changeAgentSignIn(ctx, tx, agent, *signInID, lockErr == nil); err != nil {
+			return err
+		}
 	}
 	if !agent.living() {
 		// A final agent, which may have outlived its machine, stores the choice for its next start.

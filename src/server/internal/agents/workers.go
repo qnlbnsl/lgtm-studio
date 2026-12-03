@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -16,6 +17,7 @@ import (
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/settings"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/selection"
@@ -232,6 +234,9 @@ SELECT role, state, project_id, harness, permission_level, branch, worktree_path
 	if permission > leadLevel {
 		return StartedWorker{}, errWorkerLevelTooHigh
 	}
+	// The choice of a harness reads the worker's effective level, because a harness with a sandbox
+	// of its own runs below "Full access" only where that sandbox nests (stage 2, part 12, rule 28).
+	request.PermissionLevel = permission
 	// A worker runs on any harness that a lead can run on, whatever its lead's harness is. The
 	// model and the effort must be in the machine's latest description, as for CreateProject, and
 	// the account of the harness must not be close to a usage limit.
@@ -240,7 +245,7 @@ SELECT role, state, project_id, harness, permission_level, branch, worktree_path
 	if teamLead {
 		choiceRole = "lead"
 	}
-	var launch selection.Candidate
+	var launch workerLaunch
 	var accountID string
 	var sameVendor bool
 	if serverChoosesReviewer {
@@ -255,7 +260,7 @@ SELECT role, state, project_id, harness, permission_level, branch, worktree_path
 		}
 		launch, accountID, err = s.chooseWorkerLaunch(ctx, tx, machineID, request, choiceRole)
 		if err == nil && request.Review != nil {
-			sameVendor, err = s.checkNamedReviewer(ctx, tx, machineID, request, choiceRole, launch)
+			sameVendor, err = s.checkNamedReviewer(ctx, tx, machineID, request, choiceRole, launch.Candidate)
 		}
 	}
 	if err != nil {
@@ -338,6 +343,15 @@ WHERE p.id = $1 AND p.machine_id = $2`, lead.projectID, machineID).Scan(&folderI
 		// A team lead has the tools of a lead, which the Teams part scopes to its team's sprints.
 		start.ToolSet = linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD
 	}
+	// A worker's start carries its project's read-only folders. Stage 2, part 12, rule 51d.
+	if start.ReadOnlyFolders, err = projects.ReadOnlyFolders(ctx, tx, lead.projectID); err != nil {
+		return StartedWorker{}, err
+	}
+	// A worker's start carries the account that pushes for its project and the removal of agent
+	// credits. Stage 2, part 9, sprint B.
+	if start.GitIdentity, start.RemoveCredits, err = s.startGit(ctx, tx, lead.projectID); err != nil {
+		return StartedWorker{}, err
+	}
 	if worker.Branch != nil {
 		start.WorktreeBranch = proto.String(*worker.Branch)
 		// A reviewer's new branch starts from the subject's commit, or from its holder's branch.
@@ -358,6 +372,13 @@ WHERE p.id = $1 AND p.machine_id = $2`, lead.projectID, machineID).Scan(&folderI
 	if accountID != "" {
 		start.AccountId = proto.String(accountID)
 	}
+	// The start receives the sign-in of its choice. Stage 2, part 6.
+	var signInID *string
+	var signInRevision *int64
+	if launch.SignInID != "" {
+		signInID, signInRevision = proto.String(launch.SignInID), &launch.SignInRevision
+		start.SignInId = signInID
+	}
 	binding, binds := s.commands.(accountStartBinding)
 
 	const firstTurn, firstRevision int64 = 1, 1
@@ -365,10 +386,11 @@ WHERE p.id = $1 AND p.machine_id = $2`, lead.projectID, machineID).Scan(&folderI
 INSERT INTO agents (
     id, project_id, machine_id, name, harness, model_id, effort_id, permission_level,
     state, holds_folder, last_turn, last_item_number, thread_revision, state_thread_revision,
-    role, started_by_agent_id, task, branch
-) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'starting', true, $9, $9, $10, $10, $11, $12, $13, $14)`,
+    role, started_by_agent_id, task, branch, sign_in_id, sign_in_revision
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'starting', true, $9, $9, $10, $10, $11, $12, $13, $14, $15, $16)`,
 		workerID, lead.projectID, machineID, worker.Name, launch.Harness, modelID, effortID,
-		int32(permission), firstTurn, firstRevision, roleText, request.LeadID, request.Task, worker.Branch); err != nil {
+		int32(permission), firstTurn, firstRevision, roleText, request.LeadID, request.Task, worker.Branch,
+		signInID, signInRevision); err != nil {
 		return StartedWorker{}, err
 	}
 	command := &linkv1.Command{Action: &linkv1.Command_StartAgent{StartAgent: start}}
@@ -446,49 +468,114 @@ func optionalChoice(id string) *string {
 //
 // Link's account binding names the account of each harness, and the Usage part, when registered,
 // provides it. An account of unknown identity, or without a reading, excludes nothing.
-func (s *Service) chooseWorkerLaunch(ctx context.Context, tx *store.Tx, machineID string, request WorkerStart, role string) (selection.Candidate, string, error) {
+func (s *Service) chooseWorkerLaunch(ctx context.Context, tx *store.Tx, machineID string, request WorkerStart, role string) (workerLaunch, string, error) {
 	if !leadHarness(request.Harness) {
-		return selection.Candidate{}, "", errWorkerChoice
+		return workerLaunch{}, "", errWorkerChoice
 	}
 	now := time.Now()
 	for i, harness := range append([]string{request.Harness}, request.FallbackHarnesses...) {
 		launch, accountID, outcome, err := s.launchOn(ctx, tx, machineID, harness, request, role, now)
 		if err != nil {
-			return selection.Candidate{}, "", err
+			return workerLaunch{}, "", err
 		}
 		switch {
 		case outcome == selection.Chosen:
 			return launch, accountID, nil
 		case outcome == selection.Unavailable && i == 0:
-			return selection.Candidate{}, "", errWorkerChoice
+			return workerLaunch{}, "", errWorkerChoice
 		}
 	}
-	return selection.Candidate{}, "", errWorkerUsageLimit
+	return workerLaunch{}, "", errWorkerUsageLimit
 }
 
 // launchOn returns the first choice of one harness that the machine's latest description offers
 // and that the account's usage does not exclude, with the account that its start expects.
 func (s *Service) launchOn(ctx context.Context, tx *store.Tx, machineID, harness string, request WorkerStart, role string,
-	now time.Time) (selection.Candidate, string, selection.Outcome, error) {
+	now time.Time) (workerLaunch, string, selection.Outcome, error) {
 	description, err := readLeadHarnessDescription(ctx, tx, machineID, harness)
 	if err != nil {
-		return selection.Candidate{}, "", 0, err
+		return workerLaunch{}, "", 0, err
 	}
 	accountID, limits, err := s.workerAccount(ctx, tx, machineID, harness)
 	if err != nil {
-		return selection.Candidate{}, "", 0, err
+		return workerLaunch{}, "", 0, err
 	}
-	launch, outcome := selection.Choose(
-		selection.Shipped().Candidates(harness, role, request.Complexity, request.ModelID, request.EffortID), now,
-		func(candidate selection.Candidate) bool {
-			return supportsLeadSelection(harness, description, candidate.Model, candidate.Effort)
-		}, limits)
-	return launch, accountID, outcome, nil
+	// A harness whose own sandbox does not start inside the machine's is skipped below "Full
+	// access", as a harness without a sign-in is (stage 2, part 12, rule 28).
+	machine, err := s.registry.Get(ctx, tx, machineID)
+	if err != nil {
+		return workerLaunch{}, "", 0, err
+	}
+	isolated := selection.IsolationAllows(harness,
+		request.PermissionLevel == webv1.PermissionLevel_PERMISSION_LEVEL_FULL_ACCESS, machine.LastIsolation())
+	candidates := selection.Shipped().Candidates(harness, role, request.Complexity, request.ModelID, request.EffortID)
+	offered := func(candidate selection.Candidate) bool {
+		return isolated && supportsLeadSelection(harness, description, candidate.Model, candidate.Effort)
+	}
+	held, err := s.harnessSignIns(ctx, tx, harness)
+	if err != nil {
+		return workerLaunch{}, "", 0, err
+	}
+	if held {
+		// The harness's starts receive a sign-in of the server, and the usage of each sign-in's
+		// account filters it. Stage 2, part 6.
+		return s.launchWithSignIn(ctx, tx, machineID, harness, candidates, offered, description, now)
+	}
+	launch, outcome := selection.Choose(candidates, now, offered, limits)
+	return workerLaunch{Candidate: launch}, accountID, outcome, nil
+}
+
+// launchWithSignIn returns the first choice of the harness that the description offers, on the
+// first sign-in in the order of the harness that is enabled, usable on the machine and not excluded
+// by the usage of its account (rules 43 and 44 of stage 2, part 6), with the account that the
+// machine reported for that sign-in. The choice names the sign-in. A choice of the adapter's default
+// model takes the sign-in's model for new agents when the description lists it (rule 11).
+func (s *Service) launchWithSignIn(ctx context.Context, tx *store.Tx, machineID, harness string, candidates []selection.Candidate,
+	offered func(selection.Candidate) bool, description *webv1.HarnessDescription, now time.Time) (workerLaunch, string, selection.Outcome, error) {
+	signIns, err := s.signIns.Candidates(ctx, tx, machineID, harness)
+	if err != nil {
+		return workerLaunch{}, "", 0, err
+	}
+	accounts := make([]selection.Usage, len(signIns))
+	accountIDs := make([]string, len(signIns))
+	for i, signIn := range signIns {
+		if s.signIns.Usage == nil {
+			continue
+		}
+		accountID, limits, found, err := s.signIns.Usage(ctx, tx, machineID, harness, signIn.ID)
+		if err != nil {
+			return workerLaunch{}, "", 0, err
+		}
+		if found {
+			accounts[i] = limits
+		}
+		accountIDs[i] = accountID
+	}
+	launch, index, outcome := selection.ChooseSignIn(candidates, now, offered, accounts)
+	if outcome != selection.Chosen {
+		return workerLaunch{}, "", outcome, nil
+	}
+	signIn := signIns[index]
+	if launch.Model == "" {
+		if model := signInModel(harness, description, &signIn, nil, optionalChoice(launch.Effort)); model != nil {
+			launch.Model = *model
+		}
+	}
+	return workerLaunch{Candidate: launch, SignInID: signIn.ID, SignInRevision: signIn.Revision}, accountIDs[index], selection.Chosen, nil
+}
+
+// workerLaunch is a launch choice of a worker with the sign-in of the server that its start
+// receives and the revision of the sign-in's secret. The sign-in is empty for a harness without
+// sign-ins. Stage 2, part 6.
+type workerLaunch struct {
+	selection.Candidate
+	SignInID       string
+	SignInRevision int64
 }
 
 // reviewLaunch is a harness that can start a reviewer now, with its choice and account.
 type reviewLaunch struct {
-	launch    selection.Candidate
+	launch    workerLaunch
 	accountID string
 }
 
@@ -533,10 +620,10 @@ func usageBlockedReview(offers, limited []selection.Offer, review *ReviewChoice,
 // harness of the registry whose vendor differs from the subject holder's, or, by the workflow's
 // rule, one of the same vendor with the mark. sameVendor reports the mark.
 func (s *Service) chooseReviewLaunch(ctx context.Context, tx *store.Tx, machineID string, request WorkerStart, role, leadOwn string) (
-	launch selection.Candidate, accountID string, sameVendor bool, err error) {
+	launch workerLaunch, accountID string, sameVendor bool, err error) {
 	offers, launches, limited, err := s.reviewOffers(ctx, tx, machineID, request, role)
 	if err != nil {
-		return selection.Candidate{}, "", false, err
+		return workerLaunch{}, "", false, err
 	}
 	pick, same, ok := selection.PickReview(offers, request.Review.SubjectVendor, request.Review.Rule, leadOwn)
 	switch {
@@ -544,11 +631,11 @@ func (s *Service) chooseReviewLaunch(ctx context.Context, tx *store.Tx, machineI
 		chosen := launches[pick.Harness]
 		return chosen.launch, chosen.accountID, same, nil
 	case usageBlockedReview(offers, limited, request.Review, leadOwn):
-		return selection.Candidate{}, "", false, errWorkerUsageLimit
+		return workerLaunch{}, "", false, errWorkerUsageLimit
 	case len(offers) > 0:
-		return selection.Candidate{}, "", false, errWorkerNoOtherVendor
+		return workerLaunch{}, "", false, errWorkerNoOtherVendor
 	default:
-		return selection.Candidate{}, "", false, errWorkerChoice
+		return workerLaunch{}, "", false, errWorkerChoice
 	}
 }
 
@@ -619,6 +706,26 @@ type AccountUsageFunc func(ctx context.Context, tx *store.Tx, machineID, harness
 // it, a worker's start excludes no choice for usage.
 func (s *Service) SetAccountUsage(read AccountUsageFunc) {
 	s.accountUsage = read
+}
+
+// startGits holds the reader of the account that pushes and of the removal of credits of each
+// service, beside the Service type of the part's shared file.
+var startGits sync.Map
+
+// SetStartGit installs the reader of the account that pushes for a project and of the removal of
+// agent credits, which each start of a worker carries. Call it once, before the service serves.
+// Without it a start carries neither, and the worktree keeps the checkout's own Git identity.
+// Stage 2, part 9, sprint B.
+func (s *Service) SetStartGit(read settings.GitReader) { startGits.Store(s, read) }
+
+// startGit returns the identity and the removal of credits of a start in a project.
+func (s *Service) startGit(ctx context.Context, tx *store.Tx, projectID string) (*linkv1.GitIdentity, bool, error) {
+	read, ok := startGits.Load(s)
+	if !ok {
+		return nil, false, nil
+	}
+	git, err := read.(settings.GitReader)(ctx, tx, projectID)
+	return git.Identity, git.RemoveCredits, err
 }
 
 // serverBranch is the branch that the server chooses for a worker without one, such as

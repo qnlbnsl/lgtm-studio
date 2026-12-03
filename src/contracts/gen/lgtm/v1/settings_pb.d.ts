@@ -83,6 +83,22 @@ export declare type ServiceSettings = Message<"lgtm.v1.ServiceSettings"> & {
    * @generated from field: bool first_run_done = 10;
    */
   firstRunDone: boolean;
+
+  /**
+   * The workspace folder of new repositories, an absolute path of at most 4,096 bytes. Empty for
+   * none. From sprint I.
+   *
+   * @generated from field: string workspace_folder = 11;
+   */
+  workspaceFolder: string;
+
+  /**
+   * True when a new team starts with need-to-know on. False by default. From sprint I. The
+   * permission level of new agents is PermissionSettings.lead_level of RequestService.
+   *
+   * @generated from field: bool need_to_know = 12;
+   */
+  needToKnow: boolean;
 };
 
 /**

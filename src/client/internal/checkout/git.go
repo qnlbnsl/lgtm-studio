@@ -13,6 +13,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/folders"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -751,8 +752,12 @@ func (c *Checkout) Commit(ctx context.Context, request *linkv1.GitCommit) (*link
 	if err := checkPaths(request.GetOnlyPaths(), maxOnlyPaths); err != nil {
 		return nil, err
 	}
+	identity, err := identityArgs(request.GetIdentity())
+	if err != nil {
+		return nil, err
+	}
 	only := request.GetOnlyPaths()
-	args := []string{"commit", "--no-verify", "-q", "--cleanup=strip", "-F", "-"}
+	args := append(identity, "commit", "--no-verify", "-q", "--cleanup=strip", "-F", "-")
 	if len(only) > 0 {
 		if _, err := c.gitRead(ctx, append([]string{"--literal-pathspecs", "add", "-A", "--"}, only...)...); err != nil {
 			return nil, gitFailed()
@@ -767,6 +772,19 @@ func (c *Checkout) Commit(ctx context.Context, request *linkv1.GitCommit) (*link
 		return nil, gitFailed()
 	}
 	return &linkv1.GitCommitReply{Commit: strings.TrimSpace(string(head))}, nil
+}
+
+// identityArgs returns the settings that make the account that pushes the author and the committer
+// of the owner's commit or update (stage 2, part 9). Without an identity, the checkout's own Git
+// identity stays.
+func identityArgs(identity *linkv1.GitIdentity) ([]string, error) {
+	if identity == nil {
+		return nil, nil
+	}
+	if !folders.ValidIdentity(identity) {
+		return nil, refuse(linkv1.CallErrorKind_CALL_ERROR_KIND_OTHER, "The identity is not valid.")
+	}
+	return folders.IdentityArgs(identity), nil
 }
 
 // dirty says whether a tracked file of the checkout has a change, or a merge is open.
@@ -791,8 +809,20 @@ func (c *Checkout) MergeRef(ctx context.Context, request *linkv1.GitMergeRef) (*
 	if len(request.GetMessage()) > maxMessageBytes || !utf8.ValidString(request.GetMessage()) {
 		return nil, refuse(linkv1.CallErrorKind_CALL_ERROR_KIND_OTHER, "The message is not valid.")
 	}
-	if _, ok := c.resolveCommit(ctx, request.GetRef()); !ok {
+	identity, err := identityArgs(request.GetIdentity())
+	if err != nil {
+		return nil, err
+	}
+	ref, ok := c.resolveCommit(ctx, request.GetRef())
+	if !ok {
 		return nil, refuse(linkv1.CallErrorKind_CALL_ERROR_KIND_NOT_FOUND, "The branch does not exist.")
+	}
+	message := request.GetMessage()
+	if request.GetRemoveCredits() {
+		message = folders.WithoutCredits(message, folders.RepositoryPeople(func(args ...string) (string, int, error) {
+			out, code, err := gitRun(ctx, c.git, c.Path, nil, -1, args...)
+			return string(out), code, err
+		}, "HEAD", ref))
 	}
 	dirty, err := c.dirty(ctx)
 	if err != nil {
@@ -802,12 +832,12 @@ func (c *Checkout) MergeRef(ctx context.Context, request *linkv1.GitMergeRef) (*
 		return nil, refuse(linkv1.CallErrorKind_CALL_ERROR_KIND_DIRTY, detailDirty)
 	}
 	before, _ := c.gitRead(ctx, "rev-parse", "--verify", "--quiet", "HEAD")
-	args := []string{"merge", "--no-verify", "--no-edit", "--no-stat", "-q"}
+	args := append(identity, "merge", "--no-verify", "--no-edit", "--no-stat", "-q")
 	if request.GetNoFastForward() {
 		args = append(args, "--no-ff")
 	}
-	if request.GetMessage() != "" {
-		args = append(args, "-m", request.GetMessage())
+	if message != "" {
+		args = append(args, "-m", message)
 	}
 	_, code, err := gitRun(ctx, c.git, c.Path, nil, -1, append(args, "--end-of-options", request.GetRef())...)
 	if err != nil {

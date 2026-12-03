@@ -272,7 +272,7 @@ func TestStartLaunchCarriesTheFetchedSignIn(t *testing.T) {
 			return &linkv1.GetSignInResponse{Material: &linkv1.GetSignInResponse_ClaudeToken{ClaudeToken: "two words"}}, nil
 		},
 		"a Codex session for a Claude Code start": func(string) (*linkv1.GetSignInResponse, error) {
-			return &linkv1.GetSignInResponse{Material: &linkv1.GetSignInResponse_CodexSession{CodexSession: []byte("{}")}}, nil
+			return &linkv1.GetSignInResponse{Material: &linkv1.GetSignInResponse_SessionDocument{SessionDocument: []byte("{}")}}, nil
 		},
 	} {
 		t.Run(name+" fails the start as signed out", func(t *testing.T) {

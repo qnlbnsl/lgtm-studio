@@ -1,11 +1,11 @@
-//go:build !linux
+//go:build !linux && !darwin
 
 package sandbox
 
 import "context"
 
-// platformKind is the sandbox of this platform. Seatbelt on macOS is the item s2-iso-client-seatbelt;
-// until it lands, a platform other than Linux has no sandbox, and its probe reports Missing.
+// platformKind is the sandbox of this platform. Linux has bubblewrap and macOS has Seatbelt; another
+// platform has no sandbox, and its probe reports Missing.
 const platformKind = KindNone
 
 func wrapCommand(string, *Plan, []string) (Command, error) { return Command{}, ErrMissing }

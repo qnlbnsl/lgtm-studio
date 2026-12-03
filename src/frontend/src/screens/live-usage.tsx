@@ -112,10 +112,9 @@ function Limits({ a, now }: { a: AccountView; now: number }) {
 // ---- accounts ------------------------------------------------------------------------------
 // An account of a sign-in that the server holds is one row under the sign-in's name, whichever machine read it (stage 2,
 // part 6, rule 48). The row names the sign-in when the account view carries its identifier.
-type SignedAccount = AccountView & { signInId?: string | undefined };
 function Accounts({ s, rows, totals, target, now }: { s: State; rows: AccountView[]; totals: GetUsageResponse | null; target: string | null; now: number }) {
   const signIns = useSignIns(captureSession()).rows;
-  const rowName = (a: SignedAccount): string => signIns.find((x) => x.id === a.signInId)?.name ?? machineName(s, a.clientId);
+  const rowName = (a: AccountView): string => signIns.find((x) => x.id === a.signInId)?.name ?? machineName(s, a.clientId);
   const byAccount = new Map((totals?.groups ?? []).map((g) => [g.key, g.amount]));
   const whole = totals?.periodTotal?.tokens ?? 0n;
   const harnesses = [...new Set([...Object.keys(HARNESSES), ...rows.map((r) => r.harness)])].filter((h) => rows.some((r) => r.harness === h));

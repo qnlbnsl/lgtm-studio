@@ -28,6 +28,8 @@ export interface LimitView {
 }
 export interface AccountView {
   id: string; accountId: string; clientId: string; harness: string; signedIn: boolean;
+  /** The sign-in that the server holds for this account, which names its row (stage 2, part 6). */
+  signInId: string | undefined;
   /** Zero when no reading arrived. */
   observedAt: number;
   ordinaryUsageAllowed: boolean | undefined;
@@ -37,7 +39,7 @@ export interface AccountView {
 const ms = (value: Parameters<typeof timestampMs>[0] | undefined): number => (value ? timestampMs(value) : 0);
 function toAccount(row: AccountUsage): AccountView {
   return {
-    id: row.id, accountId: row.accountId, clientId: row.clientId, harness: row.harness, signedIn: row.signedIn,
+    id: row.id, accountId: row.accountId, clientId: row.clientId, harness: row.harness, signedIn: row.signedIn, signInId: row.signInId,
     observedAt: ms(row.observedAt), ordinaryUsageAllowed: row.ordinaryUsageAllowed,
     limits: row.limits.map((l) => ({
       key: l.key, modelId: l.modelId, windowMinutes: l.windowMinutes, usedBasisPoints: l.usedBasisPoints,

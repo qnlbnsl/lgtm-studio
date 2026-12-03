@@ -598,7 +598,7 @@ type GetSignInResponse struct {
 	// Types that are valid to be assigned to Material:
 	//
 	//	*GetSignInResponse_ClaudeToken
-	//	*GetSignInResponse_CodexSession
+	//	*GetSignInResponse_SessionDocument
 	//	*GetSignInResponse_ApiKey
 	//	*GetSignInResponse_GeminiDocument
 	//	*GetSignInResponse_Platform
@@ -660,10 +660,10 @@ func (x *GetSignInResponse) GetClaudeToken() string {
 	return ""
 }
 
-func (x *GetSignInResponse) GetCodexSession() []byte {
+func (x *GetSignInResponse) GetSessionDocument() []byte {
 	if x != nil {
-		if x, ok := x.Material.(*GetSignInResponse_CodexSession); ok {
-			return x.CodexSession
+		if x, ok := x.Material.(*GetSignInResponse_SessionDocument); ok {
+			return x.SessionDocument
 		}
 	}
 	return nil
@@ -705,9 +705,10 @@ type GetSignInResponse_ClaudeToken struct {
 	ClaudeToken string `protobuf:"bytes,2,opt,name=claude_token,json=claudeToken,proto3,oneof"`
 }
 
-type GetSignInResponse_CodexSession struct {
-	// The machine's Codex session document, auth.json.
-	CodexSession []byte `protobuf:"bytes,3,opt,name=codex_session,json=codexSession,proto3,oneof"`
+type GetSignInResponse_SessionDocument struct {
+	// The machine's session document of any harness, such as Codex's auth.json or the
+	// .credentials.json of a Claude Code login folder.
+	SessionDocument []byte `protobuf:"bytes,3,opt,name=session_document,json=sessionDocument,proto3,oneof"`
 }
 
 type GetSignInResponse_ApiKey struct {
@@ -728,7 +729,7 @@ type GetSignInResponse_Platform struct {
 
 func (*GetSignInResponse_ClaudeToken) isGetSignInResponse_Material() {}
 
-func (*GetSignInResponse_CodexSession) isGetSignInResponse_Material() {}
+func (*GetSignInResponse_SessionDocument) isGetSignInResponse_Material() {}
 
 func (*GetSignInResponse_ApiKey) isGetSignInResponse_Material() {}
 
@@ -1067,11 +1068,11 @@ const file_lgtm_link_v1_signins_proto_rawDesc = "" +
 	"\aoutcome\x18\x02 \x01(\x0e2\x1b.lgtm.link.v1.SignInOutcomeR\aoutcome\"0\n" +
 	"\x10GetSignInRequest\x12\x1c\n" +
 	"\n" +
-	"sign_in_id\x18\x01 \x01(\tR\bsignInId\"\x89\x02\n" +
+	"sign_in_id\x18\x01 \x01(\tR\bsignInId\"\x8f\x02\n" +
 	"\x11GetSignInResponse\x12\x1a\n" +
 	"\brevision\x18\x01 \x01(\x04R\brevision\x12#\n" +
-	"\fclaude_token\x18\x02 \x01(\tH\x00R\vclaudeToken\x12%\n" +
-	"\rcodex_session\x18\x03 \x01(\fH\x00R\fcodexSession\x12\x19\n" +
+	"\fclaude_token\x18\x02 \x01(\tH\x00R\vclaudeToken\x12+\n" +
+	"\x10session_document\x18\x03 \x01(\fH\x00R\x0fsessionDocument\x12\x19\n" +
 	"\aapi_key\x18\x04 \x01(\tH\x00R\x06apiKey\x12)\n" +
 	"\x0fgemini_document\x18\x05 \x01(\fH\x00R\x0egeminiDocument\x12:\n" +
 	"\bplatform\x18\x06 \x01(\v2\x1c.lgtm.link.v1.PlatformSecretH\x00R\bplatformB\n" +
@@ -1164,7 +1165,7 @@ func file_lgtm_link_v1_signins_proto_init() {
 	file_lgtm_link_v1_signins_proto_msgTypes[0].OneofWrappers = []any{}
 	file_lgtm_link_v1_signins_proto_msgTypes[7].OneofWrappers = []any{
 		(*GetSignInResponse_ClaudeToken)(nil),
-		(*GetSignInResponse_CodexSession)(nil),
+		(*GetSignInResponse_SessionDocument)(nil),
 		(*GetSignInResponse_ApiKey)(nil),
 		(*GetSignInResponse_GeminiDocument)(nil),
 		(*GetSignInResponse_Platform)(nil),

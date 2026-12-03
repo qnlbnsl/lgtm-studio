@@ -2,14 +2,21 @@ package checkouts
 
 import (
 	"context"
+	"errors"
 	"strings"
+	"sync"
+	"unicode/utf8"
 
 	"connectrpc.com/connect"
+	"github.com/jackc/pgx/v5"
 	"google.golang.org/protobuf/proto"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	lgtmv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/publicerr"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/settings"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
 // The limits of Git.
@@ -247,9 +254,15 @@ func (s *gitService) CommitChanges(ctx context.Context, req *connect.Request[lgt
 	if err != nil {
 		return nil, err
 	}
+	// The owner's commit carries the account that pushes for the project. Stage 2, part 9, sprint B.
+	git, err := s.gitChoice(ctx, c.projectID)
+	if err != nil {
+		return nil, err
+	}
 	result, err := s.run(ctx, call{checkout: c, header: req.Header(), procedure: lgtmv1connect.GitServiceCommitChangesProcedure, request: msg},
 		func(m *linkv1.MachineCall) {
-			m.Kind = &linkv1.MachineCall_GitCommit{GitCommit: &linkv1.GitCommit{Message: msg.GetMessage(), OnlyPaths: msg.GetOnlyPaths()}}
+			m.Kind = &linkv1.MachineCall_GitCommit{GitCommit: &linkv1.GitCommit{Message: msg.GetMessage(), OnlyPaths: msg.GetOnlyPaths(),
+				Identity: git.Identity}}
 		})
 	if err != nil {
 		return nil, err
@@ -287,6 +300,14 @@ func (s *gitService) UpdateFromBase(ctx context.Context, req *connect.Request[lg
 // conflict. A checkout with a change is refused.
 func (s *Service) merge(ctx context.Context, c checkout, base call, merge *linkv1.GitMergeRef) (*lgtmv1.GitMergeResult, error) {
 	base.own = overrides{linkv1.CallErrorKind_CALL_ERROR_KIND_DIRTY: sentenceDirty}
+	// An update and an integration carry the account that pushes for the project, and leave out
+	// the credits of agents from their message when the project or the service says so. Stage 2,
+	// part 9, sprint B.
+	git, err := s.gitChoice(ctx, c.projectID)
+	if err != nil {
+		return nil, err
+	}
+	merge.Identity, merge.RemoveCredits = git.Identity, git.RemoveCredits
 	reply, err := s.run(ctx, base, func(m *linkv1.MachineCall) {
 		m.Kind = &linkv1.MachineCall_GitMergeRef{GitMergeRef: merge}
 	})
@@ -411,4 +432,224 @@ func shortName(commit string) string {
 		return commit[:12]
 	}
 	return commit
+}
+
+// The settings of sprint B that Git reads: the account that pushes, the removal of credits, and
+// the model for Git messages. The Service type belongs to the part's shared file, so its readers
+// are kept beside it. Stage 2, part 9, sprint B.
+var (
+	gitChoices     sync.Map
+	gitMessageRead sync.Map
+)
+
+// GitMessagesReader reads the model for Git messages, or nil when none is chosen.
+type GitMessagesReader func(ctx context.Context, q settings.Querier) (*lgtmv1.GitMessagesModel, error)
+
+// SetGitSettings installs the readers of the account that pushes with the removal of credits, and
+// of the model for Git messages. Call it once, before the server serves. Without the first, the
+// owner's commits, updates and integrations keep the checkout's own Git identity and the credits;
+// without the second, GenerateCommitMessage has no model.
+func (s *Service) SetGitSettings(choice settings.GitReader, messages GitMessagesReader) {
+	gitChoices.Store(s, choice)
+	gitMessageRead.Store(s, messages)
+}
+
+// gitChoice reads the account and the removal of credits for a project.
+func (s *Service) gitChoice(ctx context.Context, projectID string) (settings.GitChoice, error) {
+	read, ok := gitChoices.Load(s)
+	if !ok || read.(settings.GitReader) == nil {
+		return settings.GitChoice{}, nil
+	}
+	var choice settings.GitChoice
+	err := s.store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
+		var err error
+		choice, err = read.(settings.GitReader)(ctx, tx, projectID)
+		return err
+	})
+	if err != nil {
+		return settings.GitChoice{}, publicerr.OrUnreachable(err)
+	}
+	return choice, nil
+}
+
+// The limits and sentences of a generated commit message.
+const (
+	// stagedPatchLimit is the most bytes of the staged patch that the model reads.
+	stagedPatchLimit = 48 << 10
+	// maxGeneratedBytes is the longest generated message, cut at a whole character.
+	maxGeneratedBytes = 100
+
+	sentenceModelUnavailable = "The model for Git messages is not available on this machine."
+	sentenceNoModel          = "No model for Git messages is chosen."
+	sentenceNothingStaged    = "Nothing is staged."
+	sentenceNoMessage        = "The model wrote no message."
+
+	// generateInstruction is the fixed instruction before the staged patch.
+	generateInstruction = "Write the commit message for the staged changes below. " +
+		"Answer with one line of at most 72 characters in the imperative mood, without a full stop, and nothing else.\n\n"
+)
+
+// GenerateCommitMessage writes a one-line commit message from the checkout's staged changes with
+// the model for Git messages, on the checkout's machine. It takes no request key.
+func (s *gitService) GenerateCommitMessage(ctx context.Context, req *connect.Request[lgtmv1.GenerateCommitMessageRequest]) (*connect.Response[lgtmv1.GenerateCommitMessageResponse], error) {
+	c, err := s.resolve(ctx, req.Msg.GetCheckout())
+	if err != nil {
+		return nil, err
+	}
+	model, err := s.messageModel(ctx, c.machineID)
+	if err != nil {
+		return nil, err
+	}
+	patch, err := s.stagedPatch(ctx, c)
+	if err != nil {
+		return nil, err
+	}
+	result, err := s.run(ctx, call{checkout: c}, func(m *linkv1.MachineCall) {
+		m.Kind = &linkv1.MachineCall_GenerateText{GenerateText: &linkv1.GenerateText{
+			Harness: model.GetHarness(), ModelId: model.GetModelId(), EffortId: model.EffortId,
+			Prompt: generateInstruction + patch,
+		}}
+	})
+	if err != nil {
+		return nil, err
+	}
+	reply := result.Reply.GetGenerateText()
+	if reply == nil {
+		return nil, wrongReply()
+	}
+	message := oneLine(reply.GetText())
+	if message == "" {
+		return nil, refuse(connect.CodeInternal, sentenceNoMessage)
+	}
+	return connect.NewResponse(&lgtmv1.GenerateCommitMessageResponse{Message: message}), nil
+}
+
+// messageModel returns the model for Git messages when the machine's latest description of its
+// harness offers it.
+func (s *Service) messageModel(ctx context.Context, machineID string) (*lgtmv1.GitMessagesModel, error) {
+	read, ok := gitMessageRead.Load(s)
+	if !ok || read.(GitMessagesReader) == nil {
+		return nil, refuse(connect.CodeFailedPrecondition, sentenceNoModel)
+	}
+	var model *lgtmv1.GitMessagesModel
+	offered := false
+	err := s.store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
+		var err error
+		if model, err = read.(GitMessagesReader)(ctx, tx); err != nil || model == nil {
+			return err
+		}
+		var data []byte
+		err = tx.QueryRow(ctx, `
+SELECT result FROM harness_choices WHERE machine_id = $1 AND harness = $2 AND present`,
+			machineID, model.GetHarness()).Scan(&data)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		var choice lgtmv1.HarnessChoice
+		if proto.Unmarshal(data, &choice) != nil {
+			return nil
+		}
+		offered = offersModel(choice.GetDescription(), model)
+		return nil
+	})
+	if err != nil {
+		return nil, publicerr.OrUnreachable(err)
+	}
+	if model == nil {
+		return nil, refuse(connect.CodeFailedPrecondition, sentenceNoModel)
+	}
+	if !offered {
+		return nil, refuse(connect.CodeFailedPrecondition, sentenceModelUnavailable)
+	}
+	return model, nil
+}
+
+// offersModel reports whether a description lists the model, and the effort when one is chosen.
+func offersModel(description *lgtmv1.HarnessDescription, model *lgtmv1.GitMessagesModel) bool {
+	for _, offered := range description.GetModels() {
+		if offered.GetId() != model.GetModelId() {
+			continue
+		}
+		if model.EffortId == nil {
+			return true
+		}
+		for _, effort := range offered.GetEfforts() {
+			if effort.GetId() == model.GetEffortId() {
+				return true
+			}
+		}
+		return false
+	}
+	return false
+}
+
+// stagedPatch reads the patch of each staged change, cut to 48 KiB. A binary or a large change
+// is named by one line.
+func (s *Service) stagedPatch(ctx context.Context, c checkout) (string, error) {
+	status, err := s.status(ctx, c)
+	if err != nil {
+		return "", err
+	}
+	var patch strings.Builder
+	staged := 0
+	for _, change := range status.GetChanges() {
+		if index := change.GetIndex(); index == "" || index == " " || index == "?" || index == "!" {
+			continue
+		}
+		staged++
+		if patch.Len() >= stagedPatchLimit {
+			break
+		}
+		result, err := s.run(ctx, call{checkout: c, download: patchLimit}, func(m *linkv1.MachineCall) {
+			m.Kind = &linkv1.MachineCall_GitDiff{GitDiff: &linkv1.GitDiff{
+				Path: change.GetPath(), Side: linkv1.DiffSide_DIFF_SIDE_STAGED, Context: 3}}
+		})
+		if err != nil {
+			return "", err
+		}
+		reply := result.Reply.GetGitDiff()
+		switch {
+		case reply == nil:
+			return "", wrongReply()
+		case reply.GetBinary():
+			patch.WriteString("Binary file changed: " + change.GetPath() + "\n")
+		case reply.GetLarge():
+			patch.WriteString("Large change of " + change.GetPath() + "\n")
+		default:
+			patch.WriteString(strings.ToValidUTF8(string(result.Data), "\uFFFD"))
+		}
+	}
+	if staged == 0 {
+		return "", refuse(connect.CodeFailedPrecondition, sentenceNothingStaged)
+	}
+	return cutText(patch.String(), stagedPatchLimit), nil
+}
+
+// oneLine keeps the first nonblank line of a text, without a trailing full stop, cut to 100 bytes
+// at a whole character.
+func oneLine(text string) string {
+	for line := range strings.SplitSeq(text, "\n") {
+		line = strings.TrimSpace(strings.ToValidUTF8(line, ""))
+		if line == "" {
+			continue
+		}
+		line = strings.TrimSpace(strings.TrimSuffix(cutText(line, maxGeneratedBytes), "."))
+		return line
+	}
+	return ""
+}
+
+// cutText cuts a text to at most limit bytes at a whole character.
+func cutText(text string, limit int) string {
+	if len(text) <= limit {
+		return text
+	}
+	end := limit
+	for end > 0 && !utf8.RuneStart(text[end]) {
+		end--
+	}
+	return text[:end]
 }

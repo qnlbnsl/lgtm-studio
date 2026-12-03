@@ -14,6 +14,7 @@ import (
 	"slices"
 	"sort"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -74,6 +75,13 @@ type Options struct {
 	// SignIns is the link's caller of GetSignIn. A start or a description that names a sign-in
 	// fails as signed out while it is nil.
 	SignIns SignInFetcher
+	// SignInStore is the link's caller of PutSignIn, which a sign-in attempt uses
+	// (signin_terminal.go). An attempt fails while it is nil.
+	SignInStore SignInStore
+	// Isolation is the sandbox of the machine (stage 2, part 12). Every launch of the runner runs in
+	// it, and a start fails while its last probe is not "Works". Nil runs every launch without a
+	// sandbox, as the runner of a keeper does: its launches carry their sandbox from the client.
+	Isolation *Isolation
 	// Workspace is the client's repositories folder. A start with a worktree branch makes its
 	// worktree in the folder worktrees inside it.
 	Workspace string
@@ -106,6 +114,9 @@ type Options struct {
 	// requestsBefore is the highest request number that an earlier keeper of the keeper's one start
 	// reported. The session numbers its requests after it.
 	requestsBefore uint64
+	// attachmentsRoot replaces the folder of attached files inside a keeper, whose own state folder
+	// is the keeper's: it is the client's (attachments.go).
+	attachmentsRoot string
 }
 
 const (
@@ -158,6 +169,11 @@ type Runner struct {
 	usage runnerUsage
 	// relays is the socket of the usage relays of Codex starts.
 	relays usageRelays
+	// signInAttempts holds the sign-in attempts that run (signin_terminal.go).
+	signInAttempts signInAttempts
+	// agentLimit is the owner's limit of agents for this machine from its standing, or zero for
+	// the machine's own limit, Options.Limit (generate.go, SetAgentLimit).
+	agentLimit atomic.Uint32
 }
 
 type lead struct {
@@ -241,6 +257,10 @@ func New(ctx context.Context, opts Options) (*Runner, error) {
 	opts.Env = append([]string(nil), opts.Env...)
 	if opts.StartGuard == nil {
 		opts.StartGuard = startGuard
+	}
+	if opts.Isolation != nil {
+		// A description, an account read and a sign-in run in the sandbox too (rule 2).
+		opts.StartGuard = sandboxStartGuard(opts.Isolation, opts.StartGuard)
 	}
 	if opts.NewCancelTimer == nil {
 		opts.NewCancelTimer = func(d time.Duration) (<-chan time.Time, func()) {
@@ -458,7 +478,7 @@ func (r *Runner) admitStart(id string, request *linkv1.StartAgent, canStart func
 			}
 		}
 	}
-	l.held = l.held && count < r.opts.Limit
+	l.held = l.held && count < r.startLimit()
 	l.worktree = l.held && request.WorktreeBranch != nil && r.opts.keeperCheckout == nil
 	l.record.Worktree, l.record.SharedClaimAgent = l.worktree, request.GetSharedClaimAgentId()
 	r.leads[id] = l
@@ -673,6 +693,11 @@ func (r *Runner) openStart(ctx context.Context, l *lead, request *linkv1.StartAg
 	if launch, err = r.signInLaunch(ctx, l, request, launch); err != nil {
 		return nil, sessionChoices{}, err
 	}
+	if launch.Sandbox == nil {
+		if launch, err = r.opts.Isolation.startLaunch(launch, l.id, l.checkout.Path, "", request); err != nil {
+			return nil, sessionChoices{}, err
+		}
+	}
 	if err := r.checkpoint(ctx, "before-guard-spawn", l, 0); err != nil {
 		return nil, sessionChoices{}, err
 	}
@@ -681,10 +706,15 @@ func (r *Runner) openStart(ctx context.Context, l *lead, request *linkv1.StartAg
 	// gets the start's secret in its environment, and its session names it by reference. A Codex
 	// adapter gets the whole server, with the secret's value and the time limit of a call, in
 	// CODEX_CONFIG, because its session cannot set that limit (issue 1861).
+	// The agent's folder of attached files is made outside the runner's lock.
+	attachments := r.agentAttachments(request.GetAgentId())
 	r.mu.Lock()
 	setup := acpSessionSetup{Harness: request.GetHarness(), ResumeID: request.GetResumeSessionId(), Instructions: l.instructions}
 	setup.Context = r.startContextReporter(l)
+	setup.Attachments = attachments
 	setup.Limits = r.signInLimitSink(request.GetHarness(), request.GetAccountId(), request.GetSignInId())
+	// A start with removal of credits turns Claude Code's credit lines off (stage 2, part 9).
+	setup.RemoveCredits = request.GetRemoveCredits() && request.GetHarness() != codexHarness
 	l.toolSet = request.GetToolSet()
 	r.mu.Unlock()
 	env := r.opts.Env
@@ -697,7 +727,15 @@ func (r *Runner) openStart(ctx context.Context, l *lead, request *linkv1.StartAg
 		if request.GetHarness() != codexHarness {
 			env = granted
 		}
+		if box := launch.Sandbox; box != nil && setup.Tools != nil && len(setup.Tools.Args) == 2 {
+			// The tool server connects to the runner's socket from inside the sandbox.
+			shown := *box
+			shown.ToolSocket = setup.Tools.Args[1]
+			launch.Sandbox = &shown
+		}
 	}
+	// The agent's commits carry the account that pushes for the project (stage 2, part 9).
+	env = withGitIdentity(env, request.GetGitIdentity())
 	if request.GetHarness() == codexHarness {
 		launch.CodexTools = setup.Tools
 		// A Codex start of a bound account observes Codex's limit updates through the relay.

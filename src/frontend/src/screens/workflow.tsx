@@ -7,7 +7,7 @@ import { ACTIONS, actionPath, type ActionFile } from '../actions-data';
 import * as act from '../actions';
 import { recordedPhaseTimes, type PhaseTime } from '../live/workflow';
 import { Avatar, Back, Empty, Menu } from '../ui';
-import { ProjectSettingRow, Section, Switch, markSaved } from './service';
+import { ProjectSettingRow, Section, ServerWorkflowSettings, Switch, markSaved } from './service';
 import type { ComponentChildren } from 'preact';
 import type { Agent, Id, Ms, Project, Route, State } from '../types';
 import { t as tx } from '../texts';
@@ -905,7 +905,9 @@ function Settings({ s, p, w }: TabProps) {
 
 // ---- the tab ---------------------------------------------------------------------
 // The workflow's settings, as a page of the project's Settings.
+// On a server, the page reads and writes the project's settings there.
 export function WorkflowSettings({ s, project }: { s: State; project: Project }) {
+  if (s.server.agentMode) return <ServerWorkflowSettings s={s} project={project} />;
   return <Settings s={s} p={project} w={ensure(s, project)} />;
 }
 // Actions is a view of its own in the row of views: it is where a run is started and read.

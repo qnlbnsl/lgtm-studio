@@ -15,6 +15,7 @@ import { ServerRequestCard, isServerRequest } from '../thread';
 import { ProjectKind, ProjectMergeState, type Project as ProjectRecord } from '@lgtm/api/projects';
 import * as server from '../server/sync';
 import { projectPhaseName, useEveryStage } from '../server/work-records';
+import { restoreProject, settingsOffered } from '../server/settings';
 import type { Agent, Id, Project, Request, Route, State, Status } from '../types';
 import { t as tx } from '../texts';
 
@@ -258,6 +259,26 @@ function archiveServerProject(p: Project) {
   });
 }
 
+// An archived project of the server is restored from its row. Stage 2, part 9.
+function RestoreServerProject({ p }: { p: Project }) {
+  const [busy, setBusy] = useState(false);
+  const restore = async () => {
+    const scope = server.captureSession();
+    if (!scope || busy) return;
+    setBusy(true);
+    try {
+      await restoreProject(p.id);
+      if (scope.isCurrent()) act.toast(tx('settings.project.restored', { name: p.name }));
+    } catch (e) {
+      if (scope.isCurrent()) act.toast(server.reason(e), 'error');
+    } finally {
+      if (scope.isCurrent()) setBusy(false);
+    }
+  };
+  return <button type="button" class="btn sm" aria-label={tx('settings.project.restore_name', { name: p.name })} aria-busy={busy} disabled={busy}
+    onClick={(e) => { e.stopPropagation(); void restore(); }}>{tx('home.project_table.restore')}</button>;
+}
+
 /** The phase of a project of the server, from its stage record, or a dash while it is not known. */
 function ServerPhase({ project }: { project: Project }) {
   const name = projectPhaseName(project.id);
@@ -307,6 +328,7 @@ export function ProjectTable({ s, projects, showRepo = true }: { s: State; proje
           {!real && p.archived && <button type="button" class="btn sm" aria-busy={board.busy('project:' + p.id)} disabled={board.busy('project:' + p.id)} onClick={(e) => { e.stopPropagation(); act.archiveProject(p.id, false); }}>
           {tx('home.project_table.restore')}
         </button>}
+          {real && p.archived && settingsOffered() && record?.kind !== ProjectKind.REPOSITORY && <RestoreServerProject p={p} />}
         </td>
       </tr>;
     })}

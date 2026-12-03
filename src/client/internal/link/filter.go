@@ -1,12 +1,14 @@
 package link
 
 import (
+	"crypto/sha256"
 	"maps"
 	"math"
 	"net/url"
 	"slices"
 	"strings"
 	"sync"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/runner"
@@ -384,6 +386,7 @@ func (f *OutgoingFilter) filterReport(event *linkv1.Event) (*linkv1.Event, error
 			facts.Workspace = ""
 		}
 		f.omitKey(&facts.RepositoryRoot, 8192)
+		f.omitKey(&facts.Arch, testArchLimit)
 	case *linkv1.Event_HarnessesFound:
 		inventory := report.HarnessesFound
 		if inventory == nil {
@@ -410,6 +413,16 @@ func (f *OutgoingFilter) filterReport(event *linkv1.Event) (*linkv1.Event, error
 		}
 	case *linkv1.Event_RepositoryCloned, *linkv1.Event_BranchMerged, *linkv1.Event_BranchLogSeen:
 		if _, err := f.screenFolderOperation(event); err != nil {
+			return nil, err
+		}
+	case *linkv1.Event_TestToolsFound, *linkv1.Event_TestsListed, *linkv1.Event_TestResults, *linkv1.Event_TestPartEnded:
+		// The reports of a test job (stage 2, part 11, rule 13).
+		if !f.screenTestReport(event) {
+			return nil, errInvalidReport
+		}
+	case *linkv1.Event_TestSourcePacked:
+		// The report of PackTestSource (stage 2, part 11), screened in folder_command.go.
+		if err := f.screenTestSourcePacked(report.TestSourcePacked); err != nil {
 			return nil, err
 		}
 	case *linkv1.Event_RepositoryMade:
@@ -476,6 +489,19 @@ func (f *OutgoingFilter) filterReport(event *linkv1.Event) (*linkv1.Event, error
 		f.screenAccountUsage(report.AccountUsageObserved)
 	case *linkv1.Event_ContextObserved:
 		if !validContextObserved(report.ContextObserved) {
+			return nil, errInvalidReport
+		}
+	case *linkv1.Event_SignInOutput:
+		// The runner masked the output with this filter's stream. A piece that still holds a secret
+		// is screened again (stage 2, part 6, rule 74).
+		if !validSignInOutput(report.SignInOutput) {
+			return nil, errInvalidReport
+		}
+		if f.containsSecret(string(report.SignInOutput.GetData())) {
+			return nil, errStaleOutputFilter
+		}
+	case *linkv1.Event_SignInFinished:
+		if !validSignInFinished(report.SignInFinished) {
 			return nil, errInvalidReport
 		}
 	case *linkv1.Event_AgentStarts, *linkv1.Event_MessageDelivered, *linkv1.Event_RequestClosed:
@@ -773,12 +799,45 @@ func (f *OutgoingFilter) reportTextSafe(message protoreflect.Message) bool {
 			safe = f.reportTextSafe(value.Message())
 		case field.Kind() == protoreflect.StringKind:
 			safe = !f.containsSecret(value.String())
+		case field.FullName() == testSourcePackedSHA256:
+			// The digest of a packed source is the hash of the repository's files, not a text.
+			safe = true
+		case field.FullName() == signInOutputData:
+			// The masked output of a sign-in program is the only bytes of a report.
+			safe = !f.containsSecret(string(value.Bytes()))
 		case field.Kind() == protoreflect.BytesKind || field.Kind() == protoreflect.GroupKind:
 			safe = false
 		}
 		return safe
 	})
 	return safe
+}
+
+// testSourcePackedSHA256 names the digest of TestSourcePacked, which reportTextSafe lets pass.
+var testSourcePackedSHA256 = (&linkv1.TestSourcePacked{}).ProtoReflect().Descriptor().Fields().ByName("sha256").FullName()
+
+// signInOutputData names the bytes of SignInOutput, which reportTextSafe screens as text.
+var signInOutputData = (&linkv1.SignInOutput{}).ProtoReflect().Descriptor().Fields().ByName("data").FullName()
+
+// Limits of the reports of a sign-in attempt, from link revision 4 as amended on 2026-12-02.
+const (
+	signInOutputLimit = 16384
+	signInOffsetLimit = 64 << 10
+)
+
+// validSignInOutput checks a piece of an attempt's output: its attempt, one to 16,384 bytes, and an
+// offset within the 64 kibibytes that an attempt relays.
+func validSignInOutput(output *linkv1.SignInOutput) bool {
+	data := output.GetData()
+	return output != nil && validCommandID(output.GetAttemptId()) && len(data) > 0 && len(data) <= signInOutputLimit &&
+		output.GetOffset()+uint64(len(data)) <= signInOffsetLimit
+}
+
+// validSignInFinished checks the end of an attempt: its attempt and an outcome of the fixed list.
+func validSignInFinished(finished *linkv1.SignInFinished) bool {
+	return finished != nil && validCommandID(finished.GetAttemptId()) &&
+		finished.GetOutcome() >= linkv1.SignInOutcome_SIGN_IN_OUTCOME_SIGNED_IN &&
+		finished.GetOutcome() <= linkv1.SignInOutcome_SIGN_IN_OUTCOME_OTHER
 }
 
 // screenAccountUsage drops a window whose key or model the filter refuses. The account identifier
@@ -851,4 +910,109 @@ func (f *OutgoingFilter) ScreenServeText(text []byte) ([]byte, error) {
 		return nil, ErrCredentialScreening
 	}
 	return []byte(masked), nil
+}
+
+// testArchLimit bounds the processor type of Facts.
+const testArchLimit = 32
+
+// screenTestReport masks the outputs of a test job as an agent's output is masked, and leaves out a
+// tool whose name holds a secret (stage 2, part 11, rule 13). Items and identifiers are exact
+// correlations, and the final check refuses a match.
+func (f *OutgoingFilter) screenTestReport(event *linkv1.Event) bool {
+	switch report := event.GetReport().(type) {
+	case *linkv1.Event_TestToolsFound:
+		found := report.TestToolsFound
+		if found == nil {
+			return false
+		}
+		found.Tools = slices.DeleteFunc(found.GetTools(), func(tool *linkv1.TestTool) bool {
+			return tool == nil || f.containsSecret(tool.GetName())
+		})
+		for _, tool := range found.GetTools() {
+			tool.Version = optionalDisplay(f.displayText(normalizeReportString(tool.GetVersion()), testToolVersionLimit))
+		}
+	case *linkv1.Event_TestsListed:
+		return report.TestsListed != nil
+	case *linkv1.Event_TestResults:
+		if report.TestResults == nil {
+			return false
+		}
+		for _, result := range report.TestResults.GetResults() {
+			if result != nil && result.Output != nil {
+				result.Output = proto.String(f.displayText(normalizeReportString(result.GetOutput()), testOutputLimit))
+			}
+		}
+	case *linkv1.Event_TestPartEnded:
+		ended := report.TestPartEnded
+		if ended == nil {
+			return false
+		}
+		if ended.Output != nil {
+			ended.Output = proto.String(f.displayText(normalizeReportString(ended.GetOutput()), testOutputLimit))
+		}
+	default:
+		return false
+	}
+	return true
+}
+
+// Bounds of the files of a message, from link revision 4 as amended for stage 2, part 8.
+const (
+	messageAttachmentCount = 10
+	messageAttachmentSize  = 100 << 20
+	messageAttachmentTotal = 200 << 20
+	attachmentNameLimit    = 255
+	attachmentTypeLimit    = 128
+)
+
+// validMessageAttachments checks the files of a Prompt or a Steer: at most 10, each with a version 7
+// UUID that no other file of the message has, a masked display name of 1 to 255 bytes without a
+// slash, a backslash or a control character, a type of 1 to 128 printable ASCII bytes, a kind, a size
+// from 1 byte to 100 MiB and a SHA-256 of 32 bytes, and at most 200 MiB together. The client checks
+// each file's bytes again when it fetches them.
+func validMessageAttachments(files []*linkv1.MessageAttachment) bool {
+	if len(files) > messageAttachmentCount {
+		return false
+	}
+	var total uint64
+	seen := make(map[string]bool, len(files))
+	for _, file := range files {
+		if file == nil || !validLinkCommandID(file.GetAttachmentId()) || seen[file.GetAttachmentId()] ||
+			!validAttachmentName(file.GetName()) || !validAttachmentType(file.GetMediaType()) ||
+			file.GetSize() == 0 || file.GetSize() > messageAttachmentSize || len(file.GetSha256()) != sha256.Size {
+			return false
+		}
+		switch file.GetKind() {
+		case linkv1.AttachmentKind_ATTACHMENT_KIND_IMAGE, linkv1.AttachmentKind_ATTACHMENT_KIND_FILE:
+		default:
+			return false
+		}
+		seen[file.GetAttachmentId()] = true
+		total += file.GetSize()
+	}
+	return total <= messageAttachmentTotal
+}
+
+func validAttachmentName(name string) bool {
+	if name == "" || len(name) > attachmentNameLimit || !utf8.ValidString(name) {
+		return false
+	}
+	for _, r := range name {
+		if r == '/' || r == '\\' || unicode.IsControl(r) {
+			return false
+		}
+	}
+	return true
+}
+
+func validAttachmentType(mediaType string) bool {
+	if mediaType == "" || len(mediaType) > attachmentTypeLimit {
+		return false
+	}
+	for i := range len(mediaType) {
+		if mediaType[i] < 0x20 || mediaType[i] > 0x7e {
+			return false
+		}
+	}
+	return true
 }

@@ -279,12 +279,13 @@ export declare type GetSignInResponse = Message<"lgtm.link.v1.GetSignInResponse"
     case: "claudeToken";
   } | {
     /**
-     * The machine's Codex session document, auth.json.
+     * The machine's session document of any harness, such as Codex's auth.json or the
+     * .credentials.json of a Claude Code login folder.
      *
-     * @generated from field: bytes codex_session = 3;
+     * @generated from field: bytes session_document = 3;
      */
     value: Uint8Array;
-    case: "codexSession";
+    case: "sessionDocument";
   } | {
     /**
      * A key of any harness: a Cursor key, a Gemini key, or a key of a vendor's programming

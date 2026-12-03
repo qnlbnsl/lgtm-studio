@@ -86,7 +86,7 @@ func (s *Service) WatchClients(
 			clients := make([]*lgtmv1.Client, 0, len(machines))
 			for _, machine := range machines {
 				presence := rows[machine.ID]
-				clients = append(clients, ProjectWithPresence(machine, &presence))
+				clients = append(clients, withRoles(machine, ProjectWithPresence(machine, &presence)))
 			}
 			return clients, nil
 		},

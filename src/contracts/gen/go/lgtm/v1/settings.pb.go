@@ -160,7 +160,13 @@ type ServiceSettings struct {
 	// True when the owner dismissed the offer of the phone. From sprint E.
 	PhoneOfferDismissed bool `protobuf:"varint,9,opt,name=phone_offer_dismissed,json=phoneOfferDismissed,proto3" json:"phone_offer_dismissed,omitempty"`
 	// True when the owner finished the first run. From sprint E.
-	FirstRunDone  bool `protobuf:"varint,10,opt,name=first_run_done,json=firstRunDone,proto3" json:"first_run_done,omitempty"`
+	FirstRunDone bool `protobuf:"varint,10,opt,name=first_run_done,json=firstRunDone,proto3" json:"first_run_done,omitempty"`
+	// The workspace folder of new repositories, an absolute path of at most 4,096 bytes. Empty for
+	// none. From sprint I.
+	WorkspaceFolder string `protobuf:"bytes,11,opt,name=workspace_folder,json=workspaceFolder,proto3" json:"workspace_folder,omitempty"`
+	// True when a new team starts with need-to-know on. False by default. From sprint I. The
+	// permission level of new agents is PermissionSettings.lead_level of RequestService.
+	NeedToKnow    bool `protobuf:"varint,12,opt,name=need_to_know,json=needToKnow,proto3" json:"need_to_know,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -254,6 +260,20 @@ func (x *ServiceSettings) GetPhoneOfferDismissed() bool {
 func (x *ServiceSettings) GetFirstRunDone() bool {
 	if x != nil {
 		return x.FirstRunDone
+	}
+	return false
+}
+
+func (x *ServiceSettings) GetWorkspaceFolder() string {
+	if x != nil {
+		return x.WorkspaceFolder
+	}
+	return ""
+}
+
+func (x *ServiceSettings) GetNeedToKnow() bool {
+	if x != nil {
+		return x.NeedToKnow
 	}
 	return false
 }
@@ -1126,7 +1146,7 @@ var File_lgtm_v1_settings_proto protoreflect.FileDescriptor
 
 const file_lgtm_v1_settings_proto_rawDesc = "" +
 	"\n" +
-	"\x16lgtm/v1/settings.proto\x12\algtm.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x14lgtm/v1/common.proto\x1a\x16lgtm/v1/projects.proto\"\xc2\x03\n" +
+	"\x16lgtm/v1/settings.proto\x12\algtm.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x14lgtm/v1/common.proto\x1a\x16lgtm/v1/projects.proto\"\x8f\x04\n" +
 	"\x0fServiceSettings\x12\x1a\n" +
 	"\brevision\x18\x01 \x01(\x04R\brevision\x120\n" +
 	"\x14remove_agent_credits\x18\x02 \x01(\bR\x12removeAgentCredits\x12%\n" +
@@ -1137,7 +1157,10 @@ const file_lgtm_v1_settings_proto_rawDesc = "" +
 	"\x05stall\x18\b \x01(\v2\x13.lgtm.v1.StallWatchR\x05stall\x122\n" +
 	"\x15phone_offer_dismissed\x18\t \x01(\bR\x13phoneOfferDismissed\x12$\n" +
 	"\x0efirst_run_done\x18\n" +
-	" \x01(\bR\ffirstRunDoneB\x0f\n" +
+	" \x01(\bR\ffirstRunDone\x12)\n" +
+	"\x10workspace_folder\x18\v \x01(\tR\x0fworkspaceFolder\x12 \n" +
+	"\fneed_to_know\x18\f \x01(\bR\n" +
+	"needToKnowB\x0f\n" +
 	"\r_git_messagesJ\x04\b\x05\x10\x06\"w\n" +
 	"\x10GitMessagesModel\x12\x18\n" +
 	"\aharness\x18\x01 \x01(\tR\aharness\x12\x19\n" +

@@ -241,6 +241,12 @@ func (b *Board) Post(ctx context.Context, tx *store.Tx, callerID string, req *li
 		d.toAgents = addAgent(d.toAgents, id)
 	}
 
+	// A worker of a need-to-know team posts only to its lead, its paired worker or the owner, in a
+	// direct channel. Stage 2, part 9.
+	private, err := b.checkNeedToKnow(ctx, tx, caller, req.GetToTeam(), d.toAgents)
+	if err != nil {
+		return nil, err
+	}
 	// A lead's post to other leads belongs in the project's Leads channel.
 	toLeads, err := toOtherLeads(ctx, tx, caller, d.toAgents)
 	if err != nil {
@@ -270,7 +276,7 @@ func (b *Board) Post(ctx context.Context, tx *store.Tx, callerID string, req *li
 		if d.channel, saved, err = findLeadsChannel(ctx, tx, p.ID); err != nil {
 			return nil, err
 		}
-	case req.GetToTeam() || len(d.toAgents) > 1 || len(d.toAgents) == 1 && d.toOwner:
+	case req.GetToTeam() || len(d.toAgents) > 1 || len(d.toAgents) == 1 && d.toOwner && !private:
 		if d.channel, saved, err = findTeamChannel(ctx, tx, p.ID, team); err != nil {
 			return nil, err
 		}
@@ -322,6 +328,13 @@ func (b *Board) Post(ctx context.Context, tx *store.Tx, callerID string, req *li
 			d.toOwner = true
 		case *author != caller.ID:
 			d.toAgents = []string{*author}
+		}
+	}
+	if private {
+		// A reply that names no addressee is for the author of the post that it answers, who must
+		// be the worker's lead or its paired worker as well.
+		if _, err := b.checkNeedToKnow(ctx, tx, caller, false, d.toAgents); err != nil {
+			return nil, err
 		}
 	}
 	if len(d.toAgents) == 0 && !d.toOwner {

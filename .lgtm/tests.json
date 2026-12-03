@@ -1,0 +1,66 @@
+{
+  "suites": [
+    {
+      "key": "go",
+      "kind": "go",
+      "os": ["linux", "macos"],
+      "needs": { "tools": ["go>=1.26", "git"] },
+      "services": { "postgres": { "variable": "LGTM_TEST_POSTGRES" } },
+      "prepare": ["go mod download"],
+      "paths": [
+        "*.go",
+        "go.mod",
+        "go.sum",
+        "src/server",
+        "src/client",
+        "src/contracts",
+        "src/linktest",
+        "deploy",
+        "scripts/check-go.sh",
+        "scripts/go-test-pool.sh"
+      ],
+      "go": {
+        "packages": ["./...", "./src/client/clienttest/testdata/scripted-agent"],
+        "race": true,
+        "flags": ["-test.timeout=30m"]
+      }
+    },
+    {
+      "key": "web",
+      "kind": "command",
+      "needs": { "tools": ["node>=26.13", "pnpm>=12"] },
+      "prepare": ["pnpm install --frozen-lockfile"],
+      "paths": [
+        "packages",
+        "plugins",
+        "third_party/t3code",
+        "scripts/test-environment.ts",
+        "vitest.config.ts",
+        "tsconfig*.json",
+        "package.json",
+        "pnpm-lock.yaml",
+        "pnpm-workspace.yaml"
+      ],
+      "command": { "whole": "pnpm test" }
+    },
+    {
+      "key": "browser",
+      "kind": "command",
+      "network": "loopback",
+      "needs": { "tools": ["node>=26.13", "pnpm>=12"] },
+      "prepare": ["pnpm install --frozen-lockfile", "pnpm exec playwright install chromium"],
+      "paths": [
+        "src/frontend",
+        "src/mock-server",
+        "src/contracts",
+        "package.json",
+        "pnpm-lock.yaml",
+        "pnpm-workspace.yaml"
+      ],
+      "command": {
+        "list": "f=$(mktemp) || exit 1; pnpm exec playwright test --config src/frontend/playwright.config.ts --list --reporter=json >\"$f\" 2>\"$f.err\"; node -e \"const fs=require('fs'),p=require('path'),a=process.argv[1];let r;try{r=JSON.parse(fs.readFileSync(a,'utf8'))}catch{process.stderr.write(fs.readFileSync(a+'.err','utf8'));process.exit(1)}if(r.errors.length){console.error(JSON.stringify(r.errors,null,1));process.exit(1)}for(const s of r.suites)console.log(p.relative(process.cwd(),p.join(r.config.rootDir,s.file)))\" \"$f\"",
+        "run": "pnpm exec playwright test --config src/frontend/playwright.config.ts --reporter=line --output \"$(mktemp -d)\" {item}"
+      }
+    }
+  ]
+}

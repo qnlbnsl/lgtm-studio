@@ -36,7 +36,8 @@ import { MachineWorktrees, ProjectCenter, ProjectWidgets } from './screens/cente
 import { MessagesTab, AgentsTab, seedBoard } from './screens/messages';
 import { WorkflowSettings, WorkflowTab, ActionsTab, StatusNav, actionsFailed, seedWorkflow, ServerStatusNav, ServerOverview, ServerReviews, useReviewBellEntries } from './screens/workflow';
 import { inDefine, phaseName, projectStage, useStage, useWorkspaceTeams, workOffered } from './server/work-records';
-import { Machines, Harnesses, Notifications, ServiceSettings, SettingsShell, ProjectSettings, RealProjectSettings, seedService, Saved, machineAction } from './screens/service';
+import { Machines, Harnesses, Notifications, ServiceSettings, SettingsShell, ProjectSettings, RealProjectSettings, ServerProjectGeneral, seedService, Saved, machineAction } from './screens/service';
+import { settingsOffered } from './server/settings';
 import { PreviewSettings } from './screens/browser';
 import { Login, FirstRun, seedAuth } from './screens/auth';
 import { Connect } from './screens/connect';
@@ -47,6 +48,8 @@ import { Usage, seedUsage } from './screens/usage';
 import { LiveUsage, useUsageWarnings } from './screens/live-usage';
 import { usageOffered } from './server/usage';
 import { emptyWorkflow } from './screens/workflow';
+import { ServerActions, useProjectRuns, useTestBellEntries, waitingWord } from './screens/tests';
+import { testsOffered } from './server/tests';
 import { emptyMocks } from './screens/mocks';
 import * as mocks from './live/mocks';
 import type { Agent, Project, Route, State } from './types';
@@ -90,14 +93,14 @@ function TreeRow({ kind, depth, open, onToggle, to, current, icon, label, state,
 function workerTreeState(s: State, worker: ReturnType<typeof projectWorkers>[number]): { state: ComponentChildren; tone: string | null } {
   const waiting = answerableRequests(s, { agent: worker.id }).length;
   return waiting ? { state: tx('permissions.tree.count_requests', { count: waiting }), tone: 'warn' }
-    : { state: workerStateWord(worker), tone: worker.state === 'failed' ? 'error' : null };
+    : { state: waitingWord(worker) ?? workerStateWord(worker), tone: worker.state === 'failed' ? 'error' : null };
 }
 // The repository agent stands first under its repository. On a server it shows its state, as a worker does.
 function RepositoryAgentRow({ s, agent, repoId }: { s: State; agent: Agent; repoId: string }) {
   const real = !!s.server.agentMode;
   return <TreeRow kind="agent" depth={1} to={'/r/' + repoId} current={false} icon={<Avatar agent={agent} s={s} size="sm" status={!real} />}
     label={tx('app.project_tree.repository_agent')} title={real ? tx('app.project_tree.repository_agent') + ' · ' + agentRunsLine(s, agent) : undefined}
-    state={real ? workerStateWord(agent) : null} tone={real && agent.state === 'failed' ? 'error' : null} />;
+    state={real ? waitingWord(agent) ?? workerStateWord(agent) : null} tone={real && agent.state === 'failed' ? 'error' : null} />;
 }
 // An agent of a project on a server below its lead: a worker or a team lead.
 function ServerWorkerRow({ s, worker, depth, current }: { s: State; worker: ReturnType<typeof projectWorkers>[number]; depth: number; current: boolean }) {
@@ -408,7 +411,9 @@ function Bell({ s }: { s: State }) {
   const usage = useUsageWarnings(s, now);
   // One entry for each review round whose stuck statements wait for the owner, and one for each round that waits for approval.
   const reviews = useReviewBellEntries(s);
-  const count = lost.length + open.length + failed.length + usage.length + reviews.entries.length;
+  // One entry for each open proposal of a test definition, and one for each failed run that the owner started.
+  const testBell = useTestBellEntries(s);
+  const count = lost.length + open.length + failed.length + usage.length + reviews.entries.length + testBell.entries.length;
   const openLabel = open.length ? tx('app.bell.count_open_requests', { count: open.length }) : tx('app.bell.no_open_requests');
   const label = [
     lost.length && tx('app.bell.agents_lost_in_count_projects', { count: lost.length }),
@@ -416,6 +421,8 @@ function Bell({ s }: { s: State }) {
     usage.length && tx('usage.live.bell_accounts_near_limit', { count: usage.length }),
     reviews.stuck && tx('board.reviews.bell.stuck_count', { count: reviews.stuck }),
     reviews.rounds && tx('board.reviews.bell.rounds_count', { count: reviews.rounds }),
+    testBell.proposals && tx('tests.bell.proposals_count', { count: testBell.proposals }),
+    testBell.failed && tx('tests.bell.failed_count', { count: testBell.failed }),
     openLabel,
   ].filter(Boolean).join(', ');
   return <Menu class="icon-btn bell" label={label} align="end" width={360}
@@ -425,6 +432,7 @@ function Bell({ s }: { s: State }) {
       ...failed,
       ...usage,
       ...reviews.entries,
+      ...testBell.entries,
       { id: 'open-requests', heading: open.length ? 'Open requests, longest wait first' : 'No open requests' },
       ...open.slice(0, 6).map((r) => ({ id: `open:${r.id}`, label: <><span class={cx('kind', r.kind)} style="margin-right:6px">{KIND_LABEL[r.kind]}</span>{r.title}</>, sub: <span class={now - r.createdAt >= HOUR ? 'warn-text' : ''}>{ago(r.createdAt, now)}</span>, onSelect: () => go(routeForRequest(s, r)) })),
       { sep: true },
@@ -609,14 +617,26 @@ function RealProjectShell({ s, lead, column, label, path, home, tabrow, flush, l
   </div>;
 }
 
-// Project Settings → General of a project on a server. Its one group is Code: the branch, the worktree, the machine
-// and the merge target.
+// Project Settings → General of a project on a server: its name and goal, its Code (the branch, the worktree, the
+// machine and the merge target), and archiving, restoring and deleting it.
 function RealProjectGeneral({ s, project }: { s: State; project: Project }) {
-  return <div class="page" data-main>
-    <section class="col" style="gap:var(--space-3);max-width:720px" aria-label={tx('repositories.page.code')}>
-      <h2 class="page-title">{tx('repositories.page.code')}</h2>
-      <ProjectCode s={s} project={project} />
-    </section>
+  return <ServerProjectGeneral s={s} project={project} code={<section style="max-width:720px" aria-label={tx('repositories.page.code')}><ProjectCode s={s} project={project} /></section>} />;
+}
+// The pages of a project's Settings on a server, with the row of its pages. Workflow is a page when the server keeps the
+// project's settings.
+function RealProjectSettingsPages({ s, project, page }: { s: State; project: Project; page: string }) {
+  const pages: [id: string, label: string, path: string][] = [['general', 'General', ''], ['agents', 'Agents', '/agents'],
+    ...(settingsOffered() ? [['workflow', 'Workflow', '/workflow'] as [string, string, string]] : [])];
+  return <div class="wf" data-main>
+    <nav class="wf-nav" aria-label={tx('app.project_view.settings_pages')}>
+      {pages.map(([id, label, path]) => <a key={id} class="wf-tab" aria-current={page === id ? 'page' : undefined} href={href(`/p/${project.id}/settings${path}`)}>{label}</a>)}
+      <span class="grow" />
+      <Saved s={s} />
+    </nav>
+    {page === 'general' ? <RealProjectGeneral s={s} project={project} />
+      : page === 'agents' ? <RealProjectSettings s={s} project={project} />
+      : page === 'workflow' && settingsOffered() ? <WorkflowSettings s={s} project={project} />
+      : <NotConnected what={page === 'previews' ? tx('app.project_view.page_name.previews') : 'Settings'} />}
   </div>;
 }
 function ProjectView({ s, route, project }: { s: State; route: Route; project: Project }) {
@@ -628,6 +648,8 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
   const realPage = real ? realView(tab, route.parts.slice(3)) : null;
   // The phase of a project on a server. Past 1 Define, the End result is a view of Status and the Command center is the first view.
   useStage(s, real ? project.id : null);
+  // The project's test runs stay open while it is shown, so its idle agents can show "Waiting for tests".
+  useProjectRuns(project, real);
   const realDefined = real && !inDefine(project.id);
   const realStage = real ? projectStage(project.id) : undefined;
   // An old address moves to the address of the page that took its place, so a page has one address.
@@ -748,11 +770,12 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
     : realPage && tab === 'board' ? <Board s={s} project={project} route={route} />
     : realPage && tab === 'sprint' ? <SprintPage s={s} project={project} sprintId={route.parts[3]!} tab={route.parts[4]} task={route.parts[5]} />
     : realPage && tab === 'message-board' ? <MessagesTab s={s} project={project} route={route} />
-    : realPage && tab === 'settings' && (!p3 || p3 === 'general') ? <RealProjectGeneral s={s} project={project} />
-    : realPage && tab === 'settings' ? <RealProjectSettings s={s} project={project} />
+    : realPage && tab === 'settings' ? <RealProjectSettingsPages s={s} project={project} page={p3 || 'general'} />
     // Files and Git show the project's checkouts when the server answers them.
     : realPage && tab === 'files' && filesOffered() ? <ServerFilesTab s={s} place={{ projectId: project.id }} base={`/p/${project.id}`} name={project.name} route={route} />
     : realPage && tab === 'git' && gitOffered() ? <GitTab s={s} project={project} place={{ projectId: project.id }} />
+    // The Actions tab shows the project's test runs when the server runs tests (stage 2, part 11).
+    : realPage && tab === 'actions' && testsOffered() ? <ServerActions s={s} project={project} route={route} />
     : realPage ? <NotConnected what={realPage.name} />
     : <div class="page">
       <Empty title={tx('app.project_view.this_page_does_not_exist')}>

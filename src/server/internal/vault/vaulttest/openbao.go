@@ -9,19 +9,31 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
 )
 
 const (
-	secretData     = "/v1/lgtm/data/server/github/"
-	secretMetadata = "/v1/lgtm/metadata/server/github/"
+	secretData     = "/v1/lgtm/data/server/"
+	secretMetadata = "/v1/lgtm/metadata/server/"
 )
 
+// grantedName matches the names that deploy/openbao-server-policy.hcl grants beside the signing
+// key: anything under github/, a sign-in's token at sign-ins/<id>, and a machine's session at
+// sign-ins/<id>/machines/<machine id>. Every other name is refused, as the policy refuses it.
+var grantedName = regexp.MustCompile(`^(github/.*|sign-ins/[^/]+(/machines/[^/]+)?)$`)
+
+// secretName returns the name of a secret's request path under root, when the policy grants it.
+func secretName(path, root string) (string, bool) {
+	name, ok := strings.CutPrefix(path, root)
+	return name, ok && grantedName.MatchString(name)
+}
+
 // Start serves a single AppRole and the same signing seed for every authorized read.
-// It also keeps named secrets under github/ in memory, on the paths that the server's policy
-// grants: write and read of the data path, and deletion of the metadata path.
+// It also keeps named secrets in memory, on the paths that the server's policy grants: write and
+// read of the data path, and deletion of the metadata path.
 func Start(t testing.TB, seed [32]byte) (address string, credentialFile string) {
 	t.Helper()
 	const role = "fixture-role"
@@ -38,7 +50,9 @@ func Start(t testing.TB, seed [32]byte) (address string, credentialFile string) 
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		secretPath := strings.HasPrefix(r.URL.Path, secretData) || strings.HasPrefix(r.URL.Path, secretMetadata)
+		dataName, dataPath := secretName(r.URL.Path, secretData)
+		metadataName, metadataPath := secretName(r.URL.Path, secretMetadata)
+		secretPath := dataPath || metadataPath
 		if secretPath && r.Header.Get("X-Vault-Token") != token {
 			http.Error(w, "Invalid fixture token.", http.StatusForbidden)
 			return
@@ -64,7 +78,7 @@ func Start(t testing.TB, seed [32]byte) (address string, credentialFile string) 
 				"data":     map[string]any{"private_seed_b64": base64.StdEncoding.EncodeToString(seed[:])},
 				"metadata": map[string]any{"version": 1},
 			}})
-		case r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, secretData):
+		case r.Method == http.MethodPost && dataPath:
 			var doc struct {
 				Data struct {
 					Value *string `json:"value_b64"`
@@ -76,12 +90,12 @@ func Start(t testing.TB, seed [32]byte) (address string, credentialFile string) 
 				return
 			}
 			mu.Lock()
-			secrets[strings.TrimPrefix(r.URL.Path, secretData)] = *doc.Data.Value
+			secrets[dataName] = *doc.Data.Value
 			mu.Unlock()
 			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"version": 1}})
-		case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, secretData):
+		case r.Method == http.MethodGet && dataPath:
 			mu.Lock()
-			value, ok := secrets[strings.TrimPrefix(r.URL.Path, secretData)]
+			value, ok := secrets[dataName]
 			mu.Unlock()
 			if !ok {
 				http.NotFound(w, r)
@@ -91,9 +105,9 @@ func Start(t testing.TB, seed [32]byte) (address string, credentialFile string) 
 				"data":     map[string]any{"value_b64": value},
 				"metadata": map[string]any{"version": 1},
 			}})
-		case r.Method == http.MethodDelete && strings.HasPrefix(r.URL.Path, secretMetadata):
+		case r.Method == http.MethodDelete && metadataPath:
 			mu.Lock()
-			delete(secrets, strings.TrimPrefix(r.URL.Path, secretMetadata))
+			delete(secrets, metadataName)
 			mu.Unlock()
 			w.WriteHeader(http.StatusNoContent)
 		default:

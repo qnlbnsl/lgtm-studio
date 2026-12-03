@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"math"
 	"path"
+	"regexp"
 	"strings"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -40,6 +41,8 @@ func agentCommandAction(command *linkv1.Command) (string, *linkv1.Command, error
 				SharedClaimAgentId: copyOptionalString(start.SharedClaimAgentId),
 				OpeningTurn:        start.OpeningTurn,
 				AccountId:          copyOptionalString(start.AccountId),
+				ReadOnlyFolders:    append([]string(nil), start.ReadOnlyFolders...),
+				SignInId:           copyOptionalString(start.SignInId),
 			}},
 		}, nil
 	case *linkv1.Command_Prompt:
@@ -48,12 +51,13 @@ func agentCommandAction(command *linkv1.Command) (string, *linkv1.Command, error
 		}
 		prompt := action.Prompt
 		if !validAgentTarget(prompt.AgentId, prompt.StartId) || !validCommandTurn(prompt.Turn) ||
-			!validReportText(prompt.Text, agentTextLimit) || strings.TrimSpace(prompt.Text) == "" {
+			!validReportText(prompt.Text, agentTextLimit) || !validMessageBody(prompt.Text, prompt.Attachments) {
 			break
 		}
 		return string(CommandPrompt), &linkv1.Command{
 			Action: &linkv1.Command_Prompt{Prompt: &linkv1.Prompt{
 				AgentId: prompt.AgentId, StartId: prompt.StartId, Turn: prompt.Turn, Text: prompt.Text,
+				Attachments: copyMessageAttachments(prompt.Attachments),
 			}},
 		}, nil
 	case *linkv1.Command_Steer:
@@ -62,12 +66,13 @@ func agentCommandAction(command *linkv1.Command) (string, *linkv1.Command, error
 		}
 		steer := action.Steer
 		if !validAgentTarget(steer.AgentId, steer.StartId) || !validCommandTurn(steer.Turn) ||
-			!validCommandTurn(steer.Item) || !validReportText(steer.Text, agentTextLimit) || strings.TrimSpace(steer.Text) == "" {
+			!validCommandTurn(steer.Item) || !validReportText(steer.Text, agentTextLimit) || !validMessageBody(steer.Text, steer.Attachments) {
 			break
 		}
 		return string(CommandSteer), &linkv1.Command{
 			Action: &linkv1.Command_Steer{Steer: &linkv1.Steer{
 				AgentId: steer.AgentId, StartId: steer.StartId, Turn: steer.Turn, Item: steer.Item, Text: steer.Text,
+				Attachments: copyMessageAttachments(steer.Attachments),
 			}},
 		}, nil
 	case *linkv1.Command_CancelTurn:
@@ -97,12 +102,14 @@ func agentCommandAction(command *linkv1.Command) (string, *linkv1.Command, error
 			}},
 		}, nil
 	case *linkv1.Command_DescribeHarness:
-		if action == nil || !agentHarness(action.DescribeHarness.GetHarness()) {
+		if action == nil || !agentHarness(action.DescribeHarness.GetHarness()) ||
+			!validOptionalSignInID(action.DescribeHarness.SignInId) {
 			break
 		}
 		return string(CommandDescribeHarness), &linkv1.Command{
 			Action: &linkv1.Command_DescribeHarness{DescribeHarness: &linkv1.DescribeHarness{
-				Harness: action.DescribeHarness.Harness,
+				Harness:  action.DescribeHarness.Harness,
+				SignInId: copyOptionalString(action.DescribeHarness.SignInId),
 			}},
 		}, nil
 	case *linkv1.Command_MakeRepository:
@@ -282,7 +289,30 @@ func validStartAgent(start *linkv1.StartAgent) bool {
 		start.PermissionLevel <= linkv1.PermissionLevel_PERMISSION_LEVEL_FULL_ACCESS &&
 		validReportText(start.Goal, agentTextLimit) && validStartGoal(start) &&
 		start.OpeningTurn <= math.MaxInt64 &&
-		(start.AccountId == nil || usageAccountID.MatchString(*start.AccountId))
+		(start.AccountId == nil || usageAccountID.MatchString(*start.AccountId)) &&
+		validReadOnlyFolders(start.ReadOnlyFolders) && validOptionalSignInID(start.SignInId)
+}
+
+// signInID is a lowercase UUID of 36 bytes, the form of a sign-in's identifier. Stage 2, part 6.
+var signInID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+
+// validOptionalSignInID accepts an absent sign-in or a sign-in's identifier.
+func validOptionalSignInID(id *string) bool {
+	return id == nil || signInID.MatchString(*id)
+}
+
+// validReadOnlyFolders accepts at most 16 folders, each absolute or beginning with "~/", of at most
+// 1,024 bytes. The Projects part checks the other rules when the owner saves them. Stage 2, part 12.
+func validReadOnlyFolders(folders []string) bool {
+	if len(folders) > 16 {
+		return false
+	}
+	for _, folder := range folders {
+		if !validRequiredReportText(folder, 1024) || (!strings.HasPrefix(folder, "/") && !strings.HasPrefix(folder, "~/")) {
+			return false
+		}
+	}
+	return true
 }
 
 // validStartGoal requires a nonblank goal, except on a resume that writes no message: such a start
@@ -350,4 +380,42 @@ func copyOptionalString(value *string) *string {
 // agentHarness names the harnesses that a client can describe and start.
 func agentHarness(name string) bool {
 	return name == "claude" || name == "codex"
+}
+
+// The bounds of the attachments of a message. Stage 2, part 8.
+const (
+	messageAttachmentLimit     = 10
+	messageAttachmentFileLimit = 100 << 20
+)
+
+// validMessageBody requires a nonblank text, except with attachments, and at most 10 attachments
+// within the bounds of the contract: an identifier, a display name of 1 to 255 bytes, a type of 1
+// to 128 bytes, a kind, a size of at most 100 mebibytes and a digest of 32 bytes.
+func validMessageBody(text string, attachments []*linkv1.MessageAttachment) bool {
+	if len(attachments) == 0 {
+		return strings.TrimSpace(text) != ""
+	}
+	if len(attachments) > messageAttachmentLimit {
+		return false
+	}
+	for _, attachment := range attachments {
+		if attachment == nil || !runUUID.MatchString(attachment.AttachmentId) ||
+			!validRequiredReportText(attachment.Name, 255) || !validRequiredReportText(attachment.MediaType, 128) ||
+			(attachment.Kind != linkv1.AttachmentKind_ATTACHMENT_KIND_IMAGE && attachment.Kind != linkv1.AttachmentKind_ATTACHMENT_KIND_FILE) ||
+			attachment.Size == 0 || attachment.Size > messageAttachmentFileLimit || len(attachment.Sha256) != sha256.Size {
+			return false
+		}
+	}
+	return true
+}
+
+func copyMessageAttachments(attachments []*linkv1.MessageAttachment) []*linkv1.MessageAttachment {
+	var copied []*linkv1.MessageAttachment
+	for _, attachment := range attachments {
+		copied = append(copied, &linkv1.MessageAttachment{
+			AttachmentId: attachment.AttachmentId, Name: attachment.Name, MediaType: attachment.MediaType,
+			Kind: attachment.Kind, Size: attachment.Size, Sha256: bytes.Clone(attachment.Sha256),
+		})
+	}
+	return copied
 }

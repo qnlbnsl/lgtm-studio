@@ -1,0 +1,870 @@
+package signins
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"slices"
+	"strconv"
+	"sync"
+	"time"
+
+	"connectrpc.com/connect"
+	"github.com/jackc/pgx/v5/pgtype"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	lgtmv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/api"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/transport"
+)
+
+// The attempts of a sign-in on one machine. Stage 2, part 6, rules 50 to 58 for the terminal method
+// of Claude Code (rules 63, 64 and 74) and for a login folder (rules 66 to 68).
+//
+// The owner starts an attempt for one sign-in and one machine. The server stores the attempt and
+// sends BeginSignIn. The machine relays the masked output of its sign-in program as SignInOutput,
+// takes the owner's keys as SignInInput, stores the result with PutSignIn and the attempt, and
+// reports the end as SignInFinished. The output of an attempt is kept in the server's memory only,
+// at most 64 KiB, and never logged or stored. The watch shows the latest attempt of a sign-in for
+// one hour after it ends.
+
+const (
+	// attemptLifetime is how long an attempt and its BeginSignIn live (rule 51).
+	attemptLifetime = 15 * time.Minute
+	// attemptCommandLifetime is how long a SignInInput or a CancelSignIn lives.
+	attemptCommandLifetime = 2 * time.Minute
+	// attemptShown is how long the watch shows an attempt after it ended.
+	attemptShown = time.Hour
+	// followRecheck is how often a follower reads the attempt's state when no output arrives.
+	followRecheck = 2 * time.Second
+)
+
+// The states of an attempt as the table stores them.
+const (
+	attemptStarting  = "starting"
+	attemptWaiting   = "waiting_for_owner"
+	attemptSignedIn  = "signed_in"
+	attemptExpired   = "expired"
+	attemptCancelled = "cancelled"
+	attemptFailed    = "failed"
+)
+
+// The methods of an attempt as the table stores them.
+const (
+	methodTerminal       = "terminal"
+	methodExistingFolder = "existing_folder"
+)
+
+// The refusals of the attempt calls. None of them repeats a value of the request.
+var (
+	errInvalidAttempt = errors.New("The attempt identifier is invalid.")
+	errInvalidMethod  = errors.New("The sign-in method is invalid.")
+	errInvalidFolder  = errors.New("The login folder must be an absolute clean path of at most 8,192 bytes.")
+	errInvalidInput   = errors.New("The input must be 1 to 4,096 bytes with a sequence from 1.")
+	errUnauthorized   = errors.New("Sign in to continue.")
+	errFollowStopping = errors.New("The server is stopping.")
+	errMethodLater    = store.NewDomainError("This harness cannot sign in on a machine with that method yet.")
+	errNotInstalled   = store.NewDomainError("The harness is not installed on the machine.")
+	errOffline        = store.NewDomainError("The machine is offline.")
+	errAttemptOpen    = store.NewDomainError("The sign-in already has a waiting attempt.")
+	errUnknownAttempt = store.NewDomainError("The attempt does not exist.")
+	errAttemptEnded   = store.NewDomainError("The attempt has ended.")
+	errNoTerminal     = store.NewDomainError("The attempt has no terminal.")
+)
+
+// attemptError maps the refusals of the attempts to a code, or returns nil for any other error.
+func attemptError(err error) error {
+	switch {
+	case errors.Is(err, errMethodLater):
+		return connect.NewError(connect.CodeFailedPrecondition, errMethodLater)
+	case errors.Is(err, errNotInstalled):
+		return connect.NewError(connect.CodeFailedPrecondition, errNotInstalled)
+	case errors.Is(err, errOffline):
+		return connect.NewError(connect.CodeFailedPrecondition, errOffline)
+	case errors.Is(err, errAttemptOpen):
+		return connect.NewError(connect.CodeAlreadyExists, errAttemptOpen)
+	case errors.Is(err, errUnknownAttempt):
+		return connect.NewError(connect.CodeNotFound, errUnknownAttempt)
+	case errors.Is(err, errAttemptEnded):
+		return connect.NewError(connect.CodeFailedPrecondition, errAttemptEnded)
+	case errors.Is(err, errNoTerminal):
+		return connect.NewError(connect.CodeFailedPrecondition, errNoTerminal)
+	}
+	return nil
+}
+
+// attempt is one row of sign_in_attempts. Open is true while the attempt neither ended nor
+// passed its expiry.
+type attempt struct {
+	id, signInID, machineID, method, state string
+	stored                                 bool
+	expiresAt                              time.Time
+	endedAt                                *time.Time
+	open                                   bool
+}
+
+const attemptColumns = `id, sign_in_id, machine_id, method, state, stored, expires_at, ended_at,
+    ended_at IS NULL AND expires_at > clock_timestamp()`
+
+func scanAttempt(row interface{ Scan(...any) error }) (attempt, error) {
+	var a attempt
+	err := row.Scan(&a.id, &a.signInID, &a.machineID, &a.method, &a.state, &a.stored, &a.expiresAt, &a.endedAt, &a.open)
+	return a, err
+}
+
+// readAttempt reads an attempt without a lock, or reports errUnknownAttempt.
+func readAttempt(ctx context.Context, q machines.Querier, id string) (attempt, error) {
+	a, err := scanAttempt(q.QueryRow(ctx, `SELECT `+attemptColumns+` FROM sign_in_attempts WHERE id = $1`, id))
+	if isNoRows(err) {
+		return attempt{}, errUnknownAttempt
+	}
+	return a, err
+}
+
+// lockAttempt reads and locks an attempt until the write ends, or reports errUnknownAttempt.
+func lockAttempt(ctx context.Context, tx *store.Tx, id string) (attempt, error) {
+	a, err := scanAttempt(tx.QueryRow(ctx, `SELECT `+attemptColumns+` FROM sign_in_attempts WHERE id = $1 FOR UPDATE`, id))
+	if isNoRows(err) {
+		return attempt{}, errUnknownAttempt
+	}
+	return a, err
+}
+
+// endAttempt ends an open attempt in a final state and records the change of its sign-in. An
+// attempt that already ended keeps its end.
+func endAttempt(ctx context.Context, tx *store.Tx, a attempt, state string) error {
+	tag, err := tx.Exec(ctx, `
+UPDATE sign_in_attempts SET state = $2, ended_at = clock_timestamp() WHERE id = $1 AND ended_at IS NULL`, a.id, state)
+	if err != nil || tag.RowsAffected() == 0 {
+		return err
+	}
+	return recordChange(tx, a.signInID, store.Saved)
+}
+
+// publicAttemptState is the state that the website sees. An attempt that passed its expiry without
+// an end shows as expired.
+func publicAttemptState(a attempt) lgtmv1.SignInAttemptState {
+	state := a.state
+	if a.endedAt == nil && !a.open {
+		state = attemptExpired
+	}
+	switch state {
+	case attemptStarting:
+		return lgtmv1.SignInAttemptState_SIGN_IN_ATTEMPT_STATE_STARTING
+	case attemptWaiting:
+		return lgtmv1.SignInAttemptState_SIGN_IN_ATTEMPT_STATE_WAITING_FOR_OWNER
+	case attemptSignedIn:
+		return lgtmv1.SignInAttemptState_SIGN_IN_ATTEMPT_STATE_SIGNED_IN
+	case attemptExpired:
+		return lgtmv1.SignInAttemptState_SIGN_IN_ATTEMPT_STATE_EXPIRED
+	case attemptCancelled:
+		return lgtmv1.SignInAttemptState_SIGN_IN_ATTEMPT_STATE_CANCELLED
+	default:
+		return lgtmv1.SignInAttemptState_SIGN_IN_ATTEMPT_STATE_FAILED
+	}
+}
+
+func publicAttempt(a attempt) *lgtmv1.SignInAttempt {
+	return &lgtmv1.SignInAttempt{
+		Id: a.id, ClientId: a.machineID, State: publicAttemptState(a), ExpiresAt: timestamppb.New(a.expiresAt),
+	}
+}
+
+// readShownAttempts returns the latest attempt of each sign-in, or of onlyID, that is open or ended
+// within the last hour.
+func readShownAttempts(ctx context.Context, q machines.Querier, onlyID string) (map[string]attempt, error) {
+	rows, err := q.Query(ctx, `
+SELECT DISTINCT ON (sign_in_id) `+attemptColumns+` FROM sign_in_attempts
+WHERE ($1 = '' OR sign_in_id = $1) AND (ended_at IS NULL OR ended_at > clock_timestamp() - $2::interval)
+ORDER BY sign_in_id, started_at DESC, id`, onlyID, pgtype.Interval{Microseconds: attemptShown.Microseconds(), Valid: true})
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	shown := map[string]attempt{}
+	for rows.Next() {
+		a, err := scanAttempt(rows)
+		if err != nil {
+			return nil, err
+		}
+		shown[a.signInID] = a
+	}
+	return shown, rows.Err()
+}
+
+// StartMachineSignIn starts an attempt of a Claude Code sign-in on one online machine that has the
+// harness: its own sign-in program in a terminal, or the sign-in that a login folder holds. A
+// second waiting attempt of the same sign-in gets `already_exists`. The device sign-in of Codex
+// arrives with sprint B.
+func (s *Service) StartMachineSignIn(ctx context.Context, req *connect.Request[lgtmv1.StartMachineSignInRequest]) (*connect.Response[lgtmv1.StartMachineSignInResponse], error) {
+	key, err := requestKey(req.Header())
+	if err != nil {
+		return nil, err
+	}
+	msg := req.Msg
+	id, machineID := msg.GetSignInId(), msg.GetClientId()
+	if !lowerUUID.MatchString(id) {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errInvalidID)
+	}
+	if !lowerUUID.MatchString(machineID) {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errInvalidMachine)
+	}
+	var method string
+	switch msg.GetMethod() {
+	case lgtmv1.SignInMethod_SIGN_IN_METHOD_TERMINAL:
+		if msg.LoginFolder != nil {
+			return nil, connect.NewError(connect.CodeInvalidArgument, errInvalidFolder)
+		}
+		method = methodTerminal
+	case lgtmv1.SignInMethod_SIGN_IN_METHOD_EXISTING_FOLDER:
+		if msg.LoginFolder != nil && !link.ValidLoginFolder(msg.GetLoginFolder()) {
+			return nil, connect.NewError(connect.CodeInvalidArgument, errInvalidFolder)
+		}
+		method = methodExistingFolder
+	case lgtmv1.SignInMethod_SIGN_IN_METHOD_DEVICE_CODE:
+		return nil, connect.NewError(connect.CodeFailedPrecondition, errMethodLater)
+	default:
+		return nil, connect.NewError(connect.CodeInvalidArgument, errInvalidMethod)
+	}
+	if s.commands == nil || s.registry == nil {
+		return nil, connect.NewError(connect.CodeUnimplemented, errors.New("No part sends commands to machines."))
+	}
+	attemptID, err := store.NewID()
+	if err != nil {
+		return nil, publicError(err)
+	}
+	write := receipt(key, lgtmv1connect.SignInServiceStartMachineSignInProcedure, id, machineID, method,
+		optionalText(msg.LoginFolder))
+	reply, err := s.store.WriteOnce(ctx, write, func(ctx context.Context, tx *store.Tx) ([]byte, error) {
+		// The machine first and the sign-in second, in the order of the link's write of PutSignIn.
+		machine, err := s.registry.Lock(ctx, tx, machineID)
+		if errors.Is(err, machines.ErrNoMachine) || (err == nil && machine.Approval != machines.ApprovalApproved) {
+			return nil, errNoMachine
+		}
+		if err != nil {
+			return nil, err
+		}
+		r, err := lockRecord(ctx, tx, id)
+		if err != nil {
+			return nil, err
+		}
+		if r.harness != HarnessClaude {
+			return nil, errMethodLater
+		}
+		installed, err := installedMachines(ctx, tx, r.harness)
+		if err != nil {
+			return nil, err
+		}
+		if !slices.Contains(installed, machineID) {
+			return nil, errNotInstalled
+		}
+		presence, err := s.commands.Presence(ctx, tx, []string{machineID})
+		if err != nil {
+			return nil, err
+		}
+		if !presence[machineID].Held {
+			return nil, errOffline
+		}
+		// An attempt that passed its expiry without an end ends now, so that it no longer blocks.
+		if _, err := tx.Exec(ctx, `
+UPDATE sign_in_attempts SET state = 'expired', ended_at = clock_timestamp()
+WHERE sign_in_id = $1 AND ended_at IS NULL AND expires_at <= clock_timestamp()`, id); err != nil {
+			return nil, err
+		}
+		var open bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT FROM sign_in_attempts WHERE sign_in_id = $1 AND ended_at IS NULL)`,
+			id).Scan(&open); err != nil {
+			return nil, err
+		}
+		if open {
+			return nil, errAttemptOpen
+		}
+		// The watch shows only the latest attempt of a sign-in.
+		if _, err := tx.Exec(ctx, `DELETE FROM sign_in_attempts WHERE sign_in_id = $1`, id); err != nil {
+			return nil, err
+		}
+		lifetime := pgtype.Interval{Microseconds: attemptLifetime.Microseconds(), Valid: true}
+		if _, err := tx.Exec(ctx, `
+INSERT INTO sign_in_attempts (id, sign_in_id, machine_id, method, state, started_at, expires_at)
+VALUES ($1, $2, $3, $4, 'starting', clock_timestamp(), clock_timestamp() + $5::interval)`,
+			attemptID, id, machineID, method, lifetime); err != nil {
+			return nil, err
+		}
+		linkMethod := linkv1.SignInMethod_SIGN_IN_METHOD_TERMINAL
+		if method == methodExistingFolder {
+			linkMethod = linkv1.SignInMethod_SIGN_IN_METHOD_EXISTING_FOLDER
+		}
+		command := &linkv1.Command{Action: &linkv1.Command_BeginSignIn{BeginSignIn: &linkv1.BeginSignIn{
+			AttemptId: attemptID, SignInId: id, Harness: r.harness, Method: linkMethod, LoginFolder: msg.LoginFolder,
+		}}}
+		if _, err := s.commands.EnqueueCommand(ctx, tx, machineID, command, attemptLifetime); err != nil {
+			return nil, err
+		}
+		if err := recordChange(tx, id, store.Saved); err != nil {
+			return nil, err
+		}
+		a, err := readAttempt(ctx, tx, attemptID)
+		if err != nil {
+			return nil, err
+		}
+		return proto.Marshal(&lgtmv1.StartMachineSignInResponse{Attempt: publicAttempt(a)})
+	})
+	if err != nil {
+		return nil, s.attemptPublicError(err)
+	}
+	response := &lgtmv1.StartMachineSignInResponse{}
+	if err := proto.Unmarshal(reply, response); err != nil {
+		return nil, publicError(err)
+	}
+	s.outputs.open(response.GetAttempt().GetId())
+	return connect.NewResponse(response), nil
+}
+
+// CancelMachineSignIn ends an open attempt at once and tells its machine to end the program. An
+// attempt that has ended stays as it is.
+func (s *Service) CancelMachineSignIn(ctx context.Context, req *connect.Request[lgtmv1.CancelMachineSignInRequest]) (*connect.Response[lgtmv1.CancelMachineSignInResponse], error) {
+	key, err := requestKey(req.Header())
+	if err != nil {
+		return nil, err
+	}
+	attemptID := req.Msg.GetAttemptId()
+	if !lowerUUID.MatchString(attemptID) {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errInvalidAttempt)
+	}
+	if s.commands == nil || s.registry == nil {
+		return nil, connect.NewError(connect.CodeUnimplemented, errors.New("No part sends commands to machines."))
+	}
+	write := receipt(key, lgtmv1connect.SignInServiceCancelMachineSignInProcedure, attemptID)
+	ended := false
+	_, err = s.store.WriteOnce(ctx, write, func(ctx context.Context, tx *store.Tx) ([]byte, error) {
+		ended = false
+		current, err := readAttempt(ctx, tx, attemptID)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := s.registry.Lock(ctx, tx, current.machineID); err != nil && !errors.Is(err, machines.ErrNoMachine) {
+			return nil, err
+		}
+		a, err := lockAttempt(ctx, tx, attemptID)
+		if err != nil {
+			return nil, err
+		}
+		if a.endedAt != nil {
+			return []byte{}, nil
+		}
+		if err := endAttempt(ctx, tx, a, attemptCancelled); err != nil {
+			return nil, err
+		}
+		ended = true
+		if !a.open {
+			// The machine ended an expired attempt by itself.
+			return []byte{}, nil
+		}
+		command := &linkv1.Command{Action: &linkv1.Command_CancelSignIn{CancelSignIn: &linkv1.CancelSignIn{AttemptId: attemptID}}}
+		if _, err := s.commands.EnqueueCommand(ctx, tx, a.machineID, command, attemptCommandLifetime); err != nil {
+			return nil, err
+		}
+		return []byte{}, nil
+	})
+	if err != nil {
+		return nil, s.attemptPublicError(err)
+	}
+	if ended {
+		s.outputs.end(attemptID)
+	}
+	return connect.NewResponse(&lgtmv1.CancelMachineSignInResponse{}), nil
+}
+
+// SendSignInInput sends the owner's keys to the program of an open attempt of the terminal method.
+// The input travels as a command, whose payload goes when the command settles. Its receipt keeps a
+// digest of the bytes, never the bytes.
+func (s *Service) SendSignInInput(ctx context.Context, req *connect.Request[lgtmv1.SendSignInInputRequest]) (*connect.Response[lgtmv1.SendSignInInputResponse], error) {
+	key, err := requestKey(req.Header())
+	if err != nil {
+		return nil, err
+	}
+	msg := req.Msg
+	attemptID := msg.GetAttemptId()
+	if !lowerUUID.MatchString(attemptID) {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errInvalidAttempt)
+	}
+	if msg.GetSequence() == 0 || len(msg.GetData()) == 0 || len(msg.GetData()) > link.SignInInputLimit {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errInvalidInput)
+	}
+	if s.commands == nil || s.registry == nil {
+		return nil, connect.NewError(connect.CodeUnimplemented, errors.New("No part sends commands to machines."))
+	}
+	digest := sha256.Sum256(msg.GetData())
+	write := receipt(key, lgtmv1connect.SignInServiceSendSignInInputProcedure, attemptID,
+		strconv.FormatUint(msg.GetSequence(), 10), hex.EncodeToString(digest[:]))
+	_, err = s.store.WriteOnce(ctx, write, func(ctx context.Context, tx *store.Tx) ([]byte, error) {
+		current, err := readAttempt(ctx, tx, attemptID)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := s.registry.Lock(ctx, tx, current.machineID); err != nil {
+			if errors.Is(err, machines.ErrNoMachine) {
+				return nil, errAttemptEnded
+			}
+			return nil, err
+		}
+		a, err := lockAttempt(ctx, tx, attemptID)
+		if err != nil {
+			return nil, err
+		}
+		if a.method != methodTerminal {
+			return nil, errNoTerminal
+		}
+		if !a.open {
+			return nil, errAttemptEnded
+		}
+		command := &linkv1.Command{Action: &linkv1.Command_SignInInput{SignInInput: &linkv1.SignInInput{
+			AttemptId: attemptID, Sequence: msg.GetSequence(), Data: bytes.Clone(msg.GetData()),
+		}}}
+		if _, err := s.commands.EnqueueCommand(ctx, tx, a.machineID, command, attemptCommandLifetime); err != nil {
+			return nil, err
+		}
+		return []byte{}, nil
+	})
+	if err != nil {
+		return nil, s.attemptPublicError(err)
+	}
+	return connect.NewResponse(&lgtmv1.SendSignInInputResponse{}), nil
+}
+
+// FollowSignInOutput sends the masked output of an attempt from its start, then each new piece,
+// until the attempt ends and every piece is sent. The output lives in the server's memory only, so
+// a follower after a restart of the server sees what arrived since.
+func (s *Service) FollowSignInOutput(ctx context.Context, req *connect.Request[lgtmv1.FollowSignInOutputRequest], stream *connect.ServerStream[lgtmv1.FollowSignInOutputResponse]) error {
+	defer transport.BoundLinkEnd(ctx, transport.SendTimeout)
+	verifier, ok := api.SessionVerifier(ctx)
+	if !ok || s.sessions == nil {
+		return connect.NewError(connect.CodeUnauthenticated, errUnauthorized)
+	}
+	attemptID := req.Msg.GetAttemptId()
+	if !lowerUUID.MatchString(attemptID) {
+		return connect.NewError(connect.CodeInvalidArgument, errInvalidAttempt)
+	}
+	if s.watchShutdown != nil {
+		if s.watchShutdown.Err() != nil {
+			return connect.NewError(connect.CodeUnavailable, errFollowStopping)
+		}
+		var cancel context.CancelCauseFunc
+		ctx, cancel = context.WithCancelCause(ctx)
+		defer cancel(nil)
+		stop := context.AfterFunc(s.watchShutdown, func() { cancel(errFollowStopping) })
+		defer stop()
+	}
+	readOpen := func() (bool, error) {
+		var open bool
+		err := s.store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
+			a, err := readAttempt(ctx, tx, attemptID)
+			open = err == nil && a.open && a.endedAt == nil
+			return err
+		})
+		return open, err
+	}
+	open, err := readOpen()
+	if err != nil {
+		return s.attemptPublicError(err)
+	}
+	if open {
+		s.outputs.open(attemptID)
+	}
+	sent := 0
+	ticks := time.NewTicker(followRecheck)
+	defer ticks.Stop()
+	for {
+		pieces, wake := s.outputs.since(attemptID, sent)
+		if len(pieces) > 0 {
+			if err := s.sessions.Check(ctx, verifier); err != nil {
+				return connect.NewError(connect.CodeUnauthenticated, errUnauthorized)
+			}
+			for _, p := range pieces {
+				response := &lgtmv1.FollowSignInOutputResponse{Offset: p.offset, Data: p.data}
+				if err := transport.Send(ctx, func() error { return stream.Send(response) }); err != nil {
+					return followError(ctx, err)
+				}
+			}
+			sent += len(pieces)
+			continue
+		}
+		if !open {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return followError(ctx, ctx.Err())
+		case <-wake:
+		case <-ticks.C:
+		}
+		if open, err = readOpen(); err != nil {
+			return followError(ctx, err)
+		}
+	}
+}
+
+func followError(ctx context.Context, err error) error {
+	if errors.Is(context.Cause(ctx), errFollowStopping) {
+		return connect.NewError(connect.CodeUnavailable, errFollowStopping)
+	}
+	if ctx.Err() != nil {
+		return connect.NewError(connect.CodeCanceled, errors.New("The request ended."))
+	}
+	return publicError(err)
+}
+
+// attemptPublicError maps a failure of an attempt call to a code and a fixed sentence.
+func (s *Service) attemptPublicError(err error) error {
+	if mapped := attemptError(err); mapped != nil {
+		return mapped
+	}
+	return publicError(err)
+}
+
+// SettleBeginSignIn follows the settlement of a BeginSignIn. Done means that the attempt began and
+// waits for the owner. Any other outcome ends an attempt that has not ended: an expired command as
+// expired, and every other outcome as failed. It runs in the link's write.
+func (s *Service) SettleBeginSignIn(ctx context.Context, tx *store.Tx, settlement link.Settlement) error {
+	begin := settlement.Command.GetBeginSignIn()
+	if begin == nil {
+		return nil
+	}
+	a, err := lockAttempt(ctx, tx, begin.GetAttemptId())
+	if errors.Is(err, errUnknownAttempt) || (err == nil && (a.endedAt != nil || a.machineID != settlement.MachineID)) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	switch settlement.Outcome {
+	case link.OutcomeDone:
+		if a.state != attemptStarting {
+			return nil
+		}
+		if _, err := tx.Exec(ctx, `UPDATE sign_in_attempts SET state = 'waiting_for_owner' WHERE id = $1`, a.id); err != nil {
+			return err
+		}
+		return recordChange(tx, a.signInID, store.Saved)
+	case link.OutcomeExpired:
+		s.outputs.end(a.id)
+		return endAttempt(ctx, tx, a, attemptExpired)
+	default:
+		s.outputs.end(a.id)
+		return endAttempt(ctx, tx, a, attemptFailed)
+	}
+}
+
+// ApplySignInOutput keeps a masked piece of an attempt's output in memory for its followers. A
+// piece of an attempt that this machine does not hold is dropped. It runs in the link's write; a
+// piece that a retried write applies again replaces itself.
+func (s *Service) ApplySignInOutput(ctx context.Context, tx *store.Tx, machineID string, event *linkv1.Event) error {
+	output := event.GetSignInOutput()
+	a, err := readAttempt(ctx, tx, output.GetAttemptId())
+	if errors.Is(err, errUnknownAttempt) || (err == nil && a.machineID != machineID) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	s.outputs.put(a.id, output.GetOffset(), output.GetData())
+	return nil
+}
+
+// ApplySignInFinished ends an attempt with the machine's outcome. Signed in counts only when the
+// machine stored the sign-in with PutSignIn and this attempt; otherwise the attempt failed. A
+// harness that is missing ends as failed. It runs in the link's write.
+func (s *Service) ApplySignInFinished(ctx context.Context, tx *store.Tx, machineID string, event *linkv1.Event) error {
+	finished := event.GetSignInFinished()
+	a, err := lockAttempt(ctx, tx, finished.GetAttemptId())
+	if errors.Is(err, errUnknownAttempt) || (err == nil && a.machineID != machineID) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	s.outputs.end(a.id)
+	state := attemptFailed
+	switch finished.GetOutcome() {
+	case linkv1.SignInOutcome_SIGN_IN_OUTCOME_SIGNED_IN:
+		if a.stored {
+			state = attemptSignedIn
+		}
+	case linkv1.SignInOutcome_SIGN_IN_OUTCOME_EXPIRED:
+		state = attemptExpired
+	case linkv1.SignInOutcome_SIGN_IN_OUTCOME_CANCELLED:
+		state = attemptCancelled
+	}
+	return endAttempt(ctx, tx, a, state)
+}
+
+// AttemptsRunChanged ends the attempts that a machine's earlier run of its client held: a new run
+// holds none of their programs. An attempt whose BeginSignIn has not settled waits for it.
+func (s *Service) AttemptsRunChanged(ctx context.Context, tx *store.Tx, change link.RunChange) error {
+	if change.PreviousRunID == "" || change.PreviousRunID == change.RunID {
+		return nil
+	}
+	rows, err := tx.Query(ctx, `
+SELECT `+attemptColumns+` FROM sign_in_attempts
+WHERE machine_id = $1 AND ended_at IS NULL AND state = 'waiting_for_owner' ORDER BY id FOR UPDATE`, change.MachineID)
+	if err != nil {
+		return err
+	}
+	var held []attempt
+	for rows.Next() {
+		a, err := scanAttempt(rows)
+		if err != nil {
+			rows.Close()
+			return err
+		}
+		held = append(held, a)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, a := range held {
+		s.outputs.end(a.id)
+		if err := endAttempt(ctx, tx, a, attemptFailed); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// receiveAttempt answers PutSignIn with an attempt. It runs in the link's write, which holds the
+// machine's lock. The attempt must be an open attempt of this machine and of this sign-in. The
+// terminal method stores a Claude Code token as the sign-in's token, which serves every machine;
+// the method of a login folder stores the document as this machine's session (rules 64 and 66).
+// Either change raises the sign-in's revision, sets the state of each machine that the secret serves
+// to not checked, and hands the new secret to the living agents of the sign-in after their turn (rule 21). The base
+// revision does not apply: the attempt decides.
+func (s *Service) receiveAttempt(ctx context.Context, tx *store.Tx, machineID string, req *linkv1.PutSignInRequest) (*linkv1.PutSignInResponse, error) {
+	refused := connect.NewError(connect.CodeFailedPrecondition, errNoAttempt)
+	a, err := lockAttempt(ctx, tx, req.GetAttemptId())
+	if errors.Is(err, errUnknownAttempt) {
+		return nil, refused
+	}
+	if err != nil {
+		return nil, err
+	}
+	if a.machineID != machineID || a.signInID != req.GetSignInId() || !a.open {
+		return nil, refused
+	}
+	r, err := lockRecord(ctx, tx, a.signInID)
+	if errors.Is(err, errNoSignIn) {
+		return nil, refused
+	}
+	if err != nil {
+		return nil, err
+	}
+	var revision int64
+	switch document := req.GetDocument().(type) {
+	case *linkv1.PutSignInRequest_ClaudeToken:
+		if a.method != methodTerminal || r.harness != HarnessClaude {
+			return nil, refused
+		}
+		if !validToken(document.ClaudeToken) {
+			return nil, connect.NewError(connect.CodeInvalidArgument, errInvalidDocument)
+		}
+		if err := s.secrets.WriteSecret(ctx, tokenName(r.id), []byte(document.ClaudeToken)); err != nil {
+			return nil, connect.NewError(connect.CodeUnavailable, errVault)
+		}
+		if err := tx.QueryRow(ctx, `
+UPDATE sign_ins SET has_token = true, revision = revision + 1, secret_changed_at = clock_timestamp()
+WHERE id = $1 RETURNING revision`, r.id).Scan(&revision); err != nil {
+			return nil, err
+		}
+		// A token serves every machine, so every machine's state of the sign-in is checked again.
+		if _, err := tx.Exec(ctx, `
+UPDATE sign_in_machines SET state = 'not_checked', checked_at = NULL WHERE sign_in_id = $1`, r.id); err != nil {
+			return nil, err
+		}
+		s.outputs.scrub(a.id, []byte(document.ClaudeToken))
+	case *linkv1.PutSignInRequest_SessionDocument:
+		if a.method != methodExistingFolder {
+			return nil, refused
+		}
+		if !validSession(r.harness, document.SessionDocument) {
+			return nil, connect.NewError(connect.CodeInvalidArgument, errInvalidDocument)
+		}
+		if err := s.secrets.WriteSecret(ctx, sessionName(r.id, machineID), document.SessionDocument); err != nil {
+			return nil, connect.NewError(connect.CodeUnavailable, errVault)
+		}
+		if err := tx.QueryRow(ctx, `
+INSERT INTO sign_in_machines (sign_in_id, harness, machine_id, has_session, session_revision) VALUES ($1, $2, $3, true, 1)
+ON CONFLICT (sign_in_id, machine_id) DO UPDATE
+SET has_session = true, session_revision = sign_in_machines.session_revision + 1, state = 'not_checked', checked_at = NULL
+RETURNING session_revision`, r.id, r.harness, machineID).Scan(&revision); err != nil {
+			return nil, err
+		}
+		// The sign-in's revision rises too, so that the living agents of the sign-in take the new
+		// session after their turn (rule 21).
+		if _, err := tx.Exec(ctx, `
+UPDATE sign_ins SET revision = revision + 1, secret_changed_at = clock_timestamp() WHERE id = $1`, r.id); err != nil {
+			return nil, err
+		}
+	default:
+		return nil, connect.NewError(connect.CodeInvalidArgument, errInvalidDocument)
+	}
+	if _, err := tx.Exec(ctx, `UPDATE sign_in_attempts SET stored = true WHERE id = $1`, a.id); err != nil {
+		return nil, err
+	}
+	if s.secretChanged != nil {
+		if err := s.secretChanged(ctx, tx, r.id); err != nil {
+			return nil, err
+		}
+	}
+	if err := recordChange(tx, r.id, store.Saved); err != nil {
+		return nil, err
+	}
+	return &linkv1.PutSignInResponse{Revision: uint64(revision), Stored: true}, nil
+}
+
+// attemptsOfMachineRemoved deletes the attempts of a removed machine, in the write of the removal.
+func (s *Service) attemptsOfMachineRemoved(ctx context.Context, tx *store.Tx, machineID string) ([]string, error) {
+	rows, err := tx.Query(ctx, `DELETE FROM sign_in_attempts WHERE machine_id = $1 RETURNING id, sign_in_id`, machineID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var signIns []string
+	for rows.Next() {
+		var attemptID, signInID string
+		if err := rows.Scan(&attemptID, &signInID); err != nil {
+			return nil, err
+		}
+		s.outputs.end(attemptID)
+		signIns = append(signIns, signInID)
+	}
+	return signIns, rows.Err()
+}
+
+// outputPiece is one masked piece of an attempt's output.
+type outputPiece struct {
+	offset uint64
+	data   []byte
+}
+
+// attemptOutput is the output of one attempt in memory.
+type attemptOutput struct {
+	pieces  []outputPiece
+	size    int
+	opened  time.Time
+	endedAt time.Time
+	wake    chan struct{}
+}
+
+// attemptOutputs keeps the output of each attempt in memory only, at most 64 KiB each, for one
+// hour after the attempt ends (rule 74). It is never logged or stored.
+type attemptOutputs struct {
+	mu   sync.Mutex
+	byID map[string]*attemptOutput
+}
+
+// get returns the output of an attempt, made when absent, and forgets outputs past their hour.
+// The caller holds the lock.
+func (o *attemptOutputs) get(id string) *attemptOutput {
+	now := time.Now()
+	if o.byID == nil {
+		o.byID = map[string]*attemptOutput{}
+	}
+	for key, out := range o.byID {
+		ended := !out.endedAt.IsZero() && now.Sub(out.endedAt) > attemptShown
+		forgotten := out.endedAt.IsZero() && now.Sub(out.opened) > attemptLifetime+attemptShown
+		if key != id && (ended || forgotten) {
+			delete(o.byID, key)
+		}
+	}
+	out := o.byID[id]
+	if out == nil {
+		out = &attemptOutput{opened: now, wake: make(chan struct{})}
+		o.byID[id] = out
+	}
+	return out
+}
+
+// changed wakes the followers of an output. The caller holds the lock.
+func (out *attemptOutput) changed() {
+	close(out.wake)
+	out.wake = make(chan struct{})
+}
+
+// open makes the output of an attempt that the server knows.
+func (o *attemptOutputs) open(id string) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.get(id)
+}
+
+// put keeps a piece. A piece that repeats a kept piece, or that would pass 64 KiB in all, is
+// dropped.
+func (o *attemptOutputs) put(id string, offset uint64, data []byte) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	out := o.get(id)
+	for _, p := range out.pieces {
+		if p.offset == offset && bytes.Equal(p.data, data) {
+			return
+		}
+	}
+	if out.size+len(data) > link.SignInOutputLimit {
+		return
+	}
+	out.pieces = append(out.pieces, outputPiece{offset: offset, data: bytes.Clone(data)})
+	out.size += len(data)
+	out.changed()
+}
+
+// end marks the output of an attempt as ended and wakes its followers.
+func (o *attemptOutputs) end(id string) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	out := o.get(id)
+	if out.endedAt.IsZero() {
+		out.endedAt = time.Now()
+	}
+	out.changed()
+}
+
+// since returns the pieces after the first n, and a channel that closes at the next change.
+func (o *attemptOutputs) since(id string, n int) ([]outputPiece, <-chan struct{}) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	out := o.byID[id]
+	if out == nil {
+		closed := make(chan struct{})
+		return nil, closed
+	}
+	if n >= len(out.pieces) {
+		return nil, out.wake
+	}
+	return append([]outputPiece(nil), out.pieces[n:]...), out.wake
+}
+
+// scrub overwrites every whole occurrence of a secret in the kept pieces of an attempt, in case a
+// piece reached the server before the machine masked it. The machine masks the token before any
+// byte of it is relayed, so this is a second line only.
+func (o *attemptOutputs) scrub(id string, secret []byte) {
+	if len(secret) == 0 {
+		return
+	}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	out := o.byID[id]
+	if out == nil {
+		return
+	}
+	mask := bytes.Repeat([]byte("*"), len(secret))
+	for i := range out.pieces {
+		out.pieces[i].data = bytes.ReplaceAll(out.pieces[i].data, secret, mask)
+	}
+}

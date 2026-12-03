@@ -51,7 +51,8 @@ func (s *Service) ApplyRequestClosed(ctx context.Context, tx *store.Tx, machineI
 // in the write that applies TurnEnded.
 func (s *Service) TurnEnded(ctx context.Context, tx *store.Tx, agentID, startID string, turn int64) error {
 	return s.closeWhere(ctx, tx, link.UseFeedRefresh(ctx), webv1.RequestOutcome_REQUEST_OUTCOME_TURN_ENDED,
-		`agent_id = $2 AND start_id = $3 AND turn = $4`, agentID, startID, turn)
+		// A question of ask_owner outlives the turn that asked it. Stage 2, part 9, sprint I.
+		`agent_id = $2 AND start_id = $3 AND turn = $4 AND NOT by_tool`, agentID, startID, turn)
 }
 
 // StartEnded closes every open request of an agent's start. A start that a restart of the client
@@ -59,10 +60,14 @@ func (s *Service) TurnEnded(ctx context.Context, tx *store.Tx, agentID, startID 
 // calls it in every write that makes an agent failed or stopped.
 func (s *Service) StartEnded(ctx context.Context, tx *store.Tx, agentID, startID, reason string) error {
 	outcome := webv1.RequestOutcome_REQUEST_OUTCOME_AGENT_ENDED
+	condition := `agent_id = $2 AND start_id = $3`
 	if reason == clientRestarted {
 		outcome = webv1.RequestOutcome_REQUEST_OUTCOME_CLIENT_RESTARTED
+		// The answer to a question of ask_owner is a message, which reaches the agent after its
+		// resume. Stage 2, part 9, sprint I.
+		condition += ` AND NOT by_tool`
 	}
-	return s.closeWhere(ctx, tx, link.UseFeedRefresh(ctx), outcome, `agent_id = $2 AND start_id = $3`, agentID, startID)
+	return s.closeWhere(ctx, tx, link.UseFeedRefresh(ctx), outcome, condition, agentID, startID)
 }
 
 // StartAdopted keeps open the requests of a kept start that its keeper still holds, and closes the
@@ -75,7 +80,7 @@ func (s *Service) StartAdopted(ctx context.Context, tx *store.Tx, agentID, start
 		}
 	}
 	return s.closeWhere(ctx, tx, link.UseFeedRefresh(ctx), webv1.RequestOutcome_REQUEST_OUTCOME_CLIENT_RESTARTED,
-		`agent_id = $2 AND start_id = $3 AND NOT number = ANY($4::bigint[])`, agentID, startID, kept)
+		`agent_id = $2 AND start_id = $3 AND NOT by_tool AND NOT number = ANY($4::bigint[])`, agentID, startID, kept)
 }
 
 // RemoveMachine closes the open requests of a removed machine as "agent ended". The Link part

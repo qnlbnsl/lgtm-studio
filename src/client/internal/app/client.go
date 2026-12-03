@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -23,6 +24,8 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/runner"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/serve"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/state"
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/sysinfo"
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/testrun"
 )
 
 // Options configures the client lifecycle.
@@ -59,6 +62,10 @@ type RunnerFixture struct {
 	BufferBytes int
 	// Checkpoint receives context, checkpoint, agent, start-or-command and number.
 	Checkpoint func(context.Context, string, string, string, uint64) error
+	// Bubblewrap is the sandbox program of the scripted client (stage 2, part 12). The client
+	// probes it and runs every launch inside it. Empty means a stand-in that reports a working
+	// sandbox and confines nothing, for the paired checks that do not check isolation.
+	Bubblewrap string
 }
 
 var (
@@ -155,6 +162,11 @@ func Run(ctx context.Context, opts Options) (status int) {
 	if err := folders.RemoveCutClones(paths.Dir); err != nil {
 		logger.Warn("clone_cleanup_failed", "message", "Could not remove the temporary folder of a clone that was cut off.")
 	}
+	// The files that the owner attached to an agent's messages live 30 days after the newest of them
+	// was written (stage 2, part 8).
+	if err := runner.SweepAttachments(runner.AttachmentsRoot(paths.Dir), time.Now()); err != nil {
+		logger.Warn("attachments_cleanup_failed", "message", "Could not remove the attached files of an agent.")
+	}
 	// A merge that a stop of the client cut off left its temporary worktree, which would refuse
 	// every later merge into its target as busy.
 	if err := folders.RemoveCutMerges(ctx, settings.RepositoriesFolder); err != nil {
@@ -177,12 +189,35 @@ func Run(ctx context.Context, opts Options) (status int) {
 	}
 	// The service stream answers the calls of Files and Git in the checkouts that the client knows
 	// (part 9 of stage 2). Text leaves the machine through the link's filter.
+	// "Generate" in Git runs on the runner of the current link run (part 9 of stage 2).
+	generator := new(runner.Generator)
+	if newRunner := linkOptions.NewRunner; newRunner != nil {
+		linkOptions.NewRunner = func(ctx context.Context, runtime runner.Runtime) (*runner.Runner, error) {
+			made, err := newRunner(ctx, runtime)
+			generator.Keep(made)
+			return made, err
+		}
+	}
 	services := serve.New(serve.Options{
-		Locator: checkout.Locator{Workspace: filepath.Clean(settings.RepositoriesFolder)},
-		Screen:  filter.ScreenServeText,
+		Locator:  checkout.Locator{Workspace: filepath.Clean(settings.RepositoriesFolder)},
+		Screen:   filter.ScreenServeText,
+		Generate: generator.GenerateText,
 	})
 	linkOptions.Serve = func(ctx context.Context, stream link.ServiceStream) error { return services.Serve(ctx, stream) }
+	// The test runner takes the jobs of a machine with the role Tests (stage 2, part 11).
+	tests, err := newTestRunner(opts, paths.Dir, linkOptions.Calls, logger)
+	if err != nil {
+		logger.Error("client_start_failed", "code", "test_runner_failed", "message", err.Error())
+		return 1
+	}
+	linkOptions.Tests = tests
+	// The sandbox of the machine (stage 2, part 12). The first Facts of the run probes it, and the
+	// agents' slice follows the free memory while the link runs.
+	linkOptions.Isolation = newIsolation(ctx, opts, paths.Dir, linkOptions.RunnerHelper)
+	limits, stopLimits := context.WithCancel(ctx)
+	go linkOptions.Isolation.RunLimits(limits)
 	outcome, err = runLink(ctx, linkOptions)
+	stopLimits()
 	if err != nil {
 		return 1
 	}
@@ -263,6 +298,8 @@ func runnerOptions(linkOptions *link.RunOptions, opts Options, stateDir string) 
 		// A start or a description fetches the sign-in that it names, and the filter learns the
 		// secret first (stage 2, part 6).
 		settings.SignIns = filteredSignIns{calls: calls, filter: filter}
+		// A sign-in attempt stores what it read, after the filter learned it (rules 64, 66 and 74).
+		settings.SignInStore = filteredSignIns{calls: calls, filter: filter, puts: calls}
 	}
 	return settings
 }
@@ -294,9 +331,36 @@ func configureRunner(linkOptions *link.RunOptions, opts Options, stateDir string
 		options.RunID, options.Emit, options.SpaceAvailable = runtime.RunID, runtime.Emit, runtime.SpaceAvailable
 		options.Workspace, options.Instructions, options.Tools = runtime.Workspace, runtime.Instructions, runtime.Tools
 		options.KeeperTaken = runtime.KeeperTaken
+		// Every launch runs in the machine's sandbox (stage 2, part 12).
+		options.Isolation = linkOptions.Isolation
 		return runner.New(ctx, options)
 	}
 	return nil
+}
+
+// newIsolation returns the sandbox of the client's agents. The normal client probes the system's
+// bubblewrap or the pinned one of its adapter cache, and puts its agents into the agents' slice. A
+// scripted client of a test probes the program of its fixture, or stands in for a working sandbox.
+func newIsolation(ctx context.Context, opts Options, stateDir, helper string) *runner.Isolation {
+	home := opts.Getenv("HOME")
+	searchPath := opts.Getenv("PATH")
+	if searchPath != "" {
+		searchPath = harness.AgentSearchPath(searchPath, home)
+	}
+	options := runner.IsolationOptions{StateFolder: stateDir, Home: home, ClientProgram: helper, SearchPath: searchPath}
+	if fixture := opts.Runner; fixture != nil {
+		options.Bubblewrap = fixture.Bubblewrap
+		options.StandIn = fixture.Bubblewrap == ""
+	} else {
+		options.AdapterCacheDir = filepath.Join(stateDir, "adapter")
+		options.Limits = true
+		for _, name := range []string{"XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"} {
+			if value := opts.Getenv(name); value != "" {
+				options.ScopeVariables = append(options.ScopeVariables, name+"="+value)
+			}
+		}
+	}
+	return runner.NewIsolation(ctx, options)
 }
 
 // runnerEnvironment returns the environment of every agent: the fixed names, the user's runtime
@@ -430,4 +494,55 @@ func joinRefusalDiagnostic(code, address string, pending bool) (string, string) 
 	default:
 		return "token_refused", "The server refused the join token."
 	}
+}
+
+// The test options of the test runner, read from the client's environment, because clienttest
+// mirrors Options field by field. The paired checks set them through their Getenv.
+const (
+	// testStopMinimumVariable replaces the least time after which the runner stops a test, 60
+	// seconds (stage 2, part 11, rule 34), with a duration such as 2s.
+	testStopMinimumVariable = "LGTM_CLIENT_TEST_STOP_MINIMUM"
+	// testMemoryCapVariable replaces the cap of memory of a run (rule 64) with a number of bytes.
+	testMemoryCapVariable = "LGTM_CLIENT_TEST_MEMORY_CAP_BYTES"
+)
+
+// testSystemNames are the variables of the client that the test runner's own helpers get: Docker,
+// systemd and the PostgreSQL programs. A test process never sees them.
+var testSystemNames = []string{"HOME", "XDG_RUNTIME_DIR", "DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_CONFIG", "DOCKER_CERT_PATH", "DOCKER_TLS_VERIFY"}
+
+// newTestRunner makes the test runner of the client. Its sources come through the calls beside
+// the stream.
+func newTestRunner(opts Options, stateDir string, calls *link.Calls, logger *slog.Logger) (*testrun.Runner, error) {
+	env := testrun.BaseEnvironment(opts.Getenv)
+	system := append([]string(nil), env...)
+	for _, name := range testSystemNames {
+		if value := opts.Getenv(name); value != "" {
+			system = append(system, name+"="+value)
+		}
+	}
+	runnerOptions := testrun.Options{StateDir: stateDir, Env: env, SystemEnv: system, Logger: logger}
+	if value := opts.Getenv(testStopMinimumVariable); value != "" {
+		minimum, err := time.ParseDuration(value)
+		if err != nil || minimum <= 0 {
+			return nil, errors.New(testStopMinimumVariable + " is not a positive duration")
+		}
+		runnerOptions.StopMinimum = minimum
+	}
+	if value := opts.Getenv(testMemoryCapVariable); value != "" {
+		capBytes, err := strconv.ParseUint(value, 10, 64)
+		if err != nil || capBytes == 0 {
+			return nil, errors.New(testMemoryCapVariable + " is not a positive number of bytes")
+		}
+		runnerOptions.MemoryCapBytes = capBytes
+	}
+	if facts, err := sysinfo.ReadFacts(opts.Version); err == nil {
+		runnerOptions.Processors, runnerOptions.MemoryBytes = int(facts.Cores), facts.MemoryBytes
+	}
+	if calls != nil {
+		runnerOptions.Fetch = func(ctx context.Context, jobID, treeID string, out io.Writer) error {
+			_, err := calls.GetTestSource(ctx, jobID, treeID, out)
+			return err
+		}
+	}
+	return testrun.New(runnerOptions)
 }

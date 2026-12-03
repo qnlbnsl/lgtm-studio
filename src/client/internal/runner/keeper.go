@@ -54,6 +54,9 @@ type keeperHandoff struct {
 	ClientWait time.Duration `json:",omitempty"`
 	// SocketDir is the short private folder of the keeper's sockets, made by the client.
 	SocketDir string
+	// Attachments is the client's folder of attached files. The keeper's runner checks a message's
+	// files in it before it writes the prompt, and names the agent's folder in it to the session.
+	Attachments string `json:",omitempty"`
 	// Checkpoints says that the client runs with checkpoints, which only tests do. The keeper then
 	// relays the checkpoints that only its own runner reaches.
 	Checkpoints bool `json:",omitempty"`
@@ -325,6 +328,7 @@ func (k *keeper) run() int {
 		Checkpoint:  k.innerCheckpoint(),
 		Logger:      slog.New(slog.NewJSONHandler(os.Stderr, nil)).With("start_id", k.handoff.StartID),
 		toolsSocket: filepath.Join(k.handoff.SocketDir, keeperToolsSocketName), requestsBefore: k.requests,
+		attachmentsRoot: k.handoff.Attachments,
 		keeperCheckout: &folders.Reserved{
 			Dir: k.checkout, Path: k.handoff.Checkout, Branch: k.handoff.Branch, Unborn: k.handoff.Unborn,
 		},

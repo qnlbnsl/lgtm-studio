@@ -56,6 +56,8 @@ func ProjectWithPresence(machine Machine, presence *Presence) *lgtmv1.Client {
 		client.Version = facts.GetClientVersion()
 		client.Workspace = facts.GetWorkspace()
 		client.AgentLimit = facts.GetAgentLimit()
+		// The facts carry the owner's agent limit when one is set. Stage 2, part 9, sprint B.
+		client.AgentLimitByOwner = machine.OwnerAgentLimit != nil
 		client.Cores = facts.GetCores()
 		const bytesPerGigabyte = 1 << 30
 		memory := facts.GetMemoryBytes()
@@ -65,6 +67,7 @@ func ProjectWithPresence(machine Machine, presence *Presence) *lgtmv1.Client {
 		}
 		client.MemoryGigabytes = uint32(min(whole, math.MaxUint32))
 	}
+	client.Isolation = projectIsolation(machine)
 	var harnesses linkv1.HarnessesFound
 	if err := proto.Unmarshal(machine.Harnesses, &harnesses); err == nil {
 		for _, harness := range harnesses.GetHarnesses() {
@@ -75,4 +78,27 @@ func ProjectWithPresence(machine Machine, presence *Presence) *lgtmv1.Client {
 		}
 	}
 	return client
+}
+
+// projectIsolation converts the machine's last reported probe to the Machines page's contract. It
+// is absent until the machine reported a probe. Stage 2, part 12.
+func projectIsolation(machine Machine) *lgtmv1.ClientIsolation {
+	isolation := machine.LastIsolation()
+	if isolation == nil || machine.IsolationAt == nil {
+		return nil
+	}
+	projected := &lgtmv1.ClientIsolation{
+		// The public enums carry the link's names with the prefix CLIENT_.
+		Kind:            lgtmv1.ClientIsolationKind(lgtmv1.ClientIsolationKind_value["CLIENT_"+isolation.GetKind().String()]),
+		State:           lgtmv1.ClientIsolationState(lgtmv1.ClientIsolationState_value["CLIENT_"+isolation.GetState().String()]),
+		Version:         isolation.Version,
+		NestedHarnesses: isolation.GetNestedHarnesses(),
+		ProbedAt:        timestamppb.New(*machine.IsolationAt),
+	}
+	if limits := isolation.GetLimits(); limits != nil {
+		projected.Limits = &lgtmv1.ClientIsolationLimits{
+			MemoryMax: limits.GetMemoryMax(), MemoryHigh: limits.GetMemoryHigh(), CpuQuotaPercent: limits.GetCpuQuotaPercent(),
+		}
+	}
+	return projected
 }

@@ -2,6 +2,9 @@ package machines
 
 import (
 	"context"
+	"strconv"
+
+	"connectrpc.com/connect"
 
 	lgtmv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
@@ -70,5 +73,39 @@ func (s *Service) projectOne(ctx context.Context, q Querier, machine Machine) (*
 		return nil, err
 	}
 	presence := rows[machine.ID]
-	return ProjectWithPresence(machine, &presence), nil
+	return withRoles(machine, ProjectWithPresence(machine, &presence)), nil
+}
+
+// SetClientAgentLimit sets the owner's agent limit of a machine, 1 to 64, or clears it with 0. An
+// approved machine receives its new standing with the limit. Stage 2, part 9, sprint B.
+func (s *Service) SetClientAgentLimit(ctx context.Context, req *connect.Request[lgtmv1.SetClientAgentLimitRequest]) (*connect.Response[lgtmv1.SetClientAgentLimitResponse], error) {
+	msg := req.Msg
+	if limit := msg.GetLimit(); limit > maxOwnerAgentLimit {
+		return nil, connect.NewError(connect.CodeInvalidArgument, ErrInvalidAgentLimit)
+	}
+	id := msg.GetId()
+	write := recordRequest(req.Header(), lgtmv1connect.ClientServiceSetClientAgentLimitProcedure, id,
+		strconv.FormatUint(uint64(msg.GetLimit()), 10))
+	err := s.writeRecordChange(ctx, write, func(ctx context.Context, tx *store.Tx) error {
+		machine, err := s.registry.Lock(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		changed, err := s.registry.SetAgentLimit(ctx, tx, id, msg.GetLimit())
+		if err != nil || !changed || machine.Approval != ApprovalApproved {
+			return err
+		}
+		machine, err = s.registry.Get(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		return s.enqueueStanding(ctx, tx, machine)
+	})
+	if err != nil {
+		if err == ErrInvalidAgentLimit {
+			return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		}
+		return nil, err
+	}
+	return connect.NewResponse(&lgtmv1.SetClientAgentLimitResponse{}), nil
 }

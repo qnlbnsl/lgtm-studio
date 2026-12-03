@@ -50,8 +50,16 @@ RETURNING id`, machineID, choiceHarness).Scan(&id)
 }
 
 func (s *Service) requestHarnessDescription(ctx context.Context, tx *store.Tx, machineID, choiceHarness string) error {
+	// The machine describes the harness with the preferred sign-in there (rule 37 of stage 2, part
+	// 6). A harness without a usable sign-in is described without one, and the harness then reports
+	// itself signed out.
+	signIn, err := s.chooseLeadSignIn(ctx, tx, machineID, choiceHarness, nil)
+	if err != nil {
+		return err
+	}
+	signInID := startSignInID(signIn)
 	command := &linkv1.Command{Action: &linkv1.Command_DescribeHarness{
-		DescribeHarness: &linkv1.DescribeHarness{Harness: choiceHarness},
+		DescribeHarness: &linkv1.DescribeHarness{Harness: choiceHarness, SignInId: signInID},
 	}}
 	commandID, err := s.commands.EnqueueCommand(ctx, tx, machineID, command, 5*time.Minute)
 	if err != nil {
@@ -60,9 +68,9 @@ func (s *Service) requestHarnessDescription(ctx context.Context, tx *store.Tx, m
 
 	var id string
 	err = tx.QueryRow(ctx, `
-UPDATE harness_choices SET describe_command_id = $3
+UPDATE harness_choices SET describe_command_id = $3, sign_in_id = $4
 WHERE machine_id = $1 AND harness = $2 AND present
-RETURNING id`, machineID, choiceHarness, commandID).Scan(&id)
+RETURNING id`, machineID, choiceHarness, commandID, signInID).Scan(&id)
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return err
 	}
@@ -72,11 +80,11 @@ RETURNING id`, machineID, choiceHarness, commandID).Scan(&id)
 		return err
 	}
 	err = tx.QueryRow(ctx, `
-INSERT INTO harness_choices (id, machine_id, harness, present, describe_command_id)
-VALUES ($1, $2, $3, true, $4)
+INSERT INTO harness_choices (id, machine_id, harness, present, describe_command_id, sign_in_id)
+VALUES ($1, $2, $3, true, $4, $5)
 ON CONFLICT (machine_id, harness) DO UPDATE
-SET present = true, describe_command_id = EXCLUDED.describe_command_id
-RETURNING id`, id, machineID, choiceHarness, commandID).Scan(&id)
+SET present = true, describe_command_id = EXCLUDED.describe_command_id, sign_in_id = EXCLUDED.sign_in_id
+RETURNING id`, id, machineID, choiceHarness, commandID, signInID).Scan(&id)
 	if err != nil {
 		return err
 	}
@@ -84,14 +92,31 @@ RETURNING id`, id, machineID, choiceHarness, commandID).Scan(&id)
 }
 
 // ApplyHarnessDescribed saves the result of the newest description command for this pair.
+// A description that ran with a sign-in records its outcome for that sign-in on the machine, also
+// a check of the Sign-ins part that is not the newest description (rule 40 of stage 2, part 6).
 func (s *Service) ApplyHarnessDescribed(ctx context.Context, tx *store.Tx, machineID string, report *linkv1.HarnessDescribed) error {
 	if !leadHarness(report.GetHarness()) || report.GetCommandId() == "" {
 		return nil
+	}
+	if err := s.recordDescribedOutcome(ctx, tx, machineID, report); err != nil {
+		return err
 	}
 	choice := harnessChoiceResult(report.GetHarness(), report)
 	if choice == nil {
 		return nil
 	}
+	var signInID *string
+	err := tx.QueryRow(ctx, `
+SELECT sign_in_id FROM harness_choices
+WHERE machine_id = $1 AND harness = $2 AND describe_command_id = $3 AND present`,
+		machineID, report.GetHarness(), report.GetCommandId()).Scan(&signInID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	choice.SignInId = signInID
 	data, err := proto.Marshal(choice)
 	if err != nil {
 		return link.ErrInvalidMessage

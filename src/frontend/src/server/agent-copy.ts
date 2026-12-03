@@ -112,6 +112,8 @@ const agentRefusals: Partial<Record<Code, readonly string[]>> = {
     'That repository name already exists on the machine.', 'That request key was already used for a different request.',
   ],
   [Code.ResourceExhausted]: ['The machine has reached its agent limit.'],
+  // SetAgentChoices with a sign-in, until the starts of part 6 record one (s2-signin-server-starts).
+  [Code.Unimplemented]: ['The sign-in of an agent cannot be changed yet.'],
   [Code.DeadlineExceeded]: [
     'The machine did not answer the folder request.', 'The machine did not take the folder command.',
     'The outcome of the folder request is unknown.',

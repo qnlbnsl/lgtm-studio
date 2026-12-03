@@ -25,6 +25,58 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+// LeadGrantKind names one grant of a project's lead. Stage 2, part 9, sprint I.
+type LeadGrantKind int32
+
+const (
+	LeadGrantKind_LEAD_GRANT_KIND_UNSPECIFIED LeadGrantKind = 0
+	// ProjectSettings.lead_may_plan: create sprints and teams.
+	LeadGrantKind_LEAD_GRANT_KIND_PLAN LeadGrantKind = 1
+	// ProjectSettings.lead_may_start: start workers.
+	LeadGrantKind_LEAD_GRANT_KIND_START_WORK LeadGrantKind = 2
+)
+
+// Enum value maps for LeadGrantKind.
+var (
+	LeadGrantKind_name = map[int32]string{
+		0: "LEAD_GRANT_KIND_UNSPECIFIED",
+		1: "LEAD_GRANT_KIND_PLAN",
+		2: "LEAD_GRANT_KIND_START_WORK",
+	}
+	LeadGrantKind_value = map[string]int32{
+		"LEAD_GRANT_KIND_UNSPECIFIED": 0,
+		"LEAD_GRANT_KIND_PLAN":        1,
+		"LEAD_GRANT_KIND_START_WORK":  2,
+	}
+)
+
+func (x LeadGrantKind) Enum() *LeadGrantKind {
+	p := new(LeadGrantKind)
+	*p = x
+	return p
+}
+
+func (x LeadGrantKind) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (LeadGrantKind) Descriptor() protoreflect.EnumDescriptor {
+	return file_lgtm_v1_requests_proto_enumTypes[0].Descriptor()
+}
+
+func (LeadGrantKind) Type() protoreflect.EnumType {
+	return &file_lgtm_v1_requests_proto_enumTypes[0]
+}
+
+func (x LeadGrantKind) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use LeadGrantKind.Descriptor instead.
+func (LeadGrantKind) EnumDescriptor() ([]byte, []int) {
+	return file_lgtm_v1_requests_proto_rawDescGZIP(), []int{0}
+}
+
 // RequestState is whether a request waits.
 type RequestState int32
 
@@ -61,11 +113,11 @@ func (x RequestState) String() string {
 }
 
 func (RequestState) Descriptor() protoreflect.EnumDescriptor {
-	return file_lgtm_v1_requests_proto_enumTypes[0].Descriptor()
+	return file_lgtm_v1_requests_proto_enumTypes[1].Descriptor()
 }
 
 func (RequestState) Type() protoreflect.EnumType {
-	return &file_lgtm_v1_requests_proto_enumTypes[0]
+	return &file_lgtm_v1_requests_proto_enumTypes[1]
 }
 
 func (x RequestState) Number() protoreflect.EnumNumber {
@@ -74,7 +126,7 @@ func (x RequestState) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use RequestState.Descriptor instead.
 func (RequestState) EnumDescriptor() ([]byte, []int) {
-	return file_lgtm_v1_requests_proto_rawDescGZIP(), []int{0}
+	return file_lgtm_v1_requests_proto_rawDescGZIP(), []int{1}
 }
 
 // RequestOutcome is how a request closed.
@@ -157,11 +209,11 @@ func (x RequestOutcome) String() string {
 }
 
 func (RequestOutcome) Descriptor() protoreflect.EnumDescriptor {
-	return file_lgtm_v1_requests_proto_enumTypes[1].Descriptor()
+	return file_lgtm_v1_requests_proto_enumTypes[2].Descriptor()
 }
 
 func (RequestOutcome) Type() protoreflect.EnumType {
-	return &file_lgtm_v1_requests_proto_enumTypes[1]
+	return &file_lgtm_v1_requests_proto_enumTypes[2]
 }
 
 func (x RequestOutcome) Number() protoreflect.EnumNumber {
@@ -170,7 +222,7 @@ func (x RequestOutcome) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use RequestOutcome.Descriptor instead.
 func (RequestOutcome) EnumDescriptor() ([]byte, []int) {
-	return file_lgtm_v1_requests_proto_rawDescGZIP(), []int{1}
+	return file_lgtm_v1_requests_proto_rawDescGZIP(), []int{2}
 }
 
 // RequestAnswerer is who answered a request.
@@ -213,11 +265,11 @@ func (x RequestAnswerer) String() string {
 }
 
 func (RequestAnswerer) Descriptor() protoreflect.EnumDescriptor {
-	return file_lgtm_v1_requests_proto_enumTypes[2].Descriptor()
+	return file_lgtm_v1_requests_proto_enumTypes[3].Descriptor()
 }
 
 func (RequestAnswerer) Type() protoreflect.EnumType {
-	return &file_lgtm_v1_requests_proto_enumTypes[2]
+	return &file_lgtm_v1_requests_proto_enumTypes[3]
 }
 
 func (x RequestAnswerer) Number() protoreflect.EnumNumber {
@@ -226,7 +278,7 @@ func (x RequestAnswerer) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use RequestAnswerer.Descriptor instead.
 func (RequestAnswerer) EnumDescriptor() ([]byte, []int) {
-	return file_lgtm_v1_requests_proto_rawDescGZIP(), []int{2}
+	return file_lgtm_v1_requests_proto_rawDescGZIP(), []int{3}
 }
 
 // RequestDecision allows or denies a permission request.
@@ -265,11 +317,11 @@ func (x RequestDecision) String() string {
 }
 
 func (RequestDecision) Descriptor() protoreflect.EnumDescriptor {
-	return file_lgtm_v1_requests_proto_enumTypes[3].Descriptor()
+	return file_lgtm_v1_requests_proto_enumTypes[4].Descriptor()
 }
 
 func (RequestDecision) Type() protoreflect.EnumType {
-	return &file_lgtm_v1_requests_proto_enumTypes[3]
+	return &file_lgtm_v1_requests_proto_enumTypes[4]
 }
 
 func (x RequestDecision) Number() protoreflect.EnumNumber {
@@ -278,7 +330,7 @@ func (x RequestDecision) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use RequestDecision.Descriptor instead.
 func (RequestDecision) EnumDescriptor() ([]byte, []int) {
-	return file_lgtm_v1_requests_proto_rawDescGZIP(), []int{3}
+	return file_lgtm_v1_requests_proto_rawDescGZIP(), []int{4}
 }
 
 // RequestAction is the one action of a permission request.
@@ -341,11 +393,11 @@ func (x RequestAction) String() string {
 }
 
 func (RequestAction) Descriptor() protoreflect.EnumDescriptor {
-	return file_lgtm_v1_requests_proto_enumTypes[4].Descriptor()
+	return file_lgtm_v1_requests_proto_enumTypes[5].Descriptor()
 }
 
 func (RequestAction) Type() protoreflect.EnumType {
-	return &file_lgtm_v1_requests_proto_enumTypes[4]
+	return &file_lgtm_v1_requests_proto_enumTypes[5]
 }
 
 func (x RequestAction) Number() protoreflect.EnumNumber {
@@ -354,7 +406,7 @@ func (x RequestAction) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use RequestAction.Descriptor instead.
 func (RequestAction) EnumDescriptor() ([]byte, []int) {
-	return file_lgtm_v1_requests_proto_rawDescGZIP(), []int{4}
+	return file_lgtm_v1_requests_proto_rawDescGZIP(), []int{5}
 }
 
 // WatchRequestsRequest asks for the requests and their changes.
@@ -589,7 +641,26 @@ type Request struct {
 	// without an answer.
 	Answer *RequestAnswer `protobuf:"bytes,14,opt,name=answer,proto3,oneof" json:"answer,omitempty"`
 	// The rule that answered the request, or that its answer made. Absent otherwise.
-	Rule          *PermissionRule `protobuf:"bytes,15,opt,name=rule,proto3,oneof" json:"rule,omitempty"`
+	Rule *PermissionRule `protobuf:"bytes,15,opt,name=rule,proto3,oneof" json:"rule,omitempty"`
+	// The answer that the agent recommends, at most 1,024 bytes. Absent when it recommends none.
+	// "Accept" answers with it. Stage 2, part 9, sprint I.
+	Recommendation *string `protobuf:"bytes,16,opt,name=recommendation,proto3,oneof" json:"recommendation,omitempty"`
+	// Why the agent recommends it, at most 4,096 bytes. Absent for none. Sprint I.
+	Rationale *string `protobuf:"bytes,17,opt,name=rationale,proto3,oneof" json:"rationale,omitempty"`
+	// The evidence that the agent names: paths, addresses, commits or post identifiers, at most 16,
+	// each at most 1,024 bytes. Sprint I.
+	References []string `protobuf:"bytes,18,rep,name=references,proto3" json:"references,omitempty"`
+	// The task that the request is about and that waits on it. Absent for none. Sprint I.
+	TaskId *string `protobuf:"bytes,19,opt,name=task_id,json=taskId,proto3,oneof" json:"task_id,omitempty"`
+	// The sprint of that task, so that the sprint's page shows the request. Absent without a task.
+	// Sprint I.
+	SprintId *string `protobuf:"bytes,20,opt,name=sprint_id,json=sprintId,proto3,oneof" json:"sprint_id,omitempty"`
+	// The number of the end result's statement that a question is about. Absent for none.
+	// Sprint I.
+	Statement *uint32 `protobuf:"varint,21,opt,name=statement,proto3,oneof" json:"statement,omitempty"`
+	// The grant of the project that the lead asks for. Unspecified for none. "Accept" records the
+	// grant in the project's settings. Sprint I.
+	Grant         LeadGrantKind `protobuf:"varint,22,opt,name=grant,proto3,enum=lgtm.v1.LeadGrantKind" json:"grant,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -740,6 +811,55 @@ func (x *Request) GetRule() *PermissionRule {
 	return nil
 }
 
+func (x *Request) GetRecommendation() string {
+	if x != nil && x.Recommendation != nil {
+		return *x.Recommendation
+	}
+	return ""
+}
+
+func (x *Request) GetRationale() string {
+	if x != nil && x.Rationale != nil {
+		return *x.Rationale
+	}
+	return ""
+}
+
+func (x *Request) GetReferences() []string {
+	if x != nil {
+		return x.References
+	}
+	return nil
+}
+
+func (x *Request) GetTaskId() string {
+	if x != nil && x.TaskId != nil {
+		return *x.TaskId
+	}
+	return ""
+}
+
+func (x *Request) GetSprintId() string {
+	if x != nil && x.SprintId != nil {
+		return *x.SprintId
+	}
+	return ""
+}
+
+func (x *Request) GetStatement() uint32 {
+	if x != nil && x.Statement != nil {
+		return *x.Statement
+	}
+	return 0
+}
+
+func (x *Request) GetGrant() LeadGrantKind {
+	if x != nil {
+		return x.Grant
+	}
+	return LeadGrantKind_LEAD_GRANT_KIND_UNSPECIFIED
+}
+
 type isRequest_Body interface {
 	isRequest_Body()
 }
@@ -770,6 +890,7 @@ type RequestAnswer struct {
 	//	*RequestAnswer_Decision
 	//	*RequestAnswer_Choice
 	//	*RequestAnswer_Answers
+	//	*RequestAnswer_Accepted
 	Answer        isRequestAnswer_Answer `protobuf_oneof:"answer"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -846,6 +967,15 @@ func (x *RequestAnswer) GetAnswers() *QuestionAnswers {
 	return nil
 }
 
+func (x *RequestAnswer) GetAccepted() bool {
+	if x != nil {
+		if x, ok := x.Answer.(*RequestAnswer_Accepted); ok {
+			return x.Accepted
+		}
+	}
+	return false
+}
+
 type isRequestAnswer_Answer interface {
 	isRequestAnswer_Answer()
 }
@@ -865,11 +995,18 @@ type RequestAnswer_Answers struct {
 	Answers *QuestionAnswers `protobuf:"bytes,4,opt,name=answers,proto3,oneof"`
 }
 
+type RequestAnswer_Accepted struct {
+	// True when the owner accepted the recommendation or the grant. Stage 2, part 9, sprint I.
+	Accepted bool `protobuf:"varint,5,opt,name=accepted,proto3,oneof"`
+}
+
 func (*RequestAnswer_Decision) isRequestAnswer_Answer() {}
 
 func (*RequestAnswer_Choice) isRequestAnswer_Answer() {}
 
 func (*RequestAnswer_Answers) isRequestAnswer_Answer() {}
+
+func (*RequestAnswer_Accepted) isRequestAnswer_Answer() {}
 
 // RuleOption is one choice of "always for this project" that a request offers.
 type RuleOption struct {
@@ -1177,6 +1314,7 @@ type AnswerRequestRequest struct {
 	//	*AnswerRequestRequest_Decision
 	//	*AnswerRequestRequest_Choice
 	//	*AnswerRequestRequest_Answers
+	//	*AnswerRequestRequest_Accept
 	Answer isAnswerRequestRequest_Answer `protobuf_oneof:"answer"`
 	// With a decision only: also store a rule from this RuleOption.id. The rule allows or denies as
 	// the decision does.
@@ -1256,6 +1394,15 @@ func (x *AnswerRequestRequest) GetAnswers() *QuestionAnswers {
 	return nil
 }
 
+func (x *AnswerRequestRequest) GetAccept() bool {
+	if x != nil {
+		if x, ok := x.Answer.(*AnswerRequestRequest_Accept); ok {
+			return x.Accept
+		}
+	}
+	return false
+}
+
 func (x *AnswerRequestRequest) GetRuleOption() uint32 {
 	if x != nil && x.RuleOption != nil {
 		return *x.RuleOption
@@ -1282,11 +1429,19 @@ type AnswerRequestRequest_Answers struct {
 	Answers *QuestionAnswers `protobuf:"bytes,4,opt,name=answers,proto3,oneof"`
 }
 
+type AnswerRequestRequest_Accept struct {
+	// "Accept": true answers a question with its recommendation, or with its grant. A request
+	// without either returns `invalid_argument`. Stage 2, part 9, sprint I.
+	Accept bool `protobuf:"varint,6,opt,name=accept,proto3,oneof"`
+}
+
 func (*AnswerRequestRequest_Decision) isAnswerRequestRequest_Answer() {}
 
 func (*AnswerRequestRequest_Choice) isAnswerRequestRequest_Answer() {}
 
 func (*AnswerRequestRequest_Answers) isAnswerRequestRequest_Answer() {}
+
+func (*AnswerRequestRequest_Accept) isAnswerRequestRequest_Answer() {}
 
 // AnswerRequestResponse returns the answered request.
 type AnswerRequestResponse struct {
@@ -2353,7 +2508,7 @@ const file_lgtm_v1_requests_proto_rawDesc = "" +
 	"\bposition\x18\x04 \x01(\v2\x15.lgtm.v1.FeedPositionR\bpositionB\b\n" +
 	"\x06change\";\n" +
 	"\vRequestList\x12,\n" +
-	"\brequests\x18\x01 \x03(\v2\x10.lgtm.v1.RequestR\brequests\"\xb5\x05\n" +
+	"\brequests\x18\x01 \x03(\v2\x10.lgtm.v1.RequestR\brequests\"\xff\a\n" +
 	"\aRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x19\n" +
 	"\bagent_id\x18\x02 \x01(\tR\aagentId\x12\x1d\n" +
@@ -2374,17 +2529,36 @@ const file_lgtm_v1_requests_proto_rawDesc = "" +
 	"\aoutcome\x18\f \x01(\x0e2\x17.lgtm.v1.RequestOutcomeR\aoutcome\x12<\n" +
 	"\tclosed_at\x18\r \x01(\v2\x1a.google.protobuf.TimestampH\x01R\bclosedAt\x88\x01\x01\x123\n" +
 	"\x06answer\x18\x0e \x01(\v2\x16.lgtm.v1.RequestAnswerH\x02R\x06answer\x88\x01\x01\x120\n" +
-	"\x04rule\x18\x0f \x01(\v2\x17.lgtm.v1.PermissionRuleH\x03R\x04rule\x88\x01\x01B\x06\n" +
+	"\x04rule\x18\x0f \x01(\v2\x17.lgtm.v1.PermissionRuleH\x03R\x04rule\x88\x01\x01\x12+\n" +
+	"\x0erecommendation\x18\x10 \x01(\tH\x04R\x0erecommendation\x88\x01\x01\x12!\n" +
+	"\trationale\x18\x11 \x01(\tH\x05R\trationale\x88\x01\x01\x12\x1e\n" +
+	"\n" +
+	"references\x18\x12 \x03(\tR\n" +
+	"references\x12\x1c\n" +
+	"\atask_id\x18\x13 \x01(\tH\x06R\x06taskId\x88\x01\x01\x12 \n" +
+	"\tsprint_id\x18\x14 \x01(\tH\aR\bsprintId\x88\x01\x01\x12!\n" +
+	"\tstatement\x18\x15 \x01(\rH\bR\tstatement\x88\x01\x01\x12,\n" +
+	"\x05grant\x18\x16 \x01(\x0e2\x16.lgtm.v1.LeadGrantKindR\x05grantB\x06\n" +
 	"\x04bodyB\f\n" +
 	"\n" +
 	"_closed_atB\t\n" +
 	"\a_answerB\a\n" +
-	"\x05_rule\"\xcb\x01\n" +
+	"\x05_ruleB\x11\n" +
+	"\x0f_recommendationB\f\n" +
+	"\n" +
+	"_rationaleB\n" +
+	"\n" +
+	"\b_task_idB\f\n" +
+	"\n" +
+	"_sprint_idB\f\n" +
+	"\n" +
+	"_statement\"\xe9\x01\n" +
 	"\rRequestAnswer\x12(\n" +
 	"\x02by\x18\x01 \x01(\x0e2\x18.lgtm.v1.RequestAnswererR\x02by\x126\n" +
 	"\bdecision\x18\x02 \x01(\x0e2\x18.lgtm.v1.RequestDecisionH\x00R\bdecision\x12\x18\n" +
 	"\x06choice\x18\x03 \x01(\rH\x00R\x06choice\x124\n" +
-	"\aanswers\x18\x04 \x01(\v2\x18.lgtm.v1.QuestionAnswersH\x00R\aanswersB\b\n" +
+	"\aanswers\x18\x04 \x01(\v2\x18.lgtm.v1.QuestionAnswersH\x00R\aanswers\x12\x1c\n" +
+	"\baccepted\x18\x05 \x01(\bH\x00R\bacceptedB\b\n" +
 	"\x06answer\"F\n" +
 	"\n" +
 	"RuleOption\x12\x0e\n" +
@@ -2406,13 +2580,14 @@ const file_lgtm_v1_requests_proto_rawDesc = "" +
 	"\x05match\x18\x04 \x01(\v2\x12.lgtm.v1.RuleMatchR\x05match\x129\n" +
 	"\n" +
 	"created_at\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x12&\n" +
-	"\x0ffrom_request_id\x18\x06 \x01(\tR\rfromRequestId\"\xfd\x01\n" +
+	"\x0ffrom_request_id\x18\x06 \x01(\tR\rfromRequestId\"\x97\x02\n" +
 	"\x14AnswerRequestRequest\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x01 \x01(\tR\trequestId\x126\n" +
 	"\bdecision\x18\x02 \x01(\x0e2\x18.lgtm.v1.RequestDecisionH\x00R\bdecision\x12\x18\n" +
 	"\x06choice\x18\x03 \x01(\rH\x00R\x06choice\x124\n" +
-	"\aanswers\x18\x04 \x01(\v2\x18.lgtm.v1.QuestionAnswersH\x00R\aanswers\x12$\n" +
+	"\aanswers\x18\x04 \x01(\v2\x18.lgtm.v1.QuestionAnswersH\x00R\aanswers\x12\x18\n" +
+	"\x06accept\x18\x06 \x01(\bH\x00R\x06accept\x12$\n" +
 	"\vrule_option\x18\x05 \x01(\rH\x01R\n" +
 	"ruleOption\x88\x01\x01B\b\n" +
 	"\x06answerB\x0e\n" +
@@ -2482,7 +2657,11 @@ const file_lgtm_v1_requests_proto_rawDesc = "" +
 	"\x0eQuestionAnswer\x12\x18\n" +
 	"\aoptions\x18\x01 \x03(\rR\aoptions\x12\x17\n" +
 	"\x04text\x18\x02 \x01(\tH\x00R\x04text\x88\x01\x01B\a\n" +
-	"\x05_text*_\n" +
+	"\x05_text*j\n" +
+	"\rLeadGrantKind\x12\x1f\n" +
+	"\x1bLEAD_GRANT_KIND_UNSPECIFIED\x10\x00\x12\x18\n" +
+	"\x14LEAD_GRANT_KIND_PLAN\x10\x01\x12\x1e\n" +
+	"\x1aLEAD_GRANT_KIND_START_WORK\x10\x02*_\n" +
 	"\fRequestState\x12\x1d\n" +
 	"\x19REQUEST_STATE_UNSPECIFIED\x10\x00\x12\x16\n" +
 	"\x12REQUEST_STATE_OPEN\x10\x01\x12\x18\n" +
@@ -2540,97 +2719,99 @@ func file_lgtm_v1_requests_proto_rawDescGZIP() []byte {
 	return file_lgtm_v1_requests_proto_rawDescData
 }
 
-var file_lgtm_v1_requests_proto_enumTypes = make([]protoimpl.EnumInfo, 5)
+var file_lgtm_v1_requests_proto_enumTypes = make([]protoimpl.EnumInfo, 6)
 var file_lgtm_v1_requests_proto_msgTypes = make([]protoimpl.MessageInfo, 25)
 var file_lgtm_v1_requests_proto_goTypes = []any{
-	(RequestState)(0),                       // 0: lgtm.v1.RequestState
-	(RequestOutcome)(0),                     // 1: lgtm.v1.RequestOutcome
-	(RequestAnswerer)(0),                    // 2: lgtm.v1.RequestAnswerer
-	(RequestDecision)(0),                    // 3: lgtm.v1.RequestDecision
-	(RequestAction)(0),                      // 4: lgtm.v1.RequestAction
-	(*WatchRequestsRequest)(nil),            // 5: lgtm.v1.WatchRequestsRequest
-	(*WatchRequestsResponse)(nil),           // 6: lgtm.v1.WatchRequestsResponse
-	(*RequestList)(nil),                     // 7: lgtm.v1.RequestList
-	(*Request)(nil),                         // 8: lgtm.v1.Request
-	(*RequestAnswer)(nil),                   // 9: lgtm.v1.RequestAnswer
-	(*RuleOption)(nil),                      // 10: lgtm.v1.RuleOption
-	(*RuleMatch)(nil),                       // 11: lgtm.v1.RuleMatch
-	(*PermissionRule)(nil),                  // 12: lgtm.v1.PermissionRule
-	(*AnswerRequestRequest)(nil),            // 13: lgtm.v1.AnswerRequestRequest
-	(*AnswerRequestResponse)(nil),           // 14: lgtm.v1.AnswerRequestResponse
-	(*PermissionSettings)(nil),              // 15: lgtm.v1.PermissionSettings
-	(*WatchPermissionSettingsRequest)(nil),  // 16: lgtm.v1.WatchPermissionSettingsRequest
-	(*WatchPermissionSettingsResponse)(nil), // 17: lgtm.v1.WatchPermissionSettingsResponse
-	(*PermissionSettingsList)(nil),          // 18: lgtm.v1.PermissionSettingsList
-	(*SetPermissionSettingsRequest)(nil),    // 19: lgtm.v1.SetPermissionSettingsRequest
-	(*SetPermissionSettingsResponse)(nil),   // 20: lgtm.v1.SetPermissionSettingsResponse
-	(*PermissionAsked)(nil),                 // 21: lgtm.v1.PermissionAsked
-	(*RequestFiles)(nil),                    // 22: lgtm.v1.RequestFiles
-	(*RequestTool)(nil),                     // 23: lgtm.v1.RequestTool
-	(*RequestChoice)(nil),                   // 24: lgtm.v1.RequestChoice
-	(*QuestionAsked)(nil),                   // 25: lgtm.v1.QuestionAsked
-	(*Question)(nil),                        // 26: lgtm.v1.Question
-	(*QuestionOption)(nil),                  // 27: lgtm.v1.QuestionOption
-	(*QuestionAnswers)(nil),                 // 28: lgtm.v1.QuestionAnswers
-	(*QuestionAnswer)(nil),                  // 29: lgtm.v1.QuestionAnswer
-	(*FeedPosition)(nil),                    // 30: lgtm.v1.FeedPosition
-	(*timestamppb.Timestamp)(nil),           // 31: google.protobuf.Timestamp
-	(PermissionLevel)(0),                    // 32: lgtm.v1.PermissionLevel
+	(LeadGrantKind)(0),                      // 0: lgtm.v1.LeadGrantKind
+	(RequestState)(0),                       // 1: lgtm.v1.RequestState
+	(RequestOutcome)(0),                     // 2: lgtm.v1.RequestOutcome
+	(RequestAnswerer)(0),                    // 3: lgtm.v1.RequestAnswerer
+	(RequestDecision)(0),                    // 4: lgtm.v1.RequestDecision
+	(RequestAction)(0),                      // 5: lgtm.v1.RequestAction
+	(*WatchRequestsRequest)(nil),            // 6: lgtm.v1.WatchRequestsRequest
+	(*WatchRequestsResponse)(nil),           // 7: lgtm.v1.WatchRequestsResponse
+	(*RequestList)(nil),                     // 8: lgtm.v1.RequestList
+	(*Request)(nil),                         // 9: lgtm.v1.Request
+	(*RequestAnswer)(nil),                   // 10: lgtm.v1.RequestAnswer
+	(*RuleOption)(nil),                      // 11: lgtm.v1.RuleOption
+	(*RuleMatch)(nil),                       // 12: lgtm.v1.RuleMatch
+	(*PermissionRule)(nil),                  // 13: lgtm.v1.PermissionRule
+	(*AnswerRequestRequest)(nil),            // 14: lgtm.v1.AnswerRequestRequest
+	(*AnswerRequestResponse)(nil),           // 15: lgtm.v1.AnswerRequestResponse
+	(*PermissionSettings)(nil),              // 16: lgtm.v1.PermissionSettings
+	(*WatchPermissionSettingsRequest)(nil),  // 17: lgtm.v1.WatchPermissionSettingsRequest
+	(*WatchPermissionSettingsResponse)(nil), // 18: lgtm.v1.WatchPermissionSettingsResponse
+	(*PermissionSettingsList)(nil),          // 19: lgtm.v1.PermissionSettingsList
+	(*SetPermissionSettingsRequest)(nil),    // 20: lgtm.v1.SetPermissionSettingsRequest
+	(*SetPermissionSettingsResponse)(nil),   // 21: lgtm.v1.SetPermissionSettingsResponse
+	(*PermissionAsked)(nil),                 // 22: lgtm.v1.PermissionAsked
+	(*RequestFiles)(nil),                    // 23: lgtm.v1.RequestFiles
+	(*RequestTool)(nil),                     // 24: lgtm.v1.RequestTool
+	(*RequestChoice)(nil),                   // 25: lgtm.v1.RequestChoice
+	(*QuestionAsked)(nil),                   // 26: lgtm.v1.QuestionAsked
+	(*Question)(nil),                        // 27: lgtm.v1.Question
+	(*QuestionOption)(nil),                  // 28: lgtm.v1.QuestionOption
+	(*QuestionAnswers)(nil),                 // 29: lgtm.v1.QuestionAnswers
+	(*QuestionAnswer)(nil),                  // 30: lgtm.v1.QuestionAnswer
+	(*FeedPosition)(nil),                    // 31: lgtm.v1.FeedPosition
+	(*timestamppb.Timestamp)(nil),           // 32: google.protobuf.Timestamp
+	(PermissionLevel)(0),                    // 33: lgtm.v1.PermissionLevel
 }
 var file_lgtm_v1_requests_proto_depIdxs = []int32{
-	7,  // 0: lgtm.v1.WatchRequestsResponse.all:type_name -> lgtm.v1.RequestList
-	8,  // 1: lgtm.v1.WatchRequestsResponse.saved:type_name -> lgtm.v1.Request
-	30, // 2: lgtm.v1.WatchRequestsResponse.position:type_name -> lgtm.v1.FeedPosition
-	8,  // 3: lgtm.v1.RequestList.requests:type_name -> lgtm.v1.Request
-	31, // 4: lgtm.v1.Request.asked_at:type_name -> google.protobuf.Timestamp
-	0,  // 5: lgtm.v1.Request.state:type_name -> lgtm.v1.RequestState
-	21, // 6: lgtm.v1.Request.permission:type_name -> lgtm.v1.PermissionAsked
-	25, // 7: lgtm.v1.Request.question:type_name -> lgtm.v1.QuestionAsked
-	10, // 8: lgtm.v1.Request.rule_options:type_name -> lgtm.v1.RuleOption
-	1,  // 9: lgtm.v1.Request.outcome:type_name -> lgtm.v1.RequestOutcome
-	31, // 10: lgtm.v1.Request.closed_at:type_name -> google.protobuf.Timestamp
-	9,  // 11: lgtm.v1.Request.answer:type_name -> lgtm.v1.RequestAnswer
-	12, // 12: lgtm.v1.Request.rule:type_name -> lgtm.v1.PermissionRule
-	2,  // 13: lgtm.v1.RequestAnswer.by:type_name -> lgtm.v1.RequestAnswerer
-	3,  // 14: lgtm.v1.RequestAnswer.decision:type_name -> lgtm.v1.RequestDecision
-	28, // 15: lgtm.v1.RequestAnswer.answers:type_name -> lgtm.v1.QuestionAnswers
-	11, // 16: lgtm.v1.RuleOption.match:type_name -> lgtm.v1.RuleMatch
-	4,  // 17: lgtm.v1.RuleMatch.action:type_name -> lgtm.v1.RequestAction
-	23, // 18: lgtm.v1.RuleMatch.tool:type_name -> lgtm.v1.RequestTool
-	11, // 19: lgtm.v1.PermissionRule.match:type_name -> lgtm.v1.RuleMatch
-	31, // 20: lgtm.v1.PermissionRule.created_at:type_name -> google.protobuf.Timestamp
-	3,  // 21: lgtm.v1.AnswerRequestRequest.decision:type_name -> lgtm.v1.RequestDecision
-	28, // 22: lgtm.v1.AnswerRequestRequest.answers:type_name -> lgtm.v1.QuestionAnswers
-	8,  // 23: lgtm.v1.AnswerRequestResponse.request:type_name -> lgtm.v1.Request
-	32, // 24: lgtm.v1.PermissionSettings.lead_level:type_name -> lgtm.v1.PermissionLevel
-	32, // 25: lgtm.v1.PermissionSettings.worker_level:type_name -> lgtm.v1.PermissionLevel
-	18, // 26: lgtm.v1.WatchPermissionSettingsResponse.all:type_name -> lgtm.v1.PermissionSettingsList
-	15, // 27: lgtm.v1.WatchPermissionSettingsResponse.saved:type_name -> lgtm.v1.PermissionSettings
-	30, // 28: lgtm.v1.WatchPermissionSettingsResponse.position:type_name -> lgtm.v1.FeedPosition
-	15, // 29: lgtm.v1.PermissionSettingsList.settings:type_name -> lgtm.v1.PermissionSettings
-	15, // 30: lgtm.v1.SetPermissionSettingsRequest.settings:type_name -> lgtm.v1.PermissionSettings
-	15, // 31: lgtm.v1.SetPermissionSettingsResponse.settings:type_name -> lgtm.v1.PermissionSettings
-	4,  // 32: lgtm.v1.PermissionAsked.action:type_name -> lgtm.v1.RequestAction
-	22, // 33: lgtm.v1.PermissionAsked.files:type_name -> lgtm.v1.RequestFiles
-	23, // 34: lgtm.v1.PermissionAsked.tool:type_name -> lgtm.v1.RequestTool
-	24, // 35: lgtm.v1.PermissionAsked.choices:type_name -> lgtm.v1.RequestChoice
-	32, // 36: lgtm.v1.RequestChoice.level:type_name -> lgtm.v1.PermissionLevel
-	26, // 37: lgtm.v1.QuestionAsked.questions:type_name -> lgtm.v1.Question
-	27, // 38: lgtm.v1.Question.options:type_name -> lgtm.v1.QuestionOption
-	29, // 39: lgtm.v1.QuestionAnswers.answers:type_name -> lgtm.v1.QuestionAnswer
-	5,  // 40: lgtm.v1.RequestService.WatchRequests:input_type -> lgtm.v1.WatchRequestsRequest
-	13, // 41: lgtm.v1.RequestService.AnswerRequest:input_type -> lgtm.v1.AnswerRequestRequest
-	16, // 42: lgtm.v1.RequestService.WatchPermissionSettings:input_type -> lgtm.v1.WatchPermissionSettingsRequest
-	19, // 43: lgtm.v1.RequestService.SetPermissionSettings:input_type -> lgtm.v1.SetPermissionSettingsRequest
-	6,  // 44: lgtm.v1.RequestService.WatchRequests:output_type -> lgtm.v1.WatchRequestsResponse
-	14, // 45: lgtm.v1.RequestService.AnswerRequest:output_type -> lgtm.v1.AnswerRequestResponse
-	17, // 46: lgtm.v1.RequestService.WatchPermissionSettings:output_type -> lgtm.v1.WatchPermissionSettingsResponse
-	20, // 47: lgtm.v1.RequestService.SetPermissionSettings:output_type -> lgtm.v1.SetPermissionSettingsResponse
-	44, // [44:48] is the sub-list for method output_type
-	40, // [40:44] is the sub-list for method input_type
-	40, // [40:40] is the sub-list for extension type_name
-	40, // [40:40] is the sub-list for extension extendee
-	0,  // [0:40] is the sub-list for field type_name
+	8,  // 0: lgtm.v1.WatchRequestsResponse.all:type_name -> lgtm.v1.RequestList
+	9,  // 1: lgtm.v1.WatchRequestsResponse.saved:type_name -> lgtm.v1.Request
+	31, // 2: lgtm.v1.WatchRequestsResponse.position:type_name -> lgtm.v1.FeedPosition
+	9,  // 3: lgtm.v1.RequestList.requests:type_name -> lgtm.v1.Request
+	32, // 4: lgtm.v1.Request.asked_at:type_name -> google.protobuf.Timestamp
+	1,  // 5: lgtm.v1.Request.state:type_name -> lgtm.v1.RequestState
+	22, // 6: lgtm.v1.Request.permission:type_name -> lgtm.v1.PermissionAsked
+	26, // 7: lgtm.v1.Request.question:type_name -> lgtm.v1.QuestionAsked
+	11, // 8: lgtm.v1.Request.rule_options:type_name -> lgtm.v1.RuleOption
+	2,  // 9: lgtm.v1.Request.outcome:type_name -> lgtm.v1.RequestOutcome
+	32, // 10: lgtm.v1.Request.closed_at:type_name -> google.protobuf.Timestamp
+	10, // 11: lgtm.v1.Request.answer:type_name -> lgtm.v1.RequestAnswer
+	13, // 12: lgtm.v1.Request.rule:type_name -> lgtm.v1.PermissionRule
+	0,  // 13: lgtm.v1.Request.grant:type_name -> lgtm.v1.LeadGrantKind
+	3,  // 14: lgtm.v1.RequestAnswer.by:type_name -> lgtm.v1.RequestAnswerer
+	4,  // 15: lgtm.v1.RequestAnswer.decision:type_name -> lgtm.v1.RequestDecision
+	29, // 16: lgtm.v1.RequestAnswer.answers:type_name -> lgtm.v1.QuestionAnswers
+	12, // 17: lgtm.v1.RuleOption.match:type_name -> lgtm.v1.RuleMatch
+	5,  // 18: lgtm.v1.RuleMatch.action:type_name -> lgtm.v1.RequestAction
+	24, // 19: lgtm.v1.RuleMatch.tool:type_name -> lgtm.v1.RequestTool
+	12, // 20: lgtm.v1.PermissionRule.match:type_name -> lgtm.v1.RuleMatch
+	32, // 21: lgtm.v1.PermissionRule.created_at:type_name -> google.protobuf.Timestamp
+	4,  // 22: lgtm.v1.AnswerRequestRequest.decision:type_name -> lgtm.v1.RequestDecision
+	29, // 23: lgtm.v1.AnswerRequestRequest.answers:type_name -> lgtm.v1.QuestionAnswers
+	9,  // 24: lgtm.v1.AnswerRequestResponse.request:type_name -> lgtm.v1.Request
+	33, // 25: lgtm.v1.PermissionSettings.lead_level:type_name -> lgtm.v1.PermissionLevel
+	33, // 26: lgtm.v1.PermissionSettings.worker_level:type_name -> lgtm.v1.PermissionLevel
+	19, // 27: lgtm.v1.WatchPermissionSettingsResponse.all:type_name -> lgtm.v1.PermissionSettingsList
+	16, // 28: lgtm.v1.WatchPermissionSettingsResponse.saved:type_name -> lgtm.v1.PermissionSettings
+	31, // 29: lgtm.v1.WatchPermissionSettingsResponse.position:type_name -> lgtm.v1.FeedPosition
+	16, // 30: lgtm.v1.PermissionSettingsList.settings:type_name -> lgtm.v1.PermissionSettings
+	16, // 31: lgtm.v1.SetPermissionSettingsRequest.settings:type_name -> lgtm.v1.PermissionSettings
+	16, // 32: lgtm.v1.SetPermissionSettingsResponse.settings:type_name -> lgtm.v1.PermissionSettings
+	5,  // 33: lgtm.v1.PermissionAsked.action:type_name -> lgtm.v1.RequestAction
+	23, // 34: lgtm.v1.PermissionAsked.files:type_name -> lgtm.v1.RequestFiles
+	24, // 35: lgtm.v1.PermissionAsked.tool:type_name -> lgtm.v1.RequestTool
+	25, // 36: lgtm.v1.PermissionAsked.choices:type_name -> lgtm.v1.RequestChoice
+	33, // 37: lgtm.v1.RequestChoice.level:type_name -> lgtm.v1.PermissionLevel
+	27, // 38: lgtm.v1.QuestionAsked.questions:type_name -> lgtm.v1.Question
+	28, // 39: lgtm.v1.Question.options:type_name -> lgtm.v1.QuestionOption
+	30, // 40: lgtm.v1.QuestionAnswers.answers:type_name -> lgtm.v1.QuestionAnswer
+	6,  // 41: lgtm.v1.RequestService.WatchRequests:input_type -> lgtm.v1.WatchRequestsRequest
+	14, // 42: lgtm.v1.RequestService.AnswerRequest:input_type -> lgtm.v1.AnswerRequestRequest
+	17, // 43: lgtm.v1.RequestService.WatchPermissionSettings:input_type -> lgtm.v1.WatchPermissionSettingsRequest
+	20, // 44: lgtm.v1.RequestService.SetPermissionSettings:input_type -> lgtm.v1.SetPermissionSettingsRequest
+	7,  // 45: lgtm.v1.RequestService.WatchRequests:output_type -> lgtm.v1.WatchRequestsResponse
+	15, // 46: lgtm.v1.RequestService.AnswerRequest:output_type -> lgtm.v1.AnswerRequestResponse
+	18, // 47: lgtm.v1.RequestService.WatchPermissionSettings:output_type -> lgtm.v1.WatchPermissionSettingsResponse
+	21, // 48: lgtm.v1.RequestService.SetPermissionSettings:output_type -> lgtm.v1.SetPermissionSettingsResponse
+	45, // [45:49] is the sub-list for method output_type
+	41, // [41:45] is the sub-list for method input_type
+	41, // [41:41] is the sub-list for extension type_name
+	41, // [41:41] is the sub-list for extension extendee
+	0,  // [0:41] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_v1_requests_proto_init() }
@@ -2653,6 +2834,7 @@ func file_lgtm_v1_requests_proto_init() {
 		(*RequestAnswer_Decision)(nil),
 		(*RequestAnswer_Choice)(nil),
 		(*RequestAnswer_Answers)(nil),
+		(*RequestAnswer_Accepted)(nil),
 	}
 	file_lgtm_v1_requests_proto_msgTypes[6].OneofWrappers = []any{
 		(*RuleMatch_Command)(nil),
@@ -2665,6 +2847,7 @@ func file_lgtm_v1_requests_proto_init() {
 		(*AnswerRequestRequest_Decision)(nil),
 		(*AnswerRequestRequest_Choice)(nil),
 		(*AnswerRequestRequest_Answers)(nil),
+		(*AnswerRequestRequest_Accept)(nil),
 	}
 	file_lgtm_v1_requests_proto_msgTypes[12].OneofWrappers = []any{
 		(*WatchPermissionSettingsResponse_All)(nil),
@@ -2683,7 +2866,7 @@ func file_lgtm_v1_requests_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_lgtm_v1_requests_proto_rawDesc), len(file_lgtm_v1_requests_proto_rawDesc)),
-			NumEnums:      5,
+			NumEnums:      6,
 			NumMessages:   25,
 			NumExtensions: 0,
 			NumServices:   1,

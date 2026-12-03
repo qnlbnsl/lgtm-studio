@@ -141,8 +141,10 @@ Protocol Secure (HTTPS) on separate loopback ports.
 The folder `workflows` in the state directory holds the stack's workflow
 files. Each start of the stack makes the folder when it is missing. For the
 everyday stack, the folder is `$HOME/.local/state/lgtm-stack/state/workflows`.
-The server reads the folder as `LGTM_WORKFLOWS_FOLDER`, through a read-only
-bind.
+The server reads the folder as `LGTM_WORKFLOWS_FOLDER`, through a read-write
+bind. A save of the service's override on the Workflows page writes
+`build-loop.json` there, and keeps copies of its last 20 versions in the folder
+`versions`.
 
 | File | Effect |
 | --- | --- |
@@ -156,7 +158,9 @@ keeps its copy of the workflow. A file that is not valid is passed over, and
 the project's workflow names the file and the reason.
 
 The server runs as user 10001, so the folder and its files must be readable by
-every user. A start sets the folder's mode to 755. Write each file with mode
+every user. A start gives the folder to the group 10001 of the server and sets
+its mode to 775, so that the owner and the server can both write it. The
+folder keeps its owner. Write each file with mode
 644, and keep it inside the folder: the server does not follow a link that
 leaves the folder.
 

@@ -53,6 +53,8 @@ type Tokens struct {
 	store    *store.Store
 	registry *Registry
 	issuer   Issuer
+	// publicAddress reads the owner's public address, which replaces LGTM_PUBLIC_URL when set.
+	publicAddress func(context.Context) (string, error)
 }
 
 // NewTokens returns the tokens of one server.
@@ -61,9 +63,10 @@ func NewTokens(s *store.Store, r *Registry, issuer Issuer) *Tokens {
 	return &Tokens{store: s, registry: r, issuer: issuer}
 }
 
-// Create makes one token that works once and for 15 minutes.
+// Create makes one token that works once and for 15 minutes. Its address is the owner's public
+// address from Settings → Remote access, or LGTM_PUBLIC_URL when that is empty.
 func (t *Tokens) Create(ctx context.Context, o TokenOptions) (NewToken, error) {
-	address, err := NormalizeAddress(t.issuer.PublicURL)
+	address, err := t.joinAddress(ctx)
 	if err != nil {
 		return NewToken{}, err
 	}
@@ -104,6 +107,26 @@ RETURNING expires_at`, id, verifier[:], o.HostsServer).Scan(&expiresAt)
 	}
 	return NewToken{ID: id, Text: text, Address: address, ExpiresAt: expiresAt}, nil
 }
+
+// joinAddress returns the address that a new token names. The owner's public address is an https
+// origin behind a proxy whose certificate the machine trusts, so the token pins no certificate.
+// Stage 2, part 9, sprint B.
+func (t *Tokens) joinAddress(ctx context.Context) (string, error) {
+	if t.publicAddress != nil {
+		owner, err := t.publicAddress(ctx)
+		if err != nil {
+			return "", err
+		}
+		if owner != "" {
+			return owner, nil
+		}
+	}
+	return NormalizeAddress(t.issuer.PublicURL)
+}
+
+// SetPublicAddress installs the reader of the owner's public address. Call it once, before the
+// server serves. Without it every token names LGTM_PUBLIC_URL.
+func (t *Tokens) SetPublicAddress(read func(context.Context) (string, error)) { t.publicAddress = read }
 
 // Revoke marks the token revoked and returns the machine that used it, or an empty string.
 func (t *Tokens) Revoke(ctx context.Context, tx *store.Tx, id string) (string, error) {

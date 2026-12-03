@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -209,12 +210,23 @@ func (m *merge) run(ctx context.Context) (MergeResult, error) {
 	}
 
 	args := []string{}
-	if _, code, err := m.git1(ctx, m.dir, "var", "GIT_COMMITTER_IDENT"); err != nil {
+	if identity := m.command.GetIdentity(); identity != nil {
+		// The account that pushes for the project names the merge commit (stage 2, part 9).
+		if !ValidIdentity(identity) {
+			return mergeRefused(linkv1.MergeRefusal_MERGE_REFUSAL_FAILED), nil
+		}
+		args = append(args, IdentityArgs(identity)...)
+	} else if _, code, err := m.git1(ctx, m.dir, "var", "GIT_COMMITTER_IDENT"); err != nil {
 		return MergeResult{}, err
 	} else if code != 0 {
 		args = append(args, fallbackMergeIdentity...)
 	}
 	message := m.command.GetMessage()
+	if m.command.GetRemoveCredits() {
+		message = WithoutCredits(message, RepositoryPeople(func(args ...string) (string, int, error) {
+			return m.git1(ctx, m.main, args...)
+		}, targetHead, branchHead))
+	}
 	if strings.TrimSpace(message) == "" {
 		message = fmt.Sprintf("Merge branch '%s' into %s", branch, target)
 	}
@@ -511,4 +523,110 @@ func RemoveCutMerges(ctx context.Context, workspace string) error {
 		}
 	}
 	return first
+}
+
+// ValidIdentity accepts the identity of a commit: a name of 1 to 256 bytes and an address of 3 to
+// 254 bytes, both valid UTF-8 without a control character, an angle bracket or a space at an end.
+// The address holds no space and one @.
+func ValidIdentity(identity *linkv1.GitIdentity) bool {
+	name, email := identity.GetName(), identity.GetEmail()
+	if len(name) < 1 || len(name) > 256 || len(email) < 3 || len(email) > 254 ||
+		strings.Count(email, "@") != 1 || strings.ContainsRune(email, ' ') {
+		return false
+	}
+	for _, text := range []string{name, email} {
+		if !utf8.ValidString(text) || strings.TrimSpace(text) != text || strings.ContainsAny(text, "<>") {
+			return false
+		}
+		for _, r := range text {
+			if r < 0x20 || r == 0x7f || r >= 0x80 && r < 0xa0 {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// IdentityArgs returns the settings of Git that make the identity the author and the committer of
+// a commit. They replace user.*, author.* and committer.* of every settings file; the client runs
+// Git without its variables GIT_AUTHOR_* and GIT_COMMITTER_*.
+func IdentityArgs(identity *linkv1.GitIdentity) []string {
+	name, email := identity.GetName(), identity.GetEmail()
+	return []string{
+		"-c", "user.name=" + name, "-c", "user.email=" + email,
+		"-c", "author.name=" + name, "-c", "author.email=" + email,
+		"-c", "committer.name=" + name, "-c", "committer.email=" + email,
+	}
+}
+
+// generatedCredit is the start of the line of a harness that says it wrote a change.
+const generatedCredit = "generated with"
+
+// WithoutCredits returns the message without the agent credits (stage 2, part 9): each line that
+// starts with Co-Authored-By: and whose address names no person of the repository, and each line
+// that starts with "Generated with", also after the symbols that Claude Code puts before it. Both
+// starts are compared without case, as Git compares the keys of trailers. person is asked only
+// when a Co-Authored-By: line is present; nil names no one. Blank lines left at the end go.
+func WithoutCredits(message string, person func(email string) bool) string {
+	lines := strings.Split(message, "\n")
+	kept := lines[:0]
+	for _, line := range lines {
+		if creditLine(line, person) {
+			continue
+		}
+		kept = append(kept, line)
+	}
+	for len(kept) > 0 && strings.TrimSpace(kept[len(kept)-1]) == "" {
+		kept = kept[:len(kept)-1]
+	}
+	if len(kept) == 0 {
+		return ""
+	}
+	text := strings.Join(kept, "\n")
+	if strings.HasSuffix(message, "\n") {
+		text += "\n"
+	}
+	return text
+}
+
+func creditLine(line string, person func(string) bool) bool {
+	trimmed := strings.TrimSpace(line)
+	const coAuthor = "co-authored-by:"
+	if len(trimmed) >= len(coAuthor) && strings.EqualFold(trimmed[:len(coAuthor)], coAuthor) {
+		email := trimmed[len(coAuthor):]
+		if open, close := strings.LastIndexByte(email, '<'), strings.LastIndexByte(email, '>'); open >= 0 && close > open {
+			email = email[open+1 : close]
+		}
+		email = strings.TrimSpace(email)
+		return email == "" || person == nil || !person(email)
+	}
+	// The symbols before the words, such as the robot face of Claude Code, are not letters.
+	words := strings.TrimLeftFunc(trimmed, func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
+	})
+	return len(words) >= len(generatedCredit) && strings.EqualFold(words[:len(generatedCredit)], generatedCredit)
+}
+
+// RepositoryPeople returns a check of whether an address is the author's or the committer's of a
+// commit of the named heads. Git looks for each address once, without case, as a fixed string
+// between angle brackets. git runs Git in the repository. A history that cannot be read names no
+// one.
+func RepositoryPeople(git func(args ...string) (string, int, error), heads ...string) func(string) bool {
+	known := map[string]bool{}
+	return func(email string) bool {
+		email = strings.ToLower(email)
+		if found, ok := known[email]; ok {
+			return found
+		}
+		found := false
+		for _, header := range []string{"--author=", "--committer="} {
+			args := append([]string{"log", "--no-mailmap", "-F", "-i", "-n", "1", "--format=%H", header + "<" + email + ">", "--end-of-options"}, heads...)
+			if out, code, err := git(args...); err == nil && code == 0 && strings.TrimSpace(out) != "" {
+				found = true
+				break
+			}
+		}
+		known[email] = found
+		return found
+	}
 }

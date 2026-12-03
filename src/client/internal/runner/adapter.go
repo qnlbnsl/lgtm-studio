@@ -44,6 +44,8 @@ type adapterLaunch struct {
 	// SignIn is the harness folder and the secret of a start's or a description's sign-in, which
 	// the guard takes only from here (harness_home.go). Only the client's runner sets it.
 	SignIn *harnessSignIn `json:",omitempty"`
+	// Sandbox is the sandbox of the launch (sandbox_launch.go).
+	Sandbox *sandboxLaunch `json:",omitempty"`
 }
 
 // adapterFileIdentity names one file by its device and file number.

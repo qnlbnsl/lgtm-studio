@@ -58,7 +58,7 @@ func TestFetchedSignInIsMaskedFirst(t *testing.T) {
 		t.Error("a refused fetch returned no error")
 	}
 	session := filteredSignIns{calls: &signInCallerDouble{reply: &linkv1.GetSignInResponse{
-		Material: &linkv1.GetSignInResponse_CodexSession{CodexSession: []byte(`{"tokens":{}}`)},
+		Material: &linkv1.GetSignInResponse_SessionDocument{SessionDocument: []byte(`{"tokens":{}}`)},
 	}}, filter: filter}
 	if response, err := session.GetSignIn(t.Context(), signInAppTestID); err == nil || response != nil {
 		t.Error("a session document, which no filter rule of sprint A masks, reached the runner")

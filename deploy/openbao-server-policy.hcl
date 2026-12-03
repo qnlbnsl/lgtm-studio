@@ -9,3 +9,19 @@ path "lgtm/data/server/github/*" {
 path "lgtm/metadata/server/github/*" {
   capabilities = ["delete"]
 }
+
+path "lgtm/data/server/sign-ins/+" {
+  capabilities = ["read", "create", "update"]
+}
+
+path "lgtm/data/server/sign-ins/+/machines/+" {
+  capabilities = ["read", "create", "update"]
+}
+
+path "lgtm/metadata/server/sign-ins/+" {
+  capabilities = ["delete"]
+}
+
+path "lgtm/metadata/server/sign-ins/+/machines/+" {
+  capabilities = ["delete"]
+}

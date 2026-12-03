@@ -17,8 +17,7 @@ var (
 	errDenied = errors.New("The machine may not fetch this sign-in now.")
 )
 
-// The commands whose payload may name a sign-in that the machine then fetches. The attempt's
-// command arrives with the attempts of sprint B.
+// The commands whose payload may name a sign-in that the machine then fetches.
 var namingActions = []string{"start_agent", "describe_harness", "begin_sign_in"}
 
 // HandOut answers GetSignIn for an authenticated machine. It runs in the link's write, which holds
@@ -73,11 +72,9 @@ func (s *Service) HandOut(ctx context.Context, tx *store.Tx, machineID string, r
 	case !present:
 		return nil, connect.NewError(connect.CodeFailedPrecondition, errNoSecret)
 	}
-	// The contract names the arm of a session document after Codex. It carries the session
-	// document of every harness, as PutSignIn's session_document does.
 	return &linkv1.GetSignInResponse{
 		Revision: uint64(row.sessionRevision),
-		Material: &linkv1.GetSignInResponse_CodexSession{CodexSession: document},
+		Material: &linkv1.GetSignInResponse_SessionDocument{SessionDocument: document},
 	}, nil
 }
 
@@ -133,10 +130,10 @@ func commandNames(payload []byte, id string) bool {
 // session of the sign-in, when the machine's base revision is current, and raises the session's
 // revision by one. When the server has a newer revision, it answers with that revision and stores
 // nothing. A renewal restarts no agent, because every agent of the session reads the same file.
-// A call with an attempt waits for the attempts of sprint B and is refused.
+// A call with an attempt stores the result of the attempt (attempts.go).
 func (s *Service) Receive(ctx context.Context, tx *store.Tx, machineID string, req *linkv1.PutSignInRequest) (*linkv1.PutSignInResponse, error) {
 	if req.AttemptId != nil {
-		return nil, connect.NewError(connect.CodeFailedPrecondition, errNoAttempt)
+		return s.receiveAttempt(ctx, tx, machineID, req)
 	}
 	session, ok := req.GetDocument().(*linkv1.PutSignInRequest_SessionDocument)
 	if !ok {
@@ -201,10 +198,17 @@ func validSession(harness string, document []byte) bool {
 		tokens.RefreshToken != nil && *tokens.RefreshToken != ""
 }
 
-// MachineRemoved deletes the sessions of a removed machine from OpenBao and its rows of every
-// sign-in (rule 13). It runs in the write of the removal. When OpenBao is out of reach, the removal
-// fails and the machine stays.
+// MachineRemoved deletes the sessions of a removed machine from OpenBao, its rows of every sign-in
+// (rule 13) and its attempts. It runs in the write of the removal. When OpenBao is out of reach, the
+// removal fails and the machine stays.
 func (s *Service) MachineRemoved(ctx context.Context, tx *store.Tx, machineID string) error {
+	attempted, err := s.attemptsOfMachineRemoved(ctx, tx, machineID)
+	if err != nil {
+		return err
+	}
+	if err := recordChanges(tx, attempted); err != nil {
+		return err
+	}
 	rows, err := tx.Query(ctx, `
 SELECT sign_in_id, has_session FROM sign_in_machines WHERE machine_id = $1 ORDER BY sign_in_id FOR UPDATE`, machineID)
 	if err != nil {

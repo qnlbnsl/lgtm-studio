@@ -26,6 +26,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/folders"
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/sandbox"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/state"
 	keeperv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/keeper/v1"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -575,7 +576,7 @@ func (r *Runner) spawnKeeper(ctx context.Context, l *lead, request *linkv1.Start
 		Launch: launch, Env: r.opts.Env, RunID: l.run, Workspace: r.opts.Workspace,
 		Checkout: checkout.Path, Branch: checkout.Branch, Unborn: checkout.Unborn,
 		StartupLimit: r.opts.GuardStartupLimit, ClientWait: r.opts.KeeperClientWait, SocketDir: socketDir,
-		Checkpoints: r.opts.Checkpoint != nil,
+		Checkpoints: r.opts.Checkpoint != nil, Attachments: r.attachmentsRoot(),
 	}
 	if r.opts.Secrets != nil {
 		// The keeper starts with the filter's secrets (issue 1876).
@@ -844,7 +845,20 @@ func (r *Runner) resolveLaunch(ctx context.Context, l *lead, request *linkv1.Sta
 		return adapterLaunch{}, errGuardAdapter
 	}
 	// The keeper's launch carries the start's harness folder and sign-in (harness_home.go).
-	return r.signInLaunch(ctx, l, request, launch)
+	if launch, err = r.signInLaunch(ctx, l, request, launch); err != nil {
+		return adapterLaunch{}, err
+	}
+	// And its sandbox, or the refusal of a machine without isolation (stage 2, part 12, rule 37).
+	if r.opts.Isolation == nil {
+		return launch, nil
+	}
+	r.mu.Lock()
+	checkout := l.checkout
+	r.mu.Unlock()
+	if checkout == nil {
+		return adapterLaunch{}, errGuardAdapter
+	}
+	return r.opts.Isolation.startLaunch(launch, l.id, checkout.Path, "", request)
 }
 
 // readKeeper reads the frames of one keeper until its connection closes.
@@ -1496,6 +1510,11 @@ func (r *Runner) removeKeeperFiles(record guardJournal) {
 	}
 	_ = os.Remove(r.takenPath(record.StartID))
 	_ = os.Remove(r.startPath(record.StartID))
+	// A start that ended while no client watched leaves its sandbox's temporary folder, which goes
+	// with the release as after the guard's proof (stage 2, part 12, rule 23).
+	if record.StartID != "" {
+		_ = sandbox.RemoveTempFolder(r.opts.StateDir, record.StartID)
+	}
 	if r.opts.KeeperTaken != nil && record.KeeperSecret != "" {
 		_ = r.opts.KeeperTaken.ForgetKeeperTaken(keeperTakenKey(record))
 	}

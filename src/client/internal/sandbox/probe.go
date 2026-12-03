@@ -144,7 +144,9 @@ func ProbeMain(args []string) int {
 
 // probeInside runs the five checks of rule 32 from inside the sandbox.
 func probeInside(a probeArgs) error {
-	if _, err := os.Lstat(a.Planted); !errors.Is(err, os.ErrNotExist) {
+	// Seatbelt hides a path by refusing it, so on macOS a refusal hides the file too.
+	if _, err := os.Lstat(a.Planted); !errors.Is(err, os.ErrNotExist) &&
+		!(platformKind == KindSeatbelt && errors.Is(err, os.ErrPermission)) {
 		return errors.New("the planted file in the home folder is visible")
 	}
 	written := filepath.Join(a.Agent, fmt.Sprintf(".sandbox-probe-%d", os.Getpid()))
@@ -159,9 +161,15 @@ func probeInside(a probeArgs) error {
 	// A write beside the agent's folder either fails here, or lands in the agent home. The client
 	// checks outside that it did not reach the machine.
 	_ = os.WriteFile(a.Beside, []byte("probe"), 0o600)
-	entries, err := os.ReadDir("/tmp")
+	// macOS has no private /tmp, so there the start's own temporary folder is the one that is empty
+	// (rule 43).
+	temp := "/tmp"
+	if platformKind == KindSeatbelt {
+		temp = os.Getenv("TMPDIR")
+	}
+	entries, err := os.ReadDir(temp)
 	if err != nil {
-		return fmt.Errorf("/tmp is unreadable: %w", err)
+		return fmt.Errorf("%s is unreadable: %w", temp, err)
 	}
 	allowed := map[string]bool{}
 	for _, name := range a.TempAllowed {
@@ -169,7 +177,7 @@ func probeInside(a probeArgs) error {
 	}
 	for _, entry := range entries {
 		if !allowed[entry.Name()] || entry.Name() == a.TempPlanted {
-			return errors.New("/tmp is not empty: " + entry.Name())
+			return errors.New(temp + " is not empty: " + entry.Name())
 		}
 	}
 	if err := checkProcesses(); err != nil {

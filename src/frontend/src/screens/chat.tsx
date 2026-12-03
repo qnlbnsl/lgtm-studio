@@ -1,6 +1,6 @@
 import { useEffect, useMemo } from 'preact/hooks';
 import { timestampMs } from '@bufbuild/protobuf/wkt';
-import { AgentFailureReason, AgentState, MessageOrigin, ThreadItemKind, ThreadNoteKind, ToolStatus, type Agent as AgentRecord, type ThreadItem as AgentItem } from '@lgtm/api/agents';
+import { AgentFailureReason, AgentState, MessageOrigin, ThreadItemKind, ThreadNoteKind, ToolStatus, type Agent as AgentRecord, type Attachment as AttachmentRecord, type ThreadItem as AgentItem } from '@lgtm/api/agents';
 import { live } from '../lib';
 import { compact, busy, watchThread } from '../live/chat';
 // The Chat tab: one agent's thread at full size, with what it is working on beside it.
@@ -12,12 +12,14 @@ import {
 } from '../data';
 import * as act from '../actions';
 import { NoticeAnswer, ThreadView, messageRefs, samplePageThread, type ThreadRow } from '../thread';
-import { Avatar, Composer, Menu, Empty, StateWord, canMessage, ReadOnlyBar, Rich, useRealLeadActions } from '../ui';
+import { Avatar, Composer, Menu, Empty, StateWord, canMessage, ReadOnlyBar, Rich, useRealLeadActions, type SentAttachment } from '../ui';
+import { drawnAsPicture, readPicture } from '../server/attachments';
 import { followLeadThread, messageReferences, type LeadThreadView } from '../server/agent-thread';
 import { survivalFailureText, threadNote, threadToolStatus } from '../server/agent-copy';
 import { captureSession, type SessionScope } from '../server/sync';
 import { agentRunsLine } from '../harnesses';
 import { RefusedStartNote } from '../signins';
+import { waitingWord } from './tests';
 import type { Agent, Id, Project, Route, State } from '../types';
 import { t as tx } from '../texts';
 
@@ -193,6 +195,8 @@ function stateWord(record: AgentRecord | undefined, agent: Agent): string | null
   if (!record) return null;
   if (record.stopping && !isFinal(record)) return tx('mission.state_word.stopping');
   if (record.state === AgentState.FAILED && agent.role !== 'project-lead') return tx('server.agent_records.failed');
+  // An idle agent with an open run of its own waits for tests (stage 2, part 11, rule 50).
+  if (record.state === AgentState.IDLE) { const waiting = waitingWord({ id: agent.id, state: 'idle' }); if (waiting) return waiting; }
   return STATE_WORD[record.state] ?? null;
 }
 
@@ -223,7 +227,18 @@ export function placeThreadNotes(items: readonly AgentItem[]): readonly AgentIte
   return rows.flatMap((item) => [item, ...(notesAfter.get(item.number) ?? [])]);
 }
 
-function realRows(s: State, view: LeadThreadView, agent: Agent, now: number): ThreadRow[] {
+// A file of the owner's message. A picture of the four raster types is drawn, and it is read when its row comes into
+// view; every other file shows as a name and a size (stage 2, part 8).
+function sentFile(scope: SessionScope, x: AttachmentRecord): SentAttachment {
+  const image = drawnAsPicture(x);
+  return {
+    id: x.id, name: x.name, size: Number(x.size), image,
+    ...(x.resizedFromBytes !== undefined && { from: Number(x.resizedFromBytes) }),
+    ...(image && { read: () => readPicture(scope, x.id) }),
+  };
+}
+
+function realRows(s: State, scope: SessionScope, view: LeadThreadView, agent: Agent, now: number): ThreadRow[] {
   const rows: ThreadRow[] = [];
   if (view.hasOlderItems) rows.push({ kind: 'older', key: 'older', text: tx('mission.lead_rows.earlier_messages_are_outside_this_view') });
   let lastDay: string | null = null;
@@ -257,7 +272,9 @@ function realRows(s: State, view: LeadThreadView, agent: Agent, now: number): Th
         row = { kind: 'peer', key, speaker: 'sender:' + (item.originAgentId ?? ''), agent: sender,
           name, label: name, text: { mode: 'inert', text: content.value }, ts, everyClock: true, refs };
       } else {
-        row = { kind: 'mine', key, text: { mode: 'inert', text: content.value }, ts, refs };
+        const files = item.attachments.length ? item.attachments.map((x) => sentFile(scope, x)) : undefined;
+        // A message with files may have blank text, which draws no text block.
+        row = { kind: 'mine', key, text: content.value || !files ? { mode: 'inert', text: content.value } : undefined, ts, refs, files };
       }
     }
     if (!row) continue;
@@ -319,7 +336,7 @@ export function RealAgentThread({ s, agent, scope, project }: { s: State; agent:
       <span class="what truncate grow">{status}</span>
       {menu}
     </div>}
-    <ThreadView layout={project ? 'page' : 'column'} center={!!project} real rows={realRows(s, view, shown, now)} resetKey={agent.id} history={thread}
+    <ThreadView layout={project ? 'page' : 'column'} center={!!project} real rows={realRows(s, scope, view, shown, now)} resetKey={agent.id} history={thread}
       label={tx('mission.lead_rows.conversation_with_the_name', { name: agent.name.toLowerCase() })}
       empty={view.ready || view.revision > 0n ? tx('mission.lead_rows.no_messages') : tx('mission.lead_rows.loading_thread')} />
     {project ? <Composer s={composerState} agentId={agent.id} center leadActions={actions} /> : <div class="mc-box">

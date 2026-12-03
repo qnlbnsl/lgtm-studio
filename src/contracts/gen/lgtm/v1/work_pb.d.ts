@@ -9,6 +9,7 @@ import type { GenEnum, GenFile, GenMessage, GenService } from "@bufbuild/protobu
 import type { Message } from "@bufbuild/protobuf";
 import type { FeedPosition } from "./common_pb.js";
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
+import type { AgentRole } from "./agents_pb.js";
 
 /**
  * Describes the file lgtm/v1/work.proto.
@@ -1972,6 +1973,14 @@ export declare type WorkflowPhase = Message<"lgtm.v1.WorkflowPhase"> & {
    * @generated from field: bool first = 6;
    */
   first: boolean;
+
+  /**
+   * The blocks of the phase, in their order, at most 32. A phase without blocks is one block: the
+   * phase's own steps, done by its lead. Stage 2, part 9, sprint D.
+   *
+   * @generated from field: repeated lgtm.v1.WorkflowBlock blocks = 7;
+   */
+  blocks: WorkflowBlock[];
 };
 
 /**
@@ -1979,6 +1988,49 @@ export declare type WorkflowPhase = Message<"lgtm.v1.WorkflowPhase"> & {
  * Use `create(WorkflowPhaseSchema)` to create a new message.
  */
 export declare const WorkflowPhaseSchema: GenMessage<WorkflowPhase>;
+
+/**
+ * WorkflowBlock is one block of a phase: a part of the phase's work that an agent of one role does.
+ * Stage 2, part 9, sprint D.
+ *
+ * @generated from message lgtm.v1.WorkflowBlock
+ */
+export declare type WorkflowBlock = Message<"lgtm.v1.WorkflowBlock"> & {
+  /**
+   * The block's identifier, at most 64 bytes, unique among the blocks of the workflow.
+   *
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * The block's name.
+   *
+   * @generated from field: string name = 2;
+   */
+  name: string;
+
+  /**
+   * The role of the agent that does the block. The role of a repository's own agent is not one.
+   *
+   * @generated from field: lgtm.v1.AgentRole role = 3;
+   */
+  role: AgentRole;
+
+  /**
+   * The block's steps: the instructions that the agent of its role receives. The steps of a phase
+   * and of its blocks hold at most 24 kibibytes together.
+   *
+   * @generated from field: string steps = 4;
+   */
+  steps: string;
+};
+
+/**
+ * Describes the message lgtm.v1.WorkflowBlock.
+ * Use `create(WorkflowBlockSchema)` to create a new message.
+ */
+export declare const WorkflowBlockSchema: GenMessage<WorkflowBlock>;
 
 /**
  * WorkflowMove is one move between phases.
@@ -2020,6 +2072,22 @@ export declare type WorkflowMove = Message<"lgtm.v1.WorkflowMove"> & {
    * @generated from field: string label = 5;
    */
   label: string;
+
+  /**
+   * The block of the phase from_phase_id that the move leaves. Empty for the phase as a whole.
+   * Stage 2, part 9, sprint D.
+   *
+   * @generated from field: string from_block_id = 6;
+   */
+  fromBlockId: string;
+
+  /**
+   * The block of the phase to_phase_id that the move enters. Empty for the phase as a whole.
+   * Stage 2, part 9, sprint D.
+   *
+   * @generated from field: string to_block_id = 7;
+   */
+  toBlockId: string;
 };
 
 /**
@@ -2270,6 +2338,15 @@ export declare type Team = Message<"lgtm.v1.Team"> & {
    * @generated from field: google.protobuf.Timestamp created_at = 8;
    */
   createdAt?: Timestamp | undefined;
+
+  /**
+   * True when the team's direct messages are readable only by the agents in them, and a worker
+   * posts only to its lead or a paired worker. The owner reads every channel all the same. A new
+   * team takes ServiceSettings.need_to_know. Stage 2, part 9, sprint I.
+   *
+   * @generated from field: bool need_to_know = 9;
+   */
+  needToKnow: boolean;
 };
 
 /**
@@ -2277,6 +2354,53 @@ export declare type Team = Message<"lgtm.v1.Team"> & {
  * Use `create(TeamSchema)` to create a new message.
  */
 export declare const TeamSchema: GenMessage<Team>;
+
+/**
+ * SetTeamNeedToKnowRequest turns a team's need-to-know on or off. Stage 2, part 9, sprint I.
+ *
+ * @generated from message lgtm.v1.SetTeamNeedToKnowRequest
+ */
+export declare type SetTeamNeedToKnowRequest = Message<"lgtm.v1.SetTeamNeedToKnowRequest"> & {
+  /**
+   * The identifier of the team.
+   *
+   * @generated from field: string team_id = 1;
+   */
+  teamId: string;
+
+  /**
+   * True to turn need-to-know on.
+   *
+   * @generated from field: bool on = 2;
+   */
+  on: boolean;
+};
+
+/**
+ * Describes the message lgtm.v1.SetTeamNeedToKnowRequest.
+ * Use `create(SetTeamNeedToKnowRequestSchema)` to create a new message.
+ */
+export declare const SetTeamNeedToKnowRequestSchema: GenMessage<SetTeamNeedToKnowRequest>;
+
+/**
+ * SetTeamNeedToKnowResponse returns the team after the change.
+ *
+ * @generated from message lgtm.v1.SetTeamNeedToKnowResponse
+ */
+export declare type SetTeamNeedToKnowResponse = Message<"lgtm.v1.SetTeamNeedToKnowResponse"> & {
+  /**
+   * The team as it is now.
+   *
+   * @generated from field: lgtm.v1.Team team = 1;
+   */
+  team?: Team | undefined;
+};
+
+/**
+ * Describes the message lgtm.v1.SetTeamNeedToKnowResponse.
+ * Use `create(SetTeamNeedToKnowResponseSchema)` to create a new message.
+ */
+export declare const SetTeamNeedToKnowResponseSchema: GenMessage<SetTeamNeedToKnowResponse>;
 
 /**
  * DeleteTeamRequest names a team to delete.
@@ -4347,6 +4471,17 @@ export declare const WorkService: GenService<{
     methodKind: "unary";
     input: typeof DeleteTeamRequestSchema;
     output: typeof DeleteTeamResponseSchema;
+  },
+  /**
+   * SetTeamNeedToKnow turns a team's need-to-know on or off. It requires Lgtm-Request-Key. A
+   * deleted team returns `failed_precondition`. Stage 2, part 9, sprint I.
+   *
+   * @generated from rpc lgtm.v1.WorkService.SetTeamNeedToKnow
+   */
+  setTeamNeedToKnow: {
+    methodKind: "unary";
+    input: typeof SetTeamNeedToKnowRequestSchema;
+    output: typeof SetTeamNeedToKnowResponseSchema;
   },
   /**
    * WatchProjectStages sends the phase and end result of one project, or of every project, then

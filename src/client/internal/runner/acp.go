@@ -189,6 +189,12 @@ type acpSessionSetup struct {
 	// Context receives each reading of the context that the adapter reports, or is nil
 	// (context_use.go).
 	Context *contextReporter
+	// Attachments is the agent's folder of attached files, which the session names as an
+	// additional directory when it opens, resumes or loads, or "" (attachments.go).
+	Attachments string
+	// RemoveCredits turns Claude Code's credit lines off for the session (harness_profile.go,
+	// claudeCreditSetting). Another harness has no such setting and is left as it is.
+	RemoveCredits bool
 }
 
 // acpToolServer is the tool server that the harness starts as a child process.
@@ -353,6 +359,7 @@ func (s *acpSession) sessionParams(directory string) any {
 				"content": []map[string]string{{"type": "text", "text": s.setup.Instructions}},
 			}
 		}
+		s.addAttachmentsDirectory(params)
 		return params
 	}
 	params := acpNewSessionParams(directory).(map[string]any)
@@ -370,7 +377,20 @@ func (s *acpSession) sessionParams(directory string) any {
 	if s.setup.Instructions != "" {
 		meta["systemPrompt"] = map[string]string{"append": s.setup.Instructions}
 	}
+	if s.setup.RemoveCredits {
+		options["settings"] = withoutClaudeCredits(options["settings"])
+	}
+	s.addAttachmentsDirectory(params)
 	return params
+}
+
+// addAttachmentsDirectory names the agent's folder of attached files as the session's additional
+// directory, so that the agent can read the files of its messages outside its worktree. Both pinned
+// adapters take the protocol's field additionalDirectories for a new, a resumed and a loaded session.
+func (s *acpSession) addAttachmentsDirectory(params map[string]any) {
+	if s.setup.Attachments != "" {
+		params["additionalDirectories"] = []string{s.setup.Attachments}
+	}
 }
 
 func acpDirectoryMatches(directory *os.File) bool {
@@ -599,6 +619,8 @@ type acpPromptHooks struct {
 	failedWrite func(int)
 	observed    func()
 	proof       func(error)
+	// files are the attached files of the message, or nil (attachments.go).
+	files *messageFiles
 }
 
 func (s *acpSession) prompt(ctx context.Context, text string, opts OutputOptions) (<-chan linkv1.TurnOutcome, error) {
@@ -609,13 +631,19 @@ func (s *acpSession) promptWithHooks(ctx context.Context, text string, opts Outp
 	if !s.ready {
 		return nil, acpSetupFailed
 	}
+	// The files are checked before the writer is taken: a file that changed after its fetch fails
+	// the prompt before its first byte.
+	blocks, err := promptBlocks(text, hooks.files)
+	if err != nil {
+		return nil, err
+	}
 	pending := &acpPending{
 		turn: make(chan linkv1.TurnOutcome, 1), observed: hooks.observed,
 		onProof: hooks.proof, builtins: s.builtins,
 		// A harness without a start report proves its turn by the written prompt.
 		proved: !harnessHasStartReport(s.harness),
 	}
-	err := s.withWriter(ctx, func() error {
+	err = s.withWriter(ctx, func() error {
 		if err := s.checkDirectory(); err != nil {
 			return err
 		}
@@ -638,7 +666,7 @@ func (s *acpSession) promptWithHooks(ctx context.Context, text string, opts Outp
 			return err
 		}
 		return s.writeWithHooks(ctx, acpRequest{Version: "2.0", ID: pending.id, Method: "session/prompt", Params: map[string]any{
-			"sessionId": s.id, "prompt": []map[string]string{{"type": "text", "text": text}},
+			"sessionId": s.id, "prompt": blocks,
 		}}, hooks)
 	})
 	if err != nil {

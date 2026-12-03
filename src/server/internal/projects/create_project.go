@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"path"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -64,6 +65,13 @@ type AgentLifecycle interface {
 // ErrLeadChoiceUnavailable reports that the requested harness choice is unavailable.
 var ErrLeadChoiceUnavailable = store.NewDomainError("The selected agent choice is not available on this machine.")
 
+// ErrLeadSignInUnavailable reports that the sign-in that New project names belongs to another
+// harness, is turned off, or cannot be used on the machine. Stage 2, part 6.
+var ErrLeadSignInUnavailable = store.NewDomainError("The selected sign-in cannot be used on this machine.")
+
+// leadSignInID is a lowercase UUID of 36 bytes, the form of a sign-in's identifier.
+var leadSignInID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+
 // SetAgentLifecycle installs the Agents dependency before the service starts serving.
 func (s *Service) SetAgentLifecycle(lifecycle AgentLifecycle) {
 	s.agents = lifecycle
@@ -89,7 +97,7 @@ func (s *Service) CreateProject(ctx context.Context, req *connect.Request[webv1.
 		!validOptionalProjectText(msg.ModelId, maxProjectChoiceBytes) ||
 		!validOptionalProjectText(msg.EffortId, maxProjectChoiceBytes) ||
 		(msg.PermissionLevel != nil && !validProjectPermission(permission)) ||
-		!validProjectKindChoices(msg) {
+		!validProjectKindChoices(msg) || (msg.SignInId != nil && !leadSignInID.MatchString(msg.GetSignInId())) {
 		return nil, projectError(connect.CodeInvalidArgument, "The identifier, turn, or agent choice is invalid.")
 	}
 	if msg.MergeTarget != nil && !validBranchName(*msg.MergeTarget) {
@@ -189,6 +197,10 @@ func createProjectReceipt(msg *webv1.CreateProjectRequest, key string) store.Req
 	}
 	fields := []string{msg.ClientId, msg.RepositoryId, msg.Goal, msg.Harness, msg.GetModelId(), msg.GetEffortId(), permission,
 		projectKind(msg.Kind), mergeTarget, msg.GetPlanGoalId()}
+	if msg.SignInId != nil {
+		// A sign-in is never empty, so a request with one never shares a fingerprint with one without.
+		fields = append(fields, msg.GetSignInId())
+	}
 	var fingerprint []byte
 	for _, field := range fields {
 		fingerprint = binary.BigEndian.AppendUint64(fingerprint, uint64(len(field)))
@@ -262,6 +274,11 @@ func (s *Service) startProject(ctx context.Context, tx *store.Tx, msg *webv1.Cre
 	}
 	if msg.Harness != "claude" && msg.Harness != "codex" {
 		return nil, errProjectHarnessUnsupported
+	}
+	// A machine whose last reported probe of its sandbox is absent or not "Works" runs no agent.
+	// Stage 2, part 12, rule 38.
+	if !machine.IsolationWorks() {
+		return nil, isolationUnavailable(machine.Name)
 	}
 	return s.saveProjectAndStart(ctx, tx, msg, repository, kind, folder, permission)
 }
@@ -382,17 +399,21 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
 		Id: leadID, ProjectId: id, ClientId: msg.ClientId, Name: leadName,
 		Role: webv1.AgentRole_AGENT_ROLE_PROJECT_LEAD, State: webv1.AgentState_AGENT_STATE_STARTING,
 		HoldsFolder: true, Harness: msg.Harness, ModelId: msg.ModelId, EffortId: msg.EffortId,
-		PermissionLevel: permission, Branch: branch,
+		PermissionLevel: permission, Branch: branch, SignInId: msg.SignInId,
 	}
+	// CreateLead chooses the lead's sign-in and may give the lead its model for new agents.
 	if err := s.agents.CreateLead(ctx, tx, lead, msg.Goal); err != nil {
 		if errors.Is(err, ErrLeadChoiceUnavailable) {
 			return nil, ErrLeadChoiceUnavailable
+		}
+		if errors.Is(err, ErrLeadSignInUnavailable) {
+			return nil, ErrLeadSignInUnavailable
 		}
 		return nil, err
 	}
 	start := &linkv1.StartAgent{
 		AgentId: leadID, Harness: msg.Harness, ResolvedPath: folder.resolvedPath, FirstCommit: folder.firstCommit,
-		Goal: msg.Goal, ModelId: msg.ModelId, EffortId: msg.EffortId,
+		Goal: msg.Goal, ModelId: lead.ModelId, EffortId: msg.EffortId, SignInId: lead.SignInId,
 		PermissionLevel: linkv1.PermissionLevel(linkv1.PermissionLevel_value[permission.String()]),
 		// A new agent's goal is its first thread item, so it opens turn 1.
 		OpeningTurn: 1,
@@ -414,6 +435,13 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
 		}
 		start.InstructionsSha256 = instructions.Hash()
 	}
+	// The lead's start carries the account that pushes for the project and the removal of agent
+	// credits. Stage 2, part 9, sprint B.
+	git, err := s.gitChoice(ctx, tx, id)
+	if err != nil {
+		return nil, err
+	}
+	start.GitIdentity, start.RemoveCredits = git.Identity, git.RemoveCredits
 	// The lead's start expects the account that the machine's harness is bound to now.
 	binding, binds := s.commands.(accountStartBinding)
 	if binds {
@@ -481,14 +509,31 @@ func projectNameText(name string) string {
 	return name[:end]
 }
 
+// isolationUnavailablePrefix begins the refusal of a project on a machine without working isolation.
+const isolationUnavailablePrefix = "Isolation unavailable on "
+
+// isolationUnavailable names the machine in the refusal, as the website shows it.
+func isolationUnavailable(machineName string) error {
+	return store.NewDomainError(isolationUnavailablePrefix + machineName)
+}
+
+// isIsolationUnavailable reports the refusal of isolationUnavailable. The store passes a domain
+// error through unchanged, so its sentence is its identity.
+func isIsolationUnavailable(err error) bool {
+	return err != nil && strings.HasPrefix(err.Error(), isolationUnavailablePrefix)
+}
+
 func createProjectError(err error) error {
+	if isIsolationUnavailable(err) {
+		return connect.NewError(connect.CodeFailedPrecondition, err)
+	}
 	switch err {
 	case errProjectRepositoryMissing:
 		return connect.NewError(connect.CodeNotFound, err)
 	case errProjectStartNotReady:
 		return connect.NewError(connect.CodeUnavailable, err)
 	case errProjectFolderUnusable, errProjectHarnessUnsupported, ErrLeadChoiceUnavailable, ErrUnknownPlanGoal,
-		errProjectMainBranchUnusable:
+		errProjectMainBranchUnusable, ErrLeadSignInUnavailable:
 		return connect.NewError(connect.CodeFailedPrecondition, err)
 	case errProjectFolderHeld, errProjectRepositoryHasAgent:
 		return connect.NewError(connect.CodeAlreadyExists, err)

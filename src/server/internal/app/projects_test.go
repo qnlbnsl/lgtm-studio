@@ -192,6 +192,13 @@ func (f *projectApp) openProjectPeer(t *testing.T, machine *machinetest.Machine)
 
 func (p *projectPeer) qualify(t *testing.T, facts *linkv1.Facts) {
 	t.Helper()
+	// From stage 2, part 12, a machine runs agents only when its sandbox works, as a client's probe
+	// reports it.
+	if facts.Isolation == nil {
+		facts = proto.CloneOf(facts)
+		facts.Isolation = &linkv1.Isolation{Kind: linkv1.IsolationKind_ISOLATION_KIND_BUBBLEWRAP,
+			State: linkv1.IsolationState_ISOLATION_STATE_WORKS}
+	}
 	p.event(t, &linkv1.Event{Report: &linkv1.Event_Facts{Facts: facts}})
 	p.event(t, &linkv1.Event{Report: &linkv1.Event_HarnessesFound{HarnessesFound: &linkv1.HarnessesFound{}}})
 	p.event(t, &linkv1.Event{Report: &linkv1.Event_AgentStarts{AgentStarts: &linkv1.AgentStarts{}}})

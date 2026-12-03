@@ -19,6 +19,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/reviews"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/testruns"
 )
 
 // lastAnswerLimit is the most bytes of a worker's last answer that read_worker returns.
@@ -110,16 +111,29 @@ func (p *Part) call(ctx context.Context, tx *store.Tx, machineID string, req *li
 			Kind: boardRefusal.Kind, Sentence: boardRefusal.Sentence,
 		}}}, nil
 	}
+	var testsRefusal *testruns.Refusal
+	if errors.As(err, &testsRefusal) {
+		return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_Refusal{Refusal: &linkv1.ToolRefusal{
+			Kind: testsRefusal.Kind, Sentence: testsRefusal.Sentence,
+		}}}, nil
+	}
 	return reply, err
 }
 
 func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *linkv1.CallToolRequest) (*linkv1.CallToolResponse, error) {
 	leadID := req.GetAgentId()
+	// Every agent with tools asks the owner. Stage 2, part 9, sprint I.
+	if ask, ok := req.GetTool().(*linkv1.CallToolRequest_AskOwner); ok {
+		return p.askOwner(ctx, tx, machineID, leadID, ask.AskOwner)
+	}
 	if set, ok := boardToolSet(req); ok {
 		return p.runBoard(ctx, tx, machineID, leadID, set, req)
 	}
 	if repositoryTool(req) {
 		return p.runRepository(ctx, tx, machineID, leadID, req)
+	}
+	if testruns.IsTool(req) {
+		return p.runTests(ctx, tx, machineID, leadID, req)
 	}
 	if err := p.workers.CheckCaller(ctx, tx, machineID, leadID); err != nil {
 		return nil, err
@@ -127,6 +141,10 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 	switch tool := req.GetTool().(type) {
 	case *linkv1.CallToolRequest_StartWorker:
 		request := tool.StartWorker
+		// The project's grant to plan or to start work. Stage 2, part 9, sprint I.
+		if err := p.checkLeadGrant(ctx, tx, leadID, startGrant(request)); err != nil {
+			return nil, err
+		}
 		// A worker started on a task of the board receives the task's brief as its first message,
 		// and a team lead the brief of its sprint.
 		task, err := p.startTask(ctx, tx, leadID, request)
@@ -355,6 +373,33 @@ type withParts struct {
 	work         *board.Board
 	reviews      *reviews.Reviews
 	repositories Repositories
+	tests        *testruns.Part
+	// asks and grants are the Requests part's ask_owner and the Projects part's grants of a lead.
+	// Stage 2, part 9, sprint I.
+	asks   Asker
+	grants LeadGrantReader
+}
+
+// SetTests installs the test runs of stage 2, part 11, which answer run_tests and read_test_run.
+// Call it once, before the server serves. Without it, those tools answer `unimplemented`.
+func (p *Part) SetTests(tests *testruns.Part) {
+	parts := p.parts()
+	parts.tests = tests
+	p.workers = parts
+}
+
+var errTestsMissing = errors.New("The test runs are not installed.")
+
+// runTests answers run_tests and read_test_run for any working agent of the machine.
+func (p *Part) runTests(ctx context.Context, tx *store.Tx, machineID, callerID string, req *linkv1.CallToolRequest) (*linkv1.CallToolResponse, error) {
+	tests := p.parts().tests
+	if tests == nil {
+		return nil, connect.NewError(connect.CodeUnimplemented, errTestsMissing)
+	}
+	if _, err := agents.CheckToolAgent(ctx, tx, machineID, callerID); err != nil {
+		return nil, err
+	}
+	return tests.CallTool(ctx, tx, machineID, req)
 }
 
 // parts returns the installed parts, with the record of workers.
@@ -437,6 +482,10 @@ func (p *Part) runBoard(ctx context.Context, tx *store.Tx, machineID, callerID s
 	reply := &linkv1.CallToolResponse{}
 	switch tool := req.GetTool().(type) {
 	case *linkv1.CallToolRequest_PlanSprint:
+		// The project's grant to plan. Stage 2, part 9, sprint I.
+		if err := p.checkLeadGrant(ctx, tx, callerID, webv1.LeadGrantKind_LEAD_GRANT_KIND_PLAN); err != nil {
+			return nil, err
+		}
 		result, err := work.PlanSprint(ctx, tx, callerID, tool.PlanSprint)
 		if err != nil {
 			return nil, err
@@ -682,7 +731,8 @@ func (p *Part) holdStartTask(ctx context.Context, tx *store.Tx, leadID string, r
 		}
 		label = proto.String(assigned.Label)
 	}
-	return label, board.TeamChanged(ctx, tx, workerID)
+	// The project lead's team takes its need-to-know with its first worker. Stage 2, part 9.
+	return label, work.TeamJoined(ctx, tx, workerID)
 }
 
 // reviewChoice returns what the start of a reviewer on a review task that the server added needs:

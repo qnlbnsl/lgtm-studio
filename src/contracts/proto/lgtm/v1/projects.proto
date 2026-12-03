@@ -874,6 +874,38 @@ message ProjectSettings {
   optional string full_run_action = 9;
   // True when the full run runs every night. True for a new project. From sprint F.
   bool nightly_full_run = 10;
+  // The machine on which the project's new agents start, "Runs on". Absent for the machine of
+  // the project's lead, Project.client_id. Running agents stay where they are. A machine that is
+  // not approved, or that holds no checkout of the repository, gets `failed_precondition`. From
+  // sprint I.
+  optional string new_agents_client_id = 11;
+  // Whether the lead may create sprints and teams, "Lead may plan". From sprint I.
+  LeadGrant lead_may_plan = 12;
+  // Whether the lead may start workers, "Lead may start work". From sprint I.
+  LeadGrant lead_may_start = 13;
+}
+
+// LeadGrant is whether a project's lead may do one kind of work, and whether the owner granted
+// it. The agreement of the end result still gates planning. Stage 2, part 9, sprint I.
+message LeadGrant {
+  // Whether the lead may act, may not act, or asks first.
+  LeadGrantSetting setting = 1;
+  // With LEAD_GRANT_SETTING_ASK: true after the owner accepted a lead's request for the grant,
+  // until the owner withdraws it with SetProjectSettings. A change of the setting clears it.
+  bool granted = 2;
+}
+
+// LeadGrantSetting is the owner's rule for one kind of a lead's work. Stage 2, part 9, sprint I.
+enum LeadGrantSetting {
+  // Unspecified means allowed, the setting of a new project.
+  LEAD_GRANT_SETTING_UNSPECIFIED = 0;
+  // The lead acts without asking.
+  LEAD_GRANT_SETTING_ALLOWED = 1;
+  // The lead may not act, and its tool is refused with TOOL_REFUSAL_KIND_GRANT_DENIED.
+  LEAD_GRANT_SETTING_DENIED = 2;
+  // The lead asks the owner with the tool ask_owner first. Until the owner grants it, its tool is
+  // refused with TOOL_REFUSAL_KIND_GRANT_NEEDED.
+  LEAD_GRANT_SETTING_ASK = 3;
 }
 
 // GithubAs is whose account acts on GitHub. Stage 2, part 9.

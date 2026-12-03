@@ -396,7 +396,7 @@ func TestHandshakeOpensStream(t *testing.T) {
 	sendHandshake(t, b, proofFrame(key, helloB.GetHello(), cB))
 	approved := requireWelcome(t, b)
 	if approved.GetLinkRevision() != LinkRevision || approved.GetLastEventNumber() != 42 ||
-		!proto.Equal(approved.GetState(), &linkv1.MachineState{Approval: linkv1.Approval_APPROVAL_APPROVED, Revision: 2, Name: "Approved machine"}) ||
+		!proto.Equal(approved.GetState(), &linkv1.MachineState{Approval: linkv1.Approval_APPROVAL_APPROVED, Revision: 2, Name: "Approved machine", RunsAgents: true}) ||
 		!validConnectionToken(approved.GetConnectionToken()) {
 		t.Error("Welcome did not use the standing and mark committed at approved admission.")
 	}

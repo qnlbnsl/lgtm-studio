@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"net/http"
+	"strconv"
 	"time"
 
 	"connectrpc.com/connect"
@@ -83,8 +84,26 @@ func (s *Service) ApproveClient(ctx context.Context, req *connect.Request[lgtmv1
 		return nil, recordError(err)
 	}
 	id := req.Msg.GetId()
-	write := recordRequest(req.Header(), lgtmv1connect.ClientServiceApproveClientProcedure, id, name)
+	// The roles join the receipt only when the request names one, so that a request without roles
+	// keeps the receipt it had before stage 2.
+	fields := []string{id, name}
+	if req.Msg.GetRunsAgents() || req.Msg.GetRunsTests() {
+		fields = append(fields, strconv.FormatBool(req.Msg.GetRunsAgents()), strconv.FormatBool(req.Msg.GetRunsTests()))
+	}
+	write := recordRequest(req.Header(), lgtmv1connect.ClientServiceApproveClientProcedure, fields...)
 	reply, err := s.store.WriteOnce(ctx, write, func(ctx context.Context, tx *store.Tx) ([]byte, error) {
+		// The approval dialog sends both roles, which are stored before the approval so that the
+		// approval raises the revision once. A request that names neither role keeps the stored
+		// roles, which run agents only, because the contract cannot tell an absent switch from one
+		// that is off. Stage 2, part 11.
+		if runsAgents, runsTests := req.Msg.GetRunsAgents(), req.Msg.GetRunsTests(); runsAgents || runsTests {
+			if _, err := s.registry.Lock(ctx, tx, id); err != nil {
+				return nil, err
+			}
+			if _, err := s.registry.SetRoles(ctx, tx, id, runsAgents, runsTests, 0); err != nil {
+				return nil, err
+			}
+		}
 		if err := s.registry.SetApproved(ctx, tx, id, name); err != nil {
 			return nil, err
 		}
@@ -143,6 +162,81 @@ func (s *Service) RenameClient(ctx context.Context, req *connect.Request[lgtmv1.
 	return connect.NewResponse(&lgtmv1.RenameClientResponse{}), nil
 }
 
+// errHoldsAgentWork refuses to turn "Agents" off while the machine holds a repository or a living
+// agent (rule 3 of part 11).
+var errHoldsAgentWork = store.NewDomainError("The machine holds a repository or a running agent.")
+
+// errTooManySlots refuses more test slots than the machine has processors.
+var errTooManySlots = store.NewDomainError("The test slots must be 1 to the number of processors of the machine.")
+
+// SetClientRoles sets the roles and the test slots of a machine. At least one role is on, and
+// "Agents" stays on while the machine holds a repository or a living agent. The machine receives
+// its new standing. Stage 2, part 11.
+func (s *Service) SetClientRoles(ctx context.Context, req *connect.Request[lgtmv1.SetClientRolesRequest]) (*connect.Response[lgtmv1.SetClientRolesResponse], error) {
+	msg := req.Msg
+	if !msg.GetRunsAgents() && !msg.GetRunsTests() {
+		return nil, recordError(ErrNoRole)
+	}
+	id := msg.GetId()
+	write := recordRequest(req.Header(), lgtmv1connect.ClientServiceSetClientRolesProcedure, id,
+		strconv.FormatBool(msg.GetRunsAgents()), strconv.FormatBool(msg.GetRunsTests()),
+		strconv.FormatUint(uint64(msg.GetTestSlots()), 10))
+	err := s.writeRecordChange(ctx, write, func(ctx context.Context, tx *store.Tx) error {
+		machine, err := s.registry.Lock(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		if processors := machine.Processors(); msg.GetTestSlots() > 4096 ||
+			(processors > 0 && msg.GetTestSlots() > processors) {
+			return errTooManySlots
+		}
+		if machine.RunsAgents && !msg.GetRunsAgents() {
+			var holds bool
+			if err := tx.QueryRow(ctx, `
+SELECT EXISTS (SELECT FROM repository_folders WHERE machine_id = $1)
+    OR EXISTS (SELECT FROM agents WHERE machine_id = $1 AND state IN ('starting', 'working', 'idle'))`,
+				id).Scan(&holds); err != nil {
+				return err
+			}
+			if holds {
+				return errHoldsAgentWork
+			}
+		}
+		changed, err := s.registry.SetRoles(ctx, tx, id, msg.GetRunsAgents(), msg.GetRunsTests(), msg.GetTestSlots())
+		if err != nil || !changed || machine.Approval != ApprovalApproved {
+			return err
+		}
+		machine, err = s.registry.Get(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		return s.enqueueStanding(ctx, tx, machine)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(&lgtmv1.SetClientRolesResponse{}), nil
+}
+
+// withRoles adds the roles, the test slots, the processor type and the test tools of a machine to
+// its projection. Stage 2, part 11.
+func withRoles(machine Machine, client *lgtmv1.Client) *lgtmv1.Client {
+	client.RunsAgents = machine.RunsAgents
+	client.RunsTests = machine.RunsTests
+	client.TestSlots = machine.TestSlots
+	var facts linkv1.Facts
+	if proto.Unmarshal(machine.Facts, &facts) == nil && facts.Arch != nil {
+		client.Arch = proto.String(facts.GetArch())
+	}
+	if found := machine.TestToolsFound(); found != nil {
+		for _, tool := range found.GetTools() {
+			client.TestTools = append(client.TestTools, &lgtmv1.InstalledHarness{Harness: tool.GetName(), Version: tool.Version})
+		}
+		client.TestMemoryCap = proto.Bool(found.GetMemoryCap())
+	}
+	return client
+}
+
 func (s *Service) enqueueStanding(ctx context.Context, tx *store.Tx, machine Machine) error {
 	if s.commands == nil {
 		return nil
@@ -186,9 +280,10 @@ func recordError(err error) error {
 		return connect.NewError(connect.CodeNotFound, err)
 	case ErrNameTaken, store.ErrRequestKeyConflict:
 		return connect.NewError(connect.CodeAlreadyExists, err)
-	case ErrNotWaiting, errRenameWaiting, errNotOnline, errNotConnected, store.ErrRequestFingerprintUnavailable:
+	case ErrNotWaiting, errRenameWaiting, errNotOnline, errNotConnected, store.ErrRequestFingerprintUnavailable,
+		errHoldsAgentWork:
 		return connect.NewError(connect.CodeFailedPrecondition, err)
-	case ErrInvalidName, store.ErrInvalidRequestKey, store.ErrInvalidRequest:
+	case ErrInvalidName, store.ErrInvalidRequestKey, store.ErrInvalidRequest, ErrNoRole, errTooManySlots:
 		return connect.NewError(connect.CodeInvalidArgument, err)
 	case ErrInvalidAddress, ErrNoCertificatePin:
 		return connect.NewError(connect.CodeFailedPrecondition, err)

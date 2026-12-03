@@ -13,7 +13,9 @@ import { PreviewService } from '@lgtm/api/preview';
 import { ProjectService } from '@lgtm/api/projects';
 import { RequestService } from '@lgtm/api/requests';
 import { SessionService, type GetServerResponse } from '@lgtm/api/session';
+import { SettingsService } from '@lgtm/api/settings';
 import { SignInService } from '@lgtm/api/signins';
+import { TestService } from '@lgtm/api/tests';
 import { UsageService } from '@lgtm/api/usage';
 import { WorkService } from '@lgtm/api/work';
 import { SAMPLE } from './address';
@@ -35,6 +37,8 @@ export interface Api {
   files: Client<typeof FileService>;
   git: Client<typeof GitService>;
   signIns: Client<typeof SignInService>;
+  settings: Client<typeof SettingsService>;
+  tests: Client<typeof TestService>;
 }
 export interface ServerCandidate { url: string; clients: Api; server: GetServerResponse }
 let current: ServerCandidate | null = null;
@@ -83,6 +87,8 @@ export async function openServer(url: string, sample: { signedIn: boolean }): Pr
     files: createClient(FileService, transport),
     git: createClient(GitService, transport),
     signIns: createClient(SignInService, transport),
+    settings: createClient(SettingsService, transport),
+    tests: createClient(TestService, transport),
   };
   const server = await clients.session.getServer({}, { timeoutMs: 6000 });
   if (server.product !== 'lgtm-studio') throw new WrongServer(t('server.api.open_server.what_answers_there_is_not_an'));

@@ -1,0 +1,201 @@
+// The settings of the service and of a project on the server (sprint B of the rest of the website).
+//
+// The server keeps one record of the service's settings, with a revision. The page reads it through one watch for the
+// whole session, and a change sends the whole record with the revision that the page read. A record of another
+// revision is refused, and the watch then brings the new one.
+//
+// The calls of a project, a machine's agent limit, the status of the server and the generated commit message are here
+// too, so the screens call one module for everything that sprint B made real.
+import { clone, create } from '@bufbuild/protobuf';
+import { Code, ConnectError, type CallOptions } from '@connectrpc/connect';
+import {
+  GithubAs, ProjectSettingsSchema, type Project as ProjectRecord, type ProjectSettings,
+} from '@lgtm/api/projects';
+import {
+  ServiceSettingsSchema, SettingsService, UpdateCheck, VaultState,
+  type CheckForUpdateResponse, type GetServerStatusResponse, type ServiceSettings, type WatchServiceSettingsResponse,
+} from '@lgtm/api/settings';
+import { update } from '../lib';
+import { t } from '../texts';
+import { offers } from './api';
+import { actionOptions, requestKey } from './agent-actions';
+import { captureSession, expireSession, followWatch, projectRecord, reason, type SessionScope, type WatchFeed } from './sync';
+
+export { GithubAs, UpdateCheck, VaultState };
+export type { CheckForUpdateResponse, GetServerStatusResponse, ProjectSettings, ServiceSettings };
+
+/** True when the server answers the settings of the service. */
+export const settingsOffered = (): boolean => offers(SettingsService.typeName);
+
+// ---- the session ---------------------------------------------------------------------
+interface Held {
+  scope: SessionScope;
+  feed: WatchFeed;
+  record?: { settings: ServiceSettings; effective: string };
+  saving: boolean;
+}
+let held: Held | undefined;
+// A changing call keeps its request key while its outcome is unknown, so a second click sends the same request.
+const keys = new Map<string, string>();
+
+function current(): Held | undefined {
+  const scope = captureSession();
+  if (!scope) return undefined;
+  if (held?.scope === scope) return held;
+  held?.feed.controller.abort();
+  keys.clear();
+  held = { scope, feed: { controller: new AbortController() }, saving: false };
+  const mine = held;
+  void followWatch(scope, mine.feed, (signal) => scope.clients.settings.watchServiceSettings({}, { signal }), (_s, frame: WatchServiceSettingsResponse) => {
+    const { change } = frame;
+    const view = change.case === 'all' ? change.value.views[0] : change.case === 'saved' ? change.value : undefined;
+    if (view?.settings) mine.record = { settings: view.settings, effective: view.effectivePublicAddress };
+  });
+  return mine;
+}
+
+const unanswered = (error: unknown) => !(error instanceof ConnectError) || error.code === Code.DeadlineExceeded || error.code === Code.Unavailable
+  || (error.code === Code.Unknown && error.cause instanceof TypeError);
+
+async function change<T>(intent: string, call: (scope: SessionScope, options: CallOptions) => Promise<T>): Promise<T> {
+  const scope = captureSession();
+  if (!scope) throw new ConnectError(t('server.sync.reason.the_server_did_not_answer'), Code.Unauthenticated);
+  const key = keys.get(intent) ?? requestKey();
+  keys.set(intent, key);
+  try {
+    const reply = await call(scope, actionOptions(scope, key, scope.signal));
+    keys.delete(intent);
+    return reply;
+  } catch (error) {
+    expireSession(scope, error);
+    if (!unanswered(error)) keys.delete(intent);
+    throw error;
+  }
+}
+
+async function read<T>(call: (scope: SessionScope, options: CallOptions) => Promise<T>): Promise<T> {
+  const scope = captureSession();
+  if (!scope) throw new ConnectError(t('server.sync.reason.the_server_did_not_answer'), Code.Unauthenticated);
+  try {
+    return await call(scope, { signal: scope.signal });
+  } catch (error) {
+    expireSession(scope, error);
+    throw error;
+  }
+}
+
+/** The sentence of a failed call. */
+export const failure = (error: unknown): string => reason(error);
+
+// ---- the settings of the service ----------------------------------------------------------
+/** The settings and the public address that takes effect, once the watch sent them. Reading starts the watch. */
+export function serviceSettings(): { settings: ServiceSettings; effective: string } | undefined {
+  return current()?.record;
+}
+
+/** True while a change of the settings waits for its answer. */
+export const settingsSaving = (): boolean => !!held?.saving && held.scope === captureSession();
+
+/**
+ * Changes the settings. The whole record goes to the server with the revision the page read, so a field that this
+ * page does not show keeps its value. Resolves to false and throws nothing when the server refused the change; the
+ * refusal's sentence is returned as `refused`.
+ */
+export async function saveServiceSettings(edit: (next: ServiceSettings) => void): Promise<{ stored: boolean; refused?: string }> {
+  const mine = current();
+  const record = mine?.record;
+  if (!mine || !record || mine.saving) return { stored: false };
+  const next = clone(ServiceSettingsSchema, record.settings);
+  edit(next);
+  mine.saving = true;
+  update(() => {});
+  try {
+    const reply = await change('service-settings:' + record.settings.revision,
+      (scope, options) => scope.clients.settings.setServiceSettings({ baseRevision: record.settings.revision, settings: next }, options));
+    // The reply holds the new revision. The watch sends the same record, with the address that takes effect.
+    if (held === mine && reply.settings && (!mine.record || mine.record.settings.revision < reply.settings.revision)) {
+      mine.record = { settings: reply.settings, effective: mine.record?.effective ?? '' };
+    }
+    return { stored: true };
+  } catch (error) {
+    return { stored: false, refused: failure(error) };
+  } finally {
+    mine.saving = false;
+    update(() => {});
+  }
+}
+
+/** The status of the server. */
+export const serverStatus = (): Promise<GetServerStatusResponse> => read((scope, options) => scope.clients.settings.getServerStatus({}, options));
+
+/** Asks whether a newer version exists. */
+export const checkForUpdate = (): Promise<CheckForUpdateResponse> => read((scope, options) => scope.clients.settings.checkForUpdate({}, options));
+
+/** Restarts the server. Its process ends one second after the answer, and the watches reconnect. */
+export async function restartServer(): Promise<void> {
+  await change('restart', (scope, options) => scope.clients.settings.restartServer({}, options));
+}
+
+/** Checks a public address as the server does: empty, or https with a host, no path, at most 512 bytes. */
+export function publicAddressProblem(value: string): string | null {
+  if (!value) return null;
+  if (new TextEncoder().encode(value).length > 512) return t('settings.remote.address_too_long');
+  if (!/^https:\/\//i.test(value)) return t('service.remote.the_public_address_must_start_with');
+  let url: URL;
+  try { url = new URL(value); } catch { return t('settings.remote.address_without_path'); }
+  // The address names a host, and an optional port, and nothing after it.
+  if (!url.hostname || url.username || url.password || url.search || url.hash || /^https:\/\/[^/]*\/./i.test(value)) return t('settings.remote.address_without_path');
+  return null;
+}
+
+// ---- a machine's agent limit -------------------------------------------------------------
+/** Sets a machine's agent limit, 1 to 64, or clears it with 0. */
+export async function setAgentLimit(clientId: string, limit: number): Promise<void> {
+  await change(`limit:${clientId}:${limit}`, (scope, options) => scope.clients.clients.setClientAgentLimit({ id: clientId, limit }, options));
+}
+
+// ---- a project ---------------------------------------------------------------------------
+/** The settings of a project as the server last sent them, with a new project's values when it sent none. */
+export function projectSettings(projectId: string): ProjectSettings {
+  return projectRecord(projectId)?.settings ?? create(ProjectSettingsSchema, { autoMergeFix: true, nightlyFullRun: true });
+}
+
+/** Renames a project. The branch keeps its name. */
+export async function renameProject(projectId: string, name: string): Promise<ProjectRecord | undefined> {
+  const reply = await change(`name:${projectId}:${name}`, (scope, options) => scope.clients.projects.updateProject({ projectId, name }, options));
+  return reply.project;
+}
+
+/** Changes a project's goal. The lead hears of it. */
+export async function setProjectGoal(projectId: string, goal: string): Promise<ProjectRecord | undefined> {
+  const reply = await change(`goal:${projectId}:${goal}`, (scope, options) => scope.clients.projects.updateProject({ projectId, goal }, options));
+  return reply.project;
+}
+
+/** Restores an archived project. */
+export async function restoreProject(projectId: string): Promise<ProjectRecord | undefined> {
+  const reply = await change('restore:' + projectId, (scope, options) => scope.clients.projects.restoreProject({ projectId }, options));
+  return reply.project;
+}
+
+/** Deletes an archived project. It leaves every list through the watches' removed arms. */
+export async function deleteProject(projectId: string): Promise<void> {
+  await change('delete:' + projectId, (scope, options) => scope.clients.projects.deleteProject({ projectId }, options));
+}
+
+/** Changes the settings of a project. The other settings keep the values the server sent. */
+export async function setProjectSettings(projectId: string, edit: (next: ProjectSettings) => void): Promise<ProjectRecord | undefined> {
+  const next = clone(ProjectSettingsSchema, projectSettings(projectId));
+  edit(next);
+  const reply = await change(`project-settings:${projectId}:${JSON.stringify(next, (_k, v: unknown) => typeof v === 'bigint' ? String(v) : v)}`,
+    (scope, options) => scope.clients.projects.setProjectSettings({ projectId, settings: next }, options));
+  return reply.project;
+}
+
+// ---- the generated commit message ----------------------------------------------------------
+/** Writes a commit message for the staged changes of a checkout, named by its key in the checkouts module. */
+export async function generateCommitMessage(checkoutKey: string): Promise<string> {
+  const place = checkoutKey.startsWith('f:') ? { case: 'folderId' as const, value: checkoutKey.slice(2) } : { case: 'agentId' as const, value: checkoutKey.slice(2) };
+  const reply = await read((scope, options) => scope.clients.git.generateCommitMessage({ checkout: { place } }, options));
+  return reply.message;
+}

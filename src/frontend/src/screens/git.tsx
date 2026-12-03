@@ -13,7 +13,8 @@ import { t as tx } from '../texts';
 import { timestampMs } from '@bufbuild/protobuf/wkt';
 import { ProjectMergeState } from '@lgtm/api/projects';
 import * as co from '../server/checkouts';
-import { projectRecord } from '../server/sync';
+import { projectRecord, reason } from '../server/sync';
+import { generateCommitMessage, serviceSettings, settingsOffered } from '../server/settings';
 
 // ---- the Git records --------------------------------------------------------------
 // The sample seeds these records, and the live website writes the same shapes from the engine.
@@ -758,6 +759,11 @@ export function AgentChanges({ s, agent, taskFiles, project }: { s: State; agent
 }
 
 // ---- changes ----------------------------------------------------------------------
+// The tip of Generate on a server names the model for Git messages, once the settings name one.
+const serverGitModel = (): string | undefined => {
+  const model = serviceSettings()?.settings.gitMessages;
+  return model ? tx('git.changes.writes_the_message_with_git_model', { git_model: model.modelId }) : undefined;
+};
 function FileRow({ f, selected, onSelect, actions }: { f: GitFile; selected: boolean; onSelect: () => void; actions: ComponentChildren }) {
   return <li class={cx('git-file', selected && 'sel')}>
     <button type="button" class="git-file-main" aria-current={selected ? 'true' : undefined} onClick={onSelect} title={f.path}>
@@ -790,6 +796,12 @@ function Changes({ s, w, mode, phone }: ViewProps) {
   const generate = () => {
     if (live.on) return refuse();
     if (!staged.length || writing) return;
+    // On a server, the model for Git messages writes one line from the staged changes.
+    if (w.serverKey) {
+      setWriting(true);
+      generateCommitMessage(w.serverKey).then((message) => setUi({ message }), (e) => act.toast(reason(e), 'error')).finally(() => setWriting(false));
+      return;
+    }
     setWriting(true);
     act.sampleLater(() => {
       setWriting(false);
@@ -840,7 +852,8 @@ function Changes({ s, w, mode, phone }: ViewProps) {
         <div class="row">
           {/* The list under this line counts the staged files, so the line says only what blocks a commit. */}
           <span class="muted grow truncate" title={why}>{why}</span>
-          {!w.serverKey && <button type="button" class="btn sm ghost" disabled={!staged.length || writing || !!w.merge} data-tip={s.settings.gitModel ? tx('git.changes.writes_the_message_with_git_model', { git_model: s.settings.gitModel }) : tx('git.changes.writes_the_message_with_haiku_5')} onClick={generate}>
+          {(!w.serverKey || settingsOffered()) && <button type="button" class="btn sm ghost" disabled={!staged.length || writing || !!w.merge || (!!w.serverKey && (readOnly || !!w.readOnly || !!w.busy))}
+            data-tip={w.serverKey ? serverGitModel() : s.settings.gitModel ? tx('git.changes.writes_the_message_with_git_model', { git_model: s.settings.gitModel }) : tx('git.changes.writes_the_message_with_haiku_5')} onClick={generate}>
             <Icon name={writing ? 'loader-circle' : 'sparkles'} size={13} class={writing ? 'spin' : ''} />
             {tx('git.changes.generate')}
           </button>}

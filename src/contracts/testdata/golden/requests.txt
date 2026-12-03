@@ -26,11 +26,19 @@ message lgtm.v1.Request
   13 closed_at google.protobuf.Timestamp optional
   14 answer lgtm.v1.RequestAnswer optional
   15 rule lgtm.v1.PermissionRule optional
+  16 recommendation string optional
+  17 rationale string optional
+  18 references string repeated
+  19 task_id string optional
+  20 sprint_id string optional
+  21 statement uint32 optional
+  22 grant lgtm.v1.LeadGrantKind
 message lgtm.v1.RequestAnswer
   1 by lgtm.v1.RequestAnswerer
   2 decision lgtm.v1.RequestDecision oneof=answer
   3 choice uint32 oneof=answer
   4 answers lgtm.v1.QuestionAnswers oneof=answer
+  5 accepted bool oneof=answer
 message lgtm.v1.RuleOption
   1 id uint32
   2 match lgtm.v1.RuleMatch
@@ -53,6 +61,7 @@ message lgtm.v1.AnswerRequestRequest
   2 decision lgtm.v1.RequestDecision oneof=answer
   3 choice uint32 oneof=answer
   4 answers lgtm.v1.QuestionAnswers oneof=answer
+  6 accept bool oneof=answer
   5 rule_option uint32 optional
 message lgtm.v1.AnswerRequestResponse
   1 request lgtm.v1.Request
@@ -111,6 +120,10 @@ message lgtm.v1.QuestionAnswers
 message lgtm.v1.QuestionAnswer
   1 options uint32 repeated
   2 text string optional
+enum lgtm.v1.LeadGrantKind
+  0 LEAD_GRANT_KIND_UNSPECIFIED
+  1 LEAD_GRANT_KIND_PLAN
+  2 LEAD_GRANT_KIND_START_WORK
 enum lgtm.v1.RequestState
   0 REQUEST_STATE_UNSPECIFIED
   1 REQUEST_STATE_OPEN

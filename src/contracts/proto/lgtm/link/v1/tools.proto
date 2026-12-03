@@ -39,6 +39,7 @@ package lgtm.link.v1;
 
 import "google/protobuf/timestamp.proto";
 import "lgtm/link/v1/agents.proto";
+import "lgtm/link/v1/requests.proto";
 import "lgtm/link/v1/tests.proto";
 
 option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1;linkv1";
@@ -131,6 +132,8 @@ message CallToolRequest {
     // Read the server's account of a test run. A lead, a worker and the agent of a repository.
     // Stage 2, part 11.
     ReadTestRunRequest read_test_run = 47;
+    // Ask the owner a question or a decision. Every agent with tools. Stage 2, part 9, sprint I.
+    AskOwnerRequest ask_owner = 48;
 
     // Leave 20 unassigned, because the result's refusal uses it.
   }
@@ -214,6 +217,8 @@ message CallToolResponse {
     RunTestsResult run_tests = 46;
     // The server's account of the test run.
     ReadTestRunResult read_test_run = 47;
+    // The request that the owner will answer.
+    AskOwnerResult ask_owner = 48;
     // The server refused the call.
     ToolRefusal refusal = 20;
   }
@@ -515,6 +520,11 @@ enum ToolRefusalKind {
   TOOL_REFUSAL_KIND_NO_TEST_DEFINITION = 48;
   // The test run does not exist. Stage 2, part 11.
   TOOL_REFUSAL_KIND_UNKNOWN_TEST_RUN = 49;
+  // The project's setting for this work is "ask", and the owner has not granted it. The lead asks
+  // with ask_owner and the grant. Stage 2, part 9, sprint I.
+  TOOL_REFUSAL_KIND_GRANT_NEEDED = 50;
+  // The project's setting for this work is "not allowed". Stage 2, part 9, sprint I.
+  TOOL_REFUSAL_KIND_GRANT_DENIED = 51;
 }
 
 // PlanSprintRequest plans a sprint of the caller's project. A plan is text, the path of a file in
@@ -1701,4 +1711,52 @@ message ReadTestRunRequest {
 message ReadTestRunResult {
   // The account, at most 32 KiB.
   string text = 1;
+}
+
+// AskOwnerRequest asks the owner a question or a decision. The server stores a request of the
+// public RequestService, shown as a question with what the agent gave, and returns at once. The
+// owner's answer reaches the agent as a message of the server. A task that the project does not
+// hold is refused with TOOL_REFUSAL_KIND_TASK_UNKNOWN, and a statement that its end result does
+// not hold, or a value that breaks its rule, with TOOL_REFUSAL_KIND_INVALID_REQUEST. Stage 2,
+// part 9, sprint I.
+message AskOwnerRequest {
+  // The nonblank question, at most 2,048 bytes.
+  string question = 1;
+  // A short header, at most 128 bytes. Empty for none.
+  string header = 2;
+  // The options to choose from, at most 8. Empty for a question of free text.
+  repeated QuestionOption options = 3;
+  // True when several options may be chosen.
+  bool multiple = 4;
+  // The answer that the agent recommends, at most 1,024 bytes. Absent for none. When it equals
+  // the label of an option, "Accept" chooses that option.
+  optional string recommendation = 5;
+  // Why the agent recommends it, at most 4,096 bytes. Absent for none.
+  optional string rationale = 6;
+  // The evidence: paths, addresses, commits or post identifiers, at most 16, each at most 1,024
+  // bytes.
+  repeated string references = 7;
+  // The task of the project that the question is about and that waits on it. Absent for none.
+  optional string task_id = 8;
+  // The number of the end result's statement that the question is about. Absent for none.
+  optional uint32 statement = 9;
+  // The grant of the project that a lead asks for. Unspecified for none. Only a lead may name
+  // one, and only for a setting of "ask".
+  LeadGrantKind grant = 10;
+}
+
+// AskOwnerResult holds the request that the owner will answer. Stage 2, part 9, sprint I.
+message AskOwnerResult {
+  // The identifier of the request.
+  string request_id = 1;
+}
+
+// LeadGrantKind names one grant of a project's lead. It is a copy of the public enum of the same
+// name. Stage 2, part 9, sprint I.
+enum LeadGrantKind {
+  LEAD_GRANT_KIND_UNSPECIFIED = 0;
+  // Create sprints and teams.
+  LEAD_GRANT_KIND_PLAN = 1;
+  // Start the workers.
+  LEAD_GRANT_KIND_START_WORK = 2;
 }

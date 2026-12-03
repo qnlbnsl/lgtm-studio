@@ -48,6 +48,12 @@ message ServiceSettings {
   bool phone_offer_dismissed = 9;
   // True when the owner finished the first run. From sprint E.
   bool first_run_done = 10;
+  // The workspace folder of new repositories, an absolute path of at most 4,096 bytes. Empty for
+  // none. From sprint I.
+  string workspace_folder = 11;
+  // True when a new team starts with need-to-know on. False by default. From sprint I. The
+  // permission level of new agents is PermissionSettings.lead_level of RequestService.
+  bool need_to_know = 12;
 }
 
 // GitMessagesModel is the model that writes commit messages.

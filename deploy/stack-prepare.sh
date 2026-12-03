@@ -59,6 +59,17 @@ publish_file() {
     trap - EXIT HUP INT TERM
 }
 
+# The folder of workflow files belongs to the owner of the state directory and to the group of the
+# server's user 10001, with mode 775, so that both write it: the owner by hand, the server for a
+# save from the website. Only root may give the folder to that group, so this runs in the prepare
+# container. $1 is the state directory.
+prepare_workflows_group() {
+    [ ! -L "$1/workflows" ] || fail 'The folder of workflow files must not be a link.'
+    mkdir -p -- "$1/workflows"
+    chown -h "$(stat -c %u "$1"):10001" "$1/workflows"
+    chmod 0775 -- "$1/workflows"
+}
+
 prepare_db_files() {
     data=/var/lib/postgresql/data
     chown 70:70 "$data"
@@ -68,6 +79,7 @@ prepare_db_files() {
         fresh=no
     fi
     private_directory /state
+    prepare_workflows_group /state
     for folder in bao admin server; do
         private_directory "/state/$folder"
         chown 0:0 "/state/$folder"
@@ -160,12 +172,13 @@ SQL
 }
 
 # The folder of workflow files belongs to the owner of the state directory, who writes its files
-# without root. The server's user 10001 reads it through a read-only bind, so it stays readable.
+# without root. The prepare container gave it to the group of the server's user 10001, which writes
+# it through a read-write bind, so it stays writable by that group.
 prepare_workflows_folder() {
     folder=$LGTM_STACK_STATE_DIR/workflows
     [ ! -L "$folder" ] || fail 'The folder of workflow files must not be a link.'
     mkdir -p -- "$folder"
-    chmod 0755 -- "$folder"
+    chmod 0775 -- "$folder"
 }
 
 case "${1:-}" in

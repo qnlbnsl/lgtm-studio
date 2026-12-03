@@ -227,7 +227,7 @@ message lgtm.link.v1.GetSignInRequest
 message lgtm.link.v1.GetSignInResponse
   1 revision uint64
   2 claude_token string oneof=material
-  3 codex_session bytes oneof=material
+  3 session_document bytes oneof=material
   4 api_key string oneof=material
   5 gemini_document bytes oneof=material
   6 platform lgtm.link.v1.PlatformSecret oneof=material
@@ -855,3 +855,20 @@ enum lgtm.link.v1.TestJobFault
   5 TEST_JOB_FAULT_STOPPED
   6 TEST_JOB_FAULT_INTERRUPTED
   7 TEST_JOB_FAULT_OTHER
+message lgtm.link.v1.AskOwnerRequest
+  1 question string
+  2 header string
+  3 options lgtm.link.v1.QuestionOption repeated
+  4 multiple bool
+  5 recommendation string optional
+  6 rationale string optional
+  7 references string repeated
+  8 task_id string optional
+  9 statement uint32 optional
+  10 grant lgtm.link.v1.LeadGrantKind
+message lgtm.link.v1.AskOwnerResult
+  1 request_id string
+enum lgtm.link.v1.LeadGrantKind
+  0 LEAD_GRANT_KIND_UNSPECIFIED
+  1 LEAD_GRANT_KIND_PLAN
+  2 LEAD_GRANT_KIND_START_WORK

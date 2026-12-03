@@ -1,9 +1,12 @@
 package link
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
+	"io"
 	"sync"
 	"time"
 	"unicode/utf8"
@@ -12,6 +15,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/enroll"
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/testsource"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/transport"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1/linkv1connect"
@@ -52,6 +56,26 @@ var newCallLinkClient = func(server enroll.Server) (linkv1connect.LinkServiceCli
 	return client, httpClient.CloseIdleConnections, nil
 }
 
+// attachmentPartLimit is the largest part of an attached file that ReadAttachment returns, and
+// attachmentReadLimit the read limit of its reply, which leaves room for the message's own fields
+// (stage 2, part 8). The other calls keep the limit of a message of the link.
+const (
+	attachmentPartLimit = 1 << 20
+	attachmentReadLimit = attachmentPartLimit + 4<<10
+)
+
+// newAttachmentLinkClient makes the client of ReadAttachment for one run, whose read limit takes a
+// part of 1 MiB. Tests replace it.
+var newAttachmentLinkClient = func(server enroll.Server) (linkv1connect.LinkServiceClient, func(), error) {
+	httpClient, err := transport.NewHTTPClient(server.Address, server.CertificateKeySHA256)
+	if err != nil {
+		return nil, nil, err
+	}
+	client := linkv1connect.NewLinkServiceClient(httpClient, server.Address,
+		connect.WithReadMaxBytes(attachmentReadLimit), connect.WithSendMaxBytes(linkMessageLimit))
+	return client, httpClient.CloseIdleConnections, nil
+}
+
 // Calls is the caller of the calls beside the stream, GetStartInstructions and CallTool. The
 // process makes one with NewCalls, gives it to Run through RunOptions.Calls, and gives it to the
 // runner. A call presents the connection token of the machine's current stream. It waits while
@@ -71,6 +95,8 @@ type Calls struct {
 	wanted  chan struct{}
 	// toolBudget bounds the tries of one CallTool. Tests shorten it.
 	toolBudget time.Duration
+	// attachments is the client of ReadAttachment, with a read limit of its own.
+	attachments linkv1connect.LinkServiceClient
 }
 
 // NewCalls returns a caller with no run bound. Its calls wait until Run binds a stream.
@@ -107,17 +133,26 @@ func (c *Calls) bindRun(server enroll.Server, runID string, filter *OutgoingFilt
 		// Every call waits and then reports the server unavailable, as during an outage.
 		client, retire = nil, nil
 	}
+	attachments, retireAttachments, err := newAttachmentLinkClient(server)
+	if err != nil {
+		// ReadAttachment waits and then reports the server unavailable.
+		attachments, retireAttachments = nil, nil
+	}
 	c.mu.Lock()
 	c.client, c.runID, c.filter, c.token = client, runID, filter, ""
+	c.attachments = attachments
 	c.wakeLocked()
 	c.mu.Unlock()
 	return func() {
 		c.mu.Lock()
-		c.client, c.token = nil, ""
+		c.client, c.token, c.attachments = nil, "", nil
 		c.wakeLocked()
 		c.mu.Unlock()
 		if retire != nil {
 			retire()
+		}
+		if retireAttachments != nil {
+			retireAttachments()
 		}
 	}
 }
@@ -210,6 +245,44 @@ func (c *Calls) CallTool(ctx context.Context, request *linkv1.CallToolRequest) (
 	return response, nil
 }
 
+// ReadAttachment reads a part of a file that the owner attached to a message of the start: the bytes
+// from offset, at most 1 MiB, and the whole size (stage 2, part 8). It tries until ctx ends; the
+// link bounds it by the expiry of the message's command. Checking the file is the runner's work
+// (runner.FetchMessageFiles).
+func (c *Calls) ReadAttachment(ctx context.Context, agentID, startID, attachmentID string, offset uint64) (*linkv1.ReadAttachmentResponse, error) {
+	if c == nil || !validLinkCommandID(agentID) || !validLinkCommandID(startID) || !validLinkCommandID(attachmentID) {
+		return nil, fmt.Errorf("%w: the agent, the start or the attachment is not a canonical identifier", ErrCallRefused)
+	}
+	message := &linkv1.ReadAttachmentRequest{AgentId: agentID, StartId: startID, AttachmentId: attachmentID, Offset: offset}
+	if err := c.screen(message); err != nil {
+		return nil, err
+	}
+	var result *linkv1.ReadAttachmentResponse
+	err := c.withToken(ctx, func(ctx context.Context, _ linkv1connect.LinkServiceClient, token string) error {
+		c.mu.Lock()
+		client := c.attachments
+		c.mu.Unlock()
+		if client == nil {
+			return connect.NewError(connect.CodeUnavailable, errors.New("no client of attachments"))
+		}
+		request := connect.NewRequest(message)
+		request.Header().Set(linkTokenHeader, token)
+		response, err := client.ReadAttachment(ctx, request)
+		if err != nil {
+			return err
+		}
+		result = response.Msg
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	if len(result.GetData()) > attachmentPartLimit {
+		return nil, fmt.Errorf("%w: the part is larger than 1 MiB", ErrCallRefused)
+	}
+	return result, nil
+}
+
 // GetSignIn fetches the secret of a sign-in for a start or a description of this machine (stage 2,
 // part 6, rule 15). It tries until ctx ends; the runner bounds it by the start's 120 seconds. The
 // reply holds a secret: it is never stored or logged, and the caller registers it with the
@@ -230,6 +303,210 @@ func (c *Calls) GetSignIn(ctx context.Context, signInID string) (*linkv1.GetSign
 	return response, nil
 }
 
+// PutSignIn stores a sign-in that a sign-in attempt of this machine read (stage 2, part 6, rules 64
+// and 66). It tries until ctx ends; the attempt bounds it. The request holds a secret, which the
+// output filter knows already, so the request skips the filter's screening; it is never stored or
+// logged.
+func (c *Calls) PutSignIn(ctx context.Context, request *linkv1.PutSignInRequest) (*linkv1.PutSignInResponse, error) {
+	if !validPutSignIn(request) {
+		return nil, fmt.Errorf("%w: the sign-in breaks a value rule", ErrCallRefused)
+	}
+	return call(ctx, c, request, func(ctx context.Context, client linkv1connect.LinkServiceClient, request *connect.Request[linkv1.PutSignInRequest]) (*connect.Response[linkv1.PutSignInResponse], error) {
+		return client.PutSignIn(ctx, request)
+	})
+}
+
+// validPutSignIn checks PutSignIn's bounds: a sign-in, an optional attempt, and exactly one document,
+// a session document of one to 32,768 bytes or a Claude Code token.
+func validPutSignIn(request *linkv1.PutSignInRequest) bool {
+	if request == nil || !validCommandID(request.GetSignInId()) ||
+		request.AttemptId != nil && !validCommandID(request.GetAttemptId()) {
+		return false
+	}
+	switch document := request.GetDocument().(type) {
+	case *linkv1.PutSignInRequest_SessionDocument:
+		return len(document.SessionDocument) > 0 && len(document.SessionDocument) <= sessionDocumentLimit
+	case *linkv1.PutSignInRequest_ClaudeToken:
+		return validSignInToken(document.ClaudeToken)
+	default:
+		return false
+	}
+}
+
+// sessionDocumentLimit is the largest session document of a sign-in.
+const sessionDocumentLimit = 32768
+
+// validSignInToken accepts one to 4,096 bytes of printable ASCII without spaces.
+func validSignInToken(token string) bool {
+	if token == "" || len(token) > 4096 {
+		return false
+	}
+	for i := range len(token) {
+		if token[i] < 0x21 || token[i] > 0x7e {
+			return false
+		}
+	}
+	return true
+}
+
+// HasTestSource asks whether the server holds a packed source (stage 2, part 11, rule 19). It tries
+// until ctx ends.
+func (c *Calls) HasTestSource(ctx context.Context, request *linkv1.HasTestSourceRequest) (*linkv1.HasTestSourceResponse, error) {
+	if c == nil || !validSourceHeader(request.GetHeader()) {
+		return nil, fmt.Errorf("%w: the source's header breaks a value rule", ErrCallRefused)
+	}
+	return call(ctx, c, request, func(ctx context.Context, client linkv1connect.LinkServiceClient, request *connect.Request[linkv1.HasTestSourceRequest]) (*connect.Response[linkv1.HasTestSourceResponse], error) {
+		return client.HasTestSource(ctx, request)
+	})
+}
+
+// PutTestSource sends a packed source: the header, then the pieces of what open returns, of at
+// most 32 KiB each, in order (rule 19). Each try opens the source again from its start. It tries
+// until ctx ends. The pieces are the repository's files and do not pass the outgoing filter; the
+// header does.
+func (c *Calls) PutTestSource(ctx context.Context, header *linkv1.TestSourceHeader, open func() (io.ReadCloser, error)) (*linkv1.PutTestSourceResponse, error) {
+	if c == nil || open == nil || !validSourceHeader(header) {
+		return nil, fmt.Errorf("%w: the source's header breaks a value rule", ErrCallRefused)
+	}
+	first := &linkv1.PutTestSourceRequest{Part: &linkv1.PutTestSourceRequest_Header{Header: header}}
+	if err := c.screen(first); err != nil {
+		return nil, err
+	}
+	var result *linkv1.PutTestSourceResponse
+	err := c.withToken(ctx, func(ctx context.Context, client linkv1connect.LinkServiceClient, token string) error {
+		source, err := open()
+		if err != nil {
+			return fmt.Errorf("%w: the source could not be read: %w", ErrCallRefused, err)
+		}
+		defer source.Close()
+		stream := client.PutTestSource(ctx)
+		stream.RequestHeader().Set(linkTokenHeader, token)
+		sendErr := stream.Send(first)
+		var readErr error
+		if sendErr == nil {
+			sent := uint64(0)
+			sendErr = testsource.Chunks(source, func(piece []byte) error {
+				sent += uint64(len(piece))
+				if sent > header.GetSizeBytes() {
+					readErr = errors.New("the source is longer than its header says")
+					return readErr
+				}
+				return stream.Send(&linkv1.PutTestSourceRequest{Part: &linkv1.PutTestSourceRequest_Data{Data: piece}})
+			})
+			if sendErr != nil && !errors.Is(sendErr, io.EOF) && readErr == nil {
+				// A send fails with io.EOF when the server ended the stream; another error is a read.
+				readErr = sendErr
+			}
+		}
+		response, err := stream.CloseAndReceive()
+		switch {
+		case readErr != nil:
+			return fmt.Errorf("%w: %w", ErrCallRefused, readErr)
+		case err != nil:
+			return err
+		}
+		result = response.Msg
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return result, nil
+}
+
+// GetTestSource fetches the source of a job into out (rule 21). The first frame is the header,
+// whose tree must be treeID, and the data that follows must match its size and SHA-256. It tries
+// again while nothing was written to out; a stream that breaks later is ErrCallUnavailable, and
+// the caller starts again with an empty out. It tries until ctx ends.
+func (c *Calls) GetTestSource(ctx context.Context, jobID, treeID string, out io.Writer) (*linkv1.TestSourceHeader, error) {
+	if c == nil || out == nil || !validLinkCommandID(jobID) || !validTreeID(treeID) {
+		return nil, fmt.Errorf("%w: the job or the tree breaks a value rule", ErrCallRefused)
+	}
+	message := &linkv1.GetTestSourceRequest{JobId: jobID, TreeId: treeID}
+	if err := c.screen(message); err != nil {
+		return nil, err
+	}
+	var header *linkv1.TestSourceHeader
+	err := c.withToken(ctx, func(ctx context.Context, client linkv1connect.LinkServiceClient, token string) error {
+		request := connect.NewRequest(message)
+		request.Header().Set(linkTokenHeader, token)
+		stream, err := client.GetTestSource(ctx, request)
+		if err != nil {
+			return err
+		}
+		defer stream.Close()
+		header = nil
+		digest := sha256.New()
+		var received uint64
+		for stream.Receive() {
+			switch part := stream.Msg().GetPart().(type) {
+			case *linkv1.GetTestSourceResponse_Header:
+				if header != nil || !validSourceHeader(part.Header) || part.Header.GetTreeId() != treeID {
+					return fmt.Errorf("%w: the source's header breaks a value rule", ErrCallRefused)
+				}
+				header = part.Header
+			case *linkv1.GetTestSourceResponse_Data:
+				data := part.Data
+				if header == nil || len(data) == 0 || len(data) > testsource.ChunkBytes ||
+					received+uint64(len(data)) > header.GetSizeBytes() {
+					return fmt.Errorf("%w: a piece of the source breaks a value rule", ErrCallRefused)
+				}
+				if _, err := out.Write(data); err != nil {
+					return fmt.Errorf("%w: the source could not be written: %w", ErrCallRefused, err)
+				}
+				digest.Write(data)
+				received += uint64(len(data))
+			default:
+				return fmt.Errorf("%w: a frame of the source holds nothing", ErrCallRefused)
+			}
+		}
+		if err := stream.Err(); err != nil {
+			if received > 0 {
+				return fmt.Errorf("%w: %w", errStreamCut, err)
+			}
+			return err
+		}
+		if header == nil || received != header.GetSizeBytes() || !bytes.Equal(digest.Sum(nil), header.GetSha256()) {
+			return fmt.Errorf("%w: the source does not match its size or SHA-256", ErrCallRefused)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return header, nil
+}
+
+// validSourceHeader checks the header of a source: an owner, a tree, a size of at most 256 MiB and
+// a SHA-256 of 32 bytes.
+func validSourceHeader(header *linkv1.TestSourceHeader) bool {
+	if header == nil || !validTreeID(header.GetTreeId()) || header.GetSizeBytes() == 0 ||
+		header.GetSizeBytes() > testsource.MaxSourceBytes || len(header.GetSha256()) != sha256.Size {
+		return false
+	}
+	switch owner := header.GetOwner().(type) {
+	case *linkv1.TestSourceHeader_Agent:
+		return validLinkCommandID(owner.Agent.GetAgentId()) && validLinkCommandID(owner.Agent.GetStartId())
+	case *linkv1.TestSourceHeader_RunId:
+		return validLinkCommandID(owner.RunId)
+	default:
+		return false
+	}
+}
+
+// validTreeID says whether id is a tree identifier: 40 or 64 lowercase hexadecimal characters.
+func validTreeID(id string) bool {
+	if len(id) != 40 && len(id) != 64 {
+		return false
+	}
+	for _, c := range id {
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
+}
+
 // call sends one request with the current token until a final answer or the end of ctx.
 func call[Req, Res any, Message interface {
 	*Req
@@ -247,6 +524,31 @@ func call[Req, Res any, Message interface {
 	if err := c.screen(message); err != nil {
 		return zero, err
 	}
+	var result *Res
+	err := c.withToken(ctx, func(ctx context.Context, client linkv1connect.LinkServiceClient, token string) error {
+		request := connect.NewRequest((*Req)(message))
+		request.Header().Set(linkTokenHeader, token)
+		response, err := send(ctx, client, request)
+		if err != nil {
+			return err
+		}
+		result = response.Msg
+		return nil
+	})
+	if err != nil {
+		return zero, err
+	}
+	return result, nil
+}
+
+// errStreamCut says that a streamed call broke after it delivered a part of its data, so that it
+// cannot be tried again from where it stopped. The caller sees ErrCallUnavailable.
+var errStreamCut = errors.New("link: the stream broke after it began")
+
+// withToken runs attempt with the client and the current token until a final answer or the end
+// of ctx. It waits while the machine has no current stream, and tries again on `unavailable` and
+// after `unauthenticated`. An error of attempt that already says ErrCallRefused is final as it is.
+func (c *Calls) withToken(ctx context.Context, attempt func(context.Context, linkv1connect.LinkServiceClient, string) error) error {
 	delay := callRetryFirst
 	var last error
 	for {
@@ -271,18 +573,22 @@ func call[Req, Res any, Message interface {
 			c.waiters--
 			c.mu.Unlock()
 			if ctx.Err() != nil {
-				return zero, errors.Join(ErrCallUnavailable, last, ctx.Err())
+				return errors.Join(ErrCallUnavailable, last, ctx.Err())
 			}
 			continue
 		}
-		request := connect.NewRequest((*Req)(message))
-		request.Header().Set(linkTokenHeader, token)
-		response, err := send(ctx, client, request)
+		err := attempt(ctx, client, token)
 		if err == nil {
-			return response.Msg, nil
+			return nil
 		}
 		if ctx.Err() != nil {
-			return zero, errors.Join(ErrCallUnavailable, err, ctx.Err())
+			return errors.Join(ErrCallUnavailable, err, ctx.Err())
+		}
+		switch {
+		case errors.Is(err, ErrCallRefused):
+			return err
+		case errors.Is(err, errStreamCut):
+			return errors.Join(ErrCallUnavailable, err)
 		}
 		last = err
 		switch connect.CodeOf(err) {
@@ -292,7 +598,7 @@ func call[Req, Res any, Message interface {
 			continue
 		case connect.CodeUnavailable:
 		default:
-			return zero, fmt.Errorf("%w: %w", ErrCallRefused, err)
+			return fmt.Errorf("%w: %w", ErrCallRefused, err)
 		}
 		timer := time.NewTimer(delay)
 		select {
@@ -301,7 +607,7 @@ func call[Req, Res any, Message interface {
 			timer.Stop()
 		case <-ctx.Done():
 			timer.Stop()
-			return zero, errors.Join(ErrCallUnavailable, last, ctx.Err())
+			return errors.Join(ErrCallUnavailable, last, ctx.Err())
 		}
 		delay = min(2*delay, callRetryMost)
 	}
@@ -310,6 +616,10 @@ func call[Req, Res any, Message interface {
 // screen refuses a call that holds a value the outgoing filter knows as a secret. A tool call
 // carries an agent's words to the server, and the filter keeps secrets on the machine.
 func (c *Calls) screen(message proto.Message) error {
+	if _, secret := message.(*linkv1.PutSignInRequest); secret {
+		// PutSignIn carries a sign-in to the server on purpose (PutSignIn).
+		return nil
+	}
 	c.mu.Lock()
 	filter := c.filter
 	c.mu.Unlock()

@@ -15,6 +15,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/config"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/folders"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/runner"
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/sandbox"
 )
 
 // version is set by an installer with -ldflags "-X main.version=<v>".
@@ -36,6 +37,10 @@ func runContext(ctx context.Context, args []string, stdin io.Reader, stdout, std
 	// The usage relay of a Codex start takes Codex's own arguments after its folder.
 	if len(args) >= 2 && args[0] == runner.UsageRelayRole {
 		return runner.UsageRelayMain(args[1], args[2:])
+	}
+	// The probe of the machine's sandbox runs its checks inside the sandbox (stage 2, part 12).
+	if len(args) >= 1 && args[0] == sandbox.ProbeRole {
+		return sandbox.ProbeMain(args[1:])
 	}
 	switch len(args) {
 	case 1:

@@ -62,6 +62,9 @@ type Options struct {
 	// Idle ends a call that carries bytes after this long without a message of it. Zero uses 60
 	// seconds. Tests shorten it.
 	Idle time.Duration
+	// Generate writes a text with a harness for GenerateText (stage 2, part 9). Nil, or a result
+	// without a reply and without an error, answers the call unsupported.
+	Generate func(context.Context, *linkv1.GenerateText) (*linkv1.GenerateTextReply, *linkv1.CallError)
 }
 
 // Server answers machine calls. One Server serves every service stream of the process, so that its

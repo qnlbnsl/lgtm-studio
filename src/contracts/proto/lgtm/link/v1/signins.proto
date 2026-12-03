@@ -121,8 +121,9 @@ message GetSignInResponse {
   oneof material {
     // The long-lived token of a Claude Code subscription.
     string claude_token = 2;
-    // The machine's Codex session document, auth.json.
-    bytes codex_session = 3;
+    // The machine's session document of any harness, such as Codex's auth.json or the
+    // .credentials.json of a Claude Code login folder.
+    bytes session_document = 3;
     // A key of any harness: a Cursor key, a Gemini key, or a key of a vendor's programming
     // interface.
     string api_key = 4;

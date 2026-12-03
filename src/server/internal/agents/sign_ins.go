@@ -1,0 +1,540 @@
+package agents
+
+import (
+	"context"
+	"errors"
+	"slices"
+
+	"github.com/jackc/pgx/v5"
+	"google.golang.org/protobuf/proto"
+
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+)
+
+// The sign-in of each start, stage 2, part 6. The Sign-ins part keeps the sign-ins and their
+// secrets; this file chooses the sign-in that each start receives, records it on the agent, and
+// starts a living agent again when the secret of its sign-in changed.
+
+// stopOwnerSignInRemoved and stopOwnerSignInRenewal attribute a stop that the server asked for
+// because of a sign-in. The stop ends the agent as the owner's Stop does.
+const (
+	stopOwnerSignInRemoved = "sign_in_removed"
+	stopOwnerSignInRenewal = "sign_in_renewal"
+)
+
+// ErrLeadSignInUnavailable refuses a New project whose named sign-in belongs to another harness, is
+// turned off, or cannot be used on the machine.
+var ErrLeadSignInUnavailable = projects.ErrLeadSignInUnavailable
+
+// harnessSignIns reports whether the starts of the harness receive a sign-in: the Sign-ins part is
+// installed and holds at least one sign-in of the harness. A harness of which the server holds none
+// starts without one, and the harness then reports itself signed out on the machine.
+func (s *Service) harnessSignIns(ctx context.Context, q machines.Querier, harness string) (bool, error) {
+	if !s.signInsHeld() {
+		return false, nil
+	}
+	return s.signIns.Held(ctx, q, harness)
+}
+
+// chooseLeadSignIn returns the sign-in of a lead's start (rule 42): the one that New project names,
+// which must be usable, and otherwise the preferred sign-in of the harness on the machine. It is nil
+// when the harness starts without a sign-in.
+func (s *Service) chooseLeadSignIn(ctx context.Context, q machines.Querier, machineID, harness string, named *string) (*SignInChoice, error) {
+	held, err := s.harnessSignIns(ctx, q, harness)
+	if err != nil {
+		return nil, err
+	}
+	if !held {
+		if named != nil {
+			return nil, ErrLeadSignInUnavailable
+		}
+		return nil, nil
+	}
+	if named != nil {
+		choice, ok, err := s.signIns.Usable(ctx, q, machineID, harness, *named)
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
+			return nil, ErrLeadSignInUnavailable
+		}
+		return &choice, nil
+	}
+	choice, ok, err := s.signIns.Preferred(ctx, q, machineID, harness)
+	if err != nil || !ok {
+		return nil, err
+	}
+	return &choice, nil
+}
+
+// chooseResumeSignIn returns the sign-in of a resumed start (rule 45): the agent's recorded sign-in
+// while it is enabled and usable on the machine, and otherwise the preferred sign-in.
+func (s *Service) chooseResumeSignIn(ctx context.Context, q machines.Querier, machineID, agentID, harness string) (*SignInChoice, error) {
+	held, err := s.harnessSignIns(ctx, q, harness)
+	if err != nil || !held {
+		return nil, err
+	}
+	var recorded *string
+	if err := q.QueryRow(ctx, "SELECT sign_in_id FROM agents WHERE id = $1", agentID).Scan(&recorded); err != nil {
+		return nil, err
+	}
+	if recorded != nil {
+		choice, ok, err := s.signIns.Usable(ctx, q, machineID, harness, *recorded)
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			return &choice, nil
+		}
+	}
+	choice, ok, err := s.signIns.Preferred(ctx, q, machineID, harness)
+	if err != nil || !ok {
+		return nil, err
+	}
+	return &choice, nil
+}
+
+// signInModel returns the sign-in's model for new agents when the start names no model and the
+// harness's description on the machine lists it (rule 11). Otherwise it returns the start's model.
+func signInModel(harness string, description *webv1.HarnessDescription, choice *SignInChoice, model, effort *string) *string {
+	if model != nil || choice == nil || choice.DefaultModel == "" {
+		return model
+	}
+	effortID := ""
+	if effort != nil {
+		effortID = *effort
+	}
+	if !supportsLeadSelection(harness, description, choice.DefaultModel, effortID) {
+		return model
+	}
+	return proto.String(choice.DefaultModel)
+}
+
+// recordStartSignIn stores the sign-in that the agent's latest start received and the revision of
+// its secret then (rule 21). A start without a sign-in clears both.
+func recordStartSignIn(ctx context.Context, tx *store.Tx, agentID string, choice *SignInChoice) error {
+	var id *string
+	var revision *int64
+	if choice != nil {
+		id, revision = &choice.ID, &choice.Revision
+	}
+	_, err := tx.Exec(ctx, `
+UPDATE agents SET sign_in_id = $2, sign_in_revision = $3, sign_in_renewal = NULL WHERE id = $1`, agentID, id, revision)
+	return err
+}
+
+// startSignInID returns the identifier that a start command carries.
+func startSignInID(choice *SignInChoice) *string {
+	if choice == nil {
+		return nil
+	}
+	return proto.String(choice.ID)
+}
+
+// CurrentStartHolds reports whether the current start of a living agent of the machine received
+// the sign-in, so that the machine may fetch it after the start command settled (rule 16).
+func (s *Service) CurrentStartHolds(ctx context.Context, tx *store.Tx, machineID, signInID string) (bool, error) {
+	var holds bool
+	err := tx.QueryRow(ctx, `
+SELECT EXISTS (SELECT FROM agents
+               WHERE machine_id = $1 AND sign_in_id = $2 AND state NOT IN ('failed', 'stopped'))`,
+		machineID, signInID).Scan(&holds)
+	return holds, err
+}
+
+// signInAgent is a living agent whose current start received a sign-in.
+type signInAgent struct {
+	ID, MachineID, StartID, State string
+}
+
+// livingSignInAgents reads the living agents whose current start received the sign-in, by machine.
+// newerThan, when set, keeps only the agents whose start received an older revision.
+func livingSignInAgents(ctx context.Context, tx *store.Tx, signInID string, newerThan *int64) ([]signInAgent, error) {
+	rows, err := tx.Query(ctx, `
+SELECT id, machine_id, start_id, state FROM agents
+WHERE sign_in_id = $1 AND state NOT IN ('failed', 'stopped') AND start_id IS NOT NULL
+    AND ($2::bigint IS NULL OR sign_in_revision < $2)
+ORDER BY machine_id, id`, signInID, newerThan)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[signInAgent])
+}
+
+// lockAgentMachines takes the lock of each machine of the agents, in the order of the machines.
+// It reports the machines that no longer exist.
+func (s *Service) lockAgentMachines(ctx context.Context, tx *store.Tx, agents []signInAgent) (map[string]machines.Machine, error) {
+	locked := map[string]machines.Machine{}
+	var ids []string
+	for _, agent := range agents {
+		if !slices.Contains(ids, agent.MachineID) {
+			ids = append(ids, agent.MachineID)
+		}
+	}
+	slices.Sort(ids)
+	for _, id := range ids {
+		machine, err := s.registry.Lock(ctx, tx, id)
+		if errors.Is(err, machines.ErrNoMachine) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		locked[id] = machine
+	}
+	return locked, nil
+}
+
+// StopSignInAgents stops every living agent whose start received the sign-in, as the owner's Stop
+// does, before the sign-in is removed (rule 12, the owner's ruling of 2026-11-25 on issue 261). A
+// stop waits for the machine when it is away. The stopped agent keeps its conversation and its
+// record of the removed sign-in, so a resume takes the preferred sign-in.
+func (s *Service) StopSignInAgents(ctx context.Context, tx *store.Tx, signInID string) error {
+	living, err := livingSignInAgents(ctx, tx, signInID, nil)
+	if err != nil || len(living) == 0 {
+		return err
+	}
+	locked, err := s.lockAgentMachines(ctx, tx, living)
+	if err != nil {
+		return err
+	}
+	for _, agent := range living {
+		machine, ok := locked[agent.MachineID]
+		if !ok {
+			continue
+		}
+		if err := s.stopForSignIn(ctx, tx, machine, agent, stopOwnerSignInRemoved); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// stopForSignIn records a stop of the agent's current start for a reason of its sign-in, and sends
+// it when the machine can receive it, as the owner's Stop does. A stop that the owner already asked
+// for stays the owner's.
+func (s *Service) stopForSignIn(ctx context.Context, tx *store.Tx, machine machines.Machine, agent signInAgent, owner string) error {
+	intent, err := readStopIntent(ctx, tx, machine.ID, agent.ID, agent.StartID)
+	if err != nil {
+		return err
+	}
+	if intent != nil && intent.ownerRequestedBy != nil {
+		return nil
+	}
+	requestedAt, err := stopRequestTime(ctx, tx)
+	if err != nil {
+		return err
+	}
+	if err := s.putStopIntent(ctx, tx, machine.ID, agent.ID, agent.StartID, false, &owner, requestedAt); err != nil {
+		return err
+	}
+	if intent == nil || intent.commandID == nil {
+		held, err := s.actionMachineHeld(ctx, tx, machine)
+		if err != nil {
+			return err
+		}
+		if held {
+			if err := s.queueStopAttempt(ctx, tx, machine.ID, stopTarget{AgentID: agent.ID, StartID: agent.StartID}); err != nil {
+				return err
+			}
+		}
+	}
+	return recordLeadReference(tx, false, "agents", "", agent.ID)
+}
+
+// SignInSecretChanged hands a changed secret of a sign-in to its living agents (rule 21, the
+// owner's decision of 2026-12-02). Each agent whose start received an older revision waits for the
+// end of its current turn; an idle agent's start ends at once. When the start has ended, the server
+// starts the agent again on its saved conversation, and the new start fetches the new secret.
+func (s *Service) SignInSecretChanged(ctx context.Context, tx *store.Tx, signInID string, revision int64) error {
+	living, err := livingSignInAgents(ctx, tx, signInID, &revision)
+	if err != nil || len(living) == 0 {
+		return err
+	}
+	locked, err := s.lockAgentMachines(ctx, tx, living)
+	if err != nil {
+		return err
+	}
+	for _, agent := range living {
+		if _, err := tx.Exec(ctx, `
+UPDATE agents SET sign_in_renewal = 'waiting' WHERE id = $1 AND sign_in_renewal IS NULL`, agent.ID); err != nil {
+			return err
+		}
+		if _, ok := locked[agent.MachineID]; !ok {
+			continue
+		}
+		if err := s.renewWhenIdle(ctx, tx, agent.MachineID, agent.ID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// renewWhenIdle ends the start of an idle agent that waits for the new secret of its sign-in. A
+// working or starting agent keeps waiting until its turn ends. The caller holds the machine's lock.
+func (s *Service) renewWhenIdle(ctx context.Context, tx *store.Tx, machineID, agentID string) error {
+	var agent signInAgent
+	err := tx.QueryRow(ctx, `
+UPDATE agents SET sign_in_renewal = 'stopping'
+WHERE id = $1 AND machine_id = $2 AND sign_in_renewal = 'waiting' AND state = 'idle' AND start_id IS NOT NULL
+RETURNING id, machine_id, start_id, state`, agentID, machineID).Scan(&agent.ID, &agent.MachineID, &agent.StartID, &agent.State)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	machine, err := s.registry.Get(ctx, tx, machineID)
+	if err != nil {
+		return err
+	}
+	return s.stopForSignIn(ctx, tx, machine, agent, stopOwnerSignInRenewal)
+}
+
+// renewalStopping reports whether the agent's start ends because its sign-in's secret changed.
+func renewalStopping(ctx context.Context, tx *store.Tx, agentID string) (bool, error) {
+	var renewal *string
+	err := tx.QueryRow(ctx, "SELECT sign_in_renewal FROM agents WHERE id = $1", agentID).Scan(&renewal)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	return renewal != nil && *renewal == "stopping", err
+}
+
+// finishRenewal stores the end of a start that the new secret of its sign-in ended, and starts the
+// agent again on its saved conversation with the sign-in of rule 45, without a turn. The thread holds
+// the note THREAD_NOTE_KIND_SIGN_IN_RENEWED with the sign-in's name. The lead of a worker hears
+// nothing, because the worker goes on. An agent without a saved conversation, or one whose new start
+// is refused, stays stopped, and the owner resumes it.
+func (s *Service) finishRenewal(ctx context.Context, tx *store.Tx, machineID, agentID string, lastTurn int64) error {
+	if err := settleLeadState(ctx, tx, agentID, "stopped", "", false, false, lastTurn, webv1.ThreadNoteKind_THREAD_NOTE_KIND_UNSPECIFIED); err != nil {
+		return err
+	}
+	if err := s.startEnded(ctx, tx, agentID, "stopped", ""); err != nil {
+		return err
+	}
+	var signInID *string
+	var session *string
+	if err := tx.QueryRow(ctx, `
+UPDATE agents SET sign_in_renewal = NULL WHERE id = $1 RETURNING sign_in_id, session_id`, agentID).Scan(&signInID, &session); err != nil {
+		return err
+	}
+	refresh := link.UseFeedRefresh(ctx)
+	// An agent that cannot start again stays stopped, as after the owner's Stop, and a worker's
+	// lead hears of its end.
+	stayStopped := func() error {
+		if err := appendLeadNote(ctx, tx, agentID, lastTurn, webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_STOPPED, refresh); err != nil {
+			return err
+		}
+		return s.workerChanged(ctx, tx, agentID, WorkerChange{Kind: WorkerEnded, Turn: lastTurn, State: "stopped"})
+	}
+	if session == nil {
+		return stayStopped()
+	}
+	if _, err := tx.Exec(ctx, "SAVEPOINT sign_in_renewal"); err != nil {
+		return err
+	}
+	_, err := s.resumeLocked(ctx, tx, machineID, agentID, resumeRequest{automatic: true, withoutTurn: true})
+	switch {
+	case err == nil:
+		if _, err := tx.Exec(ctx, "RELEASE SAVEPOINT sign_in_renewal"); err != nil {
+			return err
+		}
+	case automaticResumeRefused(err) || errors.Is(err, errResumeNotReady):
+		if _, err := tx.Exec(ctx, "ROLLBACK TO SAVEPOINT sign_in_renewal"); err != nil {
+			return err
+		}
+		return stayStopped()
+	default:
+		return err
+	}
+	var current *string
+	if err := tx.QueryRow(ctx, "SELECT sign_in_id FROM agents WHERE id = $1", agentID).Scan(&current); err != nil {
+		return err
+	}
+	subject, err := s.signInSubject(ctx, tx, current)
+	if err != nil {
+		return err
+	}
+	return appendSubjectNote(ctx, tx, agentID, lastTurn, webv1.ThreadNoteKind_THREAD_NOTE_KIND_SIGN_IN_RENEWED, subject, refresh)
+}
+
+// signInSubject is the name of a sign-in as the subject of a note, or nil when it has none.
+func (s *Service) signInSubject(ctx context.Context, q machines.Querier, signInID *string) (*string, error) {
+	if signInID == nil || s.signIns.Name == nil {
+		return nil, nil
+	}
+	name, found, err := s.signIns.Name(ctx, q, *signInID)
+	if err != nil || !found {
+		return nil, err
+	}
+	return proto.String(truncateSubject(name)), nil
+}
+
+// recordStartOutcome records the outcome of the agent's current start for its sign-in on the
+// machine: "Works" when the start began, and "Refused" when the harness refused the sign-in (rule
+// 40). A refused start names the sign-in in the note of its failure (rule 46).
+func (s *Service) recordStartOutcome(ctx context.Context, tx *store.Tx, machineID, agentID string, works bool) error {
+	if s.signIns.Outcome == nil {
+		return nil
+	}
+	var signInID *string
+	if err := tx.QueryRow(ctx, "SELECT sign_in_id FROM agents WHERE id = $1", agentID).Scan(&signInID); err != nil || signInID == nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		return err
+	}
+	if err := s.signIns.Outcome(ctx, tx, machineID, *signInID, works, nil); err != nil || works {
+		return err
+	}
+	subject, err := s.signInSubject(ctx, tx, signInID)
+	if err != nil || subject == nil {
+		return err
+	}
+	// The note of the failed start is the agent's newest note of a failure; its subject names the
+	// sign-in, so that the page can open it.
+	var number, revision int64
+	err = tx.QueryRow(ctx, `
+WITH note AS (
+    SELECT max(number) AS number FROM thread_items WHERE agent_id = $1 AND kind = 'note' AND note_kind = $3
+), next AS (
+    UPDATE agents SET thread_revision = thread_revision + 1
+    WHERE id = $1 AND EXISTS (SELECT FROM note WHERE number IS NOT NULL) RETURNING thread_revision
+)
+UPDATE thread_items SET note_subject = $2, revision = (SELECT thread_revision FROM next)
+WHERE agent_id = $1 AND number = (SELECT number FROM note) AND EXISTS (SELECT FROM next)
+RETURNING number, revision`, agentID, *subject, int32(webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_FAILED)).Scan(&number, &revision)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return recordThreadItemChange(ctx, tx, agentID, number, revision)
+}
+
+// describedSignIn returns the sign-in that an unsettled description command of the machine names,
+// such as a check of the Sign-ins part. A settled command keeps no payload, so a report that comes
+// after its settlement names none; the description of the Agents part also keeps its sign-in in
+// harness_choices.
+func describedSignIn(ctx context.Context, tx *store.Tx, machineID, commandID string) (*string, error) {
+	var payload []byte
+	err := tx.QueryRow(ctx, `
+SELECT payload FROM link_commands
+WHERE id = $1 AND machine_id = $2 AND action = 'describe_harness' AND outcome IS NULL`, commandID, machineID).Scan(&payload)
+	if errors.Is(err, pgx.ErrNoRows) {
+		var stored *string
+		err := tx.QueryRow(ctx, `
+SELECT sign_in_id FROM harness_choices WHERE machine_id = $1 AND describe_command_id = $2`, machineID, commandID).Scan(&stored)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, nil
+		}
+		return stored, err
+	}
+	if err != nil {
+		return nil, err
+	}
+	var command linkv1.Command
+	if proto.Unmarshal(payload, &command) != nil {
+		return nil, nil
+	}
+	return command.GetDescribeHarness().SignInId, nil
+}
+
+// recordDescribedOutcome records the outcome of a description that ran with a sign-in (rule 40): a
+// signed-in description records "Works" and the account that the harness reports, and a
+// description that reports signed out records "Refused".
+func (s *Service) recordDescribedOutcome(ctx context.Context, tx *store.Tx, machineID string, report *linkv1.HarnessDescribed) error {
+	if s.signIns.Outcome == nil || report.GetCommandId() == "" {
+		return nil
+	}
+	description := report.GetDescription()
+	signedOut := report.GetFailure() == linkv1.HarnessDescriptionFailure_HARNESS_DESCRIPTION_FAILURE_SIGNED_OUT
+	if description == nil && !signedOut {
+		// Another failure says nothing about the sign-in.
+		return nil
+	}
+	signInID, err := describedSignIn(ctx, tx, machineID, report.GetCommandId())
+	if err != nil || signInID == nil {
+		return err
+	}
+	works := description != nil && description.GetSignedIn()
+	var account *string
+	if works {
+		account = description.Account
+	}
+	return s.signIns.Outcome(ctx, tx, machineID, *signInID, works, account)
+}
+
+// validSignInID accepts a lowercase UUID of 36 bytes, the form of a sign-in's identifier.
+func validSignInID(id string) bool {
+	if len(id) != 36 {
+		return false
+	}
+	for i := range len(id) {
+		switch c := id[i]; {
+		case i == 8 || i == 13 || i == 18 || i == 23:
+			if c != '-' {
+				return false
+			}
+		case (c < '0' || c > '9') && (c < 'a' || c > 'f'):
+			return false
+		}
+	}
+	return true
+}
+
+// changeAgentSignIn gives the agent another sign-in of its harness, from the Subscription menu of
+// the conversation. The sign-in must be enabled and usable on the agent's machine. A final agent
+// keeps it for its next start (rule 45). A living agent takes it as it takes a changed secret: after
+// its current turn the server ends its start and starts it again on its saved conversation with the
+// new sign-in, and the note THREAD_NOTE_KIND_SIGN_IN_RENEWED names it (rule 21). locked reports
+// whether the caller holds the lock of the agent's machine.
+func (s *Service) changeAgentSignIn(ctx context.Context, tx *store.Tx, agent choicesAgent, signInID string, locked bool) error {
+	held, err := s.harnessSignIns(ctx, tx, agent.harness)
+	if err != nil {
+		return err
+	}
+	if !held {
+		return ErrLeadSignInUnavailable
+	}
+	choice, ok, err := s.signIns.Usable(ctx, tx, agent.machineID, agent.harness, signInID)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return ErrLeadSignInUnavailable
+	}
+	var current *string
+	if err := tx.QueryRow(ctx, "SELECT sign_in_id FROM agents WHERE id = $1", agent.id).Scan(&current); err != nil {
+		return err
+	}
+	if current != nil && *current == signInID {
+		return nil
+	}
+	if !agent.living() {
+		if err := recordStartSignIn(ctx, tx, agent.id, &choice); err != nil {
+			return err
+		}
+		return recordLeadReference(tx, link.UseFeedRefresh(ctx), "agents", "", agent.id)
+	}
+	// The living start keeps running with its secret until its turn ends. Revision 0 is below every
+	// secret of the new sign-in, so a change of that secret meanwhile only keeps the mark.
+	if _, err := tx.Exec(ctx, `
+UPDATE agents SET sign_in_id = $2, sign_in_revision = 0, sign_in_renewal = coalesce(sign_in_renewal, 'waiting')
+WHERE id = $1`, agent.id, signInID); err != nil {
+		return err
+	}
+	if locked {
+		if err := s.renewWhenIdle(ctx, tx, agent.machineID, agent.id); err != nil {
+			return err
+		}
+	}
+	return recordLeadReference(tx, link.UseFeedRefresh(ctx), "agents", "", agent.id)
+}

@@ -203,6 +203,11 @@ WHERE $1 = '' OR sign_in_id = $1 ORDER BY sign_in_id, machine_id`, onlyID)
 		return nil, err
 	}
 
+	attempts, err := readShownAttempts(ctx, q, onlyID)
+	if err != nil {
+		return nil, err
+	}
+
 	installed := map[string][]string{}
 	out := make([]*lgtmv1.SignIn, 0, len(records))
 	for _, r := range records {
@@ -213,7 +218,11 @@ WHERE $1 = '' OR sign_in_id = $1 ORDER BY sign_in_id, machine_id`, onlyID)
 			}
 			installed[r.harness] = ids
 		}
-		out = append(out, publicSignIn(r, ids, bySignIn[r.id]))
+		signIn := publicSignIn(r, ids, bySignIn[r.id])
+		if a, shown := attempts[r.id]; shown {
+			signIn.Attempt = publicAttempt(a)
+		}
+		out = append(out, signIn)
 	}
 	return out, nil
 }

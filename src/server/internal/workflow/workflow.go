@@ -36,8 +36,11 @@ const (
 	// lead holds at most 32 kibibytes, so the steps leave room for the phase's name, its settings
 	// and its moves.
 	MaxStepsBytes = 24 << 10
-	// MaxIDBytes is the longest identifier of a phase, as MoveSprintRequest bounds it.
+	// MaxIDBytes is the longest identifier of a phase, as MoveSprintRequest bounds it, and of a
+	// block.
 	MaxIDBytes = 64
+	// MaxBlocks is the largest number of blocks of one phase.
+	MaxBlocks = 32
 
 	maxNameBytes  = 256
 	maxLabelBytes = 256
@@ -46,7 +49,8 @@ const (
 	maxPercent    = 100
 )
 
-// phaseID is the form of a phase's identifier: lowercase letters, digits, "_" and "-".
+// phaseID is the form of the identifier of a phase or a block: lowercase letters, digits, "_" and
+// "-".
 var phaseID = regexp.MustCompile(`^[a-z][a-z0-9_-]*$`)
 
 //go:embed build-loop.json
@@ -86,56 +90,74 @@ func shortReason(reason string) string {
 }
 
 // Check returns the first reason why a workflow is not valid, or nil.
+func Check(w *webv1.Workflow) error {
+	if problems := Problems(w); len(problems) > 0 {
+		return errors.New(problems[0])
+	}
+	return nil
+}
+
+// Problems returns every reason why a workflow is not valid, in the order of the file, each naming
+// its place. A valid workflow has none.
 //
 // A valid workflow has the format version 1 and a name. It has at most 64 phases, at least one of
 // them of a sprint. Each phase has a unique identifier, a name, a scope, a lane, and steps of at
-// most 24 kibibytes. Each scope that has phases has exactly one first phase. Each move leaves and
-// enters known phases of one scope, is made by the lead or the owner, names a gate from the
-// server's list that applies to its scope, or none, and has a label. No two moves share their
-// phases and their actor. The settings are present, name a rule for the vendor of a reviewer, and
-// hold a share of at most 100 percent.
-func Check(w *webv1.Workflow) error {
+// most 24 kibibytes. A phase has at most 32 blocks. Each block has an identifier that is unique
+// among the blocks of the workflow, a name, and a role that does work of a project. The steps of a
+// phase and of its blocks hold at most 24 kibibytes together. Each scope that has phases has
+// exactly one first phase. Each move leaves and enters known phases of one scope, names only blocks
+// of those phases, is made by the lead or the owner, names a gate from the server's list that
+// applies to its scope, or none, and has a label. No two moves share their phases and their actor. The settings are present, name a rule for the vendor of a reviewer, and
+// hold a share of at most 100 percent. A move gets at most one problem, its first.
+func Problems(w *webv1.Workflow) []string {
 	if w == nil {
-		return errors.New("The workflow is empty.")
+		return []string{"The workflow is empty."}
 	}
+	var problems []string
+	add := func(format string, args ...any) { problems = append(problems, fmt.Sprintf(format, args...)) }
 	if w.GetVersion() != FormatVersion {
-		return fmt.Errorf("The workflow's version must be %d.", FormatVersion)
+		add("The workflow's version must be %d.", FormatVersion)
 	}
 	if !validLine(w.GetName(), maxNameBytes) {
-		return errors.New("The workflow's name is missing or not valid.")
+		add("The workflow's name is missing or not valid.")
 	}
 	phases := w.GetPhases()
 	if len(phases) == 0 || len(phases) > maxPhases {
-		return fmt.Errorf("The workflow must have from 1 to %d phases.", maxPhases)
+		add("The workflow must have from 1 to %d phases.", maxPhases)
 	}
 	scopes := make(map[string]webv1.PhaseScope, len(phases))
 	firsts := map[webv1.PhaseScope]int{}
+	// blocks maps the identifier of each block to the identifier of its phase.
+	blocks := map[string]string{}
 	for i, phase := range phases {
 		number := i + 1
 		id := phase.GetId()
 		if len(id) > MaxIDBytes || !phaseID.MatchString(id) {
-			return fmt.Errorf("Phase %d has an identifier that is not valid.", number)
+			add("Phase %d has an identifier that is not valid.", number)
+			continue
 		}
 		if _, seen := scopes[id]; seen {
-			return fmt.Errorf("Phase %d repeats the identifier %q.", number, id)
+			add("Phase %d repeats the identifier %q.", number, id)
+			continue
 		}
 		if !validLine(phase.GetName(), maxNameBytes) {
-			return fmt.Errorf("The phase %q has a name that is missing or not valid.", id)
+			add("The phase %q has a name that is missing or not valid.", id)
 		}
 		switch phase.GetScope() {
 		case webv1.PhaseScope_PHASE_SCOPE_PROJECT, webv1.PhaseScope_PHASE_SCOPE_SPRINT:
 		default:
-			return fmt.Errorf("The phase %q has no scope.", id)
+			add("The phase %q has no scope.", id)
 		}
 		switch phase.GetLane() {
 		case webv1.SprintLane_SPRINT_LANE_PLANNED, webv1.SprintLane_SPRINT_LANE_IN_PROGRESS,
 			webv1.SprintLane_SPRINT_LANE_REVIEW, webv1.SprintLane_SPRINT_LANE_DONE:
 		default:
-			return fmt.Errorf("The phase %q has no lane.", id)
+			add("The phase %q has no lane.", id)
 		}
 		if !validText(phase.GetSteps(), MaxStepsBytes) {
-			return fmt.Errorf("The steps of the phase %q are longer than %d bytes or not valid text.", id, MaxStepsBytes)
+			add("The steps of the phase %q are longer than %d bytes or not valid text.", id, MaxStepsBytes)
 		}
+		problems = append(problems, blockProblems(phase, blocks)...)
 		scopes[id] = phase.GetScope()
 		if phase.GetFirst() {
 			firsts[phase.GetScope()]++
@@ -147,15 +169,15 @@ func Check(w *webv1.Workflow) error {
 			has = has || s == scope
 		}
 		if scope == webv1.PhaseScope_PHASE_SCOPE_SPRINT && !has {
-			return errors.New("The workflow has no phase of a sprint.")
+			add("The workflow has no phase of a sprint.")
 		}
 		if has && firsts[scope] != 1 {
-			return fmt.Errorf("The phases of %s must have exactly one first phase.", scopeWords(scope))
+			add("The phases of %s must have exactly one first phase.", scopeWords(scope))
 		}
 	}
 	moves := w.GetMoves()
 	if len(moves) > maxMoves {
-		return fmt.Errorf("The workflow has more than %d moves.", maxMoves)
+		add("The workflow has more than %d moves.", maxMoves)
 	}
 	type moveKey struct {
 		from, to string
@@ -163,49 +185,116 @@ func Check(w *webv1.Workflow) error {
 	}
 	seen := make(map[moveKey]bool, len(moves))
 	for i, move := range moves {
-		number := i + 1
-		from, fromKnown := scopes[move.GetFromPhaseId()]
-		to, toKnown := scopes[move.GetToPhaseId()]
-		if !fromKnown || !toKnown {
-			return fmt.Errorf("Move %d names a phase that the workflow does not have.", number)
-		}
-		if move.GetFromPhaseId() == move.GetToPhaseId() {
-			return fmt.Errorf("Move %d leaves and enters the same phase.", number)
-		}
-		if from != to {
-			return fmt.Errorf("Move %d joins a phase of the project and a phase of a sprint.", number)
-		}
-		switch move.GetBy() {
-		case webv1.MoveActor_MOVE_ACTOR_LEAD, webv1.MoveActor_MOVE_ACTOR_OWNER:
-		default:
-			return fmt.Errorf("Move %d names neither the lead nor the owner.", number)
-		}
-		if err := checkGate(number, move.GetGate(), from); err != nil {
-			return err
-		}
-		if !validLine(move.GetLabel(), maxLabelBytes) {
-			return fmt.Errorf("Move %d has a label that is missing or not valid.", number)
+		if problem := checkMove(i+1, move, scopes, blocks); problem != "" {
+			problems = append(problems, problem)
+			continue
 		}
 		key := moveKey{move.GetFromPhaseId(), move.GetToPhaseId(), move.GetBy()}
 		if seen[key] {
-			return fmt.Errorf("Move %d repeats an earlier move.", number)
+			add("Move %d repeats an earlier move.", i+1)
 		}
 		seen[key] = true
 	}
 	settings := w.GetSettings()
 	if settings == nil {
-		return errors.New("The workflow has no settings.")
+		add("The workflow has no settings.")
+		return problems
 	}
 	switch settings.GetReviewVendor() {
 	case webv1.ReviewVendorRule_REVIEW_VENDOR_RULE_OTHER_PREFERRED, webv1.ReviewVendorRule_REVIEW_VENDOR_RULE_OTHER_REQUIRED,
 		webv1.ReviewVendorRule_REVIEW_VENDOR_RULE_ANY:
 	default:
-		return errors.New("The settings name no rule for the vendor of a reviewer.")
+		add("The settings name no rule for the vendor of a reviewer.")
 	}
 	if settings.GetStuckSharePercent() > maxPercent {
-		return errors.New("The settings' share of a stuck statement is more than 100 percent.")
+		add("The settings' share of a stuck statement is more than 100 percent.")
 	}
-	return nil
+	return problems
+}
+
+// blockProblems returns the problems of the blocks of one phase, and adds each block that has a
+// valid, new identifier to blocks.
+func blockProblems(phase *webv1.WorkflowPhase, blocks map[string]string) []string {
+	var problems []string
+	add := func(format string, args ...any) { problems = append(problems, fmt.Sprintf(format, args...)) }
+	id := phase.GetId()
+	if len(phase.GetBlocks()) > MaxBlocks {
+		add("The phase %q has more than %d blocks.", id, MaxBlocks)
+		return problems
+	}
+	total := len(phase.GetSteps())
+	for i, block := range phase.GetBlocks() {
+		number := i + 1
+		total += len(block.GetSteps())
+		blockID := block.GetId()
+		if len(blockID) > MaxIDBytes || !phaseID.MatchString(blockID) {
+			add("Block %d of the phase %q has an identifier that is not valid.", number, id)
+			continue
+		}
+		if _, seen := blocks[blockID]; seen {
+			add("Block %d of the phase %q repeats the identifier %q.", number, id, blockID)
+			continue
+		}
+		blocks[blockID] = id
+		if !validLine(block.GetName(), maxNameBytes) {
+			add("The block %q has a name that is missing or not valid.", blockID)
+		}
+		if !workRole(block.GetRole()) {
+			add("The block %q names no role that does work of a project.", blockID)
+		}
+		if !validText(block.GetSteps(), MaxStepsBytes) {
+			add("The steps of the block %q are not valid text.", blockID)
+		}
+	}
+	if len(phase.GetBlocks()) > 0 && total > MaxStepsBytes {
+		add("The steps of the phase %q and its blocks are longer than %d bytes together.", id, MaxStepsBytes)
+	}
+	return problems
+}
+
+// workRole reports whether an agent of the role does the work of a project: a lead or a worker. A
+// repository's own agent does not.
+func workRole(role webv1.AgentRole) bool {
+	switch role {
+	case webv1.AgentRole_AGENT_ROLE_PROJECT_LEAD, webv1.AgentRole_AGENT_ROLE_TEAM_LEAD, webv1.AgentRole_AGENT_ROLE_BUILDER,
+		webv1.AgentRole_AGENT_ROLE_TEST_WRITER, webv1.AgentRole_AGENT_ROLE_REVIEWER:
+		return true
+	}
+	return false
+}
+
+// checkMove returns the first problem of one move, or an empty string. blocks maps each block to
+// its phase.
+func checkMove(number int, move *webv1.WorkflowMove, scopes map[string]webv1.PhaseScope, blocks map[string]string) string {
+	from, fromKnown := scopes[move.GetFromPhaseId()]
+	to, toKnown := scopes[move.GetToPhaseId()]
+	if !fromKnown || !toKnown {
+		return fmt.Sprintf("Move %d names a phase that the workflow does not have.", number)
+	}
+	if move.GetFromPhaseId() == move.GetToPhaseId() {
+		return fmt.Sprintf("Move %d leaves and enters the same phase.", number)
+	}
+	if from != to {
+		return fmt.Sprintf("Move %d joins a phase of the project and a phase of a sprint.", number)
+	}
+	if b := move.GetFromBlockId(); b != "" && blocks[b] != move.GetFromPhaseId() {
+		return fmt.Sprintf("Move %d names a block that its phase does not have.", number)
+	}
+	if b := move.GetToBlockId(); b != "" && blocks[b] != move.GetToPhaseId() {
+		return fmt.Sprintf("Move %d names a block that its phase does not have.", number)
+	}
+	switch move.GetBy() {
+	case webv1.MoveActor_MOVE_ACTOR_LEAD, webv1.MoveActor_MOVE_ACTOR_OWNER:
+	default:
+		return fmt.Sprintf("Move %d names neither the lead nor the owner.", number)
+	}
+	if err := checkGate(number, move.GetGate(), from); err != nil {
+		return err.Error()
+	}
+	if !validLine(move.GetLabel(), maxLabelBytes) {
+		return fmt.Sprintf("Move %d has a label that is missing or not valid.", number)
+	}
+	return ""
 }
 
 func scopeWords(scope webv1.PhaseScope) string {
@@ -235,6 +324,35 @@ func Phase(w *webv1.Workflow, id string) *webv1.WorkflowPhase {
 	for _, phase := range w.GetPhases() {
 		if phase.GetId() == id {
 			return phase
+		}
+	}
+	return nil
+}
+
+// Blocks returns the blocks of a phase in their order. A phase without blocks is one block with the
+// phase's identifier, name and steps, done by its lead: the project lead for a phase of the project
+// and the team lead for a phase of a sprint. The caller must not change the blocks.
+func Blocks(phase *webv1.WorkflowPhase) []*webv1.WorkflowBlock {
+	if phase == nil {
+		return nil
+	}
+	if len(phase.GetBlocks()) > 0 {
+		return phase.GetBlocks()
+	}
+	role := webv1.AgentRole_AGENT_ROLE_TEAM_LEAD
+	if phase.GetScope() == webv1.PhaseScope_PHASE_SCOPE_PROJECT {
+		role = webv1.AgentRole_AGENT_ROLE_PROJECT_LEAD
+	}
+	return []*webv1.WorkflowBlock{{Id: phase.GetId(), Name: phase.GetName(), Role: role, Steps: phase.GetSteps()}}
+}
+
+// Block returns the block of the given identifier in a workflow, or nil.
+func Block(w *webv1.Workflow, id string) *webv1.WorkflowBlock {
+	for _, phase := range w.GetPhases() {
+		for _, block := range phase.GetBlocks() {
+			if block.GetId() == id {
+				return block
+			}
 		}
 	}
 	return nil

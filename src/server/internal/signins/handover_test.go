@@ -164,7 +164,7 @@ func TestHandOutOnlyForASignInThatACommandNames(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetSignIn for the machine's session failed: %v", err)
 	}
-	if string(reply.GetCodexSession()) != string(codexSession("studio")) || reply.GetRevision() != 3 {
+	if string(reply.GetSessionDocument()) != string(codexSession("studio")) || reply.GetRevision() != 3 {
 		t.Fatalf("GetSignIn returned the revision %d and another document, want the machine's session at revision 3.", reply.GetRevision())
 	}
 	_, err = f.handOut(t, laptop, codex.GetId())

@@ -1,0 +1,222 @@
+package runner
+
+import (
+	"context"
+	"errors"
+	"os"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+	"unicode/utf8"
+
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+)
+
+// SetAgentLimit applies the owner's limit of agents from the machine's standing (stage 2, part 9,
+// "The agent limit of a machine"). A limit from 1 to 64 replaces the machine's own for new starts;
+// nil or another value returns to the machine's own. An agent above a lowered limit keeps running.
+func (r *Runner) SetAgentLimit(limit *uint32) {
+	if limit == nil || *limit < 1 || *limit > 64 {
+		r.agentLimit.Store(0)
+		return
+	}
+	r.agentLimit.Store(*limit)
+}
+
+// startLimit is the number of agents that may hold a start: the owner's limit when one is set, and
+// the machine's own otherwise.
+func (r *Runner) startLimit() int {
+	if limit := r.agentLimit.Load(); limit != 0 {
+		return int(limit)
+	}
+	return r.opts.Limit
+}
+
+// Limits of GenerateText, from the contract and the rule "Generate writes a commit message".
+const (
+	generatePromptLimit = 57344
+	generateReplyLimit  = 4096
+	generateLimit       = 60 * time.Second
+)
+
+// The sentences of a refused generation. The first is the design's; the server maps the kind
+// unsupported of GenerateText to failed_precondition.
+const (
+	generateUnavailable = "The model for Git messages is not available on this machine."
+	generateNoText      = "The harness did not write the text."
+	generateLate        = "The machine did not answer in time."
+	generateInvalid     = "The call is not valid."
+)
+
+// GenerateText writes one text with a harness: it opens a session of the named harness and model in
+// an empty temporary folder, at the most restrictive permission level, sends the prompt as one
+// message, and returns the agent's text, screened and cut to 4 KiB. The session closes after the
+// reply or after 60 seconds. A generation never installs an adapter, and nothing of it is counted
+// as an agent's work.
+func (r *Runner) GenerateText(ctx context.Context, request *linkv1.GenerateText) (*linkv1.GenerateTextReply, *linkv1.CallError) {
+	if !knownHarness(request.GetHarness()) || !acpIdentifier(request.GetModelId(), 128) ||
+		request.EffortId != nil && !acpIdentifier(request.GetEffortId(), 128) ||
+		request.GetPrompt() == "" || len(request.GetPrompt()) > generatePromptLimit || !utf8.ValidString(request.GetPrompt()) {
+		return nil, generateError(linkv1.CallErrorKind_CALL_ERROR_KIND_OTHER, generateInvalid)
+	}
+	r.mu.Lock()
+	if r.closing {
+		r.mu.Unlock()
+		return nil, generateError(linkv1.CallErrorKind_CALL_ERROR_KIND_OTHER, generateNoText)
+	}
+	r.workers.Add(1)
+	r.mu.Unlock()
+	defer r.workers.Done()
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	detach := context.AfterFunc(r.ctx, cancel)
+	defer detach()
+
+	d := describer{
+		harness:  request.GetHarness(),
+		stateDir: r.opts.StateDir, helper: r.opts.HelperExecutable, env: r.opts.Env,
+		filter: r.opts.Filter, start: r.opts.StartGuard, startupLimit: r.opts.GuardStartupLimit,
+		signIns: r.opts.SignIns,
+	}
+	switch {
+	case r.opts.Launch != nil:
+		d.resolve = func(ctx context.Context, _ bool) (adapterLaunch, error) {
+			return r.opts.Launch(ctx, "", nil)
+		}
+	case r.resolver(d.harness) != nil:
+		d.resolve = r.resolver(d.harness)
+	}
+	text, err := d.generate(ctx, request)
+	switch {
+	case err == nil:
+		return &linkv1.GenerateTextReply{Text: text}, nil
+	case errors.Is(err, errGenerateUnavailable), errors.Is(err, acpChoiceRefused), errors.Is(err, errGuardAdapter):
+		return nil, generateError(linkv1.CallErrorKind_CALL_ERROR_KIND_UNSUPPORTED, generateUnavailable)
+	case errors.Is(err, context.DeadlineExceeded):
+		return nil, generateError(linkv1.CallErrorKind_CALL_ERROR_KIND_OTHER, generateLate)
+	default:
+		return nil, generateError(linkv1.CallErrorKind_CALL_ERROR_KIND_OTHER, generateNoText)
+	}
+}
+
+func generateError(kind linkv1.CallErrorKind, detail string) *linkv1.CallError {
+	return &linkv1.CallError{Kind: kind, Detail: detail}
+}
+
+var (
+	errGenerateUnavailable = errors.New("runner: the harness is not installed on this machine")
+	errGenerateNoText      = errors.New("runner: the harness did not write a text")
+)
+
+// generate runs the generation on the description's session: the same guard, the same new harness
+// folder and the same temporary folder, which go with the work.
+func (d *describer) generate(ctx context.Context, request *linkv1.GenerateText) (string, error) {
+	if d.resolve == nil {
+		return "", errGenerateUnavailable
+	}
+	ctx, cancel := context.WithTimeout(ctx, generateLimit)
+	defer cancel()
+	// Only a description installs the pinned adapter.
+	launch, err := d.resolve(ctx, false)
+	if err != nil {
+		if errors.Is(err, errGuardAdapter) || errors.Is(err, os.ErrNotExist) {
+			return "", errGenerateUnavailable
+		}
+		return "", err
+	}
+	if signInHarness(d.harness) && request.SignInId != nil {
+		token, err := fetchClaudeToken(ctx, d.signIns, request.GetSignInId())
+		if err != nil {
+			return "", err
+		}
+		launch.SignIn = &harnessSignIn{ClaudeToken: token}
+	}
+	var text generatedText
+	err = d.guarded(ctx, launch, generateLimit, func(ctx context.Context, process *guardProcess, dir *os.File) error {
+		session, err := openHarnessSession(ctx, process, dir, d.harness, "")
+		if err != nil {
+			return err
+		}
+		session.filter = d.filter
+		session.builtins = adapterBuiltinsForVersion(launch.Version)
+		model := request.GetModelId()
+		if _, err := session.configure(ctx, &linkv1.StartAgent{
+			Harness: d.harness, PermissionLevel: linkv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY,
+			ModelId: &model, EffortId: request.EffortId,
+		}); err != nil {
+			return err
+		}
+		turn, err := session.prompt(ctx, request.GetPrompt(), OutputOptions{
+			AgentID: "generate", StartID: "generate", RunID: "generate", Turn: 1,
+			Filter: d.filter, TryEmit: text.add,
+		})
+		if err != nil {
+			return err
+		}
+		select {
+		case outcome := <-turn:
+			if outcome != linkv1.TurnOutcome_TURN_OUTCOME_FINISHED {
+				return errGenerateNoText
+			}
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+		return nil
+	})
+	if err != nil {
+		return "", err
+	}
+	result := strings.TrimSpace(text.String())
+	if result == "" {
+		return "", errGenerateNoText
+	}
+	return result[:outputPrefix([]byte(result), generateReplyLimit)], nil
+}
+
+// generatedText gathers the agent's screened text of a generation. Notes and tools are left out.
+type generatedText struct {
+	mu   sync.Mutex
+	text strings.Builder
+}
+
+func (g *generatedText) add(_ context.Context, event *linkv1.Event) (bool, error) {
+	output := event.GetThreadOutput()
+	if output.GetKind() == linkv1.ThreadOutputKind_THREAD_OUTPUT_KIND_AGENT {
+		if part := output.GetText(); part != nil {
+			g.mu.Lock()
+			if g.text.Len() <= 4*generateReplyLimit {
+				g.text.WriteString(part.GetText())
+			}
+			g.mu.Unlock()
+		}
+	}
+	return true, nil
+}
+
+func (g *generatedText) String() string {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.text.String()
+}
+
+// Generator answers the service stream's GenerateText with the runner of the current link run,
+// which the link composes after the service stream exists. Before the first runner it answers
+// nothing, which the service stream reports as unsupported.
+type Generator struct{ current atomic.Pointer[Runner] }
+
+// Keep makes r the runner that answers. A nil runner keeps the previous one.
+func (g *Generator) Keep(r *Runner) {
+	if r != nil {
+		g.current.Store(r)
+	}
+}
+
+// GenerateText runs the call on the kept runner.
+func (g *Generator) GenerateText(ctx context.Context, request *linkv1.GenerateText) (*linkv1.GenerateTextReply, *linkv1.CallError) {
+	r := g.current.Load()
+	if r == nil {
+		return nil, nil
+	}
+	return r.GenerateText(ctx, request)
+}

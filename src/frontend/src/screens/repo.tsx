@@ -29,6 +29,8 @@ import { agentActionFailure, agentActionUnresolved } from '../server/agent-copy'
 import type { ProjectIntent } from '../server/agent-actions';
 import { repoTracking, repositoryAgentIntent, startRepositoryAgent } from '../server/repositories';
 import { captureSession, expireSession, reason } from '../server/sync';
+import { RepoTests } from './tests';
+import { testsOffered } from '../server/tests';
 
 /** The shell that puts an agent's conversation beside the views. The application passes it in. */
 export type AgentShell = ComponentType<{
@@ -37,7 +39,7 @@ export type AgentShell = ComponentType<{
 }>;
 
 const PAGES: [string, string][] = [['screens', 'Screens'], ['file', t('repo.pages.design_file')], ['browser', 'Browser'], ['architecture', 'Architecture']];
-const TITLES: Record<string, string> = { center: t('repo.titles.center'), board: t('repo.titles.board'), design: t('repo.titles.design'), files: t('repo.titles.files'), git: t('repo.titles.git') };
+const TITLES: Record<string, string> = { center: t('repo.titles.center'), board: t('repo.titles.board'), design: t('repo.titles.design'), files: t('repo.titles.files'), git: t('repo.titles.git'), tests: t('tests.view.title') };
 const REPO_TABS: TabItem[] = [
   { id: 'center', label: 'Command center', icon: 'layout-dashboard', short: true },
   { id: 'board', label: 'Board' },
@@ -56,6 +58,8 @@ function isWatchedRepositoryPage(parts: Route['parts'], child: string): boolean 
     case 'files':
     case 'git':
       return true;
+    case 'tests':
+      return parts.length <= 3 && testsOffered();
     case 'design':
       switch (parts[3]) {
         case undefined:
@@ -80,7 +84,10 @@ export function RepoView({ s, repoId, route, shell: Shell }: { s: State; repoId:
   const r = byId(s.repos, repoId);
   const child = route.parts[2] || 'center';
   const terminal = s.server.repositoryMode && child === 'terminal';
-  const tab = terminal || REPO_TABS.some(({ id }) => id === child) ? child : 'center';
+  // The Tests view of stage 2, part 11 is a view of a repository on a server that runs tests.
+  const testsTab = s.server.repositoryMode && testsOffered();
+  const repoTabs = testsTab ? [...REPO_TABS, { id: 'tests', label: t('tests.view.tab') }] : REPO_TABS;
+  const tab = terminal || repoTabs.some(({ id }) => id === child) ? child : 'center';
   const title = terminal ? t('repo.repo_view.terminal') : TITLES[tab];
   useEffect(() => { if (!r) return undefined; document.title = `${title} · ${r.name} · LGTM Studio`; return () => { document.title = 'LGTM Studio'; }; }, [title, r?.name]);
   const row = useRef<HTMLElement>(null);
@@ -93,7 +100,7 @@ export function RepoView({ s, repoId, route, shell: Shell }: { s: State; repoId:
   const designNav = (drawn = 0) => <nav class="wf-nav mk-nav" aria-label={t('repo.repo_view.design_views')} ref={row}>
     {PAGES.map(([id, label]) => <a key={id} class="wf-tab" aria-current={page === id ? 'page' : undefined} href={href(`/r/${r.id}/design${id === 'screens' ? '' : '/' + id}`)}>{label}{id === 'screens' && drawn > 0 && <span class="count">{drawn}</span>}</a>)}
   </nav>;
-  const tabLinks = <Tabs tabs={REPO_TABS} current={tab} base={`/r/${r.id}/`} />;
+  const tabLinks = <Tabs tabs={repoTabs} current={tab} base={`/r/${r.id}/`} />;
 
   if (s.server.repositoryMode) {
     if (!r.folderRecords?.length) return s.server.agentMode && repoTracking(r).tracked ? <RepoSetup s={s} repo={r} /> : <div class="view-body"><NotConnected what="This page" /></div>;
@@ -103,7 +110,7 @@ export function RepoView({ s, repoId, route, shell: Shell }: { s: State; repoId:
 
     const unavailable = <NotConnected what={terminal ? 'The terminal' : tab === 'files' ? 'Files' : 'This page'} />;
     // Files and Git show the main checkout when the server answers them.
-    const code = terminal ? null : tab === 'files' && filesOffered() ? <ServerFilesTab s={s} place={{ repositoryId: r.id }} base={`/r/${r.id}`} name={r.name} route={route} />
+    const code = terminal ? null : tab === 'tests' && testsTab ? <RepoTests s={s} repo={r} route={route} /> : tab === 'files' && filesOffered() ? <ServerFilesTab s={s} place={{ repositoryId: r.id }} base={`/r/${r.id}`} name={r.name} route={route} />
       : tab === 'git' && gitOffered() ? <GitTab s={s} project={mainOf(s, r)} place={{ repositoryId: r.id }} /> : null;
     // On a server that runs agents, the repository agent talks to the owner beside the views, as a project lead does.
     if (s.server.agentMode && Shell) {

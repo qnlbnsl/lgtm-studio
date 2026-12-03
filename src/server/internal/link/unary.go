@@ -174,10 +174,59 @@ func validCallTool(msg *linkv1.CallToolRequest) bool {
 // toolArms is the choice of tools of CallToolRequest.
 var toolArms = (&linkv1.CallToolRequest{}).ProtoReflect().Descriptor().Oneofs().ByName("tool")
 
+// The bounds of ReadAttachment, apart from the 64 kibibytes of the other unary calls. Stage 2, part 8.
+const (
+	// attachmentRequestLimit bounds a request, which holds three identifiers and an offset.
+	attachmentRequestLimit = 1 << 10
+	// attachmentDataLimit is the most bytes of one reply.
+	attachmentDataLimit = 1 << 20
+	// attachmentReplyLimit bounds a reply: its bytes and its other fields.
+	attachmentReplyLimit = attachmentDataLimit + 1<<10
+)
+
+// ReadAttachment hands the machine of the current stream at most one mebibyte of an attachment
+// that a Prompt or Steer of a current start named. The part that answers decides whether the start
+// may read it. Neither the request nor the reply is stored. Stage 2, part 8.
+func (s *Service) ReadAttachment(ctx context.Context, req *connect.Request[linkv1.ReadAttachmentRequest]) (*connect.Response[linkv1.ReadAttachmentResponse], error) {
+	msg := req.Msg
+	return serveUnaryLinkWithin(ctx, s, req.Header().Values(linkTokenHeader),
+		validAgentTarget(msg.GetAgentId(), msg.GetStartId()) && runUUID.MatchString(msg.GetAttachmentId()) &&
+			proto.Size(msg) <= attachmentRequestLimit, attachmentReplyLimit,
+		func(ctx context.Context, tx *store.Tx, _ *State, machineID, _ string) (*linkv1.ReadAttachmentResponse, error) {
+			// The attachment belongs to the start, not to a run, so a restarted client reads it
+			// again before the server applies its inventory.
+			agentState, _, err := readUnaryStart(ctx, tx, machineID, msg.GetAgentId(), msg.GetStartId())
+			if err != nil {
+				return nil, err
+			}
+			if !currentUnaryStart(agentState) {
+				return nil, wrongUnaryStart()
+			}
+			if s.readAttachment == nil {
+				return nil, connect.NewError(connect.CodeUnimplemented, errors.New("No part answers requests for attachments."))
+			}
+			reply, err := s.readAttachment(ctx, tx, machineID, msg)
+			if err == nil && len(reply.GetData()) > attachmentDataLimit {
+				return nil, connect.NewError(connect.CodeInternal, errors.New("The attachment's reply is too large."))
+			}
+			return reply, err
+		})
+}
+
 func serveUnaryLink[Reply any, Message interface {
 	*Reply
 	proto.Message
 }](ctx context.Context, s *Service, tokens []string, valid bool,
+	call func(context.Context, *store.Tx, *State, string, string) (Message, error),
+) (*connect.Response[Reply], error) {
+	return serveUnaryLinkWithin(ctx, s, tokens, valid, unaryLinkLimit, call)
+}
+
+// serveUnaryLinkWithin serves a unary call of the link whose reply is at most replyLimit bytes.
+func serveUnaryLinkWithin[Reply any, Message interface {
+	*Reply
+	proto.Message
+}](ctx context.Context, s *Service, tokens []string, valid bool, replyLimit int,
 	call func(context.Context, *store.Tx, *State, string, string) (Message, error),
 ) (*connect.Response[Reply], error) {
 	if s.streaming == nil || len(tokens) != 1 || len(tokens[0]) != base64.RawURLEncoding.EncodedLen(sha256.Size) {
@@ -215,7 +264,7 @@ WHERE m.machine_id = $1 AND c.stream_id = $2`, handle.machineID, handle.streamID
 			return err
 		}
 		reply, err = call(ctx, tx, state, handle.machineID, admittedRun)
-		if err == nil && proto.Size(reply) > unaryLinkLimit {
+		if err == nil && proto.Size(reply) > replyLimit {
 			err = connect.NewError(connect.CodeResourceExhausted, errors.New("The link reply is too large."))
 		}
 		// Store removes foreign error details. Retain the part's explicit RPC refusal across rollback.

@@ -282,9 +282,16 @@ func (s *Service) sendMerge(ctx context.Context, tx *store.Tx, projectID string,
 	if err != nil {
 		return err
 	}
+	// The merge carries the account that pushes for the project and leaves out the credits of
+	// agents when the project or the service says so. Stage 2, part 9, sprint B.
+	git, err := s.gitChoice(ctx, tx, projectID)
+	if err != nil {
+		return err
+	}
 	command := &linkv1.Command{Action: &linkv1.Command_MergeBranch{MergeBranch: &linkv1.MergeBranch{
 		OperationId: operationID, ResolvedPath: checkout.path, FirstCommit: checkout.firstCommit,
 		Target: project.mergeTarget, Branch: *project.branch, Message: deref(message),
+		RemoveCredits: git.RemoveCredits, Identity: git.Identity,
 	}}}
 	commandID, err := s.commands.EnqueueCommand(ctx, tx, checkout.machineID, command, folderCommandTTL)
 	if err != nil {

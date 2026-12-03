@@ -1698,6 +1698,30 @@ export declare type ProjectSettings = Message<"lgtm.v1.ProjectSettings"> & {
    * @generated from field: bool nightly_full_run = 10;
    */
   nightlyFullRun: boolean;
+
+  /**
+   * The machine on which the project's new agents start, "Runs on". Absent for the machine of
+   * the project's lead, Project.client_id. Running agents stay where they are. A machine that is
+   * not approved, or that holds no checkout of the repository, gets `failed_precondition`. From
+   * sprint I.
+   *
+   * @generated from field: optional string new_agents_client_id = 11;
+   */
+  newAgentsClientId?: string | undefined;
+
+  /**
+   * Whether the lead may create sprints and teams, "Lead may plan". From sprint I.
+   *
+   * @generated from field: lgtm.v1.LeadGrant lead_may_plan = 12;
+   */
+  leadMayPlan?: LeadGrant | undefined;
+
+  /**
+   * Whether the lead may start workers, "Lead may start work". From sprint I.
+   *
+   * @generated from field: lgtm.v1.LeadGrant lead_may_start = 13;
+   */
+  leadMayStart?: LeadGrant | undefined;
 };
 
 /**
@@ -1705,6 +1729,35 @@ export declare type ProjectSettings = Message<"lgtm.v1.ProjectSettings"> & {
  * Use `create(ProjectSettingsSchema)` to create a new message.
  */
 export declare const ProjectSettingsSchema: GenMessage<ProjectSettings>;
+
+/**
+ * LeadGrant is whether a project's lead may do one kind of work, and whether the owner granted
+ * it. The agreement of the end result still gates planning. Stage 2, part 9, sprint I.
+ *
+ * @generated from message lgtm.v1.LeadGrant
+ */
+export declare type LeadGrant = Message<"lgtm.v1.LeadGrant"> & {
+  /**
+   * Whether the lead may act, may not act, or asks first.
+   *
+   * @generated from field: lgtm.v1.LeadGrantSetting setting = 1;
+   */
+  setting: LeadGrantSetting;
+
+  /**
+   * With LEAD_GRANT_SETTING_ASK: true after the owner accepted a lead's request for the grant,
+   * until the owner withdraws it with SetProjectSettings. A change of the setting clears it.
+   *
+   * @generated from field: bool granted = 2;
+   */
+  granted: boolean;
+};
+
+/**
+ * Describes the message lgtm.v1.LeadGrant.
+ * Use `create(LeadGrantSchema)` to create a new message.
+ */
+export declare const LeadGrantSchema: GenMessage<LeadGrant>;
 
 /**
  * RepositorySetupState is whether a set-up clones or failed.
@@ -2034,6 +2087,47 @@ export enum MergeRefusalReason {
  * Describes the enum lgtm.v1.MergeRefusalReason.
  */
 export declare const MergeRefusalReasonSchema: GenEnum<MergeRefusalReason>;
+
+/**
+ * LeadGrantSetting is the owner's rule for one kind of a lead's work. Stage 2, part 9, sprint I.
+ *
+ * @generated from enum lgtm.v1.LeadGrantSetting
+ */
+export enum LeadGrantSetting {
+  /**
+   * Unspecified means allowed, the setting of a new project.
+   *
+   * @generated from enum value: LEAD_GRANT_SETTING_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * The lead acts without asking.
+   *
+   * @generated from enum value: LEAD_GRANT_SETTING_ALLOWED = 1;
+   */
+  ALLOWED = 1,
+
+  /**
+   * The lead may not act, and its tool is refused with TOOL_REFUSAL_KIND_GRANT_DENIED.
+   *
+   * @generated from enum value: LEAD_GRANT_SETTING_DENIED = 2;
+   */
+  DENIED = 2,
+
+  /**
+   * The lead asks the owner with the tool ask_owner first. Until the owner grants it, its tool is
+   * refused with TOOL_REFUSAL_KIND_GRANT_NEEDED.
+   *
+   * @generated from enum value: LEAD_GRANT_SETTING_ASK = 3;
+   */
+  ASK = 3,
+}
+
+/**
+ * Describes the enum lgtm.v1.LeadGrantSetting.
+ */
+export declare const LeadGrantSettingSchema: GenEnum<LeadGrantSetting>;
 
 /**
  * GithubAs is whose account acts on GitHub. Stage 2, part 9.

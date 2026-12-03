@@ -2,9 +2,11 @@ package board
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"net/url"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -13,6 +15,8 @@ import (
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
+	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
@@ -101,6 +105,10 @@ func (b *Board) PlanSprint(ctx context.Context, tx *store.Tx, callerID string, r
 	first := workflow.FirstPhase(effective.Workflow, webv1.PhaseScope_PHASE_SCOPE_SPRINT)
 	if first == nil {
 		return nil, refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_OTHER, "The project's workflow has no first phase of a sprint.")
+	}
+	// The sprint's copy carries the project's values of its settings. Stage 2, part 9, sprint B.
+	if effective, err = b.withProjectValues(ctx, tx, p.ID, effective); err != nil {
+		return nil, err
 	}
 	sum, err := workflow.Keep(ctx, tx, effective)
 	if err != nil {
@@ -689,4 +697,61 @@ func loadSprint(ctx context.Context, q querier, id string) (*webv1.Sprint, bool,
 		return nil, false, err
 	}
 	return sprints[0], true, nil
+}
+
+// ProjectValues reads a project's own values of its workflow settings: a review by agents, the
+// rounds of a full review, the points of the stuck rule and a lead's cap. Nil fields keep the
+// file's values. The Projects part implements it, and the app installs it.
+type ProjectValues func(ctx context.Context, tx *store.Tx, projectID string) (*webv1.ProjectSettings, error)
+
+// projectValues holds the reader of each Board, beside the Board type of the part's shared file.
+var projectValues sync.Map
+
+// SetProjectValues installs the reader of a project's own values of its workflow settings. Call
+// it once, before the server serves. Without it every sprint keeps the workflow file as it is.
+// Stage 2, part 9, sprint B.
+func (b *Board) SetProjectValues(read ProjectValues) { projectValues.Store(b, read) }
+
+// withProjectValues returns the effective workflow with the project's own values of its settings.
+// A sprint keeps that copy, so a change of the settings reaches only the sprints that are planned
+// after it. A project without values keeps the file. Stage 2, part 9, sprint B.
+func (b *Board) withProjectValues(ctx context.Context, tx *store.Tx, projectID string, effective workflow.Effective) (workflow.Effective, error) {
+	read, ok := projectValues.Load(b)
+	if !ok {
+		return effective, nil
+	}
+	values, err := read.(ProjectValues)(ctx, tx, projectID)
+	if err != nil {
+		return workflow.Effective{}, err
+	}
+	if values.AgentReview == nil && values.FullRounds == nil && values.StuckPoints == nil && values.LeadCapPoints == nil {
+		return effective, nil
+	}
+	copied := proto.CloneOf(effective.Workflow)
+	if copied.Settings == nil {
+		copied.Settings = &webv1.WorkflowSettings{}
+	}
+	if values.AgentReview != nil {
+		copied.Settings.AgentReview = values.GetAgentReview()
+	}
+	if values.FullRounds != nil {
+		copied.Settings.FullRounds = values.GetFullRounds()
+	}
+	if values.StuckPoints != nil {
+		copied.Settings.StuckPoints = values.GetStuckPoints()
+	}
+	if values.LeadCapPoints != nil {
+		copied.Settings.LeadCapPoints = values.GetLeadCapPoints()
+	}
+	body, err := protojson.MarshalOptions{Multiline: true, Indent: "  "}.Marshal(copied)
+	if err != nil {
+		return workflow.Effective{}, err
+	}
+	parsed, err := workflow.Parse(body)
+	if err != nil {
+		return workflow.Effective{}, refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_OTHER,
+			"The project's settings do not fit its workflow: "+err.Error())
+	}
+	effective.Workflow, effective.Body, effective.SHA256 = parsed, body, sha256.Sum256(body)
+	return effective, nil
 }

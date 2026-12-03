@@ -47,6 +47,8 @@ type Service struct {
 	commands      CommandLink
 	follower      *store.Follower
 	watchShutdown context.Context
+	// tellAgent tells an agent the owner's answer to its ask_owner. Stage 2, part 9, sprint I.
+	tellAgent AgentMessageFunc
 }
 
 // NewService creates the Requests service for one server.

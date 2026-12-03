@@ -11,6 +11,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/selection"
 )
 
 // CommandLink provides command admission and machine presence for Agents.
@@ -57,6 +58,55 @@ type Service struct {
 	// requests holds the hooks of the Requests part. Without them no request closes here, no
 	// worker waits, and a worker's default level is automatic review.
 	requests RequestHooks
+	// signIns holds the answers of the Sign-ins part. Without them no start carries a sign-in.
+	// Stage 2, part 6.
+	signIns SignInHooks
+}
+
+// SignInChoice is a sign-in that a start may receive. Stage 2, part 6.
+type SignInChoice struct {
+	ID, Name string
+	// Revision is the revision of the sign-in's secret, which the start records (rule 21).
+	Revision int64
+	// DefaultModel is the sign-in's model for new agents, or empty (rule 11).
+	DefaultModel string
+}
+
+// SignInUsageFunc reads the usage account of a sign-in as a machine sees it (rule 48). accountID is
+// the identifier that the machine reported for the sign-in, and it is empty while unknown.
+type SignInUsageFunc func(ctx context.Context, tx *store.Tx, machineID, harness, signInID string) (accountID string, limits selection.Usage, found bool, err error)
+
+// SignInHooks are the answers of the Sign-ins part that each start, description and report needs.
+// The app wires them in, so that this package does not import that part. Stage 2, part 6.
+type SignInHooks struct {
+	// Held reports whether the server holds a sign-in of the harness. A harness of which it holds
+	// none starts without a sign-in.
+	Held func(ctx context.Context, q machines.Querier, harness string) (bool, error)
+	// Usable returns the sign-in when it belongs to the harness, is enabled and can be used on the
+	// machine.
+	Usable func(ctx context.Context, q machines.Querier, machineID, harness, id string) (SignInChoice, bool, error)
+	// Preferred returns the preferred sign-in of the harness on the machine (rule 8).
+	Preferred func(ctx context.Context, q machines.Querier, machineID, harness string) (SignInChoice, bool, error)
+	// Candidates returns the enabled sign-ins of the harness that can be used on the machine, in
+	// the order of the harness (rule 43).
+	Candidates func(ctx context.Context, q machines.Querier, machineID, harness string) ([]SignInChoice, error)
+	// Name returns the name of a sign-in, and false when it no longer exists.
+	Name func(ctx context.Context, q machines.Querier, id string) (string, bool, error)
+	// Outcome records "Works" or "Refused" for the sign-in on the machine, with the account that
+	// the harness reported (rules 39, 40 and 69).
+	Outcome func(ctx context.Context, tx *store.Tx, machineID, id string, works bool, account *string) error
+	// Usage reads the usage account of a sign-in as the machine sees it. Nil excludes nothing.
+	Usage SignInUsageFunc
+}
+
+// SetSignIns installs the answers of the Sign-ins part before the service starts serving.
+func (s *Service) SetSignIns(hooks SignInHooks) {
+	s.signIns = hooks
+}
+
+// signInsHeld reports whether the Sign-ins part is installed.
+func (s *Service) signInsHeld() bool {
+	return s.signIns.Held != nil
 }
 
 // NewService creates the Agents service for one server with an optional set of limits.

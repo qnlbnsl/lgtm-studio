@@ -12,9 +12,11 @@ import {
   openRequests, routeForAgent, agentLabel, questionRoute, questionsView, taskPathById, CONTEXT_WARN_PERCENT,
 } from './data';
 import * as act from './actions';
-import { bindRealLeadActions, type LeadActions } from './server/agent-actions';
+import { bindRealLeadActions, type LeadActions, type MessageReference } from './server/agent-actions';
+import { MESSAGE_FILES, attachmentsOffered, uploadAttachments, type AttachmentUpload } from './server/attachments';
 import type { LeadThread } from './server/agent-thread';
-import type { SessionScope } from './server/sync';
+import { SIGN_IN_HARNESSES, SignInMachineState, ofHarness, signInsOffered, stateOn, usableOn, useSignIns } from './server/signins';
+import { captureSession, type SessionScope } from './server/sync';
 import * as work from './server/work-records';
 import type { Agent, Attachment, DialogState, Id, Request, RequestOption, State, Status, ThreadItem, ToolDetail as ToolDetailRecord } from './types';
 import { t as tx } from './texts';
@@ -1017,7 +1019,31 @@ async function shrink(file: File): Promise<Blob | null> {
 }
 // What a staged attachment sends: the resized copy, unless the owner chose the original.
 const sentForm = (f: Attachment): Attachment => (f.small && !f.useOriginal ? { ...f, size: f.small.size, url: f.small.url, name: f.small.name, from: f.size } : f);
-export interface AttachmentsProps { files: Attachment[] | null | undefined; onRemove?: (id: Id) => void; onOriginal?: (id: Id) => void; sent?: boolean }
+/** A sent file on the server. A picture carries `read`, which reads it when its row comes into view. Stage 2, part 8. */
+export interface SentAttachment extends Attachment { read?: (() => Promise<string>) | undefined }
+// A sent picture. On the server it is read when it comes into view, and its link opens the picture's blob in a new tab.
+function SentPicture({ f }: { f: SentAttachment }) {
+  const [read, setRead] = useState<{ id: Id | undefined; url: string } | null>(null);
+  const url = f.url ?? (read && read.id === f.id ? read.url : null);
+  const box = useRef<HTMLAnchorElement>(null);
+  useEffect(() => {
+    const el = box.current;
+    if (url || !f.read || !el) return;
+    let shown = true;
+    const load = f.read;
+    const seen = new IntersectionObserver((entries) => {
+      if (!entries.some((e) => e.isIntersecting)) return;
+      seen.disconnect();
+      load().then((u) => { if (shown) setRead({ id: f.id, url: u }); }, () => {});
+    });
+    seen.observe(el);
+    return () => { shown = false; seen.disconnect(); };
+  }, [f.id, url]);
+  return <a ref={box} class="att-pic" href={url ?? undefined} target="_blank" rel="noopener" title={f.name} style={url ? undefined : 'width:64px;height:64px'}>
+    {url && <img src={url} alt={f.name} />}
+  </a>;
+}
+export interface AttachmentsProps { files: SentAttachment[] | null | undefined; onRemove?: (id: Id) => void; onOriginal?: (id: Id) => void; sent?: boolean }
 export function Attachments({ files, onRemove, onOriginal, sent }: AttachmentsProps) {
   if (!files?.length) return null;
   const x = (f: Attachment) => onRemove && <button type="button" class="att-x" aria-label={tx('ui.attachments.remove_name', { name: f.name })} onClick={() => onRemove(f.id!)}><Icon name="x" size={11} /></button>;
@@ -1026,7 +1052,7 @@ export function Attachments({ files, onRemove, onOriginal, sent }: AttachmentsPr
     return <div class="att sent">
       {pics.length > 0 && <div class="att-pics">
         {pics.map((f) => <figure class="att-shot" key={f.id}>
-        <a class="att-pic" href={f.url ?? undefined} target="_blank" rel="noopener" title={f.name}><img src={f.url!} alt={f.name} /></a>
+        <SentPicture f={f} />
         <figcaption>{fileSize(f.size)}{f.from ? tx('ui.attachments.resized_from_file_size', { file_size: fileSize(f.from) }) : ''}</figcaption>
       </figure>)}
       </div>}
@@ -1066,12 +1092,16 @@ export function Composer({ s, agentId, center, bare = false, leadActions }: Comp
   const [, bump] = useState(0); const [picking, setPicking] = useState(false); const [ctx, setCtx] = useState<ContextChoice[]>([]);
   const [files, setFiles] = useState<Attachment[]>([]); const [over, setOver] = useState(false); const fileIn = useRef<HTMLInputElement>(null);
   const ta = useRef<HTMLTextAreaElement>(null);
+  // On the server, files are uploaded when the owner sends (stage 2, part 8). `smalls` holds the resized copies, and
+  // `uploaded` the attachments already uploaded for a staged file and its form, so a second Send uploads only the rest.
+  const attach = !!leadActions && attachmentsOffered(); const canAttach = !leadActions || attach;
+  const smalls = useRef(new Map<Id, Blob>()); const uploaded = useRef(new Map<string, string>()); const [uploading, setUploading] = useState(false);
   const draft = leadActions?.draft ?? (s.drafts[key] || '');
   const unavailable = () => act.toast(act.NOT_CONNECTED, 'error');
   const st = agentStatus(s, a); const pending = !!s.pending[agentId];
   const fit = () => { const el = ta.current; if (!el) return; el.style.height = 'auto'; el.style.height = Math.min(220, el.scrollHeight) + 'px'; };
   useLayoutEffect(fit, [draft, agentId]);
-  useEffect(() => { setCtx([]); setPicking(false); setFiles([]); }, [agentId]);
+  useEffect(() => { setCtx([]); setPicking(false); setFiles([]); smalls.current.clear(); uploaded.current.clear(); }, [agentId]);
   // On the server, a message names tasks of the agent's project. The project's tasks load while the owner picks them.
   const taskRefs = !!leadActions && !!s.server.agentMode;
   work.useBoard(s, taskRefs && (picking || ctx.length > 0) && s.projects.some((p) => p.id === a.project) ? { projectId: a.project } : null);
@@ -1091,26 +1121,54 @@ export function Composer({ s, agentId, center, bare = false, leadActions }: Comp
   const sendingRefs = work.workBusy('send:' + agentId);
   const patch = (id: Id, ch: Partial<Attachment>) => setFiles((cur) => cur.map((x) => (x.id === id ? { ...x, ...ch } : x)));
   const addFiles = (list: FileList | File[]) => {
-    if (leadActions) { unavailable(); return; }
-    if (liveMode.on) { refuse(); return; }
-    const ok = [...list].filter((f) => { if (f.size <= FILE_LIMIT) return true; act.toast(`${f.name} is larger than 100 MB`, 'error'); return false; });
+    if (leadActions && !attach) { unavailable(); return; }
+    if (!leadActions && liveMode.on) { refuse(); return; }
+    let ok = [...list].filter((f) => { if (f.size <= FILE_LIMIT) return true; act.toast(`${f.name} is larger than 100 MB`, 'error'); return false; });
+    if (leadActions && files.length + ok.length > MESSAGE_FILES) {
+      act.toast(tx('ui.composer.the_message_holds_too_many_files'), 'error');
+      ok = ok.slice(0, Math.max(0, MESSAGE_FILES - files.length));
+    }
     const items = ok.map((f) => { const pic = f.type.startsWith('image/') && !/gif|svg/.test(f.type);
       return { id: uid('f'), file: f, name: f.name || 'Pasted image.png', size: f.size, image: pic, working: pic, url: null as string | null }; });
     setFiles((cur) => [...cur, ...items]);
     for (const it of items.filter((x) => x.image)) {
-      shrink(it.file).then((blob) => patch(it.id, { working: false, url: URL.createObjectURL(it.file),
-        small: blob && { size: blob.size, url: URL.createObjectURL(blob), name: it.name.replace(/\.[^.]+$/, '') + '.jpg' } }))
+      shrink(it.file).then((blob) => { if (blob) smalls.current.set(it.id, blob); patch(it.id, { working: false, url: URL.createObjectURL(it.file),
+        small: blob && { size: blob.size, url: URL.createObjectURL(blob), name: it.name.replace(/\.[^.]+$/, '') + '.jpg' } }); })
         .catch(() => patch(it.id, { working: false, image: false, note: HEIC.test(it.file.type + ' ' + it.name) ? tx('ui.composer.converted_by_the_service') : tx('ui.composer.sent_as_a_file') }));
     }
     ta.current?.focus();
   };
-  const dropOn = { onDragOver: (e: DragEvent) => { if ([...(e.dataTransfer?.types || [])].includes('Files')) { e.preventDefault(); if (!leadActions) setOver(true); } },
+  const dropOn = { onDragOver: (e: DragEvent) => { if ([...(e.dataTransfer?.types || [])].includes('Files')) { e.preventDefault(); if (canAttach) setOver(true); } },
     onDragLeave: (e: DragEvent) => { if (!(e.currentTarget as Element).contains(e.relatedTarget as Node)) setOver(false); },
     onDrop: (e: DragEvent) => { e.preventDefault(); setOver(false); if (e.dataTransfer?.files?.length) addFiles(e.dataTransfer.files); } };
   const onPaste = (e: ClipboardEvent) => { const fl = e.clipboardData?.files; if (fl?.length) { if (!e.clipboardData!.getData('text/plain')) e.preventDefault(); addFiles(fl); } };
   const live = s.conn.status === 'live';
   const ready = (draft.trim() || files.length) && !chatLive.busy('agent:' + agentId) && live && !files.some((f) => f.working);
+  // The form of a staged file that the owner chose: the resized copy, unless the owner chose the original.
+  const uploadOf = (f: Attachment): { key: string; upload: AttachmentUpload } => {
+    const small = f.small && !f.useOriginal ? smalls.current.get(f.id!) : undefined;
+    return small
+      ? { key: f.id + ':small', upload: { blob: small, name: f.small!.name, declaredType: 'image/jpeg', resizedFrom: f.size } }
+      : { key: f.id + ':original', upload: { blob: f.file!, name: f.name, declaredType: f.file?.type ?? '' } };
+  };
+  const filesReady = !!leadActions && files.length > 0 && !uploading && !files.some((f) => f.working) && (leadActions.canSendFiles || !!leadActions.canSubmitDraft);
+  const sendFiles = async (actions: LeadActions) => {
+    const scope = captureSession();
+    if (!filesReady || !scope) return;
+    const chosen = files.map(uploadOf);
+    const done = chosen.map((c) => uploaded.current.get(c.key));
+    setUploading(true);
+    let ids: string[] | undefined;
+    try { ids = await uploadAttachments(scope, agentId, chosen.map((c) => c.upload), done); } finally { setUploading(false); }
+    chosen.forEach((c, i) => { if (done[i]) uploaded.current.set(c.key, done[i]!); });
+    if (!ids) return;
+    // The message names its tasks and statements beside its files.
+    const refs: MessageReference[] = referenced.map((r) => ({ target: r.taskId !== undefined
+      ? { case: 'taskId' as const, value: r.taskId } : { case: 'statementNumber' as const, value: r.statementNumber! } }));
+    if (await actions.send(ids, refs)) { setFiles([]); setCtx([]); setPicking(false); smalls.current.clear(); uploaded.current.clear(); }
+  };
   const send = async () => {
+    if (leadActions && files.length) { await sendFiles(leadActions); return; }
     if (leadActions && referenced.length) {
       // A message that names tasks or statements carries their references, so the agent receives each one's words.
       if (!leadActions.canSend || sendingRefs) return;
@@ -1133,7 +1191,8 @@ export function Composer({ s, agentId, center, bare = false, leadActions }: Comp
   const canStop = a.state === 'working' || a.state === 'waiting';
   const cancelTurn = leadActions?.cancelTurn;
   const canSubmitDraft = leadActions?.canSubmitDraft ?? leadActions?.canSend;
-  const machineName = leadActions ? machineOf(s, a.failure?.machine || projectOf(s, a.project)?.machine)?.name : undefined;
+  const machineId = leadActions ? a.failure?.machine || projectOf(s, a.project)?.machine : undefined;
+  const machineName = machineId ? machineOf(s, machineId)?.name : undefined;
   // On the server, the menus list the models and efforts of the agent's machine. A change waits for the next turn,
   // and until the machine confirms it the menus show the requested choice with the mock's note as their tip.
   const menus = leadActions?.choices;
@@ -1141,7 +1200,23 @@ export function Composer({ s, agentId, center, bare = false, leadActions }: Comp
     {a.context == null ? '—' : a.context + '%'}
   </span>;
   const choiceTip = menus?.pending ? tx('ui.composer.model_and_effort_apply_from_the') : undefined;
+  // The Subscription menu lists the sign-ins that the server holds for the agent's harness (stage 2, part 6). A pick
+  // is sent with the shown model and effort, because SetAgentChoices names a model.
+  const signIns = useSignIns(leadActions && SIGN_IN_HARNESSES.includes(a.harness) ? captureSession() : null);
+  const signInMenu = leadActions && menus && machineId && signInsOffered() && SIGN_IN_HARNESSES.includes(a.harness) && (() => {
+    const current = signIns.rows.find((x) => x.id === leadActions.signInId);
+    const why = (x: (typeof signIns.rows)[number]) => !x.enabled ? tx('service.sub_state.turned_off')
+      : stateOn(x, machineId) === SignInMachineState.SIGNED_OUT ? tx('harnesses.state.signed_out')
+        : stateOn(x, machineId) === SignInMachineState.NO_SESSION ? tx('signins.state.no_session') : null;
+    return <Menu class="pick" side="top" label={tx('ui.composer.subscription')} disabled={leadActions.choicesBusy || !menus.model || !signIns.ready}
+      trigger={<><span class="truncate">{!signIns.ready ? '—' : current?.name ?? tx('signins.no_account')}</span><Icon name="chevron-down" size={12} /></>}
+      items={[{ heading: tx('ui.composer.subscription') }, ...ofHarness(signIns.rows, a.harness).map((x) => ({
+        label: `${h.name} · ${x.name}`, sub: machineName, checked: x.id === current?.id, disabled: !x.enabled || !usableOn(x, machineId), why: why(x),
+        onSelect: () => { if (menus.model && x.id !== current?.id) leadActions.setChoices(menus.model.id, menus.effort?.id, x.id); },
+      }))]} />;
+  })();
   const choiceMenus = leadActions && menus && <>
+    {signInMenu}
     <Menu class={cx('pick', menus.pending && 'muted')} side="top" label={tx('ui.composer.model')} tip={choiceTip} disabled={leadActions.choicesBusy || !menus.models.length}
       trigger={<><span class="truncate">{menus.model?.label ?? '—'}</span><Icon name="chevron-down" size={12} /></>}
       items={[{ heading: tx('ui.composer.model_from_the_next_turn') }, ...menus.models.map((m) => ({ label: m.label, checked: m.id === menus.model?.id,
@@ -1168,7 +1243,10 @@ export function Composer({ s, agentId, center, bare = false, leadActions }: Comp
           <b>{failed ? tx('ui.composer.name_failed_to_start', { name: a.name }) : tx('ui.composer.name_is_stopped', { name: a.name })}</b>
           {why.length > 0 && <small>{why}</small>}
         </div>
-        {failed && machineName && <button type="button" class="btn" onClick={unavailable}>{tx('ui.composer.sign_in_on_machine_name', { machine_name: machineName })}</button>}
+        {failed && machineName && <button type="button" class="btn"
+          onClick={leadActions.refusedSignIn && signInsOffered() ? () => act.openDialog({ type: 'sign-in-machine', signIn: leadActions.refusedSignIn, machine: machineId }) : unavailable}>
+          {tx('ui.composer.sign_in_on_machine_name', { machine_name: machineName })}
+        </button>}
         <button type="button" class="btn primary" disabled={!leadActions.canResume} onClick={() => leadActions.resume()}>
           <Icon name="play" size={13} />
           {tx('ui.composer.resume')}
@@ -1218,8 +1296,8 @@ export function Composer({ s, agentId, center, bare = false, leadActions }: Comp
         {tx('ui.composer.stop_agent')}
       </button>}
     </div>}
-    <div class={cx('composer', !leadActions && over && 'drop')} style="position:relative" {...dropOn}>
-      {!leadActions && over && <div class="drop-note" aria-hidden="true"><Icon name="upload" size={16} />{tx('ui.composer.drop_to_attach')}</div>}
+    <div class={cx('composer', canAttach && over && 'drop')} style="position:relative" {...dropOn}>
+      {canAttach && over && <div class="drop-note" aria-hidden="true"><Icon name="upload" size={16} />{tx('ui.composer.drop_to_attach')}</div>}
       {(!leadActions || taskRefs) && picking && <ContextPicker s={s} agent={a} onAdd={addCtx} onClose={() => setPicking(false)} />}
       {(!leadActions || taskRefs) && ctx.length > 0 && <div class="ctx">
         {ctx.map((c) => <span class="chip" key={(c as ContextItem).k || c}>
@@ -1229,8 +1307,8 @@ export function Composer({ s, agentId, center, bare = false, leadActions }: Comp
         </button>
       </span>)}
       </div>}
-      {!leadActions && <Attachments files={files} onRemove={(id) => setFiles(files.filter((f) => f.id !== id))} onOriginal={(id) => patch(id, { useOriginal: !files.find((f) => f.id === id)!.useOriginal })} />}
-      {!leadActions && <input ref={fileIn} type="file" multiple hidden onChange={(e) => { addFiles((e.target as HTMLInputElement).files!); (e.target as HTMLInputElement).value = ''; }} />}
+      {canAttach && <Attachments files={files} onRemove={(id) => setFiles(files.filter((f) => f.id !== id))} onOriginal={(id) => patch(id, { useOriginal: !files.find((f) => f.id === id)!.useOriginal })} />}
+      {canAttach && <input ref={fileIn} type="file" multiple hidden onChange={(e) => { addFiles((e.target as HTMLInputElement).files!); (e.target as HTMLInputElement).value = ''; }} />}
       <label class="sr" for={'composer-' + agentId}>{leadActions ? tx('ui.composer.message') : tx('ui.composer.message_name_enter_sends_shift_and', { name: a.name })}</label>
       <textarea ref={ta} id={'composer-' + agentId} rows={1} placeholder={leadActions ? tx('ui.composer.message') : tx('ui.composer.message_the_name', { name: a.name.toLowerCase() })} value={draft} onInput={onInput} onKeyDown={onKey} onPaste={onPaste} disabled={!leadActions && !live} />
       <div class="tools-row">
@@ -1238,7 +1316,7 @@ export function Composer({ s, agentId, center, bare = false, leadActions }: Comp
           <Icon name="at-sign" size={14} />
           <span class="not-narrow">{tx('ui.composer.context')}</span>
         </button>}
-        <button type="button" class="pick" aria-label={tx('ui.composer.attach_files_or_images')} data-tip={tx('ui.composer.attach_files_or_images')} data-tip-side="top" disabled={!leadActions && !live} onClick={leadActions ? unavailable : () => fileIn.current?.click()}>
+        <button type="button" class="pick" aria-label={tx('ui.composer.attach_files_or_images')} data-tip={tx('ui.composer.attach_files_or_images')} data-tip-side="top" disabled={!leadActions && !live} onClick={leadActions && !attach ? unavailable : () => fileIn.current?.click()}>
           <Icon name="paperclip" size={14} />
         </button>
         {leadActions ? <>
@@ -1247,7 +1325,8 @@ export function Composer({ s, agentId, center, bare = false, leadActions }: Comp
           {cancelTurn !== undefined && <button type="button" class="send stop" disabled={!leadActions.canCancel} aria-label={tx('ui.composer.stop_this_reply')} data-tip={tx('ui.composer.stop_this_reply')} data-tip-side="left" onClick={() => leadActions.cancel(cancelTurn)}>
             <Icon name="square" size={12} />
           </button>}
-          {(cancelTurn === undefined || canSubmitDraft) && <button type="button" class="send" aria-label={tx('ui.composer.send')} aria-busy={sendingRefs} disabled={!canSubmitDraft || sendingRefs || referenced.length > 0 && !leadActions.canSend} onClick={send}>
+          {(cancelTurn === undefined || canSubmitDraft || files.length > 0) && <button type="button" class="send" aria-label={tx('ui.composer.send')} aria-busy={sendingRefs || uploading}
+            disabled={files.length ? !filesReady : !canSubmitDraft || sendingRefs || referenced.length > 0 && !leadActions.canSend} onClick={send}>
             <Icon name="arrow-up" size={15} />
           </button>}
         </> : <>

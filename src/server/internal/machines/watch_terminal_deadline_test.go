@@ -109,7 +109,7 @@ func TestWatchClientsTerminalWriteDeadline(t *testing.T) {
 			expected := &lgtmv1.WatchClientsResponse{
 				Position: &lgtmv1.FeedPosition{Value: uint64(head)},
 				Change: &lgtmv1.WatchClientsResponse_All{
-					All: &lgtmv1.ClientList{Clients: []*lgtmv1.Client{Project(initial)}},
+					All: &lgtmv1.ClientList{Clients: []*lgtmv1.Client{withRoles(initial, Project(initial))}},
 				},
 			}
 			const envelopeHeader = 5

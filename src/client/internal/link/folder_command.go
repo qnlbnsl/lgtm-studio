@@ -3,10 +3,12 @@ package link
 import (
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
 	"time"
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/folders"
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/testsource"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
@@ -145,13 +147,15 @@ func (h *commandHandler) stopFolder() {
 	}
 }
 
-// The folder operations of stage 1: CloneRepository, MergeBranch and ReadBranchLog. Each runs
-// outside the owner as running work, like MakeRepository, and its report is numbered through the
-// fenced emitter of required reports before its receipt is done.
+// The folder operations of stage 1: CloneRepository, MergeBranch and ReadBranchLog, and
+// PackTestSource of stage 2, part 11. Each runs outside the owner as running work, like
+// MakeRepository, and its report is numbered through the fenced emitter of required reports before
+// its receipt is done.
 const (
 	folderClone runnerKind = 100 + iota
 	folderMerge
 	folderLog
+	folderPack
 )
 
 // Field limits of the folder operations of stage 1, from the contract.
@@ -204,6 +208,14 @@ func folderOperationKind(msg *linkv1.Command) (runnerKind, error) {
 			return 0, ErrInvalidCommand
 		}
 		return folderLog, nil
+	case *linkv1.Command_PackTestSource:
+		pack := action.PackTestSource
+		if action == nil || pack == nil || !validLinkCommandID(pack.GetRunId()) ||
+			!commandString(pack.GetResolvedPath(), resolvedPathLimit) || !optionalCommandString(pack.FirstCommit, commitLimit) ||
+			!commandString(pack.GetBranch(), worktreeBranchMax) {
+			return 0, ErrInvalidCommand
+		}
+		return folderPack, nil
 	default:
 		return 0, nil
 	}
@@ -220,6 +232,8 @@ func (h *commandHandler) folderOperationKeysUnsafe(msg *linkv1.Command) bool {
 		operation = action.MergeBranch.GetOperationId()
 	case *linkv1.Command_ReadBranchLog:
 		operation = action.ReadBranchLog.GetOperationId()
+	case *linkv1.Command_PackTestSource:
+		operation = action.PackTestSource.GetRunId()
 	}
 	return h.filter.containsSecret(operation)
 }
@@ -247,7 +261,7 @@ func (h *commandHandler) clientStateDir() string {
 // saved. The caller holds no filter or store lock. One clone and one merge run at a time, and a
 // second is failed at once. The clock is checked again in the worker before the first effect.
 func (h *commandHandler) startFolderOperation(ctx context.Context, attempt commandAttempt, msg *linkv1.Command, kind runnerKind, clock serverClock, admission, expiry time.Time) error {
-	if h.required == nil || h.runner.repositoryRoot == "" {
+	if h.required == nil || h.runner.repositoryRoot == "" || kind == folderPack && h.sources == nil {
 		return h.finishCommand(ctx, attempt, outcomeUnsupported)
 	}
 	busy := h.runningFolderOperations(kind)
@@ -266,6 +280,8 @@ func (h *commandHandler) startFolderOperation(ctx context.Context, attempt comma
 		go h.runMerge(ctx, attempt.id, msg.GetMergeBranch(), canStart, h.required)
 	case folderLog:
 		go h.runBranchLog(ctx, attempt.id, msg.GetReadBranchLog(), canStart, h.required)
+	case folderPack:
+		go h.runPack(ctx, attempt.id, msg.GetPackTestSource(), canStart, h.required)
 	default:
 		return ErrStoreDamaged
 	}
@@ -386,6 +402,141 @@ func (h *commandHandler) runBranchLog(ctx context.Context, id string, request *l
 		}
 	}
 	h.complete(ctx, completion)
+}
+
+// packBudget bounds the packing and the sending of one source for PackTestSource.
+const packBudget = 10 * time.Minute
+
+// packTestSource packs the head of a branch of a main checkout and sends it. Tests replace it.
+var packTestSource = packCheckout
+
+// runPack packs the source of a run that the owner started, by rule 22 of the testing client, and
+// reports it with TestSourcePacked. Its start waits on the clock. A source that cannot be made is
+// reported with its fault.
+func (h *commandHandler) runPack(ctx context.Context, id string, request *linkv1.PackTestSource, canStart func() bool, emit requiredEmitter) {
+	completion := runnerCompletion{id: id, outcome: outcomeExpired}
+	if canStart() {
+		packCtx, cancel := context.WithTimeout(ctx, packBudget)
+		packed := packTestSource(packCtx, request, h.sources, h.clientStateDir())
+		cancel()
+		if ctx.Err() != nil {
+			// The started receipt stays, and the next run answers it as interrupted.
+			return
+		}
+		completion.outcome, completion.err = appendRequired(ctx, emit, &linkv1.Event{
+			HappenedAt: timestamppb.Now(), Report: &linkv1.Event_TestSourcePacked{TestSourcePacked: packed},
+		})
+		if ctx.Err() != nil {
+			return
+		}
+	}
+	h.complete(ctx, completion)
+}
+
+// packCheckout verifies the main checkout, snapshots the commit at the head of the branch as for a
+// named commit, and makes sure that the server holds the source, with the run as its owner.
+func packCheckout(ctx context.Context, request *linkv1.PackTestSource, sender testsource.Sender, stateDir string) *linkv1.TestSourcePacked {
+	packed := &linkv1.TestSourcePacked{RunId: request.GetRunId()}
+	fault := func(err error) *linkv1.TestSourcePacked {
+		kind := linkv1.TestJobFault_TEST_JOB_FAULT_SOURCE_UNAVAILABLE
+		switch {
+		case errors.Is(err, testsource.ErrNoGit):
+			kind = linkv1.TestJobFault_TEST_JOB_FAULT_TOOL_MISSING
+		case errors.Is(err, testsource.ErrUnreadable):
+			kind = linkv1.TestJobFault_TEST_JOB_FAULT_OTHER
+		}
+		packed.Result = &linkv1.TestSourcePacked_Fault{Fault: kind}
+		return packed
+	}
+	main, _ := folders.OpenReserved(ctx, request.GetResolvedPath(), request.FirstCommit)
+	if main == nil {
+		return fault(testsource.ErrNotRepository)
+	}
+	defer main.Dir.Close()
+	var opts testsource.Options
+	if stateDir != "" {
+		opts.TempDir = filepath.Join(stateDir, "test-sources")
+		if err := os.MkdirAll(opts.TempDir, 0o700); err != nil {
+			return fault(testsource.ErrUnreadable)
+		}
+	}
+	commit, err := testsource.BranchCommit(ctx, main.Path, request.GetBranch(), opts)
+	if err != nil {
+		return fault(err)
+	}
+	source, err := testsource.Snapshot(ctx, main.Path, commit, opts)
+	if err != nil {
+		return fault(err)
+	}
+	defer source.Remove()
+	if err := testsource.Upload(ctx, sender, source, testsource.RunOwner(request.GetRunId())); err != nil {
+		return fault(err)
+	}
+	packed.Result = &linkv1.TestSourcePacked_Source{Source: source.Message()}
+	packed.SizeBytes, packed.Sha256 = source.Size, source.SHA256
+	return packed
+}
+
+// screenTestSourcePacked screens the report of PackTestSource. The caller holds the filter lock. A
+// definition that holds a known secret is left out, as if the tree had none. The run identifier is
+// an exact correlation.
+func (f *OutgoingFilter) screenTestSourcePacked(packed *linkv1.TestSourcePacked) error {
+	if packed == nil {
+		return errInvalidReport
+	}
+	if f.containsSecret(packed.GetRunId()) {
+		return ErrInvalidCommand
+	}
+	if source := packed.GetSource(); source != nil && source.Definition != nil && f.containsSecret(source.GetDefinition()) {
+		source.Definition = nil
+	}
+	return nil
+}
+
+// Limits of TestSourcePacked, from the design of the testing client.
+const (
+	sourceMarkersMax = 16
+	sourceMarkerMax  = 64
+	changedPathsMax  = 500
+	changedPathsSize = 24 << 10
+)
+
+// validTestSourcePacked checks a stored report of PackTestSource: a run, and either a source with
+// its size and SHA-256, or a fault without them.
+func validTestSourcePacked(packed *linkv1.TestSourcePacked) bool {
+	if packed == nil || !validLinkCommandID(packed.GetRunId()) {
+		return false
+	}
+	switch result := packed.GetResult().(type) {
+	case *linkv1.TestSourcePacked_Source:
+		source := result.Source
+		if result == nil || source == nil || !validTreeID(source.GetTreeId()) ||
+			source.Commit != nil && !validTreeID(source.GetCommit()) ||
+			source.Definition != nil && !validReportString(source.GetDefinition(), testsource.DefinitionLimit) ||
+			len(source.GetMarkers()) > sourceMarkersMax || len(source.GetChangedPaths()) > changedPathsMax ||
+			!source.GetChangedPathsKnown() && len(source.GetChangedPaths()) != 0 ||
+			packed.GetSizeBytes() == 0 || packed.GetSizeBytes() > testsource.MaxSourceBytes || len(packed.GetSha256()) != 32 {
+			return false
+		}
+		for _, marker := range source.GetMarkers() {
+			if marker == "" || !validReportString(marker, sourceMarkerMax) {
+				return false
+			}
+		}
+		size := 0
+		for _, path := range source.GetChangedPaths() {
+			size += len(path)
+			if path == "" || !validReportString(path, conflictPathLimit) {
+				return false
+			}
+		}
+		return size <= changedPathsSize
+	case *linkv1.TestSourcePacked_Fault:
+		return result != nil && result.Fault >= linkv1.TestJobFault_TEST_JOB_FAULT_PREPARE_FAILED &&
+			result.Fault <= linkv1.TestJobFault_TEST_JOB_FAULT_OTHER && packed.GetSizeBytes() == 0 && len(packed.GetSha256()) == 0
+	default:
+		return false
+	}
 }
 
 // displayTextLocked masks a display text from a worker that holds no filter lock.

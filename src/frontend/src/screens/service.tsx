@@ -6,7 +6,7 @@ import * as signInUi from '../live/signin';
 // plus one project's Settings tab and the Add repository dialog.
 import { useState, useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 import {
-  Icon, cx, update, store, go, href, ago, clock, dayLabel, useNow, uid, plural, MIN, HOUR, DAY, live, refuse,
+  Icon, cx, update, store, go, swap, href, ago, clock, dayLabel, useNow, uid, plural, MIN, HOUR, DAY, live, refuse,
 } from '../lib';
 import {
   usableSubscription, HARNESSES, PERMISSION_MODES, KIND_LABEL, byId, projectOf, repoOf, agentOf, teamsOf, teamName, agentsOfTeam, agentsOfProject,
@@ -36,13 +36,21 @@ import {
 } from '../server/folders';
 import { Avatar, Menu, Dialog, registerDialog, Empty, NotConnected, StateWord, CodeBox, SettingHelp } from '../ui';
 import { CloneFailureReason, type FolderFacts } from '@lgtm/api/projects';
+import { workflowOf } from '../server/work-records';
 import type { ComponentChildren, ComponentType, TargetedEvent } from 'preact';
 import type { Agent, DialogState, Harness, HarnessRecipe, Id, JoiningClient, Loose, Machine, Ms, Notification, Project, ProjectAssignment, Repo, Route, Settings, State, Subscription, Team } from '../types';
 import type { SignInCheck } from '../live/signin';
 import type * as liveSettings from '../live/project-settings';
 import { t as tx } from '../texts';
 import { harnessName, machineHarnessLine, machineHarnesses } from '../harnesses';
+import * as settings from '../server/settings';
+import { onServer } from '../server/api';
+import { create } from '@bufbuild/protobuf';
+import { timestampMs } from '@bufbuild/protobuf/wkt';
+import { GitMessagesModelSchema } from '@lgtm/api/settings';
 import { MachineSignInCount } from '../signins';
+import { ApprovalRoles, BOTH_ROLES, MachineRolesDetail, RunnerFacts, RunnerTools, rolesChosen } from './tests';
+import { runsAgents } from '../server/tests';
 
 interface ScreenProps { s: State }
 interface DialogProps { s: State; d: DialogState }
@@ -231,12 +239,14 @@ function MachineDetail({ s, m, now }: { s: State; m: Machine; now: Ms }) {
         {!!m.connectedFor && m.status === 'online' && <><dt>{tx('service.machine_detail.connected')}</dt><dd>{ago(now - m.connectedFor!, now)}</dd></>}
         <dt>{tx('service.machine_detail.agent_limit')}</dt>
         <dd>
-          {repositoryMode ? <>{tx('service.machine_detail.limit_at_once', { limit: m.slots.limit })}</> : <Num id={'lim-' + m.id} value={live.on ? '' : m.slots.limit} min={1} max={64} unit="at once" onChange={(v) => update(() => { m.slots.limit = v; })} />}
+          {repositoryMode && settings.settingsOffered() ? <AgentLimit m={m} /> : repositoryMode ? <>{tx('service.machine_detail.limit_at_once', { limit: m.slots.limit })}</> : <Num id={'lim-' + m.id} value={live.on ? '' : m.slots.limit} min={1} max={64} unit="at once" onChange={(v) => update(() => { m.slots.limit = v; })} />}
         </dd>
       </dl>
+      <MachineRolesDetail m={m} />
     </div>
     <div>
-      <h3>{tx('service.machine_detail.harnesses')}</h3>
+      {/* A machine without the role "Agents" has no harnesses and takes no repository (stage 2, part 11, rule 5). */}
+      {runsAgents(m) && <><h3>{tx('service.machine_detail.harnesses')}</h3>
       <ul class="svc-lines">
         {live.on ? (details?.harnesses || []).map((h: Loose) => <li key={h.id}>
         <Icon name={h.installed ? 'circle-check' : 'circle-alert'} size={14} />
@@ -261,8 +271,8 @@ function MachineDetail({ s, m, now }: { s: State; m: Machine; now: Ms }) {
           </li>
           {!v && <li><Command text={h === 'codex' ? 'npm install -g @openai/codex' : 'npm install -g @anthropic-ai/claude-code'} /></li>}
         </>; })}
-      </ul>
-      <h3 style="margin-top:var(--space-4)">{tx('service.machine_detail.repositories')}</h3>
+      </ul></>}
+      <h3 style={runsAgents(m) ? 'margin-top:var(--space-4)' : undefined}>{tx('service.machine_detail.repositories')}</h3>
       <ul class="svc-lines">
         {folders.map(({ key, repo, path }) => <li key={key}>
         <Icon name="folder-git-2" size={14} class="faint" />
@@ -275,10 +285,10 @@ function MachineDetail({ s, m, now }: { s: State; m: Machine; now: Ms }) {
       </li>)}
         {folders.length === 0 && <li class="muted">{tx('service.machine_detail.no_repositories')}</li>}
       </ul>
-      <button type="button" class="btn sm" style="margin-top:6px" disabled={m.status !== 'online'} onClick={() => act.openDialog({ type: 'add-repository', machine: m.id })}>
+      {runsAgents(m) && <button type="button" class="btn sm" style="margin-top:6px" disabled={m.status !== 'online'} onClick={() => act.openDialog({ type: 'add-repository', machine: m.id })}>
         <Icon name="plus" size={13} />
         {tx('service.machine_detail.add_repository')}
-      </button>
+      </button>}
     </div>
     <div>
       <h3>{tx('service.machine_detail.worktrees_and_agents')}</h3>
@@ -307,6 +317,37 @@ function MachineDetail({ s, m, now }: { s: State; m: Machine; now: Ms }) {
       </ul>}
     </div>
   </div>;
+}
+// A machine's agent limit on a server: the owner sets 1 to 64 or clears it, and the machine's own limit holds again.
+function AgentLimit({ m }: { m: Machine }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [scope] = useState(server.captureSession);
+  const send = async (limit: number) => {
+    if (busy || !scope?.isCurrent()) return;
+    setBusy(true);
+    try {
+      await settings.setAgentLimit(m.id, limit);
+      if (scope.isCurrent()) act.toast(limit ? tx('settings.machine.limit_set', { name: m.name, count: limit }) : tx('settings.machine.limit_cleared', { name: m.name }));
+    } catch (e) {
+      if (scope.isCurrent()) act.toast(settings.failure(e), 'error');
+    } finally {
+      if (scope.isCurrent()) { setBusy(false); setDraft(null); }
+    }
+  };
+  const commit = (text: string) => {
+    const limit = Number(text);
+    if (!Number.isInteger(limit) || limit < 1 || limit > 64 || limit === m.slots.limit) { setDraft(null); return; }
+    void send(limit);
+  };
+  return <span class="row" style="gap:6px;flex-wrap:wrap;min-width:0" aria-busy={busy}>
+    <input id={'lim-' + m.id} class="input num-field" type="number" inputmode="numeric" min={1} max={64} disabled={busy}
+      aria-label={tx('settings.machine.limit_of', { name: m.name })} value={draft ?? String(m.slots.limit)}
+      onInput={(e) => setDraft(e.currentTarget.value)} onChange={(e) => commit(e.currentTarget.value)}
+      onKeyDown={(e) => { if (e.key === 'Escape') setDraft(null); }} />
+    <span class="muted">{tx('settings.machine.at_once')}</span>
+    <button type="button" class="btn sm ghost" disabled={busy} onClick={() => void send(0)}>{tx('settings.machine.use_own_limit')}</button>
+  </span>;
 }
 /** Shows why the server refused a change. */
 const said = (e: unknown) => act.toast(server.reason(e), 'error');
@@ -391,6 +432,7 @@ export function Machines({ s }: ScreenProps) {
                 <b class="truncate" title={m.name}>{m.name}</b>
                 {m.here && !live.on && <span class="badge outline not-phone">{tx('service.machines.this_computer')}</span>}
               </span>
+              <RunnerFacts m={m} />
             </td>
             <td class="muted c-mid">{live.on ? '' : m.role === 'master' ? tx('service.machines.master') : tx('service.machines.worker')}</td>
             <td>
@@ -403,15 +445,19 @@ export function Machines({ s }: ScreenProps) {
             </td>
             <td class="mono muted c-wide">{live.on ? s.machineDetails?.port ?? '' : m.address}</td>
             <td class="c-wide">
-              {live.on ? (s.machineDetails?.harnesses || []).filter((h: Loose) => h.installed).map((h: Loose) => <span key={h.id} class="tag" style="margin-right:4px">{HARNESSES[h.id]?.name || h.id}</span>) : s.server.agentMode ? machineHarnesses(m).map((h) => <span key={h} class="tag" style="margin-right:4px">{harnessName(h)}</span>) : s.server.repositoryMode ? reportedInstallations(m).map(([h]) => <span key={h} class="tag" style="margin-right:4px">{HARNESSES[h]?.name || h}</span>) : <>
+              <RunnerTools m={m} />
+              {!runsAgents(m) ? null : live.on ? (s.machineDetails?.harnesses || []).filter((h: Loose) => h.installed).map((h: Loose) => <span key={h.id} class="tag" style="margin-right:4px">{HARNESSES[h.id]?.name || h.id}</span>) : s.server.agentMode ? machineHarnesses(m).map((h) => <span key={h} class="tag" style="margin-right:4px">{harnessName(h)}</span>) : s.server.repositoryMode ? reportedInstallations(m).map(([h]) => <span key={h} class="tag" style="margin-right:4px">{HARNESSES[h]?.name || h}</span>) : <>
               {Object.keys(HARNESSES).map((h) => m.harnesses?.[h] ? <span key={h} class="tag" style="margin-right:4px">{HARNESSES[h]!.name}</span> : null)}
               {m.harnesses && !m.harnesses.codex && <span class="warn-text" style="font-size:var(--text-sm)">{tx('service.machines.codex_missing')}</span>}
               {!m.harnesses && <span class="muted">{tx('service.machines.scanning')}</span>}
             </>}
             </td>
             <td class="num" style="text-align:left">
+              {/* A machine without the role "Agents" runs no agent. */}
+              {!runsAgents(m) ? <span class="faint">—</span> : <>
               <span class={cx(!live.on && full && 'warn-text')}>{n}</span>
               {!live.on && <span class="muted">{tx('service.machines.of_limit', { limit: m.slots.limit })}</span>}
+              </>}
             </td>
             <td class="c-mid">{off || m.status === 'pairing' ? <span class="faint">—</span> : <Meter pct={m.cpu} />}</td>
             <td class="c-mid">{off || m.status === 'pairing' ? <span class="faint">—</span> : <Meter pct={m.mem} />}</td>
@@ -421,7 +467,7 @@ export function Machines({ s }: ScreenProps) {
                 { label: tx('service.machines.rename'), icon: 'pencil', onSelect: () => rename(m) },
                 { label: tx('service.machines.scan_harnesses_again'), icon: 'scan-search', disabled: off || live.on && mocks.busy('read-machines'), why: off ? `${m.name} is offline.` : null,
                   onSelect: () => live.on ? mocks.loadMachines() : machineAction(server.captureSession(), (scope) => server.scanClientHarnesses(scope, m.id), s.server.repositoryMode ? undefined : () => act.toast(`Scanned ${m.name}. Nothing changed.`)) },
-                { label: tx('service.machines.add_repository'), icon: 'folder-git-2', disabled: off, why: off ? `${m.name} is offline.` : null, onSelect: () => act.openDialog({ type: 'add-repository', machine: m.id }) },
+                runsAgents(m) && { label: tx('service.machines.add_repository'), icon: 'folder-git-2', disabled: off, why: off ? `${m.name} is offline.` : null, onSelect: () => act.openDialog({ type: 'add-repository', machine: m.id }) },
                 off && !s.server.repositoryMode && { label: tx('service.machines.try_to_reconnect'), icon: 'refresh-cw', onSelect: () => { if (act.refused()) return; act.toast(`Calling ${m.name}…`); machineAction(server.captureSession(), (scope) => server.reconnectClient(scope, m.id)); } },
                 { sep: true },
                 { label: tx('service.machines.remove_machine'), icon: 'trash-2', danger: true, disabled: removalBlocked, why: removalBlocked ? 'The master runs the service and cannot be removed.' : null, onSelect: () => live.on ? refuse() : remove(m) },
@@ -453,14 +499,15 @@ function WaitingMachines({ s }: ScreenProps) {
 
 function WaitingMachine({ s, j }: ScreenProps & { j: JoiningClient }) {
   const [typed, setTyped] = useState<string | null>(null); const [busy, setBusy] = useState(false);
+  const [roles, setRoles] = useState(BOTH_ROLES);
   const name = (typed ?? offeredName(j.host)).trim();
   const taken = s.machines.some((m) => m.name.toLowerCase() === name.toLowerCase());
   const facts = [j.address, j.os, j.cores ? `${j.cores} cores` : '', j.ram ? `${j.ram} GB` : ''].filter(Boolean).join(' · ');
   const approve = () => {
     const scope = server.captureSession();
-    if (!name || taken || busy || !scope?.isCurrent()) return;
+    if (!name || taken || busy || !rolesChosen(roles) || !scope?.isCurrent()) return;
     setBusy(true);
-    void server.approveClient(scope, j.id, name).then(() => {
+    void server.approveClient(scope, j.id, name, roles).then(() => {
       if (!scope.isCurrent()) return;
       update((st) => { st.expanded['machine:' + j.id] = true; });
       act.toast(tx('service.machines.name_is_approved', { name }));
@@ -480,7 +527,8 @@ function WaitingMachine({ s, j }: ScreenProps & { j: JoiningClient }) {
     </div>
     <form class="row" style="gap:6px;flex-wrap:wrap" onSubmit={(e) => { e.preventDefault(); approve(); }}>
       <input class="input" style="width:12em;max-width:100%" aria-label={tx('service.machines.name_for_host', { host: j.host })} value={typed ?? offeredName(j.host)} onInput={(e) => setTyped(e.currentTarget.value)} />
-      <button type="submit" class="btn primary" disabled={!name || taken || busy}>
+      <ApprovalRoles value={roles} onChange={setRoles} />
+      <button type="submit" class="btn primary" disabled={!name || taken || busy || !rolesChosen(roles)}>
         {name ? tx('service.machines.approve_as_name', { name }) : tx('service.machines.approve_machine')}
       </button>
       <button type="button" class="btn" aria-label={tx('service.machines.remove_name_button', { name: j.host })} onClick={remove}>{tx('service.machines.remove')}</button>
@@ -492,6 +540,7 @@ function PairMachine({ s, d }: ScreenProps & { d: DialogState }) {
   // The server makes the token. A client uses it once, and then waits here for the owner's approval.
   const [token, setToken] = useState<server.ClientToken | null>(null); const [failed, setFailed] = useState('');
   const now = useNow(1000); const [typed, setTyped] = useState<string | null>(null); const [busy, setBusy] = useState(false);
+  const [roles, setRoles] = useState(BOTH_ROLES);
   const scope = server.captureSession();
   useEffect(() => {
     if (!scope?.isCurrent()) return;
@@ -513,11 +562,11 @@ function PairMachine({ s, d }: ScreenProps & { d: DialogState }) {
   const left = token ? Math.max(0, token.expiresAt - now) : 0; const mm = Math.floor(left / MIN), ss = Math.floor((left % MIN) / 1000);
   const taken = s.machines.some((m) => m.name.toLowerCase() === name.trim().toLowerCase());
   const confirm = () => {
-    if (!found || !name.trim() || taken || busy) return;
+    if (!found || !name.trim() || taken || busy || !rolesChosen(roles)) return;
     if (!scope?.isCurrent() || store.state.dialog !== d) return;
     const current = () => scope.isCurrent() && store.state.dialog === d;
     setBusy(true);
-    server.approveClient(scope, found.id, name.trim()).then(() => {
+    server.approveClient(scope, found.id, name.trim(), roles).then(() => {
       if (!current()) return;
       const { machines, joining, server: selected } = store.state;
       const watched = machines.some((m) => m.id === found.id);
@@ -531,7 +580,7 @@ function PairMachine({ s, d }: ScreenProps & { d: DialogState }) {
         {failed || (step === 0 ? tx('service.pair_machine.the_code_works_once_and_expires', { mm, pad_start: String(ss).padStart(2, '0') }) : taken ? tx('service.pair_machine.a_machine_already_has_that_name') : tx('service.pair_machine.confirm_only_a_machine_you_started'))}
       </span>
       <button type="button" class="btn" onClick={act.closeDialog}>{tx('service.pair_machine.cancel')}</button>
-      <button type="submit" class="btn primary" disabled={step === 0 || !name.trim() || taken || busy}>
+      <button type="submit" class="btn primary" disabled={step === 0 || !name.trim() || taken || busy || !rolesChosen(roles)}>
         {(step === 1 && name.trim()) ? tx('service.pair_machine.confirm_name', { name: name.trim() }) : tx('service.pair_machine.confirm_machine')}
       </button>
     </>}>
@@ -569,6 +618,7 @@ function PairMachine({ s, d }: ScreenProps & { d: DialogState }) {
               <label for="pair-name">{tx('service.pair_machine.name')}</label>
               <input id="pair-name" class="input" value={name} onInput={(e) => setName(e.currentTarget.value)} autofocus />
             </div>
+            <div style="margin-top:8px"><ApprovalRoles value={roles} onChange={setRoles} /></div>
           </>}
         </div>
       </li>
@@ -603,8 +653,10 @@ const repositoryJoinDeadline = 6000;
 function WatchedAddRepository({ s, d }: DialogProps) {
   const [scope] = useState(server.captureSession);
   const known = d.repo === undefined ? null : byId(s.repos, d.repo);
+  // A machine without the role "Agents" is never offered for a repository (stage 2, part 11, rule 5).
+  const agentMachines = s.machines.filter(runsAgents);
   const [input, setInput] = useState(() => {
-    const clientId = defaultFolderMachine(s.machines, d.machine);
+    const clientId = defaultFolderMachine(agentMachines, d.machine);
     const machine = byId(s.machines, clientId);
     return { clientId, path: machine?.workspace && known ? `${machine.workspace}/${known.name}` : '' };
   });
@@ -674,7 +726,7 @@ function WatchedAddRepository({ s, d }: DialogProps) {
       clearInspection();
       if (!removedClient) setFeedback('');
     }
-    const fallback = defaultFolderMachine(s.machines, d.machine);
+    const fallback = defaultFolderMachine(agentMachines, d.machine);
     if (fallback !== clientId) setInput({ clientId: fallback, path });
   });
 
@@ -826,7 +878,7 @@ function WatchedAddRepository({ s, d }: DialogProps) {
       <label for="ar-machine">{tx('service.watched_add_repository.machine')}</label>
       <select id="ar-machine" class="select" value={clientId} onChange={(e) => edit({ clientId: e.currentTarget.value, path })}>
         {!m && <option value="" />}
-        {s.machines.map((x) => <option key={x.id} value={x.id} disabled={x.status !== 'online'}>
+        {agentMachines.map((x) => <option key={x.id} value={x.id} disabled={x.status !== 'online'}>
           {x.name}
           {x.status !== 'online' ? tx('service.watched_add_repository.offline') : x.here ? tx('service.watched_add_repository.this_computer') : ''}
         </option>)}
@@ -1208,7 +1260,9 @@ function RealRepoSetup({ s, repo: r }: { s: State; repo: Repo }) {
   const [scope] = useState(server.captureSession);
   const { cloneLink, setup } = repoTracking(r);
   const cloning = setup?.state === 'cloning';
-  const [clientId, setClientId] = useState(() => (s.machines.find((m) => m.status === 'online') ?? s.machines[0])?.id ?? '');
+  // A machine without the role "Agents" takes no repository (stage 2, part 11, rule 5).
+  const agentMachines = s.machines.filter(runsAgents);
+  const [clientId, setClientId] = useState(() => (agentMachines.find((m) => m.status === 'online') ?? agentMachines[0])?.id ?? '');
   const [pick, setPick] = useState<SetUpPick>({ permissionLevel: PermissionLevel.AUTOMATIC_REVIEW });
   const [phase, setPhase] = useState<'idle' | 'sending' | 'sent' | 'stopping'>('idle');
   const [feedback, setFeedback] = useState('');
@@ -1236,7 +1290,7 @@ function RealRepoSetup({ s, repo: r }: { s: State; repo: Repo }) {
     : setup?.state === 'failed' ? cloneFailure(setup.failure, r.name, onName) : tx('service.repo_setup.tracked_on_no_machine');
   const folderOn = cloning ? on : m;
   const held = s.projects.some((p) => p.repo === r.id) || !!r.folderRecords?.length;
-  const why = feedback || (!s.machines.some((x) => x.status === 'online') ? tx('repositories.tracking.no_online_machine')
+  const why = feedback || (!agentMachines.some((x) => x.status === 'online') ? tx('repositories.tracking.no_online_machine')
     : m && m.status !== 'online' ? tx('repositories.page.machine_offline', { name: m.name })
     : m && scope && currentChoices(scope) && !description ? tx('repositories.page.no_signed_in_harness') : '');
 
@@ -1308,7 +1362,7 @@ function RealRepoSetup({ s, repo: r }: { s: State; repo: Repo }) {
       <div class="rs-act">
         <select class="select" aria-label={tx('service.repo_setup.machine')} value={cloning ? setup!.clientId : clientId} disabled={busy}
           onChange={(e) => { const value = e.currentTarget.value; edit(() => { setClientId(value); setPick({ permissionLevel: pick.permissionLevel }); }); }}>
-          {s.machines.map((x) => <option key={x.id} value={x.id} disabled={x.status !== 'online'}>{x.name}{x.status !== 'online' ? tx('service.repo_setup.offline') : ''}</option>)}
+          {agentMachines.map((x) => <option key={x.id} value={x.id} disabled={x.status !== 'online'}>{x.name}{x.status !== 'online' ? tx('service.repo_setup.offline') : ''}</option>)}
         </select>
         <button type="submit" class="btn primary" disabled={busy || !choice} aria-busy={busy && phase !== 'stopping'}>
           {busy && phase !== 'stopping' ? tx('service.repo_setup.setting_up') : m ? tx('service.repo_setup.set_up_on_name', { name: m.name }) : tx('service.repo_setup.set_up_on_a_machine')}
@@ -2015,11 +2069,233 @@ function ServerStandingRules(_: ScreenProps) {
     </Row>
   </div>;
 }
-// The sections of Settings that a server with the request service makes real. The other sections are not connected.
-const SERVER_SECTIONS: Record<string, ComponentType<ScreenProps>> = { defaults: ServerPermissionDefaults, 'stall-watch': ServerStandingRules };
-/** The section of Settings that a server draws: Connections with its connections, the others with its requests. */
+
+// ---- the settings of the service on a server (stage 2, part 9, sprint B) -----------------------
+/**
+ * The service's one record of settings. A change goes to the server with the revision the page read; a refusal shows
+ * the server's sentence, and the watch brings the record that holds.
+ */
+function useServiceSettings() {
+  const record = settings.serviceSettings();
+  const saving = settings.settingsSaving();
+  const save = async (edit: (next: settings.ServiceSettings) => void): Promise<boolean> => {
+    const { stored, refused } = await settings.saveServiceSettings(edit);
+    if (stored) markSaved();
+    else if (refused) act.toast(refused, 'error');
+    return stored;
+  };
+  return { record, saving, save };
+}
+function ServerCredits() {
+  const { record, saving, save } = useServiceSettings();
+  return <div class="svc-rows" aria-busy={!record || saving}>
+    <Row label={tx('service.defaults.remove_agent_credits_when_merging')} hint={tx('service.defaults.strips_the_co_author_lines_agents')}>
+      <Switch on={record?.settings.removeAgentCredits} label={tx('service.defaults.remove_agent_credits_when_merging')} disabled={!record || saving}
+        onChange={(v) => save((next) => { next.removeAgentCredits = v; })} />
+    </Row>
+  </div>;
+}
+// Defaults on a server: the permission levels of new agents from the request service, and the removal of credits from
+// the settings of the service.
+function ServerDefaults(props: ScreenProps) {
+  return <>
+    {requestsOffered() && <ServerPermissionDefaults {...props} />}
+    {settings.settingsOffered() && <ServerCredits />}
+  </>;
+}
+// Remote access on a server: the public address behind the owner's proxy, or the forwarding of a port without one.
+function ServerRemote({ s }: ScreenProps) {
+  const { record, saving, save } = useServiceSettings();
+  const saved = record?.settings.publicAddress ?? '';
+  const [edits, setEdits] = useState<{ proxy?: boolean; address?: string }>({});
+  useEffect(() => setEdits({}), [saved]);
+  const proxy = edits.proxy ?? !!saved; const address = edits.address ?? saved;
+  const next = proxy ? address.trim() : '';
+  const dirty = next !== saved || proxy !== !!saved;
+  const bad = proxy ? (address.trim() ? settings.publicAddressProblem(address.trim()) : tx('service.remote.give_the_address_your_proxy_serves')) : null;
+  const submit = async () => {
+    if (!record || saving || bad || !dirty) return;
+    if (await save((n) => { n.publicAddress = next; })) setEdits({});
+  };
+  // The command forwards the port of the address this page uses to the machine that hosts the server.
+  const page = new URL(onServer('/'));
+  const port = page.port || (page.protocol === 'https:' ? '443' : '80');
+  const host = (s.machines.find((m) => m.here)?.name ?? page.hostname).toLowerCase();
+  const local = `${page.protocol}//127.0.0.1:${port}`;
+  return <form onSubmit={(e) => { e.preventDefault(); void submit(); }} aria-busy={!record || saving}>
+    <fieldset disabled={!record || saving} style={settingsFieldset}>
+      <div class="svc-rows">
+        <Row label={tx('service.remote.behind_your_https_proxy')} hint={tx('service.remote.turn_on_when_a_proxy_such')}>
+          <Switch on={proxy} label={tx('service.remote.behind_your_https_proxy')} onChange={(v) => setEdits((d) => ({ ...d, proxy: v }))} />
+        </Row>
+        {proxy && <Row label={tx('service.remote.public_address')} id="ra-addr" hint={tx('service.remote.phone_alerts_link_to_a_thread')}>
+          <input id="ra-addr" class="input mono" value={address} maxLength={512} onInput={(e) => setEdits((d) => ({ ...d, address: e.currentTarget.value }))}
+            placeholder="https://lgtm.home.example" spellcheck={false} autocapitalize="off" />
+          {bad && address.trim() && <span class="svc-err">{bad}</span>}
+        </Row>}
+        {!proxy && <Row label={tx('service.remote.from_another_device')} hint={tx('service.remote.until_a_proxy_is_set_up')} top>
+          <Command text={`ssh -L ${port}:127.0.0.1:${port} ${host}`} />
+          <span class="svc-hint">{tx('service.remote.then_open_code_on_that_device', { code: <span class="mono">{local}</span> })}</span>
+        </Row>}
+        <Row label={tx('settings.remote.links_use')}><span class="mono" style="overflow-wrap:anywhere">{record?.effective || '—'}</span></Row>
+      </div>
+    </fieldset>
+    <div class="svc-save">
+      <button type="submit" class="btn primary" disabled={!record || saving || !dirty || !!bad} aria-busy={saving}>{tx('service.remote.save')}</button>
+      {dirty && <button type="button" class="btn ghost" disabled={saving} onClick={() => setEdits({})}>{tx('service.remote.discard')}</button>}
+      <span class="muted" style="font-size:var(--text-sm)">{!dirty ? tx('service.remote.no_unsaved_changes') : bad ? tx('service.remote.fix_the_marked_field_to_save') : ''}</span>
+    </div>
+  </form>;
+}
+// The models that the machines describe, by harness, for the model of Git messages. A model that two machines describe
+// is listed once, with the efforts of its latest description.
+function describedModels(): { harness: string; signedIn: boolean; models: { id: string; label: string; efforts: { id: string; label: string }[] }[] }[] {
+  const scope = server.captureSession();
+  const byHarness = new Map<string, { harness: string; signedIn: boolean; models: Map<string, { id: string; label: string; efforts: { id: string; label: string }[] }> }>();
+  for (const choice of (scope && currentChoices(scope)) || []) {
+    if (choice.result.case !== 'description') continue;
+    const d = choice.result.value;
+    const entry = byHarness.get(choice.harness) ?? { harness: choice.harness, signedIn: false, models: new Map() };
+    entry.signedIn ||= d.signedIn;
+    for (const m of d.models) entry.models.set(m.id, { id: m.id, label: m.label || m.id, efforts: m.efforts.map((e) => ({ id: e.id, label: e.label || e.id })) });
+    byHarness.set(choice.harness, entry);
+  }
+  return [...byHarness.values()].map((x) => ({ ...x, models: [...x.models.values()] }));
+}
+const gitModelKey = (harness: string, model: string) => harness + '\n' + model;
+function ServerGitMessages(_: ScreenProps) {
+  const { record, saving, save } = useServiceSettings();
+  const chosen = record?.settings.gitMessages;
+  const groups = describedModels();
+  const value = chosen ? gitModelKey(chosen.harness, chosen.modelId) : '';
+  const offered = groups.find((g) => g.harness === chosen?.harness)?.models.find((m) => m.id === chosen?.modelId);
+  const choose = (v: string) => {
+    const [harness = '', modelId = ''] = v.split('\n');
+    void save((n) => { n.gitMessages = harness && modelId ? create(GitMessagesModelSchema, { harness, modelId }) : undefined; });
+  };
+  const chooseEffort = (effortId: string) => {
+    if (!chosen) return;
+    void save((n) => { n.gitMessages = create(GitMessagesModelSchema, { harness: chosen.harness, modelId: chosen.modelId, ...(effortId && { effortId }) }); });
+  };
+  return <fieldset disabled={!record || saving} aria-busy={!record || saving} style={settingsFieldset}>
+    <div class="svc-rows">
+      <Row label={tx('service.git_messages.model')} id="gm-model" hint={tx('service.git_messages.writes_commit_messages_from_the_staged')}>
+        <select id="gm-model" class="select" style="width:240px" value={value} onChange={(e) => { const v = e.currentTarget.value; e.currentTarget.value = value; if (v !== value) choose(v); }}>
+          <option value="">{tx('settings.git.not_chosen')}</option>
+          {chosen && !offered && <option value={value} disabled>{chosen.modelId}</option>}
+          {groups.map((g) => <optgroup key={g.harness} label={g.signedIn ? harnessName(g.harness) : tx('settings.git.signed_out', { harness: harnessName(g.harness) })}>
+            {g.models.map((m) => <option key={m.id} value={gitModelKey(g.harness, m.id)} disabled={!g.signedIn}>{m.label}</option>)}
+          </optgroup>)}
+        </select>
+      </Row>
+      {chosen && (offered?.efforts.length ?? 0) > 0 && <Row label={tx('service.harness_defaults.effort')} id="gm-effort">
+        <select id="gm-effort" class="select" style="width:240px" value={chosen.effortId ?? ''} onChange={(e) => { const v = e.currentTarget.value; e.currentTarget.value = chosen.effortId ?? ''; chooseEffort(v); }}>
+          <option value="">{tx('settings.git.default_effort')}</option>
+          {offered!.efforts.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}
+        </select>
+      </Row>}
+      <Row label={tx('service.git_messages.runs_on')}><span>{chosen ? harnessName(chosen.harness) : ''}</span></Row>
+      <Row label={tx('service.git_messages.commit_message')}>
+        <span class="row" style="gap:6px">
+          <span class="badge outline">{tx('service.git_messages.one_line')}</span>
+          <span class="badge outline">{tx('service.git_messages.no_attribution')}</span>
+        </span>
+      </Row>
+      <Row label={tx('service.git_messages.pull_request_title')} id="gm-limit">
+        <span class="row" style="gap:6px"><span class="num">{act.PR_TITLE_LIMIT}</span><span class="muted">{tx('service.git_messages.characters_at_most')}</span></span>
+      </Row>
+    </div>
+  </fieldset>;
+}
+// Connections on a server: whose account pushes and opens pull requests, the bot or the owner.
+function GitHubAs() {
+  const { record, saving, save } = useServiceSettings();
+  const as = record?.settings.githubAs === settings.GithubAs.OWNER ? 'me' : 'bot';
+  return <Row label={tx('service.connections.pushes_and_pull_requests_appear_as')}>
+    <div class="seg" role="group" aria-label={tx('service.connections.pushes_and_pull_requests_appear_as')} aria-busy={!record || saving}>
+      {GITHUB_AS.map(([id, label]) => <button type="button" key={id} aria-pressed={as === id} disabled={!record || saving}
+        onClick={() => { if (id !== as) void save((n) => { n.githubAs = id === 'me' ? settings.GithubAs.OWNER : settings.GithubAs.BOT; }); }}>{label}</button>)}
+    </div>
+  </Row>;
+}
+const VAULT: Record<number, () => string> = {
+  [settings.VaultState.READY]: () => tx('settings.about.vault_ready'),
+  [settings.VaultState.SEALED]: () => tx('settings.about.vault_sealed'),
+  [settings.VaultState.UNREACHABLE]: () => tx('settings.about.vault_unreachable'),
+};
+// About on a server: the status that the server reports, the update check and the restart.
+function ServerAbout({ s }: ScreenProps) {
+  const [status, setStatus] = useState<settings.GetServerStatusResponse>();
+  const [error, setError] = useState('');
+  const [check, setCheck] = useState<'loading' | settings.CheckForUpdateResponse | string | null>(null);
+  const [scope] = useState(server.captureSession);
+  useEffect(() => {
+    settings.serverStatus().then((x) => { if (scope?.isCurrent()) setStatus(x); }, (e) => { if (scope?.isCurrent()) setError(settings.failure(e)); });
+  }, []);
+  const runCheck = () => {
+    if (check === 'loading') return;
+    setCheck('loading');
+    settings.checkForUpdate().then((x) => { if (scope?.isCurrent()) setCheck(x); }, (e) => { if (scope?.isCurrent()) setCheck(settings.failure(e)); });
+  };
+  const result = check && check !== 'loading' && typeof check !== 'string' ? check : null;
+  const restart = () => act.confirm({ title: tx('service.about.restart_the_service_2'), body: tx('settings.about.restart_body'), action: tx('service.about.restart'), danger: false,
+    waitForReply: true, pendingLabel: tx('settings.about.restarting'),
+    onConfirm: async () => {
+      try { await settings.restartServer(); act.toast(tx('settings.about.restarting')); return true; } catch (e) { act.toast(settings.failure(e), 'error'); return false; }
+    } });
+  const online = s.machines.filter((m) => m.status === 'online').length;
+  return <div class="svc-rows" aria-busy={!status && !error}>
+    {error && <p class="error-text" role="alert" style="margin:0">{error}</p>}
+    <Row label={tx('service.about.version')}>
+      <span class="row" style="flex-wrap:wrap">
+        <b style="font-weight:var(--weight-medium)">{status ? tx('service.about.lgtm_studio_version', { version: status.version }) : ''}</b>
+        <button type="button" class="btn sm" aria-busy={check === 'loading'} onClick={runCheck}>
+          {check === 'loading' ? tx('service.about.checking') : tx('service.about.check_for_an_update')}
+        </button>
+        {typeof check === 'string' && check !== 'loading' && <span class="error-text" role="status" style="font-size:var(--text-sm)">{check}</span>}
+        {result && <span role="status" class={cx('row', result.result === settings.UpdateCheck.UP_TO_DATE ? 'success-text' : result.result === settings.UpdateCheck.UNREADABLE ? 'error-text' : 'muted')} style="gap:4px;font-size:var(--text-sm)">
+          {result.result === settings.UpdateCheck.UP_TO_DATE && <Icon name="check" size={13} />}
+          {result.result === settings.UpdateCheck.UP_TO_DATE ? tx('service.about.up_to_date')
+            : result.result === settings.UpdateCheck.NEWER ? tx('settings.about.newer', { version: result.newestVersion })
+            : result.result === settings.UpdateCheck.NO_SOURCE ? tx('settings.about.no_source') : tx('settings.about.unreadable')}
+        </span>}
+      </span>
+    </Row>
+    <Row label={tx('service.about.service')}>
+      <span class="row" style="gap:6px">
+        <i class={cx('dot', s.conn.status === 'live' ? 'working' : 'waiting')} />
+        {s.conn.status === 'live' ? tx('service.about.running') : tx('service.about.not_answering')}
+        {status?.startedAt && <span class="muted">{tx('settings.about.started_at', { time: clock(timestampMs(status.startedAt)) })}</span>}
+      </span>
+    </Row>
+    <Row label={tx('settings.about.database')}>
+      <span class="row" style="gap:6px">{status && <><i class={cx('dot', status.databaseOk ? 'working' : 'failed')} />{status.databaseOk ? tx('settings.about.database_answers') : tx('service.about.not_answering')}</>}</span>
+    </Row>
+    <Row label={tx('settings.about.vault')}>
+      <span class="row" style="gap:6px">{status && <><i class={cx('dot', status.vault === settings.VaultState.READY ? 'working' : 'failed')} />{VAULT[status.vault]?.() ?? ''}</>}</span>
+    </Row>
+    <Row label={tx('service.about.data_folder')}><span class="mono" style="overflow-wrap:anywhere">{status?.dataFolder ?? ''}</span></Row>
+    <Row label={tx('service.about.machines')}>
+      <a class="link" href={href('/machines')}>{tx('service.about.online_of_machines_online', status ? { online: status.machinesOnline, machines: status.machines } : { online, machines: s.machines.length })}</a>
+    </Row>
+    <Row label={tx('service.about.licence')}><span>{status?.licence ?? ''}</span></Row>
+    <Row label={tx('service.about.restart_the_service')} hint={tx('service.about.agents_keep_their_place_web_connections')}>
+      <button type="button" class="btn" onClick={restart}>
+        <Icon name="rotate-ccw" size={13} />
+        {tx('service.about.restart')}
+      </button>
+    </Row>
+  </div>;
+}
+// The sections of Settings that a server makes real. The other sections are not connected.
+const SERVER_SECTIONS: Record<string, ComponentType<ScreenProps>> = { 'stall-watch': ServerStandingRules };
+const SETTINGS_SECTIONS: Record<string, ComponentType<ScreenProps>> = { remote: ServerRemote, git: ServerGitMessages, about: ServerAbout };
+/** The section of Settings that a server draws: Connections with its connections, Defaults and the sections of sprint B with its settings, the others with its requests. */
 const serverSection = (id: string): ComponentType<ScreenProps> | undefined =>
-  id === 'connections' ? (connectionsOffered() ? RealConnections : undefined) : requestsOffered() ? SERVER_SECTIONS[id] : undefined;
+  id === 'connections' ? (connectionsOffered() || settings.settingsOffered() ? RealConnections : undefined)
+    : id === 'defaults' ? (requestsOffered() || settings.settingsOffered() ? ServerDefaults : undefined)
+    : settings.settingsOffered() && SETTINGS_SECTIONS[id] ? SETTINGS_SECTIONS[id]
+    : requestsOffered() ? SERVER_SECTIONS[id] : undefined;
 
 function Appearance({ s }: ScreenProps) {
   const p = s.prefs;
@@ -2301,7 +2577,7 @@ function RealConnections({ s }: ScreenProps) {
   const [removing, setRemoving] = useState<string | null>(null);
   const now = useNow();
   useEffect(() => {
-    if (!scope) return;
+    if (!scope || !connectionsOffered()) return;
     const controller = new AbortController();
     listGitHubAccounts(scope, controller.signal).then((list) => { if (!controller.signal.aborted) setAccounts(list); }, (e) => {
       if (!controller.signal.aborted && !server.expireSession(scope, e)) setLoadError(server.reason(e));
@@ -2349,7 +2625,7 @@ function RealConnections({ s }: ScreenProps) {
   });
   const list = accounts ?? [];
   return <div class="svc-rows">
-    <div class="cn-block">
+    {connectionsOffered() && <div class="cn-block">
       <div class="cn-head">
         <h3>{tx('service.connections.github')}</h3>
         {!adding && accounts && <button type="button" class="btn sm" onClick={() => setAdding(true)}>
@@ -2382,7 +2658,8 @@ function RealConnections({ s }: ScreenProps) {
             </tr>; })}
         </tbody>
       </table>
-    </div>
+    </div>}
+    {settings.settingsOffered() && <GitHubAs />}
   </div>;
 }
 function GitMessages({ s }: ScreenProps) {
@@ -2889,6 +3166,206 @@ export function RealProjectSettings({ s, project: p }: { s: State; project: Proj
             {requested && requested !== lead?.permission && <span class="muted" role="status">{tx('permissions.settings.level_requested', { level: requested })}</span>}
           </span>
         </ProjectSettingRow>
+      </div>
+    </Section>
+  </div>;
+}
+
+// ---- one project's General and Workflow pages on a server (stage 2, part 9, sprint B) -----------
+const NAME_CHARACTERS = 80;
+const GOAL_BYTES = 4096;
+/** Runs a change of a project, shows its outcome, and says whether it was stored. */
+async function projectChange(call: () => Promise<unknown>, done?: string): Promise<boolean> {
+  const scope = server.captureSession();
+  try {
+    await call();
+    if (!scope?.isCurrent()) return false;
+    if (done) act.toast(done);
+    return true;
+  } catch (e) {
+    if (scope?.isCurrent()) act.toast(settings.failure(e), 'error');
+    return false;
+  }
+}
+/**
+ * Project Settings → General of a project on a server: its name and goal, the account that acts for it on GitHub, its
+ * code, and archiving, restoring and deleting it. `code` is the group of the project's branch, worktree and merge target.
+ */
+export function ServerProjectGeneral({ s, project: p, code }: { s: State; project: Project; code: ComponentChildren }) {
+  const Row = ProjectSettingRow;
+  const offered = settings.settingsOffered();
+  const [name, setName] = useState(p.name);
+  const [goal, setGoal] = useState(p.goal);
+  const [busy, setBusy] = useState<string | null>(null);
+  useEffect(() => setName(p.name), [p.name]);
+  useEffect(() => setGoal(p.goal), [p.goal]);
+  const run = async (what: string, call: () => Promise<unknown>, done?: string) => {
+    if (busy) return false;
+    setBusy(what);
+    const stored = await projectChange(call, done);
+    setBusy(null);
+    return stored;
+  };
+  const rename = async () => {
+    const next = name.trim();
+    if (next === p.name) { setName(p.name); return; }
+    const n = [...next].length;
+    if (n < 1 || n > NAME_CHARACTERS) { act.toast(tx('settings.project.name_length'), 'error'); setName(p.name); return; }
+    if (!await run('name', () => settings.renameProject(p.id, next), tx('settings.project.renamed', { name: next }))) setName(p.name);
+  };
+  const goalText = goal.trim();
+  const goalTooLong = new TextEncoder().encode(goalText).length > GOAL_BYTES;
+  const saveGoal = () => { if (goalText && !goalTooLong) void run('goal', () => settings.setProjectGoal(p.id, goalText), tx('service.project_settings.goal_saved_the_project_lead_was')); };
+  const record = settings.projectSettings(p.id);
+  const serviceAs = settings.serviceSettings()?.settings.githubAs;
+  const as = record.githubAs === settings.GithubAs.OWNER ? 'me' : record.githubAs === settings.GithubAs.BOT ? 'bot' : '';
+  const setAs = (v: string) => void run('github', () => settings.setProjectSettings(p.id, (n) => {
+    if (v) n.githubAs = v === 'me' ? settings.GithubAs.OWNER : settings.GithubAs.BOT;
+    else delete n.githubAs;
+  })).then((stored) => { if (stored) markSaved(); });
+  const repo = s.repos.find((r) => r.id === p.repo);
+  const archive = () => act.confirm({ title: tx('service.project_settings.archive_name', { name: p.name }), body: tx('repositories.archive.body'),
+    action: tx('service.project_settings.archive_project'), pendingLabel: tx('service.project_settings.archiving'), danger: false, waitForReply: true,
+    onConfirm: () => projectChange(() => server.archiveProject(server.captureSession()!, p.id), tx('repositories.archive.project_archived')) });
+  const restore = () => void run('restore', () => settings.restoreProject(p.id), tx('settings.project.restored', { name: p.name }));
+  const del = () => act.confirm({ title: tx('service.project_settings.delete_name', { name: p.name }), body: tx('settings.project.delete_body'),
+    action: tx('service.project_settings.delete_project'), pendingLabel: tx('service.project_settings.deleting'), danger: true, waitForReply: true,
+    onConfirm: async () => {
+      const stored = await projectChange(() => settings.deleteProject(p.id), tx('service.project_settings.deleted_name', { name: p.name }));
+      if (stored) swap(repo ? '/r/' + repo.id : '/projects');
+      return stored;
+    } });
+  return <div class="page svc-project" aria-busy={!!busy}>
+    {p.archived && <div class="callout" style="align-items:center;margin-bottom:var(--space-3);max-width:860px">
+      <Icon name="archive" size={15} />
+      <span class="grow">{tx('service.project_settings.this_project_is_archived_its_agents')}</span>
+      {offered && <button type="button" class="btn sm" aria-busy={busy === 'restore'} disabled={!!busy} onClick={restore}>
+        <Icon name="archive-restore" size={13} />
+        {tx('service.project_settings.restore')}
+      </button>}
+    </div>}
+    {offered && <Section title={tx('service.project_settings.project')}>
+      <div class="svc-rows">
+        <Row label={tx('service.project_settings.name')} id="ps-name" hint={tx('service.project_settings.the_branch_and_the_worktree_folder')}>
+          <input id="ps-name" class="input" maxLength={NAME_CHARACTERS * 2} value={name} disabled={busy === 'name'} onInput={(e) => setName(e.currentTarget.value)} onBlur={() => void rename()}
+            onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); else if (e.key === 'Escape' && name !== p.name) { e.stopPropagation(); setName(p.name); } }} />
+        </Row>
+        <Row label={tx('service.project_settings.goal')} id="ps-goal" hint={tx('service.project_settings.the_project_lead_reads_this_at')} top>
+          <textarea id="ps-goal" class="textarea" rows={3} value={goal} onInput={(e) => setGoal(e.currentTarget.value)} />
+          {goalTooLong && <span class="svc-err">{tx('settings.project.goal_length')}</span>}
+          {goalText !== p.goal && <span class="row" style="margin-top:6px">
+            <button type="button" class="btn sm primary" disabled={!goalText || goalTooLong || !!busy} aria-busy={busy === 'goal'} onClick={saveGoal}>
+              {tx('service.project_settings.save_goal')}
+            </button>
+            <button type="button" class="btn sm ghost" onClick={() => setGoal(p.goal)}>{tx('service.project_settings.discard')}</button>
+          </span>}
+        </Row>
+      </div>
+    </Section>}
+    <Section title={tx('repositories.page.code')}>
+      {code}
+      {offered && <div class="svc-rows">
+        <Row label={tx('service.project_settings.on_github_appear_as')} id="ps-github" hint={tx('service.project_settings.who_pushes_and_opens_pull_requests')}>
+          <select id="ps-github" class="select" value={as} disabled={!!busy} onChange={(e) => { const v = e.currentTarget.value; e.currentTarget.value = as; if (v !== as) setAs(v); }}>
+            <option value="">{serviceAs === settings.GithubAs.OWNER ? tx('service.project_settings.service_setting_me') : tx('service.project_settings.service_setting_the_bot')}</option>
+            {GITHUB_AS.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+          </select>
+        </Row>
+      </div>}
+    </Section>
+    <Section title={tx('service.project_settings.archive_and_delete')}>
+      <div class="svc-rows svc-danger">
+        {p.archived
+          ? offered && <Row label={tx('service.project_settings.restore_this_project')} hint={tx('settings.project.restore_hint')}>
+            <button type="button" class="btn" aria-busy={busy === 'restore'} disabled={!!busy} onClick={restore}>
+              <Icon name="archive-restore" size={13} />
+              {tx('service.project_settings.restore')}
+            </button>
+          </Row>
+          : <Row label={tx('service.project_settings.archive_this_project')} hint={tx('service.project_settings.stops_its_agents_and_hides_it')}>
+            <button type="button" class="btn" disabled={!!busy} onClick={archive}><Icon name="archive" size={13} />{tx('service.project_settings.archive')}</button>
+          </Row>}
+        {/* Delete is always in sight. It is off until the project is archived, and its tip says so. */}
+        {offered && <Row label={tx('service.project_settings.delete_this_project')} hint={tx('settings.project.delete_hint')}>
+          <span data-tip={p.archived ? undefined : tx('service.project_settings.archive_the_project_first')} data-tip-side="left">
+            <button type="button" class="btn danger" disabled={!!busy || !p.archived} onClick={del}>
+              <Icon name="trash-2" size={13} />
+              {tx('service.project_settings.delete_project')}
+            </button>
+          </span>
+        </Row>}
+      </div>
+    </Section>
+  </div>;
+}
+
+/**
+ * Project Settings → Workflow of a project on a server: review and merging. A value that the project does not set shows
+ * the effective workflow's value, and a change stores the project's own value.
+ */
+export function ServerWorkflowSettings({ s: _s, project: p }: { s: State; project: Project }) {
+  const Row = ProjectSettingRow;
+  const record = settings.projectSettings(p.id);
+  const flow = workflowOf(p.id);
+  const service = settings.serviceSettings();
+  const [busy, setBusy] = useState(false);
+  const [capDraft, setCapDraft] = useState<string | null>(null);
+  const save = async (edit: (n: settings.ProjectSettings) => void) => {
+    if (busy) return;
+    setBusy(true);
+    if (await projectChange(() => settings.setProjectSettings(p.id, edit))) markSaved();
+    setBusy(false);
+    setCapDraft(null);
+  };
+  const review = record.agentReview ?? flow?.settings?.agentReview;
+  const rounds = record.fullRounds ?? flow?.settings?.fullRounds;
+  const stuck = record.stuckPoints ?? flow?.settings?.stuckPoints;
+  const cap = record.leadCapPoints ?? flow?.settings?.leadCapPoints;
+  const credits = record.removeCredits ?? service?.settings.removeAgentCredits;
+  const stepper = (value: number | undefined, lo: number, hi: number, less: string, more: string, set: (n: settings.ProjectSettings, v: number) => void, unit?: string) => <div class="wf-step">
+    <button type="button" class="btn icon sm" aria-label={less} disabled={busy || value === undefined || value <= lo} onClick={() => save((n) => set(n, Math.max(lo, value! - 1)))}><Icon name="minus" size={13} /></button>
+    <b class="num">{value ?? '—'}</b>
+    <button type="button" class="btn icon sm" aria-label={more} disabled={busy || value === undefined || value >= hi} onClick={() => save((n) => set(n, Math.min(hi, value! + 1)))}><Icon name="plus" size={13} /></button>
+    {unit && <span class="muted">{unit}</span>}
+  </div>;
+  const commitCap = (text: string) => {
+    const v = Number(text);
+    if (text === '' || !Number.isInteger(v) || v < 0 || v > 1000 || v === cap) { setCapDraft(null); return; }
+    void save((n) => { n.leadCapPoints = v; });
+  };
+  return <div class="page svc-project" aria-busy={busy}>
+    <dl class="ps-facts">
+      <div><dt>{tx('workflow.settings.workflow')}</dt><dd><a class="link" href={href('/workflows')}>{flow?.name || tx('workflow.settings.build_loop')}</a></dd></div>
+      <div><dt>{tx('workflow.settings.on')}</dt><dd class="mono truncate-start" title={p.branch}>{ltr(p.branch)}</dd></div>
+    </dl>
+    <Section title={tx('workflow.settings.review')}>
+      <div class="svc-rows">
+        <Row label={tx('workflow.settings.agent_review')} hint={tx('workflow.settings.reviewers_score_each_plan_and_each')}>
+          <Switch on={review} disabled={busy} onChange={(v) => save((n) => { n.agentReview = v; })} label={tx('workflow.settings.agent_review')} />
+        </Row>
+        <Row label={tx('workflow.settings.most_review_rounds')}>
+          {stepper(rounds, 1, 20, 'One round fewer', 'One round more', (n, v) => { n.fullRounds = v; })}
+        </Row>
+        <Row label={tx('workflow.settings.stuck_at')}>
+          {stepper(stuck, 1, 100, 'Fewer points', 'More points', (n, v) => { n.stuckPoints = v; }, 'points')}
+        </Row>
+        <Row label={tx('settings.workflow.lead_cap')} id="wf-lead-cap" hint={tx('settings.workflow.lead_cap_hint')}>
+          <span class="row" style="gap:6px">
+            <input id="wf-lead-cap" class="input num-field" type="number" inputmode="numeric" min={0} max={1000} disabled={busy || cap === undefined}
+              value={capDraft ?? (cap === undefined ? '' : String(cap))} onInput={(e) => setCapDraft(e.currentTarget.value)} onChange={(e) => commitCap(e.currentTarget.value)} />
+            <span class="muted">points</span>
+          </span>
+        </Row>
+      </div>
+    </Section>
+    <Section title={tx('workflow.settings.merging')}>
+      <div class="svc-rows">
+        <Row label={tx('workflow.settings.fix_sprints_merge_on_their_own')} hint={tx('workflow.settings.only_a_fix_that_users_would')}>
+          <Switch on={record.autoMergeFix} disabled={busy} onChange={(v) => save((n) => { n.autoMergeFix = v; })} label={tx('workflow.settings.fix_sprints_merge_on_their_own')} />
+        </Row>
+        <Row label={tx('workflow.settings.remove_agent_credits')} hint={tx('workflow.settings.a_merge_strips_the_co_author')}>
+          <Switch on={credits} disabled={busy} label={tx('workflow.settings.remove_agent_credits')} onChange={(v) => save((n) => { n.removeCredits = v; })} />
+        </Row>
       </div>
     </Section>
   </div>;

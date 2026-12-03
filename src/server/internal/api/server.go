@@ -72,10 +72,22 @@ type Options struct {
 	// SignIns is the harness sign-ins that the server holds. GetServer lists it when it is mounted.
 	// Stage 2, part 6.
 	SignIns lgtmv1connect.SignInServiceHandler
+	// Settings is the service's settings, the server's status, the update check and the restart.
+	// GetServer lists it when it is mounted. Stage 2, part 9, sprint B.
+	Settings lgtmv1connect.SettingsServiceHandler
 	// Files and Git are the files and the Git state of the checkouts, through the machines' service
 	// streams. GetServer lists each when it is mounted. Stage 2, part 9.
 	Files lgtmv1connect.FileServiceHandler
 	Git   lgtmv1connect.GitServiceHandler
+	// Workflows is the shipped workflow and the overrides of the service and of each repository,
+	// with their versions. GetServer lists it when it is mounted. Stage 2, part 9.
+	Workflows lgtmv1connect.WorkflowServiceHandler
+	// Tests is the test runs, their definitions and budgets. GetServer lists it when it is
+	// mounted. Stage 2, part 11.
+	Tests lgtmv1connect.TestServiceHandler
+	// Attachments is the files that the owner attaches to a message. GetServer lists it when it is
+	// mounted. Stage 2, part 8.
+	Attachments lgtmv1connect.AttachmentServiceHandler
 	// Streams mounts StreamService, which carries the website's watches over one shared stream.
 	// GetServer lists it when it is mounted.
 	Streams bool
@@ -109,6 +121,17 @@ const linkReadLimit = 64 << 10
 // fileWriteReadMaxBytes allows a save of 1 MiB of text and the other fields of its request.
 const fileWriteReadMaxBytes = 1<<20 + 4<<10
 
+// workflowReadMaxBytes is the read limit of a request that carries a whole workflow.
+const workflowReadMaxBytes = 200 << 10
+
+// attachmentPartReadMaxBytes allows one part of 1 MiB of an upload and the other fields of its
+// request, so that no request can carry more. Stage 2, part 8.
+const attachmentPartReadMaxBytes = 1<<20 + 4<<10
+
+// attachmentLinkReadLimit is the read limit of the machine's ReadAttachment, whose request holds
+// three identifiers and an offset. Stage 2, part 8.
+const attachmentLinkReadLimit = 1 << 10
+
 const healthPath = "/healthz"
 
 // protocolPrefix starts every path of the contract's packages, web and link alike.
@@ -136,6 +159,10 @@ var linkProcedures = map[string]bool{
 	linkv1connect.LinkServiceServeProcedure:                true,
 	linkv1connect.LinkServiceGetSignInProcedure:            true,
 	linkv1connect.LinkServicePutSignInProcedure:            true,
+	linkv1connect.LinkServiceHasTestSourceProcedure:        true,
+	linkv1connect.LinkServicePutTestSourceProcedure:        true,
+	linkv1connect.LinkServiceGetTestSourceProcedure:        true,
+	linkv1connect.LinkServiceReadAttachmentProcedure:       true,
 }
 
 // webProcedures holds every generated procedure of the web services.
@@ -170,6 +197,18 @@ var webProcedures = map[string]bool{
 	lgtmv1connect.ProjectServiceDeclineMergeProcedure:      true,
 	lgtmv1connect.ProjectServiceReadBaseBranchProcedure:    true,
 	lgtmv1connect.ProjectServiceUpdateRepositoryProcedure:  true,
+	// The machine for new agents and the grants of a project, stage 2, part 9, sprint I.
+	lgtmv1connect.ProjectServiceSetProjectSettingsProcedure: true,
+	// The restore and the deletion of a project, stage 2, part 9, sprint B.
+	lgtmv1connect.ProjectServiceRestoreProjectProcedure: true,
+	lgtmv1connect.ProjectServiceDeleteProjectProcedure:  true,
+
+	// The service's settings, stage 2, part 9, sprint B.
+	lgtmv1connect.SettingsServiceWatchServiceSettingsProcedure: true,
+	lgtmv1connect.SettingsServiceSetServiceSettingsProcedure:   true,
+	lgtmv1connect.SettingsServiceGetServerStatusProcedure:      true,
+	lgtmv1connect.SettingsServiceCheckForUpdateProcedure:       true,
+	lgtmv1connect.SettingsServiceRestartServerProcedure:        true,
 
 	lgtmv1connect.AgentServiceWatchAgentsProcedure:         true,
 	lgtmv1connect.AgentServiceWatchThreadProcedure:         true,
@@ -219,6 +258,8 @@ var webProcedures = map[string]bool{
 	lgtmv1connect.WorkServiceWatchReviewsProcedure:       true,
 	lgtmv1connect.WorkServiceDecideStatementProcedure:    true,
 	lgtmv1connect.WorkServiceApproveReviewRoundProcedure: true,
+	// A team's need-to-know, stage 2, part 9, sprint I.
+	lgtmv1connect.WorkServiceSetTeamNeedToKnowProcedure: true,
 
 	lgtmv1connect.ConnectionServiceListGitHubAccountsProcedure:       true,
 	lgtmv1connect.ConnectionServiceConnectGitHubProcedure:            true,
@@ -276,6 +317,31 @@ var webProcedures = map[string]bool{
 	lgtmv1connect.GitServiceGetConflictProcedure:      true,
 	lgtmv1connect.GitServiceResolveConflictProcedure:  true,
 	lgtmv1connect.GitServiceFinishMergeProcedure:      true,
+	// The generated commit message, stage 2, part 9, sprint B.
+	lgtmv1connect.GitServiceGenerateCommitMessageProcedure: true,
+
+	lgtmv1connect.WorkflowServiceListWorkflowsProcedure:         true,
+	lgtmv1connect.WorkflowServiceGetWorkflowDefinitionProcedure: true,
+	lgtmv1connect.WorkflowServiceValidateWorkflowProcedure:      true,
+	lgtmv1connect.WorkflowServiceSaveWorkflowProcedure:          true,
+	lgtmv1connect.WorkflowServiceDeleteWorkflowProcedure:        true,
+
+	// The test runs, stage 2, part 11.
+	lgtmv1connect.TestServiceWatchTestRunsProcedure:      true,
+	lgtmv1connect.TestServiceGetTestRunProcedure:         true,
+	lgtmv1connect.TestServiceListTestResultsProcedure:    true,
+	lgtmv1connect.TestServiceWatchTestBellProcedure:      true,
+	lgtmv1connect.TestServiceStartTestRunProcedure:       true,
+	lgtmv1connect.TestServiceStopTestRunProcedure:        true,
+	lgtmv1connect.TestServiceGetTestSettingsProcedure:    true,
+	lgtmv1connect.TestServiceDecideTestProposalProcedure: true,
+	lgtmv1connect.TestServiceSetTestBudgetsProcedure:     true,
+	lgtmv1connect.TestServiceGetTestTrendProcedure:       true,
+
+	// The attachments of a message, stage 2, part 8.
+	lgtmv1connect.AttachmentServiceCreateAttachmentProcedure:   true,
+	lgtmv1connect.AttachmentServicePutAttachmentPartProcedure:  true,
+	lgtmv1connect.AttachmentServiceReadAttachmentPartProcedure: true,
 }
 
 // workProcedures holds every procedure of WorkService. The parts of the board answer them, and a
@@ -302,6 +368,8 @@ var workProcedures = []string{
 	lgtmv1connect.WorkServiceWatchReviewsProcedure,
 	lgtmv1connect.WorkServiceDecideStatementProcedure,
 	lgtmv1connect.WorkServiceApproveReviewRoundProcedure,
+	// A team's need-to-know, stage 2, part 9, sprint I.
+	lgtmv1connect.WorkServiceSetTeamNeedToKnowProcedure,
 }
 
 // The request headers that a browser may send on a web procedure, in canonical form.
@@ -403,7 +471,12 @@ func NewHandler(options Options) http.Handler {
 			lgtmv1connect.ProjectServiceDeclineMergeProcedure,
 			lgtmv1connect.ProjectServiceReadBaseBranchProcedure,
 			// Issue 1885: the owner's correction of a repository's main branch.
-			lgtmv1connect.ProjectServiceUpdateRepositoryProcedure)
+			lgtmv1connect.ProjectServiceUpdateRepositoryProcedure,
+			// Stage 2, part 9, sprint I: the machine for new agents and the grants of a project.
+			lgtmv1connect.ProjectServiceSetProjectSettingsProcedure,
+			// Stage 2, part 9, sprint B: the restore and the deletion of a project.
+			lgtmv1connect.ProjectServiceRestoreProjectProcedure,
+			lgtmv1connect.ProjectServiceDeleteProjectProcedure)
 	}
 	if options.Agents != nil {
 		_, handler := lgtmv1connect.NewAgentServiceHandler(redactingAgentService{options.Agents},
@@ -446,6 +519,16 @@ func NewHandler(options Options) http.Handler {
 		_, handler := lgtmv1connect.NewSignInServiceHandler(redactingSignInService{options.SignIns},
 			protocol, guard, readLimit, redactMalformedWebBody())
 		r.register(transport.WithWriteDeadline(handler), signInProcedures...)
+	}
+	if options.Settings != nil {
+		_, handler := lgtmv1connect.NewSettingsServiceHandler(options.Settings,
+			protocol, guard, readLimit, redactMalformedWebBody())
+		r.register(transport.WithWriteDeadline(handler),
+			lgtmv1connect.SettingsServiceWatchServiceSettingsProcedure,
+			lgtmv1connect.SettingsServiceSetServiceSettingsProcedure,
+			lgtmv1connect.SettingsServiceGetServerStatusProcedure,
+			lgtmv1connect.SettingsServiceCheckForUpdateProcedure,
+			lgtmv1connect.SettingsServiceRestartServerProcedure)
 	}
 	if options.Requests != nil {
 		_, handler := lgtmv1connect.NewRequestServiceHandler(redactingRequestService{options.Requests},
@@ -494,7 +577,42 @@ func NewHandler(options Options) http.Handler {
 			lgtmv1connect.GitServiceIntegrateTeamProcedure,
 			lgtmv1connect.GitServiceGetConflictProcedure,
 			lgtmv1connect.GitServiceResolveConflictProcedure,
-			lgtmv1connect.GitServiceFinishMergeProcedure)
+			lgtmv1connect.GitServiceFinishMergeProcedure,
+			// Stage 2, part 9, sprint B: the generated commit message.
+			lgtmv1connect.GitServiceGenerateCommitMessageProcedure)
+	}
+	if options.Workflows != nil {
+		_, handler := lgtmv1connect.NewWorkflowServiceHandler(options.Workflows,
+			protocol, guard, readLimit, redactMalformedWebBody())
+		r.register(transport.WithWriteDeadline(handler),
+			lgtmv1connect.WorkflowServiceListWorkflowsProcedure,
+			lgtmv1connect.WorkflowServiceGetWorkflowDefinitionProcedure,
+			lgtmv1connect.WorkflowServiceValidateWorkflowProcedure,
+			lgtmv1connect.WorkflowServiceSaveWorkflowProcedure,
+			lgtmv1connect.WorkflowServiceDeleteWorkflowProcedure)
+	}
+	if options.Tests != nil {
+		_, handler := lgtmv1connect.NewTestServiceHandler(options.Tests,
+			protocol, guard, readLimit, redactMalformedWebBody())
+		r.register(transport.WithWriteDeadline(handler),
+			lgtmv1connect.TestServiceWatchTestRunsProcedure,
+			lgtmv1connect.TestServiceGetTestRunProcedure,
+			lgtmv1connect.TestServiceListTestResultsProcedure,
+			lgtmv1connect.TestServiceWatchTestBellProcedure,
+			lgtmv1connect.TestServiceStartTestRunProcedure,
+			lgtmv1connect.TestServiceStopTestRunProcedure,
+			lgtmv1connect.TestServiceGetTestSettingsProcedure,
+			lgtmv1connect.TestServiceDecideTestProposalProcedure,
+			lgtmv1connect.TestServiceSetTestBudgetsProcedure,
+			lgtmv1connect.TestServiceGetTestTrendProcedure)
+	}
+	if options.Attachments != nil {
+		_, handler := lgtmv1connect.NewAttachmentServiceHandler(options.Attachments,
+			protocol, guard, readLimit, redactMalformedWebBody())
+		r.register(transport.WithWriteDeadline(handler),
+			lgtmv1connect.AttachmentServiceCreateAttachmentProcedure,
+			lgtmv1connect.AttachmentServicePutAttachmentPartProcedure,
+			lgtmv1connect.AttachmentServiceReadAttachmentPartProcedure)
 	}
 	if options.Streams {
 		// A watch on the shared stream runs through this router, with the checks of a direct call.
@@ -513,6 +631,8 @@ func NewHandler(options Options) http.Handler {
 				return []connect.HandlerOption{redactMalformedJSON(messageMalformedJoin)}
 			case linkv1connect.LinkServiceOpenProcedure:
 				return []connect.HandlerOption{connect.WithCodec(linkOpenProto{})}
+			case linkv1connect.LinkServiceReadAttachmentProcedure:
+				return []connect.HandlerOption{connect.WithReadMaxBytes(attachmentLinkReadLimit)}
 			default:
 				return nil
 			}
@@ -692,6 +812,9 @@ func (r *router) serveWeb(w http.ResponseWriter, req *http.Request, procedure st
 		if r.web[lgtmv1connect.SignInServiceWatchSignInsProcedure] != nil {
 			services = append(services, lgtmv1connect.SignInServiceName)
 		}
+		if r.web[lgtmv1connect.SettingsServiceWatchServiceSettingsProcedure] != nil {
+			services = append(services, lgtmv1connect.SettingsServiceName)
+		}
 		if r.web[lgtmv1connect.StreamServiceOpenStreamsProcedure] != nil {
 			services = append(services, lgtmv1connect.StreamServiceName)
 		}
@@ -700,6 +823,15 @@ func (r *router) serveWeb(w http.ResponseWriter, req *http.Request, procedure st
 		}
 		if r.web[lgtmv1connect.GitServiceGetGitStatusProcedure] != nil {
 			services = append(services, lgtmv1connect.GitServiceName)
+		}
+		if r.web[lgtmv1connect.WorkflowServiceListWorkflowsProcedure] != nil {
+			services = append(services, lgtmv1connect.WorkflowServiceName)
+		}
+		if r.web[lgtmv1connect.TestServiceWatchTestRunsProcedure] != nil {
+			services = append(services, lgtmv1connect.TestServiceName)
+		}
+		if r.web[lgtmv1connect.AttachmentServiceCreateAttachmentProcedure] != nil {
+			services = append(services, lgtmv1connect.AttachmentServiceName)
 		}
 		ctx = context.WithValue(ctx, serviceDiscoveryKey{}, services)
 	}
@@ -739,6 +871,10 @@ func webReadMaxBytes(procedure string) int {
 		return textReadMaxBytes
 	case lgtmv1connect.FileServiceWriteFileProcedure:
 		return fileWriteReadMaxBytes
+	case lgtmv1connect.WorkflowServiceSaveWorkflowProcedure, lgtmv1connect.WorkflowServiceValidateWorkflowProcedure:
+		return workflowReadMaxBytes
+	case lgtmv1connect.AttachmentServicePutAttachmentPartProcedure:
+		return attachmentPartReadMaxBytes
 	}
 	if sessionProcedures[procedure] {
 		return sessionReadMaxBytes
@@ -820,8 +956,8 @@ func (s redactingUsageService) WatchAccountUsage(ctx context.Context, req *conne
 	return s.UsageServiceHandler.WatchAccountUsage(ctx, req, stream)
 }
 
-// signInProcedures holds every procedure of SignInService. The calls of the attempts and of the
-// sign-in methods answer "unimplemented" until their items land. Stage 2, part 6.
+// signInProcedures holds every procedure of SignInService. The calls of the sign-in methods answer
+// "unimplemented" until their item lands. Stage 2, part 6.
 var signInProcedures = []string{
 	lgtmv1connect.SignInServiceWatchSignInsProcedure,
 	lgtmv1connect.SignInServiceAddSignInProcedure,
@@ -849,6 +985,14 @@ func (s redactingSignInService) WatchSignIns(ctx context.Context, req *connect.R
 		return connect.NewError(connect.CodeInvalidArgument, errors.New(messageMalformed))
 	}
 	return s.SignInServiceHandler.WatchSignIns(ctx, req, stream)
+}
+
+// FollowSignInOutput refuses a malformed request with the fixed sentence, as WatchSignIns does.
+func (s redactingSignInService) FollowSignInOutput(ctx context.Context, req *connect.Request[lgtmv1.FollowSignInOutputRequest], stream *connect.ServerStream[lgtmv1.FollowSignInOutputResponse]) error {
+	if hasMalformedMark(req) {
+		return connect.NewError(connect.CodeInvalidArgument, errors.New(messageMalformed))
+	}
+	return s.SignInServiceHandler.FollowSignInOutput(ctx, req, stream)
 }
 
 // redactingRequestService refuses a malformed watch request with the fixed sentence, as the unary

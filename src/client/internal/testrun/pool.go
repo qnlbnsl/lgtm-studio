@@ -1,0 +1,238 @@
+package testrun
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"os/exec"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+	"unicode/utf8"
+)
+
+// outputLimit is the most output that a result carries: the last 16 KiB.
+const outputLimit = 16 << 10
+
+// processWaitDelay is how long a process's pipes may stay open after it ended, for example held
+// by a child that it left behind.
+const processWaitDelay = 5 * time.Second
+
+// process is one program that a part runs.
+type process struct {
+	argv []string
+	dir  string
+	env  []string
+	// limit stops the process when it runs longer. Zero means no limit.
+	limit time.Duration
+	// loopback runs the process in a network namespace that holds only loopback (rule 12).
+	loopback bool
+	// detach leaves the children of the process running after it ended, as a server that the
+	// process started.
+	detach bool
+	// keep is how many bytes of the end of the output the result keeps. Zero means 16 KiB.
+	keep int
+}
+
+// processResult is how a process ended.
+type processResult struct {
+	exitCode int
+	// signaled says that a signal ended the process.
+	signaled bool
+	// atLimit says that the runner stopped the process at its limit.
+	atLimit bool
+	// memoryCap says that the cap of memory of the part ended the process (rule 66).
+	memoryCap bool
+	output    string
+	duration  time.Duration
+	// err says that the process could not start.
+	err error
+}
+
+// launcher starts the processes of a part: inside the scope of the memory cap when the runner
+// has one, and in a namespace with only loopback when the suite asks for it.
+type launcher struct {
+	cap *memoryCap
+	// extraEnv is the environment of the wrappers only, such as the runtime folder that the scope
+	// needs to reach the user's service manager. The process itself never sees it.
+	extraEnv []string
+}
+
+func (l *launcher) run(ctx context.Context, p process) processResult {
+	argv := p.argv
+	if p.loopback {
+		argv = loopbackWrap(argv)
+	}
+	env := p.env
+	if l != nil && l.cap != nil {
+		argv = l.cap.wrap(argv)
+		env = append(append([]string(nil), env...), l.extraEnv...)
+	}
+	// The program is found on the search path of the process, not of the client.
+	program := argv[0]
+	if !strings.ContainsRune(program, '/') {
+		program = lookPath(program, env)
+		if program == "" {
+			return processResult{exitCode: -1, err: fmt.Errorf("%w: %s is not on the search path", errNoProgram, argv[0])}
+		}
+	}
+	cmd := exec.Command(program, argv[1:]...)
+	cmd.Args[0] = argv[0]
+	cmd.Dir, cmd.Env = p.dir, env
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	tail := &tailWriter{limit: cmp.Or(p.keep, outputLimit)}
+	cmd.Stdout, cmd.Stderr = tail, tail
+	cmd.WaitDelay = processWaitDelay
+	var before uint64
+	if l != nil && l.cap != nil {
+		before = l.cap.oomKills()
+	}
+	started := time.Now()
+	if err := cmd.Start(); err != nil {
+		return processResult{exitCode: -1, err: err, duration: time.Since(started)}
+	}
+	group := cmd.Process.Pid
+	var stopMu sync.Mutex
+	atLimit := false
+	done := make(chan struct{})
+	go func() {
+		var timer <-chan time.Time
+		if p.limit > 0 {
+			t := time.NewTimer(p.limit)
+			defer t.Stop()
+			timer = t.C
+		}
+		select {
+		case <-done:
+		case <-ctx.Done():
+			killGroup(group)
+		case <-timer:
+			stopMu.Lock()
+			atLimit = true
+			stopMu.Unlock()
+			killGroup(group)
+		}
+	}()
+	err := cmd.Wait()
+	duration := time.Since(started)
+	close(done)
+	// A process may leave children behind. The part's processes end with the item.
+	if !p.detach {
+		killGroup(group)
+	}
+	result := processResult{output: tail.String(), duration: duration}
+	stopMu.Lock()
+	result.atLimit = atLimit
+	stopMu.Unlock()
+	if state := cmd.ProcessState; state != nil {
+		result.exitCode = state.ExitCode()
+		if status, ok := state.Sys().(syscall.WaitStatus); ok && status.Signaled() {
+			result.signaled = true
+		}
+	}
+	if err != nil && cmd.ProcessState == nil {
+		result.err = err
+	}
+	// The kernel ends a process of the slice at the cap, and systemd then stops the rest of its
+	// scope with a signal. An item that ended badly while the slice's count of such ends grew is
+	// one that the cap ended (rule 66).
+	if l != nil && l.cap != nil && !result.atLimit && ctx.Err() == nil &&
+		(result.signaled || result.exitCode != 0) && l.cap.oomKills() > before {
+		result.memoryCap = true
+	}
+	return result
+}
+
+func killGroup(group int) {
+	if group > 0 {
+		_ = syscall.Kill(-group, syscall.SIGKILL)
+	}
+}
+
+// tailWriter keeps the last bytes written to it.
+type tailWriter struct {
+	mu    sync.Mutex
+	limit int
+	buf   []byte
+	cut   bool
+}
+
+func (w *tailWriter) Write(p []byte) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	n := len(p)
+	if len(p) >= w.limit {
+		w.buf = append(w.buf[:0], p[len(p)-w.limit:]...)
+		w.cut = true
+		return n, nil
+	}
+	if over := len(w.buf) + len(p) - w.limit; over > 0 {
+		w.buf = append(w.buf[:0], w.buf[over:]...)
+		w.cut = true
+	}
+	w.buf = append(w.buf, p...)
+	return n, nil
+}
+
+// String returns the kept output as text, cut at a character boundary from the start.
+func (w *tailWriter) String() string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return tailText(string(w.buf), w.limit)
+}
+
+// tailText keeps the end of text within limit bytes, cut at a character boundary from the start,
+// as valid text without zero bytes.
+func tailText(text string, limit int) string {
+	text = strings.ReplaceAll(strings.ToValidUTF8(text, "�"), "\x00", "")
+	if len(text) <= limit {
+		return text
+	}
+	start := len(text) - limit
+	for start < len(text) && !utf8.RuneStart(text[start]) {
+		start++
+	}
+	return text[start:]
+}
+
+// itemResult is the result of one item before it becomes a report.
+type itemResult struct {
+	item     string
+	outcome  outcome
+	duration time.Duration
+	output   string
+}
+
+// runPool runs the items with at most slots at a time, each in its own process, in the order
+// given, which the caller sorts with the longest expected first. It hands each result to report
+// as it ends, from one goroutine at a time, and returns when every started item ended.
+func runPool(ctx context.Context, items []string, slots int, runOne func(context.Context, string) itemResult, report func(itemResult)) {
+	slots = max(slots, 1)
+	var wg sync.WaitGroup
+	var reportMu sync.Mutex
+	gate := make(chan struct{}, slots)
+	for _, item := range items {
+		select {
+		case <-ctx.Done():
+		case gate <- struct{}{}:
+		}
+		if ctx.Err() != nil {
+			break
+		}
+		wg.Go(func() {
+			defer func() { <-gate }()
+			result := runOne(ctx, item)
+			if ctx.Err() != nil {
+				return
+			}
+			reportMu.Lock()
+			defer reportMu.Unlock()
+			report(result)
+		})
+	}
+	wg.Wait()
+}
+
+var errNoProgram = errors.New("testrun: the program could not start")

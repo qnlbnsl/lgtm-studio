@@ -11,6 +11,7 @@ rpc lgtm.v1.WorkService.RankSprint lgtm.v1.RankSprintRequest lgtm.v1.RankSprintR
 rpc lgtm.v1.WorkService.AddTask lgtm.v1.AddTaskRequest lgtm.v1.AddTaskResponse
 rpc lgtm.v1.WorkService.GetWorkflow lgtm.v1.GetWorkflowRequest lgtm.v1.GetWorkflowResponse
 rpc lgtm.v1.WorkService.WatchTeams lgtm.v1.WatchTeamsRequest stream lgtm.v1.WatchTeamsResponse
+rpc lgtm.v1.WorkService.SetTeamNeedToKnow lgtm.v1.SetTeamNeedToKnowRequest lgtm.v1.SetTeamNeedToKnowResponse
 rpc lgtm.v1.WorkService.DeleteTeam lgtm.v1.DeleteTeamRequest lgtm.v1.DeleteTeamResponse
 rpc lgtm.v1.WorkService.WatchProjectStages lgtm.v1.WatchProjectStagesRequest stream lgtm.v1.WatchProjectStagesResponse
 rpc lgtm.v1.WorkService.AgreeEndResult lgtm.v1.AgreeEndResultRequest lgtm.v1.AgreeEndResultResponse
@@ -258,12 +259,20 @@ message lgtm.v1.WorkflowPhase
   4 lane lgtm.v1.SprintLane
   5 steps string
   6 first bool
+  7 blocks lgtm.v1.WorkflowBlock repeated
+message lgtm.v1.WorkflowBlock
+  1 id string
+  2 name string
+  3 role lgtm.v1.AgentRole
+  4 steps string
 message lgtm.v1.WorkflowMove
   1 from_phase_id string
   2 to_phase_id string
   3 by lgtm.v1.MoveActor
   4 gate string
   5 label string
+  6 from_block_id string
+  7 to_block_id string
 message lgtm.v1.WorkflowSettings
   1 tests bool
   2 agent_review bool
@@ -294,6 +303,12 @@ message lgtm.v1.Team
   6 sprint_ids string repeated
   7 deleted bool
   8 created_at google.protobuf.Timestamp
+  9 need_to_know bool
+message lgtm.v1.SetTeamNeedToKnowRequest
+  1 team_id string
+  2 on bool
+message lgtm.v1.SetTeamNeedToKnowResponse
+  1 team lgtm.v1.Team
 message lgtm.v1.DeleteTeamRequest
   1 team_id string
 message lgtm.v1.DeleteTeamResponse

@@ -68,6 +68,9 @@ const (
 	WorkServiceWatchTeamsProcedure = "/lgtm.v1.WorkService/WatchTeams"
 	// WorkServiceDeleteTeamProcedure is the fully-qualified name of the WorkService's DeleteTeam RPC.
 	WorkServiceDeleteTeamProcedure = "/lgtm.v1.WorkService/DeleteTeam"
+	// WorkServiceSetTeamNeedToKnowProcedure is the fully-qualified name of the WorkService's
+	// SetTeamNeedToKnow RPC.
+	WorkServiceSetTeamNeedToKnowProcedure = "/lgtm.v1.WorkService/SetTeamNeedToKnow"
 	// WorkServiceWatchProjectStagesProcedure is the fully-qualified name of the WorkService's
 	// WatchProjectStages RPC.
 	WorkServiceWatchProjectStagesProcedure = "/lgtm.v1.WorkService/WatchProjectStages"
@@ -129,6 +132,9 @@ type WorkServiceClient interface {
 	// claimed. The team's channel is archived, and its posts stay readable. Another team returns
 	// `failed_precondition`.
 	DeleteTeam(context.Context, *connect.Request[v1.DeleteTeamRequest]) (*connect.Response[v1.DeleteTeamResponse], error)
+	// SetTeamNeedToKnow turns a team's need-to-know on or off. It requires Lgtm-Request-Key. A
+	// deleted team returns `failed_precondition`. Stage 2, part 9, sprint I.
+	SetTeamNeedToKnow(context.Context, *connect.Request[v1.SetTeamNeedToKnowRequest]) (*connect.Response[v1.SetTeamNeedToKnowResponse], error)
 	// WatchProjectStages sends the phase and end result of one project, or of every project, then
 	// each change.
 	WatchProjectStages(context.Context, *connect.Request[v1.WatchProjectStagesRequest]) (*connect.ServerStreamForClient[v1.WatchProjectStagesResponse], error)
@@ -245,6 +251,12 @@ func NewWorkServiceClient(httpClient connect.HTTPClient, baseURL string, opts ..
 			connect.WithSchema(workServiceMethods.ByName("DeleteTeam")),
 			connect.WithClientOptions(opts...),
 		),
+		setTeamNeedToKnow: connect.NewClient[v1.SetTeamNeedToKnowRequest, v1.SetTeamNeedToKnowResponse](
+			httpClient,
+			baseURL+WorkServiceSetTeamNeedToKnowProcedure,
+			connect.WithSchema(workServiceMethods.ByName("SetTeamNeedToKnow")),
+			connect.WithClientOptions(opts...),
+		),
 		watchProjectStages: connect.NewClient[v1.WatchProjectStagesRequest, v1.WatchProjectStagesResponse](
 			httpClient,
 			baseURL+WorkServiceWatchProjectStagesProcedure,
@@ -306,6 +318,7 @@ type workServiceClient struct {
 	getWorkflow        *connect.Client[v1.GetWorkflowRequest, v1.GetWorkflowResponse]
 	watchTeams         *connect.Client[v1.WatchTeamsRequest, v1.WatchTeamsResponse]
 	deleteTeam         *connect.Client[v1.DeleteTeamRequest, v1.DeleteTeamResponse]
+	setTeamNeedToKnow  *connect.Client[v1.SetTeamNeedToKnowRequest, v1.SetTeamNeedToKnowResponse]
 	watchProjectStages *connect.Client[v1.WatchProjectStagesRequest, v1.WatchProjectStagesResponse]
 	agreeEndResult     *connect.Client[v1.AgreeEndResultRequest, v1.AgreeEndResultResponse]
 	reopenEndResult    *connect.Client[v1.ReopenEndResultRequest, v1.ReopenEndResultResponse]
@@ -385,6 +398,11 @@ func (c *workServiceClient) DeleteTeam(ctx context.Context, req *connect.Request
 	return c.deleteTeam.CallUnary(ctx, req)
 }
 
+// SetTeamNeedToKnow calls lgtm.v1.WorkService.SetTeamNeedToKnow.
+func (c *workServiceClient) SetTeamNeedToKnow(ctx context.Context, req *connect.Request[v1.SetTeamNeedToKnowRequest]) (*connect.Response[v1.SetTeamNeedToKnowResponse], error) {
+	return c.setTeamNeedToKnow.CallUnary(ctx, req)
+}
+
 // WatchProjectStages calls lgtm.v1.WorkService.WatchProjectStages.
 func (c *workServiceClient) WatchProjectStages(ctx context.Context, req *connect.Request[v1.WatchProjectStagesRequest]) (*connect.ServerStreamForClient[v1.WatchProjectStagesResponse], error) {
 	return c.watchProjectStages.CallServerStream(ctx, req)
@@ -459,6 +477,9 @@ type WorkServiceHandler interface {
 	// claimed. The team's channel is archived, and its posts stay readable. Another team returns
 	// `failed_precondition`.
 	DeleteTeam(context.Context, *connect.Request[v1.DeleteTeamRequest]) (*connect.Response[v1.DeleteTeamResponse], error)
+	// SetTeamNeedToKnow turns a team's need-to-know on or off. It requires Lgtm-Request-Key. A
+	// deleted team returns `failed_precondition`. Stage 2, part 9, sprint I.
+	SetTeamNeedToKnow(context.Context, *connect.Request[v1.SetTeamNeedToKnowRequest]) (*connect.Response[v1.SetTeamNeedToKnowResponse], error)
 	// WatchProjectStages sends the phase and end result of one project, or of every project, then
 	// each change.
 	WatchProjectStages(context.Context, *connect.Request[v1.WatchProjectStagesRequest], *connect.ServerStream[v1.WatchProjectStagesResponse]) error
@@ -571,6 +592,12 @@ func NewWorkServiceHandler(svc WorkServiceHandler, opts ...connect.HandlerOption
 		connect.WithSchema(workServiceMethods.ByName("DeleteTeam")),
 		connect.WithHandlerOptions(opts...),
 	)
+	workServiceSetTeamNeedToKnowHandler := connect.NewUnaryHandler(
+		WorkServiceSetTeamNeedToKnowProcedure,
+		svc.SetTeamNeedToKnow,
+		connect.WithSchema(workServiceMethods.ByName("SetTeamNeedToKnow")),
+		connect.WithHandlerOptions(opts...),
+	)
 	workServiceWatchProjectStagesHandler := connect.NewServerStreamHandler(
 		WorkServiceWatchProjectStagesProcedure,
 		svc.WatchProjectStages,
@@ -643,6 +670,8 @@ func NewWorkServiceHandler(svc WorkServiceHandler, opts ...connect.HandlerOption
 			workServiceWatchTeamsHandler.ServeHTTP(w, r)
 		case WorkServiceDeleteTeamProcedure:
 			workServiceDeleteTeamHandler.ServeHTTP(w, r)
+		case WorkServiceSetTeamNeedToKnowProcedure:
+			workServiceSetTeamNeedToKnowHandler.ServeHTTP(w, r)
 		case WorkServiceWatchProjectStagesProcedure:
 			workServiceWatchProjectStagesHandler.ServeHTTP(w, r)
 		case WorkServiceAgreeEndResultProcedure:
@@ -720,6 +749,10 @@ func (UnimplementedWorkServiceHandler) WatchTeams(context.Context, *connect.Requ
 
 func (UnimplementedWorkServiceHandler) DeleteTeam(context.Context, *connect.Request[v1.DeleteTeamRequest]) (*connect.Response[v1.DeleteTeamResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.WorkService.DeleteTeam is not implemented"))
+}
+
+func (UnimplementedWorkServiceHandler) SetTeamNeedToKnow(context.Context, *connect.Request[v1.SetTeamNeedToKnowRequest]) (*connect.Response[v1.SetTeamNeedToKnowResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.WorkService.SetTeamNeedToKnow is not implemented"))
 }
 
 func (UnimplementedWorkServiceHandler) WatchProjectStages(context.Context, *connect.Request[v1.WatchProjectStagesRequest], *connect.ServerStream[v1.WatchProjectStagesResponse]) error {

@@ -237,7 +237,8 @@ func isUnnumberedReport(event *linkv1.Event) bool {
 		}
 		facts := report.Facts
 		return facts.GetCores() > 0 && validReportString(facts.GetOs(), 64) &&
-			validReportString(facts.GetClientVersion(), 64) && validReportString(facts.GetWorkspace(), 256)
+			validReportString(facts.GetClientVersion(), 64) && validReportString(facts.GetWorkspace(), 256) &&
+			validOptionalReportString(facts.Arch, testArchLimit) && validIsolation(facts.Isolation)
 	case *linkv1.Event_HarnessesFound:
 		if report == nil || report.HarnessesFound == nil {
 			return false
@@ -288,6 +289,34 @@ func validFolderFacts(facts *linkv1.FolderFacts) bool {
 		optionalReportText(facts.CheckedOutBranch) && optionalReportText(facts.FirstCommit) &&
 		optionalReportText(facts.CurrentCommit) &&
 		validOptionalReportString(facts.Remote, 2048) && (facts.Remote == nil || !facts.GetRemoteOmitted())
+}
+
+// validIsolation checks the probe of the machine's sandbox in Facts, as the server does (stage 2,
+// part 12): a known kind and state, a version of 1 to 64 bytes, and at most 16 harness names of 1 to
+// 32 bytes. Facts without a probe have none.
+func validIsolation(isolation *linkv1.Isolation) bool {
+	if isolation == nil {
+		return true
+	}
+	if _, ok := linkv1.IsolationKind_name[int32(isolation.GetKind())]; !ok ||
+		isolation.GetKind() == linkv1.IsolationKind_ISOLATION_KIND_UNSPECIFIED {
+		return false
+	}
+	for _, state := range []linkv1.IsolationState{isolation.GetState(), isolation.GetPrivateNetwork()} {
+		if _, ok := linkv1.IsolationState_name[int32(state)]; !ok {
+			return false
+		}
+	}
+	if isolation.GetState() == linkv1.IsolationState_ISOLATION_STATE_UNSPECIFIED ||
+		!validOptionalReportString(isolation.Version, 64) || len(isolation.GetNestedHarnesses()) > 16 {
+		return false
+	}
+	for _, name := range isolation.GetNestedHarnesses() {
+		if name == "" || !validReportString(name, 32) {
+			return false
+		}
+	}
+	return true
 }
 
 func validOptionalReportString(value *string, limit int) bool {
@@ -375,6 +404,10 @@ func validAgentReport(event *linkv1.Event) bool {
 	case *linkv1.Event_RepositoryCloned, *linkv1.Event_BranchMerged, *linkv1.Event_BranchLogSeen:
 		_, valid := validFolderOperationReport(event)
 		return valid
+	case *linkv1.Event_TestToolsFound, *linkv1.Event_TestsListed, *linkv1.Event_TestResults, *linkv1.Event_TestPartEnded:
+		return validTestReport(event)
+	case *linkv1.Event_TestSourcePacked:
+		return report != nil && validTestSourcePacked(report.TestSourcePacked)
 	case *linkv1.Event_RepositoryMade:
 		return report != nil && report.RepositoryMade != nil && validRepositoryMade(report.RepositoryMade)
 	case *linkv1.Event_AgentStarts:
@@ -392,6 +425,10 @@ func validAgentReport(event *linkv1.Event) bool {
 			validReportNumber(closed.GetRequest())
 	case *linkv1.Event_ContextObserved:
 		return report != nil && validContextObserved(report.ContextObserved)
+	case *linkv1.Event_SignInOutput:
+		return report != nil && validSignInOutput(report.SignInOutput)
+	case *linkv1.Event_SignInFinished:
+		return report != nil && validSignInFinished(report.SignInFinished)
 	case *linkv1.Event_MessageDelivered:
 		if report == nil {
 			return false
@@ -852,4 +889,78 @@ func validTurnUsage(rows []*linkv1.TurnModelUsage) bool {
 		models[key] = true
 	}
 	return true
+}
+
+// Limits of the reports of a test job, from link revision 4 as amended on 2026-12-02.
+const (
+	testToolLimit        = 32
+	testToolNameLimit    = 32
+	testToolVersionLimit = 64
+	testOutputLimit      = 16384
+)
+
+// validTestReport checks the shape of the reports of a test job (stage 2, part 11): a canonical
+// job, items of at most 1 KiB without a line break in pages of at most 40 KiB, outcomes and faults
+// of the fixed lists, and outputs of at most 16 KiB.
+func validTestReport(event *linkv1.Event) bool {
+	switch report := event.GetReport().(type) {
+	case *linkv1.Event_TestToolsFound:
+		found := report.TestToolsFound
+		if found == nil || len(found.GetTools()) > testToolLimit {
+			return false
+		}
+		for _, tool := range found.GetTools() {
+			if !validTestToolName(tool.GetName()) || !validOptionalReportString(tool.Version, testToolVersionLimit) {
+				return false
+			}
+		}
+		return true
+	case *linkv1.Event_TestsListed:
+		listed := report.TestsListed
+		return listed != nil && validLinkCommandID(listed.GetJobId()) && listed.GetPages() > 0 &&
+			listed.GetPage() < listed.GetPages() && (len(listed.GetItems()) == 0 || validTestItems(listed.GetItems())) &&
+			(listed.Fault == nil || validTestFault(listed.GetFault()))
+	case *linkv1.Event_TestResults:
+		results := report.TestResults
+		if results == nil || !validLinkCommandID(results.GetJobId()) || len(results.GetResults()) == 0 {
+			return false
+		}
+		size := 0
+		for _, result := range results.GetResults() {
+			size += len(result.GetItem())
+			if !validTestItems([]string{result.GetItem()}) ||
+				result.GetOutcome() < linkv1.TestItemOutcome_TEST_ITEM_OUTCOME_PASSED ||
+				result.GetOutcome() > linkv1.TestItemOutcome_TEST_ITEM_OUTCOME_MEMORY_CAP ||
+				!validTestOutput(result.Output) {
+				return false
+			}
+		}
+		return size <= testPageLimit
+	case *linkv1.Event_TestPartEnded:
+		ended := report.TestPartEnded
+		return ended != nil && validLinkCommandID(ended.GetJobId()) && validTestFault(ended.GetFault()) &&
+			validTestOutput(ended.Output)
+	default:
+		return false
+	}
+}
+
+func validTestToolName(name string) bool {
+	if name == "" || len(name) > testToolNameLimit {
+		return false
+	}
+	for _, r := range name {
+		if !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-') {
+			return false
+		}
+	}
+	return true
+}
+
+func validTestFault(fault linkv1.TestJobFault) bool {
+	return fault >= linkv1.TestJobFault_TEST_JOB_FAULT_UNSPECIFIED && fault <= linkv1.TestJobFault_TEST_JOB_FAULT_OTHER
+}
+
+func validTestOutput(output *string) bool {
+	return output == nil || validReportString(*output, testOutputLimit)
 }

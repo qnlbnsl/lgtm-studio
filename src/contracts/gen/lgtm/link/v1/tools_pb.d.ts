@@ -43,6 +43,7 @@ import type { Message } from "@bufbuild/protobuf";
 import type { PermissionLevel } from "./agents_pb.js";
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
 import type { TestScope, TestSource } from "./tests_pb.js";
+import type { QuestionOption } from "./requests_pb.js";
 
 /**
  * Describes the file lgtm/link/v1/tools.proto.
@@ -386,6 +387,14 @@ export declare type CallToolRequest = Message<"lgtm.link.v1.CallToolRequest"> & 
      */
     value: ReadTestRunRequest;
     case: "readTestRun";
+  } | {
+    /**
+     * Ask the owner a question or a decision. Every agent with tools. Stage 2, part 9, sprint I.
+     *
+     * @generated from field: lgtm.link.v1.AskOwnerRequest ask_owner = 48;
+     */
+    value: AskOwnerRequest;
+    case: "askOwner";
   } | { case: undefined; value?: undefined };
 };
 
@@ -702,6 +711,14 @@ export declare type CallToolResponse = Message<"lgtm.link.v1.CallToolResponse"> 
      */
     value: ReadTestRunResult;
     case: "readTestRun";
+  } | {
+    /**
+     * The request that the owner will answer.
+     *
+     * @generated from field: lgtm.link.v1.AskOwnerResult ask_owner = 48;
+     */
+    value: AskOwnerResult;
+    case: "askOwner";
   } | {
     /**
      * The server refused the call.
@@ -4402,6 +4419,117 @@ export declare type ReadTestRunResult = Message<"lgtm.link.v1.ReadTestRunResult"
 export declare const ReadTestRunResultSchema: GenMessage<ReadTestRunResult>;
 
 /**
+ * AskOwnerRequest asks the owner a question or a decision. The server stores a request of the
+ * public RequestService, shown as a question with what the agent gave, and returns at once. The
+ * owner's answer reaches the agent as a message of the server. A task that the project does not
+ * hold is refused with TOOL_REFUSAL_KIND_TASK_UNKNOWN, and a statement that its end result does
+ * not hold, or a value that breaks its rule, with TOOL_REFUSAL_KIND_INVALID_REQUEST. Stage 2,
+ * part 9, sprint I.
+ *
+ * @generated from message lgtm.link.v1.AskOwnerRequest
+ */
+export declare type AskOwnerRequest = Message<"lgtm.link.v1.AskOwnerRequest"> & {
+  /**
+   * The nonblank question, at most 2,048 bytes.
+   *
+   * @generated from field: string question = 1;
+   */
+  question: string;
+
+  /**
+   * A short header, at most 128 bytes. Empty for none.
+   *
+   * @generated from field: string header = 2;
+   */
+  header: string;
+
+  /**
+   * The options to choose from, at most 8. Empty for a question of free text.
+   *
+   * @generated from field: repeated lgtm.link.v1.QuestionOption options = 3;
+   */
+  options: QuestionOption[];
+
+  /**
+   * True when several options may be chosen.
+   *
+   * @generated from field: bool multiple = 4;
+   */
+  multiple: boolean;
+
+  /**
+   * The answer that the agent recommends, at most 1,024 bytes. Absent for none. When it equals
+   * the label of an option, "Accept" chooses that option.
+   *
+   * @generated from field: optional string recommendation = 5;
+   */
+  recommendation?: string | undefined;
+
+  /**
+   * Why the agent recommends it, at most 4,096 bytes. Absent for none.
+   *
+   * @generated from field: optional string rationale = 6;
+   */
+  rationale?: string | undefined;
+
+  /**
+   * The evidence: paths, addresses, commits or post identifiers, at most 16, each at most 1,024
+   * bytes.
+   *
+   * @generated from field: repeated string references = 7;
+   */
+  references: string[];
+
+  /**
+   * The task of the project that the question is about and that waits on it. Absent for none.
+   *
+   * @generated from field: optional string task_id = 8;
+   */
+  taskId?: string | undefined;
+
+  /**
+   * The number of the end result's statement that the question is about. Absent for none.
+   *
+   * @generated from field: optional uint32 statement = 9;
+   */
+  statement?: number | undefined;
+
+  /**
+   * The grant of the project that a lead asks for. Unspecified for none. Only a lead may name
+   * one, and only for a setting of "ask".
+   *
+   * @generated from field: lgtm.link.v1.LeadGrantKind grant = 10;
+   */
+  grant: LeadGrantKind;
+};
+
+/**
+ * Describes the message lgtm.link.v1.AskOwnerRequest.
+ * Use `create(AskOwnerRequestSchema)` to create a new message.
+ */
+export declare const AskOwnerRequestSchema: GenMessage<AskOwnerRequest>;
+
+/**
+ * AskOwnerResult holds the request that the owner will answer. Stage 2, part 9, sprint I.
+ *
+ * @generated from message lgtm.link.v1.AskOwnerResult
+ */
+export declare type AskOwnerResult = Message<"lgtm.link.v1.AskOwnerResult"> & {
+  /**
+   * The identifier of the request.
+   *
+   * @generated from field: string request_id = 1;
+   */
+  requestId: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.AskOwnerResult.
+ * Use `create(AskOwnerResultSchema)` to create a new message.
+ */
+export declare const AskOwnerResultSchema: GenMessage<AskOwnerResult>;
+
+/**
  * MessageWorkerDelivery is how the server sent a message to a worker.
  *
  * @generated from enum lgtm.link.v1.MessageWorkerDelivery
@@ -4924,6 +5052,21 @@ export enum ToolRefusalKind {
    * @generated from enum value: TOOL_REFUSAL_KIND_UNKNOWN_TEST_RUN = 49;
    */
   UNKNOWN_TEST_RUN = 49,
+
+  /**
+   * The project's setting for this work is "ask", and the owner has not granted it. The lead asks
+   * with ask_owner and the grant. Stage 2, part 9, sprint I.
+   *
+   * @generated from enum value: TOOL_REFUSAL_KIND_GRANT_NEEDED = 50;
+   */
+  GRANT_NEEDED = 50,
+
+  /**
+   * The project's setting for this work is "not allowed". Stage 2, part 9, sprint I.
+   *
+   * @generated from enum value: TOOL_REFUSAL_KIND_GRANT_DENIED = 51;
+   */
+  GRANT_DENIED = 51,
 }
 
 /**
@@ -5721,4 +5864,36 @@ export enum DesignGroup {
  * Describes the enum lgtm.link.v1.DesignGroup.
  */
 export declare const DesignGroupSchema: GenEnum<DesignGroup>;
+
+/**
+ * LeadGrantKind names one grant of a project's lead. It is a copy of the public enum of the same
+ * name. Stage 2, part 9, sprint I.
+ *
+ * @generated from enum lgtm.link.v1.LeadGrantKind
+ */
+export enum LeadGrantKind {
+  /**
+   * @generated from enum value: LEAD_GRANT_KIND_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * Create sprints and teams.
+   *
+   * @generated from enum value: LEAD_GRANT_KIND_PLAN = 1;
+   */
+  PLAN = 1,
+
+  /**
+   * Start the workers.
+   *
+   * @generated from enum value: LEAD_GRANT_KIND_START_WORK = 2;
+   */
+  START_WORK = 2,
+}
+
+/**
+ * Describes the enum lgtm.link.v1.LeadGrantKind.
+ */
+export declare const LeadGrantKindSchema: GenEnum<LeadGrantKind>;
 

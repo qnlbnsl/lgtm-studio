@@ -225,11 +225,13 @@ func TestCodexStart(t *testing.T) {
 	}
 	// session/new carries no options of Claude Code, so the scripted agent sends no start report.
 	// The role instructions are the session's system prompt in append mode, which the pinned Codex
-	// adapter adds to Codex's developer instructions (issue 1850, item 4).
+	// adapter adds to Codex's developer instructions (issue 1850, item 4). The agent's folder of
+	// attached files is the session's additional directory (stage 2, part 8); the fixture's state
+	// folder is already a physical path.
 	script := acpScript{}.initialize().
 		expect("session/new", acpFields{"cwd": physical, "mcpServers": []any{}, "systemPrompt": acpFields{
 			"mode": "append", "content": []any{acpFields{"type": "text", "text": instructions}},
-		}}).
+		}, "additionalDirectories": []any{filepath.Join(f.root, "attachments", runnerAgent)}}).
 		reply(acpFields{"sessionId": acpFixtureSession, "configOptions": codexFixtureConfig("read-only")}).
 		config("mode", "agent", codexFixtureConfig("agent")).
 		turn(runnerGoal).frame(runnerText("Codex answers.")).
