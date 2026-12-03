@@ -158,7 +158,14 @@ func (s *Service) SetServiceSettings(ctx context.Context, req *connect.Request[l
 		return nil, err
 	}
 	reply, err := s.store.WriteOnce(ctx, receipt, func(ctx context.Context, tx *store.Tx) ([]byte, error) {
-		saved, err := save(ctx, tx, req.Msg.GetBaseRevision(), next)
+		if err := LockGitHubMode(ctx, tx); err != nil {
+			return nil, err
+		}
+		candidate := proto.CloneOf(next)
+		if err := validateGitHubMode(ctx, tx, candidate); err != nil {
+			return nil, err
+		}
+		saved, err := save(ctx, tx, req.Msg.GetBaseRevision(), candidate)
 		if err != nil {
 			return nil, err
 		}
@@ -201,7 +208,7 @@ func settingsError(err error) error {
 		return ce
 	case errors.Is(err, errChanged):
 		return connect.NewError(connect.CodeAborted, errChanged)
-	case errors.Is(err, errInvalid), errors.Is(err, errPublicAddress),
+	case errors.Is(err, errInvalid), errors.Is(err, errPublicAddress), errors.Is(err, errGitHubModeUnavailable),
 		errors.Is(err, store.ErrInvalidRequestKey), errors.Is(err, store.ErrInvalidRequest):
 		return connect.NewError(connect.CodeInvalidArgument, err)
 	case errors.Is(err, store.ErrRequestKeyConflict):

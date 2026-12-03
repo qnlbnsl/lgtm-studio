@@ -40,6 +40,8 @@ type Service struct {
 	roles *roles.Library
 	// mergeNotices tells the repository agent of each change of a merge. Without it there is none.
 	mergeNotices MergeNotices
+	// signingFailures records the bell entry of a merge that failed on a locked signing key.
+	signingFailures func(ctx context.Context, tx *store.Tx, machine string) error
 }
 
 // NewService creates a Projects service for one server with an optional set of limits.

@@ -2,11 +2,14 @@ package link
 
 import (
 	"context"
+	"errors"
 	"math"
 	"path"
 	"strings"
 	"time"
 
+	"connectrpc.com/connect"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -34,6 +37,26 @@ func (s *State) Enqueue(ctx context.Context, tx *store.Tx, machineID string, act
 func (s *State) EnqueueCommand(ctx context.Context, tx *store.Tx, machineID string, action *linkv1.Command, ttl time.Duration) (string, error) {
 	if ttl <= 0 {
 		return "", ErrInvalidMessage
+	}
+	if push := action.GetPushBranch(); push != nil {
+		// Bind a push to the tracked checkout on this machine. Only the branch names come
+		// from the caller, so a supplied path can never redirect the push to another checkout.
+		saved := &linkv1.PushBranch{
+			FolderId: push.GetFolderId(), Branch: push.GetBranch(), RemoteBranch: push.GetRemoteBranch(),
+		}
+		if !runUUID.MatchString(saved.FolderId) {
+			return "", ErrInvalidMessage
+		}
+		err := tx.QueryRow(ctx, `
+SELECT resolved_path, first_commit FROM repository_folders WHERE id = $1 AND machine_id = $2`,
+			saved.FolderId, machineID).Scan(&saved.ResolvedPath, &saved.FirstCommit)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return "", ErrInvalidMessage
+		}
+		if err != nil {
+			return "", err
+		}
+		action = &linkv1.Command{Action: &linkv1.Command_PushBranch{PushBranch: saved}}
 	}
 	kind, clean, err := commandAction(action)
 	if err != nil {
@@ -150,6 +173,22 @@ func commandAction(command *linkv1.Command) (string, *linkv1.Command, error) {
 				Action: &linkv1.Command_Restart{Restart: &linkv1.Restart{}},
 			}, nil
 		}
+	case *linkv1.Command_PushBranch:
+		if action == nil {
+			break
+		}
+		push := action.PushBranch
+		if push == nil || !runUUID.MatchString(push.GetFolderId()) ||
+			!validWorktreeBranch(push.GetBranch()) || !validWorktreeBranch(push.GetRemoteBranch()) ||
+			!validResolvedPath(push.GetResolvedPath()) || !validOptionalReportText(push.FirstCommit, firstCommitTextLimit) {
+			break
+		}
+		return string(CommandPushBranch), &linkv1.Command{
+			Action: &linkv1.Command_PushBranch{PushBranch: &linkv1.PushBranch{
+				FolderId: push.GetFolderId(), Branch: push.GetBranch(), RemoteBranch: push.GetRemoteBranch(),
+				ResolvedPath: push.GetResolvedPath(), FirstCommit: copyOptionalString(push.FirstCommit),
+			}},
+		}, nil
 	case *linkv1.Command_LookAtFolder:
 		if action == nil || action.LookAtFolder == nil {
 			break
@@ -198,4 +237,36 @@ func commandWithinBudget(command *linkv1.Command, id string, expiresAt time.Time
 		ExpiresAt: timestamppb.New(expiresAt),
 		Action:    command.GetAction(),
 	}) <= commandEventLimit
+}
+
+// PendingPushBranch reads the command identifier and branch of the active push for a folder. Link holds the machine
+// lock for this read. Refuse to choose an identity if two dispatched pushes name the folder.
+func PendingPushBranch(ctx context.Context, tx *store.Tx, machineID, folderID string) (commandID, branch string, err error) {
+	rows, err := tx.Query(ctx, `
+SELECT c.id, c.payload FROM link_commands c JOIN link_connections l
+  ON l.machine_id = c.machine_id AND l.stream_id = c.sent_stream_id
+WHERE c.machine_id = $1 AND c.action = 'push_branch' AND c.dispatched
+    AND c.outcome IS NULL AND c.staged_outcome IS NULL AND c.expires_at > clock_timestamp()`, machineID)
+	if err != nil {
+		return "", "", err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id string
+		var payload []byte
+		if err := rows.Scan(&id, &payload); err != nil {
+			return "", "", err
+		}
+		var command linkv1.Command
+		if err := proto.Unmarshal(payload, &command); err != nil {
+			return "", "", errStoredCommand
+		}
+		if push := command.GetPushBranch(); push.GetFolderId() == folderID {
+			if commandID != "" {
+				return "", "", connect.NewError(connect.CodeFailedPrecondition, errors.New("More than one push is active for this folder."))
+			}
+			commandID, branch = id, push.GetBranch()
+		}
+	}
+	return commandID, branch, rows.Err()
 }

@@ -164,6 +164,7 @@ type runnerCompletion struct {
 	id      string
 	outcome linkv1.CommandOutcome
 	err     error
+	push    *linkv1.PushBranchResult
 }
 
 // setRunnerCommands installs the runner boundary before the first stream.
@@ -877,6 +878,10 @@ func (h *commandHandler) finishRunner(ctx context.Context, completion runnerComp
 		h.startQueuedDescription(ctx)
 	case runnerRepository:
 		h.creating = false
+	case folderPush:
+		if completion.push != nil {
+			return h.finishPush(ctx, work.attempt, completion.outcome, completion.push)
+		}
 	}
 	result, err := h.finishReceipt(completion.id, completion.outcome)
 	if err != nil {

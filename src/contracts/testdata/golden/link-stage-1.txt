@@ -29,6 +29,7 @@ message lgtm.link.v1.BranchMerged
   4 refusal lgtm.link.v1.MergeRefusal oneof=result
   5 conflicted_paths string repeated
   6 conflicted_paths_cut bool
+  7 signing_needs_unlock bool
 message lgtm.link.v1.MergeDone
   1 merge_commit string
   2 branch_head string

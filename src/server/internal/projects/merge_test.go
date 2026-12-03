@@ -18,6 +18,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/auth"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/notify"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
@@ -126,7 +127,7 @@ func newMergeFixture(t *testing.T) *mergeFixture {
 		t.Fatal("The merge fixture could not open Store.")
 	}
 	t.Cleanup(db.Close)
-	if err := db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations()); err != nil {
+	if err := db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), notify.Migrations()); err != nil {
 		t.Fatalf("The merge fixture could not apply the server migrations: %v", err)
 	}
 	observer, err := pgx.ConnectConfig(t.Context(), config.ConnConfig.Copy())
@@ -161,6 +162,7 @@ func newMergeFixture(t *testing.T) *mergeFixture {
 	f.service = projects.NewService(db, auth.NewSessions(db, auth.Password{}), registry, f.link, nil, t.Context(),
 		projects.Limits{FolderWait: 5 * time.Second})
 	f.service.SetMergeNotices(f.notices)
+	f.service.SetSigningFailures(notify.RecordSigningFailure)
 	f.exec(t, `INSERT INTO repositories (id, name, main_branch, remote_omitted) VALUES ($1, 'repository', 'main', false)`, f.repository)
 	f.exec(t, `
 INSERT INTO repository_folders (id, repository_id, machine_id, resolved_path, first_commit, held_by_agent_id)
@@ -317,6 +319,29 @@ func TestMergeIntoWorkingBranch(t *testing.T) {
 	if !storetest.Scalar[bool](t, f.observer, `
 SELECT EXISTS (SELECT FROM feed WHERE topic = 'projects' AND key = $1)`, project) {
 		t.Fatal("A change of the merge must publish the project.")
+	}
+}
+
+func TestMergeSigningRefusalRecordsOneBellEntry(t *testing.T) {
+	f := newMergeFixture(t)
+	project, _, _ := f.workProject(t, f.repository, f.main, "integration")
+	outcome, err := f.request(t, project, "Merge the signed work.")
+	if err != nil || outcome != linkv1.MergeProjectOutcome_MERGE_PROJECT_OUTCOME_SENT {
+		t.Fatalf("The merge request returned %v and %v.", outcome, err)
+	}
+	sent := f.link.sent()[0]
+	report := &linkv1.BranchMerged{
+		Result:             &linkv1.BranchMerged_Refusal{Refusal: linkv1.MergeRefusal_MERGE_REFUSAL_FAILED},
+		SigningNeedsUnlock: true,
+	}
+	stale := sent
+	stale.id = mergeID(t)
+	f.report(t, stale, report)
+	f.report(t, sent, report)
+	f.report(t, sent, report)
+	const sentence = "Signing needs the key unlocked on Merge fixture."
+	if count := storetest.Scalar[int](t, f.observer, "SELECT count(*) FROM notifications WHERE title = $1", sentence); count != 1 {
+		t.Fatalf("The signing refusal produced %d bell entries, want one.", count)
 	}
 }
 

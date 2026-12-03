@@ -1,0 +1,77 @@
+{
+  "harnesses": [
+    {
+      "harness": "claude",
+      "kinds": ["SIGN_IN_KIND_SUBSCRIPTION", "SIGN_IN_KIND_KEY", "SIGN_IN_KIND_PLATFORM"],
+      "platforms": [
+        {
+          "platform": "bedrock",
+          "variables": ["AWS_REGION", "AWS_DEFAULT_REGION", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN", "AWS_BEARER_TOKEN_BEDROCK"],
+          "secretVariables": ["AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN", "AWS_BEARER_TOKEN_BEDROCK"],
+          "credentialsFile": false
+        },
+        {
+          "platform": "vertex",
+          "variables": ["CLOUD_ML_REGION", "ANTHROPIC_VERTEX_PROJECT_ID"],
+          "secretVariables": [],
+          "credentialsFile": true
+        },
+        {
+          "platform": "foundry",
+          "variables": ["ANTHROPIC_FOUNDRY_RESOURCE", "ANTHROPIC_FOUNDRY_API_KEY", "ANTHROPIC_FOUNDRY_AUTH_TOKEN"],
+          "secretVariables": ["ANTHROPIC_FOUNDRY_API_KEY", "ANTHROPIC_FOUNDRY_AUTH_TOKEN"],
+          "credentialsFile": false
+        }
+      ]
+    },
+    {
+      "harness": "codex",
+      "kinds": ["SIGN_IN_KIND_SUBSCRIPTION", "SIGN_IN_KIND_KEY"],
+      "platforms": []
+    }
+  ],
+  "evidence": {
+    "claude": {
+      "release": "2.1.331",
+      "adapter": "0.113.0",
+      "subscriptionMethods": ["claude setup-token", "existing login folder"],
+      "subscriptionEnvironment": "CLAUDE_CODE_OAUTH_TOKEN",
+      "keyEnvironment": "ANTHROPIC_API_KEY",
+      "keyPreflight": "unconfirmed until the clean-home adapter turn runs",
+      "platforms": {
+        "bedrock": {
+          "selector": "CLAUDE_CODE_USE_BEDROCK",
+          "source": "https://code.claude.com/docs/en/amazon-bedrock",
+          "pinnedAcceptance": "unconfirmed through the pinned adapter"
+        },
+        "vertex": {
+          "selector": "CLAUDE_CODE_USE_VERTEX",
+          "credentialsFileEnvironment": "GOOGLE_APPLICATION_CREDENTIALS",
+          "source": "https://code.claude.com/docs/en/google-vertex-ai",
+          "pinnedAcceptance": "unconfirmed through the pinned adapter"
+        },
+        "foundry": {
+          "selector": "CLAUDE_CODE_USE_FOUNDRY",
+          "source": "https://code.claude.com/docs/en/microsoft-foundry",
+          "pinnedAcceptance": "unconfirmed through the pinned adapter"
+        }
+      },
+      "source": "https://code.claude.com/docs/en/authentication"
+    },
+    "codex": {
+      "release": "0.172.0",
+      "adapter": "2.12.1",
+      "subscriptionMethods": ["chatgptDeviceCode", "existing login folder"],
+      "keyEnvironment": "OPENAI_API_KEY",
+      "keyAdapterMethod": "api-key",
+      "keyAppServerMethod": "account/login/start",
+      "keyAppServerType": "apiKey",
+      "keyLiveTurn": "unconfirmed in this preflight",
+      "sources": [
+        "https://github.com/agentclientprotocol/codex-acp/blob/v2.12.1/src/CodexAuthMethod.ts",
+        "https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/app-server-protocol/src/protocol/v2/account.rs",
+        "https://developers.openai.com/codex/app-server"
+      ]
+    }
+  }
+}

@@ -269,6 +269,7 @@ type Command struct {
 	//	*Command_StopTestJob
 	//	*Command_PackTestSource
 	//	*Command_DeleteSignInCredentials
+	//	*Command_PushBranch
 	Action        isCommand_Action `protobuf_oneof:"action"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -611,6 +612,15 @@ func (x *Command) GetDeleteSignInCredentials() *DeleteSignInCredentials {
 	return nil
 }
 
+func (x *Command) GetPushBranch() *PushBranch {
+	if x != nil {
+		if x, ok := x.Action.(*Command_PushBranch); ok {
+			return x.PushBranch
+		}
+	}
+	return nil
+}
+
 type isCommand_Action interface {
 	isCommand_Action()
 }
@@ -770,6 +780,11 @@ type Command_DeleteSignInCredentials struct {
 	DeleteSignInCredentials *DeleteSignInCredentials `protobuf:"bytes,59,opt,name=delete_sign_in_credentials,json=deleteSignInCredentials,proto3,oneof"`
 }
 
+type Command_PushBranch struct {
+	// Push a local branch to the repository's remote. Stage 2, part 9.
+	PushBranch *PushBranch `protobuf:"bytes,60,opt,name=push_branch,json=pushBranch,proto3,oneof"`
+}
+
 func (*Command_ScanHarnesses) isCommand_Action() {}
 
 func (*Command_SetState) isCommand_Action() {}
@@ -832,6 +847,8 @@ func (*Command_PackTestSource) isCommand_Action() {}
 
 func (*Command_DeleteSignInCredentials) isCommand_Action() {}
 
+func (*Command_PushBranch) isCommand_Action() {}
+
 // CommandResult answers one attempt of a command.
 //
 //   - The machine sends a result under the newest attempt it received for that command. A command
@@ -862,8 +879,10 @@ type CommandResult struct {
 	// The durable event high-water when the client first recorded this result, including an
 	// adopted mark. A repeated result keeps the recorded watermark.
 	LastEventNumber uint64 `protobuf:"varint,5,opt,name=last_event_number,json=lastEventNumber,proto3" json:"last_event_number,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// The details of a finished PushBranch. A repeated result keeps these details.
+	PushBranch    *PushBranchResult `protobuf:"bytes,6,opt,name=push_branch,json=pushBranch,proto3" json:"push_branch,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *CommandResult) Reset() {
@@ -922,6 +941,13 @@ func (x *CommandResult) GetLastEventNumber() uint64 {
 		return x.LastEventNumber
 	}
 	return 0
+}
+
+func (x *CommandResult) GetPushBranch() *PushBranchResult {
+	if x != nil {
+		return x.PushBranch
+	}
+	return nil
 }
 
 // ScanHarnesses asks the machine to look for installed harnesses again. The machine answers
@@ -1158,7 +1184,7 @@ var File_lgtm_link_v1_commands_proto protoreflect.FileDescriptor
 
 const file_lgtm_link_v1_commands_proto_rawDesc = "" +
 	"\n" +
-	"\x1blgtm/link/v1/commands.proto\x12\flgtm.link.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1algtm/link/v1/actions.proto\x1a\x19lgtm/link/v1/agents.proto\x1a\x1algtm/link/v1/folders.proto\x1a\x19lgtm/link/v1/labels.proto\x1a\x1blgtm/link/v1/previews.proto\x1a\x1blgtm/link/v1/requests.proto\x1a\x1algtm/link/v1/signins.proto\x1a\x18lgtm/link/v1/tests.proto\"\xcc\x10\n" +
+	"\x1blgtm/link/v1/commands.proto\x12\flgtm.link.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1algtm/link/v1/actions.proto\x1a\x19lgtm/link/v1/agents.proto\x1a\x1algtm/link/v1/folders.proto\x1a\x19lgtm/link/v1/labels.proto\x1a\x1blgtm/link/v1/previews.proto\x1a\x1blgtm/link/v1/requests.proto\x1a\x1algtm/link/v1/signins.proto\x1a\x18lgtm/link/v1/tests.proto\"\x89\x11\n" +
 	"\aCommand\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x18\n" +
 	"\aattempt\x18\x02 \x01(\rR\aattempt\x129\n" +
@@ -1203,14 +1229,18 @@ const file_lgtm_link_v1_commands_proto_rawDesc = "" +
 	"\rrun_test_part\x188 \x01(\v2\x19.lgtm.link.v1.RunTestPartH\x00R\vrunTestPart\x12?\n" +
 	"\rstop_test_job\x189 \x01(\v2\x19.lgtm.link.v1.StopTestJobH\x00R\vstopTestJob\x12H\n" +
 	"\x10pack_test_source\x18: \x01(\v2\x1c.lgtm.link.v1.PackTestSourceH\x00R\x0epackTestSource\x12d\n" +
-	"\x1adelete_sign_in_credentials\x18; \x01(\v2%.lgtm.link.v1.DeleteSignInCredentialsH\x00R\x17deleteSignInCredentialsB\b\n" +
-	"\x06action\"\xbb\x01\n" +
+	"\x1adelete_sign_in_credentials\x18; \x01(\v2%.lgtm.link.v1.DeleteSignInCredentialsH\x00R\x17deleteSignInCredentials\x12;\n" +
+	"\vpush_branch\x18< \x01(\v2\x18.lgtm.link.v1.PushBranchH\x00R\n" +
+	"pushBranchB\b\n" +
+	"\x06action\"\xfc\x01\n" +
 	"\rCommandResult\x12\x1d\n" +
 	"\n" +
 	"command_id\x18\x01 \x01(\tR\tcommandId\x12\x18\n" +
 	"\aattempt\x18\x02 \x01(\rR\aattempt\x126\n" +
 	"\aoutcome\x18\x03 \x01(\x0e2\x1c.lgtm.link.v1.CommandOutcomeR\aoutcome\x12*\n" +
-	"\x11last_event_number\x18\x05 \x01(\x04R\x0flastEventNumberJ\x04\b\x04\x10\x05R\amessage\"\x0f\n" +
+	"\x11last_event_number\x18\x05 \x01(\x04R\x0flastEventNumber\x12?\n" +
+	"\vpush_branch\x18\x06 \x01(\v2\x1e.lgtm.link.v1.PushBranchResultR\n" +
+	"pushBranchJ\x04\b\x04\x10\x05R\amessage\"\x0f\n" +
 	"\rScanHarnesses\"\t\n" +
 	"\aRestart\"<\n" +
 	"\bSetState\x120\n" +
@@ -1293,6 +1323,8 @@ var file_lgtm_link_v1_commands_proto_goTypes = []any{
 	(*StopTestJob)(nil),             // 34: lgtm.link.v1.StopTestJob
 	(*PackTestSource)(nil),          // 35: lgtm.link.v1.PackTestSource
 	(*DeleteSignInCredentials)(nil), // 36: lgtm.link.v1.DeleteSignInCredentials
+	(*PushBranch)(nil),              // 37: lgtm.link.v1.PushBranch
+	(*PushBranchResult)(nil),        // 38: lgtm.link.v1.PushBranchResult
 }
 var file_lgtm_link_v1_commands_proto_depIdxs = []int32{
 	8,  // 0: lgtm.link.v1.Command.expires_at:type_name -> google.protobuf.Timestamp
@@ -1327,14 +1359,16 @@ var file_lgtm_link_v1_commands_proto_depIdxs = []int32{
 	34, // 29: lgtm.link.v1.Command.stop_test_job:type_name -> lgtm.link.v1.StopTestJob
 	35, // 30: lgtm.link.v1.Command.pack_test_source:type_name -> lgtm.link.v1.PackTestSource
 	36, // 31: lgtm.link.v1.Command.delete_sign_in_credentials:type_name -> lgtm.link.v1.DeleteSignInCredentials
-	0,  // 32: lgtm.link.v1.CommandResult.outcome:type_name -> lgtm.link.v1.CommandOutcome
-	7,  // 33: lgtm.link.v1.SetState.state:type_name -> lgtm.link.v1.MachineState
-	1,  // 34: lgtm.link.v1.MachineState.approval:type_name -> lgtm.link.v1.Approval
-	35, // [35:35] is the sub-list for method output_type
-	35, // [35:35] is the sub-list for method input_type
-	35, // [35:35] is the sub-list for extension type_name
-	35, // [35:35] is the sub-list for extension extendee
-	0,  // [0:35] is the sub-list for field type_name
+	37, // 32: lgtm.link.v1.Command.push_branch:type_name -> lgtm.link.v1.PushBranch
+	0,  // 33: lgtm.link.v1.CommandResult.outcome:type_name -> lgtm.link.v1.CommandOutcome
+	38, // 34: lgtm.link.v1.CommandResult.push_branch:type_name -> lgtm.link.v1.PushBranchResult
+	7,  // 35: lgtm.link.v1.SetState.state:type_name -> lgtm.link.v1.MachineState
+	1,  // 36: lgtm.link.v1.MachineState.approval:type_name -> lgtm.link.v1.Approval
+	37, // [37:37] is the sub-list for method output_type
+	37, // [37:37] is the sub-list for method input_type
+	37, // [37:37] is the sub-list for extension type_name
+	37, // [37:37] is the sub-list for extension extendee
+	0,  // [0:37] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_link_v1_commands_proto_init() }
@@ -1382,6 +1416,7 @@ func file_lgtm_link_v1_commands_proto_init() {
 		(*Command_StopTestJob)(nil),
 		(*Command_PackTestSource)(nil),
 		(*Command_DeleteSignInCredentials)(nil),
+		(*Command_PushBranch)(nil),
 	}
 	file_lgtm_link_v1_commands_proto_msgTypes[5].OneofWrappers = []any{}
 	type x struct{}

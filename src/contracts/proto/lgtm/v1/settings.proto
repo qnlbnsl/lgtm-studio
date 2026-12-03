@@ -5,6 +5,7 @@ package lgtm.v1;
 
 import "google/protobuf/timestamp.proto";
 import "lgtm/v1/common.proto";
+import "lgtm/v1/connections.proto";
 import "lgtm/v1/projects.proto";
 
 option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1;lgtmv1";
@@ -54,6 +55,8 @@ message ServiceSettings {
   // True when a new team starts with need-to-know on. False by default. From sprint I. The
   // permission level of new agents is PermissionSettings.lead_level of RequestService.
   bool need_to_know = 12;
+  // The mode the server uses for GitHub. The server refuses a mode with no connected account.
+  GithubMode github_mode = 13;
 }
 
 // GitMessagesModel is the model that writes commit messages.

@@ -139,6 +139,10 @@ type LinkSeams struct {
 	// GitHubAPI, when set, is the base address of a stand-in of GitHub's API for the Connections
 	// service. Empty means GitHub.
 	GitHubAPI string
+	// GitHubWeb substitutes GitHub's browser and OAuth address in tests.
+	GitHubWeb string
+	// GitHubNow controls App credential and state expiry in tests.
+	GitHubNow func() time.Time
 }
 
 // Limits holds the time limits that a test may shorten. A zero field means the production value.
@@ -267,6 +271,15 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 
 	migration, cancelMigration := context.WithTimeout(st.life, st.budgets.migration)
 	err = s.Migrate(migration, auth.Migrations(), vault.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), agents.Migrations(), roles.Migrations(), teams.Migrations(), connections.Migrations(), usage.Migrations(), board.Migrations(), workflow.Migrations(), requests.Migrations(), signins.Migrations(), testruns.Migrations(), attachments.Migrations(), settings.Migrations(), terminals.Migrations(), notify.Migrations(), previews.Migrations(), actions.Migrations(), agentfiles.Migrations(), harnesssettings.Migrations(), mockups.Migrations(), labels.Migrations())
+	if err == nil {
+		// Older personal connections have no saved mode. Set it before the first settings watch.
+		err = s.Write(migration, func(ctx context.Context, tx *store.Tx) error {
+			if err := settings.LockGitHubMode(ctx, tx); err != nil {
+				return err
+			}
+			return settings.ReconcileGitHubMode(ctx, tx)
+		})
+	}
 	cancelMigration()
 	if err != nil {
 		line := st.interrupted(migration, lineMigrate)
@@ -380,6 +393,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	})
 	// The repository agent hears of each change of a merge of its repository's projects.
 	projectService.SetMergeNotices(notices)
+	projectService.SetSigningFailures(notify.RecordSigningFailure)
 	// Every start of a lead or a worker carries the hash of its composed role instructions.
 	library := &roles.Library{}
 	// Every start carries the owner's text of its role, the guardrail text of its project and the
@@ -454,8 +468,32 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	})
 	reviewService := reviews.NewService(rounds, sessions, follower, st.life)
 	// The Connections part keeps the owner's GitHub accounts, with each token in OpenBao.
-	connectionService, err := connections.NewService(s, client, connections.Options{APIBase: seams.GitHubAPI})
+	connectionService, err := connections.NewService(s, client, connections.Options{
+		APIBase: seams.GitHubAPI, WebBase: seams.GitHubWeb, Now: seams.GitHubNow,
+		PublicAddress: cfg.PublicURL, NotifyPushFailure: notify.RecordGitHubPushFailure,
+	})
 	if err != nil {
+		return nil, []string{err.Error()}
+	}
+	if err := state.RegisterPart(link.PartHooks{
+		CommandSettled: map[link.CommandKind]func(context.Context, *store.Tx, link.Settlement) error{
+			link.CommandPushBranch: func(ctx context.Context, tx *store.Tx, result link.Settlement) error {
+				switch result.PushBranch.GetFailureReason() {
+				case linkv1.PushFailureReason_PUSH_FAILURE_REASON_GITHUB_APP_REFUSED:
+					if result.PushInstallationID != nil {
+						return connectionService.RefusePushInstallation(ctx, tx, *result.PushInstallationID)
+					}
+				case linkv1.PushFailureReason_PUSH_FAILURE_REASON_SIGNING_NEEDS_UNLOCK:
+					machine, err := registry.Get(ctx, tx, result.MachineID)
+					if err != nil {
+						return err
+					}
+					return notify.RecordSigningFailure(ctx, tx, machine.Name)
+				}
+				return nil
+			},
+		},
+	}); err != nil {
 		return nil, []string{err.Error()}
 	}
 	// The Requests part holds the requests that agents wait on, their rules and the permission
@@ -664,7 +702,13 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	})
 	tools.SetMockups(mockupService.CallTool)
 	streamService.SetReadAttachment(attachmentService.ReadForMachine)
-	streamService.SetGetPushToken(connectionService.HandOutPushToken)
+	streamService.SetGetPushToken(func(ctx context.Context, tx *store.Tx, machineID string, request *linkv1.GetPushTokenRequest) (*linkv1.GetPushTokenResponse, error) {
+		commandID, branch, err := link.PendingPushBranch(ctx, tx, machineID, request.GetFolderId())
+		if err != nil {
+			return nil, err
+		}
+		return connectionService.HandOutPushTokenForBranch(ctx, tx, machineID, request, commandID, branch)
+	})
 	streamService.SetServe(func(ctx context.Context, machineID string, stream link.ServeStream) error {
 		return machineCalls.Serve(ctx, machineID, stream)
 	})
@@ -674,9 +718,12 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	// the merges and the owner's Git calls; the model for Git messages writes commit messages; a
 	// new team takes need-to-know from them; and a new goal reaches the lead. Stage 2, part 9,
 	// sprint B.
-	projectService.SetGitChoice(settings.Git)
-	agentService.SetStartGit(settings.Git)
-	checkoutService.SetGitSettings(settings.Git, settings.GitMessages)
+	gitChoice := func(ctx context.Context, q settings.Querier, projectID string) (settings.GitChoice, error) {
+		return settings.Git(ctx, q, projectID)
+	}
+	projectService.SetGitChoice(gitChoice)
+	agentService.SetStartGit(gitChoice)
+	checkoutService.SetGitSettings(gitChoice, settings.GitMessages)
 	work.SetProjectValues(projects.WorkflowValues)
 	work.SetFixSprintMerge(checkoutService.MergeFixSprint)
 	work.SetNeedToKnowDefault(func(ctx context.Context, q machines.Querier) (bool, error) {
@@ -775,6 +822,8 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		Notifications: notificationService,
 
 		HarnessSettings: harnessSettingsService,
+
+		GitHubAppCallback: http.HandlerFunc(connectionService.AppCallback),
 	})
 
 	// The last probe comes immediately before the listener opens.

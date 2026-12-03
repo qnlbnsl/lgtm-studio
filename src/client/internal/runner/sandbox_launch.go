@@ -585,8 +585,8 @@ func removeSandboxTemp(launch adapterLaunch) {
 	}
 }
 
-// writeSandboxGitConfig writes the Git settings file of the sandbox with user.name and user.email
-// from the owner's global Git settings, and nothing else. The sandbox shows it as ~/.gitconfig.
+// writeSandboxGitConfig copies the owner's global Git name and email and turns off signing.
+// The sandbox shows the result as ~/.gitconfig.
 func writeSandboxGitConfig(ctx context.Context, state, home, searchPath string) error {
 	git := findProgram("git", searchPath)
 	var text strings.Builder
@@ -609,6 +609,7 @@ func writeSandboxGitConfig(ctx context.Context, state, home, searchPath string) 
 			}
 		}
 	}
+	text.WriteString("[commit]\n\tgpgSign = false\n[tag]\n\tgpgSign = false\n[push]\n\tgpgSign = false\n")
 	folder := sandbox.Folder(state)
 	if err := os.MkdirAll(folder, 0o700); err != nil {
 		return err

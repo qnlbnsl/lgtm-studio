@@ -288,9 +288,8 @@ service LinkService {
   // stream from stage 2 under the rules of GetStartInstructions. serve.proto describes its frames.
   rpc Serve(stream ServeRequest) returns (stream ServeResponse);
 
-  // GetPushToken returns the token of the account that pushes for a repository, valid for at most
-  // one hour, and the Git identity of that account, a call beside the stream from stage 2 under
-  // the rules of GetSignIn. Neither is stored or logged.
+  // GetPushToken returns the credentials and push method for a repository under the rules of
+  // GetSignIn. A GitHub token is valid for at most one hour. The reply is never stored or logged.
   rpc GetPushToken(GetPushTokenRequest) returns (GetPushTokenResponse);
 
   // GetStartFiles returns a page of the agent files of one start, a call beside the stream from
@@ -357,15 +356,32 @@ message GetPushTokenRequest {
   string folder_id = 1;
 }
 
-// GetPushTokenResponse holds the token of the account that pushes for a repository.
+// GetPushTokenResponse holds the account and push method for a repository.
 // Stage 2, part 9.
 message GetPushTokenResponse {
-  // The token, valid for at most one hour.
+  // The token, at most 8,192 bytes, valid for at most one hour. Empty for machine credentials.
   string token = 1;
   // The time after which the token no longer works.
   google.protobuf.Timestamp expires_at = 2;
   // The name and address of the account for Git.
   GitIdentity identity = 3;
+  // True when the push uses the machine's own Git credentials.
+  bool machine_credentials = 4;
+  // How the client pushes the branch.
+  PushPath push_path = 5;
+  // The GitHub repository as owner/name. Empty for other forges.
+  string repository = 6;
+  // The base address of the GitHub application programming interface (API) for publishing.
+  string api_base = 7;
+}
+
+// PushPath specifies how the client updates the remote branch.
+enum PushPath {
+  PUSH_PATH_UNSPECIFIED = 0;
+  // Push the branch with Git.
+  PUSH_PATH_GIT = 1;
+  // Publish the App bot's commits through GitHub's API.
+  PUSH_PATH_GITHUB_API = 2;
 }
 
 // GetStartFilesRequest names a page of the agent files of one start. Stage 2, part 10.

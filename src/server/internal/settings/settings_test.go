@@ -85,30 +85,38 @@ func TestServiceSettingsRecord(t *testing.T) {
 	}
 }
 
-// "Me" pushes as the owner's first GitHub account that GitHub has not refused, and a project's
-// own choice and removal of credits override the service's.
+// App mode uses the repository's bot or authorized owner. Token mode uses the first usable
+// personal connection. The project can override credit removal in either mode.
 func TestGitChoice(t *testing.T) {
 	db := migrated.NewStore(t, "settings_git", settings.Migrations(), projects.Migrations(), connections.Migrations())
 	service := settings.NewService(db, nil, nil, t.Context(), settings.Options{})
 	ctx := t.Context()
 	if err := db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
 		_, err := tx.Exec(ctx, `
-INSERT INTO github_accounts (login_key, login, connected_at, refused) VALUES
-    ('early', 'Early', now() - interval '2 hours', true),
-    ('maya-okafor', 'Maya-Okafor', now() - interval '1 hour', false),
-    ('later', 'Later', now(), false);
-INSERT INTO repositories (id, name, main_branch, remote_omitted) VALUES ('repository', 'repo', 'main', false);
+INSERT INTO github_accounts (login_key, login, connected_at, refused, user_id, via) VALUES
+    ('early', 'Early', now() - interval '2 hours', true, 1, 'token'),
+    ('maya-okafor', 'Maya-Okafor', now() - interval '1 hour', false, 2, 'token'),
+    ('later', 'Later', now(), false, 3, 'token'),
+    ('studio-team', 'Studio-Team', now(), false, 4, 'app');
+INSERT INTO github_apps (app_id, login_key, slug, client_id, bot_user_id, installation_id,
+    owner_authorized, owner_login, owner_user_id, created_at)
+    VALUES (10, 'studio-team', 'lgtm-studio-team', 'client-id', 20, 30, true, 'Studio-Owner', 40, now());
+INSERT INTO repositories (id, name, main_branch, remote, remote_omitted) VALUES
+    ('repository', 'repo', 'main', 'https://github.com/Studio-Team/repo.git', false),
+    ('other-forge', 'other', 'main', 'https://gitlab.example.invalid/Studio-Team/other.git', false);
 INSERT INTO projects (id, repository_id, folder_id, machine_id, lead_agent_id, name, goal) VALUES
     ('own', 'repository', 'folder', 'machine', 'lead-1', 'Own', 'goal'),
-    ('plain', 'repository', 'folder', 'machine', 'lead-2', 'Plain', 'goal');
+    ('plain', 'repository', 'folder', 'machine', 'lead-2', 'Plain', 'goal'),
+    ('other', 'other-forge', 'other-folder', 'machine', 'lead-3', 'Other', 'goal');
 UPDATE projects SET github_as = 1, remove_credits = false WHERE id = 'own';`)
 		return err
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := service.SetServiceSettings(ctx, setRequest("key-me", 1, &lgtmv1.ServiceSettings{
-		GithubAs: lgtmv1.GithubAs_GITHUB_AS_OWNER, RemoveAgentCredits: true,
-	})); err != nil {
+	app, err := service.SetServiceSettings(ctx, setRequest("key-me", 1, &lgtmv1.ServiceSettings{
+		GithubMode: lgtmv1.GithubMode_GITHUB_MODE_APP, GithubAs: lgtmv1.GithubAs_GITHUB_AS_OWNER, RemoveAgentCredits: true,
+	}))
+	if err != nil {
 		t.Fatal(err)
 	}
 	choice := func(projectID string) settings.GitChoice {
@@ -124,13 +132,31 @@ UPDATE projects SET github_as = 1, remove_credits = false WHERE id = 'own';`)
 		return got
 	}
 	plain := choice("plain")
-	if plain.Identity.GetName() != "Maya-Okafor" || plain.Identity.GetEmail() != "Maya-Okafor@users.noreply.github.com" ||
-		!plain.RemoveCredits {
-		t.Fatalf("A project without its own choice pushes as %v.", plain)
+	if plain.Mode != lgtmv1.GithubMode_GITHUB_MODE_APP || plain.As != lgtmv1.GithubAs_GITHUB_AS_OWNER ||
+		plain.Identity.GetName() != "Studio-Owner" || plain.Identity.GetEmail() != "40+Studio-Owner@users.noreply.github.com" ||
+		plain.Repository != "Studio-Team/repo" || !plain.RemoveCredits {
+		t.Fatalf("A project that inherits Me in App mode has %v.", plain)
 	}
 	own := choice("own")
-	if own.Identity != nil || own.As != lgtmv1.GithubAs_GITHUB_AS_BOT || own.RemoveCredits {
-		t.Fatalf("A project that pushes as the bot and keeps credits has %v.", own)
+	if own.Mode != lgtmv1.GithubMode_GITHUB_MODE_APP || own.As != lgtmv1.GithubAs_GITHUB_AS_BOT ||
+		own.Identity.GetName() != "lgtm-studio-team[bot]" || own.Identity.GetEmail() != "20+lgtm-studio-team[bot]@users.noreply.github.com" ||
+		own.RemoveCredits {
+		t.Fatalf("A project that chooses the App bot and keeps credits has %v.", own)
+	}
+	other := choice("other")
+	if other.Identity != nil || other.Repository != "" || !other.RemoveCredits {
+		t.Fatalf("A project on another forge should keep its checkout identity and service credit setting, got %v.", other)
+	}
+	if _, err := service.SetServiceSettings(ctx, setRequest("key-token", app.Msg.GetSettings().GetRevision(), &lgtmv1.ServiceSettings{
+		GithubMode: lgtmv1.GithubMode_GITHUB_MODE_TOKEN, GithubAs: lgtmv1.GithubAs_GITHUB_AS_OWNER, RemoveAgentCredits: true,
+	})); err != nil {
+		t.Fatal(err)
+	}
+	own = choice("own")
+	if own.Mode != lgtmv1.GithubMode_GITHUB_MODE_TOKEN || own.As != lgtmv1.GithubAs_GITHUB_AS_OWNER ||
+		own.Identity.GetName() != "Maya-Okafor" || own.Identity.GetEmail() != "2+Maya-Okafor@users.noreply.github.com" ||
+		own.RemoveCredits {
+		t.Fatalf("A project with a saved bot choice should use the first usable personal token identity in Token mode, got %v.", own)
 	}
 }
 

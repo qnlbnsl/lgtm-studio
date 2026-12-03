@@ -845,3 +845,13 @@ Its browser action now prints each page's address and headings when it fails, so
 What must hold: the check passes in a full parallel run.
 Where: `codexDeviceBrowserScript` in `src/linktest/browser_test.go`.
 It does not block the move.
+
+## 1896. A transcript check counts a second watch of machines
+
+Found on 2026-12-03 in the website suite, and in three of six repeated runs alone. State: open.
+`thread unit 3 shows dates, message clocks, and the working mark on a real lead` expects one attempt of each watch after the bookmark opens, and sometimes sees two attempts of the machines watch.
+The first document, opened before the bookmark, may still open its own watch.
+The website changes of the bot identity do not touch these watches.
+What must hold: the check passes every time.
+Where: `openProject` in `src/frontend/e2e/agent-transcript.spec.ts`.
+It does not block the move.

@@ -1,6 +1,7 @@
 package connections
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -16,7 +17,10 @@ import (
 )
 
 // productionAPI is the base address of GitHub's application programming interface (API).
-const productionAPI = "https://api.github.com"
+const (
+	productionAPI = "https://api.github.com"
+	productionWeb = "https://github.com"
+)
 
 const (
 	// gitHubTimeout bounds one request to GitHub, from the dial to the end of the body.
@@ -89,18 +93,74 @@ func newGitHubClient(base string, client *http.Client) *gitHubClient {
 	return &gitHubClient{base: base, http: &bounded}
 }
 
-// get sends one GET with the token and decodes a reply of at most limit bytes into out.
-func (c *gitHubClient) get(ctx context.Context, token, path string, query url.Values, limit int64, out any) error {
-	target := c.base + path
-	if len(query) > 0 {
-		target += "?" + query.Encode()
+// gitHubStatus keeps the response status and rate-limit headers for callers. It never keeps
+// the body, the request or the credential.
+type gitHubStatus struct {
+	code       int
+	retryAfter string
+	reset      string
+	remaining  string
+}
+
+func (s *gitHubStatus) Error() string { return errGitHub.Error() }
+
+func (s *gitHubStatus) Is(target error) bool {
+	if target == errRefused {
+		return s.code == http.StatusUnauthorized ||
+			(s.code == http.StatusForbidden && !s.rateLimited())
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
+	return target == errGitHub
+}
+
+func (s *gitHubStatus) rateLimited() bool {
+	return (s.code == http.StatusForbidden || s.code == http.StatusTooManyRequests) &&
+		(s.retryAfter != "" || s.remaining == "0" ||
+			(s.reset != "" && (s.code == http.StatusTooManyRequests || s.remaining == "")))
+}
+
+func hasGitHubStatus(err error, codes ...int) bool {
+	var status *gitHubStatus
+	if errors.As(err, &status) {
+		for _, code := range codes {
+			if code == status.code {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (c *gitHubClient) get(ctx context.Context, token, path string, query url.Values, limit int64, out any) error {
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	return c.do(ctx, http.MethodGet, token, path, "", nil, limit, out)
+}
+
+func (c *gitHubClient) post(ctx context.Context, token, path string, in, out any) error {
+	body, err := json.Marshal(in)
 	if err != nil {
 		return errGitHub
 	}
-	req.Header.Set("Authorization", "Bearer "+token)
+	return c.do(ctx, http.MethodPost, token, path, "application/json", bytes.NewReader(body), maxUserBytes, out)
+}
+
+// do only sends credentials to the configured address. Failure sentences omit all reply text.
+func (c *gitHubClient) do(ctx context.Context, method, token, path, contentType string, body io.Reader, limit int64, out any) error {
+	req, err := http.NewRequestWithContext(ctx, method, c.base+path, body)
+	if err != nil {
+		return errGitHub
+	}
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	if contentType != "" {
+		req.Header.Set("Content-Type", contentType)
+	}
 	req.Header.Set("Accept", "application/vnd.github+json")
+	if contentType == "application/x-www-form-urlencoded" {
+		req.Header.Set("Accept", "application/json")
+	}
 	req.Header.Set("X-GitHub-Api-Version", apiVersion)
 	req.Header.Set("User-Agent", userAgent)
 	res, err := c.http.Do(req)
@@ -111,39 +171,37 @@ func (c *gitHubClient) get(ctx context.Context, token, path string, query url.Va
 		return errGitHub
 	}
 	defer res.Body.Close()
-	switch {
-	case res.StatusCode == http.StatusUnauthorized:
-		return errRefused
-	case res.StatusCode == http.StatusForbidden && res.Header.Get("X-RateLimit-Remaining") != "0" &&
-		res.Header.Get("Retry-After") == "":
-		// GitHub answers 403 to a token without the access that the call needs. A 403 of a
-		// rate limit says that the token is good, so it is not a refusal.
-		return errRefused
-	case res.StatusCode != http.StatusOK:
-		return errGitHub
+	if res.StatusCode < 200 || res.StatusCode >= 300 {
+		return &gitHubStatus{
+			code: res.StatusCode, retryAfter: res.Header.Get("Retry-After"),
+			reset: res.Header.Get("X-RateLimit-Reset"), remaining: res.Header.Get("X-RateLimit-Remaining"),
+		}
 	}
-	body, err := io.ReadAll(io.LimitReader(res.Body, limit+1))
+	data, err := io.ReadAll(io.LimitReader(res.Body, limit+1))
 	if err != nil {
 		return errGitHub
 	}
-	if int64(len(body)) > limit || json.Unmarshal(body, out) != nil {
+	if int64(len(data)) > limit || json.Unmarshal(data, out) != nil {
 		return errGitHubReply
 	}
 	return nil
 }
 
-// login returns the login of the token's account.
-func (c *gitHubClient) login(ctx context.Context, token string) (string, error) {
-	var user struct {
-		Login string `json:"login"`
+type gitHubUser struct {
+	Login string `json:"login"`
+	ID    int64  `json:"id"`
+	Type  string `json:"type"`
+}
+
+func (c *gitHubClient) user(ctx context.Context, token, path string) (gitHubUser, error) {
+	var user gitHubUser
+	if err := c.get(ctx, token, path, nil, maxUserBytes, &user); err != nil {
+		return gitHubUser{}, err
 	}
-	if err := c.get(ctx, token, "/user", nil, maxUserBytes, &user); err != nil {
-		return "", err
+	if user.ID <= 0 || (path == "/user" && !loginPattern.MatchString(user.Login)) {
+		return gitHubUser{}, errGitHubReply
 	}
-	if !loginPattern.MatchString(user.Login) {
-		return "", errGitHubReply
-	}
-	return user.Login, nil
+	return user, nil
 }
 
 // gitHubRepo is one repository of GET /user/repos, as far as the server reads it.

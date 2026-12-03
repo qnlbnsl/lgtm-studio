@@ -78,7 +78,7 @@
 import type { GenEnum, GenFile, GenMessage } from "@bufbuild/protobuf/codegenv2";
 import type { Message } from "@bufbuild/protobuf";
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
-import type { CloneRepository, LookAtFolder, MakeRepository, MergeBranch, ReadBranchLog } from "./folders_pb.js";
+import type { CloneRepository, LookAtFolder, MakeRepository, MergeBranch, PushBranch, PushBranchResult, ReadBranchLog } from "./folders_pb.js";
 import type { CancelTurn, Compact, DescribeHarness, Prompt, SetChoices, StartAgent, Steer, StopAgent } from "./agents_pb.js";
 import type { AnswerRequest, SetLevel } from "./requests_pb.js";
 import type { BeginSignIn, CancelSignIn, DeleteSignInCredentials, SignInInput } from "./signins_pb.js";
@@ -373,6 +373,14 @@ export declare type Command = Message<"lgtm.link.v1.Command"> & {
      */
     value: DeleteSignInCredentials;
     case: "deleteSignInCredentials";
+  } | {
+    /**
+     * Push a local branch to the repository's remote. Stage 2, part 9.
+     *
+     * @generated from field: lgtm.link.v1.PushBranch push_branch = 60;
+     */
+    value: PushBranch;
+    case: "pushBranch";
   } | { case: undefined; value?: undefined };
 };
 
@@ -434,6 +442,13 @@ export declare type CommandResult = Message<"lgtm.link.v1.CommandResult"> & {
    * @generated from field: uint64 last_event_number = 5;
    */
   lastEventNumber: bigint;
+
+  /**
+   * The details of a finished PushBranch. A repeated result keeps these details.
+   *
+   * @generated from field: lgtm.link.v1.PushBranchResult push_branch = 6;
+   */
+  pushBranch?: PushBranchResult | undefined;
 };
 
 /**

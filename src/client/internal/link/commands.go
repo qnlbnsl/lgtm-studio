@@ -10,8 +10,11 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/folders"
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/publish"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/testrun"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/testsource"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -110,7 +113,10 @@ type commandHandler struct {
 	folderCompleted chan folderInspection
 	// sources sends the source that PackTestSource packs (stage 2, part 11, rule 22). Without it the
 	// command is unsupported.
-	sources testsource.Sender
+	sources    testsource.Sender
+	pushTokens interface {
+		GetPushToken(context.Context, string) (*linkv1.GetPushTokenResponse, error)
+	}
 
 	// runner is the boundary of the Sprint 5 actions. work holds their running commands, and
 	// one slot each bounds description and creation.
@@ -222,6 +228,10 @@ func (h *commandHandler) handle(ctx context.Context, msg *linkv1.Command) (resta
 	if err != nil || testCommand && h.testKeysUnsafe(msg) {
 		return false, ErrInvalidCommand
 	}
+	pushAction, pushing := msg.GetAction().(*linkv1.Command_PushBranch)
+	if pushing && (pushAction == nil || !h.validPush(pushAction.PushBranch)) {
+		return false, ErrInvalidCommand
+	}
 	folderAction, isFolder := msg.GetAction().(*linkv1.Command_LookAtFolder)
 	if isFolder {
 		if folderAction == nil {
@@ -290,6 +300,7 @@ func (h *commandHandler) handle(ctx context.Context, msg *linkv1.Command) (resta
 
 	switch decision {
 	case DecisionReplay, DecisionInterrupted:
+		unlock()
 		return false, h.reply(ctx, attempt, saved)
 	case DecisionRunning:
 		if scan := h.active; scan != nil && scan.attempt.id == id && attempt.number >= scan.attempt.number {
@@ -316,7 +327,7 @@ func (h *commandHandler) handle(ctx context.Context, msg *linkv1.Command) (resta
 			return false, nil
 		}
 		if agents, _, _ := h.machineRoles(); !agents &&
-			(isFolder || operationKind != 0 || kind != 0 && kind != runnerDeleteSignInCredentials) {
+			(isFolder || pushing || operationKind != 0 || kind != 0 && kind != runnerDeleteSignInCredentials) {
 			// A machine without the role Agents answers every agent and folder command, and
 			// DescribeHarness, as unsupported (stage 2, part 11, rule 5).
 			unlock()
@@ -338,6 +349,10 @@ func (h *commandHandler) handle(ctx context.Context, msg *linkv1.Command) (resta
 			// The receipt's write takes the filter's lock again.
 			unlock()
 			return false, h.finishCommand(ctx, attempt, outcomeExpired)
+		}
+		if pushing {
+			unlock()
+			return false, h.startPush(ctx, attempt, pushAction.PushBranch, clock, admission, cmd.ExpiresAt)
 		}
 		if operationKind != 0 {
 			// A folder operation of stage 1 runs with neither the filter nor the store locked.
@@ -363,6 +378,104 @@ func (h *commandHandler) handle(ctx context.Context, msg *linkv1.Command) (resta
 
 func validLinkCommandID(id string) bool {
 	return validCommandID(id) && id[14] == '7' && strings.ContainsRune("89ab", rune(id[19]))
+}
+
+const folderPush runnerKind = folderPack + 1
+
+const pushFailureLimit = 512
+
+// validPush checks the command while the output filter is locked.
+func (h *commandHandler) validPush(request *linkv1.PushBranch) bool {
+	if request == nil || !validCommandID(request.GetFolderId()) ||
+		!commandString(request.GetResolvedPath(), resolvedPathLimit) ||
+		!optionalCommandString(request.FirstCommit, commitLimit) ||
+		!commandString(request.GetBranch(), worktreeBranchMax) ||
+		!commandString(request.GetRemoteBranch(), worktreeBranchMax) {
+		return false
+	}
+	for _, value := range []string{request.GetFolderId(), request.GetResolvedPath(), request.GetFirstCommit(),
+		request.GetBranch(), request.GetRemoteBranch()} {
+		if h.filter.containsSecret(value) {
+			return false
+		}
+	}
+	return true
+}
+
+func (h *commandHandler) startPush(ctx context.Context, attempt commandAttempt, request *linkv1.PushBranch,
+	clock serverClock, admission, expiry time.Time) error {
+	if h.pushTokens == nil {
+		return h.finishCommand(ctx, attempt, outcomeUnsupported)
+	}
+	if h.runningFolderOperations(folderPush) != 0 {
+		return h.finishPush(ctx, attempt, outcomeFailed, &linkv1.PushBranchResult{Failure: "Another push is running on this machine."})
+	}
+	h.work[attempt.id] = &runnerWork{attempt: attempt, kind: folderPush}
+	machine := h.state.GetName()
+	go func() {
+		completion := runnerCompletion{id: attempt.id, outcome: outcomeExpired}
+		if clock.canStart(admission, expiry) {
+			completion.outcome = outcomeFailed
+			runCtx, cancel := context.WithTimeout(ctx, 30*time.Minute)
+			defer cancel()
+			result, err := h.pushBranch(runCtx, request, machine)
+			if err != nil {
+				result = publish.FailedResult(err)
+			} else {
+				completion.outcome = outcomeDone
+			}
+			completion.push = result
+		}
+		h.complete(ctx, completion)
+	}()
+	return nil
+}
+
+func (h *commandHandler) pushBranch(ctx context.Context, request *linkv1.PushBranch, machine string) (*linkv1.PushBranchResult, error) {
+	checkout, _ := folders.OpenReserved(ctx, request.GetResolvedPath(), request.FirstCommit)
+	if checkout == nil {
+		return nil, errors.New("The repository folder is missing or changed.")
+	}
+	defer checkout.Dir.Close()
+	tokenCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	credentials, err := h.pushTokens.GetPushToken(tokenCtx, request.GetFolderId())
+	cancel()
+	if err != nil {
+		var refusal *connect.Error
+		if errors.Is(err, ErrCallRefused) && errors.As(err, &refusal) {
+			if refusal.Code() == connect.CodeResourceExhausted && refusal.Meta().Get("Retry-After") != "" {
+				return nil, publish.WaitForRateLimit(ctx, refusal.Meta())
+			}
+			return nil, errors.New(refusal.Message())
+		}
+		return nil, errors.New("The machine could not get push credentials.")
+	}
+	return publish.Push(ctx, checkout.Path, request, credentials, machine)
+}
+
+func (h *commandHandler) finishPush(ctx context.Context, attempt commandAttempt, outcome linkv1.CommandOutcome, push *linkv1.PushBranchResult) error {
+	result, err := func() (savedResult, error) {
+		unlock := h.filter.lockSecrets()
+		defer unlock()
+		if h.filter.containsSecret(attempt.id) || h.filter.containsSecret(push.GetRemoteCommit()) {
+			return savedResult{}, ErrInvalidCommand
+		}
+		if push.GetFailure() != "" {
+			push.Failure = h.filter.displayText(push.GetFailure(), pushFailureLimit)
+		}
+		if outcome == outcomeFailed && push.GetFailure() == "" {
+			return h.store.finish(attempt.id, []byte{byte(outcome)}, h.clock.lowerBound())
+		}
+		payload, err := proto.Marshal(push)
+		if err != nil {
+			return savedResult{}, err
+		}
+		return h.store.finish(attempt.id, append([]byte{byte(outcome)}, payload...), h.clock.lowerBound())
+	}()
+	if err != nil {
+		return err
+	}
+	return h.reply(ctx, attempt, result)
 }
 
 func (h *commandHandler) startScan(ctx context.Context, scan *activeScan, clock serverClock, admission, expiry time.Time) {
@@ -465,9 +578,22 @@ func (h *commandHandler) reply(ctx context.Context, attempt commandAttempt, resu
 	if result.outcome == linkv1.CommandOutcome_COMMAND_OUTCOME_UNSPECIFIED {
 		return ErrStoreDamaged
 	}
+	push := result.push
+	if push != nil {
+		unlock := h.filter.lockSecrets()
+		if h.filter.containsSecret(push.GetRemoteCommit()) {
+			unlock()
+			return ErrInvalidCommand
+		}
+		if h.filter.containsSecret(push.GetFailure()) {
+			push = proto.CloneOf(push)
+			push.Failure = h.filter.displayText(push.GetFailure(), pushFailureLimit)
+		}
+		unlock()
+	}
 	return h.send(ctx, attempt.session, &linkv1.CommandResult{
 		CommandId: attempt.id, Attempt: attempt.number, Outcome: result.outcome,
-		LastEventNumber: result.lastEventNumber,
+		LastEventNumber: result.lastEventNumber, PushBranch: push,
 	})
 }
 

@@ -33,7 +33,7 @@
 // @generated from file lgtm/link/v1/link.proto (package lgtm.link.v1, syntax proto3)
 /* eslint-disable */
 
-import type { GenFile, GenMessage, GenService } from "@bufbuild/protobuf/codegenv2";
+import type { GenEnum, GenFile, GenMessage, GenService } from "@bufbuild/protobuf/codegenv2";
 import type { Message } from "@bufbuild/protobuf";
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
 import type { GitIdentity, ServeRequestSchema, ServeResponseSchema } from "./serve_pb.js";
@@ -186,14 +186,14 @@ export declare type GetPushTokenRequest = Message<"lgtm.link.v1.GetPushTokenRequ
 export declare const GetPushTokenRequestSchema: GenMessage<GetPushTokenRequest>;
 
 /**
- * GetPushTokenResponse holds the token of the account that pushes for a repository.
+ * GetPushTokenResponse holds the account and push method for a repository.
  * Stage 2, part 9.
  *
  * @generated from message lgtm.link.v1.GetPushTokenResponse
  */
 export declare type GetPushTokenResponse = Message<"lgtm.link.v1.GetPushTokenResponse"> & {
   /**
-   * The token, valid for at most one hour.
+   * The token, at most 8,192 bytes, valid for at most one hour. Empty for machine credentials.
    *
    * @generated from field: string token = 1;
    */
@@ -212,6 +212,34 @@ export declare type GetPushTokenResponse = Message<"lgtm.link.v1.GetPushTokenRes
    * @generated from field: lgtm.link.v1.GitIdentity identity = 3;
    */
   identity?: GitIdentity | undefined;
+
+  /**
+   * True when the push uses the machine's own Git credentials.
+   *
+   * @generated from field: bool machine_credentials = 4;
+   */
+  machineCredentials: boolean;
+
+  /**
+   * How the client pushes the branch.
+   *
+   * @generated from field: lgtm.link.v1.PushPath push_path = 5;
+   */
+  pushPath: PushPath;
+
+  /**
+   * The GitHub repository as owner/name. Empty for other forges.
+   *
+   * @generated from field: string repository = 6;
+   */
+  repository: string;
+
+  /**
+   * The base address of the GitHub application programming interface (API) for publishing.
+   *
+   * @generated from field: string api_base = 7;
+   */
+  apiBase: string;
 };
 
 /**
@@ -813,6 +841,37 @@ export declare type Welcome = Message<"lgtm.link.v1.Welcome"> & {
 export declare const WelcomeSchema: GenMessage<Welcome>;
 
 /**
+ * PushPath specifies how the client updates the remote branch.
+ *
+ * @generated from enum lgtm.link.v1.PushPath
+ */
+export enum PushPath {
+  /**
+   * @generated from enum value: PUSH_PATH_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * Push the branch with Git.
+   *
+   * @generated from enum value: PUSH_PATH_GIT = 1;
+   */
+  GIT = 1,
+
+  /**
+   * Publish the App bot's commits through GitHub's API.
+   *
+   * @generated from enum value: PUSH_PATH_GITHUB_API = 2;
+   */
+  GITHUB_API = 2,
+}
+
+/**
+ * Describes the enum lgtm.link.v1.PushPath.
+ */
+export declare const PushPathSchema: GenEnum<PushPath>;
+
+/**
  * LinkService is what a machine calls on the server.
  *
  * Join needs a join token. Open needs the machine's key. Neither needs a website session, and
@@ -1120,9 +1179,8 @@ export declare const LinkService: GenService<{
     output: typeof ServeResponseSchema;
   },
   /**
-   * GetPushToken returns the token of the account that pushes for a repository, valid for at most
-   * one hour, and the Git identity of that account, a call beside the stream from stage 2 under
-   * the rules of GetSignIn. Neither is stored or logged.
+   * GetPushToken returns the credentials and push method for a repository under the rules of
+   * GetSignIn. A GitHub token is valid for at most one hour. The reply is never stored or logged.
    *
    * @generated from rpc lgtm.link.v1.LinkService.GetPushToken
    */

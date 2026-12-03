@@ -1,4 +1,4 @@
-// Read-only folder inspection on a machine.
+// Repository and folder operations on a machine.
 //
 // One shared filter covers Facts, HarnessesFound inventory and FolderSeen reports. It screens
 // the client key and connection token in every form the client holds before buffering or
@@ -296,6 +296,59 @@ func (x MergeRefusal) Number() protoreflect.EnumNumber {
 // Deprecated: Use MergeRefusal.Descriptor instead.
 func (MergeRefusal) EnumDescriptor() ([]byte, []int) {
 	return file_lgtm_link_v1_folders_proto_rawDescGZIP(), []int{3}
+}
+
+// PushFailureReason names failures that need a server action.
+type PushFailureReason int32
+
+const (
+	// The push succeeded or has no special failure reason.
+	PushFailureReason_PUSH_FAILURE_REASON_UNSPECIFIED PushFailureReason = 0
+	// GitHub refused the installation credential while publishing.
+	PushFailureReason_PUSH_FAILURE_REASON_GITHUB_APP_REFUSED PushFailureReason = 1
+	// Git could not sign with the machine's configured key.
+	PushFailureReason_PUSH_FAILURE_REASON_SIGNING_NEEDS_UNLOCK PushFailureReason = 2
+)
+
+// Enum value maps for PushFailureReason.
+var (
+	PushFailureReason_name = map[int32]string{
+		0: "PUSH_FAILURE_REASON_UNSPECIFIED",
+		1: "PUSH_FAILURE_REASON_GITHUB_APP_REFUSED",
+		2: "PUSH_FAILURE_REASON_SIGNING_NEEDS_UNLOCK",
+	}
+	PushFailureReason_value = map[string]int32{
+		"PUSH_FAILURE_REASON_UNSPECIFIED":          0,
+		"PUSH_FAILURE_REASON_GITHUB_APP_REFUSED":   1,
+		"PUSH_FAILURE_REASON_SIGNING_NEEDS_UNLOCK": 2,
+	}
+)
+
+func (x PushFailureReason) Enum() *PushFailureReason {
+	p := new(PushFailureReason)
+	*p = x
+	return p
+}
+
+func (x PushFailureReason) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (PushFailureReason) Descriptor() protoreflect.EnumDescriptor {
+	return file_lgtm_link_v1_folders_proto_enumTypes[4].Descriptor()
+}
+
+func (PushFailureReason) Type() protoreflect.EnumType {
+	return &file_lgtm_link_v1_folders_proto_enumTypes[4]
+}
+
+func (x PushFailureReason) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use PushFailureReason.Descriptor instead.
+func (PushFailureReason) EnumDescriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_folders_proto_rawDescGZIP(), []int{4}
 }
 
 // LookAtFolder performs read-only inspection of local repository facts without execution of
@@ -1142,6 +1195,8 @@ type BranchMerged struct {
 	ConflictedPaths []string `protobuf:"bytes,5,rep,name=conflicted_paths,json=conflictedPaths,proto3" json:"conflicted_paths,omitempty"`
 	// True when the list of conflicted paths was cut.
 	ConflictedPathsCut bool `protobuf:"varint,6,opt,name=conflicted_paths_cut,json=conflictedPathsCut,proto3" json:"conflicted_paths_cut,omitempty"`
+	// True when Git could not obtain a signature for the merge commit.
+	SigningNeedsUnlock bool `protobuf:"varint,7,opt,name=signing_needs_unlock,json=signingNeedsUnlock,proto3" json:"signing_needs_unlock,omitempty"`
 	unknownFields      protoimpl.UnknownFields
 	sizeCache          protoimpl.SizeCache
 }
@@ -1225,6 +1280,13 @@ func (x *BranchMerged) GetConflictedPaths() []string {
 func (x *BranchMerged) GetConflictedPathsCut() bool {
 	if x != nil {
 		return x.ConflictedPathsCut
+	}
+	return false
+}
+
+func (x *BranchMerged) GetSigningNeedsUnlock() bool {
+	if x != nil {
+		return x.SigningNeedsUnlock
 	}
 	return false
 }
@@ -1628,6 +1690,161 @@ func (x *BranchCommit) GetCommittedUnix() int64 {
 	return 0
 }
 
+// PushBranch asks the client to push a local branch to the repository's remote.
+type PushBranch struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The folder of the repository's main checkout.
+	FolderId string `protobuf:"bytes,1,opt,name=folder_id,json=folderId,proto3" json:"folder_id,omitempty"`
+	// The name of the local branch.
+	Branch string `protobuf:"bytes,2,opt,name=branch,proto3" json:"branch,omitempty"`
+	// The name of the remote branch.
+	RemoteBranch string `protobuf:"bytes,3,opt,name=remote_branch,json=remoteBranch,proto3" json:"remote_branch,omitempty"`
+	// The saved working-tree root of the main checkout, at most 8,192 bytes.
+	ResolvedPath string `protobuf:"bytes,4,opt,name=resolved_path,json=resolvedPath,proto3" json:"resolved_path,omitempty"`
+	// The saved first commit of the checkout, at most 128 bytes.
+	FirstCommit   *string `protobuf:"bytes,5,opt,name=first_commit,json=firstCommit,proto3,oneof" json:"first_commit,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PushBranch) Reset() {
+	*x = PushBranch{}
+	mi := &file_lgtm_link_v1_folders_proto_msgTypes[14]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PushBranch) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PushBranch) ProtoMessage() {}
+
+func (x *PushBranch) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_folders_proto_msgTypes[14]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PushBranch.ProtoReflect.Descriptor instead.
+func (*PushBranch) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_folders_proto_rawDescGZIP(), []int{14}
+}
+
+func (x *PushBranch) GetFolderId() string {
+	if x != nil {
+		return x.FolderId
+	}
+	return ""
+}
+
+func (x *PushBranch) GetBranch() string {
+	if x != nil {
+		return x.Branch
+	}
+	return ""
+}
+
+func (x *PushBranch) GetRemoteBranch() string {
+	if x != nil {
+		return x.RemoteBranch
+	}
+	return ""
+}
+
+func (x *PushBranch) GetResolvedPath() string {
+	if x != nil {
+		return x.ResolvedPath
+	}
+	return ""
+}
+
+func (x *PushBranch) GetFirstCommit() string {
+	if x != nil && x.FirstCommit != nil {
+		return *x.FirstCommit
+	}
+	return ""
+}
+
+// PushBranchResult describes a completed push.
+type PushBranchResult struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The commit identifier at the remote branch's tip after the push.
+	RemoteCommit string `protobuf:"bytes,1,opt,name=remote_commit,json=remoteCommit,proto3" json:"remote_commit,omitempty"`
+	// The number of commits published or signed again.
+	Published uint32 `protobuf:"varint,2,opt,name=published,proto3" json:"published,omitempty"`
+	// The screened reason for a failed push, at most 512 bytes. Success leaves it empty.
+	Failure string `protobuf:"bytes,3,opt,name=failure,proto3" json:"failure,omitempty"`
+	// The kind of failure that needs a server action.
+	FailureReason PushFailureReason `protobuf:"varint,4,opt,name=failure_reason,json=failureReason,proto3,enum=lgtm.link.v1.PushFailureReason" json:"failure_reason,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PushBranchResult) Reset() {
+	*x = PushBranchResult{}
+	mi := &file_lgtm_link_v1_folders_proto_msgTypes[15]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PushBranchResult) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PushBranchResult) ProtoMessage() {}
+
+func (x *PushBranchResult) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_folders_proto_msgTypes[15]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PushBranchResult.ProtoReflect.Descriptor instead.
+func (*PushBranchResult) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_folders_proto_rawDescGZIP(), []int{15}
+}
+
+func (x *PushBranchResult) GetRemoteCommit() string {
+	if x != nil {
+		return x.RemoteCommit
+	}
+	return ""
+}
+
+func (x *PushBranchResult) GetPublished() uint32 {
+	if x != nil {
+		return x.Published
+	}
+	return 0
+}
+
+func (x *PushBranchResult) GetFailure() string {
+	if x != nil {
+		return x.Failure
+	}
+	return ""
+}
+
+func (x *PushBranchResult) GetFailureReason() PushFailureReason {
+	if x != nil {
+		return x.FailureReason
+	}
+	return PushFailureReason_PUSH_FAILURE_REASON_UNSPECIFIED
+}
+
 var File_lgtm_link_v1_folders_proto protoreflect.FileDescriptor
 
 const file_lgtm_link_v1_folders_proto_rawDesc = "" +
@@ -1694,7 +1911,7 @@ const file_lgtm_link_v1_folders_proto_rawDesc = "" +
 	"\x0eremove_credits\x18\a \x01(\bR\rremoveCredits\x12:\n" +
 	"\bidentity\x18\b \x01(\v2\x19.lgtm.link.v1.GitIdentityH\x01R\bidentity\x88\x01\x01B\x0f\n" +
 	"\r_first_commitB\v\n" +
-	"\t_identity\"\xa2\x02\n" +
+	"\t_identity\"\xd4\x02\n" +
 	"\fBranchMerged\x12!\n" +
 	"\foperation_id\x18\x01 \x01(\tR\voperationId\x12\x1d\n" +
 	"\n" +
@@ -1702,7 +1919,8 @@ const file_lgtm_link_v1_folders_proto_rawDesc = "" +
 	"\x06merged\x18\x03 \x01(\v2\x17.lgtm.link.v1.MergeDoneH\x00R\x06merged\x126\n" +
 	"\arefusal\x18\x04 \x01(\x0e2\x1a.lgtm.link.v1.MergeRefusalH\x00R\arefusal\x12)\n" +
 	"\x10conflicted_paths\x18\x05 \x03(\tR\x0fconflictedPaths\x120\n" +
-	"\x14conflicted_paths_cut\x18\x06 \x01(\bR\x12conflictedPathsCutB\b\n" +
+	"\x14conflicted_paths_cut\x18\x06 \x01(\bR\x12conflictedPathsCut\x120\n" +
+	"\x14signing_needs_unlock\x18\a \x01(\bR\x12signingNeedsUnlockB\b\n" +
 	"\x06result\"v\n" +
 	"\tMergeDone\x12!\n" +
 	"\fmerge_commit\x18\x01 \x01(\tR\vmergeCommit\x12\x1f\n" +
@@ -1730,7 +1948,20 @@ const file_lgtm_link_v1_folders_proto_rawDesc = "" +
 	"\x06commit\x18\x01 \x01(\tR\x06commit\x12\x18\n" +
 	"\asubject\x18\x02 \x01(\tR\asubject\x12\x16\n" +
 	"\x06author\x18\x03 \x01(\tR\x06author\x12%\n" +
-	"\x0ecommitted_unix\x18\x04 \x01(\x03R\rcommittedUnix*\xbe\x01\n" +
+	"\x0ecommitted_unix\x18\x04 \x01(\x03R\rcommittedUnix\"\xc4\x01\n" +
+	"\n" +
+	"PushBranch\x12\x1b\n" +
+	"\tfolder_id\x18\x01 \x01(\tR\bfolderId\x12\x16\n" +
+	"\x06branch\x18\x02 \x01(\tR\x06branch\x12#\n" +
+	"\rremote_branch\x18\x03 \x01(\tR\fremoteBranch\x12#\n" +
+	"\rresolved_path\x18\x04 \x01(\tR\fresolvedPath\x12&\n" +
+	"\ffirst_commit\x18\x05 \x01(\tH\x00R\vfirstCommit\x88\x01\x01B\x0f\n" +
+	"\r_first_commit\"\xb7\x01\n" +
+	"\x10PushBranchResult\x12#\n" +
+	"\rremote_commit\x18\x01 \x01(\tR\fremoteCommit\x12\x1c\n" +
+	"\tpublished\x18\x02 \x01(\rR\tpublished\x12\x18\n" +
+	"\afailure\x18\x03 \x01(\tR\afailure\x12F\n" +
+	"\x0efailure_reason\x18\x04 \x01(\x0e2\x1f.lgtm.link.v1.PushFailureReasonR\rfailureReason*\xbe\x01\n" +
 	"\rFolderRefusal\x12\x1e\n" +
 	"\x1aFOLDER_REFUSAL_UNSPECIFIED\x10\x00\x12\x1f\n" +
 	"\x1bFOLDER_REFUSAL_NOT_A_FOLDER\x10\x01\x12'\n" +
@@ -1760,7 +1991,11 @@ const file_lgtm_link_v1_folders_proto_rawDesc = "" +
 	"\x17MERGE_REFUSAL_NOT_CLEAN\x10\x06\x12\x1a\n" +
 	"\x16MERGE_REFUSAL_CONFLICT\x10\a\x12\x1b\n" +
 	"\x17MERGE_REFUSAL_TIMED_OUT\x10\b\x12\x18\n" +
-	"\x14MERGE_REFUSAL_FAILED\x10\tBIZGgithub.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1;linkv1b\x06proto3"
+	"\x14MERGE_REFUSAL_FAILED\x10\t*\x92\x01\n" +
+	"\x11PushFailureReason\x12#\n" +
+	"\x1fPUSH_FAILURE_REASON_UNSPECIFIED\x10\x00\x12*\n" +
+	"&PUSH_FAILURE_REASON_GITHUB_APP_REFUSED\x10\x01\x12,\n" +
+	"(PUSH_FAILURE_REASON_SIGNING_NEEDS_UNLOCK\x10\x02BIZGgithub.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1;linkv1b\x06proto3"
 
 var (
 	file_lgtm_link_v1_folders_proto_rawDescOnce sync.Once
@@ -1774,47 +2009,51 @@ func file_lgtm_link_v1_folders_proto_rawDescGZIP() []byte {
 	return file_lgtm_link_v1_folders_proto_rawDescData
 }
 
-var file_lgtm_link_v1_folders_proto_enumTypes = make([]protoimpl.EnumInfo, 4)
-var file_lgtm_link_v1_folders_proto_msgTypes = make([]protoimpl.MessageInfo, 14)
+var file_lgtm_link_v1_folders_proto_enumTypes = make([]protoimpl.EnumInfo, 5)
+var file_lgtm_link_v1_folders_proto_msgTypes = make([]protoimpl.MessageInfo, 16)
 var file_lgtm_link_v1_folders_proto_goTypes = []any{
 	(FolderRefusal)(0),       // 0: lgtm.link.v1.FolderRefusal
 	(RepositoryRefusal)(0),   // 1: lgtm.link.v1.RepositoryRefusal
 	(CloneRefusal)(0),        // 2: lgtm.link.v1.CloneRefusal
 	(MergeRefusal)(0),        // 3: lgtm.link.v1.MergeRefusal
-	(*LookAtFolder)(nil),     // 4: lgtm.link.v1.LookAtFolder
-	(*FolderSeen)(nil),       // 5: lgtm.link.v1.FolderSeen
-	(*FolderFacts)(nil),      // 6: lgtm.link.v1.FolderFacts
-	(*MakeRepository)(nil),   // 7: lgtm.link.v1.MakeRepository
-	(*RepositoryMade)(nil),   // 8: lgtm.link.v1.RepositoryMade
-	(*CloneRepository)(nil),  // 9: lgtm.link.v1.CloneRepository
-	(*RepositoryCloned)(nil), // 10: lgtm.link.v1.RepositoryCloned
-	(*MergeBranch)(nil),      // 11: lgtm.link.v1.MergeBranch
-	(*BranchMerged)(nil),     // 12: lgtm.link.v1.BranchMerged
-	(*MergeDone)(nil),        // 13: lgtm.link.v1.MergeDone
-	(*ReadBranchLog)(nil),    // 14: lgtm.link.v1.ReadBranchLog
-	(*BranchLogSeen)(nil),    // 15: lgtm.link.v1.BranchLogSeen
-	(*BranchLog)(nil),        // 16: lgtm.link.v1.BranchLog
-	(*BranchCommit)(nil),     // 17: lgtm.link.v1.BranchCommit
-	(*GitIdentity)(nil),      // 18: lgtm.link.v1.GitIdentity
+	(PushFailureReason)(0),   // 4: lgtm.link.v1.PushFailureReason
+	(*LookAtFolder)(nil),     // 5: lgtm.link.v1.LookAtFolder
+	(*FolderSeen)(nil),       // 6: lgtm.link.v1.FolderSeen
+	(*FolderFacts)(nil),      // 7: lgtm.link.v1.FolderFacts
+	(*MakeRepository)(nil),   // 8: lgtm.link.v1.MakeRepository
+	(*RepositoryMade)(nil),   // 9: lgtm.link.v1.RepositoryMade
+	(*CloneRepository)(nil),  // 10: lgtm.link.v1.CloneRepository
+	(*RepositoryCloned)(nil), // 11: lgtm.link.v1.RepositoryCloned
+	(*MergeBranch)(nil),      // 12: lgtm.link.v1.MergeBranch
+	(*BranchMerged)(nil),     // 13: lgtm.link.v1.BranchMerged
+	(*MergeDone)(nil),        // 14: lgtm.link.v1.MergeDone
+	(*ReadBranchLog)(nil),    // 15: lgtm.link.v1.ReadBranchLog
+	(*BranchLogSeen)(nil),    // 16: lgtm.link.v1.BranchLogSeen
+	(*BranchLog)(nil),        // 17: lgtm.link.v1.BranchLog
+	(*BranchCommit)(nil),     // 18: lgtm.link.v1.BranchCommit
+	(*PushBranch)(nil),       // 19: lgtm.link.v1.PushBranch
+	(*PushBranchResult)(nil), // 20: lgtm.link.v1.PushBranchResult
+	(*GitIdentity)(nil),      // 21: lgtm.link.v1.GitIdentity
 }
 var file_lgtm_link_v1_folders_proto_depIdxs = []int32{
-	6,  // 0: lgtm.link.v1.FolderSeen.facts:type_name -> lgtm.link.v1.FolderFacts
+	7,  // 0: lgtm.link.v1.FolderSeen.facts:type_name -> lgtm.link.v1.FolderFacts
 	0,  // 1: lgtm.link.v1.FolderSeen.refusal:type_name -> lgtm.link.v1.FolderRefusal
-	6,  // 2: lgtm.link.v1.RepositoryMade.facts:type_name -> lgtm.link.v1.FolderFacts
+	7,  // 2: lgtm.link.v1.RepositoryMade.facts:type_name -> lgtm.link.v1.FolderFacts
 	1,  // 3: lgtm.link.v1.RepositoryMade.refusal:type_name -> lgtm.link.v1.RepositoryRefusal
-	6,  // 4: lgtm.link.v1.RepositoryCloned.facts:type_name -> lgtm.link.v1.FolderFacts
+	7,  // 4: lgtm.link.v1.RepositoryCloned.facts:type_name -> lgtm.link.v1.FolderFacts
 	2,  // 5: lgtm.link.v1.RepositoryCloned.refusal:type_name -> lgtm.link.v1.CloneRefusal
-	18, // 6: lgtm.link.v1.MergeBranch.identity:type_name -> lgtm.link.v1.GitIdentity
-	13, // 7: lgtm.link.v1.BranchMerged.merged:type_name -> lgtm.link.v1.MergeDone
+	21, // 6: lgtm.link.v1.MergeBranch.identity:type_name -> lgtm.link.v1.GitIdentity
+	14, // 7: lgtm.link.v1.BranchMerged.merged:type_name -> lgtm.link.v1.MergeDone
 	3,  // 8: lgtm.link.v1.BranchMerged.refusal:type_name -> lgtm.link.v1.MergeRefusal
-	16, // 9: lgtm.link.v1.BranchLogSeen.log:type_name -> lgtm.link.v1.BranchLog
+	17, // 9: lgtm.link.v1.BranchLogSeen.log:type_name -> lgtm.link.v1.BranchLog
 	0,  // 10: lgtm.link.v1.BranchLogSeen.refusal:type_name -> lgtm.link.v1.FolderRefusal
-	17, // 11: lgtm.link.v1.BranchLog.commits:type_name -> lgtm.link.v1.BranchCommit
-	12, // [12:12] is the sub-list for method output_type
-	12, // [12:12] is the sub-list for method input_type
-	12, // [12:12] is the sub-list for extension type_name
-	12, // [12:12] is the sub-list for extension extendee
-	0,  // [0:12] is the sub-list for field type_name
+	18, // 11: lgtm.link.v1.BranchLog.commits:type_name -> lgtm.link.v1.BranchCommit
+	4,  // 12: lgtm.link.v1.PushBranchResult.failure_reason:type_name -> lgtm.link.v1.PushFailureReason
+	13, // [13:13] is the sub-list for method output_type
+	13, // [13:13] is the sub-list for method input_type
+	13, // [13:13] is the sub-list for extension type_name
+	13, // [13:13] is the sub-list for extension extendee
+	0,  // [0:13] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_link_v1_folders_proto_init() }
@@ -1846,13 +2085,14 @@ func file_lgtm_link_v1_folders_proto_init() {
 		(*BranchLogSeen_Log)(nil),
 		(*BranchLogSeen_Refusal)(nil),
 	}
+	file_lgtm_link_v1_folders_proto_msgTypes[14].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_lgtm_link_v1_folders_proto_rawDesc), len(file_lgtm_link_v1_folders_proto_rawDesc)),
-			NumEnums:      4,
-			NumMessages:   14,
+			NumEnums:      5,
+			NumMessages:   16,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

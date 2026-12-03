@@ -67,6 +67,14 @@ message lgtm.link.v1.GetPushTokenResponse
   1 token string
   2 expires_at google.protobuf.Timestamp
   3 identity lgtm.link.v1.GitIdentity
+  4 machine_credentials bool
+  5 push_path lgtm.link.v1.PushPath
+  6 repository string
+  7 api_base string
+enum lgtm.link.v1.PushPath
+  0 PUSH_PATH_UNSPECIFIED
+  1 PUSH_PATH_GIT
+  2 PUSH_PATH_GITHUB_API
 message lgtm.link.v1.GetStartFilesRequest
   1 agent_id string
   2 start_id string

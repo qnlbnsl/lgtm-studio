@@ -6,7 +6,7 @@ import * as signInUi from '../live/signin';
 // plus one project's Settings tab and the Add repository dialog.
 import { useState, useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 import {
-  Icon, cx, update, store, go, swap, href, ago, clock, dayLabel, useNow, uid, plural, MIN, HOUR, DAY, live, refuse,
+  Icon, cx, update, store, go, swap, href, ago, clock, dayLabel, useNow, useQuery, uid, plural, MIN, HOUR, DAY, live, refuse,
 } from '../lib';
 import {
   usableSubscription, HARNESSES, PERMISSION_MODES, KIND_LABEL, byId, projectOf, repoOf, agentOf, teamsOf, teamName, agentsOfTeam, agentsOfProject,
@@ -20,12 +20,14 @@ import * as mocks from '../live/mocks';
 import * as server from '../server/sync';
 import { PermissionLevel } from '@lgtm/api/agents';
 import { ClientIsolationKind, ClientIsolationState, type ClientIsolation } from '@lgtm/api/clients';
+import { GithubAccountKind, GithubMode } from '@lgtm/api/connections';
 import { agentChoicesPending, agentLevelPending, permissionSettingsPending, setAgentChoicesOnServer, setPermissionSettingsOnServer } from '../server/agent-actions';
 import { agentChoiceMenus, currentChoices, currentMachine, retainedAgent } from '../server/agent-records';
 import { agentActionFailure, agentActionUnresolved } from '../server/agent-copy';
 import {
-  connectGitHub as connectAccount, connectionsOffered, disconnectGitHub, listGitHubAccounts, QUERY_BYTES, searchGitHub, TOKEN_BYTES,
-  type GitHubAccountRow, type GitHubRepositoryRow,
+  authorizeGitHubApp, connectGitHub as connectAccount, connectionsOffered, disconnectGitHub, githubRepositoryOwner,
+  githubWebAddress, listGitHubAccounts, QUERY_BYTES, readGitHubConnections, searchGitHub, startGitHubApp, TOKEN_BYTES,
+  type GitHubAccountRow, type GitHubConnections, type GitHubRepositoryRow,
 } from '../server/connections';
 import { LINK_BYTES, repoTracking, setUpRepository, trackRepository, untrackRepository } from '../server/repositories';
 import { realLeadChoiceOptions, resolveRealLeadChoice } from '../project-lead';
@@ -3023,102 +3025,232 @@ function Connections({ s }: ScreenProps) {
     </Row>
   </div>;
 }
-// Connections on a server: the owner's GitHub accounts, each connected by a personal access token. The server keeps the
-// token, and no reply carries it back.
+const githubModeLabel = (mode: GithubMode) =>
+  tx(mode === GithubMode.APP ? 'service.connections.github_app' : 'service.connections.personal_token');
+const githubAccountKey = (a: GitHubAccountRow) => a.connectedBy + ':' + a.login.toLowerCase();
+
+function GitHubConnectionMode({ mode, busy }: { mode: GithubMode; busy: boolean }) {
+  const { record, saving, save } = useServiceSettings();
+  const label = tx('service.connections.github_uses');
+  return <Row label={label}>
+    <div class="seg" role="group" aria-label={label} aria-busy={!record || saving}>
+      {[GithubMode.APP, GithubMode.TOKEN].map((choice) =>
+        <button type="button" key={choice} aria-pressed={mode === choice} disabled={!record || saving || busy}
+          onClick={() => { if (choice !== mode) void save((next) => { next.githubMode = choice; }); }}>
+          {githubModeLabel(choice)}
+        </button>)}
+    </div>
+  </Row>;
+}
+
+function ConnectGitHubDialog({ scope, signal, onClose, onConnected }: {
+  scope: server.SessionScope; signal: AbortSignal; onClose: () => void; onConnected: (account: GitHubAccountRow) => void;
+}) {
+  const [organization, setOrganization] = useState('');
+  const [forOrganization, setForOrganization] = useState(false);
+  const [token, setToken] = useState('');
+  const [sending, setSending] = useState<'app' | 'token' | null>(null);
+  const [error, setError] = useState('');
+  const manifestForm = useRef<HTMLFormElement>(null);
+  const manifestField = useRef<HTMLInputElement>(null);
+  const org = organization.trim();
+  const current = () => scope.isCurrent() && !signal.aborted;
+  const close = () => { if (!sending) onClose(); };
+  const connect = async (kind: 'app' | 'token') => {
+    if (sending) return;
+    setSending(kind);
+    setError('');
+    try {
+      if (kind === 'token') {
+        const account = await connectAccount(scope, token.trim());
+        if (current() && account) onConnected(account);
+      } else {
+        const { postAddress, manifest } = await startGitHubApp(scope, forOrganization ? org : undefined, signal);
+        if (!current() || !manifestForm.current || !manifestField.current) return;
+        const action = githubWebAddress(postAddress);
+        if (!action || !manifest) throw new Error(tx('service.connections.invalid_github_address'));
+        manifestForm.current.action = action;
+        manifestField.current.value = manifest;
+        manifestForm.current.submit();
+      }
+    } catch (e) {
+      if (current()) setError(actionText(e));
+    } finally {
+      if (current()) setSending(null);
+    }
+  };
+  return <Dialog title={tx('service.connections.connect_github')} onClose={close} foot={
+    <button type="button" class="btn" disabled={!!sending} onClick={close}>{tx('service.watched_add_repository.cancel')}</button>
+  }>
+    <form class="stack" style="gap:var(--space-2)" aria-busy={sending === 'app'} onSubmit={(e) => { e.preventDefault(); void connect('app'); }}>
+      <div class="row" role="radiogroup" aria-label={tx('service.connections.app_account')} style="gap:var(--space-3);flex-wrap:wrap">
+        <label class="row"><input type="radio" name="app-account" checked={!forOrganization} disabled={!!sending}
+          onChange={() => { setForOrganization(false); setError(''); }} /> {tx('service.connections.my_account')}</label>
+        <label class="row"><input type="radio" name="app-account" checked={forOrganization} disabled={!!sending}
+          onChange={() => { setForOrganization(true); setError(''); }} /> {tx('service.connections.organization')}</label>
+      </div>
+      {forOrganization && <div class="field" style="margin:0">
+        <label for="cn-org">{tx('service.connections.organization_name')}</label>
+        <input id="cn-org" class="input" value={organization} disabled={!!sending} spellcheck={false} autocapitalize="off"
+          onInput={(e) => { setOrganization(e.currentTarget.value); setError(''); }} />
+      </div>}
+      <div><button type="submit" class="btn primary" disabled={!!sending || (forOrganization && !org)}>
+        {sending === 'app' ? tx('repositories.tracking.connecting') : tx('service.connections.create_github_app')}
+      </button></div>
+    </form>
+    <form class="stack" style="gap:var(--space-2);border-top:1px solid var(--color-line);padding-top:var(--space-3)"
+      aria-busy={sending === 'token'} onSubmit={(e) => { e.preventDefault(); void connect('token'); }}>
+      <h3>{tx('service.connections.use_personal_token')}</h3>
+      <div class="field" style="margin:0">
+        <label for="cn-token">{tx('repositories.tracking.token')}</label>
+        <input id="cn-token" class="input mono" type="password" autocomplete="off" spellcheck={false} maxLength={TOKEN_BYTES}
+          value={token} disabled={!!sending} onInput={(e) => { setToken(e.currentTarget.value); setError(''); }} />
+      </div>
+      <div><button type="submit" class="btn" disabled={!!sending || !token.trim()}>
+        {sending === 'token' ? tx('repositories.tracking.connecting') : tx('repositories.tracking.connect')}
+      </button></div>
+    </form>
+    {error && <p class="error-text" role="alert" style="margin:0;overflow-wrap:anywhere">{error}</p>}
+    <form ref={manifestForm} method="post" hidden>
+      <input ref={manifestField} type="hidden" name="manifest" />
+    </form>
+  </Dialog>;
+}
+
+// Connections on a server lists both kinds, including both rows when the same login connects twice.
 function RealConnections({ s }: ScreenProps) {
   const [scope] = useState(server.captureSession);
-  const [accounts, setAccounts] = useState<GitHubAccountRow[] | null>(null);
+  const [lifetime] = useState(() => new AbortController());
+  const [snapshot, setSnapshot] = useState<GitHubConnections>();
   const [loadError, setLoadError] = useState('');
+  const [callbackError] = useQuery('github_app_error');
   const [adding, setAdding] = useState(false);
-  const [token, setToken] = useState('');
-  const [phase, setPhase] = useState<'idle' | 'sending'>('idle');
-  const [feedback, setFeedback] = useState('');
-  const [removing, setRemoving] = useState<string | null>(null);
+  const [removing, setRemoving] = useState<string>();
+  const [authorizing, setAuthorizing] = useState<string>();
   const now = useNow();
+  const connections = connectionsOffered();
+  const hasSettings = settings.settingsOffered();
+  const savedMode = hasSettings ? settings.serviceSettings()?.settings.githubMode : undefined;
   useEffect(() => {
-    if (!scope || !connectionsOffered()) return;
-    const controller = new AbortController();
-    listGitHubAccounts(scope, controller.signal).then((list) => { if (!controller.signal.aborted) setAccounts(list); }, (e) => {
-      if (!controller.signal.aborted && !server.expireSession(scope, e)) setLoadError(server.reason(e));
-    });
-    return () => controller.abort();
+    if (scope && connections) {
+      readGitHubConnections(scope, lifetime.signal).then((list) => {
+        if (!lifetime.signal.aborted) setSnapshot(list);
+      }, (e) => {
+        if (!lifetime.signal.aborted && !server.expireSession(scope, e)) setLoadError(server.reason(e));
+      });
+    }
+    return () => lifetime.abort();
   }, []);
-  const tracked = (login: string) => s.repos.filter((r) => r.remote?.toLowerCase().startsWith(`github.com/${login.toLowerCase()}/`)).length;
-  const close = () => { setAdding(false); setToken(''); setFeedback(''); };
-  const connect = async () => {
-    const value = token.trim();
-    if (!scope || !value || phase !== 'idle') return;
-    setPhase('sending'); setFeedback('');
-    try {
-      const account = await connectAccount(scope, value);
-      if (!scope.isCurrent()) return;
-      setPhase('idle');
-      if (!account) return;
-      setAccounts((list) => [...(list ?? []).filter((a) => a.login !== account.login), account]);
-      close();
-      act.toast(tx('service.connect_git_hub.github_connected_to_next', { next: account.login }));
-    } catch (e) {
-      if (!scope.isCurrent() || server.expireSession(scope, e)) return;
-      setPhase('idle');
-      setFeedback(actionText(e));
-    }
+  const list = snapshot?.accounts ?? [];
+  const appConnected = list.some((a) => a.connectedBy === GithubMode.APP);
+  const tokenConnected = list.some((a) => a.connectedBy === GithubMode.TOKEN);
+  const both = appConnected && tokenConnected;
+  const mode = both ? (savedMode || snapshot?.modeInUse || GithubMode.UNSPECIFIED) :
+    appConnected ? GithubMode.APP : tokenConnected ? GithubMode.TOKEN : GithubMode.UNSPECIFIED;
+  const busy = !!removing || !!authorizing;
+  const current = () => !!scope?.isCurrent() && !lifetime.signal.aborted;
+  const tracked = (login: string) => s.repos.filter((r) => githubRepositoryOwner(r.remote) === login.toLowerCase()).length;
+  const connected = (account: GitHubAccountRow) => {
+    setSnapshot((previous) => previous && {
+      ...previous, accounts: [...previous.accounts.filter((a) => githubAccountKey(a) !== githubAccountKey(account)), account],
+    });
+    setAdding(false);
+    act.toast(tx('service.connect_git_hub.github_connected_to_next', { next: account.login }));
   };
-  const disconnect = async (login: string) => {
-    if (!scope || removing) return;
-    setRemoving(login);
+  const disconnect = async (account: GitHubAccountRow) => {
+    if (!scope || busy) return;
+    const key = githubAccountKey(account);
+    setRemoving(key);
     try {
-      await disconnectGitHub(scope, login);
-      if (!scope.isCurrent()) return;
-      setAccounts((list) => (list ?? []).filter((a) => a.login !== login));
-      act.toast(tx('repositories.tracking.removed_login', { login }));
+      await disconnectGitHub(scope, account);
+      if (!current()) return;
+      setSnapshot((previous) => previous && { ...previous, accounts: previous.accounts.filter((a) => githubAccountKey(a) !== key) });
+      act.toast(tx('repositories.tracking.removed_login', { login: account.login }));
     } catch (e) {
-      if (!scope.isCurrent() || server.expireSession(scope, e)) return;
-      act.toast(actionText(e), 'error');
+      if (current()) act.toast(actionText(e), 'error');
     } finally {
-      if (scope.isCurrent()) setRemoving(null);
+      if (current()) setRemoving(undefined);
     }
   };
-  const remove = (login: string) => act.confirm({
-    title: tx('service.connections.remove_a', { a: login }), body: tx('repositories.tracking.remove_account_body', { login }),
-    action: tx('service.connections.remove'), danger: true, onConfirm: () => { void disconnect(login); },
+  const remove = (account: GitHubAccountRow) => act.confirm({
+    title: tx('service.connections.remove_a', { a: account.login }),
+    body: tx(account.connectedBy === GithubMode.APP ? 'service.connections.remove_app_body' : 'repositories.tracking.remove_account_body', { login: account.login }),
+    action: tx('service.connections.remove'), danger: true, onConfirm: () => { void disconnect(account); },
   });
-  const list = accounts ?? [];
+  const authorize = async (account: GitHubAccountRow) => {
+    if (!scope || busy) return;
+    setAuthorizing(githubAccountKey(account));
+    try {
+      const address = await authorizeGitHubApp(scope, account.login, lifetime.signal);
+      if (!current()) return;
+      const target = githubWebAddress(address);
+      if (!target) throw new Error(tx('service.connections.invalid_github_address'));
+      window.location.assign(target);
+    } catch (e) {
+      if (current()) act.toast(actionText(e), 'error');
+    } finally {
+      if (current()) setAuthorizing(undefined);
+    }
+  };
   return <div class="svc-rows">
-    {connectionsOffered() && <div class="cn-block">
+    {connections && <div class="cn-block">
       <div class="cn-head">
         <h3>{tx('service.connections.github')}</h3>
-        {!adding && accounts && <button type="button" class="btn sm" onClick={() => setAdding(true)}>
+        {snapshot && <button type="button" class="btn sm" disabled={busy} onClick={() => setAdding(true)}>
           <Icon name="plus" size={13} />{list.length ? tx('service.connections.connect_another_account') : tx('service.connections.connect_github')}
         </button>}
       </div>
-      {adding && <form class="row" style="gap:var(--space-2);align-items:end;flex-wrap:wrap" aria-busy={phase !== 'idle'} onSubmit={(e) => { e.preventDefault(); void connect(); }}>
-        <div class="field grow" style="min-width:200px;margin:0">
-          <label for="cn-token">{tx('repositories.tracking.token')}</label>
-          <input id="cn-token" class="input mono" type="password" autocomplete="off" spellcheck={false} maxLength={TOKEN_BYTES} autofocus
-            value={token} onInput={(e) => { setToken(e.currentTarget.value); setFeedback(''); }} />
-        </div>
-        <button type="submit" class="btn primary" disabled={!token.trim() || phase !== 'idle'} aria-busy={phase !== 'idle'}>
-          {phase === 'idle' ? tx('repositories.tracking.connect') : tx('repositories.tracking.connecting')}
-        </button>
-        <button type="button" class="btn" disabled={phase !== 'idle'} onClick={close}>{tx('service.watched_add_repository.cancel')}</button>
-      </form>}
-      {(feedback || loadError) && <p class="error-text" role="alert" style="margin:0;overflow-wrap:anywhere">{feedback || loadError}</p>}
-      <table class="table cn-table">
-        <thead><tr><th>{tx('service.connections.account')}</th><th>{tx('repositories.tracking.connected')}</th><th class="num">{tx('service.connections.repositories_here')}</th><th /></tr></thead>
-        <tbody aria-busy={!accounts && !loadError}>
-          {accounts && list.length === 0 && <tr><td colspan={4} class="muted" data-empty>{tx('service.connections.not_connected')}</td></tr>}
-          {list.map((a) => { const n = tracked(a.login);
-            return <tr key={a.login}>
-              <td><span class="mono">{a.login}</span>{a.refused && <span class="error-text">{' · ' + tx('repositories.tracking.refused_by_github')}</span>}</td>
-              <td class="muted">{a.connectedAt ? since(a.connectedAt, now) : '—'}</td>
-              <td class="num">{n || '—'}</td>
-              <td class="cn-act"><button type="button" class="btn sm ghost" aria-label={tx('service.connections.remove_a_2', { a: a.login })} disabled={!!removing}
-                aria-busy={removing === a.login} onClick={() => remove(a.login)}>{tx('service.connections.remove')}</button></td>
-            </tr>; })}
-        </tbody>
-      </table>
+      {adding && scope && <ConnectGitHubDialog scope={scope} signal={lifetime.signal} onClose={() => setAdding(false)} onConnected={connected} />}
+      {(callbackError || loadError) && <p class="error-text" role="alert" style="margin:0;overflow-wrap:anywhere">{callbackError || loadError}</p>}
+      {both && hasSettings && <GitHubConnectionMode mode={mode} busy={busy} />}
+      <div style="overflow-x:auto">
+        <table class="table cn-table">
+          <thead><tr>
+            <th>{tx('service.connections.account')}</th>
+            {appConnected && <><th>{tx('service.connections.access')}</th><th>{tx('service.connections.bot')}</th><th>{tx('service.connections.me')}</th></>}
+            <th class="num">{tx('service.connections.repositories_here')}</th><th />
+          </tr></thead>
+          <tbody aria-busy={!snapshot && !loadError}>
+            {snapshot && list.length === 0 && <tr><td colspan={3} class="muted" data-empty>{tx('service.connections.not_connected')}</td></tr>}
+            {list.map((a) => {
+              const app = a.connectedBy === GithubMode.APP;
+              const kind = a.kind === GithubAccountKind.ORGANIZATION ? tx('service.connections.organization') :
+                a.kind === GithubAccountKind.PERSONAL ? tx('service.connections.personal') : '';
+              const key = githubAccountKey(a);
+              const appLink = githubWebAddress(a.appLink);
+              const installationLink = githubWebAddress(a.installationLink);
+              return <tr key={key}>
+                <td>
+                  <span class="mono">{a.login}</span>
+                  {kind && <> <span class="muted">{kind}</span></>}
+                  <div>{githubModeLabel(a.connectedBy)}</div>
+                  {a.connectedAt ? <div class="muted">{since(a.connectedAt, now)}</div> : null}
+                  {a.refused && <div class="error-text">{tx('repositories.tracking.refused_by_github')}</div>}
+                </td>
+                {appConnected && <>
+                  <td>{app ? a.allRepositories ? tx('service.connections.all_repositories') :
+                    tx('service.connections.count_repositories', { count: a.repositoryCount }) : '—'}</td>
+                  <td>{app ? <>
+                    <div class="mono">{a.botName || '—'}</div>
+                    {appLink && <div><a class="link" href={appLink} target="_blank" rel="noopener">{tx('service.connections.app_on_github')}</a></div>}
+                    {installationLink && <div><a class="link" href={installationLink} target="_blank" rel="noopener">{tx('service.connections.installation_on_github')}</a></div>}
+                  </> : '—'}</td>
+                  <td>{app ? a.ownerAuthorized ? tx('service.connections.authorized') : <>
+                    <div>{tx('service.connections.not_authorized')}</div>
+                    <button type="button" class="btn sm" disabled={busy} aria-busy={authorizing === key}
+                      onClick={() => void authorize(a)}>{tx('service.connections.authorize_on_github')}</button>
+                  </> : '—'}</td>
+                </>}
+                <td class="num">{tracked(a.login) || '—'}</td>
+                <td class="cn-act"><button type="button" class="btn sm ghost" aria-label={tx('service.connections.remove_a_2', { a: a.login })}
+                  disabled={busy || settings.settingsSaving()} aria-busy={removing === key} onClick={() => remove(a)}>{tx('service.connections.remove')}</button></td>
+              </tr>;
+            })}
+          </tbody>
+        </table>
+      </div>
     </div>}
-    {settings.settingsOffered() && <GitHubAs />}
+    {hasSettings && (mode === GithubMode.APP || (!connections && savedMode !== GithubMode.TOKEN)) && <GitHubAs />}
   </div>;
 }
 function GitMessages({ s }: ScreenProps) {
@@ -3865,13 +3997,17 @@ export function ServerProjectGeneral({ s, project: p, code }: { s: State; projec
   const goalTooLong = new TextEncoder().encode(goalText).length > GOAL_BYTES;
   const saveGoal = () => { if (goalText && !goalTooLong) void run('goal', () => settings.setProjectGoal(p.id, goalText), tx('service.project_settings.goal_saved_the_project_lead_was')); };
   const record = settings.projectSettings(p.id);
-  const serviceAs = settings.serviceSettings()?.settings.githubAs;
+  const service = settings.serviceSettings()?.settings;
+  const serviceAs = service?.githubAs;
   const as = record.githubAs === settings.GithubAs.OWNER ? 'me' : record.githubAs === settings.GithubAs.BOT ? 'bot' : '';
   const setAs = (v: string) => void run('github', () => settings.setProjectSettings(p.id, (n) => {
     if (v) n.githubAs = v === 'me' ? settings.GithubAs.OWNER : settings.GithubAs.BOT;
     else delete n.githubAs;
   })).then((stored) => { if (stored) markSaved(); });
   const repo = s.repos.find((r) => r.id === p.repo);
+  const github = !!githubRepositoryOwner(repo?.remote);
+  const showGitHubAs = connectionsOffered() ? github && service?.githubMode === GithubMode.APP :
+    service?.githubMode !== GithubMode.TOKEN && (github || !repo?.remote);
   const archive = () => act.confirm({ title: tx('service.project_settings.archive_name', { name: p.name }), body: tx('repositories.archive.body'),
     action: tx('service.project_settings.archive_project'), pendingLabel: tx('service.project_settings.archiving'), danger: false, waitForReply: true,
     onConfirm: () => projectChange(() => server.archiveProject(server.captureSession()!, p.id), tx('repositories.archive.project_archived')) });
@@ -3912,7 +4048,7 @@ export function ServerProjectGeneral({ s, project: p, code }: { s: State; projec
     </Section>}
     <Section title={tx('repositories.page.code')}>
       {code}
-      {offered && <div class="svc-rows">
+      {offered && showGitHubAs && <div class="svc-rows">
         <Row label={tx('service.project_settings.on_github_appear_as')} id="ps-github" hint={tx('service.project_settings.who_pushes_and_opens_pull_requests')}>
           <select id="ps-github" class="select" value={as} disabled={!!busy} onChange={(e) => { const v = e.currentTarget.value; e.currentTarget.value = as; if (v !== as) setAs(v); }}>
             <option value="">{serviceAs === settings.GithubAs.OWNER ? tx('service.project_settings.service_setting_me') : tx('service.project_settings.service_setting_the_bot')}</option>

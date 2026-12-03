@@ -57,11 +57,16 @@ func runPairedBrowser(t *testing.T, serverURL, action, script string, env ...str
 		t.Fatal(err)
 	}
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasPrefix(r.URL.Path, "/lgtm.v1.") {
+		path := r.URL.Path
+		switch {
+		case strings.HasPrefix(path, "/lgtm.v1."), path == "/github/app/created",
+			path == "/github/app/installed", path == "/github/app/authorized":
 			proxy.ServeHTTP(w, r)
-			return
+		case path == "/settings" && r.URL.Query().Get("section") == "connections":
+			http.Redirect(w, r, "/#"+r.URL.RequestURI(), http.StatusFound)
+		default:
+			files.ServeHTTP(w, r)
 		}
-		files.ServeHTTP(w, r)
 	})
 	site := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second}
 	go func() { _ = site.Serve(listener) }()

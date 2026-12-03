@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"unicode"
@@ -103,6 +104,11 @@ func save(ctx context.Context, tx *store.Tx, base uint64, next *lgtmv1.ServiceSe
 	if uint64(revision) != base {
 		return nil, errChanged
 	}
+	return saveRecord(ctx, tx, next)
+}
+
+func saveRecord(ctx context.Context, tx *store.Tx, next *lgtmv1.ServiceSettings) (*lgtmv1.ServiceSettings, error) {
+	var revision int64
 	stored := proto.CloneOf(next)
 	stored.Revision = 0
 	data, err := proto.MarshalOptions{Deterministic: true}.Marshal(stored)
@@ -221,38 +227,160 @@ func NeedToKnow(ctx context.Context, q Querier) (bool, error) {
 	return s.GetNeedToKnow(), nil
 }
 
-// GitChoice is the account that pushes for a project, and whether its merges leave out the
-// credits of agents.
-type GitChoice struct {
-	// As is "the bot" or "me", after the project's override.
-	As lgtmv1.GithubAs
-	// Identity is the account's name and no-reply address, or nil when no account is connected:
-	// then the checkout's own Git identity stays.
-	Identity *linkv1.GitIdentity
-	// RemoveCredits is true when merges and starts leave out the credits of agents.
-	RemoveCredits bool
+// LockGitHubMode serializes changes to the service mode with changes to connected accounts.
+func LockGitHubMode(ctx context.Context, tx *store.Tx) error {
+	_, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtext('lgtm-github-mode'))")
+	return err
 }
 
-// GitReader reads the account and the removal of credits for a project. Git is one. The app
-// installs it in the parts that start agents and send merges, so that a part's own tests need no
-// table of settings.
+// GitHubModes returns which kinds are connected. An App is connected after installation.
+func GitHubModes(ctx context.Context, q Querier) (app, token bool, err error) {
+	err = q.QueryRow(ctx, `
+SELECT EXISTS (SELECT 1 FROM github_apps WHERE installation_id IS NOT NULL),
+       EXISTS (SELECT 1 FROM github_accounts WHERE via = 'token')`).Scan(&app, &token)
+	return
+}
+
+// EffectiveGitHubMode keeps the saved choice while connections of that kind exist.
+func EffectiveGitHubMode(saved lgtmv1.GithubMode, app, token bool) lgtmv1.GithubMode {
+	switch {
+	case app && (!token || saved == lgtmv1.GithubMode_GITHUB_MODE_APP):
+		return lgtmv1.GithubMode_GITHUB_MODE_APP
+	case token:
+		return lgtmv1.GithubMode_GITHUB_MODE_TOKEN
+	default:
+		return lgtmv1.GithubMode_GITHUB_MODE_UNSPECIFIED
+	}
+}
+
+// ReconcileGitHubMode saves an automatic switch and records it for the settings watch.
+// The caller holds the mode lock across the change to connections.
+func ReconcileGitHubMode(ctx context.Context, tx *store.Tx) error {
+	var mounted bool
+	if err := tx.QueryRow(ctx, "SELECT to_regclass('service_settings') IS NOT NULL").Scan(&mounted); err != nil || !mounted {
+		return err
+	}
+	current, err := Read(ctx, tx)
+	if err != nil {
+		return err
+	}
+	app, token, err := GitHubModes(ctx, tx)
+	if err != nil {
+		return err
+	}
+	mode := EffectiveGitHubMode(current.GetGithubMode(), app, token)
+	if mode == current.GetGithubMode() {
+		return nil
+	}
+	current.GithubMode = mode
+	_, err = saveRecord(ctx, tx, current)
+	return err
+}
+
+func validateGitHubMode(ctx context.Context, tx *store.Tx, next *lgtmv1.ServiceSettings) error {
+	var mounted bool
+	if err := tx.QueryRow(ctx, "SELECT to_regclass('github_accounts') IS NOT NULL").Scan(&mounted); err != nil {
+		return err
+	}
+	var app, token bool
+	if mounted {
+		var err error
+		app, token, err = GitHubModes(ctx, tx)
+		if err != nil {
+			return err
+		}
+	}
+	switch next.GetGithubMode() {
+	case lgtmv1.GithubMode_GITHUB_MODE_APP:
+		if !app {
+			return errGitHubModeUnavailable
+		}
+	case lgtmv1.GithubMode_GITHUB_MODE_TOKEN:
+		if !token {
+			return errGitHubModeUnavailable
+		}
+	case lgtmv1.GithubMode_GITHUB_MODE_UNSPECIFIED:
+		// Saves of other settings may omit the mode. Keep it when both kinds are connected.
+		current, err := Read(ctx, tx)
+		if err != nil {
+			return err
+		}
+		next.GithubMode = EffectiveGitHubMode(current.GetGithubMode(), app, token)
+	default:
+		return errInvalid
+	}
+	return nil
+}
+
+var errGitHubModeUnavailable = store.NewDomainError("That GitHub mode has no connected account.")
+
+// GitChoice is the identity and credential source for a repository.
+type GitChoice struct {
+	As            lgtmv1.GithubAs
+	Mode          lgtmv1.GithubMode
+	Identity      *linkv1.GitIdentity
+	RemoveCredits bool
+	Repository    string
+	AccountKey    string
+}
+
+// GitReader reads the identity and removal of credits from the project and its repository.
 type GitReader func(ctx context.Context, q Querier, projectID string) (GitChoice, error)
 
-// Git returns the account and the removal of credits for a project: the project's overrides over
-// the service's settings. An empty project, or a project that the server does not hold, takes the
-// service's settings. "Me" is the owner's first connected GitHub account that GitHub has not
-// refused. "The bot" is a GitHub App of the owner's server, which this server cannot create yet,
-// so it has no identity.
-func Git(ctx context.Context, q Querier, projectID string) (GitChoice, error) {
+var githubRepositoryName = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,100}$`)
+var githubAccountName = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$`)
+
+// GitHubRepository reads the owner and repository from a github.com Git remote.
+func GitHubRepository(remote string) (string, string) {
+	var host, path string
+	if strings.Contains(remote, "://") {
+		u, err := url.Parse(remote)
+		if err != nil || u.RawQuery != "" || u.Fragment != "" {
+			return "", ""
+		}
+		switch u.Scheme {
+		case "https", "http", "ssh", "git":
+		default:
+			return "", ""
+		}
+		host, path = u.Hostname(), strings.TrimPrefix(u.Path, "/")
+	} else {
+		authority, rest, ok := strings.Cut(remote, ":")
+		if !ok {
+			return "", ""
+		}
+		host = authority
+		if _, name, ok := strings.Cut(authority, "@"); ok {
+			host = name
+		}
+		path = rest
+	}
+	owner, repo, ok := strings.Cut(strings.TrimSuffix(path, "/"), "/")
+	repo = strings.TrimSuffix(repo, ".git")
+	if !strings.EqualFold(host, "github.com") || !ok || !githubAccountName.MatchString(owner) ||
+		!githubRepositoryName.MatchString(repo) || repo == "." || repo == ".." {
+		return "", ""
+	}
+	return owner, repo
+}
+
+// Git reads the service's choice, the project's overrides and the identity of the repository.
+// When a caller has the checkout's remote it can pass it directly. Otherwise the project's
+// repository supplies the remote.
+func Git(ctx context.Context, q Querier, projectID string, remotes ...string) (GitChoice, error) {
 	s, err := Read(ctx, q)
 	if err != nil {
 		return GitChoice{}, err
 	}
-	choice := GitChoice{As: s.GetGithubAs(), RemoveCredits: s.GetRemoveAgentCredits()}
+	choice := GitChoice{As: s.GetGithubAs(), Mode: s.GetGithubMode(), RemoveCredits: s.GetRemoveAgentCredits()}
+	var remote string
 	if projectID != "" {
 		var removeCredits *bool
 		var as *int16
-		err := q.QueryRow(ctx, "SELECT remove_credits, github_as FROM projects WHERE id = $1", projectID).Scan(&removeCredits, &as)
+		err := q.QueryRow(ctx, `
+SELECT p.remove_credits, p.github_as, coalesce(r.remote, '')
+FROM projects p LEFT JOIN repositories r ON r.id = p.repository_id
+WHERE p.id = $1`, projectID).Scan(&removeCredits, &as, &remote)
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return GitChoice{}, err
 		}
@@ -263,19 +391,47 @@ func Git(ctx context.Context, q Querier, projectID string) (GitChoice, error) {
 			choice.As = lgtmv1.GithubAs(*as)
 		}
 	}
-	if choice.As != lgtmv1.GithubAs_GITHUB_AS_OWNER {
+	if len(remotes) != 0 {
+		remote = remotes[0]
+	}
+	owner, repository := GitHubRepository(remote)
+	if owner == "" {
 		return choice, nil
+	}
+	choice.Repository = owner + "/" + repository
+	if choice.Mode == lgtmv1.GithubMode_GITHUB_MODE_UNSPECIFIED {
+		app, token, err := GitHubModes(ctx, q)
+		if err != nil {
+			return GitChoice{}, err
+		}
+		choice.Mode = EffectiveGitHubMode(choice.Mode, app, token)
 	}
 	var login string
-	err = q.QueryRow(ctx, `
-SELECT login FROM github_accounts WHERE NOT refused ORDER BY connected_at, login_key LIMIT 1`).Scan(&login)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return choice, nil
+	var id *int64
+	switch choice.Mode {
+	case lgtmv1.GithubMode_GITHUB_MODE_TOKEN:
+		choice.As = lgtmv1.GithubAs_GITHUB_AS_OWNER
+		err = q.QueryRow(ctx, `
+SELECT login_key, login, user_id FROM github_accounts
+WHERE via = 'token' AND NOT refused ORDER BY connected_at, login_key LIMIT 1`).Scan(&choice.AccountKey, &login, &id)
+	case lgtmv1.GithubMode_GITHUB_MODE_APP:
+		choice.AccountKey = strings.ToLower(owner)
+		err = q.QueryRow(ctx, `
+SELECT CASE WHEN $2 THEN coalesce(owner_login, '') ELSE slug || '[bot]' END,
+       CASE WHEN $2 THEN owner_user_id ELSE bot_user_id END
+FROM github_apps WHERE login_key = $1 AND installation_id IS NOT NULL`,
+			choice.AccountKey, choice.As == lgtmv1.GithubAs_GITHUB_AS_OWNER).Scan(&login, &id)
 	}
-	if err != nil {
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return GitChoice{}, err
 	}
-	choice.Identity = &linkv1.GitIdentity{Name: login, Email: login + "@" + noReplyDomain}
+	if login != "" {
+		address := login + "@" + noReplyDomain
+		if id != nil {
+			address = strconv.FormatInt(*id, 10) + "+" + address
+		}
+		choice.Identity = &linkv1.GitIdentity{Name: login, Email: address}
+	}
 	return choice, nil
 }
 

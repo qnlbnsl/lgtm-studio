@@ -76,6 +76,12 @@ type MergeNotices interface {
 	MergeChanged(context.Context, *store.Tx, MergeNotice) error
 }
 
+// SetSigningFailures installs the bell entry of a merge that failed on a locked signing key,
+// rule 52 of the bot identity design. Without it the merge is refused with no bell entry.
+func (s *Service) SetSigningFailures(record func(ctx context.Context, tx *store.Tx, machine string) error) {
+	s.signingFailures = record
+}
+
 // SetMergeNotices installs the notices of merges before the service starts serving. Without it a
 // merge changes without a notice.
 func (s *Service) SetMergeNotices(notices MergeNotices) {
@@ -500,6 +506,17 @@ FOR UPDATE`, report.GetOperationId(), report.GetCommandId(), machineID).Scan(&id
 		return err
 	}
 	if done == nil {
+		if report.GetSigningNeedsUnlock() && reason == webv1.MergeRefusalReason_MERGE_REFUSAL_REASON_FAILED {
+			machine, err := s.registry.Get(ctx, tx, machineID)
+			if err != nil {
+				return err
+			}
+			if s.signingFailures != nil {
+				if err := s.signingFailures(ctx, tx, machine.Name); err != nil {
+					return err
+				}
+			}
+		}
 		var paths []string
 		cut := false
 		if reason == webv1.MergeRefusalReason_MERGE_REFUSAL_REASON_CONFLICT {

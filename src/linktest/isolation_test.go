@@ -111,9 +111,10 @@ func TestIsolationFilesAndWrites(t *testing.T) {
 	}
 	requireOutcome(t, tried[6], "")
 	if got := isolationGitKeys(t, tried[6].Text); !slices.Equal(got, []string{
+		"commit.gpgsign=false", "push.gpgsign=false", "tag.gpgsign=false",
 		"user.email=" + isolationOwnerEmail, "user.name=" + isolationOwnerName,
 	}) {
-		t.Errorf("The worker's .gitconfig holds %v, want exactly the owner's name and e-mail address.", got)
+		t.Errorf("The worker's .gitconfig holds %v, want exactly the owner's name and e-mail address with signing off (bot identity design, rule 52).", got)
 	}
 	// I2: the worker writes and commits in its worktree, as the owner.
 	for _, outcome := range tried[7:10] {

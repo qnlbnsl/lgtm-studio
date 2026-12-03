@@ -90,7 +90,7 @@ type Plan struct {
 	Dir string
 	// TempFolder is the host folder that the sandbox shows as /tmp.
 	TempFolder string
-	// Env holds the variables that name the sandbox's temporary folder (rule 17).
+	// Env names the sandbox's temporary folder and prevents the checkout from enabling signing.
 	Env []string
 	// Skipped names each read-only folder that does not exist on the machine (rule 51c).
 	Skipped []string
@@ -129,6 +129,10 @@ func NewPlan(spec Spec) (*Plan, error) {
 		return nil, errors.New("sandbox: a start without an identifier")
 	}
 	plan := &Plan{Dir: spec.AgentFolder, TempFolder: TempFolder(spec.StateFolder, spec.StartID), Env: append([]string(nil), tempVariables...)}
+	plan.Env = append(plan.Env, "GIT_TERMINAL_PROMPT=0", "GIT_CONFIG_COUNT=3",
+		"GIT_CONFIG_KEY_0=commit.gpgSign", "GIT_CONFIG_VALUE_0=false",
+		"GIT_CONFIG_KEY_1=tag.gpgSign", "GIT_CONFIG_VALUE_1=false",
+		"GIT_CONFIG_KEY_2=push.gpgSign", "GIT_CONFIG_VALUE_2=false")
 	ok := false
 	defer func() {
 		if !ok {

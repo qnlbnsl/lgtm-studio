@@ -4,6 +4,7 @@ package api
 import (
 	"context"
 	"errors"
+	"io"
 	"log/slog"
 	"math"
 	"net/http"
@@ -64,6 +65,8 @@ type Options struct {
 	Reviews ReviewHandler
 	// Connections is the owner's GitHub accounts. GetServer lists it when it is mounted.
 	Connections lgtmv1connect.ConnectionServiceHandler
+	// GitHubAppCallback serves browser returns from GitHub after the owner session is checked.
+	GitHubAppCallback http.Handler
 	// Usage is the limits and token usage of each account. GetServer lists it when it is mounted.
 	Usage lgtmv1connect.UsageServiceHandler
 	// Requests is the requests that agents wait on, their answers and the permission settings.
@@ -324,6 +327,8 @@ var webProcedures = map[string]bool{
 	lgtmv1connect.ConnectionServiceConnectGitHubProcedure:            true,
 	lgtmv1connect.ConnectionServiceDisconnectGitHubProcedure:         true,
 	lgtmv1connect.ConnectionServiceSearchGitHubRepositoriesProcedure: true,
+	lgtmv1connect.ConnectionServiceStartGitHubAppProcedure:           true,
+	lgtmv1connect.ConnectionServiceAuthorizeGitHubAppProcedure:       true,
 
 	lgtmv1connect.UsageServiceWatchAccountUsageProcedure: true,
 	lgtmv1connect.UsageServiceGetUsageProcedure:          true,
@@ -503,6 +508,8 @@ type router struct {
 	web         map[string]http.Handler
 	link        http.Handler
 	unsupported http.Handler
+
+	githubAppCallback http.Handler
 }
 
 // NewHandler serves readiness, the web services behind the origin gate and the session guard,
@@ -514,6 +521,8 @@ func NewHandler(options Options) http.Handler {
 		origins:  options.Origins,
 		errors:   connect.NewErrorWriter(protocol),
 		web:      make(map[string]http.Handler),
+
+		githubAppCallback: options.GitHubAppCallback,
 	}
 	r.unsupported = http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		r.writeError(w, req, connect.NewError(connect.CodeUnimplemented, errors.New(notImplemented)))
@@ -608,7 +617,9 @@ func NewHandler(options Options) http.Handler {
 			lgtmv1connect.ConnectionServiceListGitHubAccountsProcedure,
 			lgtmv1connect.ConnectionServiceConnectGitHubProcedure,
 			lgtmv1connect.ConnectionServiceDisconnectGitHubProcedure,
-			lgtmv1connect.ConnectionServiceSearchGitHubRepositoriesProcedure)
+			lgtmv1connect.ConnectionServiceSearchGitHubRepositoriesProcedure,
+			lgtmv1connect.ConnectionServiceStartGitHubAppProcedure,
+			lgtmv1connect.ConnectionServiceAuthorizeGitHubAppProcedure)
 	}
 	if options.Usage != nil {
 		_, handler := lgtmv1connect.NewUsageServiceHandler(redactingUsageService{options.Usage},
@@ -872,6 +883,13 @@ func (r *router) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		serveHealth(w, req)
 		return
 	}
+	switch p {
+	case "/github/app/created", "/github/app/installed", "/github/app/authorized":
+		if r.githubAppCallback != nil {
+			r.serveGitHubAppCallback(w, req)
+			return
+		}
+	}
 	if !strings.HasPrefix(p, protocolPrefix) {
 		http.NotFound(w, req)
 		return
@@ -904,6 +922,56 @@ func (r *router) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	r.serveWeb(w, req, p)
+}
+
+// serveGitHubAppCallback admits only an authenticated owner's navigation. A cross-site
+// top-level return from GitHub first loads a document on this origin so the Strict session
+// cookie is sent on its same-origin continuation.
+func (r *router) serveGitHubAppCallback(w http.ResponseWriter, req *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	if req.Method != http.MethodGet {
+		w.Header().Set("Allow", http.MethodGet)
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	if len(req.URL.RawQuery) > 8192 {
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	header := req.Header.Clone()
+	header.Del("Sec-Fetch-Site")
+	if req.Header.Get("Sec-Fetch-Mode") == "navigate" {
+		header.Del("Origin")
+	}
+	mode, err := r.origins.Check(&http.Request{Header: header})
+	if err != nil {
+		w.WriteHeader(http.StatusForbidden)
+		return
+	}
+	verifier, refusal := r.checkSession(req.Context(), req.Header, mode)
+	if refusal != nil {
+		if refusal.Code() == connect.CodeUnauthenticated &&
+			req.Header.Get("Sec-Fetch-Mode") == "navigate" &&
+			req.Header.Get("Sec-Fetch-Site") == "cross-site" &&
+			req.URL.Query().Get("continue") == "" {
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'nonce-github-return'; frame-ancestors 'none'; base-uri 'none'")
+			_, _ = io.WriteString(w, `<!doctype html><title>Returning from GitHub</title><script nonce="github-return">
+const url = new URL(location.href)
+url.searchParams.set("continue", "1")
+location.replace(url)
+</script>`)
+			return
+		}
+		status := http.StatusUnauthorized
+		if refusal.Code() != connect.CodeUnauthenticated {
+			status = http.StatusServiceUnavailable
+		}
+		http.Error(w, refusal.Message(), status)
+		return
+	}
+	r.githubAppCallback.ServeHTTP(w, req.WithContext(withVerifier(req.Context(), verifier)))
 }
 
 func serveHealth(w http.ResponseWriter, req *http.Request) {

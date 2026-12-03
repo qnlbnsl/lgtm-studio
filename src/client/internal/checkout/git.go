@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/folders"
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/signing"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -756,22 +757,54 @@ func (c *Checkout) Commit(ctx context.Context, request *linkv1.GitCommit) (*link
 	if err != nil {
 		return nil, err
 	}
+	messageFile, remove, err := signing.MessageFile([]byte(message))
+	if err != nil {
+		return nil, gitFailed()
+	}
+	defer remove()
 	only := request.GetOnlyPaths()
-	args := append(identity, "commit", "--no-verify", "-q", "--cleanup=strip", "-F", "-")
+	args := append(identity, "commit", "--no-verify", "-q", "--cleanup=strip", "-F", messageFile)
 	if len(only) > 0 {
 		if _, err := c.gitRead(ctx, append([]string{"--literal-pathspecs", "add", "-A", "--"}, only...)...); err != nil {
 			return nil, gitFailed()
 		}
 		args = append(append([]string{"--literal-pathspecs"}, args...), append([]string{"--only", "--"}, only...)...)
 	}
-	if _, err := gitOutput(ctx, c.git, c.Path, []byte(message), args...); err != nil {
-		return nil, gitFailed()
+	if err := c.gitSigning(ctx, request.GetIdentity(), args...); err != nil {
+		return nil, signingCallError(err)
 	}
 	head, err := c.gitRead(ctx, "rev-parse", "HEAD")
 	if err != nil {
 		return nil, gitFailed()
 	}
 	return &linkv1.GitCommitReply{Commit: strings.TrimSpace(string(head))}, nil
+}
+
+func (c *Checkout) gitSigning(ctx context.Context, identity *linkv1.GitIdentity, args ...string) error {
+	env := gitEnvironment()
+	prefix := append([]string(nil), gitSafety...)
+	var wanted bool
+	if signing.Bot(identity) {
+		prefix = append(prefix, "-c", "commit.gpgSign=false")
+	} else {
+		var err error
+		wanted, err = signing.Wanted(ctx, c.git, c.Path, env)
+		if err != nil {
+			return err
+		}
+	}
+	_, err := signing.Run(ctx, c.git, c.Path, env, append(prefix, args...)...)
+	if !wanted && errors.Is(err, signing.ErrUnlock) {
+		return gitFailed()
+	}
+	return err
+}
+
+func signingCallError(err error) error {
+	if errors.Is(err, signing.ErrUnlock) {
+		return refuse(linkv1.CallErrorKind_CALL_ERROR_KIND_OTHER, signing.Message(""))
+	}
+	return gitFailed()
 }
 
 // identityArgs returns the settings that make the account that pushes the author and the committer
@@ -848,11 +881,11 @@ func (c *Checkout) MergeRef(ctx context.Context, request *linkv1.GitMergeRef) (*
 	if message != "" {
 		args = append(args, "-m", message)
 	}
-	_, code, err := gitRun(ctx, c.git, c.Path, nil, -1, append(args, "--end-of-options", request.GetRef())...)
+	err = c.gitSigning(ctx, request.GetIdentity(), append(args, "--end-of-options", request.GetRef())...)
 	if err != nil {
-		return nil, gitFailed()
-	}
-	if code != 0 {
+		if errors.Is(err, signing.ErrUnlock) {
+			return nil, signingCallError(err)
+		}
 		conflicted := c.conflictedPaths(ctx)
 		if _, merging := c.mergeHead(ctx); merging && len(conflicted) > 0 {
 			return &linkv1.GitMergeReply{Outcome: linkv1.GitMergeOutcome_GIT_MERGE_OUTCOME_CONFLICTS, Conflicted: conflicted}, nil
@@ -901,8 +934,8 @@ func (c *Checkout) FinishMerge(ctx context.Context, request *linkv1.GitFinishMer
 	if len(c.conflictedPaths(ctx)) > 0 {
 		return nil, refuse(linkv1.CallErrorKind_CALL_ERROR_KIND_DIRTY, "The merge still has conflicts.")
 	}
-	if _, err := c.gitRead(ctx, "commit", "--no-verify", "--no-edit", "-q"); err != nil {
-		return nil, gitFailed()
+	if err := c.gitSigning(ctx, nil, "commit", "--no-verify", "--no-edit", "-q"); err != nil {
+		return nil, signingCallError(err)
 	}
 	head, err := c.gitRead(ctx, "rev-parse", "HEAD")
 	if err != nil {

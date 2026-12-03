@@ -60,14 +60,9 @@ func TestStageTwoRestBServiceSettings(t *testing.T) {
 }
 
 func restBWorkerIdentityPushAndMerge(t *testing.T) {
-	github := httptest.NewServer(new(s1RepoGitHub))
-	defer github.Close()
-	f := newS1RepoFixture(t, lifecycleOptions{server: func(opts *servertest.Options) { opts.GitHubAPI = github.URL }})
-	settings := restBSettings(f.server)
-	connections := lgtmv1connect.NewConnectionServiceClient(copyProjectHTTPClient(f.server.HTTPClient), f.server.URL)
-	if _, err := connections.ConnectGitHub(t.Context(), s1RepoKeyed(&webv1.ConnectGitHubRequest{Token: s1RepoGitHubToken})); err != nil {
-		t.Fatalf("Could not connect the stand-in owner's GitHub account: %v.", err)
-	}
+	f := newBotPaired(t)
+	f.connectApp(t)
+	settings := f.settings
 	owner := restBReadSettings(t, settings)
 	owner.GithubAs, owner.RemoveAgentCredits = webv1.GithubAs_GITHUB_AS_OWNER, true
 	saved := restBSave(t, settings, owner)
@@ -86,15 +81,15 @@ func restBWorkerIdentityPushAndMerge(t *testing.T) {
 		}
 		return nil
 	})
-	restBCaptureWorkerIdentity(f)
+	restBCaptureWorkerIdentity(f.s1RepoFixture)
 	sprintSevenGit(t, f.checkout, "branch", "integration")
 	target := "integration"
 	project, lead := f.create(t, &webv1.CreateProjectRequest{Goal: workGoal, MergeTarget: &target})
 	leadStart, _ := f.startAgentOf(t, lead)
 	folderID := f.project(t, project, "the project folder", func(p *webv1.Project) bool { return p.GetFolderId() != "" }).GetFolderId()
 	ownerWorker := restBWorkerID(t, f.sprintNineFixture, leadStart, "owner-worker")
-	const octo = "Octo <Octo@users.noreply.github.com>"
-	if identity := restBCommitAsWorker(t, f, ownerWorker); identity != octo+" / "+octo {
+	const octo = "Octo <7+Octo@users.noreply.github.com>"
+	if identity := restBCommitAsWorker(t, f.s1RepoFixture, ownerWorker); identity != octo+" / "+octo {
 		t.Errorf("The owner worker committed as %q, want %s as author and committer.", identity, octo)
 	}
 	restBPush(t, f, folderID, ownerWorker, false)
@@ -104,8 +99,8 @@ func restBWorkerIdentityPushAndMerge(t *testing.T) {
 	f.release(t, leadStart, "use-bot")
 	botWorker := restBWorkerID(t, f.sprintNineFixture, leadStart, "bot-worker")
 	t.Run("BotIdentityAndPushToken", func(t *testing.T) {
-		t.Skip("The design leaves GitHub App setup to an owner decision.")
-		if identity := restBCommitAsWorker(t, f, botWorker); strings.Count(identity, "[bot] <") != 2 {
+		const bot = botName + " <" + botEmail + ">"
+		if identity := restBCommitAsWorker(t, f.s1RepoFixture, botWorker); identity != bot+" / "+bot {
 			t.Errorf("The bot worker committed as %q, want the GitHub App bot as author and committer.", identity)
 		}
 		restBPush(t, f, folderID, botWorker, true)
@@ -134,7 +129,7 @@ func restBWorkerIdentityPushAndMerge(t *testing.T) {
 	}
 }
 
-func restBPush(t *testing.T, f *s1RepoFixture, folderID, workerID string, bot bool) {
+func restBPush(t *testing.T, f *botPaired, folderID, workerID string, bot bool) {
 	t.Helper()
 	var linkToken string
 	for _, call := range f.relay.sideCalls() {
@@ -162,17 +157,20 @@ func restBPush(t *testing.T, f *s1RepoFixture, folderID, workerID string, bot bo
 		t.Errorf("GetPushToken for %s returned an expiry outside the next hour.", as)
 	}
 	if bot {
-		if !strings.HasSuffix(login, "[bot]") || msg.GetToken() == "" || msg.GetToken() == s1RepoGitHubToken {
+		scope, valid := f.github.installationScope(msg.GetToken())
+		if login != botName || msg.GetIdentity().GetEmail() != botEmail ||
+			msg.GetPushPath() != linkv1.PushPath_PUSH_PATH_GITHUB_API || !valid || scope != "shop" {
 			t.Error("GetPushToken did not return a separate GitHub App bot identity and token.")
 			return
 		}
-	} else if login != "Octo" || msg.GetToken() != s1RepoGitHubToken {
+	} else if login != "Octo" || msg.GetIdentity().GetEmail() != "7+Octo@users.noreply.github.com" ||
+		msg.GetPushPath() != linkv1.PushPath_PUSH_PATH_GIT || !f.github.isOwnerToken(msg.GetToken()) {
 		t.Error("GetPushToken did not return the connected owner's identity and token.")
 		return
 	}
 
-	// The stand-in has no push step. Use the credentials returned beside the stream in a real
-	// Git push to a disposable remote. The remote checks them before it calls Git's backend.
+	// Exercise the credentials returned beside the stream in an independent Git push to a
+	// disposable remote. The remote checks them before it calls Git's backend.
 	root := t.TempDir()
 	repo := filepath.Join(root, "remote.git")
 	sprintSevenGit(t, root, "init", "--bare", repo)

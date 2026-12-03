@@ -49,6 +49,10 @@ type Options struct {
 	// GitHubAPI is the base address of a stand-in of GitHub's API for the Connections service.
 	// Empty means GitHub.
 	GitHubAPI string
+	// GitHubWeb is the base address of a stand-in for GitHub's browser and OAuth routes.
+	GitHubWeb string
+	// GitHubNow controls the expiry of GitHub App credentials and state across server restarts.
+	GitHubNow func() time.Time
 }
 
 // LinkSeams lets tests observe link phases.
@@ -80,6 +84,8 @@ type Server struct {
 	limits            app.Limits
 	configurePostgres func(*pgxpool.Config)
 	gitHubAPI         string
+	gitHubWeb         string
+	gitHubNow         func() time.Time
 	port              *porttest.Port
 
 	// mu guards app, which launch sets and stop clears.
@@ -155,6 +161,8 @@ func Start(t testing.TB, options Options) *Server {
 		limits:            options.Limits,
 		configurePostgres: options.ConfigurePostgres,
 		gitHubAPI:         options.GitHubAPI,
+		gitHubWeb:         options.GitHubWeb,
+		gitHubNow:         options.GitHubNow,
 		port:              port,
 	}
 	// Registered after the database and the vault, so it runs before their cleanup.
@@ -215,6 +223,8 @@ func (s *Server) launch(t testing.TB) {
 		Limits:            s.limits,
 		Listen:            s.port.Listen,
 		GitHubAPI:         s.gitHubAPI,
+		GitHubWeb:         s.gitHubWeb,
+		GitHubNow:         s.gitHubNow,
 	}
 	// The fixture owns the application and ends it in stop, so a restart from a subtest outlives
 	// that subtest. The context keeps the values of the caller's test and drops its end.

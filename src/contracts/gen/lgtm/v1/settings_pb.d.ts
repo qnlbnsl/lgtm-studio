@@ -7,6 +7,7 @@
 import type { GenEnum, GenFile, GenMessage, GenService } from "@bufbuild/protobuf/codegenv2";
 import type { Message } from "@bufbuild/protobuf";
 import type { GithubAs } from "./projects_pb.js";
+import type { GithubMode } from "./connections_pb.js";
 import type { FeedPosition } from "./common_pb.js";
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
 
@@ -99,6 +100,13 @@ export declare type ServiceSettings = Message<"lgtm.v1.ServiceSettings"> & {
    * @generated from field: bool need_to_know = 12;
    */
   needToKnow: boolean;
+
+  /**
+   * The mode the server uses for GitHub. The server refuses a mode with no connected account.
+   *
+   * @generated from field: lgtm.v1.GithubMode github_mode = 13;
+   */
+  githubMode: GithubMode;
 };
 
 /**

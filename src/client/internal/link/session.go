@@ -181,6 +181,7 @@ func Run(ctx context.Context, opts RunOptions) (RunOutcome, error) {
 	if opts.Calls != nil {
 		// PackTestSource sends its source beside the stream (stage 2, part 11).
 		r.commands.sources = opts.Calls
+		r.commands.pushTokens = opts.Calls
 	}
 	if opts.NewRunner != nil {
 		if err := r.startRunner(); err != nil {

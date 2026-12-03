@@ -17,6 +17,7 @@ import (
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/enroll"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/folders"
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/publish"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/testsource"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/transport"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -388,8 +389,13 @@ func (c *Calls) GetPushToken(ctx context.Context, folderID string) (*linkv1.GetP
 		return nil, err
 	}
 	token, expiry := response.GetToken(), response.GetExpiresAt()
+	if response.GetMachineCredentials() && token == "" && expiry == nil &&
+		(response.GetPushPath() == linkv1.PushPath_PUSH_PATH_UNSPECIFIED ||
+			response.GetPushPath() == linkv1.PushPath_PUSH_PATH_GIT) {
+		return response, nil
+	}
 	now := time.Now()
-	if token == "" || len(token) > 1024 ||
+	if response.GetMachineCredentials() || token == "" || len(token) > 8192 ||
 		strings.ContainsFunc(token, func(r rune) bool { return r < '!' || r > '~' }) ||
 		!expiry.IsValid() || !expiry.AsTime().After(now) || expiry.AsTime().After(now.Add(time.Hour)) ||
 		!folders.ValidIdentity(response.GetIdentity()) {
@@ -398,7 +404,7 @@ func (c *Calls) GetPushToken(ctx context.Context, folderID string) (*linkv1.GetP
 	c.mu.Lock()
 	filter := c.filter
 	c.mu.Unlock()
-	filter.AddSecrets(token)
+	filter.AddSecrets(token, publish.BasicSecret(token))
 	return response, nil
 }
 

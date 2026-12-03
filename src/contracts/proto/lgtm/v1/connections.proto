@@ -1,4 +1,4 @@
-// The owner's connections to hosting services. Stage 1, part 5.
+// The owner's connections to hosting services.
 syntax = "proto3";
 
 package lgtm.v1;
@@ -11,10 +11,9 @@ option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1
 // a website session under the rules of AgentService. ConnectGitHub and DisconnectGitHub require
 // Lgtm-Request-Key under the rules of AgentService.
 //
-// The server checks a token with GitHub's application programming interface (API), names the
-// account after its login, and keeps the token in OpenBao. A token never reaches a client, an
-// agent, a log or a reply. A token is used only to list repositories. GetServer lists
-// lgtm.v1.ConnectionService when the server has it.
+// The server keeps connected accounts' secrets in OpenBao. The website receives only account
+// metadata and setup information in replies. GetServer lists lgtm.v1.ConnectionService when
+// the server has it.
 service ConnectionService {
   // ListGitHubAccounts returns the connected accounts.
   rpc ListGitHubAccounts(ListGitHubAccountsRequest) returns (ListGitHubAccountsResponse);
@@ -23,7 +22,13 @@ service ConnectionService {
   // refuses returns `invalid_argument`.
   rpc ConnectGitHub(ConnectGitHubRequest) returns (ConnectGitHubResponse);
 
-  // DisconnectGitHub removes an account and deletes its token.
+  // StartGitHubApp starts the manifest flow for a private GitHub App.
+  rpc StartGitHubApp(StartGitHubAppRequest) returns (StartGitHubAppResponse);
+
+  // AuthorizeGitHubApp starts the owner's authorization of a connected GitHub App.
+  rpc AuthorizeGitHubApp(AuthorizeGitHubAppRequest) returns (AuthorizeGitHubAppResponse);
+
+  // DisconnectGitHub removes the named connection and deletes its secrets.
   rpc DisconnectGitHub(DisconnectGitHubRequest) returns (DisconnectGitHubResponse);
 
   // SearchGitHubRepositories searches the repositories that the connected accounts can reach. The
@@ -38,6 +43,26 @@ message ListGitHubAccountsRequest {}
 message ListGitHubAccountsResponse {
   // Every connected account.
   repeated GitHubAccount accounts = 1;
+  // The connection mode the server uses now. Unspecified when no account is connected.
+  GithubMode mode_in_use = 2;
+}
+
+// GithubMode identifies a way to connect to GitHub.
+enum GithubMode {
+  GITHUB_MODE_UNSPECIFIED = 0;
+  // Use a private GitHub App.
+  GITHUB_MODE_APP = 1;
+  // Use a personal access token.
+  GITHUB_MODE_TOKEN = 2;
+}
+
+// GithubAccountKind identifies the type of account on GitHub.
+enum GithubAccountKind {
+  GITHUB_ACCOUNT_KIND_UNSPECIFIED = 0;
+  // The account belongs to a person.
+  GITHUB_ACCOUNT_KIND_PERSONAL = 1;
+  // The account belongs to an organization.
+  GITHUB_ACCOUNT_KIND_ORGANIZATION = 2;
 }
 
 // GitHubAccount is one connected GitHub account.
@@ -46,13 +71,29 @@ message GitHubAccount {
   string login = 1;
   // The server time at which the account was connected.
   google.protobuf.Timestamp connected_at = 2;
-  // True when GitHub refused the token at the last search.
+  // True when GitHub refused the connection's credentials.
   bool refused = 3;
+  // The way this account was connected.
+  GithubMode connected_by = 4;
+  // The type of account on GitHub.
+  GithubAccountKind kind = 5;
+  // True when the App installation can access every repository of the account.
+  bool all_repositories = 6;
+  // The number of repositories selected for the App installation.
+  uint32 repository_count = 7;
+  // The login of the App's bot.
+  string bot_name = 8;
+  // The address of the App on GitHub.
+  string app_link = 9;
+  // The address of the App installation on GitHub.
+  string installation_link = 10;
+  // True when the owner authorized the App to act on their behalf.
+  bool owner_authorized = 11;
 }
 
 // ConnectGitHubRequest carries a personal access token.
 message ConnectGitHubRequest {
-  // The token, at most 1,024 bytes.
+  // The token, at most 8,192 bytes.
   string token = 1;
 }
 
@@ -62,10 +103,38 @@ message ConnectGitHubResponse {
   GitHubAccount account = 1;
 }
 
+// StartGitHubAppRequest chooses the account for a new App.
+message StartGitHubAppRequest {
+  // The organization login. Absent or empty for the owner's account.
+  optional string organization = 1;
+}
+
+// StartGitHubAppResponse gives the browser the form target and payload.
+message StartGitHubAppResponse {
+  // The address to which the browser posts the form, including the state.
+  string post_address = 1;
+  // The manifest as JavaScript Object Notation (JSON) text.
+  string manifest = 2;
+}
+
+// AuthorizeGitHubAppRequest names the account whose App the owner authorizes.
+message AuthorizeGitHubAppRequest {
+  // The connected account's login.
+  string login = 1;
+}
+
+// AuthorizeGitHubAppResponse gives the browser the authorization address.
+message AuthorizeGitHubAppResponse {
+  // The address of GitHub's authorization page, including a new state.
+  string address = 1;
+}
+
 // DisconnectGitHubRequest names an account to remove.
 message DisconnectGitHubRequest {
   // The account's login.
   string login = 1;
+  // The way this account was connected.
+  GithubMode connected_by = 2;
 }
 
 // DisconnectGitHubResponse is the empty receipt of the removal.

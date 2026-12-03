@@ -293,7 +293,7 @@ VALUES ('repo-alpha', 'alpha', 'main', 'ssh://github.com/octo/Alpha', false)`)
 	}
 }
 
-// A token that GitHub refuses, a malformed token and a missing request key store nothing.
+// Refused requests store nothing, and a token at the byte limit reaches GitHub and connects.
 func TestConnectRefusals(t *testing.T) {
 	f := newFixture(t, "connections_refusals")
 	ctx := t.Context()
@@ -309,7 +309,7 @@ func TestConnectRefusals(t *testing.T) {
 	requireCode(t, err, connect.CodeInvalidArgument)
 	_, err = f.service.ConnectGitHub(ctx, keyed(&lgtmv1.ConnectGitHubRequest{Token: "has a space"}, "connect-space"))
 	requireCode(t, err, connect.CodeInvalidArgument)
-	_, err = f.service.ConnectGitHub(ctx, keyed(&lgtmv1.ConnectGitHubRequest{Token: strings.Repeat("a", 1025)}, "connect-long"))
+	_, err = f.service.ConnectGitHub(ctx, keyed(&lgtmv1.ConnectGitHubRequest{Token: strings.Repeat("a", 8193)}, "connect-long"))
 	requireCode(t, err, connect.CodeInvalidArgument)
 	if f.github.callCount() != calls {
 		t.Error("A request that the server refuses on its own must not reach GitHub.")
@@ -324,6 +324,20 @@ func TestConnectRefusals(t *testing.T) {
 	listed, err := f.service.ListGitHubAccounts(ctx, connect.NewRequest(&lgtmv1.ListGitHubAccountsRequest{}))
 	if err != nil || len(listed.Msg.GetAccounts()) != 0 {
 		t.Fatalf("ListGitHubAccounts returned %v and %v, want no account.", listed, err)
+	}
+
+	maxToken := strings.Repeat("a", 8192)
+	f.github.setToken(maxToken, "Octo")
+	connected, err := f.service.ConnectGitHub(ctx, keyed(&lgtmv1.ConnectGitHubRequest{Token: maxToken}, "connect-at-limit"))
+	if err != nil || connected.Msg.GetAccount().GetLogin() != "Octo" {
+		t.Fatalf("The 8,192-byte token did not connect to the stand-in account (%s).", connect.CodeOf(err))
+	}
+	if f.github.callCount() != calls+1 {
+		t.Error("The accepted token should be checked once with GitHub.")
+	}
+	kept, found, err := f.secrets.ReadSecret(ctx, "github/octo")
+	if err != nil || !found || string(kept) != maxToken {
+		t.Error("The vault did not keep the complete 8,192-byte token.")
 	}
 }
 

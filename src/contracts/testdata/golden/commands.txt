@@ -33,11 +33,13 @@ message lgtm.link.v1.Command
   57 stop_test_job lgtm.link.v1.StopTestJob oneof=action
   58 pack_test_source lgtm.link.v1.PackTestSource oneof=action
   59 delete_sign_in_credentials lgtm.link.v1.DeleteSignInCredentials oneof=action
+  60 push_branch lgtm.link.v1.PushBranch oneof=action
 message lgtm.link.v1.CommandResult
   1 command_id string
   2 attempt uint32
   3 outcome lgtm.link.v1.CommandOutcome
   5 last_event_number uint64
+  6 push_branch lgtm.link.v1.PushBranchResult
   reserved 4-4
   reserved message
 message lgtm.link.v1.ScanHarnesses

@@ -45,6 +45,29 @@ WHERE id = $1
 		if command.kind == "set_state" && outcome == OutcomeExpired {
 			outcome = OutcomeFailed
 		}
+		push := result.GetPushBranch()
+		if push != nil {
+			reason := push.GetFailureReason()
+			unspecified := linkv1.PushFailureReason_PUSH_FAILURE_REASON_UNSPECIFIED
+			validSuccess := outcome == OutcomeDone && actionCommit.MatchString(push.GetRemoteCommit()) &&
+				push.GetFailure() == "" && reason == unspecified
+			validFailure := outcome == OutcomeFailed && push.GetRemoteCommit() == "" && push.GetPublished() == 0 &&
+				validRequiredReportText(push.GetFailure(), 512) &&
+				(reason == unspecified || reason == linkv1.PushFailureReason_PUSH_FAILURE_REASON_GITHUB_APP_REFUSED ||
+					reason == linkv1.PushFailureReason_PUSH_FAILURE_REASON_SIGNING_NEEDS_UNLOCK)
+			if command.kind != CommandPushBranch || !validSuccess && !validFailure {
+				return ErrInvalidMessage
+			}
+			command.pushResult, err = proto.Marshal(&linkv1.PushBranchResult{
+				RemoteCommit: push.GetRemoteCommit(), Published: push.GetPublished(),
+				Failure: push.GetFailure(), FailureReason: reason,
+			})
+			if err != nil {
+				return ErrInvalidMessage
+			}
+		} else if command.kind == CommandPushBranch && outcome == OutcomeDone {
+			return ErrInvalidMessage
+		}
 		var mark uint64
 		if err := tx.QueryRow(ctx, `SELECT event_mark FROM link_machines WHERE machine_id = $1`, machineID).Scan(&mark); err != nil {
 			return err
@@ -54,8 +77,8 @@ WHERE id = $1
 		}
 		if _, err := tx.Exec(ctx, `
 UPDATE link_commands
-SET staged_outcome = $2, staged_event_number = $3
-WHERE id = $1`, id, outcome, int64(watermark)); err != nil {
+SET staged_outcome = $2, staged_event_number = $3, push_result = $4
+WHERE id = $1`, id, outcome, int64(watermark), command.pushResult); err != nil {
 			return err
 		}
 		return tx.RecordOnce(store.ChangeRef{Topic: outboxTopic, Key: machineID, Change: store.Saved})
@@ -63,19 +86,21 @@ WHERE id = $1`, id, outcome, int64(watermark)); err != nil {
 }
 
 type commandToSettle struct {
-	id              string
-	kind            CommandKind
-	payload         []byte
-	attempt         int64
-	expiresAt       time.Time
-	stagedOutcome   SettlementOutcome
-	stagedWatermark *uint64
+	id                 string
+	kind               CommandKind
+	payload            []byte
+	attempt            int64
+	expiresAt          time.Time
+	stagedOutcome      SettlementOutcome
+	stagedWatermark    *uint64
+	pushResult         []byte
+	pushInstallationID *int64
 }
 
 // readCommandsToSettle closes the query before a settlement hook can use the transaction.
 func readCommandsToSettle(ctx context.Context, tx *store.Tx, selection string, args ...any) ([]commandToSettle, error) {
 	rows, err := tx.Query(ctx, `
-SELECT id, action, payload, attempt, expires_at, coalesce(staged_outcome, ''), staged_event_number
+SELECT id, action, payload, attempt, expires_at, coalesce(staged_outcome, ''), staged_event_number, push_result, push_installation_id
 FROM link_commands
 `+selection, args...)
 	if err != nil {
@@ -84,7 +109,7 @@ FROM link_commands
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (commandToSettle, error) {
 		var command commandToSettle
 		err := row.Scan(&command.id, &command.kind, &command.payload, &command.attempt, &command.expiresAt,
-			&command.stagedOutcome, &command.stagedWatermark)
+			&command.stagedOutcome, &command.stagedWatermark, &command.pushResult, &command.pushInstallationID)
 		return command, err
 	})
 }
@@ -114,8 +139,11 @@ func (s *State) finishCommandWithCause(ctx context.Context, tx *store.Tx, machin
 	query := `
 UPDATE link_commands
 SET outcome = $2, finished_at = clock_timestamp(), payload = NULL,
-    staged_outcome = NULL, staged_event_number = NULL
+    staged_outcome = NULL, staged_event_number = NULL, push_result = NULL, push_installation_id = NULL
 WHERE id = $1 AND outcome IS NULL`
+	if outcome != OutcomeDone && outcome != OutcomeFailed {
+		pending.pushResult = nil
+	}
 	args := []any{pending.id, outcome}
 	if resultStream != "" {
 		query += `
@@ -136,6 +164,11 @@ WHERE id = $1 AND outcome IS NULL`
 	if err != nil || tag.RowsAffected() == 0 {
 		return err
 	}
+	if len(pending.pushResult) != 0 {
+		if _, err := tx.Exec(ctx, `UPDATE link_commands SET push_result = $2 WHERE id = $1`, pending.id, pending.pushResult); err != nil {
+			return err
+		}
+	}
 	// Both immediate and covered results pass here, so a missing required owner rolls back either one.
 	if s.commandSettled[pending.kind] == nil {
 		if requiredSettlement(pending.kind) {
@@ -150,11 +183,20 @@ WHERE id = $1 AND outcome IS NULL`
 	command.Id = pending.id
 	command.Attempt = uint32(pending.attempt)
 	command.ExpiresAt = timestamppb.New(pending.expiresAt)
+	var push *linkv1.PushBranchResult
+	if len(pending.pushResult) != 0 {
+		push = new(linkv1.PushBranchResult)
+		if err := proto.Unmarshal(pending.pushResult, push); err != nil {
+			return errStoredCommand
+		}
+	}
 	return s.dispatchSettlement(ctx, tx, pending.kind, Settlement{
 		MachineID:           machineID,
 		Command:             command,
 		Outcome:             outcome,
 		LastEventNumber:     watermark,
+		PushBranch:          push,
+		PushInstallationID:  pending.pushInstallationID,
 		DeferForAgentStarts: cause.deferForAgentStarts(pending.kind),
 	})
 }

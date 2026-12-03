@@ -1,4 +1,4 @@
-// Read-only folder inspection on a machine.
+// Repository and folder operations on a machine.
 //
 // One shared filter covers Facts, HarnessesFound inventory and FolderSeen reports. It screens
 // the client key and connection token in every form the client holds before buffering or
@@ -277,6 +277,8 @@ message BranchMerged {
   repeated string conflicted_paths = 5;
   // True when the list of conflicted paths was cut.
   bool conflicted_paths_cut = 6;
+  // True when Git could not obtain a signature for the merge commit.
+  bool signing_needs_unlock = 7;
 }
 
 // MergeDone describes a merge that the client made, or found already made.
@@ -362,4 +364,40 @@ message BranchCommit {
   string author = 3;
   // The commit time in seconds since the Unix epoch.
   int64 committed_unix = 4;
+}
+
+// PushBranch asks the client to push a local branch to the repository's remote.
+message PushBranch {
+  // The folder of the repository's main checkout.
+  string folder_id = 1;
+  // The name of the local branch.
+  string branch = 2;
+  // The name of the remote branch.
+  string remote_branch = 3;
+  // The saved working-tree root of the main checkout, at most 8,192 bytes.
+  string resolved_path = 4;
+  // The saved first commit of the checkout, at most 128 bytes.
+  optional string first_commit = 5;
+}
+
+// PushBranchResult describes a completed push.
+message PushBranchResult {
+  // The commit identifier at the remote branch's tip after the push.
+  string remote_commit = 1;
+  // The number of commits published or signed again.
+  uint32 published = 2;
+  // The screened reason for a failed push, at most 512 bytes. Success leaves it empty.
+  string failure = 3;
+  // The kind of failure that needs a server action.
+  PushFailureReason failure_reason = 4;
+}
+
+// PushFailureReason names failures that need a server action.
+enum PushFailureReason {
+  // The push succeeded or has no special failure reason.
+  PUSH_FAILURE_REASON_UNSPECIFIED = 0;
+  // GitHub refused the installation credential while publishing.
+  PUSH_FAILURE_REASON_GITHUB_APP_REFUSED = 1;
+  // Git could not sign with the machine's configured key.
+  PUSH_FAILURE_REASON_SIGNING_NEEDS_UNLOCK = 2;
 }

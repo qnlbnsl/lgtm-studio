@@ -9,6 +9,7 @@ import (
 	"unicode"
 
 	bolt "go.etcd.io/bbolt"
+	"google.golang.org/protobuf/proto"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
@@ -57,6 +58,7 @@ type receipt struct {
 type savedResult struct {
 	outcome         linkv1.CommandOutcome
 	lastEventNumber uint64
+	push            *linkv1.PushBranchResult
 }
 
 func (r savedResult) replayBytes(decision Decision) []byte {
@@ -120,7 +122,8 @@ func readReceipt(data []byte, maxResult int) (receipt, []byte, bool) {
 			return receipt{}, nil, false
 		}
 		if err := json.Unmarshal(fields.Result, &r.Result); err != nil ||
-			len(r.Result) > maxResult || !validReceiptOutcome(r.Result) {
+			len(r.Result) > maxResult || !validReceiptOutcome(r.Result) ||
+			len(r.Result) > 1 && (r.Standing || r.Version == 1) {
 			return receipt{}, nil, false
 		}
 		if r.Standing && linkv1.CommandOutcome(r.Result[0]) != outcomeDone {
@@ -166,7 +169,33 @@ func uniqueReceiptFields(data []byte) bool {
 }
 
 func validReceiptOutcome(result []byte) bool {
-	return len(result) == 1 && result[0] >= byte(outcomeDone) && result[0] <= byte(outcomeInterrupted)
+	if len(result) == 1 {
+		return result[0] >= byte(outcomeDone) && result[0] <= byte(outcomeInterrupted)
+	}
+	return receiptPush(result) != nil
+}
+
+func receiptPush(result []byte) *linkv1.PushBranchResult {
+	if len(result) < 2 {
+		return nil
+	}
+	push := &linkv1.PushBranchResult{}
+	if proto.Unmarshal(result[1:], push) != nil || len(push.ProtoReflect().GetUnknown()) != 0 {
+		return nil
+	}
+	switch linkv1.CommandOutcome(result[0]) {
+	case outcomeDone:
+		id := push.GetRemoteCommit()
+		if (len(id) == 40 || len(id) == 64) && strings.Trim(id, "0123456789abcdef") == "" && push.GetFailure() == "" {
+			return push
+		}
+	case outcomeFailed:
+		if push.GetRemoteCommit() == "" && push.GetPublished() == 0 && push.GetFailure() != "" &&
+			validReportString(push.GetFailure(), pushFailureLimit) {
+			return push
+		}
+	}
+	return nil
 }
 
 func (r receipt) watermark() uint64 {
@@ -429,7 +458,7 @@ func (s *Store) findReceipt(id string) (Decision, savedResult, error) {
 		switch r.State {
 		case receiptFinished:
 			decision = DecisionReplay
-			result = savedResult{outcome: linkv1.CommandOutcome(payload[0]), lastEventNumber: r.watermark()}
+			result = savedResult{outcome: linkv1.CommandOutcome(payload[0]), lastEventNumber: r.watermark(), push: receiptPush(payload)}
 		case receiptInterrupted:
 			decision = DecisionInterrupted
 			result = savedResult{outcome: outcomeInterrupted, lastEventNumber: r.watermark()}
@@ -478,7 +507,7 @@ func (s *Store) writeFinishedReceipt(id string, expires time.Time, result []byte
 	if len(result) > s.opts.MaxResultBytes {
 		return savedResult{}, ErrResultTooLarge
 	}
-	if !validReceiptOutcome(result) || (standing && linkv1.CommandOutcome(result[0]) != outcomeDone) {
+	if !validReceiptOutcome(result) || standing && (len(result) != 1 || linkv1.CommandOutcome(result[0]) != outcomeDone) {
 		return savedResult{}, ErrInvalidCommand
 	}
 	watermark := s.events.next - 1
@@ -503,7 +532,7 @@ func (s *Store) writeFinishedReceipt(id string, expires time.Time, result []byte
 	}); err != nil {
 		return savedResult{}, err
 	}
-	return savedResult{outcome: linkv1.CommandOutcome(result[0]), lastEventNumber: watermark}, nil
+	return savedResult{outcome: linkv1.CommandOutcome(result[0]), lastEventNumber: watermark, push: receiptPush(result)}, nil
 }
 
 func pruneReceipts(bucket *bolt.Bucket, cutoff time.Time, maxResult int, watermark uint64) error {

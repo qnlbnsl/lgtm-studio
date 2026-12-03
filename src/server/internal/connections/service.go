@@ -1,10 +1,7 @@
 // Package connections connects the owner's GitHub accounts and searches their repositories.
 //
-// The server checks a personal access token with GitHub's application programming interface
-// (API), names the account after its login, and keeps the token in OpenBao. The database holds
-// only the login, the time of the connection, and whether GitHub refused the token at the last
-// search. A token never reaches a client, an agent, a log line or a reply. It is used only to
-// list repositories; a clone uses the machine's own Git settings and keys.
+// The server keeps GitHub's credentials in OpenBao and serves a push credential only to the
+// authenticated client that owns the checkout.
 package connections
 
 import (
@@ -15,6 +12,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -24,6 +22,7 @@ import (
 
 	lgtmv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/settings"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
@@ -42,13 +41,21 @@ type Secrets interface {
 type Options struct {
 	// APIBase is the base address of GitHub's API. Empty means https://api.github.com.
 	APIBase string
+	// WebBase is the base address for GitHub's browser and OAuth endpoints.
+	WebBase string
+	// PublicAddress is the callback origin when the service setting is empty.
+	PublicAddress string
+	// Now controls credential and state expiry in tests.
+	Now func() time.Time
+	// NotifyPushFailure records a bell entry in the transaction that marks the account.
+	NotifyPushFailure func(context.Context, *store.Tx, string) error
 	// HTTP sends the requests to GitHub. Nil means a client of this package.
 	HTTP *http.Client
 }
 
 // Limits of the requests.
 const (
-	maxTokenBytes = 1024
+	maxTokenBytes = 8192
 	maxQueryBytes = 256
 	// enoughResults ends a search page once it holds this many repositories.
 	enoughResults = 25
@@ -74,9 +81,15 @@ var (
 
 // Service implements the generated Connection service.
 type Service struct {
-	store   *store.Store
-	secrets Secrets
-	github  *gitHubClient
+	store             *store.Store
+	secrets           Secrets
+	github            *gitHubClient
+	web               *gitHubClient
+	publicAddress     string
+	now               func() time.Time
+	notifyPushFailure func(context.Context, *store.Tx, string) error
+	cacheMu           sync.Mutex
+	installationCache map[installationCacheKey]pushCredential
 }
 
 var _ lgtmv1connect.ConnectionServiceHandler = (*Service)(nil)
@@ -88,19 +101,64 @@ func NewService(s *store.Store, secrets Secrets, options Options) (*Service, err
 	if err != nil {
 		return nil, err
 	}
-	return &Service{store: s, secrets: secrets, github: newGitHubClient(base, options.HTTP)}, nil
+	web := productionWeb
+	if options.WebBase != "" {
+		web, err = apiBase(options.WebBase)
+		if err != nil {
+			return nil, err
+		}
+	}
+	now := options.Now
+	if now == nil {
+		now = time.Now
+	}
+	return &Service{
+		store: s, secrets: secrets, github: newGitHubClient(base, options.HTTP), web: newGitHubClient(web, options.HTTP),
+		publicAddress: strings.TrimRight(options.PublicAddress, "/"), now: now, notifyPushFailure: options.NotifyPushFailure,
+		installationCache: make(map[installationCacheKey]pushCredential),
+	}, nil
 }
 
 // account is one row of github_accounts.
 type account struct {
-	key         string
-	login       string
-	connectedAt time.Time
-	refused     bool
+	key             string
+	login           string
+	connectedAt     time.Time
+	refused         bool
+	via             string
+	kind            string
+	appID           int64
+	slug            string
+	installationID  int64
+	allRepositories bool
+	repositoryCount uint32
+	ownerAuthorized bool
 }
 
-func (a account) message() *lgtmv1.GitHubAccount {
-	return &lgtmv1.GitHubAccount{Login: a.login, ConnectedAt: timestamppb.New(a.connectedAt), Refused: a.refused}
+func (s *Service) accountMessage(a account) *lgtmv1.GitHubAccount {
+	message := &lgtmv1.GitHubAccount{
+		Login: a.login, ConnectedAt: timestamppb.New(a.connectedAt), Refused: a.refused,
+		ConnectedBy: lgtmv1.GithubMode_GITHUB_MODE_TOKEN, Kind: lgtmv1.GithubAccountKind_GITHUB_ACCOUNT_KIND_PERSONAL,
+	}
+	if a.kind == "organization" {
+		message.Kind = lgtmv1.GithubAccountKind_GITHUB_ACCOUNT_KIND_ORGANIZATION
+	}
+	if a.via == "app" {
+		message.ConnectedBy = lgtmv1.GithubMode_GITHUB_MODE_APP
+		message.BotName = a.slug + "[bot]"
+		message.AppLink = s.web.base + "/apps/" + a.slug
+		if a.installationID != 0 {
+			path := "/settings/installations/"
+			if a.kind == "organization" {
+				path = "/organizations/" + a.login + path
+			}
+			message.InstallationLink = s.web.base + path + strconv.FormatInt(a.installationID, 10)
+		}
+		message.AllRepositories = a.allRepositories
+		message.RepositoryCount = a.repositoryCount
+		message.OwnerAuthorized = a.ownerAuthorized
+	}
+	return message
 }
 
 // secretName names the OpenBao entry of an account's token.
@@ -108,13 +166,13 @@ func secretName(loginKey string) string { return "github/" + loginKey }
 
 // ListGitHubAccounts returns the connected accounts in the order of their logins.
 func (s *Service) ListGitHubAccounts(ctx context.Context, _ *connect.Request[lgtmv1.ListGitHubAccountsRequest]) (*connect.Response[lgtmv1.ListGitHubAccountsResponse], error) {
-	accounts, err := s.accounts(ctx, "")
+	accounts, mode, err := s.accounts(ctx, "", false)
 	if err != nil {
 		return nil, publicError(err)
 	}
-	reply := &lgtmv1.ListGitHubAccountsResponse{}
+	reply := &lgtmv1.ListGitHubAccountsResponse{ModeInUse: mode}
 	for _, a := range accounts {
-		reply.Accounts = append(reply.Accounts, a.message())
+		reply.Accounts = append(reply.Accounts, s.accountMessage(a))
 	}
 	return connect.NewResponse(reply), nil
 }
@@ -130,10 +188,11 @@ func (s *Service) ConnectGitHub(ctx context.Context, req *connect.Request[lgtmv1
 	if !validToken(token) {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errInvalidToken)
 	}
-	login, err := s.github.login(ctx, token)
+	user, err := s.github.user(ctx, token, "/user")
 	if err != nil {
 		return nil, publicError(err)
 	}
+	login := user.Login
 	loginKey := strings.ToLower(login)
 	// The fingerprint names the account and not the token, so no part of the token reaches the
 	// receipt. A retry with the same key and a token of the same account returns the receipt and
@@ -143,16 +202,24 @@ func (s *Service) ConnectGitHub(ctx context.Context, req *connect.Request[lgtmv1
 	write := receipt(key, lgtmv1connect.ConnectionServiceConnectGitHubProcedure, loginKey)
 	wroteNew := false
 	reply, err := s.store.WriteOnce(ctx, write, func(ctx context.Context, tx *store.Tx) ([]byte, error) {
+		if err := settings.LockGitHubMode(ctx, tx); err != nil {
+			return nil, err
+		}
 		if err := lockLogin(ctx, tx, loginKey); err != nil {
+			return nil, err
+		}
+		if err := settings.ReconcileGitHubMode(ctx, tx); err != nil {
 			return nil, err
 		}
 		var a account
 		var inserted bool
 		err := tx.QueryRow(ctx, `
-INSERT INTO github_accounts (login_key, login, connected_at, refused)
-VALUES ($1, $2, clock_timestamp(), false)
-ON CONFLICT (login_key) DO UPDATE SET login = EXCLUDED.login, connected_at = EXCLUDED.connected_at, refused = false
-RETURNING login_key, login, connected_at, refused, xmax = 0`, loginKey, login).Scan(&a.key, &a.login, &a.connectedAt, &a.refused, &inserted)
+INSERT INTO github_accounts (login_key, login, connected_at, refused, user_id)
+VALUES ($1, $2, clock_timestamp(), false, NULLIF($3::bigint, 0))
+ON CONFLICT (login_key, via) DO UPDATE SET
+    login = EXCLUDED.login, connected_at = EXCLUDED.connected_at, refused = false,
+    user_id = coalesce(EXCLUDED.user_id, github_accounts.user_id)
+RETURNING login_key, login, connected_at, refused, xmax = 0`, loginKey, login, user.ID).Scan(&a.key, &a.login, &a.connectedAt, &a.refused, &inserted)
 		if err != nil {
 			return nil, err
 		}
@@ -160,7 +227,10 @@ RETURNING login_key, login, connected_at, refused, xmax = 0`, loginKey, login).S
 			return nil, errVault
 		}
 		wroteNew = inserted
-		return proto.Marshal(&lgtmv1.ConnectGitHubResponse{Account: a.message()})
+		if err := settings.ReconcileGitHubMode(ctx, tx); err != nil {
+			return nil, err
+		}
+		return proto.Marshal(&lgtmv1.ConnectGitHubResponse{Account: s.accountMessage(a)})
 	})
 	if err != nil {
 		if wroteNew {
@@ -218,22 +288,50 @@ func (s *Service) DisconnectGitHub(ctx context.Context, req *connect.Request[lgt
 		return nil, connect.NewError(connect.CodeInvalidArgument, errInvalidLogin)
 	}
 	loginKey := strings.ToLower(login)
-	write := receipt(key, lgtmv1connect.ConnectionServiceDisconnectGitHubProcedure, loginKey)
+	via, ok := disconnectVia(req.Msg.GetConnectedBy())
+	if !ok {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errInvalidLogin)
+	}
+	fingerprint := loginKey
+	if via == "app" {
+		fingerprint += ":app"
+	}
+	write := receipt(key, lgtmv1connect.ConnectionServiceDisconnectGitHubProcedure, fingerprint)
+	var installationID int64
 	_, err = s.store.WriteOnce(ctx, write, func(ctx context.Context, tx *store.Tx) ([]byte, error) {
-		var found string
-		err := tx.QueryRow(ctx, `SELECT login_key FROM github_accounts WHERE login_key = $1 FOR UPDATE`, loginKey).Scan(&found)
-		if err != nil {
-			if isNoRows(err) {
-				return nil, errNoAccount
-			}
+		if err := settings.LockGitHubMode(ctx, tx); err != nil {
 			return nil, err
 		}
-		// The token goes first. When its deletion fails, the account stays, and the owner can
-		// remove it again.
-		if err := s.secrets.DeleteSecret(ctx, secretName(loginKey)); err != nil {
-			return nil, errVault
+		if err := lockLogin(ctx, tx, loginKey); err != nil {
+			return nil, err
 		}
-		if _, err := tx.Exec(ctx, `DELETE FROM github_accounts WHERE login_key = $1`, loginKey); err != nil {
+		var found string
+		err := tx.QueryRow(ctx, `SELECT login_key FROM github_accounts WHERE login_key = $1 AND via = $2 FOR UPDATE`,
+			loginKey, via).Scan(&found)
+		if isNoRows(err) {
+			return nil, errNoAccount
+		}
+		if err != nil {
+			return nil, err
+		}
+		names := []string{secretName(loginKey)}
+		if via == "app" {
+			var appID int64
+			if err := tx.QueryRow(ctx, `
+SELECT app_id, coalesce(installation_id, 0) FROM github_apps WHERE login_key = $1`, loginKey).Scan(&appID, &installationID); err != nil {
+				return nil, err
+			}
+			names = []string{ownerSecretName(appID), appSecretName(appID)}
+		}
+		for _, name := range names {
+			if err := s.secrets.DeleteSecret(ctx, name); err != nil {
+				return nil, errVault
+			}
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM github_accounts WHERE login_key = $1 AND via = $2`, loginKey, via); err != nil {
+			return nil, err
+		}
+		if err := settings.ReconcileGitHubMode(ctx, tx); err != nil {
 			return nil, err
 		}
 		return []byte{}, nil
@@ -241,7 +339,21 @@ func (s *Service) DisconnectGitHub(ctx context.Context, req *connect.Request[lgt
 	if err != nil {
 		return nil, publicError(err)
 	}
+	if installationID != 0 {
+		s.forgetInstallation(installationID)
+	}
 	return connect.NewResponse(&lgtmv1.DisconnectGitHubResponse{}), nil
+}
+
+func disconnectVia(mode lgtmv1.GithubMode) (string, bool) {
+	switch mode {
+	case lgtmv1.GithubMode_GITHUB_MODE_APP:
+		return "app", true
+	case lgtmv1.GithubMode_GITHUB_MODE_TOKEN, lgtmv1.GithubMode_GITHUB_MODE_UNSPECIFIED:
+		return "token", true
+	default:
+		return "", false
+	}
 }
 
 // SearchGitHubRepositories lists the repositories of the connected accounts whose name or
@@ -260,7 +372,7 @@ func (s *Service) SearchGitHubRepositories(ctx context.Context, req *connect.Req
 		}
 		onlyKey = strings.ToLower(req.Msg.GetLogin())
 	}
-	accounts, err := s.accounts(ctx, onlyKey)
+	accounts, _, err := s.accounts(ctx, onlyKey, true)
 	if err != nil {
 		return nil, publicError(err)
 	}
@@ -330,6 +442,9 @@ func (s *Service) SearchGitHubRepositories(ctx context.Context, req *connect.Req
 
 // page reads one page of an account's repositories, and stores whether GitHub refused the token.
 func (s *Service) page(ctx context.Context, a account, page int) ([]gitHubRepo, bool, error) {
+	if a.via == "app" {
+		return s.appRepositoryPage(ctx, a, page)
+	}
 	token, found, err := s.secrets.ReadSecret(ctx, secretName(a.key))
 	defer clear(token)
 	if err != nil {
@@ -357,33 +472,64 @@ func (s *Service) page(ctx context.Context, a account, page int) ([]gitHubRepo, 
 
 func (s *Service) markRefused(ctx context.Context, loginKey string, refused bool) error {
 	return s.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
-		_, err := tx.Exec(ctx, `UPDATE github_accounts SET refused = $2 WHERE login_key = $1`, loginKey, refused)
+		_, err := tx.Exec(ctx, `UPDATE github_accounts SET refused = $2 WHERE login_key = $1 AND via = 'token'`, loginKey, refused)
 		return err
 	})
 }
 
 // accounts reads the connected accounts in the order of their logins, or only the one of onlyKey.
-func (s *Service) accounts(ctx context.Context, onlyKey string) ([]account, error) {
+func (s *Service) accounts(ctx context.Context, onlyKey string, activeOnly bool) ([]account, lgtmv1.GithubMode, error) {
 	var accounts []account
+	var mode lgtmv1.GithubMode
 	err := s.store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
+		modeInUse, err := readMode(ctx, tx)
+		if err != nil {
+			return err
+		}
+		mode = modeInUse
+		via := ""
+		if activeOnly {
+			switch mode {
+			case lgtmv1.GithubMode_GITHUB_MODE_APP:
+				via = "app"
+			case lgtmv1.GithubMode_GITHUB_MODE_TOKEN:
+				via = "token"
+			default:
+				return nil
+			}
+		}
 		rows, err := tx.Query(ctx, `
-SELECT login_key, login, connected_at, refused FROM github_accounts
-WHERE $1 = '' OR login_key = $1
-ORDER BY login_key`, onlyKey)
+SELECT a.login_key, a.login, a.connected_at, a.refused, a.via, a.kind,
+    coalesce(g.app_id, 0), coalesce(g.slug, ''), coalesce(g.installation_id, 0),
+    coalesce(g.all_repositories, false), coalesce(g.repository_count, 0), coalesce(g.owner_authorized, false)
+FROM github_accounts a LEFT JOIN github_apps g ON a.login_key = g.login_key AND a.via = g.via
+WHERE ($1 = '' OR a.login_key = $1) AND ($2 = '' OR a.via = $2)
+    AND (a.via <> 'app' OR g.installation_id IS NOT NULL)
+ORDER BY a.login_key, a.via`, onlyKey, via)
 		if err != nil {
 			return err
 		}
 		defer rows.Close()
 		for rows.Next() {
 			var a account
-			if err := rows.Scan(&a.key, &a.login, &a.connectedAt, &a.refused); err != nil {
+			if err := rows.Scan(&a.key, &a.login, &a.connectedAt, &a.refused, &a.via, &a.kind,
+				&a.appID, &a.slug, &a.installationID, &a.allRepositories, &a.repositoryCount, &a.ownerAuthorized); err != nil {
 				return err
 			}
 			accounts = append(accounts, a)
 		}
 		return rows.Err()
 	})
-	return accounts, err
+	return accounts, mode, err
+}
+
+func readMode(ctx context.Context, q settings.Querier) (lgtmv1.GithubMode, error) {
+	app, token, err := settings.GitHubModes(ctx, q)
+	if err != nil || !app || !token {
+		return settings.EffectiveGitHubMode(lgtmv1.GithubMode_GITHUB_MODE_UNSPECIFIED, app, token), err
+	}
+	current, err := settings.Read(ctx, q)
+	return settings.EffectiveGitHubMode(current.GetGithubMode(), app, token), err
 }
 
 func accountIndex(accounts []account, loginKey string) int {
@@ -448,7 +594,7 @@ func parsePageToken(raw string) (pageCursor, error) {
 	return pageCursor{loginKey: loginKey, page: page}, nil
 }
 
-// validToken accepts 1 to 1,024 visible ASCII characters, which is safe in a header.
+// validToken accepts 1 to 8,192 visible ASCII characters, which is safe in a header.
 func validToken(token string) bool {
 	if token == "" || len(token) > maxTokenBytes {
 		return false

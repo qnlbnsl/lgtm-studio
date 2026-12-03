@@ -28,6 +28,8 @@ const (
 	CommandCloneRepository CommandKind = "clone_repository"
 	// CommandMergeBranch merges a project's branch into its merge target. Stage 1, part 5.
 	CommandMergeBranch CommandKind = "merge_branch"
+	// CommandPushBranch pushes the branch of a checked-out repository.
+	CommandPushBranch CommandKind = "push_branch"
 	// CommandReadBranchLog reads the latest commits of a branch. Stage 1, part 5.
 	CommandReadBranchLog CommandKind = "read_branch_log"
 	// CommandSetChoices changes the model and effort of a living session. Stage 2, part 8.
@@ -113,6 +115,9 @@ type Settlement struct {
 	Command         *linkv1.Command
 	Outcome         SettlementOutcome
 	LastEventNumber *uint64
+	PushBranch      *linkv1.PushBranchResult
+	// PushInstallationID is the installation that issued the command's GitHub App token.
+	PushInstallationID *int64
 	// DeferForAgentStarts tells the owner to persist the effect until fresh inventory arrives.
 	DeferForAgentStarts bool
 }

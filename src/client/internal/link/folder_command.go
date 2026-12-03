@@ -355,6 +355,7 @@ func (h *commandHandler) runMerge(ctx context.Context, id string, request *linkv
 			} else {
 				merged.Result = &linkv1.BranchMerged_Refusal{Refusal: result.Refusal}
 				merged.ConflictedPaths, merged.ConflictedPathsCut = conflictedPaths(result.Conflicted, result.ConflictedCut)
+				merged.SigningNeedsUnlock = result.SigningNeedsUnlock
 			}
 			completion.outcome, completion.err = appendRequired(ctx, emit, &linkv1.Event{
 				HappenedAt: timestamppb.Now(), Report: &linkv1.Event_BranchMerged{BranchMerged: merged},
@@ -651,12 +652,14 @@ func validBranchMerged(merged *linkv1.BranchMerged) bool {
 	case *linkv1.BranchMerged_Merged:
 		done := result.Merged
 		return result != nil && done != nil && len(paths) == 0 && !merged.GetConflictedPathsCut() &&
+			!merged.GetSigningNeedsUnlock() &&
 			commandString(done.GetBranchHead(), commitLimit) && validReportString(done.GetMergeCommit(), commitLimit) &&
 			(done.GetMergeCommit() == "") == done.GetAlreadyMerged()
 	case *linkv1.BranchMerged_Refusal:
 		conflict := result != nil && result.Refusal == linkv1.MergeRefusal_MERGE_REFUSAL_CONFLICT
 		return result != nil && result.Refusal >= linkv1.MergeRefusal_MERGE_REFUSAL_FOLDER_MISSING &&
 			result.Refusal <= linkv1.MergeRefusal_MERGE_REFUSAL_FAILED &&
+			(!merged.GetSigningNeedsUnlock() || result.Refusal == linkv1.MergeRefusal_MERGE_REFUSAL_FAILED) &&
 			(conflict || len(paths) == 0 && !merged.GetConflictedPathsCut())
 	default:
 		return false

@@ -1,12 +1,8 @@
-// The owner's GitHub accounts on the server (stage 1, part 5, item s1-repo-W3).
-//
-// The server keeps each account's personal access token in OpenBao, and uses it only to list repositories. A token
-// leaves this website once, in ConnectGitHub, and no reply carries it back. The server asks GitHub at the moment of a
-// search and keeps no copy, so the website keeps none either.
+// The owner's GitHub App and personal token connections. Replies carry account metadata and setup information.
 import { timestampMs } from '@bufbuild/protobuf/wkt';
 import { createClient, type CallOptions, type Client } from '@connectrpc/connect';
 import { createConnectTransport } from '@connectrpc/connect-web';
-import { ConnectionService, type GitHubAccount, type GitHubRepository } from '@lgtm/api/connections';
+import { ConnectionService, GithubMode, type GitHubAccount, type GitHubRepository } from '@lgtm/api/connections';
 import { SAMPLE } from './address';
 import { offers } from './api';
 import { actionOptions, requestKey } from './agent-actions';
@@ -58,20 +54,62 @@ async function keyedCall<T>(scope: SessionScope, retained: string, run: (options
 }
 
 /** One connected GitHub account, as the website shows it. */
-export interface GitHubAccountRow { login: string; connectedAt: number; refused: boolean }
-const toAccount = ({ login, connectedAt, refused }: GitHubAccount): GitHubAccountRow => ({
-  login, refused, connectedAt: connectedAt ? timestampMs(connectedAt) : 0,
+export type GitHubAccountRow = Omit<GitHubAccount, '$typeName' | '$unknown' | 'connectedAt'> & { connectedAt: number };
+const toAccount = ({ $typeName, $unknown, connectedAt, ...account }: GitHubAccount): GitHubAccountRow => ({
+  ...account, connectedBy: account.connectedBy || GithubMode.TOKEN,
+  connectedAt: connectedAt ? timestampMs(connectedAt) : 0,
 });
 
 /** The longest token that the server takes, in bytes. */
-export const TOKEN_BYTES = 1024;
+export const TOKEN_BYTES = 8192;
 /** The longest search text that the server takes, in bytes. */
 export const QUERY_BYTES = 256;
 
-/** Reads the connected accounts. */
-export async function listGitHubAccounts(scope: SessionScope, signal: AbortSignal): Promise<GitHubAccountRow[]> {
+export interface GitHubConnections { accounts: GitHubAccountRow[]; modeInUse: GithubMode }
+
+/** Reads both kinds of connection and the current mode for Settings. */
+export async function readGitHubConnections(scope: SessionScope, signal: AbortSignal): Promise<GitHubConnections> {
   const reply = await call(scope, () => connections(scope).listGitHubAccounts({}, { signal: AbortSignal.any([scope.signal, signal]) }));
-  return reply.accounts.map(toAccount);
+  return { accounts: reply.accounts.map(toAccount), modeInUse: reply.modeInUse };
+}
+
+/** The repository search uses the accounts of the current mode. */
+export async function listGitHubAccounts(scope: SessionScope, signal: AbortSignal): Promise<GitHubAccountRow[]> {
+  const { accounts, modeInUse } = await readGitHubConnections(scope, signal);
+  return modeInUse ? accounts.filter((a) => a.connectedBy === modeInUse) : accounts;
+}
+
+/** Reads the owner from a stored GitHub remote. */
+export function githubRepositoryOwner(remote: string | null | undefined): string | undefined {
+  if (!remote) return undefined;
+  const absolute = /^(?:https?|ssh|git):\/\//i.test(remote);
+  const prefix = absolute ? /^(?:https?|ssh|git):\/\/(?:[^/@]+@)?github\.com(?::\d+)?\//i : /^(?:[^/@]+@)?github\.com[/:]/i;
+  const start = remote.match(prefix);
+  if (!start) return undefined;
+  const path = remote.slice(start[0].length);
+  const match = path.match(/^([a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?)\/([a-z0-9_.-]+)\/?$/i);
+  const repo = match?.[2]?.replace(/\.git$/, '');
+  if (repo && repo !== '.' && repo !== '..' && repo.length <= 100) return match?.[1]?.toLowerCase();
+  return undefined;
+}
+
+/** A browser destination supplied by the server must use the web. */
+export function githubWebAddress(address: string): string | undefined {
+  if (!URL.canParse(address)) return undefined;
+  const url = new URL(address);
+  if ((url.protocol === 'https:' || url.protocol === 'http:') && !url.username && !url.password) return url.href;
+  return undefined;
+}
+
+/** Starts the server's manifest flow for the owner's account or an organization. */
+export function startGitHubApp(scope: SessionScope, organization: string | undefined, signal: AbortSignal) {
+  return call(scope, () => connections(scope).startGitHubApp({ organization }, { signal: AbortSignal.any([scope.signal, signal]) }));
+}
+
+/** Starts authorization for an existing App connection. */
+export async function authorizeGitHubApp(scope: SessionScope, login: string, signal: AbortSignal): Promise<string> {
+  const reply = await call(scope, () => connections(scope).authorizeGitHubApp({ login }, { signal: AbortSignal.any([scope.signal, signal]) }));
+  return reply.address;
 }
 
 // A connect whose outcome is open keeps its key under a digest of the token, so the token itself stays nowhere.
@@ -87,9 +125,9 @@ export async function connectGitHub(scope: SessionScope, token: string): Promise
   return reply.account && toAccount(reply.account);
 }
 
-/** Removes an account, and the server deletes its token. */
-export async function disconnectGitHub(scope: SessionScope, login: string): Promise<void> {
-  await keyedCall(scope, 'disconnect:' + login, (options) => connections(scope).disconnectGitHub({ login }, options));
+/** Removes one connection of an account. */
+export async function disconnectGitHub(scope: SessionScope, { login, connectedBy }: GitHubAccountRow): Promise<void> {
+  await keyedCall(scope, `disconnect:${connectedBy}:${login}`, (options) => connections(scope).disconnectGitHub({ login, connectedBy }, options));
 }
 
 /** One repository that a connected account reaches. `repositoryId` names the stored repository with an equal remote. */

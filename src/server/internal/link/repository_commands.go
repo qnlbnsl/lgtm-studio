@@ -127,7 +127,7 @@ func validBranchMerged(report *linkv1.BranchMerged) bool {
 	switch result := report.Result.(type) {
 	case *linkv1.BranchMerged_Merged:
 		done := report.GetMerged()
-		if done == nil || !validRequiredReportText(done.BranchHead, commitLimit) {
+		if done == nil || report.GetSigningNeedsUnlock() || !validRequiredReportText(done.BranchHead, commitLimit) {
 			return false
 		}
 		if done.AlreadyMerged != (done.MergeCommit == "") || !validReportText(done.MergeCommit, commitLimit) {
@@ -135,7 +135,8 @@ func validBranchMerged(report *linkv1.BranchMerged) bool {
 		}
 	case *linkv1.BranchMerged_Refusal:
 		if result == nil || result.Refusal < linkv1.MergeRefusal_MERGE_REFUSAL_FOLDER_MISSING ||
-			result.Refusal > linkv1.MergeRefusal_MERGE_REFUSAL_FAILED {
+			result.Refusal > linkv1.MergeRefusal_MERGE_REFUSAL_FAILED ||
+			report.GetSigningNeedsUnlock() && result.Refusal != linkv1.MergeRefusal_MERGE_REFUSAL_FAILED {
 			return false
 		}
 		conflict = result.Refusal == linkv1.MergeRefusal_MERGE_REFUSAL_CONFLICT

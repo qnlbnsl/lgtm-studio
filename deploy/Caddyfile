@@ -29,12 +29,19 @@
 	# one minute only stop reads and writes that stall. On 2026-12-02 a quiet stream lasted six
 	# minutes through Caddy 2.11.9 with these limits, over HTTP/1.1 and over h2c.
 
-	@server path /lgtm.v1.* /lgtm.link.v1.*
+	@server path /lgtm.v1.* /lgtm.link.v1.* /github/app/created /github/app/installed /github/app/authorized
 	handle @server {
 		reverse_proxy h2c://server:8080 {
 			flush_interval -1
 		}
 	}
+
+	# The App callback returns to the static website's Connections screen.
+	@connections_return {
+		path /settings
+		query section=connections
+	}
+	redir @connections_return "/#/settings?{http.request.uri.query}"
 
 	handle {
 		root * /srv/site

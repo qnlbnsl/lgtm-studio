@@ -380,7 +380,7 @@ func serveUnaryLinkWithin[Reply any, Message interface {
 	}
 
 	var reply Message
-	var refusal *connect.Error
+	var refusal, committedRefusal *connect.Error
 	err := s.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
 		machine, err := state.registry.Lock(ctx, tx, handle.machineID)
 		if errors.Is(err, machines.ErrNoMachine) {
@@ -401,6 +401,13 @@ WHERE m.machine_id = $1 AND c.stream_id = $2`, handle.machineID, handle.streamID
 			return err
 		}
 		reply, err = call(ctx, tx, state, handle.machineID, admittedRun)
+		// Some credential refusals record a state change that must commit before the
+		// refusal is sent. Ordinary link errors still roll back the transaction.
+		var withChange interface{ CommitRefusal() *connect.Error }
+		if errors.As(err, &withChange) {
+			committedRefusal = withChange.CommitRefusal()
+			return nil
+		}
 		if err == nil && proto.Size(reply) > replyLimit {
 			err = connect.NewError(connect.CodeResourceExhausted, errors.New("The link reply is too large."))
 		}
@@ -409,6 +416,8 @@ WHERE m.machine_id = $1 AND c.stream_id = $2`, handle.machineID, handle.streamID
 		return err
 	})
 	switch {
+	case err == nil && committedRefusal != nil:
+		return nil, committedRefusal
 	case err == nil:
 		return connect.NewResponse((*Reply)(reply)), nil
 	case refusal != nil:

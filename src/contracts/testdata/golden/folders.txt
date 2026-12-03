@@ -38,3 +38,18 @@ enum lgtm.link.v1.RepositoryRefusal
   2 REPOSITORY_REFUSAL_PATH_NOT_USABLE
   3 REPOSITORY_REFUSAL_NOT_READABLE
   4 REPOSITORY_REFUSAL_INITIALIZATION_FAILED
+message lgtm.link.v1.PushBranch
+  1 folder_id string
+  2 branch string
+  3 remote_branch string
+  4 resolved_path string
+  5 first_commit string optional
+message lgtm.link.v1.PushBranchResult
+  1 remote_commit string
+  2 published uint32
+  3 failure string
+  4 failure_reason lgtm.link.v1.PushFailureReason
+enum lgtm.link.v1.PushFailureReason
+  0 PUSH_FAILURE_REASON_UNSPECIFIED
+  1 PUSH_FAILURE_REASON_GITHUB_APP_REFUSED
+  2 PUSH_FAILURE_REASON_SIGNING_NEEDS_UNLOCK

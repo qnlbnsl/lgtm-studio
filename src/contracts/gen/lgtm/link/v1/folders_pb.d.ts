@@ -1,4 +1,4 @@
-// Read-only folder inspection on a machine.
+// Repository and folder operations on a machine.
 //
 // One shared filter covers Facts, HarnessesFound inventory and FolderSeen reports. It screens
 // the client key and connection token in every form the client holds before buffering or
@@ -563,6 +563,13 @@ export declare type BranchMerged = Message<"lgtm.link.v1.BranchMerged"> & {
    * @generated from field: bool conflicted_paths_cut = 6;
    */
   conflictedPathsCut: boolean;
+
+  /**
+   * True when Git could not obtain a signature for the merge commit.
+   *
+   * @generated from field: bool signing_needs_unlock = 7;
+   */
+  signingNeedsUnlock: boolean;
 };
 
 /**
@@ -772,6 +779,95 @@ export declare type BranchCommit = Message<"lgtm.link.v1.BranchCommit"> & {
  * Use `create(BranchCommitSchema)` to create a new message.
  */
 export declare const BranchCommitSchema: GenMessage<BranchCommit>;
+
+/**
+ * PushBranch asks the client to push a local branch to the repository's remote.
+ *
+ * @generated from message lgtm.link.v1.PushBranch
+ */
+export declare type PushBranch = Message<"lgtm.link.v1.PushBranch"> & {
+  /**
+   * The folder of the repository's main checkout.
+   *
+   * @generated from field: string folder_id = 1;
+   */
+  folderId: string;
+
+  /**
+   * The name of the local branch.
+   *
+   * @generated from field: string branch = 2;
+   */
+  branch: string;
+
+  /**
+   * The name of the remote branch.
+   *
+   * @generated from field: string remote_branch = 3;
+   */
+  remoteBranch: string;
+
+  /**
+   * The saved working-tree root of the main checkout, at most 8,192 bytes.
+   *
+   * @generated from field: string resolved_path = 4;
+   */
+  resolvedPath: string;
+
+  /**
+   * The saved first commit of the checkout, at most 128 bytes.
+   *
+   * @generated from field: optional string first_commit = 5;
+   */
+  firstCommit?: string | undefined;
+};
+
+/**
+ * Describes the message lgtm.link.v1.PushBranch.
+ * Use `create(PushBranchSchema)` to create a new message.
+ */
+export declare const PushBranchSchema: GenMessage<PushBranch>;
+
+/**
+ * PushBranchResult describes a completed push.
+ *
+ * @generated from message lgtm.link.v1.PushBranchResult
+ */
+export declare type PushBranchResult = Message<"lgtm.link.v1.PushBranchResult"> & {
+  /**
+   * The commit identifier at the remote branch's tip after the push.
+   *
+   * @generated from field: string remote_commit = 1;
+   */
+  remoteCommit: string;
+
+  /**
+   * The number of commits published or signed again.
+   *
+   * @generated from field: uint32 published = 2;
+   */
+  published: number;
+
+  /**
+   * The screened reason for a failed push, at most 512 bytes. Success leaves it empty.
+   *
+   * @generated from field: string failure = 3;
+   */
+  failure: string;
+
+  /**
+   * The kind of failure that needs a server action.
+   *
+   * @generated from field: lgtm.link.v1.PushFailureReason failure_reason = 4;
+   */
+  failureReason: PushFailureReason;
+};
+
+/**
+ * Describes the message lgtm.link.v1.PushBranchResult.
+ * Use `create(PushBranchResultSchema)` to create a new message.
+ */
+export declare const PushBranchResultSchema: GenMessage<PushBranchResult>;
 
 /**
  * FolderRefusal gives the server a reason to choose a fixed display sentence.
@@ -1002,4 +1098,37 @@ export enum MergeRefusal {
  * Describes the enum lgtm.link.v1.MergeRefusal.
  */
 export declare const MergeRefusalSchema: GenEnum<MergeRefusal>;
+
+/**
+ * PushFailureReason names failures that need a server action.
+ *
+ * @generated from enum lgtm.link.v1.PushFailureReason
+ */
+export enum PushFailureReason {
+  /**
+   * The push succeeded or has no special failure reason.
+   *
+   * @generated from enum value: PUSH_FAILURE_REASON_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * GitHub refused the installation credential while publishing.
+   *
+   * @generated from enum value: PUSH_FAILURE_REASON_GITHUB_APP_REFUSED = 1;
+   */
+  GITHUB_APP_REFUSED = 1,
+
+  /**
+   * Git could not sign with the machine's configured key.
+   *
+   * @generated from enum value: PUSH_FAILURE_REASON_SIGNING_NEEDS_UNLOCK = 2;
+   */
+  SIGNING_NEEDS_UNLOCK = 2,
+}
+
+/**
+ * Describes the enum lgtm.link.v1.PushFailureReason.
+ */
+export declare const PushFailureReasonSchema: GenEnum<PushFailureReason>;
 

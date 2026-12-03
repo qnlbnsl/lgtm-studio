@@ -333,3 +333,29 @@ func cleanText(text string) string {
 	}, text)
 	return strings.Join(strings.Fields(text), " ")
 }
+
+// RecordGitHubPushFailure adds a bell entry when a push credential becomes unusable.
+func RecordGitHubPushFailure(ctx context.Context, tx *store.Tx, sentence string) error {
+	return recordOperationFailure(ctx, tx, sentence, "/settings?section=connections")
+}
+
+// RecordSigningFailure adds a bell entry naming the machine with the locked key.
+func RecordSigningFailure(ctx context.Context, tx *store.Tx, machine string) error {
+	return recordOperationFailure(ctx, tx, "Signing needs the key unlocked on "+machine+".", "/machines")
+}
+
+func recordOperationFailure(ctx context.Context, tx *store.Tx, sentence, route string) error {
+	id, err := store.NewID()
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `
+INSERT INTO notifications (id, event, source_id, source_key, title, route, created_at, state, active)
+VALUES ($1, $2, $1, $1, $3, $4, clock_timestamp(), $5, false)`,
+		id, int16(lgtmv1.NotifyEvent_NOTIFY_EVENT_AGENT_FAILED), sentence, route,
+		int16(lgtmv1.DeliveryState_DELIVERY_STATE_NO_CARRIER))
+	if err != nil {
+		return err
+	}
+	return recordNotification(tx, id, store.Saved)
+}

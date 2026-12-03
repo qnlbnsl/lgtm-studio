@@ -166,7 +166,9 @@ type ServiceSettings struct {
 	WorkspaceFolder string `protobuf:"bytes,11,opt,name=workspace_folder,json=workspaceFolder,proto3" json:"workspace_folder,omitempty"`
 	// True when a new team starts with need-to-know on. False by default. From sprint I. The
 	// permission level of new agents is PermissionSettings.lead_level of RequestService.
-	NeedToKnow    bool `protobuf:"varint,12,opt,name=need_to_know,json=needToKnow,proto3" json:"need_to_know,omitempty"`
+	NeedToKnow bool `protobuf:"varint,12,opt,name=need_to_know,json=needToKnow,proto3" json:"need_to_know,omitempty"`
+	// The mode the server uses for GitHub. The server refuses a mode with no connected account.
+	GithubMode    GithubMode `protobuf:"varint,13,opt,name=github_mode,json=githubMode,proto3,enum=lgtm.v1.GithubMode" json:"github_mode,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -276,6 +278,13 @@ func (x *ServiceSettings) GetNeedToKnow() bool {
 		return x.NeedToKnow
 	}
 	return false
+}
+
+func (x *ServiceSettings) GetGithubMode() GithubMode {
+	if x != nil {
+		return x.GithubMode
+	}
+	return GithubMode_GITHUB_MODE_UNSPECIFIED
 }
 
 // GitMessagesModel is the model that writes commit messages.
@@ -1146,7 +1155,7 @@ var File_lgtm_v1_settings_proto protoreflect.FileDescriptor
 
 const file_lgtm_v1_settings_proto_rawDesc = "" +
 	"\n" +
-	"\x16lgtm/v1/settings.proto\x12\algtm.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x14lgtm/v1/common.proto\x1a\x16lgtm/v1/projects.proto\"\x8f\x04\n" +
+	"\x16lgtm/v1/settings.proto\x12\algtm.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x14lgtm/v1/common.proto\x1a\x19lgtm/v1/connections.proto\x1a\x16lgtm/v1/projects.proto\"\xc5\x04\n" +
 	"\x0fServiceSettings\x12\x1a\n" +
 	"\brevision\x18\x01 \x01(\x04R\brevision\x120\n" +
 	"\x14remove_agent_credits\x18\x02 \x01(\bR\x12removeAgentCredits\x12%\n" +
@@ -1160,7 +1169,9 @@ const file_lgtm_v1_settings_proto_rawDesc = "" +
 	" \x01(\bR\ffirstRunDone\x12)\n" +
 	"\x10workspace_folder\x18\v \x01(\tR\x0fworkspaceFolder\x12 \n" +
 	"\fneed_to_know\x18\f \x01(\bR\n" +
-	"needToKnowB\x0f\n" +
+	"needToKnow\x124\n" +
+	"\vgithub_mode\x18\r \x01(\x0e2\x13.lgtm.v1.GithubModeR\n" +
+	"githubModeB\x0f\n" +
 	"\r_git_messagesJ\x04\b\x05\x10\x06\"w\n" +
 	"\x10GitMessagesModel\x12\x18\n" +
 	"\aharness\x18\x01 \x01(\tR\aharness\x12\x19\n" +
@@ -1272,38 +1283,40 @@ var file_lgtm_v1_settings_proto_goTypes = []any{
 	(*RestartServerRequest)(nil),         // 15: lgtm.v1.RestartServerRequest
 	(*RestartServerResponse)(nil),        // 16: lgtm.v1.RestartServerResponse
 	(GithubAs)(0),                        // 17: lgtm.v1.GithubAs
-	(*FeedPosition)(nil),                 // 18: lgtm.v1.FeedPosition
-	(*timestamppb.Timestamp)(nil),        // 19: google.protobuf.Timestamp
+	(GithubMode)(0),                      // 18: lgtm.v1.GithubMode
+	(*FeedPosition)(nil),                 // 19: lgtm.v1.FeedPosition
+	(*timestamppb.Timestamp)(nil),        // 20: google.protobuf.Timestamp
 }
 var file_lgtm_v1_settings_proto_depIdxs = []int32{
 	17, // 0: lgtm.v1.ServiceSettings.github_as:type_name -> lgtm.v1.GithubAs
 	3,  // 1: lgtm.v1.ServiceSettings.git_messages:type_name -> lgtm.v1.GitMessagesModel
 	4,  // 2: lgtm.v1.ServiceSettings.stall:type_name -> lgtm.v1.StallWatch
-	2,  // 3: lgtm.v1.ServiceSettingsView.settings:type_name -> lgtm.v1.ServiceSettings
-	8,  // 4: lgtm.v1.WatchServiceSettingsResponse.all:type_name -> lgtm.v1.ServiceSettingsViewList
-	5,  // 5: lgtm.v1.WatchServiceSettingsResponse.saved:type_name -> lgtm.v1.ServiceSettingsView
-	18, // 6: lgtm.v1.WatchServiceSettingsResponse.position:type_name -> lgtm.v1.FeedPosition
-	5,  // 7: lgtm.v1.ServiceSettingsViewList.views:type_name -> lgtm.v1.ServiceSettingsView
-	2,  // 8: lgtm.v1.SetServiceSettingsRequest.settings:type_name -> lgtm.v1.ServiceSettings
-	2,  // 9: lgtm.v1.SetServiceSettingsResponse.settings:type_name -> lgtm.v1.ServiceSettings
-	19, // 10: lgtm.v1.GetServerStatusResponse.started_at:type_name -> google.protobuf.Timestamp
-	0,  // 11: lgtm.v1.GetServerStatusResponse.vault:type_name -> lgtm.v1.VaultState
-	1,  // 12: lgtm.v1.CheckForUpdateResponse.result:type_name -> lgtm.v1.UpdateCheck
-	6,  // 13: lgtm.v1.SettingsService.WatchServiceSettings:input_type -> lgtm.v1.WatchServiceSettingsRequest
-	9,  // 14: lgtm.v1.SettingsService.SetServiceSettings:input_type -> lgtm.v1.SetServiceSettingsRequest
-	11, // 15: lgtm.v1.SettingsService.GetServerStatus:input_type -> lgtm.v1.GetServerStatusRequest
-	13, // 16: lgtm.v1.SettingsService.CheckForUpdate:input_type -> lgtm.v1.CheckForUpdateRequest
-	15, // 17: lgtm.v1.SettingsService.RestartServer:input_type -> lgtm.v1.RestartServerRequest
-	7,  // 18: lgtm.v1.SettingsService.WatchServiceSettings:output_type -> lgtm.v1.WatchServiceSettingsResponse
-	10, // 19: lgtm.v1.SettingsService.SetServiceSettings:output_type -> lgtm.v1.SetServiceSettingsResponse
-	12, // 20: lgtm.v1.SettingsService.GetServerStatus:output_type -> lgtm.v1.GetServerStatusResponse
-	14, // 21: lgtm.v1.SettingsService.CheckForUpdate:output_type -> lgtm.v1.CheckForUpdateResponse
-	16, // 22: lgtm.v1.SettingsService.RestartServer:output_type -> lgtm.v1.RestartServerResponse
-	18, // [18:23] is the sub-list for method output_type
-	13, // [13:18] is the sub-list for method input_type
-	13, // [13:13] is the sub-list for extension type_name
-	13, // [13:13] is the sub-list for extension extendee
-	0,  // [0:13] is the sub-list for field type_name
+	18, // 3: lgtm.v1.ServiceSettings.github_mode:type_name -> lgtm.v1.GithubMode
+	2,  // 4: lgtm.v1.ServiceSettingsView.settings:type_name -> lgtm.v1.ServiceSettings
+	8,  // 5: lgtm.v1.WatchServiceSettingsResponse.all:type_name -> lgtm.v1.ServiceSettingsViewList
+	5,  // 6: lgtm.v1.WatchServiceSettingsResponse.saved:type_name -> lgtm.v1.ServiceSettingsView
+	19, // 7: lgtm.v1.WatchServiceSettingsResponse.position:type_name -> lgtm.v1.FeedPosition
+	5,  // 8: lgtm.v1.ServiceSettingsViewList.views:type_name -> lgtm.v1.ServiceSettingsView
+	2,  // 9: lgtm.v1.SetServiceSettingsRequest.settings:type_name -> lgtm.v1.ServiceSettings
+	2,  // 10: lgtm.v1.SetServiceSettingsResponse.settings:type_name -> lgtm.v1.ServiceSettings
+	20, // 11: lgtm.v1.GetServerStatusResponse.started_at:type_name -> google.protobuf.Timestamp
+	0,  // 12: lgtm.v1.GetServerStatusResponse.vault:type_name -> lgtm.v1.VaultState
+	1,  // 13: lgtm.v1.CheckForUpdateResponse.result:type_name -> lgtm.v1.UpdateCheck
+	6,  // 14: lgtm.v1.SettingsService.WatchServiceSettings:input_type -> lgtm.v1.WatchServiceSettingsRequest
+	9,  // 15: lgtm.v1.SettingsService.SetServiceSettings:input_type -> lgtm.v1.SetServiceSettingsRequest
+	11, // 16: lgtm.v1.SettingsService.GetServerStatus:input_type -> lgtm.v1.GetServerStatusRequest
+	13, // 17: lgtm.v1.SettingsService.CheckForUpdate:input_type -> lgtm.v1.CheckForUpdateRequest
+	15, // 18: lgtm.v1.SettingsService.RestartServer:input_type -> lgtm.v1.RestartServerRequest
+	7,  // 19: lgtm.v1.SettingsService.WatchServiceSettings:output_type -> lgtm.v1.WatchServiceSettingsResponse
+	10, // 20: lgtm.v1.SettingsService.SetServiceSettings:output_type -> lgtm.v1.SetServiceSettingsResponse
+	12, // 21: lgtm.v1.SettingsService.GetServerStatus:output_type -> lgtm.v1.GetServerStatusResponse
+	14, // 22: lgtm.v1.SettingsService.CheckForUpdate:output_type -> lgtm.v1.CheckForUpdateResponse
+	16, // 23: lgtm.v1.SettingsService.RestartServer:output_type -> lgtm.v1.RestartServerResponse
+	19, // [19:24] is the sub-list for method output_type
+	14, // [14:19] is the sub-list for method input_type
+	14, // [14:14] is the sub-list for extension type_name
+	14, // [14:14] is the sub-list for extension extendee
+	0,  // [0:14] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_v1_settings_proto_init() }
@@ -1312,6 +1325,7 @@ func file_lgtm_v1_settings_proto_init() {
 		return
 	}
 	file_lgtm_v1_common_proto_init()
+	file_lgtm_v1_connections_proto_init()
 	file_lgtm_v1_projects_proto_init()
 	file_lgtm_v1_settings_proto_msgTypes[0].OneofWrappers = []any{}
 	file_lgtm_v1_settings_proto_msgTypes[1].OneofWrappers = []any{}

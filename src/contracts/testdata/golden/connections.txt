@@ -1,20 +1,49 @@
 rpc lgtm.v1.ConnectionService.ListGitHubAccounts lgtm.v1.ListGitHubAccountsRequest lgtm.v1.ListGitHubAccountsResponse
 rpc lgtm.v1.ConnectionService.ConnectGitHub lgtm.v1.ConnectGitHubRequest lgtm.v1.ConnectGitHubResponse
+rpc lgtm.v1.ConnectionService.StartGitHubApp lgtm.v1.StartGitHubAppRequest lgtm.v1.StartGitHubAppResponse
+rpc lgtm.v1.ConnectionService.AuthorizeGitHubApp lgtm.v1.AuthorizeGitHubAppRequest lgtm.v1.AuthorizeGitHubAppResponse
 rpc lgtm.v1.ConnectionService.DisconnectGitHub lgtm.v1.DisconnectGitHubRequest lgtm.v1.DisconnectGitHubResponse
 rpc lgtm.v1.ConnectionService.SearchGitHubRepositories lgtm.v1.SearchGitHubRepositoriesRequest lgtm.v1.SearchGitHubRepositoriesResponse
 message lgtm.v1.ListGitHubAccountsRequest
 message lgtm.v1.ListGitHubAccountsResponse
   1 accounts lgtm.v1.GitHubAccount repeated
+  2 mode_in_use lgtm.v1.GithubMode
+enum lgtm.v1.GithubMode
+  0 GITHUB_MODE_UNSPECIFIED
+  1 GITHUB_MODE_APP
+  2 GITHUB_MODE_TOKEN
+enum lgtm.v1.GithubAccountKind
+  0 GITHUB_ACCOUNT_KIND_UNSPECIFIED
+  1 GITHUB_ACCOUNT_KIND_PERSONAL
+  2 GITHUB_ACCOUNT_KIND_ORGANIZATION
 message lgtm.v1.GitHubAccount
   1 login string
   2 connected_at google.protobuf.Timestamp
   3 refused bool
+  4 connected_by lgtm.v1.GithubMode
+  5 kind lgtm.v1.GithubAccountKind
+  6 all_repositories bool
+  7 repository_count uint32
+  8 bot_name string
+  9 app_link string
+  10 installation_link string
+  11 owner_authorized bool
 message lgtm.v1.ConnectGitHubRequest
   1 token string
 message lgtm.v1.ConnectGitHubResponse
   1 account lgtm.v1.GitHubAccount
+message lgtm.v1.StartGitHubAppRequest
+  1 organization string optional
+message lgtm.v1.StartGitHubAppResponse
+  1 post_address string
+  2 manifest string
+message lgtm.v1.AuthorizeGitHubAppRequest
+  1 login string
+message lgtm.v1.AuthorizeGitHubAppResponse
+  1 address string
 message lgtm.v1.DisconnectGitHubRequest
   1 login string
+  2 connected_by lgtm.v1.GithubMode
 message lgtm.v1.DisconnectGitHubResponse
 message lgtm.v1.SearchGitHubRepositoriesRequest
   1 login string optional
@@ -33,3 +62,17 @@ message lgtm.v1.GitHubRepository
   7 ssh_link string
   8 pushed_at google.protobuf.Timestamp
   9 repository_id string optional
+message lgtm.v1.ServiceSettings
+  1 revision uint64
+  2 remove_agent_credits bool
+  3 public_address string
+  4 github_as lgtm.v1.GithubAs
+  6 git_messages lgtm.v1.GitMessagesModel optional
+  7 terminals_enabled bool
+  8 stall lgtm.v1.StallWatch
+  9 phone_offer_dismissed bool
+  10 first_run_done bool
+  11 workspace_folder string
+  12 need_to_know bool
+  13 github_mode lgtm.v1.GithubMode
+  reserved 5-5

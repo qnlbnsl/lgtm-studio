@@ -12,6 +12,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/signing"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
@@ -51,8 +52,9 @@ type MergeOptions struct {
 
 // MergeResult is a merge that was made or found made, or the fixed reason it was refused.
 type MergeResult struct {
-	Done    *linkv1.MergeDone
-	Refusal linkv1.MergeRefusal
+	Done               *linkv1.MergeDone
+	Refusal            linkv1.MergeRefusal
+	SigningNeedsUnlock bool
 	// Conflicted holds the conflicted paths of a refusal with MERGE_REFUSAL_CONFLICT.
 	Conflicted []string
 	// ConflictedCut says that a conflicted path was left out.
@@ -113,7 +115,9 @@ func MergeBranch(ctx context.Context, command *linkv1.MergeBranch, opts MergeOpt
 		if !m.undo() {
 			return MergeResult{}, ErrMergeUnknown
 		}
-		return mergeRefused(linkv1.MergeRefusal_MERGE_REFUSAL_FAILED), nil
+		refused := mergeRefused(linkv1.MergeRefusal_MERGE_REFUSAL_FAILED)
+		refused.SigningNeedsUnlock = errors.Is(err, signing.ErrUnlock)
+		return refused, nil
 	}
 	if m.temporary != "" {
 		// A worktree that stays does not change the result: a merge is made, and a refused one was
@@ -207,7 +211,8 @@ func (m *merge) run(ctx context.Context) (MergeResult, error) {
 	}
 
 	args := []string{}
-	if identity := m.command.GetIdentity(); identity != nil {
+	identity := m.command.GetIdentity()
+	if identity != nil {
 		// The account that pushes for the project names the merge commit (stage 2, part 9).
 		if !ValidIdentity(identity) {
 			return mergeRefused(linkv1.MergeRefusal_MERGE_REFUSAL_FAILED), nil
@@ -227,13 +232,31 @@ func (m *merge) run(ctx context.Context) (MergeResult, error) {
 	if strings.TrimSpace(message) == "" {
 		message = fmt.Sprintf("Merge branch '%s' into %s", branch, target)
 	}
+	env := repositoryGitEnvironment(true)
+	var wanted bool
+	if signing.Bot(identity) {
+		args = append(args, "-c", "commit.gpgSign=false")
+	} else {
+		var err error
+		wanted, err = signing.Wanted(ctx, m.git, m.dir, env)
+		if err != nil {
+			return MergeResult{}, err
+		}
+	}
 	args = append(args, "merge", "--no-ff", "--no-verify", "--no-edit", "--no-stat", "--quiet", "-m", message, branchHead)
 	m.started = true
-	_, code, err := m.git1(ctx, m.dir, args...)
-	if err != nil {
+	safety := []string{"-c", "core.hooksPath=" + os.DevNull, "-c", "core.fsmonitor=false"}
+	_, err = signing.Run(ctx, m.git, m.dir, env, append(safety, args...)...)
+	if errors.Is(err, signing.ErrUnlock) {
+		if wanted {
+			return MergeResult{}, err
+		}
+		return MergeResult{}, errFolderUnreadable
+	}
+	if ctx.Err() != nil {
 		return MergeResult{}, err
 	}
-	if code != 0 {
+	if err != nil {
 		return m.refuseMerge(ctx)
 	}
 	merged, err := gitCommit(ctx, m.git, m.dir, "HEAD", true)
