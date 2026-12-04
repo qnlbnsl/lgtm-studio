@@ -103,14 +103,16 @@ func (p *Part) sendNext(ctx context.Context, tx *store.Tx, machineID string) err
 		return err
 	}
 	var r runRecord
-	var folderID, eventName string
+	var folderID, eventName, repositoryName, remote string
 	var payload []byte
 	var attempt int16
 	err := tx.QueryRow(ctx, `
 SELECT r.id, coalesce(r.project_id, ''), r.repository_id, r.checkout_path, r.commit, r.path, r.branch,
     r.event_name, r.event_payload, r.attempt,
     coalesce((SELECT f.id FROM repository_folders f WHERE f.repository_id = r.repository_id AND f.machine_id = r.machine_id
-        ORDER BY (f.resolved_path = r.checkout_path) DESC, f.id LIMIT 1), '')
+        ORDER BY (f.resolved_path = r.checkout_path) DESC, f.id LIMIT 1), ''),
+    coalesce((SELECT name FROM repositories WHERE id = r.repository_id), ''),
+    coalesce((SELECT remote FROM repositories WHERE id = r.repository_id), '')
 FROM action_runs r
 WHERE r.machine_id = $1 AND r.state = 1 AND NOT r.sent
   AND (r.concurrency_group = '' OR NOT EXISTS (
@@ -118,7 +120,7 @@ WHERE r.machine_id = $1 AND r.state = 1 AND NOT r.sent
       AND older.state <= 2 AND (older.created_at, older.id) < (r.created_at, r.id)))
 ORDER BY r.created_at, r.id LIMIT 1 FOR UPDATE`, machineID).Scan(
 		&r.id, &r.place.projectID, &r.repositoryID, &r.checkoutPath, &r.commit, &r.path, &r.branch,
-		&eventName, &payload, &attempt, &folderID)
+		&eventName, &payload, &attempt, &folderID, &repositoryName, &remote)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
@@ -132,6 +134,7 @@ ORDER BY r.created_at, r.id LIMIT 1 FOR UPDATE`, machineID).Scan(
 	_, err = p.commands.EnqueueCommand(ctx, tx, machineID, &linkv1.Command{Action: &linkv1.Command_RunAction{RunAction: &linkv1.RunAction{
 		RunId: r.id, CheckoutPath: r.checkoutPath, Commit: r.commit, File: r.path, Branch: r.branch,
 		EventName: eventName, EventPayload: payload, FolderId: folderID, Attempt: uint32(attempt),
+		Repository: runRepository(repositoryName, remote),
 	}}}, commandLife)
 	if errors.Is(err, link.ErrUnknownMachine) {
 		return p.endRun(ctx, tx, r.id, lgtmv1.RunState_RUN_STATE_ERRORED, sentenceMachineRemoved, nil)

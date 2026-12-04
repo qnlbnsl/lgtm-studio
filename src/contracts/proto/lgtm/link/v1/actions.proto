@@ -27,6 +27,9 @@ message RunAction {
   string folder_id = 8;
   // The first run is attempt 1. Its single local retry is attempt 2.
   uint32 attempt = 9;
+  // The repository as owner/name, which the run names as GITHUB_REPOSITORY: the owner and name of
+  // the repository's GitHub remote, or "local/" and the repository's name without one.
+  string repository = 10;
 }
 
 // CancelActionRun stops a run. The command expires after 2 minutes.

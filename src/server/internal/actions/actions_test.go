@@ -111,7 +111,7 @@ type fixture struct {
 func newFixture(t *testing.T) *fixture {
 	db := migrated.NewStore(t, "actions", Migrations())
 	statements := []string{`
-CREATE TABLE repositories (id text PRIMARY KEY, main_branch text NOT NULL);
+CREATE TABLE repositories (id text PRIMARY KEY, main_branch text NOT NULL, name text NOT NULL DEFAULT 'shop', remote text);
 CREATE TABLE repository_folders (id text PRIMARY KEY, repository_id text NOT NULL, machine_id text NOT NULL,
     resolved_path text NOT NULL);
 CREATE TABLE projects (id text PRIMARY KEY, repository_id text NOT NULL, lead_agent_id text NOT NULL,

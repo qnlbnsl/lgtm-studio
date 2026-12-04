@@ -91,11 +91,16 @@ ORDER BY handled_at DESC, key DESC LIMIT 1`, prefix, key).Scan(&prior)
 	}
 }
 
-var workflowExpression = regexp.MustCompile(`\$\{\{(.*?)\}\}`)
+// workflowExpression matches an expression, also one that a folded or literal block of YAML spreads
+// over several lines.
+var workflowExpression = regexp.MustCompile(`(?s)\$\{\{(.*?)\}\}`)
+
+// lineBreaks folds the line breaks and tabs inside an expression to spaces, as GitHub reads them.
+var lineBreaks = strings.NewReplacer("\r\n", " ", "\n", " ", "\r", " ", "\t", " ")
 
 func interpolateWorkflow(text string, values map[string]any) string {
 	return workflowExpression.ReplaceAllStringFunc(text, func(match string) string {
-		return workflowString(workflowValue(strings.TrimSpace(match[3:len(match)-2]), values))
+		return workflowString(workflowValue(strings.TrimSpace(lineBreaks.Replace(match[3:len(match)-2])), values))
 	})
 }
 
