@@ -77,6 +77,71 @@ func (RunMode) EnumDescriptor() ([]byte, []int) {
 	return file_lgtm_v1_harness_settings_proto_rawDescGZIP(), []int{0}
 }
 
+// InteractiveSupport says whether a harness can run in RUN_MODE_INTERACTIVE, for one machine or
+// for the whole service. The interactive run mode slice.
+type InteractiveSupport int32
+
+const (
+	// Not reported. It reads as INTERACTIVE_SUPPORT_HARNESS_UNPROVEN.
+	InteractiveSupport_INTERACTIVE_SUPPORT_UNSPECIFIED InteractiveSupport = 0
+	// The pinned harness's native lifecycle is proven, and the machine reports a keeper for it. For
+	// the whole service, at least one machine does.
+	InteractiveSupport_INTERACTIVE_SUPPORT_AVAILABLE InteractiveSupport = 1
+	// The native lifecycle of the pinned harness is not proven: creation, resume, initialisation,
+	// prompt delivery, idle detection or recovery.
+	InteractiveSupport_INTERACTIVE_SUPPORT_HARNESS_UNPROVEN InteractiveSupport = 2
+	// The pinned harness is proven, but the machine does not report a keeper for it.
+	InteractiveSupport_INTERACTIVE_SUPPORT_MACHINE_UNSUPPORTED InteractiveSupport = 3
+	// The pinned harness is proven, but no machine reports a keeper for it. Only for the whole
+	// service.
+	InteractiveSupport_INTERACTIVE_SUPPORT_NO_MACHINE InteractiveSupport = 4
+)
+
+// Enum value maps for InteractiveSupport.
+var (
+	InteractiveSupport_name = map[int32]string{
+		0: "INTERACTIVE_SUPPORT_UNSPECIFIED",
+		1: "INTERACTIVE_SUPPORT_AVAILABLE",
+		2: "INTERACTIVE_SUPPORT_HARNESS_UNPROVEN",
+		3: "INTERACTIVE_SUPPORT_MACHINE_UNSUPPORTED",
+		4: "INTERACTIVE_SUPPORT_NO_MACHINE",
+	}
+	InteractiveSupport_value = map[string]int32{
+		"INTERACTIVE_SUPPORT_UNSPECIFIED":         0,
+		"INTERACTIVE_SUPPORT_AVAILABLE":           1,
+		"INTERACTIVE_SUPPORT_HARNESS_UNPROVEN":    2,
+		"INTERACTIVE_SUPPORT_MACHINE_UNSUPPORTED": 3,
+		"INTERACTIVE_SUPPORT_NO_MACHINE":          4,
+	}
+)
+
+func (x InteractiveSupport) Enum() *InteractiveSupport {
+	p := new(InteractiveSupport)
+	*p = x
+	return p
+}
+
+func (x InteractiveSupport) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (InteractiveSupport) Descriptor() protoreflect.EnumDescriptor {
+	return file_lgtm_v1_harness_settings_proto_enumTypes[1].Descriptor()
+}
+
+func (InteractiveSupport) Type() protoreflect.EnumType {
+	return &file_lgtm_v1_harness_settings_proto_enumTypes[1]
+}
+
+func (x InteractiveSupport) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use InteractiveSupport.Descriptor instead.
+func (InteractiveSupport) EnumDescriptor() ([]byte, []int) {
+	return file_lgtm_v1_harness_settings_proto_rawDescGZIP(), []int{1}
+}
+
 type HarnessInstallState int32
 
 const (
@@ -113,11 +178,11 @@ func (x HarnessInstallState) String() string {
 }
 
 func (HarnessInstallState) Descriptor() protoreflect.EnumDescriptor {
-	return file_lgtm_v1_harness_settings_proto_enumTypes[1].Descriptor()
+	return file_lgtm_v1_harness_settings_proto_enumTypes[2].Descriptor()
 }
 
 func (HarnessInstallState) Type() protoreflect.EnumType {
-	return &file_lgtm_v1_harness_settings_proto_enumTypes[1]
+	return &file_lgtm_v1_harness_settings_proto_enumTypes[2]
 }
 
 func (x HarnessInstallState) Number() protoreflect.EnumNumber {
@@ -126,7 +191,7 @@ func (x HarnessInstallState) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use HarnessInstallState.Descriptor instead.
 func (HarnessInstallState) EnumDescriptor() ([]byte, []int) {
-	return file_lgtm_v1_harness_settings_proto_rawDescGZIP(), []int{1}
+	return file_lgtm_v1_harness_settings_proto_rawDescGZIP(), []int{2}
 }
 
 // HarnessSettings are the settings of harnesses.
@@ -211,10 +276,18 @@ type HarnessDefault struct {
 	ModelId *string `protobuf:"bytes,2,opt,name=model_id,json=modelId,proto3,oneof" json:"model_id,omitempty"`
 	// The default effort. Absent for the model's default.
 	EffortId *string `protobuf:"bytes,3,opt,name=effort_id,json=effortId,proto3,oneof" json:"effort_id,omitempty"`
-	// The mode in which new agents of the harness start. Unspecified means ACP.
-	RunMode       RunMode `protobuf:"varint,4,opt,name=run_mode,json=runMode,proto3,enum=lgtm.v1.RunMode" json:"run_mode,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	// The mode in which new agents of the harness start. Unspecified means ACP. A new agent keeps
+	// the mode with its saved session. A new agent in RUN_MODE_INTERACTIVE on a machine whose
+	// HarnessChoice for the harness is not INTERACTIVE_SUPPORT_AVAILABLE is refused with
+	// `failed_precondition` and "Interactive is not available on this machine." The interactive
+	// run mode slice.
+	RunMode RunMode `protobuf:"varint,4,opt,name=run_mode,json=runMode,proto3,enum=lgtm.v1.RunMode" json:"run_mode,omitempty"`
+	// Whether the harness can run in RUN_MODE_INTERACTIVE, and why not. Set only by the server,
+	// from the pinned harness and the machines' HarnessChoice records. The interactive run mode
+	// slice.
+	InteractiveSupport InteractiveSupport `protobuf:"varint,5,opt,name=interactive_support,json=interactiveSupport,proto3,enum=lgtm.v1.InteractiveSupport" json:"interactive_support,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *HarnessDefault) Reset() {
@@ -273,6 +346,13 @@ func (x *HarnessDefault) GetRunMode() RunMode {
 		return x.RunMode
 	}
 	return RunMode_RUN_MODE_UNSPECIFIED
+}
+
+func (x *HarnessDefault) GetInteractiveSupport() InteractiveSupport {
+	if x != nil {
+		return x.InteractiveSupport
+	}
+	return InteractiveSupport_INTERACTIVE_SUPPORT_UNSPECIFIED
 }
 
 // WatchHarnessSettingsRequest asks for the settings and their changes.
@@ -1647,12 +1727,13 @@ const file_lgtm_v1_harness_settings_proto_rawDesc = "" +
 	"\tharnesses\x18\x04 \x03(\v2\x17.lgtm.v1.HarnessDefaultR\tharnessesB\x0f\n" +
 	"\r_lead_harnessB\x10\n" +
 	"\x0e_lead_model_idB\x11\n" +
-	"\x0f_lead_effort_id\"\xb4\x01\n" +
+	"\x0f_lead_effort_id\"\x82\x02\n" +
 	"\x0eHarnessDefault\x12\x18\n" +
 	"\aharness\x18\x01 \x01(\tR\aharness\x12\x1e\n" +
 	"\bmodel_id\x18\x02 \x01(\tH\x00R\amodelId\x88\x01\x01\x12 \n" +
 	"\teffort_id\x18\x03 \x01(\tH\x01R\beffortId\x88\x01\x01\x12+\n" +
-	"\brun_mode\x18\x04 \x01(\x0e2\x10.lgtm.v1.RunModeR\arunModeB\v\n" +
+	"\brun_mode\x18\x04 \x01(\x0e2\x10.lgtm.v1.RunModeR\arunMode\x12L\n" +
+	"\x13interactive_support\x18\x05 \x01(\x0e2\x1b.lgtm.v1.InteractiveSupportR\x12interactiveSupportB\v\n" +
 	"\t_model_idB\f\n" +
 	"\n" +
 	"_effort_id\"\x1d\n" +
@@ -1750,7 +1831,13 @@ const file_lgtm_v1_harness_settings_proto_rawDesc = "" +
 	"\aRunMode\x12\x18\n" +
 	"\x14RUN_MODE_UNSPECIFIED\x10\x00\x12\x10\n" +
 	"\fRUN_MODE_ACP\x10\x01\x12\x18\n" +
-	"\x14RUN_MODE_INTERACTIVE\x10\x02*\xa6\x01\n" +
+	"\x14RUN_MODE_INTERACTIVE\x10\x02*\xd7\x01\n" +
+	"\x12InteractiveSupport\x12#\n" +
+	"\x1fINTERACTIVE_SUPPORT_UNSPECIFIED\x10\x00\x12!\n" +
+	"\x1dINTERACTIVE_SUPPORT_AVAILABLE\x10\x01\x12(\n" +
+	"$INTERACTIVE_SUPPORT_HARNESS_UNPROVEN\x10\x02\x12+\n" +
+	"'INTERACTIVE_SUPPORT_MACHINE_UNSUPPORTED\x10\x03\x12\"\n" +
+	"\x1eINTERACTIVE_SUPPORT_NO_MACHINE\x10\x04*\xa6\x01\n" +
 	"\x13HarnessInstallState\x12%\n" +
 	"!HARNESS_INSTALL_STATE_UNSPECIFIED\x10\x00\x12!\n" +
 	"\x1dHARNESS_INSTALL_STATE_RUNNING\x10\x01\x12#\n" +
@@ -1779,79 +1866,81 @@ func file_lgtm_v1_harness_settings_proto_rawDescGZIP() []byte {
 	return file_lgtm_v1_harness_settings_proto_rawDescData
 }
 
-var file_lgtm_v1_harness_settings_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
+var file_lgtm_v1_harness_settings_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
 var file_lgtm_v1_harness_settings_proto_msgTypes = make([]protoimpl.MessageInfo, 25)
 var file_lgtm_v1_harness_settings_proto_goTypes = []any{
 	(RunMode)(0),                         // 0: lgtm.v1.RunMode
-	(HarnessInstallState)(0),             // 1: lgtm.v1.HarnessInstallState
-	(*HarnessSettings)(nil),              // 2: lgtm.v1.HarnessSettings
-	(*HarnessDefault)(nil),               // 3: lgtm.v1.HarnessDefault
-	(*WatchHarnessSettingsRequest)(nil),  // 4: lgtm.v1.WatchHarnessSettingsRequest
-	(*WatchHarnessSettingsResponse)(nil), // 5: lgtm.v1.WatchHarnessSettingsResponse
-	(*HarnessSettingsList)(nil),          // 6: lgtm.v1.HarnessSettingsList
-	(*SetHarnessSettingsRequest)(nil),    // 7: lgtm.v1.SetHarnessSettingsRequest
-	(*SetHarnessSettingsResponse)(nil),   // 8: lgtm.v1.SetHarnessSettingsResponse
-	(*WatchModelsRequest)(nil),           // 9: lgtm.v1.WatchModelsRequest
-	(*WatchModelsResponse)(nil),          // 10: lgtm.v1.WatchModelsResponse
-	(*ModelTableList)(nil),               // 11: lgtm.v1.ModelTableList
-	(*ModelTable)(nil),                   // 12: lgtm.v1.ModelTable
-	(*ModelRow)(nil),                     // 13: lgtm.v1.ModelRow
-	(*ModelChoice)(nil),                  // 14: lgtm.v1.ModelChoice
-	(*SaveModelRowRequest)(nil),          // 15: lgtm.v1.SaveModelRowRequest
-	(*SaveModelRowResponse)(nil),         // 16: lgtm.v1.SaveModelRowResponse
-	(*ApproveModelRowRequest)(nil),       // 17: lgtm.v1.ApproveModelRowRequest
-	(*ApproveModelRowResponse)(nil),      // 18: lgtm.v1.ApproveModelRowResponse
-	(*RefuseModelRowRequest)(nil),        // 19: lgtm.v1.RefuseModelRowRequest
-	(*RefuseModelRowResponse)(nil),       // 20: lgtm.v1.RefuseModelRowResponse
-	(*InstallHarnessRequest)(nil),        // 21: lgtm.v1.InstallHarnessRequest
-	(*InstallHarnessResponse)(nil),       // 22: lgtm.v1.InstallHarnessResponse
-	(*FollowHarnessInstallRequest)(nil),  // 23: lgtm.v1.FollowHarnessInstallRequest
-	(*FollowHarnessInstallResponse)(nil), // 24: lgtm.v1.FollowHarnessInstallResponse
-	(*ReadOwnSettingsRequest)(nil),       // 25: lgtm.v1.ReadOwnSettingsRequest
-	(*ReadOwnSettingsResponse)(nil),      // 26: lgtm.v1.ReadOwnSettingsResponse
-	(*FeedPosition)(nil),                 // 27: lgtm.v1.FeedPosition
+	(InteractiveSupport)(0),              // 1: lgtm.v1.InteractiveSupport
+	(HarnessInstallState)(0),             // 2: lgtm.v1.HarnessInstallState
+	(*HarnessSettings)(nil),              // 3: lgtm.v1.HarnessSettings
+	(*HarnessDefault)(nil),               // 4: lgtm.v1.HarnessDefault
+	(*WatchHarnessSettingsRequest)(nil),  // 5: lgtm.v1.WatchHarnessSettingsRequest
+	(*WatchHarnessSettingsResponse)(nil), // 6: lgtm.v1.WatchHarnessSettingsResponse
+	(*HarnessSettingsList)(nil),          // 7: lgtm.v1.HarnessSettingsList
+	(*SetHarnessSettingsRequest)(nil),    // 8: lgtm.v1.SetHarnessSettingsRequest
+	(*SetHarnessSettingsResponse)(nil),   // 9: lgtm.v1.SetHarnessSettingsResponse
+	(*WatchModelsRequest)(nil),           // 10: lgtm.v1.WatchModelsRequest
+	(*WatchModelsResponse)(nil),          // 11: lgtm.v1.WatchModelsResponse
+	(*ModelTableList)(nil),               // 12: lgtm.v1.ModelTableList
+	(*ModelTable)(nil),                   // 13: lgtm.v1.ModelTable
+	(*ModelRow)(nil),                     // 14: lgtm.v1.ModelRow
+	(*ModelChoice)(nil),                  // 15: lgtm.v1.ModelChoice
+	(*SaveModelRowRequest)(nil),          // 16: lgtm.v1.SaveModelRowRequest
+	(*SaveModelRowResponse)(nil),         // 17: lgtm.v1.SaveModelRowResponse
+	(*ApproveModelRowRequest)(nil),       // 18: lgtm.v1.ApproveModelRowRequest
+	(*ApproveModelRowResponse)(nil),      // 19: lgtm.v1.ApproveModelRowResponse
+	(*RefuseModelRowRequest)(nil),        // 20: lgtm.v1.RefuseModelRowRequest
+	(*RefuseModelRowResponse)(nil),       // 21: lgtm.v1.RefuseModelRowResponse
+	(*InstallHarnessRequest)(nil),        // 22: lgtm.v1.InstallHarnessRequest
+	(*InstallHarnessResponse)(nil),       // 23: lgtm.v1.InstallHarnessResponse
+	(*FollowHarnessInstallRequest)(nil),  // 24: lgtm.v1.FollowHarnessInstallRequest
+	(*FollowHarnessInstallResponse)(nil), // 25: lgtm.v1.FollowHarnessInstallResponse
+	(*ReadOwnSettingsRequest)(nil),       // 26: lgtm.v1.ReadOwnSettingsRequest
+	(*ReadOwnSettingsResponse)(nil),      // 27: lgtm.v1.ReadOwnSettingsResponse
+	(*FeedPosition)(nil),                 // 28: lgtm.v1.FeedPosition
 }
 var file_lgtm_v1_harness_settings_proto_depIdxs = []int32{
-	3,  // 0: lgtm.v1.HarnessSettings.harnesses:type_name -> lgtm.v1.HarnessDefault
+	4,  // 0: lgtm.v1.HarnessSettings.harnesses:type_name -> lgtm.v1.HarnessDefault
 	0,  // 1: lgtm.v1.HarnessDefault.run_mode:type_name -> lgtm.v1.RunMode
-	6,  // 2: lgtm.v1.WatchHarnessSettingsResponse.all:type_name -> lgtm.v1.HarnessSettingsList
-	2,  // 3: lgtm.v1.WatchHarnessSettingsResponse.saved:type_name -> lgtm.v1.HarnessSettings
-	27, // 4: lgtm.v1.WatchHarnessSettingsResponse.position:type_name -> lgtm.v1.FeedPosition
-	2,  // 5: lgtm.v1.HarnessSettingsList.settings:type_name -> lgtm.v1.HarnessSettings
-	2,  // 6: lgtm.v1.SetHarnessSettingsRequest.settings:type_name -> lgtm.v1.HarnessSettings
-	2,  // 7: lgtm.v1.SetHarnessSettingsResponse.settings:type_name -> lgtm.v1.HarnessSettings
-	11, // 8: lgtm.v1.WatchModelsResponse.all:type_name -> lgtm.v1.ModelTableList
-	12, // 9: lgtm.v1.WatchModelsResponse.saved:type_name -> lgtm.v1.ModelTable
-	27, // 10: lgtm.v1.WatchModelsResponse.position:type_name -> lgtm.v1.FeedPosition
-	12, // 11: lgtm.v1.ModelTableList.tables:type_name -> lgtm.v1.ModelTable
-	13, // 12: lgtm.v1.ModelTable.effective:type_name -> lgtm.v1.ModelRow
-	13, // 13: lgtm.v1.ModelTable.overrides:type_name -> lgtm.v1.ModelRow
-	14, // 14: lgtm.v1.ModelRow.choices:type_name -> lgtm.v1.ModelChoice
-	13, // 15: lgtm.v1.SaveModelRowRequest.row:type_name -> lgtm.v1.ModelRow
-	1,  // 16: lgtm.v1.FollowHarnessInstallResponse.state:type_name -> lgtm.v1.HarnessInstallState
-	4,  // 17: lgtm.v1.HarnessSettingsService.WatchHarnessSettings:input_type -> lgtm.v1.WatchHarnessSettingsRequest
-	7,  // 18: lgtm.v1.HarnessSettingsService.SetHarnessSettings:input_type -> lgtm.v1.SetHarnessSettingsRequest
-	9,  // 19: lgtm.v1.HarnessSettingsService.WatchModels:input_type -> lgtm.v1.WatchModelsRequest
-	15, // 20: lgtm.v1.HarnessSettingsService.SaveModelRow:input_type -> lgtm.v1.SaveModelRowRequest
-	17, // 21: lgtm.v1.HarnessSettingsService.ApproveModelRow:input_type -> lgtm.v1.ApproveModelRowRequest
-	19, // 22: lgtm.v1.HarnessSettingsService.RefuseModelRow:input_type -> lgtm.v1.RefuseModelRowRequest
-	21, // 23: lgtm.v1.HarnessSettingsService.InstallHarness:input_type -> lgtm.v1.InstallHarnessRequest
-	23, // 24: lgtm.v1.HarnessSettingsService.FollowHarnessInstall:input_type -> lgtm.v1.FollowHarnessInstallRequest
-	25, // 25: lgtm.v1.HarnessSettingsService.ReadOwnSettings:input_type -> lgtm.v1.ReadOwnSettingsRequest
-	5,  // 26: lgtm.v1.HarnessSettingsService.WatchHarnessSettings:output_type -> lgtm.v1.WatchHarnessSettingsResponse
-	8,  // 27: lgtm.v1.HarnessSettingsService.SetHarnessSettings:output_type -> lgtm.v1.SetHarnessSettingsResponse
-	10, // 28: lgtm.v1.HarnessSettingsService.WatchModels:output_type -> lgtm.v1.WatchModelsResponse
-	16, // 29: lgtm.v1.HarnessSettingsService.SaveModelRow:output_type -> lgtm.v1.SaveModelRowResponse
-	18, // 30: lgtm.v1.HarnessSettingsService.ApproveModelRow:output_type -> lgtm.v1.ApproveModelRowResponse
-	20, // 31: lgtm.v1.HarnessSettingsService.RefuseModelRow:output_type -> lgtm.v1.RefuseModelRowResponse
-	22, // 32: lgtm.v1.HarnessSettingsService.InstallHarness:output_type -> lgtm.v1.InstallHarnessResponse
-	24, // 33: lgtm.v1.HarnessSettingsService.FollowHarnessInstall:output_type -> lgtm.v1.FollowHarnessInstallResponse
-	26, // 34: lgtm.v1.HarnessSettingsService.ReadOwnSettings:output_type -> lgtm.v1.ReadOwnSettingsResponse
-	26, // [26:35] is the sub-list for method output_type
-	17, // [17:26] is the sub-list for method input_type
-	17, // [17:17] is the sub-list for extension type_name
-	17, // [17:17] is the sub-list for extension extendee
-	0,  // [0:17] is the sub-list for field type_name
+	1,  // 2: lgtm.v1.HarnessDefault.interactive_support:type_name -> lgtm.v1.InteractiveSupport
+	7,  // 3: lgtm.v1.WatchHarnessSettingsResponse.all:type_name -> lgtm.v1.HarnessSettingsList
+	3,  // 4: lgtm.v1.WatchHarnessSettingsResponse.saved:type_name -> lgtm.v1.HarnessSettings
+	28, // 5: lgtm.v1.WatchHarnessSettingsResponse.position:type_name -> lgtm.v1.FeedPosition
+	3,  // 6: lgtm.v1.HarnessSettingsList.settings:type_name -> lgtm.v1.HarnessSettings
+	3,  // 7: lgtm.v1.SetHarnessSettingsRequest.settings:type_name -> lgtm.v1.HarnessSettings
+	3,  // 8: lgtm.v1.SetHarnessSettingsResponse.settings:type_name -> lgtm.v1.HarnessSettings
+	12, // 9: lgtm.v1.WatchModelsResponse.all:type_name -> lgtm.v1.ModelTableList
+	13, // 10: lgtm.v1.WatchModelsResponse.saved:type_name -> lgtm.v1.ModelTable
+	28, // 11: lgtm.v1.WatchModelsResponse.position:type_name -> lgtm.v1.FeedPosition
+	13, // 12: lgtm.v1.ModelTableList.tables:type_name -> lgtm.v1.ModelTable
+	14, // 13: lgtm.v1.ModelTable.effective:type_name -> lgtm.v1.ModelRow
+	14, // 14: lgtm.v1.ModelTable.overrides:type_name -> lgtm.v1.ModelRow
+	15, // 15: lgtm.v1.ModelRow.choices:type_name -> lgtm.v1.ModelChoice
+	14, // 16: lgtm.v1.SaveModelRowRequest.row:type_name -> lgtm.v1.ModelRow
+	2,  // 17: lgtm.v1.FollowHarnessInstallResponse.state:type_name -> lgtm.v1.HarnessInstallState
+	5,  // 18: lgtm.v1.HarnessSettingsService.WatchHarnessSettings:input_type -> lgtm.v1.WatchHarnessSettingsRequest
+	8,  // 19: lgtm.v1.HarnessSettingsService.SetHarnessSettings:input_type -> lgtm.v1.SetHarnessSettingsRequest
+	10, // 20: lgtm.v1.HarnessSettingsService.WatchModels:input_type -> lgtm.v1.WatchModelsRequest
+	16, // 21: lgtm.v1.HarnessSettingsService.SaveModelRow:input_type -> lgtm.v1.SaveModelRowRequest
+	18, // 22: lgtm.v1.HarnessSettingsService.ApproveModelRow:input_type -> lgtm.v1.ApproveModelRowRequest
+	20, // 23: lgtm.v1.HarnessSettingsService.RefuseModelRow:input_type -> lgtm.v1.RefuseModelRowRequest
+	22, // 24: lgtm.v1.HarnessSettingsService.InstallHarness:input_type -> lgtm.v1.InstallHarnessRequest
+	24, // 25: lgtm.v1.HarnessSettingsService.FollowHarnessInstall:input_type -> lgtm.v1.FollowHarnessInstallRequest
+	26, // 26: lgtm.v1.HarnessSettingsService.ReadOwnSettings:input_type -> lgtm.v1.ReadOwnSettingsRequest
+	6,  // 27: lgtm.v1.HarnessSettingsService.WatchHarnessSettings:output_type -> lgtm.v1.WatchHarnessSettingsResponse
+	9,  // 28: lgtm.v1.HarnessSettingsService.SetHarnessSettings:output_type -> lgtm.v1.SetHarnessSettingsResponse
+	11, // 29: lgtm.v1.HarnessSettingsService.WatchModels:output_type -> lgtm.v1.WatchModelsResponse
+	17, // 30: lgtm.v1.HarnessSettingsService.SaveModelRow:output_type -> lgtm.v1.SaveModelRowResponse
+	19, // 31: lgtm.v1.HarnessSettingsService.ApproveModelRow:output_type -> lgtm.v1.ApproveModelRowResponse
+	21, // 32: lgtm.v1.HarnessSettingsService.RefuseModelRow:output_type -> lgtm.v1.RefuseModelRowResponse
+	23, // 33: lgtm.v1.HarnessSettingsService.InstallHarness:output_type -> lgtm.v1.InstallHarnessResponse
+	25, // 34: lgtm.v1.HarnessSettingsService.FollowHarnessInstall:output_type -> lgtm.v1.FollowHarnessInstallResponse
+	27, // 35: lgtm.v1.HarnessSettingsService.ReadOwnSettings:output_type -> lgtm.v1.ReadOwnSettingsResponse
+	27, // [27:36] is the sub-list for method output_type
+	18, // [18:27] is the sub-list for method input_type
+	18, // [18:18] is the sub-list for extension type_name
+	18, // [18:18] is the sub-list for extension extendee
+	0,  // [0:18] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_v1_harness_settings_proto_init() }
@@ -1879,7 +1968,7 @@ func file_lgtm_v1_harness_settings_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_lgtm_v1_harness_settings_proto_rawDesc), len(file_lgtm_v1_harness_settings_proto_rawDesc)),
-			NumEnums:      2,
+			NumEnums:      3,
 			NumMessages:   25,
 			NumExtensions: 0,
 			NumServices:   1,
