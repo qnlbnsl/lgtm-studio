@@ -24,34 +24,40 @@ compose_model() {
 assert_compose_model() {
     local model=$1
     jq -e '
-        (.services | keys) == ["openbao", "openbao-init", "postgres", "prepare", "server", "web"]
+        (.services | keys) == ["editor", "openbao", "openbao-init", "postgres", "prepare", "server", "web",
+            "website-port"]
         and (.services | to_entries | all(.[]; (.value.profiles // []) ==
-            (if .key == "openbao-init" or .key == "prepare" then ["setup"] else [] end)))
+            (if .key == "openbao-init" or .key == "prepare" then ["setup"]
+            elif .key == "website-port" then ["website-port"] else [] end)))
     ' <<<"$model" >/dev/null 2>&1 ||
-        fail 'Compose did not retain exactly the four running services and two setup services.'
+        fail 'Compose did not retain exactly the five running services, two setup services and the moved website listener.'
 
     jq -e --arg tag "$LGTM_IMAGE_TAG" '
         .services.server.image == ("lgtm-server:" + $tag)
         and .services.web.image == ("lgtm-web:" + $tag)
+        and .services.editor.image == ("lgtm-editor:" + $tag)
+        and .services["website-port"].image == .services.web.image
     ' <<<"$model" >/dev/null 2>&1 ||
-        fail 'Compose did not use the selected private tag for both images.'
+        fail 'Compose did not use the selected private tag for the three images.'
 
-    # The plain website and the website over HTTPS each have one private loopback port. The
-    # server publishes the fixture's own display ports on loopback, each at the same number inside,
-    # and never the everyday stack's 8790 to 8809 (stage 2, part 9, sprint G).
+    # The plain website and the website over HTTPS each have one private loopback port. The web
+    # server also publishes the fixture's own display ports on loopback, each at the same number
+    # inside, and never the everyday stack's 8790 to 8809 (stage 2, part 9, sprint G). The server
+    # listens on those numbers behind it and publishes nothing. The moved website listener
+    # publishes nothing in the private model.
     jq -e --arg port "$LGTM_WEB_PORT" --arg https "${LGTM_WEB_HTTPS_PORT:-}" \
         --arg display "${LGTM_DISPLAY_PORTS:-}" '
         ($display | split("-") | map(tonumber)) as $range
-        | (.services.web.ports | sort_by(.target)) == [
+        | (.services.web.ports | sort_by(.target)) == ([
             {mode:"ingress", host_ip:"127.0.0.1", published:$port, target:8080, protocol:"tcp"},
             {mode:"ingress", host_ip:"127.0.0.1", published:$https, target:8443, protocol:"tcp"}]
+            + [range($range[0]; $range[1] + 1) | {mode:"ingress", host_ip:"127.0.0.1",
+                published:tostring, target:., protocol:"tcp"}] | sort_by(.target))
         and ($range | length) == 2 and $range[0] <= $range[1] and $range[1] - $range[0] < 20
         and ($range[1] < 8790 or $range[0] > 8809)
         and .services.server.environment.LGTM_DISPLAY_PORTS == $display
-        and (.services.server.ports | sort_by(.target)) ==
-            [range($range[0]; $range[1] + 1) | {mode:"ingress", host_ip:"127.0.0.1",
-                published:tostring, target:., protocol:"tcp"}]
-        and (.services | del(.web, .server) | all(.[]; (.ports // []) == []))
+        and .services.web.environment.LGTM_DISPLAY_PORTS == $display
+        and (.services | del(.web) | all(.[]; (.ports // []) == []))
     ' <<<"$model" >/dev/null 2>&1 ||
         fail 'Compose did not publish exactly the two website ports and the fixture display ports on loopback.'
 
@@ -83,8 +89,10 @@ assert_compose_model() {
         and (.services.openbao | names) == ["data", "vault"]
         and (.services["openbao-init"] | names) == ["vault"]
         and (.services.prepare | names) == [] and .services.prepare.network_mode == "none"
-        and (.services.server | names) == ["app", "data", "display", "vault"]
-        and (.services.web | names) == ["app", "edge"]
+        and (.services.server | names) == ["app", "data", "vault"]
+        and (.services.web | names) == ["app", "display", "edge"]
+        and (.services.editor | names) == ["app"]
+        and (.services["website-port"] | names) == ["app", "edge"]
     ' <<<"$model" >/dev/null 2>&1 ||
         fail 'Compose did not retain the existing pgdata storage and private network topology.'
 
@@ -95,6 +103,11 @@ assert_compose_model() {
             [$root, "deploy/website.Dockerfile", "runtime"]
         and .services.postgres.image ==
             "postgres:16.16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d"
+        and (.services.editor.build | [.context, .dockerfile, .target]) ==
+            [$root + "/third_party/open-pencil", "../../deploy/editor.Dockerfile", "runtime"]
+        and .services.editor.build.additional_contexts == {
+            openpencil: "https://github.com/open-pencil/open-pencil.git#cb717376a6252b0387f95d1e8bf33a0b196eb9bf",
+            integration: ($root + "/deploy/editor"), openpencil_adapter: ($root + "/deploy/openpencil-tools")}
         and .services.prepare.image == .services.postgres.image
         and .services.openbao.image ==
             "openbao/openbao:2.7.3@sha256:ba4b133eb9586630024e71a617e66f37f29cc3534cdd46a6233e098ceded8dc9"
@@ -128,18 +141,19 @@ s4_projects_uses_existing_stack() {
     if ! launcher=$(sprint4_fixture_run bash "$S4_CANDIDATE_ROOT/deploy/up.sh" 2>&1); then
         # Report only a known phase marker. The launcher can include container output.
         printf '%s\n' "$launcher" |
-            awk '/^phase (database|seal|vault|images|server|web|ready) (start|done)$/ {last=$0}
+            awk '/^phase (database|seal|vault|images|editor|server|web|ready) (start|done)$/ {last=$0}
                 END {if (last != "") print "# " last}'
         fail 'The normal launcher could not start the selected private stack.'
     fi
     address="the website is at http://127.0.0.1:$LGTM_WEB_PORT/"
     secure="the website over HTTPS is at https://127.0.0.1:${LGTM_WEB_HTTPS_PORT:-}/"
-    for line in 'phase server done' 'phase web done' "$secure" "$address"; do
-        grep -Fxq -- "$line" <<<"$launcher" || fail 'The launcher did not report both services ready at the fixture address.'
+    for line in 'phase editor done' 'phase server done' 'phase web done' "$secure" "$address"; do
+        grep -Fxq -- "$line" <<<"$launcher" || fail 'The launcher did not report the three services ready at the fixture address.'
     done
-    printf '# %s\n' 'phase server done' 'phase web done' "$secure" "$address"
+    printf '# %s\n' 'phase editor done' 'phase server done' 'phase web done' "$secure" "$address"
     record_image "lgtm-server:$LGTM_IMAGE_TAG"
     record_image "lgtm-web:$LGTM_IMAGE_TAG"
+    record_image "lgtm-editor:$LGTM_IMAGE_TAG"
 
     jar="$S4_FIXTURE_DIR/compose-session.cookies"
     response=$(printf '%s' "$LGTM_WEB_PASSWORD" | jq -Rsc '{password: .}' |

@@ -22,7 +22,8 @@ site_url=''
 
 cleanup() {
     docker rm -fv "$project-site" "$project-hardening" "$project-scan" "$project-rules" "$project-tools" \
-        >/dev/null 2>&1 || true
+        "$project-server" >/dev/null 2>&1 || true
+    docker network rm "$project-net" >/dev/null 2>&1 || true
     docker image rm "$web_image" "$site_image" >/dev/null 2>&1 || true
     rm -rf -- "$work"
 }
@@ -57,7 +58,8 @@ build_images() {
             tar -xf - -C "$snapshot"
     ) || return 1
     # These files may be new and are copied even before the orchestrator stages them.
-    cp -- "$root/$dockerfile" "$root/$dockerfile.dockerignore" "$root/deploy/Caddyfile" "$snapshot/deploy/" ||
+    cp -- "$root/$dockerfile" "$root/$dockerfile.dockerignore" "$root/deploy/Caddyfile" \
+        "$root/deploy/web-start.sh" "$snapshot/deploy/" ||
         return 1
     # The decoys are always created inside the temporary copy.
     mkdir -p "$snapshot/deploy/.state" "$snapshot/src/frontend/.cert" || return 1
@@ -81,11 +83,29 @@ request() {
         --write-out '%{http_code}' "$site_url$1"
 }
 
+# The web server asks the server whether the website is open before it serves a page. The
+# stand-in server allows every page and answers nothing else, so a request of the website's
+# contract finds no server, as on a stack whose server is down.
+start_upstream() {
+    docker network inspect "$project-net" >/dev/null 2>&1 && return 0
+    docker network create "$project-net" >/dev/null &&
+        docker run -d --name "$project-server" --network "$project-net" --network-alias server \
+            --user 10003:10003 --read-only --cap-drop ALL --security-opt no-new-privileges:true \
+            --tmpfs /tmp -e XDG_DATA_HOME=/tmp -e XDG_CONFIG_HOME=/tmp --entrypoint sh "$caddy" -ec '
+                printf "%s\n" "{" "admin off" "auto_https off" "persist_config off" \
+                    "servers {" "protocols h1 h2c" "}" "}" "http://:8080 {" \
+                    "handle /internal/website-access {" "respond 200" "}" "handle {" "abort" "}" "}" \
+                    >/tmp/upstream.Caddyfile
+                exec caddy run --config /tmp/upstream.Caddyfile --adapter caddyfile' >/dev/null
+}
+
 start_site() {
     local container=$1
     shift
     local binding deadline=$((SECONDS + 15))
-    docker run -d --name "$container" --publish 127.0.0.1::8080 "$@" "$web_image" >/dev/null || return 1
+    start_upstream || return 1
+    docker run -d --name "$container" --network "$project-net" --publish 127.0.0.1::8080 "$@" \
+        "$web_image" >/dev/null || return 1
     binding=$(docker port "$container" 8080/tcp) || return 1
     [[ $binding == 127.0.0.1:* ]] || return 1
     site_url=http://$binding
@@ -118,6 +138,7 @@ web_image_context_is_allow_listed() {
 !third_party/jetbrains-mono/**
 !third_party/codemirror/**
 !deploy/Caddyfile
+!deploy/web-start.sh
 **/node_modules
 **/dist
 **/.cert
@@ -203,11 +224,16 @@ checkServedSite().catch(error => {
 NODE
 }
 
+# The image starts through the launcher, which adds one HTTPS origin for each display port.
 web_image_carries_the_rules() {
     ((built)) || return 1
     [[ $(docker image inspect --format '{{.Config.User}}' "$web_image") == 10003:10003 ]] &&
+        docker image inspect "$web_image" |
+        jq -e '.[0].Config.Cmd == ["/bin/sh", "/usr/local/bin/web-start.sh"]' >/dev/null &&
         docker run --rm --name "$project-rules" --network none --entrypoint cat "$web_image" /etc/caddy/Caddyfile |
-        cmp -s "$root/deploy/Caddyfile" -
+        cmp -s "$root/deploy/Caddyfile" - &&
+        docker run --rm --name "$project-rules" --network none --entrypoint cat "$web_image" \
+            /usr/local/bin/web-start.sh | cmp -s "$root/deploy/web-start.sh" -
 }
 
 web_image_runs_unprivileged() {

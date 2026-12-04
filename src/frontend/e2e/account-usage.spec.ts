@@ -78,7 +78,7 @@ const usageTest = test.extend<{ rig: Awaited<ReturnType<typeof peer>> & { websit
     }
   },
 });
-usageTest.use({ timezoneId: 'Europe/Berlin' });
+usageTest.use({ timezoneId: 'Europe/Berlin', ignoreHTTPSErrors: true });
 
 async function peer(pageOrigin: string) {
   const clients = controlledWatch<MessageInitShape<typeof WatchClientsResponseSchema>>();
@@ -92,8 +92,10 @@ async function peer(pageOrigin: string) {
   const refusals = { next: 0 };
   let current = { ...finding };
   let offersSignIns = false;
+  // HTTP/2, as behind the owner's proxy: the page's watches and a write exceed the six connections of HTTP/1.1.
   const server = await serveAgentServer({
     pageOrigin,
+    tls: true,
     routes(router) {
       router.rpc(SessionService.method.getServer, () => ({
         product: 'lgtm-studio', contract: 1, signedIn: true,

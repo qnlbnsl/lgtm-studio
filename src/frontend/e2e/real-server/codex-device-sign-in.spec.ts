@@ -24,5 +24,8 @@ test('the browser shows the Codex stand-in address and code, then the signed-in 
   await expect(link).toHaveCount(0);
   await expect(code).toHaveCount(0);
   await dialog.getByRole('button', { name: 'Done', ...exact }).click();
-  await expect(harness.getByRole('group', { name: 'Browser sign-in', ...exact })).toContainText(`${client.name} · Works`);
+  // The account's row shows the machine and its state in their own columns.
+  const account = harness.getByRole('group', { name: 'Browser sign-in', ...exact });
+  await expect(account).toContainText(client.name);
+  await expect(account.getByText('Works', exact)).toBeVisible();
 });

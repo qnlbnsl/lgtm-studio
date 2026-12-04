@@ -267,9 +267,11 @@ func ShippedVendor(harness, model string) string { return Shipped().Vendor(harne
 // Harnesses returns the harnesses of the registry in the order of the file.
 func (r *Registry) Harnesses() []string { return slices.Clone(r.order) }
 
-// Vendor returns the vendor of a catalogued model or of a known model family. An
-// adapter default with no verified model identifier has a known vendor only on
-// Claude Code and Codex.
+// Vendor returns the vendor of a catalogued model or of a known model family. Claude Code and
+// Codex run only their own vendor's models, so any other model of theirs, an alias such as
+// "default" or the adapter's default among them, has the harness's vendor. On Antigravity, Cursor
+// and any other harness, a model without a catalogue entry or a known family has no known vendor
+// (rule 23 of the Antigravity design of 2026-12-03).
 func (r *Registry) Vendor(harness, model string) string {
 	switch {
 	case strings.HasPrefix(model, "claude-"):
@@ -279,8 +281,11 @@ func (r *Registry) Vendor(harness, model string) string {
 	case strings.HasPrefix(model, "gpt-"):
 		return "openai"
 	}
-	if model == "" && (harness == "claude" || harness == "codex") {
+	if vendor, ok := r.modelVendors[harness][model]; ok && model != "" {
+		return vendor
+	}
+	if harness == "claude" || harness == "codex" {
 		return cmp.Or(r.vendors[harness], defaultVendors[harness])
 	}
-	return r.modelVendors[harness][model]
+	return ""
 }

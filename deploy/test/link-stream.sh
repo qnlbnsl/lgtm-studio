@@ -33,6 +33,7 @@ open_path=/lgtm.link.v1.LinkService/Open
 watch_path=/lgtm.v1.ClientService/WatchClients
 join_path=/lgtm.link.v1.LinkService/Join
 clients=(basic quiet-up quiet-down default-watch default-join soak-dial soak-up soak-down)
+fixture_state=''
 
 cleanup() {
     local client
@@ -47,6 +48,12 @@ cleanup() {
         docker network rm "$network" >/dev/null 2>&1 || true
     fi
     docker rm -fv "$project-build" >/dev/null 2>&1 || true
+    # The web server's user owns the files of its certificate authority, so a root container removes them.
+    if [[ -n $fixture_state && -d $fixture_state ]]; then
+        docker run --rm --name "$project-state" --user 0:0 --network none \
+            --mount "type=bind,source=$fixture_state,target=/state" --entrypoint sh "$caddy" \
+            -ec 'find /state -mindepth 1 -depth -delete' >/dev/null 2>&1 || true
+    fi
     rm -rf -- "$work"
 }
 trap cleanup EXIT
@@ -132,7 +139,8 @@ OVERRIDE
     export LGTM_STREAM_PROBE_IMAGE=$distroless LGTM_STREAM_PROBE_BINARY=$work/probe
     local image="lgtm-web:$project" built_image config
     config=$(docker compose -p "$project" config --format json) || return 1
-    jq -e --arg project "$project" --arg image "$image" --arg probe "$work/probe" --arg base "$distroless" '
+    jq -e --arg project "$project" --arg image "$image" --arg probe "$work/probe" --arg base "$distroless" \
+        --arg state "$LGTM_STACK_STATE_DIR" '
         .name == $project
         and ((.networks // {}) + (.volumes // {}) | all(.[]; (.name | startswith($project)) and (.external != true)))
         and (.services.server |
@@ -149,12 +157,20 @@ OVERRIDE
             .image == $image
             and (.container_name == null or (.container_name | startswith($project)))
             and ((.depends_on // {}) | length == 0)
-            and ((.volumes // []) | length == 0)
+            # The web server keeps its certificate authority in the fixture state, and nothing else.
+            and .volumes == [{type: "bind", source: ($state + "/web"), target: "/data",
+                bind: {create_host_path: false}}]
             and ((.ports // []) | length == 1)
             and (.ports[0] |
                 .host_ip == "127.0.0.1" and ((.published // 0) | tostring) == "0" and .target == 8080))
     ' >/dev/null <<<"$config" || { printf 'The Compose override did not resolve to the isolated probe fixture.\n' >&2; return 1; }
 
+    # The stack's preparation gives the web server its state folder. The fixture does the same.
+    fixture_state=${paths[2]}
+    mkdir -p -m 0700 -- "$fixture_state/web" &&
+        docker run --rm --name "$project-state" --user 0:0 --network none \
+            --mount "type=bind,source=$fixture_state,target=/state" --entrypoint chown "$caddy" \
+            10003:10003 /state/web >/dev/null || return 1
     compose_started=1
     docker compose -p "$project" build web &&
         built_image=$(docker image inspect --format '{{.Id}}' "$image") &&

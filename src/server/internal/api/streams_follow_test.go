@@ -7,12 +7,13 @@ import (
 )
 
 // TestSharedStreamCarriesTheFollows: the website sends every server stream through the shared
-// stream, so the sign-in terminal and a harness install show their output only when it carries
-// these two procedures as well as the watches.
+// stream, so the sign-in terminal, a harness install and an owner's terminal show their output
+// only when it carries these three procedures as well as the watches.
 func TestSharedStreamCarriesTheFollows(t *testing.T) {
 	for _, procedure := range []string{
 		lgtmv1connect.SignInServiceFollowSignInOutputProcedure,
 		lgtmv1connect.HarnessSettingsServiceFollowHarnessInstallProcedure,
+		lgtmv1connect.TerminalServiceAttachTerminalProcedure,
 		lgtmv1connect.ClientServiceWatchClientsProcedure,
 	} {
 		if !streamableProcedure(procedure) {

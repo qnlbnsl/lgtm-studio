@@ -427,11 +427,12 @@ func codeOfStatus(status int) connect.Code {
 }
 
 // followProcedures are the website's server streams that are not named Watch. The website sends
-// every server stream through the shared stream, so a sign-in terminal and a harness install show
-// their output only when the shared stream carries these too.
+// every server stream through the shared stream, so a sign-in terminal, a harness install and an
+// owner's terminal show their output only when the shared stream carries these too.
 var followProcedures = map[string]bool{
 	lgtmv1connect.SignInServiceFollowSignInOutputProcedure:            true,
 	lgtmv1connect.HarnessSettingsServiceFollowHarnessInstallProcedure: true,
+	lgtmv1connect.TerminalServiceAttachTerminalProcedure:              true,
 }
 
 // streamableProcedure reports whether a procedure is a server stream of the website's contract:

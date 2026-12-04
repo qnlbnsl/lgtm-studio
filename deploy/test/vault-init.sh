@@ -68,20 +68,21 @@ if check $V "the vault is up and uninitialized" vault_up; then
         | .secret_id_ttl == 0 and .secret_id_num_uses == 0 and .token_type == "batch" and .token_ttl == 900
           and .token_max_ttl == 900 and .token_no_default_policy == true and .token_policies == ["lgtm-server"]' "$WORK/role.json"
     bao_run "$tok" policy read lgtm-server >"$WORK/policy.hcl" 2>/dev/null
-    # The policy is eleven blocks: the signing key, the data and metadata of the named secrets under
+    # The policy is thirteen blocks: the signing key, the data and metadata of the named secrets under
     # github/ that the Connections part keeps, the data and metadata of a sign-in's token at
     # sign-ins/<id> and of a machine's session at sign-ins/<id>/machines/<machine id>, which the
-    # Sign-ins part keeps, the data and metadata of the token of ntfy at
-    # notifications/ntfy-token, which the Notifications part keeps, and the data and metadata of a
+    # Sign-ins part keeps, the data and metadata of the token of ntfy at notifications/ntfy-token
+    # and of the mail credentials at notifications/smtp-credentials, which the Notifications part
+    # keeps, and the data and metadata of a
     # secret of tool servers at agent-secrets/<name>, which the Agent files part keeps. caps <path>
     # prints the sorted capabilities of one block.
     caps() { awk -v p="\"$1\"" '$1 == "path" && $2 == p { inside = 1; next } inside && /^}/ { exit }
         inside { while (match($0, /"[a-z]+"/)) { print substr($0, RSTART + 1, RLENGTH - 2); $0 = substr($0, RSTART + RLENGTH) } }' \
         "$WORK/policy.hcl" | sort | tr "\n" " "; }
-    check $V "the policy names eleven paths" test "$(grep -c '^[[:space:]]*path[[:space:]]' "$WORK/policy.hcl")" = 11
+    check $V "the policy names thirteen paths" test "$(grep -c '^[[:space:]]*path[[:space:]]' "$WORK/policy.hcl")" = 13
     check $V "the policy paths are the signing key and the named secrets" test \
         "$(sed -n 's/^[[:space:]]*path[[:space:]]*"\([^"]*\)".*/\1/p' "$WORK/policy.hcl" | sort | tr "\n" " ")" = \
-        "lgtm/data/server/agent-secrets/+ lgtm/data/server/github/* lgtm/data/server/link/signing-key lgtm/data/server/notifications/ntfy-token lgtm/data/server/sign-ins/+ lgtm/data/server/sign-ins/+/machines/+ lgtm/metadata/server/agent-secrets/+ lgtm/metadata/server/github/* lgtm/metadata/server/notifications/ntfy-token lgtm/metadata/server/sign-ins/+ lgtm/metadata/server/sign-ins/+/machines/+ "
+        "lgtm/data/server/agent-secrets/+ lgtm/data/server/github/* lgtm/data/server/link/signing-key lgtm/data/server/notifications/ntfy-token lgtm/data/server/notifications/smtp-credentials lgtm/data/server/sign-ins/+ lgtm/data/server/sign-ins/+/machines/+ lgtm/metadata/server/agent-secrets/+ lgtm/metadata/server/github/* lgtm/metadata/server/notifications/ntfy-token lgtm/metadata/server/notifications/smtp-credentials lgtm/metadata/server/sign-ins/+ lgtm/metadata/server/sign-ins/+/machines/+ "
     check $V "the signing key grants read, create and update only" test "$(caps lgtm/data/server/link/signing-key)" = "create read update "
     check $V "the named secrets grant read, create and update only" test "$(caps 'lgtm/data/server/github/*')" = "create read update "
     check $V "the metadata of named secrets grants delete only" test "$(caps 'lgtm/metadata/server/github/*')" = "delete "
@@ -91,6 +92,8 @@ if check $V "the vault is up and uninitialized" vault_up; then
     check $V "the metadata of a machine's session grants delete only" test "$(caps 'lgtm/metadata/server/sign-ins/+/machines/+')" = "delete "
     check $V "the token of ntfy grants read, create and update only" test "$(caps lgtm/data/server/notifications/ntfy-token)" = "create read update "
     check $V "the metadata of the token of ntfy grants delete only" test "$(caps lgtm/metadata/server/notifications/ntfy-token)" = "delete "
+    check $V "the mail credentials grant read, create and update only" test "$(caps lgtm/data/server/notifications/smtp-credentials)" = "create read update "
+    check $V "the metadata of the mail credentials grants delete only" test "$(caps lgtm/metadata/server/notifications/smtp-credentials)" = "delete "
     check $V "a secret of tool servers grants read, create and update only" test "$(caps 'lgtm/data/server/agent-secrets/+')" = "create read update "
     check $V "the metadata of a secret of tool servers grants delete only" test "$(caps 'lgtm/metadata/server/agent-secrets/+')" = "delete "
     check $V "the policy holds no other wildcard" bash -c '

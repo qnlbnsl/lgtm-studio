@@ -189,7 +189,7 @@ rosterTest('G2 opens a legacy Chat bookmark and applies one team filter to both 
     await roster.getByRole('button', { name: 'Filter by team' }).click();
     await page.getByRole('menuitemradio', { name, ...exact }).click();
   };
-  await expect(roster.getByRole('region', { name: 'Waiting for input' }).getByRole('link', { name: worker.name })).toBeVisible();
+  await expect(roster.getByRole('region', { name: 'Waiting for input' }).getByRole('link', { name: worker.name, ...exact })).toBeVisible();
   for (const layout of ['Lanes', 'Table']) {
     await roster.getByRole('button', { name: layout, ...exact }).click();
     if (layout === 'Table') await expect(roster.getByRole('button', { name: 'More for Beta lead' })).toHaveCount(0);

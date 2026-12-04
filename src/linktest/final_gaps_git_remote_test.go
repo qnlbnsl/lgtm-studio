@@ -55,7 +55,11 @@ func TestFinalGapsG6GitRemote(t *testing.T) {
 	}
 	call := func(req *connect.Request[webv1.OperateGitRemoteRequest]) *webv1.OperateGitRemoteResponse {
 		t.Helper()
-		res, err := git.OperateGitRemote(t.Context(), req)
+		// The client adds its cookie to a request's header when it sends it, so a replay sends a fresh
+		// request with the same key and message.
+		fresh := connect.NewRequest(req.Msg)
+		fresh.Header().Set("Lgtm-Request-Key", req.Header().Get("Lgtm-Request-Key"))
+		res, err := git.OperateGitRemote(t.Context(), fresh)
 		if err != nil {
 			t.Fatal(err)
 		}

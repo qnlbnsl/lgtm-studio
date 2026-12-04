@@ -107,6 +107,10 @@ binding=$(docker port "$container" 5432/tcp 2>"$scratch/docker.err") ||
 [[ $binding =~ ^127\.0\.0\.1:([1-9][0-9]{0,4})$ ]] && (( BASH_REMATCH[1] <= 65535 )) ||
     fail 'Disposable PostgreSQL did not publish one loopback port.'
 port=${BASH_REMATCH[1]}
+# The owner's stack listens on 8787, 8788 and 8443. The command never runs against one of them.
+case $port in
+    8443 | 8787 | 8788) fail 'Disposable PostgreSQL reported a port that the owner'\''s stack uses.' ;;
+esac
 
 # A separate session lets the wrapper stop the command and its descendants on interruption.
 LGTM_TEST_POSTGRES="postgresql://$login:$password@127.0.0.1:$port/$database?sslmode=disable" \

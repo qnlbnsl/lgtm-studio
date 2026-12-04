@@ -118,7 +118,7 @@ func TestPartThreeABoard(t *testing.T) {
 		t.Fatalf("The builder's start offered the tool set %s, want the set of a worker.", start.GetToolSet())
 	}
 	if tools := f.listed(t, builderStart, "worker-tools"); !partThreeASameSet(tools, partThreeAWorkerTools) {
-		t.Fatalf("The builder's tool server lists %v, want the thirteen tools of a worker.", tools)
+		t.Fatalf("The builder's tool server lists %v, want the fourteen tools of a worker.", tools)
 	}
 	f.waitPrompt(t, builderStart, "the builder's first message with its task", "Your task is 1.1: Lexer", "lexer.go", ids["1.1"])
 	lexer := f.task(t, project, "1.1", "task 1.1 held by the builder", func(task *webv1.Task) bool {

@@ -21,7 +21,8 @@ func TestOpenPencilSaveUpdatesTheCheckoutAndRefusesAnExternalEdit(t *testing.T) 
 	f.plan(map[linkv1.AgentToolSet][][]sprintSevenAction{
 		linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY: {{restHCall("record_design", "design", "designed")}},
 	})
-	agent, start, _ := f.repositoryAgent(t, "Record a design")
+	// The repository agent works in the main checkout, so the commit comes before its start: a head
+	// that moves while the agent starts ends the start with "folder changed".
 	file := filepath.Join(f.checkout, filepath.FromSlash(restHDesignFile))
 	if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
 		t.Fatal(err)
@@ -29,6 +30,7 @@ func TestOpenPencilSaveUpdatesTheCheckoutAndRefusesAnExternalEdit(t *testing.T) 
 	original := restHDesignBytes(1)
 	restAWrite(t, f.checkout, restHDesignFile, original)
 	commit := sprintNineCommit(t, f.checkout, "Record the design")
+	agent, start, _ := f.repositoryAgent(t, "Record a design")
 	f.writeArguments(t, start, "design", map[string]any{"commit": commit, "file": restHDesignFile})
 	f.work.succeeded(t, start, "designed")
 

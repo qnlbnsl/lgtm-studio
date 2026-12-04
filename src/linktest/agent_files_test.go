@@ -555,11 +555,12 @@ func (f *filesFixture) roleText(t *testing.T, role webv1.AgentRole) *webv1.RoleT
 // H13. The repository's level. A repository's text with "Add" reaches every project of that
 // repository after the global text and before the project's text. A repository's Codex document
 // with "Replace" is used alone under a project with "Add". A project of another repository gets
-// neither. The page shows LGTM Studio's keys of each harness read-only, and Gemini's usage
-// statistics are off in the shipped global document.
+// neither. The page shows LGTM Studio's keys of each harness read-only, and the shipped global
+// Antigravity document is an empty settings object: Antigravity's telemetry is off by its launch
+// flag, not by a settings key (rule 6 of the Antigravity design of 2026-12-03).
 //
-// The half with a Gemini and a Cursor agent is not here: no stand-in plays Gemini or Cursor, and the
-// client does not yet write their agent files (s2-guard-client-files, "Left undone").
+// The half with an Antigravity and a Cursor agent is not here: no stand-in plays them in this
+// check, and the client does not yet write their agent files (s2-guard-client-files, "Left undone").
 func TestAgentFilesRepositoryLevel(t *testing.T) {
 	const global, repoText, own = "H13 global rule.", "H13 repository rule.", "H13 project rule."
 	f := newFilesFixture(t, true)
@@ -611,22 +612,21 @@ func TestAgentFilesRepositoryLevel(t *testing.T) {
 		}
 	}
 	slices.Sort(fixed)
-	if !slices.Equal(fixed, []string{"claude", "codex", "cursor", "gemini"}) {
+	if !slices.Equal(fixed, []string{"antigravity", "claude", "codex", "cursor"}) {
 		t.Errorf("The global level shows LGTM Studio's keys of %v, want all four harnesses.", fixed)
 	}
-	gemini := ""
+	antigravity := ""
 	for _, document := range level.GetDocuments() {
 		if document.GetHarness() == "gemini" {
-			gemini = document.GetText()
+			t.Error("The global level holds a document of the retired gemini harness.")
+		}
+		if document.GetHarness() == "antigravity" {
+			antigravity = document.GetText()
 		}
 	}
-	var shipped struct {
-		Privacy struct {
-			UsageStatisticsEnabled *bool `json:"usageStatisticsEnabled"`
-		} `json:"privacy"`
-	}
-	if json.Unmarshal([]byte(gemini), &shipped) != nil || shipped.Privacy.UsageStatisticsEnabled == nil || *shipped.Privacy.UsageStatisticsEnabled {
-		t.Error("The global Gemini document does not turn the usage statistics off.")
+	var shipped map[string]any
+	if json.Unmarshal([]byte(antigravity), &shipped) != nil || shipped == nil || len(shipped) != 0 {
+		t.Errorf("The shipped global Antigravity document is %q, want an empty settings object.", antigravity)
 	}
 	runPairedBrowser(t, f.server.URL, "show the three levels of Agent files", repositoryLevelBrowserScript,
 		"LGTM_AGENT_FILES_REPOSITORY="+repoA, "LGTM_AGENT_FILES_PROJECT="+projectA, "LGTM_AGENT_FILES_CODEX_PROJECT="+codexProject)

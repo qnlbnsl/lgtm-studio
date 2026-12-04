@@ -32,6 +32,8 @@ func TestRegistryVendors(t *testing.T) {
 		{"cursor", "gemini-4-hydrogen[effort=high]", "google"},
 		{"antigravity", "claude-opus-example", "anthropic"},
 		{"claude", "gpt-6.2-sol", "openai"},
+		{"claude", "default", "anthropic"},
+		{"codex", "unlisted-model", "openai"},
 	} {
 		if got := shipped.Vendor(c.harness, c.model); got != c.want {
 			t.Errorf("The vendor of %s %q is %q, want %q.", c.harness, c.model, got, c.want)

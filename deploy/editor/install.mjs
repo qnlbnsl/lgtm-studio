@@ -1,5 +1,6 @@
-// Install the checkout binding at the pinned editor's successful read and regular Save.
-import { copyFileSync, readFileSync, writeFileSync } from 'node:fs'
+// Install the checkout binding at the pinned editor's successful read and regular Save, and keep
+// the editor's own first-run questions closed, since LGTM Studio embeds it in its design screen.
+import { copyFileSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 
 const binding = '@/app/document/io/lgtm-design-file'
 const files = 'src/app/shell/menu/files.ts'
@@ -19,6 +20,16 @@ function addImport(path, existing, extra) {
 }
 
 copyFileSync(new URL('./lgtm-design-file.ts', import.meta.url), 'src/app/document/io/lgtm-design-file.ts')
+
+// A fresh browser profile would open OpenPencil's artificial-intelligence welcome as a modal dialog
+// over the design, on every display port, since each port is its own origin with its own storage.
+replace('src/views/WorkspaceView.vue', `const welcomeShown =
+  createdInitialTab && (route.path === '/' || route.meta.demo) && !appRuntimeConfig.test
+    ? offerAISetupOnFirstRun({ inTour: route.meta.demo === true })
+    : false`, `const welcomeShown = false && offerAISetupOnFirstRun({ inTour: route.meta.demo === true })`)
+// A build without a funding file asks for no donations, which the editor would otherwise ask inside
+// LGTM Studio three days after the first launch.
+rmSync('.github/FUNDING.yml')
 
 addImport(files, "import { notificationMessages } from '@/app/i18n/notifications'",
   `import { designFiles, frameDesignFile } from '${binding}'`)

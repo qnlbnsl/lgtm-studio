@@ -78,7 +78,7 @@ web_fixture_cleanup() {
             down -v --remove-orphans -t 5 >/dev/null 2>&1 || true
         web_fixture_remove_project "$web_project" || return 1
         local object
-        for object in "lgtm-server:$web_project" "lgtm-web:$web_project"; do
+        for object in "lgtm-server:$web_project" "lgtm-web:$web_project" "lgtm-editor:$web_project"; do
             if docker image inspect "$object" >/dev/null 2>&1; then
                 docker image rm "$object" >/dev/null || return 1
             fi

@@ -12,8 +12,13 @@ func (g *Generator) CheckoutBusy(path string) bool {
 		if lead.checkout == nil || lead.checkout.Path != path {
 			continue
 		}
-		if lead.preparing || lead.agyRestarting || lead.endReason != 0 ||
-			lead.turn != nil && !lead.turn.finished && lead.turn.report == nil {
+		turnOpen := lead.turn != nil && !lead.turn.finished && lead.turn.report == nil
+		if lead.keeper != nil {
+			// A kept agent's turns run in its keeper. This process keeps the start's first turn
+			// unfinished, and the keeper link says whether a turn may run.
+			turnOpen = lead.keeper.turnOpen
+		}
+		if lead.preparing || lead.agyRestarting || lead.endReason != 0 || turnOpen {
 			return true
 		}
 	}

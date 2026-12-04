@@ -340,7 +340,8 @@ viewTest('real routes join and mount one visible lead', async ({ page, rig }) =>
         await showView(page);
         if (suffix === 'files') await expect(page.getByText(unavailableBody, exact)).toBeVisible();
         await noSampleActions(page);
-        await address(page, path);
+        // A bookmarked Chat address resolves to the canonical conversation (final gaps design, rule 2).
+        await address(page, suffix === 'chat' ? projectRoot + '/conversation' : path);
       });
     }
     await expect(toggle(page)).toBeVisible();

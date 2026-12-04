@@ -931,7 +931,8 @@ try {
   const output = page => panel(page).locator('.term-host:not([hidden]) .xterm-rows');
   const screen = page => panel(page).locator('.term-host:not([hidden]) .xterm');
   const check = expect.configure({ timeout: 10000 });
-  await page.locator('.side-top').getByRole('button', { name: 'Terminal', ...exact }).click();
+  // The sidebar's item holds its key, so its name is longer than the word.
+  await page.locator('.side-top').getByRole('button', { name: 'Terminal' }).click();
   await check(output(page)).toContainText('g11-shell$');
   await screen(page).click();
   const command = async (page, line) => {

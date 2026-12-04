@@ -47,6 +47,11 @@ function Brand({ sub }: { sub?: string }) {
 function Spinner({ size = 14 }: { size?: number }) { return <Icon name="loader-circle" size={size} class="auth-spin" />; }
 
 // ---- login --------------------------------------------------------------------
+/** The page the owner was on when the sign-in screen took its place, or Home from the sign-in address (issue 1675). */
+function returnAddress(): string {
+  const here = location.hash.slice(1);
+  return here && here !== '/' && !/^\/login(?:[/?]|$)/.test(here) ? here : '/home';
+}
 export function Login({ s }: ScreenProps) {
   const status = s.session.status; // out | rejected | expired | unavailable | in
   const [pw, setPw] = useState('');
@@ -71,7 +76,7 @@ export function Login({ s }: ScreenProps) {
     e.preventDefault();
     if (blocked || busy || !pw) return;
     setBusy(true);
-    act.signIn(pw, () => go(live.on ? alertsLive.afterSignIn(s.session.firstRun) : s.session.firstRun ? '/setup' : '/home')).then((next) => {
+    act.signIn(pw, () => go(live.on ? alertsLive.afterSignIn(s.session.firstRun) : s.session.firstRun ? '/setup' : returnAddress())).then((next) => {
       setBusy(false);
       if (next === 'rejected') setPw('');
     });

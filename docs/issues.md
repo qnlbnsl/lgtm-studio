@@ -463,6 +463,7 @@ Found on 2026-11-27 by reading the website's source for the feature checklist. S
 The sign-in screen says that the owner returns to where they were after an expired session, but the owner lands on Home.
 "Scan harnesses again" was reported to say that nothing changed without comparing the scans, and this was not checked again.
 What must hold: after a sign-in the owner returns to the page they were on, and a rescan reports what changed.
+On 2026-12-04 the sign-in half was fixed with issue 1898: the website returns to the page it was on. The rescan half stays open.
 Where: `src/frontend/src/screens/auth.tsx`; `src/frontend/src/harnesses.tsx`.
 It does not block the move.
 
@@ -842,6 +843,7 @@ Found on 2026-12-03 in two full runs of the paired checks with eight in parallel
 `TestCodexSignInThroughTheDeviceCode` waits 15 seconds for the button "Actions for Work" on the Harnesses page and does not find it.
 The check passes alone on the host every time.
 Its browser action now prints each page's address and headings when it fails, so the next failure shows which page was open.
+On 2026-12-04 a failure of the check printed Home as the open page: sign-in had left the Harnesses address (issue 1898, fixed that day). The check passed after that fix; a full parallel run has not been repeated.
 What must hold: the check passes in a full parallel run.
 Where: `codexDeviceBrowserScript` in `src/linktest/browser_test.go`.
 It does not block the move.
@@ -865,10 +867,13 @@ What must hold: a picture that comes into view always loads, and the check passe
 Where: `src/frontend/e2e/attachments.spec.ts`, line 225, and the thread's picture loading in `src/frontend/src/`.
 It does not block the move.
 
-## 1898. The sign-in screen forgets the page that was asked for
+## 1899. A page on plain HTTP can hold a write behind its open watches
 
-Found on 2026-12-03 by the real-server check of the live views. State: open.
-A visit to an address of the website without a session shows the sign-in screen, and after the sign-in the website opens Home instead of the address.
-What must hold: after the sign-in, the website opens the page whose address was visited.
-Where: the sign-in screen and the router in `src/frontend/src/`.
+Found on 2026-12-04 while repairing the browser suite. State: open, a risk to check on the stack.
+Chromium opens at most six connections to one host over HTTP/1.1, and each open watch of the website holds one of them.
+In two fixtures a seventh request, a write, waited until the page closed: the connection spec's saved settings and the account clear of the usage spec.
+Both fixtures now use fewer streams or HTTP/2, so the suite passes.
+The stack serves HTTP/2 on its HTTPS listener, but its plain loopback listener reaches a browser as HTTP/1.1.
+What must hold: on every address the owner can open, a write never waits for a watch to end.
+Where: the plain listeners in `deploy/Caddyfile`, and the number of watches the website opens at once in `src/frontend/src/server/`.
 It does not block the move.

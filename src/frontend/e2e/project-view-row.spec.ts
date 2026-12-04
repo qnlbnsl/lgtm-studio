@@ -1,6 +1,7 @@
 // The row of views above a project (website batch 4 of the triage of 2026-12-01).
 //
-// - Issue 1592: on a server the row holds ten views, and every view fits the window down to 1000 pixels.
+// - Issue 1592: on a server the row holds its views, and every view fits the window down to 1000 pixels. The Agents
+//   roster joined the row on 2026-12-04 (final gaps design, rule 3), so a server with work records shows eleven views.
 // - Issue 1619: the row is a navigation of links, with the open view as the current page, not a list of tabs.
 // - Issue 1553: a tooltip of an element in the row is drawn whole, below the row, and not cut by the row.
 // - Issue 1595: a page outside a project names itself in the browser's tab and history.
@@ -97,7 +98,7 @@ async function openBoard(page: Page, site: string) {
 rowTest('every view of a project on a server fits the row from 1000 pixels up', async ({ page, site }, info) => {
   rowTest.skip(info.project.name === 'phone', 'A phone scrolls the row on purpose; the issue is about windows of 1000 pixels and wider.');
   await openBoard(page, site);
-  await expect(row(page).locator('.tab')).toHaveCount(10);
+  await expect(row(page).locator('.tab')).toHaveCount(11);
   for (const width of [1000, 1100, 1180, 1280, 1440]) {
     await page.setViewportSize({ width, height: 800 });
     await expect.poll(() => row(page).evaluate((row) => row.scrollWidth - row.clientWidth),

@@ -14,6 +14,20 @@ import (
 	"time"
 )
 
+// pairedBrowsers is where Playwright keeps its browsers. It is read when the package starts,
+// because a check that gives its client's shells a disposable home sets HOME for the process,
+// and Playwright looks for its browsers under HOME.
+var pairedBrowsers = func() string {
+	if dir := os.Getenv("PLAYWRIGHT_BROWSERS_PATH"); dir != "" {
+		return dir
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(home, ".cache", "ms-playwright")
+}()
+
 // runPairedBrowser serves the built website and the Go server on one origin through the
 // Unix socket bridge. Only the browser and its loopback proxy enter the new network namespace.
 func runPairedBrowser(t *testing.T, serverURL, action, script string, env ...string) string {
@@ -79,6 +93,9 @@ func runPairedBrowser(t *testing.T, serverURL, action, script string, env ...str
 	cmd.Dir = filepath.Dir(filepath.Dir(frontend))
 	cmd.Env = append(os.Environ(), "LGTM_REAL_SERVER_SOCKET="+socket, "LGTM_REAL_SERVER_PORT="+target.Port(),
 		"LGTM_POOL_URL="+serverURL, "LGTM_REAL_SERVER_PASSWORD="+fixturePassword)
+	if pairedBrowsers != "" {
+		cmd.Env = append(cmd.Env, "PLAYWRIGHT_BROWSERS_PATH="+pairedBrowsers)
+	}
 	cmd.Env = append(cmd.Env, env...)
 	output, err := cmd.CombinedOutput()
 	if err != nil {

@@ -7,7 +7,7 @@ source "$(dirname -- "${BASH_SOURCE[0]}")/web-testlib.sh" || exit 1
 web_passed=0 web_failed=0
 vault_launcher_pid='' launch_job='' launch_unset=()
 vault_phases=(database seal vault ready)
-full_phases=(database seal vault images server web ready)
+full_phases=(database seal vault images editor server web ready)
 service_path=/lgtm.v1.SessionService
 settings_error='the settings cannot be read; check the quoting in deploy/.env'
 password_error='LGTM_WEB_PASSWORD is missing or invalid.'
@@ -62,6 +62,11 @@ setup() {
     web_fixture_create || status=1
     release_signals
     ((status == 0)) || return 1
+    # The web server publishes a display range of the fixture's own, never the everyday 8790 to
+    # 8809, and the moved website listener stays off.
+    web_display=$(test_display_ports) || return 1
+    export LGTM_DISPLAY_PORTS=$web_display
+    unset LGTM_WEBSITE_ADMIN_FILE LGTM_WEBSITE_PUBLISHED_PORT
     export BUILDX_CONFIG=$web_folder/buildx
     launcher=$web_root/deploy/up.sh
     launch_dir=$web_root
@@ -213,18 +218,26 @@ has_no_container() {
 healthy() { [[ $(inspect_service "$1" '{{.State.Running}} {{.State.Health.Status}}') == 'true healthy' ]]; }
 
 # Reject a model that would create resources outside the fixture or publish another port.
-# The web server publishes the plain website and the website over HTTPS, each on its own port.
+# The web server publishes the plain website and the website over HTTPS, each on its own port,
+# and the fixture's display range, each display port at the same number inside. The moved
+# website listener has no port of its own, so the launcher never starts it.
 safe_model() {
     local model status=0
     model=$(dc --profile '*' config --format json) || return 1
     web_fixture_owns_model <<<"$model" &&
         jq -e --arg port "$web_port" --arg https "$web_https_port" --arg tag "$web_project" \
-            --arg caddy "$web_caddy" '
+            --arg caddy "$web_caddy" --arg display "$web_display" '
             .services as $s
-            | ([$s.web.ports[] | [.host_ip, .published, .target]] | sort_by(.[2])) ==
-                [["127.0.0.1", $port, 8080], ["127.0.0.1", $https, 8443]]
-            and ($s | del(.web) | all(.[]; (.ports // []) == []))
+            | ($display | split("-") | map(tonumber)) as $range
+            | ($range[1] < 8790 or $range[0] > 8809)
+            and ([$s.web.ports[] | [.host_ip, .published, .target]] | sort_by(.[2])) ==
+                ([["127.0.0.1", $port, 8080], ["127.0.0.1", $https, 8443]]
+                    + [range($range[0]; $range[1] + 1) | ["127.0.0.1", tostring, .]] | sort_by(.[2]))
+            and ($s | del(.web, .["website-port"]) | all(.[]; (.ports // []) == []))
+            and $s["website-port"].profiles == ["website-port"]
+            and $s["website-port"].environment.LGTM_WEBSITE_PUBLISHED_PORT == ""
             and $s.web.image == ("lgtm-web:" + $tag)
+            and $s.editor.image == ("lgtm-editor:" + $tag)
             and ($s.server.image == ("lgtm-server:" + $tag) or $s.server.image == $caddy)
         ' <<<"$model" >/dev/null || status=$?
     if ((status)); then
@@ -370,8 +383,9 @@ file_only_project_and_port() {
             tar -c --ignore-failed-read --no-recursion --null -T - |
             tar -xf - -C "$checkout"
     ) || return 1
-    cp -- "$web_root"/deploy/{server.Dockerfile,server.Dockerfile.dockerignore,website.Dockerfile,website.Dockerfile.dockerignore,compose.yaml,up.sh,Caddyfile} \
-        "$checkout/deploy/" || return 1
+    cp -- "$web_root"/deploy/{server.Dockerfile,server.Dockerfile.dockerignore,website.Dockerfile,website.Dockerfile.dockerignore,compose.yaml,up.sh,Caddyfile,web-start.sh,editor.Dockerfile} \
+        "$checkout/deploy/" &&
+        cp -R -- "$web_root/deploy/editor" "$web_root/deploy/openpencil-tools" "$checkout/deploy/" || return 1
     # Generate a different project and ports for the decoy settings file.
     (umask 077; printf 'LGTM_WEB_PORT=%s\nLGTM_WEB_HTTPS_PORT=%s\nCOMPOSE_PROJECT_NAME=%s\n' \
             "$other_port" "$other_https_port" "$other_project" >"$checkout/.env" &&
@@ -471,7 +485,7 @@ up_waits_for_a_slow_server() {
 up_stops_on_a_failed_server() {
     setup && observe_server_compose &&
         stand_in_server 'echo failed-stand-in >&2; echo "LGTM_WEB_PASSWORD is missing or invalid." >&2; exit 1' &&
-        run_up && ((rc == 1)) && failed_in_phase server database seal vault images &&
+        run_up && ((rc == 1)) && failed_in_phase server database seal vault images editor &&
         elapsed server "$EPOCHREALTIME" 0 60 && grep -Fxq failed-stand-in "$output" &&
         grep -Fxq "$password_error" "$output" || return 1
     # A successful manual stop suppresses Docker's restart policy. Check the stop and the
@@ -500,7 +514,7 @@ up_names_a_taken_port() {
         sleep 1
     done
     stand_in_server 'exec caddy respond --listen :8080 ok' &&
-        run_up && ((rc == 1)) && failed_in_phase web database seal vault images server &&
+        run_up && ((rc == 1)) && failed_in_phase web database seal vault images editor server &&
         grep -Fq 'address already in use' "$output" &&
         healthy postgres && healthy openbao && healthy server || return 1
     docker rm -f "$blocker" >/dev/null || return 1
@@ -566,7 +580,7 @@ up_is_idempotent() {
 }
 
 revocation_commits_and_stops_server() {
-    run_up && ((rc == 1)) && failed_in_phase server database seal vault images &&
+    run_up && ((rc == 1)) && failed_in_phase server database seal vault images editor &&
         grep -Fxq 'Session revocation committed.' "$output" && grep -Fxq "$password_error" "$output" &&
         [[ $(inspect_service server '{{.State.Status}}') == exited ]]
 }
@@ -602,7 +616,7 @@ services:
       LGTM_POSTGRES_HOST: unavailable-postgres.invalid
 EOF_DATABASE
     web_fixture_override "$web_folder/database-unavailable.yaml" && safe_model &&
-        run_up && ((rc == 1)) && failed_in_phase server database seal vault images &&
+        run_up && ((rc == 1)) && failed_in_phase server database seal vault images editor &&
         grep -Fxq 'Session revocation was not confirmed.' "$output" &&
         ! grep -Fxq 'Session revocation committed.' "$output" &&
         [[ $(inspect_service server '{{.State.Status}}') == exited ]] || return 1

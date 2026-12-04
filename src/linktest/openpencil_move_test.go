@@ -77,7 +77,7 @@ func TestOpenPencilMoveImportsAndEditsRecordedDesign(t *testing.T) {
 				restHCall("record_design", "import", "imported"),
 				restHCall("openpencil", "inspect", "inspected"),
 				restHCall("openpencil", "edit", "edited"),
-				restHCall("openpencil", "stale", "stale"),
+				restHCall("openpencil", "stale-args", "stale"),
 				sevenText("The design is recorded and the edit is saved."),
 			},
 		},
@@ -126,7 +126,7 @@ func TestOpenPencilMoveImportsAndEditsRecordedDesign(t *testing.T) {
 	if saved["saved"] != true || saved["sha256"] != hex.EncodeToString(sum[:]) {
 		t.Fatalf("The guarded edit returned %v.", saved)
 	}
-	f.writeArguments(t, start, "stale", edit)
+	f.writeArguments(t, start, "stale-args", edit)
 	stale := f.work.called(t, start, "stale")
 	if !stale.refused() || !strings.Contains(stale.text(), "changed since you read it") {
 		t.Fatalf("The stale edit was not refused: %v.", stale)

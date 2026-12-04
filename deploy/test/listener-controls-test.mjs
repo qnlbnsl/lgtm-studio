@@ -154,7 +154,9 @@ timeout() {
   ], { ...process.env, BASH_ENV: fixture, LISTENER_CONTROL_OBSERVED: observed });
   await assert.rejects(readFile(marker), { code: 'ENOENT' }, 'The wrapped command ran with a reserved port');
   const [publish, lookup] = (await readFile(observed, 'utf8')).trim().split('\n');
-  assert.match(publish, /^publish 127\.0\.0\.1:(?!8787:)\d+:5432$/);
+  // Docker chooses the loopback port, so parallel wrappers never race for one. A fixed host port
+  // is never 8787.
+  assert.match(publish, /^publish 127\.0\.0\.1:(?:(?!8787:)\d+)?:5432$/);
   assert.equal(lookup, 'lookup ' + '1'.padStart(64, '0') + ' 5432/tcp');
   assert.equal(exit.code, 1, exit.stderr || exit.message);
 }

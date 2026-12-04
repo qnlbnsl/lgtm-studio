@@ -3579,7 +3579,9 @@ export function ServiceSettings({ s, route }: { s: State; route: Route }) {
   // The GitHub section is drawn on sample data only. The service has no GitHub connection yet.
   const sections = SECTIONS.filter((x) => !live.on || x[0] !== 'github');
   const cur = sections.find((x) => x[0] === want) || sections[0]!; const Body = cur[3];
-  const ServerBody = s.server.agentMode ? serverSection(cur[0]) : undefined;
+  // The sections that only read and write the service's settings need nothing else from the server.
+  const ServerBody = s.server.agentMode ? serverSection(cur[0])
+    : s.server.repositoryMode && settings.settingsOffered() ? SETTINGS_SECTIONS[cur[0]] : undefined;
   if (!live.on) return <SettingsShell s={s} current={cur[0]}>
     <div class="svc-pane" data-main>
       {s.server.repositoryMode && cur[0] !== 'appearance' && !ServerBody ? <NotConnected what="This page" /> : <>

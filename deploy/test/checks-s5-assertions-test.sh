@@ -81,6 +81,7 @@ run_launcher_case() (
         s4_project=lgtm-s5-assertions
         s4_port=43179
         s4_https_port=43181
+        s4_display=43190-43191
         s4_commit=$candidate
         s4_daemon_id=simulated-daemon
         mkdir -p -- "$s4_state" "$s4_candidate" || return 1
@@ -114,7 +115,7 @@ run_launcher_case() (
         s4_tag=$s4_project-candidate
         export COMPOSE_PROJECT_NAME=$s4_project COMPOSE_PATH_SEPARATOR=:
         export LGTM_STACK_STATE_DIR=$s4_state LGTM_IMAGE_TAG=$s4_tag LGTM_WEB_PORT=$s4_port
-        export LGTM_WEB_HTTPS_PORT=$s4_https_port
+        export LGTM_WEB_HTTPS_PORT=$s4_https_port LGTM_DISPLAY_PORTS=$s4_display
         case $variant:$resource in
             foreign-resource:volume) printf '%s\n' 'foreign-volume' >"$case_dir/volume" ;;
             foreign-resource:project) export COMPOSE_PROJECT_NAME=lgtm-other-fixture ;;

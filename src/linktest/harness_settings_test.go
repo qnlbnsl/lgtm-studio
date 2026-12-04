@@ -57,14 +57,14 @@ func TestHarnessSettingsDefaultsAndPaths(t *testing.T) {
 			lead.GetLeadHarness(), lead.GetLeadModelId(), lead.GetLeadEffortId())
 	}
 
-	for program, version := range map[string]string{"gemini": "0.68.0", "cursor-agent": "2026.11.20-abc1234"} {
+	for program, version := range map[string]string{"agy": "1.5.23", "cursor-agent": "2026.11.20-abc1234"} {
 		path := filepath.Join(m.home, "bin", program)
 		if err := os.WriteFile(path, []byte("#!/bin/sh\nprintf '%s\\n' '"+version+"'\n"), 0o700); err != nil {
 			t.Fatal(err)
 		}
 	}
 	m.rescan(t)
-	for harness, program := range map[string]string{"claude": "claude", "codex": "codex", "gemini": "gemini", "cursor": "cursor-agent"} {
+	for harness, program := range map[string]string{"claude": "claude", "codex": "codex", "antigravity": "agy", "cursor": "cursor-agent"} {
 		wantPath := filepath.Join(m.home, "bin", program)
 		waitFor(t, filesWait, "the scanned "+harness+" path on WatchClients", func() bool {
 			row := settingsInventory(t, f, m.id, harness)

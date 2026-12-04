@@ -74,6 +74,24 @@ func restFRequireRunner(t *testing.T) {
 	}
 }
 
+// restFNodeFolder returns a private folder that holds only a link to the host's Node.js, or nothing
+// without one. Node's own folder can also hold real harnesses, which the client's scan would start.
+func restFNodeFolder(t *testing.T) string {
+	t.Helper()
+	node, err := exec.LookPath("node")
+	if err != nil {
+		return ""
+	}
+	if node, err = filepath.Abs(node); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(t.TempDir(), "node")
+	if err := os.Mkdir(dir, 0o700); err != nil || os.Symlink(node, filepath.Join(dir, "node")) != nil {
+		t.Fatal("Could not link Node.js into a private folder.")
+	}
+	return dir
+}
+
 // newRestFFixture starts the server and the client as the fixture of Files and Git does. The agents'
 // search path also holds the system's folders, because a step runs bash and Git.
 func newRestFFixture(t *testing.T, withAgents bool) *restFFixture {
@@ -128,15 +146,20 @@ func newRestFFixture(t *testing.T, withAgents bool) *restFFixture {
 		t.Cleanup(func() { restFExplain(t, logs, life) })
 	}
 	// The fixture's harness stays the only harness on the search path; the system's folders hold none.
+	// A JavaScript action of a step needs Node.js, which the path reaches through a folder of its own.
 	getenv := life.opts.Getenv
+	system := "/usr/bin:/bin"
+	if node := restFNodeFolder(t); node != "" {
+		system = node + ":" + system
+	}
 	life.opts.Getenv = func(name string) string {
 		if name != "PATH" {
 			return getenv(name)
 		}
 		if bin := getenv("PATH"); bin != "" {
-			return bin + ":/usr/bin:/bin"
+			return bin + ":" + system
 		}
-		return "/usr/bin:/bin"
+		return system
 	}
 	approve(t, life.page, life.id, "Actions machine")
 	life.run = startClient(t, life.opts)

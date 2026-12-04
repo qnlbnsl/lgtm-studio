@@ -6,6 +6,7 @@ import {
   NotifyEvent, SmtpTls, type RetryNotificationRequest, type SetNotificationSettingsRequest,
 } from '@lgtm/api/notifications';
 import { ClientService } from '@lgtm/api/clients';
+import { ProjectService } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
 import { expect } from '@playwright/test';
 import { serveAgentServer } from './support/agent-server';
@@ -28,10 +29,15 @@ function emailFixture() {
   const tests: NotifyCarrier[] = [];
   const routes = (router: ConnectRouter) => {
     router.rpc(SessionService.method.getServer, () => ({
-      product: 'lgtm-studio', contract: 1, signedIn: true, services: [NotificationService.typeName],
+      // A server's notifications page needs the repository mode that the project service opens.
+      product: 'lgtm-studio', contract: 1, signedIn: true, services: [ProjectService.typeName, NotificationService.typeName],
     }));
     router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
       yield { change: { case: 'all', value: { clients: [] } } };
+      await untilAborted(signal);
+    });
+    router.rpc(ProjectService.method.watchRepositories, async function* (_, { signal }) {
+      yield { change: { case: 'all', value: { repositories: [] } } };
       await untilAborted(signal);
     });
     router.service(NotificationService, {

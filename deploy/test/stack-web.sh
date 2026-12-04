@@ -170,6 +170,9 @@ web_publishes_on_loopback_only() {
                 {mode:"ingress", host_ip:"127.0.0.1", published:$port, target:8080, protocol:"tcp"},
                 {mode:"ingress", host_ip:"127.0.0.1", published:$https, target:8443, protocol:"tcp"}]
             and (.services.web.ports | all(.[]; .host_ip == "127.0.0.1"))
+            # The display range, at the same numbers inside, so that each frame has its own origin.
+            and (.services.web.ports | map(select(.target != 8080 and .target != 8443)) | sort_by(.target)) ==
+                [range(8790; 8810) | {mode:"ingress", host_ip:"127.0.0.1", published:tostring, target:., protocol:"tcp"}]
             and (.services["website-port"] |
                 .profiles == ["website-port"] and
                 .ports == [{mode:"ingress", host_ip:"127.0.0.1", published:"8787", target:8080, protocol:"tcp"}])
@@ -181,9 +184,13 @@ web_publishes_on_loopback_only() {
 server_has_no_route_out() {
     config | jq -e '
         ((.services.server.networks // {}) | keys) == ["app", "data", "vault"]
-        and ((.services.web.networks // {}) | keys) == ["app", "edge"]
+        and ((.services.web.networks // {}) | keys) == ["app", "display", "edge"]
+        and ((.services.editor.networks // {}) | keys) == ["app"]
         and ([.networks.app, .networks.data, .networks.vault] | all(.[]; .internal == true))
         and (.networks.edge | type == "object" and .internal != true and (.driver // "bridge") == "bridge")
+        # The display ports need a network that is not internal; it translates no address on the way out.
+        and (.networks.display | .internal != true and (.driver // "bridge") == "bridge"
+            and .driver_opts == {"com.docker.network.bridge.enable_ip_masquerade": "false"})
     ' >/dev/null || return 1
 
     cat >"$web_folder/network.yaml" <<EOF_NETWORK
@@ -222,12 +229,15 @@ server_settings_are_named() {
         .services.server.environment == {
             LGTM_WEB_PASSWORD:env.WEB_TEST_PASSWORD, LGTM_LISTEN_ADDR:":8080",
             LGTM_PUBLIC_URL:"http://127.0.0.1:18787",
+            LGTM_WEBSITE_ADMIN_DIGEST:"", LGTM_WEBSITE_HTTPS_PORT:"18788",
             LGTM_ALLOWED_ORIGINS:"https://127.0.0.1:18788,https://localhost:18788",
+            LGTM_DISPLAY_PORTS:"8790-8809", LGTM_DISPLAY_HTTPS:"true",
             LGTM_POSTGRES_HOST:"postgres",
             LGTM_POSTGRES_PORT:"5432", LGTM_POSTGRES_DATABASE:"lgtm_app", LGTM_POSTGRES_USER:"lgtm_app",
             LGTM_POSTGRES_PASSWORD_FILE:"/run/lgtm/postgres.password", LGTM_ALLOW_PRIVATE_STACK:"true",
             LGTM_OPENBAO_ADDR:"http://openbao:8200", LGTM_OPENBAO_CREDENTIAL_FILE:"/run/lgtm/openbao.json",
-            LGTM_WORKFLOWS_FOLDER:"/etc/lgtm/workflows"
+            LGTM_WORKFLOWS_FOLDER:"/etc/lgtm/workflows",
+            LGTM_OPENPENCIL_URL:"http://editor:8080", LGTM_OPENPENCIL_TOOLS_URL:"http://editor:8081"
         }
     ' >/dev/null || return 1
     printf 'LGTM_WEB_PASSWORD=%s\n' "$web_password" >"$COMPOSE_ENV_FILES"
@@ -263,20 +273,28 @@ services_are_unprivileged() {
     config | jq -e '
         .services as $s |
         $s.server.user == "10001:10001" and $s.web.user == "10003:10003"
-        and ([$s.server, $s.web] | all(.[]; .read_only == true and .cap_drop == ["ALL"]
+        and $s["website-port"].user == "10003:10003" and $s.editor.user == "10004:10004"
+        # The editor keeps no state: it has no mount of its own.
+        and (($s.editor.volumes // []) | length) == 0
+        and ([$s.server, $s.web, $s["website-port"], $s.editor] | all(.[]; .read_only == true and .cap_drop == ["ALL"]
             and (.security_opt | index("no-new-privileges:true") != null)
             and (.tmpfs | index("/tmp") != null) and .restart == "unless-stopped"
             and (has("cap_add") or has("privileged") or has("pid") | not)))
     ' >/dev/null
 }
 
+# The two secrets are read-only. The folder of workflow files is the one writable bind, so that a
+# save of the service's workflow override from the website reaches it.
 server_mounts_are_read_only() {
     config | jq -e --arg state "$LGTM_STACK_STATE_DIR" '
         ((.services.server.volumes // []) | sort_by(.target)) ==
-        [{type:"bind", source:($state + "/server/openbao.json"), target:"/run/lgtm/openbao.json",
+        [{type:"bind", source:($state + "/workflows"), target:"/etc/lgtm/workflows",
+          bind:{create_host_path:false}},
+         {type:"bind", source:($state + "/server/openbao.json"), target:"/run/lgtm/openbao.json",
           read_only:true, bind:{create_host_path:false}},
          {type:"bind", source:($state + "/server/postgres-app.password"), target:"/run/lgtm/postgres.password",
           read_only:true, bind:{create_host_path:false}}]
+        and .services.server.read_only == true
     ' >/dev/null
 }
 
@@ -286,7 +304,8 @@ web_keeps_its_authority_in_the_state() {
     config | jq -e --arg state "$LGTM_STACK_STATE_DIR" '
         .services.web.volumes == [{type:"bind", source:($state + "/web"), target:"/data",
             bind:{create_host_path:false}}]
-        and .services.web.environment == {XDG_DATA_HOME:"/data"}
+        and .services.web.environment ==
+            {XDG_DATA_HOME:"/data", LGTM_WEB_PUBLIC_ORIGIN:"", LGTM_DISPLAY_PORTS:"8790-8809"}
         and .services.web.read_only == true
     ' >/dev/null
 }
@@ -295,7 +314,10 @@ server_waits_for_database_and_vault() {
     config | jq -e '
         def dependency_conditions: (. // {}) | map_values(.condition);
         .services as $s |
-        ($s.server.depends_on | dependency_conditions) == {postgres:"service_healthy", openbao:"service_healthy"}
+        ($s.server.depends_on | dependency_conditions) ==
+            {postgres:"service_healthy", openbao:"service_healthy", editor:"service_healthy"}
+        and (($s.editor.depends_on // {}) | length) == 0
+        and ($s.editor.healthcheck | .test[0:3] == ["CMD", "bun", "-e"] and .retries == 3)
         and ($s.web.depends_on | dependency_conditions) == {server:"service_healthy"}
         and $s.server.healthcheck == {
             test:["CMD", "/usr/local/bin/lgtm-server", "health"], start_period:"8m0s",
@@ -320,27 +342,37 @@ images_are_built_from_the_pinned_files() {
             and ($s.web.build | [.context, .dockerfile, .target]) == [$root, "deploy/website.Dockerfile", "runtime"]
             and $s.server.image == ("lgtm-server:" + $tag) and $s.web.image == ("lgtm-web:" + $tag)
             and $s["website-port"].image == $s.web.image
-            and ($s | del(.server, .web, .["website-port"]) | all(.[]; .image | test("@sha256:[0-9a-f]{64}$")))
+            # The editor is built from OpenPencil at one pinned commit, with the integration of this checkout.
+            and ($s.editor.build | [.context, .dockerfile, .target]) ==
+                [$root + "/third_party/open-pencil", "../../deploy/editor.Dockerfile", "runtime"]
+            and $s.editor.build.additional_contexts == {
+                openpencil: "https://github.com/open-pencil/open-pencil.git#cb717376a6252b0387f95d1e8bf33a0b196eb9bf",
+                integration: ($root + "/deploy/editor"), openpencil_adapter: ($root + "/deploy/openpencil-tools")}
+            and $s.editor.image == ("lgtm-editor:" + $tag)
+            and ($s | del(.server, .web, .["website-port"], .editor) | all(.[]; .image | test("@sha256:[0-9a-f]{64}$")))
         ' >/dev/null || return 1
     done
 }
 
-# The example lists the password and both ports, each once and under its own comment. The comment of
-# LGTM_WEB_PORT calls it the plain port, and the comment of LGTM_WEB_HTTPS_PORT names HTTPS.
+# The example lists the password, both ports, the display range and the public origin, each once and
+# under its own comment. The comment of LGTM_WEB_PORT calls it the plain port, and the comment of
+# LGTM_WEB_HTTPS_PORT names HTTPS.
 example_settings_list_every_setting() {
     awk '
         /^[[:space:]]*$/ { comment = ""; next }
         /^[[:space:]]*#[[:space:]]*[^[:space:]]/ { comment = comment " " $0; next }
         {
             if (comment == "" || ($0 != "LGTM_WEB_PASSWORD=" && $0 != "LGTM_WEB_PORT=8787" &&
-                $0 != "LGTM_WEB_HTTPS_PORT=8788")) bad = 1
+                $0 != "LGTM_WEB_HTTPS_PORT=8788" && $0 != "LGTM_DISPLAY_PORTS=8790-8809" &&
+                $0 != "LGTM_WEB_PUBLIC_ORIGIN=")) bad = 1
             count[$0]++
             above[$0] = comment
             comment = ""
         }
         END {
             exit (bad || count["LGTM_WEB_PASSWORD="] != 1 || count["LGTM_WEB_PORT=8787"] != 1 ||
-                count["LGTM_WEB_HTTPS_PORT=8788"] != 1 ||
+                count["LGTM_WEB_HTTPS_PORT=8788"] != 1 || count["LGTM_DISPLAY_PORTS=8790-8809"] != 1 ||
+                count["LGTM_WEB_PUBLIC_ORIGIN="] != 1 ||
                 tolower(above["LGTM_WEB_PORT=8787"]) !~ /(^|[^a-z])plain([^a-z]|$)/ ||
                 above["LGTM_WEB_HTTPS_PORT=8788"] !~ /HTTPS/)
         }

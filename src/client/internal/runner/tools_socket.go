@@ -372,7 +372,8 @@ func (r *Runner) relayTool(ctx context.Context, secret string, call *linkv1.Call
 		request.Tool = &linkv1.CallToolRequest_RunTests{RunTests: tests}
 	case *linkv1.CallToolRequest_ReadTestRun, *linkv1.CallToolRequest_RunAction, *linkv1.CallToolRequest_ReadActionRun:
 		request.Tool = call.GetTool()
-	case *linkv1.CallToolRequest_RecordMocks, *linkv1.CallToolRequest_RecordDesign, *linkv1.CallToolRequest_ReplyOnMockup:
+	case *linkv1.CallToolRequest_RecordMocks, *linkv1.CallToolRequest_RecordDesign, *linkv1.CallToolRequest_ReplyOnMockup,
+		*linkv1.CallToolRequest_Openpencil:
 		request.Tool = call.GetTool()
 	case *linkv1.CallToolRequest_ProposeModels, *linkv1.CallToolRequest_AskOwner:
 		// A lead proposes its project's models (stage 2, part 10), and every set asks the owner

@@ -228,7 +228,8 @@ leadsTest('a message shows the tasks and statements that it names, in the lead\'
 
   // A worker's page draws the references under the message too.
   await move(page, `${root}/conversation/${teamBuilder.id}`);
-  const conversation = page.getByRole('region', { name: teamBuilder.name, ...exact });
+  // The conversation column holds the worker's conversation, and both carry the worker's name; the inner one is the thread.
+  const conversation = page.getByRole('region', { name: teamBuilder.name, ...exact }).last();
   await expect(conversation).toBeVisible();
   const workerThread = await threadOf(rig, teamBuilder.id);
   workerThread.send({ change: { case: 'all', value: { threadRevision: 1n, items: [

@@ -201,15 +201,21 @@ run_label() {
         jq -er '.services.web.labels["lgtm.sprint4.run"]' 2>/dev/null
 }
 
-# A web container publishes the plain port on 8080 and the port of the website over HTTPS on 8443.
+# A web container publishes the plain port on 8080, the port of the website over HTTPS on 8443 and
+# the display range, each display port at the same number inside.
 plant_container() {
     local id=$1 project=$2 service=$3 label=$4 port=${5:-} https=${6:-}
     jq -n --arg id "$id" --arg project "$project" --arg service "$service" --arg label "$label" \
-        --arg tree "$S4_CANDIDATE_ROOT" --arg port "$port" --arg https "$https" '
+        --arg tree "$S4_CANDIDATE_ROOT" --arg port "$port" --arg https "$https" \
+        --arg display "${LGTM_DISPLAY_PORTS:-}" '
         ((if $port == "" then {} else
             {"8080/tcp": [{"HostIp": "127.0.0.1", "HostPort": $port}]} end) +
          (if $https == "" then {} else
-            {"8443/tcp": [{"HostIp": "127.0.0.1", "HostPort": $https}]} end)) as $bindings |
+            {"8443/tcp": [{"HostIp": "127.0.0.1", "HostPort": $https}]} end) +
+         (if $service != "web" or $display == "" then {} else
+            ($display | split("-") | map(tonumber)) as $range |
+            reduce range($range[0]; $range[1] + 1) as $p ({};
+                . + {("\($p)/tcp"): [{"HostIp": "127.0.0.1", "HostPort": ($p | tostring)}]}) end)) as $bindings |
         {Id: $id, Name: ($project + "-" + $service + "-1"),
          Ports: ([(if $port == "" then empty else "127.0.0.1:" + $port + "->8080/tcp" end),
                   (if $https == "" then empty else "127.0.0.1:" + $https + "->8443/tcp" end)] | join(", ")),

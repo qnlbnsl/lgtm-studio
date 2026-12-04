@@ -25376,3 +25376,13 @@ Where: `src/server/internal/teams/roles/shipped/lead.md` and `team-lead.md`.
 It does not block the move.
 
 State: closed on 2026-12-02 as fixed (s1-fix-review-texts). Both files gain a section "Review rounds" after the build loop: a lead calls `start_review_round` before the reviewers of a round start, and `close_review_round` after every reviewer of the round has finished, naming the findings that repeat another. `TestShippedLeadsNameTheReviewRoundTools` in `src/server/internal/teams/roles/shipped_tools_test.go` failed before the fix for both roles and passes after it.
+
+## 1898. The sign-in screen forgets the page that was asked for
+
+Found on 2026-12-03 by the real-server check of the live views. State: open.
+A visit to an address of the website without a session shows the sign-in screen, and after the sign-in the website opens Home instead of the address.
+What must hold: after the sign-in, the website opens the page whose address was visited.
+Where: the sign-in screen and the router in `src/frontend/src/`.
+It does not block the move.
+
+State: closed on 2026-12-04 as fixed (fix-web-suite). After a sign-in, the sign-in screen opens the address that it took the place of, and Home only when that address was the sign-in page itself (`returnAddress` in `src/frontend/src/screens/auth.tsx`). The real-server spec `codex-device-sign-in.spec.ts` and `TestCodexSignInThroughTheDeviceCode` failed on Home before the fix and pass after it.

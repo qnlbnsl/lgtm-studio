@@ -610,7 +610,8 @@ export async function serveRepositorySession({ pageOrigin, hostname, listener, r
       response.setHeader('Vary', 'Origin');
       if (request.method === 'OPTIONS') {
         response.setHeader('Access-Control-Allow-Methods', cors.allowedMethods.join(', '));
-        response.setHeader('Access-Control-Allow-Headers', cors.allowedHeaders.join(', '));
+        // A write carries its request key, as against the real server.
+        response.setHeader('Access-Control-Allow-Headers', [...cors.allowedHeaders, 'Lgtm-Request-Key'].join(', '));
         response.writeHead(204).end();
         return;
       }

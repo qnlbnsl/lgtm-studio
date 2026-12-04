@@ -208,7 +208,12 @@ joined_client() {
     fresh || return 1
     client_state=$HOME/.local/state/lgtm-client
     mkdir -p -- "$client_state" && printf '{}\n' >"$client_state/identity.json" &&
-        printf '{"version":1,"repositories_folder":"~/repos"}\n' >"$client_state/settings.json"
+        printf '{"version":1,"repositories_folder":"~/repos"}\n' >"$client_state/settings.json" || return 1
+    # The pinned Actions runner is already installed, so the installer reuses it and downloads
+    # nothing. deploy/test/installer.sh and deploy/test/install-act.sh check the download.
+    mkdir -p -- "$HOME/.local/bin" &&
+        printf '#!/bin/sh\necho "act version 0.2.82"\n' >"$HOME/.local/bin/lgtm-act" &&
+        chmod 0755 -- "$HOME/.local/bin/lgtm-act"
 }
 
 installer_writes_agent_environment_and_limit() {

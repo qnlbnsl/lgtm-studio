@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 )
 
@@ -17,6 +18,16 @@ func (s *stack) installCodexDevice(t *testing.T, home string, standIn []byte) {
 		os.WriteFile(filepath.Join(s.scripts, "codex"), standIn, 0o700) != nil {
 		t.Fatal("Could not install the Codex stand-in.")
 	}
+	// The stand-in's app-server answers initialize and the account reads from usage-codex.json, so
+	// the device sign-in needs it as the paired check of the device code has it.
+	s.writeScript(t, "usage-codex.json", map[string]any{"type": "chatgpt", "limits": map[string]any{}})
+	// One description serves both harnesses, so it offers Codex's modes beside Claude Code's, as the
+	// paired check's description does. Codex's description then reports the signed-in machine.
+	describe := s.config("describe")
+	modes := append(slices.Clone(claudeModes), [][2]string{{"read-only", "Read-only"},
+		{"workspace-write", "Workspace access"}, {"agent", "Auto review"}, {"agent-full-access", "Full access"}}...)
+	describe["options"].([]map[string]any)[0] = selectOption("mode", "Mode", "mode", "default", modes)
+	s.writeScript(t, "describe.json", describe)
 	s.writeScript(t, "device-codex.json", map[string]any{
 		"verification_url": "https://auth.openai.com/codex/device",
 		"user_code":        "BROWSER-7",

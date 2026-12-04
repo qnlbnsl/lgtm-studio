@@ -107,7 +107,7 @@ try {
   await page.goto(website.origin)
   const editor = page.frameLocator('iframe[title="Design editor"]')
   await expect(editor.getByText('smoke-design', { exact: true }).first()).toBeVisible({ timeout: 60_000 })
-  const canvas = editor.locator('canvas').first()
+  const canvas = editor.locator('canvas[data-test-id="canvas-element"]')
   await expect(canvas).toBeVisible()
   assert.deepEqual(reads, [{ cookie: undefined }])
 

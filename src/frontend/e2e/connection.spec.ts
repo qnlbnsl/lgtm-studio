@@ -16,7 +16,8 @@ const connectionTest = test.extend<{
     const registry = sessionRegistry();
     const service = await serveRepositorySession({
       pageOrigin: web.origin, hostname: '127.0.0.1', listener: 'connection', registry,
-      websiteSettings: create(ServiceSettingsSchema, { revision: 1n, sitePort: 8787, siteEnabled: true, siteCheckIntervalSeconds: 15 }),
+      // A finished first run keeps the server without repositories on Remote access instead of opening setup.
+      websiteSettings: create(ServiceSettingsSchema, { revision: 1n, sitePort: 8787, siteEnabled: true, siteCheckIntervalSeconds: 15, firstRunDone: true }),
     });
     try {
       await observeRepositorySession(page, [web.origin, service.origin]);
@@ -106,7 +107,9 @@ connectionTest('a refused discovery uses sign-in and an old reply cannot restore
   await expect(page.getByRole('button', { name: 'Sign in', ...exact })).toBeVisible();
   await expect.poll(() => page.evaluate(() => window.lgtm.store.state.session.status)).toBe('out');
 
-  await page.evaluate(() => window.lgtm.act.signIn('browser fixture input'));
+  // Sign-out opened the sign-in page, so the form signs in again and leaves it.
+  await page.getByLabel('Password', exact).fill('browser fixture input');
+  await page.getByRole('button', { name: 'Sign in', ...exact }).click();
   await expect(badge(page, 'Live')).toBeVisible();
   await page.evaluate((text) => { window.lgtm.store.state.drafts['thread:connection'] = text; }, draft);
   rig.service.refuse('discovery', Code.Unauthenticated);

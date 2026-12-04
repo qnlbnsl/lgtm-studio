@@ -24,7 +24,7 @@ func TestPartThreeARosterNudge(t *testing.T) {
 			{sevenText("Ready for work.")},
 			{
 				sevenWait("nudge-replayed"),
-				sevenCall(sprintSevenCall{Tool: "post", Result: "nudge-reply", ArgumentsFile: "nudge-reply"}),
+				sevenCall(sprintSevenCall{Tool: "post", Result: "nudge-reply", ArgumentsFile: "nudge-reply-args"}),
 				sevenText(answer),
 			},
 		}
@@ -65,7 +65,7 @@ func TestPartThreeARosterNudge(t *testing.T) {
 		!slices.Equal(saved.GetToAgentIds(), []string{lead}) || !saved.GetNeedsReply() {
 		t.Fatal("The replay did not return the original addressed question.")
 	}
-	f.writeArguments(t, start, "nudge-reply", map[string]any{
+	f.writeArguments(t, start, "nudge-reply-args", map[string]any{
 		"to_owner": true, "kind": "answer", "text": answer, "reply_to_post_id": posted.GetId(),
 	})
 	f.release(t, start, "nudge-replayed")

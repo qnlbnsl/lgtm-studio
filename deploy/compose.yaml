@@ -332,9 +332,9 @@ networks:
     internal: true
   vault:
     internal: true
-  # The server's display ports to the host's published ports. A published port needs a network
-  # that is not internal. The bridge translates no address on the way out, so the server's packets
-  # leave with their private address, and no host beyond this computer can answer them.
+  # The web server's display ports to the host's published ports. A published port needs a network
+  # that is not internal. The bridge translates no address on the way out, so the web server's
+  # packets leave with their private address, and no host beyond this computer can answer them.
   display:
     driver_opts:
       com.docker.network.bridge.enable_ip_masquerade: "false"

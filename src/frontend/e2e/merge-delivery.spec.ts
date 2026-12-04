@@ -113,8 +113,10 @@ test('Git displays a pull request, keeps the merge refusal open, and shows the l
       await approve.click();
       await expect(dialog.getByText(sync)).toBeVisible();
       await dialog.getByRole('button', { name: 'Close', exact: true }).last().click();
-      await expect(page.locator('.git-integrate')).toContainText('GitHub pull request #12 · MERGED');
-      await expect(page.locator('.git-integrate')).toContainText(sync);
+      // The Git controls share the row style, so the merge row is the one that names the pull request.
+      const mergeRow = page.locator('.git-integrate').filter({ hasText: 'GitHub pull request #12' });
+      await expect(mergeRow).toContainText('GitHub pull request #12 · MERGED');
+      await expect(mergeRow).toContainText(sync);
       expect(approvals).toEqual([head, head]);
     } finally { await peer.stop(); }
   } finally { await web.stop(); }

@@ -206,16 +206,22 @@ check_model() {
     done
     S4_TEST_PASSWORD=$LGTM_WEB_PASSWORD jq -e \
         --arg root "$tree" --arg state "$LGTM_STACK_STATE_DIR" --arg project "$COMPOSE_PROJECT_NAME" \
-        --arg port "$LGTM_WEB_PORT" --arg https "$LGTM_WEB_HTTPS_PORT" --arg tag "$LGTM_IMAGE_TAG" '
-        .name == $project and .volumes.pgdata.name == ($project + "_pgdata")
+        --arg port "$LGTM_WEB_PORT" --arg https "$LGTM_WEB_HTTPS_PORT" --arg tag "$LGTM_IMAGE_TAG" \
+        --arg display "${LGTM_DISPLAY_PORTS:-}" '
+        ($display | split("-") | map(tonumber)) as $range
+        | .name == $project and .volumes.pgdata.name == ($project + "_pgdata")
         and .services.server.image == ("lgtm-server:" + $tag)
         and .services.web.image == ("lgtm-web:" + $tag)
+        and .services.editor.image == ("lgtm-editor:" + $tag)
         and .services.server.environment.LGTM_WEB_PASSWORD == env.S4_TEST_PASSWORD
         and .services.server.environment.LGTM_PUBLIC_URL == ("http://127.0.0.1:" + $port)
         and .services.server.environment.LGTM_ALLOWED_ORIGINS ==
             ("https://127.0.0.1:" + $https + ",https://localhost:" + $https)
+        # The web server publishes both website ports and the private display range.
+        and ($range | length) == 2 and ($range[1] < 8790 or $range[0] > 8809)
         and ([.services.web.ports[] | [.host_ip, (.published | tostring), .target, .protocol]] | sort_by(.[2])
-            == [["127.0.0.1", $port, 8080, "tcp"], ["127.0.0.1", $https, 8443, "tcp"]])
+            == ([["127.0.0.1", $port, 8080, "tcp"], ["127.0.0.1", $https, 8443, "tcp"]]
+                + [range($range[0]; $range[1] + 1) | ["127.0.0.1", tostring, ., "tcp"]] | sort_by(.[2])))
         and ([.services | del(.web) | .[] | .ports[]?] | length == 0)
         and ([.services[].volumes[]? | select(.type == "bind") | .source] |
             any(. == $state or startswith($state + "/")) and
@@ -226,7 +232,8 @@ check_model() {
 
 tags_unused() {
     ! "$real_docker" image inspect "lgtm-server:$LGTM_IMAGE_TAG" >/dev/null 2>&1 &&
-        ! "$real_docker" image inspect "lgtm-web:$LGTM_IMAGE_TAG" >/dev/null 2>&1
+        ! "$real_docker" image inspect "lgtm-web:$LGTM_IMAGE_TAG" >/dev/null 2>&1 &&
+        ! "$real_docker" image inspect "lgtm-editor:$LGTM_IMAGE_TAG" >/dev/null 2>&1
 }
 
 without_action() {

@@ -128,10 +128,13 @@ s4_same_paths() {
 s4_overlay() {
     local service network
     printf 'services:\n'
-    for service in postgres openbao openbao-init prepare server web; do
+    for service in postgres openbao openbao-init prepare server web editor website-port; do
         printf '  %s:\n    labels:\n      lgtm.sprint4.run: "%s"\n' "$service" "$s4_run"
         case $service in
-            server|web) printf '    build:\n      labels:\n        lgtm.sprint4.run: "%s"\n' "$s4_run" ;;
+            server|web|editor) printf '    build:\n      labels:\n        lgtm.sprint4.run: "%s"\n' "$s4_run" ;;
+            # The moved website listener defaults to the installed stack's port 8787. The private
+            # model publishes nothing for it, and the guard never starts it.
+            website-port) printf '    ports: !reset []\n' ;;
         esac
     done
     printf 'networks:\n'
@@ -152,7 +155,9 @@ s4_valid_model() {
         def labeled: .labels["lgtm.sprint4.run"] == $run;
         def display_ports: $display | split("-") | map(tonumber) | [range(.[0]; .[-1] + 1)];
         .name == $project
-        and (.services | keys == ["openbao","openbao-init","postgres","prepare","server","web"])
+        and (.services | keys == ["editor","openbao","openbao-init","postgres","prepare","server","web",
+            "website-port"])
+        and .services["website-port"].profiles == ["website-port"]
         and (.services | all(.[]; labeled and .container_name == null))
         and (.volumes | keys == ["pgdata"])
         and (.volumes.pgdata | labeled and .name == ($project + "_pgdata")
@@ -160,19 +165,27 @@ s4_valid_model() {
         and (.networks | keys == ["app","data","display","edge","vault"])
         and (.networks | to_entries | all(.[]; .key as $key |
             .value | labeled and .name == ($project + "_" + $key) and .external != true))
+        # The web server publishes both website ports and the display range, each display port at
+        # the same number inside.
         and ([.services.web.ports[] | [.host_ip, (.published | tostring), .target, .protocol]] | sort_by(.[2]))
-            == [["127.0.0.1", $port, 8080, "tcp"], ["127.0.0.1", $https, 8443, "tcp"]]
-        and ([.services.server.ports[] | [.host_ip, (.published | tostring), .target, .protocol]] | sort_by(.[2]))
-            == [display_ports[] | ["127.0.0.1", tostring, ., "tcp"]]
+            == ([["127.0.0.1", $port, 8080, "tcp"], ["127.0.0.1", $https, 8443, "tcp"]]
+                + [display_ports[] | ["127.0.0.1", tostring, ., "tcp"]] | sort_by(.[2]))
         and .services.server.environment.LGTM_DISPLAY_PORTS == $display
-        and ([.services | del(.web, .server) | .[] | .ports[]?] | length == 0)
+        and .services.web.environment.LGTM_DISPLAY_PORTS == $display
+        and ([.services | del(.web) | .[] | .ports[]?] | length == 0)
         and (.services.server.environment.LGTM_PUBLIC_URL == ("http://127.0.0.1:" + $port))
         and (.services.server.environment.LGTM_ALLOWED_ORIGINS ==
             ("https://127.0.0.1:" + $https + ",https://localhost:" + $https))
         and (.services.server.environment.LGTM_WEB_PASSWORD == env.LGTM_WEB_PASSWORD)
         and (.services | [.server, .web] | all(.[]; .build | labeled and .context == $tree))
+        and (.services.editor.build | labeled and .context == ($tree + "/third_party/open-pencil")
+            and .additional_contexts == {
+                openpencil: "https://github.com/open-pencil/open-pencil.git#cb717376a6252b0387f95d1e8bf33a0b196eb9bf",
+                integration: ($tree + "/deploy/editor"), openpencil_adapter: ($tree + "/deploy/openpencil-tools")})
         and .services.server.image == ("lgtm-server:" + $tag)
         and .services.web.image == ("lgtm-web:" + $tag)
+        and .services.editor.image == ("lgtm-editor:" + $tag)
+        and .services["website-port"].image == .services.web.image
         and (.services.postgres.volumes | any(.type == "volume" and .source == "pgdata"
             and .target == "/var/lib/postgresql/data"))
         and ([.services[].volumes[]?] | all(.[]; if .type == "bind" then
@@ -217,12 +230,11 @@ s4_container() {
             else true end)
         and (if $service == "web" then
             .HostConfig.PortBindings == {"8080/tcp": [{"HostIp": "127.0.0.1", "HostPort": $port}],
-                "8443/tcp": [{"HostIp": "127.0.0.1", "HostPort": $https}]}
+                "8443/tcp": [{"HostIp": "127.0.0.1", "HostPort": $https}]} + display_bindings
             and (if .State.Running then
                 .NetworkSettings.Ports["8080/tcp"] == [{"HostIp": "127.0.0.1", "HostPort": $port}]
                 and .NetworkSettings.Ports["8443/tcp"] == [{"HostIp": "127.0.0.1", "HostPort": $https}]
                 else true end)
-            elif $service == "server" then .HostConfig.PortBindings == display_bindings
             else (.HostConfig.PortBindings // {} | length) == 0 end)
     ' >/dev/null 2>&1
 }
@@ -262,7 +274,7 @@ s4_scan() {
         [[ $project == "$s4_project" || $name == "$s4_project"-* || $name == "$s4_project"_* ]] || continue
         [[ $mode != fresh ]] || return 1
         case $service in
-            postgres|openbao|openbao-init|prepare|server|web) ;;
+            postgres|openbao|openbao-init|prepare|server|web|editor) ;;
             *) [[ $mode == cleanup ]] && continue; return 1 ;;
         esac
         if model=$("$s4_docker" container inspect "$id" 2>/dev/null) &&
@@ -309,7 +321,7 @@ s4_scan() {
     done <<<"$rows"
 
     rows=$("$s4_docker" image ls --format '{{.Repository}}:{{.Tag}}' 2>/dev/null) || return 1
-    for image in lgtm-server lgtm-web; do
+    for image in lgtm-server lgtm-web lgtm-editor; do
         for ref in "$image:$s4_project-4"; do
             [[ $'\n'$rows$'\n' == *$'\n'"$ref"$'\n'* ]] || continue
             [[ $mode != fresh ]] || return 1
@@ -438,6 +450,7 @@ sprint4_fixture_open() {
     unset COMPOSE_COMPATIBILITY COMPOSE_CONVERT_WINDOWS_PATHS
     unset LGTM_STACK_STATE_DIR LGTM_STACK_COMPOSE_SNAPSHOT LGTM_IMAGE_TAG LGTM_WEB_PORT LGTM_WEB_HTTPS_PORT
     unset LGTM_WEB_PASSWORD LGTM_DISPLAY_PORTS
+    unset LGTM_WEB_PUBLIC_ORIGIN LGTM_WEBSITE_ADMIN_FILE LGTM_WEBSITE_ADMIN_DIGEST LGTM_WEBSITE_PUBLISHED_PORT
 }
 
 sprint4_select() {
@@ -579,6 +592,7 @@ s4_selected_settings() {
         ${LGTM_WEB_HTTPS_PORT:-} == "$s4_https_port" &&
         -n ${s4_display:-} && ${LGTM_DISPLAY_PORTS:-} == "$s4_display" &&
         -z ${COMPOSE_PROFILES:-}${COMPOSE_REMOVE_ORPHANS:-}${COMPOSE_IGNORE_ORPHANS:-} &&
+        -z ${LGTM_WEBSITE_ADMIN_FILE:-}${LGTM_WEBSITE_PUBLISHED_PORT:-} &&
         -z ${COMPOSE_COMPATIBILITY:-}${COMPOSE_CONVERT_WINDOWS_PATHS:-} ]] &&
         s4_same_config
 }
@@ -610,7 +624,8 @@ s4_guard_compose() {
                 shift 2
                 ;;
             --profile)
-                [[ $# -ge 2 && ( $2 == setup || $2 == '*' ) ]] || return 1
+                # The launcher reads the moved website listener's settings with its profile.
+                [[ $# -ge 2 && ( $2 == setup || $2 == '*' || $2 == website-port ) ]] || return 1
                 profiles+=("$1" "$2")
                 shift 2
                 ;;
@@ -618,6 +633,13 @@ s4_guard_compose() {
         esac
     done
     command=${1:-}
+    # The moved website listener is never started, removed or addressed here.
+    if [[ " ${profiles[*]} " == *' website-port '* && $command != config ]]; then
+        return 1
+    fi
+    for arg in "$@"; do
+        [[ $arg != website-port ]] || return 1
+    done
     case $command in
         version) "$s4_docker" compose "$@" 2>/dev/null; return ;;
         # The launcher validates the selected model and reads its resolved web ports as JSON
