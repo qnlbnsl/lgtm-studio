@@ -175,6 +175,22 @@ func (r *Runner) openNative(ctx context.Context, l *lead, request *linkv1.StartA
 	if err != nil {
 		return nil, nil, err
 	}
+	// A start with a tools grant gets the MCP server lgtm, whose child redeems a launch ticket, as an
+	// ACP start does (openStart, issue 1905). The tool server lists the tools of the start's set.
+	r.mu.Lock()
+	l.toolSet = request.GetToolSet()
+	r.mu.Unlock()
+	if request.GetToolSet() != linkv1.AgentToolSet_AGENT_TOOL_SET_UNSPECIFIED {
+		if launch.Tools, err = r.grantTools(l); err != nil {
+			return nil, nil, err
+		}
+		if box := launch.Sandbox; box != nil && len(launch.Tools.Args) == 2 {
+			// The tool server connects to the runner's socket from inside the sandbox.
+			shown := *box
+			shown.ToolSocket = launch.Tools.Args[1]
+			launch.Sandbox = &shown
+		}
+	}
 	plan, err := planNative(launch, request, l.checkout.Path, withRepositoryFile(instructions, given))
 	if err != nil {
 		return nil, nil, err

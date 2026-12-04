@@ -543,7 +543,7 @@ func (f *OutgoingFilter) filterReport(event *linkv1.Event) (*linkv1.Event, error
 		if !f.screenActionReport(event) {
 			return nil, errInvalidReport
 		}
-	case *linkv1.Event_AgentStarts, *linkv1.Event_MessageDelivered, *linkv1.Event_RequestClosed:
+	case *linkv1.Event_AgentStarts, *linkv1.Event_MessageDelivered, *linkv1.Event_RequestClosed, *linkv1.Event_AgentTerminal:
 		// Their strings are exact correlations. The final check refuses a match.
 	default:
 		return nil, errInvalidReport
