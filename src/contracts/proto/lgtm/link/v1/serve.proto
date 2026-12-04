@@ -937,6 +937,8 @@ message DispatchInput {
   google.protobuf.Value default_value = 4;
   // The declared choice options, in workflow order.
   repeated string options = 5;
+  // The description declared in the workflow.
+  string description = 6;
 }
 
 // ActionJob is one job of an action file. Sprint F.

@@ -509,7 +509,9 @@ type DispatchInput struct {
 	// The default declared in the workflow. Absent when none is declared.
 	DefaultValue *structpb.Value `protobuf:"bytes,4,opt,name=default_value,json=defaultValue,proto3" json:"default_value,omitempty"`
 	// The declared choice options, in workflow order.
-	Options       []string `protobuf:"bytes,5,rep,name=options,proto3" json:"options,omitempty"`
+	Options []string `protobuf:"bytes,5,rep,name=options,proto3" json:"options,omitempty"`
+	// The description declared in the workflow.
+	Description   string `protobuf:"bytes,6,opt,name=description,proto3" json:"description,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -577,6 +579,13 @@ func (x *DispatchInput) GetOptions() []string {
 		return x.Options
 	}
 	return nil
+}
+
+func (x *DispatchInput) GetDescription() string {
+	if x != nil {
+		return x.Description
+	}
+	return ""
 }
 
 // ActionJob is one job of an action file.
@@ -2034,13 +2043,14 @@ const file_lgtm_v1_actions_proto_rawDesc = "" +
 	"\rtrigger_lines\x18\x03 \x03(\tR\ftriggerLines\x12&\n" +
 	"\x04jobs\x18\x04 \x03(\v2\x12.lgtm.v1.ActionJobR\x04jobs\x12 \n" +
 	"\vunsupported\x18\x05 \x03(\tR\vunsupported\x12?\n" +
-	"\x0fdispatch_inputs\x18\x06 \x03(\v2\x16.lgtm.v1.DispatchInputR\x0edispatchInputs\"\xaa\x01\n" +
+	"\x0fdispatch_inputs\x18\x06 \x03(\v2\x16.lgtm.v1.DispatchInputR\x0edispatchInputs\"\xcc\x01\n" +
 	"\rDispatchInput\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x12\n" +
 	"\x04type\x18\x02 \x01(\tR\x04type\x12\x1a\n" +
 	"\brequired\x18\x03 \x01(\bR\brequired\x12;\n" +
 	"\rdefault_value\x18\x04 \x01(\v2\x16.google.protobuf.ValueR\fdefaultValue\x12\x18\n" +
-	"\aoptions\x18\x05 \x03(\tR\aoptions\"p\n" +
+	"\aoptions\x18\x05 \x03(\tR\aoptions\x12 \n" +
+	"\vdescription\x18\x06 \x01(\tR\vdescription\"p\n" +
 	"\tActionJob\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x14\n" +

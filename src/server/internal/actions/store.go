@@ -513,13 +513,14 @@ WHERE run_id = ANY($1) ORDER BY run_id, job, step`, ids)
 }
 
 // jobState is the state of a job from its steps: queued before any step starts, running while one
-// runs or some are left, and when all ended, failed, errored or cancelled when one did, skipped
-// when all were skipped, and passed otherwise. A job without steps has the run's state.
+// runs or some are left. An interrupted step marks its job cancelled when the run was cancelled.
+// A job without steps has the run's state.
 func jobState(steps []*lgtmv1.RunStep, run lgtmv1.RunState) lgtmv1.RunState {
 	if len(steps) == 0 {
 		return run
 	}
 	queued, ended, skipped := 0, 0, 0
+	interrupted := false
 	worst := lgtmv1.RunState_RUN_STATE_PASSED
 	for _, step := range steps {
 		switch state := step.GetState(); state {
@@ -528,6 +529,7 @@ func jobState(steps []*lgtmv1.RunStep, run lgtmv1.RunState) lgtmv1.RunState {
 		case lgtmv1.RunState_RUN_STATE_RUNNING:
 		default:
 			ended++
+			interrupted = interrupted || state == lgtmv1.RunState_RUN_STATE_CANCELLED
 			switch state {
 			case lgtmv1.RunState_RUN_STATE_SKIPPED:
 				skipped++
@@ -545,6 +547,8 @@ func jobState(steps []*lgtmv1.RunStep, run lgtmv1.RunState) lgtmv1.RunState {
 		return lgtmv1.RunState_RUN_STATE_QUEUED
 	case ended < len(steps):
 		return lgtmv1.RunState_RUN_STATE_RUNNING
+	case interrupted && run == lgtmv1.RunState_RUN_STATE_CANCELLED:
+		return lgtmv1.RunState_RUN_STATE_CANCELLED
 	case skipped == len(steps):
 		return lgtmv1.RunState_RUN_STATE_SKIPPED
 	}

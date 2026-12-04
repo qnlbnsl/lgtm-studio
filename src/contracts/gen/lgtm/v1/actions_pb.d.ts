@@ -230,6 +230,13 @@ export declare type DispatchInput = Message<"lgtm.v1.DispatchInput"> & {
    * @generated from field: repeated string options = 5;
    */
   options: string[];
+
+  /**
+   * The description declared in the workflow.
+   *
+   * @generated from field: string description = 6;
+   */
+  description: string;
 };
 
 /**

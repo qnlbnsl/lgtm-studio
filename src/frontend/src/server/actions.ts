@@ -28,13 +28,14 @@ export type { ActionFile, ActionRun, GetMergeEvidenceResponse, ReadActionLogResp
 export const actionsOffered = (): boolean => offers(ActionService.typeName);
 
 // ---- words and tones -------------------------------------------------------------------------------
-/** The tone of a state, in the words of the page's icons: run, pass, fail, skip, or queued. */
-export function tone(state: RunState): 'run' | 'pass' | 'fail' | 'skip' | 'queued' {
+/** The tone of a state in the page's icons. */
+export function tone(state: RunState): 'run' | 'pass' | 'fail' | 'skip' | 'cancel' | 'queued' {
   switch (state) {
     case RunState.RUNNING: return 'run';
     case RunState.PASSED: return 'pass';
     case RunState.FAILED: case RunState.ERRORED: return 'fail';
-    case RunState.CANCELLED: case RunState.SKIPPED: return 'skip';
+    case RunState.CANCELLED: return 'cancel';
+    case RunState.SKIPPED: return 'skip';
     default: return 'queued';
   }
 }

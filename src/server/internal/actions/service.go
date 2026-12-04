@@ -306,7 +306,7 @@ func publicFile(file *linkv1.ActionFile) *lgtmv1.ActionFile {
 	for _, input := range file.GetDispatchInputs() {
 		out.DispatchInputs = append(out.DispatchInputs, &lgtmv1.DispatchInput{
 			Name: input.GetName(), Type: input.GetType(), Required: input.GetRequired(),
-			DefaultValue: input.GetDefaultValue(), Options: input.GetOptions(),
+			DefaultValue: input.GetDefaultValue(), Options: input.GetOptions(), Description: input.GetDescription(),
 		})
 	}
 	for _, job := range file.GetJobs() {
