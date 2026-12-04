@@ -53,7 +53,7 @@ RUN cmp /tmp/vendored-LICENSE LICENSE \
 RUN bun run build:packages && sha256sum --check /tmp/upstream-inputs.sha256
 COPY --from=integration . /tmp/lgtm-editor
 RUN bun /tmp/lgtm-editor/install.mjs
-COPY --from=openpencil_adapter adapter.mjs editor.mjs /src/packages/mcp/
+COPY --from=openpencil_adapter adapter.mjs editor.mjs fonts.mjs /src/packages/mcp/
 RUN mkdir /tmp/editor-tools-runtime \
     && tar --exclude=node_modules -cf - package.json bun.lock Cargo.lock LICENSE packages tools vite patches \
        | tar -xf - -C /tmp/editor-tools-runtime \
@@ -62,7 +62,7 @@ RUN mkdir /tmp/editor-tools-runtime \
        --filter @open-pencil/cli --filter @open-pencil/mcp \
     && sha256sum --check /tmp/upstream-inputs.sha256 \
     && bun packages/mcp/editor.mjs --verify \
-    && sha256sum packages/mcp/adapter.mjs packages/mcp/editor.mjs packages/cli/dist/index.mjs \
+    && sha256sum packages/mcp/adapter.mjs packages/mcp/editor.mjs packages/mcp/fonts.mjs packages/cli/dist/index.mjs \
        > /tmp/editor-tools.sha256
 # Vite generates brand assets and the demo document, which Playwright's Chromium draws with a
 # loopback server inside the build container.

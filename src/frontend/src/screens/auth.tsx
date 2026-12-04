@@ -5,6 +5,7 @@ import { Icon, cx, update, go, href, parseRoute, live, refuse, FRAMED } from '..
 import { usableSubscription, HARNESSES, machineOf } from '../data';
 import * as act from '../actions';
 import { AddHarness, SUPPORTED } from './harness-catalog';
+import { WaitingRepositoryFiles, agentFilesOffered } from '../agent-files';
 import { WaitingMachines } from './service';
 import { captureSession, changeServer } from '../server/sync';
 import { FirstRunSignIns, SIGN_IN_STEP_HARNESSES, useSignIns, workingAnywhere } from '../signins';
@@ -158,10 +159,10 @@ const STEPS = [t('auth.steps.harnesses'), t('auth.steps.repository'), t('auth.st
 const PLANS: Record<string, string> = { claude: 'Max', codex: 'Pro' };
 const CODES: Record<string, string> = { claude: 'WXKP-3QHD', codex: 'R7MN-42TC' };
 
-function Steps({ step, go: goTo, reach }: { step: number; go: (i: number) => unknown; reach: number }) {
+function Steps({ step, go: goTo, reach, locked }: { step: number; go: (i: number) => unknown; reach: number; locked?: boolean }) {
   return <ol class="auth-steps" aria-label={t('auth.steps.setup_steps')}>
     {STEPS.map((label, i) => <li key={label} class={cx(i < step && 'done', i === step && 'now')} aria-current={i === step ? 'step' : undefined}>
-      <button type="button" disabled={i > reach} onClick={() => goTo(i)}>
+      <button type="button" disabled={locked || i > reach} onClick={() => goTo(i)}>
         <span class="mark">{i < step ? <Icon name="check" size={11} /> : i + 1}</span>
         <span class="word">{label}</span>
       </button>
@@ -466,6 +467,7 @@ function ServerFirstRun({ s }: ScreenProps) {
 
   // The step First project.
   const [goal, setGoal] = useState('');
+  const [createdProject, setCreatedProject] = useState('');
   const models = gitModels(scope);
   const first = models.flatMap((g) => g.models.map((m) => ({ harness: g.harness, ...m })));
   const preferred = first.find((m) => /haiku/i.test(m.label)) ?? first[0];
@@ -477,9 +479,21 @@ function ServerFirstRun({ s }: ScreenProps) {
   const leadOptions = scope && added ? realLeadChoiceOptions(scope, added.clientId) : [];
   const lead = leadOptions.some((c) => c.harness === 'claude') ? 'claude' : leadOptions[0]?.harness;
   const markDone = (edit: (next: ServiceSettings) => void = () => {}) => saveServiceSettings((next) => { edit(next); next.firstRunDone = true; });
+  const openProject = async (projectId: string) => {
+    const [harness = '', modelId = ''] = model.split('\n');
+    const saved = await markDone((settings) => { if (harness && modelId) settings.gitMessages = create(GitMessagesModelSchema, { harness, modelId }); });
+    if (saved.refused) act.toast(saved.refused, 'error');
+    go(`/p/${projectId}/end-result`);
+  };
   const finish = async () => {
+    if (working) return;
     setTried(true);
     if (goalError || !added || !scope) return;
+    if (createdProject) {
+      setWorking(true);
+      try { await openProject(createdProject); } finally { setWorking(false); }
+      return;
+    }
     const body = { clientId: added.clientId, repositoryId: added.repositoryId, goal: goal.trim(), harness: lead ?? 'claude' };
     const known = creation.current;
     const intent = known && JSON.stringify(known.body) === JSON.stringify(body) ? known : projectIntent(body);
@@ -489,10 +503,8 @@ function ServerFirstRun({ s }: ScreenProps) {
       const reply = await createProject(intent, { scope, signal: scope.signal, isCurrent });
       if (!reply) return;
       creation.current = null;
-      const [harness = '', modelId = ''] = model.split('\n');
-      const saved = await markDone((next) => { if (harness && modelId) next.gitMessages = create(GitMessagesModelSchema, { harness, modelId }); });
-      if (saved.refused) act.toast(saved.refused, 'error');
-      go(`/p/${reply.projectId}/end-result`);
+      if (agentFilesOffered()) setCreatedProject(reply.projectId);
+      else await openProject(reply.projectId);
     } catch (error) {
       if (expireSession(scope, error)) return;
       if (!agentActionUnresolved(error)) creation.current = null;
@@ -563,8 +575,9 @@ function ServerFirstRun({ s }: ScreenProps) {
     </>;
   } else {
     body = <>
-      <h2>{t('auth.first_run.start_the_first_project')}</h2>
-      <div class="field">
+      <h2>{t(createdProject ? 'auth.first_run.first_project_created' : 'auth.first_run.start_the_first_project')}</h2>
+      {added && <WaitingRepositoryFiles key={added.repositoryId} repositoryId={added.repositoryId} />}
+      {!createdProject && <><div class="field">
         <label for="setup-goal">{t('auth.first_run.goal')}</label>
         <textarea id="setup-goal" class={cx('textarea', tried && goalError && 'invalid')} rows={4} value={goal} placeholder={t('auth.first_run.make_a_mock_for_the_lgtm')} onInput={(e) => setGoal(e.currentTarget.value)} autofocus />
         {tried && goalError && <span class="error" role="alert">{goalError}</span>}
@@ -591,23 +604,24 @@ function ServerFirstRun({ s }: ScreenProps) {
       </dl>
       {tried && !added && <p class="error-text auth-need" role="alert">{t('auth.first_run.a_project_needs_a_repository')}</p>}
       {feedback && <p class="error-text auth-need" role="alert">{feedback}</p>}
+      </>}
     </>;
   }
 
   // The approval rows have their own forms. The remaining steps share the setup form.
   const Card = step === 0 ? 'div' : 'form';
   return <main class="auth setup">
-    <header class="auth-top"><Brand /><button type="button" class="btn ghost" disabled={working} onClick={() => void skipAll()}>{t('auth.first_run.skip_setup')}</button></header>
+    <header class="auth-top"><Brand />{!createdProject && <button type="button" class="btn ghost" disabled={working} onClick={() => void skipAll()}>{t('auth.first_run.skip_setup')}</button>}</header>
     <Card class="auth-card wide" {...(step > 0 ? { onSubmit: next, noValidate: true } : {})}>
-      <Steps step={step} reach={reach} go={to} />
+      <Steps step={step} reach={reach} go={to} locked={!!createdProject || working} />
       <div class="auth-step" key={step}>{body}</div>
       <div class="auth-actions">
-        {step > 0 && <button type="button" class="btn lg" disabled={working} onClick={() => to(step - 1)}><Icon name="arrow-left" size={14} /><span>{t('auth.first_run.back')}</span></button>}
+        {step > 0 && !createdProject && <button type="button" class="btn lg" disabled={working} onClick={() => to(step - 1)}><Icon name="arrow-left" size={14} /><span>{t('auth.first_run.back')}</span></button>}
         <span class="grow" />
         {step === 0 && !connected.length && <button type="button" class="btn lg ghost" onClick={() => to(1)}>{t('auth.first_run.skip_for_now')}</button>}
         <button type={step === 0 ? 'button' : 'submit'} onClick={step === 0 ? () => next() : undefined}
           class="btn primary lg" disabled={working || (step === 1 && (checking || !found))} aria-busy={working}>
-          <span>{step === 2 ? t('auth.first_run.create_project') : t('auth.first_run.continue')}</span>
+          <span>{createdProject ? t('app.project_view.open_project') : step === 2 ? t('auth.first_run.create_project') : t('auth.first_run.continue')}</span>
           {step < 2 && <Icon name="arrow-right" size={14} />}
         </button>
       </div>

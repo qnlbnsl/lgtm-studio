@@ -36,11 +36,11 @@ import { RepoTests } from './tests';
 import { testsOffered } from '../server/tests';
 import { actionsOffered } from '../server/actions';
 import { ServerActionsTab } from './workflow';
-import { AgentFilesPage, agentFilesOffered } from '../agent-files';
+import { AgentFilesPage, WaitingRepositoryFiles, agentFilesOffered } from '../agent-files';
 
 /** The shell that puts an agent's conversation beside the views. The application passes it in. */
 export type AgentShell = ComponentType<{
-  s: State; lead?: Agent | undefined; column?: ComponentChildren; label: string; path: string; home: boolean;
+  s: State; lead?: Agent | undefined; column?: ComponentChildren; columnHeader?: ComponentChildren; label: string; path: string; home: boolean;
   tabrow: ComponentChildren; flush: boolean; children: ComponentChildren;
 }>;
 
@@ -145,7 +145,9 @@ export function RepoView({ s, repoId, route, shell: Shell }: { s: State; repoId:
       const body = settingsBody ? settingsBody : tab === 'center' ? <RepoCenter s={s} repo={r} /> : tab === 'board' ? <RepoBoard s={s} repo={r} route={route} />
         : tab === 'design' && !code ? <>{designNav()}{unavailable}</> : code ?? unavailable;
       return <div class="workspace"><div class="view">
-        <Shell s={s} lead={agent} column={agent ? undefined : <StartRepositoryAgent key={r.id} s={s} r={r} />} label={who} path={route.path} home={false} flush={tab === 'board' || !!code || serverTerm}
+        <Shell s={s} lead={agent} column={agent ? undefined : <StartRepositoryAgent key={r.id} s={s} r={r} />}
+          columnHeader={<WaitingRepositoryFiles key={r.id} repositoryId={r.id} />}
+          label={who} path={route.path} home={false} flush={tab === 'board' || !!code || serverTerm}
           tabrow={<nav class="tabrow" aria-label={t('repo.repo_view.repository_views')}>
             <TalkToggle s={s} home={false} locked={false} who={who} short={t('repositories.page.agent_short')} />
             {tabLinks}
@@ -217,15 +219,19 @@ interface StartPick { harness?: string; modelId?: string; effortId?: string; per
 registerDialog('start-repository-agent', ({ d, s }) => {
   const repo = byId(s.repos, d.repo);
   const agent = repo && repositoryAgentOf(s, repo.id);
+  const [started, setStarted] = useState(false);
   const finish = () => {
     if (!repo || store.state.dialog !== d) return;
     act.closeDialog();
     go(`/r/${repo.id}`);
   };
-  useEffect(() => { if (agent) finish(); }, [agent]);
-  if (!repo || agent) return null;
+  const reviewOffered = agentFilesOffered();
+  useEffect(() => { if (agent && !reviewOffered) finish(); }, [agent, reviewOffered]);
+  if (!repo || (agent && !reviewOffered)) return null;
   return <Dialog title={t('repositories.page.start_repository_agent')} onClose={act.closeDialog}>
-    <StartRepositoryAgent s={s} r={repo} preferredMachine={d.machine} onStarted={finish} />
+    {reviewOffered && <WaitingRepositoryFiles key={repo.id} repositoryId={repo.id} />}
+    {agent || started ? <button type="button" class="btn primary" onClick={finish}>{t('repositories.page.open_repository')}</button>
+      : <StartRepositoryAgent s={s} r={repo} preferredMachine={d.machine} onStarted={reviewOffered ? () => setStarted(true) : finish} />}
   </Dialog>;
 });
 

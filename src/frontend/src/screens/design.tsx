@@ -690,7 +690,7 @@ function serverItems(cat: string, file?: DesignFile | null): PickItem[] {
 export function ServerRepoDesign({ repositoryId, base, catSlug, itemSlug }: {
   repositoryId: Id; base: string; catSlug?: string; itemSlug?: string;
 }) {
-  const { value: file, error, pending, frameVersion, refresh } = useDesignFile(repositoryId);
+  const { value: file, error, pending, frameVersion, refresh } = useDesignFile(repositoryId, true, true);
   const creation = useMockAction();
   const [requested, setRequested] = useState<'create' | 'import'>();
   const requestFile = async (kind: 'create' | 'import') => {
@@ -732,6 +732,11 @@ export function ServerRepoDesign({ repositoryId, base, catSlug, itemSlug }: {
         </button>
       </>}
     </div>
+    {file?.exists && file.missingFontFamilies.length > 0 && <div class="dz-bar dz-in" style={{ height: 'auto', overflowWrap: 'anywhere' }}>
+      <span class="warn-text" role="status">
+        {tx('design.server.missing_font_families', { families: file.missingFontFamilies.join(', ') })}
+      </span>
+    </div>}
     {(error || creation.error) && <p role="alert" class="page warn-text">{creation.error || error}</p>}
     {pending && file !== undefined && <p class="page muted" role="status">{tx('mocks.server.refreshing')}</p>}
     {file === undefined && !error ? <p class="page muted" role="status">{tx('app.app.loading')}</p>

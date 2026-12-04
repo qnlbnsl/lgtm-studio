@@ -6,7 +6,6 @@
 // the secrets and the role texts through a watch, which stays open while a screen shows it. Every change names the
 // revision it started from, so a save over a newer revision is refused with `aborted`.
 import { useEffect, useState } from 'preact/hooks';
-import { timestampMs } from '@bufbuild/protobuf/wkt';
 import { Code, ConnectError, type CallOptions } from '@connectrpc/connect';
 import type { AgentRole } from '@lgtm/api/agents';
 import {
@@ -490,7 +489,7 @@ async function loadApprovals(a: Approvals, repositoryId: string): Promise<void> 
 }
 
 /** Reads the approvals of the repositories while a component that shows them is mounted. */
-export function useRepositoryFiles(scope: SessionScope | null, repositoryIds: readonly string[]): Map<string, RepositoryFileApproval[]> {
+export function useRepositoryFiles(scope: SessionScope | null, repositoryIds: readonly string[], foregroundDelay?: number): Map<string, RepositoryFileApproval[]> {
   const on = !!scope && agentFilesOffered();
   const [, redraw] = useState(0);
   const ids = repositoryIds.join('\n');
@@ -503,21 +502,18 @@ export function useRepositoryFiles(scope: SessionScope | null, repositoryIds: re
     const mine = ids ? ids.split('\n') : [];
     for (const id of mine) { if (!a.rows.has(id)) void loadApprovals(a, id); a.repositories.add(id); }
     a.timer ??= setInterval(() => { for (const id of a.repositories) void loadApprovals(a, id); }, POLL_MS);
+    const foreground = foregroundDelay === undefined ? undefined
+      : setInterval(() => { for (const id of mine) void loadApprovals(a, id); }, foregroundDelay);
     const listener = () => redraw((n) => n + 1);
     listeners.add(listener);
     return () => {
+      clearInterval(foreground);
       listeners.delete(listener);
       if (--a.users <= 0) { clearInterval(a.timer); a.timer = undefined; }
     };
-  }, [scope, on, ids]);
+  }, [scope, on, ids, foregroundDelay]);
   if (!scope || !on || !approvals || approvals.scope !== scope) return new Map();
   return approvals.rows;
-}
-
-/** The text that the owner approved last for a file of the repository, for the difference of a waiting text. */
-export function lastApproved(rows: readonly RepositoryFileApproval[], name: string): RepositoryFileApproval | undefined {
-  return rows.filter((r) => r.decision === RepositoryFileDecision.APPROVED && r.name === name)
-    .sort((x, y) => (y.decidedAt ? timestampMs(y.decidedAt) : 0) - (x.decidedAt ? timestampMs(x.decidedAt) : 0))[0];
 }
 
 /** Approves one content of a repository file. Every later start in the repository gets it. */

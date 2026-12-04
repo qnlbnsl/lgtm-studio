@@ -893,6 +893,13 @@ export declare type WatchDesignFileRequest = Message<"lgtm.v1.WatchDesignFileReq
    * @generated from field: string repository_id = 1;
    */
   repositoryId: string;
+
+  /**
+   * Whether the Design file view needs the editor image's font report.
+   *
+   * @generated from field: bool inspect_fonts = 2;
+   */
+  inspectFonts: boolean;
 };
 
 /**
@@ -1033,6 +1040,13 @@ export declare type DesignFile = Message<"lgtm.v1.DesignFile"> & {
    * @generated from field: bool uncommitted = 8;
    */
   uncommitted: boolean;
+
+  /**
+   * Families with an unavailable or substituted face in the editor image.
+   *
+   * @generated from field: repeated string missing_font_families = 9;
+   */
+  missingFontFamilies: string[];
 };
 
 /**

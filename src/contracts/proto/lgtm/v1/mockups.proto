@@ -324,6 +324,8 @@ message MarkMockChangesSeenResponse {}
 message WatchDesignFileRequest {
   // The repository.
   string repository_id = 1;
+  // Whether the Design file view needs the editor image's font report.
+  bool inspect_fonts = 2;
 }
 
 // WatchDesignFileResponse carries the design file or a change to it.
@@ -365,6 +367,8 @@ message DesignFile {
   repeated DesignValue values = 7;
   // True when the checkout's file differs from the recorded file.
   bool uncommitted = 8;
+  // Families with an unavailable or substituted face in the editor image.
+  repeated string missing_font_families = 9;
 }
 
 // DesignFlow is one state of a screen in the design file.

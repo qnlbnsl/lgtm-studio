@@ -14,8 +14,10 @@ import (
 	"net/url"
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/jackc/pgx/v5"
 
@@ -160,6 +162,27 @@ func pencilDesignPath(ctx context.Context, q querier, c caller) (string, error) 
 		return "", errNoDesign
 	}
 	return record.record.GetDesignFile(), nil
+}
+
+func (s *Service) inspectFonts(ctx context.Context, file editorFile) []string {
+	ext := strings.ToLower(path.Ext(file.name))
+	if s.options.EditorToolsURL == "" || (ext != ".fig" && ext != ".pen") {
+		return nil
+	}
+	data, err := s.readEditorFile(ctx, file)
+	if err != nil {
+		return nil
+	}
+	result, updated, err := s.runOpenPencil(ctx, openPencilInput{Operation: "inspect_fonts"}, ext, data)
+	var names []string
+	if err != nil || updated != nil || json.Unmarshal(result, &names) != nil {
+		return nil
+	}
+	names = slices.DeleteFunc(names, func(name string) bool {
+		return strings.TrimSpace(name) == "" || strings.IndexFunc(name, unicode.IsControl) != -1
+	})
+	slices.Sort(names)
+	return slices.Compact(names)
 }
 
 var pencilHTTP = &http.Client{
