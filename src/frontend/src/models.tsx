@@ -1,7 +1,7 @@
 import { clone, create } from '@bufbuild/protobuf';
 import type { HarnessChoice } from '@lgtm/api/agents';
 import {
-  HarnessDefaultSchema, HarnessSettingsSchema, RunMode,
+  HarnessDefaultSchema, HarnessSettingsSchema, InteractiveSupport, RunMode,
   type HarnessSettings, type ModelChoice, type ModelRow,
 } from '@lgtm/api/harness_settings';
 import { useId, useState } from 'preact/hooks';
@@ -10,6 +10,7 @@ import { t } from './texts';
 import { Dialog } from './ui';
 import { currentChoices } from './server/agent-records';
 import { decideModelRow, harnessSettingsOffered, saveModelRow, setHarnessSettings, useModelTable } from './server/harness-settings';
+import { interactiveSupportText } from './server/interactive';
 import { captureSession, reason } from './server/sync';
 
 const nameOf = (harness: string) => HARNESSES[harness]?.name ?? harness;
@@ -47,6 +48,8 @@ export function HarnessDefaults({ listed, choices, settings, saving, save, harne
   const model = (harness ? own?.modelId : settings?.leadModelId) ?? '';
   const effort = (harness ? own?.effortId : settings?.leadEffortId) ?? '';
   const mode = own?.runMode || RunMode.ACP;
+  const supported = own?.interactiveSupport === InteractiveSupport.AVAILABLE;
+  const modeReason = settings && !supported ? interactiveSupportText(own?.interactiveSupport) : '';
   const models = availableModels(choices, selectedHarness);
   const efforts = availableEfforts(choices, selectedHarness, model);
   const change = async (edit: (next: HarnessSettings) => void) => {
@@ -66,14 +69,17 @@ export function HarnessDefaults({ listed, choices, settings, saving, save, harne
     <div class="svc-rows svc-trio">
       {harness ? <div class="field">
         <label for={id + '-mode'}>{t('service.harnesses.run_mode')}</label>
-        <select id={id + '-mode'} class="select" value={mode} disabled={!settings || saving} onChange={(event) => {
+        <select id={id + '-mode'} class="select" value={mode} disabled={!settings || saving}
+          aria-describedby={modeReason ? id + '-mode-support' : undefined} onChange={(event) => {
           const requested = Number(event.currentTarget.value) as RunMode;
           event.currentTarget.value = String(mode);
+          if (requested === RunMode.INTERACTIVE && !supported) return;
           void changeOwn({ runMode: requested });
         }}>
           <option value={RunMode.ACP}>{t('service.harnesses.agent_client_protocol_acp')}</option>
-          <option value={RunMode.INTERACTIVE}>{t('service.harnesses.interactive')}</option>
+          <option value={RunMode.INTERACTIVE} disabled={!supported}>{t('service.harnesses.interactive')}</option>
         </select>
+        {modeReason && <small id={id + '-mode-support'} class="muted">{modeReason}</small>}
       </div> : <div class="field">
         <label for={id + '-harness'}>{t('service.project_settings.harness')}</label>
         <select id={id + '-harness'} class="select" value={selectedHarness} disabled={!settings || saving} onChange={(event) => {
