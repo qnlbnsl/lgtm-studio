@@ -81,8 +81,8 @@ Stage 1 has no unticked lines of its own. Stage 2 holds 17 unticked lines. The o
       Where: Navigation. When: real today.
 - [x] See the connected server and the connection state as the machine watch runs or retries.
       Where: Navigation, Connection. When: real today.
-- [ ] Mark the connection as restored from the connection menu.
-      Where: Connection. When: Later, by the owner's decision of 2026-12-01.
+- [x] Mark the connection as restored from the connection menu.
+      Where: Connection. When: Real since 2026-12-04. Reconnect now restores the connection after fresh authenticated snapshots arrive.
 
 ## Sidebar and navigation
 
@@ -162,8 +162,8 @@ Stage 1 has no unticked lines of its own. Stage 2 holds 17 unticked lines. The o
       Where: Settings → Harnesses → Install on. When: Stage 2, part 10, [Guardrail files and harness settings](specs/2026-12-02-guardrail-files-design.md), sprint B.
 - [x] Set the starting harness, model, and effort for new project leads.
       Where: Settings → Harnesses → Defaults for new project leads. When: Stage 2, part 10, [Guardrail files and harness settings](specs/2026-12-02-guardrail-files-design.md), sprint B.
-- [ ] Set the run mode and default model and effort for a harness.
-      Where: Settings → Harnesses → Defaults for this harness. When: Stage 2, part 10, [Guardrail files and harness settings](specs/2026-12-02-guardrail-files-design.md), sprint B. The default model and effort are saved. The Agent Client Protocol mode is the only accepted run mode. Interactive mode waits for the agent terminal design.
+- [x] Set the run mode and default model and effort for a harness.
+      Where: Settings → Harnesses → Defaults for this harness. When: Real since 2026-12-04. Interactive mode is available for Claude Code on a machine that reports support for its keeper.
 - [x] Add an account with a name and login folder and see installation and sign-in instructions.
       Where: Add account. When: Stage 2, part 6, [The server holds every sign-in of a harness](specs/2026-12-02-server-holds-every-sign-in-design.md).
 - [x] Open the account sign-in terminal, see its output, and send input.
@@ -184,8 +184,8 @@ Stage 1 has no unticked lines of its own. Stage 2 holds 17 unticked lines. The o
       Where: Settings → Harnesses → Accounts. When: Stage 2, part 6, [The server holds every sign-in of a harness](specs/2026-12-02-server-holds-every-sign-in-design.md).
 - [x] Rename or remove an account after seeing its affected agents.
       Where: Settings → Harnesses → Accounts. When: Stage 2, part 6, [The server holds every sign-in of a harness](specs/2026-12-02-server-holds-every-sign-in-design.md).
-- [ ] Clear an account’s reported usage restriction.
-      Where: Settings → Harnesses → Accounts. When: old engine only, no place in the rewrite yet.
+- [x] Clear an account’s reported usage restriction.
+      Where: Settings → Harnesses → Accounts. When: Real since 2026-12-04. The owner can clear the restriction that the page shows for the account.
 - [x] See account identity, machine, sign-in state, limits, and agents using the account.
       Where: Settings → Harnesses → Accounts. When: Stage 2, part 6, [The server holds every sign-in of a harness](specs/2026-12-02-server-holds-every-sign-in-design.md). The limits are shown where the sign-in reports them.
 - [x] Reorder sign-ins for new agents or replace a sign-in’s credentials.
@@ -600,8 +600,8 @@ Stage 1 has no unticked lines of its own. Stage 2 holds 17 unticked lines. The o
       Where: Settings → Defaults. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint I. Real since commit a93b0603, checked by the paired checks and the real-server browser checks on 2026-12-03.
 - [x] Set the default policy for removing agent credits from merges.
       Where: Settings → Defaults. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint B.
-- [ ] Configure the web page, listening port, and connection check-in interval.
-      Where: Settings → Remote access. When: Later, by the owner's decision of 2026-12-01.
+- [x] Configure the web page, listening port, and connection check-in interval.
+      Where: Settings → Remote access. When: Real since 2026-12-04. The website availability and listening port take effect at the next deployment start. The browser uses the new check-in interval when it receives the saved setting.
 - [x] Set a public address behind a secure proxy or see port-forwarding instructions.
       Where: Settings → Remote access. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint B.
 - [x] Set the project terminal preference for the service.
@@ -689,8 +689,8 @@ Stage 1 has no unticked lines of its own. Stage 2 holds 17 unticked lines. The o
 
 - [x] Set up or enable phone notifications through ntfy, manage its token, and send a test.
       Where: Settings → Notifications → ntfy. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint E.
-- [ ] Set up or enable email notifications, manage mail credentials, and send a test.
-      Where: Settings → Notifications → Email. When: Later, by the owner’s decision of 2026-12-02. Sprint E of part 9 delivers notifications through ntfy.
+- [x] Set up or enable email notifications, manage mail credentials, and send a test.
+      Where: Settings → Notifications → Email. When: Real since 2026-12-04. OpenBao holds the mail credentials. The configured Simple Mail Transfer Protocol server receives the test email.
 - [x] Choose the events that trigger notifications.
       Where: Settings → Notifications → Events. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint E.
 - [x] Set quiet hours and choose whether urgent alerts bypass them.

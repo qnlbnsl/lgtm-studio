@@ -85,8 +85,7 @@ connectionTest('a saved browser interval changes quiet checks without applying t
   await page.getByLabel('Check-in', exact).fill('5');
   await page.getByLabel('Requested website port', exact).fill('18887');
   await page.getByRole('button', { name: 'Save', ...exact }).click();
-  await expect(page.getByText('Pending host apply', exact)).toBeVisible();
-  await expect(page.getByText('deploy/stack-service.sh apply', exact)).toBeVisible();
+  await expect(page.getByText('Website changes take effect at the next server start.', exact)).toBeVisible();
   await expect(page.getByText('8787', exact)).toBeVisible();
   await page.clock.runFor(4_000);
   expect(calls()).toBe(initialCalls);
