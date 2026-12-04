@@ -36,6 +36,9 @@ type Service struct {
 
 // NewService returns the service of the Workflow part.
 func NewService(db *store.Store, library *Library) *Service {
+	if library == nil {
+		library = New("", nil)
+	}
 	return &Service{db: db, library: library}
 }
 
@@ -84,7 +87,11 @@ func (s *Service) forRepository(ctx context.Context, q Querier, repositoryID str
 		}
 		problems = append(problems, Problem{Source: webv1.WorkflowSource_WORKFLOW_SOURCE_REPOSITORY, File: repositoryOverrideFile, Reason: err.Error()})
 	}
-	effective := s.library.Effective(repositoryID)
+	library, _, err := s.libraryAt(ctx, q)
+	if err != nil {
+		return Effective{}, err
+	}
+	effective := library.Effective(repositoryID)
 	effective.Problems = append(problems, effective.Problems...)
 	return effective, nil
 }
@@ -145,10 +152,10 @@ func storeError(err error) error {
 // is its main checkout on a machine with a service stream.
 func (w *Workflows) filesOf(ctx context.Context, p place) (files, error) {
 	if p.scope != webv1.WorkflowScope_WORKFLOW_SCOPE_REPOSITORY {
-		if w.service.library == nil || w.service.library.folder == "" {
+		if p.folder == "" {
 			return nil, refuse(connect.CodeFailedPrecondition, sentenceNoFolder)
 		}
-		return folderFiles{dir: w.service.library.folder}, nil
+		return folderFiles{dir: p.folder}, nil
 	}
 	type folder struct{ machineID, path string }
 	var folders []folder
@@ -214,10 +221,18 @@ func (w *Workflows) ListWorkflows(ctx context.Context, _ *connect.Request[webv1.
 	}
 	var rows []row
 	var projectRepositories []string
+	var library *Library
 	err := w.service.db.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
+		var key string
+		var err error
+		library, key, err = w.service.libraryAt(ctx, tx)
+		if err != nil {
+			return err
+		}
 		list, err := tx.Query(ctx, `
 SELECT scope, repository_id, version, body, saved_at FROM workflow_overrides
-ORDER BY scope = 'repository', repository_id`)
+WHERE scope = 'repository' OR repository_id = $1
+ORDER BY scope = 'repository', repository_id`, key)
 		if err != nil {
 			return err
 		}
@@ -284,7 +299,7 @@ ORDER BY scope = 'repository', repository_id`)
 		}
 		source, known := sources[repositoryID]
 		if !known {
-			source = w.service.library.Effective(repositoryID).Source
+			source = library.Effective(repositoryID).Source
 			sources[repositoryID] = source
 		}
 		switch {
@@ -294,17 +309,14 @@ ORDER BY scope = 'repository', repository_id`)
 			service.Projects++
 		}
 	}
-	return connect.NewResponse(&webv1.ListWorkflowsResponse{Entries: entries}), nil
+	return connect.NewResponse(&webv1.ListWorkflowsResponse{Entries: entries, Folder: library.folder}), nil
 }
 
 // checkAgain reads the file of each override again. A changed file that is valid becomes the next
 // version, and a missing file ends its override. A file that is not valid, and a machine that is
 // offline, keep the last version. It is the "Check again" of Settings → Workflow.
 func (w *Workflows) checkAgain(ctx context.Context) error {
-	places := []place{}
-	if w.service.library != nil && w.service.library.folder != "" {
-		places = append(places, place{scope: webv1.WorkflowScope_WORKFLOW_SCOPE_SERVICE})
-	}
+	places := []place{{scope: webv1.WorkflowScope_WORKFLOW_SCOPE_SERVICE}}
 	err := w.service.db.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
 		rows, err := tx.Query(ctx, `
 SELECT DISTINCT repository_id FROM repository_folders
@@ -339,12 +351,16 @@ ORDER BY 1`)
 
 // checkOne reads the file of one override again. It changes nothing when the file cannot be read.
 func (w *Workflows) checkOne(ctx context.Context, p place) {
+	w.saves.Lock()
+	defer w.saves.Unlock()
+	p, err := w.folderPlace(ctx, p, nil)
+	if err != nil {
+		return
+	}
 	f, err := w.filesOf(ctx, p)
 	if err != nil {
 		return
 	}
-	w.saves.Lock()
-	defer w.saves.Unlock()
 	body, readErr := f.read(ctx, OverrideFile)
 	current, exists, err := w.read(ctx, p)
 	if err != nil {
@@ -375,12 +391,18 @@ func (w *Workflows) checkOne(ctx context.Context, p place) {
 // version of its scope.
 func (w *Workflows) GetWorkflowDefinition(ctx context.Context, req *connect.Request[webv1.GetWorkflowDefinitionRequest]) (*connect.Response[webv1.GetWorkflowDefinitionResponse], error) {
 	if req.Msg.GetScope() == webv1.WorkflowScope_WORKFLOW_SCOPE_SHIPPED {
-		if req.Msg.RepositoryId != nil || req.Msg.GetVersion() != 0 {
+		if req.Msg.RepositoryId != nil || req.Msg.GetVersion() != 0 || req.Msg.Folder != nil {
 			return nil, refuse(connect.CodeInvalidArgument, sentenceInvalidRequest)
 		}
 		return connect.NewResponse(&webv1.GetWorkflowDefinitionResponse{Workflow: proto.CloneOf(Shipped().Workflow)}), nil
 	}
 	p, err := placeOf(req.Msg.GetScope(), req.Msg.RepositoryId)
+	if err != nil {
+		return nil, err
+	}
+	w.saves.Lock()
+	defer w.saves.Unlock()
+	p, err = w.folderPlace(ctx, p, req.Msg.Folder)
 	if err != nil {
 		return nil, err
 	}
@@ -424,7 +446,7 @@ func (w *Workflows) GetWorkflowDefinition(ctx context.Context, req *connect.Requ
 	if err != nil {
 		return nil, refuse(connect.CodeFailedPrecondition, sentenceNotValid)
 	}
-	return connect.NewResponse(&webv1.GetWorkflowDefinitionResponse{Workflow: workflow, Version: version, Versions: versions}), nil
+	return connect.NewResponse(&webv1.GetWorkflowDefinitionResponse{Workflow: workflow, Version: version, Versions: versions, Folder: p.folder}), nil
 }
 
 // validate returns every problem of a workflow, with the size of its file.
@@ -468,6 +490,10 @@ func (w *Workflows) SaveWorkflow(ctx context.Context, req *connect.Request[webv1
 	}
 	w.saves.Lock()
 	defer w.saves.Unlock()
+	p, err = w.folderPlace(ctx, p, req.Msg.Folder)
+	if err != nil {
+		return nil, err
+	}
 	current, exists, err := w.read(ctx, p)
 	if err != nil {
 		return nil, err
@@ -522,6 +548,10 @@ func (w *Workflows) DeleteWorkflow(ctx context.Context, req *connect.Request[web
 	}
 	w.saves.Lock()
 	defer w.saves.Unlock()
+	p, err = w.folderPlace(ctx, p, req.Msg.Folder)
+	if err != nil {
+		return nil, err
+	}
 	f, err := w.filesOf(ctx, p)
 	if err != nil {
 		return nil, err

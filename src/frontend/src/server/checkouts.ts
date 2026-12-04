@@ -35,6 +35,10 @@ export const placeKey = (place: Place): string => 'projectId' in place ? 'p:' + 
 /** The key of a checkout in this module and in the page's address. */
 export const refKey = (ref: CheckoutRef | undefined): string =>
   ref?.place.case === 'folderId' ? 'f:' + ref.place.value : ref?.place.case === 'agentId' ? 'a:' + ref.place.value : '';
+export const filePath = (base: string, key: string, file: string): string =>
+  `${base}/files?${new URLSearchParams({ checkout: key, f: file })}`;
+export const commitPath = (base: string, key: string, commit: string): string =>
+  `${base}/git?${new URLSearchParams({ checkout: key, commit })}`;
 const refOf = (key: string): CheckoutRef['place'] =>
   key.startsWith('f:') ? { case: 'folderId', value: key.slice(2) } : { case: 'agentId', value: key.slice(2) };
 const checkoutOf = (key: string) => ({ place: refOf(key) });

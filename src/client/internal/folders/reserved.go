@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"golang.org/x/sys/unix"
@@ -89,6 +90,32 @@ func OpenRepositoryRoot(ctx context.Context, configured string) (*os.File, strin
 		return nil, "", errFolderUnusable
 	}
 	return dir, canonical, nil
+}
+
+// repositoryRootFor chooses the configured root or resolves the owner's workspace on this client.
+func repositoryRootFor(configured, expected string, workspace bool) (string, string) {
+	if !workspace {
+		return configured, expected
+	}
+	if filepath.Clean(expected) != expected {
+		return "", ""
+	}
+	if filepath.IsAbs(expected) {
+		return expected, expected
+	}
+	relative, underHome := strings.CutPrefix(expected, "~/")
+	if expected != "~" && !underHome {
+		return "", ""
+	}
+	home, err := os.UserHomeDir()
+	if err != nil || !filepath.IsAbs(home) {
+		return "", ""
+	}
+	if !underHome {
+		relative = ""
+	}
+	root := filepath.Join(home, relative)
+	return root, root
 }
 
 // reservedCheckoutBeforeVerifyKey keys a func() in a context that runs once per observation,

@@ -9,8 +9,8 @@ import "lgtm/v1/work.proto";
 option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1;lgtmv1";
 
 // WorkflowService lists, reads, checks, saves and deletes the workflows of the service and of each
-// repository. Every call requires a website session. SaveWorkflow and DeleteWorkflow require
-// Lgtm-Request-Key under the rules of AgentService, and the others only read. GetServer lists
+// repository. Every call requires a website session. Changing calls require Lgtm-Request-Key
+// under the rules of AgentService. GetServer lists
 // lgtm.v1.WorkflowService when the server has it.
 service WorkflowService {
   // ListWorkflows lists every workflow.
@@ -24,6 +24,8 @@ service WorkflowService {
   rpc SaveWorkflow(SaveWorkflowRequest) returns (SaveWorkflowResponse);
   // DeleteWorkflow deletes the override of a scope.
   rpc DeleteWorkflow(DeleteWorkflowRequest) returns (DeleteWorkflowResponse);
+  // SetWorkflowFolder chooses the folder of service overrides on the server.
+  rpc SetWorkflowFolder(SetWorkflowFolderRequest) returns (SetWorkflowFolderResponse);
 }
 
 // WorkflowScope is where a workflow applies.
@@ -60,6 +62,8 @@ message ListWorkflowsRequest {}
 message ListWorkflowsResponse {
   // The workflows.
   repeated WorkflowEntry entries = 1;
+  // The folder currently used for service overrides.
+  string folder = 2;
 }
 
 // GetWorkflowDefinitionRequest names a workflow and a version.
@@ -70,6 +74,8 @@ message GetWorkflowDefinitionRequest {
   optional string repository_id = 2;
   // The version. Absent for the latest.
   optional uint32 version = 3;
+  // The folder that the page read, for a service override.
+  optional string folder = 4;
 }
 
 // GetWorkflowDefinitionResponse holds a workflow and its versions.
@@ -80,6 +86,8 @@ message GetWorkflowDefinitionResponse {
   uint32 version = 2;
   // Every version of the scope.
   repeated WorkflowVersion versions = 3;
+  // The folder that contains the service override.
+  string folder = 4;
 }
 
 // WorkflowVersion is one saved version of a workflow.
@@ -112,6 +120,8 @@ message SaveWorkflowRequest {
   uint32 base_version = 3;
   // The workflow.
   Workflow workflow = 4;
+  // The folder that the page read, for a service override.
+  optional string folder = 5;
 }
 
 // SaveWorkflowResponse holds the saved version.
@@ -126,7 +136,21 @@ message DeleteWorkflowRequest {
   WorkflowScope scope = 1;
   // The repository of a repository's override. Absent otherwise.
   optional string repository_id = 2;
+  // The folder that the page read, for a service override.
+  optional string folder = 3;
 }
 
 // DeleteWorkflowResponse is the empty receipt of a deletion.
 message DeleteWorkflowResponse {}
+
+
+// SetWorkflowFolderRequest names the new folder and the folder that the page read.
+message SetWorkflowFolderRequest {
+  string folder = 1;
+  string base_folder = 2;
+}
+
+// SetWorkflowFolderResponse returns the saved folder.
+message SetWorkflowFolderResponse {
+  string folder = 1;
+}

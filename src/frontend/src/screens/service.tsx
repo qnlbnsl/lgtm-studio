@@ -61,7 +61,8 @@ import { timestampMs } from '@bufbuild/protobuf/wkt';
 import { GitMessagesModelSchema } from '@lgtm/api/settings';
 import { StallWatchSchema } from '@lgtm/api/settings';
 import * as wf from '../server/workflows';
-import { MachineSignInCount } from '../signins';
+import { MachineSignInCount, stateWord } from '../signins';
+import { ofHarness, SIGN_IN_HARNESSES, signInsOffered, stateOn, usableOn, useSignIns } from '../server/signins';
 import { ApprovalRoles, BOTH_ROLES, MachineRolesDetail, RunnerFacts, RunnerTools, rolesChosen } from './tests';
 import { runsAgents } from '../server/tests';
 import { agentFilesOffered } from '../agent-files';
@@ -2372,11 +2373,11 @@ function ServerCredits() {
   </div>;
 }
 // The workspace folder of new repositories, and the need-to-know of new teams, in the settings of the service. Stage 2,
-// part 9, sprint I. The folder is empty for none, or an absolute path of at most 4,096 bytes.
+// part 9, sprint I. The folder is empty, absolute, or relative to the home folder of a client.
 const WORKSPACE_BYTES = 4096;
 function workspaceProblem(value: string): string | null {
   if (!value) return null;
-  if (!value.startsWith('/')) return tx('settings.defaults.workspace_absolute');
+  if (!value.startsWith('/') && value !== '~' && !value.startsWith('~/')) return tx('settings.defaults.workspace_absolute');
   return new TextEncoder().encode(value).length > WORKSPACE_BYTES ? tx('settings.defaults.workspace_length') : null;
 }
 function ServerWorkspace() {
@@ -2489,6 +2490,11 @@ function describedModels(): { harness: string; signedIn: boolean; models: { id: 
   }
   return [...byHarness.values()].map((x) => ({ ...x, models: [...x.models.values()] }));
 }
+function GitMessageExample() {
+  return <Row label={tx('service.git_messages.example')} top>
+    <pre class="code svc-example">{act.commitMessage(['packages/web/src/shell/Sidebar.tsx', 'packages/web/src/shell/NavRail.tsx'])}</pre>
+  </Row>;
+}
 const gitModelKey = (harness: string, model: string) => harness + '\n' + model;
 function ServerGitMessages(_: ScreenProps) {
   const { record, saving, save } = useServiceSettings();
@@ -2531,6 +2537,7 @@ function ServerGitMessages(_: ScreenProps) {
       <Row label={tx('service.git_messages.pull_request_title')} id="gm-limit">
         <span class="row" style="gap:6px"><span class="num">{act.PR_TITLE_LIMIT}</span><span class="muted">{tx('service.git_messages.characters_at_most')}</span></span>
       </Row>
+      <GitMessageExample />
     </div>
   </fieldset>;
 }
@@ -2680,6 +2687,8 @@ function ServerStallWatch(props: ScreenProps) {
 // Workflow on a server: the order of the overrides, "Check again", and the defaults of new projects, which are the
 // settings of the service's override. A change clones the shipped workflow as the service's override when none exists.
 function ServerWorkflowDefaults({ s }: ScreenProps) {
+  const [folder, setFolder] = useState('');
+  const [folderDraft, setFolderDraft] = useState<string | null>(null);
   const [entries, setEntries] = useState<wf.WorkflowEntry[] | null>(null);
   const [base, setBase] = useState<{ version: number; workflow: wf.Workflow } | null>(null);
   const [busy, setBusy] = useState(false), [error, setError] = useState('');
@@ -2687,11 +2696,11 @@ function ServerWorkflowDefaults({ s }: ScreenProps) {
   const [scope] = useState(server.captureSession);
   const mark = (list: wf.WorkflowEntry[]) => list.map((e) => `${e.scope}:${e.repositoryId ?? ''}:${e.version}`).join(',');
   const load = async () => {
-    const list = await wf.listWorkflows();
+    const { entries: list, folder: activeFolder } = await wf.listWorkflowSettings();
     const own = list.find((e) => e.scope === wf.WorkflowScope.SERVICE);
-    const r = await wf.readWorkflow({ scope: own ? wf.WorkflowScope.SERVICE : wf.WorkflowScope.SHIPPED });
+    const r = await wf.readWorkflow(own ? { scope: wf.WorkflowScope.SERVICE, folder: activeFolder } : { scope: wf.WorkflowScope.SHIPPED });
     if (!scope?.isCurrent()) return list;
-    setEntries(list); setBase({ version: own ? r.version : 0, workflow: r.workflow! }); setError('');
+    setEntries(list); setFolder(activeFolder); setBase({ version: own ? r.version : 0, workflow: r.workflow! }); setError('');
     return list;
   };
   useEffect(() => { load().catch((e) => { if (scope?.isCurrent()) setError(wf.failure(e)); }); }, []);
@@ -2703,36 +2712,49 @@ function ServerWorkflowDefaults({ s }: ScreenProps) {
     next.settings = wf.settingsOf(next);
     edit(next.settings);
     setBusy(true);
-    try { await wf.saveWorkflow({ scope: wf.WorkflowScope.SERVICE }, base.version, next); await load(); markSaved(); }
+    try { await wf.saveWorkflow({ scope: wf.WorkflowScope.SERVICE, folder }, base.version, next); await load(); markSaved(); }
     catch (e) { act.toast(wf.failure(e), 'error'); await load().catch(() => {}); }
     finally { if (scope?.isCurrent()) setBusy(false); }
   };
   const checkAgain = async () => {
-    if (checked === 'loading') return;
+    if (busy || checked === 'loading') return;
     const before = entries ? mark(entries) : '';
+    const next = folderDraft?.trim() ?? folder;
+    const changed = next !== folder;
     setChecked('loading');
-    try { const list = await load(); if (scope?.isCurrent()) setChecked({ at: Date.now(), same: mark(list) === before }); }
-    catch (e) { if (scope?.isCurrent()) { setChecked(null); setError(wf.failure(e)); } }
+    try {
+      if (changed) {
+        await wf.setWorkflowFolder(next, folder);
+        if (scope?.isCurrent()) setFolderDraft(null);
+      }
+      const list = await load();
+      if (scope?.isCurrent()) {
+        setChecked({ at: Date.now(), same: !changed && mark(list) === before });
+        if (changed) markSaved();
+      }
+    } catch (e) { if (scope?.isCurrent()) { setChecked(null); setError(wf.failure(e)); } }
   };
-  const disabled = !values || busy;
+  const disabled = !values || busy || checked === 'loading';
   return <div class="svc-rows" aria-busy={!entries || busy}>
     {error && <p class="error-text" role="alert" style="margin:0">{error}</p>}
     <Row label={tx('service.workflow_settings.workflow')} hint={tx('service.workflow_settings.lgtm_studio_ships_one_workflow_override')}>
       <span class="row"><a class="link" href={href('/workflows')} style="font-weight:var(--weight-medium)">{tx('service.workflow_settings.build_loop')}</a><span class="badge outline">{tx('service.workflow_settings.default')}</span></span>
     </Row>
-    <Row label={tx('service.workflow_settings.your_overrides')} hint={tx('service.workflow_settings.files_here_replace_the_default_workflow')} top>
-      <span class="row" style="flex-wrap:wrap">
-        <ul class="svc-lines grow" aria-label={tx('service.workflow_settings.your_overrides')}>
-          <li>
-            <Icon name={service ? 'circle-check' : 'circle'} size={14} class={service ? 'success-text' : 'faint'} />
-            <span class="mono">build-loop.json</span>
-            <span class="muted">{!entries ? '' : service ? tx('workflows.workflows.version', { version: service.version }) : tx('service.workflow_settings.not_found_the_default_is_used')}</span>
-          </li>
-        </ul>
-        <button type="button" class="btn" aria-busy={checked === 'loading'} onClick={() => void checkAgain()}>
+    <Row label={tx('service.workflow_settings.your_overrides')} id="wf-path" hint={tx('service.workflow_settings.files_here_replace_the_default_workflow')} top>
+      <form class="row" onSubmit={(e) => { e.preventDefault(); void checkAgain(); }}>
+        <input id="wf-path" class="input mono grow" value={folderDraft ?? folder} spellcheck={false} disabled={disabled}
+          onInput={(e) => setFolderDraft(e.currentTarget.value)} />
+        <button type="submit" class="btn" disabled={busy || checked === 'loading'} aria-busy={checked === 'loading'}>
           {checked === 'loading' ? tx('service.workflow_settings.checking') : tx('service.workflow_settings.check_again')}
         </button>
-      </span>
+      </form>
+      <ul class="svc-lines" aria-label={tx('service.workflow_settings.your_overrides')}>
+        <li>
+          <Icon name={service ? 'circle-check' : 'circle'} size={14} class={service ? 'success-text' : 'faint'} />
+          <span class="mono">build-loop.json</span>
+          <span class="muted">{!entries ? '' : service ? tx('workflows.workflows.version', { version: service.version }) : tx('service.workflow_settings.not_found_the_default_is_used')}</span>
+        </li>
+      </ul>
       {checked && checked !== 'loading' && <span class="svc-hint" role="status">{checked.same ? tx('service.workflow_settings.checked_at_clock_nothing_changed', { clock: clock(checked.at) }) : tx('settings.workflow.checked_at', { clock: clock(checked.at) })}</span>}
     </Row>
     <Row label={tx('service.workflow_settings.one_repository')} hint={tx('service.workflow_settings.a_lgtm_folder_in_a_repository')} top>
@@ -3277,11 +3299,7 @@ function GitMessages({ s }: ScreenProps) {
     <Row label={tx('service.git_messages.pull_request_title')} id="gm-limit">
       <span class="row" style="gap:6px"><span class="num">{act.PR_TITLE_LIMIT}</span><span class="muted">{tx('service.git_messages.characters_at_most')}</span></span>
     </Row>
-    <Row label={tx('service.git_messages.example')} top>
-      <pre class="code svc-example">
-        {live.on ? '' : act.commitMessage(['packages/web/src/shell/Sidebar.tsx', 'packages/web/src/shell/NavRail.tsx'])}
-      </pre>
-    </Row>
+    <GitMessageExample />
   </div>;
 }
 function About({ s }: ScreenProps) {
@@ -3700,15 +3718,24 @@ export function RealProjectSettings({ s, project: p }: { s: State; project: Proj
   // The lead's model and effort, by the same call as the composer's menus. Stage 2, part 8.
   const menus = scope && lead ? agentChoiceMenus(scope, lead.id) : undefined;
   const choicesBusy = !!scope && !!lead && agentChoicesPending(scope, lead.id);
-  const [choiceDraft, setChoiceDraft] = useState<{ model: string; effort: string | undefined }>();
-  useEffect(() => setChoiceDraft(undefined), [menus?.model?.id, menus?.effort?.id, menus?.pending]);
+  const harness = record?.harness ?? '';
+  const machineId = record?.clientId ?? '';
+  const signIns = useSignIns(SIGN_IN_HARNESSES.includes(harness) ? scope : null);
+  const showSignIns = signInsOffered() && SIGN_IN_HARNESSES.includes(harness);
+  const subscriptions = ofHarness(signIns.rows, harness);
+  const [choiceDraft, setChoiceDraft] = useState<{ model: string; effort: string | undefined; signInId?: string }>();
+  useEffect(() => setChoiceDraft(undefined), [lead?.id, record?.signInId, menus?.model?.id, menus?.effort?.id, menus?.pending]);
+  const signInValue = choiceDraft?.signInId ?? record?.signInId ?? '';
+  const harnessLabel = HARNESSES[harness]?.name ?? harness;
   const modelValue = choiceDraft?.model ?? menus?.model?.id ?? '';
   const efforts = choiceDraft ? menus?.models.find((m) => m.id === choiceDraft.model)?.efforts ?? [] : menus?.efforts ?? [];
   const effortValue = choiceDraft ? choiceDraft.effort ?? '' : menus?.effort?.id ?? '';
-  const choose = async (model: string, effort: string | undefined) => {
+  const choose = async (model: string, effort: string | undefined, signInId?: string) => {
     if (!lead || !scope || choicesBusy) return;
-    setChoiceDraft({ model, effort });
-    const stored = await setAgentChoicesOnServer(scope, lead.id, { modelId: model, ...(effort !== undefined && { effortId: effort }) });
+    setChoiceDraft({ model, effort, ...(signInId !== undefined && { signInId }) });
+    const stored = await setAgentChoicesOnServer(scope, lead.id, {
+      modelId: model, ...(effort !== undefined && { effortId: effort }), ...(signInId !== undefined && { signInId }),
+    });
     if (!scope.isCurrent()) return;
     if (stored) markSaved();
     else setChoiceDraft(undefined);
@@ -3724,7 +3751,23 @@ export function RealProjectSettings({ s, project: p }: { s: State; project: Proj
           <thead><tr><th>{tx('service.project_settings.work')}</th><th>{tx('service.project_settings.harness')}</th><th>{tx('service.project_settings.model')}</th><th>{tx('service.project_settings.effort')}</th></tr></thead>
           <tbody><tr>
             <td><b style="font-weight:var(--weight-medium)">{tx('service.project_settings.lead')}</b></td>
-            <td>{lead ? HARNESSES[lead.harness]?.name || lead.harness : ''}</td>
+            <td>{showSignIns
+              ? <select id="ps-sub" class="select" aria-label={tx('service.project_settings.lead_subscription')} value={signInValue}
+                  disabled={!machineId || !modelValue || !signIns.ready || choicesBusy}
+                  onChange={(e) => {
+                    const id = e.currentTarget.value;
+                    e.currentTarget.value = signInValue;
+                    if (id !== signInValue) void choose(modelValue, effortValue || undefined, id);
+                  }}>
+                  {!subscriptions.some((x) => x.id === signInValue) &&
+                    <option value={signInValue} disabled>{tx('signins.no_account')}</option>}
+                  {subscriptions.map((x) => {
+                    const usable = x.enabled && usableOn(x, machineId);
+                    const state = x.enabled ? stateWord(stateOn(x, machineId)).word : tx('service.sub_state.turned_off');
+                    return <option key={x.id} value={x.id} disabled={!usable}>{harnessLabel} · {x.name}{!usable && ' · ' + state}</option>;
+                  })}
+                </select>
+              : harnessLabel}</td>
             <td>
               <select class="select" aria-label={tx('service.project_settings.lead_model')} value={modelValue} disabled={!menus?.models.length || choicesBusy}
                 onChange={(e) => { const model = e.currentTarget.value; e.currentTarget.value = modelValue; if (model !== modelValue) chooseModel(model); }}>

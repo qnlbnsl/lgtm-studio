@@ -188,13 +188,13 @@ func (s *Service) startFolderOperation(ctx context.Context, tx *store.Tx, key st
 	var command linkv1.Command
 	var requestedName, expectedRoot *string
 	if request.kind == "create" {
-		root, err := s.repositoryCreationRoot(ctx, tx, request.machineID, request.requestedName)
+		root, workspace, err := s.repositoryCreationRoot(ctx, tx, request.machineID, request.requestedName)
 		if err != nil {
 			return nil, err
 		}
 		requestedName, expectedRoot = &request.requestedName, &root
 		command.Action = &linkv1.Command_MakeRepository{MakeRepository: &linkv1.MakeRepository{
-			OperationId: id, Name: request.requestedName, ExpectedRoot: root,
+			OperationId: id, Name: request.requestedName, ExpectedRoot: root, UseWorkspace: workspace,
 		}}
 	} else {
 		command.Action = &linkv1.Command_LookAtFolder{LookAtFolder: &linkv1.LookAtFolder{

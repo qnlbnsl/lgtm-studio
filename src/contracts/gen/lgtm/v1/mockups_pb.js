@@ -13,238 +13,252 @@ import { file_lgtm_v1_map } from "./map_pb.js";
  * Describes the file lgtm/v1/mockups.proto.
  */
 export const file_lgtm_v1_mockups = /*@__PURE__*/
-  fileDesc("ChVsZ3RtL3YxL21vY2t1cHMucHJvdG8SB2xndG0udjEiQAoTV2F0Y2hNb2NrdXBzUmVxdWVzdBISCgpwcm9qZWN0X2lkGAEgASgJEhUKDXJlcG9zaXRvcnlfaWQYAiABKAkirwEKFFdhdGNoTW9ja3Vwc1Jlc3BvbnNlEicKA2FsbBgBIAEoCzIYLmxndG0udjEuTW9ja3VwU3RhdGVMaXN0SAASJQoFc2F2ZWQYAiABKAsyFC5sZ3RtLnYxLk1vY2t1cFN0YXRlSAASFAoKcmVtb3ZlZF9pZBgDIAEoCUgAEicKCHBvc2l0aW9uGAQgASgLMhUubGd0bS52MS5GZWVkUG9zaXRpb25CCAoGY2hhbmdlIjcKD01vY2t1cFN0YXRlTGlzdBIkCgZzdGF0ZXMYASADKAsyFC5sZ3RtLnYxLk1vY2t1cFN0YXRlIukCCgtNb2NrdXBTdGF0ZRIQCghyZXZpc2lvbhgBIAEoDRIOCgZjb21taXQYAiABKAkSNAoLYXBwcm92ZWRfYXQYAyABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wSACIAQESJAoHc2NyZWVucxgEIAMoCzITLmxndG0udjEuTW9ja1NjcmVlbhIkCgdjaGFuZ2VzGAUgAygLMhMubGd0bS52MS5Nb2NrQ2hhbmdlEioKCmNvbXBvbmVudHMYBiADKAsyFi5sZ3RtLnYxLk1vY2tDb21wb25lbnQSIgoGZmllbGRzGAcgAygLMhIubGd0bS52MS5Nb2NrRmllbGQSDAoEbm90ZRgIIAEoCRIgCgR1c2VzGAkgAygLMhIubGd0bS52MS5TY3JlZW5Vc2USJgoIY29tbWVudHMYCiADKAsyFC5sZ3RtLnYxLk1vY2tDb21tZW50Qg4KDF9hcHByb3ZlZF9hdCLxAQoKTW9ja1NjcmVlbhIKCgJpZBgBIAEoCRIMCgRuYW1lGAIgASgJEiEKBGtpbmQYAyABKA4yEy5sZ3RtLnYxLlNjcmVlbktpbmQSIwoGc3RhdHVzGAQgASgOMhMubGd0bS52MS5Nb2NrU3RhdHVzEgsKA3JldhgFIAEoDRIuCgp1cGRhdGVkX2F0GAYgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIMCgRub3RlGAcgASgJEg4KBnN0YXRlcxgIIAMoCRImCghjb21tZW50cxgJIAMoCzIULmxndG0udjEuTW9ja0NvbW1lbnQijQEKC01vY2tDb21tZW50EgwKBHRleHQYASABKAkSJgoCYXQYAiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEgoKAmlkGAMgASgJEhAKCGFnZW50X2lkGAQgASgJEhAKCHJlcGx5X3RvGAUgASgJEhAKA3JldhgGIAEoDUgAiAEBQgYKBF9yZXYilQEKCk1vY2tDaGFuZ2USCgoCaWQYASABKAkSEQoJc2NyZWVuX2lkGAIgASgJEhAKCGZyb21fcmV2GAMgASgNEg4KBnRvX3JldhgEIAEoDRImCgJhdBgFIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASEAoIYWdlbnRfaWQYBiABKAkSDAoEc2VlbhgHIAEoCCJrCg1Nb2NrQ29tcG9uZW50EgoKAmlkGAEgASgJEgwKBG5hbWUYAiABKAkSDAoEcmVhbBgDIAEoCBISCgpzY3JlZW5faWRzGAQgAygJEgwKBG5vdGUYBSABKAkSEAoIaGFzX2RlbW8YBiABKAgifwoJTW9ja0ZpZWxkEg4KBmVudGl0eRgBIAEoCRIMCgRuYW1lGAIgASgJEg4KBnNhbXBsZRgDIAEoCRIiCgVtYXRjaBgEIAEoDjITLmxndG0udjEuRmllbGRNYXRjaBIMCgRub3RlGAUgASgJEhIKCnNjcmVlbl9pZHMYBiADKAkiMwoJU2NyZWVuVXNlEhEKCXNjcmVlbl9pZBgBIAEoCRITCgtwcm9qZWN0X2lkcxgCIAMoCSKiAQoUT3Blbk1vY2tGcmFtZVJlcXVlc3QSEgoKcHJvamVjdF9pZBgBIAEoCRIVCg1yZXBvc2l0b3J5X2lkGAIgASgJEhEKCXNjcmVlbl9pZBgDIAEoCRIUCgxjb21wb25lbnRfaWQYBCABKAkSEgoFc3RhdGUYBSABKAlIAIgBARIQCgNyZXYYBiABKA1IAYgBAUIICgZfc3RhdGVCBgoEX3JldiI5ChVPcGVuTW9ja0ZyYW1lUmVzcG9uc2USIAoFZnJhbWUYASABKAsyES5sZ3RtLnYxLk1hcEZyYW1lIiUKF1JlbGVhc2VNb2NrRnJhbWVSZXF1ZXN0EgoKAmlkGAEgASgJIhoKGFJlbGVhc2VNb2NrRnJhbWVSZXNwb25zZSJKChRBcHByb3ZlU2NyZWVuUmVxdWVzdBISCgpwcm9qZWN0X2lkGAEgASgJEhEKCXNjcmVlbl9pZBgCIAEoCRILCgNyZXYYAyABKA0iFwoVQXBwcm92ZVNjcmVlblJlc3BvbnNlIjwKFEFwcHJvdmVEZXNpZ25SZXF1ZXN0EhIKCnByb2plY3RfaWQYASABKAkSEAoIcmV2aXNpb24YAiABKA0iFwoVQXBwcm92ZURlc2lnblJlc3BvbnNlImEKF1NlbmRNb2NrRmVlZGJhY2tSZXF1ZXN0EhIKCnByb2plY3RfaWQYASABKAkSFgoJc2NyZWVuX2lkGAIgASgJSACIAQESDAoEdGV4dBgDIAEoCUIMCgpfc2NyZWVuX2lkIhoKGFNlbmRNb2NrRmVlZGJhY2tSZXNwb25zZSJEChpNYXJrTW9ja0NoYW5nZXNTZWVuUmVxdWVzdBISCgpwcm9qZWN0X2lkGAEgASgJEhIKCmNoYW5nZV9pZHMYAiADKAkiHQobTWFya01vY2tDaGFuZ2VzU2VlblJlc3BvbnNlIi8KFldhdGNoRGVzaWduRmlsZVJlcXVlc3QSFQoNcmVwb3NpdG9yeV9pZBgBIAEoCSKwAQoXV2F0Y2hEZXNpZ25GaWxlUmVzcG9uc2USJgoDYWxsGAEgASgLMhcubGd0bS52MS5EZXNpZ25GaWxlTGlzdEgAEiQKBXNhdmVkGAIgASgLMhMubGd0bS52MS5EZXNpZ25GaWxlSAASFAoKcmVtb3ZlZF9pZBgDIAEoCUgAEicKCHBvc2l0aW9uGAQgASgLMhUubGd0bS52MS5GZWVkUG9zaXRpb25CCAoGY2hhbmdlIjQKDkRlc2lnbkZpbGVMaXN0EiIKBWZpbGVzGAEgAygLMhMubGd0bS52MS5EZXNpZ25GaWxlIvgBCgpEZXNpZ25GaWxlEg4KBmV4aXN0cxgBIAEoCBIMCgRwYXRoGAIgASgJEjQKC21vZGlmaWVkX2F0GAMgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcEgAiAEBEg4KBmNvbW1pdBgEIAEoCRIiCgVmbG93cxgFIAMoCzITLmxndG0udjEuRGVzaWduRmxvdxIsCgpjb21wb25lbnRzGAYgAygLMhgubGd0bS52MS5EZXNpZ25Db21wb25lbnQSJAoGdmFsdWVzGAcgAygLMhQubGd0bS52MS5EZXNpZ25WYWx1ZUIOCgxfbW9kaWZpZWRfYXQiOQoKRGVzaWduRmxvdxIOCgZzY3JlZW4YASABKAkSDQoFc3RhdGUYAiABKAkSDAoEcGF0aBgDIAEoCSJyCg9EZXNpZ25Db21wb25lbnQSDAoEbmFtZRgBIAEoCRINCgVncm91cBgCIAEoCRIMCgRyb3dzGAMgAygJEg8KB2NvbHVtbnMYBCADKAkSEAoIcHJvcGVydHkYBSABKAkSEQoJZGVtb19wYXRoGAYgASgJIm0KC0Rlc2lnblZhbHVlEiMKBWdyb3VwGAEgASgOMhQubGd0bS52MS5EZXNpZ25Hcm91cBIMCgRuYW1lGAIgASgJEhQKDGRlc2lnbl92YWx1ZRgDIAEoCRIVCg13ZWJzaXRlX3ZhbHVlGAQgASgJIjAKF0NyZWF0ZURlc2lnbkZpbGVSZXF1ZXN0EhUKDXJlcG9zaXRvcnlfaWQYASABKAkiGgoYQ3JlYXRlRGVzaWduRmlsZVJlc3BvbnNlIkQKF09wZW5EZXNpZ25FZGl0b3JSZXF1ZXN0EhIKCnByb2plY3RfaWQYASABKAkSFQoNcmVwb3NpdG9yeV9pZBgCIAEoCSI8ChhPcGVuRGVzaWduRWRpdG9yUmVzcG9uc2USIAoFZnJhbWUYASABKAsyES5sZ3RtLnYxLk1hcEZyYW1lKlkKClNjcmVlbktpbmQSGwoXU0NSRUVOX0tJTkRfVU5TUEVDSUZJRUQQABIVChFTQ1JFRU5fS0lORF9QSE9ORRABEhcKE1NDUkVFTl9LSU5EX0RFU0tUT1AQAipzCgpNb2NrU3RhdHVzEhsKF01PQ0tfU1RBVFVTX1VOU1BFQ0lGSUVEEAASFQoRTU9DS19TVEFUVVNfRFJBRlQQARIXChNNT0NLX1NUQVRVU19DSEFOR0VEEAISGAoUTU9DS19TVEFUVVNfQVBQUk9WRUQQAyqLAQoKRmllbGRNYXRjaBIbChdGSUVMRF9NQVRDSF9VTlNQRUNJRklFRBAAEhcKE0ZJRUxEX01BVENIX01BVENIRVMQARIXChNGSUVMRF9NQVRDSF9ESUZGRVJTEAISEwoPRklFTERfTUFUQ0hfTkVXEAMSGQoVRklFTERfTUFUQ0hfVU5DSEVDS0VEEAQqvQEKC0Rlc2lnbkdyb3VwEhwKGERFU0lHTl9HUk9VUF9VTlNQRUNJRklFRBAAEhgKFERFU0lHTl9HUk9VUF9QQUxFVFRFEAESFQoRREVTSUdOX0dST1VQX1RZUEUQAhIWChJERVNJR05fR1JPVVBfU1BBQ0UQAxIWChJERVNJR05fR1JPVVBfU0hBUEUQBBIXChNERVNJR05fR1JPVVBfTU9USU9OEAUSFgoSREVTSUdOX0dST1VQX0lDT05TEAYy7AYKDU1vY2t1cFNlcnZpY2USTQoMV2F0Y2hNb2NrdXBzEhwubGd0bS52MS5XYXRjaE1vY2t1cHNSZXF1ZXN0Gh0ubGd0bS52MS5XYXRjaE1vY2t1cHNSZXNwb25zZTABEk4KDU9wZW5Nb2NrRnJhbWUSHS5sZ3RtLnYxLk9wZW5Nb2NrRnJhbWVSZXF1ZXN0Gh4ubGd0bS52MS5PcGVuTW9ja0ZyYW1lUmVzcG9uc2USVwoQUmVsZWFzZU1vY2tGcmFtZRIgLmxndG0udjEuUmVsZWFzZU1vY2tGcmFtZVJlcXVlc3QaIS5sZ3RtLnYxLlJlbGVhc2VNb2NrRnJhbWVSZXNwb25zZRJOCg1BcHByb3ZlU2NyZWVuEh0ubGd0bS52MS5BcHByb3ZlU2NyZWVuUmVxdWVzdBoeLmxndG0udjEuQXBwcm92ZVNjcmVlblJlc3BvbnNlEk4KDUFwcHJvdmVEZXNpZ24SHS5sZ3RtLnYxLkFwcHJvdmVEZXNpZ25SZXF1ZXN0Gh4ubGd0bS52MS5BcHByb3ZlRGVzaWduUmVzcG9uc2USVwoQU2VuZE1vY2tGZWVkYmFjaxIgLmxndG0udjEuU2VuZE1vY2tGZWVkYmFja1JlcXVlc3QaIS5sZ3RtLnYxLlNlbmRNb2NrRmVlZGJhY2tSZXNwb25zZRJgChNNYXJrTW9ja0NoYW5nZXNTZWVuEiMubGd0bS52MS5NYXJrTW9ja0NoYW5nZXNTZWVuUmVxdWVzdBokLmxndG0udjEuTWFya01vY2tDaGFuZ2VzU2VlblJlc3BvbnNlElYKD1dhdGNoRGVzaWduRmlsZRIfLmxndG0udjEuV2F0Y2hEZXNpZ25GaWxlUmVxdWVzdBogLmxndG0udjEuV2F0Y2hEZXNpZ25GaWxlUmVzcG9uc2UwARJXChBDcmVhdGVEZXNpZ25GaWxlEiAubGd0bS52MS5DcmVhdGVEZXNpZ25GaWxlUmVxdWVzdBohLmxndG0udjEuQ3JlYXRlRGVzaWduRmlsZVJlc3BvbnNlElcKEE9wZW5EZXNpZ25FZGl0b3ISIC5sZ3RtLnYxLk9wZW5EZXNpZ25FZGl0b3JSZXF1ZXN0GiEubGd0bS52MS5PcGVuRGVzaWduRWRpdG9yUmVzcG9uc2VCRFpCZ2l0aHViLmNvbS9xbmxibnNsL2xndG0tc3R1ZGlvL3NyYy9jb250cmFjdHMvZ2VuL2dvL2xndG0vdjE7bGd0bXYxYgZwcm90bzM", [file_google_protobuf_timestamp, file_lgtm_v1_common, file_lgtm_v1_map]);
+  fileDesc("ChVsZ3RtL3YxL21vY2t1cHMucHJvdG8SB2xndG0udjEicAoaT3BlbkRlc2lnbkZsb3dGcmFtZVJlcXVlc3QSFQoNcmVwb3NpdG9yeV9pZBgBIAEoCRIOCgZjb21taXQYAiABKAkSDgoGc2NyZWVuGAMgASgJEg0KBXN0YXRlGAQgASgJEgwKBHBhdGgYBSABKAkiPwobT3BlbkRlc2lnbkZsb3dGcmFtZVJlc3BvbnNlEiAKBWZyYW1lGAEgASgLMhEubGd0bS52MS5NYXBGcmFtZSJAChNXYXRjaE1vY2t1cHNSZXF1ZXN0EhIKCnByb2plY3RfaWQYASABKAkSFQoNcmVwb3NpdG9yeV9pZBgCIAEoCSKvAQoUV2F0Y2hNb2NrdXBzUmVzcG9uc2USJwoDYWxsGAEgASgLMhgubGd0bS52MS5Nb2NrdXBTdGF0ZUxpc3RIABIlCgVzYXZlZBgCIAEoCzIULmxndG0udjEuTW9ja3VwU3RhdGVIABIUCgpyZW1vdmVkX2lkGAMgASgJSAASJwoIcG9zaXRpb24YBCABKAsyFS5sZ3RtLnYxLkZlZWRQb3NpdGlvbkIICgZjaGFuZ2UiNwoPTW9ja3VwU3RhdGVMaXN0EiQKBnN0YXRlcxgBIAMoCzIULmxndG0udjEuTW9ja3VwU3RhdGUi6QIKC01vY2t1cFN0YXRlEhAKCHJldmlzaW9uGAEgASgNEg4KBmNvbW1pdBgCIAEoCRI0CgthcHByb3ZlZF9hdBgDIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXBIAIgBARIkCgdzY3JlZW5zGAQgAygLMhMubGd0bS52MS5Nb2NrU2NyZWVuEiQKB2NoYW5nZXMYBSADKAsyEy5sZ3RtLnYxLk1vY2tDaGFuZ2USKgoKY29tcG9uZW50cxgGIAMoCzIWLmxndG0udjEuTW9ja0NvbXBvbmVudBIiCgZmaWVsZHMYByADKAsyEi5sZ3RtLnYxLk1vY2tGaWVsZBIMCgRub3RlGAggASgJEiAKBHVzZXMYCSADKAsyEi5sZ3RtLnYxLlNjcmVlblVzZRImCghjb21tZW50cxgKIAMoCzIULmxndG0udjEuTW9ja0NvbW1lbnRCDgoMX2FwcHJvdmVkX2F0IvEBCgpNb2NrU2NyZWVuEgoKAmlkGAEgASgJEgwKBG5hbWUYAiABKAkSIQoEa2luZBgDIAEoDjITLmxndG0udjEuU2NyZWVuS2luZBIjCgZzdGF0dXMYBCABKA4yEy5sZ3RtLnYxLk1vY2tTdGF0dXMSCwoDcmV2GAUgASgNEi4KCnVwZGF0ZWRfYXQYBiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEgwKBG5vdGUYByABKAkSDgoGc3RhdGVzGAggAygJEiYKCGNvbW1lbnRzGAkgAygLMhQubGd0bS52MS5Nb2NrQ29tbWVudCKNAQoLTW9ja0NvbW1lbnQSDAoEdGV4dBgBIAEoCRImCgJhdBgCIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASCgoCaWQYAyABKAkSEAoIYWdlbnRfaWQYBCABKAkSEAoIcmVwbHlfdG8YBSABKAkSEAoDcmV2GAYgASgNSACIAQFCBgoEX3JldiKVAQoKTW9ja0NoYW5nZRIKCgJpZBgBIAEoCRIRCglzY3JlZW5faWQYAiABKAkSEAoIZnJvbV9yZXYYAyABKA0SDgoGdG9fcmV2GAQgASgNEiYKAmF0GAUgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIQCghhZ2VudF9pZBgGIAEoCRIMCgRzZWVuGAcgASgIImsKDU1vY2tDb21wb25lbnQSCgoCaWQYASABKAkSDAoEbmFtZRgCIAEoCRIMCgRyZWFsGAMgASgIEhIKCnNjcmVlbl9pZHMYBCADKAkSDAoEbm90ZRgFIAEoCRIQCghoYXNfZGVtbxgGIAEoCCJ/CglNb2NrRmllbGQSDgoGZW50aXR5GAEgASgJEgwKBG5hbWUYAiABKAkSDgoGc2FtcGxlGAMgASgJEiIKBW1hdGNoGAQgASgOMhMubGd0bS52MS5GaWVsZE1hdGNoEgwKBG5vdGUYBSABKAkSEgoKc2NyZWVuX2lkcxgGIAMoCSIzCglTY3JlZW5Vc2USEQoJc2NyZWVuX2lkGAEgASgJEhMKC3Byb2plY3RfaWRzGAIgAygJIqIBChRPcGVuTW9ja0ZyYW1lUmVxdWVzdBISCgpwcm9qZWN0X2lkGAEgASgJEhUKDXJlcG9zaXRvcnlfaWQYAiABKAkSEQoJc2NyZWVuX2lkGAMgASgJEhQKDGNvbXBvbmVudF9pZBgEIAEoCRISCgVzdGF0ZRgFIAEoCUgAiAEBEhAKA3JldhgGIAEoDUgBiAEBQggKBl9zdGF0ZUIGCgRfcmV2IjkKFU9wZW5Nb2NrRnJhbWVSZXNwb25zZRIgCgVmcmFtZRgBIAEoCzIRLmxndG0udjEuTWFwRnJhbWUiJQoXUmVsZWFzZU1vY2tGcmFtZVJlcXVlc3QSCgoCaWQYASABKAkiGgoYUmVsZWFzZU1vY2tGcmFtZVJlc3BvbnNlIkoKFEFwcHJvdmVTY3JlZW5SZXF1ZXN0EhIKCnByb2plY3RfaWQYASABKAkSEQoJc2NyZWVuX2lkGAIgASgJEgsKA3JldhgDIAEoDSIXChVBcHByb3ZlU2NyZWVuUmVzcG9uc2UiPAoUQXBwcm92ZURlc2lnblJlcXVlc3QSEgoKcHJvamVjdF9pZBgBIAEoCRIQCghyZXZpc2lvbhgCIAEoDSIXChVBcHByb3ZlRGVzaWduUmVzcG9uc2UiYQoXU2VuZE1vY2tGZWVkYmFja1JlcXVlc3QSEgoKcHJvamVjdF9pZBgBIAEoCRIWCglzY3JlZW5faWQYAiABKAlIAIgBARIMCgR0ZXh0GAMgASgJQgwKCl9zY3JlZW5faWQiGgoYU2VuZE1vY2tGZWVkYmFja1Jlc3BvbnNlIkQKGk1hcmtNb2NrQ2hhbmdlc1NlZW5SZXF1ZXN0EhIKCnByb2plY3RfaWQYASABKAkSEgoKY2hhbmdlX2lkcxgCIAMoCSIdChtNYXJrTW9ja0NoYW5nZXNTZWVuUmVzcG9uc2UiLwoWV2F0Y2hEZXNpZ25GaWxlUmVxdWVzdBIVCg1yZXBvc2l0b3J5X2lkGAEgASgJIrABChdXYXRjaERlc2lnbkZpbGVSZXNwb25zZRImCgNhbGwYASABKAsyFy5sZ3RtLnYxLkRlc2lnbkZpbGVMaXN0SAASJAoFc2F2ZWQYAiABKAsyEy5sZ3RtLnYxLkRlc2lnbkZpbGVIABIUCgpyZW1vdmVkX2lkGAMgASgJSAASJwoIcG9zaXRpb24YBCABKAsyFS5sZ3RtLnYxLkZlZWRQb3NpdGlvbkIICgZjaGFuZ2UiNAoORGVzaWduRmlsZUxpc3QSIgoFZmlsZXMYASADKAsyEy5sZ3RtLnYxLkRlc2lnbkZpbGUi+AEKCkRlc2lnbkZpbGUSDgoGZXhpc3RzGAEgASgIEgwKBHBhdGgYAiABKAkSNAoLbW9kaWZpZWRfYXQYAyABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wSACIAQESDgoGY29tbWl0GAQgASgJEiIKBWZsb3dzGAUgAygLMhMubGd0bS52MS5EZXNpZ25GbG93EiwKCmNvbXBvbmVudHMYBiADKAsyGC5sZ3RtLnYxLkRlc2lnbkNvbXBvbmVudBIkCgZ2YWx1ZXMYByADKAsyFC5sZ3RtLnYxLkRlc2lnblZhbHVlQg4KDF9tb2RpZmllZF9hdCI5CgpEZXNpZ25GbG93Eg4KBnNjcmVlbhgBIAEoCRINCgVzdGF0ZRgCIAEoCRIMCgRwYXRoGAMgASgJInIKD0Rlc2lnbkNvbXBvbmVudBIMCgRuYW1lGAEgASgJEg0KBWdyb3VwGAIgASgJEgwKBHJvd3MYAyADKAkSDwoHY29sdW1ucxgEIAMoCRIQCghwcm9wZXJ0eRgFIAEoCRIRCglkZW1vX3BhdGgYBiABKAkibQoLRGVzaWduVmFsdWUSIwoFZ3JvdXAYASABKA4yFC5sZ3RtLnYxLkRlc2lnbkdyb3VwEgwKBG5hbWUYAiABKAkSFAoMZGVzaWduX3ZhbHVlGAMgASgJEhUKDXdlYnNpdGVfdmFsdWUYBCABKAkiMAoXQ3JlYXRlRGVzaWduRmlsZVJlcXVlc3QSFQoNcmVwb3NpdG9yeV9pZBgBIAEoCSIaChhDcmVhdGVEZXNpZ25GaWxlUmVzcG9uc2UiRAoXT3BlbkRlc2lnbkVkaXRvclJlcXVlc3QSEgoKcHJvamVjdF9pZBgBIAEoCRIVCg1yZXBvc2l0b3J5X2lkGAIgASgJIjwKGE9wZW5EZXNpZ25FZGl0b3JSZXNwb25zZRIgCgVmcmFtZRgBIAEoCzIRLmxndG0udjEuTWFwRnJhbWUqWQoKU2NyZWVuS2luZBIbChdTQ1JFRU5fS0lORF9VTlNQRUNJRklFRBAAEhUKEVNDUkVFTl9LSU5EX1BIT05FEAESFwoTU0NSRUVOX0tJTkRfREVTS1RPUBACKnMKCk1vY2tTdGF0dXMSGwoXTU9DS19TVEFUVVNfVU5TUEVDSUZJRUQQABIVChFNT0NLX1NUQVRVU19EUkFGVBABEhcKE01PQ0tfU1RBVFVTX0NIQU5HRUQQAhIYChRNT0NLX1NUQVRVU19BUFBST1ZFRBADKosBCgpGaWVsZE1hdGNoEhsKF0ZJRUxEX01BVENIX1VOU1BFQ0lGSUVEEAASFwoTRklFTERfTUFUQ0hfTUFUQ0hFUxABEhcKE0ZJRUxEX01BVENIX0RJRkZFUlMQAhITCg9GSUVMRF9NQVRDSF9ORVcQAxIZChVGSUVMRF9NQVRDSF9VTkNIRUNLRUQQBCq9AQoLRGVzaWduR3JvdXASHAoYREVTSUdOX0dST1VQX1VOU1BFQ0lGSUVEEAASGAoUREVTSUdOX0dST1VQX1BBTEVUVEUQARIVChFERVNJR05fR1JPVVBfVFlQRRACEhYKEkRFU0lHTl9HUk9VUF9TUEFDRRADEhYKEkRFU0lHTl9HUk9VUF9TSEFQRRAEEhcKE0RFU0lHTl9HUk9VUF9NT1RJT04QBRIWChJERVNJR05fR1JPVVBfSUNPTlMQBjLOBwoNTW9ja3VwU2VydmljZRJNCgxXYXRjaE1vY2t1cHMSHC5sZ3RtLnYxLldhdGNoTW9ja3Vwc1JlcXVlc3QaHS5sZ3RtLnYxLldhdGNoTW9ja3Vwc1Jlc3BvbnNlMAESTgoNT3Blbk1vY2tGcmFtZRIdLmxndG0udjEuT3Blbk1vY2tGcmFtZVJlcXVlc3QaHi5sZ3RtLnYxLk9wZW5Nb2NrRnJhbWVSZXNwb25zZRJXChBSZWxlYXNlTW9ja0ZyYW1lEiAubGd0bS52MS5SZWxlYXNlTW9ja0ZyYW1lUmVxdWVzdBohLmxndG0udjEuUmVsZWFzZU1vY2tGcmFtZVJlc3BvbnNlEk4KDUFwcHJvdmVTY3JlZW4SHS5sZ3RtLnYxLkFwcHJvdmVTY3JlZW5SZXF1ZXN0Gh4ubGd0bS52MS5BcHByb3ZlU2NyZWVuUmVzcG9uc2USTgoNQXBwcm92ZURlc2lnbhIdLmxndG0udjEuQXBwcm92ZURlc2lnblJlcXVlc3QaHi5sZ3RtLnYxLkFwcHJvdmVEZXNpZ25SZXNwb25zZRJXChBTZW5kTW9ja0ZlZWRiYWNrEiAubGd0bS52MS5TZW5kTW9ja0ZlZWRiYWNrUmVxdWVzdBohLmxndG0udjEuU2VuZE1vY2tGZWVkYmFja1Jlc3BvbnNlEmAKE01hcmtNb2NrQ2hhbmdlc1NlZW4SIy5sZ3RtLnYxLk1hcmtNb2NrQ2hhbmdlc1NlZW5SZXF1ZXN0GiQubGd0bS52MS5NYXJrTW9ja0NoYW5nZXNTZWVuUmVzcG9uc2USVgoPV2F0Y2hEZXNpZ25GaWxlEh8ubGd0bS52MS5XYXRjaERlc2lnbkZpbGVSZXF1ZXN0GiAubGd0bS52MS5XYXRjaERlc2lnbkZpbGVSZXNwb25zZTABElcKEENyZWF0ZURlc2lnbkZpbGUSIC5sZ3RtLnYxLkNyZWF0ZURlc2lnbkZpbGVSZXF1ZXN0GiEubGd0bS52MS5DcmVhdGVEZXNpZ25GaWxlUmVzcG9uc2USVwoQT3BlbkRlc2lnbkVkaXRvchIgLmxndG0udjEuT3BlbkRlc2lnbkVkaXRvclJlcXVlc3QaIS5sZ3RtLnYxLk9wZW5EZXNpZ25FZGl0b3JSZXNwb25zZRJgChNPcGVuRGVzaWduRmxvd0ZyYW1lEiMubGd0bS52MS5PcGVuRGVzaWduRmxvd0ZyYW1lUmVxdWVzdBokLmxndG0udjEuT3BlbkRlc2lnbkZsb3dGcmFtZVJlc3BvbnNlQkRaQmdpdGh1Yi5jb20vcW5sYm5zbC9sZ3RtLXN0dWRpby9zcmMvY29udHJhY3RzL2dlbi9nby9sZ3RtL3YxO2xndG12MWIGcHJvdG8z", [file_google_protobuf_timestamp, file_lgtm_v1_common, file_lgtm_v1_map]);
+
+/**
+ * Describes the message lgtm.v1.OpenDesignFlowFrameRequest.
+ * Use `create(OpenDesignFlowFrameRequestSchema)` to create a new message.
+ */
+export const OpenDesignFlowFrameRequestSchema = /*@__PURE__*/
+  messageDesc(file_lgtm_v1_mockups, 0);
+
+/**
+ * Describes the message lgtm.v1.OpenDesignFlowFrameResponse.
+ * Use `create(OpenDesignFlowFrameResponseSchema)` to create a new message.
+ */
+export const OpenDesignFlowFrameResponseSchema = /*@__PURE__*/
+  messageDesc(file_lgtm_v1_mockups, 1);
 
 /**
  * Describes the message lgtm.v1.WatchMockupsRequest.
  * Use `create(WatchMockupsRequestSchema)` to create a new message.
  */
 export const WatchMockupsRequestSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_v1_mockups, 0);
+  messageDesc(file_lgtm_v1_mockups, 2);
 
 /**
  * Describes the message lgtm.v1.WatchMockupsResponse.
  * Use `create(WatchMockupsResponseSchema)` to create a new message.
  */
 export const WatchMockupsResponseSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_v1_mockups, 1);
+  messageDesc(file_lgtm_v1_mockups, 3);
 
 /**
  * Describes the message lgtm.v1.MockupStateList.
  * Use `create(MockupStateListSchema)` to create a new message.
  */
 export const MockupStateListSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_v1_mockups, 2);
+  messageDesc(file_lgtm_v1_mockups, 4);
 
 /**
  * Describes the message lgtm.v1.MockupState.
  * Use `create(MockupStateSchema)` to create a new message.
  */
 export const MockupStateSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_v1_mockups, 3);
+  messageDesc(file_lgtm_v1_mockups, 5);
 
 /**
  * Describes the message lgtm.v1.MockScreen.
  * Use `create(MockScreenSchema)` to create a new message.
  */
 export const MockScreenSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_v1_mockups, 4);
+  messageDesc(file_lgtm_v1_mockups, 6);
 
 /**
  * Describes the message lgtm.v1.MockComment.
  * Use `create(MockCommentSchema)` to create a new message.
  */
 export const MockCommentSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_v1_mockups, 5);
+  messageDesc(file_lgtm_v1_mockups, 7);
 
 /**
  * Describes the message lgtm.v1.MockChange.
  * Use `create(MockChangeSchema)` to create a new message.
  */
 export const MockChangeSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_v1_mockups, 6);
+  messageDesc(file_lgtm_v1_mockups, 8);
 
 /**
  * Describes the message lgtm.v1.MockComponent.
  * Use `create(MockComponentSchema)` to create a new message.
  */
 export const MockComponentSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_v1_mockups, 7);
+  messageDesc(file_lgtm_v1_mockups, 9);
 
 /**
  * Describes the message lgtm.v1.MockField.
  * Use `create(MockFieldSchema)` to create a new message.
  */
 export const MockFieldSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_v1_mockups, 8);
+  messageDesc(file_lgtm_v1_mockups, 10);
 
 /**
  * Describes the message lgtm.v1.ScreenUse.
  * Use `create(ScreenUseSchema)` to create a new message.
  */
 export const ScreenUseSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_v1_mockups, 9);
+  messageDesc(file_lgtm_v1_mockups, 11);
 
 /**
  * Describes the message lgtm.v1.OpenMockFrameRequest.
  * Use `create(OpenMockFrameRequestSchema)` to create a new message.
  */
 export const OpenMockFrameRequestSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_v1_mockups, 10);
+  messageDesc(file_lgtm_v1_mockups, 12);
 
 /**
  * Describes the message lgtm.v1.OpenMockFrameResponse.
  * Use `create(OpenMockFrameResponseSchema)` to create a new message.
  */
 export const OpenMockFrameResponseSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_v1_mockups, 11);
+  messageDesc(file_lgtm_v1_mockups, 13);
 
 /**
  * Describes the message lgtm.v1.ReleaseMockFrameRequest.
  * Use `create(ReleaseMockFrameRequestSchema)` to create a new message.
  */
 export const ReleaseMockFrameRequestSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_v1_mockups, 12);
+  messageDesc(file_lgtm_v1_mockups, 14);
 
 /**
  * Describes the message lgtm.v1.ReleaseMockFrameResponse.
  * Use `create(ReleaseMockFrameResponseSchema)` to create a new message.
  */
 export const ReleaseMockFrameResponseSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_v1_mockups, 13);
+  messageDesc(file_lgtm_v1_mockups, 15);
 
 /**
  * Describes the message lgtm.v1.ApproveScreenRequest.
  * Use `create(ApproveScreenRequestSchema)` to create a new message.
  */
 export const ApproveScreenRequestSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_v1_mockups, 14);
+  messageDesc(file_lgtm_v1_mockups, 16);
 
 /**
  * Describes the message lgtm.v1.ApproveScreenResponse.
  * Use `create(ApproveScreenResponseSchema)` to create a new message.
  */
 export const ApproveScreenResponseSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_v1_mockups, 15);
+  messageDesc(file_lgtm_v1_mockups, 17);
 
 /**
  * Describes the message lgtm.v1.ApproveDesignRequest.
  * Use `create(ApproveDesignRequestSchema)` to create a new message.
  */
 export const ApproveDesignRequestSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_v1_mockups, 16);
+  messageDesc(file_lgtm_v1_mockups, 18);
 
 /**
  * Describes the message lgtm.v1.ApproveDesignResponse.
  * Use `create(ApproveDesignResponseSchema)` to create a new message.
  */
 export const ApproveDesignResponseSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_v1_mockups, 17);
+  messageDesc(file_lgtm_v1_mockups, 19);
 
 /**
  * Describes the message lgtm.v1.SendMockFeedbackRequest.
  * Use `create(SendMockFeedbackRequestSchema)` to create a new message.
  */
 export const SendMockFeedbackRequestSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_v1_mockups, 18);
+  messageDesc(file_lgtm_v1_mockups, 20);
 
 /**
  * Describes the message lgtm.v1.SendMockFeedbackResponse.
  * Use `create(SendMockFeedbackResponseSchema)` to create a new message.
  */
 export const SendMockFeedbackResponseSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_v1_mockups, 19);
+  messageDesc(file_lgtm_v1_mockups, 21);
 
 /**
  * Describes the message lgtm.v1.MarkMockChangesSeenRequest.
  * Use `create(MarkMockChangesSeenRequestSchema)` to create a new message.
  */
 export const MarkMockChangesSeenRequestSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_v1_mockups, 20);
+  messageDesc(file_lgtm_v1_mockups, 22);
 
 /**
  * Describes the message lgtm.v1.MarkMockChangesSeenResponse.
  * Use `create(MarkMockChangesSeenResponseSchema)` to create a new message.
  */
 export const MarkMockChangesSeenResponseSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_v1_mockups, 21);
+  messageDesc(file_lgtm_v1_mockups, 23);
 
 /**
  * Describes the message lgtm.v1.WatchDesignFileRequest.
  * Use `create(WatchDesignFileRequestSchema)` to create a new message.
  */
 export const WatchDesignFileRequestSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_v1_mockups, 22);
+  messageDesc(file_lgtm_v1_mockups, 24);
 
 /**
  * Describes the message lgtm.v1.WatchDesignFileResponse.
  * Use `create(WatchDesignFileResponseSchema)` to create a new message.
  */
 export const WatchDesignFileResponseSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_v1_mockups, 23);
+  messageDesc(file_lgtm_v1_mockups, 25);
 
 /**
  * Describes the message lgtm.v1.DesignFileList.
  * Use `create(DesignFileListSchema)` to create a new message.
  */
 export const DesignFileListSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_v1_mockups, 24);
+  messageDesc(file_lgtm_v1_mockups, 26);
 
 /**
  * Describes the message lgtm.v1.DesignFile.
  * Use `create(DesignFileSchema)` to create a new message.
  */
 export const DesignFileSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_v1_mockups, 25);
+  messageDesc(file_lgtm_v1_mockups, 27);
 
 /**
  * Describes the message lgtm.v1.DesignFlow.
  * Use `create(DesignFlowSchema)` to create a new message.
  */
 export const DesignFlowSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_v1_mockups, 26);
+  messageDesc(file_lgtm_v1_mockups, 28);
 
 /**
  * Describes the message lgtm.v1.DesignComponent.
  * Use `create(DesignComponentSchema)` to create a new message.
  */
 export const DesignComponentSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_v1_mockups, 27);
+  messageDesc(file_lgtm_v1_mockups, 29);
 
 /**
  * Describes the message lgtm.v1.DesignValue.
  * Use `create(DesignValueSchema)` to create a new message.
  */
 export const DesignValueSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_v1_mockups, 28);
+  messageDesc(file_lgtm_v1_mockups, 30);
 
 /**
  * Describes the message lgtm.v1.CreateDesignFileRequest.
  * Use `create(CreateDesignFileRequestSchema)` to create a new message.
  */
 export const CreateDesignFileRequestSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_v1_mockups, 29);
+  messageDesc(file_lgtm_v1_mockups, 31);
 
 /**
  * Describes the message lgtm.v1.CreateDesignFileResponse.
  * Use `create(CreateDesignFileResponseSchema)` to create a new message.
  */
 export const CreateDesignFileResponseSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_v1_mockups, 30);
+  messageDesc(file_lgtm_v1_mockups, 32);
 
 /**
  * Describes the message lgtm.v1.OpenDesignEditorRequest.
  * Use `create(OpenDesignEditorRequestSchema)` to create a new message.
  */
 export const OpenDesignEditorRequestSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_v1_mockups, 31);
+  messageDesc(file_lgtm_v1_mockups, 33);
 
 /**
  * Describes the message lgtm.v1.OpenDesignEditorResponse.
  * Use `create(OpenDesignEditorResponseSchema)` to create a new message.
  */
 export const OpenDesignEditorResponseSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_v1_mockups, 32);
+  messageDesc(file_lgtm_v1_mockups, 34);
 
 /**
  * Describes the enum lgtm.v1.ScreenKind.

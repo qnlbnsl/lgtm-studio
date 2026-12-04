@@ -69,7 +69,7 @@ func BasicSecret(token string) string {
 }
 
 // Push uses a single credential delivery and leaves the local branch at its original commit.
-func Push(ctx context.Context, dir string, request *linkv1.PushBranch, credentials *linkv1.GetPushTokenResponse, machine string) (*linkv1.PushBranchResult, error) {
+func Push(ctx context.Context, dir string, request *linkv1.PushBranch, credentials *linkv1.GetPushTokenResponse, machine string) (result *linkv1.PushBranchResult, pushErr error) {
 	git, err := exec.LookPath("git")
 	if err != nil {
 		return nil, errGit
@@ -83,6 +83,11 @@ func Push(ctx context.Context, dir string, request *linkv1.PushBranch, credentia
 	if err != nil || !objectID(tip) {
 		return nil, errors.New("The local branch does not exist.")
 	}
+	defer func() {
+		if result != nil && pushErr == nil {
+			result.LocalCommit = tip
+		}
+	}()
 	remote, err := repo.remote(ctx, credentials)
 	if err != nil {
 		return nil, err

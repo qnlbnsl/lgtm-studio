@@ -2,7 +2,6 @@ package projects
 
 import (
 	"context"
-	"path"
 	"regexp"
 	"strings"
 
@@ -10,6 +9,8 @@ import (
 
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/settings"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
@@ -56,21 +57,34 @@ func validRepositoryCreationName(name string) bool {
 	return name != "." && name != ".." && repositoryNamePattern.MatchString(name)
 }
 
-func (s *Service) repositoryCreationRoot(ctx context.Context, tx *store.Tx, machineID, name string) (string, error) {
+func (s *Service) repositoryCreationRoot(ctx context.Context, tx *store.Tx, machineID, name string) (root string, workspace bool, err error) {
+	var mounted bool
+	if err := tx.QueryRow(ctx, "SELECT to_regclass('service_settings') IS NOT NULL").Scan(&mounted); err != nil {
+		return "", false, err
+	}
+	if mounted {
+		current, err := settings.Read(ctx, tx)
+		if err != nil {
+			return "", false, err
+		}
+		if root = current.GetWorkspaceFolder(); root != "" {
+			workspace = true
+			if !link.ValidCreationRoot(root, name, workspace) {
+				return "", false, errRepositoryRootUnusable
+			}
+			return root, workspace, nil
+		}
+	}
 	reader, ok := s.commands.(repositoryRootReader)
 	if !ok {
-		return "", errRepositoryRootUnusable
+		return "", false, errRepositoryRootUnusable
 	}
-	root, err := reader.CurrentRepositoryRoot(ctx, tx, machineID)
+	root, err = reader.CurrentRepositoryRoot(ctx, tx, machineID)
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
-	if len(root) > maxResolvedPathBytes || !validFolderFactText(root) || !path.IsAbs(root) || path.Clean(root) != root {
-		return "", errRepositoryRootUnusable
+	if !link.ValidCreationRoot(root, name, false) {
+		return "", false, errRepositoryRootUnusable
 	}
-	child := path.Join(root, name)
-	if path.Dir(child) != root || len(child) > maxResolvedPathBytes {
-		return "", errRepositoryRootUnusable
-	}
-	return root, nil
+	return root, false, nil
 }

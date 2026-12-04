@@ -55,6 +55,11 @@ func (p *Part) GetMergeEvidence(ctx context.Context, req *connect.Request[lgtmv1
 	if err != nil {
 		return nil, publicError(err)
 	}
+	if p.prepareMerge != nil {
+		if err := p.prepareMerge(ctx, pl.projectID); err != nil {
+			return nil, publicError(err)
+		}
+	}
 	return connect.NewResponse(response), nil
 }
 
@@ -109,4 +114,28 @@ ORDER BY s.created_at DESC, t.round DESC, t.number DESC LIMIT 1`, projectID).Sca
 		return nil, err
 	}
 	return &lgtmv1.ReviewEvidence{SprintId: sprintID, Round: uint32(round), Verdict: verdicts[verdict], Grade: uint32(grade)}, nil
+}
+
+// SetPrepareMerge selects delivery for a waiting review that has no saved delivery yet.
+func (p *Part) SetPrepareMerge(prepare func(context.Context, string) error) {
+	p.prepareMerge = prepare
+}
+
+// ProjectBranchHead reads the project lead's branch head for pull request delivery.
+func (p *Part) ProjectBranchHead(ctx context.Context, projectID string) (string, error) {
+	where, err := p.resolve(ctx, place{projectID: projectID})
+	if err != nil {
+		return "", err
+	}
+	result, err := p.call(ctx, where.machineID, machinecalls.Request{Call: &linkv1.MachineCall{
+		CheckoutPath: where.checkoutPath, Kind: &linkv1.MachineCall_GitStatus{GitStatus: &linkv1.GitStatus{}},
+	}})
+	if err != nil {
+		return "", err
+	}
+	status := result.Reply.GetGitStatus()
+	if status.GetBranch() != where.branch || !validCommit(status.GetHead()) {
+		return "", errNoHead
+	}
+	return status.GetHead(), nil
 }

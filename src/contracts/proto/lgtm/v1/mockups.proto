@@ -35,6 +35,28 @@ service MockupService {
   rpc CreateDesignFile(CreateDesignFileRequest) returns (CreateDesignFileResponse);
   // OpenDesignEditor returns a short-lived address of the editor of the design file.
   rpc OpenDesignEditor(OpenDesignEditorRequest) returns (OpenDesignEditorResponse);
+  // OpenDesignFlowFrame returns a short-lived address of a recorded flow page.
+  rpc OpenDesignFlowFrame(OpenDesignFlowFrameRequest) returns (OpenDesignFlowFrameResponse);
+}
+
+// OpenDesignFlowFrameRequest identifies a flow in the design file the owner saw.
+message OpenDesignFlowFrameRequest {
+  // The repository whose design file contains the flow.
+  string repository_id = 1;
+  // The recorded commit.
+  string commit = 2;
+  // The recorded screen name.
+  string screen = 3;
+  // The recorded state. Empty for a screen with no named state.
+  string state = 4;
+  // The page in the recorded flow.
+  string path = 5;
+}
+
+// OpenDesignFlowFrameResponse holds the isolated display address.
+message OpenDesignFlowFrameResponse {
+  // The frame. The owner may release it with ReleaseMockFrame.
+  MapFrame frame = 1;
 }
 
 // WatchMockupsRequest names a project or a repository.

@@ -682,8 +682,7 @@ func (s *Service) watchIdleTeams(ctx context.Context, tx *store.Tx, machine mach
 	if rules.teamIdle == 0 {
 		return nil
 	}
-	rows, err := tx.Query(ctx, `
-SELECT tm.id, l.start_id, l.started_by_agent_id
+	const eligible = `
 FROM teams tm JOIN agents l ON l.id = tm.id
 WHERE l.machine_id = $1 AND NOT tm.deleted AND l.state = 'idle' AND l.started_by_agent_id IS NOT NULL
     AND l.start_id IS NOT NULL
@@ -693,29 +692,58 @@ WHERE l.machine_id = $1 AND NOT tm.deleted AND l.state = 'idle' AND l.started_by
     AND (SELECT max(GREATEST(m.started_at, m.last_output_at,
             (SELECT max(i.began_at) FROM thread_items i WHERE i.agent_id = m.id)))
         FROM agents m WHERE (m.id = tm.id OR m.started_by_agent_id = tm.id) AND m.state = 'idle')
-        <= $2::timestamptz - $3::bigint * interval '1 microsecond'
-ORDER BY tm.id`, machine.ID, checkedAt, rules.teamIdle.Microseconds())
+        <= $2::timestamptz - $3::bigint * interval '1 microsecond'`
+	rows, err := tx.Query(ctx, `
+SELECT tm.id, l.start_id, l.started_by_agent_id, ARRAY(
+    SELECT DISTINCT w.machine_id FROM agents w JOIN machines m ON m.id = w.machine_id WHERE w.started_by_agent_id = tm.id
+        AND w.machine_id <> $1 ORDER BY w.machine_id)
+`+eligible+" ORDER BY tm.id", machine.ID, checkedAt, rules.teamIdle.Microseconds())
 	if err != nil {
 		return err
 	}
 	type idleTeam struct {
 		LeadID, StartID, ProjectLeadID string
+		RemoteMachines                 []string
 	}
 	teams, err := pgx.CollectRows(rows, pgx.RowToStructByPos[idleTeam])
 	if err != nil {
 		return err
 	}
 	for _, team := range teams {
-		rows, err := tx.Query(ctx, "SELECT id FROM agents WHERE started_by_agent_id = $1 AND state = 'idle' ORDER BY id", team.LeadID)
+		on := map[string]machines.Machine{machine.ID: machine}
+		for _, id := range team.RemoteMachines {
+			remote, err := s.registry.TryLock(ctx, tx, id)
+			if errors.Is(err, machines.ErrNoMachine) {
+				continue
+			}
+			if err != nil {
+				return err
+			}
+			on[id] = remote
+		}
+		if len(team.RemoteMachines) > 0 {
+			// A worker on another machine can take a turn until the sweep holds that machine.
+			var stillIdle bool
+			err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT "+eligible+" AND tm.id = $4)",
+				machine.ID, checkedAt, rules.teamIdle.Microseconds(), team.LeadID).Scan(&stillIdle)
+			if err != nil {
+				return err
+			}
+			if !stillIdle {
+				continue
+			}
+		}
+		rows, err := tx.Query(ctx, "SELECT id, machine_id FROM agents WHERE started_by_agent_id = $1 AND state = 'idle' ORDER BY id", team.LeadID)
 		if err != nil {
 			return err
 		}
-		workers, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		type idleAgent struct{ ID, MachineID string }
+		workers, err := pgx.CollectRows(rows, pgx.RowToStructByPos[idleAgent])
 		if err != nil {
 			return err
 		}
-		for _, agentID := range append(workers, team.LeadID) {
-			if err := s.watchStop(ctx, tx, machine, agentID); err != nil {
+		for _, agent := range append(workers, idleAgent{ID: team.LeadID, MachineID: machine.ID}) {
+			if err := s.watchStop(ctx, tx, on[agent.MachineID], agent.ID); err != nil {
 				return err
 			}
 		}

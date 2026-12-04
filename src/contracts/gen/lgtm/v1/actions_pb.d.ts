@@ -15,6 +15,80 @@ import type { FeedPosition } from "./common_pb.js";
 export declare const file_lgtm_v1_actions: GenFile;
 
 /**
+ * GetRepositoryFullRunTrendRequest identifies the repository of the full runs.
+ *
+ * @generated from message lgtm.v1.GetRepositoryFullRunTrendRequest
+ */
+export declare type GetRepositoryFullRunTrendRequest = Message<"lgtm.v1.GetRepositoryFullRunTrendRequest"> & {
+  /**
+   * The repository whose projects recorded the runs.
+   *
+   * @generated from field: string repository_id = 1;
+   */
+  repositoryId: string;
+};
+
+/**
+ * Describes the message lgtm.v1.GetRepositoryFullRunTrendRequest.
+ * Use `create(GetRepositoryFullRunTrendRequestSchema)` to create a new message.
+ */
+export declare const GetRepositoryFullRunTrendRequestSchema: GenMessage<GetRepositoryFullRunTrendRequest>;
+
+/**
+ * GetRepositoryFullRunTrendResponse holds twelve calendar weeks, oldest first.
+ *
+ * @generated from message lgtm.v1.GetRepositoryFullRunTrendResponse
+ */
+export declare type GetRepositoryFullRunTrendResponse = Message<"lgtm.v1.GetRepositoryFullRunTrendResponse"> & {
+  /**
+   * The current week and the eleven preceding weeks, including empty weeks.
+   *
+   * @generated from field: repeated lgtm.v1.FullRunWeek weeks = 1;
+   */
+  weeks: FullRunWeek[];
+};
+
+/**
+ * Describes the message lgtm.v1.GetRepositoryFullRunTrendResponse.
+ * Use `create(GetRepositoryFullRunTrendResponseSchema)` to create a new message.
+ */
+export declare const GetRepositoryFullRunTrendResponseSchema: GenMessage<GetRepositoryFullRunTrendResponse>;
+
+/**
+ * FullRunWeek counts the recorded full runs with a result in one calendar week.
+ *
+ * @generated from message lgtm.v1.FullRunWeek
+ */
+export declare type FullRunWeek = Message<"lgtm.v1.FullRunWeek"> & {
+  /**
+   * Monday at midnight in Coordinated Universal Time.
+   *
+   * @generated from field: google.protobuf.Timestamp start = 1;
+   */
+  start?: Timestamp | undefined;
+
+  /**
+   * The count of passed, failed and errored full runs.
+   *
+   * @generated from field: uint32 finished = 2;
+   */
+  finished: number;
+
+  /**
+   * The count of passed full runs.
+   *
+   * @generated from field: uint32 passed = 3;
+   */
+  passed: number;
+};
+
+/**
+ * Describes the message lgtm.v1.FullRunWeek.
+ * Use `create(FullRunWeekSchema)` to create a new message.
+ */
+export declare const FullRunWeekSchema: GenMessage<FullRunWeek>;
+
+/**
  * ListActionsRequest names a project or a repository.
  *
  * @generated from message lgtm.v1.ListActionsRequest
@@ -1043,6 +1117,16 @@ export declare const ActionService: GenService<{
     methodKind: "unary";
     input: typeof GetMergeEvidenceRequestSchema;
     output: typeof GetMergeEvidenceResponseSchema;
+  },
+  /**
+   * GetRepositoryFullRunTrend counts recorded full runs by week for a repository.
+   *
+   * @generated from rpc lgtm.v1.ActionService.GetRepositoryFullRunTrend
+   */
+  getRepositoryFullRunTrend: {
+    methodKind: "unary";
+    input: typeof GetRepositoryFullRunTrendRequestSchema;
+    output: typeof GetRepositoryFullRunTrendResponseSchema;
   },
 }>;
 

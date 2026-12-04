@@ -212,7 +212,9 @@ func (*ListWorkflowsRequest) Descriptor() ([]byte, []int) {
 type ListWorkflowsResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The workflows.
-	Entries       []*WorkflowEntry `protobuf:"bytes,1,rep,name=entries,proto3" json:"entries,omitempty"`
+	Entries []*WorkflowEntry `protobuf:"bytes,1,rep,name=entries,proto3" json:"entries,omitempty"`
+	// The folder currently used for service overrides.
+	Folder        string `protobuf:"bytes,2,opt,name=folder,proto3" json:"folder,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -254,6 +256,13 @@ func (x *ListWorkflowsResponse) GetEntries() []*WorkflowEntry {
 	return nil
 }
 
+func (x *ListWorkflowsResponse) GetFolder() string {
+	if x != nil {
+		return x.Folder
+	}
+	return ""
+}
+
 // GetWorkflowDefinitionRequest names a workflow and a version.
 type GetWorkflowDefinitionRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -262,7 +271,9 @@ type GetWorkflowDefinitionRequest struct {
 	// The repository of a repository's override. Absent otherwise.
 	RepositoryId *string `protobuf:"bytes,2,opt,name=repository_id,json=repositoryId,proto3,oneof" json:"repository_id,omitempty"`
 	// The version. Absent for the latest.
-	Version       *uint32 `protobuf:"varint,3,opt,name=version,proto3,oneof" json:"version,omitempty"`
+	Version *uint32 `protobuf:"varint,3,opt,name=version,proto3,oneof" json:"version,omitempty"`
+	// The folder that the page read, for a service override.
+	Folder        *string `protobuf:"bytes,4,opt,name=folder,proto3,oneof" json:"folder,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -318,6 +329,13 @@ func (x *GetWorkflowDefinitionRequest) GetVersion() uint32 {
 	return 0
 }
 
+func (x *GetWorkflowDefinitionRequest) GetFolder() string {
+	if x != nil && x.Folder != nil {
+		return *x.Folder
+	}
+	return ""
+}
+
 // GetWorkflowDefinitionResponse holds a workflow and its versions.
 type GetWorkflowDefinitionResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -326,7 +344,9 @@ type GetWorkflowDefinitionResponse struct {
 	// Its version.
 	Version uint32 `protobuf:"varint,2,opt,name=version,proto3" json:"version,omitempty"`
 	// Every version of the scope.
-	Versions      []*WorkflowVersion `protobuf:"bytes,3,rep,name=versions,proto3" json:"versions,omitempty"`
+	Versions []*WorkflowVersion `protobuf:"bytes,3,rep,name=versions,proto3" json:"versions,omitempty"`
+	// The folder that contains the service override.
+	Folder        string `protobuf:"bytes,4,opt,name=folder,proto3" json:"folder,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -380,6 +400,13 @@ func (x *GetWorkflowDefinitionResponse) GetVersions() []*WorkflowVersion {
 		return x.Versions
 	}
 	return nil
+}
+
+func (x *GetWorkflowDefinitionResponse) GetFolder() string {
+	if x != nil {
+		return x.Folder
+	}
+	return ""
 }
 
 // WorkflowVersion is one saved version of a workflow.
@@ -539,7 +566,9 @@ type SaveWorkflowRequest struct {
 	// The version that the page read, 0 for a new override.
 	BaseVersion uint32 `protobuf:"varint,3,opt,name=base_version,json=baseVersion,proto3" json:"base_version,omitempty"`
 	// The workflow.
-	Workflow      *Workflow `protobuf:"bytes,4,opt,name=workflow,proto3" json:"workflow,omitempty"`
+	Workflow *Workflow `protobuf:"bytes,4,opt,name=workflow,proto3" json:"workflow,omitempty"`
+	// The folder that the page read, for a service override.
+	Folder        *string `protobuf:"bytes,5,opt,name=folder,proto3,oneof" json:"folder,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -602,6 +631,13 @@ func (x *SaveWorkflowRequest) GetWorkflow() *Workflow {
 	return nil
 }
 
+func (x *SaveWorkflowRequest) GetFolder() string {
+	if x != nil && x.Folder != nil {
+		return *x.Folder
+	}
+	return ""
+}
+
 // SaveWorkflowResponse holds the saved version.
 type SaveWorkflowResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -654,7 +690,9 @@ type DeleteWorkflowRequest struct {
 	// Where it applies.
 	Scope WorkflowScope `protobuf:"varint,1,opt,name=scope,proto3,enum=lgtm.v1.WorkflowScope" json:"scope,omitempty"`
 	// The repository of a repository's override. Absent otherwise.
-	RepositoryId  *string `protobuf:"bytes,2,opt,name=repository_id,json=repositoryId,proto3,oneof" json:"repository_id,omitempty"`
+	RepositoryId *string `protobuf:"bytes,2,opt,name=repository_id,json=repositoryId,proto3,oneof" json:"repository_id,omitempty"`
+	// The folder that the page read, for a service override.
+	Folder        *string `protobuf:"bytes,3,opt,name=folder,proto3,oneof" json:"folder,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -703,6 +741,13 @@ func (x *DeleteWorkflowRequest) GetRepositoryId() string {
 	return ""
 }
 
+func (x *DeleteWorkflowRequest) GetFolder() string {
+	if x != nil && x.Folder != nil {
+		return *x.Folder
+	}
+	return ""
+}
+
 // DeleteWorkflowResponse is the empty receipt of a deletion.
 type DeleteWorkflowResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -740,6 +785,104 @@ func (*DeleteWorkflowResponse) Descriptor() ([]byte, []int) {
 	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{11}
 }
 
+// SetWorkflowFolderRequest names the new folder and the folder that the page read.
+type SetWorkflowFolderRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Folder        string                 `protobuf:"bytes,1,opt,name=folder,proto3" json:"folder,omitempty"`
+	BaseFolder    string                 `protobuf:"bytes,2,opt,name=base_folder,json=baseFolder,proto3" json:"base_folder,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SetWorkflowFolderRequest) Reset() {
+	*x = SetWorkflowFolderRequest{}
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetWorkflowFolderRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetWorkflowFolderRequest) ProtoMessage() {}
+
+func (x *SetWorkflowFolderRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetWorkflowFolderRequest.ProtoReflect.Descriptor instead.
+func (*SetWorkflowFolderRequest) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *SetWorkflowFolderRequest) GetFolder() string {
+	if x != nil {
+		return x.Folder
+	}
+	return ""
+}
+
+func (x *SetWorkflowFolderRequest) GetBaseFolder() string {
+	if x != nil {
+		return x.BaseFolder
+	}
+	return ""
+}
+
+// SetWorkflowFolderResponse returns the saved folder.
+type SetWorkflowFolderResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Folder        string                 `protobuf:"bytes,1,opt,name=folder,proto3" json:"folder,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SetWorkflowFolderResponse) Reset() {
+	*x = SetWorkflowFolderResponse{}
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetWorkflowFolderResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetWorkflowFolderResponse) ProtoMessage() {}
+
+func (x *SetWorkflowFolderResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_workflows_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetWorkflowFolderResponse.ProtoReflect.Descriptor instead.
+func (*SetWorkflowFolderResponse) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_workflows_proto_rawDescGZIP(), []int{13}
+}
+
+func (x *SetWorkflowFolderResponse) GetFolder() string {
+	if x != nil {
+		return x.Folder
+	}
+	return ""
+}
+
 var File_lgtm_v1_workflows_proto protoreflect.FileDescriptor
 
 const file_lgtm_v1_workflows_proto_rawDesc = "" +
@@ -753,51 +896,66 @@ const file_lgtm_v1_workflows_proto_rawDesc = "" +
 	"\bsaved_at\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\asavedAt\x12\x1a\n" +
 	"\bprojects\x18\x06 \x01(\rR\bprojectsB\x10\n" +
 	"\x0e_repository_id\"\x16\n" +
-	"\x14ListWorkflowsRequest\"I\n" +
+	"\x14ListWorkflowsRequest\"a\n" +
 	"\x15ListWorkflowsResponse\x120\n" +
-	"\aentries\x18\x01 \x03(\v2\x16.lgtm.v1.WorkflowEntryR\aentries\"\xb3\x01\n" +
+	"\aentries\x18\x01 \x03(\v2\x16.lgtm.v1.WorkflowEntryR\aentries\x12\x16\n" +
+	"\x06folder\x18\x02 \x01(\tR\x06folder\"\xdb\x01\n" +
 	"\x1cGetWorkflowDefinitionRequest\x12,\n" +
 	"\x05scope\x18\x01 \x01(\x0e2\x16.lgtm.v1.WorkflowScopeR\x05scope\x12(\n" +
 	"\rrepository_id\x18\x02 \x01(\tH\x00R\frepositoryId\x88\x01\x01\x12\x1d\n" +
-	"\aversion\x18\x03 \x01(\rH\x01R\aversion\x88\x01\x01B\x10\n" +
+	"\aversion\x18\x03 \x01(\rH\x01R\aversion\x88\x01\x01\x12\x1b\n" +
+	"\x06folder\x18\x04 \x01(\tH\x02R\x06folder\x88\x01\x01B\x10\n" +
 	"\x0e_repository_idB\n" +
 	"\n" +
-	"\b_version\"\x9e\x01\n" +
+	"\b_versionB\t\n" +
+	"\a_folder\"\xb6\x01\n" +
 	"\x1dGetWorkflowDefinitionResponse\x12-\n" +
 	"\bworkflow\x18\x01 \x01(\v2\x11.lgtm.v1.WorkflowR\bworkflow\x12\x18\n" +
 	"\aversion\x18\x02 \x01(\rR\aversion\x124\n" +
-	"\bversions\x18\x03 \x03(\v2\x18.lgtm.v1.WorkflowVersionR\bversions\"b\n" +
+	"\bversions\x18\x03 \x03(\v2\x18.lgtm.v1.WorkflowVersionR\bversions\x12\x16\n" +
+	"\x06folder\x18\x04 \x01(\tR\x06folder\"b\n" +
 	"\x0fWorkflowVersion\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\rR\aversion\x125\n" +
 	"\bsaved_at\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\asavedAt\"H\n" +
 	"\x17ValidateWorkflowRequest\x12-\n" +
 	"\bworkflow\x18\x01 \x01(\v2\x11.lgtm.v1.WorkflowR\bworkflow\"P\n" +
 	"\x18ValidateWorkflowResponse\x124\n" +
-	"\bproblems\x18\x01 \x03(\v2\x18.lgtm.v1.WorkflowProblemR\bproblems\"\xd1\x01\n" +
+	"\bproblems\x18\x01 \x03(\v2\x18.lgtm.v1.WorkflowProblemR\bproblems\"\xf9\x01\n" +
 	"\x13SaveWorkflowRequest\x12,\n" +
 	"\x05scope\x18\x01 \x01(\x0e2\x16.lgtm.v1.WorkflowScopeR\x05scope\x12(\n" +
 	"\rrepository_id\x18\x02 \x01(\tH\x00R\frepositoryId\x88\x01\x01\x12!\n" +
 	"\fbase_version\x18\x03 \x01(\rR\vbaseVersion\x12-\n" +
-	"\bworkflow\x18\x04 \x01(\v2\x11.lgtm.v1.WorkflowR\bworkflowB\x10\n" +
-	"\x0e_repository_id\"0\n" +
+	"\bworkflow\x18\x04 \x01(\v2\x11.lgtm.v1.WorkflowR\bworkflow\x12\x1b\n" +
+	"\x06folder\x18\x05 \x01(\tH\x01R\x06folder\x88\x01\x01B\x10\n" +
+	"\x0e_repository_idB\t\n" +
+	"\a_folder\"0\n" +
 	"\x14SaveWorkflowResponse\x12\x18\n" +
-	"\aversion\x18\x01 \x01(\rR\aversion\"\x81\x01\n" +
+	"\aversion\x18\x01 \x01(\rR\aversion\"\xa9\x01\n" +
 	"\x15DeleteWorkflowRequest\x12,\n" +
 	"\x05scope\x18\x01 \x01(\x0e2\x16.lgtm.v1.WorkflowScopeR\x05scope\x12(\n" +
-	"\rrepository_id\x18\x02 \x01(\tH\x00R\frepositoryId\x88\x01\x01B\x10\n" +
-	"\x0e_repository_id\"\x18\n" +
-	"\x16DeleteWorkflowResponse*\x86\x01\n" +
+	"\rrepository_id\x18\x02 \x01(\tH\x00R\frepositoryId\x88\x01\x01\x12\x1b\n" +
+	"\x06folder\x18\x03 \x01(\tH\x01R\x06folder\x88\x01\x01B\x10\n" +
+	"\x0e_repository_idB\t\n" +
+	"\a_folder\"\x18\n" +
+	"\x16DeleteWorkflowResponse\"S\n" +
+	"\x18SetWorkflowFolderRequest\x12\x16\n" +
+	"\x06folder\x18\x01 \x01(\tR\x06folder\x12\x1f\n" +
+	"\vbase_folder\x18\x02 \x01(\tR\n" +
+	"baseFolder\"3\n" +
+	"\x19SetWorkflowFolderResponse\x12\x16\n" +
+	"\x06folder\x18\x01 \x01(\tR\x06folder*\x86\x01\n" +
 	"\rWorkflowScope\x12\x1e\n" +
 	"\x1aWORKFLOW_SCOPE_UNSPECIFIED\x10\x00\x12\x1a\n" +
 	"\x16WORKFLOW_SCOPE_SHIPPED\x10\x01\x12\x1a\n" +
 	"\x16WORKFLOW_SCOPE_SERVICE\x10\x02\x12\x1d\n" +
-	"\x19WORKFLOW_SCOPE_REPOSITORY\x10\x032\xc2\x03\n" +
+	"\x19WORKFLOW_SCOPE_REPOSITORY\x10\x032\x9e\x04\n" +
 	"\x0fWorkflowService\x12N\n" +
 	"\rListWorkflows\x12\x1d.lgtm.v1.ListWorkflowsRequest\x1a\x1e.lgtm.v1.ListWorkflowsResponse\x12f\n" +
 	"\x15GetWorkflowDefinition\x12%.lgtm.v1.GetWorkflowDefinitionRequest\x1a&.lgtm.v1.GetWorkflowDefinitionResponse\x12W\n" +
 	"\x10ValidateWorkflow\x12 .lgtm.v1.ValidateWorkflowRequest\x1a!.lgtm.v1.ValidateWorkflowResponse\x12K\n" +
 	"\fSaveWorkflow\x12\x1c.lgtm.v1.SaveWorkflowRequest\x1a\x1d.lgtm.v1.SaveWorkflowResponse\x12Q\n" +
-	"\x0eDeleteWorkflow\x12\x1e.lgtm.v1.DeleteWorkflowRequest\x1a\x1f.lgtm.v1.DeleteWorkflowResponseBDZBgithub.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1;lgtmv1b\x06proto3"
+	"\x0eDeleteWorkflow\x12\x1e.lgtm.v1.DeleteWorkflowRequest\x1a\x1f.lgtm.v1.DeleteWorkflowResponse\x12Z\n" +
+	"\x11SetWorkflowFolder\x12!.lgtm.v1.SetWorkflowFolderRequest\x1a\".lgtm.v1.SetWorkflowFolderResponseBDZBgithub.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1;lgtmv1b\x06proto3"
 
 var (
 	file_lgtm_v1_workflows_proto_rawDescOnce sync.Once
@@ -812,7 +970,7 @@ func file_lgtm_v1_workflows_proto_rawDescGZIP() []byte {
 }
 
 var file_lgtm_v1_workflows_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_lgtm_v1_workflows_proto_msgTypes = make([]protoimpl.MessageInfo, 12)
+var file_lgtm_v1_workflows_proto_msgTypes = make([]protoimpl.MessageInfo, 14)
 var file_lgtm_v1_workflows_proto_goTypes = []any{
 	(WorkflowScope)(0),                    // 0: lgtm.v1.WorkflowScope
 	(*WorkflowEntry)(nil),                 // 1: lgtm.v1.WorkflowEntry
@@ -827,35 +985,39 @@ var file_lgtm_v1_workflows_proto_goTypes = []any{
 	(*SaveWorkflowResponse)(nil),          // 10: lgtm.v1.SaveWorkflowResponse
 	(*DeleteWorkflowRequest)(nil),         // 11: lgtm.v1.DeleteWorkflowRequest
 	(*DeleteWorkflowResponse)(nil),        // 12: lgtm.v1.DeleteWorkflowResponse
-	(*timestamppb.Timestamp)(nil),         // 13: google.protobuf.Timestamp
-	(*Workflow)(nil),                      // 14: lgtm.v1.Workflow
-	(*WorkflowProblem)(nil),               // 15: lgtm.v1.WorkflowProblem
+	(*SetWorkflowFolderRequest)(nil),      // 13: lgtm.v1.SetWorkflowFolderRequest
+	(*SetWorkflowFolderResponse)(nil),     // 14: lgtm.v1.SetWorkflowFolderResponse
+	(*timestamppb.Timestamp)(nil),         // 15: google.protobuf.Timestamp
+	(*Workflow)(nil),                      // 16: lgtm.v1.Workflow
+	(*WorkflowProblem)(nil),               // 17: lgtm.v1.WorkflowProblem
 }
 var file_lgtm_v1_workflows_proto_depIdxs = []int32{
 	0,  // 0: lgtm.v1.WorkflowEntry.scope:type_name -> lgtm.v1.WorkflowScope
-	13, // 1: lgtm.v1.WorkflowEntry.saved_at:type_name -> google.protobuf.Timestamp
+	15, // 1: lgtm.v1.WorkflowEntry.saved_at:type_name -> google.protobuf.Timestamp
 	1,  // 2: lgtm.v1.ListWorkflowsResponse.entries:type_name -> lgtm.v1.WorkflowEntry
 	0,  // 3: lgtm.v1.GetWorkflowDefinitionRequest.scope:type_name -> lgtm.v1.WorkflowScope
-	14, // 4: lgtm.v1.GetWorkflowDefinitionResponse.workflow:type_name -> lgtm.v1.Workflow
+	16, // 4: lgtm.v1.GetWorkflowDefinitionResponse.workflow:type_name -> lgtm.v1.Workflow
 	6,  // 5: lgtm.v1.GetWorkflowDefinitionResponse.versions:type_name -> lgtm.v1.WorkflowVersion
-	13, // 6: lgtm.v1.WorkflowVersion.saved_at:type_name -> google.protobuf.Timestamp
-	14, // 7: lgtm.v1.ValidateWorkflowRequest.workflow:type_name -> lgtm.v1.Workflow
-	15, // 8: lgtm.v1.ValidateWorkflowResponse.problems:type_name -> lgtm.v1.WorkflowProblem
+	15, // 6: lgtm.v1.WorkflowVersion.saved_at:type_name -> google.protobuf.Timestamp
+	16, // 7: lgtm.v1.ValidateWorkflowRequest.workflow:type_name -> lgtm.v1.Workflow
+	17, // 8: lgtm.v1.ValidateWorkflowResponse.problems:type_name -> lgtm.v1.WorkflowProblem
 	0,  // 9: lgtm.v1.SaveWorkflowRequest.scope:type_name -> lgtm.v1.WorkflowScope
-	14, // 10: lgtm.v1.SaveWorkflowRequest.workflow:type_name -> lgtm.v1.Workflow
+	16, // 10: lgtm.v1.SaveWorkflowRequest.workflow:type_name -> lgtm.v1.Workflow
 	0,  // 11: lgtm.v1.DeleteWorkflowRequest.scope:type_name -> lgtm.v1.WorkflowScope
 	2,  // 12: lgtm.v1.WorkflowService.ListWorkflows:input_type -> lgtm.v1.ListWorkflowsRequest
 	4,  // 13: lgtm.v1.WorkflowService.GetWorkflowDefinition:input_type -> lgtm.v1.GetWorkflowDefinitionRequest
 	7,  // 14: lgtm.v1.WorkflowService.ValidateWorkflow:input_type -> lgtm.v1.ValidateWorkflowRequest
 	9,  // 15: lgtm.v1.WorkflowService.SaveWorkflow:input_type -> lgtm.v1.SaveWorkflowRequest
 	11, // 16: lgtm.v1.WorkflowService.DeleteWorkflow:input_type -> lgtm.v1.DeleteWorkflowRequest
-	3,  // 17: lgtm.v1.WorkflowService.ListWorkflows:output_type -> lgtm.v1.ListWorkflowsResponse
-	5,  // 18: lgtm.v1.WorkflowService.GetWorkflowDefinition:output_type -> lgtm.v1.GetWorkflowDefinitionResponse
-	8,  // 19: lgtm.v1.WorkflowService.ValidateWorkflow:output_type -> lgtm.v1.ValidateWorkflowResponse
-	10, // 20: lgtm.v1.WorkflowService.SaveWorkflow:output_type -> lgtm.v1.SaveWorkflowResponse
-	12, // 21: lgtm.v1.WorkflowService.DeleteWorkflow:output_type -> lgtm.v1.DeleteWorkflowResponse
-	17, // [17:22] is the sub-list for method output_type
-	12, // [12:17] is the sub-list for method input_type
+	13, // 17: lgtm.v1.WorkflowService.SetWorkflowFolder:input_type -> lgtm.v1.SetWorkflowFolderRequest
+	3,  // 18: lgtm.v1.WorkflowService.ListWorkflows:output_type -> lgtm.v1.ListWorkflowsResponse
+	5,  // 19: lgtm.v1.WorkflowService.GetWorkflowDefinition:output_type -> lgtm.v1.GetWorkflowDefinitionResponse
+	8,  // 20: lgtm.v1.WorkflowService.ValidateWorkflow:output_type -> lgtm.v1.ValidateWorkflowResponse
+	10, // 21: lgtm.v1.WorkflowService.SaveWorkflow:output_type -> lgtm.v1.SaveWorkflowResponse
+	12, // 22: lgtm.v1.WorkflowService.DeleteWorkflow:output_type -> lgtm.v1.DeleteWorkflowResponse
+	14, // 23: lgtm.v1.WorkflowService.SetWorkflowFolder:output_type -> lgtm.v1.SetWorkflowFolderResponse
+	18, // [18:24] is the sub-list for method output_type
+	12, // [12:18] is the sub-list for method input_type
 	12, // [12:12] is the sub-list for extension type_name
 	12, // [12:12] is the sub-list for extension extendee
 	0,  // [0:12] is the sub-list for field type_name
@@ -877,7 +1039,7 @@ func file_lgtm_v1_workflows_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_lgtm_v1_workflows_proto_rawDesc), len(file_lgtm_v1_workflows_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   12,
+			NumMessages:   14,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

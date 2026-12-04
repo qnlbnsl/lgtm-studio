@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"path"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -89,14 +90,28 @@ FOR UPDATE`, id, commandID, machineID).Scan(&state, &name, &root, &retentionStar
 }
 
 func creationFolderFacts(facts *linkv1.FolderFacts, name, root string) *webv1.FolderFacts {
-	resolved := path.Join(root, name)
-	if path.Dir(resolved) != root || facts.GetResolvedPath() != resolved || facts.GetName() != name ||
+	if !reportedCreationPath(facts.GetResolvedPath(), root, name) || facts.GetName() != name ||
 		facts.GetMainBranch() != "main" || facts.GetCheckedOutBranch() != "main" ||
 		!facts.GetClean() || facts.Remote != nil || facts.FirstCommit != nil || facts.CurrentCommit != nil ||
 		facts.GetRemoteOmitted() {
 		return nil
 	}
 	return translateFolderFacts(facts)
+}
+
+// A home-relative workspace is expanded by the authenticated client. Its reported folder must
+// still be a direct child of the workspace, with the relative components requested by the owner.
+func reportedCreationPath(resolved, root, name string) bool {
+	if !path.IsAbs(resolved) || path.Clean(resolved) != resolved || path.Base(resolved) != name {
+		return false
+	}
+	if root == "~" {
+		return true
+	}
+	if relative, ok := strings.CutPrefix(root, "~/"); ok {
+		return strings.HasSuffix(path.Dir(resolved), "/"+relative)
+	}
+	return path.Dir(resolved) == root
 }
 
 func repositoryReportFailure(refusal linkv1.RepositoryRefusal) string {
@@ -227,8 +242,7 @@ WHERE id = $1`, repositoryID, facts.GetMainBranch(), facts.FirstCommit); err != 
 
 // cloneFolderFacts accepts the facts of a clone only for the folder that the set-up named.
 func cloneFolderFacts(facts *linkv1.FolderFacts, name, root string) *webv1.FolderFacts {
-	resolved := path.Join(root, name)
-	if path.Dir(resolved) != root || facts.GetResolvedPath() != resolved || facts.GetName() != name ||
+	if !reportedCreationPath(facts.GetResolvedPath(), root, name) || facts.GetName() != name ||
 		facts.GetMainBranch() == "" {
 		return nil
 	}

@@ -1848,7 +1848,17 @@ type ProjectMerge struct {
 	// True when the list of conflicted files was cut.
 	ConflictedPathsCut bool `protobuf:"varint,10,opt,name=conflicted_paths_cut,json=conflictedPathsCut,proto3" json:"conflicted_paths_cut,omitempty"`
 	// The owner's note with a decline, at most 1,024 bytes. Absent otherwise.
-	DeclineNote   *string `protobuf:"bytes,11,opt,name=decline_note,json=declineNote,proto3,oneof" json:"decline_note,omitempty"`
+	DeclineNote *string `protobuf:"bytes,11,opt,name=decline_note,json=declineNote,proto3,oneof" json:"decline_note,omitempty"`
+	// The delivery selected for this review.
+	Delivery *ProjectMerge_Delivery `protobuf:"bytes,12,opt,name=delivery,proto3" json:"delivery,omitempty"`
+	// The outcome of updating the local target after the merge.
+	LocalSync string `protobuf:"bytes,13,opt,name=local_sync,json=localSync,proto3" json:"local_sync,omitempty"`
+	// A push, pull request, or GitHub merge is in progress.
+	DeliveryPending bool `protobuf:"varint,14,opt,name=delivery_pending,json=deliveryPending,proto3" json:"delivery_pending,omitempty"`
+	// A delivery problem that leaves the review open.
+	DeliveryError string `protobuf:"bytes,15,opt,name=delivery_error,json=deliveryError,proto3" json:"delivery_error,omitempty"`
+	// The local branch head covered by the published pull request.
+	PublishedHead string `protobuf:"bytes,16,opt,name=published_head,json=publishedHead,proto3" json:"published_head,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1956,6 +1966,41 @@ func (x *ProjectMerge) GetConflictedPathsCut() bool {
 func (x *ProjectMerge) GetDeclineNote() string {
 	if x != nil && x.DeclineNote != nil {
 		return *x.DeclineNote
+	}
+	return ""
+}
+
+func (x *ProjectMerge) GetDelivery() *ProjectMerge_Delivery {
+	if x != nil {
+		return x.Delivery
+	}
+	return nil
+}
+
+func (x *ProjectMerge) GetLocalSync() string {
+	if x != nil {
+		return x.LocalSync
+	}
+	return ""
+}
+
+func (x *ProjectMerge) GetDeliveryPending() bool {
+	if x != nil {
+		return x.DeliveryPending
+	}
+	return false
+}
+
+func (x *ProjectMerge) GetDeliveryError() string {
+	if x != nil {
+		return x.DeliveryError
+	}
+	return ""
+}
+
+func (x *ProjectMerge) GetPublishedHead() string {
+	if x != nil {
+		return x.PublishedHead
 	}
 	return ""
 }
@@ -2850,7 +2895,9 @@ func (x *ArchiveProjectResponse) GetProject() *Project {
 type ApproveMergeRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The identifier of the project.
-	ProjectId     string `protobuf:"bytes,1,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
+	ProjectId string `protobuf:"bytes,1,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
+	// The local head reviewed by the owner. Required for GitHub delivery.
+	ReviewedHead  string `protobuf:"bytes,2,opt,name=reviewed_head,json=reviewedHead,proto3" json:"reviewed_head,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2888,6 +2935,13 @@ func (*ApproveMergeRequest) Descriptor() ([]byte, []int) {
 func (x *ApproveMergeRequest) GetProjectId() string {
 	if x != nil {
 		return x.ProjectId
+	}
+	return ""
+}
+
+func (x *ApproveMergeRequest) GetReviewedHead() string {
+	if x != nil {
+		return x.ReviewedHead
 	}
 	return ""
 }
@@ -3805,6 +3859,165 @@ func (x *LeadGrant) GetGranted() bool {
 	return false
 }
 
+type ProjectMerge_Delivery struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Types that are valid to be assigned to Method:
+	//
+	//	*ProjectMerge_Delivery_LocalReason
+	//	*ProjectMerge_Delivery_Github
+	Method        isProjectMerge_Delivery_Method `protobuf_oneof:"method"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ProjectMerge_Delivery) Reset() {
+	*x = ProjectMerge_Delivery{}
+	mi := &file_lgtm_v1_projects_proto_msgTypes[49]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ProjectMerge_Delivery) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ProjectMerge_Delivery) ProtoMessage() {}
+
+func (x *ProjectMerge_Delivery) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_projects_proto_msgTypes[49]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ProjectMerge_Delivery.ProtoReflect.Descriptor instead.
+func (*ProjectMerge_Delivery) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_projects_proto_rawDescGZIP(), []int{16, 0}
+}
+
+func (x *ProjectMerge_Delivery) GetMethod() isProjectMerge_Delivery_Method {
+	if x != nil {
+		return x.Method
+	}
+	return nil
+}
+
+func (x *ProjectMerge_Delivery) GetLocalReason() string {
+	if x != nil {
+		if x, ok := x.Method.(*ProjectMerge_Delivery_LocalReason); ok {
+			return x.LocalReason
+		}
+	}
+	return ""
+}
+
+func (x *ProjectMerge_Delivery) GetGithub() *ProjectMerge_GitHub {
+	if x != nil {
+		if x, ok := x.Method.(*ProjectMerge_Delivery_Github); ok {
+			return x.Github
+		}
+	}
+	return nil
+}
+
+type isProjectMerge_Delivery_Method interface {
+	isProjectMerge_Delivery_Method()
+}
+
+type ProjectMerge_Delivery_LocalReason struct {
+	// The reason the merge is delivered locally.
+	LocalReason string `protobuf:"bytes,1,opt,name=local_reason,json=localReason,proto3,oneof"`
+}
+
+type ProjectMerge_Delivery_Github struct {
+	Github *ProjectMerge_GitHub `protobuf:"bytes,2,opt,name=github,proto3,oneof"`
+}
+
+func (*ProjectMerge_Delivery_LocalReason) isProjectMerge_Delivery_Method() {}
+
+func (*ProjectMerge_Delivery_Github) isProjectMerge_Delivery_Method() {}
+
+type ProjectMerge_GitHub struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Number        uint64                 `protobuf:"varint,1,opt,name=number,proto3" json:"number,omitempty"`
+	Url           string                 `protobuf:"bytes,2,opt,name=url,proto3" json:"url,omitempty"`
+	State         string                 `protobuf:"bytes,3,opt,name=state,proto3" json:"state,omitempty"`
+	Title         string                 `protobuf:"bytes,4,opt,name=title,proto3" json:"title,omitempty"`
+	Body          string                 `protobuf:"bytes,5,opt,name=body,proto3" json:"body,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ProjectMerge_GitHub) Reset() {
+	*x = ProjectMerge_GitHub{}
+	mi := &file_lgtm_v1_projects_proto_msgTypes[50]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ProjectMerge_GitHub) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ProjectMerge_GitHub) ProtoMessage() {}
+
+func (x *ProjectMerge_GitHub) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_projects_proto_msgTypes[50]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ProjectMerge_GitHub.ProtoReflect.Descriptor instead.
+func (*ProjectMerge_GitHub) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_projects_proto_rawDescGZIP(), []int{16, 1}
+}
+
+func (x *ProjectMerge_GitHub) GetNumber() uint64 {
+	if x != nil {
+		return x.Number
+	}
+	return 0
+}
+
+func (x *ProjectMerge_GitHub) GetUrl() string {
+	if x != nil {
+		return x.Url
+	}
+	return ""
+}
+
+func (x *ProjectMerge_GitHub) GetState() string {
+	if x != nil {
+		return x.State
+	}
+	return ""
+}
+
+func (x *ProjectMerge_GitHub) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+func (x *ProjectMerge_GitHub) GetBody() string {
+	if x != nil {
+		return x.Body
+	}
+	return ""
+}
+
 var File_lgtm_v1_projects_proto protoreflect.FileDescriptor
 
 const file_lgtm_v1_projects_proto_rawDesc = "" +
@@ -3923,7 +4136,7 @@ const file_lgtm_v1_projects_proto_rawDesc = "" +
 	"\a_branchB\b\n" +
 	"\x06_mergeB\x16\n" +
 	"\x14_started_by_agent_idB\x0f\n" +
-	"\r_plan_goal_id\"\xd4\x04\n" +
+	"\r_plan_goal_id\"\x8f\b\n" +
 	"\fProjectMerge\x120\n" +
 	"\x05state\x18\x01 \x01(\x0e2\x1a.lgtm.v1.ProjectMergeStateR\x05state\x12\x16\n" +
 	"\x06target\x18\x02 \x01(\tR\x06target\x12\x1a\n" +
@@ -3937,7 +4150,23 @@ const file_lgtm_v1_projects_proto_rawDesc = "" +
 	"\x10conflicted_paths\x18\t \x03(\tR\x0fconflictedPaths\x120\n" +
 	"\x14conflicted_paths_cut\x18\n" +
 	" \x01(\bR\x12conflictedPathsCut\x12&\n" +
-	"\fdecline_note\x18\v \x01(\tH\x03R\vdeclineNote\x88\x01\x01B\r\n" +
+	"\fdecline_note\x18\v \x01(\tH\x03R\vdeclineNote\x88\x01\x01\x12:\n" +
+	"\bdelivery\x18\f \x01(\v2\x1e.lgtm.v1.ProjectMerge.DeliveryR\bdelivery\x12\x1d\n" +
+	"\n" +
+	"local_sync\x18\r \x01(\tR\tlocalSync\x12)\n" +
+	"\x10delivery_pending\x18\x0e \x01(\bR\x0fdeliveryPending\x12%\n" +
+	"\x0edelivery_error\x18\x0f \x01(\tR\rdeliveryError\x12%\n" +
+	"\x0epublished_head\x18\x10 \x01(\tR\rpublishedHead\x1aq\n" +
+	"\bDelivery\x12#\n" +
+	"\flocal_reason\x18\x01 \x01(\tH\x00R\vlocalReason\x126\n" +
+	"\x06github\x18\x02 \x01(\v2\x1c.lgtm.v1.ProjectMerge.GitHubH\x00R\x06githubB\b\n" +
+	"\x06method\x1ar\n" +
+	"\x06GitHub\x12\x16\n" +
+	"\x06number\x18\x01 \x01(\x04R\x06number\x12\x10\n" +
+	"\x03url\x18\x02 \x01(\tR\x03url\x12\x14\n" +
+	"\x05state\x18\x03 \x01(\tR\x05state\x12\x14\n" +
+	"\x05title\x18\x04 \x01(\tR\x05title\x12\x12\n" +
+	"\x04body\x18\x05 \x01(\tR\x04bodyB\r\n" +
 	"\v_decided_atB\x0f\n" +
 	"\r_merge_commitB\f\n" +
 	"\n" +
@@ -4017,10 +4246,11 @@ const file_lgtm_v1_projects_proto_rawDesc = "" +
 	"\n" +
 	"project_id\x18\x01 \x01(\tR\tprojectId\"D\n" +
 	"\x16ArchiveProjectResponse\x12*\n" +
-	"\aproject\x18\x01 \x01(\v2\x10.lgtm.v1.ProjectR\aproject\"4\n" +
+	"\aproject\x18\x01 \x01(\v2\x10.lgtm.v1.ProjectR\aproject\"Y\n" +
 	"\x13ApproveMergeRequest\x12\x1d\n" +
 	"\n" +
-	"project_id\x18\x01 \x01(\tR\tprojectId\"B\n" +
+	"project_id\x18\x01 \x01(\tR\tprojectId\x12#\n" +
+	"\rreviewed_head\x18\x02 \x01(\tR\freviewedHead\"B\n" +
 	"\x14ApproveMergeResponse\x12*\n" +
 	"\aproject\x18\x01 \x01(\v2\x10.lgtm.v1.ProjectR\aproject\"V\n" +
 	"\x13DeclineMergeRequest\x12\x1d\n" +
@@ -4179,7 +4409,7 @@ func file_lgtm_v1_projects_proto_rawDescGZIP() []byte {
 }
 
 var file_lgtm_v1_projects_proto_enumTypes = make([]protoimpl.EnumInfo, 8)
-var file_lgtm_v1_projects_proto_msgTypes = make([]protoimpl.MessageInfo, 49)
+var file_lgtm_v1_projects_proto_msgTypes = make([]protoimpl.MessageInfo, 51)
 var file_lgtm_v1_projects_proto_goTypes = []any{
 	(RepositorySetupState)(0),          // 0: lgtm.v1.RepositorySetupState
 	(CloneFailureReason)(0),            // 1: lgtm.v1.CloneFailureReason
@@ -4238,100 +4468,104 @@ var file_lgtm_v1_projects_proto_goTypes = []any{
 	(*SetProjectSettingsResponse)(nil), // 54: lgtm.v1.SetProjectSettingsResponse
 	(*ProjectSettings)(nil),            // 55: lgtm.v1.ProjectSettings
 	(*LeadGrant)(nil),                  // 56: lgtm.v1.LeadGrant
-	(*FeedPosition)(nil),               // 57: lgtm.v1.FeedPosition
-	(*timestamppb.Timestamp)(nil),      // 58: google.protobuf.Timestamp
-	(PermissionLevel)(0),               // 59: lgtm.v1.PermissionLevel
+	(*ProjectMerge_Delivery)(nil),      // 57: lgtm.v1.ProjectMerge.Delivery
+	(*ProjectMerge_GitHub)(nil),        // 58: lgtm.v1.ProjectMerge.GitHub
+	(*FeedPosition)(nil),               // 59: lgtm.v1.FeedPosition
+	(*timestamppb.Timestamp)(nil),      // 60: google.protobuf.Timestamp
+	(PermissionLevel)(0),               // 61: lgtm.v1.PermissionLevel
 }
 var file_lgtm_v1_projects_proto_depIdxs = []int32{
 	10, // 0: lgtm.v1.WatchRepositoriesResponse.all:type_name -> lgtm.v1.RepositoryList
 	11, // 1: lgtm.v1.WatchRepositoriesResponse.saved:type_name -> lgtm.v1.Repository
-	57, // 2: lgtm.v1.WatchRepositoriesResponse.position:type_name -> lgtm.v1.FeedPosition
+	59, // 2: lgtm.v1.WatchRepositoriesResponse.position:type_name -> lgtm.v1.FeedPosition
 	11, // 3: lgtm.v1.RepositoryList.repositories:type_name -> lgtm.v1.Repository
 	14, // 4: lgtm.v1.Repository.folders:type_name -> lgtm.v1.RepositoryFolder
 	12, // 5: lgtm.v1.Repository.setup:type_name -> lgtm.v1.RepositorySetup
 	13, // 6: lgtm.v1.Repository.plan:type_name -> lgtm.v1.PlanGoal
 	0,  // 7: lgtm.v1.RepositorySetup.state:type_name -> lgtm.v1.RepositorySetupState
 	1,  // 8: lgtm.v1.RepositorySetup.failure:type_name -> lgtm.v1.CloneFailureReason
-	58, // 9: lgtm.v1.RepositorySetup.started_at:type_name -> google.protobuf.Timestamp
+	60, // 9: lgtm.v1.RepositorySetup.started_at:type_name -> google.protobuf.Timestamp
 	2,  // 10: lgtm.v1.PlanGoal.state:type_name -> lgtm.v1.PlanGoalState
-	58, // 11: lgtm.v1.PlanGoal.updated_at:type_name -> google.protobuf.Timestamp
+	60, // 11: lgtm.v1.PlanGoal.updated_at:type_name -> google.protobuf.Timestamp
 	17, // 12: lgtm.v1.InspectFolderResponse.facts:type_name -> lgtm.v1.FolderFacts
 	11, // 13: lgtm.v1.AddRepositoryResponse.repository:type_name -> lgtm.v1.Repository
 	14, // 14: lgtm.v1.AddRepositoryResponse.folder:type_name -> lgtm.v1.RepositoryFolder
 	22, // 15: lgtm.v1.WatchProjectsResponse.all:type_name -> lgtm.v1.ProjectList
 	23, // 16: lgtm.v1.WatchProjectsResponse.saved:type_name -> lgtm.v1.Project
-	57, // 17: lgtm.v1.WatchProjectsResponse.position:type_name -> lgtm.v1.FeedPosition
+	59, // 17: lgtm.v1.WatchProjectsResponse.position:type_name -> lgtm.v1.FeedPosition
 	23, // 18: lgtm.v1.ProjectList.projects:type_name -> lgtm.v1.Project
 	3,  // 19: lgtm.v1.Project.kind:type_name -> lgtm.v1.ProjectKind
 	24, // 20: lgtm.v1.Project.merge:type_name -> lgtm.v1.ProjectMerge
 	55, // 21: lgtm.v1.Project.settings:type_name -> lgtm.v1.ProjectSettings
 	4,  // 22: lgtm.v1.ProjectMerge.state:type_name -> lgtm.v1.ProjectMergeState
-	58, // 23: lgtm.v1.ProjectMerge.requested_at:type_name -> google.protobuf.Timestamp
-	58, // 24: lgtm.v1.ProjectMerge.decided_at:type_name -> google.protobuf.Timestamp
-	58, // 25: lgtm.v1.ProjectMerge.merged_at:type_name -> google.protobuf.Timestamp
+	60, // 23: lgtm.v1.ProjectMerge.requested_at:type_name -> google.protobuf.Timestamp
+	60, // 24: lgtm.v1.ProjectMerge.decided_at:type_name -> google.protobuf.Timestamp
+	60, // 25: lgtm.v1.ProjectMerge.merged_at:type_name -> google.protobuf.Timestamp
 	5,  // 26: lgtm.v1.ProjectMerge.refusal:type_name -> lgtm.v1.MergeRefusalReason
-	11, // 27: lgtm.v1.CreateRepositoryResponse.repository:type_name -> lgtm.v1.Repository
-	14, // 28: lgtm.v1.CreateRepositoryResponse.folder:type_name -> lgtm.v1.RepositoryFolder
-	59, // 29: lgtm.v1.CreateProjectRequest.permission_level:type_name -> lgtm.v1.PermissionLevel
-	3,  // 30: lgtm.v1.CreateProjectRequest.kind:type_name -> lgtm.v1.ProjectKind
-	11, // 31: lgtm.v1.TrackRepositoryResponse.repository:type_name -> lgtm.v1.Repository
-	59, // 32: lgtm.v1.SetUpRepositoryRequest.permission_level:type_name -> lgtm.v1.PermissionLevel
-	36, // 33: lgtm.v1.UpdateProjectRequest.read_only_folders:type_name -> lgtm.v1.ReadOnlyFolders
-	23, // 34: lgtm.v1.UpdateProjectResponse.project:type_name -> lgtm.v1.Project
-	23, // 35: lgtm.v1.ArchiveProjectResponse.project:type_name -> lgtm.v1.Project
-	23, // 36: lgtm.v1.ApproveMergeResponse.project:type_name -> lgtm.v1.Project
-	23, // 37: lgtm.v1.DeclineMergeResponse.project:type_name -> lgtm.v1.Project
-	48, // 38: lgtm.v1.ReadBaseBranchResponse.commits:type_name -> lgtm.v1.BaseBranchCommit
-	11, // 39: lgtm.v1.UpdateRepositoryResponse.repository:type_name -> lgtm.v1.Repository
-	58, // 40: lgtm.v1.BaseBranchCommit.committed_at:type_name -> google.protobuf.Timestamp
-	23, // 41: lgtm.v1.RestoreProjectResponse.project:type_name -> lgtm.v1.Project
-	55, // 42: lgtm.v1.SetProjectSettingsRequest.settings:type_name -> lgtm.v1.ProjectSettings
-	23, // 43: lgtm.v1.SetProjectSettingsResponse.project:type_name -> lgtm.v1.Project
-	7,  // 44: lgtm.v1.ProjectSettings.github_as:type_name -> lgtm.v1.GithubAs
-	56, // 45: lgtm.v1.ProjectSettings.lead_may_plan:type_name -> lgtm.v1.LeadGrant
-	56, // 46: lgtm.v1.ProjectSettings.lead_may_start:type_name -> lgtm.v1.LeadGrant
-	6,  // 47: lgtm.v1.LeadGrant.setting:type_name -> lgtm.v1.LeadGrantSetting
-	8,  // 48: lgtm.v1.ProjectService.WatchRepositories:input_type -> lgtm.v1.WatchRepositoriesRequest
-	15, // 49: lgtm.v1.ProjectService.InspectFolder:input_type -> lgtm.v1.InspectFolderRequest
-	18, // 50: lgtm.v1.ProjectService.AddRepository:input_type -> lgtm.v1.AddRepositoryRequest
-	20, // 51: lgtm.v1.ProjectService.WatchProjects:input_type -> lgtm.v1.WatchProjectsRequest
-	25, // 52: lgtm.v1.ProjectService.CreateRepository:input_type -> lgtm.v1.CreateRepositoryRequest
-	27, // 53: lgtm.v1.ProjectService.CreateProject:input_type -> lgtm.v1.CreateProjectRequest
-	29, // 54: lgtm.v1.ProjectService.TrackRepository:input_type -> lgtm.v1.TrackRepositoryRequest
-	31, // 55: lgtm.v1.ProjectService.UntrackRepository:input_type -> lgtm.v1.UntrackRepositoryRequest
-	33, // 56: lgtm.v1.ProjectService.SetUpRepository:input_type -> lgtm.v1.SetUpRepositoryRequest
-	35, // 57: lgtm.v1.ProjectService.UpdateProject:input_type -> lgtm.v1.UpdateProjectRequest
-	38, // 58: lgtm.v1.ProjectService.ArchiveProject:input_type -> lgtm.v1.ArchiveProjectRequest
-	40, // 59: lgtm.v1.ProjectService.ApproveMerge:input_type -> lgtm.v1.ApproveMergeRequest
-	42, // 60: lgtm.v1.ProjectService.DeclineMerge:input_type -> lgtm.v1.DeclineMergeRequest
-	44, // 61: lgtm.v1.ProjectService.ReadBaseBranch:input_type -> lgtm.v1.ReadBaseBranchRequest
-	46, // 62: lgtm.v1.ProjectService.UpdateRepository:input_type -> lgtm.v1.UpdateRepositoryRequest
-	49, // 63: lgtm.v1.ProjectService.RestoreProject:input_type -> lgtm.v1.RestoreProjectRequest
-	51, // 64: lgtm.v1.ProjectService.DeleteProject:input_type -> lgtm.v1.DeleteProjectRequest
-	53, // 65: lgtm.v1.ProjectService.SetProjectSettings:input_type -> lgtm.v1.SetProjectSettingsRequest
-	9,  // 66: lgtm.v1.ProjectService.WatchRepositories:output_type -> lgtm.v1.WatchRepositoriesResponse
-	16, // 67: lgtm.v1.ProjectService.InspectFolder:output_type -> lgtm.v1.InspectFolderResponse
-	19, // 68: lgtm.v1.ProjectService.AddRepository:output_type -> lgtm.v1.AddRepositoryResponse
-	21, // 69: lgtm.v1.ProjectService.WatchProjects:output_type -> lgtm.v1.WatchProjectsResponse
-	26, // 70: lgtm.v1.ProjectService.CreateRepository:output_type -> lgtm.v1.CreateRepositoryResponse
-	28, // 71: lgtm.v1.ProjectService.CreateProject:output_type -> lgtm.v1.CreateProjectResponse
-	30, // 72: lgtm.v1.ProjectService.TrackRepository:output_type -> lgtm.v1.TrackRepositoryResponse
-	32, // 73: lgtm.v1.ProjectService.UntrackRepository:output_type -> lgtm.v1.UntrackRepositoryResponse
-	34, // 74: lgtm.v1.ProjectService.SetUpRepository:output_type -> lgtm.v1.SetUpRepositoryResponse
-	37, // 75: lgtm.v1.ProjectService.UpdateProject:output_type -> lgtm.v1.UpdateProjectResponse
-	39, // 76: lgtm.v1.ProjectService.ArchiveProject:output_type -> lgtm.v1.ArchiveProjectResponse
-	41, // 77: lgtm.v1.ProjectService.ApproveMerge:output_type -> lgtm.v1.ApproveMergeResponse
-	43, // 78: lgtm.v1.ProjectService.DeclineMerge:output_type -> lgtm.v1.DeclineMergeResponse
-	45, // 79: lgtm.v1.ProjectService.ReadBaseBranch:output_type -> lgtm.v1.ReadBaseBranchResponse
-	47, // 80: lgtm.v1.ProjectService.UpdateRepository:output_type -> lgtm.v1.UpdateRepositoryResponse
-	50, // 81: lgtm.v1.ProjectService.RestoreProject:output_type -> lgtm.v1.RestoreProjectResponse
-	52, // 82: lgtm.v1.ProjectService.DeleteProject:output_type -> lgtm.v1.DeleteProjectResponse
-	54, // 83: lgtm.v1.ProjectService.SetProjectSettings:output_type -> lgtm.v1.SetProjectSettingsResponse
-	66, // [66:84] is the sub-list for method output_type
-	48, // [48:66] is the sub-list for method input_type
-	48, // [48:48] is the sub-list for extension type_name
-	48, // [48:48] is the sub-list for extension extendee
-	0,  // [0:48] is the sub-list for field type_name
+	57, // 27: lgtm.v1.ProjectMerge.delivery:type_name -> lgtm.v1.ProjectMerge.Delivery
+	11, // 28: lgtm.v1.CreateRepositoryResponse.repository:type_name -> lgtm.v1.Repository
+	14, // 29: lgtm.v1.CreateRepositoryResponse.folder:type_name -> lgtm.v1.RepositoryFolder
+	61, // 30: lgtm.v1.CreateProjectRequest.permission_level:type_name -> lgtm.v1.PermissionLevel
+	3,  // 31: lgtm.v1.CreateProjectRequest.kind:type_name -> lgtm.v1.ProjectKind
+	11, // 32: lgtm.v1.TrackRepositoryResponse.repository:type_name -> lgtm.v1.Repository
+	61, // 33: lgtm.v1.SetUpRepositoryRequest.permission_level:type_name -> lgtm.v1.PermissionLevel
+	36, // 34: lgtm.v1.UpdateProjectRequest.read_only_folders:type_name -> lgtm.v1.ReadOnlyFolders
+	23, // 35: lgtm.v1.UpdateProjectResponse.project:type_name -> lgtm.v1.Project
+	23, // 36: lgtm.v1.ArchiveProjectResponse.project:type_name -> lgtm.v1.Project
+	23, // 37: lgtm.v1.ApproveMergeResponse.project:type_name -> lgtm.v1.Project
+	23, // 38: lgtm.v1.DeclineMergeResponse.project:type_name -> lgtm.v1.Project
+	48, // 39: lgtm.v1.ReadBaseBranchResponse.commits:type_name -> lgtm.v1.BaseBranchCommit
+	11, // 40: lgtm.v1.UpdateRepositoryResponse.repository:type_name -> lgtm.v1.Repository
+	60, // 41: lgtm.v1.BaseBranchCommit.committed_at:type_name -> google.protobuf.Timestamp
+	23, // 42: lgtm.v1.RestoreProjectResponse.project:type_name -> lgtm.v1.Project
+	55, // 43: lgtm.v1.SetProjectSettingsRequest.settings:type_name -> lgtm.v1.ProjectSettings
+	23, // 44: lgtm.v1.SetProjectSettingsResponse.project:type_name -> lgtm.v1.Project
+	7,  // 45: lgtm.v1.ProjectSettings.github_as:type_name -> lgtm.v1.GithubAs
+	56, // 46: lgtm.v1.ProjectSettings.lead_may_plan:type_name -> lgtm.v1.LeadGrant
+	56, // 47: lgtm.v1.ProjectSettings.lead_may_start:type_name -> lgtm.v1.LeadGrant
+	6,  // 48: lgtm.v1.LeadGrant.setting:type_name -> lgtm.v1.LeadGrantSetting
+	58, // 49: lgtm.v1.ProjectMerge.Delivery.github:type_name -> lgtm.v1.ProjectMerge.GitHub
+	8,  // 50: lgtm.v1.ProjectService.WatchRepositories:input_type -> lgtm.v1.WatchRepositoriesRequest
+	15, // 51: lgtm.v1.ProjectService.InspectFolder:input_type -> lgtm.v1.InspectFolderRequest
+	18, // 52: lgtm.v1.ProjectService.AddRepository:input_type -> lgtm.v1.AddRepositoryRequest
+	20, // 53: lgtm.v1.ProjectService.WatchProjects:input_type -> lgtm.v1.WatchProjectsRequest
+	25, // 54: lgtm.v1.ProjectService.CreateRepository:input_type -> lgtm.v1.CreateRepositoryRequest
+	27, // 55: lgtm.v1.ProjectService.CreateProject:input_type -> lgtm.v1.CreateProjectRequest
+	29, // 56: lgtm.v1.ProjectService.TrackRepository:input_type -> lgtm.v1.TrackRepositoryRequest
+	31, // 57: lgtm.v1.ProjectService.UntrackRepository:input_type -> lgtm.v1.UntrackRepositoryRequest
+	33, // 58: lgtm.v1.ProjectService.SetUpRepository:input_type -> lgtm.v1.SetUpRepositoryRequest
+	35, // 59: lgtm.v1.ProjectService.UpdateProject:input_type -> lgtm.v1.UpdateProjectRequest
+	38, // 60: lgtm.v1.ProjectService.ArchiveProject:input_type -> lgtm.v1.ArchiveProjectRequest
+	40, // 61: lgtm.v1.ProjectService.ApproveMerge:input_type -> lgtm.v1.ApproveMergeRequest
+	42, // 62: lgtm.v1.ProjectService.DeclineMerge:input_type -> lgtm.v1.DeclineMergeRequest
+	44, // 63: lgtm.v1.ProjectService.ReadBaseBranch:input_type -> lgtm.v1.ReadBaseBranchRequest
+	46, // 64: lgtm.v1.ProjectService.UpdateRepository:input_type -> lgtm.v1.UpdateRepositoryRequest
+	49, // 65: lgtm.v1.ProjectService.RestoreProject:input_type -> lgtm.v1.RestoreProjectRequest
+	51, // 66: lgtm.v1.ProjectService.DeleteProject:input_type -> lgtm.v1.DeleteProjectRequest
+	53, // 67: lgtm.v1.ProjectService.SetProjectSettings:input_type -> lgtm.v1.SetProjectSettingsRequest
+	9,  // 68: lgtm.v1.ProjectService.WatchRepositories:output_type -> lgtm.v1.WatchRepositoriesResponse
+	16, // 69: lgtm.v1.ProjectService.InspectFolder:output_type -> lgtm.v1.InspectFolderResponse
+	19, // 70: lgtm.v1.ProjectService.AddRepository:output_type -> lgtm.v1.AddRepositoryResponse
+	21, // 71: lgtm.v1.ProjectService.WatchProjects:output_type -> lgtm.v1.WatchProjectsResponse
+	26, // 72: lgtm.v1.ProjectService.CreateRepository:output_type -> lgtm.v1.CreateRepositoryResponse
+	28, // 73: lgtm.v1.ProjectService.CreateProject:output_type -> lgtm.v1.CreateProjectResponse
+	30, // 74: lgtm.v1.ProjectService.TrackRepository:output_type -> lgtm.v1.TrackRepositoryResponse
+	32, // 75: lgtm.v1.ProjectService.UntrackRepository:output_type -> lgtm.v1.UntrackRepositoryResponse
+	34, // 76: lgtm.v1.ProjectService.SetUpRepository:output_type -> lgtm.v1.SetUpRepositoryResponse
+	37, // 77: lgtm.v1.ProjectService.UpdateProject:output_type -> lgtm.v1.UpdateProjectResponse
+	39, // 78: lgtm.v1.ProjectService.ArchiveProject:output_type -> lgtm.v1.ArchiveProjectResponse
+	41, // 79: lgtm.v1.ProjectService.ApproveMerge:output_type -> lgtm.v1.ApproveMergeResponse
+	43, // 80: lgtm.v1.ProjectService.DeclineMerge:output_type -> lgtm.v1.DeclineMergeResponse
+	45, // 81: lgtm.v1.ProjectService.ReadBaseBranch:output_type -> lgtm.v1.ReadBaseBranchResponse
+	47, // 82: lgtm.v1.ProjectService.UpdateRepository:output_type -> lgtm.v1.UpdateRepositoryResponse
+	50, // 83: lgtm.v1.ProjectService.RestoreProject:output_type -> lgtm.v1.RestoreProjectResponse
+	52, // 84: lgtm.v1.ProjectService.DeleteProject:output_type -> lgtm.v1.DeleteProjectResponse
+	54, // 85: lgtm.v1.ProjectService.SetProjectSettings:output_type -> lgtm.v1.SetProjectSettingsResponse
+	68, // [68:86] is the sub-list for method output_type
+	50, // [50:68] is the sub-list for method input_type
+	50, // [50:50] is the sub-list for extension type_name
+	50, // [50:50] is the sub-list for extension extendee
+	0,  // [0:50] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_v1_projects_proto_init() }
@@ -4362,13 +4596,17 @@ func file_lgtm_v1_projects_proto_init() {
 	file_lgtm_v1_projects_proto_msgTypes[27].OneofWrappers = []any{}
 	file_lgtm_v1_projects_proto_msgTypes[34].OneofWrappers = []any{}
 	file_lgtm_v1_projects_proto_msgTypes[47].OneofWrappers = []any{}
+	file_lgtm_v1_projects_proto_msgTypes[49].OneofWrappers = []any{
+		(*ProjectMerge_Delivery_LocalReason)(nil),
+		(*ProjectMerge_Delivery_Github)(nil),
+	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_lgtm_v1_projects_proto_rawDesc), len(file_lgtm_v1_projects_proto_rawDesc)),
 			NumEnums:      8,
-			NumMessages:   49,
+			NumMessages:   51,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

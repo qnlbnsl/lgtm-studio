@@ -123,8 +123,8 @@ SELECT a.project_id, CASE WHEN a.role <> 'lead' THEN a.started_by_agent_id END, 
         CASE WHEN a.branch IS NULL AND (a.role = 'lead' OR l.branch IS NULL) THEN f.resolved_path END)
 FROM agents AS a
 LEFT JOIN agents AS l ON a.role <> 'lead' AND l.id = a.started_by_agent_id
-LEFT JOIN projects AS p ON p.id = a.project_id AND p.machine_id = a.machine_id
-LEFT JOIN repository_folders AS f ON f.id = p.folder_id AND f.machine_id = p.machine_id
+LEFT JOIN projects AS p ON p.id = a.project_id
+LEFT JOIN repository_folders AS f ON f.id = coalesce(a.checkout_folder_id, p.folder_id) AND f.machine_id = a.machine_id
 WHERE a.id = $1 AND a.machine_id = $2 AND a.start_id = $3 AND a.run_id = $4 AND a.state IN ('working', 'idle')`,
 		agentID, machineID, startID, runID).Scan(&agent.ProjectID, &leadID, &activeTurn, &folder)
 	if errors.Is(err, pgx.ErrNoRows) {

@@ -6,7 +6,7 @@ A line is ticked when the feature works against the Go server, or when it needs 
 
 ## How this list is kept
 
-- The list was made on 2026-11-27 by reading the source of the website in `src/frontend/src/`. It had 248 lines. Ten lines for the features of sprints 6 to 10 were added on 2026-12-01, and three lines for features of stage 1 on 2026-12-02, bringing it to 261. Stage 2 added 35 lines on 2026-12-03, bringing it to 296.
+- The list was made on 2026-11-27 by reading the source of the website in `src/frontend/src/`. It had 248 lines. Ten lines for the features of sprints 6 to 10 were added on 2026-12-01, and three lines for features of stage 1 on 2026-12-02, bringing it to 261. Stage 2 added 33 lines on 2026-12-03, bringing it to 294.
 - "When" names the sprint or design that made a line real. The sprints are in the design [Running an agent](specs/2026-11-27-running-an-agent-design.md), in the order of 2026-11-30.
 - A line with two sprints is ticked when its last part is real.
 - "After the move" names the part of the work after the move into LGTM Studio that makes the rest of a line real. The twelve parts and their order are in the section "The work after the move" of `.plans/epics/go-rewrite/epic.md`.
@@ -28,18 +28,18 @@ On 2026-12-02, eight lines of part 2 were ticked for requests, answers, standing
 On 2026-12-02, every unticked line that named a part of stage 1 or a sprint was checked against the website and the server, and against the browser specs of stage 1 (item s1-retick). Thirty-eight lines were ticked, and three lines were added for features of stage 1 that the list lacked.
 On 2026-12-02 the six lines of part 3 that waited for issue 1881 were ticked (item s1-fix-1881). Nine lines still waited for a design at the end of stage 1.
 Stage 2, parts 6 to 12, was built on 2026-12-02 and 2026-12-03 through commit bf496be9.
-The pass on 2026-12-03 ticked 106 existing lines and added 35 ticked lines after reading the website, the Go server, the browser specifications, and the paired checks.
-The counts cover committed stage 2 behavior through that revision.
+The first pass on 2026-12-03 ticked 106 existing lines and added 33 ticked lines after reading the website, the Go server, the browser specifications, and the paired checks (commit 77e71a1b).
+The next pass on 2026-12-03 reviewed the 29 open lines through commits e3178820 and 1b25bb1a. All 29 lines remain open.
 No line is marked "Not assigned yet".
 A line is counted under the last part after the move that it names.
 On 2026-12-01 the owner sorted the 82 lines that no design named: 80 are kept and 2 wait for later. A kept line goes to the part after the move that it builds on, and otherwise to the rest of the website.
 
 | State | Lines |
 |---|---:|
-| Real today | 240 |
+| Real today | 238 |
 | Works in the browser, needs no server | 24 |
 | Sample mode only, by design | 3 |
-| Ticked | 267 |
+| Ticked | 265 |
 | **Stage 1, retire Herdr** | |
 | 1. Full survival of a restart | 0 |
 | 2. Permissions | 0 |
@@ -60,7 +60,7 @@ On 2026-12-01 the owner sorted the 82 lines that no design named: 80 are kept an
 | Later, by the owner’s decision of 2026-12-02 | 1 |
 | Not assigned yet | 0 |
 | Old engine only | 8 |
-| Total | 296 |
+| Total | 294 |
 
 Stage 1 has no unticked lines of its own. Stage 2 holds 17 unticked lines. The order of the parts is in `.plans/epics/go-rewrite/epic.md`, "The work after the move" (2026-12-01).
 
@@ -509,7 +509,7 @@ Stage 1 has no unticked lines of its own. Stage 2 holds 17 unticked lines. The o
 - [x] Choose a checkout and see its branch, machine, owner, and ahead or behind counts.
       Where: Project or repository → Git. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint A.
 - [ ] See whether a project branch is merged and how the merge was delivered.
-      Where: Git. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint A. Git shows the merge state, target branch, time, and merge commit. How the merge was delivered still waits for the bot identity work.
+      Where: Git. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint A. Git shows the merge state, target branch, time, and merge commit. Commit e3178820 added the push and pull request pieces of [The bot identity](specs/2026-12-03-bot-identity-design.md), sprint B. The merge review still needs to use those pieces, and the Git view needs the delivery result.
 - [x] See staged and unstaged changes, file status, and line counts.
       Where: Git → Changes. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint A.
 - [x] Read changed lines in unified or split view.
@@ -622,7 +622,7 @@ Stage 1 has no unticked lines of its own. Stage 2 holds 17 unticked lines. The o
 - [x] Connect or remove GitHub accounts and see their access and repositories.
       Where: Settings → Connections, Add a repository. When: After the move: repositories in full. Real since 2026-12-02 (item s1-repo-W3).
 - [ ] Choose whose identity appears on pushes and pull requests, with a project override.
-      Where: Settings → Connections, Project Settings → General. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint B. The service preference and the project override are saved. Applying the chosen identity to pushes and pull requests waits for the bot identity work.
+      Where: Settings → Connections, Project Settings → General. When: Stage 2, part 9, [The bot identity](specs/2026-12-03-bot-identity-design.md), sprint B. Commit e3178820 added the identity controls and the push and pull request implementation. The merge review still needs to queue the push and open the pull request with the chosen identity.
 - [ ] Choose the model for Git messages and see examples and title constraints.
       Where: Settings → Git messages. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint B. The model and effort are saved, and the title limit is shown. The page still needs message examples.
 - [x] See service version, status, data folder, number of machines, and licence.

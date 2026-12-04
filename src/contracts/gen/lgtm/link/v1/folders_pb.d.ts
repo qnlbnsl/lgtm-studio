@@ -211,8 +211,8 @@ export declare const FolderFactsSchema: GenMessage<FolderFacts>;
 /**
  * MakeRepository creates one empty repository directly under the configured repository root.
  * The command expires after 20 seconds. Done means a success or fixed refusal was buffered.
- * The server snapshots the root from fresh approved Facts when storing the command. Creation
- * returns the fixed path-unusable reply when there is no such root.
+ * The server snapshots the workspace setting, or the root from fresh approved Facts when the
+ * workspace is unset. Creation returns the fixed path-unusable reply when that root cannot be used.
  * Compare the expected root with the opened configured root before mutation. The exact joined
  * path must fit 8,192 bytes. Refuse an existing name, regardless of what it refers to.
  *
@@ -242,11 +242,19 @@ export declare type MakeRepository = Message<"lgtm.link.v1.MakeRepository"> & {
   name: string;
 
   /**
-   * The canonical configured root that the server saved for this command.
+   * The root that the server saved for this command.
    *
    * @generated from field: string expected_root = 3;
    */
   expectedRoot: string;
+
+  /**
+   * Use the owner's workspace as the root for this operation. The expected root is absolute
+   * or starts at the client user's home with "~". If false, compare it to the configured root.
+   *
+   * @generated from field: bool use_workspace = 4;
+   */
+  useWorkspace: boolean;
 };
 
 /**
@@ -360,11 +368,18 @@ export declare type CloneRepository = Message<"lgtm.link.v1.CloneRepository"> & 
   name: string;
 
   /**
-   * The canonical configured root that the server saved for this command.
+   * The root that the server saved for this command.
    *
    * @generated from field: string expected_root = 4;
    */
   expectedRoot: string;
+
+  /**
+   * Use the owner's workspace as in MakeRepository.use_workspace.
+   *
+   * @generated from field: bool use_workspace = 5;
+   */
+  useWorkspace: boolean;
 };
 
 /**
@@ -497,6 +512,13 @@ export declare type MergeBranch = Message<"lgtm.link.v1.MergeBranch"> & {
    * @generated from field: optional lgtm.link.v1.GitIdentity identity = 8;
    */
   identity?: GitIdentity | undefined;
+
+  /**
+   * When present, fetch this GitHub merge commit and fast-forward the local target to it.
+   *
+   * @generated from field: lgtm.link.v1.GitHubMergeSync github_sync = 9;
+   */
+  githubSync?: GitHubMergeSync | undefined;
 };
 
 /**
@@ -504,6 +526,40 @@ export declare type MergeBranch = Message<"lgtm.link.v1.MergeBranch"> & {
  * Use `create(MergeBranchSchema)` to create a new message.
  */
 export declare const MergeBranchSchema: GenMessage<MergeBranch>;
+
+/**
+ * GitHubMergeSync names the exact remote commit that the local target may fast-forward to.
+ *
+ * @generated from message lgtm.link.v1.GitHubMergeSync
+ */
+export declare type GitHubMergeSync = Message<"lgtm.link.v1.GitHubMergeSync"> & {
+  /**
+   * The folder of the repository's main checkout.
+   *
+   * @generated from field: string folder_id = 1;
+   */
+  folderId: string;
+
+  /**
+   * The full object identifier of the merge commit from GitHub.
+   *
+   * @generated from field: string commit = 2;
+   */
+  commit: string;
+
+  /**
+   * The GitHub owner and repository separated by a slash.
+   *
+   * @generated from field: string repository = 3;
+   */
+  repository: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.GitHubMergeSync.
+ * Use `create(GitHubMergeSyncSchema)` to create a new message.
+ */
+export declare const GitHubMergeSyncSchema: GenMessage<GitHubMergeSync>;
 
 /**
  * BranchMerged reports the result of one merge command. The server checks the machine, operation
@@ -861,6 +917,13 @@ export declare type PushBranchResult = Message<"lgtm.link.v1.PushBranchResult"> 
    * @generated from field: lgtm.link.v1.PushFailureReason failure_reason = 4;
    */
   failureReason: PushFailureReason;
+
+  /**
+   * The local tip read for this push, before any signing or identity rewrite.
+   *
+   * @generated from field: string local_commit = 5;
+   */
+  localCommit: string;
 };
 
 /**

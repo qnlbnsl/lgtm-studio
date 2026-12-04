@@ -51,10 +51,12 @@ func (s *Service) MessageWorker(ctx context.Context, tx *store.Tx, machineID, le
 		return DeliveredMessage{}, err
 	}
 	if worker.MachineID != machineID {
-		return DeliveredMessage{}, errWorkerUnknown
+		if _, err := s.registry.TryLock(ctx, tx, worker.MachineID); err != nil {
+			return DeliveredMessage{}, err
+		}
 	}
 	origin := MessageOrigin{Kind: webv1.MessageOrigin_MESSAGE_ORIGIN_AGENT, AgentID: leadID}
-	delivered, err := s.DeliverMessage(ctx, tx, machineID, workerID, origin, text)
+	delivered, err := s.DeliverMessage(ctx, tx, worker.MachineID, workerID, origin, text)
 	switch {
 	case err == nil:
 		return delivered, nil
@@ -96,22 +98,38 @@ func (s *Service) StopProject(ctx context.Context, tx *store.Tx, projectID strin
 	}
 	// The lead comes first, then its workers in the order they were started.
 	rows, err := tx.Query(ctx, `
-SELECT id, start_id, state, active_turn FROM agents
-WHERE project_id = $1 AND machine_id = $2 AND state NOT IN ('stopped', 'failed')
-ORDER BY role <> 'lead', id`, projectID, machineID)
+SELECT machine_id, id, start_id, state, active_turn FROM agents
+WHERE project_id = $1 AND state NOT IN ('stopped', 'failed')
+ORDER BY role <> 'lead', id`, projectID)
 	if err != nil {
 		return err
 	}
-	living, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (actionLead, error) {
-		var target actionLead
-		err := row.Scan(&target.agentID, &target.startID, &target.state, &target.activeTurn)
+	type placedAgent struct {
+		machineID string
+		actionLead
+	}
+	living, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (placedAgent, error) {
+		var target placedAgent
+		err := row.Scan(&target.machineID, &target.agentID, &target.startID, &target.state, &target.activeTurn)
 		return target, err
 	})
 	if err != nil {
 		return err
 	}
 	for _, target := range living {
-		if err := s.stopAgent(ctx, tx, machine, target); err != nil && !errors.Is(err, errActionEnded) {
+		on := machine
+		if target.machineID != machineID {
+			on, err = s.registry.TryLock(ctx, tx, target.machineID)
+			if err != nil {
+				return err
+			}
+			// The agent could have settled while the lead's machine was being locked.
+			if err := tx.QueryRow(ctx, "SELECT start_id, state, active_turn FROM agents WHERE id = $1", target.agentID).
+				Scan(&target.startID, &target.state, &target.activeTurn); err != nil {
+				return err
+			}
+		}
+		if err := s.stopAgent(ctx, tx, on, target.actionLead); err != nil && !errors.Is(err, errActionEnded) {
 			return err
 		}
 	}

@@ -565,6 +565,32 @@ message ProjectMerge {
   bool conflicted_paths_cut = 10;
   // The owner's note with a decline, at most 1,024 bytes. Absent otherwise.
   optional string decline_note = 11;
+  // The delivery selected for this review.
+  Delivery delivery = 12;
+  // The outcome of updating the local target after the merge.
+  string local_sync = 13;
+  // A push, pull request, or GitHub merge is in progress.
+  bool delivery_pending = 14;
+  // A delivery problem that leaves the review open.
+  string delivery_error = 15;
+  // The local branch head covered by the published pull request.
+  string published_head = 16;
+
+  message Delivery {
+    oneof method {
+      // The reason the merge is delivered locally.
+      string local_reason = 1;
+      GitHub github = 2;
+    }
+  }
+
+  message GitHub {
+    uint64 number = 1;
+    string url = 2;
+    string state = 3;
+    string title = 4;
+    string body = 5;
+  }
 }
 
 // ProjectMergeState is the state of a project's merge.
@@ -754,6 +780,8 @@ message ArchiveProjectResponse {
 message ApproveMergeRequest {
   // The identifier of the project.
   string project_id = 1;
+  // The local head reviewed by the owner. Required for GitHub delivery.
+  string reviewed_head = 2;
 }
 
 // ApproveMergeResponse returns the project as it is now.

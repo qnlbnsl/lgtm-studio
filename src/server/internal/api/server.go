@@ -283,6 +283,7 @@ var webProcedures = map[string]bool{
 	lgtmv1connect.MockupServiceWatchDesignFileProcedure:     true,
 	lgtmv1connect.MockupServiceCreateDesignFileProcedure:    true,
 	lgtmv1connect.MockupServiceOpenDesignEditorProcedure:    true,
+	lgtmv1connect.MockupServiceOpenDesignFlowFrameProcedure: true,
 
 	lgtmv1connect.PreviewServiceWatchPreviewsProcedure:  true,
 	lgtmv1connect.PreviewServiceStartPreviewProcedure:   true,
@@ -292,12 +293,13 @@ var webProcedures = map[string]bool{
 	lgtmv1connect.PreviewServiceSavePreviewProcedure:    true,
 	lgtmv1connect.PreviewServiceRemovePreviewProcedure:  true,
 
-	lgtmv1connect.ActionServiceListActionsProcedure:      true,
-	lgtmv1connect.ActionServiceRunActionProcedure:        true,
-	lgtmv1connect.ActionServiceCancelActionRunProcedure:  true,
-	lgtmv1connect.ActionServiceWatchActionRunsProcedure:  true,
-	lgtmv1connect.ActionServiceReadActionLogProcedure:    true,
-	lgtmv1connect.ActionServiceGetMergeEvidenceProcedure: true,
+	lgtmv1connect.ActionServiceListActionsProcedure:               true,
+	lgtmv1connect.ActionServiceRunActionProcedure:                 true,
+	lgtmv1connect.ActionServiceCancelActionRunProcedure:           true,
+	lgtmv1connect.ActionServiceWatchActionRunsProcedure:           true,
+	lgtmv1connect.ActionServiceReadActionLogProcedure:             true,
+	lgtmv1connect.ActionServiceGetMergeEvidenceProcedure:          true,
+	lgtmv1connect.ActionServiceGetRepositoryFullRunTrendProcedure: true,
 
 	lgtmv1connect.WorkServiceWatchSprintsProcedure:       true,
 	lgtmv1connect.WorkServiceWatchTasksProcedure:         true,
@@ -394,6 +396,7 @@ var webProcedures = map[string]bool{
 	lgtmv1connect.WorkflowServiceValidateWorkflowProcedure:      true,
 	lgtmv1connect.WorkflowServiceSaveWorkflowProcedure:          true,
 	lgtmv1connect.WorkflowServiceDeleteWorkflowProcedure:        true,
+	lgtmv1connect.WorkflowServiceSetWorkflowFolderProcedure:     true,
 
 	// The terminals, stage 2, part 9, sprint C.
 	lgtmv1connect.TerminalServiceWatchTerminalsProcedure:   true,
@@ -750,7 +753,8 @@ func NewHandler(options Options) http.Handler {
 			lgtmv1connect.ActionServiceCancelActionRunProcedure,
 			lgtmv1connect.ActionServiceWatchActionRunsProcedure,
 			lgtmv1connect.ActionServiceReadActionLogProcedure,
-			lgtmv1connect.ActionServiceGetMergeEvidenceProcedure)
+			lgtmv1connect.ActionServiceGetMergeEvidenceProcedure,
+			lgtmv1connect.ActionServiceGetRepositoryFullRunTrendProcedure)
 	}
 	if options.Maps != nil {
 		_, handler := lgtmv1connect.NewMapServiceHandler(options.Maps,
@@ -774,7 +778,8 @@ func NewHandler(options Options) http.Handler {
 			lgtmv1connect.MockupServiceMarkMockChangesSeenProcedure,
 			lgtmv1connect.MockupServiceWatchDesignFileProcedure,
 			lgtmv1connect.MockupServiceCreateDesignFileProcedure,
-			lgtmv1connect.MockupServiceOpenDesignEditorProcedure)
+			lgtmv1connect.MockupServiceOpenDesignEditorProcedure,
+			lgtmv1connect.MockupServiceOpenDesignFlowFrameProcedure)
 	}
 	if options.Workflows != nil {
 		_, handler := lgtmv1connect.NewWorkflowServiceHandler(options.Workflows,
@@ -784,7 +789,8 @@ func NewHandler(options Options) http.Handler {
 			lgtmv1connect.WorkflowServiceGetWorkflowDefinitionProcedure,
 			lgtmv1connect.WorkflowServiceValidateWorkflowProcedure,
 			lgtmv1connect.WorkflowServiceSaveWorkflowProcedure,
-			lgtmv1connect.WorkflowServiceDeleteWorkflowProcedure)
+			lgtmv1connect.WorkflowServiceDeleteWorkflowProcedure,
+			lgtmv1connect.WorkflowServiceSetWorkflowFolderProcedure)
 	}
 	if options.Tests != nil {
 		_, handler := lgtmv1connect.NewTestServiceHandler(options.Tests,

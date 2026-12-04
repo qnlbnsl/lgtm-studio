@@ -177,6 +177,13 @@ export declare type GetPushTokenRequest = Message<"lgtm.link.v1.GetPushTokenRequ
    * @generated from field: string folder_id = 1;
    */
   folderId: string;
+
+  /**
+   * The running MergeBranch when getting credentials to fetch its GitHub merge commit.
+   *
+   * @generated from field: string merge_command_id = 2;
+   */
+  mergeCommandId: string;
 };
 
 /**

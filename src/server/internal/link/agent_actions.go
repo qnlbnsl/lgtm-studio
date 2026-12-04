@@ -127,12 +127,12 @@ func agentCommandAction(command *linkv1.Command) (string, *linkv1.Command, error
 		}
 		makeRepo := action.MakeRepository
 		if !runUUID.MatchString(makeRepo.OperationId) || !validRepositoryName(makeRepo.Name) ||
-			!validResolvedPath(makeRepo.ExpectedRoot) || len(path.Join(makeRepo.ExpectedRoot, makeRepo.Name)) > resolvedPathLimit {
+			!ValidCreationRoot(makeRepo.ExpectedRoot, makeRepo.Name, makeRepo.UseWorkspace) {
 			break
 		}
 		return string(CommandMakeRepository), &linkv1.Command{
 			Action: &linkv1.Command_MakeRepository{MakeRepository: &linkv1.MakeRepository{
-				OperationId: makeRepo.OperationId, Name: makeRepo.Name, ExpectedRoot: makeRepo.ExpectedRoot,
+				OperationId: makeRepo.OperationId, Name: makeRepo.Name, ExpectedRoot: makeRepo.ExpectedRoot, UseWorkspace: makeRepo.UseWorkspace,
 			}},
 		}, nil
 	case *linkv1.Command_CloneRepository:

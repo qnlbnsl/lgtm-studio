@@ -74,6 +74,7 @@ func MakeRepository(ctx context.Context, configured string, command *linkv1.Make
 	if !validRepositoryName(name) || opts.SafeKey == nil || !opts.SafeKey(name) {
 		return nil, repositoryPathRefusal, nil
 	}
+	configured, expected := repositoryRootFor(configured, command.GetExpectedRoot(), command.GetUseWorkspace())
 	root, canonical, err := OpenRepositoryRoot(ctx, configured)
 	if err != nil {
 		if errors.Is(err, errFolderUnreadable) {
@@ -84,7 +85,7 @@ func MakeRepository(ctx context.Context, configured string, command *linkv1.Make
 	defer root.Close()
 
 	path := filepath.Join(canonical, name)
-	if canonical != command.GetExpectedRoot() || len(path) > maxResolvedFolderBytes || !opts.SafeKey(path) {
+	if canonical != expected || len(path) > maxResolvedFolderBytes || !opts.SafeKey(path) {
 		return nil, repositoryPathRefusal, nil
 	}
 	rootFD := int(root.Fd())

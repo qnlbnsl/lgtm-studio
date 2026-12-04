@@ -155,7 +155,7 @@ func (s *Service) resumeLocked(ctx context.Context, tx *store.Tx, machineID, age
 	if err := tx.QueryRow(ctx, `
 SELECT state, holds_folder, session_id, coalesce(failure_reason, ''), failure_before_start,
        harness, model_id, effort_id, permission_level, last_turn, project_id,
-       coalesce((SELECT p.archived FROM projects p WHERE p.id = agents.project_id AND p.machine_id = agents.machine_id), false),
+       coalesce((SELECT p.archived FROM projects p WHERE p.id = agents.project_id FOR SHARE), false),
        (SELECT m.isolation FROM machines m WHERE m.id = agents.machine_id)
 FROM agents WHERE id = $1 AND machine_id = $2`, agentID, machineID).Scan(
 		&lead.state, &lead.holdsFolder, &lead.sessionID, &lead.failureReason, &lead.beforeStart,

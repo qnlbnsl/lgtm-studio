@@ -134,7 +134,7 @@ FOR UPDATE OF r`, msg.RepositoryId, msg.ClientId).Scan(&tracked, &cloneLink, &on
 	if reservedRepositoryName(parsed.name) {
 		return nil, errRepositoryNameReserved
 	}
-	root, err := s.repositoryCreationRoot(ctx, tx, machine.ID, parsed.name)
+	root, workspace, err := s.repositoryCreationRoot(ctx, tx, machine.ID, parsed.name)
 	if err != nil {
 		return nil, err
 	}
@@ -143,7 +143,7 @@ FOR UPDATE OF r`, msg.RepositoryId, msg.ClientId).Scan(&tracked, &cloneLink, &on
 		return nil, err
 	}
 	command := &linkv1.Command{Action: &linkv1.Command_CloneRepository{CloneRepository: &linkv1.CloneRepository{
-		OperationId: operationID, CloneLink: parsed.clone, Name: parsed.name, ExpectedRoot: root,
+		OperationId: operationID, CloneLink: parsed.clone, Name: parsed.name, ExpectedRoot: root, UseWorkspace: workspace,
 	}}}
 	commandID, err := s.commands.EnqueueCommand(ctx, tx, machine.ID, command, folderCommandTTL)
 	if err != nil {

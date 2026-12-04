@@ -816,6 +816,41 @@ export declare type ProjectMerge = Message<"lgtm.v1.ProjectMerge"> & {
    * @generated from field: optional string decline_note = 11;
    */
   declineNote?: string | undefined;
+
+  /**
+   * The delivery selected for this review.
+   *
+   * @generated from field: lgtm.v1.ProjectMerge.Delivery delivery = 12;
+   */
+  delivery?: ProjectMerge_Delivery | undefined;
+
+  /**
+   * The outcome of updating the local target after the merge.
+   *
+   * @generated from field: string local_sync = 13;
+   */
+  localSync: string;
+
+  /**
+   * A push, pull request, or GitHub merge is in progress.
+   *
+   * @generated from field: bool delivery_pending = 14;
+   */
+  deliveryPending: boolean;
+
+  /**
+   * A delivery problem that leaves the review open.
+   *
+   * @generated from field: string delivery_error = 15;
+   */
+  deliveryError: string;
+
+  /**
+   * The local branch head covered by the published pull request.
+   *
+   * @generated from field: string published_head = 16;
+   */
+  publishedHead: string;
 };
 
 /**
@@ -823,6 +858,72 @@ export declare type ProjectMerge = Message<"lgtm.v1.ProjectMerge"> & {
  * Use `create(ProjectMergeSchema)` to create a new message.
  */
 export declare const ProjectMergeSchema: GenMessage<ProjectMerge>;
+
+/**
+ * @generated from message lgtm.v1.ProjectMerge.Delivery
+ */
+export declare type ProjectMerge_Delivery = Message<"lgtm.v1.ProjectMerge.Delivery"> & {
+  /**
+   * @generated from oneof lgtm.v1.ProjectMerge.Delivery.method
+   */
+  method: {
+    /**
+     * The reason the merge is delivered locally.
+     *
+     * @generated from field: string local_reason = 1;
+     */
+    value: string;
+    case: "localReason";
+  } | {
+    /**
+     * @generated from field: lgtm.v1.ProjectMerge.GitHub github = 2;
+     */
+    value: ProjectMerge_GitHub;
+    case: "github";
+  } | { case: undefined; value?: undefined };
+};
+
+/**
+ * Describes the message lgtm.v1.ProjectMerge.Delivery.
+ * Use `create(ProjectMerge_DeliverySchema)` to create a new message.
+ */
+export declare const ProjectMerge_DeliverySchema: GenMessage<ProjectMerge_Delivery>;
+
+/**
+ * @generated from message lgtm.v1.ProjectMerge.GitHub
+ */
+export declare type ProjectMerge_GitHub = Message<"lgtm.v1.ProjectMerge.GitHub"> & {
+  /**
+   * @generated from field: uint64 number = 1;
+   */
+  number: bigint;
+
+  /**
+   * @generated from field: string url = 2;
+   */
+  url: string;
+
+  /**
+   * @generated from field: string state = 3;
+   */
+  state: string;
+
+  /**
+   * @generated from field: string title = 4;
+   */
+  title: string;
+
+  /**
+   * @generated from field: string body = 5;
+   */
+  body: string;
+};
+
+/**
+ * Describes the message lgtm.v1.ProjectMerge.GitHub.
+ * Use `create(ProjectMerge_GitHubSchema)` to create a new message.
+ */
+export declare const ProjectMerge_GitHubSchema: GenMessage<ProjectMerge_GitHub>;
 
 /**
  * CreateRepositoryRequest identifies the machine and the repository to make there.
@@ -1291,6 +1392,13 @@ export declare type ApproveMergeRequest = Message<"lgtm.v1.ApproveMergeRequest">
    * @generated from field: string project_id = 1;
    */
   projectId: string;
+
+  /**
+   * The local head reviewed by the owner. Required for GitHub delivery.
+   *
+   * @generated from field: string reviewed_head = 2;
+   */
+  reviewedHead: string;
 };
 
 /**

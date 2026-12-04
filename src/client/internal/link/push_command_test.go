@@ -134,7 +134,8 @@ func testPushCommand(t *testing.T, status int, signing bool, outcome linkv1.Comm
 	}
 	want := &linkv1.PushBranchResult{Failure: failure, FailureReason: reason}
 	if outcome == outcomeDone {
-		want.RemoteCommit = first
+		// A plain Git push publishes the local head unchanged, so the remote and the local commit are the same.
+		want.RemoteCommit, want.LocalCommit = first, first
 	}
 	select {
 	case reply := <-f.replies:

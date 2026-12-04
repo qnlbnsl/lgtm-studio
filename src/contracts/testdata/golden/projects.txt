@@ -128,6 +128,20 @@ message lgtm.v1.ProjectMerge
   9 conflicted_paths string repeated
   10 conflicted_paths_cut bool
   11 decline_note string optional
+  12 delivery lgtm.v1.ProjectMerge.Delivery
+  13 local_sync string
+  14 delivery_pending bool
+  15 delivery_error string
+  16 published_head string
+message lgtm.v1.ProjectMerge.Delivery
+  1 local_reason string oneof=method
+  2 github lgtm.v1.ProjectMerge.GitHub oneof=method
+message lgtm.v1.ProjectMerge.GitHub
+  1 number uint64
+  2 url string
+  3 state string
+  4 title string
+  5 body string
 message lgtm.v1.TrackRepositoryRequest
   1 link string
 message lgtm.v1.TrackRepositoryResponse
@@ -158,6 +172,7 @@ message lgtm.v1.ArchiveProjectResponse
   1 project lgtm.v1.Project
 message lgtm.v1.ApproveMergeRequest
   1 project_id string
+  2 reviewed_head string
 message lgtm.v1.ApproveMergeResponse
   1 project lgtm.v1.Project
 message lgtm.v1.DeclineMergeRequest

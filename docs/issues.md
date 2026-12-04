@@ -864,3 +864,11 @@ The batch it failed on changed no file of the website.
 What must hold: a picture that comes into view always loads, and the check passes every time.
 Where: `src/frontend/e2e/attachments.spec.ts`, line 225, and the thread's picture loading in `src/frontend/src/`.
 It does not block the move.
+
+## 1898. The sign-in screen forgets the page that was asked for
+
+Found on 2026-12-03 by the real-server check of the live views. State: open.
+A visit to an address of the website without a session shows the sign-in screen, and after the sign-in the website opens Home instead of the address.
+What must hold: after the sign-in, the website opens the page whose address was visited.
+Where: the sign-in screen and the router in `src/frontend/src/`.
+It does not block the move.

@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/netip"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -444,7 +445,13 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	// The Workflow part finds each project's workflow in the folder of workflow files that the
 	// settings name, in the order repository, server, shipped, and the Board part holds its sprints
 	// and tasks. The Board tells a lead what the owner changed with a notice.
-	workflows := workflow.NewService(s, workflow.New(cfg.WorkflowsFolder, log))
+	workflowFolder := cfg.WorkflowsFolder
+	if workflowFolder == "" {
+		if home, err := os.UserHomeDir(); err == nil {
+			workflowFolder = filepath.Join(home, ".lgtm")
+		}
+	}
+	workflows := workflow.NewService(s, workflow.New(workflowFolder, log))
 	work := board.New(s, registry, workflows)
 	work.SetLeadMessages(func(ctx context.Context, tx *store.Tx, machineID, leadID, text string) error {
 		return agentService.SendNotice(ctx, tx, machineID, leadID, leadID, text)
@@ -478,6 +485,9 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	if err := state.RegisterPart(link.PartHooks{
 		CommandSettled: map[link.CommandKind]func(context.Context, *store.Tx, link.Settlement) error{
 			link.CommandPushBranch: func(ctx context.Context, tx *store.Tx, result link.Settlement) error {
+				if err := projectService.SettleMergePush(ctx, tx, result); err != nil {
+					return err
+				}
 				switch result.PushBranch.GetFailureReason() {
 				case linkv1.PushFailureReason_PUSH_FAILURE_REASON_GITHUB_APP_REFUSED:
 					if result.PushInstallationID != nil {
@@ -703,6 +713,13 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	tools.SetMockups(mockupService.CallTool)
 	streamService.SetReadAttachment(attachmentService.ReadForMachine)
 	streamService.SetGetPushToken(func(ctx context.Context, tx *store.Tx, machineID string, request *linkv1.GetPushTokenRequest) (*linkv1.GetPushTokenResponse, error) {
+		if id := request.GetMergeCommandId(); id != "" {
+			branch, repository, err := link.PendingMergeSync(ctx, tx, machineID, request.GetFolderId(), id)
+			if err != nil {
+				return nil, err
+			}
+			return connectionService.HandOutMergeSyncToken(ctx, tx, machineID, request, branch, repository)
+		}
 		commandID, branch, err := link.PendingPushBranch(ctx, tx, machineID, request.GetFolderId())
 		if err != nil {
 			return nil, err
@@ -756,6 +773,9 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	st.workers.Go(func() { terminalService.Run(st.life) })
 	previewService.SetMachines(machineCalls)
 	actionService.SetMachines(machineCalls)
+	actionService.SetPrepareMerge(projectService.PrepareWaitingMerge)
+	projectService.SetMergeDelivery(connectionService, actionService.ProjectBranchHead, notify.RecordGitHubPushFailure)
+	st.workers.Go(func() { projectService.RunMergeDelivery(st.life, report) })
 	st.workers.Go(func() { actionService.RunLoop(st.life) })
 	mapService.SetMachines(machineCalls)
 	// The notifier follows the change feed and sends the owner's notifications through ntfy, with

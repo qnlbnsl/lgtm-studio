@@ -27,13 +27,26 @@ const (
 // the root follow the rules of MakeRepository.
 func cleanCloneRepository(clone *linkv1.CloneRepository) *linkv1.CloneRepository {
 	if clone == nil || !runUUID.MatchString(clone.OperationId) || !validCloneLink(clone.CloneLink) ||
-		!validRepositoryName(clone.Name) || !validResolvedPath(clone.ExpectedRoot) ||
-		len(path.Join(clone.ExpectedRoot, clone.Name)) > resolvedPathLimit {
+		!validRepositoryName(clone.Name) || !ValidCreationRoot(clone.ExpectedRoot, clone.Name, clone.UseWorkspace) {
 		return nil
 	}
 	return &linkv1.CloneRepository{
-		OperationId: clone.OperationId, CloneLink: clone.CloneLink, Name: clone.Name, ExpectedRoot: clone.ExpectedRoot,
+		OperationId: clone.OperationId, CloneLink: clone.CloneLink, Name: clone.Name, ExpectedRoot: clone.ExpectedRoot, UseWorkspace: clone.UseWorkspace,
 	}
+}
+
+// ValidCreationRoot checks the root and its immediate child before queuing the command.
+func ValidCreationRoot(root, name string, workspace bool) bool {
+	if !validRequiredReportText(root, resolvedPathLimit) || path.Clean(root) != root {
+		return false
+	}
+	if !validResolvedPath(root) {
+		if !workspace || root != "~" && !strings.HasPrefix(root, "~/") {
+			return false
+		}
+	}
+	child := path.Join(root, name)
+	return path.Dir(child) == root && len(child) <= resolvedPathLimit
 }
 
 // validCloneLink accepts a link of at most 2,048 bytes without spaces or control characters. A link
@@ -69,10 +82,19 @@ func cleanMergeBranch(merge *linkv1.MergeBranch) *linkv1.MergeBranch {
 		!validReportText(merge.Message, mergeMessageLimit) {
 		return nil
 	}
+	sync := merge.GetGithubSync()
+	var savedSync *linkv1.GitHubMergeSync
+	if sync != nil {
+		if !runUUID.MatchString(sync.GetFolderId()) || !actionCommit.MatchString(sync.GetCommit()) ||
+			!validRequiredReportText(sync.GetRepository(), 201) {
+			return nil
+		}
+		savedSync = &linkv1.GitHubMergeSync{FolderId: sync.GetFolderId(), Commit: sync.GetCommit(), Repository: sync.GetRepository()}
+	}
 	return &linkv1.MergeBranch{
 		OperationId: merge.OperationId, ResolvedPath: merge.ResolvedPath, FirstCommit: copyOptionalString(merge.FirstCommit),
 		Target: merge.Target, Branch: merge.Branch, Message: merge.Message,
-		Identity: copyGitIdentity(merge.Identity), RemoveCredits: merge.RemoveCredits,
+		Identity: copyGitIdentity(merge.Identity), RemoveCredits: merge.RemoveCredits, GithubSync: savedSync,
 	}
 }
 

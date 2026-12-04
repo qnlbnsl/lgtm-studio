@@ -754,6 +754,7 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
   const lost = !live.on && tab === 'conversation' && !!p3 && (!chatAgent || chatAgent.project !== project.id);
   // Another agent's page stands beside its conversation. The old address of the Agents view opens Status.
   const viewed = !live.on && tab === 'conversation' && chatAgent && chatAgent.project === project.id && chatAgent.id !== lead.id ? chatAgent : null;
+  const serverAgentDetails = real && filesOffered() && gitOffered() ? viewed : null;
   // After Define the end result is a tab of Status, and the lead's own address shows the board.
   const defined = !live.on && homeTab(s, project) === 'center';
   const status = tab === 'status' || !live.on && (tab === 'agents' || tab === 'message-board') || defined && tab === 'end-result';
@@ -772,7 +773,7 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
   const wantPanel = docked && s.prefs.panelOpen && !(narrow && s.ui?.panelAuto !== true);
   const showPanel = docked && (narrow ? s.ui?.panelDrawer : s.prefs.panelOpen || !!side);
   const togglePanel = () => (narrow ? update((st) => { st.ui = { ...(st.ui || {}), panelDrawer: !st.ui?.panelDrawer }; }) : act.setPref('panelOpen', !s.prefs.panelOpen));
-  if (realPage && tab === 'conversation') return <div class="workspace">
+  if (realPage && tab === 'conversation' && !serverAgentDetails) return <div class="workspace">
     <div class="view">
       <nav class="tabrow" aria-label={tx('app.project_view.project_views')} onClick={(e) => { if ((e.target as Element).closest('.tab')) showView(); }}>
         <Tabs tabs={tabs} current={null} base={`/p/${project.id}/`} />
@@ -801,6 +802,7 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
     : realPage && tab === 'status' ? <NotConnected what="Status" />
     : realPage && tab === 'team' && workOffered() ? (p3 ? <ServerTeamPage s={s} project={project} teamId={p3} /> : <ServerTeams s={s} project={project} />)
     : realPage && tab === 'team' ? <NotConnected what="Team" />
+    : realPage && serverAgentDetails ? <AgentPage key={serverAgentDetails.id} s={s} project={project} agent={serverAgentDetails} />
     : realPage && tab === 'questions' ? <QuestionsTab s={s} project={project} route={route} />
     : realPage && tab === 'center' ? <ProjectCenter s={s} project={project} />
     : realPage && tab === 'board' ? <Board s={s} project={project} route={route} />
@@ -886,12 +888,13 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
   if (real) {
     const home = current === 'end-result' && homeTab(s, project) === 'end-result';
     // A team lead chosen in the switch takes the project lead's place in the conversation's column.
-    const talkTo = side && side.role === 'team-lead' ? side : lead;
+    const talkTo = serverAgentDetails || (side && side.role === 'team-lead' ? side : lead);
+    const column = serverAgentDetails && <ChatTab s={s} project={project} agentId={serverAgentDetails.id} route={route} />;
     return <div class="workspace"><div class="view">
-      <RealProjectShell s={s} lead={talkTo} path={route.path} home={home} flush={fill || serverTerm} list={!!realPage && (tab === 'message-board' || tab === 'questions') || serverCode} tabrow={<nav class="tabrow"
+      <RealProjectShell s={s} lead={talkTo} column={column} path={route.path} home={home} flush={fill || serverTerm} list={!!realPage && (tab === 'message-board' || tab === 'questions') || serverCode} tabrow={<nav class="tabrow"
         aria-label={tx('app.project_view.project_views')} onClick={(e) => { if ((e.target as Element).closest('.tab')) showView(); }}>
-        <TalkToggle s={s} home={home} locked={false} />
-        <TalkPick s={s} project={project} current={talkTo} />
+        <TalkToggle s={s} home={home} locked={false} {...(serverAgentDetails && { who: talkTo.name, short: talkTo.name })} />
+        {!serverAgentDetails && <TalkPick s={s} project={project} current={talkTo} />}
         <Tabs tabs={tabs} current={current} base={`/p/${project.id}/`} />
       </nav>}>
         {body}

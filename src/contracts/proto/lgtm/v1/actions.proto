@@ -25,6 +25,30 @@ service ActionService {
   rpc ReadActionLog(ReadActionLogRequest) returns (ReadActionLogResponse);
   // GetMergeEvidence collects what the owner sees before a merge of a project.
   rpc GetMergeEvidence(GetMergeEvidenceRequest) returns (GetMergeEvidenceResponse);
+  // GetRepositoryFullRunTrend counts recorded full runs by week for a repository.
+  rpc GetRepositoryFullRunTrend(GetRepositoryFullRunTrendRequest) returns (GetRepositoryFullRunTrendResponse);
+}
+
+// GetRepositoryFullRunTrendRequest identifies the repository of the full runs.
+message GetRepositoryFullRunTrendRequest {
+  // The repository whose projects recorded the runs.
+  string repository_id = 1;
+}
+
+// GetRepositoryFullRunTrendResponse holds twelve calendar weeks, oldest first.
+message GetRepositoryFullRunTrendResponse {
+  // The current week and the eleven preceding weeks, including empty weeks.
+  repeated FullRunWeek weeks = 1;
+}
+
+// FullRunWeek counts the recorded full runs with a result in one calendar week.
+message FullRunWeek {
+  // Monday at midnight in Coordinated Universal Time.
+  google.protobuf.Timestamp start = 1;
+  // The count of passed, failed and errored full runs.
+  uint32 finished = 2;
+  // The count of passed full runs.
+  uint32 passed = 3;
 }
 
 // ListActionsRequest names a project or a repository.

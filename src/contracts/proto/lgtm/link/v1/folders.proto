@@ -105,8 +105,8 @@ enum FolderRefusal {
 
 // MakeRepository creates one empty repository directly under the configured repository root.
 // The command expires after 20 seconds. Done means a success or fixed refusal was buffered.
-// The server snapshots the root from fresh approved Facts when storing the command. Creation
-// returns the fixed path-unusable reply when there is no such root.
+// The server snapshots the workspace setting, or the root from fresh approved Facts when the
+// workspace is unset. Creation returns the fixed path-unusable reply when that root cannot be used.
 // Compare the expected root with the opened configured root before mutation. The exact joined
 // path must fit 8,192 bytes. Refuse an existing name, regardless of what it refers to.
 //
@@ -122,8 +122,11 @@ message MakeRepository {
   // The name, from 1 through 128 American Standard Code for Information Interchange (ASCII)
   // bytes. Allow letters, digits, dots, dashes and underscores, excluding the names . and ..
   string name = 2;
-  // The canonical configured root that the server saved for this command.
+  // The root that the server saved for this command.
   string expected_root = 3;
+  // Use the owner's workspace as the root for this operation. The expected root is absolute
+  // or starts at the client user's home with "~". If false, compare it to the configured root.
+  bool use_workspace = 4;
 }
 
 // RepositoryMade reports the result of a specific creation command. Under the machine lock,
@@ -190,8 +193,10 @@ message CloneRepository {
   string clone_link = 2;
   // The folder name, under the rules of MakeRepository.name.
   string name = 3;
-  // The canonical configured root that the server saved for this command.
+  // The root that the server saved for this command.
   string expected_root = 4;
+  // Use the owner's workspace as in MakeRepository.use_workspace.
+  bool use_workspace = 5;
 }
 
 // RepositoryCloned reports the result of one clone command. The server checks the machine,
@@ -256,6 +261,18 @@ message MergeBranch {
   // The author and committer of the merge commit. Absent for the checkout's own setting.
   // Stage 2, part 9.
   optional GitIdentity identity = 8;
+  // When present, fetch this GitHub merge commit and fast-forward the local target to it.
+  GitHubMergeSync github_sync = 9;
+}
+
+// GitHubMergeSync names the exact remote commit that the local target may fast-forward to.
+message GitHubMergeSync {
+  // The folder of the repository's main checkout.
+  string folder_id = 1;
+  // The full object identifier of the merge commit from GitHub.
+  string commit = 2;
+  // The GitHub owner and repository separated by a slash.
+  string repository = 3;
 }
 
 // BranchMerged reports the result of one merge command. The server checks the machine, operation
@@ -390,6 +407,8 @@ message PushBranchResult {
   string failure = 3;
   // The kind of failure that needs a server action.
   PushFailureReason failure_reason = 4;
+  // The local tip read for this push, before any signing or identity rewrite.
+  string local_commit = 5;
 }
 
 // PushFailureReason names failures that need a server action.

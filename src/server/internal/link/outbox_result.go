@@ -50,8 +50,9 @@ WHERE id = $1
 			reason := push.GetFailureReason()
 			unspecified := linkv1.PushFailureReason_PUSH_FAILURE_REASON_UNSPECIFIED
 			validSuccess := outcome == OutcomeDone && actionCommit.MatchString(push.GetRemoteCommit()) &&
+				(push.GetLocalCommit() == "" || actionCommit.MatchString(push.GetLocalCommit())) &&
 				push.GetFailure() == "" && reason == unspecified
-			validFailure := outcome == OutcomeFailed && push.GetRemoteCommit() == "" && push.GetPublished() == 0 &&
+			validFailure := outcome == OutcomeFailed && push.GetRemoteCommit() == "" && push.GetPublished() == 0 && push.GetLocalCommit() == "" &&
 				validRequiredReportText(push.GetFailure(), 512) &&
 				(reason == unspecified || reason == linkv1.PushFailureReason_PUSH_FAILURE_REASON_GITHUB_APP_REFUSED ||
 					reason == linkv1.PushFailureReason_PUSH_FAILURE_REASON_SIGNING_NEEDS_UNLOCK)
@@ -59,7 +60,7 @@ WHERE id = $1
 				return ErrInvalidMessage
 			}
 			command.pushResult, err = proto.Marshal(&linkv1.PushBranchResult{
-				RemoteCommit: push.GetRemoteCommit(), Published: push.GetPublished(),
+				RemoteCommit: push.GetRemoteCommit(), Published: push.GetPublished(), LocalCommit: push.GetLocalCommit(),
 				Failure: push.GetFailure(), FailureReason: reason,
 			})
 			if err != nil {

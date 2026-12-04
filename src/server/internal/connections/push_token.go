@@ -26,6 +26,15 @@ func (s *Service) HandOutPushToken(ctx context.Context, tx *store.Tx, machineID 
 // A folder-only call uses the repository project's choice. The command identifier binds the
 // installation to its push so a later refusal is independent of settings changes.
 func (s *Service) HandOutPushTokenForBranch(ctx context.Context, tx *store.Tx, machineID string, req *linkv1.GetPushTokenRequest, commandID, branch string) (*linkv1.GetPushTokenResponse, error) {
+	return s.handOutGitCredential(ctx, tx, machineID, req, commandID, branch, "")
+}
+
+// HandOutMergeSyncToken resolves credentials for the repository named by the active sync.
+func (s *Service) HandOutMergeSyncToken(ctx context.Context, tx *store.Tx, machineID string, req *linkv1.GetPushTokenRequest, branch, repository string) (*linkv1.GetPushTokenResponse, error) {
+	return s.handOutGitCredential(ctx, tx, machineID, req, "", branch, repository)
+}
+
+func (s *Service) handOutGitCredential(ctx context.Context, tx *store.Tx, machineID string, req *linkv1.GetPushTokenRequest, commandID, branch, repository string) (*linkv1.GetPushTokenResponse, error) {
 	var projectID, remote string
 	err := tx.QueryRow(ctx, `
 SELECT coalesce((
@@ -58,6 +67,9 @@ ORDER BY (p.branch = $2) DESC NULLS LAST, p.id LIMIT 1`, req.GetFolderId(), bran
 	choice, err := settings.Git(ctx, tx, projectID, remote)
 	if err != nil {
 		return nil, err
+	}
+	if repository != "" && !strings.EqualFold(repository, choice.Repository) {
+		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("The repository remote changed after the merge."))
 	}
 	return s.pushCredentials(ctx, tx, choice, commandID)
 }

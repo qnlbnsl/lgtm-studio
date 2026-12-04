@@ -260,6 +260,134 @@ func (DesignGroup) EnumDescriptor() ([]byte, []int) {
 	return file_lgtm_v1_mockups_proto_rawDescGZIP(), []int{3}
 }
 
+// OpenDesignFlowFrameRequest identifies a flow in the design file the owner saw.
+type OpenDesignFlowFrameRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The repository whose design file contains the flow.
+	RepositoryId string `protobuf:"bytes,1,opt,name=repository_id,json=repositoryId,proto3" json:"repository_id,omitempty"`
+	// The recorded commit.
+	Commit string `protobuf:"bytes,2,opt,name=commit,proto3" json:"commit,omitempty"`
+	// The recorded screen name.
+	Screen string `protobuf:"bytes,3,opt,name=screen,proto3" json:"screen,omitempty"`
+	// The recorded state. Empty for a screen with no named state.
+	State string `protobuf:"bytes,4,opt,name=state,proto3" json:"state,omitempty"`
+	// The page in the recorded flow.
+	Path          string `protobuf:"bytes,5,opt,name=path,proto3" json:"path,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *OpenDesignFlowFrameRequest) Reset() {
+	*x = OpenDesignFlowFrameRequest{}
+	mi := &file_lgtm_v1_mockups_proto_msgTypes[0]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *OpenDesignFlowFrameRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*OpenDesignFlowFrameRequest) ProtoMessage() {}
+
+func (x *OpenDesignFlowFrameRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_mockups_proto_msgTypes[0]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use OpenDesignFlowFrameRequest.ProtoReflect.Descriptor instead.
+func (*OpenDesignFlowFrameRequest) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_mockups_proto_rawDescGZIP(), []int{0}
+}
+
+func (x *OpenDesignFlowFrameRequest) GetRepositoryId() string {
+	if x != nil {
+		return x.RepositoryId
+	}
+	return ""
+}
+
+func (x *OpenDesignFlowFrameRequest) GetCommit() string {
+	if x != nil {
+		return x.Commit
+	}
+	return ""
+}
+
+func (x *OpenDesignFlowFrameRequest) GetScreen() string {
+	if x != nil {
+		return x.Screen
+	}
+	return ""
+}
+
+func (x *OpenDesignFlowFrameRequest) GetState() string {
+	if x != nil {
+		return x.State
+	}
+	return ""
+}
+
+func (x *OpenDesignFlowFrameRequest) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+// OpenDesignFlowFrameResponse holds the isolated display address.
+type OpenDesignFlowFrameResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The frame. The owner may release it with ReleaseMockFrame.
+	Frame         *MapFrame `protobuf:"bytes,1,opt,name=frame,proto3" json:"frame,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *OpenDesignFlowFrameResponse) Reset() {
+	*x = OpenDesignFlowFrameResponse{}
+	mi := &file_lgtm_v1_mockups_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *OpenDesignFlowFrameResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*OpenDesignFlowFrameResponse) ProtoMessage() {}
+
+func (x *OpenDesignFlowFrameResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_mockups_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use OpenDesignFlowFrameResponse.ProtoReflect.Descriptor instead.
+func (*OpenDesignFlowFrameResponse) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_mockups_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *OpenDesignFlowFrameResponse) GetFrame() *MapFrame {
+	if x != nil {
+		return x.Frame
+	}
+	return nil
+}
+
 // WatchMockupsRequest names a project or a repository.
 type WatchMockupsRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -273,7 +401,7 @@ type WatchMockupsRequest struct {
 
 func (x *WatchMockupsRequest) Reset() {
 	*x = WatchMockupsRequest{}
-	mi := &file_lgtm_v1_mockups_proto_msgTypes[0]
+	mi := &file_lgtm_v1_mockups_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -285,7 +413,7 @@ func (x *WatchMockupsRequest) String() string {
 func (*WatchMockupsRequest) ProtoMessage() {}
 
 func (x *WatchMockupsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_mockups_proto_msgTypes[0]
+	mi := &file_lgtm_v1_mockups_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -298,7 +426,7 @@ func (x *WatchMockupsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WatchMockupsRequest.ProtoReflect.Descriptor instead.
 func (*WatchMockupsRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_mockups_proto_rawDescGZIP(), []int{0}
+	return file_lgtm_v1_mockups_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *WatchMockupsRequest) GetProjectId() string {
@@ -334,7 +462,7 @@ type WatchMockupsResponse struct {
 
 func (x *WatchMockupsResponse) Reset() {
 	*x = WatchMockupsResponse{}
-	mi := &file_lgtm_v1_mockups_proto_msgTypes[1]
+	mi := &file_lgtm_v1_mockups_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -346,7 +474,7 @@ func (x *WatchMockupsResponse) String() string {
 func (*WatchMockupsResponse) ProtoMessage() {}
 
 func (x *WatchMockupsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_mockups_proto_msgTypes[1]
+	mi := &file_lgtm_v1_mockups_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -359,7 +487,7 @@ func (x *WatchMockupsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WatchMockupsResponse.ProtoReflect.Descriptor instead.
 func (*WatchMockupsResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_mockups_proto_rawDescGZIP(), []int{1}
+	return file_lgtm_v1_mockups_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *WatchMockupsResponse) GetChange() isWatchMockupsResponse_Change {
@@ -439,7 +567,7 @@ type MockupStateList struct {
 
 func (x *MockupStateList) Reset() {
 	*x = MockupStateList{}
-	mi := &file_lgtm_v1_mockups_proto_msgTypes[2]
+	mi := &file_lgtm_v1_mockups_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -451,7 +579,7 @@ func (x *MockupStateList) String() string {
 func (*MockupStateList) ProtoMessage() {}
 
 func (x *MockupStateList) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_mockups_proto_msgTypes[2]
+	mi := &file_lgtm_v1_mockups_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -464,7 +592,7 @@ func (x *MockupStateList) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MockupStateList.ProtoReflect.Descriptor instead.
 func (*MockupStateList) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_mockups_proto_rawDescGZIP(), []int{2}
+	return file_lgtm_v1_mockups_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *MockupStateList) GetStates() []*MockupState {
@@ -503,7 +631,7 @@ type MockupState struct {
 
 func (x *MockupState) Reset() {
 	*x = MockupState{}
-	mi := &file_lgtm_v1_mockups_proto_msgTypes[3]
+	mi := &file_lgtm_v1_mockups_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -515,7 +643,7 @@ func (x *MockupState) String() string {
 func (*MockupState) ProtoMessage() {}
 
 func (x *MockupState) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_mockups_proto_msgTypes[3]
+	mi := &file_lgtm_v1_mockups_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -528,7 +656,7 @@ func (x *MockupState) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MockupState.ProtoReflect.Descriptor instead.
 func (*MockupState) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_mockups_proto_rawDescGZIP(), []int{3}
+	return file_lgtm_v1_mockups_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *MockupState) GetRevision() uint32 {
@@ -628,7 +756,7 @@ type MockScreen struct {
 
 func (x *MockScreen) Reset() {
 	*x = MockScreen{}
-	mi := &file_lgtm_v1_mockups_proto_msgTypes[4]
+	mi := &file_lgtm_v1_mockups_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -640,7 +768,7 @@ func (x *MockScreen) String() string {
 func (*MockScreen) ProtoMessage() {}
 
 func (x *MockScreen) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_mockups_proto_msgTypes[4]
+	mi := &file_lgtm_v1_mockups_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -653,7 +781,7 @@ func (x *MockScreen) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MockScreen.ProtoReflect.Descriptor instead.
 func (*MockScreen) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_mockups_proto_rawDescGZIP(), []int{4}
+	return file_lgtm_v1_mockups_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *MockScreen) GetId() string {
@@ -740,7 +868,7 @@ type MockComment struct {
 
 func (x *MockComment) Reset() {
 	*x = MockComment{}
-	mi := &file_lgtm_v1_mockups_proto_msgTypes[5]
+	mi := &file_lgtm_v1_mockups_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -752,7 +880,7 @@ func (x *MockComment) String() string {
 func (*MockComment) ProtoMessage() {}
 
 func (x *MockComment) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_mockups_proto_msgTypes[5]
+	mi := &file_lgtm_v1_mockups_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -765,7 +893,7 @@ func (x *MockComment) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MockComment.ProtoReflect.Descriptor instead.
 func (*MockComment) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_mockups_proto_rawDescGZIP(), []int{5}
+	return file_lgtm_v1_mockups_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *MockComment) GetText() string {
@@ -833,7 +961,7 @@ type MockChange struct {
 
 func (x *MockChange) Reset() {
 	*x = MockChange{}
-	mi := &file_lgtm_v1_mockups_proto_msgTypes[6]
+	mi := &file_lgtm_v1_mockups_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -845,7 +973,7 @@ func (x *MockChange) String() string {
 func (*MockChange) ProtoMessage() {}
 
 func (x *MockChange) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_mockups_proto_msgTypes[6]
+	mi := &file_lgtm_v1_mockups_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -858,7 +986,7 @@ func (x *MockChange) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MockChange.ProtoReflect.Descriptor instead.
 func (*MockChange) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_mockups_proto_rawDescGZIP(), []int{6}
+	return file_lgtm_v1_mockups_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *MockChange) GetId() string {
@@ -931,7 +1059,7 @@ type MockComponent struct {
 
 func (x *MockComponent) Reset() {
 	*x = MockComponent{}
-	mi := &file_lgtm_v1_mockups_proto_msgTypes[7]
+	mi := &file_lgtm_v1_mockups_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -943,7 +1071,7 @@ func (x *MockComponent) String() string {
 func (*MockComponent) ProtoMessage() {}
 
 func (x *MockComponent) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_mockups_proto_msgTypes[7]
+	mi := &file_lgtm_v1_mockups_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -956,7 +1084,7 @@ func (x *MockComponent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MockComponent.ProtoReflect.Descriptor instead.
 func (*MockComponent) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_mockups_proto_rawDescGZIP(), []int{7}
+	return file_lgtm_v1_mockups_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *MockComponent) GetId() string {
@@ -1022,7 +1150,7 @@ type MockField struct {
 
 func (x *MockField) Reset() {
 	*x = MockField{}
-	mi := &file_lgtm_v1_mockups_proto_msgTypes[8]
+	mi := &file_lgtm_v1_mockups_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1034,7 +1162,7 @@ func (x *MockField) String() string {
 func (*MockField) ProtoMessage() {}
 
 func (x *MockField) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_mockups_proto_msgTypes[8]
+	mi := &file_lgtm_v1_mockups_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1047,7 +1175,7 @@ func (x *MockField) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MockField.ProtoReflect.Descriptor instead.
 func (*MockField) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_mockups_proto_rawDescGZIP(), []int{8}
+	return file_lgtm_v1_mockups_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *MockField) GetEntity() string {
@@ -1105,7 +1233,7 @@ type ScreenUse struct {
 
 func (x *ScreenUse) Reset() {
 	*x = ScreenUse{}
-	mi := &file_lgtm_v1_mockups_proto_msgTypes[9]
+	mi := &file_lgtm_v1_mockups_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1117,7 +1245,7 @@ func (x *ScreenUse) String() string {
 func (*ScreenUse) ProtoMessage() {}
 
 func (x *ScreenUse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_mockups_proto_msgTypes[9]
+	mi := &file_lgtm_v1_mockups_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1130,7 +1258,7 @@ func (x *ScreenUse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ScreenUse.ProtoReflect.Descriptor instead.
 func (*ScreenUse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_mockups_proto_rawDescGZIP(), []int{9}
+	return file_lgtm_v1_mockups_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *ScreenUse) GetScreenId() string {
@@ -1168,7 +1296,7 @@ type OpenMockFrameRequest struct {
 
 func (x *OpenMockFrameRequest) Reset() {
 	*x = OpenMockFrameRequest{}
-	mi := &file_lgtm_v1_mockups_proto_msgTypes[10]
+	mi := &file_lgtm_v1_mockups_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1180,7 +1308,7 @@ func (x *OpenMockFrameRequest) String() string {
 func (*OpenMockFrameRequest) ProtoMessage() {}
 
 func (x *OpenMockFrameRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_mockups_proto_msgTypes[10]
+	mi := &file_lgtm_v1_mockups_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1193,7 +1321,7 @@ func (x *OpenMockFrameRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OpenMockFrameRequest.ProtoReflect.Descriptor instead.
 func (*OpenMockFrameRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_mockups_proto_rawDescGZIP(), []int{10}
+	return file_lgtm_v1_mockups_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *OpenMockFrameRequest) GetProjectId() string {
@@ -1249,7 +1377,7 @@ type OpenMockFrameResponse struct {
 
 func (x *OpenMockFrameResponse) Reset() {
 	*x = OpenMockFrameResponse{}
-	mi := &file_lgtm_v1_mockups_proto_msgTypes[11]
+	mi := &file_lgtm_v1_mockups_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1261,7 +1389,7 @@ func (x *OpenMockFrameResponse) String() string {
 func (*OpenMockFrameResponse) ProtoMessage() {}
 
 func (x *OpenMockFrameResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_mockups_proto_msgTypes[11]
+	mi := &file_lgtm_v1_mockups_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1274,7 +1402,7 @@ func (x *OpenMockFrameResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OpenMockFrameResponse.ProtoReflect.Descriptor instead.
 func (*OpenMockFrameResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_mockups_proto_rawDescGZIP(), []int{11}
+	return file_lgtm_v1_mockups_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *OpenMockFrameResponse) GetFrame() *MapFrame {
@@ -1295,7 +1423,7 @@ type ReleaseMockFrameRequest struct {
 
 func (x *ReleaseMockFrameRequest) Reset() {
 	*x = ReleaseMockFrameRequest{}
-	mi := &file_lgtm_v1_mockups_proto_msgTypes[12]
+	mi := &file_lgtm_v1_mockups_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1307,7 +1435,7 @@ func (x *ReleaseMockFrameRequest) String() string {
 func (*ReleaseMockFrameRequest) ProtoMessage() {}
 
 func (x *ReleaseMockFrameRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_mockups_proto_msgTypes[12]
+	mi := &file_lgtm_v1_mockups_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1320,7 +1448,7 @@ func (x *ReleaseMockFrameRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReleaseMockFrameRequest.ProtoReflect.Descriptor instead.
 func (*ReleaseMockFrameRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_mockups_proto_rawDescGZIP(), []int{12}
+	return file_lgtm_v1_mockups_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *ReleaseMockFrameRequest) GetId() string {
@@ -1339,7 +1467,7 @@ type ReleaseMockFrameResponse struct {
 
 func (x *ReleaseMockFrameResponse) Reset() {
 	*x = ReleaseMockFrameResponse{}
-	mi := &file_lgtm_v1_mockups_proto_msgTypes[13]
+	mi := &file_lgtm_v1_mockups_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1351,7 +1479,7 @@ func (x *ReleaseMockFrameResponse) String() string {
 func (*ReleaseMockFrameResponse) ProtoMessage() {}
 
 func (x *ReleaseMockFrameResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_mockups_proto_msgTypes[13]
+	mi := &file_lgtm_v1_mockups_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1364,7 +1492,7 @@ func (x *ReleaseMockFrameResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReleaseMockFrameResponse.ProtoReflect.Descriptor instead.
 func (*ReleaseMockFrameResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_mockups_proto_rawDescGZIP(), []int{13}
+	return file_lgtm_v1_mockups_proto_rawDescGZIP(), []int{15}
 }
 
 // ApproveScreenRequest names a screen to approve.
@@ -1382,7 +1510,7 @@ type ApproveScreenRequest struct {
 
 func (x *ApproveScreenRequest) Reset() {
 	*x = ApproveScreenRequest{}
-	mi := &file_lgtm_v1_mockups_proto_msgTypes[14]
+	mi := &file_lgtm_v1_mockups_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1394,7 +1522,7 @@ func (x *ApproveScreenRequest) String() string {
 func (*ApproveScreenRequest) ProtoMessage() {}
 
 func (x *ApproveScreenRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_mockups_proto_msgTypes[14]
+	mi := &file_lgtm_v1_mockups_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1407,7 +1535,7 @@ func (x *ApproveScreenRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ApproveScreenRequest.ProtoReflect.Descriptor instead.
 func (*ApproveScreenRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_mockups_proto_rawDescGZIP(), []int{14}
+	return file_lgtm_v1_mockups_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *ApproveScreenRequest) GetProjectId() string {
@@ -1440,7 +1568,7 @@ type ApproveScreenResponse struct {
 
 func (x *ApproveScreenResponse) Reset() {
 	*x = ApproveScreenResponse{}
-	mi := &file_lgtm_v1_mockups_proto_msgTypes[15]
+	mi := &file_lgtm_v1_mockups_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1452,7 +1580,7 @@ func (x *ApproveScreenResponse) String() string {
 func (*ApproveScreenResponse) ProtoMessage() {}
 
 func (x *ApproveScreenResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_mockups_proto_msgTypes[15]
+	mi := &file_lgtm_v1_mockups_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1465,7 +1593,7 @@ func (x *ApproveScreenResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ApproveScreenResponse.ProtoReflect.Descriptor instead.
 func (*ApproveScreenResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_mockups_proto_rawDescGZIP(), []int{15}
+	return file_lgtm_v1_mockups_proto_rawDescGZIP(), []int{17}
 }
 
 // ApproveDesignRequest names a project whose design the owner approves.
@@ -1481,7 +1609,7 @@ type ApproveDesignRequest struct {
 
 func (x *ApproveDesignRequest) Reset() {
 	*x = ApproveDesignRequest{}
-	mi := &file_lgtm_v1_mockups_proto_msgTypes[16]
+	mi := &file_lgtm_v1_mockups_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1493,7 +1621,7 @@ func (x *ApproveDesignRequest) String() string {
 func (*ApproveDesignRequest) ProtoMessage() {}
 
 func (x *ApproveDesignRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_mockups_proto_msgTypes[16]
+	mi := &file_lgtm_v1_mockups_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1506,7 +1634,7 @@ func (x *ApproveDesignRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ApproveDesignRequest.ProtoReflect.Descriptor instead.
 func (*ApproveDesignRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_mockups_proto_rawDescGZIP(), []int{16}
+	return file_lgtm_v1_mockups_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *ApproveDesignRequest) GetProjectId() string {
@@ -1532,7 +1660,7 @@ type ApproveDesignResponse struct {
 
 func (x *ApproveDesignResponse) Reset() {
 	*x = ApproveDesignResponse{}
-	mi := &file_lgtm_v1_mockups_proto_msgTypes[17]
+	mi := &file_lgtm_v1_mockups_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1544,7 +1672,7 @@ func (x *ApproveDesignResponse) String() string {
 func (*ApproveDesignResponse) ProtoMessage() {}
 
 func (x *ApproveDesignResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_mockups_proto_msgTypes[17]
+	mi := &file_lgtm_v1_mockups_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1557,7 +1685,7 @@ func (x *ApproveDesignResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ApproveDesignResponse.ProtoReflect.Descriptor instead.
 func (*ApproveDesignResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_mockups_proto_rawDescGZIP(), []int{17}
+	return file_lgtm_v1_mockups_proto_rawDescGZIP(), []int{19}
 }
 
 // SendMockFeedbackRequest carries the owner's feedback.
@@ -1575,7 +1703,7 @@ type SendMockFeedbackRequest struct {
 
 func (x *SendMockFeedbackRequest) Reset() {
 	*x = SendMockFeedbackRequest{}
-	mi := &file_lgtm_v1_mockups_proto_msgTypes[18]
+	mi := &file_lgtm_v1_mockups_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1587,7 +1715,7 @@ func (x *SendMockFeedbackRequest) String() string {
 func (*SendMockFeedbackRequest) ProtoMessage() {}
 
 func (x *SendMockFeedbackRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_mockups_proto_msgTypes[18]
+	mi := &file_lgtm_v1_mockups_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1600,7 +1728,7 @@ func (x *SendMockFeedbackRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SendMockFeedbackRequest.ProtoReflect.Descriptor instead.
 func (*SendMockFeedbackRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_mockups_proto_rawDescGZIP(), []int{18}
+	return file_lgtm_v1_mockups_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *SendMockFeedbackRequest) GetProjectId() string {
@@ -1633,7 +1761,7 @@ type SendMockFeedbackResponse struct {
 
 func (x *SendMockFeedbackResponse) Reset() {
 	*x = SendMockFeedbackResponse{}
-	mi := &file_lgtm_v1_mockups_proto_msgTypes[19]
+	mi := &file_lgtm_v1_mockups_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1645,7 +1773,7 @@ func (x *SendMockFeedbackResponse) String() string {
 func (*SendMockFeedbackResponse) ProtoMessage() {}
 
 func (x *SendMockFeedbackResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_mockups_proto_msgTypes[19]
+	mi := &file_lgtm_v1_mockups_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1658,7 +1786,7 @@ func (x *SendMockFeedbackResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SendMockFeedbackResponse.ProtoReflect.Descriptor instead.
 func (*SendMockFeedbackResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_mockups_proto_rawDescGZIP(), []int{19}
+	return file_lgtm_v1_mockups_proto_rawDescGZIP(), []int{21}
 }
 
 // MarkMockChangesSeenRequest names changes that the owner saw.
@@ -1674,7 +1802,7 @@ type MarkMockChangesSeenRequest struct {
 
 func (x *MarkMockChangesSeenRequest) Reset() {
 	*x = MarkMockChangesSeenRequest{}
-	mi := &file_lgtm_v1_mockups_proto_msgTypes[20]
+	mi := &file_lgtm_v1_mockups_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1686,7 +1814,7 @@ func (x *MarkMockChangesSeenRequest) String() string {
 func (*MarkMockChangesSeenRequest) ProtoMessage() {}
 
 func (x *MarkMockChangesSeenRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_mockups_proto_msgTypes[20]
+	mi := &file_lgtm_v1_mockups_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1699,7 +1827,7 @@ func (x *MarkMockChangesSeenRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MarkMockChangesSeenRequest.ProtoReflect.Descriptor instead.
 func (*MarkMockChangesSeenRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_mockups_proto_rawDescGZIP(), []int{20}
+	return file_lgtm_v1_mockups_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *MarkMockChangesSeenRequest) GetProjectId() string {
@@ -1725,7 +1853,7 @@ type MarkMockChangesSeenResponse struct {
 
 func (x *MarkMockChangesSeenResponse) Reset() {
 	*x = MarkMockChangesSeenResponse{}
-	mi := &file_lgtm_v1_mockups_proto_msgTypes[21]
+	mi := &file_lgtm_v1_mockups_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1737,7 +1865,7 @@ func (x *MarkMockChangesSeenResponse) String() string {
 func (*MarkMockChangesSeenResponse) ProtoMessage() {}
 
 func (x *MarkMockChangesSeenResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_mockups_proto_msgTypes[21]
+	mi := &file_lgtm_v1_mockups_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1750,7 +1878,7 @@ func (x *MarkMockChangesSeenResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MarkMockChangesSeenResponse.ProtoReflect.Descriptor instead.
 func (*MarkMockChangesSeenResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_mockups_proto_rawDescGZIP(), []int{21}
+	return file_lgtm_v1_mockups_proto_rawDescGZIP(), []int{23}
 }
 
 // WatchDesignFileRequest names a repository.
@@ -1764,7 +1892,7 @@ type WatchDesignFileRequest struct {
 
 func (x *WatchDesignFileRequest) Reset() {
 	*x = WatchDesignFileRequest{}
-	mi := &file_lgtm_v1_mockups_proto_msgTypes[22]
+	mi := &file_lgtm_v1_mockups_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1776,7 +1904,7 @@ func (x *WatchDesignFileRequest) String() string {
 func (*WatchDesignFileRequest) ProtoMessage() {}
 
 func (x *WatchDesignFileRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_mockups_proto_msgTypes[22]
+	mi := &file_lgtm_v1_mockups_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1789,7 +1917,7 @@ func (x *WatchDesignFileRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WatchDesignFileRequest.ProtoReflect.Descriptor instead.
 func (*WatchDesignFileRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_mockups_proto_rawDescGZIP(), []int{22}
+	return file_lgtm_v1_mockups_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *WatchDesignFileRequest) GetRepositoryId() string {
@@ -1818,7 +1946,7 @@ type WatchDesignFileResponse struct {
 
 func (x *WatchDesignFileResponse) Reset() {
 	*x = WatchDesignFileResponse{}
-	mi := &file_lgtm_v1_mockups_proto_msgTypes[23]
+	mi := &file_lgtm_v1_mockups_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1830,7 +1958,7 @@ func (x *WatchDesignFileResponse) String() string {
 func (*WatchDesignFileResponse) ProtoMessage() {}
 
 func (x *WatchDesignFileResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_mockups_proto_msgTypes[23]
+	mi := &file_lgtm_v1_mockups_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1843,7 +1971,7 @@ func (x *WatchDesignFileResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WatchDesignFileResponse.ProtoReflect.Descriptor instead.
 func (*WatchDesignFileResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_mockups_proto_rawDescGZIP(), []int{23}
+	return file_lgtm_v1_mockups_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *WatchDesignFileResponse) GetChange() isWatchDesignFileResponse_Change {
@@ -1923,7 +2051,7 @@ type DesignFileList struct {
 
 func (x *DesignFileList) Reset() {
 	*x = DesignFileList{}
-	mi := &file_lgtm_v1_mockups_proto_msgTypes[24]
+	mi := &file_lgtm_v1_mockups_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1935,7 +2063,7 @@ func (x *DesignFileList) String() string {
 func (*DesignFileList) ProtoMessage() {}
 
 func (x *DesignFileList) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_mockups_proto_msgTypes[24]
+	mi := &file_lgtm_v1_mockups_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1948,7 +2076,7 @@ func (x *DesignFileList) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DesignFileList.ProtoReflect.Descriptor instead.
 func (*DesignFileList) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_mockups_proto_rawDescGZIP(), []int{24}
+	return file_lgtm_v1_mockups_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *DesignFileList) GetFiles() []*DesignFile {
@@ -1981,7 +2109,7 @@ type DesignFile struct {
 
 func (x *DesignFile) Reset() {
 	*x = DesignFile{}
-	mi := &file_lgtm_v1_mockups_proto_msgTypes[25]
+	mi := &file_lgtm_v1_mockups_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1993,7 +2121,7 @@ func (x *DesignFile) String() string {
 func (*DesignFile) ProtoMessage() {}
 
 func (x *DesignFile) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_mockups_proto_msgTypes[25]
+	mi := &file_lgtm_v1_mockups_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2006,7 +2134,7 @@ func (x *DesignFile) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DesignFile.ProtoReflect.Descriptor instead.
 func (*DesignFile) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_mockups_proto_rawDescGZIP(), []int{25}
+	return file_lgtm_v1_mockups_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *DesignFile) GetExists() bool {
@@ -2073,7 +2201,7 @@ type DesignFlow struct {
 
 func (x *DesignFlow) Reset() {
 	*x = DesignFlow{}
-	mi := &file_lgtm_v1_mockups_proto_msgTypes[26]
+	mi := &file_lgtm_v1_mockups_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2085,7 +2213,7 @@ func (x *DesignFlow) String() string {
 func (*DesignFlow) ProtoMessage() {}
 
 func (x *DesignFlow) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_mockups_proto_msgTypes[26]
+	mi := &file_lgtm_v1_mockups_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2098,7 +2226,7 @@ func (x *DesignFlow) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DesignFlow.ProtoReflect.Descriptor instead.
 func (*DesignFlow) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_mockups_proto_rawDescGZIP(), []int{26}
+	return file_lgtm_v1_mockups_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *DesignFlow) GetScreen() string {
@@ -2143,7 +2271,7 @@ type DesignComponent struct {
 
 func (x *DesignComponent) Reset() {
 	*x = DesignComponent{}
-	mi := &file_lgtm_v1_mockups_proto_msgTypes[27]
+	mi := &file_lgtm_v1_mockups_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2155,7 +2283,7 @@ func (x *DesignComponent) String() string {
 func (*DesignComponent) ProtoMessage() {}
 
 func (x *DesignComponent) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_mockups_proto_msgTypes[27]
+	mi := &file_lgtm_v1_mockups_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2168,7 +2296,7 @@ func (x *DesignComponent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DesignComponent.ProtoReflect.Descriptor instead.
 func (*DesignComponent) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_mockups_proto_rawDescGZIP(), []int{27}
+	return file_lgtm_v1_mockups_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *DesignComponent) GetName() string {
@@ -2230,7 +2358,7 @@ type DesignValue struct {
 
 func (x *DesignValue) Reset() {
 	*x = DesignValue{}
-	mi := &file_lgtm_v1_mockups_proto_msgTypes[28]
+	mi := &file_lgtm_v1_mockups_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2242,7 +2370,7 @@ func (x *DesignValue) String() string {
 func (*DesignValue) ProtoMessage() {}
 
 func (x *DesignValue) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_mockups_proto_msgTypes[28]
+	mi := &file_lgtm_v1_mockups_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2255,7 +2383,7 @@ func (x *DesignValue) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DesignValue.ProtoReflect.Descriptor instead.
 func (*DesignValue) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_mockups_proto_rawDescGZIP(), []int{28}
+	return file_lgtm_v1_mockups_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *DesignValue) GetGroup() DesignGroup {
@@ -2297,7 +2425,7 @@ type CreateDesignFileRequest struct {
 
 func (x *CreateDesignFileRequest) Reset() {
 	*x = CreateDesignFileRequest{}
-	mi := &file_lgtm_v1_mockups_proto_msgTypes[29]
+	mi := &file_lgtm_v1_mockups_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2309,7 +2437,7 @@ func (x *CreateDesignFileRequest) String() string {
 func (*CreateDesignFileRequest) ProtoMessage() {}
 
 func (x *CreateDesignFileRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_mockups_proto_msgTypes[29]
+	mi := &file_lgtm_v1_mockups_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2322,7 +2450,7 @@ func (x *CreateDesignFileRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateDesignFileRequest.ProtoReflect.Descriptor instead.
 func (*CreateDesignFileRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_mockups_proto_rawDescGZIP(), []int{29}
+	return file_lgtm_v1_mockups_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *CreateDesignFileRequest) GetRepositoryId() string {
@@ -2341,7 +2469,7 @@ type CreateDesignFileResponse struct {
 
 func (x *CreateDesignFileResponse) Reset() {
 	*x = CreateDesignFileResponse{}
-	mi := &file_lgtm_v1_mockups_proto_msgTypes[30]
+	mi := &file_lgtm_v1_mockups_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2353,7 +2481,7 @@ func (x *CreateDesignFileResponse) String() string {
 func (*CreateDesignFileResponse) ProtoMessage() {}
 
 func (x *CreateDesignFileResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_mockups_proto_msgTypes[30]
+	mi := &file_lgtm_v1_mockups_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2366,7 +2494,7 @@ func (x *CreateDesignFileResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateDesignFileResponse.ProtoReflect.Descriptor instead.
 func (*CreateDesignFileResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_mockups_proto_rawDescGZIP(), []int{30}
+	return file_lgtm_v1_mockups_proto_rawDescGZIP(), []int{32}
 }
 
 // OpenDesignEditorRequest names a project, whose newest mockups name their design file, or a
@@ -2383,7 +2511,7 @@ type OpenDesignEditorRequest struct {
 
 func (x *OpenDesignEditorRequest) Reset() {
 	*x = OpenDesignEditorRequest{}
-	mi := &file_lgtm_v1_mockups_proto_msgTypes[31]
+	mi := &file_lgtm_v1_mockups_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2395,7 +2523,7 @@ func (x *OpenDesignEditorRequest) String() string {
 func (*OpenDesignEditorRequest) ProtoMessage() {}
 
 func (x *OpenDesignEditorRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_mockups_proto_msgTypes[31]
+	mi := &file_lgtm_v1_mockups_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2408,7 +2536,7 @@ func (x *OpenDesignEditorRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OpenDesignEditorRequest.ProtoReflect.Descriptor instead.
 func (*OpenDesignEditorRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_mockups_proto_rawDescGZIP(), []int{31}
+	return file_lgtm_v1_mockups_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *OpenDesignEditorRequest) GetProjectId() string {
@@ -2436,7 +2564,7 @@ type OpenDesignEditorResponse struct {
 
 func (x *OpenDesignEditorResponse) Reset() {
 	*x = OpenDesignEditorResponse{}
-	mi := &file_lgtm_v1_mockups_proto_msgTypes[32]
+	mi := &file_lgtm_v1_mockups_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2448,7 +2576,7 @@ func (x *OpenDesignEditorResponse) String() string {
 func (*OpenDesignEditorResponse) ProtoMessage() {}
 
 func (x *OpenDesignEditorResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_mockups_proto_msgTypes[32]
+	mi := &file_lgtm_v1_mockups_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2461,7 +2589,7 @@ func (x *OpenDesignEditorResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OpenDesignEditorResponse.ProtoReflect.Descriptor instead.
 func (*OpenDesignEditorResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_mockups_proto_rawDescGZIP(), []int{32}
+	return file_lgtm_v1_mockups_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *OpenDesignEditorResponse) GetFrame() *MapFrame {
@@ -2475,7 +2603,15 @@ var File_lgtm_v1_mockups_proto protoreflect.FileDescriptor
 
 const file_lgtm_v1_mockups_proto_rawDesc = "" +
 	"\n" +
-	"\x15lgtm/v1/mockups.proto\x12\algtm.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x14lgtm/v1/common.proto\x1a\x11lgtm/v1/map.proto\"Y\n" +
+	"\x15lgtm/v1/mockups.proto\x12\algtm.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x14lgtm/v1/common.proto\x1a\x11lgtm/v1/map.proto\"\x9b\x01\n" +
+	"\x1aOpenDesignFlowFrameRequest\x12#\n" +
+	"\rrepository_id\x18\x01 \x01(\tR\frepositoryId\x12\x16\n" +
+	"\x06commit\x18\x02 \x01(\tR\x06commit\x12\x16\n" +
+	"\x06screen\x18\x03 \x01(\tR\x06screen\x12\x14\n" +
+	"\x05state\x18\x04 \x01(\tR\x05state\x12\x12\n" +
+	"\x04path\x18\x05 \x01(\tR\x04path\"F\n" +
+	"\x1bOpenDesignFlowFrameResponse\x12'\n" +
+	"\x05frame\x18\x01 \x01(\v2\x11.lgtm.v1.MapFrameR\x05frame\"Y\n" +
 	"\x13WatchMockupsRequest\x12\x1d\n" +
 	"\n" +
 	"project_id\x18\x01 \x01(\tR\tprojectId\x12#\n" +
@@ -2669,7 +2805,7 @@ const file_lgtm_v1_mockups_proto_rawDesc = "" +
 	"\x12DESIGN_GROUP_SPACE\x10\x03\x12\x16\n" +
 	"\x12DESIGN_GROUP_SHAPE\x10\x04\x12\x17\n" +
 	"\x13DESIGN_GROUP_MOTION\x10\x05\x12\x16\n" +
-	"\x12DESIGN_GROUP_ICONS\x10\x062\xec\x06\n" +
+	"\x12DESIGN_GROUP_ICONS\x10\x062\xce\a\n" +
 	"\rMockupService\x12M\n" +
 	"\fWatchMockups\x12\x1c.lgtm.v1.WatchMockupsRequest\x1a\x1d.lgtm.v1.WatchMockupsResponse0\x01\x12N\n" +
 	"\rOpenMockFrame\x12\x1d.lgtm.v1.OpenMockFrameRequest\x1a\x1e.lgtm.v1.OpenMockFrameResponse\x12W\n" +
@@ -2680,7 +2816,8 @@ const file_lgtm_v1_mockups_proto_rawDesc = "" +
 	"\x13MarkMockChangesSeen\x12#.lgtm.v1.MarkMockChangesSeenRequest\x1a$.lgtm.v1.MarkMockChangesSeenResponse\x12V\n" +
 	"\x0fWatchDesignFile\x12\x1f.lgtm.v1.WatchDesignFileRequest\x1a .lgtm.v1.WatchDesignFileResponse0\x01\x12W\n" +
 	"\x10CreateDesignFile\x12 .lgtm.v1.CreateDesignFileRequest\x1a!.lgtm.v1.CreateDesignFileResponse\x12W\n" +
-	"\x10OpenDesignEditor\x12 .lgtm.v1.OpenDesignEditorRequest\x1a!.lgtm.v1.OpenDesignEditorResponseBDZBgithub.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1;lgtmv1b\x06proto3"
+	"\x10OpenDesignEditor\x12 .lgtm.v1.OpenDesignEditorRequest\x1a!.lgtm.v1.OpenDesignEditorResponse\x12`\n" +
+	"\x13OpenDesignFlowFrame\x12#.lgtm.v1.OpenDesignFlowFrameRequest\x1a$.lgtm.v1.OpenDesignFlowFrameResponseBDZBgithub.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1;lgtmv1b\x06proto3"
 
 var (
 	file_lgtm_v1_mockups_proto_rawDescOnce sync.Once
@@ -2695,104 +2832,109 @@ func file_lgtm_v1_mockups_proto_rawDescGZIP() []byte {
 }
 
 var file_lgtm_v1_mockups_proto_enumTypes = make([]protoimpl.EnumInfo, 4)
-var file_lgtm_v1_mockups_proto_msgTypes = make([]protoimpl.MessageInfo, 33)
+var file_lgtm_v1_mockups_proto_msgTypes = make([]protoimpl.MessageInfo, 35)
 var file_lgtm_v1_mockups_proto_goTypes = []any{
 	(ScreenKind)(0),                     // 0: lgtm.v1.ScreenKind
 	(MockStatus)(0),                     // 1: lgtm.v1.MockStatus
 	(FieldMatch)(0),                     // 2: lgtm.v1.FieldMatch
 	(DesignGroup)(0),                    // 3: lgtm.v1.DesignGroup
-	(*WatchMockupsRequest)(nil),         // 4: lgtm.v1.WatchMockupsRequest
-	(*WatchMockupsResponse)(nil),        // 5: lgtm.v1.WatchMockupsResponse
-	(*MockupStateList)(nil),             // 6: lgtm.v1.MockupStateList
-	(*MockupState)(nil),                 // 7: lgtm.v1.MockupState
-	(*MockScreen)(nil),                  // 8: lgtm.v1.MockScreen
-	(*MockComment)(nil),                 // 9: lgtm.v1.MockComment
-	(*MockChange)(nil),                  // 10: lgtm.v1.MockChange
-	(*MockComponent)(nil),               // 11: lgtm.v1.MockComponent
-	(*MockField)(nil),                   // 12: lgtm.v1.MockField
-	(*ScreenUse)(nil),                   // 13: lgtm.v1.ScreenUse
-	(*OpenMockFrameRequest)(nil),        // 14: lgtm.v1.OpenMockFrameRequest
-	(*OpenMockFrameResponse)(nil),       // 15: lgtm.v1.OpenMockFrameResponse
-	(*ReleaseMockFrameRequest)(nil),     // 16: lgtm.v1.ReleaseMockFrameRequest
-	(*ReleaseMockFrameResponse)(nil),    // 17: lgtm.v1.ReleaseMockFrameResponse
-	(*ApproveScreenRequest)(nil),        // 18: lgtm.v1.ApproveScreenRequest
-	(*ApproveScreenResponse)(nil),       // 19: lgtm.v1.ApproveScreenResponse
-	(*ApproveDesignRequest)(nil),        // 20: lgtm.v1.ApproveDesignRequest
-	(*ApproveDesignResponse)(nil),       // 21: lgtm.v1.ApproveDesignResponse
-	(*SendMockFeedbackRequest)(nil),     // 22: lgtm.v1.SendMockFeedbackRequest
-	(*SendMockFeedbackResponse)(nil),    // 23: lgtm.v1.SendMockFeedbackResponse
-	(*MarkMockChangesSeenRequest)(nil),  // 24: lgtm.v1.MarkMockChangesSeenRequest
-	(*MarkMockChangesSeenResponse)(nil), // 25: lgtm.v1.MarkMockChangesSeenResponse
-	(*WatchDesignFileRequest)(nil),      // 26: lgtm.v1.WatchDesignFileRequest
-	(*WatchDesignFileResponse)(nil),     // 27: lgtm.v1.WatchDesignFileResponse
-	(*DesignFileList)(nil),              // 28: lgtm.v1.DesignFileList
-	(*DesignFile)(nil),                  // 29: lgtm.v1.DesignFile
-	(*DesignFlow)(nil),                  // 30: lgtm.v1.DesignFlow
-	(*DesignComponent)(nil),             // 31: lgtm.v1.DesignComponent
-	(*DesignValue)(nil),                 // 32: lgtm.v1.DesignValue
-	(*CreateDesignFileRequest)(nil),     // 33: lgtm.v1.CreateDesignFileRequest
-	(*CreateDesignFileResponse)(nil),    // 34: lgtm.v1.CreateDesignFileResponse
-	(*OpenDesignEditorRequest)(nil),     // 35: lgtm.v1.OpenDesignEditorRequest
-	(*OpenDesignEditorResponse)(nil),    // 36: lgtm.v1.OpenDesignEditorResponse
-	(*FeedPosition)(nil),                // 37: lgtm.v1.FeedPosition
-	(*timestamppb.Timestamp)(nil),       // 38: google.protobuf.Timestamp
+	(*OpenDesignFlowFrameRequest)(nil),  // 4: lgtm.v1.OpenDesignFlowFrameRequest
+	(*OpenDesignFlowFrameResponse)(nil), // 5: lgtm.v1.OpenDesignFlowFrameResponse
+	(*WatchMockupsRequest)(nil),         // 6: lgtm.v1.WatchMockupsRequest
+	(*WatchMockupsResponse)(nil),        // 7: lgtm.v1.WatchMockupsResponse
+	(*MockupStateList)(nil),             // 8: lgtm.v1.MockupStateList
+	(*MockupState)(nil),                 // 9: lgtm.v1.MockupState
+	(*MockScreen)(nil),                  // 10: lgtm.v1.MockScreen
+	(*MockComment)(nil),                 // 11: lgtm.v1.MockComment
+	(*MockChange)(nil),                  // 12: lgtm.v1.MockChange
+	(*MockComponent)(nil),               // 13: lgtm.v1.MockComponent
+	(*MockField)(nil),                   // 14: lgtm.v1.MockField
+	(*ScreenUse)(nil),                   // 15: lgtm.v1.ScreenUse
+	(*OpenMockFrameRequest)(nil),        // 16: lgtm.v1.OpenMockFrameRequest
+	(*OpenMockFrameResponse)(nil),       // 17: lgtm.v1.OpenMockFrameResponse
+	(*ReleaseMockFrameRequest)(nil),     // 18: lgtm.v1.ReleaseMockFrameRequest
+	(*ReleaseMockFrameResponse)(nil),    // 19: lgtm.v1.ReleaseMockFrameResponse
+	(*ApproveScreenRequest)(nil),        // 20: lgtm.v1.ApproveScreenRequest
+	(*ApproveScreenResponse)(nil),       // 21: lgtm.v1.ApproveScreenResponse
+	(*ApproveDesignRequest)(nil),        // 22: lgtm.v1.ApproveDesignRequest
+	(*ApproveDesignResponse)(nil),       // 23: lgtm.v1.ApproveDesignResponse
+	(*SendMockFeedbackRequest)(nil),     // 24: lgtm.v1.SendMockFeedbackRequest
+	(*SendMockFeedbackResponse)(nil),    // 25: lgtm.v1.SendMockFeedbackResponse
+	(*MarkMockChangesSeenRequest)(nil),  // 26: lgtm.v1.MarkMockChangesSeenRequest
+	(*MarkMockChangesSeenResponse)(nil), // 27: lgtm.v1.MarkMockChangesSeenResponse
+	(*WatchDesignFileRequest)(nil),      // 28: lgtm.v1.WatchDesignFileRequest
+	(*WatchDesignFileResponse)(nil),     // 29: lgtm.v1.WatchDesignFileResponse
+	(*DesignFileList)(nil),              // 30: lgtm.v1.DesignFileList
+	(*DesignFile)(nil),                  // 31: lgtm.v1.DesignFile
+	(*DesignFlow)(nil),                  // 32: lgtm.v1.DesignFlow
+	(*DesignComponent)(nil),             // 33: lgtm.v1.DesignComponent
+	(*DesignValue)(nil),                 // 34: lgtm.v1.DesignValue
+	(*CreateDesignFileRequest)(nil),     // 35: lgtm.v1.CreateDesignFileRequest
+	(*CreateDesignFileResponse)(nil),    // 36: lgtm.v1.CreateDesignFileResponse
+	(*OpenDesignEditorRequest)(nil),     // 37: lgtm.v1.OpenDesignEditorRequest
+	(*OpenDesignEditorResponse)(nil),    // 38: lgtm.v1.OpenDesignEditorResponse
 	(*MapFrame)(nil),                    // 39: lgtm.v1.MapFrame
+	(*FeedPosition)(nil),                // 40: lgtm.v1.FeedPosition
+	(*timestamppb.Timestamp)(nil),       // 41: google.protobuf.Timestamp
 }
 var file_lgtm_v1_mockups_proto_depIdxs = []int32{
-	6,  // 0: lgtm.v1.WatchMockupsResponse.all:type_name -> lgtm.v1.MockupStateList
-	7,  // 1: lgtm.v1.WatchMockupsResponse.saved:type_name -> lgtm.v1.MockupState
-	37, // 2: lgtm.v1.WatchMockupsResponse.position:type_name -> lgtm.v1.FeedPosition
-	7,  // 3: lgtm.v1.MockupStateList.states:type_name -> lgtm.v1.MockupState
-	38, // 4: lgtm.v1.MockupState.approved_at:type_name -> google.protobuf.Timestamp
-	8,  // 5: lgtm.v1.MockupState.screens:type_name -> lgtm.v1.MockScreen
-	10, // 6: lgtm.v1.MockupState.changes:type_name -> lgtm.v1.MockChange
-	11, // 7: lgtm.v1.MockupState.components:type_name -> lgtm.v1.MockComponent
-	12, // 8: lgtm.v1.MockupState.fields:type_name -> lgtm.v1.MockField
-	13, // 9: lgtm.v1.MockupState.uses:type_name -> lgtm.v1.ScreenUse
-	9,  // 10: lgtm.v1.MockupState.comments:type_name -> lgtm.v1.MockComment
-	0,  // 11: lgtm.v1.MockScreen.kind:type_name -> lgtm.v1.ScreenKind
-	1,  // 12: lgtm.v1.MockScreen.status:type_name -> lgtm.v1.MockStatus
-	38, // 13: lgtm.v1.MockScreen.updated_at:type_name -> google.protobuf.Timestamp
-	9,  // 14: lgtm.v1.MockScreen.comments:type_name -> lgtm.v1.MockComment
-	38, // 15: lgtm.v1.MockComment.at:type_name -> google.protobuf.Timestamp
-	38, // 16: lgtm.v1.MockChange.at:type_name -> google.protobuf.Timestamp
-	2,  // 17: lgtm.v1.MockField.match:type_name -> lgtm.v1.FieldMatch
-	39, // 18: lgtm.v1.OpenMockFrameResponse.frame:type_name -> lgtm.v1.MapFrame
-	28, // 19: lgtm.v1.WatchDesignFileResponse.all:type_name -> lgtm.v1.DesignFileList
-	29, // 20: lgtm.v1.WatchDesignFileResponse.saved:type_name -> lgtm.v1.DesignFile
-	37, // 21: lgtm.v1.WatchDesignFileResponse.position:type_name -> lgtm.v1.FeedPosition
-	29, // 22: lgtm.v1.DesignFileList.files:type_name -> lgtm.v1.DesignFile
-	38, // 23: lgtm.v1.DesignFile.modified_at:type_name -> google.protobuf.Timestamp
-	30, // 24: lgtm.v1.DesignFile.flows:type_name -> lgtm.v1.DesignFlow
-	31, // 25: lgtm.v1.DesignFile.components:type_name -> lgtm.v1.DesignComponent
-	32, // 26: lgtm.v1.DesignFile.values:type_name -> lgtm.v1.DesignValue
-	3,  // 27: lgtm.v1.DesignValue.group:type_name -> lgtm.v1.DesignGroup
-	39, // 28: lgtm.v1.OpenDesignEditorResponse.frame:type_name -> lgtm.v1.MapFrame
-	4,  // 29: lgtm.v1.MockupService.WatchMockups:input_type -> lgtm.v1.WatchMockupsRequest
-	14, // 30: lgtm.v1.MockupService.OpenMockFrame:input_type -> lgtm.v1.OpenMockFrameRequest
-	16, // 31: lgtm.v1.MockupService.ReleaseMockFrame:input_type -> lgtm.v1.ReleaseMockFrameRequest
-	18, // 32: lgtm.v1.MockupService.ApproveScreen:input_type -> lgtm.v1.ApproveScreenRequest
-	20, // 33: lgtm.v1.MockupService.ApproveDesign:input_type -> lgtm.v1.ApproveDesignRequest
-	22, // 34: lgtm.v1.MockupService.SendMockFeedback:input_type -> lgtm.v1.SendMockFeedbackRequest
-	24, // 35: lgtm.v1.MockupService.MarkMockChangesSeen:input_type -> lgtm.v1.MarkMockChangesSeenRequest
-	26, // 36: lgtm.v1.MockupService.WatchDesignFile:input_type -> lgtm.v1.WatchDesignFileRequest
-	33, // 37: lgtm.v1.MockupService.CreateDesignFile:input_type -> lgtm.v1.CreateDesignFileRequest
-	35, // 38: lgtm.v1.MockupService.OpenDesignEditor:input_type -> lgtm.v1.OpenDesignEditorRequest
-	5,  // 39: lgtm.v1.MockupService.WatchMockups:output_type -> lgtm.v1.WatchMockupsResponse
-	15, // 40: lgtm.v1.MockupService.OpenMockFrame:output_type -> lgtm.v1.OpenMockFrameResponse
-	17, // 41: lgtm.v1.MockupService.ReleaseMockFrame:output_type -> lgtm.v1.ReleaseMockFrameResponse
-	19, // 42: lgtm.v1.MockupService.ApproveScreen:output_type -> lgtm.v1.ApproveScreenResponse
-	21, // 43: lgtm.v1.MockupService.ApproveDesign:output_type -> lgtm.v1.ApproveDesignResponse
-	23, // 44: lgtm.v1.MockupService.SendMockFeedback:output_type -> lgtm.v1.SendMockFeedbackResponse
-	25, // 45: lgtm.v1.MockupService.MarkMockChangesSeen:output_type -> lgtm.v1.MarkMockChangesSeenResponse
-	27, // 46: lgtm.v1.MockupService.WatchDesignFile:output_type -> lgtm.v1.WatchDesignFileResponse
-	34, // 47: lgtm.v1.MockupService.CreateDesignFile:output_type -> lgtm.v1.CreateDesignFileResponse
-	36, // 48: lgtm.v1.MockupService.OpenDesignEditor:output_type -> lgtm.v1.OpenDesignEditorResponse
-	39, // [39:49] is the sub-list for method output_type
-	29, // [29:39] is the sub-list for method input_type
-	29, // [29:29] is the sub-list for extension type_name
-	29, // [29:29] is the sub-list for extension extendee
-	0,  // [0:29] is the sub-list for field type_name
+	39, // 0: lgtm.v1.OpenDesignFlowFrameResponse.frame:type_name -> lgtm.v1.MapFrame
+	8,  // 1: lgtm.v1.WatchMockupsResponse.all:type_name -> lgtm.v1.MockupStateList
+	9,  // 2: lgtm.v1.WatchMockupsResponse.saved:type_name -> lgtm.v1.MockupState
+	40, // 3: lgtm.v1.WatchMockupsResponse.position:type_name -> lgtm.v1.FeedPosition
+	9,  // 4: lgtm.v1.MockupStateList.states:type_name -> lgtm.v1.MockupState
+	41, // 5: lgtm.v1.MockupState.approved_at:type_name -> google.protobuf.Timestamp
+	10, // 6: lgtm.v1.MockupState.screens:type_name -> lgtm.v1.MockScreen
+	12, // 7: lgtm.v1.MockupState.changes:type_name -> lgtm.v1.MockChange
+	13, // 8: lgtm.v1.MockupState.components:type_name -> lgtm.v1.MockComponent
+	14, // 9: lgtm.v1.MockupState.fields:type_name -> lgtm.v1.MockField
+	15, // 10: lgtm.v1.MockupState.uses:type_name -> lgtm.v1.ScreenUse
+	11, // 11: lgtm.v1.MockupState.comments:type_name -> lgtm.v1.MockComment
+	0,  // 12: lgtm.v1.MockScreen.kind:type_name -> lgtm.v1.ScreenKind
+	1,  // 13: lgtm.v1.MockScreen.status:type_name -> lgtm.v1.MockStatus
+	41, // 14: lgtm.v1.MockScreen.updated_at:type_name -> google.protobuf.Timestamp
+	11, // 15: lgtm.v1.MockScreen.comments:type_name -> lgtm.v1.MockComment
+	41, // 16: lgtm.v1.MockComment.at:type_name -> google.protobuf.Timestamp
+	41, // 17: lgtm.v1.MockChange.at:type_name -> google.protobuf.Timestamp
+	2,  // 18: lgtm.v1.MockField.match:type_name -> lgtm.v1.FieldMatch
+	39, // 19: lgtm.v1.OpenMockFrameResponse.frame:type_name -> lgtm.v1.MapFrame
+	30, // 20: lgtm.v1.WatchDesignFileResponse.all:type_name -> lgtm.v1.DesignFileList
+	31, // 21: lgtm.v1.WatchDesignFileResponse.saved:type_name -> lgtm.v1.DesignFile
+	40, // 22: lgtm.v1.WatchDesignFileResponse.position:type_name -> lgtm.v1.FeedPosition
+	31, // 23: lgtm.v1.DesignFileList.files:type_name -> lgtm.v1.DesignFile
+	41, // 24: lgtm.v1.DesignFile.modified_at:type_name -> google.protobuf.Timestamp
+	32, // 25: lgtm.v1.DesignFile.flows:type_name -> lgtm.v1.DesignFlow
+	33, // 26: lgtm.v1.DesignFile.components:type_name -> lgtm.v1.DesignComponent
+	34, // 27: lgtm.v1.DesignFile.values:type_name -> lgtm.v1.DesignValue
+	3,  // 28: lgtm.v1.DesignValue.group:type_name -> lgtm.v1.DesignGroup
+	39, // 29: lgtm.v1.OpenDesignEditorResponse.frame:type_name -> lgtm.v1.MapFrame
+	6,  // 30: lgtm.v1.MockupService.WatchMockups:input_type -> lgtm.v1.WatchMockupsRequest
+	16, // 31: lgtm.v1.MockupService.OpenMockFrame:input_type -> lgtm.v1.OpenMockFrameRequest
+	18, // 32: lgtm.v1.MockupService.ReleaseMockFrame:input_type -> lgtm.v1.ReleaseMockFrameRequest
+	20, // 33: lgtm.v1.MockupService.ApproveScreen:input_type -> lgtm.v1.ApproveScreenRequest
+	22, // 34: lgtm.v1.MockupService.ApproveDesign:input_type -> lgtm.v1.ApproveDesignRequest
+	24, // 35: lgtm.v1.MockupService.SendMockFeedback:input_type -> lgtm.v1.SendMockFeedbackRequest
+	26, // 36: lgtm.v1.MockupService.MarkMockChangesSeen:input_type -> lgtm.v1.MarkMockChangesSeenRequest
+	28, // 37: lgtm.v1.MockupService.WatchDesignFile:input_type -> lgtm.v1.WatchDesignFileRequest
+	35, // 38: lgtm.v1.MockupService.CreateDesignFile:input_type -> lgtm.v1.CreateDesignFileRequest
+	37, // 39: lgtm.v1.MockupService.OpenDesignEditor:input_type -> lgtm.v1.OpenDesignEditorRequest
+	4,  // 40: lgtm.v1.MockupService.OpenDesignFlowFrame:input_type -> lgtm.v1.OpenDesignFlowFrameRequest
+	7,  // 41: lgtm.v1.MockupService.WatchMockups:output_type -> lgtm.v1.WatchMockupsResponse
+	17, // 42: lgtm.v1.MockupService.OpenMockFrame:output_type -> lgtm.v1.OpenMockFrameResponse
+	19, // 43: lgtm.v1.MockupService.ReleaseMockFrame:output_type -> lgtm.v1.ReleaseMockFrameResponse
+	21, // 44: lgtm.v1.MockupService.ApproveScreen:output_type -> lgtm.v1.ApproveScreenResponse
+	23, // 45: lgtm.v1.MockupService.ApproveDesign:output_type -> lgtm.v1.ApproveDesignResponse
+	25, // 46: lgtm.v1.MockupService.SendMockFeedback:output_type -> lgtm.v1.SendMockFeedbackResponse
+	27, // 47: lgtm.v1.MockupService.MarkMockChangesSeen:output_type -> lgtm.v1.MarkMockChangesSeenResponse
+	29, // 48: lgtm.v1.MockupService.WatchDesignFile:output_type -> lgtm.v1.WatchDesignFileResponse
+	36, // 49: lgtm.v1.MockupService.CreateDesignFile:output_type -> lgtm.v1.CreateDesignFileResponse
+	38, // 50: lgtm.v1.MockupService.OpenDesignEditor:output_type -> lgtm.v1.OpenDesignEditorResponse
+	5,  // 51: lgtm.v1.MockupService.OpenDesignFlowFrame:output_type -> lgtm.v1.OpenDesignFlowFrameResponse
+	41, // [41:52] is the sub-list for method output_type
+	30, // [30:41] is the sub-list for method input_type
+	30, // [30:30] is the sub-list for extension type_name
+	30, // [30:30] is the sub-list for extension extendee
+	0,  // [0:30] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_v1_mockups_proto_init() }
@@ -2802,28 +2944,28 @@ func file_lgtm_v1_mockups_proto_init() {
 	}
 	file_lgtm_v1_common_proto_init()
 	file_lgtm_v1_map_proto_init()
-	file_lgtm_v1_mockups_proto_msgTypes[1].OneofWrappers = []any{
+	file_lgtm_v1_mockups_proto_msgTypes[3].OneofWrappers = []any{
 		(*WatchMockupsResponse_All)(nil),
 		(*WatchMockupsResponse_Saved)(nil),
 		(*WatchMockupsResponse_RemovedId)(nil),
 	}
-	file_lgtm_v1_mockups_proto_msgTypes[3].OneofWrappers = []any{}
 	file_lgtm_v1_mockups_proto_msgTypes[5].OneofWrappers = []any{}
-	file_lgtm_v1_mockups_proto_msgTypes[10].OneofWrappers = []any{}
-	file_lgtm_v1_mockups_proto_msgTypes[18].OneofWrappers = []any{}
-	file_lgtm_v1_mockups_proto_msgTypes[23].OneofWrappers = []any{
+	file_lgtm_v1_mockups_proto_msgTypes[7].OneofWrappers = []any{}
+	file_lgtm_v1_mockups_proto_msgTypes[12].OneofWrappers = []any{}
+	file_lgtm_v1_mockups_proto_msgTypes[20].OneofWrappers = []any{}
+	file_lgtm_v1_mockups_proto_msgTypes[25].OneofWrappers = []any{
 		(*WatchDesignFileResponse_All)(nil),
 		(*WatchDesignFileResponse_Saved)(nil),
 		(*WatchDesignFileResponse_RemovedId)(nil),
 	}
-	file_lgtm_v1_mockups_proto_msgTypes[25].OneofWrappers = []any{}
+	file_lgtm_v1_mockups_proto_msgTypes[27].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_lgtm_v1_mockups_proto_rawDesc), len(file_lgtm_v1_mockups_proto_rawDesc)),
 			NumEnums:      4,
-			NumMessages:   33,
+			NumMessages:   35,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

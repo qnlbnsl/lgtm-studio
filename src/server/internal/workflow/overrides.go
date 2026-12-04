@@ -79,6 +79,7 @@ func Marshal(w *webv1.Workflow) ([]byte, error) {
 type place struct {
 	scope        webv1.WorkflowScope
 	repositoryID string
+	folder       string
 }
 
 // column is the scope's word in the overrides' tables.

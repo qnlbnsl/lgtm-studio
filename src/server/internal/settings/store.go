@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"net/url"
+	"path"
 	"regexp"
 	"strconv"
 	"strings"
@@ -151,6 +152,9 @@ func check(s *lgtmv1.ServiceSettings) (*lgtmv1.ServiceSettings, error) {
 	if !validStall(s.GetStall()) || !validWorkspace(s.GetWorkspaceFolder()) {
 		return nil, errInvalid
 	}
+	if s.WorkspaceFolder != "" {
+		s.WorkspaceFolder = path.Clean(s.WorkspaceFolder)
+	}
 	return normalize(s), nil
 }
 
@@ -171,6 +175,11 @@ func validStall(w *lgtmv1.StallWatch) bool {
 func validWorkspace(folder string) bool {
 	if folder == "" {
 		return true
+	}
+	for component := range strings.SplitSeq(folder, "/") {
+		if component == ".." {
+			return false
+		}
 	}
 	return len(folder) <= maxWorkspaceBytes && utf8.ValidString(folder) && !strings.ContainsFunc(folder, unicode.IsControl) &&
 		(strings.HasPrefix(folder, "/") || folder == "~" || strings.HasPrefix(folder, "~/"))

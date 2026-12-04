@@ -270,3 +270,29 @@ WHERE c.machine_id = $1 AND c.action = 'push_branch' AND c.dispatched
 	}
 	return commandID, branch, rows.Err()
 }
+
+// PendingMergeSync authorizes a fetch only for the matching dispatched sync of this machine.
+func PendingMergeSync(ctx context.Context, tx *store.Tx, machineID, folderID, commandID string) (branch, repository string, err error) {
+	var payload []byte
+	err = tx.QueryRow(ctx, `
+SELECT c.payload FROM link_commands c JOIN link_connections l
+  ON l.machine_id = c.machine_id AND l.stream_id = c.sent_stream_id
+WHERE c.id = $1 AND c.machine_id = $2 AND c.action = 'merge_branch' AND c.dispatched
+    AND c.outcome IS NULL AND c.staged_outcome IS NULL AND c.expires_at > clock_timestamp()`, commandID, machineID).Scan(&payload)
+	refused := connect.NewError(connect.CodePermissionDenied, errors.New("There is no active merge sync for this folder."))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", "", refused
+	}
+	if err != nil {
+		return "", "", err
+	}
+	var command linkv1.Command
+	if err := proto.Unmarshal(payload, &command); err != nil {
+		return "", "", errStoredCommand
+	}
+	merge := command.GetMergeBranch()
+	if merge.GetGithubSync() == nil || merge.GetGithubSync().GetFolderId() != folderID {
+		return "", "", refused
+	}
+	return merge.GetBranch(), merge.GetGithubSync().GetRepository(), nil
+}

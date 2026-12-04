@@ -116,6 +116,7 @@ type Options struct {
 
 // Part keeps the action runs and answers ActionService.
 type Part struct {
+	prepareMerge func(context.Context, string) error
 	lgtmv1connect.UnimplementedActionServiceHandler
 
 	store    *store.Store

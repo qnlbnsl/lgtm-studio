@@ -45,8 +45,8 @@ SELECT a.id, a.project_id, a.machine_id, a.name, a.harness, a.model_id, a.effort
            SELECT 1 FROM agents AS l WHERE a.role <> 'lead' AND l.id = a.started_by_agent_id AND l.branch IS NOT NULL
        ) OR EXISTS (
            SELECT 1 FROM projects AS p JOIN repository_folders AS f
-               ON f.id = p.folder_id AND f.machine_id = p.machine_id AND f.repository_id = p.repository_id
-           WHERE p.id = a.project_id AND p.machine_id = a.machine_id
+               ON f.id = coalesce(a.checkout_folder_id, p.folder_id) AND f.machine_id = a.machine_id AND f.repository_id = p.repository_id
+           WHERE p.id = a.project_id
              AND (f.held_by_agent_id IS NULL
                  OR f.held_by_agent_id = CASE WHEN a.role <> 'lead' THEN a.started_by_agent_id END)
              AND NOT EXISTS (
@@ -74,7 +74,7 @@ SELECT a.id, a.project_id, a.machine_id, a.name, a.harness, a.model_id, a.effort
 FROM (SELECT a.* FROM agents a WHERE NOT EXISTS (
     SELECT FROM projects p WHERE p.id = a.project_id AND p.deleted
 )) AS a
-LEFT JOIN projects AS pk ON pk.id = a.project_id AND pk.machine_id = a.machine_id
+LEFT JOIN projects AS pk ON pk.id = a.project_id
 LEFT JOIN machines AS m ON m.id = a.machine_id`
 
 const choiceCollectionSelect = `SELECT id, machine_id, harness, result FROM harness_choices WHERE present`
@@ -224,8 +224,8 @@ AND NOT EXISTS (SELECT FROM projects p WHERE p.id = a.project_id AND p.deleted) 
 // because a hold on that folder changes whether each can be resumed.
 func recordFolderNeighbours(ctx context.Context, tx *store.Tx, folderID, agentID string) error {
 	return recordFinalLeads(ctx, tx, `
-SELECT a.id FROM agents AS a JOIN projects AS p ON p.id = a.project_id AND p.machine_id = a.machine_id
-WHERE p.folder_id = $1 AND NOT p.deleted AND a.id <> $2 AND a.state IN ('stopped', 'failed') ORDER BY a.id`,
+SELECT a.id FROM agents AS a JOIN projects AS p ON p.id = a.project_id
+WHERE coalesce(a.checkout_folder_id, p.folder_id) = $1 AND NOT p.deleted AND a.id <> $2 AND a.state IN ('stopped', 'failed') ORDER BY a.id`,
 		folderID, agentID)
 }
 
@@ -233,7 +233,7 @@ WHERE p.folder_id = $1 AND NOT p.deleted AND a.id <> $2 AND a.state IN ('stopped
 func recordLeadFolderNeighbours(ctx context.Context, tx *store.Tx, agentID string) error {
 	var folderID string
 	err := tx.QueryRow(ctx, `
-SELECT p.folder_id FROM agents AS a JOIN projects AS p ON p.id = a.project_id AND p.machine_id = a.machine_id
+SELECT coalesce(a.checkout_folder_id, p.folder_id) FROM agents AS a JOIN projects AS p ON p.id = a.project_id
 WHERE a.id = $1`, agentID).Scan(&folderID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil

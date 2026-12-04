@@ -98,8 +98,8 @@ async function keyedCall<T>(scope: SessionScope, retained: string, call: (option
 }
 
 /** Approves the merge of a project into the repository's base branch. */
-export async function approveMerge(scope: SessionScope, projectId: string): Promise<ProjectRecord | undefined> {
-  const reply = await keyedCall(scope, 'approve:' + projectId, (options) => scope.clients.projects.approveMerge({ projectId }, options));
+export async function approveMerge(scope: SessionScope, projectId: string, reviewedHead = ''): Promise<ProjectRecord | undefined> {
+  const reply = await keyedCall(scope, 'approve:' + projectId + ':' + reviewedHead, (options) => scope.clients.projects.approveMerge({ projectId, reviewedHead }, options));
   return reply.project;
 }
 

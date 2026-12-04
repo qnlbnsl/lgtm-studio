@@ -25,9 +25,35 @@ func (s *Service) OpenPullRequest(ctx context.Context, projectID, remote string,
 	if strings.TrimSpace(pull.Title) == "" || pull.Head == "" || pull.Base == "" {
 		return "", connect.NewError(connect.CodeInvalidArgument, errors.New("A pull request requires a title, a head and a base."))
 	}
-	var credential, repository string
+	credential, repository, err := s.pullCredentials(ctx, projectID, remote)
+	if err != nil {
+		return "", err
+	}
+	var reply struct {
+		URL string `json:"html_url"`
+	}
+	if err := s.openPullRequest(ctx, credential, repository, pull, &reply); err != nil {
+		return "", err
+	}
+	if reply.URL == "" {
+		return "", publicError(errGitHubReply)
+	}
+	return reply.URL, nil
+}
+
+func (s *Service) openPullRequest(ctx context.Context, credential, repository string, pull PullRequest, reply any) error {
+	if err := s.github.post(ctx, credential, "/repos/"+repository+"/pulls", pull, reply); err != nil {
+		if rate := s.rateLimitError(err); rate != nil {
+			return rate
+		}
+		return publicError(err)
+	}
+	return nil
+}
+
+func (s *Service) pullCredentials(ctx context.Context, projectID, remote string) (credential, repository string, err error) {
 	var refusal error
-	err := s.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+	err = s.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
 		choice, err := settings.Git(ctx, tx, projectID, remote)
 		if err != nil {
 			return err
@@ -52,24 +78,12 @@ func (s *Service) OpenPullRequest(ctx context.Context, projectID, remote string,
 	})
 	if err != nil {
 		if refusal != nil && connect.CodeOf(refusal) != connect.CodeUnknown {
-			return "", refusal
+			return "", "", refusal
 		}
-		return "", publicError(err)
+		return "", "", publicError(err)
 	}
 	if refusal != nil {
-		return "", refusal
+		return "", "", refusal
 	}
-	var reply struct {
-		URL string `json:"html_url"`
-	}
-	if err := s.github.post(ctx, credential, "/repos/"+repository+"/pulls", pull, &reply); err != nil {
-		if rate := s.rateLimitError(err); rate != nil {
-			return "", rate
-		}
-		return "", publicError(err)
-	}
-	if reply.URL == "" {
-		return "", publicError(errGitHubReply)
-	}
-	return reply.URL, nil
+	return credential, repository, nil
 }

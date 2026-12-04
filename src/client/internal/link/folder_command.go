@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/folders"
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/publish"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/testsource"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -335,7 +336,7 @@ func (h *commandHandler) runMerge(ctx context.Context, id string, request *linkv
 	completion := runnerCompletion{id: id, outcome: outcomeExpired}
 	if canStart() {
 		filter := h.filter
-		result, err := mergeBranch(ctx, request, folders.MergeOptions{
+		result, err := h.mergeOrSync(ctx, id, request, folders.MergeOptions{
 			Workspace: h.runner.repositoryRoot,
 			SafeKey:   func(value string) bool { return !filter.ContainsSecret(value) },
 		})
@@ -366,6 +367,34 @@ func (h *commandHandler) runMerge(ctx context.Context, id string, request *linkv
 		}
 	}
 	h.complete(ctx, completion)
+}
+
+func (h *commandHandler) mergeOrSync(ctx context.Context, id string, request *linkv1.MergeBranch, opts folders.MergeOptions) (folders.MergeResult, error) {
+	sync := request.GetGithubSync()
+	if sync == nil {
+		return mergeBranch(ctx, request, opts)
+	}
+	failed := folders.MergeResult{Refusal: linkv1.MergeRefusal_MERGE_REFUSAL_FAILED}
+	calls, ok := h.pushTokens.(*Calls)
+	if !ok || !validLinkCommandID(sync.GetFolderId()) {
+		return failed, nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, folders.MergeLimit)
+	defer cancel()
+	checkout, _ := folders.OpenReserved(ctx, request.GetResolvedPath(), request.FirstCommit)
+	if checkout == nil {
+		return failed, nil
+	}
+	defer checkout.Dir.Close()
+	credentials, err := calls.getPushToken(ctx, sync.GetFolderId(), id)
+	if err != nil {
+		return failed, nil
+	}
+	refusal := publish.FastForwardGitHubMerge(ctx, checkout.Path, request.GetTarget(), sync, credentials)
+	if refusal != linkv1.MergeRefusal_MERGE_REFUSAL_UNSPECIFIED {
+		return folders.MergeResult{Refusal: refusal}, nil
+	}
+	return folders.MergeResult{Done: &linkv1.MergeDone{MergeCommit: sync.GetCommit(), BranchHead: sync.GetCommit()}}, nil
 }
 
 // conflictedPaths keeps at most 50 paths within the budget of one event, and says when it cut.

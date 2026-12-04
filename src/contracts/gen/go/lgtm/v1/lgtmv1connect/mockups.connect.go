@@ -65,6 +65,9 @@ const (
 	// MockupServiceOpenDesignEditorProcedure is the fully-qualified name of the MockupService's
 	// OpenDesignEditor RPC.
 	MockupServiceOpenDesignEditorProcedure = "/lgtm.v1.MockupService/OpenDesignEditor"
+	// MockupServiceOpenDesignFlowFrameProcedure is the fully-qualified name of the MockupService's
+	// OpenDesignFlowFrame RPC.
+	MockupServiceOpenDesignFlowFrameProcedure = "/lgtm.v1.MockupService/OpenDesignFlowFrame"
 )
 
 // MockupServiceClient is a client for the lgtm.v1.MockupService service.
@@ -89,6 +92,8 @@ type MockupServiceClient interface {
 	CreateDesignFile(context.Context, *connect.Request[v1.CreateDesignFileRequest]) (*connect.Response[v1.CreateDesignFileResponse], error)
 	// OpenDesignEditor returns a short-lived address of the editor of the design file.
 	OpenDesignEditor(context.Context, *connect.Request[v1.OpenDesignEditorRequest]) (*connect.Response[v1.OpenDesignEditorResponse], error)
+	// OpenDesignFlowFrame returns a short-lived address of a recorded flow page.
+	OpenDesignFlowFrame(context.Context, *connect.Request[v1.OpenDesignFlowFrameRequest]) (*connect.Response[v1.OpenDesignFlowFrameResponse], error)
 }
 
 // NewMockupServiceClient constructs a client for the lgtm.v1.MockupService service. By default, it
@@ -162,6 +167,12 @@ func NewMockupServiceClient(httpClient connect.HTTPClient, baseURL string, opts 
 			connect.WithSchema(mockupServiceMethods.ByName("OpenDesignEditor")),
 			connect.WithClientOptions(opts...),
 		),
+		openDesignFlowFrame: connect.NewClient[v1.OpenDesignFlowFrameRequest, v1.OpenDesignFlowFrameResponse](
+			httpClient,
+			baseURL+MockupServiceOpenDesignFlowFrameProcedure,
+			connect.WithSchema(mockupServiceMethods.ByName("OpenDesignFlowFrame")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -177,6 +188,7 @@ type mockupServiceClient struct {
 	watchDesignFile     *connect.Client[v1.WatchDesignFileRequest, v1.WatchDesignFileResponse]
 	createDesignFile    *connect.Client[v1.CreateDesignFileRequest, v1.CreateDesignFileResponse]
 	openDesignEditor    *connect.Client[v1.OpenDesignEditorRequest, v1.OpenDesignEditorResponse]
+	openDesignFlowFrame *connect.Client[v1.OpenDesignFlowFrameRequest, v1.OpenDesignFlowFrameResponse]
 }
 
 // WatchMockups calls lgtm.v1.MockupService.WatchMockups.
@@ -229,6 +241,11 @@ func (c *mockupServiceClient) OpenDesignEditor(ctx context.Context, req *connect
 	return c.openDesignEditor.CallUnary(ctx, req)
 }
 
+// OpenDesignFlowFrame calls lgtm.v1.MockupService.OpenDesignFlowFrame.
+func (c *mockupServiceClient) OpenDesignFlowFrame(ctx context.Context, req *connect.Request[v1.OpenDesignFlowFrameRequest]) (*connect.Response[v1.OpenDesignFlowFrameResponse], error) {
+	return c.openDesignFlowFrame.CallUnary(ctx, req)
+}
+
 // MockupServiceHandler is an implementation of the lgtm.v1.MockupService service.
 type MockupServiceHandler interface {
 	// WatchMockups sends the mockups of a project or a repository, then each change.
@@ -251,6 +268,8 @@ type MockupServiceHandler interface {
 	CreateDesignFile(context.Context, *connect.Request[v1.CreateDesignFileRequest]) (*connect.Response[v1.CreateDesignFileResponse], error)
 	// OpenDesignEditor returns a short-lived address of the editor of the design file.
 	OpenDesignEditor(context.Context, *connect.Request[v1.OpenDesignEditorRequest]) (*connect.Response[v1.OpenDesignEditorResponse], error)
+	// OpenDesignFlowFrame returns a short-lived address of a recorded flow page.
+	OpenDesignFlowFrame(context.Context, *connect.Request[v1.OpenDesignFlowFrameRequest]) (*connect.Response[v1.OpenDesignFlowFrameResponse], error)
 }
 
 // NewMockupServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -320,6 +339,12 @@ func NewMockupServiceHandler(svc MockupServiceHandler, opts ...connect.HandlerOp
 		connect.WithSchema(mockupServiceMethods.ByName("OpenDesignEditor")),
 		connect.WithHandlerOptions(opts...),
 	)
+	mockupServiceOpenDesignFlowFrameHandler := connect.NewUnaryHandler(
+		MockupServiceOpenDesignFlowFrameProcedure,
+		svc.OpenDesignFlowFrame,
+		connect.WithSchema(mockupServiceMethods.ByName("OpenDesignFlowFrame")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/lgtm.v1.MockupService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case MockupServiceWatchMockupsProcedure:
@@ -342,6 +367,8 @@ func NewMockupServiceHandler(svc MockupServiceHandler, opts ...connect.HandlerOp
 			mockupServiceCreateDesignFileHandler.ServeHTTP(w, r)
 		case MockupServiceOpenDesignEditorProcedure:
 			mockupServiceOpenDesignEditorHandler.ServeHTTP(w, r)
+		case MockupServiceOpenDesignFlowFrameProcedure:
+			mockupServiceOpenDesignFlowFrameHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -389,4 +416,8 @@ func (UnimplementedMockupServiceHandler) CreateDesignFile(context.Context, *conn
 
 func (UnimplementedMockupServiceHandler) OpenDesignEditor(context.Context, *connect.Request[v1.OpenDesignEditorRequest]) (*connect.Response[v1.OpenDesignEditorResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.MockupService.OpenDesignEditor is not implemented"))
+}
+
+func (UnimplementedMockupServiceHandler) OpenDesignFlowFrame(context.Context, *connect.Request[v1.OpenDesignFlowFrameRequest]) (*connect.Response[v1.OpenDesignFlowFrameResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.MockupService.OpenDesignFlowFrame is not implemented"))
 }

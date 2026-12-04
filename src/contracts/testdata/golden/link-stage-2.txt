@@ -63,6 +63,7 @@ message lgtm.link.v1.ReadAttachmentResponse
   2 size uint64
 message lgtm.link.v1.GetPushTokenRequest
   1 folder_id string
+  2 merge_command_id string
 message lgtm.link.v1.GetPushTokenResponse
   1 token string
   2 expires_at google.protobuf.Timestamp

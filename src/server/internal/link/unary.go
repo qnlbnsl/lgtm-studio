@@ -241,7 +241,8 @@ func (s *Service) GetSignIn(ctx context.Context, req *connect.Request[linkv1.Get
 func (s *Service) GetPushToken(ctx context.Context, req *connect.Request[linkv1.GetPushTokenRequest]) (*connect.Response[linkv1.GetPushTokenResponse], error) {
 	msg := req.Msg
 	response, err := serveUnaryLink(ctx, s, req.Header().Values(linkTokenHeader),
-		runUUID.MatchString(msg.GetFolderId()) && proto.Size(msg) <= unaryLinkLimit,
+		runUUID.MatchString(msg.GetFolderId()) &&
+			(msg.GetMergeCommandId() == "" || runUUID.MatchString(msg.GetMergeCommandId())) && proto.Size(msg) <= unaryLinkLimit,
 		func(ctx context.Context, tx *store.Tx, _ *State, machineID, _ string) (*linkv1.GetPushTokenResponse, error) {
 			if s.getPushToken == nil {
 				return nil, connect.NewError(connect.CodeUnimplemented, errors.New("No part answers requests for push credentials."))

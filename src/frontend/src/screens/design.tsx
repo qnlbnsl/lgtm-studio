@@ -10,7 +10,7 @@ import { byId, agentOf, projectOf, routeForAgent } from '../data';
 import * as act from '../actions';
 import * as mocks from '../live/mocks';
 import { Menu, Avatar, Dialog, registerDialog } from '../ui';
-import { createDesignFile, openDesignEditor, openMockFrame, useDesignFile, useMockAction, type MockupPlace, type MockPage } from '../server/mockups';
+import { createDesignFile, openDesignEditor, openDesignFlowFrame, openMockFrame, useDesignFile, useMockAction, type MockupPlace, type MockPage } from '../server/mockups';
 import { reason } from '../server/sync';
 import tokensCss from '@mock/css/tokens.css?url';
 import type { ComponentChildren } from 'preact';
@@ -321,15 +321,17 @@ function flowLayout(frames: FlowFrame[]) {
 }
 // A frame loads a live copy of the website only when the owner opens it, and one frame at a time (issue 616).
 // The other frames show their name, so a flow of eight frames starts one copy, not eight.
-function FlowSheet({ frames, c, page, recorded = false }: { frames: FlowFrame[]; c: CanvasState; page: string; recorded?: boolean }) {
+function FlowSheet({ frames, c, page, recorded }: { frames: FlowFrame[]; c: CanvasState; page: string; recorded?: { repositoryId: string; commit: string } }) {
   const { screens, w, h } = flowLayout(frames.length ? frames : [F(page, null, null)]);
-  const [opened, setOpened] = useState<string | null>(null);
+  const [opened, setOpened] = useState<{ cell: string; attempt: number } | null>(null);
   return <div class="dz-flow" style={{ width: w + 'px', height: h + 'px' }}>
     {screens.map((row, ri) => row.frames.map((f, ci) => { const x = ci * (FW + GX), y = ri * (FH + GY); const name = f.state ? `${f.screen} / ${f.state}` : f.screen;
-      return <button type="button" key={name} class={cx('dz-frame', !f.addr && 'dashed')} style={{ left: x + 'px', top: y + 'px', width: FW + 'px', height: FH + 'px' }} aria-label={name} onClick={() => { setOpened(name); c.focus(x, y - 60, FW, FH + 60); }}>
+      const cell = `${ri}:${ci}`;
+      return <button type="button" key={cell} class={cx('dz-frame', !f.addr && 'dashed')} style={{ left: x + 'px', top: y + 'px', width: FW + 'px', height: FH + 'px' }} aria-label={name} onClick={() => { setOpened({ cell, attempt: (opened?.attempt ?? 0) + 1 }); c.focus(x, y - 60, FW, FH + 60); }}>
         <span class="dz-fname"><b>{frames.length ? name : page}</b>{f.addr && <span class="mono">{f.addr}</span>}</span>
-        {f.addr && !recorded && !FRAMED && opened === name ? <iframe src={'./#' + f.addr} title={name} tabindex={-1} aria-hidden="true" inert />
-          : recorded && opened === name && f.addr ? <span class="dz-ph mono">{f.addr}</span>
+        {f.addr && !recorded && !FRAMED && opened?.cell === cell ? <iframe src={'./#' + f.addr} title={name} tabindex={-1} aria-hidden="true" inert />
+          : recorded && opened?.cell === cell && f.addr ? <ServerDesignFrame key={opened.attempt} title={name}
+            flow={{ ...recorded, screen: f.screen, state: f.state ?? '', path: f.addr }} />
           : <span class="dz-ph">
             {frames.length ? (f.addr ? name : tx('design.flow_sheet.opens_from_screen', { screen: row.frames[0] === f && ri > 0 ? screens[ri - 1]!.name : f.screen })) : tx('design.flow_sheet.create_the_page', { page })}
           </span>}
@@ -612,8 +614,10 @@ function RecordedDesign({ cat, design, repoId }: { cat: string; design: RepoDesi
 }
 
 // A display address is leased to this frame. Closing it also releases an address whose reply was still in flight.
-export function ServerDesignFrame({ place, page, title, width = '100%', height = '100%', interactive = false }: {
-  place: MockupPlace; page?: MockPage; title: string; width?: number | string; height?: number | string; interactive?: boolean;
+type DesignFrameTarget = { place: MockupPlace; page?: MockPage; flow?: never }
+  | { place?: never; page?: never; flow: { repositoryId: string; commit: string; screen: string; state: string; path: string } };
+export function ServerDesignFrame({ place, page, flow, title, width = '100%', height = '100%', interactive = false }: DesignFrameTarget & {
+  title: string; width?: number | string; height?: number | string; interactive?: boolean;
 }) {
   const [url, setUrl] = useState('');
   const [error, setError] = useState('');
@@ -623,7 +627,8 @@ export function ServerDesignFrame({ place, page, title, width = '100%', height =
     let release: (() => Promise<void>) | undefined;
     void (async () => {
       try {
-        const frame = await (page ? openMockFrame(place, page) : openDesignEditor(place));
+        const frame = await (flow ? openDesignFlowFrame(flow.repositoryId, flow.commit, { screen: flow.screen, state: flow.state, path: flow.path })
+          : page ? openMockFrame(place, page) : openDesignEditor(place));
         if (closed) { void frame.release(); return; }
         release = frame.release;
         setUrl(frame.url);
@@ -631,14 +636,16 @@ export function ServerDesignFrame({ place, page, title, width = '100%', height =
     })();
     return () => { closed = true; void release?.(); };
   }, [attempt]);
+  if (error && flow) return <span class="dz-ph" role="alert">{error}</span>;
   if (error) return <div class="row" style={{ flexWrap: 'wrap' }} role="alert">
     <span>{error}</span>
     <button type="button" class="btn sm" onClick={() => { setError(''); retry((n) => n + 1); }}>{tx('mocks.server.retry')}</button>
   </div>;
-  if (!url) return <p class="muted" role="status">{tx('app.app.loading')}</p>;
+  if (!url) return flow ? <span class="dz-ph" role="status">{tx('app.app.loading')}</span>
+    : <p class="muted" role="status">{tx('app.app.loading')}</p>;
   return <iframe
     title={title} src={url} referrerPolicy="no-referrer"
-    sandbox={page ? 'allow-scripts allow-popups' : 'allow-scripts allow-popups allow-forms allow-same-origin allow-downloads'}
+    sandbox={page || flow ? 'allow-scripts allow-popups' : 'allow-scripts allow-popups allow-forms allow-same-origin allow-downloads'}
     tabindex={interactive ? 0 : -1}
     style={{
       width: typeof width === 'number' ? `${width}px` : width,
@@ -708,11 +715,11 @@ export function ServerRepoDesign({ repositoryId, base, catSlug, itemSlug }: {
     </div>
     {(error || creation.error) && <p role="alert" class="page warn-text">{creation.error || error}</p>}
     {file === undefined && !error ? <p class="page muted" role="status">{tx('app.app.loading')}</p>
-      : <ServerDesignCanvas key={JSON.stringify([cat, item, file?.commit, file?.exists])} cat={cat} item={item} file={file} />}
+      : <ServerDesignCanvas key={JSON.stringify([repositoryId, cat, item, file?.commit, file?.exists, file?.flows])} repositoryId={repositoryId} cat={cat} item={item} file={file} />}
   </div>;
 }
 
-function ServerDesignCanvas({ cat, item, file }: { cat: string; item: string; file?: DesignFile | null }) {
+function ServerDesignCanvas({ repositoryId, cat, item, file }: { repositoryId: string; cat: string; item: string; file?: DesignFile | null }) {
   const c = useCanvas({ initial: cat === 'Screens' ? 0.2 : 1 });
   const flows = (file?.flows ?? []).filter((flow) => flow.screen === item).map((flow) => F(flow.screen, flow.state || null, flow.path));
   const components = (file?.components ?? []).filter((component) => item === 'Overview' || component.group === item);
@@ -720,7 +727,7 @@ function ServerDesignCanvas({ cat, item, file }: { cat: string; item: string; fi
   return <>
     <div class="dz-bar" style={{ justifyContent: 'end' }}><ZoomControls c={c} /></div>
     <Canvas c={c} empty={!file?.exists} label={<b>{cat} / {item}</b>}>
-      {cat === 'Screens' ? (flows.length ? <FlowSheet frames={flows} c={c} page={item} recorded />
+      {cat === 'Screens' ? (file && flows.length ? <FlowSheet frames={flows} c={c} page={item} recorded={{ repositoryId, commit: file.commit }} />
         : <p class="muted" data-empty>{tx('design.recorded_design.no_flows')}</p>)
         : cat === 'Components' ? <div class="dz-sheet">
           {components.length ? <div class="dz-comps">

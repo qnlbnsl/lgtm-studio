@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { Code, ConnectError, type CallOptions } from '@connectrpc/connect';
-import { MockupService, type DesignFile, type MockupState } from '@lgtm/api/mockups';
+import { MockupService, type DesignFile, type DesignFlow, type MockupState } from '@lgtm/api/mockups';
 import type { MapFrame } from '@lgtm/api/map';
 import { t } from '../texts';
 import { actionOptions, actionReplayWindow, requestKey } from './agent-actions';
@@ -175,4 +175,9 @@ export function openMockFrame(place: MockupPlace, page: MockPage) {
 export function openDesignEditor(place: MockupPlace) {
   const scope = session();
   return openFrame(scope, (options) => scope.clients.mockups.openDesignEditor(place, options));
+}
+
+export function openDesignFlowFrame(repositoryId: string, commit: string, flow: Pick<DesignFlow, 'screen' | 'state' | 'path'>) {
+  const scope = session();
+  return openFrame(scope, (options) => scope.clients.mockups.openDesignFlowFrame({ repositoryId, commit, ...flow }, options));
 }

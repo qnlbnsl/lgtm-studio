@@ -30,6 +30,9 @@ import { agentRunsLine, harnessName } from '../harnesses';
 import * as work from '../server/work-records';
 import { PhaseScope, SprintLane } from '../server/work-records';
 import { MainBranch } from './main-branch';
+import * as actions from '../server/actions';
+import * as co from '../server/checkouts';
+import type { FullRunWeek } from '@lgtm/api/actions';
 
 // ---- made-up numbers that stay the same --------------------------------------------
 function rng(seed: string): () => number {
@@ -361,6 +364,83 @@ function ServerThroughput({ p, now }: { p: Project; now: number }) {
   </Widget>;
 }
 
+function ServerCenterChecks({ project, now }: { project: Project; now: number }) {
+  const { runs, ready } = actions.useActionRuns(captureSession(), project.id);
+  const base = `/p/${project.id}/actions`;
+  return <Widget title={t('center.checks.checks')} to={base}>
+    <ul class="cc-rows" aria-busy={!ready}>
+      {[actions.ActionRole.CHECK, actions.ActionRole.FULL_RUN].map((role) => {
+        const run = actions.newestOf(runs, role, project.branch);
+        const tone = run && actions.tone(run.state);
+        const dot = tone === 'fail' ? 'failed' : tone === 'pass' ? 'working' : tone === 'run' || tone === 'queued' ? 'waiting' : 'idle';
+        const tests = run?.tests;
+        const to = run ? base + '?' + new URLSearchParams({ action: actions.slugOf(run.path), run: run.id }) : base;
+        const count = tests && (tests.failed
+          ? t('center.checks.count_failures_of_fmt', { count: tests.failed, fmt: fmt(tests.passed + tests.failed) })
+          : t('center.checks.fmt_passed', { fmt: fmt(tests.passed) }));
+        return <li key={role}><a class="cc-row check" href={href(to)}>
+          <i class={cx('dot', dot)} />
+          <span class="who">{t(role === actions.ActionRole.CHECK ? 'action_runs.role.check' : 'action_runs.role.full_run')}</span>
+          <span class={cx('what truncate', tone === 'fail' && 'error-text')}>{run
+            ? [actions.stateWord(run.state), count].filter(Boolean).join(' · ')
+            : t(ready ? 'center.checks.no_run' : 'app.app.loading')}</span>
+          {run && <span class="age num">{t('center.checks.ago', { ago: ago(actions.createdMs(run), now) })}</span>}
+        </a></li>;
+      })}
+    </ul>
+  </Widget>;
+}
+
+function ServerProjectUsage({ project, now }: { project: Project; now: number }) {
+  const scope = captureSession();
+  const { from, until } = periodBounds('month', now);
+  const [read, setRead] = useState<{ tokens?: bigint; error?: string }>({});
+  useEffect(() => {
+    if (!scope) return;
+    let current = true;
+    setRead({});
+    void readUsage(scope, {
+      from, until, groupBy: UsageDimension.UNSPECIFIED,
+      filters: [{ dimension: UsageDimension.PROJECT, key: project.id }], pageSize: 0, pageToken: '',
+    }).then(
+      (reply) => { if (current && scope.isCurrent()) setRead({ tokens: reply.parentTotal?.tokens ?? 0n }); },
+      (error) => { if (current && scope.isCurrent()) setRead({ error: reason(error) }); },
+    );
+    return () => { current = false; };
+  }, [scope, project.id, from, until]);
+  return <Widget title={t('center.spend.usage')} to="/usage">
+    {read.tokens !== undefined ? <Figure name={t('center.spend.tokens_used')} value={formatTokens(read.tokens)} />
+      : read.error ? <p class="cc-none error-text" role="alert">{read.error}</p>
+      : <p class="cc-none muted" role="status">{t('app.app.loading')}</p>}
+  </Widget>;
+}
+
+function ServerRecentCommits({ project, now }: { project: Project; now: number }) {
+  const place = co.placeView({ projectId: project.id });
+  const checkout = place.checkouts.find((c) => c.kind === co.CheckoutKind.PROJECT);
+  const key = co.refKey(checkout?.ref);
+  const view = key ? co.checkoutView(key) : undefined;
+  useEffect(() => { if (key) void co.loadHistory(key); }, [key]);
+  const base = `/p/${project.id}`;
+  const commits = view?.commits.slice(0, 5) ?? [];
+  const error = place.error || view?.historyError;
+  return <Widget title={t('center.recent.recent_commits')} to={base + '/git'} wide>
+    {error && <p class="cc-none error-text" role="alert">{error}</p>}
+    {commits.length ? <ul class="cc-rows">
+      {commits.map((commit) => <li key={commit.hash}>
+        <a class="cc-row commit" href={href(co.commitPath(base, key, commit.hash))}>
+          <Icon name={commit.parents.length > 1 ? 'git-merge' : 'git-commit-horizontal'} size={14} class="faint" />
+          <span class="what truncate">{commit.subject}</span>
+          <span class="kind mono truncate">{checkout?.branch?.split('/').pop()}</span>
+          <span class="age num">{ago(co.commitTime(commit), now)}</span>
+        </a>
+      </li>)}
+    </ul> : !error && (place.loaded && (!key || view?.historyLoaded)
+      ? <None>{t('center.recent.no_commits')}</None>
+      : <p class="cc-none muted" role="status">{t('app.app.loading')}</p>)}
+  </Widget>;
+}
+
 function WorkerCenter({ s, project }: { s: State; project: Project }) {
   const workers = projectWorkers(s, project); const now = useNow();
   const offered = work.workOffered();
@@ -372,6 +452,9 @@ function WorkerCenter({ s, project }: { s: State; project: Project }) {
       {offered && <ServerPhase p={project} now={now} />}
       {offered && <ServerSprints p={project} />}
       {offered && <ServerThroughput p={project} now={now} />}
+      {actions.actionsOffered() && <ServerCenterChecks project={project} now={now} />}
+      {usageOffered() && <ServerProjectUsage key={project.id} project={project} now={now} />}
+      {co.filesOffered() && co.gitOffered() && <ServerRecentCommits key={project.id} project={project} now={now} />}
       <Widget title={t('center.workers.workers')} n={workers.length} wide>
         {workers.length === 0 ? <None>{t('center.workers.no_workers')}</None> : <ul class="cc-rows">
           {workers.map((worker) => <li key={worker.id}>
@@ -527,6 +610,40 @@ function Runs({ f, now }: RW) {
     <Bars data={f.runs} labels={lastWeeks(now, 12)} last="This week" unit="run" label={t('center.runs.full_runs_of_the_base_branch')} />
   </Widget>;
 }
+
+function ServerFullRuns({ repositoryId }: { repositoryId: string }) {
+  const scope = captureSession();
+  const [read, setRead] = useState<{ weeks?: FullRunWeek[]; error?: string }>({});
+  useEffect(() => {
+    if (!scope) return;
+    const controller = new AbortController();
+    const signal = AbortSignal.any([controller.signal, scope.signal]);
+    void scope.clients.actions.getRepositoryFullRunTrend({ repositoryId }, { signal }).then(
+      (reply) => { if (!signal.aborted) setRead({ weeks: reply.weeks }); },
+      (error) => {
+        if (!signal.aborted && !expireSession(scope, error)) setRead({ error: reason(error) });
+      },
+    );
+    return () => controller.abort();
+  }, [repositoryId, scope]);
+  const weeks = read.weeks ?? [];
+  const all = sum(weeks.map((week) => week.finished));
+  const passed = sum(weeks.map((week) => week.passed));
+  const labels = weeks.map((week) => {
+    const start = week.start ? new Date(timestampMs(week.start)) : undefined;
+    const short = start?.toLocaleDateString('en-US', { day: 'numeric', month: 'short', timeZone: 'UTC' }) ?? '';
+    return t('center.last_weeks.week_of_short', { short });
+  });
+  return <Widget title={t('center.runs.full_runs')}>
+    {read.error ? <p class="cc-none error-text" role="alert">{read.error}</p>
+      : !read.weeks ? <p class="cc-none muted" role="status">{t('app.app.loading')}</p>
+      : !all ? <None>{t('center.runs.no_full_runs')}</None>
+      : <>
+        <Figure name="Passed, last 12 weeks" value={Math.round(passed / all * 100)} unit="%" />
+        <Bars data={weeks.map((week) => week.finished)} labels={labels} last="This week" unit="run" label={t('center.runs.full_runs_of_projects')} />
+      </>}
+  </Widget>;
+}
 /** The repository's remote and the folders where it lives, and on a server that runs agents, the worktrees of its agents. */
 function Checkouts({ s, r }: { s: State; r: Repo }) {
   const repositoryMode = s.server.repositoryMode;
@@ -638,7 +755,7 @@ function RealProjects({ s, r }: { s: State; r: Repo }) {
 const noteBytes = (text: string) => new TextEncoder().encode(text.trim()).length;
 
 /** True when the owner can still decline the merge: it waits, or the owner approved it and it was refused afterwards. */
-const declinable = (merge: ProjectMerge) => merge.state === ProjectMergeState.WAITING_FOR_OWNER || (merge.state === ProjectMergeState.REFUSED && merge.approved);
+const declinable = (merge: ProjectMerge) => (merge.state === ProjectMergeState.WAITING_FOR_OWNER && !merge.approved) || (merge.state === ProjectMergeState.REFUSED && merge.approved);
 
 /** A merge into the base branch that waits for the owner, with Approve and Decline. An approved merge that was refused offers only Decline. */
 function WaitingMerge({ p, merge, now }: { p: Project; merge: ProjectMerge; now: number }) {
@@ -672,7 +789,11 @@ function WaitingMerge({ p, merge, now }: { p: Project; merge: ProjectMerge; now:
       {merge.requestedAt && <span class="age num">{ago(timestampMs(merge.requestedAt), now)}</span>}
     </div>
     <span class="row" style="gap:var(--space-2)">
-      {!refused && <button type="button" class="btn sm primary" disabled={busy} aria-label={t('repositories.page.approve_the_merge_of', { name: p.name })} onClick={approve}>{t('repositories.page.approve')}</button>}
+      {!refused && (merge.deliveryPending || merge.delivery?.method.case === 'github'
+        ? <button type="button" class="btn sm primary" onClick={() => act.openDialog({
+            type: 'server-merge-review', projectId: p.id, branch: p.branch ?? '', target: merge.target, commits: 0,
+          })}>{t('git.integrate.open_merge_review')}</button>
+        : <button type="button" class="btn sm primary" disabled={busy} aria-label={t('repositories.page.approve_the_merge_of', { name: p.name })} onClick={approve}>{t('repositories.page.approve')}</button>)}
       <button type="button" class="btn sm" disabled={busy} aria-expanded={declining} aria-label={t('repositories.page.decline_the_merge_of', { name: p.name })} onClick={() => setDeclining(!declining)}>{t('repositories.page.decline')}</button>
     </span>
     {declining && <form class="col" style="flex-basis:100%;gap:var(--space-2);padding-block:var(--space-2)" onSubmit={(e) => { e.preventDefault(); if (!long) void decline(); }}>
@@ -932,7 +1053,8 @@ function RealRepoCenter({ s, repo: r }: { s: State; repo: Repo }) {
     plan: <Plan s={s} r={r} />,
     merged: <SprintsMerged s={s} r={r} now={now} />,
     'projects-merged': <ProjectsMerged s={s} r={r} now={now} />,
-    runs: <Widget title={t('center.repo_center.full_runs')}><NotConnected what="This page" /></Widget>,
+    runs: actions.actionsOffered() ? <ServerFullRuns key={r.id} repositoryId={r.id} />
+      : <Widget title={t('center.repo_center.full_runs')}><NotConnected what="This page" /></Widget>,
     usage: <UsageByProject s={s} r={r} />,
     base: <BaseActivity s={s} r={r} now={now} />,
     about: <Checkouts s={s} r={r} />,

@@ -16,6 +16,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/settings"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
@@ -92,19 +93,19 @@ func (s *Service) SetMergeNotices(notices MergeNotices) {
 type mainCheckout struct {
 	folderID, machineID, path string
 	firstCommit               *string
-	baseBranch                string
+	baseBranch, remote        string
 }
 
 // readMainCheckout finds the main checkout of a repository with an agent that is not archived.
 func readMainCheckout(ctx context.Context, q machines.Querier, repositoryID string) (mainCheckout, bool, error) {
 	var checkout mainCheckout
 	err := q.QueryRow(ctx, `
-SELECT f.id, f.machine_id, f.resolved_path, f.first_commit, r.main_branch
+SELECT f.id, f.machine_id, f.resolved_path, f.first_commit, r.main_branch, coalesce(r.remote, '')
 FROM projects p
 JOIN repository_folders f ON f.id = p.folder_id AND f.machine_id = p.machine_id
 JOIN repositories r ON r.id = p.repository_id
 WHERE p.repository_id = $1 AND p.kind = 'repository' AND NOT p.archived`, repositoryID).
-		Scan(&checkout.folderID, &checkout.machineID, &checkout.path, &checkout.firstCommit, &checkout.baseBranch)
+		Scan(&checkout.folderID, &checkout.machineID, &checkout.path, &checkout.firstCommit, &checkout.baseBranch, &checkout.remote)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return mainCheckout{}, false, nil
 	}
@@ -152,15 +153,15 @@ func (p mergeProject) madeFrom(checkout mainCheckout) bool {
 }
 
 type storedMerge struct {
-	state, target string
-	approved      bool
+	state, target, phase, localReason, publishedHead, remote string
+	approved                                                 bool
 }
 
 func lockStoredMerge(ctx context.Context, tx *store.Tx, projectID string) (storedMerge, bool, error) {
 	var merge storedMerge
 	err := tx.QueryRow(ctx, `
-SELECT state, target, approved FROM project_merges WHERE project_id = $1 FOR UPDATE`, projectID).
-		Scan(&merge.state, &merge.target, &merge.approved)
+SELECT state, target, approved, delivery_phase, local_reason, published_head, delivery_remote FROM project_merges WHERE project_id = $1 FOR UPDATE`, projectID).
+		Scan(&merge.state, &merge.target, &merge.approved, &merge.phase, &merge.localReason, &merge.publishedHead, &merge.remote)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return storedMerge{}, false, nil
 	}
@@ -225,9 +226,17 @@ func (s *Service) RequestMerge(ctx context.Context, tx *store.Tx, repositoryID, 
 		switch {
 		case stored.state == mergeStateMerging:
 			return linkv1.MergeProjectOutcome_MERGE_PROJECT_OUTCOME_SENT, nil
-		case stored.state == mergeStateWaiting && toBase:
+		case stored.state == mergeStateWaiting && (toBase || stored.phase != ""):
+			if stored.target != target && (stored.phase == deliveryCheck || stored.phase == deliveryMerge || stored.phase == deliverySync) {
+				return linkv1.MergeProjectOutcome_MERGE_PROJECT_OUTCOME_WAITING_FOR_OWNER, nil
+			}
 			if stored.target != target {
 				if _, err := tx.Exec(ctx, "UPDATE project_merges SET target = $2 WHERE project_id = $1", id, target); err != nil {
+					return unspecified, err
+				}
+			}
+			if stored.target != target || (stored.phase == "" && stored.localReason == "") {
+				if err := s.setMergeDelivery(ctx, tx, id, checkout); err != nil {
 					return unspecified, err
 				}
 				if err := recordProjectChange(ctx, tx, id); err != nil {
@@ -263,10 +272,16 @@ ON CONFLICT (project_id) DO UPDATE SET
 		return unspecified, err
 	}
 	if toBase {
+		if err := s.setMergeDelivery(ctx, tx, id, checkout); err != nil {
+			return unspecified, err
+		}
 		if err := recordProjectChange(ctx, tx, id); err != nil {
 			return unspecified, err
 		}
 		return linkv1.MergeProjectOutcome_MERGE_PROJECT_OUTCOME_WAITING_FOR_OWNER, nil
+	}
+	if err := storeMergeDelivery(ctx, tx, id, "Local merge: this target does not require a merge review.", "", ""); err != nil {
+		return unspecified, err
 	}
 	if err := s.sendMerge(ctx, tx, id, project, checkout); err != nil {
 		return unspecified, err
@@ -318,12 +333,19 @@ func (s *Service) ApproveMerge(ctx context.Context, req *connect.Request[webv1.A
 	if msg == nil || !projectID.MatchString(msg.ProjectId) {
 		return nil, projectError(connect.CodeInvalidArgument, "The identifier, turn, or agent choice is invalid.")
 	}
-	receipt, err := projectSettingsReceipt(req.Header(), lgtmv1connect.ProjectServiceApproveMergeProcedure, msg.ProjectId)
+	fields := []string{msg.ProjectId}
+	if msg.ReviewedHead != "" {
+		if !deliveryCommit.MatchString(msg.ReviewedHead) {
+			return nil, projectError(connect.CodeInvalidArgument, "The reviewed commit is invalid.")
+		}
+		fields = append(fields, msg.ReviewedHead)
+	}
+	receipt, err := projectSettingsReceipt(req.Header(), lgtmv1connect.ProjectServiceApproveMergeProcedure, fields...)
 	if err != nil {
 		return nil, err
 	}
 	reply, err := s.store.WriteOnce(ctx, receipt, func(ctx context.Context, tx *store.Tx) ([]byte, error) {
-		return s.approveMerge(ctx, tx, msg.ProjectId)
+		return s.approveMerge(ctx, tx, msg.ProjectId, msg.ReviewedHead)
 	})
 	if err != nil {
 		return nil, mergeCallError(err)
@@ -335,7 +357,7 @@ func (s *Service) ApproveMerge(ctx context.Context, req *connect.Request[webv1.A
 	return connect.NewResponse(&response), nil
 }
 
-func (s *Service) approveMerge(ctx context.Context, tx *store.Tx, id string) ([]byte, error) {
+func (s *Service) approveMerge(ctx context.Context, tx *store.Tx, id, reviewedHead string) ([]byte, error) {
 	project, found, err := readMergeProject(ctx, tx, id, false)
 	if err != nil {
 		return nil, err
@@ -366,6 +388,26 @@ func (s *Service) approveMerge(ctx context.Context, tx *store.Tx, id string) ([]
 	if !exists || stored.state != mergeStateWaiting || project.archived {
 		return nil, errNoMergeWaiting
 	}
+	if stored.phase == "" && stored.localReason == "" && s.mergeGitHub != nil && hasCheckout && checkout.remote != "" {
+		choice, err := settings.Git(ctx, tx, id, checkout.remote)
+		if err != nil {
+			return nil, err
+		}
+		if choice.Identity != nil {
+			return nil, errDeliveryPending
+		}
+	}
+	if stored.phase != "" && stored.phase != deliveryReady {
+		return nil, errDeliveryPending
+	}
+	if stored.phase == deliveryReady {
+		if !hasCheckout || checkout.remote != stored.remote || !project.madeFrom(checkout) {
+			return nil, errReviewRemote
+		}
+		if reviewedHead != stored.publishedHead || stored.target != project.mergeTarget {
+			return nil, errReviewHead
+		}
+	}
 	if _, err := tx.Exec(ctx, `
 UPDATE project_merges SET approved = true, decided_at = transaction_timestamp() WHERE project_id = $1`, id); err != nil {
 		return nil, err
@@ -373,7 +415,14 @@ UPDATE project_merges SET approved = true, decided_at = transaction_timestamp() 
 	if err := s.noticeMerge(ctx, tx, id, MergeApproved); err != nil {
 		return nil, err
 	}
-	if hasCheckout && project.mergeable() && project.madeFrom(checkout) {
+	if stored.phase == deliveryReady {
+		_, err = tx.Exec(ctx, `
+UPDATE project_merges SET delivery_phase = 'check', delivery_next = clock_timestamp(), delivery_error = ''
+WHERE project_id = $1`, id)
+		if err == nil {
+			err = recordProjectChange(ctx, tx, id)
+		}
+	} else if hasCheckout && project.mergeable() && project.madeFrom(checkout) {
 		err = s.sendMerge(ctx, tx, id, project, checkout)
 	} else {
 		// The main checkout is gone since the request. The approval holds for a later request.
@@ -439,12 +488,14 @@ func (s *Service) DeclineMerge(ctx context.Context, req *connect.Request[webv1.D
 		}
 		// The owner's approval holds until the merge succeeds or the owner declines, so a merge
 		// that was refused after the approval can be declined too.
-		declinable := stored.state == mergeStateWaiting || (stored.state == mergeStateRefused && stored.approved)
+		declinable := stored.state == mergeStateWaiting && !stored.approved ||
+			(stored.state == mergeStateRefused && stored.approved)
 		if !exists || !declinable {
 			return nil, errNoMergeWaiting
 		}
 		if _, err := tx.Exec(ctx, `
 UPDATE project_merges SET state = 'declined', approved = false, decided_at = transaction_timestamp(), decline_note = $2,
+    delivery_phase = '', delivery_error = '',
     refusal = NULL, conflicted_paths = '{}', conflicted_paths_cut = false
 WHERE project_id = $1`, msg.ProjectId, note); err != nil {
 			return nil, err
@@ -494,16 +545,19 @@ func (s *Service) ApplyBranchMerged(ctx context.Context, tx *store.Tx, machineID
 		return nil
 	}
 
-	var id string
+	var id, githubCommit string
 	err := tx.QueryRow(ctx, `
-SELECT project_id FROM project_merges
+SELECT project_id, github_merge_commit FROM project_merges
 WHERE operation_id = $1 AND command_id = $2 AND machine_id = $3 AND state = 'merging'
-FOR UPDATE`, report.GetOperationId(), report.GetCommandId(), machineID).Scan(&id)
+FOR UPDATE`, report.GetOperationId(), report.GetCommandId(), machineID).Scan(&id, &githubCommit)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
 	if err != nil {
 		return err
+	}
+	if githubCommit != "" {
+		return s.finishGitHubMerge(ctx, tx, id, githubCommit, syncSentence(done, reason, githubCommit))
 	}
 	if done == nil {
 		if report.GetSigningNeedsUnlock() && reason == webv1.MergeRefusalReason_MERGE_REFUSAL_REASON_FAILED {
@@ -530,8 +584,8 @@ FOR UPDATE`, report.GetOperationId(), report.GetCommandId(), machineID).Scan(&id
 	}
 	// The approval is used up by a merge that succeeded.
 	if _, err := tx.Exec(ctx, `
-UPDATE project_merges SET state = 'merged', approved = false, merge_commit = $2, merged_at = clock_timestamp()
-WHERE project_id = $1`, id, commit); err != nil {
+UPDATE project_merges SET state = 'merged', approved = false, merge_commit = $2, merged_at = clock_timestamp(), local_sync = $3
+WHERE project_id = $1`, id, commit, localMerged); err != nil {
 		return err
 	}
 	if err := recordProjectChange(ctx, tx, id); err != nil {
@@ -555,16 +609,19 @@ func (s *Service) settleMerge(ctx context.Context, tx *store.Tx, settlement link
 	default:
 		return nil
 	}
-	var id string
+	var id, githubCommit string
 	err := tx.QueryRow(ctx, `
-SELECT project_id FROM project_merges
+SELECT project_id, github_merge_commit FROM project_merges
 WHERE command_id = $1 AND machine_id = $2 AND state = 'merging'
-FOR UPDATE`, settlement.Command.GetId(), settlement.MachineID).Scan(&id)
+FOR UPDATE`, settlement.Command.GetId(), settlement.MachineID).Scan(&id, &githubCommit)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
 	if err != nil {
 		return err
+	}
+	if githubCommit != "" {
+		return s.finishGitHubMerge(ctx, tx, id, githubCommit, syncFailed)
 	}
 	return s.refuseMerge(ctx, tx, id, reason, nil, false)
 }
@@ -606,7 +663,8 @@ func (s *Service) noticeMerge(ctx context.Context, tx *store.Tx, id string, kind
 
 const projectMergeSelect = `
 SELECT project_id, state, target, approved, requested_at, decided_at, merge_commit, merged_at, refusal,
-    conflicted_paths, conflicted_paths_cut, decline_note
+    conflicted_paths, conflicted_paths_cut, decline_note, local_reason, local_sync, delivery_phase,
+    delivery_error, github_pull, published_head
 FROM project_merges`
 
 // ProjectMergeOf reads the merge of a project, or nil when no merge was asked.
@@ -651,14 +709,27 @@ func attachProjectMerges(ctx context.Context, q machines.Querier, projects []*we
 
 func scanProjectMerge(row pgx.Row) (string, *webv1.ProjectMerge, error) {
 	var merge webv1.ProjectMerge
-	var id, state string
+	var id, state, localReason, phase string
+	var pull []byte
 	var requested time.Time
 	var decided, merged *time.Time
 	var refusal *int16
 	if err := row.Scan(&id, &state, &merge.Target, &merge.Approved, &requested, &decided, &merge.MergeCommit, &merged,
-		&refusal, &merge.ConflictedPaths, &merge.ConflictedPathsCut, &merge.DeclineNote); err != nil {
+		&refusal, &merge.ConflictedPaths, &merge.ConflictedPathsCut, &merge.DeclineNote, &localReason, &merge.LocalSync,
+		&phase, &merge.DeliveryError, &pull, &merge.PublishedHead); err != nil {
 		return "", nil, err
 	}
+	switch {
+	case len(pull) > 0:
+		var github webv1.ProjectMerge_GitHub
+		if err := proto.Unmarshal(pull, &github); err != nil {
+			return "", nil, err
+		}
+		merge.Delivery = &webv1.ProjectMerge_Delivery{Method: &webv1.ProjectMerge_Delivery_Github{Github: &github}}
+	case localReason != "":
+		merge.Delivery = &webv1.ProjectMerge_Delivery{Method: &webv1.ProjectMerge_Delivery_LocalReason{LocalReason: localReason}}
+	}
+	merge.DeliveryPending = phase != "" && phase != deliveryReady
 	switch state {
 	case mergeStateWaiting:
 		merge.State = webv1.ProjectMergeState_PROJECT_MERGE_STATE_WAITING_FOR_OWNER
@@ -716,7 +787,7 @@ func recordProjectChange(ctx context.Context, tx *store.Tx, id string) error {
 }
 
 func mergeCallError(err error) error {
-	if errors.Is(err, errNoMergeWaiting) {
+	if errors.Is(err, errNoMergeWaiting) || errors.Is(err, errDeliveryPending) || errors.Is(err, errReviewHead) || errors.Is(err, errReviewRemote) {
 		return connect.NewError(connect.CodeFailedPrecondition, err)
 	}
 	return projectSettingsError(err)

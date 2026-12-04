@@ -23,6 +23,7 @@ import { TaskEventKind, TaskKind, TaskOutcome, WorkerComplexity, type WireTask, 
 import { AgentState } from '@lgtm/api/agents';
 import { retainedAgent, workerStateWord } from '../server/agent-records';
 import { captureSession } from '../server/sync';
+import * as co from '../server/checkouts';
 
 // ---- status line ----------------------------------------------------------------
 // The project's stage and phase as one quiet line that links to Workflow.
@@ -815,7 +816,7 @@ const EVENT_WORD: Record<number, string> = {
   [TaskEventKind.DROPPED]: tx('board.event.dropped'), [TaskEventKind.REVIEWED]: tx('board.event.reviewed'),
 };
 /** One line of a task's history: who, what, on which harness, model and effort, and the note. */
-function TaskEventLine({ s, e }: { s: State; e: WireTask['history'][number] }) {
+function TaskEventLine({ s, e, commitLink }: { s: State; e: WireTask['history'][number]; commitLink?: string }) {
   const agent = e.agentId ? agentOf(s, e.agentId) : undefined;
   const who = e.byOwner ? tx('project.task_doc.you') : e.agentId ? agent?.name || tx('board.event.an_agent') : tx('board.event.lgtm_studio');
   const what = e.kind === TaskEventKind.FINISHED ? tx('board.event.finished', { outcome: e.outcome ? OUTCOME_WORD[e.outcome] || '' : '' }) : EVENT_WORD[e.kind] || '';
@@ -823,7 +824,8 @@ function TaskEventLine({ s, e }: { s: State; e: WireTask['history'][number] }) {
   return <span>
     <b>{who}</b> {what}
     {runs && <> {tx('board.event.on_runs', { runs })}</>}
-    {e.commit && <> <span class="mono">{e.commit.slice(0, 12)}</span></>}
+    {e.commit && <> {commitLink ? <a class="link mono" href={commitLink} title={e.commit}>{e.commit.slice(0, 12)}</a>
+      : <span class="mono">{e.commit.slice(0, 12)}</span>}</>}
     {e.note && <span class="muted"> {e.note}</span>}
   </span>;
 }
@@ -832,12 +834,31 @@ function ServerTaskDoc({ s, project, t, onClose }: { s: State; project: Project;
   const now = useNow(); const w = work.wireTask(t.id);
   if (!w) return null;
   const o = t.owner ? agentOf(s, t.owner) : undefined;
+  const files = co.filesOffered(); const git = co.gitOffered();
+  const checkouts = (files || git) && (w.filesChanged.length || w.commit || w.history.some((e) => e.commit))
+    ? co.ordered(co.placeView({ projectId: project.id }).checkouts) : [];
+  const base = `/p/${project.id}`;
+  const checkout = (agentId: string | undefined) => {
+    const team = agentOf(s, agentId)?.team;
+    return co.refKey((checkouts.find((c) => !!agentId && c.agentId === agentId)
+      ?? checkouts.find((c) => !!team && c.kind === co.CheckoutKind.TEAM && agentOf(s, c.agentId)?.team === team)
+      ?? checkouts.find((c) => c.kind === co.CheckoutKind.PROJECT)
+      ?? checkouts.find((c) => c.kind === co.CheckoutKind.MAIN))?.ref);
+  };
+  // The holder may have handed back the task or changed after the last finish.
+  const finish = w.history.findLast((e) => e.kind === TaskEventKind.FINISHED);
+  const changedKey = checkout(finish?.agentId ?? w.holderAgentId);
+  const commitLink = (hash: string | undefined, key: string) => git && key && hash ? href(co.commitPath(base, key, hash)) : '';
   const none = <span class="muted">{tx('board.task.none')}</span>;
   const deps = w.dependsOnTaskIds.map((id) => byId(s.tasks, id) || { id, label: id, title: '' });
   const when = (ms: number) => (dayLabel(ms, now) === 'Today' ? clock(ms) : dayLabel(ms, now) + ' ' + clock(ms));
-  const list = (paths: string[]) => paths.length ? <ul class="file-list">
-    {paths.map((f) => <li key={f}><Icon name="file-code" size={14} class="faint" /><span class="mono truncate-start">{f}</span></li>)}
+  const list = (paths: string[], key = '') => paths.length ? <ul class="file-list">
+    {paths.map((f) => <li key={f}><Icon name="file-code" size={14} class="faint" />
+      {files && key ? <a class="link mono truncate-start" href={href(co.filePath(base, key, f))}>{f}</a>
+        : <span class="mono truncate-start">{f}</span>}
+    </li>)}
   </ul> : none;
+  const latestCommit = commitLink(w.commit, changedKey);
   return <article class="tkd" aria-labelledby={'tkd-' + t.id}>
     <header class="tkd-head">
       <span class="tag">{t.label}</span>
@@ -871,9 +892,9 @@ function ServerTaskDoc({ s, project, t, onClose }: { s: State; project: Project;
       {w.summary && <p style="white-space:pre-wrap">{w.summary}</p>}
       <dl class="dl facts">
         <dt>{tx('board.task.commit')}</dt>
-        <dd class="mono">{w.commit || none}</dd>
+        <dd class="mono">{latestCommit ? <a class="link" href={latestCommit}>{w.commit}</a> : w.commit || none}</dd>
         <dt>{tx('board.task.files_changed')}</dt>
-        <dd>{list(w.filesChanged)}</dd>
+        <dd>{list(w.filesChanged, changedKey)}</dd>
       </dl>
     </>}
     {w.handoffNote && <>
@@ -884,7 +905,7 @@ function ServerTaskDoc({ s, project, t, onClose }: { s: State; project: Project;
     {w.history.length ? <ol class="timeline" aria-label={tx('board.task.history')}>
       {w.history.map((e, i) => <li key={i}>
         <time>{e.at ? when(timestampMs(e.at)) : ''}</time>
-        <TaskEventLine s={s} e={e} />
+        <TaskEventLine s={s} e={e} commitLink={commitLink(e.commit, checkout(e.agentId))} />
       </li>)}
     </ol> : <p class="muted">{tx('project.task_doc.no_activity')}</p>}
   </article>;
@@ -941,18 +962,25 @@ export function TaskPage({ project }: { s: State; project: Project; taskId: Id }
 // What one agent is doing, beside its conversation: what it works on, what it changed, and its tasks.
 // A team lead shows its team in place of the changes.
 export function AgentPage({ s, project, agent: a }: { s: State; project: Project; agent: Agent }) {
+  const server = s.server.agentMode && work.workOffered();
+  work.useBoard(s, server ? { projectId: project.id } : null);
+  work.useTeams(s, server ? project.id : null);
   const team = a.team ? teamOf(s, a.team) as ReturnType<typeof teamOf> | undefined : undefined; const lead = a.role === 'team-lead';
-  const task = a.task ? s.tasks.find((x) => x.label === a.task && x.project === a.project) : undefined;
+  const task = s.server.agentMode
+    ? s.tasks.find((x) => x.owner === a.id && x.project === a.project && x.state === 'active')
+    : a.task ? s.tasks.find((x) => x.label === a.task && x.project === a.project) : undefined;
   const sprint = task && byId(s.sprints, task.sprint);
-  const tasks = lead && team ? tasksOfTeam(s, team.id) : s.tasks.filter((t) => t.owner === a.id);
+  const teamSprints = server && lead && team ? new Set(work.sprintsOfProject(project.id).filter((sp) => sp.teamId === team.id).map((sp) => sp.id)) : null;
+  const tasks = teamSprints ? s.tasks.filter((t) => teamSprints.has(t.sprint)) : lead && team ? tasksOfTeam(s, team.id) : s.tasks.filter((t) => t.owner === a.id);
   const members = lead && team ? agentsOfTeam(s, team.id).filter((x) => x.id !== a.id) : [];
   const ch = lead && team ? s.channels.find((c) => c.team === team.id) : undefined;
   // The conversation beside this page names the agent, its team and its state, and it holds the agent's
   // open request. The page does not say them again. A narrow window shows one of the two, so there the page names the agent.
   const alone = useMedia('(max-width: 1100px)');
   return <div class="page agp" data-main>
-    {alone && <h2 class="agp-who"><Avatar agent={a} s={s} size="sm" /><span>{a.name}</span>{team && <span class="muted">{teamName(team)}</span>}</h2>}
+    {alone && <h2 class="agp-who"><Avatar agent={a} s={s} size="sm" /><span>{a.name}</span>{team && !s.server.agentMode && <span class="muted">{teamName(team)}</span>}</h2>}
     <p class="agp-facts muted">
+      {team && s.server.agentMode && <a class="link" href={href(`/p/${project.id}/team/${team.id}`)}>{teamName(team)}</a>}
       <span>{HARNESSES[a.harness]?.name || a.harness} · {a.model}{a.effort ? ' · ' + a.effort : ''}</span>
       <span class={cx('num', a.context >= CONTEXT_WARN_PERCENT && 'warn-text')}>{tx('project.agent_page.context', { context: a.context })}</span>
       <span class="num">{tx('project.agent_page.count_turns', { count: a.turns })}</span>
@@ -967,8 +995,8 @@ export function AgentPage({ s, project, agent: a }: { s: State; project: Project
       </span>
       {sprint && <span class="muted where">{sprint.label} {sprint.name}</span>}
       <Icon name="chevron-right" size={14} />
-    </a> : <p class="muted agp-none" data-empty>{a.activity || tx('project.agent_page.no_task')}</p>}
-    {!lead && <AgentChanges s={s} agent={a} taskFiles={task ? task.files : []} project={project} />}
+    </a> : <p class="muted agp-none" data-empty>{a.activity || (s.server.agentMode && a.task) || tx('project.agent_page.no_task')}</p>}
+    {(!lead || s.server.agentMode) && <AgentChanges s={s} agent={a} taskFiles={task ? task.files : []} project={project} />}
     {members.length > 0 && <>
       <div class="section-head">
         <h2>{tx('project.agent_page.team')}</h2>

@@ -95,6 +95,13 @@ export declare type ListWorkflowsResponse = Message<"lgtm.v1.ListWorkflowsRespon
    * @generated from field: repeated lgtm.v1.WorkflowEntry entries = 1;
    */
   entries: WorkflowEntry[];
+
+  /**
+   * The folder currently used for service overrides.
+   *
+   * @generated from field: string folder = 2;
+   */
+  folder: string;
 };
 
 /**
@@ -129,6 +136,13 @@ export declare type GetWorkflowDefinitionRequest = Message<"lgtm.v1.GetWorkflowD
    * @generated from field: optional uint32 version = 3;
    */
   version?: number | undefined;
+
+  /**
+   * The folder that the page read, for a service override.
+   *
+   * @generated from field: optional string folder = 4;
+   */
+  folder?: string | undefined;
 };
 
 /**
@@ -163,6 +177,13 @@ export declare type GetWorkflowDefinitionResponse = Message<"lgtm.v1.GetWorkflow
    * @generated from field: repeated lgtm.v1.WorkflowVersion versions = 3;
    */
   versions: WorkflowVersion[];
+
+  /**
+   * The folder that contains the service override.
+   *
+   * @generated from field: string folder = 4;
+   */
+  folder: string;
 };
 
 /**
@@ -271,6 +292,13 @@ export declare type SaveWorkflowRequest = Message<"lgtm.v1.SaveWorkflowRequest">
    * @generated from field: lgtm.v1.Workflow workflow = 4;
    */
   workflow?: Workflow | undefined;
+
+  /**
+   * The folder that the page read, for a service override.
+   *
+   * @generated from field: optional string folder = 5;
+   */
+  folder?: string | undefined;
 };
 
 /**
@@ -318,6 +346,13 @@ export declare type DeleteWorkflowRequest = Message<"lgtm.v1.DeleteWorkflowReque
    * @generated from field: optional string repository_id = 2;
    */
   repositoryId?: string | undefined;
+
+  /**
+   * The folder that the page read, for a service override.
+   *
+   * @generated from field: optional string folder = 3;
+   */
+  folder?: string | undefined;
 };
 
 /**
@@ -339,6 +374,47 @@ export declare type DeleteWorkflowResponse = Message<"lgtm.v1.DeleteWorkflowResp
  * Use `create(DeleteWorkflowResponseSchema)` to create a new message.
  */
 export declare const DeleteWorkflowResponseSchema: GenMessage<DeleteWorkflowResponse>;
+
+/**
+ * SetWorkflowFolderRequest names the new folder and the folder that the page read.
+ *
+ * @generated from message lgtm.v1.SetWorkflowFolderRequest
+ */
+export declare type SetWorkflowFolderRequest = Message<"lgtm.v1.SetWorkflowFolderRequest"> & {
+  /**
+   * @generated from field: string folder = 1;
+   */
+  folder: string;
+
+  /**
+   * @generated from field: string base_folder = 2;
+   */
+  baseFolder: string;
+};
+
+/**
+ * Describes the message lgtm.v1.SetWorkflowFolderRequest.
+ * Use `create(SetWorkflowFolderRequestSchema)` to create a new message.
+ */
+export declare const SetWorkflowFolderRequestSchema: GenMessage<SetWorkflowFolderRequest>;
+
+/**
+ * SetWorkflowFolderResponse returns the saved folder.
+ *
+ * @generated from message lgtm.v1.SetWorkflowFolderResponse
+ */
+export declare type SetWorkflowFolderResponse = Message<"lgtm.v1.SetWorkflowFolderResponse"> & {
+  /**
+   * @generated from field: string folder = 1;
+   */
+  folder: string;
+};
+
+/**
+ * Describes the message lgtm.v1.SetWorkflowFolderResponse.
+ * Use `create(SetWorkflowFolderResponseSchema)` to create a new message.
+ */
+export declare const SetWorkflowFolderResponseSchema: GenMessage<SetWorkflowFolderResponse>;
 
 /**
  * WorkflowScope is where a workflow applies.
@@ -380,8 +456,8 @@ export declare const WorkflowScopeSchema: GenEnum<WorkflowScope>;
 
 /**
  * WorkflowService lists, reads, checks, saves and deletes the workflows of the service and of each
- * repository. Every call requires a website session. SaveWorkflow and DeleteWorkflow require
- * Lgtm-Request-Key under the rules of AgentService, and the others only read. GetServer lists
+ * repository. Every call requires a website session. Changing calls require Lgtm-Request-Key
+ * under the rules of AgentService. GetServer lists
  * lgtm.v1.WorkflowService when the server has it.
  *
  * @generated from service lgtm.v1.WorkflowService
@@ -437,6 +513,16 @@ export declare const WorkflowService: GenService<{
     methodKind: "unary";
     input: typeof DeleteWorkflowRequestSchema;
     output: typeof DeleteWorkflowResponseSchema;
+  },
+  /**
+   * SetWorkflowFolder chooses the folder of service overrides on the server.
+   *
+   * @generated from rpc lgtm.v1.WorkflowService.SetWorkflowFolder
+   */
+  setWorkflowFolder: {
+    methodKind: "unary";
+    input: typeof SetWorkflowFolderRequestSchema;
+    output: typeof SetWorkflowFolderResponseSchema;
   },
 }>;
 

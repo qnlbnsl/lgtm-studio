@@ -74,6 +74,9 @@ var (
 		"and effort is close to a usage limit of its account.")
 	errWorkerNoOtherVendor = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NO_OTHER_VENDOR, "No harness of another vendor than "+
 		"the reviewed work's can start on the machine, and the workflow requires a review of another vendor.")
+	errWorkerPlacement       = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_OTHER, "The machine for new agents is not available.")
+	errWorkerPlacementFolder = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_OTHER, "The repository has no folder on the machine for new agents.")
+	errWorkerPlacementShared = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, "A worker in the lead's checkout must run on the lead's machine.")
 	errWorkerReviewFallbacks = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, "A reviewer without a harness "+
 		"gets the harness that LGTM Studio chooses, so it takes no fallback harnesses.")
 )
@@ -196,10 +199,11 @@ func (s *Service) StartWorker(ctx context.Context, tx *store.Tx, machineID strin
 		// branch is the project's branch of a lead that works in a worktree of its own, and
 		// worktree is the path that its start reported.
 		branch, worktree *string
+		checkoutFolderID *string
 	}
 	err = tx.QueryRow(ctx, `
-SELECT role, state, project_id, harness, permission_level, branch, worktree_path FROM agents WHERE id = $1 AND machine_id = $2`,
-		request.LeadID, machineID).Scan(&lead.role, &lead.state, &lead.projectID, &lead.harness, &lead.permission, &lead.branch, &lead.worktree)
+SELECT role, state, project_id, harness, permission_level, branch, worktree_path, checkout_folder_id FROM agents WHERE id = $1 AND machine_id = $2`,
+		request.LeadID, machineID).Scan(&lead.role, &lead.state, &lead.projectID, &lead.harness, &lead.permission, &lead.branch, &lead.worktree, &lead.checkoutFolderID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return StartedWorker{}, errWorkerNotALead
 	}
@@ -215,6 +219,72 @@ SELECT role, state, project_id, harness, permission_level, branch, worktree_path
 	}
 	if lead.state != "working" {
 		return StartedWorker{}, errWorkerNotWorking
+	}
+
+	var projectMachine, projectFolder, repositoryID string
+	if err := tx.QueryRow(ctx, "SELECT machine_id FROM projects WHERE id = $1", lead.projectID).Scan(&projectMachine); err != nil {
+		return StartedWorker{}, err
+	}
+	// Tool calls already hold the caller's machine. Use a nonblocking lock for a second machine
+	// so that two leads placing work on each other's machines can retry.
+	if projectMachine != machineID {
+		if _, err := s.registry.TryLock(ctx, tx, projectMachine); err != nil && !errors.Is(err, machines.ErrNoMachine) {
+			return StartedWorker{}, err
+		}
+	}
+	var selected *string
+	if err := tx.QueryRow(ctx, `
+SELECT folder_id, repository_id, new_agents_machine_id FROM projects WHERE id = $1`, lead.projectID).
+		Scan(&projectFolder, &repositoryID, &selected); err != nil {
+		return StartedWorker{}, err
+	}
+	target := projectMachine
+	if selected != nil {
+		target = *selected
+	}
+	onLeadMachine := target == machineID
+	if !onLeadMachine {
+		if request.InLeadCheckout {
+			return StartedWorker{}, errWorkerPlacementShared
+		}
+		machine, err = s.registry.TryLock(ctx, tx, target)
+		if errors.Is(err, machines.ErrNoMachine) {
+			return StartedWorker{}, errWorkerPlacement
+		}
+		if err != nil {
+			return StartedWorker{}, err
+		}
+		if machine.Approval != machines.ApprovalApproved || !machine.RunsAgents {
+			return StartedWorker{}, errWorkerPlacement
+		}
+		presence, err := s.commands.Presence(ctx, tx, []string{target})
+		if err != nil {
+			return StartedWorker{}, err
+		}
+		if !presence[target].Held {
+			return StartedWorker{}, errWorkerPlacement
+		}
+		machineID = target
+	}
+
+	var checkoutID *string
+	switch {
+	case onLeadMachine && lead.checkoutFolderID != nil:
+		checkoutID = lead.checkoutFolderID
+	case target == projectMachine:
+		checkoutID = &projectFolder
+	}
+	var folderID, resolvedPath string
+	var firstCommit *string
+	err = tx.QueryRow(ctx, `
+SELECT id, resolved_path, first_commit FROM repository_folders
+WHERE repository_id = $1 AND machine_id = $2 AND ($3::text IS NULL OR id = $3)
+ORDER BY id LIMIT 1`, repositoryID, machineID, checkoutID).Scan(&folderID, &resolvedPath, &firstCommit)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return StartedWorker{}, errWorkerPlacementFolder
+	}
+	if err != nil {
+		return StartedWorker{}, err
 	}
 
 	// A worker's level is at most its lead's effective level, which counts a lowering that waits
@@ -284,19 +354,10 @@ SELECT role, state, project_id, harness, permission_level, branch, worktree_path
 		return StartedWorker{}, errWorkerMachineFull
 	}
 
-	var folderID, resolvedPath string
-	var firstCommit *string
-	if err := tx.QueryRow(ctx, `
-SELECT f.id, f.resolved_path, f.first_commit
-FROM projects p JOIN repository_folders f
-    ON f.id = p.folder_id AND f.machine_id = p.machine_id AND f.repository_id = p.repository_id
-WHERE p.id = $1 AND p.machine_id = $2`, lead.projectID, machineID).Scan(&folderID, &resolvedPath, &firstCommit); err != nil {
-		return StartedWorker{}, err
-	}
 	// A lead that works in a worktree of its own starts its workers from that worktree. A worker's
 	// new branch then starts from the lead's commit, and a worker in the lead's checkout shares the
 	// lead's worktree.
-	leadInWorktree := lead.branch != nil
+	leadInWorktree := onLeadMachine && lead.branch != nil
 	if leadInWorktree {
 		if lead.worktree == nil {
 			return StartedWorker{}, errWorkerLeadWorktree
@@ -389,11 +450,11 @@ WHERE p.id = $1 AND p.machine_id = $2`, lead.projectID, machineID).Scan(&folderI
 INSERT INTO agents (
     id, project_id, machine_id, name, harness, model_id, effort_id, permission_level,
     state, holds_folder, last_turn, last_item_number, thread_revision, state_thread_revision,
-    role, started_by_agent_id, task, branch, sign_in_id, sign_in_revision
-) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'starting', true, $9, $9, $10, $10, $11, $12, $13, $14, $15, $16)`,
+    role, started_by_agent_id, task, branch, sign_in_id, sign_in_revision, checkout_folder_id
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'starting', true, $9, $9, $10, $10, $11, $12, $13, $14, $15, $16, $17)`,
 		workerID, lead.projectID, machineID, worker.Name, launch.Harness, modelID, effortID,
 		int32(permission), firstTurn, firstRevision, roleText, request.LeadID, request.Task, worker.Branch,
-		signInID, signInRevision); err != nil {
+		signInID, signInRevision, folderID); err != nil {
 		return StartedWorker{}, err
 	}
 	command := &linkv1.Command{Action: &linkv1.Command_StartAgent{StartAgent: start}}
@@ -751,8 +812,8 @@ func workerBranchHeld(ctx context.Context, q machines.Querier, folderID, branch,
 	var held bool
 	err := q.QueryRow(ctx, `
 SELECT EXISTS (
-    SELECT FROM agents w JOIN projects p ON p.id = w.project_id AND p.machine_id = w.machine_id
-    WHERE p.folder_id = $1 AND w.branch = $2 AND w.id <> $3
+    SELECT FROM agents w JOIN projects p ON p.id = w.project_id
+    WHERE coalesce(w.checkout_folder_id, p.folder_id) = $1 AND w.branch = $2 AND w.id <> $3
         AND (w.state NOT IN ('failed', 'stopped') OR w.holds_folder)
 )`, folderID, branch, except).Scan(&held)
 	return held, err
@@ -913,11 +974,11 @@ SELECT w.id, w.name, w.started_by_agent_id, w.machine_id, coalesce(w.start_id, '
        w.active_turn, w.failure_reason, w.branch,
        CASE WHEN w.branch IS NOT NULL THEN coalesce(w.worktree_path, '')
             WHEN l.branch IS NOT NULL THEN coalesce(l.worktree_path, '')
-            ELSE f.resolved_path END
+            ELSE coalesce(f.resolved_path, '') END
 FROM agents w
 JOIN agents l ON l.id = w.started_by_agent_id
-JOIN projects p ON p.id = w.project_id AND p.machine_id = w.machine_id
-JOIN repository_folders f ON f.id = p.folder_id AND f.machine_id = p.machine_id`
+JOIN projects p ON p.id = w.project_id
+LEFT JOIN repository_folders f ON f.id = coalesce(w.checkout_folder_id, p.folder_id) AND f.machine_id = w.machine_id`
 
 func scanWorker(row pgx.Row) (Worker, error) {
 	var worker Worker
@@ -975,18 +1036,15 @@ WHERE a.id = $1`, agentID).Scan(&answer)
 
 // StopWorker asks one of the lead's workers to stop, as the owner's StopAgent does. The caller
 // holds the lock of the machine. The lead hears of the end in a notice.
-func (s *Service) StopWorker(ctx context.Context, tx *store.Tx, machineID, leadID, workerID string) error {
+func (s *Service) StopWorker(ctx context.Context, tx *store.Tx, _, leadID, workerID string) error {
 	worker, err := WorkerOf(ctx, tx, leadID, workerID)
 	if err != nil {
 		return err
 	}
-	if worker.MachineID != machineID {
-		return errWorkerUnknown
-	}
 	if worker.Final() {
 		return errWorkerEnded
 	}
-	machine, err := s.registry.Lock(ctx, tx, machineID)
+	machine, err := s.registry.TryLock(ctx, tx, worker.MachineID)
 	if err != nil {
 		return err
 	}
@@ -1036,8 +1094,8 @@ func (s *Service) resumeFolder(ctx context.Context, tx *store.Tx, agentID, machi
 SELECT f.id, f.resolved_path, f.first_commit, p.goal, coalesce(p.kind = 'repository', false), p.merge_target,
        a.role, a.started_by_agent_id, a.task, a.branch, a.worktree_path, l.branch, l.worktree_path
 FROM agents a
-JOIN projects p ON p.id = a.project_id AND p.machine_id = a.machine_id
-JOIN repository_folders f ON f.id = p.folder_id AND f.machine_id = p.machine_id AND f.repository_id = p.repository_id
+JOIN projects p ON p.id = a.project_id
+JOIN repository_folders f ON f.id = coalesce(a.checkout_folder_id, p.folder_id) AND f.machine_id = a.machine_id AND f.repository_id = p.repository_id
 LEFT JOIN agents l ON l.id = a.started_by_agent_id AND a.role <> 'lead'
 WHERE a.id = $1 AND a.machine_id = $2`, agentID, machineID).Scan(
 		&folder.id, &start.ResolvedPath, &start.FirstCommit, &folder.goal, &folder.repository, &mergeTarget,

@@ -6,14 +6,82 @@
 
 import type { GenEnum, GenFile, GenMessage, GenService } from "@bufbuild/protobuf/codegenv2";
 import type { Message } from "@bufbuild/protobuf";
+import type { MapFrame } from "./map_pb.js";
 import type { FeedPosition } from "./common_pb.js";
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
-import type { MapFrame } from "./map_pb.js";
 
 /**
  * Describes the file lgtm/v1/mockups.proto.
  */
 export declare const file_lgtm_v1_mockups: GenFile;
+
+/**
+ * OpenDesignFlowFrameRequest identifies a flow in the design file the owner saw.
+ *
+ * @generated from message lgtm.v1.OpenDesignFlowFrameRequest
+ */
+export declare type OpenDesignFlowFrameRequest = Message<"lgtm.v1.OpenDesignFlowFrameRequest"> & {
+  /**
+   * The repository whose design file contains the flow.
+   *
+   * @generated from field: string repository_id = 1;
+   */
+  repositoryId: string;
+
+  /**
+   * The recorded commit.
+   *
+   * @generated from field: string commit = 2;
+   */
+  commit: string;
+
+  /**
+   * The recorded screen name.
+   *
+   * @generated from field: string screen = 3;
+   */
+  screen: string;
+
+  /**
+   * The recorded state. Empty for a screen with no named state.
+   *
+   * @generated from field: string state = 4;
+   */
+  state: string;
+
+  /**
+   * The page in the recorded flow.
+   *
+   * @generated from field: string path = 5;
+   */
+  path: string;
+};
+
+/**
+ * Describes the message lgtm.v1.OpenDesignFlowFrameRequest.
+ * Use `create(OpenDesignFlowFrameRequestSchema)` to create a new message.
+ */
+export declare const OpenDesignFlowFrameRequestSchema: GenMessage<OpenDesignFlowFrameRequest>;
+
+/**
+ * OpenDesignFlowFrameResponse holds the isolated display address.
+ *
+ * @generated from message lgtm.v1.OpenDesignFlowFrameResponse
+ */
+export declare type OpenDesignFlowFrameResponse = Message<"lgtm.v1.OpenDesignFlowFrameResponse"> & {
+  /**
+   * The frame. The owner may release it with ReleaseMockFrame.
+   *
+   * @generated from field: lgtm.v1.MapFrame frame = 1;
+   */
+  frame?: MapFrame | undefined;
+};
+
+/**
+ * Describes the message lgtm.v1.OpenDesignFlowFrameResponse.
+ * Use `create(OpenDesignFlowFrameResponseSchema)` to create a new message.
+ */
+export declare const OpenDesignFlowFrameResponseSchema: GenMessage<OpenDesignFlowFrameResponse>;
 
 /**
  * WatchMockupsRequest names a project or a repository.
@@ -1460,6 +1528,16 @@ export declare const MockupService: GenService<{
     methodKind: "unary";
     input: typeof OpenDesignEditorRequestSchema;
     output: typeof OpenDesignEditorResponseSchema;
+  },
+  /**
+   * OpenDesignFlowFrame returns a short-lived address of a recorded flow page.
+   *
+   * @generated from rpc lgtm.v1.MockupService.OpenDesignFlowFrame
+   */
+  openDesignFlowFrame: {
+    methodKind: "unary";
+    input: typeof OpenDesignFlowFrameRequestSchema;
+    output: typeof OpenDesignFlowFrameResponseSchema;
   },
 }>;
 

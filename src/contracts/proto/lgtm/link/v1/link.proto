@@ -354,6 +354,8 @@ message ReadAttachmentResponse {
 message GetPushTokenRequest {
   // The folder of the repository's main checkout.
   string folder_id = 1;
+  // The running MergeBranch when getting credentials to fetch its GitHub merge commit.
+  string merge_command_id = 2;
 }
 
 // GetPushTokenResponse holds the account and push method for a repository.

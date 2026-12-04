@@ -379,10 +379,14 @@ func (c *Calls) GetSignIn(ctx context.Context, signInID string) (*linkv1.GetSign
 // GetPushToken fetches credentials for one push using the current stream's token. The caller
 // keeps the reply in memory and uses it before the stated expiry.
 func (c *Calls) GetPushToken(ctx context.Context, folderID string) (*linkv1.GetPushTokenResponse, error) {
+	return c.getPushToken(ctx, folderID, "")
+}
+
+func (c *Calls) getPushToken(ctx context.Context, folderID, mergeCommandID string) (*linkv1.GetPushTokenResponse, error) {
 	if !validCommandID(folderID) {
 		return nil, fmt.Errorf("%w: the folder is not a canonical identifier", ErrCallRefused)
 	}
-	response, err := call(ctx, c, &linkv1.GetPushTokenRequest{FolderId: folderID}, func(ctx context.Context, client linkv1connect.LinkServiceClient, request *connect.Request[linkv1.GetPushTokenRequest]) (*connect.Response[linkv1.GetPushTokenResponse], error) {
+	response, err := call(ctx, c, &linkv1.GetPushTokenRequest{FolderId: folderID, MergeCommandId: mergeCommandID}, func(ctx context.Context, client linkv1connect.LinkServiceClient, request *connect.Request[linkv1.GetPushTokenRequest]) (*connect.Response[linkv1.GetPushTokenResponse], error) {
 		return client.GetPushToken(ctx, request)
 	})
 	if err != nil {

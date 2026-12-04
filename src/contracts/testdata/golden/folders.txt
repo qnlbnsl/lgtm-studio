@@ -27,6 +27,7 @@ message lgtm.link.v1.MakeRepository
   1 operation_id string
   2 name string
   3 expected_root string
+  4 use_workspace bool
 message lgtm.link.v1.RepositoryMade
   1 operation_id string
   2 command_id string
@@ -49,6 +50,7 @@ message lgtm.link.v1.PushBranchResult
   2 published uint32
   3 failure string
   4 failure_reason lgtm.link.v1.PushFailureReason
+  5 local_commit string
 enum lgtm.link.v1.PushFailureReason
   0 PUSH_FAILURE_REASON_UNSPECIFIED
   1 PUSH_FAILURE_REASON_GITHUB_APP_REFUSED

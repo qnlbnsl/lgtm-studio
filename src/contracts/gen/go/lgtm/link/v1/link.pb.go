@@ -340,9 +340,11 @@ func (x *ReadAttachmentResponse) GetSize() uint64 {
 type GetPushTokenRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The folder of the repository's main checkout.
-	FolderId      string `protobuf:"bytes,1,opt,name=folder_id,json=folderId,proto3" json:"folder_id,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	FolderId string `protobuf:"bytes,1,opt,name=folder_id,json=folderId,proto3" json:"folder_id,omitempty"`
+	// The running MergeBranch when getting credentials to fetch its GitHub merge commit.
+	MergeCommandId string `protobuf:"bytes,2,opt,name=merge_command_id,json=mergeCommandId,proto3" json:"merge_command_id,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *GetPushTokenRequest) Reset() {
@@ -378,6 +380,13 @@ func (*GetPushTokenRequest) Descriptor() ([]byte, []int) {
 func (x *GetPushTokenRequest) GetFolderId() string {
 	if x != nil {
 		return x.FolderId
+	}
+	return ""
+}
+
+func (x *GetPushTokenRequest) GetMergeCommandId() string {
+	if x != nil {
+		return x.MergeCommandId
 	}
 	return ""
 }
@@ -1638,9 +1647,10 @@ const file_lgtm_link_v1_link_proto_rawDesc = "" +
 	"\x06offset\x18\x04 \x01(\x04R\x06offset\"@\n" +
 	"\x16ReadAttachmentResponse\x12\x12\n" +
 	"\x04data\x18\x01 \x01(\fR\x04data\x12\x12\n" +
-	"\x04size\x18\x02 \x01(\x04R\x04size\"2\n" +
+	"\x04size\x18\x02 \x01(\x04R\x04size\"\\\n" +
 	"\x13GetPushTokenRequest\x12\x1b\n" +
-	"\tfolder_id\x18\x01 \x01(\tR\bfolderId\"\xbf\x02\n" +
+	"\tfolder_id\x18\x01 \x01(\tR\bfolderId\x12(\n" +
+	"\x10merge_command_id\x18\x02 \x01(\tR\x0emergeCommandId\"\xbf\x02\n" +
 	"\x14GetPushTokenResponse\x12\x14\n" +
 	"\x05token\x18\x01 \x01(\tR\x05token\x129\n" +
 	"\n" +

@@ -50,6 +50,9 @@ const (
 	// WorkflowServiceDeleteWorkflowProcedure is the fully-qualified name of the WorkflowService's
 	// DeleteWorkflow RPC.
 	WorkflowServiceDeleteWorkflowProcedure = "/lgtm.v1.WorkflowService/DeleteWorkflow"
+	// WorkflowServiceSetWorkflowFolderProcedure is the fully-qualified name of the WorkflowService's
+	// SetWorkflowFolder RPC.
+	WorkflowServiceSetWorkflowFolderProcedure = "/lgtm.v1.WorkflowService/SetWorkflowFolder"
 )
 
 // WorkflowServiceClient is a client for the lgtm.v1.WorkflowService service.
@@ -65,6 +68,8 @@ type WorkflowServiceClient interface {
 	SaveWorkflow(context.Context, *connect.Request[v1.SaveWorkflowRequest]) (*connect.Response[v1.SaveWorkflowResponse], error)
 	// DeleteWorkflow deletes the override of a scope.
 	DeleteWorkflow(context.Context, *connect.Request[v1.DeleteWorkflowRequest]) (*connect.Response[v1.DeleteWorkflowResponse], error)
+	// SetWorkflowFolder chooses the folder of service overrides on the server.
+	SetWorkflowFolder(context.Context, *connect.Request[v1.SetWorkflowFolderRequest]) (*connect.Response[v1.SetWorkflowFolderResponse], error)
 }
 
 // NewWorkflowServiceClient constructs a client for the lgtm.v1.WorkflowService service. By default,
@@ -108,6 +113,12 @@ func NewWorkflowServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			connect.WithSchema(workflowServiceMethods.ByName("DeleteWorkflow")),
 			connect.WithClientOptions(opts...),
 		),
+		setWorkflowFolder: connect.NewClient[v1.SetWorkflowFolderRequest, v1.SetWorkflowFolderResponse](
+			httpClient,
+			baseURL+WorkflowServiceSetWorkflowFolderProcedure,
+			connect.WithSchema(workflowServiceMethods.ByName("SetWorkflowFolder")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -118,6 +129,7 @@ type workflowServiceClient struct {
 	validateWorkflow      *connect.Client[v1.ValidateWorkflowRequest, v1.ValidateWorkflowResponse]
 	saveWorkflow          *connect.Client[v1.SaveWorkflowRequest, v1.SaveWorkflowResponse]
 	deleteWorkflow        *connect.Client[v1.DeleteWorkflowRequest, v1.DeleteWorkflowResponse]
+	setWorkflowFolder     *connect.Client[v1.SetWorkflowFolderRequest, v1.SetWorkflowFolderResponse]
 }
 
 // ListWorkflows calls lgtm.v1.WorkflowService.ListWorkflows.
@@ -145,6 +157,11 @@ func (c *workflowServiceClient) DeleteWorkflow(ctx context.Context, req *connect
 	return c.deleteWorkflow.CallUnary(ctx, req)
 }
 
+// SetWorkflowFolder calls lgtm.v1.WorkflowService.SetWorkflowFolder.
+func (c *workflowServiceClient) SetWorkflowFolder(ctx context.Context, req *connect.Request[v1.SetWorkflowFolderRequest]) (*connect.Response[v1.SetWorkflowFolderResponse], error) {
+	return c.setWorkflowFolder.CallUnary(ctx, req)
+}
+
 // WorkflowServiceHandler is an implementation of the lgtm.v1.WorkflowService service.
 type WorkflowServiceHandler interface {
 	// ListWorkflows lists every workflow.
@@ -158,6 +175,8 @@ type WorkflowServiceHandler interface {
 	SaveWorkflow(context.Context, *connect.Request[v1.SaveWorkflowRequest]) (*connect.Response[v1.SaveWorkflowResponse], error)
 	// DeleteWorkflow deletes the override of a scope.
 	DeleteWorkflow(context.Context, *connect.Request[v1.DeleteWorkflowRequest]) (*connect.Response[v1.DeleteWorkflowResponse], error)
+	// SetWorkflowFolder chooses the folder of service overrides on the server.
+	SetWorkflowFolder(context.Context, *connect.Request[v1.SetWorkflowFolderRequest]) (*connect.Response[v1.SetWorkflowFolderResponse], error)
 }
 
 // NewWorkflowServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -197,6 +216,12 @@ func NewWorkflowServiceHandler(svc WorkflowServiceHandler, opts ...connect.Handl
 		connect.WithSchema(workflowServiceMethods.ByName("DeleteWorkflow")),
 		connect.WithHandlerOptions(opts...),
 	)
+	workflowServiceSetWorkflowFolderHandler := connect.NewUnaryHandler(
+		WorkflowServiceSetWorkflowFolderProcedure,
+		svc.SetWorkflowFolder,
+		connect.WithSchema(workflowServiceMethods.ByName("SetWorkflowFolder")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/lgtm.v1.WorkflowService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case WorkflowServiceListWorkflowsProcedure:
@@ -209,6 +234,8 @@ func NewWorkflowServiceHandler(svc WorkflowServiceHandler, opts ...connect.Handl
 			workflowServiceSaveWorkflowHandler.ServeHTTP(w, r)
 		case WorkflowServiceDeleteWorkflowProcedure:
 			workflowServiceDeleteWorkflowHandler.ServeHTTP(w, r)
+		case WorkflowServiceSetWorkflowFolderProcedure:
+			workflowServiceSetWorkflowFolderHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -236,4 +263,8 @@ func (UnimplementedWorkflowServiceHandler) SaveWorkflow(context.Context, *connec
 
 func (UnimplementedWorkflowServiceHandler) DeleteWorkflow(context.Context, *connect.Request[v1.DeleteWorkflowRequest]) (*connect.Response[v1.DeleteWorkflowResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.WorkflowService.DeleteWorkflow is not implemented"))
+}
+
+func (UnimplementedWorkflowServiceHandler) SetWorkflowFolder(context.Context, *connect.Request[v1.SetWorkflowFolderRequest]) (*connect.Response[v1.SetWorkflowFolderResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.WorkflowService.SetWorkflowFolder is not implemented"))
 }

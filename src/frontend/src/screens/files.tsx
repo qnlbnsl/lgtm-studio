@@ -518,7 +518,9 @@ export function ServerFilesTab({ s, place, base, name, route }: { s: State; plac
   const phone = useMedia('(max-width: 860px)');
   const pv = co.placeView(place);
   const list = co.ordered(pv.checkouts);
-  const c = list.find((x) => co.refKey(x.ref) === s.inspecting[co.placeKey(place)]) || list[0];
+  const linked = route.query.get('checkout');
+  const c = linked ? list.find((x) => co.refKey(x.ref) === linked)
+    : list.find((x) => co.refKey(x.ref) === s.inspecting[co.placeKey(place)]) || list[0];
   const key = c ? co.refKey(c.ref) : '';
   const view = key ? co.checkoutView(key) : undefined;
   const m = c && machineOf(s, c.clientId);
@@ -572,7 +574,8 @@ export function ServerFilesTab({ s, place, base, name, route }: { s: State; plac
   };
   useEffect(() => { if (key && sel) void openFile(sel); else setFile(null); }, [key, sel]);
   useEffect(() => () => { if (file?.url) URL.revokeObjectURL(file.url); }, [file?.url]);
-  const pick = (p: string) => { setFolder(null); (phone ? go : swap)(`${base}/files?f=${encodeURIComponent(p)}`); };
+  const address = (path: string) => linked ? co.filePath(base, linked, path) : `${base}/files?f=${encodeURIComponent(path)}`;
+  const pick = (p: string) => { setFolder(null); (phone ? go : swap)(address(p)); };
   const toggle = (p: string) => { setFolder(p); setOpen((o) => { const n = new Set(o); n.has(p) ? n.delete(p) : n.add(p); return n; }); };
   const kd = (p: string | null) => draftKey(key, p);
   const dirty = new Set([...drafts.keys()].filter((k) => k.startsWith(key + '\u0000')).map((k) => k.slice(key.length + 1)));
@@ -642,7 +645,7 @@ export function ServerFilesTab({ s, place, base, name, route }: { s: State; plac
     onSubmit: async (to: string) => {
       await co.renameEntry(key, from, to); changed(from, to);
       for (const k of [...drafts.keys()]) if (k === kd(from)) { drafts.set(kd(to), drafts.get(k)!); drafts.delete(k); }
-      if (sel === from) swap(`${base}/files?f=${encodeURIComponent(to)}`);
+      if (sel === from) swap(address(to));
       if (folder === from) setFolder(to);
       act.toast(t('checkouts.files.renamed', { from, to }));
     },
@@ -680,7 +683,11 @@ export function ServerFilesTab({ s, place, base, name, route }: { s: State; plac
           </>} items={[...list.map((x): MenuItem => ({
             label: <span class="mono">{x.branch ?? x.label}</span>, checked: co.refKey(x.ref) === key,
             sub: [machineOf(s, x.clientId)?.name || x.clientName, KIND_WORDS[x.kind]].filter(Boolean).join(' · '),
-            onSelect: () => update((st) => { st.inspecting[co.placeKey(place)] = co.refKey(x.ref); }),
+            onSelect: () => {
+              const next = co.refKey(x.ref);
+              update((st) => { st.inspecting[co.placeKey(place)] = next; });
+              if (linked) swap(sel ? co.filePath(base, next, sel) : `${base}/files`);
+            },
           })), ...(mainCheckout ? [{ sep: true }, { label: t('checkouts.archive.title'), icon: 'archive', onSelect: () => act.openDialog({ type: 'checkout-archive', key: co.refKey(mainCheckout.ref) }) }] : [])]} />
         {c && !c.readOnly && <Menu class="icon-btn sm" align="end" label={t('checkouts.files.new')} disabled={readOnly && !folder} trigger={<Icon name="plus" size={14} />} width={240} items={[
           ...(readOnly ? [] : [{ label: t('checkouts.files.new_file'), icon: 'file', onSelect: () => create(co.FileEntryKind.FILE) },
@@ -702,7 +709,7 @@ export function ServerFilesTab({ s, place, base, name, route }: { s: State; plac
       <input class="input" placeholder={t('files.files_tab.go_to_file')} aria-label={t('files.files_tab.go_to_file')} value={q} disabled={!c} onInput={(e) => setQ((e.target as HTMLInputElement).value)} />
     </div>
     {offline && <p class="fx-note" role="status">{t('checkouts.not_connected')}</p>}
-    {!c && <p class="fx-note" role="status">{pv.error || (pv.loaded ? t('git.git_tab.no_worktrees') : t('checkouts.reading'))}</p>}
+    {!c && <p class="fx-note" role="status">{pv.error || (!pv.loaded ? t('checkouts.reading') : linked ? t('checkouts.not_found') : t('git.git_tab.no_worktrees'))}</p>}
     <div class="fx-tree" data-main>
       {q.trim() && found ? <ul class="fx-found">
         {found.paths.map((p) => <li key={p}>

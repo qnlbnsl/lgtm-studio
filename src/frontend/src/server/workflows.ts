@@ -11,7 +11,7 @@ import {
   type Workflow, type WorkflowBlock, type WorkflowMove, type WorkflowPhase,
 } from '@lgtm/api/work';
 import {
-  WorkflowScope, WorkflowService, type GetWorkflowDefinitionResponse, type WorkflowEntry,
+  WorkflowScope, WorkflowService, type GetWorkflowDefinitionResponse, type ListWorkflowsResponse, type WorkflowEntry,
 } from '@lgtm/api/workflows';
 import { t } from '../texts';
 import { offers } from './api';
@@ -67,12 +67,20 @@ async function read<T>(call: (scope: SessionScope, options: CallOptions) => Prom
 }
 
 /** A place of a workflow: the shipped one, the service's override, or a repository's. */
-export interface WorkflowPlace { scope: WorkflowScope; repositoryId?: string | undefined }
-const placeOf = (p: WorkflowPlace) => ({ scope: p.scope, ...(p.scope === WorkflowScope.REPOSITORY ? { repositoryId: p.repositoryId } : {}) });
-const placeKey = (p: WorkflowPlace) => p.scope === WorkflowScope.REPOSITORY ? 'r:' + p.repositoryId : String(p.scope);
+export interface WorkflowPlace { scope: WorkflowScope; repositoryId?: string | undefined; folder?: string | undefined }
+const placeOf = (p: WorkflowPlace) => ({ scope: p.scope, ...(p.scope === WorkflowScope.REPOSITORY ? { repositoryId: p.repositoryId } :
+  p.scope === WorkflowScope.SERVICE && p.folder !== undefined ? { folder: p.folder } : {}) });
+const placeKey = (p: WorkflowPlace) => JSON.stringify(placeOf(p));
 
-/** Every workflow: the shipped one, the service's override and each repository's. The server reads the files again first. */
-export const listWorkflows = (): Promise<WorkflowEntry[]> => read((scope, options) => scope.clients.workflows.listWorkflows({}, options)).then((r) => r.entries);
+/** The workflows and the folder of service overrides, after the server checks the files. */
+export const listWorkflowSettings = (): Promise<ListWorkflowsResponse> =>
+  read((scope, options) => scope.clients.workflows.listWorkflows({}, options));
+
+/** Saves the folder of service overrides on the server. */
+export async function setWorkflowFolder(folder: string, baseFolder: string): Promise<void> {
+  await change(JSON.stringify(['folder', baseFolder, folder]),
+    (scope, options) => scope.clients.workflows.setWorkflowFolder({ folder, baseFolder }, options));
+}
 
 /** A workflow at a version, or at its latest, with every kept version. */
 export const readWorkflow = (place: WorkflowPlace, version?: number): Promise<GetWorkflowDefinitionResponse> =>

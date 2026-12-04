@@ -85,6 +85,7 @@ func CloneRepository(ctx context.Context, configured string, command *linkv1.Clo
 	if !validCloneLink(link) || opts.StateDir == "" {
 		return nil, failed, nil
 	}
+	configured, expected := repositoryRootFor(configured, command.GetExpectedRoot(), command.GetUseWorkspace())
 	root, canonical, err := OpenRepositoryRoot(ctx, configured)
 	if err != nil {
 		if errors.Is(err, errFolderUnreadable) {
@@ -94,7 +95,7 @@ func CloneRepository(ctx context.Context, configured string, command *linkv1.Clo
 	}
 	defer root.Close()
 	path := filepath.Join(canonical, name)
-	if canonical != command.GetExpectedRoot() || len(path) > maxResolvedFolderBytes || !opts.SafeKey(path) {
+	if canonical != expected || len(path) > maxResolvedFolderBytes || !opts.SafeKey(path) {
 		return nil, pathRefuse, nil
 	}
 	rootFD := int(root.Fd())

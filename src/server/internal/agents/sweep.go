@@ -173,12 +173,24 @@ func (s *Service) SendNotice(ctx context.Context, tx *store.Tx, machineID, leadI
 	if !validMessageText(text) || !leadReportID.MatchString(leadID) || !leadReportID.MatchString(workerID) {
 		return errMessageInvalid
 	}
-	if _, err := tx.Exec(ctx, `
-INSERT INTO agent_waiting_notices (machine_id, lead_id, worker_id, text) VALUES ($1, $2, $3, $4)`,
-		machineID, leadID, workerID, text); err != nil {
+	var destination string
+	err := tx.QueryRow(ctx, "SELECT machine_id FROM agents WHERE id = $1", leadID).Scan(&destination)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
 		return err
 	}
-	return s.sendWaitingNotices(ctx, tx, machineID, leadID)
+	if _, err := tx.Exec(ctx, `
+INSERT INTO agent_waiting_notices (machine_id, lead_id, worker_id, text) VALUES ($1, $2, $3, $4)`,
+		destination, leadID, workerID, text); err != nil {
+		return err
+	}
+	if destination == machineID {
+		return s.sendWaitingNotices(ctx, tx, machineID, leadID)
+	}
+	// The sweep on the lead's machine takes its lock before delivering the notice.
+	return nil
 }
 
 type waitingNotice struct {

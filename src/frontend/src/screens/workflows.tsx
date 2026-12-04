@@ -424,6 +424,7 @@ function ServerCloneDialog({ repositories, repoId, taken, onClone, close, pendin
 
 function ServerWorkflows({ s }: { s: State }) {
   const [entries, setEntries] = useState<wf.WorkflowEntry[]>([]);
+  const [folder, setFolder] = useState('');
   const [repoId, setRepoId] = useState('');
   const [record, setRecord] = useState<Opened | null>(null), [draft, setDraft] = useState<wf.Workflow | null>(null);
   // The selection: a phase, and one of its blocks or none for the phase itself.
@@ -447,9 +448,13 @@ function ServerWorkflows({ s }: { s: State }) {
   };
   const read = async (place: Place, name: string): Promise<Opened> => {
     const r = await wf.readWorkflow(place);
-    return { place, name, version: r.version, versions: r.versions.map((v) => ({ version: v.version, savedAt: v.savedAt ? timestampMs(v.savedAt) : 0 })), workflow: r.workflow! };
+    return { place: place.scope === wf.WorkflowScope.SERVICE ? { ...place, folder: r.folder } : place, name, version: r.version, versions: r.versions.map((v) => ({ version: v.version, savedAt: v.savedAt ? timestampMs(v.savedAt) : 0 })), workflow: r.workflow! };
   };
-  const loadList = async () => { const list = await wf.listWorkflows(); if (current()) setEntries(list); return list; };
+  const loadList = async () => {
+    const list = await wf.listWorkflowSettings();
+    if (current()) { setEntries(list.entries); setFolder(list.folder); }
+    return list.entries;
+  };
   const open = async (entry: wf.WorkflowEntry | undefined) => {
     if (!entry) { setRecord(null); setDraft(null); return; }
     setPending(true); setError('');
@@ -458,12 +463,13 @@ function ServerWorkflows({ s }: { s: State }) {
   const leave = (action: () => unknown) => dirty ? confirm({ title: t('workflows.workflows.discard_changes'), body: t('workflows.workflows.your_unsaved_workflow_changes_will_be'), action: t('workflows.workflows.discard_changes_2'), onConfirm: action }) : action();
   useEffect(() => {
     let active = true; setPending(true); setError('');
-    wf.listWorkflows().then(async (list) => {
+    wf.listWorkflowSettings().then(async ({ entries: list, folder: activeFolder }) => {
       if (!active || !current()) return;
-      setEntries(list);
+      setEntries(list); setFolder(activeFolder);
       // The open workflow stays open when the chosen repository still lists it; otherwise the first one opens.
       const visible = list.filter((e) => e.scope !== wf.WorkflowScope.REPOSITORY || e.repositoryId === repoId);
-      if (record && visible.some((e) => samePlace(placeOfEntry(e), record.place))) return;
+      if (record && visible.some((e) => samePlace(placeOfEntry(e), record.place)) &&
+        (record.place.scope !== wf.WorkflowScope.SERVICE || record.place.folder === activeFolder)) return;
       const first = visible[0];
       const o = first && await read(placeOfEntry(first), first.name);
       if (active && current()) { if (o) accept(o); else { setRecord(null); setDraft(null); } }
@@ -505,7 +511,7 @@ function ServerWorkflows({ s }: { s: State }) {
       if (current()) { setError(wf.failure(e)); await loadList().catch(() => {}); }
     } finally { if (current()) setPending(false); }
   };
-  const targetOf = (target: string): Place => target === 'repository' ? { scope: wf.WorkflowScope.REPOSITORY, repositoryId: repoId } : { scope: wf.WorkflowScope.SERVICE };
+  const targetOf = (target: string): Place => target === 'repository' ? { scope: wf.WorkflowScope.REPOSITORY, repositoryId: repoId } : { scope: wf.WorkflowScope.SERVICE, folder };
   const taken = (target: string) => entries.some((e) => samePlace(placeOfEntry(e), targetOf(target)));
   // A clone copies the open workflow into a scope that has no override, as its version 1.
   const clone = async (name: string, target: string) => {

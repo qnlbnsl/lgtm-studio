@@ -52,6 +52,9 @@ const (
 	// ActionServiceGetMergeEvidenceProcedure is the fully-qualified name of the ActionService's
 	// GetMergeEvidence RPC.
 	ActionServiceGetMergeEvidenceProcedure = "/lgtm.v1.ActionService/GetMergeEvidence"
+	// ActionServiceGetRepositoryFullRunTrendProcedure is the fully-qualified name of the
+	// ActionService's GetRepositoryFullRunTrend RPC.
+	ActionServiceGetRepositoryFullRunTrendProcedure = "/lgtm.v1.ActionService/GetRepositoryFullRunTrend"
 )
 
 // ActionServiceClient is a client for the lgtm.v1.ActionService service.
@@ -68,6 +71,8 @@ type ActionServiceClient interface {
 	ReadActionLog(context.Context, *connect.Request[v1.ReadActionLogRequest]) (*connect.Response[v1.ReadActionLogResponse], error)
 	// GetMergeEvidence collects what the owner sees before a merge of a project.
 	GetMergeEvidence(context.Context, *connect.Request[v1.GetMergeEvidenceRequest]) (*connect.Response[v1.GetMergeEvidenceResponse], error)
+	// GetRepositoryFullRunTrend counts recorded full runs by week for a repository.
+	GetRepositoryFullRunTrend(context.Context, *connect.Request[v1.GetRepositoryFullRunTrendRequest]) (*connect.Response[v1.GetRepositoryFullRunTrendResponse], error)
 }
 
 // NewActionServiceClient constructs a client for the lgtm.v1.ActionService service. By default, it
@@ -117,17 +122,24 @@ func NewActionServiceClient(httpClient connect.HTTPClient, baseURL string, opts 
 			connect.WithSchema(actionServiceMethods.ByName("GetMergeEvidence")),
 			connect.WithClientOptions(opts...),
 		),
+		getRepositoryFullRunTrend: connect.NewClient[v1.GetRepositoryFullRunTrendRequest, v1.GetRepositoryFullRunTrendResponse](
+			httpClient,
+			baseURL+ActionServiceGetRepositoryFullRunTrendProcedure,
+			connect.WithSchema(actionServiceMethods.ByName("GetRepositoryFullRunTrend")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
 // actionServiceClient implements ActionServiceClient.
 type actionServiceClient struct {
-	listActions      *connect.Client[v1.ListActionsRequest, v1.ListActionsResponse]
-	runAction        *connect.Client[v1.RunActionRequest, v1.RunActionResponse]
-	cancelActionRun  *connect.Client[v1.CancelActionRunRequest, v1.CancelActionRunResponse]
-	watchActionRuns  *connect.Client[v1.WatchActionRunsRequest, v1.WatchActionRunsResponse]
-	readActionLog    *connect.Client[v1.ReadActionLogRequest, v1.ReadActionLogResponse]
-	getMergeEvidence *connect.Client[v1.GetMergeEvidenceRequest, v1.GetMergeEvidenceResponse]
+	listActions               *connect.Client[v1.ListActionsRequest, v1.ListActionsResponse]
+	runAction                 *connect.Client[v1.RunActionRequest, v1.RunActionResponse]
+	cancelActionRun           *connect.Client[v1.CancelActionRunRequest, v1.CancelActionRunResponse]
+	watchActionRuns           *connect.Client[v1.WatchActionRunsRequest, v1.WatchActionRunsResponse]
+	readActionLog             *connect.Client[v1.ReadActionLogRequest, v1.ReadActionLogResponse]
+	getMergeEvidence          *connect.Client[v1.GetMergeEvidenceRequest, v1.GetMergeEvidenceResponse]
+	getRepositoryFullRunTrend *connect.Client[v1.GetRepositoryFullRunTrendRequest, v1.GetRepositoryFullRunTrendResponse]
 }
 
 // ListActions calls lgtm.v1.ActionService.ListActions.
@@ -160,6 +172,11 @@ func (c *actionServiceClient) GetMergeEvidence(ctx context.Context, req *connect
 	return c.getMergeEvidence.CallUnary(ctx, req)
 }
 
+// GetRepositoryFullRunTrend calls lgtm.v1.ActionService.GetRepositoryFullRunTrend.
+func (c *actionServiceClient) GetRepositoryFullRunTrend(ctx context.Context, req *connect.Request[v1.GetRepositoryFullRunTrendRequest]) (*connect.Response[v1.GetRepositoryFullRunTrendResponse], error) {
+	return c.getRepositoryFullRunTrend.CallUnary(ctx, req)
+}
+
 // ActionServiceHandler is an implementation of the lgtm.v1.ActionService service.
 type ActionServiceHandler interface {
 	// ListActions lists the action files of a project or a repository.
@@ -174,6 +191,8 @@ type ActionServiceHandler interface {
 	ReadActionLog(context.Context, *connect.Request[v1.ReadActionLogRequest]) (*connect.Response[v1.ReadActionLogResponse], error)
 	// GetMergeEvidence collects what the owner sees before a merge of a project.
 	GetMergeEvidence(context.Context, *connect.Request[v1.GetMergeEvidenceRequest]) (*connect.Response[v1.GetMergeEvidenceResponse], error)
+	// GetRepositoryFullRunTrend counts recorded full runs by week for a repository.
+	GetRepositoryFullRunTrend(context.Context, *connect.Request[v1.GetRepositoryFullRunTrendRequest]) (*connect.Response[v1.GetRepositoryFullRunTrendResponse], error)
 }
 
 // NewActionServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -219,6 +238,12 @@ func NewActionServiceHandler(svc ActionServiceHandler, opts ...connect.HandlerOp
 		connect.WithSchema(actionServiceMethods.ByName("GetMergeEvidence")),
 		connect.WithHandlerOptions(opts...),
 	)
+	actionServiceGetRepositoryFullRunTrendHandler := connect.NewUnaryHandler(
+		ActionServiceGetRepositoryFullRunTrendProcedure,
+		svc.GetRepositoryFullRunTrend,
+		connect.WithSchema(actionServiceMethods.ByName("GetRepositoryFullRunTrend")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/lgtm.v1.ActionService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case ActionServiceListActionsProcedure:
@@ -233,6 +258,8 @@ func NewActionServiceHandler(svc ActionServiceHandler, opts ...connect.HandlerOp
 			actionServiceReadActionLogHandler.ServeHTTP(w, r)
 		case ActionServiceGetMergeEvidenceProcedure:
 			actionServiceGetMergeEvidenceHandler.ServeHTTP(w, r)
+		case ActionServiceGetRepositoryFullRunTrendProcedure:
+			actionServiceGetRepositoryFullRunTrendHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -264,4 +291,8 @@ func (UnimplementedActionServiceHandler) ReadActionLog(context.Context, *connect
 
 func (UnimplementedActionServiceHandler) GetMergeEvidence(context.Context, *connect.Request[v1.GetMergeEvidenceRequest]) (*connect.Response[v1.GetMergeEvidenceResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.ActionService.GetMergeEvidence is not implemented"))
+}
+
+func (UnimplementedActionServiceHandler) GetRepositoryFullRunTrend(context.Context, *connect.Request[v1.GetRepositoryFullRunTrendRequest]) (*connect.Response[v1.GetRepositoryFullRunTrendResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.ActionService.GetRepositoryFullRunTrend is not implemented"))
 }

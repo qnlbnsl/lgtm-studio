@@ -8,6 +8,7 @@ message lgtm.link.v1.CloneRepository
   2 clone_link string
   3 name string
   4 expected_root string
+  5 use_workspace bool
 message lgtm.link.v1.RepositoryCloned
   1 operation_id string
   2 command_id string
@@ -22,6 +23,11 @@ message lgtm.link.v1.MergeBranch
   6 message string
   7 remove_credits bool
   8 identity lgtm.link.v1.GitIdentity optional
+  9 github_sync lgtm.link.v1.GitHubMergeSync
+message lgtm.link.v1.GitHubMergeSync
+  1 folder_id string
+  2 commit string
+  3 repository string
 message lgtm.link.v1.BranchMerged
   1 operation_id string
   2 command_id string
