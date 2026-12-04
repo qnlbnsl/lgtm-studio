@@ -40,22 +40,24 @@ const (
 
 // record is a terminal's row.
 type record struct {
-	id           string
-	name         string
-	placeKind    string
-	placeID      string
-	checkoutKind string
-	checkoutID   string
-	machineID    string
-	folderLabel  string
-	state        string
-	openedAt     time.Time
-	endedAt      *time.Time
-	exitCode     *int32
+	id            string
+	name          string
+	placeKind     string
+	placeID       string
+	checkoutKind  string
+	checkoutID    string
+	machineID     string
+	folderLabel   string
+	state         string
+	openedAt      time.Time
+	endedAt       *time.Time
+	exitCode      *int32
+	agentID       *string
+	ownerRevision int64
 }
 
 const recordColumns = `id, name, place_kind, place_id, coalesce(checkout_kind, ''), coalesce(checkout_id, ''),
-    machine_id, folder_label, state, opened_at, ended_at, exit_code`
+    machine_id, folder_label, state, opened_at, ended_at, exit_code, agent_id, owner_revision`
 
 type querier interface {
 	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
@@ -65,7 +67,7 @@ type querier interface {
 func scanRecord(row pgx.Row) (record, error) {
 	var r record
 	err := row.Scan(&r.id, &r.name, &r.placeKind, &r.placeID, &r.checkoutKind, &r.checkoutID,
-		&r.machineID, &r.folderLabel, &r.state, &r.openedAt, &r.endedAt, &r.exitCode)
+		&r.machineID, &r.folderLabel, &r.state, &r.openedAt, &r.endedAt, &r.exitCode, &r.agentID, &r.ownerRevision)
 	return r, err
 }
 
@@ -87,7 +89,7 @@ func listed(ctx context.Context, q querier) ([]record, error) {
 func (r record) view() *lgtmv1.Terminal {
 	t := &lgtmv1.Terminal{
 		Id: r.id, Name: r.name, ClientId: r.machineID, FolderLabel: r.folderLabel,
-		OpenedAt: timestamppb.New(r.openedAt), ExitCode: r.exitCode, Place: &lgtmv1.TerminalPlace{},
+		AgentId: r.agentID, OpenedAt: timestamppb.New(r.openedAt), ExitCode: r.exitCode, Place: &lgtmv1.TerminalPlace{},
 	}
 	switch r.placeKind {
 	case "project":
@@ -290,7 +292,7 @@ func setState(ctx context.Context, tx *store.Tx, id, state string, exitCode *int
 	var err error
 	if state == stateEnded {
 		err = tx.QueryRow(ctx, `
-UPDATE terminals SET state = 'ended', ended_at = now(), exit_code = coalesce($2, exit_code)
+UPDATE terminals SET state = 'ended', owner_revision = -abs(owner_revision), ended_at = now(), exit_code = coalesce($2, exit_code)
 WHERE id = $1 AND state <> 'ended' RETURNING id`, id, exitCode).Scan(&tag)
 	} else {
 		err = tx.QueryRow(ctx, `UPDATE terminals SET state = $2 WHERE id = $1 AND state <> 'ended' RETURNING id`, id, state).Scan(&tag)

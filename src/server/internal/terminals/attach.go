@@ -33,6 +33,7 @@ type live struct {
 	s         *Service
 	id        string
 	machineID string
+	agentID   *string
 
 	mu sync.Mutex
 	// ring holds the latest output; start is the output offset of its first byte.
@@ -45,6 +46,7 @@ type live struct {
 	contextSequence uint64
 	pages           map[string]*attachment
 	holder          string
+	ownerRevision   int64
 	ended           bool
 	exitCode        *int32
 	// closing is true when the terminal must be closed on its machine when the machine connects.
@@ -62,11 +64,14 @@ type live struct {
 
 func newLive(s *Service, r record) *live {
 	t := &live{
-		s: s, id: r.id, machineID: r.machineID, pages: make(map[string]*attachment),
+		s: s, id: r.id, machineID: r.machineID, agentID: r.agentID, ownerRevision: r.ownerRevision, pages: make(map[string]*attachment),
 		wake: make(chan struct{}), endedCh: make(chan struct{}), closing: r.state == stateClosing,
 	}
 	// A terminal without a page ends after the idle limit; the first page stops the clock.
 	t.idle = time.AfterFunc(s.limits.Idle, t.idleEnd)
+	if t.agentID != nil {
+		t.idle.Stop()
+	}
 	return t
 }
 
@@ -232,9 +237,11 @@ func (t *live) reattach(ctx context.Context) *machinecalls.Long {
 				t.sync(offset, reply.GetAttachTerminal())
 				return call
 			case err == nil && reply.GetError().GetKind() == linkv1.CallErrorKind_CALL_ERROR_KIND_NOT_FOUND:
-				// The machine no longer holds the terminal.
-				t.finish(nil)
-				return nil
+				// The agent keeper can be registered after its service stream reconnects.
+				if t.agentID == nil || t.agentTerminalEnded(ctx) {
+					t.finish(nil)
+					return nil
+				}
 			}
 		}
 		select {
@@ -297,7 +304,7 @@ func (t *live) close(ctx context.Context) error {
 // idleEnd closes a terminal that no page attached to within the idle limit.
 func (t *live) idleEnd() {
 	t.mu.Lock()
-	quiet := len(t.pages) == 0 && !t.ended && !t.closing
+	quiet := t.agentID == nil && len(t.pages) == 0 && !t.ended && !t.closing
 	t.mu.Unlock()
 	if !quiet || t.s.life.Err() != nil {
 		return
@@ -339,7 +346,7 @@ func (s *Service) attach(ctx context.Context, id string, offset uint64) (*attach
 		return nil, refuse(connect.CodeFailedPrecondition, sentenceEnded)
 	}
 	t.pages[a.id] = a
-	if t.holder == "" {
+	if t.holder == "" && t.agentID == nil {
 		t.holder = a.id
 	}
 	t.idle.Stop()
@@ -416,7 +423,7 @@ func (a *attachment) leave() {
 	if t.holder == a.id {
 		t.holder = ""
 	}
-	if len(t.pages) == 0 && !t.ended {
+	if t.agentID == nil && len(t.pages) == 0 && !t.ended {
 		t.idle.Reset(t.s.limits.Idle)
 	}
 	t.changed()
@@ -430,6 +437,8 @@ func (t *live) holderOf(attachID string) (*attachment, error) {
 		return nil, refuse(connect.CodeFailedPrecondition, sentenceEnded)
 	case a == nil:
 		return nil, refuse(connect.CodeNotFound, sentenceNotAttached)
+	case t.agentID != nil && t.ownerRevision <= 0:
+		return nil, refuse(connect.CodeFailedPrecondition, sentenceAgentHolds)
 	case t.holder != attachID:
 		return nil, refuse(connect.CodeFailedPrecondition, sentenceNotHolder)
 	}
@@ -441,12 +450,20 @@ func (t *live) holderOf(attachID string) (*attachment, error) {
 func (t *live) write(ctx context.Context, attachID string, sequence uint64, data []byte) error {
 	deadline := time.NewTimer(t.s.limits.InputOrder)
 	defer deadline.Stop()
+	var grant int64
 	for {
 		t.mu.Lock()
 		a, err := t.holderOf(attachID)
 		if err != nil {
 			t.mu.Unlock()
 			return err
+		}
+		if grant == 0 {
+			grant = t.ownerRevision
+		}
+		if grant != t.ownerRevision {
+			t.mu.Unlock()
+			return refuse(connect.CodeFailedPrecondition, sentenceNotHolder)
 		}
 		last, wake := a.sequence, t.wake
 		t.mu.Unlock()
@@ -466,29 +483,35 @@ func (t *live) write(ctx context.Context, attachID string, sequence uint64, data
 	}
 	t.inputMu.Lock()
 	defer t.inputMu.Unlock()
-	t.mu.Lock()
-	a, err := t.holderOf(attachID)
-	if err != nil {
+	return t.withAgentInput(ctx, func(ctx context.Context) error {
+		t.mu.Lock()
+		a, err := t.holderOf(attachID)
+		if err != nil {
+			t.mu.Unlock()
+			return err
+		}
+		if grant != t.ownerRevision {
+			t.mu.Unlock()
+			return refuse(connect.CodeFailedPrecondition, sentenceNotHolder)
+		}
+		if sequence <= a.sequence {
+			t.mu.Unlock()
+			return nil
+		}
+		call := t.call
 		t.mu.Unlock()
-		return err
-	}
-	if sequence <= a.sequence {
+		if call == nil {
+			return machinecalls.NotConnected()
+		}
+		if err := call.Write(ctx, data); err != nil {
+			return err
+		}
+		t.mu.Lock()
+		a.sequence = sequence
+		t.changed()
 		t.mu.Unlock()
 		return nil
-	}
-	call := t.call
-	t.mu.Unlock()
-	if call == nil {
-		return machinecalls.NotConnected()
-	}
-	if err := call.Write(ctx, data); err != nil {
-		return err
-	}
-	t.mu.Lock()
-	a.sequence = sequence
-	t.changed()
-	t.mu.Unlock()
-	return nil
+	})
 }
 
 // takeOver gives the input to a page.

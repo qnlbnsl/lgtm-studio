@@ -16,6 +16,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/terminals"
 )
 
 const leadRefreshKey = "!refresh"
@@ -73,6 +74,21 @@ func (s *Service) ApplyAgentStarted(ctx context.Context, tx *store.Tx, machineID
 	if lead.state != "starting" {
 		return nil
 	}
+	c, err := readAgentControl(ctx, tx, report.AgentId)
+	if err != nil {
+		return err
+	}
+	if (c.replacement || c.startMode == modeInteractive) && c.sessionID != nil && *c.sessionID != report.SessionId {
+		if c.replacement {
+			if err := failHandoff(ctx, tx, report.AgentId, c); err != nil {
+				return err
+			}
+			return s.stopForHandoff(ctx, tx, machineID, report.AgentId, report.StartId, c)
+		}
+		return s.failSettledLead(ctx, tx, machineID, settlementTarget{
+			agentID: report.AgentId, startID: report.StartId, kind: link.CommandStartAgent,
+		}, "session_missing", lead.holdsFolder, false)
+	}
 
 	// A start that resumed a session without a turn becomes idle, and every other start works on
 	// its opening turn. A start that opened another session than the saved one clears the reading
@@ -105,6 +121,22 @@ WHERE id = $1 RETURNING active_turn`, report.AgentId, report.RunId, report.Sessi
 	}
 	if err := recordLeadReference(tx, link.UseFeedRefresh(ctx), "agents", "", report.AgentId); err != nil {
 		return err
+	}
+	if c.replacement && c.startMode == modeACP && c.control == controlGivingBack {
+		return s.completeHandoff(ctx, tx, machineID, report.AgentId, report.StartId, c, controlAgent)
+	}
+	if c.startMode == modeInteractive {
+		if err := s.progressInteractive(ctx, tx, machineID, report.AgentId, report.StartId, &report.RunId, c); err != nil {
+			return err
+		}
+	}
+	if c.control != controlAgent {
+		return nil
+	}
+	if opened == nil && c.startMode == modeInteractive {
+		if sent, err := s.promptWaitingMessage(ctx, tx, report.AgentId, report.StartId, 0); err != nil || sent {
+			return err
+		}
 	}
 	// The start began, so its sign-in works on the machine, and an agent that became idle takes a
 	// changed secret of its sign-in now (rules 21 and 40 of stage 2, part 6).
@@ -211,6 +243,15 @@ func (s *Service) ApplyTurnEnded(ctx context.Context, tx *store.Tx, machineID st
 	if err := s.continueAfterTurn(ctx, tx, report.AgentId, report.StartId, *lead.activeTurn, lead.holdsFolder); err != nil {
 		return err
 	}
+	c, err := readAgentControl(ctx, tx, report.AgentId)
+	if err != nil {
+		return err
+	}
+	if c.control == controlGivingBack && c.startMode == modeInteractive && !c.replacement {
+		if err := s.advanceGiveBack(ctx, tx, machineID, report.AgentId, report.StartId, c); err != nil {
+			return err
+		}
+	}
 	// An agent that became idle takes a changed secret of its sign-in now (rule 21 of stage 2,
 	// part 6). One that a waiting message keeps working takes it after that turn.
 	if err := s.renewWhenIdle(ctx, tx, machineID, report.AgentId); err != nil {
@@ -229,6 +270,22 @@ func (s *Service) ApplyAgentEnded(ctx context.Context, tx *store.Tx, machineID s
 	if reason == "" || !validLeadReportIDs(report.AgentId, report.StartId, report.RunId) ||
 		!validOptionalLeadReportText(report.FirstCommit, 128) {
 		return nil
+	}
+	lead, err := readLeadForReport(ctx, tx, machineID, report.AgentId, report.StartId)
+	if err != nil {
+		return err
+	}
+	if lead != nil && lead.runID != nil && *lead.runID != report.RunId {
+		c, err := readAgentControl(ctx, tx, report.AgentId)
+		if err != nil {
+			return err
+		}
+		if c.control != controlAgent || c.startMode == modeInteractive {
+			run, err := machineCurrentRun(ctx, tx, machineID)
+			if err != nil || run != report.RunId {
+				return err
+			}
+		}
 	}
 	if err := clearRemovedWorktree(ctx, tx, machineID, report.AgentId, report.StartId, report.WorktreeRemoved); err != nil {
 		return err
@@ -268,6 +325,9 @@ func (s *Service) applyLeadRelease(ctx context.Context, tx *store.Tx, machineID,
 
 	lead, err := readLeadForReport(ctx, tx, machineID, agentID, startID)
 	if err != nil || lead == nil || !lead.holdsFolder || (startFailed && lead.runID != nil) {
+		return err
+	}
+	if handled, err := s.handoffReleased(ctx, tx, machineID, agentID, startID, lead, intent, firstCommit, startFailed); err != nil || handled {
 		return err
 	}
 	if err := s.projects.ReleaseLeadFolder(ctx, tx, agentID, firstCommit); err != nil {
@@ -395,6 +455,17 @@ func (s *Service) finishLeadState(ctx context.Context, tx *store.Tx, agentID, st
 func settleLeadState(ctx context.Context, tx *store.Tx, agentID, state, reason string, beforeStart, held bool, turn int64, note webv1.ThreadNoteKind) error {
 	refresh := link.UseFeedRefresh(ctx)
 	marked := state == "failed" && resumesByItself(reason)
+	if state == "failed" || state == "stopped" {
+		var terminalID *string
+		if err := tx.QueryRow(ctx, "SELECT terminal_id FROM agents WHERE id = $1", agentID).Scan(&terminalID); err != nil {
+			return err
+		}
+		if terminalID != nil {
+			if err := terminals.EndAgent(ctx, tx, *terminalID, agentID); err != nil {
+				return err
+			}
+		}
+	}
 	if (state == "failed" || state == "stopped") && !marked {
 		if err := withholdWaitingMessages(ctx, tx, agentID); err != nil {
 			return err
@@ -415,6 +486,12 @@ func settleLeadState(ctx context.Context, tx *store.Tx, agentID, state, reason s
 UPDATE agents SET state = $2, failure_reason = NULLIF($3, ''), failure_before_start = $4,
     holds_folder = $5, active_turn = NULL, state_thread_revision = thread_revision,
     start_without_turn = false,
+    control_revision = control_revision + CASE WHEN $2 IN ('failed', 'stopped') AND control <> 1 THEN 1 ELSE 0 END,
+    control = CASE WHEN $2 IN ('failed', 'stopped') THEN 1 ELSE control END,
+    handoff_mode = CASE WHEN $2 IN ('failed', 'stopped') THEN NULL ELSE handoff_mode END,
+    handoff_stop_id = CASE WHEN $2 IN ('failed', 'stopped') THEN NULL ELSE handoff_stop_id END,
+    handoff_closing = CASE WHEN $2 IN ('failed', 'stopped') THEN false ELSE handoff_closing END,
+    handoff_replacement = CASE WHEN $2 IN ('failed', 'stopped') THEN false ELSE handoff_replacement END,
     lost_at = CASE WHEN $2 = 'failed' AND $3 IN ('client_restarted', 'start_interrupted', 'machine_restarted', 'client_updated')
         THEN transaction_timestamp() ELSE lost_at END,
     resume_mark = CASE

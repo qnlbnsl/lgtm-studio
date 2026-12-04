@@ -12,6 +12,7 @@ import (
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/harnesssettings"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
@@ -25,13 +26,27 @@ func (s *Service) ApplyHarnessesFound(ctx context.Context, tx *store.Tx, machine
 			return err
 		}
 	}
-	return nil
+	return harnesssettings.RecordCapabilityChange(tx)
 }
 
 func (s *Service) applyHarnessFound(ctx context.Context, tx *store.Tx, machineID, choiceHarness string, report *linkv1.HarnessesFound) error {
 	for _, harness := range report.GetHarnesses() {
 		if harness.GetName() == choiceHarness && harness.GetVersion() != "" {
-			return s.requestHarnessDescription(ctx, tx, machineID, choiceHarness)
+			if err := s.requestHarnessDescription(ctx, tx, machineID, choiceHarness); err != nil {
+				return err
+			}
+			if choiceHarness != "claude" {
+				return nil
+			}
+			var id string
+			if err := tx.QueryRow(ctx, "SELECT id FROM harness_choices WHERE machine_id = $1 AND harness = $2 AND present",
+				machineID, choiceHarness).Scan(&id); err != nil {
+				return err
+			}
+			if err := recordResumableLeads(ctx, tx, machineID, choiceHarness); err != nil {
+				return err
+			}
+			return tx.RecordOnce(store.ChangeRef{Topic: choiceTopic, Key: id, Change: store.Saved})
 		}
 	}
 	var id string

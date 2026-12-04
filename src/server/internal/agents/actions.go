@@ -24,6 +24,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/checkouts"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/terminals"
 )
 
 const (
@@ -316,6 +317,22 @@ func (s *Service) stopAgent(ctx context.Context, tx *store.Tx, machine machines.
 	if lead.final() {
 		return errActionEnded
 	}
+	c, err := readAgentControl(ctx, tx, lead.agentID)
+	if err != nil {
+		return err
+	}
+	if c.closed {
+		var turn int64
+		if err := tx.QueryRow(ctx, "SELECT last_turn FROM agents WHERE id = $1", lead.agentID).Scan(&turn); err != nil {
+			return err
+		}
+		return s.finishLeadState(ctx, tx, lead.agentID, "stopped", "", false, false, turn, webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_STOPPED)
+	}
+	if c.terminalID != nil {
+		if err := terminals.SetAgentOwner(ctx, tx, *c.terminalID, lead.agentID, -c.revision); err != nil {
+			return err
+		}
+	}
 	if lead.startID == nil {
 		return errActionInternal
 	}
@@ -389,6 +406,8 @@ func (s *Service) writeAgentAction(ctx context.Context, header http.Header, proc
 		FingerprintVersion: version, Fingerprints: map[int16][]byte{version: fingerprint},
 	}
 	isStop := procedure == lgtmv1connect.AgentServiceStopAgentProcedure
+	isHandoff := procedure == lgtmv1connect.AgentServiceTakeOverAgentProcedure ||
+		procedure == lgtmv1connect.AgentServiceGiveBackAgentProcedure
 	reply, err := s.store.WriteOnce(ctx, receipt, func(ctx context.Context, tx *store.Tx) ([]byte, error) {
 		var machineID string
 		err := tx.QueryRow(ctx, "SELECT machine_id FROM agents WHERE id = $1", agentID).Scan(&machineID)
@@ -399,6 +418,9 @@ func (s *Service) writeAgentAction(ctx context.Context, header http.Header, proc
 			return nil, err
 		}
 		machine, lockErr := s.registry.Lock(ctx, tx, machineID)
+		if isHandoff && errors.Is(lockErr, machines.ErrNoMachine) {
+			return nil, errActionOffline
+		}
 		if lockErr != nil && !(isStop && errors.Is(lockErr, machines.ErrNoMachine)) {
 			return nil, lockErr
 		}
@@ -422,7 +444,16 @@ func (s *Service) writeAgentAction(ctx context.Context, header http.Header, proc
 				return nil, err
 			}
 			if !held {
-				return nil, errActionOffline
+				if procedure != lgtmv1connect.AgentServiceSendMessageProcedure || lead.final() {
+					return nil, errActionOffline
+				}
+				wait, err := messagesHeld(ctx, tx, lead.agentID)
+				if err != nil {
+					return nil, err
+				}
+				if !wait {
+					return nil, errActionOffline
+				}
 			}
 		}
 		if err := apply(ctx, tx, machine, lead); err != nil {

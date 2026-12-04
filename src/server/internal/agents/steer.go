@@ -67,6 +67,13 @@ func (s *Service) DeliverMessage(ctx context.Context, tx *store.Tx, machineID, a
 }
 
 func (s *Service) deliverMessage(ctx context.Context, tx *store.Tx, machineID string, lead actionLead, origin MessageOrigin, text string) (DeliveredMessage, error) {
+	held, err := messagesHeld(ctx, tx, lead.agentID)
+	if err != nil {
+		return DeliveredMessage{}, err
+	}
+	if held && !lead.final() {
+		return DeliveredMessage{}, errControlBusy
+	}
 	return s.deliverMessageWith(ctx, tx, machineID, lead, origin, text, nil, false)
 }
 
@@ -83,6 +90,13 @@ func (s *Service) deliverMessageWith(ctx context.Context, tx *store.Tx, machineI
 		if intent != nil && !intent.unknownStart && intent.ownerRequestedBy != nil {
 			return DeliveredMessage{}, errActionStopping
 		}
+	}
+	held, err := messagesHeld(ctx, tx, lead.agentID)
+	if err != nil {
+		return DeliveredMessage{}, err
+	}
+	if held && lead.startID != nil {
+		return queueHeldMessage(ctx, tx, lead, origin, text, true)
 	}
 	if lead.state == "starting" {
 		return DeliveredMessage{}, errActionStarting

@@ -141,6 +141,7 @@ func (s *Service) Run(ctx context.Context) {
 	defer stop()
 	s.reload(ctx)
 	s.workers.Go(func() { s.followSwitch(ctx) })
+	s.workers.Go(func() { s.followAgentTerminals(ctx) })
 	s.sweep(ctx)
 	// The end of Run ends the part: its pumps leave the machines' shells running.
 	s.cancel()
@@ -296,7 +297,7 @@ func (s *Service) followSwitch(ctx context.Context) {
 func (s *Service) closeAll(ctx context.Context) {
 	var ids []string
 	err := s.store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
-		rows, err := tx.Query(ctx, `SELECT id FROM terminals WHERE state IN ('open', 'starting')`)
+		rows, err := tx.Query(ctx, `SELECT id FROM terminals WHERE state IN ('open', 'starting') AND agent_id IS NULL`)
 		if err != nil {
 			return err
 		}
@@ -638,19 +639,24 @@ func (s *Service) ResizeTerminal(ctx context.Context, req *connect.Request[lgtmv
 	if err != nil {
 		return nil, err
 	}
-	t.mu.Lock()
-	_, err = t.holderOf(msg.GetAttachId())
-	t.mu.Unlock()
-	if err != nil {
+	if err := t.withAgentInput(ctx, func(ctx context.Context) error {
+		t.mu.Lock()
+		_, err = t.holderOf(msg.GetAttachId())
+		t.mu.Unlock()
+		if err != nil {
+			return err
+		}
+		result, err := s.hub.Call(ctx, t.machineID, machinecalls.Request{Call: &linkv1.MachineCall{Kind: &linkv1.MachineCall_ResizeTerminal{
+			ResizeTerminal: &linkv1.ResizeTerminal{TerminalId: t.id, Cols: msg.GetCols(), Rows: msg.GetRows()}}}})
+		if err != nil {
+			return err
+		}
+		if failure := result.Reply.GetError(); failure != nil {
+			return machineError(failure)
+		}
+		return nil
+	}); err != nil {
 		return nil, err
-	}
-	result, err := s.hub.Call(ctx, t.machineID, machinecalls.Request{Call: &linkv1.MachineCall{Kind: &linkv1.MachineCall_ResizeTerminal{
-		ResizeTerminal: &linkv1.ResizeTerminal{TerminalId: t.id, Cols: msg.GetCols(), Rows: msg.GetRows()}}}})
-	if err != nil {
-		return nil, err
-	}
-	if failure := result.Reply.GetError(); failure != nil {
-		return nil, machineError(failure)
 	}
 	return connect.NewResponse(&lgtmv1.ResizeTerminalResponse{}), nil
 }
@@ -661,7 +667,11 @@ func (s *Service) TakeOverTerminal(ctx context.Context, req *connect.Request[lgt
 	if err != nil {
 		return nil, err
 	}
-	if err := t.takeOver(req.Msg.GetAttachId()); err != nil {
+	if t.agentID != nil {
+		t.inputMu.Lock()
+		defer t.inputMu.Unlock()
+	}
+	if err := t.withAgentInput(ctx, func(context.Context) error { return t.takeOver(req.Msg.GetAttachId()) }); err != nil {
 		return nil, err
 	}
 	return connect.NewResponse(&lgtmv1.TakeOverTerminalResponse{}), nil
@@ -688,6 +698,8 @@ func (s *Service) RenameTerminal(ctx context.Context, req *connect.Request[lgtmv
 			return nil, errNotFound
 		case err != nil:
 			return nil, err
+		case r.agentID != nil:
+			return nil, errBelongsToAgent
 		case r.state != stateOpen:
 			return nil, errEnded
 		}
@@ -724,6 +736,9 @@ func (s *Service) CloseTerminal(ctx context.Context, req *connect.Request[lgtmv1
 		r, err := readRecord(ctx, tx, id)
 		if errors.Is(err, pgx.ErrNoRows) || err == nil && r.state == stateStarting {
 			return nil, errNotFound
+		}
+		if err == nil && r.agentID != nil {
+			return nil, errBelongsToAgent
 		}
 		return []byte{}, err
 	}); err != nil {
@@ -787,6 +802,9 @@ func machineError(failure *linkv1.CallError) error {
 
 // publicError maps a failure of a write to a code and a fixed sentence.
 func publicError(err error) error {
+	if errors.Is(err, errBelongsToAgent) {
+		return connect.NewError(connect.CodeFailedPrecondition, errBelongsToAgent)
+	}
 	var ce *connect.Error
 	switch {
 	case errors.As(err, &ce):

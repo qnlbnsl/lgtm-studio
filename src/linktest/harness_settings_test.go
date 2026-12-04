@@ -101,9 +101,21 @@ func TestHarnessSettingsModelAssignments(t *testing.T) {
 	settings := harnessSettingsPage(f)
 	interactive := &webv1.HarnessSettings{Harnesses: []*webv1.HarnessDefault{{
 		Harness: "claude", RunMode: webv1.RunMode_RUN_MODE_INTERACTIVE,
+		InteractiveSupport: webv1.InteractiveSupport_INTERACTIVE_SUPPORT_AVAILABLE,
 	}}}
-	if _, err := settings.SetHarnessSettings(t.Context(), keyed(&webv1.SetHarnessSettingsRequest{Settings: interactive})); connect.CodeOf(err) != connect.CodeFailedPrecondition {
-		t.Fatalf("Saving Interactive returned %v, want failed_precondition.", err)
+	saved, err := settings.SetHarnessSettings(t.Context(), keyed(&webv1.SetHarnessSettingsRequest{Settings: interactive}))
+	if err != nil {
+		t.Fatalf("Saving Interactive for Claude without an eligible machine failed: %v.", err)
+	}
+	if !slices.ContainsFunc(saved.Msg.GetSettings().GetHarnesses(), func(row *webv1.HarnessDefault) bool {
+		return row.GetHarness() == "claude" && row.GetRunMode() == webv1.RunMode_RUN_MODE_INTERACTIVE &&
+			row.GetInteractiveSupport() == webv1.InteractiveSupport_INTERACTIVE_SUPPORT_NO_MACHINE
+	}) {
+		t.Fatalf("Claude's saved mode should be Interactive with no eligible machine: %v.", saved.Msg.GetSettings())
+	}
+	// The assignment cases start scripted agents through the Agent Client Protocol.
+	if _, err := settings.SetHarnessSettings(t.Context(), keyed(&webv1.SetHarnessSettingsRequest{Settings: &webv1.HarnessSettings{}})); err != nil {
+		t.Fatalf("Restoring the default harness settings before the assignment cases failed: %v.", err)
 	}
 	builder := func(model, effort string) *webv1.ModelRow {
 		row := &webv1.ModelRow{Harness: "claude", Role: "builder", Complexity: "medium"}
