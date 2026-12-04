@@ -81,7 +81,7 @@ type Emit func(context.Context, *linkv1.Event) (uint64, error)
 
 // Options configure a Runner.
 type Options struct {
-	// StateDir is the client's state folder. The runs keep their logs and records there.
+	// StateDir is the client's state folder. It holds the action cache, run logs and records.
 	StateDir string
 	// Workspace is the client's workspace. The temporary worktrees go into its folder actions.
 	Workspace string
@@ -594,7 +594,8 @@ func (c *run) runAll() *linkv1.ActionRunEnded {
 		return errored(reasonPrepare)
 	}
 	artifacts := filepath.Join(c.scratch, "artifacts")
-	for _, folder := range []string{c.scratch, filepath.Join(c.scratch, "cache"), filepath.Join(c.scratch, "reports"), artifacts} {
+	cache := filepath.Join(c.scratch, "cache")
+	for _, folder := range []string{c.scratch, cache, filepath.Join(c.scratch, "reports"), artifacts} {
 		if err := os.MkdirAll(folder, 0o700); err != nil {
 			return errored(reasonPrepare)
 		}
@@ -660,16 +661,20 @@ func (c *run) runAll() *linkv1.ActionRunEnded {
 	c.counts = NewCounts(filepath.Join(c.scratch, "reports"))
 	c.events.push(&linkv1.Event{HappenedAt: timestamppb.Now(), Report: &linkv1.Event_ActionRunStarted{ActionRunStarted: &linkv1.ActionRunStarted{RunId: c.id, Jobs: plan}}})
 
+	usePrefilledCache := c.prefillActionCache(workflow, cache)
 	port, err := artifactPort()
 	if err != nil {
 		return errored(reasonPrepare)
 	}
 	args := []string{event, "-W", copyPath, "-C", c.worktree, "--json",
 		"-P", hostLabel + "=-self-hosted",
-		"--action-cache-path", filepath.Join(c.scratch, "cache"),
+		"--action-cache-path", cache,
 		"--artifact-server-path", artifacts, "--artifact-server-addr", artifactAddress, "--artifact-server-port", port,
 		"--no-cache-server", "--concurrent-jobs", "1",
 		"--secret-file", secrets, "--env-file", none, "--var-file", none, "--input-file", none}
+	if usePrefilledCache {
+		args = append(args, "--action-offline-mode")
+	}
 	args = append(args, eventArgs...)
 	// The repository comes from the server's record, so that a remote that is a local path, or none,
 	// does not become the repository's name.
