@@ -70,8 +70,10 @@ const (
 type HarnessSettingsServiceClient interface {
 	// WatchHarnessSettings sends the settings, then each change. It only reads.
 	WatchHarnessSettings(context.Context, *connect.Request[v1.WatchHarnessSettingsRequest]) (*connect.ServerStreamForClient[v1.WatchHarnessSettingsResponse], error)
-	// SetHarnessSettings replaces the settings. The run mode RUN_MODE_INTERACTIVE is refused with
-	// "Not built yet." until its part is built.
+	// SetHarnessSettings replaces the settings. The server ignores the read-only field
+	// interactive_support of each harness. RUN_MODE_INTERACTIVE for a harness whose support is
+	// INTERACTIVE_SUPPORT_HARNESS_UNPROVEN is refused with `failed_precondition` and
+	// "Interactive is not available for this harness." A saved mode affects new agents only.
 	SetHarnessSettings(context.Context, *connect.Request[v1.SetHarnessSettingsRequest]) (*connect.Response[v1.SetHarnessSettingsResponse], error)
 	// WatchModels sends the models of each kind of work of a level, then each change. It only reads.
 	WatchModels(context.Context, *connect.Request[v1.WatchModelsRequest]) (*connect.ServerStreamForClient[v1.WatchModelsResponse], error)
@@ -225,8 +227,10 @@ func (c *harnessSettingsServiceClient) ReadOwnSettings(ctx context.Context, req 
 type HarnessSettingsServiceHandler interface {
 	// WatchHarnessSettings sends the settings, then each change. It only reads.
 	WatchHarnessSettings(context.Context, *connect.Request[v1.WatchHarnessSettingsRequest], *connect.ServerStream[v1.WatchHarnessSettingsResponse]) error
-	// SetHarnessSettings replaces the settings. The run mode RUN_MODE_INTERACTIVE is refused with
-	// "Not built yet." until its part is built.
+	// SetHarnessSettings replaces the settings. The server ignores the read-only field
+	// interactive_support of each harness. RUN_MODE_INTERACTIVE for a harness whose support is
+	// INTERACTIVE_SUPPORT_HARNESS_UNPROVEN is refused with `failed_precondition` and
+	// "Interactive is not available for this harness." A saved mode affects new agents only.
 	SetHarnessSettings(context.Context, *connect.Request[v1.SetHarnessSettingsRequest]) (*connect.Response[v1.SetHarnessSettingsResponse], error)
 	// WatchModels sends the models of each kind of work of a level, then each change. It only reads.
 	WatchModels(context.Context, *connect.Request[v1.WatchModelsRequest], *connect.ServerStream[v1.WatchModelsResponse]) error

@@ -5438,6 +5438,9 @@ func (x *OpenTerminal) GetRows() uint32 {
 }
 
 // AttachTerminal takes the place of a terminal's open call after a new service stream. Sprint C.
+// From the interactive run mode slice it also attaches the terminal of an agent's interactive
+// keeper, named by StartAgent.terminal_id, which no OpenTerminal opened. The server forwards input
+// to an agent's terminal only while the owner holds the agent.
 type AttachTerminal struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The identifier of the terminal.

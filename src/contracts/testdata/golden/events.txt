@@ -33,6 +33,7 @@ message lgtm.link.v1.Event
   57 test_results lgtm.link.v1.TestResults oneof=report
   58 test_part_ended lgtm.link.v1.TestPartEnded oneof=report
   59 test_source_packed lgtm.link.v1.TestSourcePacked oneof=report
+  60 agent_terminal lgtm.link.v1.AgentTerminalReport oneof=report
 message lgtm.link.v1.EventAck
   1 through uint64
 message lgtm.link.v1.Facts
@@ -51,6 +52,7 @@ message lgtm.link.v1.Harness
   1 name string
   2 version string optional
   3 path string optional
+  4 interactive bool
 message lgtm.link.v1.Heartbeat
   1 cpu_percent uint32 optional
   2 memory_percent uint32 optional

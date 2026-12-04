@@ -15,8 +15,10 @@ option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1
 service HarnessSettingsService {
   // WatchHarnessSettings sends the settings, then each change. It only reads.
   rpc WatchHarnessSettings(WatchHarnessSettingsRequest) returns (stream WatchHarnessSettingsResponse);
-  // SetHarnessSettings replaces the settings. The run mode RUN_MODE_INTERACTIVE is refused with
-  // "Not built yet." until its part is built.
+  // SetHarnessSettings replaces the settings. The server ignores the read-only field
+  // interactive_support of each harness. RUN_MODE_INTERACTIVE for a harness whose support is
+  // INTERACTIVE_SUPPORT_HARNESS_UNPROVEN is refused with `failed_precondition` and
+  // "Interactive is not available for this harness." A saved mode affects new agents only.
   rpc SetHarnessSettings(SetHarnessSettingsRequest) returns (SetHarnessSettingsResponse);
   // WatchModels sends the models of each kind of work of a level, then each change. It only reads.
   rpc WatchModels(WatchModelsRequest) returns (stream WatchModelsResponse);
@@ -60,8 +62,16 @@ message HarnessDefault {
   optional string model_id = 2;
   // The default effort. Absent for the model's default.
   optional string effort_id = 3;
-  // The mode in which new agents of the harness start. Unspecified means ACP.
+  // The mode in which new agents of the harness start. Unspecified means ACP. A new agent keeps
+  // the mode with its saved session. A new agent in RUN_MODE_INTERACTIVE on a machine whose
+  // HarnessChoice for the harness is not INTERACTIVE_SUPPORT_AVAILABLE is refused with
+  // `failed_precondition` and "Interactive is not available on this machine." The interactive
+  // run mode slice.
   RunMode run_mode = 4;
+  // Whether the harness can run in RUN_MODE_INTERACTIVE, and why not. Set only by the server,
+  // from the pinned harness and the machines' HarnessChoice records. The interactive run mode
+  // slice.
+  InteractiveSupport interactive_support = 5;
 }
 
 // RunMode is how the client runs a harness.
@@ -71,6 +81,24 @@ enum RunMode {
   RUN_MODE_ACP = 1;
   // The harness's own terminal program, held by a keeper. It is a part of its own after stage 2.
   RUN_MODE_INTERACTIVE = 2;
+}
+
+// InteractiveSupport says whether a harness can run in RUN_MODE_INTERACTIVE, for one machine or
+// for the whole service. The interactive run mode slice.
+enum InteractiveSupport {
+  // Not reported. It reads as INTERACTIVE_SUPPORT_HARNESS_UNPROVEN.
+  INTERACTIVE_SUPPORT_UNSPECIFIED = 0;
+  // The pinned harness's native lifecycle is proven, and the machine reports a keeper for it. For
+  // the whole service, at least one machine does.
+  INTERACTIVE_SUPPORT_AVAILABLE = 1;
+  // The native lifecycle of the pinned harness is not proven: creation, resume, initialisation,
+  // prompt delivery, idle detection or recovery.
+  INTERACTIVE_SUPPORT_HARNESS_UNPROVEN = 2;
+  // The pinned harness is proven, but the machine does not report a keeper for it.
+  INTERACTIVE_SUPPORT_MACHINE_UNSUPPORTED = 3;
+  // The pinned harness is proven, but no machine reports a keeper for it. Only for the whole
+  // service.
+  INTERACTIVE_SUPPORT_NO_MACHINE = 4;
 }
 
 // WatchHarnessSettingsRequest asks for the settings and their changes.

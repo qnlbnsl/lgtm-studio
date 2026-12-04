@@ -84,11 +84,24 @@ export declare type HarnessDefault = Message<"lgtm.v1.HarnessDefault"> & {
   effortId?: string | undefined;
 
   /**
-   * The mode in which new agents of the harness start. Unspecified means ACP.
+   * The mode in which new agents of the harness start. Unspecified means ACP. A new agent keeps
+   * the mode with its saved session. A new agent in RUN_MODE_INTERACTIVE on a machine whose
+   * HarnessChoice for the harness is not INTERACTIVE_SUPPORT_AVAILABLE is refused with
+   * `failed_precondition` and "Interactive is not available on this machine." The interactive
+   * run mode slice.
    *
    * @generated from field: lgtm.v1.RunMode run_mode = 4;
    */
   runMode: RunMode;
+
+  /**
+   * Whether the harness can run in RUN_MODE_INTERACTIVE, and why not. Set only by the server,
+   * from the pinned harness and the machines' HarnessChoice records. The interactive run mode
+   * slice.
+   *
+   * @generated from field: lgtm.v1.InteractiveSupport interactive_support = 5;
+   */
+  interactiveSupport: InteractiveSupport;
 };
 
 /**
@@ -782,6 +795,57 @@ export enum RunMode {
 export declare const RunModeSchema: GenEnum<RunMode>;
 
 /**
+ * InteractiveSupport says whether a harness can run in RUN_MODE_INTERACTIVE, for one machine or
+ * for the whole service. The interactive run mode slice.
+ *
+ * @generated from enum lgtm.v1.InteractiveSupport
+ */
+export enum InteractiveSupport {
+  /**
+   * Not reported. It reads as INTERACTIVE_SUPPORT_HARNESS_UNPROVEN.
+   *
+   * @generated from enum value: INTERACTIVE_SUPPORT_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * The pinned harness's native lifecycle is proven, and the machine reports a keeper for it. For
+   * the whole service, at least one machine does.
+   *
+   * @generated from enum value: INTERACTIVE_SUPPORT_AVAILABLE = 1;
+   */
+  AVAILABLE = 1,
+
+  /**
+   * The native lifecycle of the pinned harness is not proven: creation, resume, initialisation,
+   * prompt delivery, idle detection or recovery.
+   *
+   * @generated from enum value: INTERACTIVE_SUPPORT_HARNESS_UNPROVEN = 2;
+   */
+  HARNESS_UNPROVEN = 2,
+
+  /**
+   * The pinned harness is proven, but the machine does not report a keeper for it.
+   *
+   * @generated from enum value: INTERACTIVE_SUPPORT_MACHINE_UNSUPPORTED = 3;
+   */
+  MACHINE_UNSUPPORTED = 3,
+
+  /**
+   * The pinned harness is proven, but no machine reports a keeper for it. Only for the whole
+   * service.
+   *
+   * @generated from enum value: INTERACTIVE_SUPPORT_NO_MACHINE = 4;
+   */
+  NO_MACHINE = 4,
+}
+
+/**
+ * Describes the enum lgtm.v1.InteractiveSupport.
+ */
+export declare const InteractiveSupportSchema: GenEnum<InteractiveSupport>;
+
+/**
  * @generated from enum lgtm.v1.HarnessInstallState
  */
 export enum HarnessInstallState {
@@ -830,8 +894,10 @@ export declare const HarnessSettingsService: GenService<{
     output: typeof WatchHarnessSettingsResponseSchema;
   },
   /**
-   * SetHarnessSettings replaces the settings. The run mode RUN_MODE_INTERACTIVE is refused with
-   * "Not built yet." until its part is built.
+   * SetHarnessSettings replaces the settings. The server ignores the read-only field
+   * interactive_support of each harness. RUN_MODE_INTERACTIVE for a harness whose support is
+   * INTERACTIVE_SUPPORT_HARNESS_UNPROVEN is refused with `failed_precondition` and
+   * "Interactive is not available for this harness." A saved mode affects new agents only.
    *
    * @generated from rpc lgtm.v1.HarnessSettingsService.SetHarnessSettings
    */
