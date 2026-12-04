@@ -147,7 +147,7 @@ func (r *Runner) BeginSignIn(request *linkv1.BeginSignIn, emit SignInEmitter) li
 	}
 	go func() {
 		defer r.workers.Done()
-		outcome := r.runSignIn(ctx, limit, attempt, request, emit)
+		outcome, message := r.runSignIn(ctx, limit, attempt, request, emit)
 		attempts.mu.Lock()
 		delete(attempts.running, id)
 		attempts.mu.Unlock()
@@ -157,7 +157,7 @@ func (r *Runner) BeginSignIn(request *linkv1.BeginSignIn, emit SignInEmitter) li
 			return
 		}
 		_, _ = emit(r.ctx, &linkv1.Event{HappenedAt: timestamppb.Now(), Report: &linkv1.Event_SignInFinished{
-			SignInFinished: &linkv1.SignInFinished{AttemptId: id, Outcome: outcome},
+			SignInFinished: &linkv1.SignInFinished{AttemptId: id, Outcome: outcome, ErrorMessage: message},
 		}})
 	}()
 	return actionDone
@@ -260,13 +260,14 @@ func validSignInBegin(request *linkv1.BeginSignIn) bool {
 
 // runSignIn runs one attempt within limit and returns its outcome. A stored sign-in wins over every
 // later failure. A cancellation and the end of the time follow, and then the method's own outcome.
-func (r *Runner) runSignIn(ctx context.Context, limit time.Duration, attempt *signInAttempt, request *linkv1.BeginSignIn, emit SignInEmitter) linkv1.SignInOutcome {
+func (r *Runner) runSignIn(ctx context.Context, limit time.Duration, attempt *signInAttempt, request *linkv1.BeginSignIn, emit SignInEmitter) (linkv1.SignInOutcome, string) {
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	var outcome linkv1.SignInOutcome
+	var message string
 	switch {
 	case request.GetHarness() == codexHarness:
-		outcome = r.codexSignIn(ctx, limit, request, emit)
+		outcome, message = r.codexSignIn(ctx, limit, request, emit)
 	case request.GetMethod() == linkv1.SignInMethod_SIGN_IN_METHOD_TERMINAL:
 		outcome = r.terminalSignIn(ctx, limit, attempt, request, emit)
 	case request.GetMethod() == linkv1.SignInMethod_SIGN_IN_METHOD_EXISTING_FOLDER:
@@ -278,15 +279,15 @@ func (r *Runner) runSignIn(ctx context.Context, limit time.Duration, attempt *si
 	}
 	switch {
 	case outcome == linkv1.SignInOutcome_SIGN_IN_OUTCOME_SIGNED_IN:
-		return outcome
+		return outcome, ""
 	case errors.Is(context.Cause(ctx), errSignInCancelled):
-		return linkv1.SignInOutcome_SIGN_IN_OUTCOME_CANCELLED
+		return linkv1.SignInOutcome_SIGN_IN_OUTCOME_CANCELLED, ""
 	case errors.Is(ctx.Err(), context.DeadlineExceeded):
-		return linkv1.SignInOutcome_SIGN_IN_OUTCOME_EXPIRED
+		return linkv1.SignInOutcome_SIGN_IN_OUTCOME_EXPIRED, ""
 	case outcome != linkv1.SignInOutcome_SIGN_IN_OUTCOME_UNSPECIFIED:
-		return outcome
+		return outcome, r.opts.Filter.diagnostic(message)
 	default:
-		return linkv1.SignInOutcome_SIGN_IN_OUTCOME_OTHER
+		return linkv1.SignInOutcome_SIGN_IN_OUTCOME_OTHER, ""
 	}
 }
 

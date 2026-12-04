@@ -117,15 +117,16 @@ type attempt struct {
 	open                                   bool
 	// verificationURL and userCode are the code of a device sign-in while the attempt has not ended.
 	verificationURL, userCode *string
+	errorMessage              string
 }
 
 const attemptColumns = `id, sign_in_id, machine_id, method, state, stored, expires_at, ended_at,
-    ended_at IS NULL AND expires_at > clock_timestamp(), verification_url, user_code`
+    ended_at IS NULL AND expires_at > clock_timestamp(), verification_url, user_code, error_message`
 
 func scanAttempt(row interface{ Scan(...any) error }) (attempt, error) {
 	var a attempt
 	err := row.Scan(&a.id, &a.signInID, &a.machineID, &a.method, &a.state, &a.stored, &a.expiresAt, &a.endedAt, &a.open,
-		&a.verificationURL, &a.userCode)
+		&a.verificationURL, &a.userCode, &a.errorMessage)
 	return a, err
 }
 
@@ -149,10 +150,10 @@ func lockAttempt(ctx context.Context, tx *store.Tx, id string) (attempt, error) 
 
 // endAttempt ends an open attempt in a final state, forgets the code of a device sign-in, and
 // records the change of its sign-in. An attempt that already ended keeps its end.
-func endAttempt(ctx context.Context, tx *store.Tx, a attempt, state string) error {
+func endAttempt(ctx context.Context, tx *store.Tx, a attempt, state, message string) error {
 	tag, err := tx.Exec(ctx, `
-UPDATE sign_in_attempts SET state = $2, ended_at = clock_timestamp(), verification_url = NULL, user_code = NULL
-WHERE id = $1 AND ended_at IS NULL`, a.id, state)
+UPDATE sign_in_attempts SET state = $2, ended_at = clock_timestamp(), verification_url = NULL, user_code = NULL, error_message = $3
+WHERE id = $1 AND ended_at IS NULL`, a.id, state, message)
 	if err != nil || tag.RowsAffected() == 0 {
 		return err
 	}
@@ -186,7 +187,7 @@ func publicAttemptState(a attempt) lgtmv1.SignInAttemptState {
 // open.
 func publicAttempt(a attempt) *lgtmv1.SignInAttempt {
 	shown := &lgtmv1.SignInAttempt{
-		Id: a.id, ClientId: a.machineID, State: publicAttemptState(a), ExpiresAt: timestamppb.New(a.expiresAt),
+		Id: a.id, ClientId: a.machineID, State: publicAttemptState(a), ExpiresAt: timestamppb.New(a.expiresAt), ErrorMessage: a.errorMessage,
 	}
 	if a.open && a.verificationURL != nil && a.userCode != nil {
 		shown.VerificationUrl, shown.UserCode = proto.String(*a.verificationURL), proto.String(*a.userCode)
@@ -398,7 +399,7 @@ func (s *Service) CancelMachineSignIn(ctx context.Context, req *connect.Request[
 		if a.endedAt != nil {
 			return []byte{}, nil
 		}
-		if err := endAttempt(ctx, tx, a, attemptCancelled); err != nil {
+		if err := endAttempt(ctx, tx, a, attemptCancelled, ""); err != nil {
 			return nil, err
 		}
 		ended = true
@@ -594,10 +595,10 @@ func (s *Service) SettleBeginSignIn(ctx context.Context, tx *store.Tx, settlemen
 		return recordChange(tx, a.signInID, store.Saved)
 	case link.OutcomeExpired:
 		s.outputs.end(a.id)
-		return endAttempt(ctx, tx, a, attemptExpired)
+		return endAttempt(ctx, tx, a, attemptExpired, "")
 	default:
 		s.outputs.end(a.id)
-		return endAttempt(ctx, tx, a, attemptFailed)
+		return endAttempt(ctx, tx, a, attemptFailed, "")
 	}
 }
 
@@ -665,7 +666,11 @@ func (s *Service) ApplySignInFinished(ctx context.Context, tx *store.Tx, machine
 	case linkv1.SignInOutcome_SIGN_IN_OUTCOME_CANCELLED:
 		state = attemptCancelled
 	}
-	return endAttempt(ctx, tx, a, state)
+	message := ""
+	if state == attemptFailed {
+		message = finished.GetErrorMessage()
+	}
+	return endAttempt(ctx, tx, a, state, message)
 }
 
 // AttemptsRunChanged ends the attempts that a machine's earlier run of its client held: a new run
@@ -695,7 +700,7 @@ WHERE machine_id = $1 AND ended_at IS NULL AND state = 'waiting_for_owner' ORDER
 	}
 	for _, a := range held {
 		s.outputs.end(a.id)
-		if err := endAttempt(ctx, tx, a, attemptFailed); err != nil {
+		if err := endAttempt(ctx, tx, a, attemptFailed, ""); err != nil {
 			return err
 		}
 	}

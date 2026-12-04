@@ -1948,6 +1948,7 @@
   "mission.end_result.statements": "Statements {statements}",
   "mission.end_result.teams": "Teams {teams}",
   "mission.lead_failure.adapter_missing": "The machine has no adapter for the agent.",
+  "mission.lead_failure.start_report_refused": "The adapter reported an unexpected tool server, plugin, or skill.",
   "mission.lead_failure.cancel_ignored": "The agent ended after the reply could not be cancelled.",
   "mission.lead_failure.choice_refused": "The harness refused the selected agent choice.",
   "mission.lead_failure.client_restarted": "The client restarted.",

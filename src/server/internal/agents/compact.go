@@ -107,7 +107,7 @@ func (s *Service) SettleCompact(ctx context.Context, tx *store.Tx, settlement li
 			return err
 		}
 		if err := s.finishLeadState(ctx, tx, target.agentID, "idle", "", false, lead.holdsFolder, target.turn,
-			webv1.ThreadNoteKind_THREAD_NOTE_KIND_COMPACTION_FAILED); err != nil {
+			webv1.ThreadNoteKind_THREAD_NOTE_KIND_COMPACTION_FAILED, ""); err != nil {
 			return err
 		}
 		return s.SendHeldChoices(ctx, tx, settlement.MachineID, target.agentID)

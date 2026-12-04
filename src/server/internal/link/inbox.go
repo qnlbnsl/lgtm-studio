@@ -19,6 +19,7 @@ import (
 )
 
 const commandEventLimit = 48 << 10
+const diagnosticMessageLimit = 1024
 const harnessInstallPieceLimit = 32 << 10
 
 // startWithSkippedFoldersLimit fits 16 names alongside the worktree path and repository file.
@@ -562,11 +563,12 @@ func validAgentStarted(report *linkv1.AgentStarted) bool {
 
 func validAgentStartFailed(report *linkv1.AgentStartFailed) bool {
 	if report == nil || !validReportAgent(report.AgentId, report.StartId, report.RunId) ||
-		!validOptionalReportText(report.FirstCommit, 128) {
+		!validOptionalReportText(report.FirstCommit, 128) || !validReportText(report.GetErrorMessage(), diagnosticMessageLimit) {
 		return false
 	}
 	switch report.Reason {
 	case linkv1.AgentReportReason_AGENT_REPORT_REASON_ADAPTER_MISSING,
+		linkv1.AgentReportReason_AGENT_REPORT_REASON_START_REPORT_REFUSED,
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_SIGNED_OUT,
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_CHOICE_REFUSED,
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_START_TIMED_OUT,
@@ -594,6 +596,7 @@ func validAgentEnded(report *linkv1.AgentEnded) bool {
 	}
 	switch report.Reason {
 	case linkv1.AgentReportReason_AGENT_REPORT_REASON_ADAPTER_MISSING,
+		linkv1.AgentReportReason_AGENT_REPORT_REASON_START_REPORT_REFUSED,
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_SIGNED_OUT,
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_FOLDER_CHANGED,
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_PROCESS_ENDED,
@@ -664,7 +667,7 @@ func validThreadOutput(report *linkv1.ThreadOutput) bool {
 func validTurnEnded(report *linkv1.TurnEnded) bool {
 	return report != nil && validReportAgent(report.AgentId, report.StartId, report.RunId) &&
 		validCommandTurn(report.Turn) && report.Outcome >= linkv1.TurnOutcome_TURN_OUTCOME_FINISHED &&
-		report.Outcome <= linkv1.TurnOutcome_TURN_OUTCOME_FAILED
+		report.Outcome <= linkv1.TurnOutcome_TURN_OUTCOME_FAILED && validReportText(report.GetErrorMessage(), diagnosticMessageLimit)
 }
 
 func validHarnessInstallOutput(report *linkv1.HarnessInstallOutput) bool {

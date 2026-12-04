@@ -677,6 +677,7 @@ func (TurnOutcome) EnumDescriptor() ([]byte, []int) {
 // or other. An end uses adapter missing, signed out, folder changed, process ended, cancel ignored,
 // client restarted, stopped or other. From revision 4, an end uses folder changed when the
 // agent's folder was replaced during a later turn, and adapter missing when its adapter is gone.
+// A start failure or end uses start report refused when the adapter reports unexpected entries.
 // From stage 1, a start failure and an end may use machine restarted, an end may use client
 // updated, and a start failure may use account changed.
 type AgentReportReason int32
@@ -726,6 +727,8 @@ const (
 	AgentReportReason_AGENT_REPORT_REASON_ISOLATION_UNAVAILABLE AgentReportReason = 18
 	// The agent's processes reached the memory limit of its sandbox. Stage 2, part 12.
 	AgentReportReason_AGENT_REPORT_REASON_MEMORY_LIMIT AgentReportReason = 19
+	// The adapter reported an unexpected tool server, plugin, or skill.
+	AgentReportReason_AGENT_REPORT_REASON_START_REPORT_REFUSED AgentReportReason = 20
 )
 
 // Enum value maps for AgentReportReason.
@@ -751,6 +754,7 @@ var (
 		17: "AGENT_REPORT_REASON_ACCOUNT_CHANGED",
 		18: "AGENT_REPORT_REASON_ISOLATION_UNAVAILABLE",
 		19: "AGENT_REPORT_REASON_MEMORY_LIMIT",
+		20: "AGENT_REPORT_REASON_START_REPORT_REFUSED",
 	}
 	AgentReportReason_value = map[string]int32{
 		"AGENT_REPORT_REASON_UNSPECIFIED":           0,
@@ -773,6 +777,7 @@ var (
 		"AGENT_REPORT_REASON_ACCOUNT_CHANGED":       17,
 		"AGENT_REPORT_REASON_ISOLATION_UNAVAILABLE": 18,
 		"AGENT_REPORT_REASON_MEMORY_LIMIT":          19,
+		"AGENT_REPORT_REASON_START_REPORT_REFUSED":  20,
 	}
 )
 
@@ -2983,8 +2988,10 @@ type AgentStartFailed struct {
 	FirstCommit *string `protobuf:"bytes,5,opt,name=first_commit,json=firstCommit,proto3,oneof" json:"first_commit,omitempty"`
 	// True when the runner removed a worktree that this start made before it failed.
 	WorktreeRemoved bool `protobuf:"varint,6,opt,name=worktree_removed,json=worktreeRemoved,proto3" json:"worktree_removed,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// The adapter’s error message, screened for secrets, at most 1,024 bytes.
+	ErrorMessage  string `protobuf:"bytes,7,opt,name=error_message,json=errorMessage,proto3" json:"error_message,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *AgentStartFailed) Reset() {
@@ -3057,6 +3064,13 @@ func (x *AgentStartFailed) GetWorktreeRemoved() bool {
 		return x.WorktreeRemoved
 	}
 	return false
+}
+
+func (x *AgentStartFailed) GetErrorMessage() string {
+	if x != nil {
+		return x.ErrorMessage
+	}
+	return ""
 }
 
 // ThreadOutput is a text append, tool update or fixed note for a matching known turn.
@@ -3549,7 +3563,9 @@ type TurnEnded struct {
 	Outcome TurnOutcome `protobuf:"varint,5,opt,name=outcome,proto3,enum=lgtm.link.v1.TurnOutcome" json:"outcome,omitempty"`
 	// The tokens that the turn used, one row for each model, at most 16 rows. Empty when the harness
 	// reported no counts.
-	Usage         []*TurnModelUsage `protobuf:"bytes,6,rep,name=usage,proto3" json:"usage,omitempty"`
+	Usage []*TurnModelUsage `protobuf:"bytes,6,rep,name=usage,proto3" json:"usage,omitempty"`
+	// The adapter’s error message, screened for secrets, at most 1,024 bytes.
+	ErrorMessage  string `protobuf:"bytes,7,opt,name=error_message,json=errorMessage,proto3" json:"error_message,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3624,6 +3640,13 @@ func (x *TurnEnded) GetUsage() []*TurnModelUsage {
 		return x.Usage
 	}
 	return nil
+}
+
+func (x *TurnEnded) GetErrorMessage() string {
+	if x != nil {
+		return x.ErrorMessage
+	}
+	return ""
 }
 
 // AgentEnded confirms a natural end, a stop or cleanup after settlement only after the
@@ -3913,14 +3936,15 @@ const file_lgtm_link_v1_agents_proto_rawDesc = "" +
 	"\x06sha256\x18\x03 \x01(\fR\x06sha256\x12\x14\n" +
 	"\x05given\x18\x04 \x01(\bR\x05given\x12\x17\n" +
 	"\x04text\x18\x05 \x01(\tH\x00R\x04text\x88\x01\x01B\a\n" +
-	"\x05_text\"\xfc\x01\n" +
+	"\x05_text\"\xa1\x02\n" +
 	"\x10AgentStartFailed\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x19\n" +
 	"\bstart_id\x18\x02 \x01(\tR\astartId\x12\x15\n" +
 	"\x06run_id\x18\x03 \x01(\tR\x05runId\x127\n" +
 	"\x06reason\x18\x04 \x01(\x0e2\x1f.lgtm.link.v1.AgentReportReasonR\x06reason\x12&\n" +
 	"\ffirst_commit\x18\x05 \x01(\tH\x00R\vfirstCommit\x88\x01\x01\x12)\n" +
-	"\x10worktree_removed\x18\x06 \x01(\bR\x0fworktreeRemovedB\x0f\n" +
+	"\x10worktree_removed\x18\x06 \x01(\bR\x0fworktreeRemoved\x12#\n" +
+	"\rerror_message\x18\a \x01(\tR\ferrorMessageB\x0f\n" +
 	"\r_first_commit\"\x97\x03\n" +
 	"\fThreadOutput\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x19\n" +
@@ -3958,14 +3982,15 @@ const file_lgtm_link_v1_agents_proto_rawDesc = "" +
 	"\x04kind\x18\x01 \x01(\x0e2\x1c.lgtm.link.v1.OutputNoteKindR\x04kind\x12\x1d\n" +
 	"\asubject\x18\x02 \x01(\tH\x00R\asubject\x88\x01\x01B\n" +
 	"\n" +
-	"\b_subject\"\xd5\x01\n" +
+	"\b_subject\"\xfa\x01\n" +
 	"\tTurnEnded\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x19\n" +
 	"\bstart_id\x18\x02 \x01(\tR\astartId\x12\x15\n" +
 	"\x06run_id\x18\x03 \x01(\tR\x05runId\x12\x12\n" +
 	"\x04turn\x18\x04 \x01(\x04R\x04turn\x123\n" +
 	"\aoutcome\x18\x05 \x01(\x0e2\x19.lgtm.link.v1.TurnOutcomeR\aoutcome\x122\n" +
-	"\x05usage\x18\x06 \x03(\v2\x1c.lgtm.link.v1.TurnModelUsageR\x05usage\"\xf6\x01\n" +
+	"\x05usage\x18\x06 \x03(\v2\x1c.lgtm.link.v1.TurnModelUsageR\x05usage\x12#\n" +
+	"\rerror_message\x18\a \x01(\tR\ferrorMessage\"\xf6\x01\n" +
 	"\n" +
 	"AgentEnded\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x19\n" +
@@ -4034,7 +4059,7 @@ const file_lgtm_link_v1_agents_proto_rawDesc = "" +
 	"\x14TURN_OUTCOME_REFUSED\x10\x03\x12\x1e\n" +
 	"\x1aTURN_OUTCOME_NO_USAGE_LEFT\x10\x04\x12\x1b\n" +
 	"\x17TURN_OUTCOME_SIGNED_OUT\x10\x05\x12\x17\n" +
-	"\x13TURN_OUTCOME_FAILED\x10\x06*\xb1\x06\n" +
+	"\x13TURN_OUTCOME_FAILED\x10\x06*\xdf\x06\n" +
 	"\x11AgentReportReason\x12#\n" +
 	"\x1fAGENT_REPORT_REASON_UNSPECIFIED\x10\x00\x12'\n" +
 	"#AGENT_REPORT_REASON_ADAPTER_MISSING\x10\x01\x12\"\n" +
@@ -4056,7 +4081,8 @@ const file_lgtm_link_v1_agents_proto_rawDesc = "" +
 	"\"AGENT_REPORT_REASON_CLIENT_UPDATED\x10\x10\x12'\n" +
 	"#AGENT_REPORT_REASON_ACCOUNT_CHANGED\x10\x11\x12-\n" +
 	")AGENT_REPORT_REASON_ISOLATION_UNAVAILABLE\x10\x12\x12$\n" +
-	" AGENT_REPORT_REASON_MEMORY_LIMIT\x10\x13*\xf4\x01\n" +
+	" AGENT_REPORT_REASON_MEMORY_LIMIT\x10\x13\x12,\n" +
+	"(AGENT_REPORT_REASON_START_REPORT_REFUSED\x10\x14*\xf4\x01\n" +
 	"\x0fPermissionLevel\x12 \n" +
 	"\x1cPERMISSION_LEVEL_UNSPECIFIED\x10\x00\x12\x1e\n" +
 	"\x1aPERMISSION_LEVEL_READ_ONLY\x10\x01\x12,\n" +

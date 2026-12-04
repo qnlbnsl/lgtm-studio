@@ -963,7 +963,7 @@ func TestSprint5CleanSession(t *testing.T) {
 	})
 
 	t.Run("start_report", func(t *testing.T) {
-		const missing = linkv1.AgentReportReason_AGENT_REPORT_REASON_ADAPTER_MISSING
+		const refused = linkv1.AgentReportReason_AGENT_REPORT_REASON_START_REPORT_REFUSED
 		for _, tc := range []struct {
 			name     string
 			report   func(acpStartReport) acpStartReport
@@ -1006,7 +1006,7 @@ func TestSprint5CleanSession(t *testing.T) {
 					requireACPCleanText(t, recorded)
 					return
 				}
-				requireACPTurnRefused(t, f.ctx, session, terminal, recorded, missing)
+				requireACPTurnRefused(t, f.ctx, session, terminal, recorded, refused)
 			})
 		}
 
@@ -1020,7 +1020,7 @@ func TestSprint5CleanSession(t *testing.T) {
 			f.requireFirstCleanTurn(t, session)
 			recorded := new(outputEventRecorder)
 			terminal := requireACPPrompt(t, f, session, acpLaterPrompt, acpCleanOutput(recorded, 2))
-			requireACPTurnRefused(t, f.ctx, session, terminal, recorded, missing)
+			requireACPTurnRefused(t, f.ctx, session, terminal, recorded, refused)
 		})
 	})
 }

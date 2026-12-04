@@ -241,10 +241,11 @@ type lead struct {
 }
 
 type releaseEvidence struct {
-	Reason      linkv1.AgentReportReason
-	BeforeStart bool
-	Unheld      bool
-	Sealed      bool
+	Reason       linkv1.AgentReportReason
+	ErrorMessage string `json:",omitempty"`
+	BeforeStart  bool
+	Unheld       bool
+	Sealed       bool
 	// WorktreeRemoved says that the release removed the worktree of the start's agent.
 	WorktreeRemoved bool `json:",omitempty"`
 }
@@ -538,7 +539,7 @@ func (r *Runner) runStart(ctx context.Context, l *lead, request *linkv1.StartAge
 	// spawns.
 	instructions, err := fetchInstructions(setupCtx, r.opts.Instructions, request, l.id, nil)
 	if err != nil {
-		return r.finishStartup(ctx, l, startupReason(err))
+		return r.finishStartupFailure(ctx, l, err)
 	}
 	// The repository file of the ready folder follows the instructions when the owner approved its
 	// content (stage 2, part 10, rules 30 to 34a).
@@ -548,14 +549,14 @@ func (r *Runner) runStart(ctx context.Context, l *lead, request *linkv1.StartAge
 	r.mu.Unlock()
 	session, choices, err := r.openStart(setupCtx, l, request)
 	if err != nil {
-		return r.finishStartup(ctx, l, startupReason(err))
+		return r.finishStartupFailure(ctx, l, err)
 	}
 	initial := l.turn
 	var reply <-chan linkv1.TurnOutcome
 	if !resumeWithoutTurn(request) {
 		reply, err = r.writePrompt(setupCtx, l, initial, session, request.Goal, nil)
 		if err != nil {
-			return r.finishStartup(ctx, l, startupReason(err))
+			return r.finishStartupFailure(ctx, l, err)
 		}
 
 		select {
@@ -565,7 +566,7 @@ func (r *Runner) runStart(ctx context.Context, l *lead, request *linkv1.StartAge
 		}
 		if err != nil {
 			close(l.startAbort)
-			return r.finishStartup(ctx, l, startupReason(err))
+			return r.finishStartupFailure(ctx, l, err)
 		}
 	}
 
@@ -900,6 +901,19 @@ func startupReason(err error) linkv1.AgentReportReason {
 }
 
 func (r *Runner) finishStartup(ctx context.Context, l *lead, reason linkv1.AgentReportReason) (linkv1.CommandOutcome, error) {
+	return r.finishStartupReport(ctx, l, reason, "")
+}
+
+func (r *Runner) finishStartupFailure(ctx context.Context, l *lead, err error) (linkv1.CommandOutcome, error) {
+	var diagnostic acpDiagnostic
+	var message string
+	if errors.As(err, &diagnostic) {
+		message = r.opts.Filter.diagnostic(diagnostic.message)
+	}
+	return r.finishStartupReport(ctx, l, startupReason(err), message)
+}
+
+func (r *Runner) finishStartupReport(ctx context.Context, l *lead, reason linkv1.AgentReportReason, message string) (linkv1.CommandOutcome, error) {
 	r.mu.Lock()
 	stopping := l.endReason != 0 || l.interrupted
 	process := l.process
@@ -921,8 +935,10 @@ func (r *Runner) finishStartup(ctx context.Context, l *lead, reason linkv1.Agent
 	beforeStart := l.endReason == 0
 	if beforeStart {
 		r.signalEndLocked(l, reason, true)
+	} else {
+		message = ""
 	}
-	job := r.startReleaseLocked(l, releaseEvidence{Reason: l.endReason, BeforeStart: beforeStart})
+	job := r.startReleaseLocked(l, releaseEvidence{Reason: l.endReason, BeforeStart: beforeStart, ErrorMessage: message})
 	r.mu.Unlock()
 	return actionFailed, waitRelease(ctx, job)
 }
@@ -1159,6 +1175,9 @@ func (r *Runner) sealRelease(l *lead, evidence *releaseEvidence) error {
 	if evidence.Reason != 0 {
 		if sealed {
 			evidence.WorktreeRemoved = saved.WorktreeRemoved
+			if evidence.BeforeStart && saved.BeforeStart && evidence.Reason == saved.Reason {
+				evidence.ErrorMessage = saved.ErrorMessage
+			}
 		} else if !evidence.Unheld && r.opts.keeperCheckout == nil {
 			// The group is gone, and the start's claim lasts until its report is numbered, so no
 			// other start can claim the folder during the removal.
@@ -1231,7 +1250,7 @@ func (r *Runner) releaseEvent(l *lead, evidence releaseEvidence) *linkv1.Event {
 	if evidence.BeforeStart {
 		event.Report = &linkv1.Event_AgentStartFailed{AgentStartFailed: &linkv1.AgentStartFailed{
 			AgentId: l.agent, StartId: l.id, RunId: l.run, Reason: evidence.Reason, FirstCommit: first,
-			WorktreeRemoved: evidence.WorktreeRemoved,
+			WorktreeRemoved: evidence.WorktreeRemoved, ErrorMessage: evidence.ErrorMessage,
 		}}
 	} else {
 		event.Report = &linkv1.Event_AgentEnded{AgentEnded: &linkv1.AgentEnded{

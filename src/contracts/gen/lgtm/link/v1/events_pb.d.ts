@@ -435,7 +435,8 @@ export declare type Facts = Message<"lgtm.link.v1.Facts"> & {
   clientVersion: string;
 
   /**
-   * The folder that holds the machine's repositories, such as "~/projects". At most 256 bytes.
+   * The display path of the workspace under the user's home, such as "~/projects".
+   * Empty for a workspace outside the home. At most 256 bytes.
    *
    * @generated from field: string workspace = 5;
    */

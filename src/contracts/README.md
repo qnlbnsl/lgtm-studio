@@ -100,6 +100,7 @@ and the frame `EndNow` keep their numbers in every version.
 - On 2026-12-02, sprint I of stage 2, part 9, amended revision 4 in place again with the same base. `tools.proto` gained the tool `ask_owner`, its messages, the enum `LeadGrantKind` and two refusal kinds.
 - On 2026-12-02, sprint H of stage 2, part 9, amended revision 4 in place again with the same base. `tools.proto` gained the tool `reply_on_mockup`, its messages, the refusal kind `UNKNOWN_MOCK_COMMENT`, `RecordMocksRequest.design_file` and `MockComponentRecord.screen_ids`. `serve.proto` gained `WriteFile.design_file`.
 - On 2026-12-04, the interactive run mode slice amended revision 4 in place again with the same base. `Harness` gained `interactive`, `StartAgent` gained `run_mode`, `terminal_id` and `writer_fence`, and `agents.proto` gained the enums `AgentRunMode` and `AgentTerminalState` and the report `AgentTerminalReport`, which `Event` carries as `agent_terminal`. The comment of `AttachTerminal` in `serve.proto` changed. The keeper protocol is unchanged.
+- On 2026-12-04, issues 118, 1819 and 1660 amended revision 4 in place with the same base. The link carries a screened vendor message on a failed start, turn or sign-in. It distinguishes an adapter's refused start report from an unavailable adapter, and it omits the display workspace outside the home folder.
 - Every message, field and call has a comment that says what it is for.
 
 ## What a server must do beyond the messages

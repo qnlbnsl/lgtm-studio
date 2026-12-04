@@ -151,6 +151,7 @@ function SampleChatTab({ s, project, agentId, route }: ChatTabProps) {
 
 const AGENT_FAILURE: Partial<Record<AgentFailureReason, string>> = {
   [AgentFailureReason.ADAPTER_MISSING]: tx('mission.lead_failure.adapter_missing'),
+  [AgentFailureReason.START_REPORT_REFUSED]: tx('mission.lead_failure.start_report_refused'),
   [AgentFailureReason.SIGNED_OUT]: tx('mission.lead_failure.signed_out'),
   [AgentFailureReason.CHOICE_REFUSED]: tx('mission.lead_failure.choice_refused'),
   [AgentFailureReason.START_TIMED_OUT]: tx('mission.lead_failure.start_timed_out'),

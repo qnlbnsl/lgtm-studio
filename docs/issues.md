@@ -644,16 +644,6 @@ It does not block the move.
 
 ## Waits for the owner
 
-## 118. A provider's error text does not reach the owner
-
-Found on 2026-11-01 by the build of unit 6b of the old engine. State: waits for the owner.
-The owner ruled on 2026-11-25 that the person is told the error that the provider gave.
-The account usage design of 2026-12-01 keeps the provider's error text on the machine, and `src/contracts/proto/lgtm/link/v1/usage.proto` says so in its header.
-The ruling and the design disagree.
-What must hold: the owner chooses between showing the provider's text, screened by the client's filter, and keeping it on the machine, and the contract follows.
-Where: `src/contracts/proto/lgtm/link/v1/usage.proto`; `src/client/internal/runner/usage*.go`.
-It does not block the move.
-
 ## 194. A message resent after a restart is not marked as a possible repeat
 
 Found on 2026-11-02 while the acceptance suite of the old engine was written. State: waits for the owner.
@@ -724,15 +714,6 @@ What must hold: the owner defines a point, and the role texts and the build loop
 Where: `src/server/internal/workflow/build-loop.json`; `src/contracts/proto/lgtm/v1/work.proto`.
 It does not block the move.
 
-## 1660. A workspace outside the home folder is reported with its full path
-
-Found on 2026-11-26 by the review of the built client reports. State: waits for the owner.
-The client shortens a workspace path under the home folder, and it sends a path on another volume in full.
-The server belongs to the same single user, so the review ruled this not a fault of the build.
-What must hold: the owner decides whether such a path is shown or left out.
-Where: the facts of a machine in `src/client/internal/link/`.
-It does not block the move.
-
 ## 1663. The launcher has three faults when a caller overrides Docker Compose
 
 Found on 2026-11-26 by the fourth review of `deploy/up.sh`. State: waits for the owner.
@@ -784,17 +765,6 @@ What must hold: the owner decides on a restart limit, or on an exit status that 
 Where: `deploy/lgtm-client.service`; `stopForStore` in `src/client/internal/link/session.go`.
 It does not block the move.
 
-## 1819. A start refused by the adapter's first report is named "adapter missing"
-
-Found on 2026-11-29 during the check A22. State: waits for the owner.
-Leads start again on the pinned adapter, and a refused start report is now logged to `keepers.log` with the refused entries.
-The end reason still reads adapter missing, and a reason of its own needs a new value in the contract, the server and the website.
-Two bundled skills named through variables, and any tool server that a built-in plugin brings, are still refused.
-Whether skills are compared by name at all is open, because an empty `settingSources` list is meant to keep out every skill that is not built in.
-What must hold: a refused start names its real cause, and the owner decides how built-in skills are checked.
-Where: `handleStartReport` in `src/client/internal/runner/acp_wire.go`; `adapterBuiltinsForVersion` in `src/client/internal/runner/adapter_pins.go`.
-It does not block the move.
-
 ## 1895. The real-browser check of a pending Codex sign-in times out under load
 
 Found on 2026-12-03 in two full runs of the paired checks with eight in parallel. State: open.
@@ -812,14 +782,6 @@ Found on 2026-12-03 in the website suite, and in one of four repeated runs alone
 The batch it failed on changed no file of the website.
 What must hold: a picture that comes into view always loads, and the check passes every time.
 Where: `src/frontend/e2e/attachments.spec.ts`, line 225, and the thread's picture loading in `src/frontend/src/`.
-It does not block the move.
-
-## 1898. The sign-in screen forgets the page that was asked for
-
-Found on 2026-12-03 by the real-server check of the live views. State: open.
-A visit to an address of the website without a session shows the sign-in screen, and after the sign-in the website opens Home instead of the address.
-What must hold: after the sign-in, the website opens the page whose address was visited.
-Where: the sign-in screen and the router in `src/frontend/src/`.
 It does not block the move.
 
 ## 1899. The approvals that Codex's own reviewer sends to LGTM Studio are unverified

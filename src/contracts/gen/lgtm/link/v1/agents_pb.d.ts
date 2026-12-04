@@ -1402,6 +1402,13 @@ export declare type AgentStartFailed = Message<"lgtm.link.v1.AgentStartFailed"> 
    * @generated from field: bool worktree_removed = 6;
    */
   worktreeRemoved: boolean;
+
+  /**
+   * The adapter’s error message, screened for secrets, at most 1,024 bytes.
+   *
+   * @generated from field: string error_message = 7;
+   */
+  errorMessage: string;
 };
 
 /**
@@ -1730,6 +1737,13 @@ export declare type TurnEnded = Message<"lgtm.link.v1.TurnEnded"> & {
    * @generated from field: repeated lgtm.link.v1.TurnModelUsage usage = 6;
    */
   usage: TurnModelUsage[];
+
+  /**
+   * The adapter’s error message, screened for secrets, at most 1,024 bytes.
+   *
+   * @generated from field: string error_message = 7;
+   */
+  errorMessage: string;
 };
 
 /**
@@ -2276,6 +2290,7 @@ export declare const TurnOutcomeSchema: GenEnum<TurnOutcome>;
  * or other. An end uses adapter missing, signed out, folder changed, process ended, cancel ignored,
  * client restarted, stopped or other. From revision 4, an end uses folder changed when the
  * agent's folder was replaced during a later turn, and adapter missing when its adapter is gone.
+ * A start failure or end uses start report refused when the adapter reports unexpected entries.
  * From stage 1, a start failure and an end may use machine restarted, an end may use client
  * updated, and a start failure may use account changed.
  *
@@ -2424,6 +2439,13 @@ export enum AgentReportReason {
    * @generated from enum value: AGENT_REPORT_REASON_MEMORY_LIMIT = 19;
    */
   MEMORY_LIMIT = 19,
+
+  /**
+   * The adapter reported an unexpected tool server, plugin, or skill.
+   *
+   * @generated from enum value: AGENT_REPORT_REASON_START_REPORT_REFUSED = 20;
+   */
+  START_REPORT_REFUSED = 20,
 }
 
 /**

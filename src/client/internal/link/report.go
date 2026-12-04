@@ -433,17 +433,17 @@ func truncateReportString(value string, limit int) string {
 }
 
 func reportWorkspace(folder, home string) string {
-	if filepath.IsAbs(home) && filepath.IsAbs(folder) {
-		rel, err := filepath.Rel(home, folder)
-		switch {
-		case err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)):
-		case rel == ".":
-			folder = "~"
-		default:
-			folder = "~/" + filepath.ToSlash(rel)
-		}
+	if !filepath.IsAbs(home) || !filepath.IsAbs(folder) {
+		return ""
 	}
-	folder = reportString(folder, len(folder))
+	rel, err := filepath.Rel(home, folder)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return ""
+	}
+	if rel == "." {
+		return "~"
+	}
+	folder = normalizeReportString("~/" + filepath.ToSlash(rel))
 	if len(folder) > 256 {
 		return ""
 	}

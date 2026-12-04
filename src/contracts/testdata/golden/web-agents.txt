@@ -94,6 +94,7 @@ enum lgtm.v1.AgentFailureReason
   22 AGENT_FAILURE_REASON_ACCOUNT_CHANGED
   23 AGENT_FAILURE_REASON_ISOLATION_UNAVAILABLE
   24 AGENT_FAILURE_REASON_MEMORY_LIMIT
+  25 AGENT_FAILURE_REASON_START_REPORT_REFUSED
 message lgtm.v1.WatchThreadRequest
   1 agent_id string
 message lgtm.v1.WatchThreadResponse

@@ -71,7 +71,11 @@ export function Login({ s }: ScreenProps) {
     e.preventDefault();
     if (blocked || busy || !pw) return;
     setBusy(true);
-    act.signIn(pw, () => go(live.on ? alertsLive.afterSignIn(s.session.firstRun) : s.session.firstRun ? '/setup' : '/home')).then((next) => {
+    act.signIn(pw, () => {
+      if (live.on) go(alertsLive.afterSignIn(s.session.firstRun));
+      else if (s.session.firstRun) go('/setup');
+      else if (parseRoute().parts[0] === 'login') go('/home');
+    }).then((next) => {
       setBusy(false);
       if (next === 'rejected') setPw('');
     });

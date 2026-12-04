@@ -72,7 +72,7 @@ func readStartRefusal(t *testing.T, log string) (startRefusalLine, bool) {
 	return startRefusalLine{}, false
 }
 
-// A start report that lists an entry outside the built-ins still ends the start as adapter missing,
+// A start report that lists an entry outside the built-ins ends the start as a refused report,
 // and the client's log names the lists and the entries that refused it. A name that the filter
 // holds for a secret does not reach the log (issue 1819).
 func TestStartReportRefusalNamesRefusedEntriesInLog(t *testing.T) {
@@ -90,14 +90,14 @@ func TestStartReportRefusalNamesRefusedEntriesInLog(t *testing.T) {
 	recorded := new(outputEventRecorder)
 	terminal := requireACPPrompt(t, f, session, acpFixtureGoal, acpCleanOutput(recorded, 1))
 	requireACPTurnRefused(t, f.ctx, session, terminal, recorded,
-		linkv1.AgentReportReason_AGENT_REPORT_REASON_ADAPTER_MISSING)
+		linkv1.AgentReportReason_AGENT_REPORT_REASON_START_REPORT_REFUSED)
 
 	line, ok := readStartRefusal(t, log.String())
 	if !ok {
 		t.Fatal("the refused start report left no line in the log")
 	}
-	if line.Code != "adapter_missing" || !slices.Equal(line.Lists, []string{"plugins", "skills"}) {
-		t.Errorf("the log named the code %q and the lists %v, want adapter_missing and [plugins skills]", line.Code, line.Lists)
+	if line.Code != "start_report_refused" || !slices.Equal(line.Lists, []string{"plugins", "skills"}) {
+		t.Errorf("the log named the code %q and the lists %v, want start_report_refused and [plugins skills]", line.Code, line.Lists)
 	}
 	want := []string{"skills: user-skill", "skills: (masked)", "plugins: user-plugin"}
 	if !slices.Equal(line.Entries, want) {

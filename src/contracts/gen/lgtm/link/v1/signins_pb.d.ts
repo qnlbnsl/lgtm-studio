@@ -227,6 +227,13 @@ export declare type SignInFinished = Message<"lgtm.link.v1.SignInFinished"> & {
    * @generated from field: lgtm.link.v1.SignInOutcome outcome = 2;
    */
   outcome: SignInOutcome;
+
+  /**
+   * The vendor’s error message on failure, screened for secrets, at most 1,024 bytes.
+   *
+   * @generated from field: string error_message = 3;
+   */
+  errorMessage: string;
 };
 
 /**
@@ -540,7 +547,7 @@ export enum SignInMethod {
 export declare const SignInMethodSchema: GenEnum<SignInMethod>;
 
 /**
- * SignInOutcome is the end of an attempt, from a fixed list. The vendor's text stays on the machine.
+ * SignInOutcome is the end of an attempt, from a fixed list. A failure may include the screened vendor message.
  *
  * @generated from enum lgtm.link.v1.SignInOutcome
  */

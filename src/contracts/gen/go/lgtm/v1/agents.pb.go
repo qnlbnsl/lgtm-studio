@@ -269,6 +269,8 @@ const (
 	AgentFailureReason_AGENT_FAILURE_REASON_ISOLATION_UNAVAILABLE AgentFailureReason = 23
 	// The agent's processes reached the memory limit of its sandbox. Stage 2, part 12.
 	AgentFailureReason_AGENT_FAILURE_REASON_MEMORY_LIMIT AgentFailureReason = 24
+	// The adapter reported an unexpected tool server, plugin, or skill.
+	AgentFailureReason_AGENT_FAILURE_REASON_START_REPORT_REFUSED AgentFailureReason = 25
 )
 
 // Enum value maps for AgentFailureReason.
@@ -299,6 +301,7 @@ var (
 		22: "AGENT_FAILURE_REASON_ACCOUNT_CHANGED",
 		23: "AGENT_FAILURE_REASON_ISOLATION_UNAVAILABLE",
 		24: "AGENT_FAILURE_REASON_MEMORY_LIMIT",
+		25: "AGENT_FAILURE_REASON_START_REPORT_REFUSED",
 	}
 	AgentFailureReason_value = map[string]int32{
 		"AGENT_FAILURE_REASON_UNSPECIFIED":            0,
@@ -326,6 +329,7 @@ var (
 		"AGENT_FAILURE_REASON_ACCOUNT_CHANGED":        22,
 		"AGENT_FAILURE_REASON_ISOLATION_UNAVAILABLE":  23,
 		"AGENT_FAILURE_REASON_MEMORY_LIMIT":           24,
+		"AGENT_FAILURE_REASON_START_REPORT_REFUSED":   25,
 	}
 )
 
@@ -1608,7 +1612,7 @@ func (x *ContextUse) GetObservedAt() *timestamppb.Timestamp {
 }
 
 // AgentFailure distinguishes failures before and after an applied start.
-// From sprint 6, folder changed and adapter missing may also follow an applied start.
+// The failure may follow an applied start when a later turn’s report is refused.
 type AgentFailure struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The reason the server recorded for the failure.
@@ -2448,7 +2452,7 @@ type ThreadNote struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The kind that the website uses to choose the note text.
 	Kind ThreadNoteKind `protobuf:"varint,1,opt,name=kind,proto3,enum=lgtm.v1.ThreadNoteKind" json:"kind,omitempty"`
-	// The masked subject of a refused request, when supplied.
+	// The screened subject of the note, such as a refused request or an adapter error.
 	Subject       *string `protobuf:"bytes,2,opt,name=subject,proto3,oneof" json:"subject,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -4465,7 +4469,7 @@ const file_lgtm_v1_agents_proto_rawDesc = "" +
 	"\x13AGENT_STATE_WORKING\x10\x02\x12\x14\n" +
 	"\x10AGENT_STATE_IDLE\x10\x03\x12\x17\n" +
 	"\x13AGENT_STATE_STOPPED\x10\x04\x12\x16\n" +
-	"\x12AGENT_STATE_FAILED\x10\x05*\xb3\b\n" +
+	"\x12AGENT_STATE_FAILED\x10\x05*\xe2\b\n" +
 	"\x12AgentFailureReason\x12$\n" +
 	" AGENT_FAILURE_REASON_UNSPECIFIED\x10\x00\x12(\n" +
 	"$AGENT_FAILURE_REASON_ADAPTER_MISSING\x10\x01\x12#\n" +
@@ -4492,7 +4496,8 @@ const file_lgtm_v1_agents_proto_rawDesc = "" +
 	"#AGENT_FAILURE_REASON_CLIENT_UPDATED\x10\x15\x12(\n" +
 	"$AGENT_FAILURE_REASON_ACCOUNT_CHANGED\x10\x16\x12.\n" +
 	"*AGENT_FAILURE_REASON_ISOLATION_UNAVAILABLE\x10\x17\x12%\n" +
-	"!AGENT_FAILURE_REASON_MEMORY_LIMIT\x10\x18*f\n" +
+	"!AGENT_FAILURE_REASON_MEMORY_LIMIT\x10\x18\x12-\n" +
+	")AGENT_FAILURE_REASON_START_REPORT_REFUSED\x10\x19*f\n" +
 	"\x0eAttachmentKind\x12\x1f\n" +
 	"\x1bATTACHMENT_KIND_UNSPECIFIED\x10\x00\x12\x19\n" +
 	"\x15ATTACHMENT_KIND_IMAGE\x10\x01\x12\x18\n" +

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io"
 	"slices"
+	"strings"
 	"unicode/utf16"
 	"unicode/utf8"
 )
@@ -816,6 +817,28 @@ func (d *acpDecoder) boundedString(limit int, required bool) (string, error) {
 		return "", err
 	}
 	return string(buf[:n]), err
+}
+
+// readDiagnostic keeps only a complete bounded message so screening sees the whole secret.
+func (d *acpDecoder) readDiagnostic(message *string) (bool, error) {
+	next, err := d.peek()
+	if err != nil || next != '"' {
+		return false, err
+	}
+	var text strings.Builder
+	overflow := false
+	err = d.stringValue(func(p []byte) error {
+		if text.Len()+len(p) > DiagnosticMessageLimit {
+			overflow = true
+		} else if !overflow {
+			text.Write(p)
+		}
+		return nil
+	})
+	if err == nil && !overflow && !d.lossyString {
+		*message = text.String()
+	}
+	return true, err
 }
 
 func (d *acpDecoder) streamText() error {

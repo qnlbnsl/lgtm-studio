@@ -882,7 +882,8 @@ type Facts struct {
 	MemoryBytes uint64 `protobuf:"varint,3,opt,name=memory_bytes,json=memoryBytes,proto3" json:"memory_bytes,omitempty"`
 	// The version of the client program. At most 64 bytes.
 	ClientVersion string `protobuf:"bytes,4,opt,name=client_version,json=clientVersion,proto3" json:"client_version,omitempty"`
-	// The folder that holds the machine's repositories, such as "~/projects". At most 256 bytes.
+	// The display path of the workspace under the user's home, such as "~/projects".
+	// Empty for a workspace outside the home. At most 256 bytes.
 	Workspace string `protobuf:"bytes,5,opt,name=workspace,proto3" json:"workspace,omitempty"`
 	// How many agents the machine may run at once.
 	AgentLimit uint32 `protobuf:"varint,6,opt,name=agent_limit,json=agentLimit,proto3" json:"agent_limit,omitempty"`

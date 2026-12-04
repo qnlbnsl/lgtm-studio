@@ -715,7 +715,9 @@ type SignInAttempt struct {
 	// The code of a device sign-in. Absent otherwise.
 	UserCode *string `protobuf:"bytes,5,opt,name=user_code,json=userCode,proto3,oneof" json:"user_code,omitempty"`
 	// When the attempt expires.
-	ExpiresAt     *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=expires_at,json=expiresAt,proto3" json:"expires_at,omitempty"`
+	ExpiresAt *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=expires_at,json=expiresAt,proto3" json:"expires_at,omitempty"`
+	// The screened vendor error message, when the attempt failed and the vendor supplied one.
+	ErrorMessage  string `protobuf:"bytes,7,opt,name=error_message,json=errorMessage,proto3" json:"error_message,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -790,6 +792,13 @@ func (x *SignInAttempt) GetExpiresAt() *timestamppb.Timestamp {
 		return x.ExpiresAt
 	}
 	return nil
+}
+
+func (x *SignInAttempt) GetErrorMessage() string {
+	if x != nil {
+		return x.ErrorMessage
+	}
+	return ""
 }
 
 // PlatformSecret holds the secrets of a cloud platform sign-in.
@@ -2515,7 +2524,7 @@ const file_lgtm_v1_signins_proto_rawDesc = "" +
 	"\aaccount\x18\x04 \x01(\tH\x00R\aaccount\x88\x01\x01\x12\x1c\n" +
 	"\tpreferred\x18\x05 \x01(\bR\tpreferredB\n" +
 	"\n" +
-	"\b_account\"\x9f\x02\n" +
+	"\b_account\"\xc4\x02\n" +
 	"\rSignInAttempt\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1b\n" +
 	"\tclient_id\x18\x02 \x01(\tR\bclientId\x121\n" +
@@ -2523,7 +2532,8 @@ const file_lgtm_v1_signins_proto_rawDesc = "" +
 	"\x10verification_url\x18\x04 \x01(\tH\x00R\x0fverificationUrl\x88\x01\x01\x12 \n" +
 	"\tuser_code\x18\x05 \x01(\tH\x01R\buserCode\x88\x01\x01\x129\n" +
 	"\n" +
-	"expires_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\texpiresAtB\x13\n" +
+	"expires_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\texpiresAt\x12#\n" +
+	"\rerror_message\x18\a \x01(\tR\ferrorMessageB\x13\n" +
 	"\x11_verification_urlB\f\n" +
 	"\n" +
 	"_user_code\"\xa8\x01\n" +

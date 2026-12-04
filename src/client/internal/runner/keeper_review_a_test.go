@@ -530,7 +530,7 @@ func TestRemovalDuringHandoverStartsNoKeeper(t *testing.T) {
 		// and stops the agent, whose adapter exits.
 		k.inputClosed, k.handSession = true, "session-kept"
 		k.acknowledged, k.ending = true, true
-		k.ended(reasonExited, false)
+		k.ended(reasonExited, false, "")
 		k.mu.Lock()
 		defer k.mu.Unlock()
 		if k.handed != nil || k.gone.GetReason() != reasonStopped {

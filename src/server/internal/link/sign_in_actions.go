@@ -129,7 +129,7 @@ func validSignInOutput(report *linkv1.SignInOutput) bool {
 
 // validSignInFinished accepts an outcome from the fixed list.
 func validSignInFinished(report *linkv1.SignInFinished) bool {
-	if report == nil || !runUUID.MatchString(report.GetAttemptId()) {
+	if report == nil || !runUUID.MatchString(report.GetAttemptId()) || !validReportText(report.GetErrorMessage(), diagnosticMessageLimit) {
 		return false
 	}
 	switch report.GetOutcome() {

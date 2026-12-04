@@ -368,16 +368,20 @@ func readACPControlWithCredit(ctx context.Context, reader *bufio.Reader, method 
 			if key == "error" {
 				control.reply.code = -32603
 				return true, acpReadFields(&d, 1, func(key string) (bool, error) {
-					if key != "code" {
+					switch key {
+					case "code":
+						return true, acpReadScalar(&d, 2, func(raw []byte) error {
+							var code int
+							if json.Unmarshal(raw, &code) == nil && code != 0 {
+								control.reply.code = code
+							}
+							return nil
+						})
+					case "message":
+						return d.readDiagnostic(&control.reply.message)
+					default:
 						return false, nil
 					}
-					return true, acpReadScalar(&d, 2, func(raw []byte) error {
-						var code int
-						if json.Unmarshal(raw, &code) == nil && code != 0 {
-							control.reply.code = code
-						}
-						return nil
-					})
 				})
 			}
 			if pending.turn != nil {
@@ -540,7 +544,7 @@ func (s *acpSession) handleReply(ctx context.Context, pending *acpPending, contr
 		}
 		return nil
 	}
-	if !pending.proved && control.reply.code == 0 {
+	if !pending.proved && control.reply.code == 0 && control.reply.turn.severity != "error" {
 		// A result ended the turn without the required start report.
 		s.failTurnProof(ctx, pending, acpFolderChanged, false)
 		return nil
@@ -565,12 +569,20 @@ func (s *acpSession) handleReply(ctx context.Context, pending *acpPending, contr
 		} else {
 			s.keepTurnUsage(pending.turn, control.reply.turn.quota)
 		}
+		if message := s.filter.diagnostic(control.reply.diagnostic()); message != "" {
+			s.mu.Lock()
+			if s.turnDiagnostics == nil {
+				s.turnDiagnostics = make(map[<-chan linkv1.TurnOutcome]string)
+			}
+			s.turnDiagnostics[pending.turn] = message
+			s.mu.Unlock()
+		}
 		if !pending.proved && pending.onProof != nil {
 			reason := acpSetupFailed
 			if outcome == linkv1.TurnOutcome_TURN_OUTCOME_SIGNED_OUT {
 				reason = acpSignedOut
 			}
-			pending.onProof(reason)
+			pending.onProof(control.reply.failure(reason))
 		}
 		pending.turn <- outcome
 		close(pending.turn)
@@ -587,7 +599,7 @@ func (s *acpSession) handleStartReport(ctx context.Context, pending *acpPending,
 		s.failTurnProof(ctx, pending, acpFolderChanged, true)
 	case !report.clean():
 		s.logStartRefusal(report)
-		s.failTurnProof(ctx, pending, acpAdapterMissing, true)
+		s.failTurnProof(ctx, pending, acpStartReportRefused, true)
 	default:
 		pending.proved = true
 		if pending.output != nil {
@@ -626,7 +638,7 @@ func (s *acpSession) logStartRefusal(report acpStartReportProof) {
 		}
 		entries = append(entries, entry.list+": "+name)
 	}
-	s.logger.Warn("start_report_refused", "code", "adapter_missing",
+	s.logger.Warn("start_report_refused", "code", "start_report_refused",
 		"message", "The adapter's start report listed a server, plugin or skill that is not built in.",
 		"lists", lists, "entries", entries)
 }
@@ -659,6 +671,7 @@ type acpTurnResult struct {
 	version      int
 	severity     string
 	category     string
+	message      string
 	emptyActions bool
 	// quota is the turn's token count of each model, from _meta.quota.model_usage (usage.go).
 	quota            []acpQuotaRow
@@ -712,6 +725,8 @@ func (r *acpTurnResult) readAIR(d *acpDecoder) func(string) (bool, error) {
 					return true, d.discriminator(&r.severity, 32)
 				case "category":
 					return true, d.discriminator(&r.category, 64)
+				case "title":
+					return d.readDiagnostic(&r.message)
 				case "actions":
 					if next, err := d.peek(); err != nil || next != '[' {
 						r.emptyActions = false

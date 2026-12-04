@@ -1162,7 +1162,11 @@ func (r *Runner) keeperGone(l *lead, link *keeperLink, gone *keeperv1.GroupGone)
 		l.beforeStart = gone.GetBeforeStarted()
 	}
 	l.preparing = false
-	r.startReleaseLocked(l, releaseEvidence{Reason: l.endReason, BeforeStart: l.beforeStart})
+	var message string
+	if l.beforeStart && gone.GetBeforeStarted() && l.endReason == gone.GetReason() {
+		message = r.opts.Filter.diagnostic(gone.GetErrorMessage())
+	}
+	r.startReleaseLocked(l, releaseEvidence{Reason: l.endReason, BeforeStart: l.beforeStart, ErrorMessage: message})
 	r.mu.Unlock()
 }
 
