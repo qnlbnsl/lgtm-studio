@@ -805,7 +805,7 @@ What must hold: on every address the owner can open, a write never waits for a w
 Where: the plain listeners in `deploy/Caddyfile`, and the number of watches the website opens at once in `src/frontend/src/server/`.
 It does not block the move.
 
-## 1899. A read of the guard's journal sometimes fails while the journal is replaced, under load
+## 1903. A read of the guard's journal sometimes fails while the journal is replaced, under load
 
 Found on 2026-12-04 in the runner package's tests on a host with a load average of 25. State: open.
 `TestGuardJournalReadDuringReplace` saw 5 of 85,927 reads fail with "the file was replaced after it was opened" while newer records replaced the journal.
