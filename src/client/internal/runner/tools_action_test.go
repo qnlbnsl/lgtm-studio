@@ -48,7 +48,7 @@ func TestRunActionRelaysOverRunnerSocket(t *testing.T) {
 	}
 	tool := startFixtureTool(t, server)
 	_, failure, reply := listAndCall(t, tool, "run_action", map[string]any{"path": path, "commit": commit})
-	if failure != "" || reply != `{"run_id":"`+actionRunID+`"}` {
+	if failure != "" || reply != `{"run_id":"`+actionRunID+`","state":"queued"}` {
 		t.Fatalf("run_action returned %q with list error %q.", reply, failure)
 	}
 	calls := caller.recorded()
