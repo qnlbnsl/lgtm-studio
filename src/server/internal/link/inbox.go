@@ -525,12 +525,13 @@ func actionCommandAction(command *linkv1.Command) (string, *linkv1.Command, bool
 			!actionCommit.MatchString(run.GetCommit()) || !validRequiredReportText(run.GetFile(), actionFileLimit) ||
 			path.IsAbs(run.GetFile()) || !validReportText(run.GetBranch(), actionNameLimit) ||
 			!validReportText(run.GetEventName(), 32) || len(run.GetEventPayload()) > 16<<10 || run.GetAttempt() > 2 ||
-			(run.GetFolderId() != "" && !runUUID.MatchString(run.GetFolderId())) {
+			(run.GetFolderId() != "" && !runUUID.MatchString(run.GetFolderId())) || !validRunRepository(run.GetRepository()) {
 			return "", nil, false
 		}
 		return string(CommandRunAction), &linkv1.Command{Action: &linkv1.Command_RunAction{RunAction: &linkv1.RunAction{
 			RunId: run.RunId, CheckoutPath: run.CheckoutPath, Commit: run.Commit, File: run.File, Branch: run.Branch,
 			EventName: run.EventName, EventPayload: run.EventPayload, FolderId: run.FolderId, Attempt: run.Attempt,
+			Repository: run.Repository,
 		}}}, true
 	case *linkv1.Command_CancelActionRun:
 		if action.CancelActionRun == nil || !runUUID.MatchString(action.CancelActionRun.GetRunId()) {
@@ -541,6 +542,28 @@ func actionCommandAction(command *linkv1.Command) (string, *linkv1.Command, bool
 		}}, true
 	}
 	return "", nil, false
+}
+
+// validRunRepository accepts an empty name or owner/name, each part of 1 through 100 characters
+// that GitHub allows in a repository's owner and name, and neither part "." or "..".
+func validRunRepository(repository string) bool {
+	if repository == "" {
+		return true
+	}
+	owner, name, ok := strings.Cut(repository, "/")
+	return ok && runRepositoryPart(owner) && runRepositoryPart(name)
+}
+
+func runRepositoryPart(part string) bool {
+	if part == "" || part == "." || part == ".." || len(part) > 100 {
+		return false
+	}
+	for _, c := range part {
+		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == '_' || c == '.') {
+			return false
+		}
+	}
+	return true
 }
 
 // actionCommit matches a full object name of Git.

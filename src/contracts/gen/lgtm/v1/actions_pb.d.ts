@@ -539,6 +539,15 @@ export declare type ActionRun = Message<"lgtm.v1.ActionRun"> & {
    * @generated from field: uint32 attempt = 17;
    */
   attempt: number;
+
+  /**
+   * The run that this run retries: LGTM Studio starts a retry of a failed run when a workflow of the
+   * place listens for it with workflow_run. Absent for every other run, and after the first run was
+   * removed.
+   *
+   * @generated from field: optional string retry_of_run_id = 18;
+   */
+  retryOfRunId?: string | undefined;
 };
 
 /**

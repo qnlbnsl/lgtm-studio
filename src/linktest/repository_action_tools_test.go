@@ -8,6 +8,11 @@ import (
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 )
 
+// The repository agent's run is its first, before anyone listed the repository's actions. The
+// server lists the agent's checkout before it stores the run, so the run carries the file's name
+// and its manual event, workflow_dispatch; the second rehearsal of the move found such a run named
+// after the file's base name, with no event.
+//
 // The paired check uses the stand-in harness and the pinned action runner. It can take longer
 // than 20 seconds on a loaded host because it starts the server and client.
 func TestRepositoryAgentStartsAndReadsActionRun(t *testing.T) {
@@ -33,8 +38,13 @@ func TestRepositoryAgentStartsAndReadsActionRun(t *testing.T) {
 			run.GetJobs()[0].GetSteps()[1].GetState() == webv1.RunState_RUN_STATE_RUNNING
 	})
 	if running.GetRepositoryId() != f.repositoryID || running.GetProjectId() != "" ||
-		running.GetCommit() != head || running.GetBranch() != branch {
-		t.Fatalf("The repository watch returned %v.", running)
+		running.GetCommit() != head || running.GetBranch() != branch || running.GetName() != "Check" {
+		t.Fatalf("The repository watch returned %v, want the run named Check.", running)
+	}
+	var eventName string
+	if err := f.db.QueryRow(t.Context(), "SELECT event_name FROM action_runs WHERE id = $1", id).Scan(&eventName); err != nil ||
+		eventName != "workflow_dispatch" {
+		t.Fatalf("The agent's run has the event %q (%v), want workflow_dispatch.", eventName, err)
 	}
 	if starter, caller, _ := f.starter(t, id); starter != "agent" || caller != agent {
 		t.Fatalf("The run was started by %s %q, want agent %q.", starter, caller, agent)

@@ -183,6 +183,10 @@ message ActionRun {
   ActionRole role = 16;
   // The first run is attempt 1. Its single local retry is attempt 2.
   uint32 attempt = 17;
+  // The run that this run retries: LGTM Studio starts a retry of a failed run when a workflow of the
+  // place listens for it with workflow_run. Absent for every other run, and after the first run was
+  // removed.
+  optional string retry_of_run_id = 18;
 }
 
 // RunJob is one job of a run.

@@ -33,10 +33,12 @@ jobs:
           cat unpushed.txt
 `
 
-// The repository's actions/checkout uses the run's worktree. The repository's remote is a local path, and
-// the run's commit was never pushed to it. A run of a file whose checkout names a ref, fetch-depth 0 and a
-// token passes without a GitHub token and without a fetch. Its next step reads a file that only the run's
-// commit holds, sees that commit as HEAD, and sees the repository as local/ and the repository's name.
+// The repository's actions/checkout uses the run's worktree. The repository was pushed to a local path,
+// and the run's commit was never pushed. Its remote then names a GitHub repository whose name differs from
+// the checkout's folder, which no run may reach. A run of a file whose checkout names a ref, fetch-depth 0
+// and a token passes without a GitHub token and without a fetch. Its next step reads a file that only the
+// run's commit holds, sees that commit as HEAD, and sees the repository as the remote's owner/name, not
+// the client's fallback of local/ and the folder's name.
 //
 // The check starts a server and a client and runs the pinned runner once, so it can take longer than 20
 // seconds on a loaded host; it waits for no limit of the product.
@@ -63,6 +65,7 @@ func TestStageTwoRestFCheckoutUsesTheLocalWorktree(t *testing.T) {
 	sprintNineCommit(t, shop, "Add the checkout action")
 	sprintSevenGit(t, shop, "remote", "add", "origin", remote)
 	sprintSevenGit(t, shop, "push", "--quiet", "origin", "main")
+	sprintSevenGit(t, shop, "remote", "set-url", "origin", "https://github.com/example-owner/storefront.git")
 	head := s1RepoWriteCommit(t, shop, "unpushed.txt", "Only in the local commit.\n")
 	if pushed := sprintSevenGit(t, remote, "rev-parse", "main"); pushed == head {
 		t.Fatalf("The remote holds the run's commit %s, want it only in the checkout.", head)
@@ -84,7 +87,7 @@ func TestStageTwoRestFCheckoutUsesTheLocalWorktree(t *testing.T) {
 	}
 	read := restFStep(t, ended, 0, "Read")
 	log := f.stepLog(t, asked.GetId(), 0, read)
-	for _, want := range []string{"repository=local/shop", "head=" + head, "Only in the local commit."} {
+	for _, want := range []string{"repository=example-owner/storefront", "head=" + head, "Only in the local commit."} {
 		if !strings.Contains(log, want) {
 			t.Errorf("The step after the checkout logged %q, want %q in it.", log, want)
 		}

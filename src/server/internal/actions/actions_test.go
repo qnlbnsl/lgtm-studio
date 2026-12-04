@@ -39,6 +39,10 @@ type fakeLink struct {
 	commands []sentCommand
 	head     string
 	notices  []string
+	// files replaces the four files of a listing when it is set, and listErr fails a listing.
+	files    []*linkv1.ActionFile
+	listErr  error
+	listings []string
 }
 
 type sentCommand struct {
@@ -62,6 +66,14 @@ func (f *fakeLink) Call(_ context.Context, _ string, req machinecalls.Request) (
 	var data []byte
 	switch kind := req.Call.GetKind().(type) {
 	case *linkv1.MachineCall_ListActions:
+		f.listings = append(f.listings, req.Call.GetCheckoutPath())
+		if f.listErr != nil {
+			return machinecalls.Result{}, f.listErr
+		}
+		if f.files != nil {
+			reply.Result = &linkv1.CallReply_ListActions{ListActions: &linkv1.ListActionsReply{Actions: f.files}}
+			break
+		}
 		file := func(path, name string, lines ...string) *linkv1.ActionFile {
 			return &linkv1.ActionFile{Path: path, Name: name, TriggerLines: lines}
 		}
@@ -161,6 +173,14 @@ func (f *fixture) run(projectID, path string) *lgtmv1.ActionRun {
 		f.t.Fatalf("RunAction of %s failed: %v", path, err)
 	}
 	return res.Msg.GetRun()
+}
+
+// list keeps the listing of a place, as the Actions tab or the loop's refresh does.
+func (f *fixture) list(pl place) {
+	f.t.Helper()
+	if _, err := f.part.listPlace(f.t.Context(), pl); err != nil {
+		f.t.Fatalf("The listing of %s failed: %v", pl.scope(), err)
+	}
 }
 
 func (f *fixture) runs(pl place) []*lgtmv1.ActionRun {
@@ -347,10 +367,11 @@ func TestCancelStopsQueuedAndSentRuns(t *testing.T) {
 // A run that an agent started names the agent, and the agent hears the run's end as a notice.
 func TestAnAgentHearsTheEndOfItsRun(t *testing.T) {
 	f := newFixture(t)
+	f.list(place{projectID: "p1"})
 	var run *lgtmv1.ActionRun
 	if err := f.db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
 		var err error
-		run, err = f.part.StartForAgent(ctx, tx, worker, checkYml, headTwo)
+		run, err = f.part.StartForAgent(ctx, tx, worker, &linkv1.RunActionRequest{Path: checkYml, Commit: headTwo})
 		return err
 	}); err != nil {
 		t.Fatalf("The agent's run did not start: %v", err)

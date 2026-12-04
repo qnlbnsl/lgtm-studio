@@ -19,6 +19,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"net/http"
+	"strings"
 	"time"
 
 	"connectrpc.com/connect"
@@ -136,6 +137,8 @@ type Part struct {
 	wake                chan struct{}
 	// nextRefresh is when the loop next looks for old listings. Only the loop uses it.
 	nextRefresh time.Time
+	// listings holds the listings that calls of run_action wait for.
+	listings listingWaits
 }
 
 var _ lgtmv1connect.ActionServiceHandler = (*Part)(nil)
@@ -174,6 +177,8 @@ func publicError(err error) error {
 		return nil
 	case errors.As(err, &ce):
 		return ce
+	case errors.As(err, new(*inputRefusal)):
+		return connect.NewError(connect.CodeInvalidArgument, err)
 	case errors.Is(err, errInvalid), errors.Is(err, errPath), errors.Is(err, errCommit),
 		errors.Is(err, store.ErrInvalidRequestKey):
 		return connect.NewError(connect.CodeInvalidArgument, err)
@@ -367,7 +372,7 @@ func (p *Part) RunAction(ctx context.Context, req *connect.Request[lgtmv1.RunAct
 	if file == nil {
 		return nil, publicError(errNoAction)
 	}
-	inputs, err := dispatchValues(req.Msg, file.GetManualEvent())
+	inputs, err := dispatchValues(req.Msg.GetInputs(), fileOptions(file))
 	if err != nil {
 		return nil, publicError(err)
 	}
@@ -402,27 +407,46 @@ func (p *Part) RunAction(ctx context.Context, req *connect.Request[lgtmv1.RunAct
 	return connect.NewResponse(&response), nil
 }
 
-// RunActionTool returns the accepted run's identifier or a refusal that the agent can read.
+// RunActionTool returns the accepted run's identifier or a refusal that the agent can read. A call
+// whose file waits for a listing of the checkout gets `unavailable`, and the client tries it again.
 func (p *Part) RunActionTool(ctx context.Context, tx *store.Tx, agentID string, req *linkv1.RunActionRequest) (*linkv1.CallToolResponse, error) {
-	run, err := p.StartForAgent(ctx, tx, agentID, req.GetPath(), req.GetCommit())
-	switch err {
-	case nil:
+	run, err := p.StartForAgent(ctx, tx, agentID, req)
+	refusal := func(kind linkv1.ToolRefusalKind) (*linkv1.CallToolResponse, error) {
+		return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_Refusal{
+			Refusal: &linkv1.ToolRefusal{Kind: kind, Sentence: err.Error()},
+		}}, nil
+	}
+	switch {
+	case err == nil:
 		return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_RunAction{
 			RunAction: &linkv1.RunActionResult{RunId: run.GetId()},
 		}}, nil
-	case errPath, errCommit, errInvalid, errNoAgent:
-		return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_Refusal{
-			Refusal: &linkv1.ToolRefusal{Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, Sentence: err.Error()},
-		}}, nil
+	case errors.Is(err, errPath), errors.Is(err, errCommit), errors.Is(err, errInvalid), errors.Is(err, errNoAgent),
+		errors.As(err, new(*inputRefusal)):
+		return refusal(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST)
+	case errors.Is(err, errNoAction), errors.Is(err, errListingFailed), errors.As(err, new(*notRunHere)):
+		return refusal(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_OTHER)
 	default:
 		return nil, publicError(err)
 	}
 }
 
+// notRunHere refuses a run of a file that the listing marks "Not run here", with the listed parts
+// that the machine cannot run.
+type notRunHere struct{ unsupported []string }
+
+func (r *notRunHere) Error() string {
+	return "The action is not run here: " + strings.Join(r.unsupported, ", ") + "."
+}
+
 // StartForAgent starts a run of an action file on a commit of the agent's checkout, for the tool
 // run_action. It runs in the write of the tool call, which holds the agent's machine's lock, and
-// returns the queued run. The agent hears the run's end as a notice.
-func (p *Part) StartForAgent(ctx context.Context, tx *store.Tx, agentID, filePath, commit string) (*lgtmv1.ActionRun, error) {
+// returns the queued run. The agent hears the run's end as a notice. The run takes its options from
+// the kept listing of the file; without one, the call waits for a listing of the agent's checkout
+// (agentFile). A file that is not run here is refused, and the inputs are checked against the
+// file's declared inputs.
+func (p *Part) StartForAgent(ctx context.Context, tx *store.Tx, agentID string, req *linkv1.RunActionRequest) (*lgtmv1.ActionRun, error) {
+	filePath, commit := req.GetPath(), req.GetCommit()
 	if !validActionPath(filePath) {
 		return nil, errPath
 	}
@@ -449,12 +473,19 @@ FROM agents a JOIN projects p ON p.id = a.project_id WHERE a.id = $1 AND NOT p.d
 	} else if err := resolveSharedAgentCheckout(ctx, tx, agentID, &where); err != nil {
 		return nil, err
 	}
-	name := ""
-	if file, err := readCachedFile(ctx, tx, where.place.scope(), filePath); err == nil {
-		name = file.name
+	file, err := p.agentFile(ctx, tx, where, filePath)
+	if err != nil {
+		return nil, err
 	}
-	id, err := createRun(ctx, tx, newRun{where: where, path: filePath, name: name, commit: commit,
-		starter: starterAgent, starterAgentID: agentID})
+	if len(file.options.Unsupported) != 0 {
+		return nil, &notRunHere{unsupported: file.options.Unsupported}
+	}
+	inputs, err := dispatchValues(req.GetInputs(), file.options)
+	if err != nil {
+		return nil, err
+	}
+	id, err := createRun(ctx, tx, newRun{where: where, path: filePath, name: file.name, commit: commit,
+		starter: starterAgent, starterAgentID: agentID, inputs: inputs})
 	if err != nil {
 		return nil, err
 	}

@@ -79,7 +79,7 @@ func TestWorkflowCompatibilityQueuesCancelsAndRetries(t *testing.T) {
 	end(newest, linkv1.RunState_RUN_STATE_FAILED)
 	runs := f.runs(pl)
 	if len(runs) != 4 || runs[0].GetAttempt() != 2 || runs[0].GetCommit() != headOne ||
-		runs[0].GetState() != lgtmv1.RunState_RUN_STATE_QUEUED {
+		runs[0].GetState() != lgtmv1.RunState_RUN_STATE_QUEUED || runs[0].GetRetryOfRunId() != newest || runs[1].RetryOfRunId != nil {
 		t.Fatalf("runs after failure = %v", runs)
 	}
 	end(runs[0].GetId(), linkv1.RunState_RUN_STATE_FAILED)

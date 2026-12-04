@@ -18,6 +18,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/labels"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"google.golang.org/protobuf/reflect/protoreflect"
+	"google.golang.org/protobuf/types/known/structpb"
 )
 
 // LGTM Studio's tools reach an agent through a small tool server of the Model Context Protocol
@@ -384,6 +385,58 @@ var permissionLevels = map[string]linkv1.PermissionLevel{
 	"full_access":             linkv1.PermissionLevel_PERMISSION_LEVEL_FULL_ACCESS,
 }
 
+// maxRunActionInputs is the most workflow_dispatch inputs of run_action, as GitHub allows.
+const maxRunActionInputs = 25
+
+// runActionInputs takes the inputs of run_action out of its arguments, because the typed filling of
+// the board's tools has no map of values. The other arguments are returned for that filling.
+func runActionInputs(raw json.RawMessage) (map[string]*structpb.Value, json.RawMessage, string) {
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.UseNumber()
+	var arguments map[string]any
+	if decoder.Decode(&arguments) != nil || arguments == nil {
+		// boardToolRequest refuses arguments that are not an object.
+		return nil, raw, ""
+	}
+	given, present := arguments["inputs"]
+	if !present || given == nil {
+		return nil, raw, ""
+	}
+	object, isObject := given.(map[string]any)
+	if !isObject {
+		return nil, nil, "The argument inputs must be an object."
+	}
+	if len(object) > maxRunActionInputs {
+		return nil, nil, fmt.Sprintf("The argument inputs holds more than %d values.", maxRunActionInputs)
+	}
+	inputs := make(map[string]*structpb.Value, len(object))
+	for key, value := range object {
+		switch typed := value.(type) {
+		case string:
+			if strings.ContainsRune(typed, 0) || strings.ContainsRune(key, 0) {
+				return nil, nil, "An argument holds a zero byte."
+			}
+			inputs[key] = structpb.NewStringValue(typed)
+		case bool:
+			inputs[key] = structpb.NewBoolValue(typed)
+		case json.Number:
+			number, err := typed.Float64()
+			if err != nil {
+				return nil, nil, fmt.Sprintf("The input %s must be a number that fits.", strings.ToValidUTF8(truncateUTF8(key, 128), ""))
+			}
+			inputs[key] = structpb.NewNumberValue(number)
+		default:
+			return nil, nil, fmt.Sprintf("The input %s must be text, a number, true or false.", strings.ToValidUTF8(truncateUTF8(key, 128), ""))
+		}
+	}
+	delete(arguments, "inputs")
+	rest, err := json.Marshal(arguments)
+	if err != nil {
+		return nil, nil, "The arguments could not be read."
+	}
+	return inputs, rest, ""
+}
+
 // toolRequest turns a tool's name and arguments into the typed request of CallTool. A refusal is
 // the sentence that the agent reads. The server checks every value against its rules; the tool
 // server checks only the shape.
@@ -392,13 +445,19 @@ func toolRequest(name string, raw json.RawMessage) (*linkv1.CallToolRequest, str
 		raw = json.RawMessage("{}")
 	}
 	if name == "run_action" {
-		request, refusal := boardToolRequest(name, raw)
+		inputs, rest, refusal := runActionInputs(raw)
 		if refusal != "" {
 			return nil, refusal
 		}
-		if action := request.GetRunAction(); action.GetPath() == "" || action.GetCommit() == "" {
+		request, refusal := boardToolRequest(name, rest)
+		if refusal != "" {
+			return nil, refusal
+		}
+		action := request.GetRunAction()
+		if action.GetPath() == "" || action.GetCommit() == "" {
 			return nil, "The action path and commit are required."
 		}
+		action.Inputs = inputs
 		return request, ""
 	}
 	if name == "read_action_run" {
@@ -640,6 +699,9 @@ func toolDefinitions() []map[string]any {
 		map[string]any{
 			"path":   str("The repository-relative path of the .yml or .yaml file in .github/workflows/."),
 			"commit": str("The full Git commit identifier in lowercase hexadecimal."),
+			"inputs": map[string]any{"type": "object", "maxProperties": maxRunActionInputs,
+				"additionalProperties": map[string]any{"type": []string{"string", "number", "boolean"}},
+				"description":          "The values of the workflow's declared workflow_dispatch inputs by name. An input without a value takes its default."},
 		}, "path", "commit")})
 	definitions = append(definitions, toolSchema{"read_action_run", object(
 		"Read a GitHub Actions run in your project or repository. The result includes every job, the selected job's steps, and up to 8 KiB of a step's log when requested.",

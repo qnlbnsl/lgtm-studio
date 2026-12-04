@@ -5,6 +5,7 @@ import (
 	"errors"
 	"testing"
 
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
@@ -28,6 +29,8 @@ VALUES ('main-worker', 'p1', '`+laptop+`', 'f1', '`+lead+`'),
 	}); err != nil {
 		t.Fatal(err)
 	}
+	f.list(place{projectID: "p1"})
+	f.list(place{repositoryID: "r1"})
 	for _, test := range []struct {
 		agent, project, branch, checkout, machine string
 	}{
@@ -40,7 +43,7 @@ VALUES ('main-worker', 'p1', '`+laptop+`', 'f1', '`+lead+`'),
 			var run *webv1.ActionRun
 			err := f.db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
 				var err error
-				run, err = f.part.StartForAgent(ctx, tx, test.agent, checkYml, headOne)
+				run, err = f.part.StartForAgent(ctx, tx, test.agent, &linkv1.RunActionRequest{Path: checkYml, Commit: headOne})
 				return err
 			})
 			if test.checkout == "" {
