@@ -105,13 +105,14 @@ func TestHarnessSettingsModelAssignments(t *testing.T) {
 	}}}
 	saved, err := settings.SetHarnessSettings(t.Context(), keyed(&webv1.SetHarnessSettingsRequest{Settings: interactive}))
 	if err != nil {
-		t.Fatalf("Saving Interactive for Claude without an eligible machine failed: %v.", err)
+		t.Fatalf("Saving Interactive for Claude on the fixture machine failed: %v.", err)
 	}
 	if !slices.ContainsFunc(saved.Msg.GetSettings().GetHarnesses(), func(row *webv1.HarnessDefault) bool {
 		return row.GetHarness() == "claude" && row.GetRunMode() == webv1.RunMode_RUN_MODE_INTERACTIVE &&
-			row.GetInteractiveSupport() == webv1.InteractiveSupport_INTERACTIVE_SUPPORT_NO_MACHINE
+			row.GetInteractiveSupport() == webv1.InteractiveSupport_INTERACTIVE_SUPPORT_AVAILABLE
 	}) {
-		t.Fatalf("Claude's saved mode should be Interactive with no eligible machine: %v.", saved.Msg.GetSettings())
+		// The fixture machine runs Claude Code on Linux, which the client offers in interactive mode.
+		t.Fatalf("Claude's saved mode should be Interactive on the fixture machine that offers it: %v.", saved.Msg.GetSettings())
 	}
 	// The assignment cases start scripted agents through the Agent Client Protocol.
 	if _, err := settings.SetHarnessSettings(t.Context(), keyed(&webv1.SetHarnessSettingsRequest{Settings: &webv1.HarnessSettings{}})); err != nil {
