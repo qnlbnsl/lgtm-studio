@@ -17213,6 +17213,18 @@ The next step is to register the teardown of a stream as soon as the handler own
 
 Closed on 2026-11-27. The handler of a stream registers its teardown as soon as it owns the stream, so a panic unregisters the exact handle and releases its context. An admission notes the cleanup of its exact stream before the database call, and a panic queues it. The tests are `TestReviewGAdmissionCommitPanicUnregistersFailedHandle` and `TestReviewGCommittedAdmissionPanicCleansExactStream`. The builder did not fence the previous stream on an uncertain panic, as the review proposed, because the earlier test requires that stream to get its commands again after a rollback.
 
+## 1678. Two tests of the longest folder path skip on Linux
+
+Found on 2026-11-27 in the build of item 4 of the plan `go-s4-client-folders`. State: waits for the owner.
+The subtests `resolved_path_of_8192_bytes` and `resolved_path_of_8193_bytes` of `TestInspectFolderRefusals` skip on the build host.
+Every file operation on a path of 8,192 bytes or more fails there, which matches the path buffer of AppArmor.
+`TestCheckoutReviewResolvedPathLimit` tests the rule itself without a skip.
+What must hold: the owner decides whether to keep the two subtests for a machine without that limit or to drop them.
+Where: `src/client/internal/folders/checkout_test.go`.
+It does not block the move.
+
+State: closed on 2026-12-04 as fixed. `TestCheckoutReviewResolvedPathLimit` in `src/client/internal/folders/checkout_review_test.go` checks both lengths with a short repository and a supplied resolved path. It requires folder metadata at 8,192 bytes and a path refusal at 8,193 bytes. Both cases passed on Linux. The two subtests that needed deep directories were removed.
+
 ## 1679. The client hands a checkout's whole Git configuration to a Git process before it removes credentials
 
 Found on 2026-11-27, in the review of item 4 of the plan `go-s4-client-folders` (post-4 5).
@@ -25376,3 +25388,15 @@ Where: `src/server/internal/teams/roles/shipped/lead.md` and `team-lead.md`.
 It does not block the move.
 
 State: closed on 2026-12-02 as fixed (s1-fix-review-texts). Both files gain a section "Review rounds" after the build loop: a lead calls `start_review_round` before the reviewers of a round start, and `close_review_round` after every reviewer of the round has finished, naming the findings that repeat another. `TestShippedLeadsNameTheReviewRoundTools` in `src/server/internal/teams/roles/shipped_tools_test.go` failed before the fix for both roles and passes after it.
+
+## 1896. A transcript check counts a second watch of machines
+
+Found on 2026-12-03 in the website suite, and in three of six repeated runs alone. State: open.
+`thread unit 3 shows dates, message clocks, and the working mark on a real lead` expects one attempt of each watch after the bookmark opens, and sometimes sees two attempts of the machines watch.
+The first document, opened before the bookmark, may still open its own watch.
+The website changes of the bot identity do not touch these watches.
+What must hold: the check passes every time.
+Where: `openProject` in `src/frontend/e2e/agent-transcript.spec.ts`.
+It does not block the move.
+
+State: closed on 2026-12-04 as fixed. The fixture in `src/frontend/e2e/agent-transcript.spec.ts` sets the remembered server during startup of the bookmarked document. The test still requires exactly one attempt for each watch. The desktop and phone cases passed with the new fixture.

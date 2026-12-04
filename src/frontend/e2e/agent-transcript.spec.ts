@@ -90,7 +90,7 @@ async function serveTranscriptPeer(pageOrigin: string) {
 }
 
 type Peer = Awaited<ReturnType<typeof serveTranscriptPeer>> & { bookmark: string };
-const transcriptTest = test.extend<{ rig: { web: string; freshPeer(): Promise<Peer> } }>({
+const transcriptTest = test.extend<{ rig: { freshPeer(): Promise<Peer> } }>({
   rig: async ({ page, website }, use) => {
     const web = await serveWebsite(website);
     const peers: Peer[] = [];
@@ -98,7 +98,6 @@ const transcriptTest = test.extend<{ rig: { web: string; freshPeer(): Promise<Pe
     await page.route('**/*', (route) => allowed.has(new URL(route.request().url()).origin) ? route.continue() : route.abort());
     try {
       await use({
-        web: web.origin,
         async freshPeer() {
           const peer = {
             ...await serveTranscriptPeer(web.origin),
@@ -106,7 +105,10 @@ const transcriptTest = test.extend<{ rig: { web: string; freshPeer(): Promise<Pe
           };
           allowed.add(peer.origin);
           peers.push(peer);
-          await page.evaluate((origin) => localStorage.setItem('lgtm:server', origin), peer.origin);
+          // Seed the remembered server only in the document that opens this peer's bookmark.
+          await page.addInitScript(({ bookmark, origin }) => {
+            if (location.href === bookmark) localStorage.setItem('lgtm:server', origin);
+          }, { bookmark: peer.bookmark, origin: peer.origin });
           return peer;
         },
       });
@@ -287,7 +289,6 @@ async function controlsClosed(page: Page) {
 
 transcriptTest('lead follows growth at the end', async ({ page, rig }) => {
   test.setTimeout(90_000);
-  await page.goto(rig.web);
   const peer = await rig.freshPeer();
   const items: Item[] = [];
   for (let index = 0n; index < 24n; index++) {
@@ -396,7 +397,6 @@ async function recordStopping(page: Page) {
 
 transcriptTest('restore effects stay with their action', async ({ page, rig }) => {
   test.setTimeout(120_000);
-  await page.goto(rig.web);
 
   await test.step('The prompt and cancellation notes stay at their own turns', async () => {
     const peer = await rig.freshPeer();
@@ -551,7 +551,6 @@ transcriptTest('restore effects stay with their action', async ({ page, rig }) =
 });
 
 transcriptTest('an idle stop has no missing-output warning', async ({ page, rig }) => {
-  await page.goto(rig.web);
   const peer = await rig.freshPeer();
   await openProject(page, peer, idle(2n));
   await threadSnapshot(peer, 0, 2n, [goal, answer(2n, 1n, 'The goal was read.', 2n)]);
@@ -571,7 +570,6 @@ async function columnActions(page: Page) {
 }
 
 transcriptTest('real thread text has no application actions', async ({ page, rig }) => {
-  await page.goto(rig.web);
   const peer = await rig.freshPeer();
   await openProject(page, peer, idle(2n));
   await threadSnapshot(peer, 0, 2n, [goal, answer(2n, 1n, 'The goal was read.', 2n)]);
@@ -620,7 +618,6 @@ async function openLeadMenu(page: Page) {
 }
 
 transcriptTest('the lead menu stays open during an agents watch reconnect', async ({ page, rig }) => {
-  await page.goto(rig.web);
   const peer = await rig.freshPeer();
   const agent = idle(2n);
   await openProject(page, peer, agent);
@@ -645,7 +642,6 @@ transcriptTest('the lead menu stays open during an agents watch reconnect', asyn
 });
 
 transcriptTest('the lead menu survives an agents reconnect before the first thread snapshot', async ({ page, rig }) => {
-  await page.goto(rig.web);
   const peer = await rig.freshPeer();
   const agent = idle(2n);
   await openProject(page, peer, agent);
@@ -672,7 +668,6 @@ transcriptTest('the lead menu survives an agents reconnect before the first thre
 });
 
 transcriptTest('an agents reconnect keeps Stop agent disabled when the last agents record was stopping', async ({ page, rig }) => {
-  await page.goto(rig.web);
   const peer = await rig.freshPeer();
   await openProject(page, peer, idle(2n));
   await threadSnapshot(peer, 0, 2n, [goal]);
@@ -698,7 +693,6 @@ transcriptTest('an agents reconnect keeps Stop agent disabled when the last agen
 });
 
 transcriptTest('a fresh agents snapshot without the lead removes the retained menu', async ({ page, rig }) => {
-  await page.goto(rig.web);
   const peer = await rig.freshPeer();
   await openProject(page, peer, idle(2n));
   await threadAttempt(peer, 0);
@@ -719,7 +713,6 @@ transcriptTest('a fresh agents snapshot without the lead removes the retained me
 });
 
 transcriptTest('an undelivered lead stop during a reconnect shows the usual error', async ({ page, rig }) => {
-  await page.goto(rig.web);
   const peer = await rig.freshPeer();
   await openProject(page, peer, idle(2n));
   await threadSnapshot(peer, 0, 2n, [goal]);
@@ -738,7 +731,6 @@ transcriptTest('an undelivered lead stop during a reconnect shows the usual erro
 });
 
 transcriptTest('a real lead formats lists, bold, inline code and a growing fence', async ({ page, rig }) => {
-  await page.goto(rig.web);
   const peer = await rig.freshPeer();
   const command = 'echo transcript';
   const text = '- A **bold result**\n- The `fixture.txt` file\n\n```sh\n' + command;
@@ -758,7 +750,6 @@ transcriptTest('a real lead formats lists, bold, inline code and a growing fence
 });
 
 transcriptTest('a real lead formats an indented fence under a bullet as it grows and closes', async ({ page, rig }) => {
-  await page.goto(rig.web);
   const peer = await rig.freshPeer();
   const bullet = 'Run the transcript command:';
   const text = ['- ' + bullet, '  ```sh', '  if true; then', '    echo transcript', '  fi'].join('\n');
@@ -780,7 +771,6 @@ transcriptTest('a real lead formats an indented fence under a bullet as it grows
 });
 
 transcriptTest('rich text in both real thread messages keeps references and shell text inert', async ({ page, rig }) => {
-  await page.goto(rig.web);
   const peer = await rig.freshPeer();
   const taskRef = '[[task:x|label]]';
   const agentRef = '[[agent:y|label]]';
@@ -803,7 +793,6 @@ transcriptTest('rich text in both real thread messages keeps references and shel
 });
 
 transcriptTest('the older messages notice is the first row only for a truncated thread', async ({ page, rig }) => {
-  await page.goto(rig.web);
   const older = 'Earlier messages are outside this view.';
   const newest = 'The visible reply in this window.';
   const thread = region(page).locator('.mc-thread');
@@ -823,7 +812,6 @@ transcriptTest('the older messages notice is the first row only for a truncated 
 });
 
 transcriptTest('thread finding 1 retains the stopping record received while the conversation is hidden', async ({ page, rig }) => {
-  await page.goto(rig.web);
   const peer = await rig.freshPeer();
   await openProject(page, peer, idle(2n));
   await threadSnapshot(peer, 0, 2n, [goal]);
@@ -850,7 +838,6 @@ transcriptTest('thread finding 1 retains the stopping record received while the 
 });
 
 transcriptTest('thread finding 2 keeps the next bullet outside an unfinished list fence', async ({ page, rig }) => {
-  await page.goto(rig.web);
   const peer = await rig.freshPeer();
   const command = 'printf transcript';
   const unfinished = ['- Build', '  ```sh', '  ' + command].join('\n');
@@ -869,7 +856,6 @@ transcriptTest('thread finding 2 keeps the next bullet outside an unfinished lis
 });
 
 transcriptTest('thread unit 3 shows dates, message clocks, and the working mark on a real lead', async ({ page, rig }) => {
-  await page.goto(rig.web);
   const peer = await rig.freshPeer();
   const times = await page.evaluate(() => [new Date(2020, 3, 6, 9, 12), new Date(2020, 3, 7, 10, 23),
     new Date(2020, 3, 7, 10, 34)].map((date) => date.getTime()));
@@ -915,7 +901,6 @@ transcriptTest('thread unit 3 shows dates, message clocks, and the working mark 
 });
 
 transcriptTest('thread unit 4 summarizes five real calls by item number and counts errored calls', async ({ page, rig }) => {
-  await page.goto(rig.web);
   const peer = await rig.freshPeer();
   const titles = ['Read the brief', 'Read the plan', 'Search the tree', 'Check the settings', 'Read the report'];
   const single = 'Read the appendix';
@@ -957,7 +942,6 @@ transcriptTest('thread unit 4 summarizes five real calls by item number and coun
 });
 
 transcriptTest('thread unit 4 starts a new fold closed and appends a literal title to the same open fold', async ({ page, rig }) => {
-  await page.goto(rig.web);
   const peer = await rig.freshPeer();
   const first = 'Read notes';
   const second = 'Search notes';
@@ -1067,7 +1051,6 @@ async function armArrival(page: Page, text: string): Promise<() => Promise<Arriv
 
 transcriptTest('issue 1795: the reader follows within 60 pixels of the end, holds beyond them, and moves without animation',
   async ({ page, rig }) => {
-    await page.goto(rig.web);
     const peer = await rig.freshPeer();
     const start = 'The growing answer starts.';
     await openProject(page, peer, working(4n, 49n));
@@ -1116,7 +1099,6 @@ transcriptTest('issue 1795: the reader follows within 60 pixels of the end, hold
 // The box of the transcript gets shorter with no new row and no render of the page, as when a part of the
 // column above it grows, so only the size observer can keep the reader at the end.
 transcriptTest('issue 1795: a shorter transcript box keeps the reader at the end', async ({ page, rig }) => {
-  await page.goto(rig.web);
   const peer = await rig.freshPeer();
   const last = 'The last answer of the transcript.';
   await openProject(page, peer, idle(4n));
@@ -1139,7 +1121,6 @@ transcriptTest('issue 1795: a shorter transcript box keeps the reader at the end
 
 transcriptTest('issue 1795: a cancellation note follows the last reply of its turn, and the speaker head shows once per run',
   async ({ page, rig }) => {
-    await page.goto(rig.web);
     const peer = await rig.freshPeer();
     const asked = 'Look at the fixture twice.';
     const first = 'The first reply of the turn.';
@@ -1170,7 +1151,6 @@ transcriptTest('issue 1795: a cancellation note follows the last reply of its tu
   });
 
 transcriptTest('issue 1795: a change of lead opens the new transcript at its end', async ({ page, rig }) => {
-  await page.goto(rig.web);
   const peer = await rig.freshPeer();
   const secondProject = { ...project, id: 'second-transcript-project', name: 'Second transcript project', leadAgentId: 'second-transcript-lead' };
   const secondLead = { ...lead, id: secondProject.leadAgentId, name: 'Second transcript lead', projectId: secondProject.id };

@@ -57,7 +57,7 @@ func TestOutgoingFilterExecutable(t *testing.T) {
 	}
 
 	t.Run("startup and rotation on the approved stream", func(t *testing.T) {
-		opts, _ := appOptions(t)
+		opts, _ := appOptionsIn(t, privateScanRoot(t))
 		home := opts.Getenv("HOME")
 		configDir := filepath.Join(home, ".claude")
 		credentials := filepath.Join(configDir, ".credentials.json")
