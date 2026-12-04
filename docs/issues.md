@@ -812,4 +812,16 @@ Found on 2026-12-04 in the runner package's tests on a host with a load average 
 The same test passed when it ran alone a minute later, and the change that ran it did not touch the guard's journal.
 What must hold: a read during a replacement returns the old or the new journal, also on a loaded host.
 Where: `src/client/internal/runner/guard_journal_read_test.go`, line 51, and the journal's reader in `src/client/internal/runner/`.
+
+## 1904. A lead is not told that its worker waits for the owner's answer
+
+Found on 2026-12-04 by reading the server, after two builders of the Herdr run waited unnoticed at a permission prompt. State: open, waits for the owner's choice.
+A worker's permission request reaches the owner on the website and as a notification.
+Its lead hears nothing, because a lead hears only of a worker's turn end, its end and its stall.
+The stall watch skips a worker with an open request, so the stall notice does not come either.
+`list_workers` reports such a worker as working, because the worker states have no state for a wait.
+No reminder follows a request that stays open, so a request asked while the owner is away waits without end.
+What must hold: a lead learns that its worker waits for the owner and what the worker asked, and `list_workers` shows that wait.
+The owner chooses whether the notice comes at once or after a time, and whether a lead may answer a request that its own level allows.
+Where: `WorkerChangeKind` in `src/server/internal/agents/workers.go`, `newStall` in `src/server/internal/agents/stall_watch.go`, `WorkerState` in `src/contracts/proto/lgtm/link/v1/tools.proto`, and the rule "The stall of a worker" in `docs/specs/2026-12-01-permissions-design.md`.
 It does not block the move.
