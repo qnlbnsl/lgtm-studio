@@ -3,7 +3,7 @@
 -- sign-ins/<id>, and the session of one machine under sign-ins/<id>/machines/<machine id>.
 CREATE TABLE sign_ins (
     id text PRIMARY KEY CHECK (id ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'),
-    harness text NOT NULL CHECK (harness IN ('claude', 'codex', 'gemini', 'cursor')),
+    harness text NOT NULL CHECK (harness IN ('claude', 'codex', 'antigravity', 'cursor')),
     name text NOT NULL CHECK (octet_length(name) BETWEEN 1 AND 64),
     -- The place in the order of its harness, from 0, without gaps.
     position integer NOT NULL CHECK (position >= 0),

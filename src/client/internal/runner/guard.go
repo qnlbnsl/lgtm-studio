@@ -701,7 +701,7 @@ func guardEnvironment(source []string, launch adapterLaunch) ([]string, bool) {
 		case "NO_BROWSER", "ENABLE_CLAUDEAI_MCP_SERVERS", "DISABLE_AUTOUPDATER":
 			continue
 		case "CLAUDE_CONFIG_DIR", "CODEX_HOME", "CLAUDE_CODE_OAUTH_TOKEN",
-			"GEMINI_CLI_HOME", "CURSOR_CONFIG_DIR", "XDG_CONFIG_HOME", "CURSOR_API_KEY":
+			"CURSOR_CONFIG_DIR", "XDG_CONFIG_HOME", "CURSOR_API_KEY":
 			// The harness folder and the token or key of a sign-in come only from the client's
 			// launch, never from the service's environment (stage 2, part 6, rule 28, and part 7,
 			// rule 19).
@@ -723,6 +723,13 @@ func guardEnvironment(source []string, launch adapterLaunch) ([]string, bool) {
 	if launch.Sandbox != nil {
 		env = sandboxEnvironment(env)
 	}
+	if launch.Harness == antigravityHarness {
+		env = slices.DeleteFunc(env, func(entry string) bool {
+			name, _, _ := strings.Cut(entry, "=")
+			return name == "HOME" || name == "DBUS_SESSION_BUS_ADDRESS" || name == "SSH_AUTH_SOCK" ||
+				name == toolsSecretVariable || strings.HasPrefix(name, "XDG_")
+		})
+	}
 	if launch.Harness == cursorHarness {
 		// These variables belong to the pinned runtime and its private credential store.
 		env = slices.DeleteFunc(env, func(entry string) bool {
@@ -736,7 +743,9 @@ func guardEnvironment(source []string, launch adapterLaunch) ([]string, bool) {
 	}
 	// The secrets of a start's tool servers come only from the client's launch (stage 2, part 10,
 	// rule 15e).
-	env = append(env, startSecretEnvironment(launch.SignIn)...)
+	if launch.Harness != antigravityHarness {
+		env = append(env, startSecretEnvironment(launch.SignIn)...)
+	}
 	// The fixed variables of the harness come from its profile. A harness without one gets none,
 	// and never Claude Code's (stage 2, part 7, rules 1 and 2).
 	profile := harnessProfileOf(launch.Harness)

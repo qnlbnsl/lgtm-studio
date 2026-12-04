@@ -204,7 +204,7 @@ INSERT INTO agents VALUES ($1, 'repo-p', $3, 'lead', 'working', 5), ($2, 'work-p
 		refusal(t, reply, err, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_LEVEL_TOO_HIGH)
 		reply, err = f.call(t, repositoryCall(testLead, 6, &linkv1.StartProjectRequest{Goal: " ", Harness: "claude"}))
 		refusal(t, reply, err, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST)
-		reply, err = f.call(t, repositoryCall(testLead, 7, &linkv1.StartProjectRequest{Goal: start.Goal, Harness: "gemini"}))
+		reply, err = f.call(t, repositoryCall(testLead, 7, &linkv1.StartProjectRequest{Goal: start.Goal, Harness: "antigravity"}))
 		refusal(t, reply, err, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_CHOICE_UNAVAILABLE)
 		// A lowering of the caller that waits to be applied caps the lead's level too (m3 of the
 		// conformance review of repositories in full).

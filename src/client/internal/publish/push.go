@@ -25,9 +25,10 @@ var (
 )
 
 type repository struct {
-	dir string
-	git string
-	env []string
+	dir     string
+	git     string
+	env     []string
+	options []string
 }
 
 type remote struct {
@@ -40,6 +41,10 @@ type remote struct {
 type transfer struct {
 	remote
 	branch, tracking string
+	local            repository
+	source, pushURL  string
+	pushDestination  string
+	publication      *checkoutPublication
 }
 
 type pushFailure struct {
@@ -94,6 +99,10 @@ func Push(ctx context.Context, dir string, request *linkv1.PushBranch, credentia
 	}
 	target := transfer{remote: remote, branch: "refs/heads/" + destination, tracking: "refs/remotes/origin/" + destination}
 
+	return repo.pushTo(ctx, target, tip, credentials, machine)
+}
+
+func (repo repository) pushTo(ctx context.Context, target transfer, tip string, credentials *linkv1.GetPushTokenResponse, machine string) (*linkv1.PushBranchResult, error) {
 	switch credentials.GetPushPath() {
 	case linkv1.PushPath_PUSH_PATH_GITHUB_API:
 		return repo.publish(ctx, target, tip, credentials)
@@ -131,7 +140,7 @@ func environment() []string {
 
 func (repo repository) gitCommand(ctx context.Context, args ...string) *exec.Cmd {
 	safety := []string{"-c", "core.hooksPath=" + os.DevNull, "-c", "core.fsmonitor=false"}
-	cmd := signing.Command(ctx, repo.git, append(safety, args...)...)
+	cmd := signing.Command(ctx, repo.git, append(append(safety, repo.options...), args...)...)
 	cmd.Dir, cmd.Env = repo.dir, repo.env
 	return cmd
 }
@@ -153,6 +162,11 @@ func (repo repository) remote(ctx context.Context, credentials *linkv1.GetPushTo
 	if err != nil || address == "" || strings.ContainsAny(address, "\r\n") {
 		return remote{}, errRemoteChange
 	}
+	return repo.remoteAt(ctx, address, credentials)
+}
+
+// remoteAt binds a scoped credential to a previously selected address.
+func (repo repository) remoteAt(ctx context.Context, address string, credentials *linkv1.GetPushTokenResponse) (remote, error) {
 	if credentials.GetMachineCredentials() {
 		if credentials.GetToken() != "" || credentials.GetPushPath() == linkv1.PushPath_PUSH_PATH_GITHUB_API {
 			return remote{}, errRemoteChange
@@ -226,12 +240,22 @@ func (target transfer) push(ctx context.Context, tip, machine string) error {
 	}
 	bounded, cancel := context.WithTimeout(ctx, signing.Limit)
 	defer cancel()
+	if err := target.beforeCheckoutPush(bounded, tip); err != nil {
+		return err
+	}
 	// The explicit refspec is never forced. The porcelain status distinguishes a moved
 	// branch from other rejections without quoting Git's output to the caller.
+	destination := target.destination
+	if target.pushDestination != "" {
+		destination = target.pushDestination
+	}
 	cmd := target.repo.gitCommand(bounded, "-c", "push.followTags=false", "-c", "push.recurseSubmodules=no",
-		"push", "--porcelain", "--no-verify", "--", target.destination, tip+":"+target.branch)
+		"push", "--porcelain", "--no-verify", "--", destination, tip+":"+target.branch)
 	out, err := cmd.CombinedOutput()
 	if err == nil {
+		if target.publication != nil {
+			target.publication.updated = true
+		}
 		return nil
 	}
 	for line := range strings.SplitSeq(string(out), "\n") {
@@ -259,6 +283,28 @@ func (target transfer) expired() bool {
 
 // fetch reads the destination before rewriting and updates its normal remote-tracking reference.
 func (target transfer) fetch(ctx context.Context) (string, error) {
+	id, err := target.remoteTip(ctx)
+	if err != nil || id == "" {
+		return id, err
+	}
+	if target.expired() {
+		return "", errExpired
+	}
+	args := []string{"fetch", "--no-tags", "--no-write-fetch-head", "--no-recurse-submodules"}
+	if len(target.repo.options) != 0 {
+		args = append(args, "--refmap=", "--no-prune", "--no-auto-maintenance", "--no-write-commit-graph")
+	}
+	if err := target.repo.gitCommand(ctx, append(args, "--", target.destination, "+"+target.branch+":"+target.tracking)...).Run(); err != nil {
+		return "", errGit
+	}
+	id, err = target.repo.output(ctx, "rev-parse", "--verify", target.tracking)
+	if err != nil || !objectID(id) {
+		return "", errGit
+	}
+	return id, nil
+}
+
+func (target transfer) remoteTip(ctx context.Context) (string, error) {
 	if target.expired() {
 		return "", errExpired
 	}
@@ -269,17 +315,6 @@ func (target transfer) fetch(ctx context.Context) (string, error) {
 	}
 	id, ref, ok := strings.Cut(out, "\t")
 	if err != nil || !ok || !objectID(id) || ref != target.branch {
-		return "", errGit
-	}
-	if target.expired() {
-		return "", errExpired
-	}
-	if err := target.repo.gitCommand(ctx, "fetch", "--no-tags", "--no-write-fetch-head", "--no-recurse-submodules",
-		"--", target.destination, "+"+target.branch+":"+target.tracking).Run(); err != nil {
-		return "", errGit
-	}
-	id, err = target.repo.output(ctx, "rev-parse", "--verify", target.tracking)
-	if err != nil || !objectID(id) {
 		return "", errGit
 	}
 	return id, nil

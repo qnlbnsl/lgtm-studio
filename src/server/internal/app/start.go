@@ -4,6 +4,7 @@ package app
 import (
 	"context"
 	"crypto/ed25519"
+	"crypto/x509"
 	"errors"
 	"log/slog"
 	"net"
@@ -144,6 +145,8 @@ type LinkSeams struct {
 	GitHubWeb string
 	// GitHubNow controls App credential and state expiry in tests.
 	GitHubNow func() time.Time
+	// NotifySMTPRoots supplies the test relay's certificate roots.
+	NotifySMTPRoots *x509.CertPool
 }
 
 // Limits holds the time limits that a test may shorten. A zero field means the production value.
@@ -271,7 +274,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	go st.watchLock()
 
 	migration, cancelMigration := context.WithTimeout(st.life, st.budgets.migration)
-	err = s.Migrate(migration, auth.Migrations(), vault.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), agents.Migrations(), roles.Migrations(), teams.Migrations(), connections.Migrations(), usage.Migrations(), board.Migrations(), workflow.Migrations(), requests.Migrations(), signins.Migrations(), testruns.Migrations(), attachments.Migrations(), settings.Migrations(), terminals.Migrations(), notify.Migrations(), previews.Migrations(), actions.Migrations(), agentfiles.Migrations(), harnesssettings.Migrations(), mockups.Migrations(), labels.Migrations())
+	err = s.Migrate(migration, auth.Migrations(), vault.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), agents.Migrations(), roles.Migrations(), teams.Migrations(), connections.Migrations(), usage.Migrations(), board.Migrations(), workflow.Migrations(), requests.Migrations(), signins.Migrations(), testruns.Migrations(), attachments.Migrations(), settings.Migrations(), terminals.Migrations(), notify.Migrations(), previews.Migrations(), actions.Migrations(), agentfiles.Migrations(), harnesssettings.Migrations(), mockups.Migrations(), labels.Migrations(), checkouts.Migrations())
 	if err == nil {
 		// Older personal connections have no saved mode. Set it before the first settings watch.
 		err = s.Write(migration, func(ctx context.Context, tx *store.Tx) error {
@@ -340,6 +343,8 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	registry := machines.NewRegistry()
 	hub := link.NewHub()
 	state := link.NewState(s, registry, hub)
+	machineCalls := machinecalls.NewHub(machinecalls.Limits{Reply: seams.Limits.MachineCallReply, Idle: seams.Limits.MachineCallIdle})
+	state.SetGitRemoteReady(machineCalls.SupportsGitRemote)
 	if err := state.ClearConnections(prerequisites); err != nil {
 		log.Error(lineLinkCleanup)
 		return nil, []string{lineLinkCleanup}
@@ -485,7 +490,11 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	if err := state.RegisterPart(link.PartHooks{
 		CommandSettled: map[link.CommandKind]func(context.Context, *store.Tx, link.Settlement) error{
 			link.CommandPushBranch: func(ctx context.Context, tx *store.Tx, result link.Settlement) error {
-				if err := projectService.SettleMergePush(ctx, tx, result); err != nil {
+				settle := projectService.SettleMergePush
+				if result.Command.GetPushCheckout() != nil {
+					settle = checkouts.SettleRemotePush
+				}
+				if err := settle(ctx, tx, result); err != nil {
 					return err
 				}
 				switch result.PushBranch.GetFailureReason() {
@@ -561,6 +570,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	// display port of its own.
 	displays := display.New(display.Options{
 		Ports: cfg.DisplayPorts, BindHost: displayBindHost(cfg.ListenAddr),
+		HTTPS: os.Getenv("LGTM_DISPLAY_HTTPS") == "true",
 		Address: func(ctx context.Context) (string, error) {
 			var address string
 			err := s.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
@@ -705,14 +715,21 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	// The website reaches the files and the Git state of each checkout through the service stream
 	// that the machine opens beside its stream. A changing call keeps a receipt under its request
 	// key, and the agent of a worktree hears of each change. Stage 2, part 9.
-	machineCalls := machinecalls.NewHub(machinecalls.Limits{Reply: seams.Limits.MachineCallReply, Idle: seams.Limits.MachineCallIdle})
 	mockupService := mockups.New(mockups.Options{
 		Store: s, Sessions: sessions, Follower: follower, Shutdown: st.life, Display: displays,
 		Agents: agentService, Machines: machineCalls, Held: machineHeld, EditorURL: os.Getenv("LGTM_OPENPENCIL_URL"),
+		EditorToolsURL: os.Getenv("LGTM_OPENPENCIL_TOOLS_URL"),
 	})
 	tools.SetMockups(mockupService.CallTool)
 	streamService.SetReadAttachment(attachmentService.ReadForMachine)
 	streamService.SetGetPushToken(func(ctx context.Context, tx *store.Tx, machineID string, request *linkv1.GetPushTokenRequest) (*linkv1.GetPushTokenResponse, error) {
+		if id := request.GetGitRemoteOperationId(); id != "" {
+			projectID, commandID, push, err := checkouts.RemoteCredentialsScope(ctx, tx, machineID, request.GetFolderId(), id)
+			if err != nil {
+				return nil, err
+			}
+			return connectionService.HandOutCheckoutGitCredential(ctx, tx, projectID, commandID, push)
+		}
 		if id := request.GetMergeCommandId(); id != "" {
 			branch, repository, err := link.PendingMergeSync(ctx, tx, machineID, request.GetFolderId(), id)
 			if err != nil {
@@ -726,10 +743,11 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		}
 		return connectionService.HandOutPushTokenForBranch(ctx, tx, machineID, request, commandID, branch)
 	})
-	streamService.SetServe(func(ctx context.Context, machineID string, stream link.ServeStream) error {
-		return machineCalls.Serve(ctx, machineID, stream)
+	streamService.SetServe(func(ctx context.Context, machineID, streamID string, stream link.ServeStream) error {
+		return machineCalls.ServeForLink(ctx, machineID, streamID, stream, hub.Wake)
 	})
 	checkoutService := checkouts.New(s, machineCalls, machinecalls.NewReceipts(s), agentService)
+	checkoutService.SetRemoteCommands(state)
 	labelService.SetMachines(machineCalls, machinecalls.NewReceipts(s))
 	// The service's settings: the account that pushes and the removal of credits reach the starts,
 	// the merges and the owner's Git calls; the model for Git messages writes commit messages; a
@@ -751,10 +769,12 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	})
 	st.restarter = settings.NewRestarter(func() { st.cancel(errRestart) }, os.Exit)
 	settingsService := settings.NewService(s, sessions, follower, st.life, settings.Options{
-		FallbackAddress: cfg.PublicURL,
-		ReleaseURL:      cfg.ReleaseURL,
-		DataFolder:      cfg.DataFolder,
-		StartedAt:       time.Now(),
+		FallbackAddress:  cfg.PublicURL,
+		WebsiteHTTPSPort: cfg.WebsiteHTTPSPort,
+		DisplayPorts:     cfg.DisplayPorts,
+		ReleaseURL:       cfg.ReleaseURL,
+		DataFolder:       cfg.DataFolder,
+		StartedAt:        time.Now(),
 		Vault: func(ctx context.Context) lgtmv1.VaultState {
 			if _, _, err := st.vault.ReadSecret(ctx, vaultProbe); err != nil {
 				return lgtmv1.VaultState_VAULT_STATE_UNREACHABLE
@@ -764,6 +784,12 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		Online:  machineCalls.Online,
 		Restart: st.restarter.Restart,
 	})
+	websiteCtx, cancelWebsite := context.WithTimeout(st.life, probeBudget)
+	err = settingsService.LoadWebsiteAccess(websiteCtx)
+	cancelWebsite()
+	if err != nil {
+		return nil, []string{"The server could not read the effective website settings."}
+	}
 	// The owner edits the service's override in the folder of workflow files, and a repository's in
 	// the .lgtm folder of its main checkout through its machine's service stream. Stage 2, part 9.
 	workflowService := workflow.NewWorkflows(workflows, machineCalls, machinecalls.NewReceipts(s))
@@ -776,12 +802,11 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	actionService.SetPrepareMerge(projectService.PrepareWaitingMerge)
 	projectService.SetMergeDelivery(connectionService, actionService.ProjectBranchHead, notify.RecordGitHubPushFailure)
 	st.workers.Go(func() { projectService.RunMergeDelivery(st.life, report) })
-	st.workers.Go(func() { actionService.RunLoop(st.life) })
 	mapService.SetMachines(machineCalls)
-	// The notifier follows the change feed and sends the owner's notifications through ntfy, with
-	// links that start at the public address in effect. Stage 2, part 9, sprint E.
+	// The notifier sends links that start at the public address in effect.
 	notificationService := notify.New(notify.Options{
 		Store: s, Sessions: sessions, Follower: follower, Shutdown: st.life, Secrets: st.vault,
+		SMTPRoots: seams.NotifySMTPRoots,
 		Address: func(ctx context.Context) (string, error) {
 			var address string
 			err := s.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
@@ -794,6 +819,8 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		Report: report,
 		Limits: notify.Limits{Poll: seams.Limits.NotifyPoll, RetryAfter: seams.Limits.NotifyRetry},
 	})
+	actionService.SetNightlyNotification(notificationService.RecordNightlyRun)
+	st.workers.Go(func() { actionService.RunLoop(st.life) })
 	st.workers.Go(func() { notificationService.Run(st.life) })
 	clients := machines.NewService(s, sessions, registry, tokens).
 		WithFollower(follower).WithWatchShutdown(st.life).WithLink(state).WithCommands(state)
@@ -810,6 +837,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	handler := api.NewHandler(api.Options{
 		Sessions:    sessions,
 		Origins:     origins,
+		CheckOrigin: func(r *http.Request) (auth.CookieMode, error) { return settingsService.CheckWebsiteOrigin(origins, r) },
 		Session:     api.NewSessionService(password, sessions),
 		Clients:     clients,
 		Link:        streamService,
@@ -845,6 +873,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 
 		GitHubAppCallback: http.HandlerFunc(connectionService.AppCallback),
 	})
+	handler = settingsService.WebsiteGateway(handler)
 
 	// The last probe comes immediately before the listener opens.
 	if err := st.probe(); err != nil {
@@ -862,6 +891,21 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		// The monitor or the caller ended the lifetime after the last probe, so readiness is not reported.
 		_ = listener.Close()
 		return nil, []string{st.interrupted(nil, lineInstanceLost)}
+	}
+	if cfg.WebsiteAdminDigest != "" {
+		admin, err := settingsService.OpenWebsiteAdmin(st.life, cfg.WebsiteAdminDigest)
+		if err != nil {
+			_ = listener.Close()
+			return nil, []string{"The server could not open the local website deployment socket."}
+		}
+		st.workers.Go(func() {
+			<-st.life.Done()
+			ctx, cancel := context.WithTimeout(context.Background(), drainTimeout)
+			defer cancel()
+			if err := admin.Shutdown(ctx); err != nil {
+				_ = admin.Close()
+			}
+		})
 	}
 
 	var protocols http.Protocols

@@ -21,7 +21,7 @@ func methodEnvironment(launch adapterLaunch) ([]string, bool) {
 		return nil, false
 	}
 	if len(signIn.CloudEnv) != 0 {
-		return signIn.CloudEnv, signIn.APIKey == "" && (launch.Harness == "" || launch.Harness == claudeHarness)
+		return signIn.CloudEnv, signIn.APIKey == "" && (launch.Harness == "" || launch.Harness == claudeHarness || launch.Harness == antigravityHarness)
 	}
 	if !validClaudeToken(signIn.APIKey) || signIn.CloudFile != "" {
 		return nil, false
@@ -33,6 +33,8 @@ func methodEnvironment(launch adapterLaunch) ([]string, bool) {
 		// The pinned adapter reads the key from OPENAI_API_KEY and sends account/login/start
 		// with type apiKey when its default authentication request selects api-key.
 		return []string{"OPENAI_API_KEY=" + signIn.APIKey, `DEFAULT_AUTH_REQUEST={"methodId":"api-key"}`}, true
+	case antigravityHarness:
+		return []string{"GEMINI_API_KEY=" + signIn.APIKey}, true
 	case cursorHarness:
 		// The Cursor profile supplies the key and selects its in-memory credential store.
 		return nil, true
@@ -85,7 +87,7 @@ func validPlatformMaterial(platform *linkv1.PlatformSecret) bool {
 // PlatformSecrets validates a reply before the fetcher hands it to the runner and extracts the
 // material that must be screened from outgoing text.
 func PlatformSecrets(platform *linkv1.PlatformSecret) ([]string, bool) {
-	if !validPlatformMaterial(platform) {
+	if !validPlatformMaterial(platform) && !validAntigravityPlatform(platform) {
 		return nil, false
 	}
 	method := cloudMethods[platform.GetPlatform()]
@@ -124,12 +126,40 @@ func PlatformSecrets(platform *linkv1.PlatformSecret) ([]string, bool) {
 	return secrets, true
 }
 
+func validAntigravityPlatform(platform *linkv1.PlatformSecret) bool {
+	if platform.GetPlatform() != "vertex" || len(platform.GetCredentialsFile()) == 0 ||
+		len(platform.GetCredentialsFile()) > platformFileLimit || len(platform.GetVariables()) != 2 {
+		return false
+	}
+	have := map[string]bool{}
+	for _, variable := range platform.GetVariables() {
+		name, value := variable.GetName(), variable.GetValue()
+		if name != "GOOGLE_CLOUD_PROJECT" && name != "GOOGLE_CLOUD_LOCATION" ||
+			have[name] || value == "" || len(value) > 4096 || strings.ContainsRune(value, 0) {
+			return false
+		}
+		have[name] = true
+	}
+	return true
+}
+
 func platformSignIn(state, id string, revision uint64, platform *linkv1.PlatformSecret) (*harnessSignIn, error) {
-	if _, ok := PlatformSecrets(platform); !ok || revision == 0 {
+	return platformSignInForHarness(state, id, revision, platform, claudeHarness)
+}
+
+func platformSignInForHarness(state, id string, revision uint64, platform *linkv1.PlatformSecret, harness string) (*harnessSignIn, error) {
+	valid := validPlatformMaterial(platform)
+	if harness == antigravityHarness {
+		valid = validAntigravityPlatform(platform)
+	}
+	if _, ok := PlatformSecrets(platform); !ok || !valid || revision == 0 {
 		return nil, acpSignedOut
 	}
 	method := cloudMethods[platform.GetPlatform()]
 	env := []string{method.selector + "=1"}
+	if harness == antigravityHarness {
+		env = []string{"AGY_ADC_AUTH=true"}
+	}
 	for _, variable := range platform.GetVariables() {
 		env = append(env, variable.GetName()+"="+variable.GetValue())
 	}

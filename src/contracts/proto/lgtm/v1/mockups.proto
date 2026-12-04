@@ -31,7 +31,7 @@ service MockupService {
   rpc MarkMockChangesSeen(MarkMockChangesSeenRequest) returns (MarkMockChangesSeenResponse);
   // WatchDesignFile sends the design file of a repository, then each change.
   rpc WatchDesignFile(WatchDesignFileRequest) returns (stream WatchDesignFileResponse);
-  // CreateDesignFile creates an empty design file in a repository.
+  // CreateDesignFile asks the repository agent to create or import a design file.
   rpc CreateDesignFile(CreateDesignFileRequest) returns (CreateDesignFileResponse);
   // OpenDesignEditor returns a short-lived address of the editor of the design file.
   rpc OpenDesignEditor(OpenDesignEditorRequest) returns (OpenDesignEditorResponse);
@@ -424,9 +424,11 @@ enum DesignGroup {
 message CreateDesignFileRequest {
   // The repository.
   string repository_id = 1;
+  // Ask the agent to register an existing file. Otherwise ask it to make a new file.
+  bool import_existing = 2;
 }
 
-// CreateDesignFileResponse is the empty receipt of a new design file.
+// CreateDesignFileResponse is the empty receipt of the request sent to the agent.
 message CreateDesignFileResponse {}
 
 // OpenDesignEditorRequest names a project, whose newest mockups name their design file, or a

@@ -294,6 +294,16 @@ func toolResult(response *linkv1.CallToolResponse) map[string]any {
 		value = map[string]any{"proposed": true}
 	case *linkv1.CallToolResponse_RunAction:
 		value = map[string]any{"run_id": result.RunAction.GetRunId()}
+	case *linkv1.CallToolResponse_ReadActionRun:
+		value = toolValue(result.ReadActionRun.ProtoReflect())
+	case *linkv1.CallToolResponse_Openpencil:
+		answer := result.Openpencil
+		fields := map[string]any{"result": json.RawMessage(answer.GetResultJson())}
+		if answer.GetSha256() != "" {
+			fields["sha256"] = answer.GetSha256()
+			fields["saved"] = answer.GetSaved()
+		}
+		value = fields
 	case *linkv1.CallToolResponse_ListWorkers:
 		workers := make([]map[string]any, 0, len(result.ListWorkers.GetWorkers()))
 		for _, worker := range result.ListWorkers.GetWorkers() {
@@ -363,6 +373,20 @@ func toolRequest(name string, raw json.RawMessage) (*linkv1.CallToolRequest, str
 		}
 		if action := request.GetRunAction(); action.GetPath() == "" || action.GetCommit() == "" {
 			return nil, "The action path and commit are required."
+		}
+		return request, ""
+	}
+	if name == "read_action_run" {
+		request, refusal := boardToolRequest(name, raw)
+		if refusal != "" {
+			return nil, refusal
+		}
+		read := request.GetReadActionRun()
+		if read.GetRunId() == "" {
+			return nil, "The action run identifier is required."
+		}
+		if read.Step != nil && read.Job == nil || read.Offset != nil && read.Step == nil {
+			return nil, "A step requires a job, and an offset requires a step."
 		}
 		return request, ""
 	}
@@ -587,11 +611,19 @@ func toolDefinitions() []map[string]any {
 	definitions = append(definitions, projectToolDefinitions(str, object)...)
 	definitions = append(definitions, mockupToolDefinitions(str, object)...)
 	definitions = append(definitions, toolSchema{"run_action", object(
-		"Queue a GitHub Actions workflow on a commit of your checkout. The call returns the run identifier. You will receive a notice when the run ends.",
+		"Queue a GitHub Actions workflow on a commit of your checkout. The call returns the identifier for read_action_run. You will receive a notice when the run ends.",
 		map[string]any{
 			"path":   str("The repository-relative path of the .yml or .yaml file in .github/workflows/."),
 			"commit": str("The full Git commit identifier in lowercase hexadecimal."),
 		}, "path", "commit")})
+	definitions = append(definitions, toolSchema{"read_action_run", object(
+		"Read a GitHub Actions run in your project or repository. The result includes every job, the selected job's steps, and up to 8 KiB of a step's log when requested.",
+		map[string]any{
+			"run_id": str("The identifier of the run."),
+			"job":    map[string]any{"type": "integer", "minimum": 0, "maximum": 63, "description": "The zero-based job. Defaults to the first for step states."},
+			"step":   map[string]any{"type": "integer", "minimum": 0, "maximum": 63, "description": "The zero-based step for a log read. Requires job."},
+			"offset": map[string]any{"type": "integer", "minimum": 0, "description": "The log byte offset, initially zero. Use next_offset for another read. Requires step."},
+		}, "run_id")})
 	for _, tool := range definitions {
 		tools = append(tools, struct {
 			name   string
@@ -674,6 +706,9 @@ func (s *acpSession) allowsTool(pending *acpPending, request acpPermission) bool
 	if profile == nil || s.setup.Tools == nil || request.allow == "" {
 		return false
 	}
+	if s.harness == antigravityHarness {
+		return s.antigravityAllowsTool(request.name)
+	}
 	if s.harness == cursorHarness {
 		// The configured allowlist names only this agent's private server. Cursor omits the
 		// provider identifier from permission requests, so titles cannot authorize other calls.
@@ -692,14 +727,14 @@ const proposeModelsTool = "propose_models"
 // write_end_result and move_project of sprint B, and the review rounds of sprint C. A team lead lists the same tools, and the server refuses it the tools
 // of a project lead, including propose_models (stage 2, part 10). A worker has the tools of its
 // tasks and the posts. The repository agent shares the lead's general tools and has its own
-// project and plan tools. Every set has ask_owner and run_action (stage 2, part 9).
+// project and plan tools. Every set has ask_owner, run_action and read_action_run.
 var (
 	leadAndRepositoryToolNames = []string{"start_worker", "message_worker", "read_worker", "stop_worker", "list_workers",
 		"plan_sprint", "update_sprint", "move_sprint", "add_tasks", "update_task", "assign_task",
 		"list_tasks", "read_task", "post", "read_posts", "write_end_result", "move_project",
-		"start_review_round", "close_review_round", "run_tests", "read_test_run", "ask_owner", "request_personal_file", "record_mocks", "reply_on_mockup", "run_action"}
+		"start_review_round", "close_review_round", "run_tests", "read_test_run", "ask_owner", "request_personal_file", "record_mocks", "reply_on_mockup", "run_action", "read_action_run", "openpencil"}
 	workerToolNames = []string{"list_tasks", "read_task", "claim_task", "finish_task", "post", "read_posts",
-		"run_tests", "read_test_run", "ask_owner", "request_personal_file", "record_mocks", "reply_on_mockup", "run_action"}
+		"run_tests", "read_test_run", "ask_owner", "request_personal_file", "record_mocks", "reply_on_mockup", "run_action", "read_action_run"}
 	leadToolNames       = append([]string{proposeModelsTool}, leadAndRepositoryToolNames...)
 	repositoryToolNames = append(slices.Clone(leadAndRepositoryToolNames), "start_project", "list_projects", "read_project",
 		"message_project", "stop_project", "merge_project", "archive_project", "list_plan", "set_plan_goal",
@@ -806,7 +841,7 @@ func askToolDefinitions(str func(string) map[string]any,
 
 // mockupTools holds the recording tools of sprint H and the reply under the owner's comment. Their
 // argument and result fields use the names from the contract.
-var mockupTools = map[string]bool{"record_mocks": true, "reply_on_mockup": true, "record_design": true}
+var mockupTools = map[string]bool{"record_mocks": true, "reply_on_mockup": true, "record_design": true, "openpencil": true}
 
 func mockupToolDefinitions(str func(string) map[string]any,
 	object func(string, map[string]any, ...string) map[string]any) []toolSchema {
@@ -892,13 +927,24 @@ func mockupToolDefinitions(str func(string) map[string]any,
 			"rev": map[string]any{"type": "integer", "minimum": 1,
 				"description": "The revision of the comment's screen that made the change. Not for a comment on the whole design."},
 		}, "comment_id", "text")},
-		{"record_design", object("Record the repository's OpenPencil file from a commit. The call returns the revision.", map[string]any{
+		{"record_design", object("Record or import the repository's OpenPencil file from a commit. To import an existing .fig archive, "+
+			"register its committed path and any committed flows and components, and record generated tokens as design values beside the website values. "+
+			"The call returns the revision.", map[string]any{
 			"commit":     commit,
 			"file":       str("The path of the OpenPencil file in the commit."),
 			"flows":      list(64, flow, "The screens and states of the design flows."),
 			"components": list(128, designComponent, "The components and variants of the design."),
 			"values":     list(512, designValue, "The design values beside the website's values."),
 		}, "commit", "file")},
+		{"openpencil", object("List, describe, or call OpenPencil's native tools on the currently recorded design file in your checkout. "+
+			"Read the file first and pass the returned sha256 as base_sha256 for an edit. A successful edit saves to the checkout and returns its new sha256. "+
+			"Commit and record the saved design to publish a new revision.", map[string]any{
+			"operation": map[string]any{"type": "string", "enum": []string{"list", "describe", "call"},
+				"description": "The operation to perform on OpenPencil's tool list or a native tool."},
+			"tool":           str("The name of the native OpenPencil tool for describe or call."),
+			"arguments_json": str("A JSON object encoded as a string, with the native arguments for call."),
+			"base_sha256":    str("The lowercase SHA-256 digest of the version you inspected, required for an edit."),
+		}, "operation")},
 	}
 }
 

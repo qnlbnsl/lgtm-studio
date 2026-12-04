@@ -41,15 +41,21 @@ func WithSelectedLeadChoice(ctx context.Context) context.Context {
 // CreateLead saves a starting lead and its first user item under the caller's machine lock.
 // It returns the selected model, effort and sign-in in lead.
 func (s *Service) CreateLead(ctx context.Context, tx *store.Tx, lead *webv1.Agent, goal string) error {
-	description, err := requireLeadChoice(ctx, tx, lead)
-	if err != nil {
-		return err
+	if !leadHarness(lead.GetHarness()) {
+		return projects.ErrLeadChoiceUnavailable
 	}
 	signIn, err := s.chooseLeadSignIn(ctx, tx, lead.GetClientId(), lead.GetHarness(), lead.SignInId)
 	if err != nil {
 		return err
 	}
 	lead.SignInId = startSignInID(signIn)
+	description, err := readStartHarnessDescription(ctx, tx, lead.GetClientId(), lead.GetHarness(), lead.GetSignInId())
+	if err != nil {
+		return err
+	}
+	if !supportsLeadSelection(lead.GetHarness(), description, "", "") {
+		return projects.ErrLeadChoiceUnavailable
+	}
 	defaults, err := harnesssettings.Defaults(ctx, tx, lead.GetHarness())
 	if err != nil {
 		return err
@@ -71,7 +77,7 @@ func (s *Service) CreateLead(ctx context.Context, tx *store.Tx, lead *webv1.Agen
 	}
 	found := false
 	for _, candidate := range candidates {
-		choice := selection.ResolveStartDefaults(candidate, signInModelID, defaults, supports)
+		choice := resolveLaunchDefaults(candidate, signInModelID, defaults, description, supports)
 		if supports(choice.Model, choice.Effort) {
 			lead.ModelId, lead.EffortId = optionalChoice(choice.Model), optionalChoice(choice.Effort)
 			found = true
@@ -118,19 +124,28 @@ WHERE id = $1 AND (start_id IS NULL OR start_id = $2)`, agentID, startID)
 	return nil
 }
 
-// requireLeadChoice reads the machine's latest usable description of the lead's harness.
-func requireLeadChoice(ctx context.Context, tx *store.Tx, lead *webv1.Agent) (*webv1.HarnessDescription, error) {
-	if !leadHarness(lead.GetHarness()) {
-		return nil, projects.ErrLeadChoiceUnavailable
+// readStartHarnessDescription uses the selected Antigravity account's checked
+// choices. The machine's public harness description tracks only the preferred account.
+func readStartHarnessDescription(ctx context.Context, q machines.Querier, machineID, harness, signInID string) (*webv1.HarnessDescription, error) {
+	if harness != "antigravity" || signInID == "" {
+		return readLeadHarnessDescription(ctx, q, machineID, harness)
 	}
-	description, err := readLeadHarnessDescription(ctx, tx, lead.GetClientId(), lead.GetHarness())
+	var data []byte
+	err := q.QueryRow(ctx, `
+SELECT harness_description FROM sign_in_machines
+WHERE sign_in_id = $1 AND machine_id = $2 AND harness = $3 AND state IN ('not_checked', 'works')`,
+		signInID, machineID, harness).Scan(&data)
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && len(data) == 0) {
+		return nil, nil
+	}
 	if err != nil {
 		return nil, err
 	}
-	if !supportsLeadSelection(lead.GetHarness(), description, "", "") {
-		return nil, projects.ErrLeadChoiceUnavailable
+	var description webv1.HarnessDescription
+	if err := proto.Unmarshal(data, &description); err != nil {
+		return nil, err
 	}
-	return description, nil
+	return &description, nil
 }
 
 func readLeadHarnessDescription(ctx context.Context, q machines.Querier, machineID, harness string) (*webv1.HarnessDescription, error) {

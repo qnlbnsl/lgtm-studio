@@ -34,6 +34,14 @@ path "lgtm/metadata/server/notifications/ntfy-token" {
   capabilities = ["delete"]
 }
 
+path "lgtm/data/server/notifications/smtp-credentials" {
+  capabilities = ["read", "create", "update"]
+}
+
+path "lgtm/metadata/server/notifications/smtp-credentials" {
+  capabilities = ["delete"]
+}
+
 path "lgtm/data/server/agent-secrets/+" {
   capabilities = ["read", "create", "update"]
 }

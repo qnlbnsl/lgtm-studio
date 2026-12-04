@@ -4,7 +4,7 @@
 // lead's column, and the layout `page` is the Chat screen and the side panel.
 import { Fragment, type ComponentChildren, type VNode } from 'preact';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
-import { agentLabel, agentOf, byId, isMain, openRequests, projectOf, taskPath, threadOf, threadRouteForRequest } from './data';
+import { agentLabel, agentOf, byId, isMain, openRequests, placePath, projectOf, taskPath, threadOf, threadRouteForRequest } from './data';
 import { HOUR, Icon, ago, clock, cx, dayLabel, go, href, live as liveMode, update, useNow, useRoute, useStore } from './lib';
 import * as act from './actions';
 import * as chatLive from './live/chat';
@@ -13,8 +13,10 @@ import { ThreadItemKind, type ThreadTool } from '@lgtm/api/agents';
 import type { RuleMatch } from '@lgtm/api/requests';
 import { answeredBy, type ServerRequest } from './server/requests';
 import type { LeadThread, MessageReferenceView } from './server/agent-thread';
+import { resolvesMessageFile } from './server/agent-thread';
+import { filePath, filesOffered } from './server/checkouts';
 import { projectStage, useBoard, workOffered } from './server/work-records';
-import { ToolOutput, hasWholeToolOutput, toolKindLabel } from './tool-output';
+import { ToolOutput, hasWholeToolOutput, toolEditPath, toolKindLabel } from './tool-output';
 import { pasteCommand, pasteServerCommand } from './screens/terminal';
 import { terminalsOffered } from './server/terminals';
 import type { Agent, Attachment, Id, Ms, Request, State, ThreadItem, ToolDetail, ToolLine } from './types';
@@ -144,7 +146,7 @@ export function ThreadView({ rows, layout, center, label, empty, busy, focusId, 
   const box = useRef<HTMLDivElement>(null); const atEnd = useRef(true); const [away, setAway] = useState(false);
   const olderRow = useRef<HTMLDivElement>(null);
   const anchor = useRef<ScrollAnchor | undefined>(undefined);
-  const [output, setOutput] = useState<{ signal: AbortSignal; item: bigint; title: string }>();
+  const [output, setOutput] = useState<{ signal: AbortSignal; item: bigint; tool: ThreadTool }>();
   const column = layout === 'column';
   const thread = history?.read();
   const s = useStore(); const route = useRoute();
@@ -155,7 +157,7 @@ export function ThreadView({ rows, layout, center, label, empty, busy, focusId, 
   const before = thread?.hasOlderItems ? thread.items[0]?.number : undefined;
   const olderFailed = thread?.olderFailed;
   const openOutput = history ? (call: RowOf<'tool'>) => {
-    if (call.tool) setOutput({ signal: history.historySignal, item: call.tool.item, title: call.title });
+    if (call.tool) setOutput({ signal: history.historySignal, item: call.tool.item, tool: call.tool.details });
   } : undefined;
   // The row in the address that the thread has not reached yet. Rows can arrive after the thread opens.
   const pending = useRef<string | null>(null);
@@ -241,7 +243,7 @@ export function ThreadView({ rows, layout, center, label, empty, busy, focusId, 
       {below ? tx('thread.thread_view.latest_count_requests_below', { count: below }) : tx('thread.thread_view.latest')}
     </button>}
     {history && output && output.signal === history.historySignal && !output.signal.aborted &&
-      <ToolOutput thread={history} item={output.item} title={output.title} onClose={() => setOutput(undefined)} />}
+      <ToolOutput thread={history} item={output.item} tool={output.tool} agentId={resetKey} onClose={() => setOutput(undefined)} />}
   </div>{dock}</>;
 
   function draw(rows: ThreadRow[], layout: Layout) {
@@ -377,7 +379,23 @@ export function openStatement(project: Id, n: number): void {
   setTimeout(look, 30);
 }
 
-/** Each task and statement that a message names, as a link under the message. A task's label needs the project's board. */
+function FileReferenceTag({ project, agentId, path }: { project: Id; agentId: Id; path: string }) {
+  const s = useStore();
+  const place = projectOf(s, project);
+  const link = place && filesOffered() ? href(filePath(placePath(place), 'a:' + agentId, path)) : undefined;
+  const [resolved, setResolved] = useState<string>();
+  useEffect(() => {
+    if (!link) return;
+    const controller = new AbortController();
+    void resolvesMessageFile(agentId, path, controller.signal).then((found) => {
+      if (!controller.signal.aborted) setResolved(found ? link : undefined);
+    });
+    return () => controller.abort();
+  }, [link, agentId, path]);
+  return link && resolved === link ? <a class="tag mono" href={link}>{path}</a> : <span class="tag mono">{path}</span>;
+}
+
+/** Renders the message's saved references in order. */
 function ReferenceTags({ refs }: { refs: MessageRefs }) {
   const s = useStore();
   const names = refs.items.some((r) => r.kind === 'task');
@@ -385,6 +403,7 @@ function ReferenceTags({ refs }: { refs: MessageRefs }) {
   const statements = projectStage(refs.project)?.endResult?.statements;
   return <div class="row" style="flex-wrap:wrap;gap:4px">
     {refs.items.map((r, i) => {
+      if (r.kind === 'file') return <FileReferenceTag key={i} project={refs.project} agentId={r.checkoutAgentId} path={r.path} />;
       if (r.kind === 'statement') {
         const text = statements?.find((x) => x.number === r.number)?.text;
         return <a key={i} class="tag" href={href(`/p/${refs.project}/end-result`)} title={text}
@@ -435,11 +454,13 @@ const hasBody = (call: RowOf<'tool'>) => !!call.raw || !!call.details?.length ||
 function callBody(call: RowOf<'tool'>, openOutput?: OpenToolOutput): ComponentChildren {
   if (!call.tool) return <ToolBody raw={call.raw} details={call.details} />;
   const { preview, outputCut } = call.tool.details;
+  const whole = hasWholeToolOutput(call.tool.details);
+  const edit = toolEditPath(call.tool.details);
   return <>
     {preview && <pre class="code" style="margin:0;white-space:pre-wrap;overflow-wrap:anywhere">{preview}</pre>}
     {outputCut && <div class="muted">{tx('thread.tool_output.cut')}</div>}
-    {openOutput && hasWholeToolOutput(call.tool.details) &&
-      <div><button type="button" class="btn sm" onClick={() => openOutput(call)}>{tx('thread.tool_output.open')}</button></div>}
+    {openOutput && (whole || edit) &&
+      <div><button type="button" class="btn sm" onClick={() => openOutput(call)}>{tx(whole ? 'thread.tool_output.open' : 'thread.tool_output.edit')}</button></div>}
   </>;
 }
 

@@ -44,12 +44,12 @@ const (
 
 // agentFileOwned names the paths of each harness's folder that the client owns (rule 25). At each
 // start the client replaces each of them with the start's files and removes those the start lacks.
-// The lists are sorted. Gemini and Cursor wait for part 7's profiles to launch with them.
+// The lists are sorted.
 var agentFileOwned = map[string][]string{
-	claudeHarness: {"mcp.json", "settings.json", "skills"},
-	codexHarness:  {"config.toml", "skills"},
-	"gemini":      {".gemini/settings.json", ".gemini/skills"},
-	"cursor":      {"cli-config.json", "mcp.json", "skills"},
+	claudeHarness:      {"mcp.json", "settings.json", "skills"},
+	codexHarness:       {"config.toml", "skills"},
+	antigravityHarness: {antigravityRules, antigravitySkills, antigravityOwnerSettings},
+	"cursor":           {"cli-config.json", "mcp.json", "skills"},
 }
 
 // claudeAgentSettingSources are the sources of settings that a Claude Code session of a start with
@@ -59,8 +59,8 @@ var claudeAgentSettingSources = []string{"user"}
 
 // agentFilesSkills returns the folder of the skills of each harness.
 func agentFilesSkills(harness string) string {
-	if harness == "gemini" {
-		return ".gemini/skills"
+	if harness == antigravityHarness {
+		return antigravitySkills
 	}
 	return "skills"
 }
@@ -107,6 +107,18 @@ func validAgentFilePath(harness, path string) bool {
 	owned := agentFileOwned[harness]
 	if owned == nil {
 		return false
+	}
+	if harness == antigravityHarness {
+		if path == antigravitySettings {
+			return true
+		}
+		if name, ok := strings.CutPrefix(path, antigravityRules+"/"); ok {
+			base, md := strings.CutSuffix(name, ".md")
+			return md && validSkillName(base)
+		}
+		if path == antigravityOwnerSettings || path == antigravityRules {
+			return false
+		}
 	}
 	skills := agentFilesSkills(harness)
 	if rest, ok := strings.CutPrefix(path, skills+"/"); ok {
@@ -303,6 +315,9 @@ func writeAgentFiles(home, harness string, files []*linkv1.AgentFile) error {
 		}
 	}
 	for _, file := range files {
+		if harness == antigravityHarness && file.GetPath() == antigravitySettings {
+			file = &linkv1.AgentFile{Path: antigravityOwnerSettings, Content: file.GetContent()}
+		}
 		if err := writeAgentFile(root, file); err != nil {
 			return err
 		}

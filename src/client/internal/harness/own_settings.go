@@ -31,15 +31,15 @@ type OwnSettings struct {
 }
 
 // ownSettingsSources are the settings files of the pinned releases under the owner's home folder.
-// Claude Code reads settings.json of ~/.claude, Codex reads config.toml of ~/.codex, Gemini reads
-// settings.json of ~/.gemini, and the Cursor agent reads cli-config.json of ~/.cursor on Linux and
+// Claude Code reads settings.json of ~/.claude, Codex reads config.toml of ~/.codex, Antigravity reads
+// settings.json under .gemini/antigravity-cli, and the Cursor agent reads cli-config.json of ~/.cursor on Linux and
 // macOS. The machine reads the default folders only: the owner's variables that move them, such
 // as CLAUDE_CONFIG_DIR, belong to the owner's shell and not to the client's service.
 var ownSettingsSources = map[Name]string{
-	Claude: ".claude/settings.json",
-	Codex:  ".codex/config.toml",
-	Gemini: ".gemini/settings.json",
-	Cursor: ".cursor/cli-config.json",
+	Claude:      ".claude/settings.json",
+	Codex:       ".codex/config.toml",
+	Antigravity: ".gemini/antigravity-cli/settings.json",
+	Cursor:      ".cursor/cli-config.json",
 }
 
 // OwnSettingsSource returns the owner's settings file of a harness under the home folder.

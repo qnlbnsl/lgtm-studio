@@ -270,6 +270,7 @@ type Command struct {
 	//	*Command_PackTestSource
 	//	*Command_DeleteSignInCredentials
 	//	*Command_PushBranch
+	//	*Command_PushCheckout
 	Action        isCommand_Action `protobuf_oneof:"action"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -621,6 +622,15 @@ func (x *Command) GetPushBranch() *PushBranch {
 	return nil
 }
 
+func (x *Command) GetPushCheckout() *PushCheckout {
+	if x != nil {
+		if x, ok := x.Action.(*Command_PushCheckout); ok {
+			return x.PushCheckout
+		}
+	}
+	return nil
+}
+
 type isCommand_Action interface {
 	isCommand_Action()
 }
@@ -785,6 +795,11 @@ type Command_PushBranch struct {
 	PushBranch *PushBranch `protobuf:"bytes,60,opt,name=push_branch,json=pushBranch,proto3,oneof"`
 }
 
+type Command_PushCheckout struct {
+	// Publish a worktree to its configured upstream with an accepted source head.
+	PushCheckout *PushCheckout `protobuf:"bytes,61,opt,name=push_checkout,json=pushCheckout,proto3,oneof"`
+}
+
 func (*Command_ScanHarnesses) isCommand_Action() {}
 
 func (*Command_SetState) isCommand_Action() {}
@@ -848,6 +863,8 @@ func (*Command_PackTestSource) isCommand_Action() {}
 func (*Command_DeleteSignInCredentials) isCommand_Action() {}
 
 func (*Command_PushBranch) isCommand_Action() {}
+
+func (*Command_PushCheckout) isCommand_Action() {}
 
 // CommandResult answers one attempt of a command.
 //
@@ -1184,7 +1201,7 @@ var File_lgtm_link_v1_commands_proto protoreflect.FileDescriptor
 
 const file_lgtm_link_v1_commands_proto_rawDesc = "" +
 	"\n" +
-	"\x1blgtm/link/v1/commands.proto\x12\flgtm.link.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1algtm/link/v1/actions.proto\x1a\x19lgtm/link/v1/agents.proto\x1a\x1algtm/link/v1/folders.proto\x1a\x19lgtm/link/v1/labels.proto\x1a\x1blgtm/link/v1/previews.proto\x1a\x1blgtm/link/v1/requests.proto\x1a\x1algtm/link/v1/signins.proto\x1a\x18lgtm/link/v1/tests.proto\"\x89\x11\n" +
+	"\x1blgtm/link/v1/commands.proto\x12\flgtm.link.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1algtm/link/v1/actions.proto\x1a\x19lgtm/link/v1/agents.proto\x1a\x1algtm/link/v1/folders.proto\x1a\x19lgtm/link/v1/labels.proto\x1a\x1blgtm/link/v1/previews.proto\x1a\x1blgtm/link/v1/requests.proto\x1a\x1algtm/link/v1/signins.proto\x1a\x18lgtm/link/v1/tests.proto\"\xcc\x11\n" +
 	"\aCommand\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x18\n" +
 	"\aattempt\x18\x02 \x01(\rR\aattempt\x129\n" +
@@ -1231,7 +1248,8 @@ const file_lgtm_link_v1_commands_proto_rawDesc = "" +
 	"\x10pack_test_source\x18: \x01(\v2\x1c.lgtm.link.v1.PackTestSourceH\x00R\x0epackTestSource\x12d\n" +
 	"\x1adelete_sign_in_credentials\x18; \x01(\v2%.lgtm.link.v1.DeleteSignInCredentialsH\x00R\x17deleteSignInCredentials\x12;\n" +
 	"\vpush_branch\x18< \x01(\v2\x18.lgtm.link.v1.PushBranchH\x00R\n" +
-	"pushBranchB\b\n" +
+	"pushBranch\x12A\n" +
+	"\rpush_checkout\x18= \x01(\v2\x1a.lgtm.link.v1.PushCheckoutH\x00R\fpushCheckoutB\b\n" +
 	"\x06action\"\xfc\x01\n" +
 	"\rCommandResult\x12\x1d\n" +
 	"\n" +
@@ -1324,7 +1342,8 @@ var file_lgtm_link_v1_commands_proto_goTypes = []any{
 	(*PackTestSource)(nil),          // 35: lgtm.link.v1.PackTestSource
 	(*DeleteSignInCredentials)(nil), // 36: lgtm.link.v1.DeleteSignInCredentials
 	(*PushBranch)(nil),              // 37: lgtm.link.v1.PushBranch
-	(*PushBranchResult)(nil),        // 38: lgtm.link.v1.PushBranchResult
+	(*PushCheckout)(nil),            // 38: lgtm.link.v1.PushCheckout
+	(*PushBranchResult)(nil),        // 39: lgtm.link.v1.PushBranchResult
 }
 var file_lgtm_link_v1_commands_proto_depIdxs = []int32{
 	8,  // 0: lgtm.link.v1.Command.expires_at:type_name -> google.protobuf.Timestamp
@@ -1360,15 +1379,16 @@ var file_lgtm_link_v1_commands_proto_depIdxs = []int32{
 	35, // 30: lgtm.link.v1.Command.pack_test_source:type_name -> lgtm.link.v1.PackTestSource
 	36, // 31: lgtm.link.v1.Command.delete_sign_in_credentials:type_name -> lgtm.link.v1.DeleteSignInCredentials
 	37, // 32: lgtm.link.v1.Command.push_branch:type_name -> lgtm.link.v1.PushBranch
-	0,  // 33: lgtm.link.v1.CommandResult.outcome:type_name -> lgtm.link.v1.CommandOutcome
-	38, // 34: lgtm.link.v1.CommandResult.push_branch:type_name -> lgtm.link.v1.PushBranchResult
-	7,  // 35: lgtm.link.v1.SetState.state:type_name -> lgtm.link.v1.MachineState
-	1,  // 36: lgtm.link.v1.MachineState.approval:type_name -> lgtm.link.v1.Approval
-	37, // [37:37] is the sub-list for method output_type
-	37, // [37:37] is the sub-list for method input_type
-	37, // [37:37] is the sub-list for extension type_name
-	37, // [37:37] is the sub-list for extension extendee
-	0,  // [0:37] is the sub-list for field type_name
+	38, // 33: lgtm.link.v1.Command.push_checkout:type_name -> lgtm.link.v1.PushCheckout
+	0,  // 34: lgtm.link.v1.CommandResult.outcome:type_name -> lgtm.link.v1.CommandOutcome
+	39, // 35: lgtm.link.v1.CommandResult.push_branch:type_name -> lgtm.link.v1.PushBranchResult
+	7,  // 36: lgtm.link.v1.SetState.state:type_name -> lgtm.link.v1.MachineState
+	1,  // 37: lgtm.link.v1.MachineState.approval:type_name -> lgtm.link.v1.Approval
+	38, // [38:38] is the sub-list for method output_type
+	38, // [38:38] is the sub-list for method input_type
+	38, // [38:38] is the sub-list for extension type_name
+	38, // [38:38] is the sub-list for extension extendee
+	0,  // [0:38] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_link_v1_commands_proto_init() }
@@ -1417,6 +1437,7 @@ func file_lgtm_link_v1_commands_proto_init() {
 		(*Command_PackTestSource)(nil),
 		(*Command_DeleteSignInCredentials)(nil),
 		(*Command_PushBranch)(nil),
+		(*Command_PushCheckout)(nil),
 	}
 	file_lgtm_link_v1_commands_proto_msgTypes[5].OneofWrappers = []any{}
 	type x struct{}

@@ -54,7 +54,7 @@ type restCFixture struct {
 // newRestCFixture is the fixture of sprint A with scripted agents, a server log that the test
 // keeps, and an optional idle limit of terminals. The scripted runner builds the real client
 // program, which runs the terminal keepers.
-func newRestCFixture(t *testing.T, idle time.Duration) *restCFixture {
+func newRestCFixture(t *testing.T, idle time.Duration, shell ...string) *restCFixture {
 	t.Helper()
 	requirePostgres(t)
 	serverLog := new(restCLog)
@@ -103,6 +103,12 @@ func newRestCFixture(t *testing.T, idle time.Duration) *restCFixture {
 	t.Setenv("HOME", home)
 	t.Setenv("ENV", "")
 	t.Setenv("LESS", "")
+	if len(shell) > 0 {
+		t.Setenv("SHELL", shell[0])
+		if err := os.WriteFile(filepath.Join(home, ".bash_profile"), []byte("PS1='g11-shell$ '\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	// The client stops when the check's context ends, before any cleanup could close a terminal
 	// through it, and a keeper without a client keeps its shell for an hour. This cleanup ends the
 	// keepers after the client stopped.
@@ -888,11 +894,76 @@ func TestStageTwoRestC5PasteFromAMessage(t *testing.T) {
 	})
 }
 
-// C6: an agent's session through terminal/create. Neither pinned adapter calls terminal/create,
-// so no agent's command runs in a terminal of the client.
+// C6 moves to the interactive mode.
 func TestStageTwoRestC6AgentSession(t *testing.T) {
-	t.Skip("Neither pinned adapter (Claude Code adapter 0.113.0, Codex adapter 2.12.1) calls terminal/create, so an agent's session cannot exist; see .foundry/go-rewrite/results/s2-rest-C-C.md, \"The confirmation of terminal/create\".")
+	t.Skip("Check C6 moves to the interactive mode under docs/specs/2026-12-03-agent-terminal-design.md.")
 }
+
+// The browser, database and real client build can take longer than 20 seconds on the host.
+func TestFinalGapsG11OwnerTerminalBrowser(t *testing.T) {
+	f := newRestCFixture(t, 0, "/bin/bash")
+	f.setTerminals(t, true)
+	term := f.mustOpen(t, &webv1.TerminalPlace{
+		Place: &webv1.TerminalPlace_RepositoryId{RepositoryId: f.repositoryID}, Checkout: f.main,
+	}, "Owner shell")
+	defer f.close(t, term.GetId())
+	runPairedBrowser(t, f.server.URL, "G11 owner terminal context", ownerTerminalBrowserScript,
+		"LGTM_G11_REPOSITORY="+f.repositoryID,
+		"LGTM_G11_DIRECTORY="+filepath.Join(f.checkout, "terminal-context"))
+}
+
+const ownerTerminalBrowserScript = `
+import { chromium, expect } from '@playwright/test';
+import bridge from './src/frontend/e2e/real-server/bridge.ts';
+import { exact, signIn } from './src/frontend/e2e/real-server/support.ts';
+
+const closeBridge = await bridge();
+let browser;
+try {
+  browser = await chromium.launch();
+  const context = await browser.newContext({ baseURL: process.env.LGTM_POOL_URL });
+  const page = await context.newPage();
+  const route = '/r/' + process.env.LGTM_G11_REPOSITORY;
+  await signIn(page, route);
+  await page.goto('/#' + route);
+  const panel = page => page.getByRole('region', { name: 'Terminal', ...exact });
+  const status = page => panel(page).locator('.term-status');
+  const output = page => panel(page).locator('.term-host:not([hidden]) .xterm-rows');
+  const screen = page => panel(page).locator('.term-host:not([hidden]) .xterm');
+  const check = expect.configure({ timeout: 10000 });
+  await page.locator('.side-top').getByRole('button', { name: 'Terminal', ...exact }).click();
+  await check(output(page)).toContainText('g11-shell$');
+  await screen(page).click();
+  const command = async (page, line) => {
+    await page.keyboard.type(line);
+    await page.keyboard.press('Enter');
+  };
+  await command(page, 'mkdir terminal-context && cd terminal-context && git switch -qc g11-context');
+  await check(status(page)).toContainText(process.env.LGTM_G11_DIRECTORY);
+  await check(status(page)).toContainText('g11-context');
+  await command(page, "read -p 'g11-waiting> ' value");
+  await check(status(page)).toContainText('Running read');
+  await check(output(page)).toContainText(/g11-waiting>\s*$/);
+
+  const other = await context.newPage();
+  await other.goto('/#' + route);
+  await check(status(other)).toContainText('Running read');
+  await check(status(other)).toContainText('g11-context');
+  await check(panel(other)).toContainText('Another page holds this terminal.');
+  await panel(other).getByRole('button', { name: 'Take over', ...exact }).click();
+  await check(panel(page)).toContainText('Another page holds this terminal.');
+  await screen(other).click();
+  await other.keyboard.press('Control+c');
+  await check(status(other)).not.toContainText('Running read');
+  await command(other, "printf 'g11-output:%s\\n' \"$((1+2))\"");
+  await check(output(other)).toContainText('g11-output:3');
+  await check(output(other)).toContainText('g11-shell$');
+  await check(status(page)).not.toContainText('Running read');
+} finally {
+  await browser?.close();
+  await closeBridge();
+}
+`
 
 // The proxy rule of the attachment stream. A page's AttachTerminal is a server stream that stays
 // quiet while its shell is quiet. Its request body ends at once, and Caddy's idle limits time

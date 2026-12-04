@@ -1,7 +1,6 @@
-// The Actions of a project on the Go server (stage 2, part 9, sprint F, item s2-rest-F-W).
+// The Actions of a project or repository on the Go server (stage 2, part 9, sprint F, item s2-rest-F-W).
 //
-// An action is a GitHub Actions workflow file of the project's checkout. The website lists the files with ListActions,
-// follows the project's runs with one watch for each project that a screen shows, reads a step's log in parts while it
+// The website lists the checkout's GitHub Actions files with ListActions, follows runs with one watch per scope, reads a step's log in parts while it
 // grows, starts a run with a request key, and reads the evidence of a merge that waits for the owner.
 // The failed-full-run mark and the current checks of Status are derived here from the runs and their roles.
 import { useEffect, useState } from 'preact/hooks';
@@ -16,6 +15,9 @@ import { actionOptions, requestKey } from './agent-actions';
 import { agentActionUnresolved } from './agent-copy';
 import { expireSession, type SessionScope } from './sync';
 import { t } from '../texts';
+import { placeKey, type Place } from './checkouts';
+
+export type { Place };
 
 export { ActionRole, RunState };
 export type { ActionFile, ActionRun, GetMergeEvidenceResponse, ReadActionLogResponse, RunStep, TestFailure };
@@ -81,7 +83,7 @@ export function fullRunFailed(runs: ActionRun[], branch: string): boolean {
 const newestFirst = (a: ActionRun, b: ActionRun) => createdMs(b) - createdMs(a) || b.id.localeCompare(a.id);
 
 // ---- the watch of a project's runs -----------------------------------------------------------------
-interface Feed { key: string; scope: SessionScope; controller: AbortController; rows: Map<string, ActionRun>; ready: boolean; users: number }
+interface Feed { key: string; place: Place; scope: SessionScope; controller: AbortController; rows: Map<string, ActionRun>; ready: boolean; users: number }
 const feeds = new Map<string, Feed>();
 const listeners = new Set<() => void>();
 const emit = () => { for (const listener of listeners) listener(); };
@@ -99,7 +101,7 @@ async function follow(f: Feed): Promise<void> {
   const signal = AbortSignal.any([f.scope.signal, f.controller.signal]);
   for (let wait = 500; !signal.aborted && f.scope.isCurrent(); wait = Math.min(wait * 2, 8000)) {
     try {
-      for await (const frame of f.scope.clients.actions.watchActionRuns({ projectId: f.key }, { signal })) {
+      for await (const frame of f.scope.clients.actions.watchActionRuns(f.place, { signal })) {
         if (signal.aborted || feeds.get(f.key) !== f) return;
         const { change } = frame;
         // A reconnect waits for its snapshot, so a change never lands on an old list.
@@ -118,11 +120,11 @@ async function follow(f: Feed): Promise<void> {
     await pause(signal, wait);
   }
 }
-function acquire(scope: SessionScope, key: string): void {
+function acquire(scope: SessionScope, key: string, place: Place): void {
   let f = feeds.get(key);
   if (f && f.scope !== scope) { f.controller.abort(); feeds.delete(key); f = undefined; }
   if (!f) {
-    f = { key, scope, controller: new AbortController(), rows: new Map(), ready: false, users: 0 };
+    f = { key, place, scope, controller: new AbortController(), rows: new Map(), ready: false, users: 0 };
     feeds.set(key, f);
     void follow(f);
   }
@@ -140,19 +142,20 @@ function release(scope: SessionScope, key: string): void {
   }, 10_000);
 }
 
-/** The newest runs of a project, newest first, while the calling component is mounted. */
-export function useActionRuns(scope: SessionScope | null, projectId: string | null | undefined): { runs: ActionRun[]; ready: boolean } {
-  const on = !!scope && !!projectId && actionsOffered();
+/** The runs of a project or repository, newest first, while the calling component is mounted. */
+export function useActionRuns(scope: SessionScope | null, place: Place | null): { runs: ActionRun[]; ready: boolean } {
+  const key = place ? placeKey(place) : null;
+  const on = !!scope && !!key && actionsOffered();
   const [, redraw] = useState(0);
   useEffect(() => {
     if (!on) return undefined;
     const listener = () => redraw((n) => n + 1);
     listeners.add(listener);
-    acquire(scope!, projectId!);
+    acquire(scope!, key!, place!);
     redraw((n) => n + 1);
-    return () => { listeners.delete(listener); release(scope!, projectId!); };
-  }, [scope, projectId, on]);
-  const f = on ? feeds.get(projectId!) : undefined;
+    return () => { listeners.delete(listener); release(scope!, key!); };
+  }, [scope, key, on]);
+  const f = on ? feeds.get(key!) : undefined;
   return f && f.scope === scope ? { runs: [...f.rows.values()].sort(newestFirst), ready: f.ready } : { runs: [], ready: false };
 }
 
@@ -182,14 +185,14 @@ async function keyed<T>(scope: SessionScope, intent: string, run: (options: Call
   }
 }
 
-/** The action files of a project's checkout. */
-export async function listActions(scope: SessionScope, projectId: string): Promise<ActionFile[]> {
-  const reply = await call(scope, () => scope.clients.actions.listActions({ projectId }, { signal: scope.signal }));
+/** The action files of the selected checkout. */
+export async function listActions(scope: SessionScope, place: Place): Promise<ActionFile[]> {
+  const reply = await call(scope, () => scope.clients.actions.listActions(place, { signal: scope.signal }));
   return reply.actions;
 }
-/** Runs one action file of a project. The run is the server's record of it. */
-export async function runAction(scope: SessionScope, projectId: string, path: string): Promise<ActionRun | undefined> {
-  const reply = await keyed(scope, JSON.stringify(['run', projectId, path]), (options) => scope.clients.actions.runAction({ projectId, path }, options));
+/** Runs one action file of a project or repository. The run is the server's record of it. */
+export async function runAction(scope: SessionScope, place: Place, path: string): Promise<ActionRun | undefined> {
+  const reply = await keyed(scope, JSON.stringify(['run', placeKey(place), path]), (options) => scope.clients.actions.runAction({ ...place, path }, options));
   return reply.run;
 }
 /** Reads the log of one step from an offset. */

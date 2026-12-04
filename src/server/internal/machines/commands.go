@@ -71,7 +71,7 @@ func (s *Service) CheckHarnessInstall(ctx context.Context, tx *store.Tx, id, har
 	precondition := func(message string) error {
 		return connect.NewError(connect.CodeFailedPrecondition, errors.New(message))
 	}
-	if harness != "claude" && harness != "codex" {
+	if harness != "claude" && harness != "codex" && harness != "antigravity" {
 		return precondition("This harness cannot be installed from LGTM Studio.")
 	}
 	machine, err := s.registry.Lock(ctx, tx, id)
@@ -96,8 +96,8 @@ func (s *Service) CheckHarnessInstall(ctx context.Context, tx *store.Tx, id, har
 		return err
 	}
 	for _, found := range inventory.GetHarnesses() {
-		// The inventory includes rows without a version for absent harnesses.
-		if found.GetName() == harness && found.GetVersion() != "" {
+		// An Antigravity scan can see an executable outside the verified pin cache.
+		if harness != "antigravity" && found.GetName() == harness && found.GetVersion() != "" {
 			return precondition("This harness is already installed on the machine.")
 		}
 	}

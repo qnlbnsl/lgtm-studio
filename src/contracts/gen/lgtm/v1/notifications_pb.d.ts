@@ -15,8 +15,7 @@ import type { Timestamp } from "@bufbuild/protobuf/wkt";
 export declare const file_lgtm_v1_notifications: GenFile;
 
 /**
- * NotificationSettings are the settings of notifications. Email has no field, by the owner's
- * decision of 2026-12-02.
+ * NotificationSettings are the settings of notifications.
  *
  * @generated from message lgtm.v1.NotificationSettings
  */
@@ -48,6 +47,13 @@ export declare type NotificationSettings = Message<"lgtm.v1.NotificationSettings
    * @generated from field: lgtm.v1.QuietHours quiet = 4;
    */
   quiet?: QuietHours | undefined;
+
+  /**
+   * The authenticated email carrier.
+   *
+   * @generated from field: lgtm.v1.EmailCarrier email = 5;
+   */
+  email?: EmailCarrier | undefined;
 };
 
 /**
@@ -55,6 +61,56 @@ export declare type NotificationSettings = Message<"lgtm.v1.NotificationSettings
  * Use `create(NotificationSettingsSchema)` to create a new message.
  */
 export declare const NotificationSettingsSchema: GenMessage<NotificationSettings>;
+
+/**
+ * EmailCarrier holds the routing settings for one SMTP relay and one recipient.
+ *
+ * @generated from message lgtm.v1.EmailCarrier
+ */
+export declare type EmailCarrier = Message<"lgtm.v1.EmailCarrier"> & {
+  /**
+   * @generated from field: bool enabled = 1;
+   */
+  enabled: boolean;
+
+  /**
+   * @generated from field: string host = 2;
+   */
+  host: string;
+
+  /**
+   * @generated from field: uint32 port = 3;
+   */
+  port: number;
+
+  /**
+   * @generated from field: string sender = 4;
+   */
+  sender: string;
+
+  /**
+   * @generated from field: string recipient = 5;
+   */
+  recipient: string;
+
+  /**
+   * @generated from field: lgtm.v1.SmtpTls tls = 6;
+   */
+  tls: SmtpTls;
+
+  /**
+   * True when credentials are stored. The username and password are write-only.
+   *
+   * @generated from field: bool credentials_set = 7;
+   */
+  credentialsSet: boolean;
+};
+
+/**
+ * Describes the message lgtm.v1.EmailCarrier.
+ * Use `create(EmailCarrierSchema)` to create a new message.
+ */
+export declare const EmailCarrierSchema: GenMessage<EmailCarrier>;
 
 /**
  * NtfyCarrier is the setting of the ntfy carrier.
@@ -263,6 +319,25 @@ export declare type SetNotificationSettingsRequest = Message<"lgtm.v1.SetNotific
    * @generated from field: bool clear_ntfy_token = 4;
    */
   clearNtfyToken: boolean;
+
+  /**
+   * Both fields must be present to replace the SMTP credentials.
+   *
+   * @generated from field: optional string smtp_username = 5;
+   */
+  smtpUsername?: string | undefined;
+
+  /**
+   * @generated from field: optional string smtp_password = 6;
+   */
+  smtpPassword?: string | undefined;
+
+  /**
+   * Removes the SMTP credentials and disables email.
+   *
+   * @generated from field: bool clear_smtp_credentials = 7;
+   */
+  clearSmtpCredentials: boolean;
 };
 
 /**
@@ -330,6 +405,13 @@ export declare type SendTestNotificationResponse = Message<"lgtm.v1.SendTestNoti
    * @generated from field: string reason = 2;
    */
   reason: string;
+
+  /**
+   * True when the relay may have accepted the test without confirming it.
+   *
+   * @generated from field: bool uncertain = 3;
+   */
+  uncertain: boolean;
 };
 
 /**
@@ -394,11 +476,18 @@ export declare type Notification = Message<"lgtm.v1.Notification"> & {
   state: DeliveryState;
 
   /**
-   * Its delivery through each carrier.
+   * Its previous attempts and holds, in order.
    *
    * @generated from field: repeated lgtm.v1.Delivery deliveries = 8;
    */
   deliveries: Delivery[];
+
+  /**
+   * The current state of each carrier that was queued for this notification.
+   *
+   * @generated from field: repeated lgtm.v1.Delivery carrier_deliveries = 9;
+   */
+  carrierDeliveries: Delivery[];
 };
 
 /**
@@ -545,6 +634,13 @@ export declare type RetryNotificationRequest = Message<"lgtm.v1.RetryNotificatio
    * @generated from field: string id = 1;
    */
   id: string;
+
+  /**
+   * A carrier to retry. When absent, retry the eligible deliveries.
+   *
+   * @generated from field: lgtm.v1.NotifyCarrier carrier = 2;
+   */
+  carrier: NotifyCarrier;
 };
 
 /**
@@ -609,6 +705,33 @@ export declare type MarkNotificationsReadResponse = Message<"lgtm.v1.MarkNotific
 export declare const MarkNotificationsReadResponseSchema: GenMessage<MarkNotificationsReadResponse>;
 
 /**
+ * SmtpTls requires certificate verification in either mode.
+ *
+ * @generated from enum lgtm.v1.SmtpTls
+ */
+export enum SmtpTls {
+  /**
+   * @generated from enum value: SMTP_TLS_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: SMTP_TLS_IMPLICIT = 1;
+   */
+  IMPLICIT = 1,
+
+  /**
+   * @generated from enum value: SMTP_TLS_STARTTLS = 2;
+   */
+  STARTTLS = 2,
+}
+
+/**
+ * Describes the enum lgtm.v1.SmtpTls.
+ */
+export declare const SmtpTlsSchema: GenEnum<SmtpTls>;
+
+/**
  * NotifyEvent is an event that can send a notification.
  *
  * @generated from enum lgtm.v1.NotifyEvent
@@ -667,6 +790,13 @@ export enum NotifyEvent {
    * @generated from enum value: NOTIFY_EVENT_POST_WAITING = 7;
    */
   POST_WAITING = 7,
+
+  /**
+   * The nightly full run settled.
+   *
+   * @generated from enum value: NOTIFY_EVENT_NIGHTLY_RUN = 8;
+   */
+  NIGHTLY_RUN = 8,
 }
 
 /**
@@ -691,6 +821,13 @@ export enum NotifyCarrier {
    * @generated from enum value: NOTIFY_CARRIER_NTFY = 1;
    */
   NTFY = 1,
+
+  /**
+   * The configured email recipient.
+   *
+   * @generated from enum value: NOTIFY_CARRIER_EMAIL = 2;
+   */
+  EMAIL = 2,
 }
 
 /**
@@ -743,6 +880,13 @@ export enum DeliveryState {
    * @generated from enum value: DELIVERY_STATE_NO_CARRIER = 5;
    */
   NO_CARRIER = 5,
+
+  /**
+   * The carrier may have accepted the message without confirming it.
+   *
+   * @generated from enum value: DELIVERY_STATE_UNCERTAIN = 6;
+   */
+  UNCERTAIN = 6,
 }
 
 /**
@@ -754,7 +898,7 @@ export declare const DeliveryStateSchema: GenEnum<DeliveryState>;
  * NotificationService reads and changes the settings of notifications, and lists the
  * notifications. Every call requires a website session. Each call that changes something requires
  * Lgtm-Request-Key under the rules of AgentService, except SendTestNotification, which takes none.
- * The two watches only read. ntfy is the only carrier, by the owner's decision of 2026-12-02.
+ * The two watches only read.
  * GetServer lists lgtm.v1.NotificationService when the server has it.
  *
  * @generated from service lgtm.v1.NotificationService

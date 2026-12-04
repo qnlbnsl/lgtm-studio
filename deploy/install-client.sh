@@ -55,6 +55,8 @@ cleanup() {
     if [[ -n $tmp_bin ]]; then rm -f -- "$tmp_bin"; fi
     if [[ -n $tmp_unit ]]; then rm -f -- "$tmp_unit"; fi
     if [[ -n $tmp_settings ]]; then rm -f -- "$tmp_settings"; fi
+    if [[ -n $tmp_act_archive ]]; then rm -f -- "$tmp_act_archive"; fi
+    if [[ -n $tmp_act_bin ]]; then rm -f -- "$tmp_act_bin"; fi
 }
 
 replace_file() {
@@ -63,6 +65,44 @@ replace_file() {
     else
         mv -fT -- "$1" "$2"
     fi
+}
+
+# The installed client finds its pinned runner beside its own program.
+install_act() {
+    local version=0.2.82 arch digest checksum archive
+    if [[ -x $act_bin && $(ACT_DISABLE_VERSION_CHECK=1 "$act_bin" --version 2>/dev/null) == "act version $version" ]]; then
+        return 0
+    fi
+    arch=$(uname -m) || fail 'The processor for the Actions runner could not be identified.'
+    case $arch in
+        amd64) arch=x86_64 ;;
+        aarch64) arch=arm64 ;;
+    esac
+    case "$os/$arch" in
+        Linux/x86_64) digest=76645c0bbe4bb69a8f0ba3caefa681b2f4c04babd4679c67861af9a276a3561f ;;
+        Linux/arm64) digest=ebf375e700f6f2c139fe3c5508af2ec85032a75e7d29f6a388a58c0fab76e951 ;;
+        Darwin/x86_64) digest=cdfcc8b15c55f936287626e13c8b31fa576257133b6595642cda9b32fa3b17b6 ;;
+        Darwin/arm64) digest=c4cc7d34f497eb15f51f8f6e1d25571e18b4909ceceb40933f4a26a8e7293cfb ;;
+        *) fail 'The Actions runner is unavailable for this processor.' ;;
+    esac
+    archive=act_${os}_${arch}.tar.gz
+    tmp_act_archive=$(mktemp -- "${act_bin}.archive.XXXXXX") ||
+        fail 'A temporary file for the Actions runner archive could not be created.'
+    tmp_act_bin=$(mktemp -- "${act_bin}.XXXXXX") ||
+        fail 'A temporary file for the Actions runner could not be created.'
+    curl --disable --silent --show-error --fail --location --max-time 120 \
+        --output "$tmp_act_archive" "https://github.com/nektos/act/releases/download/v$version/$archive" ||
+        fail 'The pinned Actions runner could not be downloaded.'
+    if [[ $os == Darwin ]]; then
+        checksum=$(shasum -a 256 <"$tmp_act_archive") || fail 'The Actions runner archive could not be checked.'
+    else
+        checksum=$(sha256sum <"$tmp_act_archive") || fail 'The Actions runner archive could not be checked.'
+    fi
+    [[ ${checksum%% *} == "$digest" ]] || fail 'The Actions runner archive did not match its pinned checksum.'
+    tar -xOzf "$tmp_act_archive" act >"$tmp_act_bin" &&
+        chmod 0755 -- "$tmp_act_bin" &&
+        replace_file "$tmp_act_bin" "$act_bin" || fail 'The Actions runner could not be installed.'
+    tmp_act_bin=''
 }
 
 usage() {
@@ -152,7 +192,7 @@ remove_client() {
         fail 'systemctl --user disable lgtm-client.service failed.'
     fi
     end_agents
-    rm -f -- "$unit_file" "$bin" 2>/dev/null ||
+    rm -f -- "$unit_file" "$bin" "$act_bin" 2>/dev/null ||
         fail 'The installed program or user service could not be removed.'
     manage_unit daemon-reload
     printf '%s\n' 'Removed the lgtm-client user service and program and kept its state.'
@@ -168,7 +208,7 @@ bootout_launch_agent() {
 remove_launch_agent() {
     bootout_launch_agent
     end_agents
-    rm -f -- "$unit_file" "$bin" 2>/dev/null ||
+    rm -f -- "$unit_file" "$bin" "$act_bin" 2>/dev/null ||
         fail 'The installed program or launch agent could not be removed.'
     printf '%s\n' 'Removed the lgtm-client launch agent and program and kept its state.'
 }
@@ -347,7 +387,8 @@ main() {
         check_agent_env_name "$name"
     done
 
-    local repo uid os bin unit_file state_dir address tmp_bin='' tmp_unit='' tmp_settings=''
+    local repo uid os bin act_bin unit_file state_dir address tmp_bin='' tmp_unit='' tmp_settings=''
+    local tmp_act_archive='' tmp_act_bin=''
     local launch_domain launch_target caller_dir
     caller_dir=$(pwd -P) || fail 'The current folder could not be read.'
     repo=$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P) ||
@@ -374,6 +415,7 @@ main() {
         fail 'The home folder path holds a character that a service file cannot carry.'
 
     bin=$HOME/.local/bin/lgtm-client
+    act_bin=$HOME/.local/bin/lgtm-act
     if [[ $os == Darwin ]]; then
         unit_file=$HOME/Library/LaunchAgents/dev.lgtmstudio.client.plist
     else
@@ -454,6 +496,7 @@ main() {
     CGO_ENABLED=0 go build -trimpath -ldflags "-X main.version=$version" \
         -o "$tmp_bin" ./src/client/cmd/lgtm-client >/dev/null 2>&1 &&
         version=$("$tmp_bin" version 2>/dev/null) || fail 'go build of lgtm-client failed.'
+    install_act
 
     if (( joined )); then
         printf '%s\n' 'lgtm-client is already joined.'

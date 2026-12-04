@@ -3,9 +3,11 @@ package runner
 import (
 	"archive/tar"
 	"archive/zip"
+	"bytes"
 	"compress/gzip"
 	"context"
 	"crypto/sha256"
+	"crypto/sha512"
 	"encoding/hex"
 	"errors"
 	"io"
@@ -32,7 +34,9 @@ type adapterLaunch struct {
 	ClaudeOverride string
 	Identities     map[string]adapterFileIdentity
 	// Harness names the adapter's harness. Empty means Claude Code.
-	Harness string `json:",omitempty"`
+	Harness                  string          `json:",omitempty"`
+	AntigravityAuth          antigravityAuth `json:",omitempty"`
+	AntigravityToolsVerified bool            `json:",omitempty"`
 	// CodexOverride is the verified Codex program that a Codex adapter runs.
 	CodexOverride string `json:",omitempty"`
 	// CodexSearchPath is the folder of the verified ripgrep, which holds nothing else. The guard
@@ -81,8 +85,7 @@ func (c *adapterCache) resolve(ctx context.Context, install bool) (adapterLaunch
 		!filepath.IsAbs(c.root) || filepath.Clean(c.root) != c.root {
 		return adapterLaunch{}, errGuardAdapter
 	}
-	digest := c.archiveDigest()
-	entry := filepath.Join(c.root, c.version()+"-"+hex.EncodeToString(digest[:]))
+	entry := filepath.Join(c.root, c.version()+"-"+c.archiveChecksum())
 	if launch, err := c.verifyEntry(entry); err == nil || !install {
 		return launch, err
 	}
@@ -237,6 +240,14 @@ func (c *adapterCache) archiveDigest() [32]byte {
 		return c.part.ArchiveSHA256
 	}
 	return c.pin.ArchiveSHA256
+}
+
+func (c *adapterCache) archiveChecksum() string {
+	if c.part != nil && c.part.ArchiveSHA512 != ([sha512.Size]byte{}) {
+		return hex.EncodeToString(c.part.ArchiveSHA512[:])
+	}
+	digest := c.archiveDigest()
+	return hex.EncodeToString(digest[:])
 }
 
 func privateAdapterDirectory(path string) bool {
@@ -443,10 +454,14 @@ func (c *adapterCache) fetch(ctx context.Context, file *os.File, asset string, d
 	}
 	defer body.Close()
 	hash := sha256.New()
+	want := digest[:]
+	limit := int64(adapterTransferBytes)
+	if c.part != nil && asset == c.part.Asset && c.part.ArchiveSHA512 != ([sha512.Size]byte{}) {
+		hash, want, limit = sha512.New(), c.part.ArchiveSHA512[:], c.part.ArchiveLimit
+	}
 	n, err := io.Copy(io.MultiWriter(file, hash),
-		io.LimitReader(adapterContextReader{ctx: ctx, reader: body}, adapterTransferBytes+1))
-	if err != nil || n > adapterTransferBytes || ctx.Err() != nil ||
-		[sha256.Size]byte(hash.Sum(nil)) != digest {
+		io.LimitReader(adapterContextReader{ctx: ctx, reader: body}, limit+1))
+	if err != nil || n > limit || ctx.Err() != nil || !bytes.Equal(hash.Sum(nil), want) {
 		return 0, errGuardAdapter
 	}
 	if err := file.Sync(); err != nil {
@@ -548,6 +563,9 @@ func (c *adapterCache) extractTar(file *os.File, dir string, members []adapterMe
 		}
 		// Older writers mark a regular file with the deprecated zero type.
 		regular := header.Typeflag == tar.TypeReg || header.Typeflag == tar.TypeRegA
+		if c.part != nil && c.part.ArchiveSHA512 != ([64]byte{}) {
+			regular = regular && header.Mode&0o111 != 0
+		}
 		if err := x.write(header.Name, regular, header.Size, archive); err != nil {
 			return err
 		}

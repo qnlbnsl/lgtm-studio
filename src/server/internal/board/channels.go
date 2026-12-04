@@ -3,6 +3,7 @@ package board
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 
 	"connectrpc.com/connect"
@@ -135,11 +136,12 @@ func findLeadsChannel(ctx context.Context, q querier, projectID string) (channel
 	if err == nil || !errors.Is(err, pgx.ErrNoRows) {
 		return c, err == nil, err
 	}
-	id, err := store.NewID()
-	if err != nil {
-		return channelRow{}, false, err
-	}
-	return channelRow{ID: id, ProjectID: projectID, Kind: channelLeads, Name: "Leads"}, false, nil
+	return defaultLeadsChannel(projectID), false, nil
+}
+
+// A new Leads channel uses the project's identifier so a watch can address it before the first post.
+func defaultLeadsChannel(projectID string) channelRow {
+	return channelRow{ID: projectID, ProjectID: projectID, Kind: channelLeads, Name: "Leads"}
 }
 
 // teamChannel returns the channel of a lead's team, and makes it when it does not exist yet. The
@@ -229,7 +231,8 @@ INSERT INTO channels (id, project_id, kind, name, lead_agent_id, member_a, membe
 func agentMembers(ctx context.Context, q querier, c channelRow) ([]string, error) {
 	if c.Kind == channelLeads {
 		rows, err := q.Query(ctx, `
-SELECT id FROM agents WHERE project_id = $1 AND role IN ('lead', 'team_lead') ORDER BY role <> 'lead', id`, c.ProjectID)
+SELECT a.id FROM agents a JOIN projects p ON p.id = a.project_id AND NOT p.deleted
+WHERE a.project_id = $1 AND a.role IN ('lead', 'team_lead') ORDER BY a.role <> 'lead', a.id`, c.ProjectID)
 		if err != nil {
 			return nil, err
 		}
@@ -369,6 +372,24 @@ ON CONFLICT (channel_id, reader) DO UPDATE SET sequence = GREATEST(channel_reads
 	return c.ID, recordChannel(tx, c.ProjectID, c.ID)
 }
 
+// ownerChannels includes the project's empty Leads channel before its first write.
+func ownerChannels(ctx context.Context, tx *store.ReadTx, projectID string) ([]*webv1.Channel, error) {
+	channels, err := listChannels(ctx, tx, "c.project_id = $1", projectID)
+	if err != nil || slices.ContainsFunc(channels, func(c *webv1.Channel) bool {
+		return c.GetKind() == webv1.ChannelKind_CHANNEL_KIND_LEADS
+	}) {
+		return channels, err
+	}
+	c := defaultLeadsChannel(projectID)
+	members, err := agentMembers(ctx, tx, c)
+	if err != nil || len(members) == 0 {
+		return channels, err
+	}
+	return append(channels, &webv1.Channel{
+		Id: c.ID, ProjectId: projectID, Kind: webv1.ChannelKind_CHANNEL_KIND_LEADS, Name: c.Name, MemberAgentIds: members,
+	}), nil
+}
+
 // WatchChannels sends every channel of a project, then each change.
 func (s *Service) WatchChannels(ctx context.Context, req *connect.Request[webv1.WatchChannelsRequest], stream *connect.ServerStream[webv1.WatchChannelsResponse]) error {
 	projectID := req.Msg.GetProjectId()
@@ -378,7 +399,7 @@ func (s *Service) WatchChannels(ctx context.Context, req *connect.Request[webv1.
 	source := watch.Source[*webv1.Channel]{
 		Topic: topicChannels, Scope: projectID,
 		Snapshot: func(ctx context.Context, tx *store.ReadTx) ([]*webv1.Channel, error) {
-			return listChannels(ctx, tx, "c.project_id = $1", projectID)
+			return ownerChannels(ctx, tx, projectID)
 		},
 		Load: func(ctx context.Context, tx *store.ReadTx, id string) (*webv1.Channel, bool, error) {
 			return loadChannel(ctx, tx, id)

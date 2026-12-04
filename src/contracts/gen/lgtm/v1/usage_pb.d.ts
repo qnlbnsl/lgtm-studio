@@ -170,6 +170,13 @@ export declare type AccountUsage = Message<"lgtm.v1.AccountUsage"> & {
    * @generated from field: optional string sign_in_id = 9;
    */
   signInId?: string | undefined;
+
+  /**
+   * The opaque revision to return when clearing the restriction from this account row.
+   *
+   * @generated from field: string observation_revision = 10;
+   */
+  observationRevision: string;
 };
 
 /**
@@ -177,6 +184,60 @@ export declare type AccountUsage = Message<"lgtm.v1.AccountUsage"> & {
  * Use `create(AccountUsageSchema)` to create a new message.
  */
 export declare const AccountUsageSchema: GenMessage<AccountUsage>;
+
+/**
+ * ClearAccountUsageRestrictionRequest names the account shown to the owner.
+ *
+ * @generated from message lgtm.v1.ClearAccountUsageRestrictionRequest
+ */
+export declare type ClearAccountUsageRestrictionRequest = Message<"lgtm.v1.ClearAccountUsageRestrictionRequest"> & {
+  /**
+   * The stable identifier of the watched account row.
+   *
+   * @generated from field: string account_row_id = 1;
+   */
+  accountRowId: string;
+
+  /**
+   * The opaque identity of the account shown in the row.
+   *
+   * @generated from field: string account_id = 2;
+   */
+  accountId: string;
+
+  /**
+   * The opaque observation revision shown in the row.
+   *
+   * @generated from field: string observation_revision = 3;
+   */
+  observationRevision: string;
+};
+
+/**
+ * Describes the message lgtm.v1.ClearAccountUsageRestrictionRequest.
+ * Use `create(ClearAccountUsageRestrictionRequestSchema)` to create a new message.
+ */
+export declare const ClearAccountUsageRestrictionRequestSchema: GenMessage<ClearAccountUsageRestrictionRequest>;
+
+/**
+ * ClearAccountUsageRestrictionResponse is the receipt for clearing the restriction.
+ *
+ * @generated from message lgtm.v1.ClearAccountUsageRestrictionResponse
+ */
+export declare type ClearAccountUsageRestrictionResponse = Message<"lgtm.v1.ClearAccountUsageRestrictionResponse"> & {
+  /**
+   * True when LGTM Studio cleared its record. Provider state comes from subsequent observations.
+   *
+   * @generated from field: bool cleared = 1;
+   */
+  cleared: boolean;
+};
+
+/**
+ * Describes the message lgtm.v1.ClearAccountUsageRestrictionResponse.
+ * Use `create(ClearAccountUsageRestrictionResponseSchema)` to create a new message.
+ */
+export declare const ClearAccountUsageRestrictionResponseSchema: GenMessage<ClearAccountUsageRestrictionResponse>;
 
 /**
  * AccountUsageLimit is one window of one limit of an account.
@@ -880,7 +941,8 @@ export declare const UsageGuardrailScopeSchema: GenEnum<UsageGuardrailScope>;
 /**
  * UsageService shows the limits of each account, the recorded token usage, and the findings about
  * it. Every call requires a website session under the rules of AgentService. Reads take no request
- * key. ActOnUsageFinding requires Lgtm-Request-Key under the rules of AgentService.
+ * key. ClearAccountUsageRestriction and ActOnUsageFinding require Lgtm-Request-Key under the
+ * rules of AgentService.
  *
  * In stage 1 an account is the active sign-in of one harness on one machine. The same
  * subscription on two machines shows as two rows, which the machine names tell apart.
@@ -899,6 +961,18 @@ export declare const UsageService: GenService<{
     methodKind: "server_streaming";
     input: typeof WatchAccountUsageRequestSchema;
     output: typeof WatchAccountUsageResponseSchema;
+  },
+  /**
+   * ClearAccountUsageRestriction clears the recorded restriction for the watched account and
+   * observation. A changed account or observation returns failed_precondition. A matching
+   * retry returns the original receipt.
+   *
+   * @generated from rpc lgtm.v1.UsageService.ClearAccountUsageRestriction
+   */
+  clearAccountUsageRestriction: {
+    methodKind: "unary";
+    input: typeof ClearAccountUsageRestrictionRequestSchema;
+    output: typeof ClearAccountUsageRestrictionResponseSchema;
   },
   /**
    * GetUsage returns the recorded tokens and estimated prices of a half-open period, grouped by

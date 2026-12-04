@@ -1,9 +1,8 @@
 // The notifications of the service on the server (sprint E of the rest of the website).
 //
 // The server keeps one record of the settings of notifications, with a revision, and the newest 200 notifications.
-// The page reads each through one watch for the whole session. A change of the settings sends the whole record with
-// the revision that the page read, and the ntfy token travels only on its way in: the page learns whether one is set.
-// ntfy is the only carrier, by the owner's decision of 2026-12-02.
+// The page reads each through one watch for the whole session. Changing settings sends the revision
+// that the page read. Carrier credentials travel only on writes.
 //
 // The invitation to phone alerts on Home reads the settings of the service too, because its dismissal is kept there.
 import { clone } from '@bufbuild/protobuf';
@@ -20,7 +19,7 @@ import { actionOptions, requestKey } from './agent-actions';
 import { saveServiceSettings, serviceSettings, settingsOffered } from './settings';
 import { captureSession, expireSession, followWatch, reason, type SessionScope, type WatchFeed } from './sync';
 
-export { DeliveryState, NotifyEvent };
+export { DeliveryState, NotifyCarrier, NotifyEvent };
 export type { Notification, NotificationSettings };
 
 /** True when the server answers the notifications. */
@@ -115,11 +114,14 @@ export const notificationSettingsSaving = (): boolean => !!held?.saving && held.
 /** What a change does to the stored ntfy token: keeps it, replaces it, or removes it. */
 export type TokenChange = { set: string } | { clear: true } | undefined;
 
+/** The credentials of a relay are replaced together. */
+export type SmtpChange = { username: string; password: string } | { clear: true };
+
 /**
  * Changes the settings. The whole record goes to the server with the revision the page read, so a field that this
  * page does not show keeps its value. Resolves without throwing; a refusal's sentence is returned as `refused`.
  */
-export async function saveNotificationSettings(edit: (next: NotificationSettings) => void, token?: TokenChange): Promise<{ stored: boolean; refused?: string }> {
+export async function saveNotificationSettings(edit: (next: NotificationSettings) => void, token?: TokenChange, smtp?: SmtpChange): Promise<{ stored: boolean; refused?: string }> {
   const mine = current();
   const record = mine?.settings;
   if (!mine || !record || mine.saving) return { stored: false };
@@ -128,11 +130,13 @@ export async function saveNotificationSettings(edit: (next: NotificationSettings
   mine.saving = true;
   update(() => {});
   const tokenPart = token && 'set' in token ? { ntfyToken: token.set } : token && 'clear' in token ? { clearNtfyToken: true } : {};
+  const smtpPart = !smtp ? {} : 'clear' in smtp ? { clearSmtpCredentials: true } : { smtpUsername: smtp.username, smtpPassword: smtp.password };
   try {
     // The token is not part of the intent, so a repeated click with the same form replays the same request.
     const tokenWord = !token ? 'keep' : 'set' in token ? 'token' : 'clear';
-    const reply = await change(`notification-settings:${record.revision}:${tokenWord}`,
-      (scope, options) => scope.clients.notifications.setNotificationSettings({ baseRevision: record.revision, settings: next, ...tokenPart }, options));
+    const smtpWord = !smtp ? 'keep' : 'clear' in smtp ? 'clear' : 'replace';
+    const reply = await change(`notification-settings:${record.revision}:${tokenWord}:${smtpWord}`,
+      (scope, options) => scope.clients.notifications.setNotificationSettings({ baseRevision: record.revision, settings: next, ...tokenPart, ...smtpPart }, options));
     if (held === mine && reply.settings && (!mine.settings || mine.settings.revision < reply.settings.revision)) mine.settings = reply.settings;
     return { stored: true };
   } catch (error) {
@@ -143,13 +147,13 @@ export async function saveNotificationSettings(edit: (next: NotificationSettings
   }
 }
 
-/** Sends a fixed test message through ntfy. A test changes nothing, so it carries no request key. */
-export async function sendTestNotification(): Promise<{ accepted: boolean; reason: string }> {
+/** Sends a fixed test message. A test changes nothing, so it carries no request key. */
+export async function sendTestNotification(carrier = NotifyCarrier.NTFY): Promise<{ accepted: boolean; reason: string; uncertain: boolean }> {
   const scope = captureSession();
   if (!scope) throw new ConnectError(t('server.sync.reason.the_server_did_not_answer'), Code.Unauthenticated);
   try {
-    const reply = await scope.clients.notifications.sendTestNotification({ carrier: NotifyCarrier.NTFY }, { signal: scope.signal });
-    return { accepted: reply.accepted, reason: reply.reason };
+    const reply = await scope.clients.notifications.sendTestNotification({ carrier }, { signal: scope.signal });
+    return { accepted: reply.accepted, reason: reply.reason, uncertain: reply.uncertain };
   } catch (error) {
     expireSession(scope, error);
     throw error;
@@ -190,8 +194,8 @@ export function notificationHistory(): Notification[] | undefined {
 export const createdMs = (n: Notification): number => n.createdAt ? timestampMs(n.createdAt) : 0;
 
 /** Sends a failed notification again. */
-export async function retryNotification(id: string): Promise<void> {
-  await change('retry:' + id, (scope, options) => scope.clients.notifications.retryNotification({ id }, options));
+export async function retryNotification(id: string, carrier = NotifyCarrier.UNSPECIFIED): Promise<void> {
+  await change(`retry:${id}:${carrier}`, (scope, options) => scope.clients.notifications.retryNotification({ id, carrier }, options));
 }
 
 /** Marks notifications read, or every notification with `all`. */
@@ -200,12 +204,12 @@ export async function markNotificationsRead(ids: string[], all = false): Promise
 }
 
 // ---- the invitation on Home ------------------------------------------------------------------
-/** True when Home invites the owner to set up phone alerts: until ntfy is on or the owner dismisses it. */
+/** True while Home offers notification setup before a carrier is enabled. */
 export function phoneInvitationOpen(): boolean {
   if (!notificationsOffered() || !settingsOffered()) return false;
   const service = serviceSettings();
   const notify = notificationSettings();
-  return !!service && !!notify && !service.settings.phoneOfferDismissed && !notify.ntfy?.enabled;
+  return !!service && !!notify && !service.settings.phoneOfferDismissed && !notify.ntfy?.enabled && !notify.email?.enabled;
 }
 
 /** Dismisses the invitation for good. */

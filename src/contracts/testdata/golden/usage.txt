@@ -1,4 +1,5 @@
 rpc lgtm.v1.UsageService.WatchAccountUsage lgtm.v1.WatchAccountUsageRequest stream lgtm.v1.WatchAccountUsageResponse
+rpc lgtm.v1.UsageService.ClearAccountUsageRestriction lgtm.v1.ClearAccountUsageRestrictionRequest lgtm.v1.ClearAccountUsageRestrictionResponse
 rpc lgtm.v1.UsageService.GetUsage lgtm.v1.GetUsageRequest lgtm.v1.GetUsageResponse
 rpc lgtm.v1.UsageService.ListUsageFindings lgtm.v1.ListUsageFindingsRequest lgtm.v1.ListUsageFindingsResponse
 rpc lgtm.v1.UsageService.ActOnUsageFinding lgtm.v1.ActOnUsageFindingRequest lgtm.v1.ActOnUsageFindingResponse
@@ -20,6 +21,13 @@ message lgtm.v1.AccountUsage
   7 limits lgtm.v1.AccountUsageLimit repeated
   8 id string
   9 sign_in_id string optional
+  10 observation_revision string
+message lgtm.v1.ClearAccountUsageRestrictionRequest
+  1 account_row_id string
+  2 account_id string
+  3 observation_revision string
+message lgtm.v1.ClearAccountUsageRestrictionResponse
+  1 cleared bool
 message lgtm.v1.AccountUsageLimit
   1 key string
   2 model_id string optional

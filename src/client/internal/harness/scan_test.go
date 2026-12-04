@@ -61,7 +61,7 @@ func TestScanFindsFakePrograms(t *testing.T) {
 	dir := t.TempDir()
 	claude := writeFake(t, dir, "claude", "echo '2.1.325 (Claude Code)'")
 	codex := writeFake(t, dir, "codex", "echo 'codex-cli 0.98.0'")
-	gemini := writeFake(t, dir, "gemini", "echo 0.68.0")
+	agy := writeFake(t, dir, "agy", "echo 1.5.23")
 	cursor := writeFake(t, dir, "cursor-agent", "echo 2026.11.20-abc1234")
 
 	got := Scan(context.Background(), ScanOptions{SearchPath: []string{dir}, Home: t.TempDir()})
@@ -75,7 +75,7 @@ func TestScanFindsFakePrograms(t *testing.T) {
 	}{
 		{Claude, "2.1.325", claude},
 		{Codex, "0.98.0", codex},
-		{Gemini, "0.68.0", gemini},
+		{Antigravity, "1.5.23", agy},
 		{Cursor, "2026.11.20-abc1234", cursor},
 	}
 	for i, w := range want {
@@ -105,7 +105,7 @@ func TestScanRefusesExtraText(t *testing.T) {
 	dir := t.TempDir()
 	writeFake(t, dir, "claude", "echo '2.1.325 (Claude Code) token=sk-planted-secret'")
 	writeFake(t, dir, "codex", "echo 'warning: key 1.2.3-sk-planted'\necho 'codex-cli 0.98.0'")
-	writeFake(t, dir, "gemini", "echo 0.68.0\necho 'token=sk-planted-later'")
+	writeFake(t, dir, "agy", "echo 1.5.23\necho 'token=sk-planted-later'")
 	got := Scan(context.Background(), ScanOptions{SearchPath: []string{dir}, Home: t.TempDir()})
 	for _, name := range []Name{Claude, Codex} {
 		f := find(t, got, name)
@@ -114,8 +114,8 @@ func TestScanRefusesExtraText(t *testing.T) {
 		}
 	}
 	// Only the first line counts, so text after it is read and thrown away.
-	if f := find(t, got, Gemini); !f.Installed || f.Version != "0.68.0" {
-		t.Errorf("gemini is %+v", f)
+	if f := find(t, got, Antigravity); !f.Installed || f.Version != "1.5.23" {
+		t.Errorf("agy is %+v", f)
 	}
 	if text := fmt.Sprintf("%+v %#v", got, got); strings.Contains(text, "sk-planted") {
 		t.Errorf("a result holds the planted secret: %s", text)
@@ -214,7 +214,7 @@ func TestScanNeverUsesShell(t *testing.T) {
 func TestScanTimesOut(t *testing.T) {
 	sleep := absSleep(t)
 	dir := t.TempDir()
-	gemini := writeFake(t, dir, "gemini", fmt.Sprintf(`: > "$0.started"
+	agy := writeFake(t, dir, "agy", fmt.Sprintf(`: > "$0.started"
 %s 30`, sleep))
 	opts := ScanOptions{SearchPath: []string{dir}, Home: t.TempDir(), Timeout: 500 * time.Millisecond}
 
@@ -223,11 +223,11 @@ func TestScanTimesOut(t *testing.T) {
 	if took := time.Since(start); took > 3*time.Second {
 		t.Errorf("the scan took %s", took)
 	}
-	f := find(t, got, Gemini)
+	f := find(t, got, Antigravity)
 	if f.Installed || f.Problem != ProblemTimedOut {
-		t.Errorf("gemini is %+v, want %q", f, ProblemTimedOut)
+		t.Errorf("agy is %+v, want %q", f, ProblemTimedOut)
 	}
-	if !exists(gemini + ".started") {
+	if !exists(agy + ".started") {
 		t.Error("the fake never started, so the test proves nothing")
 	}
 
@@ -248,14 +248,14 @@ func TestScanTimesOut(t *testing.T) {
 func TestScanDoesNotWaitForGrandchild(t *testing.T) {
 	sleep := absSleep(t)
 	dir := t.TempDir()
-	gemini := writeFake(t, dir, "gemini", fmt.Sprintf(`%s 30 &
+	agy := writeFake(t, dir, "agy", fmt.Sprintf(`%s 30 &
 echo $! > "$0.pid"
-echo 0.68.0`, sleep))
+echo 1.5.23`, sleep))
 	start := time.Now()
 	got := Scan(context.Background(), ScanOptions{SearchPath: []string{dir}, Home: t.TempDir(), Timeout: 10 * time.Second})
 	took := time.Since(start)
 
-	raw, err := os.ReadFile(gemini + ".pid")
+	raw, err := os.ReadFile(agy + ".pid")
 	if err != nil {
 		t.Fatalf("the fake did not run: %v", err)
 	}
@@ -268,8 +268,8 @@ echo 0.68.0`, sleep))
 	if took > 3*time.Second {
 		t.Errorf("the scan waited for the grandchild: %s", took)
 	}
-	if f := find(t, got, Gemini); !f.Installed || f.Version != "0.68.0" {
-		t.Errorf("gemini is %+v", f)
+	if f := find(t, got, Antigravity); !f.Installed || f.Version != "1.5.23" {
+		t.Errorf("agy is %+v", f)
 	}
 	if err := syscall.Kill(pid, 0); err != nil {
 		t.Errorf("the grandchild is gone, so the test proves nothing: %v", err)
@@ -323,12 +323,12 @@ func TestScanSharesOneBudget(t *testing.T) {
 func TestScanReportsFailureAndNoVersion(t *testing.T) {
 	dir := t.TempDir()
 	writeFake(t, dir, "claude", "exit 1")
-	writeFake(t, dir, "gemini", "echo 0.68.0\nexit 1")
+	writeFake(t, dir, "agy", "echo 1.5.23\nexit 1")
 	writeFake(t, dir, "codex", "echo hello")
 	otherAgent := t.TempDir()
 	writeFake(t, otherAgent, "agent", "echo 1.4.2")
 	got := Scan(context.Background(), ScanOptions{SearchPath: []string{dir, otherAgent}, Home: t.TempDir()})
-	checks := map[Name]Problem{Claude: ProblemFailed, Gemini: ProblemFailed, Codex: ProblemNoVersion, Cursor: ProblemNoVersion}
+	checks := map[Name]Problem{Claude: ProblemFailed, Antigravity: ProblemFailed, Codex: ProblemNoVersion, Cursor: ProblemNoVersion}
 	for name, want := range checks {
 		f := find(t, got, name)
 		if f.Installed || f.Problem != want || f.Version != "" {

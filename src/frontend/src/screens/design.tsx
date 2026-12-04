@@ -2,7 +2,7 @@
 // one thin bar. The two menus follow the Design lead's proposed standard, saved as
 // design/mock/feedback/2026-11-10-design-categories.md. The owner has not approved it.
 import { useState, useEffect, useLayoutEffect, useRef } from 'preact/hooks';
-import { DesignGroup, type DesignFile } from '@lgtm/api/mockups';
+import { DesignGroup, type DesignFile, type DesignFlow } from '@lgtm/api/mockups';
 import { timestampMs } from '@bufbuild/protobuf/wkt';
 import { Icon, cx, update, go, swap, href, ago, useNow, plural, clamp, FRAMED, live, refuse } from '../lib';
 import { ICONS } from '../icons';
@@ -321,17 +321,17 @@ function flowLayout(frames: FlowFrame[]) {
 }
 // A frame loads a live copy of the website only when the owner opens it, and one frame at a time (issue 616).
 // The other frames show their name, so a flow of eight frames starts one copy, not eight.
-function FlowSheet({ frames, c, page, recorded }: { frames: FlowFrame[]; c: CanvasState; page: string; recorded?: { repositoryId: string; commit: string } }) {
+function FlowSheet({ frames, c, page, recorded }: { frames: FlowFrame[]; c: CanvasState; page: string; recorded?: { repositoryId: string; commit: string; frameVersion: number } }) {
   const { screens, w, h } = flowLayout(frames.length ? frames : [F(page, null, null)]);
   const [opened, setOpened] = useState<{ cell: string; attempt: number } | null>(null);
   return <div class="dz-flow" style={{ width: w + 'px', height: h + 'px' }}>
     {screens.map((row, ri) => row.frames.map((f, ci) => { const x = ci * (FW + GX), y = ri * (FH + GY); const name = f.state ? `${f.screen} / ${f.state}` : f.screen;
-      const cell = `${ri}:${ci}`;
+      const cell = recorded ? JSON.stringify([f.screen, f.state]) : `${ri}:${ci}`;
       return <button type="button" key={cell} class={cx('dz-frame', !f.addr && 'dashed')} style={{ left: x + 'px', top: y + 'px', width: FW + 'px', height: FH + 'px' }} aria-label={name} onClick={() => { setOpened({ cell, attempt: (opened?.attempt ?? 0) + 1 }); c.focus(x, y - 60, FW, FH + 60); }}>
         <span class="dz-fname"><b>{frames.length ? name : page}</b>{f.addr && <span class="mono">{f.addr}</span>}</span>
         {f.addr && !recorded && !FRAMED && opened?.cell === cell ? <iframe src={'./#' + f.addr} title={name} tabindex={-1} aria-hidden="true" inert />
-          : recorded && opened?.cell === cell && f.addr ? <ServerDesignFrame key={opened.attempt} title={name}
-            flow={{ ...recorded, screen: f.screen, state: f.state ?? '', path: f.addr }} />
+          : recorded && opened?.cell === cell && f.addr ? <ServerDesignFrame key={JSON.stringify([opened.attempt, recorded.commit, recorded.frameVersion, f.addr])} title={name}
+            flow={{ repositoryId: recorded.repositoryId, commit: recorded.commit, screen: f.screen, state: f.state ?? '', path: f.addr }} />
           : <span class="dz-ph">
             {frames.length ? (f.addr ? name : tx('design.flow_sheet.opens_from_screen', { screen: row.frames[0] === f && ri > 0 ? screens[ri - 1]!.name : f.screen })) : tx('design.flow_sheet.create_the_page', { page })}
           </span>}
@@ -664,6 +664,13 @@ registerDialog('server-design-editor', ({ d }) =>
 
 const VALUE_GROUPS = [DesignGroup.PALETTE, DesignGroup.TYPE, DesignGroup.SPACE, DesignGroup.SHAPE, DesignGroup.MOTION, DesignGroup.ICONS];
 
+export function RefreshDesignButton({ pending, refresh }: { pending: boolean; refresh: () => void }) {
+  const label = tx('mocks.design_tab.refresh_the_design');
+  return <button type="button" class="icon-btn sm" aria-label={label} data-tip={label} disabled={pending} onClick={refresh}>
+    <Icon name="refresh-cw" size={13} />
+  </button>;
+}
+
 function serverItems(cat: string, file?: DesignFile | null): PickItem[] {
   if (cat === 'Screens') {
     const counts = new Map<string, number>();
@@ -683,43 +690,69 @@ function serverItems(cat: string, file?: DesignFile | null): PickItem[] {
 export function ServerRepoDesign({ repositoryId, base, catSlug, itemSlug }: {
   repositoryId: Id; base: string; catSlug?: string; itemSlug?: string;
 }) {
-  const { value: file, error } = useDesignFile(repositoryId);
+  const { value: file, error, pending, frameVersion, refresh } = useDesignFile(repositoryId);
   const creation = useMockAction();
-  const [requested, setRequested] = useState(false);
+  const [requested, setRequested] = useState<'create' | 'import'>();
+  const requestFile = async (kind: 'create' | 'import') => {
+    if (await creation.run(() => createDesignFile(repositoryId, kind === 'import'))) setRequested(kind);
+  };
+  const waiting = file === undefined || creation.busy;
   const now = useNow();
   const cat = CATS.find((name) => slug(name) === catSlug) ?? CATS[0]!;
   const items = serverItems(cat, file);
   const item = (items.find((value) => slug(value.name) === itemSlug) ?? items[0]!).name;
   const to = (category: string, choice: string) => swap(`${base}/${slug(category)}/${slug(choice)}`);
   const changed = file?.modifiedAt ? timestampMs(file.modifiedAt) : null;
-  return <div class="view dz" aria-busy={file === undefined && !error}>
-    <div class="dz-bar dz-in" style={{ flexWrap: 'wrap' }}>
+  return <div class="view dz">
+    <div class="dz-bar dz-in" style={{ flexWrap: 'wrap', height: 'auto', minHeight: 44 }}>
       <PickMenu label={tx('design.repo_design.category')} value={cat} items={CATS.map((name) => ({ name, n: null }))} onPick={(name) => to(name, serverItems(name, file)[0]!.name)} />
       <Icon name="chevron-right" size={13} class="faint" />
       <PickMenu label={cat} value={item} items={items} unit={UNIT[cat]} onPick={(name) => to(cat, name)} />
       <span class="grow" />
+      <RefreshDesignButton pending={pending} refresh={refresh} />
       {file?.exists && <span class="dz-file muted" title={file.path}>
         {changed === null ? <span class="mono">{file.path}</span>
           : ago(changed, now) === 'now' ? tx('design.repo_design.file_just_now', { file: <span class="mono">{file.path}</span> })
           : tx('design.repo_design.file_ago', { file: <span class="mono">{file.path}</span>, ago: ago(changed, now) })}
+        {file.commit && <span class="mono" title={file.commit}>{' · '}{file.commit.slice(0, 7)}</span>}
       </span>}
       {file?.exists ? <button type="button" class="btn sm primary" onClick={() => showDesignEditor({ repositoryId }, tx('design.repo_design.repository_design_editor'))}>
         <Icon name="pencil-ruler" size={13} />
         {tx('design.repo_design.open_in_openpencil')}
-      </button> : <button type="button" class="btn sm primary" disabled={file === undefined || creation.busy || requested} onClick={async () => {
-        if (await creation.run(() => createDesignFile(repositoryId))) setRequested(true);
-      }}>
-        <Icon name="plus" size={13} />
-        {requested ? tx('design.server.creation_requested') : tx('design.repo_design.create_design_file')}
-      </button>}
+      </button> : <>
+        <button type="button" class="btn sm" disabled={waiting || requested === 'create'} onClick={() => requestFile('create')}>
+          <Icon name="plus" size={13} />
+          {requested === 'create' ? tx('design.server.creation_requested') : tx('design.repo_design.create_design_file')}
+        </button>
+        <button type="button" class="btn sm primary" disabled={waiting || requested === 'import'} onClick={() => requestFile('import')}>
+          {requested === 'import' ? tx('design.server.import_requested') : tx('design.server.import_existing')}
+        </button>
+      </>}
     </div>
     {(error || creation.error) && <p role="alert" class="page warn-text">{creation.error || error}</p>}
+    {pending && file !== undefined && <p class="page muted" role="status">{tx('mocks.server.refreshing')}</p>}
     {file === undefined && !error ? <p class="page muted" role="status">{tx('app.app.loading')}</p>
-      : <ServerDesignCanvas key={JSON.stringify([repositoryId, cat, item, file?.commit, file?.exists, file?.flows])} repositoryId={repositoryId} cat={cat} item={item} file={file} />}
+      : <ServerDesignCanvas key={JSON.stringify([repositoryId, cat, item])} repositoryId={repositoryId} cat={cat} item={item} file={file} frameVersion={frameVersion} />}
   </div>;
 }
 
-function ServerDesignCanvas({ repositoryId, cat, item, file }: { repositoryId: string; cat: string; item: string; file?: DesignFile | null }) {
+export function RecordedRepositoryFlows({ repositoryId, file, frameVersion }: { repositoryId: string; file: DesignFile; frameVersion: number }) {
+  const [selection, select] = useState<string>();
+  const flowKey = (flow: DesignFlow) => JSON.stringify([flow.screen, flow.state]);
+  const opened = file.flows.find((flow) => flowKey(flow) === selection);
+  const title = (flow: DesignFlow) => flow.state ? `${flow.screen} / ${flow.state}` : flow.screen;
+  return <section class="page" aria-label={tx('design.server.recorded_flows')}>
+    <h3>{tx('design.server.recorded_flows')}</h3>
+    <div class="row" style={{ flexWrap: 'wrap' }}>
+      {file.flows.map((flow, i) => <button key={i} type="button" class="btn sm" aria-pressed={opened === flow}
+        onClick={() => select(opened === flow ? undefined : flowKey(flow))}>{title(flow)}</button>)}
+    </div>
+    {opened && <ServerDesignFrame key={JSON.stringify([selection, opened.path, file.commit, frameVersion])}
+      title={title(opened)} flow={{ ...opened, repositoryId, commit: file.commit }} height="min(65vh, 640px)" interactive />}
+  </section>;
+}
+
+function ServerDesignCanvas({ repositoryId, cat, item, file, frameVersion }: { repositoryId: string; cat: string; item: string; file?: DesignFile | null; frameVersion: number }) {
   const c = useCanvas({ initial: cat === 'Screens' ? 0.2 : 1 });
   const flows = (file?.flows ?? []).filter((flow) => flow.screen === item).map((flow) => F(flow.screen, flow.state || null, flow.path));
   const components = (file?.components ?? []).filter((component) => item === 'Overview' || component.group === item);
@@ -727,7 +760,7 @@ function ServerDesignCanvas({ repositoryId, cat, item, file }: { repositoryId: s
   return <>
     <div class="dz-bar" style={{ justifyContent: 'end' }}><ZoomControls c={c} /></div>
     <Canvas c={c} empty={!file?.exists} label={<b>{cat} / {item}</b>}>
-      {cat === 'Screens' ? (file && flows.length ? <FlowSheet frames={flows} c={c} page={item} recorded={{ repositoryId, commit: file.commit }} />
+      {cat === 'Screens' ? (file && flows.length ? <FlowSheet frames={flows} c={c} page={item} recorded={{ repositoryId, commit: file.commit, frameVersion }} />
         : <p class="muted" data-empty>{tx('design.recorded_design.no_flows')}</p>)
         : cat === 'Components' ? <div class="dz-sheet">
           {components.length ? <div class="dz-comps">

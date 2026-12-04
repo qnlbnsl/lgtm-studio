@@ -1,0 +1,39 @@
+package runner
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+)
+
+func TestOpenPencilToolUsesOnlyLeadToolSets(t *testing.T) {
+	for _, set := range []linkv1.AgentToolSet{
+		linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD, linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY,
+		linkv1.AgentToolSet_AGENT_TOOL_SET_WORKER,
+	} {
+		listed := false
+		for _, tool := range toolsOfSet(set) {
+			listed = listed || tool["name"] == "openpencil"
+		}
+		if listed != (set != linkv1.AgentToolSet_AGENT_TOOL_SET_WORKER) {
+			t.Errorf("The %s tool set lists OpenPencil: %t.", set, listed)
+		}
+	}
+	request, refusal := toolRequest("openpencil", json.RawMessage(
+		`{"operation":"call","tool":"list_pages","arguments_json":"{}"}`))
+	if refusal != "" || !strings.Contains(request.String(), "list_pages") {
+		t.Fatalf("The openpencil call became %v with refusal %q.", request, refusal)
+	}
+}
+
+func TestRecordDesignExplainsExistingArchiveImport(t *testing.T) {
+	schema := requireToolDefinition(t, "record_design")
+	description, _ := schema["description"].(string)
+	for _, part := range []string{"existing", ".fig", "flows", "generated tokens"} {
+		if !strings.Contains(description, part) {
+			t.Errorf("The record_design description omits %q.", part)
+		}
+	}
+}

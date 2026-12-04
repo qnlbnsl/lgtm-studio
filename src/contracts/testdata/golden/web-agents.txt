@@ -273,6 +273,10 @@ enum lgtm.v1.ToolKind
 message lgtm.v1.MessageReference
   1 task_id string oneof=target
   2 statement_number uint32 oneof=target
+  3 file lgtm.v1.MessageFileReference oneof=target
+message lgtm.v1.MessageFileReference
+  1 checkout_agent_id string
+  2 path string
 message lgtm.v1.SetAgentLevelRequest
   1 agent_id string
   2 level lgtm.v1.PermissionLevel

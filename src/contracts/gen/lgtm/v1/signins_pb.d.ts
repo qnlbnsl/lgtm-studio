@@ -114,7 +114,7 @@ export declare type SignIn = Message<"lgtm.v1.SignIn"> & {
   id: string;
 
   /**
-   * The harness slug: claude, codex, gemini or cursor.
+   * The harness slug: claude, codex, antigravity or cursor.
    *
    * @generated from field: string harness = 2;
    */
@@ -314,7 +314,8 @@ export declare const SignInAttemptSchema: GenMessage<SignInAttempt>;
  */
 export declare type PlatformSecret = Message<"lgtm.v1.PlatformSecret"> & {
   /**
-   * The platform: bedrock, vertex or foundry.
+   * The platform: bedrock, vertex or foundry. Antigravity uses vertex for Gemini Enterprise
+   * Agent Platform.
    *
    * @generated from field: string platform = 1;
    */
@@ -370,9 +371,12 @@ export declare const SecretVariableSchema: GenMessage<SecretVariable>;
 
 /**
  * AddSignInRequest adds a sign-in. The arm of the secret sets the kind: a key is api_key, a cloud
- * platform is platform, and a subscription is claude_token, gemini_document or no secret. A
- * Claude Code subscription requires claude_token, a Cursor key api_key, and a Gemini subscription
- * gemini_document. A Codex subscription refuses every secret, and a Codex sign-in accepts api_key.
+ * platform is platform, and a subscription is claude_token or no secret. A Claude Code
+ * subscription accepts claude_token. Antigravity creates a Google subscription without an inline
+ * secret. A terminal or existing-folder attempt adds the session on its machine. Antigravity
+ * uses api_key for a Gemini programming interface key and platform for Gemini Enterprise Agent
+ * Platform. A Cursor key uses api_key. A Codex subscription refuses every secret, and a Codex
+ * key uses api_key.
  *
  * @generated from message lgtm.v1.AddSignInRequest
  */
@@ -414,14 +418,6 @@ export declare type AddSignInRequest = Message<"lgtm.v1.AddSignInRequest"> & {
     case: "apiKey";
   } | {
     /**
-     * A Gemini session document.
-     *
-     * @generated from field: string gemini_document = 5;
-     */
-    value: string;
-    case: "geminiDocument";
-  } | {
-    /**
      * The secrets of a cloud platform.
      *
      * @generated from field: lgtm.v1.PlatformSecret platform = 6;
@@ -458,7 +454,8 @@ export declare type AddSignInResponse = Message<"lgtm.v1.AddSignInResponse"> & {
 export declare const AddSignInResponseSchema: GenMessage<AddSignInResponse>;
 
 /**
- * ReplaceSignInSecretRequest replaces the secret of a sign-in.
+ * ReplaceSignInSecretRequest replaces the secret of a sign-in. An Antigravity subscription's
+ * session is replaced by a new machine sign-in attempt.
  *
  * @generated from message lgtm.v1.ReplaceSignInSecretRequest
  */
@@ -491,14 +488,6 @@ export declare type ReplaceSignInSecretRequest = Message<"lgtm.v1.ReplaceSignInS
      */
     value: string;
     case: "apiKey";
-  } | {
-    /**
-     * A Gemini session document.
-     *
-     * @generated from field: string gemini_document = 4;
-     */
-    value: string;
-    case: "geminiDocument";
   } | {
     /**
      * The secrets of a cloud platform.
@@ -1078,7 +1067,8 @@ export declare const HarnessSignInMethodsSchema: GenMessage<HarnessSignInMethods
  */
 export declare type PlatformFields = Message<"lgtm.v1.PlatformFields"> & {
   /**
-   * The platform: bedrock, vertex or foundry.
+   * The platform: bedrock, vertex or foundry. The Antigravity catalogue lists vertex with
+   * GOOGLE_CLOUD_PROJECT, GOOGLE_CLOUD_LOCATION and a credentials file.
    *
    * @generated from field: string platform = 1;
    */
@@ -1273,7 +1263,8 @@ export enum SignInMethod {
   UNSPECIFIED = 0,
 
   /**
-   * The harness's own sign-in program runs in the sign-in terminal.
+   * The harness's own sign-in program runs in the sign-in terminal. Antigravity handles personal
+   * and business Google account choice in this method.
    *
    * @generated from enum value: SIGN_IN_METHOD_TERMINAL = 1;
    */

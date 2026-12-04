@@ -5,6 +5,8 @@ import (
 	"testing"
 	"time"
 
+	"google.golang.org/protobuf/types/known/timestamppb"
+
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
@@ -15,7 +17,7 @@ func TestWindowlessHarnessSubscriptionRecovers(t *testing.T) {
 		_, err := tx.Exec(ctx, "CREATE TABLE sign_ins (id text PRIMARY KEY, harness text, kind text)")
 		return err
 	})
-	for _, harness := range []string{"gemini", "cursor"} {
+	for _, harness := range []string{"antigravity", "cursor"} {
 		t.Run(harness, func(t *testing.T) {
 			signInID := newID(t)
 			first := f.seedAgent(t, harness, "First")
@@ -49,6 +51,26 @@ func TestWindowlessHarnessSubscriptionRecovers(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
+			}
+			if harness == "antigravity" {
+				report := func(machine string, window *uint32) {
+					t.Helper()
+					f.write(t, func(ctx context.Context, tx *store.Tx) error {
+						return f.service.ApplyAccountUsageObserved(ctx, tx, machine, &linkv1.Event{
+							Report: &linkv1.Event_AccountUsageObserved{AccountUsageObserved: &linkv1.AccountUsageObserved{
+								Harness: harness, SignInId: &signInID, AccountId: windowlessAccountID(signInID),
+								ObservedAt: timestamppb.Now(), Limits: []*linkv1.AccountLimitReading{{
+									Key: "quota", Signal: linkv1.LimitSignal_LIMIT_SIGNAL_REJECTED, WindowMinutes: window,
+								}},
+							}},
+						})
+					})
+				}
+				report("unbound", nil)
+				report(f.machine, new(uint32(5)))
+				check(false)
+				report(f.machine, nil)
+				check(true)
 			}
 			f.endTurn(t, first, linkv1.TurnOutcome_TURN_OUTCOME_NO_USAGE_LEFT)
 			check(true)

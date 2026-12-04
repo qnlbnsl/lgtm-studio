@@ -16,6 +16,7 @@ import (
 	"connectrpc.com/connect"
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/actions"
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/checkout"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/config"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/enroll"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/folders"
@@ -59,6 +60,8 @@ type RunOptions struct {
 	// Calls, when present, is the caller of the calls beside the stream that the runner uses. Run
 	// gives it the connection token of each current stream.
 	Calls *Calls
+	// GitRemoteLocator admits queued publication to the same known worktrees as the service stream.
+	GitRemoteLocator *checkout.Locator
 	// Serve, when present, answers the server's machine calls on one service stream until the
 	// stream or ctx ends. Run opens a service stream after every Welcome that carries a connection
 	// token, and ends it when the stream of that token ends (part 9 of stage 2).
@@ -182,6 +185,8 @@ func Run(ctx context.Context, opts RunOptions) (RunOutcome, error) {
 		// PackTestSource sends its source beside the stream (stage 2, part 11).
 		r.commands.sources = opts.Calls
 		r.commands.pushTokens = opts.Calls
+		r.commands.remoteLocator = opts.GitRemoteLocator
+		r.commands.remoteTokens = opts.Calls.GetRemotePushToken
 	}
 	if opts.NewRunner != nil {
 		if err := r.startRunner(); err != nil {

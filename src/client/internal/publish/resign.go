@@ -13,7 +13,7 @@ func (repo repository) pushSigned(ctx context.Context, target transfer, tip, mac
 	if _, err := target.fetch(ctx); err != nil {
 		return nil, err
 	}
-	commits, err := repo.commitsToPublish(ctx, tip)
+	commits, err := repo.commitsToPublish(ctx, tip, target)
 	if err != nil {
 		return nil, err
 	}
@@ -39,6 +39,9 @@ func (repo repository) pushSigned(ctx context.Context, target transfer, tip, mac
 		copies.add(local, signed)
 	}
 	publishedTip := copies.mapped(tip)
+	if target.publication != nil {
+		target.publication.mappings = copies.new
+	}
 	if err := target.push(ctx, publishedTip, machine); err != nil {
 		return nil, err
 	}

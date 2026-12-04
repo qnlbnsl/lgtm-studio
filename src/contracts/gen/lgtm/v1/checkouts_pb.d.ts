@@ -1060,6 +1060,13 @@ export declare type GitStatus = Message<"lgtm.v1.GitStatus"> & {
    * @generated from field: optional lgtm.v1.GitMergeState merge = 7;
    */
   merge?: GitMergeState | undefined;
+
+  /**
+   * The branch's configured upstream. Absent when there is no usable remote upstream.
+   *
+   * @generated from field: lgtm.v1.GitUpstream upstream = 8;
+   */
+  upstream?: GitUpstream | undefined;
 };
 
 /**
@@ -1067,6 +1074,105 @@ export declare type GitStatus = Message<"lgtm.v1.GitStatus"> & {
  * Use `create(GitStatusSchema)` to create a new message.
  */
 export declare const GitStatusSchema: GenMessage<GitStatus>;
+
+/**
+ * GitUpstream names a configured remote and the branch on it.
+ *
+ * @generated from message lgtm.v1.GitUpstream
+ */
+export declare type GitUpstream = Message<"lgtm.v1.GitUpstream"> & {
+  /**
+   * The configured remote's name.
+   *
+   * @generated from field: string remote = 1;
+   */
+  remote: string;
+
+  /**
+   * The full branch ref on the remote, starting with refs/heads/.
+   *
+   * @generated from field: string ref = 2;
+   */
+  ref: string;
+};
+
+/**
+ * Describes the message lgtm.v1.GitUpstream.
+ * Use `create(GitUpstreamSchema)` to create a new message.
+ */
+export declare const GitUpstreamSchema: GenMessage<GitUpstream>;
+
+/**
+ * OperateGitRemoteRequest fences the operation to the status shown to the owner.
+ *
+ * @generated from message lgtm.v1.OperateGitRemoteRequest
+ */
+export declare type OperateGitRemoteRequest = Message<"lgtm.v1.OperateGitRemoteRequest"> & {
+  /**
+   * @generated from field: lgtm.v1.CheckoutRef checkout = 1;
+   */
+  checkout?: CheckoutRef | undefined;
+
+  /**
+   * @generated from field: lgtm.v1.GitRemoteOperation operation = 2;
+   */
+  operation: GitRemoteOperation;
+
+  /**
+   * The short name of the checked-out branch.
+   *
+   * @generated from field: string expected_branch = 3;
+   */
+  expectedBranch: string;
+
+  /**
+   * The full object name of the checkout's head.
+   *
+   * @generated from field: string expected_head = 4;
+   */
+  expectedHead: string;
+
+  /**
+   * @generated from field: lgtm.v1.GitUpstream upstream = 5;
+   */
+  upstream?: GitUpstream | undefined;
+};
+
+/**
+ * Describes the message lgtm.v1.OperateGitRemoteRequest.
+ * Use `create(OperateGitRemoteRequestSchema)` to create a new message.
+ */
+export declare const OperateGitRemoteRequestSchema: GenMessage<OperateGitRemoteRequest>;
+
+/**
+ * OperateGitRemoteResponse holds the durable operation identifier and its latest outcome.
+ *
+ * @generated from message lgtm.v1.OperateGitRemoteResponse
+ */
+export declare type OperateGitRemoteResponse = Message<"lgtm.v1.OperateGitRemoteResponse"> & {
+  /**
+   * @generated from field: string operation_id = 1;
+   */
+  operationId: string;
+
+  /**
+   * @generated from field: lgtm.v1.GitRemoteState state = 2;
+   */
+  state: GitRemoteState;
+
+  /**
+   * The checkout head after fetch or pull, or the remote tip after push, when known.
+   *
+   * @generated from field: optional string head = 3;
+   */
+  head?: string | undefined;
+};
+
+/**
+ * Describes the message lgtm.v1.OperateGitRemoteResponse.
+ * Use `create(OperateGitRemoteResponseSchema)` to create a new message.
+ */
+export declare const OperateGitRemoteResponseSchema: GenMessage<OperateGitRemoteResponse>;
 
 /**
  * GitChange is one changed path.
@@ -2267,6 +2373,115 @@ export enum FileLabel {
 export declare const FileLabelSchema: GenEnum<FileLabel>;
 
 /**
+ * GitRemoteOperation selects the remote operation for the checkout.
+ *
+ * @generated from enum lgtm.v1.GitRemoteOperation
+ */
+export enum GitRemoteOperation {
+  /**
+   * @generated from enum value: GIT_REMOTE_OPERATION_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: GIT_REMOTE_OPERATION_FETCH = 1;
+   */
+  FETCH = 1,
+
+  /**
+   * @generated from enum value: GIT_REMOTE_OPERATION_PULL = 2;
+   */
+  PULL = 2,
+
+  /**
+   * @generated from enum value: GIT_REMOTE_OPERATION_PUSH = 3;
+   */
+  PUSH = 3,
+}
+
+/**
+ * Describes the enum lgtm.v1.GitRemoteOperation.
+ */
+export declare const GitRemoteOperationSchema: GenEnum<GitRemoteOperation>;
+
+/**
+ * GitRemoteState is the latest recorded outcome of an operation.
+ *
+ * @generated from enum lgtm.v1.GitRemoteState
+ */
+export enum GitRemoteState {
+  /**
+   * @generated from enum value: GIT_REMOTE_STATE_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: GIT_REMOTE_STATE_SUCCEEDED = 1;
+   */
+  SUCCEEDED = 1,
+
+  /**
+   * @generated from enum value: GIT_REMOTE_STATE_UP_TO_DATE = 2;
+   */
+  UP_TO_DATE = 2,
+
+  /**
+   * @generated from enum value: GIT_REMOTE_STATE_NO_UPSTREAM = 3;
+   */
+  NO_UPSTREAM = 3,
+
+  /**
+   * @generated from enum value: GIT_REMOTE_STATE_CHANGED = 4;
+   */
+  CHANGED = 4,
+
+  /**
+   * @generated from enum value: GIT_REMOTE_STATE_DIRTY = 5;
+   */
+  DIRTY = 5,
+
+  /**
+   * @generated from enum value: GIT_REMOTE_STATE_BUSY = 6;
+   */
+  BUSY = 6,
+
+  /**
+   * @generated from enum value: GIT_REMOTE_STATE_DIVERGED = 7;
+   */
+  DIVERGED = 7,
+
+  /**
+   * @generated from enum value: GIT_REMOTE_STATE_FAILED = 8;
+   */
+  FAILED = 8,
+
+  /**
+   * @generated from enum value: GIT_REMOTE_STATE_UNKNOWN = 9;
+   */
+  UNKNOWN = 9,
+
+  /**
+   * @generated from enum value: GIT_REMOTE_STATE_PROTECTED = 10;
+   */
+  PROTECTED = 10,
+
+  /**
+   * @generated from enum value: GIT_REMOTE_STATE_UNSUPPORTED = 11;
+   */
+  UNSUPPORTED = 11,
+
+  /**
+   * @generated from enum value: GIT_REMOTE_STATE_PENDING = 12;
+   */
+  PENDING = 12,
+}
+
+/**
+ * Describes the enum lgtm.v1.GitRemoteState.
+ */
+export declare const GitRemoteStateSchema: GenEnum<GitRemoteState>;
+
+/**
  * DiffSide is which difference of a file to read.
  *
  * @generated from enum lgtm.v1.DiffSide
@@ -2536,6 +2751,17 @@ export declare const GitService: GenService<{
     methodKind: "unary";
     input: typeof GetGitStatusRequestSchema;
     output: typeof GetGitStatusResponseSchema;
+  },
+  /**
+   * OperateGitRemote requires Lgtm-Request-Key. A replay returns the recorded result, which may
+   * advance from pending or unknown to a settled outcome. Reuse the key to check settlement.
+   *
+   * @generated from rpc lgtm.v1.GitService.OperateGitRemote
+   */
+  operateGitRemote: {
+    methodKind: "unary";
+    input: typeof OperateGitRemoteRequestSchema;
+    output: typeof OperateGitRemoteResponseSchema;
   },
   /**
    * GetGitDiff reads the difference of one file. It only reads.

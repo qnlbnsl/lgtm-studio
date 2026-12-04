@@ -165,7 +165,7 @@ message Agent {
   AgentRole role = 4;
   // The agent's display name.
   string name = 5;
-  // The harness selected for this agent: claude, codex, gemini or cursor.
+  // The harness selected for this agent: claude, codex, antigravity or cursor.
   string harness = 6;
   // The model reported by the session, or the requested model before a report arrives.
   // An absent value leaves the adapter's model default in effect.
@@ -381,7 +381,7 @@ message ThreadItem {
   // The request whose card this item shows, for the kind request. Its content comes from
   // RequestService.WatchRequests. Absent otherwise.
   optional string request_id = 12;
-  // The tasks and statements that a message names, at most 16.
+  // The tasks, statements and files that a message names, in order and at most 16.
   repeated MessageReference references = 13;
   // The post that a delivered message carries. Absent otherwise.
   optional string post_id = 14;
@@ -422,7 +422,17 @@ message MessageReference {
     string task_id = 1;
     // A statement of the project's end result, by its number.
     uint32 statement_number = 2;
+    // A file in the receiving agent's checkout.
+    MessageFileReference file = 3;
   }
+}
+
+// MessageFileReference points to a file without including its contents.
+message MessageFileReference {
+  // The agent identifier of the checkout, as in the agent arm of CheckoutRef.
+  string checkout_agent_id = 1;
+  // The normalized path of the file relative to that checkout.
+  string path = 2;
 }
 
 // MessageOrigin says who sent a user item.
@@ -597,7 +607,7 @@ message HarnessChoice {
   string id = 1;
   // The machine that reported this result.
   string client_id = 2;
-  // The harness the result describes: claude, codex, gemini or cursor.
+  // The harness the result describes: claude, codex, antigravity or cursor.
   string harness = 3;
   oneof result {
     // The harness description. Only a signed-in description is selectable.
@@ -659,7 +669,8 @@ message SendMessageRequest {
   string agent_id = 1;
   // The owner's message.
   string text = 2;
-  // The tasks and statements of the agent's project that the message names, at most 16.
+  // The ordered references of the message, at most 16. A task or statement belongs to the
+  // agent's project. A file names a path in the receiving agent's checkout.
   repeated MessageReference references = 3;
   // The attachments that the owner uploaded for the message, at most 10. With attachments, the
   // text may be blank. Stage 2, part 8.

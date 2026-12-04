@@ -3,6 +3,7 @@ syntax = "proto3";
 
 package lgtm.v1;
 
+import "google/protobuf/struct.proto";
 import "google/protobuf/timestamp.proto";
 import "lgtm/v1/common.proto";
 
@@ -111,6 +112,8 @@ message RunActionRequest {
   string repository_id = 2;
   // The action file relative to the checkout's root.
   string path = 3;
+  // Dispatch input values may be strings, numbers or booleans.
+  map<string, google.protobuf.Value> inputs = 4;
 }
 
 // RunActionResponse holds the new run.
@@ -162,6 +165,8 @@ message ActionRun {
   string client_id = 15;
   // The role of the run for its project.
   ActionRole role = 16;
+  // The first run is attempt 1. Its single local retry is attempt 2.
+  uint32 attempt = 17;
 }
 
 // RunJob is one job of a run.

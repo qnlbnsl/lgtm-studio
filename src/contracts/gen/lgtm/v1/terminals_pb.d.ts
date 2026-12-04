@@ -76,6 +76,13 @@ export declare type Terminal = Message<"lgtm.v1.Terminal"> & {
    * @generated from field: optional int32 exit_code = 8;
    */
   exitCode?: number | undefined;
+
+  /**
+   * The last owner shell snapshot, when available.
+   *
+   * @generated from field: lgtm.v1.OwnerShellContext owner_shell_context = 9;
+   */
+  ownerShellContext?: OwnerShellContext | undefined;
 };
 
 /**
@@ -83,6 +90,63 @@ export declare type Terminal = Message<"lgtm.v1.Terminal"> & {
  * Use `create(TerminalSchema)` to create a new message.
  */
 export declare const TerminalSchema: GenMessage<Terminal>;
+
+/**
+ * OwnerShellContext holds the last screened labels from the owner shell.
+ *
+ * @generated from message lgtm.v1.OwnerShellContext
+ */
+export declare type OwnerShellContext = Message<"lgtm.v1.OwnerShellContext"> & {
+  /**
+   * The shell's absolute directory, at most 1,024 bytes. Empty when unavailable.
+   *
+   * @generated from field: string directory = 1;
+   */
+  directory: string;
+
+  /**
+   * The checkout state in that directory, if the shell reported one.
+   *
+   * @generated from oneof lgtm.v1.OwnerShellContext.git_ref
+   */
+  gitRef: {
+    /**
+     * The branch name, at most 256 bytes.
+     *
+     * @generated from field: string branch = 2;
+     */
+    value: string;
+    case: "branch";
+  } | {
+    /**
+     * The hexadecimal object identifier of a detached head.
+     *
+     * @generated from field: string detached_head = 3;
+     */
+    value: string;
+    case: "detachedHead";
+  } | { case: undefined; value?: undefined };
+
+  /**
+   * The active foreground command name, at most 64 bytes. Empty at the prompt.
+   *
+   * @generated from field: string command = 4;
+   */
+  command: string;
+
+  /**
+   * True when the directory is only where the keeper started the shell.
+   *
+   * @generated from field: bool starting_directory = 5;
+   */
+  startingDirectory: boolean;
+};
+
+/**
+ * Describes the message lgtm.v1.OwnerShellContext.
+ * Use `create(OwnerShellContextSchema)` to create a new message.
+ */
+export declare const OwnerShellContextSchema: GenMessage<OwnerShellContext>;
 
 /**
  * TerminalPlace is where a terminal runs.
@@ -351,6 +415,14 @@ export declare type AttachTerminalResponse = Message<"lgtm.v1.AttachTerminalResp
      */
     value: TerminalEnd;
     case: "end";
+  } | {
+    /**
+     * The owner shell reported a new snapshot.
+     *
+     * @generated from field: lgtm.v1.OwnerShellContext owner_shell_context = 5;
+     */
+    value: OwnerShellContext;
+    case: "ownerShellContext";
   } | { case: undefined; value?: undefined };
 };
 
@@ -386,6 +458,13 @@ export declare type TerminalAttached = Message<"lgtm.v1.TerminalAttached"> & {
    * @generated from field: uint64 oldest_offset = 3;
    */
   oldestOffset: bigint;
+
+  /**
+   * The last owner shell snapshot, when available.
+   *
+   * @generated from field: lgtm.v1.OwnerShellContext owner_shell_context = 4;
+   */
+  ownerShellContext?: OwnerShellContext | undefined;
 };
 
 /**

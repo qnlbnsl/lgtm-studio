@@ -126,6 +126,10 @@ func (s *Service) ReleaseMockFrame(_ context.Context, req *connect.Request[webv1
 }
 
 func (s *Service) readCommitted(ctx context.Context, p place, commit, name string) ([]byte, error) {
+	return s.readDesignBytes(ctx, p, &commit, name)
+}
+
+func (s *Service) readDesignBytes(ctx context.Context, p place, commit *string, name string) ([]byte, error) {
 	if !validPath(name) {
 		return nil, publicError(errNotFound)
 	}
@@ -133,7 +137,7 @@ func (s *Service) readCommitted(ctx context.Context, p place, commit, name strin
 	for {
 		result, err := s.call(ctx, p, machinecalls.Request{Call: &linkv1.MachineCall{
 			Kind: &linkv1.MachineCall_ReadFile{ReadFile: &linkv1.ReadFile{
-				Path: name, Commit: &commit, Offset: uint64(len(data)), Length: readChunk,
+				Path: name, Commit: commit, Offset: uint64(len(data)), Length: readChunk,
 			}},
 		}, Download: readChunk})
 		if err != nil {
@@ -158,6 +162,12 @@ func (s *Service) readCommitted(ctx context.Context, p place, commit, name strin
 		}
 		data = append(data, result.Data...)
 		if uint64(len(data)) == info.Size {
+			if commit == nil {
+				digest := sha256.Sum256(data)
+				if !bytes.Equal(digest[:], info.GetSha256()) {
+					return nil, publicError(errChanged)
+				}
+			}
 			return data, nil
 		}
 		if len(result.Data) != readChunk || uint64(len(data)) > info.Size {
@@ -214,6 +224,11 @@ func (s *Service) OpenDesignEditor(ctx context.Context, req *connect.Request[web
 		return nil, publicError(err)
 	}
 	filePath := "/files/" + path.Base(file.name)
+	switch strings.ToLower(path.Ext(filePath)) {
+	case ".fig", ".pen":
+	default:
+		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("OpenPencil opens .fig and .pen files."))
+	}
 	handler := display.EditorPage(upstream, filePath, s.editorFile(t, file))
 	frame, err := s.openFrame(ctx, t, handler)
 	if err != nil {
@@ -260,6 +275,7 @@ func (s *Service) editorFile(t target, file editorFile) http.Handler {
 			}
 			digest := sha256.Sum256(data)
 			w.Header().Set("ETag", designETag(digest[:]))
+			w.Header().Set("Lgtm-Design-File", "1")
 			w.Header().Set("Content-Type", "application/octet-stream")
 			w.Header().Set("Content-Length", strconv.Itoa(len(data)))
 			if r.Method == http.MethodGet {
@@ -348,6 +364,34 @@ func (s *Service) saveEditorFile(ctx context.Context, header http.Header, t targ
 	if err != nil {
 		return nil, http.StatusBadGateway
 	}
+	digest, status := s.writeDesignBytes(ctx, p, id, name, base, content)
+	if status != http.StatusNoContent {
+		return nil, status
+	}
+	_, err = s.options.Store.WriteOnce(ctx, store.Request{
+		Key: id, Caller: "editor notice", Procedure: saveProcedure, ReceiptSafe: true,
+		FingerprintVersion: 1, Fingerprints: map[int16][]byte{1: fingerprint},
+	}, func(ctx context.Context, tx *store.Tx) ([]byte, error) {
+		if _, err := s.options.Held(ctx, tx, p.machine); err != nil {
+			return nil, err
+		}
+		if err := s.options.Agents.SendNotice(ctx, tx, p.machine, p.agent, p.agent, "The owner changed "+name+"."); err != nil {
+			return nil, err
+		}
+		return nil, publishDesignSave(tx, t)
+	})
+	if err != nil {
+		return nil, http.StatusBadGateway
+	}
+	return digest, http.StatusNoContent
+}
+
+// writeDesignBytes is the guarded write used by the editor frame and by agents' OpenPencil tools.
+func (s *Service) writeDesignBytes(ctx context.Context, p place, id, name string, base, content []byte) ([]byte, int) {
+	key := sha256.Sum256([]byte(p.machine + "\x00" + p.checkout + "\x00" + name))
+	lock := &s.designSaveLocks[int(key[0])%len(s.designSaveLocks)]
+	lock.Lock()
+	defer lock.Unlock()
 	result, err := s.call(ctx, p, machinecalls.Request{
 		Call: &linkv1.MachineCall{CallId: id, Changes: true, Kind: &linkv1.MachineCall_WriteFile{WriteFile: &linkv1.WriteFile{
 			Path: name, BaseSha256: base, Size: uint64(len(content)), DesignFile: true,
@@ -364,26 +408,16 @@ func (s *Service) saveEditorFile(ctx context.Context, header http.Header, t targ
 		return nil, http.StatusForbidden
 	}
 	digest := result.Reply.GetWriteFile().GetSha256()
-	if result.EndError != nil || len(digest) != sha256.Size {
-		return nil, http.StatusBadGateway
-	}
-	_, err = s.options.Store.WriteOnce(ctx, store.Request{
-		Key: id, Caller: "editor notice", Procedure: saveProcedure, ReceiptSafe: true,
-		FingerprintVersion: 1, Fingerprints: map[int16][]byte{1: fingerprint},
-	}, func(ctx context.Context, tx *store.Tx) ([]byte, error) {
-		if _, err := s.options.Held(ctx, tx, p.machine); err != nil {
-			return nil, err
-		}
-		if err := s.options.Agents.SendNotice(ctx, tx, p.machine, p.agent, p.agent, "The owner changed "+name+"."); err != nil {
-			return nil, err
-		}
-		if t.projectID != "" {
-			return nil, nil
-		}
-		return nil, tx.RecordOnce(store.ChangeRef{Topic: designTopic, Scope: t.key(), Key: t.key(), Change: store.Saved})
-	})
-	if err != nil {
+	expected := sha256.Sum256(content)
+	if result.EndError != nil || !bytes.Equal(digest, expected[:]) {
 		return nil, http.StatusBadGateway
 	}
 	return digest, http.StatusNoContent
+}
+
+func publishDesignSave(tx *store.Tx, t target) error {
+	if t.projectID != "" {
+		return nil
+	}
+	return tx.RecordOnce(store.ChangeRef{Topic: designTopic, Scope: t.key(), Key: t.key(), Change: store.Saved})
 }

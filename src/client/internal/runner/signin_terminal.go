@@ -244,7 +244,7 @@ func validSignInBegin(request *linkv1.BeginSignIn) bool {
 		// Sprint B adds the attempts of Codex (signin_codex.go).
 		return validCodexSignInBegin(request)
 	}
-	if request.GetHarness() != claudeHarness || request.GetAttemptId() == "" || request.GetSignInId() == "" {
+	if request.GetHarness() != claudeHarness && request.GetHarness() != antigravityHarness || request.GetAttemptId() == "" || request.GetSignInId() == "" {
 		return false
 	}
 	switch request.GetMethod() {
@@ -270,7 +270,11 @@ func (r *Runner) runSignIn(ctx context.Context, limit time.Duration, attempt *si
 	case request.GetMethod() == linkv1.SignInMethod_SIGN_IN_METHOD_TERMINAL:
 		outcome = r.terminalSignIn(ctx, limit, attempt, request, emit)
 	case request.GetMethod() == linkv1.SignInMethod_SIGN_IN_METHOD_EXISTING_FOLDER:
-		outcome = r.folderSignIn(ctx, request)
+		if request.GetHarness() == antigravityHarness {
+			outcome = r.importAntigravitySignIn(ctx, request)
+		} else {
+			outcome = r.folderSignIn(ctx, request)
+		}
 	}
 	switch {
 	case outcome == linkv1.SignInOutcome_SIGN_IN_OUTCOME_SIGNED_IN:
@@ -293,18 +297,27 @@ func (r *Runner) terminalSignIn(ctx context.Context, limit time.Duration, attemp
 	env := r.signInEnvironment()
 	harness := request.GetHarness()
 	var launch adapterLaunch
-	if harness == cursorHarness {
+	if harness == cursorHarness || harness == antigravityHarness {
 		var err error
 		if r.opts.Launch != nil {
 			// Paired checks supply a verified stand-in here, as they do for descriptions.
-			launch, err = r.opts.Launch(ctx, "", &linkv1.StartAgent{Harness: cursorHarness})
-		} else if resolve := r.resolver(cursorHarness); resolve != nil {
+			launch, err = r.opts.Launch(ctx, "", &linkv1.StartAgent{Harness: harness})
+		} else if resolve := r.resolver(harness); resolve != nil {
 			launch, err = resolve(ctx, false)
 		}
 		if err != nil || launch.Program == "" {
 			return linkv1.SignInOutcome_SIGN_IN_OUTCOME_HARNESS_MISSING
 		}
-		launch.Args = []string{"login"}
+		launch.Harness = harness
+		if harness == antigravityHarness {
+			required := antigravityGoogleFiles | antigravityGoogleTerminal
+			if launch.AntigravityAuth&required != required {
+				return linkv1.SignInOutcome_SIGN_IN_OUTCOME_HARNESS_MISSING
+			}
+			launch.Args = []string{"acp", "--login", "--disable-telemetry"}
+		} else {
+			launch.Args = []string{"login"}
+		}
 	} else {
 		var ok bool
 		launch, ok = signInProgramLaunch(env)
@@ -317,6 +330,10 @@ func (r *Runner) terminalSignIn(ctx context.Context, limit time.Duration, attemp
 		return linkv1.SignInOutcome_SIGN_IN_OUTCOME_OTHER
 	}
 	defer terminal.Close()
+	if harness == antigravityHarness && disableAntigravityEcho(terminal) != nil {
+		_ = master.Close()
+		return linkv1.SignInOutcome_SIGN_IN_OUTCOME_OTHER
+	}
 	// The slave's size is the terminal's size. Setting it on the master would make the master's
 	// reads blocking for good.
 	_ = pty.Setsize(terminal, &pty.Winsize{Rows: signInTerminalRows, Cols: signInTerminalColumns})
@@ -345,8 +362,12 @@ func (r *Runner) terminalSignIn(ctx context.Context, limit time.Duration, attemp
 		relay: signInRelay{attempt: request.GetAttemptId(), emit: emit}, readDone: make(chan struct{}),
 	}
 	outcome := linkv1.SignInOutcome_SIGN_IN_OUTCOME_OTHER
+	var captured antigravityPair
 	err = d.guarded(ctx, launch, limit, func(ctx context.Context, _ *guardProcess, _ *os.File) error {
-		if harness == cursorHarness {
+		if harness == antigravityHarness {
+			conversation.runAntigravity(ctx, home)
+			captured, _ = readAntigravityPair(home, filepath.Join(home, ".config"))
+		} else if harness == cursorHarness {
 			outcome = conversation.runCursor(ctx, home)
 		} else {
 			outcome = conversation.run(ctx)
@@ -354,6 +375,9 @@ func (r *Runner) terminalSignIn(ctx context.Context, limit time.Duration, attemp
 		return nil
 	})
 	conversation.close()
+	if err == nil && captured.valid() {
+		outcome = r.verifyAntigravitySignIn(ctx, request, captured)
+	}
 	if errors.Is(err, errGuardAdapter) {
 		return linkv1.SignInOutcome_SIGN_IN_OUTCOME_HARNESS_MISSING
 	}
@@ -443,6 +467,11 @@ func (c *signInConversation) write() {
 	for {
 		select {
 		case data := <-c.attempt.input:
+			if c.request.GetHarness() == antigravityHarness {
+				if input := strings.TrimSpace(string(data)); len(input) >= 4 {
+					c.runner.opts.SignInStore.MaskSignIn(input)
+				}
+			}
 			if _, err := c.master.Write(data); err != nil {
 				return
 			}

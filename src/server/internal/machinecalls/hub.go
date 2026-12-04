@@ -61,9 +61,11 @@ func NewHub(limits Limits) *Hub {
 
 // conn is one service stream of a machine.
 type conn struct {
-	ctx    context.Context
-	cancel context.CancelCauseFunc
-	stream Stream
+	ctx          context.Context
+	cancel       context.CancelCauseFunc
+	stream       Stream
+	linkStreamID string
+	gitRemote    bool
 	// ready closes after ServeReady went out. No call is sent on the stream before it.
 	ready chan struct{}
 
@@ -92,6 +94,13 @@ func (h *Hub) Online(machineID string) bool {
 	defer h.mu.Unlock()
 	c := h.conns[machineID]
 	return c != nil && c.ctx.Err() == nil && c.isReady()
+}
+
+// SupportsGitRemote reports the current service stream's capability. A link stream identifier
+// additionally binds an outbox dispatch to the same authenticated connection.
+func (h *Hub) SupportsGitRemote(machineID, linkStreamID string) bool {
+	c := h.current(machineID)
+	return c != nil && c.gitRemote && (linkStreamID == "" || linkStreamID == c.linkStreamID)
 }
 
 func (c *conn) isReady() bool {
@@ -138,6 +147,11 @@ func (h *Hub) WaitOnline(ctx context.Context, machineID string) error {
 // Serve runs one service stream of a machine until it ends. The first frame must be ServeOpen. A
 // newer stream of the same machine ends this one with `aborted`.
 func (h *Hub) Serve(ctx context.Context, machineID string, stream Stream) error {
+	return h.ServeForLink(ctx, machineID, "", stream, nil)
+}
+
+// ServeForLink associates the service stream with the authenticated command stream.
+func (h *Hub) ServeForLink(ctx context.Context, machineID, linkStreamID string, stream Stream, onGitRemoteReady func(string)) error {
 	type received struct {
 		msg *linkv1.ServeRequest
 		err error
@@ -163,7 +177,8 @@ func (h *Hub) Serve(ctx context.Context, machineID string, stream Stream) error 
 	}
 	life, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
-	c := &conn{ctx: life, cancel: cancel, stream: stream, calls: make(map[string]*openCall), ready: make(chan struct{})}
+	c := &conn{ctx: life, cancel: cancel, stream: stream, calls: make(map[string]*openCall), ready: make(chan struct{}),
+		linkStreamID: linkStreamID, gitRemote: first.GetOpen().GetGitRemote()}
 
 	h.mu.Lock()
 	older := h.conns[machineID]
@@ -192,6 +207,9 @@ func (h *Hub) Serve(ctx context.Context, machineID string, stream Stream) error 
 	h.mu.Unlock()
 	for _, w := range wake {
 		close(w)
+	}
+	if c.gitRemote && onGitRemoteReady != nil {
+		onGitRemoteReady(machineID)
 	}
 	// The receive loop ends when the stream fails, which the transport causes once Serve returns.
 	go c.receive()
@@ -229,6 +247,8 @@ func (c *conn) receive() {
 			id = up.End.GetCallId()
 		case *linkv1.ServeRequest_Credit:
 			id = up.Credit.GetCallId()
+		case *linkv1.ServeRequest_TerminalContext:
+			id = up.TerminalContext.GetCallId()
 		default:
 			c.cancel(connect.NewError(connect.CodeInvalidArgument, errors.New(sentenceBroken)))
 			return
@@ -280,6 +300,9 @@ func (h *Hub) Call(ctx context.Context, machineID string, req Request) (Result, 
 		return Result{}, NotConnected()
 	}
 	call := req.Call
+	if call.GetGitRemote() != nil && !c.gitRemote {
+		return Result{}, connect.NewError(connect.CodeUnimplemented, errors.New("The machine does not support Git remote operations."))
+	}
 	if call.GetCallId() == "" {
 		id, err := store.NewID()
 		if err != nil {
@@ -483,10 +506,11 @@ func (w waiter) download(result Result, limit int) (Result, error) {
 // takes a long call over only through a new call that its caller makes on it, such as
 // AttachTerminal. Stage 2, part 9, sprint C.
 type Long struct {
-	h    *Hub
-	c    *conn
-	id   string
-	call *openCall
+	terminal bool
+	h        *Hub
+	c        *conn
+	id       string
+	call     *openCall
 
 	// pieces holds the machine's bytes and its end, in order.
 	pieces chan Piece
@@ -508,11 +532,12 @@ type Long struct {
 	written uint64
 }
 
-// Piece is one message of the machine on a long call: bytes, or the end.
+// Piece is one message of the machine on a long call: bytes, terminal context, or the end.
 type Piece struct {
 	// Offset and Data are a piece of the machine's bytes.
-	Offset uint64
-	Data   []byte
+	Offset          uint64
+	Data            []byte
+	TerminalContext *linkv1.TerminalContextReport
 	// End is true for the machine's CallEnd. ExitCode and EndError are its fields.
 	End      bool
 	ExitCode *int32
@@ -550,6 +575,7 @@ func (h *Hub) Open(ctx context.Context, machineID string, call *linkv1.MachineCa
 	l := &Long{
 		h: h, c: c, id: id, call: open, pieces: make(chan Piece, creditWindow+1),
 		finished: make(chan struct{}), closed: make(chan struct{}), credit: creditWindow, credited: make(chan struct{}, 1),
+		terminal: call.GetOpenTerminal() != nil || call.GetAttachTerminal() != nil,
 	}
 	reply, err := l.awaitReply(ctx, call)
 	if err != nil || reply.GetError() != nil {
@@ -612,6 +638,14 @@ func (l *Long) route() {
 					return
 				}
 				if !l.deliver(Piece{Offset: up.Bytes.GetOffset(), Data: data}) {
+					return
+				}
+			case *linkv1.ServeRequest_TerminalContext:
+				if !l.terminal {
+					l.finish(broken())
+					return
+				}
+				if !l.deliver(Piece{TerminalContext: up.TerminalContext}) {
 					return
 				}
 			case *linkv1.ServeRequest_Credit:

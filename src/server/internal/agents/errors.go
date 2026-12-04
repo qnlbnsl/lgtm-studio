@@ -18,6 +18,8 @@ var (
 	errActionStopping  = store.NewDomainError("The agent is stopping.")
 	errActionStarting  = store.NewDomainError("The agent is starting.")
 	errActionAnswering = store.NewDomainError("The agent is already answering.")
+	errFileReference   = store.NewDomainError("A file reference must name a valid path in this agent's checkout.")
+	errReferenceLimit  = store.NewDomainError("The message and the lines of its references are longer than 32,768 bytes.")
 	errActionInternal  = store.NewDomainError("The server could not complete the request.")
 )
 
@@ -31,6 +33,8 @@ func agentActionError(code connect.Code, sentence string) error {
 
 func agentActionWriteError(err error) error {
 	switch {
+	case errors.Is(err, errReferenceUnknown), errors.Is(err, errFileReference), errors.Is(err, errReferenceLimit):
+		return connect.NewError(connect.CodeInvalidArgument, err)
 	case errors.Is(err, store.ErrInvalidRequestKey):
 		return connect.NewError(connect.CodeInvalidArgument, store.ErrInvalidRequestKey)
 	case errors.Is(err, store.ErrRequestKeyConflict):

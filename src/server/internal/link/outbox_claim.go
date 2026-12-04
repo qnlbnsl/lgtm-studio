@@ -71,6 +71,12 @@ func (s *State) claimNext(ctx context.Context, machineID, streamID string, curso
 			return err
 		}
 		cutoff := now.Add(-commandRetryGrace)
+		if next.approved && s.canSendGitRemote(machineID, streamID) {
+			command, err = claimCheckoutPush(ctx, tx, machineID, streamID, cutoff)
+			if err != nil || command != nil {
+				return err
+			}
+		}
 		if err := next.revisitScans(ctx, tx, machineID, streamID, cutoff); err != nil {
 			return err
 		}
@@ -151,7 +157,7 @@ func readClaimPage(ctx context.Context, tx *store.Tx, machineID string, after in
 SELECT id, action, coalesce(sent_stream_id, ''), seq, attempt, expires_at, dispatched
 FROM link_commands
 WHERE machine_id = $1 AND outcome IS NULL AND staged_outcome IS NULL AND seq > $2
-  AND (NOT $4 OR action = 'set_state')
+  AND NOT requires_git_remote AND (NOT $4 OR action = 'set_state')
 ORDER BY seq LIMIT $3`, machineID, after, claimPageSize, standingOnly)
 	if err != nil {
 		return nil, err
@@ -161,6 +167,27 @@ ORDER BY seq LIMIT $3`, machineID, after, claimPageSize, standingOnly)
 		err := row.Scan(&entry.id, &entry.action, &entry.streamID, &entry.seq, &entry.attempt, &entry.expiresAt, &entry.dispatched)
 		return entry, err
 	})
+}
+
+// claimCheckoutPush scans independently so a client without the capability can receive its other
+// commands and a replacement service stream can make a previously skipped push eligible.
+func claimCheckoutPush(ctx context.Context, tx *store.Tx, machineID, streamID string, cutoff time.Time) (*linkv1.Command, error) {
+	var row commandMetadata
+	err := tx.QueryRow(ctx, `
+SELECT id, action, coalesce(sent_stream_id, ''), seq, attempt, expires_at, dispatched
+FROM link_commands
+WHERE machine_id = $1 AND requires_git_remote AND outcome IS NULL AND staged_outcome IS NULL
+    AND (sent_stream_id IS DISTINCT FROM $2 OR NOT dispatched)
+    AND expires_at > $3 AND attempt < $4
+ORDER BY seq LIMIT 1`, machineID, streamID, cutoff, int64(math.MaxUint32)).
+		Scan(&row.id, &row.action, &row.streamID, &row.seq, &row.attempt, &row.expiresAt, &row.dispatched)
+	if err == pgx.ErrNoRows {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return assignCommand(ctx, tx, row, streamID)
 }
 
 func (cursor *commandCursor) revisitScans(ctx context.Context, tx *store.Tx, machineID, streamID string, cutoff time.Time) error {

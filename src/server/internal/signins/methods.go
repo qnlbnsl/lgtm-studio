@@ -36,26 +36,14 @@ var (
 
 // secretInput holds the arm selected on the public request, before validation.
 type secretInput struct {
-	kind           string
-	token          string
-	geminiDocument *string
-	platform       *lgtmv1.PlatformSecret
+	kind     string
+	token    string
+	platform *lgtmv1.PlatformSecret
 }
 
 func (s *Service) validateSecret(harness string, input secretInput) ([]byte, error) {
 	switch input.kind {
 	case subscriptionKind:
-		if input.geminiDocument != nil {
-			if harness != HarnessGemini {
-				return nil, errSecretKind
-			}
-			document := []byte(*input.geminiDocument)
-			if !validSession(harness, document) {
-				clear(document)
-				return nil, errInvalidDocument
-			}
-			return document, nil
-		}
 		if harness != HarnessClaude {
 			return nil, errSecretKind
 		}
@@ -76,8 +64,8 @@ func (s *Service) validateSecret(harness string, input secretInput) ([]byte, err
 
 func (s *Service) platformDocument(harness string, input *lgtmv1.PlatformSecret) ([]byte, error) {
 	var fields *lgtmv1.PlatformFields
-	if harness == HarnessGemini && input.GetPlatform() == "vertex" {
-		fields = geminiVertexFields()
+	if harness == HarnessAntigravity && input.GetPlatform() == "vertex" {
+		fields = antigravityVertexFields()
 	}
 	if harness == HarnessClaude && knownPlatform(input.GetPlatform()) {
 		for _, candidate := range s.platformFields {
@@ -102,18 +90,23 @@ func (s *Service) platformDocument(harness string, input *lgtmv1.PlatformSecret)
 			len(value) > maxVariableValue || !utf8.ValidString(value) || strings.ContainsRune(value, 0) {
 			return nil, errPlatformFields
 		}
+		if harness == HarnessAntigravity && strings.TrimSpace(value) == "" {
+			return nil, errPlatformFields
+		}
 		seen[name] = true
 		document.Variables = append(document.Variables, &linkv1.SecretVariable{Name: name, Value: value})
+	}
+	if harness == HarnessAntigravity && (len(seen) != len(fields.GetVariables()) || len(input.CredentialsFile) == 0) {
+		return nil, errPlatformFields
 	}
 	return proto.Marshal(document)
 }
 
-// geminiVertexFields lists the settings that Gemini reads for Vertex AI. The client supplies
-// the path to a credential file when the owner provides its contents.
-func geminiVertexFields() *lgtmv1.PlatformFields {
+// antigravityVertexFields lists the fields for Gemini Enterprise Agent Platform.
+func antigravityVertexFields() *lgtmv1.PlatformFields {
 	return &lgtmv1.PlatformFields{
-		Platform: "vertex", Variables: []string{"GOOGLE_CLOUD_PROJECT", "GOOGLE_CLOUD_LOCATION", "GOOGLE_API_KEY"},
-		SecretVariables: []string{"GOOGLE_API_KEY"}, CredentialsFile: true,
+		Platform: "vertex", Variables: []string{"GOOGLE_CLOUD_PROJECT", "GOOGLE_CLOUD_LOCATION"},
+		CredentialsFile: true,
 	}
 }
 
@@ -143,12 +136,12 @@ func (s *Service) methodCatalogue() []*lgtmv1.HarnessSignInMethods {
 	if len(claude.Platforms) != 0 {
 		claude.Kinds = append(claude.Kinds, methodKind(platformKind))
 	}
-	gemini := &lgtmv1.HarnessSignInMethods{
-		Harness: HarnessGemini, Kinds: []lgtmv1.SignInKind{methodKind(subscriptionKind), methodKind(keyKind), methodKind(platformKind)},
-		Platforms: []*lgtmv1.PlatformFields{geminiVertexFields()},
+	antigravity := &lgtmv1.HarnessSignInMethods{
+		Harness: HarnessAntigravity, Kinds: []lgtmv1.SignInKind{methodKind(subscriptionKind), methodKind(keyKind), methodKind(platformKind)},
+		Platforms: []*lgtmv1.PlatformFields{antigravityVertexFields()},
 	}
 	cursor := &lgtmv1.HarnessSignInMethods{Harness: HarnessCursor, Kinds: []lgtmv1.SignInKind{methodKind(subscriptionKind), methodKind(keyKind)}}
-	return []*lgtmv1.HarnessSignInMethods{claude, codex, gemini, cursor}
+	return []*lgtmv1.HarnessSignInMethods{claude, codex, antigravity, cursor}
 }
 
 // WatchSignInMethods sends the methods this build offers. The catalogue is fixed for the lifetime

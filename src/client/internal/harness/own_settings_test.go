@@ -13,14 +13,14 @@ import (
 
 // TestOwnSettingsPaths is the fixture of the owner's own settings file of each harness, under the
 // owner's home folder, as the pinned releases read them: Claude Code 2.1.331 reads settings.json of
-// ~/.claude, Codex 0.172.0 reads config.toml of ~/.codex, Gemini reads settings.json of ~/.gemini,
+// ~/.claude, Codex 0.172.0 reads config.toml of ~/.codex, Antigravity reads settings.json of ~/.gemini,
 // and the Cursor agent reads cli-config.json of ~/.cursor on Linux and macOS.
 func TestOwnSettingsPaths(t *testing.T) {
 	want := map[Name]string{
-		Claude: ".claude/settings.json",
-		Codex:  ".codex/config.toml",
-		Gemini: ".gemini/settings.json",
-		Cursor: ".cursor/cli-config.json",
+		Claude:      ".claude/settings.json",
+		Codex:       ".codex/config.toml",
+		Antigravity: ".gemini/antigravity-cli/settings.json",
+		Cursor:      ".cursor/cli-config.json",
 	}
 	for _, def := range Definitions() {
 		source, ok := OwnSettingsSource(string(def.Name))
@@ -70,8 +70,8 @@ func TestReadOwnSettingsReadsTheFile(t *testing.T) {
 }
 
 func TestReadOwnSettingsWithoutAFile(t *testing.T) {
-	own, err := ReadOwnSettings(t.TempDir(), "gemini")
-	if err != nil || own.Found || len(own.Document) != 0 || own.Source != ".gemini/settings.json" {
+	own, err := ReadOwnSettings(t.TempDir(), "antigravity")
+	if err != nil || own.Found || len(own.Document) != 0 || own.Source != ".gemini/antigravity-cli/settings.json" {
 		t.Fatalf("ReadOwnSettings without a file = %+v, %v", own, err)
 	}
 }

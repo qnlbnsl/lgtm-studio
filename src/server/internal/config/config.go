@@ -22,6 +22,8 @@ type Config struct {
 	ListenAddr            string
 	PublicURL             string
 	AllowedOrigins        []string
+	WebsiteAdminDigest    string
+	WebsiteHTTPSPort      uint32
 	Password              string
 	Postgres              *pgxpool.Config
 	AllowPrivateStack     bool
@@ -65,6 +67,7 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 	cfg := Config{
 		ListenAddr:            withDefault("LGTM_LISTEN_ADDR", "127.0.0.1:8080"),
 		PublicURL:             value("LGTM_PUBLIC_URL"),
+		WebsiteAdminDigest:    value("LGTM_WEBSITE_ADMIN_DIGEST"),
 		Password:              value("LGTM_WEB_PASSWORD"),
 		OpenBaoAddr:           value("LGTM_OPENBAO_ADDR"),
 		OpenBaoCredentialFile: value("LGTM_OPENBAO_CREDENTIAL_FILE"),
@@ -77,6 +80,13 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 		return cfg, err
 	}
 	cfg.DisplayPorts = ports
+	if websiteHTTPS := value("LGTM_WEBSITE_HTTPS_PORT"); websiteHTTPS != "" {
+		port, err := strconv.ParseUint(websiteHTTPS, 10, 16)
+		if err != nil || port == 0 {
+			return cfg, errors.New("LGTM_WEBSITE_HTTPS_PORT is not a port")
+		}
+		cfg.WebsiteHTTPSPort = uint32(port)
+	}
 	if cfg.ReleaseURL != "" && !validReleaseURL(cfg.ReleaseURL) {
 		return cfg, errors.New("LGTM_RELEASE_URL must be an https address or a loopback http address")
 	}

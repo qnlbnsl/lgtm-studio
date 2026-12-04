@@ -159,7 +159,7 @@ func TestCursorReportsNoTurnUsageRows(t *testing.T) {
 
 func TestCursorLoginEnvironmentIsIsolated(t *testing.T) {
 	description := describer{stateDir: t.TempDir()}
-	launch, cleanup, err := description.withDescriptionHome(adapterLaunch{Harness: cursorHarness, Args: []string{"login"}})
+	launch, cleanup, err := description.withDescriptionHome(t.Context(), adapterLaunch{Harness: cursorHarness, Args: []string{"login"}})
 	if err != nil {
 		t.Fatal(err)
 	}

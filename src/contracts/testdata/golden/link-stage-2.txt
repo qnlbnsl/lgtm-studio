@@ -64,6 +64,7 @@ message lgtm.link.v1.ReadAttachmentResponse
 message lgtm.link.v1.GetPushTokenRequest
   1 folder_id string
   2 merge_command_id string
+  3 git_remote_operation_id string
 message lgtm.link.v1.GetPushTokenResponse
   1 token string
   2 expires_at google.protobuf.Timestamp
@@ -170,6 +171,15 @@ message lgtm.link.v1.DesignValueRecord
   4 website_value string
 message lgtm.link.v1.RecordDesignResult
   1 revision uint64
+message lgtm.link.v1.OpenPencilRequest
+  1 operation string
+  2 tool string
+  3 arguments_json string
+  4 base_sha256 string
+message lgtm.link.v1.OpenPencilResult
+  1 result_json string
+  2 sha256 string
+  3 saved bool
 message lgtm.link.v1.RequestPersonalFileRequest
   1 path string
 message lgtm.link.v1.RequestPersonalFileResult
@@ -246,7 +256,6 @@ message lgtm.link.v1.GetSignInResponse
   2 claude_token string oneof=material
   3 session_document bytes oneof=material
   4 api_key string oneof=material
-  5 gemini_document bytes oneof=material
   6 platform lgtm.link.v1.PlatformSecret oneof=material
 message lgtm.link.v1.PlatformSecret
   1 platform string
@@ -286,7 +295,9 @@ message lgtm.link.v1.ServeRequest
   3 bytes lgtm.link.v1.CallBytes oneof=up
   4 end lgtm.link.v1.CallEnd oneof=up
   5 credit lgtm.link.v1.CallCredit oneof=up
+  6 terminal_context lgtm.link.v1.TerminalContextReport oneof=up
 message lgtm.link.v1.ServeOpen
+  1 git_remote bool
 message lgtm.link.v1.ServeResponse
   1 ready lgtm.link.v1.ServeReady oneof=down
   2 call lgtm.link.v1.MachineCall oneof=down
@@ -331,6 +342,7 @@ message lgtm.link.v1.MachineCall
   40 list_archive lgtm.link.v1.ListArchive oneof=kind
   41 restore_archived lgtm.link.v1.RestoreArchived oneof=kind
   42 read_own_settings lgtm.link.v1.ReadOwnSettings oneof=kind
+  43 git_remote lgtm.link.v1.GitRemote oneof=kind
 message lgtm.link.v1.CallReply
   1 call_id string
   2 error lgtm.link.v1.CallError oneof=result
@@ -367,6 +379,7 @@ message lgtm.link.v1.CallReply
   40 list_archive lgtm.link.v1.ListArchiveReply oneof=result
   41 restore_archived lgtm.link.v1.EntryDone oneof=result
   42 read_own_settings lgtm.link.v1.OwnSettings oneof=result
+  43 git_remote lgtm.link.v1.GitRemoteResult oneof=result
 message lgtm.link.v1.CallError
   1 kind lgtm.link.v1.CallErrorKind
   2 detail string
@@ -426,6 +439,41 @@ message lgtm.link.v1.GitStatusReply
   5 changes lgtm.link.v1.GitChange repeated
   6 truncated bool
   7 merge lgtm.link.v1.GitMergeState optional
+  8 upstream lgtm.link.v1.GitUpstream
+message lgtm.link.v1.GitUpstream
+  1 remote string
+  2 ref string
+message lgtm.link.v1.GitRemoteSpec
+  1 expected_branch string
+  2 expected_head string
+  3 upstream lgtm.link.v1.GitUpstream
+message lgtm.link.v1.GitRemote
+  1 operation lgtm.link.v1.GitRemoteOperation
+  2 spec lgtm.link.v1.GitRemoteSpec
+  3 folder_id string
+  4 operation_id string
+  5 reconcile_only bool
+enum lgtm.link.v1.GitRemoteOperation
+  0 GIT_REMOTE_OPERATION_UNSPECIFIED
+  1 GIT_REMOTE_OPERATION_FETCH
+  2 GIT_REMOTE_OPERATION_PULL
+  3 GIT_REMOTE_OPERATION_PUSH
+message lgtm.link.v1.GitRemoteResult
+  1 state lgtm.link.v1.GitRemoteState
+  2 head string optional
+enum lgtm.link.v1.GitRemoteState
+  0 GIT_REMOTE_STATE_UNSPECIFIED
+  1 GIT_REMOTE_STATE_SUCCEEDED
+  2 GIT_REMOTE_STATE_UP_TO_DATE
+  3 GIT_REMOTE_STATE_NO_UPSTREAM
+  4 GIT_REMOTE_STATE_CHANGED
+  5 GIT_REMOTE_STATE_DIRTY
+  6 GIT_REMOTE_STATE_BUSY
+  7 GIT_REMOTE_STATE_DIVERGED
+  8 GIT_REMOTE_STATE_FAILED
+  9 GIT_REMOTE_STATE_UNKNOWN
+  10 GIT_REMOTE_STATE_PROTECTED
+  11 GIT_REMOTE_STATE_UNSUPPORTED
 message lgtm.link.v1.GitChange
   1 path string
   2 old_path string optional
@@ -544,6 +592,14 @@ message lgtm.link.v1.AttachTerminal
 message lgtm.link.v1.TerminalOpened
   1 oldest_offset uint64
   2 next_offset uint64
+message lgtm.link.v1.TerminalContextReport
+  1 call_id string
+  2 sequence uint64
+  3 directory string
+  4 branch string oneof=git_ref
+  5 detached_head string oneof=git_ref
+  6 command string
+  7 starting_directory bool
 message lgtm.link.v1.ResizeTerminal
   1 terminal_id string
   2 cols uint32
@@ -559,6 +615,11 @@ message lgtm.link.v1.ActionFile
   3 trigger_lines string repeated
   4 jobs lgtm.link.v1.ActionJob repeated
   5 unsupported string repeated
+  6 run_name string
+  7 concurrency_group string
+  8 cancel_in_progress string
+  9 manual_event string
+  10 dispatch_defaults bytes
 message lgtm.link.v1.ActionJob
   1 id string
   2 name string
@@ -684,6 +745,10 @@ message lgtm.link.v1.RunAction
   3 commit string
   4 file string
   5 branch string
+  6 event_name string
+  7 event_payload bytes
+  8 folder_id string
+  9 attempt uint32
 message lgtm.link.v1.CancelActionRun
   1 run_id string
 message lgtm.link.v1.RunActionRequest
@@ -691,9 +756,38 @@ message lgtm.link.v1.RunActionRequest
   2 commit string
 message lgtm.link.v1.RunActionResult
   1 run_id string
+message lgtm.link.v1.ReadActionRunRequest
+  1 run_id string
+  2 job uint32 optional
+  3 step uint32 optional
+  4 offset uint64 optional
+message lgtm.link.v1.ReadActionRunResult
+  1 run_id string
+  2 path string
+  3 commit string
+  4 state lgtm.link.v1.RunState
+  5 reason string
+  6 jobs lgtm.link.v1.ActionRunJobStatus repeated
+  7 job uint32 optional
+  8 steps lgtm.link.v1.ActionRunStepStatus repeated
+  9 log lgtm.link.v1.ActionRunLogPart
+message lgtm.link.v1.ActionRunJobStatus
+  1 name string
+  2 state lgtm.link.v1.RunState
+message lgtm.link.v1.ActionRunStepStatus
+  1 name string
+  2 state lgtm.link.v1.RunState
+  3 exit_code int32 optional
+message lgtm.link.v1.ActionRunLogPart
+  1 text string
+  2 next_offset uint64
+  3 size uint64
+  4 gone bool
+  5 error string
 message lgtm.link.v1.ActionRunStarted
   1 run_id string
   2 jobs lgtm.link.v1.ActionJobPlan repeated
+  3 job_offset uint32 optional
 message lgtm.link.v1.ActionJobPlan
   1 id string
   2 name string

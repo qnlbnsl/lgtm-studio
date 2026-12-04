@@ -1,6 +1,9 @@
 import { useEffect, useState } from 'preact/hooks';
-import { ToolKind, type GetToolOutputResponse, type ThreadTool } from '@lgtm/api/agents';
+import { ToolKind, ToolStatus, type GetToolOutputResponse, type ThreadTool } from '@lgtm/api/agents';
+import { agentOf, placePath, projectOf } from './data';
+import { href, useStore } from './lib';
 import type { LeadThread } from './server/agent-thread';
+import { filePath, filesOffered } from './server/checkouts';
 import { t } from './texts';
 import { Dialog } from './ui';
 
@@ -27,11 +30,28 @@ export function hasWholeToolOutput(tool: ThreadTool): boolean {
   return tool.outputCut || tool.outputBytes > 0n;
 }
 
-export function ToolOutput({ thread, item, title, onClose }: {
-  thread: LeadThread; item: bigint; title: string; onClose: () => void;
+/** Reads the checkout path carried in the first line of a completed edit's preview. */
+export function toolEditPath(tool: ThreadTool): string | undefined {
+  if (tool.kind !== ToolKind.EDIT || tool.status !== ToolStatus.COMPLETED) return;
+  const first = tool.preview.split('\n', 1)[0];
+  if (!first?.startsWith('File: ')) return;
+  const path = first.slice('File: '.length);
+  if (/[\p{C}\p{Zl}\p{Zp}\\]/u.test(path) ||
+      path.split('/').some((part) => !part || part === '.' || part === '..' || part.toLowerCase() === '.git')) return;
+  return path;
+}
+
+export function ToolOutput({ thread, item, tool, agentId, onClose }: {
+  thread: LeadThread; item: bigint; tool: ThreadTool; agentId: string; onClose: () => void;
 }) {
   const [output, setOutput] = useState<GetToolOutputResponse | 'failed'>();
+  const whole = hasWholeToolOutput(tool);
+  const edit = toolEditPath(tool);
+  const state = useStore();
+  const agent = agentOf(state, agentId);
+  const place = projectOf(state, agent?.project);
   useEffect(() => {
+    if (!whole) return;
     const controller = new AbortController();
     void thread.getToolOutput(item, controller.signal).then((reply) => {
       if (!controller.signal.aborted) setOutput(reply);
@@ -39,15 +59,18 @@ export function ToolOutput({ thread, item, title, onClose }: {
       if (!controller.signal.aborted) setOutput('failed');
     });
     return () => controller.abort();
-  }, [thread, item]);
+  }, [thread, item, whole]);
 
-  return <Dialog title={t('thread.tool_output.title')} size="wide" onClose={onClose}>
-    <div class="muted" style="overflow-wrap:anywhere">{title}</div>
-    {output === 'failed' ? <div role="alert">{t('thread.tool_output.failed')}</div>
+  return <Dialog title={t(whole ? 'thread.tool_output.title' : 'thread.tool_output.edit')} size="wide" onClose={onClose}>
+    <div class="muted" style="overflow-wrap:anywhere">{tool.title}</div>
+    {edit && (place && filesOffered()
+      ? <a class="link mono" href={href(filePath(placePath(place), 'a:' + agentId, edit))} onClick={onClose}>{edit}</a>
+      : <div class="mono">{edit}</div>)}
+    {whole && (output === 'failed' ? <div role="alert">{t('thread.tool_output.failed')}</div>
       : output === undefined ? <div role="status">{t('thread.tool_output.loading')}</div>
         : <>
           {output.cut && <div class="muted">{t('thread.tool_output.cut')}</div>}
           <pre class="code" tabIndex={0} style="margin:0;min-width:0;white-space:pre;overflow:auto">{output.text}</pre>
-        </>}
+        </>)}
   </Dialog>;
 }

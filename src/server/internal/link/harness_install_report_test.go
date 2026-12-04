@@ -18,6 +18,7 @@ func TestHarnessInstallOutputReport(t *testing.T) {
 		{"codex", 32<<10 + 1, ""},
 		{"claude", 0, ""},
 		{"gemini", 1, ""},
+		{"antigravity", 1, "harness_install_output"},
 	} {
 		event := &linkv1.Event{Report: &linkv1.Event_HarnessInstallOutput{HarnessInstallOutput: &linkv1.HarnessInstallOutput{
 			Harness: c.harness, Output: make([]byte, c.size),

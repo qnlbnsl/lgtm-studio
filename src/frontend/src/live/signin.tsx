@@ -9,7 +9,7 @@ import { t as tx } from '../texts';
 /** The result of a local sign-in check. */
 export interface SignInCheck { state: 'local-credential' | 'signed-out' | 'missing-executable' | 'unavailable' | string; signInCommand?: string; [more: string]: unknown }
 export const checkWords = (check: SignInCheck | null | undefined): string => (({ 'local-credential': tx('live.signin.check_words.local_credential'), 'signed-out': tx('live.signin.check_words.signed_out'), 'missing-executable': tx('live.signin.check_words.missing_executable'), unavailable: tx('live.signin.check_words.unavailable') } as Record<string, string>)[check?.state as string] || tx('live.signin.check_words.unavailable'));
-export const folderLabel = (account: Partial<Subscription> | null | undefined): string => account?.home ? account.harness === 'gemini' ? account.home + '/.gemini' : account.home : '~/' + (({ claude: '.claude', codex: '.codex', gemini: '.gemini', cursor: '.cursor' } as Record<string, string>)[account?.harness as string] || 'the harness default folder');
+export const folderLabel = (account: Partial<Subscription> | null | undefined): string => account?.home || '~/' + (({ claude: '.claude', codex: '.codex', antigravity: '.gemini/antigravity-cli', cursor: '.cursor' } as Record<string, string>)[account?.harness as string] || 'the harness default folder');
 export async function addAccount(harness: string, name: string, folder: string, home: string, machine: Id): Promise<Subscription> {
   if (!live.on) {
     const account: Subscription = { id: uid('sub'), harness, name, machine, enabled: true, signInKnown: true, signedIn: false, home: folder === 'advanced' ? home : folder === 'separate' ? '/home/maya/.lgtm/accounts/' + harness + '/sample-account' : '', usage: null, window: null, model: '' };
@@ -72,7 +72,15 @@ export function useSignIn() {
     if (pending || current.current) return;
     setPending(true); setError(''); setCheck(null); setSession(null); setOutput(''); render.current = terminal(); accountRef.current = account;
     try {
-      if (!live.on) { current.current = 'sample'; setSession('sample'); setOutput(render.current(tx('live.signin.use_sign_in.sample_sign_in_code_maya_4821'))); timer.current = setTimeout(() => finish({ state: 'local-credential' }), 8000); return; }
+      if (!live.on) {
+        current.current = 'sample';
+        setSession('sample');
+        setOutput(render.current(tx(account.harness === 'antigravity'
+          ? 'live.signin.use_sign_in.sample_google_authorization_code'
+          : 'live.signin.use_sign_in.sample_sign_in_code_maya_4821')));
+        timer.current = setTimeout(() => finish({ state: 'local-credential' }), 8000);
+        return;
+      }
       const reply = await engine.request('client.harness.signin.start', { accountId: account.id });
       current.current = reply.sessionId;
       if (!alive.current) { stop(); return; }
@@ -92,7 +100,7 @@ export function useSignIn() {
   return { start, stop, write, session, output, check, error, pending, running: !!session && !check };
 }
 export type SignIn = ReturnType<typeof useSignIn>;
-export function TerminalPanel({ terminal: t }: { terminal: SignIn }) {
+export function TerminalPanel({ terminal: t, showHint = true }: { terminal: SignIn; showHint?: boolean }) {
   const log = useRef<HTMLPreElement>(null);
   useEffect(() => { if (log.current) log.current.scrollTop = log.current.scrollHeight; }, [t.output]);
   const links = [...new Set((t.output.match(/https?:\/\/[^\s<>"'\x00-\x1f]+/g) || []).map(s => s.replace(/[),.;]+$/, '')).filter(s => { try { const u = new URL(s); return ['http:', 'https:'].includes(u.protocol) && !u.username && !u.password; } catch { return false; } }))].slice(0, 8);
@@ -118,9 +126,7 @@ export function TerminalPanel({ terminal: t }: { terminal: SignIn }) {
       {tx('live.signin.terminal_panel.terminal_keys')}
       <textarea aria-label={tx('live.signin.terminal_panel.sign_in_terminal_keys')} class="input mono" rows={1} disabled={!t.running} value="" autocomplete="off" autocapitalize="off" spellcheck={'false' as unknown as boolean} onKeyDown={keys} onInput={e => { t.write(e.currentTarget.value); e.currentTarget.value = ''; }} onPaste={e => { e.preventDefault(); t.write(e.clipboardData!.getData('text').slice(0, 4096)); }} />
     </label>
-    <p class="hint">
-      {tx('live.signin.terminal_panel.keys_go_directly_to_this_sign')}
-    </p>
+    {showHint && <p class="hint">{tx('live.signin.terminal_panel.keys_go_directly_to_this_sign')}</p>}
     {t.check && <p role="status">{checkWords(t.check)}</p>}
     {t.error && <p role="alert">{t.error}</p>}
   </aside>;

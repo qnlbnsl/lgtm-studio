@@ -80,20 +80,20 @@ function scheduledCallbacks(page: Page, delay: number) {
   return page.evaluate((ms) => window.discoveryProbe.timeouts[ms] ?? 0, delay);
 }
 
-function geminiInstalled(page: Page) {
-  return page.getByRole('region', { name: 'Gemini CLI', exact: true }).getByText(/^Installed(?: · .+)?$/);
+function antigravityInstalled(page: Page) {
+  return page.getByRole('region', { name: 'Antigravity CLI', exact: true }).getByText(/^Installed(?: · .+)?$/);
 }
 
-async function scheduleGeminiInstall(page: Page) {
+async function scheduleAntigravityInstall(page: Page) {
   await navigate(page, '/harnesses');
   const before = await scheduledCallbacks(page, installDelay);
   await page.getByRole('button', { name: 'Add harness', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Gemini CLI', exact: true }).click();
-  await page.getByRole('dialog', { name: 'Install Gemini CLI', exact: true })
+  await page.getByRole('menuitem', { name: 'Antigravity CLI', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Install Antigravity CLI', exact: true })
     .getByRole('button', { name: /^Install on / }).click();
   expect(await scheduledCallbacks(page, installDelay)).toBeGreaterThan(before);
-  expect(await page.evaluate(() => window.lgtm.store.state.ui.installing)).toBe('gemini');
-  await expect(geminiInstalled(page)).toHaveCount(0);
+  expect(await page.evaluate(() => window.lgtm.store.state.ui.installing)).toBe('antigravity');
+  await expect(antigravityInstalled(page)).toHaveCount(0);
 }
 
 workspaceTest('post-1 1: a delayed Git message leaves the watched workspace empty', async ({ page, workspace }) => {
@@ -121,6 +121,27 @@ workspaceTest('post-1 1: a delayed Git message leaves the watched workspace empt
   expect(trace.errors).toEqual([]);
 });
 
+workspaceTest('sample setup signs Antigravity in through its terminal', async ({ page, workspace }) => {
+  await observeWebsite(page, [workspace.web, workspace.server.origin]);
+  await page.goto(workspace.web + '/#/home');
+  await chooseSample(page);
+  await expectSample(page);
+  await scheduleAntigravityInstall(page);
+  await page.clock.runFor(installDelay);
+  await expect(antigravityInstalled(page)).toBeVisible();
+  await navigate(page, '/setup');
+  const harness = page.getByRole('list', { name: 'Detected harnesses', exact: true })
+    .getByRole('listitem').filter({ hasText: 'Antigravity CLI' });
+  await harness.getByRole('button', { name: 'Sign in', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Add account · Antigravity CLI', exact: true });
+  await dialog.getByRole('textbox', { name: 'Name', exact: true }).fill('Sample Google account');
+  await dialog.getByRole('button', { name: 'Sign in here', exact: true }).click();
+  await expect(dialog.getByRole('log')).toContainText('Authorization code:');
+  await dialog.getByRole('textbox', { name: 'Sign-in terminal keys', exact: true }).press('Enter');
+  await dialog.getByRole('button', { name: 'Done', exact: true }).click();
+  await expect(harness).toContainText('Signed in');
+});
+
 for (const timing of ['before switching', 'while discovery is held'] as const) {
   workspaceTest(`post-1 2: an install completed ${timing} stays in sample`, async ({ page, workspace }) => {
     const { web, server } = workspace;
@@ -128,10 +149,10 @@ for (const timing of ['before switching', 'while discovery is held'] as const) {
     await page.goto(web + '/#/home');
     await chooseSample(page);
     await expectSample(page);
-    await scheduleGeminiInstall(page);
+    await scheduleAntigravityInstall(page);
     if (timing === 'before switching') {
       await page.clock.runFor(installDelay);
-      await expect(geminiInstalled(page)).toBeVisible();
+      await expect(antigravityInstalled(page)).toBeVisible();
     }
 
     await beginSwitch(page, server);
@@ -194,7 +215,7 @@ workspaceTest('post-1 4: a delayed install cannot change a fresh sample workspac
   await chooseSample(page);
   await expectSample(page);
   const firstSample = await page.evaluateHandle(() => window.lgtm.store.state);
-  await scheduleGeminiInstall(page);
+  await scheduleAntigravityInstall(page);
 
   await beginSwitch(page, server);
   await openWatchedWorkspace(page, server);
@@ -206,7 +227,7 @@ workspaceTest('post-1 4: a delayed install cannot change a fresh sample workspac
   expect(await page.evaluate((first) => window.lgtm.store.state === first, firstSample)).toBe(false);
   await navigate(page, '/harnesses');
   await expect(page.getByRole('heading', { name: 'Harnesses', exact: true })).toBeVisible();
-  await expect(geminiInstalled(page)).toHaveCount(0);
+  await expect(antigravityInstalled(page)).toHaveCount(0);
   const inventory = () => page.evaluate(() => ({
     installing: window.lgtm.store.state.ui.installing ?? null,
     machines: window.lgtm.store.state.machines.map(({ id, harnesses }) => ({ id, harnesses })),
@@ -214,6 +235,6 @@ workspaceTest('post-1 4: a delayed install cannot change a fresh sample workspac
   const before = await inventory();
   await page.clock.runFor(installDelay);
   expect.soft(await inventory(), 'The fresh sample machine inventory is unchanged.').toEqual(before);
-  await expect(geminiInstalled(page), 'The fresh sample does not display the old installation.').toHaveCount(0);
+  await expect(antigravityInstalled(page), 'The fresh sample does not display the old installation.').toHaveCount(0);
   expect(trace.errors).toEqual([]);
 });

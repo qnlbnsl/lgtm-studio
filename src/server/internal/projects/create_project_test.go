@@ -776,7 +776,7 @@ func testCreateProjectValidBoundaries(t *testing.T) {
 			f.requireCommit(t, before, reply, msg, key, name, folder)
 		})
 	}
-	for _, harness := range []string{"gemini", "cursor"} {
+	for _, harness := range []string{"antigravity", "cursor"} {
 		t.Run(harness, func(t *testing.T) {
 			repo := seedSprintFiveRepository(t, f.observer)
 			msg := createProjectRequest(f.machine, repo)

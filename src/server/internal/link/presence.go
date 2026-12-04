@@ -32,10 +32,20 @@ type State struct {
 	reportApplied        map[ReportKind]func(context.Context, *store.Tx, string, *linkv1.Event) error
 	getStartInstructions StartInstructionsHandler
 	callTool             CallToolHandler
+	gitRemoteReady       func(machineID, streamID string) bool
 	// lifecycleHooks holds one block per registration in order, with the routes that block registered.
 	lifecycleHooks []PartHooks
 	// sealed freezes registration after the startup check of the owner set.
 	sealed bool
+}
+
+// SetGitRemoteReady connects the outbox to the capability of the machine's service stream.
+func (s *State) SetGitRemoteReady(ready func(machineID, streamID string) bool) {
+	s.gitRemoteReady = ready
+}
+
+func (s *State) canSendGitRemote(machineID, streamID string) bool {
+	return s.gitRemoteReady != nil && s.gitRemoteReady(machineID, streamID)
 }
 
 type Stream struct {

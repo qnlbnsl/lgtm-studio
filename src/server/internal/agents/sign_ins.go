@@ -154,12 +154,13 @@ type signInAgent struct {
 
 // livingSignInAgents reads the living agents whose current start received the sign-in, by machine.
 // newerThan, when set, keeps only the agents whose start received an older revision.
-func livingSignInAgents(ctx context.Context, tx *store.Tx, signInID string, newerThan *int64) ([]signInAgent, error) {
+func livingSignInAgents(ctx context.Context, tx *store.Tx, signInID, machineID string, newerThan *int64) ([]signInAgent, error) {
 	rows, err := tx.Query(ctx, `
 SELECT id, machine_id, start_id, state FROM agents
 WHERE sign_in_id = $1 AND state NOT IN ('failed', 'stopped') AND start_id IS NOT NULL
     AND ($2::bigint IS NULL OR sign_in_revision < $2)
-ORDER BY machine_id, id`, signInID, newerThan)
+    AND ($3 = '' OR machine_id = $3)
+ORDER BY machine_id, id`, signInID, newerThan, machineID)
 	if err != nil {
 		return nil, err
 	}
@@ -195,7 +196,7 @@ func (s *Service) lockAgentMachines(ctx context.Context, tx *store.Tx, agents []
 // stop waits for the machine when it is away. The stopped agent keeps its conversation and its
 // record of the removed sign-in, so a resume takes the preferred sign-in.
 func (s *Service) StopSignInAgents(ctx context.Context, tx *store.Tx, signInID string) error {
-	living, err := livingSignInAgents(ctx, tx, signInID, nil)
+	living, err := livingSignInAgents(ctx, tx, signInID, "", nil)
 	if err != nil || len(living) == 0 {
 		return err
 	}
@@ -252,7 +253,13 @@ func (s *Service) stopForSignIn(ctx context.Context, tx *store.Tx, machine machi
 // end of its current turn; an idle agent's start ends at once. When the start has ended, the server
 // starts the agent again on its saved conversation, and the new start fetches the new secret.
 func (s *Service) SignInSecretChanged(ctx context.Context, tx *store.Tx, signInID string, revision int64) error {
-	living, err := livingSignInAgents(ctx, tx, signInID, &revision)
+	return s.MachineSignInSecretChanged(ctx, tx, signInID, "", revision)
+}
+
+// MachineSignInSecretChanged refreshes starts that received an older secret on the named machine.
+// A shared secret applies to every machine.
+func (s *Service) MachineSignInSecretChanged(ctx context.Context, tx *store.Tx, signInID, machineID string, revision int64) error {
+	living, err := livingSignInAgents(ctx, tx, signInID, machineID, &revision)
 	if err != nil || len(living) == 0 {
 		return err
 	}
@@ -452,7 +459,7 @@ SELECT sign_in_id FROM harness_choices WHERE machine_id = $1 AND harness = $2 AN
 // recordDescribedOutcome records the outcome of a description that ran with a sign-in (rule 40): a
 // signed-in description records "Works" and the account that the harness reports, and a
 // description that reports signed out records "Refused".
-func (s *Service) recordDescribedOutcome(ctx context.Context, tx *store.Tx, machineID string, report *linkv1.HarnessDescribed) error {
+func (s *Service) recordDescribedOutcome(ctx context.Context, tx *store.Tx, machineID string, report *linkv1.HarnessDescribed, offered *webv1.HarnessDescription) error {
 	if s.signIns.Outcome == nil || report.GetCommandId() == "" {
 		return nil
 	}
@@ -471,7 +478,24 @@ func (s *Service) recordDescribedOutcome(ctx context.Context, tx *store.Tx, mach
 	if works {
 		account = description.Account
 	}
-	return s.signIns.Outcome(ctx, tx, machineID, *signInID, works, account)
+	if err := s.signIns.Outcome(ctx, tx, machineID, *signInID, works, account); err != nil {
+		return err
+	}
+	if report.GetHarness() != "antigravity" {
+		return nil
+	}
+	var data []byte
+	if offered.GetSignedIn() {
+		data, err = proto.Marshal(offered)
+		if err != nil {
+			return err
+		}
+	}
+	_, err = tx.Exec(ctx, `
+UPDATE sign_in_machines SET harness_description = $3
+WHERE machine_id = $1 AND sign_in_id = $2 AND harness = 'antigravity' AND state <> 'signed_out'`,
+		machineID, *signInID, data)
+	return err
 }
 
 // validSignInID accepts a lowercase UUID of 36 bytes, the form of a sign-in's identifier.

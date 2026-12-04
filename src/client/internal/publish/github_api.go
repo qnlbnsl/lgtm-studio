@@ -162,7 +162,7 @@ func (repo repository) publish(ctx context.Context, target transfer, tip string,
 		}
 		return nil, err
 	}
-	commits, err := repo.commitsToPublish(ctx, tip)
+	commits, err := repo.commitsToPublish(ctx, tip, target)
 	if err != nil {
 		return nil, err
 	}
@@ -181,9 +181,18 @@ func (repo repository) publish(ctx context.Context, target transfer, tip string,
 		copies.add(local, published)
 	}
 	publishedTip := copies.mapped(tip)
+	if target.publication != nil {
+		target.publication.mappings = copies.new
+	}
 	if previous != publishedTip {
-		if err := api.move(ctx, target.branch, publishedTip, previous != ""); err != nil {
+		if err := target.beforeCheckoutPush(ctx, publishedTip); err != nil {
 			return nil, err
+		}
+		if err := api.move(ctx, target.branch, publishedTip, previous != "" || target.publication != nil); err != nil {
+			return nil, err
+		}
+		if target.publication != nil {
+			target.publication.updated = true
 		}
 		if err := target.confirm(ctx, publishedTip); err != nil {
 			// Recover a typed refusal if Git could not read the updated ref.

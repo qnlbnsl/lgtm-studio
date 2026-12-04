@@ -524,9 +524,11 @@ type AccountUsage struct {
 	Id string `protobuf:"bytes,8,opt,name=id,proto3" json:"id,omitempty"`
 	// The sign-in of part 6 whose account the row shows. The website labels such a row with the
 	// sign-in's name. Absent for a harness without sign-ins of the server. Stage 2, part 6.
-	SignInId      *string `protobuf:"bytes,9,opt,name=sign_in_id,json=signInId,proto3,oneof" json:"sign_in_id,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	SignInId *string `protobuf:"bytes,9,opt,name=sign_in_id,json=signInId,proto3,oneof" json:"sign_in_id,omitempty"`
+	// The opaque revision to return when clearing the restriction from this account row.
+	ObservationRevision string `protobuf:"bytes,10,opt,name=observation_revision,json=observationRevision,proto3" json:"observation_revision,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
 }
 
 func (x *AccountUsage) Reset() {
@@ -622,6 +624,123 @@ func (x *AccountUsage) GetSignInId() string {
 	return ""
 }
 
+func (x *AccountUsage) GetObservationRevision() string {
+	if x != nil {
+		return x.ObservationRevision
+	}
+	return ""
+}
+
+// ClearAccountUsageRestrictionRequest names the account shown to the owner.
+type ClearAccountUsageRestrictionRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The stable identifier of the watched account row.
+	AccountRowId string `protobuf:"bytes,1,opt,name=account_row_id,json=accountRowId,proto3" json:"account_row_id,omitempty"`
+	// The opaque identity of the account shown in the row.
+	AccountId string `protobuf:"bytes,2,opt,name=account_id,json=accountId,proto3" json:"account_id,omitempty"`
+	// The opaque observation revision shown in the row.
+	ObservationRevision string `protobuf:"bytes,3,opt,name=observation_revision,json=observationRevision,proto3" json:"observation_revision,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
+}
+
+func (x *ClearAccountUsageRestrictionRequest) Reset() {
+	*x = ClearAccountUsageRestrictionRequest{}
+	mi := &file_lgtm_v1_usage_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ClearAccountUsageRestrictionRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ClearAccountUsageRestrictionRequest) ProtoMessage() {}
+
+func (x *ClearAccountUsageRestrictionRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_usage_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ClearAccountUsageRestrictionRequest.ProtoReflect.Descriptor instead.
+func (*ClearAccountUsageRestrictionRequest) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_usage_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *ClearAccountUsageRestrictionRequest) GetAccountRowId() string {
+	if x != nil {
+		return x.AccountRowId
+	}
+	return ""
+}
+
+func (x *ClearAccountUsageRestrictionRequest) GetAccountId() string {
+	if x != nil {
+		return x.AccountId
+	}
+	return ""
+}
+
+func (x *ClearAccountUsageRestrictionRequest) GetObservationRevision() string {
+	if x != nil {
+		return x.ObservationRevision
+	}
+	return ""
+}
+
+// ClearAccountUsageRestrictionResponse is the receipt for clearing the restriction.
+type ClearAccountUsageRestrictionResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// True when LGTM Studio cleared its record. Provider state comes from subsequent observations.
+	Cleared       bool `protobuf:"varint,1,opt,name=cleared,proto3" json:"cleared,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ClearAccountUsageRestrictionResponse) Reset() {
+	*x = ClearAccountUsageRestrictionResponse{}
+	mi := &file_lgtm_v1_usage_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ClearAccountUsageRestrictionResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ClearAccountUsageRestrictionResponse) ProtoMessage() {}
+
+func (x *ClearAccountUsageRestrictionResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_usage_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ClearAccountUsageRestrictionResponse.ProtoReflect.Descriptor instead.
+func (*ClearAccountUsageRestrictionResponse) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_usage_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *ClearAccountUsageRestrictionResponse) GetCleared() bool {
+	if x != nil {
+		return x.Cleared
+	}
+	return false
+}
+
 // AccountUsageLimit is one window of one limit of an account.
 type AccountUsageLimit struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -646,7 +765,7 @@ type AccountUsageLimit struct {
 
 func (x *AccountUsageLimit) Reset() {
 	*x = AccountUsageLimit{}
-	mi := &file_lgtm_v1_usage_proto_msgTypes[4]
+	mi := &file_lgtm_v1_usage_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -658,7 +777,7 @@ func (x *AccountUsageLimit) String() string {
 func (*AccountUsageLimit) ProtoMessage() {}
 
 func (x *AccountUsageLimit) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_usage_proto_msgTypes[4]
+	mi := &file_lgtm_v1_usage_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -671,7 +790,7 @@ func (x *AccountUsageLimit) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AccountUsageLimit.ProtoReflect.Descriptor instead.
 func (*AccountUsageLimit) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_usage_proto_rawDescGZIP(), []int{4}
+	return file_lgtm_v1_usage_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *AccountUsageLimit) GetKey() string {
@@ -746,7 +865,7 @@ type GetUsageRequest struct {
 
 func (x *GetUsageRequest) Reset() {
 	*x = GetUsageRequest{}
-	mi := &file_lgtm_v1_usage_proto_msgTypes[5]
+	mi := &file_lgtm_v1_usage_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -758,7 +877,7 @@ func (x *GetUsageRequest) String() string {
 func (*GetUsageRequest) ProtoMessage() {}
 
 func (x *GetUsageRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_usage_proto_msgTypes[5]
+	mi := &file_lgtm_v1_usage_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -771,7 +890,7 @@ func (x *GetUsageRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetUsageRequest.ProtoReflect.Descriptor instead.
 func (*GetUsageRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_usage_proto_rawDescGZIP(), []int{5}
+	return file_lgtm_v1_usage_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *GetUsageRequest) GetFrom() *timestamppb.Timestamp {
@@ -836,7 +955,7 @@ type UsageFilter struct {
 
 func (x *UsageFilter) Reset() {
 	*x = UsageFilter{}
-	mi := &file_lgtm_v1_usage_proto_msgTypes[6]
+	mi := &file_lgtm_v1_usage_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -848,7 +967,7 @@ func (x *UsageFilter) String() string {
 func (*UsageFilter) ProtoMessage() {}
 
 func (x *UsageFilter) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_usage_proto_msgTypes[6]
+	mi := &file_lgtm_v1_usage_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -861,7 +980,7 @@ func (x *UsageFilter) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UsageFilter.ProtoReflect.Descriptor instead.
 func (*UsageFilter) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_usage_proto_rawDescGZIP(), []int{6}
+	return file_lgtm_v1_usage_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *UsageFilter) GetDimension() UsageDimension {
@@ -895,7 +1014,7 @@ type GetUsageResponse struct {
 
 func (x *GetUsageResponse) Reset() {
 	*x = GetUsageResponse{}
-	mi := &file_lgtm_v1_usage_proto_msgTypes[7]
+	mi := &file_lgtm_v1_usage_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -907,7 +1026,7 @@ func (x *GetUsageResponse) String() string {
 func (*GetUsageResponse) ProtoMessage() {}
 
 func (x *GetUsageResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_usage_proto_msgTypes[7]
+	mi := &file_lgtm_v1_usage_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -920,7 +1039,7 @@ func (x *GetUsageResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetUsageResponse.ProtoReflect.Descriptor instead.
 func (*GetUsageResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_usage_proto_rawDescGZIP(), []int{7}
+	return file_lgtm_v1_usage_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *GetUsageResponse) GetPeriodTotal() *UsageAmount {
@@ -966,7 +1085,7 @@ type UsageGroup struct {
 
 func (x *UsageGroup) Reset() {
 	*x = UsageGroup{}
-	mi := &file_lgtm_v1_usage_proto_msgTypes[8]
+	mi := &file_lgtm_v1_usage_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -978,7 +1097,7 @@ func (x *UsageGroup) String() string {
 func (*UsageGroup) ProtoMessage() {}
 
 func (x *UsageGroup) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_usage_proto_msgTypes[8]
+	mi := &file_lgtm_v1_usage_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -991,7 +1110,7 @@ func (x *UsageGroup) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UsageGroup.ProtoReflect.Descriptor instead.
 func (*UsageGroup) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_usage_proto_rawDescGZIP(), []int{8}
+	return file_lgtm_v1_usage_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *UsageGroup) GetKey() string {
@@ -1033,7 +1152,7 @@ type UsageAmount struct {
 
 func (x *UsageAmount) Reset() {
 	*x = UsageAmount{}
-	mi := &file_lgtm_v1_usage_proto_msgTypes[9]
+	mi := &file_lgtm_v1_usage_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1045,7 +1164,7 @@ func (x *UsageAmount) String() string {
 func (*UsageAmount) ProtoMessage() {}
 
 func (x *UsageAmount) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_usage_proto_msgTypes[9]
+	mi := &file_lgtm_v1_usage_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1058,7 +1177,7 @@ func (x *UsageAmount) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UsageAmount.ProtoReflect.Descriptor instead.
 func (*UsageAmount) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_usage_proto_rawDescGZIP(), []int{9}
+	return file_lgtm_v1_usage_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *UsageAmount) GetTokens() uint64 {
@@ -1104,7 +1223,7 @@ type ListUsageFindingsRequest struct {
 
 func (x *ListUsageFindingsRequest) Reset() {
 	*x = ListUsageFindingsRequest{}
-	mi := &file_lgtm_v1_usage_proto_msgTypes[10]
+	mi := &file_lgtm_v1_usage_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1116,7 +1235,7 @@ func (x *ListUsageFindingsRequest) String() string {
 func (*ListUsageFindingsRequest) ProtoMessage() {}
 
 func (x *ListUsageFindingsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_usage_proto_msgTypes[10]
+	mi := &file_lgtm_v1_usage_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1129,7 +1248,7 @@ func (x *ListUsageFindingsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListUsageFindingsRequest.ProtoReflect.Descriptor instead.
 func (*ListUsageFindingsRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_usage_proto_rawDescGZIP(), []int{10}
+	return file_lgtm_v1_usage_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *ListUsageFindingsRequest) GetHandled() bool {
@@ -1166,7 +1285,7 @@ type ListUsageFindingsResponse struct {
 
 func (x *ListUsageFindingsResponse) Reset() {
 	*x = ListUsageFindingsResponse{}
-	mi := &file_lgtm_v1_usage_proto_msgTypes[11]
+	mi := &file_lgtm_v1_usage_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1178,7 +1297,7 @@ func (x *ListUsageFindingsResponse) String() string {
 func (*ListUsageFindingsResponse) ProtoMessage() {}
 
 func (x *ListUsageFindingsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_usage_proto_msgTypes[11]
+	mi := &file_lgtm_v1_usage_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1191,7 +1310,7 @@ func (x *ListUsageFindingsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListUsageFindingsResponse.ProtoReflect.Descriptor instead.
 func (*ListUsageFindingsResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_usage_proto_rawDescGZIP(), []int{11}
+	return file_lgtm_v1_usage_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *ListUsageFindingsResponse) GetFindings() []*UsageFinding {
@@ -1241,7 +1360,7 @@ type UsageFinding struct {
 
 func (x *UsageFinding) Reset() {
 	*x = UsageFinding{}
-	mi := &file_lgtm_v1_usage_proto_msgTypes[12]
+	mi := &file_lgtm_v1_usage_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1253,7 +1372,7 @@ func (x *UsageFinding) String() string {
 func (*UsageFinding) ProtoMessage() {}
 
 func (x *UsageFinding) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_usage_proto_msgTypes[12]
+	mi := &file_lgtm_v1_usage_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1266,7 +1385,7 @@ func (x *UsageFinding) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UsageFinding.ProtoReflect.Descriptor instead.
 func (*UsageFinding) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_usage_proto_rawDescGZIP(), []int{12}
+	return file_lgtm_v1_usage_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *UsageFinding) GetId() string {
@@ -1366,7 +1485,7 @@ type UsageGuardrail struct {
 
 func (x *UsageGuardrail) Reset() {
 	*x = UsageGuardrail{}
-	mi := &file_lgtm_v1_usage_proto_msgTypes[13]
+	mi := &file_lgtm_v1_usage_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1378,7 +1497,7 @@ func (x *UsageGuardrail) String() string {
 func (*UsageGuardrail) ProtoMessage() {}
 
 func (x *UsageGuardrail) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_usage_proto_msgTypes[13]
+	mi := &file_lgtm_v1_usage_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1391,7 +1510,7 @@ func (x *UsageGuardrail) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UsageGuardrail.ProtoReflect.Descriptor instead.
 func (*UsageGuardrail) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_usage_proto_rawDescGZIP(), []int{13}
+	return file_lgtm_v1_usage_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *UsageGuardrail) GetWorkflowStepKey() string {
@@ -1423,7 +1542,7 @@ type ActOnUsageFindingRequest struct {
 
 func (x *ActOnUsageFindingRequest) Reset() {
 	*x = ActOnUsageFindingRequest{}
-	mi := &file_lgtm_v1_usage_proto_msgTypes[14]
+	mi := &file_lgtm_v1_usage_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1435,7 +1554,7 @@ func (x *ActOnUsageFindingRequest) String() string {
 func (*ActOnUsageFindingRequest) ProtoMessage() {}
 
 func (x *ActOnUsageFindingRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_usage_proto_msgTypes[14]
+	mi := &file_lgtm_v1_usage_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1448,7 +1567,7 @@ func (x *ActOnUsageFindingRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ActOnUsageFindingRequest.ProtoReflect.Descriptor instead.
 func (*ActOnUsageFindingRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_usage_proto_rawDescGZIP(), []int{14}
+	return file_lgtm_v1_usage_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *ActOnUsageFindingRequest) GetFindingId() string {
@@ -1483,7 +1602,7 @@ type ActOnUsageFindingResponse struct {
 
 func (x *ActOnUsageFindingResponse) Reset() {
 	*x = ActOnUsageFindingResponse{}
-	mi := &file_lgtm_v1_usage_proto_msgTypes[15]
+	mi := &file_lgtm_v1_usage_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1495,7 +1614,7 @@ func (x *ActOnUsageFindingResponse) String() string {
 func (*ActOnUsageFindingResponse) ProtoMessage() {}
 
 func (x *ActOnUsageFindingResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_usage_proto_msgTypes[15]
+	mi := &file_lgtm_v1_usage_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1508,7 +1627,7 @@ func (x *ActOnUsageFindingResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ActOnUsageFindingResponse.ProtoReflect.Descriptor instead.
 func (*ActOnUsageFindingResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_usage_proto_rawDescGZIP(), []int{15}
+	return file_lgtm_v1_usage_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *ActOnUsageFindingResponse) GetFinding() *UsageFinding {
@@ -1532,7 +1651,7 @@ const file_lgtm_v1_usage_proto_rawDesc = "" +
 	"\bposition\x18\x04 \x01(\v2\x15.lgtm.v1.FeedPositionR\bpositionB\b\n" +
 	"\x06change\"E\n" +
 	"\x10AccountUsageList\x121\n" +
-	"\baccounts\x18\x01 \x03(\v2\x15.lgtm.v1.AccountUsageR\baccounts\"\x8a\x03\n" +
+	"\baccounts\x18\x01 \x03(\v2\x15.lgtm.v1.AccountUsageR\baccounts\"\xbd\x03\n" +
 	"\fAccountUsage\x12\x1d\n" +
 	"\n" +
 	"account_id\x18\x01 \x01(\tR\taccountId\x12\x1b\n" +
@@ -1545,9 +1664,18 @@ const file_lgtm_v1_usage_proto_rawDesc = "" +
 	"\x06limits\x18\a \x03(\v2\x1a.lgtm.v1.AccountUsageLimitR\x06limits\x12\x0e\n" +
 	"\x02id\x18\b \x01(\tR\x02id\x12!\n" +
 	"\n" +
-	"sign_in_id\x18\t \x01(\tH\x01R\bsignInId\x88\x01\x01B\x19\n" +
+	"sign_in_id\x18\t \x01(\tH\x01R\bsignInId\x88\x01\x01\x121\n" +
+	"\x14observation_revision\x18\n" +
+	" \x01(\tR\x13observationRevisionB\x19\n" +
 	"\x17_ordinary_usage_allowedB\r\n" +
-	"\v_sign_in_id\"\x83\x03\n" +
+	"\v_sign_in_id\"\x9d\x01\n" +
+	"#ClearAccountUsageRestrictionRequest\x12$\n" +
+	"\x0eaccount_row_id\x18\x01 \x01(\tR\faccountRowId\x12\x1d\n" +
+	"\n" +
+	"account_id\x18\x02 \x01(\tR\taccountId\x121\n" +
+	"\x14observation_revision\x18\x03 \x01(\tR\x13observationRevision\"@\n" +
+	"$ClearAccountUsageRestrictionResponse\x12\x18\n" +
+	"\acleared\x18\x01 \x01(\bR\acleared\"\x83\x03\n" +
 	"\x11AccountUsageLimit\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x1e\n" +
 	"\bmodel_id\x18\x02 \x01(\tH\x00R\amodelId\x88\x01\x01\x12*\n" +
@@ -1647,9 +1775,10 @@ const file_lgtm_v1_usage_proto_rawDesc = "" +
 	"\x13UsageGuardrailScope\x12%\n" +
 	"!USAGE_GUARDRAIL_SCOPE_UNSPECIFIED\x10\x00\x12$\n" +
 	" USAGE_GUARDRAIL_SCOPE_REPOSITORY\x10\x01\x12*\n" +
-	"&USAGE_GUARDRAIL_SCOPE_ALL_REPOSITORIES\x10\x022\xe5\x02\n" +
+	"&USAGE_GUARDRAIL_SCOPE_ALL_REPOSITORIES\x10\x022\xe2\x03\n" +
 	"\fUsageService\x12\\\n" +
-	"\x11WatchAccountUsage\x12!.lgtm.v1.WatchAccountUsageRequest\x1a\".lgtm.v1.WatchAccountUsageResponse0\x01\x12?\n" +
+	"\x11WatchAccountUsage\x12!.lgtm.v1.WatchAccountUsageRequest\x1a\".lgtm.v1.WatchAccountUsageResponse0\x01\x12{\n" +
+	"\x1cClearAccountUsageRestriction\x12,.lgtm.v1.ClearAccountUsageRestrictionRequest\x1a-.lgtm.v1.ClearAccountUsageRestrictionResponse\x12?\n" +
 	"\bGetUsage\x12\x18.lgtm.v1.GetUsageRequest\x1a\x19.lgtm.v1.GetUsageResponse\x12Z\n" +
 	"\x11ListUsageFindings\x12!.lgtm.v1.ListUsageFindingsRequest\x1a\".lgtm.v1.ListUsageFindingsResponse\x12Z\n" +
 	"\x11ActOnUsageFinding\x12!.lgtm.v1.ActOnUsageFindingRequest\x1a\".lgtm.v1.ActOnUsageFindingResponseBDZBgithub.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1;lgtmv1b\x06proto3"
@@ -1667,70 +1796,74 @@ func file_lgtm_v1_usage_proto_rawDescGZIP() []byte {
 }
 
 var file_lgtm_v1_usage_proto_enumTypes = make([]protoimpl.EnumInfo, 5)
-var file_lgtm_v1_usage_proto_msgTypes = make([]protoimpl.MessageInfo, 16)
+var file_lgtm_v1_usage_proto_msgTypes = make([]protoimpl.MessageInfo, 18)
 var file_lgtm_v1_usage_proto_goTypes = []any{
-	(AccountLimitSignal)(0),           // 0: lgtm.v1.AccountLimitSignal
-	(UsageDimension)(0),               // 1: lgtm.v1.UsageDimension
-	(UsageFindingState)(0),            // 2: lgtm.v1.UsageFindingState
-	(UsageFindingAction)(0),           // 3: lgtm.v1.UsageFindingAction
-	(UsageGuardrailScope)(0),          // 4: lgtm.v1.UsageGuardrailScope
-	(*WatchAccountUsageRequest)(nil),  // 5: lgtm.v1.WatchAccountUsageRequest
-	(*WatchAccountUsageResponse)(nil), // 6: lgtm.v1.WatchAccountUsageResponse
-	(*AccountUsageList)(nil),          // 7: lgtm.v1.AccountUsageList
-	(*AccountUsage)(nil),              // 8: lgtm.v1.AccountUsage
-	(*AccountUsageLimit)(nil),         // 9: lgtm.v1.AccountUsageLimit
-	(*GetUsageRequest)(nil),           // 10: lgtm.v1.GetUsageRequest
-	(*UsageFilter)(nil),               // 11: lgtm.v1.UsageFilter
-	(*GetUsageResponse)(nil),          // 12: lgtm.v1.GetUsageResponse
-	(*UsageGroup)(nil),                // 13: lgtm.v1.UsageGroup
-	(*UsageAmount)(nil),               // 14: lgtm.v1.UsageAmount
-	(*ListUsageFindingsRequest)(nil),  // 15: lgtm.v1.ListUsageFindingsRequest
-	(*ListUsageFindingsResponse)(nil), // 16: lgtm.v1.ListUsageFindingsResponse
-	(*UsageFinding)(nil),              // 17: lgtm.v1.UsageFinding
-	(*UsageGuardrail)(nil),            // 18: lgtm.v1.UsageGuardrail
-	(*ActOnUsageFindingRequest)(nil),  // 19: lgtm.v1.ActOnUsageFindingRequest
-	(*ActOnUsageFindingResponse)(nil), // 20: lgtm.v1.ActOnUsageFindingResponse
-	(*FeedPosition)(nil),              // 21: lgtm.v1.FeedPosition
-	(*timestamppb.Timestamp)(nil),     // 22: google.protobuf.Timestamp
+	(AccountLimitSignal)(0),                      // 0: lgtm.v1.AccountLimitSignal
+	(UsageDimension)(0),                          // 1: lgtm.v1.UsageDimension
+	(UsageFindingState)(0),                       // 2: lgtm.v1.UsageFindingState
+	(UsageFindingAction)(0),                      // 3: lgtm.v1.UsageFindingAction
+	(UsageGuardrailScope)(0),                     // 4: lgtm.v1.UsageGuardrailScope
+	(*WatchAccountUsageRequest)(nil),             // 5: lgtm.v1.WatchAccountUsageRequest
+	(*WatchAccountUsageResponse)(nil),            // 6: lgtm.v1.WatchAccountUsageResponse
+	(*AccountUsageList)(nil),                     // 7: lgtm.v1.AccountUsageList
+	(*AccountUsage)(nil),                         // 8: lgtm.v1.AccountUsage
+	(*ClearAccountUsageRestrictionRequest)(nil),  // 9: lgtm.v1.ClearAccountUsageRestrictionRequest
+	(*ClearAccountUsageRestrictionResponse)(nil), // 10: lgtm.v1.ClearAccountUsageRestrictionResponse
+	(*AccountUsageLimit)(nil),                    // 11: lgtm.v1.AccountUsageLimit
+	(*GetUsageRequest)(nil),                      // 12: lgtm.v1.GetUsageRequest
+	(*UsageFilter)(nil),                          // 13: lgtm.v1.UsageFilter
+	(*GetUsageResponse)(nil),                     // 14: lgtm.v1.GetUsageResponse
+	(*UsageGroup)(nil),                           // 15: lgtm.v1.UsageGroup
+	(*UsageAmount)(nil),                          // 16: lgtm.v1.UsageAmount
+	(*ListUsageFindingsRequest)(nil),             // 17: lgtm.v1.ListUsageFindingsRequest
+	(*ListUsageFindingsResponse)(nil),            // 18: lgtm.v1.ListUsageFindingsResponse
+	(*UsageFinding)(nil),                         // 19: lgtm.v1.UsageFinding
+	(*UsageGuardrail)(nil),                       // 20: lgtm.v1.UsageGuardrail
+	(*ActOnUsageFindingRequest)(nil),             // 21: lgtm.v1.ActOnUsageFindingRequest
+	(*ActOnUsageFindingResponse)(nil),            // 22: lgtm.v1.ActOnUsageFindingResponse
+	(*FeedPosition)(nil),                         // 23: lgtm.v1.FeedPosition
+	(*timestamppb.Timestamp)(nil),                // 24: google.protobuf.Timestamp
 }
 var file_lgtm_v1_usage_proto_depIdxs = []int32{
 	7,  // 0: lgtm.v1.WatchAccountUsageResponse.all:type_name -> lgtm.v1.AccountUsageList
 	8,  // 1: lgtm.v1.WatchAccountUsageResponse.saved:type_name -> lgtm.v1.AccountUsage
-	21, // 2: lgtm.v1.WatchAccountUsageResponse.position:type_name -> lgtm.v1.FeedPosition
+	23, // 2: lgtm.v1.WatchAccountUsageResponse.position:type_name -> lgtm.v1.FeedPosition
 	8,  // 3: lgtm.v1.AccountUsageList.accounts:type_name -> lgtm.v1.AccountUsage
-	22, // 4: lgtm.v1.AccountUsage.observed_at:type_name -> google.protobuf.Timestamp
-	9,  // 5: lgtm.v1.AccountUsage.limits:type_name -> lgtm.v1.AccountUsageLimit
-	22, // 6: lgtm.v1.AccountUsageLimit.observed_at:type_name -> google.protobuf.Timestamp
-	22, // 7: lgtm.v1.AccountUsageLimit.resets_at:type_name -> google.protobuf.Timestamp
+	24, // 4: lgtm.v1.AccountUsage.observed_at:type_name -> google.protobuf.Timestamp
+	11, // 5: lgtm.v1.AccountUsage.limits:type_name -> lgtm.v1.AccountUsageLimit
+	24, // 6: lgtm.v1.AccountUsageLimit.observed_at:type_name -> google.protobuf.Timestamp
+	24, // 7: lgtm.v1.AccountUsageLimit.resets_at:type_name -> google.protobuf.Timestamp
 	0,  // 8: lgtm.v1.AccountUsageLimit.signal:type_name -> lgtm.v1.AccountLimitSignal
-	22, // 9: lgtm.v1.GetUsageRequest.from:type_name -> google.protobuf.Timestamp
-	22, // 10: lgtm.v1.GetUsageRequest.until:type_name -> google.protobuf.Timestamp
+	24, // 9: lgtm.v1.GetUsageRequest.from:type_name -> google.protobuf.Timestamp
+	24, // 10: lgtm.v1.GetUsageRequest.until:type_name -> google.protobuf.Timestamp
 	1,  // 11: lgtm.v1.GetUsageRequest.group_by:type_name -> lgtm.v1.UsageDimension
-	11, // 12: lgtm.v1.GetUsageRequest.filters:type_name -> lgtm.v1.UsageFilter
+	13, // 12: lgtm.v1.GetUsageRequest.filters:type_name -> lgtm.v1.UsageFilter
 	1,  // 13: lgtm.v1.UsageFilter.dimension:type_name -> lgtm.v1.UsageDimension
-	14, // 14: lgtm.v1.GetUsageResponse.period_total:type_name -> lgtm.v1.UsageAmount
-	14, // 15: lgtm.v1.GetUsageResponse.parent_total:type_name -> lgtm.v1.UsageAmount
-	13, // 16: lgtm.v1.GetUsageResponse.groups:type_name -> lgtm.v1.UsageGroup
-	14, // 17: lgtm.v1.UsageGroup.amount:type_name -> lgtm.v1.UsageAmount
-	17, // 18: lgtm.v1.ListUsageFindingsResponse.findings:type_name -> lgtm.v1.UsageFinding
-	14, // 19: lgtm.v1.UsageFinding.amount:type_name -> lgtm.v1.UsageAmount
-	22, // 20: lgtm.v1.UsageFinding.from:type_name -> google.protobuf.Timestamp
-	22, // 21: lgtm.v1.UsageFinding.until:type_name -> google.protobuf.Timestamp
+	16, // 14: lgtm.v1.GetUsageResponse.period_total:type_name -> lgtm.v1.UsageAmount
+	16, // 15: lgtm.v1.GetUsageResponse.parent_total:type_name -> lgtm.v1.UsageAmount
+	15, // 16: lgtm.v1.GetUsageResponse.groups:type_name -> lgtm.v1.UsageGroup
+	16, // 17: lgtm.v1.UsageGroup.amount:type_name -> lgtm.v1.UsageAmount
+	19, // 18: lgtm.v1.ListUsageFindingsResponse.findings:type_name -> lgtm.v1.UsageFinding
+	16, // 19: lgtm.v1.UsageFinding.amount:type_name -> lgtm.v1.UsageAmount
+	24, // 20: lgtm.v1.UsageFinding.from:type_name -> google.protobuf.Timestamp
+	24, // 21: lgtm.v1.UsageFinding.until:type_name -> google.protobuf.Timestamp
 	2,  // 22: lgtm.v1.UsageFinding.state:type_name -> lgtm.v1.UsageFindingState
-	18, // 23: lgtm.v1.UsageFinding.guardrail:type_name -> lgtm.v1.UsageGuardrail
+	20, // 23: lgtm.v1.UsageFinding.guardrail:type_name -> lgtm.v1.UsageGuardrail
 	3,  // 24: lgtm.v1.ActOnUsageFindingRequest.action:type_name -> lgtm.v1.UsageFindingAction
 	4,  // 25: lgtm.v1.ActOnUsageFindingRequest.scope:type_name -> lgtm.v1.UsageGuardrailScope
-	17, // 26: lgtm.v1.ActOnUsageFindingResponse.finding:type_name -> lgtm.v1.UsageFinding
+	19, // 26: lgtm.v1.ActOnUsageFindingResponse.finding:type_name -> lgtm.v1.UsageFinding
 	5,  // 27: lgtm.v1.UsageService.WatchAccountUsage:input_type -> lgtm.v1.WatchAccountUsageRequest
-	10, // 28: lgtm.v1.UsageService.GetUsage:input_type -> lgtm.v1.GetUsageRequest
-	15, // 29: lgtm.v1.UsageService.ListUsageFindings:input_type -> lgtm.v1.ListUsageFindingsRequest
-	19, // 30: lgtm.v1.UsageService.ActOnUsageFinding:input_type -> lgtm.v1.ActOnUsageFindingRequest
-	6,  // 31: lgtm.v1.UsageService.WatchAccountUsage:output_type -> lgtm.v1.WatchAccountUsageResponse
-	12, // 32: lgtm.v1.UsageService.GetUsage:output_type -> lgtm.v1.GetUsageResponse
-	16, // 33: lgtm.v1.UsageService.ListUsageFindings:output_type -> lgtm.v1.ListUsageFindingsResponse
-	20, // 34: lgtm.v1.UsageService.ActOnUsageFinding:output_type -> lgtm.v1.ActOnUsageFindingResponse
-	31, // [31:35] is the sub-list for method output_type
-	27, // [27:31] is the sub-list for method input_type
+	9,  // 28: lgtm.v1.UsageService.ClearAccountUsageRestriction:input_type -> lgtm.v1.ClearAccountUsageRestrictionRequest
+	12, // 29: lgtm.v1.UsageService.GetUsage:input_type -> lgtm.v1.GetUsageRequest
+	17, // 30: lgtm.v1.UsageService.ListUsageFindings:input_type -> lgtm.v1.ListUsageFindingsRequest
+	21, // 31: lgtm.v1.UsageService.ActOnUsageFinding:input_type -> lgtm.v1.ActOnUsageFindingRequest
+	6,  // 32: lgtm.v1.UsageService.WatchAccountUsage:output_type -> lgtm.v1.WatchAccountUsageResponse
+	10, // 33: lgtm.v1.UsageService.ClearAccountUsageRestriction:output_type -> lgtm.v1.ClearAccountUsageRestrictionResponse
+	14, // 34: lgtm.v1.UsageService.GetUsage:output_type -> lgtm.v1.GetUsageResponse
+	18, // 35: lgtm.v1.UsageService.ListUsageFindings:output_type -> lgtm.v1.ListUsageFindingsResponse
+	22, // 36: lgtm.v1.UsageService.ActOnUsageFinding:output_type -> lgtm.v1.ActOnUsageFindingResponse
+	32, // [32:37] is the sub-list for method output_type
+	27, // [27:32] is the sub-list for method input_type
 	27, // [27:27] is the sub-list for extension type_name
 	27, // [27:27] is the sub-list for extension extendee
 	0,  // [0:27] is the sub-list for field type_name
@@ -1748,16 +1881,16 @@ func file_lgtm_v1_usage_proto_init() {
 		(*WatchAccountUsageResponse_RemovedId)(nil),
 	}
 	file_lgtm_v1_usage_proto_msgTypes[3].OneofWrappers = []any{}
-	file_lgtm_v1_usage_proto_msgTypes[4].OneofWrappers = []any{}
-	file_lgtm_v1_usage_proto_msgTypes[5].OneofWrappers = []any{}
-	file_lgtm_v1_usage_proto_msgTypes[9].OneofWrappers = []any{}
+	file_lgtm_v1_usage_proto_msgTypes[6].OneofWrappers = []any{}
+	file_lgtm_v1_usage_proto_msgTypes[7].OneofWrappers = []any{}
+	file_lgtm_v1_usage_proto_msgTypes[11].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_lgtm_v1_usage_proto_rawDesc), len(file_lgtm_v1_usage_proto_rawDesc)),
 			NumEnums:      5,
-			NumMessages:   16,
+			NumMessages:   18,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

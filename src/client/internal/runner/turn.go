@@ -97,7 +97,7 @@ func (r *Runner) admitTurnWith(agent, start string, turn, dispatchOrder uint64, 
 		return nil, errRunnerStopping
 	}
 	l := r.leads[start]
-	if l == nil || l.agent != agent || l.preparing || l.session == nil ||
+	if l == nil || l.agent != agent || l.preparing || l.agyRestarting || l.session == nil ||
 		l.endReason != 0 || !l.turn.finished && l.turn.report == nil || turn == l.turn.number ||
 		dispatchOrder == 0 && turn <= l.latest || dispatchOrder != 0 && dispatchOrder <= l.dispatchOrder {
 		return r.action(func(ctx context.Context) (linkv1.CommandOutcome, error) {
@@ -133,14 +133,32 @@ func (r *Runner) runPrompt(ctx context.Context, l *lead, t *runnerTurn, text str
 		return actionFailed, ctx.Err()
 	case <-t.previous:
 	}
-	reply, err := r.writePrompt(ctx, l, t, l.session, text, canStart)
+	var reply <-chan linkv1.TurnOutcome
+	r.mu.Lock()
+	session := l.session
+	r.mu.Unlock()
+	err := r.refreshAntigravityBeforePrompt(ctx, l, session)
+	if err == nil {
+		r.mu.Lock()
+		session = l.session
+		r.mu.Unlock()
+		reply, err = r.writePrompt(ctx, l, t, session, text, canStart)
+	}
 	r.mu.Lock()
 	partial := t.partial
 	// A checkout that was replaced since the last turn refuses the prompt before its first byte.
 	// The agent then ends with that reason, which closes issue 1815.
-	changed := err != nil && !t.writing && errors.Is(err, acpFolderChanged)
-	if changed && l.endReason == 0 && !l.interrupted {
-		r.signalEndLocked(l, reasonChanged, true)
+	reason := linkv1.AgentReportReason_AGENT_REPORT_REASON_UNSPECIFIED
+	if !t.writing {
+		switch {
+		case errors.Is(err, acpFolderChanged):
+			reason = reasonChanged
+		case session != nil && session.harness == antigravityHarness && errors.Is(err, acpSignedOut):
+			reason = linkv1.AgentReportReason_AGENT_REPORT_REASON_SIGNED_OUT
+		}
+	}
+	if reason != 0 && l.endReason == 0 && !l.interrupted {
+		r.signalEndLocked(l, reason, true)
 		if !l.preparing {
 			r.startReleaseLocked(l, releaseEvidence{Reason: l.endReason})
 		}
@@ -164,7 +182,7 @@ func (r *Runner) runPrompt(ctx context.Context, l *lead, t *runnerTurn, text str
 		return actionDone, nil
 	case partial:
 		return actionDone, waitRelease(ctx, job)
-	case changed && job != nil:
+	case reason != 0 && job != nil:
 		return actionFailed, waitRelease(ctx, job)
 	case errors.Is(err, errPromptExpired):
 		return actionExpired, nil

@@ -81,6 +81,7 @@ const (
 	frameAttached = 'a' // oldest, next
 	frameOutput   = 'o' // offset, bytes
 	frameExit     = 'x' // exit code
+	frameContext  = 'm' // latest screened shell context
 	frameTaken    = 't' // nothing: a newer attachment took the terminal
 	frameInput    = 'i' // bytes
 	frameResize   = 'r' // columns, rows
@@ -271,7 +272,11 @@ func removeSocket(path string) {
 		return
 	}
 	_ = os.Remove(path)
-	_ = os.Remove(filepath.Dir(path))
+	dir := filepath.Dir(path)
+	for _, file := range []string{"bashrc", ".zshenv", ".zprofile", ".zshrc", ".zlogin"} {
+		_ = os.Remove(filepath.Join(dir, file))
+	}
+	_ = os.Remove(dir)
 }
 
 // socketBase is the folder of the keepers' socket folders: the user's runtime folder when there is
@@ -510,13 +515,15 @@ func dial(ctx context.Context, rec record, mode byte, offset uint64) (net.Conn, 
 	return conn, nil
 }
 
-// Event is one piece of a terminal's output, or the end of its shell.
+// Event is one piece of a terminal's output, a context snapshot, or the end of its shell.
 type Event struct {
 	// Offset is the offset of the first byte of Data. An offset beyond the end of the previous
 	// event says that the output between them is no longer kept.
 	Offset uint64
 	// Data is at most ChunkBytes of output.
 	Data []byte
+	// Context is the current owner shell snapshot, independent of the output offset.
+	Context *ShellContext
 	// Exited says that the shell ended, with ExitCode: its exit status, or 128 and the number of the
 	// signal that ended it.
 	Exited   bool
@@ -544,6 +551,11 @@ func (a *Attachment) Receive() (Event, error) {
 	switch {
 	case kind == frameOutput && len(payload) > 8:
 		return Event{Offset: binary.BigEndian.Uint64(payload), Data: payload[8:]}, nil
+	case kind == frameContext && len(payload) <= contextFrameLimit:
+		var snapshot ShellContext
+		if json.Unmarshal(payload, &snapshot) == nil && snapshot.Sequence != 0 {
+			return Event{Context: &snapshot}, nil
+		}
 	case kind == frameExit && len(payload) == 4:
 		return Event{Exited: true, ExitCode: int32(binary.BigEndian.Uint32(payload))}, nil
 	case kind == frameTaken:
@@ -633,13 +645,15 @@ type keeper struct {
 	secret   []byte
 	cmd      *exec.Cmd
 	master   *os.File
+	metadata *os.File
 	listener net.Listener
 	socket   string
 	record   string
 
-	mu   sync.Mutex
-	cond *sync.Cond
-	ring *Ring
+	mu      sync.Mutex
+	cond    *sync.Cond
+	ring    *Ring
+	context ShellContext
 	// current is the attachment that receives the output, or nil.
 	current *attached
 	// lastSeen is when the last attachment ended, or when the keeper started.
@@ -674,11 +688,32 @@ func startKeeper(h handoff, secret []byte) (*keeper, error) {
 	cmd.Args = []string{"-" + filepath.Base(h.Shell)}
 	cmd.Env = h.Env
 	cmd.Dir = h.Cwd
+	dir, err := os.MkdirTemp(h.SocketBase, socketPrefix)
+	if err != nil {
+		return nil, ErrStart
+	}
+	socket := filepath.Join(dir, socketName)
+	metadata, writer, err := configureMetadata(cmd, dir)
+	if err != nil {
+		removeSocket(socket)
+		return nil, ErrStart
+	}
+	if writer != nil {
+		defer writer.Close()
+	}
 	master, err := pty.StartWithSize(cmd, &pty.Winsize{Cols: h.Cols, Rows: h.Rows})
 	if err != nil {
+		if metadata != nil {
+			_ = metadata.Close()
+		}
+		removeSocket(socket)
 		return nil, err
 	}
-	k := &keeper{h: h, secret: secret, cmd: cmd, master: master, ring: NewRing(RingBytes), lastSeen: time.Now()}
+	k := &keeper{
+		h: h, secret: secret, cmd: cmd, master: master, metadata: metadata, socket: socket,
+		ring: NewRing(RingBytes), lastSeen: time.Now(),
+		context: ShellContext{Sequence: 1, Directory: directoryLabel(h.Cwd), StartingDirectory: true},
+	}
 	k.cond = sync.NewCond(&k.mu)
 	fail := func() (*keeper, error) {
 		_ = unix.Kill(-cmd.Process.Pid, unix.SIGKILL)
@@ -686,11 +721,6 @@ func startKeeper(h handoff, secret []byte) (*keeper, error) {
 		k.cleanup()
 		return nil, ErrStart
 	}
-	dir, err := os.MkdirTemp(h.SocketBase, socketPrefix)
-	if err != nil {
-		return fail()
-	}
-	k.socket = filepath.Join(dir, socketName)
 	if k.listener, err = net.Listen("unix", k.socket); err != nil {
 		return fail()
 	}
@@ -710,6 +740,9 @@ func startKeeper(h handoff, secret []byte) (*keeper, error) {
 // serve runs the keeper until its shell ended and the end was delivered or waited for long enough.
 func (k *keeper) serve() int {
 	readerDone := make(chan struct{})
+	if k.metadata != nil {
+		go k.readMetadata()
+	}
 	go k.readOutput(readerDone)
 	go k.wait(readerDone)
 	go k.accept()
@@ -751,6 +784,9 @@ func maxTime(a, b time.Time) time.Time {
 
 // cleanup removes the record and the socket. The shell ended or is killed.
 func (k *keeper) cleanup() {
+	if k.metadata != nil {
+		_ = k.metadata.Close()
+	}
 	if k.listener != nil {
 		_ = k.listener.Close()
 	}
@@ -803,6 +839,10 @@ func (k *keeper) wait(readerDone <-chan struct{}) {
 	_ = k.master.Close()
 	k.mu.Lock()
 	k.ended, k.endedAt, k.code = true, time.Now(), code
+	if k.context.Command != "" {
+		k.context.Sequence++
+		k.context.Command = ""
+	}
 	k.cond.Broadcast()
 	k.mu.Unlock()
 }
@@ -907,9 +947,10 @@ func (k *keeper) send(a *attached, cursor, oldest, next uint64) {
 		k.detach(a)
 		return
 	}
+	var sequence uint64
 	for {
 		k.mu.Lock()
-		for !a.gone && cursor >= k.ring.Next() && !k.ended {
+		for !a.gone && cursor >= k.ring.Next() && sequence == k.context.Sequence && !k.ended {
 			k.cond.Wait()
 		}
 		if a.gone {
@@ -919,7 +960,16 @@ func (k *keeper) send(a *attached, cursor, oldest, next uint64) {
 		start, data := k.ring.Since(cursor, ChunkBytes)
 		finished := k.ended && start+uint64(len(data)) >= k.ring.Next()
 		code := k.code
+		snapshot := k.context
 		k.mu.Unlock()
+		if sequence != snapshot.Sequence {
+			payload, err := json.Marshal(snapshot)
+			if err != nil || a.write(frameContext, payload) != nil {
+				k.detach(a)
+				return
+			}
+			sequence = snapshot.Sequence
+		}
 		if len(data) > 0 {
 			if a.write(frameOutput, append(binary.BigEndian.AppendUint64(nil, start), data...)) != nil {
 				k.detach(a)

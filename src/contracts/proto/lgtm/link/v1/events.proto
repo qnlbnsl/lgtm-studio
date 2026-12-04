@@ -251,7 +251,7 @@ message HarnessesFound {
 
 // Harness is one harness the machine looked for.
 message Harness {
-  // "claude", "codex", "gemini" or "cursor". At most 32 bytes.
+  // "claude", "codex", "antigravity" or "cursor". At most 32 bytes.
   string name = 1;
   // Its version, at most 64 bytes. Absent when the harness is not installed, or when its
   // version could not be read.

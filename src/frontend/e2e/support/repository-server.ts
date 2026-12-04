@@ -14,6 +14,7 @@ import { Code, ConnectError, cors, type ConnectRouter, type ConnectRouterOptions
 import { ClientService, ClientState, type Client, type WatchClientsResponse, type WatchClientsResponseSchema } from '@lgtm/api/clients';
 import { ProjectService, type WatchRepositoriesResponseSchema } from '@lgtm/api/projects';
 import { SessionService, SignInResult, type GetServerResponse } from '@lgtm/api/session';
+import { SettingsService, SiteApplyState, type ServiceSettings, type WatchServiceSettingsResponseSchema } from '@lgtm/api/settings';
 import { test as base, type Page } from '@playwright/test';
 import { build, type Plugin } from 'vite';
 import type { currentRepositorySnapshot, refreshRepositories } from '../../src/server/sync';
@@ -435,7 +436,7 @@ export const sessionProcedure = {
   scan: `/${ClientService.typeName}/${ClientService.method.scanClientHarnesses.name}`,
   restart: `/${ClientService.typeName}/${ClientService.method.reconnectClient.name}`,
 } as const;
-type SessionMethod = keyof typeof sessionProcedure | 'repositories';
+type SessionMethod = keyof typeof sessionProcedure | 'repositories' | 'settings';
 type CookieObservation = 'missing' | 'accepted' | 'unexpected';
 interface SessionCall { listener: string; method: SessionMethod; cookie: CookieObservation; machineId?: string }
 
@@ -444,9 +445,9 @@ export function sessionRegistry() {
 }
 
 // Each listener can hold one request per procedure. Call records contain only cookie classifications.
-export async function serveRepositorySession({ pageOrigin, hostname, listener, registry, clients = [], sample = false, controlled }: {
+export async function serveRepositorySession({ pageOrigin, hostname, listener, registry, clients = [], sample = false, controlled, websiteSettings }: {
   pageOrigin: string; hostname: string; listener: string; registry: ReturnType<typeof sessionRegistry>;
-  clients?: Client[]; sample?: boolean;
+  clients?: Client[]; sample?: boolean; websiteSettings?: ServiceSettings;
   controlled?: {
     services: string[];
     machines: (signal: AbortSignal) => AsyncIterable<MessageInitShape<typeof WatchClientsResponseSchema>>;
@@ -464,6 +465,7 @@ export async function serveRepositorySession({ pageOrigin, hostname, listener, r
   let watchCount = 0;
   let tokenCount = 0;
   const refusals = new Map<SessionMethod, Code>();
+  const settingsWatchers = new Set<(frame: MessageInitShape<typeof WatchServiceSettingsResponseSchema>) => void>();
 
   async function record(method: SessionMethod, headers: Headers, signal: AbortSignal, protect = true, machineId?: string) {
     const cookie = (headers.get('cookie') ?? '').split(/; */).find((pair) => pair.startsWith(cookieName + '='));
@@ -490,7 +492,8 @@ export async function serveRepositorySession({ pageOrigin, hostname, listener, r
       router.service(SessionService, {
         async getServer(_request, context) {
           const signedIn = await record('discovery', context.requestHeader, context.signal, false);
-          return { product: 'lgtm-studio', contract: 1, sample, signedIn, services: controlled?.services ?? (sample ? [] : [ProjectService.typeName]) };
+          const services = controlled?.services ?? (sample ? [] : [ProjectService.typeName]);
+          return { product: 'lgtm-studio', contract: 1, sample, signedIn, services: websiteSettings ? [...services, SettingsService.typeName] : services };
         },
         async signIn(_request, context) {
           await record('signIn', context.requestHeader, context.signal, false);
@@ -561,6 +564,40 @@ export async function serveRepositorySession({ pageOrigin, hostname, listener, r
           }
           yield { change: { case: 'all', value: { repositories: [] } } };
           await untilAborted(context.signal);
+        },
+      });
+      if (websiteSettings) router.service(SettingsService, {
+        async *watchServiceSettings(_request, context) {
+          await record('settings', context.requestHeader, context.signal);
+          const aborted = untilAborted(context.signal);
+          const view = () => ({ settings: websiteSettings, effectiveSiteEnabled: true, effectiveSitePort: 8787,
+            siteApplyState: websiteSettings.siteEnabled && websiteSettings.sitePort === 8787 ? SiteApplyState.APPLIED : SiteApplyState.PENDING });
+          const changes: MessageInitShape<typeof WatchServiceSettingsResponseSchema>[] = [];
+          let changed = barrier();
+          const push = (frame: MessageInitShape<typeof WatchServiceSettingsResponseSchema>) => { changes.push(frame); changed.open(); };
+          settingsWatchers.add(push);
+          try {
+            yield { change: { case: 'all', value: { views: [view()] } } };
+            while (!context.signal.aborted) {
+              if (!changes.length) await Promise.race([changed.reached, aborted]);
+              const next = changes.shift();
+              if (!changes.length) changed = barrier();
+              if (next) yield next;
+            }
+          } finally {
+            settingsWatchers.delete(push);
+          }
+        },
+        async setServiceSettings(request, context) {
+          await record('settings', context.requestHeader, context.signal);
+          if (request.baseRevision !== websiteSettings.revision || !request.settings) throw new ConnectError('The settings changed.', Code.Aborted);
+          const revision = websiteSettings.revision + 1n;
+          Object.assign(websiteSettings, request.settings, { revision });
+          const pending = !websiteSettings.siteEnabled || websiteSettings.sitePort !== 8787;
+          const view = { settings: websiteSettings, effectiveSiteEnabled: true, effectiveSitePort: 8787,
+            siteApplyState: pending ? SiteApplyState.PENDING : SiteApplyState.APPLIED };
+          settingsWatchers.forEach((notify) => notify({ change: { case: 'saved', value: view } }));
+          return { settings: websiteSettings };
         },
       });
     },

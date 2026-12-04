@@ -161,10 +161,12 @@ type runLogs struct {
 	root   string
 	runID  string
 	files  map[[2]uint32]*logFile
+	active *logFile
+	writer *os.File
 }
 
 type logFile struct {
-	file    *os.File
+	path    string
 	written int64
 	cut     bool
 }
@@ -177,17 +179,30 @@ func openLogs(root, runID string, plan []*linkv1.ActionJobPlan) (*runLogs, error
 	}
 	logs := &runLogs{folder: folder, root: root, runID: runID, files: make(map[[2]uint32]*logFile)}
 	for j, job := range plan {
-		for s := range job.GetSteps() {
-			path := logPath(root, runID, uint32(j), uint32(s))
-			file, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
-			if err != nil {
-				logs.close()
-				return nil, err
-			}
-			logs.files[[2]uint32{uint32(j), uint32(s)}] = &logFile{file: file}
+		if err := logs.addJob(j, job); err != nil {
+			logs.close()
+			return nil, err
 		}
 	}
 	return logs, nil
+}
+
+func (l *runLogs) addJob(index int, job *linkv1.ActionJobPlan) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for step := range job.GetSteps() {
+		key := [2]uint32{uint32(index), uint32(step)}
+		path := logPath(l.root, l.runID, key[0], key[1])
+		file, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+		if err != nil {
+			return err
+		}
+		if err := file.Close(); err != nil {
+			return err
+		}
+		l.files[key] = &logFile{path: path}
+	}
+	return nil
 }
 
 // write appends output to one step's log, within its limit.
@@ -201,11 +216,19 @@ func (l *runLogs) write(job, step uint32, data []byte) {
 	if target == nil || target.cut {
 		return
 	}
+	if target != l.active {
+		l.closeWriter()
+		file, err := os.OpenFile(target.path, os.O_WRONLY|os.O_APPEND, 0o600)
+		if err != nil {
+			return
+		}
+		l.active, l.writer = target, file
+	}
 	if target.written+int64(len(data)) > maxLogBytes {
 		target.cut = true
 		data = []byte(logCutLine)
 	}
-	n, _ := target.file.Write(data)
+	n, _ := l.writer.Write(data)
 	target.written += int64(n)
 }
 
@@ -216,10 +239,15 @@ func (l *runLogs) close() {
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	for key, target := range l.files {
-		_ = target.file.Close()
-		delete(l.files, key)
+	l.closeWriter()
+	clear(l.files)
+}
+
+func (l *runLogs) closeWriter() {
+	if l.writer != nil {
+		_ = l.writer.Close()
 	}
+	l.active, l.writer = nil, nil
 }
 
 // validRunID accepts a lowercase universally unique identifier.

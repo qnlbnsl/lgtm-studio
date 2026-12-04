@@ -24,7 +24,7 @@ func TestApplyFactsAndHarnesses(t *testing.T) {
 	inventory := &linkv1.HarnessesFound{Harnesses: []*linkv1.Harness{
 		{Name: "codex", Version: proto.String("")},
 		{Name: "claude"},
-		{Name: "gemini", Version: proto.String("2.4")},
+		{Name: "antigravity", Version: proto.String("2.4")},
 	}}
 	wireFacts := proto.CloneOf(facts)
 	wireInventory := proto.CloneOf(inventory)

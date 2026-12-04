@@ -67,6 +67,9 @@ const (
 	FileServiceRestoreArchivedProcedure = "/lgtm.v1.FileService/RestoreArchived"
 	// GitServiceGetGitStatusProcedure is the fully-qualified name of the GitService's GetGitStatus RPC.
 	GitServiceGetGitStatusProcedure = "/lgtm.v1.GitService/GetGitStatus"
+	// GitServiceOperateGitRemoteProcedure is the fully-qualified name of the GitService's
+	// OperateGitRemote RPC.
+	GitServiceOperateGitRemoteProcedure = "/lgtm.v1.GitService/OperateGitRemote"
 	// GitServiceGetGitDiffProcedure is the fully-qualified name of the GitService's GetGitDiff RPC.
 	GitServiceGetGitDiffProcedure = "/lgtm.v1.GitService/GetGitDiff"
 	// GitServiceListCommitsProcedure is the fully-qualified name of the GitService's ListCommits RPC.
@@ -490,6 +493,9 @@ func (UnimplementedFileServiceHandler) RestoreArchived(context.Context, *connect
 type GitServiceClient interface {
 	// GetGitStatus reads the status of a checkout. It only reads.
 	GetGitStatus(context.Context, *connect.Request[v1.GetGitStatusRequest]) (*connect.Response[v1.GetGitStatusResponse], error)
+	// OperateGitRemote requires Lgtm-Request-Key. A replay returns the recorded result, which may
+	// advance from pending or unknown to a settled outcome. Reuse the key to check settlement.
+	OperateGitRemote(context.Context, *connect.Request[v1.OperateGitRemoteRequest]) (*connect.Response[v1.OperateGitRemoteResponse], error)
 	// GetGitDiff reads the difference of one file. It only reads.
 	GetGitDiff(context.Context, *connect.Request[v1.GetGitDiffRequest]) (*connect.Response[v1.GetGitDiffResponse], error)
 	// ListCommits reads a page of the history. It only reads.
@@ -534,6 +540,12 @@ func NewGitServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...
 			httpClient,
 			baseURL+GitServiceGetGitStatusProcedure,
 			connect.WithSchema(gitServiceMethods.ByName("GetGitStatus")),
+			connect.WithClientOptions(opts...),
+		),
+		operateGitRemote: connect.NewClient[v1.OperateGitRemoteRequest, v1.OperateGitRemoteResponse](
+			httpClient,
+			baseURL+GitServiceOperateGitRemoteProcedure,
+			connect.WithSchema(gitServiceMethods.ByName("OperateGitRemote")),
 			connect.WithClientOptions(opts...),
 		),
 		getGitDiff: connect.NewClient[v1.GetGitDiffRequest, v1.GetGitDiffResponse](
@@ -620,6 +632,7 @@ func NewGitServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...
 // gitServiceClient implements GitServiceClient.
 type gitServiceClient struct {
 	getGitStatus          *connect.Client[v1.GetGitStatusRequest, v1.GetGitStatusResponse]
+	operateGitRemote      *connect.Client[v1.OperateGitRemoteRequest, v1.OperateGitRemoteResponse]
 	getGitDiff            *connect.Client[v1.GetGitDiffRequest, v1.GetGitDiffResponse]
 	listCommits           *connect.Client[v1.ListCommitsRequest, v1.ListCommitsResponse]
 	getCommit             *connect.Client[v1.GetCommitRequest, v1.GetCommitResponse]
@@ -638,6 +651,11 @@ type gitServiceClient struct {
 // GetGitStatus calls lgtm.v1.GitService.GetGitStatus.
 func (c *gitServiceClient) GetGitStatus(ctx context.Context, req *connect.Request[v1.GetGitStatusRequest]) (*connect.Response[v1.GetGitStatusResponse], error) {
 	return c.getGitStatus.CallUnary(ctx, req)
+}
+
+// OperateGitRemote calls lgtm.v1.GitService.OperateGitRemote.
+func (c *gitServiceClient) OperateGitRemote(ctx context.Context, req *connect.Request[v1.OperateGitRemoteRequest]) (*connect.Response[v1.OperateGitRemoteResponse], error) {
+	return c.operateGitRemote.CallUnary(ctx, req)
 }
 
 // GetGitDiff calls lgtm.v1.GitService.GetGitDiff.
@@ -709,6 +727,9 @@ func (c *gitServiceClient) GenerateCommitMessage(ctx context.Context, req *conne
 type GitServiceHandler interface {
 	// GetGitStatus reads the status of a checkout. It only reads.
 	GetGitStatus(context.Context, *connect.Request[v1.GetGitStatusRequest]) (*connect.Response[v1.GetGitStatusResponse], error)
+	// OperateGitRemote requires Lgtm-Request-Key. A replay returns the recorded result, which may
+	// advance from pending or unknown to a settled outcome. Reuse the key to check settlement.
+	OperateGitRemote(context.Context, *connect.Request[v1.OperateGitRemoteRequest]) (*connect.Response[v1.OperateGitRemoteResponse], error)
 	// GetGitDiff reads the difference of one file. It only reads.
 	GetGitDiff(context.Context, *connect.Request[v1.GetGitDiffRequest]) (*connect.Response[v1.GetGitDiffResponse], error)
 	// ListCommits reads a page of the history. It only reads.
@@ -749,6 +770,12 @@ func NewGitServiceHandler(svc GitServiceHandler, opts ...connect.HandlerOption) 
 		GitServiceGetGitStatusProcedure,
 		svc.GetGitStatus,
 		connect.WithSchema(gitServiceMethods.ByName("GetGitStatus")),
+		connect.WithHandlerOptions(opts...),
+	)
+	gitServiceOperateGitRemoteHandler := connect.NewUnaryHandler(
+		GitServiceOperateGitRemoteProcedure,
+		svc.OperateGitRemote,
+		connect.WithSchema(gitServiceMethods.ByName("OperateGitRemote")),
 		connect.WithHandlerOptions(opts...),
 	)
 	gitServiceGetGitDiffHandler := connect.NewUnaryHandler(
@@ -833,6 +860,8 @@ func NewGitServiceHandler(svc GitServiceHandler, opts ...connect.HandlerOption) 
 		switch r.URL.Path {
 		case GitServiceGetGitStatusProcedure:
 			gitServiceGetGitStatusHandler.ServeHTTP(w, r)
+		case GitServiceOperateGitRemoteProcedure:
+			gitServiceOperateGitRemoteHandler.ServeHTTP(w, r)
 		case GitServiceGetGitDiffProcedure:
 			gitServiceGetGitDiffHandler.ServeHTTP(w, r)
 		case GitServiceListCommitsProcedure:
@@ -870,6 +899,10 @@ type UnimplementedGitServiceHandler struct{}
 
 func (UnimplementedGitServiceHandler) GetGitStatus(context.Context, *connect.Request[v1.GetGitStatusRequest]) (*connect.Response[v1.GetGitStatusResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.GitService.GetGitStatus is not implemented"))
+}
+
+func (UnimplementedGitServiceHandler) OperateGitRemote(context.Context, *connect.Request[v1.OperateGitRemoteRequest]) (*connect.Response[v1.OperateGitRemoteResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.GitService.OperateGitRemote is not implemented"))
 }
 
 func (UnimplementedGitServiceHandler) GetGitDiff(context.Context, *connect.Request[v1.GetGitDiffRequest]) (*connect.Response[v1.GetGitDiffResponse], error) {

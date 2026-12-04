@@ -92,9 +92,9 @@ type Options struct {
 	// Check resolves the checkout of a run, which must be a checkout that the client knows. Nil
 	// takes an absolute folder as it is.
 	Check func(ctx context.Context, path string) (string, error)
-	// Token returns GITHUB_TOKEN for a run in the checkout: the token of the account that pushes.
+	// Token returns GITHUB_TOKEN for the registered folder: the token of the account that pushes.
 	// Nil, or an empty token, leaves the secret empty.
-	Token func(ctx context.Context, checkout string) (string, error)
+	Token func(ctx context.Context, folderID string) (string, error)
 	// Logger receives the runner's faults. Nil discards them.
 	Logger *slog.Logger
 	// Minute is the length of a minute of a time limit. Tests shorten it.
@@ -255,6 +255,7 @@ func (r *Runner) Run(request *linkv1.RunAction, emit Emit) linkv1.CommandOutcome
 		worktree: filepath.Join(r.opts.Workspace, worktreesFolder, id),
 		events:   newQueue(),
 		keyed:    make(map[string]int),
+		request:  proto.CloneOf(request),
 	}
 	r.mu.Lock()
 	if r.current != nil {
@@ -321,6 +322,14 @@ func (r *Runner) findProgram() (string, string) {
 		return known, ""
 	}
 	program := r.opts.Program
+	if program == "" {
+		if executable, err := os.Executable(); err == nil {
+			sibling := filepath.Join(filepath.Dir(executable), "lgtm-act")
+			if info, err := os.Stat(sibling); err == nil && info.Mode().IsRegular() {
+				program = sibling
+			}
+		}
+	}
 	if program == "" {
 		found, err := exec.LookPath("act")
 		if err != nil {
@@ -482,6 +491,7 @@ type run struct {
 	scratch  string
 	worktree string
 	events   *queue
+	request  *linkv1.RunAction
 
 	mu        sync.Mutex
 	cancelled bool
@@ -491,6 +501,8 @@ type run struct {
 	// The plan and what the runner reported, which only the reader changes.
 	jobs    []*jobState
 	keyed   map[string]int
+	dynamic map[string]Job
+	planErr string
 	pending *linkv1.ActionStepChanged
 	pendJob int
 	logs    *runLogs
@@ -578,7 +590,8 @@ func (c *run) runAll() *linkv1.ActionRunEnded {
 	if err := os.MkdirAll(parent, 0o700); err != nil {
 		return errored(reasonPrepare)
 	}
-	for _, folder := range []string{c.scratch, filepath.Join(c.scratch, "cache"), filepath.Join(c.scratch, "reports")} {
+	artifacts := filepath.Join(c.scratch, "artifacts")
+	for _, folder := range []string{c.scratch, filepath.Join(c.scratch, "cache"), filepath.Join(c.scratch, "reports"), artifacts} {
 		if err := os.MkdirAll(folder, 0o700); err != nil {
 			return errored(reasonPrepare)
 		}
@@ -599,6 +612,17 @@ func (c *run) runAll() *linkv1.ActionRunEnded {
 	if workflow.root == nil || len(workflow.Jobs) == 0 {
 		return errored(reasonNotWorkflow)
 	}
+	if event := workflow.File.GetManualEvent(); event == "workflow_call" || event == "workflow_run" {
+		on := mapValue(workflow.root.Content[0], "on")
+		if !declaresEvent(on, "push") && !declaresEvent(on, "pull_request") &&
+			!declaresEvent(on, "schedule") && !declaresEvent(on, "workflow_dispatch") {
+			return errored("The action requires the unsupported trigger " + event + ".")
+		}
+	}
+	event, payload, eventArgs, err := c.event(workflow)
+	if err != nil {
+		return errored("The action event or its inputs are not supported.")
+	}
 	plan, reason := c.makePlan(workflow)
 	if reason != "" {
 		return errored(reason)
@@ -611,16 +635,17 @@ func (c *run) runAll() *linkv1.ActionRunEnded {
 	none := filepath.Join(c.scratch, "none")
 	secrets := filepath.Join(c.scratch, "secrets")
 	token := ""
-	if r.opts.Token != nil {
-		if found, err := r.opts.Token(r.ctx, c.main); err == nil && !strings.ContainsAny(found, "\n\r\x00") {
+	if r.opts.Token != nil && c.request.GetFolderId() != "" {
+		ctx, cancel := context.WithTimeout(r.ctx, 15*time.Second)
+		if found, err := r.opts.Token(ctx, c.request.GetFolderId()); err == nil && !strings.ContainsAny(found, "\n\r\x00") {
 			token = found
 		}
+		cancel()
 	}
-	secretText := ""
-	if token != "" {
-		secretText = "GITHUB_TOKEN=" + token + "\n"
-	}
-	for path, text := range map[string]string{copyPath: string(prepared), none: "", secrets: secretText} {
+	// An explicit empty value stops act from looking up a credential through the GitHub command.
+	secretText := "GITHUB_TOKEN=" + token + "\n"
+	for path, text := range map[string]string{copyPath: string(prepared), none: "", secrets: secretText,
+		filepath.Join(c.scratch, "event.json"): string(payload)} {
 		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
 			return errored(reasonPrepare)
 		}
@@ -634,15 +659,17 @@ func (c *run) runAll() *linkv1.ActionRunEnded {
 	c.counts = NewCounts(filepath.Join(c.scratch, "reports"))
 	c.events.push(&linkv1.Event{HappenedAt: timestamppb.Now(), Report: &linkv1.Event_ActionRunStarted{ActionRunStarted: &linkv1.ActionRunStarted{RunId: c.id, Jobs: plan}}})
 
-	event := workflow.Event
-	if event == "" {
-		event = "push"
+	port, err := artifactPort()
+	if err != nil {
+		return errored(reasonPrepare)
 	}
 	args := []string{event, "-W", copyPath, "-C", c.worktree, "--json",
 		"-P", hostLabel + "=-self-hosted",
 		"--action-cache-path", filepath.Join(c.scratch, "cache"),
+		"--artifact-server-path", artifacts, "--artifact-server-addr", artifactAddress, "--artifact-server-port", port,
 		"--no-cache-server", "--concurrent-jobs", "1",
 		"--secret-file", secrets, "--env-file", none, "--var-file", none, "--input-file", none}
+	args = append(args, eventArgs...)
 	if c.branch != "" {
 		args = append(args, "--env", "GITHUB_REF_NAME="+c.branch)
 	}
@@ -723,9 +750,17 @@ func (c *run) isCancelled() bool {
 // the file writes out, with its steps.
 func (c *run) makePlan(workflow *Workflow) ([]*linkv1.ActionJobPlan, string) {
 	var plan []*linkv1.ActionJobPlan
+	c.dynamic = make(map[string]Job)
+	if len(workflow.Jobs) > MaxJobs {
+		return nil, reasonTooManyJobs
+	}
 	for _, job := range workflow.Jobs {
 		if len(job.Steps) > MaxSteps {
 			return nil, reasonTooManySteps
+		}
+		if job.DynamicMatrix {
+			c.dynamic[job.ID] = job
+			continue
 		}
 		combos := job.Matrix
 		if len(combos) == 0 {
@@ -735,17 +770,9 @@ func (c *run) makePlan(workflow *Workflow) ([]*linkv1.ActionJobPlan, string) {
 			if len(plan) == MaxJobs {
 				return nil, reasonTooManyJobs
 			}
-			name := job.Name
-			if combo != nil {
-				name += " (" + matrixLabel(combo) + ")"
-			}
-			entry := &linkv1.ActionJobPlan{Id: cut(job.ID, maxPlanName), Name: cut(name, maxPlanName)}
-			for _, step := range job.Steps {
-				entry.Steps = append(entry.Steps, cut(step, maxPlanName))
-			}
-			plan = append(plan, entry)
-			c.jobs = append(c.jobs, &jobState{plan: entry, job: job, matrix: canonical(normalize(combo)),
-				steps: make([]stepState, len(job.Steps))})
+			state := newJobState(job, job.Name, combo)
+			plan = append(plan, state.plan)
+			c.jobs = append(c.jobs, state)
 		}
 	}
 	// A plan that does not fit a message has its names cut further.
@@ -759,6 +786,17 @@ func (c *run) makePlan(workflow *Workflow) ([]*linkv1.ActionJobPlan, string) {
 	}
 	c.running = -1
 	return plan, ""
+}
+
+func newJobState(job Job, name string, matrix map[string]any) *jobState {
+	if matrix != nil {
+		name += " (" + matrixLabel(matrix) + ")"
+	}
+	entry := &linkv1.ActionJobPlan{Id: cut(job.ID, maxPlanName), Name: cut(name, maxPlanName)}
+	for _, step := range job.Steps {
+		entry.Steps = append(entry.Steps, cut(step, maxPlanName))
+	}
+	return &jobState{plan: entry, job: job, matrix: canonical(matrix), steps: make([]stepState, len(job.Steps))}
 }
 
 // actLine is one line of the runner's JSON output.
@@ -983,10 +1021,22 @@ func (c *run) skipAll() {
 // jobOf finds the planned job of a line: the job of the file with the same combination of its
 // matrix, or the first one of that job that no other line took.
 func (c *run) jobOf(line *actLine) int {
-	if index, ok := c.keyed[line.Job]; ok {
+	key := line.JobID + "\x00" + strings.TrimSpace(line.Job)
+	if index, ok := c.keyed[key]; ok {
 		return index
 	}
-	matrix := canonical(normalize(line.Matrix))
+	if job, dynamic := c.dynamic[line.JobID]; dynamic {
+		name := job.Name
+		if strings.Contains(name, "${{") {
+			name = job.ID
+		}
+		index := c.addJob(newJobState(job, name, line.Matrix))
+		if index >= 0 {
+			c.keyed[key] = index
+		}
+		return index
+	}
+	matrix := canonical(line.Matrix)
 	pick := -1
 	for i, job := range c.jobs {
 		if job.job.ID == line.JobID && !job.assigned && job.matrix == matrix {
@@ -1012,9 +1062,29 @@ func (c *run) jobOf(line *actLine) int {
 	}
 	if pick >= 0 {
 		c.jobs[pick].assigned = true
-		c.keyed[line.Job] = pick
+		c.keyed[key] = pick
 	}
 	return pick
+}
+
+func (c *run) addJob(job *jobState) int {
+	index := len(c.jobs)
+	if index >= MaxJobs {
+		c.planErr = reasonTooManyJobs
+		return -1
+	}
+	if err := c.logs.addJob(index, job.plan); err != nil {
+		c.planErr = reasonPrepare
+		return -1
+	}
+	c.mu.Lock()
+	c.jobs = append(c.jobs, job)
+	c.mu.Unlock()
+	offset := uint32(index)
+	c.events.push(&linkv1.Event{HappenedAt: timestamppb.Now(), Report: &linkv1.Event_ActionRunStarted{
+		ActionRunStarted: &linkv1.ActionRunStarted{RunId: c.id, JobOffset: &offset, Jobs: []*linkv1.ActionJobPlan{job.plan}},
+	}})
+	return index
 }
 
 // watch stops the running job's processes while the job runs longer than its time limit.
@@ -1079,6 +1149,8 @@ func (c *run) finish(waitErr error) *linkv1.ActionRunEnded {
 	switch {
 	case cancelled:
 		out.Outcome, out.Reason = linkv1.RunState_RUN_STATE_CANCELLED, reasonCancelled
+	case c.planErr != "":
+		out.Outcome, out.Reason = linkv1.RunState_RUN_STATE_ERRORED, c.planErr
 	case timedOut != nil:
 		out.Outcome = linkv1.RunState_RUN_STATE_FAILED
 		out.Reason = fmt.Sprintf("The job %s ran longer than its limit of %s minutes.", timedOut.plan.GetName(),

@@ -4,6 +4,7 @@
 // service, and TerminalService with shells held in memory: a shell echoes what it is sent. So each check sees what the
 // website sent and what it drew. The paired checks C1 to C6 run the real server and client; these checks cover the
 // website's half of them.
+import type { MessageInitShape } from '@bufbuild/protobuf';
 import { timestampFromMs } from '@bufbuild/protobuf/wkt';
 import { Code, ConnectError, type ConnectRouter, type HandlerContext } from '@connectrpc/connect';
 import { AgentRole, AgentService, AgentState, ThreadItemKind } from '@lgtm/api/agents';
@@ -12,7 +13,7 @@ import { ClientService, ClientState } from '@lgtm/api/clients';
 import { ProjectService } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
 import { SettingsService } from '@lgtm/api/settings';
-import { TerminalService, TerminalState } from '@lgtm/api/terminals';
+import { TerminalService, TerminalState, type OwnerShellContextSchema } from '@lgtm/api/terminals';
 import { WorkService } from '@lgtm/api/work';
 import { expect, type BrowserContext, type Page } from '@playwright/test';
 import { controlledAgentWatch, serveAgentServer } from './support/agent-server';
@@ -66,10 +67,12 @@ function stream<F>() {
 }
 
 interface Call { method: string; key: string | null; body: Record<string, unknown> }
+type ShellContext = MessageInitShape<typeof OwnerShellContextSchema>;
 interface Shell {
   record: { id: string; name: string; place: unknown; clientId: string; folderLabel: string; state: TerminalState; openedAt: ReturnType<typeof timestampFromMs>; exitCode?: number };
   output: Uint8Array;
   holder: string | null;
+  ownerShellContext?: ShellContext;
   frames: ReturnType<typeof stream<object>>;
 }
 
@@ -85,6 +88,10 @@ function fixture() {
   let attachments = 0; let opened = 0;
 
   const save = (shell: Shell) => terminalFeed.send({ change: { case: 'saved', value: shell.record } });
+  const reportContext = (shell: Shell, snapshot: ShellContext) => {
+    shell.ownerShellContext = snapshot;
+    shell.frames.send({ change: { case: 'ownerShellContext', value: snapshot } });
+  };
   const shellOf = (id: string) => {
     const shell = shells.get(id);
     if (!shell) throw new ConnectError('The terminal does not exist.', Code.NotFound);
@@ -167,7 +174,9 @@ function fixture() {
         const shell = shellOf(request.terminalId);
         const attachId = 'tt-attach-' + ++attachments;
         if (shell.holder === null) shell.holder = attachId;
-        const first: object[] = [{ change: { case: 'attached', value: { attachId, holdsInput: shell.holder === attachId, oldestOffset: 0n } } }];
+        const first: object[] = [{ change: { case: 'attached', value: {
+          attachId, holdsInput: shell.holder === attachId, oldestOffset: 0n, ownerShellContext: shell.ownerShellContext,
+        } } }];
         if (request.offset < BigInt(shell.output.length)) {
           first.push({ change: { case: 'output', value: { offset: request.offset, data: shell.output.subarray(Number(request.offset)) } } });
         }
@@ -218,7 +227,7 @@ function fixture() {
     });
   }
   return {
-    routes, calls, state, shells, make, print,
+    routes, calls, state, shells, make, print, reportContext,
     callsOf: (method: string) => calls.filter((c) => c.method === method),
     /** Ends every attachment of a terminal as a dropped stream does. */
     drop(id: string) { shellOf(id).frames.fail(new ConnectError('The stream dropped.', Code.Unavailable)); },
@@ -390,15 +399,42 @@ terminalTest('"Paste in terminal" puts a command of an agent\'s message at the p
   await expect(shown(page)).toContainText('terminal-1 $ git status && pnpm test');
 });
 
-terminalTest('An agent\'s session is watched, and "Take over agent session" asks first', async ({ page, site }) => {
+terminalTest('Owner terminal context comes from the shell stream and is replayed for another page', async ({ page, context, site }) => {
   turnOn(site.server);
-  site.server.make('tt-term-agent', builder.name, { place: { case: 'projectId', value: project.id }, checkout: builderRef }, checkouts[1]!.label, 'the-agent');
+  const shell = site.server.make('tt-term-owner', builder.name, { place: { case: 'projectId', value: project.id }, checkout: builderRef }, checkouts[1]!.label);
+  site.server.reportContext(shell, { directory: '/fixture/tt', startingDirectory: true });
   await page.goto(`${site.origin}/#${root}/conversation`);
   await sidebarTerminal(page).click();
-  await panel(page).getByRole('tab', { name: 'Builder 1' }).click();
-  await expect(panel(page)).toContainText('Builder 1 works in this session. You are watching, and your keys are not sent.');
-  await panel(page).getByRole('button', { name: 'Take over agent session', ...exact }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Take over', ...exact }).click();
+  const status = (p: Page) => panel(p).locator('.term-status');
+  await expect(status(page)).toContainText('Starting directory');
+  await expect(status(page)).not.toContainText(checkouts[1]!.label);
+  const checkout = { directory: '/fixture/tt/work', gitRef: { case: 'branch', value: 'feature/confirmed' } } as const;
+  site.server.reportContext(shell, checkout);
+  await expect(status(page)).toContainText(checkout.directory);
+  await expect(status(page)).toContainText('feature/confirmed');
+  await expect(status(page)).not.toContainText('Starting directory');
+  site.server.reportContext(shell, { ...checkout, command: 'sleep' });
+  site.server.print(shell, 'working\r\n');
+  await expect(status(page)).toContainText(/Running.+sleep/i);
+  await expect(shown(page)).toContainText('working');
+
+  const other = await context.newPage();
+  await other.goto(`${site.origin}/#${root}/conversation`);
+  await expect(status(other)).toContainText(/Running.+sleep/i);
+  await expect(panel(other).getByRole('tab', { name: 'Builder 1', ...exact })).toBeVisible();
+  await expect(panel(other)).toContainText('Another page holds this terminal.');
+  await panel(other).getByRole('button', { name: 'Session actions' }).click();
+  await expect(panel(other).getByRole('menuitem', { name: 'Take over agent session', ...exact })).toHaveCount(0);
+  await other.keyboard.press('Escape');
+  await panel(other).getByRole('button', { name: 'Take over', ...exact }).click();
   await expect.poll(() => site.server.callsOf('takeOverTerminal').length).toBe(1);
-  await expect(panel(page)).not.toContainText('You are watching');
+  await expect(other.getByRole('dialog')).toHaveCount(0);
+  site.server.print(shell, '^C\r\nfixture $ ');
+  site.server.reportContext(shell, checkout);
+  for (const view of [page, other]) {
+    await expect(shown(view)).toContainText('fixture $');
+    await expect(status(view)).not.toContainText(/Running.+sleep/i);
+    await expect(status(view)).toContainText('feature/confirmed');
+  }
+  await other.close();
 });

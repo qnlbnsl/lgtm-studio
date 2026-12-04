@@ -50,10 +50,11 @@ type Service struct {
 	watchShutdown  context.Context
 	platformFields []*lgtmv1.PlatformFields
 
-	stopAgents         StopAgentsFunc
-	secretChanged      SecretChangedFunc
-	currentStart       CurrentStartFunc
-	refreshDescription func(context.Context, *store.Tx, string, string, *string) (bool, error)
+	stopAgents           StopAgentsFunc
+	secretChanged        SecretChangedFunc
+	machineSecretChanged func(context.Context, *store.Tx, string, string, int64) error
+	currentStart         CurrentStartFunc
+	refreshDescription   func(context.Context, *store.Tx, string, string, *string) (bool, error)
 
 	// outputs keeps the output of each attempt in memory only (rule 74).
 	outputs attemptOutputs
@@ -117,8 +118,6 @@ func (s *Service) AddSignIn(ctx context.Context, req *connect.Request[lgtmv1.Add
 	case nil:
 	case *lgtmv1.AddSignInRequest_ClaudeToken:
 		input.token = secret.ClaudeToken
-	case *lgtmv1.AddSignInRequest_GeminiDocument:
-		input.geminiDocument = &secret.GeminiDocument
 	case *lgtmv1.AddSignInRequest_ApiKey:
 		input = secretInput{kind: keyKind, token: secret.ApiKey}
 	case *lgtmv1.AddSignInRequest_Platform:
@@ -140,9 +139,6 @@ func (s *Service) AddSignIn(ctx context.Context, req *connect.Request[lgtmv1.Add
 	fields := []string{msg.GetHarness(), msg.GetName(), strconv.FormatBool(material != nil)}
 	if input.kind != subscriptionKind {
 		fields = append(fields, input.kind, input.platform.GetPlatform())
-	}
-	if input.geminiDocument != nil {
-		fields = append(fields, "gemini_document")
 	}
 	write := receipt(key, lgtmv1connect.SignInServiceAddSignInProcedure, fields...)
 	wroteSecret := false
@@ -242,8 +238,6 @@ func (s *Service) ReplaceSignInSecret(ctx context.Context, req *connect.Request[
 	switch secret := msg.GetSecret().(type) {
 	case *lgtmv1.ReplaceSignInSecretRequest_ClaudeToken:
 		input = secretInput{kind: subscriptionKind, token: secret.ClaudeToken}
-	case *lgtmv1.ReplaceSignInSecretRequest_GeminiDocument:
-		input = secretInput{kind: subscriptionKind, geminiDocument: &secret.GeminiDocument}
 	case *lgtmv1.ReplaceSignInSecretRequest_ApiKey:
 		input = secretInput{kind: keyKind, token: secret.ApiKey}
 	case *lgtmv1.ReplaceSignInSecretRequest_Platform:
@@ -251,16 +245,13 @@ func (s *Service) ReplaceSignInSecret(ctx context.Context, req *connect.Request[
 	default:
 		return nil, connect.NewError(connect.CodeInvalidArgument, errInvalidSecret)
 	}
-	if input.kind != platformKind && input.geminiDocument == nil && !validToken(input.token) {
+	if input.kind != platformKind && !validToken(input.token) {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errInvalidToken)
 	}
 	id := msg.GetSignInId()
 	fields := []string{id}
 	if input.kind != subscriptionKind {
 		fields = append(fields, input.kind, input.platform.GetPlatform())
-	}
-	if input.geminiDocument != nil {
-		fields = append(fields, "gemini_document")
 	}
 	write := receipt(key, lgtmv1connect.SignInServiceReplaceSignInSecretProcedure, fields...)
 	reply, err := s.store.WriteOnce(ctx, write, func(ctx context.Context, tx *store.Tx) ([]byte, error) {
@@ -296,7 +287,7 @@ WHERE id = $1`, id); err != nil {
 			return nil, err
 		}
 		if _, err := tx.Exec(ctx, `
-UPDATE sign_in_machines SET state = 'not_checked', checked_at = NULL WHERE sign_in_id = $1`, id); err != nil {
+UPDATE sign_in_machines SET state = 'not_checked', checked_at = NULL, harness_description = NULL WHERE sign_in_id = $1`, id); err != nil {
 			return nil, err
 		}
 		if s.secretChanged != nil {
@@ -581,11 +572,7 @@ func (s *Service) CheckSignIn(ctx context.Context, req *connect.Request[lgtmv1.C
 				}
 				return nil, err
 			}
-			signInID := id
-			command := &linkv1.Command{Action: &linkv1.Command_DescribeHarness{
-				DescribeHarness: &linkv1.DescribeHarness{Harness: r.harness, SignInId: &signInID},
-			}}
-			if _, err := s.commands.EnqueueCommand(ctx, tx, machineID, command, describeLifetime); err != nil {
+			if err := s.queueSignInCheck(ctx, tx, machineID, r); err != nil {
 				return nil, err
 			}
 		}
@@ -595,6 +582,15 @@ func (s *Service) CheckSignIn(ctx context.Context, req *connect.Request[lgtmv1.C
 		return nil, publicError(err)
 	}
 	return connect.NewResponse(&lgtmv1.CheckSignInResponse{}), nil
+}
+
+// queueSignInCheck describes a named account without changing the machine's preferred choice.
+func (s *Service) queueSignInCheck(ctx context.Context, tx *store.Tx, machineID string, r record) error {
+	command := &linkv1.Command{Action: &linkv1.Command_DescribeHarness{
+		DescribeHarness: &linkv1.DescribeHarness{Harness: r.harness, SignInId: &r.id},
+	}}
+	_, err := s.commands.EnqueueCommand(ctx, tx, machineID, command, describeLifetime)
+	return err
 }
 
 // checkTargets returns the online machines that have the sign-in's harness and can use it.
@@ -679,7 +675,7 @@ WHERE id = $1`, id); err != nil {
 				return nil, err
 			}
 			if _, err := tx.Exec(ctx, `
-UPDATE sign_in_machines SET state = 'signed_out', preferred = false WHERE sign_in_id = $1`, id); err != nil {
+UPDATE sign_in_machines SET state = 'signed_out', preferred = false, harness_description = NULL WHERE sign_in_id = $1`, id); err != nil {
 				return nil, err
 			}
 			if err := s.refreshDescriptions(ctx, tx, r.harness, descriptionMachines); err != nil {
@@ -700,7 +696,7 @@ WHERE sign_in_id = $1 AND ($2::text IS NULL OR machine_id = $2) ORDER BY machine
 		}
 		if _, err := tx.Exec(ctx, `
 UPDATE sign_in_machines
-SET state = 'signed_out', preferred = false, has_session = false,
+SET state = 'signed_out', preferred = false, has_session = false, harness_description = NULL,
     session_revision = session_revision + CASE WHEN has_session THEN 1 ELSE 0 END
 WHERE sign_in_id = $1 AND ($2::text IS NULL OR machine_id = $2)`, id, msg.ClientId); err != nil {
 			return nil, err

@@ -118,7 +118,7 @@ async function open(page: Page, rig: Rig, path: string) {
 codexTest('the Harnesses page shows Codex beside Claude Code with its version, sign-in and description', async ({ page, rig }) => {
   await open(page, rig, '/harnesses');
   const cards = page.locator('section.svc-harness');
-  await expect(cards.locator('h2')).toHaveText(['Claude Code', 'Codex', 'Gemini CLI', 'Cursor']);
+  await expect(cards.locator('h2')).toHaveText(['Claude Code', 'Codex', 'Antigravity CLI', 'Cursor']);
 
   const codex = page.getByRole('region', { name: 'Codex', ...exact });
   await expect(codex.getByText('Signed in on 1 machine', exact)).toBeVisible();

@@ -78,7 +78,7 @@
 import type { GenEnum, GenFile, GenMessage } from "@bufbuild/protobuf/codegenv2";
 import type { Message } from "@bufbuild/protobuf";
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
-import type { CloneRepository, LookAtFolder, MakeRepository, MergeBranch, PushBranch, PushBranchResult, ReadBranchLog } from "./folders_pb.js";
+import type { CloneRepository, LookAtFolder, MakeRepository, MergeBranch, PushBranch, PushBranchResult, PushCheckout, ReadBranchLog } from "./folders_pb.js";
 import type { CancelTurn, Compact, DescribeHarness, Prompt, SetChoices, StartAgent, Steer, StopAgent } from "./agents_pb.js";
 import type { AnswerRequest, SetLevel } from "./requests_pb.js";
 import type { BeginSignIn, CancelSignIn, DeleteSignInCredentials, SignInInput } from "./signins_pb.js";
@@ -381,6 +381,14 @@ export declare type Command = Message<"lgtm.link.v1.Command"> & {
      */
     value: PushBranch;
     case: "pushBranch";
+  } | {
+    /**
+     * Publish a worktree to its configured upstream with an accepted source head.
+     *
+     * @generated from field: lgtm.link.v1.PushCheckout push_checkout = 61;
+     */
+    value: PushCheckout;
+    case: "pushCheckout";
   } | { case: undefined; value?: undefined };
 };
 

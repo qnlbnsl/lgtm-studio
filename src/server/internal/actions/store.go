@@ -2,6 +2,7 @@ package actions
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"path"
 	"strings"
@@ -48,7 +49,7 @@ var (
 	errNoCheckout  = store.NewDomainError("The project or repository has no checkout for actions.")
 	errNoAction    = store.NewDomainError("The action file was not found.")
 	errNoRun       = store.NewDomainError("The action run was not found.")
-	errNoAgent     = store.NewDomainError("The agent has no worktree for actions.")
+	errNoAgent     = store.NewDomainError("The agent has no checkout for actions.")
 	errCommit      = store.NewDomainError("The commit is not valid.")
 	errInternal    = errors.New("The server could not complete the request.")
 	errNoHead      = errors.New("The machine did not name the head of the checkout.")
@@ -176,6 +177,30 @@ WHERE r.id = $1`, pl.repositoryID).Scan(&t.repositoryID, &t.branch, &machineID, 
 	return t, nil
 }
 
+// resolveSharedAgentCheckout follows the folder of a repository lead or a worker without its
+// own worktree. A worker in its lead's checkout uses the lead's worktree on the same machine.
+func resolveSharedAgentCheckout(ctx context.Context, q querier, agentID string, where *target) error {
+	var kind string
+	err := q.QueryRow(ctx, `
+SELECT p.kind, coalesce(nullif(leader.worktree_path, ''), f.resolved_path),
+    CASE WHEN nullif(leader.worktree_path, '') IS NOT NULL THEN coalesce(leader.branch, '') ELSE r.main_branch END
+FROM agents a
+JOIN projects p ON p.id = a.project_id AND NOT p.deleted
+JOIN repositories r ON r.id = p.repository_id
+JOIN repository_folders f
+    ON f.id = coalesce(a.checkout_folder_id, p.folder_id) AND f.machine_id = a.machine_id AND f.repository_id = r.id
+LEFT JOIN agents leader ON leader.id = a.started_by_agent_id AND leader.project_id = a.project_id
+    AND leader.machine_id = a.machine_id AND coalesce(leader.checkout_folder_id, p.folder_id) = f.id
+WHERE a.id = $1`, agentID).Scan(&kind, &where.checkoutPath, &where.branch)
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && where.checkoutPath == "") {
+		return errNoAgent
+	}
+	if err == nil && kind == "repository" {
+		where.place = place{repositoryID: where.repositoryID}
+	}
+	return err
+}
+
 // role is the role of an action file for a project: its check or its full run.
 func (t target) role(path string) lgtmv1.ActionRole {
 	switch {
@@ -197,6 +222,9 @@ type newRun struct {
 	starter        string
 	starterAgentID string
 	trigger        string
+	baseBranch     string
+	pullAction     string
+	inputs         map[string]any
 }
 
 // createRun stores a queued run, keeps the newest runs of its place, and records the changes.
@@ -212,6 +240,26 @@ func createRun(ctx context.Context, tx *store.Tx, r newRun) (string, error) {
 	if name == "" || !validText(name, maxNameBytes) {
 		name = strings.TrimSuffix(path.Base(r.path), path.Ext(r.path))
 	}
+	r.name = name
+	var options workflowOptions
+	file, err := readCachedFile(ctx, tx, r.where.place.scope(), r.path)
+	switch {
+	case err == nil:
+		options = file.options
+	case !errors.Is(err, errNoAction):
+		return "", err
+	}
+	action := actionContext(r, options)
+	payload, err := json.Marshal(action.payload)
+	if err != nil {
+		return "", err
+	}
+	group := strings.ToLower(strings.TrimSpace(interpolateWorkflow(options.ConcurrencyGroup, action.values)))
+	cancel := strings.EqualFold(strings.TrimSpace(interpolateWorkflow(options.CancelInProgress, action.values)), "true")
+	displayName := strings.TrimSpace(interpolateWorkflow(options.RunName, action.values))
+	if displayName == "" || !validText(displayName, 1024) {
+		displayName = name
+	}
 	var projectID, agentID *string
 	if r.where.place.projectID != "" {
 		projectID = &r.where.place.projectID
@@ -221,10 +269,11 @@ func createRun(ctx context.Context, tx *store.Tx, r newRun) (string, error) {
 	}
 	if _, err := tx.Exec(ctx, `
 INSERT INTO action_runs (id, project_id, repository_id, path, name, commit, branch, machine_id, checkout_path, role,
-    starter, starter_agent_id, trigger)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
-		id, projectID, r.where.repositoryID, r.path, name, r.commit, clip(r.where.branch, 255), r.where.machineID,
-		r.where.checkoutPath, int16(r.where.role(r.path)), r.starter, agentID, r.trigger); err != nil {
+    starter, starter_agent_id, trigger, event_name, event_payload, workflow_name, concurrency_group, cancel_in_progress)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)`,
+		id, projectID, r.where.repositoryID, r.path, clip(displayName, maxNameBytes), r.commit, clip(r.where.branch, 255), r.where.machineID,
+		r.where.checkoutPath, int16(r.where.role(r.path)), r.starter, agentID, r.trigger, action.eventName, payload, name,
+		clip(group, maxNameBytes), cancel); err != nil {
 		return "", err
 	}
 	if err := recordRun(tx, r.where.place, id); err != nil {
@@ -310,7 +359,7 @@ func open(state lgtmv1.RunState) bool {
 // endRun ends an open run with an outcome. A step that never started is skipped, and a step that
 // runs takes the run's outcome. The end waits to reach the agent of an agent's run and the lead of
 // a nightly run.
-func endRun(ctx context.Context, tx *store.Tx, id string, outcome lgtmv1.RunState, reason string, tests *lgtmv1.TestCounts) error {
+func (p *Part) endRun(ctx context.Context, tx *store.Tx, id string, outcome lgtmv1.RunState, reason string, tests *lgtmv1.TestCounts) error {
 	r, err := readRunRecord(ctx, tx, id, true)
 	if err != nil || !open(r.state) {
 		return err
@@ -321,16 +370,22 @@ func endRun(ctx context.Context, tx *store.Tx, id string, outcome lgtmv1.RunStat
 			return err
 		}
 	}
-	if _, err := tx.Exec(ctx, `
+	var trigger string
+	if err := tx.QueryRow(ctx, `
 UPDATE action_runs SET state = $2, reason = $3, tests = $4, ended_at = clock_timestamp(),
     notice_pending = (starter = 'agent' OR trigger = 'nightly')
-WHERE id = $1`, id, int16(outcome), clip(reason, maxReasonBytes), encoded); err != nil {
+WHERE id = $1 RETURNING trigger`, id, int16(outcome), clip(reason, maxReasonBytes), encoded).Scan(&trigger); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `
 UPDATE action_run_steps SET state = CASE WHEN state = 1 THEN 7 ELSE $2::smallint END, ended_at = clock_timestamp()
 WHERE run_id = $1 AND state <= 2`, id, int16(outcome)); err != nil {
 		return err
+	}
+	if trigger == "nightly" && r.place.projectID != "" && p.nightlyNotification != nil {
+		if err := p.nightlyNotification(ctx, tx, id, r.place.projectID, outcome); err != nil {
+			return err
+		}
 	}
 	return recordRun(tx, r.place, id)
 }
@@ -343,7 +398,7 @@ type runFilter struct {
 }
 
 const runColumns = `id, coalesce(project_id, ''), repository_id, path, name, commit, branch, state, reason, created_at,
-    started_at, ended_at, tests, machine_id, role`
+    started_at, ended_at, tests, machine_id, role, attempt`
 
 // readRuns reads runs with their jobs and steps, newest first.
 func readRuns(ctx context.Context, q querier, filter runFilter) ([]*lgtmv1.ActionRun, error) {
@@ -364,16 +419,17 @@ ORDER BY created_at DESC, id DESC LIMIT $2`, filter.place.repositoryID, filter.l
 	}
 	runs, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (*lgtmv1.ActionRun, error) {
 		run := &lgtmv1.ActionRun{}
-		var state, role int16
+		var state, role, attempt int16
 		var created time.Time
 		var started, ended *time.Time
 		var tests []byte
 		if err := row.Scan(&run.Id, &run.ProjectId, &run.RepositoryId, &run.Path, &run.Name, &run.Commit, &run.Branch,
-			&state, &run.Reason, &created, &started, &ended, &tests, &run.ClientId, &role); err != nil {
+			&state, &run.Reason, &created, &started, &ended, &tests, &run.ClientId, &role, &attempt); err != nil {
 			return nil, err
 		}
 		run.State = lgtmv1.RunState(state)
 		run.Role = lgtmv1.ActionRole(role)
+		run.Attempt = uint32(attempt)
 		run.CreatedAt = timestamppb.New(created)
 		if started != nil {
 			run.StartedAt = timestamppb.New(*started)
@@ -499,26 +555,35 @@ func jobState(steps []*lgtmv1.RunStep, run lgtmv1.RunState) lgtmv1.RunState {
 type cachedFile struct {
 	path, name   string
 	triggerLines []string
+	options      workflowOptions
 }
 
 func readCachedFiles(ctx context.Context, q querier, scope string) ([]cachedFile, error) {
-	rows, err := q.Query(ctx, `SELECT path, name, trigger_lines FROM action_files WHERE scope = $1 ORDER BY path`, scope)
+	rows, err := q.Query(ctx, `SELECT path, name, trigger_lines, workflow_options FROM action_files WHERE scope = $1 ORDER BY path`, scope)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (cachedFile, error) {
 		var f cachedFile
-		err := row.Scan(&f.path, &f.name, &f.triggerLines)
+		var options []byte
+		err := row.Scan(&f.path, &f.name, &f.triggerLines, &options)
+		if err == nil && len(options) != 0 {
+			err = json.Unmarshal(options, &f.options)
+		}
 		return f, err
 	})
 }
 
 func readCachedFile(ctx context.Context, q querier, scope, filePath string) (cachedFile, error) {
 	f := cachedFile{path: filePath}
-	err := q.QueryRow(ctx, `SELECT name, trigger_lines FROM action_files WHERE scope = $1 AND path = $2`, scope, filePath).Scan(
-		&f.name, &f.triggerLines)
+	var options []byte
+	err := q.QueryRow(ctx, `SELECT name, trigger_lines, workflow_options FROM action_files WHERE scope = $1 AND path = $2`, scope, filePath).Scan(
+		&f.name, &f.triggerLines, &options)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return cachedFile{}, errNoAction
+	}
+	if err == nil && len(options) != 0 {
+		err = json.Unmarshal(options, &f.options)
 	}
 	return f, err
 }
@@ -534,7 +599,7 @@ func keepListing(ctx context.Context, tx *store.Tx, pl place, files []*linkv1.Ac
 		if !validActionPath(file.GetPath()) {
 			continue
 		}
-		lines := file.GetTriggerLines()
+		lines := append([]string{}, file.GetTriggerLines()...)
 		if len(lines) > 32 {
 			lines = lines[:32]
 		}
@@ -546,9 +611,21 @@ func keepListing(ctx context.Context, tx *store.Tx, pl place, files []*linkv1.Ac
 			// PostgreSQL keeps only valid text, so a file with another line is not kept.
 			continue
 		}
+		defaults := file.GetDispatchDefaults()
+		if len(defaults) > 12<<10 || !json.Valid(defaults) {
+			defaults = nil
+		}
+		options, err := json.Marshal(workflowOptions{
+			RunName: clip(file.GetRunName(), 1024), ConcurrencyGroup: clip(file.GetConcurrencyGroup(), 1024),
+			CancelInProgress: clip(file.GetCancelInProgress(), 1024), ManualEvent: clip(file.GetManualEvent(), 32),
+			DispatchDefaults: defaults,
+		})
+		if err != nil {
+			return err
+		}
 		if _, err := tx.Exec(ctx, `
-INSERT INTO action_files (scope, path, name, trigger_lines) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING`,
-			scope, file.GetPath(), clip(file.GetName(), maxNameBytes), lines); err != nil {
+INSERT INTO action_files (scope, path, name, trigger_lines, workflow_options) VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING`,
+			scope, file.GetPath(), clip(file.GetName(), maxNameBytes), lines, options); err != nil {
 			return err
 		}
 	}

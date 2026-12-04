@@ -648,6 +648,7 @@ func (b *Board) ownerCreatePost(ctx context.Context, tx *store.Tx, req *webv1.Cr
 		d.replyTo = &reply
 	}
 
+	newChannel := false
 	switch {
 	case d.replyTo != nil || req.ChannelId != nil:
 		channelID := req.GetChannelId()
@@ -657,6 +658,14 @@ func (b *Board) ownerCreatePost(ctx context.Context, tx *store.Tx, req *webv1.Cr
 		c, found, err := readChannel(ctx, tx, p.ID, channelID)
 		if err != nil {
 			return "", err
+		}
+		if !found && d.replyTo == nil && channelID == defaultLeadsChannel(p.ID).ID {
+			c, found, err = findLeadsChannel(ctx, tx, p.ID)
+			if err != nil {
+				return "", err
+			}
+			newChannel = !found
+			found = c.ID == channelID
 		}
 		if !found {
 			return "", ownerError{codeNotFound, "The channel was not found."}
@@ -698,6 +707,11 @@ func (b *Board) ownerCreatePost(ctx context.Context, tx *store.Tx, req *webv1.Cr
 	}
 	if len(d.toAgents) == 0 {
 		return "", ownerError{codeInvalidArgument, "A post needs an addressee."}
+	}
+	if newChannel {
+		if err := saveChannel(ctx, tx, d.channel); err != nil {
+			return "", err
+		}
 	}
 	id, _, err := b.writePost(ctx, tx, d)
 	return id, ownerRefusal(err)

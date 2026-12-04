@@ -103,7 +103,7 @@ func testFilteredMachineReports(t *testing.T, workspace string) {
 	f.opts.Filter = filter
 	keyForm := base64.RawStdEncoding.EncodeToString(f.peer.keys.machineKey.Seed())
 	token := "fixture-welcome-truncation-boundary"
-	filter.AddSecrets(keyForm, string(harness.Gemini))
+	filter.AddSecrets(keyForm, string(harness.Antigravity))
 	const home = "/service/owner"
 	f.opts.ScanOptions.Home = home
 	f.opts.Settings.AgentLimit = 3
@@ -129,7 +129,7 @@ func testFilteredMachineReports(t *testing.T, workspace string) {
 		return []harness.Found{
 			{Harness: harness.Claude, Installed: true, Version: "key " + keyForm + " ok"},
 			{Harness: harness.Codex, Installed: true, Version: "token " + token + " ok"},
-			{Harness: harness.Gemini, Installed: true, Version: "7.8.9"},
+			{Harness: harness.Antigravity, Installed: true, Version: "7.8.9"},
 			{Harness: harness.Cursor, Installed: true, Version: "1.2.3"},
 		}
 	}
@@ -163,8 +163,8 @@ func testFilteredMachineReports(t *testing.T, workspace string) {
 	}) {
 		t.Error("wire inventory missed display masking, exact identifier omission or an unchanged safe row")
 	}
-	requireFilteredStoredEvent(t, store, factsFrame, keyForm, token, string(harness.Gemini))
-	requireFilteredStoredEvent(t, store, inventoryFrame, keyForm, token, string(harness.Gemini))
+	requireFilteredStoredEvent(t, store, factsFrame, keyForm, token, string(harness.Antigravity))
+	requireFilteredStoredEvent(t, store, inventoryFrame, keyForm, token, string(harness.Antigravity))
 	requireFilteredDiagnostics(t, f, keyForm, token)
 }
 

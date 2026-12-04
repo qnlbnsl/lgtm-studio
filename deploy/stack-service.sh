@@ -8,7 +8,7 @@ umask 077
 export LC_ALL=C
 
 usage() {
-    printf '%s\n' 'usage: deploy/stack-service.sh install | update [--no-backup] [--no-client] | backup | restore BACKUP | remove | client [ARGUMENT...]' >&2
+    printf '%s\n' 'usage: deploy/stack-service.sh install | update [--no-backup] [--no-client] | apply | recover | backup | restore BACKUP | remove | client [ARGUMENT...]' >&2
     exit 2
 }
 
@@ -38,7 +38,7 @@ service_path() {
 # Every Compose call names this stack's project, image tag, state folder and settings file, and
 # ignores the shell's own Compose selections.
 stack_compose() {
-    env -u COMPOSE_FILE -u COMPOSE_PROFILES -u COMPOSE_DISABLE_ENV_FILE \
+    env -u COMPOSE_FILE -u COMPOSE_PROFILES -u COMPOSE_DISABLE_ENV_FILE -u LGTM_WEBSITE_ADMIN_DIGEST \
         COMPOSE_PROJECT_NAME="$name" LGTM_IMAGE_TAG="$name" \
         LGTM_STACK_STATE_DIR="$state" COMPOSE_ENV_FILES="$settings" \
         docker compose -f "$here/compose.yaml" "$@"
@@ -88,6 +88,7 @@ LGTM_WEB_PASSWORD=
 # The loopback ports of the website over HTTP and over HTTPS.
 LGTM_WEB_PORT=$default_port
 LGTM_WEB_HTTPS_PORT=$default_https_port
+LGTM_DISPLAY_PORTS=$default_display_ports
 
 # The public HTTPS origin of a proxy that the owner runs on this computer, such as
 # https://studio.example.net. The proxy forwards to one of the loopback ports. Empty means
@@ -110,9 +111,153 @@ check_settings() {
         fail "The settings cannot be read; check the quoting in $settings."
 }
 
+set_stack_value() {
+    local key=$1 value=$2 temp
+    temp=$(mktemp -- "$settings.XXXXXX") || return 1
+    if ! sed "/^${key}=/d" "$settings" >"$temp" ||
+        ! printf '\n%s=%s\n' "$key" "$value" >>"$temp" ||
+        ! mv -T -- "$temp" "$settings"; then
+        rm -f -- "$temp"
+        return 1
+    fi
+}
+
+prepare_website_admin() {
+    local digest
+    if [[ ! -e $website_credential ]]; then
+        if ! (set -o noclobber; od -An -N32 -tx1 /dev/urandom | tr -d ' \n' >"$website_credential"); then
+            fail 'The local website deployment credential could not be created.'
+        fi
+    fi
+    check_website_credential
+    digest=$(sha256sum <"$website_credential") || fail 'The website deployment verifier could not be read.'
+    set_stack_value LGTM_WEBSITE_ADMIN_DIGEST "${digest%% *}" ||
+        fail 'The website deployment verifier could not be stored.'
+    if ! grep -q '^LGTM_DISPLAY_PORTS=' "$settings"; then
+        set_stack_value LGTM_DISPLAY_PORTS "$default_display_ports" || fail 'The display ports could not be stored.'
+    fi
+}
+
+check_website_credential() {
+    [[ -f $website_credential && ! -L $website_credential && -O $website_credential &&
+        $(stat -c '%a' -- "$website_credential") == 600 ]] ||
+        fail 'The private website deployment credential is missing or has invalid permissions. Update the stack to provision it.'
+    [[ $(wc -c <"$website_credential") == 64 && $(cat -- "$website_credential") =~ ^[0-9a-f]{64}$ ]] ||
+        fail 'The local website deployment credential is invalid.'
+}
+
+website_admin() {
+    stack_compose exec -T server /usr/local/bin/lgtm-server website-admin "$@" <"$website_credential"
+}
+
+# Use the original publication for machines and the additional loopback mapping for a moved page.
+map_website_port() {
+    local port=$1 original=$2 published='' current
+    if [[ $port != "$original" ]]; then
+        current=$(stack_compose --profile website-port port website-port 8080 2>/dev/null) || current=''
+        if [[ $current != "127.0.0.1:$port" ]] && ! website_port_free "$port"; then
+            return 1
+        fi
+        LGTM_WEBSITE_PUBLISHED_PORT=$port stack_compose --profile website-port \
+            up -d --no-deps --no-build --wait --wait-timeout 45 website-port || return 1
+        [[ $(stack_compose --profile website-port port website-port 8080) == "127.0.0.1:$port" ]] || return 1
+        published=$port
+    fi
+    set_stack_value LGTM_WEBSITE_PUBLISHED_PORT "$published" || return 1
+    [[ $(website_http_code "$port" /healthz) == 204 ]]
+}
+
+website_port_free() {
+    python3 - "$1" <<'PY'
+import socket
+import sys
+
+with socket.socket() as listener:
+    listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    try:
+        listener.bind(("127.0.0.1", int(sys.argv[1])))
+    except OSError:
+        sys.exit(1)
+PY
+}
+
+website_http_code() {
+    curl --noproxy '*' --silent --show-error --max-time 5 --output /dev/null --write-out '%{http_code}' \
+        "http://127.0.0.1:$1$2"
+}
+
+cmd_website() {
+    local action=$1 tool before after revision port enabled previous original status state_lock mapped=false
+    shift
+    (($# == 0)) || usage
+    for tool in docker jq flock curl python3; do
+        command -v "$tool" >/dev/null 2>&1 || fail "stack-service.sh needs $tool on PATH."
+    done
+    lock_home
+    [[ -d $state ]] || fail 'The stack state folder is missing.'
+    exec {state_lock}<"$state"
+    flock --nonblock "$state_lock" || fail 'The stack is starting. Run the website command after startup.'
+    check_settings
+    check_website_credential
+    before=$(website_admin status) || fail 'The local website deployment settings could not be read.'
+    revision=$(jq -er '.revision' <<<"$before")
+    original=$(jq -er '.original_port' <<<"$before")
+    previous=$(jq -er '.effective_port' <<<"$before")
+    if [[ $action == recover ]]; then
+        port=$previous
+        enabled=true
+    else
+        port=$(jq -er '.port' <<<"$before")
+        enabled=$(jq -r '.enabled' <<<"$before")
+    fi
+    [[ $port =~ ^[0-9]{1,5}$ ]] && ((port >= 1024 && port <= 65535)) ||
+        fail 'The requested website port is outside 1024 to 65535.'
+
+    if map_website_port "$port" "$original"; then
+        mapped=true
+    elif [[ $action == recover && $port != "$original" ]] && map_website_port "$original" "$original"; then
+        port=$original
+        mapped=true
+    fi
+    if [[ $mapped == false ]] ||
+        [[ $(website_http_code "$original" /lgtm.link.v1.LinkService/Open) != 405 ]]; then
+        map_website_port "$previous" "$original" ||
+            fail 'The listener failed and the previous website mapping could not be restored. Check the gateway and run recover.'
+        if [[ $previous == "$original" && $port != "$original" ]]; then
+            stack_compose --profile website-port rm -fs website-port >/dev/null
+        fi
+        if [[ $action == apply ]]; then
+            website_admin failed "$revision" "$port" >/dev/null || true
+        fi
+        fail 'The website listener could not be applied. The previous mapping remains in service.'
+    fi
+
+    if ! after=$(website_admin "$action" "$revision" "$port"); then
+        # A lost reply can leave the requested mapping committed. Read the effective state before rolling back.
+        after=$(website_admin status) || fail 'The website apply outcome is unknown. Run the same command again.'
+        if [[ $(jq -r '[.effective_port, .effective_enabled] | @tsv' <<<"$after") != "$port"$'\t'"$enabled" ]]; then
+            map_website_port "$previous" "$original" ||
+                fail 'The website settings changed and the previous mapping could not be restored.'
+            if [[ $previous == "$original" && $port != "$original" ]]; then
+                stack_compose --profile website-port rm -fs website-port >/dev/null
+            fi
+            fail 'The settings changed while the host was applying them. Run the command again.'
+        fi
+    fi
+    if [[ $port == "$original" && $previous != "$original" ]]; then
+        stack_compose --profile website-port rm -fs website-port >/dev/null
+    fi
+    status=503
+    [[ $enabled == false ]] || status=200
+    [[ $(website_http_code "$port" /) == "$status" &&
+        $(website_http_code "$original" /lgtm.link.v1.LinkService/Open) == 405 ]] ||
+        fail 'The apply receipt was stored, but the website or machine listener did not answer as expected.'
+    printf 'Website enabled: %s. Effective loopback port: %s.\n' "$enabled" "$port"
+}
+
 build_images() {
-    printf 'building lgtm-server:%s and lgtm-web:%s from %s\n' "$name" "$name" "$repo"
-    stack_compose build server web || fail 'The server and website images could not be built.'
+    printf 'building lgtm-server:%s, lgtm-web:%s and lgtm-editor:%s from %s\n' "$name" "$name" "$name" "$repo"
+    stack_compose build server web editor || fail 'The server, website and editor images could not be built.'
 }
 
 write_unit() {
@@ -124,6 +269,7 @@ write_unit() {
     sed -e "s|@LGTM_STACK_NAME@|$name|g" \
         -e "s|@LGTM_STACK_STATE_DIR@|$state|g" \
         -e "s|@LGTM_STACK_SETTINGS@|$settings|g" \
+        -e "s|@LGTM_STACK_ADMIN_FILE@|$website_credential|g" \
         -e "s|@LGTM_STACK_PATH@|$(service_path)|g" \
         -e "s|@LGTM_STACK_REPO@|$repo|g" \
         -e "s|@LGTM_STACK_DOCKER@|$docker|g" \
@@ -176,7 +322,7 @@ print_addresses() {
 # The containers must be gone before the data is read or replaced.
 require_stopped() {
     local running
-    running=$(stack_compose ps --quiet --status running 2>/dev/null) ||
+    running=$(stack_compose --profile website-port ps --quiet --status running 2>/dev/null) ||
         fail 'docker compose could not read the stack; check that this user may run docker.'
     [[ -z $running ]] ||
         fail "Containers of the project $name run outside $unit; stop them with docker compose down first."
@@ -271,6 +417,7 @@ cmd_install() {
         fail "Wrote $settings. Set LGTM_WEB_PASSWORD there with a text editor, then run deploy/stack-service.sh install again."
     fi
     check_settings
+    prepare_website_admin
     build_images
     write_unit
     manage_unit enable "$unit"
@@ -296,6 +443,7 @@ cmd_update() {
     lock_home
     [[ -f $unit_file ]] || fail "$unit is not installed; run deploy/stack-service.sh install."
     check_settings
+    prepare_website_admin
     # The images are built while the old stack still serves.
     build_images
     if unit_active; then
@@ -385,6 +533,7 @@ safe_path "$repo" || fail 'The checkout path holds a character that a unit file 
 # The everyday ports. The old service keeps 8787 and 8788.
 default_port=8790
 default_https_port=8791
+default_display_ports=8810-8829
 
 name=${LGTM_STACK_NAME:-lgtm-stack}
 [[ $name =~ ^[a-z0-9][a-z0-9-]{0,39}$ ]] ||
@@ -393,6 +542,7 @@ home_dir=${LGTM_STACK_HOME:-${XDG_STATE_HOME:-$HOME/.local/state}/$name}
 safe_path "$home_dir" || fail 'LGTM_STACK_HOME must be an absolute path of plain characters.'
 state=$home_dir/state
 settings=$home_dir/stack.env
+website_credential=$home_dir/website-admin.key
 backups=$home_dir/backups
 volume=${name}_pgdata
 unit=$name.service
@@ -412,6 +562,7 @@ shift
 case $command in
     install) cmd_install "$@" ;;
     update) cmd_update "$@" ;;
+    apply | recover) cmd_website "$command" "$@" ;;
     backup) cmd_backup "$@" ;;
     restore) cmd_restore "$@" ;;
     remove) cmd_remove "$@" ;;

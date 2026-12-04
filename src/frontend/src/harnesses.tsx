@@ -16,6 +16,7 @@ import { AddSignInButton, SignInsSeg, signInsOffered } from './signins';
 import { HarnessDefaults, ModelsOfWork, useSaveHarnessDefaults } from './models';
 import { CodeBox, Dialog, registerDialog } from './ui';
 import { t } from './texts';
+import { SUPPORTED } from './screens/harness-catalog';
 
 /** The harnesses that can run a lead today, in the order the website offers them. */
 export const LEAD_HARNESSES = HARNESS_ORDER;
@@ -403,6 +404,14 @@ const installPins: readonly (readonly [string, string, keyof typeof pinFacts, st
 ];
 
 function InstallRecipe({ harness, os, arch }: { harness: string; os?: string; arch?: string }) {
+  if (harness === 'antigravity') {
+    const pin = SUPPORTED.antigravity!;
+    return <dl class="dl hc-facts">
+      <dt>{t('harness_catalog.install_harness.version')}</dt><dd class="mono">{pin.version}</dd>
+      <dt>{t('harness_catalog.install_harness.publisher_s_page')}</dt><dd><a class="link" href={pin.site} target="_blank" rel="noreferrer">{pin.name}</a></dd>
+      <dt>{t('harness_catalog.install_harness.starts_as')}</dt><dd class="mono">{pin.run}</dd>
+    </dl>;
+  }
   const platform = (os ?? '').toLowerCase().replace(/^macos$/, 'darwin');
   const relevant = installPins.filter(([id, target]) => id === harness &&
     (!target || ((!platform || target.startsWith(platform + '-')) && (!arch || target.endsWith('-' + arch)))));

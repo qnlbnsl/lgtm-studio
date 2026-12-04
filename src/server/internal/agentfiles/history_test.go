@@ -76,8 +76,8 @@ func TestGlobalLevelStartsAsShipped(t *testing.T) {
 	if err != nil || len(history.Msg.GetRevisions()) != 0 {
 		t.Fatalf("The new global level's history is %v, %v.", history, err)
 	}
-	plan := f.plan(t, "", HarnessGemini)
+	plan := f.plan(t, "", HarnessAntigravity)
 	if len(plan.files) == 0 {
-		t.Fatal("The shipped global level gives Gemini no settings.")
+		t.Fatal("The shipped global level gives Antigravity no settings.")
 	}
 }

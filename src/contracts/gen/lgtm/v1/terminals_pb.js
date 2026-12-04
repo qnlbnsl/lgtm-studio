@@ -13,7 +13,7 @@ import { file_lgtm_v1_common } from "./common_pb.js";
  * Describes the file lgtm/v1/terminals.proto.
  */
 export const file_lgtm_v1_terminals = /*@__PURE__*/
-  fileDesc("ChdsZ3RtL3YxL3Rlcm1pbmFscy5wcm90bxIHbGd0bS52MSLwAQoIVGVybWluYWwSCgoCaWQYASABKAkSDAoEbmFtZRgCIAEoCRIlCgVwbGFjZRgDIAEoCzIWLmxndG0udjEuVGVybWluYWxQbGFjZRIRCgljbGllbnRfaWQYBCABKAkSFAoMZm9sZGVyX2xhYmVsGAUgASgJEiUKBXN0YXRlGAYgASgOMhYubGd0bS52MS5UZXJtaW5hbFN0YXRlEi0KCW9wZW5lZF9hdBgHIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASFgoJZXhpdF9jb2RlGAggASgFSACIAQFCDAoKX2V4aXRfY29kZSKWAQoNVGVybWluYWxQbGFjZRIUCgpwcm9qZWN0X2lkGAEgASgJSAASFwoNcmVwb3NpdG9yeV9pZBgCIAEoCUgAEhMKCWNsaWVudF9pZBgDIAEoCUgAEisKCGNoZWNrb3V0GAQgASgLMhQubGd0bS52MS5DaGVja291dFJlZkgBiAEBQgcKBXBsYWNlQgsKCV9jaGVja291dCIXChVXYXRjaFRlcm1pbmFsc1JlcXVlc3QiqwEKFldhdGNoVGVybWluYWxzUmVzcG9uc2USJAoDYWxsGAEgASgLMhUubGd0bS52MS5UZXJtaW5hbExpc3RIABIiCgVzYXZlZBgCIAEoCzIRLmxndG0udjEuVGVybWluYWxIABIUCgpyZW1vdmVkX2lkGAMgASgJSAASJwoIcG9zaXRpb24YBCABKAsyFS5sZ3RtLnYxLkZlZWRQb3NpdGlvbkIICgZjaGFuZ2UiNAoMVGVybWluYWxMaXN0EiQKCXRlcm1pbmFscxgBIAMoCzIRLmxndG0udjEuVGVybWluYWwiZgoTT3BlblRlcm1pbmFsUmVxdWVzdBIlCgVwbGFjZRgBIAEoCzIWLmxndG0udjEuVGVybWluYWxQbGFjZRIMCgRuYW1lGAIgASgJEgwKBGNvbHMYAyABKA0SDAoEcm93cxgEIAEoDSI7ChRPcGVuVGVybWluYWxSZXNwb25zZRIjCgh0ZXJtaW5hbBgBIAEoCzIRLmxndG0udjEuVGVybWluYWwiPAoVQXR0YWNoVGVybWluYWxSZXF1ZXN0EhMKC3Rlcm1pbmFsX2lkGAEgASgJEg4KBm9mZnNldBgCIAEoBCK4AQoWQXR0YWNoVGVybWluYWxSZXNwb25zZRItCghhdHRhY2hlZBgBIAEoCzIZLmxndG0udjEuVGVybWluYWxBdHRhY2hlZEgAEikKBm91dHB1dBgCIAEoCzIXLmxndG0udjEuVGVybWluYWxPdXRwdXRIABIVCgtob2xkc19pbnB1dBgDIAEoCEgAEiMKA2VuZBgEIAEoCzIULmxndG0udjEuVGVybWluYWxFbmRIAEIICgZjaGFuZ2UiUQoQVGVybWluYWxBdHRhY2hlZBIRCglhdHRhY2hfaWQYASABKAkSEwoLaG9sZHNfaW5wdXQYAiABKAgSFQoNb2xkZXN0X29mZnNldBgDIAEoBCIuCg5UZXJtaW5hbE91dHB1dBIOCgZvZmZzZXQYASABKAQSDAoEZGF0YRgCIAEoDCIzCgtUZXJtaW5hbEVuZBIWCglleGl0X2NvZGUYASABKAVIAIgBAUIMCgpfZXhpdF9jb2RlIl4KFFdyaXRlVGVybWluYWxSZXF1ZXN0EhMKC3Rlcm1pbmFsX2lkGAEgASgJEhEKCWF0dGFjaF9pZBgCIAEoCRIQCghzZXF1ZW5jZRgDIAEoBBIMCgRkYXRhGAQgASgMIhcKFVdyaXRlVGVybWluYWxSZXNwb25zZSJbChVSZXNpemVUZXJtaW5hbFJlcXVlc3QSEwoLdGVybWluYWxfaWQYASABKAkSEQoJYXR0YWNoX2lkGAIgASgJEgwKBGNvbHMYAyABKA0SDAoEcm93cxgEIAEoDSIYChZSZXNpemVUZXJtaW5hbFJlc3BvbnNlIkEKF1Rha2VPdmVyVGVybWluYWxSZXF1ZXN0EhMKC3Rlcm1pbmFsX2lkGAEgASgJEhEKCWF0dGFjaF9pZBgCIAEoCSIaChhUYWtlT3ZlclRlcm1pbmFsUmVzcG9uc2UiOgoVUmVuYW1lVGVybWluYWxSZXF1ZXN0EhMKC3Rlcm1pbmFsX2lkGAEgASgJEgwKBG5hbWUYAiABKAkiPQoWUmVuYW1lVGVybWluYWxSZXNwb25zZRIjCgh0ZXJtaW5hbBgBIAEoCzIRLmxndG0udjEuVGVybWluYWwiKwoUQ2xvc2VUZXJtaW5hbFJlcXVlc3QSEwoLdGVybWluYWxfaWQYASABKAkiFwoVQ2xvc2VUZXJtaW5hbFJlc3BvbnNlKmIKDVRlcm1pbmFsU3RhdGUSHgoaVEVSTUlOQUxfU1RBVEVfVU5TUEVDSUZJRUQQABIXChNURVJNSU5BTF9TVEFURV9PUEVOEAESGAoUVEVSTUlOQUxfU1RBVEVfRU5ERUQQAjKnBQoPVGVybWluYWxTZXJ2aWNlElMKDldhdGNoVGVybWluYWxzEh4ubGd0bS52MS5XYXRjaFRlcm1pbmFsc1JlcXVlc3QaHy5sZ3RtLnYxLldhdGNoVGVybWluYWxzUmVzcG9uc2UwARJLCgxPcGVuVGVybWluYWwSHC5sZ3RtLnYxLk9wZW5UZXJtaW5hbFJlcXVlc3QaHS5sZ3RtLnYxLk9wZW5UZXJtaW5hbFJlc3BvbnNlElMKDkF0dGFjaFRlcm1pbmFsEh4ubGd0bS52MS5BdHRhY2hUZXJtaW5hbFJlcXVlc3QaHy5sZ3RtLnYxLkF0dGFjaFRlcm1pbmFsUmVzcG9uc2UwARJOCg1Xcml0ZVRlcm1pbmFsEh0ubGd0bS52MS5Xcml0ZVRlcm1pbmFsUmVxdWVzdBoeLmxndG0udjEuV3JpdGVUZXJtaW5hbFJlc3BvbnNlElEKDlJlc2l6ZVRlcm1pbmFsEh4ubGd0bS52MS5SZXNpemVUZXJtaW5hbFJlcXVlc3QaHy5sZ3RtLnYxLlJlc2l6ZVRlcm1pbmFsUmVzcG9uc2USVwoQVGFrZU92ZXJUZXJtaW5hbBIgLmxndG0udjEuVGFrZU92ZXJUZXJtaW5hbFJlcXVlc3QaIS5sZ3RtLnYxLlRha2VPdmVyVGVybWluYWxSZXNwb25zZRJRCg5SZW5hbWVUZXJtaW5hbBIeLmxndG0udjEuUmVuYW1lVGVybWluYWxSZXF1ZXN0Gh8ubGd0bS52MS5SZW5hbWVUZXJtaW5hbFJlc3BvbnNlEk4KDUNsb3NlVGVybWluYWwSHS5sZ3RtLnYxLkNsb3NlVGVybWluYWxSZXF1ZXN0Gh4ubGd0bS52MS5DbG9zZVRlcm1pbmFsUmVzcG9uc2VCRFpCZ2l0aHViLmNvbS9xbmxibnNsL2xndG0tc3R1ZGlvL3NyYy9jb250cmFjdHMvZ2VuL2dvL2xndG0vdjE7bGd0bXYxYgZwcm90bzM", [file_google_protobuf_timestamp, file_lgtm_v1_checkouts, file_lgtm_v1_common]);
+  fileDesc("ChdsZ3RtL3YxL3Rlcm1pbmFscy5wcm90bxIHbGd0bS52MSKpAgoIVGVybWluYWwSCgoCaWQYASABKAkSDAoEbmFtZRgCIAEoCRIlCgVwbGFjZRgDIAEoCzIWLmxndG0udjEuVGVybWluYWxQbGFjZRIRCgljbGllbnRfaWQYBCABKAkSFAoMZm9sZGVyX2xhYmVsGAUgASgJEiUKBXN0YXRlGAYgASgOMhYubGd0bS52MS5UZXJtaW5hbFN0YXRlEi0KCW9wZW5lZF9hdBgHIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASFgoJZXhpdF9jb2RlGAggASgFSACIAQESNwoTb3duZXJfc2hlbGxfY29udGV4dBgJIAEoCzIaLmxndG0udjEuT3duZXJTaGVsbENvbnRleHRCDAoKX2V4aXRfY29kZSKJAQoRT3duZXJTaGVsbENvbnRleHQSEQoJZGlyZWN0b3J5GAEgASgJEhAKBmJyYW5jaBgCIAEoCUgAEhcKDWRldGFjaGVkX2hlYWQYAyABKAlIABIPCgdjb21tYW5kGAQgASgJEhoKEnN0YXJ0aW5nX2RpcmVjdG9yeRgFIAEoCEIJCgdnaXRfcmVmIpYBCg1UZXJtaW5hbFBsYWNlEhQKCnByb2plY3RfaWQYASABKAlIABIXCg1yZXBvc2l0b3J5X2lkGAIgASgJSAASEwoJY2xpZW50X2lkGAMgASgJSAASKwoIY2hlY2tvdXQYBCABKAsyFC5sZ3RtLnYxLkNoZWNrb3V0UmVmSAGIAQFCBwoFcGxhY2VCCwoJX2NoZWNrb3V0IhcKFVdhdGNoVGVybWluYWxzUmVxdWVzdCKrAQoWV2F0Y2hUZXJtaW5hbHNSZXNwb25zZRIkCgNhbGwYASABKAsyFS5sZ3RtLnYxLlRlcm1pbmFsTGlzdEgAEiIKBXNhdmVkGAIgASgLMhEubGd0bS52MS5UZXJtaW5hbEgAEhQKCnJlbW92ZWRfaWQYAyABKAlIABInCghwb3NpdGlvbhgEIAEoCzIVLmxndG0udjEuRmVlZFBvc2l0aW9uQggKBmNoYW5nZSI0CgxUZXJtaW5hbExpc3QSJAoJdGVybWluYWxzGAEgAygLMhEubGd0bS52MS5UZXJtaW5hbCJmChNPcGVuVGVybWluYWxSZXF1ZXN0EiUKBXBsYWNlGAEgASgLMhYubGd0bS52MS5UZXJtaW5hbFBsYWNlEgwKBG5hbWUYAiABKAkSDAoEY29scxgDIAEoDRIMCgRyb3dzGAQgASgNIjsKFE9wZW5UZXJtaW5hbFJlc3BvbnNlEiMKCHRlcm1pbmFsGAEgASgLMhEubGd0bS52MS5UZXJtaW5hbCI8ChVBdHRhY2hUZXJtaW5hbFJlcXVlc3QSEwoLdGVybWluYWxfaWQYASABKAkSDgoGb2Zmc2V0GAIgASgEIvMBChZBdHRhY2hUZXJtaW5hbFJlc3BvbnNlEi0KCGF0dGFjaGVkGAEgASgLMhkubGd0bS52MS5UZXJtaW5hbEF0dGFjaGVkSAASKQoGb3V0cHV0GAIgASgLMhcubGd0bS52MS5UZXJtaW5hbE91dHB1dEgAEhUKC2hvbGRzX2lucHV0GAMgASgISAASIwoDZW5kGAQgASgLMhQubGd0bS52MS5UZXJtaW5hbEVuZEgAEjkKE293bmVyX3NoZWxsX2NvbnRleHQYBSABKAsyGi5sZ3RtLnYxLk93bmVyU2hlbGxDb250ZXh0SABCCAoGY2hhbmdlIooBChBUZXJtaW5hbEF0dGFjaGVkEhEKCWF0dGFjaF9pZBgBIAEoCRITCgtob2xkc19pbnB1dBgCIAEoCBIVCg1vbGRlc3Rfb2Zmc2V0GAMgASgEEjcKE293bmVyX3NoZWxsX2NvbnRleHQYBCABKAsyGi5sZ3RtLnYxLk93bmVyU2hlbGxDb250ZXh0Ii4KDlRlcm1pbmFsT3V0cHV0Eg4KBm9mZnNldBgBIAEoBBIMCgRkYXRhGAIgASgMIjMKC1Rlcm1pbmFsRW5kEhYKCWV4aXRfY29kZRgBIAEoBUgAiAEBQgwKCl9leGl0X2NvZGUiXgoUV3JpdGVUZXJtaW5hbFJlcXVlc3QSEwoLdGVybWluYWxfaWQYASABKAkSEQoJYXR0YWNoX2lkGAIgASgJEhAKCHNlcXVlbmNlGAMgASgEEgwKBGRhdGEYBCABKAwiFwoVV3JpdGVUZXJtaW5hbFJlc3BvbnNlIlsKFVJlc2l6ZVRlcm1pbmFsUmVxdWVzdBITCgt0ZXJtaW5hbF9pZBgBIAEoCRIRCglhdHRhY2hfaWQYAiABKAkSDAoEY29scxgDIAEoDRIMCgRyb3dzGAQgASgNIhgKFlJlc2l6ZVRlcm1pbmFsUmVzcG9uc2UiQQoXVGFrZU92ZXJUZXJtaW5hbFJlcXVlc3QSEwoLdGVybWluYWxfaWQYASABKAkSEQoJYXR0YWNoX2lkGAIgASgJIhoKGFRha2VPdmVyVGVybWluYWxSZXNwb25zZSI6ChVSZW5hbWVUZXJtaW5hbFJlcXVlc3QSEwoLdGVybWluYWxfaWQYASABKAkSDAoEbmFtZRgCIAEoCSI9ChZSZW5hbWVUZXJtaW5hbFJlc3BvbnNlEiMKCHRlcm1pbmFsGAEgASgLMhEubGd0bS52MS5UZXJtaW5hbCIrChRDbG9zZVRlcm1pbmFsUmVxdWVzdBITCgt0ZXJtaW5hbF9pZBgBIAEoCSIXChVDbG9zZVRlcm1pbmFsUmVzcG9uc2UqYgoNVGVybWluYWxTdGF0ZRIeChpURVJNSU5BTF9TVEFURV9VTlNQRUNJRklFRBAAEhcKE1RFUk1JTkFMX1NUQVRFX09QRU4QARIYChRURVJNSU5BTF9TVEFURV9FTkRFRBACMqcFCg9UZXJtaW5hbFNlcnZpY2USUwoOV2F0Y2hUZXJtaW5hbHMSHi5sZ3RtLnYxLldhdGNoVGVybWluYWxzUmVxdWVzdBofLmxndG0udjEuV2F0Y2hUZXJtaW5hbHNSZXNwb25zZTABEksKDE9wZW5UZXJtaW5hbBIcLmxndG0udjEuT3BlblRlcm1pbmFsUmVxdWVzdBodLmxndG0udjEuT3BlblRlcm1pbmFsUmVzcG9uc2USUwoOQXR0YWNoVGVybWluYWwSHi5sZ3RtLnYxLkF0dGFjaFRlcm1pbmFsUmVxdWVzdBofLmxndG0udjEuQXR0YWNoVGVybWluYWxSZXNwb25zZTABEk4KDVdyaXRlVGVybWluYWwSHS5sZ3RtLnYxLldyaXRlVGVybWluYWxSZXF1ZXN0Gh4ubGd0bS52MS5Xcml0ZVRlcm1pbmFsUmVzcG9uc2USUQoOUmVzaXplVGVybWluYWwSHi5sZ3RtLnYxLlJlc2l6ZVRlcm1pbmFsUmVxdWVzdBofLmxndG0udjEuUmVzaXplVGVybWluYWxSZXNwb25zZRJXChBUYWtlT3ZlclRlcm1pbmFsEiAubGd0bS52MS5UYWtlT3ZlclRlcm1pbmFsUmVxdWVzdBohLmxndG0udjEuVGFrZU92ZXJUZXJtaW5hbFJlc3BvbnNlElEKDlJlbmFtZVRlcm1pbmFsEh4ubGd0bS52MS5SZW5hbWVUZXJtaW5hbFJlcXVlc3QaHy5sZ3RtLnYxLlJlbmFtZVRlcm1pbmFsUmVzcG9uc2USTgoNQ2xvc2VUZXJtaW5hbBIdLmxndG0udjEuQ2xvc2VUZXJtaW5hbFJlcXVlc3QaHi5sZ3RtLnYxLkNsb3NlVGVybWluYWxSZXNwb25zZUJEWkJnaXRodWIuY29tL3FubGJuc2wvbGd0bS1zdHVkaW8vc3JjL2NvbnRyYWN0cy9nZW4vZ28vbGd0bS92MTtsZ3RtdjFiBnByb3RvMw", [file_google_protobuf_timestamp, file_lgtm_v1_checkouts, file_lgtm_v1_common]);
 
 /**
  * Describes the message lgtm.v1.Terminal.
@@ -23,151 +23,158 @@ export const TerminalSchema = /*@__PURE__*/
   messageDesc(file_lgtm_v1_terminals, 0);
 
 /**
+ * Describes the message lgtm.v1.OwnerShellContext.
+ * Use `create(OwnerShellContextSchema)` to create a new message.
+ */
+export const OwnerShellContextSchema = /*@__PURE__*/
+  messageDesc(file_lgtm_v1_terminals, 1);
+
+/**
  * Describes the message lgtm.v1.TerminalPlace.
  * Use `create(TerminalPlaceSchema)` to create a new message.
  */
 export const TerminalPlaceSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_v1_terminals, 1);
+  messageDesc(file_lgtm_v1_terminals, 2);
 
 /**
  * Describes the message lgtm.v1.WatchTerminalsRequest.
  * Use `create(WatchTerminalsRequestSchema)` to create a new message.
  */
 export const WatchTerminalsRequestSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_v1_terminals, 2);
+  messageDesc(file_lgtm_v1_terminals, 3);
 
 /**
  * Describes the message lgtm.v1.WatchTerminalsResponse.
  * Use `create(WatchTerminalsResponseSchema)` to create a new message.
  */
 export const WatchTerminalsResponseSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_v1_terminals, 3);
+  messageDesc(file_lgtm_v1_terminals, 4);
 
 /**
  * Describes the message lgtm.v1.TerminalList.
  * Use `create(TerminalListSchema)` to create a new message.
  */
 export const TerminalListSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_v1_terminals, 4);
+  messageDesc(file_lgtm_v1_terminals, 5);
 
 /**
  * Describes the message lgtm.v1.OpenTerminalRequest.
  * Use `create(OpenTerminalRequestSchema)` to create a new message.
  */
 export const OpenTerminalRequestSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_v1_terminals, 5);
+  messageDesc(file_lgtm_v1_terminals, 6);
 
 /**
  * Describes the message lgtm.v1.OpenTerminalResponse.
  * Use `create(OpenTerminalResponseSchema)` to create a new message.
  */
 export const OpenTerminalResponseSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_v1_terminals, 6);
+  messageDesc(file_lgtm_v1_terminals, 7);
 
 /**
  * Describes the message lgtm.v1.AttachTerminalRequest.
  * Use `create(AttachTerminalRequestSchema)` to create a new message.
  */
 export const AttachTerminalRequestSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_v1_terminals, 7);
+  messageDesc(file_lgtm_v1_terminals, 8);
 
 /**
  * Describes the message lgtm.v1.AttachTerminalResponse.
  * Use `create(AttachTerminalResponseSchema)` to create a new message.
  */
 export const AttachTerminalResponseSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_v1_terminals, 8);
+  messageDesc(file_lgtm_v1_terminals, 9);
 
 /**
  * Describes the message lgtm.v1.TerminalAttached.
  * Use `create(TerminalAttachedSchema)` to create a new message.
  */
 export const TerminalAttachedSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_v1_terminals, 9);
+  messageDesc(file_lgtm_v1_terminals, 10);
 
 /**
  * Describes the message lgtm.v1.TerminalOutput.
  * Use `create(TerminalOutputSchema)` to create a new message.
  */
 export const TerminalOutputSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_v1_terminals, 10);
+  messageDesc(file_lgtm_v1_terminals, 11);
 
 /**
  * Describes the message lgtm.v1.TerminalEnd.
  * Use `create(TerminalEndSchema)` to create a new message.
  */
 export const TerminalEndSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_v1_terminals, 11);
+  messageDesc(file_lgtm_v1_terminals, 12);
 
 /**
  * Describes the message lgtm.v1.WriteTerminalRequest.
  * Use `create(WriteTerminalRequestSchema)` to create a new message.
  */
 export const WriteTerminalRequestSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_v1_terminals, 12);
+  messageDesc(file_lgtm_v1_terminals, 13);
 
 /**
  * Describes the message lgtm.v1.WriteTerminalResponse.
  * Use `create(WriteTerminalResponseSchema)` to create a new message.
  */
 export const WriteTerminalResponseSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_v1_terminals, 13);
+  messageDesc(file_lgtm_v1_terminals, 14);
 
 /**
  * Describes the message lgtm.v1.ResizeTerminalRequest.
  * Use `create(ResizeTerminalRequestSchema)` to create a new message.
  */
 export const ResizeTerminalRequestSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_v1_terminals, 14);
+  messageDesc(file_lgtm_v1_terminals, 15);
 
 /**
  * Describes the message lgtm.v1.ResizeTerminalResponse.
  * Use `create(ResizeTerminalResponseSchema)` to create a new message.
  */
 export const ResizeTerminalResponseSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_v1_terminals, 15);
+  messageDesc(file_lgtm_v1_terminals, 16);
 
 /**
  * Describes the message lgtm.v1.TakeOverTerminalRequest.
  * Use `create(TakeOverTerminalRequestSchema)` to create a new message.
  */
 export const TakeOverTerminalRequestSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_v1_terminals, 16);
+  messageDesc(file_lgtm_v1_terminals, 17);
 
 /**
  * Describes the message lgtm.v1.TakeOverTerminalResponse.
  * Use `create(TakeOverTerminalResponseSchema)` to create a new message.
  */
 export const TakeOverTerminalResponseSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_v1_terminals, 17);
+  messageDesc(file_lgtm_v1_terminals, 18);
 
 /**
  * Describes the message lgtm.v1.RenameTerminalRequest.
  * Use `create(RenameTerminalRequestSchema)` to create a new message.
  */
 export const RenameTerminalRequestSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_v1_terminals, 18);
+  messageDesc(file_lgtm_v1_terminals, 19);
 
 /**
  * Describes the message lgtm.v1.RenameTerminalResponse.
  * Use `create(RenameTerminalResponseSchema)` to create a new message.
  */
 export const RenameTerminalResponseSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_v1_terminals, 19);
+  messageDesc(file_lgtm_v1_terminals, 20);
 
 /**
  * Describes the message lgtm.v1.CloseTerminalRequest.
  * Use `create(CloseTerminalRequestSchema)` to create a new message.
  */
 export const CloseTerminalRequestSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_v1_terminals, 20);
+  messageDesc(file_lgtm_v1_terminals, 21);
 
 /**
  * Describes the message lgtm.v1.CloseTerminalResponse.
  * Use `create(CloseTerminalResponseSchema)` to create a new message.
  */
 export const CloseTerminalResponseSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_v1_terminals, 21);
+  messageDesc(file_lgtm_v1_terminals, 22);
 
 /**
  * Describes the enum lgtm.v1.TerminalState.

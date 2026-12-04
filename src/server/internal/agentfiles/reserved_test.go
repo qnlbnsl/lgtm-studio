@@ -19,8 +19,10 @@ func TestReservedKeysAreRefusedByPath(t *testing.T) {
 		{HarnessCodex, "model = \"x\"\n", "model"},
 		{HarnessCodex, "[mcp_servers.lgtm]\ncommand = \"x\"\n", "mcp_servers.lgtm"},
 		{HarnessCodex, "[sandbox_workspace_write]\nnetwork_access = true\n", "sandbox_workspace_write"},
-		{HarnessGemini, `{"model":{"name":"x"}}`, "model"},
-		{HarnessGemini, `{"mcpServers":{"lgtm":{}}}`, "mcpServers.lgtm"},
+		{HarnessAntigravity, `{"model":{"name":"x"}}`, "model"},
+		{HarnessAntigravity, `{"mcpServers":{"unmanaged":{}}}`, "mcpServers"},
+		{HarnessAntigravity, `{"permissions":{"allow":["*"]}}`, "permissions"},
+		{HarnessAntigravity, `{"modelProvider":"gemini"}`, "modelProvider"},
 		{HarnessCursor, `{"mcpServers":{"LGTM-mine":{}}}`, "mcpServers.LGTM-mine"},
 		{HarnessCursor, `{"approvalMode":"x"}`, "approvalMode"},
 	}
@@ -34,7 +36,7 @@ func TestReservedKeysAreRefusedByPath(t *testing.T) {
 	for _, c := range []struct{ harness, document string }{
 		{HarnessClaude, `{"hooks":{"Stop":[]},"permissions":{"allow":["Bash(ls)"]},"env":{"MY_TOOL":"1"},"mcpServers":{"docs":{"command":"d"}}}`},
 		{HarnessCodex, "[mcp_servers.docs]\ncommand = \"d\"\n"},
-		{HarnessGemini, `{"privacy":{"usageStatisticsEnabled":true}}`},
+		{HarnessAntigravity, `{"theme":"dark"}`},
 		{HarnessCursor, `{"mcpServers":{"docs":{}}}`},
 		{HarnessClaude, ""},
 	} {

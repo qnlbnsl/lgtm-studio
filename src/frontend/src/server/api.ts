@@ -54,7 +54,7 @@ export interface Api {
   terminals: Client<typeof TerminalService>;
   actions: Client<typeof ActionService>;
 }
-export interface ServerCandidate { url: string; clients: Api; server: GetServerResponse }
+export interface ServerCandidate { url: string; clients: Api; server: GetServerResponse; reopenWatches?: () => void }
 let current: ServerCandidate | null = null;
 
 export function selectServer(candidate: ServerCandidate | null): void { current = candidate; }
@@ -78,6 +78,7 @@ export class WrongServer extends Error {}
 export async function openServer(url: string, sample: { signedIn: boolean }): Promise<ServerCandidate> {
   let transport: Transport;
   let sharing: ReturnType<typeof sharingTransport> | undefined;
+  let reopenWatches: (() => void) | undefined;
   if (url === SAMPLE) {
     // The sample engine is loaded only when it is used, so a website for a real server does not carry it.
     const { createEngine } = await import('@lgtm/mock-server/engine');
@@ -86,7 +87,22 @@ export async function openServer(url: string, sample: { signedIn: boolean }): Pr
     // The session is a cookie of the server, so each call sends the server's cookies.
     // A browser keeps six HTTP/1.1 connections to a server, so the watches share one of them when the server offers it.
     sharing = sharingTransport(createConnectTransport({ baseUrl: url, fetch: (input, init) => fetch(input, { ...init, credentials: 'include' }) }));
-    transport = sharing.transport;
+    const base = sharing.transport;
+    let watches = new AbortController();
+    reopenWatches = () => {
+      const previous = watches;
+      watches = new AbortController();
+      previous.abort();
+      sharing?.reopen();
+    };
+    transport = {
+      unary: base.unary,
+      stream(method, signal, ...args) {
+        const watchSignal = method.name.startsWith('Watch') ?
+          (signal ? AbortSignal.any([signal, watches.signal]) : watches.signal) : signal;
+        return base.stream(method, watchSignal, ...args);
+      },
+    };
   }
   const clients: Api = {
     session: createClient(SessionService, transport),
@@ -115,5 +131,5 @@ export async function openServer(url: string, sample: { signedIn: boolean }): Pr
   if (server.product !== 'lgtm-studio') throw new WrongServer(t('server.api.open_server.what_answers_there_is_not_an'));
   if (server.contract !== CONTRACT) throw new WrongServer(t('server.api.open_server.the_server_speaks_revision_contract_of', { contract: server.contract, contract_2: CONTRACT }));
   sharing?.enable(offersSharedStreams(server.services));
-  return { url, clients, server };
+  return { url, clients, server, reopenWatches };
 }

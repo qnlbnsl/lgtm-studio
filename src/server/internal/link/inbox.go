@@ -446,7 +446,8 @@ func actionReportKind(event *linkv1.Event) ReportKind {
 // validActionRunStarted accepts the plan of a run that the server named: at most 64 jobs of at
 // most 64 steps each, with bounded texts.
 func validActionRunStarted(report *linkv1.ActionRunStarted) bool {
-	if report == nil || !runUUID.MatchString(report.GetRunId()) || len(report.GetJobs()) > ActionPlanLimit {
+	if report == nil || !runUUID.MatchString(report.GetRunId()) || report.GetJobOffset() >= ActionPlanLimit ||
+		len(report.GetJobs()) > ActionPlanLimit-int(report.GetJobOffset()) {
 		return false
 	}
 	for _, job := range report.GetJobs() {
@@ -511,11 +512,14 @@ func actionCommandAction(command *linkv1.Command) (string, *linkv1.Command, bool
 		run := action.RunAction
 		if run == nil || !runUUID.MatchString(run.GetRunId()) || !validResolvedPath(run.GetCheckoutPath()) ||
 			!actionCommit.MatchString(run.GetCommit()) || !validRequiredReportText(run.GetFile(), actionFileLimit) ||
-			path.IsAbs(run.GetFile()) || !validReportText(run.GetBranch(), actionNameLimit) {
+			path.IsAbs(run.GetFile()) || !validReportText(run.GetBranch(), actionNameLimit) ||
+			!validReportText(run.GetEventName(), 32) || len(run.GetEventPayload()) > 16<<10 || run.GetAttempt() > 2 ||
+			(run.GetFolderId() != "" && !runUUID.MatchString(run.GetFolderId())) {
 			return "", nil, false
 		}
 		return string(CommandRunAction), &linkv1.Command{Action: &linkv1.Command_RunAction{RunAction: &linkv1.RunAction{
 			RunId: run.RunId, CheckoutPath: run.CheckoutPath, Commit: run.Commit, File: run.File, Branch: run.Branch,
+			EventName: run.EventName, EventPayload: run.EventPayload, FolderId: run.FolderId, Attempt: run.Attempt,
 		}}}, true
 	case *linkv1.Command_CancelActionRun:
 		if action.CancelActionRun == nil || !runUUID.MatchString(action.CancelActionRun.GetRunId()) {
@@ -664,7 +668,7 @@ func validTurnEnded(report *linkv1.TurnEnded) bool {
 }
 
 func validHarnessInstallOutput(report *linkv1.HarnessInstallOutput) bool {
-	return (report.GetHarness() == "claude" || report.GetHarness() == "codex") &&
+	return (report.GetHarness() == "claude" || report.GetHarness() == "codex" || report.GetHarness() == "antigravity") &&
 		len(report.GetOutput()) > 0 && len(report.GetOutput()) <= harnessInstallPieceLimit
 }
 
@@ -808,7 +812,7 @@ func validHarnesses(report *linkv1.HarnessesFound) bool {
 	}
 	for _, harness := range report.Harnesses {
 		switch harness.GetName() {
-		case "claude", "codex", "gemini", "cursor":
+		case "claude", "codex", "antigravity", "cursor":
 		default:
 			return false
 		}

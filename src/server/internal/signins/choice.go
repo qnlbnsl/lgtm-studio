@@ -13,7 +13,9 @@ import (
 
 // choiceColumns read a sign-in with whether it can be used on the machine of $1, and whether it is
 // marked there for new agents. A token serves every machine, and a session serves its own.
-const choiceColumns = `s.id, s.name, s.revision, s.default_model_id,
+const choiceColumns = `s.id, s.name,
+    CASE WHEN s.harness = 'antigravity' AND s.kind = 'subscription' THEN coalesce(m.session_revision, 0)
+         ELSE s.revision END, s.default_model_id,
     s.has_token OR coalesce(m.has_session, false), coalesce(m.preferred, false)`
 
 const choiceFrom = ` FROM sign_ins AS s
@@ -159,6 +161,7 @@ func (s *Service) ConnectAgents(service *agents.Service) {
 		}
 		return service.SignInSecretChanged(ctx, tx, id, revision)
 	})
+	s.machineSecretChanged = service.MachineSignInSecretChanged
 	s.SetCurrentStart(service.CurrentStartHolds)
 	s.refreshDescription = service.RefreshHarnessSignIn
 }

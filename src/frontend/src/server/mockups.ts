@@ -12,7 +12,10 @@ export const mockupsOffered = (): boolean => offers(MockupService.typeName);
 export type MockupPlace = { projectId: string; repositoryId?: never } | { repositoryId: string; projectId?: never };
 
 type RecordWatch<T> = (scope: SessionScope, id: string, signal: AbortSignal) => AsyncIterable<T | null>;
-type WatchState<T> = { value?: T | null; error?: string };
+type WatchState<T> = {
+  id: string; scope: SessionScope; watch: RecordWatch<T>; attempt: number;
+  value?: T | null; error?: string; frameVersion?: number;
+};
 
 function retryAfter(signal: AbortSignal, delay: number): Promise<void> {
   return new Promise((done) => {
@@ -27,31 +30,52 @@ function retryAfter(signal: AbortSignal, delay: number): Promise<void> {
   });
 }
 
-function useRecord<T>(id: string, enabled: boolean, watch: RecordWatch<T>): WatchState<T> {
+function useRecord<T>(id: string, enabled: boolean, watch: RecordWatch<T>) {
   const scope = captureSession();
-  const [state, setState] = useState<WatchState<T> & { id: string; scope: SessionScope }>();
+  const [state, setState] = useState<WatchState<T>>();
+  const [attempt, setAttempt] = useState(0);
+  const active = useRef<AbortController>(null);
+  const refresh = () => {
+    active.current?.abort();
+    setAttempt((n) => n + 1);
+  };
   useEffect(() => {
     if (!scope || !enabled) return;
     const controller = new AbortController();
+    active.current = controller;
     const signal = AbortSignal.any([scope.signal, controller.signal]);
+    const identity = { id, scope, watch, attempt };
     void (async () => {
       for (let delay = 500; !signal.aborted; delay = Math.min(delay * 2, 8000)) {
         try {
+          let answered = false;
           for await (const value of watch(scope, id, signal)) {
             if (signal.aborted) return;
+            answered = true;
             delay = 500;
-            setState({ id, scope, value });
+            setState({ ...identity, value, frameVersion: attempt });
           }
+          if (!answered && !signal.aborted) throw new Error(t('server.sync.reason.the_server_did_not_answer'));
         } catch (e) {
           if (signal.aborted || expireSession(scope, e)) return;
-          setState((old) => ({ ...(old?.id === id && old.scope === scope ? old : {}), id, scope, error: reason(e) }));
+          setState((old) => ({
+            ...(old?.id === id && old.scope === scope && old.watch === watch ? old : {}),
+            ...identity, error: reason(e),
+          }));
         }
         await retryAfter(signal, delay);
       }
     })();
     return () => controller.abort();
-  }, [id, scope, enabled, watch]);
-  return enabled && state?.id === id && state.scope === scope ? state : {};
+  }, [id, scope, enabled, watch, attempt]);
+  const current = enabled && state?.id === id && state.scope === scope && state.watch === watch ? state : undefined;
+  return {
+    value: current?.value,
+    error: current?.attempt === attempt ? current.error : undefined,
+    pending: enabled && !!scope && current?.attempt !== attempt,
+    frameVersion: current?.frameVersion ?? 0,
+    refresh,
+  };
 }
 
 const projectPlace = (projectId: string): MockupPlace => ({ projectId });
@@ -59,26 +83,28 @@ const repositoryPlace = (repositoryId: string): MockupPlace => ({ repositoryId }
 
 const mockWatch = (place: (id: string) => MockupPlace): RecordWatch<MockupState> =>
   async function* (scope, id, signal) {
+    let initialized = false;
     for await (const { change } of scope.clients.mockups.watchMockups(place(id), { signal })) {
-      if (change.case === 'all') yield change.value.states[0] ?? null;
-      if (change.case === 'saved') yield change.value;
-      if (change.case === 'removedId') yield null;
+      if (change.case === 'all') { initialized = true; yield change.value.states[0] ?? null; }
+      else if (initialized && change.case === 'saved') yield change.value;
+      else if (initialized && change.case === 'removedId') yield null;
     }
   };
 const watchProjectMocks = mockWatch(projectPlace);
 const watchRepositoryMocks = mockWatch(repositoryPlace);
 
 const watchFile: RecordWatch<DesignFile> = async function* (scope, repositoryId, signal) {
+  let initialized = false;
   for await (const { change } of scope.clients.mockups.watchDesignFile({ repositoryId }, { signal })) {
-    if (change.case === 'all') yield change.value.files[0] ?? null;
-    if (change.case === 'saved') yield change.value;
-    if (change.case === 'removedId') yield null;
+    if (change.case === 'all') { initialized = true; yield change.value.files[0] ?? null; }
+    else if (initialized && change.case === 'saved') yield change.value;
+    else if (initialized && change.case === 'removedId') yield null;
   }
 };
 
 export const useMockups = (place: MockupPlace, enabled: boolean) =>
   useRecord<MockupState>(place.repositoryId ?? place.projectId, enabled, place.repositoryId ? watchRepositoryMocks : watchProjectMocks);
-export const useDesignFile = (repositoryId: string) => useRecord(repositoryId, true, watchFile);
+export const useDesignFile = (repositoryId: string, enabled = true) => useRecord(repositoryId, enabled, watchFile);
 
 type Receipt = { key: string; at: number };
 const intents = new WeakMap<SessionScope, Map<string, Receipt>>();
@@ -118,8 +144,8 @@ export const sendFeedback = (projectId: string, screenId: string | undefined, te
   change(['feedback', projectId, screenId, text], (s, o) => s.clients.mockups.sendMockFeedback({ projectId, ...(screenId ? { screenId } : {}), text }, o));
 export const markSeen = (projectId: string, changeIds: string[]) =>
   change(['markSeen', projectId, [...changeIds].sort()], (s, o) => s.clients.mockups.markMockChangesSeen({ projectId, changeIds }, o));
-export const createDesignFile = (repositoryId: string) =>
-  change(['createDesignFile', repositoryId], (s, o) => s.clients.mockups.createDesignFile({ repositoryId }, o));
+export const createDesignFile = (repositoryId: string, importExisting = false) =>
+  change(['createDesignFile', repositoryId, importExisting], (s, o) => s.clients.mockups.createDesignFile({ repositoryId, importExisting }, o));
 
 export const feedbackFits = (text: string): boolean =>
   !!text.trim() && new TextEncoder().encode(text.trim()).length <= 4096;

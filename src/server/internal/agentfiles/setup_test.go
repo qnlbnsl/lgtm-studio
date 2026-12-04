@@ -127,8 +127,8 @@ func TestGuardrailFollowsTheRoleText(t *testing.T) {
 		t.Fatal("The start's instructions hash is not the composed text's.")
 	}
 	// A harness without files of its own gets no files and no hash.
-	if gemini := f.plan(t, p.id, "stand-in"); gemini.files != nil || gemini.filesHash != nil {
-		t.Fatalf("A harness without documents has files %v.", gemini.files)
+	if unknown := f.plan(t, p.id, "stand-in"); unknown.files != nil || unknown.filesHash != nil {
+		t.Fatalf("A harness without documents has files %v.", unknown.files)
 	}
 }
 

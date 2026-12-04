@@ -248,7 +248,7 @@ func TestAddSignInKeepsTheTokenOnlyInOpenBao(t *testing.T) {
 	if codex.GetPosition() != 0 {
 		t.Fatalf("The first Codex sign-in is at position %d, want 0, because each harness has its own order.", codex.GetPosition())
 	}
-	for _, harness := range []string{HarnessGemini, HarnessCursor} {
+	for _, harness := range []string{HarnessAntigravity, HarnessCursor} {
 		signIn := f.add(t, harness, "Personal", "")
 		if signIn.GetHarness() != harness || signIn.GetPosition() != 0 {
 			t.Errorf("The first %s sign-in must have its own position 0, got %v.", harness, signIn)

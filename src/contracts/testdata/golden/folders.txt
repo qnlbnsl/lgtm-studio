@@ -51,6 +51,12 @@ message lgtm.link.v1.PushBranchResult
   3 failure string
   4 failure_reason lgtm.link.v1.PushFailureReason
   5 local_commit string
+  6 git_remote lgtm.link.v1.GitRemoteResult
+message lgtm.link.v1.PushCheckout
+  1 folder_id string
+  2 resolved_path string
+  3 spec lgtm.link.v1.GitRemoteSpec
+  4 operation_id string
 enum lgtm.link.v1.PushFailureReason
   0 PUSH_FAILURE_REASON_UNSPECIFIED
   1 PUSH_FAILURE_REASON_GITHUB_APP_REFUSED

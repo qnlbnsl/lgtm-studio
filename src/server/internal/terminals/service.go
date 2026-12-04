@@ -381,7 +381,7 @@ func (s *Service) WatchTerminals(ctx context.Context, _ *connect.Request[lgtmv1.
 			}
 			views := make([]*lgtmv1.Terminal, len(records))
 			for i, r := range records {
-				views[i] = r.view()
+				views[i] = s.terminalView(r)
 			}
 			return views, nil
 		},
@@ -393,7 +393,7 @@ func (s *Service) WatchTerminals(ctx context.Context, _ *connect.Request[lgtmv1.
 			if err != nil {
 				return nil, false, err
 			}
-			return r.view(), true, nil
+			return s.terminalView(r), true, nil
 		},
 	}
 	sentSnapshot := false
@@ -488,12 +488,12 @@ func (s *Service) start(ctx context.Context, id, cwd string, cols, rows uint32) 
 	case err != nil:
 		return nil, publicerr.OrUnreachable(err)
 	case r.state != stateStarting:
-		return r.view(), nil
+		return s.terminalView(r), nil
 	}
 	t, fresh := s.adopt(r)
 	if !fresh {
 		// Another request with the same key is opening it.
-		return r.view(), nil
+		return s.terminalView(r), nil
 	}
 	call, reply, err := s.hub.Open(ctx, r.machineID, &linkv1.MachineCall{Kind: &linkv1.MachineCall_OpenTerminal{OpenTerminal: &linkv1.OpenTerminal{
 		TerminalId: id, Cwd: cwd, Cols: cols, Rows: rows}}})
@@ -524,7 +524,7 @@ func (s *Service) start(ctx context.Context, id, cwd string, cols, rows uint32) 
 		return nil, publicerr.OrUnreachable(err)
 	}
 	r.state = stateOpen
-	return r.view(), nil
+	return s.terminalView(r), nil
 }
 
 // discard forgets a terminal that never opened, and its record.

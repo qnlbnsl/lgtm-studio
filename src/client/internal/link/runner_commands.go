@@ -277,7 +277,7 @@ func runnerCommandKind(msg *linkv1.Command) (runnerKind, error) {
 			return 0, ErrInvalidCommand
 		}
 		cleanup := action.DeleteSignInCredentials
-		if cleanup.GetHarness() != "claude" || !validCommandID(cleanup.GetSignInId()) || cleanup.GetThroughRevision() == 0 {
+		if cleanup.GetHarness() != "claude" && cleanup.GetHarness() != "antigravity" || !validCommandID(cleanup.GetSignInId()) || cleanup.GetThroughRevision() == 0 {
 			return 0, ErrInvalidCommand
 		}
 		return runnerDeleteSignInCredentials, nil
@@ -329,6 +329,9 @@ func runnerCommandKind(msg *linkv1.Command) (runnerKind, error) {
 func validBeginSignIn(begin *linkv1.BeginSignIn) bool {
 	if begin == nil || !validCommandID(begin.GetAttemptId()) || !validCommandID(begin.GetSignInId()) ||
 		!commandString(begin.GetHarness(), harnessSlugLimit) {
+		return false
+	}
+	if begin.GetHarness() == "antigravity" && begin.GetMethod() == linkv1.SignInMethod_SIGN_IN_METHOD_DEVICE_CODE {
 		return false
 	}
 	if begin.GetHarness() == "cursor" {

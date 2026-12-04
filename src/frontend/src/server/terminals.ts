@@ -12,7 +12,7 @@ import type { MessageInitShape } from '@bufbuild/protobuf';
 import { Code, ConnectError, type CallOptions } from '@connectrpc/connect';
 import type { CheckoutRef } from '@lgtm/api/checkouts';
 import {
-  TerminalService, TerminalState, type Terminal, type TerminalPlace, type TerminalPlaceSchema, type WatchTerminalsResponse,
+  TerminalService, TerminalState, type OwnerShellContext, type Terminal, type TerminalPlace, type TerminalPlaceSchema, type WatchTerminalsResponse,
 } from '@lgtm/api/terminals';
 import { notify, update } from '../lib';
 import { t } from '../texts';
@@ -172,6 +172,8 @@ export interface Attachment {
   state: 'attaching' | 'attached' | 'reconnecting' | 'ended';
   /** The offset of the next output byte the page needs. */
   offset: bigint;
+  /** The last context reported by the keeper on this attachment. */
+  ownerShellContext?: OwnerShellContext | undefined;
   /** The shell's exit code once it ended, when known. */
   exitCode?: number | undefined;
   /** Why the terminal cannot be used, such as a refusal of the server. */
@@ -308,6 +310,7 @@ export function attach(terminalId: string, offset: bigint, sink: Sink): Attachme
           if (change.case === 'attached') {
             // A new attachment counts its input from 1 again.
             me.attachId = change.value.attachId; me.holdsInput = change.value.holdsInput; me.state = 'attached'; me.error = '';
+            me.ownerShellContext = change.value.ownerShellContext;
             sequence = 0n; sentSize = ''; wait = 500;
             if (change.value.oldestOffset > me.offset) { sink.lost(); me.offset = change.value.oldestOffset; }
             sendSize();
@@ -321,6 +324,8 @@ export function attach(terminalId: string, offset: bigint, sink: Sink): Attachme
           } else if (change.case === 'holdsInput') {
             me.holdsInput = change.value; sentSize = '';
             if (me.holdsInput) sendSize();
+          } else if (change.case === 'ownerShellContext') {
+            me.ownerShellContext = change.value;
           } else if (change.case === 'end') {
             me.state = 'ended'; me.holdsInput = false; me.exitCode = change.value.exitCode;
             notify();

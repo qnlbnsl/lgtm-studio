@@ -12,7 +12,7 @@ import {
 } from './lib';
 import {
   seed, emptyState, projectOf, repoOf, agentOf, teamOf, teamName, teamsOf, agentsOfTeam, leadOf, answerableRequests, agentStatus, projectStatus,
-  KIND_LABEL, routeForRequest, routeForAgent, byId, agentLabel, machineOf, HARNESSES, selectHarnessCatalog, questionsView, MAIN, isMain,
+  KIND_LABEL, routeForRequest, routeForAgent, legacyChatPath, byId, agentLabel, machineOf, HARNESSES, selectHarnessCatalog, questionsView, MAIN, isMain,
 } from './data';
 import * as act from './actions';
 import * as engine from './engine';
@@ -36,7 +36,7 @@ import { RepoView } from './screens/repo';
 import { AgentFilesPage, agentFilesOffered, useRepositoryFileBellEntries } from './agent-files';
 import { MachineWorktrees, ProjectCenter, ProjectWidgets } from './screens/center';
 import { MessagesTab, AgentsTab, seedBoard } from './screens/messages';
-import { WorkflowSettings, WorkflowTab, ActionsTab, StatusNav, actionsFailed, seedWorkflow, ServerStatusNav, ServerOverview, ServerReviews, useReviewBellEntries, useFailedFullRun } from './screens/workflow';
+import { WorkflowSettings, WorkflowTab, ActionsTab, StatusNav, actionsFailed, isFinishedPhase, seedWorkflow, ServerFinished, ServerStatusNav, ServerOverview, ServerReviews, useReviewBellEntries, useFailedFullRun } from './screens/workflow';
 import { actionsOffered } from './server/actions';
 import { inDefine, phaseName, projectStage, useStage, useWorkspaceTeams, workOffered } from './server/work-records';
 import { Machines, Harnesses, Notifications, ServiceSettings, SettingsShell, ProjectSettings, RealProjectSettings, ServerProjectGeneral, seedService, Saved, machineAction } from './screens/service';
@@ -477,7 +477,11 @@ function Live({ s }: { s: State }) {
       <div class="muted" style="font-size:var(--text-sm)">
         {c.notice || (c.status === 'live' ? connected : lastHeard + (c.lastHeard && !s.server.repositoryMode ? tx('app.live.you_can_read_and_changes_wait') : ''))}
       </div>
-    </div>} items={c.status === 'live' ? [{ label: tx('app.live.service_settings'), icon: 'settings', onSelect: () => go('/settings') }] : s.server.repositoryMode ? [] : [{ label: tx('app.live.reconnect_now'), icon: 'refresh-cw', onSelect: () => { act.setConnection('live'); if (!live.on) act.toast('Connected'); } }]} />;
+    </div>} items={[
+      ...(c.status === 'live' ? [{ label: tx('app.live.service_settings'), icon: 'settings', onSelect: () => go('/settings') }] : []),
+      ...(server.canReconnect() ? [{ label: tx('app.live.reconnect_now'), icon: 'refresh-cw', onSelect: () => { void server.reconnectNow(); } }]
+        : c.status !== 'live' && !s.server.repositoryMode ? [{ label: tx('app.live.reconnect_now'), icon: 'refresh-cw', onSelect: () => { act.setConnection('live'); if (!live.on) act.toast('Connected'); } }] : []),
+    ]} />;
 }
 function TopBar({ s, route, project, onMenu }: { s: State; route: Route; project: Project | null; onMenu: () => void }) {
   const crumbs: { to: string; label: ComponentChildren; cls?: string }[] = [];
@@ -572,7 +576,7 @@ const REAL_VIEWS: Record<string, { name: string; subs: string[][] }> = {
   board: { name: '', subs: [[], ['table'], ['roadmap']] },
   sprint: { name: '', subs: [[ANY], [ANY, 'requests'], [ANY, 'tasks'], [ANY, 'plan'], [ANY, 'tasks', ANY]] },
   task: { name: 'Task', subs: [[ANY]] }, team: { name: '', subs: [[], [ANY]] }, agents: { name: 'Agents', subs: [[]] },
-  conversation: { name: 'Conversation', subs: [[], [ANY]] }, chat: { name: 'Chat', subs: [[], [ANY]] },
+  conversation: { name: 'Conversation', subs: [[], [ANY]] },
   'message-board': { name: '', subs: [[], [ANY], ['post', ANY]] },
   terminal: { name: 'The terminal', subs: [[]] },
 };
@@ -581,7 +585,7 @@ const realView = (tab: string, rest: string[]) => {
   const view = REAL_VIEWS[tab];
   return view.subs.some((sub) => sub.length === rest.length && sub.every((part, i) => part === ANY || part === rest[i])) ? view : null;
 };
-const REAL_TABS = ['end-result', 'center', 'board', 'questions', 'status', 'message-board', 'actions', 'design', 'files', 'git', 'settings'];
+const REAL_TABS = ['end-result', 'center', 'board', 'questions', 'status', 'message-board', 'agents', 'actions', 'design', 'files', 'git', 'settings'];
 
 // `column` takes the place of the agent's conversation, such as the start of a repository agent that does not exist yet.
 function RealProjectShell({ s, lead, column, label, path, home, tabrow, flush, list = false, children }: {
@@ -684,21 +688,24 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
   // An old address moves to the address of the page that took its place, so a page has one address.
   const oldTask = tab === 'task' ? byId(s.tasks, route.parts[3]) : undefined;
   // The four words that were in an address before 2026-11-23. Each keeps the rest of its address.
-  const renamed = ({ workflow: 'status', project: 'end-result', messages: 'message-board', chat: 'conversation', mocks: 'design' } as Record<string, string>)[tab];
+  const renamed = ({ workflow: 'status', project: 'end-result', messages: 'message-board', mocks: 'design' } as Record<string, string>)[tab];
   const p3 = route.parts[3]; const q = route.query.toString();
+  const finishedPage = tab === 'status' && p3 === 'result' && isFinishedPhase(realStage?.phaseId);
   const chatAgent = tab === 'conversation' ? agentOf(s, p3 || lead.id) : null;
   const chatName = chatAgent?.project === project.id ? chatAgent.name : undefined;
+  const canonicalChat = legacyChatPath(route);
   // An address without a view moves to the project's first view once the project's stage names it.
   const moved = real ? (!route.parts[2] && home ? home + (q ? '?' + q : '') : null) : oldTask ? `sprint/${oldTask.sprint}/tasks/${oldTask.id}`
     : renamed ? [renamed, ...route.parts.slice(3).map(encodeURIComponent)].join('/') + (q ? '?' + q : '')
     : live.on ? null : tab === 'map' ? 'design/architecture' : tab === 'agents' ? 'status' : tab === 'status' && p3 === 'runs' ? 'actions' : tab === 'status' && p3 === 'result' ? 'end-result'
     : tab === 'terminal' ? 'board' : (tab === 'board' || tab === 'center') && homeTab(s, project) === 'end-result' ? 'end-result' : null;
   useEffect(() => {
+    if (canonicalChat) { swap(canonicalChat); return; }
     if (!moved) return;
     if (tab === 'terminal') act.setPref('termOpen', true);
     if (leadColumnArrival === `/p/${project.id}` && !route.parts[2]) leadColumnArrival = `/p/${project.id}/${home}`;
     swap(`/p/${project.id}/${moved}`);
-  }, [moved, project.id]);
+  }, [canonicalChat, moved, project.id]);
   // The name of the page in the browser's tab and history.
   const pageName = (): string => {
     if (real && !realPage) return tx('app.project_view.not_found');
@@ -706,15 +713,16 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
     if (tab === 'task') return byId(s.tasks, p3)?.label || 'Task';
     if (tab === 'team') { const tm = teamOf(s, p3!); return tm ? teamName(tm) : 'Team'; }
     if (tab === 'conversation') return chatName || tx('app.project_view.project_lead');
-    if (tab === 'status') return p3 === 'review' ? 'Reviews' : 'Status';
+    if (tab === 'agents') return 'Agents';
+    if (tab === 'status') return finishedPage ? tx('workflow.finished.title') : p3 === 'review' ? 'Reviews' : 'Status';
     if (tab === 'settings') return ({ agents: tx('app.project_view.page_name.agents'), workflow: tx('app.project_view.page_name.workflow'), previews: tx('app.project_view.page_name.previews') } as Record<string, string>)[p3 || ''] || 'Settings';
     if (tab === 'design') return ({ architecture: tx('app.project_view.page_name.architecture'), browser: tx('app.project_view.page_name.browser'), file: tx('app.project_view.page_name.file') } as Record<string, string>)[p3 || ''] || 'Design';
     return ({ center: tx('app.project_view.page_name.center'), board: tx('app.project_view.page_name.board'), 'end-result': tx('app.project_view.page_name.end_result'), questions: tx('app.project_view.page_name.questions'), actions: tx('app.project_view.page_name.actions'), 'message-board': tx('app.project_view.page_name.message_board'), files: tx('app.project_view.page_name.files'), git: tx('app.project_view.page_name.git') } as Record<string, string>)[tab] || tx('app.project_view.not_found');
   };
-  useEffect(() => { document.title = `${pageName()} · ${project.name} · LGTM Studio`; return () => { document.title = 'LGTM Studio'; }; }, [route.path, project.name, chatName]);
+  useEffect(() => { document.title = `${pageName()} · ${project.name} · LGTM Studio`; return () => { document.title = 'LGTM Studio'; }; }, [route.path, project.name, chatName, finishedPage]);
   const narrow = useMedia('(max-width: 1180px)');
   // An address that is moving shows nothing for the one frame before it moves.
-  if (moved) return null;
+  if (moved || canonicalChat) return null;
   // An address without a view waits for the project's stage.
   if (real && !tab) return <div class="page" data-main aria-busy="true" />;
   const other = s.ui.panelAgent && agentOf(s, s.ui.panelAgent);
@@ -743,7 +751,7 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
       : { id: 'conversation', label: 'Chat', count: open, tone: 'warn' }),
     // In the mock the message board is a tab of Status, and the terminal is a panel under the view.
     live.on && { id: 'message-board', label: 'Messages' },
-    live.on && { id: 'agents', label: 'Agents' },
+    (live.on || real && workOffered()) && { id: 'agents', label: 'Agents' },
     live.on && { id: 'terminal', label: 'Terminal' },
     { id: 'files', label: 'Files' },
     { id: 'git', label: 'Git' },
@@ -752,9 +760,9 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
   const actions = tab === 'actions' || tab === 'status' && route.parts[3] === 'runs';
   // An address that names an agent the project does not have says so.
   const lost = !live.on && tab === 'conversation' && !!p3 && (!chatAgent || chatAgent.project !== project.id);
-  // Another agent's page stands beside its conversation. The old address of the Agents view opens Status.
+  // Another agent's page stands beside its conversation.
   const viewed = !live.on && tab === 'conversation' && chatAgent && chatAgent.project === project.id && chatAgent.id !== lead.id ? chatAgent : null;
-  const serverAgentDetails = real && filesOffered() && gitOffered() ? viewed : null;
+  const serverAgentDetails = real && (workOffered() || filesOffered() && gitOffered()) ? viewed : null;
   // After Define the end result is a tab of Status, and the lead's own address shows the board.
   const defined = !live.on && homeTab(s, project) === 'center';
   const status = tab === 'status' || !live.on && (tab === 'agents' || tab === 'message-board') || defined && tab === 'end-result';
@@ -785,7 +793,11 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
   </div>;
   const serverDesign = !!realPage && tab === 'design' && (mockupsOffered() || previewsOffered() || mapsOffered());
   let body: ComponentChildren;
-  if (real) body = realPage && (tab === 'end-result' && realDefined || tab === 'status' && p3 === 'result') ? <div class="ag-view">
+  if (real) body = realPage && finishedPage ? <div class="wf" data-main>
+      <ServerStatusNav project={project} current="finished" />
+      <ServerFinished key={project.id} s={s} p={project} />
+    </div>
+    : realPage && (tab === 'end-result' && realDefined || tab === 'status' && p3 === 'result') ? <div class="ag-view">
       <ServerStatusNav project={project} current="result" />
       <EndResultView s={s} project={project} />
     </div>
@@ -808,6 +820,7 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
     : realPage && tab === 'board' ? <Board s={s} project={project} route={route} />
     : realPage && tab === 'sprint' ? <SprintPage s={s} project={project} sprintId={route.parts[3]!} tab={route.parts[4]} task={route.parts[5]} />
     : realPage && tab === 'message-board' ? <MessagesTab s={s} project={project} route={route} />
+    : realPage && tab === 'agents' && workOffered() ? <AgentsTab key={project.id} s={s} project={project} />
     : realPage && tab === 'settings' ? <RealProjectSettingsPages s={s} project={project} page={p3 || 'general'} />
     // Files and Git show the project's checkouts when the server answers them.
     : realPage && tab === 'files' && filesOffered() ? <ServerFilesTab s={s} place={{ projectId: project.id }} base={`/p/${project.id}`} name={project.name} route={route} />

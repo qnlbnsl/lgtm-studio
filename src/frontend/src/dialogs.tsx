@@ -336,8 +336,13 @@ function RealNewProject({ s, d }: DialogProps) {
     if (!scope || currentMachine(scope, f.clientId)?.state !== ClientState.ONLINE) return undefined;
     const pick = leadFor(f);
     const { modelId, effortId, permissionLevel } = pick;
+    const available = realLeadChoiceOptions(scope, f.clientId);
+    const harness = leadHarness(pick, available);
+    if (harness === 'antigravity' && leadSignIn.id &&
+        available.find((option) => option.harness === harness)?.signInId !== leadSignIn.id &&
+        (modelId !== undefined || effortId !== undefined)) return undefined;
     return resolveRealLeadChoice(scope, f.clientId, {
-      harness: leadHarness(pick, realLeadChoiceOptions(scope, f.clientId)), ...(modelId !== undefined && { modelId }), ...(effortId !== undefined && { effortId }),
+      harness, ...(modelId !== undefined && { modelId }), ...(effortId !== undefined && { effortId }),
       permissionLevel: permissionLevel ?? defaultLeadLevel(scope),
     });
   };
@@ -510,16 +515,19 @@ function RealNewProject({ s, d }: DialogProps) {
   const options = scope && choices ? realLeadChoiceOptions(scope, clientId) : [];
   const harness = leadHarness(lead, options);
   const leadSignIn = useLeadSignIn(harness, clientId, lead.signInId);
-  const offered = options.find((choice) => choice.harness === harness)?.result;
+  const report = options.find((choice) => choice.harness === harness);
+  const offered = report?.result;
   const description = offered?.case === 'description' ? offered.value : undefined;
+  const accountDescription = harness !== 'antigravity' || !leadSignIn.id || report?.signInId === leadSignIn.id ? description : undefined;
+  const canChooseModel = !!description && (!!accountDescription || lead.modelId !== undefined || lead.effortId !== undefined);
   const busy = !!progress;
   const canCreate = !busy && !!nextStep(form.current);
   const why = feedback || (!m ? null : m.status !== 'online' ? tx('dialogs.real_new_project.name_is_offline', { name: m.name })
     : !description ? tx('dialogs.real_new_project.no_signed_in_subscription_is_available') : null);
   const harnessLabel = (id: string) => HARNESSES[id]?.name ?? id;
   const harnessName = harnessLabel(harness);
-  const models = description?.models ?? [];
-  const efforts = !description ? [] : lead.modelId === undefined ? description.defaultModelEfforts
+  const models = accountDescription?.models ?? [];
+  const efforts = !accountDescription ? [] : lead.modelId === undefined ? accountDescription.defaultModelEfforts
     : models.find((o) => o.id === lead.modelId)?.efforts ?? [];
   // A model and an effort belong to their harness, so a new harness clears them, and a new model keeps the harness.
   const pickLead = (next: LeadPick) => edit({ lead: { ...next, ...(lead.permissionLevel !== undefined && { permissionLevel: lead.permissionLevel }) } });
@@ -586,7 +594,7 @@ function RealNewProject({ s, d }: DialogProps) {
         <Menu class="pick" label={tx('dialogs.real_new_project.harness')} disabled={!options.length} trigger={trigger(harnessName)} items={options.map((c) => (
           { label: harnessLabel(c.harness), checked: c.harness === harness, onSelect: () => { if (c.harness !== harness) pickLead({ harness: c.harness }); } }
         ))} />
-        <Menu class="pick" label={tx('dialogs.real_new_project.model')} disabled={!description} trigger={trigger(shown(models, lead.modelId, lead.modelLabel, 'Model'))} items={[
+        <Menu class="pick" label={tx('dialogs.real_new_project.model')} disabled={!canChooseModel} trigger={trigger(shown(models, lead.modelId, lead.modelLabel, 'Model'))} items={[
           { label: tx('dialogs.real_new_project.harness_default'), checked: lead.modelId === undefined, onSelect: () => pickLead(sameHarness) },
           ...models.map((o) => ({ label: o.label || o.id, checked: o.id === lead.modelId, onSelect: () => pickLead({ ...sameHarness, modelId: o.id, modelLabel: o.label || o.id }) })),
         ]} />
@@ -594,7 +602,9 @@ function RealNewProject({ s, d }: DialogProps) {
           { label: tx('dialogs.real_new_project.harness_default'), checked: lead.effortId === undefined, onSelect: () => pickLead({ ...lead, effortId: undefined, effortLabel: undefined }) },
           ...efforts.map((o) => ({ label: o.label || o.id, checked: o.id === lead.effortId, onSelect: () => pickLead({ ...lead, effortId: o.id, effortLabel: o.label || o.id }) })),
         ]} />
-        <LeadSignInMenu lead={leadSignIn} trigger={trigger} onPick={(id) => pickLead({ ...lead, signInId: id })} />
+        <LeadSignInMenu lead={leadSignIn} trigger={trigger} onPick={(id) => {
+          if (id !== leadSignIn.id) pickLead(harness === 'antigravity' ? { harness, signInId: id } : { ...lead, signInId: id });
+        }} />
       </div>
       <div class="field new-project-row" style="margin-top:var(--space-2)">
         <label for="np-permission">{tx('dialogs.real_new_project.permission')}</label>

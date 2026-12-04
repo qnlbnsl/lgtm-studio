@@ -365,7 +365,7 @@ function ServerThroughput({ p, now }: { p: Project; now: number }) {
 }
 
 function ServerCenterChecks({ project, now }: { project: Project; now: number }) {
-  const { runs, ready } = actions.useActionRuns(captureSession(), project.id);
+  const { runs, ready } = actions.useActionRuns(captureSession(), { projectId: project.id });
   const base = `/p/${project.id}/actions`;
   return <Widget title={t('center.checks.checks')} to={base}>
     <ul class="cc-rows" aria-busy={!ready}>

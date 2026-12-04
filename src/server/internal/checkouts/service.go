@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"sync"
 
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
@@ -36,10 +37,13 @@ type Notices interface {
 
 // Service is the shared part of FileService and GitService.
 type Service struct {
-	store    *store.Store
-	machines Machines
-	callIDs  CallIDs
-	notices  Notices
+	store          *store.Store
+	machines       Machines
+	callIDs        CallIDs
+	notices        Notices
+	remoteCommands RemoteCommands
+	remoteCalls    sync.Map
+	mutations      sync.Map
 }
 
 // New creates the Checkouts part.
@@ -150,6 +154,13 @@ type call struct {
 func (s *Service) run(ctx context.Context, c call, build func(*linkv1.MachineCall)) (machinecalls.Result, error) {
 	msg := &linkv1.MachineCall{CheckoutPath: c.checkout.path}
 	build(msg)
+	if s.remoteCommands != nil && (msg.Changes || c.header != nil) {
+		release, err := s.keepLocalMutation(ctx, c.checkout)
+		if err != nil {
+			return machinecalls.Result{}, err
+		}
+		defer release()
+	}
 	if c.header != nil {
 		id, err := s.callIDs.CallID(ctx, c.header, c.procedure, c.request)
 		if err != nil {

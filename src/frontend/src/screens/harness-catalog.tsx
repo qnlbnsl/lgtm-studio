@@ -13,19 +13,23 @@ import { t } from '../texts';
 export interface Supported {
   name: string; version: string; licence: string; site: string;
   /** An npm package, or an archive the publisher serves. */
-  from: 'npm' | 'archive'; source: string; sha256?: string;
+  from: 'npm' | 'archive'; source: string; sha256?: string; sha512?: string;
   /** The command the engine starts for the Agent Client Protocol. */
   run: string;
 }
 export const SUPPORTED: Record<string, Supported> = {
-  gemini: { name: 'Gemini CLI', version: '0.71.1', licence: 'Apache-2.0', site: 'https://geminicli.com', from: 'npm', source: '@google/gemini-cli@0.71.1', run: 'gemini --acp' },
+  antigravity: {
+    name: 'Antigravity CLI', version: '1.5.23', licence: 'Proprietary', site: 'https://antigravity.google/cli',
+    from: 'archive', source: 'https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.23-4790387785728000/linux-x64/cli_linux_x64.tar.gz',
+    sha512: 'cc4e39f1b45ea810ffebb0616d0d411202462429078fc95bd70ca944f6d9845c55b07c2a768107b19460aa8b7cdd83ec6894d050d43eba56dcee36414ca88397',
+    run: 'agy acp --disable-telemetry --sandbox',
+  },
   cursor: { name: 'Cursor', version: '2026.11.22', licence: 'Proprietary', site: 'https://cursor.com/docs/cli/acp', from: 'archive', source: 'https://downloads.cursor.com/lab/2026.11.22-e9042b2/linux/x64/agent-cli-package.tar.gz', run: 'cursor-agent acp' },
   opencode: { name: 'OpenCode', version: '2.4.1', licence: 'MIT', site: 'https://opencode.ai', from: 'archive', source: 'https://github.com/anomalyco/opencode/releases/download/v2.4.1/opencode-linux-x64.tar.gz', sha256: '9ddd18e3faf64eaeccf6a0fcbc96a5c7a14520ae5fd5b61e5be51d894f478b47', run: 'opencode acp' },
   copilot: { name: 'GitHub Copilot', version: '1.0.115', licence: 'Proprietary', site: 'https://github.com/features/copilot/cli/', from: 'npm', source: '@github/copilot@1.0.115', run: 'copilot --acp' },
   pi: { name: 'Pi', version: '0.0.35', licence: 'MIT', site: 'https://github.com/svkozak/pi-acp', from: 'npm', source: 'pi-acp@0.0.35', run: 'pi-acp' },
   kiro: { name: 'Kiro CLI', version: '3.0.0', licence: 'Proprietary', site: 'https://kiro.dev/docs/cli/acp/', from: 'archive', source: 'https://prod.download.cli.kiro.dev/stable/3.0.0/kirocli-x86_64-linux.tar.gz', sha256: '2ebb8688b84765e4baf46d6e28b3e79780e7724e198591c22d0528d03a88a282', run: 'kiro-cli acp --agent-engine=v3' },
   grok: { name: 'Grok Build', version: '1.0.93', licence: 'Proprietary', site: 'https://x.ai/cli', from: 'npm', source: '@xai-official/grok@1.0.93', run: 'grok agent stdio' },
-  antigravity: { name: 'Google Antigravity', version: '1.5.2', licence: 'Proprietary', site: 'https://antigravity.google/docs/ide/extensions', from: 'archive', source: 'https://dl.google.com/agy-extensions/releases/linux/agy-acp-server-1.5.2-linux-x86_64.zip', sha256: '99dd8612450805011619d7b8447ce374c289e00549d8557f36790e1dd6256852', run: 'agy_acp_server.par' },
   amp: { name: 'Amp', version: '0.13.0', licence: 'Apache-2.0', site: 'https://github.com/tao12345666333/amp-acp', from: 'archive', source: 'https://github.com/tao12345666333/amp-acp/releases/download/v0.13.0/amp-acp-linux-x86_64.tar.gz', sha256: '205c819383b6fd389b408120ebea9cdde5c2957530b5ce4ebc912998d4118f8b', run: 'amp-acp' },
 };
 
@@ -38,9 +42,11 @@ export function installCommands(id: string, x: Supported): string[] {
   const dir = `~/.local/share/lgtm/harnesses/${id}`;
   if (x.from === 'npm') return [`npm install --prefix ${dir} --ignore-scripts ${x.source}`];
   const file = x.source.split('/').pop()!;
+  const checksum = x.sha512 ?? x.sha256;
+  const check = x.sha512 ? 'sha512sum' : 'sha256sum';
   return [
     `curl --fail --location --output ${file} ${x.source}`,
-    ...(x.sha256 ? [`echo "${x.sha256}  ${file}" | sha256sum --check`] : []),
+    ...(checksum ? [`echo "${checksum}  ${file}" | ${check} --check`] : []),
     file.endsWith('.zip') ? `unzip ${file} -d ${dir}` : `tar --extract --file ${file} --directory ${dir}`,
   ];
 }
@@ -76,7 +82,7 @@ function InstallHarness({ s, d }: { s: State; d: DialogState }) {
       <dt>{t('harness_catalog.install_harness.version')}</dt><dd class="num">{x.version}</dd>
       <dt>{t('harness_catalog.install_harness.publisher_s_page')}</dt><dd><a class="link" href={x.site} target="_blank" rel="noreferrer">{x.site.replace(/^https:\/\//, '')}</a></dd>
       <dt>{t('harness_catalog.install_harness.licence')}</dt><dd>{x.licence}</dd>
-      <dt>{t('harness_catalog.install_harness.checksum')}</dt><dd>{x.from === 'npm' ? t('harness_catalog.install_harness.checked_by_npm') : x.sha256 ? t('harness_catalog.install_harness.sha_256_published') : <span class="warn-text">{t('harness_catalog.install_harness.not_published')}</span>}</dd>
+      <dt>{t('harness_catalog.install_harness.checksum')}</dt><dd>{x.from === 'npm' ? t('harness_catalog.install_harness.checked_by_npm') : x.sha512 ? t('harness_catalog.install_harness.sha_512_published') : x.sha256 ? t('harness_catalog.install_harness.sha_256_published') : <span class="warn-text">{t('harness_catalog.install_harness.not_published')}</span>}</dd>
       <dt>{t('harness_catalog.install_harness.starts_as')}</dt><dd class="mono">{x.run}</dd>
     </dl>
     <CodeBox text={installCommands(id, x).join('\n')} label={t('harness_catalog.install_harness.install_commands')} />

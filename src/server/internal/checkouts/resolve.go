@@ -100,42 +100,49 @@ func scanFolderCheckout(row pgx.Row) (checkout, error) {
 // an unknown agent, and an agent without a worktree get `not_found`.
 func (s *Service) resolve(ctx context.Context, ref *lgtmv1.CheckoutRef) (checkout, error) {
 	var found checkout
-	var lookup func(querier) (checkout, error)
+	var refusal *connect.Error
+	err := s.store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
+		var err error
+		found, err = lookupCheckout(ctx, tx, ref)
+		errors.As(err, &refusal)
+		return err
+	})
+	if refusal != nil {
+		return checkout{}, refusal
+	}
+	return found, publicerr.OrUnreachable(err)
+}
+
+func lookupCheckout(ctx context.Context, q querier, ref *lgtmv1.CheckoutRef) (checkout, error) {
+	var found checkout
+	var err error
 	switch place := ref.GetPlace().(type) {
 	case *lgtmv1.CheckoutRef_AgentId:
 		if !validIdentifier(place.AgentId) {
 			return checkout{}, refuse(connect.CodeInvalidArgument, sentenceInvalid)
 		}
-		lookup = func(q querier) (checkout, error) {
-			return scanAgentCheckout(q.QueryRow(ctx, agentCheckoutQuery+` WHERE a.id = $1`, place.AgentId))
-		}
+		found, err = scanAgentCheckout(q.QueryRow(ctx, agentCheckoutQuery+` WHERE a.id = $1`, place.AgentId))
 	case *lgtmv1.CheckoutRef_FolderId:
 		if !validIdentifier(place.FolderId) {
 			return checkout{}, refuse(connect.CodeInvalidArgument, sentenceInvalid)
 		}
-		lookup = func(q querier) (checkout, error) {
-			return scanFolderCheckout(q.QueryRow(ctx, folderCheckoutQuery+` WHERE f.id = $1`, place.FolderId))
-		}
+		found, err = scanFolderCheckout(q.QueryRow(ctx, folderCheckoutQuery+` WHERE f.id = $1`, place.FolderId))
 	default:
 		return checkout{}, refuse(connect.CodeInvalidArgument, sentenceInvalid)
 	}
-	var missing bool
-	err := s.store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
-		var err error
-		found, err = lookup(tx)
-		if errors.Is(err, pgx.ErrNoRows) {
-			missing = true
-			return nil
-		}
-		return err
-	})
-	if err != nil {
-		return checkout{}, publicerr.OrUnreachable(err)
-	}
-	if missing || found.path == "" {
+	if errors.Is(err, pgx.ErrNoRows) || err == nil && found.path == "" {
 		return checkout{}, refuse(connect.CodeNotFound, sentenceNoCheckout)
 	}
-	return found, nil
+	return found, err
+}
+
+// HasAgentCheckout checks whether the receiving agent still has a resolvable project worktree.
+func HasAgentCheckout(ctx context.Context, q querier, agentID string) (bool, error) {
+	_, err := lookupCheckout(ctx, q, &lgtmv1.CheckoutRef{Place: &lgtmv1.CheckoutRef_AgentId{AgentId: agentID}})
+	if connect.CodeOf(err) == connect.CodeNotFound {
+		return false, nil
+	}
+	return err == nil, err
 }
 
 // resolveForChange finds a checkout that the call changes. The main checkout refuses every change.
@@ -251,6 +258,9 @@ func validIdentifier(id string) bool {
 // maxPathBytes is the longest path inside a checkout.
 const maxPathBytes = 4096
 
+// ValidReferencePath checks a file pointer with the Files service's path rules.
+func ValidReferencePath(path string) bool { return validPath(path, false) }
+
 // validPath checks a path inside a checkout: relative, with `/`, at most 4,096 bytes, and without
 // an empty, `.`, `..` or `.git` element or a zero byte. The empty path is the root, where root is
 // allowed. The machine checks the path again against its file system.
@@ -262,7 +272,7 @@ func validPath(path string, root bool) bool {
 		return false
 	}
 	for element := range strings.SplitSeq(path, "/") {
-		if element == "" || element == "." || element == ".." || element == ".git" {
+		if element == "" || element == "." || element == ".." || strings.EqualFold(element, ".git") {
 			return false
 		}
 	}

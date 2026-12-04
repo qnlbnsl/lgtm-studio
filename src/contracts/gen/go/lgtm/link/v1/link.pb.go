@@ -343,8 +343,10 @@ type GetPushTokenRequest struct {
 	FolderId string `protobuf:"bytes,1,opt,name=folder_id,json=folderId,proto3" json:"folder_id,omitempty"`
 	// The running MergeBranch when getting credentials to fetch its GitHub merge commit.
 	MergeCommandId string `protobuf:"bytes,2,opt,name=merge_command_id,json=mergeCommandId,proto3" json:"merge_command_id,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// The active GitRemote or PushCheckout operation when it requests credentials.
+	GitRemoteOperationId string `protobuf:"bytes,3,opt,name=git_remote_operation_id,json=gitRemoteOperationId,proto3" json:"git_remote_operation_id,omitempty"`
+	unknownFields        protoimpl.UnknownFields
+	sizeCache            protoimpl.SizeCache
 }
 
 func (x *GetPushTokenRequest) Reset() {
@@ -387,6 +389,13 @@ func (x *GetPushTokenRequest) GetFolderId() string {
 func (x *GetPushTokenRequest) GetMergeCommandId() string {
 	if x != nil {
 		return x.MergeCommandId
+	}
+	return ""
+}
+
+func (x *GetPushTokenRequest) GetGitRemoteOperationId() string {
+	if x != nil {
+		return x.GitRemoteOperationId
 	}
 	return ""
 }
@@ -617,8 +626,8 @@ func (x *GetStartFilesResponse) GetPages() uint32 {
 }
 
 // AgentFile is one file of an agent's harness folder. A path is settings.json, mcp.json,
-// config.toml, cli-config.json, .gemini/settings.json, or a file of a skill under skills/<name>/
-// or .gemini/skills/<name>/. Stage 2, part 10.
+// config.toml, cli-config.json, .gemini/antigravity-cli/settings.json, or a managed file under
+// skills/<name>/, .gemini/config/skills/<name>/ or .gemini/config/rules/. Stage 2, part 10.
 type AgentFile struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The path relative to the harness folder.
@@ -1647,10 +1656,11 @@ const file_lgtm_link_v1_link_proto_rawDesc = "" +
 	"\x06offset\x18\x04 \x01(\x04R\x06offset\"@\n" +
 	"\x16ReadAttachmentResponse\x12\x12\n" +
 	"\x04data\x18\x01 \x01(\fR\x04data\x12\x12\n" +
-	"\x04size\x18\x02 \x01(\x04R\x04size\"\\\n" +
+	"\x04size\x18\x02 \x01(\x04R\x04size\"\x93\x01\n" +
 	"\x13GetPushTokenRequest\x12\x1b\n" +
 	"\tfolder_id\x18\x01 \x01(\tR\bfolderId\x12(\n" +
-	"\x10merge_command_id\x18\x02 \x01(\tR\x0emergeCommandId\"\xbf\x02\n" +
+	"\x10merge_command_id\x18\x02 \x01(\tR\x0emergeCommandId\x125\n" +
+	"\x17git_remote_operation_id\x18\x03 \x01(\tR\x14gitRemoteOperationId\"\xbf\x02\n" +
 	"\x14GetPushTokenResponse\x12\x14\n" +
 	"\x05token\x18\x01 \x01(\tR\x05token\x129\n" +
 	"\n" +

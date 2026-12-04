@@ -94,9 +94,11 @@ type Terminal struct {
 	// When it opened.
 	OpenedAt *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=opened_at,json=openedAt,proto3" json:"opened_at,omitempty"`
 	// The shell's exit code. Absent while it is open.
-	ExitCode      *int32 `protobuf:"varint,8,opt,name=exit_code,json=exitCode,proto3,oneof" json:"exit_code,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	ExitCode *int32 `protobuf:"varint,8,opt,name=exit_code,json=exitCode,proto3,oneof" json:"exit_code,omitempty"`
+	// The last owner shell snapshot, when available.
+	OwnerShellContext *OwnerShellContext `protobuf:"bytes,9,opt,name=owner_shell_context,json=ownerShellContext,proto3" json:"owner_shell_context,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *Terminal) Reset() {
@@ -185,6 +187,127 @@ func (x *Terminal) GetExitCode() int32 {
 	return 0
 }
 
+func (x *Terminal) GetOwnerShellContext() *OwnerShellContext {
+	if x != nil {
+		return x.OwnerShellContext
+	}
+	return nil
+}
+
+// OwnerShellContext holds the last screened labels from the owner shell.
+type OwnerShellContext struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The shell's absolute directory, at most 1,024 bytes. Empty when unavailable.
+	Directory string `protobuf:"bytes,1,opt,name=directory,proto3" json:"directory,omitempty"`
+	// The checkout state in that directory, if the shell reported one.
+	//
+	// Types that are valid to be assigned to GitRef:
+	//
+	//	*OwnerShellContext_Branch
+	//	*OwnerShellContext_DetachedHead
+	GitRef isOwnerShellContext_GitRef `protobuf_oneof:"git_ref"`
+	// The active foreground command name, at most 64 bytes. Empty at the prompt.
+	Command string `protobuf:"bytes,4,opt,name=command,proto3" json:"command,omitempty"`
+	// True when the directory is only where the keeper started the shell.
+	StartingDirectory bool `protobuf:"varint,5,opt,name=starting_directory,json=startingDirectory,proto3" json:"starting_directory,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
+}
+
+func (x *OwnerShellContext) Reset() {
+	*x = OwnerShellContext{}
+	mi := &file_lgtm_v1_terminals_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *OwnerShellContext) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*OwnerShellContext) ProtoMessage() {}
+
+func (x *OwnerShellContext) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_terminals_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use OwnerShellContext.ProtoReflect.Descriptor instead.
+func (*OwnerShellContext) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_terminals_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *OwnerShellContext) GetDirectory() string {
+	if x != nil {
+		return x.Directory
+	}
+	return ""
+}
+
+func (x *OwnerShellContext) GetGitRef() isOwnerShellContext_GitRef {
+	if x != nil {
+		return x.GitRef
+	}
+	return nil
+}
+
+func (x *OwnerShellContext) GetBranch() string {
+	if x != nil {
+		if x, ok := x.GitRef.(*OwnerShellContext_Branch); ok {
+			return x.Branch
+		}
+	}
+	return ""
+}
+
+func (x *OwnerShellContext) GetDetachedHead() string {
+	if x != nil {
+		if x, ok := x.GitRef.(*OwnerShellContext_DetachedHead); ok {
+			return x.DetachedHead
+		}
+	}
+	return ""
+}
+
+func (x *OwnerShellContext) GetCommand() string {
+	if x != nil {
+		return x.Command
+	}
+	return ""
+}
+
+func (x *OwnerShellContext) GetStartingDirectory() bool {
+	if x != nil {
+		return x.StartingDirectory
+	}
+	return false
+}
+
+type isOwnerShellContext_GitRef interface {
+	isOwnerShellContext_GitRef()
+}
+
+type OwnerShellContext_Branch struct {
+	// The branch name, at most 256 bytes.
+	Branch string `protobuf:"bytes,2,opt,name=branch,proto3,oneof"`
+}
+
+type OwnerShellContext_DetachedHead struct {
+	// The hexadecimal object identifier of a detached head.
+	DetachedHead string `protobuf:"bytes,3,opt,name=detached_head,json=detachedHead,proto3,oneof"`
+}
+
+func (*OwnerShellContext_Branch) isOwnerShellContext_GitRef() {}
+
+func (*OwnerShellContext_DetachedHead) isOwnerShellContext_GitRef() {}
+
 // TerminalPlace is where a terminal runs.
 type TerminalPlace struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -204,7 +327,7 @@ type TerminalPlace struct {
 
 func (x *TerminalPlace) Reset() {
 	*x = TerminalPlace{}
-	mi := &file_lgtm_v1_terminals_proto_msgTypes[1]
+	mi := &file_lgtm_v1_terminals_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -216,7 +339,7 @@ func (x *TerminalPlace) String() string {
 func (*TerminalPlace) ProtoMessage() {}
 
 func (x *TerminalPlace) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_terminals_proto_msgTypes[1]
+	mi := &file_lgtm_v1_terminals_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -229,7 +352,7 @@ func (x *TerminalPlace) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TerminalPlace.ProtoReflect.Descriptor instead.
 func (*TerminalPlace) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_terminals_proto_rawDescGZIP(), []int{1}
+	return file_lgtm_v1_terminals_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *TerminalPlace) GetPlace() isTerminalPlace_Place {
@@ -307,7 +430,7 @@ type WatchTerminalsRequest struct {
 
 func (x *WatchTerminalsRequest) Reset() {
 	*x = WatchTerminalsRequest{}
-	mi := &file_lgtm_v1_terminals_proto_msgTypes[2]
+	mi := &file_lgtm_v1_terminals_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -319,7 +442,7 @@ func (x *WatchTerminalsRequest) String() string {
 func (*WatchTerminalsRequest) ProtoMessage() {}
 
 func (x *WatchTerminalsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_terminals_proto_msgTypes[2]
+	mi := &file_lgtm_v1_terminals_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -332,7 +455,7 @@ func (x *WatchTerminalsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WatchTerminalsRequest.ProtoReflect.Descriptor instead.
 func (*WatchTerminalsRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_terminals_proto_rawDescGZIP(), []int{2}
+	return file_lgtm_v1_terminals_proto_rawDescGZIP(), []int{3}
 }
 
 // WatchTerminalsResponse carries every terminal or one change.
@@ -354,7 +477,7 @@ type WatchTerminalsResponse struct {
 
 func (x *WatchTerminalsResponse) Reset() {
 	*x = WatchTerminalsResponse{}
-	mi := &file_lgtm_v1_terminals_proto_msgTypes[3]
+	mi := &file_lgtm_v1_terminals_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -366,7 +489,7 @@ func (x *WatchTerminalsResponse) String() string {
 func (*WatchTerminalsResponse) ProtoMessage() {}
 
 func (x *WatchTerminalsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_terminals_proto_msgTypes[3]
+	mi := &file_lgtm_v1_terminals_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -379,7 +502,7 @@ func (x *WatchTerminalsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WatchTerminalsResponse.ProtoReflect.Descriptor instead.
 func (*WatchTerminalsResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_terminals_proto_rawDescGZIP(), []int{3}
+	return file_lgtm_v1_terminals_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *WatchTerminalsResponse) GetChange() isWatchTerminalsResponse_Change {
@@ -459,7 +582,7 @@ type TerminalList struct {
 
 func (x *TerminalList) Reset() {
 	*x = TerminalList{}
-	mi := &file_lgtm_v1_terminals_proto_msgTypes[4]
+	mi := &file_lgtm_v1_terminals_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -471,7 +594,7 @@ func (x *TerminalList) String() string {
 func (*TerminalList) ProtoMessage() {}
 
 func (x *TerminalList) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_terminals_proto_msgTypes[4]
+	mi := &file_lgtm_v1_terminals_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -484,7 +607,7 @@ func (x *TerminalList) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TerminalList.ProtoReflect.Descriptor instead.
 func (*TerminalList) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_terminals_proto_rawDescGZIP(), []int{4}
+	return file_lgtm_v1_terminals_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *TerminalList) GetTerminals() []*Terminal {
@@ -511,7 +634,7 @@ type OpenTerminalRequest struct {
 
 func (x *OpenTerminalRequest) Reset() {
 	*x = OpenTerminalRequest{}
-	mi := &file_lgtm_v1_terminals_proto_msgTypes[5]
+	mi := &file_lgtm_v1_terminals_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -523,7 +646,7 @@ func (x *OpenTerminalRequest) String() string {
 func (*OpenTerminalRequest) ProtoMessage() {}
 
 func (x *OpenTerminalRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_terminals_proto_msgTypes[5]
+	mi := &file_lgtm_v1_terminals_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -536,7 +659,7 @@ func (x *OpenTerminalRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OpenTerminalRequest.ProtoReflect.Descriptor instead.
 func (*OpenTerminalRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_terminals_proto_rawDescGZIP(), []int{5}
+	return file_lgtm_v1_terminals_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *OpenTerminalRequest) GetPlace() *TerminalPlace {
@@ -578,7 +701,7 @@ type OpenTerminalResponse struct {
 
 func (x *OpenTerminalResponse) Reset() {
 	*x = OpenTerminalResponse{}
-	mi := &file_lgtm_v1_terminals_proto_msgTypes[6]
+	mi := &file_lgtm_v1_terminals_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -590,7 +713,7 @@ func (x *OpenTerminalResponse) String() string {
 func (*OpenTerminalResponse) ProtoMessage() {}
 
 func (x *OpenTerminalResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_terminals_proto_msgTypes[6]
+	mi := &file_lgtm_v1_terminals_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -603,7 +726,7 @@ func (x *OpenTerminalResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OpenTerminalResponse.ProtoReflect.Descriptor instead.
 func (*OpenTerminalResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_terminals_proto_rawDescGZIP(), []int{6}
+	return file_lgtm_v1_terminals_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *OpenTerminalResponse) GetTerminal() *Terminal {
@@ -626,7 +749,7 @@ type AttachTerminalRequest struct {
 
 func (x *AttachTerminalRequest) Reset() {
 	*x = AttachTerminalRequest{}
-	mi := &file_lgtm_v1_terminals_proto_msgTypes[7]
+	mi := &file_lgtm_v1_terminals_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -638,7 +761,7 @@ func (x *AttachTerminalRequest) String() string {
 func (*AttachTerminalRequest) ProtoMessage() {}
 
 func (x *AttachTerminalRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_terminals_proto_msgTypes[7]
+	mi := &file_lgtm_v1_terminals_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -651,7 +774,7 @@ func (x *AttachTerminalRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AttachTerminalRequest.ProtoReflect.Descriptor instead.
 func (*AttachTerminalRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_terminals_proto_rawDescGZIP(), []int{7}
+	return file_lgtm_v1_terminals_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *AttachTerminalRequest) GetTerminalId() string {
@@ -679,6 +802,7 @@ type AttachTerminalResponse struct {
 	//	*AttachTerminalResponse_Output
 	//	*AttachTerminalResponse_HoldsInput
 	//	*AttachTerminalResponse_End
+	//	*AttachTerminalResponse_OwnerShellContext
 	Change        isAttachTerminalResponse_Change `protobuf_oneof:"change"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -686,7 +810,7 @@ type AttachTerminalResponse struct {
 
 func (x *AttachTerminalResponse) Reset() {
 	*x = AttachTerminalResponse{}
-	mi := &file_lgtm_v1_terminals_proto_msgTypes[8]
+	mi := &file_lgtm_v1_terminals_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -698,7 +822,7 @@ func (x *AttachTerminalResponse) String() string {
 func (*AttachTerminalResponse) ProtoMessage() {}
 
 func (x *AttachTerminalResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_terminals_proto_msgTypes[8]
+	mi := &file_lgtm_v1_terminals_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -711,7 +835,7 @@ func (x *AttachTerminalResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AttachTerminalResponse.ProtoReflect.Descriptor instead.
 func (*AttachTerminalResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_terminals_proto_rawDescGZIP(), []int{8}
+	return file_lgtm_v1_terminals_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *AttachTerminalResponse) GetChange() isAttachTerminalResponse_Change {
@@ -757,6 +881,15 @@ func (x *AttachTerminalResponse) GetEnd() *TerminalEnd {
 	return nil
 }
 
+func (x *AttachTerminalResponse) GetOwnerShellContext() *OwnerShellContext {
+	if x != nil {
+		if x, ok := x.Change.(*AttachTerminalResponse_OwnerShellContext); ok {
+			return x.OwnerShellContext
+		}
+	}
+	return nil
+}
+
 type isAttachTerminalResponse_Change interface {
 	isAttachTerminalResponse_Change()
 }
@@ -781,6 +914,11 @@ type AttachTerminalResponse_End struct {
 	End *TerminalEnd `protobuf:"bytes,4,opt,name=end,proto3,oneof"`
 }
 
+type AttachTerminalResponse_OwnerShellContext struct {
+	// The owner shell reported a new snapshot.
+	OwnerShellContext *OwnerShellContext `protobuf:"bytes,5,opt,name=owner_shell_context,json=ownerShellContext,proto3,oneof"`
+}
+
 func (*AttachTerminalResponse_Attached) isAttachTerminalResponse_Change() {}
 
 func (*AttachTerminalResponse_Output) isAttachTerminalResponse_Change() {}
@@ -788,6 +926,8 @@ func (*AttachTerminalResponse_Output) isAttachTerminalResponse_Change() {}
 func (*AttachTerminalResponse_HoldsInput) isAttachTerminalResponse_Change() {}
 
 func (*AttachTerminalResponse_End) isAttachTerminalResponse_Change() {}
+
+func (*AttachTerminalResponse_OwnerShellContext) isAttachTerminalResponse_Change() {}
 
 // TerminalAttached names an attachment of a terminal.
 type TerminalAttached struct {
@@ -797,14 +937,16 @@ type TerminalAttached struct {
 	// True when this attachment holds the input.
 	HoldsInput bool `protobuf:"varint,2,opt,name=holds_input,json=holdsInput,proto3" json:"holds_input,omitempty"`
 	// The oldest offset that the machine still holds.
-	OldestOffset  uint64 `protobuf:"varint,3,opt,name=oldest_offset,json=oldestOffset,proto3" json:"oldest_offset,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	OldestOffset uint64 `protobuf:"varint,3,opt,name=oldest_offset,json=oldestOffset,proto3" json:"oldest_offset,omitempty"`
+	// The last owner shell snapshot, when available.
+	OwnerShellContext *OwnerShellContext `protobuf:"bytes,4,opt,name=owner_shell_context,json=ownerShellContext,proto3" json:"owner_shell_context,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *TerminalAttached) Reset() {
 	*x = TerminalAttached{}
-	mi := &file_lgtm_v1_terminals_proto_msgTypes[9]
+	mi := &file_lgtm_v1_terminals_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -816,7 +958,7 @@ func (x *TerminalAttached) String() string {
 func (*TerminalAttached) ProtoMessage() {}
 
 func (x *TerminalAttached) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_terminals_proto_msgTypes[9]
+	mi := &file_lgtm_v1_terminals_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -829,7 +971,7 @@ func (x *TerminalAttached) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TerminalAttached.ProtoReflect.Descriptor instead.
 func (*TerminalAttached) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_terminals_proto_rawDescGZIP(), []int{9}
+	return file_lgtm_v1_terminals_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *TerminalAttached) GetAttachId() string {
@@ -853,6 +995,13 @@ func (x *TerminalAttached) GetOldestOffset() uint64 {
 	return 0
 }
 
+func (x *TerminalAttached) GetOwnerShellContext() *OwnerShellContext {
+	if x != nil {
+		return x.OwnerShellContext
+	}
+	return nil
+}
+
 // TerminalOutput is a piece of a terminal's output.
 type TerminalOutput struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -866,7 +1015,7 @@ type TerminalOutput struct {
 
 func (x *TerminalOutput) Reset() {
 	*x = TerminalOutput{}
-	mi := &file_lgtm_v1_terminals_proto_msgTypes[10]
+	mi := &file_lgtm_v1_terminals_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -878,7 +1027,7 @@ func (x *TerminalOutput) String() string {
 func (*TerminalOutput) ProtoMessage() {}
 
 func (x *TerminalOutput) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_terminals_proto_msgTypes[10]
+	mi := &file_lgtm_v1_terminals_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -891,7 +1040,7 @@ func (x *TerminalOutput) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TerminalOutput.ProtoReflect.Descriptor instead.
 func (*TerminalOutput) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_terminals_proto_rawDescGZIP(), []int{10}
+	return file_lgtm_v1_terminals_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *TerminalOutput) GetOffset() uint64 {
@@ -919,7 +1068,7 @@ type TerminalEnd struct {
 
 func (x *TerminalEnd) Reset() {
 	*x = TerminalEnd{}
-	mi := &file_lgtm_v1_terminals_proto_msgTypes[11]
+	mi := &file_lgtm_v1_terminals_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -931,7 +1080,7 @@ func (x *TerminalEnd) String() string {
 func (*TerminalEnd) ProtoMessage() {}
 
 func (x *TerminalEnd) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_terminals_proto_msgTypes[11]
+	mi := &file_lgtm_v1_terminals_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -944,7 +1093,7 @@ func (x *TerminalEnd) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TerminalEnd.ProtoReflect.Descriptor instead.
 func (*TerminalEnd) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_terminals_proto_rawDescGZIP(), []int{11}
+	return file_lgtm_v1_terminals_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *TerminalEnd) GetExitCode() int32 {
@@ -971,7 +1120,7 @@ type WriteTerminalRequest struct {
 
 func (x *WriteTerminalRequest) Reset() {
 	*x = WriteTerminalRequest{}
-	mi := &file_lgtm_v1_terminals_proto_msgTypes[12]
+	mi := &file_lgtm_v1_terminals_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -983,7 +1132,7 @@ func (x *WriteTerminalRequest) String() string {
 func (*WriteTerminalRequest) ProtoMessage() {}
 
 func (x *WriteTerminalRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_terminals_proto_msgTypes[12]
+	mi := &file_lgtm_v1_terminals_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -996,7 +1145,7 @@ func (x *WriteTerminalRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WriteTerminalRequest.ProtoReflect.Descriptor instead.
 func (*WriteTerminalRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_terminals_proto_rawDescGZIP(), []int{12}
+	return file_lgtm_v1_terminals_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *WriteTerminalRequest) GetTerminalId() string {
@@ -1036,7 +1185,7 @@ type WriteTerminalResponse struct {
 
 func (x *WriteTerminalResponse) Reset() {
 	*x = WriteTerminalResponse{}
-	mi := &file_lgtm_v1_terminals_proto_msgTypes[13]
+	mi := &file_lgtm_v1_terminals_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1048,7 +1197,7 @@ func (x *WriteTerminalResponse) String() string {
 func (*WriteTerminalResponse) ProtoMessage() {}
 
 func (x *WriteTerminalResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_terminals_proto_msgTypes[13]
+	mi := &file_lgtm_v1_terminals_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1061,7 +1210,7 @@ func (x *WriteTerminalResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WriteTerminalResponse.ProtoReflect.Descriptor instead.
 func (*WriteTerminalResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_terminals_proto_rawDescGZIP(), []int{13}
+	return file_lgtm_v1_terminals_proto_rawDescGZIP(), []int{14}
 }
 
 // ResizeTerminalRequest resizes a terminal.
@@ -1081,7 +1230,7 @@ type ResizeTerminalRequest struct {
 
 func (x *ResizeTerminalRequest) Reset() {
 	*x = ResizeTerminalRequest{}
-	mi := &file_lgtm_v1_terminals_proto_msgTypes[14]
+	mi := &file_lgtm_v1_terminals_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1093,7 +1242,7 @@ func (x *ResizeTerminalRequest) String() string {
 func (*ResizeTerminalRequest) ProtoMessage() {}
 
 func (x *ResizeTerminalRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_terminals_proto_msgTypes[14]
+	mi := &file_lgtm_v1_terminals_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1106,7 +1255,7 @@ func (x *ResizeTerminalRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResizeTerminalRequest.ProtoReflect.Descriptor instead.
 func (*ResizeTerminalRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_terminals_proto_rawDescGZIP(), []int{14}
+	return file_lgtm_v1_terminals_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *ResizeTerminalRequest) GetTerminalId() string {
@@ -1146,7 +1295,7 @@ type ResizeTerminalResponse struct {
 
 func (x *ResizeTerminalResponse) Reset() {
 	*x = ResizeTerminalResponse{}
-	mi := &file_lgtm_v1_terminals_proto_msgTypes[15]
+	mi := &file_lgtm_v1_terminals_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1158,7 +1307,7 @@ func (x *ResizeTerminalResponse) String() string {
 func (*ResizeTerminalResponse) ProtoMessage() {}
 
 func (x *ResizeTerminalResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_terminals_proto_msgTypes[15]
+	mi := &file_lgtm_v1_terminals_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1171,7 +1320,7 @@ func (x *ResizeTerminalResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResizeTerminalResponse.ProtoReflect.Descriptor instead.
 func (*ResizeTerminalResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_terminals_proto_rawDescGZIP(), []int{15}
+	return file_lgtm_v1_terminals_proto_rawDescGZIP(), []int{16}
 }
 
 // TakeOverTerminalRequest makes an attachment the one that holds the input.
@@ -1187,7 +1336,7 @@ type TakeOverTerminalRequest struct {
 
 func (x *TakeOverTerminalRequest) Reset() {
 	*x = TakeOverTerminalRequest{}
-	mi := &file_lgtm_v1_terminals_proto_msgTypes[16]
+	mi := &file_lgtm_v1_terminals_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1199,7 +1348,7 @@ func (x *TakeOverTerminalRequest) String() string {
 func (*TakeOverTerminalRequest) ProtoMessage() {}
 
 func (x *TakeOverTerminalRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_terminals_proto_msgTypes[16]
+	mi := &file_lgtm_v1_terminals_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1212,7 +1361,7 @@ func (x *TakeOverTerminalRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TakeOverTerminalRequest.ProtoReflect.Descriptor instead.
 func (*TakeOverTerminalRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_terminals_proto_rawDescGZIP(), []int{16}
+	return file_lgtm_v1_terminals_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *TakeOverTerminalRequest) GetTerminalId() string {
@@ -1238,7 +1387,7 @@ type TakeOverTerminalResponse struct {
 
 func (x *TakeOverTerminalResponse) Reset() {
 	*x = TakeOverTerminalResponse{}
-	mi := &file_lgtm_v1_terminals_proto_msgTypes[17]
+	mi := &file_lgtm_v1_terminals_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1250,7 +1399,7 @@ func (x *TakeOverTerminalResponse) String() string {
 func (*TakeOverTerminalResponse) ProtoMessage() {}
 
 func (x *TakeOverTerminalResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_terminals_proto_msgTypes[17]
+	mi := &file_lgtm_v1_terminals_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1263,7 +1412,7 @@ func (x *TakeOverTerminalResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TakeOverTerminalResponse.ProtoReflect.Descriptor instead.
 func (*TakeOverTerminalResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_terminals_proto_rawDescGZIP(), []int{17}
+	return file_lgtm_v1_terminals_proto_rawDescGZIP(), []int{18}
 }
 
 // RenameTerminalRequest renames a terminal.
@@ -1279,7 +1428,7 @@ type RenameTerminalRequest struct {
 
 func (x *RenameTerminalRequest) Reset() {
 	*x = RenameTerminalRequest{}
-	mi := &file_lgtm_v1_terminals_proto_msgTypes[18]
+	mi := &file_lgtm_v1_terminals_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1291,7 +1440,7 @@ func (x *RenameTerminalRequest) String() string {
 func (*RenameTerminalRequest) ProtoMessage() {}
 
 func (x *RenameTerminalRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_terminals_proto_msgTypes[18]
+	mi := &file_lgtm_v1_terminals_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1304,7 +1453,7 @@ func (x *RenameTerminalRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RenameTerminalRequest.ProtoReflect.Descriptor instead.
 func (*RenameTerminalRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_terminals_proto_rawDescGZIP(), []int{18}
+	return file_lgtm_v1_terminals_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *RenameTerminalRequest) GetTerminalId() string {
@@ -1332,7 +1481,7 @@ type RenameTerminalResponse struct {
 
 func (x *RenameTerminalResponse) Reset() {
 	*x = RenameTerminalResponse{}
-	mi := &file_lgtm_v1_terminals_proto_msgTypes[19]
+	mi := &file_lgtm_v1_terminals_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1344,7 +1493,7 @@ func (x *RenameTerminalResponse) String() string {
 func (*RenameTerminalResponse) ProtoMessage() {}
 
 func (x *RenameTerminalResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_terminals_proto_msgTypes[19]
+	mi := &file_lgtm_v1_terminals_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1357,7 +1506,7 @@ func (x *RenameTerminalResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RenameTerminalResponse.ProtoReflect.Descriptor instead.
 func (*RenameTerminalResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_terminals_proto_rawDescGZIP(), []int{19}
+	return file_lgtm_v1_terminals_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *RenameTerminalResponse) GetTerminal() *Terminal {
@@ -1378,7 +1527,7 @@ type CloseTerminalRequest struct {
 
 func (x *CloseTerminalRequest) Reset() {
 	*x = CloseTerminalRequest{}
-	mi := &file_lgtm_v1_terminals_proto_msgTypes[20]
+	mi := &file_lgtm_v1_terminals_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1390,7 +1539,7 @@ func (x *CloseTerminalRequest) String() string {
 func (*CloseTerminalRequest) ProtoMessage() {}
 
 func (x *CloseTerminalRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_terminals_proto_msgTypes[20]
+	mi := &file_lgtm_v1_terminals_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1403,7 +1552,7 @@ func (x *CloseTerminalRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CloseTerminalRequest.ProtoReflect.Descriptor instead.
 func (*CloseTerminalRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_terminals_proto_rawDescGZIP(), []int{20}
+	return file_lgtm_v1_terminals_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *CloseTerminalRequest) GetTerminalId() string {
@@ -1422,7 +1571,7 @@ type CloseTerminalResponse struct {
 
 func (x *CloseTerminalResponse) Reset() {
 	*x = CloseTerminalResponse{}
-	mi := &file_lgtm_v1_terminals_proto_msgTypes[21]
+	mi := &file_lgtm_v1_terminals_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1434,7 +1583,7 @@ func (x *CloseTerminalResponse) String() string {
 func (*CloseTerminalResponse) ProtoMessage() {}
 
 func (x *CloseTerminalResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_terminals_proto_msgTypes[21]
+	mi := &file_lgtm_v1_terminals_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1447,14 +1596,14 @@ func (x *CloseTerminalResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CloseTerminalResponse.ProtoReflect.Descriptor instead.
 func (*CloseTerminalResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_terminals_proto_rawDescGZIP(), []int{21}
+	return file_lgtm_v1_terminals_proto_rawDescGZIP(), []int{22}
 }
 
 var File_lgtm_v1_terminals_proto protoreflect.FileDescriptor
 
 const file_lgtm_v1_terminals_proto_rawDesc = "" +
 	"\n" +
-	"\x17lgtm/v1/terminals.proto\x12\algtm.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x17lgtm/v1/checkouts.proto\x1a\x14lgtm/v1/common.proto\"\xb3\x02\n" +
+	"\x17lgtm/v1/terminals.proto\x12\algtm.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x17lgtm/v1/checkouts.proto\x1a\x14lgtm/v1/common.proto\"\xff\x02\n" +
 	"\bTerminal\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12,\n" +
@@ -1463,9 +1612,17 @@ const file_lgtm_v1_terminals_proto_rawDesc = "" +
 	"\ffolder_label\x18\x05 \x01(\tR\vfolderLabel\x12,\n" +
 	"\x05state\x18\x06 \x01(\x0e2\x16.lgtm.v1.TerminalStateR\x05state\x127\n" +
 	"\topened_at\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\bopenedAt\x12 \n" +
-	"\texit_code\x18\b \x01(\x05H\x00R\bexitCode\x88\x01\x01B\f\n" +
+	"\texit_code\x18\b \x01(\x05H\x00R\bexitCode\x88\x01\x01\x12J\n" +
+	"\x13owner_shell_context\x18\t \x01(\v2\x1a.lgtm.v1.OwnerShellContextR\x11ownerShellContextB\f\n" +
 	"\n" +
-	"_exit_code\"\xc3\x01\n" +
+	"_exit_code\"\xc6\x01\n" +
+	"\x11OwnerShellContext\x12\x1c\n" +
+	"\tdirectory\x18\x01 \x01(\tR\tdirectory\x12\x18\n" +
+	"\x06branch\x18\x02 \x01(\tH\x00R\x06branch\x12%\n" +
+	"\rdetached_head\x18\x03 \x01(\tH\x00R\fdetachedHead\x12\x18\n" +
+	"\acommand\x18\x04 \x01(\tR\acommand\x12-\n" +
+	"\x12starting_directory\x18\x05 \x01(\bR\x11startingDirectoryB\t\n" +
+	"\agit_ref\"\xc3\x01\n" +
 	"\rTerminalPlace\x12\x1f\n" +
 	"\n" +
 	"project_id\x18\x01 \x01(\tH\x00R\tprojectId\x12%\n" +
@@ -1494,19 +1651,21 @@ const file_lgtm_v1_terminals_proto_rawDesc = "" +
 	"\x15AttachTerminalRequest\x12\x1f\n" +
 	"\vterminal_id\x18\x01 \x01(\tR\n" +
 	"terminalId\x12\x16\n" +
-	"\x06offset\x18\x02 \x01(\x04R\x06offset\"\xdb\x01\n" +
+	"\x06offset\x18\x02 \x01(\x04R\x06offset\"\xa9\x02\n" +
 	"\x16AttachTerminalResponse\x127\n" +
 	"\battached\x18\x01 \x01(\v2\x19.lgtm.v1.TerminalAttachedH\x00R\battached\x121\n" +
 	"\x06output\x18\x02 \x01(\v2\x17.lgtm.v1.TerminalOutputH\x00R\x06output\x12!\n" +
 	"\vholds_input\x18\x03 \x01(\bH\x00R\n" +
 	"holdsInput\x12(\n" +
-	"\x03end\x18\x04 \x01(\v2\x14.lgtm.v1.TerminalEndH\x00R\x03endB\b\n" +
-	"\x06change\"u\n" +
+	"\x03end\x18\x04 \x01(\v2\x14.lgtm.v1.TerminalEndH\x00R\x03end\x12L\n" +
+	"\x13owner_shell_context\x18\x05 \x01(\v2\x1a.lgtm.v1.OwnerShellContextH\x00R\x11ownerShellContextB\b\n" +
+	"\x06change\"\xc1\x01\n" +
 	"\x10TerminalAttached\x12\x1b\n" +
 	"\tattach_id\x18\x01 \x01(\tR\battachId\x12\x1f\n" +
 	"\vholds_input\x18\x02 \x01(\bR\n" +
 	"holdsInput\x12#\n" +
-	"\roldest_offset\x18\x03 \x01(\x04R\foldestOffset\"<\n" +
+	"\roldest_offset\x18\x03 \x01(\x04R\foldestOffset\x12J\n" +
+	"\x13owner_shell_context\x18\x04 \x01(\v2\x1a.lgtm.v1.OwnerShellContextR\x11ownerShellContext\"<\n" +
 	"\x0eTerminalOutput\x12\x16\n" +
 	"\x06offset\x18\x01 \x01(\x04R\x06offset\x12\x12\n" +
 	"\x04data\x18\x02 \x01(\fR\x04data\"=\n" +
@@ -1570,71 +1729,75 @@ func file_lgtm_v1_terminals_proto_rawDescGZIP() []byte {
 }
 
 var file_lgtm_v1_terminals_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_lgtm_v1_terminals_proto_msgTypes = make([]protoimpl.MessageInfo, 22)
+var file_lgtm_v1_terminals_proto_msgTypes = make([]protoimpl.MessageInfo, 23)
 var file_lgtm_v1_terminals_proto_goTypes = []any{
 	(TerminalState)(0),               // 0: lgtm.v1.TerminalState
 	(*Terminal)(nil),                 // 1: lgtm.v1.Terminal
-	(*TerminalPlace)(nil),            // 2: lgtm.v1.TerminalPlace
-	(*WatchTerminalsRequest)(nil),    // 3: lgtm.v1.WatchTerminalsRequest
-	(*WatchTerminalsResponse)(nil),   // 4: lgtm.v1.WatchTerminalsResponse
-	(*TerminalList)(nil),             // 5: lgtm.v1.TerminalList
-	(*OpenTerminalRequest)(nil),      // 6: lgtm.v1.OpenTerminalRequest
-	(*OpenTerminalResponse)(nil),     // 7: lgtm.v1.OpenTerminalResponse
-	(*AttachTerminalRequest)(nil),    // 8: lgtm.v1.AttachTerminalRequest
-	(*AttachTerminalResponse)(nil),   // 9: lgtm.v1.AttachTerminalResponse
-	(*TerminalAttached)(nil),         // 10: lgtm.v1.TerminalAttached
-	(*TerminalOutput)(nil),           // 11: lgtm.v1.TerminalOutput
-	(*TerminalEnd)(nil),              // 12: lgtm.v1.TerminalEnd
-	(*WriteTerminalRequest)(nil),     // 13: lgtm.v1.WriteTerminalRequest
-	(*WriteTerminalResponse)(nil),    // 14: lgtm.v1.WriteTerminalResponse
-	(*ResizeTerminalRequest)(nil),    // 15: lgtm.v1.ResizeTerminalRequest
-	(*ResizeTerminalResponse)(nil),   // 16: lgtm.v1.ResizeTerminalResponse
-	(*TakeOverTerminalRequest)(nil),  // 17: lgtm.v1.TakeOverTerminalRequest
-	(*TakeOverTerminalResponse)(nil), // 18: lgtm.v1.TakeOverTerminalResponse
-	(*RenameTerminalRequest)(nil),    // 19: lgtm.v1.RenameTerminalRequest
-	(*RenameTerminalResponse)(nil),   // 20: lgtm.v1.RenameTerminalResponse
-	(*CloseTerminalRequest)(nil),     // 21: lgtm.v1.CloseTerminalRequest
-	(*CloseTerminalResponse)(nil),    // 22: lgtm.v1.CloseTerminalResponse
-	(*timestamppb.Timestamp)(nil),    // 23: google.protobuf.Timestamp
-	(*CheckoutRef)(nil),              // 24: lgtm.v1.CheckoutRef
-	(*FeedPosition)(nil),             // 25: lgtm.v1.FeedPosition
+	(*OwnerShellContext)(nil),        // 2: lgtm.v1.OwnerShellContext
+	(*TerminalPlace)(nil),            // 3: lgtm.v1.TerminalPlace
+	(*WatchTerminalsRequest)(nil),    // 4: lgtm.v1.WatchTerminalsRequest
+	(*WatchTerminalsResponse)(nil),   // 5: lgtm.v1.WatchTerminalsResponse
+	(*TerminalList)(nil),             // 6: lgtm.v1.TerminalList
+	(*OpenTerminalRequest)(nil),      // 7: lgtm.v1.OpenTerminalRequest
+	(*OpenTerminalResponse)(nil),     // 8: lgtm.v1.OpenTerminalResponse
+	(*AttachTerminalRequest)(nil),    // 9: lgtm.v1.AttachTerminalRequest
+	(*AttachTerminalResponse)(nil),   // 10: lgtm.v1.AttachTerminalResponse
+	(*TerminalAttached)(nil),         // 11: lgtm.v1.TerminalAttached
+	(*TerminalOutput)(nil),           // 12: lgtm.v1.TerminalOutput
+	(*TerminalEnd)(nil),              // 13: lgtm.v1.TerminalEnd
+	(*WriteTerminalRequest)(nil),     // 14: lgtm.v1.WriteTerminalRequest
+	(*WriteTerminalResponse)(nil),    // 15: lgtm.v1.WriteTerminalResponse
+	(*ResizeTerminalRequest)(nil),    // 16: lgtm.v1.ResizeTerminalRequest
+	(*ResizeTerminalResponse)(nil),   // 17: lgtm.v1.ResizeTerminalResponse
+	(*TakeOverTerminalRequest)(nil),  // 18: lgtm.v1.TakeOverTerminalRequest
+	(*TakeOverTerminalResponse)(nil), // 19: lgtm.v1.TakeOverTerminalResponse
+	(*RenameTerminalRequest)(nil),    // 20: lgtm.v1.RenameTerminalRequest
+	(*RenameTerminalResponse)(nil),   // 21: lgtm.v1.RenameTerminalResponse
+	(*CloseTerminalRequest)(nil),     // 22: lgtm.v1.CloseTerminalRequest
+	(*CloseTerminalResponse)(nil),    // 23: lgtm.v1.CloseTerminalResponse
+	(*timestamppb.Timestamp)(nil),    // 24: google.protobuf.Timestamp
+	(*CheckoutRef)(nil),              // 25: lgtm.v1.CheckoutRef
+	(*FeedPosition)(nil),             // 26: lgtm.v1.FeedPosition
 }
 var file_lgtm_v1_terminals_proto_depIdxs = []int32{
-	2,  // 0: lgtm.v1.Terminal.place:type_name -> lgtm.v1.TerminalPlace
+	3,  // 0: lgtm.v1.Terminal.place:type_name -> lgtm.v1.TerminalPlace
 	0,  // 1: lgtm.v1.Terminal.state:type_name -> lgtm.v1.TerminalState
-	23, // 2: lgtm.v1.Terminal.opened_at:type_name -> google.protobuf.Timestamp
-	24, // 3: lgtm.v1.TerminalPlace.checkout:type_name -> lgtm.v1.CheckoutRef
-	5,  // 4: lgtm.v1.WatchTerminalsResponse.all:type_name -> lgtm.v1.TerminalList
-	1,  // 5: lgtm.v1.WatchTerminalsResponse.saved:type_name -> lgtm.v1.Terminal
-	25, // 6: lgtm.v1.WatchTerminalsResponse.position:type_name -> lgtm.v1.FeedPosition
-	1,  // 7: lgtm.v1.TerminalList.terminals:type_name -> lgtm.v1.Terminal
-	2,  // 8: lgtm.v1.OpenTerminalRequest.place:type_name -> lgtm.v1.TerminalPlace
-	1,  // 9: lgtm.v1.OpenTerminalResponse.terminal:type_name -> lgtm.v1.Terminal
-	10, // 10: lgtm.v1.AttachTerminalResponse.attached:type_name -> lgtm.v1.TerminalAttached
-	11, // 11: lgtm.v1.AttachTerminalResponse.output:type_name -> lgtm.v1.TerminalOutput
-	12, // 12: lgtm.v1.AttachTerminalResponse.end:type_name -> lgtm.v1.TerminalEnd
-	1,  // 13: lgtm.v1.RenameTerminalResponse.terminal:type_name -> lgtm.v1.Terminal
-	3,  // 14: lgtm.v1.TerminalService.WatchTerminals:input_type -> lgtm.v1.WatchTerminalsRequest
-	6,  // 15: lgtm.v1.TerminalService.OpenTerminal:input_type -> lgtm.v1.OpenTerminalRequest
-	8,  // 16: lgtm.v1.TerminalService.AttachTerminal:input_type -> lgtm.v1.AttachTerminalRequest
-	13, // 17: lgtm.v1.TerminalService.WriteTerminal:input_type -> lgtm.v1.WriteTerminalRequest
-	15, // 18: lgtm.v1.TerminalService.ResizeTerminal:input_type -> lgtm.v1.ResizeTerminalRequest
-	17, // 19: lgtm.v1.TerminalService.TakeOverTerminal:input_type -> lgtm.v1.TakeOverTerminalRequest
-	19, // 20: lgtm.v1.TerminalService.RenameTerminal:input_type -> lgtm.v1.RenameTerminalRequest
-	21, // 21: lgtm.v1.TerminalService.CloseTerminal:input_type -> lgtm.v1.CloseTerminalRequest
-	4,  // 22: lgtm.v1.TerminalService.WatchTerminals:output_type -> lgtm.v1.WatchTerminalsResponse
-	7,  // 23: lgtm.v1.TerminalService.OpenTerminal:output_type -> lgtm.v1.OpenTerminalResponse
-	9,  // 24: lgtm.v1.TerminalService.AttachTerminal:output_type -> lgtm.v1.AttachTerminalResponse
-	14, // 25: lgtm.v1.TerminalService.WriteTerminal:output_type -> lgtm.v1.WriteTerminalResponse
-	16, // 26: lgtm.v1.TerminalService.ResizeTerminal:output_type -> lgtm.v1.ResizeTerminalResponse
-	18, // 27: lgtm.v1.TerminalService.TakeOverTerminal:output_type -> lgtm.v1.TakeOverTerminalResponse
-	20, // 28: lgtm.v1.TerminalService.RenameTerminal:output_type -> lgtm.v1.RenameTerminalResponse
-	22, // 29: lgtm.v1.TerminalService.CloseTerminal:output_type -> lgtm.v1.CloseTerminalResponse
-	22, // [22:30] is the sub-list for method output_type
-	14, // [14:22] is the sub-list for method input_type
-	14, // [14:14] is the sub-list for extension type_name
-	14, // [14:14] is the sub-list for extension extendee
-	0,  // [0:14] is the sub-list for field type_name
+	24, // 2: lgtm.v1.Terminal.opened_at:type_name -> google.protobuf.Timestamp
+	2,  // 3: lgtm.v1.Terminal.owner_shell_context:type_name -> lgtm.v1.OwnerShellContext
+	25, // 4: lgtm.v1.TerminalPlace.checkout:type_name -> lgtm.v1.CheckoutRef
+	6,  // 5: lgtm.v1.WatchTerminalsResponse.all:type_name -> lgtm.v1.TerminalList
+	1,  // 6: lgtm.v1.WatchTerminalsResponse.saved:type_name -> lgtm.v1.Terminal
+	26, // 7: lgtm.v1.WatchTerminalsResponse.position:type_name -> lgtm.v1.FeedPosition
+	1,  // 8: lgtm.v1.TerminalList.terminals:type_name -> lgtm.v1.Terminal
+	3,  // 9: lgtm.v1.OpenTerminalRequest.place:type_name -> lgtm.v1.TerminalPlace
+	1,  // 10: lgtm.v1.OpenTerminalResponse.terminal:type_name -> lgtm.v1.Terminal
+	11, // 11: lgtm.v1.AttachTerminalResponse.attached:type_name -> lgtm.v1.TerminalAttached
+	12, // 12: lgtm.v1.AttachTerminalResponse.output:type_name -> lgtm.v1.TerminalOutput
+	13, // 13: lgtm.v1.AttachTerminalResponse.end:type_name -> lgtm.v1.TerminalEnd
+	2,  // 14: lgtm.v1.AttachTerminalResponse.owner_shell_context:type_name -> lgtm.v1.OwnerShellContext
+	2,  // 15: lgtm.v1.TerminalAttached.owner_shell_context:type_name -> lgtm.v1.OwnerShellContext
+	1,  // 16: lgtm.v1.RenameTerminalResponse.terminal:type_name -> lgtm.v1.Terminal
+	4,  // 17: lgtm.v1.TerminalService.WatchTerminals:input_type -> lgtm.v1.WatchTerminalsRequest
+	7,  // 18: lgtm.v1.TerminalService.OpenTerminal:input_type -> lgtm.v1.OpenTerminalRequest
+	9,  // 19: lgtm.v1.TerminalService.AttachTerminal:input_type -> lgtm.v1.AttachTerminalRequest
+	14, // 20: lgtm.v1.TerminalService.WriteTerminal:input_type -> lgtm.v1.WriteTerminalRequest
+	16, // 21: lgtm.v1.TerminalService.ResizeTerminal:input_type -> lgtm.v1.ResizeTerminalRequest
+	18, // 22: lgtm.v1.TerminalService.TakeOverTerminal:input_type -> lgtm.v1.TakeOverTerminalRequest
+	20, // 23: lgtm.v1.TerminalService.RenameTerminal:input_type -> lgtm.v1.RenameTerminalRequest
+	22, // 24: lgtm.v1.TerminalService.CloseTerminal:input_type -> lgtm.v1.CloseTerminalRequest
+	5,  // 25: lgtm.v1.TerminalService.WatchTerminals:output_type -> lgtm.v1.WatchTerminalsResponse
+	8,  // 26: lgtm.v1.TerminalService.OpenTerminal:output_type -> lgtm.v1.OpenTerminalResponse
+	10, // 27: lgtm.v1.TerminalService.AttachTerminal:output_type -> lgtm.v1.AttachTerminalResponse
+	15, // 28: lgtm.v1.TerminalService.WriteTerminal:output_type -> lgtm.v1.WriteTerminalResponse
+	17, // 29: lgtm.v1.TerminalService.ResizeTerminal:output_type -> lgtm.v1.ResizeTerminalResponse
+	19, // 30: lgtm.v1.TerminalService.TakeOverTerminal:output_type -> lgtm.v1.TakeOverTerminalResponse
+	21, // 31: lgtm.v1.TerminalService.RenameTerminal:output_type -> lgtm.v1.RenameTerminalResponse
+	23, // 32: lgtm.v1.TerminalService.CloseTerminal:output_type -> lgtm.v1.CloseTerminalResponse
+	25, // [25:33] is the sub-list for method output_type
+	17, // [17:25] is the sub-list for method input_type
+	17, // [17:17] is the sub-list for extension type_name
+	17, // [17:17] is the sub-list for extension extendee
+	0,  // [0:17] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_v1_terminals_proto_init() }
@@ -1646,29 +1809,34 @@ func file_lgtm_v1_terminals_proto_init() {
 	file_lgtm_v1_common_proto_init()
 	file_lgtm_v1_terminals_proto_msgTypes[0].OneofWrappers = []any{}
 	file_lgtm_v1_terminals_proto_msgTypes[1].OneofWrappers = []any{
+		(*OwnerShellContext_Branch)(nil),
+		(*OwnerShellContext_DetachedHead)(nil),
+	}
+	file_lgtm_v1_terminals_proto_msgTypes[2].OneofWrappers = []any{
 		(*TerminalPlace_ProjectId)(nil),
 		(*TerminalPlace_RepositoryId)(nil),
 		(*TerminalPlace_ClientId)(nil),
 	}
-	file_lgtm_v1_terminals_proto_msgTypes[3].OneofWrappers = []any{
+	file_lgtm_v1_terminals_proto_msgTypes[4].OneofWrappers = []any{
 		(*WatchTerminalsResponse_All)(nil),
 		(*WatchTerminalsResponse_Saved)(nil),
 		(*WatchTerminalsResponse_RemovedId)(nil),
 	}
-	file_lgtm_v1_terminals_proto_msgTypes[8].OneofWrappers = []any{
+	file_lgtm_v1_terminals_proto_msgTypes[9].OneofWrappers = []any{
 		(*AttachTerminalResponse_Attached)(nil),
 		(*AttachTerminalResponse_Output)(nil),
 		(*AttachTerminalResponse_HoldsInput)(nil),
 		(*AttachTerminalResponse_End)(nil),
+		(*AttachTerminalResponse_OwnerShellContext)(nil),
 	}
-	file_lgtm_v1_terminals_proto_msgTypes[11].OneofWrappers = []any{}
+	file_lgtm_v1_terminals_proto_msgTypes[12].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_lgtm_v1_terminals_proto_rawDesc), len(file_lgtm_v1_terminals_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   22,
+			NumMessages:   23,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

@@ -3,6 +3,7 @@ package usage
 import (
 	"context"
 	"errors"
+	"strconv"
 	"time"
 
 	"connectrpc.com/connect"
@@ -96,6 +97,7 @@ func publicAccount(account Account) *webv1.AccountUsage {
 		Id: account.ID, AccountId: account.AccountID, ClientId: account.MachineID, Harness: account.Harness,
 		SignedIn: account.SignedIn, ObservedAt: timestamp(account.ObservedAt),
 		OrdinaryUsageAllowed: account.OrdinaryUsageAllowed,
+		ObservationRevision:  strconv.FormatInt(account.ObservationRevision, 10),
 	}
 	if signInID, ok := signInOfSlot(account.ID); ok {
 		// The row of a sign-in of the server belongs to no machine. The website labels it with the

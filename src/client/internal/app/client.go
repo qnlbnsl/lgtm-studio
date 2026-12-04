@@ -221,7 +221,7 @@ func Run(ctx context.Context, opts Options) (status int) {
 	// The actions of the machine (stage 2, part 9, sprint F). The runner stops a run that an earlier
 	// client left, the link reports it as errored at its start, and this client's run stops when it
 	// ends. The logs of the steps live 7 days.
-	actionRunner, err := newActionRunner(opts, paths.Dir, settings, logger)
+	actionRunner, err := newActionRunner(opts, paths.Dir, settings, linkOptions.Calls, logger)
 	if err != nil {
 		logger.Error("client_start_failed", "code", "action_runner_failed", "message", err.Error())
 		return 1
@@ -249,14 +249,18 @@ func Run(ctx context.Context, opts Options) (status int) {
 	sweeps, stopSweeps := context.WithCancel(ctx)
 	defer stopSweeps()
 	go fileLabels.Run(sweeps, sweepInterval, logger)
+	remoteLocator := checkout.Locator{Workspace: filepath.Clean(settings.RepositoriesFolder), StateDir: paths.Dir,
+		Busy: generator.CheckoutBusy}
+	linkOptions.GitRemoteLocator = &remoteLocator
 	services := serve.New(serve.Options{
-		Locator:    checkout.Locator{Workspace: filepath.Clean(settings.RepositoriesFolder), StateDir: paths.Dir},
-		Screen:     filter.ScreenServeText,
-		Generate:   generator.GenerateText,
-		Previews:   previewRunner,
-		ActionLogs: actions.LogsRoot(paths.Dir),
-		Terminals:  terminals,
-		Archive:    fileLabels,
+		Locator:           remoteLocator,
+		RemoteCredentials: linkOptions.Calls.GetRemotePushToken,
+		Screen:            filter.ScreenServeText,
+		Generate:          generator.GenerateText,
+		Previews:          previewRunner,
+		ActionLogs:        actions.LogsRoot(paths.Dir),
+		Terminals:         terminals,
+		Archive:           fileLabels,
 	})
 	linkOptions.Serve = func(ctx context.Context, stream link.ServiceStream) error { return services.Serve(ctx, stream) }
 	// The test runner takes the jobs of a machine with the role Tests (stage 2, part 11).
@@ -290,7 +294,7 @@ func Run(ctx context.Context, opts Options) (status int) {
 
 // newActionRunner makes the runner of the machine's actions. A run gets the agents' environment, in
 // a checkout that the client knows.
-func newActionRunner(opts Options, stateDir string, settings config.Settings, logger *slog.Logger) (*actions.Runner, error) {
+func newActionRunner(opts Options, stateDir string, settings config.Settings, calls *link.Calls, logger *slog.Logger) (*actions.Runner, error) {
 	locator := checkout.Locator{Workspace: filepath.Clean(settings.RepositoriesFolder), StateDir: stateDir}
 	return actions.New(actions.Options{
 		StateDir:  stateDir,
@@ -303,6 +307,10 @@ func newActionRunner(opts Options, stateDir string, settings config.Settings, lo
 			}
 			defer opened.Close()
 			return opened.Path, nil
+		},
+		Token: func(ctx context.Context, folderID string) (string, error) {
+			reply, err := calls.GetPushToken(ctx, folderID)
+			return reply.GetToken(), err
 		},
 		Logger: logger,
 	})
@@ -348,7 +356,7 @@ func newPreviewRunner(opts Options, stateDir string, settings config.Settings, l
 // sessions of this client. The output filter masks the credentials from those files.
 func runnerSignInSource(opts Options) func() ([]string, error) {
 	home := opts.Getenv("HOME")
-	var codex, sessions, cursor, cursorSessions func() ([]string, error)
+	var codex, sessions, cursor, cursorSessions, antigravitySessions func() ([]string, error)
 	if home != "" {
 		codex = codexRunnerSignInReader(filepath.Join(home, ".codex", "auth.json"))
 	}
@@ -370,6 +378,9 @@ func runnerSignInSource(opts Options) func() ([]string, error) {
 	}
 	if filepath.IsAbs(stateDir) {
 		sessions = codexSessionsReader(filepath.Clean(stateDir))
+		antigravitySessions = func() ([]string, error) {
+			return runner.AntigravityProfileSecrets(stateDir)
+		}
 		root := filepath.Join(stateDir, "sign-ins", "cursor")
 		cursorSessions = func() ([]string, error) {
 			entries, err := os.ReadDir(root)
@@ -395,12 +406,12 @@ func runnerSignInSource(opts Options) func() ([]string, error) {
 		}
 	}
 	if fixture := opts.Runner; fixture != nil && fixture.SignInPath != "" {
-		return joinSignInSources(claudeRunnerSignInReader(opts.Getenv, fixture.SignInPath, true), codex, sessions, cursor, cursorSessions)
+		return joinSignInSources(claudeRunnerSignInReader(opts.Getenv, fixture.SignInPath, true), codex, sessions, cursor, cursorSessions, antigravitySessions)
 	}
 	if home == "" {
-		return joinSignInSources(sessions, cursor, cursorSessions)
+		return joinSignInSources(sessions, cursor, cursorSessions, antigravitySessions)
 	}
-	return joinSignInSources(claudeRunnerSignInReader(opts.Getenv, claudeSignInPath(home), true), codex, sessions, cursor, cursorSessions)
+	return joinSignInSources(claudeRunnerSignInReader(opts.Getenv, claudeSignInPath(home), true), codex, sessions, cursor, cursorSessions, antigravitySessions)
 }
 
 func readCursorSignInValues(path string) ([]string, error) {
@@ -457,6 +468,7 @@ func runnerOptions(linkOptions *link.RunOptions, opts Options, stateDir string) 
 	filter := linkOptions.Filter
 	settings := runner.Options{
 		StateDir: stateDir, Limit: int(linkOptions.Settings.AgentLimit), Env: runnerEnvironment(opts.Getenv, linkOptions.Settings.AgentEnvironment),
+		AntigravityImportXDG: opts.Getenv("XDG_CONFIG_HOME"),
 		Filter: runner.OutputFilter{
 			NewText: func() runner.TextStream { return filter.NewTextStream() },
 			Display: func(text string, limit int) string {

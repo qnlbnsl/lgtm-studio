@@ -1,0 +1,153 @@
+package actions
+
+import (
+	"encoding/json"
+	"errors"
+	"net"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+
+	"gopkg.in/yaml.v3"
+)
+
+const artifactAddress = "127.0.0.1"
+
+func artifactPort() (string, error) {
+	listener, err := net.Listen("tcp4", artifactAddress+":0")
+	if err != nil {
+		return "", err
+	}
+	port := listener.Addr().(*net.TCPAddr).Port
+	return strconv.Itoa(port), listener.Close()
+}
+
+func (c *run) event(workflow *Workflow) (string, []byte, []string, error) {
+	event := c.request.GetEventName()
+	if event == "" {
+		event = workflow.File.GetManualEvent()
+	}
+	if event == "" {
+		event = "push"
+	}
+	// Only these events have a local execution context.
+	switch event {
+	case "push", "pull_request", "schedule", "workflow_dispatch":
+	default:
+		return "", nil, nil, errors.New("unsupported action event")
+	}
+
+	payload := make(map[string]any)
+	raw := c.request.GetEventPayload()
+	if len(raw) > 16<<10 || (len(raw) > 0 && (json.Unmarshal(raw, &payload) != nil || payload == nil)) {
+		return "", nil, nil, errors.New("invalid action event payload")
+	}
+	ref := ""
+	if c.branch != "" {
+		ref = "refs/heads/" + c.branch
+	}
+	if existing, ok := payload["ref"].(string); ok && existing != "" {
+		ref = existing
+	} else if ref != "" {
+		payload["ref"] = ref
+	}
+	var args []string
+	switch event {
+	case "push":
+		payload["after"], payload["deleted"] = c.commit, false
+		if _, ok := payload["before"]; !ok {
+			if before, err := c.runner.gitIn(c.runner.ctx, c.worktree, "rev-parse", "--verify", c.commit+"^1"); err == nil {
+				payload["before"] = strings.TrimSpace(string(before))
+			} else {
+				payload["before"] = strings.Repeat("0", len(c.commit))
+			}
+		}
+	case "workflow_dispatch":
+		dispatch := mapValue(mapValue(workflow.root.Content[0], "on"), "workflow_dispatch")
+		spec := mapValue(dispatch, "inputs")
+		values := dispatchDefaults(spec)
+		if given, ok := payload["inputs"].(map[string]any); ok {
+			for key, value := range given {
+				if !validDispatchInput(mapValue(spec, key), value) {
+					return "", nil, nil, errors.New("invalid dispatch input")
+				}
+				values[key] = value
+			}
+		}
+		keys := make([]string, 0, len(values))
+		for key := range values {
+			keys = append(keys, key)
+		}
+		sort.Strings(keys)
+		for _, key := range keys {
+			var cliValue string
+			switch value := values[key].(type) {
+			case bool:
+				// The pinned act reads event booleans as GitHub's string-valued event inputs,
+				// then converts them to booleans in the inputs expression context.
+				cliValue = strconv.FormatBool(value)
+				values[key] = cliValue
+			case string:
+				cliValue = value
+			default:
+				data, err := json.Marshal(value)
+				if err != nil {
+					return "", nil, nil, err
+				}
+				cliValue = string(data)
+			}
+			args = append(args, "--input", key+"="+cliValue)
+		}
+		payload["inputs"] = values
+	case "pull_request":
+		if pull, ok := payload["pull_request"].(map[string]any); ok {
+			if base, ok := pull["base"].(map[string]any); ok && base["sha"] == nil {
+				if branch, ok := base["ref"].(string); ok {
+					for _, prefix := range []string{"refs/heads/", "refs/remotes/origin/"} {
+						result, err := c.runner.gitIn(c.runner.ctx, c.main, "rev-parse", "--verify", prefix+branch+"^{commit}")
+						if err == nil {
+							base["sha"] = strings.TrimSpace(string(result))
+							break
+						}
+					}
+				}
+			}
+		}
+	}
+	args = append(args, "--eventpath", filepath.Join(c.scratch, "event.json"),
+		"--env", "SHA_REF="+c.commit,
+		"--env", "GITHUB_RUN_ATTEMPT="+strconv.Itoa(max(1, int(c.request.GetAttempt()))))
+	if ref != "" {
+		args = append(args, "--env", "GITHUB_REF="+ref)
+	}
+	data, err := json.Marshal(payload)
+	return event, data, args, err
+}
+
+func validDispatchInput(spec *yaml.Node, value any) bool {
+	if spec == nil {
+		return false
+	}
+	switch scalarValue(mapValue(spec, "type")) {
+	case "boolean":
+		_, ok := value.(bool)
+		return ok
+	case "number":
+		_, ok := value.(float64)
+		return ok
+	case "choice":
+		options := mapValue(spec, "options")
+		if options != nil && options.Kind == yaml.SequenceNode {
+			for _, option := range options.Content {
+				if value == option.Value {
+					return true
+				}
+			}
+		}
+		return false
+	default:
+		_, ok := value.(string)
+		return ok
+	}
+}

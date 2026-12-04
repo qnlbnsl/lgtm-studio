@@ -309,7 +309,7 @@ func markReviewVendor(ctx context.Context, tx *store.Tx, task taskRow, worker Ag
 	if err != nil {
 		return err
 	}
-	same := registry.Vendor(subjectHolder.Harness, subjectHolder.ModelID) == registry.Vendor(worker.Harness, worker.ModelID)
+	same := selection.SameVendor(registry.Vendor(subjectHolder.Harness, subjectHolder.ModelID), registry.Vendor(worker.Harness, worker.ModelID))
 	_, err = tx.Exec(ctx, "UPDATE tasks SET same_vendor = $2 WHERE id = $1", task.ID, same)
 	return err
 }

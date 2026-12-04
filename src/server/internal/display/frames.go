@@ -65,9 +65,10 @@ type Options struct {
 	Ports []int
 	// BindHost is the host that each port listens on, the host of the server's listen address.
 	BindHost string
-	// Address returns the public address, whose scheme and host make each frame's address. An
-	// empty address gives http and 127.0.0.1.
+	// Address returns the public address, whose scheme and host make each frame's address.
 	Address func(context.Context) (string, error)
+	// HTTPS advertises HTTPS when the stack's proxy terminates TLS on the display ports.
+	HTTPS bool
 	// Listen opens a port. Nil uses net.Listen.
 	Listen func(network, address string) (net.Listener, error)
 	// Now is the clock. Nil uses time.Now.
@@ -236,14 +237,15 @@ func (l *Listener) displayHost(ctx context.Context) (string, string, error) {
 			return "", "", err
 		}
 	}
-	if address == "" {
-		return "http", "127.0.0.1", nil
-	}
+	scheme, host := "http", "127.0.0.1"
 	parsed, err := url.Parse(address)
-	if err != nil || parsed.Hostname() == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
-		return "http", "127.0.0.1", nil
+	if err == nil && parsed.Hostname() != "" && (parsed.Scheme == "http" || parsed.Scheme == "https") {
+		scheme, host = parsed.Scheme, parsed.Hostname()
 	}
-	return parsed.Scheme, parsed.Hostname(), nil
+	if l.options.HTTPS {
+		scheme = "https"
+	}
+	return scheme, host, nil
 }
 
 func (l *Listener) life(kind Kind) time.Duration {

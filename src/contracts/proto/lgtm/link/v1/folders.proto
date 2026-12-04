@@ -397,6 +397,19 @@ message PushBranch {
   optional string first_commit = 5;
 }
 
+// PushCheckout publishes a worktree to its existing upstream through the queued publisher.
+// The machine verifies the path, branch, clean idle state, head and upstream before publication.
+message PushCheckout {
+  // The saved repository folder for credentials.
+  string folder_id = 1;
+  // The resolved path of the agent's worktree.
+  string resolved_path = 2;
+  // The accepted source and configured upstream.
+  GitRemoteSpec spec = 3;
+  // The server's operation identifier for credential requests and reconciliation.
+  string operation_id = 4;
+}
+
 // PushBranchResult describes a completed push.
 message PushBranchResult {
   // The commit identifier at the remote branch's tip after the push.
@@ -409,6 +422,8 @@ message PushBranchResult {
   PushFailureReason failure_reason = 4;
   // The local tip read for this push, before any signing or identity rewrite.
   string local_commit = 5;
+  // Present for PushCheckout. A successful report binds local_commit to the accepted source.
+  GitRemoteResult git_remote = 6;
 }
 
 // PushFailureReason names failures that need a server action.

@@ -241,10 +241,11 @@ func (s filteredSignIns) GetSignIn(ctx context.Context, signInID string) (*linkv
 		// credential shape before the runner receives it.
 		codex, isCodex := codexSessionTokens(material.SessionDocument)
 		cursor, isCursor := runner.CursorSessionSecrets(material.SessionDocument)
-		if !isCodex && !isCursor {
+		agy, isAntigravity := runner.AntigravitySessionSecrets(material.SessionDocument)
+		if !isCodex && !isCursor && !isAntigravity {
 			return nil, link.ErrCallRefused
 		}
-		s.filter.AddSecrets(secretForms(append(codex, cursor...)...)...)
+		s.filter.AddSecrets(secretForms(append(append(codex, cursor...), agy...)...)...)
 	case *linkv1.GetSignInResponse_Platform:
 		values, ok := runner.PlatformSecrets(material.Platform)
 		if !ok {

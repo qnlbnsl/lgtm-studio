@@ -3,8 +3,12 @@
 // The server keeps every sign-in of a harness, and a client receives it for each start. A sign-in
 // or attempt identifier is a lowercase UUID of 36 bytes. A Claude Code token and a key are one to
 // 4,096 bytes of printable ASCII without spaces. A session document is one to 32,768 bytes of
-// JSON: a Codex session holds an object tokens with access_token and refresh_token, and a Gemini
-// document holds a nonempty string refresh_token.
+// JavaScript Object Notation (JSON). A Codex session holds an object tokens with access_token
+// and refresh_token. An Antigravity session is an object with exactly two string fields,
+// oauth_token and credential_user_scope. Each is the canonical standard Base64 encoding of one
+// opaque credential file. Both decoded files must be nonempty and their combined size must be
+// at most 24,000 bytes. The receiver validates the document for the sign-in's harness and
+// rejects duplicate or unknown fields in an Antigravity session.
 //
 // GetSignInResponse and PutSignInRequest are the only link messages that hold a secret. Neither is
 // stored in the client's event buffer, the server's command table, or a log, and the server logs
@@ -40,6 +44,7 @@ type SignInMethod int32
 const (
 	SignInMethod_SIGN_IN_METHOD_UNSPECIFIED SignInMethod = 0
 	// The harness's own sign-in program runs in a pseudo-terminal whose output the page shows.
+	// Antigravity handles personal and business Google account choice in this method.
 	SignInMethod_SIGN_IN_METHOD_TERMINAL SignInMethod = 1
 	// The harness's device sign-in shows an address and a code to the owner.
 	SignInMethod_SIGN_IN_METHOD_DEVICE_CODE SignInMethod = 2
@@ -163,7 +168,7 @@ type BeginSignIn struct {
 	AttemptId string `protobuf:"bytes,1,opt,name=attempt_id,json=attemptId,proto3" json:"attempt_id,omitempty"`
 	// The sign-in that the attempt signs in.
 	SignInId string `protobuf:"bytes,2,opt,name=sign_in_id,json=signInId,proto3" json:"sign_in_id,omitempty"`
-	// The harness slug: claude, codex, gemini or cursor.
+	// The harness slug: claude, codex, antigravity or cursor.
 	Harness string `protobuf:"bytes,3,opt,name=harness,proto3" json:"harness,omitempty"`
 	// How the machine signs in.
 	Method SignInMethod `protobuf:"varint,4,opt,name=method,proto3,enum=lgtm.link.v1.SignInMethod" json:"method,omitempty"`
@@ -600,7 +605,6 @@ type GetSignInResponse struct {
 	//	*GetSignInResponse_ClaudeToken
 	//	*GetSignInResponse_SessionDocument
 	//	*GetSignInResponse_ApiKey
-	//	*GetSignInResponse_GeminiDocument
 	//	*GetSignInResponse_Platform
 	Material      isGetSignInResponse_Material `protobuf_oneof:"material"`
 	unknownFields protoimpl.UnknownFields
@@ -678,15 +682,6 @@ func (x *GetSignInResponse) GetApiKey() string {
 	return ""
 }
 
-func (x *GetSignInResponse) GetGeminiDocument() []byte {
-	if x != nil {
-		if x, ok := x.Material.(*GetSignInResponse_GeminiDocument); ok {
-			return x.GeminiDocument
-		}
-	}
-	return nil
-}
-
 func (x *GetSignInResponse) GetPlatform() *PlatformSecret {
 	if x != nil {
 		if x, ok := x.Material.(*GetSignInResponse_Platform); ok {
@@ -706,20 +701,14 @@ type GetSignInResponse_ClaudeToken struct {
 }
 
 type GetSignInResponse_SessionDocument struct {
-	// The machine's session document of any harness, such as Codex's auth.json or the
-	// .credentials.json of a Claude Code login folder.
+	// The machine's session document, including the pair of credential files for an Antigravity
+	// Google session. Only its owning machine can fetch it.
 	SessionDocument []byte `protobuf:"bytes,3,opt,name=session_document,json=sessionDocument,proto3,oneof"`
 }
 
 type GetSignInResponse_ApiKey struct {
-	// A key of any harness: a Cursor key, a Gemini key, or a key of a vendor's programming
-	// interface.
+	// A key of the harness's vendor, such as a Cursor key or a Gemini programming interface key.
 	ApiKey string `protobuf:"bytes,4,opt,name=api_key,json=apiKey,proto3,oneof"`
-}
-
-type GetSignInResponse_GeminiDocument struct {
-	// The machine's Gemini session document.
-	GeminiDocument []byte `protobuf:"bytes,5,opt,name=gemini_document,json=geminiDocument,proto3,oneof"`
 }
 
 type GetSignInResponse_Platform struct {
@@ -733,14 +722,13 @@ func (*GetSignInResponse_SessionDocument) isGetSignInResponse_Material() {}
 
 func (*GetSignInResponse_ApiKey) isGetSignInResponse_Material() {}
 
-func (*GetSignInResponse_GeminiDocument) isGetSignInResponse_Material() {}
-
 func (*GetSignInResponse_Platform) isGetSignInResponse_Material() {}
 
 // PlatformSecret holds the secrets of a cloud platform sign-in.
 type PlatformSecret struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The platform: bedrock, vertex or foundry. A Gemini platform is vertex.
+	// The platform: bedrock, vertex or foundry. Antigravity uses vertex for Gemini Enterprise
+	// Agent Platform.
 	Platform string `protobuf:"bytes,1,opt,name=platform,proto3" json:"platform,omitempty"`
 	// The platform's variables, at most 16, from the fixed list of the platform.
 	Variables []*SecretVariable `protobuf:"bytes,2,rep,name=variables,proto3" json:"variables,omitempty"`
@@ -863,9 +851,11 @@ type PutSignInRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The identifier of the sign-in.
 	SignInId string `protobuf:"bytes,1,opt,name=sign_in_id,json=signInId,proto3" json:"sign_in_id,omitempty"`
-	// The revision of the secret that the machine holds. The server refuses an older one.
+	// The revision of the secret that the machine holds. A renewal requires the current base
+	// revision. A stale renewal returns the current revision without storing the document.
 	BaseRevision uint64 `protobuf:"varint,2,opt,name=base_revision,json=baseRevision,proto3" json:"base_revision,omitempty"`
-	// The attempt that produced the sign-in. Absent for a renewal and for a Gemini document.
+	// The attempt that produced the sign-in. Required for capture or explicit import. Absent for
+	// renewal of an existing machine session.
 	AttemptId *string `protobuf:"bytes,3,opt,name=attempt_id,json=attemptId,proto3,oneof" json:"attempt_id,omitempty"`
 	// The secret. Exactly one is present.
 	//
@@ -959,7 +949,7 @@ type isPutSignInRequest_Document interface {
 }
 
 type PutSignInRequest_SessionDocument struct {
-	// A session document of any harness, such as Codex's auth.json or Gemini's document.
+	// The session document for this harness. An Antigravity write contains both credential files.
 	SessionDocument []byte `protobuf:"bytes,4,opt,name=session_document,json=sessionDocument,proto3,oneof"`
 }
 
@@ -1133,16 +1123,15 @@ const file_lgtm_link_v1_signins_proto_rawDesc = "" +
 	"\aoutcome\x18\x02 \x01(\x0e2\x1b.lgtm.link.v1.SignInOutcomeR\aoutcome\"0\n" +
 	"\x10GetSignInRequest\x12\x1c\n" +
 	"\n" +
-	"sign_in_id\x18\x01 \x01(\tR\bsignInId\"\x8f\x02\n" +
+	"sign_in_id\x18\x01 \x01(\tR\bsignInId\"\xea\x01\n" +
 	"\x11GetSignInResponse\x12\x1a\n" +
 	"\brevision\x18\x01 \x01(\x04R\brevision\x12#\n" +
 	"\fclaude_token\x18\x02 \x01(\tH\x00R\vclaudeToken\x12+\n" +
 	"\x10session_document\x18\x03 \x01(\fH\x00R\x0fsessionDocument\x12\x19\n" +
-	"\aapi_key\x18\x04 \x01(\tH\x00R\x06apiKey\x12)\n" +
-	"\x0fgemini_document\x18\x05 \x01(\fH\x00R\x0egeminiDocument\x12:\n" +
+	"\aapi_key\x18\x04 \x01(\tH\x00R\x06apiKey\x12:\n" +
 	"\bplatform\x18\x06 \x01(\v2\x1c.lgtm.link.v1.PlatformSecretH\x00R\bplatformB\n" +
 	"\n" +
-	"\bmaterial\"\xad\x01\n" +
+	"\bmaterialJ\x04\b\x05\x10\x06\"\xad\x01\n" +
 	"\x0ePlatformSecret\x12\x1a\n" +
 	"\bplatform\x18\x01 \x01(\tR\bplatform\x12:\n" +
 	"\tvariables\x18\x02 \x03(\v2\x1c.lgtm.link.v1.SecretVariableR\tvariables\x12.\n" +
@@ -1238,7 +1227,6 @@ func file_lgtm_link_v1_signins_proto_init() {
 		(*GetSignInResponse_ClaudeToken)(nil),
 		(*GetSignInResponse_SessionDocument)(nil),
 		(*GetSignInResponse_ApiKey)(nil),
-		(*GetSignInResponse_GeminiDocument)(nil),
 		(*GetSignInResponse_Platform)(nil),
 	}
 	file_lgtm_link_v1_signins_proto_msgTypes[8].OneofWrappers = []any{}

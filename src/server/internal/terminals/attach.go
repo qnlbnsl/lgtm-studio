@@ -40,11 +40,13 @@ type live struct {
 	start uint64
 	// synced is true once the server knows the machine's offsets, after the first open or
 	// attachment of this server process.
-	synced   bool
-	pages    map[string]*attachment
-	holder   string
-	ended    bool
-	exitCode *int32
+	synced          bool
+	shellContext    *lgtmv1.OwnerShellContext
+	contextSequence uint64
+	pages           map[string]*attachment
+	holder          string
+	ended           bool
+	exitCode        *int32
 	// closing is true when the terminal must be closed on its machine when the machine connects.
 	closing bool
 	call    *machinecalls.Long
@@ -147,6 +149,11 @@ func (t *live) finish(exitCode *int32) {
 	}
 	t.ended = true
 	t.exitCode = exitCode
+	if t.shellContext.GetCommand() != "" {
+		t.shellContext = &lgtmv1.OwnerShellContext{
+			Directory: t.shellContext.GetDirectory(), GitRef: t.shellContext.GetGitRef(),
+		}
+	}
 	t.idle.Stop()
 	close(t.endedCh)
 	t.changed()
@@ -182,6 +189,10 @@ func (t *live) pump(ctx context.Context, call *machinecalls.Long) {
 				t.setCall(nil)
 				t.finish(piece.ExitCode)
 				return
+			}
+			if piece.TerminalContext != nil {
+				t.admitContext(call, piece.TerminalContext)
+				continue
 			}
 			t.add(piece.Offset, piece.Data)
 		}
@@ -306,6 +317,7 @@ type attachment struct {
 	sentAttached bool
 	holds        bool
 	sentEnd      bool
+	sentContext  *lgtmv1.OwnerShellContext
 	// sequence is the last input of the page that reached the machine.
 	sequence uint64
 }
@@ -347,14 +359,20 @@ func (a *attachment) next(ctx context.Context) (*lgtmv1.AttachTerminalResponse, 
 			a.holds = t.holder == a.id
 			a.cursor = min(max(a.cursor, t.start), t.end())
 			oldest := t.start
+			a.sentContext = t.shellContext
 			t.mu.Unlock()
 			return &lgtmv1.AttachTerminalResponse{Change: &lgtmv1.AttachTerminalResponse_Attached{Attached: &lgtmv1.TerminalAttached{
-				AttachId: a.id, HoldsInput: a.holds, OldestOffset: oldest}}}, nil
+				AttachId: a.id, HoldsInput: a.holds, OldestOffset: oldest, OwnerShellContext: a.sentContext}}}, nil
 		case !a.sentAttached:
 		case a.holds != (t.holder == a.id):
 			a.holds = t.holder == a.id
 			t.mu.Unlock()
 			return &lgtmv1.AttachTerminalResponse{Change: &lgtmv1.AttachTerminalResponse_HoldsInput{HoldsInput: a.holds}}, nil
+		case a.sentContext != t.shellContext:
+			a.sentContext = t.shellContext
+			t.mu.Unlock()
+			return &lgtmv1.AttachTerminalResponse{Change: &lgtmv1.AttachTerminalResponse_OwnerShellContext{
+				OwnerShellContext: a.sentContext}}, nil
 		case a.cursor < t.end():
 			// Output that left the ring is lost; the page sees the gap in the offsets.
 			a.cursor = max(a.cursor, t.start)

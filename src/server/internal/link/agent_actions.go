@@ -397,6 +397,15 @@ func validWorktreeBranch(branch string) bool {
 	return true
 }
 
+// ValidGitBranch checks the short branch name accepted by a machine command.
+func ValidGitBranch(branch string) bool { return validWorktreeBranch(branch) }
+
+// ValidGitUpstream checks a configured remote name and its full branch ref.
+func ValidGitUpstream(remote, ref string) bool {
+	branch, full := strings.CutPrefix(ref, "refs/heads/")
+	return full && validWorktreeBranch(remote) && validWorktreeBranch(branch)
+}
+
 func validAgentTarget(agentID, startID string) bool {
 	return runUUID.MatchString(agentID) && runUUID.MatchString(startID)
 }
@@ -433,7 +442,7 @@ func copyOptionalString(value *string) *string {
 // agentHarness names the harnesses that a client can describe and start.
 func agentHarness(name string) bool {
 	switch name {
-	case "claude", "codex", "gemini", "cursor":
+	case "claude", "codex", "antigravity", "cursor":
 		return true
 	}
 	return false

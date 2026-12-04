@@ -55,6 +55,32 @@ export declare type RunAction = Message<"lgtm.link.v1.RunAction"> & {
    * @generated from field: string branch = 5;
    */
   branch: string;
+
+  /**
+   * The event that started this run and its GitHub event data.
+   *
+   * @generated from field: string event_name = 6;
+   */
+  eventName: string;
+
+  /**
+   * @generated from field: bytes event_payload = 7;
+   */
+  eventPayload: Uint8Array;
+
+  /**
+   * The registered repository folder whose push credential the machine may use.
+   *
+   * @generated from field: string folder_id = 8;
+   */
+  folderId: string;
+
+  /**
+   * The first run is attempt 1. Its single local retry is attempt 2.
+   *
+   * @generated from field: uint32 attempt = 9;
+   */
+  attempt: number;
 };
 
 /**
@@ -102,6 +128,13 @@ export declare type ActionRunStarted = Message<"lgtm.link.v1.ActionRunStarted"> 
    * @generated from field: repeated lgtm.link.v1.ActionJobPlan jobs = 2;
    */
   jobs: ActionJobPlan[];
+
+  /**
+   * An extension adds jobs at this index after the initial plan.
+   *
+   * @generated from field: optional uint32 job_offset = 3;
+   */
+  jobOffset?: number | undefined;
 };
 
 /**

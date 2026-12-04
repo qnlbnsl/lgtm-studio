@@ -17,6 +17,7 @@ import { drawnAsPicture, readPicture } from '../server/attachments';
 import { followLeadThread, messageReferences, type LeadThreadView } from '../server/agent-thread';
 import { survivalFailureText, threadNote, threadToolStatus } from '../server/agent-copy';
 import { captureSession, type SessionScope } from '../server/sync';
+import { useBoard, useTeams, workOffered } from '../server/work-records';
 import { agentRunsLine } from '../harnesses';
 import { RefusedStartNote } from '../signins';
 import { agentFilesOffered, openSetup } from '../agent-files';
@@ -172,7 +173,7 @@ const AGENT_FAILURE: Partial<Record<AgentFailureReason, string>> = {
   [AgentFailureReason.MEMORY_LIMIT]: tx('mission.lead_failure.memory_limit'),
   ...survivalFailureText,
 };
-const agentFailure = (record: AgentRecord): string => (record.failure && AGENT_FAILURE[record.failure.reason]) || tx('mission.lead_failure.the_agent_failed');
+export const agentFailure = (record: AgentRecord): string => (record.failure && AGENT_FAILURE[record.failure.reason]) || tx('mission.lead_failure.the_agent_failed');
 
 // The composer distinguishes a failure before start from one after start.
 const SHOWN_STATE: Partial<Record<AgentState, string>> = {
@@ -311,6 +312,13 @@ function noticeRow(key: string, text: string): ThreadRow {
 }
 
 export function RealAgentThread({ s, agent, scope, project }: { s: State; agent: Agent; scope: SessionScope; project?: Project }) {
+  const projectId = project?.id;
+  const hasWork = !!projectId && workOffered();
+  useBoard(s, hasWork ? { projectId: projectId! } : null);
+  useTeams(s, hasWork ? projectId! : null);
+  const task = projectId && s.tasks.find((task) => task.project === projectId && task.owner === agent.id &&
+    (task.state === 'active' || task.state === 'blocked' || task.state === 'review'));
+  const team = projectId && agent.team ? s.teams.find((team) => team.project === projectId && team.id === agent.team) : undefined;
   const thread = useMemo(() => followLeadThread(scope, agent.id), [scope, agent.id]);
   useEffect(() => () => thread.close(), [thread]);
   const view = thread.read();
@@ -334,7 +342,11 @@ export function RealAgentThread({ s, agent, scope, project }: { s: State; agent:
     {project ? <header class="chat-head">
       <Avatar agent={shown} size="lg" status={false} />
       <div class="col grow">
-        <div class="row" style="gap:8px"><h1 class="truncate" title={agent.name}>{agent.name}</h1><span class="muted truncate">{project.name}</span></div>
+        <div class="row" style="gap:8px"><h1 class="truncate" title={agent.name}>{agent.name}</h1>
+          {team ? <a class="link truncate" href={href(`/p/${project.id}/team/${team.id}`)}>{teamName(team)}</a> : <span class="muted truncate">{project.name}</span>}
+          {hasWork && !team && agent.id === project.lead && <a class="link" href={href(`/p/${project.id}/team`)}>{tx('board.team.all_teams')}</a>}
+          {task && <a class="tag" href={href(taskPath(task))} title={task.title}>{task.label}</a>}
+        </div>
         {status}
       </div>
       {menu}

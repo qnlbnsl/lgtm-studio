@@ -217,7 +217,8 @@ type SignInMethod int32
 
 const (
 	SignInMethod_SIGN_IN_METHOD_UNSPECIFIED SignInMethod = 0
-	// The harness's own sign-in program runs in the sign-in terminal.
+	// The harness's own sign-in program runs in the sign-in terminal. Antigravity handles personal
+	// and business Google account choice in this method.
 	SignInMethod_SIGN_IN_METHOD_TERMINAL SignInMethod = 1
 	// The harness's device sign-in shows an address and a code.
 	SignInMethod_SIGN_IN_METHOD_DEVICE_CODE SignInMethod = 2
@@ -469,7 +470,7 @@ type SignIn struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The identifier, a lowercase UUID.
 	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	// The harness slug: claude, codex, gemini or cursor.
+	// The harness slug: claude, codex, antigravity or cursor.
 	Harness string `protobuf:"bytes,2,opt,name=harness,proto3" json:"harness,omitempty"`
 	// The owner's name for it, unique for its harness.
 	Name string `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`
@@ -794,7 +795,8 @@ func (x *SignInAttempt) GetExpiresAt() *timestamppb.Timestamp {
 // PlatformSecret holds the secrets of a cloud platform sign-in.
 type PlatformSecret struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The platform: bedrock, vertex or foundry.
+	// The platform: bedrock, vertex or foundry. Antigravity uses vertex for Gemini Enterprise
+	// Agent Platform.
 	Platform string `protobuf:"bytes,1,opt,name=platform,proto3" json:"platform,omitempty"`
 	// The platform's variables, at most 16, from the platform's list.
 	Variables []*SecretVariable `protobuf:"bytes,2,rep,name=variables,proto3" json:"variables,omitempty"`
@@ -911,9 +913,12 @@ func (x *SecretVariable) GetValue() string {
 }
 
 // AddSignInRequest adds a sign-in. The arm of the secret sets the kind: a key is api_key, a cloud
-// platform is platform, and a subscription is claude_token, gemini_document or no secret. A
-// Claude Code subscription requires claude_token, a Cursor key api_key, and a Gemini subscription
-// gemini_document. A Codex subscription refuses every secret, and a Codex sign-in accepts api_key.
+// platform is platform, and a subscription is claude_token or no secret. A Claude Code
+// subscription accepts claude_token. Antigravity creates a Google subscription without an inline
+// secret. A terminal or existing-folder attempt adds the session on its machine. Antigravity
+// uses api_key for a Gemini programming interface key and platform for Gemini Enterprise Agent
+// Platform. A Cursor key uses api_key. A Codex subscription refuses every secret, and a Codex
+// key uses api_key.
 type AddSignInRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The harness slug.
@@ -926,7 +931,6 @@ type AddSignInRequest struct {
 	//
 	//	*AddSignInRequest_ClaudeToken
 	//	*AddSignInRequest_ApiKey
-	//	*AddSignInRequest_GeminiDocument
 	//	*AddSignInRequest_Platform
 	Secret        isAddSignInRequest_Secret `protobuf_oneof:"secret"`
 	unknownFields protoimpl.UnknownFields
@@ -1002,15 +1006,6 @@ func (x *AddSignInRequest) GetApiKey() string {
 	return ""
 }
 
-func (x *AddSignInRequest) GetGeminiDocument() string {
-	if x != nil {
-		if x, ok := x.Secret.(*AddSignInRequest_GeminiDocument); ok {
-			return x.GeminiDocument
-		}
-	}
-	return ""
-}
-
 func (x *AddSignInRequest) GetPlatform() *PlatformSecret {
 	if x != nil {
 		if x, ok := x.Secret.(*AddSignInRequest_Platform); ok {
@@ -1034,11 +1029,6 @@ type AddSignInRequest_ApiKey struct {
 	ApiKey string `protobuf:"bytes,4,opt,name=api_key,json=apiKey,proto3,oneof"`
 }
 
-type AddSignInRequest_GeminiDocument struct {
-	// A Gemini session document.
-	GeminiDocument string `protobuf:"bytes,5,opt,name=gemini_document,json=geminiDocument,proto3,oneof"`
-}
-
 type AddSignInRequest_Platform struct {
 	// The secrets of a cloud platform.
 	Platform *PlatformSecret `protobuf:"bytes,6,opt,name=platform,proto3,oneof"`
@@ -1047,8 +1037,6 @@ type AddSignInRequest_Platform struct {
 func (*AddSignInRequest_ClaudeToken) isAddSignInRequest_Secret() {}
 
 func (*AddSignInRequest_ApiKey) isAddSignInRequest_Secret() {}
-
-func (*AddSignInRequest_GeminiDocument) isAddSignInRequest_Secret() {}
 
 func (*AddSignInRequest_Platform) isAddSignInRequest_Secret() {}
 
@@ -1098,7 +1086,8 @@ func (x *AddSignInResponse) GetSignIn() *SignIn {
 	return nil
 }
 
-// ReplaceSignInSecretRequest replaces the secret of a sign-in.
+// ReplaceSignInSecretRequest replaces the secret of a sign-in. An Antigravity subscription's
+// session is replaced by a new machine sign-in attempt.
 type ReplaceSignInSecretRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The identifier of the sign-in.
@@ -1109,7 +1098,6 @@ type ReplaceSignInSecretRequest struct {
 	//
 	//	*ReplaceSignInSecretRequest_ClaudeToken
 	//	*ReplaceSignInSecretRequest_ApiKey
-	//	*ReplaceSignInSecretRequest_GeminiDocument
 	//	*ReplaceSignInSecretRequest_Platform
 	Secret        isReplaceSignInSecretRequest_Secret `protobuf_oneof:"secret"`
 	unknownFields protoimpl.UnknownFields
@@ -1178,15 +1166,6 @@ func (x *ReplaceSignInSecretRequest) GetApiKey() string {
 	return ""
 }
 
-func (x *ReplaceSignInSecretRequest) GetGeminiDocument() string {
-	if x != nil {
-		if x, ok := x.Secret.(*ReplaceSignInSecretRequest_GeminiDocument); ok {
-			return x.GeminiDocument
-		}
-	}
-	return ""
-}
-
 func (x *ReplaceSignInSecretRequest) GetPlatform() *PlatformSecret {
 	if x != nil {
 		if x, ok := x.Secret.(*ReplaceSignInSecretRequest_Platform); ok {
@@ -1210,11 +1189,6 @@ type ReplaceSignInSecretRequest_ApiKey struct {
 	ApiKey string `protobuf:"bytes,3,opt,name=api_key,json=apiKey,proto3,oneof"`
 }
 
-type ReplaceSignInSecretRequest_GeminiDocument struct {
-	// A Gemini session document.
-	GeminiDocument string `protobuf:"bytes,4,opt,name=gemini_document,json=geminiDocument,proto3,oneof"`
-}
-
 type ReplaceSignInSecretRequest_Platform struct {
 	// The secrets of a cloud platform.
 	Platform *PlatformSecret `protobuf:"bytes,5,opt,name=platform,proto3,oneof"`
@@ -1223,8 +1197,6 @@ type ReplaceSignInSecretRequest_Platform struct {
 func (*ReplaceSignInSecretRequest_ClaudeToken) isReplaceSignInSecretRequest_Secret() {}
 
 func (*ReplaceSignInSecretRequest_ApiKey) isReplaceSignInSecretRequest_Secret() {}
-
-func (*ReplaceSignInSecretRequest_GeminiDocument) isReplaceSignInSecretRequest_Secret() {}
 
 func (*ReplaceSignInSecretRequest_Platform) isReplaceSignInSecretRequest_Secret() {}
 
@@ -2429,7 +2401,8 @@ func (x *HarnessSignInMethods) GetPlatforms() []*PlatformFields {
 // PlatformFields lists the fields of one cloud platform.
 type PlatformFields struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The platform: bedrock, vertex or foundry.
+	// The platform: bedrock, vertex or foundry. The Antigravity catalogue lists vertex with
+	// GOOGLE_CLOUD_PROJECT, GOOGLE_CLOUD_LOCATION and a credentials file.
 	Platform string `protobuf:"bytes,1,opt,name=platform,proto3" json:"platform,omitempty"`
 	// The names of every variable that the platform accepts.
 	Variables []string `protobuf:"bytes,2,rep,name=variables,proto3" json:"variables,omitempty"`
@@ -2561,25 +2534,23 @@ const file_lgtm_v1_signins_proto_rawDesc = "" +
 	"\x11_credentials_file\":\n" +
 	"\x0eSecretVariable\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value\"\xec\x01\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value\"\xc7\x01\n" +
 	"\x10AddSignInRequest\x12\x18\n" +
 	"\aharness\x18\x01 \x01(\tR\aharness\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12#\n" +
 	"\fclaude_token\x18\x03 \x01(\tH\x00R\vclaudeToken\x12\x19\n" +
-	"\aapi_key\x18\x04 \x01(\tH\x00R\x06apiKey\x12)\n" +
-	"\x0fgemini_document\x18\x05 \x01(\tH\x00R\x0egeminiDocument\x125\n" +
+	"\aapi_key\x18\x04 \x01(\tH\x00R\x06apiKey\x125\n" +
 	"\bplatform\x18\x06 \x01(\v2\x17.lgtm.v1.PlatformSecretH\x00R\bplatformB\b\n" +
-	"\x06secret\"=\n" +
+	"\x06secretJ\x04\b\x05\x10\x06\"=\n" +
 	"\x11AddSignInResponse\x12(\n" +
-	"\asign_in\x18\x01 \x01(\v2\x0f.lgtm.v1.SignInR\x06signIn\"\xe6\x01\n" +
+	"\asign_in\x18\x01 \x01(\v2\x0f.lgtm.v1.SignInR\x06signIn\"\xc1\x01\n" +
 	"\x1aReplaceSignInSecretRequest\x12\x1c\n" +
 	"\n" +
 	"sign_in_id\x18\x01 \x01(\tR\bsignInId\x12#\n" +
 	"\fclaude_token\x18\x02 \x01(\tH\x00R\vclaudeToken\x12\x19\n" +
-	"\aapi_key\x18\x03 \x01(\tH\x00R\x06apiKey\x12)\n" +
-	"\x0fgemini_document\x18\x04 \x01(\tH\x00R\x0egeminiDocument\x125\n" +
+	"\aapi_key\x18\x03 \x01(\tH\x00R\x06apiKey\x125\n" +
 	"\bplatform\x18\x05 \x01(\v2\x17.lgtm.v1.PlatformSecretH\x00R\bplatformB\b\n" +
-	"\x06secret\"G\n" +
+	"\x06secretJ\x04\b\x04\x10\x05\"G\n" +
 	"\x1bReplaceSignInSecretResponse\x12(\n" +
 	"\asign_in\x18\x01 \x01(\v2\x0f.lgtm.v1.SignInR\x06signIn\"\xf2\x01\n" +
 	"\x13UpdateSignInRequest\x12\x1c\n" +
@@ -2841,13 +2812,11 @@ func file_lgtm_v1_signins_proto_init() {
 	file_lgtm_v1_signins_proto_msgTypes[8].OneofWrappers = []any{
 		(*AddSignInRequest_ClaudeToken)(nil),
 		(*AddSignInRequest_ApiKey)(nil),
-		(*AddSignInRequest_GeminiDocument)(nil),
 		(*AddSignInRequest_Platform)(nil),
 	}
 	file_lgtm_v1_signins_proto_msgTypes[10].OneofWrappers = []any{
 		(*ReplaceSignInSecretRequest_ClaudeToken)(nil),
 		(*ReplaceSignInSecretRequest_ApiKey)(nil),
-		(*ReplaceSignInSecretRequest_GeminiDocument)(nil),
 		(*ReplaceSignInSecretRequest_Platform)(nil),
 	}
 	file_lgtm_v1_signins_proto_msgTypes[12].OneofWrappers = []any{}

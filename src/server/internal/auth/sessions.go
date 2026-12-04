@@ -21,11 +21,12 @@ type Verifier [32]byte
 
 // Sessions issues, checks and revokes web sessions.
 type Sessions struct {
-	store      *store.Store
-	password   Password
-	issueSlot  chan struct{}
-	verifySlot chan struct{}
-	deriveKey  func(Password, [16]byte) ([32]byte, error)
+	store          *store.Store
+	password       Password
+	issueSlot      chan struct{}
+	verifySlot     chan struct{}
+	deriveKey      func(Password, [16]byte) ([32]byte, error)
+	websiteEnabled func(context.Context, *store.Tx) (bool, error)
 
 	cacheMu sync.Mutex
 	cache   []sessionRecord // The least recently used tuple comes first.
@@ -101,6 +102,15 @@ func (s *Sessions) Issue(ctx context.Context) (string, error) {
 	err = s.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
 		if err := lockSessions(ctx, tx); err != nil {
 			return err
+		}
+		if s.websiteEnabled != nil {
+			enabled, err := s.websiteEnabled(ctx, tx)
+			if err != nil {
+				return err
+			}
+			if !enabled {
+				return ErrNoSession
+			}
 		}
 		// endMu is taken only before the first removal, so a sign-in that ends no session holds
 		// back no frame of another session during its write.

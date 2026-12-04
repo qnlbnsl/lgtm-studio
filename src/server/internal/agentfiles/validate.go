@@ -15,14 +15,14 @@ import (
 
 // The harnesses that have documents, in the order that a level lists them.
 const (
-	HarnessClaude = "claude"
-	HarnessCodex  = "codex"
-	HarnessGemini = "gemini"
-	HarnessCursor = "cursor"
+	HarnessClaude      = "claude"
+	HarnessCodex       = "codex"
+	HarnessAntigravity = "antigravity"
+	HarnessCursor      = "cursor"
 )
 
 // Harnesses lists every harness with a document.
-var Harnesses = []string{HarnessClaude, HarnessCodex, HarnessGemini, HarnessCursor}
+var Harnesses = []string{HarnessClaude, HarnessCodex, HarnessAntigravity, HarnessCursor}
 
 // The bounds of rules 3, 4 to 6, 22 and 39.
 const (
@@ -116,7 +116,7 @@ func decodeDocument(harness, text string) (map[string]any, error) {
 // serversKey names the key of a document that holds its tool servers, or "" for none.
 func serversKey(harness string) string {
 	switch harness {
-	case HarnessClaude, HarnessGemini, HarnessCursor:
+	case HarnessClaude, HarnessCursor:
 		return "mcpServers"
 	case HarnessCodex:
 		return "mcp_servers"

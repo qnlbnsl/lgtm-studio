@@ -4,7 +4,7 @@ package runner
 //
 // The pinned Claude Code and Codex adapters answer session/new, session/resume and session/load with
 // configOptions, and change an option with session/set_config_option. The older shape of the Agent
-// Client Protocol (ACP), which Gemini v0.72.0 speaks, answers with modes and models instead, and
+// Client Protocol (ACP), which the pinned Cursor adapter can speak, answers with modes and models instead, and
 // changes them with session/set_mode and a method of its own for a change of model. The client reads
 // configOptions when the answer holds them. Otherwise it reads modes as the choice mode and models as
 // the choice model, with no efforts. The session keeps both shapes as configuration options, so that

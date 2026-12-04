@@ -154,7 +154,7 @@ message HeldAgentStart {
 message StartAgent {
   // The identifier of the agent.
   string agent_id = 1;
-  // The selected harness slug, at most 32 bytes: claude, codex, gemini or cursor. A start of
+  // The selected harness slug, at most 32 bytes: claude, codex, antigravity or cursor. A start of
   // another harness is refused.
   string harness = 2;
   // The exact saved working-tree root, at most 8,192 bytes.
@@ -447,7 +447,7 @@ message StopAgent {
 // From stage 2, a description of a harness whose program the scan did not find, with install set,
 // installs the pinned parts, streams their output as HarnessInstallOutput, and scans again.
 message DescribeHarness {
-  // The harness slug, at most 32 bytes: claude, codex, gemini or cursor. A description of another
+  // The harness slug, at most 32 bytes: claude, codex, antigravity or cursor. A description of another
   // harness is refused.
   string harness = 1;
   // The sign-in with which the machine describes the harness. Absent for a harness without sign-ins

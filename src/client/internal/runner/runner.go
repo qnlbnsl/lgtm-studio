@@ -21,6 +21,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/folders"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"golang.org/x/sys/unix"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
@@ -78,6 +79,8 @@ type Options struct {
 	// SignInStore is the link's caller of PutSignIn, which a sign-in attempt uses
 	// (signin_terminal.go). An attempt fails while it is nil.
 	SignInStore SignInStore
+	// AntigravityImportXDG is the machine's configuration directory for an explicit login import.
+	AntigravityImportXDG string
 	// StartFiles is the link's caller of GetStartFiles and GetStartSecrets (agent_files.go). A start
 	// with a files hash fails as "instructions missing" while it is nil.
 	StartFiles StartFiles
@@ -111,7 +114,8 @@ type Options struct {
 
 	// keeperCheckout is the folder that a keeper's client prepared. A runner with it runs inside a
 	// keeper: it opens no folder and makes or removes no worktree.
-	keeperCheckout *folders.Reserved
+	keeperCheckout  *folders.Reserved
+	maskAntigravity func(...string)
 	// toolsSocket replaces the path of the tools socket inside a keeper, which keeps it short.
 	toolsSocket string
 	// requestsBefore is the highest request number that an earlier keeper of the keeper's one start
@@ -147,13 +151,14 @@ type action func(context.Context) (linkv1.CommandOutcome, error)
 
 // Runner owns preparation, live sessions and unnumbered release evidence.
 type Runner struct {
-	opts    Options
-	dir     string
-	adapter func(context.Context, bool) (adapterLaunch, error)
-	codex   func(context.Context, bool) (adapterLaunch, error)
-	cursor  func(context.Context, bool) (adapterLaunch, error)
-	ctx     context.Context
-	stop    context.CancelFunc
+	opts        Options
+	dir         string
+	adapter     func(context.Context, bool) (adapterLaunch, error)
+	codex       func(context.Context, bool) (adapterLaunch, error)
+	cursor      func(context.Context, bool) (adapterLaunch, error)
+	antigravity func(context.Context, bool) (adapterLaunch, error)
+	ctx         context.Context
+	stop        context.CancelFunc
 
 	// Numbering callbacks take this lock after the link's numbering gate.
 	// No checkpoint or emitter runs under it.
@@ -194,6 +199,8 @@ type lead struct {
 	spawnCancel    context.CancelFunc
 	process        *guardProcess
 	session        *acpSession
+	agyRestarting  bool
+	agyRequest     *linkv1.StartAgent
 	haltRead       chan struct{}
 	readHalted     bool
 	interrupted    bool
@@ -254,11 +261,12 @@ func New(ctx context.Context, opts Options) (*Runner, error) {
 		(opts.AdapterCacheDir != "" && !filepath.IsAbs(opts.AdapterCacheDir)) {
 		return nil, errRunnerOptions
 	}
-	var adapter, codex, cursor func(context.Context, bool) (adapterLaunch, error)
+	var adapter, codex, cursor, antigravity func(context.Context, bool) (adapterLaunch, error)
 	if opts.Launch == nil && opts.AdapterCacheDir != "" {
 		adapter = newAdapterResolver(ctx, filepath.Clean(opts.AdapterCacheDir))
 		codex = newCodexResolver(ctx, filepath.Join(filepath.Clean(opts.AdapterCacheDir), codexHarness))
 		cursor = newCursorResolver(ctx, filepath.Join(filepath.Clean(opts.AdapterCacheDir), cursorHarness))
+		antigravity = newAntigravityResolver(ctx, filepath.Join(filepath.Clean(opts.AdapterCacheDir), antigravityHarness))
 	}
 	opts.Env = append([]string(nil), opts.Env...)
 	if opts.StartGuard == nil {
@@ -285,7 +293,7 @@ func New(ctx context.Context, opts Options) (*Runner, error) {
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	r := &Runner{
-		opts: opts, dir: dir, adapter: adapter, codex: codex, cursor: cursor, ctx: ctx, stop: cancel, leads: make(map[string]*lead), done: make(chan struct{}),
+		opts: opts, dir: dir, adapter: adapter, codex: codex, cursor: cursor, antigravity: antigravity, ctx: ctx, stop: cancel, leads: make(map[string]*lead), done: make(chan struct{}),
 	}
 	if opts.Keepers && opts.Secrets != nil {
 		r.workers.Go(r.refreshKeeperSecrets)
@@ -298,6 +306,7 @@ func New(ctx context.Context, opts Options) (*Runner, error) {
 		// The client's runner sends each Codex session that a harness renewed (signin_codex.go).
 		r.workers.Go(r.watchCodexSessions)
 		r.workers.Go(r.watchCursorSessions)
+		r.workers.Go(r.watchAntigravitySessions)
 	}
 	return r, nil
 }
@@ -712,6 +721,13 @@ func (r *Runner) openStart(ctx context.Context, l *lead, request *linkv1.StartAg
 	if err != nil {
 		return nil, sessionChoices{}, errGuardAdapter
 	}
+	if request.GetHarness() == antigravityHarness {
+		launch.Harness = antigravityHarness
+		if request.GetToolSet() != linkv1.AgentToolSet_AGENT_TOOL_SET_UNSPECIFIED &&
+			!launch.AntigravityToolsVerified && (r.opts.Launch == nil || r.opts.keeperCheckout != nil) {
+			return nil, sessionChoices{}, errAntigravityNotAdmitted
+		}
+	}
 	if launch, err = r.signInLaunch(ctx, l, request, launch); err != nil {
 		return nil, sessionChoices{}, err
 	}
@@ -774,6 +790,33 @@ func (r *Runner) openStart(ctx context.Context, l *lead, request *linkv1.StartAg
 	env = withGitIdentity(env, request.GetGitIdentity())
 	if profile.toolsInLaunch {
 		launch.CodexTools = setup.Tools
+	}
+	if request.GetHarness() == antigravityHarness {
+		if launch.SignIn == nil || launch.SignIn.Home == "" {
+			return nil, sessionChoices{}, acpSetupFailed
+		}
+		setup.agyHome = launch.SignIn.Home
+		setup.maskAntigravity = r.opts.maskAntigravity
+		if setup.maskAntigravity == nil && r.opts.SignInStore != nil {
+			setup.maskAntigravity = r.opts.SignInStore.MaskSignIn
+		}
+		setup.agyState = filepath.Dir(filepath.Dir(setup.agyHome))
+		if setup.Tools != nil {
+			if r.opts.SignInStore != nil {
+				r.opts.SignInStore.MaskSignIn(setup.Tools.Secret)
+			}
+			if r.opts.maskAntigravity != nil {
+				r.opts.maskAntigravity(setup.Tools.Secret)
+			}
+			setup.agyServer, err = newAntigravityToolName()
+			if err != nil {
+				return nil, sessionChoices{}, acpSetupFailed
+			}
+			setup.agyTools = antigravityToolNames(request.GetToolSet())
+		}
+		if writeAntigravitySettings(setup.agyHome, l.checkout.Dir.Name(), setup.agyServer, request.GetPermissionLevel(), launch.SignIn, setup.agyTools) != nil {
+			return nil, sessionChoices{}, acpSetupFailed
+		}
 	}
 	if request.GetHarness() == cursorHarness {
 		if err := prepareCursorLaunch(launch, request.GetPermissionLevel()); err != nil {
@@ -840,6 +883,11 @@ func (r *Runner) openStart(ctx context.Context, l *lead, request *linkv1.StartAg
 	session.logger = r.opts.Logger
 	session.requests.continueAfter(r.opts.requestsBefore)
 	choices, err := session.configure(ctx, request)
+	if err == nil && session.harness == antigravityHarness {
+		r.mu.Lock()
+		l.agyRequest = proto.CloneOf(request)
+		r.mu.Unlock()
+	}
 	return session, choices, err
 }
 
@@ -954,19 +1002,20 @@ func (r *Runner) saveJournal(record guardJournal) error {
 }
 
 func (r *Runner) watchSessionLocked(l *lead) {
+	session := l.session
 	r.workers.Go(func() {
 		select {
-		case <-l.session.done:
+		case <-session.done:
 		case <-r.ctx.Done():
 			return
 		}
 		r.mu.Lock()
 		defer r.mu.Unlock()
-		if l.endReason != 0 {
+		if l.endReason != 0 || l.session != session || l.agyRestarting {
 			return
 		}
-		reason := turnEndReason(l.session.turnFailure())
-		if l.session.readErr == io.EOF && l.session.turnFailure() == nil {
+		reason := turnEndReason(session.turnFailure())
+		if session.readErr == io.EOF && session.turnFailure() == nil {
 			reason = reasonExited
 		}
 		r.signalEndLocked(l, reason, false)
@@ -1073,6 +1122,9 @@ func (r *Runner) sealRelease(l *lead, evidence *releaseEvidence) error {
 	if process != nil {
 		if process.GroupGone(ctx) != nil {
 			return errGuardUnproved
+		}
+		if session != nil && session.harness == antigravityHarness {
+			noteAntigravityChange(session.setup.agyState, session.setup.agyHome)
 		}
 		_ = process.Input.Close()
 		r.mu.Lock()

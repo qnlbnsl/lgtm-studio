@@ -5,14 +5,13 @@ import {
   type HarnessSettings, type ModelChoice, type ModelRow,
 } from '@lgtm/api/harness_settings';
 import { useId, useState } from 'preact/hooks';
-import { HARNESSES } from './data';
+import { HARNESSES, HARNESS_ORDER } from './data';
 import { t } from './texts';
 import { Dialog } from './ui';
 import { currentChoices } from './server/agent-records';
 import { decideModelRow, harnessSettingsOffered, saveModelRow, setHarnessSettings, useModelTable } from './server/harness-settings';
 import { captureSession, reason } from './server/sync';
 
-export const SETTINGS_HARNESSES = ['claude', 'codex', 'gemini', 'cursor'] as const;
 const nameOf = (harness: string) => HARNESSES[harness]?.name ?? harness;
 const modelDefault = () => t('service.harnesses.harness_default');
 
@@ -220,7 +219,7 @@ export function ModelsOfWork({ projectId }: { projectId?: string }) {
   const [error, setError] = useState('');
   if (!scope || !harnessSettingsOffered()) return null;
   const inventory = currentChoices(scope) ?? [];
-  const columns = [...new Set([...SETTINGS_HARNESSES, ...(table?.effective ?? []).map((row) => row.harness), ...(table?.overrides ?? []).map((row) => row.harness)])];
+  const columns = [...new Set([...HARNESS_ORDER, ...(table?.effective ?? []).map((row) => row.harness), ...(table?.overrides ?? []).map((row) => row.harness)])];
   const find = (rows: readonly ModelRow[], { harness, role, complexity }: Assignment, proposed = false) =>
     rows.find((row) => row.harness === harness && row.role === role && row.complexity === complexity && row.proposed === proposed);
   const change = async (call: () => Promise<unknown>) => {

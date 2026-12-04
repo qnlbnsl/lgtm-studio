@@ -49,7 +49,7 @@ func gitEnvironment() []string {
 		}
 		env = append(env, entry)
 	}
-	return append(env, "GIT_TERMINAL_PROMPT=0", "GIT_MERGE_AUTOEDIT=no", "GIT_OPTIONAL_LOCKS=0", "LC_ALL=C")
+	return append(env, "GIT_TERMINAL_PROMPT=0", "GIT_MERGE_AUTOEDIT=no", "GIT_OPTIONAL_LOCKS=0", "GIT_NO_LAZY_FETCH=1", "LC_ALL=C")
 }
 
 // gitSafety turns off every program that a repository's settings could start for a command of the
@@ -323,6 +323,9 @@ func (c *Checkout) Status(ctx context.Context, request *linkv1.GitStatus) (*link
 	reply := &linkv1.GitStatusReply{}
 	if report.head != "" && report.head != "(detached)" {
 		reply.Branch = proto.String(report.head)
+		if target := c.upstream(ctx, report.head); target.Remote != "" {
+			reply.Upstream = &linkv1.GitUpstream{Remote: target.Remote, Ref: target.Ref}
+		}
 	}
 	if validObjectName(report.oid) {
 		reply.Head = report.oid

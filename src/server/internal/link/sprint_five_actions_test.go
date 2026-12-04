@@ -214,7 +214,7 @@ func testSprintFiveFieldBoundaries(t *testing.T, command *linkv1.Command) {
 	if message.Descriptor().Fields().ByName("harness") != nil {
 		check("harness",
 			sprintFiveStringCase("Empty", "", false),
-			sprintFiveStringCase("Gemini", "gemini", true),
+			sprintFiveStringCase("Antigravity", "antigravity", true),
 			sprintFiveStringCase("Cursor", "cursor", true),
 			sprintFiveStringCase("OtherHarness", "unknown", false),
 			sprintFiveStringCase("WrongCase", "Claude", false),

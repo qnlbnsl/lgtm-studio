@@ -4,13 +4,13 @@
 import { useState, useEffect, useRef, useLayoutEffect } from 'preact/hooks';
 import { Fragment, type ComponentChildren } from 'preact';
 import { timestampMs } from '@bufbuild/protobuf/wkt';
-import { FieldMatch, MockStatus, ScreenKind, type MockComment as RecordedComment, type MockupState } from '@lgtm/api/mockups';
+import { FieldMatch, MockStatus, ScreenKind, type DesignFile, type MockComment as RecordedComment, type MockupState } from '@lgtm/api/mockups';
 import { live, refuse, Icon, cx, href, go, ago, clock, useNow, plural, update, uid, MIN, HOUR, DAY } from '../lib';
 import { byId, agentOf, projectOf, repoOf, leadOf, threadOf, routeForAgent, placePath, isMain, MAIN } from '../data';
 import * as act from '../actions';
 import * as mocks from '../live/mocks';
 import { Avatar, Back, OwnerAvatar, Dialog, registerDialog, Empty, NotConnected } from '../ui';
-import { useCanvas, Canvas, ZoomControls, RepoDesign, ServerRepoDesign, ServerDesignFrame, showDesignEditor, type CanvasState } from './design';
+import { useCanvas, Canvas, ZoomControls, RepoDesign, ServerRepoDesign, RecordedRepositoryFlows, RefreshDesignButton, ServerDesignFrame, showDesignEditor, type CanvasState } from './design';
 import { MapTab, mapsOffered } from './map';
 import { BrowserPage, previewsOffered } from './browser';
 import type { ComponentType } from 'preact';
@@ -19,7 +19,7 @@ import type { Id, Ms, Project, Route, State } from '../types';
 import type { SeededSlices } from '../data';
 import type { RepoDesignRecord } from './design';
 import { t } from '../texts';
-import { approveDesign, approveScreen, feedbackFits, markSeen, mockupsOffered, sendFeedback, useMockAction, useMockups, type MockupPlace } from '../server/mockups';
+import { approveDesign, approveScreen, feedbackFits, markSeen, mockupsOffered, sendFeedback, useDesignFile, useMockAction, useMockups, type MockupPlace } from '../server/mockups';
 
 // A comment of the Go server has its identifier, and a reply names the comment it answers and may name a revision.
 interface MockComment { from: Id; ts: Ms; text: string; id?: string; replyTo?: string; rev?: number }
@@ -358,7 +358,7 @@ registerDialog('mock-changes', ({ d, s }) => {
 function Status({ sc }: { sc: MockScreen }) { const [tone, word] = STATUS[sc.status]!; return <span class={cx('badge', tone)}>{sc.status === 'approved' && <Icon name="check" size={11} />}{word}</span>; }
 const since = (ts: Ms, now: Ms): string => (ago(ts, now) === 'now' ? 'just now' : ago(ts, now) + ' ago');
 
-interface MocksViewProps { s: State; p: Project; m: Mocks; server?: MockupPlace }
+interface MocksViewProps { s: State; p: Project; m: Mocks; server?: MockupPlace; frameVersion?: number }
 // The projects of a repository that are changing a screen of its main checkout.
 const changing = (s: State, p: Project, id: Id): Project[] => s.projects.filter((x) => x.repo === p.repo && !x.archived && s.mocks?.[x.id]?.screens.some((sc: MockScreen) => sc.id === id && sc.status !== 'approved'));
 function projectsChanging(s: State, p: Project, id: Id, uses?: Mocks['uses']): Project[] {
@@ -369,7 +369,7 @@ function projectsChanging(s: State, p: Project, id: Id, uses?: Mocks['uses']): P
 function ChangingIn({ projects, id }: { projects: Project[]; id: Id }) {
   return <>{projects.map((x, n) => <Fragment key={x.id}>{n > 0 && ', '}<a class="link" href={href(`/p/${x.id}/design/screen/${id}`)} onClick={(e) => e.stopPropagation()}>{x.name}</a></Fragment>)}</>;
 }
-function Screens({ s, p, m, server }: MocksViewProps) {
+function Screens({ s, p, m, server, frameVersion }: MocksViewProps) {
   const now = useNow(); const main = isMain(p);
   const [thumbnail, setThumbnail] = useState<Id | null>(null);
   return <div class="table-wrap">
@@ -390,7 +390,7 @@ function Screens({ s, p, m, server }: MocksViewProps) {
       <td class="mk-td-thumb">
         {server ? thumbnail === sc.id
           ? <div class="mk-mini"><ScaledFrame viewport={sc.kind} fit="both" max={.12} show>
-            <ServerDesignFrame key={sc.rev} place={server} page={{ screenId: sc.id, rev: sc.rev }} title={t('mocks.screen_view.name_preview', { name: sc.name })} />
+            <ServerDesignFrame key={`${sc.rev}:${frameVersion}`} place={server} page={{ screenId: sc.id, rev: sc.rev }} title={t('mocks.screen_view.name_preview', { name: sc.name })} />
           </ScaledFrame></div>
           : <button type="button" class="icon-btn sm" aria-label={t('mocks.screen_view.name_preview', { name: sc.name })} onClick={(e) => {
             e.stopPropagation(); setThumbnail(sc.id);
@@ -413,7 +413,7 @@ function Screens({ s, p, m, server }: MocksViewProps) {
 
 interface PreviewStage { c: CanvasState | null; listeners: Set<() => void> }
 
-function ScreenView({ s, p, m, id, server }: MocksViewProps & { id: Id | undefined }) {
+function ScreenView({ s, p, m, id, server, frameVersion }: MocksViewProps & { id: Id | undefined }) {
   const now = useNow(); const sc = byId(m.screens, id); const [pickedViewport, setVp] = useState('');
   const [text, setText] = useState(''); const [pickedState, setState] = useState(''); const des = designerOf(s, p); const main = isMain(p);
   const feedback = useMockAction(); const approval = useMockAction();
@@ -467,7 +467,7 @@ function ScreenView({ s, p, m, id, server }: MocksViewProps & { id: Id | undefin
         </a>
       </div>
       {server ? <Stage key={vp} stage={stage} kind={sc.kind} vp={vp}>
-        <ServerDesignFrame key={JSON.stringify([sc.id, sc.rev, state])} place={server} page={{ screenId: sc.id, rev: sc.rev, ...(state ? { state } : {}) }} title={frameTitle} width={VIEWPORTS[vp]![0]} height={VIEWPORTS[vp]![1]} />
+        <ServerDesignFrame key={JSON.stringify([sc.id, sc.rev, state, frameVersion])} place={server} page={{ screenId: sc.id, rev: sc.rev, ...(state ? { state } : {}) }} title={frameTitle} width={VIEWPORTS[vp]![0]} height={VIEWPORTS[vp]![1]} />
       </Stage> : live.on ? <mocks.Display key={sc.id + sc.rev} selection={sc.selection} viewport={vp} title={frameTitle} /> : <Stage key={vp + sc.id + sc.rev} stage={stage} kind={sc.kind} vp={vp} />}
     </div>
     {/* A screen of the main checkout is changed in a project, so it has no approval and no comments here. */}
@@ -556,7 +556,7 @@ function Stage({ stage, kind, vp, children }: { stage: PreviewStage; kind: strin
   </Canvas>;
 }
 
-function Changes({ s, p, m, server }: MocksViewProps) {
+function Changes({ s, p, m, server, frameVersion }: MocksViewProps) {
   const now = useNow(); const [open, setOpen] = useState<Id | null>(null);
   return <div class="table-wrap">
     <table class="table mk-changes">
@@ -585,12 +585,12 @@ function Changes({ s, p, m, server }: MocksViewProps) {
             <div class="mk-pair">
               <figure>
                 <figcaption>{t('mocks.changes.revision_from', { from: c.from })}</figcaption>
-                <div class="mk-thumb">{server ? <ComparisonFrame place={server} screenId={c.screen} sc={sc} rev={c.from} />
+                <div class="mk-thumb">{server ? <ComparisonFrame key={frameVersion} place={server} screenId={c.screen} sc={sc} rev={c.from} />
                   : <Frame kind={sc!.kind} before={true} max={.42} />}</div>
               </figure>
               <figure>
                 <figcaption>{t('mocks.changes.revision_to', { to: c.to })}</figcaption>
-                <div class="mk-thumb">{server ? <ComparisonFrame place={server} screenId={c.screen} sc={sc} rev={c.to} />
+                <div class="mk-thumb">{server ? <ComparisonFrame key={frameVersion} place={server} screenId={c.screen} sc={sc} rev={c.to} />
                   : <Frame kind={sc!.kind} max={.42} />}</div>
               </figure>
             </div>
@@ -654,7 +654,7 @@ function Demo({ kind }: { kind: string }) {
   </span>;
   return <span class="mk-reqdemo"><b>{t('mocks.demo.approval')}</b><i /><i /></span>;
 }
-function Components({ m, server }: { m: Mocks; server?: MockupPlace }) {
+function Components({ m, server, frameVersion }: Pick<MocksViewProps, 'm' | 'server' | 'frameVersion'>) {
   const [preview, setPreview] = useState('');
   return <div class="table-wrap">
     <table class="table mk-comps">
@@ -671,7 +671,7 @@ function Components({ m, server }: { m: Mocks; server?: MockupPlace }) {
           <button type="button" class="btn sm ghost" aria-label={t('mocks.screen_view.name_preview', { name: c.name })} aria-expanded={preview === c.demo} onClick={() => setPreview(preview === c.demo ? '' : c.demo)}>
             {preview === c.demo ? t('mocks.changes.hide') : t('mocks.components.preview')}
           </button>
-          {preview === c.demo && <ServerDesignFrame key={JSON.stringify([m.revisionId, c.demo])} place={server} page={{ componentId: c.demo }} title={t('mocks.screen_view.name_preview', { name: c.name })} width="min(100%, 420px)" height={180} />}
+          {preview === c.demo && <ServerDesignFrame key={JSON.stringify([m.revisionId, c.demo, frameVersion])} place={server} page={{ componentId: c.demo }} title={t('mocks.screen_view.name_preview', { name: c.name })} width="min(100%, 420px)" height={180} />}
         </> : !live.on && <Demo kind={c.demo} />}</td>
         <td class="num">{c.uses}</td>
         <td class="muted">{c.on.join(', ')}</td>
@@ -774,11 +774,13 @@ registerDialog('server-approve-design', ({ d }) => {
   </Dialog>;
 });
 
-function ServerMockPages({ s, p, m, server, view, revision }: MocksViewProps & { server: MockupPlace; view: string; revision: number }) {
+function ServerMockPages({ s, p, m, server, view, revision, frameVersion, design }: MocksViewProps & { server: MockupPlace; view: string; revision: number; design: ReturnType<typeof useDesignFile> }) {
   const now = useNow();
   const seen = useMockAction();
   const unseen = m.changes.filter((c) => !c.seen);
   const main = isMain(p);
+  const file = design.value;
+  const showFlows = main && view === 'screens' && file?.exists && file.flows.length > 0;
   const approved = m.screens.filter((sc) => sc.status === 'approved').length;
   return <div class="wf-body" data-main>
     {!main && <div class="wf-status" style={{ flexWrap: 'wrap' }}>
@@ -803,8 +805,9 @@ function ServerMockPages({ s, p, m, server, view, revision }: MocksViewProps & {
     </div>}
     {seen.error && <p class="warn-text" role="alert">{seen.error}</p>}
     {m.note && view === 'screens' && <p class="note">{m.note}</p>}
-    {view === 'changes' ? <Changes s={s} p={p} m={m} server={server} /> : view === 'components' ? <Components m={m} server={server} />
-      : view === 'data' ? <Data m={m} /> : <Screens s={s} p={p} m={m} server={server} />}
+    {view === 'changes' ? <Changes s={s} p={p} m={m} server={server} frameVersion={frameVersion} /> : view === 'components' ? <Components m={m} server={server} frameVersion={frameVersion} />
+      : view === 'data' ? <Data m={m} /> : (!showFlows || m.screens.length > 0) && <Screens s={s} p={p} m={m} server={server} frameVersion={frameVersion} />}
+    {showFlows && <RecordedRepositoryFlows key={p.repo} repositoryId={p.repo} file={file} frameVersion={design.frameVersion} />}
     {!main && view === 'screens' && !!m.comments?.length && <section class="mk-comments page">
       <h3>{t('mocks.screen_view.comments')}</h3>
       <ol><CommentItems s={s} comments={m.comments} now={now} fallback={leadOf(s, p)} /></ol>
@@ -819,9 +822,16 @@ export function ServerDesignTab({ s, place, base, route, back = false }: { s: St
   const part = route.parts[3];
   const legacyFile = main && (part === 'palette' || part === 'components' && !!route.parts[4]);
   const view = legacyFile ? 'file' : part || (offered ? 'screens' : previewsOffered() ? 'browser' : 'architecture');
-  const mockupView = ['screens', 'screen', 'changes', 'components', 'data'].includes(view);
+  const mockupView = (main ? ['screens', 'screen'] : ['screens', 'screen', 'changes', 'components', 'data']).includes(view);
+  const watchDesignFile = offered && main && view === 'screens';
   const scope: MockupPlace = main ? { repositoryId: place.repo } : { projectId: place.id };
   const watched = useMockups(scope, offered && mockupView);
+  const design = useDesignFile(place.repo, watchDesignFile);
+  const pending = watched.pending || design.pending;
+  const refresh = () => {
+    watched.refresh();
+    if (watchDesignFile) design.refresh();
+  };
   const m = watched.value ? recordedMocks(watched.value) : blank();
   const tabs: [string, string, number?][] = [];
   if (offered) {
@@ -836,6 +846,7 @@ export function ServerDesignTab({ s, place, base, route, back = false }: { s: St
   useEffect(() => { row.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }, [view]);
   const nav = <nav class="wf-nav mk-nav" aria-label={t('mocks.design_tab.design_views')} ref={row}>
     {back && <Back path={base} class="wf-back" />}
+    {offered && mockupView && <RefreshDesignButton pending={pending} refresh={refresh} />}
     {tabs.flatMap(([id, label, n], i) => [
       i > 0 && (id === 'browser' || id === 'architecture') && <span key={id + '-sep'} class="mk-sep" aria-hidden="true" />,
       <a key={id} class="wf-tab" aria-current={(view === 'screen' ? 'screens' : view) === id ? 'page' : undefined} href={href(id === 'screens' ? base : `${base}/${id}`)}>
@@ -846,11 +857,13 @@ export function ServerDesignTab({ s, place, base, route, back = false }: { s: St
   const page = view === 'browser' && previewsOffered() ? <BrowserPage s={s} project={place} route={route} />
     : view === 'architecture' && mapsOffered() ? <MapTab s={s} project={place} />
     : offered && view === 'file' ? <ServerRepoDesign key={place.repo} repositoryId={place.repo} base={`${base}/file`} catSlug={route.parts[legacyFile ? 3 : 4]} itemSlug={route.parts[legacyFile ? 4 : 5]} />
-    : offered && mockupView && (!main || view === 'screens' || view === 'screen') ? <>
+    : offered && mockupView ? <>
       {watched.error && <p class="page warn-text" role="alert">{watched.error}</p>}
+      {pending && watched.value !== undefined && <p class="page muted" role="status">{t('mocks.server.refreshing')}</p>}
       {watched.value === undefined ? (!watched.error && <p class="page muted" role="status">{t('app.app.loading')}</p>)
-        : view === 'screen' ? <ScreenView key={JSON.stringify([place.id, route.parts[4]])} s={s} p={place} m={m} id={route.parts[4]} server={scope} />
-        : <ServerMockPages key={place.id} s={s} p={place} m={m} view={view} server={scope} revision={watched.value?.revision ?? 0} />}
+        : view === 'screen' ? <ScreenView key={JSON.stringify([place.id, route.parts[4]])} s={s} p={place} m={m} id={route.parts[4]} server={scope} frameVersion={watched.frameVersion} />
+        : <ServerMockPages key={place.id} s={s} p={place} m={m} view={view} server={scope} revision={watched.value?.revision ?? 0} frameVersion={watched.frameVersion} design={design} />}
+      {main && view === 'screens' && design.error && <p class="page warn-text" role="alert">{design.error}</p>}
     </> : null;
   return <div class="wf mk-full">{!(view === 'architecture' && s.ui.focus) && nav}{page ?? <NotConnected what="Design" />}</div>;
 }

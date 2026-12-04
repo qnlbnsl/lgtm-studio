@@ -201,6 +201,9 @@ func seatbeltProfile(plan *Plan) (string, error) {
 		w.rule("deny", "file-read*", "subpath", path)
 		w.rule("deny", "file-write*", "subpath", path)
 	}
+	for _, path := range plan.Protected {
+		w.rule("deny", "file-write*", "subpath", path)
+	}
 	// Rule 58: no outbound connection reaches the loopback addresses, or a local socket outside the
 	// paths of the paths table. The socket of mDNSResponder stays reachable, because every name
 	// lookup of macOS goes through it. Other outbound connections stay allowed.

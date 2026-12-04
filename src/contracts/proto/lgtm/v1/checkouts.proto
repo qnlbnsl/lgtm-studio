@@ -53,6 +53,9 @@ service FileService {
 service GitService {
   // GetGitStatus reads the status of a checkout. It only reads.
   rpc GetGitStatus(GetGitStatusRequest) returns (GetGitStatusResponse);
+  // OperateGitRemote requires Lgtm-Request-Key. A replay returns the recorded result, which may
+  // advance from pending or unknown to a settled outcome. Reuse the key to check settlement.
+  rpc OperateGitRemote(OperateGitRemoteRequest) returns (OperateGitRemoteResponse);
   // GetGitDiff reads the difference of one file. It only reads.
   rpc GetGitDiff(GetGitDiffRequest) returns (GetGitDiffResponse);
   // ListCommits reads a page of the history. It only reads.
@@ -452,6 +455,60 @@ message GitStatus {
   bool truncated = 6;
   // The merge in progress. Absent without one.
   optional GitMergeState merge = 7;
+  // The branch's configured upstream. Absent when there is no usable remote upstream.
+  GitUpstream upstream = 8;
+}
+
+// GitUpstream names a configured remote and the branch on it.
+message GitUpstream {
+  // The configured remote's name.
+  string remote = 1;
+  // The full branch ref on the remote, starting with refs/heads/.
+  string ref = 2;
+}
+
+// GitRemoteOperation selects the remote operation for the checkout.
+enum GitRemoteOperation {
+  GIT_REMOTE_OPERATION_UNSPECIFIED = 0;
+  GIT_REMOTE_OPERATION_FETCH = 1;
+  GIT_REMOTE_OPERATION_PULL = 2;
+  GIT_REMOTE_OPERATION_PUSH = 3;
+}
+
+// GitRemoteState is the latest recorded outcome of an operation.
+enum GitRemoteState {
+  GIT_REMOTE_STATE_UNSPECIFIED = 0;
+  GIT_REMOTE_STATE_SUCCEEDED = 1;
+  GIT_REMOTE_STATE_UP_TO_DATE = 2;
+  GIT_REMOTE_STATE_NO_UPSTREAM = 3;
+  GIT_REMOTE_STATE_CHANGED = 4;
+  GIT_REMOTE_STATE_DIRTY = 5;
+  GIT_REMOTE_STATE_BUSY = 6;
+  GIT_REMOTE_STATE_DIVERGED = 7;
+  GIT_REMOTE_STATE_FAILED = 8;
+  GIT_REMOTE_STATE_UNKNOWN = 9;
+  GIT_REMOTE_STATE_PROTECTED = 10;
+  GIT_REMOTE_STATE_UNSUPPORTED = 11;
+  GIT_REMOTE_STATE_PENDING = 12;
+}
+
+// OperateGitRemoteRequest fences the operation to the status shown to the owner.
+message OperateGitRemoteRequest {
+  CheckoutRef checkout = 1;
+  GitRemoteOperation operation = 2;
+  // The short name of the checked-out branch.
+  string expected_branch = 3;
+  // The full object name of the checkout's head.
+  string expected_head = 4;
+  GitUpstream upstream = 5;
+}
+
+// OperateGitRemoteResponse holds the durable operation identifier and its latest outcome.
+message OperateGitRemoteResponse {
+  string operation_id = 1;
+  GitRemoteState state = 2;
+  // The checkout head after fetch or pull, or the remote tip after push, when known.
+  optional string head = 3;
 }
 
 // GitChange is one changed path.

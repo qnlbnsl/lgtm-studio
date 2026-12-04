@@ -37,6 +37,10 @@ var (
 // with another request gets already_exists. A rule that the agent broke is a refusal in the reply,
 // which is stored as the call's receipt like any other reply.
 func (p *Part) CallTool(ctx context.Context, tx *store.Tx, machineID string, req *linkv1.CallToolRequest) (*linkv1.CallToolResponse, error) {
+	// A read observes fresh progress on each call. Its log bytes must not enter a receipt.
+	if req.GetReadActionRun() != nil {
+		return p.call(ctx, tx, machineID, req)
+	}
 	hash, err := requestHash(req)
 	if err != nil {
 		return nil, err
@@ -124,18 +128,21 @@ func (p *Part) call(ctx context.Context, tx *store.Tx, machineID string, req *li
 func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *linkv1.CallToolRequest) (*linkv1.CallToolResponse, error) {
 	leadID := req.GetAgentId()
 	switch req.GetTool().(type) {
-	case *linkv1.CallToolRequest_RecordMocks, *linkv1.CallToolRequest_RecordDesign, *linkv1.CallToolRequest_ReplyOnMockup:
+	case *linkv1.CallToolRequest_RecordMocks, *linkv1.CallToolRequest_RecordDesign, *linkv1.CallToolRequest_ReplyOnMockup, *linkv1.CallToolRequest_Openpencil:
 		if record := p.parts().mockups; record != nil {
 			return record(ctx, tx, machineID, req)
 		}
 		return nil, connect.NewError(connect.CodeUnimplemented, errors.New("The mockups service is not installed."))
-	case *linkv1.CallToolRequest_RunAction:
+	case *linkv1.CallToolRequest_RunAction, *linkv1.CallToolRequest_ReadActionRun:
 		actionRuns := p.parts().actions
 		if actionRuns == nil {
 			return nil, connect.NewError(connect.CodeUnimplemented, errors.New("The actions service is not installed."))
 		}
 		if _, err := agents.CheckToolAgent(ctx, tx, machineID, req.GetAgentId()); err != nil {
 			return nil, err
+		}
+		if read := req.GetReadActionRun(); read != nil {
+			return actionRuns.ReadActionRunTool(ctx, tx, req.GetAgentId(), read)
 		}
 		return actionRuns.RunActionTool(ctx, tx, req.GetAgentId(), req.GetRunAction())
 	}
@@ -407,14 +414,14 @@ type withParts struct {
 
 type mockupTool func(context.Context, *store.Tx, string, *linkv1.CallToolRequest) (*linkv1.CallToolResponse, error)
 
-// SetMockups installs the handler for record_mocks, record_design and reply_on_mockup.
+// SetMockups installs the handlers for mockups and OpenPencil.
 func (p *Part) SetMockups(record mockupTool) {
 	parts := p.parts()
 	parts.mockups = record
 	p.workers = parts
 }
 
-// SetActions installs the part that answers run_action before the server serves.
+// SetActions installs the part that answers run_action and read_action_run before the server serves.
 func (p *Part) SetActions(actions *actions.Part) {
 	parts := p.parts()
 	parts.actions = actions

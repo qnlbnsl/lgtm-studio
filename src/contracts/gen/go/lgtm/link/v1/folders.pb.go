@@ -1864,6 +1864,80 @@ func (x *PushBranch) GetFirstCommit() string {
 	return ""
 }
 
+// PushCheckout publishes a worktree to its existing upstream through the queued publisher.
+// The machine verifies the path, branch, clean idle state, head and upstream before publication.
+type PushCheckout struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The saved repository folder for credentials.
+	FolderId string `protobuf:"bytes,1,opt,name=folder_id,json=folderId,proto3" json:"folder_id,omitempty"`
+	// The resolved path of the agent's worktree.
+	ResolvedPath string `protobuf:"bytes,2,opt,name=resolved_path,json=resolvedPath,proto3" json:"resolved_path,omitempty"`
+	// The accepted source and configured upstream.
+	Spec *GitRemoteSpec `protobuf:"bytes,3,opt,name=spec,proto3" json:"spec,omitempty"`
+	// The server's operation identifier for credential requests and reconciliation.
+	OperationId   string `protobuf:"bytes,4,opt,name=operation_id,json=operationId,proto3" json:"operation_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PushCheckout) Reset() {
+	*x = PushCheckout{}
+	mi := &file_lgtm_link_v1_folders_proto_msgTypes[16]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PushCheckout) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PushCheckout) ProtoMessage() {}
+
+func (x *PushCheckout) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_folders_proto_msgTypes[16]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PushCheckout.ProtoReflect.Descriptor instead.
+func (*PushCheckout) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_folders_proto_rawDescGZIP(), []int{16}
+}
+
+func (x *PushCheckout) GetFolderId() string {
+	if x != nil {
+		return x.FolderId
+	}
+	return ""
+}
+
+func (x *PushCheckout) GetResolvedPath() string {
+	if x != nil {
+		return x.ResolvedPath
+	}
+	return ""
+}
+
+func (x *PushCheckout) GetSpec() *GitRemoteSpec {
+	if x != nil {
+		return x.Spec
+	}
+	return nil
+}
+
+func (x *PushCheckout) GetOperationId() string {
+	if x != nil {
+		return x.OperationId
+	}
+	return ""
+}
+
 // PushBranchResult describes a completed push.
 type PushBranchResult struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -1876,14 +1950,16 @@ type PushBranchResult struct {
 	// The kind of failure that needs a server action.
 	FailureReason PushFailureReason `protobuf:"varint,4,opt,name=failure_reason,json=failureReason,proto3,enum=lgtm.link.v1.PushFailureReason" json:"failure_reason,omitempty"`
 	// The local tip read for this push, before any signing or identity rewrite.
-	LocalCommit   string `protobuf:"bytes,5,opt,name=local_commit,json=localCommit,proto3" json:"local_commit,omitempty"`
+	LocalCommit string `protobuf:"bytes,5,opt,name=local_commit,json=localCommit,proto3" json:"local_commit,omitempty"`
+	// Present for PushCheckout. A successful report binds local_commit to the accepted source.
+	GitRemote     *GitRemoteResult `protobuf:"bytes,6,opt,name=git_remote,json=gitRemote,proto3" json:"git_remote,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *PushBranchResult) Reset() {
 	*x = PushBranchResult{}
-	mi := &file_lgtm_link_v1_folders_proto_msgTypes[16]
+	mi := &file_lgtm_link_v1_folders_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1895,7 +1971,7 @@ func (x *PushBranchResult) String() string {
 func (*PushBranchResult) ProtoMessage() {}
 
 func (x *PushBranchResult) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_link_v1_folders_proto_msgTypes[16]
+	mi := &file_lgtm_link_v1_folders_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1908,7 +1984,7 @@ func (x *PushBranchResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PushBranchResult.ProtoReflect.Descriptor instead.
 func (*PushBranchResult) Descriptor() ([]byte, []int) {
-	return file_lgtm_link_v1_folders_proto_rawDescGZIP(), []int{16}
+	return file_lgtm_link_v1_folders_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *PushBranchResult) GetRemoteCommit() string {
@@ -1944,6 +2020,13 @@ func (x *PushBranchResult) GetLocalCommit() string {
 		return x.LocalCommit
 	}
 	return ""
+}
+
+func (x *PushBranchResult) GetGitRemote() *GitRemoteResult {
+	if x != nil {
+		return x.GitRemote
+	}
+	return nil
 }
 
 var File_lgtm_link_v1_folders_proto protoreflect.FileDescriptor
@@ -2067,13 +2150,20 @@ const file_lgtm_link_v1_folders_proto_rawDesc = "" +
 	"\rremote_branch\x18\x03 \x01(\tR\fremoteBranch\x12#\n" +
 	"\rresolved_path\x18\x04 \x01(\tR\fresolvedPath\x12&\n" +
 	"\ffirst_commit\x18\x05 \x01(\tH\x00R\vfirstCommit\x88\x01\x01B\x0f\n" +
-	"\r_first_commit\"\xda\x01\n" +
+	"\r_first_commit\"\xa4\x01\n" +
+	"\fPushCheckout\x12\x1b\n" +
+	"\tfolder_id\x18\x01 \x01(\tR\bfolderId\x12#\n" +
+	"\rresolved_path\x18\x02 \x01(\tR\fresolvedPath\x12/\n" +
+	"\x04spec\x18\x03 \x01(\v2\x1b.lgtm.link.v1.GitRemoteSpecR\x04spec\x12!\n" +
+	"\foperation_id\x18\x04 \x01(\tR\voperationId\"\x98\x02\n" +
 	"\x10PushBranchResult\x12#\n" +
 	"\rremote_commit\x18\x01 \x01(\tR\fremoteCommit\x12\x1c\n" +
 	"\tpublished\x18\x02 \x01(\rR\tpublished\x12\x18\n" +
 	"\afailure\x18\x03 \x01(\tR\afailure\x12F\n" +
 	"\x0efailure_reason\x18\x04 \x01(\x0e2\x1f.lgtm.link.v1.PushFailureReasonR\rfailureReason\x12!\n" +
-	"\flocal_commit\x18\x05 \x01(\tR\vlocalCommit*\xbe\x01\n" +
+	"\flocal_commit\x18\x05 \x01(\tR\vlocalCommit\x12<\n" +
+	"\n" +
+	"git_remote\x18\x06 \x01(\v2\x1d.lgtm.link.v1.GitRemoteResultR\tgitRemote*\xbe\x01\n" +
 	"\rFolderRefusal\x12\x1e\n" +
 	"\x1aFOLDER_REFUSAL_UNSPECIFIED\x10\x00\x12\x1f\n" +
 	"\x1bFOLDER_REFUSAL_NOT_A_FOLDER\x10\x01\x12'\n" +
@@ -2122,7 +2212,7 @@ func file_lgtm_link_v1_folders_proto_rawDescGZIP() []byte {
 }
 
 var file_lgtm_link_v1_folders_proto_enumTypes = make([]protoimpl.EnumInfo, 5)
-var file_lgtm_link_v1_folders_proto_msgTypes = make([]protoimpl.MessageInfo, 17)
+var file_lgtm_link_v1_folders_proto_msgTypes = make([]protoimpl.MessageInfo, 18)
 var file_lgtm_link_v1_folders_proto_goTypes = []any{
 	(FolderRefusal)(0),       // 0: lgtm.link.v1.FolderRefusal
 	(RepositoryRefusal)(0),   // 1: lgtm.link.v1.RepositoryRefusal
@@ -2145,8 +2235,11 @@ var file_lgtm_link_v1_folders_proto_goTypes = []any{
 	(*BranchLog)(nil),        // 18: lgtm.link.v1.BranchLog
 	(*BranchCommit)(nil),     // 19: lgtm.link.v1.BranchCommit
 	(*PushBranch)(nil),       // 20: lgtm.link.v1.PushBranch
-	(*PushBranchResult)(nil), // 21: lgtm.link.v1.PushBranchResult
-	(*GitIdentity)(nil),      // 22: lgtm.link.v1.GitIdentity
+	(*PushCheckout)(nil),     // 21: lgtm.link.v1.PushCheckout
+	(*PushBranchResult)(nil), // 22: lgtm.link.v1.PushBranchResult
+	(*GitIdentity)(nil),      // 23: lgtm.link.v1.GitIdentity
+	(*GitRemoteSpec)(nil),    // 24: lgtm.link.v1.GitRemoteSpec
+	(*GitRemoteResult)(nil),  // 25: lgtm.link.v1.GitRemoteResult
 }
 var file_lgtm_link_v1_folders_proto_depIdxs = []int32{
 	7,  // 0: lgtm.link.v1.FolderSeen.facts:type_name -> lgtm.link.v1.FolderFacts
@@ -2155,19 +2248,21 @@ var file_lgtm_link_v1_folders_proto_depIdxs = []int32{
 	1,  // 3: lgtm.link.v1.RepositoryMade.refusal:type_name -> lgtm.link.v1.RepositoryRefusal
 	7,  // 4: lgtm.link.v1.RepositoryCloned.facts:type_name -> lgtm.link.v1.FolderFacts
 	2,  // 5: lgtm.link.v1.RepositoryCloned.refusal:type_name -> lgtm.link.v1.CloneRefusal
-	22, // 6: lgtm.link.v1.MergeBranch.identity:type_name -> lgtm.link.v1.GitIdentity
+	23, // 6: lgtm.link.v1.MergeBranch.identity:type_name -> lgtm.link.v1.GitIdentity
 	13, // 7: lgtm.link.v1.MergeBranch.github_sync:type_name -> lgtm.link.v1.GitHubMergeSync
 	15, // 8: lgtm.link.v1.BranchMerged.merged:type_name -> lgtm.link.v1.MergeDone
 	3,  // 9: lgtm.link.v1.BranchMerged.refusal:type_name -> lgtm.link.v1.MergeRefusal
 	18, // 10: lgtm.link.v1.BranchLogSeen.log:type_name -> lgtm.link.v1.BranchLog
 	0,  // 11: lgtm.link.v1.BranchLogSeen.refusal:type_name -> lgtm.link.v1.FolderRefusal
 	19, // 12: lgtm.link.v1.BranchLog.commits:type_name -> lgtm.link.v1.BranchCommit
-	4,  // 13: lgtm.link.v1.PushBranchResult.failure_reason:type_name -> lgtm.link.v1.PushFailureReason
-	14, // [14:14] is the sub-list for method output_type
-	14, // [14:14] is the sub-list for method input_type
-	14, // [14:14] is the sub-list for extension type_name
-	14, // [14:14] is the sub-list for extension extendee
-	0,  // [0:14] is the sub-list for field type_name
+	24, // 13: lgtm.link.v1.PushCheckout.spec:type_name -> lgtm.link.v1.GitRemoteSpec
+	4,  // 14: lgtm.link.v1.PushBranchResult.failure_reason:type_name -> lgtm.link.v1.PushFailureReason
+	25, // 15: lgtm.link.v1.PushBranchResult.git_remote:type_name -> lgtm.link.v1.GitRemoteResult
+	16, // [16:16] is the sub-list for method output_type
+	16, // [16:16] is the sub-list for method input_type
+	16, // [16:16] is the sub-list for extension type_name
+	16, // [16:16] is the sub-list for extension extendee
+	0,  // [0:16] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_link_v1_folders_proto_init() }
@@ -2206,7 +2301,7 @@ func file_lgtm_link_v1_folders_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_lgtm_link_v1_folders_proto_rawDesc), len(file_lgtm_link_v1_folders_proto_rawDesc)),
 			NumEnums:      5,
-			NumMessages:   17,
+			NumMessages:   18,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

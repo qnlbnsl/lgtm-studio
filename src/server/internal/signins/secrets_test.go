@@ -3,6 +3,8 @@ package signins
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
+	"slices"
 	"strings"
 	"testing"
 
@@ -10,132 +12,147 @@ import (
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
-func TestGeminiDocumentValidation(t *testing.T) {
-	for _, input := range []struct {
-		document string
-		valid    bool
+func TestAntigravityPairValidation(t *testing.T) {
+	for _, tc := range []struct {
+		name, document string
+		valid          bool
 	}{
-		{`{"refresh_token":"fixture"}`, true},
-		{`{"refresh_token":""}`, false},
-		{`{"refresh_token":123}`, false},
-		{`{"refresh_token":null}`, false},
-		{`{"access_token":"fixture"}`, false},
-		{`["refresh_token","fixture"]`, false},
-		{`{"refresh_token":"` + strings.Repeat("x", 32748) + `"}`, true},
-		{`{"refresh_token":"` + strings.Repeat("x", 32749) + `"}`, false},
+		{"opaque bytes", `{"oauth_token":"/wAB","credential_user_scope":"Yg=="}`, true},
+		{"missing scope", `{"oauth_token":"YQ=="}`, false},
+		{"empty token", `{"oauth_token":"","credential_user_scope":"Yg=="}`, false},
+		{"null scope", `{"oauth_token":"YQ==","credential_user_scope":null}`, false},
+		{"bad pad bits", `{"oauth_token":"YR==","credential_user_scope":"Yg=="}`, false},
+		{"missing padding", `{"oauth_token":"YQ","credential_user_scope":"Yg=="}`, false},
+		{"line break", `{"oauth_token":"YQ==\n","credential_user_scope":"Yg=="}`, false},
+		{"duplicate", `{"oauth_token":"YQ==","credential_user_scope":"Yg==","oauth_token":"YQ=="}`, false},
+		{"unknown", `{"oauth_token":"YQ==","credential_user_scope":"Yg==","third":"Yw=="}`, false},
+		{"trailing object", `{"oauth_token":"YQ==","credential_user_scope":"Yg=="}{}`, false},
+		{"retired document", `{"refresh_token":"fixture"}`, false},
+		{"at decoded limit", antigravityPair(23999), true},
+		{"over decoded limit", antigravityPair(24000), false},
+		{"over document limit", strings.Repeat(" ", 32768) + antigravityPair(1), false},
 	} {
-		if got := validSession("gemini", []byte(input.document)); got != input.valid {
-			t.Errorf("Gemini validation returned %t for a %d-byte document, want %t.", got, len(input.document), input.valid)
-		}
-	}
-	if validSession("cursor", []byte(`{"refresh_token":"fixture"}`)) ||
-		validSession("claude", []byte(`{"refresh_token":"fixture"}`)) {
-		t.Fatal("A Gemini document was accepted as a different harness's session.")
+		t.Run(tc.name, func(t *testing.T) {
+			if got := validSession("antigravity", []byte(tc.document)); got != tc.valid {
+				t.Fatalf("Pair validation returned %t, want %t.", got, tc.valid)
+			}
+		})
 	}
 }
 
-func TestGeminiSharedDocumentRenewal(t *testing.T) {
-	f := newFixture(t, "sign_in_gemini_renewal")
-	first := f.addMachine(t, "First Gemini machine", "gemini")
-	second := f.addMachine(t, "Second Gemini machine", "gemini")
-	const initial = `{"refresh_token":"fixture-gemini-original","access_token":"fixture-gemini-access"}`
-	added, err := f.service.AddSignIn(t.Context(), request(f, &webv1.AddSignInRequest{
-		Harness: "gemini", Name: "Shared Gemini",
-		Secret: &webv1.AddSignInRequest_GeminiDocument{GeminiDocument: initial},
-	}))
-	if err != nil {
-		t.Fatalf("Adding a Gemini document failed: %v", err)
-	}
-	id := added.Msg.GetSignIn().GetId()
-	f.service.SetCurrentStart(func(_ context.Context, _ *store.Tx, machineID, signInID string) (bool, error) {
-		return (machineID == first || machineID == second) && signInID == id, nil
-	})
-	read := func(machineID, want string, revision uint64) {
-		t.Helper()
-		reply, err := f.handOut(t, machineID, id)
-		if err != nil || !bytes.Equal(reply.GetGeminiDocument(), []byte(want)) || reply.GetRevision() != revision {
-			t.Fatalf("The machine did not receive the Gemini document at revision %d: %v", revision, err)
-		}
-	}
-	read(second, initial, 1)
-	const renewed = `{"refresh_token":"fixture-gemini-renewed"}`
-	refresh := &linkv1.PutSignInRequest{
-		SignInId: id, BaseRevision: 1, Document: &linkv1.PutSignInRequest_SessionDocument{SessionDocument: []byte(renewed)},
-	}
-	_, err = f.receive(t, "unnamed-machine", refresh)
-	requireCode(t, err, connect.CodePermissionDenied)
-	result, err := f.receive(t, first, refresh)
-	if err != nil || !result.GetStored() || result.GetRevision() != 2 {
-		t.Fatalf("The renewal did not advance the revision to two: %v", err)
-	}
-	refresh.Document = &linkv1.PutSignInRequest_SessionDocument{SessionDocument: []byte(initial)}
-	result, err = f.receive(t, second, refresh)
-	if err != nil || result.GetStored() || result.GetRevision() != 2 {
-		t.Fatalf("The stale renewal did not return the current revision without writing: %v", err)
-	}
-	read(second, renewed, 2)
-	_, err = f.service.ReplaceSignInSecret(t.Context(), request(f, &webv1.ReplaceSignInSecretRequest{
-		SignInId: id, Secret: &webv1.ReplaceSignInSecretRequest_ClaudeToken{ClaudeToken: "fixture-token"},
-	}))
-	requireCode(t, err, connect.CodeInvalidArgument)
-	_, err = f.service.ReplaceSignInSecret(t.Context(), request(f, &webv1.ReplaceSignInSecretRequest{
-		SignInId: id, Secret: &webv1.ReplaceSignInSecretRequest_GeminiDocument{GeminiDocument: initial},
-	}))
-	if err != nil {
-		t.Fatal(err)
-	}
-	read(first, initial, 3)
-	if dump := f.dump(t); strings.Contains(dump, "fixture-gemini-") {
-		t.Fatal("The database contains Gemini credential material.")
-	}
+func antigravityPair(size int) string {
+	return `{"oauth_token":"` + base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{'a'}, size)) + `","credential_user_scope":"Yg=="}`
 }
 
-func TestGeminiAndCursorTerminalCredentials(t *testing.T) {
+func TestAntigravityAndCursorTerminalCredentials(t *testing.T) {
 	f := newAttemptFixture(t, "sign_in_new_terminals")
-	first := f.addMachine(t, "Shared sign-in machine", "gemini", "cursor")
-	second := f.addMachine(t, "Other sign-in machine", "gemini", "cursor")
-	f.link.online[first] = true
-	for _, harness := range []string{"gemini", "cursor"} {
-		t.Run(harness, func(t *testing.T) {
-			signIn := f.add(t, harness, harness, "")
+	first := f.addMachine(t, "First sign-in machine", "antigravity", "cursor")
+	second := f.addMachine(t, "Other sign-in machine", "antigravity", "cursor")
+	f.link.online[first], f.link.online[second] = true, true
+	f.service.SetCurrentStart(func(context.Context, *store.Tx, string, string) (bool, error) { return true, nil })
+	for _, tc := range []struct{ harness, document string }{
+		{"antigravity", `{"oauth_token":"Zml4dHVyZS1pbml0aWFs","credential_user_scope":"Yg=="}`},
+		{"cursor", `{"accessToken":"fixture-cursor-terminal"}`},
+	} {
+		t.Run(tc.harness, func(t *testing.T) {
+			signIn := f.add(t, tc.harness, tc.harness, "")
 			id := signIn.GetId()
-			attempt, err := f.start(t, id, first, webv1.SignInMethod_SIGN_IN_METHOD_TERMINAL, nil)
+			if tc.harness == "antigravity" && machineState(record{harness: tc.harness, kind: subscriptionKind}, machineRow{}, false, false) != webv1.SignInMachineState_SIGN_IN_MACHINE_STATE_NO_SESSION {
+				t.Error("A machine without a Google pair should show No session.")
+			}
+			put := func(machine, document string, attempt *string, base, revision uint64, stored bool) {
+				t.Helper()
+				reply, err := f.receive(t, machine, &linkv1.PutSignInRequest{
+					SignInId: id, AttemptId: attempt, BaseRevision: base,
+					Document: &linkv1.PutSignInRequest_SessionDocument{SessionDocument: []byte(document)},
+				})
+				if err != nil || reply.GetStored() != stored || reply.GetRevision() != revision {
+					t.Fatalf("Expected stored=%t at revision %d, got %v (%s).", stored, revision, reply, connect.CodeOf(err))
+				}
+			}
+			read := func(machine, document string, revision uint64) {
+				t.Helper()
+				reply, err := f.handOut(t, machine, id)
+				if err != nil || string(reply.GetSessionDocument()) != document || reply.GetRevision() != revision {
+					t.Fatalf("Machine did not receive its expected pair at revision %d (%s).", revision, connect.CodeOf(err))
+				}
+			}
+			terminal, err := f.start(t, id, first, webv1.SignInMethod_SIGN_IN_METHOD_TERMINAL, nil)
 			if err != nil {
-				t.Fatalf("Starting the terminal failed: %v", err)
+				t.Fatal(err)
 			}
-			document := []byte(`{"refresh_token":"fixture-gemini-terminal"}`)
-			if harness == "cursor" {
-				document = []byte(`{"accessToken":"fixture-cursor-terminal"}`)
+			attemptID := terminal.GetId()
+			put(first, tc.document, &attemptID, 0, 1, true)
+			put(first, tc.document, &attemptID, 0, 1, true)
+			read(first, tc.document, 1)
+			_, err = f.handOut(t, second, id)
+			requireCode(t, err, connect.CodeFailedPrecondition)
+			if tc.harness != "antigravity" {
+				return
 			}
-			attemptID := attempt.GetId()
-			request := &linkv1.PutSignInRequest{
-				SignInId: id, AttemptId: &attemptID,
-				Document: &linkv1.PutSignInRequest_SessionDocument{SessionDocument: document},
+			_, err = f.receive(t, second, &linkv1.PutSignInRequest{SignInId: id, BaseRevision: 1,
+				Document: &linkv1.PutSignInRequest_SessionDocument{SessionDocument: []byte(tc.document)}})
+			requireCode(t, err, connect.CodeFailedPrecondition)
+			_, err = f.receive(t, first, &linkv1.PutSignInRequest{SignInId: id, BaseRevision: 1,
+				Document: &linkv1.PutSignInRequest_SessionDocument{SessionDocument: []byte(`{"oauth_token":"YQ=="}`)}})
+			requireCode(t, err, connect.CodeInvalidArgument)
+			read(first, tc.document, 1)
+			f.settleBegin(t, first, f.link.last(t), link.OutcomeDone)
+			f.report(t, first, finished(attemptID, linkv1.SignInOutcome_SIGN_IN_OUTCOME_SIGNED_IN))
+			imported, err := f.start(t, id, second, webv1.SignInMethod_SIGN_IN_METHOD_EXISTING_FOLDER, nil)
+			if err != nil {
+				t.Fatal(err)
 			}
-			result, err := f.receive(t, first, request)
-			if err != nil || !result.GetStored() || result.GetRevision() != 1 {
-				t.Fatalf("Storing the terminal credential failed: %v", err)
+			importID := imported.GetId()
+			other := antigravityPair(2)
+			put(second, other, &importID, 0, 1, true)
+			fresh := antigravityPair(3)
+			put(first, fresh, nil, 1, 2, true)
+			put(first, tc.document, nil, 1, 2, false)
+			read(first, fresh, 2)
+			read(second, other, 1)
+			f.settleBegin(t, second, f.link.last(t), link.OutcomeDone)
+			f.report(t, second, finished(importID, linkv1.SignInOutcome_SIGN_IN_OUTCOME_SIGNED_IN))
+			replacement, err := f.start(t, id, first, webv1.SignInMethod_SIGN_IN_METHOD_TERMINAL, nil)
+			if err != nil {
+				t.Fatal(err)
 			}
-			result, err = f.receive(t, first, request)
-			if err != nil || !result.GetStored() || result.GetRevision() != 1 {
-				t.Errorf("A retry advanced the terminal credential revision or failed: %v", err)
+			replacementID := replacement.GetId()
+			replaced := antigravityPair(4)
+			put(first, replaced, &replacementID, 0, 3, true)
+			put(first, fresh, nil, 2, 3, false)
+			read(first, replaced, 3)
+			read(second, other, 1)
+			if document, exists := f.secrets.get(sessionName(id, first)); !exists || document != replaced {
+				t.Fatal("The vault did not store the complete replacement pair in one machine entry.")
 			}
-			f.service.SetCurrentStart(func(context.Context, *store.Tx, string, string) (bool, error) { return true, nil })
-			if harness == "cursor" {
-				reply, err := f.handOut(t, first, id)
-				if err != nil || !bytes.Equal(reply.GetSessionDocument(), document) {
-					t.Fatalf("Cursor's machine did not receive its session: %v", err)
-				}
-				_, err = f.handOut(t, second, id)
-				requireCode(t, err, connect.CodeFailedPrecondition)
-			} else {
-				reply, err := f.handOut(t, second, id)
-				if err != nil || !bytes.Equal(reply.GetGeminiDocument(), document) {
-					t.Fatalf("Gemini's second machine did not receive the document: %v", err)
-				}
+			f.settleBegin(t, first, f.link.last(t), link.OutcomeDone)
+			f.report(t, first, finished(replacementID, linkv1.SignInOutcome_SIGN_IN_OUTCOME_SIGNED_IN))
+			alternate := f.add(t, tc.harness, "Alternate Google account", "")
+			alternateAttempt, err := f.start(t, alternate.GetId(), first, webv1.SignInMethod_SIGN_IN_METHOD_TERMINAL, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			f.service.refreshDescription = func(context.Context, *store.Tx, string, string, *string) (bool, error) {
+				return false, nil
+			}
+			reply, err := f.receive(t, first, &linkv1.PutSignInRequest{
+				SignInId: alternate.GetId(), AttemptId: new(alternateAttempt.GetId()),
+				Document: &linkv1.PutSignInRequest_SessionDocument{SessionDocument: []byte(tc.document)},
+			})
+			if err != nil || !reply.GetStored() || f.link.last(t).command.GetDescribeHarness().GetSignInId() != alternate.GetId() {
+				t.Fatal("Capturing a nonpreferred Google account should queue a check for that account.")
+			}
+			f.service.refreshDescription = nil
+			if _, exists := f.secrets.get(tokenName(id)); exists {
+				t.Fatal("The Google pair must have no shared vault entry.")
+			}
+			if dump := f.dump(t); strings.Contains(dump, "Zml4dHVyZS1pbml0aWFs") {
+				t.Fatal("The database contains the credential pair.")
 			}
 		})
 	}
@@ -143,14 +160,21 @@ func TestGeminiAndCursorTerminalCredentials(t *testing.T) {
 
 func TestNewHarnessSignInMethods(t *testing.T) {
 	f := newFixture(t, "sign_in_new_methods")
-	machine := f.addMachine(t, "Methods machine", "gemini", "cursor")
+	machine := f.addMachine(t, "Methods machine", "antigravity", "cursor")
 	f.service.SetCurrentStart(func(context.Context, *store.Tx, string, string) (bool, error) { return true, nil })
 	methods := f.service.methodCatalogue()
-	if len(methods) != 4 || methods[2].GetHarness() != "gemini" || methods[3].GetHarness() != "cursor" ||
-		len(methods[2].GetPlatforms()) != 1 || methods[2].GetPlatforms()[0].GetPlatform() != "vertex" {
-		t.Error("The catalogue is missing Gemini (including Vertex) or Cursor.")
+	if len(methods) != 4 || methods[2].GetHarness() != "antigravity" || methods[3].GetHarness() != "cursor" {
+		t.Fatal("The catalogue should list Antigravity third and Cursor fourth.")
 	}
-	for _, harness := range []string{"gemini", "cursor"} {
+	platforms := methods[2].GetPlatforms()
+	if len(platforms) != 1 || platforms[0].GetPlatform() != "vertex" ||
+		!slices.Equal(platforms[0].GetVariables(), []string{"GOOGLE_CLOUD_PROJECT", "GOOGLE_CLOUD_LOCATION"}) ||
+		len(platforms[0].GetSecretVariables()) != 0 || !platforms[0].GetCredentialsFile() {
+		t.Fatal("The Antigravity platform should offer the project, location and credentials file.")
+	}
+	_, err := f.service.AddSignIn(t.Context(), request(f, &webv1.AddSignInRequest{Harness: "gemini", Name: "Retired"}))
+	requireCode(t, err, connect.CodeInvalidArgument)
+	for _, harness := range []string{"antigravity", "cursor"} {
 		_, err := f.service.AddSignIn(t.Context(), request(f, &webv1.AddSignInRequest{
 			Harness: harness, Name: "Invalid key", Secret: &webv1.AddSignInRequest_ApiKey{ApiKey: "two words"},
 		}))
@@ -167,18 +191,29 @@ func TestNewHarnessSignInMethods(t *testing.T) {
 		}
 	}
 	vertex := &webv1.AddSignInRequest_Platform{Platform: &webv1.PlatformSecret{
-		Platform: "vertex", Variables: []*webv1.SecretVariable{{Name: "GOOGLE_CLOUD_PROJECT", Value: "fixture-project"}},
+		Platform: "vertex", Variables: []*webv1.SecretVariable{{Name: "GOOGLE_CLOUD_PROJECT", Value: "fixture-project"},
+			{Name: "GOOGLE_CLOUD_LOCATION", Value: "fixture-location"}},
 		CredentialsFile: []byte(`{"type":"service_account"}`),
 	}}
-	_, err := f.service.AddSignIn(t.Context(), request(f, &webv1.AddSignInRequest{Harness: "cursor", Name: "Cloud", Secret: vertex}))
+	_, err = f.service.AddSignIn(t.Context(), request(f, &webv1.AddSignInRequest{Harness: "cursor", Name: "Cloud", Secret: vertex}))
 	requireCode(t, err, connect.CodeInvalidArgument)
-	added, err := f.service.AddSignIn(t.Context(), request(f, &webv1.AddSignInRequest{Harness: "gemini", Name: "Cloud", Secret: vertex}))
+	for _, invalid := range []*webv1.PlatformSecret{
+		{Platform: "vertex", Variables: vertex.Platform.Variables},
+		{Platform: "vertex", CredentialsFile: vertex.Platform.CredentialsFile,
+			Variables: []*webv1.SecretVariable{{Name: "GOOGLE_API_KEY", Value: "fixture-key"}}},
+	} {
+		_, err := f.service.AddSignIn(t.Context(), request(f, &webv1.AddSignInRequest{
+			Harness: "antigravity", Name: "Invalid cloud", Secret: &webv1.AddSignInRequest_Platform{Platform: invalid},
+		}))
+		requireCode(t, err, connect.CodeInvalidArgument)
+	}
+	added, err := f.service.AddSignIn(t.Context(), request(f, &webv1.AddSignInRequest{Harness: "antigravity", Name: "Cloud", Secret: vertex}))
 	if err != nil {
 		t.Fatal(err)
 	}
 	reply, err := f.handOut(t, machine, added.Msg.GetSignIn().GetId())
 	if err != nil || reply.GetPlatform().GetPlatform() != "vertex" ||
 		!bytes.Equal(reply.GetPlatform().GetCredentialsFile(), vertex.Platform.GetCredentialsFile()) {
-		t.Fatalf("The Gemini Vertex sign-in was not handed out: %v", err)
+		t.Fatalf("The Antigravity platform credentials were not handed out (%s).", connect.CodeOf(err))
 	}
 }

@@ -26,11 +26,11 @@ func TestShippedRegistry(t *testing.T) {
 			linkv1.WorkerComplexity_WORKER_COMPLEXITY_HIGH:   {{"gpt-6.2-sol", "xhigh"}, {"gpt-6.2-sol", "high"}},
 		},
 	}
-	for harness, model := range map[string]string{"gemini": "auto", "cursor": "default[]"} {
+	for harness, choice := range map[string]Choice{"antigravity": {"gemini-4-hydrogen", "high"}, "cursor": {Model: "default[]"}} {
 		want[harness] = map[linkv1.WorkerComplexity][]Choice{
-			linkv1.WorkerComplexity_WORKER_COMPLEXITY_LOW:    {{Model: model}},
-			linkv1.WorkerComplexity_WORKER_COMPLEXITY_MEDIUM: {{Model: model}},
-			linkv1.WorkerComplexity_WORKER_COMPLEXITY_HIGH:   {{Model: model}},
+			linkv1.WorkerComplexity_WORKER_COMPLEXITY_LOW:    {choice},
+			linkv1.WorkerComplexity_WORKER_COMPLEXITY_MEDIUM: {choice},
+			linkv1.WorkerComplexity_WORKER_COMPLEXITY_HIGH:   {choice},
 		}
 	}
 	for harness, byComplexity := range want {
@@ -65,7 +65,7 @@ func TestShippedRegistry(t *testing.T) {
 			linkv1.WorkerComplexity_WORKER_COMPLEXITY_HIGH:   {{"gpt-6.2-sol", "xhigh"}, {"gpt-6.2-sol", "high"}},
 		},
 	}
-	leads["gemini"], leads["cursor"] = want["gemini"], want["cursor"]
+	leads["antigravity"], leads["cursor"] = want["antigravity"], want["cursor"]
 	for harness, byComplexity := range leads {
 		for complexity, choices := range byComplexity {
 			if got := registry.Choices(harness, "lead", complexity); !slices.Equal(got, choices) {
@@ -125,7 +125,7 @@ func TestParseRefuses(t *testing.T) {
 
 func TestShippedHarnessChoicesWithoutEfforts(t *testing.T) {
 	registry := Shipped()
-	if got := registry.Harnesses(); !slices.Equal(got, []string{"claude", "codex", "gemini", "cursor"}) {
+	if got := registry.Harnesses(); !slices.Equal(got, []string{"claude", "codex", "antigravity", "cursor"}) {
 		t.Errorf("The harness order was %v.", got)
 	}
 	capture, err := os.Open("../../../../client/internal/runner/testdata/harnesses/cursor/exchange.jsonl")
@@ -153,16 +153,16 @@ func TestShippedHarnessChoicesWithoutEfforts(t *testing.T) {
 	if cursorDefault == "" {
 		t.Fatal("The Cursor preflight did not record a default model.")
 	}
-	for harness, model := range map[string]string{"gemini": "auto", "cursor": cursorDefault} {
+	for harness, want := range map[string]Choice{"antigravity": {"gemini-4-hydrogen", "high"}, "cursor": {Model: cursorDefault}} {
 		for _, role := range []string{"builder", "test_writer", "reviewer", "lead"} {
 			choices := registry.Choices(harness, role, linkv1.WorkerComplexity_WORKER_COMPLEXITY_MEDIUM)
-			if len(choices) == 0 || choices[0] != (Choice{Model: model}) {
-				t.Errorf("The %s %s choices did not start with %q and no effort: %v.", harness, role, model, choices)
+			if len(choices) == 0 || choices[0] != want {
+				t.Errorf("The %s %s choices did not start with %v: %v.", harness, role, want, choices)
 			}
 		}
 	}
-	if got := registry.Vendor("gemini", "auto"); got != "google" {
-		t.Errorf("The Gemini model vendor was %q.", got)
+	if got := registry.Vendor("antigravity", "gemini-4-hydrogen"); got != "google" {
+		t.Errorf("The Antigravity model vendor was %q.", got)
 	}
 	if got := registry.Vendor("cursor", "claude-opus-5-5[context=300k,effort=medium,fast=false]"); got != "anthropic" {
 		t.Errorf("The Cursor model's vendor was %q.", got)

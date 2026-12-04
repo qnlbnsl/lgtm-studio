@@ -52,6 +52,9 @@ type Spec struct {
 	// ReadOnlyFolders are the read-only folders of the agent's project (rules 51a to 51d). A path
 	// may begin with ~/, which means Home.
 	ReadOnlyFolders []string
+	// AntigravityPathFilter excludes automatic workspace customization and protects the
+	// client's generated profile settings. The program can still update its credentials.
+	AntigravityPathFilter bool
 }
 
 // RowKind is how a row of the plan shows its path.
@@ -100,7 +103,8 @@ type Plan struct {
 
 	// Hidden names each path of the agent's folder that the owner labelled "Personal" and that the
 	// plan hides (stage 2, part 9, sprint J). Seatbelt denies them, as bubblewrap mounts over them.
-	Hidden []string
+	Hidden    []string
+	Protected []string
 
 	opened []*os.File
 	// net is the private network of the start (sprint B), or nil on the machine's network.
@@ -221,6 +225,11 @@ func NewPlan(spec Spec) (*Plan, error) {
 	}
 	if err := plan.addPersonalPaths(spec); err != nil {
 		return nil, err
+	}
+	if spec.AntigravityPathFilter {
+		if err := plan.addAntigravityPathFilter(spec); err != nil {
+			return nil, err
+		}
 	}
 	if checkout != "" {
 		plan.Rows = append(plan.Rows, Row{Kind: RowRemountRO, Target: checkout})

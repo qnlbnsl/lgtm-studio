@@ -60,8 +60,12 @@ func (repo repository) readCommit(ctx context.Context, id string) (commit, error
 	return result, nil
 }
 
-func (repo repository) commitsToPublish(ctx context.Context, tip string) ([]string, error) {
-	out, err := repo.output(ctx, "rev-list", "--reverse", "--topo-order", tip, "--not", "--remotes=origin")
+func (repo repository) commitsToPublish(ctx context.Context, tip string, target transfer) ([]string, error) {
+	remote := "origin"
+	if target.publication != nil {
+		remote = target.publication.upstream.Remote
+	}
+	out, err := repo.output(ctx, "rev-list", "--reverse", "--topo-order", tip, "--not", "--remotes="+remote)
 	if err != nil {
 		return nil, errHistory
 	}

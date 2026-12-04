@@ -369,10 +369,10 @@ test.describe('discovery chooses the workspace and simulation', () => {
 
       await navigate(page, '/harnesses');
       await page.getByRole('button', { name: 'Add harness', exact: true }).click();
-      await page.getByRole('menuitem', { name: 'Gemini CLI', exact: true }).click();
-      await page.getByRole('dialog', { name: 'Install Gemini CLI' }).getByRole('button', { name: /^Install on / }).click();
-      expect(await page.evaluate(() => window.lgtm.store.state.ui.installing)).toBe('gemini');
-      expect(await page.evaluate(() => window.discoveryProbe.harnessInstalled!('gemini'))).toBe(false);
+      await page.getByRole('menuitem', { name: 'Antigravity CLI', exact: true }).click();
+      await page.getByRole('dialog', { name: 'Install Antigravity CLI' }).getByRole('button', { name: /^Install on / }).click();
+      expect(await page.evaluate(() => window.lgtm.store.state.ui.installing)).toBe('antigravity');
+      expect(await page.evaluate(() => window.discoveryProbe.harnessInstalled!('antigravity'))).toBe(false);
       const scheduledAfter = await page.evaluate(() => ({ ...window.discoveryProbe.timeouts }));
       for (const [action, delay] of [['request reply', 1400], ['canned post', 1700], ['harness install', 2200]] as const) {
         expect(scheduledAfter[delay] ?? 0, `The ${action} callback is staged.`).toBeGreaterThan(scheduledBefore[delay] ?? 0);
@@ -398,7 +398,7 @@ test.describe('discovery chooses the workspace and simulation', () => {
       const clockErrors = await page.clock.runFor(simulationPeriod * 2).then(() => 0, () => 1);
       expect.soft(await workspaceCounts(page), 'Delayed sample actions leave real records empty.').toEqual(emptyCounts(1));
       expect.soft(await inventory(), 'The watched harness inventory is unchanged.').toEqual(watched);
-      expect.soft(await page.evaluate(() => window.discoveryProbe.harnessInstalled!('gemini')), 'The shared catalog is unchanged.').toBe(false);
+      expect.soft(await page.evaluate(() => window.discoveryProbe.harnessInstalled!('antigravity')), 'The shared catalog is unchanged.').toBe(false);
       expect.soft({ clockErrors, pageErrors: trace.errors }, 'No sample callback raised an asynchronous page error.')
         .toEqual({ clockErrors: 0, pageErrors: [] });
       expect.soft(await activeIntervals(page), 'No sample interval survives the switch.').toBe(0);

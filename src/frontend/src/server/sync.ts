@@ -10,10 +10,11 @@ import { MapState } from '@lgtm/api/map';
 import { PreviewState } from '@lgtm/api/preview';
 import { ProjectService, WatchProjectsResponseSchema, type Project as ProjectRecord, type WatchProjectsResponse } from '@lgtm/api/projects';
 import { SignInResult } from '@lgtm/api/session';
+import { SettingsService } from '@lgtm/api/settings';
 import { FRAMED, parseRoute, persist, store, swap, update } from '../lib';
 import type { FailedMachineRequest, JoiningClient, Machine, Repo, State } from '../types';
 import { BadAddress, SAMPLE, addressLabel, fixedAddress, rememberAddress, rememberedAddress, serverUrl } from './address';
-import { WrongServer, api, onServer, openServer, selectServer, type Api, type ServerCandidate } from './api';
+import { CONTRACT, WrongServer, api, onServer, openServer, selectServer, type Api, type ServerCandidate } from './api';
 import { actionOptions, requestKey } from './agent-actions';
 import { agentActionUnresolved } from './agent-copy';
 import { agentRecordsReady, applyAgentMachineChange, projectAgentRecords, reopenAgentWatch, startAgentRecords, type WatchDelivery } from './agent-records';
@@ -21,6 +22,7 @@ import { applyRepositoryChange } from './repositories';
 import { requestsOffered, startRequestRecords } from './requests';
 import { stopWorkRecords } from './work-records';
 import { rolesOf, testsOffered } from './tests';
+import { serviceSettings } from './settings';
 import { t } from '../texts';
 
 const toMachine = (c: Client, repositoryMode: boolean): Machine => ({
@@ -54,6 +56,7 @@ let selectWorkspace: ((repositoryMode: boolean) => void) | null = null;
 let generation = 0;
 let selected: ServerCandidate | null = null;
 let authIntent = 0;
+let retainDraftsFor: ServerCandidate | null = null;
 const credentialTimeout = 6000;
 const cookieWriters = new Map<string, Promise<void>>();
 const cookieHost = (url: string) => url === SAMPLE ? SAMPLE : new URL(url).hostname;
@@ -84,6 +87,84 @@ let machineFeed: WatchFeed | null = null;
 let repositoryFeed: WatchFeed | null = null;
 let stopAgentRecords: (() => void) | undefined;
 let stopRequestRecords: (() => void) | undefined;
+
+interface ConnectionWatch {
+  attempts: Set<WatchAttempt>;
+  paused?: AbortController;
+  retry?: Promise<void>;
+  timer?: ReturnType<typeof setTimeout>;
+  interval: number;
+  activityAt: number;
+}
+const connectionWatches = new WeakMap<SessionScope, ConnectionWatch>();
+
+/** The selected real server can rediscover its authenticated session. */
+export function canReconnect(): boolean {
+  return !!session && store.state.server.repositoryMode && !!selected?.server.services.includes(SettingsService.typeName);
+}
+
+/** Changes the deadline for the next quiet-watch check, in browser seconds. */
+export function setWebsiteCheckInterval(scope: SessionScope, seconds: number, enabled: boolean): void {
+  const connection = connectionWatches.get(scope);
+  if (!connection || !scope.isCurrent()) return;
+  connection.interval = enabled ? Math.min(120, Math.max(5, seconds)) * 1000 : 0;
+  scheduleWebsiteCheck(scope, connection);
+}
+
+function scheduleWebsiteCheck(scope: SessionScope, connection: ConnectionWatch): void {
+  clearTimeout(connection.timer);
+  if (!scope.isCurrent() || connection.retry || !connection.interval) return;
+  const delay = Math.max(0, connection.activityAt + connection.interval - Date.now());
+  connection.timer = setTimeout(() => { void checkWebsiteConnection(scope, connection, false); }, delay);
+}
+
+function pauseWatches(scope: SessionScope, connection: ConnectionWatch): void {
+  if (connection.paused) return;
+  connection.paused = new AbortController();
+  connection.attempts.forEach((attempt) => attempt.restart());
+  update((s) => finishWatchUpdate(s, scope));
+}
+
+function checkWebsiteConnection(scope: SessionScope, connection: ConnectionWatch, immediate: boolean): Promise<void> {
+  if (immediate || store.state.conn.status !== 'live') pauseWatches(scope, connection);
+  if (connection.retry) return connection.retry;
+  clearTimeout(connection.timer);
+  connection.retry = (async () => {
+    try {
+      const result = await scope.clients.session.getServer({}, { signal: scope.signal, timeoutMs: credentialTimeout });
+      if (!scope.isCurrent()) return;
+      if (result.product !== 'lgtm-studio' || result.contract !== CONTRACT) {
+        pauseWatches(scope, connection);
+        return;
+      }
+      if (!result.signedIn) {
+        expireSession(scope, new ConnectError(t('server.sync.reason.the_server_refused_the_request'), Code.Unauthenticated), true);
+        return;
+      }
+      const paused = connection.paused;
+      connection.paused = undefined;
+      if (paused) {
+        selected?.reopenWatches?.();
+        paused.abort();
+      }
+      else if (store.state.conn.status === 'live') update((s) => { s.conn.lastHeard = Date.now(); });
+    } catch (error) {
+      if (scope.isCurrent() && !expireSession(scope, error, true)) pauseWatches(scope, connection);
+    } finally {
+      connection.retry = undefined;
+      connection.activityAt = Date.now();
+      scheduleWebsiteCheck(scope, connection);
+    }
+  })();
+  return connection.retry;
+}
+
+/** Immediately rediscovers the selected server without replacing the browser's session or drafts. */
+export function reconnectNow(): Promise<void> | undefined {
+  const scope = session;
+  const connection = scope && connectionWatches.get(scope);
+  if (scope && connection && canReconnect()) return checkWebsiteConnection(scope, connection, true);
+}
 
 /** Captures the clients and lifetime that own a protected operation. */
 export function captureSession(): SessionScope | null { return session; }
@@ -138,6 +219,11 @@ function startSession(server: ServerCandidate): void {
   const signal = (controller = new AbortController()).signal;
   const scope: SessionScope = { clients: server.clients, url: server.url, signal, isCurrent: () => session === scope };
   session = scope;
+  if (server.url !== SAMPLE && !server.server.sample && server.server.services.includes(SettingsService.typeName)) {
+    const connection: ConnectionWatch = { attempts: new Set(), interval: 15_000, activityAt: Date.now() };
+    connectionWatches.set(scope, connection);
+    signal.addEventListener('abort', () => clearTimeout(connection.timer), { once: true });
+  }
 }
 
 function clearMachines(s: State): void {
@@ -146,38 +232,40 @@ function clearMachines(s: State): void {
   s.joining = [];
 }
 
-function clearRepositorySession(s: State): void {
+function clearRepositorySession(s: State, retainDrafts = false): void {
   clearMachines(s);
   s.repos = [];
   Object.assign(s, {
-    expanded: {}, inspecting: {}, ui: {}, dialog: null, pending: {}, toasts: [], drafts: Object.create(null),
+    expanded: {}, inspecting: {}, ui: {}, dialog: null, pending: {}, toasts: [],
     phoneOffer: null, machineDetails: null, subscriptions: [], projects: [], teams: [], agents: [],
     epics: [], sprints: [], tasks: [], requests: [], threads: {}, channels: [], posts: [], notifications: [],
     define: {}, worktrees: [], gitUi: {}, mocks: {}, design: {}, workflow: {}, boardRead: {}, boardUnread: {},
     boardRevision: 0, boardDetails: {}, taskDetails: {}, setupData: null, boardAgents: {}, projectLeadSettings: {},
     usage: { rows: [], limits: {}, review: { ranAt: 0, findings: [] } },
   });
+  if (!retainDrafts) s.drafts = Object.create(null);
   s.terminal.byProject = {};
-  s.conn = { status: 'reconnecting', lastHeard: 0 };
+  s.conn = { status: 'reconnecting', lastHeard: retainDrafts ? s.conn.lastHeard : 0 };
 }
 
 /** Ends the current session when a protected request reports that it has expired. */
-export function expireSession(scope: SessionScope, error: unknown): boolean {
+export function expireSession(scope: SessionScope, error: unknown, retainDrafts = false): boolean {
   if (!scope.isCurrent() || !(error instanceof ConnectError) || error.code !== Code.Unauthenticated) return false;
   authIntent++;
+  retainDraftsFor = retainDrafts ? selected : null;
   stopWatching();
   update((s) => {
     s.session.status = s.server.synced ? 'expired' : 'out';
-    if (s.server.repositoryMode) clearRepositorySession(s);
+    if (s.server.repositoryMode) clearRepositorySession(s, retainDrafts);
     else s.server.synced = false;
   });
   return true;
 }
 
-export function waitForRetry(signal: AbortSignal, delay: number): Promise<void> {
+export function waitForRetry(signal: AbortSignal, delay?: number): Promise<void> {
   if (signal.aborted) return Promise.resolve();
   return new Promise((done) => {
-    const timer = setTimeout(finish, delay);
+    const timer = delay === undefined ? undefined : setTimeout(finish, delay);
     signal.addEventListener('abort', finish, { once: true });
     function finish() {
       clearTimeout(timer);
@@ -229,12 +317,13 @@ export function workspaceWatchReady(scope: SessionScope): boolean {
 }
 
 function updateWatchConnection(s: State): void {
-  const live = session && workspaceWatchReady(session) && (!s.server.agentMode || agentRecordsReady(session));
+  const live = session && !connectionWatches.get(session)?.paused &&
+    workspaceWatchReady(session) && (!s.server.agentMode || agentRecordsReady(session));
   if (live) {
     s.server.synced = true;
     delete s.conn.watchError;
   }
-  s.conn.status = live ? 'live' : 'reconnecting';
+  if (live || s.conn.status !== 'offline') s.conn.status = live ? 'live' : 'reconnecting';
 }
 
 function finishWatchUpdate(s: State, scope: SessionScope): void {
@@ -253,7 +342,12 @@ export async function followWatch<T extends { change: { case: string | undefined
 ): Promise<void> {
   const signal = AbortSignal.any([scope.signal, feed.controller.signal]);
   const repositoryMode = store.state.server.repositoryMode;
-  for (let wait = 500; !signal.aborted && scope.isCurrent(); wait = Math.min(wait * 2, 8000)) {
+  const connection = connectionWatches.get(scope);
+  for (let wait = 500; !signal.aborted && scope.isCurrent();) {
+    if (connection?.paused) {
+      await waitForRetry(AbortSignal.any([signal, connection.paused.signal]));
+      continue;
+    }
     const restart = new AbortController();
     const attempt: WatchAttempt = {
       openedAt: performance.now(),
@@ -265,6 +359,7 @@ export async function followWatch<T extends { change: { case: string | undefined
     };
     const attemptSignal = AbortSignal.any([signal, restart.signal]);
     feed.attempt = attempt;
+    connection?.attempts.add(attempt);
     const ownsAttempt = () => scope.isCurrent() && !signal.aborted && feed.attempt === attempt;
     const current = () => ownsAttempt() && !restart.signal.aborted;
     const accept = (frame: T): boolean => {
@@ -278,6 +373,10 @@ export async function followWatch<T extends { change: { case: string | undefined
       if (kind === 'all') attempt.initialized = true;
       if (repositoryMode && (!attempt.initialized || kind === undefined)) return false;
       wait = 500;
+      if (connection) {
+        connection.activityAt = Date.now();
+        scheduleWebsiteCheck(scope, connection);
+      }
       update((s) => {
         apply(s, frame);
         if (!repositoryMode && kind === 'all') {
@@ -300,13 +399,17 @@ export async function followWatch<T extends { change: { case: string | undefined
       if (!repositoryMode) update((s) => { s.conn.status = 'reconnecting'; });
       // Before the first records arrive, the page has nothing else to show, so it says why the watch errored.
       else if (current()) update((s) => { if (!s.server.synced) s.conn.watchError = reason(e); });
+    } finally {
+      if (!ownsAttempt()) connection?.attempts.delete(attempt);
     }
     if (!ownsAttempt()) return;
     feed.attempt = undefined;
     if ((repositoryMode && session === scope) || watchObservers.get(scope)?.size) {
       update((s) => finishWatchUpdate(s, scope));
     }
-    await waitForRetry(signal, wait);
+    await waitForRetry(attemptSignal, wait);
+    connection?.attempts.delete(attempt);
+    wait = restart.signal.aborted ? 500 : Math.min(wait * 2, 8000);
   }
 }
 
@@ -328,6 +431,11 @@ function watch(scope: SessionScope): void {
   if (store.state.server.agentMode) stopAgentRecords = startAgentRecords(scope, followProjectRecords);
   // A server without the request service has no requests, and a watch of it would only retry.
   if (store.state.server.agentMode && requestsOffered()) stopRequestRecords = startRequestRecords(scope);
+  const connection = connectionWatches.get(scope);
+  if (connection && store.state.server.repositoryMode) {
+    serviceSettings();
+    scheduleWebsiteCheck(scope, connection);
+  }
 }
 
 /** Starts reading the server's records, when nothing reads them yet. */
@@ -338,6 +446,7 @@ export function ensureReading(): void {
 
 function forgetSelection(): number {
   generation++;
+  retainDraftsFor = null;
   stopWatching();
   selected = null;
   selectServer(null);
@@ -427,7 +536,8 @@ export async function signIn(password: string, apply: (status: SignInStatus) => 
   if (selected !== server || authIntent !== mine) return 'obsolete';
   if (status === 'in') {
     stopWatching();
-    if (store.state.server.repositoryMode) update(clearRepositorySession);
+    if (store.state.server.repositoryMode) update((s) => clearRepositorySession(s, retainDraftsFor === server));
+    retainDraftsFor = null;
     startSession(server);
   }
   apply(status);
@@ -440,6 +550,7 @@ export async function signOut(apply: (confirmed: boolean) => void): Promise<void
   const server = selected;
   if (!server) return;
   const mine = ++authIntent;
+  retainDraftsFor = null;
   stopWatching();
   if (store.state.server.repositoryMode) update((s) => {
     clearRepositorySession(s);

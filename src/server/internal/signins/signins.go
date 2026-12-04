@@ -37,10 +37,10 @@ type Secrets interface {
 
 // The harnesses whose sign-ins the server keeps.
 const (
-	HarnessClaude = "claude"
-	HarnessCodex  = "codex"
-	HarnessGemini = "gemini"
-	HarnessCursor = "cursor"
+	HarnessClaude      = "claude"
+	HarnessCodex       = "codex"
+	HarnessAntigravity = "antigravity"
+	HarnessCursor      = "cursor"
 )
 
 // Bounds of the contract.
@@ -84,7 +84,7 @@ var (
 // validHarness reports whether this part keeps sign-ins of the harness.
 func validHarness(harness string) bool {
 	switch harness {
-	case HarnessClaude, HarnessCodex, HarnessGemini, HarnessCursor:
+	case HarnessClaude, HarnessCodex, HarnessAntigravity, HarnessCursor:
 		return true
 	}
 	return false

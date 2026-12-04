@@ -42,6 +42,7 @@ import type { GenEnum, GenFile, GenMessage } from "@bufbuild/protobuf/codegenv2"
 import type { Message } from "@bufbuild/protobuf";
 import type { PermissionLevel } from "./agents_pb.js";
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
+import type { RunState } from "./actions_pb.js";
 import type { TestScope, TestSource } from "./tests_pb.js";
 import type { QuestionOption } from "./requests_pb.js";
 
@@ -412,6 +413,22 @@ export declare type CallToolRequest = Message<"lgtm.link.v1.CallToolRequest"> & 
      */
     value: RunActionRequest;
     case: "runAction";
+  } | {
+    /**
+     * Read a run and optionally a step's log within the caller's project or repository.
+     *
+     * @generated from field: lgtm.link.v1.ReadActionRunRequest read_action_run = 51;
+     */
+    value: ReadActionRunRequest;
+    case: "readActionRun";
+  } | {
+    /**
+     * Run an OpenPencil document tool in the caller's design. A repository lead or design lead.
+     *
+     * @generated from field: lgtm.link.v1.OpenPencilRequest openpencil = 52;
+     */
+    value: OpenPencilRequest;
+    case: "openpencil";
   } | { case: undefined; value?: undefined };
 };
 
@@ -754,6 +771,22 @@ export declare type CallToolResponse = Message<"lgtm.link.v1.CallToolResponse"> 
     case: "runAction";
   } | {
     /**
+     * The run's progress and the requested portion of a step's log.
+     *
+     * @generated from field: lgtm.link.v1.ReadActionRunResult read_action_run = 51;
+     */
+    value: ReadActionRunResult;
+    case: "readActionRun";
+  } | {
+    /**
+     * The OpenPencil tool's answer and, when saved, the new file digest.
+     *
+     * @generated from field: lgtm.link.v1.OpenPencilResult openpencil = 52;
+     */
+    value: OpenPencilResult;
+    case: "openpencil";
+  } | {
+    /**
      * The server refused the call.
      *
      * @generated from field: lgtm.link.v1.ToolRefusal refusal = 20;
@@ -791,7 +824,7 @@ export declare type StartWorkerRequest = Message<"lgtm.link.v1.StartWorkerReques
   task: string;
 
   /**
-   * The harness slug, at most 32 bytes: claude, codex, gemini or cursor. From stage 1 it may be
+   * The harness slug, at most 32 bytes: claude, codex, antigravity or cursor. From stage 1 it may be
    * empty: the server then chooses, by the rule of reviews of the other vendor for a review task,
    * and the lead's harness otherwise.
    *
@@ -863,7 +896,7 @@ export declare type StartWorkerRequest = Message<"lgtm.link.v1.StartWorkerReques
 
   /**
    * The harnesses to try in order when the named harness is close to a usage limit, at most 8, each
-   * a supported slug without repeats: claude, codex, gemini or cursor. Empty for the named harness only. A list together with
+   * a supported slug without repeats: claude, codex, antigravity or cursor. Empty for the named harness only. A list together with
    * model_id or effort_id is invalid, because those name a choice of one harness.
    *
    * @generated from field: repeated string fallback_harnesses = 12;
@@ -4122,6 +4155,232 @@ export declare type RunActionResult = Message<"lgtm.link.v1.RunActionResult"> & 
 export declare const RunActionResultSchema: GenMessage<RunActionResult>;
 
 /**
+ * ReadActionRunRequest names a run in the caller's scope.
+ *
+ * @generated from message lgtm.link.v1.ReadActionRunRequest
+ */
+export declare type ReadActionRunRequest = Message<"lgtm.link.v1.ReadActionRunRequest"> & {
+  /**
+   * The identifier of the action run.
+   *
+   * @generated from field: string run_id = 1;
+   */
+  runId: string;
+
+  /**
+   * The zero-based job whose steps are returned. Defaults to the first job, when available.
+   *
+   * @generated from field: optional uint32 job = 2;
+   */
+  job?: number | undefined;
+
+  /**
+   * The zero-based step whose log is returned. Requires job.
+   *
+   * @generated from field: optional uint32 step = 3;
+   */
+  step?: number | undefined;
+
+  /**
+   * The byte offset of the step's log. Requires step and defaults to zero.
+   *
+   * @generated from field: optional uint64 offset = 4;
+   */
+  offset?: bigint | undefined;
+};
+
+/**
+ * Describes the message lgtm.link.v1.ReadActionRunRequest.
+ * Use `create(ReadActionRunRequestSchema)` to create a new message.
+ */
+export declare const ReadActionRunRequestSchema: GenMessage<ReadActionRunRequest>;
+
+/**
+ * ReadActionRunResult holds the status of a run, every job, and one job's steps.
+ *
+ * @generated from message lgtm.link.v1.ReadActionRunResult
+ */
+export declare type ReadActionRunResult = Message<"lgtm.link.v1.ReadActionRunResult"> & {
+  /**
+   * The identifier of the action run.
+   *
+   * @generated from field: string run_id = 1;
+   */
+  runId: string;
+
+  /**
+   * The workflow file.
+   *
+   * @generated from field: string path = 2;
+   */
+  path: string;
+
+  /**
+   * The commit that the run uses.
+   *
+   * @generated from field: string commit = 3;
+   */
+  commit: string;
+
+  /**
+   * The state of the run.
+   *
+   * @generated from field: lgtm.link.v1.RunState state = 4;
+   */
+  state: RunState;
+
+  /**
+   * The reason the run ended, when it reports one.
+   *
+   * @generated from field: string reason = 5;
+   */
+  reason: string;
+
+  /**
+   * The jobs in zero-based index order, at most 64.
+   *
+   * @generated from field: repeated lgtm.link.v1.ActionRunJobStatus jobs = 6;
+   */
+  jobs: ActionRunJobStatus[];
+
+  /**
+   * The index of the job whose steps are shown. Absent when no job has been reported.
+   *
+   * @generated from field: optional uint32 job = 7;
+   */
+  job?: number | undefined;
+
+  /**
+   * The steps of the selected job in zero-based index order, at most 64.
+   *
+   * @generated from field: repeated lgtm.link.v1.ActionRunStepStatus steps = 8;
+   */
+  steps: ActionRunStepStatus[];
+
+  /**
+   * The log read that was requested.
+   *
+   * @generated from field: lgtm.link.v1.ActionRunLogPart log = 9;
+   */
+  log?: ActionRunLogPart | undefined;
+};
+
+/**
+ * Describes the message lgtm.link.v1.ReadActionRunResult.
+ * Use `create(ReadActionRunResultSchema)` to create a new message.
+ */
+export declare const ReadActionRunResultSchema: GenMessage<ReadActionRunResult>;
+
+/**
+ * ActionRunJobStatus holds a job's name and state.
+ *
+ * @generated from message lgtm.link.v1.ActionRunJobStatus
+ */
+export declare type ActionRunJobStatus = Message<"lgtm.link.v1.ActionRunJobStatus"> & {
+  /**
+   * The job's name or identifier, at most 128 bytes.
+   *
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * The state of the job.
+   *
+   * @generated from field: lgtm.link.v1.RunState state = 2;
+   */
+  state: RunState;
+};
+
+/**
+ * Describes the message lgtm.link.v1.ActionRunJobStatus.
+ * Use `create(ActionRunJobStatusSchema)` to create a new message.
+ */
+export declare const ActionRunJobStatusSchema: GenMessage<ActionRunJobStatus>;
+
+/**
+ * ActionRunStepStatus holds a step's name, state, and exit code.
+ *
+ * @generated from message lgtm.link.v1.ActionRunStepStatus
+ */
+export declare type ActionRunStepStatus = Message<"lgtm.link.v1.ActionRunStepStatus"> & {
+  /**
+   * The step's name, at most 128 bytes.
+   *
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * The state of the step.
+   *
+   * @generated from field: lgtm.link.v1.RunState state = 2;
+   */
+  state: RunState;
+
+  /**
+   * The code of a step that exited.
+   *
+   * @generated from field: optional int32 exit_code = 3;
+   */
+  exitCode?: number | undefined;
+};
+
+/**
+ * Describes the message lgtm.link.v1.ActionRunStepStatus.
+ * Use `create(ActionRunStepStatusSchema)` to create a new message.
+ */
+export declare const ActionRunStepStatusSchema: GenMessage<ActionRunStepStatus>;
+
+/**
+ * ActionRunLogPart is at most 8 KiB of a step's log, read from its machine.
+ *
+ * @generated from message lgtm.link.v1.ActionRunLogPart
+ */
+export declare type ActionRunLogPart = Message<"lgtm.link.v1.ActionRunLogPart"> & {
+  /**
+   * The requested bytes as text. Invalid UTF-8 is replaced.
+   *
+   * @generated from field: string text = 1;
+   */
+  text: string;
+
+  /**
+   * The byte offset of the next read.
+   *
+   * @generated from field: uint64 next_offset = 2;
+   */
+  nextOffset: bigint;
+
+  /**
+   * The size of the log when the machine read it.
+   *
+   * @generated from field: uint64 size = 3;
+   */
+  size: bigint;
+
+  /**
+   * True when the machine no longer keeps the log.
+   *
+   * @generated from field: bool gone = 4;
+   */
+  gone: boolean;
+
+  /**
+   * The failure of the log read, when the machine could not return it.
+   *
+   * @generated from field: string error = 5;
+   */
+  error: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.ActionRunLogPart.
+ * Use `create(ActionRunLogPartSchema)` to create a new message.
+ */
+export declare const ActionRunLogPartSchema: GenMessage<ActionRunLogPart>;
+
+/**
  * RecordDesignRequest records the design file of the repository at a commit. Stage 2, part 9.
  *
  * @generated from message lgtm.link.v1.RecordDesignRequest
@@ -4168,6 +4427,81 @@ export declare type RecordDesignRequest = Message<"lgtm.link.v1.RecordDesignRequ
  * Use `create(RecordDesignRequestSchema)` to create a new message.
  */
 export declare const RecordDesignRequestSchema: GenMessage<RecordDesignRequest>;
+
+/**
+ * OpenPencilRequest discovers or calls a tool of the pinned OpenPencil document runtime.
+ *
+ * @generated from message lgtm.link.v1.OpenPencilRequest
+ */
+export declare type OpenPencilRequest = Message<"lgtm.link.v1.OpenPencilRequest"> & {
+  /**
+   * The operation is list, describe or call.
+   *
+   * @generated from field: string operation = 1;
+   */
+  operation: string;
+
+  /**
+   * The tool name for describe or call.
+   *
+   * @generated from field: string tool = 2;
+   */
+  tool: string;
+
+  /**
+   * A JSON object with the native OpenPencil arguments, when calling a tool.
+   *
+   * @generated from field: string arguments_json = 3;
+   */
+  argumentsJson: string;
+
+  /**
+   * The lowercase hexadecimal digest returned by an earlier call, required for edits.
+   *
+   * @generated from field: string base_sha256 = 4;
+   */
+  baseSha256: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.OpenPencilRequest.
+ * Use `create(OpenPencilRequestSchema)` to create a new message.
+ */
+export declare const OpenPencilRequestSchema: GenMessage<OpenPencilRequest>;
+
+/**
+ * OpenPencilResult holds the bounded native result and the digest of the resulting file.
+ *
+ * @generated from message lgtm.link.v1.OpenPencilResult
+ */
+export declare type OpenPencilResult = Message<"lgtm.link.v1.OpenPencilResult"> & {
+  /**
+   * The native tool result, manifest or input schema as JSON.
+   *
+   * @generated from field: string result_json = 1;
+   */
+  resultJson: string;
+
+  /**
+   * The current lowercase hexadecimal file digest. Omitted for list and describe.
+   *
+   * @generated from field: string sha256 = 2;
+   */
+  sha256: string;
+
+  /**
+   * True when a document edit was saved.
+   *
+   * @generated from field: bool saved = 3;
+   */
+  saved: boolean;
+};
+
+/**
+ * Describes the message lgtm.link.v1.OpenPencilResult.
+ * Use `create(OpenPencilResultSchema)` to create a new message.
+ */
+export declare const OpenPencilResultSchema: GenMessage<OpenPencilResult>;
 
 /**
  * DesignFlowRecord is one state of a screen in the design file. Stage 2, part 9.

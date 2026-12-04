@@ -3,8 +3,12 @@
 // The server keeps every sign-in of a harness, and a client receives it for each start. A sign-in
 // or attempt identifier is a lowercase UUID of 36 bytes. A Claude Code token and a key are one to
 // 4,096 bytes of printable ASCII without spaces. A session document is one to 32,768 bytes of
-// JSON: a Codex session holds an object tokens with access_token and refresh_token, and a Gemini
-// document holds a nonempty string refresh_token.
+// JavaScript Object Notation (JSON). A Codex session holds an object tokens with access_token
+// and refresh_token. An Antigravity session is an object with exactly two string fields,
+// oauth_token and credential_user_scope. Each is the canonical standard Base64 encoding of one
+// opaque credential file. Both decoded files must be nonempty and their combined size must be
+// at most 24,000 bytes. The receiver validates the document for the sign-in's harness and
+// rejects duplicate or unknown fields in an Antigravity session.
 //
 // GetSignInResponse and PutSignInRequest are the only link messages that hold a secret. Neither is
 // stored in the client's event buffer, the server's command table, or a log, and the server logs
@@ -46,7 +50,7 @@ export declare type BeginSignIn = Message<"lgtm.link.v1.BeginSignIn"> & {
   signInId: string;
 
   /**
-   * The harness slug: claude, codex, gemini or cursor.
+   * The harness slug: claude, codex, antigravity or cursor.
    *
    * @generated from field: string harness = 3;
    */
@@ -279,8 +283,8 @@ export declare type GetSignInResponse = Message<"lgtm.link.v1.GetSignInResponse"
     case: "claudeToken";
   } | {
     /**
-     * The machine's session document of any harness, such as Codex's auth.json or the
-     * .credentials.json of a Claude Code login folder.
+     * The machine's session document, including the pair of credential files for an Antigravity
+     * Google session. Only its owning machine can fetch it.
      *
      * @generated from field: bytes session_document = 3;
      */
@@ -288,21 +292,12 @@ export declare type GetSignInResponse = Message<"lgtm.link.v1.GetSignInResponse"
     case: "sessionDocument";
   } | {
     /**
-     * A key of any harness: a Cursor key, a Gemini key, or a key of a vendor's programming
-     * interface.
+     * A key of the harness's vendor, such as a Cursor key or a Gemini programming interface key.
      *
      * @generated from field: string api_key = 4;
      */
     value: string;
     case: "apiKey";
-  } | {
-    /**
-     * The machine's Gemini session document.
-     *
-     * @generated from field: bytes gemini_document = 5;
-     */
-    value: Uint8Array;
-    case: "geminiDocument";
   } | {
     /**
      * The secrets of a cloud platform sign-in.
@@ -327,7 +322,8 @@ export declare const GetSignInResponseSchema: GenMessage<GetSignInResponse>;
  */
 export declare type PlatformSecret = Message<"lgtm.link.v1.PlatformSecret"> & {
   /**
-   * The platform: bedrock, vertex or foundry. A Gemini platform is vertex.
+   * The platform: bedrock, vertex or foundry. Antigravity uses vertex for Gemini Enterprise
+   * Agent Platform.
    *
    * @generated from field: string platform = 1;
    */
@@ -397,14 +393,16 @@ export declare type PutSignInRequest = Message<"lgtm.link.v1.PutSignInRequest"> 
   signInId: string;
 
   /**
-   * The revision of the secret that the machine holds. The server refuses an older one.
+   * The revision of the secret that the machine holds. A renewal requires the current base
+   * revision. A stale renewal returns the current revision without storing the document.
    *
    * @generated from field: uint64 base_revision = 2;
    */
   baseRevision: bigint;
 
   /**
-   * The attempt that produced the sign-in. Absent for a renewal and for a Gemini document.
+   * The attempt that produced the sign-in. Required for capture or explicit import. Absent for
+   * renewal of an existing machine session.
    *
    * @generated from field: optional string attempt_id = 3;
    */
@@ -417,7 +415,7 @@ export declare type PutSignInRequest = Message<"lgtm.link.v1.PutSignInRequest"> 
    */
   document: {
     /**
-     * A session document of any harness, such as Codex's auth.json or Gemini's document.
+     * The session document for this harness. An Antigravity write contains both credential files.
      *
      * @generated from field: bytes session_document = 4;
      */
@@ -515,6 +513,7 @@ export enum SignInMethod {
 
   /**
    * The harness's own sign-in program runs in a pseudo-terminal whose output the page shows.
+   * Antigravity handles personal and business Google account choice in this method.
    *
    * @generated from enum value: SIGN_IN_METHOD_TERMINAL = 1;
    */

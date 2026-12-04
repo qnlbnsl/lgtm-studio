@@ -13,7 +13,7 @@ import (
 // OpenAI's when the file names no vendor. A vendor that is blank or too long is refused.
 func TestRegistryVendors(t *testing.T) {
 	shipped := Shipped()
-	wantOrder := []string{"claude", "codex", "gemini", "cursor"}
+	wantOrder := []string{"claude", "codex", "antigravity", "cursor"}
 	if got := shipped.Harnesses(); !slices.Equal(got, wantOrder) {
 		t.Errorf("The shipped harnesses are %v in order, want %v.", got, wantOrder)
 	}
@@ -23,11 +23,19 @@ func TestRegistryVendors(t *testing.T) {
 	if got := shipped.Vendor("codex", ""); got != "openai" {
 		t.Errorf("Codex's default model is of %q, want openai.", got)
 	}
-	if got := shipped.Vendor("gemini", "auto"); got != "google" {
-		t.Errorf("Gemini's default model is of %q, want google.", got)
+	if got := shipped.Vendor("antigravity", "gemini-4-hydrogen"); got != "google" {
+		t.Errorf("Gemini 4 Hydrogen is of %q, want google.", got)
 	}
-	if got := shipped.Vendor("cursor", "default[]"); got != "cursor" {
-		t.Errorf("Cursor's default model is of %q, want cursor.", got)
+	for _, c := range []struct{ harness, model, want string }{
+		{"cursor", "default[]", ""},
+		{"antigravity", "unverified-model", ""},
+		{"cursor", "gemini-4-hydrogen[effort=high]", "google"},
+		{"antigravity", "claude-opus-example", "anthropic"},
+		{"claude", "gpt-6.2-sol", "openai"},
+	} {
+		if got := shipped.Vendor(c.harness, c.model); got != c.want {
+			t.Errorf("The vendor of %s %q is %q, want %q.", c.harness, c.model, got, c.want)
+		}
 	}
 
 	list := `[{"model": "m", "effort": "e"}]`
@@ -51,8 +59,8 @@ func TestRegistryVendors(t *testing.T) {
 		t.Errorf("The harnesses are %v, want the order of the file: codex, zeta, claude.", got)
 	}
 	for _, c := range []struct{ harness, model, want string }{
-		{"codex", "m", "openai"}, {"claude", "m", "anthropic"}, {"zeta", "n", "zeta-labs"},
-		{"zeta", "m", "other-labs"}, {"zeta", "", "zeta-labs"},
+		{"codex", "m", "openai"}, {"claude", "m", "anthropic"}, {"zeta", "n", ""},
+		{"zeta", "m", "other-labs"}, {"zeta", "", ""},
 	} {
 		if got := registry.Vendor(c.harness, c.model); got != c.want {
 			t.Errorf("The vendor of %s %q is %q, want %q.", c.harness, c.model, got, c.want)
@@ -98,6 +106,9 @@ func TestPickReviewHarness(t *testing.T) {
 		{"OtherOfCodex", both, "openai", required, "codex", "claude", false, true},
 		{"PreferredFallsBack", onlyClaude, "anthropic", preferred, "claude", "claude", true, true},
 		{"UnspecifiedIsPreferred", onlyClaude, "anthropic", webv1.ReviewVendorRule_REVIEW_VENDOR_RULE_UNSPECIFIED, "claude", "claude", true, true},
+		{"UnknownReviewerCannotSeparate", []Offer{{Harness: "cursor"}}, "google", required, "cursor", "", false, false},
+		{"UnknownSubjectCannotSeparate", both, "", required, "claude", "", false, false},
+		{"PreferredMayUseUnknown", []Offer{{Harness: "cursor"}}, "google", preferred, "cursor", "cursor", false, true},
 		{"RequiredRefuses", onlyClaude, "anthropic", required, "claude", "", false, false},
 		{"NothingAvailable", nil, "anthropic", preferred, "claude", "", false, false},
 		{"AnyPrefersAnotherVendor", both, "anthropic", anyVendor, "claude", "codex", false, true},

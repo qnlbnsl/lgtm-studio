@@ -147,6 +147,7 @@ type acpPending struct {
 	proved    bool
 	onProof   func(error)
 	builtins  acpBuiltins
+	turnModel string
 }
 
 func (p *acpPending) needsProof() bool {
@@ -191,6 +192,10 @@ type acpSessionSetup struct {
 	// Instructions are the start's role instructions, an addition to the harness's system prompt.
 	Instructions             string
 	cursorHome, cursorServer string
+	agyServer                string
+	agyHome, agyState        string
+	maskAntigravity          func(...string)
+	agyTools                 []string
 	// Tools is the MCP server lgtm of a start that the server offers tools to, or nil.
 	Tools *acpToolServer
 	// Limits receives each rate-limit event that the adapter forwards, or is nil (usage.go).
@@ -215,8 +220,7 @@ type acpSessionSetup struct {
 type acpToolServer struct {
 	Command string
 	Args    []string
-	// Secret is the start's secret. Only a Codex session carries its value, because Codex starts
-	// a tool server with an empty environment and does not expand a reference.
+	// Secret is written to the tool child configuration for Codex and Antigravity.
 	Secret string
 }
 
@@ -257,7 +261,14 @@ func openSessionWithSetup(ctx context.Context, process *guardProcess, directory 
 			Version string `json:"version"`
 		} `json:"agentInfo"`
 		AgentCapabilities struct {
-			LoadSession         bool `json:"loadSession"`
+			LoadSession bool `json:"loadSession"`
+			Meta        struct {
+				Antigravity struct {
+					SystemPrompt struct {
+						Append bool `json:"append"`
+					} `json:"systemPrompt"`
+				} `json:"antigravity"`
+			} `json:"_meta"`
 			SessionCapabilities struct {
 				Resume json.RawMessage `json:"resume"`
 			} `json:"sessionCapabilities"`
@@ -290,7 +301,8 @@ func openSessionWithSetup(ctx context.Context, process *guardProcess, directory 
 	}, &init, nil); err != nil {
 		return nil, err
 	}
-	if init.ProtocolVersion != 1 {
+	if init.ProtocolVersion != 1 ||
+		harness == antigravityHarness && setup.Instructions != "" && !init.AgentCapabilities.Meta.Antigravity.SystemPrompt.Append {
 		return nil, acpSetupFailed
 	}
 	s.version = init.AgentInfo.Version
@@ -319,6 +331,9 @@ func openSessionWithSetup(ctx context.Context, process *guardProcess, directory 
 	s.mu.Lock()
 	s.id = opened.ID
 	s.mu.Unlock()
+	if harness == antigravityHarness && opened.Config == nil {
+		return nil, acpChoiceRefused
+	}
 	s.config, s.olderChoices = opened.choices()
 	succeeded = true
 	return s, nil
@@ -548,10 +563,14 @@ func (s *acpSession) selectConfig(category string) acpConfig {
 	if s.harness == cursorHarness && category == "thought_level" {
 		return acpConfig{}
 	}
-	for _, option := range s.config {
+	return selectHarnessConfig(s.harness, s.config, category)
+}
+
+func selectHarnessConfig(harness string, config []acpConfig, category string) acpConfig {
+	for _, option := range config {
 		if option.Type == "select" && acpIdentifier(option.ID, 128) && option.Category == category {
-			if s.harness == cursorHarness && category == "model" {
-				return cursorOptions(option)
+			if category == "model" && (harness == cursorHarness || harness == antigravityHarness) {
+				return permittedModelOptions(harness, option)
 			}
 			return option
 		}
@@ -640,6 +659,7 @@ func (s *acpSession) configure(ctx context.Context, start *linkv1.StartAgent) (s
 	actualMode := s.selectConfig("mode")
 	model, effort := s.selectConfig("model"), s.selectConfig("thought_level")
 	if !actualMode.offers(mode) || !HarnessModelAllowed(s.harness, model.Current) ||
+		s.harness == antigravityHarness && (!model.offers(model.Current) || len(effort.Options) != 0 && !effort.offers(effort.Current)) ||
 		start.ModelId != nil && (model.Current != start.GetModelId() || !model.offers(model.Current)) ||
 		start.EffortId != nil && (effort.Current != start.GetEffortId() || !effort.offers(effort.Current)) {
 		return sessionChoices{}, acpChoiceRefused
@@ -703,6 +723,12 @@ func (s *acpSession) promptWithHooks(ctx context.Context, text string, opts Outp
 			return acpSetupFailed
 		}
 		opts.SessionID = s.id
+		opts.checkoutPath = s.dir.Name()
+		if s.harness == antigravityHarness {
+			s.choices.mu.Lock()
+			pending.turnModel = s.choices.current.model
+			s.choices.mu.Unlock()
+		}
 		pending.output = newACPTurnOutput(opts)
 		if pending.proved && pending.output != nil {
 			// A turn that the written prompt proves needs no room for a start report. The room is

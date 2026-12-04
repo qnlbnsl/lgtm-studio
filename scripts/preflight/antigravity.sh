@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# The archive and runtime probes are opt-in. Run --help for the available checks.
+umask 077
 worker=
 trap 'if [[ -n "$worker" ]]; then kill -TERM "$worker" 2>/dev/null || true; wait "$worker" || true; fi' EXIT
 trap 'exit 130' INT

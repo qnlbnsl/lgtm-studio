@@ -17,6 +17,7 @@ RUN VITE_LGTM_SERVER=/ pnpm --filter @lgtm/frontend build
 FROM caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0 AS runtime
 COPY --from=site /repo/src/frontend/dist /srv/site
 COPY deploy/Caddyfile /etc/caddy/Caddyfile
+COPY deploy/web-start.sh /usr/local/bin/web-start.sh
 USER 10003:10003
 ENV XDG_DATA_HOME=/tmp XDG_CONFIG_HOME=/tmp
-CMD ["caddy", "run", "--config", "/etc/caddy/Caddyfile"]
+CMD ["/bin/sh", "/usr/local/bin/web-start.sh"]

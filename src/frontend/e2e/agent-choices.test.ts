@@ -32,14 +32,14 @@ const laptopChoice = {
   ...deskChoice, id: 'record-18', clientId: second.id,
   result: { case: 'description', value: { ...deskChoice.result.value, cut: false, models: [laptopModel] } },
 } as const satisfies MessageInitShape<typeof HarnessChoiceSchema>;
-const geminiModel = { id: 'gemini-model', label: 'Gemini model', efforts: [] };
-const geminiChoice = {
-  id: 'record-32', clientId: first.id, harness: 'gemini',
+const antigravityModel = { id: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen', efforts: [] };
+const antigravityChoice = {
+  id: 'record-32', clientId: first.id, harness: 'antigravity',
   result: { case: 'description', value: {
-    signedIn: true, modes: [{ id: 'autoEdit', label: 'Automatic review' }], models: [geminiModel], defaultModelEfforts: [],
+    signedIn: true, modes: [{ id: 'accept-edits', label: 'Automatic review' }], models: [antigravityModel], defaultModelEfforts: [],
   } },
 } as const satisfies MessageInitShape<typeof HarnessChoiceSchema>;
-const geminiSelection = { harness: 'gemini', modelId: geminiModel.id };
+const antigravitySelection = { harness: 'antigravity', modelId: antigravityModel.id };
 const codexChoice = {
   ...deskChoice, id: 'record-47', harness: 'codex',
   result: { case: 'description', value: { ...deskChoice.result.value, modes: [{ id: 'agent', label: 'Agent' }] } },
@@ -126,12 +126,12 @@ choicesTest('real choices keep option presence and the standalone permission', a
   });
 
   await test.step('A usable cut list preserves explicit fields and the standalone permission.', async () => {
-    choices.attempts[0]!.send({ change: { case: 'all', value: { choices: [laptopChoice, geminiChoice, deskChoice] } } });
-    await expect.poll(() => records(page)).toMatchObject([laptopChoice, geminiChoice, deskChoice]);
-    expect.soft(await options(page, first.id), 'Selectable records keep their identifiers and follow the website harness order.').toMatchObject([deskChoice, geminiChoice]);
+    choices.attempts[0]!.send({ change: { case: 'all', value: { choices: [laptopChoice, antigravityChoice, deskChoice] } } });
+    await expect.poll(() => records(page)).toMatchObject([laptopChoice, antigravityChoice, deskChoice]);
+    expect.soft(await options(page, first.id), 'Selectable records keep their identifiers and follow the website harness order.').toMatchObject([deskChoice, antigravityChoice]);
     expect.soft(await options(page, second.id)).toMatchObject([laptopChoice]);
-    expect.soft(await resolve(page, first.id, geminiSelection)).toEqual({ ...geminiSelection, permissionLevel: PermissionLevel.AUTOMATIC_REVIEW });
-    expect.soft(await resolve(page, first.id, { ...geminiSelection, effortId: defaultEffort.id })).toBeUndefined();
+    expect.soft(await resolve(page, first.id, antigravitySelection)).toEqual({ ...antigravitySelection, permissionLevel: PermissionLevel.AUTOMATIC_REVIEW });
+    expect.soft(await resolve(page, first.id, { ...antigravitySelection, effortId: defaultEffort.id })).toBeUndefined();
     expect.soft((await resolve(page, first.id))?.permissionLevel, 'Normal standalone startup selects Automatic review.').toBe(PermissionLevel.AUTOMATIC_REVIEW);
     expect.soft(await resolve(page, first.id), 'Adapter defaults leave both optional values absent.').toEqual(defaultChoice);
     expect.soft(await resolve(page, first.id, { ...claude, effortId: defaultEffort.id })).toEqual({ ...defaultChoice, effortId: defaultEffort.id });
@@ -158,8 +158,8 @@ choicesTest('real choices keep option presence and the standalone permission', a
     const otherSelection = { ...claude, modelId: otherModel.id, effortId: otherModel.efforts[0]!.id };
     expect.soft(await resolve(page, first.id, otherSelection)).toEqual({ ...defaultChoice, ...otherSelection });
     save(withdrawn);
-    await expect.poll(() => records(page)).toMatchObject([laptopChoice, geminiChoice, withdrawn]);
-    expect.soft(await options(page, first.id)).toMatchObject([withdrawn, geminiChoice]);
+    await expect.poll(() => records(page)).toMatchObject([laptopChoice, antigravityChoice, withdrawn]);
+    expect.soft(await options(page, first.id)).toMatchObject([withdrawn, antigravityChoice]);
     expect.soft(await resolve(page, first.id, selection), 'A withdrawn model stays unavailable when explicitly selected.').toBeUndefined();
     // Issue 1757: the same holds when the effort is left at the harness default.
     expect.soft(await resolve(page, first.id, { ...claude, modelId: firstModel.id }),
@@ -177,8 +177,8 @@ choicesTest('real choices keep option presence and the standalone permission', a
     ] as const;
     for (const replacement of unusable) {
       save(replacement);
-      await expect.poll(() => records(page)).toMatchObject([laptopChoice, geminiChoice, replacement]);
-      expect.soft(await options(page, first.id)).toMatchObject([geminiChoice]);
+      await expect.poll(() => records(page)).toMatchObject([laptopChoice, antigravityChoice, replacement]);
+      expect.soft(await options(page, first.id)).toMatchObject([antigravityChoice]);
       expect.soft(await resolve(page, first.id)).toBeUndefined();
       expect.soft(await options(page, second.id)).toMatchObject([laptopChoice]);
       expect.soft(await resolve(page, second.id)).toEqual(defaultChoice);

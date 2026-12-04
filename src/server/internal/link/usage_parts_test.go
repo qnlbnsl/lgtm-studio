@@ -120,7 +120,7 @@ func TestUsageReportBounds(t *testing.T) {
 	if ordinaryReportKind(&linkv1.Event{Report: &linkv1.Event_AccountUsageObserved{AccountUsageObserved: reading()}}) != ReportAccountUsageObserved {
 		t.Error("A valid reading found no route.")
 	}
-	for _, harness := range []string{"gemini", "cursor"} {
+	for _, harness := range []string{"antigravity", "cursor"} {
 		rejected := &linkv1.AccountUsageObserved{
 			Harness: harness, AccountId: account, ObservedAt: timestamppb.Now(),
 			Limits: []*linkv1.AccountLimitReading{{Key: "quota", Signal: linkv1.LimitSignal_LIMIT_SIGNAL_REJECTED}},

@@ -35,7 +35,7 @@ func TestServerInstallsAHarnessReportedWithoutAVersion(t *testing.T) {
 	// A client reports a row with no version for a harness it could not find.
 	sendAppOpen(t, open, &linkv1.OpenRequest{Kind: &linkv1.OpenRequest_Event{Event: &linkv1.Event{
 		Number: 2, Report: &linkv1.Event_HarnessesFound{HarnessesFound: &linkv1.HarnessesFound{
-			Harnesses: []*linkv1.Harness{{Name: "codex"}},
+			Harnesses: []*linkv1.Harness{{Name: "codex"}, {Name: "antigravity"}},
 		}},
 	}}})
 	if reply, err := open.Receive(); err != nil || reply.GetEventAck().GetThrough() != 2 {
@@ -43,14 +43,16 @@ func TestServerInstallsAHarnessReportedWithoutAVersion(t *testing.T) {
 	}
 	appLinkAgentStarts(t, open, 3)
 	settings := lgtmv1connect.NewHarnessSettingsServiceClient(server.HTTPClient, server.URL)
-	request := connect.NewRequest(&webv1.InstallHarnessRequest{ClientId: machine.ID, Harness: "codex"})
-	request.Header().Set(store.RequestKeyHeader, "install-missing-codex")
-	if _, err := settings.InstallHarness(t.Context(), request); err != nil {
-		t.Fatalf("Installing an absent Codex returned %v.", err)
-	}
-	command := appReceiveCommand(t, open, "The machine did not receive the install command.")
-	if action := command.GetDescribeHarness(); action.GetHarness() != "codex" || !action.GetInstall() {
-		t.Fatalf("The install command describes %v, want Codex with install set.", action)
+	for _, harness := range []string{"codex", "antigravity"} {
+		request := connect.NewRequest(&webv1.InstallHarnessRequest{ClientId: machine.ID, Harness: harness})
+		request.Header().Set(store.RequestKeyHeader, "install-missing-"+harness)
+		if _, err := settings.InstallHarness(t.Context(), request); err != nil {
+			t.Fatalf("Installing absent %s returned %v.", harness, err)
+		}
+		command := appReceiveCommand(t, open, "The machine did not receive the install command.")
+		if action := command.GetDescribeHarness(); action.GetHarness() != harness || !action.GetInstall() {
+			t.Fatalf("The install command describes %v, want %s with install set.", action, harness)
+		}
 	}
 }
 
@@ -171,29 +173,29 @@ func appSendCommandDone(t *testing.T, stream *appOpenStream, command *linkv1.Com
 
 func appCommandInventory(t *testing.T, stream *appOpenStream, number uint64, version string) {
 	t.Helper()
-	harnesses := &linkv1.HarnessesFound{Harnesses: []*linkv1.Harness{{Name: "gemini", Version: &version}}}
+	harnesses := &linkv1.HarnessesFound{Harnesses: []*linkv1.Harness{{Name: "antigravity", Version: &version}}}
 	sendAppOpen(t, stream, &linkv1.OpenRequest{Kind: &linkv1.OpenRequest_Event{Event: &linkv1.Event{
 		Number: number, Report: &linkv1.Event_HarnessesFound{HarnessesFound: harnesses},
 	}}})
-	// The inventory also queues a Gemini description. Either frame can arrive first.
+	// The inventory also queues a Antigravity description. Either frame can arrive first.
 	var acknowledged bool
 	var description *linkv1.Command
 	for range 2 {
 		frame, err := stream.Receive()
 		if err != nil {
-			t.Fatalf("The Gemini inventory exchange ended (acknowledged=%t, description received=%t): %v.", acknowledged, description != nil, err)
+			t.Fatalf("The Antigravity inventory exchange ended (acknowledged=%t, description received=%t): %v.", acknowledged, description != nil, err)
 		}
 		switch {
 		case !acknowledged && frame.GetEventAck().GetThrough() == number:
 			acknowledged = true
-		case description == nil && frame.GetCommand().GetDescribeHarness().GetHarness() == "gemini":
+		case description == nil && frame.GetCommand().GetDescribeHarness().GetHarness() == "antigravity":
 			description = frame.GetCommand()
 			if description.GetId() == "" || description.GetExpiresAt().CheckValid() != nil ||
 				description.GetDescribeHarness().GetInstall() {
-				t.Fatal("The Gemini inventory received an invalid description command.")
+				t.Fatal("The Antigravity inventory received an invalid description command.")
 			}
 		default:
-			t.Fatalf("The Gemini inventory received an unexpected frame (%T).", frame.GetKind())
+			t.Fatalf("The Antigravity inventory received an unexpected frame (%T).", frame.GetKind())
 		}
 	}
 	appSendCommandDone(t, stream, description)
@@ -212,7 +214,7 @@ func appWatchMachine(t *testing.T, watch *connect.ServerStreamForClient[webv1.Wa
 func appHasHarnessVersion(machine *webv1.Client, version string) bool {
 	harnesses := machine.GetHarnesses()
 	return machine.GetHarnessesScanned() && len(harnesses) == 1 &&
-		harnesses[0].GetHarness() == "gemini" && harnesses[0].GetVersion() == version
+		harnesses[0].GetHarness() == "antigravity" && harnesses[0].GetVersion() == version
 }
 
 func appAwaitCommandDone(t *testing.T, obs *pgx.Conn, machine string, command *linkv1.Command, failure string) {

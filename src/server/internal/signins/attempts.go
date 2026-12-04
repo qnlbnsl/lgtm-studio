@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"slices"
 	"strconv"
@@ -279,6 +278,9 @@ func (s *Service) StartMachineSignIn(ctx context.Context, req *connect.Request[l
 		if r.kind != subscriptionKind || !methodOffered(r.harness, method) {
 			return nil, errMethodLater
 		}
+		if r.harness == HarnessAntigravity && !r.enabled {
+			return nil, errTurnedOff
+		}
 		installed, err := installedMachines(ctx, tx, r.harness)
 		if err != nil {
 			return nil, err
@@ -355,9 +357,9 @@ VALUES ($1, $2, $3, $4, 'starting', clock_timestamp(), clock_timestamp() + $5::i
 func methodOffered(harness, method string) bool {
 	switch method {
 	case methodExistingFolder:
-		return harness == HarnessClaude || harness == HarnessCodex
+		return harness == HarnessClaude || harness == HarnessCodex || harness == HarnessAntigravity
 	case methodTerminal:
-		return harness == HarnessClaude || harness == HarnessGemini || harness == HarnessCursor
+		return harness == HarnessClaude || harness == HarnessAntigravity || harness == HarnessCursor
 	case methodDeviceCode:
 		return harness == HarnessCodex
 	}
@@ -702,11 +704,11 @@ WHERE machine_id = $1 AND ended_at IS NULL AND state = 'waiting_for_owner' ORDER
 
 // receiveAttempt answers PutSignIn with an attempt. It runs in the link's write, which holds the
 // machine's lock. The attempt must be an open attempt of this machine and of this sign-in. The
-// terminal method stores a shared Claude Code token or Gemini document, or a Cursor machine
-// session. A login folder or Codex device sign-in also stores a machine session. A shared secret
-// resets checks on every machine. A machine session resets checks only on that machine. Replacing
-// a secret also refreshes living agents after their turns. The attempt decides the base revision.
-func (s *Service) receiveAttempt(ctx context.Context, tx *store.Tx, machineID, harness string, req *linkv1.PutSignInRequest) (*linkv1.PutSignInResponse, error) {
+// terminal method stores a shared Claude Code token or a machine session. A login folder or Codex
+// device sign-in also stores a machine session. A shared secret resets checks on every machine.
+// A machine session resets checks only on that machine. Replacing a secret refreshes living
+// agents after their turns. The attempt decides the base revision.
+func (s *Service) receiveAttempt(ctx context.Context, tx *store.Tx, machineID string, req *linkv1.PutSignInRequest) (*linkv1.PutSignInResponse, error) {
 	refused := connect.NewError(connect.CodeFailedPrecondition, errNoAttempt)
 	a, err := lockAttempt(ctx, tx, req.GetAttemptId())
 	if errors.Is(err, errUnknownAttempt) {
@@ -719,7 +721,7 @@ func (s *Service) receiveAttempt(ctx context.Context, tx *store.Tx, machineID, h
 		return nil, refused
 	}
 	descriptionMachines := []string{machineID}
-	if _, token := req.GetDocument().(*linkv1.PutSignInRequest_ClaudeToken); token || harness == HarnessGemini {
+	if _, token := req.GetDocument().(*linkv1.PutSignInRequest_ClaudeToken); token {
 		descriptionMachines, err = s.lockDescriptionMachines(ctx, tx, "", false)
 		if err != nil {
 			return nil, err
@@ -733,7 +735,7 @@ func (s *Service) receiveAttempt(ctx context.Context, tx *store.Tx, machineID, h
 		return nil, err
 	}
 	var revision int64
-	var sharedMaterial []byte
+	var sharedMaterial, sessionMaterial []byte
 	// replaced is false only for the first session of a machine, which no living agent holds.
 	replaced := true
 	switch document := req.GetDocument().(type) {
@@ -754,28 +756,11 @@ func (s *Service) receiveAttempt(ctx context.Context, tx *store.Tx, machineID, h
 		if !validSession(r.harness, document.SessionDocument) {
 			return nil, connect.NewError(connect.CodeInvalidArgument, errInvalidDocument)
 		}
-		if r.harness == HarnessGemini {
-			if a.stored {
-				if !r.hasToken {
-					return nil, refused
-				}
-				return &linkv1.PutSignInResponse{Revision: uint64(r.revision), Stored: true}, nil
-			}
-			sharedMaterial = document.SessionDocument
-			var tokens struct {
-				Access  string `json:"access_token"`
-				Refresh string `json:"refresh_token"`
-			}
-			_ = json.Unmarshal(sharedMaterial, &tokens)
-			s.outputs.scrub(a.id, []byte(tokens.Access))
-			s.outputs.scrub(a.id, []byte(tokens.Refresh))
-			break
-		}
 		previous, found, err := lockMachineRow(ctx, tx, r.id, machineID)
 		if err != nil {
 			return nil, err
 		}
-		if r.harness == HarnessCursor && a.stored {
+		if (r.harness == HarnessAntigravity || r.harness == HarnessCursor) && a.stored {
 			if !found || !previous.hasSession {
 				return nil, refused
 			}
@@ -783,8 +768,9 @@ func (s *Service) receiveAttempt(ctx context.Context, tx *store.Tx, machineID, h
 		}
 		// A machine that signed out keeps its revision, and its agents keep running (rule 70).
 		replaced = found && previous.sessionRevision > 0
-		if err := s.secrets.WriteSecret(ctx, sessionName(r.id, machineID), document.SessionDocument); err != nil {
-			return nil, connect.NewError(connect.CodeUnavailable, errVault)
+		sessionMaterial = document.SessionDocument
+		if r.harness == HarnessAntigravity {
+			s.outputs.scrub(a.id, sessionMaterial)
 		}
 		if err := tx.QueryRow(ctx, `
 INSERT INTO sign_in_machines (sign_in_id, harness, machine_id, has_session, session_revision) VALUES ($1, $2, $3, true, 1)
@@ -793,12 +779,11 @@ SET has_session = true, session_revision = sign_in_machines.session_revision + 1
 RETURNING session_revision`, r.id, r.harness, machineID).Scan(&revision); err != nil {
 			return nil, err
 		}
-		// A session that replaces one raises the sign-in's revision too, so that the living agents of
-		// the sign-in take the new session after their turn (rule 21). The first session of a machine
-		// changes only the time.
+		// Antigravity starts record the machine's session revision. The other harnesses use the
+		// sign-in revision to refresh living agents after a replacement.
 		if _, err := tx.Exec(ctx, `
 UPDATE sign_ins SET revision = revision + CASE WHEN $2 THEN 1 ELSE 0 END, secret_changed_at = clock_timestamp()
-WHERE id = $1`, r.id, replaced); err != nil {
+WHERE id = $1`, r.id, replaced && r.harness != HarnessAntigravity); err != nil {
 			return nil, err
 		}
 	default:
@@ -817,19 +802,44 @@ UPDATE sign_in_machines SET state = 'not_checked', checked_at = NULL WHERE sign_
 	if _, err := tx.Exec(ctx, `UPDATE sign_in_attempts SET stored = true WHERE id = $1`, a.id); err != nil {
 		return nil, err
 	}
-	if s.secretChanged != nil && replaced {
-		if err := s.secretChanged(ctx, tx, r.id); err != nil {
-			return nil, err
-		}
-	}
 	if err := s.refreshDescriptions(ctx, tx, r.harness, descriptionMachines); err != nil {
 		return nil, err
+	}
+	if r.harness == HarnessAntigravity && s.refreshDescription != nil {
+		// A freshly signed-in alternate account also needs its own checked model choices.
+		preferred, found, err := Preferred(ctx, tx, machineID, r.harness)
+		if err != nil {
+			return nil, err
+		}
+		if found && preferred.ID != r.id {
+			if err := s.queueSignInCheck(ctx, tx, machineID, r); err != nil {
+				return nil, err
+			}
+		}
+	}
+	if replaced {
+		if r.harness == HarnessAntigravity {
+			if s.machineSecretChanged != nil {
+				if err := s.machineSecretChanged(ctx, tx, r.id, machineID, revision); err != nil {
+					return nil, err
+				}
+			}
+		} else if s.secretChanged != nil {
+			if err := s.secretChanged(ctx, tx, r.id); err != nil {
+				return nil, err
+			}
+		}
 	}
 	if err := recordChange(tx, r.id, store.Saved); err != nil {
 		return nil, err
 	}
 	if sharedMaterial != nil {
 		if err := s.secrets.WriteSecret(ctx, tokenName(r.id), sharedMaterial); err != nil {
+			return nil, connect.NewError(connect.CodeUnavailable, errVault)
+		}
+	}
+	if sessionMaterial != nil {
+		if err := s.secrets.WriteSecret(ctx, sessionName(r.id, machineID), sessionMaterial); err != nil {
 			return nil, connect.NewError(connect.CodeUnavailable, errVault)
 		}
 	}

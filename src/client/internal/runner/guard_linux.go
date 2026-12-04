@@ -126,3 +126,13 @@ func nativeGuardCensus(group int) ([]guardMember, error) {
 	}
 	return members, nil
 }
+
+func disableAntigravityEcho(terminal *os.File) error {
+	fd := int(terminal.Fd())
+	settings, err := unix.IoctlGetTermios(fd, unix.TCGETS)
+	if err != nil {
+		return err
+	}
+	settings.Lflag &^= unix.ECHO | unix.ECHONL
+	return unix.IoctlSetTermios(fd, unix.TCSETS, settings)
+}

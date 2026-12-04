@@ -20,6 +20,13 @@ message RunAction {
   string file = 4;
   // The branch that the run names.
   string branch = 5;
+  // The event that started this run and its GitHub event data.
+  string event_name = 6;
+  bytes event_payload = 7;
+  // The registered repository folder whose push credential the machine may use.
+  string folder_id = 8;
+  // The first run is attempt 1. Its single local retry is attempt 2.
+  uint32 attempt = 9;
 }
 
 // CancelActionRun stops a run. The command expires after 2 minutes.
@@ -34,6 +41,8 @@ message ActionRunStarted {
   string run_id = 1;
   // The jobs of the run, at most 64.
   repeated ActionJobPlan jobs = 2;
+  // An extension adds jobs at this index after the initial plan.
+  optional uint32 job_offset = 3;
 }
 
 // ActionJobPlan is one planned job of a run.

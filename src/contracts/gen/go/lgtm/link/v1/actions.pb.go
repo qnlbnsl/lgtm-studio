@@ -110,7 +110,14 @@ type RunAction struct {
 	// The action file relative to the checkout's root.
 	File string `protobuf:"bytes,4,opt,name=file,proto3" json:"file,omitempty"`
 	// The branch that the run names.
-	Branch        string `protobuf:"bytes,5,opt,name=branch,proto3" json:"branch,omitempty"`
+	Branch string `protobuf:"bytes,5,opt,name=branch,proto3" json:"branch,omitempty"`
+	// The event that started this run and its GitHub event data.
+	EventName    string `protobuf:"bytes,6,opt,name=event_name,json=eventName,proto3" json:"event_name,omitempty"`
+	EventPayload []byte `protobuf:"bytes,7,opt,name=event_payload,json=eventPayload,proto3" json:"event_payload,omitempty"`
+	// The registered repository folder whose push credential the machine may use.
+	FolderId string `protobuf:"bytes,8,opt,name=folder_id,json=folderId,proto3" json:"folder_id,omitempty"`
+	// The first run is attempt 1. Its single local retry is attempt 2.
+	Attempt       uint32 `protobuf:"varint,9,opt,name=attempt,proto3" json:"attempt,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -180,6 +187,34 @@ func (x *RunAction) GetBranch() string {
 	return ""
 }
 
+func (x *RunAction) GetEventName() string {
+	if x != nil {
+		return x.EventName
+	}
+	return ""
+}
+
+func (x *RunAction) GetEventPayload() []byte {
+	if x != nil {
+		return x.EventPayload
+	}
+	return nil
+}
+
+func (x *RunAction) GetFolderId() string {
+	if x != nil {
+		return x.FolderId
+	}
+	return ""
+}
+
+func (x *RunAction) GetAttempt() uint32 {
+	if x != nil {
+		return x.Attempt
+	}
+	return 0
+}
+
 // CancelActionRun stops a run. The command expires after 2 minutes.
 type CancelActionRun struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -232,7 +267,9 @@ type ActionRunStarted struct {
 	// The identifier of the run.
 	RunId string `protobuf:"bytes,1,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
 	// The jobs of the run, at most 64.
-	Jobs          []*ActionJobPlan `protobuf:"bytes,2,rep,name=jobs,proto3" json:"jobs,omitempty"`
+	Jobs []*ActionJobPlan `protobuf:"bytes,2,rep,name=jobs,proto3" json:"jobs,omitempty"`
+	// An extension adds jobs at this index after the initial plan.
+	JobOffset     *uint32 `protobuf:"varint,3,opt,name=job_offset,json=jobOffset,proto3,oneof" json:"job_offset,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -279,6 +316,13 @@ func (x *ActionRunStarted) GetJobs() []*ActionJobPlan {
 		return x.Jobs
 	}
 	return nil
+}
+
+func (x *ActionRunStarted) GetJobOffset() uint32 {
+	if x != nil && x.JobOffset != nil {
+		return *x.JobOffset
+	}
+	return 0
 }
 
 // ActionJobPlan is one planned job of a run.
@@ -641,18 +685,26 @@ var File_lgtm_link_v1_actions_proto protoreflect.FileDescriptor
 
 const file_lgtm_link_v1_actions_proto_rawDesc = "" +
 	"\n" +
-	"\x1algtm/link/v1/actions.proto\x12\flgtm.link.v1\"\x8b\x01\n" +
+	"\x1algtm/link/v1/actions.proto\x12\flgtm.link.v1\"\x86\x02\n" +
 	"\tRunAction\x12\x15\n" +
 	"\x06run_id\x18\x01 \x01(\tR\x05runId\x12#\n" +
 	"\rcheckout_path\x18\x02 \x01(\tR\fcheckoutPath\x12\x16\n" +
 	"\x06commit\x18\x03 \x01(\tR\x06commit\x12\x12\n" +
 	"\x04file\x18\x04 \x01(\tR\x04file\x12\x16\n" +
-	"\x06branch\x18\x05 \x01(\tR\x06branch\"(\n" +
+	"\x06branch\x18\x05 \x01(\tR\x06branch\x12\x1d\n" +
+	"\n" +
+	"event_name\x18\x06 \x01(\tR\teventName\x12#\n" +
+	"\revent_payload\x18\a \x01(\fR\feventPayload\x12\x1b\n" +
+	"\tfolder_id\x18\b \x01(\tR\bfolderId\x12\x18\n" +
+	"\aattempt\x18\t \x01(\rR\aattempt\"(\n" +
 	"\x0fCancelActionRun\x12\x15\n" +
-	"\x06run_id\x18\x01 \x01(\tR\x05runId\"Z\n" +
+	"\x06run_id\x18\x01 \x01(\tR\x05runId\"\x8d\x01\n" +
 	"\x10ActionRunStarted\x12\x15\n" +
 	"\x06run_id\x18\x01 \x01(\tR\x05runId\x12/\n" +
-	"\x04jobs\x18\x02 \x03(\v2\x1b.lgtm.link.v1.ActionJobPlanR\x04jobs\"I\n" +
+	"\x04jobs\x18\x02 \x03(\v2\x1b.lgtm.link.v1.ActionJobPlanR\x04jobs\x12\"\n" +
+	"\n" +
+	"job_offset\x18\x03 \x01(\rH\x00R\tjobOffset\x88\x01\x01B\r\n" +
+	"\v_job_offset\"I\n" +
 	"\rActionJobPlan\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x14\n" +
@@ -734,6 +786,7 @@ func file_lgtm_link_v1_actions_proto_init() {
 	if File_lgtm_link_v1_actions_proto != nil {
 		return
 	}
+	file_lgtm_link_v1_actions_proto_msgTypes[2].OneofWrappers = []any{}
 	file_lgtm_link_v1_actions_proto_msgTypes[4].OneofWrappers = []any{}
 	file_lgtm_link_v1_actions_proto_msgTypes[5].OneofWrappers = []any{}
 	type x struct{}

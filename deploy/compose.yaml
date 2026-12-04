@@ -165,11 +165,14 @@ services:
       LGTM_WEB_PASSWORD: ${LGTM_WEB_PASSWORD:-}
       LGTM_LISTEN_ADDR: ":8080"
       LGTM_PUBLIC_URL: http://127.0.0.1:${LGTM_WEB_PORT:-8787}
+      LGTM_WEBSITE_ADMIN_DIGEST: ${LGTM_WEBSITE_ADMIN_DIGEST:-}
+      LGTM_WEBSITE_HTTPS_PORT: ${LGTM_WEB_HTTPS_PORT:-8788}
       # The public origin of the owner's proxy, when it is set, is an origin of the stack too.
       LGTM_ALLOWED_ORIGINS: https://127.0.0.1:${LGTM_WEB_HTTPS_PORT:-8788},https://localhost:${LGTM_WEB_HTTPS_PORT:-8788}${LGTM_WEB_PUBLIC_ORIGIN:+,${LGTM_WEB_PUBLIC_ORIGIN}}
       # The display ports. Each open frame of a preview, the map or a mockup gets one of them, so
       # that a page never shares the website's origin. The same range is published below.
       LGTM_DISPLAY_PORTS: ${LGTM_DISPLAY_PORTS:-8790-8809}
+      LGTM_DISPLAY_HTTPS: "true"
       LGTM_POSTGRES_HOST: postgres
       LGTM_POSTGRES_PORT: "5432"
       LGTM_POSTGRES_DATABASE: lgtm_app
@@ -183,10 +186,13 @@ services:
       LGTM_WORKFLOWS_FOLDER: /etc/lgtm/workflows
       # OpenPencil's web editor, the service editor below. The server passes it into a frame.
       LGTM_OPENPENCIL_URL: http://editor:8080
+      LGTM_OPENPENCIL_TOOLS_URL: http://editor:8081
     depends_on:
       postgres:
         condition: service_healthy
       openbao:
+        condition: service_healthy
+      editor:
         condition: service_healthy
     volumes:
       - type: bind
@@ -208,12 +214,7 @@ services:
         target: /etc/lgtm/workflows
         bind:
           create_host_path: false
-    # The web server reaches the server on the internal network app. The server publishes only its
-    # display ports, on loopback and with the same numbers on both sides, because a frame's address
-    # names the port that the server listens on. The network display carries them.
-    ports:
-      - "127.0.0.1:${LGTM_DISPLAY_PORTS:-8790-8809}:${LGTM_DISPLAY_PORTS:-8790-8809}"
-    networks: [app, data, vault, display]
+    networks: [app, data, vault]
     # The start period covers a first start that migrates the database.
     healthcheck:
       test: ["CMD", "/usr/local/bin/lgtm-server", "health"]
@@ -238,24 +239,50 @@ services:
     depends_on:
       server:
         condition: service_healthy
-    # Both published addresses are fixed to loopback.
+    # The website and its separate display origins are fixed to loopback.
     ports:
       - "127.0.0.1:${LGTM_WEB_PORT:-8787}:8080"
       - "127.0.0.1:${LGTM_WEB_HTTPS_PORT:-8788}:8443"
+      - "127.0.0.1:${LGTM_DISPLAY_PORTS:-8790-8809}:${LGTM_DISPLAY_PORTS:-8790-8809}"
     environment:
       XDG_DATA_HOME: /data
       # The web rules accept the host of this origin beside the loopback names.
       LGTM_WEB_PUBLIC_ORIGIN: ${LGTM_WEB_PUBLIC_ORIGIN:-}
+      LGTM_DISPLAY_PORTS: ${LGTM_DISPLAY_PORTS:-8790-8809}
     volumes:
       - type: bind
         source: ${LGTM_STACK_STATE_DIR:-./.state}/web
         target: /data
         bind:
           create_host_path: false
-    networks: [edge, app]
+    networks: [edge, app, display]
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8081/healthz"]
       start_period: 30s
+      start_interval: 1s
+      interval: 10s
+      timeout: 3s
+      retries: 3
+
+  # A second loopback mapping moves independently of the gateway that holds the machine streams.
+  website-port:
+    image: lgtm-web:${LGTM_IMAGE_TAG:-local}
+    profiles: [website-port]
+    user: "10003:10003"
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    restart: unless-stopped
+    environment:
+      LGTM_WEBSITE_RELAY: "1"
+      LGTM_WEBSITE_PUBLISHED_PORT: ${LGTM_WEBSITE_PUBLISHED_PORT:-}
+    ports:
+      - "127.0.0.1:${LGTM_WEBSITE_PUBLISHED_PORT:-8787}:8080"
+    networks: [app, edge]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8081/healthz"]
+      start_period: 15s
       start_interval: 1s
       interval: 10s
       timeout: 3s
@@ -271,6 +298,8 @@ services:
       target: runtime
       additional_contexts:
         openpencil: https://github.com/open-pencil/open-pencil.git#cb717376a6252b0387f95d1e8bf33a0b196eb9bf
+        integration: ./editor
+        openpencil_adapter: ./openpencil-tools
     image: lgtm-editor:${LGTM_IMAGE_TAG:-local}
     user: "10004:10004"
     read_only: true
@@ -280,7 +309,7 @@ services:
     restart: unless-stopped
     networks: [app]
     healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/"]
+      test: ["CMD", "bun", "-e", "const page = await fetch('http://127.0.0.1:8080/'); const tools = await fetch('http://127.0.0.1:8081/health'); if (!page.ok || !tools.ok) process.exit(1)"]
       start_period: 30s
       start_interval: 1s
       interval: 30s

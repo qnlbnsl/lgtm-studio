@@ -40,6 +40,7 @@ var eventText = map[lgtmv1.NotifyEvent]string{
 	lgtmv1.NotifyEvent_NOTIFY_EVENT_SPRINT_DONE:   "A sprint is done.",
 	lgtmv1.NotifyEvent_NOTIFY_EVENT_ACCOUNT_LIMIT: "An account is near its limit.",
 	lgtmv1.NotifyEvent_NOTIFY_EVENT_POST_WAITING:  "A post waits for your reply.",
+	lgtmv1.NotifyEvent_NOTIFY_EVENT_NIGHTLY_RUN:   "A nightly full run settled.",
 }
 
 // source turns the records of one topic of the change feed into candidates.
@@ -284,7 +285,7 @@ func postAll(ctx context.Context, q Querier, _ time.Time) ([]candidate, error) {
 }
 
 // harnessNames are the names of the harnesses whose accounts the Usage part keeps.
-var harnessNames = map[string]string{"claude": "Claude Code", "codex": "Codex"}
+var harnessNames = map[string]string{"claude": "Claude Code", "codex": "Codex", "antigravity": "Antigravity CLI"}
 
 // accountOne makes a candidate of an account that a new start of a worker would skip: a used-up
 // share of 90 percent or more, a refusal, or an account that the provider denied. Each window of
@@ -454,7 +455,7 @@ func (s *Service) capture(ctx context.Context, read func(context.Context, Querie
 		if err != nil || len(candidates) == 0 {
 			return err
 		}
-		settings, err := Read(ctx, tx)
+		settings, err := readDispatchSettings(ctx, tx)
 		if err != nil {
 			return err
 		}
@@ -505,90 +506,6 @@ func (s *Service) dispatch(ctx context.Context) {
 	}
 }
 
-// due is a notification whose attempt is due.
-type due struct {
-	id, title, route string
-	event            lgtmv1.NotifyEvent
-	retriesLeft      int16
-}
-
-func (s *Service) dispatchOnce(ctx context.Context) error {
-	var settings *lgtmv1.NotificationSettings
-	if err := s.store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
-		var err error
-		settings, err = Read(ctx, tx)
-		return err
-	}); err != nil {
-		return err
-	}
-	now := s.now()
-	if !InQuiet(settings.GetQuiet(), now) {
-		if err := s.release(ctx, now); err != nil {
-			return err
-		}
-	}
-	var batch []due
-	if err := s.store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
-		rows, err := tx.Query(ctx, `
-SELECT id, title, route, event, retries_left FROM notifications
-WHERE active AND state = 1 AND next_attempt_at <= $1 ORDER BY next_attempt_at, created_at, id LIMIT $2`, now, dispatchBatch)
-		if err != nil {
-			return err
-		}
-		batch, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (due, error) {
-			var d due
-			var event int16
-			err := row.Scan(&d.id, &d.title, &d.route, &event, &d.retriesLeft)
-			d.event = lgtmv1.NotifyEvent(event)
-			return d, err
-		})
-		return err
-	}); err != nil || len(batch) == 0 {
-		return err
-	}
-	c, ok, err := s.carrier(ctx, settings)
-	if err != nil {
-		return err
-	}
-	address := ""
-	if s.address != nil {
-		if address, err = s.address(ctx); err != nil {
-			return err
-		}
-	}
-	for _, d := range batch {
-		if ctx.Err() != nil {
-			return nil
-		}
-		if !ok {
-			if err := s.settle(ctx, d.id, lgtmv1.DeliveryState_DELIVERY_STATE_NO_CARRIER, false, "", now); err != nil {
-				return err
-			}
-			continue
-		}
-		priority := 3
-		if urgent(d.event) {
-			priority = 4
-		}
-		sent, reason := c.send(ctx, s.http, s.limits.Attempt, message{
-			Title: d.title, Text: eventText[d.event], Link: link(address, d.route), Priority: priority,
-		})
-		at := s.now()
-		switch {
-		case sent:
-			err = s.settle(ctx, d.id, lgtmv1.DeliveryState_DELIVERY_STATE_SENT, false, "", at)
-		case d.retriesLeft > 0:
-			err = s.settle(ctx, d.id, lgtmv1.DeliveryState_DELIVERY_STATE_FAILED, true, reason, at)
-		default:
-			err = s.settle(ctx, d.id, lgtmv1.DeliveryState_DELIVERY_STATE_FAILED, false, reason, at)
-		}
-		if err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
 // link is the full address of a route of the website, which routes after a hash.
 func link(address, route string) string {
 	if address == "" {
@@ -618,94 +535,11 @@ func (s *Service) carrier(ctx context.Context, settings *lgtmv1.NotificationSett
 	return c, true, nil
 }
 
-// settle records the outcome of an attempt of a pending notification. A failure with retry left
-// keeps it pending for the retry delay, with one fewer retry.
-func (s *Service) settle(ctx context.Context, id string, state lgtmv1.DeliveryState, retry bool, reason string, at time.Time) error {
-	return s.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
-		var tag interface{ RowsAffected() int64 }
-		var err error
-		if retry {
-			tag, err = tx.Exec(ctx, `
-UPDATE notifications SET retries_left = retries_left - 1, next_attempt_at = $2
-WHERE id = $1 AND active AND state = 1`, id, at.Add(s.limits.RetryAfter))
-		} else {
-			tag, err = tx.Exec(ctx, `
-UPDATE notifications SET state = $2, active = false, next_attempt_at = NULL WHERE id = $1 AND active AND state = 1`, id, int16(state))
-		}
-		if err != nil || tag.RowsAffected() == 0 {
-			return err
-		}
-		if state != lgtmv1.DeliveryState_DELIVERY_STATE_NO_CARRIER {
-			if err := addDelivery(ctx, tx, id, state, reason, at); err != nil {
-				return err
-			}
-		}
-		return recordNotification(tx, id, store.Saved)
-	})
-}
-
-// release ends the hold of each held notification, oldest first: one whose work is still open
-// waits for an attempt, and one whose work closed stays held with the reason.
-func (s *Service) release(ctx context.Context, now time.Time) error {
-	type held struct {
-		id, key string
-		event   lgtmv1.NotifyEvent
-		source  string
-	}
-	var list []held
-	if err := s.store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
-		rows, err := tx.Query(ctx, `
-SELECT id, source_key, event, source_id FROM notifications WHERE active AND state = 3 ORDER BY created_at, id LIMIT $1`, dispatchBatch)
-		if err != nil {
-			return err
-		}
-		list, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (held, error) {
-			var h held
-			var event int16
-			err := row.Scan(&h.id, &h.key, &event, &h.source)
-			h.event = lgtmv1.NotifyEvent(event)
-			return h, err
-		})
-		return err
-	}); err != nil || len(list) == 0 {
-		return err
-	}
-	woke := false
-	err := s.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
-		woke = false
-		for i, h := range list {
-			open, err := stillOpen(ctx, tx, h.event, h.key, h.source, now)
-			if err != nil {
-				return err
-			}
-			// Each one waits a moment after the one before it, so that the oldest goes first.
-			next := now.Add(time.Duration(i) * time.Microsecond)
-			if open {
-				_, err = tx.Exec(ctx, `UPDATE notifications SET state = 1, next_attempt_at = $2 WHERE id = $1 AND active AND state = 3`, h.id, next)
-				woke = true
-			} else {
-				_, err = tx.Exec(ctx, `UPDATE notifications SET active = false WHERE id = $1 AND active AND state = 3`, h.id)
-				if err == nil {
-					err = addDelivery(ctx, tx, h.id, lgtmv1.DeliveryState_DELIVERY_STATE_HELD, "The work closed during quiet hours.", now)
-				}
-			}
-			if err != nil {
-				return err
-			}
-			if err := recordNotification(tx, h.id, store.Saved); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
-	if err == nil && woke {
-		s.Wake()
-	}
-	return err
-}
-
 // stillOpen reports whether the source record of a notification is still in its event.
 func stillOpen(ctx context.Context, q Querier, event lgtmv1.NotifyEvent, key, sourceID string, now time.Time) (bool, error) {
+	if event == lgtmv1.NotifyEvent_NOTIFY_EVENT_NIGHTLY_RUN {
+		return true, nil
+	}
 	src, ok := sourceOf(eventSource(event))
 	if !ok {
 		return false, nil
@@ -729,7 +563,9 @@ func (s *Service) prune(ctx context.Context, now time.Time) error {
 		err := s.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
 			rows, err := tx.Query(ctx, `
 DELETE FROM notifications WHERE id IN (
-    SELECT id FROM notifications WHERE created_at < $1 AND NOT active ORDER BY created_at LIMIT $2)
+    SELECT n.id FROM notifications n WHERE n.created_at < $1
+    AND NOT EXISTS (SELECT 1 FROM notification_carriers d WHERE d.notification_id = n.id AND d.active)
+    ORDER BY n.created_at LIMIT $2)
 RETURNING id`, now.Add(-historyAge), pruneBatch)
 			if err != nil {
 				return err

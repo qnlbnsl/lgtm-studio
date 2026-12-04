@@ -2127,7 +2127,7 @@ type CreateProjectRequest struct {
 	RepositoryId string `protobuf:"bytes,2,opt,name=repository_id,json=repositoryId,proto3" json:"repository_id,omitempty"`
 	// The exact goal to save and send to the lead, up to 32,768 bytes.
 	Goal string `protobuf:"bytes,3,opt,name=goal,proto3" json:"goal,omitempty"`
-	// The requested harness, up to 32 bytes: claude, codex, gemini or cursor.
+	// The requested harness, up to 32 bytes: claude, codex, antigravity or cursor.
 	Harness string `protobuf:"bytes,4,opt,name=harness,proto3" json:"harness,omitempty"`
 	// The requested model, if supplied. A present identifier is one to 128 bytes.
 	ModelId *string `protobuf:"bytes,5,opt,name=model_id,json=modelId,proto3,oneof" json:"model_id,omitempty"`

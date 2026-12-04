@@ -61,7 +61,7 @@ const vendorKey = "vendor"
 
 // defaultVendors are the vendors of the harnesses that LGTM Studio supports, for a file that names
 // no vendor of a harness (stage 1, part 3, sprint B).
-var defaultVendors = map[string]string{"claude": "anthropic", "codex": "openai", "gemini": "google", "cursor": "cursor"}
+var defaultVendors = map[string]string{"claude": "anthropic", "codex": "openai", "antigravity": "google", "cursor": "cursor"}
 
 // fileChoice is a choice as the file holds it. A choice may name the vendor of its model.
 type fileChoice struct {
@@ -72,7 +72,7 @@ type fileChoice struct {
 
 // Parse reads a registry file. Every harness holds every role of a worker and may hold the role of
 // a lead, every role holds every complexity, and every list holds at least one choice with a model.
-// Gemini and Cursor may omit efforts. A harness may name its vendor, and a choice may name the
+// Antigravity and Cursor may omit efforts. A harness may name its vendor, and a choice may name the
 // model's vendor. Without an explicit vendor, a supported harness has its default vendor.
 // An unrecognized harness is its own vendor.
 func Parse(data []byte) (*Registry, error) {
@@ -88,7 +88,7 @@ func Parse(data []byte) (*Registry, error) {
 		vendors: map[string]string{}, modelVendors: map[string]map[string]string{},
 	}
 	for _, harness := range order {
-		effortOptional := harness == "gemini" || harness == "cursor"
+		effortOptional := harness == "antigravity" || harness == "cursor"
 		var fields map[string]json.RawMessage
 		if err := json.Unmarshal(raw[harness], &fields); err != nil {
 			return nil, fmt.Errorf("the selection registry's harness %q could not be read: %w", harness, err)
@@ -135,11 +135,15 @@ func Parse(data []byte) (*Registry, error) {
 						(choice.Vendor != nil && !validVendor(*choice.Vendor)) {
 						return nil, fmt.Errorf("the selection registry's %q role %q holds an invalid choice for %q", harness, role, complexity)
 					}
-					if choice.Vendor != nil {
+					if choice.Vendor != nil || harness == "claude" || harness == "codex" {
 						if r.modelVendors[harness] == nil {
 							r.modelVendors[harness] = map[string]string{}
 						}
-						r.modelVendors[harness][choice.Model] = *choice.Vendor
+						modelVendor := vendor
+						if choice.Vendor != nil {
+							modelVendor = *choice.Vendor
+						}
+						r.modelVendors[harness][choice.Model] = modelVendor
 					}
 					byRole[role][complexity] = append(byRole[role][complexity], Choice{Model: choice.Model, Effort: choice.Effort})
 				}
@@ -263,27 +267,20 @@ func ShippedVendor(harness, model string) string { return Shipped().Vendor(harne
 // Harnesses returns the harnesses of the registry in the order of the file.
 func (r *Registry) Harnesses() []string { return slices.Clone(r.order) }
 
-// Vendor returns the vendor of a model choice of a harness: the vendor that a choice of the model
-// names, the vendor of a known model family on Cursor, or the harness's vendor.
-// An empty model is the adapter's default, of the harness's vendor.
-// A harness that the registry does not hold has its default vendor, or is its own vendor.
+// Vendor returns the vendor of a catalogued model or of a known model family. An
+// adapter default with no verified model identifier has a known vendor only on
+// Claude Code and Codex.
 func (r *Registry) Vendor(harness, model string) string {
-	if vendor, ok := r.modelVendors[harness][model]; ok && model != "" {
-		return vendor
+	switch {
+	case strings.HasPrefix(model, "claude-"):
+		return "anthropic"
+	case strings.HasPrefix(model, "gemini-"):
+		return "google"
+	case strings.HasPrefix(model, "gpt-"):
+		return "openai"
 	}
-	if harness == "cursor" {
-		// Cursor adds options in brackets to upstream model names.
-		switch {
-		case strings.HasPrefix(model, "claude-"):
-			return "anthropic"
-		case strings.HasPrefix(model, "gemini-"):
-			return "google"
-		case strings.HasPrefix(model, "gpt-"):
-			return "openai"
-		}
+	if model == "" && (harness == "claude" || harness == "codex") {
+		return cmp.Or(r.vendors[harness], defaultVendors[harness])
 	}
-	if vendor, ok := r.vendors[harness]; ok {
-		return vendor
-	}
-	return cmp.Or(defaultVendors[harness], harness)
+	return r.modelVendors[harness][model]
 }

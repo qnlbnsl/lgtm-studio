@@ -4,7 +4,7 @@
 import { composerDrafts } from './drafts';
 import { MIN, HOUR, DAY, persist, FRAMED, live, store } from './lib';
 import type {
-  Agent, Channel, Epic, Harness, Id, Machine, Post, Prefs, Project, Repo, Request, Settings, Sprint, State, Status, Subscription, Task, Team, ThreadItem, ToolLine,
+  Agent, Channel, Epic, Harness, Id, Machine, Post, Prefs, Project, Repo, Request, Route, Settings, Sprint, State, Status, Subscription, Task, Team, ThreadItem, ToolLine,
 } from './types';
 
 /** The share of an agent's context window from which every place that shows it turns amber (issue 1551). */
@@ -43,13 +43,13 @@ export const ROLES: Record<string, { label: string; icon: string }> = {
 };
 export const TASK_STATES: Record<string, string> = { queue: 'Queued', active: 'Active', review: 'In review', blocked: 'Blocked', done: 'Done' };
 export const KIND_LABEL: Record<string, string> = { question: 'Question', approval: 'Approval', merge: 'Merge', failed: 'Failed start' };
-export const HARNESS_ORDER: readonly string[] = ['claude', 'codex', 'gemini', 'cursor'];
+export const HARNESS_ORDER: readonly string[] = ['claude', 'codex', 'antigravity', 'cursor'];
 
 function createHarnessCatalog(): Record<string, Harness> {
   return {
     claude: { name: 'Claude Code', models: ['Fable 5.2', 'Opus 5.5', 'Sonnet 5.5', 'Haiku 5.5'], efforts: ['Low', 'Medium', 'High', 'Max'], noEffort: ['Haiku 5.5'], runMode: 'ACP' },
     codex: { name: 'Codex', models: ['GPT-6.1 Sol', 'GPT-6 Luna'], efforts: ['Low', 'Medium', 'High'], noEffort: [], runMode: 'ACP' },
-    gemini: { name: 'Gemini CLI', models: [], efforts: [], noEffort: [], runMode: 'ACP' },
+    antigravity: { name: 'Antigravity CLI', models: ['Gemini 4 Hydrogen'], efforts: ['Low', 'Medium', 'High', 'Extra high'], noEffort: [], runMode: 'ACP' },
     cursor: { name: 'Cursor', models: [], efforts: [], noEffort: [], runMode: 'ACP' },
   };
 }
@@ -633,10 +633,20 @@ export const threadOf = (s: State, aid: Id): ThreadItem[] => s.threads[aid] || (
  */
 export const repositoryOfProject = (s: State, projectId: Id): Id | undefined =>
   (s.agents.find((a) => a.role === 'repository-agent' && a.project === projectId) as (Agent & { repo?: Id }) | undefined)?.repo;
+const projectConversationPath = (projectId: Id, agentId?: Id): string =>
+  `/p/${encodeURIComponent(projectId)}/conversation${agentId ? '/' + encodeURIComponent(agentId) : ''}`;
+
+export function legacyChatPath({ parts, query }: Route): string | undefined {
+  const [scope, projectId, view, agentId] = parts;
+  if (scope !== 'p' || !projectId || view !== 'chat' || parts.length > 4) return;
+  const search = query.toString();
+  return projectConversationPath(projectId, agentId) + (search ? '?' + search : '');
+}
+
 export const routeForAgent = (s: State, a: Agent): string => {
   if (a.project.startsWith(MAIN)) return '/r/' + a.project.slice(MAIN.length);
   const repo = repositoryOfProject(s, a.project);
-  return repo ? '/r/' + repo : `/p/${a.project}/conversation/${a.id}`;
+  return repo ? '/r/' + repo : projectConversationPath(a.project, a.id);
 };
 /** The address of a task: it opens inside the Tasks tab of its sprint. */
 export const taskPath = (t: Task): string => `/p/${t.project}/sprint/${t.sprint}/tasks/${t.id}`;
@@ -646,7 +656,7 @@ export const taskPathById = (pid: Id, id: Id): string => { const t = store.state
 // A request of the repository agent, or of one of its workers, opens on the repository's page.
 export const threadRouteForRequest = (s: State, r: Request): string => {
   const repo = repositoryOfProject(s, r.project);
-  return repo ? `/r/${repo}?req=${r.id}` : `/p/${r.project}/conversation/${r.agent}?req=${r.id}`;
+  return (repo ? `/r/${repo}` : projectConversationPath(r.project, r.agent)) + '?' + new URLSearchParams({ req: r.id });
 };
 // One question in the Questions view of its project. The view is on only where the shell has it,
 // which is the mock. Elsewhere a question's card still opens its details in place.

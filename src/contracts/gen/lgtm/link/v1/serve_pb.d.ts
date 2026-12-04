@@ -70,6 +70,14 @@ export declare type ServeRequest = Message<"lgtm.link.v1.ServeRequest"> & {
      */
     value: CallCredit;
     case: "credit";
+  } | {
+    /**
+     * A snapshot from the owner shell on a live terminal call. It uses one chunk of credit.
+     *
+     * @generated from field: lgtm.link.v1.TerminalContextReport terminal_context = 6;
+     */
+    value: TerminalContextReport;
+    case: "terminalContext";
   } | { case: undefined; value?: undefined };
 };
 
@@ -80,11 +88,17 @@ export declare type ServeRequest = Message<"lgtm.link.v1.ServeRequest"> & {
 export declare const ServeRequestSchema: GenMessage<ServeRequest>;
 
 /**
- * ServeOpen opens the service stream. It carries nothing.
+ * ServeOpen opens the service stream and advertises optional checkout operations.
  *
  * @generated from message lgtm.link.v1.ServeOpen
  */
 export declare type ServeOpen = Message<"lgtm.link.v1.ServeOpen"> & {
+  /**
+   * True when the machine supports the GitRemote call and the PushCheckout command.
+   *
+   * @generated from field: bool git_remote = 1;
+   */
+  gitRemote: boolean;
 };
 
 /**
@@ -463,6 +477,14 @@ export declare type MachineCall = Message<"lgtm.link.v1.MachineCall"> & {
      */
     value: ReadOwnSettings;
     case: "readOwnSettings";
+  } | {
+    /**
+     * Fetch, fast-forward, or reconcile an earlier remote operation.
+     *
+     * @generated from field: lgtm.link.v1.GitRemote git_remote = 43;
+     */
+    value: GitRemote;
+    case: "gitRemote";
   } | { case: undefined; value?: undefined };
 };
 
@@ -762,6 +784,14 @@ export declare type CallReply = Message<"lgtm.link.v1.CallReply"> & {
      */
     value: OwnSettings;
     case: "readOwnSettings";
+  } | {
+    /**
+     * The result of the remote operation.
+     *
+     * @generated from field: lgtm.link.v1.GitRemoteResult git_remote = 43;
+     */
+    value: GitRemoteResult;
+    case: "gitRemote";
   } | { case: undefined; value?: undefined };
 };
 
@@ -1269,6 +1299,13 @@ export declare type GitStatusReply = Message<"lgtm.link.v1.GitStatusReply"> & {
    * @generated from field: optional lgtm.link.v1.GitMergeState merge = 7;
    */
   merge?: GitMergeState | undefined;
+
+  /**
+   * The branch's configured remote upstream, when present.
+   *
+   * @generated from field: lgtm.link.v1.GitUpstream upstream = 8;
+   */
+  upstream?: GitUpstream | undefined;
 };
 
 /**
@@ -1276,6 +1313,142 @@ export declare type GitStatusReply = Message<"lgtm.link.v1.GitStatusReply"> & {
  * Use `create(GitStatusReplySchema)` to create a new message.
  */
 export declare const GitStatusReplySchema: GenMessage<GitStatusReply>;
+
+/**
+ * GitUpstream identifies the configured remote and its full refs/heads/ destination.
+ *
+ * @generated from message lgtm.link.v1.GitUpstream
+ */
+export declare type GitUpstream = Message<"lgtm.link.v1.GitUpstream"> & {
+  /**
+   * The configured remote's name.
+   *
+   * @generated from field: string remote = 1;
+   */
+  remote: string;
+
+  /**
+   * The full branch ref at that remote.
+   *
+   * @generated from field: string ref = 2;
+   */
+  ref: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.GitUpstream.
+ * Use `create(GitUpstreamSchema)` to create a new message.
+ */
+export declare const GitUpstreamSchema: GenMessage<GitUpstream>;
+
+/**
+ * GitRemoteSpec names the accepted checkout state and configured upstream.
+ *
+ * @generated from message lgtm.link.v1.GitRemoteSpec
+ */
+export declare type GitRemoteSpec = Message<"lgtm.link.v1.GitRemoteSpec"> & {
+  /**
+   * The short local branch name.
+   *
+   * @generated from field: string expected_branch = 1;
+   */
+  expectedBranch: string;
+
+  /**
+   * The full local object name accepted by the server.
+   *
+   * @generated from field: string expected_head = 2;
+   */
+  expectedHead: string;
+
+  /**
+   * The branch's configured remote upstream.
+   *
+   * @generated from field: lgtm.link.v1.GitUpstream upstream = 3;
+   */
+  upstream?: GitUpstream | undefined;
+};
+
+/**
+ * Describes the message lgtm.link.v1.GitRemoteSpec.
+ * Use `create(GitRemoteSpecSchema)` to create a new message.
+ */
+export declare const GitRemoteSpecSchema: GenMessage<GitRemoteSpec>;
+
+/**
+ * GitRemote uses MachineCall.checkout_path and the stable operation identifier.
+ *
+ * @generated from message lgtm.link.v1.GitRemote
+ */
+export declare type GitRemote = Message<"lgtm.link.v1.GitRemote"> & {
+  /**
+   * The requested remote operation.
+   *
+   * @generated from field: lgtm.link.v1.GitRemoteOperation operation = 1;
+   */
+  operation: GitRemoteOperation;
+
+  /**
+   * The accepted source and configured upstream.
+   *
+   * @generated from field: lgtm.link.v1.GitRemoteSpec spec = 2;
+   */
+  spec?: GitRemoteSpec | undefined;
+
+  /**
+   * The tracked repository folder on the machine for scoped credential requests.
+   *
+   * @generated from field: string folder_id = 3;
+   */
+  folderId: string;
+
+  /**
+   * The durable identifier issued for this operation.
+   *
+   * @generated from field: string operation_id = 4;
+   */
+  operationId: string;
+
+  /**
+   * Check for the effect of an earlier dispatch. Never start the write on this path.
+   *
+   * @generated from field: bool reconcile_only = 5;
+   */
+  reconcileOnly: boolean;
+};
+
+/**
+ * Describes the message lgtm.link.v1.GitRemote.
+ * Use `create(GitRemoteSchema)` to create a new message.
+ */
+export declare const GitRemoteSchema: GenMessage<GitRemote>;
+
+/**
+ * GitRemoteResult records the outcome and the resulting checkout head or remote tip, when known.
+ *
+ * @generated from message lgtm.link.v1.GitRemoteResult
+ */
+export declare type GitRemoteResult = Message<"lgtm.link.v1.GitRemoteResult"> & {
+  /**
+   * The machine's observed operation state.
+   *
+   * @generated from field: lgtm.link.v1.GitRemoteState state = 1;
+   */
+  state: GitRemoteState;
+
+  /**
+   * The resulting object name when the machine knows it.
+   *
+   * @generated from field: optional string head = 2;
+   */
+  head?: string | undefined;
+};
+
+/**
+ * Describes the message lgtm.link.v1.GitRemoteResult.
+ * Use `create(GitRemoteResultSchema)` to create a new message.
+ */
+export declare const GitRemoteResultSchema: GenMessage<GitRemoteResult>;
 
 /**
  * GitChange is one changed path.
@@ -2316,6 +2489,78 @@ export declare type TerminalOpened = Message<"lgtm.link.v1.TerminalOpened"> & {
 export declare const TerminalOpenedSchema: GenMessage<TerminalOpened>;
 
 /**
+ * TerminalContextReport carries a keeper's latest screened labels, independently of its output.
+ * Each open or attach replays the latest snapshot, followed by changes.
+ *
+ * @generated from message lgtm.link.v1.TerminalContextReport
+ */
+export declare type TerminalContextReport = Message<"lgtm.link.v1.TerminalContextReport"> & {
+  /**
+   * The identifier of the server's open or attach call.
+   *
+   * @generated from field: string call_id = 1;
+   */
+  callId: string;
+
+  /**
+   * A positive sequence that increases for every change in this keeper.
+   *
+   * @generated from field: uint64 sequence = 2;
+   */
+  sequence: bigint;
+
+  /**
+   * The shell's absolute directory, at most 1,024 bytes. Empty when unavailable.
+   *
+   * @generated from field: string directory = 3;
+   */
+  directory: string;
+
+  /**
+   * The checkout state in that directory, if the shell reported one.
+   *
+   * @generated from oneof lgtm.link.v1.TerminalContextReport.git_ref
+   */
+  gitRef: {
+    /**
+     * The branch name, at most 256 bytes.
+     *
+     * @generated from field: string branch = 4;
+     */
+    value: string;
+    case: "branch";
+  } | {
+    /**
+     * The hexadecimal object identifier of a detached head.
+     *
+     * @generated from field: string detached_head = 5;
+     */
+    value: string;
+    case: "detachedHead";
+  } | { case: undefined; value?: undefined };
+
+  /**
+   * The active foreground command name, at most 64 bytes. Empty at the prompt.
+   *
+   * @generated from field: string command = 6;
+   */
+  command: string;
+
+  /**
+   * True when the directory is only where the keeper started the shell.
+   *
+   * @generated from field: bool starting_directory = 7;
+   */
+  startingDirectory: boolean;
+};
+
+/**
+ * Describes the message lgtm.link.v1.TerminalContextReport.
+ * Use `create(TerminalContextReportSchema)` to create a new message.
+ */
+export declare const TerminalContextReportSchema: GenMessage<TerminalContextReport>;
+
+/**
  * ResizeTerminal resizes a terminal. Sprint C.
  *
  * @generated from message lgtm.link.v1.ResizeTerminal
@@ -2443,6 +2688,37 @@ export declare type ActionFile = Message<"lgtm.link.v1.ActionFile"> & {
    * @generated from field: repeated string unsupported = 5;
    */
   unsupported: string[];
+
+  /**
+   * The workflow's templates for the run name and concurrency group.
+   *
+   * @generated from field: string run_name = 6;
+   */
+  runName: string;
+
+  /**
+   * @generated from field: string concurrency_group = 7;
+   */
+  concurrencyGroup: string;
+
+  /**
+   * @generated from field: string cancel_in_progress = 8;
+   */
+  cancelInProgress: string;
+
+  /**
+   * The event selected when an owner or agent starts the action.
+   *
+   * @generated from field: string manual_event = 9;
+   */
+  manualEvent: string;
+
+  /**
+   * The default dispatch inputs encoded as a JSON object.
+   *
+   * @generated from field: bytes dispatch_defaults = 10;
+   */
+  dispatchDefaults: Uint8Array;
 };
 
 /**
@@ -3316,6 +3592,110 @@ export enum FileKind {
  * Describes the enum lgtm.link.v1.FileKind.
  */
 export declare const FileKindSchema: GenEnum<FileKind>;
+
+/**
+ * GitRemoteOperation selects an operation. Push writes travel through the command queue.
+ *
+ * @generated from enum lgtm.link.v1.GitRemoteOperation
+ */
+export enum GitRemoteOperation {
+  /**
+   * @generated from enum value: GIT_REMOTE_OPERATION_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: GIT_REMOTE_OPERATION_FETCH = 1;
+   */
+  FETCH = 1,
+
+  /**
+   * @generated from enum value: GIT_REMOTE_OPERATION_PULL = 2;
+   */
+  PULL = 2,
+
+  /**
+   * @generated from enum value: GIT_REMOTE_OPERATION_PUSH = 3;
+   */
+  PUSH = 3,
+}
+
+/**
+ * Describes the enum lgtm.link.v1.GitRemoteOperation.
+ */
+export declare const GitRemoteOperationSchema: GenEnum<GitRemoteOperation>;
+
+/**
+ * GitRemoteState names an observed outcome. UNKNOWN keeps the operation open for reconciliation.
+ *
+ * @generated from enum lgtm.link.v1.GitRemoteState
+ */
+export enum GitRemoteState {
+  /**
+   * @generated from enum value: GIT_REMOTE_STATE_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: GIT_REMOTE_STATE_SUCCEEDED = 1;
+   */
+  SUCCEEDED = 1,
+
+  /**
+   * @generated from enum value: GIT_REMOTE_STATE_UP_TO_DATE = 2;
+   */
+  UP_TO_DATE = 2,
+
+  /**
+   * @generated from enum value: GIT_REMOTE_STATE_NO_UPSTREAM = 3;
+   */
+  NO_UPSTREAM = 3,
+
+  /**
+   * @generated from enum value: GIT_REMOTE_STATE_CHANGED = 4;
+   */
+  CHANGED = 4,
+
+  /**
+   * @generated from enum value: GIT_REMOTE_STATE_DIRTY = 5;
+   */
+  DIRTY = 5,
+
+  /**
+   * @generated from enum value: GIT_REMOTE_STATE_BUSY = 6;
+   */
+  BUSY = 6,
+
+  /**
+   * @generated from enum value: GIT_REMOTE_STATE_DIVERGED = 7;
+   */
+  DIVERGED = 7,
+
+  /**
+   * @generated from enum value: GIT_REMOTE_STATE_FAILED = 8;
+   */
+  FAILED = 8,
+
+  /**
+   * @generated from enum value: GIT_REMOTE_STATE_UNKNOWN = 9;
+   */
+  UNKNOWN = 9,
+
+  /**
+   * @generated from enum value: GIT_REMOTE_STATE_PROTECTED = 10;
+   */
+  PROTECTED = 10,
+
+  /**
+   * @generated from enum value: GIT_REMOTE_STATE_UNSUPPORTED = 11;
+   */
+  UNSUPPORTED = 11,
+}
+
+/**
+ * Describes the enum lgtm.link.v1.GitRemoteState.
+ */
+export declare const GitRemoteStateSchema: GenEnum<GitRemoteState>;
 
 /**
  * DiffSide is which difference of a file to read.

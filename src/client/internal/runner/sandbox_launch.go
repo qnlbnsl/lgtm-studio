@@ -526,6 +526,7 @@ func sandboxCommand(launch adapterLaunch, env []string, dir *os.File) (*exec.Cmd
 		SearchPath: environmentValue(env, "PATH"), Members: members,
 		ClientProgram: box.ClientProgram, ToolSocket: box.ToolSocket, ReadOnlyFolders: box.ReadOnlyFolders,
 		AttachmentsFolder: box.AttachmentsFolder, RelaySocket: box.RelaySocket,
+		AntigravityPathFilter: launch.Harness == antigravityHarness,
 	}
 	if signIn := launch.SignIn; signIn != nil {
 		spec.HarnessFolder = signIn.Home

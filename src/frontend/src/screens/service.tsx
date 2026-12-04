@@ -1,5 +1,5 @@
 import { errorText } from '../live/reads';
-import { AddHarness, SUPPORTED } from './harness-catalog';
+import { AddHarness, SUPPORTED, installCommands } from './harness-catalog';
 import * as liveGit from '../live/git';
 import * as signInUi from '../live/signin';
 // The service pages: Machines, Harnesses, Notifications and Service settings,
@@ -22,7 +22,7 @@ import { PermissionLevel } from '@lgtm/api/agents';
 import { ClientIsolationKind, ClientIsolationState, type ClientIsolation } from '@lgtm/api/clients';
 import { GithubAccountKind, GithubMode } from '@lgtm/api/connections';
 import { agentChoicesPending, agentLevelPending, permissionSettingsPending, setAgentChoicesOnServer, setPermissionSettingsOnServer } from '../server/agent-actions';
-import { agentChoiceMenus, currentChoices, currentMachine, retainedAgent } from '../server/agent-records';
+import { agentChoiceMenus, currentChoices, currentMachine, repositoryAgentOf, retainedAgent } from '../server/agent-records';
 import { agentActionFailure, agentActionUnresolved } from '../server/agent-copy';
 import {
   authorizeGitHubApp, connectGitHub as connectAccount, connectionsOffered, disconnectGitHub, githubRepositoryOwner,
@@ -34,7 +34,7 @@ import { realLeadChoiceOptions, resolveRealLeadChoice } from '../project-lead';
 import { MainBranch } from './main-branch';
 import { currentPermissionSettings, permissionLevel, permissionMode, requestsOffered } from '../server/requests';
 import {
-  addRepository, defaultFolderMachine, folderFailure, folderIntent, folderMachineRemoved, folderNetwork,
+  addRepository, addedFolderDialog, defaultFolderMachine, folderFailure, folderIntent, folderMachineRemoved, folderNetwork,
   folderRejected, folderRepositoryMissing, inspectFolder, type FolderIntent,
 } from '../server/folders';
 import { Avatar, Menu, Dialog, registerDialog, Empty, NotConnected, StateWord, CodeBox, SettingHelp } from '../ui';
@@ -53,7 +53,7 @@ import { harnessName, machineHarnessLine, machineHarnesses } from '../harnesses'
 import { ModelsOfWork } from '../models';
 import * as settings from '../server/settings';
 import * as notify from '../server/notifications';
-import { NtfyCarrierSchema, QuietHoursSchema } from '@lgtm/api/notifications';
+import { EmailCarrierSchema, NtfyCarrierSchema, QuietHoursSchema, SmtpTls, type EmailCarrier } from '@lgtm/api/notifications';
 import { onServer } from '../server/api';
 import { terminalsOffered } from '../server/terminals';
 import { create } from '@bufbuild/protobuf';
@@ -94,15 +94,34 @@ export function seedService(st: State): void {
     usage: { pct: 67, resetsAt: T + 4 * DAY }, weekly: 67, window: { pct: 100, resetsAt: T + 1 * HOUR + 40 * MIN }, model: 'Sonnet 5.5',
   });
 
-  Object.assign(st.harnessCatalog, {
-    gemini: { name: 'Gemini CLI', models: [], efforts: [], noEffort: [], runMode: 'ACP' },
-    cursor: { name: 'Cursor', models: [], efforts: [], noEffort: [], runMode: 'ACP' },
-  });
   for (const [id, h] of Object.entries(st.harnessCatalog)) {
-    const pkg = ({ claude: '@anthropic-ai/claude-code@2.1.325', gemini: '@google/gemini-cli@0.68.0' } as Record<string, string>)[id];
-    Object.assign(h, { installed: ['claude', 'codex'].includes(id), version: ({ claude: '2.4.1', codex: '0.61.0' } as Record<string, string>)[id] ?? null, defaultModel: h.models[0] || '', defaultEffort: h.efforts[1] || '' });
-    h.recipe = { automatic: id === 'gemini', packages: pkg ? [pkg] : [], commands: id === 'codex' ? [] : [id === 'claude' ? `npm install -g ${pkg}` : pkg ? `'/usr/local/bin/node' '/usr/local/lib/node_modules/npm/bin/npm-cli.js' 'ci' '--prefix' '/home/maya/.local/share/lgtm/harnesses/${id}' '--registry' 'https://registry.npmjs.org' '--ignore-scripts' '--no-audit' '--no-fund'` : 'curl https://cursor.com/install -fsS | bash'], source: ({ claude: 'https://code.claude.com/docs/en/setup', codex: '', gemini: 'https://geminicli.com/docs/get-started/installation/', cursor: 'https://cursor.com/docs/cli/installation' } as Record<string, string>)[id], signInCommand: ({ claude: 'claude auth login', codex: 'codex login', gemini: 'gemini', cursor: 'agent login' } as Record<string, string>)[id], reason: id === 'codex' ? tx('service.seed_service.codex_is_bundled_there_is_nothing') : ['claude', 'cursor'].includes(id) ? tx('service.seed_service.run_the_official_installer_in_your') : tx('service.seed_service.install_scripts_are_disabled_the_committed') };
+    Object.assign(h, {
+      installed: ['claude', 'codex'].includes(id),
+      version: ({ claude: '2.4.1', codex: '0.61.0' } as Record<string, string>)[id] ?? null,
+      defaultModel: h.models[0] || '',
+      defaultEffort: id === 'antigravity' ? 'High' : h.efforts[1] || '',
+    });
   }
+  const claudePackage = '@anthropic-ai/claude-code@2.1.325';
+  const pin = SUPPORTED.antigravity!;
+  st.harnessCatalog.claude!.recipe = {
+    automatic: false, packages: [claudePackage], commands: ['npm install -g ' + claudePackage],
+    source: 'https://code.claude.com/docs/en/setup', signInCommand: 'claude auth login',
+    reason: tx('service.seed_service.run_the_official_installer_in_your'),
+  };
+  st.harnessCatalog.codex!.recipe = {
+    automatic: false, packages: [], commands: [], source: '', signInCommand: 'codex login',
+    reason: tx('service.seed_service.codex_is_bundled_there_is_nothing'),
+  };
+  st.harnessCatalog.antigravity!.recipe = {
+    automatic: true, packages: [], commands: installCommands('antigravity', pin),
+    source: pin.site, signInCommand: 'agy acp --login --disable-telemetry',
+  };
+  st.harnessCatalog.cursor!.recipe = {
+    automatic: false, packages: [], commands: ['curl https://cursor.com/install -fsS | bash'],
+    source: 'https://cursor.com/docs/cli/installation', signInCommand: 'agent login',
+    reason: tx('service.seed_service.run_the_official_installer_in_your'),
+  };
 
   // What the bell has shown, newest first, and whether each one reached the phone.
   const notes: Notification[] = st.requests.map((r) => ({ id: 'n-' + r.id, ts: r.createdAt, kind: r.kind, title: r.title, request: r.id, project: r.project, agent: r.agent, read: r.status !== 'open', delivery: 'off' }));
@@ -833,7 +852,10 @@ function WatchedAddRepository({ s, d }: DialogProps) {
       setProgress(null);
       update((st) => {
         st.expanded['repo:' + repo.id] = true;
-        st.dialog = d.back ? { ...d.back, machine: machine.id, repo: repo.id } : null;
+        st.dialog = addedFolderDialog({
+          repo: repo.id, machine: machine.id, back: d.back,
+          offerAgent: !!st.server.agentMode && !repositoryAgentOf(st, repo.id),
+        });
       });
       act.toast(tx('service.watched_add_repository.added_name_on_name_2', { name: repo.name, name_2: machine.name }));
     } else if (snapshot.openedAt > saved.receivedAt) {
@@ -1660,14 +1682,24 @@ function AddSubscription({ s, d }: DialogProps) {
   const [name, setName] = useState(''), [home, setHome] = useState(''), [machine, setMachine] = useState('studio');
   const [recipe, setRecipe] = useState<HarnessRecipe | null | undefined>(live.on ? null : h.recipe), [result, setResult] = useState<InstallResult | null>(null), [step, setStep] = useState(h.installed ? 'account' : 'install');
   const [pending, setPending] = useState(false), [error, setError] = useState(''), [account, setAccount] = useState<Subscription | null>(null);
-  const separateSupported = ['claude', 'codex', 'gemini'].includes(harness);
+  const antigravity = harness === 'antigravity';
+  const separateSupported = ['claude', 'codex'].includes(harness);
   const [folder, setFolder] = useState(separateSupported && s.subscriptions.some(x => x.harness === harness && !x.home) ? 'separate' : 'existing');
   const terminal = signInUi.useSignIn();
   const close = () => { terminal.stop(); act.closeDialog(); };
   useEffect(() => { if (live.on && step === 'install') liveGit.harnessRecipe(harness).then(setRecipe).catch((e) => setError(errorText(e))); }, [harness]);
   const install = async () => { setPending(true); setError(''); try {
     if (live.on) setResult(await liveGit.installHarness(harness));
-    else { const next: InstallResult = { state: 'installed', installation: { installed: true, version: 'Sample installation' }, output: '' }; update(() => { Object.assign(h, next.installation); const m = machineOf(s, machine); if (m?.status === 'online') { m.harnesses ||= {}; m.harnesses[harness] = tx('service.add_subscription.sample_installation'); } }); setResult(next); }
+    else {
+      const version = antigravity ? SUPPORTED.antigravity!.version : tx('service.add_subscription.sample_installation');
+      const installation = { installed: true, version };
+      update(() => {
+        Object.assign(h, installation);
+        const m = machineOf(s, machine);
+        if (m?.status === 'online') { m.harnesses ||= {}; m.harnesses[harness] = version; }
+      });
+      setResult({ state: 'installed', installation, output: '' });
+    }
   } catch (e) { setError(errorText(e)); } finally { setPending(false); } };
   const check = async () => { setPending(true); try { if (live.on) await liveGit.checkHarnesses(); if (h.installed || HARNESSES[harness]?.installed) { setStep('account'); setResult(null); } } finally { setPending(false); } };
   const dup = s.subscriptions.some((x) => x.id !== account?.id && x.harness === harness && (live.on || x.machine === machine) && x.name.toLowerCase() === name.trim().toLowerCase());
@@ -1693,10 +1725,11 @@ function AddSubscription({ s, d }: DialogProps) {
       </> : <button type="submit" class="btn primary" disabled={!!why || pending || !!account}>{tx('service.add_subscription.add_account')}</button>}
     </>}>
     {step === 'install' ? <>
-      <p>{tx('service.add_subscription.name_must_be_installed_before_adding', { name: h.name })}</p>
+      {antigravity ? <p>{tx('harness_catalog.install_harness.version')} <span class="num">{SUPPORTED.antigravity!.version}</span></p>
+        : <p>{tx('service.add_subscription.name_must_be_installed_before_adding', { name: h.name })}</p>}
       {recipe && <>
         <CodeBox text={recipe.commands.join('\n')} label={tx('service.add_subscription.install_recipe')} />
-        <p class="muted">{recipe.packages.join(', ')}</p>
+        {recipe.packages.length > 0 && <p class="muted">{recipe.packages.join(', ')}</p>}
         <p><a class="link" href={recipe.source} target="_blank" rel="noreferrer">{tx('service.add_subscription.official_installation_documentation')}</a></p>
         {recipe.reason && <p>{recipe.reason}</p>}
       </>}
@@ -1718,7 +1751,7 @@ function AddSubscription({ s, d }: DialogProps) {
           {s.machines.map((x) => <option value={x.id} disabled={x.status !== 'online'}>{x.name}{x.status !== 'online' ? tx('service.add_subscription.offline') : ''}</option>)}
         </select>
       </div>}
-        <fieldset class="signin-folders" disabled={!!account || pending}>
+        {!antigravity && <fieldset class="signin-folders" disabled={!!account || pending}>
           <legend>{tx('service.add_subscription.login_folder')}</legend>
           <label>
             <input type="radio" name="as-folder" value="existing" checked={folder === 'existing'} onChange={() => setFolder('existing')} />
@@ -1736,15 +1769,15 @@ function AddSubscription({ s, d }: DialogProps) {
             </label>
             <input id="as-home" aria-label={tx('service.add_subscription.absolute_login_folder')} class="input mono" value={home} onInput={(e) => { setFolder('advanced'); setHome(e.currentTarget.value); }} />
           </details>
-        </fieldset>
-        <p>{tx('service.add_subscription.sign_in_here_or_run_the')}</p>
+        </fieldset>}
+        {!antigravity && <p>{tx('service.add_subscription.sign_in_here_or_run_the')}</p>}
         <CodeBox text={h.signInCommand || h.recipe?.signInCommand || 'Use the harness’s own sign-in command.'} label={tx('service.add_subscription.sign_in_command')} />
         <button type="button" class="btn primary" disabled={!!why || pending || terminal.pending || terminal.running} onClick={() => add(true)}>
           {tx('service.add_subscription.sign_in_here')}
         </button>
         {h.recipe?.signInSource && <p><a class="link" href={h.recipe.signInSource} target="_blank" rel="noreferrer">{tx('service.add_subscription.official_sign_in_documentation')}</a></p>}
       </>}
-    {terminal.session && <signInUi.TerminalPanel terminal={terminal} />}
+    {terminal.session && <signInUi.TerminalPanel terminal={terminal} showHint={!antigravity} />}
     {!terminal.session && terminal.error && <p role="alert">{tx('service.add_subscription.error_you_can_use_the_command', { error: terminal.error })}</p>}
     {error && <p role="alert" class="error-text">{error}</p>}
   </Dialog>;
@@ -1753,6 +1786,7 @@ registerDialog('add-subscription', AddSubscription);
 
 function HarnessSignIn({ s, d }: DialogProps) {
   const account = s.subscriptions.find((x) => x.id === d.account), h: Harness | undefined = HARNESSES[account?.harness as string];
+  const antigravity = account?.harness === 'antigravity';
   const [check, setCheck] = useState<SignInCheck | null>(null), [error, setError] = useState(''), [pending, setPending] = useState(false);
   const terminal = signInUi.useSignIn();
   const close = () => { terminal.stop(); act.closeDialog(); };
@@ -1762,14 +1796,14 @@ function HarnessSignIn({ s, d }: DialogProps) {
     <button type="button" class="btn" onClick={close}>{tx('service.harness_sign_in.done')}</button>
     <button type="button" class="btn" disabled={pending || terminal.running} onClick={again}>{tx('service.harness_sign_in.check_again')}</button>
   </>}>
-    <p>{tx('service.harness_sign_in.sign_in_here_or_run_this')}</p>
+    {!antigravity && <p>{tx('service.harness_sign_in.sign_in_here_or_run_this')}</p>}
     <CodeBox text={check?.signInCommand || h?.signInCommand || h?.recipe?.signInCommand || ''} label={tx('service.harness_sign_in.sign_in_command')} />
-    <p class="hint">{tx('service.harness_sign_in.login_folder')}{signInUi.folderLabel(account)}.</p>
+    {!antigravity && <p class="hint">{tx('service.harness_sign_in.login_folder')}{signInUi.folderLabel(account)}.</p>}
     <button type="button" class="btn primary" disabled={pending || terminal.pending || terminal.running || !account} onClick={() => terminal.start(account!)}>
       {tx('service.harness_sign_in.sign_in_here')}
     </button>
     {h?.recipe?.signInSource && <p><a class="link" href={h.recipe.signInSource} target="_blank" rel="noreferrer">{tx('service.harness_sign_in.official_sign_in_documentation')}</a></p>}
-    {terminal.session ? <signInUi.TerminalPanel terminal={terminal} /> : check && <p role="status">{signInUi.checkWords(check)}</p>}
+    {terminal.session ? <signInUi.TerminalPanel terminal={terminal} showHint={!antigravity} /> : check && <p role="status">{signInUi.checkWords(check)}</p>}
     {(error || terminal.error) && !terminal.session && <p role="alert">{tx('service.harness_sign_in.error_use_the_command_in_your', { error: error || terminal.error })}</p>}
   </Dialog>;
 }
@@ -1962,7 +1996,6 @@ export function Notifications({ s }: ScreenProps) {
 }
 
 // ---- notifications on a server (sprint E of the rest of the website) ----------------------------------------------
-// ntfy is the only carrier, by the owner's decision of 2026-12-02, so the page shows no email section on a server.
 const SERVER_EVENTS: [event: notify.NotifyEvent, label: string, hint: string][] = [
   [notify.NotifyEvent.QUESTION, EVENTS[0]![1], EVENTS[0]![2]],
   [notify.NotifyEvent.APPROVAL, EVENTS[1]![1], EVENTS[1]![2]],
@@ -1978,14 +2011,22 @@ const SERVER_KIND: Partial<Record<notify.NotifyEvent, string>> = {
   [notify.NotifyEvent.AGENT_FAILED]: 'failed', [notify.NotifyEvent.SPRINT_DONE]: 'sprint',
 };
 const serverKindLabel = (event: notify.NotifyEvent): string =>
-  NOTE_KIND[SERVER_KIND[event] ?? ''] ?? SERVER_EVENTS.find((x) => x[0] === event)?.[1] ?? tx('service.notification_settings.attention_needed');
+  event === notify.NotifyEvent.NIGHTLY_RUN ? tx('notifications.nightly_run')
+    : NOTE_KIND[SERVER_KIND[event] ?? ''] ?? SERVER_EVENTS.find((x) => x[0] === event)?.[1] ?? tx('service.notification_settings.attention_needed');
 const SERVER_DELIVERY: Partial<Record<notify.DeliveryState, string>> = {
   [notify.DeliveryState.SENT]: 'sent', [notify.DeliveryState.FAILED]: 'failed', [notify.DeliveryState.HELD]: 'quiet',
   [notify.DeliveryState.NO_CARRIER]: 'off', [notify.DeliveryState.PENDING]: 'pending',
+  [notify.DeliveryState.UNCERTAIN]: 'uncertain',
 };
-const deliveryWords = (key: string): [string, string] => key === 'pending' ? [tx('notifications.pending'), 'muted'] : DELIVERY[key] || DELIVERY.off!;
-async function saveNotify(edit: (next: notify.NotificationSettings) => void, token?: notify.TokenChange): Promise<boolean> {
-  const result = await notify.saveNotificationSettings(edit, token);
+const deliveryWords = (key: string): [string, string] => {
+  if (key === 'pending') return [tx('notifications.pending'), 'muted'];
+  if (key === 'uncertain') return [tx('notifications.uncertain'), 'error-text'];
+  return DELIVERY[key] || DELIVERY.off!;
+};
+const carrierName = (carrier: notify.NotifyCarrier) => carrier === notify.NotifyCarrier.EMAIL
+  ? tx('service.notification_settings.email') : tx('service.notification_settings.ntfy');
+async function saveNotify(edit: (next: notify.NotificationSettings) => void, token?: notify.TokenChange, smtp?: notify.SmtpChange): Promise<boolean> {
+  const result = await notify.saveNotificationSettings(edit, token, smtp);
   if (result.refused) act.toast(result.refused, 'error');
   return result.stored;
 }
@@ -1996,10 +2037,12 @@ function ServerNotifications(_: ScreenProps) {
   const list = notify.notificationHistory();
   const saving = notify.notificationSettingsSaving();
   const ntfy = set?.ntfy;
-  const on = !!ntfy?.enabled && !!ntfy.server;
+  const ntfyOn = !!ntfy?.enabled && !!ntfy.server;
+  const emailOn = !!set?.email?.enabled;
+  const on = ntfyOn || emailOn;
   const rows = list ?? [];
   const unread = rows.filter((n) => !n.read).length;
-  const failed = rows.filter((n) => n.state === notify.DeliveryState.FAILED).length;
+  const failed = rows.some((n) => n.state === notify.DeliveryState.FAILED || n.state === notify.DeliveryState.UNCERTAIN);
   const [showAll, setShowAll] = useState(false);
   const shown = showAll ? rows : rows.slice(0, 12);
   const call = (run: () => Promise<unknown>) => { run().catch((error) => act.toast(notify.failure(error), 'error')); };
@@ -2010,6 +2053,7 @@ function ServerNotifications(_: ScreenProps) {
   const setEvent = (event: notify.NotifyEvent, value: boolean) => void saveNotify((next) => {
     next.events = value ? [...new Set([...next.events, event])] : next.events.filter((x) => x !== event);
   });
+  const retry = (id: string, carrier?: notify.NotifyCarrier) => call(() => notify.retryNotification(id, carrier));
   let lastDay: string | null = null;
   return <div class="view-body">
     <div class="page">
@@ -2017,7 +2061,8 @@ function ServerNotifications(_: ScreenProps) {
         <h1 class="page-title">{tx('service.notification_settings.notifications')}</h1>
         <span class="sub row" style="gap:6px">
           <i class={cx('dot', on ? (failed ? 'failed' : 'working') : 'idle')} />
-          {on ? tx('service.notification_settings.sending_to_ntfy_topic', { ntfy_topic: <span class="mono">{ntfy!.topic}</span> }) : tx('service.notification_settings.not_set_up')}
+          {ntfyOn ? tx(emailOn ? 'service.notification_settings.sending_to_ntfy_topic_and_email' : 'service.notification_settings.sending_to_ntfy_topic', { ntfy_topic: <span class="mono">{ntfy!.topic}</span> })
+            : tx(emailOn ? 'service.notification_settings.sending_by_email' : 'service.notification_settings.not_set_up')}
         </span>
       </div>
       <fieldset class="svc-split" disabled={!set || saving} aria-busy={!set || saving} style="border:0;padding:0;margin:0;min-width:0">
@@ -2032,6 +2077,9 @@ function ServerNotifications(_: ScreenProps) {
             </div>}
             {set && <ServerNtfyForm key={`${ntfy?.server}\n${ntfy?.topic}`} settings={set} />}
           </Section>
+          {set?.email && <Section title={tx('service.notification_settings.email')}>
+            <ServerEmailForm key={`${set.email.host}\n${set.email.port}\n${set.email.sender}\n${set.email.recipient}\n${set.email.tls}`} saved={set.email} />
+          </Section>}
           <Section title={tx('service.notification_settings.events')}>
             <div class={cx('svc-rows', !on && 'svc-off')}>
               {SERVER_EVENTS.map(([event, label, hint]) => <Row key={event} label={label} hint={hint || undefined}>
@@ -2055,7 +2103,7 @@ function ServerNotifications(_: ScreenProps) {
                 const d = dayLabel(ts, now); const head = d !== lastDay ? <li class="svc-day" key={'d' + n.id}>{d}</li> : null; lastDay = d;
                 const kind = SERVER_KIND[n.event] ?? 'other';
                 const del = SERVER_DELIVERY[n.state] ?? 'off'; const [dw, dc] = deliveryWords(del);
-                const reasons = n.deliveries.filter((x) => x.reason).map((x) => `ntfy: ${x.reason}`).join(' · ');
+                const reasons = n.deliveries.filter((x) => x.reason).map((x) => `${carrierName(x.carrier)}: ${x.reason}`).join(' · ');
                 return <>
                   {head}
                   <li key={n.id} class={cx('svc-note', !n.read && 'unread', kind === 'failed' && 'failed')}>
@@ -2064,13 +2112,26 @@ function ServerNotifications(_: ScreenProps) {
                     {n.route ? <a class="title truncate" href={href(n.route)} onClick={(e) => { e.preventDefault(); open(n); }}>{n.title}</a>
                       : <span class="title truncate">{n.title}</span>}
                     <span class="from muted truncate">{tx('service.notification_settings.lgtm_studio')}</span>
-                    <span class={cx('del', dc)} title={reasons || (del === 'off' ? tx('service.notification_settings.notifications_were_not_set_up') : null!)}>
+                    {n.carrierDeliveries.length > 0 ? <span class="del" style="display:grid;gap:2px">
+                      {n.carrierDeliveries.map((delivery) => {
+                        const name = carrierName(delivery.carrier);
+                        const [word, color] = deliveryWords(SERVER_DELIVERY[delivery.state] ?? 'off');
+                        const carrierOn = delivery.carrier === notify.NotifyCarrier.EMAIL ? emailOn : ntfyOn;
+                        return <span class={color} key={delivery.carrier} title={delivery.reason || undefined}>
+                          {name} {word}
+                          {delivery.state === notify.DeliveryState.FAILED && <button type="button" class="link" disabled={!carrierOn}
+                            aria-label={tx('notifications.retry_carrier', { carrier: name })} onClick={() => retry(n.id, delivery.carrier)}>
+                            {tx('service.notification_settings.retry')}
+                          </button>}
+                        </span>;
+                      })}
+                    </span> : <span class={cx('del', dc)} title={reasons || (del === 'off' ? tx('service.notification_settings.notifications_were_not_set_up') : null!)}>
                       {del === 'failed' ? <Icon name="circle-alert" size={13} /> : del === 'sent' ? <Icon name="check" size={13} /> : null}
                       {dw}
-                      {del === 'failed' && <button type="button" class="link" onClick={() => { act.toast(tx('service.notification_settings.sending_again')); call(() => notify.retryNotification(n.id)); }}>
+                      {del === 'failed' && <button type="button" class="link" onClick={() => retry(n.id)}>
                         {tx('service.notification_settings.retry')}
                       </button>}
-                    </span>
+                    </span>}
                     <time class="muted">{now - ts < DAY ? clock(ts) : tx('service.notification_settings.ago', { ago: ago(ts, now) })}</time>
                   </li>
                 </>;
@@ -2084,6 +2145,107 @@ function ServerNotifications(_: ScreenProps) {
       </fieldset>
     </div>
   </div>;
+}
+
+function ServerEmailForm({ saved }: { saved: EmailCarrier }) {
+  const [host, setHost] = useState(saved.host);
+  const [port, setPort] = useState(String(saved.port || 465));
+  const [tls, setTLS] = useState(saved.tls || SmtpTls.IMPLICIT);
+  const [sender, setSender] = useState(saved.sender);
+  const [recipient, setRecipient] = useState(saved.recipient);
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
+  const [testing, setTesting] = useState(false);
+  const nextHost = host.trim().toLowerCase();
+  const portNumber = Number(port);
+  const configured = !!saved.host;
+  const relayChanged = nextHost !== saved.host || portNumber !== saved.port || tls !== saved.tls;
+  const replacing = !!username || !!password;
+  const dirty = relayChanged || sender.trim() !== saved.sender || recipient.trim() !== saved.recipient || replacing;
+  const needCredentials = !saved.credentialsSet || relayChanged || replacing;
+  const canSave = dirty && !!nextHost && !!sender.trim() && !!recipient.trim() &&
+    Number.isInteger(portNumber) && portNumber >= 1 && portNumber <= 65535 &&
+    (!needCredentials || (!!username.trim() && !!password));
+  const clearFields = () => {
+    setUsername('');
+    setPassword('');
+  };
+  const save = async () => {
+    if (!canSave) return;
+    const stored = await saveNotify((next) => {
+      next.email = create(EmailCarrierSchema, {
+        host: nextHost, port: portNumber, tls, sender: sender.trim(), recipient: recipient.trim(),
+        enabled: configured ? saved.enabled : true,
+      });
+    }, undefined, replacing ? { username, password } : undefined);
+    if (stored) {
+      clearFields();
+      act.toast(tx('service.email_form.email_settings_saved'), 'ok');
+    }
+  };
+  const clear = async () => {
+    if (await saveNotify((next) => { if (next.email) next.email.enabled = false; }, undefined, { clear: true })) {
+      clearFields();
+    }
+  };
+  const sendTest = async () => {
+    setTesting(true);
+    try {
+      const result = await notify.sendTestNotification(notify.NotifyCarrier.EMAIL);
+      if (result.accepted) act.toast(tx('live.git.send_test.your_mail_server_accepted_the_test'), 'ok');
+      else act.toast(result.reason, result.uncertain ? undefined : 'error');
+    } catch (error) {
+      act.toast(notify.failure(error), 'error');
+    } finally {
+      setTesting(false);
+    }
+  };
+  return <form class="svc-form" aria-label={tx('service.email_form.email_delivery')} onSubmit={(event) => { event.preventDefault(); void save(); }}>
+    {configured && <Row label={tx('service.email_form.email_delivery')}>
+      <Switch on={saved.enabled} label={tx('service.email_form.email_enabled')} disabled={!saved.credentialsSet}
+        onChange={(enabled) => void saveNotify((next) => { if (next.email) next.email.enabled = enabled; })} />
+    </Row>}
+    <div class="field">
+      <label for="smtp-host">{tx('service.email_form.smtp_host')}</label>
+      <input id="smtp-host" class="input mono" value={host} onInput={(event) => setHost(event.currentTarget.value)} autocomplete="off" />
+    </div>
+    <div class="field">
+      <label for="smtp-port">{tx('service.email_form.smtp_port')}</label>
+      <input id="smtp-port" class="input mono" type="number" min="1" max="65535" value={port} onInput={(event) => setPort(event.currentTarget.value)} />
+    </div>
+    <div class="field">
+      <label for="smtp-tls">{tx('service.email_form.connection_security')}</label>
+      <select id="smtp-tls" class="input" value={tls} onChange={(event) => setTLS(Number(event.currentTarget.value))}>
+        <option value={SmtpTls.IMPLICIT}>{tx('service.email_form.tls_from_connection_usually_465')}</option>
+        <option value={SmtpTls.STARTTLS}>{tx('service.email_form.require_starttls_usually_587')}</option>
+      </select>
+    </div>
+    <div class="field">
+      <label for="smtp-username">{tx('service.email_form.mail_user_name')}</label>
+      <input id="smtp-username" class="input" value={username} onInput={(event) => setUsername(event.currentTarget.value)} autocomplete="off" />
+    </div>
+    <div class="field">
+      <label for="smtp-password">{tx('service.email_form.password_or_app_key')}</label>
+      <input id="smtp-password" class="input mono" type="password" value={password} onInput={(event) => setPassword(event.currentTarget.value)} autocomplete="new-password" />
+      {saved.credentialsSet && <span class="hint">{tx('notifications.smtp_credentials_stored')}</span>}
+    </div>
+    <div class="field">
+      <label for="smtp-sender">{tx('service.email_form.sender_address')}</label>
+      <input id="smtp-sender" class="input" type="email" value={sender} onInput={(event) => setSender(event.currentTarget.value)} autocomplete="off" />
+    </div>
+    <div class="field">
+      <label for="smtp-recipient">{tx('service.email_form.recipient_address')}</label>
+      <input id="smtp-recipient" class="input" type="email" value={recipient} onInput={(event) => setRecipient(event.currentTarget.value)} autocomplete="off" />
+    </div>
+    <div class="row" style="flex-wrap:wrap">
+      <button type="submit" class="btn primary" disabled={!canSave}>{tx('service.email_form.save_email')}</button>
+      <button type="button" class="btn" disabled={!saved.credentialsSet || dirty || testing} aria-busy={testing} onClick={() => void sendTest()}>
+        <Icon name="send" size={13} />
+        {tx('service.email_form.send_a_test')}
+      </button>
+      {saved.credentialsSet && <button type="button" class="btn ghost" onClick={() => void clear()}>{tx('service.email_form.clear_password')}</button>}
+    </div>
+  </form>;
 }
 
 function ServerNtfyForm({ settings: set }: { settings: notify.NotificationSettings }) {
@@ -2425,43 +2587,82 @@ function ServerDefaults(props: ScreenProps) {
 function ServerRemote({ s }: ScreenProps) {
   const { record, saving, save } = useServiceSettings();
   const saved = record?.settings.publicAddress ?? '';
-  const [edits, setEdits] = useState<{ proxy?: boolean; address?: string }>({});
-  useEffect(() => setEdits({}), [saved]);
+  const [edits, setEdits] = useState<{ proxy?: boolean; address?: string; enabled?: boolean; port?: number; checkIn?: number }>({});
   const proxy = edits.proxy ?? !!saved; const address = edits.address ?? saved;
+  const managesWebsite = !!record && record.siteApplyState !== settings.SiteApplyState.UNSPECIFIED;
+  const savedEnabled = record?.settings.siteEnabled ?? true;
+  const savedPort = record?.settings.sitePort;
+  const savedCheckIn = record?.settings.siteCheckIntervalSeconds ?? 15;
+  const enabled = edits.enabled ?? savedEnabled;
+  const requestedPort = edits.port ?? savedPort;
+  const checkIn = edits.checkIn ?? savedCheckIn;
   const next = proxy ? address.trim() : '';
-  const dirty = next !== saved || proxy !== !!saved;
-  const bad = proxy ? (address.trim() ? settings.publicAddressProblem(address.trim()) : tx('service.remote.give_the_address_your_proxy_serves')) : null;
+  const dirty = next !== saved || proxy !== !!saved || enabled !== savedEnabled || requestedPort !== savedPort || checkIn !== savedCheckIn;
+  const badAddress = proxy ? (address.trim() ? settings.publicAddressProblem(address.trim()) : tx('settings.remote.address_required')) : null;
+  const badPort = edits.port !== undefined && (!Number.isInteger(edits.port) || edits.port < 1024 || edits.port > 65535);
+  const badInterval = !Number.isInteger(checkIn) || checkIn < 5 || checkIn > 120;
+  const invalid = !!badAddress || badPort || badInterval;
   const submit = async () => {
-    if (!record || saving || bad || !dirty) return;
-    if (await save((n) => { n.publicAddress = next; })) setEdits({});
+    if (!record || saving || invalid || !dirty) return;
+    if (await save((n) => {
+      n.publicAddress = next;
+      if (managesWebsite) {
+        if (edits.enabled !== undefined) n.siteEnabled = enabled;
+        if (edits.port !== undefined) n.sitePort = requestedPort;
+        if (edits.checkIn !== undefined) n.siteCheckIntervalSeconds = checkIn;
+      }
+    })) setEdits({});
   };
-  // The command forwards the port of the address this page uses to the machine that hosts the server.
   const page = new URL(onServer('/'));
-  const port = page.port || (page.protocol === 'https:' ? '443' : '80');
+  const port = page.protocol === 'http:' && record?.sitePort ? record.sitePort : page.port || (page.protocol === 'https:' ? '443' : '80');
   const host = (s.machines.find((m) => m.here)?.name ?? page.hostname).toLowerCase();
-  const local = `${page.protocol}//127.0.0.1:${port}`;
+  const applyState = record?.siteApplyState;
   return <>{terminalsOffered() && <ServerTerminalSwitch />}<form onSubmit={(e) => { e.preventDefault(); void submit(); }} aria-busy={!record || saving}>
     <fieldset disabled={!record || saving} style={settingsFieldset}>
       <div class="svc-rows">
-        <Row label={tx('service.remote.behind_your_https_proxy')} hint={tx('service.remote.turn_on_when_a_proxy_such')}>
+        {managesWebsite && <>
+          <Row label={tx('settings.remote.requested_availability')}>
+            <Switch on={enabled} label={tx('settings.remote.requested_availability')} onChange={(v) => setEdits((d) => ({ ...d, enabled: v }))} />
+          </Row>
+          <Row label={tx('settings.remote.requested_port')} id="ra-port">
+            <input id="ra-port" class="input num-field mono" type="number" min="1024" max="65535" aria-invalid={badPort}
+              value={requestedPort || ''} onInput={(e) => setEdits((d) => ({ ...d, port: +e.currentTarget.value }))} />
+            {badPort && <span class="svc-err">{tx('settings.remote.port_range')}</span>}
+          </Row>
+          <Row label={tx('service.remote.check_in')} id="ra-check">
+            <input id="ra-check" class="input num-field" type="number" min="5" max="120" aria-invalid={badInterval}
+              value={checkIn || ''} onInput={(e) => setEdits((d) => ({ ...d, checkIn: +e.currentTarget.value }))} />
+            <span class="muted">{tx('service.remote.seconds')}</span>
+            {badInterval && <span class="svc-err">{tx('settings.remote.interval_range')}</span>}
+          </Row>
+          <Row label={tx('settings.remote.effective_availability')}>
+            <span>{tx(record.siteEnabled ? 'settings.remote.enabled' : 'settings.remote.disabled')}</span>
+          </Row>
+          <Row label={tx('settings.remote.effective_port')}><span class="mono">{record.sitePort || '—'}</span></Row>
+          <Row label={tx('settings.remote.apply_status')}>
+            <span role="status">{tx(applyState === settings.SiteApplyState.FAILED ? 'settings.remote.apply_failed'
+              : applyState === settings.SiteApplyState.PENDING ? 'settings.remote.apply_pending' : 'settings.remote.applied')}</span>
+          </Row>
+          {applyState !== settings.SiteApplyState.APPLIED && <Row label={tx('settings.remote.host_command')}><Command text="deploy/stack-service.sh apply" /></Row>}
+        </>}
+        <Row label={tx('service.remote.behind_your_https_proxy')}>
           <Switch on={proxy} label={tx('service.remote.behind_your_https_proxy')} onChange={(v) => setEdits((d) => ({ ...d, proxy: v }))} />
         </Row>
-        {proxy && <Row label={tx('service.remote.public_address')} id="ra-addr" hint={tx('service.remote.phone_alerts_link_to_a_thread')}>
+        {proxy && <Row label={tx('service.remote.public_address')} id="ra-addr">
           <input id="ra-addr" class="input mono" value={address} maxLength={512} onInput={(e) => setEdits((d) => ({ ...d, address: e.currentTarget.value }))}
             placeholder="https://lgtm.home.example" spellcheck={false} autocapitalize="off" />
-          {bad && address.trim() && <span class="svc-err">{bad}</span>}
+          {badAddress && <span class="svc-err">{badAddress}</span>}
         </Row>}
-        {!proxy && <Row label={tx('service.remote.from_another_device')} hint={tx('service.remote.until_a_proxy_is_set_up')} top>
+        {!proxy && <Row label={tx('service.remote.from_another_device')} top>
           <Command text={`ssh -L ${port}:127.0.0.1:${port} ${host}`} />
-          <span class="svc-hint">{tx('service.remote.then_open_code_on_that_device', { code: <span class="mono">{local}</span> })}</span>
         </Row>}
         <Row label={tx('settings.remote.links_use')}><span class="mono" style="overflow-wrap:anywhere">{record?.effective || '—'}</span></Row>
       </div>
     </fieldset>
     <div class="svc-save">
-      <button type="submit" class="btn primary" disabled={!record || saving || !dirty || !!bad} aria-busy={saving}>{tx('service.remote.save')}</button>
+      <button type="submit" class="btn primary" disabled={!record || saving || !dirty || invalid} aria-busy={saving}>{tx('service.remote.save')}</button>
       {dirty && <button type="button" class="btn ghost" disabled={saving} onClick={() => setEdits({})}>{tx('service.remote.discard')}</button>}
-      <span class="muted" style="font-size:var(--text-sm)">{!dirty ? tx('service.remote.no_unsaved_changes') : bad ? tx('service.remote.fix_the_marked_field_to_save') : ''}</span>
+      {!dirty && <span class="muted" style="font-size:var(--text-sm)">{tx('service.remote.no_unsaved_changes')}</span>}
     </div>
   </form></>;
 }
@@ -2469,7 +2670,7 @@ function ServerRemote({ s }: ScreenProps) {
 function ServerTerminalSwitch() {
   const { record, saving, save } = useServiceSettings();
   return <div class="svc-rows" aria-busy={!record || saving}>
-    <Row label={tx('service.remote.project_terminal')} hint={tx('service.remote.turning_it_on_lets_signed_in')}>
+    <Row label={tx('service.remote.project_terminal')}>
       <Switch on={record?.settings.terminalsEnabled} label={tx('service.remote.project_terminal')} disabled={!record || saving}
         onChange={(v) => save((next) => { next.terminalsEnabled = v; })} />
     </Row>

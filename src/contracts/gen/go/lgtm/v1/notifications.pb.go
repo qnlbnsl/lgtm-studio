@@ -24,6 +24,56 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+// SmtpTls requires certificate verification in either mode.
+type SmtpTls int32
+
+const (
+	SmtpTls_SMTP_TLS_UNSPECIFIED SmtpTls = 0
+	SmtpTls_SMTP_TLS_IMPLICIT    SmtpTls = 1
+	SmtpTls_SMTP_TLS_STARTTLS    SmtpTls = 2
+)
+
+// Enum value maps for SmtpTls.
+var (
+	SmtpTls_name = map[int32]string{
+		0: "SMTP_TLS_UNSPECIFIED",
+		1: "SMTP_TLS_IMPLICIT",
+		2: "SMTP_TLS_STARTTLS",
+	}
+	SmtpTls_value = map[string]int32{
+		"SMTP_TLS_UNSPECIFIED": 0,
+		"SMTP_TLS_IMPLICIT":    1,
+		"SMTP_TLS_STARTTLS":    2,
+	}
+)
+
+func (x SmtpTls) Enum() *SmtpTls {
+	p := new(SmtpTls)
+	*p = x
+	return p
+}
+
+func (x SmtpTls) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (SmtpTls) Descriptor() protoreflect.EnumDescriptor {
+	return file_lgtm_v1_notifications_proto_enumTypes[0].Descriptor()
+}
+
+func (SmtpTls) Type() protoreflect.EnumType {
+	return &file_lgtm_v1_notifications_proto_enumTypes[0]
+}
+
+func (x SmtpTls) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use SmtpTls.Descriptor instead.
+func (SmtpTls) EnumDescriptor() ([]byte, []int) {
+	return file_lgtm_v1_notifications_proto_rawDescGZIP(), []int{0}
+}
+
 // NotifyEvent is an event that can send a notification.
 type NotifyEvent int32
 
@@ -43,6 +93,8 @@ const (
 	NotifyEvent_NOTIFY_EVENT_ACCOUNT_LIMIT NotifyEvent = 6
 	// A post waits for the owner.
 	NotifyEvent_NOTIFY_EVENT_POST_WAITING NotifyEvent = 7
+	// The nightly full run settled.
+	NotifyEvent_NOTIFY_EVENT_NIGHTLY_RUN NotifyEvent = 8
 )
 
 // Enum value maps for NotifyEvent.
@@ -56,6 +108,7 @@ var (
 		5: "NOTIFY_EVENT_SPRINT_DONE",
 		6: "NOTIFY_EVENT_ACCOUNT_LIMIT",
 		7: "NOTIFY_EVENT_POST_WAITING",
+		8: "NOTIFY_EVENT_NIGHTLY_RUN",
 	}
 	NotifyEvent_value = map[string]int32{
 		"NOTIFY_EVENT_UNSPECIFIED":   0,
@@ -66,6 +119,7 @@ var (
 		"NOTIFY_EVENT_SPRINT_DONE":   5,
 		"NOTIFY_EVENT_ACCOUNT_LIMIT": 6,
 		"NOTIFY_EVENT_POST_WAITING":  7,
+		"NOTIFY_EVENT_NIGHTLY_RUN":   8,
 	}
 )
 
@@ -80,11 +134,11 @@ func (x NotifyEvent) String() string {
 }
 
 func (NotifyEvent) Descriptor() protoreflect.EnumDescriptor {
-	return file_lgtm_v1_notifications_proto_enumTypes[0].Descriptor()
+	return file_lgtm_v1_notifications_proto_enumTypes[1].Descriptor()
 }
 
 func (NotifyEvent) Type() protoreflect.EnumType {
-	return &file_lgtm_v1_notifications_proto_enumTypes[0]
+	return &file_lgtm_v1_notifications_proto_enumTypes[1]
 }
 
 func (x NotifyEvent) Number() protoreflect.EnumNumber {
@@ -93,7 +147,7 @@ func (x NotifyEvent) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use NotifyEvent.Descriptor instead.
 func (NotifyEvent) EnumDescriptor() ([]byte, []int) {
-	return file_lgtm_v1_notifications_proto_rawDescGZIP(), []int{0}
+	return file_lgtm_v1_notifications_proto_rawDescGZIP(), []int{1}
 }
 
 // NotifyCarrier is a carrier of notifications. A later carrier adds a value.
@@ -103,6 +157,8 @@ const (
 	NotifyCarrier_NOTIFY_CARRIER_UNSPECIFIED NotifyCarrier = 0
 	// The ntfy service.
 	NotifyCarrier_NOTIFY_CARRIER_NTFY NotifyCarrier = 1
+	// The configured email recipient.
+	NotifyCarrier_NOTIFY_CARRIER_EMAIL NotifyCarrier = 2
 )
 
 // Enum value maps for NotifyCarrier.
@@ -110,10 +166,12 @@ var (
 	NotifyCarrier_name = map[int32]string{
 		0: "NOTIFY_CARRIER_UNSPECIFIED",
 		1: "NOTIFY_CARRIER_NTFY",
+		2: "NOTIFY_CARRIER_EMAIL",
 	}
 	NotifyCarrier_value = map[string]int32{
 		"NOTIFY_CARRIER_UNSPECIFIED": 0,
 		"NOTIFY_CARRIER_NTFY":        1,
+		"NOTIFY_CARRIER_EMAIL":       2,
 	}
 )
 
@@ -128,11 +186,11 @@ func (x NotifyCarrier) String() string {
 }
 
 func (NotifyCarrier) Descriptor() protoreflect.EnumDescriptor {
-	return file_lgtm_v1_notifications_proto_enumTypes[1].Descriptor()
+	return file_lgtm_v1_notifications_proto_enumTypes[2].Descriptor()
 }
 
 func (NotifyCarrier) Type() protoreflect.EnumType {
-	return &file_lgtm_v1_notifications_proto_enumTypes[1]
+	return &file_lgtm_v1_notifications_proto_enumTypes[2]
 }
 
 func (x NotifyCarrier) Number() protoreflect.EnumNumber {
@@ -141,7 +199,7 @@ func (x NotifyCarrier) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use NotifyCarrier.Descriptor instead.
 func (NotifyCarrier) EnumDescriptor() ([]byte, []int) {
-	return file_lgtm_v1_notifications_proto_rawDescGZIP(), []int{1}
+	return file_lgtm_v1_notifications_proto_rawDescGZIP(), []int{2}
 }
 
 // DeliveryState is the state of a delivery.
@@ -159,6 +217,8 @@ const (
 	DeliveryState_DELIVERY_STATE_FAILED DeliveryState = 4
 	// No carrier is on.
 	DeliveryState_DELIVERY_STATE_NO_CARRIER DeliveryState = 5
+	// The carrier may have accepted the message without confirming it.
+	DeliveryState_DELIVERY_STATE_UNCERTAIN DeliveryState = 6
 )
 
 // Enum value maps for DeliveryState.
@@ -170,6 +230,7 @@ var (
 		3: "DELIVERY_STATE_HELD",
 		4: "DELIVERY_STATE_FAILED",
 		5: "DELIVERY_STATE_NO_CARRIER",
+		6: "DELIVERY_STATE_UNCERTAIN",
 	}
 	DeliveryState_value = map[string]int32{
 		"DELIVERY_STATE_UNSPECIFIED": 0,
@@ -178,6 +239,7 @@ var (
 		"DELIVERY_STATE_HELD":        3,
 		"DELIVERY_STATE_FAILED":      4,
 		"DELIVERY_STATE_NO_CARRIER":  5,
+		"DELIVERY_STATE_UNCERTAIN":   6,
 	}
 )
 
@@ -192,11 +254,11 @@ func (x DeliveryState) String() string {
 }
 
 func (DeliveryState) Descriptor() protoreflect.EnumDescriptor {
-	return file_lgtm_v1_notifications_proto_enumTypes[2].Descriptor()
+	return file_lgtm_v1_notifications_proto_enumTypes[3].Descriptor()
 }
 
 func (DeliveryState) Type() protoreflect.EnumType {
-	return &file_lgtm_v1_notifications_proto_enumTypes[2]
+	return &file_lgtm_v1_notifications_proto_enumTypes[3]
 }
 
 func (x DeliveryState) Number() protoreflect.EnumNumber {
@@ -205,11 +267,10 @@ func (x DeliveryState) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use DeliveryState.Descriptor instead.
 func (DeliveryState) EnumDescriptor() ([]byte, []int) {
-	return file_lgtm_v1_notifications_proto_rawDescGZIP(), []int{2}
+	return file_lgtm_v1_notifications_proto_rawDescGZIP(), []int{3}
 }
 
-// NotificationSettings are the settings of notifications. Email has no field, by the owner's
-// decision of 2026-12-02.
+// NotificationSettings are the settings of notifications.
 type NotificationSettings struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The revision of the settings, which grows with each change.
@@ -219,7 +280,9 @@ type NotificationSettings struct {
 	// The events that are on.
 	Events []NotifyEvent `protobuf:"varint,3,rep,packed,name=events,proto3,enum=lgtm.v1.NotifyEvent" json:"events,omitempty"`
 	// The quiet hours.
-	Quiet         *QuietHours `protobuf:"bytes,4,opt,name=quiet,proto3" json:"quiet,omitempty"`
+	Quiet *QuietHours `protobuf:"bytes,4,opt,name=quiet,proto3" json:"quiet,omitempty"`
+	// The authenticated email carrier.
+	Email         *EmailCarrier `protobuf:"bytes,5,opt,name=email,proto3" json:"email,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -282,6 +345,107 @@ func (x *NotificationSettings) GetQuiet() *QuietHours {
 	return nil
 }
 
+func (x *NotificationSettings) GetEmail() *EmailCarrier {
+	if x != nil {
+		return x.Email
+	}
+	return nil
+}
+
+// EmailCarrier holds the routing settings for one SMTP relay and one recipient.
+type EmailCarrier struct {
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	Enabled   bool                   `protobuf:"varint,1,opt,name=enabled,proto3" json:"enabled,omitempty"`
+	Host      string                 `protobuf:"bytes,2,opt,name=host,proto3" json:"host,omitempty"`
+	Port      uint32                 `protobuf:"varint,3,opt,name=port,proto3" json:"port,omitempty"`
+	Sender    string                 `protobuf:"bytes,4,opt,name=sender,proto3" json:"sender,omitempty"`
+	Recipient string                 `protobuf:"bytes,5,opt,name=recipient,proto3" json:"recipient,omitempty"`
+	Tls       SmtpTls                `protobuf:"varint,6,opt,name=tls,proto3,enum=lgtm.v1.SmtpTls" json:"tls,omitempty"`
+	// True when credentials are stored. The username and password are write-only.
+	CredentialsSet bool `protobuf:"varint,7,opt,name=credentials_set,json=credentialsSet,proto3" json:"credentials_set,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *EmailCarrier) Reset() {
+	*x = EmailCarrier{}
+	mi := &file_lgtm_v1_notifications_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *EmailCarrier) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*EmailCarrier) ProtoMessage() {}
+
+func (x *EmailCarrier) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_notifications_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use EmailCarrier.ProtoReflect.Descriptor instead.
+func (*EmailCarrier) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_notifications_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *EmailCarrier) GetEnabled() bool {
+	if x != nil {
+		return x.Enabled
+	}
+	return false
+}
+
+func (x *EmailCarrier) GetHost() string {
+	if x != nil {
+		return x.Host
+	}
+	return ""
+}
+
+func (x *EmailCarrier) GetPort() uint32 {
+	if x != nil {
+		return x.Port
+	}
+	return 0
+}
+
+func (x *EmailCarrier) GetSender() string {
+	if x != nil {
+		return x.Sender
+	}
+	return ""
+}
+
+func (x *EmailCarrier) GetRecipient() string {
+	if x != nil {
+		return x.Recipient
+	}
+	return ""
+}
+
+func (x *EmailCarrier) GetTls() SmtpTls {
+	if x != nil {
+		return x.Tls
+	}
+	return SmtpTls_SMTP_TLS_UNSPECIFIED
+}
+
+func (x *EmailCarrier) GetCredentialsSet() bool {
+	if x != nil {
+		return x.CredentialsSet
+	}
+	return false
+}
+
 // NtfyCarrier is the setting of the ntfy carrier.
 type NtfyCarrier struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -299,7 +463,7 @@ type NtfyCarrier struct {
 
 func (x *NtfyCarrier) Reset() {
 	*x = NtfyCarrier{}
-	mi := &file_lgtm_v1_notifications_proto_msgTypes[1]
+	mi := &file_lgtm_v1_notifications_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -311,7 +475,7 @@ func (x *NtfyCarrier) String() string {
 func (*NtfyCarrier) ProtoMessage() {}
 
 func (x *NtfyCarrier) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_notifications_proto_msgTypes[1]
+	mi := &file_lgtm_v1_notifications_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -324,7 +488,7 @@ func (x *NtfyCarrier) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NtfyCarrier.ProtoReflect.Descriptor instead.
 func (*NtfyCarrier) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_notifications_proto_rawDescGZIP(), []int{1}
+	return file_lgtm_v1_notifications_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *NtfyCarrier) GetEnabled() bool {
@@ -374,7 +538,7 @@ type QuietHours struct {
 
 func (x *QuietHours) Reset() {
 	*x = QuietHours{}
-	mi := &file_lgtm_v1_notifications_proto_msgTypes[2]
+	mi := &file_lgtm_v1_notifications_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -386,7 +550,7 @@ func (x *QuietHours) String() string {
 func (*QuietHours) ProtoMessage() {}
 
 func (x *QuietHours) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_notifications_proto_msgTypes[2]
+	mi := &file_lgtm_v1_notifications_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -399,7 +563,7 @@ func (x *QuietHours) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use QuietHours.ProtoReflect.Descriptor instead.
 func (*QuietHours) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_notifications_proto_rawDescGZIP(), []int{2}
+	return file_lgtm_v1_notifications_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *QuietHours) GetOn() bool {
@@ -446,7 +610,7 @@ type WatchNotificationSettingsRequest struct {
 
 func (x *WatchNotificationSettingsRequest) Reset() {
 	*x = WatchNotificationSettingsRequest{}
-	mi := &file_lgtm_v1_notifications_proto_msgTypes[3]
+	mi := &file_lgtm_v1_notifications_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -458,7 +622,7 @@ func (x *WatchNotificationSettingsRequest) String() string {
 func (*WatchNotificationSettingsRequest) ProtoMessage() {}
 
 func (x *WatchNotificationSettingsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_notifications_proto_msgTypes[3]
+	mi := &file_lgtm_v1_notifications_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -471,7 +635,7 @@ func (x *WatchNotificationSettingsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WatchNotificationSettingsRequest.ProtoReflect.Descriptor instead.
 func (*WatchNotificationSettingsRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_notifications_proto_rawDescGZIP(), []int{3}
+	return file_lgtm_v1_notifications_proto_rawDescGZIP(), []int{4}
 }
 
 // WatchNotificationSettingsResponse carries the settings or a change to them.
@@ -493,7 +657,7 @@ type WatchNotificationSettingsResponse struct {
 
 func (x *WatchNotificationSettingsResponse) Reset() {
 	*x = WatchNotificationSettingsResponse{}
-	mi := &file_lgtm_v1_notifications_proto_msgTypes[4]
+	mi := &file_lgtm_v1_notifications_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -505,7 +669,7 @@ func (x *WatchNotificationSettingsResponse) String() string {
 func (*WatchNotificationSettingsResponse) ProtoMessage() {}
 
 func (x *WatchNotificationSettingsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_notifications_proto_msgTypes[4]
+	mi := &file_lgtm_v1_notifications_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -518,7 +682,7 @@ func (x *WatchNotificationSettingsResponse) ProtoReflect() protoreflect.Message 
 
 // Deprecated: Use WatchNotificationSettingsResponse.ProtoReflect.Descriptor instead.
 func (*WatchNotificationSettingsResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_notifications_proto_rawDescGZIP(), []int{4}
+	return file_lgtm_v1_notifications_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *WatchNotificationSettingsResponse) GetChange() isWatchNotificationSettingsResponse_Change {
@@ -598,7 +762,7 @@ type NotificationSettingsList struct {
 
 func (x *NotificationSettingsList) Reset() {
 	*x = NotificationSettingsList{}
-	mi := &file_lgtm_v1_notifications_proto_msgTypes[5]
+	mi := &file_lgtm_v1_notifications_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -610,7 +774,7 @@ func (x *NotificationSettingsList) String() string {
 func (*NotificationSettingsList) ProtoMessage() {}
 
 func (x *NotificationSettingsList) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_notifications_proto_msgTypes[5]
+	mi := &file_lgtm_v1_notifications_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -623,7 +787,7 @@ func (x *NotificationSettingsList) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NotificationSettingsList.ProtoReflect.Descriptor instead.
 func (*NotificationSettingsList) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_notifications_proto_rawDescGZIP(), []int{5}
+	return file_lgtm_v1_notifications_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *NotificationSettingsList) GetSettings() []*NotificationSettings {
@@ -644,13 +808,18 @@ type SetNotificationSettingsRequest struct {
 	NtfyToken *string `protobuf:"bytes,3,opt,name=ntfy_token,json=ntfyToken,proto3,oneof" json:"ntfy_token,omitempty"`
 	// True to remove the stored ntfy token.
 	ClearNtfyToken bool `protobuf:"varint,4,opt,name=clear_ntfy_token,json=clearNtfyToken,proto3" json:"clear_ntfy_token,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// Both fields must be present to replace the SMTP credentials.
+	SmtpUsername *string `protobuf:"bytes,5,opt,name=smtp_username,json=smtpUsername,proto3,oneof" json:"smtp_username,omitempty"`
+	SmtpPassword *string `protobuf:"bytes,6,opt,name=smtp_password,json=smtpPassword,proto3,oneof" json:"smtp_password,omitempty"`
+	// Removes the SMTP credentials and disables email.
+	ClearSmtpCredentials bool `protobuf:"varint,7,opt,name=clear_smtp_credentials,json=clearSmtpCredentials,proto3" json:"clear_smtp_credentials,omitempty"`
+	unknownFields        protoimpl.UnknownFields
+	sizeCache            protoimpl.SizeCache
 }
 
 func (x *SetNotificationSettingsRequest) Reset() {
 	*x = SetNotificationSettingsRequest{}
-	mi := &file_lgtm_v1_notifications_proto_msgTypes[6]
+	mi := &file_lgtm_v1_notifications_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -662,7 +831,7 @@ func (x *SetNotificationSettingsRequest) String() string {
 func (*SetNotificationSettingsRequest) ProtoMessage() {}
 
 func (x *SetNotificationSettingsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_notifications_proto_msgTypes[6]
+	mi := &file_lgtm_v1_notifications_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -675,7 +844,7 @@ func (x *SetNotificationSettingsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetNotificationSettingsRequest.ProtoReflect.Descriptor instead.
 func (*SetNotificationSettingsRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_notifications_proto_rawDescGZIP(), []int{6}
+	return file_lgtm_v1_notifications_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *SetNotificationSettingsRequest) GetBaseRevision() uint64 {
@@ -706,6 +875,27 @@ func (x *SetNotificationSettingsRequest) GetClearNtfyToken() bool {
 	return false
 }
 
+func (x *SetNotificationSettingsRequest) GetSmtpUsername() string {
+	if x != nil && x.SmtpUsername != nil {
+		return *x.SmtpUsername
+	}
+	return ""
+}
+
+func (x *SetNotificationSettingsRequest) GetSmtpPassword() string {
+	if x != nil && x.SmtpPassword != nil {
+		return *x.SmtpPassword
+	}
+	return ""
+}
+
+func (x *SetNotificationSettingsRequest) GetClearSmtpCredentials() bool {
+	if x != nil {
+		return x.ClearSmtpCredentials
+	}
+	return false
+}
+
 // SetNotificationSettingsResponse holds the settings after the change.
 type SetNotificationSettingsResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -717,7 +907,7 @@ type SetNotificationSettingsResponse struct {
 
 func (x *SetNotificationSettingsResponse) Reset() {
 	*x = SetNotificationSettingsResponse{}
-	mi := &file_lgtm_v1_notifications_proto_msgTypes[7]
+	mi := &file_lgtm_v1_notifications_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -729,7 +919,7 @@ func (x *SetNotificationSettingsResponse) String() string {
 func (*SetNotificationSettingsResponse) ProtoMessage() {}
 
 func (x *SetNotificationSettingsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_notifications_proto_msgTypes[7]
+	mi := &file_lgtm_v1_notifications_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -742,7 +932,7 @@ func (x *SetNotificationSettingsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetNotificationSettingsResponse.ProtoReflect.Descriptor instead.
 func (*SetNotificationSettingsResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_notifications_proto_rawDescGZIP(), []int{7}
+	return file_lgtm_v1_notifications_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *SetNotificationSettingsResponse) GetSettings() *NotificationSettings {
@@ -763,7 +953,7 @@ type SendTestNotificationRequest struct {
 
 func (x *SendTestNotificationRequest) Reset() {
 	*x = SendTestNotificationRequest{}
-	mi := &file_lgtm_v1_notifications_proto_msgTypes[8]
+	mi := &file_lgtm_v1_notifications_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -775,7 +965,7 @@ func (x *SendTestNotificationRequest) String() string {
 func (*SendTestNotificationRequest) ProtoMessage() {}
 
 func (x *SendTestNotificationRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_notifications_proto_msgTypes[8]
+	mi := &file_lgtm_v1_notifications_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -788,7 +978,7 @@ func (x *SendTestNotificationRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SendTestNotificationRequest.ProtoReflect.Descriptor instead.
 func (*SendTestNotificationRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_notifications_proto_rawDescGZIP(), []int{8}
+	return file_lgtm_v1_notifications_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *SendTestNotificationRequest) GetCarrier() NotifyCarrier {
@@ -804,14 +994,16 @@ type SendTestNotificationResponse struct {
 	// True when the carrier accepted the test.
 	Accepted bool `protobuf:"varint,1,opt,name=accepted,proto3" json:"accepted,omitempty"`
 	// Why the carrier refused it. Empty when it accepted.
-	Reason        string `protobuf:"bytes,2,opt,name=reason,proto3" json:"reason,omitempty"`
+	Reason string `protobuf:"bytes,2,opt,name=reason,proto3" json:"reason,omitempty"`
+	// True when the relay may have accepted the test without confirming it.
+	Uncertain     bool `protobuf:"varint,3,opt,name=uncertain,proto3" json:"uncertain,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *SendTestNotificationResponse) Reset() {
 	*x = SendTestNotificationResponse{}
-	mi := &file_lgtm_v1_notifications_proto_msgTypes[9]
+	mi := &file_lgtm_v1_notifications_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -823,7 +1015,7 @@ func (x *SendTestNotificationResponse) String() string {
 func (*SendTestNotificationResponse) ProtoMessage() {}
 
 func (x *SendTestNotificationResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_notifications_proto_msgTypes[9]
+	mi := &file_lgtm_v1_notifications_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -836,7 +1028,7 @@ func (x *SendTestNotificationResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SendTestNotificationResponse.ProtoReflect.Descriptor instead.
 func (*SendTestNotificationResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_notifications_proto_rawDescGZIP(), []int{9}
+	return file_lgtm_v1_notifications_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *SendTestNotificationResponse) GetAccepted() bool {
@@ -851,6 +1043,13 @@ func (x *SendTestNotificationResponse) GetReason() string {
 		return x.Reason
 	}
 	return ""
+}
+
+func (x *SendTestNotificationResponse) GetUncertain() bool {
+	if x != nil {
+		return x.Uncertain
+	}
+	return false
 }
 
 // Notification is one notification.
@@ -870,15 +1069,17 @@ type Notification struct {
 	Read bool `protobuf:"varint,6,opt,name=read,proto3" json:"read,omitempty"`
 	// The state of its delivery as a whole.
 	State DeliveryState `protobuf:"varint,7,opt,name=state,proto3,enum=lgtm.v1.DeliveryState" json:"state,omitempty"`
-	// Its delivery through each carrier.
-	Deliveries    []*Delivery `protobuf:"bytes,8,rep,name=deliveries,proto3" json:"deliveries,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	// Its previous attempts and holds, in order.
+	Deliveries []*Delivery `protobuf:"bytes,8,rep,name=deliveries,proto3" json:"deliveries,omitempty"`
+	// The current state of each carrier that was queued for this notification.
+	CarrierDeliveries []*Delivery `protobuf:"bytes,9,rep,name=carrier_deliveries,json=carrierDeliveries,proto3" json:"carrier_deliveries,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *Notification) Reset() {
 	*x = Notification{}
-	mi := &file_lgtm_v1_notifications_proto_msgTypes[10]
+	mi := &file_lgtm_v1_notifications_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -890,7 +1091,7 @@ func (x *Notification) String() string {
 func (*Notification) ProtoMessage() {}
 
 func (x *Notification) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_notifications_proto_msgTypes[10]
+	mi := &file_lgtm_v1_notifications_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -903,7 +1104,7 @@ func (x *Notification) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Notification.ProtoReflect.Descriptor instead.
 func (*Notification) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_notifications_proto_rawDescGZIP(), []int{10}
+	return file_lgtm_v1_notifications_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *Notification) GetId() string {
@@ -962,6 +1163,13 @@ func (x *Notification) GetDeliveries() []*Delivery {
 	return nil
 }
 
+func (x *Notification) GetCarrierDeliveries() []*Delivery {
+	if x != nil {
+		return x.CarrierDeliveries
+	}
+	return nil
+}
+
 // Delivery is the delivery of a notification through one carrier.
 type Delivery struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -979,7 +1187,7 @@ type Delivery struct {
 
 func (x *Delivery) Reset() {
 	*x = Delivery{}
-	mi := &file_lgtm_v1_notifications_proto_msgTypes[11]
+	mi := &file_lgtm_v1_notifications_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -991,7 +1199,7 @@ func (x *Delivery) String() string {
 func (*Delivery) ProtoMessage() {}
 
 func (x *Delivery) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_notifications_proto_msgTypes[11]
+	mi := &file_lgtm_v1_notifications_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1004,7 +1212,7 @@ func (x *Delivery) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Delivery.ProtoReflect.Descriptor instead.
 func (*Delivery) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_notifications_proto_rawDescGZIP(), []int{11}
+	return file_lgtm_v1_notifications_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *Delivery) GetCarrier() NotifyCarrier {
@@ -1044,7 +1252,7 @@ type WatchNotificationsRequest struct {
 
 func (x *WatchNotificationsRequest) Reset() {
 	*x = WatchNotificationsRequest{}
-	mi := &file_lgtm_v1_notifications_proto_msgTypes[12]
+	mi := &file_lgtm_v1_notifications_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1056,7 +1264,7 @@ func (x *WatchNotificationsRequest) String() string {
 func (*WatchNotificationsRequest) ProtoMessage() {}
 
 func (x *WatchNotificationsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_notifications_proto_msgTypes[12]
+	mi := &file_lgtm_v1_notifications_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1069,7 +1277,7 @@ func (x *WatchNotificationsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WatchNotificationsRequest.ProtoReflect.Descriptor instead.
 func (*WatchNotificationsRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_notifications_proto_rawDescGZIP(), []int{12}
+	return file_lgtm_v1_notifications_proto_rawDescGZIP(), []int{13}
 }
 
 // WatchNotificationsResponse carries the notifications or one change.
@@ -1091,7 +1299,7 @@ type WatchNotificationsResponse struct {
 
 func (x *WatchNotificationsResponse) Reset() {
 	*x = WatchNotificationsResponse{}
-	mi := &file_lgtm_v1_notifications_proto_msgTypes[13]
+	mi := &file_lgtm_v1_notifications_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1103,7 +1311,7 @@ func (x *WatchNotificationsResponse) String() string {
 func (*WatchNotificationsResponse) ProtoMessage() {}
 
 func (x *WatchNotificationsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_notifications_proto_msgTypes[13]
+	mi := &file_lgtm_v1_notifications_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1116,7 +1324,7 @@ func (x *WatchNotificationsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WatchNotificationsResponse.ProtoReflect.Descriptor instead.
 func (*WatchNotificationsResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_notifications_proto_rawDescGZIP(), []int{13}
+	return file_lgtm_v1_notifications_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *WatchNotificationsResponse) GetChange() isWatchNotificationsResponse_Change {
@@ -1196,7 +1404,7 @@ type NotificationList struct {
 
 func (x *NotificationList) Reset() {
 	*x = NotificationList{}
-	mi := &file_lgtm_v1_notifications_proto_msgTypes[14]
+	mi := &file_lgtm_v1_notifications_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1208,7 +1416,7 @@ func (x *NotificationList) String() string {
 func (*NotificationList) ProtoMessage() {}
 
 func (x *NotificationList) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_notifications_proto_msgTypes[14]
+	mi := &file_lgtm_v1_notifications_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1221,7 +1429,7 @@ func (x *NotificationList) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NotificationList.ProtoReflect.Descriptor instead.
 func (*NotificationList) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_notifications_proto_rawDescGZIP(), []int{14}
+	return file_lgtm_v1_notifications_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *NotificationList) GetNotifications() []*Notification {
@@ -1235,14 +1443,16 @@ func (x *NotificationList) GetNotifications() []*Notification {
 type RetryNotificationRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The identifier of the notification.
-	Id            string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	// A carrier to retry. When absent, retry the eligible deliveries.
+	Carrier       NotifyCarrier `protobuf:"varint,2,opt,name=carrier,proto3,enum=lgtm.v1.NotifyCarrier" json:"carrier,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *RetryNotificationRequest) Reset() {
 	*x = RetryNotificationRequest{}
-	mi := &file_lgtm_v1_notifications_proto_msgTypes[15]
+	mi := &file_lgtm_v1_notifications_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1254,7 +1464,7 @@ func (x *RetryNotificationRequest) String() string {
 func (*RetryNotificationRequest) ProtoMessage() {}
 
 func (x *RetryNotificationRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_notifications_proto_msgTypes[15]
+	mi := &file_lgtm_v1_notifications_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1267,7 +1477,7 @@ func (x *RetryNotificationRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RetryNotificationRequest.ProtoReflect.Descriptor instead.
 func (*RetryNotificationRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_notifications_proto_rawDescGZIP(), []int{15}
+	return file_lgtm_v1_notifications_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *RetryNotificationRequest) GetId() string {
@@ -1275,6 +1485,13 @@ func (x *RetryNotificationRequest) GetId() string {
 		return x.Id
 	}
 	return ""
+}
+
+func (x *RetryNotificationRequest) GetCarrier() NotifyCarrier {
+	if x != nil {
+		return x.Carrier
+	}
+	return NotifyCarrier_NOTIFY_CARRIER_UNSPECIFIED
 }
 
 // RetryNotificationResponse is the empty receipt of a retry.
@@ -1286,7 +1503,7 @@ type RetryNotificationResponse struct {
 
 func (x *RetryNotificationResponse) Reset() {
 	*x = RetryNotificationResponse{}
-	mi := &file_lgtm_v1_notifications_proto_msgTypes[16]
+	mi := &file_lgtm_v1_notifications_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1298,7 +1515,7 @@ func (x *RetryNotificationResponse) String() string {
 func (*RetryNotificationResponse) ProtoMessage() {}
 
 func (x *RetryNotificationResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_notifications_proto_msgTypes[16]
+	mi := &file_lgtm_v1_notifications_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1311,7 +1528,7 @@ func (x *RetryNotificationResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RetryNotificationResponse.ProtoReflect.Descriptor instead.
 func (*RetryNotificationResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_notifications_proto_rawDescGZIP(), []int{16}
+	return file_lgtm_v1_notifications_proto_rawDescGZIP(), []int{17}
 }
 
 // MarkNotificationsReadRequest names the notifications to mark as read.
@@ -1327,7 +1544,7 @@ type MarkNotificationsReadRequest struct {
 
 func (x *MarkNotificationsReadRequest) Reset() {
 	*x = MarkNotificationsReadRequest{}
-	mi := &file_lgtm_v1_notifications_proto_msgTypes[17]
+	mi := &file_lgtm_v1_notifications_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1339,7 +1556,7 @@ func (x *MarkNotificationsReadRequest) String() string {
 func (*MarkNotificationsReadRequest) ProtoMessage() {}
 
 func (x *MarkNotificationsReadRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_notifications_proto_msgTypes[17]
+	mi := &file_lgtm_v1_notifications_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1352,7 +1569,7 @@ func (x *MarkNotificationsReadRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MarkNotificationsReadRequest.ProtoReflect.Descriptor instead.
 func (*MarkNotificationsReadRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_notifications_proto_rawDescGZIP(), []int{17}
+	return file_lgtm_v1_notifications_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *MarkNotificationsReadRequest) GetIds() []string {
@@ -1378,7 +1595,7 @@ type MarkNotificationsReadResponse struct {
 
 func (x *MarkNotificationsReadResponse) Reset() {
 	*x = MarkNotificationsReadResponse{}
-	mi := &file_lgtm_v1_notifications_proto_msgTypes[18]
+	mi := &file_lgtm_v1_notifications_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1390,7 +1607,7 @@ func (x *MarkNotificationsReadResponse) String() string {
 func (*MarkNotificationsReadResponse) ProtoMessage() {}
 
 func (x *MarkNotificationsReadResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_notifications_proto_msgTypes[18]
+	mi := &file_lgtm_v1_notifications_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1403,19 +1620,28 @@ func (x *MarkNotificationsReadResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MarkNotificationsReadResponse.ProtoReflect.Descriptor instead.
 func (*MarkNotificationsReadResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_notifications_proto_rawDescGZIP(), []int{18}
+	return file_lgtm_v1_notifications_proto_rawDescGZIP(), []int{19}
 }
 
 var File_lgtm_v1_notifications_proto protoreflect.FileDescriptor
 
 const file_lgtm_v1_notifications_proto_rawDesc = "" +
 	"\n" +
-	"\x1blgtm/v1/notifications.proto\x12\algtm.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x14lgtm/v1/common.proto\"\xb5\x01\n" +
+	"\x1blgtm/v1/notifications.proto\x12\algtm.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x14lgtm/v1/common.proto\"\xe2\x01\n" +
 	"\x14NotificationSettings\x12\x1a\n" +
 	"\brevision\x18\x01 \x01(\x04R\brevision\x12(\n" +
 	"\x04ntfy\x18\x02 \x01(\v2\x14.lgtm.v1.NtfyCarrierR\x04ntfy\x12,\n" +
 	"\x06events\x18\x03 \x03(\x0e2\x14.lgtm.v1.NotifyEventR\x06events\x12)\n" +
-	"\x05quiet\x18\x04 \x01(\v2\x13.lgtm.v1.QuietHoursR\x05quiet\"r\n" +
+	"\x05quiet\x18\x04 \x01(\v2\x13.lgtm.v1.QuietHoursR\x05quiet\x12+\n" +
+	"\x05email\x18\x05 \x01(\v2\x15.lgtm.v1.EmailCarrierR\x05email\"\xd3\x01\n" +
+	"\fEmailCarrier\x12\x18\n" +
+	"\aenabled\x18\x01 \x01(\bR\aenabled\x12\x12\n" +
+	"\x04host\x18\x02 \x01(\tR\x04host\x12\x12\n" +
+	"\x04port\x18\x03 \x01(\rR\x04port\x12\x16\n" +
+	"\x06sender\x18\x04 \x01(\tR\x06sender\x12\x1c\n" +
+	"\trecipient\x18\x05 \x01(\tR\trecipient\x12\"\n" +
+	"\x03tls\x18\x06 \x01(\x0e2\x10.lgtm.v1.SmtpTlsR\x03tls\x12'\n" +
+	"\x0fcredentials_set\x18\a \x01(\bR\x0ecredentialsSet\"r\n" +
 	"\vNtfyCarrier\x12\x18\n" +
 	"\aenabled\x18\x01 \x01(\bR\aenabled\x12\x16\n" +
 	"\x06server\x18\x02 \x01(\tR\x06server\x12\x14\n" +
@@ -1437,21 +1663,27 @@ const file_lgtm_v1_notifications_proto_rawDesc = "" +
 	"\bposition\x18\x04 \x01(\v2\x15.lgtm.v1.FeedPositionR\bpositionB\b\n" +
 	"\x06change\"U\n" +
 	"\x18NotificationSettingsList\x129\n" +
-	"\bsettings\x18\x01 \x03(\v2\x1d.lgtm.v1.NotificationSettingsR\bsettings\"\xdd\x01\n" +
+	"\bsettings\x18\x01 \x03(\v2\x1d.lgtm.v1.NotificationSettingsR\bsettings\"\x8b\x03\n" +
 	"\x1eSetNotificationSettingsRequest\x12#\n" +
 	"\rbase_revision\x18\x01 \x01(\x04R\fbaseRevision\x129\n" +
 	"\bsettings\x18\x02 \x01(\v2\x1d.lgtm.v1.NotificationSettingsR\bsettings\x12\"\n" +
 	"\n" +
 	"ntfy_token\x18\x03 \x01(\tH\x00R\tntfyToken\x88\x01\x01\x12(\n" +
-	"\x10clear_ntfy_token\x18\x04 \x01(\bR\x0eclearNtfyTokenB\r\n" +
-	"\v_ntfy_token\"\\\n" +
+	"\x10clear_ntfy_token\x18\x04 \x01(\bR\x0eclearNtfyToken\x12(\n" +
+	"\rsmtp_username\x18\x05 \x01(\tH\x01R\fsmtpUsername\x88\x01\x01\x12(\n" +
+	"\rsmtp_password\x18\x06 \x01(\tH\x02R\fsmtpPassword\x88\x01\x01\x124\n" +
+	"\x16clear_smtp_credentials\x18\a \x01(\bR\x14clearSmtpCredentialsB\r\n" +
+	"\v_ntfy_tokenB\x10\n" +
+	"\x0e_smtp_usernameB\x10\n" +
+	"\x0e_smtp_password\"\\\n" +
 	"\x1fSetNotificationSettingsResponse\x129\n" +
 	"\bsettings\x18\x01 \x01(\v2\x1d.lgtm.v1.NotificationSettingsR\bsettings\"O\n" +
 	"\x1bSendTestNotificationRequest\x120\n" +
-	"\acarrier\x18\x01 \x01(\x0e2\x16.lgtm.v1.NotifyCarrierR\acarrier\"R\n" +
+	"\acarrier\x18\x01 \x01(\x0e2\x16.lgtm.v1.NotifyCarrierR\acarrier\"p\n" +
 	"\x1cSendTestNotificationResponse\x12\x1a\n" +
 	"\baccepted\x18\x01 \x01(\bR\baccepted\x12\x16\n" +
-	"\x06reason\x18\x02 \x01(\tR\x06reason\"\xa6\x02\n" +
+	"\x06reason\x18\x02 \x01(\tR\x06reason\x12\x1c\n" +
+	"\tuncertain\x18\x03 \x01(\bR\tuncertain\"\xe8\x02\n" +
 	"\fNotification\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12*\n" +
 	"\x05event\x18\x02 \x01(\x0e2\x14.lgtm.v1.NotifyEventR\x05event\x12\x14\n" +
@@ -1463,7 +1695,8 @@ const file_lgtm_v1_notifications_proto_rawDesc = "" +
 	"\x05state\x18\a \x01(\x0e2\x16.lgtm.v1.DeliveryStateR\x05state\x121\n" +
 	"\n" +
 	"deliveries\x18\b \x03(\v2\x11.lgtm.v1.DeliveryR\n" +
-	"deliveries\"\xae\x01\n" +
+	"deliveries\x12@\n" +
+	"\x12carrier_deliveries\x18\t \x03(\v2\x11.lgtm.v1.DeliveryR\x11carrierDeliveries\"\xae\x01\n" +
 	"\bDelivery\x120\n" +
 	"\acarrier\x18\x01 \x01(\x0e2\x16.lgtm.v1.NotifyCarrierR\acarrier\x12,\n" +
 	"\x05state\x18\x02 \x01(\x0e2\x16.lgtm.v1.DeliveryStateR\x05state\x12\x16\n" +
@@ -1478,14 +1711,19 @@ const file_lgtm_v1_notifications_proto_rawDesc = "" +
 	"\bposition\x18\x04 \x01(\v2\x15.lgtm.v1.FeedPositionR\bpositionB\b\n" +
 	"\x06change\"O\n" +
 	"\x10NotificationList\x12;\n" +
-	"\rnotifications\x18\x01 \x03(\v2\x15.lgtm.v1.NotificationR\rnotifications\"*\n" +
+	"\rnotifications\x18\x01 \x03(\v2\x15.lgtm.v1.NotificationR\rnotifications\"\\\n" +
 	"\x18RetryNotificationRequest\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\tR\x02id\"\x1b\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x120\n" +
+	"\acarrier\x18\x02 \x01(\x0e2\x16.lgtm.v1.NotifyCarrierR\acarrier\"\x1b\n" +
 	"\x19RetryNotificationResponse\"B\n" +
 	"\x1cMarkNotificationsReadRequest\x12\x10\n" +
 	"\x03ids\x18\x01 \x03(\tR\x03ids\x12\x10\n" +
 	"\x03all\x18\x02 \x01(\bR\x03all\"\x1f\n" +
-	"\x1dMarkNotificationsReadResponse*\xf5\x01\n" +
+	"\x1dMarkNotificationsReadResponse*Q\n" +
+	"\aSmtpTls\x12\x18\n" +
+	"\x14SMTP_TLS_UNSPECIFIED\x10\x00\x12\x15\n" +
+	"\x11SMTP_TLS_IMPLICIT\x10\x01\x12\x15\n" +
+	"\x11SMTP_TLS_STARTTLS\x10\x02*\x93\x02\n" +
 	"\vNotifyEvent\x12\x1c\n" +
 	"\x18NOTIFY_EVENT_UNSPECIFIED\x10\x00\x12\x19\n" +
 	"\x15NOTIFY_EVENT_QUESTION\x10\x01\x12\x19\n" +
@@ -1494,17 +1732,20 @@ const file_lgtm_v1_notifications_proto_rawDesc = "" +
 	"\x19NOTIFY_EVENT_AGENT_FAILED\x10\x04\x12\x1c\n" +
 	"\x18NOTIFY_EVENT_SPRINT_DONE\x10\x05\x12\x1e\n" +
 	"\x1aNOTIFY_EVENT_ACCOUNT_LIMIT\x10\x06\x12\x1d\n" +
-	"\x19NOTIFY_EVENT_POST_WAITING\x10\a*H\n" +
+	"\x19NOTIFY_EVENT_POST_WAITING\x10\a\x12\x1c\n" +
+	"\x18NOTIFY_EVENT_NIGHTLY_RUN\x10\b*b\n" +
 	"\rNotifyCarrier\x12\x1e\n" +
 	"\x1aNOTIFY_CARRIER_UNSPECIFIED\x10\x00\x12\x17\n" +
-	"\x13NOTIFY_CARRIER_NTFY\x10\x01*\xb7\x01\n" +
+	"\x13NOTIFY_CARRIER_NTFY\x10\x01\x12\x18\n" +
+	"\x14NOTIFY_CARRIER_EMAIL\x10\x02*\xd5\x01\n" +
 	"\rDeliveryState\x12\x1e\n" +
 	"\x1aDELIVERY_STATE_UNSPECIFIED\x10\x00\x12\x1a\n" +
 	"\x16DELIVERY_STATE_PENDING\x10\x01\x12\x17\n" +
 	"\x13DELIVERY_STATE_SENT\x10\x02\x12\x17\n" +
 	"\x13DELIVERY_STATE_HELD\x10\x03\x12\x19\n" +
 	"\x15DELIVERY_STATE_FAILED\x10\x04\x12\x1d\n" +
-	"\x19DELIVERY_STATE_NO_CARRIER\x10\x052\x83\x05\n" +
+	"\x19DELIVERY_STATE_NO_CARRIER\x10\x05\x12\x1c\n" +
+	"\x18DELIVERY_STATE_UNCERTAIN\x10\x062\x83\x05\n" +
 	"\x13NotificationService\x12t\n" +
 	"\x19WatchNotificationSettings\x12).lgtm.v1.WatchNotificationSettingsRequest\x1a*.lgtm.v1.WatchNotificationSettingsResponse0\x01\x12l\n" +
 	"\x17SetNotificationSettings\x12'.lgtm.v1.SetNotificationSettingsRequest\x1a(.lgtm.v1.SetNotificationSettingsResponse\x12c\n" +
@@ -1525,73 +1766,79 @@ func file_lgtm_v1_notifications_proto_rawDescGZIP() []byte {
 	return file_lgtm_v1_notifications_proto_rawDescData
 }
 
-var file_lgtm_v1_notifications_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
-var file_lgtm_v1_notifications_proto_msgTypes = make([]protoimpl.MessageInfo, 19)
+var file_lgtm_v1_notifications_proto_enumTypes = make([]protoimpl.EnumInfo, 4)
+var file_lgtm_v1_notifications_proto_msgTypes = make([]protoimpl.MessageInfo, 20)
 var file_lgtm_v1_notifications_proto_goTypes = []any{
-	(NotifyEvent)(0),                          // 0: lgtm.v1.NotifyEvent
-	(NotifyCarrier)(0),                        // 1: lgtm.v1.NotifyCarrier
-	(DeliveryState)(0),                        // 2: lgtm.v1.DeliveryState
-	(*NotificationSettings)(nil),              // 3: lgtm.v1.NotificationSettings
-	(*NtfyCarrier)(nil),                       // 4: lgtm.v1.NtfyCarrier
-	(*QuietHours)(nil),                        // 5: lgtm.v1.QuietHours
-	(*WatchNotificationSettingsRequest)(nil),  // 6: lgtm.v1.WatchNotificationSettingsRequest
-	(*WatchNotificationSettingsResponse)(nil), // 7: lgtm.v1.WatchNotificationSettingsResponse
-	(*NotificationSettingsList)(nil),          // 8: lgtm.v1.NotificationSettingsList
-	(*SetNotificationSettingsRequest)(nil),    // 9: lgtm.v1.SetNotificationSettingsRequest
-	(*SetNotificationSettingsResponse)(nil),   // 10: lgtm.v1.SetNotificationSettingsResponse
-	(*SendTestNotificationRequest)(nil),       // 11: lgtm.v1.SendTestNotificationRequest
-	(*SendTestNotificationResponse)(nil),      // 12: lgtm.v1.SendTestNotificationResponse
-	(*Notification)(nil),                      // 13: lgtm.v1.Notification
-	(*Delivery)(nil),                          // 14: lgtm.v1.Delivery
-	(*WatchNotificationsRequest)(nil),         // 15: lgtm.v1.WatchNotificationsRequest
-	(*WatchNotificationsResponse)(nil),        // 16: lgtm.v1.WatchNotificationsResponse
-	(*NotificationList)(nil),                  // 17: lgtm.v1.NotificationList
-	(*RetryNotificationRequest)(nil),          // 18: lgtm.v1.RetryNotificationRequest
-	(*RetryNotificationResponse)(nil),         // 19: lgtm.v1.RetryNotificationResponse
-	(*MarkNotificationsReadRequest)(nil),      // 20: lgtm.v1.MarkNotificationsReadRequest
-	(*MarkNotificationsReadResponse)(nil),     // 21: lgtm.v1.MarkNotificationsReadResponse
-	(*FeedPosition)(nil),                      // 22: lgtm.v1.FeedPosition
-	(*timestamppb.Timestamp)(nil),             // 23: google.protobuf.Timestamp
+	(SmtpTls)(0),                              // 0: lgtm.v1.SmtpTls
+	(NotifyEvent)(0),                          // 1: lgtm.v1.NotifyEvent
+	(NotifyCarrier)(0),                        // 2: lgtm.v1.NotifyCarrier
+	(DeliveryState)(0),                        // 3: lgtm.v1.DeliveryState
+	(*NotificationSettings)(nil),              // 4: lgtm.v1.NotificationSettings
+	(*EmailCarrier)(nil),                      // 5: lgtm.v1.EmailCarrier
+	(*NtfyCarrier)(nil),                       // 6: lgtm.v1.NtfyCarrier
+	(*QuietHours)(nil),                        // 7: lgtm.v1.QuietHours
+	(*WatchNotificationSettingsRequest)(nil),  // 8: lgtm.v1.WatchNotificationSettingsRequest
+	(*WatchNotificationSettingsResponse)(nil), // 9: lgtm.v1.WatchNotificationSettingsResponse
+	(*NotificationSettingsList)(nil),          // 10: lgtm.v1.NotificationSettingsList
+	(*SetNotificationSettingsRequest)(nil),    // 11: lgtm.v1.SetNotificationSettingsRequest
+	(*SetNotificationSettingsResponse)(nil),   // 12: lgtm.v1.SetNotificationSettingsResponse
+	(*SendTestNotificationRequest)(nil),       // 13: lgtm.v1.SendTestNotificationRequest
+	(*SendTestNotificationResponse)(nil),      // 14: lgtm.v1.SendTestNotificationResponse
+	(*Notification)(nil),                      // 15: lgtm.v1.Notification
+	(*Delivery)(nil),                          // 16: lgtm.v1.Delivery
+	(*WatchNotificationsRequest)(nil),         // 17: lgtm.v1.WatchNotificationsRequest
+	(*WatchNotificationsResponse)(nil),        // 18: lgtm.v1.WatchNotificationsResponse
+	(*NotificationList)(nil),                  // 19: lgtm.v1.NotificationList
+	(*RetryNotificationRequest)(nil),          // 20: lgtm.v1.RetryNotificationRequest
+	(*RetryNotificationResponse)(nil),         // 21: lgtm.v1.RetryNotificationResponse
+	(*MarkNotificationsReadRequest)(nil),      // 22: lgtm.v1.MarkNotificationsReadRequest
+	(*MarkNotificationsReadResponse)(nil),     // 23: lgtm.v1.MarkNotificationsReadResponse
+	(*FeedPosition)(nil),                      // 24: lgtm.v1.FeedPosition
+	(*timestamppb.Timestamp)(nil),             // 25: google.protobuf.Timestamp
 }
 var file_lgtm_v1_notifications_proto_depIdxs = []int32{
-	4,  // 0: lgtm.v1.NotificationSettings.ntfy:type_name -> lgtm.v1.NtfyCarrier
-	0,  // 1: lgtm.v1.NotificationSettings.events:type_name -> lgtm.v1.NotifyEvent
-	5,  // 2: lgtm.v1.NotificationSettings.quiet:type_name -> lgtm.v1.QuietHours
-	8,  // 3: lgtm.v1.WatchNotificationSettingsResponse.all:type_name -> lgtm.v1.NotificationSettingsList
-	3,  // 4: lgtm.v1.WatchNotificationSettingsResponse.saved:type_name -> lgtm.v1.NotificationSettings
-	22, // 5: lgtm.v1.WatchNotificationSettingsResponse.position:type_name -> lgtm.v1.FeedPosition
-	3,  // 6: lgtm.v1.NotificationSettingsList.settings:type_name -> lgtm.v1.NotificationSettings
-	3,  // 7: lgtm.v1.SetNotificationSettingsRequest.settings:type_name -> lgtm.v1.NotificationSettings
-	3,  // 8: lgtm.v1.SetNotificationSettingsResponse.settings:type_name -> lgtm.v1.NotificationSettings
-	1,  // 9: lgtm.v1.SendTestNotificationRequest.carrier:type_name -> lgtm.v1.NotifyCarrier
-	0,  // 10: lgtm.v1.Notification.event:type_name -> lgtm.v1.NotifyEvent
-	23, // 11: lgtm.v1.Notification.created_at:type_name -> google.protobuf.Timestamp
-	2,  // 12: lgtm.v1.Notification.state:type_name -> lgtm.v1.DeliveryState
-	14, // 13: lgtm.v1.Notification.deliveries:type_name -> lgtm.v1.Delivery
-	1,  // 14: lgtm.v1.Delivery.carrier:type_name -> lgtm.v1.NotifyCarrier
-	2,  // 15: lgtm.v1.Delivery.state:type_name -> lgtm.v1.DeliveryState
-	23, // 16: lgtm.v1.Delivery.at:type_name -> google.protobuf.Timestamp
-	17, // 17: lgtm.v1.WatchNotificationsResponse.all:type_name -> lgtm.v1.NotificationList
-	13, // 18: lgtm.v1.WatchNotificationsResponse.saved:type_name -> lgtm.v1.Notification
-	22, // 19: lgtm.v1.WatchNotificationsResponse.position:type_name -> lgtm.v1.FeedPosition
-	13, // 20: lgtm.v1.NotificationList.notifications:type_name -> lgtm.v1.Notification
-	6,  // 21: lgtm.v1.NotificationService.WatchNotificationSettings:input_type -> lgtm.v1.WatchNotificationSettingsRequest
-	9,  // 22: lgtm.v1.NotificationService.SetNotificationSettings:input_type -> lgtm.v1.SetNotificationSettingsRequest
-	11, // 23: lgtm.v1.NotificationService.SendTestNotification:input_type -> lgtm.v1.SendTestNotificationRequest
-	15, // 24: lgtm.v1.NotificationService.WatchNotifications:input_type -> lgtm.v1.WatchNotificationsRequest
-	18, // 25: lgtm.v1.NotificationService.RetryNotification:input_type -> lgtm.v1.RetryNotificationRequest
-	20, // 26: lgtm.v1.NotificationService.MarkNotificationsRead:input_type -> lgtm.v1.MarkNotificationsReadRequest
-	7,  // 27: lgtm.v1.NotificationService.WatchNotificationSettings:output_type -> lgtm.v1.WatchNotificationSettingsResponse
-	10, // 28: lgtm.v1.NotificationService.SetNotificationSettings:output_type -> lgtm.v1.SetNotificationSettingsResponse
-	12, // 29: lgtm.v1.NotificationService.SendTestNotification:output_type -> lgtm.v1.SendTestNotificationResponse
-	16, // 30: lgtm.v1.NotificationService.WatchNotifications:output_type -> lgtm.v1.WatchNotificationsResponse
-	19, // 31: lgtm.v1.NotificationService.RetryNotification:output_type -> lgtm.v1.RetryNotificationResponse
-	21, // 32: lgtm.v1.NotificationService.MarkNotificationsRead:output_type -> lgtm.v1.MarkNotificationsReadResponse
-	27, // [27:33] is the sub-list for method output_type
-	21, // [21:27] is the sub-list for method input_type
-	21, // [21:21] is the sub-list for extension type_name
-	21, // [21:21] is the sub-list for extension extendee
-	0,  // [0:21] is the sub-list for field type_name
+	6,  // 0: lgtm.v1.NotificationSettings.ntfy:type_name -> lgtm.v1.NtfyCarrier
+	1,  // 1: lgtm.v1.NotificationSettings.events:type_name -> lgtm.v1.NotifyEvent
+	7,  // 2: lgtm.v1.NotificationSettings.quiet:type_name -> lgtm.v1.QuietHours
+	5,  // 3: lgtm.v1.NotificationSettings.email:type_name -> lgtm.v1.EmailCarrier
+	0,  // 4: lgtm.v1.EmailCarrier.tls:type_name -> lgtm.v1.SmtpTls
+	10, // 5: lgtm.v1.WatchNotificationSettingsResponse.all:type_name -> lgtm.v1.NotificationSettingsList
+	4,  // 6: lgtm.v1.WatchNotificationSettingsResponse.saved:type_name -> lgtm.v1.NotificationSettings
+	24, // 7: lgtm.v1.WatchNotificationSettingsResponse.position:type_name -> lgtm.v1.FeedPosition
+	4,  // 8: lgtm.v1.NotificationSettingsList.settings:type_name -> lgtm.v1.NotificationSettings
+	4,  // 9: lgtm.v1.SetNotificationSettingsRequest.settings:type_name -> lgtm.v1.NotificationSettings
+	4,  // 10: lgtm.v1.SetNotificationSettingsResponse.settings:type_name -> lgtm.v1.NotificationSettings
+	2,  // 11: lgtm.v1.SendTestNotificationRequest.carrier:type_name -> lgtm.v1.NotifyCarrier
+	1,  // 12: lgtm.v1.Notification.event:type_name -> lgtm.v1.NotifyEvent
+	25, // 13: lgtm.v1.Notification.created_at:type_name -> google.protobuf.Timestamp
+	3,  // 14: lgtm.v1.Notification.state:type_name -> lgtm.v1.DeliveryState
+	16, // 15: lgtm.v1.Notification.deliveries:type_name -> lgtm.v1.Delivery
+	16, // 16: lgtm.v1.Notification.carrier_deliveries:type_name -> lgtm.v1.Delivery
+	2,  // 17: lgtm.v1.Delivery.carrier:type_name -> lgtm.v1.NotifyCarrier
+	3,  // 18: lgtm.v1.Delivery.state:type_name -> lgtm.v1.DeliveryState
+	25, // 19: lgtm.v1.Delivery.at:type_name -> google.protobuf.Timestamp
+	19, // 20: lgtm.v1.WatchNotificationsResponse.all:type_name -> lgtm.v1.NotificationList
+	15, // 21: lgtm.v1.WatchNotificationsResponse.saved:type_name -> lgtm.v1.Notification
+	24, // 22: lgtm.v1.WatchNotificationsResponse.position:type_name -> lgtm.v1.FeedPosition
+	15, // 23: lgtm.v1.NotificationList.notifications:type_name -> lgtm.v1.Notification
+	2,  // 24: lgtm.v1.RetryNotificationRequest.carrier:type_name -> lgtm.v1.NotifyCarrier
+	8,  // 25: lgtm.v1.NotificationService.WatchNotificationSettings:input_type -> lgtm.v1.WatchNotificationSettingsRequest
+	11, // 26: lgtm.v1.NotificationService.SetNotificationSettings:input_type -> lgtm.v1.SetNotificationSettingsRequest
+	13, // 27: lgtm.v1.NotificationService.SendTestNotification:input_type -> lgtm.v1.SendTestNotificationRequest
+	17, // 28: lgtm.v1.NotificationService.WatchNotifications:input_type -> lgtm.v1.WatchNotificationsRequest
+	20, // 29: lgtm.v1.NotificationService.RetryNotification:input_type -> lgtm.v1.RetryNotificationRequest
+	22, // 30: lgtm.v1.NotificationService.MarkNotificationsRead:input_type -> lgtm.v1.MarkNotificationsReadRequest
+	9,  // 31: lgtm.v1.NotificationService.WatchNotificationSettings:output_type -> lgtm.v1.WatchNotificationSettingsResponse
+	12, // 32: lgtm.v1.NotificationService.SetNotificationSettings:output_type -> lgtm.v1.SetNotificationSettingsResponse
+	14, // 33: lgtm.v1.NotificationService.SendTestNotification:output_type -> lgtm.v1.SendTestNotificationResponse
+	18, // 34: lgtm.v1.NotificationService.WatchNotifications:output_type -> lgtm.v1.WatchNotificationsResponse
+	21, // 35: lgtm.v1.NotificationService.RetryNotification:output_type -> lgtm.v1.RetryNotificationResponse
+	23, // 36: lgtm.v1.NotificationService.MarkNotificationsRead:output_type -> lgtm.v1.MarkNotificationsReadResponse
+	31, // [31:37] is the sub-list for method output_type
+	25, // [25:31] is the sub-list for method input_type
+	25, // [25:25] is the sub-list for extension type_name
+	25, // [25:25] is the sub-list for extension extendee
+	0,  // [0:25] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_v1_notifications_proto_init() }
@@ -1600,13 +1847,13 @@ func file_lgtm_v1_notifications_proto_init() {
 		return
 	}
 	file_lgtm_v1_common_proto_init()
-	file_lgtm_v1_notifications_proto_msgTypes[4].OneofWrappers = []any{
+	file_lgtm_v1_notifications_proto_msgTypes[5].OneofWrappers = []any{
 		(*WatchNotificationSettingsResponse_All)(nil),
 		(*WatchNotificationSettingsResponse_Saved)(nil),
 		(*WatchNotificationSettingsResponse_RemovedId)(nil),
 	}
-	file_lgtm_v1_notifications_proto_msgTypes[6].OneofWrappers = []any{}
-	file_lgtm_v1_notifications_proto_msgTypes[13].OneofWrappers = []any{
+	file_lgtm_v1_notifications_proto_msgTypes[7].OneofWrappers = []any{}
+	file_lgtm_v1_notifications_proto_msgTypes[14].OneofWrappers = []any{
 		(*WatchNotificationsResponse_All)(nil),
 		(*WatchNotificationsResponse_Saved)(nil),
 		(*WatchNotificationsResponse_RemovedId)(nil),
@@ -1616,8 +1863,8 @@ func file_lgtm_v1_notifications_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_lgtm_v1_notifications_proto_rawDesc), len(file_lgtm_v1_notifications_proto_rawDesc)),
-			NumEnums:      3,
-			NumMessages:   19,
+			NumEnums:      4,
+			NumMessages:   20,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

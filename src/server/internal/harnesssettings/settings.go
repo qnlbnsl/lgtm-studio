@@ -15,7 +15,7 @@ import (
 
 const settingsTopic = "harness_settings"
 
-var harnesses = []string{"claude", "codex", "gemini", "cursor"}
+var harnesses = []string{"claude", "codex", "antigravity", "cursor"}
 
 func checkSettings(settings *webv1.HarnessSettings) (*webv1.HarnessSettings, error) {
 	bad := connect.NewError(connect.CodeInvalidArgument, errors.New("The harness settings are invalid."))

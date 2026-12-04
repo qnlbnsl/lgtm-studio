@@ -59,7 +59,11 @@ func (s *Service) ReadOwnSettings(ctx context.Context, req *connect.Request[webv
 	}
 	// The client reports the file relative to the home folder. The public reply needs only
 	// the name under the harness folder.
-	if reported := own.GetSource(); reported != source && reported != "."+harness+"/"+source {
+	relativeSource := "." + harness + "/" + source
+	if harness == "antigravity" {
+		relativeSource = ".gemini/antigravity-cli/" + source
+	}
+	if reported := own.GetSource(); reported != source && reported != relativeSource {
 		if own.GetFound() || reported != "" {
 			return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("The machine reported an unexpected settings file."))
 		}

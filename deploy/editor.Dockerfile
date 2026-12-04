@@ -1,12 +1,13 @@
 # OpenPencil's web editor, the stack's service "editor" (stage 2, part 9, sprint H).
 # This recipe is LGTM Studio's own. It follows third_party/open-pencil/Dockerfile.editor, the frozen
-# recipe of the build that third_party/open-pencil/BUILD.md records, with three changes:
+# recipe of the build that third_party/open-pencil/BUILD.md records, with these changes:
 #   - The source is the named build context "openpencil", OpenPencil's repository at the pinned
 #     commit cb717376a6252b0387f95d1e8bf33a0b196eb9bf. deploy/compose.yaml names it.
 #   - The source-file manifest of the frozen build is not in this repository, so this recipe checks
 #     the pinned lock files and the licence instead, as the frozen recipe also does.
 #   - The final stage serves the editor with its own Caddy configuration on port 8080, as a user
 #     without privileges, with no administration endpoint.
+#   - The integration connects OpenPencil's web document to the frame's guarded checkout save.
 # The build context is third_party/open-pencil, which holds the unchanged upstream licence.
 # OpenPencil is licensed under the MIT License; the image keeps that licence, the generated notices
 # of its dependencies and the font licences in /usr/share/lgtm-editor-provenance.
@@ -50,6 +51,19 @@ RUN cmp /tmp/vendored-LICENSE LICENSE \
     && bun install --frozen-lockfile --ignore-scripts
 # This is upstream's public-package build graph. It compiles packages and starts no service.
 RUN bun run build:packages && sha256sum --check /tmp/upstream-inputs.sha256
+COPY --from=integration . /tmp/lgtm-editor
+RUN bun /tmp/lgtm-editor/install.mjs
+COPY --from=openpencil_adapter adapter.mjs editor.mjs /src/packages/mcp/
+RUN mkdir /tmp/editor-tools-runtime \
+    && tar --exclude=node_modules -cf - package.json bun.lock Cargo.lock LICENSE packages tools vite patches \
+       | tar -xf - -C /tmp/editor-tools-runtime \
+    && cd /tmp/editor-tools-runtime \
+    && bun install --frozen-lockfile --ignore-scripts --production \
+       --filter @open-pencil/cli --filter @open-pencil/mcp \
+    && sha256sum --check /tmp/upstream-inputs.sha256 \
+    && bun packages/mcp/editor.mjs --verify \
+    && sha256sum packages/mcp/adapter.mjs packages/mcp/editor.mjs packages/cli/dist/index.mjs \
+       > /tmp/editor-tools.sha256
 # Vite generates brand assets and the demo document, which Playwright's Chromium draws with a
 # loopback server inside the build container.
 RUN bunx vite build && sha256sum --check /tmp/upstream-inputs.sha256 \
@@ -58,25 +72,26 @@ RUN bunx vite build && sha256sum --check /tmp/upstream-inputs.sha256 \
     && cp LICENSE /tmp/editor-provenance/OpenPencil-LICENSE \
     && cp packages/core/assets/*-OFL.txt /tmp/editor-provenance/font-licences/ \
     && cp /tmp/upstream-inputs.sha256 /tmp/rustup-bootstrap.sha256 /tmp/rustup-init.sha256 /tmp/build-os-packages.txt /tmp/editor-provenance/ \
+    && cp /tmp/editor-tools.sha256 /tmp/editor-provenance/ \
     && bun --version > /tmp/editor-provenance/bun-version.txt \
     && rustc --version > /tmp/editor-provenance/rustc-version.txt \
     && find dist -type f -print0 | sort -z | xargs -0 sha256sum > /tmp/editor-provenance/distribution.sha256 \
     && printf '%s\n' '{"upstream":"https://github.com/open-pencil/open-pencil","commit":"cb717376a6252b0387f95d1e8bf33a0b196eb9bf"}' > /tmp/editor-provenance/source.json
 
-FROM docker.io/library/caddy@sha256:d8c17a862962def15cde69863a3a463f25a2664942eafd7bdbf050e9c3116b83 AS runtime
+FROM docker.io/library/caddy@sha256:d8c17a862962def15cde69863a3a463f25a2664942eafd7bdbf050e9c3116b83 AS caddy
+FROM bun AS runtime
 COPY --from=build /src/dist /srv/editor
 COPY --from=build /tmp/editor-provenance /usr/share/lgtm-editor-provenance
-# The editor is static. Caddy serves it on port 8080 of the stack's internal network, keeps no
-# state, and has no administration endpoint. The server passes the editor into a frame of its own
-# display port, and serves the design file there itself. Port 8080 needs no privilege, so the
-# binary loses the file capability of the official image, which a service without capabilities and
-# without new privileges could not start.
-RUN setcap -r /usr/bin/caddy \
+COPY --from=build /tmp/editor-tools-runtime /src
+# Caddy serves the web editor on port 8080. The headless adapter uses a separate internal port and
+# works on one temporary document per call. Neither endpoint keeps state or accepts a checkout path.
+RUN --mount=type=bind,from=caddy,source=/usr/bin/caddy,target=/tmp/caddy-source,ro \
+    cp /tmp/caddy-source /usr/bin/caddy && mkdir -p /etc/caddy \
     && printf '%s\n' '{"admin":{"disabled":true,"config":{"persist":false}},"storage":{"module":"file_system","root":"/tmp/caddy"},"apps":{"http":{"servers":{"editor":{"listen":[":8080"],"automatic_https":{"disable":true},"routes":[{"handle":[{"handler":"headers","response":{"set":{"X-Content-Type-Options":["nosniff"],"Referrer-Policy":["no-referrer"]}}},{"handler":"file_server","root":"/srv/editor","index_names":["index.html"]}]}]}}}}}' \
       > /etc/caddy/editor.json
 ENV XDG_CONFIG_HOME=/tmp/caddy-config XDG_DATA_HOME=/tmp/caddy-data
 USER 10004:10004
-EXPOSE 8080
+EXPOSE 8080 8081
 LABEL org.opencontainers.image.source="https://github.com/open-pencil/open-pencil" \
       org.opencontainers.image.revision="cb717376a6252b0387f95d1e8bf33a0b196eb9bf"
-CMD ["caddy", "run", "--config", "/etc/caddy/editor.json"]
+ENTRYPOINT ["/usr/local/bin/bun", "/src/packages/mcp/editor.mjs"]

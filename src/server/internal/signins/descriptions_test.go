@@ -97,3 +97,67 @@ VALUES ($1, $2, 'describe_harness', $3, now(), now() + interval '5 minutes')`, c
 		t.Errorf("Check sign-in did not store the reported account and its usage decision: %v.", account)
 	}
 }
+
+func TestAntigravityChecksKeepChoicesByAccountAndMachine(t *testing.T) {
+	f := newUsageFixture(t, "antigravity_descriptions")
+	machine := f.addMachine(t, "Studio", HarnessAntigravity)
+	otherMachine := f.addMachine(t, "Laptop", HarnessAntigravity)
+	first := f.add(t, HarnessAntigravity, "Personal", "")
+	second := f.add(t, HarnessAntigravity, "Business", "")
+	agentService := agents.NewService(f.store, nil, machines.NewRegistry(), &heldLink{}, nil, nil, t.Context())
+	agentService.SetSignIns(AgentHooks(nil))
+
+	check := func(machine, id, model string) {
+		t.Helper()
+		commandID, err := store.NewID()
+		if err != nil {
+			t.Fatal(err)
+		}
+		payload, err := proto.Marshal(&linkv1.Command{Action: &linkv1.Command_DescribeHarness{
+			DescribeHarness: &linkv1.DescribeHarness{Harness: HarnessAntigravity, SignInId: &id},
+		}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.write(t, func(ctx context.Context, tx *store.Tx) error {
+			if _, err := tx.Exec(ctx, `
+INSERT INTO link_commands (id, machine_id, action, payload, created_at, expires_at)
+VALUES ($1, $2, 'describe_harness', $3, now(), now() + interval '5 minutes')`, commandID, machine, payload); err != nil {
+				return err
+			}
+			return agentService.ApplyHarnessDescribed(ctx, tx, machine, &linkv1.HarnessDescribed{
+				CommandId: commandID, Harness: HarnessAntigravity,
+				Result: &linkv1.HarnessDescribed_Description{Description: &linkv1.HarnessDescription{
+					AdapterVersion: "1.5.23", SignedIn: true,
+					Modes: []*linkv1.HarnessOption{{Id: "accept-edits", Label: "Accept edits"}},
+					Models: []*linkv1.HarnessModel{{Id: model, Label: model,
+						Efforts: []*linkv1.HarnessOption{{Id: "high", Label: "High"}}}},
+				}},
+			})
+		})
+	}
+	check(machine, first.GetId(), "gemini-4-hydrogen")
+	check(machine, second.GetId(), "business-model")
+	check(otherMachine, first.GetId(), "other-machine-model")
+
+	for _, tc := range []struct{ machine, id, model string }{
+		{machine, first.GetId(), "gemini-4-hydrogen"},
+		{machine, second.GetId(), "business-model"},
+		{otherMachine, first.GetId(), "other-machine-model"},
+	} {
+		var data []byte
+		f.write(t, func(ctx context.Context, tx *store.Tx) error {
+			return tx.QueryRow(ctx, `SELECT harness_description FROM sign_in_machines
+WHERE sign_in_id = $1 AND machine_id = $2 AND state = 'works'`, tc.id, tc.machine).Scan(&data)
+		})
+		var description webv1.HarnessDescription
+		if err := proto.Unmarshal(data, &description); err != nil {
+			t.Fatal(err)
+		}
+		models := description.GetModels()
+		if len(models) != 1 || models[0].GetId() != tc.model || len(models[0].GetEfforts()) != 1 ||
+			models[0].GetEfforts()[0].GetId() != "high" {
+			t.Errorf("The account's checked choice did not preserve %q at High.", tc.model)
+		}
+	}
+}

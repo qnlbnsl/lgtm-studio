@@ -665,7 +665,7 @@ message CreateProjectRequest {
   string repository_id = 2;
   // The exact goal to save and send to the lead, up to 32,768 bytes.
   string goal = 3;
-  // The requested harness, up to 32 bytes: claude, codex, gemini or cursor.
+  // The requested harness, up to 32 bytes: claude, codex, antigravity or cursor.
   string harness = 4;
   // The requested model, if supplied. A present identifier is one to 128 bytes.
   optional string model_id = 5;

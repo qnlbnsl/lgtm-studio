@@ -39,6 +39,9 @@ func ScriptedLaunch(adapter string, digest [32]byte, scripts string) func(contex
 			Program: adapter, Args: []string{filepath.Join(scripts, start+".json")},
 			Version: "scripted", Members: map[string][32]byte{adapter: digest}, Harness: harness,
 		}
+		if harness == antigravityHarness {
+			launch.AntigravityAuth = antigravityGoogleFiles | antigravityGoogleTerminal | antigravityGeminiKey | antigravityEnterpriseADC
+		}
 		for _, name := range []string{adapterCompanionName, codexHarness} {
 			path := filepath.Join(scripts, name)
 			if info, err := os.Lstat(path); err != nil || !info.Mode().IsRegular() {
@@ -75,7 +78,7 @@ func (r *Runner) Describe(ctx context.Context, id string, request *linkv1.Descri
 		harness:  request.GetHarness(),
 		stateDir: r.opts.StateDir, helper: r.opts.HelperExecutable, env: r.opts.Env,
 		filter: r.opts.Filter, start: r.opts.StartGuard, startupLimit: r.opts.GuardStartupLimit,
-		signIns: r.opts.SignIns,
+		signIns: r.opts.SignIns, signInStore: r.opts.SignInStore,
 	}
 	switch {
 	case r.opts.Launch != nil:

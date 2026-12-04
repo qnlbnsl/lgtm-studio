@@ -15,7 +15,12 @@ import {
 import * as act from '../actions';
 import * as board from '../live/board';
 import * as work from '../server/work-records';
-import { Avatar, OwnerAvatar, Rich, Menu, Empty, StateWord, ListResizer } from '../ui';
+import { agentChoicesPending, agentLevelPending, setAgentChoicesOnServer } from '../server/agent-actions';
+import { agentChoiceMenus, placeOf, retainedAgent, workerStateWord } from '../server/agent-records';
+import { permissionMode } from '../server/requests';
+import { captureSession } from '../server/sync';
+import { agentFailure } from './chat';
+import { Avatar, OwnerAvatar, Rich, Menu, Empty, StateWord, ListResizer, type MenuItem } from '../ui';
 import type { ComponentChildren, VNode } from 'preact';
 import type { Agent, Channel, Id, Post as BoardPost, Project, Request, Route, State } from '../types';
 import { t as tx } from '../texts';
@@ -183,7 +188,7 @@ function nudge(agentId: Id): unknown {
   const ch = s0.channels.find((c) => c.team === a.team) || s0.channels.find((c) => c.project === a.project && c.kind === 'leads') || s0.channels.find((c) => c.project === a.project);
   const wasStalled = a.stalled; const id = uid('p');
   update((s) => {
-    if (ch) s.posts.push({ id, channel: ch.id, from: 'owner', kind: 'question', action: 'needs-reply', text: 'Status check: what are you on, and is anything in your way?', ts: Date.now(), to: [agentId], replyTo: null, closed: false });
+    if (ch) s.posts.push({ id, channel: ch.id, from: 'owner', kind: 'question', action: 'needs-reply', text: work.nudgeQuestion, ts: Date.now(), to: [agentId], replyTo: null, closed: false });
   });
   act.toast(`Nudged ${agentLabel(s0, a, { withTeam: true })}${ch ? ` in ${ch.kind === 'dm' ? 'a direct message' : '#' + ch.name}` : ''}`);
   if (a.state === 'stopped' || a.state === 'failed') return;
@@ -562,7 +567,33 @@ const LANES: { id: string; name: string; tone: string | null; none: string }[] =
   { id: 'idle', name: 'Idle', tone: null, none: 'No idle agents' },
 ];
 export interface Situation { lane: string; why: string; tone?: string; req?: Request; stalled?: boolean; quiet?: number }
+const unavailable = '—';
+
+function rosterTask(s: State, a: Agent) {
+  if (!fromServer(s)) return a.task ? taskByLabel(s, a.project, a.task) : undefined;
+  const held = s.tasks.filter((task) => task.project === a.project && task.owner === a.id);
+  return held.find((task) => task.state === 'blocked') ?? held.find((task) => task.state === 'active' || task.state === 'review')
+    ?? s.tasks.find((task) => task.project === a.project && task.state === 'done' &&
+      work.wireTask(task.id)?.history.findLast((event) =>
+        event.kind === work.TaskEventKind.FINISHED && event.outcome === work.TaskOutcome.COMPLETE)?.agentId === a.id);
+}
+
 export function situation(s: State, a: Agent, now: number): Situation {
+  if (fromServer(s)) {
+    const req = s.requests.find((r) => r.agent === a.id && r.project === a.project && r.status === 'open');
+    const task = rosterTask(s, a);
+    if (a.state === 'failed') {
+      const scope = captureSession();
+      const record = scope && retainedAgent(scope, a.id)?.agent;
+      return { lane: 'blocked', why: record ? agentFailure(record) : a.failure?.reason || workerStateWord(a), tone: 'error' };
+    }
+    if (req) return { lane: 'needs', why: req.title, tone: 'warn', req };
+    if (a.state === 'stopped') return { lane: 'idle', why: workerStateWord(a) };
+    if (task?.state === 'blocked') return { lane: 'blocked', why: task.title, tone: 'error' };
+    if (a.state === 'working') return { lane: 'working', why: a.activity || workerStateWord(a) };
+    if (task?.state === 'done') return { lane: 'done', why: task.title };
+    return { lane: 'idle', why: a.activity || workerStateWord(a) };
+  }
   const reqs = openRequests(s, { agent: a.id });
   const quiet = now - (a.lastOutputAt || now);
   if (a.crashed) return { lane: 'needs', why: a.failure?.reason || 'Failed to start', tone: 'error' };
@@ -579,7 +610,37 @@ export function situation(s: State, a: Agent, now: number): Situation {
   return { lane: 'idle', why: live.on ? '' : a.workState === 'assigned' ? 'Assigned, not started' : 'Nothing assigned' };
 }
 const workState = (a: Agent): string => (live.on ? a.workState || 'off' : a.state === 'stopped' || a.state === 'failed' ? 'off' : a.state === 'working' ? 'working' : a.workState || 'off');
+const rosterStateWords: Record<string, string> = { needs: 'Waiting', blocked: 'Blocked', working: 'Working', done: 'Done', idle: 'Idle' };
 const fmtTokens = (m: number): string => (m >= 1 ? m.toFixed(1) + 'M' : Math.round(m * 1000) + 'k');
+
+function serverAgentMenu(s: State, a: Agent, send: () => void): MenuItem[] {
+  const scope = captureSession();
+  const choices = scope ? agentChoiceMenus(scope, a.id) : undefined;
+  const record = scope ? retainedAgent(scope, a.id)?.agent : undefined;
+  const levelBusy = !!scope && (agentLevelPending(scope, a.id) || record?.requestedLevel !== undefined);
+  const choicesBusy = !!scope && (agentChoicesPending(scope, a.id) || !!choices?.pending);
+  const choose = (modelId: string, effortId?: string) => {
+    if (scope) void setAgentChoicesOnServer(scope, a.id, { modelId, effortId });
+  };
+  return [
+    { label: tx('messages.agent_menu.open_chat'), icon: 'message-square', onSelect: () => go(routeForAgent(s, a)) },
+    { label: tx('messages.agent_menu.nudge'), icon: 'bell-ring', disabled: !work.canNudge(s, a), onSelect: send },
+    { sep: true }, { heading: tx('messages.agent_menu.permission') },
+    ...PERMISSION_MODES.map((permission) => ({
+      label: permission, checked: permission === a.permission, disabled: !record || levelBusy,
+      onSelect: () => { if (permission !== a.permission) void act.setAgentConfig(a.id, { permission }); },
+    })),
+    { sep: true }, { heading: tx('messages.agent_menu.model_from_the_next_turn') },
+    ...(choices?.models.length ? choices.models.map((model) => ({
+      label: model.label, checked: model.id === a.model, disabled: choicesBusy,
+      onSelect: () => { if (model.id !== a.model) choose(model.id, model.efforts.some((e) => e.id === a.effort) ? a.effort ?? undefined : undefined); },
+    })) : [{ label: a.model || unavailable, disabled: true }]),
+    ...(choices?.efforts.length ? [{ sep: true }, { heading: tx('service.project_settings.effort') }, ...choices.efforts.map((effort) => ({
+      label: effort.label, checked: effort.id === a.effort, disabled: choicesBusy,
+      onSelect: () => { if (a.model && effort.id !== a.effort) choose(a.model, effort.id); },
+    }))] : []),
+  ];
+}
 
 function agentMenu(s: State, a: Agent) {
   const h = HARNESSES[a.harness]!; const off = a.state === 'stopped' || a.state === 'failed';
@@ -594,47 +655,73 @@ function agentMenu(s: State, a: Agent) {
     ...((live.on ? a.models || [] : h.models) as any[]).map((m) => ({ label: m.label || m.id || m, checked: (m.id || m) === a.model, disabled: chatLive.busy('agent:' + a.id), onSelect: () => { act.setAgentConfig(a.id, { model: m.id || m }); if (!live.on) act.toast(`${a.name} uses ${m} from its next turn`); } })),
   ];
 }
-function RowActions({ s, a }: { s: State; a: Agent }) {
+type Nudge = (agent: Agent) => void;
+function RowActions({ s, a, send }: { s: State; a: Agent; send: Nudge }) {
   const off = a.state === 'stopped' || a.state === 'failed';
+  const real = fromServer(s);
   return <span class="ag-acts" onClick={(e) => e.stopPropagation()}>
     <a class="icon-btn sm" href={href(routeForAgent(s, a))} aria-label={tx('messages.row_actions.open_chat_with_name', { name: a.name })} data-tip={tx('messages.row_actions.open_chat')} data-tip-side="top">
       <Icon name="message-square" size={14} />
     </a>
-    {off ? <button type="button" disabled={chatLive.busy('agent:' + a.id)} class="icon-btn sm" aria-label={tx('messages.row_actions.resume_name', { name: a.name })} data-tip={tx('messages.row_actions.resume')} data-tip-side="top" onClick={() => { act.resumeAgent(a.id); if (!live.on) act.toast(tx('messages.row_actions.resumed_name', { name: a.name })); }}>
+    {!real && (off ? <button type="button" disabled={chatLive.busy('agent:' + a.id)} class="icon-btn sm" aria-label={tx('messages.row_actions.resume_name', { name: a.name })} data-tip={tx('messages.row_actions.resume')} data-tip-side="top" onClick={() => { act.resumeAgent(a.id); if (!live.on) act.toast(tx('messages.row_actions.resumed_name', { name: a.name })); }}>
       <Icon name="play" size={14} />
     </button>
       : <button type="button" disabled={chatLive.busy('agent:' + a.id)} class="icon-btn sm" aria-label={tx('messages.row_actions.stop_name', { name: a.name })} data-tip={tx('messages.row_actions.stop')} data-tip-side="top" onClick={() => act.stopAgent(a.id)}>
         <Icon name="square" size={12} />
-      </button>}
-    <Menu class="icon-btn sm" align="end" label={tx('messages.row_actions.more_for_name', { name: a.name })} items={() => agentMenu(s, a)} trigger={<Icon name="ellipsis" size={15} />} />
+      </button>)}
+    <Menu class="icon-btn sm" align="end" label={tx('messages.row_actions.more_for_name', { name: a.name })} items={() => real ? serverAgentMenu(s, a, () => send(a)) : agentMenu(s, a)} trigger={<Icon name="ellipsis" size={15} />} />
   </span>;
 }
-function Context({ a }: { a: Agent }) {
+function Context({ a, real }: { a: Agent; real: boolean }) {
+  if (real && a.context == null) return <span class="num muted">{unavailable}</span>;
   return <span class={cx('meter ctx', a.context >= CONTEXT_WARN_PERCENT && 'high')} title={tx('messages.context.share_of_the_context_window_in')}>
     <span class="progress"><i class={a.context >= CONTEXT_WARN_PERCENT ? 'warn' : ''} style={`width:${a.context}%`} /></span>
     <span class="num">{live.on && a.context == null ? '—' : a.context + '%'}</span>
   </span>;
 }
 function TaskLink({ s, a }: { s: State; a: Agent }) {
-  const task = a.task ? taskByLabel(s, a.project, a.task) : undefined;
+  const task = rosterTask(s, a);
   return task ? <a class="tag" href={href(taskPath(task))} title={task.title} onClick={(e) => e.stopPropagation()}>{task.label}</a> : null;
 }
 
-function LaneRow({ s, a, sit, now }: { s: State; a: Agent; sit: Situation; now: number }) {
-  const t = a.team ? teamOf(s, a.team) : undefined; const ws = workState(a); const task = a.task ? taskByLabel(s, a.project, a.task) : undefined;
+function RosterTeam({ s, a }: { s: State; a: Agent }) {
+  const team = a.team ? byId(s.teams, a.team) : undefined;
+  if (!fromServer(s)) return team ? teamName(team) : tx('messages.agent_table.project');
+  if (!team) return a.team ? unavailable : tx('messages.roster.no_team');
+  return <a class="link" href={href(`/p/${a.project}/team/${team.id}`)} onClick={(e) => e.stopPropagation()}>{teamName(team)}</a>;
+}
+
+function rosterMachine(s: State, a: Agent): string {
+  return fromServer(s) ? machineOf(s, placeOf(a).clientId)?.name || unavailable : machineOf(s, byId(s.projects, a.project)!.machine).name;
+}
+
+function RosterPending({ a }: { a: Agent }) {
+  const scope = captureSession();
+  if (!scope) return null;
+  const level = retainedAgent(scope, a.id)?.agent?.requestedLevel;
+  const choices = agentChoiceMenus(scope, a.id);
+  const sending = agentLevelPending(scope, a.id) || agentChoicesPending(scope, a.id) || work.nudgePending(a);
+  return <>{sending && <span role="status">{tx('messages.roster.sending')}</span>}
+    {level !== undefined && <span role="status">{tx('messages.roster.permission_pending', { level: permissionMode(level) })}</span>}
+    {choices?.pending && <span role="status">{tx('ui.composer.model_and_effort_apply_from_the')}</span>}</>;
+}
+
+function LaneRow({ s, a, sit, now, send }: { s: State; a: Agent; sit: Situation; now: number; send: Nudge }) {
+  const real = fromServer(s); const ws = real ? sit.lane : workState(a); const task = rosterTask(s, a);
   return <li id={'ag-' + a.id} class={cx('ag-row', sit.tone)} onClick={() => go(sit.req ? routeForRequest(s, sit.req) : routeForAgent(s, a))}>
     <Avatar agent={a} s={s} />
     <div class="ag-who">
       <a class="name" href={href(routeForAgent(s, a))} onClick={(e) => e.stopPropagation()}>{a.name}</a>
-      <span class="team truncate">{t ? teamName(t) : tx('messages.lane_row.project')}</span>
+      <span class="team truncate"><RosterTeam s={s} a={a} /></span>
     </div>
-    <span class={cx('ws', ws)}>{WORK_STATES[ws]}</span>
+    <span class={cx('ws', ws === 'needs' ? 'waiting' : ws)}>{real ? rosterStateWords[ws] : WORK_STATES[ws]}</span>
     <div class="ag-now">
       <span class="line1">
         <TaskLink s={s} a={a} />
         {task && <span class="truncate task-title">{task.title}</span>}
-        {!task && <span class="faint">{tx('messages.lane_row.no_task')}</span>}
+        {!task && <span class="faint">{real && a.task ? unavailable : tx('messages.lane_row.no_task')}</span>}
       </span>
+      {real && <RosterPending a={a} />}
       <span class={cx('line2 truncate', sit.tone === 'warn' && 'warn-text', sit.tone === 'error' && 'error-text')}>
         {sit.stalled && <Icon name="triangle-alert" size={12} />}
         {sit.why}
@@ -642,16 +729,17 @@ function LaneRow({ s, a, sit, now }: { s: State; a: Agent; sit: Situation; now: 
       </span>
     </div>
     <span class="ag-last num" title={tx('messages.lane_row.last_output')}>
-      {live.on && !a.lastOutputAt ? '—' : ago(a.lastOutputAt!, now)}
-      {live.on && !a.lastOutputAt || ago(a.lastOutputAt!, now) === 'now' ? '' : tx('messages.lane_row.ago')}
+      {(real || live.on) && !a.lastOutputAt ? unavailable : ago(a.lastOutputAt!, now)}
+      {(real || live.on) && !a.lastOutputAt || ago(a.lastOutputAt!, now) === 'now' ? '' : tx('messages.lane_row.ago')}
     </span>
-    <Context a={a} />
-    <span class="ag-use num">{tx('messages.lane_row.b_turns', { b: <b>{live.on ? '—' : a.turns}</b> })}<br />{tx('messages.lane_row.b_tokens', { b: <b>{live.on ? '—' : fmtTokens(a.tokens)}</b> })}</span>
+    <Context a={a} real={real} />
+    <span class="ag-use num">{tx('messages.lane_row.b_turns', { b: <b>{real || live.on ? unavailable : a.turns}</b> })}<br />{tx('messages.lane_row.b_tokens', { b: <b>{real || live.on ? unavailable : fmtTokens(a.tokens)}</b> })}</span>
     <span class="ag-run">
-      <span class="truncate">{HARNESSES[a.harness]!.name} · {a.model}</span>
-      <span class="truncate faint">{machineOf(s, byId(s.projects, a.project)!.machine).name} · {a.effort}</span>
+      <span class="truncate">{HARNESSES[a.harness]?.name || a.harness || unavailable} · {real ? a.model || unavailable : a.model}</span>
+      <span class="truncate faint">{rosterMachine(s, a)} · {real ? a.effort || unavailable : a.effort}</span>
+      {real && <span class="truncate faint">{a.permission || unavailable}</span>}
     </span>
-    <RowActions s={s} a={a} />
+    <RowActions s={s} a={a} send={send} />
   </li>;
 }
 
@@ -659,9 +747,10 @@ const SORTS: Record<string, (s: State) => (a: Agent) => string | number> = {
   role: (s) => (a) => a.name, team: (s) => (a) => (a.team ? teamName(teamOf(s, a.team)) : ''), state: () => (a) => Object.keys(WORK_STATES).indexOf(workState(a)),
   context: () => (a) => a.context, turns: () => (a) => a.turns, tokens: () => (a) => a.tokens, last: () => (a) => -a.lastOutputAt!,
 };
-function AgentTable({ s, agents, now, sits }: { s: State; agents: Agent[]; now: number; sits: Map<Id, Situation> }) {
+function AgentTable({ s, agents, now, sits, send }: { s: State; agents: Agent[]; now: number; sits: Map<Id, Situation>; send: Nudge }) {
+  const real = fromServer(s);
   const [sort, setSort] = useState({ key: 'state', dir: 1 });
-  const get = SORTS[sort.key]!(s);
+  const get = real && sort.key === 'state' ? (a: Agent) => LANES.findIndex((lane) => lane.id === sits.get(a.id)?.lane) : SORTS[sort.key]!(s);
   const rows = agents.slice().sort((a, b) => { const x = get(a), y = get(b); return (x < y ? -1 : x > y ? 1 : 0) * sort.dir; });
   const Th = ({ k, children, num }: { k: string; children: ComponentChildren; num?: boolean }) => <th class={cx(num && 'num')} aria-sort={sort.key === k ? (sort.dir > 0 ? 'ascending' : 'descending') : undefined}>
     <button type="button" class={cx('th-sort', sort.key === k && 'on')} onClick={() => setSort({ key: k, dir: sort.key === k ? -sort.dir : 1 })}>
@@ -689,7 +778,7 @@ function AgentTable({ s, agents, now, sits }: { s: State; agents: Agent[]; now: 
         </tr>
       </thead>
       <tbody>
-        {rows.map((a) => { const sit = sits.get(a.id)!; const t = a.team ? teamOf(s, a.team) : undefined; const ws = workState(a);
+        {rows.map((a) => { const sit = sits.get(a.id)!; const ws = real ? sit.lane : workState(a);
       return <tr key={a.id} class={cx('click', sit.tone === 'warn' && 's-warn', sit.tone === 'error' && 's-error')} onClick={() => go(routeForAgent(s, a))}>
         <td class="state-cell">
           <span class="row" style="gap:8px">
@@ -697,20 +786,21 @@ function AgentTable({ s, agents, now, sits }: { s: State; agents: Agent[]; now: 
             <b style="font-weight:var(--weight-medium)">{a.name}</b>
           </span>
         </td>
-        <td class="muted">{t ? teamName(t) : tx('messages.agent_table.project')}</td>
-        <td><span class={cx('ws', ws)}>{WORK_STATES[ws]}</span></td>
-        <td>{<TaskLink s={s} a={a} />}{!a.task && <span class="faint">—</span>}</td>
+        <td class="muted"><RosterTeam s={s} a={a} /></td>
+        <td><span class={cx('ws', ws === 'needs' ? 'waiting' : ws)}>{real ? rosterStateWords[ws] : WORK_STATES[ws]}</span></td>
+        <td><TaskLink s={s} a={a} />{!(real ? rosterTask(s, a) : a.task) && <span class="faint">—</span>}</td>
         <td class={cx('truncate', sit.tone === 'warn' ? 'warn-text' : sit.tone === 'error' ? 'error-text' : 'muted')} style="max-width:300px">
           {sit.why || '—'}
+          {real && <div><RosterPending a={a} /></div>}
         </td>
-        <td class="num muted">{live.on && !a.lastOutputAt ? '—' : ago(a.lastOutputAt!, now)}</td>
-        <td class="num"><Context a={a} /></td>
-        <td class="num">{live.on ? '—' : a.turns}</td>
-        <td class="num">{live.on ? '—' : fmtTokens(a.tokens)}</td>
-        <td class="muted">{HARNESSES[a.harness]!.name} · {a.model} · {a.effort}</td>
-        <td class="muted">{machineOf(s, byId(s.projects, a.project)!.machine).name}</td>
-        <td class="muted">{a.permission}</td>
-        <td><RowActions s={s} a={a} /></td>
+        <td class="num muted">{(real || live.on) && !a.lastOutputAt ? unavailable : ago(a.lastOutputAt!, now)}</td>
+        <td class="num"><Context a={a} real={real} /></td>
+        <td class="num">{real || live.on ? unavailable : a.turns}</td>
+        <td class="num">{real || live.on ? unavailable : fmtTokens(a.tokens)}</td>
+        <td class="muted">{HARNESSES[a.harness]?.name || a.harness || unavailable} · {real ? a.model || unavailable : a.model} · {real ? a.effort || unavailable : a.effort}</td>
+        <td class="muted">{rosterMachine(s, a)}</td>
+        <td class="muted">{real ? a.permission || unavailable : a.permission}</td>
+        <td><RowActions s={s} a={a} send={send} /></td>
       </tr>; })}
       </tbody>
     </table>
@@ -718,34 +808,47 @@ function AgentTable({ s, agents, now, sits }: { s: State; agents: Agent[]; now: 
 }
 
 export function AgentsTab({ s, project }: { s: State; project: Project }) {
-  useEffect(() => chatLive.watchRoster(project.id), [project.id]);
+  const real = fromServer(s);
+  useEffect(() => real ? undefined : chatLive.watchRoster(project.id), [real, project.id]);
+  work.useBoard(s, real ? { projectId: project.id } : null);
+  work.useTeams(s, real ? project.id : null);
+  work.useMessages(s, real ? project.id : null);
   const now = useNow(15_000);
   const [view, setView] = useState(() => persist('agentsView', 'lanes')); const [team, setTeam] = useState<Id | null>(null);
+  const [receipt, setReceipt] = useState<{ id: Id; name: string }>();
+  const send: Nudge = async (agent) => {
+    const post = await work.nudgeAgent(store.state, agent);
+    if (post) setReceipt({ id: post.id, name: agent.name });
+  };
   const pick = (v: string) => { setView(v); remember('agentsView', v); };
   const all = agentsOfProject(s, project.id); const teams = s.teams.filter((t) => t.project === project.id);
-  const agents = team ? all.filter((a) => (team === 'none' ? !a.team : a.team === team)) : all;
+  const filter = !real || team === 'none' || teams.some((t) => t.id === team) ? team : null;
+  // The project's lead is project-wide. Its own team ID also identifies its team's work and peers.
+  const agents = filter === 'none' ? all.filter((a) => !a.team || (real && a.id === project.lead && a.team === project.lead))
+    : filter ? all.filter((a) => a.team === filter) : all;
   const sits = new Map(all.map((a) => [a.id, situation(s, a, now)]));
   const inLane = (id: string) => agents.filter((a) => sits.get(a.id)!.lane === id);
-  const working = all.filter((a) => a.state === 'working').length; const needs = all.filter((a) => sits.get(a.id)!.lane === 'needs').length;
+  const working = all.filter((a) => real ? sits.get(a.id)?.lane === 'working' : a.state === 'working').length; const needs = all.filter((a) => sits.get(a.id)!.lane === 'needs').length;
   const stuck = all.filter((a) => sits.get(a.id)!.stalled).length;
   const tokens = all.reduce((n, a) => n + a.tokens, 0); const turns = all.reduce((n, a) => n + a.turns, 0);
   const subs = [...new Set(all.map((a) => a.subscription))];
+  const noTeam = real ? tx('messages.roster.no_team') : tx('messages.agents_tab.project_lead');
   return <div class="page agents-page">
     <dl class="ag-totals" aria-label={tx('messages.agents_tab.totals')}>
       <div><dt>{tx('messages.agents_tab.working')}</dt><dd><b>{working}</b><span>{tx('messages.agents_tab.of_all_agents', { all: all.length })}</span></dd></div>
       <div class={needs ? 'warn' : ''}><dt>{tx('messages.agents_tab.waiting_for_input')}</dt><dd><b>{needs}</b><span>{needs === 1 ? tx('messages.agents_tab.agent') : tx('messages.agents_tab.agents')}</span></dd></div>
       <div class={stuck ? 'warn' : ''}>
         <dt>{tx('messages.agents_tab.may_be_stuck')}</dt>
-        <dd><b>{stuck}</b><span>{live.on ? '' : stuck ? tx('messages.agents_tab.no_output_for_10_min') : tx('messages.agents_tab.all_printing')}</span></dd>
+        <dd><b>{real ? unavailable : stuck}</b><span>{real || live.on ? '' : stuck ? tx('messages.agents_tab.no_output_for_10_min') : tx('messages.agents_tab.all_printing')}</span></dd>
       </div>
       <div>
         <dt>{tx('messages.agents_tab.tokens_used')}</dt>
-        <dd><b>{live.on ? '—' : fmtTokens(tokens)}</b><span>{live.on ? '' : tx('messages.agents_tab.gb_turns', { gb: turns.toLocaleString('en-GB') })}</span></dd>
+        <dd><b>{real || live.on ? unavailable : fmtTokens(tokens)}</b><span>{real || live.on ? '' : tx('messages.agents_tab.gb_turns', { gb: turns.toLocaleString('en-GB') })}</span></dd>
       </div>
       <div class="subs">
         <dt>{tx('messages.agents_tab.accounts_in_use')}</dt>
         <dd>
-          {subs.map((id) => { const x = byId(s.subscriptions, id)!; return <a key={id} class={cx('sub-use', x.usage && x.usage.pct >= USAGE_WARN_PERCENT && 'high')} href={href('/harnesses')} title={tx('messages.agents_tab.weekly_usage')}>
+          {real ? unavailable : subs.map((id) => { const x = byId(s.subscriptions, id)!; return <a key={id} class={cx('sub-use', x.usage && x.usage.pct >= USAGE_WARN_PERCENT && 'high')} href={href('/harnesses')} title={tx('messages.agents_tab.weekly_usage')}>
         {subLabel(s, id)}
         {' '}
         <b class="num">
@@ -760,15 +863,18 @@ export function AgentsTab({ s, project }: { s: State; project: Project }) {
         <button type="button" aria-pressed={view === 'lanes'} onClick={() => pick('lanes')}><Icon name="rows-2" size={13} />{tx('messages.agents_tab.lanes')}</button>
         <button type="button" aria-pressed={view === 'table'} onClick={() => pick('table')}><Icon name="table-2" size={13} />{tx('messages.agents_tab.table')}</button>
       </div>
-      <Menu class={cx('btn sm', team && 'on')} label={tx('messages.agents_tab.filter_by_team')} trigger={<>
+      <Menu class={cx('btn sm', filter && 'on')} label={tx('messages.agents_tab.filter_by_team')} trigger={<>
         <Icon name="users" size={13} />
-        <span>{team === 'none' ? tx('messages.agents_tab.project_lead') : team ? teamName(teamOf(s, team)) : tx('messages.agents_tab.all_teams')}</span>
+        <span>{filter === 'none' ? noTeam : filter ? teamName(teamOf(s, filter)) : tx('messages.agents_tab.all_teams')}</span>
         <Icon name="chevron-down" size={12} />
-      </>} items={[{ label: tx('messages.agents_tab.all_teams'), checked: !team, onSelect: () => setTeam(null) }, { sep: true }, { label: tx('messages.agents_tab.project_lead'), checked: team === 'none', onSelect: () => setTeam('none') }, ...teams.map((t) => ({ label: teamName(t), checked: team === t.id, onSelect: () => setTeam(t.id) }))]} />
+      </>} items={[{ label: tx('messages.agents_tab.all_teams'), checked: !filter, onSelect: () => setTeam(null) }, { sep: true }, { label: noTeam, checked: filter === 'none', onSelect: () => setTeam('none') }, ...teams.map((t) => ({ label: teamName(t), checked: filter === t.id, onSelect: () => setTeam(t.id) }))]} />
       <span class="grow" />
+      {receipt && <span role="status"><a class="link" href={href(`/p/${project.id}/message-board/post/${receipt.id}`)}>
+        {tx('messages.roster.question_queued', { name: receipt.name })}
+      </a></span>}
     </div>
-    {!agents.length ? <Empty title={team ? tx('messages.agents_tab.no_agents_in_this_team') : tx('messages.agents_tab.no_agents')} icon="users" />
-      : view === 'table' ? <AgentTable s={s} agents={agents} now={now} sits={sits} />
+    {!agents.length ? <Empty title={filter ? tx('messages.agents_tab.no_agents_in_this_team') : tx('messages.agents_tab.no_agents')} icon="users" />
+      : view === 'table' ? <AgentTable s={s} agents={agents} now={now} sits={sits} send={send} />
       : <div class="lanes" data-main>
         {LANES.map((l) => { const list = inLane(l.id);
         return <section key={l.id} class={cx('lane', l.tone, !list.length && 'none')} aria-label={l.name}>
@@ -778,7 +884,7 @@ export function AgentsTab({ s, project }: { s: State; project: Project }) {
             <span class="count">{list.length}</span>
             {!list.length && <span class="faint lane-none">{l.none}</span>}
           </header>
-          {list.length > 0 && <ul>{list.map((a) => <LaneRow key={a.id} s={s} a={a} sit={sits.get(a.id)!} now={now} />)}</ul>}
+          {list.length > 0 && <ul>{list.map((a) => <LaneRow key={a.id} s={s} a={a} sit={sits.get(a.id)!} now={now} send={send} />)}</ul>}
         </section>; })}
       </div>}
   </div>;

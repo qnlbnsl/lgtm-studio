@@ -56,6 +56,8 @@ type Screen func(text []byte) ([]byte, error)
 type Options struct {
 	// Locator finds the checkouts that the client knows.
 	Locator checkout.Locator
+	// RemoteCredentials requests a scoped credential for GitHub checkout operations.
+	RemoteCredentials func(context.Context, string, string) (*linkv1.GetPushTokenResponse, error)
 	// Screen masks the text of a file, a patch or a commit. Nil sends text as it is.
 	Screen Screen
 	// Now is the clock of the receipts. Nil uses time.Now.
@@ -83,8 +85,9 @@ type Options struct {
 // Server answers machine calls. One Server serves every service stream of the process, so that its
 // receipts outlive a stream.
 type Server struct {
-	opts     Options
-	receipts *receipts
+	opts        Options
+	receipts    *receipts
+	gitReceipts *receipts
 }
 
 // ErrNotReady says that the server did not answer ServeOpen with ServeReady.
@@ -98,7 +101,7 @@ func New(opts Options) *Server {
 	if opts.Idle <= 0 {
 		opts.Idle = bytesIdle
 	}
-	return &Server{opts: opts, receipts: newReceipts(opts.Now)}
+	return &Server{opts: opts, receipts: newReceipts(opts.Now), gitReceipts: newReceipts(opts.Now)}
 }
 
 // Serve runs one service stream until it ends or ctx ends. It opens the stream with ServeOpen and
@@ -119,7 +122,7 @@ func (s *Server) Serve(ctx context.Context, stream Stream) error {
 		_ = stream.CloseRequest()
 		_ = stream.CloseResponse()
 	}()
-	if err := session.send(&linkv1.ServeRequest{Up: &linkv1.ServeRequest_Open{Open: &linkv1.ServeOpen{}}}); err != nil {
+	if err := session.send(&linkv1.ServeRequest{Up: &linkv1.ServeRequest_Open{Open: &linkv1.ServeOpen{GitRemote: s.opts.RemoteCredentials != nil}}}); err != nil {
 		return err
 	}
 	first, err := stream.Receive()
@@ -312,36 +315,39 @@ func (c *call) receiveEnd(end *linkv1.CallEnd) {
 // sendBytes sends data as chunks from offset, each after the server's credit allows it. It fails
 // when the stream fails, the call ends, or no credit came for the idle time.
 func (c *call) sendBytes(offset uint64, data []byte) error {
-	idle := c.session.server.opts.Idle
 	for len(data) > 0 {
-		for {
-			c.mu.Lock()
-			if c.window > 0 {
-				c.window--
-				c.mu.Unlock()
-				break
-			}
-			c.mu.Unlock()
-			timer := time.NewTimer(idle)
-			select {
-			case <-c.credited:
-				timer.Stop()
-			case <-c.ctx.Done():
-				timer.Stop()
-				return c.ctx.Err()
-			case <-timer.C:
-				return errIdle
-			}
-		}
 		size := min(len(data), ChunkBytes)
 		frame := &linkv1.ServeRequest{Up: &linkv1.ServeRequest_Bytes{Bytes: &linkv1.CallBytes{CallId: c.id, Offset: offset, Data: data[:size]}}}
-		if err := c.session.send(frame); err != nil {
+		if err := c.sendChunk(frame); err != nil {
 			return err
 		}
 		offset += uint64(size)
 		data = data[size:]
 	}
 	return nil
+}
+
+// sendChunk spends one credit on a bounded frame of a long call.
+func (c *call) sendChunk(frame *linkv1.ServeRequest) error {
+	for {
+		c.mu.Lock()
+		if c.window > 0 {
+			c.window--
+			c.mu.Unlock()
+			return c.session.send(frame)
+		}
+		c.mu.Unlock()
+		timer := time.NewTimer(c.session.server.opts.Idle)
+		select {
+		case <-c.credited:
+			timer.Stop()
+		case <-c.ctx.Done():
+			timer.Stop()
+			return c.ctx.Err()
+		case <-timer.C:
+			return errIdle
+		}
+	}
 }
 
 var errIdle = errors.New("serve: the call carried no bytes in time")

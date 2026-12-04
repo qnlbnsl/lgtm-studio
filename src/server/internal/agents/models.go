@@ -2,8 +2,11 @@ package agents
 
 import (
 	"slices"
+	"strings"
+	"unicode"
 
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/selection"
 )
 
 func supportsLeadSelection(harness string, description *webv1.HarnessDescription, modelID, effortID string) bool {
@@ -29,7 +32,7 @@ func hasHarnessOption(options []*webv1.HarnessOption, id string) bool {
 }
 
 // leadHarnesses are the harnesses that a lead can run on, in the order of the scan.
-var leadHarnesses = []string{"claude", "codex", "gemini", "cursor"}
+var leadHarnesses = []string{"claude", "codex", "antigravity", "cursor"}
 
 func leadHarness(name string) bool {
 	return slices.Contains(leadHarnesses, name)
@@ -41,8 +44,8 @@ func defaultLeadMode(harness string) string {
 	switch harness {
 	case "codex", "cursor":
 		return "agent"
-	case "gemini":
-		return "autoEdit"
+	case "antigravity":
+		return "accept-edits"
 	default:
 		return "auto"
 	}
@@ -64,4 +67,30 @@ type resumeLead struct {
 // next resume continues (review conform2 of full survival, finding m1).
 func (lead resumeLead) resumeOpensNewSession() bool {
 	return lead.sessionID == nil || lead.failureReason == "session_missing"
+}
+
+// antigravityModelAllowed keeps the picker on model identifiers rather than the
+// old combined Hydrogen and thinking identifiers.
+func antigravityModelAllowed(id, label string) bool {
+	switch id {
+	case "gemini-4-hydrogen-low", "gemini-4-hydrogen-medium", "gemini-4-hydrogen-high", "gemini-4-hydrogen-xhigh":
+		return false
+	}
+	fastWord := func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsNumber(r) }
+	return !slices.Contains(strings.FieldsFunc(strings.ToLower(id+" "+label), fastWord), "fast")
+}
+
+// resolveLaunchDefaults names the sole advertised Antigravity model when the
+// registry falls back to the adapter default. The model is then available to
+// review selection before dispatch.
+func resolveLaunchDefaults(candidate selection.Candidate, signInModel string, defaults selection.Choice,
+	description *webv1.HarnessDescription, supports func(string, string) bool) selection.Candidate {
+	candidate = selection.ResolveStartDefaults(candidate, signInModel, defaults, supports)
+	if candidate.Harness == "antigravity" && candidate.Model == "" && !description.GetCut() && len(description.GetModels()) == 1 {
+		model := description.GetModels()[0].GetId()
+		if supports(model, candidate.Effort) {
+			candidate.Model = model
+		}
+	}
+	return candidate
 }

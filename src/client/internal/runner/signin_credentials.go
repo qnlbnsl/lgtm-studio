@@ -148,10 +148,13 @@ func cachePlatformCredentials(state, id string, revision uint64, data []byte) (s
 // DeleteSignInCredentials removes cached files and partial writes of the revoked revisions.
 // Each newer revision has its own filename, so a delayed command cannot remove a new secret.
 func (r *Runner) DeleteSignInCredentials(request *linkv1.DeleteSignInCredentials) linkv1.CommandOutcome {
-	if request.GetHarness() != claudeHarness || !validSignInID(request.GetSignInId()) || request.GetThroughRevision() == 0 {
+	if request.GetHarness() != claudeHarness && request.GetHarness() != antigravityHarness || !validSignInID(request.GetSignInId()) || request.GetThroughRevision() == 0 {
 		return actionFailed
 	}
 	if deletePlatformCredentials(r.opts.StateDir, request.GetSignInId(), request.GetThroughRevision()) != nil {
+		return actionFailed
+	}
+	if request.GetHarness() == antigravityHarness && r.revokeAntigravityCopies(request.GetSignInId(), request.GetThroughRevision()) != nil {
 		return actionFailed
 	}
 	return actionDone

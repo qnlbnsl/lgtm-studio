@@ -107,6 +107,27 @@ export declare type ServiceSettings = Message<"lgtm.v1.ServiceSettings"> & {
    * @generated from field: lgtm.v1.GithubMode github_mode = 13;
    */
   githubMode: GithubMode;
+
+  /**
+   * The requested website availability. Absent keeps the deployment default or the saved value.
+   *
+   * @generated from field: optional bool site_enabled = 14;
+   */
+  siteEnabled?: boolean | undefined;
+
+  /**
+   * The requested loopback port for the website, from 1024 to 65535.
+   *
+   * @generated from field: optional uint32 site_port = 15;
+   */
+  sitePort?: number | undefined;
+
+  /**
+   * The interval between browser checks while its watches are quiet, from 5 to 120 seconds.
+   *
+   * @generated from field: optional uint32 site_check_interval_seconds = 16;
+   */
+  siteCheckIntervalSeconds?: number | undefined;
 };
 
 /**
@@ -251,6 +272,27 @@ export declare type ServiceSettingsView = Message<"lgtm.v1.ServiceSettingsView">
    * @generated from field: string effective_public_address = 2;
    */
   effectivePublicAddress: string;
+
+  /**
+   * The website availability last applied by the deployment host.
+   *
+   * @generated from field: bool effective_site_enabled = 3;
+   */
+  effectiveSiteEnabled: boolean;
+
+  /**
+   * The website port last applied by the deployment host.
+   *
+   * @generated from field: uint32 effective_site_port = 4;
+   */
+  effectiveSitePort: number;
+
+  /**
+   * The progress of applying requested availability and port on the deployment host.
+   *
+   * @generated from field: lgtm.v1.SiteApplyState site_apply_state = 5;
+   */
+  siteApplyState: SiteApplyState;
 };
 
 /**
@@ -549,6 +591,44 @@ export declare type RestartServerResponse = Message<"lgtm.v1.RestartServerRespon
  * Use `create(RestartServerResponseSchema)` to create a new message.
  */
 export declare const RestartServerResponseSchema: GenMessage<RestartServerResponse>;
+
+/**
+ * SiteApplyState reports the deployment host's progress for the requested website settings.
+ *
+ * @generated from enum lgtm.v1.SiteApplyState
+ */
+export enum SiteApplyState {
+  /**
+   * @generated from enum value: SITE_APPLY_STATE_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * The requested availability and port are in effect.
+   *
+   * @generated from enum value: SITE_APPLY_STATE_APPLIED = 1;
+   */
+  APPLIED = 1,
+
+  /**
+   * The requested availability or port awaits the deployment host.
+   *
+   * @generated from enum value: SITE_APPLY_STATE_PENDING = 2;
+   */
+  PENDING = 2,
+
+  /**
+   * The host reported a failed apply. The last effective settings remain in use.
+   *
+   * @generated from enum value: SITE_APPLY_STATE_FAILED = 3;
+   */
+  FAILED = 3,
+}
+
+/**
+ * Describes the enum lgtm.v1.SiteApplyState.
+ */
+export declare const SiteApplyStateSchema: GenEnum<SiteApplyState>;
 
 /**
  * VaultState is the state of the vault.

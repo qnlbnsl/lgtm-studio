@@ -820,12 +820,8 @@ function serverOptions(s: State, place: srv.Place): ServerOption[] {
   return [{ value: 'lead', label: `${project?.name ?? place.projectId}${m ? ' · ' + m.name : ''}`, folder: project?.branch ?? '', reason: project ? offline(project.machine) : null, place: { projectId: place.projectId } }];
 }
 
-/** The agent whose session a terminal is: a terminal in an agent's worktree that carries the agent's name. */
-function agentSession(s: State, x: srv.Terminal) {
-  const ref = x.place?.checkout?.place;
-  if (ref?.case !== 'agentId') return undefined;
-  const agent = byId(s.agents, ref.value);
-  return agent && agent.name === x.name ? agent : undefined;
+function ownerContext(terminal: srv.Terminal, attachment: srv.Attachment | undefined) {
+  return attachment?.state === 'attached' ? attachment.ownerShellContext : attachment?.ownerShellContext ?? terminal.ownerShellContext;
 }
 
 /** One terminal's renderer. It fills its host, follows the host's size, and sends the keys of a page that holds the input. */
@@ -986,19 +982,25 @@ function ServerTerminals({ s, place }: { s: State; place: srv.Place }) {
   const att = srv.attachmentOf(sess.id);
   const screen = screenOf(sess.id);
   const m = byId(s.machines, sess.clientId);
-  const agent = agentSession(s, sess);
+  const shell = ownerContext(sess, att);
+  const directory = shell?.directory;
+  const ref = shell?.gitRef;
+  const gitLabel = ref?.case === 'branch' ? ref.value
+    : ref?.case === 'detachedHead' ? t('terminals.detached_head', { head: ref.value.slice(0, 12) }) : '';
   const ended = sess.state === srv.TerminalState.ENDED || att?.state === 'ended';
   const exit = att?.exitCode ?? sess.exitCode;
   const offline = !ended && !!m && m.status !== 'online';
   const reconnecting = !ended && !offline && att?.state === 'reconnecting';
   const watching = !ended && att?.state === 'attached' && !att.holdsInput;
   const live = !ended && att?.state === 'attached' && att.holdsInput;
+  const running = !ended && !offline && att?.state === 'attached' && shell?.command;
   const dotOf = (x: srv.Terminal) => {
     const a = srv.attachmentOf(x.id);
     return x.state === srv.TerminalState.ENDED || a?.state === 'ended' ? 'failed' : a?.state === 'attached' ? 'working' : 'waiting';
   };
   const stateWord = ended ? t('live.terminal.live_terminal_tab.ended') : offline ? t('terminal.terminal_tab.machine_offline') : reconnecting || att?.state === 'attaching' ? t('terminal.terminal_tab.reconnecting')
-    : watching ? t('terminal.terminal_tab.watching') : t('terminal.terminal_tab.ready');
+    : running ? t('terminal.terminal_tab.running_label', { label: running })
+      : watching ? t('terminal.terminal_tab.watching') : t('terminal.terminal_tab.ready');
   const setFont = (n: number) => {
     termFont = clamp(n, 11, 18); remember('termFont', termFont);
     for (const x of screens.values()) if (x.xterm) x.xterm.options.fontSize = termFont;
@@ -1027,13 +1029,7 @@ function ServerTerminals({ s, place }: { s: State; place: srv.Place }) {
   };
   // The keyboard goes to the terminal once the input is this page's.
   const takeOver = () => {
-    if (!att) return;
-    const go = () => { void att.takeOver().then(() => screen.xterm?.focus()); };
-    if (!agent) { go(); return; }
-    act.confirm({
-      title: t('terminal.terminal_tab.take_over_this_session'), action: t('terminal.terminal_tab.take_over'),
-      body: t('terminals.take_over_agent_body', { name: agent.name }), onConfirm: go,
-    });
+    void att?.takeOver().then(() => screen.xterm?.focus());
   };
   const tapKey = (text: string | null) => {
     if (text === null) { screen.ctrl = !screen.ctrl; redraw((k) => k + 1); return; }
@@ -1047,8 +1043,8 @@ function ServerTerminals({ s, place }: { s: State; place: srv.Place }) {
     <div class="term-tabs">
       <div class="term-tablist" role="tablist" aria-label={t('terminal.terminal_tab.terminal_sessions')}>
         {list.map((x) => <div key={x.id} class={cx('term-tab', x.id === sess.id && 'on')}>
-          <button type="button" role="tab" aria-selected={x.id === sess.id} class="term-tab-main" onClick={() => select(x.id)} onDblClick={() => rename(x)} title={x.folderLabel}>
-            {agentSession(s, x) ? <Icon name="eye" size={13} class="faint" /> : <i class={cx('dot', dotOf(x))} />}
+          <button type="button" role="tab" aria-selected={x.id === sess.id} class="term-tab-main" onClick={() => select(x.id)} onDblClick={() => rename(x)} title={ownerContext(x, srv.attachmentOf(x.id))?.directory}>
+            <i class={cx('dot', dotOf(x))} />
             <span class="truncate">{x.name}</span>
           </button>
           <button type="button" class="icon-btn sm term-tab-x" aria-label={t('terminal.terminal_tab.close_session_label_2', { session_label: x.name })} onClick={() => void close(x)}>
@@ -1072,7 +1068,6 @@ function ServerTerminals({ s, place }: { s: State; place: srv.Place }) {
           { label: t('terminal.terminal_tab.rename_session'), icon: 'pencil', disabled: ended, onSelect: () => rename(sess) },
           { label: t('terminal.terminal_tab.copy_all_output'), icon: 'copy', onSelect: copyAll },
           { label: t('terminal.terminal_tab.clear_scrollback'), icon: 'rotate-ccw', disabled: !screen.xterm || screen.xterm.buffer.active.type === 'alternate', onSelect: () => screen.xterm?.clear() },
-          ...(agent && watching ? [{ label: t('live.terminal.live_terminal_tab.take_over_agent_session'), icon: 'hand', onSelect: takeOver }] : []),
           ...(phone ? [{ sep: true }, { label: t('terminal.terminal_tab.larger_text'), icon: 'plus', disabled: termFont >= 18, onSelect: () => setFont(termFont + 1) }, { label: t('terminal.terminal_tab.smaller_text'), icon: 'minus', disabled: termFont <= 11, onSelect: () => setFont(termFont - 1) }] : []),
           { sep: true },
           { label: t('terminal.terminal_tab.close_session'), icon: 'x', danger: true, onSelect: () => void close(sess) },
@@ -1080,9 +1075,9 @@ function ServerTerminals({ s, place }: { s: State; place: srv.Place }) {
       </div>
     </div>
     {watching && <div class="term-bar watch" role="status">
-      {agent ? <Avatar agent={agent} s={s} size="sm" /> : <Icon name="monitor" size={14} />}
-      <span class="grow">{agent ? t('terminals.watching_agent', { name: agent.name }) : t('terminals.another_page')}</span>
-      <button type="button" class="btn sm" onClick={takeOver}>{agent ? t('live.terminal.live_terminal_tab.take_over_agent_session') : t('terminal.terminal_tab.take_over')}</button>
+      <Icon name="monitor" size={14} />
+      <span class="grow">{t('terminals.another_page')}</span>
+      <button type="button" class="btn sm" onClick={takeOver}>{t('terminal.terminal_tab.take_over')}</button>
     </div>}
     {reconnecting && m && <div class="term-bar" role="status"><Icon name="loader-circle" size={14} class="term-spin" /><span class="grow">{t('terminal.terminal_tab.reconnecting_to_name', { name: m.name })}</span></div>}
     {offline && m && <div class="term-bar error" role="status">
@@ -1108,7 +1103,13 @@ function ServerTerminals({ s, place }: { s: State; place: srv.Place }) {
         <i class={cx('dot', dotOf(sess))} />
         {stateWord}
       </span>
-      <span class="term-cwd mono grow" title={sess.folderLabel}>{sess.folderLabel}</span>
+      <span class="term-cwd mono grow" title={directory}>
+        {directory && (shell?.startingDirectory ? t('terminals.starting_directory', { directory }) : directory)}
+      </span>
+      {gitLabel && <span class="mono" title={ref?.value}>
+        <Icon name="git-branch" size={12} />
+        <span class="term-cwd">{gitLabel}</span>
+      </span>}
       {m && <span class="not-phone">{m.name}</span>}
       <span class="mono num">{screen.size.cols}×{screen.size.rows}</span>
     </div>

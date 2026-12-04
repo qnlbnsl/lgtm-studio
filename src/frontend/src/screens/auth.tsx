@@ -198,9 +198,17 @@ export function FirstRun({ s }: ScreenProps) {
   const later = (fn: () => void, ms: number) => timers.current.push(setTimeout(fn, ms));
 
   const to = (i: number) => { setTried(false); setStep(i); setReach((r) => Math.max(r, i)); };
+  const antigravitySignedIn = s.subscriptions.some((account) => account.harness === 'antigravity' && account.enabled && account.signedIn);
   const connected = s.server.agentMode ? SIGN_IN_STEP_HARNESSES.filter((h) => workingAnywhere(s, serverSignIns, h))
-    : Object.keys(signin).filter((h) => signin[h] === 'done');
-  const startSignin = (h: string) => { setSignin((v) => ({ ...v, [h]: 'waiting' })); later(() => setSignin((v) => (v[h] === 'waiting' ? { ...v, [h]: 'done' } : v)), 2600); };
+    : [...Object.keys(signin).filter((h) => signin[h] === 'done'), ...(antigravitySignedIn ? ['antigravity'] : [])];
+  const startSignin = (h: string) => {
+    if (h === 'antigravity') {
+      act.openDialog({ type: 'add-subscription', harness: h });
+      return;
+    }
+    setSignin((v) => ({ ...v, [h]: 'waiting' }));
+    later(() => setSignin((v) => (v[h] === 'waiting' ? { ...v, [h]: 'done' } : v)), 2600);
+  };
   // A harness is in the list when its program is on this machine. "Add harness" installs one more.
   const detected: [string, { name: string; version?: string | null }][] = Object.entries(HARNESSES).filter(([id, h]) => h.installed && installing !== id);
   if (installing) detected.push([installing, { name: SUPPORTED[installing]!.name }]);
@@ -242,7 +250,7 @@ export function FirstRun({ s }: ScreenProps) {
       <h2>{t('auth.first_run.harnesses')}</h2>
       <ul class="auth-options auth-harnesses" aria-label={t('auth.first_run.detected_harnesses')}>
         {detected.map(([id, h]) => {
-          const state = signin[id];
+          const state = id === 'antigravity' && antigravitySignedIn ? 'done' : signin[id];
           return <li key={id} class={cx('auth-option', state === 'done' && 'done')}>
             <div class="auth-h">
               <span class="grow"><b>{h.name}</b>{installing === id ? <small>{t('auth.first_run.installing')}</small> : h.version && <small class="num">{t('auth.first_run.version', { version: h.version })}</small>}</span>

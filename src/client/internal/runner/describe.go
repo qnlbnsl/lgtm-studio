@@ -33,9 +33,10 @@ type describer struct {
 	startupLimit time.Duration
 	// signIns fetches the sign-in that a description names, and signIn and signInID hold it while
 	// the description runs (harness_home.go).
-	signIns  SignInFetcher
-	signIn   *harnessSignIn
-	signInID string
+	signIns     SignInFetcher
+	signInStore SignInStore
+	signIn      *harnessSignIn
+	signInID    string
 }
 
 func (d *describer) Describe(ctx context.Context, commandID string, command *linkv1.DescribeHarness) (*linkv1.HarnessDescribed, error) {
@@ -80,11 +81,23 @@ func (d *describer) probe(ctx context.Context) (*linkv1.HarnessDescription, erro
 		signIn := *d.signIn
 		launch.SignIn = &signIn
 	}
+	if d.harness == antigravityHarness {
+		launch.Harness = antigravityHarness
+		if !launch.AntigravityAuth.allows(launch.SignIn) {
+			return nil, errAntigravityNotAdmitted
+		}
+	}
 	var description *linkv1.HarnessDescription
 	err = d.guarded(ctx, launch, cmp.Or(d.startupLimit, guardStartupLimit), func(ctx context.Context, process *guardProcess, dir *os.File) error {
 		session, err := openHarnessSession(ctx, process, dir, d.harness, "")
 		if err != nil {
 			return err
+		}
+		if d.harness == antigravityHarness && session.signedIn() {
+			mode := harnessPermissionMode(antigravityHarness, linkv1.PermissionLevel_PERMISSION_LEVEL_AUTOMATIC_REVIEW)
+			if err := session.setConfig(ctx, "mode", mode); err != nil {
+				return err
+			}
 		}
 		version := session.version
 		if version == "" {
@@ -134,11 +147,33 @@ func (d *describer) guarded(ctx context.Context, launch adapterLaunch, limit tim
 	}()
 	// A covered harness runs in a new harness folder of its own, which goes with the work
 	// (stage 2, part 6, rule 27).
-	launch, removeHome, err := d.withDescriptionHome(launch)
+	launch, removeHome, err := d.withDescriptionHome(ctx, launch)
+	if errors.Is(err, acpSignedOut) {
+		return err
+	}
 	if err != nil {
 		return acpSetupFailed
 	}
-	defer func() { removeHome(!remove) }()
+	defer func() {
+		keep := !remove
+		if launch.Harness == antigravityHarness && !keep {
+			home := launch.SignIn.Home
+			noteAntigravityChange(d.stateDir, home)
+			cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), acpCleanupLimit)
+			defer cancel()
+			unlock, err := lockAntigravityRevisions(cleanup, d.stateDir)
+			if err != nil {
+				keep = true
+			} else {
+				keep = !renewAntigravityLocked(cleanup, d.stateDir, home, d.signInStore, d.signIns)
+				if !keep {
+					_ = removeAntigravityRevision(d.stateDir, home)
+				}
+				unlock()
+			}
+		}
+		removeHome(keep)
+	}()
 
 	physical, err := filepath.EvalSymlinks(path)
 	if err != nil {
@@ -150,6 +185,10 @@ func (d *describer) guarded(ctx context.Context, launch adapterLaunch, limit tim
 	}
 	defer dir.Close()
 
+	if launch.Harness == antigravityHarness &&
+		writeAntigravitySettings(launch.SignIn.Home, dir.Name(), "", linkv1.PermissionLevel_PERMISSION_LEVEL_AUTOMATIC_REVIEW, launch.SignIn, nil) != nil {
+		return acpSetupFailed
+	}
 	start := d.start
 	if start == nil {
 		start = startGuard
@@ -316,7 +355,7 @@ type PinnedPart struct {
 	Name, Version, Publisher, Licence string
 	// Asset is the archive's file name, URL its address, and SHA256 its published checksum in
 	// hexadecimal.
-	Asset, URL, SHA256 string
+	Asset, URL, SHA256, SHA512 string
 }
 
 // PinnedEntry is one entry of the client's cache of pinned parts: its folder, relative to the
@@ -370,6 +409,10 @@ func pinnedCaches(harness string) ([]*adapterCache, string) {
 			caches = append(caches, &adapterCache{root: codexHarness, part: &part})
 		}
 		return caches, codexRelease
+	case antigravityHarness:
+		if part, target, ok := antigravityPin(platform); ok && antigravityPinAdmitted(part, target) {
+			return []*adapterCache{{root: antigravityHarness, part: &part}}, antigravityVersion
+		}
 	case cursorHarness:
 		if part, ok := cursorPinForPlatform(platform); ok {
 			return []*adapterCache{{root: cursorHarness, part: &part}}, cursorRelease
@@ -394,8 +437,7 @@ func PinnedEntries(harness string) []PinnedEntry {
 }
 
 func pinnedEntryFolder(cache *adapterCache) string {
-	digest := cache.archiveDigest()
-	return filepath.Join(cache.root, cache.version()+"-"+hex.EncodeToString(digest[:]))
+	return filepath.Join(cache.root, cache.version()+"-"+cache.archiveChecksum())
 }
 
 // PinnedInCache reports whether every pinned part of a harness is published in the cache at
@@ -459,6 +501,11 @@ func PinnedParts(harness string) []PinnedPart {
 			parts = append(parts, pinnedPart(fact, companion.Asset, companion.URL, companion.ArchiveSHA256))
 		}
 		return append(parts, pinnedPart(ripgrepFact, pins.Ripgrep.Asset, pins.Ripgrep.URL, pins.Ripgrep.ArchiveSHA256))
+	case antigravityHarness:
+		if part, _, ok := antigravityPin(platform); ok {
+			return []PinnedPart{{Name: "Antigravity CLI", Version: antigravityVersion, Publisher: "https://antigravity.google/cli/", Licence: "Google Antigravity Terms of Service",
+				Asset: part.Asset, URL: part.URL, SHA512: hex.EncodeToString(part.ArchiveSHA512[:])}}
+		}
 	case cursorHarness:
 		if part, ok := cursorPinForPlatform(platform); ok {
 			fact := pinnedFact{"Cursor", cursorRelease, "https://cursor.com/install", "Cursor terms"}
@@ -485,10 +532,14 @@ func InstallRecipe(harness string) []byte {
 		if strings.HasSuffix(part.Asset, ".zip") {
 			extract = "unzip " + part.Asset
 		}
+		check, checksum := "sha256sum", part.SHA256
+		if part.SHA512 != "" {
+			check, checksum = "sha512sum", part.SHA512
+		}
 		fmt.Fprintf(&recipe, "%s\nVersion: %s\nPublisher's page: %s\nLicence: %s\nChecksum: %s\nInstall commands:\n"+
-			"curl --fail --location --output %s %s &&\necho \"%s  %s\" | sha256sum --check &&\n%s\n\n",
-			part.Name, part.Version, part.Publisher, part.Licence, part.SHA256,
-			part.Asset, part.URL, part.SHA256, part.Asset, extract)
+			"curl --fail --location --output %s %s &&\necho \"%s  %s\" | %s --check &&\n%s\n\n",
+			part.Name, part.Version, part.Publisher, part.Licence, checksum,
+			part.Asset, part.URL, checksum, part.Asset, check, extract)
 	}
 	return []byte(recipe.String())
 }
@@ -517,7 +568,9 @@ func (d *describer) installing(ctx context.Context, command *linkv1.DescribeHarn
 		write(InstallRecipe(d.harness))
 		write([]byte("Installing the pinned parts.\n"))
 		launch, err := resolve(ctx, install)
-		if err != nil {
+		if errors.Is(err, errAntigravityNotAdmitted) {
+			write([]byte("This Antigravity target is not admitted.\n"))
+		} else if err != nil {
 			write([]byte("The installation failed.\n"))
 		} else {
 			write([]byte("Installed.\n"))

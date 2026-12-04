@@ -13,7 +13,7 @@
 
 import type { GenEnum, GenFile, GenMessage } from "@bufbuild/protobuf/codegenv2";
 import type { Message } from "@bufbuild/protobuf";
-import type { GitIdentity } from "./serve_pb.js";
+import type { GitIdentity, GitRemoteResult, GitRemoteSpec } from "./serve_pb.js";
 
 /**
  * Describes the file lgtm/link/v1/folders.proto.
@@ -885,6 +885,48 @@ export declare type PushBranch = Message<"lgtm.link.v1.PushBranch"> & {
 export declare const PushBranchSchema: GenMessage<PushBranch>;
 
 /**
+ * PushCheckout publishes a worktree to its existing upstream through the queued publisher.
+ * The machine verifies the path, branch, clean idle state, head and upstream before publication.
+ *
+ * @generated from message lgtm.link.v1.PushCheckout
+ */
+export declare type PushCheckout = Message<"lgtm.link.v1.PushCheckout"> & {
+  /**
+   * The saved repository folder for credentials.
+   *
+   * @generated from field: string folder_id = 1;
+   */
+  folderId: string;
+
+  /**
+   * The resolved path of the agent's worktree.
+   *
+   * @generated from field: string resolved_path = 2;
+   */
+  resolvedPath: string;
+
+  /**
+   * The accepted source and configured upstream.
+   *
+   * @generated from field: lgtm.link.v1.GitRemoteSpec spec = 3;
+   */
+  spec?: GitRemoteSpec | undefined;
+
+  /**
+   * The server's operation identifier for credential requests and reconciliation.
+   *
+   * @generated from field: string operation_id = 4;
+   */
+  operationId: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.PushCheckout.
+ * Use `create(PushCheckoutSchema)` to create a new message.
+ */
+export declare const PushCheckoutSchema: GenMessage<PushCheckout>;
+
+/**
  * PushBranchResult describes a completed push.
  *
  * @generated from message lgtm.link.v1.PushBranchResult
@@ -924,6 +966,13 @@ export declare type PushBranchResult = Message<"lgtm.link.v1.PushBranchResult"> 
    * @generated from field: string local_commit = 5;
    */
   localCommit: string;
+
+  /**
+   * Present for PushCheckout. A successful report binds local_commit to the accepted source.
+   *
+   * @generated from field: lgtm.link.v1.GitRemoteResult git_remote = 6;
+   */
+  gitRemote?: GitRemoteResult | undefined;
 };
 
 /**

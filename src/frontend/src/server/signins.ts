@@ -39,7 +39,6 @@ export const NAME_BYTES = 64;
 export const TOKEN_BYTES = 4096;
 export const VARIABLE_BYTES = 4096;
 export const CREDENTIALS_BYTES = 32768;
-const GEMINI_DOCUMENT_BYTES = 32768;
 /** The longest piece of input that one SendSignInInput carries, in bytes. */
 export const INPUT_BYTES = 4096;
 export const bytes = (text: string) => new TextEncoder().encode(text).length;
@@ -55,18 +54,6 @@ export function nameProblem(name: string, harness: string, list: readonly SignIn
 
 /** A token or key is 1 to 4,096 bytes of printable ASCII without spaces. */
 export const tokenShaped = (token: string): boolean => token.length > 0 && token.length <= TOKEN_BYTES && !/[^!-~]/.test(token);
-
-/** A Gemini sign-in document is JSON with a nonempty refresh token. */
-export function geminiDocumentShaped(value: string): boolean {
-  if (!value || bytes(value) > GEMINI_DOCUMENT_BYTES) return false;
-  try {
-    const document: unknown = JSON.parse(value);
-    return document !== null && typeof document === 'object' && !Array.isArray(document) &&
-      'refresh_token' in document && typeof document.refresh_token === 'string' && document.refresh_token.length > 0;
-  } catch {
-    return false;
-  }
-}
 
 /** Records from before kinds were added describe subscriptions. */
 export const signInKind = (signIn: SignIn): SignInKind =>

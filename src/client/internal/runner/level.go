@@ -58,6 +58,7 @@ type acpLevelCall struct {
 type acpLevelReply struct {
 	code    int
 	current acpCurrentChoices
+	config  []acpConfig
 }
 
 // acpCurrentChoices holds the current values of the session's mode, model and effort options, as
@@ -183,6 +184,9 @@ func (s *acpSession) changeOption(ctx context.Context, option, value string) (ac
 			// The older shape answers with no values (acp_choices.go).
 			return s.olderCurrent(option, value), nil
 		}
+		if s.harness == antigravityHarness {
+			s.recordAntigravityOptions(reply.config)
+		}
 		return reply.current, nil
 	case <-s.done:
 		return acpCurrentChoices{}, acpSetupFailed
@@ -239,6 +243,12 @@ func (s *acpSession) readLevelReply(ctx context.Context, reader *bufio.Reader, m
 			return true, acpReadFields(&d, 1, func(key string) (bool, error) {
 				if key != "configOptions" {
 					return false, nil
+				}
+				if s.harness == antigravityHarness {
+					config, err := readAntigravityOptions(&d, 2)
+					reply.config = config
+					reply.current = antigravityCurrentChoices(config)
+					return true, err
 				}
 				current, err := readCurrentChoices(&d, 2)
 				reply.current = current
@@ -338,6 +348,7 @@ func (s *acpSession) readModeUpdate(ctx context.Context, reader *bufio.Reader, p
 	}
 	d := acpDecoder{ctx: ctx, reader: reader, sink: &s.controlCredit, skipRecording: true}
 	var version, mode string
+	var config []acpConfig
 	err := acpReadFields(&d, 0, func(key string) (bool, error) {
 		switch key {
 		case "jsonrpc":
@@ -356,6 +367,11 @@ func (s *acpSession) readModeUpdate(ctx context.Context, reader *bufio.Reader, p
 						}
 						return true, err
 					case "configOptions":
+						if s.harness == antigravityHarness {
+							options, err := readAntigravityOptions(&d, 3)
+							config, mode = options, antigravityCurrentChoices(options).mode
+							return true, err
+						}
 						current, err := readCurrentChoices(&d, 3)
 						if current.mode != "" {
 							mode = current.mode
@@ -370,6 +386,9 @@ func (s *acpSession) readModeUpdate(ctx context.Context, reader *bufio.Reader, p
 	})
 	if err != nil || version != "2.0" || acpFrameEnd(&d) != nil {
 		return true, errACPFrame
+	}
+	if s.harness == antigravityHarness {
+		s.recordAntigravityOptions(config)
 	}
 	return true, s.judgeMode(mode, pending)
 }
@@ -532,10 +551,17 @@ func (r *Runner) admitSetLevel(request *linkv1.SetLevel, canStart func() bool) (
 			return actionExpired, nil
 		}
 		var session *acpSession
-		if l := r.leads[request.GetStartId()]; l != nil && l.agent == request.GetAgentId() && l.endReason == 0 {
+		l := r.leads[request.GetStartId()]
+		if l != nil && l.agent == request.GetAgentId() && l.endReason == 0 {
 			session = l.session
 		}
 		r.mu.Unlock()
+		if session != nil && session.harness == antigravityHarness {
+			if r.setAntigravityLevel(ctx, l, session, request.GetLevel()) {
+				return actionDone, nil
+			}
+			return actionFailed, nil
+		}
 		if session == nil || !session.setLevel(ctx, request.GetLevel()) {
 			return actionFailed, nil
 		}

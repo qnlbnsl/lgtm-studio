@@ -35,8 +35,14 @@ var cursorProfile = &harnessProfile{
 	resolver:                func(r *Runner) func(context.Context, bool) (adapterLaunch, error) { return r.cursor },
 }
 
-// HarnessModelAllowed screens Cursor's parameterized identifiers at every entry that knows the harness.
+// HarnessModelAllowed screens fast model variants at every entry that knows the harness.
 func HarnessModelAllowed(harness, model string) bool {
+	if harness == antigravityHarness {
+		variant := strings.ToLower(model)
+		return !slices.Contains(strings.FieldsFunc(variant, func(r rune) bool {
+			return r == '-' || r == '_' || r == '.' || r == '[' || r == ']' || r == ',' || r == '='
+		}), "fast")
+	}
 	if harness != cursorHarness {
 		return true
 	}
@@ -196,10 +202,10 @@ func exposeCursorMCPConfig(home string, enabled bool) error {
 	return nil
 }
 
-func cursorOptions(config acpConfig) acpConfig {
+func permittedModelOptions(harness string, config acpConfig) acpConfig {
 	var allowed []acpConfigChoice
 	config.choices(func(choice acpConfigChoice) bool {
-		if HarnessModelAllowed(cursorHarness, choice.ID) {
+		if HarnessModelAllowed(harness, choice.ID) {
 			allowed = append(allowed, choice)
 		}
 		return false

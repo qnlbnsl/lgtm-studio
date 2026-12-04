@@ -1238,7 +1238,7 @@ func (x *HarnessesFound) GetHarnesses() []*Harness {
 // Harness is one harness the machine looked for.
 type Harness struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// "claude", "codex", "gemini" or "cursor". At most 32 bytes.
+	// "claude", "codex", "antigravity" or "cursor". At most 32 bytes.
 	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	// Its version, at most 64 bytes. Absent when the harness is not installed, or when its
 	// version could not be read.

@@ -134,13 +134,13 @@ func TestAgentHarnessChoiceReports(t *testing.T) {
 		requireRecordsWrite(t, f.write(t, machine, func(ctx context.Context, tx *store.Tx, _ projects.AgentLifecycle) error {
 			return f.service.ApplyHarnessesFound(ctx, tx, machine, &linkv1.HarnessesFound{Harnesses: []*linkv1.Harness{
 				{Name: "cursor", Version: proto.String("2.3")},
-				{Name: "gemini", Version: proto.String("2.3")},
+				{Name: "antigravity", Version: proto.String("1.5.23")},
 				{Name: "unknown", Version: proto.String("2.3")},
 				{Name: "codex", Version: proto.String("2.3")},
 				{Name: "claude", Version: proto.String("2.3")},
 			}})
 		}), "Applying a four-harness inventory failed.")
-		requireHarnessDescribeCommands(t, f, machine, "claude", "codex", "gemini", "cursor")
+		requireHarnessDescribeCommands(t, f, machine, "claude", "codex", "antigravity", "cursor")
 	})
 
 	t.Run("AcceptedCutDescription", func(t *testing.T) {

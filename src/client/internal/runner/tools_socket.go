@@ -370,7 +370,7 @@ func (r *Runner) relayTool(ctx context.Context, secret string, call *linkv1.Call
 			tests.Source = source
 		}
 		request.Tool = &linkv1.CallToolRequest_RunTests{RunTests: tests}
-	case *linkv1.CallToolRequest_ReadTestRun, *linkv1.CallToolRequest_RunAction:
+	case *linkv1.CallToolRequest_ReadTestRun, *linkv1.CallToolRequest_RunAction, *linkv1.CallToolRequest_ReadActionRun:
 		request.Tool = call.GetTool()
 	case *linkv1.CallToolRequest_RecordMocks, *linkv1.CallToolRequest_RecordDesign, *linkv1.CallToolRequest_ReplyOnMockup:
 		request.Tool = call.GetTool()

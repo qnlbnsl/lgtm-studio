@@ -50,7 +50,7 @@ func (p *Part) settleRun(ctx context.Context, tx *store.Tx, settlement link.Sett
 		return err
 	}
 	p.kick()
-	return endRun(ctx, tx, r.id, lgtmv1.RunState_RUN_STATE_ERRORED, sentenceNotTaken, nil)
+	return p.endRun(ctx, tx, r.id, lgtmv1.RunState_RUN_STATE_ERRORED, sentenceNotTaken, nil)
 }
 
 // ownRun reads an open run that the reporting machine holds, or reports false.
@@ -72,17 +72,28 @@ func (p *Part) runStarted(ctx context.Context, tx *store.Tx, machineID string, e
 	if err != nil || !ok {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `DELETE FROM action_run_jobs WHERE run_id = $1`, r.id); err != nil {
-		return err
+	offset := int(report.GetJobOffset())
+	if report.JobOffset == nil {
+		if _, err := tx.Exec(ctx, `DELETE FROM action_run_jobs WHERE run_id = $1`, r.id); err != nil {
+			return err
+		}
+	} else {
+		var count int
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM action_run_jobs WHERE run_id = $1`, r.id).Scan(&count); err != nil {
+			return err
+		}
+		if offset != count {
+			return nil
+		}
 	}
 	for j, job := range report.GetJobs() {
 		if _, err := tx.Exec(ctx, `INSERT INTO action_run_jobs (run_id, job, id, name) VALUES ($1, $2, $3, $4)`,
-			r.id, j, clip(job.GetId(), maxNameBytes), clip(job.GetName(), maxNameBytes)); err != nil {
+			r.id, offset+j, clip(job.GetId(), maxNameBytes), clip(job.GetName(), maxNameBytes)); err != nil {
 			return err
 		}
 		for s, step := range job.GetSteps() {
 			if _, err := tx.Exec(ctx, `INSERT INTO action_run_steps (run_id, job, step, name) VALUES ($1, $2, $3, $4)`,
-				r.id, j, s, clip(step, maxNameBytes)); err != nil {
+				r.id, offset+j, s, clip(step, maxNameBytes)); err != nil {
 				return err
 			}
 		}
@@ -130,7 +141,14 @@ func (p *Part) runEnded(ctx context.Context, tx *store.Tx, machineID string, eve
 		return err
 	}
 	p.kick()
-	return endRun(ctx, tx, r.id, lgtmv1.RunState(report.GetOutcome()), report.GetReason(), publicTests(report.GetTests()))
+	outcome := lgtmv1.RunState(report.GetOutcome())
+	if err := p.endRun(ctx, tx, r.id, outcome, report.GetReason(), publicTests(report.GetTests())); err != nil {
+		return err
+	}
+	if outcome == lgtmv1.RunState_RUN_STATE_FAILED && !r.cancelSent {
+		return retryWorkflow(ctx, tx, r)
+	}
+	return nil
 }
 
 // publicTests copies the link's test counts into the website's.
@@ -169,7 +187,7 @@ func (p *Part) endMachineRuns(ctx context.Context, tx *store.Tx, machineID, cond
 		return err
 	}
 	for _, id := range ids {
-		if err := endRun(ctx, tx, id, lgtmv1.RunState_RUN_STATE_ERRORED, reason, nil); err != nil {
+		if err := p.endRun(ctx, tx, id, lgtmv1.RunState_RUN_STATE_ERRORED, reason, nil); err != nil {
 			return err
 		}
 	}

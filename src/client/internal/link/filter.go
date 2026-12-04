@@ -1187,7 +1187,8 @@ func validActionReport(event *linkv1.Event) bool {
 	switch report := event.GetReport().(type) {
 	case *linkv1.Event_ActionRunStarted:
 		started := report.ActionRunStarted
-		if started == nil || !validCommandID(started.GetRunId()) || len(started.GetJobs()) > actionPlanLimit {
+		if started == nil || !validCommandID(started.GetRunId()) || started.GetJobOffset() >= actionPlanLimit ||
+			len(started.GetJobs()) > actionPlanLimit-int(started.GetJobOffset()) {
 			return false
 		}
 		for _, job := range started.GetJobs() {

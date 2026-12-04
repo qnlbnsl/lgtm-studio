@@ -1,0 +1,250 @@
+package mockups
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io"
+	"mime"
+	"mime/multipart"
+	"net/http"
+	"net/url"
+	"path"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+)
+
+const pencilResultLimit = 48 << 10
+
+var (
+	pencilToolName       = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
+	errPencilUnavailable = errors.New("The OpenPencil tools are unavailable.")
+	errPencilChanged     = errors.New("The design file changed since you read it.")
+)
+
+// openPencilInput addresses the pinned runtime. Its document name is assigned by the server.
+type openPencilInput struct {
+	Operation string          `json:"operation"`
+	Tool      string          `json:"tool,omitempty"`
+	Arguments json.RawMessage `json:"arguments,omitempty"`
+	CanSave   bool            `json:"canSave"`
+}
+
+func pencilInput(req *linkv1.OpenPencilRequest) (openPencilInput, error) {
+	in := openPencilInput{Operation: req.GetOperation(), Tool: req.GetTool()}
+	switch in.Operation {
+	case "list", "describe":
+		if (in.Operation == "list" && in.Tool != "") ||
+			(in.Operation == "describe" && !pencilToolName.MatchString(in.Tool)) ||
+			req.GetArgumentsJson() != "" || req.GetBaseSha256() != "" {
+			return in, errInvalid
+		}
+	case "call":
+		if !pencilToolName.MatchString(in.Tool) {
+			return in, errInvalid
+		}
+		if req.GetArgumentsJson() == "" {
+			in.Arguments = json.RawMessage("{}")
+		} else {
+			in.Arguments = json.RawMessage(req.GetArgumentsJson())
+		}
+		var object map[string]json.RawMessage
+		if len(in.Arguments) > pencilResultLimit || json.Unmarshal(in.Arguments, &object) != nil || object == nil {
+			return in, errInvalid
+		}
+		if base := req.GetBaseSha256(); base != "" && (len(base) != sha256.Size*2 || !validCommit(base)) {
+			return in, errInvalid
+		}
+	default:
+		return in, errInvalid
+	}
+	return in, nil
+}
+
+func pencilRefusal(err error) (*linkv1.CallToolResponse, error) {
+	return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_Refusal{Refusal: &linkv1.ToolRefusal{
+		Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, Sentence: err.Error(),
+	}}}, nil
+}
+
+func (s *Service) callOpenPencil(ctx context.Context, tx *store.Tx, c caller, id string, req *linkv1.OpenPencilRequest) (*linkv1.CallToolResponse, error) {
+	in, err := pencilInput(req)
+	if err != nil {
+		return pencilRefusal(err)
+	}
+	var name, extension string
+	var document []byte
+	var digest [sha256.Size]byte
+	if in.Operation == "call" {
+		name, err = pencilDesignPath(ctx, tx, c)
+		if errors.Is(err, pgx.ErrNoRows) || errors.Is(err, errNoDesign) {
+			return pencilRefusal(errors.New("There is no design file recorded in this checkout."))
+		}
+		if err != nil {
+			return nil, err
+		}
+		extension = strings.ToLower(path.Ext(name))
+		if !validPath(name) || (extension != ".fig" && extension != ".pen") {
+			return pencilRefusal(errors.New("OpenPencil can read a recorded .fig or .pen file."))
+		}
+		document, err = s.readDesignBytes(ctx, c.place, nil, name)
+		if err != nil {
+			return nil, err
+		}
+		digest = sha256.Sum256(document)
+		if base := req.GetBaseSha256(); base != "" {
+			if base != hex.EncodeToString(digest[:]) {
+				return pencilRefusal(errPencilChanged)
+			}
+			var level linkv1.PermissionLevel
+			if err := tx.QueryRow(ctx, "SELECT permission_level FROM agents WHERE id = $1", c.agent).Scan(&level); err != nil {
+				return nil, err
+			}
+			in.CanSave = pencilCanSave(level)
+		}
+	}
+	result, updated, err := s.runOpenPencil(ctx, in, extension, document)
+	if err != nil {
+		return pencilRefusal(err)
+	}
+	answer := &linkv1.OpenPencilResult{ResultJson: string(result)}
+	if in.Operation == "call" {
+		answer.Sha256 = hex.EncodeToString(digest[:])
+	}
+	if updated != nil {
+		if !in.CanSave || extension != ".fig" {
+			return pencilRefusal(errInvalid)
+		}
+		switch written, status := s.writeDesignBytes(ctx, c.place, id, name, digest[:], updated); status {
+		case http.StatusNoContent:
+			answer.Sha256, answer.Saved = hex.EncodeToString(written), true
+		case http.StatusPreconditionFailed:
+			return pencilRefusal(errPencilChanged)
+		case http.StatusForbidden:
+			return pencilRefusal(errors.New("The design file is read-only."))
+		default:
+			return pencilRefusal(errors.New("The machine could not confirm the design file save."))
+		}
+		if err := publishDesignSave(tx, c.target); err != nil {
+			return nil, err
+		}
+	}
+	return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_Openpencil{Openpencil: answer}}, nil
+}
+
+func pencilCanSave(level linkv1.PermissionLevel) bool {
+	return level == linkv1.PermissionLevel_PERMISSION_LEVEL_EDIT_WITHOUT_ASKING ||
+		level == linkv1.PermissionLevel_PERMISSION_LEVEL_AUTOMATIC_REVIEW ||
+		level == linkv1.PermissionLevel_PERMISSION_LEVEL_FULL_ACCESS
+}
+
+func pencilDesignPath(ctx context.Context, q querier, c caller) (string, error) {
+	if c.kind == "repository" {
+		record, err := selectDesign(ctx, q, c.repositoryID)
+		return record.record.GetFile(), err
+	}
+	record, err := selectMock(ctx, q, c.target.key(), "", 0)
+	if err != nil {
+		return "", err
+	}
+	if record.machine != c.machine || record.checkout != c.checkout || record.record.GetDesignFile() == "" {
+		return "", errNoDesign
+	}
+	return record.record.GetDesignFile(), nil
+}
+
+var pencilHTTP = &http.Client{
+	Timeout:       60 * time.Second,
+	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+}
+
+func (s *Service) runOpenPencil(ctx context.Context, input openPencilInput, extension string, document []byte) (json.RawMessage, []byte, error) {
+	u, err := url.Parse(s.options.EditorToolsURL)
+	if err != nil || u.Host == "" || u.User != nil || (u.Scheme != "http" && u.Scheme != "https") {
+		return nil, nil, errPencilUnavailable
+	}
+	u.Path, u.RawPath, u.RawQuery, u.Fragment = "/tool", "", "", ""
+	var body bytes.Buffer
+	form := multipart.NewWriter(&body)
+	var metadata bytes.Buffer
+	encoder := json.NewEncoder(&metadata)
+	encoder.SetEscapeHTML(false)
+	if err := encoder.Encode(input); err != nil {
+		return nil, nil, errInvalid
+	}
+	_ = form.WriteField("request", string(bytes.TrimSpace(metadata.Bytes())))
+	if extension != "" {
+		part, _ := form.CreateFormFile("document", "document"+extension)
+		_, _ = part.Write(document)
+	}
+	_ = form.Close()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, u.String(), &body)
+	if err != nil {
+		return nil, nil, errPencilUnavailable
+	}
+	req.Header.Set("Content-Type", form.FormDataContentType())
+	response, err := pencilHTTP.Do(req)
+	if err != nil {
+		return nil, nil, errPencilUnavailable
+	}
+	defer response.Body.Close()
+	if response.StatusCode == http.StatusUnprocessableEntity {
+		var refused struct{ Error string }
+		if json.NewDecoder(io.LimitReader(response.Body, 4096)).Decode(&refused) == nil &&
+			refused.Error != "" && len(refused.Error) <= 1024 && !strings.ContainsRune(refused.Error, 0) {
+			return nil, nil, errors.New(refused.Error)
+		}
+	}
+	if response.StatusCode != http.StatusOK {
+		return nil, nil, errPencilUnavailable
+	}
+	return readOpenPencilResponse(response)
+}
+
+func readOpenPencilResponse(response *http.Response) (json.RawMessage, []byte, error) {
+	kind, params, err := mime.ParseMediaType(response.Header.Get("Content-Type"))
+	if err != nil || kind != "multipart/form-data" || params["boundary"] == "" {
+		return nil, nil, errPencilUnavailable
+	}
+	body := io.LimitReader(response.Body, maxDesignSave+pencilResultLimit+(64<<10))
+	form := multipart.NewReader(body, params["boundary"])
+	result, err := readPencilPart(form, "result", pencilResultLimit)
+	if err != nil || !json.Valid(result) {
+		return nil, nil, errPencilUnavailable
+	}
+	document, err := readPencilPart(form, "document", maxDesignSave)
+	switch {
+	case errors.Is(err, io.EOF):
+		return result, nil, nil
+	case err != nil || len(document) == 0:
+		return nil, nil, errPencilUnavailable
+	}
+	if _, err := form.NextPart(); err != io.EOF {
+		return nil, nil, errPencilUnavailable
+	}
+	return result, document, nil
+}
+
+func readPencilPart(form *multipart.Reader, name string, limit int64) ([]byte, error) {
+	part, err := form.NextPart()
+	if err != nil {
+		return nil, err
+	}
+	if part.FormName() != name {
+		return nil, errPencilUnavailable
+	}
+	content, err := io.ReadAll(io.LimitReader(part, limit+1))
+	if err != nil || int64(len(content)) > limit {
+		return nil, errPencilUnavailable
+	}
+	return content, nil
+}

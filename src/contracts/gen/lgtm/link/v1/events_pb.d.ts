@@ -618,7 +618,7 @@ export declare const HarnessesFoundSchema: GenMessage<HarnessesFound>;
  */
 export declare type Harness = Message<"lgtm.link.v1.Harness"> & {
   /**
-   * "claude", "codex", "gemini" or "cursor". At most 32 bytes.
+   * "claude", "codex", "antigravity" or "cursor". At most 32 bytes.
    *
    * @generated from field: string name = 1;
    */

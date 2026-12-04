@@ -83,6 +83,8 @@ message lgtm.link.v1.CallToolRequest
   48 ask_owner lgtm.link.v1.AskOwnerRequest oneof=tool
   49 reply_on_mockup lgtm.link.v1.ReplyOnMockupRequest oneof=tool
   50 run_action lgtm.link.v1.RunActionRequest oneof=tool
+  51 read_action_run lgtm.link.v1.ReadActionRunRequest oneof=tool
+  52 openpencil lgtm.link.v1.OpenPencilRequest oneof=tool
 message lgtm.link.v1.CallToolResponse
   10 start_worker lgtm.link.v1.StartWorkerResult oneof=result
   11 message_worker lgtm.link.v1.MessageWorkerResult oneof=result
@@ -124,6 +126,8 @@ message lgtm.link.v1.CallToolResponse
   48 ask_owner lgtm.link.v1.AskOwnerResult oneof=result
   49 reply_on_mockup lgtm.link.v1.ReplyOnMockupResult oneof=result
   50 run_action lgtm.link.v1.RunActionResult oneof=result
+  51 read_action_run lgtm.link.v1.ReadActionRunResult oneof=result
+  52 openpencil lgtm.link.v1.OpenPencilResult oneof=result
   20 refusal lgtm.link.v1.ToolRefusal oneof=result
 message lgtm.link.v1.StartWorkerRequest
   1 role lgtm.link.v1.WorkerRole

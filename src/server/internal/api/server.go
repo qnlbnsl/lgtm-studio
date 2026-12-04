@@ -52,6 +52,8 @@ func (w reviewingWork) ApproveReviewRound(ctx context.Context, req *connect.Requ
 type Options struct {
 	Sessions *auth.Sessions
 	Origins  *auth.OriginPolicy
+	// CheckOrigin admits the current website origin after a host applies a new port.
+	CheckOrigin func(*http.Request) (auth.CookieMode, error)
 	Session  lgtmv1connect.SessionServiceHandler
 	Clients  lgtmv1connect.ClientServiceHandler
 	Projects lgtmv1connect.ProjectServiceHandler
@@ -332,10 +334,11 @@ var webProcedures = map[string]bool{
 	lgtmv1connect.ConnectionServiceStartGitHubAppProcedure:           true,
 	lgtmv1connect.ConnectionServiceAuthorizeGitHubAppProcedure:       true,
 
-	lgtmv1connect.UsageServiceWatchAccountUsageProcedure: true,
-	lgtmv1connect.UsageServiceGetUsageProcedure:          true,
-	lgtmv1connect.UsageServiceListUsageFindingsProcedure: true,
-	lgtmv1connect.UsageServiceActOnUsageFindingProcedure: true,
+	lgtmv1connect.UsageServiceWatchAccountUsageProcedure:            true,
+	lgtmv1connect.UsageServiceClearAccountUsageRestrictionProcedure: true,
+	lgtmv1connect.UsageServiceGetUsageProcedure:                     true,
+	lgtmv1connect.UsageServiceListUsageFindingsProcedure:            true,
+	lgtmv1connect.UsageServiceActOnUsageFindingProcedure:            true,
 
 	lgtmv1connect.SignInServiceWatchSignInsProcedure:        true,
 	lgtmv1connect.SignInServiceAddSignInProcedure:           true,
@@ -376,6 +379,7 @@ var webProcedures = map[string]bool{
 	lgtmv1connect.FileServiceRestoreArchivedProcedure: true,
 
 	lgtmv1connect.GitServiceGetGitStatusProcedure:     true,
+	lgtmv1connect.GitServiceOperateGitRemoteProcedure: true,
 	lgtmv1connect.GitServiceGetGitDiffProcedure:       true,
 	lgtmv1connect.GitServiceListCommitsProcedure:      true,
 	lgtmv1connect.GitServiceGetCommitProcedure:        true,
@@ -506,7 +510,7 @@ const originRefused = "This website origin is not allowed."
 
 type router struct {
 	sessions    *auth.Sessions
-	origins     *auth.OriginPolicy
+	checkOrigin func(*http.Request) (auth.CookieMode, error)
 	errors      *connect.ErrorWriter
 	web         map[string]http.Handler
 	link        http.Handler
@@ -519,9 +523,13 @@ type router struct {
 // and the machine link.
 func NewHandler(options Options) http.Handler {
 	protocol := connect.WithRequireConnectProtocolHeader()
+	checkOrigin := options.CheckOrigin
+	if checkOrigin == nil {
+		checkOrigin = options.Origins.Check
+	}
 	r := &router{
 		sessions: options.Sessions,
-		origins:  options.Origins,
+		checkOrigin: checkOrigin,
 		errors:   connect.NewErrorWriter(protocol),
 		web:      make(map[string]http.Handler),
 
@@ -629,6 +637,7 @@ func NewHandler(options Options) http.Handler {
 			protocol, guard, readLimit, redactMalformedWebBody())
 		r.register(transport.WithWriteDeadline(handler),
 			lgtmv1connect.UsageServiceWatchAccountUsageProcedure,
+			lgtmv1connect.UsageServiceClearAccountUsageRestrictionProcedure,
 			lgtmv1connect.UsageServiceGetUsageProcedure,
 			lgtmv1connect.UsageServiceListUsageFindingsProcedure,
 			lgtmv1connect.UsageServiceActOnUsageFindingProcedure)
@@ -702,6 +711,7 @@ func NewHandler(options Options) http.Handler {
 			protocol, guard, readLimit, redactMalformedWebBody())
 		r.register(transport.WithWriteDeadline(handler),
 			lgtmv1connect.GitServiceGetGitStatusProcedure,
+			lgtmv1connect.GitServiceOperateGitRemoteProcedure,
 			lgtmv1connect.GitServiceGetGitDiffProcedure,
 			lgtmv1connect.GitServiceListCommitsProcedure,
 			lgtmv1connect.GitServiceGetCommitProcedure,
@@ -950,7 +960,7 @@ func (r *router) serveGitHubAppCallback(w http.ResponseWriter, req *http.Request
 	if req.Header.Get("Sec-Fetch-Mode") == "navigate" {
 		header.Del("Origin")
 	}
-	mode, err := r.origins.Check(&http.Request{Header: header})
+	mode, err := r.checkOrigin(&http.Request{Header: header})
 	if err != nil {
 		w.WriteHeader(http.StatusForbidden)
 		return
@@ -1012,7 +1022,7 @@ func (r *router) servePreflight(w http.ResponseWriter, req *http.Request, proced
 		w.WriteHeader(http.StatusForbidden)
 		return
 	}
-	if _, err := r.origins.Check(req); err != nil {
+	if _, err := r.checkOrigin(req); err != nil {
 		w.WriteHeader(http.StatusForbidden)
 		return
 	}
@@ -1051,7 +1061,7 @@ func allowOrigin(header http.Header, req *http.Request) {
 // serveWeb applies the origin gate before any service reads the request.
 // A registered service checks the session in its request gate, and the fallback checks it here.
 func (r *router) serveWeb(w http.ResponseWriter, req *http.Request, procedure string) {
-	mode, err := r.origins.Check(req)
+	mode, err := r.checkOrigin(req)
 	if err != nil {
 		if !r.errors.IsSupported(req) {
 			w.WriteHeader(http.StatusForbidden)

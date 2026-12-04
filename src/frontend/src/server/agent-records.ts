@@ -405,6 +405,7 @@ export function agentChoiceMenus(scope: SessionScope, agentId: string): AgentCho
   if (!records || !agent) return undefined;
   let description: Extract<HarnessChoice['result'], { case: 'description' }>['value'] | undefined;
   for (const choice of records.choices.values()) {
+    if (agent.harness === 'antigravity' && choice.signInId !== agent.signInId) continue;
     if (choice.clientId === agent.clientId && choice.harness === agent.harness && choice.result.case === 'description') {
       description = choice.result.value;
     }

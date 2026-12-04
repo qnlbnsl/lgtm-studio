@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/x509"
 	"io"
 	"log/slog"
 	"maps"
@@ -53,6 +54,8 @@ type Options struct {
 	GitHubWeb string
 	// GitHubNow controls the expiry of GitHub App credentials and state across server restarts.
 	GitHubNow func() time.Time
+	// NotifySMTPRoots trusts the paired SMTP relay's certificate.
+	NotifySMTPRoots *x509.CertPool
 }
 
 // LinkSeams lets tests observe link phases.
@@ -86,6 +89,7 @@ type Server struct {
 	gitHubAPI         string
 	gitHubWeb         string
 	gitHubNow         func() time.Time
+	notifySMTPRoots   *x509.CertPool
 	port              *porttest.Port
 
 	// mu guards app, which launch sets and stop clears.
@@ -163,6 +167,7 @@ func Start(t testing.TB, options Options) *Server {
 		gitHubAPI:         options.GitHubAPI,
 		gitHubWeb:         options.GitHubWeb,
 		gitHubNow:         options.GitHubNow,
+		notifySMTPRoots:   options.NotifySMTPRoots,
 		port:              port,
 	}
 	// Registered after the database and the vault, so it runs before their cleanup.
@@ -225,6 +230,7 @@ func (s *Server) launch(t testing.TB) {
 		GitHubAPI:         s.gitHubAPI,
 		GitHubWeb:         s.gitHubWeb,
 		GitHubNow:         s.gitHubNow,
+		NotifySMTPRoots:   s.notifySMTPRoots,
 	}
 	// The fixture owns the application and ends it in stop, so a restart from a subtest outlives
 	// that subtest. The context keeps the values of the caller's test and drops its end.

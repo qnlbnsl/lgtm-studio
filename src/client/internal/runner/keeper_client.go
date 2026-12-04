@@ -853,6 +853,16 @@ func (r *Runner) resolveLaunch(ctx context.Context, l *lead, request *linkv1.Sta
 	if err != nil {
 		return adapterLaunch{}, errGuardAdapter
 	}
+	if request.GetHarness() == antigravityHarness {
+		launch.Harness = antigravityHarness
+		// A caller-provided launch is the stand-in path. The pinned resolver supplies its own evidence.
+		if r.opts.Launch != nil {
+			launch.AntigravityToolsVerified = true
+		}
+		if request.GetToolSet() != linkv1.AgentToolSet_AGENT_TOOL_SET_UNSPECIFIED && !launch.AntigravityToolsVerified {
+			return adapterLaunch{}, errAntigravityNotAdmitted
+		}
+	}
 	// The keeper's launch carries the start's harness folder and sign-in (harness_home.go).
 	if launch, err = r.signInLaunch(ctx, l, request, launch); err != nil {
 		return adapterLaunch{}, err

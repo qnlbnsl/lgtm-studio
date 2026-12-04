@@ -75,4 +75,7 @@ message lgtm.v1.ServiceSettings
   11 workspace_folder string
   12 need_to_know bool
   13 github_mode lgtm.v1.GithubMode
+  14 site_enabled bool optional
+  15 site_port uint32 optional
+  16 site_check_interval_seconds uint32 optional
   reserved 5-5

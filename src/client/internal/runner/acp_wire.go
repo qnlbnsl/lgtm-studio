@@ -92,6 +92,9 @@ func (s *acpSession) readFrame(ctx context.Context, reader *bufio.Reader) error 
 	pending, id, steer := s.pending, s.id, s.steering
 	s.mu.Unlock()
 	if method == "session/update" {
+		if s.harness == antigravityHarness && s.setup.maskAntigravity != nil {
+			s.setup.maskAntigravity(readAntigravitySecrets(s.setup.agyHome)...)
+		}
 		if session == id {
 			s.tapUsage(reader, id)
 			// An update of the session's mode sets back a mode above the agent's level (level.go).
@@ -121,6 +124,9 @@ func (s *acpSession) readFrame(ctx context.Context, reader *bufio.Reader) error 
 		return decodeACPFrameObserved(output.readCtx, reader, id, output.sink, s.requests.observe)
 	}
 	if method == acpPermissionMethod {
+		if s.harness == antigravityHarness && s.setup.maskAntigravity != nil {
+			s.setup.maskAntigravity(readAntigravitySecrets(s.setup.agyHome)...)
+		}
 		return s.readPermission(ctx, reader, pending)
 	}
 	if method == acpCancelRequestMethod {
@@ -551,7 +557,14 @@ func (s *acpSession) handleReply(ctx context.Context, pending *acpPending, contr
 	}
 	if s.clearPending(pending) {
 		outcome := control.reply.outcome()
-		s.keepTurnUsage(pending.turn, control.reply.turn.quota)
+		if s.harness == antigravityHarness {
+			noteAntigravityChange(s.setup.agyState, s.setup.agyHome)
+			if usage := control.reply.turn.antigravityUsage; usage != nil && pending.turnModel != "" {
+				s.keepTurnUsage(pending.turn, []acpQuotaRow{{Model: pending.turnModel, TokenCount: usage}})
+			}
+		} else {
+			s.keepTurnUsage(pending.turn, control.reply.turn.quota)
+		}
 		if !pending.proved && pending.onProof != nil {
 			reason := acpSetupFailed
 			if outcome == linkv1.TurnOutcome_TURN_OUTCOME_SIGNED_OUT {
@@ -648,7 +661,8 @@ type acpTurnResult struct {
 	category     string
 	emptyActions bool
 	// quota is the turn's token count of each model, from _meta.quota.model_usage (usage.go).
-	quota []acpQuotaRow
+	quota            []acpQuotaRow
+	antigravityUsage *acpQuotaCount
 }
 
 func (r *acpTurnResult) read(d *acpDecoder) error {
@@ -656,6 +670,12 @@ func (r *acpTurnResult) read(d *acpDecoder) error {
 		switch key {
 		case "stopReason":
 			return true, d.discriminator(&r.stopReason, 32)
+		case "usage":
+			if next, err := d.peek(); err != nil || next != '{' {
+				return false, err
+			}
+			r.antigravityUsage = &acpQuotaCount{}
+			return true, readAntigravityUsage(d, r.antigravityUsage)
 		case "_meta":
 			return true, acpReadFields(d, 2, func(key string) (bool, error) {
 				if key == "quota" {
@@ -1076,7 +1096,7 @@ func newACPTurnOutput(opts OutputOptions) *acpTurnOutput {
 		readCtx:  readCtx,
 		filter:   opts.Filter,
 		cancel:   cancel,
-		sink:     &outputSink{ctx: ctx, requests: make(chan outputRequest), filter: opts.Filter},
+		sink:     &outputSink{ctx: ctx, requests: make(chan outputRequest), filter: opts.Filter, checkoutPath: opts.checkoutPath},
 		finished: make(chan error, 1), done: make(chan struct{}),
 	}
 	// The turn ledger includes the session reader and bounds both control

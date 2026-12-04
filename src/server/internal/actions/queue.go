@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -65,7 +66,9 @@ func (p *Part) kick() {
 func (p *Part) dispatch(ctx context.Context) error {
 	var machineIDs []string
 	err := p.store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
-		rows, err := tx.Query(ctx, `SELECT DISTINCT machine_id FROM action_runs WHERE state = 1 AND NOT sent ORDER BY machine_id`)
+		rows, err := tx.Query(ctx, `SELECT DISTINCT machine_id FROM action_runs
+WHERE (state = 1 AND NOT sent) OR (state <= 2 AND concurrency_group <> '' AND NOT cancel_sent)
+ORDER BY machine_id`)
 		if err != nil {
 			return err
 		}
@@ -91,16 +94,31 @@ func (p *Part) sendNext(ctx context.Context, tx *store.Tx, machineID string) err
 	if err := p.lock(ctx, tx, machineID); err != nil {
 		return err
 	}
+	if err := p.cancelSuperseded(ctx, tx, machineID); err != nil {
+		return err
+	}
 	var busy bool
 	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT FROM action_runs WHERE machine_id = $1 AND sent AND state <= 2)`,
 		machineID).Scan(&busy); err != nil || busy {
 		return err
 	}
 	var r runRecord
+	var folderID, eventName string
+	var payload []byte
+	var attempt int16
 	err := tx.QueryRow(ctx, `
-SELECT id, coalesce(project_id, ''), repository_id, checkout_path, commit, path, branch FROM action_runs
-WHERE machine_id = $1 AND state = 1 AND NOT sent ORDER BY created_at, id LIMIT 1 FOR UPDATE`, machineID).Scan(
-		&r.id, &r.place.projectID, &r.repositoryID, &r.checkoutPath, &r.commit, &r.path, &r.branch)
+SELECT r.id, coalesce(r.project_id, ''), r.repository_id, r.checkout_path, r.commit, r.path, r.branch,
+    r.event_name, r.event_payload, r.attempt,
+    coalesce((SELECT f.id FROM repository_folders f WHERE f.repository_id = r.repository_id AND f.machine_id = r.machine_id
+        ORDER BY (f.resolved_path = r.checkout_path) DESC, f.id LIMIT 1), '')
+FROM action_runs r
+WHERE r.machine_id = $1 AND r.state = 1 AND NOT r.sent
+  AND (r.concurrency_group = '' OR NOT EXISTS (
+    SELECT FROM action_runs older WHERE older.repository_id = r.repository_id AND older.concurrency_group = r.concurrency_group
+      AND older.state <= 2 AND (older.created_at, older.id) < (r.created_at, r.id)))
+ORDER BY r.created_at, r.id LIMIT 1 FOR UPDATE`, machineID).Scan(
+		&r.id, &r.place.projectID, &r.repositoryID, &r.checkoutPath, &r.commit, &r.path, &r.branch,
+		&eventName, &payload, &attempt, &folderID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
@@ -113,9 +131,10 @@ WHERE machine_id = $1 AND state = 1 AND NOT sent ORDER BY created_at, id LIMIT 1
 	}
 	_, err = p.commands.EnqueueCommand(ctx, tx, machineID, &linkv1.Command{Action: &linkv1.Command_RunAction{RunAction: &linkv1.RunAction{
 		RunId: r.id, CheckoutPath: r.checkoutPath, Commit: r.commit, File: r.path, Branch: r.branch,
+		EventName: eventName, EventPayload: payload, FolderId: folderID, Attempt: uint32(attempt),
 	}}}, commandLife)
 	if errors.Is(err, link.ErrUnknownMachine) {
-		return endRun(ctx, tx, r.id, lgtmv1.RunState_RUN_STATE_ERRORED, sentenceMachineRemoved, nil)
+		return p.endRun(ctx, tx, r.id, lgtmv1.RunState_RUN_STATE_ERRORED, sentenceMachineRemoved, nil)
 	}
 	if err != nil {
 		return err
@@ -124,6 +143,37 @@ WHERE machine_id = $1 AND state = 1 AND NOT sent ORDER BY created_at, id LIMIT 1
 		return err
 	}
 	return recordRun(tx, r.place, r.id)
+}
+
+// cancelSuperseded processes older runs under each affected machine's lock.
+func (p *Part) cancelSuperseded(ctx context.Context, tx *store.Tx, machineID string) error {
+	rows, err := tx.Query(ctx, `
+SELECT prior.id FROM action_runs prior
+WHERE prior.machine_id = $1 AND prior.state <= 2 AND NOT prior.cancel_sent AND prior.concurrency_group <> ''
+  AND EXISTS (SELECT FROM action_runs later WHERE later.repository_id = prior.repository_id
+    AND later.concurrency_group = prior.concurrency_group AND later.cancel_in_progress
+    AND (later.created_at, later.id) > (prior.created_at, prior.id))
+ORDER BY prior.created_at, prior.id`, machineID)
+	if err != nil {
+		return err
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		r, err := readRunRecord(ctx, tx, id, true)
+		if err != nil {
+			return err
+		}
+		if !open(r.state) {
+			continue
+		}
+		if err := p.cancelRun(ctx, tx, r, "A newer run replaced this run in its concurrency group."); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // refreshListings reads the action files of each place whose listing is older than Refresh and
@@ -291,13 +341,27 @@ func (p *Part) fireOnce(ctx context.Context, key string, pl place, kind, branch,
 		}
 	}
 	err = p.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
-		tag, err := tx.Exec(ctx, `INSERT INTO action_triggers (key) VALUES ($1) ON CONFLICT DO NOTHING`, key)
+		tag, err := tx.Exec(ctx, `INSERT INTO action_triggers (key, event_commit) VALUES ($1, $2) ON CONFLICT DO NOTHING`, key, commit)
 		if err != nil || tag.RowsAffected() == 0 {
 			return err
 		}
+		var pullAction string
+		if kind == "pull_request" && len(chosen) > 0 {
+			pullAction, err = nextPullAction(ctx, tx, pl.projectID, key, commit)
+			if err != nil {
+				return err
+			}
+		}
 		for _, file := range chosen {
+			if kind == "pull_request" {
+				types := parseTriggers(file.triggerLines).pullRequestTypes
+				if len(types) > 0 && !slices.Contains(types, pullAction) {
+					continue
+				}
+			}
 			if _, err := createRun(ctx, tx, newRun{
 				where: where, path: file.path, name: file.name, commit: commit, starter: starterTrigger, trigger: kind,
+				baseBranch: branch, pullAction: pullAction,
 			}); err != nil {
 				return err
 			}
@@ -508,6 +572,10 @@ ORDER BY created_at DESC, id DESC LIMIT 1`, projectID, where.branch).Scan(&last)
 // triggers are the events of an action file that LGTM Studio follows.
 type triggers struct {
 	push, pullRequest *branchFilter
+	pullRequestTypes  []string
+	workflowRuns      []string
+	workflowRunTypes  []string
+	workflowRunFilter *branchFilter
 	schedules         []cronSpec
 	dispatch          bool
 }
@@ -572,6 +640,11 @@ func (tr *triggers) add(event string, children []triggerLine) {
 		tr.push = parseFilter(children)
 	case "pull_request":
 		tr.pullRequest = parseFilter(children)
+		tr.pullRequestTypes = triggerItems(children, "types")
+	case "workflow_run":
+		tr.workflowRuns = triggerItems(children, "workflows")
+		tr.workflowRunTypes = triggerItems(children, "types")
+		tr.workflowRunFilter = parseFilter(children)
 	case "schedule":
 		for _, l := range children {
 			text := strings.TrimSpace(strings.TrimPrefix(l.text, "-"))
@@ -584,6 +657,31 @@ func (tr *triggers) add(event string, children []triggerLine) {
 	case "workflow_dispatch":
 		tr.dispatch = true
 	}
+}
+
+func triggerItems(children []triggerLine, field string) []string {
+	for i, child := range children {
+		key, value, found := strings.Cut(child.text, ":")
+		if !found || strings.TrimSpace(key) != field {
+			continue
+		}
+		value = strings.TrimSpace(value)
+		if strings.HasPrefix(value, "[") {
+			return flowList(value)
+		}
+		if value != "" {
+			return []string{unquote(value)}
+		}
+		var list []string
+		for _, next := range children[i+1:] {
+			if next.indent < child.indent || !strings.HasPrefix(next.text, "-") {
+				break
+			}
+			list = append(list, unquote(strings.TrimPrefix(next.text, "-")))
+		}
+		return list
+	}
+	return nil
 }
 
 // branchFilter is the branches filter of a push or a pull_request.

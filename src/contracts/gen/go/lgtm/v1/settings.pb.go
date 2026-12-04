@@ -24,6 +24,62 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+// SiteApplyState reports the deployment host's progress for the requested website settings.
+type SiteApplyState int32
+
+const (
+	SiteApplyState_SITE_APPLY_STATE_UNSPECIFIED SiteApplyState = 0
+	// The requested availability and port are in effect.
+	SiteApplyState_SITE_APPLY_STATE_APPLIED SiteApplyState = 1
+	// The requested availability or port awaits the deployment host.
+	SiteApplyState_SITE_APPLY_STATE_PENDING SiteApplyState = 2
+	// The host reported a failed apply. The last effective settings remain in use.
+	SiteApplyState_SITE_APPLY_STATE_FAILED SiteApplyState = 3
+)
+
+// Enum value maps for SiteApplyState.
+var (
+	SiteApplyState_name = map[int32]string{
+		0: "SITE_APPLY_STATE_UNSPECIFIED",
+		1: "SITE_APPLY_STATE_APPLIED",
+		2: "SITE_APPLY_STATE_PENDING",
+		3: "SITE_APPLY_STATE_FAILED",
+	}
+	SiteApplyState_value = map[string]int32{
+		"SITE_APPLY_STATE_UNSPECIFIED": 0,
+		"SITE_APPLY_STATE_APPLIED":     1,
+		"SITE_APPLY_STATE_PENDING":     2,
+		"SITE_APPLY_STATE_FAILED":      3,
+	}
+)
+
+func (x SiteApplyState) Enum() *SiteApplyState {
+	p := new(SiteApplyState)
+	*p = x
+	return p
+}
+
+func (x SiteApplyState) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (SiteApplyState) Descriptor() protoreflect.EnumDescriptor {
+	return file_lgtm_v1_settings_proto_enumTypes[0].Descriptor()
+}
+
+func (SiteApplyState) Type() protoreflect.EnumType {
+	return &file_lgtm_v1_settings_proto_enumTypes[0]
+}
+
+func (x SiteApplyState) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use SiteApplyState.Descriptor instead.
+func (SiteApplyState) EnumDescriptor() ([]byte, []int) {
+	return file_lgtm_v1_settings_proto_rawDescGZIP(), []int{0}
+}
+
 // VaultState is the state of the vault.
 type VaultState int32
 
@@ -64,11 +120,11 @@ func (x VaultState) String() string {
 }
 
 func (VaultState) Descriptor() protoreflect.EnumDescriptor {
-	return file_lgtm_v1_settings_proto_enumTypes[0].Descriptor()
+	return file_lgtm_v1_settings_proto_enumTypes[1].Descriptor()
 }
 
 func (VaultState) Type() protoreflect.EnumType {
-	return &file_lgtm_v1_settings_proto_enumTypes[0]
+	return &file_lgtm_v1_settings_proto_enumTypes[1]
 }
 
 func (x VaultState) Number() protoreflect.EnumNumber {
@@ -77,7 +133,7 @@ func (x VaultState) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use VaultState.Descriptor instead.
 func (VaultState) EnumDescriptor() ([]byte, []int) {
-	return file_lgtm_v1_settings_proto_rawDescGZIP(), []int{0}
+	return file_lgtm_v1_settings_proto_rawDescGZIP(), []int{1}
 }
 
 // UpdateCheck is the result of a check for an update.
@@ -124,11 +180,11 @@ func (x UpdateCheck) String() string {
 }
 
 func (UpdateCheck) Descriptor() protoreflect.EnumDescriptor {
-	return file_lgtm_v1_settings_proto_enumTypes[1].Descriptor()
+	return file_lgtm_v1_settings_proto_enumTypes[2].Descriptor()
 }
 
 func (UpdateCheck) Type() protoreflect.EnumType {
-	return &file_lgtm_v1_settings_proto_enumTypes[1]
+	return &file_lgtm_v1_settings_proto_enumTypes[2]
 }
 
 func (x UpdateCheck) Number() protoreflect.EnumNumber {
@@ -137,7 +193,7 @@ func (x UpdateCheck) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use UpdateCheck.Descriptor instead.
 func (UpdateCheck) EnumDescriptor() ([]byte, []int) {
-	return file_lgtm_v1_settings_proto_rawDescGZIP(), []int{1}
+	return file_lgtm_v1_settings_proto_rawDescGZIP(), []int{2}
 }
 
 // ServiceSettings are the settings of the service.
@@ -168,9 +224,15 @@ type ServiceSettings struct {
 	// permission level of new agents is PermissionSettings.lead_level of RequestService.
 	NeedToKnow bool `protobuf:"varint,12,opt,name=need_to_know,json=needToKnow,proto3" json:"need_to_know,omitempty"`
 	// The mode the server uses for GitHub. The server refuses a mode with no connected account.
-	GithubMode    GithubMode `protobuf:"varint,13,opt,name=github_mode,json=githubMode,proto3,enum=lgtm.v1.GithubMode" json:"github_mode,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	GithubMode GithubMode `protobuf:"varint,13,opt,name=github_mode,json=githubMode,proto3,enum=lgtm.v1.GithubMode" json:"github_mode,omitempty"`
+	// The requested website availability. Absent keeps the deployment default or the saved value.
+	SiteEnabled *bool `protobuf:"varint,14,opt,name=site_enabled,json=siteEnabled,proto3,oneof" json:"site_enabled,omitempty"`
+	// The requested loopback port for the website, from 1024 to 65535.
+	SitePort *uint32 `protobuf:"varint,15,opt,name=site_port,json=sitePort,proto3,oneof" json:"site_port,omitempty"`
+	// The interval between browser checks while its watches are quiet, from 5 to 120 seconds.
+	SiteCheckIntervalSeconds *uint32 `protobuf:"varint,16,opt,name=site_check_interval_seconds,json=siteCheckIntervalSeconds,proto3,oneof" json:"site_check_interval_seconds,omitempty"`
+	unknownFields            protoimpl.UnknownFields
+	sizeCache                protoimpl.SizeCache
 }
 
 func (x *ServiceSettings) Reset() {
@@ -285,6 +347,27 @@ func (x *ServiceSettings) GetGithubMode() GithubMode {
 		return x.GithubMode
 	}
 	return GithubMode_GITHUB_MODE_UNSPECIFIED
+}
+
+func (x *ServiceSettings) GetSiteEnabled() bool {
+	if x != nil && x.SiteEnabled != nil {
+		return *x.SiteEnabled
+	}
+	return false
+}
+
+func (x *ServiceSettings) GetSitePort() uint32 {
+	if x != nil && x.SitePort != nil {
+		return *x.SitePort
+	}
+	return 0
+}
+
+func (x *ServiceSettings) GetSiteCheckIntervalSeconds() uint32 {
+	if x != nil && x.SiteCheckIntervalSeconds != nil {
+		return *x.SiteCheckIntervalSeconds
+	}
+	return 0
 }
 
 // GitMessagesModel is the model that writes commit messages.
@@ -485,8 +568,14 @@ type ServiceSettingsView struct {
 	Settings *ServiceSettings `protobuf:"bytes,1,opt,name=settings,proto3" json:"settings,omitempty"`
 	// The public address that takes effect.
 	EffectivePublicAddress string `protobuf:"bytes,2,opt,name=effective_public_address,json=effectivePublicAddress,proto3" json:"effective_public_address,omitempty"`
-	unknownFields          protoimpl.UnknownFields
-	sizeCache              protoimpl.SizeCache
+	// The website availability last applied by the deployment host.
+	EffectiveSiteEnabled bool `protobuf:"varint,3,opt,name=effective_site_enabled,json=effectiveSiteEnabled,proto3" json:"effective_site_enabled,omitempty"`
+	// The website port last applied by the deployment host.
+	EffectiveSitePort uint32 `protobuf:"varint,4,opt,name=effective_site_port,json=effectiveSitePort,proto3" json:"effective_site_port,omitempty"`
+	// The progress of applying requested availability and port on the deployment host.
+	SiteApplyState SiteApplyState `protobuf:"varint,5,opt,name=site_apply_state,json=siteApplyState,proto3,enum=lgtm.v1.SiteApplyState" json:"site_apply_state,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *ServiceSettingsView) Reset() {
@@ -531,6 +620,27 @@ func (x *ServiceSettingsView) GetEffectivePublicAddress() string {
 		return x.EffectivePublicAddress
 	}
 	return ""
+}
+
+func (x *ServiceSettingsView) GetEffectiveSiteEnabled() bool {
+	if x != nil {
+		return x.EffectiveSiteEnabled
+	}
+	return false
+}
+
+func (x *ServiceSettingsView) GetEffectiveSitePort() uint32 {
+	if x != nil {
+		return x.EffectiveSitePort
+	}
+	return 0
+}
+
+func (x *ServiceSettingsView) GetSiteApplyState() SiteApplyState {
+	if x != nil {
+		return x.SiteApplyState
+	}
+	return SiteApplyState_SITE_APPLY_STATE_UNSPECIFIED
 }
 
 // WatchServiceSettingsRequest asks for the settings and their changes.
@@ -1155,7 +1265,7 @@ var File_lgtm_v1_settings_proto protoreflect.FileDescriptor
 
 const file_lgtm_v1_settings_proto_rawDesc = "" +
 	"\n" +
-	"\x16lgtm/v1/settings.proto\x12\algtm.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x14lgtm/v1/common.proto\x1a\x19lgtm/v1/connections.proto\x1a\x16lgtm/v1/projects.proto\"\xc5\x04\n" +
+	"\x16lgtm/v1/settings.proto\x12\algtm.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x14lgtm/v1/common.proto\x1a\x19lgtm/v1/connections.proto\x1a\x16lgtm/v1/projects.proto\"\x92\x06\n" +
 	"\x0fServiceSettings\x12\x1a\n" +
 	"\brevision\x18\x01 \x01(\x04R\brevision\x120\n" +
 	"\x14remove_agent_credits\x18\x02 \x01(\bR\x12removeAgentCredits\x12%\n" +
@@ -1171,8 +1281,15 @@ const file_lgtm_v1_settings_proto_rawDesc = "" +
 	"\fneed_to_know\x18\f \x01(\bR\n" +
 	"needToKnow\x124\n" +
 	"\vgithub_mode\x18\r \x01(\x0e2\x13.lgtm.v1.GithubModeR\n" +
-	"githubModeB\x0f\n" +
-	"\r_git_messagesJ\x04\b\x05\x10\x06\"w\n" +
+	"githubMode\x12&\n" +
+	"\fsite_enabled\x18\x0e \x01(\bH\x01R\vsiteEnabled\x88\x01\x01\x12 \n" +
+	"\tsite_port\x18\x0f \x01(\rH\x02R\bsitePort\x88\x01\x01\x12B\n" +
+	"\x1bsite_check_interval_seconds\x18\x10 \x01(\rH\x03R\x18siteCheckIntervalSeconds\x88\x01\x01B\x0f\n" +
+	"\r_git_messagesB\x0f\n" +
+	"\r_site_enabledB\f\n" +
+	"\n" +
+	"_site_portB\x1e\n" +
+	"\x1c_site_check_interval_secondsJ\x04\b\x05\x10\x06\"w\n" +
 	"\x10GitMessagesModel\x12\x18\n" +
 	"\aharness\x18\x01 \x01(\tR\aharness\x12\x19\n" +
 	"\bmodel_id\x18\x02 \x01(\tR\amodelId\x12 \n" +
@@ -1192,10 +1309,13 @@ const file_lgtm_v1_settings_proto_rawDesc = "" +
 	"usageTries\x12%\n" +
 	"\x0ecrash_restarts\x18\t \x01(\rR\rcrashRestarts\x12*\n" +
 	"\x11team_idle_minutes\x18\n" +
-	" \x01(\rR\x0fteamIdleMinutes\"\x85\x01\n" +
+	" \x01(\rR\x0fteamIdleMinutes\"\xae\x02\n" +
 	"\x13ServiceSettingsView\x124\n" +
 	"\bsettings\x18\x01 \x01(\v2\x18.lgtm.v1.ServiceSettingsR\bsettings\x128\n" +
-	"\x18effective_public_address\x18\x02 \x01(\tR\x16effectivePublicAddress\"\x1d\n" +
+	"\x18effective_public_address\x18\x02 \x01(\tR\x16effectivePublicAddress\x124\n" +
+	"\x16effective_site_enabled\x18\x03 \x01(\bR\x14effectiveSiteEnabled\x12.\n" +
+	"\x13effective_site_port\x18\x04 \x01(\rR\x11effectiveSitePort\x12A\n" +
+	"\x10site_apply_state\x18\x05 \x01(\x0e2\x17.lgtm.v1.SiteApplyStateR\x0esiteApplyState\"\x1d\n" +
 	"\x1bWatchServiceSettingsRequest\"\xe8\x01\n" +
 	"\x1cWatchServiceSettingsResponse\x124\n" +
 	"\x03all\x18\x01 \x01(\v2 .lgtm.v1.ServiceSettingsViewListH\x00R\x03all\x124\n" +
@@ -1230,7 +1350,12 @@ const file_lgtm_v1_settings_proto_rawDesc = "" +
 	"\x06result\x18\x01 \x01(\x0e2\x14.lgtm.v1.UpdateCheckR\x06result\x12%\n" +
 	"\x0enewest_version\x18\x02 \x01(\tR\rnewestVersion\"\x16\n" +
 	"\x14RestartServerRequest\"\x17\n" +
-	"\x15RestartServerResponse*u\n" +
+	"\x15RestartServerResponse*\x8b\x01\n" +
+	"\x0eSiteApplyState\x12 \n" +
+	"\x1cSITE_APPLY_STATE_UNSPECIFIED\x10\x00\x12\x1c\n" +
+	"\x18SITE_APPLY_STATE_APPLIED\x10\x01\x12\x1c\n" +
+	"\x18SITE_APPLY_STATE_PENDING\x10\x02\x12\x1b\n" +
+	"\x17SITE_APPLY_STATE_FAILED\x10\x03*u\n" +
 	"\n" +
 	"VaultState\x12\x1b\n" +
 	"\x17VAULT_STATE_UNSPECIFIED\x10\x00\x12\x15\n" +
@@ -1262,61 +1387,63 @@ func file_lgtm_v1_settings_proto_rawDescGZIP() []byte {
 	return file_lgtm_v1_settings_proto_rawDescData
 }
 
-var file_lgtm_v1_settings_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
+var file_lgtm_v1_settings_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
 var file_lgtm_v1_settings_proto_msgTypes = make([]protoimpl.MessageInfo, 15)
 var file_lgtm_v1_settings_proto_goTypes = []any{
-	(VaultState)(0),                      // 0: lgtm.v1.VaultState
-	(UpdateCheck)(0),                     // 1: lgtm.v1.UpdateCheck
-	(*ServiceSettings)(nil),              // 2: lgtm.v1.ServiceSettings
-	(*GitMessagesModel)(nil),             // 3: lgtm.v1.GitMessagesModel
-	(*StallWatch)(nil),                   // 4: lgtm.v1.StallWatch
-	(*ServiceSettingsView)(nil),          // 5: lgtm.v1.ServiceSettingsView
-	(*WatchServiceSettingsRequest)(nil),  // 6: lgtm.v1.WatchServiceSettingsRequest
-	(*WatchServiceSettingsResponse)(nil), // 7: lgtm.v1.WatchServiceSettingsResponse
-	(*ServiceSettingsViewList)(nil),      // 8: lgtm.v1.ServiceSettingsViewList
-	(*SetServiceSettingsRequest)(nil),    // 9: lgtm.v1.SetServiceSettingsRequest
-	(*SetServiceSettingsResponse)(nil),   // 10: lgtm.v1.SetServiceSettingsResponse
-	(*GetServerStatusRequest)(nil),       // 11: lgtm.v1.GetServerStatusRequest
-	(*GetServerStatusResponse)(nil),      // 12: lgtm.v1.GetServerStatusResponse
-	(*CheckForUpdateRequest)(nil),        // 13: lgtm.v1.CheckForUpdateRequest
-	(*CheckForUpdateResponse)(nil),       // 14: lgtm.v1.CheckForUpdateResponse
-	(*RestartServerRequest)(nil),         // 15: lgtm.v1.RestartServerRequest
-	(*RestartServerResponse)(nil),        // 16: lgtm.v1.RestartServerResponse
-	(GithubAs)(0),                        // 17: lgtm.v1.GithubAs
-	(GithubMode)(0),                      // 18: lgtm.v1.GithubMode
-	(*FeedPosition)(nil),                 // 19: lgtm.v1.FeedPosition
-	(*timestamppb.Timestamp)(nil),        // 20: google.protobuf.Timestamp
+	(SiteApplyState)(0),                  // 0: lgtm.v1.SiteApplyState
+	(VaultState)(0),                      // 1: lgtm.v1.VaultState
+	(UpdateCheck)(0),                     // 2: lgtm.v1.UpdateCheck
+	(*ServiceSettings)(nil),              // 3: lgtm.v1.ServiceSettings
+	(*GitMessagesModel)(nil),             // 4: lgtm.v1.GitMessagesModel
+	(*StallWatch)(nil),                   // 5: lgtm.v1.StallWatch
+	(*ServiceSettingsView)(nil),          // 6: lgtm.v1.ServiceSettingsView
+	(*WatchServiceSettingsRequest)(nil),  // 7: lgtm.v1.WatchServiceSettingsRequest
+	(*WatchServiceSettingsResponse)(nil), // 8: lgtm.v1.WatchServiceSettingsResponse
+	(*ServiceSettingsViewList)(nil),      // 9: lgtm.v1.ServiceSettingsViewList
+	(*SetServiceSettingsRequest)(nil),    // 10: lgtm.v1.SetServiceSettingsRequest
+	(*SetServiceSettingsResponse)(nil),   // 11: lgtm.v1.SetServiceSettingsResponse
+	(*GetServerStatusRequest)(nil),       // 12: lgtm.v1.GetServerStatusRequest
+	(*GetServerStatusResponse)(nil),      // 13: lgtm.v1.GetServerStatusResponse
+	(*CheckForUpdateRequest)(nil),        // 14: lgtm.v1.CheckForUpdateRequest
+	(*CheckForUpdateResponse)(nil),       // 15: lgtm.v1.CheckForUpdateResponse
+	(*RestartServerRequest)(nil),         // 16: lgtm.v1.RestartServerRequest
+	(*RestartServerResponse)(nil),        // 17: lgtm.v1.RestartServerResponse
+	(GithubAs)(0),                        // 18: lgtm.v1.GithubAs
+	(GithubMode)(0),                      // 19: lgtm.v1.GithubMode
+	(*FeedPosition)(nil),                 // 20: lgtm.v1.FeedPosition
+	(*timestamppb.Timestamp)(nil),        // 21: google.protobuf.Timestamp
 }
 var file_lgtm_v1_settings_proto_depIdxs = []int32{
-	17, // 0: lgtm.v1.ServiceSettings.github_as:type_name -> lgtm.v1.GithubAs
-	3,  // 1: lgtm.v1.ServiceSettings.git_messages:type_name -> lgtm.v1.GitMessagesModel
-	4,  // 2: lgtm.v1.ServiceSettings.stall:type_name -> lgtm.v1.StallWatch
-	18, // 3: lgtm.v1.ServiceSettings.github_mode:type_name -> lgtm.v1.GithubMode
-	2,  // 4: lgtm.v1.ServiceSettingsView.settings:type_name -> lgtm.v1.ServiceSettings
-	8,  // 5: lgtm.v1.WatchServiceSettingsResponse.all:type_name -> lgtm.v1.ServiceSettingsViewList
-	5,  // 6: lgtm.v1.WatchServiceSettingsResponse.saved:type_name -> lgtm.v1.ServiceSettingsView
-	19, // 7: lgtm.v1.WatchServiceSettingsResponse.position:type_name -> lgtm.v1.FeedPosition
-	5,  // 8: lgtm.v1.ServiceSettingsViewList.views:type_name -> lgtm.v1.ServiceSettingsView
-	2,  // 9: lgtm.v1.SetServiceSettingsRequest.settings:type_name -> lgtm.v1.ServiceSettings
-	2,  // 10: lgtm.v1.SetServiceSettingsResponse.settings:type_name -> lgtm.v1.ServiceSettings
-	20, // 11: lgtm.v1.GetServerStatusResponse.started_at:type_name -> google.protobuf.Timestamp
-	0,  // 12: lgtm.v1.GetServerStatusResponse.vault:type_name -> lgtm.v1.VaultState
-	1,  // 13: lgtm.v1.CheckForUpdateResponse.result:type_name -> lgtm.v1.UpdateCheck
-	6,  // 14: lgtm.v1.SettingsService.WatchServiceSettings:input_type -> lgtm.v1.WatchServiceSettingsRequest
-	9,  // 15: lgtm.v1.SettingsService.SetServiceSettings:input_type -> lgtm.v1.SetServiceSettingsRequest
-	11, // 16: lgtm.v1.SettingsService.GetServerStatus:input_type -> lgtm.v1.GetServerStatusRequest
-	13, // 17: lgtm.v1.SettingsService.CheckForUpdate:input_type -> lgtm.v1.CheckForUpdateRequest
-	15, // 18: lgtm.v1.SettingsService.RestartServer:input_type -> lgtm.v1.RestartServerRequest
-	7,  // 19: lgtm.v1.SettingsService.WatchServiceSettings:output_type -> lgtm.v1.WatchServiceSettingsResponse
-	10, // 20: lgtm.v1.SettingsService.SetServiceSettings:output_type -> lgtm.v1.SetServiceSettingsResponse
-	12, // 21: lgtm.v1.SettingsService.GetServerStatus:output_type -> lgtm.v1.GetServerStatusResponse
-	14, // 22: lgtm.v1.SettingsService.CheckForUpdate:output_type -> lgtm.v1.CheckForUpdateResponse
-	16, // 23: lgtm.v1.SettingsService.RestartServer:output_type -> lgtm.v1.RestartServerResponse
-	19, // [19:24] is the sub-list for method output_type
-	14, // [14:19] is the sub-list for method input_type
-	14, // [14:14] is the sub-list for extension type_name
-	14, // [14:14] is the sub-list for extension extendee
-	0,  // [0:14] is the sub-list for field type_name
+	18, // 0: lgtm.v1.ServiceSettings.github_as:type_name -> lgtm.v1.GithubAs
+	4,  // 1: lgtm.v1.ServiceSettings.git_messages:type_name -> lgtm.v1.GitMessagesModel
+	5,  // 2: lgtm.v1.ServiceSettings.stall:type_name -> lgtm.v1.StallWatch
+	19, // 3: lgtm.v1.ServiceSettings.github_mode:type_name -> lgtm.v1.GithubMode
+	3,  // 4: lgtm.v1.ServiceSettingsView.settings:type_name -> lgtm.v1.ServiceSettings
+	0,  // 5: lgtm.v1.ServiceSettingsView.site_apply_state:type_name -> lgtm.v1.SiteApplyState
+	9,  // 6: lgtm.v1.WatchServiceSettingsResponse.all:type_name -> lgtm.v1.ServiceSettingsViewList
+	6,  // 7: lgtm.v1.WatchServiceSettingsResponse.saved:type_name -> lgtm.v1.ServiceSettingsView
+	20, // 8: lgtm.v1.WatchServiceSettingsResponse.position:type_name -> lgtm.v1.FeedPosition
+	6,  // 9: lgtm.v1.ServiceSettingsViewList.views:type_name -> lgtm.v1.ServiceSettingsView
+	3,  // 10: lgtm.v1.SetServiceSettingsRequest.settings:type_name -> lgtm.v1.ServiceSettings
+	3,  // 11: lgtm.v1.SetServiceSettingsResponse.settings:type_name -> lgtm.v1.ServiceSettings
+	21, // 12: lgtm.v1.GetServerStatusResponse.started_at:type_name -> google.protobuf.Timestamp
+	1,  // 13: lgtm.v1.GetServerStatusResponse.vault:type_name -> lgtm.v1.VaultState
+	2,  // 14: lgtm.v1.CheckForUpdateResponse.result:type_name -> lgtm.v1.UpdateCheck
+	7,  // 15: lgtm.v1.SettingsService.WatchServiceSettings:input_type -> lgtm.v1.WatchServiceSettingsRequest
+	10, // 16: lgtm.v1.SettingsService.SetServiceSettings:input_type -> lgtm.v1.SetServiceSettingsRequest
+	12, // 17: lgtm.v1.SettingsService.GetServerStatus:input_type -> lgtm.v1.GetServerStatusRequest
+	14, // 18: lgtm.v1.SettingsService.CheckForUpdate:input_type -> lgtm.v1.CheckForUpdateRequest
+	16, // 19: lgtm.v1.SettingsService.RestartServer:input_type -> lgtm.v1.RestartServerRequest
+	8,  // 20: lgtm.v1.SettingsService.WatchServiceSettings:output_type -> lgtm.v1.WatchServiceSettingsResponse
+	11, // 21: lgtm.v1.SettingsService.SetServiceSettings:output_type -> lgtm.v1.SetServiceSettingsResponse
+	13, // 22: lgtm.v1.SettingsService.GetServerStatus:output_type -> lgtm.v1.GetServerStatusResponse
+	15, // 23: lgtm.v1.SettingsService.CheckForUpdate:output_type -> lgtm.v1.CheckForUpdateResponse
+	17, // 24: lgtm.v1.SettingsService.RestartServer:output_type -> lgtm.v1.RestartServerResponse
+	20, // [20:25] is the sub-list for method output_type
+	15, // [15:20] is the sub-list for method input_type
+	15, // [15:15] is the sub-list for extension type_name
+	15, // [15:15] is the sub-list for extension extendee
+	0,  // [0:15] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_v1_settings_proto_init() }
@@ -1339,7 +1466,7 @@ func file_lgtm_v1_settings_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_lgtm_v1_settings_proto_rawDesc), len(file_lgtm_v1_settings_proto_rawDesc)),
-			NumEnums:      2,
+			NumEnums:      3,
 			NumMessages:   15,
 			NumExtensions: 0,
 			NumServices:   1,

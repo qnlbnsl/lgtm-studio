@@ -649,6 +649,31 @@ func readACPQuota(d *acpDecoder, rows *[]acpQuotaRow) error {
 	})
 }
 
+func readAntigravityUsage(d *acpDecoder, count *acpQuotaCount) error {
+	return acpReadFields(d, 2, func(key string) (bool, error) {
+		var target **float64
+		switch key {
+		case "inputTokens":
+			target = &count.InputTokens
+		case "outputTokens":
+			target = &count.OutputTokens
+		case "cachedReadTokens":
+			target = &count.CachedInputTokens
+		case "cachedWriteTokens":
+			target = &count.CachedWriteTokens
+		default:
+			return false, nil
+		}
+		return true, acpReadScalar(d, 3, func(raw []byte) error {
+			var value float64
+			if json.Unmarshal(raw, &value) == nil {
+				*target = &value
+			}
+			return nil
+		})
+	})
+}
+
 // turnUsageRows converts the quota rows of one turn into disjoint categories.
 func turnUsageRows(harness string, quota []acpQuotaRow) []usageTurnRow {
 	profile := harnessProfileOf(harness)

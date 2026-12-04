@@ -2,6 +2,7 @@ package runner
 
 import (
 	"errors"
+	"os"
 
 	"golang.org/x/sys/unix"
 )
@@ -89,4 +90,14 @@ func nativeGuardCensus(group int) ([]guardMember, error) {
 		})
 	}
 	return members, nil
+}
+
+func disableAntigravityEcho(terminal *os.File) error {
+	fd := int(terminal.Fd())
+	settings, err := unix.IoctlGetTermios(fd, unix.TIOCGETA)
+	if err != nil {
+		return err
+	}
+	settings.Lflag &^= unix.ECHO | unix.ECHONL
+	return unix.IoctlSetTermios(fd, unix.TIOCSETA, settings)
 }

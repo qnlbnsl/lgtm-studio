@@ -105,6 +105,19 @@ func save(ctx context.Context, tx *store.Tx, base uint64, next *lgtmv1.ServiceSe
 	if uint64(revision) != base {
 		return nil, errChanged
 	}
+	current, err := Read(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	if next.SiteEnabled == nil {
+		next.SiteEnabled = current.SiteEnabled
+	}
+	if next.SitePort == nil {
+		next.SitePort = current.SitePort
+	}
+	if next.SiteCheckIntervalSeconds == nil {
+		next.SiteCheckIntervalSeconds = current.SiteCheckIntervalSeconds
+	}
 	return saveRecord(ctx, tx, next)
 }
 
@@ -223,7 +236,14 @@ func PublicAddress(ctx context.Context, q Querier, fallback string) (string, err
 	if s.GetPublicAddress() != "" {
 		return s.GetPublicAddress(), nil
 	}
-	return fallback, nil
+	if fallback == "" {
+		return "", nil
+	}
+	_, port, _, err := websiteStatus(ctx, q, addressPort(fallback))
+	if err != nil {
+		return "", err
+	}
+	return moveLoopbackAddress(fallback, port), nil
 }
 
 // NeedToKnow returns whether a new team starts with need-to-know on, which the Board reads.

@@ -1035,7 +1035,7 @@ type StartAgent struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The identifier of the agent.
 	AgentId string `protobuf:"bytes,1,opt,name=agent_id,json=agentId,proto3" json:"agent_id,omitempty"`
-	// The selected harness slug, at most 32 bytes: claude, codex, gemini or cursor. A start of
+	// The selected harness slug, at most 32 bytes: claude, codex, antigravity or cursor. A start of
 	// another harness is refused.
 	Harness string `protobuf:"bytes,2,opt,name=harness,proto3" json:"harness,omitempty"`
 	// The exact saved working-tree root, at most 8,192 bytes.
@@ -2063,7 +2063,7 @@ func (x *StopAgent) GetStartId() string {
 // installs the pinned parts, streams their output as HarnessInstallOutput, and scans again.
 type DescribeHarness struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The harness slug, at most 32 bytes: claude, codex, gemini or cursor. A description of another
+	// The harness slug, at most 32 bytes: claude, codex, antigravity or cursor. A description of another
 	// harness is refused.
 	Harness string `protobuf:"bytes,1,opt,name=harness,proto3" json:"harness,omitempty"`
 	// The sign-in with which the machine describes the harness. Absent for a harness without sign-ins

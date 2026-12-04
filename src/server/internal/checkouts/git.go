@@ -14,6 +14,7 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	lgtmv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/publicerr"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/settings"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
@@ -64,6 +65,9 @@ func (s *gitService) GetGitStatus(ctx context.Context, req *connect.Request[lgtm
 	status := &lgtmv1.GitStatus{}
 	if err := sameShape(reply, status); err != nil {
 		return nil, err
+	}
+	if upstream := status.GetUpstream(); upstream != nil && !link.ValidGitUpstream(upstream.GetRemote(), upstream.GetRef()) {
+		status.Upstream = nil
 	}
 	return connect.NewResponse(&lgtmv1.GetGitStatusResponse{Status: status}), nil
 }

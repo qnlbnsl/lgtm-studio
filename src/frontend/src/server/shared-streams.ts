@@ -54,6 +54,12 @@ class SharedStreams {
     this.client = createClient(StreamService, transport);
   }
 
+  reopen(): void {
+    const previous = this.run;
+    this.run = undefined;
+    previous?.controller.abort();
+  }
+
   /** Opens the shared stream when none is open, and returns its run. */
   private current(): Run {
     if (this.run) return this.run;
@@ -152,7 +158,7 @@ class SharedStreams {
 }
 
 /** A transport whose server-streaming calls share one stream while the server offers it. */
-export function sharingTransport(base: Transport): { transport: Transport; enable(on: boolean): void } {
+export function sharingTransport(base: Transport): { transport: Transport; enable(on: boolean): void; reopen(): void } {
   const shared = new SharedStreams(base);
   let enabled = false;
   const transport: Transport = {
@@ -178,7 +184,7 @@ export function sharingTransport(base: Transport): { transport: Transport; enabl
       };
     },
   };
-  return { transport, enable(on) { enabled = on; } };
+  return { transport, enable(on) { enabled = on; }, reopen() { shared.reopen(); } };
 }
 
 /** True when a discovery reply offers the shared stream. */

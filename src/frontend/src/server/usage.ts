@@ -33,6 +33,7 @@ export interface AccountView {
   /** Zero when no reading arrived. */
   observedAt: number;
   ordinaryUsageAllowed: boolean | undefined;
+  observationRevision: string;
   limits: LimitView[];
 }
 
@@ -40,7 +41,7 @@ const ms = (value: Parameters<typeof timestampMs>[0] | undefined): number => (va
 function toAccount(row: AccountUsage): AccountView {
   return {
     id: row.id, accountId: row.accountId, clientId: row.clientId, harness: row.harness, signedIn: row.signedIn, signInId: row.signInId,
-    observedAt: ms(row.observedAt), ordinaryUsageAllowed: row.ordinaryUsageAllowed,
+    observedAt: ms(row.observedAt), ordinaryUsageAllowed: row.ordinaryUsageAllowed, observationRevision: row.observationRevision,
     limits: row.limits.map((l) => ({
       key: l.key, modelId: l.modelId, windowMinutes: l.windowMinutes, usedBasisPoints: l.usedBasisPoints,
       observedAt: ms(l.observedAt) || ms(row.observedAt), resetsAt: ms(l.resetsAt), signal: l.signal,
@@ -62,13 +63,30 @@ export type WindowState =
 export function windowState(l: LimitView, now: number): WindowState {
   if (l.resetsAt && l.resetsAt <= now) return { kind: 'unknown' };
   if (l.signal === AccountLimitSignal.REJECTED) return { kind: 'rejected' };
-  const expired = !l.resetsAt && now - l.observedAt > FRESH_FOR;
+  const expired = !l.resetsAt && now - l.observedAt >= FRESH_FOR;
   if (expired) return { kind: 'unknown' };
   if (l.usedBasisPoints !== undefined) {
     const used = Math.min(10_000, l.usedBasisPoints);
     return { kind: 'measured', usedBasisPoints: used, warns: used >= WARN_BASIS_POINTS || l.signal === AccountLimitSignal.WARNING };
   }
   return l.signal === AccountLimitSignal.WARNING ? { kind: 'warning' } : { kind: 'unknown' };
+}
+
+export type AccountRestriction = 'denied' | 'rejected' | 'near';
+
+/** Explains why ordinary selection skips this signed-in account. */
+export function accountRestriction(a: AccountView, now: number): AccountRestriction | null {
+  if (!a.signedIn) return null;
+  if (a.ordinaryUsageAllowed === false) return 'denied';
+  let near = false;
+  for (const limit of a.limits) {
+    const state = windowState(limit, now);
+    if (state.kind === 'rejected') return 'rejected';
+    if (state.kind !== 'measured') continue;
+    if (state.usedBasisPoints >= 10_000) return 'rejected';
+    near ||= state.usedBasisPoints >= WARN_BASIS_POINTS;
+  }
+  return near ? 'near' : null;
 }
 
 /** True when the newest reading of a signed-in account is older than 30 minutes. */
@@ -78,8 +96,9 @@ export const isStale = (a: AccountView, now: number): boolean => a.observedAt > 
 export type AccountWarning = { kind: 'denied' } | { kind: 'window'; limit: LimitView; state: WindowState };
 /** The reason an account warns now, or null. A rejection comes before a warning, and a warning before a share. */
 export function accountWarning(a: AccountView, now: number): AccountWarning | null {
-  if (!a.signedIn || a.observedAt === 0) return null;
+  if (!a.signedIn) return null;
   if (a.ordinaryUsageAllowed === false) return { kind: 'denied' };
+  if (a.observedAt === 0) return null;
   let best: { limit: LimitView; state: WindowState; rank: number } | null = null;
   for (const limit of a.limits) {
     const state = windowState(limit, now);
@@ -87,6 +106,32 @@ export function accountWarning(a: AccountView, now: number): AccountWarning | nu
     if (rank >= 0 && (!best || rank > best.rank)) best = { limit, state, rank };
   }
   return best && { kind: 'window', limit: best.limit, state: best.state };
+}
+
+const accountClearKeys = new WeakMap<SessionScope, Map<string, { revision: string; key: string }>>();
+
+/** Clears the exact restriction rendered by the watch. The watch supplies the resulting state. */
+export async function clearAccountUsageRestriction(scope: SessionScope, row: AccountView): Promise<boolean> {
+  let keys = accountClearKeys.get(scope);
+  if (!keys) {
+    keys = new Map();
+    accountClearKeys.set(scope, keys);
+  }
+  const prior = keys.get(row.id);
+  const revision = row.observationRevision;
+  const intent = prior?.revision === revision ? prior : { revision, key: requestKey() };
+  keys.set(row.id, intent);
+  const forget = () => { if (keys.get(row.id) === intent) keys.delete(row.id); };
+  try {
+    const reply = await scope.clients.usage.clearAccountUsageRestriction({
+      accountRowId: row.id, accountId: row.accountId, observationRevision: revision,
+    }, { ...actionOptions(scope, intent.key, scope.signal), timeoutMs: 30_000 });
+    forget();
+    return reply.cleared;
+  } catch (error) {
+    if (expireSession(scope, error) || !agentActionUnresolved(error)) forget();
+    throw error;
+  }
 }
 
 // ---- the account watch ------------------------------------------------------------------

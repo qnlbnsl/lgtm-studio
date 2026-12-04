@@ -92,12 +92,29 @@ func List(root string) (*linkv1.ListActionsReply, error) {
 			file = Parse(relative, data).File
 		}
 		reply.Actions = append(reply.Actions, file)
+		trimScriptPreviews(reply)
 		if proto.Size(reply) > replyLimit {
 			reply.Actions = reply.Actions[:len(reply.Actions)-1]
 			break
 		}
 	}
 	return reply, nil
+}
+
+// trimScriptPreviews reserves space for workflow, job and step names before retaining scripts.
+func trimScriptPreviews(reply *linkv1.ListActionsReply) {
+	for limit := maxRunBytes / 2; limit >= 32 && proto.Size(reply) > replyLimit; limit /= 2 {
+		for _, file := range reply.GetActions() {
+			for _, job := range file.GetJobs() {
+				for _, step := range job.GetSteps() {
+					if step.Run != nil && len(step.GetRun()) > limit {
+						value := cut(step.GetRun(), limit)
+						step.Run = &value
+					}
+				}
+			}
+		}
+	}
 }
 
 // IsActionName says whether a file name is that of an action file.
@@ -159,6 +176,8 @@ type Job struct {
 	// Matrix is the static expansion of the job's matrix. Nil when the job has no matrix or a
 	// matrix that only the runner can expand.
 	Matrix []map[string]any
+	// DynamicMatrix says that act must expand the matrix during the run.
+	DynamicMatrix bool
 	// Refused names the key for which the machine refuses the job, such as "services".
 	Refused string
 	// TimeoutMinutes is the job's own timeout-minutes, or zero.
@@ -183,14 +202,26 @@ func Parse(relative string, data []byte) *Workflow {
 	if key, on := mapEntry(root, "on"); on != nil {
 		file.TriggerLines = triggerLines(data, key, on)
 		w.Event = firstEvent(on)
+		file.ManualEvent = w.Event
+		if declaresEvent(on, "workflow_dispatch") {
+			file.ManualEvent = "workflow_dispatch"
+			file.DispatchDefaults, _ = json.Marshal(dispatchDefaults(mapValue(mapValue(on, "workflow_dispatch"), "inputs")))
+		}
 	}
 	unsupported := func(entry string) {
 		if len(file.Unsupported) < maxUnsupported {
 			file.Unsupported = append(file.Unsupported, cut(entry, maxLineBytes))
 		}
 	}
-	if mapValue(root, "concurrency") != nil {
-		unsupported("concurrency")
+	file.RunName = cut(scalarValue(mapValue(root, "run-name")), 1024)
+	if concurrency := mapValue(root, "concurrency"); concurrency != nil {
+		if concurrency.Kind == yaml.MappingNode {
+			file.ConcurrencyGroup = cut(scalarValue(mapValue(concurrency, "group")), 1024)
+			file.CancelInProgress = cut(scalarValue(mapValue(concurrency, "cancel-in-progress")), 1024)
+		} else {
+			file.ConcurrencyGroup = cut(scalarValue(concurrency), 1024)
+			unsupported("concurrency")
+		}
 	}
 	jobs := mapValue(root, "jobs")
 	if jobs == nil || jobs.Kind != yaml.MappingNode {
@@ -222,15 +253,33 @@ func Parse(relative string, data []byte) *Workflow {
 					unsupported("jobs." + id + "." + key)
 				}
 			}
-			if mapValue(body, "uses") != nil && job.Refused == "" {
-				job.Refused = "uses"
+			for _, key := range []string{"uses", "environment"} {
+				if mapValue(body, key) != nil && job.Refused == "" {
+					job.Refused = key
+				}
+			}
+			if scalarValue(mapValue(mapValue(body, "permissions"), "id-token")) == "write" {
+				unsupported("jobs." + id + ".permissions.id-token")
+				if job.Refused == "" {
+					job.Refused = "permissions.id-token"
+				}
+			}
+			if scalarValue(mapValue(mapValue(root, "permissions"), "id-token")) == "write" && mapValue(body, "permissions") == nil {
+				unsupported("jobs." + id + ".permissions.id-token")
+				if job.Refused == "" {
+					job.Refused = "permissions.id-token"
+				}
 			}
 			if timeout := mapValue(body, "timeout-minutes"); timeout != nil && timeout.Kind == yaml.ScalarNode {
 				if minutes, err := strconv.ParseFloat(timeout.Value, 64); err == nil && minutes > 0 {
 					job.TimeoutMinutes = minutes
 				}
 			}
-			job.Matrix = staticMatrix(mapValue(mapValue(body, "strategy"), "matrix"))
+			matrix := mapValue(mapValue(body, "strategy"), "matrix")
+			job.DynamicMatrix = matrixExpression(matrix)
+			if !job.DynamicMatrix {
+				job.Matrix = staticMatrix(matrix)
+			}
 			if steps := mapValue(body, "steps"); steps != nil && steps.Kind == yaml.SequenceNode {
 				for n, step := range steps.Content {
 					s := stepOf(step)
@@ -584,6 +633,71 @@ func mapValue(node *yaml.Node, key string) *yaml.Node {
 	return value
 }
 
+func scalarValue(node *yaml.Node) string {
+	if node != nil && node.Kind == yaml.ScalarNode {
+		return node.Value
+	}
+	return ""
+}
+
+func declaresEvent(on *yaml.Node, event string) bool {
+	switch on.Kind {
+	case yaml.ScalarNode:
+		return on.Value == event
+	case yaml.MappingNode:
+		return mapValue(on, event) != nil
+	case yaml.SequenceNode:
+		for _, item := range on.Content {
+			if item.Value == event {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func dispatchDefaults(inputs *yaml.Node) map[string]any {
+	values := make(map[string]any)
+	if inputs == nil || inputs.Kind != yaml.MappingNode {
+		return values
+	}
+	for i := 0; i+1 < len(inputs.Content); i += 2 {
+		id, spec := inputs.Content[i].Value, inputs.Content[i+1]
+		var value any
+		if initial := mapValue(spec, "default"); initial != nil {
+			if initial.Decode(&value) != nil {
+				continue
+			}
+		} else {
+			switch scalarValue(mapValue(spec, "type")) {
+			case "boolean":
+				value = false
+			case "number":
+				value = 0
+			default:
+				value = ""
+			}
+		}
+		values[id] = value
+	}
+	return values
+}
+
+func matrixExpression(node *yaml.Node) bool {
+	if node == nil {
+		return false
+	}
+	if node.Kind == yaml.ScalarNode && strings.Contains(node.Value, "${{") {
+		return true
+	}
+	for _, child := range node.Content {
+		if matrixExpression(child) {
+			return true
+		}
+	}
+	return false
+}
+
 // cut shortens a text to at most limit bytes, at a whole character, and replaces invalid UTF-8.
 func cut(text string, limit int) string {
 	if !utf8.ValidString(text) {
@@ -617,6 +731,11 @@ func (w *Workflow) Prepare() ([]byte, error) {
 			continue
 		}
 		setValue(body, "runs-on", &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: hostLabel})
+		if strategy := mapValue(body, "strategy"); strategy != nil && strategy.Kind == yaml.MappingNode {
+			// The host runner reaps stragglers at each job boundary. A single active matrix
+			// job keeps those signals and the time limit scoped to the right step processes.
+			setValue(strategy, "max-parallel", &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!int", Value: "1"})
+		}
 		refused := ""
 		for _, job := range w.Jobs {
 			if job.ID == jobs.Content[i].Value {
@@ -626,7 +745,7 @@ func (w *Workflow) Prepare() ([]byte, error) {
 		if refused == "" {
 			continue
 		}
-		for _, key := range []string{"container", "services", "uses", "with", "secrets"} {
+		for _, key := range []string{"container", "services", "uses", "with", "secrets", "environment"} {
 			removeKey(body, key)
 		}
 		step := &yaml.Node{Kind: yaml.MappingNode, Content: []*yaml.Node{

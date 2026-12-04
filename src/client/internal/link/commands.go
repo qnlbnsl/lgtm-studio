@@ -13,6 +13,7 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/checkout"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/folders"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/publish"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/testrun"
@@ -117,6 +118,8 @@ type commandHandler struct {
 	pushTokens interface {
 		GetPushToken(context.Context, string) (*linkv1.GetPushTokenResponse, error)
 	}
+	remoteLocator *checkout.Locator
+	remoteTokens  func(context.Context, string, string) (*linkv1.GetPushTokenResponse, error)
 
 	// runner is the boundary of the Sprint 5 actions. work holds their running commands, and
 	// one slot each bounds description and creation.
@@ -230,6 +233,10 @@ func (h *commandHandler) handle(ctx context.Context, msg *linkv1.Command) (resta
 	}
 	pushAction, pushing := msg.GetAction().(*linkv1.Command_PushBranch)
 	if pushing && (pushAction == nil || !h.validPush(pushAction.PushBranch)) {
+		return false, ErrInvalidCommand
+	}
+	checkoutPush, pushingCheckout := msg.GetAction().(*linkv1.Command_PushCheckout)
+	if pushingCheckout && (checkoutPush == nil || !h.validCheckoutPush(checkoutPush.PushCheckout)) {
 		return false, ErrInvalidCommand
 	}
 	folderAction, isFolder := msg.GetAction().(*linkv1.Command_LookAtFolder)
@@ -354,6 +361,10 @@ func (h *commandHandler) handle(ctx context.Context, msg *linkv1.Command) (resta
 			unlock()
 			return false, h.startPush(ctx, attempt, pushAction.PushBranch, clock, admission, cmd.ExpiresAt)
 		}
+		if pushingCheckout {
+			unlock()
+			return false, h.startCheckoutPush(ctx, attempt, checkoutPush.PushCheckout, clock, admission, cmd.ExpiresAt)
+		}
 		if operationKind != 0 {
 			// A folder operation of stage 1 runs with neither the filter nor the store locked.
 			unlock()
@@ -457,13 +468,14 @@ func (h *commandHandler) finishPush(ctx context.Context, attempt commandAttempt,
 	result, err := func() (savedResult, error) {
 		unlock := h.filter.lockSecrets()
 		defer unlock()
-		if h.filter.containsSecret(attempt.id) || h.filter.containsSecret(push.GetRemoteCommit()) {
+		if h.filter.containsSecret(attempt.id) || h.filter.containsSecret(push.GetRemoteCommit()) ||
+			h.filter.containsSecret(push.GetLocalCommit()) || h.filter.containsSecret(push.GetGitRemote().GetHead()) {
 			return savedResult{}, ErrInvalidCommand
 		}
 		if push.GetFailure() != "" {
 			push.Failure = h.filter.displayText(push.GetFailure(), pushFailureLimit)
 		}
-		if outcome == outcomeFailed && push.GetFailure() == "" {
+		if outcome == outcomeFailed && push.GetFailure() == "" && push.GetGitRemote() == nil {
 			return h.store.finish(attempt.id, []byte{byte(outcome)}, h.clock.lowerBound())
 		}
 		payload, err := proto.Marshal(push)
@@ -581,7 +593,8 @@ func (h *commandHandler) reply(ctx context.Context, attempt commandAttempt, resu
 	push := result.push
 	if push != nil {
 		unlock := h.filter.lockSecrets()
-		if h.filter.containsSecret(push.GetRemoteCommit()) {
+		if h.filter.containsSecret(push.GetRemoteCommit()) || h.filter.containsSecret(push.GetLocalCommit()) ||
+			h.filter.containsSecret(push.GetGitRemote().GetHead()) {
 			unlock()
 			return ErrInvalidCommand
 		}

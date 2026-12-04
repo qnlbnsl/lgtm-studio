@@ -1,0 +1,53 @@
+import { ALL_TOOLS } from '@open-pencil/core/tools';
+import { BUILTIN_IO_FORMATS, IORegistry } from '@open-pencil/core/io';
+import { SceneGraph } from '@open-pencil/scene-graph';
+import { toJsonSchema } from '@valibot/to-json-schema';
+import { createToolDescriptors } from './dist/tools.mjs';
+import { makePencilHandler, maxDocument, runPinnedTool } from './adapter.mjs';
+
+const core = new Map(ALL_TOOLS.map((tool) => [tool.name, tool]));
+const definitions = createToolDescriptors(false).flatMap((descriptor) => {
+  const tool = core.get(descriptor.name);
+  if (!tool || tool.execution.mutation === 'view') return [];
+  return [{ ...descriptor, inputSchema: toJsonSchema(tool.input, { errorMode: 'ignore' }) }];
+});
+const fetch = makePencilHandler(definitions, runPinnedTool);
+
+if (process.argv.includes('--verify')) {
+  async function verifyRequest(input, document) {
+    const request = new FormData();
+    request.set('request', JSON.stringify(input));
+    if (document) request.set('document', document, 'document.fig');
+    const response = await fetch(new Request('http://127.0.0.1/tool', { method: 'POST', body: request }));
+    if (!response.ok) throw new Error(await response.text());
+    return response.formData();
+  }
+  const tools = JSON.parse((await verifyRequest({ operation: 'list' })).get('result'));
+  if (!tools.some(({ name, effect }) => name === 'list_pages' && effect === 'read') ||
+      !tools.some(({ name, effect }) => name === 'create_page' && effect === 'write') ||
+      tools.some(({ name }) => ['eval', 'open_file', 'save_file'].includes(name))) process.exit(1);
+  const { data } = await new IORegistry(BUILTIN_IO_FORMATS).writeDocument('fig', new SceneGraph());
+  const edit = await verifyRequest({
+    operation: 'call', tool: 'create_page', arguments: { name: 'Verified page' }, canSave: true,
+  }, new Blob([data]));
+  const edited = edit.get('document');
+  if (!(edited instanceof File)) process.exit(1);
+  const read = await verifyRequest({ operation: 'call', tool: 'list_pages', arguments: {} }, edited);
+  const result = JSON.parse(read.get('result'));
+  if (!result.pages?.some(({ name }) => name === 'Verified page')) process.exit(1);
+  console.log('The pinned OpenPencil document tools edited and reopened a design.');
+} else {
+  const server = Bun.serve({
+    port: 8081, idleTimeout: 60, maxRequestBodySize: maxDocument + 128 * 1024,
+    fetch: (request) => new URL(request.url).pathname === '/health' && request.method === 'GET'
+      ? new Response(null, { status: 204 }) : fetch(request),
+  });
+  const editor = Bun.spawn(['/usr/bin/caddy', 'run', '--config', '/etc/caddy/editor.json'], {
+    stdout: 'inherit', stderr: 'inherit',
+  });
+  process.on('SIGTERM', () => editor.kill('SIGTERM'));
+  process.on('SIGINT', () => editor.kill('SIGINT'));
+  const status = await editor.exited;
+  server.stop(true);
+  process.exit(status);
+}

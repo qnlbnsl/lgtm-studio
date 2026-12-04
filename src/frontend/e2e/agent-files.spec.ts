@@ -245,13 +245,13 @@ async function recorded<T>(list: readonly T[], index: number, label: string): Pr
 }
 const part = (page: Page, title: string) => page.getByRole('region', { name: title, ...exact });
 
-filesTest('the global agent files show all four sets of fixed keys and Gemini statistics are off', async ({ page, rig }) => {
+filesTest('the global agent files show all four sets of fixed keys and Antigravity uses managed permissions', async ({ page, rig }) => {
   rig.publish('global', {
     ...globalLevel,
-    documents: [...globalLevel.documents!, { harness: 'gemini', text: '{"privacy":{"usageStatisticsEnabled":false}}' }],
+    documents: [...globalLevel.documents!, { harness: 'antigravity', text: '{}\n' }],
     fixed: [
       ...globalLevel.fixed!,
-      { harness: 'gemini', text: '{"context":{"fileName":"GEMINI.md"}}' },
+      { harness: 'antigravity', text: '{"enableTerminalSandbox":true}' },
       { harness: 'cursor', text: '{"mcpServers":{"lgtm":{}}}' },
     ],
   });
@@ -277,10 +277,14 @@ filesTest('the global page saves the text and a document, names a reserved key, 
 
   // Every harness has a document, and LGTM Studio's own keys are shown beside it, read-only.
   const claude = part(page, 'Claude Code settings');
-  for (const title of ['Claude Code settings', 'Codex configuration', 'Gemini settings', 'Cursor settings']) await expect(part(page, title)).toBeVisible();
+  for (const title of ['Claude Code settings', 'Codex configuration', 'Antigravity CLI settings', 'Cursor settings']) await expect(part(page, title)).toBeVisible();
   await expect(claude.getByRole('group', { name: 'LGTM Studio\'s keys of Claude Code settings', ...exact })).toContainText('"disableRemoteControl": true');
   await expect(part(page, 'Codex configuration').getByRole('group', { name: 'LGTM Studio\'s keys of Codex configuration', ...exact })).toContainText('project_doc_max_bytes = 0');
-  await expect(part(page, 'Gemini settings').getByText('None', exact)).toBeVisible();
+  await expect(part(page, 'Antigravity CLI settings').getByText('None', exact)).toBeVisible();
+  const antigravity = part(page, 'Antigravity CLI settings');
+  await antigravity.getByRole('textbox', { name: 'Antigravity CLI settings', ...exact }).fill('{"agentMode":"plan"}');
+  await expect(antigravity.getByRole('alert')).toHaveText('Reserved by LGTM Studio: agentMode');
+  await expect(antigravity.getByRole('button', { name: 'Save', ...exact })).toBeDisabled();
 
   const editor = claude.getByRole('textbox', { name: 'Claude Code settings', ...exact });
   await editor.fill('{"model": "opus"}');

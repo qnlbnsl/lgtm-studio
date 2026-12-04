@@ -107,6 +107,8 @@ type Locator struct {
 	Workspace string
 	// StateDir is the client's private state folder.
 	StateDir string
+	// Busy reports whether an agent on the machine is working in this checkout.
+	Busy func(string) bool
 	// Git is the Git program. Empty finds `git` on the search path.
 	Git string
 }
@@ -119,6 +121,7 @@ type Checkout struct {
 	ReadOnly bool
 	root     *os.Root
 	git      string
+	busy     func(string) bool
 }
 
 // Close releases the checkout.
@@ -175,7 +178,7 @@ func (l Locator) Open(ctx context.Context, path string) (*Checkout, error) {
 	if err != nil {
 		return nil, unknown
 	}
-	return &Checkout{Path: resolved, ReadOnly: place != state.PlaceWorktree, root: root, git: git}, nil
+	return &Checkout{Path: resolved, ReadOnly: place != state.PlaceWorktree, root: root, git: git, busy: l.Busy}, nil
 }
 
 // holdsAgentWorktree says whether the main checkout at path has a linked worktree that the runner

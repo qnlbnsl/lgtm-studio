@@ -22,12 +22,10 @@ var reservedPaths = map[string][][]string{
 		{"cli_auth_credentials_store"}, {"project_doc_max_bytes"}, {"project_doc_fallback_filenames"},
 		{"developer_instructions"}, {"model_instructions_file"},
 	},
-	// The keys that part 7, rule 13, sets, apart from the usage statistics, and the model. The
-	// names follow the settings of the Gemini command line program that part 7 pins; its builder
-	// confirms them against the pinned release.
-	HarnessGemini: {
-		{"model"}, {"security", "auth", "selectedType"}, {"context", "fileName"}, {"general", "defaultApprovalMode"},
-		{"extensions"}, {"general", "disableAutoUpdate"}, {"mcp", "allowed"},
+	HarnessAntigravity: {
+		{"agentMode"}, {"toolPermission"}, {"enableTerminalSandbox"}, {"permissions"},
+		{"model"}, {"thoughtLevel"}, {"modelProvider"}, {"mcpServers"}, {"env"},
+		{"hooks"}, {"plugins"}, {"customizationDiscovery"}, {"trustedWorkspaces"}, {"attribution"},
 	},
 	HarnessCursor: {
 		{"version"}, {"editor"}, {"permissions"}, {"approvalMode"}, {"attribution"}, {"model"},

@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
-# Start the stack. With no argument, the launcher starts PostgreSQL, the vault, the server and the
-# web server. With --until vault, it stops once PostgreSQL and the vault are healthy. With
-# --no-build, it starts the server and website images that exist and builds nothing, so that a
-# start at boot never picks up a changed checkout.
+# Start the stack, including the design editor. With --until vault, stop once PostgreSQL and
+# the vault are healthy. With --no-build, use the existing images so boot never builds a checkout.
 set +x
 set -euo pipefail
 umask 077
@@ -82,7 +80,7 @@ preflight() {
     if [[ -n ${COMPOSE_FILE:-} && -z ${COMPOSE_ENV_FILES:-} ]]; then
         state=$(realpath -m -- "$state") || return 1
         export LGTM_STACK_STATE_DIR=$state
-        compose --profile setup config >"$settings/compose.yaml" || return 1
+        compose --profile setup --profile website-port config >"$settings/compose.yaml" || return 1
         compose_snapshot=$settings/compose.yaml
         : >"$settings/0" || return 1
         export COMPOSE_ENV_FILES=$settings/0
@@ -92,18 +90,23 @@ preflight() {
     compose config --quiet || return 1
     if ((!until_vault)); then
         # Compose resolves the port defaults, settings files and shell overrides.
-        web_ports_equal=$(compose config --format json | jq -r '
-            .services.web.ports // []
-            | map(select(.host_ip == "127.0.0.1"))
-            | ([.[] | select(.target == 8080) | .published][0]) as $plain
-            | $plain != null and any(.[]; .target == 8443 and .published == $plain)
+        web_settings=$(compose --profile website-port config --format json | jq -r '
+            .services.web as $web
+            | ($web.ports // [] | map(select(.host_ip == "127.0.0.1"))) as $ports
+            | ([$ports[] | select(.target == 8080) | .published][0]) as $plain
+            | [
+                ($plain != null and any($ports[]; .target == 8443 and .published == $plain)),
+                (.services["website-port"].environment.LGTM_WEBSITE_PUBLISHED_PORT // "")
+              ] | @tsv
         ') || return 1
+        IFS=$'\t' read -r web_ports_equal website_published_port <<<"$web_settings"
     fi
 }
 
 settings=''
 compose_snapshot=''
 web_ports_equal=false
+website_published_port=''
 web_root_temp=''
 waiting_for_lock=0
 cleanup() {
@@ -187,18 +190,26 @@ start_vault() {
 }
 
 build_images() {
-    compose build server web
+    compose build server web editor
 }
 
-# Without a build, both images of the selected tag must already exist on this computer.
+# Without a build, the three local images must already exist on this computer.
 check_images() {
     local image
-    for image in $(compose config --format json | jq -r '.services.server.image, .services.web.image'); do
+    for image in $(compose config --format json | jq -r '.services.server.image, .services.web.image, .services.editor.image'); do
         if ! docker image inspect "$image" >/dev/null 2>&1; then
             printf 'The image %s is missing; build it before a start with --no-build.\n' "$image" >&2
             return 1
         fi
     done
+}
+
+start_editor() {
+    if ! compose up -d --wait --wait-timeout 90 --no-deps "${no_build_flags[@]}" editor; then
+        compose logs --no-log-prefix --tail 20 editor || true
+        compose stop editor || true
+        exit 1
+    fi
 }
 
 # A first start may migrate the database for the server's full budget. A server that exits
@@ -219,6 +230,28 @@ start_web() {
         exit 1
     fi
     copy_web_root
+    reconcile_website_mapping
+    if [[ -n $website_published_port ]]; then
+        if ! LGTM_WEBSITE_PUBLISHED_PORT=$website_published_port compose --profile website-port \
+            up -d --wait --wait-timeout 45 --no-deps --no-build website-port; then
+            printf '%s\n' 'The separate website listener did not start. The machine listener is still available.' >&2
+        fi
+    fi
+}
+
+# A host interruption can leave the Compose settings file and the saved apply receipt at different points.
+# Once the server is healthy, the receipt decides which port comes back at startup.
+reconcile_website_mapping() {
+    local credential=${LGTM_WEBSITE_ADMIN_FILE:-} mapping
+    [[ -n $credential && -f $credential && ! -L $credential && -O $credential &&
+        $(stat -c '%a' -- "$credential") == 600 ]] || return 0
+    if mapping=$(compose exec -T server /usr/local/bin/lgtm-server website-admin status <"$credential" |
+        jq -er 'if .effective_port == .original_port then "" else .effective_port end'); then
+        website_published_port=$mapping
+        if [[ -z $mapping ]]; then
+            compose --profile website-port rm -fs website-port >/dev/null
+        fi
+    fi
 }
 
 copy_web_root() {
@@ -243,7 +276,13 @@ copy_web_root() {
 find_address() {
     address=$(compose port web 8080) &&
         https_address=$(compose port web 8443) &&
-        [[ -n $address && -n $https_address ]]
+        [[ -n $address && -n $https_address ]] || return 1
+    if [[ -n $website_published_port ]]; then
+        local relay
+        relay=$(compose --profile website-port port website-port 8080 2>/dev/null) &&
+            [[ -n $relay ]] && address=$relay
+    fi
+    [[ -n $address && -n $https_address ]]
 }
 
 phase() {
@@ -269,6 +308,7 @@ if ((no_build)); then
 else
     phase images build_images
 fi
+phase editor start_editor
 phase server start_server
 phase web start_web
 phase ready find_address

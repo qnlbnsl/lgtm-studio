@@ -93,8 +93,8 @@ FROM (SELECT clock_timestamp() AS created_at) AS sampled`, lifetime).Scan(&creat
 		return "", ErrInvalidMessage
 	}
 	_, err = tx.Exec(ctx, `
-INSERT INTO link_commands (id, machine_id, action, payload, created_at, expires_at)
-VALUES ($1, $2, $3, $4, $5, $6)`, id, machineID, kind, payload, createdAt, expiresAt)
+INSERT INTO link_commands (id, machine_id, action, payload, created_at, expires_at, requires_git_remote)
+VALUES ($1, $2, $3, $4, $5, $6, $7)`, id, machineID, kind, payload, createdAt, expiresAt, clean.GetPushCheckout() != nil)
 	if err != nil {
 		return "", err
 	}
@@ -189,6 +189,22 @@ func commandAction(command *linkv1.Command) (string, *linkv1.Command, error) {
 				ResolvedPath: push.GetResolvedPath(), FirstCommit: copyOptionalString(push.FirstCommit),
 			}},
 		}, nil
+	case *linkv1.Command_PushCheckout:
+		push := action.PushCheckout
+		spec := push.GetSpec()
+		upstream := spec.GetUpstream()
+		if !runUUID.MatchString(push.GetFolderId()) || !runUUID.MatchString(push.GetOperationId()) ||
+			!validResolvedPath(push.GetResolvedPath()) || !validWorktreeBranch(spec.GetExpectedBranch()) ||
+			!actionCommit.MatchString(spec.GetExpectedHead()) || !ValidGitUpstream(upstream.GetRemote(), upstream.GetRef()) {
+			break
+		}
+		return string(CommandPushBranch), &linkv1.Command{Action: &linkv1.Command_PushCheckout{
+			PushCheckout: &linkv1.PushCheckout{
+				FolderId: push.GetFolderId(), ResolvedPath: push.GetResolvedPath(), OperationId: push.GetOperationId(),
+				Spec: &linkv1.GitRemoteSpec{ExpectedBranch: spec.GetExpectedBranch(), ExpectedHead: spec.GetExpectedHead(),
+					Upstream: &linkv1.GitUpstream{Remote: upstream.GetRemote(), Ref: upstream.GetRef()}},
+			},
+		}}, nil
 	case *linkv1.Command_LookAtFolder:
 		if action == nil || action.LookAtFolder == nil {
 			break

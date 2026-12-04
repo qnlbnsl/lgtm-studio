@@ -6,7 +6,7 @@
 
 import type { GenEnum, GenFile, GenMessage, GenService } from "@bufbuild/protobuf/codegenv2";
 import type { Message } from "@bufbuild/protobuf";
-import type { Timestamp } from "@bufbuild/protobuf/wkt";
+import type { Timestamp, Value } from "@bufbuild/protobuf/wkt";
 import type { FeedPosition } from "./common_pb.js";
 
 /**
@@ -291,6 +291,13 @@ export declare type RunActionRequest = Message<"lgtm.v1.RunActionRequest"> & {
    * @generated from field: string path = 3;
    */
   path: string;
+
+  /**
+   * Dispatch input values may be strings, numbers or booleans.
+   *
+   * @generated from field: map<string, google.protobuf.Value> inputs = 4;
+   */
+  inputs: { [key: string]: Value };
 };
 
 /**
@@ -470,6 +477,13 @@ export declare type ActionRun = Message<"lgtm.v1.ActionRun"> & {
    * @generated from field: lgtm.v1.ActionRole role = 16;
    */
   role: ActionRole;
+
+  /**
+   * The first run is attempt 1. Its single local retry is attempt 2.
+   *
+   * @generated from field: uint32 attempt = 17;
+   */
+  attempt: number;
 };
 
 /**

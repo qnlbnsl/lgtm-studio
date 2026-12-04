@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# This suite checks the Compose model without building the server or website.
+# The default run checks the Compose model. --remote-access checks the built gateway and machine link.
 set -u -o pipefail
 export LC_ALL=C
 
@@ -9,6 +9,144 @@ web_fixture_create || exit 1
 trap web_fixture_cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
+
+remote_api() {
+    python3 -I - "$web_root/deploy/test/stack-service-api.py" "$@" <<'PY'
+import json
+import runpy
+import sys
+import urllib.request
+import uuid
+
+helpers = runpy.run_path(sys.argv[1])
+origin, cookie_file, command, *args = sys.argv[2:]
+with open(cookie_file) as file:
+    cookie = file.read().strip()
+first_message = helpers["first_message"]
+
+if command == "settings":
+    result = first_message(origin, "SettingsService/WatchServiceSettings", cookie)["views"][0]
+elif command == "machine":
+    machines = first_message(origin, "ClientService/WatchClients", cookie)["clients"]
+    result = next((machine for machine in machines if not args or machine["id"] == args[0]), {})
+else:
+    if command == "approve":
+        procedure = "ClientService/ApproveClient"
+        body = {"id": args[0], "name": "Website fixture machine", "runsAgents": True}
+    else:
+        procedure = "SettingsService/SetServiceSettings"
+        settings = first_message(origin, "SettingsService/WatchServiceSettings", cookie)["views"][0]["settings"]
+        settings.update(sitePort=int(args[0]), siteEnabled=args[1] == "true")
+        body = {"baseRevision": settings["revision"], "settings": settings}
+    request = urllib.request.Request(
+        f"{origin}/lgtm.v1.{procedure}", data=json.dumps(body).encode(), method="POST",
+        headers={
+            "Content-Type": "application/json", "Connect-Protocol-Version": "1",
+            "Cookie": cookie, "Origin": origin, "Lgtm-Request-Key": str(uuid.uuid4()),
+        },
+    )
+    with helpers["OPENER"].open(request, timeout=15) as response:
+        result = json.load(response)
+print(json.dumps(result))
+PY
+}
+
+remote_status() {
+    curl --noproxy '*' --silent --show-error --max-time 5 --output /dev/null --write-out '%{http_code}' "$1"
+}
+
+remote_access_live() (
+    set -e
+    umask 077
+    local client_pid='' occupied_pid='' machine connected current moved_port occupied_port display digest
+    local original=http://127.0.0.1:$web_port cookie=$web_folder/first.cookie recovered_cookie=$web_folder/recovered.cookie
+    finish_remote_case() {
+        if [[ -n $occupied_pid ]]; then kill "$occupied_pid" 2>/dev/null || :; wait "$occupied_pid" 2>/dev/null || :; fi
+        if [[ -n $client_pid ]]; then kill "$client_pid" 2>/dev/null || :; wait "$client_pid" 2>/dev/null || :; fi
+        if docker image inspect "lgtm-editor:$web_project" >/dev/null 2>&1; then
+            docker compose stop editor >/dev/null 2>&1 || :
+            docker compose rm -f editor >/dev/null 2>&1 || :
+            docker image rm "lgtm-editor:$web_project" >/dev/null 2>&1 || :
+        fi
+    }
+    trap finish_remote_case EXIT
+    moved_port=$(web_fixture_port "$web_port" "$web_https_port")
+    display=$(test_display_ports)
+    [[ $moved_port -lt ${display%-*} || $moved_port -gt ${display#*-} ]]
+    export LGTM_STACK_NAME=$web_project LGTM_STACK_HOME=$web_folder
+    export LGTM_CLIENT_STATE_DIR=$web_folder/client
+    export LGTM_WEBSITE_ADMIN_FILE=$web_folder/website-admin.key
+    mkdir -m 0700 -- "$LGTM_CLIENT_STATE_DIR"
+    mv -- "$COMPOSE_ENV_FILES" "$web_folder/stack.env"
+    COMPOSE_ENV_FILES=$web_folder/stack.env
+    web_fixture_random 32 | tr -d '\n' >"$web_folder/website-admin.key"
+    digest=$(sha256sum <"$web_folder/website-admin.key")
+    printf 'LGTM_WEBSITE_ADMIN_DIGEST=%s\nLGTM_DISPLAY_PORTS=%s\n' "${digest%% *}" "$display" >>"$COMPOSE_ENV_FILES"
+    docker compose --profile website-port config --format json | web_fixture_owns_model
+
+    "$web_root/deploy/up.sh"
+    (cd -- "$web_root" && go build -o "$web_folder/lgtm-client" ./src/client/cmd/lgtm-client)
+    LGTM_WEB_PASSWORD=$web_password python3 -I "$web_root/deploy/test/stack-service-api.py" signin "$original" "$cookie"
+    docker compose exec -T server /usr/local/bin/lgtm-server join-token |
+        "$web_folder/lgtm-client" join "$original" -
+    machine=$(remote_api "$original" "$cookie" machine | jq -er .id)
+    remote_api "$original" "$cookie" approve "$machine" >/dev/null
+    # The client connects and reports its link state with an empty harness search path.
+    PATH='' "$web_folder/lgtm-client" run >"$web_folder/client.log" 2>&1 &
+    client_pid=$!
+    connected=''
+    for attempt in {1..30}; do
+        if connected=$(remote_api "$original" "$cookie" machine "$machine" |
+            jq -er 'select(.state == "CLIENT_STATE_ONLINE") | .connectedAt // empty'); then break; fi
+        sleep 1
+    done
+    [[ -n $connected ]]
+
+    remote_api "$original" "$cookie" set "$moved_port" true >/dev/null
+    "$web_root/deploy/stack-service.sh" apply
+    current=http://127.0.0.1:$moved_port
+    [[ $(remote_status "$current/") == 200 && $(remote_status "$original/") == 503 ]]
+    remote_api "$current" "$cookie" settings | jq -e --argjson port "$moved_port" '
+        .effectiveSiteEnabled and .effectiveSitePort == $port and .siteApplyState == "SITE_APPLY_STATE_APPLIED"' >/dev/null
+
+    python3 -u - >"$web_folder/occupied.port" <<'PY' &
+import signal
+import socket
+
+with socket.socket() as listener:
+    listener.bind(("127.0.0.1", 0))
+    listener.listen()
+    print(listener.getsockname()[1])
+    signal.pause()
+PY
+    occupied_pid=$!
+    for attempt in {1..30}; do
+        [[ ! -s $web_folder/occupied.port ]] || break
+        sleep 0.1
+    done
+    read -r occupied_port <"$web_folder/occupied.port"
+    remote_api "$current" "$cookie" set "$occupied_port" true >/dev/null
+    if "$web_root/deploy/stack-service.sh" apply; then return 1; fi
+    [[ $(remote_status "$current/") == 200 ]]
+    remote_api "$current" "$cookie" settings | jq -e --argjson port "$moved_port" '
+        .effectiveSitePort == $port and .siteApplyState == "SITE_APPLY_STATE_FAILED"' >/dev/null
+
+    remote_api "$current" "$cookie" set "$moved_port" false >/dev/null
+    "$web_root/deploy/stack-service.sh" apply
+    [[ $(remote_status "$current/") == 503 && $(remote_status "$original/lgtm.link.v1.LinkService/Open") == 405 ]]
+    "$web_root/deploy/stack-service.sh" recover
+    [[ $(remote_status "$current/") == 200 ]]
+    if python3 -I "$web_root/deploy/test/stack-service-api.py" signed-in "$current" "$cookie" 2>/dev/null; then return 1; fi
+    LGTM_WEB_PASSWORD=$web_password python3 -I "$web_root/deploy/test/stack-service-api.py" signin "$current" "$recovered_cookie"
+    remote_api "$current" "$recovered_cookie" machine "$machine" | jq -e --arg connected "$connected" '
+        .state == "CLIENT_STATE_ONLINE" and .connectedAt == $connected' >/dev/null
+    printf '%s\n' 'Website port, occupied-port recovery, session revocation and uninterrupted machine connection passed.'
+)
+
+if [[ ${1:-} == --remote-access ]]; then
+    remote_access_live
+    exit $?
+fi
 
 config() { docker compose --profile '*' config --format json; }
 
@@ -28,10 +166,14 @@ web_publishes_on_loopback_only() {
             with_ports_only "$port" "$https_port"
         fi
         config | jq -e --arg port "$port" --arg https "$https_port" '
-            (.services.web.ports | sort_by(.target)) == [
+            (.services.web.ports | map(select(.target == 8080 or .target == 8443)) | sort_by(.target)) == [
                 {mode:"ingress", host_ip:"127.0.0.1", published:$port, target:8080, protocol:"tcp"},
                 {mode:"ingress", host_ip:"127.0.0.1", published:$https, target:8443, protocol:"tcp"}]
-            and (.services | del(.web) | all(.[]; ((.ports // []) == [])))
+            and (.services.web.ports | all(.[]; .host_ip == "127.0.0.1"))
+            and (.services["website-port"] |
+                .profiles == ["website-port"] and
+                .ports == [{mode:"ingress", host_ip:"127.0.0.1", published:"8787", target:8080, protocol:"tcp"}])
+            and (.services | del(.web, .["website-port"]) | all(.[]; ((.ports // []) == [])))
         ' >/dev/null || return 1
     done
 }
@@ -177,7 +319,8 @@ images_are_built_from_the_pinned_files() {
             ($s.server.build | [.context, .dockerfile, .target]) == [$root, "deploy/server.Dockerfile", "runtime"]
             and ($s.web.build | [.context, .dockerfile, .target]) == [$root, "deploy/website.Dockerfile", "runtime"]
             and $s.server.image == ("lgtm-server:" + $tag) and $s.web.image == ("lgtm-web:" + $tag)
-            and ($s | del(.server, .web) | all(.[]; .image | test("@sha256:[0-9a-f]{64}$")))
+            and $s["website-port"].image == $s.web.image
+            and ($s | del(.server, .web, .["website-port"]) | all(.[]; .image | test("@sha256:[0-9a-f]{64}$")))
         ' >/dev/null || return 1
     done
 }

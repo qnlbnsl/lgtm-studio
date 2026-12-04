@@ -148,9 +148,9 @@ func (c Composition) files(harness string) ([]*linkv1.AgentFile, []SecretReferen
 		}
 		config["cli_auth_credentials_store"] = "file"
 		add("config.toml", []byte(writeTOML(config)), false)
-	case HarnessGemini:
-		add(".gemini/settings.json", marshalJSON(document), false)
-		skillsFolder = ".gemini/skills/"
+	case HarnessAntigravity:
+		add(antigravitySettingsPath, marshalJSON(document), false)
+		skillsFolder = ".gemini/config/skills/"
 	}
 	if readsSkills(harness) {
 		for _, skill := range c.Skills {

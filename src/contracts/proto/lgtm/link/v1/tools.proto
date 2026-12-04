@@ -39,6 +39,7 @@ package lgtm.link.v1;
 
 import "google/protobuf/timestamp.proto";
 import "lgtm/link/v1/agents.proto";
+import "lgtm/link/v1/actions.proto";
 import "lgtm/link/v1/requests.proto";
 import "lgtm/link/v1/tests.proto";
 
@@ -139,6 +140,10 @@ message CallToolRequest {
     ReplyOnMockupRequest reply_on_mockup = 49;
     // Start an action from the caller's checkout. Every agent with tools. Stage 2, part 9, sprint F.
     RunActionRequest run_action = 50;
+    // Read a run and optionally a step's log within the caller's project or repository.
+    ReadActionRunRequest read_action_run = 51;
+    // Run an OpenPencil document tool in the caller's design. A repository lead or design lead.
+    OpenPencilRequest openpencil = 52;
 
     // Leave 20 unassigned, because the result's refusal uses it.
   }
@@ -228,6 +233,10 @@ message CallToolResponse {
     ReplyOnMockupResult reply_on_mockup = 49;
     // The run accepted by the action queue.
     RunActionResult run_action = 50;
+    // The run's progress and the requested portion of a step's log.
+    ReadActionRunResult read_action_run = 51;
+    // The OpenPencil tool's answer and, when saved, the new file digest.
+    OpenPencilResult openpencil = 52;
     // The server refused the call.
     ToolRefusal refusal = 20;
   }
@@ -240,7 +249,7 @@ message StartWorkerRequest {
   // The nonblank task, at most 32,768 bytes. It is the worker's first message. With task_id, the
   // server composes the first message from the board's task, and this text may be empty.
   string task = 2;
-  // The harness slug, at most 32 bytes: claude, codex, gemini or cursor. From stage 1 it may be
+  // The harness slug, at most 32 bytes: claude, codex, antigravity or cursor. From stage 1 it may be
   // empty: the server then chooses, by the rule of reviews of the other vendor for a review task,
   // and the lead's harness otherwise.
   string harness = 3;
@@ -267,7 +276,7 @@ message StartWorkerRequest {
   // The sprint of a team lead, which only the project lead starts. Absent for another role.
   optional string sprint_id = 11;
   // The harnesses to try in order when the named harness is close to a usage limit, at most 8, each
-  // a supported slug without repeats: claude, codex, gemini or cursor. Empty for the named harness only. A list together with
+  // a supported slug without repeats: claude, codex, antigravity or cursor. Empty for the named harness only. A list together with
   // model_id or effort_id is invalid, because those name a choice of one harness.
   repeated string fallback_harnesses = 12;
 }
@@ -1609,6 +1618,72 @@ message RunActionResult {
   string run_id = 1;
 }
 
+// ReadActionRunRequest names a run in the caller's scope.
+message ReadActionRunRequest {
+  // The identifier of the action run.
+  string run_id = 1;
+  // The zero-based job whose steps are returned. Defaults to the first job, when available.
+  optional uint32 job = 2;
+  // The zero-based step whose log is returned. Requires job.
+  optional uint32 step = 3;
+  // The byte offset of the step's log. Requires step and defaults to zero.
+  optional uint64 offset = 4;
+}
+
+// ReadActionRunResult holds the status of a run, every job, and one job's steps.
+message ReadActionRunResult {
+  // The identifier of the action run.
+  string run_id = 1;
+  // The workflow file.
+  string path = 2;
+  // The commit that the run uses.
+  string commit = 3;
+  // The state of the run.
+  RunState state = 4;
+  // The reason the run ended, when it reports one.
+  string reason = 5;
+  // The jobs in zero-based index order, at most 64.
+  repeated ActionRunJobStatus jobs = 6;
+  // The index of the job whose steps are shown. Absent when no job has been reported.
+  optional uint32 job = 7;
+  // The steps of the selected job in zero-based index order, at most 64.
+  repeated ActionRunStepStatus steps = 8;
+  // The log read that was requested.
+  ActionRunLogPart log = 9;
+}
+
+// ActionRunJobStatus holds a job's name and state.
+message ActionRunJobStatus {
+  // The job's name or identifier, at most 128 bytes.
+  string name = 1;
+  // The state of the job.
+  RunState state = 2;
+}
+
+// ActionRunStepStatus holds a step's name, state, and exit code.
+message ActionRunStepStatus {
+  // The step's name, at most 128 bytes.
+  string name = 1;
+  // The state of the step.
+  RunState state = 2;
+  // The code of a step that exited.
+  optional int32 exit_code = 3;
+}
+
+// ActionRunLogPart is at most 8 KiB of a step's log, read from its machine.
+message ActionRunLogPart {
+  // The requested bytes as text. Invalid UTF-8 is replaced.
+  string text = 1;
+  // The byte offset of the next read.
+  uint64 next_offset = 2;
+  // The size of the log when the machine read it.
+  uint64 size = 3;
+  // True when the machine no longer keeps the log.
+  bool gone = 4;
+  // The failure of the log read, when the machine could not return it.
+  string error = 5;
+}
+
 // RecordDesignRequest records the design file of the repository at a commit. Stage 2, part 9.
 message RecordDesignRequest {
   // The commit that holds the design file.
@@ -1621,6 +1696,28 @@ message RecordDesignRequest {
   repeated DesignComponentRecord components = 4;
   // The values of the design and of the website, at most 512.
   repeated DesignValueRecord values = 5;
+}
+
+// OpenPencilRequest discovers or calls a tool of the pinned OpenPencil document runtime.
+message OpenPencilRequest {
+  // The operation is list, describe or call.
+  string operation = 1;
+  // The tool name for describe or call.
+  string tool = 2;
+  // A JSON object with the native OpenPencil arguments, when calling a tool.
+  string arguments_json = 3;
+  // The lowercase hexadecimal digest returned by an earlier call, required for edits.
+  string base_sha256 = 4;
+}
+
+// OpenPencilResult holds the bounded native result and the digest of the resulting file.
+message OpenPencilResult {
+  // The native tool result, manifest or input schema as JSON.
+  string result_json = 1;
+  // The current lowercase hexadecimal file digest. Omitted for list and describe.
+  string sha256 = 2;
+  // True when a document edit was saved.
+  bool saved = 3;
 }
 
 // DesignFlowRecord is one state of a screen in the design file. Stage 2, part 9.

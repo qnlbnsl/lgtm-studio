@@ -58,9 +58,9 @@ WHERE a.machine_id = $1 AND a.id = $2 AND a.start_id = $3 AND a.run_id = $4 AND 
 	if signInID != "" && accountID == windowlessAccountID(signInID) {
 		switch report.GetOutcome() {
 		case linkv1.TurnOutcome_TURN_OUTCOME_NO_USAGE_LEFT:
-			return setWindowlessQuota(ctx, tx, signInID, true)
+			return setWindowlessQuota(ctx, tx, signInID, harness, true)
 		case linkv1.TurnOutcome_TURN_OUTCOME_FINISHED:
-			return setWindowlessQuota(ctx, tx, signInID, false)
+			return setWindowlessQuota(ctx, tx, signInID, harness, false)
 		}
 		return nil
 	}

@@ -5,10 +5,13 @@ import (
 	"cmp"
 	"crypto/sha256"
 	"errors"
+	"path/filepath"
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/checkout"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
@@ -39,6 +42,35 @@ const (
 // errToolHold says that a change cannot be held. The change is then sent
 // line by line, so the error never ends the agent.
 var errToolHold = errors.New("The tool output has no room to hold a change.")
+
+// toolFilePlace introduces a screened checkout path on the first line of an edit preview.
+const toolFilePlace = "File: "
+
+func toolCheckoutPath(root, path string) string {
+	if path == "" || !utf8.ValidString(path) || strings.ContainsFunc(path, func(r rune) bool {
+		return !unicode.IsPrint(r) || r == '\\'
+	}) {
+		return ""
+	}
+	for element := range strings.SplitSeq(path, "/") {
+		if element == ".." {
+			return ""
+		}
+	}
+	if filepath.IsAbs(path) {
+		relative, err := filepath.Rel(root, path)
+		if err != nil {
+			return ""
+		}
+		path = relative
+	} else {
+		path = strings.TrimPrefix(path, "./")
+	}
+	if checkout.ValidPath(path) != nil {
+		return ""
+	}
+	return path
+}
 
 // toolKindOf maps the kind of an Agent Client Protocol (ACP) tool call.
 func toolKindOf(kind string) linkv1.ToolKind {
@@ -321,7 +353,7 @@ func (d *acpDecoder) toolInput(frame *toolFrame, depth int) error {
 		switch key {
 		case "command", "cmd":
 			return true, d.toolCommand(&frame.command, depth+1)
-		case "file_path", "filePath", "path", "notebook_path":
+		case "file_path", "filePath", "path", "Path", "notebook_path":
 			return true, d.toolString(&frame.input, toolPlaceRead, depth+1)
 		case "pattern", "query", "url":
 			return true, d.toolString(&frame.query, toolPlaceRead, depth+1)
@@ -804,7 +836,14 @@ func (f *toolDiff) writeHeader() error {
 	}
 	// writeHeader runs only for a change sent line by line.
 	w.hunks = &f.hunks
-	return w.put([]byte(toolDiffHeader(f.path, f.hasOld)))
+	return w.put([]byte(toolDiffHeader(f.displayPath(), f.hasOld)))
+}
+
+func (f *toolDiff) displayPath() string {
+	if root := f.text.sink.checkoutPath; root != "" {
+		return cmp.Or(toolCheckoutPath(root, f.path), "(path unavailable)")
+	}
+	return f.path
 }
 
 func toolDiffHeader(path string, hasOld bool) string {
@@ -829,7 +868,7 @@ func (f *toolDiff) finish() error {
 	if f.stage == '+' {
 		old, newer = f.hold[:f.oldLen], f.hold[f.oldLen:]
 	}
-	return writeUnifiedDiff(w, f.path, f.hasOld, old, newer)
+	return writeUnifiedDiff(w, f.displayPath(), f.hasOld, old, newer)
 }
 
 // writeUnifiedDiff writes one hunk that replaces the lines between the common
@@ -1000,6 +1039,9 @@ func (p *toolPreview) render(kind linkv1.ToolKind) string {
 	}
 	if preview != "" {
 		preview += "\n"
+	} else if kind == linkv1.ToolKind_TOOL_KIND_EDIT && strings.HasPrefix(body, toolFilePlace) {
+		// The first line of raw output cannot stand in for a path supplied by the adapter.
+		preview = "\n"
 	}
 	if room := toolPreviewLimit - len(preview); len(body) > room && p.tail {
 		// A command keeps the end of its output after its command line.
@@ -1151,7 +1193,16 @@ func (s *outputSender) toolDetailsFor(current *toolOutput, details *toolDetails,
 	}
 	if preview != nil {
 		if place = cmp.Or(place, fallback); place != "" {
-			preview.place = s.shortDisplay(place, toolPlaceLimit)
+			if kind == linkv1.ToolKind_TOOL_KIND_EDIT && s.opts.checkoutPath != "" {
+				preview.place = ""
+				path := toolCheckoutPath(s.opts.checkoutPath, place)
+				label := toolFilePlace + path
+				if path != "" && len(label) <= toolPlaceLimit && s.display(label, toolPlaceLimit) == label {
+					preview.place = label
+				}
+			} else {
+				preview.place = s.shortDisplay(place, toolPlaceLimit)
+			}
 		}
 	}
 	return kind, preview, charge

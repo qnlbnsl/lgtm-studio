@@ -14,6 +14,7 @@ import {
   type GetAgentSetupResponse, type Level, type LevelRevision, type RepositoryFile, type RepositoryFileApproval,
   type RoleText, type Skill, type SkillFile, type ToolSecret,
 } from '@lgtm/api/agent_files';
+import { HARNESS_ORDER } from '../data';
 import { offers } from './api';
 import { actionOptions, requestKey } from './agent-actions';
 import { agentActionUnresolved } from './agent-copy';
@@ -40,7 +41,7 @@ export const REPOSITORY_FILE_BYTES = 32_768;
 export const byteLength = (text: string): number => new TextEncoder().encode(text).length;
 
 /** The four harnesses with a document on every level, in the order of the page. */
-export const DOCUMENT_HARNESSES: readonly string[] = ['claude', 'codex', 'gemini', 'cursor'];
+export const DOCUMENT_HARNESSES: readonly string[] = HARNESS_ORDER;
 
 /** A level: the global level when both are absent. Never both. */
 export interface LevelKey { projectId?: string | undefined; repositoryId?: string | undefined }
@@ -75,7 +76,8 @@ const RESERVED: Record<string, readonly string[]> = {
   codex: ['model', 'model_reasoning_effort', 'model_provider', 'model_providers', 'profile', 'profiles', 'projects', 'approval_policy', 'sandbox_mode',
     'sandbox_workspace_write', 'notify', 'cli_auth_credentials_store', 'project_doc_max_bytes', 'project_doc_fallback_filenames',
     'developer_instructions', 'model_instructions_file', 'mcp_servers.lgtm'],
-  gemini: ['model', 'mcpServers.lgtm'],
+  antigravity: ['agentMode', 'toolPermission', 'enableTerminalSandbox', 'permissions', 'model', 'thoughtLevel', 'modelProvider',
+    'mcpServers', 'env', 'hooks', 'plugins', 'customizationDiscovery', 'attribution'],
   cursor: ['version', 'editor', 'permissions', 'approvalMode', 'attribution', 'model'],
 };
 

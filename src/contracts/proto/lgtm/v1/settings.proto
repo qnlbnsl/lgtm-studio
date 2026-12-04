@@ -57,6 +57,12 @@ message ServiceSettings {
   bool need_to_know = 12;
   // The mode the server uses for GitHub. The server refuses a mode with no connected account.
   GithubMode github_mode = 13;
+  // The requested website availability. Absent keeps the deployment default or the saved value.
+  optional bool site_enabled = 14;
+  // The requested loopback port for the website, from 1024 to 65535.
+  optional uint32 site_port = 15;
+  // The interval between browser checks while its watches are quiet, from 5 to 120 seconds.
+  optional uint32 site_check_interval_seconds = 16;
 }
 
 // GitMessagesModel is the model that writes commit messages.
@@ -99,6 +105,23 @@ message ServiceSettingsView {
   ServiceSettings settings = 1;
   // The public address that takes effect.
   string effective_public_address = 2;
+  // The website availability last applied by the deployment host.
+  bool effective_site_enabled = 3;
+  // The website port last applied by the deployment host.
+  uint32 effective_site_port = 4;
+  // The progress of applying requested availability and port on the deployment host.
+  SiteApplyState site_apply_state = 5;
+}
+
+// SiteApplyState reports the deployment host's progress for the requested website settings.
+enum SiteApplyState {
+  SITE_APPLY_STATE_UNSPECIFIED = 0;
+  // The requested availability and port are in effect.
+  SITE_APPLY_STATE_APPLIED = 1;
+  // The requested availability or port awaits the deployment host.
+  SITE_APPLY_STATE_PENDING = 2;
+  // The host reported a failed apply. The last effective settings remain in use.
+  SITE_APPLY_STATE_FAILED = 3;
 }
 
 // WatchServiceSettingsRequest asks for the settings and their changes.

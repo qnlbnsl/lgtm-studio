@@ -88,7 +88,7 @@ type MockupServiceClient interface {
 	MarkMockChangesSeen(context.Context, *connect.Request[v1.MarkMockChangesSeenRequest]) (*connect.Response[v1.MarkMockChangesSeenResponse], error)
 	// WatchDesignFile sends the design file of a repository, then each change.
 	WatchDesignFile(context.Context, *connect.Request[v1.WatchDesignFileRequest]) (*connect.ServerStreamForClient[v1.WatchDesignFileResponse], error)
-	// CreateDesignFile creates an empty design file in a repository.
+	// CreateDesignFile asks the repository agent to create or import a design file.
 	CreateDesignFile(context.Context, *connect.Request[v1.CreateDesignFileRequest]) (*connect.Response[v1.CreateDesignFileResponse], error)
 	// OpenDesignEditor returns a short-lived address of the editor of the design file.
 	OpenDesignEditor(context.Context, *connect.Request[v1.OpenDesignEditorRequest]) (*connect.Response[v1.OpenDesignEditorResponse], error)
@@ -264,7 +264,7 @@ type MockupServiceHandler interface {
 	MarkMockChangesSeen(context.Context, *connect.Request[v1.MarkMockChangesSeenRequest]) (*connect.Response[v1.MarkMockChangesSeenResponse], error)
 	// WatchDesignFile sends the design file of a repository, then each change.
 	WatchDesignFile(context.Context, *connect.Request[v1.WatchDesignFileRequest], *connect.ServerStream[v1.WatchDesignFileResponse]) error
-	// CreateDesignFile creates an empty design file in a repository.
+	// CreateDesignFile asks the repository agent to create or import a design file.
 	CreateDesignFile(context.Context, *connect.Request[v1.CreateDesignFileRequest]) (*connect.Response[v1.CreateDesignFileResponse], error)
 	// OpenDesignEditor returns a short-lived address of the editor of the design file.
 	OpenDesignEditor(context.Context, *connect.Request[v1.OpenDesignEditorRequest]) (*connect.Response[v1.OpenDesignEditorResponse], error)

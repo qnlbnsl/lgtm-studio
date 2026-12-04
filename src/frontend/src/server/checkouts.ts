@@ -11,17 +11,18 @@ import { Code, ConnectError, type CallOptions } from '@connectrpc/connect';
 import { timestampMs } from '@bufbuild/protobuf/wkt';
 import {
   CheckoutKind, ConflictChoice, DiffSide, FileEntryKind, FileKind, FileLabel, FileMark, FileService, GitMergeOutcome, GitService,
+  GitRemoteOperation, GitRemoteState,
   type ArchivedFile, type Checkout, type CheckoutRef, type FileDetails, type FileEntry, type GetConflictResponse, type GetCommitResponse,
-  type GitCommitInfo, type GitMergeResult, type GitStatus,
+  type GitCommitInfo, type GitMergeResult, type GitStatus, type OperateGitRemoteRequest,
 } from '@lgtm/api/checkouts';
 import { notify } from '../lib';
 import { t } from '../texts';
 import { offers } from './api';
 import { actionOptions, requestKey } from './agent-actions';
-import { captureSession, expireSession, type SessionScope } from './sync';
+import { captureSession, expireSession, waitForRetry, type SessionScope } from './sync';
 import type { Hunk, GitLine } from '../screens/git';
 
-export { CheckoutKind, ConflictChoice, DiffSide, FileEntryKind, FileKind, FileLabel, FileMark, GitMergeOutcome };
+export { CheckoutKind, ConflictChoice, DiffSide, FileEntryKind, FileKind, FileLabel, FileMark, GitMergeOutcome, GitRemoteOperation, GitRemoteState };
 export type { ArchivedFile, Checkout, CheckoutRef, FileDetails, FileEntry, GitCommitInfo, GitStatus };
 
 /** True when the server answers Files. */
@@ -79,13 +80,24 @@ export interface FolderView { entries: FileEntry[]; truncated: boolean; loaded: 
 export interface DiffView { loaded: boolean; binary: boolean; large: boolean; hunks: Hunk[]; error: string }
 export interface CommitView { loaded: boolean; reply?: GetCommitResponse; error: string }
 export interface ConflictView { loaded: boolean; reply?: GetConflictResponse; error: string; choices: (ConflictChoice | null)[] }
+interface GitRemoteAttempt {
+  key: string;
+  body: Pick<OperateGitRemoteRequest, 'operation' | 'expectedBranch' | 'expectedHead' | 'upstream'>;
+  state: GitRemoteState;
+  error: string;
+}
+
+export function awaitingGitRemote(state: GitRemoteState): boolean {
+  return state === GitRemoteState.PENDING || state === GitRemoteState.UNKNOWN;
+}
+
 export interface CheckoutView {
   key: string;
   /** True after a call found the machine not connected, until the machine answers again. */
   offline: boolean;
   folders: Map<string, FolderView>;
-  status?: GitStatus; statusReading: boolean; statusError: string;
-  commits: GitCommitInfo[]; more: boolean; historyLoaded: boolean; historyReading: boolean; historyError: string;
+  status?: GitStatus; statusRead?: Promise<void> | undefined; statusError: string;
+  commits: GitCommitInfo[]; more: boolean; historyLoaded: boolean; historyRead?: Promise<void> | undefined; historyError: string;
   details: Map<string, CommitView>;
   diffs: Map<string, DiffView>;
   /** The open merge: where it comes from, and every path that was conflicted in it. */
@@ -93,6 +105,8 @@ export interface CheckoutView {
   conflicts: Map<string, ConflictView>;
   blockers?: string[] | undefined;
   busy: boolean;
+  refreshing: boolean;
+  remote?: GitRemoteAttempt;
   /** Counts the answers of status reads, so what depends on the status is read again after each one. */
   statusReads: number;
 }
@@ -118,8 +132,8 @@ function viewOf(key: string): CheckoutView {
   let view = views.get(key);
   if (!view) {
     view = {
-      key, offline: false, folders: new Map(), statusReading: false, statusError: '', commits: [], more: false, historyLoaded: false,
-      historyReading: false, historyError: '', details: new Map(), diffs: new Map(), merge: null, conflicts: new Map(), busy: false, statusReads: 0,
+      key, offline: false, folders: new Map(), statusError: '', commits: [], more: false, historyLoaded: false,
+      historyError: '', details: new Map(), diffs: new Map(), merge: null, conflicts: new Map(), busy: false, refreshing: false, statusReads: 0,
     };
     views.set(key, view);
   }
@@ -369,10 +383,12 @@ const parentOf = (path: string) => path.split('/').slice(0, -1).join('/');
 
 // ---- Git -----------------------------------------------------------------------------
 /** Reads a checkout's status, and its merge's conflicted files when one is open. */
-export async function loadStatus(key: string): Promise<void> {
+export function loadStatus(key: string): Promise<void> {
   const view = checkoutView(key);
-  if (view.statusReading) return;
-  view.statusReading = true; notify();
+  return view.statusRead ??= readStatus(key, view).finally(() => { view.statusRead = undefined; notify(); });
+}
+
+async function readStatus(key: string, view: CheckoutView): Promise<void> {
   try {
     const reply = await read(key, (scope, options) => scope.clients.git.getGitStatus({ checkout: checkoutOf(key) }, options));
     const before = view.status;
@@ -387,14 +403,19 @@ export async function loadStatus(key: string): Promise<void> {
     if (!before || before.head !== reply.status?.head || JSON.stringify(before.changes) !== JSON.stringify(reply.status?.changes)) view.diffs = new Map();
   } catch (error) {
     view.statusError = failure(error);
-  } finally { view.statusReading = false; notify(); }
+  }
 }
 
 /** Reads the newest commits, or the next ones after the last that the page holds. */
-export async function loadHistory(key: string, next = false): Promise<void> {
+export function loadHistory(key: string, next = false): Promise<void> {
   const view = checkoutView(key);
-  if (view.historyReading) return;
-  view.historyReading = true; notify();
+  if (view.historyRead) return view.historyRead;
+  view.historyRead = readHistory(key, view, next).finally(() => { view.historyRead = undefined; notify(); });
+  notify();
+  return view.historyRead;
+}
+
+async function readHistory(key: string, view: CheckoutView, next: boolean): Promise<void> {
   const after = next ? view.commits[view.commits.length - 1]?.hash : undefined;
   try {
     const reply = await read(key, (scope, options) => scope.clients.git.listCommits({ checkout: checkoutOf(key), ...(after && { after }), limit: 30 }, options));
@@ -402,7 +423,79 @@ export async function loadHistory(key: string, next = false): Promise<void> {
     view.more = reply.more; view.historyLoaded = true; view.historyError = '';
   } catch (error) {
     view.historyError = failure(error); view.historyLoaded = true;
-  } finally { view.historyReading = false; notify(); }
+  }
+}
+
+/** Reads the checkout again even when a background read started before the refresh. */
+export async function refreshGit(key: string): Promise<void> {
+  const scope = session();
+  const view = viewOf(key);
+  if (!scope || view.refreshing) return;
+  view.refreshing = true;
+  notify();
+  try {
+    await Promise.all([view.statusRead, view.historyRead]);
+    if (!scope.isCurrent()) return;
+    const diffs = view.diffs;
+    await Promise.all([loadStatus(key), loadHistory(key)]);
+    // Status may leave an unchanged list of paths even though the selected patch changed.
+    if (view.diffs === diffs) view.diffs = new Map();
+  } finally {
+    view.refreshing = false;
+    notify();
+  }
+}
+
+/** Starts a remote operation with the branch, head and destination rendered on the page. */
+export function operateGitRemote(key: string, operation: GitRemoteOperation, shown: GitStatus): void {
+  const scope = session();
+  const view = viewOf(key);
+  if (!scope || !shown.branch || !shown.head || !shown.upstream?.remote || !shown.upstream.ref ||
+      view.offline || view.busy || view.refreshing || (view.remote && awaitingGitRemote(view.remote.state))) return;
+  view.remote = {
+    key: requestKey(),
+    body: { operation, expectedBranch: shown.branch, expectedHead: shown.head, upstream: shown.upstream },
+    state: GitRemoteState.PENDING, error: '',
+  };
+  void settleGitRemote(scope, view, view.remote, false);
+}
+
+/** Reads the receipt by replaying the original request and its key. */
+export function checkGitRemote(key: string): void {
+  const scope = session();
+  const view = viewOf(key);
+  const attempt = view.remote;
+  if (!scope || !attempt || !awaitingGitRemote(attempt.state) || view.offline || view.busy || view.refreshing) return;
+  void settleGitRemote(scope, view, attempt, true);
+}
+
+async function settleGitRemote(scope: SessionScope, view: CheckoutView, attempt: GitRemoteAttempt, checking: boolean): Promise<void> {
+  view.busy = true;
+  attempt.error = '';
+  notify();
+  try {
+    for (const delay of [0, 500, 1000, 2000, 4000]) {
+      if (delay) await waitForRetry(scope.signal, delay);
+      if (!scope.isCurrent()) return;
+      const reply = await read(view.key, (current) => current.clients.git.operateGitRemote(
+        { checkout: checkoutOf(view.key), ...attempt.body },
+        { ...actionOptions(current, attempt.key, current.signal), timeoutMs: 30_000 },
+      ));
+      attempt.state = reply.state === GitRemoteState.UNSPECIFIED ? GitRemoteState.UNKNOWN : reply.state;
+      notify();
+      if (attempt.state !== GitRemoteState.PENDING) break;
+      checking = true;
+    }
+  } catch (error) {
+    // A refusal to check an existing receipt cannot settle the original write.
+    attempt.state = checking || unanswered(error) || (error instanceof ConnectError && error.code === Code.Canceled)
+      ? GitRemoteState.UNKNOWN : GitRemoteState.FAILED;
+    attempt.error = failure(error);
+  } finally {
+    if (scope.isCurrent() && !awaitingGitRemote(attempt.state)) await refreshGit(view.key);
+    view.busy = false;
+    notify();
+  }
 }
 
 /** Reads one commit's message and files, once. */

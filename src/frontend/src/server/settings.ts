@@ -12,26 +12,33 @@ import {
   GithubAs, ProjectSettingsSchema, type Project as ProjectRecord, type ProjectSettings,
 } from '@lgtm/api/projects';
 import {
-  ServiceSettingsSchema, SettingsService, UpdateCheck, VaultState,
+  ServiceSettingsSchema, SettingsService, SiteApplyState, UpdateCheck, VaultState,
   type CheckForUpdateResponse, type GetServerStatusResponse, type ServiceSettings, type WatchServiceSettingsResponse,
 } from '@lgtm/api/settings';
 import { update } from '../lib';
 import { t } from '../texts';
 import { offers } from './api';
 import { actionOptions, requestKey } from './agent-actions';
-import { captureSession, expireSession, followWatch, projectRecord, reason, type SessionScope, type WatchFeed } from './sync';
+import { captureSession, expireSession, followWatch, projectRecord, reason, setWebsiteCheckInterval, type SessionScope, type WatchFeed } from './sync';
 
-export { GithubAs, UpdateCheck, VaultState };
+export { GithubAs, SiteApplyState, UpdateCheck, VaultState };
 export type { CheckForUpdateResponse, GetServerStatusResponse, ProjectSettings, ServiceSettings };
 
 /** True when the server answers the settings of the service. */
 export const settingsOffered = (): boolean => offers(SettingsService.typeName);
 
 // ---- the session ---------------------------------------------------------------------
+interface SettingsRecord {
+  settings: ServiceSettings;
+  effective: string;
+  siteEnabled: boolean;
+  sitePort: number;
+  siteApplyState: SiteApplyState;
+}
 interface Held {
   scope: SessionScope;
   feed: WatchFeed;
-  record?: { settings: ServiceSettings; effective: string };
+  record?: SettingsRecord;
   saving: boolean;
 }
 let held: Held | undefined;
@@ -49,7 +56,15 @@ function current(): Held | undefined {
   void followWatch(scope, mine.feed, (signal) => scope.clients.settings.watchServiceSettings({}, { signal }), (_s, frame: WatchServiceSettingsResponse) => {
     const { change } = frame;
     const view = change.case === 'all' ? change.value.views[0] : change.case === 'saved' ? change.value : undefined;
-    if (view?.settings) mine.record = { settings: view.settings, effective: view.effectivePublicAddress };
+    if (view?.settings) {
+      mine.record = {
+        settings: view.settings, effective: view.effectivePublicAddress,
+        siteEnabled: view.effectiveSiteEnabled, sitePort: view.effectiveSitePort, siteApplyState: view.siteApplyState,
+      };
+      if (view.siteApplyState !== SiteApplyState.UNSPECIFIED) {
+        setWebsiteCheckInterval(scope, view.settings.siteCheckIntervalSeconds ?? 15, view.effectiveSiteEnabled);
+      }
+    }
   });
   return mine;
 }
@@ -89,7 +104,7 @@ export const failure = (error: unknown): string => reason(error);
 
 // ---- the settings of the service ----------------------------------------------------------
 /** The settings and the public address that takes effect, once the watch sent them. Reading starts the watch. */
-export function serviceSettings(): { settings: ServiceSettings; effective: string } | undefined {
+export function serviceSettings(): SettingsRecord | undefined {
   return current()?.record;
 }
 
@@ -114,7 +129,10 @@ export async function saveServiceSettings(edit: (next: ServiceSettings) => void)
       (scope, options) => scope.clients.settings.setServiceSettings({ baseRevision: record.settings.revision, settings: next }, options));
     // The reply holds the new revision. The watch sends the same record, with the address that takes effect.
     if (held === mine && reply.settings && (!mine.record || mine.record.settings.revision < reply.settings.revision)) {
-      mine.record = { settings: reply.settings, effective: mine.record?.effective ?? '' };
+      mine.record = { ...record, settings: reply.settings };
+      if (record.siteApplyState !== SiteApplyState.UNSPECIFIED) {
+        setWebsiteCheckInterval(mine.scope, reply.settings.siteCheckIntervalSeconds ?? 15, record.siteEnabled);
+      }
     }
     return { stored: true };
   } catch (error) {

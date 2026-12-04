@@ -3,12 +3,12 @@
 // lead, and the views on the right show the main checkout: its command center, its design, its
 // files and its Git. The command center lists the projects, so there is no second list of them.
 import type { ComponentChildren, ComponentType } from 'preact';
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useId, useRef, useState } from 'preact/hooks';
 import { PermissionLevel } from '@lgtm/api/agents';
-import { Icon, cx, href } from '../lib';
+import { Icon, cx, go, href, store } from '../lib';
 import { byId, mainOf, PERMISSION_MODES, HARNESSES } from '../data';
 import * as act from '../actions';
-import { Empty, NotConnected, Tabs, type TabItem } from '../ui';
+import { Dialog, Empty, NotConnected, registerDialog, Tabs, type TabItem } from '../ui';
 import { ProjectShell, TalkToggle } from './mission';
 import { RepoDesign } from './design';
 import { BrowserPage, previewsOffered } from './browser';
@@ -30,9 +30,12 @@ import { currentChoices, repositoryAgentOf } from '../server/agent-records';
 import { agentActionFailure, agentActionUnresolved } from '../server/agent-copy';
 import type { ProjectIntent } from '../server/agent-actions';
 import { repoTracking, repositoryAgentIntent, startRepositoryAgent } from '../server/repositories';
+import { defaultFolderMachine } from '../server/folders';
 import { captureSession, expireSession, reason } from '../server/sync';
 import { RepoTests } from './tests';
 import { testsOffered } from '../server/tests';
+import { actionsOffered } from '../server/actions';
+import { ServerActionsTab } from './workflow';
 import { AgentFilesPage, agentFilesOffered } from '../agent-files';
 
 /** The shell that puts an agent's conversation beside the views. The application passes it in. */
@@ -42,7 +45,7 @@ export type AgentShell = ComponentType<{
 }>;
 
 const PAGES: [string, string][] = [['screens', 'Screens'], ['file', t('repo.pages.design_file')], ['browser', 'Browser'], ['architecture', 'Architecture']];
-const TITLES: Record<string, string> = { center: t('repo.titles.center'), board: t('repo.titles.board'), design: t('repo.titles.design'), files: t('repo.titles.files'), git: t('repo.titles.git'), tests: t('tests.view.title') };
+const TITLES: Record<string, string> = { center: t('repo.titles.center'), board: t('repo.titles.board'), design: t('repo.titles.design'), files: t('repo.titles.files'), git: t('repo.titles.git'), tests: t('tests.view.title'), actions: t('workflow.runs.actions') };
 const REPO_TABS: TabItem[] = [
   { id: 'center', label: 'Command center', icon: 'layout-dashboard', short: true },
   { id: 'board', label: 'Board' },
@@ -61,6 +64,8 @@ function isWatchedRepositoryPage(parts: Route['parts'], child: string): boolean 
     case 'files':
     case 'git':
       return true;
+    case 'actions':
+      return parts.length <= 3 && actionsOffered();
     case 'tests':
       return parts.length <= 3 && testsOffered();
     case 'settings':
@@ -93,7 +98,8 @@ export function RepoView({ s, repoId, route, shell: Shell }: { s: State; repoId:
   const testsTab = s.server.repositoryMode && testsOffered();
   // A repository's Settings hold its level of agent files (stage 2, part 10).
   const settingsTab = s.server.repositoryMode && agentFilesOffered();
-  const repoTabs = [...REPO_TABS, ...(testsTab ? [{ id: 'tests', label: t('tests.view.tab') }] : []), ...(settingsTab ? [{ id: 'settings', label: t('agent_files.settings_tab') }] : [])];
+  const actionsTab = s.server.repositoryMode && actionsOffered();
+  const repoTabs = [...REPO_TABS, ...(actionsTab ? [{ id: 'actions', label: TITLES.actions! }] : []), ...(testsTab ? [{ id: 'tests', label: t('tests.view.tab') }] : []), ...(settingsTab ? [{ id: 'settings', label: t('agent_files.settings_tab') }] : [])];
   const tab = terminal || repoTabs.some(({ id }) => id === child) ? child : 'center';
   const title = terminal ? t('repo.repo_view.terminal') : tab === 'settings' ? t('agent_files.settings_tab') : TITLES[tab];
   useEffect(() => { if (!r) return undefined; document.title = `${title} · ${r.name} · LGTM Studio`; return () => { document.title = 'LGTM Studio'; }; }, [title, r?.name]);
@@ -126,8 +132,11 @@ export function RepoView({ s, repoId, route, shell: Shell }: { s: State; repoId:
       </nav>
       <AgentFilesPage s={s} levelKey={{ repositoryId: r.id }} repositoryId={r.id} />
     </div> : null;
+    // Actions lists workflows from the same first main checkout as the server.
+    const actionFolder = r.folderRecords.reduce((first, folder) => folder.id < first.id ? folder : first);
     // Files and Git show the main checkout when the server answers them.
-    const code = terminal ? null : tab === 'tests' && testsTab ? <RepoTests s={s} repo={r} route={route} /> : tab === 'files' && filesOffered() ? <ServerFilesTab s={s} place={{ repositoryId: r.id }} base={`/r/${r.id}`} name={r.name} route={route} />
+    const code = terminal ? null : tab === 'actions' && actionsTab ? <ServerActionsTab s={s} route={route} place={{ repositoryId: r.id }} folderId={actionFolder.id} />
+      : tab === 'tests' && testsTab ? <RepoTests s={s} repo={r} route={route} /> : tab === 'files' && filesOffered() ? <ServerFilesTab s={s} place={{ repositoryId: r.id }} base={`/r/${r.id}`} name={r.name} route={route} />
       : tab === 'git' && gitOffered() ? <GitTab s={s} project={mainOf(s, r)} place={{ repositoryId: r.id }} />
       : tab === 'design' && (mockupsOffered() || previewsOffered() || mapsOffered()) ? <ServerDesignTab s={s} place={mainOf(s, r)} base={`/r/${r.id}/design`} route={route} /> : null;
     // On a server that runs agents, the repository agent talks to the owner beside the views, as a project lead does.
@@ -205,11 +214,29 @@ export function RepoView({ s, repoId, route, shell: Shell }: { s: State; repoId:
 const DEFAULT_HARNESS = 'claude';
 interface StartPick { harness?: string; modelId?: string; effortId?: string; permissionLevel: PermissionLevel }
 
-function StartRepositoryAgent({ s, r }: { s: State; r: Repo }) {
+registerDialog('start-repository-agent', ({ d, s }) => {
+  const repo = byId(s.repos, d.repo);
+  const agent = repo && repositoryAgentOf(s, repo.id);
+  const finish = () => {
+    if (!repo || store.state.dialog !== d) return;
+    act.closeDialog();
+    go(`/r/${repo.id}`);
+  };
+  useEffect(() => { if (agent) finish(); }, [agent]);
+  if (!repo || agent) return null;
+  return <Dialog title={t('repositories.page.start_repository_agent')} onClose={act.closeDialog}>
+    <StartRepositoryAgent s={s} r={repo} preferredMachine={d.machine} onStarted={finish} />
+  </Dialog>;
+});
+
+function StartRepositoryAgent({ s, r, preferredMachine, onStarted }: {
+  s: State; r: Repo; preferredMachine?: Id; onStarted?: () => void;
+}) {
   const [scope] = useState(captureSession);
+  const prefix = useId();
   const machines = s.machines.filter((m) => r.folderRecords?.some((f) => f.clientId === m.id));
   const [goal, setGoal] = useState('');
-  const [clientId, setClientId] = useState(() => (machines.find((m) => m.status === 'online') ?? machines[0])?.id ?? '');
+  const [clientId, setClientId] = useState(() => defaultFolderMachine(machines, preferredMachine) || machines[0]?.id || '');
   const [pick, setPick] = useState<StartPick>({ permissionLevel: PermissionLevel.AUTOMATIC_REVIEW });
   const [phase, setPhase] = useState<'idle' | 'sending' | 'started'>('idle');
   const [feedback, setFeedback] = useState('');
@@ -250,6 +277,7 @@ function StartRepositoryAgent({ s, r }: { s: State; r: Repo }) {
       // The agent joins through the watches, and its conversation then takes this column's place.
       intent.current = null;
       setPhase('started');
+      onStarted?.();
     } catch (e) {
       if (expireSession(scope, e)) return;
       const unresolved = agentActionUnresolved(e);
@@ -264,29 +292,29 @@ function StartRepositoryAgent({ s, r }: { s: State; r: Repo }) {
   </div>;
   return <form class="col" style="gap:var(--space-3);padding:var(--space-4);overflow:auto;min-height:0" aria-busy={phase !== 'idle'}
     onSubmit={(e) => { e.preventDefault(); void start(); }}>
-    <h2 class="page-title">{t('repositories.page.repository_agent')}</h2>
+    {!onStarted && <h2 class="page-title">{t('repositories.page.repository_agent')}</h2>}
     {setupFailure && <p class="error-text" data-setup-failure style="margin:0;overflow-wrap:anywhere">{setupFailure}</p>}
-    {field('ra-goal', t('repositories.page.first_message'), <textarea id="ra-goal" class="textarea" rows={4} value={goal}
+    {field(prefix + '-goal', t('repositories.page.first_message'), <textarea id={prefix + '-goal'} class="textarea" rows={4} value={goal}
       onInput={(e) => { const value = e.currentTarget.value; edit(() => setGoal(value)); }} />)}
-    {field('ra-machine', t('repositories.page.run_on'), <select id="ra-machine" class="select" value={clientId}
+    {field(prefix + '-machine', t('repositories.page.run_on'), <select id={prefix + '-machine'} class="select" value={clientId}
       onChange={(e) => { const value = e.currentTarget.value; edit(() => { setClientId(value); setPick({ permissionLevel: pick.permissionLevel }); }); }}>
       {machines.map((m) => <option key={m.id} value={m.id} disabled={m.status !== 'online'}>{m.name}</option>)}
     </select>)}
-    {field('ra-harness', t('repositories.page.harness'), <select id="ra-harness" class="select" value={harness ?? ''} disabled={!options.length}
+    {field(prefix + '-harness', t('repositories.page.harness'), <select id={prefix + '-harness'} class="select" value={harness ?? ''} disabled={!options.length}
       onChange={(e) => { const value = e.currentTarget.value; edit(() => setPick({ harness: value, permissionLevel: pick.permissionLevel })); }}>
       {options.map((c) => <option key={c.harness} value={c.harness}>{HARNESSES[c.harness]?.name ?? c.harness}</option>)}
     </select>)}
-    {field('ra-model', t('repositories.page.model'), <select id="ra-model" class="select" value={pick.modelId ?? ''} disabled={!description}
+    {field(prefix + '-model', t('repositories.page.model'), <select id={prefix + '-model'} class="select" value={pick.modelId ?? ''} disabled={!description}
       onChange={(e) => { const value = e.currentTarget.value; edit(() => setPick({ ...pick, harness, modelId: value || undefined, effortId: undefined } as StartPick)); }}>
       <option value="">{t('repositories.page.harness_default')}</option>
       {models.map((m) => <option key={m.id} value={m.id}>{m.label || m.id}</option>)}
     </select>)}
-    {field('ra-effort', t('repositories.page.effort'), <select id="ra-effort" class="select" value={pick.effortId ?? ''} disabled={!efforts.length}
+    {field(prefix + '-effort', t('repositories.page.effort'), <select id={prefix + '-effort'} class="select" value={pick.effortId ?? ''} disabled={!efforts.length}
       onChange={(e) => { const value = e.currentTarget.value; edit(() => setPick({ ...pick, harness, effortId: value || undefined } as StartPick)); }}>
       <option value="">{t('repositories.page.harness_default')}</option>
       {efforts.map((o) => <option key={o.id} value={o.id}>{o.label || o.id}</option>)}
     </select>)}
-    {field('ra-level', t('repositories.page.permission'), <select id="ra-level" class="select" value={String(pick.permissionLevel)}
+    {field(prefix + '-level', t('repositories.page.permission'), <select id={prefix + '-level'} class="select" value={String(pick.permissionLevel)}
       onChange={(e) => { const value = Number(e.currentTarget.value) as PermissionLevel; edit(() => setPick({ ...pick, permissionLevel: value })); }}>
       {PERMISSION_MODES.map((mode, i) => <option key={mode} value={String(i + 1)}>{mode}</option>)}
     </select>)}

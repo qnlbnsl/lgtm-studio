@@ -56,7 +56,8 @@ func (s *acpSession) setChoices(ctx context.Context, model string, effort *strin
 	c.mu.Lock()
 	configured, modelOption, effortOption, previous := c.configured, c.model, c.effort, c.current
 	c.mu.Unlock()
-	if !configured || !modelOption.offers(model) || effort != nil && !acpIdentifier(effortOption.ID, 128) {
+	if !configured || !modelOption.offers(model) ||
+		s.harness != antigravityHarness && effort != nil && !acpIdentifier(effortOption.ID, 128) {
 		return false
 	}
 	current, err := s.changeOption(ctx, modelOption.ID, model)
@@ -69,6 +70,15 @@ func (s *acpSession) setChoices(ctx context.Context, model string, effort *strin
 	s.recordChoices(current)
 	if effort == nil {
 		return true
+	}
+	if s.harness == antigravityHarness {
+		c.mu.Lock()
+		effortOption = c.effort
+		c.mu.Unlock()
+		if !effortOption.offers(*effort) {
+			s.restoreModel(ctx, modelOption.ID, previous.model)
+			return false
+		}
 	}
 	current, err = s.changeOption(ctx, effortOption.ID, *effort)
 	if err != nil || current.model != model || current.effort != *effort {

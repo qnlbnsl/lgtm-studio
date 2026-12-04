@@ -30,7 +30,7 @@ const (
 )
 
 // usageHarnesses are the harnesses whose accounts the server keeps.
-var usageHarnesses = []string{"claude", "codex", "gemini", "cursor"}
+var usageHarnesses = []string{"claude", "codex", "antigravity", "cursor"}
 
 func supportedHarness(harness string) bool {
 	return slices.Contains(usageHarnesses, harness)
@@ -77,6 +77,7 @@ type Account struct {
 	OrdinaryUsageAllowed *bool
 	Denied               bool
 	Limits               []Limit
+	ObservationRevision  int64
 }
 
 // ReadSignInAccount reads the account row of a sign-in, if a machine described it, with the
@@ -108,7 +109,7 @@ func isWindowlessSignIn(ctx context.Context, q machines.Querier, signInID, harne
 	}
 	var windowless bool
 	err := q.QueryRow(ctx, `SELECT EXISTS (SELECT FROM sign_ins
-WHERE id = $1 AND harness = $2 AND (kind IN ('key', 'platform') OR harness IN ('gemini', 'cursor')))`,
+WHERE id = $1 AND harness = $2 AND (kind IN ('key', 'platform') OR harness IN ('antigravity', 'cursor')))`,
 		signInID, harness).Scan(&windowless)
 	return windowless, err
 }
@@ -146,27 +147,27 @@ func (a Account) Blocks(now time.Time, modelID string) bool {
 		if limit.ModelID != "" && modelID != "" && limit.ModelID != modelID {
 			continue
 		}
-		reset := limit.ResetsAt
-		if reset != nil && !now.Before(*reset) {
-			// After its reset the reading is history, and the window is unknown.
-			continue
-		}
-		if limit.Signal == linkv1.LimitSignal_LIMIT_SIGNAL_REJECTED {
-			return true
-		}
-		if limit.UsedBasisPoints == nil || *limit.UsedBasisPoints < SkipBasisPoints {
-			continue
-		}
-		if reset != nil || now.Sub(limit.ObservedAt) < UnreadAfter {
+		if limit.blocks(now) {
 			return true
 		}
 	}
 	return false
 }
 
+func (limit Limit) blocks(now time.Time) bool {
+	if limit.ResetsAt != nil && !now.Before(*limit.ResetsAt) {
+		return false
+	}
+	return limit.Signal == linkv1.LimitSignal_LIMIT_SIGNAL_REJECTED ||
+		(limit.UsedBasisPoints != nil && *limit.UsedBasisPoints >= SkipBasisPoints &&
+			(limit.ResetsAt != nil || now.Sub(limit.ObservedAt) < UnreadAfter))
+}
+
 func readAccounts(ctx context.Context, q machines.Querier, where string, args ...any) ([]Account, error) {
 	rows, err := q.Query(ctx, `
-SELECT a.id, a.machine_id, a.harness, a.account_id, a.signed_in, a.observed_at, a.ordinary_usage_allowed, a.denied
+SELECT a.id, a.machine_id, a.harness, a.account_id, a.signed_in, a.observed_at,
+       CASE WHEN NOT a.ordinary_restriction_cleared THEN a.ordinary_usage_allowed END,
+       a.denied, a.observation_revision
 FROM usage_accounts AS a `+where+` ORDER BY a.id COLLATE "C"`, args...)
 	if err != nil {
 		return nil, err
@@ -174,7 +175,7 @@ FROM usage_accounts AS a `+where+` ORDER BY a.id COLLATE "C"`, args...)
 	accounts, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (Account, error) {
 		var account Account
 		err := row.Scan(&account.ID, &account.MachineID, &account.Harness, &account.AccountID, &account.SignedIn,
-			&account.ObservedAt, &account.OrdinaryUsageAllowed, &account.Denied)
+			&account.ObservedAt, &account.OrdinaryUsageAllowed, &account.Denied, &account.ObservationRevision)
 		if signInID, ok := signInOfSlot(account.ID); ok && account.Denied && account.ObservedAt != nil &&
 			account.AccountID == windowlessAccountID(signInID) && time.Since(*account.ObservedAt) >= windowlessQuotaPeriod {
 			account.Denied = false
@@ -191,7 +192,8 @@ FROM usage_accounts AS a `+where+` ORDER BY a.id COLLATE "C"`, args...)
 	}
 	rows, err = q.Query(ctx, `
 SELECT account_row, key, model_id, window_minutes, used_basis_points, observed_at, resets_at, signal
-FROM usage_limits WHERE account_row = ANY($1) ORDER BY account_row COLLATE "C", key COLLATE "C", model_id COLLATE "C"`, ids)
+FROM usage_limits WHERE account_row = ANY($1) AND NOT restriction_cleared
+ORDER BY account_row COLLATE "C", key COLLATE "C", model_id COLLATE "C"`, ids)
 	if err != nil {
 		return nil, err
 	}
@@ -389,11 +391,6 @@ ON CONFLICT (sign_in_id, machine_id) DO UPDATE SET account_id = EXCLUDED.account
 // it; the identifiers of every machine are in usage_sign_in_accounts. reset drops the readings, the
 // provider's decision and a denial, as for a changed account.
 func ensureSignInSlot(ctx context.Context, tx *store.Tx, id, harness string, accountID *string, reset bool) error {
-	if reset {
-		if _, err := tx.Exec(ctx, "DELETE FROM usage_limits WHERE account_row = $1", id); err != nil {
-			return err
-		}
-	}
 	initial := ""
 	if accountID != nil {
 		initial = *accountID
@@ -406,11 +403,17 @@ ON CONFLICT (id) DO UPDATE SET
     signed_in = true,
     observed_at = CASE WHEN $5 THEN NULL ELSE usage_accounts.observed_at END,
     ordinary_usage_allowed = CASE WHEN $5 THEN NULL ELSE usage_accounts.ordinary_usage_allowed END,
+    ordinary_restriction_cleared = CASE WHEN $5 THEN false ELSE usage_accounts.ordinary_restriction_cleared END,
     denied = CASE WHEN $5 THEN false ELSE usage_accounts.denied END
 WHERE NOT usage_accounts.signed_in OR $5 OR ($4 AND usage_accounts.account_id = '')`,
 		id, harness, initial, accountID != nil, reset)
 	if err != nil || tag.RowsAffected() == 0 {
 		return err
+	}
+	if reset {
+		if _, err := tx.Exec(ctx, "DELETE FROM usage_limits WHERE account_row = $1", id); err != nil {
+			return err
+		}
 	}
 	return recordAccount(ctx, tx, id, store.Saved)
 }
@@ -420,8 +423,18 @@ WHERE NOT usage_accounts.signed_in OR $5 OR ($4 AND usage_accounts.account_id = 
 // The newest reading of each window wins, whichever machine sent it (rule 48).
 func applySignInReading(ctx context.Context, tx *store.Tx, machineID, signInID string, reading *linkv1.AccountUsageObserved) error {
 	accountID, err := signInAccountOn(ctx, tx, signInID, machineID)
-	if err != nil || accountID == "" || accountID != reading.GetAccountId() || accountID == windowlessAccountID(signInID) {
+	if err != nil || accountID == "" || accountID != reading.GetAccountId() {
 		return err
+	}
+	if accountID == windowlessAccountID(signInID) {
+		if reading.GetHarness() == "antigravity" && len(reading.GetLimits()) == 1 {
+			limit := reading.GetLimits()[0]
+			if limit.GetSignal() == linkv1.LimitSignal_LIMIT_SIGNAL_REJECTED &&
+				limit.ModelId == nil && limit.WindowMinutes == nil && limit.UsedBasisPoints == nil && limit.ResetsAt == nil {
+				return setWindowlessQuota(ctx, tx, signInID, reading.GetHarness(), true)
+			}
+		}
+		return nil
 	}
 	return storeReading(ctx, tx, SignInSlotID(signInID), reading)
 }
@@ -567,15 +580,15 @@ func signOut(ctx context.Context, tx *store.Tx, machineID, harness string) error
 
 func resetAccount(ctx context.Context, tx *store.Tx, machineID, harness, accountID string, signedIn bool) error {
 	id := SlotID(machineID, harness)
-	if _, err := tx.Exec(ctx, "DELETE FROM usage_limits WHERE account_row = $1", id); err != nil {
-		return err
-	}
 	_, err := tx.Exec(ctx, `
 INSERT INTO usage_accounts (id, machine_id, harness, account_id, signed_in) VALUES ($1, $2, $3, $4, $5)
 ON CONFLICT (id) DO UPDATE SET account_id = EXCLUDED.account_id, signed_in = EXCLUDED.signed_in,
-    observed_at = NULL, ordinary_usage_allowed = NULL, denied = false`,
+    observed_at = NULL, ordinary_usage_allowed = NULL, ordinary_restriction_cleared = false, denied = false`,
 		id, machineID, harness, accountID, signedIn)
 	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, "DELETE FROM usage_limits WHERE account_row = $1", id); err != nil {
 		return err
 	}
 	return recordAccount(ctx, tx, id, store.Saved)
@@ -608,7 +621,7 @@ func storeReading(ctx context.Context, tx *store.Tx, id string, reading *linkv1.
 	var newest *time.Time
 	var allowed *bool
 	err := tx.QueryRow(ctx, `
-SELECT signed_in, observed_at, ordinary_usage_allowed, denied FROM usage_accounts WHERE id = $1`, id).
+SELECT signed_in, observed_at, ordinary_usage_allowed, denied FROM usage_accounts WHERE id = $1 FOR NO KEY UPDATE`, id).
 		Scan(&signedIn, &newest, &allowed, &denied)
 	if errors.Is(err, pgx.ErrNoRows) || (err == nil && !signedIn) {
 		return nil
@@ -642,7 +655,7 @@ INSERT INTO usage_limits (account_row, key, model_id, window_minutes, used_basis
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 ON CONFLICT (account_row, key, model_id) DO UPDATE SET window_minutes = EXCLUDED.window_minutes,
     used_basis_points = EXCLUDED.used_basis_points, observed_at = EXCLUDED.observed_at,
-    resets_at = EXCLUDED.resets_at, signal = EXCLUDED.signal`,
+    resets_at = EXCLUDED.resets_at, signal = EXCLUDED.signal, restriction_cleared = false`,
 			id, limit.GetKey(), limit.GetModelId(), signed(limit.WindowMinutes), signed(limit.UsedBasisPoints),
 			observedAt, resets, int16(limit.GetSignal()))
 		if err != nil {
@@ -662,8 +675,9 @@ ON CONFLICT (account_row, key, model_id) DO UPDATE SET window_minutes = EXCLUDED
 		denied = false
 	}
 	_, err = tx.Exec(ctx, `
-UPDATE usage_accounts SET observed_at = $2, ordinary_usage_allowed = $3, denied = $4 WHERE id = $1`,
-		id, observedAt, allowed, denied)
+UPDATE usage_accounts SET observed_at = $2, ordinary_usage_allowed = $3, denied = $4,
+    ordinary_restriction_cleared = ordinary_restriction_cleared AND NOT $5 WHERE id = $1`,
+		id, observedAt, allowed, denied, reading.OrdinaryUsageAllowed != nil)
 	if err != nil {
 		return err
 	}
@@ -711,14 +725,23 @@ SELECT sign_in_id FROM usage_sign_in_accounts WHERE machine_id = $1 AND account_
 	case !errors.Is(err, pgx.ErrNoRows):
 		return err
 	}
+	// Take the account lock before reading its windows. A concurrent clear can change them.
+	err = tx.QueryRow(ctx, "SELECT id FROM usage_accounts WHERE id = $1 FOR NO KEY UPDATE", id).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
 	tag, err := tx.Exec(ctx, `
-UPDATE usage_accounts AS a SET denied = true
-WHERE a.id = $1 AND (a.account_id = $2 OR a.id <> a.machine_id) AND a.signed_in
-  AND NOT a.denied AND NOT EXISTS (
+UPDATE usage_accounts AS a SET denied = a.denied OR NOT EXISTS (
     SELECT FROM usage_limits AS l
-    WHERE l.account_row = a.id AND (l.signal = $3 OR l.used_basis_points >= $4)
+    WHERE l.account_row = a.id AND NOT l.restriction_cleared
+      AND (l.signal = $3 OR l.used_basis_points >= $4)
       AND (l.resets_at IS NULL OR l.resets_at > clock_timestamp())
-)`, id, accountID, int16(linkv1.LimitSignal_LIMIT_SIGNAL_REJECTED), exhaustedBasisPoints)
+)
+WHERE a.id = $1 AND (a.account_id = $2 OR a.id <> a.machine_id) AND a.signed_in`,
+		id, accountID, int16(linkv1.LimitSignal_LIMIT_SIGNAL_REJECTED), exhaustedBasisPoints)
 	if err != nil || tag.RowsAffected() == 0 {
 		return err
 	}

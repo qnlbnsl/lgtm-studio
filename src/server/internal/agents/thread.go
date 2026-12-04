@@ -32,7 +32,7 @@ type detailedThreadItemRow struct {
 	originAgentID *string
 	// requestID names the request of a request's card.
 	requestID *string
-	// references are the tasks and statements that a message names, as markMessageItem stores them.
+	// references are the pointers that a message names, as markMessageItem stores them.
 	references []string
 	// postID names the post that a delivered message carries.
 	postID *string
@@ -75,6 +75,7 @@ func scanDetailedThreadItem(row pgx.Row) (*webv1.ThreadItem, error) {
 const (
 	taskReferencePrefix      = "task:"
 	statementReferencePrefix = "statement:"
+	fileReferencePrefix      = "file:"
 	// attachmentReferencePrefix marks the record of a file that the owner attached to the message,
 	// kept beside the references in the message's order. A sent attachment's record never
 	// changes, so the thread reads it without the Attachments part. Stage 2, part 8.
@@ -120,6 +121,14 @@ func threadMessageReferences(stored []string) []*webv1.MessageReference {
 	for _, ref := range stored {
 		if id, found := strings.CutPrefix(ref, taskReferencePrefix); found {
 			references = append(references, &webv1.MessageReference{Target: &webv1.MessageReference_TaskId{TaskId: id}})
+			continue
+		}
+		if encoded, found := strings.CutPrefix(ref, fileReferencePrefix); found {
+			data, err := base64.RawURLEncoding.DecodeString(encoded)
+			file := new(webv1.MessageFileReference)
+			if err == nil && proto.Unmarshal(data, file) == nil && file.GetCheckoutAgentId() != "" && file.GetPath() != "" {
+				references = append(references, &webv1.MessageReference{Target: &webv1.MessageReference_File{File: file}})
+			}
 			continue
 		}
 		number, err := strconv.ParseUint(strings.TrimPrefix(ref, statementReferencePrefix), 10, 32)

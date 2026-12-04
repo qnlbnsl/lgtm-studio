@@ -10,12 +10,13 @@ Environment=COMPOSE_PROJECT_NAME=@LGTM_STACK_NAME@
 Environment=LGTM_IMAGE_TAG=@LGTM_STACK_NAME@
 Environment=LGTM_STACK_STATE_DIR=@LGTM_STACK_STATE_DIR@
 Environment=COMPOSE_ENV_FILES=@LGTM_STACK_SETTINGS@
+Environment=LGTM_WEBSITE_ADMIN_FILE=@LGTM_STACK_ADMIN_FILE@
 Environment=PATH=@LGTM_STACK_PATH@
 UnsetEnvironment=COMPOSE_FILE
 # A start never builds, so a changed checkout reaches the stack only through an update.
 ExecStart=@LGTM_STACK_REPO@/deploy/up.sh --no-build
 # The stop keeps the PostgreSQL volume and the state folder.
-ExecStop=@LGTM_STACK_DOCKER@ compose -f @LGTM_STACK_REPO@/deploy/compose.yaml down
+ExecStop=@LGTM_STACK_DOCKER@ compose -f @LGTM_STACK_REPO@/deploy/compose.yaml --profile website-port down
 # Docker can start later than the user's service manager at boot, so a failed start is retried.
 Restart=on-failure
 RestartSec=15

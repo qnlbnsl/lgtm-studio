@@ -71,10 +71,10 @@ type harnessProfile struct {
 	resolver func(r *Runner) func(context.Context, bool) (adapterLaunch, error)
 }
 
-// harnessProfiles holds the profile of each harness by its slug. The profiles of Gemini and Cursor
-// are added by their own work items.
+// harnessProfiles holds the profile of each harness by its slug.
 var harnessProfiles = map[string]*harnessProfile{
-	cursorHarness: cursorProfile,
+	cursorHarness:      cursorProfile,
+	antigravityHarness: antigravityProfile,
 	claudeHarness: {
 		name:              claudeHarness,
 		levelModes:        [5]string{"plan", "default", "acceptEdits", "auto", "bypassPermissions"},

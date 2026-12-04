@@ -2,6 +2,7 @@ package agents
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/binary"
 	"errors"
 	"math"
@@ -20,6 +21,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/api"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/attachments"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/checkouts"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
@@ -51,12 +53,12 @@ func (s *Service) SendMessage(ctx context.Context, req *connect.Request[webv1.Se
 	if !validMessageText(body) && (len(attachmentIDs) == 0 || (body != "" && !validLeadReportText(body, messageTextLimit))) {
 		return nil, agentActionError(connect.CodeInvalidArgument, "The goal or message is invalid.")
 	}
-	refs, err := s.checkMessageReferences(ctx, agentID, body, req.Msg.GetReferences())
+	refs, err := encodeMessageReferences(agentID, req.Msg.GetReferences())
 	if err != nil {
 		return nil, err
 	}
 	sendNow := req.Msg.GetSendNow()
-	fingerprint := append(append([]string{body}, refs.ordered...), attachmentFingerprint(attachmentIDs)...)
+	fingerprint := append(append([]string{body}, refs...), attachmentFingerprint(attachmentIDs)...)
 	if sendNow {
 		fingerprint = append(fingerprint, sendNowReference)
 	}
@@ -79,7 +81,7 @@ func (s *Service) SendMessage(ctx context.Context, req *connect.Request[webv1.Se
 			if err := attachments.MarkSent(ctx, tx, agentID, *lead.startID, delivered.Item, files.IDs); err != nil {
 				return err
 			}
-			stored := append(refs.ordered, attachmentReferences(files.Thread)...)
+			stored := append(refs, attachmentReferences(files.Thread)...)
 			if sendNow && lead.activeTurn != nil {
 				stored = append(stored, sendNowReference)
 			}
@@ -104,62 +106,40 @@ func attachmentFingerprint(ids []string) []string {
 // maxMessageReferences is the most references that one message of the owner carries.
 const maxMessageReferences = 16
 
-// messageReferences are the tasks and the statements of the end result that a message names, each
-// in the message's order.
-type messageReferences struct {
-	taskIDs    []string
-	statements []uint32
-	// ordered holds every reference in the message's order, marked with its kind, as the request's
-	// fingerprint and the message's thread item keep it.
-	ordered []string
-}
-
-// checkMessageReferences checks the references of the owner's message before the keyed write, and
-// returns the tasks and statements that they name. A reference names a task of the agent's
-// project, or a statement of the project's end result by its number. A message and the block of its
-// references together stay within the limit of a message. A reference that breaks a rule is
-// refused with invalid_argument.
-func (s *Service) checkMessageReferences(ctx context.Context, agentID, body string, refs []*webv1.MessageReference) (messageReferences, error) {
-	var named messageReferences
-	if len(refs) == 0 {
-		return named, nil
-	}
+// encodeMessageReferences checks the request shape and encodes references in their selected order.
+// The transaction checks mutable records after looking for a matching receipt.
+func encodeMessageReferences(agentID string, refs []*webv1.MessageReference) ([]string, error) {
 	if len(refs) > maxMessageReferences {
-		return named, agentActionError(connect.CodeInvalidArgument, "A message names at most 16 tasks and statements.")
+		return nil, agentActionError(connect.CodeInvalidArgument, "A message names at most 16 references.")
 	}
+	var ordered []string
 	for _, ref := range refs {
 		switch target := ref.GetTarget().(type) {
 		case *webv1.MessageReference_TaskId:
 			if !validTaskReference(target.TaskId) {
-				return named, agentActionError(connect.CodeInvalidArgument, "Each reference must name a task or a statement.")
+				return nil, agentActionError(connect.CodeInvalidArgument, "The task reference is invalid.")
 			}
-			named.taskIDs = append(named.taskIDs, target.TaskId)
-			named.ordered = append(named.ordered, taskReferencePrefix+target.TaskId)
+			ordered = append(ordered, taskReferencePrefix+target.TaskId)
 		case *webv1.MessageReference_StatementNumber:
 			if target.StatementNumber == 0 || target.StatementNumber > math.MaxInt32 {
-				return named, agentActionError(connect.CodeInvalidArgument, errReferenceUnknown.Error())
+				return nil, agentActionError(connect.CodeInvalidArgument, errReferenceUnknown.Error())
 			}
-			named.statements = append(named.statements, target.StatementNumber)
-			named.ordered = append(named.ordered, statementReferencePrefix+strconv.FormatUint(uint64(target.StatementNumber), 10))
+			ordered = append(ordered, statementReferencePrefix+strconv.FormatUint(uint64(target.StatementNumber), 10))
+		case *webv1.MessageReference_File:
+			file := target.File
+			if file.GetCheckoutAgentId() != agentID || !checkouts.ValidReferencePath(file.GetPath()) {
+				return nil, agentActionError(connect.CodeInvalidArgument, errFileReference.Error())
+			}
+			data, err := proto.Marshal(&webv1.MessageFileReference{CheckoutAgentId: agentID, Path: file.GetPath()})
+			if err != nil {
+				return nil, agentActionError(connect.CodeInvalidArgument, errFileReference.Error())
+			}
+			ordered = append(ordered, fileReferencePrefix+base64.RawURLEncoding.EncodeToString(data))
 		default:
-			return named, agentActionError(connect.CodeInvalidArgument, "Each reference must name a task or a statement.")
+			return nil, agentActionError(connect.CodeInvalidArgument, "Each reference must name a task, a statement or a file.")
 		}
 	}
-	var text string
-	err := s.store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
-		var err error
-		text, err = referencedText(ctx, tx, agentID, body, named)
-		return err
-	})
-	switch {
-	case errors.Is(err, errReferenceUnknown):
-		return named, agentActionError(connect.CodeInvalidArgument, errReferenceUnknown.Error())
-	case err != nil:
-		return named, agentActionWriteError(err)
-	case !validMessageText(text):
-		return named, agentActionError(connect.CodeInvalidArgument, "The message and the lines of its references are longer than 32,768 bytes.")
-	}
-	return named, nil
+	return ordered, nil
 }
 
 var errReferenceUnknown = store.NewDomainError("A reference names no task or statement of the agent's project.")
@@ -170,70 +150,49 @@ func validTaskReference(id string) bool {
 		!strings.ContainsFunc(id, func(r rune) bool { return r < 0x21 || r == 0x7f })
 }
 
-// referencedText adds the fixed blocks of the references to the owner's message, as they are in
-// the caller's transaction: each task's label, title, state and holder, then each statement's
-// number and text. The Board part owns the tables of sprints, tasks and the end result. A message
-// whose blocks would pass the limit of a message is cut to it.
-func referencedText(ctx context.Context, q machines.Querier, agentID, body string, refs messageReferences) (string, error) {
-	if len(refs.taskIDs) == 0 && len(refs.statements) == 0 {
+// referencedText renders references in their selected order in the same write that stores the
+// message. The checkout resolver checks the file's worktree, and the Files service opens the pointer.
+func referencedText(ctx context.Context, q machines.Querier, agentID, body string, stored []string) (string, error) {
+	if len(stored) == 0 {
 		return body, nil
 	}
 	var b strings.Builder
 	b.WriteString(body)
-	if len(refs.taskIDs) > 0 {
-		b.WriteString("\n\nThe message names these tasks of the project:")
-	}
-	for _, id := range refs.taskIDs {
-		var sprint, number int
-		var title, state string
-		var holder *string
-		err := q.QueryRow(ctx, `
-SELECT s.number, t.number, t.title, t.state, h.name
-FROM tasks t
-JOIN sprints s ON s.id = t.sprint_id
-JOIN agents a ON a.id = $2 AND a.project_id = t.project_id
-LEFT JOIN agents h ON h.id = t.holder_agent_id
-WHERE t.id = $1`, id, agentID).Scan(&sprint, &number, &title, &state, &holder)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return "", errReferenceUnknown
+	b.WriteString("\n\nThe message names these references:")
+	var hasFile bool
+	for _, ref := range threadMessageReferences(stored) {
+		switch target := ref.GetTarget().(type) {
+		case *webv1.MessageReference_TaskId:
+			line, err := taskReferenceLine(ctx, q, agentID, target.TaskId)
+			if err != nil {
+				return "", err
+			}
+			b.WriteString(line)
+		case *webv1.MessageReference_StatementNumber:
+			line, err := statementReferenceLine(ctx, q, agentID, target.StatementNumber)
+			if err != nil {
+				return "", err
+			}
+			b.WriteString(line)
+		case *webv1.MessageReference_File:
+			if !hasFile {
+				found, err := checkouts.HasAgentCheckout(ctx, q, agentID)
+				if err != nil {
+					return "", err
+				}
+				if !found {
+					return "", errFileReference
+				}
+				hasFile = true
+			}
+			b.WriteString("\n- File " + strconv.Quote(target.File.GetPath()))
 		}
-		if err != nil {
-			return "", err
-		}
-		held := "held by no agent"
-		if holder != nil {
-			held = "held by " + *holder
-		}
-		b.WriteString("\n- Task " + strconv.Itoa(sprint) + "." + strconv.Itoa(number) + ", " + title + ": " + state + ", " + held + ".")
-	}
-	if len(refs.statements) > 0 {
-		b.WriteString("\n\nThe message names these statements of the project's end result:")
-	}
-	for _, number := range refs.statements {
-		var text string
-		var exclusion, removed bool
-		err := q.QueryRow(ctx, `
-SELECT st.text, st.exclusion, st.removed
-FROM end_result_statements st
-JOIN agents a ON a.id = $2 AND a.project_id = st.project_id
-WHERE st.number = $1`, int32(number), agentID).Scan(&text, &exclusion, &removed)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return "", errReferenceUnknown
-		}
-		if err != nil {
-			return "", err
-		}
-		line := "\n- Statement " + strconv.FormatUint(uint64(number), 10)
-		switch {
-		case removed:
-			line += ", removed"
-		case exclusion:
-			line += ", an exclusion"
-		}
-		b.WriteString(line + ": " + text)
 	}
 	text := b.String()
 	if len(text) > messageTextLimit {
+		if hasFile {
+			return "", errReferenceLimit
+		}
 		end := messageTextLimit
 		for end > 0 && !utf8.RuneStart(text[end]) {
 			end--
@@ -241,6 +200,54 @@ WHERE st.number = $1`, int32(number), agentID).Scan(&text, &exclusion, &removed)
 		text = text[:end]
 	}
 	return text, nil
+}
+
+func taskReferenceLine(ctx context.Context, q machines.Querier, agentID, id string) (string, error) {
+	var sprint, number int
+	var title, state string
+	var holder *string
+	err := q.QueryRow(ctx, `
+SELECT s.number, t.number, t.title, t.state, h.name
+FROM tasks t
+JOIN sprints s ON s.id = t.sprint_id
+JOIN agents a ON a.id = $2 AND a.project_id = t.project_id
+LEFT JOIN agents h ON h.id = t.holder_agent_id
+WHERE t.id = $1`, id, agentID).Scan(&sprint, &number, &title, &state, &holder)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", errReferenceUnknown
+	}
+	if err != nil {
+		return "", err
+	}
+	held := "held by no agent"
+	if holder != nil {
+		held = "held by " + *holder
+	}
+	return "\n- Task " + strconv.Itoa(sprint) + "." + strconv.Itoa(number) + ", " + title + ": " + state + ", " + held + ".", nil
+}
+
+func statementReferenceLine(ctx context.Context, q machines.Querier, agentID string, number uint32) (string, error) {
+	var text string
+	var exclusion, removed bool
+	err := q.QueryRow(ctx, `
+SELECT st.text, st.exclusion, st.removed
+FROM end_result_statements st
+JOIN agents a ON a.id = $2 AND a.project_id = st.project_id
+WHERE st.number = $1`, int32(number), agentID).Scan(&text, &exclusion, &removed)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", errReferenceUnknown
+	}
+	if err != nil {
+		return "", err
+	}
+	line := "\n- Statement " + strconv.FormatUint(uint64(number), 10)
+	switch {
+	case removed:
+		line += ", removed"
+	case exclusion:
+		line += ", an exclusion"
+	}
+	return line + ": " + text, nil
 }
 
 // CancelReply queues cancellation only for the exact active turn named in the request.

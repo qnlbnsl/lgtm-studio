@@ -223,7 +223,7 @@ export declare type StartAgent = Message<"lgtm.link.v1.StartAgent"> & {
   agentId: string;
 
   /**
-   * The selected harness slug, at most 32 bytes: claude, codex, gemini or cursor. A start of
+   * The selected harness slug, at most 32 bytes: claude, codex, antigravity or cursor. A start of
    * another harness is refused.
    *
    * @generated from field: string harness = 2;
@@ -880,7 +880,7 @@ export declare const StopAgentSchema: GenMessage<StopAgent>;
  */
 export declare type DescribeHarness = Message<"lgtm.link.v1.DescribeHarness"> & {
   /**
-   * The harness slug, at most 32 bytes: claude, codex, gemini or cursor. A description of another
+   * The harness slug, at most 32 bytes: claude, codex, antigravity or cursor. A description of another
    * harness is refused.
    *
    * @generated from field: string harness = 1;

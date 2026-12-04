@@ -139,7 +139,7 @@ export declare type Agent = Message<"lgtm.v1.Agent"> & {
   name: string;
 
   /**
-   * The harness selected for this agent: claude, codex, gemini or cursor.
+   * The harness selected for this agent: claude, codex, antigravity or cursor.
    *
    * @generated from field: string harness = 6;
    */
@@ -604,7 +604,7 @@ export declare type ThreadItem = Message<"lgtm.v1.ThreadItem"> & {
   requestId?: string | undefined;
 
   /**
-   * The tasks and statements that a message names, at most 16.
+   * The tasks, statements and files that a message names, in order and at most 16.
    *
    * @generated from field: repeated lgtm.v1.MessageReference references = 13;
    */
@@ -713,6 +713,14 @@ export declare type MessageReference = Message<"lgtm.v1.MessageReference"> & {
      */
     value: number;
     case: "statementNumber";
+  } | {
+    /**
+     * A file in the receiving agent's checkout.
+     *
+     * @generated from field: lgtm.v1.MessageFileReference file = 3;
+     */
+    value: MessageFileReference;
+    case: "file";
   } | { case: undefined; value?: undefined };
 };
 
@@ -721,6 +729,33 @@ export declare type MessageReference = Message<"lgtm.v1.MessageReference"> & {
  * Use `create(MessageReferenceSchema)` to create a new message.
  */
 export declare const MessageReferenceSchema: GenMessage<MessageReference>;
+
+/**
+ * MessageFileReference points to a file without including its contents.
+ *
+ * @generated from message lgtm.v1.MessageFileReference
+ */
+export declare type MessageFileReference = Message<"lgtm.v1.MessageFileReference"> & {
+  /**
+   * The agent identifier of the checkout, as in the agent arm of CheckoutRef.
+   *
+   * @generated from field: string checkout_agent_id = 1;
+   */
+  checkoutAgentId: string;
+
+  /**
+   * The normalized path of the file relative to that checkout.
+   *
+   * @generated from field: string path = 2;
+   */
+  path: string;
+};
+
+/**
+ * Describes the message lgtm.v1.MessageFileReference.
+ * Use `create(MessageFileReferenceSchema)` to create a new message.
+ */
+export declare const MessageFileReferenceSchema: GenMessage<MessageFileReference>;
 
 /**
  * ThreadTool is the display record for one tool call.
@@ -908,7 +943,7 @@ export declare type HarnessChoice = Message<"lgtm.v1.HarnessChoice"> & {
   clientId: string;
 
   /**
-   * The harness the result describes: claude, codex, gemini or cursor.
+   * The harness the result describes: claude, codex, antigravity or cursor.
    *
    * @generated from field: string harness = 3;
    */
@@ -1088,7 +1123,8 @@ export declare type SendMessageRequest = Message<"lgtm.v1.SendMessageRequest"> &
   text: string;
 
   /**
-   * The tasks and statements of the agent's project that the message names, at most 16.
+   * The ordered references of the message, at most 16. A task or statement belongs to the
+   * agent's project. A file names a path in the receiving agent's checkout.
    *
    * @generated from field: repeated lgtm.v1.MessageReference references = 3;
    */

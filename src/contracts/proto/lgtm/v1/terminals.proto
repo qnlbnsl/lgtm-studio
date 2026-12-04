@@ -51,6 +51,25 @@ message Terminal {
   google.protobuf.Timestamp opened_at = 7;
   // The shell's exit code. Absent while it is open.
   optional int32 exit_code = 8;
+  // The last owner shell snapshot, when available.
+  OwnerShellContext owner_shell_context = 9;
+}
+
+// OwnerShellContext holds the last screened labels from the owner shell.
+message OwnerShellContext {
+  // The shell's absolute directory, at most 1,024 bytes. Empty when unavailable.
+  string directory = 1;
+  // The checkout state in that directory, if the shell reported one.
+  oneof git_ref {
+    // The branch name, at most 256 bytes.
+    string branch = 2;
+    // The hexadecimal object identifier of a detached head.
+    string detached_head = 3;
+  }
+  // The active foreground command name, at most 64 bytes. Empty at the prompt.
+  string command = 4;
+  // True when the directory is only where the keeper started the shell.
+  bool starting_directory = 5;
 }
 
 // TerminalState is whether a terminal is open.
@@ -139,6 +158,8 @@ message AttachTerminalResponse {
     bool holds_input = 3;
     // The terminal ended.
     TerminalEnd end = 4;
+    // The owner shell reported a new snapshot.
+    OwnerShellContext owner_shell_context = 5;
   }
 }
 
@@ -150,6 +171,8 @@ message TerminalAttached {
   bool holds_input = 2;
   // The oldest offset that the machine still holds.
   uint64 oldest_offset = 3;
+  // The last owner shell snapshot, when available.
+  OwnerShellContext owner_shell_context = 4;
 }
 
 // TerminalOutput is a piece of a terminal's output.

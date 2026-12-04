@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"unicode/utf8"
 
 	"connectrpc.com/connect"
@@ -54,19 +55,21 @@ type Machines interface {
 }
 
 type Options struct {
-	Store     *store.Store
-	Sessions  *auth.Sessions
-	Follower  *store.Follower
-	Shutdown  context.Context
-	Display   *display.Listener
-	Agents    *agents.Service
-	Machines  Machines
-	Held      func(context.Context, *store.Tx, string) (bool, error)
-	EditorURL string
+	Store          *store.Store
+	Sessions       *auth.Sessions
+	Follower       *store.Follower
+	Shutdown       context.Context
+	Display        *display.Listener
+	Agents         *agents.Service
+	Machines       Machines
+	Held           func(context.Context, *store.Tx, string) (bool, error)
+	EditorURL      string
+	EditorToolsURL string
 }
 
 type Service struct {
-	options Options
+	options         Options
+	designSaveLocks [32]sync.Mutex
 }
 
 func New(options Options) *Service { return &Service{options: options} }

@@ -100,6 +100,7 @@ type OutputOptions struct {
 	Credit     func(int)
 
 	lifetime       context.Context
+	checkoutPath   string
 	haltRead       <-chan struct{}
 	abort          <-chan struct{}
 	spaceAvailable func() <-chan struct{}
@@ -116,7 +117,7 @@ func RunOutput(ctx context.Context, reader *bufio.Reader, opts OutputOptions) er
 	defer cancelSink()
 	readCtx, cancelRead := context.WithCancel(sinkCtx)
 	defer cancelRead()
-	s := outputSink{ctx: sinkCtx, requests: make(chan outputRequest), filter: opts.Filter}
+	s := outputSink{ctx: sinkCtx, requests: make(chan outputRequest), filter: opts.Filter, checkoutPath: opts.checkoutPath}
 	sender := outputSender{ctx: ctx, opts: opts, cancelRead: cancelRead, credit: outputWorkspace}
 	if opts.Filter.NewText != nil {
 		sender.stream = opts.Filter.NewText()
@@ -169,8 +170,9 @@ type outputRequest struct {
 }
 
 type outputSink struct {
-	ctx      context.Context
-	requests chan outputRequest
+	ctx          context.Context
+	requests     chan outputRequest
+	checkoutPath string
 	// frame holds the tool details of the frame being decoded. Only the
 	// decoding goroutine uses it.
 	frame toolFrame

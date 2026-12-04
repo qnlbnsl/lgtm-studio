@@ -7,7 +7,7 @@ import (
 
 func TestDefinitionsOrderAndPrograms(t *testing.T) {
 	defs := Definitions()
-	wantNames := []Name{"claude", "codex", "gemini", "cursor"}
+	wantNames := []Name{"claude", "codex", "antigravity", "cursor"}
 	if len(defs) != len(wantNames) {
 		t.Fatalf("got %d definitions, want %d", len(defs), len(wantNames))
 	}
@@ -19,14 +19,14 @@ func TestDefinitionsOrderAndPrograms(t *testing.T) {
 			t.Errorf("definition %q has no pattern", n)
 		}
 	}
-	if Claude != "claude" || Codex != "codex" || Gemini != "gemini" || Cursor != "cursor" {
+	if Claude != "claude" || Codex != "codex" || Antigravity != "antigravity" || Cursor != "cursor" {
 		t.Error("the Name constants have the wrong values")
 	}
 	programs := map[Name][]string{
-		"claude": {"claude"},
-		"codex":  {"codex"},
-		"gemini": {"gemini"},
-		"cursor": {"cursor-agent", "agent"},
+		"claude":      {"claude"},
+		"codex":       {"codex"},
+		"antigravity": {"agy"},
+		"cursor":      {"cursor-agent", "agent"},
 	}
 	for _, d := range defs {
 		want := programs[d.Name]
@@ -56,10 +56,10 @@ func TestVersionPatterns(t *testing.T) {
 		{Codex, "codex-cli 0.98.0-alpha.1", "0.98.0-alpha.1"},
 		{Codex, "codex-cli 0.98.0 extra", ""},
 		{Codex, "warning: key 1.2.3-sk-planted", ""},
-		{Gemini, "0.68.0", "0.68.0"},
-		{Gemini, "0.68.0-nightly.20261120", "0.68.0-nightly.20261120"},
-		{Gemini, "v0.68.0", ""},
-		{Gemini, "0.68.0 and more", ""},
+		{Antigravity, "0.68.0", "0.68.0"},
+		{Antigravity, "0.68.0-nightly.20261120", "0.68.0-nightly.20261120"},
+		{Antigravity, "v0.68.0", ""},
+		{Antigravity, "0.68.0 and more", ""},
 		{Cursor, "2026.11.20-abc1234", "2026.11.20-abc1234"},
 		{Cursor, "2026.1.5-0123456789ab", "2026.1.5-0123456789ab"},
 		{Cursor, "1.4.2", ""},

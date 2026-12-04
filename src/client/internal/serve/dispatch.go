@@ -57,6 +57,10 @@ func sprintA(machineCall *linkv1.MachineCall) bool {
 // dispatch runs one call and sends its result.
 func (s *Server) dispatch(c *call, machineCall *linkv1.MachineCall) {
 	id := machineCall.GetCallId()
+	if remote := machineCall.GetGitRemote(); remote != nil {
+		s.gitRemoteCall(c, machineCall.GetCheckoutPath(), remote)
+		return
+	}
 	if generate := machineCall.GetGenerateText(); generate != nil && s.opts.Generate != nil {
 		s.generate(c, id, generate)
 		return
@@ -808,7 +812,7 @@ func (s *Server) carryTerminal(c *call, attachment *terminal.Attachment, head *l
 				end(nil, &code)
 				return
 			}
-			if err := c.sendBytes(event.Offset, event.Data); err != nil {
+			if err := sendTerminalEvent(c, event); err != nil {
 				if errors.Is(err, errIdle) {
 					end(&linkv1.CallError{Kind: linkv1.CallErrorKind_CALL_ERROR_KIND_OTHER, Detail: detailIdle}, nil)
 				}
@@ -851,6 +855,31 @@ func (s *Server) carryTerminal(c *call, attachment *terminal.Attachment, head *l
 			return
 		}
 	}
+}
+
+func sendTerminalEvent(c *call, event terminal.Event) error {
+	snapshot := event.Context
+	if snapshot == nil {
+		return c.sendBytes(event.Offset, event.Data)
+	}
+	screen := func(label string) string {
+		safe, err := c.session.server.screen([]byte(label))
+		if err != nil || string(safe) != label {
+			return ""
+		}
+		return label
+	}
+	report := &linkv1.TerminalContextReport{
+		CallId: c.id, Sequence: snapshot.Sequence, Directory: screen(snapshot.Directory),
+		Command: screen(snapshot.Command), StartingDirectory: snapshot.StartingDirectory,
+	}
+	switch {
+	case screen(snapshot.Branch) != "":
+		report.GitRef = &linkv1.TerminalContextReport_Branch{Branch: snapshot.Branch}
+	case screen(snapshot.DetachedHead) != "":
+		report.GitRef = &linkv1.TerminalContextReport_DetachedHead{DetachedHead: snapshot.DetachedHead}
+	}
+	return c.sendChunk(&linkv1.ServeRequest{Up: &linkv1.ServeRequest_TerminalContext{TerminalContext: report}})
 }
 
 // detailActionCall ends a call of the actions that the machine could not complete.
@@ -945,6 +974,18 @@ func (s *Server) screenActions(listed *linkv1.ListActionsReply) error {
 	for _, file := range listed.GetActions() {
 		if err := mask(&file.Name); err != nil {
 			return err
+		}
+		for _, field := range []*string{&file.RunName, &file.ConcurrencyGroup, &file.CancelInProgress} {
+			if err := mask(field); err != nil {
+				return err
+			}
+		}
+		if len(file.DispatchDefaults) > 0 {
+			data, err := s.screen(file.DispatchDefaults)
+			if err != nil {
+				return err
+			}
+			file.DispatchDefaults = data
 		}
 		if err := maskAll(file.TriggerLines); err != nil {
 			return err

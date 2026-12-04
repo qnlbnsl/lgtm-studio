@@ -46,7 +46,12 @@ WHERE id = $1
 			outcome = OutcomeFailed
 		}
 		push := result.GetPushBranch()
-		if push != nil {
+		if command.gitRemote && push != nil {
+			command.pushResult, err = encodeCheckoutPush(command.payload, push, outcome)
+			if err != nil {
+				return err
+			}
+		} else if push != nil {
 			reason := push.GetFailureReason()
 			unspecified := linkv1.PushFailureReason_PUSH_FAILURE_REASON_UNSPECIFIED
 			validSuccess := outcome == OutcomeDone && actionCommit.MatchString(push.GetRemoteCommit()) &&
@@ -56,7 +61,7 @@ WHERE id = $1
 				validRequiredReportText(push.GetFailure(), 512) &&
 				(reason == unspecified || reason == linkv1.PushFailureReason_PUSH_FAILURE_REASON_GITHUB_APP_REFUSED ||
 					reason == linkv1.PushFailureReason_PUSH_FAILURE_REASON_SIGNING_NEEDS_UNLOCK)
-			if command.kind != CommandPushBranch || !validSuccess && !validFailure {
+			if command.kind != CommandPushBranch || push.GetGitRemote() != nil || !validSuccess && !validFailure {
 				return ErrInvalidMessage
 			}
 			command.pushResult, err = proto.Marshal(&linkv1.PushBranchResult{
@@ -96,12 +101,14 @@ type commandToSettle struct {
 	stagedWatermark    *uint64
 	pushResult         []byte
 	pushInstallationID *int64
+	gitRemote          bool
 }
 
 // readCommandsToSettle closes the query before a settlement hook can use the transaction.
 func readCommandsToSettle(ctx context.Context, tx *store.Tx, selection string, args ...any) ([]commandToSettle, error) {
 	rows, err := tx.Query(ctx, `
-SELECT id, action, payload, attempt, expires_at, coalesce(staged_outcome, ''), staged_event_number, push_result, push_installation_id
+SELECT id, action, payload, attempt, expires_at, coalesce(staged_outcome, ''), staged_event_number, push_result, push_installation_id,
+       requires_git_remote
 FROM link_commands
 `+selection, args...)
 	if err != nil {
@@ -110,7 +117,7 @@ FROM link_commands
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (commandToSettle, error) {
 		var command commandToSettle
 		err := row.Scan(&command.id, &command.kind, &command.payload, &command.attempt, &command.expiresAt,
-			&command.stagedOutcome, &command.stagedWatermark, &command.pushResult, &command.pushInstallationID)
+			&command.stagedOutcome, &command.stagedWatermark, &command.pushResult, &command.pushInstallationID, &command.gitRemote)
 		return command, err
 	})
 }

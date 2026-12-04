@@ -69,8 +69,14 @@ func (s *Service) requestHarnessDescription(ctx context.Context, tx *store.Tx, m
 func (s *Service) RefreshHarnessSignIn(ctx context.Context, tx *store.Tx, machineID, harness string, signInID *string) (bool, error) {
 	var changed bool
 	err := tx.QueryRow(ctx, `
-SELECT sign_in_id IS DISTINCT FROM $3 FROM harness_choices
-WHERE machine_id = $1 AND harness = $2 AND present`, machineID, harness, signInID).Scan(&changed)
+SELECT hc.sign_in_id IS DISTINCT FROM $3 OR (
+    $2 = 'antigravity' AND EXISTS (
+        SELECT FROM sign_in_machines AS m
+        WHERE m.machine_id = $1 AND m.sign_in_id = $3 AND m.state = 'not_checked'
+    )
+)
+FROM harness_choices AS hc
+WHERE hc.machine_id = $1 AND hc.harness = $2 AND hc.present`, machineID, harness, signInID).Scan(&changed)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil
 	}
@@ -148,10 +154,10 @@ func (s *Service) ApplyHarnessDescribed(ctx context.Context, tx *store.Tx, machi
 	if !leadHarness(report.GetHarness()) || report.GetCommandId() == "" {
 		return nil
 	}
-	if err := s.recordDescribedOutcome(ctx, tx, machineID, report); err != nil {
+	choice := harnessChoiceResult(report.GetHarness(), report)
+	if err := s.recordDescribedOutcome(ctx, tx, machineID, report, choice.GetDescription()); err != nil {
 		return err
 	}
-	choice := harnessChoiceResult(report.GetHarness(), report)
 	if choice == nil {
 		return nil
 	}
@@ -212,9 +218,15 @@ func harnessChoiceResult(harness string, report *linkv1.HarnessDescribed) *webv1
 			return harnessChoiceFailure(webv1.HarnessDescriptionFailure_HARNESS_DESCRIPTION_FAILURE_OTHER)
 		}
 		for _, model := range description.GetModels() {
+			if harness == "antigravity" && !antigravityModelAllowed(model.GetId(), model.GetLabel()) {
+				continue
+			}
 			translated.Models = append(translated.Models, &webv1.HarnessModel{
 				Id: model.GetId(), Label: model.GetLabel(), Efforts: translateHarnessOptions(model.GetEfforts()),
 			})
+		}
+		if harness == "antigravity" && len(description.GetModels()) > 0 && len(translated.Models) == 0 {
+			return harnessChoiceFailure(webv1.HarnessDescriptionFailure_HARNESS_DESCRIPTION_FAILURE_OTHER)
 		}
 		return &webv1.HarnessChoice{Result: &webv1.HarnessChoice_Description{Description: translated}}
 	}

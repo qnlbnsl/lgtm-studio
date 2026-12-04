@@ -1,11 +1,18 @@
 import { Code, ConnectError, type CallOptions, type Client } from '@connectrpc/connect';
 import type { AddRepositoryResponse, InspectFolderResponse, ProjectService } from '@lgtm/api/projects';
-import type { Machine } from '../types';
+import type { DialogState, Machine } from '../types';
 import { t } from '../texts';
 
 /** Prefers the registered opener, then the first online machine. */
 export function defaultFolderMachine(machines: readonly Machine[], opener?: string): string {
   return machines.find((m) => m.id === opener)?.id ?? machines.find((m) => m.status === 'online')?.id ?? '';
+}
+
+export function addedFolderDialog({ repo, machine, back, offerAgent }: {
+  repo: string; machine: string; back?: DialogState; offerAgent: boolean;
+}): DialogState | null {
+  if (back) return { ...back, repo, machine };
+  return offerAgent ? { type: 'start-repository-agent', repo, machine } : null;
 }
 
 export const folderMachineRemoved = t('server.folders.folder_machine_removed');

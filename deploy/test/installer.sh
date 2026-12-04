@@ -3,8 +3,8 @@ set +x
 set +a
 # Hermetic tests of deploy/install-client.sh on Linux (work item 2 of the plan go-s3-stack-client).
 #
-# Every outside program is a stand-in: go, docker, systemctl, loginctl, launchctl, uname, id, curl and jq
-# (jq passes through to the real program). Each test runs the installer with an empty environment, a home
+# Stand-ins cover the service managers, client build, server requests and Actions runner download.
+# Each test runs the installer with an empty environment, a home
 # folder, a temporary folder and a search path that all sit inside one folder made by mktemp -d. Nothing here
 # touches the real home folder, the real user service folder, a real service manager or Docker.
 #
@@ -42,9 +42,20 @@ real_jq=$(command -v jq)
 real_id=$(command -v id)
 real_uname=$(command -v uname)
 real_python=$(command -v python3)
-for need in "$real_jq" "$real_id" "$real_uname" "$(command -v git)" "$(command -v sha256sum)"; do
+real_sha256sum=$(command -v sha256sum)
+for need in "$real_jq" "$real_id" "$real_uname" "$real_sha256sum" "$(command -v git)" "$(command -v tar)" "$(command -v gzip)"; do
     [[ -n $need ]] || { printf 'FAIL [setup] a tool the tests need is missing\n'; exit 1; }
 done
+
+act_fixtures=$WORK/act-fixtures
+mkdir "$act_fixtures" || exit 1
+cat >"$act_fixtures/act" <<'PROGRAM'
+#!/bin/sh
+printf '%s\n' 'act version 0.2.82'
+PROGRAM
+tar -czf "$act_fixtures/act_Linux_x86_64.tar.gz" -C "$act_fixtures" act || exit 1
+ln "$act_fixtures/act_Linux_x86_64.tar.gz" "$act_fixtures/act_Darwin_x86_64.tar.gz" || exit 1
+act_fixture_digest=$("$real_sha256sum" <"$act_fixtures/act_Linux_x86_64.tar.gz") || exit 1
 
 # ---------------------------------------------------------------------------
 # Reporting
@@ -94,6 +105,9 @@ REAL_ID=$real_id
 REAL_UNAME=$real_uname
 REAL_BASH=$real_bash
 REAL_PYTHON=$real_python
+REAL_SHA256SUM=$real_sha256sum
+ACT_FIXTURES=$act_fixtures
+ACT_FIXTURE_DIGEST=${act_fixture_digest%% *}
 SHIM
 cat >>"$SHIMDIR/shim" <<'SHIM'
 home_unit=${HOME:-/nonexistent}/.config/systemd/user/lgtm-client.service
@@ -126,24 +140,49 @@ print(value)
         exec "$REAL_ID" "$@"
         ;;
     uname)
-        if [[ ${1:-} == -s ]]; then
-            printf '%s\n' "${SHIM_UNAME:-Linux}"
-            exit 0
+        case ${1:-} in
+            -s) printf '%s\n' "${SHIM_UNAME:-Linux}" ;;
+            -m) printf '%s\n' x86_64 ;;
+            *) exec "$REAL_UNAME" "$@" ;;
+        esac
+        ;;
+    sha256sum | shasum)
+        if [[ $name == shasum ]]; then
+            [[ $# == 2 && $1 == -a && $2 == 256 ]] || exit 64
+            shift 2
         fi
-        exec "$REAL_UNAME" "$@"
+        sum=$("$REAL_SHA256SUM" "$@") || exit 1
+        # Only the fixture's digest stands in for the published release digest.
+        if [[ -z ${SHIM_ACT_WRONG_DIGEST:-} && ${sum%% *} == "$ACT_FIXTURE_DIGEST" ]]; then
+            case ${SHIM_UNAME:-Linux} in
+                Linux) sum='76645c0bbe4bb69a8f0ba3caefa681b2f4c04babd4679c67861af9a276a3561f  -' ;;
+                Darwin) sum='cdfcc8b15c55f936287626e13c8b31fa576257133b6595642cda9b32fa3b17b6  -' ;;
+            esac
+        fi
+        printf '%s\n' "$sum"
         ;;
     curl)
         [[ -z ${SHIM_CURL_FAIL:-} ]] || exit 7
         body=${SHIM_CURL_BODY-'{"product": "lgtm-studio", "contract": 1}'}
         out=''
         fmt=''
+        url=''
         while (($#)); do
             case $1 in
                 -o | --output) out=$2; shift ;;
                 -w | --write-out) fmt=$2; shift ;;
+                https://github.com/nektos/act/releases/download/*) url=$1 ;;
             esac
             shift
         done
+        case $url in
+            https://github.com/nektos/act/releases/download/v0.2.82/act_Linux_x86_64.tar.gz | \
+            https://github.com/nektos/act/releases/download/v0.2.82/act_Darwin_x86_64.tar.gz)
+                [[ -n $out ]] && cp -- "$ACT_FIXTURES/${url##*/}" "$out"
+                exit "$?"
+                ;;
+            ?*) exit 22 ;;
+        esac
         if [[ -n $out ]]; then
             printf '%s' "$body" >"$out"
         else
@@ -324,10 +363,10 @@ SHIM
 chmod 755 "$SHIMDIR/shim"
 
 tool_names=(bash env cat mktemp mv rm mkdir rmdir chmod stat sed grep awk tr head tail sort date sleep dirname
-    basename readlink realpath cp ln ls sha256sum od cut wc uniq tee xargs find git printf true false test
+    basename readlink realpath cp ln ls tar gzip od cut wc uniq tee xargs find git printf true false test
     expr touch install diff cmp dd hostname timeout seq flock whoami logname printenv groups base64 tty
     getconf nproc nohup sync mkfifo shuf)
-shim_names=(go docker systemctl loginctl launchctl uname id curl jq plutil)
+shim_names=(go docker systemctl loginctl launchctl uname id curl jq plutil sha256sum shasum)
 
 # ---------------------------------------------------------------------------
 # One folder for each run of a scenario
@@ -386,6 +425,7 @@ runx() {
 }
 
 bin() { printf '%s' "$H/.local/bin/lgtm-client"; }
+act_bin() { printf '%s' "$H/.local/bin/lgtm-act"; }
 unit() { printf '%s' "$H/.config/systemd/user/lgtm-client.service"; }
 agent() { printf '%s' "$H/Library/LaunchAgents/dev.lgtmstudio.client.plist"; }
 default_state() { printf '%s' "$H/.local/state/lgtm-client"; }
@@ -407,7 +447,7 @@ out_lacks() { [[ $OUT != *"$1"* ]]; }
 rc_is() { ((RC == $1)); }
 
 nothing_installed() { [[ ! -e $(bin) && ! -e $(unit) && ! -e $(agent) ]]; }
-bindir_empty() { [[ ! -d $H/.local/bin ]] || [[ -z $(find "$H/.local/bin" -mindepth 1 -print -quit) ]]; }
+bindir_empty() { [[ ! -d $H/.local/bin ]] || [[ -z $(find "$H/.local/bin" -mindepth 1 "$@" -print -quit) ]]; }
 
 no_token_files() {
     local status=0
@@ -455,6 +495,8 @@ test_installs_linux_user_service() {
     check 'the exit code is 0' rc_is 0
     check 'the program exists' test -f "$(bin)"
     check 'the program has mode 0755' mode_is "$(bin)" 755
+    check 'the pinned runner is executable' test -x "$(act_bin)"
+    check 'the pinned runner matches the file in the archive' cmp -s "$act_fixtures/act" "$(act_bin)"
     check 'the unit file equals the template with the placeholders replaced' \
         unit_text_equals_template "$(default_state)" "$T/shims:$T/tools" "$(unit)"
     check 'the unit holds Restart=on-failure' grep -qxF 'Restart=on-failure' "$(unit)"
@@ -600,7 +642,7 @@ test_join_failure_installs_no_service() {
     check 'the output holds the join refusal' out_has 'join_refused'
     check 'the output says the client could not join' out_has 'lgtm-client could not join the server.'
     check 'neither the program nor the unit exists' nothing_installed
-    check 'no temporary file is left in the program folder' bindir_empty
+    check 'no temporary file is left beside the verified runner' bindir_empty ! -path "$(act_bin)"
     check 'no service was enabled' no_re '^systemctl --user enable'
     run SHIM_UNAME=Linux SHIM_JOIN_EXIT=1
     check 'a second run exits 1' rc_is 1
@@ -748,6 +790,18 @@ test_build_failure_stops_installer() {
     check 'no token was asked for' no_re ' exec '
     check 'the program folder holds no file' bindir_empty
     check 'no unit exists' test ! -e "$(unit)"
+    end
+}
+
+test_refuses_wrong_act_digest() {
+    begin refuses_wrong_act_digest
+    fresh
+    run SHIM_UNAME=Linux SHIM_ACT_WRONG_DIGEST=1
+    check 'the exit code is 1' rc_is 1
+    check 'the output names the pinned checksum mismatch' out_has 'The Actions runner archive did not match its pinned checksum.'
+    check 'the program folder holds no file' bindir_empty
+    check 'the client was never asked to join' no_re '^client join '
+    check 'no service was enabled' no_re '^systemctl --user enable'
     end
 }
 
@@ -1288,7 +1342,7 @@ if [[ $# == 1 && $1 == --join-transport ]]; then
     exit "$?"
 fi
 
-printf '1..34\n'
+printf '1..35\n'
 test_installs_linux_user_service
 test_asks_server_for_hosts_server_token
 test_joins_before_service_starts
@@ -1303,6 +1357,7 @@ test_refuses_missing_user_manager
 test_refuses_unsafe_home
 test_refuses_unfinished_join
 test_build_failure_stops_installer
+test_refuses_wrong_act_digest
 test_unsafe_path_entries_dropped
 test_linger_failure_is_reported
 test_rerun_keeps_joined_identity

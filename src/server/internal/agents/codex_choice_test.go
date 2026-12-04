@@ -23,7 +23,7 @@ func TestCodexLeadChoice(t *testing.T) {
 	if choice := harnessChoiceResult("claude", report("claude", "auto")); choice.GetDescription() == nil {
 		t.Fatal("a signed-in Claude Code description was refused")
 	}
-	for _, harness := range []string{"claude", "codex", "gemini", "cursor"} {
+	for _, harness := range []string{"claude", "codex", "antigravity", "cursor"} {
 		if !leadHarness(harness) {
 			t.Errorf("%s cannot be selected for a lead.", harness)
 		}

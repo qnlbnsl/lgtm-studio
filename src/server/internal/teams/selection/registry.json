@@ -45,50 +45,50 @@
       "high": [{"model": "gpt-6.2-sol", "effort": "xhigh"}, {"model": "gpt-6.2-sol", "effort": "high"}]
     }
   },
-  "gemini": {
+  "antigravity": {
     "vendor": "google",
     "builder": {
-      "low": [{"model": "auto", "effort": ""}],
-      "medium": [{"model": "auto", "effort": ""}],
-      "high": [{"model": "auto", "effort": ""}]
+      "low": [{"model": "gemini-4-hydrogen", "effort": "high", "vendor": "google"}],
+      "medium": [{"model": "gemini-4-hydrogen", "effort": "high", "vendor": "google"}],
+      "high": [{"model": "gemini-4-hydrogen", "effort": "high", "vendor": "google"}]
     },
     "test_writer": {
-      "low": [{"model": "auto", "effort": ""}],
-      "medium": [{"model": "auto", "effort": ""}],
-      "high": [{"model": "auto", "effort": ""}]
+      "low": [{"model": "gemini-4-hydrogen", "effort": "high", "vendor": "google"}],
+      "medium": [{"model": "gemini-4-hydrogen", "effort": "high", "vendor": "google"}],
+      "high": [{"model": "gemini-4-hydrogen", "effort": "high", "vendor": "google"}]
     },
     "reviewer": {
-      "low": [{"model": "auto", "effort": ""}],
-      "medium": [{"model": "auto", "effort": ""}],
-      "high": [{"model": "auto", "effort": ""}]
+      "low": [{"model": "gemini-4-hydrogen", "effort": "high", "vendor": "google"}],
+      "medium": [{"model": "gemini-4-hydrogen", "effort": "high", "vendor": "google"}],
+      "high": [{"model": "gemini-4-hydrogen", "effort": "high", "vendor": "google"}]
     },
     "lead": {
-      "low": [{"model": "auto", "effort": ""}],
-      "medium": [{"model": "auto", "effort": ""}],
-      "high": [{"model": "auto", "effort": ""}]
+      "low": [{"model": "gemini-4-hydrogen", "effort": "high", "vendor": "google"}],
+      "medium": [{"model": "gemini-4-hydrogen", "effort": "high", "vendor": "google"}],
+      "high": [{"model": "gemini-4-hydrogen", "effort": "high", "vendor": "google"}]
     }
   },
   "cursor": {
     "vendor": "cursor",
     "builder": {
-      "low": [{"model": "default[]", "effort": "", "vendor": "cursor"}],
-      "medium": [{"model": "default[]", "effort": "", "vendor": "cursor"}],
-      "high": [{"model": "default[]", "effort": "", "vendor": "cursor"}]
+      "low": [{"model": "default[]", "effort": ""}],
+      "medium": [{"model": "default[]", "effort": ""}],
+      "high": [{"model": "default[]", "effort": ""}]
     },
     "test_writer": {
-      "low": [{"model": "default[]", "effort": "", "vendor": "cursor"}],
-      "medium": [{"model": "default[]", "effort": "", "vendor": "cursor"}],
-      "high": [{"model": "default[]", "effort": "", "vendor": "cursor"}]
+      "low": [{"model": "default[]", "effort": ""}],
+      "medium": [{"model": "default[]", "effort": ""}],
+      "high": [{"model": "default[]", "effort": ""}]
     },
     "reviewer": {
-      "low": [{"model": "default[]", "effort": "", "vendor": "cursor"}],
-      "medium": [{"model": "default[]", "effort": "", "vendor": "cursor"}],
-      "high": [{"model": "default[]", "effort": "", "vendor": "cursor"}]
+      "low": [{"model": "default[]", "effort": ""}],
+      "medium": [{"model": "default[]", "effort": ""}],
+      "high": [{"model": "default[]", "effort": ""}]
     },
     "lead": {
-      "low": [{"model": "default[]", "effort": "", "vendor": "cursor"}],
-      "medium": [{"model": "default[]", "effort": "", "vendor": "cursor"}],
-      "high": [{"model": "default[]", "effort": "", "vendor": "cursor"}]
+      "low": [{"model": "default[]", "effort": ""}],
+      "medium": [{"model": "default[]", "effort": ""}],
+      "high": [{"model": "default[]", "effort": ""}]
     }
   }
 }

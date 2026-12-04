@@ -49,6 +49,8 @@ func run(ctx context.Context, args []string, lookup func(string) (string, bool),
 		return health(ctx, lookup)
 	case args[0] == "join-token":
 		return joinTokenCommand(ctx, args[1:], lookup, stdout, stderr)
+	case args[0] == "website-admin":
+		return websiteAdminCommand(ctx, args[1:], os.Stdin, stdout, stderr)
 	default:
 		fmt.Fprintln(stderr, lineUsage)
 		return exitUsage

@@ -221,6 +221,11 @@ func (s *Service) CallTool(ctx context.Context, tx *store.Tx, machineID string, 
 		return toolRefusal(errInvalid)
 	}
 	switch tool := req.GetTool().(type) {
+	case *linkv1.CallToolRequest_Openpencil:
+		if (role != "lead" && role != "team_lead") || (caller.kind == "repository" && !caller.mainCheckout) {
+			return toolRefusal(errInvalid)
+		}
+		return s.callOpenPencil(ctx, tx, caller, req.GetCallId(), tool.Openpencil)
 	case *linkv1.CallToolRequest_RecordMocks:
 		if (role != "lead" && role != "team_lead") || (caller.kind == "repository" && !caller.mainCheckout) {
 			return toolRefusal(errInvalid)

@@ -386,7 +386,7 @@ func (h *commandHandler) mergeOrSync(ctx context.Context, id string, request *li
 		return failed, nil
 	}
 	defer checkout.Dir.Close()
-	credentials, err := calls.getPushToken(ctx, sync.GetFolderId(), id)
+	credentials, err := calls.getPushToken(ctx, &linkv1.GetPushTokenRequest{FolderId: sync.GetFolderId(), MergeCommandId: id})
 	if err != nil {
 		return failed, nil
 	}

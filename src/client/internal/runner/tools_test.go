@@ -314,8 +314,8 @@ func TestToolsRelay(t *testing.T) {
 	for _, tool := range listed.Tools {
 		names = append(names, tool.Name)
 	}
-	if !slices.Equal(names, leadToolNames) {
-		t.Fatalf("the tool server lists %q, want the fifteen tools of a lead", names)
+	if !slices.Equal(names, wantLeadTools) {
+		t.Fatalf("the tool server lists %q, want %q", names, wantLeadTools)
 	}
 
 	text, isError := h.call("start_worker", map[string]any{"role": "test_writer", "task": "write the tests",

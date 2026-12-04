@@ -356,6 +356,8 @@ message GetPushTokenRequest {
   string folder_id = 1;
   // The running MergeBranch when getting credentials to fetch its GitHub merge commit.
   string merge_command_id = 2;
+  // The active GitRemote or PushCheckout operation when it requests credentials.
+  string git_remote_operation_id = 3;
 }
 
 // GetPushTokenResponse holds the account and push method for a repository.
@@ -410,8 +412,8 @@ message GetStartFilesResponse {
 }
 
 // AgentFile is one file of an agent's harness folder. A path is settings.json, mcp.json,
-// config.toml, cli-config.json, .gemini/settings.json, or a file of a skill under skills/<name>/
-// or .gemini/skills/<name>/. Stage 2, part 10.
+// config.toml, cli-config.json, .gemini/antigravity-cli/settings.json, or a managed file under
+// skills/<name>/, .gemini/config/skills/<name>/ or .gemini/config/rules/. Stage 2, part 10.
 message AgentFile {
   // The path relative to the harness folder.
   string path = 1;

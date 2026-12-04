@@ -1,7 +1,4 @@
-// Package notify sends the owner's notifications through ntfy, and answers NotificationService:
-// the settings of ntfy, the events and quiet hours, a test, the history, the retry and the marks of
-// read. Its notifier follows the change feed and makes at most one notification of each source
-// record. Stage 2, part 9, sprint E. Email is not built, by the owner's decision of 2026-12-02.
+// Package notify sends the owner's notifications and answers NotificationService.
 package notify
 
 import (
@@ -42,7 +39,7 @@ var (
 	errQuiet    = store.NewDomainError("Quiet hours need a start and an end as HH:MM, and a time zone.")
 	errToken    = store.NewDomainError("The token must be at most 512 characters without spaces.")
 	errNotFound = store.NewDomainError("The notification does not exist.")
-	errNotRetry = store.NewDomainError("Only a notification that was not delivered can be sent again.")
+	errNotRetry = store.NewDomainError("Only an enabled carrier with a failed or unsent delivery can be retried.")
 )
 
 // Querier reads within a read or a write transaction.
@@ -51,8 +48,7 @@ type Querier interface {
 	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
 }
 
-// defaultEvents are the events that are on for a new server: every event except a sprint that is
-// done and a post that waits for the owner's reply.
+// defaultEvents are the events that are on for a new server.
 var defaultEvents = []lgtmv1.NotifyEvent{
 	lgtmv1.NotifyEvent_NOTIFY_EVENT_QUESTION, lgtmv1.NotifyEvent_NOTIFY_EVENT_APPROVAL,
 	lgtmv1.NotifyEvent_NOTIFY_EVENT_MERGE, lgtmv1.NotifyEvent_NOTIFY_EVENT_AGENT_FAILED,
@@ -67,7 +63,7 @@ func defaultQuiet() *lgtmv1.QuietHours {
 // Defaults returns the settings of a new server: ntfy off, the default events and quiet hours off.
 func Defaults() *lgtmv1.NotificationSettings {
 	return &lgtmv1.NotificationSettings{
-		Revision: 1, Ntfy: &lgtmv1.NtfyCarrier{}, Events: slices.Clone(defaultEvents), Quiet: defaultQuiet(),
+		Revision: 1, Ntfy: &lgtmv1.NtfyCarrier{}, Email: &lgtmv1.EmailCarrier{}, Events: slices.Clone(defaultEvents), Quiet: defaultQuiet(),
 	}
 }
 
@@ -90,6 +86,9 @@ func Read(ctx context.Context, q Querier) (*lgtmv1.NotificationSettings, error) 
 		}
 		if s.Ntfy == nil {
 			s.Ntfy = &lgtmv1.NtfyCarrier{}
+		}
+		if s.Email == nil {
+			s.Email = &lgtmv1.EmailCarrier{}
 		}
 		if s.Quiet == nil {
 			s.Quiet = defaultQuiet()
@@ -128,6 +127,11 @@ func check(s *lgtmv1.NotificationSettings) (*lgtmv1.NotificationSettings, error)
 	if s.Ntfy.Enabled && s.Ntfy.Topic == "" {
 		return nil, errTopic
 	}
+	email, err := cleanEmail(s.Email)
+	if err != nil {
+		return nil, err
+	}
+	s.Email = email
 	events := make([]lgtmv1.NotifyEvent, 0, len(s.Events))
 	for _, event := range s.Events {
 		if event <= lgtmv1.NotifyEvent_NOTIFY_EVENT_UNSPECIFIED || event > lgtmv1.NotifyEvent_NOTIFY_EVENT_POST_WAITING {
@@ -203,30 +207,47 @@ func ntfyOn(s *lgtmv1.NotificationSettings) bool {
 	return s.GetNtfy().GetEnabled() && s.GetNtfy().GetServer() != "" && s.GetNtfy().GetTopic() != ""
 }
 
-const notificationColumns = `n.id, n.event, n.title, n.route, n.created_at, n.read, n.state,
-    coalesce((SELECT array_agg(d.carrier ORDER BY d.number) FROM notification_deliveries d WHERE d.notification_id = n.id), '{}'),
-    coalesce((SELECT array_agg(d.state ORDER BY d.number) FROM notification_deliveries d WHERE d.notification_id = n.id), '{}'),
-    coalesce((SELECT array_agg(d.reason ORDER BY d.number) FROM notification_deliveries d WHERE d.notification_id = n.id), '{}'),
-    coalesce((SELECT array_agg(d.at ORDER BY d.number) FROM notification_deliveries d WHERE d.notification_id = n.id), '{}')`
+const notificationColumns = `n.id, n.event, n.title, n.route, n.created_at, n.read,
+    ARRAY(SELECT d.carrier FROM notification_deliveries d WHERE d.notification_id = n.id ORDER BY d.number),
+    ARRAY(SELECT d.state FROM notification_deliveries d WHERE d.notification_id = n.id ORDER BY d.number),
+    ARRAY(SELECT d.reason FROM notification_deliveries d WHERE d.notification_id = n.id ORDER BY d.number),
+    ARRAY(SELECT d.at FROM notification_deliveries d WHERE d.notification_id = n.id ORDER BY d.number),
+    ARRAY(SELECT d.carrier FROM notification_carriers d WHERE d.notification_id = n.id ORDER BY d.carrier),
+    ARRAY(SELECT d.state FROM notification_carriers d WHERE d.notification_id = n.id ORDER BY d.carrier),
+    ARRAY(SELECT d.reason FROM notification_carriers d WHERE d.notification_id = n.id ORDER BY d.carrier),
+    ARRAY(SELECT d.at FROM notification_carriers d WHERE d.notification_id = n.id ORDER BY d.carrier)`
+
+type deliveryColumns struct {
+	carriers, states []int16
+	reasons          []string
+	times            []time.Time
+}
+
+func (columns deliveryColumns) deliveries() []*lgtmv1.Delivery {
+	var deliveries []*lgtmv1.Delivery
+	for i, carrier := range columns.carriers {
+		deliveries = append(deliveries, &lgtmv1.Delivery{
+			Carrier: lgtmv1.NotifyCarrier(carrier), State: lgtmv1.DeliveryState(columns.states[i]),
+			Reason: columns.reasons[i], At: timestamppb.New(columns.times[i]),
+		})
+	}
+	return deliveries
+}
 
 // scanNotification reads one row of notificationColumns.
 func scanNotification(row pgx.Row) (*lgtmv1.Notification, error) {
 	var n lgtmv1.Notification
-	var event, state int16
+	var event int16
 	var created time.Time
-	var carriers, states []int16
-	var reasons []string
-	var times []time.Time
-	if err := row.Scan(&n.Id, &event, &n.Title, &n.Route, &created, &n.Read, &state, &carriers, &states, &reasons, &times); err != nil {
+	var attempts, current deliveryColumns
+	if err := row.Scan(&n.Id, &event, &n.Title, &n.Route, &created, &n.Read,
+		&attempts.carriers, &attempts.states, &attempts.reasons, &attempts.times,
+		&current.carriers, &current.states, &current.reasons, &current.times); err != nil {
 		return nil, err
 	}
-	n.Event, n.State, n.CreatedAt = lgtmv1.NotifyEvent(event), lgtmv1.DeliveryState(state), timestamppb.New(created)
-	for i := range carriers {
-		n.Deliveries = append(n.Deliveries, &lgtmv1.Delivery{
-			Carrier: lgtmv1.NotifyCarrier(carriers[i]), State: lgtmv1.DeliveryState(states[i]),
-			Reason: reasons[i], At: timestamppb.New(times[i]),
-		})
-	}
+	n.Event, n.CreatedAt = lgtmv1.NotifyEvent(event), timestamppb.New(created)
+	n.Deliveries, n.CarrierDeliveries = attempts.deliveries(), current.deliveries()
+	n.State = aggregateDelivery(n.CarrierDeliveries)
 	return &n, nil
 }
 
@@ -250,17 +271,17 @@ func readNotification(ctx context.Context, q Querier, id string) (*lgtmv1.Notifi
 }
 
 // addDelivery appends an attempt or a hold to a notification.
-func addDelivery(ctx context.Context, tx *store.Tx, id string, state lgtmv1.DeliveryState, reason string, at time.Time) error {
+func addDelivery(ctx context.Context, tx *store.Tx, id string, carrier lgtmv1.NotifyCarrier, state lgtmv1.DeliveryState, reason string, at time.Time) error {
 	_, err := tx.Exec(ctx, `
-INSERT INTO notification_deliveries (notification_id, number, carrier, state, reason, at)
-SELECT $1, coalesce(max(number), 0) + 1, $2, $3, $4, $5 FROM notification_deliveries WHERE notification_id = $1`,
-		id, int16(lgtmv1.NotifyCarrier_NOTIFY_CARRIER_NTFY), int16(state), cutText(reason, maxReasonBytes), at)
+INSERT INTO notification_deliveries (notification_id, carrier, state, reason, at)
+VALUES ($1, $2, $3, $4, $5)`,
+		id, int16(carrier), int16(state), cutText(reason, maxReasonBytes), at)
 	return err
 }
 
 // recordNotification records a change of a notification for the watch.
 func recordNotification(tx *store.Tx, id string, change store.Change) error {
-	return tx.Record(store.ChangeRef{Topic: notificationsTopic, Key: id, Change: change})
+	return tx.RecordOnce(store.ChangeRef{Topic: notificationsTopic, Key: id, Change: change})
 }
 
 // candidate is a notification that a source record would make.
@@ -277,40 +298,33 @@ type candidate struct {
 // insert makes the notification of a candidate when its event is on and the source record has
 // none yet. It returns whether it made one that waits for an attempt.
 func insert(ctx context.Context, tx *store.Tx, s *lgtmv1.NotificationSettings, c candidate, now time.Time) (bool, error) {
-	if !eventOn(s, c.event) {
+	nightly := c.event == lgtmv1.NotifyEvent_NOTIFY_EVENT_NIGHTLY_RUN
+	if !nightly && !eventOn(s, c.event) {
 		return false, nil
 	}
 	id, err := store.NewID()
 	if err != nil {
 		return false, err
 	}
-	state, active := lgtmv1.DeliveryState_DELIVERY_STATE_PENDING, true
-	var next *time.Time
-	switch {
-	case !ntfyOn(s):
-		state, active = lgtmv1.DeliveryState_DELIVERY_STATE_NO_CARRIER, false
-	case holds(s.GetQuiet(), c.event, now):
-		state = lgtmv1.DeliveryState_DELIVERY_STATE_HELD
-	default:
-		next = &now
-	}
 	title := cutText(cleanText(c.title), maxTitleText)
 	if title == "" {
 		title = eventText[c.event]
 	}
 	tag, err := tx.Exec(ctx, `
-INSERT INTO notifications (id, event, source_id, source_key, title, route, created_at, state, active, next_attempt_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) ON CONFLICT (event, source_id) DO NOTHING`,
-		id, int16(c.event), c.sourceID, c.sourceKey, title, c.route, now, int16(state), active, next)
+INSERT INTO notifications (id, event, source_id, source_key, title, route, created_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (event, source_id) DO NOTHING`,
+		id, int16(c.event), c.sourceID, c.sourceKey, title, c.route, now)
 	if err != nil || tag.RowsAffected() == 0 {
 		return false, err
 	}
-	if state == lgtmv1.DeliveryState_DELIVERY_STATE_HELD {
-		if err := addDelivery(ctx, tx, id, state, "", now); err != nil {
+	wait := holds(s.GetQuiet(), c.event, now)
+	carriers := enabledCarriers(s)
+	for _, carrier := range carriers {
+		if err := queueCarrier(ctx, tx, id, carrier, wait, 1, now); err != nil {
 			return false, err
 		}
 	}
-	return state == lgtmv1.DeliveryState_DELIVERY_STATE_PENDING, recordNotification(tx, id, store.Saved)
+	return !wait && len(carriers) > 0, recordNotification(tx, id, store.Saved)
 }
 
 // tokenDigest is the SHA-256 of a token, which a receipt's fingerprint holds in its place.
@@ -350,10 +364,9 @@ func recordOperationFailure(ctx context.Context, tx *store.Tx, sentence, route s
 		return err
 	}
 	_, err = tx.Exec(ctx, `
-INSERT INTO notifications (id, event, source_id, source_key, title, route, created_at, state, active)
-VALUES ($1, $2, $1, $1, $3, $4, clock_timestamp(), $5, false)`,
-		id, int16(lgtmv1.NotifyEvent_NOTIFY_EVENT_AGENT_FAILED), sentence, route,
-		int16(lgtmv1.DeliveryState_DELIVERY_STATE_NO_CARRIER))
+INSERT INTO notifications (id, event, source_id, source_key, title, route, created_at)
+VALUES ($1, $2, $1, $1, $3, $4, clock_timestamp())`,
+		id, int16(lgtmv1.NotifyEvent_NOTIFY_EVENT_AGENT_FAILED), sentence, route)
 	if err != nil {
 		return err
 	}

@@ -2,7 +2,9 @@ package notify
 
 import (
 	"context"
+	"crypto/x509"
 	"encoding/binary"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"regexp"
@@ -46,7 +48,7 @@ const (
 // idPattern is a notification's identifier, a lowercase UUID.
 var idPattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
-// Secrets keeps the token of ntfy in OpenBao. A value is never logged or returned in a reply.
+// Secrets keeps carrier credentials in OpenBao. A value is never logged or returned in a reply.
 type Secrets interface {
 	WriteSecret(ctx context.Context, name string, value []byte) error
 	ReadSecret(ctx context.Context, name string) ([]byte, bool, error)
@@ -61,7 +63,7 @@ type Limits struct {
 	Poll time.Duration
 	// RetryAfter is the pause before the one automatic retry of a failed delivery. 1 minute.
 	RetryAfter time.Duration
-	// Attempt is the longest wait of one post to ntfy. 15 seconds.
+	// Attempt bounds one carrier send. 15 seconds.
 	Attempt time.Duration
 }
 
@@ -73,8 +75,10 @@ type Options struct {
 	Follower *store.Follower
 	// Shutdown ends every watch.
 	Shutdown context.Context
-	// Secrets keeps the token of ntfy. Nil refuses a token.
+	// Secrets keeps carrier credentials. Nil refuses writes that need OpenBao.
 	Secrets Secrets
+	// SMTPRoots supplies the trust roots of a disposable relay in tests.
+	SMTPRoots *x509.CertPool
 	// Address returns the public address in effect, which every link of a notification starts
 	// with. Nil sends no link.
 	Address func(context.Context) (string, error)
@@ -90,24 +94,25 @@ type Options struct {
 // Service answers NotificationService and runs the notifier.
 type Service struct {
 	lgtmv1connect.UnimplementedNotificationServiceHandler
-	store    *store.Store
-	sessions *auth.Sessions
-	follower *store.Follower
-	shutdown context.Context
-	secrets  Secrets
-	address  func(context.Context) (string, error)
-	http     *http.Client
-	now      func() time.Time
-	report   func(error)
-	limits   Limits
-	wake     chan struct{}
+	store     *store.Store
+	sessions  *auth.Sessions
+	follower  *store.Follower
+	shutdown  context.Context
+	secrets   Secrets
+	smtpRoots *x509.CertPool
+	address   func(context.Context) (string, error)
+	http      *http.Client
+	now       func() time.Time
+	report    func(error)
+	limits    Limits
+	wake      chan struct{}
 }
 
 // New creates the Notifications part. Run starts its notifier.
 func New(options Options) *Service {
 	s := &Service{
 		store: options.Store, sessions: options.Sessions, follower: options.Follower, shutdown: options.Shutdown,
-		secrets: options.Secrets, address: options.Address, http: options.HTTP, now: options.Now,
+		secrets: options.Secrets, smtpRoots: options.SMTPRoots, address: options.Address, http: options.HTTP, now: options.Now,
 		report: options.Report, limits: options.Limits, wake: make(chan struct{}, 1),
 	}
 	if s.http == nil {
@@ -238,8 +243,8 @@ func serveWatch[T any](ctx context.Context, s *Service, source watch.Source[T], 
 	return watchError(err, sentSnapshot)
 }
 
-// SetNotificationSettings replaces the settings when the request names the latest revision. A new
-// token goes to OpenBao, and a cleared one leaves it; the settings keep only whether one is set.
+// SetNotificationSettings replaces the settings when the request names the latest revision.
+// OpenBao keeps the credentials, and the settings keep their presence.
 func (s *Service) SetNotificationSettings(ctx context.Context, req *connect.Request[lgtmv1.SetNotificationSettingsRequest]) (*connect.Response[lgtmv1.SetNotificationSettingsResponse], error) {
 	next, err := check(req.Msg.GetSettings())
 	if err != nil {
@@ -249,12 +254,18 @@ func (s *Service) SetNotificationSettings(ctx context.Context, req *connect.Requ
 	if token != nil && (req.Msg.GetClearNtfyToken() || !validToken(*token)) {
 		return nil, publicError(errToken)
 	}
-	if (token != nil || req.Msg.GetClearNtfyToken()) && s.secrets == nil {
+	replaceSMTP := req.Msg.SmtpUsername != nil || req.Msg.SmtpPassword != nil
+	clearSMTP := req.Msg.GetClearSmtpCredentials()
+	if replaceSMTP && (clearSMTP || !validSMTPSecret(req.Msg.GetSmtpUsername(), req.Msg.GetSmtpPassword())) {
+		return nil, publicError(errEmailSecret)
+	}
+	if (token != nil || req.Msg.GetClearNtfyToken() || replaceSMTP || clearSMTP) && s.secrets == nil {
 		return nil, publicError(errNoVault)
 	}
-	// The fingerprint holds a digest of the token, never the token.
+	// A receipt fingerprints credentials without retaining them.
 	request := proto.CloneOf(req.Msg)
 	request.NtfyToken = nil
+	request.SmtpUsername, request.SmtpPassword = nil, nil
 	encoded, err := proto.MarshalOptions{Deterministic: true}.Marshal(request)
 	if err != nil {
 		return nil, publicError(errInvalid)
@@ -263,6 +274,22 @@ func (s *Service) SetNotificationSettings(ctx context.Context, req *connect.Requ
 	if token != nil {
 		digest := tokenDigest(*token)
 		fields = append(fields, digest[:])
+	}
+	var smtpData []byte
+	if replaceSMTP {
+		if !smtpConfigured(next.GetEmail()) {
+			return nil, publicError(errEmailSettings)
+		}
+		credentials := smtpCredentials{
+			Relay: smtpRelay(next.Email), Username: req.Msg.GetSmtpUsername(), Password: req.Msg.GetSmtpPassword(),
+		}
+		smtpData, err = json.Marshal(credentials)
+		if err != nil {
+			return nil, publicError(errEmailSecret)
+		}
+		defer clear(smtpData)
+		digest := tokenDigest(string(smtpData))
+		fields = append(fields, []byte("smtp"), digest[:])
 	}
 	receipt, err := ownerReceipt(req.Header(), lgtmv1connect.NotificationServiceSetNotificationSettingsProcedure, fields...)
 	if err != nil {
@@ -274,6 +301,20 @@ func (s *Service) SetNotificationSettings(ctx context.Context, req *connect.Requ
 			return nil, err
 		}
 		next.Ntfy.TokenSet = current.GetNtfy().GetTokenSet()
+		if req.Msg.GetSettings().GetEmail() == nil {
+			next.Email = proto.CloneOf(current.GetEmail())
+		}
+		next.Email.CredentialsSet = current.GetEmail().GetCredentialsSet()
+		if clearSMTP {
+			next.Email.Enabled, next.Email.CredentialsSet = false, false
+		} else if replaceSMTP {
+			next.Email.CredentialsSet = true
+		} else if next.Email.CredentialsSet && smtpRelay(current.GetEmail()) != smtpRelay(next.Email) {
+			return nil, errEmailRelay
+		}
+		if next.Email.Enabled && !next.Email.CredentialsSet {
+			return nil, errNoEmail
+		}
 		switch {
 		case token != nil:
 			if err := s.secrets.WriteSecret(ctx, ntfyTokenSecret, []byte(*token)); err != nil {
@@ -286,9 +327,26 @@ func (s *Service) SetNotificationSettings(ctx context.Context, req *connect.Requ
 			}
 			next.Ntfy.TokenSet = false
 		}
+		switch {
+		case replaceSMTP:
+			if err := s.secrets.WriteSecret(ctx, smtpSecret, smtpData); err != nil {
+				return nil, errNoVault
+			}
+		case clearSMTP:
+			if err := s.secrets.DeleteSecret(ctx, smtpSecret); err != nil {
+				return nil, errNoVault
+			}
+		}
 		saved, err := saveSettings(ctx, tx, next)
 		if err != nil {
 			return nil, err
+		}
+		for _, carrier := range enabledCarriers(current) {
+			if !carrierEnabled(saved, carrier) {
+				if err := turnOffCarrier(ctx, tx, carrier, s.now()); err != nil {
+					return nil, err
+				}
+			}
 		}
 		return proto.Marshal(&lgtmv1.SetNotificationSettingsResponse{Settings: saved})
 	})
@@ -303,10 +361,10 @@ func (s *Service) SetNotificationSettings(ctx context.Context, req *connect.Requ
 	return connect.NewResponse(&response), nil
 }
 
-// SendTestNotification sends the fixed test through ntfy as the settings name it, and answers
-// whether ntfy took it, with ntfy's reason when it did not. It needs no request key.
+// SendTestNotification sends the fixed test through the requested carrier. It needs no request key.
 func (s *Service) SendTestNotification(ctx context.Context, req *connect.Request[lgtmv1.SendTestNotificationRequest]) (*connect.Response[lgtmv1.SendTestNotificationResponse], error) {
-	if req.Msg.GetCarrier() != lgtmv1.NotifyCarrier_NOTIFY_CARRIER_NTFY {
+	carrier := req.Msg.GetCarrier()
+	if !knownCarrier(carrier) {
 		return nil, publicError(errCarrier)
 	}
 	var settings *lgtmv1.NotificationSettings
@@ -317,54 +375,94 @@ func (s *Service) SendTestNotification(ctx context.Context, req *connect.Request
 	}); err != nil {
 		return nil, publicError(err)
 	}
-	// A test is sent while ntfy is set up, also before it is turned on.
-	ready := proto.CloneOf(settings)
-	ready.Ntfy.Enabled = true
-	c, ok, err := s.carrier(ctx, ready)
+	address := ""
+	if s.address != nil {
+		var err error
+		if address, err = s.address(ctx); err != nil {
+			return nil, publicError(err)
+		}
+	}
+	m := message{Title: testTitle, Text: testText, Link: link(address, "/notifications"), Priority: 3}
+	if carrier == lgtmv1.NotifyCarrier_NOTIFY_CARRIER_EMAIL {
+		if !settings.Email.GetCredentialsSet() || !smtpConfigured(settings.Email) {
+			return nil, publicError(errNoEmail)
+		}
+		m.Text = "Notifications from LGTM Studio reach this address."
+		result := s.sendEmail(ctx, settings.Email, m)
+		return connect.NewResponse(&lgtmv1.SendTestNotificationResponse{
+			Accepted: result.state == lgtmv1.DeliveryState_DELIVERY_STATE_SENT, Reason: result.reason,
+			Uncertain: result.state == lgtmv1.DeliveryState_DELIVERY_STATE_UNCERTAIN,
+		}), nil
+	}
+	// A configured carrier can send an explicit test while automatic delivery is off.
+	settings.Ntfy.Enabled = true
+	c, ok, err := s.carrier(ctx, settings)
 	if err != nil {
 		return nil, publicError(err)
 	}
 	if !ok {
 		return nil, publicError(errNoNtfy)
 	}
-	address := ""
-	if s.address != nil {
-		if address, err = s.address(ctx); err != nil {
-			return nil, publicError(err)
-		}
-	}
-	accepted, reason := c.send(ctx, s.http, s.limits.Attempt, message{Title: testTitle, Text: testText, Link: link(address, "/notifications"), Priority: 3})
+	accepted, reason := c.send(ctx, s.http, s.limits.Attempt, m)
 	return connect.NewResponse(&lgtmv1.SendTestNotificationResponse{Accepted: accepted, Reason: reason}), nil
 }
 
-// RetryNotification sends a notification again that failed, or that had no carrier, once.
+// RetryNotification makes one further attempt of each selected, eligible carrier.
 func (s *Service) RetryNotification(ctx context.Context, req *connect.Request[lgtmv1.RetryNotificationRequest]) (*connect.Response[lgtmv1.RetryNotificationResponse], error) {
-	id := req.Msg.GetId()
+	id, selected := req.Msg.GetId(), req.Msg.GetCarrier()
 	if !idPattern.MatchString(id) {
 		return nil, publicError(errNotFound)
 	}
-	receipt, err := ownerReceipt(req.Header(), lgtmv1connect.NotificationServiceRetryNotificationProcedure, []byte(id))
+	fields := [][]byte{[]byte(id)}
+	if selected != lgtmv1.NotifyCarrier_NOTIFY_CARRIER_UNSPECIFIED {
+		if !knownCarrier(selected) {
+			return nil, publicError(errCarrier)
+		}
+		fields = append(fields, []byte(selected.String()))
+	}
+	receipt, err := ownerReceipt(req.Header(), lgtmv1connect.NotificationServiceRetryNotificationProcedure, fields...)
 	if err != nil {
 		return nil, err
 	}
 	_, err = s.store.WriteOnce(ctx, receipt, func(ctx context.Context, tx *store.Tx) ([]byte, error) {
-		var state int16
-		err := tx.QueryRow(ctx, `SELECT state FROM notifications WHERE id = $1 FOR UPDATE`, id).Scan(&state)
+		settings, err := readDispatchSettings(ctx, tx)
+		if err != nil {
+			return nil, err
+		}
+		var locked string
+		err = tx.QueryRow(ctx, `SELECT id FROM notifications WHERE id = $1 FOR UPDATE`, id).Scan(&locked)
 		if isNoRows(err) {
 			return nil, errNotFound
 		}
 		if err != nil {
 			return nil, err
 		}
-		switch lgtmv1.DeliveryState(state) {
-		case lgtmv1.DeliveryState_DELIVERY_STATE_FAILED, lgtmv1.DeliveryState_DELIVERY_STATE_NO_CARRIER:
-		default:
-			return nil, errNotRetry
-		}
-		// The owner's retry is one attempt, without an automatic retry after it.
-		if _, err := tx.Exec(ctx, `
-UPDATE notifications SET state = 1, active = true, next_attempt_at = $2, retries_left = 0 WHERE id = $1`, id, s.now()); err != nil {
+		n, _, err := readNotification(ctx, tx, id)
+		if err != nil {
 			return nil, err
+		}
+		retry := false
+		now := s.now()
+		for _, carrier := range enabledCarriers(settings) {
+			if selected != lgtmv1.NotifyCarrier_NOTIFY_CARRIER_UNSPECIFIED && carrier != selected {
+				continue
+			}
+			eligible := len(n.GetCarrierDeliveries()) == 0
+			for _, delivery := range n.GetCarrierDeliveries() {
+				if delivery.GetCarrier() == carrier {
+					eligible = delivery.GetState() == deliveryFailed || delivery.GetState() == deliveryOff
+					break
+				}
+			}
+			if eligible {
+				if err := queueCarrier(ctx, tx, id, carrier, holds(settings.GetQuiet(), n.GetEvent(), now), 0, now); err != nil {
+					return nil, err
+				}
+				retry = true
+			}
+		}
+		if !retry {
+			return nil, errNotRetry
 		}
 		return []byte{}, recordNotification(tx, id, store.Saved)
 	})
@@ -449,11 +547,12 @@ func publicError(err error) error {
 		return connect.NewError(connect.CodeAborted, errChanged)
 	case errors.Is(err, errInvalid), errors.Is(err, errServer), errors.Is(err, errTopic), errors.Is(err, errQuiet),
 		errors.Is(err, errToken), errors.Is(err, errCarrier), errors.Is(err, errIDs),
+		errors.Is(err, errEmailSettings), errors.Is(err, errEmailSecret), errors.Is(err, errEmailRelay),
 		errors.Is(err, store.ErrInvalidRequestKey), errors.Is(err, store.ErrInvalidRequest):
 		return connect.NewError(connect.CodeInvalidArgument, err)
 	case errors.Is(err, errNotFound):
 		return connect.NewError(connect.CodeNotFound, errNotFound)
-	case errors.Is(err, errNotRetry), errors.Is(err, errNoNtfy):
+	case errors.Is(err, errNotRetry), errors.Is(err, errNoNtfy), errors.Is(err, errNoEmail):
 		return connect.NewError(connect.CodeFailedPrecondition, err)
 	case errors.Is(err, errNoVault):
 		return connect.NewError(connect.CodeUnavailable, errNoVault)

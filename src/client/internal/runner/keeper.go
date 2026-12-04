@@ -323,7 +323,9 @@ func (k *keeper) run() int {
 		Launch: func(context.Context, string, *linkv1.StartAgent) (adapterLaunch, error) {
 			return k.handoff.Launch, nil
 		},
-		Filter: k.filter.outputFilter(), RunID: k.handoff.RunID, Emit: k.emit, SpaceAvailable: k.spaceAvailable,
+		Filter: k.filter.outputFilter(), maskAntigravity: func(values ...string) {
+			k.filter.add(stringBytes(values))
+		}, RunID: k.handoff.RunID, Emit: k.emit, SpaceAvailable: k.spaceAvailable,
 		Instructions: k, Tools: k, Workspace: k.handoff.Workspace, GuardStartupLimit: k.handoff.StartupLimit,
 		Checkpoint:  k.innerCheckpoint(),
 		Logger:      slog.New(slog.NewJSONHandler(os.Stderr, nil)).With("start_id", k.handoff.StartID),

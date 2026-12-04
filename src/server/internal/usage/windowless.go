@@ -12,15 +12,16 @@ const (
 	quotaSweepInterval    = 30 * time.Second
 )
 
-// setWindowlessQuota applies a fresh turn outcome to the sign-in's shared account.
-func setWindowlessQuota(ctx context.Context, tx *store.Tx, signInID string, denied bool) error {
+// setWindowlessQuota applies a quota rejection or a completed turn to the sign-in's shared account.
+func setWindowlessQuota(ctx context.Context, tx *store.Tx, signInID, harness string, denied bool) error {
 	id := SignInSlotID(signInID)
 	tag, err := tx.Exec(ctx, `
 UPDATE usage_accounts SET denied = $3,
-    observed_at = CASE WHEN $3 THEN clock_timestamp() ELSE observed_at END
-WHERE id = $1 AND account_id = $2 AND signed_in AND (
-    denied <> $3 OR ($3 AND observed_at <= clock_timestamp() - $4::double precision * interval '1 second')
-)`, id, windowlessAccountID(signInID), denied, windowlessQuotaPeriod.Seconds())
+    observed_at = CASE WHEN $3 AND (
+        NOT denied OR observed_at <= clock_timestamp() - $4::double precision * interval '1 second'
+    ) THEN clock_timestamp() ELSE observed_at END
+WHERE id = $1 AND account_id = $2 AND signed_in AND harness = $5 AND (denied OR $3)`,
+		id, windowlessAccountID(signInID), denied, windowlessQuotaPeriod.Seconds(), harness)
 	if err != nil || tag.RowsAffected() == 0 {
 		return err
 	}

@@ -25,7 +25,9 @@ var errWatchStopping = errors.New("The server is stopping.")
 // Options are what the service knows of the server around it.
 type Options struct {
 	// FallbackAddress is LGTM_PUBLIC_URL, which an empty public address leaves in use.
-	FallbackAddress string
+	FallbackAddress  string
+	WebsiteHTTPSPort uint32
+	DisplayPorts     []int
 	// ReleaseURL is LGTM_RELEASE_URL, the JSON document of the newest release. Empty for none.
 	ReleaseURL string
 	// DataFolder is LGTM_DATA_FOLDER, the folder of the stack's volumes on the host.
@@ -50,6 +52,7 @@ type Service struct {
 	follower      *store.Follower
 	watchShutdown context.Context
 	options       Options
+	website       websiteRuntime
 }
 
 // NewService creates the Settings part. The follower serves the watch, and the watch ends when
@@ -62,12 +65,22 @@ func NewService(s *store.Store, sessions *auth.Sessions, follower *store.Followe
 }
 
 // view is the record as the watch sends it: the settings and the public address in effect.
-func (s *Service) view(settings *lgtmv1.ServiceSettings) *lgtmv1.ServiceSettingsView {
+func (s *Service) view(settings *lgtmv1.ServiceSettings, access WebsiteAccess) *lgtmv1.ServiceSettingsView {
 	effective := settings.GetPublicAddress()
 	if effective == "" {
-		effective = s.options.FallbackAddress
+		effective = moveLoopbackAddress(s.options.FallbackAddress, access.EffectivePort)
 	}
-	return &lgtmv1.ServiceSettingsView{Settings: settings, EffectivePublicAddress: effective}
+	settings.SiteEnabled = proto.Bool(access.Enabled)
+	if access.Port != 0 {
+		settings.SitePort = proto.Uint32(access.Port)
+	}
+	if settings.SiteCheckIntervalSeconds == nil {
+		settings.SiteCheckIntervalSeconds = proto.Uint32(websiteCheckSeconds)
+	}
+	return &lgtmv1.ServiceSettingsView{
+		Settings: settings, EffectivePublicAddress: effective, EffectiveSiteEnabled: access.EffectiveEnabled,
+		EffectiveSitePort: access.EffectivePort, SiteApplyState: access.State,
+	}
 }
 
 // WatchServiceSettings sends the record on open and after each change.
@@ -96,7 +109,11 @@ func (s *Service) WatchServiceSettings(ctx context.Context, _ *connect.Request[l
 		if err != nil {
 			return nil, err
 		}
-		return s.view(settings), nil
+		access, err := s.websiteAccess(ctx, tx, settings)
+		if err != nil {
+			return nil, err
+		}
+		return s.view(settings, access), nil
 	}
 	source := watch.Source[*lgtmv1.ServiceSettingsView]{
 		Topic: topic,
@@ -147,6 +164,9 @@ func (s *Service) WatchServiceSettings(ctx context.Context, _ *connect.Request[l
 func (s *Service) SetServiceSettings(ctx context.Context, req *connect.Request[lgtmv1.SetServiceSettingsRequest]) (*connect.Response[lgtmv1.SetServiceSettingsResponse], error) {
 	next, err := check(req.Msg.GetSettings())
 	if err != nil {
+		return nil, settingsError(err)
+	}
+	if err := s.validateWebsiteSettings(next); err != nil {
 		return nil, settingsError(err)
 	}
 	encoded, err := proto.MarshalOptions{Deterministic: true}.Marshal(req.Msg)
@@ -209,6 +229,7 @@ func settingsError(err error) error {
 	case errors.Is(err, errChanged):
 		return connect.NewError(connect.CodeAborted, errChanged)
 	case errors.Is(err, errInvalid), errors.Is(err, errPublicAddress), errors.Is(err, errGitHubModeUnavailable),
+		errors.Is(err, errWebsitePort), errors.Is(err, errWebsiteInterval),
 		errors.Is(err, store.ErrInvalidRequestKey), errors.Is(err, store.ErrInvalidRequest):
 		return connect.NewError(connect.CodeInvalidArgument, err)
 	case errors.Is(err, store.ErrRequestKeyConflict):

@@ -152,13 +152,13 @@ func TestStartWorkerUsageFallback(t *testing.T) {
 	refused(t, builder(medium, "codex"), linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_ACCOUNT_USAGE_LIMIT)
 
 	// The first available fallback wins even when its model has no effort.
-	geminiAccount, cursorAccount := strings.Repeat("e", 64), strings.Repeat("f", 64)
-	f.selectionDescription(t, "gemini", nil, "auto")
+	antigravityAccount, cursorAccount := strings.Repeat("e", 64), strings.Repeat("f", 64)
+	f.selectionDescription(t, "antigravity", map[string][]string{"gemini-4-hydrogen": {"high"}}, "gemini-4-hydrogen")
 	f.selectionDescription(t, "cursor", nil, "default[]")
-	f.addUsageAccount(t, "gemini", geminiAccount)
+	f.addUsageAccount(t, "antigravity", antigravityAccount)
 	f.addUsageAccount(t, "cursor", cursorAccount)
-	expect(t, builder(medium, "codex", "gemini", "cursor"), "gemini", "auto", geminiAccount)
-	expect(t, builder(medium, "codex", "cursor", "gemini"), "cursor", "default[]", cursorAccount)
+	expect(t, builder(medium, "codex", "antigravity", "cursor"), "antigravity", "gemini-4-hydrogen", antigravityAccount)
+	expect(t, builder(medium, "codex", "cursor", "antigravity"), "cursor", "default[]", cursorAccount)
 
 	// A fallback list with a named model, a repeat or an unknown harness is invalid.
 	withModel := builder(medium, "codex")

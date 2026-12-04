@@ -1176,6 +1176,13 @@ export declare type CreateDesignFileRequest = Message<"lgtm.v1.CreateDesignFileR
    * @generated from field: string repository_id = 1;
    */
   repositoryId: string;
+
+  /**
+   * Ask the agent to register an existing file. Otherwise ask it to make a new file.
+   *
+   * @generated from field: bool import_existing = 2;
+   */
+  importExisting: boolean;
 };
 
 /**
@@ -1185,7 +1192,7 @@ export declare type CreateDesignFileRequest = Message<"lgtm.v1.CreateDesignFileR
 export declare const CreateDesignFileRequestSchema: GenMessage<CreateDesignFileRequest>;
 
 /**
- * CreateDesignFileResponse is the empty receipt of a new design file.
+ * CreateDesignFileResponse is the empty receipt of the request sent to the agent.
  *
  * @generated from message lgtm.v1.CreateDesignFileResponse
  */
@@ -1510,7 +1517,7 @@ export declare const MockupService: GenService<{
     output: typeof WatchDesignFileResponseSchema;
   },
   /**
-   * CreateDesignFile creates an empty design file in a repository.
+   * CreateDesignFile asks the repository agent to create or import a design file.
    *
    * @generated from rpc lgtm.v1.MockupService.CreateDesignFile
    */

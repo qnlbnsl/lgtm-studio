@@ -11,6 +11,7 @@ package lgtmv1
 import (
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
+	structpb "google.golang.org/protobuf/types/known/structpb"
 	timestamppb "google.golang.org/protobuf/types/known/timestamppb"
 	reflect "reflect"
 	sync "sync"
@@ -641,7 +642,9 @@ type RunActionRequest struct {
 	// The repository. Empty when the project is named.
 	RepositoryId string `protobuf:"bytes,2,opt,name=repository_id,json=repositoryId,proto3" json:"repository_id,omitempty"`
 	// The action file relative to the checkout's root.
-	Path          string `protobuf:"bytes,3,opt,name=path,proto3" json:"path,omitempty"`
+	Path string `protobuf:"bytes,3,opt,name=path,proto3" json:"path,omitempty"`
+	// Dispatch input values may be strings, numbers or booleans.
+	Inputs        map[string]*structpb.Value `protobuf:"bytes,4,rep,name=inputs,proto3" json:"inputs,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -695,6 +698,13 @@ func (x *RunActionRequest) GetPath() string {
 		return x.Path
 	}
 	return ""
+}
+
+func (x *RunActionRequest) GetInputs() map[string]*structpb.Value {
+	if x != nil {
+		return x.Inputs
+	}
+	return nil
 }
 
 // RunActionResponse holds the new run.
@@ -860,7 +870,9 @@ type ActionRun struct {
 	// The machine that ran it.
 	ClientId string `protobuf:"bytes,15,opt,name=client_id,json=clientId,proto3" json:"client_id,omitempty"`
 	// The role of the run for its project.
-	Role          ActionRole `protobuf:"varint,16,opt,name=role,proto3,enum=lgtm.v1.ActionRole" json:"role,omitempty"`
+	Role ActionRole `protobuf:"varint,16,opt,name=role,proto3,enum=lgtm.v1.ActionRole" json:"role,omitempty"`
+	// The first run is attempt 1. Its single local retry is attempt 2.
+	Attempt       uint32 `protobuf:"varint,17,opt,name=attempt,proto3" json:"attempt,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1005,6 +1017,13 @@ func (x *ActionRun) GetRole() ActionRole {
 		return x.Role
 	}
 	return ActionRole_ACTION_ROLE_UNSPECIFIED
+}
+
+func (x *ActionRun) GetAttempt() uint32 {
+	if x != nil {
+		return x.Attempt
+	}
+	return 0
 }
 
 // RunJob is one job of a run.
@@ -1891,7 +1910,7 @@ var File_lgtm_v1_actions_proto protoreflect.FileDescriptor
 
 const file_lgtm_v1_actions_proto_rawDesc = "" +
 	"\n" +
-	"\x15lgtm/v1/actions.proto\x12\algtm.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x14lgtm/v1/common.proto\"G\n" +
+	"\x15lgtm/v1/actions.proto\x12\algtm.v1\x1a\x1cgoogle/protobuf/struct.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x14lgtm/v1/common.proto\"G\n" +
 	" GetRepositoryFullRunTrendRequest\x12#\n" +
 	"\rrepository_id\x18\x01 \x01(\tR\frepositoryId\"O\n" +
 	"!GetRepositoryFullRunTrendResponse\x12*\n" +
@@ -1925,17 +1944,21 @@ const file_lgtm_v1_actions_proto_rawDesc = "" +
 	"\x04uses\x18\x03 \x01(\tH\x01R\x04uses\x88\x01\x01\x12\x1c\n" +
 	"\tsupported\x18\x04 \x01(\bR\tsupportedB\x06\n" +
 	"\x04_runB\a\n" +
-	"\x05_uses\"j\n" +
+	"\x05_uses\"\xfc\x01\n" +
 	"\x10RunActionRequest\x12\x1d\n" +
 	"\n" +
 	"project_id\x18\x01 \x01(\tR\tprojectId\x12#\n" +
 	"\rrepository_id\x18\x02 \x01(\tR\frepositoryId\x12\x12\n" +
-	"\x04path\x18\x03 \x01(\tR\x04path\"9\n" +
+	"\x04path\x18\x03 \x01(\tR\x04path\x12=\n" +
+	"\x06inputs\x18\x04 \x03(\v2%.lgtm.v1.RunActionRequest.InputsEntryR\x06inputs\x1aQ\n" +
+	"\vInputsEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12,\n" +
+	"\x05value\x18\x02 \x01(\v2\x16.google.protobuf.ValueR\x05value:\x028\x01\"9\n" +
 	"\x11RunActionResponse\x12$\n" +
 	"\x03run\x18\x01 \x01(\v2\x12.lgtm.v1.ActionRunR\x03run\"/\n" +
 	"\x16CancelActionRunRequest\x12\x15\n" +
 	"\x06run_id\x18\x01 \x01(\tR\x05runId\"\x19\n" +
-	"\x17CancelActionRunResponse\"\xf0\x04\n" +
+	"\x17CancelActionRunResponse\"\x8a\x05\n" +
 	"\tActionRun\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
 	"\n" +
@@ -1956,7 +1979,8 @@ const file_lgtm_v1_actions_proto_rawDesc = "" +
 	"\x05tests\x18\r \x01(\v2\x13.lgtm.v1.TestCountsH\x02R\x05tests\x88\x01\x01\x12#\n" +
 	"\x04jobs\x18\x0e \x03(\v2\x0f.lgtm.v1.RunJobR\x04jobs\x12\x1b\n" +
 	"\tclient_id\x18\x0f \x01(\tR\bclientId\x12'\n" +
-	"\x04role\x18\x10 \x01(\x0e2\x13.lgtm.v1.ActionRoleR\x04roleB\r\n" +
+	"\x04role\x18\x10 \x01(\x0e2\x13.lgtm.v1.ActionRoleR\x04role\x12\x18\n" +
+	"\aattempt\x18\x11 \x01(\rR\aattemptB\r\n" +
 	"\v_started_atB\v\n" +
 	"\t_ended_atB\b\n" +
 	"\x06_tests\"}\n" +
@@ -2064,7 +2088,7 @@ func file_lgtm_v1_actions_proto_rawDescGZIP() []byte {
 }
 
 var file_lgtm_v1_actions_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_lgtm_v1_actions_proto_msgTypes = make([]protoimpl.MessageInfo, 25)
+var file_lgtm_v1_actions_proto_msgTypes = make([]protoimpl.MessageInfo, 26)
 var file_lgtm_v1_actions_proto_goTypes = []any{
 	(RunState)(0),                             // 0: lgtm.v1.RunState
 	(ActionRole)(0),                           // 1: lgtm.v1.ActionRole
@@ -2093,54 +2117,58 @@ var file_lgtm_v1_actions_proto_goTypes = []any{
 	(*GetMergeEvidenceRequest)(nil),           // 24: lgtm.v1.GetMergeEvidenceRequest
 	(*GetMergeEvidenceResponse)(nil),          // 25: lgtm.v1.GetMergeEvidenceResponse
 	(*ReviewEvidence)(nil),                    // 26: lgtm.v1.ReviewEvidence
-	(*timestamppb.Timestamp)(nil),             // 27: google.protobuf.Timestamp
-	(*FeedPosition)(nil),                      // 28: lgtm.v1.FeedPosition
+	nil,                                       // 27: lgtm.v1.RunActionRequest.InputsEntry
+	(*timestamppb.Timestamp)(nil),             // 28: google.protobuf.Timestamp
+	(*FeedPosition)(nil),                      // 29: lgtm.v1.FeedPosition
+	(*structpb.Value)(nil),                    // 30: google.protobuf.Value
 }
 var file_lgtm_v1_actions_proto_depIdxs = []int32{
 	4,  // 0: lgtm.v1.GetRepositoryFullRunTrendResponse.weeks:type_name -> lgtm.v1.FullRunWeek
-	27, // 1: lgtm.v1.FullRunWeek.start:type_name -> google.protobuf.Timestamp
+	28, // 1: lgtm.v1.FullRunWeek.start:type_name -> google.protobuf.Timestamp
 	7,  // 2: lgtm.v1.ListActionsResponse.actions:type_name -> lgtm.v1.ActionFile
 	8,  // 3: lgtm.v1.ActionFile.jobs:type_name -> lgtm.v1.ActionJob
 	9,  // 4: lgtm.v1.ActionJob.steps:type_name -> lgtm.v1.ActionStep
-	14, // 5: lgtm.v1.RunActionResponse.run:type_name -> lgtm.v1.ActionRun
-	0,  // 6: lgtm.v1.ActionRun.state:type_name -> lgtm.v1.RunState
-	27, // 7: lgtm.v1.ActionRun.created_at:type_name -> google.protobuf.Timestamp
-	27, // 8: lgtm.v1.ActionRun.started_at:type_name -> google.protobuf.Timestamp
-	27, // 9: lgtm.v1.ActionRun.ended_at:type_name -> google.protobuf.Timestamp
-	17, // 10: lgtm.v1.ActionRun.tests:type_name -> lgtm.v1.TestCounts
-	15, // 11: lgtm.v1.ActionRun.jobs:type_name -> lgtm.v1.RunJob
-	1,  // 12: lgtm.v1.ActionRun.role:type_name -> lgtm.v1.ActionRole
-	0,  // 13: lgtm.v1.RunJob.state:type_name -> lgtm.v1.RunState
-	16, // 14: lgtm.v1.RunJob.steps:type_name -> lgtm.v1.RunStep
-	0,  // 15: lgtm.v1.RunStep.state:type_name -> lgtm.v1.RunState
-	27, // 16: lgtm.v1.RunStep.started_at:type_name -> google.protobuf.Timestamp
-	27, // 17: lgtm.v1.RunStep.ended_at:type_name -> google.protobuf.Timestamp
-	18, // 18: lgtm.v1.TestCounts.failures:type_name -> lgtm.v1.TestFailure
-	21, // 19: lgtm.v1.WatchActionRunsResponse.all:type_name -> lgtm.v1.ActionRunList
-	14, // 20: lgtm.v1.WatchActionRunsResponse.saved:type_name -> lgtm.v1.ActionRun
-	28, // 21: lgtm.v1.WatchActionRunsResponse.position:type_name -> lgtm.v1.FeedPosition
-	14, // 22: lgtm.v1.ActionRunList.runs:type_name -> lgtm.v1.ActionRun
-	14, // 23: lgtm.v1.GetMergeEvidenceResponse.full_run:type_name -> lgtm.v1.ActionRun
-	26, // 24: lgtm.v1.GetMergeEvidenceResponse.review:type_name -> lgtm.v1.ReviewEvidence
-	5,  // 25: lgtm.v1.ActionService.ListActions:input_type -> lgtm.v1.ListActionsRequest
-	10, // 26: lgtm.v1.ActionService.RunAction:input_type -> lgtm.v1.RunActionRequest
-	12, // 27: lgtm.v1.ActionService.CancelActionRun:input_type -> lgtm.v1.CancelActionRunRequest
-	19, // 28: lgtm.v1.ActionService.WatchActionRuns:input_type -> lgtm.v1.WatchActionRunsRequest
-	22, // 29: lgtm.v1.ActionService.ReadActionLog:input_type -> lgtm.v1.ReadActionLogRequest
-	24, // 30: lgtm.v1.ActionService.GetMergeEvidence:input_type -> lgtm.v1.GetMergeEvidenceRequest
-	2,  // 31: lgtm.v1.ActionService.GetRepositoryFullRunTrend:input_type -> lgtm.v1.GetRepositoryFullRunTrendRequest
-	6,  // 32: lgtm.v1.ActionService.ListActions:output_type -> lgtm.v1.ListActionsResponse
-	11, // 33: lgtm.v1.ActionService.RunAction:output_type -> lgtm.v1.RunActionResponse
-	13, // 34: lgtm.v1.ActionService.CancelActionRun:output_type -> lgtm.v1.CancelActionRunResponse
-	20, // 35: lgtm.v1.ActionService.WatchActionRuns:output_type -> lgtm.v1.WatchActionRunsResponse
-	23, // 36: lgtm.v1.ActionService.ReadActionLog:output_type -> lgtm.v1.ReadActionLogResponse
-	25, // 37: lgtm.v1.ActionService.GetMergeEvidence:output_type -> lgtm.v1.GetMergeEvidenceResponse
-	3,  // 38: lgtm.v1.ActionService.GetRepositoryFullRunTrend:output_type -> lgtm.v1.GetRepositoryFullRunTrendResponse
-	32, // [32:39] is the sub-list for method output_type
-	25, // [25:32] is the sub-list for method input_type
-	25, // [25:25] is the sub-list for extension type_name
-	25, // [25:25] is the sub-list for extension extendee
-	0,  // [0:25] is the sub-list for field type_name
+	27, // 5: lgtm.v1.RunActionRequest.inputs:type_name -> lgtm.v1.RunActionRequest.InputsEntry
+	14, // 6: lgtm.v1.RunActionResponse.run:type_name -> lgtm.v1.ActionRun
+	0,  // 7: lgtm.v1.ActionRun.state:type_name -> lgtm.v1.RunState
+	28, // 8: lgtm.v1.ActionRun.created_at:type_name -> google.protobuf.Timestamp
+	28, // 9: lgtm.v1.ActionRun.started_at:type_name -> google.protobuf.Timestamp
+	28, // 10: lgtm.v1.ActionRun.ended_at:type_name -> google.protobuf.Timestamp
+	17, // 11: lgtm.v1.ActionRun.tests:type_name -> lgtm.v1.TestCounts
+	15, // 12: lgtm.v1.ActionRun.jobs:type_name -> lgtm.v1.RunJob
+	1,  // 13: lgtm.v1.ActionRun.role:type_name -> lgtm.v1.ActionRole
+	0,  // 14: lgtm.v1.RunJob.state:type_name -> lgtm.v1.RunState
+	16, // 15: lgtm.v1.RunJob.steps:type_name -> lgtm.v1.RunStep
+	0,  // 16: lgtm.v1.RunStep.state:type_name -> lgtm.v1.RunState
+	28, // 17: lgtm.v1.RunStep.started_at:type_name -> google.protobuf.Timestamp
+	28, // 18: lgtm.v1.RunStep.ended_at:type_name -> google.protobuf.Timestamp
+	18, // 19: lgtm.v1.TestCounts.failures:type_name -> lgtm.v1.TestFailure
+	21, // 20: lgtm.v1.WatchActionRunsResponse.all:type_name -> lgtm.v1.ActionRunList
+	14, // 21: lgtm.v1.WatchActionRunsResponse.saved:type_name -> lgtm.v1.ActionRun
+	29, // 22: lgtm.v1.WatchActionRunsResponse.position:type_name -> lgtm.v1.FeedPosition
+	14, // 23: lgtm.v1.ActionRunList.runs:type_name -> lgtm.v1.ActionRun
+	14, // 24: lgtm.v1.GetMergeEvidenceResponse.full_run:type_name -> lgtm.v1.ActionRun
+	26, // 25: lgtm.v1.GetMergeEvidenceResponse.review:type_name -> lgtm.v1.ReviewEvidence
+	30, // 26: lgtm.v1.RunActionRequest.InputsEntry.value:type_name -> google.protobuf.Value
+	5,  // 27: lgtm.v1.ActionService.ListActions:input_type -> lgtm.v1.ListActionsRequest
+	10, // 28: lgtm.v1.ActionService.RunAction:input_type -> lgtm.v1.RunActionRequest
+	12, // 29: lgtm.v1.ActionService.CancelActionRun:input_type -> lgtm.v1.CancelActionRunRequest
+	19, // 30: lgtm.v1.ActionService.WatchActionRuns:input_type -> lgtm.v1.WatchActionRunsRequest
+	22, // 31: lgtm.v1.ActionService.ReadActionLog:input_type -> lgtm.v1.ReadActionLogRequest
+	24, // 32: lgtm.v1.ActionService.GetMergeEvidence:input_type -> lgtm.v1.GetMergeEvidenceRequest
+	2,  // 33: lgtm.v1.ActionService.GetRepositoryFullRunTrend:input_type -> lgtm.v1.GetRepositoryFullRunTrendRequest
+	6,  // 34: lgtm.v1.ActionService.ListActions:output_type -> lgtm.v1.ListActionsResponse
+	11, // 35: lgtm.v1.ActionService.RunAction:output_type -> lgtm.v1.RunActionResponse
+	13, // 36: lgtm.v1.ActionService.CancelActionRun:output_type -> lgtm.v1.CancelActionRunResponse
+	20, // 37: lgtm.v1.ActionService.WatchActionRuns:output_type -> lgtm.v1.WatchActionRunsResponse
+	23, // 38: lgtm.v1.ActionService.ReadActionLog:output_type -> lgtm.v1.ReadActionLogResponse
+	25, // 39: lgtm.v1.ActionService.GetMergeEvidence:output_type -> lgtm.v1.GetMergeEvidenceResponse
+	3,  // 40: lgtm.v1.ActionService.GetRepositoryFullRunTrend:output_type -> lgtm.v1.GetRepositoryFullRunTrendResponse
+	34, // [34:41] is the sub-list for method output_type
+	27, // [27:34] is the sub-list for method input_type
+	27, // [27:27] is the sub-list for extension type_name
+	27, // [27:27] is the sub-list for extension extendee
+	0,  // [0:27] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_v1_actions_proto_init() }
@@ -2164,7 +2192,7 @@ func file_lgtm_v1_actions_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_lgtm_v1_actions_proto_rawDesc), len(file_lgtm_v1_actions_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   25,
+			NumMessages:   26,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

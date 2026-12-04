@@ -631,7 +631,7 @@ function Diff({ f, mode }: { f: GitFile; mode: DiffMode }) {
   const large = useMemo(() => (f.kind === 'large' && showLarge ? parseDiff(synth(f.path, 160, 120, 5)) : null), [f.id, showLarge]);
   useEffect(() => setShowLarge(false), [f.id]);
   // On a server a patch is read when its file is shown.
-  useEffect(() => { if (f.load && !f.loaded) f.load(); }, [f.id, f.loaded]);
+  useEffect(() => { if (f.load && !f.loaded) f.load(); });
   if ((live.on || f.load) && !f.loaded) return <div class="diff-note" role="status">{tx('git.diff.loading_diff')}</div>;
   if ((live.on || f.load) && f.diffError) return <div class="diff-note" role="status">{f.diffError}</div>;
   if (f.load && f.kind === 'large') {
@@ -1400,7 +1400,7 @@ export function serverWorktree(s: State, c: co.Checkout, repo: Id): Worktree {
     machine: c.clientId, machineName: m?.name || c.clientName, folder: '', files, commits, ahead: st?.ahead ?? 0, behind: st?.behind ?? null, merge,
     owner: c.agentId ?? null, team: c.agentId ? agentOf(s, c.agentId)?.team ?? null : null, project: c.projectId || null,
     ready: !!st, truncated: !!st?.truncated, head: st?.head ?? '', gitError: v.statusError || null, offline: !online, busy: v.busy, readOnly: c.readOnly,
-    historyLoaded: v.historyLoaded, historyReading: v.historyReading, moreHistory: v.more, historyError: v.historyError, statusReads: v.statusReads,
+    historyLoaded: v.historyLoaded, historyReading: !!v.historyRead, moreHistory: v.more, historyError: v.historyError, statusReads: v.statusReads,
   };
 }
 
@@ -1417,6 +1417,53 @@ function useServerStatus(key: string | undefined, online: boolean) {
 
 // ---- the tab ----------------------------------------------------------------------
 const KIND_WORD: Record<string, string> = { base: tx('git.kind_word.base'), project: tx('git.kind_word.project'), team: tx('git.kind_word.team'), agent: tx('git.kind_word.agent') };
+
+const REMOTE_ACTIONS = [
+  [co.GitRemoteOperation.FETCH, 'git.remote.fetch'],
+  [co.GitRemoteOperation.PULL, 'git.remote.pull'],
+  [co.GitRemoteOperation.PUSH, 'git.remote.push'],
+] as const;
+const REMOTE_OUTCOMES = {
+  [co.GitRemoteState.UNSPECIFIED]: 'git.remote.unknown',
+  [co.GitRemoteState.SUCCEEDED]: 'git.remote.succeeded',
+  [co.GitRemoteState.UP_TO_DATE]: 'git.remote.up_to_date',
+  [co.GitRemoteState.NO_UPSTREAM]: 'git.remote.no_upstream',
+  [co.GitRemoteState.CHANGED]: 'git.remote.changed',
+  [co.GitRemoteState.DIRTY]: 'git.remote.dirty',
+  [co.GitRemoteState.BUSY]: 'git.remote.busy',
+  [co.GitRemoteState.DIVERGED]: 'git.remote.diverged',
+  [co.GitRemoteState.FAILED]: 'git.remote.failed',
+  [co.GitRemoteState.UNKNOWN]: 'git.remote.unknown',
+  [co.GitRemoteState.PROTECTED]: 'git.remote.protected',
+  [co.GitRemoteState.UNSUPPORTED]: 'git.remote.unsupported',
+  [co.GitRemoteState.PENDING]: 'git.remote.pending',
+} as const satisfies Record<co.GitRemoteState, string>;
+
+function GitRemoteControls({ checkout, offline, writable }: { checkout: string; offline: boolean; writable: boolean }) {
+  const view = co.checkoutView(checkout);
+  const { status, remote, refreshing } = view;
+  const awaiting = !!remote && co.awaitingGitRemote(remote.state);
+  const upstream = status?.branch && status.head && status.upstream?.remote && status.upstream.ref ? status.upstream : undefined;
+  const shownUpstream = awaiting ? remote.body.upstream : upstream;
+  const active = REMOTE_ACTIONS.find(([operation]) => operation === remote?.body.operation);
+  const refused = remote && ![co.GitRemoteState.SUCCEEDED, co.GitRemoteState.UP_TO_DATE, co.GitRemoteState.PENDING].includes(remote.state);
+  return <div class="git-integrate" style={{ flexWrap: 'wrap' }} aria-busy={refreshing || view.busy}>
+    <button type="button" class="btn sm" disabled={refreshing} onClick={() => void co.refreshGit(checkout)}>{tx('git.git_tab.refresh_git')}</button>
+    {writable && REMOTE_ACTIONS.map(([operation, label]) =>
+      <button key={operation} type="button" class="btn sm" disabled={refreshing || offline || !upstream || !!view.statusError || awaiting}
+        onClick={() => { if (status) co.operateGitRemote(checkout, operation, status); }}>{tx(label)}</button>)}
+    {writable && status && (shownUpstream
+      ? <span class="mono">{shownUpstream.remote} · {shownUpstream.ref}</span>
+      : <span role="status">{tx('git.remote.no_upstream')}</span>)}
+    {writable && awaiting && <button type="button" class="btn sm" disabled={refreshing || offline} onClick={() => co.checkGitRemote(checkout)}>{tx('git.remote.check_result')}</button>}
+    {refreshing && <span role="status">{tx('git.remote.refreshing')}</span>}
+    {remote && active && <span role={refused ? 'alert' : 'status'} class={refused ? 'warn-text' : undefined}>
+      {tx(active[1])} · {awaiting || !remote.error ? tx(REMOTE_OUTCOMES[remote.state]) : remote.error}
+      {awaiting && remote.error ? ' ' + remote.error : ''}
+    </span>}
+    {view.historyError && <span role="alert" class="warn-text">{view.historyError}</span>}
+  </div>;
+}
 
 /** A server's Git view names its place: a project's checkouts, or a repository's main checkout. */
 export function GitTab({ s, project, place }: { s: State; project: Project; place?: co.Place | undefined }) {
@@ -1519,6 +1566,7 @@ export function GitTab({ s, project, place }: { s: State; project: Project; plac
         </button>
       </div>}
     </div>
+    {w.serverKey && <GitRemoteControls checkout={w.serverKey} offline={!!w.offline} writable={w.kind !== 'base' && !w.readOnly} />}
     <Integrate s={s} w={w} project={project} lead={list.find((x) => x.kind === 'project')} />
     {w.merge && tab !== 'conflicts' && <div class="git-integrate warn">
       <Icon name="triangle-alert" size={14} class="warn-text" />

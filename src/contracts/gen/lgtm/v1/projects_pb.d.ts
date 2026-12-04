@@ -1010,7 +1010,7 @@ export declare type CreateProjectRequest = Message<"lgtm.v1.CreateProjectRequest
   goal: string;
 
   /**
-   * The requested harness, up to 32 bytes: claude, codex, gemini or cursor.
+   * The requested harness, up to 32 bytes: claude, codex, antigravity or cursor.
    *
    * @generated from field: string harness = 4;
    */

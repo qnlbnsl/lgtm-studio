@@ -157,6 +157,9 @@ func (s *State) sendClaimed(ctx context.Context, machineID, streamID string, com
 		if err != nil {
 			return err
 		}
+		if command.GetPushCheckout() != nil && !s.canSendGitRemote(machineID, streamID) {
+			return nil
+		}
 		if !handoffCommitted && machine.Approval == machines.ApprovalApproved && !firstFramePending {
 			// Commit a possible handoff before taking the transport turn. The marker survives reassignment,
 			// so a retry whose marker is already stored skips this write and sends in this transaction.

@@ -47,7 +47,7 @@ var lgtmTools = map[string]bool{
 	"start_project": true, "list_projects": true, "read_project": true, "message_project": true, "stop_project": true,
 	"merge_project": true, "archive_project": true, "list_plan": true, "set_plan_goal": true, "remove_plan_goal": true,
 	"run_tests": true, "read_test_run": true, "ask_owner": true, "request_personal_file": true,
-	"record_mocks": true, "reply_on_mockup": true, "record_design": true, "run_action": true,
+	"record_mocks": true, "reply_on_mockup": true, "record_design": true, "run_action": true, "read_action_run": true, "openpencil": true,
 }
 
 // codexCalls are the calls of the server lgtm that run in a turn, by call identifier, with their

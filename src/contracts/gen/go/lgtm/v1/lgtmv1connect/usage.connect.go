@@ -39,6 +39,9 @@ const (
 	// UsageServiceWatchAccountUsageProcedure is the fully-qualified name of the UsageService's
 	// WatchAccountUsage RPC.
 	UsageServiceWatchAccountUsageProcedure = "/lgtm.v1.UsageService/WatchAccountUsage"
+	// UsageServiceClearAccountUsageRestrictionProcedure is the fully-qualified name of the
+	// UsageService's ClearAccountUsageRestriction RPC.
+	UsageServiceClearAccountUsageRestrictionProcedure = "/lgtm.v1.UsageService/ClearAccountUsageRestriction"
 	// UsageServiceGetUsageProcedure is the fully-qualified name of the UsageService's GetUsage RPC.
 	UsageServiceGetUsageProcedure = "/lgtm.v1.UsageService/GetUsage"
 	// UsageServiceListUsageFindingsProcedure is the fully-qualified name of the UsageService's
@@ -55,6 +58,10 @@ type UsageServiceClient interface {
 	// snapshot after a relevant committed change. The rows carry their times, so that the website
 	// expires measured warnings on its own clock.
 	WatchAccountUsage(context.Context, *connect.Request[v1.WatchAccountUsageRequest]) (*connect.ServerStreamForClient[v1.WatchAccountUsageResponse], error)
+	// ClearAccountUsageRestriction clears the recorded restriction for the watched account and
+	// observation. A changed account or observation returns failed_precondition. A matching
+	// retry returns the original receipt.
+	ClearAccountUsageRestriction(context.Context, *connect.Request[v1.ClearAccountUsageRestrictionRequest]) (*connect.Response[v1.ClearAccountUsageRestrictionResponse], error)
 	// GetUsage returns the recorded tokens and estimated prices of a half-open period, grouped by
 	// one dimension. A period is at most 32 days, except for the drill-down of a finding. A missing
 	// period or an invalid filter returns `invalid_argument`. An unspecified grouping returns totals
@@ -87,6 +94,12 @@ func NewUsageServiceClient(httpClient connect.HTTPClient, baseURL string, opts .
 			connect.WithSchema(usageServiceMethods.ByName("WatchAccountUsage")),
 			connect.WithClientOptions(opts...),
 		),
+		clearAccountUsageRestriction: connect.NewClient[v1.ClearAccountUsageRestrictionRequest, v1.ClearAccountUsageRestrictionResponse](
+			httpClient,
+			baseURL+UsageServiceClearAccountUsageRestrictionProcedure,
+			connect.WithSchema(usageServiceMethods.ByName("ClearAccountUsageRestriction")),
+			connect.WithClientOptions(opts...),
+		),
 		getUsage: connect.NewClient[v1.GetUsageRequest, v1.GetUsageResponse](
 			httpClient,
 			baseURL+UsageServiceGetUsageProcedure,
@@ -110,15 +123,21 @@ func NewUsageServiceClient(httpClient connect.HTTPClient, baseURL string, opts .
 
 // usageServiceClient implements UsageServiceClient.
 type usageServiceClient struct {
-	watchAccountUsage *connect.Client[v1.WatchAccountUsageRequest, v1.WatchAccountUsageResponse]
-	getUsage          *connect.Client[v1.GetUsageRequest, v1.GetUsageResponse]
-	listUsageFindings *connect.Client[v1.ListUsageFindingsRequest, v1.ListUsageFindingsResponse]
-	actOnUsageFinding *connect.Client[v1.ActOnUsageFindingRequest, v1.ActOnUsageFindingResponse]
+	watchAccountUsage            *connect.Client[v1.WatchAccountUsageRequest, v1.WatchAccountUsageResponse]
+	clearAccountUsageRestriction *connect.Client[v1.ClearAccountUsageRestrictionRequest, v1.ClearAccountUsageRestrictionResponse]
+	getUsage                     *connect.Client[v1.GetUsageRequest, v1.GetUsageResponse]
+	listUsageFindings            *connect.Client[v1.ListUsageFindingsRequest, v1.ListUsageFindingsResponse]
+	actOnUsageFinding            *connect.Client[v1.ActOnUsageFindingRequest, v1.ActOnUsageFindingResponse]
 }
 
 // WatchAccountUsage calls lgtm.v1.UsageService.WatchAccountUsage.
 func (c *usageServiceClient) WatchAccountUsage(ctx context.Context, req *connect.Request[v1.WatchAccountUsageRequest]) (*connect.ServerStreamForClient[v1.WatchAccountUsageResponse], error) {
 	return c.watchAccountUsage.CallServerStream(ctx, req)
+}
+
+// ClearAccountUsageRestriction calls lgtm.v1.UsageService.ClearAccountUsageRestriction.
+func (c *usageServiceClient) ClearAccountUsageRestriction(ctx context.Context, req *connect.Request[v1.ClearAccountUsageRestrictionRequest]) (*connect.Response[v1.ClearAccountUsageRestrictionResponse], error) {
+	return c.clearAccountUsageRestriction.CallUnary(ctx, req)
 }
 
 // GetUsage calls lgtm.v1.UsageService.GetUsage.
@@ -142,6 +161,10 @@ type UsageServiceHandler interface {
 	// snapshot after a relevant committed change. The rows carry their times, so that the website
 	// expires measured warnings on its own clock.
 	WatchAccountUsage(context.Context, *connect.Request[v1.WatchAccountUsageRequest], *connect.ServerStream[v1.WatchAccountUsageResponse]) error
+	// ClearAccountUsageRestriction clears the recorded restriction for the watched account and
+	// observation. A changed account or observation returns failed_precondition. A matching
+	// retry returns the original receipt.
+	ClearAccountUsageRestriction(context.Context, *connect.Request[v1.ClearAccountUsageRestrictionRequest]) (*connect.Response[v1.ClearAccountUsageRestrictionResponse], error)
 	// GetUsage returns the recorded tokens and estimated prices of a half-open period, grouped by
 	// one dimension. A period is at most 32 days, except for the drill-down of a finding. A missing
 	// period or an invalid filter returns `invalid_argument`. An unspecified grouping returns totals
@@ -170,6 +193,12 @@ func NewUsageServiceHandler(svc UsageServiceHandler, opts ...connect.HandlerOpti
 		connect.WithSchema(usageServiceMethods.ByName("WatchAccountUsage")),
 		connect.WithHandlerOptions(opts...),
 	)
+	usageServiceClearAccountUsageRestrictionHandler := connect.NewUnaryHandler(
+		UsageServiceClearAccountUsageRestrictionProcedure,
+		svc.ClearAccountUsageRestriction,
+		connect.WithSchema(usageServiceMethods.ByName("ClearAccountUsageRestriction")),
+		connect.WithHandlerOptions(opts...),
+	)
 	usageServiceGetUsageHandler := connect.NewUnaryHandler(
 		UsageServiceGetUsageProcedure,
 		svc.GetUsage,
@@ -192,6 +221,8 @@ func NewUsageServiceHandler(svc UsageServiceHandler, opts ...connect.HandlerOpti
 		switch r.URL.Path {
 		case UsageServiceWatchAccountUsageProcedure:
 			usageServiceWatchAccountUsageHandler.ServeHTTP(w, r)
+		case UsageServiceClearAccountUsageRestrictionProcedure:
+			usageServiceClearAccountUsageRestrictionHandler.ServeHTTP(w, r)
 		case UsageServiceGetUsageProcedure:
 			usageServiceGetUsageHandler.ServeHTTP(w, r)
 		case UsageServiceListUsageFindingsProcedure:
@@ -209,6 +240,10 @@ type UnimplementedUsageServiceHandler struct{}
 
 func (UnimplementedUsageServiceHandler) WatchAccountUsage(context.Context, *connect.Request[v1.WatchAccountUsageRequest], *connect.ServerStream[v1.WatchAccountUsageResponse]) error {
 	return connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.UsageService.WatchAccountUsage is not implemented"))
+}
+
+func (UnimplementedUsageServiceHandler) ClearAccountUsageRestriction(context.Context, *connect.Request[v1.ClearAccountUsageRestrictionRequest]) (*connect.Response[v1.ClearAccountUsageRestrictionResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.UsageService.ClearAccountUsageRestriction is not implemented"))
 }
 
 func (UnimplementedUsageServiceHandler) GetUsage(context.Context, *connect.Request[v1.GetUsageRequest]) (*connect.Response[v1.GetUsageResponse], error) {

@@ -202,7 +202,14 @@ FROM agents WHERE id = $1 AND machine_id = $2`, agentID, machineID).Scan(
 	default:
 		start.ToolSet = linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD
 	}
-	description, err := readLeadHarnessDescription(ctx, tx, machineID, lead.harness)
+	// The resumed start receives the agent's recorded sign-in while it can be used, and otherwise
+	// the preferred sign-in, which the agent's record then names (rule 45). Stage 2, part 6.
+	signIn, err := s.chooseResumeSignIn(ctx, tx, machineID, agentID, lead.harness)
+	if err != nil {
+		return 0, err
+	}
+	start.SignInId = startSignInID(signIn)
+	description, err := readStartHarnessDescription(ctx, tx, machineID, lead.harness, start.GetSignInId())
 	if err != nil {
 		return 0, err
 	}
@@ -211,13 +218,6 @@ FROM agents WHERE id = $1 AND machine_id = $2`, agentID, machineID).Scan(
 	if !reportedIsolationUnavailable(machine) && !description.GetSignedIn() {
 		return 0, errResumeSignedOut
 	}
-	// The resumed start receives the agent's recorded sign-in while it can be used, and otherwise
-	// the preferred sign-in, which the agent's record then names (rule 45). Stage 2, part 6.
-	signIn, err := s.chooseResumeSignIn(ctx, tx, machineID, agentID, lead.harness)
-	if err != nil {
-		return 0, err
-	}
-	start.SignInId = startSignInID(signIn)
 	if start.ModelId == nil || start.EffortId == nil {
 		defaults, err := harnesssettings.Defaults(ctx, tx, lead.harness)
 		if err != nil {

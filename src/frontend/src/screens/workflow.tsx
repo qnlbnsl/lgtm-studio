@@ -12,10 +12,12 @@ import type { ComponentChildren } from 'preact';
 import type { Agent, Id, Ms, Project, Route, State } from '../types';
 import { t as tx } from '../texts';
 import { timestampMs, type Timestamp } from '@bufbuild/protobuf/wkt';
+import { ProjectMergeState } from '@lgtm/api/projects';
 import * as work from '../server/work-records';
 import { MoveActor, PhaseScope, SprintLane, type OwnerMove, type PhaseOutput, type WireSprint } from '../server/work-records';
 import * as actions from '../server/actions';
-import { captureSession, reason } from '../server/sync';
+import * as checkouts from '../server/checkouts';
+import { captureSession, projectRecord, reason } from '../server/sync';
 import { failure as settingsFailure, projectSettings, setProjectSettings, type ProjectSettings } from '../server/settings';
 import { duration as testDuration, testsOffered, useRunTimes } from '../server/tests';
 import { ServerActions } from './tests';
@@ -921,12 +923,12 @@ export function WorkflowSettings({ s, project }: { s: State; project: Project })
 // Actions is a view of its own in the row of views: it is where a run is started and read.
 export const actionsFailed = (s: State, project: Project) => { const last = lastFullRun(ensure(s, project)); return !!last && last.failed > 0 && !last.expected && !last.running; };
 export function ActionsTab({ s, project, route }: { s: State; project: Project; route: Route }) {
-  if (s.server.agentMode && actions.actionsOffered()) return <div class="wf" data-main><ServerRuns key={project.id} s={s} p={project} route={route} /></div>;
+  if (s.server.agentMode && actions.actionsOffered()) return <ServerActionsTab s={s} route={route} place={{ projectId: project.id }} project={project} />;
   return <div class="wf" data-main><Runs key={project.id} s={s} p={project} w={ensure(s, project)} route={route} /></div>;
 }
 /** True when the newest finished full run on a server project's branch failed, while the project is shown. */
 export function useFailedFullRun(project: Project, on: boolean): boolean {
-  const { runs } = actions.useActionRuns(on ? captureSession() : null, on ? project.id : null);
+  const { runs } = actions.useActionRuns(on ? captureSession() : null, on ? { projectId: project.id } : null);
   return on && actions.fullRunFailed(runs, project.branch);
 }
 
@@ -935,27 +937,40 @@ export function useFailedFullRun(project: Project, on: boolean): boolean {
 // lists the action files of the project's checkout. The chosen action and the open run are in the address.
 const runTone = (state: actions.RunState) => actions.tone(state);
 /** The action files of a project, read when a page that shows them opens. */
-function useActionFiles(projectId: string): { files: actions.ActionFile[] | null; error: string } {
+function useActionFiles(place: actions.Place): { files: actions.ActionFile[] | null; error: string } {
   const scope = captureSession();
+  const key = checkouts.placeKey(place);
   const [got, setGot] = useState<{ files: actions.ActionFile[] | null; error: string }>({ files: null, error: '' });
   useEffect(() => {
     if (!scope) return undefined;
     let current = true;
-    actions.listActions(scope, projectId).then((files) => { if (current) setGot({ files, error: '' }); },
+    actions.listActions(scope, place).then((files) => { if (current) setGot({ files, error: '' }); },
       (e: unknown) => { if (current) setGot((g) => ({ files: g.files, error: reason(e) })); });
     return () => { current = false; };
-  }, [scope, projectId]);
+  }, [scope, key]);
   return got;
 }
-function ServerRuns({ s, p, route }: { s: State; p: Project; route: Route }) {
+type ServerActionsProps = {
+  s: State; route: Route; place: actions.Place; project?: Project; folderId?: string;
+};
+
+export function ServerActionsTab(props: ServerActionsProps) {
+  return <div class="wf" data-main><ServerRuns key={checkouts.placeKey(props.place)} {...props} /></div>;
+}
+
+function ServerRuns({ s, place, project, folderId, route }: ServerActionsProps) {
+  const base = 'repositoryId' in place ? `/r/${place.repositoryId}` : `/p/${place.projectId}`;
+  const openFile = (path: string) => folderId
+    ? checkouts.filePath(base, 'f:' + folderId, path)
+    : `${base}/files?f=${encodeURIComponent(path)}`;
   const scope = captureSession();
   const now = useNow(5000);
-  const { runs, ready } = actions.useActionRuns(scope, p.id);
-  const { files, error } = useActionFiles(p.id);
+  const { runs, ready } = actions.useActionRuns(scope, place);
+  const { files, error } = useActionFiles(place);
   const [starting, setStarting] = useState(false);
   const chosen = route.query.get('action'); const rid = route.query.get('run');
-  const testsView = route.query.get('view') === 'tests' && testsOffered();
-  const show = (q: Record<string, string | null>) => { const n = new URLSearchParams(); for (const [k, v] of Object.entries(q)) if (v) n.set(k, v); swap(`/p/${p.id}/actions${n.size ? '?' + n : ''}`); };
+  const testsView = project && route.query.get('view') === 'tests' && testsOffered();
+  const show = (q: Record<string, string | null>) => { const n = new URLSearchParams(); for (const [k, v] of Object.entries(q)) if (v) n.set(k, v); swap(`${base}/actions${n.size ? '?' + n : ''}`); };
   // Every action file, and the file of a run whose file is no longer listed.
   const paths = [...new Set([...(files ?? []).map((f) => f.path), ...runs.map((r) => r.path)])];
   const fileOf = (path: string) => files?.find((f) => f.path === path);
@@ -966,7 +981,7 @@ function ServerRuns({ s, p, route }: { s: State; p: Project; route: Route }) {
     if (!scope || starting) return;
     setStarting(true);
     try {
-      const run = await actions.runAction(scope, p.id, f.path);
+      const run = await actions.runAction(scope, place, f.path);
       if (run && scope.isCurrent()) show({ run: run.id });
     } catch (e) {
       if (scope.isCurrent()) act.toast(reason(e), 'error');
@@ -985,16 +1000,16 @@ function ServerRuns({ s, p, route }: { s: State; p: Project; route: Route }) {
         {name(path)}
         <span class="faint num">{runs.filter((r) => r.path === path).length}</span>
       </button>)}
-      {testsOffered() && <button type="button" aria-pressed={testsView} onClick={() => show({ view: 'tests' })}>{tx('action_runs.test_runs')}</button>}
+      {project && testsOffered() && <button type="button" aria-pressed={testsView} onClick={() => show({ view: 'tests' })}>{tx('action_runs.test_runs')}</button>}
     </div>
     <span class="grow" />
-    <Menu class="btn" label={tx('workflow.runs.run_an_action')} align="end" width={248} disabled={p.archived || starting || !files?.length}
+    <Menu class="btn" label={tx('workflow.runs.run_an_action')} align="end" width={248} disabled={project?.archived || starting || !files?.length}
       trigger={<><Icon name="play" size={13} />{tx('workflow.runs.run_action')}<Icon name="chevron-down" size={13} /></>}
       items={(files ?? []).map((f) => ({ label: actions.nameOf(f), hint: f.path.split('/').pop(), onSelect: () => void start(f) }))} />
   </div>;
   if (testsView) return <>
     <div class="wf-body wf-wide" style="padding-bottom:0">{bar}</div>
-    <ServerActions s={s} project={p} route={route} />
+    <ServerActions s={s} project={project} route={route} />
   </>;
   return <div class="wf-body wf-wide ac-outer">
     {bar}
@@ -1017,7 +1032,7 @@ function ServerRuns({ s, p, route }: { s: State; p: Project; route: Route }) {
             </li>; })}
         </ul>
         {/* The open job and step are chosen again when the run gets its jobs and when it ends. */}
-        <ServerRunDetail key={sel ? `${sel.id}:${sel.jobs.length}:${actions.open(sel.state)}` : 'none'} p={p} r={sel} now={now} file={sel && fileOf(sel.path)} />
+        <ServerRunDetail key={sel ? `${sel.id}:${sel.jobs.length}:${actions.open(sel.state)}` : 'none'} r={sel} now={now} openFile={openFile} file={sel && fileOf(sel.path)} />
       </div>
       <aside class="ac-rail" aria-label={tx('workflow.runs.actions')}>
         <h3>{tx('workflow.runs.actions')}</h3>
@@ -1027,7 +1042,7 @@ function ServerRuns({ s, p, route }: { s: State; p: Project; route: Route }) {
           return <div key={a.path} class="ac-def">
             {/* The name shows the runs of this action, and a second click shows every run again. */}
             <button type="button" class="ac-def-name" aria-pressed={on} data-tip={a.triggerLines.join('\n') || null} data-tip-side="left" onClick={() => show(on ? {} : { action: slug })}>{actions.nameOf(a)}</button>
-            <a class="link mono ac-def-file" href={href(`/p/${p.id}/files?f=${encodeURIComponent(a.path)}`)} aria-label={tx('workflow.runs.open_action_path', { action_path: a.path })}>{a.path.split('/').pop()}</a>
+            <a class="link mono ac-def-file" href={href(openFile(a.path))} aria-label={tx('workflow.runs.open_action_path', { action_path: a.path })}>{a.path.split('/').pop()}</a>
             {a.unsupported.length > 0 && <small class="warn-text">{tx('action_runs.not_run_here', { keys: a.unsupported.join(', ') })}</small>}
             {on && <ActionOutline a={a} />}
           </div>; })}
@@ -1048,7 +1063,7 @@ function ActionOutline({ a }: { a: actions.ActionFile }) {
   </div>;
 }
 /** One run: its outcome, counts, commit, branch and times, its jobs with their steps and logs, and its failed tests. */
-function ServerRunDetail({ p, r, now, file }: { p: Project; r: actions.ActionRun | undefined; now: number; file: actions.ActionFile | undefined }) {
+function ServerRunDetail({ r, now, file, openFile }: { r: actions.ActionRun | undefined; now: number; file: actions.ActionFile | undefined; openFile: (path: string) => string }) {
   const jobs = r?.jobs ?? [];
   const firstBad = jobs.findIndex((j) => { const t = runTone(j.state); return t === 'fail' || t === 'run'; });
   const [ji, setJi] = useState(Math.max(0, firstBad));
@@ -1082,7 +1097,7 @@ function ServerRunDetail({ p, r, now, file }: { p: Project; r: actions.ActionRun
         {' '}
         {ago(at, now) === 'now' ? tx('workflow.run_detail.just_now') : tx('workflow.run_detail.ago', { ago: ago(at, now) })}
       </span>
-      <a class="link mono" href={href(`/p/${p.id}/files?f=${encodeURIComponent(r.path)}`)}>{r.path}</a>
+      <a class="link mono" href={href(openFile(r.path))}>{r.path}</a>
       {r.reason && <span class={cx(t === 'fail' ? 'error-text' : 'muted')}>{r.reason}</span>}
     </div>}
     <div class="wf-jobs">
@@ -1160,7 +1175,7 @@ function StepLog({ runId, job, step, growing }: { runId: string; job: number; st
 // A project names its check and its full run among the action files. A run of one of them carries that role.
 function ServerTestSettings({ project: p }: { project: Project }) {
   const Row = ProjectSettingRow;
-  const { files, error } = useActionFiles(p.id);
+  const { files, error } = useActionFiles({ projectId: p.id });
   const record = projectSettings(p.id);
   const [busy, setBusy] = useState(false);
   const save = async (edit: (n: ProjectSettings) => void) => {
@@ -1206,7 +1221,7 @@ function ServerTestSettings({ project: p }: { project: Project }) {
 /** The newest run of the project's check and of its full run on the project's branch. */
 function ServerChecks({ p }: { p: Project }) {
   const now = useNow();
-  const { runs, ready } = actions.useActionRuns(captureSession(), p.id);
+  const { runs, ready } = actions.useActionRuns(captureSession(), { projectId: p.id });
   const line = (role: actions.ActionRole, label: string) => {
     const run = actions.newestOf(runs, role, p.branch);
     const t = run ? runTone(run.state) : 'queued';
@@ -1268,8 +1283,12 @@ const GATE_WORD: Record<string, string> = {
 const gateWord = (gate: string) => GATE_WORD[gate] ?? gate;
 const timeOf = (t: Timestamp | undefined) => (t ? timestampMs(t) : undefined);
 
-/** The views of Status on a server: the Overview, the Reviews, the End result and the Message board. */
-export function ServerStatusNav({ project, current }: { project: Project; current: 'overview' | 'review' | 'result' }) {
+export function isFinishedPhase(phaseId?: string): boolean {
+  return phaseId === 'handover' || phaseId === 'running';
+}
+
+/** The views of Status on a server. Finished is available from Hand over onward. */
+export function ServerStatusNav({ project, current }: { project: Project; current: 'overview' | 'review' | 'result' | 'finished' }) {
   // The Reviews say in a word when a stuck statement or a round waits for the owner.
   const waiting = work.reviewsWaiting(project.id);
   const mark = waiting.some((x) => work.stuckWaiting(x).length > 0) ? tx('board.reviews.nav.stuck')
@@ -1278,6 +1297,8 @@ export function ServerStatusNav({ project, current }: { project: Project; curren
     { id: 'overview', label: tx('board.status.nav.overview'), to: `/p/${project.id}/status` },
     ...(work.workOffered() ? [{ id: 'review', label: tx('board.reviews.nav.reviews'), to: `/p/${project.id}/status/review`, mark }] : []),
     { id: 'result', label: tx('board.status.nav.end_result'), to: `/p/${project.id}/end-result` },
+    ...(isFinishedPhase(work.projectStage(project.id)?.phaseId)
+      ? [{ id: 'finished', label: tx('workflow.finished.title'), to: `/p/${project.id}/status/result` }] : []),
     { id: 'messages', label: tx('board.status.nav.message_board'), to: `/p/${project.id}/message-board` },
   ];
   return <nav class="wf-nav" aria-label={tx('workflow.status_nav.status_views')}>
@@ -1458,6 +1479,119 @@ const SEVERITY_WORD: Record<number, [Severity, string]> = {
   [work.FindingSeverity.MINOR]: ['minor', SEV_LABEL.minor], [work.FindingSeverity.MAJOR]: ['major', SEV_LABEL.major], [work.FindingSeverity.BLOCKER]: ['blocker', SEV_LABEL.blocker],
 };
 const VERDICT_WORD: Record<number, string> = { [work.ReviewVerdict.PASS]: tx('board.reviews.verdict.pass'), [work.ReviewVerdict.CHANGES]: tx('board.reviews.verdict.changes') };
+
+/** Uses the published source commit when the merge record supplies it. */
+export function finishedFullRun(runs: readonly actions.ActionRun[], branch: string, head: string): actions.ActionRun | undefined {
+  if (!branch) return undefined;
+  const fullRuns = runs.filter((run) => run.role === actions.ActionRole.FULL_RUN && run.branch === branch)
+    .sort((a, b) => actions.createdMs(b) - actions.createdMs(a) || b.id.localeCompare(a.id));
+  if (!head) return fullRuns[0];
+  return fullRuns.find((run) => run.commit === head) ?? fullRuns.find((run) => run.commit) ?? fullRuns[0];
+}
+
+const FINISHED_MERGE_WORD: Partial<Record<ProjectMergeState, string>> = {
+  [ProjectMergeState.WAITING_FOR_OWNER]: tx('repositories.merge.waiting'),
+  [ProjectMergeState.MERGING]: tx('repositories.merge.merging'),
+  [ProjectMergeState.MERGED]: tx('repositories.merge.merged'),
+  [ProjectMergeState.REFUSED]: tx('repositories.merge.refused'),
+  [ProjectMergeState.DECLINED]: tx('repositories.merge.declined'),
+};
+
+export function ServerFinished({ s, p }: { s: State; p: Project }) {
+  const offered = work.workOffered();
+  const scope = captureSession();
+  work.useStage(s, p.id);
+  work.useBoard(s, offered ? { projectId: p.id } : null);
+  work.useReviews(s, p.id);
+  const { runs, ready: runsReady } = actions.useActionRuns(scope, { projectId: p.id });
+  const base = `/p/${p.id}`;
+  const record = projectRecord(p.id);
+  const merge = record?.merge;
+  const delivery = merge?.delivery?.method;
+  const pr = delivery?.case === 'github' ? delivery.value : undefined;
+  const prLink = pr && /^https?:\/\//i.test(pr.url) ? pr.url : undefined;
+  const merged = merge?.state === ProjectMergeState.MERGED;
+  const head = merge?.publishedHead ?? '';
+  const run = finishedFullRun(runs, record?.branch ?? p.branch, head);
+  const runCommit = run?.commit && <span class="mono" title={run.commit}>{actions.shortCommit(run.commit)}</span>;
+  const runHead = runCommit && tx(head ? (run?.commit === head ? 'workflow.finished.delivered_head' : 'workflow.finished.earlier_commit') : 'workflow.finished.commit', { commit: runCommit });
+  const boardReady = offered && work.boardLoaded({ projectId: p.id });
+  const reviewsReady = offered && work.reviewsLoaded(p.id);
+  const sprints = work.sprintsOfProject(p.id);
+  const done = sprints.filter((sp) => sp.lane === SprintLane.DONE);
+  const unfinished = sprints.filter((sp) => sp.lane !== SprintLane.DONE);
+  const tasks = work.tasksOfProject(p.id).filter((task) => task.state !== work.TaskState.DONE && task.state !== work.TaskState.DROPPED);
+  const reviews = work.reviewsOfProject(p.id);
+  const latestProduct = reviews.filter((series) => series.kind === work.ReviewSeriesKind.PRODUCT && series.rounds.length > 0)
+    .sort((a, b) => (timeOf(b.rounds.at(-1)?.openedAt) ?? 0) - (timeOf(a.rounds.at(-1)?.openedAt) ?? 0))[0];
+  const round = latestProduct?.rounds.at(-1);
+  const statements = (work.projectStage(p.id)?.endResult?.statements ?? []).filter((statement) => !statement.removed && !statement.exclusion);
+  const stuck = reviews.flatMap((series) => work.stuckWaiting(series).map((item) => ({ series, item })));
+  const unresolved = statements.filter((statement) => work.statementDelivery(work.sprintsOfStatement(p.id, statement.number)) !== 'holds' ||
+    stuck.some(({ item }) => item.statement === `E${statement.number}`));
+  const otherStuck = stuck.filter(({ item }) => !statements.some((statement) => item.statement === `E${statement.number}`));
+  const reviewLink = (series: work.WireReviewSeries, number?: number) =>
+    href(`${base}/status/review?series=${encodeURIComponent(series.id)}${number ? '&round=' + number : ''}`);
+  const sprintLink = (sp: WireSprint) => <a class="link" href={href(`${base}/sprint/${sp.id}`)}>{sp.label} {sp.name}</a>;
+  return <div class="wf-body">
+    <div class="section-head wf-sec"><h2>{tx('workflow.finished.title')}</h2></div>
+    <section class={cx('wf-pr', merged ? 'merged' : 'wait')} aria-label={tx('workflow.finished.integration')}>
+      <Icon name={merged ? 'git-merge' : 'git-pull-request'} size={18} />
+      <div class="grow">
+        <b>{prLink && pr ? <a class="link" href={prLink} target="_blank" rel="noreferrer">{pr.title || tx('workflow.finished.pull_request')} #{pr.number.toString()}</a>
+          : pr ? <>{pr.title || tx('workflow.finished.pull_request')} #{pr.number.toString()}</> : tx('workflow.finished.integration')}</b>
+        <p class="muted">
+          {merge?.target && <span class="mono">{merge.target}</span>}
+          {pr?.state && <> · {pr.state}</>}
+          {delivery?.case === 'localReason' && <>{merge?.target && ' · '}{delivery.value}</>}
+          {merge?.deliveryPending && <> · {tx('dialogs.merge_review.preparing_github')}</>}
+          {merge?.localSync && <> · {merge.localSync}</>}
+          {merge?.mergeCommit && <> · <span class="mono" title={merge.mergeCommit}>{actions.shortCommit(merge.mergeCommit)}</span></>}
+        </p>
+        {merge?.deliveryError && <p class="warn-text">{merge.deliveryError}</p>}
+      </div>
+      <span class={cx('badge', merged && 'success')}>{merge && FINISHED_MERGE_WORD[merge.state] || tx('workflow.finished.no_merge')}</span>
+    </section>
+    <div class="wf-two">
+      <section aria-label={tx('workflow.result.deliverables')} aria-busy={offered && !boardReady}>
+        <h3>{tx('workflow.result.deliverables')}</h3>
+        <ul class="wf-built">
+          {done.map((sp) => <li key={sp.id}>{sprintLink(sp)}{sp.goal && <span>{sp.goal}</span>}</li>)}
+        </ul>
+        {!done.length && <p class="muted">{tx(!offered ? 'workflow.finished.unavailable' : boardReady ? 'workflow.finished.no_deliverables' : 'app.app.loading')}</p>}
+      </section>
+      <section aria-label={tx('workflow.result.evidence')}>
+        <h3>{tx('workflow.result.evidence')}</h3>
+        <ul class="wf-ev">
+          <li>
+            {run ? <><StepIcon tone={actions.tone(run.state)} />
+              <span>{tx('workflow.finished.full_run', { state: actions.stateWord(run.state) })}{runHead && <> · {runHead}</>}</span>
+              <a class="link" href={href(`${base}/actions?run=${encodeURIComponent(run.id)}`)}>{tx('workflow.result.runs')}</a>
+            </> : <span class="muted">{tx(!actions.actionsOffered() ? 'workflow.finished.run_unavailable' : runsReady ? 'action_runs.merge.no_full_run' : 'app.app.loading')}</span>}
+          </li>
+          <li>
+            {latestProduct && round ? <><Icon name="file-check" size={14} />
+              <span>{KIND_WORD[latestProduct.kind]} · {tx('action_runs.merge.round', { round: round.number })} · {SERIES_STATE[latestProduct.state]?.[1] || tx('workflow.finished.unavailable')}</span>
+              <a class="link" href={reviewLink(latestProduct, round.number)}>{tx('workflow.result.rounds')}</a>
+            </> : <span class="muted">{tx(!offered ? 'workflow.finished.review_unavailable' : reviewsReady ? 'workflow.checks.no_review' : 'app.app.loading')}</span>}
+          </li>
+        </ul>
+        <section aria-label={tx('workflow.result.open_items')} style="margin-top:var(--space-4)">
+          <h3>{tx('workflow.result.open_items')}</h3>
+          {unresolved.length + otherStuck.length + unfinished.length + tasks.length > 0 ? <ul class="wf-open">
+            {unresolved.map((statement) => <li key={statement.number}>
+              <a class="link" href={href(`${base}/end-result`)}>E{statement.number}</a>{' '}{statement.text}
+            </li>)}
+            {otherStuck.map(({ series, item }) => <li key={`${series.id}/${item.statement}`}><a class="link" href={reviewLink(series)}>{item.statement}</a>{' '}{item.text}</li>)}
+            {unfinished.map((sp) => <li key={sp.id}>{sprintLink(sp)}</li>)}
+            {tasks.map((task) => <li key={task.id}><a class="link" href={href(`${base}/sprint/${task.sprintId}/tasks/${task.id}`)}>{task.title}</a></li>)}
+          </ul> : <p class="muted">{tx(!offered ? 'workflow.finished.unavailable' : boardReady && reviewsReady ? 'workflow.result.none' : 'app.app.loading')}</p>}
+        </section>
+      </section>
+    </div>
+  </div>;
+}
+
 const FLAG_WORD: Record<number, string> = {
   [work.LedgerFlag.UNVERIFIED_CLAIM]: tx('board.reviews.flag.unverified_claim'), [work.LedgerFlag.INSTRUCTION_BREACH]: tx('board.reviews.flag.instruction_breach'),
   [work.LedgerFlag.TEST_GAMING]: tx('board.reviews.flag.test_gaming'), [work.LedgerFlag.SCOPE_CREEP]: tx('board.reviews.flag.scope_creep'), [work.LedgerFlag.STUB]: tx('board.reviews.flag.stub'),

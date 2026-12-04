@@ -2418,9 +2418,11 @@ func (x *DesignValue) GetWebsiteValue() string {
 type CreateDesignFileRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The repository.
-	RepositoryId  string `protobuf:"bytes,1,opt,name=repository_id,json=repositoryId,proto3" json:"repository_id,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	RepositoryId string `protobuf:"bytes,1,opt,name=repository_id,json=repositoryId,proto3" json:"repository_id,omitempty"`
+	// Ask the agent to register an existing file. Otherwise ask it to make a new file.
+	ImportExisting bool `protobuf:"varint,2,opt,name=import_existing,json=importExisting,proto3" json:"import_existing,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *CreateDesignFileRequest) Reset() {
@@ -2460,7 +2462,14 @@ func (x *CreateDesignFileRequest) GetRepositoryId() string {
 	return ""
 }
 
-// CreateDesignFileResponse is the empty receipt of a new design file.
+func (x *CreateDesignFileRequest) GetImportExisting() bool {
+	if x != nil {
+		return x.ImportExisting
+	}
+	return false
+}
+
+// CreateDesignFileResponse is the empty receipt of the request sent to the agent.
 type CreateDesignFileResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -2770,9 +2779,10 @@ const file_lgtm_v1_mockups_proto_rawDesc = "" +
 	"\x05group\x18\x01 \x01(\x0e2\x14.lgtm.v1.DesignGroupR\x05group\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12!\n" +
 	"\fdesign_value\x18\x03 \x01(\tR\vdesignValue\x12#\n" +
-	"\rwebsite_value\x18\x04 \x01(\tR\fwebsiteValue\">\n" +
+	"\rwebsite_value\x18\x04 \x01(\tR\fwebsiteValue\"g\n" +
 	"\x17CreateDesignFileRequest\x12#\n" +
-	"\rrepository_id\x18\x01 \x01(\tR\frepositoryId\"\x1a\n" +
+	"\rrepository_id\x18\x01 \x01(\tR\frepositoryId\x12'\n" +
+	"\x0fimport_existing\x18\x02 \x01(\bR\x0eimportExisting\"\x1a\n" +
 	"\x18CreateDesignFileResponse\"]\n" +
 	"\x17OpenDesignEditorRequest\x12\x1d\n" +
 	"\n" +

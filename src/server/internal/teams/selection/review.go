@@ -18,7 +18,7 @@ type Offer struct {
 // when the pick is of the subject holder's vendor. ok is false when no harness fits.
 func PickReview(available []Offer, subjectVendor string, rule webv1.ReviewVendorRule, leadHarness string) (pick Offer, same, ok bool) {
 	for _, offer := range available {
-		if offer.Vendor != subjectVendor {
+		if DifferentVendors(offer.Vendor, subjectVendor) {
 			return offer, false, true
 		}
 	}
@@ -28,9 +28,19 @@ func PickReview(available []Offer, subjectVendor string, rule webv1.ReviewVendor
 	if rule == webv1.ReviewVendorRule_REVIEW_VENDOR_RULE_ANY {
 		for _, offer := range available {
 			if offer.Harness == leadHarness {
-				return offer, true, true
+				return offer, SameVendor(offer.Vendor, subjectVendor), true
 			}
 		}
 	}
-	return available[0], true, true
+	return available[0], SameVendor(available[0].Vendor, subjectVendor), true
+}
+
+// DifferentVendors reports whether both models have verified, distinct vendors.
+func DifferentVendors(first, second string) bool {
+	return first != "" && second != "" && first != second
+}
+
+// SameVendor reports whether both models have the same verified vendor.
+func SameVendor(first, second string) bool {
+	return first != "" && first == second
 }

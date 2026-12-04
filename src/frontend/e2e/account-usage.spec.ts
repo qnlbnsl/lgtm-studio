@@ -2,9 +2,10 @@ import { AgentService } from '@lgtm/api/agents';
 import { ClientService, ClientState, type WatchClientsResponseSchema } from '@lgtm/api/clients';
 import { ProjectService } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
+import { SignInKind, SignInMachineState, SignInService } from '@lgtm/api/signins';
 import {
   AccountLimitSignal, UsageDimension, UsageFindingAction, UsageFindingState, UsageGuardrailScope, UsageService,
-  type ActOnUsageFindingRequest, type GetUsageRequest, type UsageFindingSchema, type WatchAccountUsageResponseSchema,
+  type ActOnUsageFindingRequest, type ClearAccountUsageRestrictionRequest, type GetUsageRequest, type UsageFindingSchema, type WatchAccountUsageResponseSchema,
 } from '@lgtm/api/usage';
 import { timestampDate, timestampFromMs } from '@bufbuild/protobuf/wkt';
 import type { MessageInitShape } from '@bufbuild/protobuf';
@@ -27,6 +28,7 @@ const folder = { id: 'usage-folder', clientId: host.id, resolvedPath: '/fixture/
 const repository = { id: 'usage-repo', name: 'Usage repository', folders: [folder] };
 const claudeId = 'a'.repeat(64);
 const codexId = 'b'.repeat(64);
+const namedSignInId = '7c5b409d-bac6-4e87-aeef-8b3011edb694';
 
 type AccountFrame = MessageInitShape<typeof WatchAccountUsageResponseSchema>;
 type AccountInit = Extract<NonNullable<AccountFrame['change']>, { case: 'saved' }>['value'];
@@ -85,14 +87,17 @@ async function peer(pageOrigin: string) {
   const thread = controlledAgentWatch(AgentService.method.watchThread);
   const usage: GetUsageRequest[] = [];
   const actions: { body: ActOnUsageFindingRequest; key: string | null }[] = [];
+  const clears: { body: ClearAccountUsageRestrictionRequest; key: string | null }[] = [];
   // How many of the next actions the server refuses.
   const refusals = { next: 0 };
   let current = { ...finding };
+  let offersSignIns = false;
   const server = await serveAgentServer({
     pageOrigin,
     routes(router) {
       router.rpc(SessionService.method.getServer, () => ({
-        product: 'lgtm-studio', contract: 1, signedIn: true, services: [ProjectService.typeName, AgentService.typeName, UsageService.typeName],
+        product: 'lgtm-studio', contract: 1, signedIn: true,
+        services: [ProjectService.typeName, AgentService.typeName, UsageService.typeName, ...(offersSignIns ? [SignInService.typeName] : [])],
       }));
       router.rpc(ClientService.method.watchClients, (_, { signal }) => clients.read(signal));
       router.rpc(ProjectService.method.watchRepositories, async function* (_, { signal }) {
@@ -108,6 +113,20 @@ async function peer(pageOrigin: string) {
       });
       for (const endpoint of [agents, thread]) endpoint.register(router);
       router.rpc(UsageService.method.watchAccountUsage, (_, { signal }) => accounts.read(signal));
+      router.rpc(SignInService.method.watchSignIns, async function* (_, { signal }) {
+        yield { change: { case: 'all', value: { signIns: [{
+          id: namedSignInId, name: 'Claude subscription', harness: 'claude', enabled: true, kind: SignInKind.SUBSCRIPTION,
+          machines: [{ clientId: host.id, state: SignInMachineState.WORKS }],
+          limits: claude(10_000).limits,
+        }] } } };
+        await untilAborted(signal);
+      });
+      router.rpc(UsageService.method.clearAccountUsageRestriction, (body, context) => {
+        clears.push({ body, key: context.requestHeader.get('Lgtm-Request-Key') });
+        if (clears.length === 1) throw new ConnectError('The request timed out.', Code.Unavailable);
+        if (body.observationRevision === '3') throw new ConnectError('The account or its usage restriction has changed.', Code.FailedPrecondition);
+        return { cleared: true };
+      });
       router.rpc(UsageService.method.getUsage, (request) => {
         usage.push(request);
         const total = amount(4_000_000n, 3_000_000n, 30_000_000n);
@@ -139,7 +158,8 @@ async function peer(pageOrigin: string) {
       });
     },
   });
-  return { origin: server.origin, close: server.stop, clients, accounts, agents, usage, actions, refusals };
+  return { origin: server.origin, close: server.stop, clients, accounts, agents, usage, actions, clears, refusals,
+    offerSignIns: () => { offersSignIns = true; } };
 }
 
 async function enter(page: Page, rig: Awaited<ReturnType<typeof peer>> & { websiteOrigin: string }, path: string) {
@@ -154,6 +174,49 @@ async function enter(page: Page, rig: Awaited<ReturnType<typeof peer>> & { websi
 
 const iso = (ms: number) => new Date(ms).toISOString();
 const period = (request: GetUsageRequest) => [iso(timestampDate(request.from!).getTime()), iso(timestampDate(request.until!).getTime())];
+
+usageTest('the Harnesses account menu clears its rendered restriction and follows fresh provider refusals', async ({ page, rig }) => {
+  rig.offerSignIns();
+  const watch = await enter(page, rig, '/harnesses');
+  const restricted = {
+    ...claude(10_000), id: 'sign-in/' + namedSignInId, signInId: namedSignInId, clientId: '',
+    ordinaryUsageAllowed: false, observationRevision: '1',
+  };
+  watch.send({ change: { case: 'all', value: { accounts: [restricted] } } });
+  const account = page.getByRole('group', { name: 'Claude subscription', ...exact });
+  const menu = account.getByRole('button', { name: 'Actions for Claude subscription' });
+  const clear = page.getByRole('menuitem', { name: 'Account works again', ...exact });
+  const status = account.getByText('Limit reached', exact);
+  const fullWindow = account.getByRole('img', { name: '100 percent used' });
+  await expect(status).toBeVisible();
+  await expect(fullWindow).toBeVisible();
+  await menu.click();
+  await clear.click();
+  await expect(page.getByText('The request timed out.', exact)).toBeVisible();
+  await menu.click();
+  await clear.click();
+  await expect(page.getByText('LGTM Studio cleared the recorded usage restriction.', exact)).toBeVisible();
+  expect(rig.clears).toHaveLength(2);
+  expect(rig.clears[1]?.body).toMatchObject({ accountRowId: restricted.id, accountId: claudeId, observationRevision: '1' });
+  expect(rig.clears[1]?.key).toBeTruthy();
+  expect(rig.clears[1]?.key).toBe(rig.clears[0]?.key);
+  await expect(status).toBeVisible();
+  watch.send({ change: { case: 'saved', value: { ...restricted, observationRevision: '2', ordinaryUsageAllowed: undefined, limits: [] } } });
+  await expect(status).toHaveCount(0);
+  await expect(fullWindow).toHaveCount(0);
+  await menu.click();
+  await expect(clear).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  watch.send({ change: { case: 'saved', value: { ...restricted, observationRevision: '3' } } });
+  await expect(status).toBeVisible();
+  await expect(status).toHaveAttribute('data-tip', 'The provider stopped ordinary usage.');
+  await menu.click();
+  await clear.click();
+  await expect(page.getByText('The account or its usage restriction has changed.', exact)).toBeVisible();
+  await expect(status).toBeVisible();
+  expect(rig.clears[2]?.body.observationRevision).toBe('3');
+  expect(rig.clears[2]?.key).not.toBe(rig.clears[1]?.key);
+});
 
 usageTest('accounts show their windows, and the bell warns once for an account near its limit until a lower reading', async ({ page, rig }) => {
   const watch = await enter(page, rig, '/home');

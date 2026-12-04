@@ -27,11 +27,16 @@ message ServeRequest {
     CallEnd end = 4;
     // Credit for more of the server's bytes of a call.
     CallCredit credit = 5;
+    // A snapshot from the owner shell on a live terminal call. It uses one chunk of credit.
+    TerminalContextReport terminal_context = 6;
   }
 }
 
-// ServeOpen opens the service stream. It carries nothing.
-message ServeOpen {}
+// ServeOpen opens the service stream and advertises optional checkout operations.
+message ServeOpen {
+  // True when the machine supports the GitRemote call and the PushCheckout command.
+  bool git_remote = 1;
+}
 
 // ServeResponse is one frame from the server on the service stream.
 message ServeResponse {
@@ -129,6 +134,8 @@ message MachineCall {
     RestoreArchived restore_archived = 41;
     // Read the owner's own settings of a harness. Stage 2, part 10.
     ReadOwnSettings read_own_settings = 42;
+    // Fetch, fast-forward, or reconcile an earlier remote operation.
+    GitRemote git_remote = 43;
   }
 }
 
@@ -206,6 +213,8 @@ message CallReply {
     EntryDone restore_archived = 41;
     // The owner's own settings of the harness.
     OwnSettings read_own_settings = 42;
+    // The result of the remote operation.
+    GitRemoteResult git_remote = 43;
   }
 }
 
@@ -434,6 +443,72 @@ message GitStatusReply {
   bool truncated = 6;
   // The merge in progress. Absent without one.
   optional GitMergeState merge = 7;
+  // The branch's configured remote upstream, when present.
+  GitUpstream upstream = 8;
+}
+
+// GitUpstream identifies the configured remote and its full refs/heads/ destination.
+message GitUpstream {
+  // The configured remote's name.
+  string remote = 1;
+  // The full branch ref at that remote.
+  string ref = 2;
+}
+
+// GitRemoteOperation selects an operation. Push writes travel through the command queue.
+enum GitRemoteOperation {
+  GIT_REMOTE_OPERATION_UNSPECIFIED = 0;
+  GIT_REMOTE_OPERATION_FETCH = 1;
+  GIT_REMOTE_OPERATION_PULL = 2;
+  GIT_REMOTE_OPERATION_PUSH = 3;
+}
+
+// GitRemoteSpec names the accepted checkout state and configured upstream.
+message GitRemoteSpec {
+  // The short local branch name.
+  string expected_branch = 1;
+  // The full local object name accepted by the server.
+  string expected_head = 2;
+  // The branch's configured remote upstream.
+  GitUpstream upstream = 3;
+}
+
+// GitRemote uses MachineCall.checkout_path and the stable operation identifier.
+message GitRemote {
+  // The requested remote operation.
+  GitRemoteOperation operation = 1;
+  // The accepted source and configured upstream.
+  GitRemoteSpec spec = 2;
+  // The tracked repository folder on the machine for scoped credential requests.
+  string folder_id = 3;
+  // The durable identifier issued for this operation.
+  string operation_id = 4;
+  // Check for the effect of an earlier dispatch. Never start the write on this path.
+  bool reconcile_only = 5;
+}
+
+// GitRemoteState names an observed outcome. UNKNOWN keeps the operation open for reconciliation.
+enum GitRemoteState {
+  GIT_REMOTE_STATE_UNSPECIFIED = 0;
+  GIT_REMOTE_STATE_SUCCEEDED = 1;
+  GIT_REMOTE_STATE_UP_TO_DATE = 2;
+  GIT_REMOTE_STATE_NO_UPSTREAM = 3;
+  GIT_REMOTE_STATE_CHANGED = 4;
+  GIT_REMOTE_STATE_DIRTY = 5;
+  GIT_REMOTE_STATE_BUSY = 6;
+  GIT_REMOTE_STATE_DIVERGED = 7;
+  GIT_REMOTE_STATE_FAILED = 8;
+  GIT_REMOTE_STATE_UNKNOWN = 9;
+  GIT_REMOTE_STATE_PROTECTED = 10;
+  GIT_REMOTE_STATE_UNSUPPORTED = 11;
+}
+
+// GitRemoteResult records the outcome and the resulting checkout head or remote tip, when known.
+message GitRemoteResult {
+  // The machine's observed operation state.
+  GitRemoteState state = 1;
+  // The resulting object name when the machine knows it.
+  optional string head = 2;
 }
 
 // GitChange is one changed path.
@@ -775,6 +850,28 @@ message TerminalOpened {
   uint64 next_offset = 2;
 }
 
+// TerminalContextReport carries a keeper's latest screened labels, independently of its output.
+// Each open or attach replays the latest snapshot, followed by changes.
+message TerminalContextReport {
+  // The identifier of the server's open or attach call.
+  string call_id = 1;
+  // A positive sequence that increases for every change in this keeper.
+  uint64 sequence = 2;
+  // The shell's absolute directory, at most 1,024 bytes. Empty when unavailable.
+  string directory = 3;
+  // The checkout state in that directory, if the shell reported one.
+  oneof git_ref {
+    // The branch name, at most 256 bytes.
+    string branch = 4;
+    // The hexadecimal object identifier of a detached head.
+    string detached_head = 5;
+  }
+  // The active foreground command name, at most 64 bytes. Empty at the prompt.
+  string command = 6;
+  // True when the directory is only where the keeper started the shell.
+  bool starting_directory = 7;
+}
+
 // ResizeTerminal resizes a terminal. Sprint C.
 message ResizeTerminal {
   // The identifier of the terminal.
@@ -812,6 +909,14 @@ message ActionFile {
   repeated ActionJob jobs = 4;
   // The parts of the file that the machine cannot run.
   repeated string unsupported = 5;
+  // The workflow's templates for the run name and concurrency group.
+  string run_name = 6;
+  string concurrency_group = 7;
+  string cancel_in_progress = 8;
+  // The event selected when an owner or agent starts the action.
+  string manual_event = 9;
+  // The default dispatch inputs encoded as a JSON object.
+  bytes dispatch_defaults = 10;
 }
 
 // ActionJob is one job of an action file. Sprint F.

@@ -48,17 +48,20 @@ var errHarnessHome = errors.New("runner: the harness folder could not be made")
 // the guard passes in the harness's environment (start_secrets.go). The values live as the token
 // does: in memory and in the handoffs that pipes carry.
 type harnessSignIn struct {
-	Home          string         `json:",omitempty"`
-	ClaudeToken   string         `json:",omitempty"`
-	CursorSession string         `json:",omitempty"`
-	CodexSession  string         `json:",omitempty"`
-	APIKey        string         `json:",omitempty"`
-	CloudEnv      []string       `json:",omitempty"`
-	CloudFile     string         `json:",omitempty"`
-	AgentFiles    bool           `json:",omitempty"`
-	Servers       []acpMCPServer `json:",omitempty"`
-	Skills        []string       `json:",omitempty"`
-	Secrets       []startSecret  `json:",omitempty"`
+	Home                string         `json:",omitempty"`
+	ClaudeToken         string         `json:",omitempty"`
+	AntigravitySignIn   string         `json:",omitempty"`
+	AntigravityRevision uint64         `json:",omitempty"`
+	AntigravityDocument []byte         `json:"-"`
+	CursorSession       string         `json:",omitempty"`
+	CodexSession        string         `json:",omitempty"`
+	APIKey              string         `json:",omitempty"`
+	CloudEnv            []string       `json:",omitempty"`
+	CloudFile           string         `json:",omitempty"`
+	AgentFiles          bool           `json:",omitempty"`
+	Servers             []acpMCPServer `json:",omitempty"`
+	Skills              []string       `json:",omitempty"`
+	Secrets             []startSecret  `json:",omitempty"`
 }
 
 // SignInFetcher is the link's caller of GetSignIn. The process gives the runner one that registers
@@ -71,7 +74,7 @@ type SignInFetcher interface {
 // server and a harness folder of their own. Sprint A covers Claude Code, and sprint B Codex with its
 // sessions (signin_codex.go). Part 7 adds Cursor.
 func signInHarness(harness string) bool {
-	return harness == claudeHarness || harness == codexHarness || harness == cursorHarness
+	return harness == claudeHarness || harness == codexHarness || harness == cursorHarness || harness == antigravityHarness
 }
 
 // validClaudeToken accepts one to 4,096 bytes of printable ASCII without spaces.
@@ -214,6 +217,12 @@ func (r *Runner) leadSignIn(ctx context.Context, l *lead, request *linkv1.StartA
 		signIn = fetched
 	}
 	signIn.Home = home
+	if request.GetHarness() == antigravityHarness {
+		if err := prepareAntigravityHome(ctx, r.opts.StateDir, signIn, r.opts.SignIns, r.opts.SignInStore); err != nil {
+			return harnessSignIn{}, err
+		}
+		signIn.AntigravityDocument = nil
+	}
 	if request.GetHarness() == codexHarness {
 		// The client writes the one setting of Codex and the links to the machine's session into the
 		// agent's folder at every start, so that a resume with another sign-in finds its session
@@ -244,6 +253,9 @@ func (r *Runner) signInLaunch(ctx context.Context, l *lead, request *linkv1.Star
 		return adapterLaunch{}, err
 	}
 	launch.SignIn = &signIn
+	if launch.Harness == antigravityHarness && !launch.AntigravityAuth.allows(launch.SignIn) {
+		return adapterLaunch{}, errAntigravityNotAdmitted
+	}
 	return launch, nil
 }
 
@@ -267,6 +279,7 @@ func (s *harnessSignIn) material() harnessSignIn {
 	return harnessSignIn{
 		ClaudeToken: s.ClaudeToken, CodexSession: s.CodexSession, APIKey: s.APIKey,
 		CloudEnv: s.CloudEnv, CloudFile: s.CloudFile, CursorSession: s.CursorSession,
+		AntigravitySignIn: s.AntigravitySignIn, AntigravityRevision: s.AntigravityRevision, AntigravityDocument: s.AntigravityDocument,
 	}
 }
 
@@ -282,8 +295,14 @@ func fetchHarnessSignIn(ctx context.Context, fetcher SignInFetcher, stateDir, ha
 		return &harnessSignIn{APIKey: response.GetApiKey()}, nil
 	case harness == claudeHarness && validClaudeToken(response.GetClaudeToken()):
 		return &harnessSignIn{ClaudeToken: response.GetClaudeToken()}, nil
-	case harness == claudeHarness && response.GetPlatform() != nil:
-		return platformSignIn(stateDir, signInID, response.GetRevision(), response.GetPlatform())
+	case (harness == claudeHarness || harness == antigravityHarness) && response.GetPlatform() != nil:
+		return platformSignInForHarness(stateDir, signInID, response.GetRevision(), response.GetPlatform(), harness)
+	case harness == antigravityHarness && response.GetRevision() != 0:
+		if _, valid := decodeAntigravityPair(response.GetSessionDocument()); !valid {
+			return nil, acpSignedOut
+		}
+		return &harnessSignIn{AntigravitySignIn: signInID, AntigravityRevision: response.GetRevision(),
+			AntigravityDocument: response.GetSessionDocument()}, nil
 	case harness == cursorHarness && len(response.GetSessionDocument()) != 0:
 		folder, err := cacheCursorSession(stateDir, signInID, response)
 		if err != nil {
@@ -312,7 +331,7 @@ func (d *describer) describeSignIn(ctx context.Context, command *linkv1.Describe
 // withDescriptionHome gives a Claude Code launch of a description or of a reading of an account a
 // new harness folder, with the token that the launch holds. The returned function removes the
 // folder; keep says that the folder must stay, because its process group was not proven gone.
-func (d *describer) withDescriptionHome(launch adapterLaunch) (adapterLaunch, func(keep bool), error) {
+func (d *describer) withDescriptionHome(ctx context.Context, launch adapterLaunch) (adapterLaunch, func(keep bool), error) {
 	if launch.Harness != "" && !signInHarness(launch.Harness) {
 		return launch, func(bool) {}, nil
 	}
@@ -327,6 +346,27 @@ func (d *describer) withDescriptionHome(launch adapterLaunch) (adapterLaunch, fu
 		return adapterLaunch{}, nil, errHarnessHome
 	}
 	launch.SignIn = &signIn
+	if launch.Harness == antigravityHarness {
+		if err := prepareAntigravityDirectories(home); err != nil {
+			_ = os.RemoveAll(home)
+			return adapterLaunch{}, nil, err
+		}
+		if len(signIn.AntigravityDocument) != 0 {
+			if signIn.AntigravityRevision > 0 {
+				if err := prepareAntigravityHome(ctx, d.stateDir, &signIn, d.signIns, d.signInStore); err != nil {
+					_ = os.RemoveAll(home)
+					return adapterLaunch{}, nil, err
+				}
+			} else {
+				pair, valid := decodeAntigravityPair(signIn.AntigravityDocument)
+				if !valid || restoreAntigravityPair(home, pair) != nil {
+					_ = os.RemoveAll(home)
+					return adapterLaunch{}, nil, errHarnessHome
+				}
+			}
+		}
+		signIn.AntigravityDocument = nil
+	}
 	if launch.Harness == cursorHarness && !cursorLoginLaunch(launch) &&
 		(prepareCursorHome(home, signIn.CursorSession) != nil ||
 			prepareCursorLaunch(launch, linkv1.PermissionLevel_PERMISSION_LEVEL_AUTOMATIC_REVIEW) != nil) {

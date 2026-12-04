@@ -64,6 +64,9 @@ type LockFunc func(ctx context.Context, tx *store.Tx, machineID string) error
 // machine. The Agents part delivers it when the agent can receive it.
 type NoticeFunc func(ctx context.Context, tx *store.Tx, machineID, agentID, text string) error
 
+// NightlyNotification records the owner's notification in the write that ends the nightly run.
+type NightlyNotification func(ctx context.Context, tx *store.Tx, runID, projectID string, outcome lgtmv1.RunState) error
+
 // Limits holds the times of the part. A test sets them; zero takes the product's value.
 type Limits struct {
 	// Tick is how often the loop runs. One second.
@@ -127,9 +130,10 @@ type Part struct {
 	lockFn   LockFunc
 	limits   Limits
 	// machines is set after the hub of service streams exists.
-	machines Machines
-	notice   NoticeFunc
-	wake     chan struct{}
+	machines            Machines
+	notice              NoticeFunc
+	nightlyNotification NightlyNotification
+	wake                chan struct{}
 	// nextRefresh is when the loop next looks for old listings. Only the loop uses it.
 	nextRefresh time.Time
 }
@@ -151,6 +155,9 @@ func (p *Part) SetMachines(machines Machines) { p.machines = machines }
 // SetNotice installs the Agents part's delivery of a message to an agent. Without it, a run's end
 // reaches no agent. It is set before the server serves.
 func (p *Part) SetNotice(notice NoticeFunc) { p.notice = notice }
+
+// SetNightlyNotification installs the owner notification before the server starts the run loop.
+func (p *Part) SetNightlyNotification(notify NightlyNotification) { p.nightlyNotification = notify }
 
 func (p *Part) lock(ctx context.Context, tx *store.Tx, machineID string) error {
 	if p.lockFn == nil {
@@ -354,6 +361,10 @@ func (p *Part) RunAction(ctx context.Context, req *connect.Request[lgtmv1.RunAct
 	if file == nil {
 		return nil, publicError(errNoAction)
 	}
+	inputs, err := dispatchValues(req.Msg, file.GetManualEvent())
+	if err != nil {
+		return nil, publicError(err)
+	}
 	commit, err := p.head(ctx, where)
 	if err != nil {
 		return nil, publicError(err)
@@ -364,7 +375,7 @@ func (p *Part) RunAction(ctx context.Context, req *connect.Request[lgtmv1.RunAct
 				return nil, err
 			}
 			id, err := createRun(ctx, tx, newRun{where: where, path: filePath, name: file.GetName(), commit: commit,
-				starter: starterOwner})
+				starter: starterOwner, inputs: inputs})
 			if err != nil {
 				return nil, err
 			}
@@ -402,7 +413,7 @@ func (p *Part) RunActionTool(ctx context.Context, tx *store.Tx, agentID string, 
 	}
 }
 
-// StartForAgent starts a run of an action file on a commit of the agent's worktree, for the tool
+// StartForAgent starts a run of an action file on a commit of the agent's checkout, for the tool
 // run_action. It runs in the write of the tool call, which holds the agent's machine's lock, and
 // returns the queued run. The agent hears the run's end as a notice.
 func (p *Part) StartForAgent(ctx context.Context, tx *store.Tx, agentID, filePath, commit string) (*lgtmv1.ActionRun, error) {
@@ -421,13 +432,17 @@ func (p *Part) StartForAgent(ctx context.Context, tx *store.Tx, agentID, filePat
 SELECT a.project_id, p.repository_id, a.machine_id, a.worktree_path, coalesce(a.branch, ''), p.check_action, p.full_run_action
 FROM agents a JOIN projects p ON p.id = a.project_id WHERE a.id = $1 AND NOT p.deleted`, agentID).Scan(
 		&where.place.projectID, &where.repositoryID, &where.machineID, &worktree, &where.branch, &where.checkAction, &where.fullRunAction)
-	if errors.Is(err, pgx.ErrNoRows) || (err == nil && (worktree == nil || *worktree == "")) {
+	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, errNoAgent
 	}
 	if err != nil {
 		return nil, err
 	}
-	where.checkoutPath = *worktree
+	if worktree != nil && *worktree != "" {
+		where.checkoutPath = *worktree
+	} else if err := resolveSharedAgentCheckout(ctx, tx, agentID, &where); err != nil {
+		return nil, err
+	}
 	name := ""
 	if file, err := readCachedFile(ctx, tx, where.place.scope(), filePath); err == nil {
 		name = file.name
@@ -470,29 +485,33 @@ func (p *Part) CancelActionRun(ctx context.Context, req *connect.Request[lgtmv1.
 			if err != nil {
 				return nil, err
 			}
-			switch {
-			case !open(r.state) || r.cancelSent:
-				return []byte{}, nil
-			case !r.sent:
-				return []byte{}, endRun(ctx, tx, id, lgtmv1.RunState_RUN_STATE_CANCELLED, sentenceCancelled, nil)
-			}
-			_, err = p.commands.EnqueueCommand(ctx, tx, r.machineID, &linkv1.Command{Action: &linkv1.Command_CancelActionRun{
-				CancelActionRun: &linkv1.CancelActionRun{RunId: id},
-			}}, commandLife)
-			if errors.Is(err, link.ErrUnknownMachine) {
-				return []byte{}, endRun(ctx, tx, id, lgtmv1.RunState_RUN_STATE_ERRORED, sentenceMachineRemoved, nil)
-			}
-			if err != nil {
-				return nil, err
-			}
-			_, err = tx.Exec(ctx, `UPDATE action_runs SET cancel_sent = true WHERE id = $1`, id)
-			return []byte{}, err
+			return []byte{}, p.cancelRun(ctx, tx, r, sentenceCancelled)
 		})
 	if err != nil {
 		return nil, publicError(err)
 	}
 	p.kick()
 	return connect.NewResponse(&lgtmv1.CancelActionRunResponse{}), nil
+}
+
+func (p *Part) cancelRun(ctx context.Context, tx *store.Tx, r runRecord, reason string) error {
+	switch {
+	case !open(r.state) || r.cancelSent:
+		return nil
+	case !r.sent:
+		return p.endRun(ctx, tx, r.id, lgtmv1.RunState_RUN_STATE_CANCELLED, reason, nil)
+	}
+	_, err := p.commands.EnqueueCommand(ctx, tx, r.machineID, &linkv1.Command{Action: &linkv1.Command_CancelActionRun{
+		CancelActionRun: &linkv1.CancelActionRun{RunId: r.id},
+	}}, commandLife)
+	if errors.Is(err, link.ErrUnknownMachine) {
+		return p.endRun(ctx, tx, r.id, lgtmv1.RunState_RUN_STATE_ERRORED, sentenceMachineRemoved, nil)
+	}
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `UPDATE action_runs SET cancel_sent = true WHERE id = $1`, r.id)
+	return err
 }
 
 // ReadActionLog reads a part of the log of one step from the run's machine, also while the step
@@ -510,23 +529,31 @@ func (p *Part) ReadActionLog(ctx context.Context, req *connect.Request[lgtmv1.Re
 	}); err != nil {
 		return nil, publicError(err)
 	}
-	result, err := p.call(ctx, r.machineID, machinecalls.Request{Call: &linkv1.MachineCall{
-		CheckoutPath: r.checkoutPath,
-		Kind: &linkv1.MachineCall_ReadActionLog{ReadActionLog: &linkv1.ReadActionLog{
-			RunId: r.id, Job: msg.GetJob(), Step: msg.GetStep(), Offset: msg.GetOffset(), Length: logPiece,
-		}},
-	}, Download: logPiece})
-	if errors.Is(err, errNoAction) {
-		return connect.NewResponse(&lgtmv1.ReadActionLogResponse{Gone: true}), nil
-	}
+	log, err := p.readActionLog(ctx, r, msg.GetJob(), msg.GetStep(), msg.GetOffset(), logPiece)
 	if err != nil {
 		return nil, publicError(err)
 	}
-	data := result.Data
-	if len(data) > logPiece {
-		data = data[:logPiece]
+	return connect.NewResponse(log), nil
+}
+
+func (p *Part) readActionLog(ctx context.Context, r runRecord, job, step uint32, offset uint64, length int) (*lgtmv1.ReadActionLogResponse, error) {
+	result, err := p.call(ctx, r.machineID, machinecalls.Request{Call: &linkv1.MachineCall{
+		CheckoutPath: r.checkoutPath,
+		Kind: &linkv1.MachineCall_ReadActionLog{ReadActionLog: &linkv1.ReadActionLog{
+			RunId: r.id, Job: job, Step: step, Offset: offset, Length: uint64(length),
+		}},
+	}, Download: length})
+	if errors.Is(err, errNoAction) {
+		return &lgtmv1.ReadActionLogResponse{Gone: true}, nil
 	}
-	return connect.NewResponse(&lgtmv1.ReadActionLogResponse{Data: data, Size: result.Reply.GetReadActionLog().GetSize()}), nil
+	if err != nil {
+		return nil, err
+	}
+	data := result.Data
+	if len(data) > length {
+		data = data[:length]
+	}
+	return &lgtmv1.ReadActionLogResponse{Data: data, Size: result.Reply.GetReadActionLog().GetSize()}, nil
 }
 
 var errWatchStopping = errors.New("The server is stopping.")

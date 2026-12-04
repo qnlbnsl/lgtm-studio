@@ -170,7 +170,13 @@ func (s *Service) setAgentChoicesAndSignIn(ctx context.Context, tx *store.Tx, ag
 	if err != nil {
 		return err
 	}
-	description, err := readLeadHarnessDescription(ctx, tx, machineID, agent.harness)
+	chosenSignIn := signInID
+	if chosenSignIn == nil && agent.harness == "antigravity" {
+		if err := tx.QueryRow(ctx, "SELECT sign_in_id FROM agents WHERE id = $1", agentID).Scan(&chosenSignIn); err != nil {
+			return err
+		}
+	}
+	description, err := readStartHarnessDescription(ctx, tx, machineID, agent.harness, deref(chosenSignIn))
 	if err != nil {
 		return err
 	}

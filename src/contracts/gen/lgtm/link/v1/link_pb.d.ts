@@ -184,6 +184,13 @@ export declare type GetPushTokenRequest = Message<"lgtm.link.v1.GetPushTokenRequ
    * @generated from field: string merge_command_id = 2;
    */
   mergeCommandId: string;
+
+  /**
+   * The active GitRemote or PushCheckout operation when it requests credentials.
+   *
+   * @generated from field: string git_remote_operation_id = 3;
+   */
+  gitRemoteOperationId: string;
 };
 
 /**
@@ -323,8 +330,8 @@ export declare const GetStartFilesResponseSchema: GenMessage<GetStartFilesRespon
 
 /**
  * AgentFile is one file of an agent's harness folder. A path is settings.json, mcp.json,
- * config.toml, cli-config.json, .gemini/settings.json, or a file of a skill under skills/<name>/
- * or .gemini/skills/<name>/. Stage 2, part 10.
+ * config.toml, cli-config.json, .gemini/antigravity-cli/settings.json, or a managed file under
+ * skills/<name>/, .gemini/config/skills/<name>/ or .gemini/config/rules/. Stage 2, part 10.
  *
  * @generated from message lgtm.link.v1.AgentFile
  */

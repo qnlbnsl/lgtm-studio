@@ -88,7 +88,7 @@ func (p *acpPermission) readRequestInput(d *acpDecoder, depth int) error {
 				return false, err
 			}
 			p.serverName, err = d.boundedString(toolNameRead, false)
-		case "command", "cmd":
+		case "command", "cmd", "CommandLine":
 			in.command, in.commandCut, err = d.requestCommand(depth + 1)
 		case "cwd":
 			in.cwd, in.cwdCut, err = d.requestString(requestFolderLimit, depth+1)
@@ -100,7 +100,7 @@ func (p *acpPermission) readRequestInput(d *acpDecoder, depth int) error {
 			in.plan, in.planCut, err = d.requestString(requestPreviewLimit, depth+1)
 		case "description":
 			in.description, in.descriptionCut, err = d.requestString(requestPreviewLimit, depth+1)
-		case "file_path", "notebook_path", "path":
+		case "file_path", "notebook_path", "path", "Path":
 			var path string
 			var cut bool
 			path, cut, err = d.requestString(requestPathRead, depth+1)
@@ -220,7 +220,7 @@ func classifyPermission(p *acpPermission, call requestCall) linkv1.RequestAction
 	if p.name == "request_permissions" || p.input.additional {
 		return linkv1.RequestAction_REQUEST_ACTION_SANDBOX
 	}
-	if p.mcpApproval || p.server != "" {
+	if p.mcpApproval || p.server != "" || strings.HasPrefix(p.name, "mcp_") {
 		return linkv1.RequestAction_REQUEST_ACTION_TOOL
 	}
 	kind := p.kind
@@ -262,7 +262,11 @@ func classifyPermission(p *acpPermission, call requestCall) linkv1.RequestAction
 // below the level.
 func (s *acpSession) describePermission(p *acpPermission, call requestCall, level linkv1.PermissionLevel) (*linkv1.PermissionAsked, *heldRequest) {
 	action := classifyPermission(p, call)
-	if action == linkv1.RequestAction_REQUEST_ACTION_UNSPECIFIED {
+	if action == linkv1.RequestAction_REQUEST_ACTION_UNSPECIFIED ||
+		s.harness == antigravityHarness && (action == linkv1.RequestAction_REQUEST_ACTION_TOOL ||
+			action == linkv1.RequestAction_REQUEST_ACTION_SANDBOX || action == linkv1.RequestAction_REQUEST_ACTION_FETCH ||
+			level == linkv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY &&
+				(action == linkv1.RequestAction_REQUEST_ACTION_EXECUTE || action == linkv1.RequestAction_REQUEST_ACTION_EDIT)) {
 		return nil, nil
 	}
 	asked := &linkv1.PermissionAsked{Action: action}

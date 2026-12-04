@@ -1,0 +1,120 @@
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+export const maxDocument = 64 * 1024 * 1024;
+const maxResult = 48 * 1024;
+const maxRequest = maxResult + 1024;
+
+export function makePencilHandler(definitions, run) {
+  const tools = new Map(definitions
+    .filter((tool) => tool.availability === 'default' && tool.capabilities.length > 0 &&
+      tool.capabilities.every((capability) => capability === 'document:read' || capability === 'document:write'))
+    .map((tool) => [tool.name, tool]));
+  const refused = (error) => Response.json({ error }, { status: 422 });
+  let running = 0;
+  return async (request) => {
+    if (new URL(request.url).pathname !== '/tool' || request.method !== 'POST') {
+      return new Response(null, { status: 404 });
+    }
+    if (running >= 2) return new Response(null, { status: 503 });
+    running++;
+    try {
+      const form = await request.formData();
+      const raw = form.get('request');
+      if (typeof raw !== 'string' || Buffer.byteLength(raw) > maxRequest) {
+        return refused('The OpenPencil request could not be read.');
+      }
+      const input = JSON.parse(raw);
+      const file = form.get('document');
+      const tool = tools.get(input.tool);
+      if (input.operation === 'list' && file === null) {
+        return reply([...tools.values()].map(({ name, effect }) => ({ name, effect })));
+      }
+      if (!tool) return refused('This OpenPencil tool is not available for a registered design.');
+      if (input.operation === 'describe' && file === null) return reply(tool);
+      if (input.operation !== 'call' || !(file instanceof File) ||
+          !['document.fig', 'document.pen'].includes(file.name) || file.size > maxDocument ||
+          !input.arguments || typeof input.arguments !== 'object' || Array.isArray(input.arguments)) {
+        return refused('The OpenPencil call could not be read.');
+      }
+      const save = tool.effect === 'write';
+      if (save && input.canSave !== true) {
+        return refused('An OpenPencil edit requires the current design digest and permission to edit.');
+      }
+      if (save && file.name !== 'document.fig') {
+        return refused('This OpenPencil version can save edits to .fig files.');
+      }
+      const { result, document } = await run(tool.name, input.arguments, file, save, request.signal);
+      if (result && typeof result.error === 'string') return refused(result.error.slice(0, 512));
+      return reply(result, save ? document : undefined);
+    } catch {
+      return refused('OpenPencil could not run the tool on this design.');
+    } finally {
+      running--;
+    }
+  };
+}
+
+function reply(result, document) {
+  const data = JSON.stringify(result);
+  if (data === undefined || Buffer.byteLength(data) > maxResult) {
+    return Response.json({ error: 'The OpenPencil tool result is too large.' }, { status: 422 });
+  }
+  const form = new FormData();
+  form.set('result', data);
+  if (document) form.set('document', document, 'document.fig');
+  return new Response(form, { headers: { 'Cache-Control': 'no-store' } });
+}
+
+async function boundedOutput(stream) {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of stream) {
+    size += chunk.length;
+    if (size > maxResult) throw new Error('The OpenPencil tool result is too large.');
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks).toString('utf8');
+}
+
+// The CLI runs the same document tool implementations as the upstream Model Context Protocol server.
+export async function runPinnedTool(tool, args, file, save, signal) {
+  const dir = await mkdtemp('/tmp/openpencil-');
+  let child;
+  let timer;
+  const stop = () => child?.kill('SIGKILL');
+  try {
+    await writeFile(join(dir, file.name), new Uint8Array(await file.arrayBuffer()), { mode: 0o600 });
+    await writeFile(join(dir, 'arguments.json'), JSON.stringify(args), { mode: 0o600 });
+    const cli = fileURLToPath(new URL('../cli/dist/index.mjs', import.meta.url));
+    child = Bun.spawn([process.execPath, cli, 'tool', 'call', tool, file.name,
+      '--args-file', 'arguments.json', '--json', ...(save ? ['--output', 'edited.fig'] : [])], {
+      cwd: dir,
+      env: { HOME: dir, XDG_CACHE_HOME: dir, PATH: '/usr/local/bin:/usr/bin:/bin' },
+      stdout: 'pipe',
+      stderr: 'ignore',
+    });
+    timer = setTimeout(stop, 45_000);
+    signal.addEventListener('abort', stop, { once: true });
+    if (signal.aborted) stop();
+    const [output, status] = await Promise.all([boundedOutput(child.stdout), child.exited]);
+    if (status !== 0) throw new Error('OpenPencil could not complete the operation.');
+    const result = JSON.parse(output);
+    if (!save || (result && typeof result.error === 'string')) return { result };
+    const edited = Bun.file(join(dir, 'edited.fig'));
+    if (!(await edited.exists()) || edited.size === 0 || edited.size > maxDocument) {
+      throw new Error('OpenPencil could not save the edited design.');
+    }
+    // Materialize the bytes before the temporary checkout is removed.
+    return { result, document: new Blob([await edited.arrayBuffer()]) };
+  } finally {
+    clearTimeout(timer);
+    signal.removeEventListener('abort', stop);
+    if (child) {
+      stop();
+      await child.exited;
+    }
+    await rm(dir, { recursive: true, force: true });
+  }
+}

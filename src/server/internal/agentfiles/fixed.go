@@ -4,10 +4,12 @@ import (
 	lgtmv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 )
 
+const antigravitySettingsPath = ".gemini/antigravity-cli/settings.json"
+
 // fixedDocuments are LGTM Studio's own keys of each harness, which the page shows read-only beside
 // each document and Setup shows beside a start's files (rule 15a). They win over every level
 // (rule 15). The client applies them: the inline settings and the session's options of Claude Code,
-// the keys of CODEX_CONFIG, and the keys that part 7 writes for Gemini and Cursor. The tool server
+// the keys of CODEX_CONFIG, and the keys that part 7 writes for Antigravity and Cursor. The tool server
 // lgtm of a start with tools carries the start's own token, which no page shows.
 var fixedDocuments = map[string]string{
 	HarnessClaude: `{
@@ -29,23 +31,12 @@ project_doc_max_bytes = 0
 [mcp_servers.lgtm]
 tool_timeout_sec = 720
 `,
-	HarnessGemini: `{
-  "context": {
-    "fileName": "lgtm-role.md"
-  },
-  "extensions": "turned off",
-  "general": {
-    "defaultApprovalMode": "plan",
-    "disableAutoUpdate": true
-  },
-  "mcp": {
-    "allowed": ["lgtm"]
-  },
-  "security": {
-    "auth": {
-      "selectedType": "oauth-personal"
-    }
-  }
+	HarnessAntigravity: `{
+  "agentMode": "the agent's permission level",
+  "toolPermission": "the agent's permission level",
+  "enableTerminalSandbox": true,
+  "permissions": "the agent's permission level",
+  "modelProvider": "the selected sign-in"
 }
 `,
 	HarnessCursor: `{
@@ -64,12 +55,9 @@ tool_timeout_sec = 720
 `,
 }
 
-// shippedGlobal holds the documents of the global level before the owner saves one. The usage
-// statistics of Gemini and Cursor are turned off there, and the owner sees and may change them on
-// any level (rule 15). Cursor's setting is recorded by part 7's preflight; until it is, Cursor's
-// shipped document is empty.
+// shippedGlobal holds the editable documents of the global level before the owner saves one.
 var shippedGlobal = map[string]string{
-	HarnessGemini: "{\n  \"privacy\": {\n    \"usageStatisticsEnabled\": false\n  }\n}\n",
+	HarnessAntigravity: "{}\n",
 }
 
 // fixedLevelDocuments returns LGTM Studio's own keys of every harness for Level.fixed.
@@ -97,8 +85,8 @@ func fixedPath(harness string) string {
 		return "session/new"
 	case HarnessCodex:
 		return "CODEX_CONFIG"
-	case HarnessGemini:
-		return ".gemini/settings.json"
+	case HarnessAntigravity:
+		return antigravitySettingsPath
 	case HarnessCursor:
 		return "cli-config.json"
 	}
@@ -111,7 +99,7 @@ func fixedPath(harness string) string {
 // server with an empty environment and does not expand a reference, so it has none.
 func secretForm(harness, variable string) string {
 	switch harness {
-	case HarnessClaude, HarnessGemini:
+	case HarnessClaude:
 		return "${" + variable + "}"
 	case HarnessCursor:
 		return "${env:" + variable + "}"
@@ -123,10 +111,9 @@ func secretForm(harness, variable string) string {
 // agent_environment refuses every name with the prefix LGTM_ (rule 15e).
 func secretVariable(name string) string { return "LGTM_SECRET_" + name }
 
-// readsSkills reports whether the harness's pinned release reads skills from its folder. Part 7's
-// preflight records it for Gemini and Cursor; until then their starts get no skills.
+// readsSkills reports whether the harness's pinned release reads managed skills.
 func readsSkills(harness string) bool {
-	return harness == HarnessClaude || harness == HarnessCodex
+	return harness == HarnessClaude || harness == HarnessCodex || harness == HarnessAntigravity
 }
 
 // shippedLevel is the global level before the owner saves it: revision 0 with the shipped

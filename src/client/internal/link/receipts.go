@@ -183,10 +183,16 @@ func receiptPush(result []byte) *linkv1.PushBranchResult {
 	if proto.Unmarshal(result[1:], push) != nil || len(push.ProtoReflect().GetUnknown()) != 0 {
 		return nil
 	}
-	switch linkv1.CommandOutcome(result[0]) {
+	outcome := linkv1.CommandOutcome(result[0])
+	if remote := push.GetGitRemote(); remote != nil {
+		if validCheckoutPushReceipt(outcome, push, remote) {
+			return push
+		}
+		return nil
+	}
+	switch outcome {
 	case outcomeDone:
-		id := push.GetRemoteCommit()
-		if (len(id) == 40 || len(id) == 64) && strings.Trim(id, "0123456789abcdef") == "" && push.GetFailure() == "" {
+		if validPushReceiptObject(push.GetRemoteCommit()) && push.GetFailure() == "" {
 			return push
 		}
 	case outcomeFailed:
@@ -196,6 +202,26 @@ func receiptPush(result []byte) *linkv1.PushBranchResult {
 		}
 	}
 	return nil
+}
+
+func validCheckoutPushReceipt(outcome linkv1.CommandOutcome, push *linkv1.PushBranchResult, remote *linkv1.GitRemoteResult) bool {
+	if len(remote.ProtoReflect().GetUnknown()) != 0 || remote.Head != nil && !validPushReceiptObject(remote.GetHead()) {
+		return false
+	}
+	switch state := remote.GetState(); {
+	case state == linkv1.GitRemoteState_GIT_REMOTE_STATE_SUCCEEDED || state == linkv1.GitRemoteState_GIT_REMOTE_STATE_UP_TO_DATE:
+		return outcome == outcomeDone && push.GetFailure() == "" && validPushReceiptObject(push.GetLocalCommit()) &&
+			validPushReceiptObject(push.GetRemoteCommit()) && remote.GetHead() == push.GetRemoteCommit()
+	case state >= linkv1.GitRemoteState_GIT_REMOTE_STATE_NO_UPSTREAM && state <= linkv1.GitRemoteState_GIT_REMOTE_STATE_UNSUPPORTED:
+		return outcome == outcomeFailed && push.GetPublished() == 0 && push.GetLocalCommit() == "" &&
+			push.GetRemoteCommit() == "" && (push.GetFailure() == "" || validReportString(push.GetFailure(), pushFailureLimit))
+	default:
+		return false
+	}
+}
+
+func validPushReceiptObject(id string) bool {
+	return (len(id) == 40 || len(id) == 64) && strings.Trim(id, "0123456789abcdef") == ""
 }
 
 func (r receipt) watermark() uint64 {

@@ -65,7 +65,7 @@ type ServeStream interface {
 }
 
 // ServeFunc runs one service stream of an authenticated machine until it ends. Stage 2, part 9.
-type ServeFunc func(ctx context.Context, machineID string, stream ServeStream) error
+type ServeFunc func(ctx context.Context, machineID, streamID string, stream ServeStream) error
 
 // SetServe installs the part that runs the service streams. It is called before the server serves.
 func (s *Service) SetServe(serve ServeFunc) { s.serveCalls = serve }
@@ -121,7 +121,7 @@ SELECT EXISTS (
 	defer cancel(nil)
 	stop := context.AfterFunc(handle.ctx, func() { cancel(errServeStreamEnded) })
 	defer stop()
-	err = s.serveCalls(life, handle.machineID, serveStream{ctx: life, stream: stream})
+	err = s.serveCalls(life, handle.machineID, handle.streamID, serveStream{ctx: life, stream: stream})
 	if errors.Is(context.Cause(life), errServeStreamEnded) {
 		return connect.NewError(connect.CodeUnavailable, errServeStreamEnded)
 	}

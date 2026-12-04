@@ -10,7 +10,7 @@ const firstHost = 'first.lgtm.test';
 const otherHost = 'other.lgtm.test';
 const worker = (id: string, name: string, state = ClientState.ONLINE) => create(ClientSchema, {
   id, name, state, address: '10.2.3.4', agentLimit: 2, harnessesScanned: true,
-  harnesses: [{ harness: id === 'old-worker' ? 'gemini' : 'codex', version: '1.2.3' }],
+  harnesses: [{ harness: id === 'old-worker' ? 'antigravity' : 'codex', version: '1.2.3' }],
 });
 const firstWorker = worker('first-worker', 'First worker');
 const nextWorker = worker('next-worker', 'Next worker');

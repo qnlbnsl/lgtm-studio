@@ -25,9 +25,9 @@ import {
 } from '@lgtm/api/work';
 import { toast } from '../actions';
 import { DAY, update } from '../lib';
-import type { Channel, Id, Post, Sprint, State, Task, Team } from '../types';
+import type { Agent, Channel, Id, Post, Sprint, State, Task, Team } from '../types';
 import { actionOptions, requestKey, withinReplayWindow } from './agent-actions';
-import { agentActionUnresolved } from './agent-copy';
+import { agentActionFailure, agentActionUnresolved } from './agent-copy';
 import { offers } from './api';
 import { captureSession, followWatch, reason, type SessionScope, type WatchFeed } from './sync';
 
@@ -315,7 +315,7 @@ export const workBusy = (subject: string): boolean => pending.has(subject);
 // A write whose outcome is open keeps its request key, so a second press with the same request replays it and
 // the server applies it once. A reply or a definite refusal drops the key. A request with another body, or of
 // another procedure, gets a new key.
-interface WorkIntent { scope: SessionScope; key: string; print: string; firstWall: number; firstElapsed: number }
+interface WorkIntent { scope: SessionScope; key: string; print: string; firstWall: number; firstElapsed: number; body: unknown }
 const intents = new Map<string, WorkIntent>();
 // A call of the Board or the Message board is one write on the server. A silent transport ends here.
 const workAttemptTimeout = 30_000;
@@ -323,7 +323,12 @@ const workAttemptTimeout = 30_000;
 const fingerprint = (value: unknown) => JSON.stringify(value, (_key, v: unknown) => typeof v === 'bigint' ? String(v) : v);
 
 /** A write of the owner: the procedure's name and the request that it sends. */
-interface Write<B> { procedure: string; body: B }
+interface Write<B> { procedure: string; body: B; replayOriginal?: boolean }
+
+function retainedWorkIntent(subject: string, scope: SessionScope | null): WorkIntent | undefined {
+  const intent = intents.get(subject);
+  return intent && intent.scope === scope && withinReplayWindow(intent) ? intent : undefined;
+}
 
 async function act<T, B = undefined>(
   subject: string, call: (client: Client<typeof WorkService>, scope: SessionScope, options: CallOptions, body: B) => Promise<T>, write?: Write<B>,
@@ -333,9 +338,9 @@ async function act<T, B = undefined>(
   let intent: WorkIntent | undefined;
   if (write) {
     const print = fingerprint([write.procedure, write.body]);
-    const previous = intents.get(subject);
-    intent = previous && previous.scope === scope && previous.print === print && withinReplayWindow(previous)
-      ? previous : { scope, key: requestKey(), print, firstWall: Date.now(), firstElapsed: performance.now() };
+    const previous = retainedWorkIntent(subject, scope);
+    intent = previous && (write.replayOriginal || previous.print === print)
+      ? previous : { scope, key: requestKey(), print, body: write.body, firstWall: Date.now(), firstElapsed: performance.now() };
     intents.set(subject, intent);
   }
   const options: CallOptions = intent
@@ -344,12 +349,14 @@ async function act<T, B = undefined>(
   pending.add(subject);
   update(() => {});
   try {
-    const reply = await call(workClient(scope), scope, options, write?.body as B);
+    const reply = await call(workClient(scope), scope, options, intent?.body as B);
+    if (!scope.isCurrent()) return undefined;
     if (intents.get(subject) === intent) intents.delete(subject);
     return reply;
   } catch (error) {
-    if (!agentActionUnresolved(error) && intents.get(subject) === intent) intents.delete(subject);
-    if (scope.isCurrent()) toast(reason(error), 'error');
+    const unresolved = agentActionUnresolved(error);
+    if (!unresolved && intents.get(subject) === intent) intents.delete(subject);
+    if (scope.isCurrent()) toast(write?.replayOriginal && unresolved ? agentActionFailure(error) : reason(error), 'error');
     return undefined;
   } finally {
     pending.delete(subject);
@@ -564,15 +571,44 @@ export interface PostDraft {
   replyToPostId?: Id | undefined; taskId?: Id | undefined;
 }
 
-/** Writes the owner's post. The subject names the composer, so its button waits for the server. */
-export function createPost(subject: string, draft: PostDraft): Promise<boolean> {
+function storePost(subject: string, draft: PostDraft, replayOriginal = false) {
   const { kind, ...rest } = draft;
   const mark = deliveryMark();
   return act(subject, (client, _, options, body) => client.createPost(body, options),
-    { procedure: 'CreatePost', body: { ...rest, kind: postKindOf(kind) } }).then((reply) => {
+    { procedure: 'CreatePost', body: { ...rest, kind: postKindOf(kind) }, replayOriginal }).then((reply) => {
     if (reply?.post) savePost(reply.post, mark);
-    return !!reply;
+    return reply;
   });
+}
+
+/** Writes the owner's post. The subject names the composer, so its button waits for the server. */
+export function createPost(subject: string, draft: PostDraft): Promise<boolean> {
+  return storePost(subject, draft).then((reply) => !!reply);
+}
+
+export const nudgeQuestion = 'Status check: what are you on, and is anything in your way?';
+const nudgeSubject = (agent: Agent) => 'nudge:' + agent.id;
+export const nudgePending = (agent: Agent): boolean => workBusy(nudgeSubject(agent));
+
+function nudgeChannel(s: State, agent: Agent): Channel | undefined {
+  const channels = s.channels.filter((c) => c.project === agent.project && !c.archived && c.members.includes(agent.id));
+  const team = channels.find((c) => c.kind === 'team' && wireChannel(c.id)?.leadAgentId === agent.team);
+  return team ?? channels.find((c) => c.kind === 'leads');
+}
+
+export function canNudge(s: State, agent: Agent): boolean {
+  const subject = nudgeSubject(agent);
+  return !nudgePending(agent) && !!(retainedWorkIntent(subject, captureSession()) || nudgeChannel(s, agent));
+}
+
+/** Retries an unsettled nudge with the original channel and request key. */
+export async function nudgeAgent(s: State, agent: Agent): Promise<WirePost | undefined> {
+  const subject = nudgeSubject(agent);
+  const channelId = nudgeChannel(s, agent)?.id;
+  if (!channelId && !retainedWorkIntent(subject, captureSession())) return;
+  return (await storePost(subject, {
+    projectId: agent.project, channelId, toAgentIds: [agent.id], kind: 'question', text: nudgeQuestion, needsReply: true,
+  }, true))?.post;
 }
 
 /** Marks a post answered, or reopens a post that the owner closed. */

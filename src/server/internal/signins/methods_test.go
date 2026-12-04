@@ -139,10 +139,10 @@ func TestWatchSignInMethodsSendsCatalogue(t *testing.T) {
 		{Harness: HarnessClaude, Kinds: basic},
 		{Harness: HarnessCodex, Kinds: basic},
 		{
-			Harness: HarnessGemini, Kinds: append(basic, lgtmv1.SignInKind_SIGN_IN_KIND_PLATFORM),
+			Harness: HarnessAntigravity, Kinds: append(basic, lgtmv1.SignInKind_SIGN_IN_KIND_PLATFORM),
 			Platforms: []*lgtmv1.PlatformFields{{
-				Platform: "vertex", Variables: []string{"GOOGLE_CLOUD_PROJECT", "GOOGLE_CLOUD_LOCATION", "GOOGLE_API_KEY"},
-				SecretVariables: []string{"GOOGLE_API_KEY"}, CredentialsFile: true,
+				Platform: "vertex", Variables: []string{"GOOGLE_CLOUD_PROJECT", "GOOGLE_CLOUD_LOCATION"},
+				CredentialsFile: true,
 			}},
 		},
 		{Harness: HarnessCursor, Kinds: basic},

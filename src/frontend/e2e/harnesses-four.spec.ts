@@ -1,30 +1,37 @@
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import { AgentService, type HarnessChoiceSchema } from '@lgtm/api/agents';
 import { ClientService, ClientState } from '@lgtm/api/clients';
+import { HarnessInstallState, HarnessSettingsService } from '@lgtm/api/harness_settings';
 import { ProjectService } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
 import {
-  SignInKind, SignInMachineState, SignInMethod, SignInService,
+  SignInAttemptState, SignInKind, SignInMachineState, SignInMethod, SignInService,
   type AddSignInRequest, type ReplaceSignInSecretRequest, type StartMachineSignInRequest,
 } from '@lgtm/api/signins';
+import { UsageService } from '@lgtm/api/usage';
 import { expect, type Page } from '@playwright/test';
 import { serveAgentServer } from './support/agent-server';
 import { serveWebsite, test } from './support/repository-server';
 
 const exact = { exact: true };
-const harnesses = ['cursor', 'gemini', 'codex', 'claude'];
-const names = ['Claude Code', 'Codex', 'Gemini CLI', 'Cursor'];
-const desk = { id: 'desk', name: 'Desk', state: ClientState.ONLINE, harnessesScanned: true,
+const harnesses = ['cursor', 'antigravity', 'codex', 'claude'];
+const names = ['Claude Code', 'Codex', 'Antigravity CLI', 'Cursor'];
+const desk = { id: 'desk', name: 'Desk', os: 'Linux', arch: 'amd64', state: ClientState.ONLINE, harnessesScanned: true,
   harnesses: harnesses.map((harness) => ({ harness, version: 'fixture' })) };
-const laptop = { ...desk, id: 'laptop', name: 'Laptop', harnesses: desk.harnesses.filter(({ harness }) => harness !== 'gemini') };
+const laptop = { ...desk, id: 'laptop', name: 'Laptop', harnesses: desk.harnesses.filter(({ harness }) => harness !== 'antigravity') };
+const office = { ...desk, id: 'office', name: 'Office', harnesses: [{ harness: 'antigravity', version: '1.5.23' }] };
+const efforts = ['Low', 'Medium', 'High', 'Extra high'].map((label, i) => ({ id: ['low', 'medium', 'high', 'xhigh'][i], label }));
 const methods = [
-  { harness: 'gemini', kinds: [SignInKind.SUBSCRIPTION, SignInKind.KEY, SignInKind.PLATFORM],
-    platforms: [{ platform: 'vertex', variables: ['GOOGLE_CLOUD_PROJECT'], credentialsFile: true }] },
+  { harness: 'antigravity', kinds: [SignInKind.SUBSCRIPTION, SignInKind.KEY, SignInKind.PLATFORM],
+    platforms: [{ platform: 'vertex', variables: ['GOOGLE_CLOUD_PROJECT', 'GOOGLE_CLOUD_LOCATION'], credentialsFile: true }] },
   { harness: 'cursor', kinds: [SignInKind.SUBSCRIPTION, SignInKind.KEY] },
 ];
 const choices: MessageInitShape<typeof HarnessChoiceSchema>[] = harnesses.map((harness) => ({
   id: `${desk.id}-${harness}`, clientId: desk.id, harness,
-  result: { case: 'description', value: { signedIn: true, models: [{ id: `${harness}-model`, label: `${harness} model` }] } },
+  signInId: harness === 'antigravity' ? 'antigravity-work' : undefined,
+  result: { case: 'description', value: { signedIn: true, models: harness === 'antigravity'
+    ? [{ id: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen', efforts }]
+    : [{ id: `${harness}-model`, label: `${harness} model` }] } },
 }));
 
 function untilAborted(signal: AbortSignal): Promise<void> {
@@ -35,13 +42,14 @@ function untilAborted(signal: AbortSignal): Promise<void> {
 }
 
 async function peer(pageOrigin: string) {
-  const calls = { add: [] as AddSignInRequest[], replace: [] as ReplaceSignInSecretRequest[], start: [] as StartMachineSignInRequest[] };
+  const calls = { add: [] as AddSignInRequest[], replace: [] as ReplaceSignInSecretRequest[], start: [] as StartMachineSignInRequest[], input: [] as string[], check: [] as string[], install: [] as string[][] };
   const server = await serveAgentServer({ pageOrigin, tls: true, routes(router) {
     router.rpc(SessionService.method.getServer, () => ({
-      product: 'lgtm-studio', contract: 1, signedIn: true, services: [ProjectService.typeName, AgentService.typeName, SignInService.typeName],
+      product: 'lgtm-studio', contract: 1, signedIn: true,
+      services: [ProjectService.typeName, AgentService.typeName, SignInService.typeName, HarnessSettingsService.typeName, UsageService.typeName],
     }));
     router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
-      yield { change: { case: 'all', value: { clients: [desk, laptop] } } };
+      yield { change: { case: 'all', value: { clients: [desk, laptop, office] } } };
       await untilAborted(signal);
     });
     router.rpc(ProjectService.method.watchRepositories, async function* (_, { signal }) {
@@ -65,10 +73,20 @@ async function peer(pageOrigin: string) {
       await untilAborted(signal);
     });
     router.rpc(SignInService.method.watchSignIns, async function* (_, { signal }) {
-      const machines = [{ clientId: desk.id, state: SignInMachineState.WORKS }];
+      const onDesk = { clientId: desk.id, state: SignInMachineState.WORKS };
       yield { change: { case: 'all', value: { signIns: [
-        { id: 'gemini-work', harness: 'gemini', name: 'Gemini work', enabled: true, kind: SignInKind.SUBSCRIPTION, machines },
-        { id: 'cursor-work', harness: 'cursor', name: 'Cursor work', enabled: true, kind: SignInKind.KEY, machines },
+        { id: 'antigravity-work', harness: 'antigravity', name: 'Google work', enabled: true, kind: SignInKind.SUBSCRIPTION,
+          machines: [{ ...onDesk, preferred: true }, { clientId: office.id, state: SignInMachineState.NO_SESSION }] },
+        { id: 'antigravity-platform', harness: 'antigravity', name: 'Platform work', enabled: true, kind: SignInKind.PLATFORM,
+          platform: 'vertex', machines: [onDesk] },
+        { id: 'cursor-work', harness: 'cursor', name: 'Cursor work', enabled: true, kind: SignInKind.KEY, machines: [onDesk] },
+      ] } } };
+      await untilAborted(signal);
+    });
+    router.rpc(UsageService.method.watchAccountUsage, async function* (_, { signal }) {
+      yield { change: { case: 'all', value: { accounts: [
+        { id: 'google-usage', accountId: 'google-usage', harness: 'antigravity', signInId: 'antigravity-work',
+          signedIn: true, ordinaryUsageAllowed: false },
       ] } } };
       await untilAborted(signal);
     });
@@ -77,7 +95,29 @@ async function peer(pageOrigin: string) {
       return { signIn: { id: 'added', harness: body.harness, name: body.name } };
     });
     router.rpc(SignInService.method.replaceSignInSecret, (body) => { calls.replace.push(body); return {}; });
-    router.rpc(SignInService.method.startMachineSignIn, (body) => { calls.start.push(body); return {}; });
+    router.rpc(SignInService.method.startMachineSignIn, (body) => {
+      calls.start.push(body);
+      return body.method === SignInMethod.TERMINAL && body.signInId === 'added' && calls.add.at(-1)?.harness === 'antigravity'
+        ? { attempt: { id: 'google-terminal', clientId: body.clientId, state: SignInAttemptState.WAITING_FOR_OWNER } }
+        : {};
+    });
+    router.rpc(SignInService.method.followSignInOutput, async function* (_, { signal }) {
+      yield { offset: 0n, data: new TextEncoder().encode('https://sign-in.example.test/authorize\nAuthorization code: ') };
+      await untilAborted(signal);
+    });
+    router.rpc(SignInService.method.sendSignInInput, (body) => {
+      calls.input.push(new TextDecoder().decode(body.data));
+      return {};
+    });
+    router.rpc(SignInService.method.cancelMachineSignIn, () => ({}));
+    router.rpc(SignInService.method.checkSignIn, (body) => { calls.check.push(body.signInId); return {}; });
+    router.rpc(HarnessSettingsService.method.installHarness, (body) => {
+      calls.install.push([body.clientId, body.harness]);
+      return { installId: 'install-antigravity' };
+    });
+    router.rpc(HarnessSettingsService.method.followHarnessInstall, async function* () {
+      yield { state: HarnessInstallState.INSTALLED };
+    });
   } });
   return { ...server, calls };
 }
@@ -126,24 +166,30 @@ harnessTest('the harnesses appear in order on the page, in New project, on a mac
   const dialog = page.getByRole('dialog', { name: 'New project', ...exact });
   await dialog.getByRole('button', { name: 'Harness', ...exact }).click();
   await expect(page.getByRole('menuitemradio')).toHaveText(names);
-  await page.getByRole('menuitemradio', { name: 'Gemini CLI', ...exact }).click();
-  await expect(dialog.getByRole('button', { name: 'Effort', ...exact })).toBeDisabled();
+  await page.getByRole('menuitemradio', { name: 'Antigravity CLI', ...exact }).click();
   await dialog.getByRole('button', { name: 'Model', ...exact }).click();
-  await expect(page.getByRole('menuitemradio', { name: 'gemini model', ...exact })).toBeVisible();
-  await page.getByRole('menuitemradio', { name: 'gemini model', ...exact }).click();
+  await expect(page.getByRole('menuitemradio', { name: 'Gemini 4 Hydrogen', ...exact })).toBeVisible();
+  await page.getByRole('menuitemradio', { name: 'Gemini 4 Hydrogen', ...exact }).click();
+  await dialog.getByRole('button', { name: 'Effort', ...exact }).click();
+  await expect(page.getByRole('menuitemradio').filter({ hasText: /^(Low|Medium|High|Extra high)$/ })).toHaveText(efforts.map(({ label }) => label));
+  await page.keyboard.press('Escape');
+  await dialog.getByRole('button', { name: 'Account', ...exact }).click();
+  await page.getByRole('menuitemradio', { name: 'Platform work', ...exact }).click();
+  await expect(dialog.getByRole('button', { name: 'Model', ...exact })).toBeDisabled();
+  await expect(dialog.getByRole('button', { name: 'Effort', ...exact })).toBeDisabled();
   await dialog.getByRole('button', { name: 'Cancel', ...exact }).click();
 
   await page.evaluate(() => { location.hash = '#/machines'; });
   await page.getByRole('button', { name: 'Show details for Laptop', ...exact }).click();
   const rows = page.locator('.svc-detail h3:text-is("Harnesses") + ul').getByRole('listitem');
   await expect(rows.locator('b')).toHaveText(names);
-  await expect(rows.filter({ hasText: 'Gemini CLI' })).toContainText('Not installed');
+  await expect(rows.filter({ hasText: 'Antigravity CLI' })).toContainText('Not installed');
 
   await page.keyboard.press('ControlOrMeta+k');
   const switcher = page.getByRole('dialog', { name: 'Find project or agent', ...exact });
   const search = switcher.getByRole('textbox');
   await search.fill('harnesses');
-  const results = switcher.getByRole('option').getByText(/^(Claude Code|Codex|Gemini CLI|Cursor)$/);
+  const results = switcher.getByRole('option').getByText(/^(Claude Code|Codex|Antigravity CLI|Cursor)$/);
   await expect(results).toHaveText(names);
   await search.fill('cursor');
   await expect(switcher.getByRole('option', { name: /^Cursor\b/ })).toBeVisible();
@@ -152,29 +198,41 @@ harnessTest('the harnesses appear in order on the page, in New project, on a mac
   await expect(page.getByRole('heading', { name: 'Cursor', ...exact })).toBeInViewport();
 });
 
-harnessTest('Gemini adds and replaces a sign-in document', async ({ page, rig }) => {
-  const dialog = await addAccount(page, 'Gemini CLI', 'Gemini document');
-  await expect(dialog.getByLabel('Kind', exact).getByRole('option')).toHaveText(['Subscription', 'Key', 'Cloud platform']);
-  await expect(dialog.getByText('gemini', exact)).toBeVisible();
-  const input = dialog.getByLabel('Sign-in document', exact);
-  const add = dialog.getByRole('button', { name: 'Add account', ...exact });
-  await input.fill('{"refresh_token":""}');
-  await expect(add).toBeDisabled();
-  const document = '{\n  "refresh_token": "fixture-refresh"\n}';
-  await input.fill(document);
-  await add.click();
-  await expect(dialog).toHaveCount(0);
-  expect(rig.calls.add).toMatchObject([{ harness: 'gemini', name: 'Gemini document', secret: { case: 'geminiDocument', value: document } }]);
+harnessTest('Antigravity installs the pinned release on the chosen machine', async ({ page, rig }) => {
+  const card = page.getByRole('region', { name: 'Antigravity CLI', ...exact });
+  await card.getByRole('button', { name: 'Install on Laptop', ...exact }).click();
+  const dialog = page.getByRole('dialog', { name: 'Install Antigravity CLI', ...exact });
+  await expect(dialog.getByText('1.5.23', exact)).toBeVisible();
+  await dialog.getByRole('button', { name: 'Install', ...exact }).click();
+  await expect(dialog.getByRole('status')).toHaveText('Installed on Laptop');
+  expect(rig.calls.install).toEqual([['laptop', 'antigravity']]);
+});
 
-  const replacement = await replace(page, 'Gemini work', 'Replace sign-in document');
-  const newDocument = '{"refresh_token":"replacement"}';
-  await expect(replacement.getByLabel('Sign-in document', exact)).toHaveValue('');
-  await replacement.getByLabel('Sign-in document', exact).fill(newDocument);
-  await replacement.getByRole('button', { name: 'Replace sign-in document', ...exact }).click();
-  await expect(replacement).toHaveCount(0);
-  expect(rig.calls.replace).toMatchObject([{ signInId: 'gemini-work', secret: { case: 'geminiDocument', value: newDocument } }]);
-  expect(rig.calls.start).toEqual([]);
-  await expect(page.locator('body')).not.toContainText('fixture-refresh');
+harnessTest('Google sign-in and import belong to the chosen machine', async ({ page, rig }) => {
+  const account = page.getByRole('group', { name: 'Google work', ...exact });
+  await expect(account.getByText('Desk · Works', exact)).toBeVisible();
+  await expect(account.getByText('Office · No session', exact)).toBeVisible();
+  await expect(account.getByText('Limit reached', exact)).toBeVisible();
+  await expect(account.getByText('Not reported', exact)).toHaveCount(2);
+  await page.getByRole('button', { name: 'Actions for Google work', ...exact }).click();
+  await page.getByRole('menuitem', { name: 'Sign in on Office', ...exact }).click();
+  const existing = page.getByRole('dialog', { name: 'Sign in · Google work', ...exact });
+  await existing.getByRole('button', { name: 'Check again', ...exact }).click();
+  await existing.getByRole('button', { name: 'Use my existing sign-in', ...exact }).click();
+  await expect.poll(() => rig.calls.check).toEqual(['antigravity-work']);
+  await expect.poll(() => rig.calls.start[0]).toMatchObject({ signInId: 'antigravity-work', clientId: office.id, method: SignInMethod.EXISTING_FOLDER });
+  await existing.getByRole('button', { name: 'Done', ...exact }).click();
+
+  const dialog = await addAccount(page, 'Antigravity CLI', 'Google account');
+  await expect(dialog.getByLabel('Kind', exact).getByRole('option')).toHaveText(['Google sign-in', 'Gemini API key', 'Cloud platform']);
+  await dialog.getByLabel('Machine', exact).selectOption(office.id);
+  await dialog.getByRole('button', { name: 'Sign in here', ...exact }).click();
+  await expect(dialog.getByRole('link', { name: 'https://sign-in.example.test/authorize', ...exact })).toBeVisible();
+  await dialog.getByRole('textbox', { name: 'Sign-in terminal keys', ...exact }).press('Enter');
+  await expect.poll(() => rig.calls.input).toEqual(['\r']);
+  expect(rig.calls.add).toMatchObject([{ harness: 'antigravity', name: 'Google account', secret: { case: undefined } }]);
+  expect(rig.calls.start[1]).toMatchObject({ signInId: 'added', clientId: office.id, method: SignInMethod.TERMINAL });
+  expect(rig.calls.replace).toEqual([]);
 });
 
 harnessTest('Cursor adds and replaces a masked key', async ({ page, rig }) => {
@@ -202,29 +260,51 @@ harnessTest('Cursor adds and replaces a masked key', async ({ page, rig }) => {
   expect(rig.calls.start).toEqual([]);
 });
 
-harnessTest('Gemini offers the reported key and Vertex AI fields, and both harnesses request terminal sign-in', async ({ page, rig }) => {
-  for (const [name, command] of [['Gemini CLI', 'gemini'], ['Cursor', 'agent login']] as const) {
-    const dialog = await addAccount(page, name, `${name} terminal`);
-    await expect(dialog.getByText(command, exact)).toBeVisible();
-    await dialog.getByRole('button', { name: 'Sign in here', ...exact }).click();
-    await expect.poll(() => rig.calls.start.length).toBe(name === 'Gemini CLI' ? 1 : 2);
-    await dialog.getByRole('button', { name: 'Done', ...exact }).click();
-  }
-  expect(rig.calls.start).toMatchObject([
-    { clientId: desk.id, method: SignInMethod.TERMINAL }, { clientId: desk.id, method: SignInMethod.TERMINAL },
-  ]);
-  expect(rig.calls.add.map((call) => [call.harness, call.secret.case])).toEqual([['gemini', undefined], ['cursor', undefined]]);
+harnessTest('Antigravity uses the reported fields for its key and cloud platform', async ({ page, rig }) => {
+  const key = await addAccount(page, 'Antigravity CLI', 'Key account');
+  await key.getByLabel('Kind', exact).selectOption({ label: 'Gemini API key' });
+  const input = key.getByLabel('Gemini API key', exact);
+  await expect(input).toHaveAttribute('type', 'password');
+  await input.fill('fixture-google-key');
+  await key.getByRole('button', { name: 'Add account', ...exact }).click();
+  await expect(key).toHaveCount(0);
+  expect(rig.calls.add[0]).toMatchObject({ harness: 'antigravity', secret: { case: 'apiKey', value: 'fixture-google-key' } });
+  await expect(page.locator('body')).not.toContainText('fixture-google-key');
 
-  const dialog = await addAccount(page, 'Gemini CLI', 'Gemini Vertex');
-  const kind = dialog.getByLabel('Kind', exact);
-  await kind.selectOption({ label: 'Key' });
-  await expect(dialog.getByLabel('Gemini key', exact)).toHaveAttribute('type', 'password');
-  await kind.selectOption({ label: 'Cloud platform' });
-  await expect(dialog.getByLabel('Cloud platform', exact).getByRole('option')).toHaveText(['Vertex AI']);
+  const dialog = await addAccount(page, 'Antigravity CLI', 'Cloud account');
+  await dialog.getByLabel('Kind', exact).selectOption({ label: 'Cloud platform' });
+  await expect(dialog.getByLabel('Cloud platform', exact).getByRole('option')).toHaveText(['Gemini Enterprise Agent Platform']);
+  await expect(dialog.getByLabel('GOOGLE_API_KEY', exact)).toHaveCount(0);
   await dialog.getByLabel('GOOGLE_CLOUD_PROJECT', exact).fill('fixture-project');
+  await dialog.getByLabel('GOOGLE_CLOUD_LOCATION', exact).fill('global');
+  await dialog.getByLabel('Credentials file', exact).setInputFiles({
+    name: 'credentials.json', mimeType: 'application/json', buffer: Buffer.from('{"fixture":true}'),
+  });
   await dialog.getByRole('button', { name: 'Add account', ...exact }).click();
   await expect(dialog).toHaveCount(0);
-  expect(rig.calls.add[2]).toMatchObject({ harness: 'gemini', name: 'Gemini Vertex', secret: { case: 'platform', value: {
-    platform: 'vertex', variables: [{ name: 'GOOGLE_CLOUD_PROJECT', value: 'fixture-project' }],
+  expect(rig.calls.add[1]).toMatchObject({ harness: 'antigravity', secret: { case: 'platform', value: {
+    platform: 'vertex', variables: [
+      { name: 'GOOGLE_CLOUD_PROJECT', value: 'fixture-project' },
+      { name: 'GOOGLE_CLOUD_LOCATION', value: 'global' },
+    ],
+    credentialsFile: new TextEncoder().encode('{"fixture":true}'),
   } } });
+
+  const replacement = await replace(page, 'Platform work', 'Replace credentials');
+  await expect(replacement.getByText('Gemini Enterprise Agent Platform', exact)).toBeVisible();
+  await expect(replacement.getByLabel('GOOGLE_CLOUD_LOCATION', exact)).toHaveValue('');
+  await replacement.getByLabel('GOOGLE_CLOUD_PROJECT', exact).fill('replacement-project');
+  await replacement.getByLabel('GOOGLE_CLOUD_LOCATION', exact).fill('global');
+  await replacement.getByLabel('Credentials file', exact).setInputFiles({
+    name: 'credentials.json', mimeType: 'application/json', buffer: Buffer.from('{"fixture":"replacement"}'),
+  });
+  await replacement.getByRole('button', { name: 'Replace credentials', ...exact }).click();
+  await expect(replacement).toHaveCount(0);
+  expect(rig.calls.replace).toMatchObject([{ signInId: 'antigravity-platform', secret: { case: 'platform', value: {
+    platform: 'vertex', variables: [
+      { name: 'GOOGLE_CLOUD_PROJECT', value: 'replacement-project' },
+      { name: 'GOOGLE_CLOUD_LOCATION', value: 'global' },
+    ],
+    credentialsFile: new TextEncoder().encode('{"fixture":"replacement"}'),
+  } } }]);
 });

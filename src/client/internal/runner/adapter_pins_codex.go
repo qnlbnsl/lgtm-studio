@@ -156,6 +156,8 @@ var codexRipgrepRows = []codexPinRow{
 type adapterPart struct {
 	URL, Asset, Version string
 	ArchiveSHA256       [32]byte
+	ArchiveSHA512       [64]byte
+	ArchiveLimit        int64
 	Member, Stored      string
 	MemberSHA256        [32]byte
 	MemberSize          int64

@@ -328,6 +328,139 @@ func (FileLabel) EnumDescriptor() ([]byte, []int) {
 	return file_lgtm_v1_checkouts_proto_rawDescGZIP(), []int{4}
 }
 
+// GitRemoteOperation selects the remote operation for the checkout.
+type GitRemoteOperation int32
+
+const (
+	GitRemoteOperation_GIT_REMOTE_OPERATION_UNSPECIFIED GitRemoteOperation = 0
+	GitRemoteOperation_GIT_REMOTE_OPERATION_FETCH       GitRemoteOperation = 1
+	GitRemoteOperation_GIT_REMOTE_OPERATION_PULL        GitRemoteOperation = 2
+	GitRemoteOperation_GIT_REMOTE_OPERATION_PUSH        GitRemoteOperation = 3
+)
+
+// Enum value maps for GitRemoteOperation.
+var (
+	GitRemoteOperation_name = map[int32]string{
+		0: "GIT_REMOTE_OPERATION_UNSPECIFIED",
+		1: "GIT_REMOTE_OPERATION_FETCH",
+		2: "GIT_REMOTE_OPERATION_PULL",
+		3: "GIT_REMOTE_OPERATION_PUSH",
+	}
+	GitRemoteOperation_value = map[string]int32{
+		"GIT_REMOTE_OPERATION_UNSPECIFIED": 0,
+		"GIT_REMOTE_OPERATION_FETCH":       1,
+		"GIT_REMOTE_OPERATION_PULL":        2,
+		"GIT_REMOTE_OPERATION_PUSH":        3,
+	}
+)
+
+func (x GitRemoteOperation) Enum() *GitRemoteOperation {
+	p := new(GitRemoteOperation)
+	*p = x
+	return p
+}
+
+func (x GitRemoteOperation) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (GitRemoteOperation) Descriptor() protoreflect.EnumDescriptor {
+	return file_lgtm_v1_checkouts_proto_enumTypes[5].Descriptor()
+}
+
+func (GitRemoteOperation) Type() protoreflect.EnumType {
+	return &file_lgtm_v1_checkouts_proto_enumTypes[5]
+}
+
+func (x GitRemoteOperation) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use GitRemoteOperation.Descriptor instead.
+func (GitRemoteOperation) EnumDescriptor() ([]byte, []int) {
+	return file_lgtm_v1_checkouts_proto_rawDescGZIP(), []int{5}
+}
+
+// GitRemoteState is the latest recorded outcome of an operation.
+type GitRemoteState int32
+
+const (
+	GitRemoteState_GIT_REMOTE_STATE_UNSPECIFIED GitRemoteState = 0
+	GitRemoteState_GIT_REMOTE_STATE_SUCCEEDED   GitRemoteState = 1
+	GitRemoteState_GIT_REMOTE_STATE_UP_TO_DATE  GitRemoteState = 2
+	GitRemoteState_GIT_REMOTE_STATE_NO_UPSTREAM GitRemoteState = 3
+	GitRemoteState_GIT_REMOTE_STATE_CHANGED     GitRemoteState = 4
+	GitRemoteState_GIT_REMOTE_STATE_DIRTY       GitRemoteState = 5
+	GitRemoteState_GIT_REMOTE_STATE_BUSY        GitRemoteState = 6
+	GitRemoteState_GIT_REMOTE_STATE_DIVERGED    GitRemoteState = 7
+	GitRemoteState_GIT_REMOTE_STATE_FAILED      GitRemoteState = 8
+	GitRemoteState_GIT_REMOTE_STATE_UNKNOWN     GitRemoteState = 9
+	GitRemoteState_GIT_REMOTE_STATE_PROTECTED   GitRemoteState = 10
+	GitRemoteState_GIT_REMOTE_STATE_UNSUPPORTED GitRemoteState = 11
+	GitRemoteState_GIT_REMOTE_STATE_PENDING     GitRemoteState = 12
+)
+
+// Enum value maps for GitRemoteState.
+var (
+	GitRemoteState_name = map[int32]string{
+		0:  "GIT_REMOTE_STATE_UNSPECIFIED",
+		1:  "GIT_REMOTE_STATE_SUCCEEDED",
+		2:  "GIT_REMOTE_STATE_UP_TO_DATE",
+		3:  "GIT_REMOTE_STATE_NO_UPSTREAM",
+		4:  "GIT_REMOTE_STATE_CHANGED",
+		5:  "GIT_REMOTE_STATE_DIRTY",
+		6:  "GIT_REMOTE_STATE_BUSY",
+		7:  "GIT_REMOTE_STATE_DIVERGED",
+		8:  "GIT_REMOTE_STATE_FAILED",
+		9:  "GIT_REMOTE_STATE_UNKNOWN",
+		10: "GIT_REMOTE_STATE_PROTECTED",
+		11: "GIT_REMOTE_STATE_UNSUPPORTED",
+		12: "GIT_REMOTE_STATE_PENDING",
+	}
+	GitRemoteState_value = map[string]int32{
+		"GIT_REMOTE_STATE_UNSPECIFIED": 0,
+		"GIT_REMOTE_STATE_SUCCEEDED":   1,
+		"GIT_REMOTE_STATE_UP_TO_DATE":  2,
+		"GIT_REMOTE_STATE_NO_UPSTREAM": 3,
+		"GIT_REMOTE_STATE_CHANGED":     4,
+		"GIT_REMOTE_STATE_DIRTY":       5,
+		"GIT_REMOTE_STATE_BUSY":        6,
+		"GIT_REMOTE_STATE_DIVERGED":    7,
+		"GIT_REMOTE_STATE_FAILED":      8,
+		"GIT_REMOTE_STATE_UNKNOWN":     9,
+		"GIT_REMOTE_STATE_PROTECTED":   10,
+		"GIT_REMOTE_STATE_UNSUPPORTED": 11,
+		"GIT_REMOTE_STATE_PENDING":     12,
+	}
+)
+
+func (x GitRemoteState) Enum() *GitRemoteState {
+	p := new(GitRemoteState)
+	*p = x
+	return p
+}
+
+func (x GitRemoteState) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (GitRemoteState) Descriptor() protoreflect.EnumDescriptor {
+	return file_lgtm_v1_checkouts_proto_enumTypes[6].Descriptor()
+}
+
+func (GitRemoteState) Type() protoreflect.EnumType {
+	return &file_lgtm_v1_checkouts_proto_enumTypes[6]
+}
+
+func (x GitRemoteState) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use GitRemoteState.Descriptor instead.
+func (GitRemoteState) EnumDescriptor() ([]byte, []int) {
+	return file_lgtm_v1_checkouts_proto_rawDescGZIP(), []int{6}
+}
+
 // DiffSide is which difference of a file to read.
 type DiffSide int32
 
@@ -368,11 +501,11 @@ func (x DiffSide) String() string {
 }
 
 func (DiffSide) Descriptor() protoreflect.EnumDescriptor {
-	return file_lgtm_v1_checkouts_proto_enumTypes[5].Descriptor()
+	return file_lgtm_v1_checkouts_proto_enumTypes[7].Descriptor()
 }
 
 func (DiffSide) Type() protoreflect.EnumType {
-	return &file_lgtm_v1_checkouts_proto_enumTypes[5]
+	return &file_lgtm_v1_checkouts_proto_enumTypes[7]
 }
 
 func (x DiffSide) Number() protoreflect.EnumNumber {
@@ -381,7 +514,7 @@ func (x DiffSide) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use DiffSide.Descriptor instead.
 func (DiffSide) EnumDescriptor() ([]byte, []int) {
-	return file_lgtm_v1_checkouts_proto_rawDescGZIP(), []int{5}
+	return file_lgtm_v1_checkouts_proto_rawDescGZIP(), []int{7}
 }
 
 // GitMergeOutcome is how a merge went.
@@ -424,11 +557,11 @@ func (x GitMergeOutcome) String() string {
 }
 
 func (GitMergeOutcome) Descriptor() protoreflect.EnumDescriptor {
-	return file_lgtm_v1_checkouts_proto_enumTypes[6].Descriptor()
+	return file_lgtm_v1_checkouts_proto_enumTypes[8].Descriptor()
 }
 
 func (GitMergeOutcome) Type() protoreflect.EnumType {
-	return &file_lgtm_v1_checkouts_proto_enumTypes[6]
+	return &file_lgtm_v1_checkouts_proto_enumTypes[8]
 }
 
 func (x GitMergeOutcome) Number() protoreflect.EnumNumber {
@@ -437,7 +570,7 @@ func (x GitMergeOutcome) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use GitMergeOutcome.Descriptor instead.
 func (GitMergeOutcome) EnumDescriptor() ([]byte, []int) {
-	return file_lgtm_v1_checkouts_proto_rawDescGZIP(), []int{6}
+	return file_lgtm_v1_checkouts_proto_rawDescGZIP(), []int{8}
 }
 
 // ConflictChoice is the choice for one conflict block.
@@ -480,11 +613,11 @@ func (x ConflictChoice) String() string {
 }
 
 func (ConflictChoice) Descriptor() protoreflect.EnumDescriptor {
-	return file_lgtm_v1_checkouts_proto_enumTypes[7].Descriptor()
+	return file_lgtm_v1_checkouts_proto_enumTypes[9].Descriptor()
 }
 
 func (ConflictChoice) Type() protoreflect.EnumType {
-	return &file_lgtm_v1_checkouts_proto_enumTypes[7]
+	return &file_lgtm_v1_checkouts_proto_enumTypes[9]
 }
 
 func (x ConflictChoice) Number() protoreflect.EnumNumber {
@@ -493,7 +626,7 @@ func (x ConflictChoice) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use ConflictChoice.Descriptor instead.
 func (ConflictChoice) EnumDescriptor() ([]byte, []int) {
-	return file_lgtm_v1_checkouts_proto_rawDescGZIP(), []int{7}
+	return file_lgtm_v1_checkouts_proto_rawDescGZIP(), []int{9}
 }
 
 // CheckoutRef names a checkout.
@@ -2498,7 +2631,9 @@ type GitStatus struct {
 	// True when the checkout has more changes than the reply.
 	Truncated bool `protobuf:"varint,6,opt,name=truncated,proto3" json:"truncated,omitempty"`
 	// The merge in progress. Absent without one.
-	Merge         *GitMergeState `protobuf:"bytes,7,opt,name=merge,proto3,oneof" json:"merge,omitempty"`
+	Merge *GitMergeState `protobuf:"bytes,7,opt,name=merge,proto3,oneof" json:"merge,omitempty"`
+	// The branch's configured upstream. Absent when there is no usable remote upstream.
+	Upstream      *GitUpstream `protobuf:"bytes,8,opt,name=upstream,proto3" json:"upstream,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2582,6 +2717,209 @@ func (x *GitStatus) GetMerge() *GitMergeState {
 	return nil
 }
 
+func (x *GitStatus) GetUpstream() *GitUpstream {
+	if x != nil {
+		return x.Upstream
+	}
+	return nil
+}
+
+// GitUpstream names a configured remote and the branch on it.
+type GitUpstream struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The configured remote's name.
+	Remote string `protobuf:"bytes,1,opt,name=remote,proto3" json:"remote,omitempty"`
+	// The full branch ref on the remote, starting with refs/heads/.
+	Ref           string `protobuf:"bytes,2,opt,name=ref,proto3" json:"ref,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GitUpstream) Reset() {
+	*x = GitUpstream{}
+	mi := &file_lgtm_v1_checkouts_proto_msgTypes[34]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GitUpstream) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GitUpstream) ProtoMessage() {}
+
+func (x *GitUpstream) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_checkouts_proto_msgTypes[34]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GitUpstream.ProtoReflect.Descriptor instead.
+func (*GitUpstream) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_checkouts_proto_rawDescGZIP(), []int{34}
+}
+
+func (x *GitUpstream) GetRemote() string {
+	if x != nil {
+		return x.Remote
+	}
+	return ""
+}
+
+func (x *GitUpstream) GetRef() string {
+	if x != nil {
+		return x.Ref
+	}
+	return ""
+}
+
+// OperateGitRemoteRequest fences the operation to the status shown to the owner.
+type OperateGitRemoteRequest struct {
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	Checkout  *CheckoutRef           `protobuf:"bytes,1,opt,name=checkout,proto3" json:"checkout,omitempty"`
+	Operation GitRemoteOperation     `protobuf:"varint,2,opt,name=operation,proto3,enum=lgtm.v1.GitRemoteOperation" json:"operation,omitempty"`
+	// The short name of the checked-out branch.
+	ExpectedBranch string `protobuf:"bytes,3,opt,name=expected_branch,json=expectedBranch,proto3" json:"expected_branch,omitempty"`
+	// The full object name of the checkout's head.
+	ExpectedHead  string       `protobuf:"bytes,4,opt,name=expected_head,json=expectedHead,proto3" json:"expected_head,omitempty"`
+	Upstream      *GitUpstream `protobuf:"bytes,5,opt,name=upstream,proto3" json:"upstream,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *OperateGitRemoteRequest) Reset() {
+	*x = OperateGitRemoteRequest{}
+	mi := &file_lgtm_v1_checkouts_proto_msgTypes[35]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *OperateGitRemoteRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*OperateGitRemoteRequest) ProtoMessage() {}
+
+func (x *OperateGitRemoteRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_checkouts_proto_msgTypes[35]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use OperateGitRemoteRequest.ProtoReflect.Descriptor instead.
+func (*OperateGitRemoteRequest) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_checkouts_proto_rawDescGZIP(), []int{35}
+}
+
+func (x *OperateGitRemoteRequest) GetCheckout() *CheckoutRef {
+	if x != nil {
+		return x.Checkout
+	}
+	return nil
+}
+
+func (x *OperateGitRemoteRequest) GetOperation() GitRemoteOperation {
+	if x != nil {
+		return x.Operation
+	}
+	return GitRemoteOperation_GIT_REMOTE_OPERATION_UNSPECIFIED
+}
+
+func (x *OperateGitRemoteRequest) GetExpectedBranch() string {
+	if x != nil {
+		return x.ExpectedBranch
+	}
+	return ""
+}
+
+func (x *OperateGitRemoteRequest) GetExpectedHead() string {
+	if x != nil {
+		return x.ExpectedHead
+	}
+	return ""
+}
+
+func (x *OperateGitRemoteRequest) GetUpstream() *GitUpstream {
+	if x != nil {
+		return x.Upstream
+	}
+	return nil
+}
+
+// OperateGitRemoteResponse holds the durable operation identifier and its latest outcome.
+type OperateGitRemoteResponse struct {
+	state       protoimpl.MessageState `protogen:"open.v1"`
+	OperationId string                 `protobuf:"bytes,1,opt,name=operation_id,json=operationId,proto3" json:"operation_id,omitempty"`
+	State       GitRemoteState         `protobuf:"varint,2,opt,name=state,proto3,enum=lgtm.v1.GitRemoteState" json:"state,omitempty"`
+	// The checkout head after fetch or pull, or the remote tip after push, when known.
+	Head          *string `protobuf:"bytes,3,opt,name=head,proto3,oneof" json:"head,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *OperateGitRemoteResponse) Reset() {
+	*x = OperateGitRemoteResponse{}
+	mi := &file_lgtm_v1_checkouts_proto_msgTypes[36]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *OperateGitRemoteResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*OperateGitRemoteResponse) ProtoMessage() {}
+
+func (x *OperateGitRemoteResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_checkouts_proto_msgTypes[36]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use OperateGitRemoteResponse.ProtoReflect.Descriptor instead.
+func (*OperateGitRemoteResponse) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_checkouts_proto_rawDescGZIP(), []int{36}
+}
+
+func (x *OperateGitRemoteResponse) GetOperationId() string {
+	if x != nil {
+		return x.OperationId
+	}
+	return ""
+}
+
+func (x *OperateGitRemoteResponse) GetState() GitRemoteState {
+	if x != nil {
+		return x.State
+	}
+	return GitRemoteState_GIT_REMOTE_STATE_UNSPECIFIED
+}
+
+func (x *OperateGitRemoteResponse) GetHead() string {
+	if x != nil && x.Head != nil {
+		return *x.Head
+	}
+	return ""
+}
+
 // GitChange is one changed path.
 type GitChange struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -2605,7 +2943,7 @@ type GitChange struct {
 
 func (x *GitChange) Reset() {
 	*x = GitChange{}
-	mi := &file_lgtm_v1_checkouts_proto_msgTypes[34]
+	mi := &file_lgtm_v1_checkouts_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2617,7 +2955,7 @@ func (x *GitChange) String() string {
 func (*GitChange) ProtoMessage() {}
 
 func (x *GitChange) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_checkouts_proto_msgTypes[34]
+	mi := &file_lgtm_v1_checkouts_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2630,7 +2968,7 @@ func (x *GitChange) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GitChange.ProtoReflect.Descriptor instead.
 func (*GitChange) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_checkouts_proto_rawDescGZIP(), []int{34}
+	return file_lgtm_v1_checkouts_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *GitChange) GetPath() string {
@@ -2695,7 +3033,7 @@ type GitMergeState struct {
 
 func (x *GitMergeState) Reset() {
 	*x = GitMergeState{}
-	mi := &file_lgtm_v1_checkouts_proto_msgTypes[35]
+	mi := &file_lgtm_v1_checkouts_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2707,7 +3045,7 @@ func (x *GitMergeState) String() string {
 func (*GitMergeState) ProtoMessage() {}
 
 func (x *GitMergeState) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_checkouts_proto_msgTypes[35]
+	mi := &file_lgtm_v1_checkouts_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2720,7 +3058,7 @@ func (x *GitMergeState) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GitMergeState.ProtoReflect.Descriptor instead.
 func (*GitMergeState) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_checkouts_proto_rawDescGZIP(), []int{35}
+	return file_lgtm_v1_checkouts_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *GitMergeState) GetFromRef() string {
@@ -2756,7 +3094,7 @@ type GetGitDiffRequest struct {
 
 func (x *GetGitDiffRequest) Reset() {
 	*x = GetGitDiffRequest{}
-	mi := &file_lgtm_v1_checkouts_proto_msgTypes[36]
+	mi := &file_lgtm_v1_checkouts_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2768,7 +3106,7 @@ func (x *GetGitDiffRequest) String() string {
 func (*GetGitDiffRequest) ProtoMessage() {}
 
 func (x *GetGitDiffRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_checkouts_proto_msgTypes[36]
+	mi := &file_lgtm_v1_checkouts_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2781,7 +3119,7 @@ func (x *GetGitDiffRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetGitDiffRequest.ProtoReflect.Descriptor instead.
 func (*GetGitDiffRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_checkouts_proto_rawDescGZIP(), []int{36}
+	return file_lgtm_v1_checkouts_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *GetGitDiffRequest) GetCheckout() *CheckoutRef {
@@ -2834,7 +3172,7 @@ type GetGitDiffResponse struct {
 
 func (x *GetGitDiffResponse) Reset() {
 	*x = GetGitDiffResponse{}
-	mi := &file_lgtm_v1_checkouts_proto_msgTypes[37]
+	mi := &file_lgtm_v1_checkouts_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2846,7 +3184,7 @@ func (x *GetGitDiffResponse) String() string {
 func (*GetGitDiffResponse) ProtoMessage() {}
 
 func (x *GetGitDiffResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_checkouts_proto_msgTypes[37]
+	mi := &file_lgtm_v1_checkouts_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2859,7 +3197,7 @@ func (x *GetGitDiffResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetGitDiffResponse.ProtoReflect.Descriptor instead.
 func (*GetGitDiffResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_checkouts_proto_rawDescGZIP(), []int{37}
+	return file_lgtm_v1_checkouts_proto_rawDescGZIP(), []int{40}
 }
 
 func (x *GetGitDiffResponse) GetBinary() bool {
@@ -2898,7 +3236,7 @@ type ListCommitsRequest struct {
 
 func (x *ListCommitsRequest) Reset() {
 	*x = ListCommitsRequest{}
-	mi := &file_lgtm_v1_checkouts_proto_msgTypes[38]
+	mi := &file_lgtm_v1_checkouts_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2910,7 +3248,7 @@ func (x *ListCommitsRequest) String() string {
 func (*ListCommitsRequest) ProtoMessage() {}
 
 func (x *ListCommitsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_checkouts_proto_msgTypes[38]
+	mi := &file_lgtm_v1_checkouts_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2923,7 +3261,7 @@ func (x *ListCommitsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListCommitsRequest.ProtoReflect.Descriptor instead.
 func (*ListCommitsRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_checkouts_proto_rawDescGZIP(), []int{38}
+	return file_lgtm_v1_checkouts_proto_rawDescGZIP(), []int{41}
 }
 
 func (x *ListCommitsRequest) GetCheckout() *CheckoutRef {
@@ -2960,7 +3298,7 @@ type ListCommitsResponse struct {
 
 func (x *ListCommitsResponse) Reset() {
 	*x = ListCommitsResponse{}
-	mi := &file_lgtm_v1_checkouts_proto_msgTypes[39]
+	mi := &file_lgtm_v1_checkouts_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2972,7 +3310,7 @@ func (x *ListCommitsResponse) String() string {
 func (*ListCommitsResponse) ProtoMessage() {}
 
 func (x *ListCommitsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_checkouts_proto_msgTypes[39]
+	mi := &file_lgtm_v1_checkouts_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2985,7 +3323,7 @@ func (x *ListCommitsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListCommitsResponse.ProtoReflect.Descriptor instead.
 func (*ListCommitsResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_checkouts_proto_rawDescGZIP(), []int{39}
+	return file_lgtm_v1_checkouts_proto_rawDescGZIP(), []int{42}
 }
 
 func (x *ListCommitsResponse) GetCommits() []*GitCommitInfo {
@@ -3023,7 +3361,7 @@ type GitCommitInfo struct {
 
 func (x *GitCommitInfo) Reset() {
 	*x = GitCommitInfo{}
-	mi := &file_lgtm_v1_checkouts_proto_msgTypes[40]
+	mi := &file_lgtm_v1_checkouts_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3035,7 +3373,7 @@ func (x *GitCommitInfo) String() string {
 func (*GitCommitInfo) ProtoMessage() {}
 
 func (x *GitCommitInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_checkouts_proto_msgTypes[40]
+	mi := &file_lgtm_v1_checkouts_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3048,7 +3386,7 @@ func (x *GitCommitInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GitCommitInfo.ProtoReflect.Descriptor instead.
 func (*GitCommitInfo) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_checkouts_proto_rawDescGZIP(), []int{40}
+	return file_lgtm_v1_checkouts_proto_rawDescGZIP(), []int{43}
 }
 
 func (x *GitCommitInfo) GetHash() string {
@@ -3106,7 +3444,7 @@ type GetCommitRequest struct {
 
 func (x *GetCommitRequest) Reset() {
 	*x = GetCommitRequest{}
-	mi := &file_lgtm_v1_checkouts_proto_msgTypes[41]
+	mi := &file_lgtm_v1_checkouts_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3118,7 +3456,7 @@ func (x *GetCommitRequest) String() string {
 func (*GetCommitRequest) ProtoMessage() {}
 
 func (x *GetCommitRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_checkouts_proto_msgTypes[41]
+	mi := &file_lgtm_v1_checkouts_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3131,7 +3469,7 @@ func (x *GetCommitRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetCommitRequest.ProtoReflect.Descriptor instead.
 func (*GetCommitRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_checkouts_proto_rawDescGZIP(), []int{41}
+	return file_lgtm_v1_checkouts_proto_rawDescGZIP(), []int{44}
 }
 
 func (x *GetCommitRequest) GetCheckout() *CheckoutRef {
@@ -3165,7 +3503,7 @@ type GetCommitResponse struct {
 
 func (x *GetCommitResponse) Reset() {
 	*x = GetCommitResponse{}
-	mi := &file_lgtm_v1_checkouts_proto_msgTypes[42]
+	mi := &file_lgtm_v1_checkouts_proto_msgTypes[45]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3177,7 +3515,7 @@ func (x *GetCommitResponse) String() string {
 func (*GetCommitResponse) ProtoMessage() {}
 
 func (x *GetCommitResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_checkouts_proto_msgTypes[42]
+	mi := &file_lgtm_v1_checkouts_proto_msgTypes[45]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3190,7 +3528,7 @@ func (x *GetCommitResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetCommitResponse.ProtoReflect.Descriptor instead.
 func (*GetCommitResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_checkouts_proto_rawDescGZIP(), []int{42}
+	return file_lgtm_v1_checkouts_proto_rawDescGZIP(), []int{45}
 }
 
 func (x *GetCommitResponse) GetCommit() *GitCommitInfo {
@@ -3238,7 +3576,7 @@ type StageFilesRequest struct {
 
 func (x *StageFilesRequest) Reset() {
 	*x = StageFilesRequest{}
-	mi := &file_lgtm_v1_checkouts_proto_msgTypes[43]
+	mi := &file_lgtm_v1_checkouts_proto_msgTypes[46]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3250,7 +3588,7 @@ func (x *StageFilesRequest) String() string {
 func (*StageFilesRequest) ProtoMessage() {}
 
 func (x *StageFilesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_checkouts_proto_msgTypes[43]
+	mi := &file_lgtm_v1_checkouts_proto_msgTypes[46]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3263,7 +3601,7 @@ func (x *StageFilesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StageFilesRequest.ProtoReflect.Descriptor instead.
 func (*StageFilesRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_checkouts_proto_rawDescGZIP(), []int{43}
+	return file_lgtm_v1_checkouts_proto_rawDescGZIP(), []int{46}
 }
 
 func (x *StageFilesRequest) GetCheckout() *CheckoutRef {
@@ -3303,7 +3641,7 @@ type StageFilesResponse struct {
 
 func (x *StageFilesResponse) Reset() {
 	*x = StageFilesResponse{}
-	mi := &file_lgtm_v1_checkouts_proto_msgTypes[44]
+	mi := &file_lgtm_v1_checkouts_proto_msgTypes[47]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3315,7 +3653,7 @@ func (x *StageFilesResponse) String() string {
 func (*StageFilesResponse) ProtoMessage() {}
 
 func (x *StageFilesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_checkouts_proto_msgTypes[44]
+	mi := &file_lgtm_v1_checkouts_proto_msgTypes[47]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3328,7 +3666,7 @@ func (x *StageFilesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StageFilesResponse.ProtoReflect.Descriptor instead.
 func (*StageFilesResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_checkouts_proto_rawDescGZIP(), []int{44}
+	return file_lgtm_v1_checkouts_proto_rawDescGZIP(), []int{47}
 }
 
 // DiscardChangesRequest discards changes of files.
@@ -3346,7 +3684,7 @@ type DiscardChangesRequest struct {
 
 func (x *DiscardChangesRequest) Reset() {
 	*x = DiscardChangesRequest{}
-	mi := &file_lgtm_v1_checkouts_proto_msgTypes[45]
+	mi := &file_lgtm_v1_checkouts_proto_msgTypes[48]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3358,7 +3696,7 @@ func (x *DiscardChangesRequest) String() string {
 func (*DiscardChangesRequest) ProtoMessage() {}
 
 func (x *DiscardChangesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_checkouts_proto_msgTypes[45]
+	mi := &file_lgtm_v1_checkouts_proto_msgTypes[48]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3371,7 +3709,7 @@ func (x *DiscardChangesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DiscardChangesRequest.ProtoReflect.Descriptor instead.
 func (*DiscardChangesRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_checkouts_proto_rawDescGZIP(), []int{45}
+	return file_lgtm_v1_checkouts_proto_rawDescGZIP(), []int{48}
 }
 
 func (x *DiscardChangesRequest) GetCheckout() *CheckoutRef {
@@ -3404,7 +3742,7 @@ type DiscardChangesResponse struct {
 
 func (x *DiscardChangesResponse) Reset() {
 	*x = DiscardChangesResponse{}
-	mi := &file_lgtm_v1_checkouts_proto_msgTypes[46]
+	mi := &file_lgtm_v1_checkouts_proto_msgTypes[49]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3416,7 +3754,7 @@ func (x *DiscardChangesResponse) String() string {
 func (*DiscardChangesResponse) ProtoMessage() {}
 
 func (x *DiscardChangesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_checkouts_proto_msgTypes[46]
+	mi := &file_lgtm_v1_checkouts_proto_msgTypes[49]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3429,7 +3767,7 @@ func (x *DiscardChangesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DiscardChangesResponse.ProtoReflect.Descriptor instead.
 func (*DiscardChangesResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_checkouts_proto_rawDescGZIP(), []int{46}
+	return file_lgtm_v1_checkouts_proto_rawDescGZIP(), []int{49}
 }
 
 // CommitChangesRequest commits the staged changes.
@@ -3447,7 +3785,7 @@ type CommitChangesRequest struct {
 
 func (x *CommitChangesRequest) Reset() {
 	*x = CommitChangesRequest{}
-	mi := &file_lgtm_v1_checkouts_proto_msgTypes[47]
+	mi := &file_lgtm_v1_checkouts_proto_msgTypes[50]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3459,7 +3797,7 @@ func (x *CommitChangesRequest) String() string {
 func (*CommitChangesRequest) ProtoMessage() {}
 
 func (x *CommitChangesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_checkouts_proto_msgTypes[47]
+	mi := &file_lgtm_v1_checkouts_proto_msgTypes[50]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3472,7 +3810,7 @@ func (x *CommitChangesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CommitChangesRequest.ProtoReflect.Descriptor instead.
 func (*CommitChangesRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_checkouts_proto_rawDescGZIP(), []int{47}
+	return file_lgtm_v1_checkouts_proto_rawDescGZIP(), []int{50}
 }
 
 func (x *CommitChangesRequest) GetCheckout() *CheckoutRef {
@@ -3507,7 +3845,7 @@ type CommitChangesResponse struct {
 
 func (x *CommitChangesResponse) Reset() {
 	*x = CommitChangesResponse{}
-	mi := &file_lgtm_v1_checkouts_proto_msgTypes[48]
+	mi := &file_lgtm_v1_checkouts_proto_msgTypes[51]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3519,7 +3857,7 @@ func (x *CommitChangesResponse) String() string {
 func (*CommitChangesResponse) ProtoMessage() {}
 
 func (x *CommitChangesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_checkouts_proto_msgTypes[48]
+	mi := &file_lgtm_v1_checkouts_proto_msgTypes[51]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3532,7 +3870,7 @@ func (x *CommitChangesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CommitChangesResponse.ProtoReflect.Descriptor instead.
 func (*CommitChangesResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_checkouts_proto_rawDescGZIP(), []int{48}
+	return file_lgtm_v1_checkouts_proto_rawDescGZIP(), []int{51}
 }
 
 func (x *CommitChangesResponse) GetCommit() string {
@@ -3553,7 +3891,7 @@ type UpdateFromBaseRequest struct {
 
 func (x *UpdateFromBaseRequest) Reset() {
 	*x = UpdateFromBaseRequest{}
-	mi := &file_lgtm_v1_checkouts_proto_msgTypes[49]
+	mi := &file_lgtm_v1_checkouts_proto_msgTypes[52]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3565,7 +3903,7 @@ func (x *UpdateFromBaseRequest) String() string {
 func (*UpdateFromBaseRequest) ProtoMessage() {}
 
 func (x *UpdateFromBaseRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_checkouts_proto_msgTypes[49]
+	mi := &file_lgtm_v1_checkouts_proto_msgTypes[52]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3578,7 +3916,7 @@ func (x *UpdateFromBaseRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateFromBaseRequest.ProtoReflect.Descriptor instead.
 func (*UpdateFromBaseRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_checkouts_proto_rawDescGZIP(), []int{49}
+	return file_lgtm_v1_checkouts_proto_rawDescGZIP(), []int{52}
 }
 
 func (x *UpdateFromBaseRequest) GetCheckout() *CheckoutRef {
@@ -3599,7 +3937,7 @@ type UpdateFromBaseResponse struct {
 
 func (x *UpdateFromBaseResponse) Reset() {
 	*x = UpdateFromBaseResponse{}
-	mi := &file_lgtm_v1_checkouts_proto_msgTypes[50]
+	mi := &file_lgtm_v1_checkouts_proto_msgTypes[53]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3611,7 +3949,7 @@ func (x *UpdateFromBaseResponse) String() string {
 func (*UpdateFromBaseResponse) ProtoMessage() {}
 
 func (x *UpdateFromBaseResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_checkouts_proto_msgTypes[50]
+	mi := &file_lgtm_v1_checkouts_proto_msgTypes[53]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3624,7 +3962,7 @@ func (x *UpdateFromBaseResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateFromBaseResponse.ProtoReflect.Descriptor instead.
 func (*UpdateFromBaseResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_checkouts_proto_rawDescGZIP(), []int{50}
+	return file_lgtm_v1_checkouts_proto_rawDescGZIP(), []int{53}
 }
 
 func (x *UpdateFromBaseResponse) GetResult() *GitMergeResult {
@@ -3649,7 +3987,7 @@ type GitMergeResult struct {
 
 func (x *GitMergeResult) Reset() {
 	*x = GitMergeResult{}
-	mi := &file_lgtm_v1_checkouts_proto_msgTypes[51]
+	mi := &file_lgtm_v1_checkouts_proto_msgTypes[54]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3661,7 +3999,7 @@ func (x *GitMergeResult) String() string {
 func (*GitMergeResult) ProtoMessage() {}
 
 func (x *GitMergeResult) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_checkouts_proto_msgTypes[51]
+	mi := &file_lgtm_v1_checkouts_proto_msgTypes[54]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3674,7 +4012,7 @@ func (x *GitMergeResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GitMergeResult.ProtoReflect.Descriptor instead.
 func (*GitMergeResult) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_checkouts_proto_rawDescGZIP(), []int{51}
+	return file_lgtm_v1_checkouts_proto_rawDescGZIP(), []int{54}
 }
 
 func (x *GitMergeResult) GetOutcome() GitMergeOutcome {
@@ -3709,7 +4047,7 @@ type CheckIntegrationRequest struct {
 
 func (x *CheckIntegrationRequest) Reset() {
 	*x = CheckIntegrationRequest{}
-	mi := &file_lgtm_v1_checkouts_proto_msgTypes[52]
+	mi := &file_lgtm_v1_checkouts_proto_msgTypes[55]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3721,7 +4059,7 @@ func (x *CheckIntegrationRequest) String() string {
 func (*CheckIntegrationRequest) ProtoMessage() {}
 
 func (x *CheckIntegrationRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_checkouts_proto_msgTypes[52]
+	mi := &file_lgtm_v1_checkouts_proto_msgTypes[55]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3734,7 +4072,7 @@ func (x *CheckIntegrationRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CheckIntegrationRequest.ProtoReflect.Descriptor instead.
 func (*CheckIntegrationRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_checkouts_proto_rawDescGZIP(), []int{52}
+	return file_lgtm_v1_checkouts_proto_rawDescGZIP(), []int{55}
 }
 
 func (x *CheckIntegrationRequest) GetTeamId() string {
@@ -3755,7 +4093,7 @@ type CheckIntegrationResponse struct {
 
 func (x *CheckIntegrationResponse) Reset() {
 	*x = CheckIntegrationResponse{}
-	mi := &file_lgtm_v1_checkouts_proto_msgTypes[53]
+	mi := &file_lgtm_v1_checkouts_proto_msgTypes[56]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3767,7 +4105,7 @@ func (x *CheckIntegrationResponse) String() string {
 func (*CheckIntegrationResponse) ProtoMessage() {}
 
 func (x *CheckIntegrationResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_checkouts_proto_msgTypes[53]
+	mi := &file_lgtm_v1_checkouts_proto_msgTypes[56]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3780,7 +4118,7 @@ func (x *CheckIntegrationResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CheckIntegrationResponse.ProtoReflect.Descriptor instead.
 func (*CheckIntegrationResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_checkouts_proto_rawDescGZIP(), []int{53}
+	return file_lgtm_v1_checkouts_proto_rawDescGZIP(), []int{56}
 }
 
 func (x *CheckIntegrationResponse) GetBlockers() []string {
@@ -3801,7 +4139,7 @@ type IntegrateTeamRequest struct {
 
 func (x *IntegrateTeamRequest) Reset() {
 	*x = IntegrateTeamRequest{}
-	mi := &file_lgtm_v1_checkouts_proto_msgTypes[54]
+	mi := &file_lgtm_v1_checkouts_proto_msgTypes[57]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3813,7 +4151,7 @@ func (x *IntegrateTeamRequest) String() string {
 func (*IntegrateTeamRequest) ProtoMessage() {}
 
 func (x *IntegrateTeamRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_checkouts_proto_msgTypes[54]
+	mi := &file_lgtm_v1_checkouts_proto_msgTypes[57]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3826,7 +4164,7 @@ func (x *IntegrateTeamRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IntegrateTeamRequest.ProtoReflect.Descriptor instead.
 func (*IntegrateTeamRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_checkouts_proto_rawDescGZIP(), []int{54}
+	return file_lgtm_v1_checkouts_proto_rawDescGZIP(), []int{57}
 }
 
 func (x *IntegrateTeamRequest) GetTeamId() string {
@@ -3847,7 +4185,7 @@ type IntegrateTeamResponse struct {
 
 func (x *IntegrateTeamResponse) Reset() {
 	*x = IntegrateTeamResponse{}
-	mi := &file_lgtm_v1_checkouts_proto_msgTypes[55]
+	mi := &file_lgtm_v1_checkouts_proto_msgTypes[58]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3859,7 +4197,7 @@ func (x *IntegrateTeamResponse) String() string {
 func (*IntegrateTeamResponse) ProtoMessage() {}
 
 func (x *IntegrateTeamResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_checkouts_proto_msgTypes[55]
+	mi := &file_lgtm_v1_checkouts_proto_msgTypes[58]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3872,7 +4210,7 @@ func (x *IntegrateTeamResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IntegrateTeamResponse.ProtoReflect.Descriptor instead.
 func (*IntegrateTeamResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_checkouts_proto_rawDescGZIP(), []int{55}
+	return file_lgtm_v1_checkouts_proto_rawDescGZIP(), []int{58}
 }
 
 func (x *IntegrateTeamResponse) GetResult() *GitMergeResult {
@@ -3895,7 +4233,7 @@ type GetConflictRequest struct {
 
 func (x *GetConflictRequest) Reset() {
 	*x = GetConflictRequest{}
-	mi := &file_lgtm_v1_checkouts_proto_msgTypes[56]
+	mi := &file_lgtm_v1_checkouts_proto_msgTypes[59]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3907,7 +4245,7 @@ func (x *GetConflictRequest) String() string {
 func (*GetConflictRequest) ProtoMessage() {}
 
 func (x *GetConflictRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_checkouts_proto_msgTypes[56]
+	mi := &file_lgtm_v1_checkouts_proto_msgTypes[59]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3920,7 +4258,7 @@ func (x *GetConflictRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetConflictRequest.ProtoReflect.Descriptor instead.
 func (*GetConflictRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_checkouts_proto_rawDescGZIP(), []int{56}
+	return file_lgtm_v1_checkouts_proto_rawDescGZIP(), []int{59}
 }
 
 func (x *GetConflictRequest) GetCheckout() *CheckoutRef {
@@ -3952,7 +4290,7 @@ type GetConflictResponse struct {
 
 func (x *GetConflictResponse) Reset() {
 	*x = GetConflictResponse{}
-	mi := &file_lgtm_v1_checkouts_proto_msgTypes[57]
+	mi := &file_lgtm_v1_checkouts_proto_msgTypes[60]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3964,7 +4302,7 @@ func (x *GetConflictResponse) String() string {
 func (*GetConflictResponse) ProtoMessage() {}
 
 func (x *GetConflictResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_checkouts_proto_msgTypes[57]
+	mi := &file_lgtm_v1_checkouts_proto_msgTypes[60]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3977,7 +4315,7 @@ func (x *GetConflictResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetConflictResponse.ProtoReflect.Descriptor instead.
 func (*GetConflictResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_checkouts_proto_rawDescGZIP(), []int{57}
+	return file_lgtm_v1_checkouts_proto_rawDescGZIP(), []int{60}
 }
 
 func (x *GetConflictResponse) GetParts() []*ConflictPart {
@@ -4017,7 +4355,7 @@ type ConflictPart struct {
 
 func (x *ConflictPart) Reset() {
 	*x = ConflictPart{}
-	mi := &file_lgtm_v1_checkouts_proto_msgTypes[58]
+	mi := &file_lgtm_v1_checkouts_proto_msgTypes[61]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4029,7 +4367,7 @@ func (x *ConflictPart) String() string {
 func (*ConflictPart) ProtoMessage() {}
 
 func (x *ConflictPart) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_checkouts_proto_msgTypes[58]
+	mi := &file_lgtm_v1_checkouts_proto_msgTypes[61]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4042,7 +4380,7 @@ func (x *ConflictPart) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConflictPart.ProtoReflect.Descriptor instead.
 func (*ConflictPart) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_checkouts_proto_rawDescGZIP(), []int{58}
+	return file_lgtm_v1_checkouts_proto_rawDescGZIP(), []int{61}
 }
 
 func (x *ConflictPart) GetPart() isConflictPart_Part {
@@ -4099,7 +4437,7 @@ type ConflictLines struct {
 
 func (x *ConflictLines) Reset() {
 	*x = ConflictLines{}
-	mi := &file_lgtm_v1_checkouts_proto_msgTypes[59]
+	mi := &file_lgtm_v1_checkouts_proto_msgTypes[62]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4111,7 +4449,7 @@ func (x *ConflictLines) String() string {
 func (*ConflictLines) ProtoMessage() {}
 
 func (x *ConflictLines) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_checkouts_proto_msgTypes[59]
+	mi := &file_lgtm_v1_checkouts_proto_msgTypes[62]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4124,7 +4462,7 @@ func (x *ConflictLines) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConflictLines.ProtoReflect.Descriptor instead.
 func (*ConflictLines) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_checkouts_proto_rawDescGZIP(), []int{59}
+	return file_lgtm_v1_checkouts_proto_rawDescGZIP(), []int{62}
 }
 
 func (x *ConflictLines) GetLines() []string {
@@ -4149,7 +4487,7 @@ type ConflictBlock struct {
 
 func (x *ConflictBlock) Reset() {
 	*x = ConflictBlock{}
-	mi := &file_lgtm_v1_checkouts_proto_msgTypes[60]
+	mi := &file_lgtm_v1_checkouts_proto_msgTypes[63]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4161,7 +4499,7 @@ func (x *ConflictBlock) String() string {
 func (*ConflictBlock) ProtoMessage() {}
 
 func (x *ConflictBlock) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_checkouts_proto_msgTypes[60]
+	mi := &file_lgtm_v1_checkouts_proto_msgTypes[63]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4174,7 +4512,7 @@ func (x *ConflictBlock) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConflictBlock.ProtoReflect.Descriptor instead.
 func (*ConflictBlock) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_checkouts_proto_rawDescGZIP(), []int{60}
+	return file_lgtm_v1_checkouts_proto_rawDescGZIP(), []int{63}
 }
 
 func (x *ConflictBlock) GetOurs() []string {
@@ -4217,7 +4555,7 @@ type ResolveConflictRequest struct {
 
 func (x *ResolveConflictRequest) Reset() {
 	*x = ResolveConflictRequest{}
-	mi := &file_lgtm_v1_checkouts_proto_msgTypes[61]
+	mi := &file_lgtm_v1_checkouts_proto_msgTypes[64]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4229,7 +4567,7 @@ func (x *ResolveConflictRequest) String() string {
 func (*ResolveConflictRequest) ProtoMessage() {}
 
 func (x *ResolveConflictRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_checkouts_proto_msgTypes[61]
+	mi := &file_lgtm_v1_checkouts_proto_msgTypes[64]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4242,7 +4580,7 @@ func (x *ResolveConflictRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResolveConflictRequest.ProtoReflect.Descriptor instead.
 func (*ResolveConflictRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_checkouts_proto_rawDescGZIP(), []int{61}
+	return file_lgtm_v1_checkouts_proto_rawDescGZIP(), []int{64}
 }
 
 func (x *ResolveConflictRequest) GetCheckout() *CheckoutRef {
@@ -4289,7 +4627,7 @@ type ResolveConflictResponse struct {
 
 func (x *ResolveConflictResponse) Reset() {
 	*x = ResolveConflictResponse{}
-	mi := &file_lgtm_v1_checkouts_proto_msgTypes[62]
+	mi := &file_lgtm_v1_checkouts_proto_msgTypes[65]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4301,7 +4639,7 @@ func (x *ResolveConflictResponse) String() string {
 func (*ResolveConflictResponse) ProtoMessage() {}
 
 func (x *ResolveConflictResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_checkouts_proto_msgTypes[62]
+	mi := &file_lgtm_v1_checkouts_proto_msgTypes[65]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4314,7 +4652,7 @@ func (x *ResolveConflictResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResolveConflictResponse.ProtoReflect.Descriptor instead.
 func (*ResolveConflictResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_checkouts_proto_rawDescGZIP(), []int{62}
+	return file_lgtm_v1_checkouts_proto_rawDescGZIP(), []int{65}
 }
 
 // FinishMergeRequest finishes or aborts a merge.
@@ -4330,7 +4668,7 @@ type FinishMergeRequest struct {
 
 func (x *FinishMergeRequest) Reset() {
 	*x = FinishMergeRequest{}
-	mi := &file_lgtm_v1_checkouts_proto_msgTypes[63]
+	mi := &file_lgtm_v1_checkouts_proto_msgTypes[66]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4342,7 +4680,7 @@ func (x *FinishMergeRequest) String() string {
 func (*FinishMergeRequest) ProtoMessage() {}
 
 func (x *FinishMergeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_checkouts_proto_msgTypes[63]
+	mi := &file_lgtm_v1_checkouts_proto_msgTypes[66]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4355,7 +4693,7 @@ func (x *FinishMergeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FinishMergeRequest.ProtoReflect.Descriptor instead.
 func (*FinishMergeRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_checkouts_proto_rawDescGZIP(), []int{63}
+	return file_lgtm_v1_checkouts_proto_rawDescGZIP(), []int{66}
 }
 
 func (x *FinishMergeRequest) GetCheckout() *CheckoutRef {
@@ -4383,7 +4721,7 @@ type FinishMergeResponse struct {
 
 func (x *FinishMergeResponse) Reset() {
 	*x = FinishMergeResponse{}
-	mi := &file_lgtm_v1_checkouts_proto_msgTypes[64]
+	mi := &file_lgtm_v1_checkouts_proto_msgTypes[67]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4395,7 +4733,7 @@ func (x *FinishMergeResponse) String() string {
 func (*FinishMergeResponse) ProtoMessage() {}
 
 func (x *FinishMergeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_checkouts_proto_msgTypes[64]
+	mi := &file_lgtm_v1_checkouts_proto_msgTypes[67]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4408,7 +4746,7 @@ func (x *FinishMergeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FinishMergeResponse.ProtoReflect.Descriptor instead.
 func (*FinishMergeResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_checkouts_proto_rawDescGZIP(), []int{64}
+	return file_lgtm_v1_checkouts_proto_rawDescGZIP(), []int{67}
 }
 
 func (x *FinishMergeResponse) GetCommit() string {
@@ -4429,7 +4767,7 @@ type GenerateCommitMessageRequest struct {
 
 func (x *GenerateCommitMessageRequest) Reset() {
 	*x = GenerateCommitMessageRequest{}
-	mi := &file_lgtm_v1_checkouts_proto_msgTypes[65]
+	mi := &file_lgtm_v1_checkouts_proto_msgTypes[68]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4441,7 +4779,7 @@ func (x *GenerateCommitMessageRequest) String() string {
 func (*GenerateCommitMessageRequest) ProtoMessage() {}
 
 func (x *GenerateCommitMessageRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_checkouts_proto_msgTypes[65]
+	mi := &file_lgtm_v1_checkouts_proto_msgTypes[68]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4454,7 +4792,7 @@ func (x *GenerateCommitMessageRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GenerateCommitMessageRequest.ProtoReflect.Descriptor instead.
 func (*GenerateCommitMessageRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_checkouts_proto_rawDescGZIP(), []int{65}
+	return file_lgtm_v1_checkouts_proto_rawDescGZIP(), []int{68}
 }
 
 func (x *GenerateCommitMessageRequest) GetCheckout() *CheckoutRef {
@@ -4475,7 +4813,7 @@ type GenerateCommitMessageResponse struct {
 
 func (x *GenerateCommitMessageResponse) Reset() {
 	*x = GenerateCommitMessageResponse{}
-	mi := &file_lgtm_v1_checkouts_proto_msgTypes[66]
+	mi := &file_lgtm_v1_checkouts_proto_msgTypes[69]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4487,7 +4825,7 @@ func (x *GenerateCommitMessageResponse) String() string {
 func (*GenerateCommitMessageResponse) ProtoMessage() {}
 
 func (x *GenerateCommitMessageResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_checkouts_proto_msgTypes[66]
+	mi := &file_lgtm_v1_checkouts_proto_msgTypes[69]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4500,7 +4838,7 @@ func (x *GenerateCommitMessageResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GenerateCommitMessageResponse.ProtoReflect.Descriptor instead.
 func (*GenerateCommitMessageResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_checkouts_proto_rawDescGZIP(), []int{66}
+	return file_lgtm_v1_checkouts_proto_rawDescGZIP(), []int{69}
 }
 
 func (x *GenerateCommitMessageResponse) GetMessage() string {
@@ -4639,7 +4977,7 @@ const file_lgtm_v1_checkouts_proto_rawDesc = "" +
 	"\x13GetGitStatusRequest\x120\n" +
 	"\bcheckout\x18\x01 \x01(\v2\x14.lgtm.v1.CheckoutRefR\bcheckout\"B\n" +
 	"\x14GetGitStatusResponse\x12*\n" +
-	"\x06status\x18\x01 \x01(\v2\x12.lgtm.v1.GitStatusR\x06status\"\x9d\x02\n" +
+	"\x06status\x18\x01 \x01(\v2\x12.lgtm.v1.GitStatusR\x06status\"\xcf\x02\n" +
 	"\tGitStatus\x12\x1b\n" +
 	"\x06branch\x18\x01 \x01(\tH\x00R\x06branch\x88\x01\x01\x12\x12\n" +
 	"\x04head\x18\x02 \x01(\tR\x04head\x12\x19\n" +
@@ -4647,11 +4985,26 @@ const file_lgtm_v1_checkouts_proto_rawDesc = "" +
 	"\x06behind\x18\x04 \x01(\rH\x02R\x06behind\x88\x01\x01\x12,\n" +
 	"\achanges\x18\x05 \x03(\v2\x12.lgtm.v1.GitChangeR\achanges\x12\x1c\n" +
 	"\ttruncated\x18\x06 \x01(\bR\ttruncated\x121\n" +
-	"\x05merge\x18\a \x01(\v2\x16.lgtm.v1.GitMergeStateH\x03R\x05merge\x88\x01\x01B\t\n" +
+	"\x05merge\x18\a \x01(\v2\x16.lgtm.v1.GitMergeStateH\x03R\x05merge\x88\x01\x01\x120\n" +
+	"\bupstream\x18\b \x01(\v2\x14.lgtm.v1.GitUpstreamR\bupstreamB\t\n" +
 	"\a_branchB\b\n" +
 	"\x06_aheadB\t\n" +
 	"\a_behindB\b\n" +
-	"\x06_merge\"\xe6\x01\n" +
+	"\x06_merge\"7\n" +
+	"\vGitUpstream\x12\x16\n" +
+	"\x06remote\x18\x01 \x01(\tR\x06remote\x12\x10\n" +
+	"\x03ref\x18\x02 \x01(\tR\x03ref\"\x86\x02\n" +
+	"\x17OperateGitRemoteRequest\x120\n" +
+	"\bcheckout\x18\x01 \x01(\v2\x14.lgtm.v1.CheckoutRefR\bcheckout\x129\n" +
+	"\toperation\x18\x02 \x01(\x0e2\x1b.lgtm.v1.GitRemoteOperationR\toperation\x12'\n" +
+	"\x0fexpected_branch\x18\x03 \x01(\tR\x0eexpectedBranch\x12#\n" +
+	"\rexpected_head\x18\x04 \x01(\tR\fexpectedHead\x120\n" +
+	"\bupstream\x18\x05 \x01(\v2\x14.lgtm.v1.GitUpstreamR\bupstream\"\x8e\x01\n" +
+	"\x18OperateGitRemoteResponse\x12!\n" +
+	"\foperation_id\x18\x01 \x01(\tR\voperationId\x12-\n" +
+	"\x05state\x18\x02 \x01(\x0e2\x17.lgtm.v1.GitRemoteStateR\x05state\x12\x17\n" +
+	"\x04head\x18\x03 \x01(\tH\x00R\x04head\x88\x01\x01B\a\n" +
+	"\x05_head\"\xe6\x01\n" +
 	"\tGitChange\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12\x1e\n" +
 	"\bold_path\x18\x02 \x01(\tH\x00R\aoldPath\x88\x01\x01\x12\x14\n" +
@@ -4805,7 +5158,27 @@ const file_lgtm_v1_checkouts_proto_rawDesc = "" +
 	"\tFileLabel\x12\x1a\n" +
 	"\x16FILE_LABEL_UNSPECIFIED\x10\x00\x12\x17\n" +
 	"\x13FILE_LABEL_PERSONAL\x10\x01\x12\x16\n" +
-	"\x12FILE_LABEL_SCRATCH\x10\x02*i\n" +
+	"\x12FILE_LABEL_SCRATCH\x10\x02*\x98\x01\n" +
+	"\x12GitRemoteOperation\x12$\n" +
+	" GIT_REMOTE_OPERATION_UNSPECIFIED\x10\x00\x12\x1e\n" +
+	"\x1aGIT_REMOTE_OPERATION_FETCH\x10\x01\x12\x1d\n" +
+	"\x19GIT_REMOTE_OPERATION_PULL\x10\x02\x12\x1d\n" +
+	"\x19GIT_REMOTE_OPERATION_PUSH\x10\x03*\xa4\x03\n" +
+	"\x0eGitRemoteState\x12 \n" +
+	"\x1cGIT_REMOTE_STATE_UNSPECIFIED\x10\x00\x12\x1e\n" +
+	"\x1aGIT_REMOTE_STATE_SUCCEEDED\x10\x01\x12\x1f\n" +
+	"\x1bGIT_REMOTE_STATE_UP_TO_DATE\x10\x02\x12 \n" +
+	"\x1cGIT_REMOTE_STATE_NO_UPSTREAM\x10\x03\x12\x1c\n" +
+	"\x18GIT_REMOTE_STATE_CHANGED\x10\x04\x12\x1a\n" +
+	"\x16GIT_REMOTE_STATE_DIRTY\x10\x05\x12\x19\n" +
+	"\x15GIT_REMOTE_STATE_BUSY\x10\x06\x12\x1d\n" +
+	"\x19GIT_REMOTE_STATE_DIVERGED\x10\a\x12\x1b\n" +
+	"\x17GIT_REMOTE_STATE_FAILED\x10\b\x12\x1c\n" +
+	"\x18GIT_REMOTE_STATE_UNKNOWN\x10\t\x12\x1e\n" +
+	"\x1aGIT_REMOTE_STATE_PROTECTED\x10\n" +
+	"\x12 \n" +
+	"\x1cGIT_REMOTE_STATE_UNSUPPORTED\x10\v\x12\x1c\n" +
+	"\x18GIT_REMOTE_STATE_PENDING\x10\f*i\n" +
 	"\bDiffSide\x12\x19\n" +
 	"\x15DIFF_SIDE_UNSPECIFIED\x10\x00\x12\x14\n" +
 	"\x10DIFF_SIDE_STAGED\x10\x01\x12\x16\n" +
@@ -4834,10 +5207,11 @@ const file_lgtm_v1_checkouts_proto_rawDesc = "" +
 	"\fSetFileLabel\x12\x1c.lgtm.v1.SetFileLabelRequest\x1a\x1d.lgtm.v1.SetFileLabelResponse\x12V\n" +
 	"\x0fWatchFileLabels\x12\x1f.lgtm.v1.WatchFileLabelsRequest\x1a .lgtm.v1.WatchFileLabelsResponse0\x01\x12H\n" +
 	"\vListArchive\x12\x1b.lgtm.v1.ListArchiveRequest\x1a\x1c.lgtm.v1.ListArchiveResponse\x12T\n" +
-	"\x0fRestoreArchived\x12\x1f.lgtm.v1.RestoreArchivedRequest\x1a .lgtm.v1.RestoreArchivedResponse2\xe6\b\n" +
+	"\x0fRestoreArchived\x12\x1f.lgtm.v1.RestoreArchivedRequest\x1a .lgtm.v1.RestoreArchivedResponse2\xbf\t\n" +
 	"\n" +
 	"GitService\x12K\n" +
-	"\fGetGitStatus\x12\x1c.lgtm.v1.GetGitStatusRequest\x1a\x1d.lgtm.v1.GetGitStatusResponse\x12E\n" +
+	"\fGetGitStatus\x12\x1c.lgtm.v1.GetGitStatusRequest\x1a\x1d.lgtm.v1.GetGitStatusResponse\x12W\n" +
+	"\x10OperateGitRemote\x12 .lgtm.v1.OperateGitRemoteRequest\x1a!.lgtm.v1.OperateGitRemoteResponse\x12E\n" +
 	"\n" +
 	"GetGitDiff\x12\x1a.lgtm.v1.GetGitDiffRequest\x1a\x1b.lgtm.v1.GetGitDiffResponse\x12H\n" +
 	"\vListCommits\x12\x1b.lgtm.v1.ListCommitsRequest\x1a\x1c.lgtm.v1.ListCommitsResponse\x12B\n" +
@@ -4866,200 +5240,212 @@ func file_lgtm_v1_checkouts_proto_rawDescGZIP() []byte {
 	return file_lgtm_v1_checkouts_proto_rawDescData
 }
 
-var file_lgtm_v1_checkouts_proto_enumTypes = make([]protoimpl.EnumInfo, 8)
-var file_lgtm_v1_checkouts_proto_msgTypes = make([]protoimpl.MessageInfo, 67)
+var file_lgtm_v1_checkouts_proto_enumTypes = make([]protoimpl.EnumInfo, 10)
+var file_lgtm_v1_checkouts_proto_msgTypes = make([]protoimpl.MessageInfo, 70)
 var file_lgtm_v1_checkouts_proto_goTypes = []any{
 	(CheckoutKind)(0),                     // 0: lgtm.v1.CheckoutKind
 	(FileEntryKind)(0),                    // 1: lgtm.v1.FileEntryKind
 	(FileMark)(0),                         // 2: lgtm.v1.FileMark
 	(FileKind)(0),                         // 3: lgtm.v1.FileKind
 	(FileLabel)(0),                        // 4: lgtm.v1.FileLabel
-	(DiffSide)(0),                         // 5: lgtm.v1.DiffSide
-	(GitMergeOutcome)(0),                  // 6: lgtm.v1.GitMergeOutcome
-	(ConflictChoice)(0),                   // 7: lgtm.v1.ConflictChoice
-	(*CheckoutRef)(nil),                   // 8: lgtm.v1.CheckoutRef
-	(*Checkout)(nil),                      // 9: lgtm.v1.Checkout
-	(*ListCheckoutsRequest)(nil),          // 10: lgtm.v1.ListCheckoutsRequest
-	(*ListCheckoutsResponse)(nil),         // 11: lgtm.v1.ListCheckoutsResponse
-	(*ListFolderRequest)(nil),             // 12: lgtm.v1.ListFolderRequest
-	(*ListFolderResponse)(nil),            // 13: lgtm.v1.ListFolderResponse
-	(*FileEntry)(nil),                     // 14: lgtm.v1.FileEntry
-	(*SearchFilesRequest)(nil),            // 15: lgtm.v1.SearchFilesRequest
-	(*SearchFilesResponse)(nil),           // 16: lgtm.v1.SearchFilesResponse
-	(*ReadFileRequest)(nil),               // 17: lgtm.v1.ReadFileRequest
-	(*ReadFileResponse)(nil),              // 18: lgtm.v1.ReadFileResponse
-	(*FileDetails)(nil),                   // 19: lgtm.v1.FileDetails
-	(*WriteFileRequest)(nil),              // 20: lgtm.v1.WriteFileRequest
-	(*WriteFileResponse)(nil),             // 21: lgtm.v1.WriteFileResponse
-	(*CreateEntryRequest)(nil),            // 22: lgtm.v1.CreateEntryRequest
-	(*CreateEntryResponse)(nil),           // 23: lgtm.v1.CreateEntryResponse
-	(*RenameEntryRequest)(nil),            // 24: lgtm.v1.RenameEntryRequest
-	(*RenameEntryResponse)(nil),           // 25: lgtm.v1.RenameEntryResponse
-	(*DeleteEntryRequest)(nil),            // 26: lgtm.v1.DeleteEntryRequest
-	(*DeleteEntryResponse)(nil),           // 27: lgtm.v1.DeleteEntryResponse
-	(*LabeledPath)(nil),                   // 28: lgtm.v1.LabeledPath
-	(*SetFileLabelRequest)(nil),           // 29: lgtm.v1.SetFileLabelRequest
-	(*SetFileLabelResponse)(nil),          // 30: lgtm.v1.SetFileLabelResponse
-	(*WatchFileLabelsRequest)(nil),        // 31: lgtm.v1.WatchFileLabelsRequest
-	(*WatchFileLabelsResponse)(nil),       // 32: lgtm.v1.WatchFileLabelsResponse
-	(*LabeledPathList)(nil),               // 33: lgtm.v1.LabeledPathList
-	(*ListArchiveRequest)(nil),            // 34: lgtm.v1.ListArchiveRequest
-	(*ListArchiveResponse)(nil),           // 35: lgtm.v1.ListArchiveResponse
-	(*ArchivedFile)(nil),                  // 36: lgtm.v1.ArchivedFile
-	(*RestoreArchivedRequest)(nil),        // 37: lgtm.v1.RestoreArchivedRequest
-	(*RestoreArchivedResponse)(nil),       // 38: lgtm.v1.RestoreArchivedResponse
-	(*GetGitStatusRequest)(nil),           // 39: lgtm.v1.GetGitStatusRequest
-	(*GetGitStatusResponse)(nil),          // 40: lgtm.v1.GetGitStatusResponse
-	(*GitStatus)(nil),                     // 41: lgtm.v1.GitStatus
-	(*GitChange)(nil),                     // 42: lgtm.v1.GitChange
-	(*GitMergeState)(nil),                 // 43: lgtm.v1.GitMergeState
-	(*GetGitDiffRequest)(nil),             // 44: lgtm.v1.GetGitDiffRequest
-	(*GetGitDiffResponse)(nil),            // 45: lgtm.v1.GetGitDiffResponse
-	(*ListCommitsRequest)(nil),            // 46: lgtm.v1.ListCommitsRequest
-	(*ListCommitsResponse)(nil),           // 47: lgtm.v1.ListCommitsResponse
-	(*GitCommitInfo)(nil),                 // 48: lgtm.v1.GitCommitInfo
-	(*GetCommitRequest)(nil),              // 49: lgtm.v1.GetCommitRequest
-	(*GetCommitResponse)(nil),             // 50: lgtm.v1.GetCommitResponse
-	(*StageFilesRequest)(nil),             // 51: lgtm.v1.StageFilesRequest
-	(*StageFilesResponse)(nil),            // 52: lgtm.v1.StageFilesResponse
-	(*DiscardChangesRequest)(nil),         // 53: lgtm.v1.DiscardChangesRequest
-	(*DiscardChangesResponse)(nil),        // 54: lgtm.v1.DiscardChangesResponse
-	(*CommitChangesRequest)(nil),          // 55: lgtm.v1.CommitChangesRequest
-	(*CommitChangesResponse)(nil),         // 56: lgtm.v1.CommitChangesResponse
-	(*UpdateFromBaseRequest)(nil),         // 57: lgtm.v1.UpdateFromBaseRequest
-	(*UpdateFromBaseResponse)(nil),        // 58: lgtm.v1.UpdateFromBaseResponse
-	(*GitMergeResult)(nil),                // 59: lgtm.v1.GitMergeResult
-	(*CheckIntegrationRequest)(nil),       // 60: lgtm.v1.CheckIntegrationRequest
-	(*CheckIntegrationResponse)(nil),      // 61: lgtm.v1.CheckIntegrationResponse
-	(*IntegrateTeamRequest)(nil),          // 62: lgtm.v1.IntegrateTeamRequest
-	(*IntegrateTeamResponse)(nil),         // 63: lgtm.v1.IntegrateTeamResponse
-	(*GetConflictRequest)(nil),            // 64: lgtm.v1.GetConflictRequest
-	(*GetConflictResponse)(nil),           // 65: lgtm.v1.GetConflictResponse
-	(*ConflictPart)(nil),                  // 66: lgtm.v1.ConflictPart
-	(*ConflictLines)(nil),                 // 67: lgtm.v1.ConflictLines
-	(*ConflictBlock)(nil),                 // 68: lgtm.v1.ConflictBlock
-	(*ResolveConflictRequest)(nil),        // 69: lgtm.v1.ResolveConflictRequest
-	(*ResolveConflictResponse)(nil),       // 70: lgtm.v1.ResolveConflictResponse
-	(*FinishMergeRequest)(nil),            // 71: lgtm.v1.FinishMergeRequest
-	(*FinishMergeResponse)(nil),           // 72: lgtm.v1.FinishMergeResponse
-	(*GenerateCommitMessageRequest)(nil),  // 73: lgtm.v1.GenerateCommitMessageRequest
-	(*GenerateCommitMessageResponse)(nil), // 74: lgtm.v1.GenerateCommitMessageResponse
-	(*timestamppb.Timestamp)(nil),         // 75: google.protobuf.Timestamp
-	(*FeedPosition)(nil),                  // 76: lgtm.v1.FeedPosition
+	(GitRemoteOperation)(0),               // 5: lgtm.v1.GitRemoteOperation
+	(GitRemoteState)(0),                   // 6: lgtm.v1.GitRemoteState
+	(DiffSide)(0),                         // 7: lgtm.v1.DiffSide
+	(GitMergeOutcome)(0),                  // 8: lgtm.v1.GitMergeOutcome
+	(ConflictChoice)(0),                   // 9: lgtm.v1.ConflictChoice
+	(*CheckoutRef)(nil),                   // 10: lgtm.v1.CheckoutRef
+	(*Checkout)(nil),                      // 11: lgtm.v1.Checkout
+	(*ListCheckoutsRequest)(nil),          // 12: lgtm.v1.ListCheckoutsRequest
+	(*ListCheckoutsResponse)(nil),         // 13: lgtm.v1.ListCheckoutsResponse
+	(*ListFolderRequest)(nil),             // 14: lgtm.v1.ListFolderRequest
+	(*ListFolderResponse)(nil),            // 15: lgtm.v1.ListFolderResponse
+	(*FileEntry)(nil),                     // 16: lgtm.v1.FileEntry
+	(*SearchFilesRequest)(nil),            // 17: lgtm.v1.SearchFilesRequest
+	(*SearchFilesResponse)(nil),           // 18: lgtm.v1.SearchFilesResponse
+	(*ReadFileRequest)(nil),               // 19: lgtm.v1.ReadFileRequest
+	(*ReadFileResponse)(nil),              // 20: lgtm.v1.ReadFileResponse
+	(*FileDetails)(nil),                   // 21: lgtm.v1.FileDetails
+	(*WriteFileRequest)(nil),              // 22: lgtm.v1.WriteFileRequest
+	(*WriteFileResponse)(nil),             // 23: lgtm.v1.WriteFileResponse
+	(*CreateEntryRequest)(nil),            // 24: lgtm.v1.CreateEntryRequest
+	(*CreateEntryResponse)(nil),           // 25: lgtm.v1.CreateEntryResponse
+	(*RenameEntryRequest)(nil),            // 26: lgtm.v1.RenameEntryRequest
+	(*RenameEntryResponse)(nil),           // 27: lgtm.v1.RenameEntryResponse
+	(*DeleteEntryRequest)(nil),            // 28: lgtm.v1.DeleteEntryRequest
+	(*DeleteEntryResponse)(nil),           // 29: lgtm.v1.DeleteEntryResponse
+	(*LabeledPath)(nil),                   // 30: lgtm.v1.LabeledPath
+	(*SetFileLabelRequest)(nil),           // 31: lgtm.v1.SetFileLabelRequest
+	(*SetFileLabelResponse)(nil),          // 32: lgtm.v1.SetFileLabelResponse
+	(*WatchFileLabelsRequest)(nil),        // 33: lgtm.v1.WatchFileLabelsRequest
+	(*WatchFileLabelsResponse)(nil),       // 34: lgtm.v1.WatchFileLabelsResponse
+	(*LabeledPathList)(nil),               // 35: lgtm.v1.LabeledPathList
+	(*ListArchiveRequest)(nil),            // 36: lgtm.v1.ListArchiveRequest
+	(*ListArchiveResponse)(nil),           // 37: lgtm.v1.ListArchiveResponse
+	(*ArchivedFile)(nil),                  // 38: lgtm.v1.ArchivedFile
+	(*RestoreArchivedRequest)(nil),        // 39: lgtm.v1.RestoreArchivedRequest
+	(*RestoreArchivedResponse)(nil),       // 40: lgtm.v1.RestoreArchivedResponse
+	(*GetGitStatusRequest)(nil),           // 41: lgtm.v1.GetGitStatusRequest
+	(*GetGitStatusResponse)(nil),          // 42: lgtm.v1.GetGitStatusResponse
+	(*GitStatus)(nil),                     // 43: lgtm.v1.GitStatus
+	(*GitUpstream)(nil),                   // 44: lgtm.v1.GitUpstream
+	(*OperateGitRemoteRequest)(nil),       // 45: lgtm.v1.OperateGitRemoteRequest
+	(*OperateGitRemoteResponse)(nil),      // 46: lgtm.v1.OperateGitRemoteResponse
+	(*GitChange)(nil),                     // 47: lgtm.v1.GitChange
+	(*GitMergeState)(nil),                 // 48: lgtm.v1.GitMergeState
+	(*GetGitDiffRequest)(nil),             // 49: lgtm.v1.GetGitDiffRequest
+	(*GetGitDiffResponse)(nil),            // 50: lgtm.v1.GetGitDiffResponse
+	(*ListCommitsRequest)(nil),            // 51: lgtm.v1.ListCommitsRequest
+	(*ListCommitsResponse)(nil),           // 52: lgtm.v1.ListCommitsResponse
+	(*GitCommitInfo)(nil),                 // 53: lgtm.v1.GitCommitInfo
+	(*GetCommitRequest)(nil),              // 54: lgtm.v1.GetCommitRequest
+	(*GetCommitResponse)(nil),             // 55: lgtm.v1.GetCommitResponse
+	(*StageFilesRequest)(nil),             // 56: lgtm.v1.StageFilesRequest
+	(*StageFilesResponse)(nil),            // 57: lgtm.v1.StageFilesResponse
+	(*DiscardChangesRequest)(nil),         // 58: lgtm.v1.DiscardChangesRequest
+	(*DiscardChangesResponse)(nil),        // 59: lgtm.v1.DiscardChangesResponse
+	(*CommitChangesRequest)(nil),          // 60: lgtm.v1.CommitChangesRequest
+	(*CommitChangesResponse)(nil),         // 61: lgtm.v1.CommitChangesResponse
+	(*UpdateFromBaseRequest)(nil),         // 62: lgtm.v1.UpdateFromBaseRequest
+	(*UpdateFromBaseResponse)(nil),        // 63: lgtm.v1.UpdateFromBaseResponse
+	(*GitMergeResult)(nil),                // 64: lgtm.v1.GitMergeResult
+	(*CheckIntegrationRequest)(nil),       // 65: lgtm.v1.CheckIntegrationRequest
+	(*CheckIntegrationResponse)(nil),      // 66: lgtm.v1.CheckIntegrationResponse
+	(*IntegrateTeamRequest)(nil),          // 67: lgtm.v1.IntegrateTeamRequest
+	(*IntegrateTeamResponse)(nil),         // 68: lgtm.v1.IntegrateTeamResponse
+	(*GetConflictRequest)(nil),            // 69: lgtm.v1.GetConflictRequest
+	(*GetConflictResponse)(nil),           // 70: lgtm.v1.GetConflictResponse
+	(*ConflictPart)(nil),                  // 71: lgtm.v1.ConflictPart
+	(*ConflictLines)(nil),                 // 72: lgtm.v1.ConflictLines
+	(*ConflictBlock)(nil),                 // 73: lgtm.v1.ConflictBlock
+	(*ResolveConflictRequest)(nil),        // 74: lgtm.v1.ResolveConflictRequest
+	(*ResolveConflictResponse)(nil),       // 75: lgtm.v1.ResolveConflictResponse
+	(*FinishMergeRequest)(nil),            // 76: lgtm.v1.FinishMergeRequest
+	(*FinishMergeResponse)(nil),           // 77: lgtm.v1.FinishMergeResponse
+	(*GenerateCommitMessageRequest)(nil),  // 78: lgtm.v1.GenerateCommitMessageRequest
+	(*GenerateCommitMessageResponse)(nil), // 79: lgtm.v1.GenerateCommitMessageResponse
+	(*timestamppb.Timestamp)(nil),         // 80: google.protobuf.Timestamp
+	(*FeedPosition)(nil),                  // 81: lgtm.v1.FeedPosition
 }
 var file_lgtm_v1_checkouts_proto_depIdxs = []int32{
-	8,  // 0: lgtm.v1.Checkout.ref:type_name -> lgtm.v1.CheckoutRef
+	10, // 0: lgtm.v1.Checkout.ref:type_name -> lgtm.v1.CheckoutRef
 	0,  // 1: lgtm.v1.Checkout.kind:type_name -> lgtm.v1.CheckoutKind
-	9,  // 2: lgtm.v1.ListCheckoutsResponse.checkouts:type_name -> lgtm.v1.Checkout
-	8,  // 3: lgtm.v1.ListFolderRequest.checkout:type_name -> lgtm.v1.CheckoutRef
-	14, // 4: lgtm.v1.ListFolderResponse.entries:type_name -> lgtm.v1.FileEntry
+	11, // 2: lgtm.v1.ListCheckoutsResponse.checkouts:type_name -> lgtm.v1.Checkout
+	10, // 3: lgtm.v1.ListFolderRequest.checkout:type_name -> lgtm.v1.CheckoutRef
+	16, // 4: lgtm.v1.ListFolderResponse.entries:type_name -> lgtm.v1.FileEntry
 	1,  // 5: lgtm.v1.FileEntry.kind:type_name -> lgtm.v1.FileEntryKind
 	2,  // 6: lgtm.v1.FileEntry.mark:type_name -> lgtm.v1.FileMark
 	4,  // 7: lgtm.v1.FileEntry.label:type_name -> lgtm.v1.FileLabel
-	8,  // 8: lgtm.v1.SearchFilesRequest.checkout:type_name -> lgtm.v1.CheckoutRef
-	8,  // 9: lgtm.v1.ReadFileRequest.checkout:type_name -> lgtm.v1.CheckoutRef
-	19, // 10: lgtm.v1.ReadFileResponse.details:type_name -> lgtm.v1.FileDetails
+	10, // 8: lgtm.v1.SearchFilesRequest.checkout:type_name -> lgtm.v1.CheckoutRef
+	10, // 9: lgtm.v1.ReadFileRequest.checkout:type_name -> lgtm.v1.CheckoutRef
+	21, // 10: lgtm.v1.ReadFileResponse.details:type_name -> lgtm.v1.FileDetails
 	3,  // 11: lgtm.v1.FileDetails.kind:type_name -> lgtm.v1.FileKind
-	75, // 12: lgtm.v1.FileDetails.modified_at:type_name -> google.protobuf.Timestamp
-	8,  // 13: lgtm.v1.WriteFileRequest.checkout:type_name -> lgtm.v1.CheckoutRef
-	8,  // 14: lgtm.v1.CreateEntryRequest.checkout:type_name -> lgtm.v1.CheckoutRef
+	80, // 12: lgtm.v1.FileDetails.modified_at:type_name -> google.protobuf.Timestamp
+	10, // 13: lgtm.v1.WriteFileRequest.checkout:type_name -> lgtm.v1.CheckoutRef
+	10, // 14: lgtm.v1.CreateEntryRequest.checkout:type_name -> lgtm.v1.CheckoutRef
 	1,  // 15: lgtm.v1.CreateEntryRequest.kind:type_name -> lgtm.v1.FileEntryKind
-	8,  // 16: lgtm.v1.RenameEntryRequest.checkout:type_name -> lgtm.v1.CheckoutRef
-	8,  // 17: lgtm.v1.DeleteEntryRequest.checkout:type_name -> lgtm.v1.CheckoutRef
+	10, // 16: lgtm.v1.RenameEntryRequest.checkout:type_name -> lgtm.v1.CheckoutRef
+	10, // 17: lgtm.v1.DeleteEntryRequest.checkout:type_name -> lgtm.v1.CheckoutRef
 	4,  // 18: lgtm.v1.LabeledPath.label:type_name -> lgtm.v1.FileLabel
 	4,  // 19: lgtm.v1.SetFileLabelRequest.label:type_name -> lgtm.v1.FileLabel
-	33, // 20: lgtm.v1.WatchFileLabelsResponse.all:type_name -> lgtm.v1.LabeledPathList
-	28, // 21: lgtm.v1.WatchFileLabelsResponse.saved:type_name -> lgtm.v1.LabeledPath
-	76, // 22: lgtm.v1.WatchFileLabelsResponse.position:type_name -> lgtm.v1.FeedPosition
-	28, // 23: lgtm.v1.LabeledPathList.paths:type_name -> lgtm.v1.LabeledPath
-	8,  // 24: lgtm.v1.ListArchiveRequest.checkout:type_name -> lgtm.v1.CheckoutRef
-	36, // 25: lgtm.v1.ListArchiveResponse.files:type_name -> lgtm.v1.ArchivedFile
-	75, // 26: lgtm.v1.ArchivedFile.changed_at:type_name -> google.protobuf.Timestamp
-	8,  // 27: lgtm.v1.RestoreArchivedRequest.checkout:type_name -> lgtm.v1.CheckoutRef
-	8,  // 28: lgtm.v1.GetGitStatusRequest.checkout:type_name -> lgtm.v1.CheckoutRef
-	41, // 29: lgtm.v1.GetGitStatusResponse.status:type_name -> lgtm.v1.GitStatus
-	42, // 30: lgtm.v1.GitStatus.changes:type_name -> lgtm.v1.GitChange
-	43, // 31: lgtm.v1.GitStatus.merge:type_name -> lgtm.v1.GitMergeState
-	8,  // 32: lgtm.v1.GetGitDiffRequest.checkout:type_name -> lgtm.v1.CheckoutRef
-	5,  // 33: lgtm.v1.GetGitDiffRequest.side:type_name -> lgtm.v1.DiffSide
-	8,  // 34: lgtm.v1.ListCommitsRequest.checkout:type_name -> lgtm.v1.CheckoutRef
-	48, // 35: lgtm.v1.ListCommitsResponse.commits:type_name -> lgtm.v1.GitCommitInfo
-	75, // 36: lgtm.v1.GitCommitInfo.author_time:type_name -> google.protobuf.Timestamp
-	8,  // 37: lgtm.v1.GetCommitRequest.checkout:type_name -> lgtm.v1.CheckoutRef
-	48, // 38: lgtm.v1.GetCommitResponse.commit:type_name -> lgtm.v1.GitCommitInfo
-	42, // 39: lgtm.v1.GetCommitResponse.files:type_name -> lgtm.v1.GitChange
-	8,  // 40: lgtm.v1.StageFilesRequest.checkout:type_name -> lgtm.v1.CheckoutRef
-	8,  // 41: lgtm.v1.DiscardChangesRequest.checkout:type_name -> lgtm.v1.CheckoutRef
-	8,  // 42: lgtm.v1.CommitChangesRequest.checkout:type_name -> lgtm.v1.CheckoutRef
-	8,  // 43: lgtm.v1.UpdateFromBaseRequest.checkout:type_name -> lgtm.v1.CheckoutRef
-	59, // 44: lgtm.v1.UpdateFromBaseResponse.result:type_name -> lgtm.v1.GitMergeResult
-	6,  // 45: lgtm.v1.GitMergeResult.outcome:type_name -> lgtm.v1.GitMergeOutcome
-	59, // 46: lgtm.v1.IntegrateTeamResponse.result:type_name -> lgtm.v1.GitMergeResult
-	8,  // 47: lgtm.v1.GetConflictRequest.checkout:type_name -> lgtm.v1.CheckoutRef
-	66, // 48: lgtm.v1.GetConflictResponse.parts:type_name -> lgtm.v1.ConflictPart
-	67, // 49: lgtm.v1.ConflictPart.agreed:type_name -> lgtm.v1.ConflictLines
-	68, // 50: lgtm.v1.ConflictPart.block:type_name -> lgtm.v1.ConflictBlock
-	8,  // 51: lgtm.v1.ResolveConflictRequest.checkout:type_name -> lgtm.v1.CheckoutRef
-	7,  // 52: lgtm.v1.ResolveConflictRequest.choices:type_name -> lgtm.v1.ConflictChoice
-	8,  // 53: lgtm.v1.FinishMergeRequest.checkout:type_name -> lgtm.v1.CheckoutRef
-	8,  // 54: lgtm.v1.GenerateCommitMessageRequest.checkout:type_name -> lgtm.v1.CheckoutRef
-	10, // 55: lgtm.v1.FileService.ListCheckouts:input_type -> lgtm.v1.ListCheckoutsRequest
-	12, // 56: lgtm.v1.FileService.ListFolder:input_type -> lgtm.v1.ListFolderRequest
-	15, // 57: lgtm.v1.FileService.SearchFiles:input_type -> lgtm.v1.SearchFilesRequest
-	17, // 58: lgtm.v1.FileService.ReadFile:input_type -> lgtm.v1.ReadFileRequest
-	20, // 59: lgtm.v1.FileService.WriteFile:input_type -> lgtm.v1.WriteFileRequest
-	22, // 60: lgtm.v1.FileService.CreateEntry:input_type -> lgtm.v1.CreateEntryRequest
-	24, // 61: lgtm.v1.FileService.RenameEntry:input_type -> lgtm.v1.RenameEntryRequest
-	26, // 62: lgtm.v1.FileService.DeleteEntry:input_type -> lgtm.v1.DeleteEntryRequest
-	29, // 63: lgtm.v1.FileService.SetFileLabel:input_type -> lgtm.v1.SetFileLabelRequest
-	31, // 64: lgtm.v1.FileService.WatchFileLabels:input_type -> lgtm.v1.WatchFileLabelsRequest
-	34, // 65: lgtm.v1.FileService.ListArchive:input_type -> lgtm.v1.ListArchiveRequest
-	37, // 66: lgtm.v1.FileService.RestoreArchived:input_type -> lgtm.v1.RestoreArchivedRequest
-	39, // 67: lgtm.v1.GitService.GetGitStatus:input_type -> lgtm.v1.GetGitStatusRequest
-	44, // 68: lgtm.v1.GitService.GetGitDiff:input_type -> lgtm.v1.GetGitDiffRequest
-	46, // 69: lgtm.v1.GitService.ListCommits:input_type -> lgtm.v1.ListCommitsRequest
-	49, // 70: lgtm.v1.GitService.GetCommit:input_type -> lgtm.v1.GetCommitRequest
-	51, // 71: lgtm.v1.GitService.StageFiles:input_type -> lgtm.v1.StageFilesRequest
-	53, // 72: lgtm.v1.GitService.DiscardChanges:input_type -> lgtm.v1.DiscardChangesRequest
-	55, // 73: lgtm.v1.GitService.CommitChanges:input_type -> lgtm.v1.CommitChangesRequest
-	57, // 74: lgtm.v1.GitService.UpdateFromBase:input_type -> lgtm.v1.UpdateFromBaseRequest
-	60, // 75: lgtm.v1.GitService.CheckIntegration:input_type -> lgtm.v1.CheckIntegrationRequest
-	62, // 76: lgtm.v1.GitService.IntegrateTeam:input_type -> lgtm.v1.IntegrateTeamRequest
-	64, // 77: lgtm.v1.GitService.GetConflict:input_type -> lgtm.v1.GetConflictRequest
-	69, // 78: lgtm.v1.GitService.ResolveConflict:input_type -> lgtm.v1.ResolveConflictRequest
-	71, // 79: lgtm.v1.GitService.FinishMerge:input_type -> lgtm.v1.FinishMergeRequest
-	73, // 80: lgtm.v1.GitService.GenerateCommitMessage:input_type -> lgtm.v1.GenerateCommitMessageRequest
-	11, // 81: lgtm.v1.FileService.ListCheckouts:output_type -> lgtm.v1.ListCheckoutsResponse
-	13, // 82: lgtm.v1.FileService.ListFolder:output_type -> lgtm.v1.ListFolderResponse
-	16, // 83: lgtm.v1.FileService.SearchFiles:output_type -> lgtm.v1.SearchFilesResponse
-	18, // 84: lgtm.v1.FileService.ReadFile:output_type -> lgtm.v1.ReadFileResponse
-	21, // 85: lgtm.v1.FileService.WriteFile:output_type -> lgtm.v1.WriteFileResponse
-	23, // 86: lgtm.v1.FileService.CreateEntry:output_type -> lgtm.v1.CreateEntryResponse
-	25, // 87: lgtm.v1.FileService.RenameEntry:output_type -> lgtm.v1.RenameEntryResponse
-	27, // 88: lgtm.v1.FileService.DeleteEntry:output_type -> lgtm.v1.DeleteEntryResponse
-	30, // 89: lgtm.v1.FileService.SetFileLabel:output_type -> lgtm.v1.SetFileLabelResponse
-	32, // 90: lgtm.v1.FileService.WatchFileLabels:output_type -> lgtm.v1.WatchFileLabelsResponse
-	35, // 91: lgtm.v1.FileService.ListArchive:output_type -> lgtm.v1.ListArchiveResponse
-	38, // 92: lgtm.v1.FileService.RestoreArchived:output_type -> lgtm.v1.RestoreArchivedResponse
-	40, // 93: lgtm.v1.GitService.GetGitStatus:output_type -> lgtm.v1.GetGitStatusResponse
-	45, // 94: lgtm.v1.GitService.GetGitDiff:output_type -> lgtm.v1.GetGitDiffResponse
-	47, // 95: lgtm.v1.GitService.ListCommits:output_type -> lgtm.v1.ListCommitsResponse
-	50, // 96: lgtm.v1.GitService.GetCommit:output_type -> lgtm.v1.GetCommitResponse
-	52, // 97: lgtm.v1.GitService.StageFiles:output_type -> lgtm.v1.StageFilesResponse
-	54, // 98: lgtm.v1.GitService.DiscardChanges:output_type -> lgtm.v1.DiscardChangesResponse
-	56, // 99: lgtm.v1.GitService.CommitChanges:output_type -> lgtm.v1.CommitChangesResponse
-	58, // 100: lgtm.v1.GitService.UpdateFromBase:output_type -> lgtm.v1.UpdateFromBaseResponse
-	61, // 101: lgtm.v1.GitService.CheckIntegration:output_type -> lgtm.v1.CheckIntegrationResponse
-	63, // 102: lgtm.v1.GitService.IntegrateTeam:output_type -> lgtm.v1.IntegrateTeamResponse
-	65, // 103: lgtm.v1.GitService.GetConflict:output_type -> lgtm.v1.GetConflictResponse
-	70, // 104: lgtm.v1.GitService.ResolveConflict:output_type -> lgtm.v1.ResolveConflictResponse
-	72, // 105: lgtm.v1.GitService.FinishMerge:output_type -> lgtm.v1.FinishMergeResponse
-	74, // 106: lgtm.v1.GitService.GenerateCommitMessage:output_type -> lgtm.v1.GenerateCommitMessageResponse
-	81, // [81:107] is the sub-list for method output_type
-	55, // [55:81] is the sub-list for method input_type
-	55, // [55:55] is the sub-list for extension type_name
-	55, // [55:55] is the sub-list for extension extendee
-	0,  // [0:55] is the sub-list for field type_name
+	35, // 20: lgtm.v1.WatchFileLabelsResponse.all:type_name -> lgtm.v1.LabeledPathList
+	30, // 21: lgtm.v1.WatchFileLabelsResponse.saved:type_name -> lgtm.v1.LabeledPath
+	81, // 22: lgtm.v1.WatchFileLabelsResponse.position:type_name -> lgtm.v1.FeedPosition
+	30, // 23: lgtm.v1.LabeledPathList.paths:type_name -> lgtm.v1.LabeledPath
+	10, // 24: lgtm.v1.ListArchiveRequest.checkout:type_name -> lgtm.v1.CheckoutRef
+	38, // 25: lgtm.v1.ListArchiveResponse.files:type_name -> lgtm.v1.ArchivedFile
+	80, // 26: lgtm.v1.ArchivedFile.changed_at:type_name -> google.protobuf.Timestamp
+	10, // 27: lgtm.v1.RestoreArchivedRequest.checkout:type_name -> lgtm.v1.CheckoutRef
+	10, // 28: lgtm.v1.GetGitStatusRequest.checkout:type_name -> lgtm.v1.CheckoutRef
+	43, // 29: lgtm.v1.GetGitStatusResponse.status:type_name -> lgtm.v1.GitStatus
+	47, // 30: lgtm.v1.GitStatus.changes:type_name -> lgtm.v1.GitChange
+	48, // 31: lgtm.v1.GitStatus.merge:type_name -> lgtm.v1.GitMergeState
+	44, // 32: lgtm.v1.GitStatus.upstream:type_name -> lgtm.v1.GitUpstream
+	10, // 33: lgtm.v1.OperateGitRemoteRequest.checkout:type_name -> lgtm.v1.CheckoutRef
+	5,  // 34: lgtm.v1.OperateGitRemoteRequest.operation:type_name -> lgtm.v1.GitRemoteOperation
+	44, // 35: lgtm.v1.OperateGitRemoteRequest.upstream:type_name -> lgtm.v1.GitUpstream
+	6,  // 36: lgtm.v1.OperateGitRemoteResponse.state:type_name -> lgtm.v1.GitRemoteState
+	10, // 37: lgtm.v1.GetGitDiffRequest.checkout:type_name -> lgtm.v1.CheckoutRef
+	7,  // 38: lgtm.v1.GetGitDiffRequest.side:type_name -> lgtm.v1.DiffSide
+	10, // 39: lgtm.v1.ListCommitsRequest.checkout:type_name -> lgtm.v1.CheckoutRef
+	53, // 40: lgtm.v1.ListCommitsResponse.commits:type_name -> lgtm.v1.GitCommitInfo
+	80, // 41: lgtm.v1.GitCommitInfo.author_time:type_name -> google.protobuf.Timestamp
+	10, // 42: lgtm.v1.GetCommitRequest.checkout:type_name -> lgtm.v1.CheckoutRef
+	53, // 43: lgtm.v1.GetCommitResponse.commit:type_name -> lgtm.v1.GitCommitInfo
+	47, // 44: lgtm.v1.GetCommitResponse.files:type_name -> lgtm.v1.GitChange
+	10, // 45: lgtm.v1.StageFilesRequest.checkout:type_name -> lgtm.v1.CheckoutRef
+	10, // 46: lgtm.v1.DiscardChangesRequest.checkout:type_name -> lgtm.v1.CheckoutRef
+	10, // 47: lgtm.v1.CommitChangesRequest.checkout:type_name -> lgtm.v1.CheckoutRef
+	10, // 48: lgtm.v1.UpdateFromBaseRequest.checkout:type_name -> lgtm.v1.CheckoutRef
+	64, // 49: lgtm.v1.UpdateFromBaseResponse.result:type_name -> lgtm.v1.GitMergeResult
+	8,  // 50: lgtm.v1.GitMergeResult.outcome:type_name -> lgtm.v1.GitMergeOutcome
+	64, // 51: lgtm.v1.IntegrateTeamResponse.result:type_name -> lgtm.v1.GitMergeResult
+	10, // 52: lgtm.v1.GetConflictRequest.checkout:type_name -> lgtm.v1.CheckoutRef
+	71, // 53: lgtm.v1.GetConflictResponse.parts:type_name -> lgtm.v1.ConflictPart
+	72, // 54: lgtm.v1.ConflictPart.agreed:type_name -> lgtm.v1.ConflictLines
+	73, // 55: lgtm.v1.ConflictPart.block:type_name -> lgtm.v1.ConflictBlock
+	10, // 56: lgtm.v1.ResolveConflictRequest.checkout:type_name -> lgtm.v1.CheckoutRef
+	9,  // 57: lgtm.v1.ResolveConflictRequest.choices:type_name -> lgtm.v1.ConflictChoice
+	10, // 58: lgtm.v1.FinishMergeRequest.checkout:type_name -> lgtm.v1.CheckoutRef
+	10, // 59: lgtm.v1.GenerateCommitMessageRequest.checkout:type_name -> lgtm.v1.CheckoutRef
+	12, // 60: lgtm.v1.FileService.ListCheckouts:input_type -> lgtm.v1.ListCheckoutsRequest
+	14, // 61: lgtm.v1.FileService.ListFolder:input_type -> lgtm.v1.ListFolderRequest
+	17, // 62: lgtm.v1.FileService.SearchFiles:input_type -> lgtm.v1.SearchFilesRequest
+	19, // 63: lgtm.v1.FileService.ReadFile:input_type -> lgtm.v1.ReadFileRequest
+	22, // 64: lgtm.v1.FileService.WriteFile:input_type -> lgtm.v1.WriteFileRequest
+	24, // 65: lgtm.v1.FileService.CreateEntry:input_type -> lgtm.v1.CreateEntryRequest
+	26, // 66: lgtm.v1.FileService.RenameEntry:input_type -> lgtm.v1.RenameEntryRequest
+	28, // 67: lgtm.v1.FileService.DeleteEntry:input_type -> lgtm.v1.DeleteEntryRequest
+	31, // 68: lgtm.v1.FileService.SetFileLabel:input_type -> lgtm.v1.SetFileLabelRequest
+	33, // 69: lgtm.v1.FileService.WatchFileLabels:input_type -> lgtm.v1.WatchFileLabelsRequest
+	36, // 70: lgtm.v1.FileService.ListArchive:input_type -> lgtm.v1.ListArchiveRequest
+	39, // 71: lgtm.v1.FileService.RestoreArchived:input_type -> lgtm.v1.RestoreArchivedRequest
+	41, // 72: lgtm.v1.GitService.GetGitStatus:input_type -> lgtm.v1.GetGitStatusRequest
+	45, // 73: lgtm.v1.GitService.OperateGitRemote:input_type -> lgtm.v1.OperateGitRemoteRequest
+	49, // 74: lgtm.v1.GitService.GetGitDiff:input_type -> lgtm.v1.GetGitDiffRequest
+	51, // 75: lgtm.v1.GitService.ListCommits:input_type -> lgtm.v1.ListCommitsRequest
+	54, // 76: lgtm.v1.GitService.GetCommit:input_type -> lgtm.v1.GetCommitRequest
+	56, // 77: lgtm.v1.GitService.StageFiles:input_type -> lgtm.v1.StageFilesRequest
+	58, // 78: lgtm.v1.GitService.DiscardChanges:input_type -> lgtm.v1.DiscardChangesRequest
+	60, // 79: lgtm.v1.GitService.CommitChanges:input_type -> lgtm.v1.CommitChangesRequest
+	62, // 80: lgtm.v1.GitService.UpdateFromBase:input_type -> lgtm.v1.UpdateFromBaseRequest
+	65, // 81: lgtm.v1.GitService.CheckIntegration:input_type -> lgtm.v1.CheckIntegrationRequest
+	67, // 82: lgtm.v1.GitService.IntegrateTeam:input_type -> lgtm.v1.IntegrateTeamRequest
+	69, // 83: lgtm.v1.GitService.GetConflict:input_type -> lgtm.v1.GetConflictRequest
+	74, // 84: lgtm.v1.GitService.ResolveConflict:input_type -> lgtm.v1.ResolveConflictRequest
+	76, // 85: lgtm.v1.GitService.FinishMerge:input_type -> lgtm.v1.FinishMergeRequest
+	78, // 86: lgtm.v1.GitService.GenerateCommitMessage:input_type -> lgtm.v1.GenerateCommitMessageRequest
+	13, // 87: lgtm.v1.FileService.ListCheckouts:output_type -> lgtm.v1.ListCheckoutsResponse
+	15, // 88: lgtm.v1.FileService.ListFolder:output_type -> lgtm.v1.ListFolderResponse
+	18, // 89: lgtm.v1.FileService.SearchFiles:output_type -> lgtm.v1.SearchFilesResponse
+	20, // 90: lgtm.v1.FileService.ReadFile:output_type -> lgtm.v1.ReadFileResponse
+	23, // 91: lgtm.v1.FileService.WriteFile:output_type -> lgtm.v1.WriteFileResponse
+	25, // 92: lgtm.v1.FileService.CreateEntry:output_type -> lgtm.v1.CreateEntryResponse
+	27, // 93: lgtm.v1.FileService.RenameEntry:output_type -> lgtm.v1.RenameEntryResponse
+	29, // 94: lgtm.v1.FileService.DeleteEntry:output_type -> lgtm.v1.DeleteEntryResponse
+	32, // 95: lgtm.v1.FileService.SetFileLabel:output_type -> lgtm.v1.SetFileLabelResponse
+	34, // 96: lgtm.v1.FileService.WatchFileLabels:output_type -> lgtm.v1.WatchFileLabelsResponse
+	37, // 97: lgtm.v1.FileService.ListArchive:output_type -> lgtm.v1.ListArchiveResponse
+	40, // 98: lgtm.v1.FileService.RestoreArchived:output_type -> lgtm.v1.RestoreArchivedResponse
+	42, // 99: lgtm.v1.GitService.GetGitStatus:output_type -> lgtm.v1.GetGitStatusResponse
+	46, // 100: lgtm.v1.GitService.OperateGitRemote:output_type -> lgtm.v1.OperateGitRemoteResponse
+	50, // 101: lgtm.v1.GitService.GetGitDiff:output_type -> lgtm.v1.GetGitDiffResponse
+	52, // 102: lgtm.v1.GitService.ListCommits:output_type -> lgtm.v1.ListCommitsResponse
+	55, // 103: lgtm.v1.GitService.GetCommit:output_type -> lgtm.v1.GetCommitResponse
+	57, // 104: lgtm.v1.GitService.StageFiles:output_type -> lgtm.v1.StageFilesResponse
+	59, // 105: lgtm.v1.GitService.DiscardChanges:output_type -> lgtm.v1.DiscardChangesResponse
+	61, // 106: lgtm.v1.GitService.CommitChanges:output_type -> lgtm.v1.CommitChangesResponse
+	63, // 107: lgtm.v1.GitService.UpdateFromBase:output_type -> lgtm.v1.UpdateFromBaseResponse
+	66, // 108: lgtm.v1.GitService.CheckIntegration:output_type -> lgtm.v1.CheckIntegrationResponse
+	68, // 109: lgtm.v1.GitService.IntegrateTeam:output_type -> lgtm.v1.IntegrateTeamResponse
+	70, // 110: lgtm.v1.GitService.GetConflict:output_type -> lgtm.v1.GetConflictResponse
+	75, // 111: lgtm.v1.GitService.ResolveConflict:output_type -> lgtm.v1.ResolveConflictResponse
+	77, // 112: lgtm.v1.GitService.FinishMerge:output_type -> lgtm.v1.FinishMergeResponse
+	79, // 113: lgtm.v1.GitService.GenerateCommitMessage:output_type -> lgtm.v1.GenerateCommitMessageResponse
+	87, // [87:114] is the sub-list for method output_type
+	60, // [60:87] is the sub-list for method input_type
+	60, // [60:60] is the sub-list for extension type_name
+	60, // [60:60] is the sub-list for extension extendee
+	0,  // [0:60] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_v1_checkouts_proto_init() }
@@ -5079,21 +5465,22 @@ func file_lgtm_v1_checkouts_proto_init() {
 		(*WatchFileLabelsResponse_RemovedId)(nil),
 	}
 	file_lgtm_v1_checkouts_proto_msgTypes[33].OneofWrappers = []any{}
-	file_lgtm_v1_checkouts_proto_msgTypes[34].OneofWrappers = []any{}
 	file_lgtm_v1_checkouts_proto_msgTypes[36].OneofWrappers = []any{}
-	file_lgtm_v1_checkouts_proto_msgTypes[38].OneofWrappers = []any{}
-	file_lgtm_v1_checkouts_proto_msgTypes[58].OneofWrappers = []any{
+	file_lgtm_v1_checkouts_proto_msgTypes[37].OneofWrappers = []any{}
+	file_lgtm_v1_checkouts_proto_msgTypes[39].OneofWrappers = []any{}
+	file_lgtm_v1_checkouts_proto_msgTypes[41].OneofWrappers = []any{}
+	file_lgtm_v1_checkouts_proto_msgTypes[61].OneofWrappers = []any{
 		(*ConflictPart_Agreed)(nil),
 		(*ConflictPart_Block)(nil),
 	}
-	file_lgtm_v1_checkouts_proto_msgTypes[64].OneofWrappers = []any{}
+	file_lgtm_v1_checkouts_proto_msgTypes[67].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_lgtm_v1_checkouts_proto_rawDesc), len(file_lgtm_v1_checkouts_proto_rawDesc)),
-			NumEnums:      8,
-			NumMessages:   67,
+			NumEnums:      10,
+			NumMessages:   70,
 			NumExtensions: 0,
 			NumServices:   2,
 		},

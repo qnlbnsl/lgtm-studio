@@ -120,10 +120,10 @@ func TestReportInventoryAndLoad(t *testing.T) {
 			return sysinfo.Facts{OS: "Linux", Cores: 7, MemoryBytes: 9<<30 + 17, ClientVersion: version}, nil
 		}
 		versions := map[harness.Name]string{
-			harness.Claude: "1.2.3",
-			harness.Codex:  "0.98.0",
-			harness.Gemini: "0.21.4",
-			harness.Cursor: "2026.11.26-a1b2c3",
+			harness.Claude:      "1.2.3",
+			harness.Codex:       "0.98.0",
+			harness.Antigravity: "0.21.4",
+			harness.Cursor:      "2026.11.26-a1b2c3",
 		}
 		probes.scan = func(_ context.Context, opts harness.ScanOptions) []harness.Found {
 			if opts.Home != home {
@@ -270,8 +270,8 @@ func TestReportInventoryAndLoad(t *testing.T) {
 		if len(inventory) != len(harness.Definitions()) {
 			t.Fatal("preparing strings dropped a harness entry")
 		}
-		if row := inventory[2]; row.GetName() != string(harness.Gemini) || row.Version != nil {
-			t.Error("installed Gemini has no measured version, so its version field must be absent")
+		if row := inventory[2]; row.GetName() != string(harness.Antigravity) || row.Version != nil {
+			t.Error("installed Antigravity has no measured version, so its version field must be absent")
 		}
 		for _, row := range inventory {
 			checkReportString(t, "harness name", row.GetName(), 32)

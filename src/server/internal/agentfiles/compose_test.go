@@ -124,10 +124,12 @@ func TestFilesOfEachHarness(t *testing.T) {
 		!strings.Contains(fileText(t, files, "mcp.json"), `"docs"`) {
 		t.Fatalf("The tool servers did not move into mcp.json: %v", paths(files))
 	}
-	gemini, _ := combine(shippedLevel())
-	files, _ = gemini.files(HarnessGemini)
-	if !strings.Contains(fileText(t, files, ".gemini/settings.json"), `"usageStatisticsEnabled": false`) {
-		t.Fatalf("The shipped Gemini document does not turn off the usage statistics.")
+	files, secrets := c.files(HarnessAntigravity)
+	if got := strings.Join(paths(files), " "); got != ".gemini/antigravity-cli/settings.json .gemini/config/skills/lint/SKILL.md .gemini/config/skills/lint/scripts/run.sh" {
+		t.Fatalf("The Antigravity files are %s.", got)
+	}
+	if len(secrets) != 0 || fileText(t, files, ".gemini/antigravity-cli/settings.json") != "{}\n" {
+		t.Fatal("An empty Antigravity document must produce empty settings without secrets.")
 	}
 }
 

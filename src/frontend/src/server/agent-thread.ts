@@ -4,7 +4,7 @@ import { AgentSchema, ThreadItemKind, type Agent, type GetToolOutputResponse, ty
 import { notify } from '../lib';
 import type { ThreadItem as DisplayThreadItem } from '../types';
 import { currentLead, type WatchDelivery } from './agent-records';
-import { expireSession, followWatch, observeWatchUpdates, refreshAgents, type SessionScope, type WatchFeed } from './sync';
+import { captureSession, expireSession, followWatch, observeWatchUpdates, refreshAgents, type SessionScope, type WatchFeed } from './sync';
 
 /**
  * The card of a request in a thread from the server, as the item that the thread of the screens draws. The item
@@ -16,19 +16,36 @@ export function requestThreadItem(item: ThreadItem): DisplayThreadItem | undefin
   return { id: String(item.number), type: 'request', ts: item.beganAt ? timestampMs(item.beganAt) : 0, requestId: item.requestId };
 }
 
-/** One task or statement of the agent's project that a message names. */
-export type MessageReferenceView = { kind: 'task'; taskId: string } | { kind: 'statement'; number: number };
+/** A task, statement or checkout file that a message names. */
+export type MessageReferenceView =
+  | { kind: 'task'; taskId: string }
+  | { kind: 'statement'; number: number }
+  | { kind: 'file'; checkoutAgentId: string; path: string };
 
-/**
- * The tasks and statements that a message of a thread from the server names, in the order the server sent them.
- * A reference without a target is left out. The committed server takes references with a sent message, but does
- * not yet store them on the thread's item, so a stored thread shows none until it does.
- */
+/** Reads the message references in the order the server sent them. */
 export function messageReferences(item: ThreadItem): MessageReferenceView[] {
-  return item.references.flatMap(({ target }): MessageReferenceView[] =>
-    target.case === 'taskId' && target.value ? [{ kind: 'task', taskId: target.value }]
-      : target.case === 'statementNumber' && target.value > 0 ? [{ kind: 'statement', number: target.value }]
-        : []);
+  return item.references.flatMap(({ target }): MessageReferenceView[] => {
+    if (target.case === 'taskId' && target.value) return [{ kind: 'task', taskId: target.value }];
+    if (target.case === 'statementNumber' && target.value > 0) return [{ kind: 'statement', number: target.value }];
+    if (target.case === 'file' && target.value.checkoutAgentId && target.value.path) {
+      return [{ kind: 'file', checkoutAgentId: target.value.checkoutAgentId, path: target.value.path }];
+    }
+    return [];
+  });
+}
+
+/** Checks the saved pointer through the same file read that the Files page uses. */
+export async function resolvesMessageFile(agentId: string, path: string, signal: AbortSignal): Promise<boolean> {
+  const scope = captureSession();
+  if (!scope || signal.aborted) return false;
+  try {
+    const reply = await scope.clients.files.readFile({ checkout: { place: { case: 'agentId', value: agentId } }, path },
+      { signal: AbortSignal.any([scope.signal, signal]) });
+    return !!reply.details && scope.isCurrent() && !signal.aborted;
+  } catch (error) {
+    if (!signal.aborted) expireSession(scope, error);
+    return false;
+  }
 }
 
 export interface LeadThreadView {

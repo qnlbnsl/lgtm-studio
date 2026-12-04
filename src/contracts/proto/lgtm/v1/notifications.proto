@@ -11,7 +11,7 @@ option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1
 // NotificationService reads and changes the settings of notifications, and lists the
 // notifications. Every call requires a website session. Each call that changes something requires
 // Lgtm-Request-Key under the rules of AgentService, except SendTestNotification, which takes none.
-// The two watches only read. ntfy is the only carrier, by the owner's decision of 2026-12-02.
+// The two watches only read.
 // GetServer lists lgtm.v1.NotificationService when the server has it.
 service NotificationService {
   // WatchNotificationSettings sends the settings, then each change.
@@ -29,8 +29,7 @@ service NotificationService {
   rpc MarkNotificationsRead(MarkNotificationsReadRequest) returns (MarkNotificationsReadResponse);
 }
 
-// NotificationSettings are the settings of notifications. Email has no field, by the owner's
-// decision of 2026-12-02.
+// NotificationSettings are the settings of notifications.
 message NotificationSettings {
   // The revision of the settings, which grows with each change.
   uint64 revision = 1;
@@ -40,6 +39,27 @@ message NotificationSettings {
   repeated NotifyEvent events = 3;
   // The quiet hours.
   QuietHours quiet = 4;
+  // The authenticated email carrier.
+  EmailCarrier email = 5;
+}
+
+// EmailCarrier holds the routing settings for one SMTP relay and one recipient.
+message EmailCarrier {
+  bool enabled = 1;
+  string host = 2;
+  uint32 port = 3;
+  string sender = 4;
+  string recipient = 5;
+  SmtpTls tls = 6;
+  // True when credentials are stored. The username and password are write-only.
+  bool credentials_set = 7;
+}
+
+// SmtpTls requires certificate verification in either mode.
+enum SmtpTls {
+  SMTP_TLS_UNSPECIFIED = 0;
+  SMTP_TLS_IMPLICIT = 1;
+  SMTP_TLS_STARTTLS = 2;
 }
 
 // NtfyCarrier is the setting of the ntfy carrier.
@@ -85,6 +105,8 @@ enum NotifyEvent {
   NOTIFY_EVENT_ACCOUNT_LIMIT = 6;
   // A post waits for the owner.
   NOTIFY_EVENT_POST_WAITING = 7;
+  // The nightly full run settled.
+  NOTIFY_EVENT_NIGHTLY_RUN = 8;
 }
 
 // NotifyCarrier is a carrier of notifications. A later carrier adds a value.
@@ -92,6 +114,8 @@ enum NotifyCarrier {
   NOTIFY_CARRIER_UNSPECIFIED = 0;
   // The ntfy service.
   NOTIFY_CARRIER_NTFY = 1;
+  // The configured email recipient.
+  NOTIFY_CARRIER_EMAIL = 2;
 }
 
 // WatchNotificationSettingsRequest asks for the settings and their changes.
@@ -128,6 +152,11 @@ message SetNotificationSettingsRequest {
   optional string ntfy_token = 3;
   // True to remove the stored ntfy token.
   bool clear_ntfy_token = 4;
+  // Both fields must be present to replace the SMTP credentials.
+  optional string smtp_username = 5;
+  optional string smtp_password = 6;
+  // Removes the SMTP credentials and disables email.
+  bool clear_smtp_credentials = 7;
 }
 
 // SetNotificationSettingsResponse holds the settings after the change.
@@ -148,6 +177,8 @@ message SendTestNotificationResponse {
   bool accepted = 1;
   // Why the carrier refused it. Empty when it accepted.
   string reason = 2;
+  // True when the relay may have accepted the test without confirming it.
+  bool uncertain = 3;
 }
 
 // Notification is one notification.
@@ -166,8 +197,10 @@ message Notification {
   bool read = 6;
   // The state of its delivery as a whole.
   DeliveryState state = 7;
-  // Its delivery through each carrier.
+  // Its previous attempts and holds, in order.
   repeated Delivery deliveries = 8;
+  // The current state of each carrier that was queued for this notification.
+  repeated Delivery carrier_deliveries = 9;
 }
 
 // Delivery is the delivery of a notification through one carrier.
@@ -195,6 +228,8 @@ enum DeliveryState {
   DELIVERY_STATE_FAILED = 4;
   // No carrier is on.
   DELIVERY_STATE_NO_CARRIER = 5;
+  // The carrier may have accepted the message without confirming it.
+  DELIVERY_STATE_UNCERTAIN = 6;
 }
 
 // WatchNotificationsRequest asks for the notifications and their changes.
@@ -225,6 +260,8 @@ message NotificationList {
 message RetryNotificationRequest {
   // The identifier of the notification.
   string id = 1;
+  // A carrier to retry. When absent, retry the eligible deliveries.
+  NotifyCarrier carrier = 2;
 }
 
 // RetryNotificationResponse is the empty receipt of a retry.

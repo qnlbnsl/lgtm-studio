@@ -19,6 +19,7 @@ import (
 )
 
 const createMessage = "Create the repository's design file with OpenPencil, commit it, and record it with record_design."
+const importMessage = "Import the repository's existing design file with record_design. Register the committed .fig or .pen file, the committed pages for its flows and states, and any generated design tokens beside the website values. Preserve the original design file and report if there is no existing design to import."
 
 func designPaths(req *linkv1.RecordDesignRequest) ([]string, error) {
 	if req == nil || !validCommit(req.GetCommit()) || !validPath(req.GetFile()) ||
@@ -201,8 +202,12 @@ func (s *Service) CreateDesignFile(ctx context.Context, req *connect.Request[web
 			}
 			return errChanged
 		}
+		message := createMessage
+		if req.Msg.GetImportExisting() {
+			message = importMessage
+		}
 		_, err = s.options.Agents.DeliverMessage(ctx, tx, p.machine, p.agent,
-			agents.MessageOrigin{Kind: webv1.MessageOrigin_MESSAGE_ORIGIN_LGTM_STUDIO}, createMessage)
+			agents.MessageOrigin{Kind: webv1.MessageOrigin_MESSAGE_ORIGIN_LGTM_STUDIO}, message)
 		if agents.CannotReceive(err) {
 			return errNoAgent
 		}

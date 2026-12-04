@@ -241,6 +241,15 @@ func scanHarness(ctx context.Context, def Definition, dirs []string, probe versi
 // is its exit status; the cause of one that could not start is the system's error number, such as
 // "text file busy", because the whole error names the path.
 func readVersion(ctx context.Context, def Definition, path, home string, env []string) (string, Problem, string) {
+	if def.Name == Antigravity {
+		private, err := os.MkdirTemp("", "lgtm-agy-version-")
+		if err != nil {
+			return "", ProblemFailed, causeNoStart
+		}
+		defer os.RemoveAll(private)
+		home = private
+		env = []string{env[0], "HOME=" + home, "LANG=C", "AGY_CLI_DISABLE_AUTO_UPDATE=true"}
+	}
 	cmd := exec.CommandContext(ctx, path, "--version")
 	cmd.Dir = home
 	cmd.Env = env

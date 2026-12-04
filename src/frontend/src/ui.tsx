@@ -15,8 +15,10 @@ import * as act from './actions';
 import { bindRealLeadActions, type LeadActions, type MessageReference } from './server/agent-actions';
 import { MESSAGE_FILES, attachmentsOffered, uploadAttachments, type AttachmentUpload } from './server/attachments';
 import type { LeadThread } from './server/agent-thread';
+import { placeOf } from './server/agent-records';
+import { failure as filesFailure, filesOffered } from './server/checkouts';
 import { SIGN_IN_HARNESSES, SignInMachineState, ofHarness, signInsOffered, stateOn, usableOn, useSignIns } from './server/signins';
-import { captureSession, type SessionScope } from './server/sync';
+import { captureSession, expireSession, type SessionScope } from './server/sync';
 import * as work from './server/work-records';
 // The recommendation and "Accept" of a request from the server, for BriefCard. Stage 2, part 9, sprint I.
 import { answerRequestOnServer, requestAnswerPending } from './server/agent-actions';
@@ -1006,13 +1008,32 @@ const statementItem = (x: { number: number; text: string }): ContextItem => ({
   label: x.text ? tx('board.composer.statement_text', { number: x.number, text: x.text }) : tx('board.composer.statement', { number: x.number }),
   reference: { _tag: 'statement', number: x.number },
 });
-function ContextPicker({ s, agent, onAdd, onClose }: { s: State; agent: Agent; onAdd: (x: ContextChoice) => void; onClose: () => void }) {
+function ContextPicker({ s, agent, withFiles, onAdd, onClose }: { s: State; agent: Agent; withFiles: boolean; onAdd: (x: ContextChoice) => void; onClose: () => void }) {
   // A message to an agent of the server names tasks of the agent's project, and a message to a lead also
-  // statements of the project's end result. Files wait for the Files view.
+  // statements of the project's end result.
   const fromServer = !!s.server.agentMode;
   const withStatements = fromServer && isLeadRole(agent);
   const [q, setQ] = useState('');
   const [found, setFound] = useState<ContextItem[]>([]);
+  const [fileSearch, setFileSearch] = useState<{ query: string; paths: string[]; error?: string }>();
+  const query = q.trim();
+  useEffect(() => {
+    if (!withFiles || !query || new TextEncoder().encode(query).length > 256) return;
+    const scope = captureSession();
+    if (!scope) return;
+    const controller = new AbortController();
+    const signal = AbortSignal.any([scope.signal, controller.signal]);
+    const timer = setTimeout(() => {
+      void scope.clients.files.searchFiles({ checkout: { place: { case: 'agentId', value: agent.id } }, query, limit: 8 }, { signal })
+        .then(({ paths }) => { if (!signal.aborted) setFileSearch({ query, paths }); }, (error) => {
+          if (signal.aborted) return;
+          expireSession(scope, error);
+          setFileSearch({ query, paths: [], error: filesFailure(error) });
+        });
+    }, 180);
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [withFiles, agent.id, query]);
+
   useEffect(() => {
     if (!liveMode.on) return;
     let active = true;
@@ -1028,9 +1049,15 @@ function ContextPicker({ s, agent, onAdd, onClose }: { s: State; agent: Agent; o
     .filter((x) => !x.removed).map(statementItem) : [];
   const S = serverStatements.filter(match).slice(0, 8);
   const T = fromServer ? serverTasks.filter(match).slice(0, 8) : liveMode.on ? found.filter((x) => x.reference!._tag === 'task') : tasks.filter(match).slice(0, 6);
-  const F = fromServer ? [] : liveMode.on ? found.filter((x) => x.reference!._tag === 'file') : files.filter(match).slice(0, 6);
+  const result = withFiles && query && fileSearch?.query === query ? fileSearch : undefined;
+  const F: ContextItem[] = fromServer ? (result?.paths ?? []).map((path) => ({
+    k: path, label: path, icon: 'file-code', reference: { _tag: 'file', checkoutAgentId: agent.id, path },
+  })) : liveMode.on ? found.filter((x) => x.reference!._tag === 'file') : files.filter(match).slice(0, 6);
+  const searching = withFiles && !!query && new TextEncoder().encode(query).length <= 256 && !result;
   useKey((e) => { if (e.key === 'Escape') { e.stopPropagation(); onClose(); } }, []);
-  const search = withStatements ? tx('board.composer.search_tasks_and_statements') : fromServer ? tx('board.composer.search_tasks') : tx('ui.context_picker.search_tasks_and_files');
+  const search = withFiles && withStatements ? tx('board.composer.search_tasks_statements_and_files')
+    : withStatements ? tx('board.composer.search_tasks_and_statements')
+      : fromServer && !withFiles ? tx('board.composer.search_tasks') : tx('ui.context_picker.search_tasks_and_files');
   const row = (x: ContextItem) => <button type="button" key={x.k} class="menu-item" onClick={() => onAdd(liveMode.on || fromServer ? x : x.k)}>
     <Icon name={x.icon} size={14} />
     <span class="truncate">{x.label}</span>
@@ -1043,7 +1070,9 @@ function ContextPicker({ s, agent, onAdd, onClose }: { s: State; agent: Agent; o
     {S.length > 0 && <><div class="menu-label">{tx('board.composer.statements')}</div>{S.map(row)}</>}
     {T.length > 0 && <><div class="menu-label">{tx('ui.context_picker.tasks')}</div>{T.map(row)}</>}
     {F.length > 0 && <><div class="menu-label">{tx('ui.context_picker.files')}</div>{F.map(row)}</>}
-    {!S.length && !T.length && !F.length && <div class="menu-label">{tx('ui.context_picker.nothing_matches_q', { q })}</div>}
+    {searching && <div class="menu-label" role="status">{tx('ui.context_picker.searching_files')}</div>}
+    {result?.error && <div class="menu-label" role="status">{result.error}</div>}
+    {!searching && !result?.error && !S.length && !T.length && !F.length && <div class="menu-label">{tx('ui.context_picker.nothing_matches_q', { q })}</div>}
   </div>;
 }
 // Files and images go with a message. They come from the paperclip button, a drop on the
@@ -1152,6 +1181,7 @@ export function Composer({ s, agentId, center, bare = false, leadActions }: Comp
   useEffect(() => { setCtx([]); setPicking(false); setFiles([]); smalls.current.clear(); uploaded.current.clear(); }, [agentId]);
   // On the server, a message names tasks of the agent's project. The project's tasks load while the owner picks them.
   const taskRefs = !!leadActions && !!s.server.agentMode;
+  const fileRefs = taskRefs && filesOffered() && !!placeOf(a).worktreePath;
   work.useBoard(s, taskRefs && (picking || ctx.length > 0) && s.projects.some((p) => p.id === a.project) ? { projectId: a.project } : null);
   // A message to a lead also names statements of the end result. A statement that the owner asked about from the end result arrives as a chip.
   const statementRefs = taskRefs && isLeadRole(a);
@@ -1163,10 +1193,16 @@ export function Composer({ s, agentId, center, bare = false, leadActions }: Comp
     const items = work.takeAskedStatements(agentId).map((n) => statementItem(shown.find((x) => x.number === n) ?? { number: n, text: '' }));
     setCtx((cur) => [...cur, ...items.filter((x) => !cur.some((c) => typeof c !== 'string' && c.reference?._tag === 'statement' && c.k === x.k))]);
   }, [agentId, asked.join(',')]);
-  const referenced: work.MessageRef[] = ctx.flatMap((c): work.MessageRef[] => typeof c === 'string' ? []
-    : c.reference?._tag === 'task' ? [{ taskId: String(c.reference.id) }]
-      : c.reference?._tag === 'statement' ? [{ statementNumber: Number(c.reference.number) }] : []);
-  const sendingRefs = work.workBusy('send:' + agentId);
+  const messageReferences = (): MessageReference[] => ctx.flatMap((choice): MessageReference[] => {
+    if (typeof choice === 'string') return [];
+    const ref = choice.reference;
+    switch (ref?._tag) {
+      case 'task': return [{ target: { case: 'taskId', value: String(ref.id) } }];
+      case 'statement': return [{ target: { case: 'statementNumber', value: Number(ref.number) } }];
+      case 'file': return [{ target: { case: 'file', value: { checkoutAgentId: String(ref.checkoutAgentId), path: String(ref.path) } } }];
+      default: return [];
+    }
+  });
   const patch = (id: Id, ch: Partial<Attachment>) => setFiles((cur) => cur.map((x) => (x.id === id ? { ...x, ...ch } : x)));
   const addFiles = (list: FileList | File[]) => {
     if (leadActions && !attach) { unavailable(); return; }
@@ -1201,8 +1237,6 @@ export function Composer({ s, agentId, center, bare = false, leadActions }: Comp
   };
   const filesReady = (sendNow = false) => !!leadActions && files.length > 0 && !uploading && !files.some((f) => f.working) &&
     (leadActions.canSendFiles || (sendNow ? leadActions.canSubmitSendNow : leadActions.canSubmitDraft));
-  const messageReferences = (): MessageReference[] => referenced.map((r) => ({ target: r.taskId !== undefined
-    ? { case: 'taskId', value: r.taskId } : { case: 'statementNumber', value: r.statementNumber! } }));
   const sendFiles = async (actions: LeadActions, sendNow: boolean) => {
     const scope = captureSession();
     if (!filesReady(sendNow) || !scope) return;
@@ -1217,18 +1251,12 @@ export function Composer({ s, agentId, center, bare = false, leadActions }: Comp
   };
   const send = async (sendNow = false) => {
     if (leadActions && files.length) { await sendFiles(leadActions, sendNow); return; }
-    if (leadActions && sendNow) {
-      if (sendingRefs || !leadActions.canSubmitSendNow) return;
-      if (await leadActions.send([], messageReferences(), true)) { setCtx([]); setPicking(false); }
+    if (leadActions) {
+      if (!(sendNow ? leadActions.canSubmitSendNow : canSubmitDraft)) return;
+      if (await leadActions.send([], messageReferences(), sendNow)) { setCtx([]); setPicking(false); }
       return;
     }
-    if (leadActions && referenced.length) {
-      // A message that names tasks or statements carries their references, so the agent receives each one's words.
-      if (!leadActions.canSend || sendingRefs) return;
-      if (await work.sendWithReferences(agentId, leadActions.draft, referenced)) { leadActions.setDraft(''); setCtx([]); setPicking(false); }
-      return;
-    }
-    if (leadActions) { leadActions.send(); return; } if (!ready) return;
+    if (!ready) return;
     if (sendNow && !liveMode.on) act.stopReply(agentId);
     const sent = await act.sendMessage(agentId, draft, ctx, files.map(sentForm).map(({ file, small, working, useOriginal, ...f }) => f));
     if (liveMode.on && !sent) return; setCtx([]); setFiles([]); bump((n) => n + 1);
@@ -1240,8 +1268,9 @@ export function Composer({ s, agentId, center, bare = false, leadActions }: Comp
     const pos = (e.target as HTMLTextAreaElement).selectionStart; if (v[pos - 1] === '@' && (pos === 1 || /\s/.test(v[pos - 2]))) setPicking(true);
   };
   const onKey = (e: KeyboardEvent) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } };
-  const addCtx = (k: ContextChoice) => { setCtx((c) => (c.some((x) => ((x as ContextItem).k || x) === ((k as ContextItem).k || k)) ? c : [...c, k])); setPicking(false); if (!leadActions) act.setDraft(key, draft.replace(/@$/, '')); bump((n) => n + 1); ta.current?.focus(); };
-  const pickLabel = statementRefs ? tx('board.composer.add_a_task_or_a_statement') : taskRefs ? tx('board.composer.add_a_task') : tx('ui.composer.add_a_task_or_a_file');
+  const contextKey = (choice: ContextChoice) => typeof choice === 'string' ? choice : (choice.reference?._tag ?? '') + ':' + choice.k;
+  const addCtx = (k: ContextChoice) => { setCtx((c) => (c.some((x) => contextKey(x) === contextKey(k)) ? c : [...c, k])); setPicking(false); if (!leadActions) act.setDraft(key, draft.replace(/@$/, '')); bump((n) => n + 1); ta.current?.focus(); };
+  const pickLabel = fileRefs ? tx('ui.composer.add_a_task_or_a_file') : statementRefs ? tx('board.composer.add_a_task_or_a_statement') : taskRefs ? tx('board.composer.add_a_task') : tx('ui.composer.add_a_task_or_a_file');
   const h = HARNESSES[a.harness]!;
   const subs = s.subscriptions.filter((x) => x.harness === a.harness);
   const busyLine = liveMode.on && a.configuration?.status === 'pending' ? tx('ui.composer.model_and_effort_apply_from_the') : liveMode.on && ['refused', 'unsupported', 'unavailable'].includes(a.configuration?.status as string) ? a.configuration!.status + ': ' + (a.configuration!.reason || '') : pending ? tx('ui.composer.working_on_your_message') : (a.state === 'working' || a.state === 'waiting') && a.activity ? a.activity : null;
@@ -1250,7 +1279,7 @@ export function Composer({ s, agentId, center, bare = false, leadActions }: Comp
   const canSubmitDraft = leadActions?.canSubmitDraft ?? leadActions?.canSend;
   const showSendNow = leadActions ? cancelTurn !== undefined : !liveMode.on && (canStop || pending);
   const canSendNow = leadActions
-    ? !sendingRefs && (files.length ? filesReady(true) : leadActions.canSubmitSendNow)
+    ? (files.length ? filesReady(true) : leadActions.canSubmitSendNow)
     : !!ready;
   const bareStop = bare && a.state === 'working' && !ready;
   const machineId = leadActions ? a.failure?.machine || projectOf(s, a.project)?.machine : undefined;
@@ -1360,9 +1389,9 @@ export function Composer({ s, agentId, center, bare = false, leadActions }: Comp
     </div>}
     <div class={cx('composer', canAttach && over && 'drop')} style="position:relative" {...dropOn}>
       {canAttach && over && <div class="drop-note" aria-hidden="true"><Icon name="upload" size={16} />{tx('ui.composer.drop_to_attach')}</div>}
-      {(!leadActions || taskRefs) && picking && <ContextPicker s={s} agent={a} onAdd={addCtx} onClose={() => setPicking(false)} />}
+      {(!leadActions || taskRefs) && picking && <ContextPicker s={s} agent={a} withFiles={fileRefs} onAdd={addCtx} onClose={() => setPicking(false)} />}
       {(!leadActions || taskRefs) && ctx.length > 0 && <div class="ctx">
-        {ctx.map((c) => <span class="chip" key={(c as ContextItem).k || c}>
+        {ctx.map((c) => <span class="chip" key={contextKey(c)}>
         <span class="mono">{(c as ContextItem).label || c}</span>
         <button type="button" aria-label={tx('ui.composer.remove_c', { c: String((c as ContextItem).label || c) })} onClick={() => setCtx(ctx.filter((x) => x !== c))}>
           <Icon name="x" size={11} />
@@ -1387,8 +1416,8 @@ export function Composer({ s, agentId, center, bare = false, leadActions }: Comp
           {cancelTurn !== undefined && <button type="button" class="send stop" disabled={!leadActions.canCancel} aria-label={tx('ui.composer.stop_this_reply')} data-tip={tx('ui.composer.stop_this_reply')} data-tip-side="left" onClick={() => leadActions.cancel(cancelTurn)}>
             <Icon name="square" size={12} />
           </button>}
-          <button type="button" class="send" aria-label={tx('ui.composer.send')} aria-busy={sendingRefs || uploading}
-            disabled={files.length ? !filesReady() : !canSubmitDraft || sendingRefs || referenced.length > 0 && !leadActions.canSend} onClick={() => send()}>
+          <button type="button" class="send" aria-label={tx('ui.composer.send')} aria-busy={uploading}
+            disabled={files.length ? !filesReady() : !canSubmitDraft} onClick={() => send()}>
             <Icon name="arrow-up" size={15} />
           </button>
         </> : <>

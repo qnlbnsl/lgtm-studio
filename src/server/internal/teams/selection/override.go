@@ -32,7 +32,7 @@ func keyOf(row *webv1.ModelRow) RowKey {
 
 func SupportedHarness(harness string) bool {
 	switch harness {
-	case "claude", "codex", "gemini", "cursor":
+	case "claude", "codex", "antigravity", "cursor":
 		return true
 	}
 	return false

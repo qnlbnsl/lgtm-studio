@@ -285,7 +285,7 @@ func (s *Service) startProject(ctx context.Context, tx *store.Tx, msg *webv1.Cre
 
 func projectHarness(harness string) bool {
 	switch harness {
-	case "claude", "codex", "gemini", "cursor":
+	case "claude", "codex", "antigravity", "cursor":
 		return true
 	}
 	return false

@@ -30,6 +30,11 @@ func (l *Listener) serveFrame(f *frame) http.Handler {
 				Name: cookieName(f.port), Value: f.key, Path: "/", HttpOnly: true,
 				Secure: f.secure, SameSite: http.SameSiteLaxMode,
 			}
+			if f.secure {
+				// A website over HTTP embeds an HTTPS frame across schemeful sites.
+				own.SameSite = http.SameSiteNoneMode
+				own.Partitioned = true
+			}
 		case !fromAddress && sameKey(cookieKey(r, f.port), f.key):
 		default:
 			http.NotFound(w, r)

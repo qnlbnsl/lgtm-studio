@@ -39,7 +39,7 @@ type startSecret struct {
 // TestSecretReferenceFormsOfThePinnedReleases: Claude Code 0.113.0 expands ${NAME} in the env and
 // headers of a tool server. Codex 0.172.0 expands no reference inside a value. It forwards a named
 // variable only through the keys env_vars, bearer_token_env_var and env_http_headers, so a document
-// of Codex that names a secret is refused. Gemini and Cursor wait for part 7's preflight.
+// of Codex that names a secret is refused. Antigravity admits only its managed relay.
 func secretReferenceForm(harness, variable string) string {
 	switch harness {
 	case "", claudeHarness:

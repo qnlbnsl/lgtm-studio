@@ -3,8 +3,12 @@
 // The server keeps every sign-in of a harness, and a client receives it for each start. A sign-in
 // or attempt identifier is a lowercase UUID of 36 bytes. A Claude Code token and a key are one to
 // 4,096 bytes of printable ASCII without spaces. A session document is one to 32,768 bytes of
-// JSON: a Codex session holds an object tokens with access_token and refresh_token, and a Gemini
-// document holds a nonempty string refresh_token.
+// JavaScript Object Notation (JSON). A Codex session holds an object tokens with access_token
+// and refresh_token. An Antigravity session is an object with exactly two string fields,
+// oauth_token and credential_user_scope. Each is the canonical standard Base64 encoding of one
+// opaque credential file. Both decoded files must be nonempty and their combined size must be
+// at most 24,000 bytes. The receiver validates the document for the sign-in's harness and
+// rejects duplicate or unknown fields in an Antigravity session.
 //
 // GetSignInResponse and PutSignInRequest are the only link messages that hold a secret. Neither is
 // stored in the client's event buffer, the server's command table, or a log, and the server logs
@@ -25,7 +29,7 @@ message BeginSignIn {
   string attempt_id = 1;
   // The sign-in that the attempt signs in.
   string sign_in_id = 2;
-  // The harness slug: claude, codex, gemini or cursor.
+  // The harness slug: claude, codex, antigravity or cursor.
   string harness = 3;
   // How the machine signs in.
   SignInMethod method = 4;
@@ -38,6 +42,7 @@ message BeginSignIn {
 enum SignInMethod {
   SIGN_IN_METHOD_UNSPECIFIED = 0;
   // The harness's own sign-in program runs in a pseudo-terminal whose output the page shows.
+  // Antigravity handles personal and business Google account choice in this method.
   SIGN_IN_METHOD_TERMINAL = 1;
   // The harness's device sign-in shows an address and a code to the owner.
   SIGN_IN_METHOD_DEVICE_CODE = 2;
@@ -115,20 +120,19 @@ message GetSignInRequest {
 
 // GetSignInResponse holds the secret of a sign-in for this machine. It is never stored or logged.
 message GetSignInResponse {
+  reserved 5;
+
   // The revision of the secret, which grows with each change.
   uint64 revision = 1;
   // The secret. Exactly one is present.
   oneof material {
     // The long-lived token of a Claude Code subscription.
     string claude_token = 2;
-    // The machine's session document of any harness, such as Codex's auth.json or the
-    // .credentials.json of a Claude Code login folder.
+    // The machine's session document, including the pair of credential files for an Antigravity
+    // Google session. Only its owning machine can fetch it.
     bytes session_document = 3;
-    // A key of any harness: a Cursor key, a Gemini key, or a key of a vendor's programming
-    // interface.
+    // A key of the harness's vendor, such as a Cursor key or a Gemini programming interface key.
     string api_key = 4;
-    // The machine's Gemini session document.
-    bytes gemini_document = 5;
     // The secrets of a cloud platform sign-in.
     PlatformSecret platform = 6;
   }
@@ -136,7 +140,8 @@ message GetSignInResponse {
 
 // PlatformSecret holds the secrets of a cloud platform sign-in.
 message PlatformSecret {
-  // The platform: bedrock, vertex or foundry. A Gemini platform is vertex.
+  // The platform: bedrock, vertex or foundry. Antigravity uses vertex for Gemini Enterprise
+  // Agent Platform.
   string platform = 1;
   // The platform's variables, at most 16, from the fixed list of the platform.
   repeated SecretVariable variables = 2;
@@ -158,13 +163,15 @@ message SecretVariable {
 message PutSignInRequest {
   // The identifier of the sign-in.
   string sign_in_id = 1;
-  // The revision of the secret that the machine holds. The server refuses an older one.
+  // The revision of the secret that the machine holds. A renewal requires the current base
+  // revision. A stale renewal returns the current revision without storing the document.
   uint64 base_revision = 2;
-  // The attempt that produced the sign-in. Absent for a renewal and for a Gemini document.
+  // The attempt that produced the sign-in. Required for capture or explicit import. Absent for
+  // renewal of an existing machine session.
   optional string attempt_id = 3;
   // The secret. Exactly one is present.
   oneof document {
-    // A session document of any harness, such as Codex's auth.json or Gemini's document.
+    // The session document for this harness. An Antigravity write contains both credential files.
     bytes session_document = 4;
     // The token that claude setup-token printed in the sign-in terminal.
     string claude_token = 5;

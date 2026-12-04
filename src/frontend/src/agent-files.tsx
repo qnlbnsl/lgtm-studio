@@ -32,7 +32,7 @@ export { agentFilesOffered };
 const DOCUMENT_TITLE: Record<string, () => string> = {
   claude: () => t('agent_files.document.claude'),
   codex: () => t('agent_files.document.codex'),
-  gemini: () => t('agent_files.document.gemini'),
+  antigravity: () => t('agent_files.document.antigravity'),
   cursor: () => t('agent_files.document.cursor'),
 };
 const documentTitle = (harness: string): string => DOCUMENT_TITLE[harness]?.() ?? HARNESSES[harness]?.name ?? harness;
