@@ -50,6 +50,13 @@ func RegisterNotices(service *agents.Service) {
 // WorkerChanged stores the notice of one change of a worker for its lead. It runs in the write of
 // the change, which holds the lock of the machine.
 func (n *Notices) WorkerChanged(ctx context.Context, tx *store.Tx, change agents.WorkerChange) error {
+	if change.Kind == agents.WorkerWaiting {
+		text := waitNotice(change.Waiting)
+		if text == "" {
+			return nil
+		}
+		return n.sender.SendNotice(ctx, tx, change.MachineID, change.LeadID, change.WorkerID, cutNotice(text))
+	}
 	if change.ProjectLead {
 		return n.projectLeadChanged(ctx, tx, change)
 	}

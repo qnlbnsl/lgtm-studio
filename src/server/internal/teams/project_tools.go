@@ -397,9 +397,7 @@ func (p *Part) readProject(ctx context.Context, tx *store.Tx, repositories Repos
 		result.ConflictedPaths = merge.GetConflictedPaths()
 	}
 	for _, worker := range workers {
-		result.Workers = append(result.Workers, &linkv1.WorkerSummary{
-			WorkerId: worker.ID, Name: worker.Name, Role: workerRole(worker.Role), State: workerState(worker.State),
-		})
+		result.Workers = append(result.Workers, workerSummary(worker))
 	}
 	return result, nil
 }

@@ -11,6 +11,7 @@ import (
 	"connectrpc.com/connect"
 	"github.com/jackc/pgx/v5"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
@@ -242,8 +243,8 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 			return nil, err
 		}
 		result := &linkv1.ReadWorkerResult{
-			State: workerState(worker.State), Branch: worker.Branch, Folder: worker.Folder,
-			LastAnswer: answer, LastAnswerCut: cut,
+			State: summaryState(worker), Branch: worker.Branch, Folder: worker.Folder,
+			LastAnswer: answer, LastAnswerCut: cut, Wait: workerWait(worker.Wait),
 		}
 		if worker.ActiveTurn != nil && *worker.ActiveTurn > 0 {
 			result.ActiveTurn = proto.Uint64(uint64(*worker.ActiveTurn))
@@ -270,9 +271,7 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 		}
 		result := &linkv1.ListWorkersResult{Workers: make([]*linkv1.WorkerSummary, 0, len(workers))}
 		for _, worker := range workers {
-			result.Workers = append(result.Workers, &linkv1.WorkerSummary{
-				WorkerId: worker.ID, Name: worker.Name, Role: workerRole(worker.Role), State: workerState(worker.State),
-			})
+			result.Workers = append(result.Workers, workerSummary(worker))
 		}
 		return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_ListWorkers{ListWorkers: result}}, nil
 
@@ -311,6 +310,38 @@ func workerRole(role webv1.AgentRole) linkv1.WorkerRole {
 		return linkv1.WorkerRole_WORKER_ROLE_TEAM_LEAD
 	default:
 		return linkv1.WorkerRole_WORKER_ROLE_UNSPECIFIED
+	}
+}
+
+// workerSummary is one worker in a list, with what it waits for. Issue 1904.
+func workerSummary(worker agents.Worker) *linkv1.WorkerSummary {
+	return &linkv1.WorkerSummary{
+		WorkerId: worker.ID, Name: worker.Name, Role: workerRole(worker.Role), State: summaryState(worker),
+		Wait: workerWait(worker.Wait),
+	}
+}
+
+// summaryState is the state of the tools of a worker: waiting while a working worker waits for an
+// answer, and its stored state otherwise.
+func summaryState(worker agents.Worker) linkv1.WorkerState {
+	if worker.Wait != nil && worker.State == webv1.AgentState_AGENT_STATE_WORKING {
+		return linkv1.WorkerState_WORKER_STATE_WAITING
+	}
+	return workerState(worker.State)
+}
+
+// workerWait is the wait of the tools, or nil for a worker that does not wait.
+func workerWait(wait *agents.RequestWait) *linkv1.WorkerWait {
+	if wait == nil {
+		return nil
+	}
+	kind := linkv1.WorkerWaitKind_WORKER_WAIT_KIND_PERMISSION
+	if wait.Question {
+		kind = linkv1.WorkerWaitKind_WORKER_WAIT_KIND_QUESTION
+	}
+	return &linkv1.WorkerWait{
+		Kind: kind, Action: wait.Action, Text: wait.Text, Answerer: wait.Answerer,
+		AskedAt: timestamppb.New(wait.AskedAt), OpenRequests: uint32(wait.Open),
 	}
 }
 

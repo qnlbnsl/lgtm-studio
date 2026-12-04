@@ -36,6 +36,9 @@ type Limits struct {
 	Sweep time.Duration
 	// Stall is how long a working worker may store no output in a turn before its lead hears of it.
 	Stall time.Duration
+	// WaitFirst is the time from the beginning of a worker's wait to the first notice to its lead,
+	// and WaitRepeat the time between later notices while a worker still waits. Issue 1904.
+	WaitFirst, WaitRepeat time.Duration
 }
 
 // Service owns lead, thread, and harness choice records.
@@ -182,6 +185,8 @@ func NewService(db *store.Store, sessions *auth.Sessions, registry *machines.Reg
 	configured.Stop = cmp.Or(configured.Stop, stopCommandTTL)
 	configured.Sweep = cmp.Or(configured.Sweep, agentSweepInterval)
 	configured.Stall = cmp.Or(configured.Stall, workerStallAfter)
+	configured.WaitFirst = cmp.Or(configured.WaitFirst, waitNoticeFirst)
+	configured.WaitRepeat = cmp.Or(configured.WaitRepeat, waitNoticeRepeat)
 	return &Service{
 		store: db, sessions: sessions, registry: registry, commands: commands,
 		projects: projects, follower: follower, watchShutdown: shutdown, limits: configured,

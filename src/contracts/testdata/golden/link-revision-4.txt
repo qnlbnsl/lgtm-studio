@@ -171,6 +171,7 @@ message lgtm.link.v1.ReadWorkerResult
   5 folder string
   6 last_answer string
   7 last_answer_cut bool
+  8 wait lgtm.link.v1.WorkerWait
 message lgtm.link.v1.StopWorkerRequest
   1 worker_id string
 message lgtm.link.v1.StopWorkerResult
@@ -182,6 +183,22 @@ message lgtm.link.v1.WorkerSummary
   2 name string
   3 role lgtm.link.v1.WorkerRole
   4 state lgtm.link.v1.WorkerState
+  5 wait lgtm.link.v1.WorkerWait
+message lgtm.link.v1.WorkerWait
+  1 kind lgtm.link.v1.WorkerWaitKind
+  2 action lgtm.link.v1.RequestAction
+  3 text string
+  4 answerer lgtm.link.v1.WorkerWaitAnswerer
+  5 asked_at google.protobuf.Timestamp
+  6 open_requests uint32
+enum lgtm.link.v1.WorkerWaitKind
+  0 WORKER_WAIT_KIND_UNSPECIFIED
+  1 WORKER_WAIT_KIND_PERMISSION
+  2 WORKER_WAIT_KIND_QUESTION
+enum lgtm.link.v1.WorkerWaitAnswerer
+  0 WORKER_WAIT_ANSWERER_UNSPECIFIED
+  1 WORKER_WAIT_ANSWERER_OWNER
+  2 WORKER_WAIT_ANSWERER_LEAD
 enum lgtm.link.v1.WorkerRole
   0 WORKER_ROLE_UNSPECIFIED
   1 WORKER_ROLE_BUILDER
@@ -200,6 +217,7 @@ enum lgtm.link.v1.WorkerState
   3 WORKER_STATE_IDLE
   4 WORKER_STATE_STOPPED
   5 WORKER_STATE_FAILED
+  6 WORKER_STATE_WAITING
 message lgtm.link.v1.ToolRefusal
   1 kind lgtm.link.v1.ToolRefusalKind
   2 sentence string

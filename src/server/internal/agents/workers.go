@@ -922,6 +922,10 @@ const (
 	// WorkerStalled is a working worker that stored no output for the stall's time in its turn.
 	// The Agents part's sweep reports it.
 	WorkerStalled
+	// WorkerWaiting is a set of the lead's workers that wait for an answer to a request, which the
+	// sweep reports together on the schedule of the wait notices. WorkerID names the first of them,
+	// and Waiting names them all. Issue 1904.
+	WorkerWaiting
 )
 
 // WorkerChange is one change of a worker, passed to the registered function in the write that
@@ -944,6 +948,14 @@ type WorkerChange struct {
 	// started. WorkerID then names that lead, and LeadID names the repository agent. The worker
 	// queries leave such a lead out, so the notice names the project instead.
 	ProjectLead bool
+	// Waiting names the lead's waiting workers, for WorkerWaiting. It is a pointer, so that a
+	// change stays comparable.
+	Waiting *WaitingWorkers
+}
+
+// WaitingWorkers are the waiting workers of one lead, in the order they were started.
+type WaitingWorkers struct {
+	Workers []WaitingWorker
 }
 
 // WorkerChangeFunc receives the changes of workers in the write that applies each one. An error
@@ -992,6 +1004,9 @@ type Worker struct {
 	// the lead's worktree when the lead works in one, and the lead's folder otherwise. It is empty
 	// when the worktree was removed.
 	Folder string
+	// Wait is the oldest open request of a working worker that waits for an answer, or nil. Only
+	// the Service's ReadWorker and ListWorkers read it.
+	Wait *RequestWait
 }
 
 // Final reports whether the worker has stopped or failed.

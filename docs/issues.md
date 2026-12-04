@@ -815,7 +815,7 @@ Where: `src/client/internal/runner/guard_journal_read_test.go`, line 51, and the
 
 ## 1904. A lead is not told that its worker waits for the owner's answer
 
-Found on 2026-12-04 by reading the server, after two builders of the Herdr run waited unnoticed at a permission prompt. State: open, decided by the owner on 2026-12-04, not built.
+Found on 2026-12-04 by reading the server, after two builders of the Herdr run waited unnoticed at a permission prompt. State: open, decided by the owner on 2026-12-04, first part built on 2026-12-04.
 A worker's permission request reaches the owner on the website and as a notification.
 Its lead hears nothing, because a lead hears only of a worker's turn end, its end and its stall.
 The stall watch skips a worker with an open request, so the stall notice does not come either.
@@ -828,6 +828,10 @@ The owner decided on 2026-12-04 what must hold:
 - **A lead gets a notice only for a request that it can answer itself.** A request that only the owner can answer sends the lead no notice.
 - **Waiting workers are told together.** One notice names the count and the workers, in place of one notice for each worker.
 - **The owner gets reminders of a request that stays open,** through ntfy or email, and a reminder counts the waiting requests in one notification.
+
+The first part is built: `list_workers` and `read_worker` show a waiting worker, what it asked and who must answer, and a lead gets one notice that names all its waiting workers 2 minutes after the first wait began and again every 15 minutes while one still waits.
+Until a lead can answer requests, the notice covers requests that only the owner can answer, so that the lead knows why its worker stopped.
+The lead's answers and the owner's reminders are not built.
 
 A reading of the review session, which the owner has not confirmed: a lead's answer allows or denies once and makes no standing rule; a denying rule of the owner still wins; a request of the action Mode or Sandbox stays with the owner; and a request that a lead leaves unanswered also stays open for the owner.
 A design must still name which requests a level lets a lead answer, the time before the first reminder, and the time between reminders.

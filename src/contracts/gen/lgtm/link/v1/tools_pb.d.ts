@@ -41,10 +41,10 @@
 import type { GenEnum, GenFile, GenMessage } from "@bufbuild/protobuf/codegenv2";
 import type { Message } from "@bufbuild/protobuf";
 import type { PermissionLevel } from "./agents_pb.js";
+import type { QuestionOption, RequestAction } from "./requests_pb.js";
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
 import type { RunState } from "./actions_pb.js";
 import type { TestScope, TestSource } from "./tests_pb.js";
-import type { QuestionOption } from "./requests_pb.js";
 
 /**
  * Describes the file lgtm/link/v1/tools.proto.
@@ -1113,6 +1113,13 @@ export declare type ReadWorkerResult = Message<"lgtm.link.v1.ReadWorkerResult"> 
    * @generated from field: bool last_answer_cut = 7;
    */
   lastAnswerCut: boolean;
+
+  /**
+   * What the worker waits for. Present only when its state is waiting.
+   *
+   * @generated from field: lgtm.link.v1.WorkerWait wait = 8;
+   */
+  wait?: WorkerWait | undefined;
 };
 
 /**
@@ -1222,6 +1229,13 @@ export declare type WorkerSummary = Message<"lgtm.link.v1.WorkerSummary"> & {
    * @generated from field: lgtm.link.v1.WorkerState state = 4;
    */
   state: WorkerState;
+
+  /**
+   * What the worker waits for. Present only when its state is waiting.
+   *
+   * @generated from field: lgtm.link.v1.WorkerWait wait = 5;
+   */
+  wait?: WorkerWait | undefined;
 };
 
 /**
@@ -1229,6 +1243,63 @@ export declare type WorkerSummary = Message<"lgtm.link.v1.WorkerSummary"> & {
  * Use `create(WorkerSummarySchema)` to create a new message.
  */
 export declare const WorkerSummarySchema: GenMessage<WorkerSummary>;
+
+/**
+ * WorkerWait is the oldest open request of a worker that waits for an answer. Issue 1904.
+ *
+ * @generated from message lgtm.link.v1.WorkerWait
+ */
+export declare type WorkerWait = Message<"lgtm.link.v1.WorkerWait"> & {
+  /**
+   * Whether the worker asks for a permission or asks a question.
+   *
+   * @generated from field: lgtm.link.v1.WorkerWaitKind kind = 1;
+   */
+  kind: WorkerWaitKind;
+
+  /**
+   * The action of a permission request. Unspecified for a question.
+   *
+   * @generated from field: lgtm.link.v1.RequestAction action = 2;
+   */
+  action: RequestAction;
+
+  /**
+   * The request's short text as the website shows it: a permission's title, or the question's
+   * header or text. One line, without control characters, at most 256 bytes, cut at a complete
+   * character.
+   *
+   * @generated from field: string text = 3;
+   */
+  text: string;
+
+  /**
+   * Who must answer the request.
+   *
+   * @generated from field: lgtm.link.v1.WorkerWaitAnswerer answerer = 4;
+   */
+  answerer: WorkerWaitAnswerer;
+
+  /**
+   * When the worker asked.
+   *
+   * @generated from field: google.protobuf.Timestamp asked_at = 5;
+   */
+  askedAt?: Timestamp | undefined;
+
+  /**
+   * The number of the worker's open requests, at least 1.
+   *
+   * @generated from field: uint32 open_requests = 6;
+   */
+  openRequests: number;
+};
+
+/**
+ * Describes the message lgtm.link.v1.WorkerWait.
+ * Use `create(WorkerWaitSchema)` to create a new message.
+ */
+export declare const WorkerWaitSchema: GenMessage<WorkerWait>;
 
 /**
  * ToolRefusal is the server's refusal of a tool call, which the agent reads.
@@ -5047,6 +5118,69 @@ export enum MessageWorkerDelivery {
 export declare const MessageWorkerDeliverySchema: GenEnum<MessageWorkerDelivery>;
 
 /**
+ * WorkerWaitKind is what a waiting worker asked for.
+ *
+ * @generated from enum lgtm.link.v1.WorkerWaitKind
+ */
+export enum WorkerWaitKind {
+  /**
+   * @generated from enum value: WORKER_WAIT_KIND_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * The worker asks for a permission.
+   *
+   * @generated from enum value: WORKER_WAIT_KIND_PERMISSION = 1;
+   */
+  PERMISSION = 1,
+
+  /**
+   * The worker asks a question.
+   *
+   * @generated from enum value: WORKER_WAIT_KIND_QUESTION = 2;
+   */
+  QUESTION = 2,
+}
+
+/**
+ * Describes the enum lgtm.link.v1.WorkerWaitKind.
+ */
+export declare const WorkerWaitKindSchema: GenEnum<WorkerWaitKind>;
+
+/**
+ * WorkerWaitAnswerer is who must answer a worker's request.
+ *
+ * @generated from enum lgtm.link.v1.WorkerWaitAnswerer
+ */
+export enum WorkerWaitAnswerer {
+  /**
+   * @generated from enum value: WORKER_WAIT_ANSWERER_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * Only the owner can answer the request.
+   *
+   * @generated from enum value: WORKER_WAIT_ANSWERER_OWNER = 1;
+   */
+  OWNER = 1,
+
+  /**
+   * The lead may answer the request, because its level allows it. No request has this answerer
+   * until leads can answer requests.
+   *
+   * @generated from enum value: WORKER_WAIT_ANSWERER_LEAD = 2;
+   */
+  LEAD = 2,
+}
+
+/**
+ * Describes the enum lgtm.link.v1.WorkerWaitAnswerer.
+ */
+export declare const WorkerWaitAnswererSchema: GenEnum<WorkerWaitAnswerer>;
+
+/**
  * WorkerRole is the role a lead gives a worker.
  *
  * @generated from enum lgtm.link.v1.WorkerRole
@@ -5175,6 +5309,13 @@ export enum WorkerState {
    * @generated from enum value: WORKER_STATE_FAILED = 5;
    */
   FAILED = 5,
+
+  /**
+   * The worker is answering a turn and waits for an answer to a request.
+   *
+   * @generated from enum value: WORKER_STATE_WAITING = 6;
+   */
+  WAITING = 6,
 }
 
 /**

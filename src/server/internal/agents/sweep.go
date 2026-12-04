@@ -75,6 +75,12 @@ ORDER BY machine_id`, now)
 			return err
 		}
 		machineIDs = append(machineIDs, watched...)
+		// The machines of leads whose workers wait, or that were told of a wait. Issue 1904.
+		waiting, err := s.waitMachines(ctx, tx)
+		if err != nil {
+			return err
+		}
+		machineIDs = append(machineIDs, waiting...)
 		slices.Sort(machineIDs)
 		machineIDs = slices.Compact(machineIDs)
 		return nil
@@ -142,6 +148,9 @@ ORDER BY id`, machineID, checkedAt)
 			return err
 		}
 		if err := s.watchStalls(ctx, tx, machine, checkedAt, rules); err != nil {
+			return err
+		}
+		if err := s.watchWaits(ctx, tx, machineID, checkedAt); err != nil {
 			return err
 		}
 		return s.sendWaitingNotices(ctx, tx, machineID, "")
