@@ -4,7 +4,8 @@
 // grows, starts a run with a request key, and reads the evidence of a merge that waits for the owner.
 // The failed-full-run mark and the current checks of Status are derived here from the runs and their roles.
 import { useEffect, useState } from 'preact/hooks';
-import { timestampMs, type Timestamp } from '@bufbuild/protobuf/wkt';
+import { fromJson } from '@bufbuild/protobuf';
+import { timestampMs, ValueSchema, type Timestamp } from '@bufbuild/protobuf/wkt';
 import type { CallOptions } from '@connectrpc/connect';
 import {
   ActionRole, ActionService, RunState,
@@ -16,6 +17,7 @@ import { agentActionUnresolved } from './agent-copy';
 import { expireSession, type SessionScope } from './sync';
 import { t } from '../texts';
 import { placeKey, type Place } from './checkouts';
+import type { DispatchValues } from './action-inputs';
 
 export type { Place };
 
@@ -191,9 +193,17 @@ export async function listActions(scope: SessionScope, place: Place): Promise<Ac
   return reply.actions;
 }
 /** Runs one action file of a project or repository. The run is the server's record of it. */
-export async function runAction(scope: SessionScope, place: Place, path: string): Promise<ActionRun | undefined> {
-  const reply = await keyed(scope, JSON.stringify(['run', placeKey(place), path]), (options) => scope.clients.actions.runAction({ ...place, path }, options));
+export async function runAction(scope: SessionScope, place: Place, path: string, values: DispatchValues = {}): Promise<ActionRun | undefined> {
+  const entries = Object.entries(values).sort(([a], [b]) => a.localeCompare(b));
+  const inputs = Object.fromEntries(entries.map(([name, value]) => [name, fromJson(ValueSchema, value)]));
+  const reply = await keyed(scope, JSON.stringify(['run', placeKey(place), path, entries]),
+    (options) => scope.clients.actions.runAction({ ...place, path, inputs }, options));
   return reply.run;
+}
+/** Requests a stop. The run watch reports when the run has ended. */
+export async function cancelActionRun(scope: SessionScope, runId: string): Promise<void> {
+  await keyed(scope, JSON.stringify(['cancel', runId]),
+    (options) => scope.clients.actions.cancelActionRun({ runId }, options));
 }
 /** Reads the log of one step from an offset. */
 export const readActionLog = (scope: SessionScope, runId: string, job: number, step: number, offset: bigint): Promise<ReadActionLogResponse> =>

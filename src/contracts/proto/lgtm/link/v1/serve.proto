@@ -9,6 +9,7 @@ syntax = "proto3";
 
 package lgtm.link.v1;
 
+import "google/protobuf/struct.proto";
 import "google/protobuf/timestamp.proto";
 
 option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1;linkv1";
@@ -920,6 +921,22 @@ message ActionFile {
   string manual_event = 9;
   // The default dispatch inputs encoded as a JSON object.
   bytes dispatch_defaults = 10;
+  // The declared workflow_dispatch inputs, in workflow order.
+  repeated DispatchInput dispatch_inputs = 11;
+}
+
+// DispatchInput describes a value the owner can give when starting a workflow.
+message DispatchInput {
+  // The input's identifier.
+  string name = 1;
+  // The declared type: string, boolean, number, choice, or environment.
+  string type = 2;
+  // True if the workflow requires a value.
+  bool required = 3;
+  // The default declared in the workflow. Absent when none is declared.
+  google.protobuf.Value default_value = 4;
+  // The declared choice options, in workflow order.
+  repeated string options = 5;
 }
 
 // ActionJob is one job of an action file. Sprint F.

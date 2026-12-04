@@ -21,6 +21,7 @@ import (
 	"unicode/utf8"
 
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/structpb"
 	"gopkg.in/yaml.v3"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -205,7 +206,10 @@ func Parse(relative string, data []byte) *Workflow {
 		file.ManualEvent = w.Event
 		if declaresEvent(on, "workflow_dispatch") {
 			file.ManualEvent = "workflow_dispatch"
-			file.DispatchDefaults, _ = json.Marshal(dispatchDefaults(mapValue(mapValue(on, "workflow_dispatch"), "inputs")))
+			inputs := mapValue(mapValue(on, "workflow_dispatch"), "inputs")
+			defaults := dispatchDefaults(inputs)
+			file.DispatchDefaults, _ = json.Marshal(defaults)
+			file.DispatchInputs = dispatchInputs(inputs, defaults)
 		}
 	}
 	unsupported := func(entry string) {
@@ -681,6 +685,40 @@ func dispatchDefaults(inputs *yaml.Node) map[string]any {
 		values[id] = value
 	}
 	return values
+}
+
+// dispatchInputs lists the fields the owner can fill, and distinguishes explicit defaults from
+// the implicit values used when a run starts.
+func dispatchInputs(inputs *yaml.Node, defaults map[string]any) []*linkv1.DispatchInput {
+	if inputs == nil || inputs.Kind != yaml.MappingNode {
+		return nil
+	}
+	fields := make([]*linkv1.DispatchInput, 0, len(inputs.Content)/2)
+	for i := 0; i+1 < len(inputs.Content); i += 2 {
+		name, spec := inputs.Content[i].Value, inputs.Content[i+1]
+		field := &linkv1.DispatchInput{Name: name, Type: scalarValue(mapValue(spec, "type"))}
+		if field.Type == "" {
+			field.Type = "string"
+		}
+		if required := mapValue(spec, "required"); required != nil {
+			_ = required.Decode(&field.Required)
+		}
+		if mapValue(spec, "default") != nil {
+			switch value := defaults[name].(type) {
+			case bool, int, int64, uint64, float64, string:
+				field.DefaultValue, _ = structpb.NewValue(value)
+			}
+		}
+		if options := mapValue(spec, "options"); field.Type == "choice" && options != nil && options.Kind == yaml.SequenceNode {
+			for _, option := range options.Content {
+				if option.Kind == yaml.ScalarNode {
+					field.Options = append(field.Options, option.Value)
+				}
+			}
+		}
+		fields = append(fields, field)
+	}
+	return fields
 }
 
 func matrixExpression(node *yaml.Node) bool {

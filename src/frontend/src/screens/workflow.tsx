@@ -6,7 +6,7 @@ import { PHASES, byId, agentOf, agentsOfTeam, sprintsOf, answerableRequests, tea
 import { ACTIONS, actionPath, type ActionFile } from '../actions-data';
 import * as act from '../actions';
 import { recordedPhaseTimes, type PhaseTime } from '../live/workflow';
-import { Avatar, Back, Empty, Menu } from '../ui';
+import { Avatar, Back, Dialog, Empty, Menu } from '../ui';
 import { ProjectSettingRow, Section, ServerWorkflowSettings, Switch, markSaved } from './service';
 import type { ComponentChildren } from 'preact';
 import type { Agent, Id, Ms, Project, Route, State } from '../types';
@@ -16,6 +16,7 @@ import { ProjectMergeState } from '@lgtm/api/projects';
 import * as work from '../server/work-records';
 import { MoveActor, PhaseScope, SprintLane, type OwnerMove, type PhaseOutput, type WireSprint } from '../server/work-records';
 import * as actions from '../server/actions';
+import { dispatchDefault, dispatchValues, type DispatchValues } from '../server/action-inputs';
 import * as checkouts from '../server/checkouts';
 import { captureSession, projectRecord, reason } from '../server/sync';
 import { failure as settingsFailure, projectSettings, setProjectSettings, type ProjectSettings } from '../server/settings';
@@ -968,6 +969,7 @@ function ServerRuns({ s, place, project, folderId, route }: ServerActionsProps) 
   const { runs, ready } = actions.useActionRuns(scope, place);
   const { files, error } = useActionFiles(place);
   const [starting, setStarting] = useState(false);
+  const [dispatch, setDispatch] = useState<actions.ActionFile>();
   const chosen = route.query.get('action'); const rid = route.query.get('run');
   const testsView = project && route.query.get('view') === 'tests' && testsOffered();
   const show = (q: Record<string, string | null>) => { const n = new URLSearchParams(); for (const [k, v] of Object.entries(q)) if (v) n.set(k, v); swap(`${base}/actions${n.size ? '?' + n : ''}`); };
@@ -977,19 +979,23 @@ function ServerRuns({ s, place, project, folderId, route }: ServerActionsProps) 
   const name = (path: string) => { const f = fileOf(path); return f ? actions.nameOf(f) : runs.find((r) => r.path === path)?.name || actions.slugOf(path); };
   const shown = runs.filter((r) => !chosen || actions.slugOf(r.path) === chosen);
   const sel = shown.find((r) => r.id === rid) ?? shown[0];
-  const start = async (f: actions.ActionFile) => {
+  const runnable = (files ?? []).filter((f) => f.unsupported.length === 0);
+  const start = async (f: actions.ActionFile, values?: DispatchValues) => {
     if (!scope || starting) return;
     setStarting(true);
     try {
-      const run = await actions.runAction(scope, place, f.path);
-      if (run && scope.isCurrent()) show({ run: run.id });
+      const run = await actions.runAction(scope, place, f.path, values);
+      if (scope.isCurrent()) {
+        setDispatch(undefined);
+        if (run) show({ run: run.id });
+      }
     } catch (e) {
       if (scope.isCurrent()) act.toast(reason(e), 'error');
     } finally {
       setStarting(false);
     }
   };
-  const bar = <div class="wf-bar">
+  const bar = <><div class="wf-bar">
     <Back path={route.path} />
     <div class="seg">
       <button type="button" aria-pressed={!chosen && !testsView} onClick={() => show({})}>
@@ -1003,10 +1009,17 @@ function ServerRuns({ s, place, project, folderId, route }: ServerActionsProps) 
       {project && testsOffered() && <button type="button" aria-pressed={testsView} onClick={() => show({ view: 'tests' })}>{tx('action_runs.test_runs')}</button>}
     </div>
     <span class="grow" />
-    <Menu class="btn" label={tx('workflow.runs.run_an_action')} align="end" width={248} disabled={project?.archived || starting || !files?.length}
+    <Menu class="btn" label={tx('workflow.runs.run_an_action')} align="end" width={248} disabled={project?.archived || starting || !runnable.length}
       trigger={<><Icon name="play" size={13} />{tx('workflow.runs.run_action')}<Icon name="chevron-down" size={13} /></>}
-      items={(files ?? []).map((f) => ({ label: actions.nameOf(f), hint: f.path.split('/').pop(), onSelect: () => void start(f) }))} />
-  </div>;
+      items={runnable.map((f) => ({
+        label: actions.nameOf(f), hint: f.path.split('/').pop(),
+        onSelect: () => { if (f.dispatchInputs.length) setDispatch(f); else void start(f); },
+      }))} />
+  </div>
+    {dispatch && <DispatchDialog file={dispatch} pending={starting}
+      close={() => { if (!starting) setDispatch(undefined); }}
+      start={(values) => void start(dispatch, values)} />}
+  </>;
   if (testsView) return <>
     <div class="wf-body wf-wide" style="padding-bottom:0">{bar}</div>
     <ServerActions s={s} project={project} route={route} />
@@ -1050,6 +1063,33 @@ function ServerRuns({ s, place, project, folderId, route }: ServerActionsProps) 
     </div>
   </div>;
 }
+function DispatchDialog({ file, pending, close, start }: {
+  file: actions.ActionFile; pending: boolean; close: () => void; start: (values: DispatchValues) => void;
+}) {
+  return <Dialog title={tx('action_runs.dispatch.title', { name: actions.nameOf(file) })} size="narrow" onClose={close}
+    onSubmit={(e) => { if (!pending) start(dispatchValues(file.dispatchInputs, new FormData(e.currentTarget as HTMLFormElement))); }} foot={<>
+      <button type="button" class="btn" disabled={pending} onClick={close}>{tx('action_runs.dispatch.cancel')}</button>
+      <button type="submit" class="btn primary" disabled={pending} aria-busy={pending}>{tx('workflow.runs.run_action')}</button>
+    </>}>
+    {file.dispatchInputs.map((field, index) => {
+      const id = `dispatch-input-${index}`;
+      const initial = dispatchDefault(field);
+      const attributes = { id, name: field.name, required: field.required, disabled: pending, class: 'input' };
+      return <div class="field" key={field.name}>
+        <label for={id}>{field.name}{field.required && <span aria-hidden="true"> *</span>}</label>
+        {field.type === 'boolean' || field.type === 'choice' ? <select {...attributes}>
+          <option value=""></option>
+          {field.type === 'boolean' ? <>
+            <option value="true" selected={initial === 'true'}>{tx('action_runs.dispatch.true')}</option>
+            <option value="false" selected={initial === 'false'}>{tx('action_runs.dispatch.false')}</option>
+          </> : field.options.map((option) => <option key={option} value={option} selected={initial === option}>{option}</option>)}
+        </select> : field.type === 'number'
+          ? <input {...attributes} defaultValue={initial} type="number" step="any" />
+          : <input {...attributes} defaultValue={initial} type="text" />}
+      </div>;
+    })}
+  </Dialog>;
+}
 /** The triggers of an action file, and its jobs with their steps. */
 function ActionOutline({ a }: { a: actions.ActionFile }) {
   return <div class="col" style="gap:4px;font-size:var(--text-xs)" aria-label={tx('action_runs.outline', { name: actions.nameOf(a) })}>
@@ -1064,6 +1104,18 @@ function ActionOutline({ a }: { a: actions.ActionFile }) {
 }
 /** One run: its outcome, counts, commit, branch and times, its jobs with their steps and logs, and its failed tests. */
 function ServerRunDetail({ r, now, file, openFile }: { r: actions.ActionRun | undefined; now: number; file: actions.ActionFile | undefined; openFile: (path: string) => string }) {
+  const [stopping, setStopping] = useState(false);
+  const stop = async (runId: string) => {
+    const scope = captureSession();
+    if (!scope || stopping) return;
+    setStopping(true);
+    try {
+      await actions.cancelActionRun(scope, runId);
+    } catch (e) {
+      setStopping(false);
+      if (scope.isCurrent()) act.toast(reason(e), 'error');
+    }
+  };
   const jobs = r?.jobs ?? [];
   const firstBad = jobs.findIndex((j) => { const t = runTone(j.state); return t === 'fail' || t === 'run'; });
   const [ji, setJi] = useState(Math.max(0, firstBad));
@@ -1098,6 +1150,10 @@ function ServerRunDetail({ r, now, file, openFile }: { r: actions.ActionRun | un
         {ago(at, now) === 'now' ? tx('workflow.run_detail.just_now') : tx('workflow.run_detail.ago', { ago: ago(at, now) })}
       </span>
       <a class="link mono" href={href(openFile(r.path))}>{r.path}</a>
+      {(r.state === actions.RunState.QUEUED || r.state === actions.RunState.RUNNING) &&
+        <button type="button" class="btn sm" disabled={stopping} aria-busy={stopping} onClick={() => void stop(r.id)}>
+          <Icon name="square" size={12} />{tx(stopping ? 'action_runs.stopping' : 'action_runs.stop')}
+        </button>}
       {r.reason && <span class={cx(t === 'fail' ? 'error-text' : 'muted')}>{r.reason}</span>}
     </div>}
     <div class="wf-jobs">

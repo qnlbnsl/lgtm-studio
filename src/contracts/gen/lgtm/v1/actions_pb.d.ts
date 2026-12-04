@@ -175,6 +175,13 @@ export declare type ActionFile = Message<"lgtm.v1.ActionFile"> & {
    * @generated from field: repeated string unsupported = 5;
    */
   unsupported: string[];
+
+  /**
+   * The declared workflow_dispatch inputs, in workflow order.
+   *
+   * @generated from field: repeated lgtm.v1.DispatchInput dispatch_inputs = 6;
+   */
+  dispatchInputs: DispatchInput[];
 };
 
 /**
@@ -182,6 +189,54 @@ export declare type ActionFile = Message<"lgtm.v1.ActionFile"> & {
  * Use `create(ActionFileSchema)` to create a new message.
  */
 export declare const ActionFileSchema: GenMessage<ActionFile>;
+
+/**
+ * DispatchInput describes a value the owner can give when starting a workflow.
+ *
+ * @generated from message lgtm.v1.DispatchInput
+ */
+export declare type DispatchInput = Message<"lgtm.v1.DispatchInput"> & {
+  /**
+   * The input's identifier.
+   *
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * The declared type: string, boolean, number, choice, or environment.
+   *
+   * @generated from field: string type = 2;
+   */
+  type: string;
+
+  /**
+   * True if the workflow requires a value.
+   *
+   * @generated from field: bool required = 3;
+   */
+  required: boolean;
+
+  /**
+   * The default declared in the workflow. Absent when none is declared.
+   *
+   * @generated from field: google.protobuf.Value default_value = 4;
+   */
+  defaultValue?: Value | undefined;
+
+  /**
+   * The declared choice options, in workflow order.
+   *
+   * @generated from field: repeated string options = 5;
+   */
+  options: string[];
+};
+
+/**
+ * Describes the message lgtm.v1.DispatchInput.
+ * Use `create(DispatchInputSchema)` to create a new message.
+ */
+export declare const DispatchInputSchema: GenMessage<DispatchInput>;
 
 /**
  * ActionJob is one job of an action file.
