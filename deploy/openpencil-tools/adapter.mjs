@@ -6,7 +6,7 @@ export const maxDocument = 64 * 1024 * 1024;
 const maxResult = 48 * 1024;
 const maxRequest = maxResult + 1024;
 
-export function makePencilHandler(definitions, run) {
+export function makePencilHandler(definitions, run, inspectFonts) {
   const tools = new Map(definitions
     .filter((tool) => tool.availability === 'default' && tool.capabilities.length > 0 &&
       tool.capabilities.every((capability) => capability === 'document:read' || capability === 'document:write'))
@@ -27,14 +27,19 @@ export function makePencilHandler(definitions, run) {
       }
       const input = JSON.parse(raw);
       const file = form.get('document');
+      const validDocument = file instanceof File &&
+        ['document.fig', 'document.pen'].includes(file.name) && file.size <= maxDocument;
+      if (input.operation === 'inspect_fonts') {
+        if (!validDocument) return refused('The OpenPencil document could not be read.');
+        return reply(await inspectFonts(file, request.signal));
+      }
       const tool = tools.get(input.tool);
       if (input.operation === 'list' && file === null) {
         return reply([...tools.values()].map(({ name, effect }) => ({ name, effect })));
       }
       if (!tool) return refused('This OpenPencil tool is not available for a registered design.');
       if (input.operation === 'describe' && file === null) return reply(tool);
-      if (input.operation !== 'call' || !(file instanceof File) ||
-          !['document.fig', 'document.pen'].includes(file.name) || file.size > maxDocument ||
+      if (input.operation !== 'call' || !validDocument ||
           !input.arguments || typeof input.arguments !== 'object' || Array.isArray(input.arguments)) {
         return refused('The OpenPencil call could not be read.');
       }
@@ -80,16 +85,27 @@ async function boundedOutput(stream) {
 
 // The CLI runs the same document tool implementations as the upstream Model Context Protocol server.
 export async function runPinnedTool(tool, args, file, save, signal) {
+  const cli = fileURLToPath(new URL('../cli/dist/index.mjs', import.meta.url));
+  const command = [cli, 'tool', 'call', tool, file.name, '--args-file', 'arguments.json', '--json',
+    ...(save ? ['--output', 'edited.fig'] : [])];
+  return runDocument(file, command, signal, { args, save });
+}
+
+export async function runFontInspection(file, signal) {
+  const script = fileURLToPath(new URL('./fonts.mjs', import.meta.url));
+  const { result } = await runDocument(file, [script, file.name], signal);
+  return result;
+}
+
+async function runDocument(file, command, signal, { args, save } = {}) {
   const dir = await mkdtemp('/tmp/openpencil-');
   let child;
   let timer;
   const stop = () => child?.kill('SIGKILL');
   try {
     await writeFile(join(dir, file.name), new Uint8Array(await file.arrayBuffer()), { mode: 0o600 });
-    await writeFile(join(dir, 'arguments.json'), JSON.stringify(args), { mode: 0o600 });
-    const cli = fileURLToPath(new URL('../cli/dist/index.mjs', import.meta.url));
-    child = Bun.spawn([process.execPath, cli, 'tool', 'call', tool, file.name,
-      '--args-file', 'arguments.json', '--json', ...(save ? ['--output', 'edited.fig'] : [])], {
+    if (args) await writeFile(join(dir, 'arguments.json'), JSON.stringify(args), { mode: 0o600 });
+    child = Bun.spawn([process.execPath, ...command], {
       cwd: dir,
       env: { HOME: dir, XDG_CACHE_HOME: dir, PATH: '/usr/local/bin:/usr/bin:/bin' },
       stdout: 'pipe',

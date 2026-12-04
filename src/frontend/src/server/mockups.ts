@@ -93,9 +93,9 @@ const mockWatch = (place: (id: string) => MockupPlace): RecordWatch<MockupState>
 const watchProjectMocks = mockWatch(projectPlace);
 const watchRepositoryMocks = mockWatch(repositoryPlace);
 
-const watchFile: RecordWatch<DesignFile> = async function* (scope, repositoryId, signal) {
+const watchFile = (inspectFonts: boolean): RecordWatch<DesignFile> => async function* (scope, repositoryId, signal) {
   let initialized = false;
-  for await (const { change } of scope.clients.mockups.watchDesignFile({ repositoryId }, { signal })) {
+  for await (const { change } of scope.clients.mockups.watchDesignFile({ repositoryId, inspectFonts }, { signal })) {
     if (change.case === 'all') { initialized = true; yield change.value.files[0] ?? null; }
     else if (initialized && change.case === 'saved') yield change.value;
     else if (initialized && change.case === 'removedId') yield null;
@@ -104,7 +104,10 @@ const watchFile: RecordWatch<DesignFile> = async function* (scope, repositoryId,
 
 export const useMockups = (place: MockupPlace, enabled: boolean) =>
   useRecord<MockupState>(place.repositoryId ?? place.projectId, enabled, place.repositoryId ? watchRepositoryMocks : watchProjectMocks);
-export const useDesignFile = (repositoryId: string, enabled = true) => useRecord(repositoryId, enabled, watchFile);
+const watchDesignRecord = watchFile(false);
+const watchDesignWithFonts = watchFile(true);
+export const useDesignFile = (repositoryId: string, enabled = true, inspectFonts = false) =>
+  useRecord(repositoryId, enabled, inspectFonts ? watchDesignWithFonts : watchDesignRecord);
 
 type Receipt = { key: string; at: number };
 const intents = new WeakMap<SessionScope, Map<string, Receipt>>();

@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"errors"
+	"time"
 
 	"connectrpc.com/connect"
 	"github.com/jackc/pgx/v5"
@@ -157,16 +158,28 @@ func (s *Service) WatchDesignFile(ctx context.Context, req *connect.Request[webv
 	if err != nil {
 		return publicError(err)
 	}
+	fileView := func(ctx context.Context, view designSnapshot) *webv1.DesignFile {
+		file := s.withFileStat(ctx, view)
+		if req.Msg.GetInspectFonts() && file.GetExists() {
+			fontCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
+			defer cancel()
+			file = proto.CloneOf(file)
+			file.MissingFontFamilies = s.inspectFonts(fontCtx, editorFile{
+				name: file.Path, commit: file.Commit, read: view.recorded, writer: view.main,
+			})
+		}
+		return file
+	}
 	return serveWatch(ctx, s, designTopic, t.key(), func(ctx context.Context, tx *store.ReadTx) (designSnapshot, error) {
 		return readDesign(ctx, tx, t)
 	}, func(ctx context.Context, message watch.Message[designSnapshot]) error {
 		reply := &webv1.WatchDesignFileResponse{Position: &webv1.FeedPosition{Value: uint64(message.Position)}}
 		switch {
 		case message.Snapshot != nil:
-			file := s.withFileStat(ctx, message.Snapshot.Records[0])
+			file := fileView(ctx, message.Snapshot.Records[0])
 			reply.Change = &webv1.WatchDesignFileResponse_All{All: &webv1.DesignFileList{Files: []*webv1.DesignFile{file}}}
 		case message.Saved != nil:
-			reply.Change = &webv1.WatchDesignFileResponse_Saved{Saved: s.withFileStat(ctx, *message.Saved)}
+			reply.Change = &webv1.WatchDesignFileResponse_Saved{Saved: fileView(ctx, *message.Saved)}
 		default:
 			reply.Change = &webv1.WatchDesignFileResponse_RemovedId{RemovedId: message.RemovedKey}
 		}

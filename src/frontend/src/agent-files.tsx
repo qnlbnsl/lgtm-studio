@@ -15,10 +15,11 @@ import { HARNESSES, byId } from './data';
 import * as act from './actions';
 import { Dialog, Empty, registerDialog } from './ui';
 import { captureSession, reason, type SessionScope } from './server/sync';
+import { lastApproved, waitingRepositoryFiles } from './repository-file-approvals';
 import {
   DOCUMENT_BYTES, DOCUMENT_HARNESSES, LevelMode, REPOSITORY_FILE_BYTES, ROLE_TEXT_BYTES, RepositoryFileDecision, SECRET_VALUE_BYTES,
   SKILLS, SKILL_BYTES, SKILL_FILES, SKILL_FILE_BYTES, SKILL_TEXT_BYTES, TEXT_BYTES,
-  agentFilesOffered, agentSetup, approveRepositoryFile, byteLength, documentProblem, hex, lastApproved, levelAt, levelHistory, levelParts,
+  agentFilesOffered, agentSetup, approveRepositoryFile, byteLength, documentProblem, hex, levelAt, levelHistory, levelParts,
   lineDiff, notStarted, refuseRepositoryFile, refusedPath, removeSkill, removeToolSecret, restartChangedAgents, restoreRevision, saveDocument,
   saveRoleText, saveSkill, saveText, secretNameShaped, setToolSecret, skillBytes, skillNameShaped, skillPathShaped, staleSave, useLevel,
   useRepositoryFiles, useRoleTexts, useToolSecrets, utf8,
@@ -424,6 +425,32 @@ export function RepositoryFilePart({ repositoryId }: { repositoryId: string }) {
   </Part>;
 }
 
+export function WaitingRepositoryFiles({ repositoryId }: { repositoryId: string }) {
+  const scope = captureSession();
+  const rows = useRepositoryFiles(scope, [repositoryId], 2000).get(repositoryId) ?? [];
+  const [reviewing, review] = useState('');
+  const waiting = waitingRepositoryFiles(rows);
+  if (!waiting.length) return null;
+  return <div class="af-pending">
+    {waiting.map((row) => {
+      const id = hex(row.sha256);
+      const open = reviewing === id;
+      return <div key={id}>
+        <div class="callout warn">
+          <Icon name="file-text" size={14} />
+          <span class="grow" role="status">{t('agent_files.repo_file.waits', { name: row.name })}</span>
+          <button type="button" class="btn sm" aria-expanded={open} onClick={() => review(open ? '' : id)}>
+            {t('agent_files.repo_file.review')}
+          </button>
+        </div>
+        {open && <ul class="af-approvals">
+          <RepositoryFileApprovalRow scope={scope} repositoryId={repositoryId} row={row} rows={rows} />
+        </ul>}
+      </div>;
+    })}
+  </div>;
+}
+
 export interface RepositoryFileBellEntry {
   id: string;
   label: string;
@@ -445,8 +472,7 @@ export function useRepositoryFileBellEntries(s: State): RepositoryFileBellEntry[
   const entries: RepositoryFileBellEntry[] = [];
   for (const { id: repositoryId, name: repositoryName } of s.repos) {
     const rows = all.get(repositoryId) ?? [];
-    for (const row of rows) {
-      if (row.decision !== RepositoryFileDecision.WAITING) continue;
+    for (const row of waitingRepositoryFiles(rows)) {
       const seenAt = row.seenAt ? timestampMs(row.seenAt) : 0;
       entries.push({
         id: 'repository-file:' + repositoryId + ':' + hex(row.sha256),

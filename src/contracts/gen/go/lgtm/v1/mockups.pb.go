@@ -1885,7 +1885,9 @@ func (*MarkMockChangesSeenResponse) Descriptor() ([]byte, []int) {
 type WatchDesignFileRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The repository.
-	RepositoryId  string `protobuf:"bytes,1,opt,name=repository_id,json=repositoryId,proto3" json:"repository_id,omitempty"`
+	RepositoryId string `protobuf:"bytes,1,opt,name=repository_id,json=repositoryId,proto3" json:"repository_id,omitempty"`
+	// Whether the Design file view needs the editor image's font report.
+	InspectFonts  bool `protobuf:"varint,2,opt,name=inspect_fonts,json=inspectFonts,proto3" json:"inspect_fonts,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1925,6 +1927,13 @@ func (x *WatchDesignFileRequest) GetRepositoryId() string {
 		return x.RepositoryId
 	}
 	return ""
+}
+
+func (x *WatchDesignFileRequest) GetInspectFonts() bool {
+	if x != nil {
+		return x.InspectFonts
+	}
+	return false
 }
 
 // WatchDesignFileResponse carries the design file or a change to it.
@@ -2104,9 +2113,11 @@ type DesignFile struct {
 	// The values of the design and of the website.
 	Values []*DesignValue `protobuf:"bytes,7,rep,name=values,proto3" json:"values,omitempty"`
 	// True when the checkout's file differs from the recorded file.
-	Uncommitted   bool `protobuf:"varint,8,opt,name=uncommitted,proto3" json:"uncommitted,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Uncommitted bool `protobuf:"varint,8,opt,name=uncommitted,proto3" json:"uncommitted,omitempty"`
+	// Families with an unavailable or substituted face in the editor image.
+	MissingFontFamilies []string `protobuf:"bytes,9,rep,name=missing_font_families,json=missingFontFamilies,proto3" json:"missing_font_families,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
 }
 
 func (x *DesignFile) Reset() {
@@ -2193,6 +2204,13 @@ func (x *DesignFile) GetUncommitted() bool {
 		return x.Uncommitted
 	}
 	return false
+}
+
+func (x *DesignFile) GetMissingFontFamilies() []string {
+	if x != nil {
+		return x.MissingFontFamilies
+	}
+	return nil
 }
 
 // DesignFlow is one state of a screen in the design file.
@@ -2747,9 +2765,10 @@ const file_lgtm_v1_mockups_proto_rawDesc = "" +
 	"project_id\x18\x01 \x01(\tR\tprojectId\x12\x1d\n" +
 	"\n" +
 	"change_ids\x18\x02 \x03(\tR\tchangeIds\"\x1d\n" +
-	"\x1bMarkMockChangesSeenResponse\"=\n" +
+	"\x1bMarkMockChangesSeenResponse\"b\n" +
 	"\x16WatchDesignFileRequest\x12#\n" +
-	"\rrepository_id\x18\x01 \x01(\tR\frepositoryId\"\xd1\x01\n" +
+	"\rrepository_id\x18\x01 \x01(\tR\frepositoryId\x12#\n" +
+	"\rinspect_fonts\x18\x02 \x01(\bR\finspectFonts\"\xd1\x01\n" +
 	"\x17WatchDesignFileResponse\x12+\n" +
 	"\x03all\x18\x01 \x01(\v2\x17.lgtm.v1.DesignFileListH\x00R\x03all\x12+\n" +
 	"\x05saved\x18\x02 \x01(\v2\x13.lgtm.v1.DesignFileH\x00R\x05saved\x12\x1f\n" +
@@ -2758,7 +2777,7 @@ const file_lgtm_v1_mockups_proto_rawDesc = "" +
 	"\bposition\x18\x04 \x01(\v2\x15.lgtm.v1.FeedPositionR\bpositionB\b\n" +
 	"\x06change\";\n" +
 	"\x0eDesignFileList\x12)\n" +
-	"\x05files\x18\x01 \x03(\v2\x13.lgtm.v1.DesignFileR\x05files\"\xd7\x02\n" +
+	"\x05files\x18\x01 \x03(\v2\x13.lgtm.v1.DesignFileR\x05files\"\x8b\x03\n" +
 	"\n" +
 	"DesignFile\x12\x16\n" +
 	"\x06exists\x18\x01 \x01(\bR\x06exists\x12\x12\n" +
@@ -2771,7 +2790,8 @@ const file_lgtm_v1_mockups_proto_rawDesc = "" +
 	"components\x18\x06 \x03(\v2\x18.lgtm.v1.DesignComponentR\n" +
 	"components\x12,\n" +
 	"\x06values\x18\a \x03(\v2\x14.lgtm.v1.DesignValueR\x06values\x12 \n" +
-	"\vuncommitted\x18\b \x01(\bR\vuncommittedB\x0e\n" +
+	"\vuncommitted\x18\b \x01(\bR\vuncommitted\x122\n" +
+	"\x15missing_font_families\x18\t \x03(\tR\x13missingFontFamiliesB\x0e\n" +
 	"\f_modified_at\"N\n" +
 	"\n" +
 	"DesignFlow\x12\x16\n" +

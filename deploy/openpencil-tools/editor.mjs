@@ -3,7 +3,7 @@ import { BUILTIN_IO_FORMATS, IORegistry } from '@open-pencil/core/io';
 import { SceneGraph } from '@open-pencil/scene-graph';
 import { toJsonSchema } from '@valibot/to-json-schema';
 import { createToolDescriptors } from './dist/tools.mjs';
-import { makePencilHandler, maxDocument, runPinnedTool } from './adapter.mjs';
+import { makePencilHandler, maxDocument, runFontInspection, runPinnedTool } from './adapter.mjs';
 
 const core = new Map(ALL_TOOLS.map((tool) => [tool.name, tool]));
 const definitions = createToolDescriptors(false).flatMap((descriptor) => {
@@ -11,7 +11,7 @@ const definitions = createToolDescriptors(false).flatMap((descriptor) => {
   if (!tool || tool.execution.mutation === 'view') return [];
   return [{ ...descriptor, inputSchema: toJsonSchema(tool.input, { errorMode: 'ignore' }) }];
 });
-const fetch = makePencilHandler(definitions, runPinnedTool);
+const fetch = makePencilHandler(definitions, runPinnedTool, runFontInspection);
 
 if (process.argv.includes('--verify')) {
   async function verifyRequest(input, document) {
@@ -35,6 +35,16 @@ if (process.argv.includes('--verify')) {
   const read = await verifyRequest({ operation: 'call', tool: 'list_pages', arguments: {} }, edited);
   const result = JSON.parse(read.get('result'));
   if (!result.pages?.some(({ name }) => name === 'Verified page')) process.exit(1);
+  const graph = new SceneGraph();
+  const page = graph.getPages()[0];
+  graph.createNode('TEXT', page.id, { text: 'Bundled face', fontFamily: 'Inter' });
+  graph.createNode('TEXT', page.id, { text: 'Missing face', fontFamily: 'Example Missing Sans' });
+  graph.createNode('TEXT', graph.addPage('Other page').id, { text: 'Other face', fontFamily: 'Example Missing Serif' });
+  const withFonts = await new IORegistry(BUILTIN_IO_FORMATS).writeDocument('fig', graph, { renderThumbnail: false });
+  const fonts = JSON.parse((await verifyRequest({ operation: 'inspect_fonts' }, new Blob([withFonts.data]))).get('result'));
+  if (JSON.stringify(fonts) !== JSON.stringify(['Example Missing Sans', 'Example Missing Serif'])) {
+    throw new Error(`The font inspection reported ${JSON.stringify(fonts)}.`);
+  }
   console.log('The pinned OpenPencil document tools edited and reopened a design.');
 } else {
   const server = Bun.serve({
