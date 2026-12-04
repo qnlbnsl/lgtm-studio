@@ -164,6 +164,10 @@ type Limits struct {
 	// WorkerStall is how long a working worker may store no output in a turn before its lead hears
 	// of it (production ten minutes).
 	WorkerStall time.Duration
+	// WorkerWaitFirst is the time from the beginning of a worker's wait for an answer to the first
+	// notice to its lead (production two minutes), and WorkerWaitRepeat the time between later
+	// notices while a worker still waits (production fifteen minutes). Issue 1904.
+	WorkerWaitFirst, WorkerWaitRepeat time.Duration
 	// MachineCallReply is how long a machine call waits for its reply (production 20 seconds), and
 	// MachineCallIdle how long a call that carries bytes waits for its next message (production 60
 	// seconds). Stage 2, part 9.
@@ -369,10 +373,11 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		FolderWait:   seams.Limits.FolderWait,
 	})
 	agentService := agents.NewService(s, sessions, registry, state, projectService, follower, st.life, agents.Limits{
-		Turn:  seams.Limits.AgentTurn,
-		Stop:  seams.Limits.AgentStop,
-		Sweep: seams.Limits.AgentSweep,
-		Stall: seams.Limits.WorkerStall,
+		Turn:      seams.Limits.AgentTurn,
+		Stop:      seams.Limits.AgentStop,
+		Sweep:     seams.Limits.AgentSweep,
+		Stall:     seams.Limits.WorkerStall,
+		WaitFirst: seams.Limits.WorkerWaitFirst, WaitRepeat: seams.Limits.WorkerWaitRepeat,
 	})
 	projectService.SetAgentLifecycle(agentService)
 	// A lead hears of every change of its workers in a notice, stored in the write of the change.
@@ -381,6 +386,10 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	agentService.RegisterWorkerChanges(func(ctx context.Context, tx *store.Tx, change agents.WorkerChange) error {
 		if err := notices.WorkerChanged(ctx, tx, change); err != nil {
 			return err
+		}
+		if change.Kind == agents.WorkerWaiting {
+			// A wait changes no task.
+			return nil
 		}
 		return board.WorkerChanged(ctx, tx, change.WorkerID, change.Kind == agents.WorkerEnded)
 	})

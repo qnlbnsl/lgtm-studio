@@ -21,6 +21,7 @@ func registerRequestHooks(state *link.State, service *requests.Service, agentSer
 		StartAdopted: service.StartAdopted,
 		Waiting:      service.Waiting,
 		WorkerLevel:  service.WorkerLevel,
+		Waits:        service.Waits,
 	})
 	return state.RegisterPart(link.PartHooks{
 		ReportApplied: map[link.ReportKind]func(context.Context, *store.Tx, string, *linkv1.Event) error{

@@ -284,6 +284,9 @@ func toolResult(response *linkv1.CallToolResponse) map[string]any {
 		if read.Branch != nil {
 			fields["branch"] = read.GetBranch()
 		}
+		if wait := read.GetWait(); wait != nil {
+			fields["wait"] = workerWaitValue(wait)
+		}
 		value = fields
 	case *linkv1.CallToolResponse_StopWorker, *linkv1.CallToolResponse_StopProject:
 		value = map[string]any{"stop": "asked"}
@@ -308,12 +311,16 @@ func toolResult(response *linkv1.CallToolResponse) map[string]any {
 	case *linkv1.CallToolResponse_ListWorkers:
 		workers := make([]map[string]any, 0, len(result.ListWorkers.GetWorkers()))
 		for _, worker := range result.ListWorkers.GetWorkers() {
-			workers = append(workers, map[string]any{
+			fields := map[string]any{
 				"worker_id": worker.GetWorkerId(),
 				"name":      worker.GetName(),
 				"role":      enumWord(worker.GetRole().String(), "WORKER_ROLE_"),
 				"state":     enumWord(worker.GetState().String(), "WORKER_STATE_"),
-			})
+			}
+			if wait := worker.GetWait(); wait != nil {
+				fields["wait"] = workerWaitValue(wait)
+			}
+			workers = append(workers, fields)
 		}
 		value = map[string]any{"workers": workers}
 	default:
@@ -332,6 +339,23 @@ func toolResult(response *linkv1.CallToolResponse) map[string]any {
 		return toolError("LGTM Studio's server returned a result that could not be written.")
 	}
 	return map[string]any{"content": []map[string]string{{"type": "text", "text": string(data)}}, "isError": false}
+}
+
+// workerWaitValue writes what a waiting worker asked and who must answer it. Issue 1904.
+func workerWaitValue(wait *linkv1.WorkerWait) map[string]any {
+	fields := map[string]any{
+		"kind":          enumWord(wait.GetKind().String(), "WORKER_WAIT_KIND_"),
+		"text":          wait.GetText(),
+		"answerer":      enumWord(wait.GetAnswerer().String(), "WORKER_WAIT_ANSWERER_"),
+		"open_requests": wait.GetOpenRequests(),
+	}
+	if wait.GetAction() != linkv1.RequestAction_REQUEST_ACTION_UNSPECIFIED {
+		fields["action"] = enumWord(wait.GetAction().String(), "REQUEST_ACTION_")
+	}
+	if wait.GetAskedAt() != nil {
+		fields["asked_at"] = wait.GetAskedAt().AsTime().UTC().Format(time.RFC3339)
+	}
+	return fields
 }
 
 // enumWord turns an enumeration's name into the word that a tool's argument uses.
@@ -603,7 +627,7 @@ func toolDefinitions() []map[string]any {
 		}, "worker_id", "text")},
 		{"read_worker", object("Read a worker's state, its active turn, its failure, its branch and folder, and its last answer.", worker, "worker_id")},
 		{"stop_worker", object("Ask one of your workers to stop.", worker, "worker_id")},
-		{"list_workers", object("List your workers with their identifier, name, role and state.", map[string]any{})},
+		{"list_workers", object("List your workers with their identifier, name, role and state, and what a waiting worker asked and who must answer it.", map[string]any{})},
 	}
 	// The tools of tests and ask_owner stand between the board's and the repository's, so that each
 	// set lists its tools in one order.

@@ -355,6 +355,8 @@ message ReadWorkerResult {
   string last_answer = 6;
   // True when the last answer was cut.
   bool last_answer_cut = 7;
+  // What the worker waits for. Present only when its state is waiting.
+  WorkerWait wait = 8;
 }
 
 // StopWorkerRequest asks the server to stop one of the caller's workers.
@@ -385,6 +387,45 @@ message WorkerSummary {
   WorkerRole role = 3;
   // The worker's state.
   WorkerState state = 4;
+  // What the worker waits for. Present only when its state is waiting.
+  WorkerWait wait = 5;
+}
+
+// WorkerWait is the oldest open request of a worker that waits for an answer. Issue 1904.
+message WorkerWait {
+  // Whether the worker asks for a permission or asks a question.
+  WorkerWaitKind kind = 1;
+  // The action of a permission request. Unspecified for a question.
+  RequestAction action = 2;
+  // The request's short text as the website shows it: a permission's title, or the question's
+  // header or text. One line, without control characters, at most 256 bytes, cut at a complete
+  // character.
+  string text = 3;
+  // Who must answer the request.
+  WorkerWaitAnswerer answerer = 4;
+  // When the worker asked.
+  google.protobuf.Timestamp asked_at = 5;
+  // The number of the worker's open requests, at least 1.
+  uint32 open_requests = 6;
+}
+
+// WorkerWaitKind is what a waiting worker asked for.
+enum WorkerWaitKind {
+  WORKER_WAIT_KIND_UNSPECIFIED = 0;
+  // The worker asks for a permission.
+  WORKER_WAIT_KIND_PERMISSION = 1;
+  // The worker asks a question.
+  WORKER_WAIT_KIND_QUESTION = 2;
+}
+
+// WorkerWaitAnswerer is who must answer a worker's request.
+enum WorkerWaitAnswerer {
+  WORKER_WAIT_ANSWERER_UNSPECIFIED = 0;
+  // Only the owner can answer the request.
+  WORKER_WAIT_ANSWERER_OWNER = 1;
+  // The lead may answer the request, because its level allows it. No request has this answerer
+  // until leads can answer requests.
+  WORKER_WAIT_ANSWERER_LEAD = 2;
 }
 
 // WorkerRole is the role a lead gives a worker.
@@ -425,6 +466,8 @@ enum WorkerState {
   WORKER_STATE_STOPPED = 4;
   // The worker failed.
   WORKER_STATE_FAILED = 5;
+  // The worker is answering a turn and waits for an answer to a request.
+  WORKER_STATE_WAITING = 6;
 }
 
 // ToolRefusal is the server's refusal of a tool call, which the agent reads.

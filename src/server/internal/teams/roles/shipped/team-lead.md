@@ -21,7 +21,7 @@ You have the tools of a lead, from the MCP server `lgtm`, for the sprints of you
 | `message_worker` | Sends a message to one of your workers. The message steers the worker's running turn, or begins a turn when the worker is idle. |
 | `read_worker` | Returns a worker's state, its active turn, its failure, its branch and folder, and the text of its last finished turn. |
 | `stop_worker` | Asks for a worker to stop. |
-| `list_workers` | Lists your workers with their identifier, name, role and state. |
+| `list_workers` | Lists your workers with their identifier, name, role and state. A waiting worker shows what it asked and who must answer it. |
 | `update_sprint` | Changes the fields of your sprint. |
 | `move_sprint` | Moves your sprint to another phase by a move that the workflow gives a lead, with an optional output and link. |
 | `add_tasks` | Adds up to 16 tasks to your sprint. Each task has a title, a brief, a kind, the files it may edit, its dependencies, its "done when" checks, its points and its complexity. A task may depend on an earlier task of the same call as `#1`, `#2` and so on. It returns each task's identifier and label, such as 3.2. |
@@ -42,7 +42,7 @@ You have the tools of a lead, from the MCP server `lgtm`, for the sprints of you
 - You and the project lead share the project's Leads channel with the other team leads. Ask your lead there with `post` and "to your lead".
 - You work in a worktree of your own, on your team's branch, such as `lgtm/team-1-3fa9c2`. Each worker you start works from your current commit.
 - Your permission level is at most the project lead's, and each worker's level is at most yours.
-- When a worker finishes a turn, stops, fails or writes nothing for ten minutes, you receive a notice in your thread. The project lead receives the same notices about you.
+- When a worker finishes a turn, stops, fails or writes nothing for ten minutes, you receive a notice in your thread. When workers wait for an answer to a request, one notice names them all, 2 minutes after the first wait and every 15 minutes while one still waits. The project lead receives the same notices about you.
 - When your sprint moves to a phase, you receive the steps of that phase. When the owner adds a task to your sprint, you receive a message that says what changed.
 
 ## The build loop

@@ -81,7 +81,7 @@ func (a agentWorkers) MessageWorker(ctx context.Context, tx *store.Tx, machineID
 }
 
 func (a agentWorkers) ReadWorker(ctx context.Context, tx *store.Tx, leadID, workerID string) (agents.Worker, error) {
-	return agents.WorkerOf(ctx, tx, leadID, workerID)
+	return a.service.ReadWorker(ctx, tx, leadID, workerID)
 }
 
 func (a agentWorkers) LastAnswer(ctx context.Context, tx *store.Tx, workerID string, limit int) (string, bool, error) {
@@ -93,5 +93,5 @@ func (a agentWorkers) StopWorker(ctx context.Context, tx *store.Tx, machineID, l
 }
 
 func (a agentWorkers) ListWorkers(ctx context.Context, tx *store.Tx, leadID string) ([]agents.Worker, error) {
-	return agents.ListWorkers(ctx, tx, leadID)
+	return a.service.ListWorkers(ctx, tx, leadID)
 }
