@@ -1,5 +1,7 @@
 # Stage 2, part 7. Cursor and Gemini as harnesses
 
+The Gemini CLI portions are superseded by the [Antigravity CLI design of 2026-12-03](2026-12-03-antigravity-harness-design.md).
+
 This document is a design.
 It is part 7 of the work after the move, in `.plans/epics/go-rewrite/epic.md`, "The work after the move".
 It was written on 2026-12-02 against the code at commit `ebb1476f`, and it was not reviewed.
