@@ -539,28 +539,37 @@ func openKeeperLog(path string) *os.File {
 }
 
 // spawnKeeper starts the keeper of a prepared start and attaches to it.
-func (r *Runner) spawnKeeper(ctx context.Context, l *lead, request *linkv1.StartAgent, launch adapterLaunch) (*keeperLink, error) {
+func (r *Runner) spawnKeeper(ctx context.Context, l *lead, request *linkv1.StartAgent, launch adapterLaunch) (_ *keeperLink, failure error) {
+	defer func() {
+		if failure != nil && r.opts.Logger != nil {
+			r.opts.Logger.Warn("Keeper launch refused", "start_id", l.id, "cause", failure)
+		}
+	}()
 	helper := r.opts.HelperExecutable
 	if helper == "" {
-		helper, _ = os.Executable()
+		var err error
+		helper, err = os.Executable()
+		if err != nil {
+			return nil, fmt.Errorf("%w: find the client executable: %v", errKeeperStart, err)
+		}
 	}
 	if !filepath.IsAbs(helper) {
-		return nil, errGuardStart
+		return nil, fmt.Errorf("%w: the helper path must be absolute", errKeeperStart)
 	}
 	encoded, err := proto.Marshal(request)
 	if err != nil {
-		return nil, errRunnerCommand
+		return nil, fmt.Errorf("%w: encode the start request: %v", errRunnerCommand, err)
 	}
 	dir := r.keeperDir(l.id)
 	if err := os.RemoveAll(dir); err != nil {
-		return nil, errGuardJournal
+		return nil, fmt.Errorf("%w: clear the keeper state folder: %v", errGuardJournal, err)
 	}
 	if err := os.Mkdir(dir, 0o700); err != nil {
-		return nil, errGuardJournal
+		return nil, fmt.Errorf("%w: create the keeper state folder: %v", errGuardJournal, err)
 	}
 	socketDir, err := os.MkdirTemp(keeperSocketBase(), keeperSocketPrefix)
 	if err != nil {
-		return nil, errGuardJournal
+		return nil, fmt.Errorf("%w: create the private socket folder: %v", errKeeperStart, err)
 	}
 	started := false
 	defer func() {
@@ -568,14 +577,17 @@ func (r *Runner) spawnKeeper(ctx context.Context, l *lead, request *linkv1.Start
 			removeKeeperSockets(socketDir)
 		}
 	}()
+	if !validKeeperSocketDir(socketDir) {
+		return nil, fmt.Errorf("%w: the socket paths exceed the platform limit", errKeeperStart)
+	}
 	path := r.journalPath(l.id)
 	lease, err := openGuardLease(path, false)
 	if err != nil {
-		return nil, errGuardJournal
+		return nil, fmt.Errorf("%w: open the keeper lease: %v", errGuardJournal, err)
 	}
 	defer lease.Close()
 	if err := lockGuardLease(ctx, lease); err != nil {
-		return nil, guardStartupError(ctx, errGuardJournal)
+		return nil, guardStartupError(ctx, fmt.Errorf("%w: lock the keeper lease: %v", errGuardJournal, err))
 	}
 	r.mu.Lock()
 	checkout := l.checkout
@@ -597,16 +609,19 @@ func (r *Runner) spawnKeeper(ctx context.Context, l *lead, request *linkv1.Start
 		handoff.Secrets = nil
 		data, err = json.Marshal(handoff)
 	}
-	if err != nil || len(data) > keeperHandoffLimit {
-		return nil, errGuardStart
+	if err != nil {
+		return nil, fmt.Errorf("%w: encode the keeper handoff: %v", errKeeperStart, err)
+	}
+	if len(data) > keeperHandoffLimit {
+		return nil, fmt.Errorf("%w: the handoff exceeds the size limit", errKeeperStart)
 	}
 	// A later client reads the start's command when it moves the agent onto its own build.
-	if r.writeStartRequest(l.id, encoded) != nil {
-		return nil, errGuardJournal
+	if err := r.writeStartRequest(l.id, encoded); err != nil {
+		return nil, fmt.Errorf("%w: save the start request: %v", errGuardJournal, err)
 	}
 	var handoffPipe, status guardPipe
-	if !openGuardPipes(&handoffPipe, &status) {
-		return nil, errGuardStart
+	if err := openGuardPipes(&handoffPipe, &status); err != nil {
+		return nil, fmt.Errorf("%w: open the keeper pipes: %v", errKeeperStart, err)
 	}
 	defer closeGuardFiles(handoffPipe.read, handoffPipe.write, status.read, status.write)
 	cmd := exec.Command(helper, KeeperRole)
@@ -625,13 +640,14 @@ func (r *Runner) spawnKeeper(ctx context.Context, l *lead, request *linkv1.Start
 	// The keeper leads a session of its own. Neither a hangup of the client's terminal nor a signal
 	// to the client's process group reaches it.
 	cmd.SysProcAttr = &unix.SysProcAttr{Setsid: true}
-	if ctx.Err() != nil || cmd.Start() != nil {
-		return nil, guardStartupError(ctx, errGuardStart)
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if err := cmd.Start(); err != nil {
+		return nil, guardStartupError(ctx, fmt.Errorf("%w: execute the helper: %v", errKeeperStart, err))
 	}
 	closeGuardFiles(handoffPipe.read, status.write, lease)
 	go func() { _ = cmd.Wait() }()
-	// From here the keeper's record names the folder, and the release removes it.
-	started = true
 	fail := func(err error) (*keeperLink, error) {
 		// A keeper that started but could not be attached ends with its agent: the supervisor of
 		// its guard sees its control pipe close.
@@ -641,25 +657,30 @@ func (r *Runner) spawnKeeper(ctx context.Context, l *lead, request *linkv1.Start
 	_, err = handoffPipe.write.Write(data)
 	closeGuardFiles(handoffPipe.write)
 	if err != nil {
-		return fail(errGuardStart)
+		return fail(fmt.Errorf("%w: write the handoff: %v", errKeeperStart, err))
 	}
 	cancelRead := context.AfterFunc(ctx, func() { _ = status.read.Close() })
+	defer cancelRead()
 	ready := readGuardByte(status.read)
-	cancelRead()
+	if ready == keeperRefused {
+		cause, _ := io.ReadAll(io.LimitReader(status.read, keeperRefusalLimit))
+		return fail(fmt.Errorf("%w: %s", errKeeperStart, cause))
+	}
 	if ready != keeperReady {
-		return fail(errGuardStart)
+		return fail(fmt.Errorf("%w: the helper exited before it was ready", errKeeperStart))
 	}
 	record, err := readGuardJournal(path)
 	if err != nil || !record.kept() || record.Phase != guardKept || record.KeeperPID != cmd.Process.Pid {
-		return fail(errGuardJournal)
+		return fail(fmt.Errorf("%w: the keeper did not record its launch", errGuardJournal))
 	}
 	r.mu.Lock()
 	l.record = record
 	r.mu.Unlock()
 	link, err := r.attachKeeperAfter(ctx, record, handoff.Secrets, true)
 	if err != nil {
-		return fail(err)
+		return fail(fmt.Errorf("attach to the new keeper: %w", err))
 	}
+	started = true
 	return link, nil
 }
 
@@ -683,7 +704,7 @@ func (r *Runner) attachKeeperAfter(ctx context.Context, record guardJournal, han
 	}
 	raw, err := dialer.DialContext(dialCtx, "unix", record.KeeperSocket)
 	if err != nil {
-		return nil, errKeeperLost
+		return nil, fmt.Errorf("%w: dial the keeper socket: %v", errKeeperLost, err)
 	}
 	taken := r.readTaken(record)
 	attach := &keeperv1.Attach{
@@ -726,9 +747,9 @@ func (r *Runner) attachKeeperAfter(ctx context.Context, record guardJournal, han
 	_ = raw.SetDeadline(time.Now().Add(keeperAttachLimit))
 	stop := context.AfterFunc(ctx, func() { _ = raw.SetDeadline(time.Now()) })
 	defer stop()
-	if writeKeeperFrame(raw, &keeperv1.KeeperFrame{Frame: &keeperv1.KeeperFrame_Attach{Attach: attach}}) != nil {
+	if err := writeKeeperFrame(raw, &keeperv1.KeeperFrame{Frame: &keeperv1.KeeperFrame_Attach{Attach: attach}}); err != nil {
 		_ = raw.Close()
-		return nil, errKeeperLost
+		return nil, fmt.Errorf("%w: send the keeper attach: %v", errKeeperLost, err)
 	}
 	first, err := readKeeperFrame(raw)
 	attached := first.GetAttached()
@@ -739,10 +760,14 @@ func (r *Runner) attachKeeperAfter(ctx context.Context, record guardJournal, han
 		_ = raw.Close()
 		return nil, errKeeperVersion
 	}
-	if err != nil || attached == nil ||
+	if err != nil {
+		_ = raw.Close()
+		return nil, fmt.Errorf("%w: read the keeper attach reply: %v", errKeeperLost, err)
+	}
+	if attached == nil ||
 		attached.GetAgentId() != record.AgentID || attached.GetStartId() != record.StartID {
 		_ = raw.Close()
-		return nil, errKeeperLost
+		return nil, fmt.Errorf("%w: the attach reply did not match the prepared agent", errKeeperLost)
 	}
 	_ = raw.SetDeadline(time.Time{})
 	link := newKeeperLink(newKeeperConn(raw), attached, taken)
@@ -1569,13 +1594,14 @@ func (r *Runner) removeKeeperFiles(record guardJournal) {
 	}
 }
 
-// keeperSocketBase is the folder that holds the keepers' socket folders: the user's runtime
-// folder when there is one, and the temporary folder otherwise.
+// keeperSocketBase chooses a parent for a private keeper socket folder. MkdirTemp
+// creates the folder for this user with mode 0700. Its random suffix is at most ten bytes.
 func keeperSocketBase() string {
-	if base := os.Getenv("XDG_RUNTIME_DIR"); filepath.IsAbs(base) && privateKeeperFolder(base) {
+	if base := filepath.Clean(os.Getenv("XDG_RUNTIME_DIR")); privateKeeperFolder(base) &&
+		validKeeperSocketDir(filepath.Join(base, keeperSocketPrefix+"0123456789")) {
 		return base
 	}
-	return os.TempDir()
+	return "/tmp"
 }
 
 // removeKeeperSockets removes the two sockets that a keeper may leave and then its socket folder,
