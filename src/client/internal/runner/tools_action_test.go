@@ -70,3 +70,41 @@ func TestRunActionRelaysOverRunnerSocket(t *testing.T) {
 		t.Fatal("Codex refused run_action.")
 	}
 }
+
+// run_action carries the workflow_dispatch inputs that the agent gives, each as text, a number or
+// true or false, and refuses another shape before the call reaches the server.
+func TestRunActionCarriesDispatchInputs(t *testing.T) {
+	const commit = "1234567890abcdef1234567890abcdef12345678"
+	request, refusal := toolRequest("run_action", []byte(`{"path":".github/workflows/ci.yml","commit":"`+commit+
+		`","inputs":{"mode":"quick","count":3,"publish":true}}`))
+	if refusal != "" {
+		t.Fatalf("run_action with inputs was refused: %s", refusal)
+	}
+	inputs := request.GetRunAction().GetInputs()
+	if len(inputs) != 3 || inputs["mode"].GetStringValue() != "quick" || inputs["count"].GetNumberValue() != 3 ||
+		!inputs["publish"].GetBoolValue() || request.GetRunAction().GetPath() != ".github/workflows/ci.yml" {
+		t.Fatalf("run_action carried %v.", request.GetRunAction())
+	}
+	if request, refusal := toolRequest("run_action", []byte(`{"path":"p.yml","commit":"`+commit+`","inputs":null}`)); refusal != "" ||
+		len(request.GetRunAction().GetInputs()) != 0 {
+		t.Fatalf("run_action with null inputs gave %v, %q.", request, refusal)
+	}
+	for _, arguments := range []string{
+		`{"path":"p.yml","commit":"` + commit + `","inputs":["quick"]}`,
+		`{"path":"p.yml","commit":"` + commit + `","inputs":{"mode":["quick"]}}`,
+		`{"path":"p.yml","commit":"` + commit + `","inputs":{"mode":{"a":1}}}`,
+	} {
+		if request, refusal := toolRequest("run_action", []byte(arguments)); refusal == "" || request != nil {
+			t.Errorf("run_action accepted the arguments %s.", arguments)
+		}
+	}
+	for _, tool := range toolsOfSet(linkv1.AgentToolSet_AGENT_TOOL_SET_WORKER) {
+		if tool["name"] != "run_action" {
+			continue
+		}
+		properties, _ := tool["inputSchema"].(map[string]any)["properties"].(map[string]any)
+		if _, ok := properties["inputs"]; !ok {
+			t.Errorf("run_action lists the arguments %v, want inputs among them.", properties)
+		}
+	}
+}

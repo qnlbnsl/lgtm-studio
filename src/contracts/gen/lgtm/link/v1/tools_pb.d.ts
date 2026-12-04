@@ -41,7 +41,7 @@
 import type { GenEnum, GenFile, GenMessage } from "@bufbuild/protobuf/codegenv2";
 import type { Message } from "@bufbuild/protobuf";
 import type { PermissionLevel } from "./agents_pb.js";
-import type { Timestamp } from "@bufbuild/protobuf/wkt";
+import type { Timestamp, Value } from "@bufbuild/protobuf/wkt";
 import type { RunState } from "./actions_pb.js";
 import type { TestScope, TestSource } from "./tests_pb.js";
 import type { QuestionOption } from "./requests_pb.js";
@@ -4126,6 +4126,15 @@ export declare type RunActionRequest = Message<"lgtm.link.v1.RunActionRequest"> 
    * @generated from field: string commit = 2;
    */
   commit: string;
+
+  /**
+   * The values of the file's declared workflow_dispatch inputs: a string, a number or a boolean
+   * each, at most 25. The server refuses a name that the file does not declare and a value that
+   * does not fit the input's type, and fills each input without a value with its default.
+   *
+   * @generated from field: map<string, google.protobuf.Value> inputs = 3;
+   */
+  inputs: { [key: string]: Value };
 };
 
 /**

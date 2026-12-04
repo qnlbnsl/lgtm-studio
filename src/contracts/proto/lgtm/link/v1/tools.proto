@@ -37,6 +37,7 @@ syntax = "proto3";
 
 package lgtm.link.v1;
 
+import "google/protobuf/struct.proto";
 import "google/protobuf/timestamp.proto";
 import "lgtm/link/v1/agents.proto";
 import "lgtm/link/v1/actions.proto";
@@ -1610,6 +1611,10 @@ message RunActionRequest {
   string path = 1;
   // The full Git object name of the commit, in lowercase hexadecimal.
   string commit = 2;
+  // The values of the file's declared workflow_dispatch inputs: a string, a number or a boolean
+  // each, at most 25. The server refuses a name that the file does not declare and a value that
+  // does not fit the input's type, and fills each input without a value with its default.
+  map<string, google.protobuf.Value> inputs = 3;
 }
 
 // RunActionResult identifies the queued run. The agent receives its outcome as a notice.

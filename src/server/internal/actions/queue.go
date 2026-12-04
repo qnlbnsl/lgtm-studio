@@ -43,7 +43,7 @@ func (p *Part) RunLoop(ctx context.Context) {
 func (p *Part) pass(ctx context.Context) error {
 	var first error
 	for _, duty := range []func(context.Context) error{
-		p.dispatch, p.refreshListings, p.fireMerges, p.fireSchedules, p.fireNightly, p.deliverNotices,
+		p.dispatch, p.listAsked, p.refreshListings, p.fireMerges, p.fireSchedules, p.fireNightly, p.deliverNotices,
 	} {
 		if err := duty(ctx); err != nil && first == nil {
 			first = err

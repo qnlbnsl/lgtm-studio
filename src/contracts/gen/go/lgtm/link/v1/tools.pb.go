@@ -45,6 +45,7 @@ package linkv1
 import (
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
+	structpb "google.golang.org/protobuf/types/known/structpb"
 	timestamppb "google.golang.org/protobuf/types/known/timestamppb"
 	reflect "reflect"
 	sync "sync"
@@ -9259,7 +9260,11 @@ type RunActionRequest struct {
 	// A repository-relative path directly in .github/workflows/, ending in .yml or .yaml.
 	Path string `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
 	// The full Git object name of the commit, in lowercase hexadecimal.
-	Commit        string `protobuf:"bytes,2,opt,name=commit,proto3" json:"commit,omitempty"`
+	Commit string `protobuf:"bytes,2,opt,name=commit,proto3" json:"commit,omitempty"`
+	// The values of the file's declared workflow_dispatch inputs: a string, a number or a boolean
+	// each, at most 25. The server refuses a name that the file does not declare and a value that
+	// does not fit the input's type, and fills each input without a value with its default.
+	Inputs        map[string]*structpb.Value `protobuf:"bytes,3,rep,name=inputs,proto3" json:"inputs,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -9306,6 +9311,13 @@ func (x *RunActionRequest) GetCommit() string {
 		return x.Commit
 	}
 	return ""
+}
+
+func (x *RunActionRequest) GetInputs() map[string]*structpb.Value {
+	if x != nil {
+		return x.Inputs
+	}
+	return nil
 }
 
 // RunActionResult identifies the queued run. The agent receives its outcome as a notice.
@@ -10925,7 +10937,7 @@ var File_lgtm_link_v1_tools_proto protoreflect.FileDescriptor
 
 const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"\n" +
-	"\x18lgtm/link/v1/tools.proto\x12\flgtm.link.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x19lgtm/link/v1/agents.proto\x1a\x1algtm/link/v1/actions.proto\x1a\x1blgtm/link/v1/requests.proto\x1a\x18lgtm/link/v1/tests.proto\"\xbb\x18\n" +
+	"\x18lgtm/link/v1/tools.proto\x12\flgtm.link.v1\x1a\x1cgoogle/protobuf/struct.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x19lgtm/link/v1/agents.proto\x1a\x1algtm/link/v1/actions.proto\x1a\x1blgtm/link/v1/requests.proto\x1a\x18lgtm/link/v1/tests.proto\"\xbb\x18\n" +
 	"\x0fCallToolRequest\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x19\n" +
 	"\bstart_id\x18\x02 \x01(\tR\astartId\x12\x15\n" +
@@ -11592,10 +11604,14 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"\x04_rev\"4\n" +
 	"\x13ReplyOnMockupResult\x12\x1d\n" +
 	"\n" +
-	"comment_id\x18\x01 \x01(\tR\tcommentId\">\n" +
+	"comment_id\x18\x01 \x01(\tR\tcommentId\"\xd5\x01\n" +
 	"\x10RunActionRequest\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12\x16\n" +
-	"\x06commit\x18\x02 \x01(\tR\x06commit\"(\n" +
+	"\x06commit\x18\x02 \x01(\tR\x06commit\x12B\n" +
+	"\x06inputs\x18\x03 \x03(\v2*.lgtm.link.v1.RunActionRequest.InputsEntryR\x06inputs\x1aQ\n" +
+	"\vInputsEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12,\n" +
+	"\x05value\x18\x02 \x01(\v2\x16.google.protobuf.ValueR\x05value:\x028\x01\"(\n" +
 	"\x0fRunActionResult\x12\x15\n" +
 	"\x06run_id\x18\x01 \x01(\tR\x05runId\"\x96\x01\n" +
 	"\x14ReadActionRunRequest\x12\x15\n" +
@@ -11931,7 +11947,7 @@ func file_lgtm_link_v1_tools_proto_rawDescGZIP() []byte {
 }
 
 var file_lgtm_link_v1_tools_proto_enumTypes = make([]protoimpl.EnumInfo, 24)
-var file_lgtm_link_v1_tools_proto_msgTypes = make([]protoimpl.MessageInfo, 114)
+var file_lgtm_link_v1_tools_proto_msgTypes = make([]protoimpl.MessageInfo, 115)
 var file_lgtm_link_v1_tools_proto_goTypes = []any{
 	(MessageWorkerDelivery)(0),         // 0: lgtm.link.v1.MessageWorkerDelivery
 	(WorkerRole)(0),                    // 1: lgtm.link.v1.WorkerRole
@@ -12071,12 +12087,14 @@ var file_lgtm_link_v1_tools_proto_goTypes = []any{
 	(*ReadTestRunResult)(nil),          // 135: lgtm.link.v1.ReadTestRunResult
 	(*AskOwnerRequest)(nil),            // 136: lgtm.link.v1.AskOwnerRequest
 	(*AskOwnerResult)(nil),             // 137: lgtm.link.v1.AskOwnerResult
-	(PermissionLevel)(0),               // 138: lgtm.link.v1.PermissionLevel
-	(*timestamppb.Timestamp)(nil),      // 139: google.protobuf.Timestamp
-	(RunState)(0),                      // 140: lgtm.link.v1.RunState
-	(TestScope)(0),                     // 141: lgtm.link.v1.TestScope
-	(*TestSource)(nil),                 // 142: lgtm.link.v1.TestSource
-	(*QuestionOption)(nil),             // 143: lgtm.link.v1.QuestionOption
+	nil,                                // 138: lgtm.link.v1.RunActionRequest.InputsEntry
+	(PermissionLevel)(0),               // 139: lgtm.link.v1.PermissionLevel
+	(*timestamppb.Timestamp)(nil),      // 140: google.protobuf.Timestamp
+	(RunState)(0),                      // 141: lgtm.link.v1.RunState
+	(TestScope)(0),                     // 142: lgtm.link.v1.TestScope
+	(*TestSource)(nil),                 // 143: lgtm.link.v1.TestSource
+	(*QuestionOption)(nil),             // 144: lgtm.link.v1.QuestionOption
+	(*structpb.Value)(nil),             // 145: google.protobuf.Value
 }
 var file_lgtm_link_v1_tools_proto_depIdxs = []int32{
 	26,  // 0: lgtm.link.v1.CallToolRequest.start_worker:type_name -> lgtm.link.v1.StartWorkerRequest
@@ -12165,7 +12183,7 @@ var file_lgtm_link_v1_tools_proto_depIdxs = []int32{
 	122, // 83: lgtm.link.v1.CallToolResponse.openpencil:type_name -> lgtm.link.v1.OpenPencilResult
 	37,  // 84: lgtm.link.v1.CallToolResponse.refusal:type_name -> lgtm.link.v1.ToolRefusal
 	1,   // 85: lgtm.link.v1.StartWorkerRequest.role:type_name -> lgtm.link.v1.WorkerRole
-	138, // 86: lgtm.link.v1.StartWorkerRequest.permission_level:type_name -> lgtm.link.v1.PermissionLevel
+	139, // 86: lgtm.link.v1.StartWorkerRequest.permission_level:type_name -> lgtm.link.v1.PermissionLevel
 	2,   // 87: lgtm.link.v1.StartWorkerRequest.complexity:type_name -> lgtm.link.v1.WorkerComplexity
 	0,   // 88: lgtm.link.v1.MessageWorkerResult.delivery:type_name -> lgtm.link.v1.MessageWorkerDelivery
 	3,   // 89: lgtm.link.v1.ReadWorkerResult.state:type_name -> lgtm.link.v1.WorkerState
@@ -12205,7 +12223,7 @@ var file_lgtm_link_v1_tools_proto_depIdxs = []int32{
 	8,   // 123: lgtm.link.v1.PostRequest.kind:type_name -> lgtm.link.v1.PostKind
 	70,  // 124: lgtm.link.v1.ReadPostsResult.posts:type_name -> lgtm.link.v1.PostView
 	8,   // 125: lgtm.link.v1.PostView.kind:type_name -> lgtm.link.v1.PostKind
-	139, // 126: lgtm.link.v1.PostView.sent_at:type_name -> google.protobuf.Timestamp
+	140, // 126: lgtm.link.v1.PostView.sent_at:type_name -> google.protobuf.Timestamp
 	72,  // 127: lgtm.link.v1.WriteEndResultRequest.statements:type_name -> lgtm.link.v1.StatementSpec
 	13,  // 128: lgtm.link.v1.StartReviewRoundRequest.kind:type_name -> lgtm.link.v1.ReviewSeriesKind
 	14,  // 129: lgtm.link.v1.StartReviewRoundResult.mode:type_name -> lgtm.link.v1.ReviewRoundMode
@@ -12213,7 +12231,7 @@ var file_lgtm_link_v1_tools_proto_depIdxs = []int32{
 	15,  // 131: lgtm.link.v1.CloseReviewRoundResult.state:type_name -> lgtm.link.v1.ReviewSeriesState
 	82,  // 132: lgtm.link.v1.CloseReviewRoundResult.scores:type_name -> lgtm.link.v1.StatementScore
 	16,  // 133: lgtm.link.v1.Finding.severity:type_name -> lgtm.link.v1.FindingSeverity
-	138, // 134: lgtm.link.v1.StartProjectRequest.permission_level:type_name -> lgtm.link.v1.PermissionLevel
+	139, // 134: lgtm.link.v1.StartProjectRequest.permission_level:type_name -> lgtm.link.v1.PermissionLevel
 	2,   // 135: lgtm.link.v1.StartProjectRequest.complexity:type_name -> lgtm.link.v1.WorkerComplexity
 	87,  // 136: lgtm.link.v1.ListProjectsResult.projects:type_name -> lgtm.link.v1.ProjectSummary
 	3,   // 137: lgtm.link.v1.ProjectSummary.lead_state:type_name -> lgtm.link.v1.WorkerState
@@ -12232,26 +12250,28 @@ var file_lgtm_link_v1_tools_proto_depIdxs = []int32{
 	20,  // 150: lgtm.link.v1.MockScreenRecord.kind:type_name -> lgtm.link.v1.ScreenKind
 	107, // 151: lgtm.link.v1.MockScreenRecord.states:type_name -> lgtm.link.v1.MockStateRecord
 	21,  // 152: lgtm.link.v1.MockFieldRecord.match:type_name -> lgtm.link.v1.FieldMatch
-	140, // 153: lgtm.link.v1.ReadActionRunResult.state:type_name -> lgtm.link.v1.RunState
-	117, // 154: lgtm.link.v1.ReadActionRunResult.jobs:type_name -> lgtm.link.v1.ActionRunJobStatus
-	118, // 155: lgtm.link.v1.ReadActionRunResult.steps:type_name -> lgtm.link.v1.ActionRunStepStatus
-	119, // 156: lgtm.link.v1.ReadActionRunResult.log:type_name -> lgtm.link.v1.ActionRunLogPart
-	140, // 157: lgtm.link.v1.ActionRunJobStatus.state:type_name -> lgtm.link.v1.RunState
-	140, // 158: lgtm.link.v1.ActionRunStepStatus.state:type_name -> lgtm.link.v1.RunState
-	123, // 159: lgtm.link.v1.RecordDesignRequest.flows:type_name -> lgtm.link.v1.DesignFlowRecord
-	124, // 160: lgtm.link.v1.RecordDesignRequest.components:type_name -> lgtm.link.v1.DesignComponentRecord
-	125, // 161: lgtm.link.v1.RecordDesignRequest.values:type_name -> lgtm.link.v1.DesignValueRecord
-	22,  // 162: lgtm.link.v1.DesignValueRecord.group:type_name -> lgtm.link.v1.DesignGroup
-	141, // 163: lgtm.link.v1.RunTestsRequest.scope:type_name -> lgtm.link.v1.TestScope
-	142, // 164: lgtm.link.v1.RunTestsRequest.source:type_name -> lgtm.link.v1.TestSource
-	133, // 165: lgtm.link.v1.RunTestsResult.legs:type_name -> lgtm.link.v1.TestLegStatus
-	143, // 166: lgtm.link.v1.AskOwnerRequest.options:type_name -> lgtm.link.v1.QuestionOption
-	23,  // 167: lgtm.link.v1.AskOwnerRequest.grant:type_name -> lgtm.link.v1.LeadGrantKind
-	168, // [168:168] is the sub-list for method output_type
-	168, // [168:168] is the sub-list for method input_type
-	168, // [168:168] is the sub-list for extension type_name
-	168, // [168:168] is the sub-list for extension extendee
-	0,   // [0:168] is the sub-list for field type_name
+	138, // 153: lgtm.link.v1.RunActionRequest.inputs:type_name -> lgtm.link.v1.RunActionRequest.InputsEntry
+	141, // 154: lgtm.link.v1.ReadActionRunResult.state:type_name -> lgtm.link.v1.RunState
+	117, // 155: lgtm.link.v1.ReadActionRunResult.jobs:type_name -> lgtm.link.v1.ActionRunJobStatus
+	118, // 156: lgtm.link.v1.ReadActionRunResult.steps:type_name -> lgtm.link.v1.ActionRunStepStatus
+	119, // 157: lgtm.link.v1.ReadActionRunResult.log:type_name -> lgtm.link.v1.ActionRunLogPart
+	141, // 158: lgtm.link.v1.ActionRunJobStatus.state:type_name -> lgtm.link.v1.RunState
+	141, // 159: lgtm.link.v1.ActionRunStepStatus.state:type_name -> lgtm.link.v1.RunState
+	123, // 160: lgtm.link.v1.RecordDesignRequest.flows:type_name -> lgtm.link.v1.DesignFlowRecord
+	124, // 161: lgtm.link.v1.RecordDesignRequest.components:type_name -> lgtm.link.v1.DesignComponentRecord
+	125, // 162: lgtm.link.v1.RecordDesignRequest.values:type_name -> lgtm.link.v1.DesignValueRecord
+	22,  // 163: lgtm.link.v1.DesignValueRecord.group:type_name -> lgtm.link.v1.DesignGroup
+	142, // 164: lgtm.link.v1.RunTestsRequest.scope:type_name -> lgtm.link.v1.TestScope
+	143, // 165: lgtm.link.v1.RunTestsRequest.source:type_name -> lgtm.link.v1.TestSource
+	133, // 166: lgtm.link.v1.RunTestsResult.legs:type_name -> lgtm.link.v1.TestLegStatus
+	144, // 167: lgtm.link.v1.AskOwnerRequest.options:type_name -> lgtm.link.v1.QuestionOption
+	23,  // 168: lgtm.link.v1.AskOwnerRequest.grant:type_name -> lgtm.link.v1.LeadGrantKind
+	145, // 169: lgtm.link.v1.RunActionRequest.InputsEntry.value:type_name -> google.protobuf.Value
+	170, // [170:170] is the sub-list for method output_type
+	170, // [170:170] is the sub-list for method input_type
+	170, // [170:170] is the sub-list for extension type_name
+	170, // [170:170] is the sub-list for extension extendee
+	0,   // [0:170] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_link_v1_tools_proto_init() }
@@ -12390,7 +12410,7 @@ func file_lgtm_link_v1_tools_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_lgtm_link_v1_tools_proto_rawDesc), len(file_lgtm_link_v1_tools_proto_rawDesc)),
 			NumEnums:      24,
-			NumMessages:   114,
+			NumMessages:   115,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

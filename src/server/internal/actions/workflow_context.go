@@ -11,8 +11,9 @@ import (
 	"strings"
 
 	"github.com/jackc/pgx/v5"
+	"google.golang.org/protobuf/types/known/structpb"
 
-	lgtmv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
@@ -22,6 +23,55 @@ type workflowOptions struct {
 	CancelInProgress string
 	ManualEvent      string
 	DispatchDefaults []byte
+	// Unsupported holds the parts of the file that the machine cannot run, which the website shows
+	// under "Not run here".
+	Unsupported []string `json:",omitempty"`
+	// DispatchInputs holds the declared workflow_dispatch inputs.
+	DispatchInputs []dispatchInput `json:",omitempty"`
+}
+
+// dispatchInput is a declared workflow_dispatch input, as a listing names it.
+type dispatchInput struct {
+	Name       string
+	Type       string
+	Required   bool     `json:",omitempty"`
+	HasDefault bool     `json:",omitempty"`
+	Options    []string `json:",omitempty"`
+}
+
+// fileOptions reads the options of a listed action file, as the cache keeps them.
+func fileOptions(file *linkv1.ActionFile) workflowOptions {
+	defaults := file.GetDispatchDefaults()
+	if len(defaults) > 12<<10 || !json.Valid(defaults) {
+		defaults = nil
+	}
+	options := workflowOptions{
+		RunName: clip(file.GetRunName(), 1024), ConcurrencyGroup: clip(file.GetConcurrencyGroup(), 1024),
+		CancelInProgress: clip(file.GetCancelInProgress(), 1024), ManualEvent: clip(file.GetManualEvent(), 32),
+		DispatchDefaults: defaults,
+	}
+	for _, entry := range file.GetUnsupported() {
+		if len(options.Unsupported) == 32 {
+			break
+		}
+		options.Unsupported = append(options.Unsupported, strings.ToValidUTF8(clip(entry, maxNameBytes), ""))
+	}
+	for _, input := range file.GetDispatchInputs() {
+		if len(options.DispatchInputs) == maxDispatchInputs {
+			break
+		}
+		declared := dispatchInput{Name: strings.ToValidUTF8(clip(input.GetName(), 128), ""),
+			Type: strings.ToValidUTF8(clip(input.GetType(), 32), ""), Required: input.GetRequired(),
+			HasDefault: input.GetDefaultValue() != nil}
+		for _, option := range input.GetOptions() {
+			if len(declared.Options) == 64 {
+				break
+			}
+			declared.Options = append(declared.Options, strings.ToValidUTF8(clip(option, 1024), ""))
+		}
+		options.DispatchInputs = append(options.DispatchInputs, declared)
+	}
+	return options
 }
 
 type workflowContext struct {
@@ -49,7 +99,7 @@ func actionContext(run newRun, options workflowOptions) workflowContext {
 		for key, value := range run.inputs {
 			inputs[key] = value
 		}
-		payload["inputs"] = run.inputs
+		payload["inputs"] = inputs
 	}
 	github := map[string]any{
 		"event_name": eventName, "event": payload, "ref": ref, "ref_name": run.where.branch, "ref_type": "branch",
@@ -220,34 +270,112 @@ func workflowValue(text string, values map[string]any) any {
 	return value
 }
 
-func dispatchValues(req *lgtmv1.RunActionRequest, event string) (map[string]any, error) {
-	if len(req.GetInputs()) == 0 {
+// maxDispatchInputs is the most workflow_dispatch inputs of a run, as GitHub allows.
+const maxDispatchInputs = 25
+
+// inputRefusal is a value of a run's inputs that its file does not accept. Its sentence reaches the
+// owner or the agent as it is.
+type inputRefusal struct{ sentence string }
+
+func (r *inputRefusal) Error() string { return r.sentence }
+
+func refuseInputs(format string, args ...any) error {
+	return &inputRefusal{sentence: fmt.Sprintf(format, args...)}
+}
+
+// dispatchValues checks the inputs of a run against the declared workflow_dispatch inputs of its
+// file, and returns every input with its value: the given value in the input's type, or else the
+// default. A name that the file does not declare, a value of another type, a choice outside its
+// options and a missing required input without a default are refused. A file that is not started by
+// hand as workflow_dispatch takes no inputs.
+func dispatchValues(given map[string]*structpb.Value, options workflowOptions) (map[string]any, error) {
+	if options.ManualEvent != "workflow_dispatch" {
+		if len(given) != 0 {
+			return nil, refuseInputs("The action takes no inputs, because it does not start with workflow_dispatch.")
+		}
 		return nil, nil
 	}
-	if event != "workflow_dispatch" || len(req.GetInputs()) > 25 {
-		return nil, errInvalid
+	if len(given) > maxDispatchInputs {
+		return nil, refuseInputs("The action takes at most %d inputs.", maxDispatchInputs)
 	}
-	inputs := make(map[string]any, len(req.GetInputs()))
-	for name, value := range req.GetInputs() {
-		if !validText(name, 128) || name == "" || strings.ContainsAny(name, "=\x00") {
-			return nil, errInvalid
+	declared := make(map[string]dispatchInput, len(options.DispatchInputs))
+	for _, input := range options.DispatchInputs {
+		declared[input.Name] = input
+	}
+	names := make([]string, 0, len(given))
+	for name := range given {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	inputs := make(map[string]any, len(options.DispatchInputs))
+	if json.Unmarshal(options.DispatchDefaults, &inputs) != nil || inputs == nil {
+		inputs = make(map[string]any)
+	}
+	for _, name := range names {
+		input, ok := declared[name]
+		if !ok {
+			return nil, refuseInputs("The action declares no input %q.", clip(strings.ToValidUTF8(name, ""), 128))
 		}
-		switch scalar := value.AsInterface().(type) {
-		case string:
-			if !validText(scalar, 8192) {
-				return nil, errInvalid
-			}
-			inputs[name] = scalar
-		case float64, bool:
-			inputs[name] = scalar
-		default:
-			return nil, errInvalid
+		value, err := inputValue(input, given[name])
+		if err != nil {
+			return nil, err
+		}
+		inputs[name] = value
+	}
+	for _, input := range options.DispatchInputs {
+		if _, ok := given[input.Name]; !ok && input.Required && !input.HasDefault {
+			return nil, refuseInputs("The input %q is required.", input.Name)
 		}
 	}
 	if encoded, err := json.Marshal(inputs); err != nil || len(encoded) > 12<<10 {
-		return nil, errInvalid
+		return nil, refuseInputs("The inputs are longer than 12 KiB.")
 	}
 	return inputs, nil
+}
+
+// inputValue reads one given value in the declared type of its input. A boolean or a number may
+// also be written as text, and a text input takes a boolean or a number as its text.
+func inputValue(input dispatchInput, value *structpb.Value) (any, error) {
+	switch given := value.AsInterface().(type) {
+	case string:
+		if !validText(given, 8192) {
+			return nil, refuseInputs("The input %q is longer than 8 KiB or holds a zero byte.", input.Name)
+		}
+		switch input.Type {
+		case "boolean":
+			if flag, err := strconv.ParseBool(given); err == nil && (given == "true" || given == "false") {
+				return flag, nil
+			}
+			return nil, refuseInputs("The input %q must be true or false.", input.Name)
+		case "number":
+			if number, err := strconv.ParseFloat(strings.TrimSpace(given), 64); err == nil {
+				return number, nil
+			}
+			return nil, refuseInputs("The input %q must be a number.", input.Name)
+		case "choice":
+			if len(input.Options) != 0 && !slices.Contains(input.Options, given) {
+				return nil, refuseInputs("The input %q must be one of %s.", input.Name, strings.Join(input.Options, ", "))
+			}
+		}
+		return given, nil
+	case bool:
+		switch input.Type {
+		case "boolean":
+			return given, nil
+		case "number", "choice":
+		default:
+			return strconv.FormatBool(given), nil
+		}
+	case float64:
+		switch input.Type {
+		case "number":
+			return given, nil
+		case "boolean", "choice":
+		default:
+			return strconv.FormatFloat(given, 'f', -1, 64), nil
+		}
+	}
+	return nil, refuseInputs("The input %q has a value of another type than %s.", input.Name, input.Type)
 }
 
 func workflowRunMatches(tr triggers, name, branch string) bool {
@@ -287,9 +415,9 @@ FROM action_runs r WHERE r.id = $1`, run.id).Scan(&name, &attempt, &superseded);
 	}
 	if _, err := tx.Exec(ctx, `
 INSERT INTO action_runs (id, project_id, repository_id, path, name, commit, branch, machine_id, checkout_path, role,
-    starter, starter_agent_id, trigger, event_name, event_payload, workflow_name, concurrency_group, attempt)
+    starter, starter_agent_id, trigger, event_name, event_payload, workflow_name, concurrency_group, attempt, retry_of)
 SELECT $2, project_id, repository_id, path, name, commit, branch, machine_id, checkout_path, role,
-    starter, starter_agent_id, trigger, event_name, event_payload, workflow_name, concurrency_group, 2
+    starter, starter_agent_id, trigger, event_name, event_payload, workflow_name, concurrency_group, 2, id
 FROM action_runs WHERE id = $1`, run.id, id); err != nil {
 		return err
 	}

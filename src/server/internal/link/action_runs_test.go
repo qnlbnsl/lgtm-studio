@@ -69,3 +69,23 @@ func TestActionReportsAreBounded(t *testing.T) {
 		}
 	}
 }
+
+// RunAction keeps the repository's owner/name that the run names as GITHUB_REPOSITORY, and refuses
+// a name that GitHub would not allow. The second rehearsal of the move found every run named
+// local/<folder>, because the rebuilt command dropped the field.
+func TestRunActionKeepsTheRepositoryName(t *testing.T) {
+	run := &linkv1.RunAction{RunId: actionRun, CheckoutPath: "/work/trees/lead", Commit: strings.Repeat("a", 40),
+		File: ".github/workflows/ci.yml", Branch: "main", Repository: "example-owner/storefront"}
+	_, clean, err := commandAction(&linkv1.Command{Action: &linkv1.Command_RunAction{RunAction: run}})
+	if err != nil || clean.GetRunAction().GetRepository() != "example-owner/storefront" {
+		t.Fatalf("RunAction gave %v, %v, want the repository example-owner/storefront.", clean, err)
+	}
+	for _, bad := range []string{"storefront", "a/b/c", "/storefront", "owner/", "owner/..", "own er/shop",
+		"owner/shop\n", "owner/" + strings.Repeat("x", 101)} {
+		copied := proto.Clone(run).(*linkv1.RunAction)
+		copied.Repository = bad
+		if _, _, err := commandAction(&linkv1.Command{Action: &linkv1.Command_RunAction{RunAction: copied}}); err == nil {
+			t.Errorf("RunAction with the repository %q was accepted.", bad)
+		}
+	}
+}

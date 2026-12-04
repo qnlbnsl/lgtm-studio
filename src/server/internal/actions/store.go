@@ -398,7 +398,7 @@ type runFilter struct {
 }
 
 const runColumns = `id, coalesce(project_id, ''), repository_id, path, name, commit, branch, state, reason, created_at,
-    started_at, ended_at, tests, machine_id, role, attempt`
+    started_at, ended_at, tests, machine_id, role, attempt, retry_of`
 
 // readRuns reads runs with their jobs and steps, newest first.
 func readRuns(ctx context.Context, q querier, filter runFilter) ([]*lgtmv1.ActionRun, error) {
@@ -424,7 +424,7 @@ ORDER BY created_at DESC, id DESC LIMIT $2`, filter.place.repositoryID, filter.l
 		var started, ended *time.Time
 		var tests []byte
 		if err := row.Scan(&run.Id, &run.ProjectId, &run.RepositoryId, &run.Path, &run.Name, &run.Commit, &run.Branch,
-			&state, &run.Reason, &created, &started, &ended, &tests, &run.ClientId, &role, &attempt); err != nil {
+			&state, &run.Reason, &created, &started, &ended, &tests, &run.ClientId, &role, &attempt, &run.RetryOfRunId); err != nil {
 			return nil, err
 		}
 		run.State = lgtmv1.RunState(state)
@@ -611,15 +611,7 @@ func keepListing(ctx context.Context, tx *store.Tx, pl place, files []*linkv1.Ac
 			// PostgreSQL keeps only valid text, so a file with another line is not kept.
 			continue
 		}
-		defaults := file.GetDispatchDefaults()
-		if len(defaults) > 12<<10 || !json.Valid(defaults) {
-			defaults = nil
-		}
-		options, err := json.Marshal(workflowOptions{
-			RunName: clip(file.GetRunName(), 1024), ConcurrencyGroup: clip(file.GetConcurrencyGroup(), 1024),
-			CancelInProgress: clip(file.GetCancelInProgress(), 1024), ManualEvent: clip(file.GetManualEvent(), 32),
-			DispatchDefaults: defaults,
-		})
+		options, err := json.Marshal(fileOptions(file))
 		if err != nil {
 			return err
 		}
