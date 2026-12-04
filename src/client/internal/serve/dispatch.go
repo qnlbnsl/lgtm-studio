@@ -984,6 +984,11 @@ func (s *Server) screenActions(listed *linkv1.ListActionsReply) error {
 			}
 			file.DispatchDefaults = data
 		}
+		for _, input := range file.GetDispatchInputs() {
+			if err := mask(&input.Description); err != nil {
+				return err
+			}
+		}
 		if err := maskAll(file.TriggerLines); err != nil {
 			return err
 		}

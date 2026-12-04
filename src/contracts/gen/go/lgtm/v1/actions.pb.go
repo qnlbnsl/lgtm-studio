@@ -509,7 +509,9 @@ type DispatchInput struct {
 	// The default declared in the workflow. Absent when none is declared.
 	DefaultValue *structpb.Value `protobuf:"bytes,4,opt,name=default_value,json=defaultValue,proto3" json:"default_value,omitempty"`
 	// The declared choice options, in workflow order.
-	Options       []string `protobuf:"bytes,5,rep,name=options,proto3" json:"options,omitempty"`
+	Options []string `protobuf:"bytes,5,rep,name=options,proto3" json:"options,omitempty"`
+	// The description declared in the workflow.
+	Description   string `protobuf:"bytes,6,opt,name=description,proto3" json:"description,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -577,6 +579,13 @@ func (x *DispatchInput) GetOptions() []string {
 		return x.Options
 	}
 	return nil
+}
+
+func (x *DispatchInput) GetDescription() string {
+	if x != nil {
+		return x.Description
+	}
+	return ""
 }
 
 // ActionJob is one job of an action file.
@@ -963,7 +972,9 @@ type ActionRun struct {
 	// The role of the run for its project.
 	Role ActionRole `protobuf:"varint,16,opt,name=role,proto3,enum=lgtm.v1.ActionRole" json:"role,omitempty"`
 	// The first run is attempt 1. Its single local retry is attempt 2.
-	Attempt       uint32 `protobuf:"varint,17,opt,name=attempt,proto3" json:"attempt,omitempty"`
+	Attempt uint32 `protobuf:"varint,17,opt,name=attempt,proto3" json:"attempt,omitempty"`
+	// The first run's identifier when this run is a local retry.
+	RetryOfRunId  *string `protobuf:"bytes,18,opt,name=retry_of_run_id,json=retryOfRunId,proto3,oneof" json:"retry_of_run_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1115,6 +1126,13 @@ func (x *ActionRun) GetAttempt() uint32 {
 		return x.Attempt
 	}
 	return 0
+}
+
+func (x *ActionRun) GetRetryOfRunId() string {
+	if x != nil && x.RetryOfRunId != nil {
+		return *x.RetryOfRunId
+	}
+	return ""
 }
 
 // RunJob is one job of a run.
@@ -2023,13 +2041,14 @@ const file_lgtm_v1_actions_proto_rawDesc = "" +
 	"\rtrigger_lines\x18\x03 \x03(\tR\ftriggerLines\x12&\n" +
 	"\x04jobs\x18\x04 \x03(\v2\x12.lgtm.v1.ActionJobR\x04jobs\x12 \n" +
 	"\vunsupported\x18\x05 \x03(\tR\vunsupported\x12?\n" +
-	"\x0fdispatch_inputs\x18\x06 \x03(\v2\x16.lgtm.v1.DispatchInputR\x0edispatchInputs\"\xaa\x01\n" +
+	"\x0fdispatch_inputs\x18\x06 \x03(\v2\x16.lgtm.v1.DispatchInputR\x0edispatchInputs\"\xcc\x01\n" +
 	"\rDispatchInput\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x12\n" +
 	"\x04type\x18\x02 \x01(\tR\x04type\x12\x1a\n" +
 	"\brequired\x18\x03 \x01(\bR\brequired\x12;\n" +
 	"\rdefault_value\x18\x04 \x01(\v2\x16.google.protobuf.ValueR\fdefaultValue\x12\x18\n" +
-	"\aoptions\x18\x05 \x03(\tR\aoptions\"p\n" +
+	"\aoptions\x18\x05 \x03(\tR\aoptions\x12 \n" +
+	"\vdescription\x18\x06 \x01(\tR\vdescription\"p\n" +
 	"\tActionJob\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x14\n" +
@@ -2056,7 +2075,7 @@ const file_lgtm_v1_actions_proto_rawDesc = "" +
 	"\x03run\x18\x01 \x01(\v2\x12.lgtm.v1.ActionRunR\x03run\"/\n" +
 	"\x16CancelActionRunRequest\x12\x15\n" +
 	"\x06run_id\x18\x01 \x01(\tR\x05runId\"\x19\n" +
-	"\x17CancelActionRunResponse\"\x8a\x05\n" +
+	"\x17CancelActionRunResponse\"\xca\x05\n" +
 	"\tActionRun\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
 	"\n" +
@@ -2078,10 +2097,12 @@ const file_lgtm_v1_actions_proto_rawDesc = "" +
 	"\x04jobs\x18\x0e \x03(\v2\x0f.lgtm.v1.RunJobR\x04jobs\x12\x1b\n" +
 	"\tclient_id\x18\x0f \x01(\tR\bclientId\x12'\n" +
 	"\x04role\x18\x10 \x01(\x0e2\x13.lgtm.v1.ActionRoleR\x04role\x12\x18\n" +
-	"\aattempt\x18\x11 \x01(\rR\aattemptB\r\n" +
+	"\aattempt\x18\x11 \x01(\rR\aattempt\x12*\n" +
+	"\x0fretry_of_run_id\x18\x12 \x01(\tH\x03R\fretryOfRunId\x88\x01\x01B\r\n" +
 	"\v_started_atB\v\n" +
 	"\t_ended_atB\b\n" +
-	"\x06_tests\"}\n" +
+	"\x06_testsB\x12\n" +
+	"\x10_retry_of_run_id\"}\n" +
 	"\x06RunJob\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12'\n" +

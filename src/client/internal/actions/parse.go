@@ -41,6 +41,8 @@ const (
 	maxLineBytes = 256
 	// maxRunBytes bounds the command of a step.
 	maxRunBytes = 2048
+	// maxDispatchDescriptionBytes bounds the help text of one input in the listing.
+	maxDispatchDescriptionBytes = 2048
 	// maxUnsupported is the most unsupported keys of one file.
 	maxUnsupported = 32
 	// MaxJobs and MaxSteps bound the plan of a run.
@@ -736,6 +738,9 @@ func dispatchInputs(inputs *yaml.Node, defaults map[string]any) []*linkv1.Dispat
 	for i := 0; i+1 < len(inputs.Content); i += 2 {
 		name, spec := inputs.Content[i].Value, inputs.Content[i+1]
 		field := &linkv1.DispatchInput{Name: name, Type: scalarValue(mapValue(spec, "type"))}
+		if description := mapValue(spec, "description"); description != nil && description.Tag == "!!str" {
+			field.Description = cut(description.Value, maxDispatchDescriptionBytes)
+		}
 		if field.Type == "" {
 			field.Type = "string"
 		}

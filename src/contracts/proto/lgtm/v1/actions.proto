@@ -94,6 +94,8 @@ message DispatchInput {
   google.protobuf.Value default_value = 4;
   // The declared choice options, in workflow order.
   repeated string options = 5;
+  // The description declared in the workflow.
+  string description = 6;
 }
 
 // ActionJob is one job of an action file.
@@ -183,6 +185,8 @@ message ActionRun {
   ActionRole role = 16;
   // The first run is attempt 1. Its single local retry is attempt 2.
   uint32 attempt = 17;
+  // The first run's identifier when this run is a local retry.
+  optional string retry_of_run_id = 18;
 }
 
 // RunJob is one job of a run.

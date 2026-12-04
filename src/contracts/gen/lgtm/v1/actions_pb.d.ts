@@ -230,6 +230,13 @@ export declare type DispatchInput = Message<"lgtm.v1.DispatchInput"> & {
    * @generated from field: repeated string options = 5;
    */
   options: string[];
+
+  /**
+   * The description declared in the workflow.
+   *
+   * @generated from field: string description = 6;
+   */
+  description: string;
 };
 
 /**
@@ -539,6 +546,13 @@ export declare type ActionRun = Message<"lgtm.v1.ActionRun"> & {
    * @generated from field: uint32 attempt = 17;
    */
   attempt: number;
+
+  /**
+   * The first run's identifier when this run is a local retry.
+   *
+   * @generated from field: optional string retry_of_run_id = 18;
+   */
+  retryOfRunId?: string | undefined;
 };
 
 /**

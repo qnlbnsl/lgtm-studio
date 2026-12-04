@@ -516,7 +516,10 @@ function ServerFirstRun({ s }: ScreenProps) {
   };
 
   let body;
-  if (step === 0) body = <FirstRunSignIns s={s} waitingMachines={s.joining.length ? <WaitingMachines s={s} /> : undefined} />;
+  if (step === 0) body = <>
+    <FirstRunSignIns s={s} waitingMachines={s.joining.length ? <WaitingMachines s={s} /> : undefined} />
+    {tried && !connected.length && <p class="error-text auth-need" role="alert">{t('auth.first_run.no_harness_signed_in')}</p>}
+  </>;
   else if (step === 1) {
     const branch = found ? found.checkedOutBranch ?? found.mainBranch : '';
     const saved = s.repos.flatMap((r) => (r.folderRecords ?? []).filter((x) => x.clientId === clientId).map((x) => x.resolvedPath));

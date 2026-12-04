@@ -16,8 +16,8 @@ export const sampleActionFiles = [
   {
     path: sampleDispatchPath, name: 'Publish',
     dispatchInputs: [
-      { name: 'version', type: 'string', required: true },
-      { name: 'channel', type: 'choice', options: ['preview', 'stable'],
+      { name: 'version', type: 'string', required: true, description: 'The version to publish.' },
+      { name: 'channel', type: 'choice', description: 'The release channel.', options: ['preview', 'stable'],
         defaultValue: create(ValueSchema, { kind: { case: 'stringValue', value: 'preview' } }) },
       { name: 'dry_run', type: 'boolean',
         defaultValue: create(ValueSchema, { kind: { case: 'boolValue', value: true } }) },

@@ -17,6 +17,7 @@ import * as work from '../server/work-records';
 import { MoveActor, PhaseScope, SprintLane, type OwnerMove, type PhaseOutput, type WireSprint } from '../server/work-records';
 import * as actions from '../server/actions';
 import { dispatchDefault, dispatchValues, type DispatchValues } from '../server/action-inputs';
+import { stripActionLogEscapes } from '../server/action-log';
 import * as checkouts from '../server/checkouts';
 import { captureSession, projectRecord, reason } from '../server/sync';
 import { failure as settingsFailure, projectSettings, setProjectSettings, type ProjectSettings } from '../server/settings';
@@ -606,7 +607,7 @@ const fileOf = (kind: string) => ACTIONS.find((x) => x.kind === kind) || ACTIONS
 // The newest run that says whether the whole product passes its tests.
 export const lastFullRun = (w: ProjectWorkflow) => w.runs.filter((r) => r.kind !== 'Check' && r.kind !== 'Build' && !r.skippedRun).sort((a, b) => b.ts - a.ts)[0];
 const toneOf = (r: TestRun) => (r.running ? 'run' : r.skippedRun ? 'skip' : r.failed ? (r.expected ? 'exp' : 'fail') : 'pass');
-const TONE_ICON: Record<string, string> = { run: 'loader-circle', skip: 'minus', exp: 'circle-dot', fail: 'circle-x', pass: 'circle-check' };
+const TONE_ICON: Record<string, string> = { run: 'loader-circle', skip: 'minus', cancel: 'circle-x', exp: 'circle-dot', fail: 'circle-x', pass: 'circle-check' };
 const TONE_WORD: Record<string, string> = { run: tx('workflow.tone_word.run'), skip: tx('workflow.tone_word.skip'), exp: tx('workflow.tone_word.exp'), fail: tx('workflow.tone_word.fail'), pass: tx('workflow.tone_word.pass') };
 const secs = (d: string) => { const m = /(?:(\d+) min)?\s*(?:(\d+) s)?/.exec(d || '')!; return (+(m[1] || 0)) * 60 + (+(m[2] || 0)); };
 const dur = (n: number) => (n >= 60 ? `${Math.floor(n / 60)} min ${n % 60} s` : `${n} s`);
@@ -979,6 +980,11 @@ function ServerRuns({ s, place, project, folderId, route }: ServerActionsProps) 
   const name = (path: string) => { const f = fileOf(path); return f ? actions.nameOf(f) : runs.find((r) => r.path === path)?.name || actions.slugOf(path); };
   const shown = runs.filter((r) => !chosen || actions.slugOf(r.path) === chosen);
   const sel = shown.find((r) => r.id === rid) ?? shown[0];
+  const original = sel?.retryOfRunId ? runs.find((r) => r.id === sel.retryOfRunId) : undefined;
+  const retryLink = original && {
+    to: href(base + '/actions?' + new URLSearchParams(chosen ? { action: chosen, run: original.id } : { run: original.id })),
+    name: original.name || name(original.path),
+  };
   const runnable = (files ?? []).filter((f) => f.unsupported.length === 0);
   const start = async (f: actions.ActionFile, values?: DispatchValues) => {
     if (!scope || starting) return;
@@ -1039,13 +1045,15 @@ function ServerRuns({ s, place, project, folderId, route }: ServerActionsProps) 
                   <b title={r.path}>{r.name || name(r.path)}</b>
                   <small class="muted">
                     {ago(at, now) === 'now' ? tx('workflow.runs.tone_word_kind_commit_just_now', values) : tx('workflow.runs.tone_word_kind_commit_ago', { ...values, ago: ago(at, now) })}
+                    {r.retryOfRunId && <> · {tx('action_runs.retry')}</>}
                   </small>
                 </span>
               </button>
             </li>; })}
         </ul>
         {/* The open job and step are chosen again when the run gets its jobs and when it ends. */}
-        <ServerRunDetail key={sel ? `${sel.id}:${sel.jobs.length}:${actions.open(sel.state)}` : 'none'} r={sel} now={now} openFile={openFile} file={sel && fileOf(sel.path)} />
+        <ServerRunDetail key={sel ? `${sel.id}:${sel.jobs.length}:${actions.open(sel.state)}` : 'none'} r={sel} now={now}
+          openFile={openFile} file={sel && fileOf(sel.path)} retryLink={retryLink} />
       </div>
       <aside class="ac-rail" aria-label={tx('workflow.runs.actions')}>
         <h3>{tx('workflow.runs.actions')}</h3>
@@ -1073,8 +1081,9 @@ function DispatchDialog({ file, pending, close, start }: {
     </>}>
     {file.dispatchInputs.map((field, index) => {
       const id = `dispatch-input-${index}`;
+      const descriptionId = field.description.trim() ? id + '-description' : undefined;
       const initial = dispatchDefault(field);
-      const attributes = { id, name: field.name, required: field.required, disabled: pending, class: 'input' };
+      const attributes = { id, name: field.name, required: field.required, disabled: pending, class: 'input', 'aria-describedby': descriptionId };
       return <div class="field" key={field.name}>
         <label for={id}>{field.name}{field.required && <span aria-hidden="true"> *</span>}</label>
         {field.type === 'boolean' || field.type === 'choice' ? <select {...attributes}>
@@ -1086,6 +1095,7 @@ function DispatchDialog({ file, pending, close, start }: {
         </select> : field.type === 'number'
           ? <input {...attributes} defaultValue={initial} type="number" step="any" />
           : <input {...attributes} defaultValue={initial} type="text" />}
+        {descriptionId && <p class="hint ac-input-description" id={descriptionId}>{field.description}</p>}
       </div>;
     })}
   </Dialog>;
@@ -1103,7 +1113,10 @@ function ActionOutline({ a }: { a: actions.ActionFile }) {
   </div>;
 }
 /** One run: its outcome, counts, commit, branch and times, its jobs with their steps and logs, and its failed tests. */
-function ServerRunDetail({ r, now, file, openFile }: { r: actions.ActionRun | undefined; now: number; file: actions.ActionFile | undefined; openFile: (path: string) => string }) {
+function ServerRunDetail({ r, now, file, openFile, retryLink }: {
+  r: actions.ActionRun | undefined; now: number; file: actions.ActionFile | undefined; openFile: (path: string) => string;
+  retryLink?: { to: string; name: string };
+}) {
   const [stopping, setStopping] = useState(false);
   const stop = async (runId: string) => {
     const scope = captureSession();
@@ -1117,12 +1130,19 @@ function ServerRunDetail({ r, now, file, openFile }: { r: actions.ActionRun | un
     }
   };
   const jobs = r?.jobs ?? [];
-  const firstBad = jobs.findIndex((j) => { const t = runTone(j.state); return t === 'fail' || t === 'run'; });
-  const [ji, setJi] = useState(Math.max(0, firstBad));
+  const pick = (items: readonly { state: actions.RunState }[], state?: actions.RunState) => {
+    if (state === actions.RunState.CANCELLED) {
+      const interrupted = items.findIndex((item) => item.state === actions.RunState.CANCELLED);
+      if (interrupted >= 0) return interrupted;
+    }
+    return items.findIndex((item) => { const tone = runTone(item.state); return tone === 'fail' || tone === 'run'; });
+  };
+  const [ji, setJi] = useState(() => Math.max(0, pick(jobs, r?.state)));
   const job = jobs[ji] ?? jobs[0];
-  const pick = (j: actions.ActionRun['jobs'][number] | undefined) => { if (!j) return -1; const k = j.steps.findIndex((x) => { const t = runTone(x.state); return t === 'fail' || t === 'run'; }); return k; };
-  const [open, setOpen] = useState(() => pick(job));
+  const [open, setOpen] = useState(() => pick(job?.steps ?? [], job?.state));
   const t = r ? runTone(r.state) : 'queued';
+  const stateInTitle = t === 'fail' || t === 'cancel';
+  const state = r && <span class={cx('wf-res', t)}>{actions.stateWord(r.state)}</span>;
   const took = r ? actions.elapsed(r.startedAt, r.endedAt, now) : undefined;
   const at = r ? actions.createdMs(r) : 0;
   const counts = r?.tests;
@@ -1130,14 +1150,17 @@ function ServerRunDetail({ r, now, file, openFile }: { r: actions.ActionRun | un
     <header class="wf-runhead">
       {r ? <>
         <StepIcon tone={t} size={16} />
-        <b>{r.name || actions.slugOf(r.path)}</b>
+        <b class="truncate">{r.name || actions.slugOf(r.path)}</b>
+        {stateInTitle && state}
         <span class="truncate muted">{r.role === actions.ActionRole.CHECK ? tx('action_runs.role.check') : r.role === actions.ActionRole.FULL_RUN ? tx('action_runs.role.full_run') : ''}</span>
         <span class="grow" />
         <span class="tag commit" title={r.commit}>{actions.shortCommit(r.commit)}</span>
       </> : <span class="muted">{tx('workflow.run_detail.no_run_selected')}</span>}
     </header>
     {r && <div class="wf-runmeta">
-      <span class={cx('wf-res', t)}>{actions.stateWord(r.state)}</span>
+      {!stateInTitle && state}
+      {retryLink ? <a class="link" href={retryLink.to}>{tx('action_runs.retry_of', { name: retryLink.name })}</a>
+        : r.retryOfRunId && <span class="muted">{tx('action_runs.retry')}</span>}
       {counts && <>
         <span class="num">{tx('workflow.run_detail.fmt_passed', { fmt: fmt(counts.passed) })}</span>
         {counts.failed > 0 && <span class="num error-text">{tx('workflow.run_detail.fmt_failed', { fmt: fmt(counts.failed) })}</span>}
@@ -1160,9 +1183,10 @@ function ServerRunDetail({ r, now, file, openFile }: { r: actions.ActionRun | un
       <nav class="wf-joblist" aria-label={tx('workflow.run_detail.jobs')}>
         <h3>{tx('workflow.run_detail.jobs')}</h3>
         {jobs.length === 0 && <p class="muted wf-none" data-empty>{tx('workflow.run_detail.no_jobs')}</p>}
-        {jobs.map((j, k) => <button type="button" key={j.id || k} aria-current={k === ji ? 'true' : undefined} onClick={() => { setJi(k); setOpen(pick(j)); }}>
+        {jobs.map((j, k) => <button type="button" key={j.id || k} aria-current={k === ji ? 'true' : undefined} onClick={() => { setJi(k); setOpen(pick(j.steps, j.state)); }}>
           <StepIcon tone={runTone(j.state)} />
           <span class="truncate">{j.name || j.id}</span>
+          {j.state === actions.RunState.CANCELLED && <small class="wf-res cancel">{actions.stateWord(j.state)}</small>}
         </button>)}
       </nav>
       <div class="wf-steps">
@@ -1201,12 +1225,14 @@ function StepLog({ runId, job, step, growing }: { runId: string; job: number; st
     if (!scope) return undefined;
     let current = true; let offset = 0n; let timer: ReturnType<typeof setTimeout> | undefined;
     const decoder = new TextDecoder();
+    const strip = stripActionLogEscapes();
+    setLog({ text: '', gone: false, error: '', read: false });
     const read = async (): Promise<void> => {
       try {
         const part = await actions.readActionLog(scope, runId, job, step, offset);
         if (!current) return;
         offset += BigInt(part.data.length);
-        const more = decoder.decode(part.data, { stream: true });
+        const more = strip(decoder.decode(part.data, { stream: growing || offset < part.size }));
         setLog((l) => { const text = l.text + more; return { text: text.length > LOG_SHOWN ? text.slice(text.length - LOG_SHOWN) : text, gone: part.gone, error: '', read: true }; });
         if (part.gone) return;
         if (part.data.length > 0 && offset < part.size) { void read(); return; }

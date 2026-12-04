@@ -703,6 +703,7 @@ export function ServerRepoDesign({ repositoryId, base, catSlug, itemSlug }: {
   const item = (items.find((value) => slug(value.name) === itemSlug) ?? items[0]!).name;
   const to = (category: string, choice: string) => swap(`${base}/${slug(category)}/${slug(choice)}`);
   const changed = file?.modifiedAt ? timestampMs(file.modifiedAt) : null;
+  const age = changed === null ? '' : ago(changed, now);
   return <div class="view dz">
     <div class="dz-bar dz-in" style={{ flexWrap: 'wrap', height: 'auto', minHeight: 44 }}>
       <PickMenu label={tx('design.repo_design.category')} value={cat} items={CATS.map((name) => ({ name, n: null }))} onPick={(name) => to(name, serverItems(name, file)[0]!.name)} />
@@ -711,12 +712,13 @@ export function ServerRepoDesign({ repositoryId, base, catSlug, itemSlug }: {
       <span class="grow" />
       <RefreshDesignButton pending={pending} refresh={refresh} />
       {file?.exists && <span class="dz-file muted" title={file.path}>
-        {changed === null ? <span class="mono">{file.path}</span>
-          : ago(changed, now) === 'now' ? tx('design.repo_design.file_just_now', { file: <span class="mono">{file.path}</span> })
-          : tx('design.repo_design.file_ago', { file: <span class="mono">{file.path}</span>, ago: ago(changed, now) })}
-        {file.commit && <span class="mono" title={file.commit}>{' · '}{file.commit.slice(0, 7)}</span>}
+        <span class="mono">{file.path}</span>
+        {file.commit && <>{' · '}<span class="mono" title={file.commit}>{file.commit.slice(0, 7)}</span></>}
       </span>}
       {file?.uncommitted && <span class="dz-flag warn">{tx('design.server.uncommitted_changes')}</span>}
+      {file?.exists && changed !== null && <time class="muted dz-file" dateTime={new Date(changed).toISOString()}>
+        {age === 'now' ? tx('design.server.file_changed_now') : tx('design.server.file_changed_ago', { ago: age })}
+      </time>}
       {file?.exists ? <button type="button" class="btn sm primary" onClick={() => showDesignEditor({ repositoryId }, tx('design.repo_design.repository_design_editor'))}>
         <Icon name="pencil-ruler" size={13} />
         {tx('design.repo_design.open_in_openpencil')}
