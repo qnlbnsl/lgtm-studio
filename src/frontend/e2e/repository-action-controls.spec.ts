@@ -1,0 +1,139 @@
+import type { MessageInitShape } from '@bufbuild/protobuf';
+import { ActionService, RunState, type RunActionRequest, type WatchActionRunsResponseSchema } from '@lgtm/api/actions';
+import { ClientService, ClientState } from '@lgtm/api/clients';
+import { ProjectService } from '@lgtm/api/projects';
+import { SessionService } from '@lgtm/api/session';
+import { expect } from '@playwright/test';
+import { sampleActionFiles, sampleActionRuns, sampleCheckPath, sampleDispatchPath } from '../../mock-server/src/workflow-sample';
+import { serveAgentServer } from './support/agent-server';
+import { controlledWatch, serveWebsite, test as base } from './support/repository-server';
+
+const repositoryId = 'action-controls';
+const machine = { id: 'machine', name: 'Machine', state: ClientState.ONLINE, hostsServer: true };
+const runs = sampleActionRuns.map((run) => ({ ...run, repositoryId, branch: 'main' }));
+const pending = (signal: AbortSignal) => new Promise<void>((done) => {
+  if (signal.aborted) done();
+  else signal.addEventListener('abort', () => done(), { once: true });
+});
+
+const test = base.extend<{ calls: { started: RunActionRequest[]; stopped: string[] } }>({
+  calls: async ({ page, website }, use) => {
+    const web = await serveWebsite(website);
+    const calls = { started: [] as RunActionRequest[], stopped: [] as string[] };
+    const watch = controlledWatch<MessageInitShape<typeof WatchActionRunsResponseSchema>>();
+    const peer = await serveAgentServer({ pageOrigin: web.origin, tls: true, routes(router) {
+      router.rpc(SessionService.method.getServer, () => ({
+        product: 'lgtm-studio', contract: 1, signedIn: true,
+        services: [ActionService.typeName, ProjectService.typeName],
+      }));
+      router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
+        yield { change: { case: 'all', value: { clients: [machine] } } };
+        await pending(signal);
+      });
+      router.rpc(ProjectService.method.watchRepositories, async function* (_, { signal }) {
+        yield { change: { case: 'all', value: { repositories: [{ id: repositoryId, name: 'Example repository', mainBranch: 'main', folders: [{ id: 'main-folder', clientId: machine.id, resolvedPath: '/fixture/main' }] }] } } };
+        await pending(signal);
+      });
+      router.rpc(ProjectService.method.watchProjects, async function* (_, { signal }) {
+        yield { change: { case: 'all', value: { projects: [] } } };
+        await pending(signal);
+      });
+      router.service(ActionService, {
+        listActions: () => ({ actions: sampleActionFiles }),
+        watchActionRuns: async function* (_, { signal }) {
+          const changes = watch.read(signal);
+          yield { change: { case: 'all', value: { runs } } };
+          yield* changes;
+        },
+        cancelActionRun: (request, context) => {
+          expect(context.requestHeader.get('Lgtm-Request-Key')).toBeTruthy();
+          calls.stopped.push(request.runId);
+          const run = runs.find(({ id }) => id === request.runId)!;
+          watch.attempts[0]!.send({ change: { case: 'saved', value: { ...run, state: RunState.CANCELLED } } });
+          return {};
+        },
+        runAction: (request, context) => {
+          expect(context.requestHeader.get('Lgtm-Request-Key')).toBeTruthy();
+          calls.started.push(request);
+          return { run: { id: 'new-run', repositoryId, path: request.path, state: RunState.QUEUED } };
+        },
+      });
+    } });
+    try {
+      const allowed = new Set([web.origin, peer.origin]);
+      await page.route('**/*', (route) => allowed.has(new URL(route.request().url()).origin) ? route.continue() : route.abort());
+      await page.addInitScript((origin) => localStorage.setItem('lgtm:server', origin), peer.origin);
+      await page.goto(`${web.origin}/#/r/${repositoryId}/actions`);
+      await use(calls);
+    } finally {
+      await peer.stop();
+      await web.stop();
+    }
+  },
+});
+
+test.use({ ignoreHTTPSErrors: true });
+
+test('The owner stops running and queued runs', async ({ page, calls }) => {
+  const list = page.getByRole('list', { name: 'Runs' });
+  const detail = page.getByRole('region', { name: 'Run', exact: true });
+  const stop = detail.getByRole('button', { name: 'Stop run' });
+  await list.getByRole('button', { name: /Passed check/ }).click();
+  await expect(stop).toHaveCount(0);
+  for (const run of runs.slice(0, 2)) {
+    await list.getByRole('button', { name: new RegExp(run.name) }).click();
+    await stop.click();
+    await expect(detail.getByText('Cancelled', { exact: true })).toBeVisible();
+    await expect(stop).toHaveCount(0);
+  }
+  expect(calls.stopped).toEqual(['running-check', 'queued-check']);
+});
+
+test('The run menu shows only workflows that can run here', async ({ page, calls }) => {
+  await expect(page.getByText('Not run here: jobs.deploy.environment')).toBeVisible();
+  await page.getByRole('button', { name: 'Run an action' }).click();
+  await expect(page.getByRole('menuitem', { name: /Cloud deployment/ })).toHaveCount(0);
+  await page.getByRole('menuitem', { name: /^Check/ }).click();
+  await expect(page).toHaveURL(/\/actions\?run=new-run$/);
+  expect(calls.started.map(({ path }) => path)).toEqual([sampleCheckPath]);
+});
+
+test('The owner fills dispatch inputs before a workflow starts', async ({ page, calls }) => {
+  const menu = page.getByRole('button', { name: 'Run an action' });
+  const open = async () => {
+    await menu.click();
+    await page.getByRole('menuitem', { name: /^Publish/ }).click();
+  };
+  await open();
+  const form = page.getByRole('dialog', { name: 'Run Publish' });
+  await expect(form).toBeVisible();
+  await form.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(form).toHaveCount(0);
+  expect(calls.started).toHaveLength(0);
+  await open();
+  await expect(form.getByLabel('channel')).toHaveValue('preview');
+  await expect(form.getByLabel('channel').getByRole('option')).toHaveText(['', 'preview', 'stable']);
+  await expect(form.getByLabel('dry_run')).toHaveValue('true');
+  await expect(form.getByLabel('replicas')).toHaveValue('0');
+  await expect(form.getByLabel('version')).toHaveAttribute('required', '');
+  await expect(form.getByLabel('target')).toHaveAttribute('type', 'text');
+  await form.getByRole('button', { name: 'Run action' }).click();
+  await expect(form.getByLabel('version')).toBeFocused();
+  expect(calls.started).toHaveLength(0);
+
+  await form.getByLabel('version').fill('v2');
+  await form.getByLabel('channel').selectOption('stable');
+  await form.getByLabel('dry_run').selectOption('false');
+  await form.getByLabel('replicas').fill('2.5');
+  await form.getByRole('button', { name: 'Run action' }).click();
+  await expect(page).toHaveURL(/\/actions\?run=new-run$/);
+  expect(calls.started).toHaveLength(1);
+  expect(calls.started[0]?.repositoryId).toBe(repositoryId);
+  expect(calls.started[0]?.path).toBe(sampleDispatchPath);
+  expect(Object.fromEntries(Object.entries(calls.started[0]!.inputs).map(([key, value]) => [key, value.kind]))).toEqual({
+    version: { case: 'stringValue', value: 'v2' },
+    channel: { case: 'stringValue', value: 'stable' },
+    dry_run: { case: 'boolValue', value: false },
+    replicas: { case: 'numberValue', value: 2.5 },
+  });
+});

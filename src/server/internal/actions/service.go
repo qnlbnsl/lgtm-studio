@@ -298,6 +298,12 @@ func (p *Part) head(ctx context.Context, where target) (string, error) {
 func publicFile(file *linkv1.ActionFile) *lgtmv1.ActionFile {
 	out := &lgtmv1.ActionFile{Path: file.GetPath(), Name: file.GetName(), TriggerLines: file.GetTriggerLines(),
 		Unsupported: file.GetUnsupported()}
+	for _, input := range file.GetDispatchInputs() {
+		out.DispatchInputs = append(out.DispatchInputs, &lgtmv1.DispatchInput{
+			Name: input.GetName(), Type: input.GetType(), Required: input.GetRequired(),
+			DefaultValue: input.GetDefaultValue(), Options: input.GetOptions(),
+		})
+	}
 	for _, job := range file.GetJobs() {
 		j := &lgtmv1.ActionJob{Id: job.GetId(), Name: job.GetName(), Needs: job.GetNeeds()}
 		for _, step := range job.GetSteps() {

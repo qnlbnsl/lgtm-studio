@@ -621,6 +621,13 @@ message lgtm.link.v1.ActionFile
   8 cancel_in_progress string
   9 manual_event string
   10 dispatch_defaults bytes
+  11 dispatch_inputs lgtm.link.v1.DispatchInput repeated
+message lgtm.link.v1.DispatchInput
+  1 name string
+  2 type string
+  3 required bool
+  4 default_value google.protobuf.Value
+  5 options string repeated
 message lgtm.link.v1.ActionJob
   1 id string
   2 name string

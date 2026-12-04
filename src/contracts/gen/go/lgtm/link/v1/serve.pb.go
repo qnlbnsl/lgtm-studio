@@ -17,6 +17,7 @@ package linkv1
 import (
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
+	structpb "google.golang.org/protobuf/types/known/structpb"
 	timestamppb "google.golang.org/protobuf/types/known/timestamppb"
 	reflect "reflect"
 	sync "sync"
@@ -5897,8 +5898,10 @@ type ActionFile struct {
 	ManualEvent string `protobuf:"bytes,9,opt,name=manual_event,json=manualEvent,proto3" json:"manual_event,omitempty"`
 	// The default dispatch inputs encoded as a JSON object.
 	DispatchDefaults []byte `protobuf:"bytes,10,opt,name=dispatch_defaults,json=dispatchDefaults,proto3" json:"dispatch_defaults,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// The declared workflow_dispatch inputs, in workflow order.
+	DispatchInputs []*DispatchInput `protobuf:"bytes,11,rep,name=dispatch_inputs,json=dispatchInputs,proto3" json:"dispatch_inputs,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *ActionFile) Reset() {
@@ -6001,6 +6004,95 @@ func (x *ActionFile) GetDispatchDefaults() []byte {
 	return nil
 }
 
+func (x *ActionFile) GetDispatchInputs() []*DispatchInput {
+	if x != nil {
+		return x.DispatchInputs
+	}
+	return nil
+}
+
+// DispatchInput describes a value the owner can give when starting a workflow.
+type DispatchInput struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The input's identifier.
+	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	// The declared type: string, boolean, number, choice, or environment.
+	Type string `protobuf:"bytes,2,opt,name=type,proto3" json:"type,omitempty"`
+	// True if the workflow requires a value.
+	Required bool `protobuf:"varint,3,opt,name=required,proto3" json:"required,omitempty"`
+	// The default declared in the workflow. Absent when none is declared.
+	DefaultValue *structpb.Value `protobuf:"bytes,4,opt,name=default_value,json=defaultValue,proto3" json:"default_value,omitempty"`
+	// The declared choice options, in workflow order.
+	Options       []string `protobuf:"bytes,5,rep,name=options,proto3" json:"options,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DispatchInput) Reset() {
+	*x = DispatchInput{}
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[64]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DispatchInput) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DispatchInput) ProtoMessage() {}
+
+func (x *DispatchInput) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[64]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DispatchInput.ProtoReflect.Descriptor instead.
+func (*DispatchInput) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{64}
+}
+
+func (x *DispatchInput) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *DispatchInput) GetType() string {
+	if x != nil {
+		return x.Type
+	}
+	return ""
+}
+
+func (x *DispatchInput) GetRequired() bool {
+	if x != nil {
+		return x.Required
+	}
+	return false
+}
+
+func (x *DispatchInput) GetDefaultValue() *structpb.Value {
+	if x != nil {
+		return x.DefaultValue
+	}
+	return nil
+}
+
+func (x *DispatchInput) GetOptions() []string {
+	if x != nil {
+		return x.Options
+	}
+	return nil
+}
+
 // ActionJob is one job of an action file. Sprint F.
 type ActionJob struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -6018,7 +6110,7 @@ type ActionJob struct {
 
 func (x *ActionJob) Reset() {
 	*x = ActionJob{}
-	mi := &file_lgtm_link_v1_serve_proto_msgTypes[64]
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[65]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6030,7 +6122,7 @@ func (x *ActionJob) String() string {
 func (*ActionJob) ProtoMessage() {}
 
 func (x *ActionJob) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_link_v1_serve_proto_msgTypes[64]
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[65]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6043,7 +6135,7 @@ func (x *ActionJob) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ActionJob.ProtoReflect.Descriptor instead.
 func (*ActionJob) Descriptor() ([]byte, []int) {
-	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{64}
+	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{65}
 }
 
 func (x *ActionJob) GetId() string {
@@ -6091,7 +6183,7 @@ type ActionStep struct {
 
 func (x *ActionStep) Reset() {
 	*x = ActionStep{}
-	mi := &file_lgtm_link_v1_serve_proto_msgTypes[65]
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[66]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6103,7 +6195,7 @@ func (x *ActionStep) String() string {
 func (*ActionStep) ProtoMessage() {}
 
 func (x *ActionStep) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_link_v1_serve_proto_msgTypes[65]
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[66]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6116,7 +6208,7 @@ func (x *ActionStep) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ActionStep.ProtoReflect.Descriptor instead.
 func (*ActionStep) Descriptor() ([]byte, []int) {
-	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{65}
+	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{66}
 }
 
 func (x *ActionStep) GetName() string {
@@ -6167,7 +6259,7 @@ type ReadActionLog struct {
 
 func (x *ReadActionLog) Reset() {
 	*x = ReadActionLog{}
-	mi := &file_lgtm_link_v1_serve_proto_msgTypes[66]
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[67]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6179,7 +6271,7 @@ func (x *ReadActionLog) String() string {
 func (*ReadActionLog) ProtoMessage() {}
 
 func (x *ReadActionLog) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_link_v1_serve_proto_msgTypes[66]
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[67]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6192,7 +6284,7 @@ func (x *ReadActionLog) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReadActionLog.ProtoReflect.Descriptor instead.
 func (*ReadActionLog) Descriptor() ([]byte, []int) {
-	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{66}
+	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{67}
 }
 
 func (x *ReadActionLog) GetRunId() string {
@@ -6243,7 +6335,7 @@ type GitDiffStat struct {
 
 func (x *GitDiffStat) Reset() {
 	*x = GitDiffStat{}
-	mi := &file_lgtm_link_v1_serve_proto_msgTypes[67]
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[68]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6255,7 +6347,7 @@ func (x *GitDiffStat) String() string {
 func (*GitDiffStat) ProtoMessage() {}
 
 func (x *GitDiffStat) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_link_v1_serve_proto_msgTypes[67]
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[68]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6268,7 +6360,7 @@ func (x *GitDiffStat) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GitDiffStat.ProtoReflect.Descriptor instead.
 func (*GitDiffStat) Descriptor() ([]byte, []int) {
-	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{67}
+	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{68}
 }
 
 func (x *GitDiffStat) GetBaseRef() string {
@@ -6300,7 +6392,7 @@ type GitDiffStatReply struct {
 
 func (x *GitDiffStatReply) Reset() {
 	*x = GitDiffStatReply{}
-	mi := &file_lgtm_link_v1_serve_proto_msgTypes[68]
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[69]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6312,7 +6404,7 @@ func (x *GitDiffStatReply) String() string {
 func (*GitDiffStatReply) ProtoMessage() {}
 
 func (x *GitDiffStatReply) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_link_v1_serve_proto_msgTypes[68]
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[69]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6325,7 +6417,7 @@ func (x *GitDiffStatReply) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GitDiffStatReply.ProtoReflect.Descriptor instead.
 func (*GitDiffStatReply) Descriptor() ([]byte, []int) {
-	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{68}
+	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{69}
 }
 
 func (x *GitDiffStatReply) GetFiles() uint32 {
@@ -6367,7 +6459,7 @@ type HttpExchange struct {
 
 func (x *HttpExchange) Reset() {
 	*x = HttpExchange{}
-	mi := &file_lgtm_link_v1_serve_proto_msgTypes[69]
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[70]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6379,7 +6471,7 @@ func (x *HttpExchange) String() string {
 func (*HttpExchange) ProtoMessage() {}
 
 func (x *HttpExchange) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_link_v1_serve_proto_msgTypes[69]
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[70]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6392,7 +6484,7 @@ func (x *HttpExchange) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HttpExchange.ProtoReflect.Descriptor instead.
 func (*HttpExchange) Descriptor() ([]byte, []int) {
-	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{69}
+	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{70}
 }
 
 func (x *HttpExchange) GetPreviewId() string {
@@ -6436,7 +6528,7 @@ type HttpResponseHead struct {
 
 func (x *HttpResponseHead) Reset() {
 	*x = HttpResponseHead{}
-	mi := &file_lgtm_link_v1_serve_proto_msgTypes[70]
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[71]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6448,7 +6540,7 @@ func (x *HttpResponseHead) String() string {
 func (*HttpResponseHead) ProtoMessage() {}
 
 func (x *HttpResponseHead) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_link_v1_serve_proto_msgTypes[70]
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[71]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6461,7 +6553,7 @@ func (x *HttpResponseHead) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HttpResponseHead.ProtoReflect.Descriptor instead.
 func (*HttpResponseHead) Descriptor() ([]byte, []int) {
-	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{70}
+	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{71}
 }
 
 func (x *HttpResponseHead) GetStatus() uint32 {
@@ -6491,7 +6583,7 @@ type HttpHeader struct {
 
 func (x *HttpHeader) Reset() {
 	*x = HttpHeader{}
-	mi := &file_lgtm_link_v1_serve_proto_msgTypes[71]
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[72]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6503,7 +6595,7 @@ func (x *HttpHeader) String() string {
 func (*HttpHeader) ProtoMessage() {}
 
 func (x *HttpHeader) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_link_v1_serve_proto_msgTypes[71]
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[72]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6516,7 +6608,7 @@ func (x *HttpHeader) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HttpHeader.ProtoReflect.Descriptor instead.
 func (*HttpHeader) Descriptor() ([]byte, []int) {
-	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{71}
+	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{72}
 }
 
 func (x *HttpHeader) GetName() string {
@@ -6542,7 +6634,7 @@ type StatMap struct {
 
 func (x *StatMap) Reset() {
 	*x = StatMap{}
-	mi := &file_lgtm_link_v1_serve_proto_msgTypes[72]
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[73]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6554,7 +6646,7 @@ func (x *StatMap) String() string {
 func (*StatMap) ProtoMessage() {}
 
 func (x *StatMap) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_link_v1_serve_proto_msgTypes[72]
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[73]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6567,7 +6659,7 @@ func (x *StatMap) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StatMap.ProtoReflect.Descriptor instead.
 func (*StatMap) Descriptor() ([]byte, []int) {
-	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{72}
+	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{73}
 }
 
 // MapStat holds the facts of the codebase map. Sprint G.
@@ -6587,7 +6679,7 @@ type MapStat struct {
 
 func (x *MapStat) Reset() {
 	*x = MapStat{}
-	mi := &file_lgtm_link_v1_serve_proto_msgTypes[73]
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[74]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6599,7 +6691,7 @@ func (x *MapStat) String() string {
 func (*MapStat) ProtoMessage() {}
 
 func (x *MapStat) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_link_v1_serve_proto_msgTypes[73]
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[74]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6612,7 +6704,7 @@ func (x *MapStat) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MapStat.ProtoReflect.Descriptor instead.
 func (*MapStat) Descriptor() ([]byte, []int) {
-	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{73}
+	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{74}
 }
 
 func (x *MapStat) GetExists() bool {
@@ -6662,7 +6754,7 @@ type MapCounts struct {
 
 func (x *MapCounts) Reset() {
 	*x = MapCounts{}
-	mi := &file_lgtm_link_v1_serve_proto_msgTypes[74]
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[75]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6674,7 +6766,7 @@ func (x *MapCounts) String() string {
 func (*MapCounts) ProtoMessage() {}
 
 func (x *MapCounts) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_link_v1_serve_proto_msgTypes[74]
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[75]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6687,7 +6779,7 @@ func (x *MapCounts) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MapCounts.ProtoReflect.Descriptor instead.
 func (*MapCounts) Descriptor() ([]byte, []int) {
-	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{74}
+	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{75}
 }
 
 func (x *MapCounts) GetGeneratedAt() *timestamppb.Timestamp {
@@ -6738,7 +6830,7 @@ type ResolveObjects struct {
 
 func (x *ResolveObjects) Reset() {
 	*x = ResolveObjects{}
-	mi := &file_lgtm_link_v1_serve_proto_msgTypes[75]
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[76]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6750,7 +6842,7 @@ func (x *ResolveObjects) String() string {
 func (*ResolveObjects) ProtoMessage() {}
 
 func (x *ResolveObjects) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_link_v1_serve_proto_msgTypes[75]
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[76]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6763,7 +6855,7 @@ func (x *ResolveObjects) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResolveObjects.ProtoReflect.Descriptor instead.
 func (*ResolveObjects) Descriptor() ([]byte, []int) {
-	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{75}
+	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{76}
 }
 
 func (x *ResolveObjects) GetCommit() string {
@@ -6792,7 +6884,7 @@ type ResolvedObjects struct {
 
 func (x *ResolvedObjects) Reset() {
 	*x = ResolvedObjects{}
-	mi := &file_lgtm_link_v1_serve_proto_msgTypes[76]
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[77]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6804,7 +6896,7 @@ func (x *ResolvedObjects) String() string {
 func (*ResolvedObjects) ProtoMessage() {}
 
 func (x *ResolvedObjects) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_link_v1_serve_proto_msgTypes[76]
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[77]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6817,7 +6909,7 @@ func (x *ResolvedObjects) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResolvedObjects.ProtoReflect.Descriptor instead.
 func (*ResolvedObjects) Descriptor() ([]byte, []int) {
-	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{76}
+	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{77}
 }
 
 func (x *ResolvedObjects) GetObjects() []string {
@@ -6840,7 +6932,7 @@ type StatFile struct {
 
 func (x *StatFile) Reset() {
 	*x = StatFile{}
-	mi := &file_lgtm_link_v1_serve_proto_msgTypes[77]
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[78]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6852,7 +6944,7 @@ func (x *StatFile) String() string {
 func (*StatFile) ProtoMessage() {}
 
 func (x *StatFile) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_link_v1_serve_proto_msgTypes[77]
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[78]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6865,7 +6957,7 @@ func (x *StatFile) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StatFile.ProtoReflect.Descriptor instead.
 func (*StatFile) Descriptor() ([]byte, []int) {
-	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{77}
+	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{78}
 }
 
 func (x *StatFile) GetPath() string {
@@ -6891,7 +6983,7 @@ type ListArchive struct {
 
 func (x *ListArchive) Reset() {
 	*x = ListArchive{}
-	mi := &file_lgtm_link_v1_serve_proto_msgTypes[78]
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[79]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6903,7 +6995,7 @@ func (x *ListArchive) String() string {
 func (*ListArchive) ProtoMessage() {}
 
 func (x *ListArchive) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_link_v1_serve_proto_msgTypes[78]
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[79]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6916,7 +7008,7 @@ func (x *ListArchive) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListArchive.ProtoReflect.Descriptor instead.
 func (*ListArchive) Descriptor() ([]byte, []int) {
-	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{78}
+	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{79}
 }
 
 // ListArchiveReply holds the archived files of a repository. Sprint J.
@@ -6930,7 +7022,7 @@ type ListArchiveReply struct {
 
 func (x *ListArchiveReply) Reset() {
 	*x = ListArchiveReply{}
-	mi := &file_lgtm_link_v1_serve_proto_msgTypes[79]
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[80]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6942,7 +7034,7 @@ func (x *ListArchiveReply) String() string {
 func (*ListArchiveReply) ProtoMessage() {}
 
 func (x *ListArchiveReply) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_link_v1_serve_proto_msgTypes[79]
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[80]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6955,7 +7047,7 @@ func (x *ListArchiveReply) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListArchiveReply.ProtoReflect.Descriptor instead.
 func (*ListArchiveReply) Descriptor() ([]byte, []int) {
-	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{79}
+	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{80}
 }
 
 func (x *ListArchiveReply) GetFiles() []*ArchivedFile {
@@ -6980,7 +7072,7 @@ type ArchivedFile struct {
 
 func (x *ArchivedFile) Reset() {
 	*x = ArchivedFile{}
-	mi := &file_lgtm_link_v1_serve_proto_msgTypes[80]
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[81]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6992,7 +7084,7 @@ func (x *ArchivedFile) String() string {
 func (*ArchivedFile) ProtoMessage() {}
 
 func (x *ArchivedFile) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_link_v1_serve_proto_msgTypes[80]
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[81]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7005,7 +7097,7 @@ func (x *ArchivedFile) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ArchivedFile.ProtoReflect.Descriptor instead.
 func (*ArchivedFile) Descriptor() ([]byte, []int) {
-	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{80}
+	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{81}
 }
 
 func (x *ArchivedFile) GetPath() string {
@@ -7041,7 +7133,7 @@ type RestoreArchived struct {
 
 func (x *RestoreArchived) Reset() {
 	*x = RestoreArchived{}
-	mi := &file_lgtm_link_v1_serve_proto_msgTypes[81]
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[82]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7053,7 +7145,7 @@ func (x *RestoreArchived) String() string {
 func (*RestoreArchived) ProtoMessage() {}
 
 func (x *RestoreArchived) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_link_v1_serve_proto_msgTypes[81]
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[82]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7066,7 +7158,7 @@ func (x *RestoreArchived) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RestoreArchived.ProtoReflect.Descriptor instead.
 func (*RestoreArchived) Descriptor() ([]byte, []int) {
-	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{81}
+	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{82}
 }
 
 func (x *RestoreArchived) GetPath() string {
@@ -7087,7 +7179,7 @@ type ReadOwnSettings struct {
 
 func (x *ReadOwnSettings) Reset() {
 	*x = ReadOwnSettings{}
-	mi := &file_lgtm_link_v1_serve_proto_msgTypes[82]
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[83]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7099,7 +7191,7 @@ func (x *ReadOwnSettings) String() string {
 func (*ReadOwnSettings) ProtoMessage() {}
 
 func (x *ReadOwnSettings) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_link_v1_serve_proto_msgTypes[82]
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[83]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7112,7 +7204,7 @@ func (x *ReadOwnSettings) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReadOwnSettings.ProtoReflect.Descriptor instead.
 func (*ReadOwnSettings) Descriptor() ([]byte, []int) {
-	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{82}
+	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{83}
 }
 
 func (x *ReadOwnSettings) GetHarness() string {
@@ -7137,7 +7229,7 @@ type OwnSettings struct {
 
 func (x *OwnSettings) Reset() {
 	*x = OwnSettings{}
-	mi := &file_lgtm_link_v1_serve_proto_msgTypes[83]
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[84]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7149,7 +7241,7 @@ func (x *OwnSettings) String() string {
 func (*OwnSettings) ProtoMessage() {}
 
 func (x *OwnSettings) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_link_v1_serve_proto_msgTypes[83]
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[84]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7162,7 +7254,7 @@ func (x *OwnSettings) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OwnSettings.ProtoReflect.Descriptor instead.
 func (*OwnSettings) Descriptor() ([]byte, []int) {
-	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{83}
+	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{84}
 }
 
 func (x *OwnSettings) GetFound() bool {
@@ -7190,7 +7282,7 @@ var File_lgtm_link_v1_serve_proto protoreflect.FileDescriptor
 
 const file_lgtm_link_v1_serve_proto_rawDesc = "" +
 	"\n" +
-	"\x18lgtm/link/v1/serve.proto\x12\flgtm.link.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\xd6\x02\n" +
+	"\x18lgtm/link/v1/serve.proto\x12\flgtm.link.v1\x1a\x1cgoogle/protobuf/struct.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\xd6\x02\n" +
 	"\fServeRequest\x12-\n" +
 	"\x04open\x18\x01 \x01(\v2\x17.lgtm.link.v1.ServeOpenH\x00R\x04open\x12/\n" +
 	"\x05reply\x18\x02 \x01(\v2\x17.lgtm.link.v1.CallReplyH\x00R\x05reply\x12/\n" +
@@ -7560,7 +7652,7 @@ const file_lgtm_link_v1_serve_proto_rawDesc = "" +
 	"terminalId\"\r\n" +
 	"\vListActions\"F\n" +
 	"\x10ListActionsReply\x122\n" +
-	"\aactions\x18\x01 \x03(\v2\x18.lgtm.link.v1.ActionFileR\aactions\"\xee\x02\n" +
+	"\aactions\x18\x01 \x03(\v2\x18.lgtm.link.v1.ActionFileR\aactions\"\xb4\x03\n" +
 	"\n" +
 	"ActionFile\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12\x12\n" +
@@ -7573,7 +7665,14 @@ const file_lgtm_link_v1_serve_proto_rawDesc = "" +
 	"\x12cancel_in_progress\x18\b \x01(\tR\x10cancelInProgress\x12!\n" +
 	"\fmanual_event\x18\t \x01(\tR\vmanualEvent\x12+\n" +
 	"\x11dispatch_defaults\x18\n" +
-	" \x01(\fR\x10dispatchDefaults\"u\n" +
+	" \x01(\fR\x10dispatchDefaults\x12D\n" +
+	"\x0fdispatch_inputs\x18\v \x03(\v2\x1b.lgtm.link.v1.DispatchInputR\x0edispatchInputs\"\xaa\x01\n" +
+	"\rDispatchInput\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x12\n" +
+	"\x04type\x18\x02 \x01(\tR\x04type\x12\x1a\n" +
+	"\brequired\x18\x03 \x01(\bR\brequired\x12;\n" +
+	"\rdefault_value\x18\x04 \x01(\v2\x16.google.protobuf.ValueR\fdefaultValue\x12\x18\n" +
+	"\aoptions\x18\x05 \x03(\tR\aoptions\"u\n" +
 	"\tActionJob\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x14\n" +
@@ -7741,7 +7840,7 @@ func file_lgtm_link_v1_serve_proto_rawDescGZIP() []byte {
 }
 
 var file_lgtm_link_v1_serve_proto_enumTypes = make([]protoimpl.EnumInfo, 9)
-var file_lgtm_link_v1_serve_proto_msgTypes = make([]protoimpl.MessageInfo, 84)
+var file_lgtm_link_v1_serve_proto_msgTypes = make([]protoimpl.MessageInfo, 85)
 var file_lgtm_link_v1_serve_proto_goTypes = []any{
 	(CallErrorKind)(0),            // 0: lgtm.link.v1.CallErrorKind
 	(EntryKind)(0),                // 1: lgtm.link.v1.EntryKind
@@ -7816,27 +7915,29 @@ var file_lgtm_link_v1_serve_proto_goTypes = []any{
 	(*ListActions)(nil),           // 70: lgtm.link.v1.ListActions
 	(*ListActionsReply)(nil),      // 71: lgtm.link.v1.ListActionsReply
 	(*ActionFile)(nil),            // 72: lgtm.link.v1.ActionFile
-	(*ActionJob)(nil),             // 73: lgtm.link.v1.ActionJob
-	(*ActionStep)(nil),            // 74: lgtm.link.v1.ActionStep
-	(*ReadActionLog)(nil),         // 75: lgtm.link.v1.ReadActionLog
-	(*GitDiffStat)(nil),           // 76: lgtm.link.v1.GitDiffStat
-	(*GitDiffStatReply)(nil),      // 77: lgtm.link.v1.GitDiffStatReply
-	(*HttpExchange)(nil),          // 78: lgtm.link.v1.HttpExchange
-	(*HttpResponseHead)(nil),      // 79: lgtm.link.v1.HttpResponseHead
-	(*HttpHeader)(nil),            // 80: lgtm.link.v1.HttpHeader
-	(*StatMap)(nil),               // 81: lgtm.link.v1.StatMap
-	(*MapStat)(nil),               // 82: lgtm.link.v1.MapStat
-	(*MapCounts)(nil),             // 83: lgtm.link.v1.MapCounts
-	(*ResolveObjects)(nil),        // 84: lgtm.link.v1.ResolveObjects
-	(*ResolvedObjects)(nil),       // 85: lgtm.link.v1.ResolvedObjects
-	(*StatFile)(nil),              // 86: lgtm.link.v1.StatFile
-	(*ListArchive)(nil),           // 87: lgtm.link.v1.ListArchive
-	(*ListArchiveReply)(nil),      // 88: lgtm.link.v1.ListArchiveReply
-	(*ArchivedFile)(nil),          // 89: lgtm.link.v1.ArchivedFile
-	(*RestoreArchived)(nil),       // 90: lgtm.link.v1.RestoreArchived
-	(*ReadOwnSettings)(nil),       // 91: lgtm.link.v1.ReadOwnSettings
-	(*OwnSettings)(nil),           // 92: lgtm.link.v1.OwnSettings
-	(*timestamppb.Timestamp)(nil), // 93: google.protobuf.Timestamp
+	(*DispatchInput)(nil),         // 73: lgtm.link.v1.DispatchInput
+	(*ActionJob)(nil),             // 74: lgtm.link.v1.ActionJob
+	(*ActionStep)(nil),            // 75: lgtm.link.v1.ActionStep
+	(*ReadActionLog)(nil),         // 76: lgtm.link.v1.ReadActionLog
+	(*GitDiffStat)(nil),           // 77: lgtm.link.v1.GitDiffStat
+	(*GitDiffStatReply)(nil),      // 78: lgtm.link.v1.GitDiffStatReply
+	(*HttpExchange)(nil),          // 79: lgtm.link.v1.HttpExchange
+	(*HttpResponseHead)(nil),      // 80: lgtm.link.v1.HttpResponseHead
+	(*HttpHeader)(nil),            // 81: lgtm.link.v1.HttpHeader
+	(*StatMap)(nil),               // 82: lgtm.link.v1.StatMap
+	(*MapStat)(nil),               // 83: lgtm.link.v1.MapStat
+	(*MapCounts)(nil),             // 84: lgtm.link.v1.MapCounts
+	(*ResolveObjects)(nil),        // 85: lgtm.link.v1.ResolveObjects
+	(*ResolvedObjects)(nil),       // 86: lgtm.link.v1.ResolvedObjects
+	(*StatFile)(nil),              // 87: lgtm.link.v1.StatFile
+	(*ListArchive)(nil),           // 88: lgtm.link.v1.ListArchive
+	(*ListArchiveReply)(nil),      // 89: lgtm.link.v1.ListArchiveReply
+	(*ArchivedFile)(nil),          // 90: lgtm.link.v1.ArchivedFile
+	(*RestoreArchived)(nil),       // 91: lgtm.link.v1.RestoreArchived
+	(*ReadOwnSettings)(nil),       // 92: lgtm.link.v1.ReadOwnSettings
+	(*OwnSettings)(nil),           // 93: lgtm.link.v1.OwnSettings
+	(*timestamppb.Timestamp)(nil), // 94: google.protobuf.Timestamp
+	(*structpb.Value)(nil),        // 95: google.protobuf.Value
 }
 var file_lgtm_link_v1_serve_proto_depIdxs = []int32{
 	10,  // 0: lgtm.link.v1.ServeRequest.open:type_name -> lgtm.link.v1.ServeOpen
@@ -7871,18 +7972,18 @@ var file_lgtm_link_v1_serve_proto_depIdxs = []int32{
 	68,  // 29: lgtm.link.v1.MachineCall.resize_terminal:type_name -> lgtm.link.v1.ResizeTerminal
 	69,  // 30: lgtm.link.v1.MachineCall.close_terminal:type_name -> lgtm.link.v1.CloseTerminal
 	70,  // 31: lgtm.link.v1.MachineCall.list_actions:type_name -> lgtm.link.v1.ListActions
-	75,  // 32: lgtm.link.v1.MachineCall.read_action_log:type_name -> lgtm.link.v1.ReadActionLog
-	76,  // 33: lgtm.link.v1.MachineCall.git_diff_stat:type_name -> lgtm.link.v1.GitDiffStat
-	78,  // 34: lgtm.link.v1.MachineCall.http_exchange:type_name -> lgtm.link.v1.HttpExchange
-	81,  // 35: lgtm.link.v1.MachineCall.stat_map:type_name -> lgtm.link.v1.StatMap
-	84,  // 36: lgtm.link.v1.MachineCall.resolve_objects:type_name -> lgtm.link.v1.ResolveObjects
-	86,  // 37: lgtm.link.v1.MachineCall.stat_file:type_name -> lgtm.link.v1.StatFile
+	76,  // 32: lgtm.link.v1.MachineCall.read_action_log:type_name -> lgtm.link.v1.ReadActionLog
+	77,  // 33: lgtm.link.v1.MachineCall.git_diff_stat:type_name -> lgtm.link.v1.GitDiffStat
+	79,  // 34: lgtm.link.v1.MachineCall.http_exchange:type_name -> lgtm.link.v1.HttpExchange
+	82,  // 35: lgtm.link.v1.MachineCall.stat_map:type_name -> lgtm.link.v1.StatMap
+	85,  // 36: lgtm.link.v1.MachineCall.resolve_objects:type_name -> lgtm.link.v1.ResolveObjects
+	87,  // 37: lgtm.link.v1.MachineCall.stat_file:type_name -> lgtm.link.v1.StatFile
 	58,  // 38: lgtm.link.v1.MachineCall.create_entry:type_name -> lgtm.link.v1.CreateEntry
 	59,  // 39: lgtm.link.v1.MachineCall.move_entry:type_name -> lgtm.link.v1.MoveEntry
 	60,  // 40: lgtm.link.v1.MachineCall.delete_entry:type_name -> lgtm.link.v1.DeleteEntry
-	87,  // 41: lgtm.link.v1.MachineCall.list_archive:type_name -> lgtm.link.v1.ListArchive
-	90,  // 42: lgtm.link.v1.MachineCall.restore_archived:type_name -> lgtm.link.v1.RestoreArchived
-	91,  // 43: lgtm.link.v1.MachineCall.read_own_settings:type_name -> lgtm.link.v1.ReadOwnSettings
+	88,  // 41: lgtm.link.v1.MachineCall.list_archive:type_name -> lgtm.link.v1.ListArchive
+	91,  // 42: lgtm.link.v1.MachineCall.restore_archived:type_name -> lgtm.link.v1.RestoreArchived
+	92,  // 43: lgtm.link.v1.MachineCall.read_own_settings:type_name -> lgtm.link.v1.ReadOwnSettings
 	32,  // 44: lgtm.link.v1.MachineCall.git_remote:type_name -> lgtm.link.v1.GitRemote
 	15,  // 45: lgtm.link.v1.CallReply.error:type_name -> lgtm.link.v1.CallError
 	20,  // 46: lgtm.link.v1.CallReply.list_folder:type_name -> lgtm.link.v1.ListFolderReply
@@ -7907,17 +8008,17 @@ var file_lgtm_link_v1_serve_proto_depIdxs = []int32{
 	45,  // 65: lgtm.link.v1.CallReply.close_terminal:type_name -> lgtm.link.v1.GitDone
 	71,  // 66: lgtm.link.v1.CallReply.list_actions:type_name -> lgtm.link.v1.ListActionsReply
 	25,  // 67: lgtm.link.v1.CallReply.read_action_log:type_name -> lgtm.link.v1.FileInfo
-	77,  // 68: lgtm.link.v1.CallReply.git_diff_stat:type_name -> lgtm.link.v1.GitDiffStatReply
-	79,  // 69: lgtm.link.v1.CallReply.http_exchange:type_name -> lgtm.link.v1.HttpResponseHead
-	82,  // 70: lgtm.link.v1.CallReply.stat_map:type_name -> lgtm.link.v1.MapStat
-	85,  // 71: lgtm.link.v1.CallReply.resolve_objects:type_name -> lgtm.link.v1.ResolvedObjects
+	78,  // 68: lgtm.link.v1.CallReply.git_diff_stat:type_name -> lgtm.link.v1.GitDiffStatReply
+	80,  // 69: lgtm.link.v1.CallReply.http_exchange:type_name -> lgtm.link.v1.HttpResponseHead
+	83,  // 70: lgtm.link.v1.CallReply.stat_map:type_name -> lgtm.link.v1.MapStat
+	86,  // 71: lgtm.link.v1.CallReply.resolve_objects:type_name -> lgtm.link.v1.ResolvedObjects
 	25,  // 72: lgtm.link.v1.CallReply.stat_file:type_name -> lgtm.link.v1.FileInfo
 	61,  // 73: lgtm.link.v1.CallReply.create_entry:type_name -> lgtm.link.v1.EntryDone
 	61,  // 74: lgtm.link.v1.CallReply.move_entry:type_name -> lgtm.link.v1.EntryDone
 	61,  // 75: lgtm.link.v1.CallReply.delete_entry:type_name -> lgtm.link.v1.EntryDone
-	88,  // 76: lgtm.link.v1.CallReply.list_archive:type_name -> lgtm.link.v1.ListArchiveReply
+	89,  // 76: lgtm.link.v1.CallReply.list_archive:type_name -> lgtm.link.v1.ListArchiveReply
 	61,  // 77: lgtm.link.v1.CallReply.restore_archived:type_name -> lgtm.link.v1.EntryDone
-	92,  // 78: lgtm.link.v1.CallReply.read_own_settings:type_name -> lgtm.link.v1.OwnSettings
+	93,  // 78: lgtm.link.v1.CallReply.read_own_settings:type_name -> lgtm.link.v1.OwnSettings
 	33,  // 79: lgtm.link.v1.CallReply.git_remote:type_name -> lgtm.link.v1.GitRemoteResult
 	0,   // 80: lgtm.link.v1.CallError.kind:type_name -> lgtm.link.v1.CallErrorKind
 	15,  // 81: lgtm.link.v1.CallEnd.error:type_name -> lgtm.link.v1.CallError
@@ -7925,7 +8026,7 @@ var file_lgtm_link_v1_serve_proto_depIdxs = []int32{
 	1,   // 83: lgtm.link.v1.FolderEntry.kind:type_name -> lgtm.link.v1.EntryKind
 	2,   // 84: lgtm.link.v1.FolderEntry.mark:type_name -> lgtm.link.v1.GitMark
 	3,   // 85: lgtm.link.v1.FileInfo.kind:type_name -> lgtm.link.v1.FileKind
-	93,  // 86: lgtm.link.v1.FileInfo.modified_at:type_name -> google.protobuf.Timestamp
+	94,  // 86: lgtm.link.v1.FileInfo.modified_at:type_name -> google.protobuf.Timestamp
 	34,  // 87: lgtm.link.v1.GitStatusReply.changes:type_name -> lgtm.link.v1.GitChange
 	35,  // 88: lgtm.link.v1.GitStatusReply.merge:type_name -> lgtm.link.v1.GitMergeState
 	30,  // 89: lgtm.link.v1.GitStatusReply.upstream:type_name -> lgtm.link.v1.GitUpstream
@@ -7935,7 +8036,7 @@ var file_lgtm_link_v1_serve_proto_depIdxs = []int32{
 	5,   // 93: lgtm.link.v1.GitRemoteResult.state:type_name -> lgtm.link.v1.GitRemoteState
 	6,   // 94: lgtm.link.v1.GitDiff.side:type_name -> lgtm.link.v1.DiffSide
 	40,  // 95: lgtm.link.v1.GitLogReply.commits:type_name -> lgtm.link.v1.GitCommitInfo
-	93,  // 96: lgtm.link.v1.GitCommitInfo.author_time:type_name -> google.protobuf.Timestamp
+	94,  // 96: lgtm.link.v1.GitCommitInfo.author_time:type_name -> google.protobuf.Timestamp
 	40,  // 97: lgtm.link.v1.GitShowCommitReply.commit:type_name -> lgtm.link.v1.GitCommitInfo
 	34,  // 98: lgtm.link.v1.GitShowCommitReply.files:type_name -> lgtm.link.v1.GitChange
 	46,  // 99: lgtm.link.v1.GitCommit.identity:type_name -> lgtm.link.v1.GitIdentity
@@ -7947,20 +8048,22 @@ var file_lgtm_link_v1_serve_proto_depIdxs = []int32{
 	8,   // 105: lgtm.link.v1.GitResolve.choices:type_name -> lgtm.link.v1.ConflictChoice
 	1,   // 106: lgtm.link.v1.CreateEntry.kind:type_name -> lgtm.link.v1.EntryKind
 	72,  // 107: lgtm.link.v1.ListActionsReply.actions:type_name -> lgtm.link.v1.ActionFile
-	73,  // 108: lgtm.link.v1.ActionFile.jobs:type_name -> lgtm.link.v1.ActionJob
-	74,  // 109: lgtm.link.v1.ActionJob.steps:type_name -> lgtm.link.v1.ActionStep
-	80,  // 110: lgtm.link.v1.HttpExchange.headers:type_name -> lgtm.link.v1.HttpHeader
-	80,  // 111: lgtm.link.v1.HttpResponseHead.headers:type_name -> lgtm.link.v1.HttpHeader
-	93,  // 112: lgtm.link.v1.MapStat.modified_at:type_name -> google.protobuf.Timestamp
-	83,  // 113: lgtm.link.v1.MapStat.counts:type_name -> lgtm.link.v1.MapCounts
-	93,  // 114: lgtm.link.v1.MapCounts.generated_at:type_name -> google.protobuf.Timestamp
-	89,  // 115: lgtm.link.v1.ListArchiveReply.files:type_name -> lgtm.link.v1.ArchivedFile
-	93,  // 116: lgtm.link.v1.ArchivedFile.changed_at:type_name -> google.protobuf.Timestamp
-	117, // [117:117] is the sub-list for method output_type
-	117, // [117:117] is the sub-list for method input_type
-	117, // [117:117] is the sub-list for extension type_name
-	117, // [117:117] is the sub-list for extension extendee
-	0,   // [0:117] is the sub-list for field type_name
+	74,  // 108: lgtm.link.v1.ActionFile.jobs:type_name -> lgtm.link.v1.ActionJob
+	73,  // 109: lgtm.link.v1.ActionFile.dispatch_inputs:type_name -> lgtm.link.v1.DispatchInput
+	95,  // 110: lgtm.link.v1.DispatchInput.default_value:type_name -> google.protobuf.Value
+	75,  // 111: lgtm.link.v1.ActionJob.steps:type_name -> lgtm.link.v1.ActionStep
+	81,  // 112: lgtm.link.v1.HttpExchange.headers:type_name -> lgtm.link.v1.HttpHeader
+	81,  // 113: lgtm.link.v1.HttpResponseHead.headers:type_name -> lgtm.link.v1.HttpHeader
+	94,  // 114: lgtm.link.v1.MapStat.modified_at:type_name -> google.protobuf.Timestamp
+	84,  // 115: lgtm.link.v1.MapStat.counts:type_name -> lgtm.link.v1.MapCounts
+	94,  // 116: lgtm.link.v1.MapCounts.generated_at:type_name -> google.protobuf.Timestamp
+	90,  // 117: lgtm.link.v1.ListArchiveReply.files:type_name -> lgtm.link.v1.ArchivedFile
+	94,  // 118: lgtm.link.v1.ArchivedFile.changed_at:type_name -> google.protobuf.Timestamp
+	119, // [119:119] is the sub-list for method output_type
+	119, // [119:119] is the sub-list for method input_type
+	119, // [119:119] is the sub-list for extension type_name
+	119, // [119:119] is the sub-list for extension extendee
+	0,   // [0:119] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_link_v1_serve_proto_init() }
@@ -8075,17 +8178,17 @@ func file_lgtm_link_v1_serve_proto_init() {
 		(*TerminalContextReport_Branch)(nil),
 		(*TerminalContextReport_DetachedHead)(nil),
 	}
-	file_lgtm_link_v1_serve_proto_msgTypes[65].OneofWrappers = []any{}
-	file_lgtm_link_v1_serve_proto_msgTypes[73].OneofWrappers = []any{}
+	file_lgtm_link_v1_serve_proto_msgTypes[66].OneofWrappers = []any{}
 	file_lgtm_link_v1_serve_proto_msgTypes[74].OneofWrappers = []any{}
-	file_lgtm_link_v1_serve_proto_msgTypes[77].OneofWrappers = []any{}
+	file_lgtm_link_v1_serve_proto_msgTypes[75].OneofWrappers = []any{}
+	file_lgtm_link_v1_serve_proto_msgTypes[78].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_lgtm_link_v1_serve_proto_rawDesc), len(file_lgtm_link_v1_serve_proto_rawDesc)),
 			NumEnums:      9,
-			NumMessages:   84,
+			NumMessages:   85,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

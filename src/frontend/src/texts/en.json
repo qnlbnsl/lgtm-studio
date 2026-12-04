@@ -1,4 +1,8 @@
 {
+  "action_runs.dispatch.cancel": "Cancel",
+  "action_runs.dispatch.false": "False",
+  "action_runs.dispatch.title": "Run {name}",
+  "action_runs.dispatch.true": "True",
   "action_runs.failed_tests": "Failed tests",
   "action_runs.log": "Log",
   "action_runs.log_gone": "The log is no longer kept.",
@@ -24,6 +28,8 @@
   "action_runs.state.queued": "Queued",
   "action_runs.state.running": "Running",
   "action_runs.state.skipped": "Skipped",
+  "action_runs.stop": "Stop run",
+  "action_runs.stopping": "Stopping…",
   "action_runs.tab_mark": "The last full run failed",
   "action_runs.test_runs": "Test runs",
   "actions.answer_request.agent_resumed": "Agent resumed",
