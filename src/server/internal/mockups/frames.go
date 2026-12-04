@@ -12,7 +12,6 @@ import (
 	"path"
 	"strconv"
 	"strings"
-	"sync"
 
 	"connectrpc.com/connect"
 	"github.com/jackc/pgx/v5"
@@ -185,9 +184,8 @@ func (s *Service) OpenDesignEditor(ctx context.Context, req *connect.Request[web
 	if err != nil || upstream.Host == "" || upstream.User != nil || (upstream.Scheme != "http" && upstream.Scheme != "https") {
 		return nil, connect.NewError(connect.CodeUnavailable, errors.New("The design editor is not available."))
 	}
-	// A project's editor opens the design file of its newest mockups, read at their commit and
-	// saved into the checkout that recorded them. A repository's editor opens its design file,
-	// saved into the repository agent's checkout.
+	// A project edits the checkout that recorded its newest mockups. A repository edits the
+	// repository agent's checkout. Both open the current file from the checkout they save to.
 	var file editorFile
 	err = s.options.Store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
 		if _, err := resolveTarget(ctx, tx, t, false); err != nil {
@@ -204,20 +202,22 @@ func (s *Service) OpenDesignEditor(ctx context.Context, req *connect.Request[web
 			if m.record.GetDesignFile() == "" {
 				return errNoDesign
 			}
-			recorded := m.place
 			file = editorFile{name: m.record.DesignFile, commit: m.record.Commit, read: m.place,
-				writer: func(context.Context, *store.ReadTx) (place, error) { return recorded, nil }}
+				writer: m.place}
 			return nil
 		}
 		design, err := selectDesign(ctx, tx, t.repositoryID)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return errNotFound
 		}
-		repository := t.repositoryID
-		file = editorFile{name: design.record.GetFile(), commit: design.record.GetCommit(), read: design.place,
-			writer: func(ctx context.Context, tx *store.ReadTx) (place, error) {
-				return repositoryAgent(ctx, tx, repository)
-			}}
+		if err != nil {
+			return err
+		}
+		writer, err := repositoryAgent(ctx, tx, t.repositoryID)
+		if errors.Is(err, errNoAgent) {
+			err = nil
+		}
+		file = editorFile{name: design.record.GetFile(), commit: design.record.GetCommit(), read: design.place, writer: writer}
 		return err
 	})
 	if err != nil {
@@ -251,20 +251,23 @@ func (s *Service) OpenDesignEditor(ctx context.Context, req *connect.Request[web
 type editorFile struct {
 	name, commit string
 	read         place
-	writer       func(context.Context, *store.ReadTx) (place, error)
+	writer       place
+}
+
+func (s *Service) readEditorFile(ctx context.Context, file editorFile) ([]byte, error) {
+	if file.writer.checkout == "" {
+		return s.readCommitted(ctx, file.read, file.commit, file.name)
+	}
+	return s.readDesignBytes(ctx, file.writer, nil, file.name)
 }
 
 func (s *Service) editorFile(t target, file editorFile) http.Handler {
-	name, commit := file.name, file.commit
-	var mu sync.Mutex
-	var saved, lastBase []byte
-	var lastKey string
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		switch r.Method {
 		case http.MethodGet, http.MethodHead:
-			data, err := s.readCommitted(r.Context(), file.read, commit, name)
+			data, err := s.readEditorFile(r.Context(), file)
 			if err != nil {
 				if connect.CodeOf(err) == connect.CodeNotFound {
 					http.NotFound(w, r)
@@ -299,32 +302,13 @@ func (s *Service) editorFile(t target, file editorFile) http.Handler {
 				w.WriteHeader(http.StatusRequestEntityTooLarge)
 				return
 			}
-			mu.Lock()
-			defer mu.Unlock()
-			newDigest := sha256.Sum256(body)
-			if keys[0] == lastKey && bytes.Equal(newDigest[:], saved) && r.Header.Get("If-Match") == designETag(lastBase) {
-				w.Header().Set("ETag", designETag(saved))
-				w.WriteHeader(http.StatusNoContent)
-				return
-			}
-			base := saved
+			base := parseDesignETag(r.Header.Get("If-Match"))
 			if base == nil {
-				data, err := s.readCommitted(r.Context(), file.read, commit, name)
-				if err != nil {
-					w.WriteHeader(http.StatusBadGateway)
-					return
-				}
-				digest := sha256.Sum256(data)
-				base = digest[:]
-			}
-			if r.Header.Get("If-Match") != designETag(base) {
 				w.WriteHeader(http.StatusPreconditionFailed)
 				return
 			}
-			digest, status := s.saveEditorFile(r.Context(), r.Header, t, file.writer, name, base, body)
+			digest, status := s.saveEditorFile(r.Context(), r.Header, t, file.writer, file.name, base, body)
 			if status == http.StatusNoContent {
-				lastKey, lastBase = keys[0], base
-				saved = digest
 				w.Header().Set("ETag", designETag(digest))
 			}
 			w.WriteHeader(status)
@@ -337,15 +321,20 @@ func (s *Service) editorFile(t target, file editorFile) http.Handler {
 
 func designETag(digest []byte) string { return `"` + hex.EncodeToString(digest) + `"` }
 
+func parseDesignETag(tag string) []byte {
+	if len(tag) != hex.EncodedLen(sha256.Size)+2 || tag[0] != '"' || tag[len(tag)-1] != '"' {
+		return nil
+	}
+	digest, err := hex.DecodeString(tag[1 : len(tag)-1])
+	if err != nil || tag != designETag(digest) {
+		return nil
+	}
+	return digest
+}
+
 func (s *Service) saveEditorFile(ctx context.Context, header http.Header, t target,
-	writer func(context.Context, *store.ReadTx) (place, error), name string, base, content []byte) ([]byte, int) {
-	var p place
-	err := s.options.Store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
-		var err error
-		p, err = writer(ctx, tx)
-		return err
-	})
-	if err != nil {
+	p place, name string, base, content []byte) ([]byte, int) {
+	if p.checkout == "" {
 		return nil, http.StatusBadGateway
 	}
 	// The receipt binds the save key to the checkout, the original content and the new digest.

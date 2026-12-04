@@ -1,7 +1,9 @@
 package mockups
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
 	"errors"
 
 	"connectrpc.com/connect"
@@ -98,8 +100,9 @@ ORDER BY revision DESC LIMIT 1`, repository).Scan(&revision.machine, &revision.c
 }
 
 type designSnapshot struct {
-	file *webv1.DesignFile
-	main place
+	file     *webv1.DesignFile
+	main     place
+	recorded place
 }
 
 func readDesign(ctx context.Context, q querier, t target) (designSnapshot, error) {
@@ -117,6 +120,7 @@ func readDesign(ctx context.Context, q querier, t target) (designSnapshot, error
 	}
 	r := revision.record
 	view.file.Exists, view.file.Path, view.file.Commit = true, r.File, r.Commit
+	view.recorded = revision.place
 	for _, flow := range r.Flows {
 		view.file.Flows = append(view.file.Flows, &webv1.DesignFlow{Screen: flow.Screen, State: flow.State, Path: flow.Path})
 	}
@@ -129,6 +133,13 @@ func readDesign(ctx context.Context, q querier, t target) (designSnapshot, error
 		view.file.Values = append(view.file.Values, &webv1.DesignValue{
 			Group: webv1.DesignGroup(v.Group), Name: v.Name, DesignValue: v.DesignValue, WebsiteValue: v.WebsiteValue,
 		})
+	}
+	view.main, err = repositoryAgent(ctx, q, t.repositoryID)
+	if err == nil && view.main.checkout != "" {
+		return view, nil
+	}
+	if err != nil && !errors.Is(err, errNoAgent) {
+		return view, err
 	}
 	err = q.QueryRow(ctx, `
 SELECT f.machine_id, f.resolved_path FROM repository_folders f
@@ -167,13 +178,27 @@ func (s *Service) withFileStat(ctx context.Context, view designSnapshot) *webv1.
 	if !view.file.GetExists() || view.main.checkout == "" {
 		return view.file
 	}
-	result, err := s.call(ctx, view.main, machinecalls.Request{Call: &linkv1.MachineCall{
-		Kind: &linkv1.MachineCall_StatFile{StatFile: &linkv1.StatFile{Path: view.file.Path}},
-	}})
-	if err == nil {
-		view.file.ModifiedAt = result.Reply.GetStatFile().GetModifiedAt()
+	current, failure := s.statDesignFile(ctx, view.main, view.file.Path, nil)
+	file := proto.CloneOf(view.file)
+	file.ModifiedAt = current.GetModifiedAt()
+	if len(current.GetSha256()) != sha256.Size && failure != linkv1.CallErrorKind_CALL_ERROR_KIND_NOT_FOUND {
+		return file
 	}
-	return view.file
+	recorded, _ := s.statDesignFile(ctx, view.recorded, file.Path, &file.Commit)
+	if len(recorded.GetSha256()) == sha256.Size {
+		file.Uncommitted = !bytes.Equal(current.GetSha256(), recorded.GetSha256())
+	}
+	return file
+}
+
+func (s *Service) statDesignFile(ctx context.Context, p place, name string, commit *string) (*linkv1.FileInfo, linkv1.CallErrorKind) {
+	result, err := s.call(ctx, p, machinecalls.Request{Call: &linkv1.MachineCall{
+		Kind: &linkv1.MachineCall_StatFile{StatFile: &linkv1.StatFile{Path: name, Commit: commit}},
+	}})
+	if err != nil {
+		return nil, linkv1.CallErrorKind_CALL_ERROR_KIND_OTHER
+	}
+	return result.Reply.GetStatFile(), result.Reply.GetError().GetKind()
 }
 
 func (s *Service) CreateDesignFile(ctx context.Context, req *connect.Request[webv1.CreateDesignFileRequest]) (*connect.Response[webv1.CreateDesignFileResponse], error) {

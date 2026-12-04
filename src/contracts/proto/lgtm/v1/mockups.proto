@@ -363,6 +363,8 @@ message DesignFile {
   repeated DesignComponent components = 6;
   // The values of the design and of the website.
   repeated DesignValue values = 7;
+  // True when the checkout's file differs from the recorded file.
+  bool uncommitted = 8;
 }
 
 // DesignFlow is one state of a screen in the design file.

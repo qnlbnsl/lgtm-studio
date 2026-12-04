@@ -3181,6 +3181,13 @@ export declare type StatFile = Message<"lgtm.link.v1.StatFile"> & {
    * @generated from field: string path = 1;
    */
   path: string;
+
+  /**
+   * A full hexadecimal object name to stat the file at a commit. Absent for the working tree.
+   *
+   * @generated from field: optional string commit = 2;
+   */
+  commit?: string | undefined;
 };
 
 /**

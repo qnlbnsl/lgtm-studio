@@ -1084,6 +1084,7 @@
   "design.server.import_existing": "Import existing design file",
   "design.server.import_requested": "Design import requested",
   "design.server.recorded_flows": "Recorded flows",
+  "design.server.uncommitted_changes": "Uncommitted changes",
   "design.server.website": "Website",
   "design.variant.all": "All",
   "design.variant.allow": "Allow",
