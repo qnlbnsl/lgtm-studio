@@ -326,7 +326,7 @@ func (s *Service) stopAgent(ctx context.Context, tx *store.Tx, machine machines.
 		if err := tx.QueryRow(ctx, "SELECT last_turn FROM agents WHERE id = $1", lead.agentID).Scan(&turn); err != nil {
 			return err
 		}
-		return s.finishLeadState(ctx, tx, lead.agentID, "stopped", "", false, false, turn, webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_STOPPED)
+		return s.finishLeadState(ctx, tx, lead.agentID, "stopped", "", false, false, turn, webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_STOPPED, "")
 	}
 	if c.terminalID != nil {
 		if err := terminals.SetAgentOwner(ctx, tx, *c.terminalID, lead.agentID, -c.revision); err != nil {
