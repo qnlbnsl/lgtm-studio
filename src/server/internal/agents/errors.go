@@ -5,6 +5,7 @@ import (
 
 	"connectrpc.com/connect"
 
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/harnesssettings"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/publicerr"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
@@ -49,6 +50,8 @@ func agentActionWriteError(err error) error {
 		return connect.NewError(connect.CodeNotFound, errActionNoTurn)
 	case errors.Is(err, errActionOffline):
 		return connect.NewError(connect.CodeUnavailable, errActionOffline)
+	case errors.Is(err, errControlChanged), errors.Is(err, errControlHeld), errors.Is(err, errControlBusy), errors.Is(err, errControlSession), errors.Is(err, harnesssettings.ErrInteractiveUnavailable):
+		return connect.NewError(connect.CodeFailedPrecondition, err)
 	case errors.Is(err, errActionEnded):
 		return connect.NewError(connect.CodeFailedPrecondition, errActionEnded)
 	case errors.Is(err, errActionStopping):

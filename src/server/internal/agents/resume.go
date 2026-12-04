@@ -135,6 +135,8 @@ type resumeRequest struct {
 	// crash is a restart of the stall watch after the agent's harness process died. Its turn opens
 	// with the fixed message of a crash. Stage 2, part 9, sprint D.
 	crash bool
+	// A handoff starts the same saved session without opening a turn.
+	handoffMode *webv1.RunMode
 }
 
 // carriedMessage is a message that waited for its delivery when the agent ended, and that an
@@ -152,18 +154,24 @@ func (s *Service) resumeLocked(ctx context.Context, tx *store.Tx, machineID, age
 	message := req.message
 	var lead resumeLead
 	var machine machines.Machine
+	var savedMode webv1.RunMode
+	var writerRevision int64
+	var savedSignIn string
 	if err := tx.QueryRow(ctx, `
 SELECT state, holds_folder, session_id, coalesce(failure_reason, ''), failure_before_start,
        harness, model_id, effort_id, permission_level, last_turn, project_id,
        coalesce((SELECT p.archived FROM projects p WHERE p.id = agents.project_id FOR SHARE), false),
-       (SELECT m.isolation FROM machines m WHERE m.id = agents.machine_id)
+       (SELECT m.isolation FROM machines m WHERE m.id = agents.machine_id),
+       (SELECT m.harnesses FROM machines m WHERE m.id = agents.machine_id),
+       run_mode, control_revision, coalesce(sign_in_id, '')
 FROM agents WHERE id = $1 AND machine_id = $2`, agentID, machineID).Scan(
 		&lead.state, &lead.holdsFolder, &lead.sessionID, &lead.failureReason, &lead.beforeStart,
 		&lead.harness, &lead.modelID, &lead.effortID, &lead.permission, &lead.lastTurn, &lead.projectID,
-		&lead.archived, &machine.Isolation); err != nil {
+		&lead.archived, &machine.Isolation, &machine.Harnesses, &savedMode, &writerRevision, &savedSignIn); err != nil {
 		return 0, err
 	}
-	if lead.state != "stopped" && lead.state != "failed" {
+	handoff := req.handoffMode != nil
+	if !handoff && lead.state != "stopped" && lead.state != "failed" {
 		return 0, errResumeAgentLive
 	}
 	// The agents of an archived project are never resumed.
@@ -174,11 +182,34 @@ FROM agents WHERE id = $1 AND machine_id = $2`, agentID, machineID).Scan(
 		return 0, errResumeCleaningUp
 	}
 
+	mode := savedMode
+	if handoff {
+		if lead.sessionID == nil {
+			return 0, errControlSession
+		}
+		mode = *req.handoffMode
+	}
+	if mode == modeInteractive && harnesssettings.Support(lead.harness, machine.Harnesses) != webv1.InteractiveSupport_INTERACTIVE_SUPPORT_AVAILABLE {
+		return 0, harnesssettings.ErrInteractiveUnavailable
+	}
+	var terminalID *string
+	if mode == modeInteractive {
+		id, err := store.NewID()
+		if err != nil {
+			return 0, err
+		}
+		terminalID = &id
+	}
+	if !handoff && (mode == modeInteractive || writerRevision > 0) {
+		writerRevision++
+	}
+
 	var folderID, originalGoal string
 	start := &linkv1.StartAgent{
 		AgentId: agentID, Harness: lead.harness, ModelId: lead.modelID, EffortId: lead.effortID,
 		PermissionLevel: linkv1.PermissionLevel(linkv1.PermissionLevel_value[lead.permission.String()]),
 	}
+	modeStart(start, mode, writerRevision, terminalID)
 	// The folder of a worker and the holds that a lead shares with its workers are in workers.go.
 	folder, err := s.resumeFolder(ctx, tx, agentID, machineID, start)
 	if err != nil {
@@ -209,6 +240,9 @@ FROM agents WHERE id = $1 AND machine_id = $2`, agentID, machineID).Scan(
 		return 0, err
 	}
 	start.SignInId = startSignInID(signIn)
+	if (handoff || mode == modeInteractive && lead.sessionID != nil) && start.GetSignInId() != savedSignIn {
+		return 0, errResumeSignedOut
+	}
 	description, err := readStartHarnessDescription(ctx, tx, machineID, lead.harness, start.GetSignInId())
 	if err != nil {
 		return 0, err
@@ -239,11 +273,11 @@ FROM agents WHERE id = $1 AND machine_id = $2`, agentID, machineID).Scan(
 	if message == "" {
 		origin.Kind = webv1.MessageOrigin_MESSAGE_ORIGIN_LGTM_STUDIO
 	}
-	withoutTurn := req.automatic && req.withoutTurn && !lead.resumeOpensNewSession()
+	withoutTurn := handoff || req.automatic && req.withoutTurn && !lead.resumeOpensNewSession()
 	var carried, resent []carriedMessage
 	start.Goal = message
 	switch {
-	case lead.resumeOpensNewSession():
+	case !handoff && lead.resumeOpensNewSession():
 		// A start that never began, or whose session is gone, opens a new session with the
 		// original goal, also when it resumes by itself.
 		start.Goal = originalGoal
@@ -337,8 +371,15 @@ FROM agents WHERE id = $1 AND machine_id = $2`, agentID, machineID).Scan(
 	if err := recordFolderNeighbours(ctx, tx, folderID, agentID); err != nil {
 		return 0, err
 	}
-	if err := appendLeadNote(ctx, tx, agentID, lead.lastTurn, webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_RESUMED, false); err != nil {
-		return 0, err
+	if !handoff {
+		if err := appendLeadNote(ctx, tx, agentID, lead.lastTurn, webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_RESUMED, false); err != nil {
+			return 0, err
+		}
+	}
+	if handoff || (mode == modeInteractive && withoutTurn) {
+		if err := rebindWaitingMessages(ctx, tx, agentID, startID); err != nil {
+			return 0, err
+		}
 	}
 
 	// The saved session stays until AgentStarted names the session of the new start. A stop that
@@ -351,12 +392,17 @@ UPDATE agents SET state = 'starting', start_id = $2, run_id = NULL,
     failure_reason = NULL, failure_before_start = false, holds_folder = true, lost_at = NULL,
     resume_mark = NULL, start_without_turn = $4, model_id = $5, effort_id = $6,
     created_at = clock_timestamp(), started_at = NULL, last_output_at = NULL,
+    start_mode = $7, writer_fence = $8, control_revision = $8,
+    terminal_id = $9, terminal_state = 0, terminal_run_id = NULL, writer_closed = false,
+    handoff_replacement = $10, handoff_stop_id = NULL, handoff_closing = false,
+    control = CASE WHEN $10 THEN control ELSE 1 END,
+    handoff_mode = CASE WHEN $10 THEN handoff_mode ELSE NULL END,
     start_turn = CASE WHEN $4 THEN start_turn ELSE last_item_number + 1 END,
     last_turn = CASE WHEN $4 THEN last_turn ELSE last_item_number + 1 END,
     last_item_number = CASE WHEN $4 THEN last_item_number ELSE last_item_number + 1 END,
     thread_revision = CASE WHEN $4 THEN thread_revision ELSE thread_revision + 1 END,
     state_thread_revision = CASE WHEN $4 THEN thread_revision ELSE thread_revision + 1 END
-WHERE id = $1 RETURNING start_turn, thread_revision`, agentID, startID, start.ResumeSessionId == nil, withoutTurn, start.ModelId, start.EffortId).Scan(&turn, &revision)
+WHERE id = $1 RETURNING start_turn, thread_revision`, agentID, startID, start.ResumeSessionId == nil, withoutTurn, start.ModelId, start.EffortId, mode, writerRevision, terminalID, handoff).Scan(&turn, &revision)
 	if err != nil {
 		return 0, err
 	}
@@ -493,6 +539,7 @@ func automaticResumeRefused(err error) bool {
 	for _, refusal := range []error{
 		errResumeAgentLive, errResumeCleaningUp, errResumeFolderHeld, errResumeSignedOut, errResumeArchived,
 		errResumeBranchHeld, errResumeLeadWorktree, errMessageInvalid, errActionInternal, link.ErrInvalidMessage,
+		harnesssettings.ErrInteractiveUnavailable,
 	} {
 		if errors.Is(err, refusal) {
 			return true
@@ -558,6 +605,9 @@ func reportedIsolationUnavailable(machine machines.Machine) bool {
 }
 
 func resumeWriteError(err error) error {
+	if errors.Is(err, harnesssettings.ErrInteractiveUnavailable) {
+		return connect.NewError(connect.CodeFailedPrecondition, err)
+	}
 	switch {
 	case errors.Is(err, errResumeMachineRemoved), errors.Is(err, errResumeAgentLive),
 		errors.Is(err, errResumeCleaningUp), errors.Is(err, errResumeFolderHeld), errors.Is(err, errResumeSignedOut),

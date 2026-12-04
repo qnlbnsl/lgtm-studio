@@ -94,7 +94,12 @@ func (s *Service) SetHarnessSettings(ctx context.Context, req *connect.Request[w
 	}
 	response := &webv1.SetHarnessSettingsResponse{Settings: settings}
 	err = s.write(ctx, req.Header(), lgtmv1connect.HarnessSettingsServiceSetHarnessSettingsProcedure, req.Msg, response,
-		func(ctx context.Context, tx *store.Tx) error { return saveSettings(ctx, tx, settings) })
+		func(ctx context.Context, tx *store.Tx) error {
+			if err := saveSettings(ctx, tx, settings); err != nil {
+				return err
+			}
+			return showSupport(ctx, tx, settings)
+		})
 	if err != nil {
 		return nil, err
 	}

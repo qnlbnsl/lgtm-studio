@@ -70,7 +70,11 @@ func serveWatch[T any](ctx context.Context, s *Service, topic, scope string, rea
 
 func (s *Service) WatchHarnessSettings(ctx context.Context, _ *connect.Request[webv1.WatchHarnessSettingsRequest], stream *connect.ServerStream[webv1.WatchHarnessSettingsResponse]) error {
 	return serveWatch(ctx, s, settingsTopic, "", func(ctx context.Context, tx *store.ReadTx) (*webv1.HarnessSettings, error) {
-		return readSettings(ctx, tx)
+		settings, err := readSettings(ctx, tx)
+		if err != nil {
+			return nil, err
+		}
+		return settings, showSupport(ctx, tx, settings)
 	}, func(ctx context.Context, msg watch.Message[*webv1.HarnessSettings]) error {
 		response := &webv1.WatchHarnessSettingsResponse{Position: &webv1.FeedPosition{Value: uint64(msg.Position)}}
 		if msg.Snapshot != nil {

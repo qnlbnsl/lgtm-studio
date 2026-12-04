@@ -262,6 +262,16 @@ func permittedReportKind(approval machines.Approval, event *linkv1.Event) Report
 // ordinaryReportKind selects a route only when the report has a valid shape.
 func ordinaryReportKind(event *linkv1.Event) ReportKind {
 	switch report := event.GetReport().(type) {
+	case *linkv1.Event_AgentTerminal:
+		if report != nil {
+			r := report.AgentTerminal
+			if r != nil && validAgentTarget(r.GetAgentId(), r.GetStartId()) && runUUID.MatchString(r.GetRunId()) &&
+				runUUID.MatchString(r.GetTerminalId()) && r.GetWriterFence() > 0 && r.GetWriterFence() <= math.MaxInt64 &&
+				r.GetState() >= linkv1.AgentTerminalState_AGENT_TERMINAL_STATE_READY &&
+				r.GetState() <= linkv1.AgentTerminalState_AGENT_TERMINAL_STATE_EXITED {
+				return ReportAgentTerminal
+			}
+		}
 	case *linkv1.Event_AgentStarted:
 		if report != nil && validAgentStarted(report.AgentStarted) {
 			return ReportAgentStarted

@@ -192,12 +192,33 @@ func (s *Service) WakeAgent(ctx context.Context, tx *store.Tx, machineID, agentI
 	} else if err != nil {
 		return false, err
 	}
+	lead := actionLead{agentID: agentID}
+	var control webv1.AgentControl
+	err := tx.QueryRow(ctx, "SELECT start_id, state, control FROM agents WHERE id = $1 AND machine_id = $2",
+		agentID, machineID).Scan(&lead.startID, &lead.state, &control)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if control != controlAgent && !lead.final() && lead.startID != nil {
+		origin := ownerMessage
+		if authorID != "" {
+			origin = MessageOrigin{Kind: webv1.MessageOrigin_MESSAGE_ORIGIN_AGENT, AgentID: authorID}
+		}
+		delivered, err := queueHeldMessage(ctx, tx, lead, origin, text, false)
+		if err != nil {
+			return false, err
+		}
+		return false, markMessageItem(ctx, tx, agentID, delivered.Item, nil, postID)
+	}
 	origin, author := "owner", (*string)(nil)
 	if authorID != "" {
 		origin, author = "agent", &authorID
 	}
 	var id int64
-	err := tx.QueryRow(ctx, `
+	err = tx.QueryRow(ctx, `
 INSERT INTO agent_waiting_notices (machine_id, lead_id, worker_id, origin, text, post_id)
 SELECT $1, $2, $3, $4, $5, NULLIF($6, '')
 WHERE EXISTS (SELECT FROM agents WHERE id = $2 AND machine_id = $1)

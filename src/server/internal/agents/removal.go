@@ -7,18 +7,20 @@ import (
 
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/terminals"
 )
 
 // RemoveMachine clears the machine's live work while preserving its leads and threads.
 func (s *Service) RemoveMachine(ctx context.Context, tx *store.Tx, machineID string) error {
 	rows, err := tx.Query(ctx, `
-SELECT id, active_turn FROM agents WHERE machine_id = $1 AND active_turn IS NOT NULL ORDER BY id`, machineID)
+SELECT id, active_turn, terminal_id FROM agents WHERE machine_id = $1 AND (active_turn IS NOT NULL OR terminal_id IS NOT NULL OR control <> 1) ORDER BY id`, machineID)
 	if err != nil {
 		return err
 	}
 	type activeLead struct {
-		ID   string
-		Turn int64
+		ID         string
+		Turn       *int64
+		TerminalID *string
 	}
 	active, err := pgx.CollectRows(rows, pgx.RowToStructByPos[activeLead])
 	if err != nil {
@@ -28,8 +30,15 @@ SELECT id, active_turn FROM agents WHERE machine_id = $1 AND active_turn IS NOT 
 		if err := withholdWaitingMessages(ctx, tx, lead.ID); err != nil {
 			return err
 		}
-		if err := appendLeadNote(ctx, tx, lead.ID, lead.Turn, webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_FAILED, true); err != nil {
-			return err
+		if lead.Turn != nil {
+			if err := appendLeadNote(ctx, tx, lead.ID, *lead.Turn, webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_FAILED, true); err != nil {
+				return err
+			}
+		}
+		if lead.TerminalID != nil {
+			if err := terminals.EndAgent(ctx, tx, *lead.TerminalID, lead.ID); err != nil {
+				return err
+			}
 		}
 	}
 	changed, err := tx.Exec(ctx, `
@@ -39,7 +48,10 @@ UPDATE agents SET state = CASE WHEN state = 'stopped' THEN state ELSE 'failed' E
         WHEN state IN ('failed', 'stopped') THEN failure_before_start
         ELSE run_id IS NULL
     END,
-    active_turn = NULL, holds_folder = false, state_thread_revision = thread_revision
+    active_turn = NULL, holds_folder = false, state_thread_revision = thread_revision,
+    control_revision = control_revision + CASE WHEN control <> 1 THEN 1 ELSE 0 END,
+    control = 1, handoff_mode = NULL, handoff_stop_id = NULL,
+    handoff_closing = false, handoff_replacement = false
 WHERE machine_id = $1 AND (holds_folder OR
     (state <> 'stopped' AND (state <> 'failed' OR failure_reason IS DISTINCT FROM 'machine_removed')))`, machineID)
 	if err != nil {
@@ -67,8 +79,6 @@ WHERE machine_id = $1 AND (holds_folder OR
 	if _, err := tx.Exec(ctx, "DELETE FROM agent_stop_intents WHERE machine_id = $1", machineID); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, "DELETE FROM agent_deferred_settlements WHERE machine_id = $1", machineID); err != nil {
-		return err
-	}
-	return nil
+	_, err = tx.Exec(ctx, "DELETE FROM agent_deferred_settlements WHERE machine_id = $1", machineID)
+	return err
 }

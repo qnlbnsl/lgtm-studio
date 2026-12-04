@@ -288,7 +288,7 @@ func (s *Service) renewWhenIdle(ctx context.Context, tx *store.Tx, machineID, ag
 	var agent signInAgent
 	err := tx.QueryRow(ctx, `
 UPDATE agents SET sign_in_renewal = 'stopping'
-WHERE id = $1 AND machine_id = $2 AND sign_in_renewal = 'waiting' AND state = 'idle' AND start_id IS NOT NULL
+WHERE id = $1 AND machine_id = $2 AND sign_in_renewal = 'waiting' AND state = 'idle' AND start_id IS NOT NULL AND control = 1
 RETURNING id, machine_id, start_id, state`, agentID, machineID).Scan(&agent.ID, &agent.MachineID, &agent.StartID, &agent.State)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil

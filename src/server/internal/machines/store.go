@@ -392,7 +392,7 @@ func (m Machine) IsolationWorks() bool {
 func (r *Registry) ApplyHarnesses(ctx context.Context, tx *store.Tx, id string, report *linkv1.HarnessesFound) error {
 	inventory := &linkv1.HarnessesFound{}
 	for _, harness := range report.GetHarnesses() {
-		entry := &linkv1.Harness{Name: harness.GetName()}
+		entry := &linkv1.Harness{Name: harness.GetName(), Interactive: harness.GetInteractive()}
 		if harness != nil && harness.Version != nil {
 			entry.Version = proto.String(harness.GetVersion())
 		}

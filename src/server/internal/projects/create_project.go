@@ -55,6 +55,9 @@ const (
 	repositoryLeadName = "Repository agent"
 )
 
+// ErrLeadInteractiveUnavailable reports a missing keeper for the selected machine.
+var ErrLeadInteractiveUnavailable = store.NewDomainError("Interactive is not available on this machine.")
+
 // AgentLifecycle writes the lead and its initial thread item in the caller's transaction.
 type AgentLifecycle interface {
 	CountHeldLeads(ctx context.Context, tx *store.Tx, machineID string) (uint32, error)
@@ -431,6 +434,11 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
 		// A work project's lead opens the folder without claiming it, and works in a new worktree.
 		WorktreeBranch: branch, WorktreeStartPoint: mergeTarget,
 	}
+	if lead.GetRunMode() == webv1.RunMode_RUN_MODE_INTERACTIVE {
+		start.RunMode = linkv1.AgentRunMode_AGENT_RUN_MODE_INTERACTIVE
+		start.TerminalId = &lead.Id
+		start.WriterFence = lead.GetControlRevision()
+	}
 	var instructions roles.Instructions
 	var plan roles.StartPlan
 	if s.roles != nil {
@@ -544,7 +552,7 @@ func createProjectError(err error) error {
 	case errProjectStartNotReady:
 		return connect.NewError(connect.CodeUnavailable, err)
 	case errProjectFolderUnusable, errProjectHarnessUnsupported, ErrLeadChoiceUnavailable, ErrUnknownPlanGoal,
-		errProjectMainBranchUnusable, ErrLeadSignInUnavailable:
+		errProjectMainBranchUnusable, ErrLeadSignInUnavailable, ErrLeadInteractiveUnavailable:
 		return connect.NewError(connect.CodeFailedPrecondition, err)
 	case errProjectFolderHeld, errProjectRepositoryHasAgent:
 		return connect.NewError(connect.CodeAlreadyExists, err)
