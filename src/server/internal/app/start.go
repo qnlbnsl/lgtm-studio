@@ -733,11 +733,11 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	streamService.SetReadAttachment(attachmentService.ReadForMachine)
 	streamService.SetGetPushToken(func(ctx context.Context, tx *store.Tx, machineID string, request *linkv1.GetPushTokenRequest) (*linkv1.GetPushTokenResponse, error) {
 		if id := request.GetGitRemoteOperationId(); id != "" {
-			projectID, commandID, push, err := checkouts.RemoteCredentialsScope(ctx, tx, machineID, request.GetFolderId(), id)
+			projectID, commandID, err := checkouts.RemoteCredentialsScope(ctx, tx, machineID, request.GetFolderId(), id)
 			if err != nil {
 				return nil, err
 			}
-			return connectionService.HandOutCheckoutGitCredential(ctx, tx, projectID, commandID, push)
+			return connectionService.HandOutCheckoutGitCredential(ctx, tx, projectID, commandID)
 		}
 		if id := request.GetMergeCommandId(); id != "" {
 			branch, repository, err := link.PendingMergeSync(ctx, tx, machineID, request.GetFolderId(), id)

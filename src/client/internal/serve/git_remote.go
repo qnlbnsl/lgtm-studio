@@ -9,11 +9,11 @@ import (
 )
 
 func (s *Server) gitRemoteCall(c *call, path string, req *linkv1.GitRemote) {
-	send := func(result *linkv1.GitRemoteResult) {
-		_ = c.session.send(remoteReply(c.id, result))
+	send := func(frame *linkv1.ServeRequest) {
+		_ = c.session.send(frame)
 	}
 	if s.opts.RemoteCredentials == nil {
-		send(checkout.RemoteResult(checkout.RemoteUnsupported, ""))
+		send(remoteReply(c.id, checkout.RemoteResult(checkout.RemoteUnsupported, "")))
 		return
 	}
 	id := req.GetOperationId()
@@ -35,9 +35,9 @@ func (s *Server) gitRemoteCall(c *call, path string, req *linkv1.GitRemote) {
 		case <-c.ctx.Done():
 			return
 		}
-		result := entry.frames[0].GetReply().GetGitRemote()
-		if !req.GetReconcileOnly() || result.GetState() != checkout.RemoteUnknown {
-			send(result)
+		prior := entry.frames[0].GetReply()
+		if !req.GetReconcileOnly() || prior.GetGitRemote().GetState() != checkout.RemoteUnknown {
+			send(reply(&linkv1.CallReply{CallId: c.id, Result: prior.GetResult()}))
 			return
 		}
 	}
@@ -48,36 +48,50 @@ func (s *Server) gitRemoteCall(c *call, path string, req *linkv1.GitRemote) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, changeLimit)
 	defer cancel()
-	result := s.runGitRemote(ctx, path, req)
-	if run {
-		s.gitReceipts.finish(entry, []*linkv1.ServeRequest{remoteReply(c.id, result)})
+	result, failure := s.runGitRemote(ctx, path, req)
+	frame := remoteReply(c.id, result)
+	if result.GetState() == checkout.RemoteFailed && failure != "" {
+		masked, err := s.screen([]byte(failure))
+		if err == nil && len(masked) != 0 {
+			frame = replyError(c.id, linkv1.CallErrorKind_CALL_ERROR_KIND_GIT_FAILED, checkout.GitFailureText(string(masked)))
+		}
 	}
-	send(result)
+	if run {
+		s.gitReceipts.finish(entry, []*linkv1.ServeRequest{frame})
+	}
+	send(frame)
 }
 
-func (s *Server) runGitRemote(ctx context.Context, path string, req *linkv1.GitRemote) *linkv1.GitRemoteResult {
+func (s *Server) runGitRemote(ctx context.Context, path string, req *linkv1.GitRemote) (*linkv1.GitRemoteResult, string) {
 	credentials := func(ctx context.Context) (*linkv1.GetPushTokenResponse, error) {
 		return s.opts.RemoteCredentials(ctx, req.GetFolderId(), req.GetOperationId())
 	}
 	if req.GetOperation() == linkv1.GitRemoteOperation_GIT_REMOTE_OPERATION_PUSH {
 		if !req.GetReconcileOnly() {
-			return checkout.RemoteResult(checkout.RemoteUnsupported, "")
+			return checkout.RemoteResult(checkout.RemoteUnsupported, ""), ""
 		}
 		return publish.ReconcileCheckoutPush(ctx, s.opts.Locator, &linkv1.PushCheckout{
 			FolderId: req.GetFolderId(), OperationId: req.GetOperationId(), ResolvedPath: path, Spec: req.GetSpec(),
-		}, credentials)
+		}, credentials), ""
 	}
 	opened, err := s.opts.Locator.Open(ctx, path)
 	if err != nil {
 		if req.GetReconcileOnly() {
-			return checkout.RemoteResult(checkout.RemoteUnknown, "")
+			return checkout.RemoteResult(checkout.RemoteUnknown, ""), ""
 		}
-		return checkout.RemoteResult(checkout.RemoteFailed, "")
+		return checkout.RemoteResult(checkout.RemoteFailed, ""), ""
 	}
 	defer opened.Close()
-	return opened.RunRemote(ctx, req, func(ctx context.Context, target checkout.RemoteTarget, observe bool) (string, linkv1.GitRemoteState) {
-		return publish.ReadCheckoutRemote(ctx, opened.Path, target, observe, credentials)
+	var failure string
+	result := opened.RunRemote(ctx, req, func(ctx context.Context, target checkout.RemoteTarget, observe bool) (string, linkv1.GitRemoteState) {
+		tip, state, detail := publish.ReadCheckoutRemote(ctx, opened.Path, target, observe, credentials)
+		failure = detail
+		return tip, state
 	})
+	if result.Failure != "" {
+		failure = result.Failure
+	}
+	return result.GitRemoteResult, failure
 }
 
 func remoteReply(id string, remote *linkv1.GitRemoteResult) *linkv1.ServeRequest {

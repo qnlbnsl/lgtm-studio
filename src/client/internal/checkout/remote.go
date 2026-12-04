@@ -4,9 +4,12 @@ import (
 	"context"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
+	"unicode"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"google.golang.org/protobuf/proto"
@@ -142,19 +145,29 @@ func (c *Checkout) remoteWorktreeState(ctx context.Context) linkv1.GitRemoteStat
 	return RemoteSucceeded
 }
 
+// RemoteOutcome holds a Git result and a diagnostic for a failed command.
+type RemoteOutcome struct {
+	*linkv1.GitRemoteResult
+	Failure string
+}
+
+func remoteOutcome(state linkv1.GitRemoteState, head string) RemoteOutcome {
+	return RemoteOutcome{GitRemoteResult: RemoteResult(state, head)}
+}
+
 // RunRemote fetches a single tracking ref, optionally moving the checked-out branch by fast-forward.
 func (c *Checkout) RunRemote(ctx context.Context, req *linkv1.GitRemote,
-	transfer func(context.Context, RemoteTarget, bool) (string, linkv1.GitRemoteState)) *linkv1.GitRemoteResult {
+	transfer func(context.Context, RemoteTarget, bool) (string, linkv1.GitRemoteState)) RemoteOutcome {
 	pull := req.GetOperation() == linkv1.GitRemoteOperation_GIT_REMOTE_OPERATION_PULL
 	if !pull && req.GetOperation() != linkv1.GitRemoteOperation_GIT_REMOTE_OPERATION_FETCH {
-		return RemoteResult(RemoteUnsupported, "")
+		return remoteOutcome(RemoteUnsupported, "")
 	}
 	release, acquired := c.BeginGitRemote()
 	if !acquired {
 		if req.GetReconcileOnly() {
-			return RemoteResult(RemoteUnknown, "")
+			return remoteOutcome(RemoteUnknown, "")
 		}
-		return RemoteResult(RemoteBusy, "")
+		return remoteOutcome(RemoteBusy, "")
 	}
 	defer release()
 
@@ -162,32 +175,32 @@ func (c *Checkout) RunRemote(ctx context.Context, req *linkv1.GitRemote,
 	target, refusal := c.CheckRemote(ctx, spec, observe && pull, pull && !observe)
 	if refusal != nil {
 		if observe {
-			return RemoteResult(RemoteUnknown, "")
+			return remoteOutcome(RemoteUnknown, "")
 		}
-		return refusal
+		return RemoteOutcome{GitRemoteResult: refusal}
 	}
 	tip, state := transfer(ctx, target, observe)
 	if state != RemoteSucceeded {
 		if observe {
-			return RemoteResult(RemoteUnknown, "")
+			return remoteOutcome(RemoteUnknown, "")
 		}
-		return RemoteResult(state, "")
+		return remoteOutcome(state, "")
 	}
 	if !validObjectName(tip) {
-		return RemoteResult(RemoteFailed, "")
+		return remoteOutcome(RemoteFailed, "")
 	}
 	if observe {
-		return c.observeRemote(ctx, spec, target, tip, pull)
+		return RemoteOutcome{GitRemoteResult: c.observeRemote(ctx, spec, target, tip, pull)}
 	}
 	if !pull {
-		return RemoteResult(RemoteSucceeded, spec.GetExpectedHead())
+		return remoteOutcome(RemoteSucceeded, spec.GetExpectedHead())
 	}
 	checked, refusal := c.CheckRemote(ctx, spec, false, true)
 	if refusal != nil {
-		return refusal
+		return RemoteOutcome{GitRemoteResult: refusal}
 	}
 	if checked != target {
-		return RemoteResult(RemoteChanged, "")
+		return remoteOutcome(RemoteChanged, "")
 	}
 	return c.fastForwardRemote(ctx, spec, tip)
 }
@@ -209,27 +222,58 @@ func (c *Checkout) observeRemote(ctx context.Context, spec *linkv1.GitRemoteSpec
 	return RemoteResult(RemoteUnknown, "")
 }
 
-func (c *Checkout) fastForwardRemote(ctx context.Context, spec *linkv1.GitRemoteSpec, tip string) *linkv1.GitRemoteResult {
+func (c *Checkout) fastForwardRemote(ctx context.Context, spec *linkv1.GitRemoteSpec, tip string) RemoteOutcome {
 	expected := spec.GetExpectedHead()
 	if c.remoteAncestor(ctx, tip, expected) {
-		return RemoteResult(RemoteUpToDate, expected)
+		return remoteOutcome(RemoteUpToDate, expected)
 	}
 	if _, err := c.gitRead(ctx, "--no-replace-objects", "merge-base", "--is-ancestor", expected, tip); err != nil {
 		var exit *exitError
 		if errors.As(err, &exit) && exit.code == 1 {
-			return RemoteResult(RemoteDiverged, expected)
+			return remoteOutcome(RemoteDiverged, expected)
 		}
-		return RemoteResult(RemoteFailed, "")
+		return remoteOutcome(RemoteFailed, "")
 	}
-	if _, err := c.gitRead(ctx, "--no-replace-objects", "-c", "submodule.recurse=false",
+	mergeCtx, cancel := context.WithTimeout(ctx, gitTimeout)
+	defer cancel()
+	args := append(append([]string{}, gitSafety...), "--no-replace-objects", "-c", "submodule.recurse=false",
 		"-c", "branch."+spec.GetExpectedBranch()+".mergeOptions=", "merge", "--ff-only", "--no-edit",
-		"--no-stat", "--no-autostash", "--no-overwrite-ignore", "--no-verify-signatures", tip); err != nil {
-		if ctx.Err() != nil || errors.Is(err, context.DeadlineExceeded) {
-			return RemoteResult(RemoteUnknown, "")
+		"--no-stat", "--no-autostash", "--no-overwrite-ignore", "--no-verify-signatures", tip)
+	cmd := exec.CommandContext(mergeCtx, c.git, args...)
+	cmd.Dir, cmd.Env = c.Path, gitEnvironment()
+	if _, err := cmd.Output(); err != nil {
+		if mergeCtx.Err() != nil {
+			return remoteOutcome(RemoteUnknown, "")
 		}
-		return RemoteResult(RemoteFailed, "")
+		result := remoteOutcome(RemoteFailed, "")
+		var exit *exec.ExitError
+		if errors.As(err, &exit) {
+			result.Failure = GitFailureText(string(exit.Stderr))
+		}
+		return result
 	}
-	return RemoteResult(RemoteSucceeded, tip)
+	return remoteOutcome(RemoteSucceeded, tip)
+}
+
+// GitFailureLimit fits the service stream's Git failure detail.
+const GitFailureLimit = 256
+
+var diagnosticURL = regexp.MustCompile(`[A-Za-z][A-Za-z0-9+.-]*://[^[:space:]'"<>]+`)
+
+// GitFailureText retains Git's diagnostic without remote URLs, which can carry credentials.
+func GitFailureText(output string) string {
+	output = diagnosticURL.ReplaceAllString(output, "[remote URL]")
+	var message strings.Builder
+	for _, r := range strings.Join(strings.Fields(output), " ") {
+		if !unicode.IsPrint(r) {
+			continue
+		}
+		if message.Len()+len(string(r)) > GitFailureLimit {
+			break
+		}
+		message.WriteRune(r)
+	}
+	return message.String()
 }
 
 func (c *Checkout) remoteAncestor(ctx context.Context, ancestor, tip string) bool {

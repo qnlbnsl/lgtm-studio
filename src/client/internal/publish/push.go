@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/checkout"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/signing"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
@@ -53,6 +54,20 @@ type pushFailure struct {
 }
 
 func (e *pushFailure) Error() string { return e.sentence }
+
+type gitDiagnostic struct{ message string }
+
+func (e *gitDiagnostic) Error() string { return e.message }
+
+func (target transfer) gitFailure(err error) error {
+	var exit *exec.ExitError
+	if target.local.git != "" && errors.As(err, &exit) {
+		if message := checkout.GitFailureText(string(exit.Stderr)); message != "" {
+			return &gitDiagnostic{message}
+		}
+	}
+	return errGit
+}
 
 // FailedResult carries the push error's text and any action the server must take.
 func FailedResult(err error) *linkv1.PushBranchResult {
@@ -243,8 +258,7 @@ func (target transfer) push(ctx context.Context, tip, machine string) error {
 	if err := target.beforeCheckoutPush(bounded, tip); err != nil {
 		return err
 	}
-	// The explicit refspec is never forced. The porcelain status distinguishes a moved
-	// branch from other rejections without quoting Git's output to the caller.
+	// The explicit refspec is never forced. Porcelain status identifies definite rejections.
 	destination := target.destination
 	if target.pushDestination != "" {
 		destination = target.pushDestination
@@ -258,14 +272,26 @@ func (target transfer) push(ctx context.Context, tip, machine string) error {
 		}
 		return nil
 	}
+	rejected := false
 	for line := range strings.SplitSeq(string(out), "\n") {
-		if strings.HasPrefix(line, "!\t") &&
-			(strings.HasSuffix(line, "(non-fast-forward)") || strings.HasSuffix(line, "(fetch first)")) {
+		if !strings.HasPrefix(line, "!\t") {
+			continue
+		}
+		if strings.HasSuffix(line, "(non-fast-forward)") || strings.HasSuffix(line, "(fetch first)") {
 			return target.moved()
 		}
+		rejected = true
 	}
 	if signing.Failed(string(out)) {
 		return signingFailure(machine)
+	}
+	if target.publication != nil {
+		if message := checkout.GitFailureText(string(out)); message != "" {
+			if rejected {
+				return &pushFailure{sentence: message}
+			}
+			return &gitDiagnostic{message}
+		}
 	}
 	return errGit
 }
@@ -294,12 +320,12 @@ func (target transfer) fetch(ctx context.Context) (string, error) {
 	if len(target.repo.options) != 0 {
 		args = append(args, "--refmap=", "--no-prune", "--no-auto-maintenance", "--no-write-commit-graph")
 	}
-	if err := target.repo.gitCommand(ctx, append(args, "--", target.destination, "+"+target.branch+":"+target.tracking)...).Run(); err != nil {
-		return "", errGit
+	if _, err := target.repo.gitCommand(ctx, append(args, "--", target.destination, "+"+target.branch+":"+target.tracking)...).Output(); err != nil {
+		return "", target.gitFailure(err)
 	}
 	id, err = target.repo.output(ctx, "rev-parse", "--verify", target.tracking)
 	if err != nil || !objectID(id) {
-		return "", errGit
+		return "", target.gitFailure(err)
 	}
 	return id, nil
 }
@@ -315,7 +341,7 @@ func (target transfer) remoteTip(ctx context.Context) (string, error) {
 	}
 	id, ref, ok := strings.Cut(out, "\t")
 	if err != nil || !ok || !objectID(id) || ref != target.branch {
-		return "", errGit
+		return "", target.gitFailure(err)
 	}
 	return id, nil
 }
