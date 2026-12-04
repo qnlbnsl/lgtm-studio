@@ -457,6 +457,17 @@ func validAgentReport(event *linkv1.Event) bool {
 		return report != nil && validPreviewObserved(report.PreviewObserved)
 	case *linkv1.Event_ActionRunStarted, *linkv1.Event_ActionStepChanged, *linkv1.Event_ActionRunEnded:
 		return validActionReport(event)
+	case *linkv1.Event_AgentTerminal:
+		// The state of an interactive agent's own program (the interactive run mode), in the shape
+		// that the server's inbox accepts.
+		if report == nil {
+			return false
+		}
+		terminal := report.AgentTerminal
+		return terminal != nil && validAgentIdentity(terminal.GetAgentId(), terminal.GetStartId(), terminal.GetRunId()) &&
+			validCommandID(terminal.GetTerminalId()) && terminal.GetWriterFence() != 0 && terminal.GetWriterFence() <= 1<<63-1 &&
+			terminal.GetState() >= linkv1.AgentTerminalState_AGENT_TERMINAL_STATE_READY &&
+			terminal.GetState() <= linkv1.AgentTerminalState_AGENT_TERMINAL_STATE_EXITED
 	case *linkv1.Event_MessageDelivered:
 		if report == nil {
 			return false
