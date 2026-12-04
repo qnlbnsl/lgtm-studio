@@ -815,13 +815,21 @@ Where: `src/client/internal/runner/guard_journal_read_test.go`, line 51, and the
 
 ## 1904. A lead is not told that its worker waits for the owner's answer
 
-Found on 2026-12-04 by reading the server, after two builders of the Herdr run waited unnoticed at a permission prompt. State: open, waits for the owner's choice.
+Found on 2026-12-04 by reading the server, after two builders of the Herdr run waited unnoticed at a permission prompt. State: open, decided by the owner on 2026-12-04, not built.
 A worker's permission request reaches the owner on the website and as a notification.
 Its lead hears nothing, because a lead hears only of a worker's turn end, its end and its stall.
 The stall watch skips a worker with an open request, so the stall notice does not come either.
 `list_workers` reports such a worker as working, because the worker states have no state for a wait.
 No reminder follows a request that stays open, so a request asked while the owner is away waits without end.
-What must hold: a lead learns that its worker waits for the owner and what the worker asked, and `list_workers` shows that wait.
-The owner chooses whether the notice comes at once or after a time, and whether a lead may answer a request that its own level allows.
-Where: `WorkerChangeKind` in `src/server/internal/agents/workers.go`, `newStall` in `src/server/internal/agents/stall_watch.go`, `WorkerState` in `src/contracts/proto/lgtm/link/v1/tools.proto`, and the rule "The stall of a worker" in `docs/specs/2026-12-01-permissions-design.md`.
+The owner decided on 2026-12-04 what must hold:
+
+- **A lead can always read the state of its workers.** `list_workers` shows a worker that waits, what it asked, and whether the owner or the lead must answer.
+- **A lead may answer a worker's request that its own level allows.** This replaces the rule of the permissions design that only the owner or a standing rule answers.
+- **A lead gets a notice only for a request that it can answer itself.** A request that only the owner can answer sends the lead no notice.
+- **Waiting workers are told together.** One notice names the count and the workers, in place of one notice for each worker.
+- **The owner gets reminders of a request that stays open,** through ntfy or email, and a reminder counts the waiting requests in one notification.
+
+A reading of the review session, which the owner has not confirmed: a lead's answer allows or denies once and makes no standing rule; a denying rule of the owner still wins; a request of the action Mode or Sandbox stays with the owner; and a request that a lead leaves unanswered also stays open for the owner.
+A design must still name which requests a level lets a lead answer, the time before the first reminder, and the time between reminders.
+Where: `WorkerChangeKind` in `src/server/internal/agents/workers.go`, `newStall` in `src/server/internal/agents/stall_watch.go`, `WorkerState` in `src/contracts/proto/lgtm/link/v1/tools.proto`, the sources of `src/server/internal/notify/notifier.go`, and the rules "A worker never gets more than its lead" and "The stall of a worker" in `docs/specs/2026-12-01-permissions-design.md`.
 It does not block the move.
