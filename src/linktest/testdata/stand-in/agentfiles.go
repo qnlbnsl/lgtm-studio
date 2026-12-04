@@ -7,9 +7,9 @@ package main
 // A start's configuration may hold the object agent_files. The stand-in then reports, when the
 // client opens or reopens its session, what the harness received:
 //
-//   - the harness folder, CLAUDE_CONFIG_DIR for Claude Code and CODEX_HOME for Codex, with each
-//     regular file in it: its path, its permission bits, its size, its SHA-256 digest, and its text
-//     when the file is at most agentFilesTextLimit bytes;
+//   - the harness folder, CLAUDE_CONFIG_DIR for Claude Code, CODEX_HOME for Codex and
+//     CURSOR_CONFIG_DIR for Cursor, with each regular file in it: its path, its permission bits,
+//     its size, its SHA-256 digest, and its text when the file is at most agentFilesTextLimit bytes;
 //   - the environment that its agent's commands inherit, sorted;
 //   - the method that opened the session, and the setting sources that the opening request named.
 //
@@ -91,7 +91,8 @@ var agentFiles struct {
 	mu     sync.Mutex
 	report string
 	folder string
-	codex  bool
+	// notClaude marks a start of Codex or Cursor, which runs no hook of Claude Code.
+	notClaude bool
 }
 
 // agentFilesStart reads the agent files part of the configuration at path.
@@ -115,10 +116,15 @@ func agentFilesStart(path string, cfg *config) {
 	agentFiles.mu.Lock()
 	defer agentFiles.mu.Unlock()
 	agentFiles.report = parsed.AgentFiles.Report
-	agentFiles.codex = cfg.Codex
-	if cfg.Codex {
+	agentFiles.notClaude = cfg.Codex
+	switch cursor := os.Getenv("CURSOR_CONFIG_DIR"); {
+	case cfg.Codex:
 		agentFiles.folder = signInCodexHome()
-	} else {
+	case cursor != "":
+		// A Cursor start reads its cli-config.json and mcp.json from its own folder, and runs no
+		// hook of Claude Code.
+		agentFiles.folder, agentFiles.notClaude = cursor, true
+	default:
 		agentFiles.folder = os.Getenv("CLAUDE_CONFIG_DIR")
 	}
 }
@@ -196,7 +202,7 @@ func (install *agentFilesInstall) publish() error {
 // configuration asked for one. It runs when session/new, session/resume or session/load arrives.
 func agentFilesOpen(message frame) {
 	agentFiles.mu.Lock()
-	report, folder, codex := agentFiles.report, agentFiles.folder, agentFiles.codex
+	report, folder, notClaude := agentFiles.report, agentFiles.folder, agentFiles.notClaude
 	agentFiles.mu.Unlock()
 	if report == "" {
 		return
@@ -217,7 +223,7 @@ func agentFilesOpen(message frame) {
 	if seen.SettingSources == nil {
 		seen.SettingSources = []string{}
 	}
-	if !codex {
+	if !notClaude {
 		for _, source := range seen.SettingSources {
 			var file string
 			switch source {
@@ -305,10 +311,10 @@ func runSessionStartHooks(file, cwd string) []string {
 // report, and none otherwise.
 func agentFilesSkills() []string {
 	agentFiles.mu.Lock()
-	report, folder, codex := agentFiles.report, agentFiles.folder, agentFiles.codex
+	report, folder, notClaude := agentFiles.report, agentFiles.folder, agentFiles.notClaude
 	agentFiles.mu.Unlock()
 	skills := []string{}
-	if report == "" || codex || folder == "" {
+	if report == "" || notClaude || folder == "" {
 		return skills
 	}
 	entries, err := os.ReadDir(filepath.Join(folder, "skills"))

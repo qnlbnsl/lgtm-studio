@@ -220,13 +220,16 @@ func (f *cursorFixture) writeConfig(t *testing.T, id string, turns [][]sprintSev
 func (f *cursorFixture) storeConfig(id string, turns [][]sprintSevenAction) error {
 	cfg := struct {
 		sprintSevenConfig
-		KeyDigest  string `json:"cursor_key_sha256"`
-		CheckLogin bool   `json:"cursor_check_login"`
+		KeyDigest  string           `json:"cursor_key_sha256"`
+		CheckLogin bool             `json:"cursor_check_login"`
+		AgentFiles filesStandInPart `json:"agent_files"`
 	}{KeyDigest: signInDigest(cursorKey), CheckLogin: id == "describe"}
 	cfg.Options = f.recording.options
 	cfg.Version, cfg.SessionID = cursorVersion, "cursor-"+id
 	cfg.Journal = f.machine.marker(id, "journal")
 	if id != "describe" {
+		// Each start reports its Cursor folder (agent_files_cursor_test.go).
+		cfg.AgentFiles.Report = f.machine.marker(id, "files.json")
 		cfg.Marks = f.machine.marker(id, "")
 		if turns == nil {
 			turns = [][]sprintSevenAction{{sevenText(f.recording.endText)}}
