@@ -295,14 +295,14 @@ func TestRepositoryToolRelay(t *testing.T) {
 	r.mu.Lock()
 	r.leads[start] = l
 	r.mu.Unlock()
-	server, _, err := r.grantTools(l)
+	server, err := r.grantTools(l)
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	getenv := func(name string) string {
-		if name == toolsSecretVariable {
-			return server.Secret
+		if name == toolsTicketVariable {
+			return server.Ticket
 		}
 		return ""
 	}

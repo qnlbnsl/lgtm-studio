@@ -34,16 +34,17 @@ func TestReplyOnMockupRelaysOverRunnerSocket(t *testing.T) {
 	r.mu.Lock()
 	r.leads[start] = l
 	r.mu.Unlock()
-	server, _, err := r.grantTools(l)
+	server, err := r.grantTools(l)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	_, failure, reply := listAndCall(t, server, "reply_on_mockup", map[string]any{"comment_id": "3", "text": "Made it bigger.", "rev": 2})
+	tool := startFixtureTool(t, server)
+	_, failure, reply := listAndCall(t, tool, "reply_on_mockup", map[string]any{"comment_id": "3", "text": "Made it bigger.", "rev": 2})
 	if failure != "" || reply != `{"comment_id":"7"}` {
 		t.Fatalf("reply_on_mockup returned %q with list error %q", reply, failure)
 	}
-	_, failure, mocks := listAndCall(t, server, "record_mocks", map[string]any{
+	_, failure, mocks := listAndCall(t, tool, "record_mocks", map[string]any{
 		"commit": commit, "design_file": "design/app.fig",
 		"screens":    []map[string]any{{"id": "home", "name": "Home", "kind": "phone", "path": "home.html"}},
 		"components": []map[string]any{{"id": "button", "name": "Button", "screen_ids": []string{"home"}}},

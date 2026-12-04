@@ -32,18 +32,19 @@ func TestLeadToolsRelayOverRunnerSocket(t *testing.T) {
 	r.mu.Lock()
 	r.leads[start] = l
 	r.mu.Unlock()
-	server, _, err := r.grantTools(l)
+	server, err := r.grantTools(l)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	_, failure, reply := listAndCall(t, server, "propose_models", map[string]any{
+	tool := startFixtureTool(t, server)
+	_, failure, reply := listAndCall(t, tool, "propose_models", map[string]any{
 		"harness": "claude", "role": "builder", "complexity": "medium", "model_id": "standard", "effort_id": "high",
 	})
 	if failure != "" || reply != `{"proposed":true}` {
 		t.Fatalf("propose_models returned %q with list error %q.", reply, failure)
 	}
-	_, failure, reply = listAndCall(t, server, "ask_owner", map[string]any{"question": "Go on?"})
+	_, failure, reply = listAndCall(t, tool, "ask_owner", map[string]any{"question": "Go on?"})
 	if failure != "" || reply != `{"request_id":"request-7"}` {
 		t.Fatalf("ask_owner returned %q with list error %q.", reply, failure)
 	}

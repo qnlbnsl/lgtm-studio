@@ -692,8 +692,9 @@ func guardEnvironment(source []string, launch adapterLaunch) ([]string, bool) {
 		case "HOME", "USER", "LOGNAME", "SHELL", "LANG", "LANGUAGE", "TERM", "TMPDIR", "TMP", "TEMP", "TZ":
 		case "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS":
 			// The user's runtime folder and session bus, where a keyring and a socket live.
-		case toolsSecretVariable:
-			// The secret of a start with tools, which its tool server reads.
+		case toolsTicketVariable, "LGTM_TOOLS_SECRET":
+			// Only the runner's launch can supply a bootstrap ticket.
+			continue
 		case AgentEnvironmentVariable:
 			if !chosen {
 				continue
@@ -708,7 +709,7 @@ func guardEnvironment(source []string, launch adapterLaunch) ([]string, bool) {
 			continue
 		case "APP_SERVER_LOGS":
 			// The Codex adapter 2.12.1 writes a log file into this folder, and its first line holds
-			// the whole of CODEX_CONFIG, the secret of the tool server included (issue 1850).
+			// the whole of CODEX_CONFIG, including the launch ticket (issue 1850).
 			continue
 		default:
 			if !strings.HasPrefix(key, "LC_") && !declared[key] {
@@ -727,7 +728,7 @@ func guardEnvironment(source []string, launch adapterLaunch) ([]string, bool) {
 		env = slices.DeleteFunc(env, func(entry string) bool {
 			name, _, _ := strings.Cut(entry, "=")
 			return name == "HOME" || name == "DBUS_SESSION_BUS_ADDRESS" || name == "SSH_AUTH_SOCK" ||
-				name == toolsSecretVariable || strings.HasPrefix(name, "XDG_")
+				strings.HasPrefix(name, "XDG_")
 		})
 	}
 	if launch.Harness == cursorHarness {
@@ -754,6 +755,9 @@ func guardEnvironment(source []string, launch adapterLaunch) ([]string, bool) {
 	}
 	if profile.searchPath {
 		env = withCodexSearchPath(env, launch.CodexSearchPath)
+	}
+	if profile.toolTicketInEnvironment && launch.Tools != nil {
+		env = append(env, toolsTicketVariable+"="+launch.Tools.Ticket)
 	}
 	if profile.environment != nil {
 		env = append(env, profile.environment(launch)...)

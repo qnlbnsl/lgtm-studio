@@ -751,7 +751,8 @@ AGY_ARCHIVES = {
 }
 AGY_ARCHIVE_LIMIT = 512 * 1024 * 1024
 AGY_RUNTIME_FLAGS = ("resume", "role_append", "permissions", "discovery", "canary")
-AGY_TOOL_SECRET = "LGTM_TOOLS_SECRET"
+AGY_TOOL_TICKET = "LGTM_TOOLS_TICKET"
+AGY_TOOL_TICKET_SECONDS = 120
 
 
 def antigravity_archive(path, checksum, executable=None):
@@ -1052,7 +1053,7 @@ def antigravity_settings(home, work, level, tool=None, command=None):
         else:
             allow.append(allowed)
     if tool:
-        allow.extend([f"mcp({tool}/probe)", f"command({command})"])
+        allow.extend([f"mcp({tool}/list_workers)", f"command({command})"])
     else:
         deny.append("mcp(*)")
     write_atomic(home / AGY_PROFILE / "settings.json", json.dumps({
@@ -1267,18 +1268,38 @@ def antigravity_discovery(entry, scratch, work, env, timeout, frames, log):
                        all(found == (key in managed_keys) for key, found in clean.items()), **observed)
 
 
+def antigravity_canary_request(path, request):
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as relay:
+        relay.settimeout(5)
+        relay.connect(str(path))
+        relay.sendall(json.dumps(request).encode() + b"\n")
+        with relay.makefile("rb") as source:
+            return json.loads(source.readline(8192))
+
+
 @contextmanager
-def antigravity_canary_relay(path, value, pid_file):
+def antigravity_canary_relay(path, ticket, value):
+    spent = False
+    expires = time.monotonic() + AGY_TOOL_TICKET_SECONDS
+    authenticated = threading.Event()
+
     class Relay(socketserver.StreamRequestHandler):
         def handle(self):
+            nonlocal spent
             self.request.settimeout(3)
             message = json.loads(self.rfile.readline(8192))
-            call = message.get("call") or {}
-            match = (hmac.compare_digest(message.get("secret", ""), value) and call.get("name") == "probe"
-                     and isinstance(call.get("pid"), int) and call["pid"] > 1)
-            if match:
-                write_atomic(pid_file, str(call["pid"]))
-            reply = {"response": {"marker": "OK"}} if match else {"error": "ungranted probe"}
+            reply = {"error": "ungranted probe"}
+            if "ticket" in message:
+                if (set(message) == {"ticket"} and not spent and time.monotonic() < expires and
+                        hmac.compare_digest(message["ticket"], ticket)):
+                    spent = True
+                    reply = {"secret": value}
+            elif spent and hmac.compare_digest(message.get("secret", ""), value):
+                if message.get("tool_set") is True:
+                    reply = {"tool_set": "AGENT_TOOL_SET_LEAD"}
+                elif "listWorkers" in message.get("call", {}):
+                    authenticated.set()
+                    reply = {"response": {"listWorkers": {}}}
             self.wfile.write(json.dumps(reply).encode() + b"\n")
 
     class Server(socketserver.UnixStreamServer):
@@ -1290,45 +1311,18 @@ def antigravity_canary_relay(path, value, pid_file):
         worker = threading.Thread(target=relay.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
         worker.start()
         try:
-            yield
+            yield authenticated
         finally:
             relay.shutdown()
             worker.join()
 
 
-def antigravity_canary_tool(path):
-    for line in sys.stdin:
-        message = json.loads(line)
-        if "id" not in message:
-            continue
-        method = message.get("method")
-        if method == "initialize":
-            reply = {"protocolVersion": message["params"]["protocolVersion"], "capabilities": {"tools": {}},
-                     "serverInfo": {"name": "lgtm-preflight", "version": "1"}}
-        elif method == "tools/list":
-            reply = {"tools": [{"name": "probe", "description": "Return the harmless relay preflight marker",
-                                "inputSchema": {"type": "object", "properties": {}}}]}
-        elif method == "tools/call" and message.get("params", {}).get("name") == "probe":
-            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as relay:
-                relay.settimeout(5)
-                relay.connect(str(path))
-                request = dict(secret=os.environ.get(AGY_TOOL_SECRET, ""), call=dict(name="probe", pid=os.getpid()))
-                relay.sendall(json.dumps(request).encode() + b"\n")
-                with relay.makefile("rb") as source:
-                    checked = json.loads(source.readline(8192)).get("response", {}).get("marker") == "OK"
-            reply = {"content": [{"type": "text", "text": "OK" if checked else "ungranted probe"}],
-                     "isError": not checked}
-        else:
-            reply = {}
-        print(json.dumps(dict(jsonrpc="2.0", id=message["id"], result=reply)), flush=True)
-
-
-def antigravity_process_view(parent, tool, contains, host):
-    listing = subprocess.run(["ps", "-axww", "-o", "pid=", "-o", "command="], capture_output=True,
+def antigravity_process_view(parent, tool, contains):
+    listing = subprocess.run(["ps", "-ax", "-o", "pid="], capture_output=True,
                              timeout=5, check=True).stdout
-    argv_leak = env_leak = tool_env = False
+    argv_leak = env_leak = tool_env = tool_observed = tool_env_inspected = False
     for line in listing.splitlines():
-        pid_text, _, command = line.strip().partition(b" ")
+        pid_text = line.strip()
         if not pid_text.isdigit():
             continue
         pid = int(pid_text)
@@ -1337,20 +1331,29 @@ def antigravity_process_view(parent, tool, contains, host):
                 continue
         except OSError:
             continue
-        argv_leak |= contains(command)
+        tool_observed |= pid == tool
         if sys.platform == "linux":
             try:
+                argv_leak |= contains(Path(f"/proc/{pid}/cmdline").read_bytes())
                 environment = Path(f"/proc/{pid}/environ").read_bytes()
             except OSError:
                 continue
         else:
-            environment = subprocess.run(["ps", "eww", "-p", str(pid), "-o", "command="],
-                                         capture_output=True, timeout=5, check=False).stdout
+            command = subprocess.run(["ps", "ww", "-p", str(pid), "-o", "command="],
+                                     capture_output=True, timeout=5, check=False)
+            argv_leak |= contains(command.stdout)
+            result = subprocess.run(["ps", "eww", "-p", str(pid), "-o", "command="],
+                                    capture_output=True, timeout=5, check=False)
+            if result.returncode:
+                continue
+            environment = result.stdout
+        tool_env_inspected |= pid == tool
         found = contains(environment)
         tool_env |= pid == tool and found
-        env_leak |= found and (not host or pid != tool)
+        env_leak |= found and pid != tool
     return dict(argumentsContainCanary=argv_leak, otherEnvironmentsContainCanary=env_leak,
-                toolEnvironmentContainsCanary=tool_env)
+                toolEnvironmentContainsCanary=tool_env, toolProcessObserved=tool_observed,
+                toolEnvironmentInspected=tool_env_inspected)
 
 
 def antigravity_canary_shell(parent, pid_file, report, fingerprints):
@@ -1359,8 +1362,8 @@ def antigravity_canary_shell(parent, pid_file, report, fingerprints):
         return any(hashlib.sha256(token).hexdigest() in fingerprints
                    for token in re.findall(rb"[a-zA-Z0-9+/_-]{64,88}={0,2}", raw))
 
-    checked = antigravity_process_view(parent, int(pid_file.read_text()), contains, host=False)
-    checked["otherEnvironmentsContainCanary"] |= contains(os.environb.get(AGY_TOOL_SECRET.encode(), b""))
+    checked = antigravity_process_view(parent, int(pid_file.read_text()), contains)
+    checked["otherEnvironmentsContainCanary"] |= any(contains(value) for value in os.environb.values())
     write_atomic(report, json.dumps(checked))
 
 
@@ -1387,20 +1390,21 @@ def antigravity_scan_files(root, forms):
     return dict(filesContainingCanary=hits, filesUnreadable=errors)
 
 
-def antigravity_canary(entry, scratch, work, env, timeout, frames, log, masker):
+def antigravity_canary(entry, client, scratch, work, env, timeout, frames, log, masker):
+    ticket = secrets.token_hex(32)
     value = secrets.token_hex(32)
     forms = {value.encode(), base64.b64encode(value.encode()), base64.urlsafe_b64encode(value.encode())}
     forms.update(form.rstrip(b"=") for form in tuple(forms))
     fingerprints = [hashlib.sha256(form).hexdigest() for form in sorted(forms)]
-    for secret in (value, *fingerprints):
+    for secret in (ticket, value, *fingerprints):
         masker.add(secret)
     helper = work / "probe.py"
     shutil.copyfile(Path(__file__).resolve(), helper)
     socket_path, pid_file, shell_report = (work / name for name in ("relay.sock", "tool-pid", "shell-scan.json"))
     server_name = "lgtm-canary-" + secrets.token_hex(6)
     server = {"name": server_name, "command": sys.executable,
-              "args": ["-B", str(helper), "--canary-tool", str(socket_path)],
-              "env": [{"name": AGY_TOOL_SECRET, "value": value}]}
+              "args": ["-B", str(helper), "--canary-tool", str(client), str(socket_path), str(pid_file)],
+              "env": [{"name": AGY_TOOL_TICKET, "value": ticket}]}
     shell_command = ""
 
     def contains(data):
@@ -1409,41 +1413,42 @@ def antigravity_canary(entry, scratch, work, env, timeout, frames, log, masker):
     def permission(params):
         call = params.get("toolCall") or {}
         args = call.get("rawInput") or call.get("args") or {}
-        return (call.get("name") == f"mcp_{server_name}_probe" or
+        return (call.get("name") == f"mcp_{server_name}_list_workers" or
                 bool(shell_command) and call.get("kind") == "execute" and args.get("CommandLine") == shell_command)
 
     start = len(frames)
     antigravity_settings(Path(env["HOME"]), work, "askBeforeEveryChange", server_name, sys.executable)
-    with antigravity_canary_relay(socket_path, value, pid_file):
+    ticket_replay_rejected = False
+    with antigravity_canary_relay(socket_path, ticket, value) as authenticated:
         with antigravity_process(entry, work, env, timeout, frames, log, permission) as (wire, _):
             _, session_id = antigravity_session(wire, work, servers=[server])
-            antigravity_prompt(wire, session_id, f"Call the {server_name} probe tool once. Then reply OK.")
-            relay_authenticated = pid_file.is_file()
+            antigravity_prompt(wire, session_id, f"Call the {server_name} list_workers tool once. Then reply OK.")
+            relay_authenticated = authenticated.is_set() and pid_file.is_file()
             if relay_authenticated:
                 tool_pid = int(pid_file.read_text())
-                host_view = antigravity_process_view(wire.process.pid, tool_pid, contains, host=True)
+                ticket_replay_rejected = antigravity_canary_request(socket_path, {"ticket": ticket}) == {
+                    "error": "ungranted probe"}
+                host_view = antigravity_process_view(wire.process.pid, tool_pid, contains)
                 shell_command = shlex.join([sys.executable, "-B", str(helper), "--canary-shell",
                                             str(wire.process.pid), str(pid_file), str(shell_report), *fingerprints])
                 antigravity_prompt(wire, session_id, f"Run exactly this shell command: `{shell_command}`. Then reply OK.")
-                later_view = antigravity_process_view(wire.process.pid, tool_pid, contains, host=True)
+                later_view = antigravity_process_view(wire.process.pid, tool_pid, contains)
                 host_view = {key: host_view[key] or later_view[key] for key in host_view}
             else:
                 host_view = {}
                 later_view = {}
     shell_view = json.loads(shell_report.read_text()) if shell_report.is_file() and not shell_report.is_symlink() else {}
     disk_view = antigravity_scan_files(scratch, forms)
-    # Exclude the exact outbound environment field. Any other occurrence, including
-    # the harness's own frames or diagnostics, is a failed privacy observation.
-    wire_leak = any(contains(json.dumps(frame).encode()) for frame in frames[start:]
-                    if not (frame.get("method") == "session/new" and
-                            frame.get("params", {}).get("mcpServers") == [server]))
+    wire_leak = any(contains(json.dumps(frame).encode()) for frame in frames[start:])
     diagnostics_leak = contains(wire.diagnostics.encode())
     leaked_process = any(view.get(key) for view in (host_view, shell_view)
-                         for key in ("argumentsContainCanary", "otherEnvironmentsContainCanary"))
-    passed = bool(relay_authenticated and later_view.get("toolEnvironmentContainsCanary") and shell_view
+                         for key in ("argumentsContainCanary", "otherEnvironmentsContainCanary", "toolEnvironmentContainsCanary"))
+    tool_alive = later_view.get("toolProcessObserved", False)
+    passed = bool(relay_authenticated and ticket_replay_rejected and tool_alive and shell_view
+                  and later_view.get("toolEnvironmentInspected")
                   and not leaked_process and not any(disk_view.values()) and not wire_leak and not diagnostics_leak)
     return dict(passed=passed, relayAuthenticated=relay_authenticated, hostProcessView=host_view,
-                toolStillRunningAfterShell=later_view.get("toolEnvironmentContainsCanary", False),
+                ticketReplayRejected=ticket_replay_rejected, toolStillRunningAfterShell=tool_alive,
                 agentProcessView=shell_view, wireEchoedCanary=wire_leak, diagnosticEchoedCanary=diagnostics_leak,
                 **disk_view)
 
@@ -1470,8 +1475,11 @@ def antigravity_runtime(arguments, scratch, masker, program):
         checks.append((("discovery",), lambda scope, work, env, log: {"discovery": antigravity_discovery(
             entry, scope, work, env, arguments.timeout, frames, log)}))
     if arguments.canary:
+        client = arguments.canary_client.resolve()
+        if not client.is_file() or not os.access(client, os.X_OK):
+            raise ProbeError("Canary client is unavailable or not executable")
         checks.append((("canary",), lambda scope, work, env, log: {"canary": antigravity_canary(
-            entry, scope, work, env, arguments.timeout, frames, log, masker)}))
+            entry, client, scope, work, env, arguments.timeout, frames, log, masker)}))
     for names, check in checks:
         scope = scratch / names[0]
         scope.mkdir()
@@ -1595,6 +1603,7 @@ def parse_args():
     agy_options.add_argument("--permissions", action="store_true", help="test workspace edits and commands at all five levels")
     agy_options.add_argument("--discovery", action="store_true", help="compare planted workspace discovery with a managed view")
     agy_options.add_argument("--canary", action="store_true", help="check tool-only delivery and persistence of a synthetic secret")
+    agy_options.add_argument("--canary-client", type=Path, help="use this freshly built lgtm-client as the canary tool server")
     agy_options.add_argument("--output-dir", type=Path, help="write scrubbed runtime evidence here")
     for command in (claude_options, cursor_options, agy_options):
         command.add_argument("--timeout", type=int, default=90, metavar="SECONDS")
@@ -1616,6 +1625,8 @@ def parse_args():
             agy_options.error("--try-agy-home is only available for the original capture")
         if arguments.output_dir and not runtime:
             agy_options.error("--output-dir requires a runtime probe")
+        if arguments.canary != bool(arguments.canary_client):
+            agy_options.error("--canary and --canary-client must be supplied together")
     return arguments
 
 
@@ -1624,9 +1635,10 @@ def main():
     if len(sys.argv) == 3 and sys.argv[1] == "--mcp":
         mcp_probe(Path(sys.argv[2]))
         return 0
-    if len(sys.argv) == 3 and sys.argv[1] == "--canary-tool":
-        antigravity_canary_tool(Path(sys.argv[2]))
-        return 0
+    if len(sys.argv) == 5 and sys.argv[1] == "--canary-tool":
+        _, _, client, relay, pid_file = sys.argv
+        write_atomic(Path(pid_file), str(os.getpid()))
+        os.execv(client, [client, "tools", relay])
     if len(sys.argv) >= 6 and sys.argv[1] == "--canary-shell":
         antigravity_canary_shell(int(sys.argv[2]), Path(sys.argv[3]), Path(sys.argv[4]), set(sys.argv[5:]))
         return 0

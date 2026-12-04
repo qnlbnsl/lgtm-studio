@@ -1,7 +1,6 @@
 package linktest
 
 import (
-	"slices"
 	"testing"
 
 	"connectrpc.com/connect"
@@ -13,7 +12,7 @@ import (
 
 // C8-1, item 1. A Codex lead gets LGTM Studio's tool server in session/new. Codex starts it with an
 // empty environment and expands no reference, so the lead's call of start_worker reaches the
-// server only when the secret travels as its value. Codex asks to approve each call in the
+// server only when the ticket travels as its value. Codex asks to approve each call in the
 // adapter's frames, and the runner allows exactly a tool of its own server lgtm: start_worker is
 // allowed once. Since stage 1, part 2, the approval of a tool that lgtm does not offer waits for
 // the owner on the website ("The level decides which requests reach the owner" in
@@ -41,7 +40,7 @@ func TestSprintEightCodexTools(t *testing.T) {
 
 	started := f.record(t, leadStart, "started")
 	if !started.Given || started.Status != "connected" {
-		t.Fatal("The Codex lead's tool server lgtm did not answer its handshake, so it did not receive the start's secret.")
+		t.Fatal("The Codex lead's tool server lgtm did not answer its handshake, so it did not receive the start's ticket.")
 	}
 	if !started.Asked || started.Permission != "allow_once" || !started.succeeded() {
 		t.Fatalf("The runner answered Codex's approval of start_worker with %q, want allow_once, and the call ended with %s %s.",
@@ -73,8 +72,8 @@ func TestSprintEightCodexTools(t *testing.T) {
 
 	journal := f.journal(t, leadStart)
 	launch := readSprintSevenFile[sprintSevenLaunch](t, f.marker(leadStart, "mcp-lgtm.json"))
-	secret := sprintEightCodexOpening(t, journal, launch)
-	if !slices.Equal(launch.Env, []string{"LGTM_TOOLS_SECRET=" + secret}) {
-		t.Fatal("The tool server of the Codex lead was not started with exactly the start's secret.")
+	sprintEightCodexOpening(t, journal, launch)
+	if _, _, err := sprintSevenToolProcess(t, launch, "list_workers", map[string]any{}); err == nil {
+		t.Fatal("A second tool process accepted the spent ticket while the lead was still running.")
 	}
 }

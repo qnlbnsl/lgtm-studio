@@ -220,8 +220,8 @@ type acpSessionSetup struct {
 type acpToolServer struct {
 	Command string
 	Args    []string
-	// Secret is written to the tool child configuration for Codex and Antigravity.
-	Secret string
+	// Ticket is redeemed by the tool child before it answers any requests.
+	Ticket string
 }
 
 // openHarnessSession opens the session of the named harness. Empty means Claude Code. A nonempty
@@ -362,18 +362,14 @@ func acpNewSessionParams(directory string) any {
 // sessionParams returns the parameters of session/new, session/resume and session/load.
 //
 // A Claude Code session of a start with tools gets the MCP server lgtm and the rule that allows
-// its tools, for this session only. The server names the secret by reference, and the adapter's
+// its tools, for this session only. The server names the launch ticket by reference, and the adapter's
 // environment holds it. The role instructions are an addition to Claude Code's system prompt, so
 // that they survive a compaction and do not show as a message of the owner. The pinned adapter
 // 0.113.0 reads `_meta.systemPrompt.append` on a new session and on a resume.
 //
-// A Codex session of a start with tools gets the same server lgtm, with the secret's value. The
-// pinned Codex adapter 2.12.1 copies the server's environment into Codex's configuration as it is
-// (prepareMcpServer), and Codex 0.172.0 starts the tool server with an empty environment beside a
-// short fixed list (rmcp-client/src/utils.rs, create_env_for_mcp_server), so a reference would
-// arrive unexpanded. The list travels over the adapter's standard input and over the pipe of Codex's
-// app-server, never on a command line. Codex asks to approve each call of the server's tools, and
-// allowsTool answers.
+// Codex receives the server and its launch ticket through CODEX_CONFIG. Codex starts the tool
+// server with a short initial environment and passes configured values literally. Codex asks to
+// approve each call of the server's tools, and allowsTool answers.
 //
 // A Codex session gets the role instructions as the session's system prompt in append mode, one
 // text block. The pinned Codex adapter 2.12.1 offers sessionCapabilities.systemPrompt
@@ -415,7 +411,7 @@ func claudeSessionParams(s *acpSession, directory string) map[string]any {
 			"name":    toolsServerName,
 			"command": tools.Command,
 			"args":    append([]string{}, tools.Args...),
-			"env":     []map[string]string{{"name": toolsSecretVariable, "value": "${" + toolsSecretVariable + "}"}},
+			"env":     []map[string]string{{"name": toolsTicketVariable, "value": "${" + toolsTicketVariable + "}"}},
 		}}
 		options["allowedTools"] = []string{toolsAllowRule}
 	}

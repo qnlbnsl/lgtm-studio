@@ -42,9 +42,8 @@ type adapterLaunch struct {
 	// CodexSearchPath is the folder of the verified ripgrep, which holds nothing else. The guard
 	// puts it first on a Codex adapter's search path, as Codex's own package does (issue 1856).
 	CodexSearchPath string `json:",omitempty"`
-	// CodexTools is the tool server lgtm of a Codex start with tools. The guard writes it into the
-	// adapter's CODEX_CONFIG. Only the runner of the start sets it, after it granted the tools.
-	CodexTools *acpToolServer `json:",omitempty"`
+	// Tools holds the runner's tool-server definition for the profiles that use it at launch.
+	Tools *acpToolServer `json:",omitempty"`
 	// SignIn is the harness folder and the secret of a start's or a description's sign-in, which
 	// the guard takes only from here (harness_home.go). Only the client's runner sets it.
 	SignIn *harnessSignIn `json:",omitempty"`

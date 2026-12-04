@@ -48,6 +48,8 @@ const (
 	toolsConnections = 64
 	// toolsSecretBytes is the size of a start's secret before its hexadecimal encoding.
 	toolsSecretBytes = 32
+	// toolsTicketLimit bounds redemption by the default start deadline.
+	toolsTicketLimit = guardStartupLimit
 	// toolsSetBudget is how long a tool server tries to learn its start's set of tools. The
 	// harness waits for the list of tools while the session opens.
 	toolsSetBudget = 20 * time.Second
@@ -76,21 +78,23 @@ type toolRelay struct {
 	path     string
 	slots    chan struct{}
 
-	// grants maps the key of a start's secret to its start. Runner.mu guards it.
-	grants map[toolKey]string
+	// Grants and pending tickets are indexed by their hashes. Runner.mu guards both maps.
+	grants  map[toolKey]string
+	tickets map[toolKey]string
 }
 
 // toolSocketRequest is one request of a tool server: a call, or with ToolSet the question which
 // set of tools its start offers.
 type toolSocketRequest struct {
-	Secret  string          `json:"secret"`
+	Ticket  string          `json:"ticket,omitempty"`
+	Secret  string          `json:"secret,omitempty"`
 	Call    json.RawMessage `json:"call,omitempty"`
 	ToolSet bool            `json:"tool_set,omitempty"`
 }
 
-// toolSocketReply answers a call with Response, the question of the set with ToolSet, the name of
-// an AgentToolSet, or either with Error.
+// toolSocketReply returns the credential for a redemption, the tool set, a call reply, or an error.
 type toolSocketReply struct {
+	Secret   string          `json:"secret,omitempty"`
 	Response json.RawMessage `json:"response,omitempty"`
 	ToolSet  string          `json:"tool_set,omitempty"`
 	Error    string          `json:"error,omitempty"`
@@ -108,61 +112,80 @@ func validToolsSecret(secret string) bool {
 	return err == nil
 }
 
-// grantTools makes the secret of a start with tools. It returns the MCP server that the start's
-// session receives and the environment of its adapter, which holds the secret. It opens the
-// runner's socket at the first start with tools. Runner.mu must not be held.
-func (r *Runner) grantTools(l *lead) (*acpToolServer, []string, error) {
+// grantTools issues a ticket for the MCP server that the start's session receives.
+// It opens the runner's socket at the first start with tools. Runner.mu must not be held.
+func (r *Runner) grantTools(l *lead) (*acpToolServer, error) {
 	path, err := r.openToolSocket()
 	if err != nil {
-		return nil, nil, acpSetupFailed
+		return nil, acpSetupFailed
 	}
 	var raw [toolsSecretBytes]byte
 	if _, err := rand.Read(raw[:]); err != nil {
-		return nil, nil, acpSetupFailed
+		return nil, acpSetupFailed
 	}
-	secret := hex.EncodeToString(raw[:])
+	ticket := hex.EncodeToString(raw[:])
 	command := r.opts.HelperExecutable
 	if command == "" {
 		if command, err = os.Executable(); err != nil {
-			return nil, nil, acpSetupFailed
+			return nil, acpSetupFailed
 		}
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.closing || l.endReason != 0 || l.interrupted {
-		return nil, nil, errRunnerStopping
+		return nil, errRunnerStopping
 	}
+	r.revokeToolsLocked(l)
+	if r.tools.tickets == nil {
+		r.tools.tickets = make(map[toolKey]string)
+	}
+	l.toolTicket = keyOfSecret(ticket)
+	l.toolTicketUntil = time.Now().Add(toolsTicketLimit)
+	r.tools.tickets[l.toolTicket] = l.id
+	return &acpToolServer{Command: command, Args: []string{ToolsRole, path}, Ticket: ticket}, nil
+}
+
+// revokeToolsLocked retires the credentials for a start. Runner.mu must be held.
+func (r *Runner) revokeToolsLocked(l *lead) {
+	delete(r.tools.tickets, l.toolTicket)
+	delete(r.tools.grants, l.toolKey)
+	l.toolTicket, l.toolKey = toolKey{}, toolKey{}
+	l.toolTicketUntil = time.Time{}
+	l.tools = false
+}
+
+// redeemToolTicket consumes a pending ticket and binds a fresh secret to the same start.
+// The runner keeps only the secret's hash. The tool server receives the value over the socket.
+func (r *Runner) redeemToolTicket(ticket string) (string, error) {
+	if !validToolsSecret(ticket) {
+		return "", errToolsEnded
+	}
+	key := keyOfSecret(ticket)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	start, pending := r.tools.tickets[key]
+	l := r.leads[start]
+	if !pending || l == nil || l.toolTicket != key {
+		return "", errToolsEnded
+	}
+	delete(r.tools.tickets, key)
+	l.toolTicket = toolKey{}
+	unexpired := time.Now().Before(l.toolTicketUntil)
+	l.toolTicketUntil = time.Time{}
+	if !unexpired || l.endReason != 0 || l.interrupted || r.closing {
+		return "", errToolsEnded
+	}
+	var raw [toolsSecretBytes]byte
+	if _, err := rand.Read(raw[:]); err != nil {
+		return "", errToolsRefused
+	}
+	secret := hex.EncodeToString(raw[:])
+	l.toolKey, l.tools = keyOfSecret(secret), true
 	if r.tools.grants == nil {
 		r.tools.grants = make(map[toolKey]string)
 	}
-	key := keyOfSecret(secret)
-	r.tools.grants[key] = l.id
-	l.toolKey, l.tools = key, true
-	return &acpToolServer{Command: command, Args: []string{ToolsRole, path}, Secret: secret}, toolsEnvironment(r.opts.Env, secret), nil
-}
-
-// revokeToolsLocked forgets the secret of a start that ends. Runner.mu must be held.
-func (r *Runner) revokeToolsLocked(l *lead) {
-	if l.tools {
-		delete(r.tools.grants, l.toolKey)
-		l.tools = false
-	}
-}
-
-// toolsEnvironment returns the adapter's environment with the secret of the start. A nil base
-// means the client's own environment, as for the guard.
-func toolsEnvironment(base []string, secret string) []string {
-	if base == nil {
-		base = os.Environ()
-	}
-	env := make([]string, 0, len(base)+1)
-	for _, entry := range base {
-		if len(entry) > len(toolsSecretVariable) && entry[:len(toolsSecretVariable)+1] == toolsSecretVariable+"=" {
-			continue
-		}
-		env = append(env, entry)
-	}
-	return append(env, toolsSecretVariable+"="+secret)
+	r.tools.grants[l.toolKey] = start
+	return secret, nil
 }
 
 // openToolSocket listens on the runner's socket once and serves it until the runner stops.
@@ -247,7 +270,15 @@ func (r *Runner) serveToolCall(conn net.Conn) {
 	var request toolSocketRequest
 	call := &linkv1.CallToolRequest{}
 	read := json.Unmarshal(line, &request) == nil
-	if read && request.ToolSet {
+	if read && request.Ticket != "" {
+		if request.Secret != "" || len(request.Call) != 0 || request.ToolSet {
+			reply.Error = errToolsRefused.Error()
+		} else if secret, err := r.redeemToolTicket(request.Ticket); err != nil {
+			reply.Error = err.Error()
+		} else {
+			reply.Secret = secret
+		}
+	} else if read && request.ToolSet {
 		if set, err := r.toolSetOf(request.Secret); err != nil {
 			reply.Error = err.Error()
 		} else {
@@ -545,6 +576,24 @@ func dialToolSet(ctx context.Context, socket, secret string) (linkv1.AgentToolSe
 		}
 		delay = min(2*delay, 2*time.Second)
 	}
+}
+
+// dialToolTicket redeems once. A failed reply may follow successful redemption.
+func dialToolTicket(ctx context.Context, socket, ticket string) (string, error) {
+	frame, err := json.Marshal(toolSocketRequest{Ticket: ticket})
+	if err != nil {
+		return "", errToolsRefused
+	}
+	ctx, cancel := context.WithTimeout(ctx, toolsRequestLimit)
+	defer cancel()
+	reply, _, err := toolRelayOnce(ctx, socket, append(frame, '\n'))
+	if err != nil {
+		return "", errToolsUnreachable
+	}
+	if reply.Error != "" || !validToolsSecret(reply.Secret) {
+		return "", errToolsEnded
+	}
+	return reply.Secret, nil
 }
 
 // toolRelayOnce makes one connection. sent says that the request was written.

@@ -160,7 +160,7 @@ func antigravitySessionParams(s *acpSession, directory string) map[string]any {
 		params["mcpServers"] = []any{map[string]any{
 			"name": s.setup.agyServer, "command": tools.Command,
 			"args": append([]string{}, tools.Args...),
-			"env":  []map[string]string{{"name": toolsSecretVariable, "value": tools.Secret}},
+			"env":  []map[string]string{{"name": toolsTicketVariable, "value": tools.Ticket}},
 		}}
 	}
 	return params

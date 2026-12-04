@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"slices"
 	"strings"
@@ -15,7 +16,7 @@ import (
 )
 
 // TestToolsSessionOptions checks the session's options of item C7-1: a Claude Code start with
-// tools gets the MCP server lgtm, which names the secret only by reference, and the rule that
+// tools gets the MCP server lgtm, which names the ticket by reference, and the rule that
 // allows its tools. The role instructions are an addition to the system prompt. A start without
 // tools gets no server. Codex gets its instructions without Claude Code's option; its tools are checked by
 // TestCodexToolsSessionOptions of sprint 8.
@@ -66,8 +67,8 @@ func TestToolsSessionOptions(t *testing.T) {
 	if server.Name != "lgtm" || server.Type != nil || server.Command != tools.Command || !slices.Equal(server.Args, tools.Args) {
 		t.Fatalf("the MCP server is %+v, want the client's program in the role tools as a child process", server)
 	}
-	if len(server.Env) != 1 || server.Env[0].Name != toolsSecretVariable || server.Env[0].Value != "${"+toolsSecretVariable+"}" {
-		t.Fatalf("the MCP server's environment is %+v, want the secret by reference", server.Env)
+	if len(server.Env) != 1 || server.Env[0].Name != "LGTM_TOOLS_TICKET" || server.Env[0].Value != "${"+toolsTicketVariable+"}" {
+		t.Fatalf("the MCP server's environment is %+v, want the ticket by reference", server.Env)
 	}
 	if !slices.Equal(params.Meta.ClaudeCode.Options.AllowedTools, []string{"mcp__lgtm"}) || !params.Meta.ClaudeCode.Options.StrictMcpConfig {
 		t.Fatal("the session's options do not allow the tools of lgtm alone")
@@ -85,9 +86,84 @@ func TestToolsSessionOptions(t *testing.T) {
 		t.Fatal("a Codex session lost its instructions or got Claude Code's option for them")
 	}
 
-	env, ok := guardEnvironment(toolsEnvironment([]string{"PATH=/usr/bin", toolsSecretVariable + "=old"}, "secret"), adapterLaunch{})
-	if !ok || !slices.Contains(env, toolsSecretVariable+"=secret") || slices.Contains(env, toolsSecretVariable+"=old") {
-		t.Fatal("the adapter's environment does not carry the start's secret")
+	const ticket = "issued-ticket"
+	ambient := []string{"PATH=/usr/bin", "LGTM_TOOLS_SECRET=old-secret", "LGTM_TOOLS_TICKET=old-ticket"}
+	env, ok := guardEnvironment(ambient, adapterLaunch{Tools: &acpToolServer{Ticket: ticket}})
+	if !ok || !slices.Contains(env, "LGTM_TOOLS_TICKET="+ticket) ||
+		slices.Contains(env, "LGTM_TOOLS_TICKET=old-ticket") || slices.Contains(env, "LGTM_TOOLS_SECRET=old-secret") {
+		t.Fatal("The Claude Code launch did not replace ambient credentials with its issued ticket.")
+	}
+}
+
+func TestToolTicketRedemption(t *testing.T) {
+	const set = linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD
+	r, err := New(t.Context(), Options{StateDir: t.TempDir(), RunID: "run", Limit: 1, toolsSocket: shortRunnerSocket(t),
+		Emit: func(context.Context, *linkv1.Event) (uint64, error) { return 1, nil }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		r.stop()
+		r.workers.Wait()
+	})
+	l := newLead("agent", "start", "run")
+	l.toolSet = set
+	r.mu.Lock()
+	r.leads[l.id] = l
+	r.mu.Unlock()
+	grant := func() *acpToolServer {
+		t.Helper()
+		server, err := r.grantTools(l)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return server
+	}
+
+	server := grant()
+	socket := server.Args[1]
+	if _, err := dialToolSet(t.Context(), socket, server.Ticket); err == nil {
+		t.Fatal("The pending ticket authenticated as a relay secret.")
+	}
+	type redemption struct {
+		secret string
+		err    error
+	}
+	results := make(chan redemption, 2)
+	for range 2 {
+		go func() {
+			secret, err := dialToolTicket(t.Context(), socket, server.Ticket)
+			results <- redemption{secret, err}
+		}()
+	}
+	first, second := <-results, <-results
+	if first.err != nil {
+		first, second = second, first
+	}
+	if first.err != nil || !validToolsSecret(first.secret) || first.secret == server.Ticket ||
+		second.secret != "" || !errors.Is(second.err, errToolsEnded) {
+		t.Fatal("Concurrent redemption must issue one fresh relay secret.")
+	}
+	if got, err := dialToolSet(t.Context(), socket, first.secret); err != nil || got != set {
+		t.Fatalf("The redeemed secret returned tool set %v and error %v.", got, err)
+	}
+
+	expired := grant()
+	if _, err := dialToolSet(t.Context(), socket, first.secret); err == nil {
+		t.Fatal("A replacement grant left the previous relay secret active.")
+	}
+	r.mu.Lock()
+	l.toolTicketUntil = time.Now()
+	r.mu.Unlock()
+	if _, err := dialToolTicket(t.Context(), socket, expired.Ticket); !errors.Is(err, errToolsEnded) {
+		t.Fatal("An expired ticket was accepted.")
+	}
+	pending := grant()
+	r.mu.Lock()
+	r.signalEndLocked(l, reasonStopped, false)
+	r.mu.Unlock()
+	if _, err := dialToolTicket(t.Context(), socket, pending.Ticket); !errors.Is(err, errToolsEnded) {
+		t.Fatal("A ticket issued to a stopped start was accepted.")
 	}
 }
 
@@ -263,7 +339,7 @@ func TestToolsRelay(t *testing.T) {
 	r.mu.Lock()
 	r.leads[start] = l
 	r.mu.Unlock()
-	server, env, err := r.grantTools(l)
+	server, err := r.grantTools(l)
 	if err != nil {
 		t.Fatalf("the start's tools were not granted: %v", err)
 	}
@@ -271,10 +347,8 @@ func TestToolsRelay(t *testing.T) {
 		t.Fatalf("the tool server's arguments are %q", server.Args)
 	}
 	getenv := func(name string) string {
-		for _, entry := range env {
-			if value, found := strings.CutPrefix(entry, name+"="); found {
-				return value
-			}
+		if name == toolsTicketVariable {
+			return server.Ticket
 		}
 		return ""
 	}

@@ -533,7 +533,7 @@ func cursorToolName(t *testing.T, home string) string {
 	}
 	for name, tool := range toolFile.Servers {
 		if !regexp.MustCompile(`^lgtm-[0-9a-f]{32}$`).MatchString(name) ||
-			tool.Env["LGTM_TOOLS_SECRET"] != "${LGTM_TOOLS_SECRET}" {
+			tool.Env["LGTM_TOOLS_TICKET"] != "${LGTM_TOOLS_TICKET}" {
 			t.Fatal("The Cursor tool server lacked its random name or environment reference.")
 		}
 		return name

@@ -152,14 +152,14 @@ func TestSprintCToolSets(t *testing.T) {
 		r.mu.Lock()
 		r.leads[start] = l
 		r.mu.Unlock()
-		server, _, err := r.grantTools(l)
+		server, err := r.grantTools(l)
 		if err != nil {
 			t.Fatal(err)
 		}
 		return server
 	}
 
-	lead := grant("start-lead", linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD)
+	lead := startFixtureTool(t, grant("start-lead", linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD))
 	names, failure, text := listAndCall(t, lead, "start_review_round", map[string]any{"sprint_id": "s-1", "kind": "product"})
 	if failure != "" {
 		t.Fatalf("the lead's tool server did not list its tools: %s", failure)

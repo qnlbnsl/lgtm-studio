@@ -139,7 +139,7 @@ func harnessHasStartReport(harness string) bool {
 // configuration of CODEX_CONFIG on as it is (createSessionConfig). The runner therefore names no
 // MCP server in a Codex session and gives Codex the whole table here, so that a call of lgtm waits
 // as long as the client holds it (issue 1861). Codex starts a tool server with an empty
-// environment and does not expand a reference, so the table holds the secret's value.
+// environment and does not expand a reference, so the table holds the launch ticket's value.
 func codexSessionConfig(tools *acpToolServer) string {
 	config := map[string]any{
 		"notify":                []string{},
@@ -149,7 +149,7 @@ func codexSessionConfig(tools *acpToolServer) string {
 		config["mcp_servers"] = map[string]any{toolsServerName: map[string]any{
 			"command":          tools.Command,
 			"args":             append([]string{}, tools.Args...),
-			"env":              map[string]string{toolsSecretVariable: tools.Secret},
+			"env":              map[string]string{toolsTicketVariable: tools.Ticket},
 			"tool_timeout_sec": codexToolTimeout.Seconds(),
 		}}
 	}
@@ -197,7 +197,7 @@ func codexLaunchEnvironment(launch adapterLaunch) []string {
 	if signIn := launch.SignIn; signIn != nil && signIn.Home != "" {
 		env = append(env, "CODEX_HOME="+signIn.Home)
 	}
-	return append(env, codexEnvironment(launch.CodexOverride, launch.CodexTools)...)
+	return append(env, codexEnvironment(launch.CodexOverride, launch.Tools)...)
 }
 
 // claudeEnvironment is the fixed environment of a Claude Code launch: the harness folder and the

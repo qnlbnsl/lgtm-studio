@@ -100,18 +100,19 @@ func TestRecordingToolsRelayOverRunnerSocket(t *testing.T) {
 	r.mu.Lock()
 	r.leads[start] = l
 	r.mu.Unlock()
-	server, _, err := r.grantTools(l)
+	server, err := r.grantTools(l)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	_, failure, mocks := listAndCall(t, server, "record_mocks", map[string]any{
+	tool := startFixtureTool(t, server)
+	_, failure, mocks := listAndCall(t, tool, "record_mocks", map[string]any{
 		"commit": commit, "screens": []map[string]any{{"id": "home", "name": "Home", "kind": "desktop", "path": "home.html"}},
 	})
 	if failure != "" || mocks != `{"changed_screens":["home"],"revision":2}` {
 		t.Fatalf("record_mocks returned %q with list error %q", mocks, failure)
 	}
-	_, failure, design := listAndCall(t, server, "record_design", map[string]any{"commit": commit, "file": "design.pen"})
+	_, failure, design := listAndCall(t, tool, "record_design", map[string]any{"commit": commit, "file": "design.pen"})
 	if failure != "" || design != `{"revision":3}` {
 		t.Fatalf("record_design returned %q with list error %q", design, failure)
 	}
