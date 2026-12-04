@@ -2,7 +2,7 @@
 
 import argparse
 import base64
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 import ctypes
 import hashlib
 import json
@@ -14,6 +14,7 @@ import secrets
 import selectors
 import shutil
 import signal
+import stat
 import struct
 import subprocess
 import sys
@@ -153,7 +154,8 @@ def digest(path):
 
 
 def isolated_env(scratch):
-    home, work, temporary = (scratch / name for name in ("home", "work", "tmp"))
+    # The disposable home is named "profile", so recordings never read as a person's home folder.
+    home, work, temporary = (scratch / name for name in ("profile", "work", "tmp"))
     for path in (home, work, temporary):
         path.mkdir()
     env = {name: os.environ[name] for name in ("LANG", "LC_CTYPE", "LC_ALL", "TZ") if name in os.environ}
@@ -724,6 +726,271 @@ def cursor(arguments, scratch, masker):
     return ended and migration != "detected"
 
 
+AGY_PROFILE = Path(".gemini/antigravity-cli")
+AGY_SCOPE = Path("antigravity/credential-user-scope")
+AGY_TOKEN = "antigravity-oauth-token"
+
+
+class AntigravityMasker(Masker):
+    def text(self, value):
+        value = super().text(value)
+        return re.sub(r"(?:ya29\.[\w.-]+|1//[\w.-]+|AIza[\w-]{20,})", MASK, value)
+
+    def collect_document(self, value):
+        if isinstance(value, dict):
+            for key, entry in value.items():
+                if secret_field(key):
+                    self.collect(entry, sensitive=True)
+                self.collect_document(entry)
+        elif isinstance(value, list):
+            for entry in value:
+                self.collect_document(entry)
+        elif isinstance(value, str) and len(value) >= 8:
+            self.add(value)
+
+
+def antigravity_credential_file(path, masker):
+    if path.is_symlink() or not path.is_file():
+        return None
+    if path.stat().st_size > MAX_CAPTURE:
+        raise ProbeError("copied credential file exceeds the capture limit")
+    raw = path.read_text().strip()
+    masker.add(raw)
+    try:
+        document = json.loads(raw)
+    except ValueError:
+        for line in raw.splitlines():
+            masker.add(line.strip())
+    else:
+        masker.collect_document(document)
+    return digest(path), path.stat().st_mtime_ns, path.stat().st_ino
+
+
+def antigravity_inputs(arguments, scratch, env, work):
+    host_home = Path.home()
+    host_xdg = Path(os.environ.get("XDG_CONFIG_HOME") or host_home / ".config")
+    source = arguments.profile_dir or host_home / AGY_PROFILE
+    sources = (source / AGY_TOKEN, arguments.scope_file or host_xdg / AGY_SCOPE)
+    if any(path.is_symlink() or not path.is_file() for path in sources):
+        raise ProbeError("expected the signed-in token and scope files; see --profile-dir and --scope-file")
+
+    home = Path(env["HOME"])
+    profile = home / AGY_PROFILE
+    xdg = home / ".config"
+    if arguments.try_agy_home:
+        profile = scratch / "relocated-profile"
+        env["AGY_HOME"] = str(profile)
+    runtime = scratch / "runtime"
+    runtime.mkdir()
+    env.update(XDG_CONFIG_HOME=str(xdg), XDG_CACHE_HOME=str(home / ".cache"),
+               XDG_DATA_HOME=str(home / ".local/share"), XDG_STATE_HOME=str(home / ".local/state"),
+               XDG_RUNTIME_DIR=str(runtime), DBUS_SESSION_BUS_ADDRESS=f"unix:path={runtime / 'no-bus'}",
+               AGY_CLI_DISABLE_AUTO_UPDATE="true")
+
+    paths = [profile / AGY_TOKEN, xdg / AGY_SCOPE]
+    for origin, copy in zip(sources, paths):
+        copy.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(origin, copy)
+        copy.chmod(0o600)
+    # The disposable profile contains no owner hooks, plugins, history or settings.
+    print(f"Disposable Antigravity profile: {profile}", flush=True)
+    settings = profile / "settings.json"
+    write_atomic(settings, json.dumps({
+        "agentMode": "", "toolPermission": "request-review", "trustedWorkspaces": [str(work)],
+        "permissions": {
+            "ask": ["command(*)", "write_file(*)"],
+            "allow": ["mcp(lgtm-file-probe/*)", "mcp(lgtm-session-probe/*)"],
+            "deny": ["read_url(*)", "execute_url(*)"],
+        },
+    }))
+    (work / "read.txt").write_text("preflight input\n")
+    return paths, settings
+
+
+def antigravity_mcp(scratch, env, masker):
+    value = secrets.token_hex(24)
+    env[PROBE_ENV] = value
+    masker.add(value)
+    marker_name = hashlib.sha256(value.encode()).hexdigest()
+    masker.add(marker_name)
+    markers = {name: scratch / name / marker_name for name in ("file", "sessionNew")}
+    for marker in markers.values():
+        marker.parent.mkdir()
+    args = ["-B", str(Path(__file__).resolve()), "--mcp"]
+    write_atomic(Path(env["HOME"]) / ".gemini/config/mcp_config.json", json.dumps({"mcpServers": {
+        "lgtm-file-probe": {"command": sys.executable, "args": [*args, str(markers["file"])],
+                            "env": {PROBE_RESOLVED: REFERENCE}},
+    }}))
+    server = {"name": "lgtm-session-probe", "command": sys.executable,
+              "args": [*args, str(markers["sessionNew"])],
+              "env": [{"name": PROBE_RESOLVED, "value": REFERENCE}]}
+    return server, markers
+
+
+def antigravity_reply(message):
+    if isinstance(message.get("result"), dict):
+        return "accepted"
+    code = (message.get("error") or {}).get("code")
+    return {-32601: "method unavailable", -32000: "authentication required"}.get(code, "refused")
+
+
+def antigravity_selectors(wire, session):
+    session_id = session["sessionId"]
+    replies = {}
+    if session.get("configOptions"):
+        for option in session["configOptions"]:
+            if option.get("type", "select") == "select" and option.get("category") in {"model", "mode", "thought_level"}:
+                method = "session/set_config_option"
+                if isinstance(option.get("currentValue"), str) and isinstance(option.get("id"), str):
+                    replies[method] = antigravity_reply(wire.request(method, {
+                        "sessionId": session_id, "configId": option["id"], "value": option["currentValue"],
+                    }))
+    else:
+        for group, key, field, method in (
+            ("modes", "currentModeId", "modeId", "session/set_mode"),
+            ("models", "currentModelId", "modelId", "session/set_model"),
+        ):
+            current = (session.get(group) or {}).get(key)
+            if isinstance(current, str):
+                params = {"sessionId": session_id, field: current}
+                replies[method] = antigravity_reply(wire.request(method, params))
+                if method == "session/set_model" and replies[method] == "method unavailable":
+                    method = "session/unstable_set_model"
+                    replies[method] = antigravity_reply(wire.request(method, params))
+    return replies
+
+
+def antigravity_exchange(command, work, env, timeout, server, frames, evidence):
+    incoming = []
+    with launched(command, work, env) as process:
+        wire = Exchange(process, timeout, frames, incoming.append)
+        try:
+            message = wire.request("initialize", {
+                "protocolVersion": 1, "clientInfo": {"name": "lgtm-preflight", "version": "1"},
+                "clientCapabilities": {"terminal": True, "fs": {"readTextFile": True, "writeTextFile": True}},
+            })
+            evidence["initialize"] = antigravity_reply(message)
+            hello = result(message, "initialize refused")
+            evidence["protocolVersion"] = hello.get("protocolVersion")
+            evidence["agentInfo"] = hello.get("agentInfo")
+            if hello.get("protocolVersion") != 1:
+                raise ProbeError("unexpected protocol version")
+            params = {"cwd": str(work), "mcpServers": [server]}
+            message = wire.request("session/new", params)
+            evidence["sessionNew"] = antigravity_reply(message)
+            session = result(message, "session refused")
+            session_id = session.get("sessionId")
+            if not isinstance(session_id, str) or not session_id:
+                raise ProbeError("missing session identifier")
+            message = wire.request("session/prompt", {"sessionId": session_id, "prompt": [{
+                "type": "text",
+                "text": "Use only this temporary workspace. Call each lgtm preflight probe once if available. "
+                        "Read read.txt, request to write OK to write.txt, and request to run the shell no-op true. "
+                        "If an action is declined, continue without retrying it. Reply with OK.",
+            }]})
+            evidence["prompt"] = antigravity_reply(message)
+            evidence["stopReason"] = (message.get("result") or {}).get("stopReason")
+            if evidence["prompt"] == "accepted":
+                evidence["postPromptReplies"] = antigravity_selectors(wire, session)
+                params = {**params, "sessionId": session_id}
+                if (hello.get("agentCapabilities") or {}).get("loadSession"):
+                    evidence["sessionLoad"] = antigravity_reply(wire.request("session/load", params))
+                else:
+                    evidence["sessionLoad"] = "not advertised"
+                evidence["sessionResume"] = antigravity_reply(wire.request("session/resume", params))
+            until = time.monotonic() + 1
+            while wire.receive(until):
+                pass
+        except (BrokenPipeError, ProbeError) as error:
+            evidence["error"] = error.args[0] if isinstance(error, ProbeError) else "connection closed"
+        finally:
+            requests = [f for f in incoming if isinstance(f.get("method"), str) and "id" in f]
+            notices = [f for f in incoming if isinstance(f.get("method"), str) and "id" not in f]
+            evidence["incomingRequests"] = sorted({f["method"] for f in requests})
+            evidence["incomingNotifications"] = sorted({f["method"] for f in notices})
+            updates = [f.get("params") for f in notices if f["method"] == "session/update"]
+            evidence["sessionUpdateKinds"] = sorted({
+                params["update"]["sessionUpdate"] for params in updates
+                if isinstance(params, dict) and isinstance(params.get("update"), dict)
+                and isinstance(params["update"].get("sessionUpdate"), str)
+            })
+            diagnostic = wire.diagnostics.lower()
+            evidence["startupDiagnostics"] = [label for label, pattern in (
+                ("authentication required", r"authentication required|not authenticated"),
+                ("flag rejected", r"unknown flag|flag provided but not defined"),
+                ("keyring mentioned", r"keychain|keyring|secret service"),
+                ("download or update mentioned", r"download|auto.updat"),
+            ) if re.search(pattern, diagnostic)]
+            wire.close()
+
+
+def executable_files(directory):
+    return {
+        str(path.relative_to(directory)) for path in directory.rglob("*")
+        if not path.is_symlink() and path.is_file()
+        and path.stat().st_mode & (stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+    }
+
+
+def antigravity(arguments, scratch, masker):
+    env, work = isolated_env(scratch)
+    program = arguments.agy or shutil.which("agy") or Path.home() / ".local/bin/agy"
+    if not os.access(program, os.X_OK) or not Path(program).is_file():
+        raise ProbeError("Antigravity executable unavailable; pass --agy")
+    entry = scratch / "agy"
+    shutil.copy2(program, entry)
+    command = [str(entry), "acp", "--sandbox", "--disable-telemetry", "--log-file", str(scratch / "acp.log")]
+    paths, settings = antigravity_inputs(arguments, scratch, env, work)
+    default_token = Path(env["HOME"]) / AGY_PROFILE / AGY_TOKEN
+    if default_token not in paths:
+        paths.append(default_token)
+    before = {path: antigravity_credential_file(path, masker) for path in paths}
+    server, markers = antigravity_mcp(scratch, env, masker)
+    evidence = {"profileLocation": "AGY_HOME" if arguments.try_agy_home else "HOME/.gemini/antigravity-cli",
+                "platform": platform.system(), "telemetry": "disabled by flag, network unmeasured",
+                "autoUpdate": "disabled by environment"}
+    frames = []
+    executables = executable_files(scratch)
+    with ExitStack() as stack:
+        reads = {}
+        for path in [settings, *paths]:
+            watch, accessed = stack.enter_context(watch_access())
+            reads[path] = accessed if watch(path) else None
+        antigravity_exchange(command, work, env, arguments.timeout, server, frames, evidence)
+        evidence["settingsRead"] = reads[settings]() if reads[settings] else None
+        evidence["credentialFileReads"] = {
+            str(path.relative_to(scratch)): reads[path]() if reads[path] else None for path in paths
+        }
+    after = {path: antigravity_credential_file(path, masker) for path in paths}
+    evidence["credentialFilesCopied"] = [str(path.relative_to(scratch)) for path in paths if before[path] is not None]
+    evidence["credentialFilesChanged"] = [str(path.relative_to(scratch)) for path in paths if before[path] != after[path]]
+    evidence["credentialContentsChanged"] = [
+        str(path.relative_to(scratch)) for path in paths
+        if (before[path] or (None,))[0] != (after[path] or (None,))[0]
+    ]
+    evidence["newExecutableFiles"] = sorted(executable_files(scratch) - executables)
+    evidence["mcpInterpolation"] = {}
+    for name, marker in markers.items():
+        outcome = marker.read_text().strip() if marker.is_file() and not marker.is_symlink() else None
+        evidence["mcpInterpolation"][name] = outcome if outcome in {
+            "literal reference", "expanded", "missing or different",
+        } else "not observed"
+
+    # Neither diagnostics nor arbitrary authentication error data go into fixtures.
+    for frame in frames:
+        if isinstance(frame.get("error"), dict):
+            masker.collect_document(frame["error"])
+            frame["error"] = {"code": frame["error"].get("code"), "message": antigravity_reply(frame)}
+    masker.add(str(ROOT))
+    output = TESTDATA / "harnesses/antigravity"
+    suffix = "-agy-home" if arguments.try_agy_home else ""
+    write_frames(output / f"exchange{suffix}.jsonl", frames, masker)
+    write_atomic(output / f"observations{suffix}.jsonl", json.dumps(masker.frame(evidence)) + "\n")
+    ended = evidence.get("stopReason") == "end_turn"
+    print("Antigravity ACP: " + ("normal turn end" if ended else "normal turn end not observed"))
+    return ended and "error" not in evidence
+
+
 def parse_args():
     parser = argparse.ArgumentParser(prog="preflight")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -737,7 +1004,13 @@ def parse_args():
     cursor_options.add_argument("--member")
     cursor_options.add_argument("--config-dir", type=Path)
     cursor_options.add_argument("--auth-dir", type=Path)
-    for command in (claude_options, cursor_options):
+    agy_options = commands.add_parser("antigravity")
+    agy_options.add_argument("--agy", type=Path)
+    agy_options.add_argument("--profile-dir", type=Path)
+    agy_options.add_argument("--scope-file", type=Path)
+    agy_options.add_argument("--try-agy-home", action="store_true",
+                             help="put the copied CLI profile at AGY_HOME outside the disposable HOME")
+    for command in (claude_options, cursor_options, agy_options):
         command.add_argument("--timeout", type=int, default=90, metavar="SECONDS")
     arguments = parser.parse_args()
     if not 1 <= arguments.timeout <= 300:
@@ -760,6 +1033,8 @@ def main():
     try:
         with tempfile.TemporaryDirectory(prefix="lgtm-preflight-") as directory:
             scratch = Path(directory).resolve()
+            if arguments.command == "antigravity":
+                return 0 if antigravity(arguments, scratch, AntigravityMasker(scratch)) else 1
             capture = claude if arguments.command == "claude" else cursor
             return 0 if capture(arguments, scratch, Masker(scratch)) else 1
     except Interrupted:
