@@ -1,6 +1,122 @@
 #!/usr/bin/env bash
 # Start the stack, including the design editor. With --until vault, stop once PostgreSQL and
 # the vault are healthy. With --no-build, use the existing images so boot never builds a checkout.
+
+prepare_website_start() {
+    # The installed service provisions its own credential alongside the stack settings.
+    [[ -z ${LGTM_WEBSITE_ADMIN_FILE:-} ]] || return 0
+    export LGTM_WEBSITE_ADMIN_FILE=$LGTM_STACK_STATE_DIR/website-admin.key
+    if [[ ! -e $LGTM_WEBSITE_ADMIN_FILE && ! -L $LGTM_WEBSITE_ADMIN_FILE ]]; then
+        (
+            local temp
+            temp=$(mktemp -- "$LGTM_WEBSITE_ADMIN_FILE.XXXXXXXX") || exit 1
+            trap 'rm -f -- "$temp"' EXIT
+            od -An -N32 -tx1 /dev/urandom | tr -d ' \n' >"$temp" &&
+                mv -T -- "$temp" "$LGTM_WEBSITE_ADMIN_FILE"
+        ) || return 1
+    fi
+    website_start_credential || return 1
+    local digest
+    digest=$(sha256sum <"$LGTM_WEBSITE_ADMIN_FILE") || return 1
+    export LGTM_WEBSITE_ADMIN_DIGEST=${digest%% *}
+    if [[ -n $compose_snapshot ]]; then
+        cat >"$settings/website-admin.yaml" <<YAML
+services:
+  server:
+    environment:
+      LGTM_WEBSITE_ADMIN_DIGEST: "$LGTM_WEBSITE_ADMIN_DIGEST"
+YAML
+    fi
+}
+
+website_start_credential() {
+    local credential=${LGTM_WEBSITE_ADMIN_FILE:-}
+    [[ -f $credential && ! -L $credential && -O $credential &&
+        $(stat -c '%a' -- "$credential") == 600 ]]
+}
+
+website_start_admin() {
+    compose exec -T server /usr/local/bin/lgtm-server website-admin "$@" <"$LGTM_WEBSITE_ADMIN_FILE"
+}
+
+start_website_relay() {
+    local port=$1
+    if [[ -n $compose_snapshot ]]; then
+        # The resolved Compose model no longer interpolates ports from the environment.
+        cat >"$settings/website-port.yaml" <<YAML
+services:
+  website-port:
+    ports: !override
+      - "127.0.0.1:$port:8080"
+YAML
+        docker compose -f "$compose_snapshot" -f "$settings/website-port.yaml" --profile '*' \
+            up -d --wait --wait-timeout 45 --no-deps --no-build website-port
+    else
+        LGTM_WEBSITE_PUBLISHED_PORT=$port compose --profile website-port \
+            up -d --wait --wait-timeout 45 --no-deps --no-build website-port
+    fi
+}
+
+start_effective_website() {
+    local port=$1 original=$2
+    website_published_port=''
+    if [[ $port == "$original" ]]; then
+        compose --profile website-port rm -fs website-port >/dev/null
+    elif start_website_relay "$port"; then
+        website_published_port=$port
+    else
+        return 1
+    fi
+}
+
+# Publish the requested mapping before recording it. If the bind or the revision check fails,
+# bring back the last mapping that the server recorded, including after a lost reply.
+reconcile_website_mapping() {
+    local access revision port enabled effective original status
+    if ! website_start_credential || ! access=$(website_start_admin status); then
+        [[ -z $website_published_port ]] || start_website_relay "$website_published_port"
+        return
+    fi
+    IFS=$'\t' read -r revision port enabled effective original < <(
+        jq -r '[.revision, .port, .enabled, .effective_port, .original_port] | @tsv' <<<"$access")
+    if [[ $port == "$effective" && $enabled == "$(jq -r '.effective_enabled' <<<"$access")" ]]; then
+        start_effective_website "$effective" "$original"
+        return
+    fi
+
+    if [[ $port == "$original" ]] || { start_website_relay "$port" &&
+        [[ $(compose --profile website-port port website-port 8080) == "127.0.0.1:$port" ]]; }; then
+        status=$(curl --noproxy '*' --silent --show-error --max-time 5 --output /dev/null --write-out '%{http_code}' \
+            "http://127.0.0.1:$port/healthz") || status=''
+        if [[ $status == 204 ]]; then
+            if ! website_start_admin apply "$revision" "$port" >/dev/null; then
+                if ! access=$(website_start_admin status); then
+                    printf '%s\n' 'The website apply outcome is unknown.' >&2
+                    return 1
+                fi
+                effective=$(jq -r '.effective_port' <<<"$access")
+                if [[ $effective != "$port" ]]; then
+                    start_effective_website "$effective" "$original"
+                    return
+                fi
+            fi
+            if [[ $port == "$original" ]]; then
+                start_effective_website "$port" "$original"
+            else
+                website_published_port=$port
+            fi
+            return
+        fi
+    fi
+    website_start_admin failed "$revision" "$port" >/dev/null || true
+    printf '%s\n' 'The requested website listener failed. Restoring the last effective listener.' >&2
+    start_effective_website "$effective" "$original"
+}
+
+if [[ ${BASH_SOURCE[0]} != "$0" ]]; then
+    return
+fi
+
 set +x
 set -euo pipefail
 umask 077
@@ -41,7 +157,11 @@ fi
 # every call.
 compose() {
     if [[ -n $compose_snapshot ]]; then
-        docker compose -f "$compose_snapshot" --profile '*' "$@"
+        local -a model=(-f "$compose_snapshot")
+        if [[ -f $settings/website-admin.yaml ]]; then
+            model+=(-f "$settings/website-admin.yaml")
+        fi
+        docker compose "${model[@]}" --profile '*' "$@"
     elif [[ -n ${COMPOSE_FILE:-} ]]; then
         docker compose "$@"
     else
@@ -151,6 +271,10 @@ waiting_for_lock=1
 flock --exclusive "$state_lock" &
 wait "$!"
 waiting_for_lock=0
+if ((!until_vault)) && ! prepare_website_start; then
+    printf '%s\n' 'The local website deployment credential could not be prepared.' >&2
+    exit 1
+fi
 
 wait_healthy() {
     local service container health deadline=$((SECONDS + 60))
@@ -230,27 +354,8 @@ start_web() {
         exit 1
     fi
     copy_web_root
-    reconcile_website_mapping
-    if [[ -n $website_published_port ]]; then
-        if ! LGTM_WEBSITE_PUBLISHED_PORT=$website_published_port compose --profile website-port \
-            up -d --wait --wait-timeout 45 --no-deps --no-build website-port; then
-            printf '%s\n' 'The separate website listener did not start. The machine listener is still available.' >&2
-        fi
-    fi
-}
-
-# A host interruption can leave the Compose settings file and the saved apply receipt at different points.
-# Once the server is healthy, the receipt decides which port comes back at startup.
-reconcile_website_mapping() {
-    local credential=${LGTM_WEBSITE_ADMIN_FILE:-} mapping
-    [[ -n $credential && -f $credential && ! -L $credential && -O $credential &&
-        $(stat -c '%a' -- "$credential") == 600 ]] || return 0
-    if mapping=$(compose exec -T server /usr/local/bin/lgtm-server website-admin status <"$credential" |
-        jq -er 'if .effective_port == .original_port then "" else .effective_port end'); then
-        website_published_port=$mapping
-        if [[ -z $mapping ]]; then
-            compose --profile website-port rm -fs website-port >/dev/null
-        fi
+    if ! reconcile_website_mapping; then
+        printf '%s\n' 'The separate website listener did not start. The machine listener is still available.' >&2
     fi
 }
 

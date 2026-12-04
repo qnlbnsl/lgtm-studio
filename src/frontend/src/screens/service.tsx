@@ -2643,7 +2643,6 @@ function ServerRemote({ s }: ScreenProps) {
             <span role="status">{tx(applyState === settings.SiteApplyState.FAILED ? 'settings.remote.apply_failed'
               : applyState === settings.SiteApplyState.PENDING ? 'settings.remote.apply_pending' : 'settings.remote.applied')}</span>
           </Row>
-          {applyState !== settings.SiteApplyState.APPLIED && <Row label={tx('settings.remote.host_command')}><Command text="deploy/stack-service.sh apply" /></Row>}
         </>}
         <Row label={tx('service.remote.behind_your_https_proxy')}>
           <Switch on={proxy} label={tx('service.remote.behind_your_https_proxy')} onChange={(v) => setEdits((d) => ({ ...d, proxy: v }))} />
