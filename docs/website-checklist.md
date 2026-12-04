@@ -30,6 +30,7 @@ On 2026-12-02 the six lines of part 3 that waited for issue 1881 were ticked (it
 Stage 2, parts 6 to 12, was built on 2026-12-02 and 2026-12-03 through commit bf496be9.
 The first pass on 2026-12-03 ticked 106 existing lines and added 33 ticked lines after reading the website, the Go server, the browser specifications, and the paired checks (commit 77e71a1b).
 The next pass on 2026-12-03 reviewed the 29 open lines through commits e3178820 and 1b25bb1a. All 29 lines remain open.
+On 2026-12-03, twelve lines of part 9 were ticked for the bot identity, the GitHub delivery of a merge review, saved settings and live views, through commit a93b0603. Two lines were ticked as sample mode by design. Fifteen lines remain open.
 No line is marked "Not assigned yet".
 A line is counted under the last part after the move that it names.
 On 2026-12-01 the owner sorted the 82 lines that no design named: 80 are kept and 2 wait for later. A kept line goes to the part after the move that it builds on, and otherwise to the rest of the website.
@@ -228,8 +229,8 @@ Stage 1 has no unticked lines of its own. Stage 2 holds 17 unticked lines. The o
       Where: Repository → Command center. When: After the move: repositories in full, kept by the owner's decision of 2026-12-01. Real since 2026-12-01 (commit 690f8925, items s1-repo-W2 and s1-perm-W2).
 - [x] See the repository plan and start a project from an open goal.
       Where: Repository → Command center → Plan. When: After the move: repositories in full. Real since 2026-12-01 (commit 690f8925, item s1-repo-W2).
-- [ ] See repository trends for merged sprints, full runs, and usage by project.
-      Where: Repository → Command center. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint F. Merged sprints, merged projects, and usage by project are real since 2026-12-02 (commit ef3bad7f). Actions now records runs for a project. The repository’s full-run trend still needs those records.
+- [x] See repository trends for merged sprints, full runs, and usage by project.
+      Where: Repository → Command center. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint F. Real since commit a93b0603, checked by the paired checks and the real-server browser checks on 2026-12-03.
 
 ## Projects and the Define stage
 
@@ -255,8 +256,8 @@ Stage 1 has no unticked lines of its own. Stage 2 holds 17 unticked lines. The o
       Where: Project → Command center. When: sprint 7 for the active agents, real since 2026-12-01 (commits 0fad1de1 and 9cba192e), and after the move: permissions, for open requests, real since 2026-12-01 (commit 690f8925, item s1-perm-W2).
 - [x] See phase progress, active sprints, and completed-task throughput.
       Where: Project → Command center. When: After the move: teams, tasks and the build loop, real since 2026-12-02 (commit 690f8925).
-- [ ] See checks, usage, and recent commits.
-      Where: Project → Command center. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint F. Checks are real on Status, usage on Usage, and commits on Git. The Command center still shows phase progress, active sprints, and finished tasks.
+- [x] See checks, usage, and recent commits.
+      Where: Project → Command center. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint F. Real since commit a93b0603, checked by the paired checks and the real-server browser checks on 2026-12-03.
 - [x] Hide, reorder, resize, and restore the project or repository command-center widgets.
       Where: Command center → Widgets. When: works in the browser, needs no server.
 
@@ -292,8 +293,8 @@ Stage 1 has no unticked lines of its own. Stage 2 holds 17 unticked lines. The o
       Where: Message composer. When: real today, since 2026-11-29.
 - [x] Stop an agent or resume a stopped agent.
       Where: Message composer, Agent actions. When: sprint 5 to stop, real since 2026-11-29, and sprint 6 to resume, real since 2026-12-01 (commits 0a85fca9 and fb78e60c).
-- [ ] Read a worker’s conversation and go to its lead when direct replies are disabled.
-      Where: Agent thread. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint I. Reading the worker’s thread and going to its lead are real since sprint 7. Sprint I restricts workers’ recipients. The owner can still reply directly.
+- [x] Read a worker’s conversation and go to its lead when direct replies are disabled.
+      Where: Agent thread. When: sample mode only, by design. The owner keeps direct replies to workers, so the disabled state stays in sample mode (decided 2026-12-03).
 - [ ] Open the standalone Chat view and see the agent’s task, configuration, or peers.
       Where: Chat. When: old engine only, no place in the rewrite yet.
 - [x] Compact an agent’s conversation context.
@@ -332,8 +333,8 @@ Stage 1 has no unticked lines of its own. Stage 2 holds 17 unticked lines. The o
 
 - [x] See teams, their branch and lead, and their agents and assignments.
       Where: Team. When: After the move: teams, tasks and the build loop, real since 2026-12-02 (commit 690f8925, with the team leads of item s1-web-after).
-- [ ] See an agent’s current work, team, tasks, uncommitted changes, and commits.
-      Where: Agent conversation → Working on, Team, Tasks. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint A. The agent’s work, team, and tasks are real. The Git view of the agent’s checkout now shows changes and commits. The agent’s own page still needs those records.
+- [x] See an agent’s current work, team, tasks, uncommitted changes, and commits.
+      Where: Agent conversation → Working on, Team, Tasks. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint A. Real since commit a93b0603, checked by the paired checks and the real-server browser checks on 2026-12-03.
 - [x] See working, waiting, and idle agents and open their conversations from the activity list.
       Where: Status → Overview → Agents. When: After the move: teams, tasks and the build loop, real since 2026-12-02 (commit 690f8925).
 - [x] Open Git or the terminal from another agent’s actions menu.
@@ -373,8 +374,8 @@ Stage 1 has no unticked lines of its own. Stage 2 holds 17 unticked lines. The o
       Where: Sprint → Tasks. When: After the move: teams, tasks and the build loop. Real since 2026-12-01 (commit 9ee234a0, item s1-loop-A-W1).
 - [x] Add a task to an open sprint.
       Where: Sprint → Tasks. When: After the move: teams, tasks and the build loop. Real since 2026-12-01 (commit 9ee234a0, item s1-loop-A-W1).
-- [ ] Read a task’s work and handoff history and open its changed files or related commits.
-      Where: Sprint → Tasks → Task. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint A. The work history, handoff, paths, and commit hash are real since 2026-12-01. Files and Git now open files and commits. The task document still needs links to them.
+- [x] Read a task’s work and handoff history and open its changed files or related commits.
+      Where: Sprint → Tasks → Task. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint A. Real since commit a93b0603, checked by the paired checks and the real-server browser checks on 2026-12-03.
 
 ## End result and statements
 
@@ -460,8 +461,8 @@ Stage 1 has no unticked lines of its own. Stage 2 holds 17 unticked lines. The o
       Where: Design → Data. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint H.
 - [x] Create a repository design file and see its path and last change.
       Where: Design → Design file. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint H. The button asks the repository agent to create, commit and record the file.
-- [ ] Browse screen flows and inspect frames for different product states.
-      Where: Design → Design file → Screens. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint H. Recorded flows, their states, and their paths appear on the design canvas. The recorded frame contents still need to be displayed there.
+- [x] Browse screen flows and inspect frames for different product states.
+      Where: Design → Design file → Screens. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint H. Real since commit a93b0603, checked by the paired checks and the real-server browser checks on 2026-12-03.
 - [x] Browse component variants and compare design values with the website’s palette, type, space, shape, motion, and icons.
       Where: Design → Design file → Components, Palette. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint H.
 - [x] Choose a preview and see its state, command, branch, machine, port, or error.
@@ -508,8 +509,8 @@ Stage 1 has no unticked lines of its own. Stage 2 holds 17 unticked lines. The o
 
 - [x] Choose a checkout and see its branch, machine, owner, and ahead or behind counts.
       Where: Project or repository → Git. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint A.
-- [ ] See whether a project branch is merged and how the merge was delivered.
-      Where: Git. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint A. Git shows the merge state, target branch, time, and merge commit. Commit e3178820 added the push and pull request pieces of [The bot identity](specs/2026-12-03-bot-identity-design.md), sprint B. The merge review still needs to use those pieces, and the Git view needs the delivery result.
+- [x] See whether a project branch is merged and how the merge was delivered.
+      Where: Git. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint A. Real since commit a93b0603, checked by the paired checks and the real-server browser checks on 2026-12-03.
 - [x] See staged and unstaged changes, file status, and line counts.
       Where: Git → Changes. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint A.
 - [x] Read changed lines in unified or split view.
@@ -549,8 +550,8 @@ Stage 1 has no unticked lines of its own. Stage 2 holds 17 unticked lines. The o
       Where: Terminal. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint C. The panel runs the machine’s real shell. Available commands depend on that machine.
 - [x] Use command history, completion, clipboard input, and phone keys.
       Where: Terminal → Extra keys. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint C. History and completion come from the machine’s shell.
-- [ ] Open and edit a sample file in the simulated terminal editor.
-      Where: Terminal. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint C. A real terminal runs the machine’s installed editors. The simulated editor remains in sample mode by the terminal design.
+- [x] Open and edit a sample file in the simulated terminal editor.
+      Where: Terminal. When: sample mode only, by design. A real terminal runs the machine’s installed editors, so the simulated editor stays in sample mode (decided 2026-12-03).
 - [x] Paste a command from an agent’s message into the project terminal.
       Where: Project lead, Agent thread, Terminal. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint C.
 - [x] Change terminal text size, copy output, or clear scrollback.
@@ -595,8 +596,8 @@ Stage 1 has no unticked lines of its own. Stage 2 holds 17 unticked lines. The o
 
 - [x] Change theme, match the operating system theme, or change density and see the preview.
       Where: Settings → Appearance. When: works in the browser, needs no server.
-- [ ] Set the default workspace folder, permissions, and message visibility for new agents and teams.
-      Where: Settings → Defaults. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint I. The permission defaults and new-team message visibility take effect. Settings saves the default workspace folder. Repository setup still needs to use it.
+- [x] Set the default workspace folder, permissions, and message visibility for new agents and teams.
+      Where: Settings → Defaults. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint I. Real since commit a93b0603, checked by the paired checks and the real-server browser checks on 2026-12-03.
 - [x] Set the default policy for removing agent credits from merges.
       Where: Settings → Defaults. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint B.
 - [ ] Configure the web page, listening port, and connection check-in interval.
@@ -613,28 +614,28 @@ Stage 1 has no unticked lines of its own. Stage 2 holds 17 unticked lines. The o
       Where: Settings → Stall watch. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint D. The wait and retries apply after a usage limit.
 - [x] Set whether standing permission rules can answer future approvals.
       Where: Settings → Stall watch. When: After the move: permissions, kept by the owner's decision of 2026-12-01. Real since 2026-12-02 (commits 8e9755e5, 4b1b4bd3 and 4363cc16), proven by the paired checks of item s1-perm-X1.
-- [ ] Choose the workflow override folder and see repository override precedence.
-      Where: Settings → Workflow. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint D. Settings shows the override order and checks for new versions. The folder is configured when the server starts. The website has no folder picker.
+- [x] Choose the workflow override folder and see repository override precedence.
+      Where: Settings → Workflow. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint D. Real since commit a93b0603, checked by the paired checks and the real-server browser checks on 2026-12-03.
 - [x] Check the workflow overrides again and see whether their versions changed.
       Where: Settings → Workflow. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint D.
 - [x] Set default test-first work, agent review, and review rounds.
       Where: Settings → Workflow. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint D.
 - [x] Connect or remove GitHub accounts and see their access and repositories.
       Where: Settings → Connections, Add a repository. When: After the move: repositories in full. Real since 2026-12-02 (item s1-repo-W3).
-- [ ] Choose whose identity appears on pushes and pull requests, with a project override.
-      Where: Settings → Connections, Project Settings → General. When: Stage 2, part 9, [The bot identity](specs/2026-12-03-bot-identity-design.md), sprint B. Commit e3178820 added the identity controls and the push and pull request implementation. The merge review still needs to queue the push and open the pull request with the chosen identity.
-- [ ] Choose the model for Git messages and see examples and title constraints.
-      Where: Settings → Git messages. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint B. The model and effort are saved, and the title limit is shown. The page still needs message examples.
+- [x] Choose whose identity appears on pushes and pull requests, with a project override.
+      Where: Settings → Connections, Project Settings → General. When: Stage 2, part 9, [The bot identity](specs/2026-12-03-bot-identity-design.md), sprint B. Real since commit e3178820 and a93b0603, checked by the paired checks and the real-server browser checks on 2026-12-03.
+- [x] Choose the model for Git messages and see examples and title constraints.
+      Where: Settings → Git messages. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint B. Real since commit a93b0603, checked by the paired checks and the real-server browser checks on 2026-12-03.
 - [x] See service version, status, data folder, number of machines, and licence.
       Where: Settings → About. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint B.
 - [x] Check for an update or request a service restart.
       Where: Settings → About. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint B.
 - [x] Rename a project or change its goal.
       Where: Project Settings → General → Project. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint B.
-- [ ] See the project branch and folder, then choose its merge target or machine for new runs.
-      Where: Project Settings → General → Code. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint I. The branch, worktree, machine, and merge target are shown. The merge target can be changed. Sprint I saves the machine for new agents. Agent starts still use their existing placement rules.
-- [ ] Set the lead’s subscription, model, and effort.
-      Where: Project Settings → Agents. When: Stage 2, part 8, [Extras of a conversation](specs/2026-12-02-conversation-extras-design.md). Project Settings sets the lead’s model and effort. The composer changes the lead’s sign-in. Project Settings still needs that picker.
+- [x] See the project branch and folder, then choose its merge target or machine for new runs.
+      Where: Project Settings → General → Code. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint I. Real since commit a93b0603, checked by the paired checks and the real-server browser checks on 2026-12-03.
+- [x] Set the lead’s subscription, model, and effort.
+      Where: Project Settings → Agents. When: Stage 2, part 8, [Extras of a conversation](specs/2026-12-02-conversation-extras-design.md). Real since commit a93b0603, checked by the paired checks and the real-server browser checks on 2026-12-03.
 - [x] Change or approve the proposed harness, model, and effort for each kind of work.
       Where: Project Settings → Agents → Models. When: Stage 2, part 10, [Guardrail files and harness settings](specs/2026-12-02-guardrail-files-design.md), sprint B.
 - [x] Edit guardrails, harness documents, and skills at the global, repository, or project level and see the settings supplied by LGTM Studio.
