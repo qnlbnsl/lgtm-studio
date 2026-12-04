@@ -89,6 +89,7 @@ async function listen(server, scheme) {
 
 const frame = await listen(createHTTPSServer({ cert, key }, frameRequest), 'https')
 let website, browser
+const outside = []
 try {
   const frameEntry = new URL('/', frame.origin)
   frameEntry.searchParams.set('lgtm_frame', secret)
@@ -102,8 +103,18 @@ try {
   browser = await chromium.launch()
   const page = await browser.newPage({ ignoreHTTPSErrors: true, viewport: { width: 1440, height: 900 } })
   await page.context().addCookies([{ name: 'test_cookie', value: 'must-not-send', url: frame.origin }])
-  await page.route('**/*', (route) => [website.origin, frame.origin].includes(new URL(route.request().url()).origin)
-    ? route.continue() : route.abort())
+  // Every request of the page and its frame must stay on the two origins of the stack. A request
+  // anywhere else is refused here and listed, so that the smoke fails on it.
+  await page.context().route('**/*', (route) => {
+    const address = new URL(route.request().url())
+    if ([website.origin, frame.origin].includes(address.origin)) return route.continue()
+    outside.push(address.origin + address.pathname)
+    return route.abort()
+  })
+  page.on('websocket', (socket) => {
+    const address = new URL(socket.url())
+    if (address.host !== new URL(frame.origin).host) outside.push(address.origin + address.pathname)
+  })
   await page.goto(website.origin)
   const editor = page.frameLocator('iframe[title="Design editor"]')
   await expect(editor.getByText('smoke-design', { exact: true }).first()).toBeVisible({ timeout: 60_000 })
@@ -140,8 +151,10 @@ try {
   await save(412)
   await expect(editor.getByText('The file changed since you opened it.', { exact: true })).toBeVisible()
   assert.deepEqual(await readFile(checkout), original)
-  process.stdout.write('OpenPencil opened the design over HTTPS, saved twice, and showed the stale save refusal.\n')
+  assert.deepEqual(outside, [], 'The editor made requests outside the stack.')
+  process.stdout.write('OpenPencil opened the design over HTTPS, saved twice, showed the stale save refusal, and made no request outside the stack.\n')
 } finally {
+  if (outside.length > 0) console.error('Requests outside the stack:', [...new Set(outside)].join(' '))
   await browser?.close()
   for (const server of [frame.server, website?.server]) {
     if (server) await new Promise((resolve) => server.close(resolve))

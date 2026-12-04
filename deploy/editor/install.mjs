@@ -31,6 +31,34 @@ replace('src/views/WorkspaceView.vue', `const welcomeShown =
 // LGTM Studio three days after the first launch.
 rmSync('.github/FUNDING.yml')
 
+// The embedded editor reaches only its own display port. OpenPencil's desktop bridge listens on the
+// computer that runs the browser, so a browser build neither starts nor probes it: the start skips
+// it, and a health check from Settings answers that no bridge runs, without a request.
+replace('src/views/WorkspaceView.vue',
+  "import { startMCPRuntime, stopMCPRuntime } from '@/app/automation/mcp/runtime'",
+  "import { localMCPAvailable, startMCPRuntime, stopMCPRuntime } from '@/app/automation/mcp/runtime'")
+replace('src/views/WorkspaceView.vue', '  await startMCPRuntime(getActiveStore)\n',
+  '  if (localMCPAvailable()) await startMCPRuntime(getActiveStore)\n')
+replace('src/app/automation/mcp/spawn.ts', `): Promise<AutomationHealth | null> {
+  try {
+    const headers = authToken`, `): Promise<AutomationHealth | null> {
+  if (!import.meta.env.DEV && !isTauri()) return null
+  try {
+    const headers = authToken`)
+// Fonts come from the image only: the bundled faces and the stand-ins. Online font providers start
+// off, so the editor lists no Fontsource families, and the browser's font fetch refuses every other
+// host even when the owner turns them on in Settings.
+replace('src/app/editor/fonts/index.ts', `/** Online fonts are on until turned off in Settings. */
+export const DEFAULT_ONLINE_FONTS = true`, `/** Online fonts are off in LGTM Studio's editor; its image serves the fonts it draws with. */
+export const DEFAULT_ONLINE_FONTS = false`)
+replace('src/app/editor/fonts/browser-fetch.ts', `const ALLOWED_WEB_FONT_HOSTS = new Set([
+  'api.fontsource.org',
+  'cdn.jsdelivr.net',
+  'fonts.googleapis.com',
+  'fonts.google.com',
+  'fonts.gstatic.com'
+])`, 'const ALLOWED_WEB_FONT_HOSTS = new Set<string>()')
+
 addImport(files, "import { notificationMessages } from '@/app/i18n/notifications'",
   `import { designFiles, frameDesignFile } from '${binding}'`)
 replace(files, '  await openFileInNewTab(file, undefined, url.href)', `  const design = frameDesignFile(url, response, window.location.origin)

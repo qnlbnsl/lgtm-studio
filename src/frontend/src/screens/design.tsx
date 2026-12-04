@@ -658,7 +658,7 @@ export function ServerDesignFrame({ place, page, flow, title, width = '100%', he
 export const showDesignEditor = (place: MockupPlace, title: string) => act.openDialog({ type: 'server-design-editor', place, title });
 
 registerDialog('server-design-editor', ({ d }) =>
-  <Dialog title={d.title} onClose={act.closeDialog} size="wide">
+  <Dialog title={d.title} onClose={act.closeDialog} size="wide" closeOnNavigation>
     <ServerDesignFrame place={d.place} title={d.title} height="min(72vh, 760px)" interactive />
   </Dialog>);
 
