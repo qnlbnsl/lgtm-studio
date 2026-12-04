@@ -128,7 +128,7 @@ func (s *Service) ApplyAgentStartFailed(ctx context.Context, tx *store.Tx, machi
 	if err := clearRemovedWorktree(ctx, tx, machineID, report.AgentId, report.StartId, report.WorktreeRemoved); err != nil {
 		return err
 	}
-	if err := s.applyLeadRelease(ctx, tx, machineID, report.AgentId, report.StartId, reason, report.FirstCommit, true); err != nil {
+	if err := s.applyLeadRelease(ctx, tx, machineID, report.AgentId, report.StartId, reason, report.FirstCommit, true, report.GetErrorMessage()); err != nil {
 		return err
 	}
 	if reason == "signed_out" {
@@ -183,7 +183,11 @@ func (s *Service) ApplyTurnEnded(ctx context.Context, tx *store.Tx, machineID st
 		return err
 	}
 	if note != webv1.ThreadNoteKind_THREAD_NOTE_KIND_UNSPECIFIED {
-		if err := appendLeadNote(ctx, tx, report.AgentId, *lead.activeTurn, note, link.UseFeedRefresh(ctx)); err != nil {
+		message := report.GetErrorMessage()
+		if report.Outcome == linkv1.TurnOutcome_TURN_OUTCOME_CANCELLED {
+			message = ""
+		}
+		if err := appendLeadNoteWithSubject(ctx, tx, report.AgentId, *lead.activeTurn, note, message, link.UseFeedRefresh(ctx)); err != nil {
 			return err
 		}
 	}
@@ -233,7 +237,7 @@ func (s *Service) ApplyAgentEnded(ctx context.Context, tx *store.Tx, machineID s
 	if err := clearRemovedWorktree(ctx, tx, machineID, report.AgentId, report.StartId, report.WorktreeRemoved); err != nil {
 		return err
 	}
-	return s.applyLeadRelease(ctx, tx, machineID, report.AgentId, report.StartId, reason, report.FirstCommit, false)
+	return s.applyLeadRelease(ctx, tx, machineID, report.AgentId, report.StartId, reason, report.FirstCommit, false, "")
 }
 
 // clearRemovedWorktree forgets the worktree path of an agent whose current start reported that
@@ -253,7 +257,7 @@ WHERE id = $1 AND machine_id = $2 AND start_id = $3 AND worktree_path IS NOT NUL
 	return recordLeadReference(tx, link.UseFeedRefresh(ctx), "agents", "", agentID)
 }
 
-func (s *Service) applyLeadRelease(ctx context.Context, tx *store.Tx, machineID, agentID, startID, reason string, firstCommit *string, startFailed bool) error {
+func (s *Service) applyLeadRelease(ctx context.Context, tx *store.Tx, machineID, agentID, startID, reason string, firstCommit *string, startFailed bool, message string) error {
 	intent, err := readStopIntent(ctx, tx, machineID, agentID, startID)
 	if err != nil {
 		return err
@@ -337,7 +341,10 @@ UPDATE agents SET holds_folder = false, state_thread_revision = thread_revision 
 	case startFailed || lead.activeTurn != nil:
 		note = webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_FAILED
 	}
-	if err := s.finishLeadState(ctx, tx, agentID, state, reason, beforeStart, false, turn, note); err != nil {
+	if note != webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_FAILED {
+		message = ""
+	}
+	if err := s.finishLeadState(ctx, tx, agentID, state, reason, beforeStart, false, turn, note, message); err != nil {
 		return err
 	}
 	if state != "failed" || !resumesByItself(reason) {
@@ -372,8 +379,8 @@ func (s *Service) RunChanged(ctx context.Context, tx *store.Tx, change link.RunC
 // finishLeadState stores an agent's new state and note. When the agent ends, its waiting level
 // becomes its stored level, the Requests part closes the start's requests, and the end of a worker
 // passes to the registered function.
-func (s *Service) finishLeadState(ctx context.Context, tx *store.Tx, agentID, state, reason string, beforeStart, held bool, turn int64, note webv1.ThreadNoteKind) error {
-	if err := settleLeadState(ctx, tx, agentID, state, reason, beforeStart, held, turn, note); err != nil {
+func (s *Service) finishLeadState(ctx context.Context, tx *store.Tx, agentID, state, reason string, beforeStart, held bool, turn int64, note webv1.ThreadNoteKind, subject string) error {
+	if err := settleLeadState(ctx, tx, agentID, state, reason, beforeStart, held, turn, note, subject); err != nil {
 		return err
 	}
 	if state != "failed" && state != "stopped" {
@@ -392,7 +399,7 @@ func (s *Service) finishLeadState(ctx context.Context, tx *store.Tx, agentID, st
 // start never began, and without a turn otherwise. A resume without a turn that never began is
 // marked without a turn again, because its agent was idle in its saved session. Its waiting
 // messages then stay, so that the automatic resume sends them again.
-func settleLeadState(ctx context.Context, tx *store.Tx, agentID, state, reason string, beforeStart, held bool, turn int64, note webv1.ThreadNoteKind) error {
+func settleLeadState(ctx context.Context, tx *store.Tx, agentID, state, reason string, beforeStart, held bool, turn int64, note webv1.ThreadNoteKind, subject string) error {
 	refresh := link.UseFeedRefresh(ctx)
 	marked := state == "failed" && resumesByItself(reason)
 	if (state == "failed" || state == "stopped") && !marked {
@@ -406,7 +413,7 @@ func settleLeadState(ctx context.Context, tx *store.Tx, agentID, state, reason s
 				return err
 			}
 		}
-		if err := appendLeadNote(ctx, tx, agentID, turn, note, refresh); err != nil {
+		if err := appendLeadNoteWithSubject(ctx, tx, agentID, turn, note, subject, refresh); err != nil {
 			return err
 		}
 	}
@@ -431,15 +438,19 @@ WHERE id = $1`, agentID, state, reason, beforeStart, held, marked)
 }
 
 func appendLeadNote(ctx context.Context, tx *store.Tx, agentID string, turn int64, note webv1.ThreadNoteKind, refresh bool) error {
+	return appendLeadNoteWithSubject(ctx, tx, agentID, turn, note, "", refresh)
+}
+
+func appendLeadNoteWithSubject(ctx context.Context, tx *store.Tx, agentID string, turn int64, note webv1.ThreadNoteKind, subject string, refresh bool) error {
 	var number, revision int64
 	err := tx.QueryRow(ctx, `
 WITH next AS (
     UPDATE agents SET last_item_number = last_item_number + 1, thread_revision = thread_revision + 1
     WHERE id = $1 RETURNING id, last_item_number, thread_revision
 )
-INSERT INTO thread_items (agent_id, number, turn, began_at, revision, kind, note_kind)
-SELECT id, last_item_number, $2, transaction_timestamp(), thread_revision, 'note', $3 FROM next
-RETURNING number, revision`, agentID, turn, int32(note)).Scan(&number, &revision)
+INSERT INTO thread_items (agent_id, number, turn, began_at, revision, kind, note_kind, note_subject)
+SELECT id, last_item_number, $2, transaction_timestamp(), thread_revision, 'note', $3, NULLIF($4, '') FROM next
+RETURNING number, revision`, agentID, turn, int32(note), subject).Scan(&number, &revision)
 	if err != nil {
 		return err
 	}
@@ -470,6 +481,8 @@ func startFailureReason(reason linkv1.AgentReportReason) string {
 	switch reason {
 	case linkv1.AgentReportReason_AGENT_REPORT_REASON_ADAPTER_MISSING:
 		return "adapter_missing"
+	case linkv1.AgentReportReason_AGENT_REPORT_REASON_START_REPORT_REFUSED:
+		return "start_report_refused"
 	case linkv1.AgentReportReason_AGENT_REPORT_REASON_SIGNED_OUT:
 		return "signed_out"
 	case linkv1.AgentReportReason_AGENT_REPORT_REASON_CHOICE_REFUSED:
@@ -516,6 +529,8 @@ func leadEndReason(reason linkv1.AgentReportReason) string {
 	switch reason {
 	case linkv1.AgentReportReason_AGENT_REPORT_REASON_ADAPTER_MISSING:
 		return "adapter_missing"
+	case linkv1.AgentReportReason_AGENT_REPORT_REASON_START_REPORT_REFUSED:
+		return "start_report_refused"
 	case linkv1.AgentReportReason_AGENT_REPORT_REASON_FOLDER_CHANGED:
 		return "folder_changed"
 	case linkv1.AgentReportReason_AGENT_REPORT_REASON_SIGNED_OUT:

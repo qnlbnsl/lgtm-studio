@@ -1480,6 +1480,18 @@ Node platform services, and the redactor before constructing the runner and
 the restart layer. It calls `Restart.recover` once and lets recovery start the
 account timers.
 
+## 118. A provider's error text does not reach the owner
+
+Found on 2026-11-01 by the build of unit 6b of the old engine. State: waits for the owner.
+The owner ruled on 2026-11-25 that the person is told the error that the provider gave.
+The account usage design of 2026-12-01 keeps the provider's error text on the machine, and `src/contracts/proto/lgtm/link/v1/usage.proto` says so in its header.
+The ruling and the design disagree.
+What must hold: the owner chooses between showing the provider's text, screened by the client's filter, and keeping it on the machine, and the contract follows.
+Where: `src/contracts/proto/lgtm/link/v1/usage.proto`; `src/client/internal/runner/usage*.go`.
+It does not block the move.
+
+State: closed on 2026-12-04 as fixed. A failed start, turn, or harness sign-in can now carry a provider message screened by the client. Usage-read diagnostics stay on the machine. The checks are in `src/client/internal/runner/diagnostic_test.go` and `src/linktest/owner_diagnostics_test.go`.
+
 ## 119. Unreferenced secrets are never collected
 
 Found: 2026-11-01, by engine-u6bb, building unit 6b.
@@ -24029,6 +24041,17 @@ The design tests against a real PostgreSQL, so a Codex builder needs the network
 The builders of this run are started with network access inside the workspace sandbox, and the run log records it.
 Closed on 2026-12-02 as stale, by the triage of the open issues (s1-issue-triage): The entry records its own workaround (builders start with network access), and the build no longer uses Codex builders since 2026-12-01.
 
+## 1660. A workspace outside the home folder is reported with its full path
+
+Found on 2026-11-26 by the review of the built client reports. State: waits for the owner.
+The client shortens a workspace path under the home folder, and it sends a path on another volume in full.
+The server belongs to the same single user, so the review ruled this not a fault of the build.
+What must hold: the owner decides whether such a path is shown or left out.
+Where: the facts of a machine in `src/client/internal/link/`.
+It does not block the move.
+
+State: closed on 2026-12-04 as fixed. Machine facts leave the displayed workspace empty when the workspace lies outside the home folder. The separate repository root still supplies the path for repository creation. `TestReportWorkspaceOmitsPathsOutsideHome` checks both in-home and outside-home paths.
+
 ## 1662. The website shows sample repositories and agents beside the real Machines page
 
 Found on 2026-11-26 in the same look. After sign-in against the Go server, the Machines page shows real data, which is no machine at first. The sidebar and the Home page still show the sample repositories, teams, agents and seven waiting requests of the website's built-in sample data. Wave 1 of the Go server answers only the calls of sign-in and machines. A person cannot tell which parts of the page are real. Whether the website hides the parts that the server does not answer yet is a choice about what the page shows.
@@ -24329,6 +24352,19 @@ Where: the default in `src/client/internal/app/client.go`, the installer `deploy
 
 Repaired on 2026-11-30. A client without a configured repositories folder uses `~/lgtm/repositories`. The installer accepts `--repositories-folder PATH` and saves the override with the existing client settings.
 Closed on 2026-12-02 as stale, by the triage of the open issues (s1-issue-triage): The default is at HEAD: src/client/internal/config/config.go:112 uses ~/lgtm/repositories, and deploy/install-client.sh:314 accepts --repositories-folder.
+
+## 1819. A start refused by the adapter's first report is named "adapter missing"
+
+Found on 2026-11-29 during the check A22. State: waits for the owner.
+Leads start again on the pinned adapter, and a refused start report is now logged to `keepers.log` with the refused entries.
+The end reason still reads adapter missing, and a reason of its own needs a new value in the contract, the server and the website.
+Two bundled skills named through variables, and any tool server that a built-in plugin brings, are still refused.
+Whether skills are compared by name at all is open, because an empty `settingSources` list is meant to keep out every skill that is not built in.
+What must hold: a refused start names its real cause, and the owner decides how built-in skills are checked.
+Where: `handleStartReport` in `src/client/internal/runner/acp_wire.go`; `adapterBuiltinsForVersion` in `src/client/internal/runner/adapter_pins.go`.
+It does not block the move.
+
+State: closed on 2026-12-04 as fixed. The client now reports a distinct reason when the adapter lists an unexpected server, plugin, or skill. The website explains the refused report. The checker still uses the existing list of bundled entries. `TestRefusedStartReportHasItsOwnReason` checks the reason.
 
 ## 1820. The project form names the subscription "Claude Code", the same as the harness
 
@@ -25376,3 +25412,13 @@ Where: `src/server/internal/teams/roles/shipped/lead.md` and `team-lead.md`.
 It does not block the move.
 
 State: closed on 2026-12-02 as fixed (s1-fix-review-texts). Both files gain a section "Review rounds" after the build loop: a lead calls `start_review_round` before the reviewers of a round start, and `close_review_round` after every reviewer of the round has finished, naming the findings that repeat another. `TestShippedLeadsNameTheReviewRoundTools` in `src/server/internal/teams/roles/shipped_tools_test.go` failed before the fix for both roles and passes after it.
+
+## 1898. The sign-in screen forgets the page that was asked for
+
+Found on 2026-12-03 by the real-server check of the live views. State: open.
+A visit to an address of the website without a session shows the sign-in screen, and after the sign-in the website opens Home instead of the address.
+What must hold: after the sign-in, the website opens the page whose address was visited.
+Where: the sign-in screen and the router in `src/frontend/src/`.
+It does not block the move.
+
+State: closed on 2026-12-04 as fixed. Website sign-in now keeps the requested address, including its query and fragment. The website browser check opens a requested page after sign-in.

@@ -170,7 +170,8 @@ message Facts {
   uint64 memory_bytes = 3;
   // The version of the client program. At most 64 bytes.
   string client_version = 4;
-  // The folder that holds the machine's repositories, such as "~/projects". At most 256 bytes.
+  // The display path of the workspace under the user's home, such as "~/projects".
+  // Empty for a workspace outside the home. At most 256 bytes.
   string workspace = 5;
   // How many agents the machine may run at once.
   uint32 agent_limit = 6;

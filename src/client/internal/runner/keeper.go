@@ -708,7 +708,7 @@ func (k *keeper) emitEnd(event *linkv1.Event, reason linkv1.AgentReportReason, b
 	if err == nil && number != 0 {
 		// The client reads the guard's journal under its lease after hearing the end.
 		// CommitRelease must finish writing and release that lease before we tell it.
-		k.ended(reason, before)
+		k.ended(reason, before, event.GetAgentStartFailed().GetErrorMessage())
 	}
 	return number, err
 }
@@ -718,7 +718,7 @@ func (k *keeper) emitEnd(event *linkv1.Event, reason linkv1.AgentReportReason, b
 // names it. Any other end after that close is a failed handover: the agent ends with "client
 // updated". An end that a client or a signal asked for while the input was closed comes first: the
 // agent was stopped, and no keeper resumes it.
-func (k *keeper) ended(reason linkv1.AgentReportReason, before bool) {
+func (k *keeper) ended(reason linkv1.AgentReportReason, before bool, message string) {
 	k.mu.Lock()
 	if k.gone != nil || k.handed != nil {
 		// The keeper reports its agent's end once (issue 1882).
@@ -730,13 +730,13 @@ func (k *keeper) ended(reason linkv1.AgentReportReason, before bool) {
 	k.mu.Unlock()
 	switch {
 	case closed && stopped:
-		k.groupGone(reasonStopped, false)
+		k.groupGone(reasonStopped, false, "")
 	case closed && !forced && reason == reasonExited && session != "" && k.saveHandover(session) == nil:
 		k.handedOver(session)
 	case closed:
-		k.groupGone(linkv1.AgentReportReason_AGENT_REPORT_REASON_CLIENT_UPDATED, false)
+		k.groupGone(linkv1.AgentReportReason_AGENT_REPORT_REASON_CLIENT_UPDATED, false, "")
 	default:
-		k.groupGone(reason, before)
+		k.groupGone(reason, before, message)
 	}
 }
 
@@ -852,10 +852,10 @@ func (k *keeper) closeWhenIdle() bool {
 
 // groupGone records the end of the agent after the proof that its group is gone. The keeper lets
 // go of the journal's lease first, so the client can seal its own evidence at once.
-func (k *keeper) groupGone(reason linkv1.AgentReportReason, before bool) {
+func (k *keeper) groupGone(reason linkv1.AgentReportReason, before bool, message string) {
 	closeGuardFiles(k.lease)
 	k.mu.Lock()
-	k.gone = &keeperv1.GroupGone{Reason: reason, BeforeStarted: before}
+	k.gone = &keeperv1.GroupGone{Reason: reason, BeforeStarted: before, ErrorMessage: message}
 	if k.conn != nil {
 		k.conn.push(&keeperv1.KeeperFrame{Frame: &keeperv1.KeeperFrame_GroupGone{GroupGone: k.gone}})
 	}

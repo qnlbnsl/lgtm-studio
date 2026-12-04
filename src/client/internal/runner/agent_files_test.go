@@ -463,7 +463,7 @@ func TestStartReportAcceptsTheStartsServersAndSkills(t *testing.T) {
 			requireACPOutcome(t, f.ctx, terminal, want)
 			return
 		}
-		requireACPTurnRefused(t, f.ctx, session, terminal, recorded, linkv1.AgentReportReason_AGENT_REPORT_REASON_ADAPTER_MISSING)
+		requireACPTurnRefused(t, f.ctx, session, terminal, recorded, linkv1.AgentReportReason_AGENT_REPORT_REASON_START_REPORT_REFUSED)
 	}
 	t.Run("the start's server and skill", func(t *testing.T) {
 		report := acpCleanReport(acpHeldPlaceholder)

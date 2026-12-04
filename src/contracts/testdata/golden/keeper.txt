@@ -84,6 +84,7 @@ message lgtm.keeper.v1.HandedOver
 message lgtm.keeper.v1.GroupGone
   1 reason lgtm.link.v1.AgentReportReason
   2 before_started bool
+  3 error_message string
 message lgtm.keeper.v1.EndNow
 message lgtm.keeper.v1.Checkpoint
   1 id uint64

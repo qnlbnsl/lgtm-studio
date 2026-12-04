@@ -266,7 +266,7 @@ enum AgentState {
 }
 
 // AgentFailure distinguishes failures before and after an applied start.
-// From sprint 6, folder changed and adapter missing may also follow an applied start.
+// The failure may follow an applied start when a later turn’s report is refused.
 message AgentFailure {
   // The reason the server recorded for the failure.
   AgentFailureReason reason = 1;
@@ -313,6 +313,8 @@ enum AgentFailureReason {
   AGENT_FAILURE_REASON_ISOLATION_UNAVAILABLE = 23;
   // The agent's processes reached the memory limit of its sandbox. Stage 2, part 12.
   AGENT_FAILURE_REASON_MEMORY_LIMIT = 24;
+  // The adapter reported an unexpected tool server, plugin, or skill.
+  AGENT_FAILURE_REASON_START_REPORT_REFUSED = 25;
 }
 
 // WatchThreadRequest selects the thread of one agent.
@@ -506,7 +508,7 @@ enum ToolKind {
 message ThreadNote {
   // The kind that the website uses to choose the note text.
   ThreadNoteKind kind = 1;
-  // The masked subject of a refused request, when supplied.
+  // The screened subject of the note, such as a refused request or an adapter error.
   optional string subject = 2;
 }
 

@@ -95,7 +95,7 @@ func (SignInMethod) EnumDescriptor() ([]byte, []int) {
 	return file_lgtm_link_v1_signins_proto_rawDescGZIP(), []int{0}
 }
 
-// SignInOutcome is the end of an attempt, from a fixed list. The vendor's text stays on the machine.
+// SignInOutcome is the end of an attempt, from a fixed list. A failure may include the screened vendor message.
 type SignInOutcome int32
 
 const (
@@ -498,7 +498,9 @@ type SignInFinished struct {
 	// The identifier of the attempt.
 	AttemptId string `protobuf:"bytes,1,opt,name=attempt_id,json=attemptId,proto3" json:"attempt_id,omitempty"`
 	// How the attempt ended.
-	Outcome       SignInOutcome `protobuf:"varint,2,opt,name=outcome,proto3,enum=lgtm.link.v1.SignInOutcome" json:"outcome,omitempty"`
+	Outcome SignInOutcome `protobuf:"varint,2,opt,name=outcome,proto3,enum=lgtm.link.v1.SignInOutcome" json:"outcome,omitempty"`
+	// The vendor’s error message on failure, screened for secrets, at most 1,024 bytes.
+	ErrorMessage  string `protobuf:"bytes,3,opt,name=error_message,json=errorMessage,proto3" json:"error_message,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -545,6 +547,13 @@ func (x *SignInFinished) GetOutcome() SignInOutcome {
 		return x.Outcome
 	}
 	return SignInOutcome_SIGN_IN_OUTCOME_UNSPECIFIED
+}
+
+func (x *SignInFinished) GetErrorMessage() string {
+	if x != nil {
+		return x.ErrorMessage
+	}
+	return ""
 }
 
 // GetSignInRequest names the sign-in whose secret the machine fetches for a start.
@@ -1116,11 +1125,12 @@ const file_lgtm_link_v1_signins_proto_rawDesc = "" +
 	"\n" +
 	"attempt_id\x18\x01 \x01(\tR\tattemptId\x12\x16\n" +
 	"\x06offset\x18\x02 \x01(\x04R\x06offset\x12\x12\n" +
-	"\x04data\x18\x03 \x01(\fR\x04data\"f\n" +
+	"\x04data\x18\x03 \x01(\fR\x04data\"\x8b\x01\n" +
 	"\x0eSignInFinished\x12\x1d\n" +
 	"\n" +
 	"attempt_id\x18\x01 \x01(\tR\tattemptId\x125\n" +
-	"\aoutcome\x18\x02 \x01(\x0e2\x1b.lgtm.link.v1.SignInOutcomeR\aoutcome\"0\n" +
+	"\aoutcome\x18\x02 \x01(\x0e2\x1b.lgtm.link.v1.SignInOutcomeR\aoutcome\x12#\n" +
+	"\rerror_message\x18\x03 \x01(\tR\ferrorMessage\"0\n" +
 	"\x10GetSignInRequest\x12\x1c\n" +
 	"\n" +
 	"sign_in_id\x18\x01 \x01(\tR\bsignInId\"\xea\x01\n" +

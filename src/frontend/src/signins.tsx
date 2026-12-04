@@ -709,6 +709,7 @@ function AttemptLine({ attempt }: { attempt: SignInAttempt }) {
   const tone = attempt.state === SignInAttemptState.SIGNED_IN ? 'success-text' : attempt.state === SignInAttemptState.FAILED || attempt.state === SignInAttemptState.EXPIRED ? 'error-text' : 'muted';
   return <div class="col" style="gap:4px">
     <p role="status" class={tone}>{word}</p>
+    {attempt.state === SignInAttemptState.FAILED && attempt.errorMessage && <p class={tone}>{attempt.errorMessage}</p>}
     {attemptOpen(attempt) && attempt.verificationUrl?.startsWith('https://') && <p><a class="link" href={attempt.verificationUrl} target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">{attempt.verificationUrl}</a></p>}
     {attemptOpen(attempt) && attempt.userCode && <p>{t('signins.code')} <b class="mono">{attempt.userCode}</b></p>}
   </div>;

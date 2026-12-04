@@ -299,6 +299,13 @@ export declare type SignInAttempt = Message<"lgtm.v1.SignInAttempt"> & {
    * @generated from field: google.protobuf.Timestamp expires_at = 6;
    */
   expiresAt?: Timestamp | undefined;
+
+  /**
+   * The screened vendor error message, when the attempt failed and the vendor supplied one.
+   *
+   * @generated from field: string error_message = 7;
+   */
+  errorMessage: string;
 };
 
 /**

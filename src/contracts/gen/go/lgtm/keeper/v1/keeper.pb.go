@@ -1675,6 +1675,8 @@ type GroupGone struct {
 	Reason v1.AgentReportReason `protobuf:"varint,1,opt,name=reason,proto3,enum=lgtm.link.v1.AgentReportReason" json:"reason,omitempty"`
 	// True when the group was gone before the session started.
 	BeforeStarted bool `protobuf:"varint,2,opt,name=before_started,json=beforeStarted,proto3" json:"before_started,omitempty"`
+	// The screened adapter message for a failed start, when one was supplied.
+	ErrorMessage  string `protobuf:"bytes,3,opt,name=error_message,json=errorMessage,proto3" json:"error_message,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1721,6 +1723,13 @@ func (x *GroupGone) GetBeforeStarted() bool {
 		return x.BeforeStarted
 	}
 	return false
+}
+
+func (x *GroupGone) GetErrorMessage() string {
+	if x != nil {
+		return x.ErrorMessage
+	}
+	return ""
 }
 
 // EndNow ends the agent at once, as a stop does, and the keeper writes the proof. It never changes.
@@ -2014,10 +2023,11 @@ const file_lgtm_keeper_v1_keeper_proto_rawDesc = "" +
 	"\n" +
 	"HandedOver\x12\x1d\n" +
 	"\n" +
-	"session_id\x18\x01 \x01(\tR\tsessionId\"k\n" +
+	"session_id\x18\x01 \x01(\tR\tsessionId\"\x90\x01\n" +
 	"\tGroupGone\x127\n" +
 	"\x06reason\x18\x01 \x01(\x0e2\x1f.lgtm.link.v1.AgentReportReasonR\x06reason\x12%\n" +
-	"\x0ebefore_started\x18\x02 \x01(\bR\rbeforeStarted\"\b\n" +
+	"\x0ebefore_started\x18\x02 \x01(\bR\rbeforeStarted\x12#\n" +
+	"\rerror_message\x18\x03 \x01(\tR\ferrorMessage\"\b\n" +
 	"\x06EndNow\"~\n" +
 	"\n" +
 	"Checkpoint\x12\x0e\n" +

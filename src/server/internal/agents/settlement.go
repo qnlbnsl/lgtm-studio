@@ -153,7 +153,7 @@ func (s *Service) failSettledLead(ctx context.Context, tx *store.Tx, machineID s
 
 func (s *Service) failHeldLead(ctx context.Context, tx *store.Tx, machineID, agentID, startID, reason string, beforeStart, held bool, turn int64) error {
 	if err := s.finishLeadState(ctx, tx, agentID, "failed", reason, beforeStart, held, turn,
-		webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_FAILED); err != nil || !held {
+		webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_FAILED, ""); err != nil || !held {
 		return err
 	}
 	requestedAt, err := stopRequestTime(ctx, tx)

@@ -340,7 +340,7 @@ func (s *Service) continueAfterTurn(ctx context.Context, tx *store.Tx, agentID, 
 	if prompted, err := s.promptWaitingMessage(ctx, tx, agentID, startID, ended); err != nil || prompted {
 		return err
 	}
-	return s.finishLeadState(ctx, tx, agentID, "idle", "", false, held, ended, webv1.ThreadNoteKind_THREAD_NOTE_KIND_UNSPECIFIED)
+	return s.finishLeadState(ctx, tx, agentID, "idle", "", false, held, ended, webv1.ThreadNoteKind_THREAD_NOTE_KIND_UNSPECIFIED, "")
 }
 
 // beginMessageTurn moves a message into a turn of its own and makes that turn active.

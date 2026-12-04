@@ -113,7 +113,7 @@ ORDER BY id`, machineID)
 					return err
 				}
 			}
-			if err := s.finishLeadState(ctx, tx, lead.AgentID, "failed", "process_not_reported", false, lead.HoldsFolder, turn, note); err != nil {
+			if err := s.finishLeadState(ctx, tx, lead.AgentID, "failed", "process_not_reported", false, lead.HoldsFolder, turn, note, ""); err != nil {
 				return err
 			}
 		case "failed", "stopped":

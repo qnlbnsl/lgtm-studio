@@ -150,7 +150,7 @@ These facts were read in the code at `bfee9370`.
 54. The client reports the address, the code and the expiry in the event `SignInCode`.
 55. The client waits for `account/login/completed` with `success: true`. It then reads `auth.json` from the harness folder, sends it with `PutSignIn` and the attempt's identifier, and reports `SignInFinished`.
 56. `CancelSignIn` sends `account/login/cancel` and ends the attempt. An expiry does the same.
-57. A failure reports a reason from a fixed list. The vendor's error text stays on the machine.
+57. A failure reports a reason from a fixed list. On 2026-12-04, issue 118 directed the client to pass the vendor's own message through its secret filter and carry it with a failed sign-in when the vendor supplies it.
 58. A new attempt for a machine that already has a session replaces the session when it succeeds.
 
 ### Agents that existed before this part

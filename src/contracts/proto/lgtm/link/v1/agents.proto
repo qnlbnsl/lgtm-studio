@@ -614,6 +614,8 @@ message AgentStartFailed {
   optional string first_commit = 5;
   // True when the runner removed a worktree that this start made before it failed.
   bool worktree_removed = 6;
+  // The adapter’s error message, screened for secrets, at most 1,024 bytes.
+  string error_message = 7;
 }
 
 // ThreadOutput is a text append, tool update or fixed note for a matching known turn.
@@ -787,6 +789,8 @@ message TurnEnded {
   // The tokens that the turn used, one row for each model, at most 16 rows. Empty when the harness
   // reported no counts.
   repeated TurnModelUsage usage = 6;
+  // The adapter’s error message, screened for secrets, at most 1,024 bytes.
+  string error_message = 7;
 }
 
 // TurnOutcome gives the observed end of a turn.
@@ -838,6 +842,7 @@ message AgentEnded {
 // or other. An end uses adapter missing, signed out, folder changed, process ended, cancel ignored,
 // client restarted, stopped or other. From revision 4, an end uses folder changed when the
 // agent's folder was replaced during a later turn, and adapter missing when its adapter is gone.
+// A start failure or end uses start report refused when the adapter reports unexpected entries.
 // From stage 1, a start failure and an end may use machine restarted, an end may use client
 // updated, and a start failure may use account changed.
 enum AgentReportReason {
@@ -885,6 +890,8 @@ enum AgentReportReason {
   AGENT_REPORT_REASON_ISOLATION_UNAVAILABLE = 18;
   // The agent's processes reached the memory limit of its sandbox. Stage 2, part 12.
   AGENT_REPORT_REASON_MEMORY_LIMIT = 19;
+  // The adapter reported an unexpected tool server, plugin, or skill.
+  AGENT_REPORT_REASON_START_REPORT_REFUSED = 20;
 }
 
 // PermissionLevel is the server's resolved permission choice for the harness.

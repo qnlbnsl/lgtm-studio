@@ -32,7 +32,7 @@ func TestKeeperReportsOneEndAfterHandover(t *testing.T) {
 	// A second end of the same agent, as a stop or a signal after the handover produces, is not
 	// reported.
 	k.ending = true
-	k.ended(reasonStopped, false)
+	k.ended(reasonStopped, false, "")
 	if k.gone != nil {
 		t.Fatalf("the keeper reported a second end with the reason %s after it handed the session over", k.gone.GetReason())
 	}

@@ -395,7 +395,8 @@ func validAgentReport(event *linkv1.Event) bool {
 		}
 		failed := report.AgentStartFailed
 		return failed != nil && validAgentIdentity(failed.GetAgentId(), failed.GetStartId(), failed.GetRunId()) &&
-			validStartFailureReason(failed.GetReason()) && validOptionalReportString(failed.FirstCommit, commitLimit)
+			validStartFailureReason(failed.GetReason()) && validOptionalReportString(failed.FirstCommit, commitLimit) &&
+			validReportString(failed.GetErrorMessage(), runner.DiagnosticMessageLimit)
 	case *linkv1.Event_AgentEnded:
 		if report == nil {
 			return false
@@ -412,7 +413,8 @@ func validAgentReport(event *linkv1.Event) bool {
 		ended := report.TurnEnded
 		return ended != nil && validAgentIdentity(ended.GetAgentId(), ended.GetStartId(), ended.GetRunId()) &&
 			ended.GetTurn() != 0 && ended.GetOutcome() >= linkv1.TurnOutcome_TURN_OUTCOME_FINISHED &&
-			ended.GetOutcome() <= linkv1.TurnOutcome_TURN_OUTCOME_FAILED && validTurnUsage(ended.GetUsage())
+			ended.GetOutcome() <= linkv1.TurnOutcome_TURN_OUTCOME_FAILED && validTurnUsage(ended.GetUsage()) &&
+			validReportString(ended.GetErrorMessage(), runner.DiagnosticMessageLimit)
 	case *linkv1.Event_AccountUsageObserved:
 		return report != nil && validAccountUsage(report.AccountUsageObserved)
 	case *linkv1.Event_HarnessDescribed:
@@ -497,6 +499,7 @@ func validAgentIdentity(agent, start, run string) bool {
 func validStartFailureReason(reason linkv1.AgentReportReason) bool {
 	switch reason {
 	case linkv1.AgentReportReason_AGENT_REPORT_REASON_ADAPTER_MISSING,
+		linkv1.AgentReportReason_AGENT_REPORT_REASON_START_REPORT_REFUSED,
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_SIGNED_OUT,
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_CHOICE_REFUSED,
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_START_TIMED_OUT,
@@ -519,6 +522,7 @@ func validStartFailureReason(reason linkv1.AgentReportReason) bool {
 func validEndReason(reason linkv1.AgentReportReason) bool {
 	switch reason {
 	case linkv1.AgentReportReason_AGENT_REPORT_REASON_ADAPTER_MISSING,
+		linkv1.AgentReportReason_AGENT_REPORT_REASON_START_REPORT_REFUSED,
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_SIGNED_OUT,
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_FOLDER_CHANGED,
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_PROCESS_ENDED,

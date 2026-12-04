@@ -465,3 +465,19 @@ func TestReportUncertainAppendIsNotRepeated(t *testing.T) {
 		t.Fatal("uncertain but committed report did not survive exactly once at number 1")
 	}
 }
+
+func TestReportWorkspaceOmitsPathsOutsideHome(t *testing.T) {
+	const home = "/fixture/owner"
+	for _, tc := range []struct{ folder, home, want string }{
+		{home, home, "~"},
+		{home + "/repositories", home, "~/repositories"},
+		{home + "-other/repositories", home, ""},
+		{home + "/../repositories", home, ""},
+		{"/work/repositories", home, ""},
+		{"/work/repositories", "", ""},
+	} {
+		if got := reportWorkspace(tc.folder, tc.home); got != tc.want {
+			t.Errorf("the display workspace for %q relative to %q was %q, want %q", tc.folder, tc.home, got, tc.want)
+		}
+	}
+}

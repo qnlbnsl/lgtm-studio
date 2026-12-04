@@ -42,7 +42,7 @@ func TestKeeperJournalNamesTheHandedSession(t *testing.T) {
 	// The keeper closed the adapter's input for a handover, and the adapter exited with its
 	// session saved.
 	k.inputClosed, k.handSession = true, "session-kept"
-	k.ended(reasonExited, false)
+	k.ended(reasonExited, false, "")
 	if k.handed.GetSessionId() != "session-kept" {
 		t.Fatalf("the keeper did not hand the session over: %v, %v", k.handed, k.gone)
 	}

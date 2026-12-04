@@ -96,6 +96,7 @@ message lgtm.link.v1.AgentStartFailed
   4 reason lgtm.link.v1.AgentReportReason
   5 first_commit string optional
   6 worktree_removed bool
+  7 error_message string
 message lgtm.link.v1.ThreadOutput
   1 agent_id string
   2 start_id string
@@ -140,6 +141,7 @@ message lgtm.link.v1.TurnEnded
   4 turn uint64
   5 outcome lgtm.link.v1.TurnOutcome
   6 usage lgtm.link.v1.TurnModelUsage repeated
+  7 error_message string
 enum lgtm.link.v1.TurnOutcome
   0 TURN_OUTCOME_UNSPECIFIED
   1 TURN_OUTCOME_FINISHED
@@ -176,6 +178,7 @@ enum lgtm.link.v1.AgentReportReason
   17 AGENT_REPORT_REASON_ACCOUNT_CHANGED
   18 AGENT_REPORT_REASON_ISOLATION_UNAVAILABLE
   19 AGENT_REPORT_REASON_MEMORY_LIMIT
+  20 AGENT_REPORT_REASON_START_REPORT_REFUSED
 enum lgtm.link.v1.PermissionLevel
   0 PERMISSION_LEVEL_UNSPECIFIED
   1 PERMISSION_LEVEL_READ_ONLY

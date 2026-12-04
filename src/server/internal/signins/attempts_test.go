@@ -609,3 +609,22 @@ func TestDeviceCodeBoundsAndEnds(t *testing.T) {
 		t.Fatal("A cancelled or expired device sign-in left a session.")
 	}
 }
+
+func TestFailedAttemptShowsTheVendorDiagnostic(t *testing.T) {
+	f := newAttemptFixture(t, "signins_vendor_diagnostic")
+	studio := f.addMachine(t, "studio", HarnessCodex)
+	f.link.online[studio] = true
+	signIn := f.add(t, HarnessCodex, "Work", "")
+	attempt, err := f.start(t, signIn.GetId(), studio, lgtmv1.SignInMethod_SIGN_IN_METHOD_DEVICE_CODE, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const message = "Device approval was refused for [redacted]."
+	event := finished(attempt.GetId(), linkv1.SignInOutcome_SIGN_IN_OUTCOME_OTHER)
+	event.GetSignInFinished().ErrorMessage = message
+	f.report(t, studio, event)
+	got := f.attemptOf(t, signIn.GetId())
+	if got.GetState() != lgtmv1.SignInAttemptState_SIGN_IN_ATTEMPT_STATE_FAILED || got.GetErrorMessage() != message {
+		t.Fatal("the failed attempt did not publish the vendor's screened message")
+	}
+}

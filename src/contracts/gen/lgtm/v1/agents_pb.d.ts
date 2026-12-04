@@ -368,7 +368,7 @@ export declare const ContextUseSchema: GenMessage<ContextUse>;
 
 /**
  * AgentFailure distinguishes failures before and after an applied start.
- * From sprint 6, folder changed and adapter missing may also follow an applied start.
+ * The failure may follow an applied start when a later turn’s report is refused.
  *
  * @generated from message lgtm.v1.AgentFailure
  */
@@ -826,7 +826,7 @@ export declare type ThreadNote = Message<"lgtm.v1.ThreadNote"> & {
   kind: ThreadNoteKind;
 
   /**
-   * The masked subject of a refused request, when supplied.
+   * The screened subject of the note, such as a refused request or an adapter error.
    *
    * @generated from field: optional string subject = 2;
    */
@@ -1803,6 +1803,13 @@ export enum AgentFailureReason {
    * @generated from enum value: AGENT_FAILURE_REASON_MEMORY_LIMIT = 24;
    */
   MEMORY_LIMIT = 24,
+
+  /**
+   * The adapter reported an unexpected tool server, plugin, or skill.
+   *
+   * @generated from enum value: AGENT_FAILURE_REASON_START_REPORT_REFUSED = 25;
+   */
+  START_REPORT_REFUSED = 25,
 }
 
 /**

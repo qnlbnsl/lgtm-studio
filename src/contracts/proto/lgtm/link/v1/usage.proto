@@ -3,7 +3,7 @@
 // A client treats the active sign-in of each harness on its machine as one account. It derives an
 // opaque account identifier of 64 lowercase hexadecimal characters from the harness and a stable
 // local account subject with a local keyed hash. The source identity, paths, settings, credentials,
-// command text and provider error text stay on the machine.
+// command text and errors from usage reads stay on the machine.
 //
 // A window key is an allowlisted machine-readable bucket and slot of the provider, at most 64
 // bytes. A model identifier is at most 128 bytes and passes the outgoing filter. A report carries
