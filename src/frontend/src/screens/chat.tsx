@@ -15,7 +15,7 @@ import { NoticeAnswer, ThreadView, messageRefs, samplePageThread, type ThreadRow
 import { Avatar, Composer, Menu, Empty, StateWord, canMessage, ReadOnlyBar, Rich, useRealLeadActions, type SentAttachment } from '../ui';
 import { drawnAsPicture, readPicture } from '../server/attachments';
 import { followLeadThread, messageReferences, type LeadThreadView } from '../server/agent-thread';
-import { survivalFailureText, threadNote, threadToolStatus } from '../server/agent-copy';
+import { refusedAgentSignIn, survivalFailureText, threadNote, threadToolStatus } from '../server/agent-copy';
 import { captureSession, type SessionScope } from '../server/sync';
 import { useBoard, useTeams, workOffered } from '../server/work-records';
 import { agentRunsLine } from '../harnesses';
@@ -174,7 +174,11 @@ const AGENT_FAILURE: Partial<Record<AgentFailureReason, string>> = {
   [AgentFailureReason.MEMORY_LIMIT]: tx('mission.lead_failure.memory_limit'),
   ...survivalFailureText,
 };
-export const agentFailure = (record: AgentRecord): string => (record.failure && AGENT_FAILURE[record.failure.reason]) || tx('mission.lead_failure.the_agent_failed');
+export function agentFailure(record: AgentRecord): string {
+  const failure = record.failure;
+  if (failure?.beforeStart && failure.reason === AgentFailureReason.OTHER) return tx('mission.lead_failure.client_could_not_start');
+  return (failure && AGENT_FAILURE[failure.reason]) || tx('mission.lead_failure.the_agent_failed');
+}
 
 // The composer distinguishes a failure before start from one after start.
 const SHOWN_STATE: Partial<Record<AgentState, string>> = {
@@ -290,8 +294,9 @@ function realRows(s: State, scope: SessionScope, view: LeadThreadView, agent: Ag
   }
   // A start that the harness refused names its sign-in, which opens on the Harnesses page (stage 2, part 6, rules 46 and 73).
   const failed = view.eligibleAgent;
-  if (failed?.state === AgentState.FAILED && failed.failure?.reason === AgentFailureReason.SIGNED_OUT && failed.signInId) {
-    rows.push({ kind: 'request', key: 'sign-in-refused', body: <RefusedStartNote s={s} signInId={failed.signInId} clientId={failed.clientId} /> });
+  const signIn = refusedAgentSignIn(failed);
+  if (failed && signIn) {
+    rows.push({ kind: 'request', key: 'sign-in-refused', body: <RefusedStartNote s={s} signInId={signIn} clientId={failed.clientId} /> });
   }
   if (view.eligibleAgent?.state === AgentState.WORKING) {
     rows.push({ kind: 'working', key: 'working', typing: false, text: tx('mission.lead_rows.working'), agent, name: agent.name });

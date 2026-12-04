@@ -52,13 +52,15 @@ type guardProcess struct {
 
 var errGuardStart = errors.New("runner: guard could not start")
 var errGuardAdapter = errors.New("runner: adapter is missing or has changed")
+var errGuardAdapterWritable = fmt.Errorf("%w: an adapter file is group-writable or world-writable", errGuardAdapter)
 
 const (
-	guardPrepared      = 'p'
-	guardAllowSpawn    = 'g'
-	guardStarted       = 's'
-	guardAdapterFailed = 'f'
-	guardAdapterExited = 'e'
+	guardPrepared        = 'p'
+	guardAllowSpawn      = 'g'
+	guardStarted         = 's'
+	guardAdapterFailed   = 'f'
+	guardAdapterExited   = 'e'
+	guardAdapterWritable = 'w'
 	// This exit code reports command failure after the guard has proved the group is gone.
 	guardCommandFailedExit = 2
 
@@ -88,24 +90,28 @@ func startGuard(ctx context.Context, spec guardSpec) (*guardProcess, error) {
 	}
 	helper := spec.Helper
 	if helper == "" {
-		helper, _ = os.Executable()
+		var err error
+		helper, err = os.Executable()
+		if err != nil {
+			return nil, fmt.Errorf("%w: find the client executable: %v", errGuardStart, err)
+		}
 	}
 	if !filepath.IsAbs(helper) {
-		return nil, errGuardStart
+		return nil, fmt.Errorf("%w: the helper path must be absolute", errGuardStart)
 	}
 	env, ok := guardEnvironment(spec.Env, spec.Launch)
 	if !ok || !validGuardLaunch(spec.Launch) || !hasManagedCodexHome(spec.Launch) {
-		return nil, errGuardAdapter
+		return nil, fmt.Errorf("%w: the launch or its environment is invalid", errGuardAdapter)
 	}
 	lease, err := openGuardLease(spec.JournalPath, true)
 	if err != nil {
-		return nil, errGuardJournal
+		return nil, fmt.Errorf("%w: open the guard lease: %v", errGuardJournal, err)
 	}
 	defer lease.Close()
 	// A startup that runs out of time keeps the time-out as its error, and
 	// prepares no journal after its deadline.
 	if err := lockGuardLease(ctx, lease); err != nil {
-		return nil, guardStartupError(ctx, errGuardJournal)
+		return nil, guardStartupError(ctx, fmt.Errorf("%w: lock the guard lease: %v", errGuardJournal, err))
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -119,8 +125,8 @@ func startGuard(ctx context.Context, spec guardSpec) (*guardProcess, error) {
 	if spec.Terminal != nil {
 		pipes = pipes[:2]
 	}
-	if !openGuardPipes(pipes...) {
-		return nil, errGuardStart
+	if err := openGuardPipes(pipes...); err != nil {
+		return nil, fmt.Errorf("%w: open the guard pipes: %v", errGuardStart, err)
 	}
 	stdin, stdout := input.read, output.write
 	if spec.Terminal != nil {
@@ -157,18 +163,20 @@ func startGuard(ctx context.Context, spec guardSpec) (*guardProcess, error) {
 	cancelRead := context.AfterFunc(ctx, func() { _ = status.read.Close() })
 	defer cancelRead()
 	if readGuardByte(status.read) != guardPrepared || ctx.Err() != nil {
-		return nil, guardStartupError(ctx, errGuardStart)
+		return nil, guardStartupError(ctx, fmt.Errorf("%w: the helper exited before preparing the launch", errGuardStart))
 	}
 	if !writeGuardByte(control.write, guardAllowSpawn) {
-		return nil, guardStartupError(ctx, errGuardStart)
+		return nil, guardStartupError(ctx, fmt.Errorf("%w: the helper did not accept permission to spawn", errGuardStart))
 	}
 	switch readGuardByte(status.read) {
+	case guardAdapterWritable:
+		return nil, errGuardAdapterWritable
 	case guardAdapterFailed:
-		return nil, errGuardAdapter
+		return nil, fmt.Errorf("%w: the guard could not verify or execute the adapter", errGuardAdapter)
 	case guardStarted:
 		var skipped [2]byte
 		if _, err := io.ReadFull(status.read, skipped[:]); err != nil {
-			return nil, guardStartupError(ctx, errGuardStart)
+			return nil, guardStartupError(ctx, fmt.Errorf("%w: read the guard's launch status: %v", errGuardStart, err))
 		}
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
@@ -182,7 +190,7 @@ func startGuard(ctx context.Context, spec guardSpec) (*guardProcess, error) {
 			}
 		}
 	default:
-		return nil, guardStartupError(ctx, errGuardStart)
+		return nil, guardStartupError(ctx, fmt.Errorf("%w: the helper exited without confirming the adapter launch", errGuardStart))
 	}
 	started = true
 	return process, nil
@@ -218,7 +226,7 @@ type guardPipe struct {
 	write *os.File
 }
 
-func openGuardPipes(pipes ...*guardPipe) bool {
+func openGuardPipes(pipes ...*guardPipe) error {
 	for _, pipe := range pipes {
 		var err error
 		pipe.read, pipe.write, err = os.Pipe()
@@ -226,10 +234,10 @@ func openGuardPipes(pipes ...*guardPipe) bool {
 			for _, pipe := range pipes {
 				closeGuardFiles(pipe.read, pipe.write)
 			}
-			return false
+			return err
 		}
 	}
-	return true
+	return nil
 }
 
 func closeGuardFiles(files ...*os.File) {
@@ -255,12 +263,15 @@ type guardHandoff struct {
 
 func startGuardHelper(ctx context.Context, helper string, handoff guardHandoff, control, status, dir, lease, input, output *os.File) (*exec.Cmd, error) {
 	data, err := json.Marshal(handoff)
-	if err != nil || len(data) > guardHandoffLimit {
-		return nil, errGuardStart
+	if err != nil {
+		return nil, fmt.Errorf("%w: encode the guard handoff: %v", errGuardStart, err)
+	}
+	if len(data) > guardHandoffLimit {
+		return nil, fmt.Errorf("%w: the handoff exceeds the size limit", errGuardStart)
 	}
 	reader, writer, err := os.Pipe()
 	if err != nil {
-		return nil, errGuardStart
+		return nil, fmt.Errorf("%w: open the guard handoff pipe: %v", errGuardStart, err)
 	}
 	defer closeGuardFiles(reader, writer)
 	stopWrite := context.AfterFunc(ctx, func() { closeGuardFiles(writer) })
@@ -273,8 +284,11 @@ func startGuardHelper(ctx context.Context, helper string, handoff guardHandoff, 
 	// the client's whole group then does not reach the supervisor, which ends the agent's group
 	// when the control pipe closes with the client.
 	cmd.SysProcAttr = &unix.SysProcAttr{Setpgid: true}
-	if ctx.Err() != nil || cmd.Start() != nil {
-		return nil, errGuardStart
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if err := cmd.Start(); err != nil {
+		return nil, fmt.Errorf("%w: execute the helper: %v", errGuardStart, err)
 	}
 	closeGuardFiles(reader)
 	_, err = writer.Write(data)
@@ -282,7 +296,7 @@ func startGuardHelper(ctx context.Context, helper string, handoff guardHandoff, 
 	if err != nil {
 		// An incomplete handoff cannot open the spawn gate.
 		go func() { _ = cmd.Wait() }()
-		return nil, errGuardStart
+		return nil, fmt.Errorf("%w: write the guard handoff: %v", errGuardStart, err)
 	}
 	return cmd, nil
 }
@@ -361,7 +375,7 @@ func superviseGuard(handoff guardHandoff, record guardJournal, control, status, 
 		return 1
 	}
 	var gate, report guardPipe
-	if !openGuardPipes(&gate, &report) {
+	if openGuardPipes(&gate, &report) != nil {
 		return 1
 	}
 	defer closeGuardFiles(gate.read, gate.write, report.read, report.write)
@@ -434,9 +448,9 @@ func runGuardGate(control, status, gate, report *os.File, watch func() (bool, er
 		return 0
 	}
 	closeGuardFiles(gate)
-	switch waitGuardMessage(control, report, watch) {
-	case guardAdapterFailed:
-		writeGuardByte(status, guardAdapterFailed)
+	switch result := waitGuardMessage(control, report, watch); result {
+	case guardAdapterFailed, guardAdapterWritable:
+		writeGuardByte(status, result)
 	case guardStarted:
 		var message [3]byte
 		message[0] = guardStarted
@@ -505,9 +519,13 @@ func runGuardLeader(handoff guardHandoff, gate, status, dir *os.File) int {
 		writeGuardByte(status, guardAdapterFailed)
 		return 1
 	}
-	members, ok := openGuardLaunchMembers(launch)
-	if !ok {
-		writeGuardByte(status, guardAdapterFailed)
+	members, err := openGuardLaunchMembers(launch)
+	if err != nil {
+		reason := byte(guardAdapterFailed)
+		if errors.Is(err, errGuardAdapterWritable) {
+			reason = guardAdapterWritable
+		}
+		writeGuardByte(status, reason)
 		return 1
 	}
 	defer closeGuardLaunchMembers(members)
@@ -770,36 +788,40 @@ type guardLaunchMember struct {
 	stat unix.Stat_t
 }
 
-func openGuardLaunchMembers(launch adapterLaunch) (map[string]guardLaunchMember, bool) {
+func openGuardLaunchMembers(launch adapterLaunch) (map[string]guardLaunchMember, error) {
 	members := make(map[string]guardLaunchMember, len(launch.Members))
 	for path, digest := range launch.Members {
 		fd, err := unix.Open(path, unix.O_RDONLY|unix.O_CLOEXEC|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0)
 		if err != nil {
 			closeGuardLaunchMembers(members)
-			return nil, false
+			return nil, errGuardAdapter
 		}
 		file := os.NewFile(uintptr(fd), path)
 		var stat unix.Stat_t
 		members[path] = guardLaunchMember{file: file}
-		if unix.Fstat(fd, &stat) != nil || stat.Mode&unix.S_IFMT != unix.S_IFREG || stat.Mode&0o022 != 0 ||
+		if unix.Fstat(fd, &stat) != nil || stat.Mode&unix.S_IFMT != unix.S_IFREG ||
 			(stat.Uid != 0 && int(stat.Uid) != os.Geteuid()) ||
 			((path == launch.Program || path == launch.ClaudeOverride || path == launch.CodexOverride) && stat.Mode&0o111 == 0) {
 			closeGuardLaunchMembers(members)
-			return nil, false
+			return nil, errGuardAdapter
+		}
+		if stat.Mode&0o022 != 0 {
+			closeGuardLaunchMembers(members)
+			return nil, errGuardAdapterWritable
 		}
 		// The cache verified this file. A replacement with the same bytes is another file.
 		if identity, ok := launch.Identities[path]; ok && (uint64(stat.Dev) != identity.Device || stat.Ino != identity.Inode) {
 			closeGuardLaunchMembers(members)
-			return nil, false
+			return nil, errGuardAdapter
 		}
 		hash := sha256.New()
 		if _, err := io.Copy(hash, file); err != nil || [sha256.Size]byte(hash.Sum(nil)) != digest {
 			closeGuardLaunchMembers(members)
-			return nil, false
+			return nil, errGuardAdapter
 		}
 		members[path] = guardLaunchMember{file: file, stat: stat}
 	}
-	return members, true
+	return members, nil
 }
 
 func closeGuardLaunchMembers(members map[string]guardLaunchMember) {

@@ -91,6 +91,11 @@ func (d *describer) probe(ctx context.Context) (*linkv1.HarnessDescription, erro
 	err = d.guarded(ctx, launch, cmp.Or(d.startupLimit, guardStartupLimit), func(ctx context.Context, process *guardProcess, dir *os.File) error {
 		session, err := openHarnessSession(ctx, process, dir, d.harness, "")
 		if err != nil {
+			// Without a server sign-in, some adapters return a generic setup error
+			// when they cannot open a session in the empty harness home.
+			if signInHarness(d.harness) && d.signIn == nil && errors.Is(err, acpSetupFailed) {
+				return acpSignedOut
+			}
 			return err
 		}
 		if d.harness == antigravityHarness && session.signedIn() {

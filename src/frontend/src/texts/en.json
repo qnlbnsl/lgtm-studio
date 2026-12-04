@@ -1979,6 +1979,7 @@
   "mission.lead_failure.cancel_ignored": "The agent ended after the reply could not be cancelled.",
   "mission.lead_failure.choice_refused": "The harness refused the selected agent choice.",
   "mission.lead_failure.client_restarted": "The client restarted.",
+  "mission.lead_failure.client_could_not_start": "The client could not start the agent.",
   "mission.lead_failure.folder_changed": "The repository folder changed.",
   "mission.lead_failure.folder_missing": "The repository folder is missing.",
   "mission.lead_failure.history_restored": "The machine's history was restored before the start could be confirmed.",

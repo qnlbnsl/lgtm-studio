@@ -25,6 +25,7 @@ import {
 } from './server/signins';
 import type { Agent, DialogState, Machine, State } from './types';
 import { t } from './texts';
+import { emptyHarnessesText } from './auth-copy';
 
 export { signInsOffered, useSignIns, preferredOn, workingOn, usableOn };
 
@@ -889,13 +890,15 @@ export function RefusedStartNote({ s, signInId, clientId }: { s: State; signInId
 
 // ---- the first run ---------------------------------------------------------------------------------------
 /** The first run's step "Harnesses" on a server that holds the sign-ins: each harness with its sign-in, or "Sign in". */
-export function FirstRunSignIns({ s }: { s: State }) {
+export function FirstRunSignIns({ s, waitingMachines }: { s: State; waitingMachines?: ComponentChildren }) {
   const [scope] = useState(captureSession);
   const { rows } = useSignIns(scope);
   const harnesses = SIGN_IN_HARNESSES.filter((h) => machinesWith(s, h).length > 0);
+  const empty = emptyHarnessesText(harnesses.length, !!waitingMachines);
   return <>
     <h2>{t('auth.first_run.harnesses')}</h2>
-    <ul class="auth-options auth-harnesses" aria-label={t('auth.first_run.detected_harnesses')}>
+    {waitingMachines}
+    {(harnesses.length > 0 || empty) && <ul class="auth-options auth-harnesses" aria-label={t('auth.first_run.detected_harnesses')}>
       {harnesses.map((h) => {
         const works = workingAnywhere(s, rows, h);
         return <li key={h} class={cx('auth-option', works && 'done')}>
@@ -906,8 +909,8 @@ export function FirstRunSignIns({ s }: { s: State }) {
           </div>
         </li>;
       })}
-      {harnesses.length === 0 && <li class="auth-h muted" data-empty>{t('auth.first_run.no_harness_detected')}</li>}
-    </ul>
+      {empty && <li class="auth-h muted" data-empty>{empty}</li>}
+    </ul>}
   </>;
 }
 /** The harnesses of the first run's step on a server that holds the sign-ins. */

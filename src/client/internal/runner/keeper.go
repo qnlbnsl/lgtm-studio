@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
@@ -74,6 +75,9 @@ const (
 
 	// keeperReady is the byte that the keeper writes once its record and its socket are ready.
 	keeperReady = 'k'
+	// A refused keeper returns its startup error on the same pipe.
+	keeperRefused      = 'f'
+	keeperRefusalLimit = 1024
 	// keeperHandoffLimit bounds the handoff. A StartAgent is at most 64 kibibytes.
 	keeperHandoffLimit = 1 << 20
 	// keeperAttachLimit bounds the wait for the first frame of a connection.
@@ -110,6 +114,7 @@ func KeeperMain() int {
 	var handoff keeperHandoff
 	if err != nil || len(data) > keeperHandoffLimit || json.Unmarshal(data, &handoff) != nil ||
 		!filepath.IsAbs(handoff.Checkout) || filepath.Clean(handoff.Checkout) != handoff.Checkout {
+		writeKeeperRefusal(status, errors.New("invalid keeper handoff"))
 		closeGuardFiles(lease, status)
 		return 1
 	}
@@ -117,6 +122,7 @@ func KeeperMain() int {
 	dir := os.NewFile(keeperDirFD, handoff.Checkout)
 	k, err := openKeeper(handoff, lease, dir)
 	if err != nil {
+		writeKeeperRefusal(status, err)
 		closeGuardFiles(lease, dir, status)
 		return 1
 	}
@@ -127,6 +133,11 @@ func KeeperMain() int {
 	}
 	closeGuardFiles(status)
 	return k.run()
+}
+
+func writeKeeperRefusal(status *os.File, cause error) {
+	message := cause.Error()
+	_, _ = status.Write(append([]byte{keeperRefused}, message[:min(len(message), keeperRefusalLimit)]...))
 }
 
 // keeper is the state of one keeper process.
@@ -203,7 +214,8 @@ func privateKeeperFolder(path string) bool {
 // validKeeperSocketDir reports whether a path names a keeper's socket folder.
 func validKeeperSocketDir(path string) bool {
 	return filepath.IsAbs(path) && filepath.Clean(path) == path &&
-		strings.HasPrefix(filepath.Base(path), keeperSocketPrefix)
+		strings.HasPrefix(filepath.Base(path), keeperSocketPrefix) &&
+		len(path)+1+max(len(keeperSocketName), len(keeperToolsSocketName)) < len(unix.RawSockaddrUnix{}.Path)
 }
 
 // openKeeper checks the handoff against the journal, opens the socket and writes the keeper's
@@ -214,44 +226,44 @@ func openKeeper(handoff keeperHandoff, lease, dir *os.File) (*keeper, error) {
 		!filepath.IsAbs(handoff.JournalPath) || filepath.Clean(handoff.JournalPath) != handoff.JournalPath ||
 		filepath.Ext(handoff.JournalPath) != ".json" || filepath.Dir(handoff.Dir) != journalDir ||
 		filepath.Clean(handoff.Dir) != handoff.Dir || !validGuardLease(handoff.JournalPath, lease) {
-		return nil, errKeeperStart
+		return nil, errors.New("invalid keeper journal or lease in the handoff")
 	}
 	request := &linkv1.StartAgent{}
 	if proto.Unmarshal(handoff.Request, request) != nil {
-		return nil, errKeeperStart
+		return nil, errors.New("invalid start request in the keeper handoff")
 	}
 	record, err := readGuardJournal(handoff.JournalPath)
 	if err != nil || !record.pendingWithoutLaunch() || !record.matchesDirectory(dir) ||
 		record.StartID != handoff.StartID || record.AgentID != request.GetAgentId() ||
 		record.CheckoutPath != handoff.Checkout {
-		return nil, errKeeperStart
+		return nil, errors.New("the keeper handoff does not match its prepared journal")
 	}
 	if !privateKeeperFolder(handoff.Dir) || !validKeeperSocketDir(handoff.SocketDir) ||
 		!privateKeeperFolder(handoff.SocketDir) {
-		return nil, errKeeperStart
+		return nil, errors.New("the keeper state or socket folder is invalid")
 	}
 	secret := make([]byte, keeperSecretBytes)
 	if _, err := rand.Read(secret); err != nil {
-		return nil, errKeeperStart
+		return nil, fmt.Errorf("make the keeper's attach secret: %w", err)
 	}
 	self, err := nativeGuardProcess(os.Getpid())
 	boot, bootErr := nativeGuardBoot()
 	if err != nil || bootErr != nil || self.start == 0 {
-		return nil, errKeeperStart
+		return nil, errors.New("the keeper could not establish its process or boot identity")
 	}
 	socket := filepath.Join(handoff.SocketDir, keeperSocketName)
 	_ = os.Remove(socket)
 	listener, err := net.Listen("unix", socket)
 	if err != nil {
-		return nil, errKeeperStart
+		return nil, fmt.Errorf("listen on the keeper socket: %w", err)
 	}
 	record.Phase = guardKept
 	record.KeeperPID, record.KeeperStartTime, record.KeeperBoot = os.Getpid(), self.start, boot
 	record.KeeperSecret, record.KeeperDir = hex.EncodeToString(secret), handoff.Dir
 	record.KeeperSocket = socket
-	if writeGuardJournal(handoff.JournalPath, record) != nil {
+	if err := writeGuardJournal(handoff.JournalPath, record); err != nil {
 		_ = listener.Close()
-		return nil, errKeeperStart
+		return nil, fmt.Errorf("save the keeper journal: %w", err)
 	}
 	ctx, stop := context.WithCancel(context.Background())
 	k := &keeper{
@@ -314,8 +326,10 @@ func (k *keeper) run() int {
 	// A write to a closed pipe fails instead of ending the keeper with its agent.
 	signal.Ignore(unix.SIGPIPE)
 
+	logger := slog.New(slog.NewJSONHandler(os.Stderr, nil)).With("start_id", k.handoff.StartID)
 	helper, err := os.Executable()
 	if err != nil {
+		logger.Warn("Keeper could not find the guard executable", "cause", err)
 		return 1
 	}
 	inner, err := New(k.ctx, Options{
@@ -328,7 +342,7 @@ func (k *keeper) run() int {
 		}, RunID: k.handoff.RunID, Emit: k.emit, SpaceAvailable: k.spaceAvailable,
 		Instructions: k, Tools: k, Workspace: k.handoff.Workspace, GuardStartupLimit: k.handoff.StartupLimit,
 		Checkpoint:  k.innerCheckpoint(),
-		Logger:      slog.New(slog.NewJSONHandler(os.Stderr, nil)).With("start_id", k.handoff.StartID),
+		Logger:      logger,
 		toolsSocket: filepath.Join(k.handoff.SocketDir, keeperToolsSocketName), requestsBefore: k.requests,
 		attachmentsRoot: k.handoff.Attachments,
 		keeperCheckout: &folders.Reserved{
@@ -336,6 +350,7 @@ func (k *keeper) run() int {
 		},
 	})
 	if err != nil {
+		logger.Warn("Keeper could not prepare the agent runner", "cause", err)
 		return 1
 	}
 	k.inner = inner
@@ -343,6 +358,7 @@ func (k *keeper) run() int {
 		Id: k.handoff.StartID, Action: &linkv1.Command_StartAgent{StartAgent: k.request},
 	}, nil)
 	if err != nil {
+		logger.Warn("Keeper refused the agent start", "cause", err)
 		return 1
 	}
 	go func() { _, _ = start(k.ctx) }()

@@ -9,7 +9,7 @@ import type {
 import type { AnswerRequestRequestSchema, PermissionSettingsSchema } from '@lgtm/api/requests';
 import { toast } from '../actions';
 import { notify } from '../lib';
-import { agentActionFailure, agentActionUnresolved } from './agent-copy';
+import { agentActionFailure, agentActionUnresolved, refusedAgentSignIn } from './agent-copy';
 import { attachmentFailure } from './attachments';
 import { agentChoiceMenus, currentLead, currentMachine, retainedAgent, type AgentChoiceMenus } from './agent-records';
 import type { LeadThreadView } from './agent-thread';
@@ -144,6 +144,8 @@ export interface LeadActions {
   signInId: string | undefined;
   /** The sign-in of a start that the harness refused as signed out, or undefined. Stage 2, part 6, rule 73. */
   refusedSignIn: string | undefined;
+  /** True when the start failed because the harness is signed out, with or without a known sign-in. */
+  signedOut: boolean;
 }
 
 /** A task or a statement that a message names. */
@@ -523,12 +525,12 @@ export function bindRealLeadActions(
     const ready = readiness();
     const shown = visible();
     const record = shown ? retainedAgent(scope, agentId)?.agent : undefined;
-    const refused = record?.state === AgentState.FAILED && record.failure?.reason === AgentFailureReason.SIGNED_OUT;
     const retry = shown ? sendReplay() : undefined;
     return {
       ...ready,
       signInId: record?.signInId,
-      refusedSignIn: refused ? record.signInId : undefined,
+      refusedSignIn: refusedAgentSignIn(record),
+      signedOut: record?.state === AgentState.FAILED && record.failure?.reason === AgentFailureReason.SIGNED_OUT,
       choices: shown ? agentChoiceMenus(scope, agentId) : undefined,
       choicesBusy: agentChoicesPending(scope, agentId),
       compact, setChoices,

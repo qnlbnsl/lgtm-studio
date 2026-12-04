@@ -1331,6 +1331,7 @@ export function Composer({ s, agentId, center, bare = false, leadActions }: Comp
   // A stopped or failed real lead keeps its message box: Resume sends the box's text, or no message when it is blank.
   if (leadActions && (a.state === 'failed' || a.state === 'stopped')) {
     const failed = a.state === 'failed';
+    const refusedSignIn = leadActions.refusedSignIn;
     const resumeSentence = leadActions.resumeOpensNewSession ? tx('ui.composer.resume_opens_a_new_session')
       : leadActions.resumeContinuesSession ? tx('ui.composer.resume_continues_from_its_last_turn') : '';
     // Each sentence keeps its own element, so the reason can be read and found by itself.
@@ -1344,8 +1345,8 @@ export function Composer({ s, agentId, center, bare = false, leadActions }: Comp
           <b>{failed ? tx('ui.composer.name_failed_to_start', { name: a.name }) : tx('ui.composer.name_is_stopped', { name: a.name })}</b>
           {why.length > 0 && <small>{why}</small>}
         </div>
-        {failed && machineName && <button type="button" class="btn"
-          onClick={leadActions.refusedSignIn && signInsOffered() ? () => act.openDialog({ type: 'sign-in-machine', signIn: leadActions.refusedSignIn, machine: machineId }) : unavailable}>
+        {failed && machineName && leadActions.signedOut && <button type="button" class="btn"
+          onClick={refusedSignIn && signInsOffered() ? () => act.openDialog({ type: 'sign-in-machine', signIn: refusedSignIn, machine: machineId }) : unavailable}>
           {tx('ui.composer.sign_in_on_machine_name', { machine_name: machineName })}
         </button>}
         <button type="button" class="btn primary" disabled={!leadActions.canResume} onClick={() => leadActions.resume()}>

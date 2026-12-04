@@ -554,7 +554,7 @@ export function Machines({ s }: ScreenProps) {
 const offeredName = (host: string) => host.split('.')[0]!.replace(/^./, (c) => c.toUpperCase());
 
 // Every machine that waits for approval, whatever made its token: the installer's token is not the dialog's.
-function WaitingMachines({ s }: ScreenProps) {
+export function WaitingMachines({ s }: ScreenProps) {
   return <section class="svc-section" aria-labelledby="waiting-machines" style="max-width:none">
     <div class="section-head"><h2 id="waiting-machines">{tx('service.machines.waiting_for_approval')}</h2></div>
     <ul style="display:grid;gap:6px;padding-top:6px">

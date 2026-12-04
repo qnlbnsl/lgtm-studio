@@ -1,6 +1,11 @@
 import { Code, ConnectError } from '@connectrpc/connect';
-import { AgentFailureReason, ThreadNoteKind, ToolStatus } from '@lgtm/api/agents';
+import { AgentFailureReason, AgentState, ThreadNoteKind, ToolStatus, type Agent } from '@lgtm/api/agents';
 import { t } from '../texts';
+
+/** The account a failed agent can sign in to again. */
+export function refusedAgentSignIn(agent: Pick<Agent, 'state' | 'failure' | 'signInId'> | undefined): string | undefined {
+  return agent?.state === AgentState.FAILED && agent.failure?.reason === AgentFailureReason.SIGNED_OUT ? agent.signInId : undefined;
+}
 
 // The sentences of full survival, part 1 of stage 1. An agent shows one of the two reasons while it waits for its
 // automatic resume, and for good when that resume was refused. The screens add these entries to their own maps.

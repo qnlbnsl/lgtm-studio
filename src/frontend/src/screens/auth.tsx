@@ -5,8 +5,10 @@ import { Icon, cx, update, go, href, parseRoute, live, refuse, FRAMED } from '..
 import { usableSubscription, HARNESSES, machineOf } from '../data';
 import * as act from '../actions';
 import { AddHarness, SUPPORTED } from './harness-catalog';
+import { WaitingMachines } from './service';
 import { captureSession, changeServer } from '../server/sync';
 import { FirstRunSignIns, SIGN_IN_STEP_HARNESSES, useSignIns, workingAnywhere } from '../signins';
+import { emptyHarnessesText } from '../auth-copy';
 import { create } from '@bufbuild/protobuf';
 import type { FolderFacts } from '@lgtm/api/projects';
 import { GitMessagesModelSchema, type ServiceSettings } from '@lgtm/api/settings';
@@ -217,6 +219,7 @@ export function FirstRun({ s }: ScreenProps) {
   // A harness is in the list when its program is on this machine. "Add harness" installs one more.
   const detected: [string, { name: string; version?: string | null }][] = Object.entries(HARNESSES).filter(([id, h]) => h.installed && installing !== id);
   if (installing) detected.push([installing, { name: SUPPORTED[installing]!.name }]);
+  const emptyHarnesses = emptyHarnessesText(detected.length);
   const cancelSignin = (h: string) => setSignin((v) => { const n = { ...v }; delete n[h]; return n; });
 
   // The folder is checked a moment after typing stops.
@@ -271,7 +274,7 @@ export function FirstRun({ s }: ScreenProps) {
             </div>}
           </li>;
         })}
-        {detected.length === 0 && <li class="auth-h muted" data-empty>{t('auth.first_run.no_harness_detected')}</li>}
+        {emptyHarnesses && <li class="auth-h muted" data-empty>{emptyHarnesses}</li>}
       </ul>
       <div><AddHarness s={s} /></div>
       {tried && !connected.length && <p class="error-text auth-need" role="alert">{t('auth.first_run.sign_in_to_one_harness_to')}</p>}
@@ -513,7 +516,7 @@ function ServerFirstRun({ s }: ScreenProps) {
   };
 
   let body;
-  if (step === 0) body = <FirstRunSignIns s={s} />;
+  if (step === 0) body = <FirstRunSignIns s={s} waitingMachines={s.joining.length ? <WaitingMachines s={s} /> : undefined} />;
   else if (step === 1) {
     const branch = found ? found.checkedOutBranch ?? found.mainBranch : '';
     const saved = s.repos.flatMap((r) => (r.folderRecords ?? []).filter((x) => x.clientId === clientId).map((x) => x.resolvedPath));
@@ -588,21 +591,24 @@ function ServerFirstRun({ s }: ScreenProps) {
     </>;
   }
 
+  // The approval rows have their own forms. The remaining steps share the setup form.
+  const Card = step === 0 ? 'div' : 'form';
   return <main class="auth setup">
     <header class="auth-top"><Brand /><button type="button" class="btn ghost" disabled={working} onClick={() => void skipAll()}>{t('auth.first_run.skip_setup')}</button></header>
-    <form class="auth-card wide" onSubmit={next} novalidate>
+    <Card class="auth-card wide" {...(step > 0 ? { onSubmit: next, noValidate: true } : {})}>
       <Steps step={step} reach={reach} go={to} />
       <div class="auth-step" key={step}>{body}</div>
       <div class="auth-actions">
         {step > 0 && <button type="button" class="btn lg" disabled={working} onClick={() => to(step - 1)}><Icon name="arrow-left" size={14} /><span>{t('auth.first_run.back')}</span></button>}
         <span class="grow" />
         {step === 0 && !connected.length && <button type="button" class="btn lg ghost" onClick={() => to(1)}>{t('auth.first_run.skip_for_now')}</button>}
-        <button type="submit" class="btn primary lg" disabled={working || (step === 1 && (checking || !found))} aria-busy={working}>
+        <button type={step === 0 ? 'button' : 'submit'} onClick={step === 0 ? () => next() : undefined}
+          class="btn primary lg" disabled={working || (step === 1 && (checking || !found))} aria-busy={working}>
           <span>{step === 2 ? t('auth.first_run.create_project') : t('auth.first_run.continue')}</span>
           {step < 2 && <Icon name="arrow-right" size={14} />}
         </button>
       </div>
-    </form>
+    </Card>
     <p class="auth-under">{t('auth.first_run.step_of_3', { step: step + 1 })}</p>
   </main>;
 }

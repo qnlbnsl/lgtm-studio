@@ -110,7 +110,7 @@ type Options struct {
 	// client's standard error: a keeper outlives its client, and a parent that reads the client's
 	// output waits until every holder of it closes it. Empty attaches the null device.
 	KeeperLog string
-	// Logger receives the log of an agent that runs in this process. Nil writes nothing.
+	// Logger receives the logs of local agent work and refused launches. Nil writes nothing.
 	Logger *slog.Logger
 
 	// keeperCheckout is the folder that a keeper's client prepared. A runner with it runs inside a
@@ -277,6 +277,16 @@ func New(ctx context.Context, opts Options) (*Runner, error) {
 	if opts.Isolation != nil {
 		// A description, an account read and a sign-in run in the sandbox too (rule 2).
 		opts.StartGuard = sandboxStartGuard(opts.Isolation, opts.StartGuard)
+	}
+	if logger := opts.Logger; logger != nil {
+		start := opts.StartGuard
+		opts.StartGuard = func(ctx context.Context, spec guardSpec) (*guardProcess, error) {
+			process, err := start(ctx, spec)
+			if err != nil {
+				logger.Warn("Guard launch refused", "journal", filepath.Base(spec.JournalPath), "cause", err)
+			}
+			return process, err
+		}
 	}
 	if opts.NewCancelTimer == nil {
 		opts.NewCancelTimer = func(d time.Duration) (<-chan time.Time, func()) {
