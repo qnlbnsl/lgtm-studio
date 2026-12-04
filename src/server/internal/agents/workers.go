@@ -340,6 +340,13 @@ ORDER BY id LIMIT 1`, repositoryID, machineID, checkoutID).Scan(&folderID, &reso
 	if err != nil {
 		return StartedWorker{}, err
 	}
+	mode, err := harnesssettings.DefaultRunMode(ctx, tx, machineID, launch.Harness)
+	if errors.Is(err, harnesssettings.ErrInteractiveUnavailable) {
+		return StartedWorker{}, refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_CHOICE_UNAVAILABLE, err.Error())
+	}
+	if err != nil {
+		return StartedWorker{}, err
+	}
 	modelID, effortID := optionalChoice(launch.Model), optionalChoice(launch.Effort)
 
 	var facts linkv1.Facts
@@ -404,6 +411,9 @@ ORDER BY id LIMIT 1`, repositoryID, machineID, checkoutID).Scan(&folderID, &reso
 		// From stage 1 a worker has the tools of a worker: the tasks of the board and the posts.
 		ToolSet: linkv1.AgentToolSet_AGENT_TOOL_SET_WORKER,
 	}
+	if mode == modeInteractive {
+		modeStart(start, mode, 1, &workerID)
+	}
 	if teamLead {
 		// A team lead has the tools of a lead, which the Teams part scopes to its team's sprints.
 		start.ToolSet = linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD
@@ -455,6 +465,9 @@ INSERT INTO agents (
 		workerID, lead.projectID, machineID, worker.Name, launch.Harness, modelID, effortID,
 		int32(permission), firstTurn, firstRevision, roleText, request.LeadID, request.Task, worker.Branch,
 		signInID, signInRevision, folderID); err != nil {
+		return StartedWorker{}, err
+	}
+	if err := saveInitialRunMode(ctx, tx, workerID, mode); err != nil {
 		return StartedWorker{}, err
 	}
 	command := &linkv1.Command{Action: &linkv1.Command_StartAgent{StartAgent: start}}

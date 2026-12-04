@@ -686,3 +686,27 @@ func requireFilteredDiagnostics(t *testing.T, f *runPeerFixture, secrets ...stri
 	f.checkOutput(t, raw)
 	checkNoFixtureSecrets(t, raw, secrets...)
 }
+
+func TestFailureDiagnosticsAreScreenedAtTheLink(t *testing.T) {
+	filter := NewOutgoingFilter()
+	const credential = "fixture-credential-with-a-sensitive-value"
+	filter.AddSecrets(credential)
+	const want = "Vendor refused [redacted]."
+	raw := "Vendor refused " + credential + "."
+	for _, event := range []*linkv1.Event{
+		{Report: &linkv1.Event_AgentStartFailed{AgentStartFailed: &linkv1.AgentStartFailed{ErrorMessage: raw}}},
+		{Report: &linkv1.Event_TurnEnded{TurnEnded: &linkv1.TurnEnded{ErrorMessage: raw}}},
+		{Report: &linkv1.Event_SignInFinished{SignInFinished: &linkv1.SignInFinished{
+			AttemptId: "11111111-1111-4111-8111-111111111111", Outcome: linkv1.SignInOutcome_SIGN_IN_OUTCOME_OTHER, ErrorMessage: raw,
+		}}},
+	} {
+		screened, err := filter.screenRunnerReport(event)
+		if err != nil {
+			t.Fatalf("the link did not accept the screened diagnostic: %v", err)
+		}
+		got := screened.GetAgentStartFailed().GetErrorMessage() + screened.GetTurnEnded().GetErrorMessage() + screened.GetSignInFinished().GetErrorMessage()
+		if got != want {
+			t.Fatal("the screened diagnostic lost the provider message or retained the credential")
+		}
+	}
+}

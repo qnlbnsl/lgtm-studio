@@ -2,9 +2,11 @@ package projects_test
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 
+	"github.com/jackc/pgx/v5"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/auth"
@@ -42,9 +44,13 @@ func TestMergeDeliveryRetainsRemoteMergeWhenLocalSyncFails(t *testing.T) {
 		outcome != linkv1.MergeProjectOutcome_MERGE_PROJECT_OUTCOME_WAITING_FOR_OWNER {
 		t.Fatalf("RequestMerge returned %s and %v.", outcome, err)
 	}
+	// The double records a command inside the worker's transaction, before it commits. A real
+	// machine receives the command only from the committed outbox, so each wait below also
+	// waits for the committed record of the command.
 	storetest.Poll(t, "the queued push", func() bool {
 		sent := f.link.sent()
-		return len(sent) > 0 && sent[0].command.GetPushBranch().GetBranch() == branch
+		return len(sent) > 0 && sent[0].command.GetPushBranch().GetBranch() == branch &&
+			f.committedCommand(t, project, "delivery_command", "delivery_phase = 'pushing'") == sent[0].id
 	})
 	push := f.link.sent()[0]
 	if err := f.db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
@@ -63,7 +69,8 @@ func TestMergeDeliveryRetainsRemoteMergeWhenLocalSyncFails(t *testing.T) {
 	}
 	storetest.Poll(t, "the sync of the remote merge", func() bool {
 		sent := f.link.sent()
-		return len(sent) > 1 && sent[1].command.GetMergeBranch().GetGithubSync().GetCommit() == merged
+		return len(sent) > 1 && sent[1].command.GetMergeBranch().GetGithubSync().GetCommit() == merged &&
+			f.committedCommand(t, project, "command_id", "state = 'merging'") == sent[1].id
 	})
 	sync := f.link.sent()[1]
 	if err := f.db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
@@ -79,6 +86,21 @@ func TestMergeDeliveryRetainsRemoteMergeWhenLocalSyncFails(t *testing.T) {
 		merge.GetDelivery().GetGithub().GetState() != "MERGED" || !strings.Contains(merge.GetLocalSync(), "left alone") {
 		t.Fatalf("The dirty checkout changed the GitHub result: %v.", merge)
 	}
+}
+
+// committedCommand reads the command that the committed merge record of the project names in
+// column, when the record matches condition, and the empty string otherwise.
+func (f *mergeFixture) committedCommand(t *testing.T, project, column, condition string) string {
+	t.Helper()
+	var id string
+	err := f.observer.QueryRow(t.Context(), "SELECT coalesce("+column+", '') FROM project_merges WHERE project_id = $1 AND "+condition, project).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ""
+	}
+	if err != nil {
+		t.Fatalf("The merge record of the project could not be read: %v", err)
+	}
+	return id
 }
 
 type reviewProvider struct {

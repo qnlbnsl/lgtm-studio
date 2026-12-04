@@ -274,6 +274,8 @@ message GroupGone {
   lgtm.link.v1.AgentReportReason reason = 1;
   // True when the group was gone before the session started.
   bool before_started = 2;
+  // The screened adapter message for a failed start, when one was supplied.
+  string error_message = 3;
 }
 
 // EndNow ends the agent at once, as a stop does, and the keeper writes the proof. It never changes.

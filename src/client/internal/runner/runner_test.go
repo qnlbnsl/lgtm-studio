@@ -198,7 +198,7 @@ func TestSprint5StartProof(t *testing.T) {
 		}, linkv1.AgentReportReason_AGENT_REPORT_REASON_FOLDER_CHANGED},
 		{"report lists a tool server", func(s acpScript, _ string) acpScript {
 			return s
-		}, linkv1.AgentReportReason_AGENT_REPORT_REASON_ADAPTER_MISSING},
+		}, linkv1.AgentReportReason_AGENT_REPORT_REASON_START_REPORT_REFUSED},
 	} {
 		t.Run("first turn: "+tc.name+" is a start failure", func(t *testing.T) {
 			f := newRunnerFixture(t, build, 1)
@@ -206,7 +206,7 @@ func TestSprint5StartProof(t *testing.T) {
 			other := f.repo(t, "other")
 			script := acpAutoScript().turn(runnerGoal)
 			switch {
-			case tc.reason == linkv1.AgentReportReason_AGENT_REPORT_REASON_ADAPTER_MISSING:
+			case tc.reason == linkv1.AgentReportReason_AGENT_REPORT_REASON_START_REPORT_REFUSED:
 				report := runnerCleanReport(dir)
 				report.Servers = []acpFields{{"name": "user-tools", "status": "connected"}}
 				script = script.startReport(acpFixtureSession, report).frame(runnerText("Unclean."))

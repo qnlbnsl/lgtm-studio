@@ -142,9 +142,11 @@ message Event {
     TestPartEnded test_part_ended = 58;
     // The source that a machine packed for a test run. Stage 2, part 11.
     TestSourcePacked test_source_packed = 59;
+    // The terminal and state of an agent's interactive keeper. The interactive run mode slice.
+    AgentTerminalReport agent_terminal = 60;
 
     // Leave 13–15 and 25–39 unassigned. Revision 4 used 24 for steering. Stage 1 used 40 to 45.
-    // Stage 2 used 46 to 59. Leave 60 onward open.
+    // Stage 2 used 46 to 59. The interactive run mode slice used 60. Leave 61 onward open.
   }
 }
 
@@ -170,7 +172,8 @@ message Facts {
   uint64 memory_bytes = 3;
   // The version of the client program. At most 64 bytes.
   string client_version = 4;
-  // The folder that holds the machine's repositories, such as "~/projects". At most 256 bytes.
+  // The display path of the workspace under the user's home, such as "~/projects".
+  // Empty for a workspace outside the home. At most 256 bytes.
   string workspace = 5;
   // How many agents the machine may run at once.
   uint32 agent_limit = 6;
@@ -259,6 +262,11 @@ message Harness {
   // The path of the harness's program, at most 1,024 bytes. Absent when the harness runs from the
   // client's cache of pinned parts. Stage 2, part 10.
   optional string path = 3;
+  // True when this client can hold the harness's own program in a keeper on this machine: the
+  // client's build has a proven native lifecycle for the pinned version, and the platform has
+  // what the keeper needs. The server offers AGENT_RUN_MODE_INTERACTIVE only then. The
+  // interactive run mode slice.
+  bool interactive = 4;
 }
 
 // Heartbeat says that the machine is there, with its load. The machine sends one every 10

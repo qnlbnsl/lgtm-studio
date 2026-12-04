@@ -14,6 +14,7 @@ import type { Terminal as XTerminal } from '@xterm/xterm';
 import * as srv from '../server/terminals';
 import { filesOffered, ordered, placeView, refKey } from '../server/checkouts';
 import { serviceSettings, settingsOffered } from '../server/settings';
+import { useAgentSessions } from './agent-session';
 
 /** One piece of a line: its text, and the classes that colour it. */
 type Seg = [text: string, classes?: string];
@@ -821,6 +822,7 @@ function serverOptions(s: State, place: srv.Place): ServerOption[] {
 }
 
 function ownerContext(terminal: srv.Terminal, attachment: srv.Attachment | undefined) {
+  if (terminal.agentId) return undefined;
   return attachment?.state === 'attached' ? attachment.ownerShellContext : attachment?.ownerShellContext ?? terminal.ownerShellContext;
 }
 
@@ -830,6 +832,7 @@ function ServerScreen({ terminal, attachment, active, onSize }: { terminal: srv.
   const screen = screenOf(terminal.id);
   const [ready, setReady] = useState(!!screen.xterm);
   const att = useRef(attachment); att.current = attachment;
+  const acceptsInput = !!attachment?.acceptsInput();
   useEffect(() => {
     if (screen.xterm) return;
     let gone = false;
@@ -845,10 +848,10 @@ function ServerScreen({ terminal, attachment, active, onSize }: { terminal: srv.
       xterm.attachCustomKeyEventHandler((e) => !(e.ctrlKey && (e.code === 'Backquote' || (e.key.toLowerCase() === 'v' && !e.altKey) || (e.key.toLowerCase() === 'c' && (e.shiftKey || xterm.hasSelection())))));
       const send = (text: string) => {
         if (screen.ctrl) { text = withCtrl(text); screen.ctrl = false; notify(); }
-        att.current?.write(text);
+        srv.attachmentOf(terminal.id)?.write(text);
       };
       xterm.onData(send);
-      xterm.onBinary((text) => att.current?.write(Uint8Array.from(text, (c) => c.charCodeAt(0) & 255)));
+      xterm.onBinary((text) => srv.attachmentOf(terminal.id)?.write(Uint8Array.from(text, (c) => c.charCodeAt(0) & 255)));
       screen.xterm = xterm;
       for (const data of screen.pending.splice(0)) xterm.write(data);
       setReady(true);
@@ -876,9 +879,9 @@ function ServerScreen({ terminal, attachment, active, onSize }: { terminal: srv.
     void document.fonts?.ready.then(fit);
     if (!matchMedia('(max-width: 860px)').matches) xterm.focus();
     return () => observer.disconnect();
-  }, [terminal.id, active, ready, termFont, attachment]);
+  }, [terminal.id, active, ready, termFont, attachment, acceptsInput]);
   // A page that does not hold the input takes no keys.
-  useEffect(() => { if (screen.xterm) screen.xterm.options.disableStdin = !(attachment?.holdsInput && attachment.state === 'attached'); });
+  useEffect(() => { if (screen.xterm) screen.xterm.options.disableStdin = !acceptsInput; });
   return <div ref={host} class="term-host" hidden={!active} aria-label={t('terminal.terminal_tab.terminal_input_for_session_label', { session_label: terminal.name })} />;
 }
 
@@ -896,6 +899,7 @@ function ServerTerminals({ s, place }: { s: State; place: srv.Place }) {
   const remembered = chosen.get(key) ?? persist<string | null>('termActive:' + key, null);
   const sess = list?.find((x) => x.id === remembered) ?? list?.find((x) => x.state === srv.TerminalState.OPEN) ?? list?.[0];
   const select = (id: string) => { chosen.set(key, id); remember('termActive:' + key, id); redraw((n) => n + 1); };
+  const interactive = useAgentSessions(s, place, list, select);
   const openIds = (list ?? []).filter((x) => x.state === srv.TerminalState.OPEN).map((x) => x.id);
 
   // The page attaches to every open terminal of the place while the panel is shown, and leaves them when it closes.
@@ -940,8 +944,8 @@ function ServerTerminals({ s, place }: { s: State; place: srv.Place }) {
   const pasteOpening = useRef(false);
   useEffect(() => {
     if (!('projectId' in place) || !srv.pasteWaiting(place) || !list || off) return;
-    const ready = (x: srv.Terminal) => { const a = srv.attachmentOf(x.id); return a && a.state === 'attached' && a.holdsInput ? a : undefined; };
-    const open = list.filter((x) => x.state === srv.TerminalState.OPEN);
+    const ready = (x: srv.Terminal) => { const a = srv.attachmentOf(x.id); return !x.agentId && a?.acceptsInput() ? a : undefined; };
+    const open = list.filter((x) => !x.agentId && x.state === srv.TerminalState.OPEN);
     const target = (sess && ready(sess) ? sess : open.find((x) => ready(x)));
     if (target) {
       const text = srv.takePaste(place);
@@ -971,6 +975,8 @@ function ServerTerminals({ s, place }: { s: State; place: srv.Place }) {
     onOpen={(value) => { const option = options.find((o) => o.value === value); if (option) void open(option.place); }} />;
   if (!sess) {
     return <div class="term">
+      {interactive.menu && <div class="term-tabs">{interactive.menu}</div>}
+      {interactive.orphaned}
       <div class="term-none">
         <Icon name="square-terminal" size={22} class="faint" />
         <strong>{t('terminal.terminal_tab.no_open_sessions')}</strong>
@@ -991,8 +997,9 @@ function ServerTerminals({ s, place }: { s: State; place: srv.Place }) {
   const exit = att?.exitCode ?? sess.exitCode;
   const offline = !ended && !!m && m.status !== 'online';
   const reconnecting = !ended && !offline && att?.state === 'reconnecting';
-  const watching = !ended && att?.state === 'attached' && !att.holdsInput;
-  const live = !ended && att?.state === 'attached' && att.holdsInput;
+  const live = !ended && !!att?.acceptsInput();
+  const watching = !ended && att?.state === 'attached' && !live;
+  const agentStatus = !ended && interactive.statusOf(sess);
   const running = !ended && !offline && att?.state === 'attached' && shell?.command;
   const dotOf = (x: srv.Terminal) => {
     const a = srv.attachmentOf(x.id);
@@ -1043,16 +1050,17 @@ function ServerTerminals({ s, place }: { s: State; place: srv.Place }) {
     <div class="term-tabs">
       <div class="term-tablist" role="tablist" aria-label={t('terminal.terminal_tab.terminal_sessions')}>
         {list.map((x) => <div key={x.id} class={cx('term-tab', x.id === sess.id && 'on')}>
-          <button type="button" role="tab" aria-selected={x.id === sess.id} class="term-tab-main" onClick={() => select(x.id)} onDblClick={() => rename(x)} title={ownerContext(x, srv.attachmentOf(x.id))?.directory}>
+          <button type="button" role="tab" aria-selected={x.id === sess.id} class="term-tab-main" onClick={() => select(x.id)} onDblClick={x.agentId ? undefined : () => rename(x)} title={ownerContext(x, srv.attachmentOf(x.id))?.directory}>
             <i class={cx('dot', dotOf(x))} />
             <span class="truncate">{x.name}</span>
           </button>
-          <button type="button" class="icon-btn sm term-tab-x" aria-label={t('terminal.terminal_tab.close_session_label_2', { session_label: x.name })} onClick={() => void close(x)}>
+          {!x.agentId && <button type="button" class="icon-btn sm term-tab-x" aria-label={t('terminal.terminal_tab.close_session_label_2', { session_label: x.name })} onClick={() => void close(x)}>
             <Icon name="x" size={12} />
-          </button>
+          </button>}
         </div>)}
       </div>
       {launch('icon-btn', true)}
+      {interactive.menu}
       <span class="grow" />
       <div class="term-tools">
         <div class="term-font not-phone" role="group" aria-label={t('terminal.terminal_tab.text_size')}>
@@ -1065,16 +1073,17 @@ function ServerTerminals({ s, place }: { s: State; place: srv.Place }) {
           </button>
         </div>
         <Menu class="icon-btn" label={t('terminal.terminal_tab.session_actions')} align="end" width={230} trigger={<Icon name="ellipsis" size={16} />} items={[
-          { label: t('terminal.terminal_tab.rename_session'), icon: 'pencil', disabled: ended, onSelect: () => rename(sess) },
+          ...(!sess.agentId ? [{ label: t('terminal.terminal_tab.rename_session'), icon: 'pencil', disabled: ended, onSelect: () => rename(sess) }] : []),
           { label: t('terminal.terminal_tab.copy_all_output'), icon: 'copy', onSelect: copyAll },
           { label: t('terminal.terminal_tab.clear_scrollback'), icon: 'rotate-ccw', disabled: !screen.xterm || screen.xterm.buffer.active.type === 'alternate', onSelect: () => screen.xterm?.clear() },
           ...(phone ? [{ sep: true }, { label: t('terminal.terminal_tab.larger_text'), icon: 'plus', disabled: termFont >= 18, onSelect: () => setFont(termFont + 1) }, { label: t('terminal.terminal_tab.smaller_text'), icon: 'minus', disabled: termFont <= 11, onSelect: () => setFont(termFont - 1) }] : []),
-          { sep: true },
-          { label: t('terminal.terminal_tab.close_session'), icon: 'x', danger: true, onSelect: () => void close(sess) },
+          ...(!sess.agentId ? [{ sep: true }, { label: t('terminal.terminal_tab.close_session'), icon: 'x', danger: true, onSelect: () => void close(sess) }] : []),
         ]} />
       </div>
     </div>
-    {watching && <div class="term-bar watch" role="status">
+    {interactive.orphaned}
+    {agentStatus}
+    {watching && (!sess.agentId || interactive.ownerControls(sess)) && <div class="term-bar watch" role="status">
       <Icon name="monitor" size={14} />
       <span class="grow">{t('terminals.another_page')}</span>
       <button type="button" class="btn sm" onClick={takeOver}>{t('terminal.terminal_tab.take_over')}</button>

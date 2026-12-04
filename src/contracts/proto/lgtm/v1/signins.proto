@@ -162,6 +162,8 @@ message SignInAttempt {
   optional string user_code = 5;
   // When the attempt expires.
   google.protobuf.Timestamp expires_at = 6;
+  // The screened vendor error message, when the attempt failed and the vendor supplied one.
+  string error_message = 7;
 }
 
 // SignInAttemptState is where an attempt is.

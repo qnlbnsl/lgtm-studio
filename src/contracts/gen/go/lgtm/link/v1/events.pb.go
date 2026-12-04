@@ -230,6 +230,7 @@ type Event struct {
 	//	*Event_TestResults
 	//	*Event_TestPartEnded
 	//	*Event_TestSourcePacked
+	//	*Event_AgentTerminal
 	Report        isEvent_Report `protobuf_oneof:"report"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -574,6 +575,15 @@ func (x *Event) GetTestSourcePacked() *TestSourcePacked {
 	return nil
 }
 
+func (x *Event) GetAgentTerminal() *AgentTerminalReport {
+	if x != nil {
+		if x, ok := x.Report.(*Event_AgentTerminal); ok {
+			return x.AgentTerminal
+		}
+	}
+	return nil
+}
+
 type isEvent_Report interface {
 	isEvent_Report()
 }
@@ -738,6 +748,11 @@ type Event_TestSourcePacked struct {
 	TestSourcePacked *TestSourcePacked `protobuf:"bytes,59,opt,name=test_source_packed,json=testSourcePacked,proto3,oneof"`
 }
 
+type Event_AgentTerminal struct {
+	// The terminal and state of an agent's interactive keeper. The interactive run mode slice.
+	AgentTerminal *AgentTerminalReport `protobuf:"bytes,60,opt,name=agent_terminal,json=agentTerminal,proto3,oneof"`
+}
+
 func (*Event_Facts) isEvent_Report() {}
 
 func (*Event_HarnessesFound) isEvent_Report() {}
@@ -802,6 +817,8 @@ func (*Event_TestPartEnded) isEvent_Report() {}
 
 func (*Event_TestSourcePacked) isEvent_Report() {}
 
+func (*Event_AgentTerminal) isEvent_Report() {}
+
 // EventAck tells the machine which events it may forget.
 //
 // The server sends it on the stream that sent the event. A next event is acknowledged only
@@ -865,7 +882,8 @@ type Facts struct {
 	MemoryBytes uint64 `protobuf:"varint,3,opt,name=memory_bytes,json=memoryBytes,proto3" json:"memory_bytes,omitempty"`
 	// The version of the client program. At most 64 bytes.
 	ClientVersion string `protobuf:"bytes,4,opt,name=client_version,json=clientVersion,proto3" json:"client_version,omitempty"`
-	// The folder that holds the machine's repositories, such as "~/projects". At most 256 bytes.
+	// The display path of the workspace under the user's home, such as "~/projects".
+	// Empty for a workspace outside the home. At most 256 bytes.
 	Workspace string `protobuf:"bytes,5,opt,name=workspace,proto3" json:"workspace,omitempty"`
 	// How many agents the machine may run at once.
 	AgentLimit uint32 `protobuf:"varint,6,opt,name=agent_limit,json=agentLimit,proto3" json:"agent_limit,omitempty"`
@@ -1245,7 +1263,12 @@ type Harness struct {
 	Version *string `protobuf:"bytes,2,opt,name=version,proto3,oneof" json:"version,omitempty"`
 	// The path of the harness's program, at most 1,024 bytes. Absent when the harness runs from the
 	// client's cache of pinned parts. Stage 2, part 10.
-	Path          *string `protobuf:"bytes,3,opt,name=path,proto3,oneof" json:"path,omitempty"`
+	Path *string `protobuf:"bytes,3,opt,name=path,proto3,oneof" json:"path,omitempty"`
+	// True when this client can hold the harness's own program in a keeper on this machine: the
+	// client's build has a proven native lifecycle for the pinned version, and the platform has
+	// what the keeper needs. The server offers AGENT_RUN_MODE_INTERACTIVE only then. The
+	// interactive run mode slice.
+	Interactive   bool `protobuf:"varint,4,opt,name=interactive,proto3" json:"interactive,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1299,6 +1322,13 @@ func (x *Harness) GetPath() string {
 		return *x.Path
 	}
 	return ""
+}
+
+func (x *Harness) GetInteractive() bool {
+	if x != nil {
+		return x.Interactive
+	}
+	return false
 }
 
 // Heartbeat says that the machine is there, with its load. The machine sends one every 10
@@ -1402,7 +1432,7 @@ var File_lgtm_link_v1_events_proto protoreflect.FileDescriptor
 
 const file_lgtm_link_v1_events_proto_rawDesc = "" +
 	"\n" +
-	"\x19lgtm/link/v1/events.proto\x12\flgtm.link.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1algtm/link/v1/actions.proto\x1a\x19lgtm/link/v1/agents.proto\x1a\x1algtm/link/v1/folders.proto\x1a\x1blgtm/link/v1/previews.proto\x1a\x1blgtm/link/v1/requests.proto\x1a\x1algtm/link/v1/signins.proto\x1a\x18lgtm/link/v1/tests.proto\x1a\x18lgtm/link/v1/usage.proto\"\xd9\x12\n" +
+	"\x19lgtm/link/v1/events.proto\x12\flgtm.link.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1algtm/link/v1/actions.proto\x1a\x19lgtm/link/v1/agents.proto\x1a\x1algtm/link/v1/folders.proto\x1a\x1blgtm/link/v1/previews.proto\x1a\x1blgtm/link/v1/requests.proto\x1a\x1algtm/link/v1/signins.proto\x1a\x18lgtm/link/v1/tests.proto\x1a\x18lgtm/link/v1/usage.proto\"\xa5\x13\n" +
 	"\x05Event\x12\x16\n" +
 	"\x06number\x18\x01 \x01(\x04R\x06number\x12;\n" +
 	"\vhappened_at\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
@@ -1443,7 +1473,8 @@ const file_lgtm_link_v1_events_proto_rawDesc = "" +
 	"\ftests_listed\x188 \x01(\v2\x19.lgtm.link.v1.TestsListedH\x00R\vtestsListed\x12>\n" +
 	"\ftest_results\x189 \x01(\v2\x19.lgtm.link.v1.TestResultsH\x00R\vtestResults\x12E\n" +
 	"\x0ftest_part_ended\x18: \x01(\v2\x1b.lgtm.link.v1.TestPartEndedH\x00R\rtestPartEnded\x12N\n" +
-	"\x12test_source_packed\x18; \x01(\v2\x1e.lgtm.link.v1.TestSourcePackedH\x00R\x10testSourcePackedB\b\n" +
+	"\x12test_source_packed\x18; \x01(\v2\x1e.lgtm.link.v1.TestSourcePackedH\x00R\x10testSourcePacked\x12J\n" +
+	"\x0eagent_terminal\x18< \x01(\v2!.lgtm.link.v1.AgentTerminalReportH\x00R\ragentTerminalB\b\n" +
 	"\x06report\"$\n" +
 	"\bEventAck\x12\x18\n" +
 	"\athrough\x18\x01 \x01(\x04R\athrough\"\xe4\x02\n" +
@@ -1482,11 +1513,12 @@ const file_lgtm_link_v1_events_proto_rawDesc = "" +
 	"\aharness\x18\x01 \x01(\tR\aharness\x12\x16\n" +
 	"\x06output\x18\x02 \x01(\fR\x06output\"E\n" +
 	"\x0eHarnessesFound\x123\n" +
-	"\tharnesses\x18\x01 \x03(\v2\x15.lgtm.link.v1.HarnessR\tharnesses\"j\n" +
+	"\tharnesses\x18\x01 \x03(\v2\x15.lgtm.link.v1.HarnessR\tharnesses\"\x8c\x01\n" +
 	"\aHarness\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1d\n" +
 	"\aversion\x18\x02 \x01(\tH\x00R\aversion\x88\x01\x01\x12\x17\n" +
-	"\x04path\x18\x03 \x01(\tH\x01R\x04path\x88\x01\x01B\n" +
+	"\x04path\x18\x03 \x01(\tH\x01R\x04path\x88\x01\x01\x12 \n" +
+	"\vinteractive\x18\x04 \x01(\bR\vinteractiveB\n" +
 	"\n" +
 	"\b_versionB\a\n" +
 	"\x05_path\"\x80\x01\n" +
@@ -1564,6 +1596,7 @@ var file_lgtm_link_v1_events_proto_goTypes = []any{
 	(*TestResults)(nil),           // 39: lgtm.link.v1.TestResults
 	(*TestPartEnded)(nil),         // 40: lgtm.link.v1.TestPartEnded
 	(*TestSourcePacked)(nil),      // 41: lgtm.link.v1.TestSourcePacked
+	(*AgentTerminalReport)(nil),   // 42: lgtm.link.v1.AgentTerminalReport
 }
 var file_lgtm_link_v1_events_proto_depIdxs = []int32{
 	12, // 0: lgtm.link.v1.Event.happened_at:type_name -> google.protobuf.Timestamp
@@ -1599,17 +1632,18 @@ var file_lgtm_link_v1_events_proto_depIdxs = []int32{
 	39, // 30: lgtm.link.v1.Event.test_results:type_name -> lgtm.link.v1.TestResults
 	40, // 31: lgtm.link.v1.Event.test_part_ended:type_name -> lgtm.link.v1.TestPartEnded
 	41, // 32: lgtm.link.v1.Event.test_source_packed:type_name -> lgtm.link.v1.TestSourcePacked
-	5,  // 33: lgtm.link.v1.Facts.isolation:type_name -> lgtm.link.v1.Isolation
-	0,  // 34: lgtm.link.v1.Isolation.kind:type_name -> lgtm.link.v1.IsolationKind
-	1,  // 35: lgtm.link.v1.Isolation.state:type_name -> lgtm.link.v1.IsolationState
-	6,  // 36: lgtm.link.v1.Isolation.limits:type_name -> lgtm.link.v1.IsolationLimits
-	1,  // 37: lgtm.link.v1.Isolation.private_network:type_name -> lgtm.link.v1.IsolationState
-	9,  // 38: lgtm.link.v1.HarnessesFound.harnesses:type_name -> lgtm.link.v1.Harness
-	39, // [39:39] is the sub-list for method output_type
-	39, // [39:39] is the sub-list for method input_type
-	39, // [39:39] is the sub-list for extension type_name
-	39, // [39:39] is the sub-list for extension extendee
-	0,  // [0:39] is the sub-list for field type_name
+	42, // 33: lgtm.link.v1.Event.agent_terminal:type_name -> lgtm.link.v1.AgentTerminalReport
+	5,  // 34: lgtm.link.v1.Facts.isolation:type_name -> lgtm.link.v1.Isolation
+	0,  // 35: lgtm.link.v1.Isolation.kind:type_name -> lgtm.link.v1.IsolationKind
+	1,  // 36: lgtm.link.v1.Isolation.state:type_name -> lgtm.link.v1.IsolationState
+	6,  // 37: lgtm.link.v1.Isolation.limits:type_name -> lgtm.link.v1.IsolationLimits
+	1,  // 38: lgtm.link.v1.Isolation.private_network:type_name -> lgtm.link.v1.IsolationState
+	9,  // 39: lgtm.link.v1.HarnessesFound.harnesses:type_name -> lgtm.link.v1.Harness
+	40, // [40:40] is the sub-list for method output_type
+	40, // [40:40] is the sub-list for method input_type
+	40, // [40:40] is the sub-list for extension type_name
+	40, // [40:40] is the sub-list for extension extendee
+	0,  // [0:40] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_link_v1_events_proto_init() }
@@ -1658,6 +1692,7 @@ func file_lgtm_link_v1_events_proto_init() {
 		(*Event_TestResults)(nil),
 		(*Event_TestPartEnded)(nil),
 		(*Event_TestSourcePacked)(nil),
+		(*Event_AgentTerminal)(nil),
 	}
 	file_lgtm_link_v1_events_proto_msgTypes[2].OneofWrappers = []any{}
 	file_lgtm_link_v1_events_proto_msgTypes[3].OneofWrappers = []any{}

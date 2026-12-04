@@ -47,6 +47,9 @@ message lgtm.v1.Agent
   28 requested_model_id string optional
   29 requested_effort_id string optional
   30 context lgtm.v1.ContextUse
+  31 run_mode lgtm.v1.RunMode
+  32 control lgtm.v1.AgentControl
+  33 control_revision uint64
 enum lgtm.v1.AgentRole
   0 AGENT_ROLE_UNSPECIFIED
   1 AGENT_ROLE_PROJECT_LEAD
@@ -91,6 +94,7 @@ enum lgtm.v1.AgentFailureReason
   22 AGENT_FAILURE_REASON_ACCOUNT_CHANGED
   23 AGENT_FAILURE_REASON_ISOLATION_UNAVAILABLE
   24 AGENT_FAILURE_REASON_MEMORY_LIMIT
+  25 AGENT_FAILURE_REASON_START_REPORT_REFUSED
 message lgtm.v1.WatchThreadRequest
   1 agent_id string
 message lgtm.v1.WatchThreadResponse
@@ -182,6 +186,7 @@ message lgtm.v1.HarnessChoice
   4 description lgtm.v1.HarnessDescription oneof=result
   5 failure lgtm.v1.HarnessDescriptionFailure oneof=result
   6 sign_in_id string optional
+  7 interactive_support lgtm.v1.InteractiveSupport
 message lgtm.v1.HarnessDescription
   1 adapter_version string
   2 signed_in bool
@@ -308,6 +313,33 @@ enum lgtm.v1.AttachmentKind
   2 ATTACHMENT_KIND_FILE
 rpc lgtm.v1.AgentService.SetAgentChoices lgtm.v1.SetAgentChoicesRequest lgtm.v1.SetAgentChoicesResponse
 rpc lgtm.v1.AgentService.CompactAgent lgtm.v1.CompactAgentRequest lgtm.v1.CompactAgentResponse
+rpc lgtm.v1.AgentService.TakeOverAgent lgtm.v1.TakeOverAgentRequest lgtm.v1.TakeOverAgentResponse
+rpc lgtm.v1.AgentService.GiveBackAgent lgtm.v1.GiveBackAgentRequest lgtm.v1.GiveBackAgentResponse
+message lgtm.v1.TakeOverAgentRequest
+  1 agent_id string
+  2 control_revision uint64
+message lgtm.v1.TakeOverAgentResponse
+  1 control_revision uint64
+message lgtm.v1.GiveBackAgentRequest
+  1 agent_id string
+  2 control_revision uint64
+  3 run_mode lgtm.v1.RunMode
+message lgtm.v1.GiveBackAgentResponse
+  1 control_revision uint64
+enum lgtm.v1.AgentControl
+  0 AGENT_CONTROL_UNSPECIFIED
+  1 AGENT_CONTROL_AGENT
+  2 AGENT_CONTROL_TAKING_OVER
+  3 AGENT_CONTROL_OWNER
+  4 AGENT_CONTROL_GIVING_BACK
+  5 AGENT_CONTROL_TAKE_OVER_FAILED
+  6 AGENT_CONTROL_GIVE_BACK_FAILED
+enum lgtm.v1.InteractiveSupport
+  0 INTERACTIVE_SUPPORT_UNSPECIFIED
+  1 INTERACTIVE_SUPPORT_AVAILABLE
+  2 INTERACTIVE_SUPPORT_HARNESS_UNPROVEN
+  3 INTERACTIVE_SUPPORT_MACHINE_UNSUPPORTED
+  4 INTERACTIVE_SUPPORT_NO_MACHINE
 connect AgentServiceWatchAgentsProcedure /lgtm.v1.AgentService/WatchAgents
 connect AgentServiceWatchThreadProcedure /lgtm.v1.AgentService/WatchThread
 connect AgentServiceWatchHarnessChoicesProcedure /lgtm.v1.AgentService/WatchHarnessChoices
@@ -320,3 +352,5 @@ connect AgentServiceGetToolOutputProcedure /lgtm.v1.AgentService/GetToolOutput
 connect AgentServiceSetAgentLevelProcedure /lgtm.v1.AgentService/SetAgentLevel
 connect AgentServiceSetAgentChoicesProcedure /lgtm.v1.AgentService/SetAgentChoices
 connect AgentServiceCompactAgentProcedure /lgtm.v1.AgentService/CompactAgent
+connect AgentServiceTakeOverAgentProcedure /lgtm.v1.AgentService/TakeOverAgent
+connect AgentServiceGiveBackAgentProcedure /lgtm.v1.AgentService/GiveBackAgent

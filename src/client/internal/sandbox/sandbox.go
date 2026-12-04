@@ -171,7 +171,65 @@ func TempFolder(state, startID string) string {
 // RemoveTempFolder removes the temporary folder of a start after the guard proved its end (rule 23).
 // A folder that is already gone is not an error.
 func RemoveTempFolder(state, startID string) error {
-	return os.RemoveAll(TempFolder(state, startID))
+	root, err := openTempRoot(state, false)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	return root.RemoveAll(filepath.Base(TempFolder(state, startID)))
+}
+
+func prepareTempFolder(state, path string) error {
+	root, err := openTempRoot(state, true)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	name := filepath.Base(path)
+	if err := root.Mkdir(name, 0o700); err != nil && !errors.Is(err, os.ErrExist) {
+		return err
+	}
+	return checkTempDirectory(root, name)
+}
+
+// openTempRoot holds the temporary parent so cleanup cannot follow a path replaced by a link.
+func openTempRoot(state string, create bool) (*os.Root, error) {
+	root, err := os.OpenRoot(state)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	if err := checkTempDirectory(root, folderName); err != nil {
+		return nil, err
+	}
+	box, err := root.OpenRoot(folderName)
+	if err != nil {
+		return nil, err
+	}
+	defer box.Close()
+	if create {
+		if err := box.Mkdir(tempName, 0o700); err != nil && !errors.Is(err, os.ErrExist) {
+			return nil, err
+		}
+	}
+	if err := checkTempDirectory(box, tempName); err != nil {
+		return nil, err
+	}
+	return box.OpenRoot(tempName)
+}
+
+func checkTempDirectory(root *os.Root, name string) error {
+	info, err := root.Lstat(name)
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() || info.Mode().Perm() != 0o700 {
+		return errors.New("sandbox: temporary directory is not private")
+	}
+	return nil
 }
 
 // prepareFolder makes a folder private to the owner, with its parents, when it is missing.

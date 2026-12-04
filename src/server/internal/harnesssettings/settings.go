@@ -34,7 +34,10 @@ func checkSettings(settings *webv1.HarnessSettings) (*webv1.HarnessSettings, err
 		}
 		switch row.GetRunMode() {
 		case webv1.RunMode_RUN_MODE_INTERACTIVE:
-			return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("Not built yet."))
+			if !nativeLifecycleProven(harness) {
+				return nil, connect.NewError(connect.CodeFailedPrecondition, errUnprovenHarness)
+			}
+			rows[harness] = row
 		case webv1.RunMode_RUN_MODE_UNSPECIFIED, webv1.RunMode_RUN_MODE_ACP:
 			rows[harness] = row
 		default:
@@ -47,6 +50,9 @@ func checkSettings(settings *webv1.HarnessSettings) (*webv1.HarnessSettings, err
 		row := &webv1.HarnessDefault{Harness: harness, RunMode: webv1.RunMode_RUN_MODE_ACP}
 		if saved := rows[harness]; saved != nil {
 			row.ModelId, row.EffortId = saved.ModelId, saved.EffortId
+			if saved.GetRunMode() == webv1.RunMode_RUN_MODE_INTERACTIVE {
+				row.RunMode = saved.GetRunMode()
+			}
 		}
 		out.Harnesses = append(out.Harnesses, row)
 	}
@@ -69,13 +75,17 @@ func readSettings(ctx context.Context, q querier) (*webv1.HarnessSettings, error
 	return checkSettings(settings)
 }
 
-// Defaults reads the start defaults for one harness. An earlier store schema has no overrides.
-func Defaults(ctx context.Context, q querier, harness string) (selection.Choice, error) {
+func readInstalledSettings(ctx context.Context, q querier) (*webv1.HarnessSettings, error) {
 	var installed bool
 	if err := q.QueryRow(ctx, "SELECT to_regclass('harness_settings') IS NOT NULL").Scan(&installed); err != nil || !installed {
-		return selection.Choice{}, err
+		return nil, err
 	}
-	settings, err := readSettings(ctx, q)
+	return readSettings(ctx, q)
+}
+
+// Defaults reads the model and effort defaults for one harness.
+func Defaults(ctx context.Context, q querier, harness string) (selection.Choice, error) {
+	settings, err := readInstalledSettings(ctx, q)
 	if err != nil {
 		return selection.Choice{}, err
 	}

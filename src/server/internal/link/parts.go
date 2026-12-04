@@ -54,6 +54,7 @@ type ReportKind string
 
 const (
 	ReportFolderSeen       ReportKind = "folder_seen"
+	ReportAgentTerminal    ReportKind = "agent_terminal"
 	ReportAgentStarted     ReportKind = "agent_started"
 	ReportAgentStartFailed ReportKind = "agent_start_failed"
 	ReportThreadOutput     ReportKind = "thread_output"

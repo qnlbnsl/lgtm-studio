@@ -97,8 +97,12 @@ type Terminal struct {
 	ExitCode *int32 `protobuf:"varint,8,opt,name=exit_code,json=exitCode,proto3,oneof" json:"exit_code,omitempty"`
 	// The last owner shell snapshot, when available.
 	OwnerShellContext *OwnerShellContext `protobuf:"bytes,9,opt,name=owner_shell_context,json=ownerShellContext,proto3" json:"owner_shell_context,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	// The agent whose session this terminal shows: the harness's own program, held by the agent's
+	// keeper in its worktree. Set only by the server. Absent for an owner's terminal, whatever its
+	// name or place. The interactive run mode slice.
+	AgentId       *string `protobuf:"bytes,10,opt,name=agent_id,json=agentId,proto3,oneof" json:"agent_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Terminal) Reset() {
@@ -192,6 +196,13 @@ func (x *Terminal) GetOwnerShellContext() *OwnerShellContext {
 		return x.OwnerShellContext
 	}
 	return nil
+}
+
+func (x *Terminal) GetAgentId() string {
+	if x != nil && x.AgentId != nil {
+		return *x.AgentId
+	}
+	return ""
 }
 
 // OwnerShellContext holds the last screened labels from the owner shell.
@@ -1603,7 +1614,7 @@ var File_lgtm_v1_terminals_proto protoreflect.FileDescriptor
 
 const file_lgtm_v1_terminals_proto_rawDesc = "" +
 	"\n" +
-	"\x17lgtm/v1/terminals.proto\x12\algtm.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x17lgtm/v1/checkouts.proto\x1a\x14lgtm/v1/common.proto\"\xff\x02\n" +
+	"\x17lgtm/v1/terminals.proto\x12\algtm.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x17lgtm/v1/checkouts.proto\x1a\x14lgtm/v1/common.proto\"\xac\x03\n" +
 	"\bTerminal\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12,\n" +
@@ -1613,9 +1624,12 @@ const file_lgtm_v1_terminals_proto_rawDesc = "" +
 	"\x05state\x18\x06 \x01(\x0e2\x16.lgtm.v1.TerminalStateR\x05state\x127\n" +
 	"\topened_at\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\bopenedAt\x12 \n" +
 	"\texit_code\x18\b \x01(\x05H\x00R\bexitCode\x88\x01\x01\x12J\n" +
-	"\x13owner_shell_context\x18\t \x01(\v2\x1a.lgtm.v1.OwnerShellContextR\x11ownerShellContextB\f\n" +
+	"\x13owner_shell_context\x18\t \x01(\v2\x1a.lgtm.v1.OwnerShellContextR\x11ownerShellContext\x12\x1e\n" +
+	"\bagent_id\x18\n" +
+	" \x01(\tH\x01R\aagentId\x88\x01\x01B\f\n" +
 	"\n" +
-	"_exit_code\"\xc6\x01\n" +
+	"_exit_codeB\v\n" +
+	"\t_agent_id\"\xc6\x01\n" +
 	"\x11OwnerShellContext\x12\x1c\n" +
 	"\tdirectory\x18\x01 \x01(\tR\tdirectory\x12\x18\n" +
 	"\x06branch\x18\x02 \x01(\tH\x00R\x06branch\x12%\n" +

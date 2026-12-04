@@ -31,7 +31,7 @@ func TestOutgoingDirectScreeningWaitsAndResumes(t *testing.T) {
 	const replacement = "direct.replacement.fixture"
 	ctx, cancel := context.WithCancel(appContext(t))
 	defer cancel()
-	opts, _ := appOptions(t)
+	opts, _ := appOptionsIn(t, privateScanRoot(t))
 	opts.Version = "client-" + replacement + "-end"
 	credentials := defaultOutgoingCredentials(t, opts, initial)
 	bin := filepath.Join(opts.Getenv("HOME"), "fixture-bin")

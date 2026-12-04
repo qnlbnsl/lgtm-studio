@@ -1000,18 +1000,6 @@ function App() {
   useEffect(() => { if (s.server.repositoryMode && s.session.status === 'in' && s.server.synced && top !== 'setup' && serverFirstRunOpens(s)) go('/setup'); });
   // The live website opens Home once the engine says this browser is signed in.
   useEffect(() => { if (live.on && s.session.status === 'in' && (route.parts[0] === 'login' || s.session.firstRun && route.parts[0] !== 'setup')) go(s.session.firstRun ? '/setup' : '/home'); }, [s.session.status, s.session.firstRun, route.path]);
-  const setupHash = useRef<string | null>(null);
-  useLayoutEffect(() => {
-    // Login normally opens Home. Keep the setup address when that sign-in completes.
-    if (s.server.repositoryMode && s.session.status !== 'in' && top === 'setup') {
-      setupHash.current = location.hash;
-      return;
-    }
-    if (s.server.repositoryMode && s.session.status === 'in' && top === 'setup' && setupHash.current && location.hash === '#/home') {
-      history.replaceState(history.state, '', setupHash.current);
-    }
-    setupHash.current = null;
-  }, [s.server.repositoryMode, s.session.status, route]);
   // Every screen that reads a team names it, so a server's teams stay open for every project.
   useWorkspaceTeams(s);
   // A signed-in page reads the server's records before it shows a screen that needs them.

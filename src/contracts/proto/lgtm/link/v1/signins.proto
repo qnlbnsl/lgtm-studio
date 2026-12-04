@@ -95,9 +95,11 @@ message SignInFinished {
   string attempt_id = 1;
   // How the attempt ended.
   SignInOutcome outcome = 2;
+  // The vendor’s error message on failure, screened for secrets, at most 1,024 bytes.
+  string error_message = 3;
 }
 
-// SignInOutcome is the end of an attempt, from a fixed list. The vendor's text stays on the machine.
+// SignInOutcome is the end of an attempt, from a fixed list. A failure may include the screened vendor message.
 enum SignInOutcome {
   SIGN_IN_OUTCOME_UNSPECIFIED = 0;
   // The machine signed in and sent the result with PutSignIn.

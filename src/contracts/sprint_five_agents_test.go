@@ -33,17 +33,19 @@ func TestSprintFiveAgentService(t *testing.T) {
 
 	t.Run("procedures and records", func(t *testing.T) {
 		// Sprint 6 added ResumeAgent, ListThreadItems and GetToolOutput to the six of sprint 5, and stage 1 added SetAgentLevel.
-		// Stage 2 added SetAgentChoices and CompactAgent.
-		if service.Methods().Len() != 12 {
-			t.Errorf("AgentService must declare twelve procedures, found %d", service.Methods().Len())
+		// Stage 2 added SetAgentChoices and CompactAgent, and the interactive run mode slice added
+		// TakeOverAgent and GiveBackAgent.
+		if service.Methods().Len() != 14 {
+			t.Errorf("AgentService must declare fourteen procedures, found %d", service.Methods().Len())
 		}
 		imports := service.ParentFile().Imports()
 		paths := make(map[string]bool)
 		for i := 0; i < imports.Len(); i++ {
 			paths[imports.Get(i).Path()] = true
 		}
-		if imports.Len() != 2 || !paths["lgtm/v1/common.proto"] || !paths["google/protobuf/timestamp.proto"] {
-			t.Error("agents.proto must import exactly common.proto and the standard timestamp")
+		if imports.Len() != 3 || !paths["lgtm/v1/common.proto"] || !paths["google/protobuf/timestamp.proto"] ||
+			!paths["lgtm/v1/harness_settings.proto"] {
+			t.Error("agents.proto must import exactly common.proto, harness_settings.proto and the standard timestamp")
 		}
 		got, golden := describe(t, agentGolden)
 		want, routes, found := strings.Cut(golden, "\nconnect ")

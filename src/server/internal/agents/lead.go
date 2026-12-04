@@ -91,6 +91,17 @@ func (s *Service) CreateLead(ctx context.Context, tx *store.Tx, lead *webv1.Agen
 	if signIn != nil {
 		signInRevision = &signIn.Revision
 	}
+	mode, err := harnesssettings.DefaultRunMode(ctx, tx, lead.GetClientId(), lead.GetHarness())
+	if err != nil {
+		if errors.Is(err, harnesssettings.ErrInteractiveUnavailable) {
+			return projects.ErrLeadInteractiveUnavailable
+		}
+		return err
+	}
+	if mode == modeInteractive {
+		lead.RunMode = mode
+		lead.ControlRevision = 1
+	}
 	const firstTurn, firstRevision int64 = 1, 1
 	_, err = tx.Exec(ctx, `
 INSERT INTO agents (
@@ -102,6 +113,9 @@ INSERT INTO agents (
 		lead.ModelId, lead.EffortId, int32(lead.GetPermissionLevel()), firstTurn, firstRevision, lead.Branch,
 		lead.SignInId, signInRevision)
 	if err != nil {
+		return err
+	}
+	if err := saveInitialRunMode(ctx, tx, lead.GetId(), mode); err != nil {
 		return err
 	}
 	if err := tx.RecordOnce(store.ChangeRef{Topic: "agents", Key: lead.GetId(), Change: store.Saved}); err != nil {

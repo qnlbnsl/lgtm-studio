@@ -284,6 +284,13 @@ func cacheCodexSession(stateDir, signInID string, response *linkv1.GetSignInResp
 // uses links to its session folder. A key uses the app-server's process-local store.
 // The owner's folder itself never becomes the target of a link (rule 67).
 func prepareCodexHome(home, session string, key bool) error {
+	// Global instructions reach the start in its system prompt. Earlier starts can leave files
+	// in the persistent home, so remove anything Codex would read as a global instruction file.
+	for _, name := range []string{"AGENTS.md", "AGENTS.override.md"} {
+		if os.RemoveAll(filepath.Join(home, name)) != nil {
+			return errHarnessHome
+		}
+	}
 	config := codexHomeConfig
 	if key {
 		config = codexKeyConfig
@@ -294,15 +301,8 @@ func prepareCodexHome(home, session string, key bool) error {
 	for _, name := range []string{codexAuthName, codexLockName} {
 		path := filepath.Join(home, name)
 		if session == "" {
-			info, err := os.Lstat(path)
-			switch {
-			case errors.Is(err, os.ErrNotExist):
-			case err != nil:
+			if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 				return errHarnessHome
-			case info.Mode()&os.ModeSymlink != 0 || key:
-				if (!info.Mode().IsRegular() && info.Mode()&os.ModeSymlink == 0) || os.Remove(path) != nil {
-					return errHarnessHome
-				}
 			}
 			continue
 		}
@@ -423,9 +423,9 @@ func validCodexSignInBegin(request *linkv1.BeginSignIn) bool {
 }
 
 // codexSignIn runs an attempt of a Codex sign-in.
-func (r *Runner) codexSignIn(ctx context.Context, limit time.Duration, request *linkv1.BeginSignIn, emit SignInEmitter) linkv1.SignInOutcome {
+func (r *Runner) codexSignIn(ctx context.Context, limit time.Duration, request *linkv1.BeginSignIn, emit SignInEmitter) (linkv1.SignInOutcome, string) {
 	if request.GetMethod() == linkv1.SignInMethod_SIGN_IN_METHOD_EXISTING_FOLDER {
-		return r.codexFolderSignIn(ctx, request)
+		return r.codexFolderSignIn(ctx, request), ""
 	}
 	return r.codexDeviceSignIn(ctx, limit, request, emit)
 }
@@ -435,10 +435,10 @@ func (r *Runner) codexSignIn(ctx context.Context, limit time.Duration, request *
 // address and the code in SignInCode (rule 54). After the app-server reported the completed sign-in,
 // the client reads auth.json of the harness folder, makes the filter mask its tokens, stores it with
 // PutSignIn and the attempt (rule 55), and keeps it as this machine's session (rule 58).
-func (r *Runner) codexDeviceSignIn(ctx context.Context, limit time.Duration, request *linkv1.BeginSignIn, emit SignInEmitter) linkv1.SignInOutcome {
+func (r *Runner) codexDeviceSignIn(ctx context.Context, limit time.Duration, request *linkv1.BeginSignIn, emit SignInEmitter) (linkv1.SignInOutcome, string) {
 	launch, ok := r.codexAppServerLaunch(ctx)
 	if !ok {
-		return linkv1.SignInOutcome_SIGN_IN_OUTCOME_HARNESS_MISSING
+		return linkv1.SignInOutcome_SIGN_IN_OUTCOME_HARNESS_MISSING, ""
 	}
 	start := r.opts.StartGuard
 	if start == nil {
@@ -460,6 +460,7 @@ func (r *Runner) codexDeviceSignIn(ctx context.Context, limit time.Duration, req
 		expires = deadline
 	}
 	outcome := linkv1.SignInOutcome_SIGN_IN_OUTCOME_OTHER
+	var message string
 	err := d.guarded(ctx, launch, limit, func(ctx context.Context, process *guardProcess, _ *os.File) error {
 		shown := func(address, code string) error {
 			_, err := emit(ctx, &linkv1.Event{HappenedAt: timestamppb.Now(), Report: &linkv1.Event_SignInCode{
@@ -470,16 +471,18 @@ func (r *Runner) codexDeviceSignIn(ctx context.Context, limit time.Duration, req
 			}})
 			return err
 		}
-		if !codexDeviceLogin(ctx, process, shown) || home == "" {
+		login := codexDeviceLogin(ctx, process, shown)
+		message = login.message
+		if !login.success || home == "" {
 			return nil
 		}
 		outcome = r.storeCodexAttempt(ctx, request, filepath.Join(home, codexAuthName), false)
 		return nil
 	})
 	if errors.Is(err, errGuardAdapter) {
-		return linkv1.SignInOutcome_SIGN_IN_OUTCOME_HARNESS_MISSING
+		return linkv1.SignInOutcome_SIGN_IN_OUTCOME_HARNESS_MISSING, ""
 	}
-	return outcome
+	return outcome, message
 }
 
 // codexAppServerLaunch returns the launch of the pinned Codex app-server, or false when Codex is
@@ -557,12 +560,26 @@ func (r *Runner) storeCodexAttempt(ctx context.Context, request *linkv1.BeginSig
 	return linkv1.SignInOutcome_SIGN_IN_OUTCOME_SIGNED_IN
 }
 
+type codexLoginResult struct {
+	success bool
+	message string
+}
+
+func codexLoginError(raw json.RawMessage) codexLoginResult {
+	var failure struct {
+		Message string `json:"message"`
+	}
+	if json.Unmarshal(raw, &failure) == nil && len(failure.Message) <= DiagnosticMessageLimit {
+		return codexLoginResult{message: failure.Message}
+	}
+	return codexLoginResult{}
+}
+
 // codexDeviceLogin runs the device sign-in on a started app-server. It initializes the app-server,
 // sends account/login/start with the type chatgptDeviceCode, hands the address and the code to
 // shown, and waits for account/login/completed of that login. When the context ends first, it
-// sends account/login/cancel (rule 56). It reports whether the sign-in completed with success. The
-// vendor's error text stays on the machine (rule 57).
-func codexDeviceLogin(ctx context.Context, process *guardProcess, shown func(address, code string) error) bool {
+// sends account/login/cancel (rule 56). The caller screens the diagnostic before reporting it.
+func codexDeviceLogin(ctx context.Context, process *guardProcess, shown func(address, code string) error) codexLoginResult {
 	lines := make(chan []byte)
 	reading, stopReading := context.WithCancel(context.WithoutCancel(ctx))
 	defer stopReading()
@@ -592,11 +609,11 @@ func codexDeviceLogin(ctx context.Context, process *guardProcess, shown func(add
 	if !send(map[string]any{"id": 1, "method": "initialize", "params": map[string]any{
 		"clientInfo": map[string]any{"name": "lgtm_studio", "title": nil, "version": "1"},
 	}}) {
-		return false
+		return codexLoginResult{}
 	}
 
 	var loginID string
-	completed := map[string]bool{}
+	completed := map[string]codexLoginResult{}
 	sentStart := false
 	for {
 		var line []byte
@@ -606,10 +623,10 @@ func codexDeviceLogin(ctx context.Context, process *guardProcess, shown func(add
 			if loginID != "" {
 				cancelCodexLogin(send, lines, loginID)
 			}
-			return false
+			return codexLoginResult{}
 		case line, open = <-lines:
 			if !open {
-				return false
+				return codexLoginResult{}
 			}
 		}
 		var frame struct {
@@ -627,21 +644,31 @@ func codexDeviceLogin(ctx context.Context, process *guardProcess, shown func(add
 			var done struct {
 				LoginID *string `json:"loginId"`
 				Success bool    `json:"success"`
+				Error   string  `json:"error"`
 			}
 			if json.Unmarshal(frame.Params, &done) != nil || done.LoginID == nil {
 				continue
 			}
-			if loginID != "" && *done.LoginID == loginID {
-				return done.Success
+			result := codexLoginResult{success: done.Success}
+			if !done.Success && len(done.Error) <= DiagnosticMessageLimit {
+				result.message = done.Error
+			}
+			if loginID != "" {
+				if *done.LoginID == loginID {
+					return result
+				}
+				continue
 			}
 			// A completion may arrive before the answer that names its login.
-			completed[*done.LoginID] = done.Success
+			completed[*done.LoginID] = result
 		case frame.Method != "" || frame.ID == nil:
 		case *frame.ID == 1 && !sentStart:
-			if len(frame.Error) != 0 || len(frame.Result) == 0 ||
-				!send(map[string]any{"method": "initialized"}) ||
+			if len(frame.Error) != 0 {
+				return codexLoginError(frame.Error)
+			}
+			if len(frame.Result) == 0 || !send(map[string]any{"method": "initialized"}) ||
 				!send(map[string]any{"id": 2, "method": "account/login/start", "params": map[string]any{"type": "chatgptDeviceCode"}}) {
-				return false
+				return codexLoginResult{}
 			}
 			sentStart = true
 		case *frame.ID == 2 && sentStart && loginID == "":
@@ -651,15 +678,18 @@ func codexDeviceLogin(ctx context.Context, process *guardProcess, shown func(add
 				VerificationURL string `json:"verificationUrl"`
 				UserCode        string `json:"userCode"`
 			}
-			if len(frame.Error) != 0 || json.Unmarshal(frame.Result, &started) != nil ||
+			if len(frame.Error) != 0 {
+				return codexLoginError(frame.Error)
+			}
+			if json.Unmarshal(frame.Result, &started) != nil ||
 				started.Type != "chatgptDeviceCode" || started.LoginID == "" {
-				return false
+				return codexLoginResult{}
 			}
 			loginID = started.LoginID
 			if !validCodexDeviceAddress(started.VerificationURL) || !validCodexUserCode(started.UserCode) ||
 				shown(started.VerificationURL, started.UserCode) != nil {
 				cancelCodexLogin(send, lines, loginID)
-				return false
+				return codexLoginResult{}
 			}
 			if success, ok := completed[loginID]; ok {
 				return success

@@ -270,7 +270,7 @@ func TestSprint6LaterTurnEndReasons(t *testing.T) {
 		}
 	})
 
-	t.Run("a later turn whose report lists a tool server ends the agent with adapter missing", func(t *testing.T) {
+	t.Run("a later turn whose report lists a tool server ends the agent with a refused report", func(t *testing.T) {
 		f := newRunnerFixture(t, build, 1)
 		dir := f.repo(t, "lead")
 		unclean := runnerCleanReport(dir)
@@ -283,7 +283,7 @@ func TestSprint6LaterTurnEndReasons(t *testing.T) {
 		f.turnEnded(t, runnerStart, 1, runnerFinished)
 		f.prompt(t, runnerStart, 2, runnerNext).require(t, runnerDone)
 		f.waitReport(t, func(e *linkv1.Event) bool { return e.GetAgentEnded().GetStartId() == runnerStart })
-		f.ended(t, runnerAgent, runnerStart, runnerRun, linkv1.AgentReportReason_AGENT_REPORT_REASON_ADAPTER_MISSING)
+		f.ended(t, runnerAgent, runnerStart, runnerRun, linkv1.AgentReportReason_AGENT_REPORT_REASON_START_REPORT_REFUSED)
 		if runnerTurnText(f.reports.snapshot(), 2) != "" {
 			t.Fatal("the unclean later turn passed output on")
 		}

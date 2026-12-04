@@ -50,6 +50,7 @@ func agentCommandAction(command *linkv1.Command) (string, *linkv1.Command, error
 				// The hash of the agent files and the approved repository files. Stage 2, part 10.
 				FilesSha256:             bytes.Clone(start.FilesSha256),
 				ApprovedRepositoryFiles: cloneHashes(start.ApprovedRepositoryFiles),
+				RunMode:                 start.RunMode, TerminalId: copyOptionalString(start.TerminalId), WriterFence: start.WriterFence,
 			}},
 		}, nil
 	case *linkv1.Command_Prompt:
@@ -301,7 +302,7 @@ func validStartAgent(start *linkv1.StartAgent) bool {
 		(start.AccountId == nil || usageAccountID.MatchString(*start.AccountId)) &&
 		validReadOnlyFolders(start.ReadOnlyFolders) && validOptionalSignInID(start.SignInId) &&
 		(len(start.FilesSha256) == 0 || len(start.FilesSha256) == sha256.Size) &&
-		validApprovedRepositoryFiles(start.ApprovedRepositoryFiles)
+		validApprovedRepositoryFiles(start.ApprovedRepositoryFiles) && validStartWriter(start)
 }
 
 // maxApprovedRepositoryFiles bounds the approved contents of a repository file that a start
@@ -484,4 +485,18 @@ func copyMessageAttachments(attachments []*linkv1.MessageAttachment) []*linkv1.M
 		})
 	}
 	return copied
+}
+
+func validStartWriter(start *linkv1.StartAgent) bool {
+	if start.GetWriterFence() > math.MaxInt64 {
+		return false
+	}
+	switch start.GetRunMode() {
+	case linkv1.AgentRunMode_AGENT_RUN_MODE_UNSPECIFIED, linkv1.AgentRunMode_AGENT_RUN_MODE_ACP:
+		return start.TerminalId == nil
+	case linkv1.AgentRunMode_AGENT_RUN_MODE_INTERACTIVE:
+		return runUUID.MatchString(start.GetTerminalId()) && start.GetWriterFence() > 0
+	default:
+		return false
+	}
 }

@@ -17,7 +17,9 @@ import {
 import { notify, update } from '../lib';
 import { t } from '../texts';
 import { offers } from './api';
-import { actionOptions, requestKey } from './agent-actions';
+import { actionOptions, agentHandoffBlocksInput, requestKey } from './agent-actions';
+import { currentLead } from './agent-records';
+import { agentInputFence } from './interactive';
 import { captureSession, expireSession, followWatch, reason, type SessionScope, type WatchFeed } from './sync';
 
 export { TerminalState };
@@ -178,6 +180,8 @@ export interface Attachment {
   exitCode?: number | undefined;
   /** Why the terminal cannot be used, such as a refusal of the server. */
   error: string;
+  /** True while this attachment may send input. */
+  acceptsInput(): boolean;
   /** Sends input, gathered for 10 milliseconds. Input without the hold is dropped. */
   write(data: string | Uint8Array): void;
   /** Sends the page's size when the page holds the input. */
@@ -227,13 +231,25 @@ export function attach(terminalId: string, offset: bigint, sink: Sink): Attachme
   const controller = new AbortController();
   let sequence = 0n;
   let gathered: Uint8Array[] = [];
+  let gatheredFence: bigint | null | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let sending: Promise<void> = Promise.resolve();
   let size: { cols: number; rows: number } | undefined;
   let sentSize = '';
 
+  // An owner shell has no agent fence. An agent terminal needs both the attachment and the current owner revision.
+  const inputFence = () => {
+    const terminal = held?.terminals.get(terminalId);
+    if (!scope?.isCurrent() || held?.scope !== scope || !terminal) return undefined;
+    const agentId = terminal.agentId;
+    if (!agentId) return null;
+    const agent = currentLead(scope, agentId)?.agent;
+    if (!agent || agentHandoffBlocksInput(scope, agentId, agent.controlRevision)) return undefined;
+    return agentInputFence(agent);
+  };
+
   const sendSize = () => {
-    if (!scope || !size || !me.holdsInput || !me.attachId || me.state !== 'attached') return;
+    if (!scope || !size || !me.acceptsInput() || !me.attachId) return;
     const key = `${me.attachId}:${size.cols}x${size.rows}`;
     if (key === sentSize) return;
     sentSize = key;
@@ -251,10 +267,11 @@ export function attach(terminalId: string, offset: bigint, sink: Sink): Attachme
     for (const x of gathered) { bytes.set(x, at); at += x.length; }
     gathered = [];
     const attachId = me.attachId;
+    const fence = gatheredFence;
     for (const part of chunks(bytes)) {
-      const number = ++sequence;
       sending = sending.then(async () => {
-        if (me.attachId !== attachId || controller.signal.aborted) return;
+        if (me.attachId !== attachId || controller.signal.aborted || !me.acceptsInput() || inputFence() !== fence) return;
+        const number = ++sequence;
         try {
           await scope.clients.terminals.writeTerminal({ terminalId, attachId, sequence: number, data: part }, { signal: AbortSignal.any([scope.signal, controller.signal]) });
         } catch (error) {
@@ -269,10 +286,15 @@ export function attach(terminalId: string, offset: bigint, sink: Sink): Attachme
 
   const me: Attachment = {
     terminalId, attachId: '', holdsInput: false, state: 'attaching', offset, error: '',
+    acceptsInput() {
+      return !controller.signal.aborted && me.holdsInput && me.state === 'attached' && inputFence() !== undefined;
+    },
     write(data) {
-      if (!me.holdsInput || me.state !== 'attached') return;
+      if (!me.acceptsInput()) return;
       const bytes = typeof data === 'string' ? encoder.encode(data) : data;
       if (!bytes.length) return;
+      const fence = inputFence();
+      if (gatheredFence !== fence) { gathered = []; gatheredFence = fence; }
       gathered.push(bytes);
       timer ??= setTimeout(flush, GATHER_MS);
     },
@@ -281,9 +303,11 @@ export function attach(terminalId: string, offset: bigint, sink: Sink): Attachme
       sendSize();
     },
     async takeOver() {
-      if (!scope || !me.attachId) return;
+      const fence = inputFence();
+      if (!scope || !me.attachId || me.state !== 'attached' || fence === undefined) return;
       try {
         await scope.clients.terminals.takeOverTerminal({ terminalId, attachId: me.attachId }, { signal: AbortSignal.any([scope.signal, controller.signal]) });
+        if (controller.signal.aborted || inputFence() !== fence) return;
         me.holdsInput = true; me.error = ''; sentSize = '';
         sendSize();
       } catch (error) {

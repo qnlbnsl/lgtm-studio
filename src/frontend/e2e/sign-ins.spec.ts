@@ -321,3 +321,13 @@ signInTest('New project chooses the preferred sign-in, and a refused start names
   const created = await recorded(rig.calls.project, 0, 'CreateProject reached the server.');
   expect(created.body).toMatchObject({ clientId: desk.id, repositoryId: repository.id, harness: 'claude', signInId: SPARE });
 });
+
+signInTest('the failed sign-in shows the screened vendor message', async ({ page, rig }) => {
+  const message = 'Device approval was refused for [redacted].';
+  await enter(page, rig, '/harnesses', [lead], [max, spare, { ...team, attempt: {
+    id: 'failed-attempt', clientId: desk.id, state: SignInAttemptState.FAILED, expiresAt: ts(NOW + MIN), errorMessage: message,
+  } }]);
+  await row(page, 'Team').getByRole('button', { name: 'Sign in', ...exact }).click();
+  const dialog = page.getByRole('dialog', { name: 'Sign in · Team', ...exact });
+  await expect(dialog.getByText(message, exact)).toBeVisible();
+});

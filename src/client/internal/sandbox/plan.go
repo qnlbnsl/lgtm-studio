@@ -97,8 +97,7 @@ type Plan struct {
 	Env []string
 	// Skipped names each read-only folder that does not exist on the machine (rule 51c).
 	Skipped []string
-	// Refused names each read-only folder that would show the owner's home folder, the state
-	// folder, or the root, and is therefore not mounted.
+	// Refused names each read-only folder that cannot be mounted without exposing a protected path.
 	Refused []string
 
 	// Hidden names each path of the agent's folder that the owner labelled "Personal" and that the
@@ -106,7 +105,8 @@ type Plan struct {
 	Hidden    []string
 	Protected []string
 
-	opened []*os.File
+	mainCheckout string
+	opened       []*os.File
 	// net is the private network of the start (sprint B), or nil on the machine's network.
 	net *network
 }
@@ -132,6 +132,20 @@ func NewPlan(spec Spec) (*Plan, error) {
 	if spec.StartID == "" {
 		return nil, errors.New("sandbox: a start without an identifier")
 	}
+	if spec.GitFolder != "" && !cleanAbsolute(spec.GitFolder) {
+		return nil, errors.New("sandbox: not a clean absolute path: " + spec.GitFolder)
+	}
+	realHome, realState := resolvePath(spec.Home), resolvePath(spec.StateFolder)
+	checkouts := linkedMainCheckoutPaths(spec)
+	realAgent := resolvePath(spec.AgentFolder)
+	for _, path := range checkouts {
+		if within(spec.Home, path) || within(realHome, path) || overlaps(spec.StateFolder, path) || overlaps(realState, path) {
+			return nil, errors.New("sandbox: a linked main checkout overlaps the home or state folder: " + path)
+		}
+		if within(path, realAgent) {
+			return nil, errors.New("sandbox: the agent folder contains the linked main checkout: " + path)
+		}
+	}
 	plan := &Plan{Dir: spec.AgentFolder, TempFolder: TempFolder(spec.StateFolder, spec.StartID), Env: append([]string(nil), tempVariables...)}
 	plan.Env = append(plan.Env, "GIT_TERMINAL_PROMPT=0", "GIT_CONFIG_COUNT=3",
 		"GIT_CONFIG_KEY_0=commit.gpgSign", "GIT_CONFIG_VALUE_0=false",
@@ -143,13 +157,14 @@ func NewPlan(spec Spec) (*Plan, error) {
 			plan.Close()
 		}
 	}()
-	for _, folder := range []string{Folder(spec.StateFolder), HomeFolder(spec.StateFolder), plan.TempFolder} {
+	for _, folder := range []string{Folder(spec.StateFolder), HomeFolder(spec.StateFolder)} {
 		if err := prepareFolder(folder); err != nil {
 			return nil, err
 		}
 	}
-	realHome, realState := resolvePath(spec.Home), resolvePath(spec.StateFolder)
-
+	if err := prepareTempFolder(spec.StateFolder, plan.TempFolder); err != nil {
+		return nil, err
+	}
 	for _, path := range systemPaths {
 		plan.addHostPath(path)
 	}
@@ -162,23 +177,29 @@ func NewPlan(spec Spec) (*Plan, error) {
 	)
 	// The main checkout of a worktree shows as an empty read-only folder that holds only the Git
 	// folder, so that a write into the main checkout fails instead of landing in the agent home.
-	checkout := hiddenCheckout(spec)
-	if checkout != "" {
-		plan.Rows = append(plan.Rows, Row{Kind: RowTmpfs, Target: checkout, Writable: true})
+	if len(checkouts) > 0 {
+		plan.mainCheckout = checkouts[0]
+	}
+	for _, path := range checkouts {
+		plan.Rows = append(plan.Rows, Row{Kind: RowTmpfs, Target: path})
 	}
 	// The read-only folders come right after the agent home, so that every later row lies over
 	// them: a read-only folder that holds the agent's folder still shows that folder writable.
-	plan.addReadOnlyFolders(spec, realHome, realState)
+	plan.addReadOnlyFolders(spec, realHome, realState, checkouts)
 	if exists(GitConfigFile(spec.StateFolder)) {
 		plan.bind(filepath.Join(spec.Home, ".gitconfig"), GitConfigFile(spec.StateFolder), false)
 	}
-	if knownHosts := filepath.Join(spec.Home, ".ssh", "known_hosts"); regularFile(knownHosts) {
+	if knownHosts := filepath.Join(spec.Home, ".ssh", "known_hosts"); regularFile(knownHosts) &&
+		!checkoutOverlap(checkouts, knownHosts, resolvePath(knownHosts)) {
 		plan.bind(knownHosts, knownHosts, false)
 	}
-	plan.addSearchPath(spec, realHome, realState)
+	plan.addSearchPath(spec, realHome, realState, checkouts)
 	for _, member := range spec.Members {
 		if !cleanAbsolute(member) {
 			return nil, errors.New("sandbox: a member of the launch is not a clean absolute path: " + member)
+		}
+		if checkoutOverlap(checkouts, member, resolvePath(member)) {
+			return nil, errors.New("sandbox: a launch member overlaps the linked main checkout: " + member)
 		}
 		plan.bind(member, member, false)
 	}
@@ -196,6 +217,9 @@ func NewPlan(spec Spec) (*Plan, error) {
 		if !cleanAbsolute(row.path) {
 			return nil, errors.New("sandbox: not a clean absolute path: " + row.path)
 		}
+		if checkoutOverlap(checkouts, row.path, resolvePath(row.path)) {
+			return nil, errors.New("sandbox: a launch path overlaps the linked main checkout: " + row.path)
+		}
 		plan.bind(row.path, row.path, row.writable)
 	}
 
@@ -210,15 +234,17 @@ func NewPlan(spec Spec) (*Plan, error) {
 	}
 	plan.Rows = append(plan.Rows, Row{Kind: RowBindFD, Target: spec.AgentFolder, File: agent, Writable: true})
 	if spec.GitFolder != "" {
-		if !cleanAbsolute(spec.GitFolder) {
-			return nil, errors.New("sandbox: not a clean absolute path: " + spec.GitFolder)
-		}
+		realGit := resolvePath(spec.GitFolder)
 		if !within(spec.GitFolder, spec.AgentFolder) {
 			plan.bind(spec.GitFolder, spec.GitFolder, true)
 		}
 		// The client and the owner run Git in this repository outside the sandbox (rule 14).
 		for _, name := range []string{"config", "hooks"} {
 			if path := filepath.Join(spec.GitFolder, name); exists(path) {
+				resolved := resolvePath(path)
+				if !within(resolved, realGit) && checkoutOverlap(checkouts, resolved, resolved) {
+					return nil, errors.New("sandbox: a Git settings path exposes the linked main checkout: " + path)
+				}
 				plan.bind(path, path, false)
 			}
 		}
@@ -231,12 +257,15 @@ func NewPlan(spec Spec) (*Plan, error) {
 			return nil, err
 		}
 	}
-	if checkout != "" {
-		plan.Rows = append(plan.Rows, Row{Kind: RowRemountRO, Target: checkout})
+	for _, path := range checkouts {
+		plan.Rows = append(plan.Rows, Row{Kind: RowRemountRO, Target: path})
 	}
 	if folder := spec.AttachmentsFolder; folder != "" {
 		if !cleanAbsolute(folder) {
 			return nil, errors.New("sandbox: not a clean absolute path: " + folder)
+		}
+		if checkoutOverlap(checkouts, folder, resolvePath(folder)) {
+			return nil, errors.New("sandbox: the attachments folder overlaps the linked main checkout: " + folder)
 		}
 		if info, err := os.Lstat(folder); err == nil && info.IsDir() {
 			plan.bind(folder, folder, false)
@@ -335,19 +364,26 @@ func prepareHiddenEntry(path string) error {
 	return os.Chmod(path, 0)
 }
 
-// hiddenCheckout returns the folder that holds a Git folder outside the agent's folder, when that
-// folder lies inside the owner's home folder and holds neither the home folder nor the state folder.
-// It is empty otherwise.
-func hiddenCheckout(spec Spec) string {
+// linkedMainCheckoutPaths returns the parent of the common Git folder of a linked worktree, with
+// its resolved spelling if different. Both spellings may be visible through Linux mounts.
+func linkedMainCheckoutPaths(spec Spec) []string {
 	if spec.GitFolder == "" || within(spec.GitFolder, spec.AgentFolder) {
-		return ""
+		return nil
 	}
 	checkout := filepath.Dir(spec.GitFolder)
-	if !within(checkout, spec.Home) || checkout == spec.Home || within(spec.StateFolder, checkout) ||
-		within(checkout, spec.StateFolder) {
-		return ""
+	if resolved := resolvePath(checkout); resolved != checkout {
+		return []string{checkout, resolved}
 	}
-	return checkout
+	return []string{checkout}
+}
+
+func checkoutOverlap(checkouts []string, path, resolved string) bool {
+	for _, checkout := range checkouts {
+		if overlaps(path, checkout) || overlaps(resolved, checkout) {
+			return true
+		}
+	}
+	return false
 }
 
 // Close closes the descriptors that the plan opened.
@@ -383,10 +419,10 @@ func (p *Plan) addHostPath(path string) {
 
 // addReadOnlyFolders mounts each read-only folder of the project at its own path, from a descriptor
 // opened after its links were resolved (rule 51c).
-func (p *Plan) addReadOnlyFolders(spec Spec, realHome, realState string) {
+func (p *Plan) addReadOnlyFolders(spec Spec, realHome, realState string, checkouts []string) {
 	for _, given := range spec.ReadOnlyFolders {
 		path, ok := expandHome(given, spec.Home)
-		if !ok || !safeReadOnly(path, spec.Home, spec.StateFolder) {
+		if !ok || !safeReadOnly(path, spec.Home, spec.StateFolder) || checkoutOverlap(checkouts, path, path) {
 			p.Refused = append(p.Refused, given)
 			continue
 		}
@@ -396,7 +432,7 @@ func (p *Plan) addReadOnlyFolders(spec Spec, realHome, realState string) {
 			continue
 		}
 		if err != nil || !safeReadOnly(resolved, spec.Home, spec.StateFolder) ||
-			!safeReadOnly(resolved, realHome, realState) {
+			!safeReadOnly(resolved, realHome, realState) || checkoutOverlap(checkouts, path, resolved) {
 			p.Refused = append(p.Refused, given)
 			continue
 		}
@@ -437,7 +473,7 @@ func expandHome(path, home string) (string, bool) {
 
 // addSearchPath shows each folder of the search path inside the owner's home, and the folder of
 // each link in it that points elsewhere inside the owner's home, read-only.
-func (p *Plan) addSearchPath(spec Spec, realHome, realState string) {
+func (p *Plan) addSearchPath(spec Spec, realHome, realState string, checkouts []string) {
 	shown := map[string]bool{}
 	allowed := func(dir, home, state string) bool {
 		return cleanAbsolute(dir) && within(dir, home) && dir != home && !overlaps(dir, state)
@@ -453,7 +489,7 @@ func (p *Plan) addSearchPath(spec Spec, realHome, realState string) {
 			continue
 		}
 		realDir, err := filepath.EvalSymlinks(dir)
-		if err != nil || !allowed(realDir, realHome, realState) {
+		if err != nil || !allowed(realDir, realHome, realState) || checkoutOverlap(checkouts, dir, realDir) {
 			continue
 		}
 		info, err := os.Stat(realDir)
@@ -479,7 +515,7 @@ func (p *Plan) addSearchPath(spec Spec, realHome, realState string) {
 			}
 			// Keep the home spelling used by the other rows of the plan.
 			mount := filepath.Join(spec.Home, strings.TrimPrefix(folder, realHome))
-			if allowed(mount, spec.Home, spec.StateFolder) && !within(mount, dir) {
+			if allowed(mount, spec.Home, spec.StateFolder) && !within(mount, dir) && !checkoutOverlap(checkouts, mount, folder) {
 				show(mount)
 			}
 		}

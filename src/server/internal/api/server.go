@@ -54,11 +54,11 @@ type Options struct {
 	Origins  *auth.OriginPolicy
 	// CheckOrigin admits the current website origin after a host applies a new port.
 	CheckOrigin func(*http.Request) (auth.CookieMode, error)
-	Session  lgtmv1connect.SessionServiceHandler
-	Clients  lgtmv1connect.ClientServiceHandler
-	Projects lgtmv1connect.ProjectServiceHandler
-	Agents   lgtmv1connect.AgentServiceHandler
-	Link     linkv1connect.LinkServiceHandler
+	Session     lgtmv1connect.SessionServiceHandler
+	Clients     lgtmv1connect.ClientServiceHandler
+	Projects    lgtmv1connect.ProjectServiceHandler
+	Agents      lgtmv1connect.AgentServiceHandler
+	Link        linkv1connect.LinkServiceHandler
 	// Work is the board of each project: sprints, tasks, posts and the workflow. GetServer lists it
 	// when it is mounted.
 	Work lgtmv1connect.WorkServiceHandler
@@ -269,6 +269,8 @@ var webProcedures = map[string]bool{
 	// The extras of a conversation, stage 2, part 8.
 	lgtmv1connect.AgentServiceSetAgentChoicesProcedure: true,
 	lgtmv1connect.AgentServiceCompactAgentProcedure:    true,
+	lgtmv1connect.AgentServiceTakeOverAgentProcedure:   true,
+	lgtmv1connect.AgentServiceGiveBackAgentProcedure:   true,
 
 	lgtmv1connect.MapServiceWatchMapProcedure:   true,
 	lgtmv1connect.MapServiceBuildMapProcedure:   true,
@@ -528,10 +530,10 @@ func NewHandler(options Options) http.Handler {
 		checkOrigin = options.Origins.Check
 	}
 	r := &router{
-		sessions: options.Sessions,
+		sessions:    options.Sessions,
 		checkOrigin: checkOrigin,
-		errors:   connect.NewErrorWriter(protocol),
-		web:      make(map[string]http.Handler),
+		errors:      connect.NewErrorWriter(protocol),
+		web:         make(map[string]http.Handler),
 
 		githubAppCallback: options.GitHubAppCallback,
 	}
@@ -618,7 +620,9 @@ func NewHandler(options Options) http.Handler {
 			lgtmv1connect.AgentServiceGetToolOutputProcedure,
 			lgtmv1connect.AgentServiceSetAgentLevelProcedure,
 			lgtmv1connect.AgentServiceSetAgentChoicesProcedure,
-			lgtmv1connect.AgentServiceCompactAgentProcedure)
+			lgtmv1connect.AgentServiceCompactAgentProcedure,
+			lgtmv1connect.AgentServiceTakeOverAgentProcedure,
+			lgtmv1connect.AgentServiceGiveBackAgentProcedure)
 	}
 	if options.Connections != nil {
 		// The redacting decoder keeps a token in a malformed body out of the error's sentence.

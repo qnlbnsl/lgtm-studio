@@ -74,7 +74,12 @@ type TerminalServiceClient interface {
 	WriteTerminal(context.Context, *connect.Request[v1.WriteTerminalRequest]) (*connect.Response[v1.WriteTerminalResponse], error)
 	// ResizeTerminal resizes a terminal.
 	ResizeTerminal(context.Context, *connect.Request[v1.ResizeTerminalRequest]) (*connect.Response[v1.ResizeTerminalResponse], error)
-	// TakeOverTerminal makes an attachment the one that holds the input.
+	// TakeOverTerminal makes an attachment the one that holds the input. On an agent's terminal it
+	// is accepted only while the agent's control is AGENT_CONTROL_OWNER; otherwise it returns
+	// `failed_precondition` with "The agent holds this terminal." While the agent holds it, every
+	// attachment watches, and WriteTerminal and ResizeTerminal are refused the same way.
+	// RenameTerminal and CloseTerminal of an agent's terminal return `failed_precondition` with
+	// "The terminal belongs to an agent."
 	TakeOverTerminal(context.Context, *connect.Request[v1.TakeOverTerminalRequest]) (*connect.Response[v1.TakeOverTerminalResponse], error)
 	// RenameTerminal renames a terminal.
 	RenameTerminal(context.Context, *connect.Request[v1.RenameTerminalRequest]) (*connect.Response[v1.RenameTerminalResponse], error)
@@ -209,7 +214,12 @@ type TerminalServiceHandler interface {
 	WriteTerminal(context.Context, *connect.Request[v1.WriteTerminalRequest]) (*connect.Response[v1.WriteTerminalResponse], error)
 	// ResizeTerminal resizes a terminal.
 	ResizeTerminal(context.Context, *connect.Request[v1.ResizeTerminalRequest]) (*connect.Response[v1.ResizeTerminalResponse], error)
-	// TakeOverTerminal makes an attachment the one that holds the input.
+	// TakeOverTerminal makes an attachment the one that holds the input. On an agent's terminal it
+	// is accepted only while the agent's control is AGENT_CONTROL_OWNER; otherwise it returns
+	// `failed_precondition` with "The agent holds this terminal." While the agent holds it, every
+	// attachment watches, and WriteTerminal and ResizeTerminal are refused the same way.
+	// RenameTerminal and CloseTerminal of an agent's terminal return `failed_precondition` with
+	// "The terminal belongs to an agent."
 	TakeOverTerminal(context.Context, *connect.Request[v1.TakeOverTerminalRequest]) (*connect.Response[v1.TakeOverTerminalResponse], error)
 	// RenameTerminal renames a terminal.
 	RenameTerminal(context.Context, *connect.Request[v1.RenameTerminalRequest]) (*connect.Response[v1.RenameTerminalResponse], error)

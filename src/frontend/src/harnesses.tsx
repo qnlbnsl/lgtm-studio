@@ -10,6 +10,7 @@ import * as act from './actions';
 import { currentChoices, currentMachine } from './server/agent-records';
 import { agentFilesOffered, saveDocument, staleSave } from './server/agent-files';
 import { followHarnessInstall, harnessSettingsOffered, installHarness, readOwnSettings, useHarnessSettings } from './server/harness-settings';
+import { interactiveSupportText } from './server/interactive';
 import * as server from './server/sync';
 import type { Agent, DialogState, Machine, State } from './types';
 import { AddSignInButton, SignInsSeg, signInsOffered } from './signins';
@@ -127,6 +128,10 @@ function MachineHarness({ machine, harness, choice, install }: { machine: Machin
       <dd class={cx(state.tone === 'success' && 'success-text', state.tone === 'warn' && 'warn-text', state.tone === 'error' && 'error-text')}>{state.word}</dd>
       <dt>{t('harnesses.machine.version')}</dt>
       <dd>{version ? <span class="mono">{version}</span> : <span class="muted">{t(program ? 'harnesses.machine.not_reported' : 'harnesses.machine.not_found')}</span>}</dd>
+      {harnessSettingsOffered() && choice && <>
+        <dt>{t('service.harnesses.interactive')}</dt>
+        <dd>{interactiveSupportText(choice.interactiveSupport)}</dd>
+      </>}
       {program?.path && <>
         <dt>{t('service.harnesses.install_location')}</dt>
         <dd><code style={{ overflowWrap: 'anywhere' }}>{program.path}</code></dd>

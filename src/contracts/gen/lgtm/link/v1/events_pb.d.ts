@@ -60,7 +60,7 @@ import type { GenEnum, GenFile, GenMessage } from "@bufbuild/protobuf/codegenv2"
 import type { Message } from "@bufbuild/protobuf";
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
 import type { BranchLogSeen, BranchMerged, FolderSeen, RepositoryCloned, RepositoryMade } from "./folders_pb.js";
-import type { AgentEnded, AgentStarted, AgentStartFailed, AgentStarts, ContextObserved, HarnessDescribed, MessageDelivered, ThreadOutput, TurnEnded } from "./agents_pb.js";
+import type { AgentEnded, AgentStarted, AgentStartFailed, AgentStarts, AgentTerminalReport, ContextObserved, HarnessDescribed, MessageDelivered, ThreadOutput, TurnEnded } from "./agents_pb.js";
 import type { RequestAsked, RequestClosed } from "./requests_pb.js";
 import type { AccountUsageObserved } from "./usage_pb.js";
 import type { SignInCode, SignInFinished, SignInOutput } from "./signins_pb.js";
@@ -357,6 +357,14 @@ export declare type Event = Message<"lgtm.link.v1.Event"> & {
      */
     value: TestSourcePacked;
     case: "testSourcePacked";
+  } | {
+    /**
+     * The terminal and state of an agent's interactive keeper. The interactive run mode slice.
+     *
+     * @generated from field: lgtm.link.v1.AgentTerminalReport agent_terminal = 60;
+     */
+    value: AgentTerminalReport;
+    case: "agentTerminal";
   } | { case: undefined; value?: undefined };
 };
 
@@ -427,7 +435,8 @@ export declare type Facts = Message<"lgtm.link.v1.Facts"> & {
   clientVersion: string;
 
   /**
-   * The folder that holds the machine's repositories, such as "~/projects". At most 256 bytes.
+   * The display path of the workspace under the user's home, such as "~/projects".
+   * Empty for a workspace outside the home. At most 256 bytes.
    *
    * @generated from field: string workspace = 5;
    */
@@ -639,6 +648,16 @@ export declare type Harness = Message<"lgtm.link.v1.Harness"> & {
    * @generated from field: optional string path = 3;
    */
   path?: string | undefined;
+
+  /**
+   * True when this client can hold the harness's own program in a keeper on this machine: the
+   * client's build has a proven native lifecycle for the pinned version, and the platform has
+   * what the keeper needs. The server offers AGENT_RUN_MODE_INTERACTIVE only then. The
+   * interactive run mode slice.
+   *
+   * @generated from field: bool interactive = 4;
+   */
+  interactive: boolean;
 };
 
 /**

@@ -1062,3 +1062,27 @@ viewTest('a lead errored by the removal of its machine opens, while open and on 
     expect(errors, 'The fresh visit raises no page error.').toEqual([]);
   });
 });
+
+viewTest('the thread shows vendor failures and names a refused adapter report', async ({ page, rig }) => {
+  await page.goto(rig.web);
+  const peer = await rig.freshPeer();
+  await openProject(page, peer, {
+    ...lead, state: AgentState.FAILED, threadRevision: 4n, holdsFolder: false,
+    failure: { beforeStart: true, reason: AgentFailureReason.START_REPORT_REFUSED },
+  });
+  const turnError = 'The provider rejected the request for [redacted].';
+  const startError = 'The provider rejected the start for [redacted].';
+  await threadSnapshot(peer, 0, 4n, [watchedGoal, {
+    number: 2n, turn: 1n, threadRevision: 2n, kind: ThreadItemKind.NOTE,
+    content: { case: 'note', value: { kind: ThreadNoteKind.TURN_FAILED, subject: turnError } },
+  }, {
+    number: 3n, turn: 3n, threadRevision: 3n, kind: ThreadItemKind.USER,
+    content: { case: 'text', value: 'Resume the agent.' },
+  }, {
+    number: 4n, turn: 3n, threadRevision: 4n, kind: ThreadItemKind.NOTE,
+    content: { case: 'note', value: { kind: ThreadNoteKind.AGENT_FAILED, subject: startError } },
+  }]);
+  await expect(region(page).getByText('The adapter reported an unexpected tool server, plugin, or skill.', exact)).toBeVisible();
+  await expect(region(page).getByText(turnError, exact)).toBeVisible();
+  await expect(region(page).getByText(startError, exact)).toBeVisible();
+});

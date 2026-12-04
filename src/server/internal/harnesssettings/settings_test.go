@@ -34,8 +34,8 @@ func TestCheckSettings(t *testing.T) {
 		}
 	}
 	settings.Harnesses[0].RunMode = webv1.RunMode_RUN_MODE_INTERACTIVE
-	if _, err := checkSettings(settings); connect.CodeOf(err) != connect.CodeFailedPrecondition || err.Error() != "failed_precondition: Not built yet." {
-		t.Fatalf("The Interactive mode got %v.", err)
+	if _, err := checkSettings(settings); connect.CodeOf(err) != connect.CodeFailedPrecondition || err.Error() != "failed_precondition: Interactive is not available for this harness." {
+		t.Fatalf("Saving Interactive for unproven Codex returned %v.", err)
 	}
 }
 

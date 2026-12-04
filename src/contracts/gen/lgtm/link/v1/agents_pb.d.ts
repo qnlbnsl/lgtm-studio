@@ -385,6 +385,34 @@ export declare type StartAgent = Message<"lgtm.link.v1.StartAgent"> & {
    * @generated from field: repeated string read_only_folders = 23;
    */
   readOnlyFolders: string[];
+
+  /**
+   * How the client runs the harness. Unspecified means AGENT_RUN_MODE_ACP. A start in
+   * AGENT_RUN_MODE_INTERACTIVE of a harness whose last HarnessesFound did not report interactive
+   * fails with AGENT_REPORT_REASON_OTHER. The interactive run mode slice.
+   *
+   * @generated from field: lgtm.link.v1.AgentRunMode run_mode = 24;
+   */
+  runMode: AgentRunMode;
+
+  /**
+   * The terminal that the keeper registers for the native program, a lowercase UUID of 36 bytes,
+   * chosen by the server. Present exactly when run_mode is AGENT_RUN_MODE_INTERACTIVE. The server
+   * attaches to it with AttachTerminal on the service stream. The interactive run mode slice.
+   *
+   * @generated from field: optional string terminal_id = 25;
+   */
+  terminalId?: string | undefined;
+
+  /**
+   * The writer fence of the agent's conversation, the server's control revision. The client keeps
+   * the highest fence that it accepted for each agent. It refuses a start with a lower fence, and
+   * it closes the writer of an earlier start of the same agent before the new writer opens the
+   * session. Zero for a start that names no fence. The interactive run mode slice.
+   *
+   * @generated from field: uint64 writer_fence = 26;
+   */
+  writerFence: bigint;
 };
 
 /**
@@ -392,6 +420,63 @@ export declare type StartAgent = Message<"lgtm.link.v1.StartAgent"> & {
  * Use `create(StartAgentSchema)` to create a new message.
  */
 export declare const StartAgentSchema: GenMessage<StartAgent>;
+
+/**
+ * AgentTerminalReport says what an agent's interactive keeper holds. The keeper sends one when the
+ * program is ready, and one at each change of state. Each start sends its reports in order. The
+ * interactive run mode slice.
+ *
+ * @generated from message lgtm.link.v1.AgentTerminalReport
+ */
+export declare type AgentTerminalReport = Message<"lgtm.link.v1.AgentTerminalReport"> & {
+  /**
+   * The identifier of the agent.
+   *
+   * @generated from field: string agent_id = 1;
+   */
+  agentId: string;
+
+  /**
+   * The identifier of the StartAgent command.
+   *
+   * @generated from field: string start_id = 2;
+   */
+  startId: string;
+
+  /**
+   * The client run that holds the keeper.
+   *
+   * @generated from field: string run_id = 3;
+   */
+  runId: string;
+
+  /**
+   * The terminal from StartAgent.terminal_id.
+   *
+   * @generated from field: string terminal_id = 4;
+   */
+  terminalId: string;
+
+  /**
+   * The writer fence from StartAgent.writer_fence.
+   *
+   * @generated from field: uint64 writer_fence = 5;
+   */
+  writerFence: bigint;
+
+  /**
+   * What the program is doing.
+   *
+   * @generated from field: lgtm.link.v1.AgentTerminalState state = 6;
+   */
+  state: AgentTerminalState;
+};
+
+/**
+ * Describes the message lgtm.link.v1.AgentTerminalReport.
+ * Use `create(AgentTerminalReportSchema)` to create a new message.
+ */
+export declare const AgentTerminalReportSchema: GenMessage<AgentTerminalReport>;
 
 /**
  * Prompt sends a message to an idle agent. The command expires after 2 minutes.
@@ -1317,6 +1402,13 @@ export declare type AgentStartFailed = Message<"lgtm.link.v1.AgentStartFailed"> 
    * @generated from field: bool worktree_removed = 6;
    */
   worktreeRemoved: boolean;
+
+  /**
+   * The adapter’s error message, screened for secrets, at most 1,024 bytes.
+   *
+   * @generated from field: string error_message = 7;
+   */
+  errorMessage: string;
 };
 
 /**
@@ -1645,6 +1737,13 @@ export declare type TurnEnded = Message<"lgtm.link.v1.TurnEnded"> & {
    * @generated from field: repeated lgtm.link.v1.TurnModelUsage usage = 6;
    */
   usage: TurnModelUsage[];
+
+  /**
+   * The adapter’s error message, screened for secrets, at most 1,024 bytes.
+   *
+   * @generated from field: string error_message = 7;
+   */
+  errorMessage: string;
 };
 
 /**
@@ -1717,6 +1816,90 @@ export declare type AgentEnded = Message<"lgtm.link.v1.AgentEnded"> & {
  * Use `create(AgentEndedSchema)` to create a new message.
  */
 export declare const AgentEndedSchema: GenMessage<AgentEnded>;
+
+/**
+ * AgentRunMode is how the client runs a harness for one start. The interactive run mode slice.
+ *
+ * @generated from enum lgtm.link.v1.AgentRunMode
+ */
+export enum AgentRunMode {
+  /**
+   * Not set. It means AGENT_RUN_MODE_ACP.
+   *
+   * @generated from enum value: AGENT_RUN_MODE_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * Through the harness's ACP adapter.
+   *
+   * @generated from enum value: AGENT_RUN_MODE_ACP = 1;
+   */
+  ACP = 1,
+
+  /**
+   * The harness's own terminal program under a pseudo-terminal in a keeper. A new session uses an
+   * identifier that the client chooses when the harness accepts one. A resume opens
+   * resume_session_id in the native program. The goal and later prompts are typed into the
+   * program.
+   *
+   * @generated from enum value: AGENT_RUN_MODE_INTERACTIVE = 2;
+   */
+  INTERACTIVE = 2,
+}
+
+/**
+ * Describes the enum lgtm.link.v1.AgentRunMode.
+ */
+export declare const AgentRunModeSchema: GenEnum<AgentRunMode>;
+
+/**
+ * AgentTerminalState is the observed state of the native program in an interactive keeper. The
+ * interactive run mode slice.
+ *
+ * @generated from enum lgtm.link.v1.AgentTerminalState
+ */
+export enum AgentTerminalState {
+  /**
+   * @generated from enum value: AGENT_TERMINAL_STATE_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * The program started on the session, passed its start-up without a dialog, and shows its
+   * prompt box.
+   *
+   * @generated from enum value: AGENT_TERMINAL_STATE_READY = 1;
+   */
+  READY = 1,
+
+  /**
+   * The program received a prompt and works on it.
+   *
+   * @generated from enum value: AGENT_TERMINAL_STATE_WORKING = 2;
+   */
+  WORKING = 2,
+
+  /**
+   * The program's turn ended, normally or with an error, and it waits for a prompt.
+   *
+   * @generated from enum value: AGENT_TERMINAL_STATE_IDLE = 3;
+   */
+  IDLE = 3,
+
+  /**
+   * The program exited. AgentEnded follows unless a give-back resumes the session in the ACP
+   * adapter.
+   *
+   * @generated from enum value: AGENT_TERMINAL_STATE_EXITED = 4;
+   */
+  EXITED = 4,
+}
+
+/**
+ * Describes the enum lgtm.link.v1.AgentTerminalState.
+ */
+export declare const AgentTerminalStateSchema: GenEnum<AgentTerminalState>;
 
 /**
  * AgentToolSet is the set of LGTM Studio's tools that a start offers.
@@ -2107,6 +2290,7 @@ export declare const TurnOutcomeSchema: GenEnum<TurnOutcome>;
  * or other. An end uses adapter missing, signed out, folder changed, process ended, cancel ignored,
  * client restarted, stopped or other. From revision 4, an end uses folder changed when the
  * agent's folder was replaced during a later turn, and adapter missing when its adapter is gone.
+ * A start failure or end uses start report refused when the adapter reports unexpected entries.
  * From stage 1, a start failure and an end may use machine restarted, an end may use client
  * updated, and a start failure may use account changed.
  *
@@ -2255,6 +2439,13 @@ export enum AgentReportReason {
    * @generated from enum value: AGENT_REPORT_REASON_MEMORY_LIMIT = 19;
    */
   MEMORY_LIMIT = 19,
+
+  /**
+   * The adapter reported an unexpected tool server, plugin, or skill.
+   *
+   * @generated from enum value: AGENT_REPORT_REASON_START_REPORT_REFUSED = 20;
+   */
+  START_REPORT_REFUSED = 20,
 }
 
 /**

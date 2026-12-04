@@ -513,9 +513,8 @@ func multibyteResolvedPath(length int) string {
 	return b.String()
 }
 
-// TestCheckoutReviewResolvedPathLimit covers post-4 4. It sends both edges of the resolved-path
-// limit through discovery's own validation without a folder of that depth. The native cases in
-// TestInspectFolderRefusals stay for full path resolution (issue 1678).
+// TestCheckoutReviewResolvedPathLimit sends both edges of the resolved-path
+// limit through discovery without a folder of that depth (issue 1678).
 func TestCheckoutReviewResolvedPathLimit(t *testing.T) {
 	f := newCheckoutFixture(t)
 	root := f.repo(t, "checkout", "topic")
@@ -550,16 +549,11 @@ func TestCheckoutReviewResolvedPathLimit(t *testing.T) {
 				}
 				return
 			}
-			switch {
-			case gotRefusal == linkv1.FolderRefusal_FOLDER_REFUSAL_PATH_NOT_USABLE:
-				t.Error("discovery refused a resolved path at the byte limit")
-			case gotRefusal != linkv1.FolderRefusal_FOLDER_REFUSAL_UNSPECIFIED:
-				// A later step may refuse the fabricated root for another reason.
-				if gotFacts != nil {
-					t.Error("discovery returned facts with a refusal")
-				}
-			case gotFacts == nil || gotPaths.root != long || gotFacts.GetResolvedPath() != long ||
-				gotFacts.GetName() != path.Base(long):
+			if gotRefusal != linkv1.FolderRefusal_FOLDER_REFUSAL_UNSPECIFIED {
+				t.Fatalf("discovery refused a resolved path at the byte limit: %s", gotRefusal)
+			}
+			if gotFacts == nil || gotPaths.root != long || gotFacts.GetResolvedPath() != long ||
+				gotFacts.GetName() != path.Base(long) {
 				t.Error("discovery did not report the resolved path at the byte limit and its basename")
 			}
 		})

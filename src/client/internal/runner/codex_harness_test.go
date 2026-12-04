@@ -195,8 +195,8 @@ func TestCodexSearchPathHoldsRipgrep(t *testing.T) {
 // line holds CODEX_CONFIG with the secret of the tool server. The owner's pairs cannot turn it on.
 func TestCodexAdapterGetsNoLogFolder(t *testing.T) {
 	launch := adapterLaunch{Program: "/cache/node", Harness: codexHarness, CodexOverride: "/cache/codex",
-		Members:    map[string][32]byte{"/cache/node": {}, "/cache/codex": {}},
-		CodexTools: &acpToolServer{Command: "/cache/lgtm-tools", Secret: "tools-secret-fixture"}}
+		Members: map[string][32]byte{"/cache/node": {}, "/cache/codex": {}},
+		Tools:   &acpToolServer{Command: "/cache/lgtm-tools", Ticket: "tools-ticket-fixture"}}
 	source := append([]string{"HOME=/home/owner", "PATH=/usr/bin"},
 		AgentEnvironment([]string{"APP_SERVER_LOGS=/home/owner/logs", "GOFLAGS=-mod=mod"})...)
 	env, ok := guardEnvironment(source, launch)

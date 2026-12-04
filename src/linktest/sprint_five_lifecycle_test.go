@@ -232,7 +232,7 @@ func sprintFiveInstructions(digest []byte) string {
 // checkout alone then expect what sprint 7 adds: the start's role instructions, and for a start
 // that the server offers tools to, the tool server lgtm with the rule that allows its tools. The
 // tool server is the client's helper with the socket that the agent's keeper made, and the
-// adapter receives the start's secret through the environment. A start with a worktree branch
+// adapter receives the start's ticket through the environment. A start with a worktree branch
 // opens its session in its worktree. Since stage 2, part 8, every session also names the agent's
 // folder of attached files, attachments/<agent> in the client's state folder, as its additional
 // directory. A script without a session/new expectation is unchanged.
@@ -261,7 +261,7 @@ func sprintFiveStartScript(script []byte, start *linkv1.StartAgent, opts clientt
 			want["mcpServers"] = []any{map[string]any{
 				"name": "lgtm", "command": helper,
 				"args": []any{"tools", map[string]any{"$match": sprintFiveKeeperToolsSocket}},
-				"env":  []any{map[string]any{"name": "LGTM_TOOLS_SECRET", "value": "${LGTM_TOOLS_SECRET}"}},
+				"env":  []any{map[string]any{"name": "LGTM_TOOLS_TICKET", "value": "${LGTM_TOOLS_TICKET}"}},
 			}}
 			options := want["_meta"].(map[string]any)["claudeCode"].(map[string]any)["options"].(map[string]any)
 			options["allowedTools"] = []any{"mcp__lgtm"}

@@ -65,31 +65,40 @@ func TestProposeModelsTool(t *testing.T) {
 // listToolNames asks the tool server of one start for its list and returns the names.
 func listToolNames(t *testing.T, server *acpToolServer) ([]string, string) {
 	t.Helper()
-	names, failure, _ := listAndCall(t, server, "", nil)
+	names, failure, _ := listAndCall(t, startFixtureTool(t, server), "", nil)
 	return names, failure
 }
 
-// listAndCall asks the tool server of one start for its list, and then calls tool when it is not
-// empty. It returns the names, the error of the list, and the text of the call.
-func listAndCall(t *testing.T, server *acpToolServer, tool string, arguments map[string]any) ([]string, string, string) {
+// startFixtureTool starts one child per grant, as a harness does.
+func startFixtureTool(t *testing.T, server *acpToolServer) *mcpHarness {
 	t.Helper()
-	getenv := func(name string) string {
-		if name == toolsSecretVariable {
-			return server.Secret
-		}
-		return ""
-	}
 	inputReader, inputWriter := io.Pipe()
 	outputReader, outputWriter := io.Pipe()
 	exited := make(chan int, 1)
-	go func() { exited <- ToolsMain(t.Context(), server.Args[1], inputReader, outputWriter, getenv) }()
-	defer func() {
-		_ = inputWriter.Close()
-		go func() { _, _ = io.Copy(io.Discard, outputReader) }()
-		<-exited
+	go func() {
+		code := ToolsMain(t.Context(), server.Args[1], inputReader, outputWriter, func(name string) string {
+			if name == toolsTicketVariable {
+				return server.Ticket
+			}
+			return ""
+		})
+		_ = inputReader.Close()
+		_ = outputWriter.Close()
+		exited <- code
 	}()
-	h := &mcpHarness{t: t, input: inputWriter, output: bufio.NewReader(outputReader)}
-	data, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": map[string]any{}})
+	t.Cleanup(func() {
+		_ = inputWriter.Close()
+		_ = outputReader.Close()
+		<-exited
+	})
+	return &mcpHarness{t: t, input: inputWriter, output: bufio.NewReader(outputReader)}
+}
+
+// listAndCall asks a child for its tools, then calls tool when it is named.
+func listAndCall(t *testing.T, h *mcpHarness, tool string, arguments map[string]any) ([]string, string, string) {
+	t.Helper()
+	h.next++
+	data, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": h.next, "method": "tools/list", "params": map[string]any{}})
 	if _, err := h.input.Write(append(data, '\n')); err != nil {
 		t.Fatal(err)
 	}
@@ -119,7 +128,6 @@ func listAndCall(t *testing.T, server *acpToolServer, tool string, arguments map
 	}
 	text := ""
 	if tool != "" {
-		h.next = 1
 		var isError bool
 		if text, isError = h.call(tool, arguments); isError {
 			t.Fatalf("the call of %s returned the error %q", tool, text)
@@ -163,7 +171,7 @@ func TestToolSetOfStart(t *testing.T) {
 	if server == nil {
 		t.Fatal("a start with the tool set of a worker got no tool server")
 	}
-	names, failure, text := listAndCall(t, server, "claim_task", map[string]any{"task_id": "task-1"})
+	names, failure, text := listAndCall(t, startFixtureTool(t, server), "claim_task", map[string]any{"task_id": "task-1"})
 	if failure != "" || !slices.Equal(names, wantWorkerTools) {
 		t.Fatalf("the worker's tool server lists %q (error %q), want %q", names, failure, wantWorkerTools)
 	}
@@ -207,7 +215,7 @@ func TestToolSetLists(t *testing.T) {
 		r.mu.Lock()
 		r.leads[start] = l
 		r.mu.Unlock()
-		server, _, err := r.grantTools(l)
+		server, err := r.grantTools(l)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -219,8 +227,8 @@ func TestToolSetLists(t *testing.T) {
 			r.mu.Lock()
 			r.signalEndLocked(l, reasonStopped, false)
 			r.mu.Unlock()
-			if names, failure := listToolNames(t, server); failure == "" {
-				t.Fatalf("a start that ended still lists %q", names)
+			if _, err := dialToolTicket(t.Context(), server.Args[1], server.Ticket); err == nil {
+				t.Fatal("A start that ended still accepts its old ticket.")
 			}
 		}
 	}

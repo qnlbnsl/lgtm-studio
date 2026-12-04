@@ -317,9 +317,14 @@ func (r *Runner) watchTurnLocked(l *lead, t *runnerTurn, reply <-chan linkv1.Tur
 	session := l.session
 	l.turnReports.Go(func() {
 		outcome, ok := <-reply
+		var message string
 		// A request that still waits when the turn ends is answered with the outcome cancelled.
 		// The server closes it when it applies the end of the turn.
 		if session != nil {
+			session.mu.Lock()
+			message = session.turnDiagnostics[reply]
+			delete(session.turnDiagnostics, reply)
+			session.mu.Unlock()
 			_ = session.cancelRequests(r.ctx, t.number)
 		}
 		if ok {
@@ -352,19 +357,18 @@ func (r *Runner) watchTurnLocked(l *lead, t *runnerTurn, reply <-chan linkv1.Tur
 		r.mu.Lock()
 		t.usage = session.takeTurnUsage(reply)
 		r.mu.Unlock()
-		_ = r.publishTerminal(l, t, outcome)
+		_ = r.publishTerminal(l, t, outcome, message)
 	})
 }
 
 // turnEndReason names why a later turn ends its agent. A turn whose start report names another
-// folder ends it with folder changed, and one that lists a server, plugin or skill that is not
-// built in ends it with adapter missing. Every other failure is other.
+// folder ends it with folder changed. An unexpected server, plugin, or skill is a refused report.
 func turnEndReason(failure error) linkv1.AgentReportReason {
 	switch {
 	case errors.Is(failure, acpFolderChanged):
 		return reasonChanged
-	case errors.Is(failure, acpAdapterMissing):
-		return linkv1.AgentReportReason_AGENT_REPORT_REASON_ADAPTER_MISSING
+	case errors.Is(failure, acpStartReportRefused):
+		return acpStartReportRefused.Reason()
 	default:
 		return reasonOther
 	}
@@ -377,9 +381,9 @@ func (r *Runner) finishTurnLocked(t *runnerTurn, err error) {
 	}
 }
 
-func (r *Runner) publishTerminal(l *lead, t *runnerTurn, outcome linkv1.TurnOutcome) error {
+func (r *Runner) publishTerminal(l *lead, t *runnerTurn, outcome linkv1.TurnOutcome, message string) error {
 	event := &linkv1.Event{HappenedAt: timestamppb.Now(), Report: &linkv1.Event_TurnEnded{
-		TurnEnded: &linkv1.TurnEnded{AgentId: l.agent, StartId: l.id, RunId: l.run, Turn: t.number, Outcome: outcome},
+		TurnEnded: &linkv1.TurnEnded{AgentId: l.agent, StartId: l.id, RunId: l.run, Turn: t.number, Outcome: outcome, ErrorMessage: message},
 	}}
 	r.mu.Lock()
 	event.GetTurnEnded().Usage = t.usage
@@ -513,7 +517,7 @@ func (r *Runner) cancelTurn(ctx context.Context, request *linkv1.CancelTurn, can
 				return actionFailed, r.ctx.Err()
 			}
 		}
-		return actionDone, r.publishTerminal(l, t, linkv1.TurnOutcome_TURN_OUTCOME_CANCELLED)
+		return actionDone, r.publishTerminal(l, t, linkv1.TurnOutcome_TURN_OUTCOME_CANCELLED, "")
 	case t.cancel != nil:
 		delivery := t.cancel
 		r.mu.Unlock()

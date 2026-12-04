@@ -275,7 +275,7 @@ func TestStageTwoRestF3TriggersAndAgents(t *testing.T) {
 		case start.GetGoal() == leadGoal:
 			config.Turns = [][]sprintSevenAction{{
 				sevenCall(sprintSevenCall{Tool: "run_action", Result: "run-action", ArgumentsFile: "run-action-args"}),
-				sevenText("the lead started the check")}}
+				sevenText("the lead queued the check")}}
 		}
 		return config
 	})
@@ -290,12 +290,25 @@ func TestStageTwoRestF3TriggersAndAgents(t *testing.T) {
 	_, branch := restFHead(t, worktree)
 	runs := f.watchRuns(t, &webv1.WatchActionRunsRequest{ProjectId: project})
 
-	// The agent's run.
+	// Keep the machine busy so the agent must receive its receipt before its run starts.
+	release := f.hold(t)
+	blocking := f.run(t, &webv1.RunActionRequest{ProjectId: project, Path: restFCheck})
+	runs.wait(t, "the owner's held check to start", func(run *webv1.ActionRun) bool {
+		return run.GetId() == blocking.GetId() && run.GetState() == webv1.RunState_RUN_STATE_RUNNING
+	})
 	f.writeArguments(t, leadStart, "run-action-args", map[string]any{"path": restFCheck, "commit": head})
-	runID := partThreeAText(f.work.succeeded(t, leadStart, "run-action"), "run_id")
-	if runID == "" {
-		t.Fatal("run_action returned no run.")
+	receipt := f.work.succeeded(t, leadStart, "run-action")
+	runID := partThreeAText(receipt, "run_id")
+	if runID == "" || runID == blocking.GetId() || partThreeAText(receipt, "state") != "queued" {
+		t.Fatalf("run_action returned %q, want a queued receipt for a new run.", receipt)
 	}
+	queued := runs.wait(t, "the agent's run in the watch", func(run *webv1.ActionRun) bool {
+		return run.GetId() == runID
+	})
+	if queued.GetState() != webv1.RunState_RUN_STATE_QUEUED || queued.GetStartedAt() != nil {
+		t.Fatalf("The receipt names %v, want a queued run with no start time.", queued)
+	}
+	release()
 	ran := runs.ended(t, runID)
 	if ran.GetState() != webv1.RunState_RUN_STATE_PASSED || ran.GetCommit() != head || ran.GetBranch() != branch || ran.GetPath() != restFCheck {
 		t.Errorf("The agent's run ended as %v, want check.yml passed on %s of %s.", ran, head, branch)

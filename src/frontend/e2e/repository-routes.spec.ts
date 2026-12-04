@@ -608,3 +608,14 @@ routeTest('watched machine folder paths wrap without hiding either suffix', asyn
   const pageOverflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(pageOverflow, 'The Machines page has no horizontal scroll.').toBeLessThanOrEqual(0);
 });
+
+routeTest('website sign-in keeps the requested page and query', async ({ page, rig }) => {
+  const bookmark = '/machines?selected=routes-worker';
+  await start(page, rig, bookmark);
+  await signIn(page);
+  const watches = await bothWatches(rig, 0);
+  watches.machines.send(machinesSnapshot([worker]));
+  watches.repositories.send(repositoriesSnapshot([]));
+  await expect(page).toHaveURL(rig.web + '/?data=worst#' + bookmark);
+  await expect(page.getByRole('heading', { name: 'Machines', ...exact })).toBeVisible();
+});

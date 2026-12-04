@@ -22,21 +22,18 @@ import (
 
 // LGTM Studio's tools reach an agent through a small tool server of the Model Context Protocol
 // (MCP). The harness starts it as a child process: the client's own program in the role tools,
-// with the address of the runner's local socket as its argument. The tool server reads the
-// secret of its start from its environment, speaks MCP to the harness over standard input and
-// output, and relays each call to the client over the socket. The client sends the call to the
-// server beside the stream.
+// with the address of the runner's local socket as its argument. The tool server exchanges its
+// launch ticket for an in-memory secret before speaking MCP over standard input and output.
+// It authenticates each call over the socket. The client sends the call to the server beside
+// the stream.
 
 const (
 	// ToolsRole is the program's argument that runs the tool server.
 	ToolsRole = "tools"
 	// toolsServerName is the name of the MCP server that the runner gives a session.
 	toolsServerName = "lgtm"
-	// toolsSecretVariable carries the secret of a start. The adapter receives it in its
-	// environment, and the list of MCP servers names it by reference, because Claude Code passes
-	// that list on its command line, which any process of the same user can read. Claude Code
-	// expands the reference in the tool server's environment.
-	toolsSecretVariable = "LGTM_TOOLS_SECRET"
+	// toolsTicketVariable carries the short-lived ticket of a start to the tool child.
+	toolsTicketVariable = "LGTM_TOOLS_TICKET"
 	// toolsAllowRule is the rule of Claude Code that allows every tool of the server lgtm.
 	toolsAllowRule = "mcp__" + toolsServerName
 
@@ -53,8 +50,12 @@ var mcpVersions = []string{"2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05
 // ToolsMain runs the tool server of one start until the harness closes its input or ctx ends.
 // socket is the absolute path of the runner's socket. It returns the process's exit code.
 func ToolsMain(ctx context.Context, socket string, input io.Reader, output io.Writer, getenv func(string) string) int {
-	secret := getenv(toolsSecretVariable)
-	if !validToolsSocket(socket) || !validToolsSecret(secret) {
+	ticket := getenv(toolsTicketVariable)
+	if !validToolsSocket(socket) || !validToolsSecret(ticket) {
+		return 2
+	}
+	secret, err := dialToolTicket(ctx, socket, ticket)
+	if err != nil {
 		return 2
 	}
 	server := &mcpToolServer{
@@ -293,7 +294,7 @@ func toolResult(response *linkv1.CallToolResponse) map[string]any {
 	case *linkv1.CallToolResponse_ProposeModels:
 		value = map[string]any{"proposed": true}
 	case *linkv1.CallToolResponse_RunAction:
-		value = map[string]any{"run_id": result.RunAction.GetRunId()}
+		value = map[string]any{"run_id": result.RunAction.GetRunId(), "state": "queued"}
 	case *linkv1.CallToolResponse_ReadActionRun:
 		value = toolValue(result.ReadActionRun.ProtoReflect())
 	case *linkv1.CallToolResponse_Openpencil:
@@ -611,7 +612,7 @@ func toolDefinitions() []map[string]any {
 	definitions = append(definitions, projectToolDefinitions(str, object)...)
 	definitions = append(definitions, mockupToolDefinitions(str, object)...)
 	definitions = append(definitions, toolSchema{"run_action", object(
-		"Queue a GitHub Actions workflow on a commit of your checkout. The call returns the identifier for read_action_run. You will receive a notice when the run ends.",
+		"Queue a GitHub Actions workflow on a commit of your checkout. The receipt names the queued run. Use read_action_run for its current state. You will receive a notice when the run ends.",
 		map[string]any{
 			"path":   str("The repository-relative path of the .yml or .yaml file in .github/workflows/."),
 			"commit": str("The full Git commit identifier in lowercase hexadecimal."),

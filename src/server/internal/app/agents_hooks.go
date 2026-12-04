@@ -35,12 +35,15 @@ func agentAppSeamsFrom(ctx context.Context) agentAppSeams {
 	return seams
 }
 
-// registerAgentHooks installs the Agents block: nine typed reports, nine settlements,
+// registerAgentHooks installs the Agents block: the typed reports and command settlements,
 // the first inventory hook, the only cleanup provider, and the run, admission and removal hooks.
 func registerAgentHooks(state *link.State, service *agents.Service, edit func(*link.PartHooks)) error {
 	settle := service.SettleCommand
 	hooks := link.PartHooks{
 		ReportApplied: map[link.ReportKind]func(context.Context, *store.Tx, string, *linkv1.Event) error{
+			link.ReportAgentTerminal: func(ctx context.Context, tx *store.Tx, machineID string, event *linkv1.Event) error {
+				return service.ApplyAgentTerminal(ctx, tx, machineID, event.GetAgentTerminal())
+			},
 			link.ReportAgentStarted: func(ctx context.Context, tx *store.Tx, machineID string, event *linkv1.Event) error {
 				if err := service.ApplyAgentStarted(ctx, tx, machineID, event.GetAgentStarted()); err != nil {
 					return err
@@ -92,9 +95,14 @@ func registerAgentHooks(state *link.State, service *agents.Service, edit func(*l
 			link.CommandSetChoices: service.SettleChoices,
 			link.CommandCompact:    service.SettleCompact,
 		},
-		StreamAdmitted:     service.StreamAdmitted,
-		RunChanged:         service.RunChanged,
-		MachineRemoved:     service.RemoveMachine,
+		StreamAdmitted: service.StreamAdmitted,
+		RunChanged:     service.RunChanged,
+		MachineRemoved: func(ctx context.Context, tx *store.Tx, machineID string) error {
+			if err := service.RemoveMachine(ctx, tx, machineID); err != nil {
+				return err
+			}
+			return harnesssettings.RecordCapabilityChange(tx)
+		},
 		AllowAgentStart:    service.AllowAgentStart,
 		AgentStartsApplied: service.AgentStartsApplied,
 		InventoryRole:      link.InventoryAgents,

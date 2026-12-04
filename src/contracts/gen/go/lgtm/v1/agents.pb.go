@@ -24,6 +24,84 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+// AgentControl says who holds an agent's conversation. Exactly one writer holds a session at a
+// time: the ACP adapter, or the native program in a keeper. The interactive run mode slice.
+//
+// The transitions are these. AGENT takes TakeOverAgent to TAKING_OVER, which ends in OWNER or
+// TAKE_OVER_FAILED. OWNER takes GiveBackAgent to GIVING_BACK, which ends in AGENT or
+// GIVE_BACK_FAILED. A failed state keeps the last known session and writer, and accepts the
+// call that failed again. A stop or a failure of the agent ends every state.
+type AgentControl int32
+
+const (
+	AgentControl_AGENT_CONTROL_UNSPECIFIED AgentControl = 0
+	// The agent's own run holds the conversation: the ACP adapter in RUN_MODE_ACP, or the agent's
+	// keeper in RUN_MODE_INTERACTIVE. Pages watch an agent's terminal read-only.
+	AgentControl_AGENT_CONTROL_AGENT AgentControl = 1
+	// The server cancelled the turn and moves the conversation to the native program. Messages
+	// wait.
+	AgentControl_AGENT_CONTROL_TAKING_OVER AgentControl = 2
+	// The owner holds the conversation in the native program. Messages wait.
+	AgentControl_AGENT_CONTROL_OWNER AgentControl = 3
+	// The server waits for the program's work to end, then returns the conversation to the agent.
+	// No page holds the input. Messages wait.
+	AgentControl_AGENT_CONTROL_GIVING_BACK AgentControl = 4
+	// The take-over did not finish. The writer that held the session before still holds it, or none
+	// does when it was already closed. Messages wait.
+	AgentControl_AGENT_CONTROL_TAKE_OVER_FAILED AgentControl = 5
+	// The give-back did not finish. The native program may still hold the session. Messages wait.
+	AgentControl_AGENT_CONTROL_GIVE_BACK_FAILED AgentControl = 6
+)
+
+// Enum value maps for AgentControl.
+var (
+	AgentControl_name = map[int32]string{
+		0: "AGENT_CONTROL_UNSPECIFIED",
+		1: "AGENT_CONTROL_AGENT",
+		2: "AGENT_CONTROL_TAKING_OVER",
+		3: "AGENT_CONTROL_OWNER",
+		4: "AGENT_CONTROL_GIVING_BACK",
+		5: "AGENT_CONTROL_TAKE_OVER_FAILED",
+		6: "AGENT_CONTROL_GIVE_BACK_FAILED",
+	}
+	AgentControl_value = map[string]int32{
+		"AGENT_CONTROL_UNSPECIFIED":      0,
+		"AGENT_CONTROL_AGENT":            1,
+		"AGENT_CONTROL_TAKING_OVER":      2,
+		"AGENT_CONTROL_OWNER":            3,
+		"AGENT_CONTROL_GIVING_BACK":      4,
+		"AGENT_CONTROL_TAKE_OVER_FAILED": 5,
+		"AGENT_CONTROL_GIVE_BACK_FAILED": 6,
+	}
+)
+
+func (x AgentControl) Enum() *AgentControl {
+	p := new(AgentControl)
+	*p = x
+	return p
+}
+
+func (x AgentControl) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (AgentControl) Descriptor() protoreflect.EnumDescriptor {
+	return file_lgtm_v1_agents_proto_enumTypes[0].Descriptor()
+}
+
+func (AgentControl) Type() protoreflect.EnumType {
+	return &file_lgtm_v1_agents_proto_enumTypes[0]
+}
+
+func (x AgentControl) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use AgentControl.Descriptor instead.
+func (AgentControl) EnumDescriptor() ([]byte, []int) {
+	return file_lgtm_v1_agents_proto_rawDescGZIP(), []int{0}
+}
+
 // AgentRole describes what an agent does for a project.
 type AgentRole int32
 
@@ -75,11 +153,11 @@ func (x AgentRole) String() string {
 }
 
 func (AgentRole) Descriptor() protoreflect.EnumDescriptor {
-	return file_lgtm_v1_agents_proto_enumTypes[0].Descriptor()
+	return file_lgtm_v1_agents_proto_enumTypes[1].Descriptor()
 }
 
 func (AgentRole) Type() protoreflect.EnumType {
-	return &file_lgtm_v1_agents_proto_enumTypes[0]
+	return &file_lgtm_v1_agents_proto_enumTypes[1]
 }
 
 func (x AgentRole) Number() protoreflect.EnumNumber {
@@ -88,7 +166,7 @@ func (x AgentRole) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use AgentRole.Descriptor instead.
 func (AgentRole) EnumDescriptor() ([]byte, []int) {
-	return file_lgtm_v1_agents_proto_rawDescGZIP(), []int{0}
+	return file_lgtm_v1_agents_proto_rawDescGZIP(), []int{1}
 }
 
 // AgentState describes the lifecycle of an agent.
@@ -134,11 +212,11 @@ func (x AgentState) String() string {
 }
 
 func (AgentState) Descriptor() protoreflect.EnumDescriptor {
-	return file_lgtm_v1_agents_proto_enumTypes[1].Descriptor()
+	return file_lgtm_v1_agents_proto_enumTypes[2].Descriptor()
 }
 
 func (AgentState) Type() protoreflect.EnumType {
-	return &file_lgtm_v1_agents_proto_enumTypes[1]
+	return &file_lgtm_v1_agents_proto_enumTypes[2]
 }
 
 func (x AgentState) Number() protoreflect.EnumNumber {
@@ -147,7 +225,7 @@ func (x AgentState) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use AgentState.Descriptor instead.
 func (AgentState) EnumDescriptor() ([]byte, []int) {
-	return file_lgtm_v1_agents_proto_rawDescGZIP(), []int{1}
+	return file_lgtm_v1_agents_proto_rawDescGZIP(), []int{2}
 }
 
 // AgentFailureReason selects fixed website text without carrying a harness error.
@@ -191,6 +269,8 @@ const (
 	AgentFailureReason_AGENT_FAILURE_REASON_ISOLATION_UNAVAILABLE AgentFailureReason = 23
 	// The agent's processes reached the memory limit of its sandbox. Stage 2, part 12.
 	AgentFailureReason_AGENT_FAILURE_REASON_MEMORY_LIMIT AgentFailureReason = 24
+	// The adapter reported an unexpected tool server, plugin, or skill.
+	AgentFailureReason_AGENT_FAILURE_REASON_START_REPORT_REFUSED AgentFailureReason = 25
 )
 
 // Enum value maps for AgentFailureReason.
@@ -221,6 +301,7 @@ var (
 		22: "AGENT_FAILURE_REASON_ACCOUNT_CHANGED",
 		23: "AGENT_FAILURE_REASON_ISOLATION_UNAVAILABLE",
 		24: "AGENT_FAILURE_REASON_MEMORY_LIMIT",
+		25: "AGENT_FAILURE_REASON_START_REPORT_REFUSED",
 	}
 	AgentFailureReason_value = map[string]int32{
 		"AGENT_FAILURE_REASON_UNSPECIFIED":            0,
@@ -248,6 +329,7 @@ var (
 		"AGENT_FAILURE_REASON_ACCOUNT_CHANGED":        22,
 		"AGENT_FAILURE_REASON_ISOLATION_UNAVAILABLE":  23,
 		"AGENT_FAILURE_REASON_MEMORY_LIMIT":           24,
+		"AGENT_FAILURE_REASON_START_REPORT_REFUSED":   25,
 	}
 )
 
@@ -262,11 +344,11 @@ func (x AgentFailureReason) String() string {
 }
 
 func (AgentFailureReason) Descriptor() protoreflect.EnumDescriptor {
-	return file_lgtm_v1_agents_proto_enumTypes[2].Descriptor()
+	return file_lgtm_v1_agents_proto_enumTypes[3].Descriptor()
 }
 
 func (AgentFailureReason) Type() protoreflect.EnumType {
-	return &file_lgtm_v1_agents_proto_enumTypes[2]
+	return &file_lgtm_v1_agents_proto_enumTypes[3]
 }
 
 func (x AgentFailureReason) Number() protoreflect.EnumNumber {
@@ -275,7 +357,7 @@ func (x AgentFailureReason) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use AgentFailureReason.Descriptor instead.
 func (AgentFailureReason) EnumDescriptor() ([]byte, []int) {
-	return file_lgtm_v1_agents_proto_rawDescGZIP(), []int{2}
+	return file_lgtm_v1_agents_proto_rawDescGZIP(), []int{3}
 }
 
 // AttachmentKind is whether an attached file is a picture. Stage 2, part 8.
@@ -314,11 +396,11 @@ func (x AttachmentKind) String() string {
 }
 
 func (AttachmentKind) Descriptor() protoreflect.EnumDescriptor {
-	return file_lgtm_v1_agents_proto_enumTypes[3].Descriptor()
+	return file_lgtm_v1_agents_proto_enumTypes[4].Descriptor()
 }
 
 func (AttachmentKind) Type() protoreflect.EnumType {
-	return &file_lgtm_v1_agents_proto_enumTypes[3]
+	return &file_lgtm_v1_agents_proto_enumTypes[4]
 }
 
 func (x AttachmentKind) Number() protoreflect.EnumNumber {
@@ -327,7 +409,7 @@ func (x AttachmentKind) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use AttachmentKind.Descriptor instead.
 func (AttachmentKind) EnumDescriptor() ([]byte, []int) {
-	return file_lgtm_v1_agents_proto_rawDescGZIP(), []int{3}
+	return file_lgtm_v1_agents_proto_rawDescGZIP(), []int{4}
 }
 
 // MessageOrigin says who sent a user item.
@@ -376,11 +458,11 @@ func (x MessageOrigin) String() string {
 }
 
 func (MessageOrigin) Descriptor() protoreflect.EnumDescriptor {
-	return file_lgtm_v1_agents_proto_enumTypes[4].Descriptor()
+	return file_lgtm_v1_agents_proto_enumTypes[5].Descriptor()
 }
 
 func (MessageOrigin) Type() protoreflect.EnumType {
-	return &file_lgtm_v1_agents_proto_enumTypes[4]
+	return &file_lgtm_v1_agents_proto_enumTypes[5]
 }
 
 func (x MessageOrigin) Number() protoreflect.EnumNumber {
@@ -389,7 +471,7 @@ func (x MessageOrigin) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use MessageOrigin.Descriptor instead.
 func (MessageOrigin) EnumDescriptor() ([]byte, []int) {
-	return file_lgtm_v1_agents_proto_rawDescGZIP(), []int{4}
+	return file_lgtm_v1_agents_proto_rawDescGZIP(), []int{5}
 }
 
 // MessageDelivery says how a user item reached the agent.
@@ -436,11 +518,11 @@ func (x MessageDelivery) String() string {
 }
 
 func (MessageDelivery) Descriptor() protoreflect.EnumDescriptor {
-	return file_lgtm_v1_agents_proto_enumTypes[5].Descriptor()
+	return file_lgtm_v1_agents_proto_enumTypes[6].Descriptor()
 }
 
 func (MessageDelivery) Type() protoreflect.EnumType {
-	return &file_lgtm_v1_agents_proto_enumTypes[5]
+	return &file_lgtm_v1_agents_proto_enumTypes[6]
 }
 
 func (x MessageDelivery) Number() protoreflect.EnumNumber {
@@ -449,7 +531,7 @@ func (x MessageDelivery) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use MessageDelivery.Descriptor instead.
 func (MessageDelivery) EnumDescriptor() ([]byte, []int) {
-	return file_lgtm_v1_agents_proto_rawDescGZIP(), []int{5}
+	return file_lgtm_v1_agents_proto_rawDescGZIP(), []int{6}
 }
 
 // ToolKind is the kind of a tool call.
@@ -516,11 +598,11 @@ func (x ToolKind) String() string {
 }
 
 func (ToolKind) Descriptor() protoreflect.EnumDescriptor {
-	return file_lgtm_v1_agents_proto_enumTypes[6].Descriptor()
+	return file_lgtm_v1_agents_proto_enumTypes[7].Descriptor()
 }
 
 func (ToolKind) Type() protoreflect.EnumType {
-	return &file_lgtm_v1_agents_proto_enumTypes[6]
+	return &file_lgtm_v1_agents_proto_enumTypes[7]
 }
 
 func (x ToolKind) Number() protoreflect.EnumNumber {
@@ -529,7 +611,7 @@ func (x ToolKind) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use ToolKind.Descriptor instead.
 func (ToolKind) EnumDescriptor() ([]byte, []int) {
-	return file_lgtm_v1_agents_proto_rawDescGZIP(), []int{6}
+	return file_lgtm_v1_agents_proto_rawDescGZIP(), []int{7}
 }
 
 // ThreadItemKind distinguishes the text, tool and note content.
@@ -576,11 +658,11 @@ func (x ThreadItemKind) String() string {
 }
 
 func (ThreadItemKind) Descriptor() protoreflect.EnumDescriptor {
-	return file_lgtm_v1_agents_proto_enumTypes[7].Descriptor()
+	return file_lgtm_v1_agents_proto_enumTypes[8].Descriptor()
 }
 
 func (ThreadItemKind) Type() protoreflect.EnumType {
-	return &file_lgtm_v1_agents_proto_enumTypes[7]
+	return &file_lgtm_v1_agents_proto_enumTypes[8]
 }
 
 func (x ThreadItemKind) Number() protoreflect.EnumNumber {
@@ -589,7 +671,7 @@ func (x ThreadItemKind) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use ThreadItemKind.Descriptor instead.
 func (ThreadItemKind) EnumDescriptor() ([]byte, []int) {
-	return file_lgtm_v1_agents_proto_rawDescGZIP(), []int{7}
+	return file_lgtm_v1_agents_proto_rawDescGZIP(), []int{8}
 }
 
 // ThreadNoteKind identifies a fixed sentence that the website renders.
@@ -732,11 +814,11 @@ func (x ThreadNoteKind) String() string {
 }
 
 func (ThreadNoteKind) Descriptor() protoreflect.EnumDescriptor {
-	return file_lgtm_v1_agents_proto_enumTypes[8].Descriptor()
+	return file_lgtm_v1_agents_proto_enumTypes[9].Descriptor()
 }
 
 func (ThreadNoteKind) Type() protoreflect.EnumType {
-	return &file_lgtm_v1_agents_proto_enumTypes[8]
+	return &file_lgtm_v1_agents_proto_enumTypes[9]
 }
 
 func (x ThreadNoteKind) Number() protoreflect.EnumNumber {
@@ -745,7 +827,7 @@ func (x ThreadNoteKind) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use ThreadNoteKind.Descriptor instead.
 func (ThreadNoteKind) EnumDescriptor() ([]byte, []int) {
-	return file_lgtm_v1_agents_proto_rawDescGZIP(), []int{8}
+	return file_lgtm_v1_agents_proto_rawDescGZIP(), []int{9}
 }
 
 // HarnessDescriptionFailure gives the fixed reason a choice is unavailable.
@@ -785,11 +867,11 @@ func (x HarnessDescriptionFailure) String() string {
 }
 
 func (HarnessDescriptionFailure) Descriptor() protoreflect.EnumDescriptor {
-	return file_lgtm_v1_agents_proto_enumTypes[9].Descriptor()
+	return file_lgtm_v1_agents_proto_enumTypes[10].Descriptor()
 }
 
 func (HarnessDescriptionFailure) Type() protoreflect.EnumType {
-	return &file_lgtm_v1_agents_proto_enumTypes[9]
+	return &file_lgtm_v1_agents_proto_enumTypes[10]
 }
 
 func (x HarnessDescriptionFailure) Number() protoreflect.EnumNumber {
@@ -798,7 +880,7 @@ func (x HarnessDescriptionFailure) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use HarnessDescriptionFailure.Descriptor instead.
 func (HarnessDescriptionFailure) EnumDescriptor() ([]byte, []int) {
-	return file_lgtm_v1_agents_proto_rawDescGZIP(), []int{9}
+	return file_lgtm_v1_agents_proto_rawDescGZIP(), []int{10}
 }
 
 // PermissionLevel describes the review and approval policy for an agent.
@@ -849,11 +931,11 @@ func (x PermissionLevel) String() string {
 }
 
 func (PermissionLevel) Descriptor() protoreflect.EnumDescriptor {
-	return file_lgtm_v1_agents_proto_enumTypes[10].Descriptor()
+	return file_lgtm_v1_agents_proto_enumTypes[11].Descriptor()
 }
 
 func (PermissionLevel) Type() protoreflect.EnumType {
-	return &file_lgtm_v1_agents_proto_enumTypes[10]
+	return &file_lgtm_v1_agents_proto_enumTypes[11]
 }
 
 func (x PermissionLevel) Number() protoreflect.EnumNumber {
@@ -862,7 +944,7 @@ func (x PermissionLevel) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use PermissionLevel.Descriptor instead.
 func (PermissionLevel) EnumDescriptor() ([]byte, []int) {
-	return file_lgtm_v1_agents_proto_rawDescGZIP(), []int{10}
+	return file_lgtm_v1_agents_proto_rawDescGZIP(), []int{11}
 }
 
 // ToolStatus describes the progress of a tool call.
@@ -905,11 +987,11 @@ func (x ToolStatus) String() string {
 }
 
 func (ToolStatus) Descriptor() protoreflect.EnumDescriptor {
-	return file_lgtm_v1_agents_proto_enumTypes[11].Descriptor()
+	return file_lgtm_v1_agents_proto_enumTypes[12].Descriptor()
 }
 
 func (ToolStatus) Type() protoreflect.EnumType {
-	return &file_lgtm_v1_agents_proto_enumTypes[11]
+	return &file_lgtm_v1_agents_proto_enumTypes[12]
 }
 
 func (x ToolStatus) Number() protoreflect.EnumNumber {
@@ -918,7 +1000,7 @@ func (x ToolStatus) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use ToolStatus.Descriptor instead.
 func (ToolStatus) EnumDescriptor() ([]byte, []int) {
-	return file_lgtm_v1_agents_proto_rawDescGZIP(), []int{11}
+	return file_lgtm_v1_agents_proto_rawDescGZIP(), []int{12}
 }
 
 // WatchAgentsRequest asks for the whole collection of agents.
@@ -1188,9 +1270,19 @@ type Agent struct {
 	RequestedEffortId *string `protobuf:"bytes,29,opt,name=requested_effort_id,json=requestedEffortId,proto3,oneof" json:"requested_effort_id,omitempty"`
 	// How much of the context window the conversation uses. Absent without a reading.
 	// Stage 2, part 8.
-	Context       *ContextUse `protobuf:"bytes,30,opt,name=context,proto3" json:"context,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Context *ContextUse `protobuf:"bytes,30,opt,name=context,proto3" json:"context,omitempty"`
+	// The mode of the agent's current start, kept with its saved session. A resume and a restart of
+	// the machine keep it. Unspecified means RUN_MODE_ACP. The interactive run mode slice.
+	RunMode RunMode `protobuf:"varint,31,opt,name=run_mode,json=runMode,proto3,enum=lgtm.v1.RunMode" json:"run_mode,omitempty"`
+	// Who holds the agent's conversation. Unspecified reads as AGENT_CONTROL_AGENT. The
+	// interactive run mode slice.
+	Control AgentControl `protobuf:"varint,32,opt,name=control,proto3,enum=lgtm.v1.AgentControl" json:"control,omitempty"`
+	// The writer fence of the agent's conversation. It grows with each change of run_mode or
+	// control, and TakeOverAgent and GiveBackAgent name the revision that the page read. A failed
+	// handoff keeps the revision and the session. The interactive run mode slice.
+	ControlRevision uint64 `protobuf:"varint,33,opt,name=control_revision,json=controlRevision,proto3" json:"control_revision,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *Agent) Reset() {
@@ -1433,6 +1525,27 @@ func (x *Agent) GetContext() *ContextUse {
 	return nil
 }
 
+func (x *Agent) GetRunMode() RunMode {
+	if x != nil {
+		return x.RunMode
+	}
+	return RunMode_RUN_MODE_UNSPECIFIED
+}
+
+func (x *Agent) GetControl() AgentControl {
+	if x != nil {
+		return x.Control
+	}
+	return AgentControl_AGENT_CONTROL_UNSPECIFIED
+}
+
+func (x *Agent) GetControlRevision() uint64 {
+	if x != nil {
+		return x.ControlRevision
+	}
+	return 0
+}
+
 // ContextUse is the latest reading of how much of the context window a conversation uses.
 // Stage 2, part 8.
 type ContextUse struct {
@@ -1499,7 +1612,7 @@ func (x *ContextUse) GetObservedAt() *timestamppb.Timestamp {
 }
 
 // AgentFailure distinguishes failures before and after an applied start.
-// From sprint 6, folder changed and adapter missing may also follow an applied start.
+// The failure may follow an applied start when a later turn’s report is refused.
 type AgentFailure struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The reason the server recorded for the failure.
@@ -2339,7 +2452,7 @@ type ThreadNote struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The kind that the website uses to choose the note text.
 	Kind ThreadNoteKind `protobuf:"varint,1,opt,name=kind,proto3,enum=lgtm.v1.ThreadNoteKind" json:"kind,omitempty"`
-	// The masked subject of a refused request, when supplied.
+	// The screened subject of the note, such as a refused request or an adapter error.
 	Subject       *string `protobuf:"bytes,2,opt,name=subject,proto3,oneof" json:"subject,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -2599,9 +2712,13 @@ type HarnessChoice struct {
 	Result isHarnessChoice_Result `protobuf_oneof:"result"`
 	// The sign-in with which the machine described the harness. Absent for a harness without
 	// sign-ins of the server. Stage 2, part 6.
-	SignInId      *string `protobuf:"bytes,6,opt,name=sign_in_id,json=signInId,proto3,oneof" json:"sign_in_id,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	SignInId *string `protobuf:"bytes,6,opt,name=sign_in_id,json=signInId,proto3,oneof" json:"sign_in_id,omitempty"`
+	// Whether an agent of the harness can run in RUN_MODE_INTERACTIVE on this machine, and why not.
+	// The server combines the machine's report with the proof of the pinned harness. The
+	// interactive run mode slice.
+	InteractiveSupport InteractiveSupport `protobuf:"varint,7,opt,name=interactive_support,json=interactiveSupport,proto3,enum=lgtm.v1.InteractiveSupport" json:"interactive_support,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *HarnessChoice) Reset() {
@@ -2685,6 +2802,13 @@ func (x *HarnessChoice) GetSignInId() string {
 		return *x.SignInId
 	}
 	return ""
+}
+
+func (x *HarnessChoice) GetInteractiveSupport() InteractiveSupport {
+	if x != nil {
+		return x.InteractiveSupport
+	}
+	return InteractiveSupport_INTERACTIVE_SUPPORT_UNSPECIFIED
 }
 
 type isHarnessChoice_Result interface {
@@ -3852,11 +3976,227 @@ func (x *CompactAgentResponse) GetTurn() uint64 {
 	return 0
 }
 
+// TakeOverAgentRequest names the agent whose conversation the owner takes over. The interactive
+// run mode slice.
+type TakeOverAgentRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The identifier of the agent.
+	AgentId string `protobuf:"bytes,1,opt,name=agent_id,json=agentId,proto3" json:"agent_id,omitempty"`
+	// The agent's control_revision that the page read.
+	ControlRevision uint64 `protobuf:"varint,2,opt,name=control_revision,json=controlRevision,proto3" json:"control_revision,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *TakeOverAgentRequest) Reset() {
+	*x = TakeOverAgentRequest{}
+	mi := &file_lgtm_v1_agents_proto_msgTypes[40]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TakeOverAgentRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TakeOverAgentRequest) ProtoMessage() {}
+
+func (x *TakeOverAgentRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_agents_proto_msgTypes[40]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TakeOverAgentRequest.ProtoReflect.Descriptor instead.
+func (*TakeOverAgentRequest) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_agents_proto_rawDescGZIP(), []int{40}
+}
+
+func (x *TakeOverAgentRequest) GetAgentId() string {
+	if x != nil {
+		return x.AgentId
+	}
+	return ""
+}
+
+func (x *TakeOverAgentRequest) GetControlRevision() uint64 {
+	if x != nil {
+		return x.ControlRevision
+	}
+	return 0
+}
+
+// TakeOverAgentResponse is the receipt of a take-over. The agent watch and the terminal watch
+// carry its progress. The interactive run mode slice.
+type TakeOverAgentResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The agent's control_revision after the call.
+	ControlRevision uint64 `protobuf:"varint,1,opt,name=control_revision,json=controlRevision,proto3" json:"control_revision,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *TakeOverAgentResponse) Reset() {
+	*x = TakeOverAgentResponse{}
+	mi := &file_lgtm_v1_agents_proto_msgTypes[41]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TakeOverAgentResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TakeOverAgentResponse) ProtoMessage() {}
+
+func (x *TakeOverAgentResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_agents_proto_msgTypes[41]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TakeOverAgentResponse.ProtoReflect.Descriptor instead.
+func (*TakeOverAgentResponse) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_agents_proto_rawDescGZIP(), []int{41}
+}
+
+func (x *TakeOverAgentResponse) GetControlRevision() uint64 {
+	if x != nil {
+		return x.ControlRevision
+	}
+	return 0
+}
+
+// GiveBackAgentRequest names the agent that the owner gives back and the mode in which it goes
+// on. The interactive run mode slice.
+type GiveBackAgentRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The identifier of the agent.
+	AgentId string `protobuf:"bytes,1,opt,name=agent_id,json=agentId,proto3" json:"agent_id,omitempty"`
+	// The agent's control_revision that the page read.
+	ControlRevision uint64 `protobuf:"varint,2,opt,name=control_revision,json=controlRevision,proto3" json:"control_revision,omitempty"`
+	// RUN_MODE_ACP to resume the agent through the ACP adapter, or RUN_MODE_INTERACTIVE to leave it
+	// in the harness's own program.
+	RunMode       RunMode `protobuf:"varint,3,opt,name=run_mode,json=runMode,proto3,enum=lgtm.v1.RunMode" json:"run_mode,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GiveBackAgentRequest) Reset() {
+	*x = GiveBackAgentRequest{}
+	mi := &file_lgtm_v1_agents_proto_msgTypes[42]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GiveBackAgentRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GiveBackAgentRequest) ProtoMessage() {}
+
+func (x *GiveBackAgentRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_agents_proto_msgTypes[42]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GiveBackAgentRequest.ProtoReflect.Descriptor instead.
+func (*GiveBackAgentRequest) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_agents_proto_rawDescGZIP(), []int{42}
+}
+
+func (x *GiveBackAgentRequest) GetAgentId() string {
+	if x != nil {
+		return x.AgentId
+	}
+	return ""
+}
+
+func (x *GiveBackAgentRequest) GetControlRevision() uint64 {
+	if x != nil {
+		return x.ControlRevision
+	}
+	return 0
+}
+
+func (x *GiveBackAgentRequest) GetRunMode() RunMode {
+	if x != nil {
+		return x.RunMode
+	}
+	return RunMode_RUN_MODE_UNSPECIFIED
+}
+
+// GiveBackAgentResponse is the receipt of a give-back. The agent watch carries its progress. The
+// interactive run mode slice.
+type GiveBackAgentResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The agent's control_revision after the call.
+	ControlRevision uint64 `protobuf:"varint,1,opt,name=control_revision,json=controlRevision,proto3" json:"control_revision,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *GiveBackAgentResponse) Reset() {
+	*x = GiveBackAgentResponse{}
+	mi := &file_lgtm_v1_agents_proto_msgTypes[43]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GiveBackAgentResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GiveBackAgentResponse) ProtoMessage() {}
+
+func (x *GiveBackAgentResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_agents_proto_msgTypes[43]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GiveBackAgentResponse.ProtoReflect.Descriptor instead.
+func (*GiveBackAgentResponse) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_agents_proto_rawDescGZIP(), []int{43}
+}
+
+func (x *GiveBackAgentResponse) GetControlRevision() uint64 {
+	if x != nil {
+		return x.ControlRevision
+	}
+	return 0
+}
+
 var File_lgtm_v1_agents_proto protoreflect.FileDescriptor
 
 const file_lgtm_v1_agents_proto_rawDesc = "" +
 	"\n" +
-	"\x14lgtm/v1/agents.proto\x12\algtm.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x14lgtm/v1/common.proto\"\x14\n" +
+	"\x14lgtm/v1/agents.proto\x12\algtm.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x14lgtm/v1/common.proto\x1a\x1elgtm/v1/harness_settings.proto\"\x14\n" +
 	"\x12WatchAgentsRequest\"\xc3\x01\n" +
 	"\x13WatchAgentsResponse\x12&\n" +
 	"\x03all\x18\x01 \x01(\v2\x12.lgtm.v1.AgentListH\x00R\x03all\x12&\n" +
@@ -3866,7 +4206,7 @@ const file_lgtm_v1_agents_proto_rawDesc = "" +
 	"\bposition\x18\x04 \x01(\v2\x15.lgtm.v1.FeedPositionR\bpositionB\b\n" +
 	"\x06change\"3\n" +
 	"\tAgentList\x12&\n" +
-	"\x06agents\x18\x01 \x03(\v2\x0e.lgtm.v1.AgentR\x06agents\"\xb0\v\n" +
+	"\x06agents\x18\x01 \x03(\v2\x0e.lgtm.v1.AgentR\x06agents\"\xb9\f\n" +
 	"\x05Agent\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
 	"\n" +
@@ -3904,7 +4244,10 @@ const file_lgtm_v1_agents_proto_rawDesc = "" +
 	"R\bsignInId\x88\x01\x01\x121\n" +
 	"\x12requested_model_id\x18\x1c \x01(\tH\vR\x10requestedModelId\x88\x01\x01\x123\n" +
 	"\x13requested_effort_id\x18\x1d \x01(\tH\fR\x11requestedEffortId\x88\x01\x01\x12-\n" +
-	"\acontext\x18\x1e \x01(\v2\x13.lgtm.v1.ContextUseR\acontextB\v\n" +
+	"\acontext\x18\x1e \x01(\v2\x13.lgtm.v1.ContextUseR\acontext\x12+\n" +
+	"\brun_mode\x18\x1f \x01(\x0e2\x10.lgtm.v1.RunModeR\arunMode\x12/\n" +
+	"\acontrol\x18  \x01(\x0e2\x15.lgtm.v1.AgentControlR\acontrol\x12)\n" +
+	"\x10control_revision\x18! \x01(\x04R\x0fcontrolRevisionB\v\n" +
 	"\t_model_idB\f\n" +
 	"\n" +
 	"_effort_idB\x0e\n" +
@@ -4012,7 +4355,7 @@ const file_lgtm_v1_agents_proto_rawDesc = "" +
 	"\bposition\x18\x04 \x01(\v2\x15.lgtm.v1.FeedPositionR\bpositionB\b\n" +
 	"\x06change\"E\n" +
 	"\x11HarnessChoiceList\x120\n" +
-	"\achoices\x18\x01 \x03(\v2\x16.lgtm.v1.HarnessChoiceR\achoices\"\x93\x02\n" +
+	"\achoices\x18\x01 \x03(\v2\x16.lgtm.v1.HarnessChoiceR\achoices\"\xe1\x02\n" +
 	"\rHarnessChoice\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1b\n" +
 	"\tclient_id\x18\x02 \x01(\tR\bclientId\x12\x18\n" +
@@ -4020,7 +4363,8 @@ const file_lgtm_v1_agents_proto_rawDesc = "" +
 	"\vdescription\x18\x04 \x01(\v2\x1b.lgtm.v1.HarnessDescriptionH\x00R\vdescription\x12>\n" +
 	"\afailure\x18\x05 \x01(\x0e2\".lgtm.v1.HarnessDescriptionFailureH\x00R\afailure\x12!\n" +
 	"\n" +
-	"sign_in_id\x18\x06 \x01(\tH\x01R\bsignInId\x88\x01\x01B\b\n" +
+	"sign_in_id\x18\x06 \x01(\tH\x01R\bsignInId\x88\x01\x01\x12L\n" +
+	"\x13interactive_support\x18\a \x01(\x0e2\x1b.lgtm.v1.InteractiveSupportR\x12interactiveSupportB\b\n" +
 	"\x06resultB\r\n" +
 	"\v_sign_in_id\"\x95\x02\n" +
 	"\x12HarnessDescription\x12'\n" +
@@ -4090,7 +4434,26 @@ const file_lgtm_v1_agents_proto_rawDesc = "" +
 	"\x13CompactAgentRequest\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\"*\n" +
 	"\x14CompactAgentResponse\x12\x12\n" +
-	"\x04turn\x18\x01 \x01(\x04R\x04turn*\xcc\x01\n" +
+	"\x04turn\x18\x01 \x01(\x04R\x04turn\"\\\n" +
+	"\x14TakeOverAgentRequest\x12\x19\n" +
+	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12)\n" +
+	"\x10control_revision\x18\x02 \x01(\x04R\x0fcontrolRevision\"B\n" +
+	"\x15TakeOverAgentResponse\x12)\n" +
+	"\x10control_revision\x18\x01 \x01(\x04R\x0fcontrolRevision\"\x89\x01\n" +
+	"\x14GiveBackAgentRequest\x12\x19\n" +
+	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12)\n" +
+	"\x10control_revision\x18\x02 \x01(\x04R\x0fcontrolRevision\x12+\n" +
+	"\brun_mode\x18\x03 \x01(\x0e2\x10.lgtm.v1.RunModeR\arunMode\"B\n" +
+	"\x15GiveBackAgentResponse\x12)\n" +
+	"\x10control_revision\x18\x01 \x01(\x04R\x0fcontrolRevision*\xe5\x01\n" +
+	"\fAgentControl\x12\x1d\n" +
+	"\x19AGENT_CONTROL_UNSPECIFIED\x10\x00\x12\x17\n" +
+	"\x13AGENT_CONTROL_AGENT\x10\x01\x12\x1d\n" +
+	"\x19AGENT_CONTROL_TAKING_OVER\x10\x02\x12\x17\n" +
+	"\x13AGENT_CONTROL_OWNER\x10\x03\x12\x1d\n" +
+	"\x19AGENT_CONTROL_GIVING_BACK\x10\x04\x12\"\n" +
+	"\x1eAGENT_CONTROL_TAKE_OVER_FAILED\x10\x05\x12\"\n" +
+	"\x1eAGENT_CONTROL_GIVE_BACK_FAILED\x10\x06*\xcc\x01\n" +
 	"\tAgentRole\x12\x1a\n" +
 	"\x16AGENT_ROLE_UNSPECIFIED\x10\x00\x12\x1b\n" +
 	"\x17AGENT_ROLE_PROJECT_LEAD\x10\x01\x12\x16\n" +
@@ -4106,7 +4469,7 @@ const file_lgtm_v1_agents_proto_rawDesc = "" +
 	"\x13AGENT_STATE_WORKING\x10\x02\x12\x14\n" +
 	"\x10AGENT_STATE_IDLE\x10\x03\x12\x17\n" +
 	"\x13AGENT_STATE_STOPPED\x10\x04\x12\x16\n" +
-	"\x12AGENT_STATE_FAILED\x10\x05*\xb3\b\n" +
+	"\x12AGENT_STATE_FAILED\x10\x05*\xe2\b\n" +
 	"\x12AgentFailureReason\x12$\n" +
 	" AGENT_FAILURE_REASON_UNSPECIFIED\x10\x00\x12(\n" +
 	"$AGENT_FAILURE_REASON_ADAPTER_MISSING\x10\x01\x12#\n" +
@@ -4133,7 +4496,8 @@ const file_lgtm_v1_agents_proto_rawDesc = "" +
 	"#AGENT_FAILURE_REASON_CLIENT_UPDATED\x10\x15\x12(\n" +
 	"$AGENT_FAILURE_REASON_ACCOUNT_CHANGED\x10\x16\x12.\n" +
 	"*AGENT_FAILURE_REASON_ISOLATION_UNAVAILABLE\x10\x17\x12%\n" +
-	"!AGENT_FAILURE_REASON_MEMORY_LIMIT\x10\x18*f\n" +
+	"!AGENT_FAILURE_REASON_MEMORY_LIMIT\x10\x18\x12-\n" +
+	")AGENT_FAILURE_REASON_START_REPORT_REFUSED\x10\x19*f\n" +
 	"\x0eAttachmentKind\x12\x1f\n" +
 	"\x1bATTACHMENT_KIND_UNSPECIFIED\x10\x00\x12\x19\n" +
 	"\x15ATTACHMENT_KIND_IMAGE\x10\x01\x12\x18\n" +
@@ -4219,7 +4583,7 @@ const file_lgtm_v1_agents_proto_rawDesc = "" +
 	"\x13TOOL_STATUS_PENDING\x10\x01\x12\x1b\n" +
 	"\x17TOOL_STATUS_IN_PROGRESS\x10\x02\x12\x19\n" +
 	"\x15TOOL_STATUS_COMPLETED\x10\x03\x12\x16\n" +
-	"\x12TOOL_STATUS_FAILED\x10\x042\xc5\a\n" +
+	"\x12TOOL_STATUS_FAILED\x10\x042\xe5\b\n" +
 	"\fAgentService\x12J\n" +
 	"\vWatchAgents\x12\x1b.lgtm.v1.WatchAgentsRequest\x1a\x1c.lgtm.v1.WatchAgentsResponse0\x01\x12J\n" +
 	"\vWatchThread\x12\x1b.lgtm.v1.WatchThreadRequest\x1a\x1c.lgtm.v1.WatchThreadResponse0\x01\x12b\n" +
@@ -4232,7 +4596,9 @@ const file_lgtm_v1_agents_proto_rawDesc = "" +
 	"\rGetToolOutput\x12\x1d.lgtm.v1.GetToolOutputRequest\x1a\x1e.lgtm.v1.GetToolOutputResponse\x12N\n" +
 	"\rSetAgentLevel\x12\x1d.lgtm.v1.SetAgentLevelRequest\x1a\x1e.lgtm.v1.SetAgentLevelResponse\x12T\n" +
 	"\x0fSetAgentChoices\x12\x1f.lgtm.v1.SetAgentChoicesRequest\x1a .lgtm.v1.SetAgentChoicesResponse\x12K\n" +
-	"\fCompactAgent\x12\x1c.lgtm.v1.CompactAgentRequest\x1a\x1d.lgtm.v1.CompactAgentResponseBDZBgithub.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1;lgtmv1b\x06proto3"
+	"\fCompactAgent\x12\x1c.lgtm.v1.CompactAgentRequest\x1a\x1d.lgtm.v1.CompactAgentResponse\x12N\n" +
+	"\rTakeOverAgent\x12\x1d.lgtm.v1.TakeOverAgentRequest\x1a\x1e.lgtm.v1.TakeOverAgentResponse\x12N\n" +
+	"\rGiveBackAgent\x12\x1d.lgtm.v1.GiveBackAgentRequest\x1a\x1e.lgtm.v1.GiveBackAgentResponseBDZBgithub.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1;lgtmv1b\x06proto3"
 
 var (
 	file_lgtm_v1_agents_proto_rawDescOnce sync.Once
@@ -4246,139 +4612,154 @@ func file_lgtm_v1_agents_proto_rawDescGZIP() []byte {
 	return file_lgtm_v1_agents_proto_rawDescData
 }
 
-var file_lgtm_v1_agents_proto_enumTypes = make([]protoimpl.EnumInfo, 12)
-var file_lgtm_v1_agents_proto_msgTypes = make([]protoimpl.MessageInfo, 40)
+var file_lgtm_v1_agents_proto_enumTypes = make([]protoimpl.EnumInfo, 13)
+var file_lgtm_v1_agents_proto_msgTypes = make([]protoimpl.MessageInfo, 44)
 var file_lgtm_v1_agents_proto_goTypes = []any{
-	(AgentRole)(0),                      // 0: lgtm.v1.AgentRole
-	(AgentState)(0),                     // 1: lgtm.v1.AgentState
-	(AgentFailureReason)(0),             // 2: lgtm.v1.AgentFailureReason
-	(AttachmentKind)(0),                 // 3: lgtm.v1.AttachmentKind
-	(MessageOrigin)(0),                  // 4: lgtm.v1.MessageOrigin
-	(MessageDelivery)(0),                // 5: lgtm.v1.MessageDelivery
-	(ToolKind)(0),                       // 6: lgtm.v1.ToolKind
-	(ThreadItemKind)(0),                 // 7: lgtm.v1.ThreadItemKind
-	(ThreadNoteKind)(0),                 // 8: lgtm.v1.ThreadNoteKind
-	(HarnessDescriptionFailure)(0),      // 9: lgtm.v1.HarnessDescriptionFailure
-	(PermissionLevel)(0),                // 10: lgtm.v1.PermissionLevel
-	(ToolStatus)(0),                     // 11: lgtm.v1.ToolStatus
-	(*WatchAgentsRequest)(nil),          // 12: lgtm.v1.WatchAgentsRequest
-	(*WatchAgentsResponse)(nil),         // 13: lgtm.v1.WatchAgentsResponse
-	(*AgentList)(nil),                   // 14: lgtm.v1.AgentList
-	(*Agent)(nil),                       // 15: lgtm.v1.Agent
-	(*ContextUse)(nil),                  // 16: lgtm.v1.ContextUse
-	(*AgentFailure)(nil),                // 17: lgtm.v1.AgentFailure
-	(*WatchThreadRequest)(nil),          // 18: lgtm.v1.WatchThreadRequest
-	(*WatchThreadResponse)(nil),         // 19: lgtm.v1.WatchThreadResponse
-	(*ThreadItemList)(nil),              // 20: lgtm.v1.ThreadItemList
-	(*ThreadItem)(nil),                  // 21: lgtm.v1.ThreadItem
-	(*Attachment)(nil),                  // 22: lgtm.v1.Attachment
-	(*MessageReference)(nil),            // 23: lgtm.v1.MessageReference
-	(*MessageFileReference)(nil),        // 24: lgtm.v1.MessageFileReference
-	(*ThreadTool)(nil),                  // 25: lgtm.v1.ThreadTool
-	(*ThreadNote)(nil),                  // 26: lgtm.v1.ThreadNote
-	(*WatchHarnessChoicesRequest)(nil),  // 27: lgtm.v1.WatchHarnessChoicesRequest
-	(*WatchHarnessChoicesResponse)(nil), // 28: lgtm.v1.WatchHarnessChoicesResponse
-	(*HarnessChoiceList)(nil),           // 29: lgtm.v1.HarnessChoiceList
-	(*HarnessChoice)(nil),               // 30: lgtm.v1.HarnessChoice
-	(*HarnessDescription)(nil),          // 31: lgtm.v1.HarnessDescription
-	(*HarnessOption)(nil),               // 32: lgtm.v1.HarnessOption
-	(*HarnessModel)(nil),                // 33: lgtm.v1.HarnessModel
-	(*SendMessageRequest)(nil),          // 34: lgtm.v1.SendMessageRequest
-	(*SendMessageResponse)(nil),         // 35: lgtm.v1.SendMessageResponse
-	(*CancelReplyRequest)(nil),          // 36: lgtm.v1.CancelReplyRequest
-	(*CancelReplyResponse)(nil),         // 37: lgtm.v1.CancelReplyResponse
-	(*StopAgentRequest)(nil),            // 38: lgtm.v1.StopAgentRequest
-	(*StopAgentResponse)(nil),           // 39: lgtm.v1.StopAgentResponse
-	(*ResumeAgentRequest)(nil),          // 40: lgtm.v1.ResumeAgentRequest
-	(*ResumeAgentResponse)(nil),         // 41: lgtm.v1.ResumeAgentResponse
-	(*ListThreadItemsRequest)(nil),      // 42: lgtm.v1.ListThreadItemsRequest
-	(*ListThreadItemsResponse)(nil),     // 43: lgtm.v1.ListThreadItemsResponse
-	(*GetToolOutputRequest)(nil),        // 44: lgtm.v1.GetToolOutputRequest
-	(*GetToolOutputResponse)(nil),       // 45: lgtm.v1.GetToolOutputResponse
-	(*SetAgentLevelRequest)(nil),        // 46: lgtm.v1.SetAgentLevelRequest
-	(*SetAgentLevelResponse)(nil),       // 47: lgtm.v1.SetAgentLevelResponse
-	(*SetAgentChoicesRequest)(nil),      // 48: lgtm.v1.SetAgentChoicesRequest
-	(*SetAgentChoicesResponse)(nil),     // 49: lgtm.v1.SetAgentChoicesResponse
-	(*CompactAgentRequest)(nil),         // 50: lgtm.v1.CompactAgentRequest
-	(*CompactAgentResponse)(nil),        // 51: lgtm.v1.CompactAgentResponse
-	(*FeedPosition)(nil),                // 52: lgtm.v1.FeedPosition
-	(*timestamppb.Timestamp)(nil),       // 53: google.protobuf.Timestamp
+	(AgentControl)(0),                   // 0: lgtm.v1.AgentControl
+	(AgentRole)(0),                      // 1: lgtm.v1.AgentRole
+	(AgentState)(0),                     // 2: lgtm.v1.AgentState
+	(AgentFailureReason)(0),             // 3: lgtm.v1.AgentFailureReason
+	(AttachmentKind)(0),                 // 4: lgtm.v1.AttachmentKind
+	(MessageOrigin)(0),                  // 5: lgtm.v1.MessageOrigin
+	(MessageDelivery)(0),                // 6: lgtm.v1.MessageDelivery
+	(ToolKind)(0),                       // 7: lgtm.v1.ToolKind
+	(ThreadItemKind)(0),                 // 8: lgtm.v1.ThreadItemKind
+	(ThreadNoteKind)(0),                 // 9: lgtm.v1.ThreadNoteKind
+	(HarnessDescriptionFailure)(0),      // 10: lgtm.v1.HarnessDescriptionFailure
+	(PermissionLevel)(0),                // 11: lgtm.v1.PermissionLevel
+	(ToolStatus)(0),                     // 12: lgtm.v1.ToolStatus
+	(*WatchAgentsRequest)(nil),          // 13: lgtm.v1.WatchAgentsRequest
+	(*WatchAgentsResponse)(nil),         // 14: lgtm.v1.WatchAgentsResponse
+	(*AgentList)(nil),                   // 15: lgtm.v1.AgentList
+	(*Agent)(nil),                       // 16: lgtm.v1.Agent
+	(*ContextUse)(nil),                  // 17: lgtm.v1.ContextUse
+	(*AgentFailure)(nil),                // 18: lgtm.v1.AgentFailure
+	(*WatchThreadRequest)(nil),          // 19: lgtm.v1.WatchThreadRequest
+	(*WatchThreadResponse)(nil),         // 20: lgtm.v1.WatchThreadResponse
+	(*ThreadItemList)(nil),              // 21: lgtm.v1.ThreadItemList
+	(*ThreadItem)(nil),                  // 22: lgtm.v1.ThreadItem
+	(*Attachment)(nil),                  // 23: lgtm.v1.Attachment
+	(*MessageReference)(nil),            // 24: lgtm.v1.MessageReference
+	(*MessageFileReference)(nil),        // 25: lgtm.v1.MessageFileReference
+	(*ThreadTool)(nil),                  // 26: lgtm.v1.ThreadTool
+	(*ThreadNote)(nil),                  // 27: lgtm.v1.ThreadNote
+	(*WatchHarnessChoicesRequest)(nil),  // 28: lgtm.v1.WatchHarnessChoicesRequest
+	(*WatchHarnessChoicesResponse)(nil), // 29: lgtm.v1.WatchHarnessChoicesResponse
+	(*HarnessChoiceList)(nil),           // 30: lgtm.v1.HarnessChoiceList
+	(*HarnessChoice)(nil),               // 31: lgtm.v1.HarnessChoice
+	(*HarnessDescription)(nil),          // 32: lgtm.v1.HarnessDescription
+	(*HarnessOption)(nil),               // 33: lgtm.v1.HarnessOption
+	(*HarnessModel)(nil),                // 34: lgtm.v1.HarnessModel
+	(*SendMessageRequest)(nil),          // 35: lgtm.v1.SendMessageRequest
+	(*SendMessageResponse)(nil),         // 36: lgtm.v1.SendMessageResponse
+	(*CancelReplyRequest)(nil),          // 37: lgtm.v1.CancelReplyRequest
+	(*CancelReplyResponse)(nil),         // 38: lgtm.v1.CancelReplyResponse
+	(*StopAgentRequest)(nil),            // 39: lgtm.v1.StopAgentRequest
+	(*StopAgentResponse)(nil),           // 40: lgtm.v1.StopAgentResponse
+	(*ResumeAgentRequest)(nil),          // 41: lgtm.v1.ResumeAgentRequest
+	(*ResumeAgentResponse)(nil),         // 42: lgtm.v1.ResumeAgentResponse
+	(*ListThreadItemsRequest)(nil),      // 43: lgtm.v1.ListThreadItemsRequest
+	(*ListThreadItemsResponse)(nil),     // 44: lgtm.v1.ListThreadItemsResponse
+	(*GetToolOutputRequest)(nil),        // 45: lgtm.v1.GetToolOutputRequest
+	(*GetToolOutputResponse)(nil),       // 46: lgtm.v1.GetToolOutputResponse
+	(*SetAgentLevelRequest)(nil),        // 47: lgtm.v1.SetAgentLevelRequest
+	(*SetAgentLevelResponse)(nil),       // 48: lgtm.v1.SetAgentLevelResponse
+	(*SetAgentChoicesRequest)(nil),      // 49: lgtm.v1.SetAgentChoicesRequest
+	(*SetAgentChoicesResponse)(nil),     // 50: lgtm.v1.SetAgentChoicesResponse
+	(*CompactAgentRequest)(nil),         // 51: lgtm.v1.CompactAgentRequest
+	(*CompactAgentResponse)(nil),        // 52: lgtm.v1.CompactAgentResponse
+	(*TakeOverAgentRequest)(nil),        // 53: lgtm.v1.TakeOverAgentRequest
+	(*TakeOverAgentResponse)(nil),       // 54: lgtm.v1.TakeOverAgentResponse
+	(*GiveBackAgentRequest)(nil),        // 55: lgtm.v1.GiveBackAgentRequest
+	(*GiveBackAgentResponse)(nil),       // 56: lgtm.v1.GiveBackAgentResponse
+	(*FeedPosition)(nil),                // 57: lgtm.v1.FeedPosition
+	(*timestamppb.Timestamp)(nil),       // 58: google.protobuf.Timestamp
+	(RunMode)(0),                        // 59: lgtm.v1.RunMode
+	(InteractiveSupport)(0),             // 60: lgtm.v1.InteractiveSupport
 }
 var file_lgtm_v1_agents_proto_depIdxs = []int32{
-	14, // 0: lgtm.v1.WatchAgentsResponse.all:type_name -> lgtm.v1.AgentList
-	15, // 1: lgtm.v1.WatchAgentsResponse.saved:type_name -> lgtm.v1.Agent
-	52, // 2: lgtm.v1.WatchAgentsResponse.position:type_name -> lgtm.v1.FeedPosition
-	15, // 3: lgtm.v1.AgentList.agents:type_name -> lgtm.v1.Agent
-	0,  // 4: lgtm.v1.Agent.role:type_name -> lgtm.v1.AgentRole
-	10, // 5: lgtm.v1.Agent.permission_level:type_name -> lgtm.v1.PermissionLevel
-	1,  // 6: lgtm.v1.Agent.state:type_name -> lgtm.v1.AgentState
-	17, // 7: lgtm.v1.Agent.failure:type_name -> lgtm.v1.AgentFailure
-	53, // 8: lgtm.v1.Agent.started_at:type_name -> google.protobuf.Timestamp
-	53, // 9: lgtm.v1.Agent.last_output_at:type_name -> google.protobuf.Timestamp
-	53, // 10: lgtm.v1.Agent.lost_at:type_name -> google.protobuf.Timestamp
-	10, // 11: lgtm.v1.Agent.requested_level:type_name -> lgtm.v1.PermissionLevel
-	16, // 12: lgtm.v1.Agent.context:type_name -> lgtm.v1.ContextUse
-	53, // 13: lgtm.v1.ContextUse.observed_at:type_name -> google.protobuf.Timestamp
-	2,  // 14: lgtm.v1.AgentFailure.reason:type_name -> lgtm.v1.AgentFailureReason
-	20, // 15: lgtm.v1.WatchThreadResponse.all:type_name -> lgtm.v1.ThreadItemList
-	21, // 16: lgtm.v1.WatchThreadResponse.saved:type_name -> lgtm.v1.ThreadItem
-	52, // 17: lgtm.v1.WatchThreadResponse.position:type_name -> lgtm.v1.FeedPosition
-	21, // 18: lgtm.v1.ThreadItemList.items:type_name -> lgtm.v1.ThreadItem
-	53, // 19: lgtm.v1.ThreadItem.began_at:type_name -> google.protobuf.Timestamp
-	7,  // 20: lgtm.v1.ThreadItem.kind:type_name -> lgtm.v1.ThreadItemKind
-	25, // 21: lgtm.v1.ThreadItem.tool:type_name -> lgtm.v1.ThreadTool
-	26, // 22: lgtm.v1.ThreadItem.note:type_name -> lgtm.v1.ThreadNote
-	4,  // 23: lgtm.v1.ThreadItem.origin:type_name -> lgtm.v1.MessageOrigin
-	5,  // 24: lgtm.v1.ThreadItem.delivery:type_name -> lgtm.v1.MessageDelivery
-	23, // 25: lgtm.v1.ThreadItem.references:type_name -> lgtm.v1.MessageReference
-	22, // 26: lgtm.v1.ThreadItem.attachments:type_name -> lgtm.v1.Attachment
-	3,  // 27: lgtm.v1.Attachment.kind:type_name -> lgtm.v1.AttachmentKind
-	24, // 28: lgtm.v1.MessageReference.file:type_name -> lgtm.v1.MessageFileReference
-	11, // 29: lgtm.v1.ThreadTool.status:type_name -> lgtm.v1.ToolStatus
-	6,  // 30: lgtm.v1.ThreadTool.kind:type_name -> lgtm.v1.ToolKind
-	8,  // 31: lgtm.v1.ThreadNote.kind:type_name -> lgtm.v1.ThreadNoteKind
-	29, // 32: lgtm.v1.WatchHarnessChoicesResponse.all:type_name -> lgtm.v1.HarnessChoiceList
-	30, // 33: lgtm.v1.WatchHarnessChoicesResponse.saved:type_name -> lgtm.v1.HarnessChoice
-	52, // 34: lgtm.v1.WatchHarnessChoicesResponse.position:type_name -> lgtm.v1.FeedPosition
-	30, // 35: lgtm.v1.HarnessChoiceList.choices:type_name -> lgtm.v1.HarnessChoice
-	31, // 36: lgtm.v1.HarnessChoice.description:type_name -> lgtm.v1.HarnessDescription
-	9,  // 37: lgtm.v1.HarnessChoice.failure:type_name -> lgtm.v1.HarnessDescriptionFailure
-	32, // 38: lgtm.v1.HarnessDescription.modes:type_name -> lgtm.v1.HarnessOption
-	32, // 39: lgtm.v1.HarnessDescription.default_model_efforts:type_name -> lgtm.v1.HarnessOption
-	33, // 40: lgtm.v1.HarnessDescription.models:type_name -> lgtm.v1.HarnessModel
-	32, // 41: lgtm.v1.HarnessModel.efforts:type_name -> lgtm.v1.HarnessOption
-	23, // 42: lgtm.v1.SendMessageRequest.references:type_name -> lgtm.v1.MessageReference
-	21, // 43: lgtm.v1.ListThreadItemsResponse.items:type_name -> lgtm.v1.ThreadItem
-	10, // 44: lgtm.v1.SetAgentLevelRequest.level:type_name -> lgtm.v1.PermissionLevel
-	12, // 45: lgtm.v1.AgentService.WatchAgents:input_type -> lgtm.v1.WatchAgentsRequest
-	18, // 46: lgtm.v1.AgentService.WatchThread:input_type -> lgtm.v1.WatchThreadRequest
-	27, // 47: lgtm.v1.AgentService.WatchHarnessChoices:input_type -> lgtm.v1.WatchHarnessChoicesRequest
-	34, // 48: lgtm.v1.AgentService.SendMessage:input_type -> lgtm.v1.SendMessageRequest
-	36, // 49: lgtm.v1.AgentService.CancelReply:input_type -> lgtm.v1.CancelReplyRequest
-	38, // 50: lgtm.v1.AgentService.StopAgent:input_type -> lgtm.v1.StopAgentRequest
-	40, // 51: lgtm.v1.AgentService.ResumeAgent:input_type -> lgtm.v1.ResumeAgentRequest
-	42, // 52: lgtm.v1.AgentService.ListThreadItems:input_type -> lgtm.v1.ListThreadItemsRequest
-	44, // 53: lgtm.v1.AgentService.GetToolOutput:input_type -> lgtm.v1.GetToolOutputRequest
-	46, // 54: lgtm.v1.AgentService.SetAgentLevel:input_type -> lgtm.v1.SetAgentLevelRequest
-	48, // 55: lgtm.v1.AgentService.SetAgentChoices:input_type -> lgtm.v1.SetAgentChoicesRequest
-	50, // 56: lgtm.v1.AgentService.CompactAgent:input_type -> lgtm.v1.CompactAgentRequest
-	13, // 57: lgtm.v1.AgentService.WatchAgents:output_type -> lgtm.v1.WatchAgentsResponse
-	19, // 58: lgtm.v1.AgentService.WatchThread:output_type -> lgtm.v1.WatchThreadResponse
-	28, // 59: lgtm.v1.AgentService.WatchHarnessChoices:output_type -> lgtm.v1.WatchHarnessChoicesResponse
-	35, // 60: lgtm.v1.AgentService.SendMessage:output_type -> lgtm.v1.SendMessageResponse
-	37, // 61: lgtm.v1.AgentService.CancelReply:output_type -> lgtm.v1.CancelReplyResponse
-	39, // 62: lgtm.v1.AgentService.StopAgent:output_type -> lgtm.v1.StopAgentResponse
-	41, // 63: lgtm.v1.AgentService.ResumeAgent:output_type -> lgtm.v1.ResumeAgentResponse
-	43, // 64: lgtm.v1.AgentService.ListThreadItems:output_type -> lgtm.v1.ListThreadItemsResponse
-	45, // 65: lgtm.v1.AgentService.GetToolOutput:output_type -> lgtm.v1.GetToolOutputResponse
-	47, // 66: lgtm.v1.AgentService.SetAgentLevel:output_type -> lgtm.v1.SetAgentLevelResponse
-	49, // 67: lgtm.v1.AgentService.SetAgentChoices:output_type -> lgtm.v1.SetAgentChoicesResponse
-	51, // 68: lgtm.v1.AgentService.CompactAgent:output_type -> lgtm.v1.CompactAgentResponse
-	57, // [57:69] is the sub-list for method output_type
-	45, // [45:57] is the sub-list for method input_type
-	45, // [45:45] is the sub-list for extension type_name
-	45, // [45:45] is the sub-list for extension extendee
-	0,  // [0:45] is the sub-list for field type_name
+	15, // 0: lgtm.v1.WatchAgentsResponse.all:type_name -> lgtm.v1.AgentList
+	16, // 1: lgtm.v1.WatchAgentsResponse.saved:type_name -> lgtm.v1.Agent
+	57, // 2: lgtm.v1.WatchAgentsResponse.position:type_name -> lgtm.v1.FeedPosition
+	16, // 3: lgtm.v1.AgentList.agents:type_name -> lgtm.v1.Agent
+	1,  // 4: lgtm.v1.Agent.role:type_name -> lgtm.v1.AgentRole
+	11, // 5: lgtm.v1.Agent.permission_level:type_name -> lgtm.v1.PermissionLevel
+	2,  // 6: lgtm.v1.Agent.state:type_name -> lgtm.v1.AgentState
+	18, // 7: lgtm.v1.Agent.failure:type_name -> lgtm.v1.AgentFailure
+	58, // 8: lgtm.v1.Agent.started_at:type_name -> google.protobuf.Timestamp
+	58, // 9: lgtm.v1.Agent.last_output_at:type_name -> google.protobuf.Timestamp
+	58, // 10: lgtm.v1.Agent.lost_at:type_name -> google.protobuf.Timestamp
+	11, // 11: lgtm.v1.Agent.requested_level:type_name -> lgtm.v1.PermissionLevel
+	17, // 12: lgtm.v1.Agent.context:type_name -> lgtm.v1.ContextUse
+	59, // 13: lgtm.v1.Agent.run_mode:type_name -> lgtm.v1.RunMode
+	0,  // 14: lgtm.v1.Agent.control:type_name -> lgtm.v1.AgentControl
+	58, // 15: lgtm.v1.ContextUse.observed_at:type_name -> google.protobuf.Timestamp
+	3,  // 16: lgtm.v1.AgentFailure.reason:type_name -> lgtm.v1.AgentFailureReason
+	21, // 17: lgtm.v1.WatchThreadResponse.all:type_name -> lgtm.v1.ThreadItemList
+	22, // 18: lgtm.v1.WatchThreadResponse.saved:type_name -> lgtm.v1.ThreadItem
+	57, // 19: lgtm.v1.WatchThreadResponse.position:type_name -> lgtm.v1.FeedPosition
+	22, // 20: lgtm.v1.ThreadItemList.items:type_name -> lgtm.v1.ThreadItem
+	58, // 21: lgtm.v1.ThreadItem.began_at:type_name -> google.protobuf.Timestamp
+	8,  // 22: lgtm.v1.ThreadItem.kind:type_name -> lgtm.v1.ThreadItemKind
+	26, // 23: lgtm.v1.ThreadItem.tool:type_name -> lgtm.v1.ThreadTool
+	27, // 24: lgtm.v1.ThreadItem.note:type_name -> lgtm.v1.ThreadNote
+	5,  // 25: lgtm.v1.ThreadItem.origin:type_name -> lgtm.v1.MessageOrigin
+	6,  // 26: lgtm.v1.ThreadItem.delivery:type_name -> lgtm.v1.MessageDelivery
+	24, // 27: lgtm.v1.ThreadItem.references:type_name -> lgtm.v1.MessageReference
+	23, // 28: lgtm.v1.ThreadItem.attachments:type_name -> lgtm.v1.Attachment
+	4,  // 29: lgtm.v1.Attachment.kind:type_name -> lgtm.v1.AttachmentKind
+	25, // 30: lgtm.v1.MessageReference.file:type_name -> lgtm.v1.MessageFileReference
+	12, // 31: lgtm.v1.ThreadTool.status:type_name -> lgtm.v1.ToolStatus
+	7,  // 32: lgtm.v1.ThreadTool.kind:type_name -> lgtm.v1.ToolKind
+	9,  // 33: lgtm.v1.ThreadNote.kind:type_name -> lgtm.v1.ThreadNoteKind
+	30, // 34: lgtm.v1.WatchHarnessChoicesResponse.all:type_name -> lgtm.v1.HarnessChoiceList
+	31, // 35: lgtm.v1.WatchHarnessChoicesResponse.saved:type_name -> lgtm.v1.HarnessChoice
+	57, // 36: lgtm.v1.WatchHarnessChoicesResponse.position:type_name -> lgtm.v1.FeedPosition
+	31, // 37: lgtm.v1.HarnessChoiceList.choices:type_name -> lgtm.v1.HarnessChoice
+	32, // 38: lgtm.v1.HarnessChoice.description:type_name -> lgtm.v1.HarnessDescription
+	10, // 39: lgtm.v1.HarnessChoice.failure:type_name -> lgtm.v1.HarnessDescriptionFailure
+	60, // 40: lgtm.v1.HarnessChoice.interactive_support:type_name -> lgtm.v1.InteractiveSupport
+	33, // 41: lgtm.v1.HarnessDescription.modes:type_name -> lgtm.v1.HarnessOption
+	33, // 42: lgtm.v1.HarnessDescription.default_model_efforts:type_name -> lgtm.v1.HarnessOption
+	34, // 43: lgtm.v1.HarnessDescription.models:type_name -> lgtm.v1.HarnessModel
+	33, // 44: lgtm.v1.HarnessModel.efforts:type_name -> lgtm.v1.HarnessOption
+	24, // 45: lgtm.v1.SendMessageRequest.references:type_name -> lgtm.v1.MessageReference
+	22, // 46: lgtm.v1.ListThreadItemsResponse.items:type_name -> lgtm.v1.ThreadItem
+	11, // 47: lgtm.v1.SetAgentLevelRequest.level:type_name -> lgtm.v1.PermissionLevel
+	59, // 48: lgtm.v1.GiveBackAgentRequest.run_mode:type_name -> lgtm.v1.RunMode
+	13, // 49: lgtm.v1.AgentService.WatchAgents:input_type -> lgtm.v1.WatchAgentsRequest
+	19, // 50: lgtm.v1.AgentService.WatchThread:input_type -> lgtm.v1.WatchThreadRequest
+	28, // 51: lgtm.v1.AgentService.WatchHarnessChoices:input_type -> lgtm.v1.WatchHarnessChoicesRequest
+	35, // 52: lgtm.v1.AgentService.SendMessage:input_type -> lgtm.v1.SendMessageRequest
+	37, // 53: lgtm.v1.AgentService.CancelReply:input_type -> lgtm.v1.CancelReplyRequest
+	39, // 54: lgtm.v1.AgentService.StopAgent:input_type -> lgtm.v1.StopAgentRequest
+	41, // 55: lgtm.v1.AgentService.ResumeAgent:input_type -> lgtm.v1.ResumeAgentRequest
+	43, // 56: lgtm.v1.AgentService.ListThreadItems:input_type -> lgtm.v1.ListThreadItemsRequest
+	45, // 57: lgtm.v1.AgentService.GetToolOutput:input_type -> lgtm.v1.GetToolOutputRequest
+	47, // 58: lgtm.v1.AgentService.SetAgentLevel:input_type -> lgtm.v1.SetAgentLevelRequest
+	49, // 59: lgtm.v1.AgentService.SetAgentChoices:input_type -> lgtm.v1.SetAgentChoicesRequest
+	51, // 60: lgtm.v1.AgentService.CompactAgent:input_type -> lgtm.v1.CompactAgentRequest
+	53, // 61: lgtm.v1.AgentService.TakeOverAgent:input_type -> lgtm.v1.TakeOverAgentRequest
+	55, // 62: lgtm.v1.AgentService.GiveBackAgent:input_type -> lgtm.v1.GiveBackAgentRequest
+	14, // 63: lgtm.v1.AgentService.WatchAgents:output_type -> lgtm.v1.WatchAgentsResponse
+	20, // 64: lgtm.v1.AgentService.WatchThread:output_type -> lgtm.v1.WatchThreadResponse
+	29, // 65: lgtm.v1.AgentService.WatchHarnessChoices:output_type -> lgtm.v1.WatchHarnessChoicesResponse
+	36, // 66: lgtm.v1.AgentService.SendMessage:output_type -> lgtm.v1.SendMessageResponse
+	38, // 67: lgtm.v1.AgentService.CancelReply:output_type -> lgtm.v1.CancelReplyResponse
+	40, // 68: lgtm.v1.AgentService.StopAgent:output_type -> lgtm.v1.StopAgentResponse
+	42, // 69: lgtm.v1.AgentService.ResumeAgent:output_type -> lgtm.v1.ResumeAgentResponse
+	44, // 70: lgtm.v1.AgentService.ListThreadItems:output_type -> lgtm.v1.ListThreadItemsResponse
+	46, // 71: lgtm.v1.AgentService.GetToolOutput:output_type -> lgtm.v1.GetToolOutputResponse
+	48, // 72: lgtm.v1.AgentService.SetAgentLevel:output_type -> lgtm.v1.SetAgentLevelResponse
+	50, // 73: lgtm.v1.AgentService.SetAgentChoices:output_type -> lgtm.v1.SetAgentChoicesResponse
+	52, // 74: lgtm.v1.AgentService.CompactAgent:output_type -> lgtm.v1.CompactAgentResponse
+	54, // 75: lgtm.v1.AgentService.TakeOverAgent:output_type -> lgtm.v1.TakeOverAgentResponse
+	56, // 76: lgtm.v1.AgentService.GiveBackAgent:output_type -> lgtm.v1.GiveBackAgentResponse
+	63, // [63:77] is the sub-list for method output_type
+	49, // [49:63] is the sub-list for method input_type
+	49, // [49:49] is the sub-list for extension type_name
+	49, // [49:49] is the sub-list for extension extendee
+	0,  // [0:49] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_v1_agents_proto_init() }
@@ -4387,6 +4768,7 @@ func file_lgtm_v1_agents_proto_init() {
 		return
 	}
 	file_lgtm_v1_common_proto_init()
+	file_lgtm_v1_harness_settings_proto_init()
 	file_lgtm_v1_agents_proto_msgTypes[1].OneofWrappers = []any{
 		(*WatchAgentsResponse_All)(nil),
 		(*WatchAgentsResponse_Saved)(nil),
@@ -4426,8 +4808,8 @@ func file_lgtm_v1_agents_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_lgtm_v1_agents_proto_rawDesc), len(file_lgtm_v1_agents_proto_rawDesc)),
-			NumEnums:      12,
-			NumMessages:   40,
+			NumEnums:      13,
+			NumMessages:   44,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

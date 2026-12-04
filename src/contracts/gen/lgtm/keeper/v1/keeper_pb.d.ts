@@ -841,6 +841,13 @@ export declare type GroupGone = Message<"lgtm.keeper.v1.GroupGone"> & {
    * @generated from field: bool before_started = 2;
    */
   beforeStarted: boolean;
+
+  /**
+   * The screened adapter message for a failed start, when one was supplied.
+   *
+   * @generated from field: string error_message = 3;
+   */
+  errorMessage: string;
 };
 
 /**

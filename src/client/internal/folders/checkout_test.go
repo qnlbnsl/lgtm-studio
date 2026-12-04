@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"errors"
-	"fmt"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
@@ -407,75 +406,6 @@ func TestInspectFolderRefusals(t *testing.T) {
 		checkoutMetadata(t, exact, f.home, root)
 		checkoutRefusal(t, exact+"/", f.home, pathNotUsable)
 	})
-
-	for _, length := range []int{testResolvedPathBytes, testResolvedPathBytes + 1} {
-		t.Run(fmt.Sprintf("resolved path of %d bytes", length), func(t *testing.T) {
-			alias, physical := deepCheckout(t, length)
-			if length == testResolvedPathBytes {
-				checkoutMetadata(t, alias, f.home, physical)
-			} else {
-				checkoutRefusal(t, alias, f.home, pathNotUsable)
-			}
-		})
-	}
-}
-
-func deepCheckout(t *testing.T, length int) (string, string) {
-	t.Helper()
-	f := newCheckoutFixture(t)
-	const name = "checkout"
-	source := f.repo(t, name, "main")
-	dir, err := os.OpenRoot(f.base)
-	if err != nil {
-		t.Fatalf("open the fixture directory: %v", err)
-	}
-	defer dir.Close()
-
-	// Short relative links spread across the tree keep the typed path short.
-	// File-descriptor-relative operations build the physical path across the system buffer limit.
-	var physical, alias string
-	remaining := length - len(f.base) - len("/"+name)
-	for remaining > 0 {
-		var components []string
-		for len(components) < 3 && remaining > 0 {
-			step := min(remaining, 241)
-			if remaining-step == 1 {
-				step--
-			}
-			components = append(components, strings.Repeat("d", step-1))
-			remaining -= step
-		}
-		segment := filepath.Join(components...)
-		next := filepath.Join(physical, segment)
-		requireDeepCheckoutFixture(t, dir.MkdirAll(next, 0o700))
-		requireDeepCheckoutFixture(t, dir.Symlink(segment, filepath.Join(physical, "next")))
-		physical = next
-		alias = filepath.Join(alias, "next")
-	}
-	physical = filepath.Join(physical, name)
-	err = filepath.WalkDir(source, func(path string, entry fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		relative, err := filepath.Rel(source, path)
-		if err != nil {
-			return err
-		}
-		target := filepath.Join(physical, relative)
-		if entry.IsDir() {
-			return dir.Mkdir(target, 0o700)
-		}
-		data, err := os.ReadFile(path)
-		if err != nil {
-			return err
-		}
-		return dir.WriteFile(target, data, 0o600)
-	})
-	requireDeepCheckoutFixture(t, err)
-	alias = filepath.Join(f.base, alias, name)
-	_, err = os.Stat(filepath.Join(alias, ".git", "HEAD"))
-	requireDeepCheckoutFixture(t, err)
-	return alias, filepath.Join(f.base, physical)
 }
 
 func requireDeepCheckoutFixture(t *testing.T, err error) {

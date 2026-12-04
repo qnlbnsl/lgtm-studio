@@ -25,7 +25,12 @@ service TerminalService {
   rpc WriteTerminal(WriteTerminalRequest) returns (WriteTerminalResponse);
   // ResizeTerminal resizes a terminal.
   rpc ResizeTerminal(ResizeTerminalRequest) returns (ResizeTerminalResponse);
-  // TakeOverTerminal makes an attachment the one that holds the input.
+  // TakeOverTerminal makes an attachment the one that holds the input. On an agent's terminal it
+  // is accepted only while the agent's control is AGENT_CONTROL_OWNER; otherwise it returns
+  // `failed_precondition` with "The agent holds this terminal." While the agent holds it, every
+  // attachment watches, and WriteTerminal and ResizeTerminal are refused the same way.
+  // RenameTerminal and CloseTerminal of an agent's terminal return `failed_precondition` with
+  // "The terminal belongs to an agent."
   rpc TakeOverTerminal(TakeOverTerminalRequest) returns (TakeOverTerminalResponse);
   // RenameTerminal renames a terminal.
   rpc RenameTerminal(RenameTerminalRequest) returns (RenameTerminalResponse);
@@ -53,6 +58,10 @@ message Terminal {
   optional int32 exit_code = 8;
   // The last owner shell snapshot, when available.
   OwnerShellContext owner_shell_context = 9;
+  // The agent whose session this terminal shows: the harness's own program, held by the agent's
+  // keeper in its worktree. Set only by the server. Absent for an owner's terminal, whatever its
+  // name or place. The interactive run mode slice.
+  optional string agent_id = 10;
 }
 
 // OwnerShellContext holds the last screened labels from the owner shell.

@@ -30,6 +30,9 @@ message lgtm.link.v1.StartAgent
   21 files_sha256 bytes
   22 approved_repository_files bytes repeated
   23 read_only_folders string repeated
+  24 run_mode lgtm.link.v1.AgentRunMode
+  25 terminal_id string optional
+  26 writer_fence uint64
   reserved 10-10
   reserved offers_tools
 message lgtm.link.v1.Prompt
@@ -96,6 +99,7 @@ message lgtm.link.v1.AgentStartFailed
   4 reason lgtm.link.v1.AgentReportReason
   5 first_commit string optional
   6 worktree_removed bool
+  7 error_message string
 message lgtm.link.v1.ThreadOutput
   1 agent_id string
   2 start_id string
@@ -140,6 +144,7 @@ message lgtm.link.v1.TurnEnded
   4 turn uint64
   5 outcome lgtm.link.v1.TurnOutcome
   6 usage lgtm.link.v1.TurnModelUsage repeated
+  7 error_message string
 enum lgtm.link.v1.TurnOutcome
   0 TURN_OUTCOME_UNSPECIFIED
   1 TURN_OUTCOME_FINISHED
@@ -176,6 +181,7 @@ enum lgtm.link.v1.AgentReportReason
   17 AGENT_REPORT_REASON_ACCOUNT_CHANGED
   18 AGENT_REPORT_REASON_ISOLATION_UNAVAILABLE
   19 AGENT_REPORT_REASON_MEMORY_LIMIT
+  20 AGENT_REPORT_REASON_START_REPORT_REFUSED
 enum lgtm.link.v1.PermissionLevel
   0 PERMISSION_LEVEL_UNSPECIFIED
   1 PERMISSION_LEVEL_READ_ONLY
@@ -189,3 +195,20 @@ enum lgtm.link.v1.ToolStatus
   2 TOOL_STATUS_IN_PROGRESS
   3 TOOL_STATUS_COMPLETED
   4 TOOL_STATUS_FAILED
+message lgtm.link.v1.AgentTerminalReport
+  1 agent_id string
+  2 start_id string
+  3 run_id string
+  4 terminal_id string
+  5 writer_fence uint64
+  6 state lgtm.link.v1.AgentTerminalState
+enum lgtm.link.v1.AgentRunMode
+  0 AGENT_RUN_MODE_UNSPECIFIED
+  1 AGENT_RUN_MODE_ACP
+  2 AGENT_RUN_MODE_INTERACTIVE
+enum lgtm.link.v1.AgentTerminalState
+  0 AGENT_TERMINAL_STATE_UNSPECIFIED
+  1 AGENT_TERMINAL_STATE_READY
+  2 AGENT_TERMINAL_STATE_WORKING
+  3 AGENT_TERMINAL_STATE_IDLE
+  4 AGENT_TERMINAL_STATE_EXITED

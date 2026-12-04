@@ -19,6 +19,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/folders"
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/sandbox"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"golang.org/x/sys/unix"
 	"google.golang.org/protobuf/proto"
@@ -215,14 +216,14 @@ type lead struct {
 	// worktree says that the start holds its agent's place and asked for a worktree of its own,
 	// which the release removes when it is clean.
 	worktree bool
-	// tools says that the start's secret is granted, and toolKey is its key. toolSet is the set
-	// of LGTM Studio's tools that the start offers, which its tool server lists. Runner.mu guards
-	// all three.
-	tools        bool
-	toolKey      toolKey
-	toolSet      linkv1.AgentToolSet
-	turnReports  sync.WaitGroup
-	promptWrites sync.WaitGroup
+	// Runner.mu guards the start's pending ticket, live secret hash, and set of tools.
+	toolTicket      toolKey
+	toolTicketUntil time.Time
+	toolKey         toolKey
+	tools           bool
+	toolSet         linkv1.AgentToolSet
+	turnReports     sync.WaitGroup
+	promptWrites    sync.WaitGroup
 
 	// keeper is the connection to the start's keeper. kept says that the start's keeper outlived an
 	// earlier client process, and that this process attached it. beforeStart says that the start
@@ -240,10 +241,11 @@ type lead struct {
 }
 
 type releaseEvidence struct {
-	Reason      linkv1.AgentReportReason
-	BeforeStart bool
-	Unheld      bool
-	Sealed      bool
+	Reason       linkv1.AgentReportReason
+	ErrorMessage string `json:",omitempty"`
+	BeforeStart  bool
+	Unheld       bool
+	Sealed       bool
 	// WorktreeRemoved says that the release removed the worktree of the start's agent.
 	WorktreeRemoved bool `json:",omitempty"`
 }
@@ -537,7 +539,7 @@ func (r *Runner) runStart(ctx context.Context, l *lead, request *linkv1.StartAge
 	// spawns.
 	instructions, err := fetchInstructions(setupCtx, r.opts.Instructions, request, l.id, nil)
 	if err != nil {
-		return r.finishStartup(ctx, l, startupReason(err))
+		return r.finishStartupFailure(ctx, l, err)
 	}
 	// The repository file of the ready folder follows the instructions when the owner approved its
 	// content (stage 2, part 10, rules 30 to 34a).
@@ -547,14 +549,14 @@ func (r *Runner) runStart(ctx context.Context, l *lead, request *linkv1.StartAge
 	r.mu.Unlock()
 	session, choices, err := r.openStart(setupCtx, l, request)
 	if err != nil {
-		return r.finishStartup(ctx, l, startupReason(err))
+		return r.finishStartupFailure(ctx, l, err)
 	}
 	initial := l.turn
 	var reply <-chan linkv1.TurnOutcome
 	if !resumeWithoutTurn(request) {
 		reply, err = r.writePrompt(setupCtx, l, initial, session, request.Goal, nil)
 		if err != nil {
-			return r.finishStartup(ctx, l, startupReason(err))
+			return r.finishStartupFailure(ctx, l, err)
 		}
 
 		select {
@@ -564,7 +566,7 @@ func (r *Runner) runStart(ctx context.Context, l *lead, request *linkv1.StartAge
 		}
 		if err != nil {
 			close(l.startAbort)
-			return r.finishStartup(ctx, l, startupReason(err))
+			return r.finishStartupFailure(ctx, l, err)
 		}
 	}
 
@@ -740,10 +742,7 @@ func (r *Runner) openStart(ctx context.Context, l *lead, request *linkv1.StartAg
 		return nil, sessionChoices{}, err
 	}
 
-	// A start that the server offers tools to gets the MCP server lgtm. A Claude Code adapter
-	// gets the start's secret in its environment, and its session names it by reference. A Codex
-	// adapter gets the whole server, with the secret's value and the time limit of a call, in
-	// CODEX_CONFIG, because its session cannot set that limit (issue 1861).
+	// A start with a tools grant gets an MCP server whose child redeems a launch ticket.
 	// The agent's folder of attached files is made outside the runner's lock.
 	profile := harnessProfileOf(request.GetHarness())
 	if profile == nil {
@@ -771,13 +770,12 @@ func (r *Runner) openStart(ctx context.Context, l *lead, request *linkv1.StartAg
 	r.mu.Unlock()
 	env := r.opts.Env
 	if request.GetToolSet() != linkv1.AgentToolSet_AGENT_TOOL_SET_UNSPECIFIED {
-		var granted []string
-		setup.Tools, granted, err = r.grantTools(l)
+		setup.Tools, err = r.grantTools(l)
 		if err != nil {
 			return nil, sessionChoices{}, err
 		}
-		if profile.toolSecretInEnvironment {
-			env = granted
+		if request.GetHarness() != antigravityHarness {
+			launch.Tools = setup.Tools
 		}
 		if box := launch.Sandbox; box != nil && setup.Tools != nil && len(setup.Tools.Args) == 2 {
 			// The tool server connects to the runner's socket from inside the sandbox.
@@ -788,9 +786,6 @@ func (r *Runner) openStart(ctx context.Context, l *lead, request *linkv1.StartAg
 	}
 	// The agent's commits carry the account that pushes for the project (stage 2, part 9).
 	env = withGitIdentity(env, request.GetGitIdentity())
-	if profile.toolsInLaunch {
-		launch.CodexTools = setup.Tools
-	}
 	if request.GetHarness() == antigravityHarness {
 		if launch.SignIn == nil || launch.SignIn.Home == "" {
 			return nil, sessionChoices{}, acpSetupFailed
@@ -803,10 +798,10 @@ func (r *Runner) openStart(ctx context.Context, l *lead, request *linkv1.StartAg
 		setup.agyState = filepath.Dir(filepath.Dir(setup.agyHome))
 		if setup.Tools != nil {
 			if r.opts.SignInStore != nil {
-				r.opts.SignInStore.MaskSignIn(setup.Tools.Secret)
+				r.opts.SignInStore.MaskSignIn(setup.Tools.Ticket)
 			}
 			if r.opts.maskAntigravity != nil {
-				r.opts.maskAntigravity(setup.Tools.Secret)
+				r.opts.maskAntigravity(setup.Tools.Ticket)
 			}
 			setup.agyServer, err = newAntigravityToolName()
 			if err != nil {
@@ -906,6 +901,19 @@ func startupReason(err error) linkv1.AgentReportReason {
 }
 
 func (r *Runner) finishStartup(ctx context.Context, l *lead, reason linkv1.AgentReportReason) (linkv1.CommandOutcome, error) {
+	return r.finishStartupReport(ctx, l, reason, "")
+}
+
+func (r *Runner) finishStartupFailure(ctx context.Context, l *lead, err error) (linkv1.CommandOutcome, error) {
+	var diagnostic acpDiagnostic
+	var message string
+	if errors.As(err, &diagnostic) {
+		message = r.opts.Filter.diagnostic(diagnostic.message)
+	}
+	return r.finishStartupReport(ctx, l, startupReason(err), message)
+}
+
+func (r *Runner) finishStartupReport(ctx context.Context, l *lead, reason linkv1.AgentReportReason, message string) (linkv1.CommandOutcome, error) {
 	r.mu.Lock()
 	stopping := l.endReason != 0 || l.interrupted
 	process := l.process
@@ -927,8 +935,10 @@ func (r *Runner) finishStartup(ctx context.Context, l *lead, reason linkv1.Agent
 	beforeStart := l.endReason == 0
 	if beforeStart {
 		r.signalEndLocked(l, reason, true)
+	} else {
+		message = ""
 	}
-	job := r.startReleaseLocked(l, releaseEvidence{Reason: l.endReason, BeforeStart: beforeStart})
+	job := r.startReleaseLocked(l, releaseEvidence{Reason: l.endReason, BeforeStart: beforeStart, ErrorMessage: message})
 	r.mu.Unlock()
 	return actionFailed, waitRelease(ctx, job)
 }
@@ -1165,6 +1175,9 @@ func (r *Runner) sealRelease(l *lead, evidence *releaseEvidence) error {
 	if evidence.Reason != 0 {
 		if sealed {
 			evidence.WorktreeRemoved = saved.WorktreeRemoved
+			if evidence.BeforeStart && saved.BeforeStart && evidence.Reason == saved.Reason {
+				evidence.ErrorMessage = saved.ErrorMessage
+			}
 		} else if !evidence.Unheld && r.opts.keeperCheckout == nil {
 			// The group is gone, and the start's claim lasts until its report is numbered, so no
 			// other start can claim the folder during the removal.
@@ -1237,7 +1250,7 @@ func (r *Runner) releaseEvent(l *lead, evidence releaseEvidence) *linkv1.Event {
 	if evidence.BeforeStart {
 		event.Report = &linkv1.Event_AgentStartFailed{AgentStartFailed: &linkv1.AgentStartFailed{
 			AgentId: l.agent, StartId: l.id, RunId: l.run, Reason: evidence.Reason, FirstCommit: first,
-			WorktreeRemoved: evidence.WorktreeRemoved,
+			WorktreeRemoved: evidence.WorktreeRemoved, ErrorMessage: evidence.ErrorMessage,
 		}}
 	} else {
 		event.Report = &linkv1.Event_AgentEnded{AgentEnded: &linkv1.AgentEnded{
@@ -1496,6 +1509,9 @@ func (r *Runner) Recover(ctx context.Context) error {
 		record, err := readGuardJournal(path)
 		if err != nil || !validTarget(record.AgentID, record.StartID) || !acpIdentifier(record.RunID, 128) ||
 			r.journalPath(record.StartID) != path {
+			return errGuardJournal
+		}
+		if err := sandbox.RemoveTempFolder(r.opts.StateDir, record.StartID); err != nil {
 			return errGuardJournal
 		}
 		if record.Phase == guardRefused {

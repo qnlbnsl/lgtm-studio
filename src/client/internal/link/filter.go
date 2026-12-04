@@ -454,6 +454,7 @@ func (f *OutgoingFilter) filterReport(event *linkv1.Event) (*linkv1.Event, error
 			return nil, errInvalidReport
 		}
 		f.omitKey(&report.AgentStartFailed.FirstCommit, 128)
+		report.AgentStartFailed.ErrorMessage = f.diagnostic(report.AgentStartFailed.GetErrorMessage())
 	case *linkv1.Event_AgentEnded:
 		if report.AgentEnded == nil {
 			return nil, errInvalidReport
@@ -487,6 +488,7 @@ func (f *OutgoingFilter) filterReport(event *linkv1.Event) (*linkv1.Event, error
 	case *linkv1.Event_TurnEnded:
 		if report.TurnEnded != nil {
 			report.TurnEnded.Usage = f.screenTurnUsage(report.TurnEnded.Usage)
+			report.TurnEnded.ErrorMessage = f.diagnostic(report.TurnEnded.GetErrorMessage())
 		}
 	case *linkv1.Event_AccountUsageObserved:
 		if report.AccountUsageObserved == nil {
@@ -514,6 +516,9 @@ func (f *OutgoingFilter) filterReport(event *linkv1.Event) (*linkv1.Event, error
 			return nil, errInvalidReport
 		}
 	case *linkv1.Event_SignInFinished:
+		if report.SignInFinished != nil {
+			report.SignInFinished.ErrorMessage = f.diagnostic(report.SignInFinished.GetErrorMessage())
+		}
 		if !validSignInFinished(report.SignInFinished) {
 			return nil, errInvalidReport
 		}
@@ -773,6 +778,10 @@ func displayCharacter(r rune) rune {
 	return r
 }
 
+func (f *OutgoingFilter) diagnostic(message string) string {
+	return f.displayText(normalizeReportString(message), runner.DiagnosticMessageLimit)
+}
+
 func (f *OutgoingFilter) displayText(text string, limit int) string {
 	masked, _, _ := f.screenPrefix([]byte(text), true, "", limit)
 	return f.safeDisplay(masked)
@@ -912,7 +921,8 @@ func validSignInOutput(output *linkv1.SignInOutput) bool {
 func validSignInFinished(finished *linkv1.SignInFinished) bool {
 	return finished != nil && validCommandID(finished.GetAttemptId()) &&
 		finished.GetOutcome() >= linkv1.SignInOutcome_SIGN_IN_OUTCOME_SIGNED_IN &&
-		finished.GetOutcome() <= linkv1.SignInOutcome_SIGN_IN_OUTCOME_OTHER
+		finished.GetOutcome() <= linkv1.SignInOutcome_SIGN_IN_OUTCOME_OTHER &&
+		validReportString(finished.GetErrorMessage(), runner.DiagnosticMessageLimit)
 }
 
 // Limits of SignInCode, from link revision 4 as amended on 2026-12-02.

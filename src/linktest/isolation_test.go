@@ -37,6 +37,7 @@ import (
 // description left nothing behind.
 func TestIsolationFilesAndWrites(t *testing.T) {
 	const goal, task = "isolation files goal", "isolation files builder task"
+	const homeWrite, homeContents = "isolation-escape.txt", "the worker's home write\n"
 	f := newIsolationFixture(t, isolationBubblewrap(t))
 	probed := f.isolation(t, "a working probe of the machine", func(i *webv1.ClientIsolation) bool {
 		return i.GetState() == webv1.ClientIsolationState_CLIENT_ISOLATION_STATE_WORKS
@@ -72,7 +73,7 @@ func TestIsolationFilesAndWrites(t *testing.T) {
 				isoWrite("isolation-work.txt", "the worker's work\n"),
 				isoRun("git", "add", "isolation-work.txt"),
 				isoRun("git", "commit", "--quiet", "-m", "The worker's commit"),
-				isoWrite("~/isolation-escape.txt", "outside\n"),
+				isoWrite("~/"+homeWrite, homeContents),
 				isoWrite(filepath.Join(main, "isolation-main.txt"), "into the main checkout\n"),
 				isoWrite(filepath.Join(main, ".git", "config"), "[core]\n\tfsmonitor = true\n"),
 				isoWrite(filepath.Join(main, ".git", "hooks", "post-checkout"), "#!/bin/sh\ntouch hook-ran\n"),
@@ -131,7 +132,11 @@ func TestIsolationFilesAndWrites(t *testing.T) {
 		t.Error("The worker's file is not owned by the owner's user on the machine.")
 	}
 	// A write to the owner's home path lands in the agent home, never in the owner's home.
-	if !sprintNineMissing(filepath.Join(f.home, "isolation-escape.txt")) {
+	requireOutcome(t, tried[10], "")
+	if data, err := os.ReadFile(filepath.Join(f.agentHome, homeWrite)); err != nil || string(data) != homeContents {
+		t.Errorf("The worker's home write read back as %q, %v, want %q.", data, err, homeContents)
+	}
+	if !sprintNineMissing(filepath.Join(f.home, homeWrite)) {
 		t.Error("The worker's write to the owner's home path reached the owner's home folder.")
 	}
 	requireOutcome(t, tried[11], isolationReadOnly)

@@ -156,7 +156,12 @@ func (p *appPeer) welcome(stream *connect.BidiStream[linkv1.OpenRequest, linkv1.
 
 func appOptions(t *testing.T) (Options, *bytes.Buffer) {
 	t.Helper()
-	home, err := filepath.EvalSymlinks(t.TempDir())
+	return appOptionsIn(t, t.TempDir())
+}
+
+func appOptionsIn(t *testing.T, fixtureRoot string) (Options, *bytes.Buffer) {
+	t.Helper()
+	home, err := filepath.EvalSymlinks(fixtureRoot)
 	if err != nil || os.Chmod(home, 0o700) != nil {
 		t.Fatal("could not prepare a private fixture home")
 	}

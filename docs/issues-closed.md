@@ -1480,6 +1480,18 @@ Node platform services, and the redactor before constructing the runner and
 the restart layer. It calls `Restart.recover` once and lets recovery start the
 account timers.
 
+## 118. A provider's error text does not reach the owner
+
+Found on 2026-11-01 by the build of unit 6b of the old engine. State: waits for the owner.
+The owner ruled on 2026-11-25 that the person is told the error that the provider gave.
+The account usage design of 2026-12-01 keeps the provider's error text on the machine, and `src/contracts/proto/lgtm/link/v1/usage.proto` says so in its header.
+The ruling and the design disagree.
+What must hold: the owner chooses between showing the provider's text, screened by the client's filter, and keeping it on the machine, and the contract follows.
+Where: `src/contracts/proto/lgtm/link/v1/usage.proto`; `src/client/internal/runner/usage*.go`.
+It does not block the move.
+
+State: closed on 2026-12-04 as fixed. A failed start, turn, or harness sign-in can now carry a provider message screened by the client. Usage-read diagnostics stay on the machine. The checks are in `src/client/internal/runner/diagnostic_test.go` and `src/linktest/owner_diagnostics_test.go`.
+
 ## 119. Unreferenced secrets are never collected
 
 Found: 2026-11-01, by engine-u6bb, building unit 6b.
@@ -17213,6 +17225,18 @@ The next step is to register the teardown of a stream as soon as the handler own
 
 Closed on 2026-11-27. The handler of a stream registers its teardown as soon as it owns the stream, so a panic unregisters the exact handle and releases its context. An admission notes the cleanup of its exact stream before the database call, and a panic queues it. The tests are `TestReviewGAdmissionCommitPanicUnregistersFailedHandle` and `TestReviewGCommittedAdmissionPanicCleansExactStream`. The builder did not fence the previous stream on an uncertain panic, as the review proposed, because the earlier test requires that stream to get its commands again after a rollback.
 
+## 1678. Two tests of the longest folder path skip on Linux
+
+Found on 2026-11-27 in the build of item 4 of the plan `go-s4-client-folders`. State: waits for the owner.
+The subtests `resolved_path_of_8192_bytes` and `resolved_path_of_8193_bytes` of `TestInspectFolderRefusals` skip on the build host.
+Every file operation on a path of 8,192 bytes or more fails there, which matches the path buffer of AppArmor.
+`TestCheckoutReviewResolvedPathLimit` tests the rule itself without a skip.
+What must hold: the owner decides whether to keep the two subtests for a machine without that limit or to drop them.
+Where: `src/client/internal/folders/checkout_test.go`.
+It does not block the move.
+
+State: closed on 2026-12-04 as fixed. `TestCheckoutReviewResolvedPathLimit` in `src/client/internal/folders/checkout_review_test.go` checks both lengths with a short repository and a supplied resolved path. It requires folder metadata at 8,192 bytes and a path refusal at 8,193 bytes. Both cases passed on Linux. The two subtests that needed deep directories were removed.
+
 ## 1679. The client hands a checkout's whole Git configuration to a Git process before it removes credentials
 
 Found on 2026-11-27, in the review of item 4 of the plan `go-s4-client-folders` (post-4 5).
@@ -18048,6 +18072,18 @@ Where: the real project view in `src/frontend/src/app.tsx` (`RealProjectShell` a
 Repaired on 2026-12-01: a link of a repository's Projects widget now shows the End result on a phone, and the button to show or hide the lead's conversation stays in the row of views; the check no longer depends on its helper's one reading of the button.
 Closed on 2026-12-02: the repair of 2026-12-01 holds. A link of a repository's Projects widget chooses the End result view on a phone (`center.tsx`), and the check asserts the End result and the button that shows or hides the lead's conversation directly. In the full browser suite of 2026-12-02 the check passed on the desktop and the phone projects.
 
+## 1850. A Codex session depends on the owner's own Codex configuration
+
+Found on 2026-12-01 by the builder of sprint 8's client item. State: open, item 1 for part 6 of stage 2.
+Codex merges the table `lgtm` of the client's configuration key by key over the owner's own, so the owner's keys such as `enabled`, `enabled_tools` or `url` still apply.
+The owner's other tool servers stay in every Codex session.
+In the mode "Automatic review", Codex's own reviewer decides some approvals, and which requests still reach the client is not verified with a real Codex.
+What must hold: a Codex session gets exactly LGTM Studio's tools, and the approvals that reach the client in "Automatic review" are known.
+Where: `src/client/internal/runner/acp.go` and `harness_profile.go`; sprint B of `docs/specs/2026-12-02-server-holds-every-sign-in-design.md`.
+It does not block the move.
+
+Closed on 2026-12-04: The Codex launch requires the agent's managed home. The client replaces its configuration before each start and keeps the tool servers granted by LGTM Studio. The verification of Codex's own reviewer remains open as issue 1899.
+
 ## 1851. One refused model failed the whole description of Claude Code
 
 Found on 2026-12-01 by check E7 of sprint 10. State: closed.
@@ -18080,6 +18116,18 @@ What must hold: a Codex agent runs shell commands at every level that allows the
 Where: the Codex pins in `src/client/internal/runner/adapter_pins_codex.go`. The client could store Codex's bubblewrap beside `codex`, as it stores `codex-code-mode-host` since the repair of issue 1852, or the guide could require bubblewrap on a Linux machine. The isolation work after the move uses bubblewrap as well.
 Closed on 2026-12-01: the client now pins the bubblewrap of the Codex release 0.172.0 for Linux on x86_64 and ARM64, and stores it as `bwrap` beside `codex` in the same entry of the adapter cache. macOS uses Seatbelt and gets none. Codex 0.172.0 runs a bubblewrap from the search path when there is one, and otherwise its bundled one (`codex-rs/linux-sandbox/src/launcher.rs`, lines 149 to 161). It looks for the bundled one in `codex-resources/bwrap` beside its program, in `codex-resources/bwrap` one folder up, and as `bwrap` beside its program (`codex-rs/linux-sandbox/src/bundled_bwrap.rs`, lines 124 to 139). So no subfolder is needed. The check is `TestCodexEntryCarriesBubblewrapOnLinux`, which failed before the repair, and `TestCodexHostInstalledBesideCodex` now installs both companions. Check E7 then ran a Claude Code lead at "Full access" with a Codex worker at "Automatic review" on a machine without bubblewrap. The worker wrote its file, ran `git status --short` and answered `?? e7.txt`.
 
+## 1855. A Codex agent reads the owner's global Codex instructions and skills
+
+Found on 2026-12-01 by check E7 of sprint 10. State: open, for part 6 of stage 2.
+Codex reads `AGENTS.override.md` or `AGENTS.md` and the skills from its home folder, and no setting turns that off.
+Two Codex workers began by naming the owner's own global instructions.
+Part 6 gives each Codex agent a home folder of its own.
+What must hold: an agent follows its role text, and the owner's own harness files apply only as the owner chooses.
+Where: `src/client/internal/runner/harness_profile.go`; sprint B of `docs/specs/2026-12-02-server-holds-every-sign-in-design.md`.
+It does not block the move.
+
+Closed on 2026-12-04: Codex loads its managed home. Each start removes both global instruction filenames and replaces the owned skills with the files assigned to the start. The role and guardrail instructions reach the system prompt. A resume keeps its conversation.
+
 ## 1856. A Codex agent has no `rg`, which a Codex package puts on its search path
 
 Found on 2026-12-01 by check E7 of sprint 10. State: closed.
@@ -18087,6 +18135,19 @@ What happens: a Codex worker listed files with `rg`, and the command failed with
 What must hold: a Codex agent finds the tools that Codex's own install gives it.
 Where: the Codex pins in `src/client/internal/runner/adapter_pins_codex.go` and the agent's environment in `harness_profile.go`. The client could pin ripgrep from the Codex release and put its folder on the agent's search path, or the guide could list `rg` as a requirement of a machine.
 Closed on 2026-12-02: the client pins the ripgrep 15.2.0 archives that Codex 0.172.0's own package pins (`scripts/codex_package/rg`), for Linux on x86_64 and ARM64 and for macOS on ARM64, and stores `rg` alone in an entry of its own. The guard puts that folder first on a Codex adapter's search path, and Codex passes the search path on to an agent's commands. The checks are `TestCodexPinsCarryRipgrep`, `TestCodexSearchPathHoldsRipgrep` and `TestCodexPartsInstall`. No run with a real Codex has checked it yet.
+
+## 1857. Codex's sandbox leaves empty `.git`, `.codex` and `.agents` folders in `/tmp`
+
+Found on 2026-12-01 while 34 tests of `src/linktest` failed. State: open, for part 12 of stage 2.
+Codex 0.172.0 protects these names in every writable root of its sandbox and makes an empty mount point for a missing one.
+It removes them after the command, but not when Codex kills its launcher, and `/tmp` is a writable root of every turn below "Full access".
+A folder that holds `.git` makes the harness scan refuse every program below it.
+A test that needs `/tmp` without a `.git` entry is therefore not reliable on a machine that runs Codex agents.
+What must hold: an agent's sandbox leaves no file outside the agent's own folders.
+Where: `src/client/internal/runner/harness_profile.go`; `docs/specs/2026-12-02-isolation-of-agents-design.md`.
+It does not block the move.
+
+Closed on 2026-12-04: The Linux sandbox mounts the private temporary folder of the start at `/tmp`. The guard removes it after proving the process group ended, and client recovery removes a folder left by an ended start. Creation and cleanup refuse a redirected temporary parent. On macOS, the temporary environment variables name the start's own folder as the Seatbelt design specifies.
 
 ## 1858. Two app tests of outgoing screening fail on the inventory of harnesses
 
@@ -24029,6 +24090,17 @@ The design tests against a real PostgreSQL, so a Codex builder needs the network
 The builders of this run are started with network access inside the workspace sandbox, and the run log records it.
 Closed on 2026-12-02 as stale, by the triage of the open issues (s1-issue-triage): The entry records its own workaround (builders start with network access), and the build no longer uses Codex builders since 2026-12-01.
 
+## 1660. A workspace outside the home folder is reported with its full path
+
+Found on 2026-11-26 by the review of the built client reports. State: waits for the owner.
+The client shortens a workspace path under the home folder, and it sends a path on another volume in full.
+The server belongs to the same single user, so the review ruled this not a fault of the build.
+What must hold: the owner decides whether such a path is shown or left out.
+Where: the facts of a machine in `src/client/internal/link/`.
+It does not block the move.
+
+State: closed on 2026-12-04 as fixed. Machine facts leave the displayed workspace empty when the workspace lies outside the home folder. The separate repository root still supplies the path for repository creation. `TestReportWorkspaceOmitsPathsOutsideHome` checks both in-home and outside-home paths.
+
 ## 1662. The website shows sample repositories and agents beside the real Machines page
 
 Found on 2026-11-26 in the same look. After sign-in against the Go server, the Machines page shows real data, which is no machine at first. The sidebar and the Home page still show the sample repositories, teams, agents and seven waiting requests of the website's built-in sample data. Wave 1 of the Go server answers only the calls of sign-in and machines. A person cannot tell which parts of the page are real. Whether the website hides the parts that the server does not answer yet is a choice about what the page shows.
@@ -24329,6 +24401,19 @@ Where: the default in `src/client/internal/app/client.go`, the installer `deploy
 
 Repaired on 2026-11-30. A client without a configured repositories folder uses `~/lgtm/repositories`. The installer accepts `--repositories-folder PATH` and saves the override with the existing client settings.
 Closed on 2026-12-02 as stale, by the triage of the open issues (s1-issue-triage): The default is at HEAD: src/client/internal/config/config.go:112 uses ~/lgtm/repositories, and deploy/install-client.sh:314 accepts --repositories-folder.
+
+## 1819. A start refused by the adapter's first report is named "adapter missing"
+
+Found on 2026-11-29 during the check A22. State: waits for the owner.
+Leads start again on the pinned adapter, and a refused start report is now logged to `keepers.log` with the refused entries.
+The end reason still reads adapter missing, and a reason of its own needs a new value in the contract, the server and the website.
+Two bundled skills named through variables, and any tool server that a built-in plugin brings, are still refused.
+Whether skills are compared by name at all is open, because an empty `settingSources` list is meant to keep out every skill that is not built in.
+What must hold: a refused start names its real cause, and the owner decides how built-in skills are checked.
+Where: `handleStartReport` in `src/client/internal/runner/acp_wire.go`; `adapterBuiltinsForVersion` in `src/client/internal/runner/adapter_pins.go`.
+It does not block the move.
+
+State: closed on 2026-12-04 as fixed. The client now reports a distinct reason when the adapter lists an unexpected server, plugin, or skill. The website explains the refused report. The checker still uses the existing list of bundled entries. `TestRefusedStartReportHasItsOwnReason` checks the reason.
 
 ## 1820. The project form names the subscription "Claude Code", the same as the harness
 
@@ -25377,6 +25462,18 @@ It does not block the move.
 
 State: closed on 2026-12-02 as fixed (s1-fix-review-texts). Both files gain a section "Review rounds" after the build loop: a lead calls `start_review_round` before the reviewers of a round start, and `close_review_round` after every reviewer of the round has finished, naming the findings that repeat another. `TestShippedLeadsNameTheReviewRoundTools` in `src/server/internal/teams/roles/shipped_tools_test.go` failed before the fix for both roles and passes after it.
 
+## 1896. A transcript check counts a second watch of machines
+
+Found on 2026-12-03 in the website suite, and in three of six repeated runs alone. State: open.
+`thread unit 3 shows dates, message clocks, and the working mark on a real lead` expects one attempt of each watch after the bookmark opens, and sometimes sees two attempts of the machines watch.
+The first document, opened before the bookmark, may still open its own watch.
+The website changes of the bot identity do not touch these watches.
+What must hold: the check passes every time.
+Where: `openProject` in `src/frontend/e2e/agent-transcript.spec.ts`.
+It does not block the move.
+
+State: closed on 2026-12-04 as fixed. The fixture in `src/frontend/e2e/agent-transcript.spec.ts` sets the remembered server during startup of the bookmarked document. The test still requires exactly one attempt for each watch. The desktop and phone cases passed with the new fixture.
+
 ## 1898. The sign-in screen forgets the page that was asked for
 
 Found on 2026-12-03 by the real-server check of the live views. State: open.
@@ -25386,3 +25483,28 @@ Where: the sign-in screen and the router in `src/frontend/src/`.
 It does not block the move.
 
 State: closed on 2026-12-04 as fixed (fix-web-suite). After a sign-in, the sign-in screen opens the address that it took the place of, and Home only when that address was the sign-in page itself (`returnAddress` in `src/frontend/src/screens/auth.tsx`). The real-server spec `codex-device-sign-in.spec.ts` and `TestCodexSignInThroughTheDeviceCode` failed on Home before the fix and pass after it.
+State: closed on 2026-12-04 as fixed. Website sign-in now keeps the requested address, including its query and fragment. The website browser check opens a requested page after sign-in.
+
+## 1900. The harness scan tests fail while a Codex sandbox runs on the machine
+
+Found on 2026-12-04 by the full test run of the integration branch. State: open.
+The sandbox of the Codex program mounts an empty folder over `/tmp/.git`, and Bubblewrap creates that mount point in the machine's `/tmp` while the sandbox runs.
+The harness scan then refuses every folder below `/tmp`, because the rule of issue 1834 refuses a folder whose parent holds an entry named `.git`.
+Up to 16 tests of `src/client/internal/harness` failed, among them `TestScanPrefersTheProgramOnTheSearchPath` and `TestScanSharesOneBudget`.
+What must hold: the tests of the scan pass on a machine that runs Codex.
+Where: `TestMain` in `src/client/internal/harness/main_test.go`.
+It does not block the move.
+
+State: closed on 2026-12-04 as fixed. `TestMain` makes a private folder below the first of an explicit `TMPDIR`, the user's runtime folder, the system's temporary folder and the user's cache folder that the scan's own policy trusts, and the tests make their temporary folders there. The rule of the scan is unchanged. With a `.git` folder beside the temporary folder, 17 tests failed before the change, and the package passed after it.
+
+## 1901. The merge delivery test settles commands before the worker commits them
+
+Found on 2026-12-04 by the full test run of the integration branch, and in one of three runs alone. State: open.
+`TestMergeDeliveryRetainsRemoteMergeWhenLocalSyncFails` reads each command from a test double that records it inside the delivery worker's transaction.
+The test could then settle the push or report the merge before the worker's record of the command was committed, and the server ignored the report as unknown.
+A real machine receives a command only from the committed outbox.
+What must hold: the test settles a command only after its record is committed.
+Where: `src/server/internal/projects/merge_delivery_test.go`.
+It does not block the move.
+
+State: closed on 2026-12-04 as fixed. Both waits of the test also wait until the committed merge record names the recorded command. With a pause of 300 milliseconds added to the double, the earlier test failed and the new test passed.

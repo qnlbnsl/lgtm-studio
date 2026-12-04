@@ -31,7 +31,7 @@ func codexUsageLaunch(launch adapterLaunch) (adapterLaunch, bool) {
 		return adapterLaunch{}, false
 	}
 	usage := launch
-	usage.Program, usage.Args, usage.CodexTools = launch.CodexOverride, []string{"app-server"}, nil
+	usage.Program, usage.Args, usage.Tools = launch.CodexOverride, []string{"app-server"}, nil
 	return usage, true
 }
 

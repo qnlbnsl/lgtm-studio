@@ -14,6 +14,7 @@ import (
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/api"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/auth"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/harnesssettings"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/publicerr"
@@ -70,14 +71,14 @@ SELECT a.id, a.project_id, a.machine_id, a.name, a.harness, a.model_id, a.effort
        -- An agent without the record of its project has no team.
        CASE WHEN pk.id IS NULL THEN NULL WHEN a.role IN ('lead', 'team_lead') THEN a.id ELSE a.started_by_agent_id END,
        a.requested_model_id, a.requested_effort_id, a.context_used_tokens, a.context_window_tokens,
-       a.context_observed_at, a.sign_in_id, m.isolation
+       a.context_observed_at, a.sign_in_id, m.isolation, a.run_mode, a.control, a.control_revision, m.harnesses
 FROM (SELECT a.* FROM agents a WHERE NOT EXISTS (
     SELECT FROM projects p WHERE p.id = a.project_id AND p.deleted
 )) AS a
 LEFT JOIN projects AS pk ON pk.id = a.project_id
 LEFT JOIN machines AS m ON m.id = a.machine_id`
 
-const choiceCollectionSelect = `SELECT id, machine_id, harness, result FROM harness_choices WHERE present`
+const choiceCollectionSelect = `SELECT hc.id, hc.machine_id, hc.harness, hc.result, m.harnesses, m.harnesses_scanned FROM harness_choices hc JOIN machines m ON m.id = hc.machine_id WHERE hc.present`
 
 var errAgentWatchStopping = errors.New("The server is stopping.")
 
@@ -100,7 +101,7 @@ func (s *Service) WatchAgents(ctx context.Context, _ *connect.Request[webv1.Watc
 
 // WatchHarnessChoices streams visible machine and harness pairs and their committed changes.
 func (s *Service) WatchHarnessChoices(ctx context.Context, _ *connect.Request[webv1.WatchHarnessChoicesRequest], stream *connect.ServerStream[webv1.WatchHarnessChoicesResponse]) error {
-	source := agentCollectionSource(choiceTopic, choiceCollectionSelect+" ORDER BY id", choiceCollectionSelect+" AND id = $1", scanHarnessChoiceRecord)
+	source := agentCollectionSource(choiceTopic, choiceCollectionSelect+" ORDER BY hc.id", choiceCollectionSelect+" AND hc.id = $1", scanHarnessChoiceRecord)
 	return serveAgentCollection(ctx, s, source, func(message watch.Message[*webv1.HarnessChoice]) error {
 		response := &webv1.WatchHarnessChoicesResponse{Position: &webv1.FeedPosition{Value: uint64(message.Position)}}
 		switch {
@@ -154,9 +155,14 @@ func scanAgentCollectionRecord(row pgx.Row) (*webv1.Agent, error) {
 		&opensNewSession, &choice, &folderFree,
 		&role, &agent.StartedByAgentId, &agent.Task, &agent.Branch, &agent.WorktreePath, &lost,
 		&repositoryProject, &archived, &agent.RequestedLevel, &agent.TeamId,
-		&agent.RequestedModelId, &agent.RequestedEffortId, &contextUsed, &contextWindow, &contextAt, &agent.SignInId, &machine.Isolation)
+		&agent.RequestedModelId, &agent.RequestedEffortId, &contextUsed, &contextWindow, &contextAt, &agent.SignInId, &machine.Isolation, &agent.RunMode, &agent.Control, &agent.ControlRevision, &machine.Harnesses)
 	if err != nil {
 		return nil, err
+	}
+	// The protocol's zero values represent an ACP session before its first control change.
+	if agent.ControlRevision == 0 {
+		agent.RunMode = webv1.RunMode_RUN_MODE_UNSPECIFIED
+		agent.Control = webv1.AgentControl_AGENT_CONTROL_UNSPECIFIED
 	}
 	if contextWindow != nil && contextUsed != nil && contextAt != nil {
 		agent.Context = &webv1.ContextUse{UsedTokens: uint64(*contextUsed), WindowTokens: uint64(*contextWindow),
@@ -171,7 +177,8 @@ func scanAgentCollectionRecord(row pgx.Row) (*webv1.Agent, error) {
 		// exists, its start gate counts: the client's inventory has arrived and no unknown start waits.
 		agent.ResumeOpensNewSession = opensNewSession
 		agent.CanResume = !agent.HoldsFolder && folderFree && !archived &&
-			(reportedIsolationUnavailable(machine) || choiceSignedIn(choice))
+			(reportedIsolationUnavailable(machine) || choiceSignedIn(choice)) &&
+			(agent.RunMode != modeInteractive || harnesssettings.Support(agent.Harness, machine.Harnesses) == webv1.InteractiveSupport_INTERACTIVE_SUPPORT_AVAILABLE)
 	}
 	agent.State = webv1.AgentState(webv1.AgentState_value["AGENT_STATE_"+strings.ToUpper(state)])
 	if failure != nil {
@@ -267,8 +274,9 @@ func recordFinalLeads(ctx context.Context, tx *store.Tx, query string, args ...a
 
 func scanHarnessChoiceRecord(row pgx.Row) (*webv1.HarnessChoice, error) {
 	var id, machineID, harness string
-	var result []byte
-	if err := row.Scan(&id, &machineID, &harness, &result); err != nil {
+	var result, inventory []byte
+	var scanned bool
+	if err := row.Scan(&id, &machineID, &harness, &result, &inventory, &scanned); err != nil {
 		return nil, err
 	}
 	var choice webv1.HarnessChoice
@@ -276,6 +284,9 @@ func scanHarnessChoiceRecord(row pgx.Row) (*webv1.HarnessChoice, error) {
 		return nil, err
 	}
 	choice.Id, choice.ClientId, choice.Harness = id, machineID, harness
+	if scanned {
+		choice.InteractiveSupport = harnesssettings.Support(harness, inventory)
+	}
 	return &choice, nil
 }
 

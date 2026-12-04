@@ -621,37 +621,6 @@ What must hold: the scan runs only programs that it checked, as it checked them.
 Where: `src/client/internal/harness/trust.go`, `scan.go` and `accounts*.go`.
 It does not block the move.
 
-## 1850. A Codex session depends on the owner's own Codex configuration
-
-Found on 2026-12-01 by the builder of sprint 8's client item. State: open, item 1 for part 6 of stage 2.
-Codex merges the table `lgtm` of the client's configuration key by key over the owner's own, so the owner's keys such as `enabled`, `enabled_tools` or `url` still apply.
-The owner's other tool servers stay in every Codex session.
-In the mode "Automatic review", Codex's own reviewer decides some approvals, and which requests still reach the client is not verified with a real Codex.
-What must hold: a Codex session gets exactly LGTM Studio's tools, and the approvals that reach the client in "Automatic review" are known.
-Where: `src/client/internal/runner/acp.go` and `harness_profile.go`; sprint B of `docs/specs/2026-12-02-server-holds-every-sign-in-design.md`.
-It does not block the move.
-
-## 1855. A Codex agent reads the owner's global Codex instructions and skills
-
-Found on 2026-12-01 by check E7 of sprint 10. State: open, for part 6 of stage 2.
-Codex reads `AGENTS.override.md` or `AGENTS.md` and the skills from its home folder, and no setting turns that off.
-Two Codex workers began by naming the owner's own global instructions.
-Part 6 gives each Codex agent a home folder of its own.
-What must hold: an agent follows its role text, and the owner's own harness files apply only as the owner chooses.
-Where: `src/client/internal/runner/harness_profile.go`; sprint B of `docs/specs/2026-12-02-server-holds-every-sign-in-design.md`.
-It does not block the move.
-
-## 1857. Codex's sandbox leaves empty `.git`, `.codex` and `.agents` folders in `/tmp`
-
-Found on 2026-12-01 while 34 tests of `src/linktest` failed. State: open, for part 12 of stage 2.
-Codex 0.172.0 protects these names in every writable root of its sandbox and makes an empty mount point for a missing one.
-It removes them after the command, but not when Codex kills its launcher, and `/tmp` is a writable root of every turn below "Full access".
-A folder that holds `.git` makes the harness scan refuse every program below it.
-A test that needs `/tmp` without a `.git` entry is therefore not reliable on a machine that runs Codex agents.
-What must hold: an agent's sandbox leaves no file outside the agent's own folders.
-Where: `src/client/internal/runner/harness_profile.go`; `docs/specs/2026-12-02-isolation-of-agents-design.md`.
-It does not block the move.
-
 ## 1893. No paired check proves that the wake of a post waits for an agent that cannot receive it
 
 Found on 2026-12-02 by the fix of the second conformance review of teams, tasks and the build loop (finding M2). State: open.
@@ -675,16 +644,6 @@ Where: `ensureStage` in `src/server/internal/board/stages.go`; `saveProjectAndSt
 It does not block the move.
 
 ## Waits for the owner
-
-## 118. A provider's error text does not reach the owner
-
-Found on 2026-11-01 by the build of unit 6b of the old engine. State: waits for the owner.
-The owner ruled on 2026-11-25 that the person is told the error that the provider gave.
-The account usage design of 2026-12-01 keeps the provider's error text on the machine, and `src/contracts/proto/lgtm/link/v1/usage.proto` says so in its header.
-The ruling and the design disagree.
-What must hold: the owner chooses between showing the provider's text, screened by the client's filter, and keeping it on the machine, and the contract follows.
-Where: `src/contracts/proto/lgtm/link/v1/usage.proto`; `src/client/internal/runner/usage*.go`.
-It does not block the move.
 
 ## 194. A message resent after a restart is not marked as a possible repeat
 
@@ -756,15 +715,6 @@ What must hold: the owner defines a point, and the role texts and the build loop
 Where: `src/server/internal/workflow/build-loop.json`; `src/contracts/proto/lgtm/v1/work.proto`.
 It does not block the move.
 
-## 1660. A workspace outside the home folder is reported with its full path
-
-Found on 2026-11-26 by the review of the built client reports. State: waits for the owner.
-The client shortens a workspace path under the home folder, and it sends a path on another volume in full.
-The server belongs to the same single user, so the review ruled this not a fault of the build.
-What must hold: the owner decides whether such a path is shown or left out.
-Where: the facts of a machine in `src/client/internal/link/`.
-It does not block the move.
-
 ## 1663. The launcher has three faults when a caller overrides Docker Compose
 
 Found on 2026-11-26 by the fourth review of `deploy/up.sh`. State: waits for the owner.
@@ -797,16 +747,6 @@ What must hold: the owner keeps, changes or drops the statement.
 Where: `src/contracts/proto/lgtm/link/v1/link.proto`; `src/server/internal/link/stream.go`.
 It does not block the move.
 
-## 1678. Two tests of the longest folder path skip on Linux
-
-Found on 2026-11-27 in the build of item 4 of the plan `go-s4-client-folders`. State: waits for the owner.
-The subtests `resolved_path_of_8192_bytes` and `resolved_path_of_8193_bytes` of `TestInspectFolderRefusals` skip on the build host.
-Every file operation on a path of 8,192 bytes or more fails there, which matches the path buffer of AppArmor.
-`TestCheckoutReviewResolvedPathLimit` tests the rule itself without a skip.
-What must hold: the owner decides whether to keep the two subtests for a machine without that limit or to drop them.
-Where: `src/client/internal/folders/checkout_test.go`.
-It does not block the move.
-
 ## 1684. A checkout that borrows objects from another repository is refused
 
 Found on 2026-11-27 in the repair of item 4 of the plan `go-s4-client-folders`. State: waits for the owner.
@@ -826,17 +766,6 @@ What must hold: the owner decides on a restart limit, or on an exit status that 
 Where: `deploy/lgtm-client.service`; `stopForStore` in `src/client/internal/link/session.go`.
 It does not block the move.
 
-## 1819. A start refused by the adapter's first report is named "adapter missing"
-
-Found on 2026-11-29 during the check A22. State: waits for the owner.
-Leads start again on the pinned adapter, and a refused start report is now logged to `keepers.log` with the refused entries.
-The end reason still reads adapter missing, and a reason of its own needs a new value in the contract, the server and the website.
-Two bundled skills named through variables, and any tool server that a built-in plugin brings, are still refused.
-Whether skills are compared by name at all is open, because an empty `settingSources` list is meant to keep out every skill that is not built in.
-What must hold: a refused start names its real cause, and the owner decides how built-in skills are checked.
-Where: `handleStartReport` in `src/client/internal/runner/acp_wire.go`; `adapterBuiltinsForVersion` in `src/client/internal/runner/adapter_pins.go`.
-It does not block the move.
-
 ## 1895. The real-browser check of a pending Codex sign-in times out under load
 
 Found on 2026-12-03 in two full runs of the paired checks with eight in parallel. State: open.
@@ -848,16 +777,6 @@ What must hold: the check passes in a full parallel run.
 Where: `codexDeviceBrowserScript` in `src/linktest/browser_test.go`.
 It does not block the move.
 
-## 1896. A transcript check counts a second watch of machines
-
-Found on 2026-12-03 in the website suite, and in three of six repeated runs alone. State: open.
-`thread unit 3 shows dates, message clocks, and the working mark on a real lead` expects one attempt of each watch after the bookmark opens, and sometimes sees two attempts of the machines watch.
-The first document, opened before the bookmark, may still open its own watch.
-The website changes of the bot identity do not touch these watches.
-What must hold: the check passes every time.
-Where: `openProject` in `src/frontend/e2e/agent-transcript.spec.ts`.
-It does not block the move.
-
 ## 1897. A picture in the thread sometimes never loads in the attachments check
 
 Found on 2026-12-03 in the website suite, and in one of four repeated runs alone. State: open.
@@ -867,7 +786,15 @@ What must hold: a picture that comes into view always loads, and the check passe
 Where: `src/frontend/e2e/attachments.spec.ts`, line 225, and the thread's picture loading in `src/frontend/src/`.
 It does not block the move.
 
-## 1899. A page on plain HTTP can hold a write behind its open watches
+## 1899. The approvals that Codex's own reviewer sends to LGTM Studio are unverified
+
+Carried forward from issue 1850 on 2026-12-04. State: open.
+In the mode "Automatic review", Codex's own reviewer decides some approvals.
+What must hold: the approvals that reach the client in "Automatic review" are known from a check with Codex.
+Where: the Codex adapter and the client's permission handling in `src/client/internal/runner/`.
+It does not block the move.
+
+## 1902. A page on plain HTTP can hold a write behind its open watches
 
 Found on 2026-12-04 while repairing the browser suite. State: open, a risk to check on the stack.
 Chromium opens at most six connections to one host over HTTP/1.1, and each open watch of the website holds one of them.

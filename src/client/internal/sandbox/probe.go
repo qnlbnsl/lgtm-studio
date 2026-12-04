@@ -371,6 +371,10 @@ func probeNested(ctx context.Context, program string, opts ProbeOptions, members
 	}
 	defer emptyFolder(agent)
 	startID := "sandbox-probe-nested-" + nonce
+	home, err := os.MkdirTemp(agent, "codex-")
+	if err != nil {
+		return err
+	}
 	defer RemoveTempFolder(opts.StateFolder, startID)
 	plan, err := NewPlan(Spec{
 		StateFolder: opts.StateFolder, Home: opts.Home, StartID: startID, AgentFolder: agent,
@@ -380,6 +384,7 @@ func probeNested(ctx context.Context, program string, opts ProbeOptions, members
 		return err
 	}
 	defer plan.Close()
+	plan.Env = append(plan.Env, "CODEX_HOME="+home)
 	_, err = runInSandbox(ctx, program, plan, opts, append([]string{members[0]}, args...))
 	return err
 }

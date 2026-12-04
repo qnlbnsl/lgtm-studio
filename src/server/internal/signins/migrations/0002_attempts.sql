@@ -12,6 +12,8 @@ CREATE TABLE sign_in_attempts (
     started_at timestamptz NOT NULL,
     expires_at timestamptz NOT NULL,
     ended_at timestamptz,
+    -- A failed attempt may carry a screened diagnostic from the vendor.
+    error_message text NOT NULL DEFAULT '' CHECK (octet_length(error_message) <= 1024 AND (state = 'failed' OR error_message = '')),
     CHECK ((state IN ('starting', 'waiting_for_owner')) = (ended_at IS NULL))
 );
 

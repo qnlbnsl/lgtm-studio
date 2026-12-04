@@ -34,6 +34,9 @@ func (s *Service) AgentStartsApplied(ctx context.Context, tx *store.Tx, machineI
 	if err := s.queueApprovedStops(ctx, tx, machineID); err != nil {
 		return err
 	}
+	if err := s.resumeClosedHandoffs(ctx, tx, machineID); err != nil {
+		return err
+	}
 	// Every report of the client's recovery has applied before its inventory, so each agent that a
 	// restart of the machine or a new client program ended is marked by now. The start gate opens
 	// in this write, and the marked agents resume in it.
@@ -59,7 +62,7 @@ func (s *Service) reconcileAgentStarts(ctx context.Context, tx *store.Tx, machin
 	rows, err := tx.Query(ctx, `
 SELECT id, start_id, state, run_id, active_turn, holds_folder
 FROM agents
-WHERE machine_id = $1 AND start_id IS NOT NULL
+WHERE machine_id = $1 AND start_id IS NOT NULL AND NOT writer_closed
     AND (holds_folder OR state IN ('working', 'idle'))
 ORDER BY id`, machineID)
 	if err != nil {
@@ -113,7 +116,28 @@ ORDER BY id`, machineID)
 					return err
 				}
 			}
-			if err := s.finishLeadState(ctx, tx, lead.AgentID, "failed", "process_not_reported", false, lead.HoldsFolder, turn, note); err != nil {
+			c, err := readAgentControl(ctx, tx, lead.AgentID)
+			if err != nil {
+				return err
+			}
+			switch c.control {
+			case controlTakingOver, controlGivingBack, controlTakeOverFailed, controlGiveBackFailed:
+				intent, err := readStopIntent(ctx, tx, machineID, lead.AgentID, lead.StartID)
+				if err != nil {
+					return err
+				}
+				if intent == nil && lead.HoldsFolder {
+					// Inventory lost the writer. Preserve the handoff and require its exact cleanup report.
+					if err := failHandoff(ctx, tx, lead.AgentID, c); err != nil {
+						return err
+					}
+					if err := s.stopForHandoff(ctx, tx, machineID, lead.AgentID, lead.StartID, c); err != nil {
+						return err
+					}
+					continue
+				}
+			}
+			if err := s.finishLeadState(ctx, tx, lead.AgentID, "failed", "process_not_reported", false, lead.HoldsFolder, turn, note, ""); err != nil {
 				return err
 			}
 		case "failed", "stopped":

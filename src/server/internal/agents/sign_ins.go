@@ -288,7 +288,7 @@ func (s *Service) renewWhenIdle(ctx context.Context, tx *store.Tx, machineID, ag
 	var agent signInAgent
 	err := tx.QueryRow(ctx, `
 UPDATE agents SET sign_in_renewal = 'stopping'
-WHERE id = $1 AND machine_id = $2 AND sign_in_renewal = 'waiting' AND state = 'idle' AND start_id IS NOT NULL
+WHERE id = $1 AND machine_id = $2 AND sign_in_renewal = 'waiting' AND state = 'idle' AND start_id IS NOT NULL AND control = 1
 RETURNING id, machine_id, start_id, state`, agentID, machineID).Scan(&agent.ID, &agent.MachineID, &agent.StartID, &agent.State)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
@@ -319,7 +319,7 @@ func renewalStopping(ctx context.Context, tx *store.Tx, agentID string) (bool, e
 // nothing, because the worker goes on. An agent without a saved conversation, or one whose new start
 // is refused, stays stopped, and the owner resumes it.
 func (s *Service) finishRenewal(ctx context.Context, tx *store.Tx, machineID, agentID string, lastTurn int64) error {
-	if err := settleLeadState(ctx, tx, agentID, "stopped", "", false, false, lastTurn, webv1.ThreadNoteKind_THREAD_NOTE_KIND_UNSPECIFIED); err != nil {
+	if err := settleLeadState(ctx, tx, agentID, "stopped", "", false, false, lastTurn, webv1.ThreadNoteKind_THREAD_NOTE_KIND_UNSPECIFIED, ""); err != nil {
 		return err
 	}
 	if err := s.startEnded(ctx, tx, agentID, "stopped", ""); err != nil {

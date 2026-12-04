@@ -19,6 +19,7 @@ import (
 )
 
 const commandEventLimit = 48 << 10
+const diagnosticMessageLimit = 1024
 const harnessInstallPieceLimit = 32 << 10
 
 // startWithSkippedFoldersLimit fits 16 names alongside the worktree path and repository file.
@@ -261,6 +262,16 @@ func permittedReportKind(approval machines.Approval, event *linkv1.Event) Report
 // ordinaryReportKind selects a route only when the report has a valid shape.
 func ordinaryReportKind(event *linkv1.Event) ReportKind {
 	switch report := event.GetReport().(type) {
+	case *linkv1.Event_AgentTerminal:
+		if report != nil {
+			r := report.AgentTerminal
+			if r != nil && validAgentTarget(r.GetAgentId(), r.GetStartId()) && runUUID.MatchString(r.GetRunId()) &&
+				runUUID.MatchString(r.GetTerminalId()) && r.GetWriterFence() > 0 && r.GetWriterFence() <= math.MaxInt64 &&
+				r.GetState() >= linkv1.AgentTerminalState_AGENT_TERMINAL_STATE_READY &&
+				r.GetState() <= linkv1.AgentTerminalState_AGENT_TERMINAL_STATE_EXITED {
+				return ReportAgentTerminal
+			}
+		}
 	case *linkv1.Event_AgentStarted:
 		if report != nil && validAgentStarted(report.AgentStarted) {
 			return ReportAgentStarted
@@ -562,11 +573,12 @@ func validAgentStarted(report *linkv1.AgentStarted) bool {
 
 func validAgentStartFailed(report *linkv1.AgentStartFailed) bool {
 	if report == nil || !validReportAgent(report.AgentId, report.StartId, report.RunId) ||
-		!validOptionalReportText(report.FirstCommit, 128) {
+		!validOptionalReportText(report.FirstCommit, 128) || !validReportText(report.GetErrorMessage(), diagnosticMessageLimit) {
 		return false
 	}
 	switch report.Reason {
 	case linkv1.AgentReportReason_AGENT_REPORT_REASON_ADAPTER_MISSING,
+		linkv1.AgentReportReason_AGENT_REPORT_REASON_START_REPORT_REFUSED,
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_SIGNED_OUT,
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_CHOICE_REFUSED,
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_START_TIMED_OUT,
@@ -594,6 +606,7 @@ func validAgentEnded(report *linkv1.AgentEnded) bool {
 	}
 	switch report.Reason {
 	case linkv1.AgentReportReason_AGENT_REPORT_REASON_ADAPTER_MISSING,
+		linkv1.AgentReportReason_AGENT_REPORT_REASON_START_REPORT_REFUSED,
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_SIGNED_OUT,
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_FOLDER_CHANGED,
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_PROCESS_ENDED,
@@ -664,7 +677,7 @@ func validThreadOutput(report *linkv1.ThreadOutput) bool {
 func validTurnEnded(report *linkv1.TurnEnded) bool {
 	return report != nil && validReportAgent(report.AgentId, report.StartId, report.RunId) &&
 		validCommandTurn(report.Turn) && report.Outcome >= linkv1.TurnOutcome_TURN_OUTCOME_FINISHED &&
-		report.Outcome <= linkv1.TurnOutcome_TURN_OUTCOME_FAILED
+		report.Outcome <= linkv1.TurnOutcome_TURN_OUTCOME_FAILED && validReportText(report.GetErrorMessage(), diagnosticMessageLimit)
 }
 
 func validHarnessInstallOutput(report *linkv1.HarnessInstallOutput) bool {

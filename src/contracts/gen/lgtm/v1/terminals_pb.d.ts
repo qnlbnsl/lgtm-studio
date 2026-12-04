@@ -83,6 +83,15 @@ export declare type Terminal = Message<"lgtm.v1.Terminal"> & {
    * @generated from field: lgtm.v1.OwnerShellContext owner_shell_context = 9;
    */
   ownerShellContext?: OwnerShellContext | undefined;
+
+  /**
+   * The agent whose session this terminal shows: the harness's own program, held by the agent's
+   * keeper in its worktree. Set only by the server. Absent for an owner's terminal, whatever its
+   * name or place. The interactive run mode slice.
+   *
+   * @generated from field: optional string agent_id = 10;
+   */
+  agentId?: string | undefined;
 };
 
 /**
@@ -844,7 +853,12 @@ export declare const TerminalService: GenService<{
     output: typeof ResizeTerminalResponseSchema;
   },
   /**
-   * TakeOverTerminal makes an attachment the one that holds the input.
+   * TakeOverTerminal makes an attachment the one that holds the input. On an agent's terminal it
+   * is accepted only while the agent's control is AGENT_CONTROL_OWNER; otherwise it returns
+   * `failed_precondition` with "The agent holds this terminal." While the agent holds it, every
+   * attachment watches, and WriteTerminal and ResizeTerminal are refused the same way.
+   * RenameTerminal and CloseTerminal of an agent's terminal return `failed_precondition` with
+   * "The terminal belongs to an agent."
    *
    * @generated from rpc lgtm.v1.TerminalService.TakeOverTerminal
    */
