@@ -294,7 +294,7 @@ func toolResult(response *linkv1.CallToolResponse) map[string]any {
 	case *linkv1.CallToolResponse_ProposeModels:
 		value = map[string]any{"proposed": true}
 	case *linkv1.CallToolResponse_RunAction:
-		value = map[string]any{"run_id": result.RunAction.GetRunId()}
+		value = map[string]any{"run_id": result.RunAction.GetRunId(), "state": "queued"}
 	case *linkv1.CallToolResponse_ReadActionRun:
 		value = toolValue(result.ReadActionRun.ProtoReflect())
 	case *linkv1.CallToolResponse_Openpencil:
@@ -612,7 +612,7 @@ func toolDefinitions() []map[string]any {
 	definitions = append(definitions, projectToolDefinitions(str, object)...)
 	definitions = append(definitions, mockupToolDefinitions(str, object)...)
 	definitions = append(definitions, toolSchema{"run_action", object(
-		"Queue a GitHub Actions workflow on a commit of your checkout. The call returns the identifier for read_action_run. You will receive a notice when the run ends.",
+		"Queue a GitHub Actions workflow on a commit of your checkout. The receipt names the queued run. Use read_action_run for its current state. You will receive a notice when the run ends.",
 		map[string]any{
 			"path":   str("The repository-relative path of the .yml or .yaml file in .github/workflows/."),
 			"commit": str("The full Git commit identifier in lowercase hexadecimal."),
