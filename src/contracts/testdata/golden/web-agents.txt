@@ -187,6 +187,7 @@ message lgtm.v1.HarnessChoice
   5 failure lgtm.v1.HarnessDescriptionFailure oneof=result
   6 sign_in_id string optional
   7 interactive_support lgtm.v1.InteractiveSupport
+  8 adapter_refusal string
 message lgtm.v1.HarnessDescription
   1 adapter_version string
   2 signed_in bool

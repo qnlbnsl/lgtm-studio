@@ -2392,9 +2392,11 @@ type HarnessDescribed struct {
 	//
 	//	*HarnessDescribed_Description
 	//	*HarnessDescribed_Failure
-	Result        isHarnessDescribed_Result `protobuf_oneof:"result"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Result isHarnessDescribed_Result `protobuf_oneof:"result"`
+	// The guard's fixed diagnostic for an adapter refusal, at most 1,024 bytes.
+	AdapterRefusal string `protobuf:"bytes,5,opt,name=adapter_refusal,json=adapterRefusal,proto3" json:"adapter_refusal,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *HarnessDescribed) Reset() {
@@ -2464,6 +2466,13 @@ func (x *HarnessDescribed) GetFailure() HarnessDescriptionFailure {
 		}
 	}
 	return HarnessDescriptionFailure_HARNESS_DESCRIPTION_FAILURE_UNSPECIFIED
+}
+
+func (x *HarnessDescribed) GetAdapterRefusal() string {
+	if x != nil {
+		return x.AdapterRefusal
+	}
+	return ""
 }
 
 type isHarnessDescribed_Result interface {
@@ -2989,9 +2998,12 @@ type AgentStartFailed struct {
 	// True when the runner removed a worktree that this start made before it failed.
 	WorktreeRemoved bool `protobuf:"varint,6,opt,name=worktree_removed,json=worktreeRemoved,proto3" json:"worktree_removed,omitempty"`
 	// The adapter’s error message, screened for secrets, at most 1,024 bytes.
-	ErrorMessage  string `protobuf:"bytes,7,opt,name=error_message,json=errorMessage,proto3" json:"error_message,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	ErrorMessage string `protobuf:"bytes,7,opt,name=error_message,json=errorMessage,proto3" json:"error_message,omitempty"`
+	// The guard's fixed diagnostic when it refused the launch for an account check.
+	// This is only used with reason OTHER and is at most 1,024 bytes.
+	AdapterRefusal string `protobuf:"bytes,8,opt,name=adapter_refusal,json=adapterRefusal,proto3" json:"adapter_refusal,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *AgentStartFailed) Reset() {
@@ -3069,6 +3081,13 @@ func (x *AgentStartFailed) GetWorktreeRemoved() bool {
 func (x *AgentStartFailed) GetErrorMessage() string {
 	if x != nil {
 		return x.ErrorMessage
+	}
+	return ""
+}
+
+func (x *AgentStartFailed) GetAdapterRefusal() string {
+	if x != nil {
+		return x.AdapterRefusal
 	}
 	return ""
 }
@@ -3879,13 +3898,14 @@ const file_lgtm_link_v1_agents_proto_rawDesc = "" +
 	"\n" +
 	"sign_in_id\x18\x02 \x01(\tH\x00R\bsignInId\x88\x01\x01\x12\x18\n" +
 	"\ainstall\x18\x03 \x01(\bR\ainstallB\r\n" +
-	"\v_sign_in_id\"\xe0\x01\n" +
+	"\v_sign_in_id\"\x89\x02\n" +
 	"\x10HarnessDescribed\x12\x1d\n" +
 	"\n" +
 	"command_id\x18\x01 \x01(\tR\tcommandId\x12\x18\n" +
 	"\aharness\x18\x02 \x01(\tR\aharness\x12D\n" +
 	"\vdescription\x18\x03 \x01(\v2 .lgtm.link.v1.HarnessDescriptionH\x00R\vdescription\x12C\n" +
-	"\afailure\x18\x04 \x01(\x0e2'.lgtm.link.v1.HarnessDescriptionFailureH\x00R\afailureB\b\n" +
+	"\afailure\x18\x04 \x01(\x0e2'.lgtm.link.v1.HarnessDescriptionFailureH\x00R\afailure\x12'\n" +
+	"\x0fadapter_refusal\x18\x05 \x01(\tR\x0eadapterRefusalB\b\n" +
 	"\x06result\"\xcb\x03\n" +
 	"\x12HarnessDescription\x12'\n" +
 	"\x0fadapter_version\x18\x01 \x01(\tR\x0eadapterVersion\x12\x1b\n" +
@@ -3936,7 +3956,7 @@ const file_lgtm_link_v1_agents_proto_rawDesc = "" +
 	"\x06sha256\x18\x03 \x01(\fR\x06sha256\x12\x14\n" +
 	"\x05given\x18\x04 \x01(\bR\x05given\x12\x17\n" +
 	"\x04text\x18\x05 \x01(\tH\x00R\x04text\x88\x01\x01B\a\n" +
-	"\x05_text\"\xa1\x02\n" +
+	"\x05_text\"\xca\x02\n" +
 	"\x10AgentStartFailed\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x19\n" +
 	"\bstart_id\x18\x02 \x01(\tR\astartId\x12\x15\n" +
@@ -3944,7 +3964,8 @@ const file_lgtm_link_v1_agents_proto_rawDesc = "" +
 	"\x06reason\x18\x04 \x01(\x0e2\x1f.lgtm.link.v1.AgentReportReasonR\x06reason\x12&\n" +
 	"\ffirst_commit\x18\x05 \x01(\tH\x00R\vfirstCommit\x88\x01\x01\x12)\n" +
 	"\x10worktree_removed\x18\x06 \x01(\bR\x0fworktreeRemoved\x12#\n" +
-	"\rerror_message\x18\a \x01(\tR\ferrorMessageB\x0f\n" +
+	"\rerror_message\x18\a \x01(\tR\ferrorMessage\x12'\n" +
+	"\x0fadapter_refusal\x18\b \x01(\tR\x0eadapterRefusalB\x0f\n" +
 	"\r_first_commit\"\x97\x03\n" +
 	"\fThreadOutput\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x19\n" +

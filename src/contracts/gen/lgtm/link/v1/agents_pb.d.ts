@@ -1038,6 +1038,13 @@ export declare type HarnessDescribed = Message<"lgtm.link.v1.HarnessDescribed"> 
     value: HarnessDescriptionFailure;
     case: "failure";
   } | { case: undefined; value?: undefined };
+
+  /**
+   * The guard's fixed diagnostic for an adapter refusal, at most 1,024 bytes.
+   *
+   * @generated from field: string adapter_refusal = 5;
+   */
+  adapterRefusal: string;
 };
 
 /**
@@ -1409,6 +1416,14 @@ export declare type AgentStartFailed = Message<"lgtm.link.v1.AgentStartFailed"> 
    * @generated from field: string error_message = 7;
    */
   errorMessage: string;
+
+  /**
+   * The guard's fixed diagnostic when it refused the launch for an account check.
+   * This is only used with reason OTHER and is at most 1,024 bytes.
+   *
+   * @generated from field: string adapter_refusal = 8;
+   */
+  adapterRefusal: string;
 };
 
 /**

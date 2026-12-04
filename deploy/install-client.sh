@@ -39,7 +39,7 @@ safe_absolute_path() {
 # The service's search path keeps the absolute entries that a service file can carry. An empty or
 # relative entry would name a folder relative to the service's working folder.
 service_path() {
-    local entry result='' separator='' remaining=${PATH:-}:
+    local entry result='' separator='' remaining=${PATH:-}: node node_folder
     while [[ -n $remaining ]]; do
         entry=${remaining%%:*}
         remaining=${remaining#*:}
@@ -48,6 +48,19 @@ service_path() {
             separator=:
         fi
     done
+    # Resolve a relative node entry against the installing shell's folder. A version manager
+    # can also name its selected bin folder even when that folder is absent from PATH.
+    node=$(CDPATH= cd -- "$caller_dir" && type -P node) || node=''
+    if [[ -z $node ]] && safe_absolute_path "${NVM_BIN:-}" && [[ -f $NVM_BIN/node && -x $NVM_BIN/node ]]; then
+        node=$NVM_BIN/node
+    fi
+    if [[ -n $node ]]; then
+        [[ $node == /* ]] || node=$caller_dir/$node
+        node_folder=${node%/*}
+        if safe_absolute_path "$node_folder" && [[ :$result: != *:"$node_folder":* ]]; then
+            result+=$separator$node_folder
+        fi
+    fi
     printf '%s' "$result"
 }
 

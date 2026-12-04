@@ -71,6 +71,7 @@ const (
 	reasonNoStart        = "The runner of actions could not start."
 	reasonPrepare        = "The machine could not prepare the run."
 	reasonRunnerFailed   = "The runner of actions ended with an error."
+	reasonMissingNode    = "Node.js (node) is not on the action's search path."
 	reasonFailedJobStart = "The job "
 )
 
@@ -515,16 +516,17 @@ type run struct {
 
 // jobState is one planned job: a job of the file, or one combination of its matrix.
 type jobState struct {
-	plan     *linkv1.ActionJobPlan
-	job      Job
-	matrix   string
-	assigned bool
-	started  time.Time
-	ended    bool
-	result   string
-	refused  bool
-	timedOut bool
-	steps    []stepState
+	plan        *linkv1.ActionJobPlan
+	job         Job
+	matrix      string
+	assigned    bool
+	started     time.Time
+	ended       bool
+	result      string
+	refused     bool
+	timedOut    bool
+	missingNode bool
+	steps       []stepState
 }
 
 type stepState struct{ started, ended bool }
@@ -917,6 +919,11 @@ func (c *run) handle(text []byte) {
 		return
 	}
 	job := c.jobs[index]
+	// The pinned runner reports a failed executable lookup as an error as well as step output.
+	// Only the error establishes the cause. A step can print the same words in its output.
+	if !line.Raw && line.Level == "error" && strings.TrimSpace(line.Msg) == "Cannot find: node in PATH" {
+		job.missingNode = true
+	}
 	c.mu.Lock()
 	if job.started.IsZero() {
 		job.started = time.Now()
@@ -1185,6 +1192,7 @@ func (c *run) finish(waitErr error) *linkv1.ActionRunEnded {
 	c.counts.Gather()
 	out := &linkv1.ActionRunEnded{RunId: c.id, Tests: c.counts.Tests()}
 	var failed, timedOut, refused *jobState
+	var missingNode bool
 	for _, job := range c.jobs {
 		if job.timedOut && timedOut == nil {
 			timedOut = job
@@ -1192,8 +1200,11 @@ func (c *run) finish(waitErr error) *linkv1.ActionRunEnded {
 		if job.refused && refused == nil {
 			refused = job
 		}
-		if job.result == "failure" && failed == nil {
-			failed = job
+		if job.result == "failure" {
+			if failed == nil {
+				failed = job
+			}
+			missingNode = missingNode || job.missingNode
 		}
 	}
 	switch {
@@ -1208,6 +1219,8 @@ func (c *run) finish(waitErr error) *linkv1.ActionRunEnded {
 	case refused != nil:
 		out.Outcome = linkv1.RunState_RUN_STATE_FAILED
 		out.Reason = fmt.Sprintf("The job %s uses the key %s, which the machine does not run.", refused.plan.GetName(), refused.job.Refused)
+	case missingNode:
+		out.Outcome, out.Reason = linkv1.RunState_RUN_STATE_FAILED, reasonMissingNode
 	case failed != nil:
 		out.Outcome = linkv1.RunState_RUN_STATE_FAILED
 		out.Reason = reasonFailedJobStart + failed.plan.GetName() + " failed."

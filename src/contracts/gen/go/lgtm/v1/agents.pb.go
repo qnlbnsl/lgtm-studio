@@ -2717,8 +2717,10 @@ type HarnessChoice struct {
 	// The server combines the machine's report with the proof of the pinned harness. The
 	// interactive run mode slice.
 	InteractiveSupport InteractiveSupport `protobuf:"varint,7,opt,name=interactive_support,json=interactiveSupport,proto3,enum=lgtm.v1.InteractiveSupport" json:"interactive_support,omitempty"`
-	unknownFields      protoimpl.UnknownFields
-	sizeCache          protoimpl.SizeCache
+	// The guard's diagnostic when it refused the harness adapter.
+	AdapterRefusal string `protobuf:"bytes,8,opt,name=adapter_refusal,json=adapterRefusal,proto3" json:"adapter_refusal,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *HarnessChoice) Reset() {
@@ -2809,6 +2811,13 @@ func (x *HarnessChoice) GetInteractiveSupport() InteractiveSupport {
 		return x.InteractiveSupport
 	}
 	return InteractiveSupport_INTERACTIVE_SUPPORT_UNSPECIFIED
+}
+
+func (x *HarnessChoice) GetAdapterRefusal() string {
+	if x != nil {
+		return x.AdapterRefusal
+	}
+	return ""
 }
 
 type isHarnessChoice_Result interface {
@@ -4355,7 +4364,7 @@ const file_lgtm_v1_agents_proto_rawDesc = "" +
 	"\bposition\x18\x04 \x01(\v2\x15.lgtm.v1.FeedPositionR\bpositionB\b\n" +
 	"\x06change\"E\n" +
 	"\x11HarnessChoiceList\x120\n" +
-	"\achoices\x18\x01 \x03(\v2\x16.lgtm.v1.HarnessChoiceR\achoices\"\xe1\x02\n" +
+	"\achoices\x18\x01 \x03(\v2\x16.lgtm.v1.HarnessChoiceR\achoices\"\x8a\x03\n" +
 	"\rHarnessChoice\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1b\n" +
 	"\tclient_id\x18\x02 \x01(\tR\bclientId\x12\x18\n" +
@@ -4364,7 +4373,8 @@ const file_lgtm_v1_agents_proto_rawDesc = "" +
 	"\afailure\x18\x05 \x01(\x0e2\".lgtm.v1.HarnessDescriptionFailureH\x00R\afailure\x12!\n" +
 	"\n" +
 	"sign_in_id\x18\x06 \x01(\tH\x01R\bsignInId\x88\x01\x01\x12L\n" +
-	"\x13interactive_support\x18\a \x01(\x0e2\x1b.lgtm.v1.InteractiveSupportR\x12interactiveSupportB\b\n" +
+	"\x13interactive_support\x18\a \x01(\x0e2\x1b.lgtm.v1.InteractiveSupportR\x12interactiveSupport\x12'\n" +
+	"\x0fadapter_refusal\x18\b \x01(\tR\x0eadapterRefusalB\b\n" +
 	"\x06resultB\r\n" +
 	"\v_sign_in_id\"\x95\x02\n" +
 	"\x12HarnessDescription\x12'\n" +

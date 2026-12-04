@@ -1012,6 +1012,13 @@ export declare type HarnessChoice = Message<"lgtm.v1.HarnessChoice"> & {
    * @generated from field: lgtm.v1.InteractiveSupport interactive_support = 7;
    */
   interactiveSupport: InteractiveSupport;
+
+  /**
+   * The guard's diagnostic when it refused the harness adapter.
+   *
+   * @generated from field: string adapter_refusal = 8;
+   */
+  adapterRefusal: string;
 };
 
 /**

@@ -1,6 +1,7 @@
 package agents
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"math"
@@ -160,7 +161,8 @@ func (s *Service) ApplyAgentStartFailed(ctx context.Context, tx *store.Tx, machi
 	if err := clearRemovedWorktree(ctx, tx, machineID, report.AgentId, report.StartId, report.WorktreeRemoved); err != nil {
 		return err
 	}
-	if err := s.applyLeadRelease(ctx, tx, machineID, report.AgentId, report.StartId, reason, report.FirstCommit, true, report.GetErrorMessage()); err != nil {
+	message := cmp.Or(report.GetAdapterRefusal(), report.GetErrorMessage())
+	if err := s.applyLeadRelease(ctx, tx, machineID, report.AgentId, report.StartId, reason, report.FirstCommit, true, message); err != nil {
 		return err
 	}
 	if reason == "signed_out" {
@@ -170,15 +172,15 @@ func (s *Service) ApplyAgentStartFailed(ctx context.Context, tx *store.Tx, machi
 			return err
 		}
 	}
-	if reason == "account_changed" || reason == "signed_out" {
+	if reason == "account_changed" || reason == "signed_out" || report.GetAdapterRefusal() != "" {
 		return s.describeHarnessAgain(ctx, tx, machineID, report.AgentId)
 	}
 	return nil
 }
 
 // describeHarnessAgain asks the machine to describe the agent's harness again, after a start found
-// another account than the one it expected, or after the harness refused a goal with its
-// authentication error. A description that says signed in is a claim, not proof (issue 1724). The
+// another account than the one it expected, the guard refused the adapter, or the harness refused
+// a goal with its authentication error. A description that says signed in is a claim, not proof (issue 1724). The
 // new description binds the account that is now signed in, or says that none is
 // (docs/specs/2026-12-01-account-usage-design.md, "Rules for reading usage and choosing a
 // worker"). A harness that the machine no longer reports is left alone.

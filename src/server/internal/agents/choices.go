@@ -248,7 +248,9 @@ func harnessChoiceResult(harness string, report *linkv1.HarnessDescribed) *webv1
 
 	switch report.GetFailure() {
 	case linkv1.HarnessDescriptionFailure_HARNESS_DESCRIPTION_FAILURE_ADAPTER_MISSING:
-		return harnessChoiceFailure(webv1.HarnessDescriptionFailure_HARNESS_DESCRIPTION_FAILURE_ADAPTER_MISSING)
+		choice := harnessChoiceFailure(webv1.HarnessDescriptionFailure_HARNESS_DESCRIPTION_FAILURE_ADAPTER_MISSING)
+		choice.AdapterRefusal = report.GetAdapterRefusal()
+		return choice
 	case linkv1.HarnessDescriptionFailure_HARNESS_DESCRIPTION_FAILURE_SIGNED_OUT:
 		return harnessChoiceFailure(webv1.HarnessDescriptionFailure_HARNESS_DESCRIPTION_FAILURE_SIGNED_OUT)
 	case linkv1.HarnessDescriptionFailure_HARNESS_DESCRIPTION_FAILURE_OTHER:
