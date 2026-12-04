@@ -25483,3 +25483,27 @@ Where: the sign-in screen and the router in `src/frontend/src/`.
 It does not block the move.
 
 State: closed on 2026-12-04 as fixed. Website sign-in now keeps the requested address, including its query and fragment. The website browser check opens a requested page after sign-in.
+
+## 1900. The harness scan tests fail while a Codex sandbox runs on the machine
+
+Found on 2026-12-04 by the full test run of the integration branch. State: open.
+The sandbox of the Codex program mounts an empty folder over `/tmp/.git`, and Bubblewrap creates that mount point in the machine's `/tmp` while the sandbox runs.
+The harness scan then refuses every folder below `/tmp`, because the rule of issue 1834 refuses a folder whose parent holds an entry named `.git`.
+Up to 16 tests of `src/client/internal/harness` failed, among them `TestScanPrefersTheProgramOnTheSearchPath` and `TestScanSharesOneBudget`.
+What must hold: the tests of the scan pass on a machine that runs Codex.
+Where: `TestMain` in `src/client/internal/harness/main_test.go`.
+It does not block the move.
+
+State: closed on 2026-12-04 as fixed. `TestMain` makes a private folder below the first of an explicit `TMPDIR`, the user's runtime folder, the system's temporary folder and the user's cache folder that the scan's own policy trusts, and the tests make their temporary folders there. The rule of the scan is unchanged. With a `.git` folder beside the temporary folder, 17 tests failed before the change, and the package passed after it.
+
+## 1901. The merge delivery test settles commands before the worker commits them
+
+Found on 2026-12-04 by the full test run of the integration branch, and in one of three runs alone. State: open.
+`TestMergeDeliveryRetainsRemoteMergeWhenLocalSyncFails` reads each command from a test double that records it inside the delivery worker's transaction.
+The test could then settle the push or report the merge before the worker's record of the command was committed, and the server ignored the report as unknown.
+A real machine receives a command only from the committed outbox.
+What must hold: the test settles a command only after its record is committed.
+Where: `src/server/internal/projects/merge_delivery_test.go`.
+It does not block the move.
+
+State: closed on 2026-12-04 as fixed. Both waits of the test also wait until the committed merge record names the recorded command. With a pause of 300 milliseconds added to the double, the earlier test failed and the new test passed.
