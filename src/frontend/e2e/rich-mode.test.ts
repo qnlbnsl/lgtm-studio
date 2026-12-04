@@ -14,8 +14,11 @@ test('Rich requires a mode and inert mode accepts no action properties', () => {
       extends: fileURLToPath(new URL('../tsconfig.json', import.meta.url)),
       files: [fileURLToPath(new URL('./fixtures/rich-mode.tsx', import.meta.url))],
     }));
-    const result = spawnSync('pnpm', ['--filter', '@lgtm/frontend', 'typecheck', '--project', project], {
-      cwd: fileURLToPath(new URL('../../../', import.meta.url)),
+    // The compiler runs through Node itself, as the typecheck script does. A pnpm run refuses
+    // a worktree whose node_modules is a symbolic link to the main checkout's.
+    const tsc = fileURLToPath(new URL('../node_modules/typescript/bin/tsc', import.meta.url));
+    const result = spawnSync(process.execPath, [tsc, '--noEmit', '--project', project], {
+      cwd: fileURLToPath(new URL('../', import.meta.url)),
       encoding: 'utf8',
       timeout: 30_000,
     });

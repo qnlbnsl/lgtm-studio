@@ -347,8 +347,10 @@ export async function startStandaloneMock(pageOrigin: string) {
   const origin = await listen(reservation);
   await stop(reservation);
 
-  const child = spawn('pnpm', ['--filter', '@lgtm/mock-server', 'start'], {
-    cwd: root,
+  // The mock starts through Node itself, as its start script does. A pnpm run refuses a
+  // worktree whose node_modules is a symbolic link to the main checkout's.
+  const child = spawn(process.execPath, ['src/serve.ts'], {
+    cwd: join(root, 'src/mock-server'),
     detached: true,
     stdio: ['ignore', 'pipe', 'ignore'],
     env: { ...process.env, LGTM_MOCK_HOST: '127.0.0.1', LGTM_MOCK_PORT: new URL(origin).port,
