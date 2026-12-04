@@ -53,6 +53,9 @@ func TestFinalGapsG6GitMachineBrowser(t *testing.T) {
 	}
 
 	botCommit(t, path, "follow-up.txt", "Follow up on the delivery.")
+	// The client keeps the machine's global Git settings, so the remote's receive-pack reads them too.
+	// A global hooks folder there would skip this remote's hook, so the remote names its own folder.
+	sprintSevenGit(t, remote, "config", "core.hooksPath", filepath.Join(remote, "hooks"))
 	if err := os.WriteFile(filepath.Join(remote, "hooks", "pre-receive"),
 		[]byte("#!/bin/sh\nprintf '%s\\n' 'Release check refused this branch.' >&2\nexit 1\n"), 0o700); err != nil {
 		t.Fatal(err)

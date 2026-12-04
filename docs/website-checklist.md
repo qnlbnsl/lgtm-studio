@@ -535,8 +535,8 @@ Stage 1 has no unticked lines of its own. Stage 2 holds 17 unticked lines. The o
       Where: Git → Conflicts. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint A.
 - [x] Prepare a project merge review with test, review, and change evidence.
       Where: Git → Review merge. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint F.
-- [ ] Refresh Git data or fetch, pull, and push a worktree.
-      Where: Git. When: The worktree controls refresh local data and run Git on the machine. The client and server checks cover machine credentials and Git failure messages. The real-client browser check still needs to run.
+- [x] Refresh Git data or fetch, pull, and push a worktree.
+      Where: Git. When: Real since 2026-12-04. The worktree controls refresh local data and run Git on the machine with its own credentials. The paired checks `TestFinalGapsG6GitMachineBrowser`, `TestFinalGapsG6GitRemote` and `TestFinalGapsG6GitRemoteConfiguredLocalFetch` passed with the real client and server. The browser pushed to a remote whose hook refused the branch, and the page showed the remote's message.
 
 ## Terminals
 
@@ -544,8 +544,8 @@ Stage 1 has no unticked lines of its own. Stage 2 holds 17 unticked lines. The o
       Where: Navigation → Terminal, Open a terminal in. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint C.
 - [x] Create, switch, rename, or close terminal sessions in available worktrees.
       Where: Terminal → Terminal sessions. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint C.
-- [ ] See the shell prompt, directory, branch, running command, and output.
-      Where: Terminal. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint C. The terminal displays the shell prompt and output. The status bar shows the directory, branch, and running command when the shell reports them. The real-client browser check still needs to run.
+- [x] See the shell prompt, directory, branch, running command, and output.
+      Where: Terminal. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint C. The terminal displays the shell prompt and output. The status bar shows the directory, branch, and running command when the shell reports them. The paired check `TestFinalGapsG11OwnerTerminalBrowser` passed on 2026-12-04 with the real client, server, Bash and browser.
 - [x] Run sample shell, file, Git, harness, and test commands and interrupt a running command.
       Where: Terminal. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint C. The panel runs the machine’s real shell. Available commands depend on that machine.
 - [x] Use command history, completion, clipboard input, and phone keys.
