@@ -261,8 +261,14 @@ func planNative(launch adapterLaunch, request *linkv1.StartAgent, checkout, guid
 //     on the same identifier, without --fork-session.
 //   - Hooks given with --settings report the session, each prompt and the end of each turn, also
 //     with --setting-sources "" and --strict-mcp-config.
+//
+// A start that the server offers tools to gets the MCP server lgtm through --mcp-config, as an ACP
+// start gets it in session/new (issue 1905). --strict-mcp-config stays, so the program loads that
+// server and no other. The server names the single-use launch ticket by reference, and the guard puts
+// the ticket into the program's environment (launch.Tools). --allowedTools allows every tool of the
+// server lgtm, as the ACP start's allowedTools does.
 func prepareClaudeNative(plan *nativePlan) error {
-	program := plan.launch.ClaudeOverride
+	program := claudeCompanion(plan.launch)
 	if program == "" {
 		return errGuardAdapter
 	}
@@ -284,6 +290,13 @@ func prepareClaudeNative(plan *nativePlan) error {
 		opening = "--resume"
 	}
 	args := []string{opening, plan.session, "--setting-sources", "", "--strict-mcp-config", "--settings", string(settings)}
+	if tools := plan.launch.Tools; tools != nil {
+		config, err := json.Marshal(claudeNativeServers(tools))
+		if err != nil {
+			return acpSetupFailed
+		}
+		args = append(args, "--mcp-config", string(config), "--allowedTools", toolsAllowRule)
+	}
 	if model := plan.request.GetModelId(); model != "" {
 		args = append(args, "--model", model)
 	}
@@ -293,12 +306,40 @@ func prepareClaudeNative(plan *nativePlan) error {
 	if plan.guidance != "" {
 		args = append(args, "--append-system-prompt", plan.guidance)
 	}
-	plan.launch.Program, plan.launch.Args = program, args
+	plan.launch.Program, plan.launch.Args, plan.launch.ClaudeOverride = program, args, program
 	plan.launch.Native = &nativeLaunch{}
 	if plan.apiKey {
 		plan.launch.Native.KeyVariable = nativeKeyVariable
 	}
 	return nil
+}
+
+// claudeCompanion returns the pinned Claude Code program of a launch: the companion that the
+// launch names, or else the verified member beside the adapter that carries the companion's name.
+// The pinned resolver names no companion, and the account reading finds it in the same way
+// (claudeUsageLaunch). It is empty when the launch has none.
+func claudeCompanion(launch adapterLaunch) string {
+	if launch.ClaudeOverride != "" {
+		return launch.ClaudeOverride
+	}
+	for path := range launch.Members {
+		if path != launch.Program && filepath.Base(path) == adapterCompanionName {
+			return path
+		}
+	}
+	return ""
+}
+
+// claudeNativeServers returns the value of --mcp-config: the server lgtm alone, in the form of
+// Claude Code's mcpServers. The ticket stays in the environment, and the program expands the
+// reference when it starts the server.
+func claudeNativeServers(tools *acpToolServer) map[string]any {
+	return map[string]any{"mcpServers": map[string]any{toolsServerName: map[string]any{
+		"type":    "stdio",
+		"command": tools.Command,
+		"args":    append([]string{}, tools.Args...),
+		"env":     map[string]string{toolsTicketVariable: "${" + toolsTicketVariable + "}"},
+	}}}
 }
 
 // claudeNativeHooks are the hooks that report the program's state.

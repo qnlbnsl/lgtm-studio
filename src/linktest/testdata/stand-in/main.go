@@ -222,6 +222,9 @@ type standIn struct {
 }
 
 func main() {
+	if nativeMain(os.Args) { // The companion of Claude Code in the interactive run mode (native.go).
+		return
+	}
 	if usageMain(os.Args) { // The roles of the checks of account usage (usage.go).
 		return
 	}

@@ -182,6 +182,7 @@ func TestClaudeNativeLaunch(t *testing.T) {
 
 	missing := base
 	missing.ClaudeOverride = ""
+	missing.Members = map[string][32]byte{"/cache/claude-agent-acp": {1}}
 	plan, _ = planNative(missing, request, checkout, "")
 	if err := prepareClaudeNative(plan); !errors.Is(err, errGuardAdapter) {
 		t.Fatalf("a launch without the companion returned %v", err)
