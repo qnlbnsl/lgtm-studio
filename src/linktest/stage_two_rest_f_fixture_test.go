@@ -95,6 +95,12 @@ func restFNodeFolder(t *testing.T) string {
 // newRestFFixture starts the server and the client as the fixture of Files and Git does. The agents'
 // search path also holds the system's folders, because a step runs bash and Git.
 func newRestFFixture(t *testing.T, withAgents bool) *restFFixture {
+	return newRestFFixtureNode(t, withAgents, true)
+}
+
+// newRestFFixtureNode leaves Node.js off the runner's search path when withNode is false, so a
+// JavaScript action finds no node.
+func newRestFFixtureNode(t *testing.T, withAgents, withNode bool) *restFFixture {
 	t.Helper()
 	requirePostgres(t)
 	f := &restFFixture{}
@@ -149,7 +155,7 @@ func newRestFFixture(t *testing.T, withAgents bool) *restFFixture {
 	// A JavaScript action of a step needs Node.js, which the path reaches through a folder of its own.
 	getenv := life.opts.Getenv
 	system := "/usr/bin:/bin"
-	if node := restFNodeFolder(t); node != "" {
+	if node := restFNodeFolder(t); withNode && node != "" {
 		system = node + ":" + system
 	}
 	life.opts.Getenv = func(name string) string {

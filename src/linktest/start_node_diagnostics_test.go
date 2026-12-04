@@ -61,7 +61,7 @@ func TestGuardRefusalNamesCauseOnStartAndHarness(t *testing.T) {
 
 func TestActionRunReportsMissingNode(t *testing.T) {
 	restFRequireRunner(t)
-	f := newRestFFixture(t, false)
+	f := newRestFFixtureNode(t, false, false)
 	const path = ".github/workflows/missing-node.yml"
 	const workflow = `name: Local JavaScript action
 on: workflow_dispatch
