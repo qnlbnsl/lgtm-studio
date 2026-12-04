@@ -933,6 +933,7 @@ type Report struct {
 	//	*Report_RequestClosed
 	//	*Report_AccountUsageObserved
 	//	*Report_ContextObserved
+	//	*Report_AgentTerminal
 	Report isReport_Report `protobuf_oneof:"report"`
 	// For a text piece or a piece of a tool's output: the last frame of secrets of the attached client
 	// that the keeper had added when it screened the piece. Zero says that the keeper screened it
@@ -1059,6 +1060,15 @@ func (x *Report) GetContextObserved() *v1.ContextObserved {
 	return nil
 }
 
+func (x *Report) GetAgentTerminal() *v1.AgentTerminalReport {
+	if x != nil {
+		if x, ok := x.Report.(*Report_AgentTerminal); ok {
+			return x.AgentTerminal
+		}
+	}
+	return nil
+}
+
 func (x *Report) GetSecretFrames() uint64 {
 	if x != nil {
 		return x.SecretFrames
@@ -1110,6 +1120,12 @@ type Report_ContextObserved struct {
 	ContextObserved *v1.ContextObserved `protobuf:"bytes,10,opt,name=context_observed,json=contextObserved,proto3,oneof"`
 }
 
+type Report_AgentTerminal struct {
+	// The terminal and state of an interactive keeper's native program. The interactive run mode
+	// slice.
+	AgentTerminal *v1.AgentTerminalReport `protobuf:"bytes,11,opt,name=agent_terminal,json=agentTerminal,proto3,oneof"`
+}
+
 func (*Report_AgentStarted) isReport_Report() {}
 
 func (*Report_ThreadOutput) isReport_Report() {}
@@ -1125,6 +1141,8 @@ func (*Report_RequestClosed) isReport_Report() {}
 func (*Report_AccountUsageObserved) isReport_Report() {}
 
 func (*Report_ContextObserved) isReport_Report() {}
+
+func (*Report_AgentTerminal) isReport_Report() {}
 
 // ReportsTaken says that the client wrote every report through a sequence into its buffer.
 type ReportsTaken struct {
@@ -1973,7 +1991,7 @@ const file_lgtm_keeper_v1_keeper_proto_rawDesc = "" +
 	"\vCommandDone\x12\x1d\n" +
 	"\n" +
 	"command_id\x18\x01 \x01(\tR\tcommandId\x126\n" +
-	"\aoutcome\x18\x02 \x01(\x0e2\x1c.lgtm.link.v1.CommandOutcomeR\aoutcome\"\x93\x05\n" +
+	"\aoutcome\x18\x02 \x01(\x0e2\x1c.lgtm.link.v1.CommandOutcomeR\aoutcome\"\xdf\x05\n" +
 	"\x06Report\x12\x1a\n" +
 	"\bsequence\x18\x01 \x01(\x04R\bsequence\x12A\n" +
 	"\ragent_started\x18\x02 \x01(\v2\x1a.lgtm.link.v1.AgentStartedH\x00R\fagentStarted\x12A\n" +
@@ -1985,7 +2003,8 @@ const file_lgtm_keeper_v1_keeper_proto_rawDesc = "" +
 	"\x0erequest_closed\x18\a \x01(\v2\x1b.lgtm.link.v1.RequestClosedH\x00R\rrequestClosed\x12Z\n" +
 	"\x16account_usage_observed\x18\b \x01(\v2\".lgtm.link.v1.AccountUsageObservedH\x00R\x14accountUsageObserved\x12J\n" +
 	"\x10context_observed\x18\n" +
-	" \x01(\v2\x1d.lgtm.link.v1.ContextObservedH\x00R\x0fcontextObserved\x12#\n" +
+	" \x01(\v2\x1d.lgtm.link.v1.ContextObservedH\x00R\x0fcontextObserved\x12J\n" +
+	"\x0eagent_terminal\x18\v \x01(\v2!.lgtm.link.v1.AgentTerminalReportH\x00R\ragentTerminal\x12#\n" +
 	"\rsecret_frames\x18\t \x01(\x04R\fsecretFramesB\b\n" +
 	"\x06report\"9\n" +
 	"\fReportsTaken\x12)\n" +
@@ -2082,10 +2101,11 @@ var file_lgtm_keeper_v1_keeper_proto_goTypes = []any{
 	(*v1.RequestClosed)(nil),                // 35: lgtm.link.v1.RequestClosed
 	(*v1.AccountUsageObserved)(nil),         // 36: lgtm.link.v1.AccountUsageObserved
 	(*v1.ContextObserved)(nil),              // 37: lgtm.link.v1.ContextObserved
-	(*v1.CallToolRequest)(nil),              // 38: lgtm.link.v1.CallToolRequest
-	(*v1.CallToolResponse)(nil),             // 39: lgtm.link.v1.CallToolResponse
-	(*v1.GetStartInstructionsResponse)(nil), // 40: lgtm.link.v1.GetStartInstructionsResponse
-	(v1.AgentReportReason)(0),               // 41: lgtm.link.v1.AgentReportReason
+	(*v1.AgentTerminalReport)(nil),          // 38: lgtm.link.v1.AgentTerminalReport
+	(*v1.CallToolRequest)(nil),              // 39: lgtm.link.v1.CallToolRequest
+	(*v1.CallToolResponse)(nil),             // 40: lgtm.link.v1.CallToolResponse
+	(*v1.GetStartInstructionsResponse)(nil), // 41: lgtm.link.v1.GetStartInstructionsResponse
+	(v1.AgentReportReason)(0),               // 42: lgtm.link.v1.AgentReportReason
 }
 var file_lgtm_keeper_v1_keeper_proto_depIdxs = []int32{
 	1,  // 0: lgtm.keeper.v1.KeeperFrame.attach:type_name -> lgtm.keeper.v1.Attach
@@ -2125,17 +2145,18 @@ var file_lgtm_keeper_v1_keeper_proto_depIdxs = []int32{
 	35, // 34: lgtm.keeper.v1.Report.request_closed:type_name -> lgtm.link.v1.RequestClosed
 	36, // 35: lgtm.keeper.v1.Report.account_usage_observed:type_name -> lgtm.link.v1.AccountUsageObserved
 	37, // 36: lgtm.keeper.v1.Report.context_observed:type_name -> lgtm.link.v1.ContextObserved
-	38, // 37: lgtm.keeper.v1.ToolCall.request:type_name -> lgtm.link.v1.CallToolRequest
-	39, // 38: lgtm.keeper.v1.ToolAnswer.response:type_name -> lgtm.link.v1.CallToolResponse
-	10, // 39: lgtm.keeper.v1.ToolAnswer.unavailable:type_name -> lgtm.keeper.v1.ToolUnavailable
-	40, // 40: lgtm.keeper.v1.Instructions.response:type_name -> lgtm.link.v1.GetStartInstructionsResponse
-	13, // 41: lgtm.keeper.v1.Instructions.unavailable:type_name -> lgtm.keeper.v1.InstructionsUnavailable
-	41, // 42: lgtm.keeper.v1.GroupGone.reason:type_name -> lgtm.link.v1.AgentReportReason
-	43, // [43:43] is the sub-list for method output_type
-	43, // [43:43] is the sub-list for method input_type
-	43, // [43:43] is the sub-list for extension type_name
-	43, // [43:43] is the sub-list for extension extendee
-	0,  // [0:43] is the sub-list for field type_name
+	38, // 37: lgtm.keeper.v1.Report.agent_terminal:type_name -> lgtm.link.v1.AgentTerminalReport
+	39, // 38: lgtm.keeper.v1.ToolCall.request:type_name -> lgtm.link.v1.CallToolRequest
+	40, // 39: lgtm.keeper.v1.ToolAnswer.response:type_name -> lgtm.link.v1.CallToolResponse
+	10, // 40: lgtm.keeper.v1.ToolAnswer.unavailable:type_name -> lgtm.keeper.v1.ToolUnavailable
+	41, // 41: lgtm.keeper.v1.Instructions.response:type_name -> lgtm.link.v1.GetStartInstructionsResponse
+	13, // 42: lgtm.keeper.v1.Instructions.unavailable:type_name -> lgtm.keeper.v1.InstructionsUnavailable
+	42, // 43: lgtm.keeper.v1.GroupGone.reason:type_name -> lgtm.link.v1.AgentReportReason
+	44, // [44:44] is the sub-list for method output_type
+	44, // [44:44] is the sub-list for method input_type
+	44, // [44:44] is the sub-list for extension type_name
+	44, // [44:44] is the sub-list for extension extendee
+	0,  // [0:44] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_keeper_v1_keeper_proto_init() }
@@ -2183,6 +2204,7 @@ func file_lgtm_keeper_v1_keeper_proto_init() {
 		(*Report_RequestClosed)(nil),
 		(*Report_AccountUsageObserved)(nil),
 		(*Report_ContextObserved)(nil),
+		(*Report_AgentTerminal)(nil),
 	}
 	file_lgtm_keeper_v1_keeper_proto_msgTypes[9].OneofWrappers = []any{
 		(*ToolAnswer_Response)(nil),

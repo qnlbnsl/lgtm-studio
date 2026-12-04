@@ -322,6 +322,9 @@ func (r *reporter) harnessEvent(ctx context.Context) *linkv1.Event {
 		row := &linkv1.Harness{Name: string(def.Name)}
 		if version := versions[row.Name]; version != "" {
 			row.Version = proto.String(version)
+			// The interactive run mode is offered for a found harness whose native program this
+			// build holds on this platform (the interactive run mode slice).
+			row.Interactive = runner.InteractiveHarness(row.Name)
 			// The program's path leaves the machine (stage 2, part 10, rule 50). A harness that runs
 			// from the cache of pinned parts has none, and a path that does not fit is left out.
 			if path := paths[row.Name]; path != "" && len(path) <= harnessPathLimit && utf8.ValidString(path) {

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"log/slog"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -207,6 +208,8 @@ func TestReportInventoryAndLoad(t *testing.T) {
 				Name:    string(defs[i].Name),
 				Version: proto.String(versions[defs[i].Name]),
 				Path:    proto.String("/fixture/private-executable"),
+				// The interactive run mode is proven for Claude Code on Linux only.
+				Interactive: defs[i].Name == harness.Claude && runtime.GOOS == "linux",
 			}
 			if !proto.Equal(row, want) {
 				t.Errorf("inventory entry %d has the wrong name, optional version or path for %s", i, want.Name)

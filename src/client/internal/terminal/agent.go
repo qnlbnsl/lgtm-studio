@@ -1,0 +1,172 @@
+package terminal
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"net"
+	"os"
+	"path/filepath"
+	"sync"
+	"time"
+
+	"github.com/creack/pty"
+)
+
+// An agent's terminal belongs to the interactive run mode (docs/specs/2026-12-03-agent-terminal-design.md,
+// rules 6 and 7). The agent's keeper holds the native program of its harness under a
+// pseudo-terminal, and serves that terminal here with the same record, socket and frames as an
+// owner's shell. The client's Manager therefore attaches to it, resizes it and relays its bytes by
+// the terminal's identifier, which the server chose in StartAgent.terminal_id. The record names the
+// agent. A close of the terminal ends nothing, and the keeper ends the terminal with its program.
+
+// agentEndedHold is how long an agent's terminal keeps the end of its program for an attachment.
+const agentEndedHold = 2 * time.Second
+
+// ErrAgentTerminal says that an agent's terminal could not be served.
+var ErrAgentTerminal = errors.New("terminal: the agent's terminal could not be served")
+
+// RecordsFolder returns the folder of the terminals' records in a client's state folder.
+func RecordsFolder(stateDir string) string { return filepath.Join(stateDir, recordsFolder) }
+
+// AgentOptions describe the terminal of an agent's native program.
+type AgentOptions struct {
+	// ID is the terminal's identifier, from StartAgent.terminal_id.
+	ID string
+	// Agent is the identifier of the agent.
+	Agent string
+	// Records is the folder of the terminals' records, RecordsFolder of the client's state folder.
+	Records string
+	// Master is the master side of the program's pseudo-terminal. The terminal reads the program's
+	// output from it and writes input to it. The caller keeps it open until Done.
+	Master *os.File
+	// Folder is the agent's worktree, the terminal's starting folder.
+	Folder string
+	// Observe, when set, sees every piece of the program's output after the terminal kept it.
+	Observe func([]byte)
+}
+
+// AgentHost serves the terminal of an agent's native program.
+type AgentHost struct {
+	k    *keeper
+	done chan struct{}
+}
+
+// agentTerminal is the part of a keeper that only an agent's terminal has.
+type agentTerminal struct {
+	id      string
+	observe func([]byte)
+	inputMu sync.Mutex
+}
+
+// ServeAgent registers the terminal of an agent's native program and serves it until End. An
+// earlier record of the same identifier, left by a keeper that ended, is replaced.
+func ServeAgent(opts AgentOptions) (*AgentHost, error) {
+	if !ValidID(opts.ID) || opts.Agent == "" || !filepath.IsAbs(opts.Records) || opts.Master == nil ||
+		!filepath.IsAbs(opts.Folder) {
+		return nil, ErrAgentTerminal
+	}
+	if err := os.MkdirAll(opts.Records, 0o700); err != nil {
+		return nil, ErrAgentTerminal
+	}
+	secret := make([]byte, secretBytes)
+	if _, err := rand.Read(secret); err != nil {
+		return nil, ErrAgentTerminal
+	}
+	dir, err := os.MkdirTemp(socketBase(), socketPrefix)
+	if err != nil {
+		return nil, ErrAgentTerminal
+	}
+	k := &keeper{
+		h:      handoff{ID: opts.ID, Cwd: opts.Folder, Records: opts.Records, Secret: hex.EncodeToString(secret)},
+		secret: secret, master: opts.Master, socket: filepath.Join(dir, socketName),
+		agent: &agentTerminal{id: opts.Agent, observe: opts.Observe},
+		ring:  NewRing(RingBytes), lastSeen: time.Now(),
+		context: ShellContext{Sequence: 1, Directory: directoryLabel(opts.Folder), StartingDirectory: true},
+	}
+	k.cond = sync.NewCond(&k.mu)
+	if k.listener, err = net.Listen("unix", k.socket); err != nil {
+		removeSocket(k.socket)
+		return nil, ErrAgentTerminal
+	}
+	data, err := json.Marshal(record{ID: opts.ID, PID: os.Getpid(), Socket: k.socket, Secret: k.h.Secret, Agent: opts.Agent})
+	if err != nil {
+		k.cleanup()
+		return nil, ErrAgentTerminal
+	}
+	k.record = filepath.Join(opts.Records, opts.ID+".json")
+	temporary := k.record + ".new"
+	if os.WriteFile(temporary, data, 0o600) != nil || os.Rename(temporary, k.record) != nil {
+		_ = os.Remove(temporary)
+		k.record = ""
+		k.cleanup()
+		return nil, ErrAgentTerminal
+	}
+	h := &AgentHost{k: k, done: make(chan struct{})}
+	go k.readOutput(make(chan struct{}))
+	go k.accept()
+	go func() {
+		defer close(h.done)
+		ticker := time.NewTicker(tick)
+		defer ticker.Stop()
+		for range ticker.C {
+			if k.finished() {
+				break
+			}
+		}
+		k.cleanup()
+	}()
+	return h, nil
+}
+
+// input writes the bytes of an attachment or of the keeper to the program, one write at a time.
+func (k *keeper) input(data []byte) {
+	if k.agent == nil {
+		_, _ = k.master.Write(data)
+		return
+	}
+	k.agent.inputMu.Lock()
+	defer k.agent.inputMu.Unlock()
+	_, _ = k.master.Write(data)
+}
+
+// Write types bytes into the program, as the keeper does with a prompt. It is not interleaved with
+// an attachment's input.
+func (h *AgentHost) Write(data []byte) error {
+	h.k.agent.inputMu.Lock()
+	defer h.k.agent.inputMu.Unlock()
+	if _, err := h.k.master.Write(data); err != nil {
+		return ErrDetached
+	}
+	return nil
+}
+
+// Resize sets the size of the program's terminal.
+func (h *AgentHost) Resize(cols, rows uint16) error {
+	if !ValidSize(uint32(cols), uint32(rows)) {
+		return ErrSize
+	}
+	return pty.Setsize(h.k.master, &pty.Winsize{Cols: cols, Rows: rows})
+}
+
+// Attached says whether an attachment receives the terminal's output now.
+func (h *AgentHost) Attached() bool {
+	h.k.mu.Lock()
+	defer h.k.mu.Unlock()
+	return h.k.current != nil
+}
+
+// End records the end of the program with its exit code. An attachment receives the output that the
+// terminal kept and then the end, and the terminal's record and socket are removed.
+func (h *AgentHost) End(code int32) {
+	h.k.mu.Lock()
+	if !h.k.ended {
+		h.k.ended, h.k.endedAt, h.k.code = true, time.Now(), code
+		h.k.cond.Broadcast()
+	}
+	h.k.mu.Unlock()
+}
+
+// Done is closed once the terminal's record and socket are removed.
+func (h *AgentHost) Done() <-chan struct{} { return h.done }
