@@ -107,6 +107,7 @@ const agentRefusals: Partial<Record<Code, readonly string[]>> = {
     // The refusals of ResumeAgent, from sprint 6.
     'The machine was removed.', 'The agent has not ended.', "The agent's earlier start is still being cleaned up.",
     'Another agent holds the folder.', 'The harness is not signed in on the machine.',
+    'Interactive is not available on this machine.', 'The agent changed.', 'The owner does not hold the agent.',
   ],
   [Code.AlreadyExists]: [
     'The folder is already saved for another repository.', 'A lead already holds this folder.',

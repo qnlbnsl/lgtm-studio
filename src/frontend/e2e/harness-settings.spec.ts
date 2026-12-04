@@ -3,7 +3,7 @@ import { Code, ConnectError } from '@connectrpc/connect';
 import { AgentFilesService, LevelMode, type SaveDocumentRequest } from '@lgtm/api/agent_files';
 import { AgentRole, AgentService, AgentState } from '@lgtm/api/agents';
 import { ClientService, ClientState } from '@lgtm/api/clients';
-import { HarnessSettingsService, RunMode, type ModelTableSchema, type SaveModelRowRequest } from '@lgtm/api/harness_settings';
+import { HarnessSettingsService, InteractiveSupport, RunMode, type ModelTableSchema, type SaveModelRowRequest } from '@lgtm/api/harness_settings';
 import { ProjectService } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
 import { SignInService } from '@lgtm/api/signins';
@@ -23,6 +23,7 @@ const base = { harness: 'codex', role: 'builder', complexity: 'medium' };
 const active = { ...base, choices: [{ modelId: 'codex-model', effortId: 'high' }] };
 const proposal = { ...base, proposed: true, proposedBy: 'lead', choices: [{ modelId: 'proposed-model', effortId: '' }] };
 const merged = 'check_for_update_on_startup = false\n';
+const interactiveRefusal = 'Interactive is not available for this harness.';
 const untilAborted = (signal: AbortSignal) => new Promise<void>((done) => {
   if (signal.aborted) done();
   else signal.addEventListener('abort', () => done(), { once: true });
@@ -37,6 +38,7 @@ async function peer(pageOrigin: string) {
   const approvals: string[] = [];
   const reads: string[] = [];
   const keys: (string | null)[] = [];
+  let codexSupport = InteractiveSupport.AVAILABLE;
   const server = await serveAgentServer({
     pageOrigin, tls: true,
     routes(router) {
@@ -58,7 +60,9 @@ async function peer(pageOrigin: string) {
       });
       router.rpc(AgentService.method.watchHarnessChoices, async function* (_, { signal }) {
         yield { change: { case: 'all', value: { choices: ['claude', 'codex'].map((harness) => ({
-          clientId: desk.id, harness, result: { case: 'description' as const, value: {
+          id: desk.id + '-' + harness, clientId: desk.id, harness,
+          interactiveSupport: harness === 'codex' ? codexSupport : InteractiveSupport.HARNESS_UNPROVEN,
+          result: { case: 'description' as const, value: {
             signedIn: true, models: [{ id: harness + '-model', label: harness === 'codex' ? 'Codex model' : 'Claude model', efforts: [{ id: 'high', label: 'High' }] }],
           } },
         })) } } };
@@ -70,13 +74,17 @@ async function peer(pageOrigin: string) {
       });
       router.rpc(HarnessSettingsService.method.watchHarnessSettings, async function* (_, { signal }) {
         yield { change: { case: 'all', value: { settings: [{
-          leadHarness: 'codex', leadModelId: 'codex-model', leadEffortId: 'high', harnesses: [{ harness: 'codex', modelId: 'codex-model', effortId: 'high' }],
+          leadHarness: 'codex', leadModelId: 'codex-model', leadEffortId: 'high',
+          harnesses: [{ harness: 'codex', modelId: 'codex-model', effortId: 'high', runMode: RunMode.ACP, interactiveSupport: codexSupport }],
         }] } } };
         await untilAborted(signal);
       });
       router.rpc(HarnessSettingsService.method.setHarnessSettings, (body, { requestHeader }) => {
         keys.push(requestHeader.get('Lgtm-Request-Key'));
-        if (body.settings?.harnesses.some((h) => h.runMode === RunMode.INTERACTIVE)) throw new ConnectError('Not built yet.', Code.FailedPrecondition);
+        if (codexSupport === InteractiveSupport.HARNESS_UNPROVEN &&
+            body.settings?.harnesses.some((entry) => entry.harness === 'codex' && entry.runMode === RunMode.INTERACTIVE)) {
+          throw new ConnectError(interactiveRefusal, Code.FailedPrecondition);
+        }
         return { settings: body.settings };
       });
       router.rpc(HarnessSettingsService.method.watchModels, (_, { signal }) => tables.read(signal));
@@ -112,7 +120,9 @@ async function peer(pageOrigin: string) {
       });
     },
   });
-  return { server, machines, tables, documents, resets, installs, approvals, reads, keys };
+  // Let the server learn of the change before its watches deliver it to the page.
+  const withdrawCodexSupport = () => { codexSupport = InteractiveSupport.HARNESS_UNPROVEN; };
+  return { server, machines, tables, documents, resets, installs, approvals, reads, keys, withdrawCodexSupport };
 }
 
 const harnessTest = test.extend<{ rig: Awaited<ReturnType<typeof peer>> & { origin: string } }>({
@@ -134,22 +144,26 @@ const harnessTest = test.extend<{ rig: Awaited<ReturnType<typeof peer>> & { orig
 });
 harnessTest.use({ ignoreHTTPSErrors: true });
 
-harnessTest('Harness settings preselect an offered lead, show the path, and refuse Interactive', async ({ page, rig }) => {
+harnessTest('Harness settings preserve the defaults when an Interactive save uses stale support', async ({ page, rig }) => {
   await page.goto(rig.origin + '/#/harnesses');
   await expect.poll(() => rig.machines.attempts.length).toBeGreaterThan(0);
   rig.machines.attempts[0]!.send({ change: { case: 'all', value: { clients: [desk, offline] } } });
   await expect(page.getByRole('heading', { name: 'Defaults for new project leads' })).toBeVisible();
   await expect(page.getByText('/fixture/bin/claude', { exact: true })).toBeVisible();
   const codex = page.getByRole('region', { name: 'Codex', exact: true });
-  await codex.getByLabel('Run mode').selectOption({ label: 'Interactive' });
-  await expect(codex.getByRole('alert')).toHaveText('Not built yet.');
-  await expect(codex.getByLabel('Run mode')).toHaveValue(String(RunMode.ACP));
+  const mode = codex.getByLabel('Run mode');
+  await expect(mode.locator('option', { hasText: 'Interactive' })).toBeEnabled();
+  await expect(mode).toHaveValue(String(RunMode.ACP));
+  rig.withdrawCodexSupport();
+  await mode.selectOption({ label: 'Interactive' });
+  await expect(codex.getByRole('alert')).toHaveText(interactiveRefusal);
+  await expect(mode).toHaveValue(String(RunMode.ACP));
   await page.evaluate(() => window.lgtm.act.openDialog({ type: 'new-project', machine: 'desk' }));
   const lead = page.getByRole('group', { name: 'Project lead' });
   await expect(lead.getByRole('button', { name: 'Harness' })).toContainText('Codex');
   await expect(lead.getByRole('button', { name: 'Model', exact: true })).toContainText('Codex model');
   await expect(lead.getByRole('button', { name: 'Effort' })).toContainText('High');
-  expect(rig.keys.every(Boolean)).toBe(true);
+  expect(rig.keys).toEqual([expect.stringMatching(/./)]);
 });
 
 harnessTest('Installation from Add account previews the filtered import and saves the global revision', async ({ page, rig }) => {

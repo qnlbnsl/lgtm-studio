@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'preact/hooks';
-import type { MessageInitShape } from '@bufbuild/protobuf';
+import { clone, type MessageInitShape } from '@bufbuild/protobuf';
 import { Code, ConnectError, type CallOptions } from '@connectrpc/connect';
 import {
-  HarnessInstallState, HarnessSettingsService, type HarnessSettings, type ModelRow, type ModelRowSchema, type ModelTable,
+  HarnessInstallState, HarnessSettingsSchema, HarnessSettingsService, InteractiveSupport,
+  type HarnessSettings, type ModelRow, type ModelRowSchema, type ModelTable,
   type FollowHarnessInstallResponse,
 } from '@lgtm/api/harness_settings';
 import { update } from '../lib';
@@ -81,8 +82,10 @@ async function mutate<T>(scope: SessionScope, intent: unknown[], call: (options:
 
 export async function setHarnessSettings(scope: SessionScope, settings: HarnessSettings) {
   const before = settingsWatch?.settings;
-  const reply = await mutate(scope, ['settings', settings], (options) =>
-    scope.clients.harnessSettings.setHarnessSettings({ settings }, options));
+  const requested = clone(HarnessSettingsSchema, settings);
+  for (const entry of requested.harnesses) entry.interactiveSupport = InteractiveSupport.UNSPECIFIED;
+  const reply = await mutate(scope, ['settings', requested], (options) =>
+    scope.clients.harnessSettings.setHarnessSettings({ settings: requested }, options));
   if (reply.settings && settingsWatch?.scope === scope && settingsWatch.settings === before) {
     const watched = settingsWatch;
     update(() => { watched.settings = reply.settings; });
