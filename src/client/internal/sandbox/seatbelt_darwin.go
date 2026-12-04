@@ -170,9 +170,15 @@ func seatbeltProfile(plan *Plan) (string, error) {
 			}
 			w.line(`(allow file-write* (regex #"^/dev/ttys[0-9]+$"))`)
 			w.rule("allow", "file-write*", "subpath", "/dev/fd")
-		case RowProc, RowSymlink, RowTmpfs, RowRemountRO:
+		case RowTmpfs:
+			if row.Target == plan.mainCheckout {
+				// Deny the linked main checkout before the worktree and common Git folder are shown.
+				w.rule("deny", "file-read*", "subpath", row.Target)
+				w.rule("deny", "file-write*", "subpath", row.Target)
+				hidden = append(hidden, resolvePath(row.Target))
+			}
+		case RowProc, RowSymlink, RowRemountRO:
 			// The process list stays shared (rule 51). The links of the host stay as they are.
-			// The main checkout of a worktree is already hidden by the home folder's deny.
 		default:
 			return "", errors.New("sandbox: unknown row")
 		}
