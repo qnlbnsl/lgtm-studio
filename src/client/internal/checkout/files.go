@@ -230,32 +230,29 @@ func (c *Checkout) ResolveObjects(ctx context.Context, request *linkv1.ResolveOb
 }
 
 // StatFile returns the same facts as ReadFile, without sending any file bytes.
-func (c *Checkout) StatFile(ctx context.Context, name string) (*linkv1.FileInfo, error) {
-	if err := c.beneath(name); err != nil {
-		return nil, err
-	}
-	// Check the resolved name as well, so a symbolic link cannot name a file in .git.
-	resolved, err := filepath.EvalSymlinks(filepath.Join(c.Path, filepath.FromSlash(name)))
-	if err != nil {
-		return nil, fileError(err)
-	}
-	relative, err := filepath.Rel(c.Path, resolved)
-	if err != nil {
-		return nil, outside()
-	}
-	relative = filepath.ToSlash(relative)
-	info, err := c.statFollowing(relative)
-	if err != nil {
-		return nil, err
-	}
-	if !info.Mode().IsRegular() {
-		return nil, notFound()
-	}
-	read, err := c.ReadFile(ctx, &linkv1.ReadFile{Path: relative})
+func (c *Checkout) StatFile(ctx context.Context, request *linkv1.StatFile) (*linkv1.FileInfo, error) {
+	read, err := c.ReadFile(ctx, &linkv1.ReadFile{Path: request.GetPath(), Commit: request.Commit})
 	if err != nil {
 		return nil, err
 	}
 	return read.Info, nil
+}
+
+// resolveFile checks the resolved name so a symbolic link cannot name a file in .git.
+func (c *Checkout) resolveFile(name string) (string, error) {
+	if err := c.beneath(name); err != nil {
+		return "", err
+	}
+	resolved, err := filepath.EvalSymlinks(filepath.Join(c.Path, filepath.FromSlash(name)))
+	if err != nil {
+		return "", fileError(err)
+	}
+	relative, err := filepath.Rel(c.Path, resolved)
+	if err != nil {
+		return "", outside()
+	}
+	relative = filepath.ToSlash(relative)
+	return relative, ValidPath(relative)
 }
 
 // ReadFile reads the facts of a file and at most 1 MiB of it from offset, from the working tree or
@@ -270,10 +267,11 @@ func (c *Checkout) ReadFile(ctx context.Context, request *linkv1.ReadFile) (*Fil
 	if request.Commit != nil {
 		return c.readAtCommit(ctx, request)
 	}
-	if err := c.beneath(request.GetPath()); err != nil {
+	name, err := c.resolveFile(request.GetPath())
+	if err != nil {
 		return nil, err
 	}
-	file, err := c.root.Open(request.GetPath())
+	file, err := c.root.Open(name)
 	if err != nil {
 		return nil, fileError(err)
 	}

@@ -1026,6 +1026,13 @@ export declare type DesignFile = Message<"lgtm.v1.DesignFile"> & {
    * @generated from field: repeated lgtm.v1.DesignValue values = 7;
    */
   values: DesignValue[];
+
+  /**
+   * True when the checkout's file differs from the recorded file.
+   *
+   * @generated from field: bool uncommitted = 8;
+   */
+  uncommitted: boolean;
 };
 
 /**

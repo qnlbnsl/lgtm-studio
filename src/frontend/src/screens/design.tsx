@@ -716,6 +716,7 @@ export function ServerRepoDesign({ repositoryId, base, catSlug, itemSlug }: {
           : tx('design.repo_design.file_ago', { file: <span class="mono">{file.path}</span>, ago: ago(changed, now) })}
         {file.commit && <span class="mono" title={file.commit}>{' · '}{file.commit.slice(0, 7)}</span>}
       </span>}
+      {file?.uncommitted && <span class="dz-flag warn">{tx('design.server.uncommitted_changes')}</span>}
       {file?.exists ? <button type="button" class="btn sm primary" onClick={() => showDesignEditor({ repositoryId }, tx('design.repo_design.repository_design_editor'))}>
         <Icon name="pencil-ruler" size={13} />
         {tx('design.repo_design.open_in_openpencil')}

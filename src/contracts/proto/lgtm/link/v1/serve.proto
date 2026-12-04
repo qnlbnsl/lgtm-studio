@@ -1056,6 +1056,8 @@ message ResolvedObjects {
 message StatFile {
   // The file relative to the checkout's root.
   string path = 1;
+  // A full hexadecimal object name to stat the file at a commit. Absent for the working tree.
+  optional string commit = 2;
 }
 
 // ListArchive lists the archived files of the repository that checkout_path names. Sprint J.

@@ -91,10 +91,6 @@ func (s *Server) dispatch(c *call, machineCall *linkv1.MachineCall) {
 		s.read(c, machineCall)
 		return
 	}
-	if entry, ok := s.receipts.lookup(id); ok {
-		s.repeat(c, entry)
-		return
-	}
 	var text []byte
 	if write := machineCall.GetWriteFile(); write != nil {
 		if write.GetDesignFile() && write.GetSize() > checkout.MaxDesignFileBytes {
@@ -106,6 +102,7 @@ func (s *Server) dispatch(c *call, machineCall *linkv1.MachineCall) {
 			return
 		}
 		var err error
+		// A repeated save also drains the upload so the server can receive its receipt.
 		text, err = c.receiveInput(write.GetSize())
 		if err != nil {
 			s.inputFailed(c, err)
@@ -494,7 +491,7 @@ func (s *Server) read(c *call, machineCall *linkv1.MachineCall) {
 		}
 		send(&linkv1.CallReply{Result: &linkv1.CallReply_ResolveObjects{ResolveObjects: objects}})
 	case *linkv1.MachineCall_StatFile:
-		info, err := opened.StatFile(ctx, kind.StatFile.GetPath())
+		info, err := opened.StatFile(ctx, kind.StatFile)
 		if err != nil {
 			failed(err)
 			return

@@ -6831,7 +6831,9 @@ func (x *ResolvedObjects) GetObjects() []string {
 type StatFile struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The file relative to the checkout's root.
-	Path          string `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
+	Path string `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
+	// A full hexadecimal object name to stat the file at a commit. Absent for the working tree.
+	Commit        *string `protobuf:"bytes,2,opt,name=commit,proto3,oneof" json:"commit,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -6869,6 +6871,13 @@ func (*StatFile) Descriptor() ([]byte, []int) {
 func (x *StatFile) GetPath() string {
 	if x != nil {
 		return x.Path
+	}
+	return ""
+}
+
+func (x *StatFile) GetCommit() string {
+	if x != nil && x.Commit != nil {
+		return *x.Commit
 	}
 	return ""
 }
@@ -7626,9 +7635,11 @@ const file_lgtm_link_v1_serve_proto_rawDesc = "" +
 	"\x06commit\x18\x01 \x01(\tR\x06commit\x12\x14\n" +
 	"\x05paths\x18\x02 \x03(\tR\x05paths\"+\n" +
 	"\x0fResolvedObjects\x12\x18\n" +
-	"\aobjects\x18\x01 \x03(\tR\aobjects\"\x1e\n" +
+	"\aobjects\x18\x01 \x03(\tR\aobjects\"F\n" +
 	"\bStatFile\x12\x12\n" +
-	"\x04path\x18\x01 \x01(\tR\x04path\"\r\n" +
+	"\x04path\x18\x01 \x01(\tR\x04path\x12\x1b\n" +
+	"\x06commit\x18\x02 \x01(\tH\x00R\x06commit\x88\x01\x01B\t\n" +
+	"\a_commit\"\r\n" +
 	"\vListArchive\"D\n" +
 	"\x10ListArchiveReply\x120\n" +
 	"\x05files\x18\x01 \x03(\v2\x1a.lgtm.link.v1.ArchivedFileR\x05files\"q\n" +
@@ -8067,6 +8078,7 @@ func file_lgtm_link_v1_serve_proto_init() {
 	file_lgtm_link_v1_serve_proto_msgTypes[65].OneofWrappers = []any{}
 	file_lgtm_link_v1_serve_proto_msgTypes[73].OneofWrappers = []any{}
 	file_lgtm_link_v1_serve_proto_msgTypes[74].OneofWrappers = []any{}
+	file_lgtm_link_v1_serve_proto_msgTypes[77].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{

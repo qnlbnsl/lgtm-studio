@@ -2102,7 +2102,9 @@ type DesignFile struct {
 	// The components of the design.
 	Components []*DesignComponent `protobuf:"bytes,6,rep,name=components,proto3" json:"components,omitempty"`
 	// The values of the design and of the website.
-	Values        []*DesignValue `protobuf:"bytes,7,rep,name=values,proto3" json:"values,omitempty"`
+	Values []*DesignValue `protobuf:"bytes,7,rep,name=values,proto3" json:"values,omitempty"`
+	// True when the checkout's file differs from the recorded file.
+	Uncommitted   bool `protobuf:"varint,8,opt,name=uncommitted,proto3" json:"uncommitted,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2184,6 +2186,13 @@ func (x *DesignFile) GetValues() []*DesignValue {
 		return x.Values
 	}
 	return nil
+}
+
+func (x *DesignFile) GetUncommitted() bool {
+	if x != nil {
+		return x.Uncommitted
+	}
+	return false
 }
 
 // DesignFlow is one state of a screen in the design file.
@@ -2749,7 +2758,7 @@ const file_lgtm_v1_mockups_proto_rawDesc = "" +
 	"\bposition\x18\x04 \x01(\v2\x15.lgtm.v1.FeedPositionR\bpositionB\b\n" +
 	"\x06change\";\n" +
 	"\x0eDesignFileList\x12)\n" +
-	"\x05files\x18\x01 \x03(\v2\x13.lgtm.v1.DesignFileR\x05files\"\xb5\x02\n" +
+	"\x05files\x18\x01 \x03(\v2\x13.lgtm.v1.DesignFileR\x05files\"\xd7\x02\n" +
 	"\n" +
 	"DesignFile\x12\x16\n" +
 	"\x06exists\x18\x01 \x01(\bR\x06exists\x12\x12\n" +
@@ -2761,7 +2770,8 @@ const file_lgtm_v1_mockups_proto_rawDesc = "" +
 	"\n" +
 	"components\x18\x06 \x03(\v2\x18.lgtm.v1.DesignComponentR\n" +
 	"components\x12,\n" +
-	"\x06values\x18\a \x03(\v2\x14.lgtm.v1.DesignValueR\x06valuesB\x0e\n" +
+	"\x06values\x18\a \x03(\v2\x14.lgtm.v1.DesignValueR\x06values\x12 \n" +
+	"\vuncommitted\x18\b \x01(\bR\vuncommittedB\x0e\n" +
 	"\f_modified_at\"N\n" +
 	"\n" +
 	"DesignFlow\x12\x16\n" +
