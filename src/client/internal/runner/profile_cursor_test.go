@@ -59,7 +59,7 @@ func TestCursorProfileWithRecordedChoices(t *testing.T) {
 func TestCursorHomeIsPrivateAndUsesAnEnvironmentReference(t *testing.T) {
 	home := t.TempDir()
 	launch := adapterLaunch{Harness: "cursor", SignIn: &harnessSignIn{Home: home, APIKey: "fixture-cursor-key"},
-		CodexTools: &acpToolServer{Command: "/tool", Args: []string{"mcp", "/socket"}, Secret: "fixture-tool-secret"}}
+		Tools: &acpToolServer{Command: "/tool", Args: []string{"mcp", "/socket"}, Ticket: "fixture-tool-ticket"}}
 	env, ok := guardEnvironment(nil, launch)
 	methodEnv, methodOK := methodEnvironment(launch)
 	if !ok || !methodOK {
@@ -69,6 +69,9 @@ func TestCursorHomeIsPrivateAndUsesAnEnvironmentReference(t *testing.T) {
 	if environmentValue(env, "CURSOR_API_KEY") != launch.SignIn.APIKey ||
 		environmentValue(env, "AGENT_CLI_CREDENTIAL_STORE") != "memory" {
 		t.Fatal("The key launch did not use Cursor's memory store.")
+	}
+	if environmentValue(env, "LGTM_TOOLS_TICKET") != launch.Tools.Ticket {
+		t.Fatal("The Cursor launch did not supply the ticket its configuration expands.")
 	}
 	var alias string
 	for level := linkv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY; level <= linkv1.PermissionLevel_PERMISSION_LEVEL_FULL_ACCESS; level++ {
@@ -114,7 +117,7 @@ func TestCursorHomeIsPrivateAndUsesAnEnvironmentReference(t *testing.T) {
 			t.Fatalf("%s is not private (%v).", filename, err)
 		}
 		file, err := os.ReadFile(path)
-		if err != nil || strings.Contains(string(file), launch.SignIn.APIKey) || strings.Contains(string(file), launch.CodexTools.Secret) {
+		if err != nil || strings.Contains(string(file), launch.SignIn.APIKey) || strings.Contains(string(file), launch.Tools.Ticket) {
 			t.Fatalf("%s could not be read or contained a raw secret (%v).", filename, err)
 		}
 	}
@@ -136,11 +139,11 @@ func TestCursorHomeIsPrivateAndUsesAnEnvironmentReference(t *testing.T) {
 		t.Fatalf("servers = %v", config.MCPServers)
 	}
 	for name, server := range config.MCPServers {
-		if name != alias || len(name) != 37 || server.Env[toolsSecretVariable] != "${"+toolsSecretVariable+"}" {
+		if name != alias || len(name) != 37 || server.Env["LGTM_TOOLS_TICKET"] != "${"+toolsTicketVariable+"}" {
 			t.Fatalf("tool server = %s %+v", name, server)
 		}
 	}
-	launch.CodexTools = nil
+	launch.Tools = nil
 	if err := prepareCursorLaunch(launch, linkv1.PermissionLevel_PERMISSION_LEVEL_FULL_ACCESS); err != nil {
 		t.Fatal(err)
 	}

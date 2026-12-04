@@ -47,7 +47,7 @@ func TestAntigravityPinChecksArchiveAndExecutable(t *testing.T) {
 			part.Member != "antigravity" || part.Stored != "agy" {
 			t.Fatalf("The pin for %+v must match the host archive and install its member as agy.", target.platform)
 		}
-		if antigravityPinAdmitted(part, pin) != target.runtimeVerified || pin.toolsVerified {
+		if antigravityPinAdmitted(part, pin) != target.runtimeVerified || pin.toolsVerified != target.runtimeVerified {
 			t.Fatalf("The runtime and tool admissions for %+v must follow their host observations.", target.platform)
 		}
 		if pair := (&harnessSignIn{AntigravityRevision: 1}); pin.auth.allows(pair) != target.runtimeVerified {
@@ -184,6 +184,7 @@ func TestAntigravityManagedProfileAndToolPipe(t *testing.T) {
 	isolated, ok := guardEnvironment([]string{
 		"HOME=/fixture/owner", "AGY_HOME=/fixture/owner", "GEMINI_API_KEY=ambient",
 		"GOOGLE_APPLICATION_CREDENTIALS=/fixture/owner/key", "LGTM_TOOLS_SECRET=ambient-tool",
+		"LGTM_TOOLS_TICKET=ambient-ticket",
 		"DBUS_SESSION_BUS_ADDRESS=ambient-bus", "XDG_RUNTIME_DIR=/fixture/owner/run",
 	}, adapterLaunch{Harness: antigravityHarness, SignIn: launch.SignIn})
 	if !ok || strings.Contains(strings.Join(isolated, "\n"), "ambient") ||
@@ -195,12 +196,12 @@ func TestAntigravityManagedProfileAndToolPipe(t *testing.T) {
 	if names, ok := params["mcpServers"].([]any); !ok || len(names) != 0 {
 		t.Fatalf("A start without a grant received a tool server: %+v.", params)
 	}
-	start.setup.Tools = &acpToolServer{Command: "/fixture/tool", Secret: "fixture-canary"}
+	start.setup.Tools = &acpToolServer{Command: "/fixture/tool", Ticket: "fixture-canary"}
 	data, err := json.Marshal(antigravitySessionParams(start, home))
 	if err != nil || !bytes.Contains(data, []byte(`"append":"fixture role"`)) ||
-		!bytes.Contains(data, []byte(`"name":"LGTM_TOOLS_SECRET","value":"fixture-canary"`)) ||
+		!bytes.Contains(data, []byte(`"name":"LGTM_TOOLS_TICKET","value":"fixture-canary"`)) ||
 		strings.Contains(strings.Join(env, "\n"), "fixture-canary") || bytes.Contains(content, []byte("fixture-canary")) {
-		t.Fatal("Role instructions and the tool secret must use the private protocol input.")
+		t.Fatal("Role instructions and the tool ticket must use the private protocol input.")
 	}
 	if !start.antigravityAllowsTool("mcp_lgtm-run_status") || start.antigravityAllowsTool("mcp_lgtm-other_status") ||
 		start.antigravityAllowsTool("mcp_lgtm-run_status_suffix") {

@@ -215,14 +215,14 @@ type lead struct {
 	// worktree says that the start holds its agent's place and asked for a worktree of its own,
 	// which the release removes when it is clean.
 	worktree bool
-	// tools says that the start's secret is granted, and toolKey is its key. toolSet is the set
-	// of LGTM Studio's tools that the start offers, which its tool server lists. Runner.mu guards
-	// all three.
-	tools        bool
-	toolKey      toolKey
-	toolSet      linkv1.AgentToolSet
-	turnReports  sync.WaitGroup
-	promptWrites sync.WaitGroup
+	// Runner.mu guards the start's pending ticket, live secret hash, and set of tools.
+	toolTicket      toolKey
+	toolTicketUntil time.Time
+	toolKey         toolKey
+	tools           bool
+	toolSet         linkv1.AgentToolSet
+	turnReports     sync.WaitGroup
+	promptWrites    sync.WaitGroup
 
 	// keeper is the connection to the start's keeper. kept says that the start's keeper outlived an
 	// earlier client process, and that this process attached it. beforeStart says that the start
@@ -740,10 +740,7 @@ func (r *Runner) openStart(ctx context.Context, l *lead, request *linkv1.StartAg
 		return nil, sessionChoices{}, err
 	}
 
-	// A start that the server offers tools to gets the MCP server lgtm. A Claude Code adapter
-	// gets the start's secret in its environment, and its session names it by reference. A Codex
-	// adapter gets the whole server, with the secret's value and the time limit of a call, in
-	// CODEX_CONFIG, because its session cannot set that limit (issue 1861).
+	// A start with a tools grant gets an MCP server whose child redeems a launch ticket.
 	// The agent's folder of attached files is made outside the runner's lock.
 	profile := harnessProfileOf(request.GetHarness())
 	if profile == nil {
@@ -771,13 +768,12 @@ func (r *Runner) openStart(ctx context.Context, l *lead, request *linkv1.StartAg
 	r.mu.Unlock()
 	env := r.opts.Env
 	if request.GetToolSet() != linkv1.AgentToolSet_AGENT_TOOL_SET_UNSPECIFIED {
-		var granted []string
-		setup.Tools, granted, err = r.grantTools(l)
+		setup.Tools, err = r.grantTools(l)
 		if err != nil {
 			return nil, sessionChoices{}, err
 		}
-		if profile.toolSecretInEnvironment {
-			env = granted
+		if request.GetHarness() != antigravityHarness {
+			launch.Tools = setup.Tools
 		}
 		if box := launch.Sandbox; box != nil && setup.Tools != nil && len(setup.Tools.Args) == 2 {
 			// The tool server connects to the runner's socket from inside the sandbox.
@@ -788,9 +784,6 @@ func (r *Runner) openStart(ctx context.Context, l *lead, request *linkv1.StartAg
 	}
 	// The agent's commits carry the account that pushes for the project (stage 2, part 9).
 	env = withGitIdentity(env, request.GetGitIdentity())
-	if profile.toolsInLaunch {
-		launch.CodexTools = setup.Tools
-	}
 	if request.GetHarness() == antigravityHarness {
 		if launch.SignIn == nil || launch.SignIn.Home == "" {
 			return nil, sessionChoices{}, acpSetupFailed
@@ -803,10 +796,10 @@ func (r *Runner) openStart(ctx context.Context, l *lead, request *linkv1.StartAg
 		setup.agyState = filepath.Dir(filepath.Dir(setup.agyHome))
 		if setup.Tools != nil {
 			if r.opts.SignInStore != nil {
-				r.opts.SignInStore.MaskSignIn(setup.Tools.Secret)
+				r.opts.SignInStore.MaskSignIn(setup.Tools.Ticket)
 			}
 			if r.opts.maskAntigravity != nil {
-				r.opts.maskAntigravity(setup.Tools.Secret)
+				r.opts.maskAntigravity(setup.Tools.Ticket)
 			}
 			setup.agyServer, err = newAntigravityToolName()
 			if err != nil {

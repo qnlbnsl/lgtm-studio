@@ -56,7 +56,8 @@ var antigravityPins = map[adapterPlatform]antigravityTarget{
 		archiveSHA512: "cc4e39f1b45ea810ffebb0616d0d411202462429078fc95bd70ca944f6d9845c55b07c2a768107b19460aa8b7cdd83ec6894d050d43eba56dcee36414ca88397",
 		memberSHA256:  "df8abb2cbdec63537fef6ff2dc4b9cc5791b5de73630dfcc0e6c83339d18d6c9",
 		archiveLimit:  105384468, memberSize: 286528488,
-		runtimeVerified: true, auth: antigravityGoogleFiles,
+		// The host canary of 2026-12-04 passed on this target with the ticket delivery (rule 21).
+		runtimeVerified: true, toolsVerified: true, auth: antigravityGoogleFiles,
 	},
 	{OS: "linux", Arch: "arm64", GNU: true}: {
 		folder: "linux-arm", asset: "cli_linux_arm64.tar.gz",

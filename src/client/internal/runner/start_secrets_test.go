@@ -105,7 +105,7 @@ func TestSecretReferenceFormsOfThePinnedReleases(t *testing.T) {
 	params := (&acpSession{harness: claudeHarness, setup: acpSessionSetup{Harness: claudeHarness,
 		Tools: &acpToolServer{Command: "/opt/lgtm"}}}).sessionParams("/work").(map[string]any)
 	server := params["mcpServers"].([]any)[0].(map[string]any)
-	if env := server["env"].([]map[string]string); env[0]["value"] != secretReferenceForm(claudeHarness, toolsSecretVariable) {
+	if env := server["env"].([]map[string]string); env[0]["value"] != secretReferenceForm(claudeHarness, toolsTicketVariable) {
 		t.Errorf("the server lgtm reads %q", env[0]["value"])
 	}
 }

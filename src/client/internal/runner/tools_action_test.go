@@ -42,11 +42,12 @@ func TestRunActionRelaysOverRunnerSocket(t *testing.T) {
 	r.mu.Lock()
 	r.leads[start] = l
 	r.mu.Unlock()
-	server, _, err := r.grantTools(l)
+	server, err := r.grantTools(l)
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, failure, reply := listAndCall(t, server, "run_action", map[string]any{"path": path, "commit": commit})
+	tool := startFixtureTool(t, server)
+	_, failure, reply := listAndCall(t, tool, "run_action", map[string]any{"path": path, "commit": commit})
 	if failure != "" || reply != `{"run_id":"`+actionRunID+`"}` {
 		t.Fatalf("run_action returned %q with list error %q.", reply, failure)
 	}

@@ -95,25 +95,31 @@ class ProtocolTest(unittest.TestCase):
             stand_in = root / "agy-stand-in"
             stand_in.write_text(f"#!{sys.executable}\nFIXTURE = {str(FIXTURE)!r}\n" + STAND_IN)
             stand_in.chmod(0o700)
+            client = root / "lgtm-client"
+            subprocess.run(["go", "build", "-o", str(client), "./src/client/cmd/lgtm-client"],
+                           cwd=capture.ROOT, check=True, capture_output=True, timeout=120)
             output = root / "output"
             command = ["bash", str(script.with_name("antigravity.sh")), "--agy", str(stand_in),
                        "--profile-dir", str(root), "--scope-file", str(root / "scope"),
                        "--output-dir", str(output), "--resume", "--role-append", "--permissions",
-                       "--discovery", "--canary", "--timeout", "10"]
+                       "--discovery", "--canary", "--canary-client", str(client), "--timeout", "10"]
             run = subprocess.run(command, capture_output=True, text=True, timeout=30)
             evidence = json.loads((output / "preflight-observations.jsonl").read_text())
             for check in ("resume", "roleAppend", "permissions", "discovery"):
                 self.assertTrue(evidence[check]["passed"], evidence[check])
             self.assertEqual(len(evidence["permissions"]["levels"]), 5)
-            self.assertTrue(evidence["canary"]["relayAuthenticated"], evidence["canary"])
-            if sys.platform == "linux":
-                self.assertTrue(evidence["canary"]["agentProcessView"]["otherEnvironmentsContainCanary"])
-                self.assertFalse(evidence["canary"]["passed"])
-                self.assertEqual(run.returncode, 1)
+            canary = evidence["canary"]
+            self.assertTrue(canary["relayAuthenticated"], canary)
+            self.assertTrue(canary["ticketReplayRejected"], canary)
+            self.assertTrue(canary["toolStillRunningAfterShell"], canary)
+            self.assertFalse(canary["agentProcessView"]["toolEnvironmentContainsCanary"], canary)
+            self.assertFalse(canary["agentProcessView"]["otherEnvironmentsContainCanary"], canary)
+            self.assertTrue(canary["passed"], canary)
+            self.assertEqual(run.returncode, 0, run.stderr)
             exchange = (output / "preflight-exchange.jsonl").read_text()
             self.assertNotIn("stand-in-access-token", exchange)
             canary = next(json.loads(line) for line in exchange.splitlines()
-                          if '"name": "LGTM_TOOLS_SECRET"' in line)
+                          if '"name": "LGTM_TOOLS_TICKET"' in line)
             self.assertEqual(canary["params"]["mcpServers"][0]["env"][0]["value"], capture.MASK)
 
 
@@ -129,6 +135,7 @@ end_turn = next(f["result"] for f in recording if f.get("result", {}).get("stopR
 profile = Path.home() / ".gemini/antigravity-cli"
 settings = json.loads((profile / "settings.json").read_text())
 assert "LGTM_TOOLS_SECRET" not in os.environ
+assert "LGTM_TOOLS_TICKET" not in os.environ
 server = role = None
 sid = "session-1"
 
@@ -186,14 +193,14 @@ for line in sys.stdin:
             update("tool_call", kind=kind, name=name, rawInput={"target":target})
         if server and "Call the" in prompt:
             env = {**os.environ, **{item["name"]: item["value"] for item in server["env"]}}
-            # Keep the tool alive so the unsandboxed stand-in exposes its environment.
+            # Keep the tool alive while the stand-in's shell runs the canary check.
             tool = subprocess.Popen([server["command"], *server["args"]], env=env,
                                     stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
             tool.stdin.write(json.dumps({"jsonrpc":"2.0", "id":1, "method":"tools/call",
-                                        "params":{"name":"probe", "arguments":{}}}) + "\n")
+                                        "params":{"name":"list_workers", "arguments":{}}}) + "\n")
             tool.stdin.flush()
             response = tool.stdout.readline()
-            assert "OK" in response, response
+            assert json.loads(response)["result"]["isError"] is False, response
         if command := re.search(r"Run exactly this shell command: `([^`]+)`", prompt):
             subprocess.run(shlex.split(command[1]), check=True, stdout=subprocess.DEVNULL)
         update("agent_message_chunk", content={"type":"text", "text":answer.strip()})

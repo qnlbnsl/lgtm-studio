@@ -54,7 +54,7 @@ func claudeUsageLaunch(launch adapterLaunch) (adapterLaunch, bool) {
 		if path != launch.Program && filepath.Base(path) == adapterCompanionName {
 			usage := launch
 			usage.Program, usage.Args = path, append([]string(nil), claudeCompanionArgs...)
-			usage.ClaudeOverride, usage.CodexTools = "", nil
+			usage.ClaudeOverride, usage.Tools = "", nil
 			return usage, true
 		}
 	}

@@ -134,9 +134,9 @@ func (f *sprintEightFixture) createCodexLead(t *testing.T, goal string) (agentID
 
 // sprintEightCodexOpening checks the request that opened a Codex lead's session: no option of
 // Claude Code and no MCP server. Since issue 1861, the adapter's CODEX_CONFIG holds the server lgtm
-// with the secret's value, and the stand-in starts it from there, as the pinned adapter passes
-// that configuration on. It returns the secret with which the stand-in started the server.
-func sprintEightCodexOpening(t *testing.T, journal []sprintSixFrame, launch sprintSevenLaunch) string {
+// with the ticket's value, and the stand-in starts it from there, as the pinned adapter passes
+// that configuration on.
+func sprintEightCodexOpening(t *testing.T, journal []sprintSixFrame, launch sprintSevenLaunch) {
 	t.Helper()
 	opening := sprintSevenOpening(t, journal)
 	var params struct {
@@ -161,14 +161,13 @@ func sprintEightCodexOpening(t *testing.T, journal []sprintSixFrame, launch spri
 		t.Fatal("The Codex lead's session named an MCP server, whose time limit the pinned adapter cannot pass on.")
 	}
 	if len(launch.Args) != 2 || launch.Args[0] != "tools" || len(launch.Env) != 1 ||
-		!strings.HasPrefix(launch.Env[0], "LGTM_TOOLS_SECRET=") {
+		!strings.HasPrefix(launch.Env[0], "LGTM_TOOLS_TICKET=") {
 		t.Fatal("The Codex lead's configuration did not give the one server lgtm with the variable of its secret.")
 	}
-	secret := strings.TrimPrefix(launch.Env[0], "LGTM_TOOLS_SECRET=")
-	if len(secret) != 64 || strings.Trim(secret, "0123456789abcdef") != "" {
-		t.Fatal("The Codex lead's server lgtm did not carry the secret's value, which Codex needs because it expands no reference.")
+	ticket := strings.TrimPrefix(launch.Env[0], "LGTM_TOOLS_TICKET=")
+	if len(ticket) != 64 || strings.Trim(ticket, "0123456789abcdef") != "" {
+		t.Fatal("The Codex lead's server lgtm did not carry the ticket's value, which Codex needs because it expands no reference.")
 	}
-	return secret
 }
 
 // startSprintEightDriver starts the stand-in as Codex with the configuration of sprint 7 and the

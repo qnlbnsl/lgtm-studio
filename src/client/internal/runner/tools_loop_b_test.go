@@ -156,14 +156,14 @@ func TestSprintBToolSets(t *testing.T) {
 		r.mu.Lock()
 		r.leads[start] = l
 		r.mu.Unlock()
-		server, _, err := r.grantTools(l)
+		server, err := r.grantTools(l)
 		if err != nil {
 			t.Fatal(err)
 		}
 		return server
 	}
 
-	lead := grant("start-lead", linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD)
+	lead := startFixtureTool(t, grant("start-lead", linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD))
 	names, failure, text := listAndCall(t, lead, "write_end_result", map[string]any{
 		"statements": []any{map[string]any{"text": "A user signs in."}}})
 	if failure != "" {

@@ -28,8 +28,7 @@ var cursorProfile = &harnessProfile{
 	allowOnceMode:           "ask",
 	setModelMethod:          "session/set_model",
 	environment:             cursorEnvironment,
-	toolSecretInEnvironment: true,
-	toolsInLaunch:           true,
+	toolTicketInEnvironment: true,
 	questionInTitle:         true,
 	noTurnUsage:             true,
 	resolver:                func(r *Runner) func(context.Context, bool) (adapterLaunch, error) { return r.cursor },
@@ -144,15 +143,14 @@ func writeCursorConfig(home, server string, level linkv1.PermissionLevel) error 
 	return writePrivateFile(home, cursorConfigName, data)
 }
 
-// prepareCursorLaunch writes the settings before the guard starts. The tool file uses a reference
-// so the secret lives only in the guard's environment, even while the agent is running.
+// prepareCursorLaunch writes settings before the guard starts. The tool file names the ticket by reference.
 func prepareCursorLaunch(launch adapterLaunch, level linkv1.PermissionLevel) error {
 	if launch.SignIn == nil || launch.SignIn.Home == "" {
 		return errHarnessHome
 	}
 	home := launch.SignIn.Home
 	server := ""
-	if tools := launch.CodexTools; tools != nil {
+	if tools := launch.Tools; tools != nil {
 		var err error
 		server, err = cursorMCPNameFor(home)
 		if err != nil {
@@ -160,7 +158,7 @@ func prepareCursorLaunch(launch adapterLaunch, level linkv1.PermissionLevel) err
 		}
 		data, err := json.Marshal(map[string]any{"mcpServers": map[string]any{server: map[string]any{
 			"command": tools.Command, "args": tools.Args,
-			"env": map[string]string{toolsSecretVariable: "${" + toolsSecretVariable + "}"},
+			"env": map[string]string{toolsTicketVariable: "${" + toolsTicketVariable + "}"},
 		}}})
 		if err != nil {
 			return err

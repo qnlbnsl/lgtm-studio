@@ -46,9 +46,8 @@ type harnessProfile struct {
 	signInToken bool
 	// sessionCredits says that the removal of credits is a setting of the session.
 	sessionCredits bool
-	// toolSecretInEnvironment says that the adapter's environment holds the tools' secret, which the
-	// session names by reference. toolsInLaunch says that the launch carries the whole tool server.
-	toolSecretInEnvironment, toolsInLaunch bool
+	// toolTicketInEnvironment supplies the ticket that the harness expands by reference.
+	toolTicketInEnvironment bool
 	// toolsMarkedByServer says that a permission request of a tool names its server. Otherwise the
 	// request names a call of the turn, which the turn's output remembers with its server.
 	toolsMarkedByServer bool
@@ -87,7 +86,7 @@ var harnessProfiles = map[string]*harnessProfile{
 		signInToken:       true,
 		sessionCredits:    true,
 
-		toolSecretInEnvironment: true,
+		toolTicketInEnvironment: true,
 		toolsMarkedByServer:     true,
 		usageLaunch:             claudeUsageLaunch,
 		readAccount:             readClaudeAccount,
@@ -104,7 +103,6 @@ var harnessProfiles = map[string]*harnessProfile{
 		sessionParams:     codexSessionParams,
 		environment:       codexLaunchEnvironment,
 		searchPath:        true,
-		toolsInLaunch:     true,
 		questionInTitle:   true,
 
 		usageLaunch:          codexUsageLaunch,

@@ -93,10 +93,10 @@ func codexOpen(steering bool) acpScript {
 // with tools names no MCP server in session/new. The adapter's CODEX_CONFIG holds the server lgtm,
 // with the time limit of one call, because the pinned adapter passes on no limit of a session's
 // server. Codex starts a tool server with an empty environment and does not expand a reference, so
-// the secret is its value. Codex gets no option of Claude Code.
+// the ticket is its value. Codex gets no option of Claude Code.
 func TestCodexToolsSessionOptions(t *testing.T) {
-	const secret = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
-	tools := &acpToolServer{Command: "/opt/lgtm-client", Args: []string{ToolsRole, "/state/runner/tools.sock"}, Secret: secret}
+	const ticket = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	tools := &acpToolServer{Command: "/opt/lgtm-client", Args: []string{ToolsRole, "/state/runner/tools.sock"}, Ticket: ticket}
 	encode := func(s *acpSession) string {
 		t.Helper()
 		data, err := json.Marshal(s.sessionParams("/work"))
@@ -119,7 +119,7 @@ func TestCodexToolsSessionOptions(t *testing.T) {
 	}
 
 	// The guard writes the server into the adapter's CODEX_CONFIG.
-	launch := adapterLaunch{Program: "/cache/node", Harness: codexHarness, CodexOverride: "/cache/codex", CodexTools: tools,
+	launch := adapterLaunch{Program: "/cache/node", Harness: codexHarness, CodexOverride: "/cache/codex", Tools: tools,
 		Members: map[string][32]byte{"/cache/node": {}, "/cache/codex": {}}}
 	env, ok := guardEnvironment([]string{"HOME=/home/owner", "PATH=/usr/bin"}, launch)
 	if !ok {
@@ -132,7 +132,7 @@ func TestCodexToolsSessionOptions(t *testing.T) {
 		}
 	}
 	wantConfig := `{"mcp_servers":{"lgtm":{"args":["tools","/state/runner/tools.sock"],"command":"/opt/lgtm-client",` +
-		`"env":{"LGTM_TOOLS_SECRET":"` + secret + `"},"tool_timeout_sec":720}},"notify":[],"project_doc_max_bytes":0}`
+		`"env":{"LGTM_TOOLS_TICKET":"` + ticket + `"},"tool_timeout_sec":720}},"notify":[],"project_doc_max_bytes":0}`
 	if config != wantConfig {
 		t.Fatalf("the Codex adapter's configuration is %s, want %s", config, wantConfig)
 	}
@@ -140,8 +140,8 @@ func TestCodexToolsSessionOptions(t *testing.T) {
 		t.Fatalf("a Codex start without tools got the configuration %s", config)
 	}
 	// A Claude Code start keeps the reference, because Claude Code expands it.
-	if text := encode(&acpSession{setup: acpSessionSetup{Tools: tools}}); strings.Contains(text, secret) || !strings.Contains(text, "${"+toolsSecretVariable+"}") {
-		t.Fatal("a Claude Code start lost the reference to the secret, or carried its value")
+	if text := encode(&acpSession{setup: acpSessionSetup{Tools: tools}}); strings.Contains(text, ticket) || !strings.Contains(text, "${"+toolsTicketVariable+"}") {
+		t.Fatal("a Claude Code start lost the reference to the ticket, or carried its value")
 	}
 }
 
