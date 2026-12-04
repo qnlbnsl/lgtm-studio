@@ -19,6 +19,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/folders"
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/sandbox"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"golang.org/x/sys/unix"
 	"google.golang.org/protobuf/proto"
@@ -1489,6 +1490,9 @@ func (r *Runner) Recover(ctx context.Context) error {
 		record, err := readGuardJournal(path)
 		if err != nil || !validTarget(record.AgentID, record.StartID) || !acpIdentifier(record.RunID, 128) ||
 			r.journalPath(record.StartID) != path {
+			return errGuardJournal
+		}
+		if err := sandbox.RemoveTempFolder(r.opts.StateDir, record.StartID); err != nil {
 			return errGuardJournal
 		}
 		if record.Phase == guardRefused {

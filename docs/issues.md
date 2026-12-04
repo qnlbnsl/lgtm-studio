@@ -620,37 +620,6 @@ What must hold: the scan runs only programs that it checked, as it checked them.
 Where: `src/client/internal/harness/trust.go`, `scan.go` and `accounts*.go`.
 It does not block the move.
 
-## 1850. A Codex session depends on the owner's own Codex configuration
-
-Found on 2026-12-01 by the builder of sprint 8's client item. State: open, item 1 for part 6 of stage 2.
-Codex merges the table `lgtm` of the client's configuration key by key over the owner's own, so the owner's keys such as `enabled`, `enabled_tools` or `url` still apply.
-The owner's other tool servers stay in every Codex session.
-In the mode "Automatic review", Codex's own reviewer decides some approvals, and which requests still reach the client is not verified with a real Codex.
-What must hold: a Codex session gets exactly LGTM Studio's tools, and the approvals that reach the client in "Automatic review" are known.
-Where: `src/client/internal/runner/acp.go` and `harness_profile.go`; sprint B of `docs/specs/2026-12-02-server-holds-every-sign-in-design.md`.
-It does not block the move.
-
-## 1855. A Codex agent reads the owner's global Codex instructions and skills
-
-Found on 2026-12-01 by check E7 of sprint 10. State: open, for part 6 of stage 2.
-Codex reads `AGENTS.override.md` or `AGENTS.md` and the skills from its home folder, and no setting turns that off.
-Two Codex workers began by naming the owner's own global instructions.
-Part 6 gives each Codex agent a home folder of its own.
-What must hold: an agent follows its role text, and the owner's own harness files apply only as the owner chooses.
-Where: `src/client/internal/runner/harness_profile.go`; sprint B of `docs/specs/2026-12-02-server-holds-every-sign-in-design.md`.
-It does not block the move.
-
-## 1857. Codex's sandbox leaves empty `.git`, `.codex` and `.agents` folders in `/tmp`
-
-Found on 2026-12-01 while 34 tests of `src/linktest` failed. State: open, for part 12 of stage 2.
-Codex 0.172.0 protects these names in every writable root of its sandbox and makes an empty mount point for a missing one.
-It removes them after the command, but not when Codex kills its launcher, and `/tmp` is a writable root of every turn below "Full access".
-A folder that holds `.git` makes the harness scan refuse every program below it.
-A test that needs `/tmp` without a `.git` entry is therefore not reliable on a machine that runs Codex agents.
-What must hold: an agent's sandbox leaves no file outside the agent's own folders.
-Where: `src/client/internal/runner/harness_profile.go`; `docs/specs/2026-12-02-isolation-of-agents-design.md`.
-It does not block the move.
-
 ## 1893. No paired check proves that the wake of a post waits for an agent that cannot receive it
 
 Found on 2026-12-02 by the fix of the second conformance review of teams, tasks and the build loop (finding M2). State: open.
@@ -851,4 +820,12 @@ Found on 2026-12-03 by the real-server check of the live views. State: open.
 A visit to an address of the website without a session shows the sign-in screen, and after the sign-in the website opens Home instead of the address.
 What must hold: after the sign-in, the website opens the page whose address was visited.
 Where: the sign-in screen and the router in `src/frontend/src/`.
+It does not block the move.
+
+## 1899. The approvals that Codex's own reviewer sends to LGTM Studio are unverified
+
+Carried forward from issue 1850 on 2026-12-04. State: open.
+In the mode "Automatic review", Codex's own reviewer decides some approvals.
+What must hold: the approvals that reach the client in "Automatic review" are known from a check with Codex.
+Where: the Codex adapter and the client's permission handling in `src/client/internal/runner/`.
 It does not block the move.

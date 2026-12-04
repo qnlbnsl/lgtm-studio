@@ -284,6 +284,13 @@ func cacheCodexSession(stateDir, signInID string, response *linkv1.GetSignInResp
 // uses links to its session folder. A key uses the app-server's process-local store.
 // The owner's folder itself never becomes the target of a link (rule 67).
 func prepareCodexHome(home, session string, key bool) error {
+	// Global instructions reach the start in its system prompt. Earlier starts can leave files
+	// in the persistent home, so remove anything Codex would read as a global instruction file.
+	for _, name := range []string{"AGENTS.md", "AGENTS.override.md"} {
+		if os.RemoveAll(filepath.Join(home, name)) != nil {
+			return errHarnessHome
+		}
+	}
 	config := codexHomeConfig
 	if key {
 		config = codexKeyConfig
@@ -294,15 +301,8 @@ func prepareCodexHome(home, session string, key bool) error {
 	for _, name := range []string{codexAuthName, codexLockName} {
 		path := filepath.Join(home, name)
 		if session == "" {
-			info, err := os.Lstat(path)
-			switch {
-			case errors.Is(err, os.ErrNotExist):
-			case err != nil:
+			if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 				return errHarnessHome
-			case info.Mode()&os.ModeSymlink != 0 || key:
-				if (!info.Mode().IsRegular() && info.Mode()&os.ModeSymlink == 0) || os.Remove(path) != nil {
-					return errHarnessHome
-				}
 			}
 			continue
 		}
