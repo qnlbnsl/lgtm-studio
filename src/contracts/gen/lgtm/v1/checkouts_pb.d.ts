@@ -1166,6 +1166,13 @@ export declare type OperateGitRemoteResponse = Message<"lgtm.v1.OperateGitRemote
    * @generated from field: optional string head = 3;
    */
   head?: string | undefined;
+
+  /**
+   * A bounded, screened Git diagnostic when the operation reports one.
+   *
+   * @generated from field: string failure = 4;
+   */
+  failure: string;
 };
 
 /**

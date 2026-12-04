@@ -2864,7 +2864,9 @@ type OperateGitRemoteResponse struct {
 	OperationId string                 `protobuf:"bytes,1,opt,name=operation_id,json=operationId,proto3" json:"operation_id,omitempty"`
 	State       GitRemoteState         `protobuf:"varint,2,opt,name=state,proto3,enum=lgtm.v1.GitRemoteState" json:"state,omitempty"`
 	// The checkout head after fetch or pull, or the remote tip after push, when known.
-	Head          *string `protobuf:"bytes,3,opt,name=head,proto3,oneof" json:"head,omitempty"`
+	Head *string `protobuf:"bytes,3,opt,name=head,proto3,oneof" json:"head,omitempty"`
+	// A bounded, screened Git diagnostic when the operation reports one.
+	Failure       string `protobuf:"bytes,4,opt,name=failure,proto3" json:"failure,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2916,6 +2918,13 @@ func (x *OperateGitRemoteResponse) GetState() GitRemoteState {
 func (x *OperateGitRemoteResponse) GetHead() string {
 	if x != nil && x.Head != nil {
 		return *x.Head
+	}
+	return ""
+}
+
+func (x *OperateGitRemoteResponse) GetFailure() string {
+	if x != nil {
+		return x.Failure
 	}
 	return ""
 }
@@ -4999,11 +5008,12 @@ const file_lgtm_v1_checkouts_proto_rawDesc = "" +
 	"\toperation\x18\x02 \x01(\x0e2\x1b.lgtm.v1.GitRemoteOperationR\toperation\x12'\n" +
 	"\x0fexpected_branch\x18\x03 \x01(\tR\x0eexpectedBranch\x12#\n" +
 	"\rexpected_head\x18\x04 \x01(\tR\fexpectedHead\x120\n" +
-	"\bupstream\x18\x05 \x01(\v2\x14.lgtm.v1.GitUpstreamR\bupstream\"\x8e\x01\n" +
+	"\bupstream\x18\x05 \x01(\v2\x14.lgtm.v1.GitUpstreamR\bupstream\"\xa8\x01\n" +
 	"\x18OperateGitRemoteResponse\x12!\n" +
 	"\foperation_id\x18\x01 \x01(\tR\voperationId\x12-\n" +
 	"\x05state\x18\x02 \x01(\x0e2\x17.lgtm.v1.GitRemoteStateR\x05state\x12\x17\n" +
-	"\x04head\x18\x03 \x01(\tH\x00R\x04head\x88\x01\x01B\a\n" +
+	"\x04head\x18\x03 \x01(\tH\x00R\x04head\x88\x01\x01\x12\x18\n" +
+	"\afailure\x18\x04 \x01(\tR\afailureB\a\n" +
 	"\x05_head\"\xe6\x01\n" +
 	"\tGitChange\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12\x1e\n" +

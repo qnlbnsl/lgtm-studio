@@ -33,9 +33,8 @@ func encodeCheckoutPush(payload []byte, push *linkv1.PushBranchResult, outcome S
 	} else if outcome != OutcomeFailed || push.GetPublished() != 0 || push.GetLocalCommit() != "" || push.GetRemoteCommit() != "" {
 		return nil, ErrInvalidMessage
 	}
-	// The website shows typed refusals. The existing publisher hook receives the failure reason.
 	return proto.Marshal(&linkv1.PushBranchResult{
 		RemoteCommit: push.GetRemoteCommit(), LocalCommit: push.GetLocalCommit(), Published: push.GetPublished(),
-		FailureReason: reason, GitRemote: &linkv1.GitRemoteResult{State: state, Head: remote.Head},
+		Failure: push.GetFailure(), FailureReason: reason, GitRemote: &linkv1.GitRemoteResult{State: state, Head: remote.Head},
 	})
 }

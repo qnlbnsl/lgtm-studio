@@ -77,7 +77,13 @@ func PushCheckout(ctx context.Context, locator checkout.Locator, req *linkv1.Pus
 		return checkoutPushFailure(checkout.RemoteResult(checkout.RemoteNoUpstream, ""), errRemoteMissing)
 	}
 	publication.previous = previous
-	result, err := target.local.pushTo(ctx, target, spec.GetExpectedHead(), credential, machine)
+	var result *linkv1.PushBranchResult
+	if credential.GetMachineCredentials() {
+		err = target.push(ctx, spec.GetExpectedHead(), machine)
+		result = &linkv1.PushBranchResult{RemoteCommit: spec.GetExpectedHead()}
+	} else {
+		result, err = target.local.pushTo(ctx, target, spec.GetExpectedHead(), credential, machine)
+	}
 	if err != nil {
 		if publication.refusal != nil {
 			return checkoutPushFailure(publication.refusal, err)

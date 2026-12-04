@@ -35,14 +35,14 @@ func (s *Service) HandOutMergeSyncToken(ctx context.Context, tx *store.Tx, machi
 }
 
 // HandOutCheckoutGitCredential uses the exact project of an authorized checkout operation.
-func (s *Service) HandOutCheckoutGitCredential(ctx context.Context, tx *store.Tx, projectID, commandID string, push bool) (*linkv1.GetPushTokenResponse, error) {
+func (s *Service) HandOutCheckoutGitCredential(ctx context.Context, tx *store.Tx, projectID, commandID string) (*linkv1.GetPushTokenResponse, error) {
 	choice, err := settings.Git(ctx, tx, projectID)
 	if err != nil {
 		return nil, err
 	}
-	if (push || choice.Repository != "") && (choice.Repository == "" || choice.Identity == nil ||
-		choice.Mode != webv1.GithubMode_GITHUB_MODE_TOKEN && choice.Mode != webv1.GithubMode_GITHUB_MODE_APP) {
-		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("There is no publishing identity for this repository."))
+	if choice.Repository == "" || choice.Identity == nil ||
+		choice.Mode != webv1.GithubMode_GITHUB_MODE_TOKEN && choice.Mode != webv1.GithubMode_GITHUB_MODE_APP {
+		return &linkv1.GetPushTokenResponse{MachineCredentials: true, PushPath: linkv1.PushPath_PUSH_PATH_GIT}, nil
 	}
 	return s.pushCredentials(ctx, tx, choice, commandID)
 }

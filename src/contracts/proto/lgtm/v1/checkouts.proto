@@ -509,6 +509,8 @@ message OperateGitRemoteResponse {
   GitRemoteState state = 2;
   // The checkout head after fetch or pull, or the remote tip after push, when known.
   optional string head = 3;
+  // A bounded, screened Git diagnostic when the operation reports one.
+  string failure = 4;
 }
 
 // GitChange is one changed path.

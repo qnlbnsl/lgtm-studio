@@ -26,12 +26,12 @@ type RemoteCredentials func(context.Context) (*linkv1.GetPushTokenResponse, erro
 
 // ReadCheckoutRemote reads the selected ref or fetches it into its one tracking ref.
 func ReadCheckoutRemote(ctx context.Context, dir string, upstream checkout.RemoteTarget, observe bool,
-	getCredentials RemoteCredentials) (string, linkv1.GitRemoteState) {
+	getCredentials RemoteCredentials) (string, linkv1.GitRemoteState, string) {
 	ctx, cancel := context.WithTimeout(ctx, 50*time.Second)
 	defer cancel()
 	target, _, err := checkoutTransfer(ctx, dir, upstream, false, getCredentials)
 	if err != nil {
-		return "", remoteReadFailure(ctx, err)
+		return "", remoteReadFailure(ctx, err), ""
 	}
 	var tip string
 	if observe {
@@ -40,12 +40,16 @@ func ReadCheckoutRemote(ctx context.Context, dir string, upstream checkout.Remot
 		tip, err = target.fetch(ctx)
 	}
 	if err != nil {
-		return "", remoteReadFailure(ctx, err)
+		var diagnostic *gitDiagnostic
+		if errors.As(err, &diagnostic) {
+			return "", remoteReadFailure(ctx, err), diagnostic.Error()
+		}
+		return "", remoteReadFailure(ctx, err), ""
 	}
 	if tip == "" {
-		return "", checkout.RemoteNoUpstream
+		return "", checkout.RemoteNoUpstream, ""
 	}
-	return tip, checkout.RemoteSucceeded
+	return tip, checkout.RemoteSucceeded, ""
 }
 
 func remoteReadFailure(ctx context.Context, err error) linkv1.GitRemoteState {
@@ -87,7 +91,7 @@ func checkoutTransfer(ctx context.Context, dir string, upstream checkout.RemoteT
 	}
 	credentials := &linkv1.GetPushTokenResponse{MachineCredentials: true}
 	slug := githubSlug(address)
-	if push || slug != "" {
+	if slug != "" {
 		if getCredentials == nil {
 			return transfer{}, nil, errRemoteUnsupported
 		}
@@ -95,10 +99,10 @@ func checkoutTransfer(ctx context.Context, dir string, upstream checkout.RemoteT
 		if err != nil {
 			return transfer{}, nil, errRemoteCredential
 		}
-		if credentials == nil || push && credentials.GetMachineCredentials() {
+		if credentials == nil {
 			return transfer{}, nil, errRemoteUnsupported
 		}
-		if slug != "" && !strings.EqualFold(slug, credentials.GetRepository()) {
+		if !credentials.GetMachineCredentials() && !strings.EqualFold(slug, credentials.GetRepository()) {
 			return transfer{}, nil, errRemoteChange
 		}
 	}

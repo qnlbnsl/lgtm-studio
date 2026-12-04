@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"connectrpc.com/connect"
 	"github.com/jackc/pgx/v5"
@@ -17,7 +19,6 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machinecalls"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/publicerr"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/settings"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
@@ -54,6 +55,7 @@ type remoteOperation struct {
 	id, machineID, folderID, path string
 	state                         webv1.GitRemoteState
 	head                          *string
+	failure                       string
 	dispatched                    bool
 }
 
@@ -98,7 +100,7 @@ func (s *Service) keepLocalMutation(ctx context.Context, c checkout) (func(), er
 }
 
 func (op remoteOperation) response() *connect.Response[webv1.OperateGitRemoteResponse] {
-	return connect.NewResponse(&webv1.OperateGitRemoteResponse{OperationId: op.id, State: op.state, Head: op.head})
+	return connect.NewResponse(&webv1.OperateGitRemoteResponse{OperationId: op.id, State: op.state, Head: op.head, Failure: op.failure})
 }
 
 func validRemoteRequest(msg *webv1.OperateGitRemoteRequest) bool {
@@ -286,25 +288,7 @@ func (s *Service) admitRemote(ctx context.Context, tx *store.Tx, c checkout, msg
 	if active {
 		return remoteBusy, nil
 	}
-	if msg.GetOperation() == remotePush {
-		reader, ok := gitChoices.Load(s)
-		if !ok || reader.(settings.GitReader) == nil {
-			return remoteUnsupported, nil
-		}
-		choice, err := reader.(settings.GitReader)(ctx, tx, c.projectID)
-		if err != nil {
-			return 0, err
-		}
-		if !supportedPublisher(choice) {
-			return remoteUnsupported, nil
-		}
-	}
 	return remotePending, nil
-}
-
-func supportedPublisher(choice settings.GitChoice) bool {
-	return choice.Repository != "" && choice.Identity != nil &&
-		(choice.Mode == webv1.GithubMode_GITHUB_MODE_APP || choice.Mode == webv1.GithubMode_GITHUB_MODE_TOKEN)
 }
 
 func (s *Service) supportsRemote(machineID string) bool {
@@ -316,8 +300,8 @@ func (s *Service) readRemote(ctx context.Context, id string) (remoteOperation, e
 	op := remoteOperation{id: id}
 	err := s.store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
 		return tx.QueryRow(ctx, `
-SELECT machine_id, folder_id, checkout_path, state, head, dispatched FROM git_remote_operations WHERE id = $1`, id).
-			Scan(&op.machineID, &op.folderID, &op.path, &op.state, &op.head, &op.dispatched)
+SELECT machine_id, folder_id, checkout_path, state, head, failure, dispatched FROM git_remote_operations WHERE id = $1`, id).
+			Scan(&op.machineID, &op.folderID, &op.path, &op.state, &op.head, &op.failure, &op.dispatched)
 	})
 	return op, publicerr.OrUnreachable(err)
 }
@@ -365,17 +349,24 @@ func (s *Service) callRemote(ctx context.Context, op remoteOperation, msg *webv1
 	result, err := s.machines.Call(ctx, op.machineID, machinecalls.Request{Call: call})
 	op.state, op.head = remoteUnknown, nil
 	if err == nil {
+		failure := result.Reply.GetError()
 		state, head, valid := remoteReply(result.Reply.GetGitRemote())
 		if valid && result.EndError == nil {
 			op.state, op.head = state, head
+			if state != remoteUnknown {
+				op.failure = ""
+			}
+		} else if failure.GetKind() == linkv1.CallErrorKind_CALL_ERROR_KIND_GIT_FAILED {
+			op.state = remoteFailed
+			op.failure = remoteFailure(op.state, failure.GetDetail())
 		} else if !reconcile {
-			op.state = remoteCallFailure(result.Reply.GetError())
+			op.state = remoteCallFailure(failure)
 		}
 	}
 	saveCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
 	defer cancel()
 	err = s.store.Write(saveCtx, func(ctx context.Context, tx *store.Tx) error {
-		return saveRemoteOutcome(ctx, tx, op.id, op.state, op.head)
+		return saveRemoteOutcome(ctx, tx, op.id, op.state, op.head, op.failure)
 	})
 	if err != nil {
 		return nil, publicerr.OrUnreachable(err)
@@ -409,9 +400,17 @@ func remoteCallFailure(failure *linkv1.CallError) webv1.GitRemoteState {
 	}
 }
 
-func saveRemoteOutcome(ctx context.Context, tx *store.Tx, id string, state webv1.GitRemoteState, head *string) error {
+func remoteFailure(state webv1.GitRemoteState, detail string) string {
+	if state == remoteSucceeded || state == remoteUpToDate || len(detail) > 512 ||
+		!utf8.ValidString(detail) || strings.IndexFunc(detail, unicode.IsControl) >= 0 {
+		return ""
+	}
+	return detail
+}
+
+func saveRemoteOutcome(ctx context.Context, tx *store.Tx, id string, state webv1.GitRemoteState, head *string, failure string) error {
 	_, err := tx.Exec(ctx, `
-UPDATE git_remote_operations SET state = $2, head = $3 WHERE id = $1 AND state IN (9, 12)`, id, state, head)
+UPDATE git_remote_operations SET state = $2, head = $3, failure = $4 WHERE id = $1 AND state IN (9, 12)`, id, state, head, failure)
 	return err
 }
 
@@ -435,15 +434,14 @@ WHERE id = $1 AND machine_id = $2 AND command_id = $3 AND state = 12 FOR UPDATE`
 		// A decline may also be a replay after the original attempt reached the remote.
 		state, head = remoteUnknown, nil
 	}
-	return saveRemoteOutcome(ctx, tx, id, state, head)
+	return saveRemoteOutcome(ctx, tx, id, state, head, remoteFailure(state, result.PushBranch.GetFailure()))
 }
 
 // RemoteCredentialsScope authorizes credentials for the authenticated machine's active operation.
 // Push credentials for an in-flight command are bound to its dispatched attempt.
-func RemoteCredentialsScope(ctx context.Context, tx *store.Tx, machineID, folderID, id string) (projectID, commandID string, push bool, err error) {
-	var operation webv1.GitRemoteOperation
+func RemoteCredentialsScope(ctx context.Context, tx *store.Tx, machineID, folderID, id string) (projectID, commandID string, err error) {
 	err = tx.QueryRow(ctx, `
-SELECT g.project_id, CASE WHEN g.state = 12 THEN coalesce(g.command_id, '') ELSE '' END, g.operation
+SELECT g.project_id, CASE WHEN g.state = 12 THEN coalesce(g.command_id, '') ELSE '' END
 FROM git_remote_operations g
 JOIN projects p ON p.id = g.project_id AND NOT p.deleted
 JOIN repository_folders f ON f.id = g.folder_id AND f.repository_id = p.repository_id AND f.machine_id = g.machine_id
@@ -455,9 +453,9 @@ WHERE g.id = $1 AND g.machine_id = $2 AND g.folder_id = $3 AND (
         AND c.outcome IS NULL AND c.staged_outcome IS NULL AND c.expires_at > clock_timestamp()
     )
   )
-)`, id, machineID, folderID).Scan(&projectID, &commandID, &operation)
+)`, id, machineID, folderID).Scan(&projectID, &commandID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		err = refuse(connect.CodePermissionDenied, "The request does not name an active Git remote operation.")
 	}
-	return projectID, commandID, operation == remotePush, err
+	return projectID, commandID, err
 }

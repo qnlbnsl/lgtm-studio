@@ -482,6 +482,7 @@ async function settleGitRemote(scope: SessionScope, view: CheckoutView, attempt:
         { ...actionOptions(current, attempt.key, current.signal), timeoutMs: 30_000 },
       ));
       attempt.state = reply.state === GitRemoteState.UNSPECIFIED ? GitRemoteState.UNKNOWN : reply.state;
+      attempt.error = reply.failure;
       notify();
       if (attempt.state !== GitRemoteState.PENDING) break;
       checking = true;

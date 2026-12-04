@@ -389,8 +389,8 @@ Stage 1 has no unticked lines of its own. Stage 2 holds 17 unticked lines. The o
       Where: End result → Teams. When: Each statement names the sprints that deliver it, with their phase, since 2026-12-01 (commit 690f8925). The teams of team leads, each with its lead's state or its open requests and a link to its page, are real since 2026-12-02 (issue 1881, item s1-fix-1881).
 - [x] Open the finished-page or pull-request shortcut from the Hand over phase.
       Where: Status → Overview → Hand over. When: After the move: teams, tasks and the build loop, real since 2026-12-02 (commit 690f8925).
-- [ ] See the finished-page deliverables, evidence, open items, and pull request.
-      Where: Status → Hand over → Finished page. When: old engine only, no place in the rewrite yet.
+- [x] See the finished-page deliverables, evidence, open items, and pull request.
+      Where: Status → Hand over → Finished page. When: The real-server browser check on 2026-12-04 showed the completed sprint, evidence for the delivered commit, an outstanding statement, and a recorded pull request. The merge state updated on the open page.
 
 ## Status, Actions, and workflows
 
@@ -475,8 +475,8 @@ Stage 1 has no unticked lines of its own. Stage 2 holds 17 unticked lines. The o
       Where: Design → Browser. When: works in the browser, needs no server.
 - [x] Toggle the element picker.
       Where: Design → Browser → Pick an element. When: works in the browser, needs no server.
-- [ ] Refresh or open a recorded design and its editor.
-      Where: Design → Refresh the design, Edit design. When: old engine only, no place in the rewrite yet.
+- [x] Refresh or open a recorded design and its editor.
+      Where: Design → Refresh the design, Edit design. When: The real-server browser check on 2026-12-04 read a newer recorded revision after refresh. The packaged OpenPencil check opened the editor, saved changes, and displayed the refusal of a stale save.
 
 ## Files
 
@@ -535,8 +535,8 @@ Stage 1 has no unticked lines of its own. Stage 2 holds 17 unticked lines. The o
       Where: Git → Conflicts. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint A.
 - [x] Prepare a project merge review with test, review, and change evidence.
       Where: Git → Review merge. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint F.
-- [ ] Refresh Git data or fetch, pull, and push a worktree.
-      Where: Git. When: old engine only, no place in the rewrite yet.
+- [x] Refresh Git data or fetch, pull, and push a worktree.
+      Where: Git. When: Real since 2026-12-04. The worktree controls refresh local data and run Git on the machine with its own credentials. The paired checks `TestFinalGapsG6GitMachineBrowser`, `TestFinalGapsG6GitRemote` and `TestFinalGapsG6GitRemoteConfiguredLocalFetch` passed with the real client and server. The browser pushed to a remote whose hook refused the branch, and the page showed the remote's message.
 
 ## Terminals
 
@@ -544,8 +544,8 @@ Stage 1 has no unticked lines of its own. Stage 2 holds 17 unticked lines. The o
       Where: Navigation → Terminal, Open a terminal in. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint C.
 - [x] Create, switch, rename, or close terminal sessions in available worktrees.
       Where: Terminal → Terminal sessions. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint C.
-- [ ] See the shell prompt, directory, branch, running command, and output.
-      Where: Terminal. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint C. The real shell shows its prompt, commands as entered, and output. The panel labels the starting folder. The branch depends on the shell prompt or a Git command. There is no separate display of the running command.
+- [x] See the shell prompt, directory, branch, running command, and output.
+      Where: Terminal. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint C. The terminal displays the shell prompt and output. The status bar shows the directory, branch, and running command when the shell reports them. The paired check `TestFinalGapsG11OwnerTerminalBrowser` passed on 2026-12-04 with the real client, server, Bash and browser.
 - [x] Run sample shell, file, Git, harness, and test commands and interrupt a running command.
       Where: Terminal. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint C. The panel runs the machine’s real shell. Available commands depend on that machine.
 - [x] Use command history, completion, clipboard input, and phone keys.
