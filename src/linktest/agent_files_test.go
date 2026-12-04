@@ -559,8 +559,9 @@ func (f *filesFixture) roleText(t *testing.T, role webv1.AgentRole) *webv1.RoleT
 // Antigravity document is an empty settings object: Antigravity's telemetry is off by its launch
 // flag, not by a settings key (rule 6 of the Antigravity design of 2026-12-03).
 //
-// The half with an Antigravity and a Cursor agent is not here: no stand-in plays them in this
-// check, and the client does not yet write their agent files (s2-guard-client-files, "Left undone").
+// The Cursor half is TestAgentFilesCursorDocumentReachesTheAgent in agent_files_cursor_test.go. The
+// Antigravity half is not here: no stand-in plays Antigravity in this check. The Gemini half left
+// with the Gemini CLI: the Antigravity CLI build of 2026-12-03 replaced its entries and checks.
 func TestAgentFilesRepositoryLevel(t *testing.T) {
 	const global, repoText, own = "H13 global rule.", "H13 repository rule.", "H13 project rule."
 	f := newFilesFixture(t, true)

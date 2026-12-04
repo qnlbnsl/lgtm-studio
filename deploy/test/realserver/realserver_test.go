@@ -141,9 +141,14 @@ type stack struct {
 	logs      []string
 	codex     bool
 
+	checkout string
+	adapter  string
+
 	mu     sync.Mutex
 	plan   map[string]any
 	starts []string
+	// agentOf names the agent of each start.
+	agentOf map[string]string
 }
 
 func startStack(t *testing.T, built tools, site string, codex bool) *stack {
@@ -151,7 +156,7 @@ func startStack(t *testing.T, built tools, site string, codex bool) *stack {
 	logs := t.TempDir()
 	serverLog := openLog(t, filepath.Join(logs, "server.log"))
 	clientLog := openLog(t, filepath.Join(logs, "client.log"))
-	s := &stack{logs: []string{serverLog.Name(), clientLog.Name()}, codex: codex}
+	s := &stack{logs: []string{serverLog.Name(), clientLog.Name()}, codex: codex, agentOf: map[string]string{}, adapter: built.standIn}
 	s.server = servertest.Start(t, servertest.Options{Password: password, Log: serverLog})
 	s.page = s.server.Clients(t)
 	signedIn := *s.server.HTTPClient
@@ -320,6 +325,7 @@ func (s *stack) runClient(t *testing.T, opts clienttest.Options) {
 func (s *stack) addRepository(t *testing.T) {
 	t.Helper()
 	checkout := filepath.Join(privateFolder(t, "r"), "browser-repository")
+	s.checkout = checkout
 	if os.MkdirAll(filepath.Join(checkout, "src"), 0o700) != nil ||
 		os.WriteFile(filepath.Join(checkout, "src", "tracked"), []byte("fixture\n"), 0o600) != nil {
 		t.Fatal("Could not create the disposable checkout.")
@@ -419,8 +425,17 @@ func (s *stack) config(id string) map[string]any {
 		config["journal"] = ""
 		return config
 	}
+	// Each start reports its harness folder when its session opens (agent_files_test.go).
+	config["agent_files"] = map[string]any{"report": filepath.Join(s.markers, id+"-files.json")}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	// A resumed start continues the session of an earlier start of the stack, which the stand-in
+	// must know.
+	sessions := []string{session}
+	for _, earlier := range s.starts {
+		sessions = append(sessions, "browser-session-"+earlier)
+	}
+	config["sessions"] = sessions
 	for key, value := range s.plan {
 		config[key] = value
 	}
@@ -448,7 +463,7 @@ func writeJSON(path string, value any) error {
 
 // checkpoint writes the stand-in's configuration of a start before the client spawns the guard
 // that runs it. A start that runs again keeps its configuration.
-func (s *stack) checkpoint(_ context.Context, name, _, start string, _ uint64) error {
+func (s *stack) checkpoint(_ context.Context, name, agent, start string, _ uint64) error {
 	if name != "before-guard-spawn" || start == "" || strings.ContainsAny(start, `/\`) {
 		return nil
 	}
@@ -461,6 +476,7 @@ func (s *stack) checkpoint(_ context.Context, name, _, start string, _ uint64) e
 	}
 	s.mu.Lock()
 	s.starts = append(s.starts, start)
+	s.agentOf[start] = agent
 	s.mu.Unlock()
 	return nil
 }
@@ -516,6 +532,8 @@ func (s *stack) serveWebsite(t *testing.T, site string) {
 //     permission step, or 404 while none exists.
 //   - POST /usage takes the answers of the companion (usage-claude.json) and rescans the machine.
 //   - GET /machine answers the machine's identifier.
+//   - GET /agent-start, GET /adapter and POST /repository-file serve the checks of agent files
+//     (agent_files_test.go).
 func (s *stack) controls(t *testing.T) http.Handler {
 	mux := http.NewServeMux()
 	if s.codex {
@@ -585,6 +603,7 @@ func (s *stack) controls(t *testing.T) http.Handler {
 		}
 		w.WriteHeader(http.StatusNoContent)
 	})
+	s.agentFileControls(mux)
 	mux.HandleFunc("GET /machine", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]string{"id": s.machineID, "name": machineName})

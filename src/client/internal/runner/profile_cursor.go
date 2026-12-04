@@ -126,16 +126,21 @@ func cursorMCPNameFor(home string) (string, error) {
 }
 
 func writeCursorConfig(home, server string, level linkv1.PermissionLevel) error {
+	config, err := readCursorComposed(home, cursorConfigName)
+	if err != nil {
+		return err
+	}
 	mode, allow := cursorApproval(level)
 	if server != "" {
 		allow = append(allow, "Mcp("+server+":*)")
 	}
-	config := map[string]any{
-		"version": 1, "editor": map[string]bool{"vimMode": false},
-		"approvalMode": mode,
-		"permissions":  map[string][]string{"allow": allow, "deny": {}},
-		"attribution":  map[string]bool{"attributeCommitsToAgent": false, "attributePRsToAgent": false},
-	}
+	// LGTM Studio's own keys win over the levels' composition (stage 2, part 10, rule 15).
+	config["version"] = 1
+	config["editor"] = map[string]bool{"vimMode": false}
+	config["approvalMode"] = mode
+	config["permissions"] = map[string][]string{"allow": allow, "deny": {}}
+	config["attribution"] = map[string]bool{"attributeCommitsToAgent": false, "attributePRsToAgent": false}
+	delete(config, "model")
 	data, err := json.Marshal(config)
 	if err != nil {
 		return err
@@ -143,23 +148,64 @@ func writeCursorConfig(home, server string, level linkv1.PermissionLevel) error 
 	return writePrivateFile(home, cursorConfigName, data)
 }
 
-// prepareCursorLaunch writes settings before the guard starts. The tool file names the ticket by reference.
+// readCursorComposed reads a JSON object that the agent files of the start wrote into the folder,
+// or an empty object when the start has none. The file is never followed through a link.
+func readCursorComposed(home, name string) (map[string]any, error) {
+	data, err := readPrivateFile(filepath.Join(home, name), maxAgentFilesBytes)
+	if errors.Is(err, os.ErrNotExist) {
+		return map[string]any{}, nil
+	}
+	var document map[string]any
+	if err != nil || json.Unmarshal(data, &document) != nil || document == nil {
+		return nil, errHarnessHome
+	}
+	return document, nil
+}
+
+// cursorOwnerServers returns the tool servers of the start's composed mcp.json, without any server
+// whose name Cursor would match to LGTM Studio's own (part 7, rule 33).
+func cursorOwnerServers(home string) (map[string]any, error) {
+	document, err := readCursorComposed(home, cursorMCPName)
+	if err != nil {
+		return nil, err
+	}
+	servers := map[string]any{}
+	listed, _ := document["mcpServers"].(map[string]any)
+	for name, server := range listed {
+		if !strings.HasPrefix(strings.ToLower(name), "lgtm") {
+			servers[name] = server
+		}
+	}
+	return servers, nil
+}
+
+// prepareCursorLaunch writes the settings before the guard starts. It merges LGTM Studio's keys over
+// the composed cli-config.json and its tool server into the composed mcp.json of the start's agent
+// files. The tool file names the single-use ticket by reference, so the ticket lives only in the
+// guard's environment.
 func prepareCursorLaunch(launch adapterLaunch, level linkv1.PermissionLevel) error {
 	if launch.SignIn == nil || launch.SignIn.Home == "" {
 		return errHarnessHome
 	}
 	home := launch.SignIn.Home
+	// The owner's tool servers of the levels stay beside LGTM Studio's own (stage 2, part 10, rule 18).
+	servers, err := cursorOwnerServers(home)
+	if err != nil {
+		return err
+	}
 	server := ""
 	if tools := launch.Tools; tools != nil {
-		var err error
 		server, err = cursorMCPNameFor(home)
 		if err != nil {
 			return err
 		}
-		data, err := json.Marshal(map[string]any{"mcpServers": map[string]any{server: map[string]any{
+		servers[server] = map[string]any{
 			"command": tools.Command, "args": tools.Args,
 			"env": map[string]string{toolsTicketVariable: "${" + toolsTicketVariable + "}"},
-		}}})
+		}
+	}
+	if len(servers) != 0 {
+		data, err := json.Marshal(map[string]any{"mcpServers": servers})
 		if err != nil {
 			return err
 		}
@@ -169,7 +215,7 @@ func prepareCursorLaunch(launch adapterLaunch, level linkv1.PermissionLevel) err
 	} else if err := os.Remove(filepath.Join(home, cursorMCPName)); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	if err := exposeCursorMCPConfig(home, server != ""); err != nil {
+	if err := exposeCursorMCPConfig(home, len(servers) != 0); err != nil {
 		return err
 	}
 	return writeCursorConfig(home, server, level)
