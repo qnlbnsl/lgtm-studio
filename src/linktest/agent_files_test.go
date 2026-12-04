@@ -555,11 +555,12 @@ func (f *filesFixture) roleText(t *testing.T, role webv1.AgentRole) *webv1.RoleT
 // H13. The repository's level. A repository's text with "Add" reaches every project of that
 // repository after the global text and before the project's text. A repository's Codex document
 // with "Replace" is used alone under a project with "Add". A project of another repository gets
-// neither. The page shows LGTM Studio's keys of each harness read-only, and Gemini's usage
-// statistics are off in the shipped global document.
+// neither. The page shows LGTM Studio's keys of each harness read-only, and the global level holds
+// the shipped Antigravity document.
 //
-// The half with a Gemini and a Cursor agent is not here: no stand-in plays Gemini or Cursor, and the
-// client does not yet write their agent files (s2-guard-client-files, "Left undone").
+// The Cursor half is TestAgentFilesCursorDocumentReachesTheAgent in agent_files_cursor_test.go. The
+// Gemini half left with the Gemini CLI: the Antigravity CLI build of 2026-12-03 replaced its entries
+// and checks.
 func TestAgentFilesRepositoryLevel(t *testing.T) {
 	const global, repoText, own = "H13 global rule.", "H13 repository rule.", "H13 project rule."
 	f := newFilesFixture(t, true)
@@ -611,22 +612,13 @@ func TestAgentFilesRepositoryLevel(t *testing.T) {
 		}
 	}
 	slices.Sort(fixed)
-	if !slices.Equal(fixed, []string{"claude", "codex", "cursor", "gemini"}) {
+	if !slices.Equal(fixed, []string{"antigravity", "claude", "codex", "cursor"}) {
 		t.Errorf("The global level shows LGTM Studio's keys of %v, want all four harnesses.", fixed)
 	}
-	gemini := ""
-	for _, document := range level.GetDocuments() {
-		if document.GetHarness() == "gemini" {
-			gemini = document.GetText()
-		}
-	}
-	var shipped struct {
-		Privacy struct {
-			UsageStatisticsEnabled *bool `json:"usageStatisticsEnabled"`
-		} `json:"privacy"`
-	}
-	if json.Unmarshal([]byte(gemini), &shipped) != nil || shipped.Privacy.UsageStatisticsEnabled == nil || *shipped.Privacy.UsageStatisticsEnabled {
-		t.Error("The global Gemini document does not turn the usage statistics off.")
+	if !slices.ContainsFunc(level.GetDocuments(), func(document *webv1.HarnessDocument) bool {
+		return document.GetHarness() == "antigravity" && json.Valid([]byte(document.GetText()))
+	}) {
+		t.Error("The global level does not hold the shipped Antigravity document.")
 	}
 	runPairedBrowser(t, f.server.URL, "show the three levels of Agent files", repositoryLevelBrowserScript,
 		"LGTM_AGENT_FILES_REPOSITORY="+repoA, "LGTM_AGENT_FILES_PROJECT="+projectA, "LGTM_AGENT_FILES_CODEX_PROJECT="+codexProject)

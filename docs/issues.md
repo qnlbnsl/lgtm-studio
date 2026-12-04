@@ -872,3 +872,12 @@ A visit to an address of the website without a session shows the sign-in screen,
 What must hold: after the sign-in, the website opens the page whose address was visited.
 Where: the sign-in screen and the router in `src/frontend/src/`.
 It does not block the move.
+
+## 1899. A read of the guard's journal sometimes fails while the journal is replaced, under load
+
+Found on 2026-12-04 in the runner package's tests on a host with a load average of 25. State: open.
+`TestGuardJournalReadDuringReplace` saw 5 of 85,927 reads fail with "the file was replaced after it was opened" while newer records replaced the journal.
+The same test passed when it ran alone a minute later, and the change that ran it did not touch the guard's journal.
+What must hold: a read during a replacement returns the old or the new journal, also on a loaded host.
+Where: `src/client/internal/runner/guard_journal_read_test.go`, line 51, and the journal's reader in `src/client/internal/runner/`.
+It does not block the move.
