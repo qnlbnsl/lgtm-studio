@@ -32,7 +32,7 @@
 import type { GenFile, GenMessage } from "@bufbuild/protobuf/codegenv2";
 import type { Message } from "@bufbuild/protobuf";
 import type { CommandOutcome } from "../../link/v1/commands_pb.js";
-import type { AgentReportReason, AgentStarted, CancelTurn, Compact, ContextObserved, MessageDelivered, Prompt, SetChoices, Steer, StopAgent, ThreadOutput, TurnEnded } from "../../link/v1/agents_pb.js";
+import type { AgentReportReason, AgentStarted, AgentTerminalReport, CancelTurn, Compact, ContextObserved, MessageDelivered, Prompt, SetChoices, Steer, StopAgent, ThreadOutput, TurnEnded } from "../../link/v1/agents_pb.js";
 import type { AnswerRequest, RequestAsked, RequestClosed, SetLevel } from "../../link/v1/requests_pb.js";
 import type { AccountUsageObserved } from "../../link/v1/usage_pb.js";
 import type { CallToolRequest, CallToolResponse } from "../../link/v1/tools_pb.js";
@@ -565,6 +565,15 @@ export declare type Report = Message<"lgtm.keeper.v1.Report"> & {
      */
     value: ContextObserved;
     case: "contextObserved";
+  } | {
+    /**
+     * The terminal and state of an interactive keeper's native program. The interactive run mode
+     * slice.
+     *
+     * @generated from field: lgtm.link.v1.AgentTerminalReport agent_terminal = 11;
+     */
+    value: AgentTerminalReport;
+    case: "agentTerminal";
   } | { case: undefined; value?: undefined };
 
   /**

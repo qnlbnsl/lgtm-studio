@@ -187,6 +187,9 @@ message Report {
     lgtm.link.v1.AccountUsageObserved account_usage_observed = 8;
     // How much of the context window the conversation uses. Stage 2, part 8.
     lgtm.link.v1.ContextObserved context_observed = 10;
+    // The terminal and state of an interactive keeper's native program. The interactive run mode
+    // slice.
+    lgtm.link.v1.AgentTerminalReport agent_terminal = 11;
   }
   // For a text piece or a piece of a tool's output: the last frame of secrets of the attached client
   // that the keeper had added when it screened the piece. Zero says that the keeper screened it

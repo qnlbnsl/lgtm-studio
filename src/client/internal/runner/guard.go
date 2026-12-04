@@ -602,6 +602,11 @@ func validGuardLaunch(launch adapterLaunch) bool {
 	if profile == nil {
 		return false
 	}
+	// A native program is the verified companion of Claude Code's adapter (interactive.go).
+	if native := launch.Native; native != nil && (profile.name != claudeHarness ||
+		launch.Program != launch.ClaudeOverride || native.KeyVariable != "" && native.KeyVariable != nativeKeyVariable) {
+		return false
+	}
 	for _, override := range []string{launch.ClaudeOverride, launch.CodexOverride} {
 		if override == "" {
 			continue

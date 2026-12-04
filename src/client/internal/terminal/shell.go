@@ -160,6 +160,9 @@ type record struct {
 	PID    int    `json:"pid"`
 	Socket string `json:"socket"`
 	Secret string `json:"secret"`
+	// Agent names the agent whose interactive keeper holds the terminal (agent.go). An agent's
+	// terminal does not count against MaxTerminals, and a close of it ends nothing.
+	Agent string `json:"agent,omitempty"`
 }
 
 // handoff is what the client gives a new keeper on its standard input.
@@ -297,6 +300,18 @@ func (m *Manager) Count() int {
 	return len(m.records())
 }
 
+// ownerTerminals counts the owner's terminals among the held records. An agent's terminal belongs
+// to its agent's limit, not to the owner's.
+func ownerTerminals(held map[string]record) int {
+	count := 0
+	for _, rec := range held {
+		if rec.Agent == "" {
+			count++
+		}
+	}
+	return count
+}
+
 // Open starts a shell in folder and attaches to it from its first byte. An identifier that the
 // machine already holds attaches to that terminal, so that a repeated open starts no second shell.
 func (m *Manager) Open(ctx context.Context, id, folder string, cols, rows uint32) (*Attachment, error) {
@@ -316,7 +331,7 @@ func (m *Manager) Open(ctx context.Context, id, folder string, cols, rows uint32
 	held := m.records()
 	rec, ok := held[id]
 	if !ok {
-		if len(held) >= MaxTerminals {
+		if ownerTerminals(held) >= MaxTerminals {
 			m.mu.Unlock()
 			return nil, ErrLimit
 		}
@@ -639,11 +654,13 @@ func KeeperMain() int {
 	return k.serve()
 }
 
-// keeper holds one shell.
+// keeper holds one shell, or the native program of an agent's interactive keeper (agent.go). The
+// latter has no command of its own: its program runs under the agent's guard, and agent says so.
 type keeper struct {
 	h        handoff
 	secret   []byte
 	cmd      *exec.Cmd
+	agent    *agentTerminal
 	master   *os.File
 	metadata *os.File
 	listener net.Listener
@@ -767,9 +784,14 @@ func (k *keeper) finished() bool {
 		if k.delivered {
 			return true
 		}
+		if k.agent != nil {
+			// The agent's end is reported on the link. Its terminal ends with its keeper, and an
+			// attachment gets the end only while it is there.
+			return k.current == nil || now.Sub(k.endedAt) >= agentEndedHold
+		}
 		return k.current == nil && (k.closing || now.Sub(maxTime(k.endedAt, k.lastSeen)) >= endedHold)
 	}
-	if k.current == nil && !k.closing && now.Sub(k.lastSeen) >= k.h.ClientWait {
+	if k.agent == nil && k.current == nil && !k.closing && now.Sub(k.lastSeen) >= k.h.ClientWait {
 		k.hangupLocked()
 	}
 	return false
@@ -796,7 +818,7 @@ func (k *keeper) cleanup() {
 	if k.socket != "" {
 		removeSocket(k.socket)
 	}
-	if k.cmd.Process != nil {
+	if k.cmd != nil && k.cmd.Process != nil {
 		_ = unix.Kill(-k.cmd.Process.Pid, unix.SIGKILL)
 	}
 	k.mu.Lock()
@@ -817,6 +839,9 @@ func (k *keeper) readOutput(done chan<- struct{}) {
 			k.ring.Write(buffer[:n])
 			k.cond.Broadcast()
 			k.mu.Unlock()
+			if k.agent != nil && k.agent.observe != nil {
+				k.agent.observe(buffer[:n])
+			}
 		}
 		if err != nil {
 			return
@@ -1008,7 +1033,7 @@ func (k *keeper) control(conn net.Conn) {
 func (k *keeper) apply(kind byte, payload []byte) {
 	switch kind {
 	case frameInput:
-		_, _ = k.master.Write(payload)
+		k.input(payload)
 	case frameResize:
 		if len(payload) == 4 {
 			cols, rows := binary.BigEndian.Uint16(payload), binary.BigEndian.Uint16(payload[2:])
@@ -1017,6 +1042,10 @@ func (k *keeper) apply(kind byte, payload []byte) {
 			}
 		}
 	case frameClose:
+		if k.agent != nil {
+			// An agent's program ends with its agent, never with a close of its terminal.
+			return
+		}
 		k.mu.Lock()
 		k.hangupLocked()
 		k.mu.Unlock()

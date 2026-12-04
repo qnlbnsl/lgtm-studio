@@ -598,6 +598,7 @@ func (r *Runner) spawnKeeper(ctx context.Context, l *lead, request *linkv1.Start
 		Checkout: checkout.Path, Branch: checkout.Branch, Unborn: checkout.Unborn,
 		StartupLimit: r.opts.GuardStartupLimit, ClientWait: r.opts.KeeperClientWait, SocketDir: socketDir,
 		Checkpoints: r.opts.Checkpoint != nil, Attachments: r.attachmentsRoot(),
+		TerminalRecords: r.nativeTerminalRecords(),
 	}
 	if r.opts.Secrets != nil {
 		// The keeper starts with the filter's secrets (issue 1876).

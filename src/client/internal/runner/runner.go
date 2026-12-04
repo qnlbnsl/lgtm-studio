@@ -125,6 +125,9 @@ type Options struct {
 	// attachmentsRoot replaces the folder of attached files inside a keeper, whose own state folder
 	// is the keeper's: it is the client's (attachments.go).
 	attachmentsRoot string
+	// terminalRecords replaces the folder of the terminals' records inside a keeper, whose own
+	// state folder is the keeper's: it is the client's (interactive.go).
+	terminalRecords string
 }
 
 const (
@@ -184,6 +187,9 @@ type Runner struct {
 	// agentLimit is the owner's limit of agents for this machine from its standing, or zero for
 	// the machine's own limit, Options.Limit (generate.go, SetAgentLimit).
 	agentLimit atomic.Uint32
+	// natives holds the leads of interactive starts by start, which admission reads without
+	// Runner.mu (interactive_session.go).
+	natives sync.Map
 }
 
 type lead struct {
@@ -238,6 +244,12 @@ type lead struct {
 	// signIn is the harness folder and the token of the start's sign-in, fetched once and kept in
 	// memory only (harness_home.go). Runner.mu guards it.
 	signIn *harnessSignIn
+	// native is the native program of a start in the interactive mode, held instead of an ACP
+	// session (interactive_session.go). fence is the start's writer fence, and fenced are the
+	// earlier starts of the same agent whose writers the start closes before its own opens.
+	native *nativeSession
+	fence  uint64
+	fenced []*lead
 }
 
 type releaseEvidence struct {
@@ -341,6 +353,9 @@ func (r *Runner) Admit(cmd *linkv1.Command, canStart func() bool) (func(context.
 		if run, ok := r.admitKept(cmd, canStart); ok {
 			return run, nil
 		}
+	}
+	if l := r.nativeLeadOf(cmd); l != nil {
+		return r.admitNative(cmd, l, canStart)
 	}
 	switch cmd.GetAction().(type) {
 	case *linkv1.Command_StartAgent:
@@ -488,8 +503,20 @@ func (r *Runner) admitStart(id string, request *linkv1.StartAgent, canStart func
 	if !errors.Is(err, os.ErrNotExist) {
 		return nil, errGuardJournal
 	}
+	fence := request.GetWriterFence()
+	if r.opts.keeperCheckout == nil {
+		// The client keeps the highest writer fence of each agent and refuses a lower one.
+		if err := r.acceptFence(request.GetAgentId(), fence); errors.Is(err, errInteractiveFence) {
+			return r.action(func(ctx context.Context) (linkv1.CommandOutcome, error) {
+				return refusedAction(ctx, canStart)
+			}), nil
+		} else if err != nil {
+			return nil, err
+		}
+	}
 
 	l := newLead(request.AgentId, id, r.opts.RunID)
+	l.fence = fence
 	l.preparing, l.held = true, true
 	l.startDone, l.startNumber, l.startAbort = make(chan struct{}), make(chan struct{}), make(chan struct{})
 	// The first turn of a start has the number of the item that opens it. A server that leaves
@@ -504,6 +531,11 @@ func (r *Runner) admitStart(id string, request *linkv1.StartAgent, canStart func
 	count := 0
 	for _, current := range r.leads {
 		if current.held {
+			if current.agent == l.agent && fence > current.fence && r.opts.keeperCheckout == nil {
+				// The earlier writer of the agent's conversation closes before this start opens it.
+				l.fenced = append(l.fenced, current)
+				continue
+			}
 			count++
 			if current.agent == l.agent {
 				l.held = false
@@ -525,6 +557,9 @@ func (r *Runner) runStart(ctx context.Context, l *lead, request *linkv1.StartAge
 	// Opening and inspecting a directory can pause. The admission is already visible.
 	setupCtx, endSetup := context.WithTimeout(ctx, cmp.Or(r.opts.GuardStartupLimit, guardStartupLimit))
 	defer endSetup()
+	if err := r.closeFenced(setupCtx, l); err != nil {
+		return r.finishStartup(ctx, l, reasonOther)
+	}
 	reason := r.prepareStart(setupCtx, l, request, canStart)
 	if reason == linkv1.AgentReportReason_AGENT_REPORT_REASON_UNSPECIFIED {
 		return actionExpired, nil
@@ -544,6 +579,9 @@ func (r *Runner) runStart(ctx context.Context, l *lead, request *linkv1.StartAge
 	r.usage.bindSignIn(l.id, request.GetHarness(), request.GetAccountId(), request.GetSignInId())
 	if r.opts.Keepers {
 		return r.runKeeperStart(ctx, setupCtx, l, request)
+	}
+	if interactiveStart(request) {
+		return r.runInteractive(ctx, setupCtx, l, request)
 	}
 	// The instructions enter the session when it opens, so they are fetched before the guard
 	// spawns.
@@ -637,6 +675,9 @@ func (r *Runner) prepareStart(ctx context.Context, l *lead, request *linkv1.Star
 	_, _, isolated := r.opts.Isolation.startIsolation(request)
 	switch {
 	case !l.held:
+	case interactiveRefused(request):
+		// An interactive start of an unproven harness or platform fails with "other" (link
+		// StartAgent.run_mode).
 	case !isolated:
 		reason = errIsolationUnavailable.Reason()
 	case r.opts.keeperCheckout != nil:
@@ -1121,7 +1162,7 @@ func waitRelease(ctx context.Context, job *releaseJob) error {
 // answer.
 func (r *Runner) sealRelease(l *lead, evidence *releaseEvidence) error {
 	r.mu.Lock()
-	process, session, latch := l.process, l.session, l.stopLatch
+	process, session, latch, native := l.process, l.session, l.stopLatch, l.native
 	kept := l.keeper != nil || l.record.kept()
 	r.mu.Unlock()
 	// A keeper ends its agent and lets go of the lease before its proof can be read.
@@ -1146,11 +1187,21 @@ func (r *Runner) sealRelease(l *lead, evidence *releaseEvidence) error {
 		if session != nil && session.harness == antigravityHarness {
 			noteAntigravityChange(session.setup.agyState, session.setup.agyHome)
 		}
-		_ = process.Input.Close()
+		if native != nil {
+			// The program's end is reported before the agent's.
+			select {
+			case <-native.drained:
+			case <-ctx.Done():
+			}
+		}
+		// A program in a pseudo-terminal has no pipes.
+		if process.Input != nil {
+			_ = process.Input.Close()
+		}
 		r.mu.Lock()
 		halted := l.readHalted
 		r.mu.Unlock()
-		if session == nil || halted {
+		if (session == nil || halted) && process.Output != nil {
 			_ = process.Output.Close()
 		}
 	}

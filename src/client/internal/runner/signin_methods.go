@@ -28,6 +28,10 @@ func methodEnvironment(launch adapterLaunch) ([]string, bool) {
 	}
 	switch launch.Harness {
 	case "", claudeHarness:
+		if native := launch.Native; native != nil && native.KeyVariable != "" {
+			// A native program reads the key through apiKeyHelper (interactive.go).
+			return []string{native.KeyVariable + "=" + signIn.APIKey}, true
+		}
 		return []string{"ANTHROPIC_API_KEY=" + signIn.APIKey}, true
 	case codexHarness:
 		// The pinned adapter reads the key from OPENAI_API_KEY and sends account/login/start

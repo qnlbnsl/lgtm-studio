@@ -61,6 +61,9 @@ type keeperHandoff struct {
 	// Checkpoints says that the client runs with checkpoints, which only tests do. The keeper then
 	// relays the checkpoints that only its own runner reaches.
 	Checkpoints bool `json:",omitempty"`
+	// TerminalRecords is the client's folder of the terminals' records, in which the keeper of an
+	// interactive start registers its program's terminal (interactive.go).
+	TerminalRecords string `json:",omitempty"`
 	// Secrets are the secrets of the client's filter when it started the keeper, so that the keeper
 	// never screens its agent's output with an empty list. They are the client's frame 1 (issue
 	// 1876).
@@ -344,7 +347,7 @@ func (k *keeper) run() int {
 		Checkpoint:  k.innerCheckpoint(),
 		Logger:      logger,
 		toolsSocket: filepath.Join(k.handoff.SocketDir, keeperToolsSocketName), requestsBefore: k.requests,
-		attachmentsRoot: k.handoff.Attachments,
+		attachmentsRoot: k.handoff.Attachments, terminalRecords: k.handoff.TerminalRecords,
 		keeperCheckout: &folders.Reserved{
 			Dir: k.checkout, Path: k.handoff.Checkout, Branch: k.handoff.Branch, Unborn: k.handoff.Unborn,
 		},
@@ -854,6 +857,19 @@ func (k *keeper) closeWhenIdle() bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	l := r.leads[k.handoff.StartID]
+	if l != nil && l.native != nil {
+		// A native program closes its session with /exit when it waits for a prompt and no turn of
+		// the keeper is open. It then exits, and the keeper names the session.
+		native := l.native
+		if l.process == nil || l.preparing || l.endReason != 0 || l.interrupted || !native.idleLocked() {
+			return false
+		}
+		k.mu.Lock()
+		k.handSession, k.inputClosed = native.id, true
+		k.mu.Unlock()
+		go native.close(k.ctx, acpCleanupLimit)
+		return true
+	}
 	if l == nil || l.session == nil || l.process == nil || l.session.id == "" || l.preparing ||
 		l.endReason != 0 || l.interrupted || l.turn != nil && !l.turn.finished && l.turn.report == nil ||
 		len(l.session.messages.waiting) != 0 {

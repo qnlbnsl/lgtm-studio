@@ -49,6 +49,9 @@ type adapterLaunch struct {
 	SignIn *harnessSignIn `json:",omitempty"`
 	// Sandbox is the sandbox of the launch (sandbox_launch.go).
 	Sandbox *sandboxLaunch `json:",omitempty"`
+	// Native marks a launch of the harness's own terminal program in the interactive run mode
+	// (interactive.go). Only the runner of an interactive start sets it.
+	Native *nativeLaunch `json:",omitempty"`
 }
 
 // adapterFileIdentity names one file by its device and file number.

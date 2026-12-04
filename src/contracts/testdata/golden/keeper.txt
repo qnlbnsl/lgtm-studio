@@ -59,6 +59,7 @@ message lgtm.keeper.v1.Report
   7 request_closed lgtm.link.v1.RequestClosed oneof=report
   8 account_usage_observed lgtm.link.v1.AccountUsageObserved oneof=report
   10 context_observed lgtm.link.v1.ContextObserved oneof=report
+  11 agent_terminal lgtm.link.v1.AgentTerminalReport oneof=report
   9 secret_frames uint64
 message lgtm.keeper.v1.ReportsTaken
   1 through_sequence uint64
