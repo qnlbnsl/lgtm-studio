@@ -217,6 +217,9 @@ func Parse(relative string, data []byte) *Workflow {
 			file.Unsupported = append(file.Unsupported, cut(entry, maxLineBytes))
 		}
 	}
+	for _, event := range unsupportedTriggers(mapValue(root, "on")) {
+		unsupported("on." + event)
+	}
 	file.RunName = cut(scalarValue(mapValue(root, "run-name")), 1024)
 	if concurrency := mapValue(root, "concurrency"); concurrency != nil {
 		if concurrency.Kind == yaml.MappingNode {
@@ -642,6 +645,42 @@ func scalarValue(node *yaml.Node) string {
 		return node.Value
 	}
 	return ""
+}
+
+// runEvents are the triggers that a run on the machine has a local context for.
+var runEvents = []string{"push", "pull_request", "schedule", "workflow_dispatch"}
+
+// unsupportedTriggers returns each trigger of a file that names none of runEvents, such as a file
+// that only listens to workflow_run. A file with one trigger that runs here returns none.
+func unsupportedTriggers(on *yaml.Node) []string {
+	if on == nil {
+		return nil
+	}
+	for _, event := range runEvents {
+		if declaresEvent(on, event) {
+			return nil
+		}
+	}
+	var out []string
+	switch on.Kind {
+	case yaml.ScalarNode:
+		out = append(out, on.Value)
+	case yaml.SequenceNode:
+		for _, item := range on.Content {
+			out = append(out, item.Value)
+		}
+	case yaml.MappingNode:
+		for i := 0; i+1 < len(on.Content); i += 2 {
+			out = append(out, on.Content[i].Value)
+		}
+	}
+	kept := out[:0]
+	for _, event := range out {
+		if event != "" {
+			kept = append(kept, event)
+		}
+	}
+	return kept
 }
 
 func declaresEvent(on *yaml.Node, event string) bool {

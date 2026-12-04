@@ -81,6 +81,14 @@ export declare type RunAction = Message<"lgtm.link.v1.RunAction"> & {
    * @generated from field: uint32 attempt = 9;
    */
   attempt: number;
+
+  /**
+   * The repository as owner/name, which the run names as GITHUB_REPOSITORY: the owner and name of
+   * the repository's GitHub remote, or "local/" and the repository's name without one.
+   *
+   * @generated from field: string repository = 10;
+   */
+  repository: string;
 };
 
 /**

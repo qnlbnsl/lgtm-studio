@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
@@ -612,12 +613,8 @@ func (c *run) runAll() *linkv1.ActionRunEnded {
 	if workflow.root == nil || len(workflow.Jobs) == 0 {
 		return errored(reasonNotWorkflow)
 	}
-	if event := workflow.File.GetManualEvent(); event == "workflow_call" || event == "workflow_run" {
-		on := mapValue(workflow.root.Content[0], "on")
-		if !declaresEvent(on, "push") && !declaresEvent(on, "pull_request") &&
-			!declaresEvent(on, "schedule") && !declaresEvent(on, "workflow_dispatch") {
-			return errored("The action requires the unsupported trigger " + event + ".")
-		}
+	if events := unsupportedTriggers(mapValue(workflow.root.Content[0], "on")); len(events) > 0 {
+		return errored("The action requires the unsupported trigger " + events[0] + ".")
 	}
 	event, payload, eventArgs, err := c.event(workflow)
 	if err != nil {
@@ -627,6 +624,8 @@ func (c *run) runAll() *linkv1.ActionRunEnded {
 	if reason != "" {
 		return errored(reason)
 	}
+	repository := runRepository(c.request.GetRepository(), c.main)
+	workflow.LocalCheckout(repository)
 	prepared, err := workflow.Prepare()
 	if err != nil {
 		return errored(reasonNotWorkflow)
@@ -670,6 +669,10 @@ func (c *run) runAll() *linkv1.ActionRunEnded {
 		"--no-cache-server", "--concurrent-jobs", "1",
 		"--secret-file", secrets, "--env-file", none, "--var-file", none, "--input-file", none}
 	args = append(args, eventArgs...)
+	// The repository comes from the server's record, so that a remote that is a local path, or none,
+	// does not become the repository's name.
+	owner, _, _ := strings.Cut(repository, "/")
+	args = append(args, "--env", "GITHUB_REPOSITORY="+repository, "--env", "GITHUB_REPOSITORY_OWNER="+owner)
 	if c.branch != "" {
 		args = append(args, "--env", "GITHUB_REF_NAME="+c.branch)
 	}
@@ -770,7 +773,7 @@ func (c *run) makePlan(workflow *Workflow) ([]*linkv1.ActionJobPlan, string) {
 			if len(plan) == MaxJobs {
 				return nil, reasonTooManyJobs
 			}
-			state := newJobState(job, job.Name, combo)
+			state := newJobState(job, combo)
 			plan = append(plan, state.plan)
 			c.jobs = append(c.jobs, state)
 		}
@@ -788,15 +791,66 @@ func (c *run) makePlan(workflow *Workflow) ([]*linkv1.ActionJobPlan, string) {
 	return plan, ""
 }
 
-func newJobState(job Job, name string, matrix map[string]any) *jobState {
-	if matrix != nil {
-		name += " (" + matrixLabel(matrix) + ")"
-	}
+func newJobState(job Job, matrix map[string]any) *jobState {
+	name := jobName(job, matrix)
 	entry := &linkv1.ActionJobPlan{Id: cut(job.ID, maxPlanName), Name: cut(name, maxPlanName)}
 	for _, step := range job.Steps {
 		entry.Steps = append(entry.Steps, cut(step, maxPlanName))
 	}
 	return &jobState{plan: entry, job: job, matrix: canonical(matrix), steps: make([]stepState, len(job.Steps))}
+}
+
+// matrixReference matches an expression that is one value of the matrix, such as ${{ matrix.os }},
+// ${{ matrix['os'] }} or ${{ matrix.config.name }}, also over several lines.
+var matrixReference = regexp.MustCompile(`(?s)\$\{\{\s*matrix(?:\.([A-Za-z0-9_-]+)|\[\s*'([^']*)'\s*\])((?:\.[A-Za-z0-9_-]+)*)\s*\}\}`)
+
+// jobName names a planned job as GitHub does. A name that refers to the matrix shows the values of
+// its combination in place of each reference. Any other name of a job with a matrix has the
+// combination's values appended. A name that keeps another expression, which only the runner can
+// evaluate, is the job's key.
+func jobName(job Job, matrix map[string]any) string {
+	referred := false
+	name := matrixReference.ReplaceAllStringFunc(job.Name, func(match string) string {
+		referred = true
+		parts := matrixReference.FindStringSubmatch(match)
+		key := parts[1]
+		if key == "" {
+			key = parts[2]
+		}
+		var value any = matrix[key]
+		for _, field := range strings.Split(strings.TrimPrefix(parts[3], "."), ".") {
+			if field == "" {
+				continue
+			}
+			object, ok := value.(map[string]any)
+			if !ok {
+				value = nil
+				break
+			}
+			value = object[field]
+		}
+		return matrixText(value)
+	})
+	if strings.Contains(name, "${{") {
+		name = job.ID
+	}
+	if matrix != nil && !referred {
+		name += " (" + matrixLabel(matrix) + ")"
+	}
+	return name
+}
+
+// matrixText writes one value of a matrix in a name: a text as it is, nothing for a missing value,
+// and any other value in its JSON form.
+func matrixText(value any) string {
+	switch v := value.(type) {
+	case nil:
+		return ""
+	case string:
+		return v
+	default:
+		return strings.Trim(canonical(v), "\"")
+	}
 }
 
 // actLine is one line of the runner's JSON output.
@@ -1026,11 +1080,7 @@ func (c *run) jobOf(line *actLine) int {
 		return index
 	}
 	if job, dynamic := c.dynamic[line.JobID]; dynamic {
-		name := job.Name
-		if strings.Contains(name, "${{") {
-			name = job.ID
-		}
-		index := c.addJob(newJobState(job, name, line.Matrix))
+		index := c.addJob(newJobState(job, line.Matrix))
 		if index >= 0 {
 			c.keyed[key] = index
 		}

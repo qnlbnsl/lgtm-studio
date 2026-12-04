@@ -117,7 +117,10 @@ type RunAction struct {
 	// The registered repository folder whose push credential the machine may use.
 	FolderId string `protobuf:"bytes,8,opt,name=folder_id,json=folderId,proto3" json:"folder_id,omitempty"`
 	// The first run is attempt 1. Its single local retry is attempt 2.
-	Attempt       uint32 `protobuf:"varint,9,opt,name=attempt,proto3" json:"attempt,omitempty"`
+	Attempt uint32 `protobuf:"varint,9,opt,name=attempt,proto3" json:"attempt,omitempty"`
+	// The repository as owner/name, which the run names as GITHUB_REPOSITORY: the owner and name of
+	// the repository's GitHub remote, or "local/" and the repository's name without one.
+	Repository    string `protobuf:"bytes,10,opt,name=repository,proto3" json:"repository,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -213,6 +216,13 @@ func (x *RunAction) GetAttempt() uint32 {
 		return x.Attempt
 	}
 	return 0
+}
+
+func (x *RunAction) GetRepository() string {
+	if x != nil {
+		return x.Repository
+	}
+	return ""
 }
 
 // CancelActionRun stops a run. The command expires after 2 minutes.
@@ -685,7 +695,7 @@ var File_lgtm_link_v1_actions_proto protoreflect.FileDescriptor
 
 const file_lgtm_link_v1_actions_proto_rawDesc = "" +
 	"\n" +
-	"\x1algtm/link/v1/actions.proto\x12\flgtm.link.v1\"\x86\x02\n" +
+	"\x1algtm/link/v1/actions.proto\x12\flgtm.link.v1\"\xa6\x02\n" +
 	"\tRunAction\x12\x15\n" +
 	"\x06run_id\x18\x01 \x01(\tR\x05runId\x12#\n" +
 	"\rcheckout_path\x18\x02 \x01(\tR\fcheckoutPath\x12\x16\n" +
@@ -696,7 +706,11 @@ const file_lgtm_link_v1_actions_proto_rawDesc = "" +
 	"event_name\x18\x06 \x01(\tR\teventName\x12#\n" +
 	"\revent_payload\x18\a \x01(\fR\feventPayload\x12\x1b\n" +
 	"\tfolder_id\x18\b \x01(\tR\bfolderId\x12\x18\n" +
-	"\aattempt\x18\t \x01(\rR\aattempt\"(\n" +
+	"\aattempt\x18\t \x01(\rR\aattempt\x12\x1e\n" +
+	"\n" +
+	"repository\x18\n" +
+	" \x01(\tR\n" +
+	"repository\"(\n" +
 	"\x0fCancelActionRun\x12\x15\n" +
 	"\x06run_id\x18\x01 \x01(\tR\x05runId\"\x8d\x01\n" +
 	"\x10ActionRunStarted\x12\x15\n" +
