@@ -283,8 +283,8 @@ Stage 1 has no unticked lines of its own. Stage 2 holds 17 unticked lines. The o
       Where: Project lead. When: sprint 7, real since 2026-12-01 (commits 0fad1de1 and 9cba192e).
 - [x] Keep a text draft while switching conversations or reloading.
       Where: Message composer. When: works in the browser, needs no server.
-- [ ] Add or remove task and file references for a message.
-      Where: Message composer → Add a task or a file. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint A. The composer adds and removes task and statement references. It can also upload a file with a message. The picker still needs file references.
+- [x] Add or remove task and file references for a message.
+      Where: Message composer → Add a task or a file. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint A, and the [final gaps design](specs/2026-12-04-final-gaps-design.md) for files. The composer adds and removes task, statement and file references. A file reference points into the receiving agent's checkout. Real since 2026-12-04, checked by the paired check G9 and the real-server browser check of files and memory.
 - [x] Attach files or images, choose an original or smaller image, and open a sent image.
       Where: Message composer, Agent thread. When: Stage 2, part 8, [Extras of a conversation](specs/2026-12-02-conversation-extras-design.md).
 - [x] Change the conversation’s subscription, model, and effort and see context usage.
@@ -295,8 +295,8 @@ Stage 1 has no unticked lines of its own. Stage 2 holds 17 unticked lines. The o
       Where: Message composer, Agent actions. When: sprint 5 to stop, real since 2026-11-29, and sprint 6 to resume, real since 2026-12-01 (commits 0a85fca9 and fb78e60c).
 - [x] Read a worker’s conversation and go to its lead when direct replies are disabled.
       Where: Agent thread. When: sample mode only, by design. The owner keeps direct replies to workers, so the disabled state stays in sample mode (decided 2026-12-03).
-- [ ] Open the standalone Chat view and see the agent’s task, configuration, or peers.
-      Where: Chat. When: old engine only, no place in the rewrite yet.
+- [x] Open the standalone Chat view and see the agent’s task, configuration, or peers.
+      Where: Chat. When: the [final gaps design](specs/2026-12-04-final-gaps-design.md) retired the separate view. An old Chat address opens the agent's conversation, which shows its task, configuration and team. Real since 2026-12-04, checked by the real-server browser check of the roster (G2).
 - [x] Compact an agent’s conversation context.
       Where: Project lead, Agent thread → Agent actions. When: Stage 2, part 8, [Extras of a conversation](specs/2026-12-02-conversation-extras-design.md). The action is in the live agent menu when the agent is idle and its harness offers compaction.
 - [x] See a compaction notice when the harness compacts the conversation on its own.
@@ -343,12 +343,12 @@ Stage 1 has no unticked lines of its own. Stage 2 holds 17 unticked lines. The o
       Where: Navigation → Repositories, Project → Command center → Workers. When: sprint 7, and sprint 9 for the branch, real since 2026-12-01 (commits 0fad1de1, 9cba192e and d3870dca).
 - [x] Open a worker’s own page, read its conversation, message it, stop its reply, stop it, and resume it.
       Where: Agent thread. When: sprint 7, real since 2026-12-01 (commits 0fad1de1 and 9cba192e).
-- [ ] Compare agents by situation or table and filter by team.
-      Where: Agents. When: old engine only, no place in the rewrite yet.
-- [ ] Nudge an agent to ask for a status update.
-      Where: Agents. When: old engine only, no place in the rewrite yet.
-- [ ] Change an agent’s permission or model from the agent roster.
-      Where: Agents. When: old engine only, no place in the rewrite yet.
+- [x] Compare agents by situation or table and filter by team.
+      Where: Agents. When: the [final gaps design](specs/2026-12-04-final-gaps-design.md). Real since 2026-12-04, checked by the real-server browser check of the roster (G2).
+- [x] Nudge an agent to ask for a status update.
+      Where: Agents. When: the [final gaps design](specs/2026-12-04-final-gaps-design.md). A nudge is the owner's status question as a post. It joins a running turn and does not cancel it, and it wakes an idle agent. Real since 2026-12-04, checked by the paired check of the roster nudge and the real-server browser check of the roster (G3).
+- [x] Change an agent’s permission or model from the agent roster.
+      Where: Agents. When: the [final gaps design](specs/2026-12-04-final-gaps-design.md). A model applies from the agent's next turn. Real since 2026-12-04, checked by the real-server browser check of the roster (G3).
 
 ## Tasks and the board
 
@@ -589,8 +589,8 @@ Stage 1 has no unticked lines of its own. Stage 2 holds 17 unticked lines. The o
 
 ## Memories
 
-- [ ] See a sample memory-file edit in the lead’s tool output.
-      Where: Project lead → Tool output. When: After sprint 10: memories. The design of part 3 left it on 2026-12-01, since memories have no part after the move yet.
+- [x] See a sample memory-file edit in the lead’s tool output.
+      Where: Project lead → Tool output. When: the [final gaps design](specs/2026-12-04-final-gaps-design.md). The memory is the repository file `notes/MEMORY.md` in the lead's worktree, and its edit opens in Files. Real since 2026-12-04, checked by the real-server browser check of files and memory (G10).
 
 ## Project and service settings
 

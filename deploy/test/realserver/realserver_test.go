@@ -567,6 +567,26 @@ func (s *stack) controls(t *testing.T) http.Handler {
 		}
 		w.WriteHeader(http.StatusNoContent)
 	})
+	// POST /arguments writes the JSON body as the marker of every start that a call's
+	// arguments_file names, so a spec can pass on an identifier that it learned later.
+	mux.HandleFunc("POST /arguments", func(w http.ResponseWriter, r *http.Request) {
+		name := r.URL.Query().Get("name")
+		var arguments map[string]any
+		if !markerName(name) || json.NewDecoder(r.Body).Decode(&arguments) != nil {
+			http.Error(w, "The arguments need a valid name and a JSON object.", http.StatusBadRequest)
+			return
+		}
+		s.mu.Lock()
+		starts := slices.Clone(s.starts)
+		s.mu.Unlock()
+		for _, start := range starts {
+			if writeJSON(filepath.Join(s.markers, start+"-"+name), arguments) != nil {
+				http.Error(w, "Could not write the arguments.", http.StatusInternalServerError)
+				return
+			}
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
 	mux.HandleFunc("GET /record", func(w http.ResponseWriter, r *http.Request) {
 		name := r.URL.Query().Get("name")
 		if !markerName(name) {
