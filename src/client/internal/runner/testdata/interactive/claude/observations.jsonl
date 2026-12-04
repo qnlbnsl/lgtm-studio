@@ -1,0 +1,29 @@
+{"phase": "pin", "event": "pin", "adapter": "0.113.0", "program": "2.1.331"}
+{"phase": "pin", "event": "profile-seed", "keys": ["hasCompletedOnboarding", "theme", "projects.<worktree>.hasTrustDialogAccepted"], "signIn": "apiKeyHelper"}
+{"phase": "native-start", "event": "ready", "dialogs": [], "promptBox": true}
+{"phase": "native-start", "event": "idle-screen", "promptBox": true}
+{"phase": "native-start", "event": "killed", "signal": "SIGKILL"}
+{"phase": "native-start", "event": "hook", "hook": "SessionStart", "session": "session-1", "source": "startup"}
+{"phase": "native-start", "event": "hook", "hook": "UserPromptSubmit", "session": "session-1", "prompt": "Reply with exactly the single word PLUM"}
+{"phase": "native-start", "event": "hook", "hook": "StopFailure", "session": "session-1", "error": "reported"}
+{"phase": "recovery", "event": "ready", "dialogs": [], "promptBox": true}
+{"phase": "recovery", "event": "history", "promptsOnScreen": ["Reply with exactly the single word PLUM"]}
+{"phase": "recovery", "event": "idle-screen", "promptBox": true}
+{"phase": "recovery", "event": "closed", "command": "/exit", "exitCode": 0}
+{"phase": "recovery", "event": "hook", "hook": "SessionStart", "session": "session-1", "source": "resume"}
+{"phase": "recovery", "event": "hook", "hook": "UserPromptSubmit", "session": "session-1", "prompt": "Reply with exactly the single word FIG"}
+{"phase": "recovery", "event": "hook", "hook": "StopFailure", "session": "session-1", "error": "reported"}
+{"phase": "recovery", "event": "hook", "hook": "SessionEnd", "session": "session-1", "reason": "prompt_input_exit"}
+{"phase": "give-back", "event": "acp", "method": "session/resume", "resumeOffered": true, "loadOffered": true, "accepted": true, "promptStop": "end_turn", "session": "session-1"}
+{"phase": "give-back", "event": "transcript", "session": "session-1", "files": 1, "prompts": ["Reply with exactly the single word PLUM", "Reply with exactly the single word FIG", "Reply with exactly the single word PEAR"], "apiErrors": 2, "sessions": 1}
+{"phase": "acp-start", "event": "acp", "method": "session/new", "resumeOffered": true, "loadOffered": true, "accepted": true, "promptStop": "end_turn", "session": "session-2"}
+{"phase": "take-over", "event": "ready", "dialogs": [], "promptBox": true}
+{"phase": "take-over", "event": "history", "promptsOnScreen": ["Reply with exactly the single word LIME"]}
+{"phase": "take-over", "event": "idle-screen", "promptBox": true}
+{"phase": "take-over", "event": "closed", "command": "/exit", "exitCode": 0}
+{"phase": "take-over", "event": "hook", "hook": "SessionStart", "session": "session-2", "source": "resume"}
+{"phase": "take-over", "event": "hook", "hook": "UserPromptSubmit", "session": "session-2", "prompt": "Reply with exactly the single word KIWI"}
+{"phase": "take-over", "event": "hook", "hook": "StopFailure", "session": "session-2", "error": "reported"}
+{"phase": "take-over", "event": "hook", "hook": "SessionEnd", "session": "session-2", "reason": "prompt_input_exit"}
+{"phase": "take-over", "event": "acp", "method": "session/load", "resumeOffered": true, "loadOffered": true, "accepted": true, "replayedPrompts": ["Reply with exactly the single word LIME", "Reply with exactly the single word KIWI"], "session": "session-2"}
+{"phase": "take-over", "event": "transcript", "session": "session-2", "files": 1, "prompts": ["Reply with exactly the single word LIME", "Reply with exactly the single word KIWI"], "apiErrors": 1, "sessions": 1}
