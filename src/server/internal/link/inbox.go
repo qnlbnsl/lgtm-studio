@@ -599,6 +599,11 @@ func validAgentStartFailed(report *linkv1.AgentStartFailed) bool {
 		!validOptionalReportText(report.FirstCommit, 128) || !validReportText(report.GetErrorMessage(), diagnosticMessageLimit) {
 		return false
 	}
+	if report.GetAdapterRefusal() != "" &&
+		(report.GetReason() != linkv1.AgentReportReason_AGENT_REPORT_REASON_OTHER ||
+			!validReportText(report.GetAdapterRefusal(), diagnosticMessageLimit)) {
+		return false
+	}
 	switch report.Reason {
 	case linkv1.AgentReportReason_AGENT_REPORT_REASON_ADAPTER_MISSING,
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_START_REPORT_REFUSED,
@@ -710,6 +715,11 @@ func validHarnessInstallOutput(report *linkv1.HarnessInstallOutput) bool {
 
 func validHarnessDescribed(report *linkv1.HarnessDescribed) bool {
 	if report == nil || !runUUID.MatchString(report.CommandId) || !agentHarness(report.Harness) {
+		return false
+	}
+	if report.GetAdapterRefusal() != "" &&
+		(report.GetFailure() != linkv1.HarnessDescriptionFailure_HARNESS_DESCRIPTION_FAILURE_ADAPTER_MISSING ||
+			!validReportText(report.GetAdapterRefusal(), diagnosticMessageLimit)) {
 		return false
 	}
 	switch result := report.Result.(type) {

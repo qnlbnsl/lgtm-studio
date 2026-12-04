@@ -125,7 +125,9 @@ function MachineHarness({ machine, harness, choice, install }: { machine: Machin
     <h3 class="svc-seg-title">{machine.name}</h3>
     <dl class="dl">
       <dt>{t('harnesses.machine.sign_in')}</dt>
-      <dd class={cx(state.tone === 'success' && 'success-text', state.tone === 'warn' && 'warn-text', state.tone === 'error' && 'error-text')}>{state.word}</dd>
+      <dd class={cx(state.tone === 'success' && 'success-text', state.tone === 'warn' && 'warn-text', state.tone === 'error' && 'error-text')}>
+        {state.word}{choice?.adapterRefusal && <> · {choice.adapterRefusal}</>}
+      </dd>
       <dt>{t('harnesses.machine.version')}</dt>
       <dd>{version ? <span class="mono">{version}</span> : <span class="muted">{t(program ? 'harnesses.machine.not_reported' : 'harnesses.machine.not_found')}</span>}</dd>
       {harnessSettingsOffered() && choice && <>

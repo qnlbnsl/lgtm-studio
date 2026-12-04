@@ -103,6 +103,7 @@ and the frame `EndNow` keep their numbers in every version.
 - On 2026-12-04, issue 1904 amended revision 4 in place again with the same base. `WorkerState` gained `WORKER_STATE_WAITING`, `WorkerSummary` and `ReadWorkerResult` gained `wait`, and `tools.proto` gained the message `WorkerWait` and the enums `WorkerWaitKind` and `WorkerWaitAnswerer`.
 - On 2026-12-04, issues 118, 1819 and 1660 amended revision 4 in place with the same base. The link carries a screened vendor message on a failed start, turn or sign-in. It distinguishes an adapter's refused start report from an unavailable adapter, and it omits the display workspace outside the home folder.
 - On 2026-12-04, revision 4 was amended in place with the same base. The client includes screened workflow dispatch input descriptions in `DispatchInput.description` when it lists action files.
+- On 2026-12-04, revision 4 gained an adapter refusal diagnostic on `AgentStartFailed` and `HarnessDescribed` with the same base. The website receives the diagnostic on the failed start's thread and in `HarnessChoice`.
 - Every message, field and call has a comment that says what it is for.
 
 ## What a server must do beyond the messages

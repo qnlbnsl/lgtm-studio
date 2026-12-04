@@ -60,6 +60,7 @@ func (d *describer) Describe(ctx context.Context, commandID string, command *lin
 	switch {
 	case errors.Is(err, errGuardAdapter):
 		failure = linkv1.HarnessDescriptionFailure_HARNESS_DESCRIPTION_FAILURE_ADAPTER_MISSING
+		report.AdapterRefusal = guardAdapterRefusal(err)
 	case errors.Is(err, acpSignedOut):
 		failure = linkv1.HarnessDescriptionFailure_HARNESS_DESCRIPTION_FAILURE_SIGNED_OUT
 	}

@@ -455,6 +455,7 @@ func (f *OutgoingFilter) filterReport(event *linkv1.Event) (*linkv1.Event, error
 		}
 		f.omitKey(&report.AgentStartFailed.FirstCommit, 128)
 		report.AgentStartFailed.ErrorMessage = f.diagnostic(report.AgentStartFailed.GetErrorMessage())
+		report.AgentStartFailed.AdapterRefusal = f.diagnostic(report.AgentStartFailed.GetAdapterRefusal())
 	case *linkv1.Event_AgentEnded:
 		if report.AgentEnded == nil {
 			return nil, errInvalidReport
@@ -479,6 +480,7 @@ func (f *OutgoingFilter) filterReport(event *linkv1.Event) (*linkv1.Event, error
 		}
 	case *linkv1.Event_HarnessDescribed:
 		if described := report.HarnessDescribed; described != nil {
+			described.AdapterRefusal = f.diagnostic(described.GetAdapterRefusal())
 			f.screenDescription(described)
 		}
 	case *linkv1.Event_RequestAsked:

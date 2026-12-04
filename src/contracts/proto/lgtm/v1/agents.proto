@@ -699,6 +699,8 @@ message HarnessChoice {
   // The server combines the machine's report with the proof of the pinned harness. The
   // interactive run mode slice.
   InteractiveSupport interactive_support = 7;
+  // The guard's diagnostic when it refused the harness adapter.
+  string adapter_refusal = 8;
 }
 
 // HarnessDescription lists the choices reported by a harness adapter.

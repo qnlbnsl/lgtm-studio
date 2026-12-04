@@ -53,6 +53,22 @@ type guardProcess struct {
 var errGuardStart = errors.New("runner: guard could not start")
 var errGuardAdapter = errors.New("runner: adapter is missing or has changed")
 var errGuardAdapterWritable = fmt.Errorf("%w: an adapter file is group-writable or world-writable", errGuardAdapter)
+var errGuardAdapterLaunch = fmt.Errorf("%w: the launch or its environment is invalid", errGuardAdapter)
+var errGuardAdapterVerify = fmt.Errorf("%w: the guard could not verify or execute the adapter", errGuardAdapter)
+
+// guardAdapterRefusal returns the guard's fixed display text without any local error details.
+func guardAdapterRefusal(err error) string {
+	switch {
+	case errors.Is(err, errGuardAdapterWritable):
+		return "An adapter file is group-writable or world-writable."
+	case errors.Is(err, errGuardAdapterLaunch):
+		return "The adapter launch or its environment is invalid."
+	case errors.Is(err, errGuardAdapterVerify):
+		return "The guard could not verify or execute the adapter."
+	default:
+		return ""
+	}
+}
 
 const (
 	guardPrepared        = 'p'
@@ -101,7 +117,7 @@ func startGuard(ctx context.Context, spec guardSpec) (*guardProcess, error) {
 	}
 	env, ok := guardEnvironment(spec.Env, spec.Launch)
 	if !ok || !validGuardLaunch(spec.Launch) || !hasManagedCodexHome(spec.Launch) {
-		return nil, fmt.Errorf("%w: the launch or its environment is invalid", errGuardAdapter)
+		return nil, errGuardAdapterLaunch
 	}
 	lease, err := openGuardLease(spec.JournalPath, true)
 	if err != nil {
@@ -172,7 +188,7 @@ func startGuard(ctx context.Context, spec guardSpec) (*guardProcess, error) {
 	case guardAdapterWritable:
 		return nil, errGuardAdapterWritable
 	case guardAdapterFailed:
-		return nil, fmt.Errorf("%w: the guard could not verify or execute the adapter", errGuardAdapter)
+		return nil, errGuardAdapterVerify
 	case guardStarted:
 		var skipped [2]byte
 		if _, err := io.ReadFull(status.read, skipped[:]); err != nil {

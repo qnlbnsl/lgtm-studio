@@ -58,6 +58,7 @@ message lgtm.link.v1.HarnessDescribed
   2 harness string
   3 description lgtm.link.v1.HarnessDescription oneof=result
   4 failure lgtm.link.v1.HarnessDescriptionFailure oneof=result
+  5 adapter_refusal string
 message lgtm.link.v1.HarnessDescription
   1 adapter_version string
   2 signed_in bool
@@ -100,6 +101,7 @@ message lgtm.link.v1.AgentStartFailed
   5 first_commit string optional
   6 worktree_removed bool
   7 error_message string
+  8 adapter_refusal string
 message lgtm.link.v1.ThreadOutput
   1 agent_id string
   2 start_id string

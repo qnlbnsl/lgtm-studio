@@ -396,7 +396,9 @@ func validAgentReport(event *linkv1.Event) bool {
 		failed := report.AgentStartFailed
 		return failed != nil && validAgentIdentity(failed.GetAgentId(), failed.GetStartId(), failed.GetRunId()) &&
 			validStartFailureReason(failed.GetReason()) && validOptionalReportString(failed.FirstCommit, commitLimit) &&
-			validReportString(failed.GetErrorMessage(), runner.DiagnosticMessageLimit)
+			validReportString(failed.GetErrorMessage(), runner.DiagnosticMessageLimit) &&
+			(failed.GetAdapterRefusal() == "" || (failed.GetReason() == linkv1.AgentReportReason_AGENT_REPORT_REASON_OTHER &&
+				validReportString(failed.GetAdapterRefusal(), runner.DiagnosticMessageLimit)))
 	case *linkv1.Event_AgentEnded:
 		if report == nil {
 			return false
@@ -744,6 +746,11 @@ func validThreadOutput(output *linkv1.ThreadOutput) bool {
 
 func validHarnessDescribed(described *linkv1.HarnessDescribed) bool {
 	if !validLinkCommandID(described.GetCommandId()) || !describedHarness(described.GetHarness()) {
+		return false
+	}
+	if described.GetAdapterRefusal() != "" &&
+		(described.GetFailure() != linkv1.HarnessDescriptionFailure_HARNESS_DESCRIPTION_FAILURE_ADAPTER_MISSING ||
+			!validReportString(described.GetAdapterRefusal(), runner.DiagnosticMessageLimit)) {
 		return false
 	}
 	switch result := described.GetResult().(type) {

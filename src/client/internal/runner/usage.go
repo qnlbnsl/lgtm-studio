@@ -470,8 +470,8 @@ func usageLaunchFor(harness string, launch adapterLaunch) (adapterLaunch, bool) 
 }
 
 // readAccount reads the active sign-in of the describer's harness, and its limits when withLimits
-// is set. A read that fails finds nothing and returns no error, so that a signed-in description
-// still succeeds. Only a process group that could not be proven gone is an error.
+// is set. An unavailable account finds nothing, so that a signed-in description still succeeds.
+// An adapter refusal or a process group that could not be proven gone is an error.
 func (d *describer) readAccount(ctx context.Context, launch adapterLaunch, withLimits bool) (usageAccount, error) {
 	usage, ok := usageLaunchFor(d.harness, launch)
 	if !ok {
@@ -485,7 +485,7 @@ func (d *describer) readAccount(ctx context.Context, launch adapterLaunch, withL
 			return err
 		})
 		switch {
-		case errors.Is(err, errGuardUnproved):
+		case errors.Is(err, errGuardUnproved), errors.Is(err, errGuardAdapter):
 			return usageAccount{}, err
 		case err != nil:
 			return usageAccount{}, nil
@@ -532,7 +532,7 @@ func (d *describer) attachUsage(ctx context.Context, launch adapterLaunch, descr
 // checkStartAccount checks the account that the server bound a new start to, before the start's
 // process is launched and its first prompt written. A start without a binding and a resume are
 // not checked: a resume keeps its original binding. A different account, or one that cannot be
-// verified, fails the start with account changed. It returns startPrepared when the start may go on.
+// verified, fails the start with account changed. A guard refusal records its cause separately.
 func (r *Runner) checkStartAccount(ctx context.Context, l *lead, request *linkv1.StartAgent) linkv1.AgentReportReason {
 	if request.AccountId == nil || request.ResumeSessionId != nil || r.opts.keeperCheckout != nil {
 		return startPrepared
@@ -561,6 +561,13 @@ func (r *Runner) checkStartAccount(ctx context.Context, l *lead, request *linkv1
 		launch.SignIn = r.accountSignIn(l)
 	}
 	account, err := d.readAccount(ctx, launch, false)
+	if errors.Is(err, errGuardAdapter) {
+		l.accountRefusal = guardAdapterRefusal(err)
+		if l.accountRefusal == "" {
+			l.accountRefusal = "The guard refused the adapter."
+		}
+		return reasonOther
+	}
 	if err != nil {
 		return startupReason(err)
 	}
