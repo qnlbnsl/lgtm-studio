@@ -343,9 +343,19 @@ export function Menu({ trigger, items, align = 'start', side = 'bottom', class: 
 export interface DialogProps {
   title: string; onClose: () => void; children?: ComponentChildren; foot?: ComponentChildren; size?: string | undefined;
   onSubmit?: ((e: Event) => unknown) | undefined;
+  /** A dialog that belongs to the page it opened on closes when the address changes. */
+  closeOnNavigation?: boolean;
 }
-export function Dialog({ title, onClose, children, foot, size, onSubmit }: DialogProps) {
+export function Dialog({ title, onClose, children, foot, size, onSubmit, closeOnNavigation }: DialogProps) {
   const ref = useRef<HTMLDivElement>(null);
+  const closing = useRef(onClose);
+  closing.current = onClose;
+  useEffect(() => {
+    if (!closeOnNavigation) return;
+    const close = () => closing.current();
+    addEventListener('hashchange', close);
+    return () => removeEventListener('hashchange', close);
+  }, [closeOnNavigation]);
   useEffect(() => {
     const prev = document.activeElement as HTMLElement | null;
     // The page behind a dialog is inert, so the keyboard and a screen reader stay inside the dialog.

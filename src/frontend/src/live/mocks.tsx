@@ -140,7 +140,7 @@ export function Display({ selection, title = t('live.mocks.display.recorded_prev
 }
 
 export function openDisplay(selection: DisplaySelection, title: string): void { openDialog({ type: 'engine-display', selection, title }); }
-registerDialog('engine-display', ({ d }) => <Dialog title={d.title} onClose={closeDialog}>
+registerDialog('engine-display', ({ d }) => <Dialog title={d.title} onClose={closeDialog} closeOnNavigation>
   <Display key={JSON.stringify(d.selection)} selection={d.selection} title={d.title} action="Open display" />
 </Dialog>);
 export const searchText = (records: unknown): any => maps().mapSearchText(records);

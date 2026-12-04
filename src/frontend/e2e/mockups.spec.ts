@@ -293,3 +293,16 @@ check('the repository shows projects changing a screen and the recorded design f
   await expect(editor).toHaveAttribute('sandbox', /allow-same-origin/);
   expect(site.peer.callsOf('openDesignEditor')[0]?.body).toMatchObject({ repositoryId: repository.id, projectId: '' });
 });
+
+check('the design editor closes on a change of address, and the bell takes the next click', async ({ page, site }) => {
+  await page.goto(site.origin + '/#' + repositoryDesign);
+  await nav(page).getByRole('link', { name: 'Design file', ...exact }).click();
+  await page.getByRole('button', { name: 'Create design file', ...exact }).click();
+  await page.getByRole('button', { name: 'Open in OpenPencil', ...exact }).click();
+  await expect(page.getByRole('dialog').locator('iframe')).toHaveAttribute('src', display + '/editor');
+  await page.evaluate(() => { location.hash = '#/home'; });
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect.poll(() => site.peer.callsOf('releaseMockFrame').some(({ body }) => body.id === 'editor')).toBe(true);
+  await page.locator('.topbar .bell').click();
+  await expect(page.getByRole('menu')).toBeVisible();
+});
