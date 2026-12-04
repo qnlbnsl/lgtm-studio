@@ -117,12 +117,32 @@ func privateHarnessFolder(path string) (string, error) {
 	case !errors.Is(err, os.ErrExist):
 		return "", errHarnessHome
 	}
-	var stat unix.Stat_t
-	if unix.Lstat(path, &stat) != nil || stat.Mode&unix.S_IFMT != unix.S_IFDIR ||
-		stat.Mode&0o777 != 0o700 || int(stat.Uid) != os.Geteuid() {
+	if !isPrivateHarnessFolder(path) {
 		return "", errHarnessHome
 	}
 	return path, nil
+}
+
+func isPrivateHarnessFolder(path string) bool {
+	var stat unix.Stat_t
+	return unix.Lstat(path, &stat) == nil && stat.Mode&unix.S_IFMT == unix.S_IFDIR &&
+		stat.Mode&0o777 == 0o700 && int(stat.Uid) == os.Geteuid()
+}
+
+// hasManagedCodexHome keeps a Codex launch from falling back to the user's own home.
+func hasManagedCodexHome(launch adapterLaunch) bool {
+	if launch.Harness != codexHarness {
+		return true
+	}
+	if launch.SignIn == nil || !cleanSandboxPath(launch.SignIn.Home) {
+		return false
+	}
+	home := launch.SignIn.Home
+	parent := filepath.Dir(home)
+	if launch.Sandbox != nil && parent != filepath.Join(launch.Sandbox.StateFolder, harnessHomesName) {
+		return false
+	}
+	return filepath.Base(parent) == harnessHomesName && isPrivateHarnessFolder(parent) && isPrivateHarnessFolder(home)
 }
 
 // harnessHomes returns the folder harness-homes of the state folder, made when it is missing.

@@ -18048,6 +18048,18 @@ Where: the real project view in `src/frontend/src/app.tsx` (`RealProjectShell` a
 Repaired on 2026-12-01: a link of a repository's Projects widget now shows the End result on a phone, and the button to show or hide the lead's conversation stays in the row of views; the check no longer depends on its helper's one reading of the button.
 Closed on 2026-12-02: the repair of 2026-12-01 holds. A link of a repository's Projects widget chooses the End result view on a phone (`center.tsx`), and the check asserts the End result and the button that shows or hides the lead's conversation directly. In the full browser suite of 2026-12-02 the check passed on the desktop and the phone projects.
 
+## 1850. A Codex session depends on the owner's own Codex configuration
+
+Found on 2026-12-01 by the builder of sprint 8's client item. State: open, item 1 for part 6 of stage 2.
+Codex merges the table `lgtm` of the client's configuration key by key over the owner's own, so the owner's keys such as `enabled`, `enabled_tools` or `url` still apply.
+The owner's other tool servers stay in every Codex session.
+In the mode "Automatic review", Codex's own reviewer decides some approvals, and which requests still reach the client is not verified with a real Codex.
+What must hold: a Codex session gets exactly LGTM Studio's tools, and the approvals that reach the client in "Automatic review" are known.
+Where: `src/client/internal/runner/acp.go` and `harness_profile.go`; sprint B of `docs/specs/2026-12-02-server-holds-every-sign-in-design.md`.
+It does not block the move.
+
+Closed on 2026-12-04: The Codex launch requires the agent's managed home. The client replaces its configuration before each start and keeps the tool servers granted by LGTM Studio. The verification of Codex's own reviewer remains open as issue 1899.
+
 ## 1851. One refused model failed the whole description of Claude Code
 
 Found on 2026-12-01 by check E7 of sprint 10. State: closed.
@@ -18080,6 +18092,18 @@ What must hold: a Codex agent runs shell commands at every level that allows the
 Where: the Codex pins in `src/client/internal/runner/adapter_pins_codex.go`. The client could store Codex's bubblewrap beside `codex`, as it stores `codex-code-mode-host` since the repair of issue 1852, or the guide could require bubblewrap on a Linux machine. The isolation work after the move uses bubblewrap as well.
 Closed on 2026-12-01: the client now pins the bubblewrap of the Codex release 0.172.0 for Linux on x86_64 and ARM64, and stores it as `bwrap` beside `codex` in the same entry of the adapter cache. macOS uses Seatbelt and gets none. Codex 0.172.0 runs a bubblewrap from the search path when there is one, and otherwise its bundled one (`codex-rs/linux-sandbox/src/launcher.rs`, lines 149 to 161). It looks for the bundled one in `codex-resources/bwrap` beside its program, in `codex-resources/bwrap` one folder up, and as `bwrap` beside its program (`codex-rs/linux-sandbox/src/bundled_bwrap.rs`, lines 124 to 139). So no subfolder is needed. The check is `TestCodexEntryCarriesBubblewrapOnLinux`, which failed before the repair, and `TestCodexHostInstalledBesideCodex` now installs both companions. Check E7 then ran a Claude Code lead at "Full access" with a Codex worker at "Automatic review" on a machine without bubblewrap. The worker wrote its file, ran `git status --short` and answered `?? e7.txt`.
 
+## 1855. A Codex agent reads the owner's global Codex instructions and skills
+
+Found on 2026-12-01 by check E7 of sprint 10. State: open, for part 6 of stage 2.
+Codex reads `AGENTS.override.md` or `AGENTS.md` and the skills from its home folder, and no setting turns that off.
+Two Codex workers began by naming the owner's own global instructions.
+Part 6 gives each Codex agent a home folder of its own.
+What must hold: an agent follows its role text, and the owner's own harness files apply only as the owner chooses.
+Where: `src/client/internal/runner/harness_profile.go`; sprint B of `docs/specs/2026-12-02-server-holds-every-sign-in-design.md`.
+It does not block the move.
+
+Closed on 2026-12-04: Codex loads its managed home. Each start removes both global instruction filenames and replaces the owned skills with the files assigned to the start. The role and guardrail instructions reach the system prompt. A resume keeps its conversation.
+
 ## 1856. A Codex agent has no `rg`, which a Codex package puts on its search path
 
 Found on 2026-12-01 by check E7 of sprint 10. State: closed.
@@ -18087,6 +18111,19 @@ What happens: a Codex worker listed files with `rg`, and the command failed with
 What must hold: a Codex agent finds the tools that Codex's own install gives it.
 Where: the Codex pins in `src/client/internal/runner/adapter_pins_codex.go` and the agent's environment in `harness_profile.go`. The client could pin ripgrep from the Codex release and put its folder on the agent's search path, or the guide could list `rg` as a requirement of a machine.
 Closed on 2026-12-02: the client pins the ripgrep 15.2.0 archives that Codex 0.172.0's own package pins (`scripts/codex_package/rg`), for Linux on x86_64 and ARM64 and for macOS on ARM64, and stores `rg` alone in an entry of its own. The guard puts that folder first on a Codex adapter's search path, and Codex passes the search path on to an agent's commands. The checks are `TestCodexPinsCarryRipgrep`, `TestCodexSearchPathHoldsRipgrep` and `TestCodexPartsInstall`. No run with a real Codex has checked it yet.
+
+## 1857. Codex's sandbox leaves empty `.git`, `.codex` and `.agents` folders in `/tmp`
+
+Found on 2026-12-01 while 34 tests of `src/linktest` failed. State: open, for part 12 of stage 2.
+Codex 0.172.0 protects these names in every writable root of its sandbox and makes an empty mount point for a missing one.
+It removes them after the command, but not when Codex kills its launcher, and `/tmp` is a writable root of every turn below "Full access".
+A folder that holds `.git` makes the harness scan refuse every program below it.
+A test that needs `/tmp` without a `.git` entry is therefore not reliable on a machine that runs Codex agents.
+What must hold: an agent's sandbox leaves no file outside the agent's own folders.
+Where: `src/client/internal/runner/harness_profile.go`; `docs/specs/2026-12-02-isolation-of-agents-design.md`.
+It does not block the move.
+
+Closed on 2026-12-04: The Linux sandbox mounts the private temporary folder of the start at `/tmp`. The guard removes it after proving the process group ended, and client recovery removes a folder left by an ended start. Creation and cleanup refuse a redirected temporary parent. On macOS, the temporary environment variables name the start's own folder as the Seatbelt design specifies.
 
 ## 1858. Two app tests of outgoing screening fail on the inventory of harnesses
 

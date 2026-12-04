@@ -94,7 +94,7 @@ func startGuard(ctx context.Context, spec guardSpec) (*guardProcess, error) {
 		return nil, errGuardStart
 	}
 	env, ok := guardEnvironment(spec.Env, spec.Launch)
-	if !ok || !validGuardLaunch(spec.Launch) {
+	if !ok || !validGuardLaunch(spec.Launch) || !hasManagedCodexHome(spec.Launch) {
 		return nil, errGuardAdapter
 	}
 	lease, err := openGuardLease(spec.JournalPath, true)
@@ -151,8 +151,6 @@ func startGuard(ctx context.Context, spec guardSpec) (*guardProcess, error) {
 			process.result = errGuardUnproved
 		} else {
 			process.commandSucceeded = err == nil
-			// The start's temporary folder goes after the proof of the end (stage 2, part 12, rule 23).
-			removeSandboxTemp(spec.Launch)
 		}
 		close(process.done)
 	}()
@@ -415,6 +413,8 @@ func superviseGuard(handoff guardHandoff, record guardJournal, control, status, 
 	if !validGuardLease(handoff.JournalPath, lease) || writeGuardJournal(handoff.JournalPath, record) != nil {
 		return 1
 	}
+	// The guard still owns the lease. Cleanup also runs when the caller has already exited.
+	removeSandboxTemp(handoff.Launch)
 	// Only now can the kernel reuse the leader's process identifier. On macOS
 	// terminate reaped the leader already, and Wait only releases what is left.
 	_ = cmd.Wait()
@@ -501,7 +501,7 @@ func runGuardLeader(handoff guardHandoff, gate, status, dir *os.File) int {
 	launch := handoff.Launch
 	env, ok := guardEnvironment(handoff.Env, launch)
 	methodEnv, methodOK := methodEnvironment(launch)
-	if !ok || !methodOK || !validGuardLaunch(launch) || unix.Fchdir(int(dir.Fd())) != nil {
+	if !ok || !methodOK || !validGuardLaunch(launch) || !hasManagedCodexHome(launch) || unix.Fchdir(int(dir.Fd())) != nil {
 		writeGuardByte(status, guardAdapterFailed)
 		return 1
 	}

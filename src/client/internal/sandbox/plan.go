@@ -143,10 +143,13 @@ func NewPlan(spec Spec) (*Plan, error) {
 			plan.Close()
 		}
 	}()
-	for _, folder := range []string{Folder(spec.StateFolder), HomeFolder(spec.StateFolder), plan.TempFolder} {
+	for _, folder := range []string{Folder(spec.StateFolder), HomeFolder(spec.StateFolder)} {
 		if err := prepareFolder(folder); err != nil {
 			return nil, err
 		}
+	}
+	if err := prepareTempFolder(spec.StateFolder, plan.TempFolder); err != nil {
+		return nil, err
 	}
 	realHome, realState := resolvePath(spec.Home), resolvePath(spec.StateFolder)
 
