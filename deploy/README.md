@@ -42,7 +42,9 @@ deploy/stack-service.sh client
   stack's passwords and keys, so keep it private. Remove an old backup
   folder by hand.
 - **restore**: It replaces the volume and the state folder with the backup and
-  starts the service. It also works after both were removed.
+  starts the service. Use it to recover the matching stack files after a loss.
+  See [Recover when saved history has rolled back](#recover-when-saved-history-has-rolled-back)
+  if machines have connected since the backup was taken.
 - **client**: It runs `deploy/install-client.sh` against the everyday stack,
   with any arguments you add. Run it again to update the client. An update
   keeps the client's state folder, its machine key, its repositories and its
@@ -111,8 +113,18 @@ state setting. Remove that project's state directory as its owner or an
 administrator, then run `deploy/up.sh` again.
 
 Keep both the PostgreSQL volume and the state directory after the stack has
-held data. Deleting either can make the data unusable. This version has no
-rollback procedure.
+held data. Deleting either can make the data unusable.
+
+## Recover when saved history has rolled back
+
+Restoring the server database or a client state folder to an earlier point is unsupported.
+The server and client record the events and commands they have already processed.
+Rolling back either history can cause a refusal to connect or repeat work that already ran.
+
+After a server rollback, remove and re-enroll every affected machine.
+Review the restored machine list and remove any enrollment that had already been revoked.
+After a client rollback, remove and re-enroll that machine with fresh state.
+Follow [Remove the client or join again](#remove-the-client-or-join-again) for each affected machine.
 
 ## What the host needs
 
@@ -466,9 +478,9 @@ compatible client with the saved state once it has written revision 2
 receipts.
 
 For a revision mismatch, install a compatible client and keep its state.
-For damaged client history, restore the original saved client history or
-remove the machine and enroll it again with fresh state. Keep backups and
-credentials private throughout recovery.
+For damaged client history, recover the complete history from immediately before
+the damage or remove the machine and enroll it again with fresh state. Keep backups
+and credentials private throughout recovery.
 
 ### Linux service and logs
 
