@@ -490,3 +490,13 @@ filesTest('a machine that is not connected leaves the listing in place and says 
   await expect(page.locator('.fx-note')).toHaveCount(0);
   await expect(row(page, 'README.md')).toBeVisible();
 });
+
+filesTest('Tab leaves the Files editor and its keyboard focus is visible', async ({ page, site }) => {
+  await openFiles(page, site.origin, '?f=README.md');
+  const editor = page.getByRole('textbox', { name: /Contents of README.md/i });
+  await editor.focus();
+  await expect(editor).toBeFocused();
+  await expect.soft(page.locator('.cm-editor')).toHaveCSS('outline-width', '2px', { timeout: 1000 });
+  await page.keyboard.press('Tab');
+  await expect(editor).not.toBeFocused({ timeout: 1000 });
+});

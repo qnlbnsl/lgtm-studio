@@ -58,13 +58,15 @@ Other scripts:
 - `pnpm --filter @lgtm/frontend build` writes the finished page to `dist/`.
 - `pnpm --filter @lgtm/frontend typecheck` checks the types with the repository's pinned compiler.
 
-## What it reads from `design/mock/`
+## Where its sample files and fonts are
 
-The website has its own stylesheets, in `src/css/`.
-It still reads four things from `design/mock/`: the fonts, the CodeMirror bundle, the generated `workflow-contracts.js`, and the default workflow in `design/mock/workflows/`.
-It serves the sprint plans from `design/mock/plans/`.
-The Vite set-up in `vite.config.ts` allows those folders and names `design/mock/` as `@mock`.
-These files must move here before the older mock can be removed.
+The website reads nothing from `design/mock/` since 2026-12-04.
+Its stylesheets are in `src/css/`.
+The default workflow of the sample data and the generated `workflow-contracts.js` are in `assets/`.
+The sprint plans of the sample data are in `assets/public/plans/`, and Vite serves that folder at the root of the website.
+The fonts are in `assets/public/fonts/`, as symbolic links to `third_party/inter` and `third_party/jetbrains-mono`, so each font is served with its licence file.
+The editor imports the CodeMirror bundle from `third_party/codemirror`.
+Two older import names that start with `@mock/` remain in `src/workflow-contracts.ts` and `src/screens/design.tsx`, and `vite.config.ts` points them at the files above.
 
 ## Rules for the code
 

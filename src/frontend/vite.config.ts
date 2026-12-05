@@ -1,43 +1,25 @@
 // The Vite set-up of the website.
-// The fonts, CodeMirror, the plans and the default workflow are still in design/mock/,
-// so the website reads them from there until they move here.
 import { defineConfig, type Plugin } from 'vite';
 import preact from '@preact/preset-vite';
 import { execFileSync } from 'node:child_process';
-import { chmodSync, createReadStream, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { hostname, networkInterfaces } from 'node:os';
-import { readFile } from 'node:fs/promises';
-import { dirname, extname, join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = resolve(here, '../..');
-const mock = resolve(repo, 'design/mock');
-
-// The pages a sprint's Plan tab opens in a frame, served from design/mock/plans/ at the same
-// relative address the mock uses.
-const SHARED = ['plans'];
-const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json' };
-function mockFolders(): Plugin {
+function websiteAssets(): Plugin {
   return {
-    name: 'lgtm-mock-folders',
-    configureServer(server) {
-      server.middlewares.use((req, res, next) => {
-        const path = decodeURIComponent((req.url || '').split('?')[0] || '');
-        const dir = SHARED.find((d) => path.startsWith(`/${d}/`));
-        if (!dir) return next();
-        const file = resolve(mock, '.' + path);
-        if (!file.startsWith(join(mock, dir) + '/') || !existsSync(file) || !statSync(file).isFile()) return next();
-        res.setHeader('Content-Type', TYPES[extname(file)] || 'application/octet-stream');
-        createReadStream(file).pipe(res);
-      });
-    },
-    async generateBundle() {
-      for (const dir of SHARED) {
-        for (const name of readdirSync(join(mock, dir))) {
-          this.emitFile({ type: 'asset', fileName: `${dir}/${name}`, source: await readFile(join(mock, dir, name)) });
-        }
-      }
+    name: 'lgtm-website-assets',
+    config({ root = here }) {
+      return {
+        publicDir: resolve(root, 'assets/public'),
+        resolve: { alias: {
+          '@mock/css/tokens.css?url': resolve(root, 'src/css/tokens.css?url'),
+          '@mock/vendor/workflow-contracts.js': resolve(root, 'assets/workflow-contracts.js'),
+        } },
+      };
     },
   };
 }
@@ -73,8 +55,7 @@ const server = process.env.LGTM_SERVER_BEHIND || 'http://127.0.0.1:4180';
 const behind = { '/lgtm.v1.': { target: server }, '/frames/': { target: server } };
 
 export default defineConfig({
-  plugins: [preact(), mockFolders()],
-  resolve: { alias: { '@mock': mock } },
+  plugins: [preact(), websiteAssets()],
   server: {
     host: '0.0.0.0',
     port: 4179,
@@ -83,7 +64,7 @@ export default defineConfig({
     ...(https ? { https } : {}),
     fs: {
       strict: true,
-      allow: [here, mock, resolve(repo, 'src/contracts'), resolve(repo, 'src/mock-server'), resolve(repo, 'design/fonts'), resolve(repo, 'third_party/inter'), resolve(repo, 'third_party/jetbrains-mono'), resolve(repo, 'third_party/codemirror'), resolve(repo, 'node_modules')],
+      allow: [here, resolve(repo, 'src/contracts'), resolve(repo, 'src/mock-server'), resolve(repo, 'third_party/inter'), resolve(repo, 'third_party/jetbrains-mono'), resolve(repo, 'third_party/codemirror'), resolve(repo, 'node_modules')],
     },
   },
   preview: { proxy: behind, ...(https ? { https } : {}) },
