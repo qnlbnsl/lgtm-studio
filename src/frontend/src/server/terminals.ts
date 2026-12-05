@@ -17,7 +17,7 @@ import {
 import { notify, update } from '../lib';
 import { t } from '../texts';
 import { offers } from './api';
-import { actionOptions, agentHandoffBlocksInput, requestKey } from './agent-actions';
+import { actionOptions, agentHandoffPending, requestKey } from './agent-actions';
 import { currentLead } from './agent-records';
 import { agentInputFence } from './interactive';
 import { captureSession, expireSession, followWatch, reason, type SessionScope, type WatchFeed } from './sync';
@@ -244,7 +244,7 @@ export function attach(terminalId: string, offset: bigint, sink: Sink): Attachme
     const agentId = terminal.agentId;
     if (!agentId) return null;
     const agent = currentLead(scope, agentId)?.agent;
-    if (!agent || agentHandoffBlocksInput(scope, agentId, agent.controlRevision)) return undefined;
+    if (!agent || agentHandoffPending(scope, agentId)) return undefined;
     return agentInputFence(agent);
   };
 
