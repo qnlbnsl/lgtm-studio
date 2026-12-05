@@ -35,6 +35,7 @@ message lgtm.link.v1.Command
   59 delete_sign_in_credentials lgtm.link.v1.DeleteSignInCredentials oneof=action
   60 push_branch lgtm.link.v1.PushBranch oneof=action
   61 push_checkout lgtm.link.v1.PushCheckout oneof=action
+  62 close_when_idle lgtm.link.v1.CloseWhenIdle oneof=action
 message lgtm.link.v1.CommandResult
   1 command_id string
   2 attempt uint32

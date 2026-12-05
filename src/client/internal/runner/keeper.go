@@ -936,6 +936,8 @@ func (k *keeper) command(command *keeperv1.AgentCommand) {
 		cmd.Action = &linkv1.Command_SetChoices{SetChoices: c.SetChoices}
 	case *keeperv1.AgentCommand_Compact:
 		cmd.Action = &linkv1.Command_Compact{Compact: c.Compact}
+	case *keeperv1.AgentCommand_CloseWhenIdle:
+		cmd.Action = &linkv1.Command_CloseWhenIdle{CloseWhenIdle: c.CloseWhenIdle}
 	}
 	run, err := k.inner.Admit(cmd, nil)
 	if err != nil || run == nil {

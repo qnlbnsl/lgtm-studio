@@ -529,6 +529,8 @@ func (r *Runner) admitNative(cmd *linkv1.Command, l *lead, canStart func() bool)
 		return r.admitNativeSteer(l, action.Steer, canStart)
 	case *linkv1.Command_AnswerRequest:
 		return r.admitNativeAnswer(l, action.AnswerRequest, canStart)
+	case *linkv1.Command_CloseWhenIdle:
+		return r.admitNativeClose(l, action.CloseWhenIdle, canStart)
 	case *linkv1.Command_StopAgent:
 		request := action.StopAgent
 		return r.action(func(ctx context.Context) (linkv1.CommandOutcome, error) {

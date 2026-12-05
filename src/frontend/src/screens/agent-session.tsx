@@ -1,22 +1,20 @@
 import { useEffect, useState } from 'preact/hooks';
-import { AgentControl, AgentState, type Agent } from '@lgtm/api/agents';
+import { AgentState, type Agent } from '@lgtm/api/agents';
 import { ClientState } from '@lgtm/api/clients';
 import { RunMode } from '@lgtm/api/harness_settings';
 import * as act from '../actions';
 import { byId } from '../data';
 import { Icon, cx } from '../lib';
-import { agentHandoffPending, giveBackAgentOnServer, takeOverAgentOnServer } from '../server/agent-actions';
+import { agentHandoffPending, changeAgentRunModeOnServer } from '../server/agent-actions';
 import { currentChoices, currentLead, currentMachine, retainedAgent } from '../server/agent-records';
-import { activeSession, canTakeAgent } from '../server/interactive';
+import { activeSession, canTakeAgent, modeChangeFailed as failed, modeChanging as moving } from '../server/interactive';
 import { captureSession, type SessionScope } from '../server/sync';
 import { attachmentOf, TerminalState, type Place, type Terminal } from '../server/terminals';
 import { t } from '../texts';
 import type { State } from '../types';
 import { Menu } from '../ui';
 
-type Handoff = { scope: SessionScope; agentId: string; kind: 'take' | 'back'; receipt?: bigint };
-const moving = (control: AgentControl) => control === AgentControl.TAKING_OVER || control === AgentControl.GIVING_BACK;
-const failed = (control: AgentControl) => control === AgentControl.TAKE_OVER_FAILED || control === AgentControl.GIVE_BACK_FAILED;
+type Handoff = { scope: SessionScope; agentId: string; kind: 'take' | 'back'; sent?: boolean };
 
 /** The server's agent and terminal watches drive the controls. The calling page remembers which attachment to claim. */
 export function useAgentSessions(s: State, place: Place, list: readonly Terminal[] | undefined, select: (id: string) => void) {
@@ -35,26 +33,27 @@ export function useAgentSessions(s: State, place: Place, list: readonly Terminal
   const busy = (agentId: string) => !!requestFor(agentId) || (!!scope && agentHandoffPending(scope, agentId));
   const mayTake = (agent: Agent) => !!scope && online(agent) && canTakeAgent(agent, currentChoices(scope) ?? []);
   const openFor = (agentId: string) => open.find((terminal) => terminal.agentId === agentId);
-  const settle = (intent: Handoff, receipt?: bigint) => setRequests((current) => {
+  const settle = (intent: Handoff, sent?: boolean) => setRequests((current) => {
     if (current.get(intent.agentId) !== intent) return current;
     const next = new Map(current);
-    if (receipt === undefined) next.delete(intent.agentId);
-    else next.set(intent.agentId, { ...intent, receipt });
+    if (!sent) next.delete(intent.agentId);
+    else next.set(intent.agentId, { ...intent, sent });
     return next;
   });
 
   useEffect(() => {
     for (const intent of requests.values()) {
       if (!scope || intent.scope !== scope) { settle(intent); continue; }
-      if (intent.receipt === undefined) continue;
+      if (!intent.sent) continue;
       const watched = currentLead(scope, intent.agentId);
       if (!watched) continue;
       const agent = watched.agent;
       if (agent && activeSession(agent)) {
-        if (agent.controlRevision < intent.receipt) continue;
+        if (moving(agent)) continue;
+        const target = intent.kind === 'take' ? RunMode.INTERACTIVE : RunMode.ACP;
+        if (agent.runMode !== target && !failed(agent)) continue;
         if (intent.kind === 'take') {
-          if (moving(agent.control)) continue;
-          if (agent.control === AgentControl.OWNER) {
+          if (agent.runMode === RunMode.INTERACTIVE) {
             const terminal = openFor(agent.id);
             const attachment = terminal && attachmentOf(terminal.id);
             if (!terminal || !attachment || attachment.state === 'attaching' || attachment.state === 'reconnecting') continue;
@@ -69,14 +68,12 @@ export function useAgentSessions(s: State, place: Place, list: readonly Terminal
     }
   });
 
-  const send = async (agent: Agent, runMode?: RunMode) => {
+  const send = async (agent: Agent, runMode: RunMode) => {
     if (!scope || !scope.isCurrent() || busy(agent.id)) return;
-    const intent: Handoff = { scope, agentId: agent.id, kind: runMode === undefined ? 'take' : 'back' };
+    const intent: Handoff = { scope, agentId: agent.id, kind: runMode === RunMode.INTERACTIVE ? 'take' : 'back' };
     setRequests((current) => new Map(current).set(agent.id, intent));
-    const reply = runMode === undefined
-      ? await takeOverAgentOnServer(scope, agent.id, agent.controlRevision)
-      : await giveBackAgentOnServer(scope, agent.id, agent.controlRevision, runMode);
-    settle(intent, reply?.controlRevision);
+    const reply = await changeAgentRunModeOnServer(scope, agent.id, runMode);
+    settle(intent, reply !== undefined);
   };
   const take = (agent: Agent) => act.confirm({
     title: t('live.terminal.live_terminal_tab.take_over_agent_session'),
@@ -87,13 +84,12 @@ export function useAgentSessions(s: State, place: Place, list: readonly Terminal
       t('interactive.agent_is_told', { name: agent.name }),
     ],
     danger: agent.runMode !== RunMode.INTERACTIVE && agent.state === AgentState.WORKING,
-    onConfirm: () => void send(agent),
+    onConfirm: () => void send(agent, RunMode.INTERACTIVE),
   });
   const give = (agent: Agent) => act.confirm({
     title: t('interactive.give_back'),
     body: t('interactive.give_back_wait', { name: agent.name }),
     action: t('interactive.resume_acp'), danger: false,
-    second: { action: t('interactive.keep_interactive'), onConfirm: () => void send(agent, RunMode.INTERACTIVE) },
     onConfirm: () => void send(agent, RunMode.ACP),
   });
 
@@ -105,17 +101,16 @@ export function useAgentSessions(s: State, place: Place, list: readonly Terminal
     const pending = requestFor(agent.id);
     const attached = terminal ? attachmentOf(terminal.id) : undefined;
     const ownsInput = attached?.acceptsInput();
-    const { control } = agent;
-    if (busy(agent.id) || moving(control)) {
+    const interactive = agent.runMode === RunMode.INTERACTIVE;
+    if (busy(agent.id) || moving(agent)) {
       return <div class="term-bar" role="status"><Icon name="loader-circle" size={14} class="term-spin" />
-        <span class="grow">{t(pending?.kind === 'back' || control === AgentControl.GIVING_BACK
-          ? 'interactive.giving_back' : 'interactive.taking_over', names)}</span>
+        <span class="grow">{t(pending ? (pending.kind === 'back' ? 'interactive.giving_back' : 'interactive.taking_over')
+          : interactive ? 'interactive.giving_back' : 'interactive.taking_over', names)}</span>
       </div>;
     }
-    if (control === AgentControl.OWNER && !ownsInput) return null;
-    const error = control === AgentControl.TAKE_OVER_FAILED ? t('interactive.take_failed', names)
-      : control === AgentControl.GIVE_BACK_FAILED ? t('interactive.give_failed', names) : undefined;
-    const canGive = online(agent) && (control === AgentControl.GIVE_BACK_FAILED || (control === AgentControl.OWNER && ownsInput));
+    const error = !failed(agent) ? undefined : t(interactive ? 'interactive.give_failed' : 'interactive.take_failed', names);
+    if (interactive && !ownsInput && !error) return null;
+    const canGive = online(agent) && interactive;
     return <div class={cx('term-bar', error ? 'error' : 'watch')} role="status">
       <Icon name={error ? 'triangle-alert' : 'monitor'} size={14} />
       <span class="grow">{error ?? t(ownsInput ? 'interactive.owner_holds' : 'interactive.watching', names)}</span>
@@ -124,18 +119,18 @@ export function useAgentSessions(s: State, place: Place, list: readonly Terminal
     </div>;
   };
 
-  const candidates = agents.filter((agent) => !openFor(agent.id) && !busy(agent.id) && !failed(agent.control) && mayTake(agent));
+  const candidates = agents.filter((agent) => !openFor(agent.id) && !busy(agent.id) && !failed(agent) && mayTake(agent));
   const menu = candidates.length ? <Menu trigger={<Icon name="monitor" size={15} />} class="icon-btn"
     label={t('interactive.agent_sessions')} tip={t('interactive.agent_sessions')} width={250}
     items={candidates.map((agent) => ({
       id: agent.id, label: t('interactive.take_named', { name: agent.name }), onSelect: () => take(agent),
     }))} /> : null;
-  const orphaned = agents.filter((agent) => !openFor(agent.id) && (busy(agent.id) || moving(agent.control) || failed(agent.control)))
+  const orphaned = agents.filter((agent) => !openFor(agent.id) && (busy(agent.id) || moving(agent) || failed(agent)))
     .map((agent) => <div key={agent.id}>{status(agent)}</div>);
   return {
     menu, orphaned,
     statusOf: (terminal: Terminal) => terminal.agentId ? status(record(terminal.agentId), terminal) : null,
     ownerControls: (terminal: Terminal) => !!scope && !!terminal.agentId && !busy(terminal.agentId) &&
-      currentLead(scope, terminal.agentId)?.agent?.control === AgentControl.OWNER,
+      currentLead(scope, terminal.agentId)?.agent?.runMode === RunMode.INTERACTIVE,
   };
 }

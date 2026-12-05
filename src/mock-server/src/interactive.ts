@@ -1,6 +1,6 @@
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import { timestampFromMs } from '@bufbuild/protobuf/wkt';
-import { AgentControl, AgentRole, AgentState, type AgentSchema, type HarnessChoiceSchema } from '@lgtm/api/agents';
+import { AgentRole, AgentState, type AgentSchema, type HarnessChoiceSchema } from '@lgtm/api/agents';
 import { CheckoutKind } from '@lgtm/api/checkouts';
 import { ClientState } from '@lgtm/api/clients';
 import { InteractiveSupport, RunMode, type HarnessSettingsSchema } from '@lgtm/api/harness_settings';
@@ -17,7 +17,7 @@ export function interactiveSample() {
     repositoryId: repository.id, folderId: folder.id, leadAgentId: 'interactive-lead', branch: 'interactive-project' };
   const lead = { id: project.leadAgentId, name: 'Project lead', projectId: project.id, clientId: machine.id,
     harness: 'claude', role: AgentRole.PROJECT_LEAD, state: AgentState.WORKING, threadRevision: 1n,
-    runMode: RunMode.ACP, control: AgentControl.AGENT, controlRevision: 1n } satisfies MessageInitShape<typeof AgentSchema>;
+    runMode: RunMode.ACP } satisfies MessageInitShape<typeof AgentSchema>;
   const ref = { place: { case: 'agentId', value: lead.id } } as const;
   const checkout = { ref, label: project.branch, kind: CheckoutKind.PROJECT, branch: project.branch,
     clientId: machine.id, clientName: machine.name, agentId: lead.id, online: true, projectId: project.id };

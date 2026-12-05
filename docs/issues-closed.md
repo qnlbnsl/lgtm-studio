@@ -25631,3 +25631,28 @@ Where: `prepareClaudeNative` in `src/client/internal/runner/interactive.go`, `De
 It does not block the move, because the Agent Client Protocol mode stays the default.
 
 State: closed on 2026-12-04, first option built. An interactive start gets the tool set of its role through the single-use tool ticket, as an Agent Client Protocol start does. The client launches Claude Code's own program with `--mcp-config` naming LGTM Studio's server `lgtm` alone, the ticket by reference in the program's environment, `--allowedTools mcp__lgtm`, and `--strict-mcp-config` kept. A lead in the interactive mode can start workers, read the board and post, and a worker can claim and report its task. The paired check `TestInteractiveLeadGetsItsTools` proves a lead's call through the server, and `TestInteractiveWorkerUsesItsTools` a worker's claim on the client. Two gaps of the interactive mode were fixed on the way: the client never found Claude Code's companion program outside tests, and the client's link refused every report of the agent's terminal state.
+
+## 1910. A change of run mode can remove ignored files of the worktree
+
+Found on 2026-12-04 by the builder of the server's interactive mode. State: open, in build as item X4 of `docs/specs/2026-12-04-interactive-parity-design.md`.
+A change of run mode stops the running program with `StopAgent`.
+`StopAgent` cannot say that the checkout must stay, so the runner may remove a clean linked worktree.
+The next start builds the worktree again from its branch, without its ignored files, for example installed packages and build output.
+What must hold: the stop of a change of run mode keeps the checkout as it is.
+Where: `StopAgent` in `src/contracts/proto/lgtm/link/v1/agents.proto`, the stop path of `src/client/internal/runner/`, and `src/server/internal/agents/interactive.go`.
+It does not block the move.
+
+State: closed on 2026-12-04, built as item X4 of the interactive parity design. `StopAgent` carries `keep_checkout`, which the server sets on the stop of a change of run mode, and the client then keeps the checkout as it is, ignored files included. A program that the keeper closes for a change keeps its checkout the same way. The unit test `TestStopOfAChangeKeepsTheCheckout` and the paired check `TestRunModeChangeKeepsTheCheckoutAndWaitsForIdle` prove it.
+
+## 1911. A change to the Agent Client Protocol mode can cut a turn that just began
+
+Found on 2026-12-04 by the builder of the server's interactive mode. State: open, in build as item X4 of `docs/specs/2026-12-04-interactive-parity-design.md`.
+The server waits for the last confirmed idle state of the program before it closes the program.
+Keys that a page already sent can start a turn before the keeper's report of it arrives.
+The server then closes a program that works.
+What must hold: the keeper refuses further keys, confirms that the program is idle, and only then closes it.
+Where: `advanceGiveBack` in `src/server/internal/agents/interactive.go` and `src/client/internal/runner/interactive_session.go`.
+It does not block the move.
+
+State: closed on 2026-12-04, built as item X4 of the interactive parity design. A change to the Agent Client Protocol mode sends the new link command `CloseWhenIdle`. The keeper refuses a page's keys at once, waits for the program's idle moment, reports `AgentIdleClose` with CLOSING and closes the program. A program that is not idle within 90 seconds keeps running, the keeper reports NOT_IDLE and takes keys again, and the change fails with its cause. The server no longer guesses the idle moment. The unit tests `TestCloseWhenIdleWaitsForTheIdleProgram` and `TestCloseWhenIdleKeepsABusyProgram` and the paired check `TestRunModeChangeKeepsTheCheckoutAndWaitsForIdle` prove it.
+

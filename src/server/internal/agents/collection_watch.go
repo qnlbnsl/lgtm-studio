@@ -71,7 +71,7 @@ SELECT a.id, a.project_id, a.machine_id, a.name, a.harness, a.model_id, a.effort
        -- An agent without the record of its project has no team.
        CASE WHEN pk.id IS NULL THEN NULL WHEN a.role IN ('lead', 'team_lead') THEN a.id ELSE a.started_by_agent_id END,
        a.requested_model_id, a.requested_effort_id, a.context_used_tokens, a.context_window_tokens,
-       a.context_observed_at, a.sign_in_id, m.isolation, a.run_mode, a.control, a.control_revision, m.harnesses
+       a.context_observed_at, a.sign_in_id, m.isolation, a.run_mode, a.run_mode_change, a.run_mode_change_cause, a.writer_fence, m.harnesses
 FROM (SELECT a.* FROM agents a WHERE NOT EXISTS (
     SELECT FROM projects p WHERE p.id = a.project_id AND p.deleted
 )) AS a
@@ -149,20 +149,22 @@ func scanAgentCollectionRecord(row pgx.Row) (*webv1.Agent, error) {
 	var machine machines.Machine
 	var contextUsed, contextWindow *int64
 	var contextAt *time.Time
+	var writerFence int64
 	err := row.Scan(&agent.Id, &agent.ProjectId, &agent.ClientId, &agent.Name, &agent.Harness, &agent.ModelId,
 		&agent.EffortId, &agent.PermissionLevel, &state, &agent.ActiveTurn, &failure, &beforeStart,
 		&agent.ThreadRevision, &started, &lastOutput, &agent.HoldsFolder, &agent.Stopping,
 		&opensNewSession, &choice, &folderFree,
 		&role, &agent.StartedByAgentId, &agent.Task, &agent.Branch, &agent.WorktreePath, &lost,
 		&repositoryProject, &archived, &agent.RequestedLevel, &agent.TeamId,
-		&agent.RequestedModelId, &agent.RequestedEffortId, &contextUsed, &contextWindow, &contextAt, &agent.SignInId, &machine.Isolation, &agent.RunMode, &agent.Control, &agent.ControlRevision, &machine.Harnesses)
+		&agent.RequestedModelId, &agent.RequestedEffortId, &contextUsed, &contextWindow, &contextAt, &agent.SignInId, &machine.Isolation, &agent.RunMode, &agent.RunModeChange, &agent.RunModeChangeCause, &writerFence, &machine.Harnesses)
 	if err != nil {
 		return nil, err
 	}
-	// The protocol's zero values represent an ACP session before its first control change.
-	if agent.ControlRevision == 0 {
+	// The protocol's zero values represent an ACP agent that never had a writer fence: it never
+	// ran in the interactive mode and its run mode never changed.
+	if writerFence == 0 {
 		agent.RunMode = webv1.RunMode_RUN_MODE_UNSPECIFIED
-		agent.Control = webv1.AgentControl_AGENT_CONTROL_UNSPECIFIED
+		agent.RunModeChange = webv1.RunModeChangeState_RUN_MODE_CHANGE_STATE_UNSPECIFIED
 	}
 	if contextWindow != nil && contextUsed != nil && contextAt != nil {
 		agent.Context = &webv1.ContextUse{UsedTokens: uint64(*contextUsed), WindowTokens: uint64(*contextWindow),

@@ -44,6 +44,9 @@ func registerAgentHooks(state *link.State, service *agents.Service, edit func(*l
 			link.ReportAgentTerminal: func(ctx context.Context, tx *store.Tx, machineID string, event *linkv1.Event) error {
 				return service.ApplyAgentTerminal(ctx, tx, machineID, event.GetAgentTerminal())
 			},
+			link.ReportAgentIdleClose: func(ctx context.Context, tx *store.Tx, machineID string, event *linkv1.Event) error {
+				return service.ApplyAgentIdleClose(ctx, tx, machineID, event.GetAgentIdleClose())
+			},
 			link.ReportAgentStarted: func(ctx context.Context, tx *store.Tx, machineID string, event *linkv1.Event) error {
 				if err := service.ApplyAgentStarted(ctx, tx, machineID, event.GetAgentStarted()); err != nil {
 					return err
@@ -88,6 +91,7 @@ func registerAgentHooks(state *link.State, service *agents.Service, edit func(*l
 			link.CommandSteer:           settle,
 			link.CommandCancelTurn:      settle,
 			link.CommandStopAgent:       settle,
+			link.CommandCloseWhenIdle:   service.SettleCloseWhenIdle,
 			link.CommandDescribeHarness: harnesssettings.SettleInstall,
 			// The level of a living agent, stage 1, part 2.
 			link.CommandSetLevel: service.SettleLevel,

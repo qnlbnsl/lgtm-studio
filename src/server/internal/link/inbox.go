@@ -272,6 +272,13 @@ func ordinaryReportKind(event *linkv1.Event) ReportKind {
 				return ReportAgentTerminal
 			}
 		}
+	case *linkv1.Event_AgentIdleClose:
+		if r := report.AgentIdleClose; r != nil && validAgentTarget(r.GetAgentId(), r.GetStartId()) &&
+			runUUID.MatchString(r.GetRunId()) && r.GetWriterFence() > 0 && r.GetWriterFence() <= math.MaxInt64 &&
+			(r.GetOutcome() == linkv1.IdleCloseOutcome_IDLE_CLOSE_OUTCOME_CLOSING ||
+				r.GetOutcome() == linkv1.IdleCloseOutcome_IDLE_CLOSE_OUTCOME_NOT_IDLE) {
+			return ReportAgentIdleClose
+		}
 	case *linkv1.Event_AgentStarted:
 		if report != nil && validAgentStarted(report.AgentStarted) {
 			return ReportAgentStarted

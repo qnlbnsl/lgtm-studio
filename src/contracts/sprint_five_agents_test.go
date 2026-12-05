@@ -33,10 +33,10 @@ func TestSprintFiveAgentService(t *testing.T) {
 
 	t.Run("procedures and records", func(t *testing.T) {
 		// Sprint 6 added ResumeAgent, ListThreadItems and GetToolOutput to the six of sprint 5, and stage 1 added SetAgentLevel.
-		// Stage 2 added SetAgentChoices and CompactAgent, and the interactive run mode slice added
-		// TakeOverAgent and GiveBackAgent.
-		if service.Methods().Len() != 14 {
-			t.Errorf("AgentService must declare fourteen procedures, found %d", service.Methods().Len())
+		// Stage 2 added SetAgentChoices and CompactAgent, and the interactive parity design added
+		// ChangeAgentRunMode.
+		if service.Methods().Len() != 13 {
+			t.Errorf("AgentService must declare thirteen procedures, found %d", service.Methods().Len())
 		}
 		imports := service.ParentFile().Imports()
 		paths := make(map[string]bool)

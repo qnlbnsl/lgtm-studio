@@ -32,7 +32,7 @@
 import type { GenFile, GenMessage } from "@bufbuild/protobuf/codegenv2";
 import type { Message } from "@bufbuild/protobuf";
 import type { CommandOutcome } from "../../link/v1/commands_pb.js";
-import type { AgentReportReason, AgentStarted, AgentTerminalReport, CancelTurn, Compact, ContextObserved, MessageDelivered, Prompt, SetChoices, Steer, StopAgent, ThreadOutput, TurnEnded } from "../../link/v1/agents_pb.js";
+import type { AgentIdleClose, AgentReportReason, AgentStarted, AgentTerminalReport, CancelTurn, CloseWhenIdle, Compact, ContextObserved, MessageDelivered, Prompt, SetChoices, Steer, StopAgent, ThreadOutput, TurnEnded } from "../../link/v1/agents_pb.js";
 import type { AnswerRequest, RequestAsked, RequestClosed, SetLevel } from "../../link/v1/requests_pb.js";
 import type { AccountUsageObserved } from "../../link/v1/usage_pb.js";
 import type { CallToolRequest, CallToolResponse } from "../../link/v1/tools_pb.js";
@@ -446,6 +446,14 @@ export declare type AgentCommand = Message<"lgtm.keeper.v1.AgentCommand"> & {
      */
     value: Compact;
     case: "compact";
+  } | {
+    /**
+     * Close the interactive program at its next idle moment. The interactive parity design.
+     *
+     * @generated from field: lgtm.link.v1.CloseWhenIdle close_when_idle = 10;
+     */
+    value: CloseWhenIdle;
+    case: "closeWhenIdle";
   } | { case: undefined; value?: undefined };
 };
 
@@ -574,6 +582,14 @@ export declare type Report = Message<"lgtm.keeper.v1.Report"> & {
      */
     value: AgentTerminalReport;
     case: "agentTerminal";
+  } | {
+    /**
+     * The keeper's answer to CloseWhenIdle. The interactive parity design.
+     *
+     * @generated from field: lgtm.link.v1.AgentIdleClose agent_idle_close = 12;
+     */
+    value: AgentIdleClose;
+    case: "agentIdleClose";
   } | { case: undefined; value?: undefined };
 
   /**

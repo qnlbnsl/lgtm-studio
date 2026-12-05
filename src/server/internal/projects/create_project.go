@@ -101,7 +101,8 @@ func (s *Service) CreateProject(ctx context.Context, req *connect.Request[webv1.
 		!validOptionalProjectText(msg.ModelId, maxProjectChoiceBytes) ||
 		!validOptionalProjectText(msg.EffortId, maxProjectChoiceBytes) ||
 		(msg.PermissionLevel != nil && !validProjectPermission(permission)) ||
-		!validProjectKindChoices(msg) || (msg.SignInId != nil && !leadSignInID.MatchString(msg.GetSignInId())) {
+		!validProjectKindChoices(msg) || (msg.SignInId != nil && !leadSignInID.MatchString(msg.GetSignInId())) ||
+		(msg.RunMode != nil && msg.GetRunMode() != webv1.RunMode_RUN_MODE_ACP && msg.GetRunMode() != webv1.RunMode_RUN_MODE_INTERACTIVE) {
 		return nil, projectError(connect.CodeInvalidArgument, "The identifier, turn, or agent choice is invalid.")
 	}
 	if msg.MergeTarget != nil && !validBranchName(*msg.MergeTarget) {
@@ -204,6 +205,10 @@ func createProjectReceipt(msg *webv1.CreateProjectRequest, key string) store.Req
 	if msg.SignInId != nil {
 		// A sign-in is never empty, so a request with one never shares a fingerprint with one without.
 		fields = append(fields, msg.GetSignInId())
+	}
+	if msg.RunMode != nil {
+		// A sign-in identifier never holds an equals sign, so the run mode never reads as one.
+		fields = append(fields, "run_mode="+strconv.FormatInt(int64(msg.GetRunMode()), 10))
 	}
 	var fingerprint []byte
 	for _, field := range fields {
@@ -411,7 +416,7 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
 		Id: leadID, ProjectId: id, ClientId: msg.ClientId, Name: leadName,
 		Role: webv1.AgentRole_AGENT_ROLE_PROJECT_LEAD, State: webv1.AgentState_AGENT_STATE_STARTING,
 		HoldsFolder: true, Harness: msg.Harness, ModelId: msg.ModelId, EffortId: msg.EffortId,
-		PermissionLevel: permission, Branch: branch, SignInId: msg.SignInId,
+		PermissionLevel: permission, Branch: branch, SignInId: msg.SignInId, RunMode: msg.GetRunMode(),
 	}
 	// CreateLead chooses the lead's sign-in and may give the lead its model for new agents.
 	if err := s.agents.CreateLead(ctx, tx, lead, msg.Goal); err != nil {
@@ -438,7 +443,7 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
 	if lead.GetRunMode() == webv1.RunMode_RUN_MODE_INTERACTIVE {
 		start.RunMode = linkv1.AgentRunMode_AGENT_RUN_MODE_INTERACTIVE
 		start.TerminalId = &lead.Id
-		start.WriterFence = lead.GetControlRevision()
+		start.WriterFence = 1
 	}
 	var instructions roles.Instructions
 	var plan roles.StartPlan

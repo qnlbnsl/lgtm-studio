@@ -250,7 +250,7 @@ func (s *Service) SendChoicesAtTurnEnd(ctx context.Context, tx *store.Tx, machin
 	}
 	agent, err := scanChoicesAgent(tx.QueryRow(ctx, `SELECT `+choicesAgentColumns+` FROM agents
 WHERE id = $1 AND machine_id = $2 AND start_id = $3 AND run_id = $4 AND active_turn = $5
-    AND control = 1 AND requested_model_id IS NOT NULL AND choices_command_id IS NULL FOR UPDATE`,
+    AND handoff_mode IS NULL AND requested_model_id IS NOT NULL AND choices_command_id IS NULL FOR UPDATE`,
 		report.GetAgentId(), machineID, report.GetStartId(), report.GetRunId(), int64(report.GetTurn())))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
@@ -267,7 +267,7 @@ WHERE id = $1 AND machine_id = $2 AND start_id = $3 AND run_id = $4 AND active_t
 func (s *Service) SendHeldChoices(ctx context.Context, tx *store.Tx, machineID, agentID string) error {
 	agent, err := scanChoicesAgent(tx.QueryRow(ctx, `SELECT `+choicesAgentColumns+` FROM agents
 WHERE id = $1 AND machine_id = $2 AND state = 'idle' AND start_id IS NOT NULL
-    AND control = 1 AND requested_model_id IS NOT NULL AND choices_command_id IS NULL FOR UPDATE`, agentID, machineID))
+    AND handoff_mode IS NULL AND requested_model_id IS NOT NULL AND choices_command_id IS NULL FOR UPDATE`, agentID, machineID))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}

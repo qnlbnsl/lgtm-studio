@@ -6,6 +6,7 @@ package lgtm.v1;
 import "google/protobuf/timestamp.proto";
 import "lgtm/v1/agents.proto";
 import "lgtm/v1/common.proto";
+import "lgtm/v1/harness_settings.proto";
 
 option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1;lgtmv1";
 
@@ -687,6 +688,11 @@ message CreateProjectRequest {
   // The sign-in of the lead, a sign-in of part 6 of the harness. Absent for the preferred sign-in
   // on the machine. Stage 2, part 6.
   optional string sign_in_id = 11;
+  // The run mode of the lead. Absent for the saved run mode of the harness. RUN_MODE_INTERACTIVE
+  // on a machine whose HarnessChoice for the harness is not INTERACTIVE_SUPPORT_AVAILABLE returns
+  // `failed_precondition` with "Interactive is not available on this machine." The interactive
+  // parity design, rule 7.
+  optional RunMode run_mode = 12;
 }
 
 // CreateProjectResponse returns the saved identifiers used by the project and agent watches.

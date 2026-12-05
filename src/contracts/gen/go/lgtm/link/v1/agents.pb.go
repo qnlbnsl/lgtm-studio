@@ -343,6 +343,59 @@ func (MessageDeliveryOutcome) EnumDescriptor() ([]byte, []int) {
 	return file_lgtm_link_v1_agents_proto_rawDescGZIP(), []int{4}
 }
 
+// IdleCloseOutcome is what the keeper did for CloseWhenIdle.
+type IdleCloseOutcome int32
+
+const (
+	IdleCloseOutcome_IDLE_CLOSE_OUTCOME_UNSPECIFIED IdleCloseOutcome = 0
+	// The program was idle, refuses keys, and closes now. AgentEnded follows with the checkout kept.
+	IdleCloseOutcome_IDLE_CLOSE_OUTCOME_CLOSING IdleCloseOutcome = 1
+	// The program did not become idle within the keeper's time limit. It keeps running, and pages
+	// type into it again.
+	IdleCloseOutcome_IDLE_CLOSE_OUTCOME_NOT_IDLE IdleCloseOutcome = 2
+)
+
+// Enum value maps for IdleCloseOutcome.
+var (
+	IdleCloseOutcome_name = map[int32]string{
+		0: "IDLE_CLOSE_OUTCOME_UNSPECIFIED",
+		1: "IDLE_CLOSE_OUTCOME_CLOSING",
+		2: "IDLE_CLOSE_OUTCOME_NOT_IDLE",
+	}
+	IdleCloseOutcome_value = map[string]int32{
+		"IDLE_CLOSE_OUTCOME_UNSPECIFIED": 0,
+		"IDLE_CLOSE_OUTCOME_CLOSING":     1,
+		"IDLE_CLOSE_OUTCOME_NOT_IDLE":    2,
+	}
+)
+
+func (x IdleCloseOutcome) Enum() *IdleCloseOutcome {
+	p := new(IdleCloseOutcome)
+	*p = x
+	return p
+}
+
+func (x IdleCloseOutcome) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (IdleCloseOutcome) Descriptor() protoreflect.EnumDescriptor {
+	return file_lgtm_link_v1_agents_proto_enumTypes[5].Descriptor()
+}
+
+func (IdleCloseOutcome) Type() protoreflect.EnumType {
+	return &file_lgtm_link_v1_agents_proto_enumTypes[5]
+}
+
+func (x IdleCloseOutcome) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use IdleCloseOutcome.Descriptor instead.
+func (IdleCloseOutcome) EnumDescriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_agents_proto_rawDescGZIP(), []int{5}
+}
+
 // HarnessDescriptionFailure gives the server a fixed reason for an unavailable description.
 type HarnessDescriptionFailure int32
 
@@ -384,11 +437,11 @@ func (x HarnessDescriptionFailure) String() string {
 }
 
 func (HarnessDescriptionFailure) Descriptor() protoreflect.EnumDescriptor {
-	return file_lgtm_link_v1_agents_proto_enumTypes[5].Descriptor()
+	return file_lgtm_link_v1_agents_proto_enumTypes[6].Descriptor()
 }
 
 func (HarnessDescriptionFailure) Type() protoreflect.EnumType {
-	return &file_lgtm_link_v1_agents_proto_enumTypes[5]
+	return &file_lgtm_link_v1_agents_proto_enumTypes[6]
 }
 
 func (x HarnessDescriptionFailure) Number() protoreflect.EnumNumber {
@@ -397,7 +450,7 @@ func (x HarnessDescriptionFailure) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use HarnessDescriptionFailure.Descriptor instead.
 func (HarnessDescriptionFailure) EnumDescriptor() ([]byte, []int) {
-	return file_lgtm_link_v1_agents_proto_rawDescGZIP(), []int{5}
+	return file_lgtm_link_v1_agents_proto_rawDescGZIP(), []int{6}
 }
 
 // ToolKind is the fixed kind of a tool call, mapped from the harness's kind.
@@ -464,11 +517,11 @@ func (x ToolKind) String() string {
 }
 
 func (ToolKind) Descriptor() protoreflect.EnumDescriptor {
-	return file_lgtm_link_v1_agents_proto_enumTypes[6].Descriptor()
+	return file_lgtm_link_v1_agents_proto_enumTypes[7].Descriptor()
 }
 
 func (ToolKind) Type() protoreflect.EnumType {
-	return &file_lgtm_link_v1_agents_proto_enumTypes[6]
+	return &file_lgtm_link_v1_agents_proto_enumTypes[7]
 }
 
 func (x ToolKind) Number() protoreflect.EnumNumber {
@@ -477,7 +530,7 @@ func (x ToolKind) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use ToolKind.Descriptor instead.
 func (ToolKind) EnumDescriptor() ([]byte, []int) {
-	return file_lgtm_link_v1_agents_proto_rawDescGZIP(), []int{6}
+	return file_lgtm_link_v1_agents_proto_rawDescGZIP(), []int{7}
 }
 
 // ThreadOutputKind identifies what the output part contains.
@@ -524,11 +577,11 @@ func (x ThreadOutputKind) String() string {
 }
 
 func (ThreadOutputKind) Descriptor() protoreflect.EnumDescriptor {
-	return file_lgtm_link_v1_agents_proto_enumTypes[7].Descriptor()
+	return file_lgtm_link_v1_agents_proto_enumTypes[8].Descriptor()
 }
 
 func (ThreadOutputKind) Type() protoreflect.EnumType {
-	return &file_lgtm_link_v1_agents_proto_enumTypes[7]
+	return &file_lgtm_link_v1_agents_proto_enumTypes[8]
 }
 
 func (x ThreadOutputKind) Number() protoreflect.EnumNumber {
@@ -537,7 +590,7 @@ func (x ThreadOutputKind) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use ThreadOutputKind.Descriptor instead.
 func (ThreadOutputKind) EnumDescriptor() ([]byte, []int) {
-	return file_lgtm_link_v1_agents_proto_rawDescGZIP(), []int{7}
+	return file_lgtm_link_v1_agents_proto_rawDescGZIP(), []int{8}
 }
 
 // OutputNoteKind identifies a note the runner can emit.
@@ -587,11 +640,11 @@ func (x OutputNoteKind) String() string {
 }
 
 func (OutputNoteKind) Descriptor() protoreflect.EnumDescriptor {
-	return file_lgtm_link_v1_agents_proto_enumTypes[8].Descriptor()
+	return file_lgtm_link_v1_agents_proto_enumTypes[9].Descriptor()
 }
 
 func (OutputNoteKind) Type() protoreflect.EnumType {
-	return &file_lgtm_link_v1_agents_proto_enumTypes[8]
+	return &file_lgtm_link_v1_agents_proto_enumTypes[9]
 }
 
 func (x OutputNoteKind) Number() protoreflect.EnumNumber {
@@ -600,7 +653,7 @@ func (x OutputNoteKind) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use OutputNoteKind.Descriptor instead.
 func (OutputNoteKind) EnumDescriptor() ([]byte, []int) {
-	return file_lgtm_link_v1_agents_proto_rawDescGZIP(), []int{8}
+	return file_lgtm_link_v1_agents_proto_rawDescGZIP(), []int{9}
 }
 
 // TurnOutcome gives the observed end of a turn.
@@ -655,11 +708,11 @@ func (x TurnOutcome) String() string {
 }
 
 func (TurnOutcome) Descriptor() protoreflect.EnumDescriptor {
-	return file_lgtm_link_v1_agents_proto_enumTypes[9].Descriptor()
+	return file_lgtm_link_v1_agents_proto_enumTypes[10].Descriptor()
 }
 
 func (TurnOutcome) Type() protoreflect.EnumType {
-	return &file_lgtm_link_v1_agents_proto_enumTypes[9]
+	return &file_lgtm_link_v1_agents_proto_enumTypes[10]
 }
 
 func (x TurnOutcome) Number() protoreflect.EnumNumber {
@@ -668,7 +721,7 @@ func (x TurnOutcome) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use TurnOutcome.Descriptor instead.
 func (TurnOutcome) EnumDescriptor() ([]byte, []int) {
-	return file_lgtm_link_v1_agents_proto_rawDescGZIP(), []int{9}
+	return file_lgtm_link_v1_agents_proto_rawDescGZIP(), []int{10}
 }
 
 // AgentReportReason contains client observations. The server keeps its own state reasons.
@@ -792,11 +845,11 @@ func (x AgentReportReason) String() string {
 }
 
 func (AgentReportReason) Descriptor() protoreflect.EnumDescriptor {
-	return file_lgtm_link_v1_agents_proto_enumTypes[10].Descriptor()
+	return file_lgtm_link_v1_agents_proto_enumTypes[11].Descriptor()
 }
 
 func (AgentReportReason) Type() protoreflect.EnumType {
-	return &file_lgtm_link_v1_agents_proto_enumTypes[10]
+	return &file_lgtm_link_v1_agents_proto_enumTypes[11]
 }
 
 func (x AgentReportReason) Number() protoreflect.EnumNumber {
@@ -805,7 +858,7 @@ func (x AgentReportReason) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use AgentReportReason.Descriptor instead.
 func (AgentReportReason) EnumDescriptor() ([]byte, []int) {
-	return file_lgtm_link_v1_agents_proto_rawDescGZIP(), []int{10}
+	return file_lgtm_link_v1_agents_proto_rawDescGZIP(), []int{11}
 }
 
 // PermissionLevel is the server's resolved permission choice for the harness.
@@ -856,11 +909,11 @@ func (x PermissionLevel) String() string {
 }
 
 func (PermissionLevel) Descriptor() protoreflect.EnumDescriptor {
-	return file_lgtm_link_v1_agents_proto_enumTypes[11].Descriptor()
+	return file_lgtm_link_v1_agents_proto_enumTypes[12].Descriptor()
 }
 
 func (PermissionLevel) Type() protoreflect.EnumType {
-	return &file_lgtm_link_v1_agents_proto_enumTypes[11]
+	return &file_lgtm_link_v1_agents_proto_enumTypes[12]
 }
 
 func (x PermissionLevel) Number() protoreflect.EnumNumber {
@@ -869,7 +922,7 @@ func (x PermissionLevel) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use PermissionLevel.Descriptor instead.
 func (PermissionLevel) EnumDescriptor() ([]byte, []int) {
-	return file_lgtm_link_v1_agents_proto_rawDescGZIP(), []int{11}
+	return file_lgtm_link_v1_agents_proto_rawDescGZIP(), []int{12}
 }
 
 // ToolStatus is the fixed status of a tool call.
@@ -916,11 +969,11 @@ func (x ToolStatus) String() string {
 }
 
 func (ToolStatus) Descriptor() protoreflect.EnumDescriptor {
-	return file_lgtm_link_v1_agents_proto_enumTypes[12].Descriptor()
+	return file_lgtm_link_v1_agents_proto_enumTypes[13].Descriptor()
 }
 
 func (ToolStatus) Type() protoreflect.EnumType {
-	return &file_lgtm_link_v1_agents_proto_enumTypes[12]
+	return &file_lgtm_link_v1_agents_proto_enumTypes[13]
 }
 
 func (x ToolStatus) Number() protoreflect.EnumNumber {
@@ -929,7 +982,7 @@ func (x ToolStatus) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use ToolStatus.Descriptor instead.
 func (ToolStatus) EnumDescriptor() ([]byte, []int) {
-	return file_lgtm_link_v1_agents_proto_rawDescGZIP(), []int{12}
+	return file_lgtm_link_v1_agents_proto_rawDescGZIP(), []int{13}
 }
 
 // AgentStarts is the complete snapshot of held starts. On each approved, usable Welcome, send
@@ -2256,7 +2309,11 @@ type StopAgent struct {
 	// The identifier of the agent.
 	AgentId string `protobuf:"bytes,1,opt,name=agent_id,json=agentId,proto3" json:"agent_id,omitempty"`
 	// The start to refuse and clean up.
-	StartId       string `protobuf:"bytes,2,opt,name=start_id,json=startId,proto3" json:"start_id,omitempty"`
+	StartId string `protobuf:"bytes,2,opt,name=start_id,json=startId,proto3" json:"start_id,omitempty"`
+	// True for a stop that belongs to a change of run mode. The release then keeps the checkout as
+	// it is, a clean linked worktree with ignored files included, and AgentEnded reports no removed
+	// worktree. The interactive parity design, rule 5.
+	KeepCheckout  bool `protobuf:"varint,3,opt,name=keep_checkout,json=keepCheckout,proto3" json:"keep_checkout,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2305,6 +2362,158 @@ func (x *StopAgent) GetStartId() string {
 	return ""
 }
 
+func (x *StopAgent) GetKeepCheckout() bool {
+	if x != nil {
+		return x.KeepCheckout
+	}
+	return false
+}
+
+// CloseWhenIdle closes the program of an interactive start at its next idle moment, for a change
+// to the ACP mode. The interactive parity design, rule 4. The command expires after 2 minutes.
+// From the command, the keeper refuses every further key of a page, and types no prompt. It waits
+// until the program is idle, by its hooks first and its screen second, with no turn open. Then it
+// reports AgentIdleClose with IDLE_CLOSE_OUTCOME_CLOSING, closes the program, and releases the
+// start as a stop with keep_checkout does. When the program is not idle within its time limit, the
+// keeper reports AgentIdleClose with IDLE_CLOSE_OUTCOME_NOT_IDLE and takes keys again. Done means
+// that one of the two reports was buffered. A start that is not interactive answers failed.
+type CloseWhenIdle struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The identifier of the agent.
+	AgentId string `protobuf:"bytes,1,opt,name=agent_id,json=agentId,proto3" json:"agent_id,omitempty"`
+	// The interactive start whose program closes.
+	StartId       string `protobuf:"bytes,2,opt,name=start_id,json=startId,proto3" json:"start_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CloseWhenIdle) Reset() {
+	*x = CloseWhenIdle{}
+	mi := &file_lgtm_link_v1_agents_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CloseWhenIdle) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CloseWhenIdle) ProtoMessage() {}
+
+func (x *CloseWhenIdle) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_agents_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CloseWhenIdle.ProtoReflect.Descriptor instead.
+func (*CloseWhenIdle) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_agents_proto_rawDescGZIP(), []int{13}
+}
+
+func (x *CloseWhenIdle) GetAgentId() string {
+	if x != nil {
+		return x.AgentId
+	}
+	return ""
+}
+
+func (x *CloseWhenIdle) GetStartId() string {
+	if x != nil {
+		return x.StartId
+	}
+	return ""
+}
+
+// AgentIdleClose is the keeper's answer to CloseWhenIdle. It is ordered before the start's
+// AgentEnded. The interactive parity design, rule 4.
+type AgentIdleClose struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The identifier of the agent.
+	AgentId string `protobuf:"bytes,1,opt,name=agent_id,json=agentId,proto3" json:"agent_id,omitempty"`
+	// The start whose program the keeper closes or keeps.
+	StartId string `protobuf:"bytes,2,opt,name=start_id,json=startId,proto3" json:"start_id,omitempty"`
+	// The run that produced the report.
+	RunId string `protobuf:"bytes,3,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
+	// The writer fence of the start.
+	WriterFence uint64 `protobuf:"varint,4,opt,name=writer_fence,json=writerFence,proto3" json:"writer_fence,omitempty"`
+	// What the keeper did.
+	Outcome       IdleCloseOutcome `protobuf:"varint,5,opt,name=outcome,proto3,enum=lgtm.link.v1.IdleCloseOutcome" json:"outcome,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AgentIdleClose) Reset() {
+	*x = AgentIdleClose{}
+	mi := &file_lgtm_link_v1_agents_proto_msgTypes[14]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AgentIdleClose) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AgentIdleClose) ProtoMessage() {}
+
+func (x *AgentIdleClose) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_agents_proto_msgTypes[14]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AgentIdleClose.ProtoReflect.Descriptor instead.
+func (*AgentIdleClose) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_agents_proto_rawDescGZIP(), []int{14}
+}
+
+func (x *AgentIdleClose) GetAgentId() string {
+	if x != nil {
+		return x.AgentId
+	}
+	return ""
+}
+
+func (x *AgentIdleClose) GetStartId() string {
+	if x != nil {
+		return x.StartId
+	}
+	return ""
+}
+
+func (x *AgentIdleClose) GetRunId() string {
+	if x != nil {
+		return x.RunId
+	}
+	return ""
+}
+
+func (x *AgentIdleClose) GetWriterFence() uint64 {
+	if x != nil {
+		return x.WriterFence
+	}
+	return 0
+}
+
+func (x *AgentIdleClose) GetOutcome() IdleCloseOutcome {
+	if x != nil {
+		return x.Outcome
+	}
+	return IdleCloseOutcome_IDLE_CLOSE_OUTCOME_UNSPECIFIED
+}
+
 // DescribeHarness asks for a machine's available harness choices. The command expires after
 // 5 minutes. Done means HarnessDescribed was buffered. Apply only a report for the newest
 // command for that machine and harness. After history repair, keep the latest stored description
@@ -2328,7 +2537,7 @@ type DescribeHarness struct {
 
 func (x *DescribeHarness) Reset() {
 	*x = DescribeHarness{}
-	mi := &file_lgtm_link_v1_agents_proto_msgTypes[13]
+	mi := &file_lgtm_link_v1_agents_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2340,7 +2549,7 @@ func (x *DescribeHarness) String() string {
 func (*DescribeHarness) ProtoMessage() {}
 
 func (x *DescribeHarness) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_link_v1_agents_proto_msgTypes[13]
+	mi := &file_lgtm_link_v1_agents_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2353,7 +2562,7 @@ func (x *DescribeHarness) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DescribeHarness.ProtoReflect.Descriptor instead.
 func (*DescribeHarness) Descriptor() ([]byte, []int) {
-	return file_lgtm_link_v1_agents_proto_rawDescGZIP(), []int{13}
+	return file_lgtm_link_v1_agents_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *DescribeHarness) GetHarness() string {
@@ -2401,7 +2610,7 @@ type HarnessDescribed struct {
 
 func (x *HarnessDescribed) Reset() {
 	*x = HarnessDescribed{}
-	mi := &file_lgtm_link_v1_agents_proto_msgTypes[14]
+	mi := &file_lgtm_link_v1_agents_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2413,7 +2622,7 @@ func (x *HarnessDescribed) String() string {
 func (*HarnessDescribed) ProtoMessage() {}
 
 func (x *HarnessDescribed) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_link_v1_agents_proto_msgTypes[14]
+	mi := &file_lgtm_link_v1_agents_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2426,7 +2635,7 @@ func (x *HarnessDescribed) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HarnessDescribed.ProtoReflect.Descriptor instead.
 func (*HarnessDescribed) Descriptor() ([]byte, []int) {
-	return file_lgtm_link_v1_agents_proto_rawDescGZIP(), []int{14}
+	return file_lgtm_link_v1_agents_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *HarnessDescribed) GetCommandId() string {
@@ -2540,7 +2749,7 @@ type HarnessDescription struct {
 
 func (x *HarnessDescription) Reset() {
 	*x = HarnessDescription{}
-	mi := &file_lgtm_link_v1_agents_proto_msgTypes[15]
+	mi := &file_lgtm_link_v1_agents_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2552,7 +2761,7 @@ func (x *HarnessDescription) String() string {
 func (*HarnessDescription) ProtoMessage() {}
 
 func (x *HarnessDescription) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_link_v1_agents_proto_msgTypes[15]
+	mi := &file_lgtm_link_v1_agents_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2565,7 +2774,7 @@ func (x *HarnessDescription) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HarnessDescription.ProtoReflect.Descriptor instead.
 func (*HarnessDescription) Descriptor() ([]byte, []int) {
-	return file_lgtm_link_v1_agents_proto_rawDescGZIP(), []int{15}
+	return file_lgtm_link_v1_agents_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *HarnessDescription) GetAdapterVersion() string {
@@ -2644,7 +2853,7 @@ type HarnessOption struct {
 
 func (x *HarnessOption) Reset() {
 	*x = HarnessOption{}
-	mi := &file_lgtm_link_v1_agents_proto_msgTypes[16]
+	mi := &file_lgtm_link_v1_agents_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2656,7 +2865,7 @@ func (x *HarnessOption) String() string {
 func (*HarnessOption) ProtoMessage() {}
 
 func (x *HarnessOption) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_link_v1_agents_proto_msgTypes[16]
+	mi := &file_lgtm_link_v1_agents_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2669,7 +2878,7 @@ func (x *HarnessOption) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HarnessOption.ProtoReflect.Descriptor instead.
 func (*HarnessOption) Descriptor() ([]byte, []int) {
-	return file_lgtm_link_v1_agents_proto_rawDescGZIP(), []int{16}
+	return file_lgtm_link_v1_agents_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *HarnessOption) GetId() string {
@@ -2701,7 +2910,7 @@ type HarnessModel struct {
 
 func (x *HarnessModel) Reset() {
 	*x = HarnessModel{}
-	mi := &file_lgtm_link_v1_agents_proto_msgTypes[17]
+	mi := &file_lgtm_link_v1_agents_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2713,7 +2922,7 @@ func (x *HarnessModel) String() string {
 func (*HarnessModel) ProtoMessage() {}
 
 func (x *HarnessModel) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_link_v1_agents_proto_msgTypes[17]
+	mi := &file_lgtm_link_v1_agents_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2726,7 +2935,7 @@ func (x *HarnessModel) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HarnessModel.ProtoReflect.Descriptor instead.
 func (*HarnessModel) Descriptor() ([]byte, []int) {
-	return file_lgtm_link_v1_agents_proto_rawDescGZIP(), []int{17}
+	return file_lgtm_link_v1_agents_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *HarnessModel) GetId() string {
@@ -2789,7 +2998,7 @@ type AgentStarted struct {
 
 func (x *AgentStarted) Reset() {
 	*x = AgentStarted{}
-	mi := &file_lgtm_link_v1_agents_proto_msgTypes[18]
+	mi := &file_lgtm_link_v1_agents_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2801,7 +3010,7 @@ func (x *AgentStarted) String() string {
 func (*AgentStarted) ProtoMessage() {}
 
 func (x *AgentStarted) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_link_v1_agents_proto_msgTypes[18]
+	mi := &file_lgtm_link_v1_agents_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2814,7 +3023,7 @@ func (x *AgentStarted) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AgentStarted.ProtoReflect.Descriptor instead.
 func (*AgentStarted) Descriptor() ([]byte, []int) {
-	return file_lgtm_link_v1_agents_proto_rawDescGZIP(), []int{18}
+	return file_lgtm_link_v1_agents_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *AgentStarted) GetAgentId() string {
@@ -2915,7 +3124,7 @@ type RepositoryFile struct {
 
 func (x *RepositoryFile) Reset() {
 	*x = RepositoryFile{}
-	mi := &file_lgtm_link_v1_agents_proto_msgTypes[19]
+	mi := &file_lgtm_link_v1_agents_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2927,7 +3136,7 @@ func (x *RepositoryFile) String() string {
 func (*RepositoryFile) ProtoMessage() {}
 
 func (x *RepositoryFile) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_link_v1_agents_proto_msgTypes[19]
+	mi := &file_lgtm_link_v1_agents_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2940,7 +3149,7 @@ func (x *RepositoryFile) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RepositoryFile.ProtoReflect.Descriptor instead.
 func (*RepositoryFile) Descriptor() ([]byte, []int) {
-	return file_lgtm_link_v1_agents_proto_rawDescGZIP(), []int{19}
+	return file_lgtm_link_v1_agents_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *RepositoryFile) GetName() string {
@@ -3008,7 +3217,7 @@ type AgentStartFailed struct {
 
 func (x *AgentStartFailed) Reset() {
 	*x = AgentStartFailed{}
-	mi := &file_lgtm_link_v1_agents_proto_msgTypes[20]
+	mi := &file_lgtm_link_v1_agents_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3020,7 +3229,7 @@ func (x *AgentStartFailed) String() string {
 func (*AgentStartFailed) ProtoMessage() {}
 
 func (x *AgentStartFailed) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_link_v1_agents_proto_msgTypes[20]
+	mi := &file_lgtm_link_v1_agents_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3033,7 +3242,7 @@ func (x *AgentStartFailed) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AgentStartFailed.ProtoReflect.Descriptor instead.
 func (*AgentStartFailed) Descriptor() ([]byte, []int) {
-	return file_lgtm_link_v1_agents_proto_rawDescGZIP(), []int{20}
+	return file_lgtm_link_v1_agents_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *AgentStartFailed) GetAgentId() string {
@@ -3150,7 +3359,7 @@ type ThreadOutput struct {
 
 func (x *ThreadOutput) Reset() {
 	*x = ThreadOutput{}
-	mi := &file_lgtm_link_v1_agents_proto_msgTypes[21]
+	mi := &file_lgtm_link_v1_agents_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3162,7 +3371,7 @@ func (x *ThreadOutput) String() string {
 func (*ThreadOutput) ProtoMessage() {}
 
 func (x *ThreadOutput) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_link_v1_agents_proto_msgTypes[21]
+	mi := &file_lgtm_link_v1_agents_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3175,7 +3384,7 @@ func (x *ThreadOutput) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ThreadOutput.ProtoReflect.Descriptor instead.
 func (*ThreadOutput) Descriptor() ([]byte, []int) {
-	return file_lgtm_link_v1_agents_proto_rawDescGZIP(), []int{21}
+	return file_lgtm_link_v1_agents_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *ThreadOutput) GetAgentId() string {
@@ -3308,7 +3517,7 @@ type OutputText struct {
 
 func (x *OutputText) Reset() {
 	*x = OutputText{}
-	mi := &file_lgtm_link_v1_agents_proto_msgTypes[22]
+	mi := &file_lgtm_link_v1_agents_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3320,7 +3529,7 @@ func (x *OutputText) String() string {
 func (*OutputText) ProtoMessage() {}
 
 func (x *OutputText) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_link_v1_agents_proto_msgTypes[22]
+	mi := &file_lgtm_link_v1_agents_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3333,7 +3542,7 @@ func (x *OutputText) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OutputText.ProtoReflect.Descriptor instead.
 func (*OutputText) Descriptor() ([]byte, []int) {
-	return file_lgtm_link_v1_agents_proto_rawDescGZIP(), []int{22}
+	return file_lgtm_link_v1_agents_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *OutputText) GetPosition() uint32 {
@@ -3377,7 +3586,7 @@ type OutputTool struct {
 
 func (x *OutputTool) Reset() {
 	*x = OutputTool{}
-	mi := &file_lgtm_link_v1_agents_proto_msgTypes[23]
+	mi := &file_lgtm_link_v1_agents_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3389,7 +3598,7 @@ func (x *OutputTool) String() string {
 func (*OutputTool) ProtoMessage() {}
 
 func (x *OutputTool) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_link_v1_agents_proto_msgTypes[23]
+	mi := &file_lgtm_link_v1_agents_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3402,7 +3611,7 @@ func (x *OutputTool) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OutputTool.ProtoReflect.Descriptor instead.
 func (*OutputTool) Descriptor() ([]byte, []int) {
-	return file_lgtm_link_v1_agents_proto_rawDescGZIP(), []int{23}
+	return file_lgtm_link_v1_agents_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *OutputTool) GetTitle() string {
@@ -3467,7 +3676,7 @@ type OutputToolOutput struct {
 
 func (x *OutputToolOutput) Reset() {
 	*x = OutputToolOutput{}
-	mi := &file_lgtm_link_v1_agents_proto_msgTypes[24]
+	mi := &file_lgtm_link_v1_agents_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3479,7 +3688,7 @@ func (x *OutputToolOutput) String() string {
 func (*OutputToolOutput) ProtoMessage() {}
 
 func (x *OutputToolOutput) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_link_v1_agents_proto_msgTypes[24]
+	mi := &file_lgtm_link_v1_agents_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3492,7 +3701,7 @@ func (x *OutputToolOutput) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OutputToolOutput.ProtoReflect.Descriptor instead.
 func (*OutputToolOutput) Descriptor() ([]byte, []int) {
-	return file_lgtm_link_v1_agents_proto_rawDescGZIP(), []int{24}
+	return file_lgtm_link_v1_agents_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *OutputToolOutput) GetPosition() uint32 {
@@ -3522,7 +3731,7 @@ type OutputNote struct {
 
 func (x *OutputNote) Reset() {
 	*x = OutputNote{}
-	mi := &file_lgtm_link_v1_agents_proto_msgTypes[25]
+	mi := &file_lgtm_link_v1_agents_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3534,7 +3743,7 @@ func (x *OutputNote) String() string {
 func (*OutputNote) ProtoMessage() {}
 
 func (x *OutputNote) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_link_v1_agents_proto_msgTypes[25]
+	mi := &file_lgtm_link_v1_agents_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3547,7 +3756,7 @@ func (x *OutputNote) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OutputNote.ProtoReflect.Descriptor instead.
 func (*OutputNote) Descriptor() ([]byte, []int) {
-	return file_lgtm_link_v1_agents_proto_rawDescGZIP(), []int{25}
+	return file_lgtm_link_v1_agents_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *OutputNote) GetKind() OutputNoteKind {
@@ -3591,7 +3800,7 @@ type TurnEnded struct {
 
 func (x *TurnEnded) Reset() {
 	*x = TurnEnded{}
-	mi := &file_lgtm_link_v1_agents_proto_msgTypes[26]
+	mi := &file_lgtm_link_v1_agents_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3603,7 +3812,7 @@ func (x *TurnEnded) String() string {
 func (*TurnEnded) ProtoMessage() {}
 
 func (x *TurnEnded) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_link_v1_agents_proto_msgTypes[26]
+	mi := &file_lgtm_link_v1_agents_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3616,7 +3825,7 @@ func (x *TurnEnded) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TurnEnded.ProtoReflect.Descriptor instead.
 func (*TurnEnded) Descriptor() ([]byte, []int) {
-	return file_lgtm_link_v1_agents_proto_rawDescGZIP(), []int{26}
+	return file_lgtm_link_v1_agents_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *TurnEnded) GetAgentId() string {
@@ -3699,7 +3908,7 @@ type AgentEnded struct {
 
 func (x *AgentEnded) Reset() {
 	*x = AgentEnded{}
-	mi := &file_lgtm_link_v1_agents_proto_msgTypes[27]
+	mi := &file_lgtm_link_v1_agents_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3711,7 +3920,7 @@ func (x *AgentEnded) String() string {
 func (*AgentEnded) ProtoMessage() {}
 
 func (x *AgentEnded) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_link_v1_agents_proto_msgTypes[27]
+	mi := &file_lgtm_link_v1_agents_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3724,7 +3933,7 @@ func (x *AgentEnded) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AgentEnded.ProtoReflect.Descriptor instead.
 func (*AgentEnded) Descriptor() ([]byte, []int) {
-	return file_lgtm_link_v1_agents_proto_rawDescGZIP(), []int{27}
+	return file_lgtm_link_v1_agents_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *AgentEnded) GetAgentId() string {
@@ -3889,10 +4098,20 @@ const file_lgtm_link_v1_agents_proto_rawDesc = "" +
 	"CancelTurn\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x19\n" +
 	"\bstart_id\x18\x02 \x01(\tR\astartId\x12\x12\n" +
-	"\x04turn\x18\x03 \x01(\x04R\x04turn\"A\n" +
+	"\x04turn\x18\x03 \x01(\x04R\x04turn\"f\n" +
 	"\tStopAgent\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x19\n" +
-	"\bstart_id\x18\x02 \x01(\tR\astartId\"w\n" +
+	"\bstart_id\x18\x02 \x01(\tR\astartId\x12#\n" +
+	"\rkeep_checkout\x18\x03 \x01(\bR\fkeepCheckout\"E\n" +
+	"\rCloseWhenIdle\x12\x19\n" +
+	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x19\n" +
+	"\bstart_id\x18\x02 \x01(\tR\astartId\"\xba\x01\n" +
+	"\x0eAgentIdleClose\x12\x19\n" +
+	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x19\n" +
+	"\bstart_id\x18\x02 \x01(\tR\astartId\x12\x15\n" +
+	"\x06run_id\x18\x03 \x01(\tR\x05runId\x12!\n" +
+	"\fwriter_fence\x18\x04 \x01(\x04R\vwriterFence\x128\n" +
+	"\aoutcome\x18\x05 \x01(\x0e2\x1e.lgtm.link.v1.IdleCloseOutcomeR\aoutcome\"w\n" +
 	"\x0fDescribeHarness\x12\x18\n" +
 	"\aharness\x18\x01 \x01(\tR\aharness\x12!\n" +
 	"\n" +
@@ -4044,7 +4263,11 @@ const file_lgtm_link_v1_agents_proto_rawDesc = "" +
 	"$MESSAGE_DELIVERY_OUTCOME_UNSPECIFIED\x10\x00\x12$\n" +
 	" MESSAGE_DELIVERY_OUTCOME_STEERED\x10\x01\x12'\n" +
 	"#MESSAGE_DELIVERY_OUTCOME_BEGAN_TURN\x10\x02\x12%\n" +
-	"!MESSAGE_DELIVERY_OUTCOME_WITHHELD\x10\x03*\xcc\x01\n" +
+	"!MESSAGE_DELIVERY_OUTCOME_WITHHELD\x10\x03*w\n" +
+	"\x10IdleCloseOutcome\x12\"\n" +
+	"\x1eIDLE_CLOSE_OUTCOME_UNSPECIFIED\x10\x00\x12\x1e\n" +
+	"\x1aIDLE_CLOSE_OUTCOME_CLOSING\x10\x01\x12\x1f\n" +
+	"\x1bIDLE_CLOSE_OUTCOME_NOT_IDLE\x10\x02*\xcc\x01\n" +
 	"\x19HarnessDescriptionFailure\x12+\n" +
 	"'HARNESS_DESCRIPTION_FAILURE_UNSPECIFIED\x10\x00\x12/\n" +
 	"+HARNESS_DESCRIPTION_FAILURE_ADAPTER_MISSING\x10\x01\x12*\n" +
@@ -4131,90 +4354,94 @@ func file_lgtm_link_v1_agents_proto_rawDescGZIP() []byte {
 	return file_lgtm_link_v1_agents_proto_rawDescData
 }
 
-var file_lgtm_link_v1_agents_proto_enumTypes = make([]protoimpl.EnumInfo, 13)
-var file_lgtm_link_v1_agents_proto_msgTypes = make([]protoimpl.MessageInfo, 28)
+var file_lgtm_link_v1_agents_proto_enumTypes = make([]protoimpl.EnumInfo, 14)
+var file_lgtm_link_v1_agents_proto_msgTypes = make([]protoimpl.MessageInfo, 30)
 var file_lgtm_link_v1_agents_proto_goTypes = []any{
 	(AgentRunMode)(0),              // 0: lgtm.link.v1.AgentRunMode
 	(AgentTerminalState)(0),        // 1: lgtm.link.v1.AgentTerminalState
 	(AgentToolSet)(0),              // 2: lgtm.link.v1.AgentToolSet
 	(AttachmentKind)(0),            // 3: lgtm.link.v1.AttachmentKind
 	(MessageDeliveryOutcome)(0),    // 4: lgtm.link.v1.MessageDeliveryOutcome
-	(HarnessDescriptionFailure)(0), // 5: lgtm.link.v1.HarnessDescriptionFailure
-	(ToolKind)(0),                  // 6: lgtm.link.v1.ToolKind
-	(ThreadOutputKind)(0),          // 7: lgtm.link.v1.ThreadOutputKind
-	(OutputNoteKind)(0),            // 8: lgtm.link.v1.OutputNoteKind
-	(TurnOutcome)(0),               // 9: lgtm.link.v1.TurnOutcome
-	(AgentReportReason)(0),         // 10: lgtm.link.v1.AgentReportReason
-	(PermissionLevel)(0),           // 11: lgtm.link.v1.PermissionLevel
-	(ToolStatus)(0),                // 12: lgtm.link.v1.ToolStatus
-	(*AgentStarts)(nil),            // 13: lgtm.link.v1.AgentStarts
-	(*HeldAgentStart)(nil),         // 14: lgtm.link.v1.HeldAgentStart
-	(*StartAgent)(nil),             // 15: lgtm.link.v1.StartAgent
-	(*AgentTerminalReport)(nil),    // 16: lgtm.link.v1.AgentTerminalReport
-	(*Prompt)(nil),                 // 17: lgtm.link.v1.Prompt
-	(*MessageAttachment)(nil),      // 18: lgtm.link.v1.MessageAttachment
-	(*Steer)(nil),                  // 19: lgtm.link.v1.Steer
-	(*SetChoices)(nil),             // 20: lgtm.link.v1.SetChoices
-	(*Compact)(nil),                // 21: lgtm.link.v1.Compact
-	(*ContextObserved)(nil),        // 22: lgtm.link.v1.ContextObserved
-	(*MessageDelivered)(nil),       // 23: lgtm.link.v1.MessageDelivered
-	(*CancelTurn)(nil),             // 24: lgtm.link.v1.CancelTurn
-	(*StopAgent)(nil),              // 25: lgtm.link.v1.StopAgent
-	(*DescribeHarness)(nil),        // 26: lgtm.link.v1.DescribeHarness
-	(*HarnessDescribed)(nil),       // 27: lgtm.link.v1.HarnessDescribed
-	(*HarnessDescription)(nil),     // 28: lgtm.link.v1.HarnessDescription
-	(*HarnessOption)(nil),          // 29: lgtm.link.v1.HarnessOption
-	(*HarnessModel)(nil),           // 30: lgtm.link.v1.HarnessModel
-	(*AgentStarted)(nil),           // 31: lgtm.link.v1.AgentStarted
-	(*RepositoryFile)(nil),         // 32: lgtm.link.v1.RepositoryFile
-	(*AgentStartFailed)(nil),       // 33: lgtm.link.v1.AgentStartFailed
-	(*ThreadOutput)(nil),           // 34: lgtm.link.v1.ThreadOutput
-	(*OutputText)(nil),             // 35: lgtm.link.v1.OutputText
-	(*OutputTool)(nil),             // 36: lgtm.link.v1.OutputTool
-	(*OutputToolOutput)(nil),       // 37: lgtm.link.v1.OutputToolOutput
-	(*OutputNote)(nil),             // 38: lgtm.link.v1.OutputNote
-	(*TurnEnded)(nil),              // 39: lgtm.link.v1.TurnEnded
-	(*AgentEnded)(nil),             // 40: lgtm.link.v1.AgentEnded
-	(*GitIdentity)(nil),            // 41: lgtm.link.v1.GitIdentity
-	(*AccountUsageObserved)(nil),   // 42: lgtm.link.v1.AccountUsageObserved
-	(*TurnModelUsage)(nil),         // 43: lgtm.link.v1.TurnModelUsage
+	(IdleCloseOutcome)(0),          // 5: lgtm.link.v1.IdleCloseOutcome
+	(HarnessDescriptionFailure)(0), // 6: lgtm.link.v1.HarnessDescriptionFailure
+	(ToolKind)(0),                  // 7: lgtm.link.v1.ToolKind
+	(ThreadOutputKind)(0),          // 8: lgtm.link.v1.ThreadOutputKind
+	(OutputNoteKind)(0),            // 9: lgtm.link.v1.OutputNoteKind
+	(TurnOutcome)(0),               // 10: lgtm.link.v1.TurnOutcome
+	(AgentReportReason)(0),         // 11: lgtm.link.v1.AgentReportReason
+	(PermissionLevel)(0),           // 12: lgtm.link.v1.PermissionLevel
+	(ToolStatus)(0),                // 13: lgtm.link.v1.ToolStatus
+	(*AgentStarts)(nil),            // 14: lgtm.link.v1.AgentStarts
+	(*HeldAgentStart)(nil),         // 15: lgtm.link.v1.HeldAgentStart
+	(*StartAgent)(nil),             // 16: lgtm.link.v1.StartAgent
+	(*AgentTerminalReport)(nil),    // 17: lgtm.link.v1.AgentTerminalReport
+	(*Prompt)(nil),                 // 18: lgtm.link.v1.Prompt
+	(*MessageAttachment)(nil),      // 19: lgtm.link.v1.MessageAttachment
+	(*Steer)(nil),                  // 20: lgtm.link.v1.Steer
+	(*SetChoices)(nil),             // 21: lgtm.link.v1.SetChoices
+	(*Compact)(nil),                // 22: lgtm.link.v1.Compact
+	(*ContextObserved)(nil),        // 23: lgtm.link.v1.ContextObserved
+	(*MessageDelivered)(nil),       // 24: lgtm.link.v1.MessageDelivered
+	(*CancelTurn)(nil),             // 25: lgtm.link.v1.CancelTurn
+	(*StopAgent)(nil),              // 26: lgtm.link.v1.StopAgent
+	(*CloseWhenIdle)(nil),          // 27: lgtm.link.v1.CloseWhenIdle
+	(*AgentIdleClose)(nil),         // 28: lgtm.link.v1.AgentIdleClose
+	(*DescribeHarness)(nil),        // 29: lgtm.link.v1.DescribeHarness
+	(*HarnessDescribed)(nil),       // 30: lgtm.link.v1.HarnessDescribed
+	(*HarnessDescription)(nil),     // 31: lgtm.link.v1.HarnessDescription
+	(*HarnessOption)(nil),          // 32: lgtm.link.v1.HarnessOption
+	(*HarnessModel)(nil),           // 33: lgtm.link.v1.HarnessModel
+	(*AgentStarted)(nil),           // 34: lgtm.link.v1.AgentStarted
+	(*RepositoryFile)(nil),         // 35: lgtm.link.v1.RepositoryFile
+	(*AgentStartFailed)(nil),       // 36: lgtm.link.v1.AgentStartFailed
+	(*ThreadOutput)(nil),           // 37: lgtm.link.v1.ThreadOutput
+	(*OutputText)(nil),             // 38: lgtm.link.v1.OutputText
+	(*OutputTool)(nil),             // 39: lgtm.link.v1.OutputTool
+	(*OutputToolOutput)(nil),       // 40: lgtm.link.v1.OutputToolOutput
+	(*OutputNote)(nil),             // 41: lgtm.link.v1.OutputNote
+	(*TurnEnded)(nil),              // 42: lgtm.link.v1.TurnEnded
+	(*AgentEnded)(nil),             // 43: lgtm.link.v1.AgentEnded
+	(*GitIdentity)(nil),            // 44: lgtm.link.v1.GitIdentity
+	(*AccountUsageObserved)(nil),   // 45: lgtm.link.v1.AccountUsageObserved
+	(*TurnModelUsage)(nil),         // 46: lgtm.link.v1.TurnModelUsage
 }
 var file_lgtm_link_v1_agents_proto_depIdxs = []int32{
-	14, // 0: lgtm.link.v1.AgentStarts.starts:type_name -> lgtm.link.v1.HeldAgentStart
-	11, // 1: lgtm.link.v1.StartAgent.permission_level:type_name -> lgtm.link.v1.PermissionLevel
+	15, // 0: lgtm.link.v1.AgentStarts.starts:type_name -> lgtm.link.v1.HeldAgentStart
+	12, // 1: lgtm.link.v1.StartAgent.permission_level:type_name -> lgtm.link.v1.PermissionLevel
 	2,  // 2: lgtm.link.v1.StartAgent.tool_set:type_name -> lgtm.link.v1.AgentToolSet
-	41, // 3: lgtm.link.v1.StartAgent.git_identity:type_name -> lgtm.link.v1.GitIdentity
+	44, // 3: lgtm.link.v1.StartAgent.git_identity:type_name -> lgtm.link.v1.GitIdentity
 	0,  // 4: lgtm.link.v1.StartAgent.run_mode:type_name -> lgtm.link.v1.AgentRunMode
 	1,  // 5: lgtm.link.v1.AgentTerminalReport.state:type_name -> lgtm.link.v1.AgentTerminalState
-	18, // 6: lgtm.link.v1.Prompt.attachments:type_name -> lgtm.link.v1.MessageAttachment
+	19, // 6: lgtm.link.v1.Prompt.attachments:type_name -> lgtm.link.v1.MessageAttachment
 	3,  // 7: lgtm.link.v1.MessageAttachment.kind:type_name -> lgtm.link.v1.AttachmentKind
-	18, // 8: lgtm.link.v1.Steer.attachments:type_name -> lgtm.link.v1.MessageAttachment
+	19, // 8: lgtm.link.v1.Steer.attachments:type_name -> lgtm.link.v1.MessageAttachment
 	4,  // 9: lgtm.link.v1.MessageDelivered.outcome:type_name -> lgtm.link.v1.MessageDeliveryOutcome
-	28, // 10: lgtm.link.v1.HarnessDescribed.description:type_name -> lgtm.link.v1.HarnessDescription
-	5,  // 11: lgtm.link.v1.HarnessDescribed.failure:type_name -> lgtm.link.v1.HarnessDescriptionFailure
-	29, // 12: lgtm.link.v1.HarnessDescription.modes:type_name -> lgtm.link.v1.HarnessOption
-	29, // 13: lgtm.link.v1.HarnessDescription.default_model_efforts:type_name -> lgtm.link.v1.HarnessOption
-	30, // 14: lgtm.link.v1.HarnessDescription.models:type_name -> lgtm.link.v1.HarnessModel
-	42, // 15: lgtm.link.v1.HarnessDescription.account_usage:type_name -> lgtm.link.v1.AccountUsageObserved
-	29, // 16: lgtm.link.v1.HarnessModel.efforts:type_name -> lgtm.link.v1.HarnessOption
-	32, // 17: lgtm.link.v1.AgentStarted.repository_file:type_name -> lgtm.link.v1.RepositoryFile
-	10, // 18: lgtm.link.v1.AgentStartFailed.reason:type_name -> lgtm.link.v1.AgentReportReason
-	7,  // 19: lgtm.link.v1.ThreadOutput.kind:type_name -> lgtm.link.v1.ThreadOutputKind
-	35, // 20: lgtm.link.v1.ThreadOutput.text:type_name -> lgtm.link.v1.OutputText
-	36, // 21: lgtm.link.v1.ThreadOutput.tool:type_name -> lgtm.link.v1.OutputTool
-	38, // 22: lgtm.link.v1.ThreadOutput.note:type_name -> lgtm.link.v1.OutputNote
-	37, // 23: lgtm.link.v1.ThreadOutput.tool_output:type_name -> lgtm.link.v1.OutputToolOutput
-	12, // 24: lgtm.link.v1.OutputTool.status:type_name -> lgtm.link.v1.ToolStatus
-	6,  // 25: lgtm.link.v1.OutputTool.kind:type_name -> lgtm.link.v1.ToolKind
-	8,  // 26: lgtm.link.v1.OutputNote.kind:type_name -> lgtm.link.v1.OutputNoteKind
-	9,  // 27: lgtm.link.v1.TurnEnded.outcome:type_name -> lgtm.link.v1.TurnOutcome
-	43, // 28: lgtm.link.v1.TurnEnded.usage:type_name -> lgtm.link.v1.TurnModelUsage
-	10, // 29: lgtm.link.v1.AgentEnded.reason:type_name -> lgtm.link.v1.AgentReportReason
-	30, // [30:30] is the sub-list for method output_type
-	30, // [30:30] is the sub-list for method input_type
-	30, // [30:30] is the sub-list for extension type_name
-	30, // [30:30] is the sub-list for extension extendee
-	0,  // [0:30] is the sub-list for field type_name
+	5,  // 10: lgtm.link.v1.AgentIdleClose.outcome:type_name -> lgtm.link.v1.IdleCloseOutcome
+	31, // 11: lgtm.link.v1.HarnessDescribed.description:type_name -> lgtm.link.v1.HarnessDescription
+	6,  // 12: lgtm.link.v1.HarnessDescribed.failure:type_name -> lgtm.link.v1.HarnessDescriptionFailure
+	32, // 13: lgtm.link.v1.HarnessDescription.modes:type_name -> lgtm.link.v1.HarnessOption
+	32, // 14: lgtm.link.v1.HarnessDescription.default_model_efforts:type_name -> lgtm.link.v1.HarnessOption
+	33, // 15: lgtm.link.v1.HarnessDescription.models:type_name -> lgtm.link.v1.HarnessModel
+	45, // 16: lgtm.link.v1.HarnessDescription.account_usage:type_name -> lgtm.link.v1.AccountUsageObserved
+	32, // 17: lgtm.link.v1.HarnessModel.efforts:type_name -> lgtm.link.v1.HarnessOption
+	35, // 18: lgtm.link.v1.AgentStarted.repository_file:type_name -> lgtm.link.v1.RepositoryFile
+	11, // 19: lgtm.link.v1.AgentStartFailed.reason:type_name -> lgtm.link.v1.AgentReportReason
+	8,  // 20: lgtm.link.v1.ThreadOutput.kind:type_name -> lgtm.link.v1.ThreadOutputKind
+	38, // 21: lgtm.link.v1.ThreadOutput.text:type_name -> lgtm.link.v1.OutputText
+	39, // 22: lgtm.link.v1.ThreadOutput.tool:type_name -> lgtm.link.v1.OutputTool
+	41, // 23: lgtm.link.v1.ThreadOutput.note:type_name -> lgtm.link.v1.OutputNote
+	40, // 24: lgtm.link.v1.ThreadOutput.tool_output:type_name -> lgtm.link.v1.OutputToolOutput
+	13, // 25: lgtm.link.v1.OutputTool.status:type_name -> lgtm.link.v1.ToolStatus
+	7,  // 26: lgtm.link.v1.OutputTool.kind:type_name -> lgtm.link.v1.ToolKind
+	9,  // 27: lgtm.link.v1.OutputNote.kind:type_name -> lgtm.link.v1.OutputNoteKind
+	10, // 28: lgtm.link.v1.TurnEnded.outcome:type_name -> lgtm.link.v1.TurnOutcome
+	46, // 29: lgtm.link.v1.TurnEnded.usage:type_name -> lgtm.link.v1.TurnModelUsage
+	11, // 30: lgtm.link.v1.AgentEnded.reason:type_name -> lgtm.link.v1.AgentReportReason
+	31, // [31:31] is the sub-list for method output_type
+	31, // [31:31] is the sub-list for method input_type
+	31, // [31:31] is the sub-list for extension type_name
+	31, // [31:31] is the sub-list for extension extendee
+	0,  // [0:31] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_link_v1_agents_proto_init() }
@@ -4226,30 +4453,30 @@ func file_lgtm_link_v1_agents_proto_init() {
 	file_lgtm_link_v1_usage_proto_init()
 	file_lgtm_link_v1_agents_proto_msgTypes[2].OneofWrappers = []any{}
 	file_lgtm_link_v1_agents_proto_msgTypes[7].OneofWrappers = []any{}
-	file_lgtm_link_v1_agents_proto_msgTypes[13].OneofWrappers = []any{}
-	file_lgtm_link_v1_agents_proto_msgTypes[14].OneofWrappers = []any{
+	file_lgtm_link_v1_agents_proto_msgTypes[15].OneofWrappers = []any{}
+	file_lgtm_link_v1_agents_proto_msgTypes[16].OneofWrappers = []any{
 		(*HarnessDescribed_Description)(nil),
 		(*HarnessDescribed_Failure)(nil),
 	}
-	file_lgtm_link_v1_agents_proto_msgTypes[15].OneofWrappers = []any{}
-	file_lgtm_link_v1_agents_proto_msgTypes[18].OneofWrappers = []any{}
-	file_lgtm_link_v1_agents_proto_msgTypes[19].OneofWrappers = []any{}
+	file_lgtm_link_v1_agents_proto_msgTypes[17].OneofWrappers = []any{}
 	file_lgtm_link_v1_agents_proto_msgTypes[20].OneofWrappers = []any{}
-	file_lgtm_link_v1_agents_proto_msgTypes[21].OneofWrappers = []any{
+	file_lgtm_link_v1_agents_proto_msgTypes[21].OneofWrappers = []any{}
+	file_lgtm_link_v1_agents_proto_msgTypes[22].OneofWrappers = []any{}
+	file_lgtm_link_v1_agents_proto_msgTypes[23].OneofWrappers = []any{
 		(*ThreadOutput_Text)(nil),
 		(*ThreadOutput_Tool)(nil),
 		(*ThreadOutput_Note)(nil),
 		(*ThreadOutput_ToolOutput)(nil),
 	}
-	file_lgtm_link_v1_agents_proto_msgTypes[25].OneofWrappers = []any{}
 	file_lgtm_link_v1_agents_proto_msgTypes[27].OneofWrappers = []any{}
+	file_lgtm_link_v1_agents_proto_msgTypes[29].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_lgtm_link_v1_agents_proto_rawDesc), len(file_lgtm_link_v1_agents_proto_rawDesc)),
-			NumEnums:      13,
-			NumMessages:   28,
+			NumEnums:      14,
+			NumMessages:   30,
 			NumExtensions: 0,
 			NumServices:   0,
 		},
