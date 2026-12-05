@@ -407,9 +407,8 @@ func (s *Service) ApplyAgentIdleClose(ctx context.Context, tx *store.Tx, machine
 	}
 	switch report.GetOutcome() {
 	case linkv1.IdleCloseOutcome_IDLE_CLOSE_OUTCOME_CLOSING:
-		// The program closes. Its AgentEnded opens the next start, whatever the command's result.
-		_, err := tx.Exec(ctx, "UPDATE agents SET handoff_stop_id = NULL WHERE id = $1", report.AgentId)
-		return err
+		// The program closes. Its AgentEnded opens the next start, and a deadline bounds the wait.
+		return s.markClosing(ctx, tx, report.AgentId, report.GetStartId())
 	case linkv1.IdleCloseOutcome_IDLE_CLOSE_OUTCOME_NOT_IDLE:
 		return s.failChange(ctx, tx, machineID, report.AgentId, c, causeNotIdle)
 	}
@@ -428,6 +427,9 @@ func (s *Service) settleChangeStop(ctx context.Context, tx *store.Tx, settlement
 	}
 	c, err := readModeState(ctx, tx, id)
 	if err != nil || c.stopID == nil || *c.stopID != settlement.Command.GetId() || c.closed {
+		return err
+	}
+	if closing, err := closingConfirmed(ctx, tx, id, startID); err != nil || closing {
 		return err
 	}
 	return s.failChange(ctx, tx, settlement.MachineID, id, c, causeCloseFailed)

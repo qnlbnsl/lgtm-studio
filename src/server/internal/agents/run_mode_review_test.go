@@ -5,6 +5,8 @@ import (
 	"testing"
 	"time"
 
+	"google.golang.org/protobuf/proto"
+
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
@@ -105,4 +107,81 @@ func (g gatedStartCommands) EnqueueCommand(ctx context.Context, tx *store.Tx, ma
 		}
 	}
 	return g.resumeCommandFixture.EnqueueCommand(ctx, tx, machine, command, ttl)
+}
+
+// TestClosingProgramHasADeadline checks that a change whose program reported CLOSING and never
+// released is bounded: a failed close command does not fail it, the sweep sends the exact start a
+// stop that keeps its checkout once the deadline passes and again at each later deadline, and the
+// replacement starts only on the release report.
+func TestClosingProgramHasADeadline(t *testing.T) {
+	f, client, native, start := newChangedInteractiveAgent(t)
+	if _, err := callAction(t, f.actionsFixture, client.ChangeAgentRunMode,
+		&webv1.ChangeAgentRunModeRequest{AgentId: native.agent, RunMode: modeACP}, actionKey(t)); err != nil {
+		t.Fatal(err)
+	}
+	idleClose(t, f, native, start.GetWriterFence(), linkv1.IdleCloseOutcome_IDLE_CLOSE_OUTCOME_CLOSING)
+	closes, ids := f.closeCommandIDs(t, native)
+	closes[0].Id, closes[0].Attempt = ids[0], 1
+	settleAgentDouble(t, f.leadReportsFixture, link.Settlement{MachineID: native.machine, Command: closes[0], Outcome: link.OutcomeFailed})
+	f.requireMode(t, native, changeChanging, modeInteractive, "")
+
+	deadline := storetest.Scalar[time.Time](t, f.observer, "SELECT handoff_release_by FROM agents WHERE id = $1", native.agent)
+	stops := func() []*linkv1.StopAgent {
+		var found []*linkv1.StopAgent
+		for _, command := range f.agentCommands(t, native, link.CommandStopAgent) {
+			if command.GetStopAgent().GetStartId() == native.start {
+				found = append(found, command.GetStopAgent())
+			}
+		}
+		return found
+	}
+	requireRecordsWrite(t, f.service.Sweep(t.Context(), deadline.Add(-time.Second)), "The sweep before the deadline failed.")
+	if len(stops()) != 0 {
+		t.Fatal("The sweep stopped the closing program before its deadline.")
+	}
+	requireRecordsWrite(t, f.service.Sweep(t.Context(), deadline.Add(time.Second)), "The sweep after the deadline failed.")
+	first := stops()
+	if len(first) != 1 || first[0].GetStartId() != native.start || !first[0].GetKeepCheckout() {
+		t.Fatalf("The sweep did not send the closing start a stop that keeps its checkout: %v", first)
+	}
+	stopCommands, stopIDs := f.agentCommandIDs(t, native, link.CommandStopAgent)
+	for i, command := range stopCommands {
+		if command.GetStopAgent().GetStartId() == native.start {
+			command.Id, command.Attempt = stopIDs[i], 1
+			settleAgentDouble(t, f.leadReportsFixture, link.Settlement{MachineID: native.machine, Command: command, Outcome: link.OutcomeExpired})
+		}
+	}
+	f.requireMode(t, native, changeChanging, modeInteractive, "")
+	if len(f.resumeStarts(t, native.machine)) != 1 {
+		t.Fatal("A replacement started without the release of the closing program.")
+	}
+	requireRecordsWrite(t, f.service.Sweep(t.Context(), deadline.Add(3*time.Minute)), "The sweep after the next deadline failed.")
+	// The settlement double leaves the first stop's row, so the retry is the second.
+	if again := stops(); len(again) != 2 || again[1].GetStartId() != native.start || !again[1].GetKeepCheckout() {
+		t.Fatalf("The sweep did not stop the closing start again after the next deadline: %v", again)
+	}
+
+	f.apply(t, native.machine, func(ctx context.Context, tx *store.Tx) error {
+		return f.service.ApplyAgentEnded(ctx, tx, native.machine, native.ended(native.run, linkv1.AgentReportReason_AGENT_REPORT_REASON_STOPPED))
+	})
+	_, acp := interactiveStart(t, f, native, 2)
+	if acp.GetRunMode() == linkv1.AgentRunMode_AGENT_RUN_MODE_INTERACTIVE || acp.GetResumeSessionId() != "scripted-session" {
+		t.Fatalf("The release did not start the ACP replacement: %v", acp)
+	}
+}
+
+// closeCommandIDs returns the agent's unsettled CloseWhenIdle commands with their identifiers.
+func (f interactiveActionsFixture) closeCommandIDs(t *testing.T, lead reportLead) ([]*linkv1.Command, []string) {
+	t.Helper()
+	const unsettled = `FROM link_commands WHERE machine_id = $1 AND action = 'close_when_idle' AND outcome IS NULL ORDER BY seq`
+	ids := storetest.Rows[string](t, f.observer, "SELECT id "+unsettled, lead.machine)
+	payloads := storetest.Rows[[]byte](t, f.observer, "SELECT payload "+unsettled, lead.machine)
+	commands := make([]*linkv1.Command, len(payloads))
+	for i, payload := range payloads {
+		commands[i] = new(linkv1.Command)
+		if err := proto.Unmarshal(payload, commands[i]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return commands, ids
 }
