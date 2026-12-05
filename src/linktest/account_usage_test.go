@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
@@ -25,6 +26,7 @@ func TestAccountUsageAccounts(t *testing.T) {
 	t.Run("Readings", parallel(testAccountUsageReadings))
 	t.Run("AccountChanged", parallel(testAccountUsageAccountChanged))
 	t.Run("Exhaustion", parallel(testAccountUsageExhaustion))
+	t.Run("Hold", parallel(testAccountUsageHold))
 }
 
 // TestAccountUsageWork checks a worker's fallback and its retry, the usage refusal of a reviewer,
@@ -186,6 +188,54 @@ func testAccountUsageExhaustion(t *testing.T) {
 	f.rescan(t)
 	f.account(t, "claude", "the recovered account", func(account *webv1.AccountUsage) bool {
 		return account.OrdinaryUsageAllowed == nil && accountUsageLimit(account, "five_hour").GetUsedBasisPoints() == 500
+	})
+}
+
+// Issue 134. A lead's turn uses up the account until a reset two hours ahead, and the lead is idle.
+// The owner's message to it is stored and waits: the stand-in receives no prompt, and the lead
+// stays idle. Once a complete reading shows the account below its limit, the agent sweep sends
+// the message as the lead's next turn. The fixture's sweep runs every 30 seconds, so this case
+// waits up to a minute and a half for the release.
+func testAccountUsageHold(t *testing.T) {
+	const goal, message = "account usage hold goal", "account usage hold message"
+	f := newAccountUsageFixture(t)
+	f.setClaude(t, accountUsageEmailA, claudeUsage(map[string]claudeWindow{"five_hour": {100, accountUsageHours(2)}}))
+	f.plan = func(_ string, start *linkv1.StartAgent) []accountUsageTurn {
+		if start.GetGoal() != goal {
+			return nil
+		}
+		return []accountUsageTurn{{NoUsageLeft: true}}
+	}
+	lead, leadStart, _ := f.createLead(t, goal)
+	f.account(t, "claude", "the used-up account", func(account *webv1.AccountUsage) bool {
+		return accountUsageLimit(account, "five_hour").GetUsedBasisPoints() == 10000
+	})
+	f.log.wait(t, sprintSixWait, "the lead to be idle after its used-up turn", lead, sprintFiveIdle)
+	prompts := func() []sprintSixFrame { return sprintSixCalls(f.journal(t, leadStart), "session/prompt") }
+	before := len(prompts())
+
+	req := connect.NewRequest(&webv1.SendMessageRequest{AgentId: lead, Text: message})
+	req.Header().Set("Lgtm-Request-Key", newPairedID())
+	if _, err := f.agents.SendMessage(t.Context(), req); err != nil {
+		t.Fatalf("The owner's message to the idle lead of a used-up account was refused (%s).", connect.CodeOf(err))
+	}
+	waitFor(t, sprintSixWait, "the owner's message in the lead's thread", func() bool {
+		return sprintSixItem(f.thread(t, lead), sprintSixUser(message)) != nil
+	})
+	// A message that was not held reaches the stand-in within a second.
+	time.Sleep(3 * time.Second)
+	if len(prompts()) != before || !sprintFiveIdle(f.log.latest(lead)) {
+		t.Fatal("The idle lead of a used-up account received the owner's message before the reset.")
+	}
+
+	f.setClaude(t, accountUsageEmailA, claudeUsage(map[string]claudeWindow{"five_hour": {5, accountUsageHours(2)}}))
+	f.rescan(t)
+	f.account(t, "claude", "the account after its reset", func(account *webv1.AccountUsage) bool {
+		return accountUsageLimit(account, "five_hour").GetUsedBasisPoints() == 500
+	})
+	waitFor(t, 90*time.Second, "the waiting message to reach the lead after the reset", func() bool {
+		sent := prompts()
+		return len(sent) == before+1 && strings.Contains(sent[before].text(t), message)
 	})
 }
 

@@ -18,6 +18,10 @@ const sendNowReference = "send-now"
 
 // promptWaitingMessage opens the next turn and enqueues its Prompt in the same write.
 func (s *Service) promptWaitingMessage(ctx context.Context, tx *store.Tx, agentID, startID string, ended int64) (bool, error) {
+	// The next turn of an account that is out of usage waits for its reset. Issue 134.
+	if out, err := s.accountOutOfUsage(ctx, tx, agentID); err != nil || out {
+		return false, err
+	}
 	var item int64
 	var text, machineID string
 	var references []string

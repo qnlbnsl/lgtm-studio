@@ -448,6 +448,8 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		account, found, err := usage.ReadAccount(ctx, tx, machineID, harness)
 		return account.AccountID, account, found, err
 	})
+	// An idle agent whose account is out of usage takes no new turn until the reset. Issue 134.
+	agentService.SetOutOfUsage(usage.StartOutOfUsage)
 	// A turn's tokens count under the workflow stage that the Board names when the turn begins.
 	agentService.SetTurnOpened(func(ctx context.Context, tx *store.Tx, agentID, startID string, turn int64) error {
 		stage, err := board.TurnStage(ctx, tx, agentID)

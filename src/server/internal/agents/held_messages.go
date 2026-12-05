@@ -6,10 +6,15 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
-func messagesHeld(ctx context.Context, tx *store.Tx, id string) (bool, error) {
+// messagesHeld reports whether a message to the agent waits instead of reaching it: the owner
+// holds the agent, or the agent is idle and its account is out of usage (issue 134).
+func (s *Service) messagesHeld(ctx context.Context, tx *store.Tx, id string) (bool, error) {
 	var held bool
 	err := tx.QueryRow(ctx, "SELECT control <> $2 FROM agents WHERE id = $1", id, controlAgent).Scan(&held)
-	return held, err
+	if err != nil || held {
+		return held, err
+	}
+	return s.idleOutOfUsage(ctx, tx, id)
 }
 
 func queueHeldMessage(ctx context.Context, tx *store.Tx, lead actionLead, origin MessageOrigin, text string, limited bool) (DeliveredMessage, error) {

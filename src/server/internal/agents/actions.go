@@ -447,7 +447,7 @@ func (s *Service) writeAgentAction(ctx context.Context, header http.Header, proc
 				if procedure != lgtmv1connect.AgentServiceSendMessageProcedure || lead.final() {
 					return nil, errActionOffline
 				}
-				wait, err := messagesHeld(ctx, tx, lead.agentID)
+				wait, err := s.messagesHeld(ctx, tx, lead.agentID)
 				if err != nil {
 					return nil, err
 				}

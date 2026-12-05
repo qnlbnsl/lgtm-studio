@@ -157,9 +157,12 @@ func (r stallRules) silenceThreshold() time.Duration {
 // supplied time, or at the database's time when it is nil.
 func stallMachines(ctx context.Context, tx *store.ReadTx, rules stallRules, now *time.Time) ([]string, error) {
 	if !rules.on {
-		return nil, nil
+		// The messages that wait for an account's usage leave without the stall watch. Issue 134.
+		rules = stallRules{}
 	}
-	var arms []string
+	// The arm names $1, the sweep's time, only to give the parameter its type.
+	arms := []string{`
+SELECT a.machine_id FROM agents a WHERE ($1::timestamptz IS NULL OR true) AND ` + usageWaitingAgents}
 	args := []any{now}
 	if threshold := rules.silenceThreshold(); threshold > 0 {
 		args = append(args, threshold.Microseconds())
@@ -221,6 +224,9 @@ func crashedAgent(at string) string {
 // watchStalls applies every rule of the stall watch to the agents of one machine. The caller's
 // write holds the machine's lock, and the machine can receive commands.
 func (s *Service) watchStalls(ctx context.Context, tx *store.Tx, machine machines.Machine, checkedAt time.Time, rules stallRules) error {
+	if err := s.releaseUsageHolds(ctx, tx, machine.ID); err != nil {
+		return err
+	}
 	if !rules.on {
 		return nil
 	}

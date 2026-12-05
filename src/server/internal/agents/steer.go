@@ -67,7 +67,7 @@ func (s *Service) DeliverMessage(ctx context.Context, tx *store.Tx, machineID, a
 }
 
 func (s *Service) deliverMessage(ctx context.Context, tx *store.Tx, machineID string, lead actionLead, origin MessageOrigin, text string) (DeliveredMessage, error) {
-	held, err := messagesHeld(ctx, tx, lead.agentID)
+	held, err := s.messagesHeld(ctx, tx, lead.agentID)
 	if err != nil {
 		return DeliveredMessage{}, err
 	}
@@ -91,7 +91,7 @@ func (s *Service) deliverMessageWith(ctx context.Context, tx *store.Tx, machineI
 			return DeliveredMessage{}, errActionStopping
 		}
 	}
-	held, err := messagesHeld(ctx, tx, lead.agentID)
+	held, err := s.messagesHeld(ctx, tx, lead.agentID)
 	if err != nil {
 		return DeliveredMessage{}, err
 	}
