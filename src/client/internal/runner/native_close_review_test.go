@@ -9,6 +9,7 @@ import (
 
 	keeperv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/keeper/v1"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/terminal"
 )
 
 // The checks of the first review of item X4 of the interactive parity design: the decision to keep
@@ -139,4 +140,51 @@ func TestKeptStopOfAChangeIsDurable(t *testing.T) {
 	if len(pushedCommands(link)) != 1 {
 		t.Fatal("the stop did not reach the keeper")
 	}
+}
+
+// TestCloseWhenIdleWaitsForAPageKey checks issue 1911 on the client: a page's Enter that reached
+// the program just before the keeper refused keys starts a turn, and the keeper does not take the
+// program for idle by the state it had before the turn's hook was read. The turn runs on, and the
+// keeper reports NOT_IDLE.
+func TestCloseWhenIdleWaitsForAPageKey(t *testing.T) {
+	limit, settle := nativeCloseLimit, nativeInputSettle
+	nativeCloseLimit, nativeInputSettle = 1500*time.Millisecond, 500*time.Millisecond
+	t.Cleanup(func() { nativeCloseLimit, nativeInputSettle = limit, settle })
+	f, _ := newNativeCloseFixture(t)
+	f.admit(t, &linkv1.Command{Id: "cancel-1", Action: &linkv1.Command_CancelTurn{CancelTurn: &linkv1.CancelTurn{
+		AgentId: runnerAgent, StartId: runnerStart, Turn: 1,
+	}}}, nil).require(t, runnerDone)
+	waitRow(t, f, "IDLE", terminalState(linkv1.AgentTerminalState_AGENT_TERMINAL_STATE_IDLE))
+	l, _ := f.runner.natives.Load(runnerStart)
+	f.runner.mu.Lock()
+	s := l.(*lead).native
+	f.runner.mu.Unlock()
+
+	manager := terminal.NewManager(terminal.Options{StateDir: f.root})
+	attachment, err := manager.Attach(f.ctx, interactiveRequest().GetTerminalId(), 0)
+	if err != nil {
+		t.Fatalf("the agent's terminal is not attachable: %v", err)
+	}
+	defer attachment.Close()
+	if err := attachment.Write([]byte("WAIT on the page\r")); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for s.host.LastInput().IsZero() {
+		if time.Now().After(deadline) {
+			t.Fatal("the page's keys did not reach the program")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	f.admit(t, closeWhenIdle("close-1"), nil).require(t, runnerDone)
+	row := waitRow(t, f, "AgentIdleClose", func(e *linkv1.Event) bool { return e.GetAgentIdleClose() != nil }).GetAgentIdleClose()
+	if row.GetOutcome() != linkv1.IdleCloseOutcome_IDLE_CLOSE_OUTCOME_NOT_IDLE {
+		t.Fatalf("the keeper reported %v while the page's turn ran", row.GetOutcome())
+	}
+	for _, row := range f.reports.snapshot() {
+		if row.GetAgentEnded() != nil {
+			t.Fatal("the keeper closed the program over the page's turn")
+		}
+	}
+	f.stop(t, runnerAgent, runnerStart).require(t, runnerDone)
 }

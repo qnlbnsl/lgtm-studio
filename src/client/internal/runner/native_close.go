@@ -34,10 +34,18 @@ func (r *Runner) admitCloseWhenIdle(request *linkv1.CloseWhenIdle, canStart func
 	}), nil
 }
 
+// nativeInputSettle is how long after a page's last key the keeper waits before it takes the
+// program for idle. The program reports a prompt that the key submitted by its hook within this
+// time, and the keeper reads the hook within nativeHookPoll of it. It is an assumption about the
+// harness, measured on the stand-in program and on Claude Code, which runs the hook before it
+// sends the prompt anywhere.
+var nativeInputSettle = 3 * time.Second
+
 // admitNativeClose refuses the keys of every page at once, waits until the program is idle with
-// no turn open, and then reports AgentIdleClose CLOSING, closes the program and releases the start
-// with its checkout kept. A program that is not idle within nativeCloseLimit keeps running: the
-// keeper reports AgentIdleClose NOT_IDLE and takes keys again.
+// no turn open and no page's key newer than nativeInputSettle, and then reports AgentIdleClose
+// CLOSING, closes the program and releases the start with its checkout kept. A program that is not
+// idle within nativeCloseLimit keeps running: the keeper reports AgentIdleClose NOT_IDLE and takes
+// keys again.
 func (r *Runner) admitNativeClose(l *lead, request *linkv1.CloseWhenIdle, canStart func() bool) (action, error) {
 	if !validTarget(request.GetAgentId(), request.GetStartId()) {
 		return nil, errRunnerCommand
@@ -45,11 +53,12 @@ func (r *Runner) admitNativeClose(l *lead, request *linkv1.CloseWhenIdle, canSta
 	r.mu.Lock()
 	s := l.native
 	live := s != nil && l.agent == request.GetAgentId() && !l.preparing && l.endReason == 0 && !l.interrupted
+	r.mu.Unlock()
 	if live {
-		// The keys stop before the command runs, so no key arrives between admission and the wait.
+		// The keys stop before the command runs. The gate waits for a key that is being written, so
+		// the last key that reached the program is known from here on.
 		s.host.RefuseInput(true)
 	}
-	r.mu.Unlock()
 	return r.action(func(ctx context.Context) (linkv1.CommandOutcome, error) {
 		if !live {
 			return actionFailed, nil
@@ -58,12 +67,12 @@ func (r *Runner) admitNativeClose(l *lead, request *linkv1.CloseWhenIdle, canSta
 			s.host.RefuseInput(false)
 			return actionExpired, nil
 		}
-		idle, err := s.waitIdle(ctx, nativeCloseLimit)
+		reserved, err := s.reserveIdleClose(ctx, nativeCloseLimit)
 		switch {
 		case err != nil:
 			s.host.RefuseInput(false)
 			return actionFailed, err
-		case !idle:
+		case !reserved:
 			select {
 			case <-s.exited:
 				// The program ended by itself. Its release reports the end of the agent.
@@ -74,27 +83,37 @@ func (r *Runner) admitNativeClose(l *lead, request *linkv1.CloseWhenIdle, canSta
 			s.emitIdleClose(linkv1.IdleCloseOutcome_IDLE_CLOSE_OUTCOME_NOT_IDLE)
 			return actionDone, nil
 		}
+		if err := r.saveKeepCheckout(l.id); err != nil {
+			return actionFailed, err
+		}
 		r.mu.Lock()
-		s.stopping, l.keepCheckout = true, true
+		l.keepCheckout = true
 		r.mu.Unlock()
 		s.emitIdleClose(linkv1.IdleCloseOutcome_IDLE_CLOSE_OUTCOME_CLOSING)
-		s.close(ctx, nativeExitGrace)
+		s.exitIdle(ctx, nativeExitGrace)
 		return r.stopAgent(ctx, &linkv1.StopAgent{AgentId: l.agent, StartId: l.id, KeepCheckout: true}, nil)
 	}), nil
 }
 
-// waitIdle waits until the program waits for a prompt with no turn of the keeper open, by the
-// state that its hooks reported. It reports false when the wait ended first or the program ended.
-func (s *nativeSession) waitIdle(ctx context.Context, limit time.Duration) (bool, error) {
+// reserveIdleClose waits until the program waits for a prompt with no turn of the keeper open, by
+// the state that its hooks reported, and no page's key is newer than nativeInputSettle. In the same
+// critical section it reserves the close: the session is closing, so no prompt of the keeper starts,
+// and a stop is its end. It reports false when the wait ended first or the program ended.
+func (s *nativeSession) reserveIdleClose(ctx context.Context, limit time.Duration) (bool, error) {
 	ticker := time.NewTicker(nativeHookPoll)
 	defer ticker.Stop()
 	timer := time.NewTimer(limit)
 	defer timer.Stop()
 	for {
 		s.r.mu.Lock()
-		idle := s.idleLocked()
+		// The keys are refused, so the last one is fixed; the time is read under the lock with the
+		// state, so a hook that the key caused is in the state once the settle time passed.
+		reserved := s.idleLocked() && time.Since(s.host.LastInput()) >= nativeInputSettle
+		if reserved {
+			s.closing, s.stopping = true, true
+		}
 		s.r.mu.Unlock()
-		if idle {
+		if reserved {
 			return true, nil
 		}
 		select {
@@ -106,6 +125,24 @@ func (s *nativeSession) waitIdle(ctx context.Context, limit time.Duration) (bool
 			return false, nil
 		case <-ticker.C:
 		}
+	}
+}
+
+// exitIdle types /exit into the idle program whose close reserveIdleClose reserved, and waits for
+// its end or the grace time. The program has no turn, so nothing is interrupted.
+func (s *nativeSession) exitIdle(ctx context.Context, wait time.Duration) {
+	select {
+	case <-s.exited:
+		return
+	default:
+	}
+	_ = s.typePrompt(ctx, "/exit", nil)
+	timer := time.NewTimer(wait)
+	defer timer.Stop()
+	select {
+	case <-s.exited:
+	case <-timer.C:
+	case <-ctx.Done():
 	}
 }
 
