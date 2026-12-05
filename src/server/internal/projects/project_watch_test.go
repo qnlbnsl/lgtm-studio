@@ -159,10 +159,10 @@ func TestWatchProjectsSnapshotAndChanges(t *testing.T) {
 		created := requireCreatedProject(t, runCreateProject(guarded, service, request, "watch-project-create-fixture"))
 		want := &webv1.Project{
 			Id: created.GetProjectId(), RepositoryId: repositoryID, FolderId: folder.id,
-			ClientId: f.machine, LeadAgentId: created.GetLeadAgentId(), Name: "Track this project through branch reporting.", Goal: request.Goal,
+			ClientId: f.machine, LeadAgentId: created.GetLeadAgentId(), Name: "Track this project through branch reporting", Goal: request.Goal,
 			// From stage 1 a work project has the server's branch and a merge target from its creation.
 			Kind: webv1.ProjectKind_PROJECT_KIND_WORK, MergeTarget: "main",
-			Branch: proto.String(wantProjectBranch("Track this project through branch reporting.", created.GetProjectId())),
+			Branch: proto.String(wantProjectBranch("Track this project through branch reporting", created.GetProjectId())),
 		}
 		var createdAt uint64
 		if err := f.observer.QueryRow(t.Context(), `
