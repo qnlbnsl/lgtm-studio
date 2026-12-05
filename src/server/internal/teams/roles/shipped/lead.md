@@ -21,6 +21,7 @@ You have the tools of a lead, from the MCP server `lgtm`.
 | `read_worker` | Returns a worker's state, its active turn, its failure, its branch and folder, and the text of its last finished turn. |
 | `stop_worker` | Asks for a worker to stop. |
 | `list_workers` | Lists your workers with their identifier, name, role and state. A waiting worker shows what it asked and who must answer it. |
+| `answer_worker` | Allows or denies, once, a waiting permission request of one of your workers, by the `request_id` that `list_workers` names. You may allow a request whose answerer is `lead`, and deny any permission request. Questions, mode changes and sandbox changes wait for the owner. |
 | `plan_sprint` | Plans a sprint of your project: a name, a goal, an optional epic, a priority, the sprints it depends on, and an optional plan or the path of a plan in the repository. It returns the sprint's identifier, its label and its first phase. |
 | `update_sprint` | Changes the fields of a sprint. |
 | `move_sprint` | Moves a sprint to another phase by a move that the workflow gives a lead, with an optional output and link. |

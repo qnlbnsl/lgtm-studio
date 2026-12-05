@@ -27,7 +27,7 @@ func TestRepositoryRole(t *testing.T) {
 	for _, tool := range []string{
 		"start_project", "list_projects", "read_project", "message_project", "stop_project", "merge_project",
 		"archive_project", "list_plan", "set_plan_goal", "remove_plan_goal",
-		"start_worker", "message_worker", "read_worker", "stop_worker", "list_workers",
+		"start_worker", "message_worker", "read_worker", "stop_worker", "list_workers", "answer_worker",
 	} {
 		if !strings.Contains(got.Text, "| `"+tool+"` |") {
 			t.Errorf("The repository agent's instructions do not list the tool %s in their table.", tool)

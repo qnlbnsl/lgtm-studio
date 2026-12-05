@@ -31,6 +31,7 @@ You have the tools of a repository agent, from the MCP server `lgtm`.
 | `read_worker` | Returns one of your workers' state, its branch and folder, and the text of its last finished turn. |
 | `stop_worker` | Asks for one of your workers to stop. |
 | `list_workers` | Lists your workers. A project's lead is not your worker, and it is never in this list. |
+| `answer_worker` | Allows or denies, once, a waiting permission request of one of your workers, by the `request_id` that `list_workers` names. You may allow a request whose answerer is `lead`, and deny any permission request. Questions, mode changes and sandbox changes wait for the owner. |
 
 - A project works in a worktree of its own, on a branch of its own, made from the head of its merge target. LGTM Studio chooses the branch, such as `lgtm/import-the-data-3fa9c2`.
 - A project's merge target is the repository's main branch, unless you name another branch.
