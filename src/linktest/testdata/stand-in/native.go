@@ -84,9 +84,14 @@ func playNative(dir string, args []string, input io.Reader, output io.Writer) er
 		len(settings.Hooks["SessionStart"]) != 1 || len(settings.Hooks["SessionStart"][0].Hooks) != 1 {
 		return errors.New("The native program needs a session and its hooks.")
 	}
+	transcript, err := openNativeTranscript(session)
+	if err != nil {
+		return err
+	}
 	command := settings.Hooks["SessionStart"][0].Hooks[0].Command
 	hook := func(event string, extra map[string]string) error {
-		record := map[string]string{"hook_event_name": event, "session_id": session}
+		record := map[string]string{"hook_event_name": event, "session_id": session,
+			"transcript_path": transcript.path, "permission_mode": nativeFlag(args, "--permission-mode")}
 		for key, value := range extra {
 			record[key] = value
 		}
@@ -131,6 +136,9 @@ func playNative(dir string, args []string, input io.Reader, output io.Writer) er
 		}
 		if text != "" {
 			_ = hook("UserPromptSubmit", map[string]string{"prompt": text})
+			if err := transcript.prompt(text); err != nil {
+				return err
+			}
 			record.Prompts = append(record.Prompts, text)
 			write()
 			if client := clients["lgtm"]; client != nil && !called && slices.Contains(record.Tools, "list_workers") {
@@ -138,8 +146,11 @@ func playNative(dir string, args []string, input io.Reader, output io.Writer) er
 				record.Call = nativeCallTool(client, "list_workers")
 				write()
 			}
+			if err := transcript.answer(text); err != nil {
+				return err
+			}
 			fmt.Fprint(output, "answer to "+text+"\r\n> ")
-			_ = hook("Stop", nil)
+			_ = hook("Stop", map[string]string{"last_assistant_message": "answer to " + text})
 		}
 		if err != nil {
 			return nil

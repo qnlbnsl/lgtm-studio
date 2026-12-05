@@ -1,0 +1,79 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+// nativeTranscript writes the same conversation records each time the stand-in gets a prompt.
+// The transcript, rather than the stand-in's terminal rendering, is the keeper's source.
+type nativeTranscript struct {
+	path    string
+	session string
+	turn    int
+}
+
+func openNativeTranscript(session string) (nativeTranscript, error) {
+	checkout, err := os.Getwd()
+	if err != nil {
+		return nativeTranscript{}, err
+	}
+	folder := strings.Map(func(r rune) rune {
+		if r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' {
+			return r
+		}
+		return '-'
+	}, checkout)
+	dir := filepath.Join(os.Getenv("CLAUDE_CONFIG_DIR"), "projects", folder)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nativeTranscript{}, err
+	}
+	return nativeTranscript{path: filepath.Join(dir, session+".jsonl"), session: session}, nil
+}
+
+func (t *nativeTranscript) append(kind, suffix string, message map[string]any) error {
+	record := map[string]any{
+		"type": kind, "sessionId": t.session, "timestamp": time.Now().UTC(),
+		"uuid": fmt.Sprintf("%s-%d-%s", t.session, t.turn, suffix), "message": message,
+	}
+	file, err := os.OpenFile(t.path, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o600)
+	if err != nil {
+		return err
+	}
+	wrote := json.NewEncoder(file).Encode(record)
+	closed := file.Close()
+	if wrote != nil {
+		return wrote
+	}
+	return closed
+}
+
+func (t *nativeTranscript) prompt(text string) error {
+	t.turn++
+	return t.append("user", "prompt", map[string]any{"role": "user", "content": text})
+}
+
+func (t *nativeTranscript) answer(text string) error {
+	// This paired scenario stays active through the shortened stall limit. Thinking rows
+	// demonstrate progress without adding visible agent text before the final answer.
+	if text == "Continue the terminal transcript check." {
+		for i := range 15 {
+			time.Sleep(200 * time.Millisecond)
+			if err := t.append("assistant", fmt.Sprintf("thinking-%d", i), map[string]any{
+				"role": "assistant", "model": "claude-sonnet-4-6",
+				"content": []map[string]string{{"type": "thinking", "thinking": "The turn is still running."}},
+			}); err != nil {
+				return err
+			}
+		}
+	}
+	return t.append("assistant", "answer", map[string]any{
+		"id": fmt.Sprintf("%s-%d", t.session, t.turn), "role": "assistant", "model": "claude-sonnet-4-6",
+		"content": []map[string]string{{"type": "text", "text": "answer to " + text}},
+		"usage":   map[string]int{"input_tokens": 12, "output_tokens": 5},
+	})
+}
