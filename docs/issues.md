@@ -687,29 +687,9 @@ What must hold: the hooks call the client's own program by its full path, and a 
 Where: `claudeNativeHooks` and `prepareClaudeNative` in `src/client/internal/runner/interactive.go`.
 It does not block the move.
 
-## 1910. A change of run mode can remove ignored files of the worktree
-
-Found on 2026-12-04 by the builder of the server's interactive mode. State: open, in build as item X4 of `docs/specs/2026-12-04-interactive-parity-design.md`.
-A change of run mode stops the running program with `StopAgent`.
-`StopAgent` cannot say that the checkout must stay, so the runner may remove a clean linked worktree.
-The next start builds the worktree again from its branch, without its ignored files, for example installed packages and build output.
-What must hold: the stop of a change of run mode keeps the checkout as it is.
-Where: `StopAgent` in `src/contracts/proto/lgtm/link/v1/agents.proto`, the stop path of `src/client/internal/runner/`, and `src/server/internal/agents/interactive.go`.
-It does not block the move.
-
-## 1911. A change to the Agent Client Protocol mode can cut a turn that just began
-
-Found on 2026-12-04 by the builder of the server's interactive mode. State: open, in build as item X4 of `docs/specs/2026-12-04-interactive-parity-design.md`.
-The server waits for the last confirmed idle state of the program before it closes the program.
-Keys that a page already sent can start a turn before the keeper's report of it arrives.
-The server then closes a program that works.
-What must hold: the keeper refuses further keys, confirms that the program is idle, and only then closes it.
-Where: `advanceGiveBack` in `src/server/internal/agents/interactive.go` and `src/client/internal/runner/interactive_session.go`.
-It does not block the move.
-
 ## 1912. The interactive mode gives the terminal one holder, and a team cannot mix the modes
 
-Found on 2026-12-04 by the owner's review of the interactive mode. State: open, decided by the owner on 2026-12-04, in build as items X4 and X5 of `docs/specs/2026-12-04-interactive-parity-design.md`.
+Found on 2026-12-04 by the owner's review of the interactive mode. State: open, decided by the owner on 2026-12-04, in build as items X4 and X5 of `docs/specs/2026-12-04-interactive-parity-design.md`. The server half is built as item X4 on 2026-12-04: `ChangeAgentRunMode` replaces the holder, a message or a post reaches an interactive agent without one, a new lead takes the mode of its request, and a new worker starts in the Agent Client Protocol mode. The screens are item X5.
 The agent or the owner holds an interactive agent's conversation, and the other side waits.
 Posts and messages to an agent that the owner holds are kept back, so a lead that the owner works in hears nothing from its workers.
 The run mode of a new agent comes only from the saved setting of its harness, for leads and workers alike.
@@ -717,6 +697,18 @@ The owner decided on 2026-12-04 that the run mode is the type of an agent, that 
 What must hold: an interactive agent's terminal always takes the owner's keys, messages reach it without a holder, one call changes the run mode, and the mode of a new lead is chosen where the lead is created.
 Where: `AgentControl`, `TakeOverAgent` and `GiveBackAgent` in `src/contracts/proto/lgtm/v1/agents.proto`, `src/server/internal/agents/interactive.go`, and `DefaultRunMode` in `src/server/internal/harnesssettings/interactive.go`.
 It does not block the move.
+
+## 1914. The keeper's /exit can join a line that the owner left in the program's input box
+
+Found on 2026-12-04 by the builder of item X4 of `docs/specs/2026-12-04-interactive-parity-design.md`. State: open.
+An interactive agent's terminal takes the owner's keys at any time, so the owner can leave text in the program's input box without pressing Enter.
+The hooks then still report the program as idle.
+The keeper closes the program by typing `/exit` and a carriage return, and it does not clear the input box first.
+The program would then read the owner's text with `/exit` after it as a prompt, start a turn and not close.
+This holds for a stop of an interactive agent and for a change of its run mode to the Agent Client Protocol mode.
+What must hold: the keeper clears the program's input box before it types `/exit`, with the key that Claude Code's own program uses for that, and the stand-ins of the checks accept that key.
+Where: `close` and `typePrompt` in `src/client/internal/runner/interactive_session.go`, and the stand-ins in `src/client/internal/runner/interactive_keeper_test.go` and `src/linktest/testdata/stand-in/native.go`.
+It does not block the move, because the Agent Client Protocol mode stays the default.
 
 ## Waits for the owner
 

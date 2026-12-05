@@ -2599,8 +2599,9 @@ export declare const AgentService: GenService<{
    * part 3 statements of the project's end result. The server adds a fixed block with each one's
    * label, title, state and holder, or number and text, to the delivered text.
    * From the interactive parity design, a message reaches an interactive agent as it reaches an
-   * ACP agent. A message during a change of run mode waits, under the same limit of eight, and is
-   * delivered in order once the agent runs in its new mode or in its earlier one.
+   * ACP agent. A message during a change of run mode returns `failed_precondition` with "The
+   * agent's run mode is changing."; a post or a notice waits and reaches the agent once it runs in
+   * its new mode or in its earlier one.
    *
    * @generated from rpc lgtm.v1.AgentService.SendMessage
    */
