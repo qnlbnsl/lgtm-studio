@@ -496,6 +496,7 @@ func toolRequest(name string, raw json.RawMessage) (*linkv1.CallToolRequest, str
 		Branch          *string `json:"branch"`
 		InLeadCheckout  *bool   `json:"in_lead_checkout"`
 		WorkerID        *string `json:"worker_id"`
+		RequestsFrom    *uint32 `json:"requests_from"`
 		Text            *string `json:"text"`
 		TaskID          *string `json:"task_id"`
 		SprintID        *string `json:"sprint_id"`
@@ -505,7 +506,7 @@ func toolRequest(name string, raw json.RawMessage) (*linkv1.CallToolRequest, str
 	}
 	if err := json.Unmarshal(raw, &arguments); err != nil {
 		return nil, "The arguments must be an object whose values are text, in_lead_checkout is true or false, " +
-			"and fallback_harnesses is a list of text."
+			"requests_from is a whole number from 0, and fallback_harnesses is a list of text."
 	}
 	// json.Unmarshal drops a key that the struct does not name and matches keys without regard to
 	// case. The schema declares a closed object, so a key that it does not list is refused, as the
@@ -559,7 +560,11 @@ func toolRequest(name string, raw json.RawMessage) (*linkv1.CallToolRequest, str
 			WorkerId: text(arguments.WorkerID), Text: text(arguments.Text),
 		}}
 	case "read_worker":
-		request.Tool = &linkv1.CallToolRequest_ReadWorker{ReadWorker: &linkv1.ReadWorkerRequest{WorkerId: text(arguments.WorkerID)}}
+		read := &linkv1.ReadWorkerRequest{WorkerId: text(arguments.WorkerID)}
+		if arguments.RequestsFrom != nil {
+			read.RequestsFrom = *arguments.RequestsFrom
+		}
+		request.Tool = &linkv1.CallToolRequest_ReadWorker{ReadWorker: read}
 	case "stop_worker":
 		request.Tool = &linkv1.CallToolRequest_StopWorker{StopWorker: &linkv1.StopWorkerRequest{WorkerId: text(arguments.WorkerID)}}
 	case "list_workers":
@@ -684,9 +689,16 @@ func toolDefinitions() []map[string]any {
 			"worker_id": worker["worker_id"],
 			"text":      map[string]any{"type": "string", "maxLength": 32768, "description": "The message."},
 		}, "worker_id", "text")},
-		{"read_worker", object("Read a worker's state, its active turn, its failure, its branch and folder, and its last answer.", worker, "worker_id")},
+		{"read_worker", object("Read a worker's state, its active turn, its failure, its branch and folder, its last answer, "+
+			"and its open requests, oldest first, at most 16 in one reply. requests_left_out counts the requests after them, "+
+			"which a read with requests_from at the next position returns.", map[string]any{
+			"worker_id": worker["worker_id"],
+			"requests_from": map[string]any{"type": "integer", "minimum": 0,
+				"description": "The position of the first open request to read, from 0. Absent for 0."},
+		}, "worker_id")},
 		{"stop_worker", object("Ask one of your workers to stop.", worker, "worker_id")},
-		{"list_workers", object("List your workers with their identifier, name, role and state, and what a waiting worker asked and who must answer it.", map[string]any{})},
+		{"list_workers", object("List your workers with their identifier, name, role and state, and what a waiting worker asked and who must answer it. "+
+			"A worker whose requests_left_out is above 0 has more open requests, which read_worker returns.", map[string]any{})},
 		answerWorkerDefinition(str, object),
 	}
 	// The tools of tests and ask_owner stand between the board's and the repository's, so that each
