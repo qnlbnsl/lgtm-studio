@@ -155,8 +155,8 @@ func requireRepositoryProjection(t *testing.T, f *reportFixture, repository *web
 	}
 	stored := &webv1.Repository{Id: repository.GetId()}
 	err := f.observer.QueryRow(t.Context(), `
-SELECT name, main_branch, remote, first_commit, remote_omitted FROM repositories WHERE id = $1`,
-		stored.Id).Scan(&stored.Name, &stored.MainBranch, &stored.Remote, &stored.FirstCommit, &stored.RemoteOmitted)
+SELECT name, main_branch, remote, first_commit, remote_omitted, letters FROM repositories WHERE id = $1`,
+		stored.Id).Scan(&stored.Name, &stored.MainBranch, &stored.Remote, &stored.FirstCommit, &stored.RemoteOmitted, &stored.Letters)
 	if err != nil {
 		t.Fatal("The independent observer could not read the saved repository.")
 	}
@@ -184,8 +184,8 @@ func seedRepository(t *testing.T, f *reportFixture, machineID string, origin rep
 	repository := &webv1.Repository{Id: projectMigrationID(t), Name: "Original name", MainBranch: "stable",
 		Remote: origin.remote, RemoteOmitted: origin.omitted, FirstCommit: origin.first}
 	folder := &webv1.RepositoryFolder{Id: projectMigrationID(t), ClientId: machineID, ResolvedPath: "/seed/" + repository.GetId()}
-	f.exec(t, `INSERT INTO repositories (id, name, main_branch, remote, first_commit, remote_omitted)
-VALUES ($1, $2, $3, $4, $5, $6)`, repository.Id, repository.Name, repository.MainBranch,
+	repository.Letters = repositoryObserve[string](t, f, `INSERT INTO repositories (id, name, main_branch, remote, first_commit, remote_omitted)
+VALUES ($1, $2, $3, $4, $5, $6) RETURNING letters`, repository.Id, repository.Name, repository.MainBranch,
 		repository.Remote, repository.FirstCommit, repository.GetRemoteOmitted())
 	f.exec(t, `INSERT INTO repository_folders (id, repository_id, machine_id, resolved_path)
 VALUES ($1, $2, $3, $4)`, folder.Id, repository.Id, folder.ClientId, folder.ResolvedPath)

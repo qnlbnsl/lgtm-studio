@@ -234,7 +234,7 @@ func TestRepositoryMadeEvidence(t *testing.T) {
 		f.applyMade(t, op.evidence())
 		reply := f.requireCreationReply(t, op)
 		requireRepositoryMetadata(t, reply.GetRepository(), &webv1.Repository{
-			Id: reply.GetRepository().GetId(), Name: op.call.name, MainBranch: "main",
+			Id: reply.GetRepository().GetId(), Name: op.call.name, MainBranch: "main", Letters: "NR",
 		})
 		if !repositoryObserve[bool](t, f.reportFixture,
 			"SELECT first_commit IS NULL FROM repository_folders WHERE id = $1", reply.GetFolder().GetId()) {
@@ -692,7 +692,7 @@ retention_started_at = clock_timestamp() - interval '1 hour' WHERE id = $1`, op.
 				firstFolder.GetId(), holder)
 			f.exec(t, `UPDATE repositories SET main_branch = 'saved-main', first_commit = 'saved-first-commit',
 remote = 'https://example.test/new-repository.git' WHERE id = $1`, firstRepository.GetId())
-			want := &webv1.Repository{Id: firstRepository.GetId(), Name: op.call.name, MainBranch: "saved-main",
+			want := &webv1.Repository{Id: firstRepository.GetId(), Name: op.call.name, MainBranch: "saved-main", Letters: "NR",
 				FirstCommit: new("saved-first-commit"), Remote: new("https://example.test/new-repository.git")}
 			requireHold := func(t *testing.T) {
 				t.Helper()

@@ -14,7 +14,7 @@ import * as board from './live/board';
 import { ownerSaid, startDefine } from './define';
 import {
   agentOf, projectOf, teamOf, threadOf, openRequests, agentLabel, byId, tasksOfSprint, teamName, HARNESSES, leadOf, moveNeeds, LANE_STAGE, LANE_PHASE,
-  nextCode,
+  sampleIdentifiers,
 } from './data';
 import type { Agent, Attachment, DialogState, Id, Prefs, Request, State, Team, ThreadItem } from './types';
 import { t as tx } from './texts';
@@ -310,7 +310,7 @@ export function createProject({ repo, goal, machine, subscription, newRepo, lead
   let repoId = repo;
   if (newRepo) {
     repoId = slug(newRepo);
-    update((st) => { st.repos.push({ id: repoId, name: repoId, main: 'main', remote: null, folders: { [machine]: `${byId(st.machines, machine)!.workspace}/${repoId}` } }); });
+    update((st) => { st.repos.push({ id: repoId, name: repoId, prefix: sampleIdentifiers.trackRepository(repoId), main: 'main', remote: null, folders: { [machine]: `${byId(st.machines, machine)!.workspace}/${repoId}` } }); });
   }
   const id = uid('p');
   const r = byId(S().repos, repoId)!;
@@ -318,7 +318,7 @@ export function createProject({ repo, goal, machine, subscription, newRepo, lead
   const sub = (byId(s.subscriptions, subscription) || s.subscriptions[0])!;
   engine.call('create', { repositoryId: repoId, goal, machineId: machine, subscriptionId: sub.id, ...(newRepo ? { newRepository: newRepo } : {}) });
   update((st) => {
-    st.projects.push({ id, repo: repoId, name: 'Naming…', naming: true, prefix: nextCode(st.projects.filter((x) => x.repo === repoId).map((x) => x.prefix)), goal, stage: 'Define', phase: 'define', branch: '', folder: '', machine, lead: leadId, shell: 'zsh', createdAt: Date.now(), hasMocks: false, tests: 'on', agentReview: 'on', fresh: true });
+    st.projects.push({ id, repo: repoId, name: 'Naming…', naming: true, prefix: sampleIdentifiers.createProject(r.prefix), goal, stage: 'Define', phase: 'define', branch: '', folder: '', machine, lead: leadId, shell: 'zsh', createdAt: Date.now(), hasMocks: false, tests: 'on', agentReview: 'on', fresh: true });
     st.agents.push({ id: leadId, project: id, team: null, role: 'project-lead', name: 'Project lead', harness: sub.harness, subscription: sub.id, model: lead?.model || HARNESSES[sub.harness]!.models[0]!, effort: lead?.effort || '', permission: st.settings.defaultPermission || 'Automatic review', state: 'working', activity: 'Reading the goal', task: null, context: 2, turns: 1, tokens: 0, workState: 'working', startedAt: Date.now() });
     st.threads[leadId] = [{ id: uid('m'), type: 'user', ts: Date.now(), text: goal }];
     st.pending[leadId] = true;

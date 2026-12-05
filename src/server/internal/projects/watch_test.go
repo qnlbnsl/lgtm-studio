@@ -193,9 +193,10 @@ VALUES ($1, $2, $3, $4)`, folder.Id, repositoryID, folder.ClientId, folder.Resol
 }
 
 func insertWatchRepository(ctx context.Context, tx *store.Tx, repo *webv1.Repository) error {
-	_, err := tx.Exec(ctx, `
+	err := tx.QueryRow(ctx, `
 INSERT INTO repositories (id, name, main_branch, remote, first_commit, remote_omitted)
-VALUES ($1, $2, $3, $4, $5, $6)`, repo.Id, repo.Name, repo.MainBranch, repo.Remote, repo.FirstCommit, repo.RemoteOmitted)
+VALUES ($1, $2, $3, $4, $5, $6) RETURNING letters`,
+		repo.Id, repo.Name, repo.MainBranch, repo.Remote, repo.FirstCommit, repo.RemoteOmitted).Scan(&repo.Letters)
 	if err != nil {
 		return err
 	}

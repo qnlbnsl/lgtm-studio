@@ -46,6 +46,7 @@ function toRepo(repository: Repository, previous?: Repo): Repo {
   return {
     id: repository.id,
     name: repository.name,
+    prefix: repository.letters,
     main: repository.mainBranch,
     remote: repository.remote,
     remoteOmitted: repository.remoteOmitted,

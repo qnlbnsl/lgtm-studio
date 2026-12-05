@@ -28,11 +28,12 @@ func TestSprintFiveProjectSchema(t *testing.T) {
 				t.Fatalf("Projects manifest application %d failed.", run)
 			}
 			if version := storetest.Scalar[int](t, observer,
-				"SELECT version FROM schema_migrations WHERE part = 'projects'"); version != 14 {
+				"SELECT version FROM schema_migrations WHERE part = 'projects'"); version != 15 {
 				// Sprint 6 adds the table of folder holds as migration 3, stage 1 the kinds of a project as 4 and the plan as 7,
 				// stage 2 the read-only folders of a project as 9 and the lead settings of sprint I as 10, and the
 				// settings of a project of sprint B as 11, the GitHub delivery of a merge review as 12, removed machine names as 13, and removed repositories as 14.
-				t.Errorf("Projects manifest application %d recorded version %d, want 14.", run, version)
+				// Migration 15 assigns the permanent repository letters and project codes.
+				t.Errorf("Projects manifest application %d recorded version %d, want 15.", run, version)
 			}
 			if !storetest.Scalar[bool](t, observer, "SELECT to_regclass('projects') IS NOT NULL") {
 				t.Errorf("Projects manifest application %d left the projects table absent.", run)
@@ -280,7 +281,7 @@ func testSprintFiveAttachmentEvidence(t *testing.T) {
 	projection := first.GetRepository()
 	target := new(projection.GetId())
 	requireRepositoryMetadata(t, projection, &webv1.Repository{
-		Id: *target, Name: "sample", MainBranch: "main", Remote: origin.remote, FirstCommit: origin.first,
+		Id: *target, Name: "sample", MainBranch: "main", Letters: "SA", Remote: origin.remote, FirstCommit: origin.first,
 	})
 
 	for _, tc := range []struct {

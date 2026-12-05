@@ -73,14 +73,14 @@ func seedProjectWatchRemoval(t *testing.T, db *store.Store) watchRemovalSeed {
 	shared := watchSeedRepository(t, "shared", removed, kept)
 	shared.Remote = new("https://example.test/shared.git")
 	orphan := watchSeedRepository(t, "orphan", orphanFolder)
-	survivor := proto.CloneOf(shared)
-	survivor.Folders = []*webv1.RepositoryFolder{kept}
 	writeWatchSeed(t, db, func(ctx context.Context, tx *store.Tx) error {
 		if err := insertWatchRepository(ctx, tx, shared); err != nil {
 			return err
 		}
 		return insertWatchRepository(ctx, tx, orphan)
 	})
+	survivor := proto.CloneOf(shared)
+	survivor.Folders = []*webv1.RepositoryFolder{kept}
 	return watchRemovalSeed{shared: shared, orphan: orphan, survivor: survivor, removedMachine: removed.ClientId}
 }
 

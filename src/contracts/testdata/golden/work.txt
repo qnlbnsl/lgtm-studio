@@ -57,6 +57,8 @@ message lgtm.v1.Sprint
   24 fix bool
   25 fix_reason string optional
   26 next_moves lgtm.v1.GateState repeated
+  27 project_code string
+  28 repository_letters string
 message lgtm.v1.PhaseOutput
   1 phase_id string
   2 text string
@@ -122,6 +124,8 @@ message lgtm.v1.Task
   33 series_id string optional
   34 round uint32 optional
   35 test_run_id string optional
+  36 project_code string
+  37 repository_letters string
 message lgtm.v1.TaskEvent
   1 at google.protobuf.Timestamp
   2 kind lgtm.v1.TaskEventKind

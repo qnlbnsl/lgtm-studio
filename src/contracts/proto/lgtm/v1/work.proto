@@ -190,6 +190,10 @@ message Sprint {
   optional string fix_reason = 25;
   // Each move out of the current phase, with whether its gate is met.
   repeated GateState next_moves = 26;
+  // The permanent code of the sprint's project.
+  string project_code = 27;
+  // The permanent letters of the sprint's repository.
+  string repository_letters = 28;
 }
 
 // PhaseOutput is the output that a move carried.
@@ -337,6 +341,10 @@ message Task {
   optional uint32 round = 34;
   // The test run that let the task complete. Absent otherwise. Stage 2, part 11.
   optional string test_run_id = 35;
+  // The permanent code of the task's project.
+  string project_code = 36;
+  // The permanent letters of the task's repository.
+  string repository_letters = 37;
 }
 
 // TaskEvent is one event in the history of a task.

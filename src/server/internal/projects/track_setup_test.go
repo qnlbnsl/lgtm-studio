@@ -175,10 +175,10 @@ func TestTrackAndUntrackRepository(t *testing.T) {
 
 	repository := f.track(t, "https://example.test/owner/notes.git", "track-notes")
 	if !repository.GetTracked() || repository.GetCloneLink() != "https://example.test/owner/notes.git" ||
-		repository.GetName() != "notes" || len(repository.GetFolders()) != 0 || repository.Setup != nil {
+		repository.GetName() != "notes" || repository.GetLetters() != "NO" || len(repository.GetFolders()) != 0 || repository.Setup != nil {
 		t.Error("A new tracked repository must carry its link and name, and have no folder.")
 	}
-	if again := f.track(t, "https://EXAMPLE.test/owner/notes.git", "track-notes-again"); again.GetId() != repository.GetId() {
+	if again := f.track(t, "https://EXAMPLE.test/owner/notes.git", "track-notes-again"); again.GetId() != repository.GetId() || again.GetLetters() != "NO" {
 		t.Error("A link with an equal remote must return the tracked repository.")
 	}
 
@@ -222,6 +222,9 @@ SELECT EXISTS (SELECT FROM repositories WHERE id = $1)
 	if observeCreateProject[string](t, f.createProjectFixture,
 		"SELECT change FROM feed WHERE topic = 'repositories' AND key = $1 ORDER BY position DESC LIMIT 1", repository.GetId()) != "removed" {
 		t.Error("UntrackRepository must publish the removal on the repositories watch.")
+	}
+	if replacement := f.track(t, "https://example.test/owner/notes.git", "track-notes-replacement"); replacement.GetId() == repository.GetId() || replacement.GetLetters() != "NA" {
+		t.Error("Tracking a removed repository again must give it a new identifier and new letters.")
 	}
 }
 

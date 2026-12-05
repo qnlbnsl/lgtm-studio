@@ -11,7 +11,9 @@ import { Code, ConnectError, type ConnectRouter, type HandlerContext } from '@co
 import { ClientSchema, ClientService, ClientState, FailedClientRequestKind, type Client } from '@lgtm/api/clients';
 import { MapService, MapState, type CodebaseMap } from '@lgtm/api/map';
 import { PreviewService, PreviewState, type Preview, type WatchPreviewsResponse } from '@lgtm/api/preview';
+import { ProjectService } from '@lgtm/api/projects';
 import { SessionService, SignInResult } from '@lgtm/api/session';
+import { sampleProjects, sampleRepositories } from './identifiers.ts';
 import { PLACEHOLDER_FACTS, PLACEHOLDER_MAP, PLACEHOLDER_PRODUCT, sampleClients, sampleJoiner, samplePreviews } from './sample.ts';
 
 export interface EngineOptions {
@@ -197,6 +199,15 @@ export function createEngine(options: EngineOptions = {}) {
         if (options.inPage) pageSignedIn = false; else setCookie(ctx, '', 0);
         return {};
       },
+    });
+
+    router.rpc(ProjectService.method.watchRepositories, async function* (_req, ctx) {
+      needSession(ctx);
+      yield { change: { case: 'all', value: { repositories: Object.values(sampleRepositories) } } };
+    });
+    router.rpc(ProjectService.method.watchProjects, async function* (_req, ctx) {
+      needSession(ctx);
+      yield { change: { case: 'all', value: { projects: Object.values(sampleProjects) } } };
     });
 
     router.service(ClientService, {

@@ -11,7 +11,7 @@ import {
 import {
   usableSubscription, HARNESSES, PERMISSION_MODES, KIND_LABEL, byId, projectOf, repoOf, agentOf, teamsOf, teamName, agentsOfTeam, agentsOfProject,
   machineOf, subOf, subLabel, agentStatus, routeForAgent, routeForRequest, openRequests, hasEffort, harnessOfModel, WORK_KINDS, proposeAssignment,
-  repoPrefix, USAGE_WARN_PERCENT,
+  sampleIdentifiers, USAGE_WARN_PERCENT,
 } from '../data';
 import { homeTab } from '../define';
 import * as act from '../actions';
@@ -996,7 +996,7 @@ function CompatibilityAddRepository({ s, d }: DialogProps) {
     if (live.on) return board.addRepository({ path, name, repo: known?.id, back: d.back });
     update((st) => { const r = known || (dup && byId(st.repos, id));
       if (r) r.folders[machine] = path.trim();
-      else st.repos.push({ id, name, main: found!.main, remote: found!.remote, folders: { [machine]: path.trim() } });
+      else st.repos.push({ id, name, prefix: sampleIdentifiers.trackRepository(name), main: found!.main, remote: found!.remote, folders: { [machine]: path.trim() } });
       st.expanded['repo:' + (r ? r.id : id)] = true; });
     act.toast(tx('service.compatibility_add_repository.added_name_on_name_2', { name, name_2: m.name }));
     if (d.back) act.openDialog({ ...d.back, machine, repo: known ? known.id : id }); else act.closeDialog();
@@ -1071,7 +1071,7 @@ function SampleTrackRepository({ s }: DialogProps) {
   const parsed = parseLink(q); const looksLikeLink = /[:/@]/.test(q.trim()); const word = looksLikeLink ? '' : q.trim().toLowerCase();
   const track = (remote: string, name: string) => {
     const id = act.slug(name); const known = s.repos.find((r) => r.id === id || r.remote === remote);
-    if (!known) update((st) => { st.repos.push({ id, name, main: 'main', remote, folders: {} }); });
+    if (!known) update((st) => { st.repos.push({ id, name, prefix: sampleIdentifiers.trackRepository(name), main: 'main', remote, folders: {} }); });
     act.closeDialog(); go('/r/' + (known ? known.id : id));
   };
   const list = account ? GITHUB[account]!.repos.filter((r) => r.name.includes(word)) : [];
@@ -3754,7 +3754,7 @@ export function ProjectSettings({ s, project: p, page }: { s: State; project: Pr
         <div><dt>{tx('service.project_settings.repository')}</dt><dd><a class="link mono" href={href('/r/' + r.id)}>{r.name}</a></dd></div>
         <div><dt>{tx('service.project_settings.branch')}</dt><dd class="mono truncate-start" title={p.branch}>{ltr(p.branch)}</dd></div>
         <div><dt>{tx('service.project_settings.folder')}</dt><dd class="mono truncate-start" title={p.folder}>{ltr(p.folder)}</dd></div>
-        <div><dt>{tx('service.project_settings.identifiers')}</dt><dd class="mono">{repoPrefix(s, r)}-{p.prefix}</dd></div>
+        <div><dt>{tx('service.project_settings.identifiers')}</dt><dd class="mono">{r.prefix}-{p.prefix}</dd></div>
       </dl>
       <div class="svc-rows">
         <Row label={tx('service.project_settings.merges_into')} id="ps-base" hint={tx('service.project_settings.finished_work_merges_into_this_branch')}>

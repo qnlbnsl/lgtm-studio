@@ -19,8 +19,8 @@ import { serveWebsite, test } from './support/repository-server';
 const exact = { exact: true };
 const machine = { id: 'row-machine', name: 'Row machine', state: ClientState.ONLINE, agentLimit: 4 };
 const folder = { id: 'row-folder', clientId: machine.id, resolvedPath: '/fixture/row' };
-const repository = { id: 'row-repo', name: 'Row repository', folders: [folder] };
-const project = { id: 'row-project', name: 'Row project', leadAgentId: 'row-lead', repositoryId: repository.id, folderId: folder.id, clientId: machine.id };
+const repository = { id: 'row-repo', name: 'Row repository', letters: 'ZX', folders: [folder] };
+const project = { id: 'row-project', name: 'Row project', code: 'B07', leadAgentId: 'row-lead', repositoryId: repository.id, folderId: folder.id, clientId: machine.id };
 const lead = { id: project.leadAgentId, name: 'Project lead', projectId: project.id, clientId: machine.id, role: AgentRole.PROJECT_LEAD, harness: 'claude', state: AgentState.IDLE, threadRevision: 1n };
 const root = `/p/${project.id}`;
 
@@ -94,6 +94,11 @@ async function openBoard(page: Page, site: string) {
   await page.goto(`${site}/#${root}/board`);
   await expect(view(page, 'Board')).toBeVisible();
 }
+
+rowTest('project settings show the repository letters and project code from the server', async ({ page, site }) => {
+  await page.goto(`${site}/#${root}/settings`);
+  await expect(page.getByText('ZX-B07', exact)).toBeVisible();
+});
 
 rowTest('every view of a project on a server fits the row from 1000 pixels up', async ({ page, site }, info) => {
   rowTest.skip(info.project.name === 'phone', 'A phone scrolls the row on purpose; the issue is about windows of 1000 pixels and wider.');

@@ -1,6 +1,7 @@
 // The mock's sample data and the functions that read it.
 // The data is plain objects. It is a design aid, not a contract for the engine.
 // Agents have no personal names: an agent is known by its role and its team.
+import { createSampleIdentifiers, sampleProjects, sampleRepositories } from '@lgtm/mock-server/identifiers';
 import { composerDrafts } from './drafts';
 import { MIN, HOUR, DAY, persist, FRAMED, live, store } from './lib';
 import type {
@@ -71,7 +72,9 @@ function agent(id: Id, project: Id, team: Id | null, role: string, name: string,
 
 /** The slices that the screens' own seed functions add after seed(). */
 export type SeededSlices = 'ui' | 'define' | 'worktrees' | 'gitUi' | 'terminal' | 'mocks' | 'design' | 'boardRead' | 'workflow' | 'notifications' | 'usage';
+export let sampleIdentifiers = createSampleIdentifiers();
 export function seed(): Omit<State, SeededSlices> {
+  sampleIdentifiers = createSampleIdentifiers();
   // The machines are read from the server. See src/server/sync.ts.
   const machines: Machine[] = [];
   const subscriptions: Subscription[] = [
@@ -81,7 +84,7 @@ export function seed(): Omit<State, SeededSlices> {
     { id: 'sub-codex-work', harness: 'codex', name: 'Work', machine: 'buildbox', enabled: true, signedIn: false, useForNew: false, usage: null },
   ];
   const repos: Repo[] = [
-    { id: 'lgtm', name: 'lgtm-studio', prefix: 'LS', main: 'master', remote: 'github.com/mayaokafor/lgtm-studio', folders: { studio: '~/projects/lgtm-studio', buildbox: '~/Work/lgtm-studio' }, design: true, agent: 'lgtm-repo',
+    { id: sampleRepositories['lgtm'].id, name: sampleRepositories['lgtm'].name, prefix: sampleRepositories['lgtm'].letters, main: sampleRepositories['lgtm'].mainBranch, remote: 'github.com/mayaokafor/lgtm-studio', folders: { studio: '~/projects/lgtm-studio', buildbox: '~/Work/lgtm-studio' }, design: true, agent: 'lgtm-repo',
       plan: [
         { id: 'g1', title: 'A navigation that every other screen links into', state: 'done', project: 'console', note: 'Merged as v0.4.0' },
         { id: 'g2', title: 'Steer a project through its lead', state: 'project', project: 'console' },
@@ -91,20 +94,20 @@ export function seed(): Omit<State, SeededSlices> {
         { id: 'g6', title: 'One usage ledger for every repository', state: 'open' },
       ],
       description: 'LGTM Studio runs teams of coding agents for one owner. A project lead plans the work, team leads split it, and builders, reviewers and test runners carry it out. The owner answers questions and approvals from a web page, and soon from a phone.', describedAt: at(2 * HOUR), describedBy: 'console-lead' },
-    { id: 'atlas-docs', name: 'atlas-docs', prefix: 'AD', main: 'main', remote: 'github.com/acme/atlas-docs', folders: { studio: '~/projects/atlas-docs' }, agent: 'atlas-docs-repo',
+    { id: sampleRepositories['atlas-docs'].id, name: sampleRepositories['atlas-docs'].name, prefix: sampleRepositories['atlas-docs'].letters, main: sampleRepositories['atlas-docs'].mainBranch, remote: 'github.com/acme/atlas-docs', folders: { studio: '~/projects/atlas-docs' }, agent: 'atlas-docs-repo',
       plan: [{ id: 'g1', title: 'Generate the reference from the OpenAPI file', state: 'project', project: 'apiref' }, { id: 'g2', title: 'Search across every page', state: 'open' }],
       description: 'The public documentation site for the Atlas API. The reference is generated from openapi.yaml at build time.', describedAt: at(DAY), describedBy: 'apiref-lead' },
-    { id: 'billing-api', name: 'billing-api', prefix: 'BA', main: 'main', remote: 'github.com/acme/billing-api', folders: { buildbox: '~/Work/billing-api', studio: '~/projects/billing-api' }, agent: 'billing-api-repo',
+    { id: sampleRepositories['billing-api'].id, name: sampleRepositories['billing-api'].name, prefix: sampleRepositories['billing-api'].letters, main: sampleRepositories['billing-api'].mainBranch, remote: 'github.com/acme/billing-api', folders: { buildbox: '~/Work/billing-api', studio: '~/projects/billing-api' }, agent: 'billing-api-repo',
       plan: [{ id: 'g1', title: 'Export invoices for accounting', state: 'project', project: 'exports' }],
       description: 'The billing service. It issues invoices, voids them, and exports them for accounting.', describedAt: at(2 * DAY), describedBy: 'exports-lead' },
   ];
   const projects: Project[] = [
-    { id: 'console', repo: 'lgtm', name: 'Agent console', prefix: 'A01', goal: 'A workspace where I steer a project through its lead and see what every team is doing.', stage: 'Build', phase: 'build', branch: 'feat/agent-console', folder: '~/projects/lgtm-studio/.worktrees/agent-console', machine: 'studio', lead: 'console-lead', shell: 'zsh', createdAt: at(4 * DAY), hasMocks: true, tests: 'on', agentReview: 'on' },
-    { id: 'rules', repo: 'lgtm', name: 'Standing permission rules', prefix: 'A02', goal: 'Let me say "always allow running the tests" once, and stop asking after that.', stage: 'Plan', phase: 'plan', branch: 'feat/standing-rules', folder: '~/projects/lgtm-studio/.worktrees/standing-rules', machine: 'studio', lead: 'rules-lead', shell: 'zsh', createdAt: at(1 * DAY + 3 * HOUR), hasMocks: false, tests: 'on', agentReview: 'on' },
-    { id: 'phone', repo: 'lgtm', name: 'Phone companion', prefix: 'A03', goal: 'Answer questions and approvals from my phone without opening the laptop.', stage: 'Design', phase: 'define', branch: 'feat/phone-companion', folder: '~/projects/lgtm-studio/.worktrees/phone-companion', machine: 'studio', lead: 'phone-lead', shell: 'zsh', createdAt: at(5 * HOUR), hasMocks: true, tests: 'on', agentReview: 'on' },
-    { id: 'apiref', repo: 'atlas-docs', name: 'API reference', prefix: 'A02', goal: 'Generate the reference from the OpenAPI file and drop the hand-written pages.', stage: 'Hand over', phase: 'handover', branch: 'docs/api-reference', folder: '~/projects/atlas-docs/.worktrees/api-reference', machine: 'studio', lead: 'apiref-lead', shell: 'zsh', createdAt: at(6 * DAY), hasMocks: false, tests: 'on', agentReview: 'on' },
-    { id: 'exports', repo: 'billing-api', name: 'Invoice exports', prefix: 'A01', goal: 'Export a month of invoices as CSV and as PDF, including voided ones.', stage: 'Build', phase: 'build', branch: 'feat/invoice-exports', folder: '~/Work/billing-api/.worktrees/invoice-exports', machine: 'buildbox', lead: 'exports-lead', shell: 'bash', createdAt: at(2 * DAY), hasMocks: false, tests: 'on', agentReview: 'off' },
-    { id: 'docsrefresh', repo: 'atlas-docs', name: 'Docs refresh', prefix: 'A01', goal: 'Rewrite the getting-started guide.', stage: 'Hand over', phase: 'running', branch: 'docs/refresh', folder: '~/projects/atlas-docs/.worktrees/docs-refresh', machine: 'studio', lead: 'docsrefresh-lead', shell: 'zsh', createdAt: at(21 * DAY), archived: true, hasMocks: false, tests: 'on', agentReview: 'on' },
+    { id: sampleProjects.console.id, repo: sampleProjects.console.repositoryId, name: sampleProjects.console.name, prefix: sampleProjects.console.code, goal: 'A workspace where I steer a project through its lead and see what every team is doing.', stage: 'Build', phase: 'build', branch: 'feat/agent-console', folder: '~/projects/lgtm-studio/.worktrees/agent-console', machine: 'studio', lead: 'console-lead', shell: 'zsh', createdAt: at(4 * DAY), hasMocks: true, tests: 'on', agentReview: 'on' },
+    { id: sampleProjects.rules.id, repo: sampleProjects.rules.repositoryId, name: sampleProjects.rules.name, prefix: sampleProjects.rules.code, goal: 'Let me say "always allow running the tests" once, and stop asking after that.', stage: 'Plan', phase: 'plan', branch: 'feat/standing-rules', folder: '~/projects/lgtm-studio/.worktrees/standing-rules', machine: 'studio', lead: 'rules-lead', shell: 'zsh', createdAt: at(1 * DAY + 3 * HOUR), hasMocks: false, tests: 'on', agentReview: 'on' },
+    { id: sampleProjects.phone.id, repo: sampleProjects.phone.repositoryId, name: sampleProjects.phone.name, prefix: sampleProjects.phone.code, goal: 'Answer questions and approvals from my phone without opening the laptop.', stage: 'Design', phase: 'define', branch: 'feat/phone-companion', folder: '~/projects/lgtm-studio/.worktrees/phone-companion', machine: 'studio', lead: 'phone-lead', shell: 'zsh', createdAt: at(5 * HOUR), hasMocks: true, tests: 'on', agentReview: 'on' },
+    { id: sampleProjects.apiref.id, repo: sampleProjects.apiref.repositoryId, name: sampleProjects.apiref.name, prefix: sampleProjects.apiref.code, goal: 'Generate the reference from the OpenAPI file and drop the hand-written pages.', stage: 'Hand over', phase: 'handover', branch: 'docs/api-reference', folder: '~/projects/atlas-docs/.worktrees/api-reference', machine: 'studio', lead: 'apiref-lead', shell: 'zsh', createdAt: at(6 * DAY), hasMocks: false, tests: 'on', agentReview: 'on' },
+    { id: sampleProjects.exports.id, repo: sampleProjects.exports.repositoryId, name: sampleProjects.exports.name, prefix: sampleProjects.exports.code, goal: 'Export a month of invoices as CSV and as PDF, including voided ones.', stage: 'Build', phase: 'build', branch: 'feat/invoice-exports', folder: '~/Work/billing-api/.worktrees/invoice-exports', machine: 'buildbox', lead: 'exports-lead', shell: 'bash', createdAt: at(2 * DAY), hasMocks: false, tests: 'on', agentReview: 'off' },
+    { id: sampleProjects.docsrefresh.id, repo: sampleProjects.docsrefresh.repositoryId, name: sampleProjects.docsrefresh.name, prefix: sampleProjects.docsrefresh.code, goal: 'Rewrite the getting-started guide.', stage: 'Hand over', phase: 'running', branch: 'docs/refresh', folder: '~/projects/atlas-docs/.worktrees/docs-refresh', machine: 'studio', lead: 'docsrefresh-lead', shell: 'zsh', createdAt: at(21 * DAY), archived: true, hasMocks: false, tests: 'on', agentReview: 'on' },
   ];
   const teams: Team[] = [
     { id: 'console-shell', project: 'console', stage: 'Build', area: 'Shell', branch: 'feat/agent-console/shell', needToKnow: false },
@@ -668,26 +671,4 @@ export const inQuestionsView = (r: Request): boolean => questionsView.on && (r.k
 // wherever the link is. One that a lead holds for its team, and every other request, opens
 // in the asking agent's thread.
 export const routeForRequest = (s: State, r: Request): string => (inQuestionsView(r) ? questionRoute(r) : threadRouteForRequest(s, r));
-// An identifier is the repository's letters, the project's code and a number, such as
-// LS-A01-12. A project counts its sprints and its tasks with one counter, so no two share a number.
-// A repository gives its projects codes in order: A01 to A99, then B01, and so on.
-const initials = (name: string): string => { const w = name.toUpperCase().split(/[^A-Z0-9]+/).filter(Boolean); return ((w[0]?.[0] || 'X') + (w[1]?.[0] || w[0]?.[1] || 'X')); };
-const A = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
-/** Two letters from a name. When they are taken, the next free pair of letters. */
-export const freePrefix = (name: string, taken: (string | undefined)[]): string => {
-  const first = initials(name); if (!taken.includes(first)) return first;
-  for (const b of A) if (!taken.includes(first[0] + b)) return first[0] + b;
-  for (const a of A) for (const b of A) if (!taken.includes(a + b)) return a + b;
-  return first + 'A';
-};
-/** The next project code of a repository that is not taken: A01 to A99, then B01. */
-export const nextCode = (taken: (string | undefined)[]): string => {
-  for (const a of A) for (let n = 1; n < 100; n++) { const c = a + String(n).padStart(2, '0'); if (!taken.includes(c)) return c; }
-  return 'Z99';
-};
-export const repoPrefix = (s: State, r: Repo): string => r.prefix || freePrefix(r.name, s.repos.filter((x) => x.id !== r.id).map((x) => x.prefix));
-export const nextLabel = (s: State, p: Project): string => {
-  const r = byId(s.repos, p.repo); const n = Math.max(0, ...[...s.sprints, ...s.tasks].filter((x) => x.project === p.id).map((x) => +(x.label.split('-').pop() || 0) || 0)) + 1;
-  return `${r ? repoPrefix(s, r) + '-' : ''}${p.prefix}-${n}`;
-};
 export const taskByLabel = (s: State, pid: Id, label: string): Task | undefined => s.tasks.find((t) => t.project === pid && t.label === label);

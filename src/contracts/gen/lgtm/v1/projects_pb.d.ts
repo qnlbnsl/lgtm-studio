@@ -184,6 +184,13 @@ export declare type Repository = Message<"lgtm.v1.Repository"> & {
    * @generated from field: repeated lgtm.v1.PlanGoal plan = 11;
    */
   plan: PlanGoal[];
+
+  /**
+   * The permanent identifier letters assigned by the server, unique across repositories.
+   *
+   * @generated from field: string letters = 12;
+   */
+  letters: string;
 };
 
 /**
@@ -733,6 +740,13 @@ export declare type Project = Message<"lgtm.v1.Project"> & {
    * @generated from field: optional string removed_machine_name = 17;
    */
   removedMachineName?: string | undefined;
+
+  /**
+   * The permanent code assigned by the server, unique within the repository.
+   *
+   * @generated from field: string code = 18;
+   */
+  code: string;
 };
 
 /**

@@ -310,6 +310,20 @@ export declare type Sprint = Message<"lgtm.v1.Sprint"> & {
    * @generated from field: repeated lgtm.v1.GateState next_moves = 26;
    */
   nextMoves: GateState[];
+
+  /**
+   * The permanent code of the sprint's project.
+   *
+   * @generated from field: string project_code = 27;
+   */
+  projectCode: string;
+
+  /**
+   * The permanent letters of the sprint's repository.
+   *
+   * @generated from field: string repository_letters = 28;
+   */
+  repositoryLetters: string;
 };
 
 /**
@@ -817,6 +831,20 @@ export declare type Task = Message<"lgtm.v1.Task"> & {
    * @generated from field: optional string test_run_id = 35;
    */
   testRunId?: string | undefined;
+
+  /**
+   * The permanent code of the task's project.
+   *
+   * @generated from field: string project_code = 36;
+   */
+  projectCode: string;
+
+  /**
+   * The permanent letters of the task's repository.
+   *
+   * @generated from field: string repository_letters = 37;
+   */
+  repositoryLetters: string;
 };
 
 /**

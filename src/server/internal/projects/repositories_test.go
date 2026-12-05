@@ -89,7 +89,7 @@ func TestProjectAttachmentAliases(t *testing.T) {
 	requireRepositoryFolder(t, firstFolder, f.machine, checkout)
 	requireRepositoryProjection(t, f, repository, firstFolder)
 	requireRepositoryMetadata(t, repository, &webv1.Repository{
-		Id: repository.GetId(), Name: "checkout", MainBranch: "main",
+		Id: repository.GetId(), Name: "checkout", MainBranch: "main", Letters: "CH",
 		Remote: new("https://example.test/checkout.git"), FirstCommit: new("first-commit"),
 	})
 	requireRepositoryCounts(t, f, 1, 1)
@@ -367,7 +367,7 @@ SELECT EXISTS (SELECT FROM repositories r JOIN repository_folders f ON f.reposit
 	requireRepositoryFolder(t, reply.GetFolder(), f.machine, "/workspace/checkout")
 	requireRepositoryProjection(t, f, reply.GetRepository(), reply.GetFolder())
 	requireRepositoryMetadata(t, reply.GetRepository(), &webv1.Repository{
-		Id: reply.GetRepository().GetId(), Name: "checkout", MainBranch: "main",
+		Id: reply.GetRepository().GetId(), Name: "checkout", MainBranch: "main", Letters: "CH",
 		FirstCommit: new("initial-commit"), RemoteOmitted: true,
 	})
 	requireRepositoryCounts(t, f, 1, 1)

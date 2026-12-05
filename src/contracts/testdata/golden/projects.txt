@@ -32,6 +32,7 @@ message lgtm.v1.Repository
   9 clone_link string optional
   10 setup lgtm.v1.RepositorySetup optional
   11 plan lgtm.v1.PlanGoal repeated
+  12 letters string
 message lgtm.v1.RepositoryFolder
   1 id string
   2 client_id string
@@ -84,6 +85,7 @@ message lgtm.v1.Project
   15 settings lgtm.v1.ProjectSettings
   16 read_only_folders string repeated
   17 removed_machine_name string optional
+  18 code string
 message lgtm.v1.CreateRepositoryRequest
   1 client_id string
   2 name string
