@@ -67,7 +67,7 @@ function Aside({ s, project, a }: { s: State; project: Project; a: Agent }) {
         <dd>
           {HARNESSES[a.harness].name}
           {' '}
-          {modeLabel && <span class="faint">· {modeLabel}{tx('chat.aside.mode')}</span>}
+          {modeLabel && <span class="faint">· {modeLabel}{(" " + tx('chat.aside.mode'))}</span>}
         </dd>
         <dt>{tx('chat.aside.subscription')}</dt>
         <dd>{subLabel(s, a.subscription)}</dd>

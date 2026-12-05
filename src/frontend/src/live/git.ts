@@ -200,13 +200,13 @@ async function loadService(name: string | undefined, refreshHarnesses = false) {
 export const refreshAccounts = () => loadService('subscriptions');
 export const accountAction = (id: Id, operation: string, patch: Record<string, unknown> = {}) => run('subscriptions', async () => {
   const account = accounts?.find((a) => a.id === id);
-  if (!account) throw new Error('Refresh subscriptions before changing this account.');
+  if (!account) throw new Error(t('live.git.labels.refresh_subscriptions_before_changing_this_account'));
   await request('accounts', operation === 'set' ? { operation, account: { ...account, ...patch } } : { operation, accountId: id });
   await loadService('subscriptions');
 });
 export const addAccount = (harness: string, name: string, home?: string) => run('subscriptions', async () => {
   const h = HARNESSES[harness];
-  if (!h?.installed) throw new Error('Install the harness before adding an account.');
+  if (!h?.installed) throw new Error(t('live.git.labels.install_the_harness_before_adding_an_account'));
   if (!service?.harnesses.some((row) => row.id === harness) && h.settings) await request('harnesses', { operation: 'set', harness: h.settings });
   await request('accounts', { operation: 'add', account: { id: 'account-' + crypto.randomUUID(), harness, displayName: name, enabled: true, ...(home ? { home } : {}) } });
   await loadService('subscriptions'); act.closeDialog();
@@ -235,7 +235,7 @@ export const harnessSetting = (harnessId: string, patch: Partial<HarnessRow>) =>
 });
 export const makeDefault = (id: Id) => run('subscriptions', async () => {
   const account = accounts?.find((a) => a.id === id), h = service?.harnesses.find((h) => h.id === account?.harness);
-  if (!service?.project || !h) throw new Error('Configure project lead defaults first.');
+  if (!service?.project || !h) throw new Error(t('live.git.labels.configure_project_lead_defaults_first'));
   const lead = service.project.lead?.harness === h.id ? service.project.lead : { harness: h.id, permission: h.defaultPermission,
     ...(h.defaultModel ? { model: h.defaultModel } : {}), ...(h.defaultEffort ? { effort: h.defaultEffort } : {}) };
   await request('project.settings.set', { settings: { ...service.project, lead: { ...lead, account: { _tag: 'named', accountId: id } } } });
@@ -243,7 +243,7 @@ export const makeDefault = (id: Id) => run('subscriptions', async () => {
 });
 export const accountModel = (harness: string, model: string) => run('subscriptions', async () => {
   const h = service?.harnesses.find((x) => x.id === harness);
-  if (!h) throw new Error('Refresh harness settings first.');
+  if (!h) throw new Error(t('live.git.labels.refresh_harness_settings_first'));
   await request('harnesses', { operation: 'set', harness: { ...h, defaultModel: model } }); await loadService('subscriptions');
 });
 export const markAvailable = (id: Id) => run('subscriptions', async () => { await request('accounts mark-available', { accountId: id }); await loadService('subscriptions'); });
@@ -282,19 +282,19 @@ async function drainSettings(queue: SettingsQueue) {
   }
 }
 async function writeSettings(patch: Partial<Settings>, current: () => boolean) {
-  if (!service) throw new Error('Wait for the service settings to load.');
+  if (!service) throw new Error(t('live.git.labels.wait_for_the_service_settings_to_load'));
   const key = Object.keys(patch)[0]!;
   const limits: Record<string, string> = { stallWorker: 'stallMinutes', capacityBackoff: 'capacityBackoffMinutes', capacityRetries: 'capacityRetries', crashRetries: 'crashRetries', teamIdle: 'teamIdleMinutes' };
   if (key in limits || ['stallWatch', 'standingRules'].includes(key)) {
     const settings = key in limits ? { ...service.roles, limits: { ...service.roles.limits, [limits[key]]: patch[key] } } : { ...service.roles, [key]: patch[key] };
     await request('roles.settings.set', { settings });
   } else if (key === 'workspaceFolder') {
-    if (!service.project) throw new Error('Configure the project workspace and shell first.');
+    if (!service.project) throw new Error(t('live.git.labels.configure_the_project_workspace_and_shell_first'));
     await request('project.settings.set', { settings: { ...service.project, workspaceFolder: patch.workspaceFolder } });
   } else if (['defaultHarness', 'defaultModel', 'defaultEffort', 'defaultPermission'].includes(key)) {
-    if (!service.project) throw new Error('Configure the project workspace and shell first.');
+    if (!service.project) throw new Error(t('live.git.labels.configure_the_project_workspace_and_shell_first'));
     const h = service.harnesses.find((h) => h.id === (patch.defaultHarness || service!.project!.lead?.harness));
-    if (!h) throw new Error('Choose a harness first.');
+    if (!h) throw new Error(t('live.git.labels.choose_a_harness_first'));
     const permission: Record<string, string> = { 'Read only': 'read-only', 'Ask before every change': 'ask', 'Edit files without asking': 'edit', 'Automatic review': 'auto', 'Full access': 'full' };
     const lead: LeadRow = key === 'defaultHarness' || !service.project.lead ? { harness: h.id, account: { _tag: 'any' }, permission: h.defaultPermission,
       ...(h.defaultModel ? { model: h.defaultModel } : {}), ...(h.defaultEffort ? { effort: h.defaultEffort } : {}) } : { ...service.project.lead };
@@ -336,8 +336,8 @@ export const saveEmail = (form: { host: string; port: string | number; security:
   const carrier = { _tag: 'email', host: fields.host.trim(), port: Number(fields.port), security: fields.security, username: fields.username.trim(), from: fields.from.trim(), to: fields.to.trim() };
   const saved = S().settings.email || {};
   const credentialChanged = (['host', 'port', 'security', 'username'] as const).some((key) => String(saved[key]) !== String(carrier[key]));
-  if (saved.tokenSet && credentialChanged && !secret) throw new Error('Changing the mail server or user name will clear the stored password. Enter a password or app key before saving.');
-  if (!saved.tokenSet && !secret) throw new Error('Enter a password or app key before saving email.');
+  if (saved.tokenSet && credentialChanged && !secret) throw new Error(t('live.git.labels.changing_the_mail_server_or_user_name'));
+  if (!saved.tokenSet && !secret) throw new Error(t('live.git.labels.enter_a_password_or_app_key_before'));
   const result = await request('client.alerts.carrier.set', { carrier });
   if (secret) await request('client.alerts.carrier.set-token', { name: 'email', origin: JSON.stringify([carrier.host, carrier.port, carrier.security, carrier.username]), nonce: crypto.randomUUID(), value: secret });
   // Initial setup turns email on after its password is stored. An edited
@@ -352,7 +352,7 @@ export const saveQuiet = (quiet: Settings['quiet']) => run('notifications', asyn
   await request('client.alerts.quiet.set', { quiet: { enabled: quiet.on, start: quiet.from, end: quiet.to, timeZone: quiet.timeZone, failureOverride: quiet.failed } }); await loadService('notifications');
 });
 export const retryAlert = (n: Notification) => run('notifications', async () => {
-  if (retryPending && retryPending.alertId !== n.id) throw new Error('Recover the pending notification retry first.');
+  if (retryPending && retryPending.alertId !== n.id) throw new Error(t('live.git.labels.recover_the_pending_notification_retry_first'));
   retryPending ||= { alertId: n.id, generation: n.generation, attempt: n.attempt, ...(n.carrier ? { name: n.carrier } : {}) };
   let r;
   try { r = await request('client.alerts.retry', retryPending); }
@@ -367,9 +367,9 @@ export const dismissOffer = () => run('notifications', async () => { await reque
 const wt = (id: Id | undefined) => S().worktrees.find((w) => w.id === id);
 const scope = (w: Worktree) => ({ worktreeId: w.id });
 // Engine replies are loose records; each caller reads the fields it needs.
-const read = (reply: { result?: unknown }): any => { if (!('result' in reply)) throw new Error('The service returned no usable Git record.'); return reply.result; };
+const read = (reply: { result?: unknown }): any => { if (!('result' in reply)) throw new Error(t('live.git.labels.the_service_returned_no_usable_git_record')); return reply.result; };
 const writeWt = (id: Id, patch: Partial<Worktree>) => engineWrite({ worktrees: S().worktrees.map((w) => w.id === id ? { ...w, ...patch } : w) });
-function local(w: Worktree | undefined): asserts w is Worktree { if (!w || w.machine !== 'local') throw new Error('Git is available only for a workspace on local.'); }
+function local(w: Worktree | undefined): asserts w is Worktree { if (!w || w.machine !== 'local') throw new Error(t('live.git.labels.git_is_available_only_for_a_workspace')); }
 function destination(w: Worktree) { return S().worktrees.find((x) => x.repo === w.repo && x.id === w.parentId); }
 // A changed head affects its checkout and each direct child's parent-relative counts.
 // Include both endpoints for operations that can change the destination too.
@@ -456,7 +456,7 @@ function scheduleGit() {
     if (r.phase === 'idle' || r.summaryDirty === 0 && r.lastSuccess !== null && Date.now() >= r.lastSuccess + mapping!.fallbackMs) mapping!.dirtyGitRecord(r, 'summary', Date.now());
     let requests = 0;
     const automaticRequest = (tag: string, payload?: Payload, options?: RequestOptions) => {
-      if (++requests > mapping!.maximumAutomaticRequests) throw new Error('The service returned no usable Git record.');
+      if (++requests > mapping!.maximumAutomaticRequests) throw new Error(t('live.git.labels.the_service_returned_no_usable_git_record'));
       if (requests === 1) c.lastStart = Date.now();
       return request(tag, payload, options);
     };
@@ -629,7 +629,7 @@ export function stage(id: Id, ids: Id[], staged: boolean, all = false) { return 
 export function discard(w: Worktree, files: GitFile[]) { return run('git-plan', async () => {
   local(w);
   const plan = read(await request('project.discard.plan', { ...scope(w), paths: [...new Set(files.map((f) => f.path))] }));
-  act.confirm({ title: t('live.git.discard.discard_changes'), body: t('live.git.discard.the_planned_changes_will_be_discarded'), lost: plan.paths, action: 'Discard', onConfirm: () => run('git', async () => {
+  act.confirm({ title: t('live.git.discard.discard_changes'), body: t('live.git.discard.the_planned_changes_will_be_discarded'), lost: plan.paths, action: t('live.git.labels.discard'), onConfirm: () => run('git', async () => {
     await request('project.discard', { ...scope(w), plan, confirmed: true }); await loadGit(screen?.project);
   }) });
 }); }

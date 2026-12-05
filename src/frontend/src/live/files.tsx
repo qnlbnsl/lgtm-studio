@@ -1,7 +1,7 @@
 import { errorText } from './reads';
 // The engine Files screen. The standalone sample continues to use screens/files.js.
 import { useState, useEffect, useMemo, useRef } from 'preact/hooks';
-import { Icon, cx, go, href, useMedia, plural, isMac, store } from '../lib';
+import { Icon, cx, go, href, useMedia, isMac, store } from '../lib';
 import { machineOf, agentOf } from '../data';
 import * as engine from '../engine';
 import { Menu, Dialog, fileSize } from '../ui';
@@ -47,7 +47,7 @@ let mapping: FilesMaps | undefined;
 export function setMapping(value: FilesMaps): void { mapping = value; }
 // Engine replies are loose records; each caller reads the fields it needs.
 const result = (reply: { result?: unknown } | null | undefined): any => {
-  if (!reply || !('result' in reply)) throw new Error('The service returned no usable file record.');
+  if (!reply || !('result' in reply)) throw new Error(t('live.files.labels.the_service_returned_no_usable_file_record'));
   return reply.result;
 };
 const draftsByWorktree = new Map<Id, Map<string | null, Draft>>();
@@ -348,7 +348,7 @@ function WorktreeFiles({ s, project, route, w, missing }: TabProps & { w: Worktr
     </div>
     {change && <span class={cx('fx-st', STATUS[change][0])}>{STATUS[change][1]}</span>}
     <span class="fx-gap" />
-    {file && <span class="fx-size muted">{lines ? t('live.files.worktree_files.count_lines', { count: lines }) : ''}{fileSize(file.size)}</span>}
+    {file && <span class="fx-size muted">{lines ? (t('live.files.worktree_files.count_lines', { count: lines }) + " ") : ''}{fileSize(file.size)}</span>}
     {textFile && reason && <span class="fx-ro muted" title={reason}><Icon name="lock" size={12} />{t('live.files.worktree_files.read_only')}</span>}
     {change && <a class="btn sm" href={href(`/p/${project.id}/git`)} aria-label={t('live.files.worktree_files.open_in_git')} title={t('live.files.worktree_files.open_in_git')}>
       <Icon name="git-branch" size={13} />
@@ -396,7 +396,7 @@ function WorktreeFiles({ s, project, route, w, missing }: TabProps & { w: Worktr
     <Icon name="info" size={13} />
     {t('live.files.worktree_files.name_is_working_in_this_worktree', { name: worker.name })}
   </p>}
-    {reason && <p class="fx-note" role="note">{t('live.files.worktree_files.read_only_2')}{reason}</p>}
+    {reason && <p class="fx-note" role="note">{(t('live.files.worktree_files.read_only_2') + " ")}{reason}</p>}
     <CodeEditor key={w.id + ':' + sel + ':' + model.editorRevision} doc={shown} path={sel} wrap={wrap} readOnly={!!reason} {...{ busy: model.saving || model.committing }} onChange={(text) => model.edit(text)} onSave={() => model.save()} />
     {model.currentUnavailable && <section class="fx-note" role="alert">
       <p>{t('live.files.worktree_files.current_unavailable_your_text_is_kept', { current_unavailable: model.currentUnavailable })}</p>

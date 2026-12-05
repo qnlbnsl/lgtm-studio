@@ -34,7 +34,7 @@ export function windowName(l: LimitView): string {
     : m % 1440 === 0 ? t('usage.live.window_days', { count: m / 1440 })
     : m % 60 === 0 ? t('usage.live.window_hours', { count: m / 60 })
     : t('usage.live.window_minutes', { count: m });
-  return l.modelId ? base + ' · ' + l.modelId : base;
+  return l.modelId ? t('live_usage.model_label.with_id', { name: base, id: l.modelId }) : base;
 }
 const until = (ts: number, now: number): string => ago(2 * now - ts, now);
 

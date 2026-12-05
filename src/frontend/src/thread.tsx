@@ -831,7 +831,7 @@ export function ServerRequestCard({ s, r, who = true, openThread }: { s: State; 
   const action = requestActionWord(r);
   const outcome = open ? '' : requestOutcomeText(r);
   const made = !open && r.record.rule ? ruleText(r.record.rule.match) : '';
-  const label = (open ? (isQ ? tx('permissions.card.question') : tx('permissions.card.approval')) : tx('permissions.card.answered')) + ': ' + r.title;
+  const label = tx('thread.request.accessible_title', { kind: open ? (isQ ? tx('permissions.card.question') : tx('permissions.card.approval')) : tx('permissions.card.answered'), title: r.title });
   return <section class={cx('req qc srq', r.kind, !open && 'done')} id={'req-' + r.id} tabindex={-1} aria-label={label} aria-busy={busy || undefined}>
     <div class="qc-top">
       <b class="qc-q" id={about}>{r.title || action}</b>

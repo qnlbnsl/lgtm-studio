@@ -442,12 +442,12 @@ const claudeRelease = 'https://github.com/agentclientprotocol/claude-agent-acp/r
 const codexRelease = 'https://github.com/openai/codex/releases';
 const ripgrepRelease = 'https://github.com/BurntSushi/ripgrep/releases';
 const pinFacts = {
-  claudeBundle: ['Claude Code 2.1.331 · Claude Code ACP adapter', '0.113.0', claudeRelease + '/tag/v0.113.0', 'Apache-2.0 · Anthropic terms', claudeRelease + '/download/v0.113.0/'],
-  codexAdapter: ['Codex ACP adapter', '2.12.1', 'https://www.npmjs.com/package/@agentclientprotocol/codex-acp/v/2.12.1', 'Apache-2.0', 'https://registry.npmjs.org/@agentclientprotocol/codex-acp/-/'],
-  codexProgram: ['Codex', '0.172.0', codexRelease + '/tag/rust-v0.172.0', 'Apache-2.0', codexRelease + '/download/rust-v0.172.0/'],
-  codexHost: ['Codex tool host', '0.172.0', codexRelease + '/tag/rust-v0.172.0', 'Apache-2.0', codexRelease + '/download/rust-v0.172.0/'],
+  claudeBundle: [t('harnesses.pin_facts.claude_code_2_1_331_claude'), '0.113.0', claudeRelease + '/tag/v0.113.0', 'Apache-2.0 · Anthropic terms', claudeRelease + '/download/v0.113.0/'],
+  codexAdapter: [t('harnesses.codex_adapter.codex_acp_adapter'), '2.12.1', 'https://www.npmjs.com/package/@agentclientprotocol/codex-acp/v/2.12.1', t('harnesses.codex_adapter.apache_2_0'), 'https://registry.npmjs.org/@agentclientprotocol/codex-acp/-/'],
+  codexProgram: [t('harnesses.pin_display.codex'), '0.172.0', codexRelease + '/tag/rust-v0.172.0', 'Apache-2.0', codexRelease + '/download/rust-v0.172.0/'],
+  codexHost: [t('harnesses.pin_facts.codex_tool_host'), '0.172.0', codexRelease + '/tag/rust-v0.172.0', 'Apache-2.0', codexRelease + '/download/rust-v0.172.0/'],
   bwrap: ['bubblewrap', '0.172.0 (Codex release)', 'https://github.com/containers/bubblewrap', 'LGPL-2.0-or-later', codexRelease + '/download/rust-v0.172.0/'],
-  node: ['Node.js', '26.13.1', 'https://nodejs.org/dist/v26.13.1/', 'MIT', 'https://nodejs.org/dist/v26.13.1/'],
+  node: [t('harnesses.pin_display.node_js'), '26.13.1', 'https://nodejs.org/dist/v26.13.1/', 'MIT', 'https://nodejs.org/dist/v26.13.1/'],
   ripgrep: ['ripgrep', '15.2.0', ripgrepRelease + '/tag/15.2.0', 'MIT / Unlicense', ripgrepRelease + '/download/15.2.0/'],
 } as const;
 

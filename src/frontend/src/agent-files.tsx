@@ -225,7 +225,7 @@ function SkillEditor({ scope, levelKey, level, skill, fresh, onDone }: {
     onConfirm: () => void save.run(scope, (sc) => removeSkill(sc, levelKey, level.revision, v.name)),
   });
   return <div class="af-skill-body" role="group" aria-label={t('agent_files.skill.label', { name: v.name })}>
-    <label class="af-label" for={domId('skill-' + v.name)}>SKILL.md</label>
+    <label class="af-label" for={domId('skill-' + v.name)}>{t('agent_files.skill_editor.skill_md')}</label>
     <textarea id={domId('skill-' + v.name)} class="textarea mono af-editor" rows={8} spellcheck={false} value={v.text}
       onInput={(e) => { draft.edit({ ...v, text: e.currentTarget.value }); save.setOutcome(null); }} />
     <table class="table af-files" aria-label={t('agent_files.skill.files_of', { name: v.name })}>
@@ -532,7 +532,7 @@ export function AgentFilesPage({ s: _s, levelKey, repositoryId }: { s: State; le
 function partLabel(key: string): string {
   if (key === 'text') return t('agent_files.guardrail_text');
   if (key.startsWith('document:')) return documentTitle(key.slice('document:'.length));
-  if (key.startsWith('skill:')) { const rest = key.slice('skill:'.length); const slash = rest.indexOf('/'); return `${rest.slice(0, slash)} · ${rest.slice(slash + 1)}`; }
+  if (key.startsWith('skill:')) { const rest = key.slice('skill:'.length); const slash = rest.indexOf('/'); return t('agent_files.scope.path_and_name', { path: rest.slice(0, slash), name: rest.slice(slash + 1) }); }
   return key;
 }
 function changedPart(key: string): string {

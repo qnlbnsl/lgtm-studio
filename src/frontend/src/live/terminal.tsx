@@ -46,8 +46,10 @@ export function observe(patch: ShellPatch): void {
   }
 }
 export function isConnectionLoss(reason: unknown): boolean { return typeof reason === 'string' && reason.startsWith('The connection ended.'); }
+/** The engine's reason when another owner connection reads the output. The website compares it and never shows it. */
+const OUTPUT_ELSEWHERE = 'Output is open in another owner connection. Typing still works.';
 export function outputEnded(item: Shell, reason: string): void {
-  if (reason === 'Output is open in another owner connection. Typing still works.') { item.readingElsewhere = true; notify(); }
+  if (reason === OUTPUT_ELSEWHERE) { item.readingElsewhere = true; notify(); }
   else end(item, reason);
 }
 export function outputClosed(item: Shell): void {
@@ -95,7 +97,7 @@ function TerminalView({ session, active, sizeChanged }: { session: Shell; active
   }, [session.id, active, fontSize]);
   return <div ref={host} class="term-host" hidden={!active} aria-label={t('live.terminal.terminal_view.shell_in_label', { label: session.label })} />;
 }
-const keys: [label: string, text: string | null][] = [['Esc', '\x1b'], ['Tab', '\t'], ['Ctrl', null], ['←', '\x1b[D'], ['↓', '\x1b[B'], ['↑', '\x1b[A'], ['→', '\x1b[C'], ['|', '|'], ['/', '/'], ['-', '-'], ['~', '~'], [':', ':']];
+const keys: [label: string, text: string | null][] = [[t('live.terminal.keyboard.esc'), '\x1b'], [t('live.terminal.keyboard.tab'), '\t'], [t('live.terminal.keyboard.ctrl'), null], [t('live.terminal.keyboard.left_arrow'), '\x1b[D'], [t('live.terminal.keyboard.down_arrow'), '\x1b[B'], [t('live.terminal.keyboard.up_arrow'), '\x1b[A'], [t('live.terminal.keyboard.right_arrow'), '\x1b[C'], [t('live.terminal.keyboard.pipe_symbol'), '|'], [t('live.terminal.keyboard.slash_symbol'), '/'], [t('live.terminal.keyboard.dash_symbol'), '-'], [t('live.terminal.keyboard.tilde_symbol'), '~'], [t('live.terminal.keyboard.colon_symbol'), ':']];
 export function LiveTerminalTab({ s, project }: { s: State; project: Project }) {
   const [, changed] = useState(0), [notice, setNotice] = useState(''), [opening, setOpening] = useState(false);
   const redraw = () => changed(n => n + 1);
@@ -184,7 +186,7 @@ export function LiveTerminalTab({ s, project }: { s: State; project: Project }) 
   const options = worktrees.map(w => ({ value: w.id, label: (w.kind === 'project' ? project.name : w.branch) + ' · ' + (machineOf(s, w.machine)?.name || w.machine), folder: w.folder, reason: w.machine !== 'local' ? 'Engine work needed: local machine only' : null }));
   const newSession = (className = 'btn sm') => <TerminalLaunch options={options} disabled={opening || s.conn.status !== 'live'} onOpen={(value) => { const place = worktrees.find(w => w.id === value); if (place) open(place); }} className={className} />;
   const font = (n: number) => { fontSize = Math.max(11, Math.min(18, n)); remember('termFont', fontSize); redraw(); };
-  const rename = (item: Shell) => act.openDialog({ type: 'rename', title: 'Rename session', value: item.label, taken: state.sessions.filter(x => x !== item).map(x => x.label), note: 'The name is only a label for this tab. The folder and the machine stay the same.', onRename: (value: string) => { item.label = value; redraw(); } });
+  const rename = (item: Shell) => act.openDialog({ type: 'rename', title: t('live.terminal.rename_session.rename_session'), value: item.label, taken: state.sessions.filter(x => x !== item).map(x => x.label), note: t('live.terminal.rename_session.the_name_is_only_a_label_for_this'), onRename: (value: string) => { item.label = value; redraw(); } });
   if (enabled === false) return <div class="term">
     <div class="term-none">
       <Icon name="square-terminal" size={22} class="faint" />
@@ -246,7 +248,7 @@ export function LiveTerminalTab({ s, project }: { s: State; project: Project }) 
       <Icon name="wifi-off" size={14} />
       <span class="grow">
         {session.ended || t('live.terminal.live_terminal_tab.the_machine_is_offline')}
-        {canReattach && t('live.terminal.live_terminal_tab.disconnected_shells_stay_available_for_five')}
+        {canReattach && (" " + t('live.terminal.live_terminal_tab.disconnected_shells_stay_available_for_five'))}
       </span>
       <button type="button" class="btn sm" disabled title={canReattach ? t('live.terminal.live_terminal_tab.reload_to_reattach_within_five_minutes') : t('live.terminal.live_terminal_tab.a_closed_shell_cannot_be_restarted')}>
         {t('live.terminal.live_terminal_tab.reconnect')}

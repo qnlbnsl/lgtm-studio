@@ -6,7 +6,7 @@ import * as signInUi from '../live/signin';
 // plus one project's Settings tab and the Add repository dialog.
 import { useState, useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 import {
-  Icon, cx, update, store, go, swap, href, ago, clock, dayLabel, useNow, useQuery, uid, plural, MIN, HOUR, DAY, live, refuse,
+  Icon, cx, update, store, go, swap, href, ago, clock, dayLabel, useNow, useQuery, uid, MIN, HOUR, DAY, live, refuse,
 } from '../lib';
 import {
   usableSubscription, HARNESSES, PERMISSION_MODES, KIND_LABEL, byId, projectOf, repoOf, agentOf, teamsOf, teamName, agentsOfTeam, agentsOfProject,
@@ -246,7 +246,7 @@ function MachineIsolationRows({ isolation }: { isolation: ClientIsolation }) {
   const kind = isolation.kind === ClientIsolationKind.SEATBELT ? tx('service.machine_detail.isolation_seatbelt')
     : isolation.kind === ClientIsolationKind.BUBBLEWRAP ? tx('service.machine_detail.isolation_bubblewrap') : undefined;
   const implementation = kind && isolation.version && isolation.kind === ClientIsolationKind.BUBBLEWRAP
-    ? `${kind} ${isolation.version}` : kind;
+    ? tx('service.isolation.version', { kind, version: isolation.version }) : kind;
   const bytes = isolation.limits?.memoryHigh;
   // A probe that names no private network, such as one from before sprint B, shows no row.
   const network = ISOLATION_STATES[isolation.privateNetwork];
@@ -438,7 +438,7 @@ export function Machines({ s }: ScreenProps) {
       return machine ? pairingBody : facts;
     } : pairingBody;
     act.confirm({ title: tx('service.machines.remove_name', { name: m.name }), body, action: tx('service.machines.remove_machine'),
-      lost: repositoryMode ? [] : [ags.length ? `${plural(ags.length, 'running agent')} will stop` : null, subs.length ? `${plural(subs.length, 'subscription')} on it will be removed` : null, s.projects.some((p) => p.machine === m.id && !p.archived) ? tx('service.machines.projects_that_run_here_need_another') : null].filter(Boolean) as string[],
+      lost: repositoryMode ? [] : [ags.length ? tx('service.machines.stop_agents', { count: ags.length }) : null, subs.length ? tx('service.machines.remove_subscriptions', { count: subs.length }) : null, s.projects.some((p) => p.machine === m.id && !p.archived) ? tx('service.machines.projects_that_run_here_need_another') : null].filter(Boolean) as string[],
       onConfirm: () => machineAction(scope, (scope) => server.removeClient(scope, m.id), () => {
         if (!store.state.server.repositoryMode) update((st) => { st.subscriptions = st.subscriptions.filter((x) => x.machine !== m.id);
           for (const a of st.agents) if (projectOf(st, a.project)?.machine === m.id && running(a)) { a.prevState = a.state; a.state = 'stopped'; a.activity = tx('service.machines.stopped_name_was_removed', { name: m.name }); } });
@@ -483,10 +483,10 @@ export function Machines({ s }: ScreenProps) {
         const removalBlocked = !live.on && m.role === 'master';
         let lastSeen = '';
         if (!live.on) {
-          if (!s.server.repositoryMode) lastSeen = off ? ago(m.lastSeen, now) + ' ago' : 'Now';
+          if (!s.server.repositoryMode) lastSeen = off ? tx('service.machines.last_seen_ago', { age: ago(m.lastSeen, now) }) : tx('service.machines.now');
           else if (Number.isFinite(m.lastSeen)) {
             const age = ago(m.lastSeen, now);
-            lastSeen = age === 'now' ? 'Now' : age + ' ago';
+            lastSeen = age === 'now' ? tx('service.machines.now') : tx('service.machines.last_seen_ago', { age });
           }
         }
         return <>
@@ -524,7 +524,7 @@ export function Machines({ s }: ScreenProps) {
               {/* A machine without the role "Agents" runs no agent. */}
               {!runsAgents(m) ? <span class="faint">—</span> : <>
               <span class={cx(!live.on && full && 'warn-text')}>{n}</span>
-              {!live.on && <span class="muted">{tx('service.machines.of_limit', { limit: m.slots.limit })}</span>}
+              {!live.on && <span class="muted">{(" " + tx('service.machines.of_limit', { limit: m.slots.limit }))}</span>}
               </>}
             </td>
             <td class="c-mid">{off || m.status === 'pairing' ? <span class="faint">—</span> : <Meter pct={m.cpu} />}</td>
@@ -570,7 +570,7 @@ function WaitingMachine({ s, j }: ScreenProps & { j: JoiningClient }) {
   const [roles, setRoles] = useState(BOTH_ROLES);
   const name = (typed ?? offeredName(j.host)).trim();
   const taken = s.machines.some((m) => m.name.toLowerCase() === name.toLowerCase());
-  const facts = [j.address, j.os, j.cores ? `${j.cores} cores` : '', j.ram ? `${j.ram} GB` : ''].filter(Boolean).join(' · ');
+  const facts = [j.address, j.os, j.cores ? tx('service.pair_machine.cores', { cores: j.cores }) : '', j.ram ? tx('service.pair_machine.memory', { ram: j.ram }) : ''].filter(Boolean).join(' · ');
   const approve = () => {
     const scope = server.captureSession();
     if (!name || taken || busy || !rolesChosen(roles) || !scope?.isCurrent()) return;
@@ -649,7 +649,7 @@ function PairMachine({ s, d }: ScreenProps & { d: DialogState }) {
       const watched = machines.some((m) => m.id === found.id);
       if (selected.repositoryMode && !watched && !joining.some((j) => j.id === found.id)) { act.closeDialog(); return; }
       update((st) => { st.expanded['machine:' + found.id] = true; });
-      act.closeDialog(); act.toast(`${name.trim()} is paired`);
+      act.closeDialog(); act.toast(tx('service.pair_machine.paired', { name: name.trim() }));
     }, (e) => { if (current()) { setBusy(false); setFailed(server.reason(e)); } });
   };
   return <Dialog title={tx('service.pair_machine.add_a_machine')} onClose={act.closeDialog} onSubmit={confirm} foot={<>
@@ -686,8 +686,8 @@ function PairMachine({ s, d }: ScreenProps & { d: DialogState }) {
               <Icon name="server" size={16} />
               <div class="grow">
                 <b>{found?.host}</b>
-                <span class="muted">{tx('service.pair_machine.wants_to_connect')}</span>
-                <div class="mono muted" style="font-size:var(--text-sm)">{found && `${found.address} · ${found.os} · ${found.cores} cores · ${found.ram} GB`}</div>
+                <span class="muted">{(" " + tx('service.pair_machine.wants_to_connect'))}</span>
+                <div class="mono muted" style="font-size:var(--text-sm)">{found && tx('service.pair_machine.facts', { address: found.address, os: found.os, cores: found.cores, ram: found.ram })}</div>
               </div>
               <span class="badge success">{tx('service.pair_machine.code_matched')}</span>
             </div>
@@ -960,7 +960,7 @@ function WatchedAddRepository({ s, d }: DialogProps) {
         {!m && <option value="" />}
         {agentMachines.map((x) => <option key={x.id} value={x.id} disabled={x.status !== 'online'}>
           {x.name}
-          {x.status !== 'online' ? tx('service.watched_add_repository.offline') : x.here ? tx('service.watched_add_repository.this_computer') : ''}
+          {x.status !== 'online' ? (" " + tx('service.watched_add_repository.offline')) : x.here ? (" " + tx('service.watched_add_repository.this_computer')) : ''}
         </option>)}
       </select>
     </div>
@@ -1024,7 +1024,7 @@ function CompatibilityAddRepository({ s, d }: DialogProps) {
       <select id="ar-machine" class="select" value={machine} onChange={(e) => setMachine(e.currentTarget.value)}>
         {s.machines.filter((x) => !live.on || x.id === 'local').map((x) => <option value={x.id} disabled={x.status !== 'online'}>
           {x.name}
-          {x.status !== 'online' ? tx('service.compatibility_add_repository.offline') : x.here ? tx('service.compatibility_add_repository.this_computer') : ''}
+          {x.status !== 'online' ? (" " + tx('service.compatibility_add_repository.offline')) : x.here ? (" " + tx('service.compatibility_add_repository.this_computer')) : ''}
         </option>)}
       </select>
     </div>
@@ -1139,7 +1139,7 @@ export function RepoSetup({ s, repo: r }: { s: State; repo: Loose & { id: Id; na
 function SampleRepoSetup({ s, repo: r }: { s: State; repo: Loose & { id: Id; name: string; remote?: string | null } }) {
   const [machine, setMachine] = useState(() => (s.machines.find((m) => m.status === 'online') || s.machines[0])?.id || '');
   const m = byId(s.machines, machine); const busy = s.ui.settingUp?.[r.id]; const on = byId(s.machines, busy || machine);
-  useEffect(() => { document.title = `${r.name} · LGTM Studio`; return () => { document.title = 'LGTM Studio'; }; }, [r.name]);
+  useEffect(() => { document.title = tx('service.repository.document_title', { repo: r.name }); return () => { document.title = tx('service.document_title'); }; }, [r.name]);
   const start = () => {
     if (!m || m.status !== 'online' || busy) return;
     update((st) => { st.ui.settingUp = { ...(st.ui.settingUp || {}), [r.id]: m.id }; });
@@ -1164,7 +1164,7 @@ function SampleRepoSetup({ s, repo: r }: { s: State; repo: Loose & { id: Id; nam
       </dl>
       <div class="rs-act">
         <select class="select" aria-label={tx('service.repo_setup.machine')} value={busy || machine} disabled={!!busy} onChange={(e) => setMachine(e.currentTarget.value)}>
-          {s.machines.map((x) => <option key={x.id} value={x.id} disabled={x.status !== 'online'}>{x.name}{x.status !== 'online' ? tx('service.repo_setup.offline') : ''}</option>)}
+          {s.machines.map((x) => <option key={x.id} value={x.id} disabled={x.status !== 'online'}>{x.name}{x.status !== 'online' ? (" " + tx('service.repo_setup.offline')) : ''}</option>)}
         </select>
         <button type="button" class="btn primary" disabled={!!busy || !m || m.status !== 'online'} aria-busy={!!busy} onClick={start}>{busy ? tx('service.repo_setup.setting_up') : m?.name ? tx('service.repo_setup.set_up_on_name', { name: String(m?.name) }) : tx('service.repo_setup.set_up_on_a_machine')}</button>
         <span class="grow" />
@@ -1347,7 +1347,7 @@ function RealRepoSetup({ s, repo: r }: { s: State; repo: Repo }) {
   const [phase, setPhase] = useState<'idle' | 'sending' | 'sent' | 'stopping'>('idle');
   const [feedback, setFeedback] = useState('');
   const sentFrom = useRef<typeof setup>(undefined);
-  useEffect(() => { document.title = `${r.name} · LGTM Studio`; return () => { document.title = 'LGTM Studio'; }; }, [r.name]);
+  useEffect(() => { document.title = tx('service.repository.document_title', { repo: r.name }); return () => { document.title = tx('service.document_title'); }; }, [r.name]);
   // A sent set-up waits until the repositories watch shows its clone.
   useEffect(() => { if (phase === 'sent' && setup !== sentFrom.current) setPhase('idle'); }, [phase, setup]);
   const edit = (apply: () => void) => { setFeedback(''); apply(); };
@@ -1443,7 +1443,7 @@ function RealRepoSetup({ s, repo: r }: { s: State; repo: Repo }) {
       <div class="rs-act">
         <select class="select" aria-label={tx('service.repo_setup.machine')} value={cloning ? setup!.clientId : clientId} disabled={busy}
           onChange={(e) => { const value = e.currentTarget.value; edit(() => { setClientId(value); setPick({ permissionLevel: pick.permissionLevel }); }); }}>
-          {agentMachines.map((x) => <option key={x.id} value={x.id} disabled={x.status !== 'online'}>{x.name}{x.status !== 'online' ? tx('service.repo_setup.offline') : ''}</option>)}
+          {agentMachines.map((x) => <option key={x.id} value={x.id} disabled={x.status !== 'online'}>{x.name}{x.status !== 'online' ? (" " + tx('service.repo_setup.offline')) : ''}</option>)}
         </select>
         <button type="submit" class="btn primary" disabled={busy || !choice} aria-busy={busy && phase !== 'stopping'}>
           {busy && phase !== 'stopping' ? tx('service.repo_setup.setting_up') : m ? tx('service.repo_setup.set_up_on_name', { name: m.name }) : tx('service.repo_setup.set_up_on_a_machine')}
@@ -1471,10 +1471,10 @@ function SubRow({ s, x, now }: { s: State; x: Subscription; now: Ms }) {
   const k = 'sub:' + x.id; const open = !!s.expanded[k];
   const makeDefault = () => { if (live.on) return liveGit.makeDefault(x.id); update((stt) => { for (const y of stt.subscriptions) if (y.harness === x.harness && y.machine === x.machine) y.useForNew = y.id === x.id; }); act.toast(tx('service.sub_row.new_name_agents_on_name_2', { name: h.name, name_2: m.name, name_3: x.name })); };
   const signOut = () => live.on ? refuse() : act.confirm({ title: tx('service.sub_row.sign_out_of_name_2', { name: h.name, name_2: x.name }), body: tx('service.sub_row.the_sign_in_on_name_is', { name: m.name }), action: tx('service.sub_row.sign_out'),
-    lost: ags.length ? [`${plural(ags.length, 'agent')} ${ags.length === 1 ? 'uses' : 'use'} it and will pause at the next turn`] : [],
+    lost: ags.length ? [tx('service.subscriptions.pause_agents', { count: ags.length })] : [],
     onConfirm: () => { update(() => { x.signInKnown = true; x.signedIn = false; x.usage = null; x.window = null; x.useForNew = false; }); act.toast(tx('service.sub_row.signed_out_of_name_2', { name: h.name, name_2: x.name })); } });
   const remove = () => act.confirm({ title: tx('service.sub_row.remove_name_2', { name: h.name, name_2: x.name }), body: live.on ? tx('service.sub_row.the_account_is_removed_its_sign') : tx('service.sub_row.the_subscription_and_its_sign_in'), action: tx('service.sub_row.remove_subscription'),
-    lost: ags.length ? [`${plural(ags.length, 'agent')} will need another subscription`] : [],
+    lost: ags.length ? [tx('service.subscriptions.reassign_agents', { count: ags.length })] : [],
     onConfirm: () => { if (live.on) return liveGit.accountAction(x.id, 'remove'); update((stt) => { stt.subscriptions = stt.subscriptions.filter((y) => y.id !== x.id); }); act.toast(tx('service.sub_row.subscription_removed')); } });
   const signIn = () => { if (live.on) return act.openDialog({ type: 'harness-signin', account: x.id }); update(() => { x.signInKnown = true; x.signedIn = true; x.account = 'owner@example.com'; }); act.toast(tx('service.sub_row.signed_in_to_name_2', { name: h.name, name_2: x.name })); };
   return <div class={cx('svc-sub', st.tone === 'warn' && 'warn', st.tone === 'error' && 'error', !x.enabled && 'dim')}>
@@ -1488,7 +1488,7 @@ function SubRow({ s, x, now }: { s: State; x: Subscription; now: Ms }) {
             <b>{x.name}</b>
             {x.useForNew && usableSubscription(x) && <span class="badge outline" data-tip={tx('service.sub_row.new_name_agents_on_name_2_2', { name: h.name, name_2: m.name })}>{tx('service.sub_row.default')}</span>}
           </span>
-          <span class="muted truncate" style="font-size:var(--text-sm)">{live.on ? '' : (x.account || 'No account') + ' · ' + m.name}</span>
+          <span class="muted truncate" style="font-size:var(--text-sm)">{live.on ? '' : tx('service.subscriptions.account_on_machine', { account: x.account || tx('service.subscriptions.no_account'), machine: m.name })}</span>
         </div>
       </div>
       <div class="c-state">
@@ -1516,7 +1516,7 @@ function SubRow({ s, x, now }: { s: State; x: Subscription; now: Ms }) {
       <div class="c-agents" data-label="Agents">
         {ags.length ? <>
         <button type="button" class="link" onClick={() => act.toggleExpanded(k, true)}>{ags.length}</button>
-        <span class="muted">{tx('service.sub_row.active_running', { active })}</span>
+        <span class="muted">{(" " + tx('service.sub_row.active_running', { active }))}</span>
       </> : <span class="faint">{tx('service.sub_row.none')}</span>}
       </div>
       <div class="c-model" data-label="Model for new agents">
@@ -1530,7 +1530,7 @@ function SubRow({ s, x, now }: { s: State; x: Subscription; now: Ms }) {
         <Menu class="icon-btn sm" label={tx('service.sub_row.actions_for_name', { name: x.name })} align="end" width={250} trigger={<Icon name="ellipsis" size={15} />} items={[
             usableSubscription(x) && { label: live.on ? tx('service.sub_row.use_for_new_project_leads') : tx('service.sub_row.use_for_new_agents_on_name', { name: m.name }), icon: 'star', checked: x.useForNew, disabled: !x.enabled, onSelect: makeDefault },
             { label: x.enabled ? tx('service.sub_row.turn_off') : tx('service.sub_row.turn_on'), icon: x.enabled ? 'pause' : 'play', hint: x.enabled ? tx('service.sub_row.no_agent_starts_on_it_running') : null, onSelect: () => { if (live.on) return liveGit.accountAction(x.id, x.enabled ? 'disable' : 'set', { enabled: true }); update(() => { x.enabled = !x.enabled; if (!x.enabled) x.useForNew = false; }); act.toast(x.enabled ? tx('service.sub_row.subscription_turned_on') : tx('service.sub_row.subscription_turned_off')); } },
-            { label: tx('service.sub_row.rename'), icon: 'pencil', onSelect: () => act.openDialog({ type: 'rename', title: 'Rename subscription', value: x.name, taken: s.subscriptions.filter((y) => y.harness === x.harness).map((y) => y.name), onRename: (v: string) => { if (live.on) return liveGit.accountAction(x.id, 'set', { displayName: v }); update(() => { x.name = v; }); act.toast('Subscription renamed'); } }) },
+            { label: tx('service.sub_row.rename'), icon: 'pencil', onSelect: () => act.openDialog({ type: 'rename', title: tx('service.settings_actions.rename_subscription'), value: x.name, taken: s.subscriptions.filter((y) => y.harness === x.harness).map((y) => y.name), onRename: (v: string) => { if (live.on) return liveGit.accountAction(x.id, 'set', { displayName: v }); update(() => { x.name = v; }); act.toast('Subscription renamed'); } }) },
             { label: tx('service.sub_row.check_sign_in_again'), icon: 'refresh-cw', onSelect: () => act.openDialog({ type: 'harness-signin', account: x.id }) },
             live.on && { label: tx('service.sub_row.account_works_again'), icon: 'play', onSelect: () => liveGit.markAvailable(x.id) },
             { sep: true },
@@ -1539,7 +1539,7 @@ function SubRow({ s, x, now }: { s: State; x: Subscription; now: Ms }) {
           ].filter(Boolean)} />
       </div>
     </div>
-    {!live.on && st.word === 'Limit reached' && <div class="svc-sub-note error-text">
+    {!live.on && st.word === tx('service.subscriptions.limit_reached') && <div class="svc-sub-note error-text">
       <Icon name="circle-alert" size={14} />
       <span>
         {tx('service.sub_row.the_five_hour_limit_is_used', { capacity_backoff: s.settings.capacityBackoff, clock: clock(x.window!.resetsAt) })}
@@ -1548,7 +1548,7 @@ function SubRow({ s, x, now }: { s: State; x: Subscription; now: Ms }) {
     {!x.signedIn && x.signInKnown !== false && <div class="svc-sub-note warn-text">
       <Icon name="triangle-alert" size={14} />
       <span>
-        {tx('service.sub_row.no_sign_in_on_name', { name: m.name })}
+        {(tx('service.sub_row.no_sign_in_on_name', { name: m.name }) + " ")}
         {ags.length ? tx('service.sub_row.count_agents_cannot_start_until_you', { count: ags.length }) : tx('service.sub_row.no_agent_can_start_on_it')}
       </span>
     </div>}
@@ -1760,7 +1760,7 @@ function AddSubscription({ s, d }: DialogProps) {
         {!live.on && <div class="field">
         <label for="as-machine">{tx('service.add_subscription.machine')}</label>
         <select id="as-machine" class="select" value={machine} onChange={(e) => setMachine(e.currentTarget.value)}>
-          {s.machines.map((x) => <option value={x.id} disabled={x.status !== 'online'}>{x.name}{x.status !== 'online' ? tx('service.add_subscription.offline') : ''}</option>)}
+          {s.machines.map((x) => <option value={x.id} disabled={x.status !== 'online'}>{x.name}{x.status !== 'online' ? (" " + tx('service.add_subscription.offline')) : ''}</option>)}
         </select>
       </div>}
         {!antigravity && <fieldset class="signin-folders" disabled={!!account || pending}>
@@ -1810,7 +1810,7 @@ function HarnessSignIn({ s, d }: DialogProps) {
   </>}>
     {!antigravity && <p>{tx('service.harness_sign_in.sign_in_here_or_run_this')}</p>}
     <CodeBox text={check?.signInCommand || h?.signInCommand || h?.recipe?.signInCommand || ''} label={tx('service.harness_sign_in.sign_in_command')} />
-    {!antigravity && <p class="hint">{tx('service.harness_sign_in.login_folder')}{signInUi.folderLabel(account)}.</p>}
+    {!antigravity && <p class="hint">{(tx('service.harness_sign_in.login_folder') + " ")}{signInUi.folderLabel(account)}.</p>}
     <button type="button" class="btn primary" disabled={pending || terminal.pending || terminal.running || !account} onClick={() => terminal.start(account!)}>
       {tx('service.harness_sign_in.sign_in_here')}
     </button>
@@ -1840,8 +1840,8 @@ const EXTRA_EVENTS: [string, string][] = [
   ['roles.runaway', tx('service.extra_events.overdue_work')],
   ['roles.rule-first-use', tx('service.extra_events.first_use_of_a_permission_rule')],
 ];
-const NOTE_KIND: Record<string, string> = { ...KIND_LABEL, sprint: tx('service.note_kind.sprint_done'), test: 'Test' };
-const DELIVERY: Record<string, [string, string]> = { sent: ['Sent', 'muted'], off: [tx('service.delivery.off_not_sent'), 'faint'], failed: ['Failed', 'error-text'], quiet: [tx('service.delivery.quiet_held_until_quiet_hours_end'), 'muted'], muted: [tx('service.delivery.muted_not_sent_turned_off'), 'faint'] };
+const NOTE_KIND: Record<string, string> = { ...KIND_LABEL, sprint: tx('service.note_kind.sprint_done'), test: tx('service.notifications.test') };
+const DELIVERY: Record<string, [string, string]> = { sent: [tx('service.notifications.sent'), 'muted'], off: [tx('service.delivery.off_not_sent'), 'faint'], failed: [tx('service.notifications.failed'), 'error-text'], quiet: [tx('service.delivery.quiet_held_until_quiet_hours_end'), 'muted'], muted: [tx('service.delivery.muted_not_sent_turned_off'), 'faint'] };
 function sendTest(name = "ntfy") { if (live.on) return liveGit.sendTest(name);
   if (name === "email") { act.toast(tx('service.send_test.sample_email_accepted_no_email_was')); return; }
   const s = store.state; const server = s.settings.ntfyServer;
@@ -2115,7 +2115,7 @@ function ServerNotifications(_: ScreenProps) {
                 const d = dayLabel(ts, now); const head = d !== lastDay ? <li class="svc-day" key={'d' + n.id}>{d}</li> : null; lastDay = d;
                 const kind = SERVER_KIND[n.event] ?? 'other';
                 const del = SERVER_DELIVERY[n.state] ?? 'off'; const [dw, dc] = deliveryWords(del);
-                const reasons = n.deliveries.filter((x) => x.reason).map((x) => `${carrierName(x.carrier)}: ${x.reason}`).join(' · ');
+                const reasons = n.deliveries.filter((x) => x.reason).map((x) => tx('service.notifications.carrier_reason', { carrier: carrierName(x.carrier), reason: x.reason })).join(' · ');
                 return <>
                   {head}
                   <li key={n.id} class={cx('svc-note', !n.read && 'unread', kind === 'failed' && 'failed')}>
@@ -2435,7 +2435,7 @@ function NotificationSettings({ s }: ScreenProps) {
                   {p ? ' · ' + p.name : ''}
                   {r && r.status !== 'open' ? ' · ' + r.answer : n.answer ? ' · ' + n.answer : ''}
                 </span>
-                <span class={cx('del', dc)} title={n.deliveries?.length ? n.deliveries.map((d) => `${d.carrier}: ${d.status === 'delivered' ? 'Sent' : d.reason}`).join(' · ') : n.error || (del === 'off' ? tx('service.notification_settings.notifications_were_not_set_up') : null!)}>
+                <span class={cx('del', dc)} title={n.deliveries?.length ? n.deliveries.map((d) => tx('service.notifications.delivery_result', { carrier: d.carrier, status: d.status === 'delivered' ? tx('service.notifications.sent') : d.reason })).join(' · ') : n.error || (del === 'off' ? tx('service.notification_settings.notifications_were_not_set_up') : null!)}>
                   {del === 'failed' ? <Icon name="circle-alert" size={13} /> : del === 'sent' ? <Icon name="check" size={13} /> : null}
                   {dw}
                   {del === 'failed' && <button type="button" class="link" onClick={() => retry(n)}>{tx('service.notification_settings.retry')}</button>}
@@ -2996,10 +2996,10 @@ function Appearance({ s }: ScreenProps) {
   const p = s.prefs;
   return <div class="svc-rows">
     <Row label={tx('service.appearance.theme')} hint={tx('service.appearance.field_is_the_light_palette_dusk')}>
-      <Seg label={tx('service.appearance.theme')} value={p.theme} onChange={(v) => { act.setPref('theme', v); markSaved(); }} options={[{ id: 'light', label: 'Field', icon: 'sun' }, { id: 'dark', label: 'Dusk', icon: 'moon' }, { id: 'system', label: 'Match system', icon: 'monitor' }]} />
+      <Seg label={tx('service.appearance.theme')} value={p.theme} onChange={(v) => { act.setPref('theme', v); markSaved(); }} options={[{ id: 'light', label: tx('service.appearance.field'), icon: 'sun' }, { id: 'dark', label: tx('service.appearance.dusk'), icon: 'moon' }, { id: 'system', label: tx('service.appearance.match_system'), icon: 'monitor' }]} />
     </Row>
     <Row label={tx('service.appearance.density')} hint={tx('service.appearance.compact_fits_more_rows_regular_gives')}>
-      <Seg label={tx('service.appearance.density')} value={p.density} onChange={(v) => { act.setPref('density', v); markSaved(); }} options={[{ id: 'compact', label: 'Compact' }, { id: 'regular', label: 'Regular' }]} />
+      <Seg label={tx('service.appearance.density')} value={p.density} onChange={(v) => { act.setPref('density', v); markSaved(); }} options={[{ id: 'compact', label: tx('service.appearance.compact') }, { id: 'regular', label: tx('service.appearance.regular') }]} />
     </Row>
     <Row label={tx('service.appearance.sidebar')} hint={tx('service.appearance.fold_it_to_a_rail_of')}>
       <Switch on={p.sidebarFolded} label={tx('service.appearance.fold_the_sidebar')} onChange={(v) => { act.setPref('sidebarFolded', v); markSaved(); }} />
@@ -3221,7 +3221,7 @@ function WorkflowSettings({ s }: ScreenProps) {
 }
 // The server reaches GitHub through a GitHub App. The owner decided on 2026-11-24 that agents push
 // and open pull requests as the app's bot unless the owner chooses "me", here or for one project.
-const GITHUB_AS: [id: string, label: string][] = [['bot', tx('service.github_as.the_bot')], ['me', 'Me']];
+const GITHUB_AS: [id: string, label: string][] = [['bot', tx('service.github_as.the_bot')], ['me', tx('service.settings_actions.me')]];
 // Connections lists what the server is connected to, after the Connections pages of Linear and
 // Lindy: one row for each account, with what uses it and a way to remove it.
 function Connections({ s }: ScreenProps) {
@@ -3229,7 +3229,7 @@ function Connections({ s }: ScreenProps) {
   const more = Object.keys(GITHUB).some((a) => !accounts.includes(a));
   const tracked = (a: string) => s.repos.filter((r) => r.remote?.startsWith(`github.com/${a}/`));
   const remove = (a: string) => { const n = tracked(a).length;
-    act.confirm({ title: tx('service.connections.remove_a', { a }), body: n ? tx('service.connections.count_repositories_of_a_stay_on', { count: n, a }) : tx('service.connections.the_server_can_no_longer_read', { a }), action: 'Remove', danger: true,
+    act.confirm({ title: tx('service.connections.remove_a', { a }), body: n ? tx('service.connections.count_repositories_of_a_stay_on', { count: n, a }) : tx('service.connections.the_server_can_no_longer_read', { a }), action: tx('service.settings_actions.remove'), danger: true,
       onConfirm: () => update((st) => { st.ui.github = (st.ui.github || []).filter((x) => x !== a); }) }); };
   return <div class="svc-rows">
     <div class="cn-block">
@@ -3540,7 +3540,7 @@ function About({ s }: ScreenProps) {
     </Row>
     <Row label={tx('service.about.licence')}><span>{live.on ? '' : tx('service.about.apache_license_2_0')}</span></Row>
     <Row label={tx('service.about.restart_the_service')} hint={tx('service.about.agents_keep_their_place_web_connections')}>
-      <button type="button" class="btn" onClick={() => act.confirm({ title: tx('service.about.restart_the_service_2'), body: tx('service.about.agents_stop_at_the_end_of'), action: 'Restart', danger: false,
+      <button type="button" class="btn" onClick={() => act.confirm({ title: tx('service.about.restart_the_service_2'), body: tx('service.about.agents_stop_at_the_end_of'), action: tx('service.settings_actions.restart'), danger: false,
         onConfirm: () => { if (act.refused()) return; act.setConnection('reconnecting'); act.sampleLater(() => { act.setConnection('live'); act.toast(tx('service.about.the_service_restarted')); }, 2400); } })}>
         <Icon name="rotate-ccw" size={13} />
         {tx('service.about.restart')}
@@ -3560,7 +3560,7 @@ const SECTIONS: [id: string, label: string, icon: string, body: ComponentType<Sc
 ];
 // The owner asked on 2026-11-24 to move Machines, Harnesses, Notifications and Workflows into Settings.
 // Each keeps its own address and opens beside the same list as the sections of the service's settings.
-const SETTINGS_PAGES: [id: string, label: string, icon: string][] = [['machines', 'Machines', 'server'], ['harnesses', 'Harnesses', 'key-round'], ['notifications', 'Notifications', 'smartphone'], ['workflows', 'Workflows', 'workflow']];
+const SETTINGS_PAGES: [id: string, label: string, icon: string][] = [['machines', tx('service.service_tabs.machines'), 'server'], ['harnesses', tx('service.service_tabs.harnesses'), 'key-round'], ['notifications', tx('service.service_tabs.notifications'), 'smartphone'], ['workflows', tx('service.service_tabs.workflows'), 'workflow']];
 /** Settings: one list of its pages and sections on the left, and the open one beside it. */
 export function SettingsShell({ s, current, children }: { s: State; current: string; children: ComponentChildren }) {
   const failed = (s.notifications || []).filter((x) => x.delivery === 'failed').length;
@@ -3674,7 +3674,7 @@ export function ProjectSettings({ s, project: p, page }: { s: State; project: Pr
     body: tx('service.project_settings.stop_its_agents_and_delete_or'),
     onConfirm: () => { if (live.on) return boardLive.deleteTeam(p.id, team.id); if (agentsOfTeam(s, team.id).some(running)) return act.toast(tx('service.project_settings.stop_the_team_s_agents_before'), 'error'); if (s.tasks.some((x) => x.team === team.id)) return act.toast(tx('service.project_settings.delete_or_move_the_team_s'), 'error'); update((st) => { st.teams = st.teams.filter((x) => x.id !== team.id); for (const c of st.channels.filter((x) => x.team === team.id)) c.archived = true; }); act.toast(tx('service.project_settings.team_deleted')); return true; } });
   const archive = () => act.confirm({ title: tx('service.project_settings.archive_name', { name: p.name }), waitForReply: live.on, pendingLabel: tx('service.project_settings.archiving'), body: tx('service.project_settings.the_project_leaves_the_sidebar_and'), action: tx('service.project_settings.archive_project'), danger: false,
-    lost: [running_ ? `${plural(running_, 'running agent')} will stop` : null, openRequests(s, { project: p.id }).length ? `${plural(openRequests(s, { project: p.id }).length, 'open request')} will be hidden` : null].filter(Boolean) as string[],
+    lost: [running_ ? tx('service.project_settings.stop_agents', { count: running_ }) : null, openRequests(s, { project: p.id }).length ? tx('service.project_settings.hide_requests', { count: openRequests(s, { project: p.id }).length }) : null].filter(Boolean) as string[],
     onConfirm: async () => {
       const scope = server.captureSession();
       const reply = await act.archiveProject(p.id);
@@ -3714,7 +3714,7 @@ export function ProjectSettings({ s, project: p, page }: { s: State; project: Pr
       <select id="ps-sub" class="select" aria-label={tx('service.project_settings.lead_subscription')} value={lead.subscription!} onChange={(e) => { if (live.on) { refuse(); return; } const x = subOf(s, e.currentTarget.value)!; update(() => { lead.subscription = x.id; if (lead.harness !== x.harness) { lead.harness = x.harness; lead.model = HARNESSES[x.harness]!.models[0]!; lead.effort = hasEffort(x.harness, lead.model) ? lead.effort || 'High' : null; } }); markSaved(); }}>
         {subs.map((x) => <option value={x.id} disabled={!usableSubscription(x)}>
           {subLabel(s, x.id)}
-          {x.signInKnown === false ? tx('service.project_settings.not_reported') : !x.signedIn ? tx('service.project_settings.signed_out') : x.usage ? tx('service.project_settings.pct_used', { pct: x.usage.pct }) : ''}
+          {x.signInKnown === false ? (" " + tx('service.project_settings.not_reported')) : !x.signedIn ? (" " + tx('service.project_settings.signed_out')) : x.usage ? (" " + tx('service.project_settings.pct_used', { pct: x.usage.pct })) : ''}
         </option>)}
       </select>
     </td>
@@ -3769,7 +3769,7 @@ export function ProjectSettings({ s, project: p, page }: { s: State; project: Pr
       <div class="svc-rows">
         <Row label={tx('service.project_settings.merges_into')} id="ps-base" hint={tx('service.project_settings.finished_work_merges_into_this_branch')}>
           <select id="ps-base" class="select mono" value={p.base || r.main} onChange={(e) => set({ base: e.currentTarget.value })}>
-            {branches.map((b) => <option value={b}>{b}{b === r.main ? tx('service.project_settings.repository_default') : ''}</option>)}
+            {branches.map((b) => <option value={b}>{b}{b === r.main ? (" " + tx('service.project_settings.repository_default')) : ''}</option>)}
           </select>
         </Row>
         {!live.on && <Row label={tx('service.project_settings.on_github_appear_as')} id="ps-github" hint={tx('service.project_settings.who_pushes_and_opens_pull_requests')}>
@@ -3782,7 +3782,7 @@ export function ProjectSettings({ s, project: p, page }: { s: State; project: Pr
           <select id="ps-machine" class="select" value={p.machine} onChange={(e) => { const v = e.currentTarget.value; set({ machine: v, folder: `${r.folders[v]}/.worktrees/${p.branch.split('/').pop()}` }); }}>
             {s.machines.filter((x) => !live.on || x.id === 'local').map((x) => <option value={x.id} disabled={x.status !== 'online' || !r.folders[x.id]}>
               {x.name}
-              {x.status !== 'online' ? tx('service.project_settings.offline') : !r.folders[x.id] ? tx('service.project_settings.name_is_not_on_it', { name: r.name }) : ''}
+              {x.status !== 'online' ? (" " + tx('service.project_settings.offline')) : !r.folders[x.id] ? (" " + tx('service.project_settings.name_is_not_on_it', { name: r.name })) : ''}
             </option>)}
           </select>
           {m.status !== 'online' && <span class="svc-err">{tx('service.project_settings.name_is_offline', { name: m.name })}</span>}
@@ -3800,7 +3800,7 @@ export function ProjectSettings({ s, project: p, page }: { s: State; project: Pr
             <td><b style="font-weight:var(--weight-medium)">{k}</b></td>
             <td>
               <select class="select" aria-label={tx('service.project_settings.k_harness', { k })} value={row.harness} onChange={(e) => setRow(k, { harness: e.currentTarget.value })}>
-                {Object.entries(HARNESSES).map(([id, x]) => <option value={id} disabled={!signed.has(id)}>{x.name}{signed.has(id) ? '' : tx('service.project_settings.signed_out')}</option>)}
+                {Object.entries(HARNESSES).map(([id, x]) => <option value={id} disabled={!signed.has(id)}>{x.name}{signed.has(id) ? '' : (" " + tx('service.project_settings.signed_out'))}</option>)}
               </select>
             </td>
             <td>
@@ -4057,7 +4057,7 @@ function ServerRunsOn({ s, project: p }: { s: State; project: Project }) {
           const here = !!repo?.folders[x.id];
           return <option key={x.id} value={x.id} disabled={x.id !== p.machine && (x.status !== 'online' || !here)}>
             {x.name}
-            {x.status !== 'online' ? tx('service.project_settings.offline') : !here && repo ? tx('service.project_settings.name_is_not_on_it', { name: repo.name }) : ''}
+            {x.status !== 'online' ? (" " + tx('service.project_settings.offline')) : !here && repo ? (" " + tx('service.project_settings.name_is_not_on_it', { name: repo.name })) : ''}
           </option>;
         })}
       </select>
@@ -4389,16 +4389,16 @@ export function ServerWorkflowSettings({ s: _s, project: p }: { s: State; projec
           <Switch on={review} disabled={busy} onChange={(v) => save((n) => { n.agentReview = v; })} label={tx('workflow.settings.agent_review')} />
         </Row>
         <Row label={tx('workflow.settings.most_review_rounds')}>
-          {stepper(rounds, 1, 20, 'One round fewer', 'One round more', (n, v) => { n.fullRounds = v; })}
+          {stepper(rounds, 1, 20, tx('service.server_workflow_settings.one_round_fewer'), tx('service.server_workflow_settings.one_round_more'), (n, v) => { n.fullRounds = v; })}
         </Row>
         <Row label={tx('workflow.settings.stuck_at')}>
-          {stepper(stuck, 1, 100, 'Fewer points', 'More points', (n, v) => { n.stuckPoints = v; }, 'points')}
+          {stepper(stuck, 1, 100, tx('service.server_workflow_settings.fewer_points'), tx('service.server_workflow_settings.more_points'), (n, v) => { n.stuckPoints = v; }, tx('service.server_workflow_settings.points'))}
         </Row>
         <Row label={tx('settings.workflow.lead_cap')} id="wf-lead-cap" hint={tx('settings.workflow.lead_cap_hint')}>
           <span class="row" style="gap:6px">
             <input id="wf-lead-cap" class="input num-field" type="number" inputmode="numeric" min={0} max={1000} disabled={busy || cap === undefined}
               value={capDraft ?? (cap === undefined ? '' : String(cap))} onInput={(e) => setCapDraft(e.currentTarget.value)} onChange={(e) => commitCap(e.currentTarget.value)} />
-            <span class="muted">points</span>
+            <span class="muted">{tx('service.server_workflow_settings.points')}</span>
           </span>
         </Row>
       </div>

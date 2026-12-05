@@ -146,7 +146,7 @@ export function checkoutView(key: string): CheckoutView { session(); return view
 // A read: the session's clients, and the lost machine marked on the checkout.
 async function read<T>(key: string | null, call: (scope: SessionScope, options: CallOptions) => Promise<T>): Promise<T> {
   const scope = session();
-  if (!scope) throw new ConnectError('The website has no session.', Code.Unauthenticated);
+  if (!scope) throw new ConnectError(t('server.checkouts.labels.the_website_has_no_session'), Code.Unauthenticated);
   try {
     const reply = await call(scope, { signal: scope.signal });
     if (key && scope === owner && viewOf(key).offline) { viewOf(key).offline = false; notify(); }

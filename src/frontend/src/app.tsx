@@ -8,12 +8,12 @@ import { render, type ComponentChildren, type ComponentType } from 'preact';
 import { useState, useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 import { FailedClientRequestKind } from '@lgtm/api/clients';
 import {
-  Icon, cx, clamp, store, update, useStore, useRoute, go, href, ago, useNow, useKey, useMedia, HOUR, plural, isMac, live, guardStore, engineWrite, refusal, refuse, swap, parseRoute,
+  Icon, cx, clamp, store, update, useStore, useRoute, go, href, ago, useNow, useKey, useMedia, HOUR, isMac, live, guardStore, engineWrite, refusal, refuse, swap, parseRoute,
 } from './lib';
 import {
   seed, emptyState, projectOf, repoOf, agentOf, teamOf, teamName, teamsOf, agentsOfTeam, leadOf, answerableRequests, agentStatus, projectStatus,
   KIND_LABEL, routeForRequest, routeForAgent, legacyChatPath, byId, agentLabel, machineOf, HARNESSES, selectHarnessCatalog, questionsView, MAIN, isMain,
-  agentTerminalPlace,
+  agentTerminalPlace, stageWord,
 } from './data';
 import * as act from './actions';
 import * as engine from './engine';
@@ -87,7 +87,7 @@ function TreeRow({ kind, depth, open, onToggle, to, current, icon, label, state,
   // A single click on the row opens it. The arrow, or a double click on the row, folds it.
   return <div class={cx('tree-row', kind)} aria-current={current ? 'page' : undefined} style={{ paddingLeft: 4 + depth * 14 + 'px' }} onDblClick={onToggle ? (e) => { if (!(e.target as Element).closest('.twist, .hover-act')) { e.preventDefault(); onToggle(); } } : undefined}>
     {onToggle
-      ? <button type="button" class="twist" aria-expanded={!!open} aria-label={(open ? 'Collapse ' : 'Expand ') + (title || label)} onClick={onToggle}>
+      ? <button type="button" class="twist" aria-expanded={!!open} aria-label={open ? tx('app.tree_row.collapse_label', { label: title || label }) : tx('app.tree_row.expand_label', { label: title || label })} onClick={onToggle}>
         <Icon name="chevron-right" size={13} />
       </button>
       : <span class="twist none" />}
@@ -148,7 +148,7 @@ function ProjectTree({ s, route }: { s: State; route: Route }) {
           const teams = teamsOf(s, p.id).filter((t) => !s.server.agentMode || t.lead !== p.lead);
           const inTeamRow = new Set(s.server.agentMode ? teams.map((t) => t.id) : []);
           return <div key={p.id}>
-            <TreeRow kind={cx('project', p.naming && 'naming')} depth={1} open={popen} onToggle={() => act.toggleExpanded(pk)} to={`/p/${p.id}/${homeTab(s, p)}`} current={inProject && !['chat', 'team'].includes(route.parts[2]!) && !(s.server.agentMode && route.parts[2] === 'conversation')} label={p.name} icon={null} state={ps.n ? ps.n : <span class="faint">{p.stage}</span>} tone={ps.n ? 'warn' : null} action={!live.on && <button type="button" class="icon-btn sm hover-act" aria-pressed={pinned.includes(p.id)} aria-label={(pinned.includes(p.id) ? 'Unpin ' : 'Pin ') + p.name} data-tip={pinned.includes(p.id) ? tx('app.project_tree.unpin') : tx('app.project_tree.pin')} data-tip-side="left" onClick={() => act.togglePin(p.id)}>
+            <TreeRow kind={cx('project', p.naming && 'naming')} depth={1} open={popen} onToggle={() => act.toggleExpanded(pk)} to={`/p/${p.id}/${homeTab(s, p)}`} current={inProject && !['chat', 'team'].includes(route.parts[2]!) && !(s.server.agentMode && route.parts[2] === 'conversation')} label={p.name} icon={null} state={ps.n ? ps.n : <span class="faint">{stageWord(p.stage)}</span>} tone={ps.n ? 'warn' : null} action={!live.on && <button type="button" class="icon-btn sm hover-act" aria-pressed={pinned.includes(p.id)} aria-label={pinned.includes(p.id) ? tx('app.project_tree.unpin_label', { name: p.name }) : tx('app.project_tree.pin_label', { name: p.name })} data-tip={pinned.includes(p.id) ? tx('app.project_tree.unpin') : tx('app.project_tree.pin')} data-tip-side="left" onClick={() => act.togglePin(p.id)}>
                 <Icon name={pinned.includes(p.id) ? 'pin-off' : 'pin'} size={13} />
               </button>} />
             {popen && <div class="tree-children" style="--guide:27px">
@@ -248,7 +248,7 @@ function Sidebar({ s, route, onNavigate, peek, setPeek, terminalOpen, onTerminal
   const terminalItem = (sampleOnly || serverTerminals(s)) && <button type="button" class="nav-item" aria-pressed={terminalOpen} onClick={onTerminal}>
     <Icon name="square-terminal" size={15} />
     <span class="truncate">{tx('app.sidebar.terminal')}</span>
-    <kbd style="margin-left:auto">Ctrl `</kbd>
+    <kbd style="margin-left:auto">{tx('app.shortcut.show_terminal')}</kbd>
   </button>;
   const rail = (to: string, icon: string, label: string, pip?: boolean) => <a class="icon-btn" href={href(to)} aria-label={label} data-tip={label} data-tip-side="right" aria-current={is(to) ? 'page' : undefined}>
     <Icon name={icon} size={16} />
@@ -285,14 +285,14 @@ function Sidebar({ s, route, onNavigate, peek, setPeek, terminalOpen, onTerminal
   return <aside class="sidebar" aria-label={tx('app.sidebar.navigation')} onPointerEnter={() => clearTimeout(wait.current)} onPointerLeave={() => { if (peek) later(() => setPeek(false), 280); }} onClick={(e) => { if ((e.target as Element).closest('a')) onNavigate?.(); }}>
     <div class="side-head">
       <a class="brand" href={href('/home')}><span class="brand-mark">{tx('app.sidebar.lg')}</span><span>{tx('app.sidebar.lgtm_studio')}</span></a>
-      <button type="button" class="icon-btn not-phone" aria-label={folded ? tx('app.sidebar.open_the_sidebar') : tx('app.sidebar.fold_the_sidebar')} data-tip={(folded ? 'Open' : 'Fold') + ' sidebar · ' + (isMac ? '⌘' : 'Ctrl ') + 'B'} data-tip-side={folded ? 'right' : 'bottom'} onClick={() => act.setPref('sidebarFolded', !folded)}>
+      <button type="button" class="icon-btn not-phone" aria-label={folded ? tx('app.sidebar.open_the_sidebar') : tx('app.sidebar.fold_the_sidebar')} data-tip={tx(folded ? 'app.sidebar.open_shortcut' : 'app.sidebar.fold_shortcut', { shortcut: isMac ? '⌘B' : tx('app.sidebar.ctrl_b') })} data-tip-side={folded ? 'right' : 'bottom'} onClick={() => act.setPref('sidebarFolded', !folded)}>
         <Icon name="panel-left" size={16} />
       </button>
     </div>
     <Slot name="sidebar.head" s={s} route={route} />
     <div class="side-rail">
-      {rail('/home', 'house', n ? `Home · ${n} open ${n === 1 ? 'request' : 'requests'}` : 'Home', n > 0)}
-      {rail('/projects', 'table-2', 'All projects')}
+      {rail('/home', 'house', n ? tx('app.sidebar.home_open_requests', { count: n }) : tx('app.top_bar.home'), n > 0)}
+      {rail('/projects', 'table-2', tx('app.sidebar.all_projects'))}
       <button type="button" class="icon-btn" aria-label={tx('app.sidebar.find_project_or_agent')} data-tip={tx('app.sidebar.find_project_or_agent')} data-tip-side="right" onClick={() => act.openDialog({ type: 'switcher' })}>
         <Icon name="search" size={16} />
       </button>
@@ -301,7 +301,7 @@ function Sidebar({ s, route, onNavigate, peek, setPeek, terminalOpen, onTerminal
       </button>
       {railProjects.length > 0 && <div class="rail-projects" role="group" aria-label={tx('app.sidebar.pinned_projects')}>
         {railProjects.map((p) => { const pn = projectStatus(s, p).n; // the same count as the project's row in the open sidebar
-        return <a key={p.id} class={cx('rail-proj', !pins.includes(p) && 'loose')} href={href(`/p/${p.id}/${homeTab(s, p)}`)} aria-current={here === p ? 'page' : undefined} aria-label={p.name + (pn ? ` · ${pn} open` : '')} data-tip={p.name + (pn ? ` · ${pn} open` : ` · ${p.stage}`)} data-tip-side="right">
+        return <a key={p.id} class={cx('rail-proj', !pins.includes(p) && 'loose')} href={href(`/p/${p.id}/${homeTab(s, p)}`)} aria-current={here === p ? 'page' : undefined} aria-label={pn ? tx('app.sidebar.project_open', { name: p.name, count: pn }) : p.name} data-tip={pn ? tx('app.sidebar.project_open', { name: p.name, count: pn }) : tx('app.sidebar.project_stage', { name: p.name, stage: stageWord(p.stage) })} data-tip-side="right">
           {(p.prefix || p.name.slice(0, 2)).toUpperCase()}
           {pn! > 0 && <i class="pip" />}
         </a>; })}
@@ -456,7 +456,7 @@ function Bell({ s }: { s: State }) {
   const openLabel = waits.length ? tx('app.bell.count_open_requests', { count: waits.length }) : tx('app.bell.no_open_requests');
   const label = [
     lost.length && tx('app.bell.agents_lost_in_count_projects', { count: lost.length }),
-    failed.length && plural(failed.length, 'errored request'),
+    failed.length && tx('app.bell.count_errored_requests', { count: failed.length }),
     usage.length && tx('usage.live.bell_accounts_near_limit', { count: usage.length }),
     reviews.stuck && tx('board.reviews.bell.stuck_count', { count: reviews.stuck }),
     reviews.rounds && tx('board.reviews.bell.rounds_count', { count: reviews.rounds }),
@@ -474,17 +474,17 @@ function Bell({ s }: { s: State }) {
       ...reviews.entries,
       ...testBell.entries,
       ...repositoryFiles,
-      { id: 'open-requests', heading: waits.length ? 'Open requests, longest wait first' : 'No open requests' },
+      { id: 'open-requests', heading: waits.length ? tx('app.bell.open_requests_longest_wait_first') : tx('app.bell.no_open_requests') },
       ...shownWaits,
       { sep: true },
-      { id: 'home', label: requestWaits.length > 6 ? `View all ${requestWaits.length}` : 'Open Home', icon: 'house', onSelect: () => go('/home') },
+      { id: 'home', label: requestWaits.length > 6 ? `View all ${requestWaits.length}` : tx('app.bell.open_home'), icon: 'house', onSelect: () => go('/home') },
     ]} />;
 }
 function Live({ s }: { s: State }) {
   const now = useNow(5000); const c = s.conn;
   const word = connectionWord(c);
   const host = s.machines.find((m) => m.here);
-  const serviceOn = s.server.repositoryMode ? host?.name : (host || s.machines[0])?.name || 'this computer';
+  const serviceOn = s.server.repositoryMode ? host?.name : (host || s.machines[0])?.name || tx('app.machine.this_computer');
   const connected = serviceOn ? tx('app.live.connected_to_the_service_on_service', { service_on: serviceOn }) : tx('app.live.connected_to_the_service');
   const lastHeard = c.lastHeard ? tx('app.live.last_heard_from_the_service_ago', { ago: ago(c.lastHeard, now) }) : tx('app.live.the_service_has_not_answered_yet');
   return <Menu class={cx('live', c.status)} align="end" width={280} label={tx('app.live.connection_word', { word })} trigger={<>
@@ -493,7 +493,7 @@ function Live({ s }: { s: State }) {
     </>} header={<div style="padding:8px 8px 6px;line-height:1.5">
       <b>{word}</b>
       <div class="muted" style="font-size:var(--text-sm)">
-        {c.notice || (c.status === 'live' ? connected : lastHeard + (c.lastHeard && !s.server.repositoryMode ? tx('app.live.you_can_read_and_changes_wait') : ''))}
+        {c.notice || (c.status === 'live' ? connected : lastHeard + (c.lastHeard && !s.server.repositoryMode ? (" " + tx('app.live.you_can_read_and_changes_wait')) : ''))}
       </div>
     </div>} items={[
       ...(c.status === 'live' ? [{ label: tx('app.live.service_settings'), icon: 'settings', onSelect: () => go('/settings') }] : []),
@@ -512,8 +512,8 @@ function TopBar({ s, route, project, onMenu }: { s: State; route: Route; project
       if (sp) crumbs.push({ to: k ? `/p/${project.id}/sprint/${sp.id}/tasks` : route.path, label: sp.label }); if (sp && k) crumbs.push({ to: route.path, label: k.label }); }
     if (route.parts[2] === 'task') { const t = byId(s.tasks, route.parts[3]); if (t) crumbs.push({ to: route.path, label: t.label }); }
   } else if (route.parts[0] === 'r') { const r = byId(s.repos, route.parts[1]); crumbs.push({ to: '/r/' + route.parts[1], label: r?.name || tx('app.top_bar.repository'), cls: 'repo' }); }
-  else { if (!live.on && ['machines', 'subscriptions', 'harnesses', 'notifications', 'workflows', 'settings'].includes(route.parts[0]!)) crumbs.push({ to: '/settings', label: 'Settings' });
-    crumbs.push({ to: route.path, label: ({ home: 'Home', projects: tx('app.top_bar.all_projects'), machines: 'Machines', subscriptions: 'Harnesses', harnesses: 'Harnesses', usage: 'Usage', notifications: 'Notifications', settings: live.on ? tx('app.top_bar.service_settings') : 'Service', workflows: 'Workflows' } as Record<string, string>)[route.parts[0]!] || tx('app.top_bar.home') }); }
+  else { if (!live.on && ['machines', 'subscriptions', 'harnesses', 'notifications', 'workflows', 'settings'].includes(route.parts[0]!)) crumbs.push({ to: '/settings', label: tx('app.top_bar.settings') });
+    crumbs.push({ to: route.path, label: ({ home: tx('app.top_bar.home'), projects: tx('app.top_bar.all_projects'), machines: tx('app.top_bar.machines'), subscriptions: tx('app.top_bar.harnesses'), harnesses: tx('app.top_bar.harnesses'), usage: tx('app.top_bar.usage'), notifications: tx('app.top_bar.notifications'), settings: live.on ? tx('app.top_bar.service_settings') : tx('app.top_bar.service'), workflows: tx('app.top_bar.workflows') } as Record<string, string>)[route.parts[0]!] || tx('app.top_bar.home') }); }
   return <header class="topbar">
     <button type="button" class="icon-btn only-phone" aria-label={tx('app.top_bar.open_navigation')} onClick={onMenu}><Icon name="menu" size={18} /></button>
     <nav class="crumbs" aria-label={tx('app.top_bar.where_you_are')}>
@@ -585,18 +585,18 @@ function BoardView({ s, project, route }: { s: State; project: Project; route: R
 const ANY = '*';
 const REAL_VIEWS: Record<string, { name: string; subs: string[][] }> = {
   'end-result': { name: '', subs: [[]] }, questions: { name: '', subs: [[], [ANY]] },
-  center: { name: 'Command center', subs: [[]] },
+  center: { name: tx('app.command_center_navigation.command_center'), subs: [[]] },
   status: { name: '', subs: [[], ['overview'], ['review'], ['messages'], ['result'], ['runs']] },
-  actions: { name: 'Actions', subs: [[]] },
-  design: { name: 'Design', subs: [[], ...['screens', 'changes', 'components', 'data', 'file', 'browser', 'architecture'].map((v) => [v]), ['screen', ANY], ['file', ANY], ['file', ANY, ANY]] },
-  files: { name: 'Files', subs: [[]] }, git: { name: 'Git', subs: [[]] },
-  settings: { name: 'Settings', subs: [[], ['general'], ['agents'], ['workflow'], ['previews'], ['agent-files']] },
+  actions: { name: tx('app.command_center_navigation.actions'), subs: [[]] },
+  design: { name: tx('app.command_center_navigation.design'), subs: [[], ...['screens', 'changes', 'components', 'data', 'file', 'browser', 'architecture'].map((v) => [v]), ['screen', ANY], ['file', ANY], ['file', ANY, ANY]] },
+  files: { name: tx('app.command_center_navigation.files'), subs: [[]] }, git: { name: tx('app.command_center_navigation.git'), subs: [[]] },
+  settings: { name: tx('app.command_center_navigation.settings'), subs: [[], ['general'], ['agents'], ['workflow'], ['previews'], ['agent-files']] },
   board: { name: '', subs: [[], ['table'], ['roadmap']] },
   sprint: { name: '', subs: [[ANY], [ANY, 'requests'], [ANY, 'tasks'], [ANY, 'plan'], [ANY, 'tasks', ANY]] },
-  task: { name: 'Task', subs: [[ANY]] }, team: { name: '', subs: [[], [ANY]] }, agents: { name: 'Agents', subs: [[]] },
-  conversation: { name: 'Conversation', subs: [[], [ANY]] },
+  task: { name: tx('app.command_center_navigation.task'), subs: [[ANY]] }, team: { name: '', subs: [[], [ANY]] }, agents: { name: tx('app.command_center_navigation.agents'), subs: [[]] },
+  conversation: { name: tx('app.command_center_navigation.conversation'), subs: [[], [ANY]] },
   'message-board': { name: '', subs: [[], [ANY], ['post', ANY]] },
-  terminal: { name: 'The terminal', subs: [[]] },
+  terminal: { name: tx('app.command_center_navigation.the_terminal'), subs: [[]] },
 };
 const realView = (tab: string, rest: string[]) => {
   if (!Object.hasOwn(REAL_VIEWS, tab)) return null;
@@ -671,9 +671,9 @@ function RealProjectGeneral({ s, project }: { s: State; project: Project }) {
 // The pages of a project's Settings on a server, with the row of its pages. Workflow is a page when the server keeps the
 // project's settings.
 function RealProjectSettingsPages({ s, project, page }: { s: State; project: Project; page: string }) {
-  const pages: [id: string, label: string, path: string][] = [['general', 'General', ''], ['agents', 'Agents', '/agents'],
-    ...(settingsOffered() ? [['workflow', 'Workflow', '/workflow'] as [string, string, string]] : []),
-    ...(previewsOffered() ? [['previews', 'Previews', '/previews'] as [string, string, string]] : []),
+  const pages: [id: string, label: string, path: string][] = [['general', tx('app.project_settings_tabs.general'), ''], ['agents', tx('app.project_settings_tabs.agents'), '/agents'],
+    ...(settingsOffered() ? [['workflow', tx('app.project_settings_tabs.workflow'), '/workflow'] as [string, string, string]] : []),
+    ...(previewsOffered() ? [['previews', tx('app.project_settings_tabs.previews'), '/previews'] as [string, string, string]] : []),
     ...(agentFilesOffered() ? [['agent-files', tx('agent_files.nav'), '/agent-files'] as [string, string, string]] : [])];
   return <div class="wf" data-main>
     <nav class="wf-nav" aria-label={tx('app.project_view.settings_pages')}>
@@ -728,17 +728,17 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
   // The name of the page in the browser's tab and history.
   const pageName = (): string => {
     if (real && !realPage) return tx('app.project_view.not_found');
-    if (tab === 'sprint') return (route.parts[5] && byId(s.tasks, route.parts[5])?.label) || byId(s.sprints, p3)?.label || 'Sprint';
-    if (tab === 'task') return byId(s.tasks, p3)?.label || 'Task';
-    if (tab === 'team') { const tm = teamOf(s, p3!); return tm ? teamName(tm) : 'Team'; }
+    if (tab === 'sprint') return (route.parts[5] && byId(s.tasks, route.parts[5])?.label) || byId(s.sprints, p3)?.label || tx('app.project_page_titles.sprint');
+    if (tab === 'task') return byId(s.tasks, p3)?.label || tx('app.project_page_titles.task');
+    if (tab === 'team') { const tm = teamOf(s, p3!); return tm ? teamName(tm) : tx('app.project_page_titles.team'); }
     if (tab === 'conversation') return chatName || tx('app.project_view.project_lead');
-    if (tab === 'agents') return 'Agents';
-    if (tab === 'status') return finishedPage ? tx('workflow.finished.title') : p3 === 'review' ? 'Reviews' : 'Status';
-    if (tab === 'settings') return ({ agents: tx('app.project_view.page_name.agents'), workflow: tx('app.project_view.page_name.workflow'), previews: tx('app.project_view.page_name.previews') } as Record<string, string>)[p3 || ''] || 'Settings';
-    if (tab === 'design') return ({ architecture: tx('app.project_view.page_name.architecture'), browser: tx('app.project_view.page_name.browser'), file: tx('app.project_view.page_name.file') } as Record<string, string>)[p3 || ''] || 'Design';
+    if (tab === 'agents') return tx('app.project_page_titles.agents');
+    if (tab === 'status') return finishedPage ? tx('workflow.finished.title') : p3 === 'review' ? tx('app.project_page_titles.reviews') : tx('app.project_page_titles.status');
+    if (tab === 'settings') return ({ agents: tx('app.project_view.page_name.agents'), workflow: tx('app.project_view.page_name.workflow'), previews: tx('app.project_view.page_name.previews') } as Record<string, string>)[p3 || ''] || tx('app.project_page_titles.settings');
+    if (tab === 'design') return ({ architecture: tx('app.project_view.page_name.architecture'), browser: tx('app.project_view.page_name.browser'), file: tx('app.project_view.page_name.file') } as Record<string, string>)[p3 || ''] || tx('app.project_page_titles.design');
     return ({ center: tx('app.project_view.page_name.center'), board: tx('app.project_view.page_name.board'), 'end-result': tx('app.project_view.page_name.end_result'), questions: tx('app.project_view.page_name.questions'), actions: tx('app.project_view.page_name.actions'), 'message-board': tx('app.project_view.page_name.message_board'), files: tx('app.project_view.page_name.files'), git: tx('app.project_view.page_name.git') } as Record<string, string>)[tab] || tx('app.project_view.not_found');
   };
-  useEffect(() => { document.title = `${pageName()} · ${project.name} · LGTM Studio`; return () => { document.title = 'LGTM Studio'; }; }, [route.path, project.name, chatName, finishedPage]);
+  useEffect(() => { document.title = tx('app.document_title.project', { page: pageName(), project: project.name }); return () => { document.title = tx('app.document_title.default'); }; }, [route.path, project.name, chatName, finishedPage]);
   const narrow = useMedia('(max-width: 1180px)');
   // An address that is moving shows nothing for the one frame before it moves.
   if (moved || canonicalChat) return null;
@@ -752,29 +752,29 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
     // A defined project's end result opens from Status.
     // The command center is the first view of a project that is past Define.
     !live.on && (real || homeTab(s, project) === 'center') && { id: 'center', label: tx('app.project_view.page_name.center'), icon: 'layout-dashboard', short: true },
-    (live.on || real || homeTab(s, project) !== 'end-result') && { id: 'board', label: 'Board' },
-    !live.on && homeTab(s, project) === 'end-result' && { id: 'end-result', label: 'End result' },
+    (live.on || real || homeTab(s, project) !== 'end-result') && { id: 'board', label: tx('app.project_navigation.board') },
+    !live.on && homeTab(s, project) === 'end-result' && { id: 'end-result', label: tx('app.project_navigation.end_result') },
     // The mock has a view for the questions of a project. The live website does not have it yet.
-    !live.on && { id: 'questions', label: 'Questions', count: waitingQuestions(s, project.id).length, tone: 'warn' },
+    !live.on && { id: 'questions', label: tx('app.project_navigation.questions'), count: waitingQuestions(s, project.id).length, tone: 'warn' },
     // The view says where the project is, so its tab carries the stage. The address keeps its old name.
-    { id: 'status', label: <>Status<span class="tab-word">{realStage ? phaseName(project.id, realStage.phaseId) : project.stage}</span></> },
+    { id: 'status', label: <>{tx('app.project_navigation.status')}<span class="tab-word">{realStage ? phaseName(project.id, realStage.phaseId) : stageWord(project.stage)}</span></> },
     // The server's Message board has its own tab. In the mock it is a page of Status.
-    real && { id: 'message-board', label: 'Messages' },
+    real && { id: 'message-board', label: tx('app.project_navigation.messages') },
     // Actions says in a word when the last full run failed. Its old address was a tab of Status.
-    { id: 'actions', label: (real ? realFullRunFailed : actionsFailed(s, project)) ? <>Actions<i class="dot failed" role="img" aria-label={tx('action_runs.tab_mark')} data-tip={tx('action_runs.tab_mark')} /></> : 'Actions' },
+    { id: 'actions', label: (real ? realFullRunFailed : actionsFailed(s, project)) ? <>{tx('app.project_navigation.actions')}<i class="dot failed" role="img" aria-label={tx('action_runs.tab_mark')} data-tip={tx('action_runs.tab_mark')} /></> : tx('app.project_navigation.actions') },
     // Design holds the drawn screens, the design file, the running product and the architecture.
-    (!live.on || project.hasMocks || project.stage === 'Design' || s.mocks[project.id]?.screens.length) && { id: 'design', label: 'Design' },
+    (!live.on || project.hasMocks || project.stage === 'Design' || s.mocks[project.id]?.screens.length) && { id: 'design', label: tx('app.project_navigation.design') },
     // The mock has no Chat tab: the conversation keeps to the left of every view.
     live.on && (chatAgent && chatAgent.role !== 'project-lead'
       ? { id: 'conversation', label: agentLabel(s, chatAgent, { withTeam: true }), icon: 'eye' }
-      : { id: 'conversation', label: 'Chat', count: open, tone: 'warn' }),
+      : { id: 'conversation', label: tx('app.project_navigation.chat'), count: open, tone: 'warn' }),
     // In the mock the message board is a tab of Status, and the terminal is a panel under the view.
-    live.on && { id: 'message-board', label: 'Messages' },
-    (live.on || real && workOffered()) && { id: 'agents', label: 'Agents' },
-    live.on && { id: 'terminal', label: 'Terminal' },
-    { id: 'files', label: 'Files' },
-    { id: 'git', label: 'Git' },
-    { id: 'settings', label: !live.on && !real && project.assignment?.state !== 'approved' ? <>Settings<i class="dot waiting" role="img" aria-label="The model assignment waits for your approval" data-tip="The model assignment waits for your approval" /></> : 'Settings' },
+    live.on && { id: 'message-board', label: tx('app.project_navigation.messages') },
+    (live.on || real && workOffered()) && { id: 'agents', label: tx('app.project_navigation.agents') },
+    live.on && { id: 'terminal', label: tx('app.project_navigation.terminal') },
+    { id: 'files', label: tx('app.project_navigation.files') },
+    { id: 'git', label: tx('app.project_navigation.git') },
+    { id: 'settings', label: !live.on && !real && project.assignment?.state !== 'approved' ? <>{tx('app.project_navigation.settings')}<i class="dot waiting" role="img" aria-label={tx('app.project_view.the_model_assignment_waits_for_your')} data-tip={tx('app.project_view.the_model_assignment_waits_for_your')} /></> : tx('app.project_navigation.settings') },
   ].filter(Boolean);
   const actions = tab === 'actions' || tab === 'status' && route.parts[3] === 'runs';
   // An address that names an agent the project does not have says so.
@@ -891,7 +891,7 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
     const proposed = !live.on && project.assignment?.state !== 'approved';
     body = live.on ? <ProjectSettings s={s} project={project} /> : <div class="wf" data-main>
       <nav class="wf-nav" aria-label={tx('app.project_view.settings_pages')}>
-        {[['general', 'General', ''], ['agents', 'Agents', '/agents'], ['workflow', 'Workflow', '/workflow'], ['previews', 'Previews', '/previews']].map(([id, label, path]) => <a key={id} class="wf-tab" aria-current={page === id ? 'page' : undefined} href={href(`/p/${project.id}/settings${path}`)}>
+        {[['general', tx('app.project_settings_tabs.general'), ''], ['agents', tx('app.project_settings_tabs.agents'), '/agents'], ['workflow', tx('app.project_settings_tabs.workflow'), '/workflow'], ['previews', tx('app.project_settings_tabs.previews'), '/previews']].map(([id, label, path]) => <a key={id} class="wf-tab" aria-current={page === id ? 'page' : undefined} href={href(`/p/${project.id}/settings${path}`)}>
           {label}
           {id === 'agents' && proposed && <i class="dot waiting" role="img" aria-label={tx('app.project_view.the_model_assignment_waits_for_your')} data-tip={tx('app.project_view.the_model_assignment_waits_for_your')} />}
         </a>)}
@@ -1013,7 +1013,7 @@ function App() {
   useEffect(() => {
     if (route.parts[0] === 'p' || !live.on && route.parts[0] === 'r') return;
     const name = top === 'projects' ? tx('app.sidebar.all_projects') : top === 'agent-files' ? tx('agent_files.title') : top === 'r' ? undefined : PAGE_NAMES[top === 'subscriptions' ? 'harnesses' : top];
-    document.title = name ? `${name} · LGTM Studio` : 'LGTM Studio';
+    document.title = name ? tx('app.document_title.page', { page: name }) : tx('app.document_title.default');
   }, [route.parts[0]]);
   // A server with no repository opens its first run after the sign-in, until the run is finished or skipped.
   useEffect(() => { if (s.server.repositoryMode && s.session.status === 'in' && s.server.synced && top !== 'setup' && serverFirstRunOpens(s)) go('/setup'); });

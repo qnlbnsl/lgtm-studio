@@ -253,11 +253,11 @@ export function useRoute() {
 export const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
 export function ago(ts: number, now = Date.now()): string {
   const d = Math.max(0, now - ts);
-  if (d < MIN) return 'now';
-  if (d < HOUR) return Math.floor(d / MIN) + ' min';
-  if (d < DAY) { const hrs = Math.floor(d / HOUR), m = Math.floor((d % HOUR) / MIN); return m && hrs < 6 ? `${hrs} hr ${m} min` : `${hrs} hr`; }
+  if (d < MIN) return t('lib.ago.now');
+  if (d < HOUR) return t('lib.ago.minutes', { minutes: Math.floor(d / MIN) });
+  if (d < DAY) { const hrs = Math.floor(d / HOUR), m = Math.floor((d % HOUR) / MIN); return m && hrs < 6 ? t('lib.ago.hours_and_minutes', { hours: hrs, minutes: m }) : t('lib.ago.hours', { hours: hrs }); }
   const days = Math.floor(d / DAY);
-  return days === 1 ? '1 day' : days + ' days';
+  return t('lib.ago.days', { count: days });
 }
 export function clock(ts: number): string {
   const d = new Date(ts);
@@ -279,7 +279,6 @@ export function useNow(every = 30_000) {
 
 // ---- small helpers -------------------------------------------------------
 export const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
-export function plural(n: number, one: string, many?: string): string { return n + ' ' + (n === 1 ? one : (many || one + 's')); }
 export function uid(prefix = 'id') { return prefix + '-' + Math.random().toString(36).slice(2, 9); }
 export function clamp(n: number, lo: number, hi: number): number { return Math.min(hi, Math.max(lo, n)); }
 // Reads a value the page remembered, or the fallback. The stored value is trusted to have the fallback's type.

@@ -3,7 +3,7 @@
 // answers. Each question holds one decision. An answered question stays where it was asked.
 import { useState, useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 import { timestampMs } from '@bufbuild/protobuf/wkt';
-import { Icon, cx, href, go, update, clock, ago, useNow, useMedia, useQuery, plural } from '../lib';
+import { Icon, cx, href, go, update, clock, ago, useNow, useMedia, useQuery } from '../lib';
 import { STAGES, ROLES, agentsOfProject, agentOf, leadOf, threadOf, byId, teamsOf, teamName, agentsOfTeam, agentStatus, agentLabel, answerableRequests, routeForRequest, questionRoute, questionsView, KIND_LABEL, agentWaitWord } from '../data';
 import { defineOf, openQuestions, answerQuestion, setAbout, agree } from '../define';
 import { Avatar, Paras, RequestBlock, Composer, Resizer, Menu, canMessage, ReadOnlyBar } from '../ui';
@@ -37,7 +37,7 @@ interface StatementRow { n: number; lead: string; rest?: string | null | undefin
 const RESULT_WORD: Record<string, [string, string]> = { holds: ['success', tx('mission.result_word.holds_holds')], building: ['plain', tx('mission.result_word.building_being_built')], review: ['info', tx('mission.result_word.review_in_review')], stuck: ['warn', tx('mission.result_word.stuck_stuck')], dropped: ['', tx('mission.result_word.dropped_dropped')], open: ['', tx('mission.result_word.open_not_started')] };
 const DRAFT_WORD: Record<string, [string, string]> = { changed: ['info', tx('mission.draft_word.changed_changed')], agreed: ['success', tx('mission.draft_word.agreed_agreed')] };
 
-const since = (ts: number, now: number) => { const a = ago(ts, now); return a === 'now' ? 'just now' : a + ' ago'; };
+const since = (ts: number, now: number) => { const a = ago(ts, now); return a === 'now' ? tx('mission.age.just_now') : tx('mission.age.ago', { age: a }); };
 const setPane = (pane: string) => update((s) => { (s.ui as MissionUi).mcPane = pane; });
 // Shows the other half of a decision: the statement a question is about, or the question
 // that holds a statement open. On a narrow screen it switches to that half first.
@@ -92,7 +92,7 @@ interface AskProps {
   children?: ComponentChildren; options: AskOption[]; own?: boolean; standing?: Record<string, string> | null; why?: ComponentChildren;
   thread?: (() => void) | null; details?: string | null; onSend: (option: string | null, note: string, always: boolean) => void;
 }
-function Ask({ s, id, open, answered = null, kind = 'Question', from, askedAt, title, children, options, own = true, standing = null, why = null, thread = null, details = null, onSend }: AskProps) {
+function Ask({ s, id, open, answered = null, kind = tx('mission.ask.question'), from, askedAt, title, children, options, own = true, standing = null, why = null, thread = null, details = null, onSend }: AskProps) {
   const now = useNow(); const [whyOpen, setWhyOpen] = useState(false);
   const who = from && agentLabel(s, from, { withTeam: true });
   const chosen: Pick = answered ? { option: answered.option, note: '', always: false } : ((s.ui as MissionUi).picks || {})[id] || { option: null, note: '', always: false };
@@ -109,7 +109,7 @@ function Ask({ s, id, open, answered = null, kind = 'Question', from, askedAt, t
     {children}
     <div class={cx('mc-opts', !own && options.length === 2 && 'pair')} role="radiogroup" aria-label={tx('mission.ask.answers')}>
       {options.map((o) => row(o))}
-      {own && !answered && row({ id: 'own', label: 'Other' }, 'own')}
+      {own && !answered && row({ id: 'own', label: tx('mission.ask.other') }, 'own')}
     </div>
     {marked?.note && <p class="mc-opt-note">{marked.note}</p>}
     {isOwn && <GrowText id={id + '-note'} class="textarea mc-q-note" rows={2} aria-label={tx('mission.ask.your_answer')} placeholder={tx('mission.ask.your_answer')} value={chosen.note} onInput={(e) => pick(id, { note: e.currentTarget.value })} onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); send(); } }} />}
@@ -189,7 +189,7 @@ function TeamAsk({ s, project, r, lead, open }: { s: State; project: Project; r:
   const first = <T,>(x: T | T[] | undefined): T | null => (Array.isArray(x) ? x[0] : x) || null;
   const options: AskOption[] = isQ
     ? (r.options || []).map((o) => ({ id: o.id, label: o.label, note: o.primary ? first(r.recWhy) : o.note, rec: !!o.primary && !!(r.recommendation || r.recShort) }))
-    : [{ id: 'allow', label: 'Allow once' }, { id: 'deny', label: 'Deny' }];
+    : [{ id: 'allow', label: tx('mission.ask.allow_once') }, { id: 'deny', label: tx('mission.ask.deny') }];
   const send = (option: string | null, note: string, always: boolean) => {
     if (!isQ) return act.answerRequest(r.id, always ? (option === 'deny' ? 'never' : 'always') : option);
     const opt = (r.options || []).find((o) => o.id === option);
@@ -209,8 +209,8 @@ function TeamAsk({ s, project, r, lead, open }: { s: State; project: Project; r:
     </>}
     </p>}
     {!isQ && <div class="mc-cmd">
-      {r.command ? <pre>{r.command}</pre> : <pre class="hid">Input hidden by the harness</pre>}
-      <small>{r.tool ? tx('mission.team_ask.tool_in', { tool: r.tool }) : tx('mission.team_ask.in')}<span class="mono">{r.folder}</span></small>
+      {r.command ? <pre>{r.command}</pre> : <pre class="hid">{tx('mission.input.hidden')}</pre>}
+      <small>{r.tool ? (tx('mission.team_ask.tool_in', { tool: r.tool }) + " ") : (tx('mission.team_ask.in') + " ")}<span class="mono">{r.folder}</span></small>
     </div>}
   </Ask>;
 }
@@ -333,7 +333,7 @@ function EndResult({ s, project, d, lead }: { s: State; project: Project; d: Def
   const open = openQuestions(d); const teams = teamsOf(s, project.id);
   const needs = d ? [] : answerableRequests(s, { project: project.id });
   const goal = d?.goal || '';
-  const badge = !d ? null : d.agreedAt ? ['success', 'Agreed'] : d.draft ? ['', `Draft ${d.draft}`] : ['', tx('mission.end_result.badge.not_written')];
+  const badge = !d ? null : d.agreedAt ? ['success', tx('mission.ask.agreed')] : d.draft ? ['', `Draft ${d.draft}`] : ['', tx('mission.end_result.badge.not_written')];
   const nextStage = d?.screens ? 'Design' : 'Plan';
   // How far the end result is, in the words its statements carry. A draft has no such count.
   const tally: [number, string][] = d ? [] : (['holds', 'building', 'review', 'stuck', 'open'] as const)
@@ -560,7 +560,7 @@ export function EndResultView({ s, project }: { s: State; project: Project }) {
 // The button at the left end of the row of views. On a wide screen it shows or hides the conversation
 // beside the view. On a narrow screen one half shows at a time, and it switches between the two.
 // `locked` says another agent's thread holds the conversation's column, which then cannot be hidden.
-export function TalkToggle({ s, home, locked, who = tx('mission.talk_toggle.project_lead'), short = 'Lead' }: { s: State; home: boolean; locked: boolean; who?: string; short?: string }) {
+export function TalkToggle({ s, home, locked, who = tx('mission.talk_toggle.project_lead'), short = tx('mission.ask.lead') }: { s: State; home: boolean; locked: boolean; who?: string; short?: string }) {
   const narrow = useMedia('(max-width: 1100px)'); const pane = (s.ui as MissionUi).mcPane || (home ? 'talk' : 'doc');
   const on = narrow ? pane === 'talk' : !!s.prefs.panelOpen || locked; const label = on ? tx('mission.talk_toggle.hide_the_conversation') : tx('mission.talk_toggle.show_the_conversation');
   return <button type="button" class="btn sm ghost tab-start" aria-pressed={on} disabled={!narrow && locked} aria-label={tx('mission.talk_toggle.label_with_the_who', { label, who: who.toLowerCase() })} title={label} onClick={() => (narrow ? setPane(on ? 'doc' : 'talk') : act.setPref('panelOpen', !s.prefs.panelOpen))}>

@@ -3,7 +3,7 @@ import { live, refuse } from '../lib';
 // The project's Git tab: worktrees, changes, diffs, commits, history, conflicts and integration.
 // Standalone mode uses sample data. Live actions run through the authenticated engine.
 import { useState, useEffect, useMemo } from 'preact/hooks';
-import { Icon, cx, update, ago, useNow, persist, remember, useMedia, plural, href, swap, useRoute, MIN, HOUR, DAY } from '../lib';
+import { Icon, cx, update, ago, useNow, persist, remember, useMedia, href, swap, useRoute, MIN, HOUR, DAY } from '../lib';
 import { byId, agentOf, leadOf, teamOf, teamName, machineOf, placePath, isMain } from '../data';
 import * as act from '../actions';
 import { Avatar, Back, OwnerAvatar, Menu, Empty, ListResizer, Dialog, MergeFacts, registerDialog } from '../ui';
@@ -474,7 +474,7 @@ const STATUS: Record<string, string> = { M: tx('git.status.m'), A: tx('git.statu
 const baseName = (p: string) => p.split('/').pop();
 const dirName = (p: string) => p.split('/').slice(0, -1).join('/');
 function findWt(s: State, id: Id): Worktree { return byId(s.worktrees, id)!; }
-function who(s: State, id: Id | null | undefined): string { return id === 'owner' ? 'You' : agentOf(s, id)?.name || (live.on || s.server.repositoryMode ? id || '' : 'Agent'); }
+function who(s: State, id: Id | null | undefined): string { return id === 'owner' ? tx('git.changes.you') : agentOf(s, id)?.name || (live.on || s.server.repositoryMode ? id || '' : tx('git.changes.agent')); }
 function Author({ s, id }: { s: State; id: Id }) {
   const a = id !== 'owner' && agentOf(s, id);
   return <span class="git-author">
@@ -486,7 +486,7 @@ function ownerText(s: State, w: Worktree): string {
   if (w.kind === 'base') return tx('git.owner_text.base_branch');
   const a = agentOf(s, w.owner); if (!a) return tx('git.owner_text.no_owner');
   const t = w.team && teamOf(s, w.team);
-  return w.kind === 'project' ? a.name : `${a.name} · ${teamName(t as Team | null)}`;
+  return w.kind === 'project' ? a.name : tx('git.owner_text.name_and_team', { name: a.name, team: teamName(t as Team | null) });
 }
 function AheadBehind({ w }: { w: Worktree }) {
   if (w.kind === 'base') return null;
@@ -511,8 +511,8 @@ function discard(s: State, w: Worktree, files: GitFile[]) { if (live.on) return 
   act.confirm({
     title: files.length === 1 ? tx('git.discard.discard_changes_to_base_name', { base_name: String(baseName(files[0].path)) }) : tx('git.discard.discard_files_changed_files', { files: files.length }),
     body: tx('git.discard.the_files_in_branch_go_back', { branch: w.branch }),
-    lost: files.slice(0, 6).map((f) => f.path), action: 'Discard',
-    onConfirm: () => { update((st) => { const x = findWt(st, w.id); x.files = x.files.filter((f) => !files.some((g) => g.id === f.id)); }); act.toast(files.length === 1 ? tx('git.discard.changes_discarded') : `${files.length} files discarded`); },
+    lost: files.slice(0, 6).map((f) => f.path), action: tx('git.changes.discard'),
+    onConfirm: () => { update((st) => { const x = findWt(st, w.id); x.files = x.files.filter((f) => !files.some((g) => g.id === f.id)); }); act.toast(files.length === 1 ? tx('git.discard.changes_discarded') : tx('git.discard.files_discarded', { count: files.length })); },
   });
 }
 function doCommit(wid: Id, message: string) { if (live.on) return liveGit.commit(wid, message);
@@ -558,9 +558,9 @@ function openReview(s: State, w: Worktree, project: Project) { if (live.on) retu
     const dirty = s.worktrees.filter((x) => x.project === project.id && x.kind !== 'project' && (x.ahead || x.files.length || x.merge)).length;
     r = {
       id: 'q-merge-' + project.id, kind: 'merge', agent: project.lead, project: project.id, title: `Merge ${w.branch} into ${w.parent}`,
-      body: dirty ? `You opened this review early. ${plural(dirty, 'team worktree')} still ${dirty === 1 ? 'holds' : 'hold'} work that is not on ${w.branch}.` : 'Every team has integrated its work. Users will notice this change.',
+      body: dirty ? tx('git.open_review.early', { count: dirty, branch: w.branch }) : 'Every team has integrated its work. Users will notice this change.',
       createdAt: Date.now(), status: 'open', source: w.branch, target: w.parent!,
-      brief: dirty ? `You opened this review early. ${plural(dirty, 'team worktree')} still ${dirty === 1 ? 'holds' : 'hold'} work that is not on ${w.branch}.` : 'Every team has integrated its work.', notice: dirty ? null : 'This change reaches users.',
+      brief: dirty ? tx('git.open_review.early', { count: dirty, branch: w.branch }) : 'Every team has integrated its work.', notice: dirty ? null : 'This change reaches users.',
       evidence: { tests: { ok: false, text: `No full run on the latest commit ${w.commits[0]?.hash || ''}`, value: 'No full run', sub: 'On the latest commit' }, review: { ok: false, text: 'The review team has not finished its last round', value: 'Not finished', sub: 'Last round still open' }, commits: w.ahead, files: Math.max(7, w.ahead * 4) },
     };
     update((st) => { st.requests = st.requests.filter((x) => x.id !== r!.id); st.requests.push(r!); });
@@ -600,9 +600,9 @@ function serverDiscard(w: Worktree, files: GitFile[], all: boolean) {
   act.confirm({
     title: files.length === 1 ? tx('git.discard.discard_changes_to_base_name', { base_name: String(baseName(files[0].path)) }) : tx('git.discard.discard_files_changed_files', { files: files.length }),
     body: tx('git.discard.the_files_in_branch_go_back', { branch: w.branch }),
-    lost: files.slice(0, 6).map((f) => f.path), action: 'Discard',
+    lost: files.slice(0, 6).map((f) => f.path), action: tx('git.changes.discard'),
     onConfirm: () => co.discardChanges(w.serverKey!, all ? [] : files.map((f) => f.path), all)
-      .then(() => act.toast(files.length === 1 ? tx('git.discard.changes_discarded') : `${files.length} files discarded`), failed),
+      .then(() => act.toast(files.length === 1 ? tx('git.discard.changes_discarded') : tx('git.discard.files_discarded', { count: files.length })), failed),
   });
 }
 function serverUpdate(w: Worktree) {
@@ -645,7 +645,9 @@ function Diff({ f, mode }: { f: GitFile; mode: DiffMode }) {
     return <div class="diff-note">
       <Icon name="image" size={18} />
       <strong>{tx('git.diff.binary_file')}</strong>
-      <span>{f.status === 'A' ? 'A new' : 'A changed'} file{f.size ? ' of ' + f.size : ''}. There is no text to compare.</span>
+      <span>{f.status === 'A'
+          ? (f.size ? tx('git.diff.new_file_with_size', { size: f.size }) : tx('git.diff.new_file'))
+          : (f.size ? tx('git.diff.changed_file_with_size', { size: f.size }) : tx('git.diff.changed_file'))}</span>
     </div>;
   }
   if (f.kind === 'large' && !showLarge) {
@@ -699,7 +701,7 @@ function FileHead({ f, children, onBack }: { f: GitFile; children?: ComponentChi
     <StatusLetter status={f.status} />
     <div class="diff-path">
       <b class="truncate">{baseName(f.path)}</b>
-      <span class="mono truncate-start">{f.status === 'R' ? `${f.oldPath} → ${f.path}` : dirName(f.path)}</span>
+      <span class="mono truncate-start">{f.status === 'R' ? tx('git.file_head.renamed_path', { before: f.oldPath, after: f.path }) : dirName(f.path)}</span>
     </div>
     <Counts f={f} />
     {children}
@@ -899,8 +901,8 @@ function Changes({ s, w, mode, phone }: ViewProps) {
         </div>
       </form>
       <div class="git-groups">
-        {group('Staged', staged, true)}
-        {group('Changes', unstaged, false)}
+        {group(tx('git.changes.staged'), staged, true)}
+        {group(tx('git.changes.changes'), unstaged, false)}
       </div>
     </div>
     <div class="git-detail">
@@ -1030,7 +1032,7 @@ function Conflicts({ s, w, phone }: { s: State; w: Worktree; phone: boolean }) {
       <div class="cf-summary">
         <div class="row" style="gap:6px"><Icon name="git-merge" size={14} class="warn-text" /><b>{tx('git.conflicts.merge_in_progress')}</b></div>
         <p>
-          {tx('git.conflicts.merging_from_into_branch', { from: <span class="mono">{m.from}</span>, branch: <span class="mono">{w.branch}</span> })}
+          {<>{tx('git.conflicts.merging_from_into_branch', { from: <span class="mono">{m.from}</span>, branch: <span class="mono">{w.branch}</span> })}{" "}</>}
           {live.on || w.serverKey ? '' : tx('git.conflicts.who_started_it_ago_and_stopped', { count: m.files.length, who: who(s, m.by), ago: ago(m.startedAt!) })}
         </p>
         <div class="row" style="gap:6px">
@@ -1077,8 +1079,8 @@ function Conflicts({ s, w, phone }: { s: State; w: Worktree; phone: boolean }) {
           {sel.resolved ? !w.serverKey && <button type="button" class="btn sm" onClick={() => markResolved(w.id, sel.id, false)}>{tx('git.conflicts.reopen')}</button>
             : <button type="button" class="btn sm primary" disabled={left(sel) > 0 || ((live.on || !!sel.load) && !sel.loaded) || !!w.busy} onClick={() => {
               if (live.on) return markResolved(w.id, sel.id);
-              if (w.serverKey) { co.resolveConflict(w.serverKey, sel.path).then(() => act.toast(`${baseName(sel.path)} marked resolved`), failed); return; }
-              markResolved(w.id, sel.id); act.toast(`${baseName(sel.path)} marked resolved`); }}>
+              if (w.serverKey) { co.resolveConflict(w.serverKey, sel.path).then(() => act.toast(tx('git.conflicts.marked_resolved', { name: String(baseName(sel.path)) })), failed); return; }
+              markResolved(w.id, sel.id); act.toast(tx('git.conflicts.marked_resolved', { name: String(baseName(sel.path)) })); }}>
               {tx('git.conflicts.mark_resolved')}
             </button>}
         </header>
@@ -1153,7 +1155,7 @@ function ServerIntegrate({ s, w, project, lead }: { s: State; w: Worktree; proje
       <Icon name="git-merge" size={14} class="success-text" />
       <span class="grow">
         {tx('git.integrate.merged_into_parent', { b: (children) => <b>{children}</b>, parent: <span class="mono">{merge.target}</span> })}
-        {merge.mergedAt ? tx('git.integrate.ago', { ago: ago(timestampMs(merge.mergedAt), now) }) : ''}
+        {merge.mergedAt ? (" " + tx('git.integrate.ago', { ago: ago(timestampMs(merge.mergedAt), now) })) : ''}
         {'. '}
         <ServerMergeDelivery merge={merge} />
         {merge.localSync && <> {merge.localSync}</>}
@@ -1182,7 +1184,7 @@ function ServerIntegrate({ s, w, project, lead }: { s: State; w: Worktree; proje
       {w.ahead ? tx('git.integrate.count_commits_ahead_of', { count: w.ahead }) : tx('git.integrate.up_to_date_with')}
       {' '}
       {parent}
-      {w.behind ? tx('git.integrate.and_behind', { b: (children) => <b class="warn-text">{children}</b>, behind: w.behind }) : ''}
+      {w.behind ? <>{" "}{tx('git.integrate.and_behind', { b: (children) => <b class="warn-text">{children}</b>, behind: w.behind })}</> : ''}
     </>;
   if (!teamId) return <div class="git-integrate">
     <Icon name="git-merge" size={14} class="muted" />
@@ -1295,7 +1297,7 @@ function SampleIntegrate({ s, w, project }: { s: State; w: Worktree; project: Pr
         <Icon name="git-merge" size={14} class="success-text" />
         <span>
           {tx('git.integrate.merged_into_parent', { b: (children) => <b>{children}</b>, parent })}
-          {w.merged ? tx('git.integrate.ago', { ago: ago(w.merged, now) }) : req?.answeredAt ? (ago(req.answeredAt, now) === 'now') ? tx('git.integrate.just_now') : tx('git.integrate.ago', { ago: ago(req.answeredAt, now) }) : ''}
+          {w.merged ? (" " + tx('git.integrate.ago', { ago: ago(w.merged, now) })) : req?.answeredAt ? (ago(req.answeredAt, now) === 'now') ? (" " + tx('git.integrate.just_now')) : (" " + tx('git.integrate.ago', { ago: ago(req.answeredAt, now) })) : ''}
           {'. '}
           {req?.delivery?.mode === 'github' && <>
         <a class="link" href={req.delivery.url} target="_blank" rel="noopener noreferrer">#{req.delivery.number}</a>
@@ -1312,10 +1314,10 @@ function SampleIntegrate({ s, w, project }: { s: State; w: Worktree; project: Pr
       <Icon name="git-pull-request" size={14} class={open ? 'warn-text' : 'muted'} />
       <span class="grow">
         {req?.delivery && (req.delivery.mode === 'github' ? <>
-        {tx('git.integrate.github_a_state', { a: <a class="link" href={req.delivery.url} target="_blank" rel="noopener noreferrer">#{req.delivery.number}</a>, state: req.delivery.state })}
+        {<>{tx('git.integrate.github_a_state', { a: <a class="link" href={req.delivery.url} target="_blank" rel="noopener noreferrer">#{req.delivery.number}</a>, state: req.delivery.state })}{" "}</>}
       </> : req.delivery.reason + ' ')}
         {' '}
-        {open ? <>{tx('git.integrate.awaiting_merge', { b: (children) => <b>{children}</b> })}{tx('git.integrate.count_commits_ahead_of_parent', { count: w.ahead, parent })}</> : <>{w.behind ? tx('git.integrate.count_commits_ahead_of_parent_and', { count: w.ahead, parent, behind: w.behind }) : tx('git.integrate.count_commits_ahead_of_parent_only', { count: w.ahead, parent })}</>}
+        {open ? <>{<>{tx('git.integrate.awaiting_merge', { b: (children) => <b>{children}</b> })}{" "}</>}{tx('git.integrate.count_commits_ahead_of_parent', { count: w.ahead, parent })}</> : <>{w.behind ? tx('git.integrate.count_commits_ahead_of_parent_and', { count: w.ahead, parent, behind: w.behind }) : tx('git.integrate.count_commits_ahead_of_parent_only', { count: w.ahead, parent })}</>}
       </span>
       {w.behind! > 0 && <button type="button" class="btn sm" onClick={() => updateFromBase(w.id)}>{tx('git.integrate.update_from_base')}</button>}
       <button type="button" class={cx('btn sm', open && 'primary')} disabled={!w.ahead} onClick={() => openReview(s, w, project)}>
@@ -1332,7 +1334,7 @@ function SampleIntegrate({ s, w, project }: { s: State; w: Worktree; project: Pr
         {w.ahead ? tx('git.integrate.count_commits_ahead_of', { count: w.ahead }) : tx('git.integrate.up_to_date_with')}
         {' '}
         {parent}
-        {w.behind ? <>{tx('git.integrate.and_behind', { b: (children) => <b class="warn-text">{children}</b>, behind: w.behind })}</> : ''}
+        {w.behind ? <>{<>{" "}{tx('git.integrate.and_behind', { b: (children) => <b class="warn-text">{children}</b>, behind: w.behind })}</>}</> : ''}
       </>}
     </span>
     {w.behind! > 0 && <button type="button" class="btn sm" disabled={!!w.merge} onClick={() => updateFromBase(w.id)}>{tx('git.integrate.update_from_base')}</button>}
@@ -1572,7 +1574,7 @@ export function GitTab({ s, project, place }: { s: State; project: Project; plac
       <Icon name="triangle-alert" size={14} class="warn-text" />
       <span class="grow">
         <b>{tx('git.git_tab.a_merge_stopped_on_count_conflicted', { count: conflictCount || w.merge.files.length })}</b>
-        {tx('git.git_tab.commits_wait_until_it_is_finished')}
+        {(" " + tx('git.git_tab.commits_wait_until_it_is_finished'))}
       </span>
       <button type="button" class="btn sm warn" onClick={() => setTab('conflicts')}>{tx('git.git_tab.resolve_conflicts')}</button>
     </div>}

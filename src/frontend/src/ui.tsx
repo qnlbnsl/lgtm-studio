@@ -5,7 +5,7 @@ import { live as liveMode, refuse } from './lib';
 import { isValidElement, type ComponentChildren, type ComponentType, type HTMLAttributes, type VNode } from 'preact';
 import { useState, useEffect, useId, useLayoutEffect, useMemo, useRef } from 'preact/hooks';
 import {
-  Icon, cx, ago, clock, useNow, useStore, store, update, go, href, useKey, HOUR, clamp, plural, isMac, uid, cameFrom,
+  Icon, cx, ago, clock, useNow, useStore, store, update, go, href, useKey, HOUR, clamp, isMac, uid, cameFrom,
 } from './lib';
 import {
   usableSubscription, agentOf, projectOf, teamOf, teamName, agentStatus, roleIcon, roleLabel, KIND_LABEL, HARNESSES, subOf, subLabel, machineOf,
@@ -538,7 +538,7 @@ export function CodeBox({ text, label, copyText = text, children, copyLabel }: C
   const copy = () => { navigator.clipboard?.writeText(copyText || ''); setCopied(true); setTimeout(() => setCopied(false), 1500); };
   return <div class="qc-code">
     <pre class="code" tabindex={0}>{children ?? text}</pre>
-    <button type="button" class="qc-copy" aria-label={copyLabel ? (copied ? 'Copied ' : 'Copy ') + copyLabel : (copied ? tx('ui.code_box.copied_the') : tx('ui.code_box.copy_the')) + label} title={copied ? tx('ui.code_box.copied') : tx('ui.code_box.copy')} onClick={copy}>
+    <button type="button" class="qc-copy" aria-label={copyLabel ? (copied ? (tx('ui.copy_button.copied') + ' ') : (tx('ui.copy_button.copy') + ' ')) + copyLabel : (copied ? (tx('ui.code_box.copied_the') + " ") : (tx('ui.code_box.copy_the') + " ")) + label} title={copied ? tx('ui.code_box.copied') : tx('ui.code_box.copy')} onClick={copy}>
       <Icon name={copied ? 'check' : 'copy'} size={14} />
     </button>
   </div>;
@@ -613,7 +613,7 @@ function BriefCard({ s, r: shown, openThread, who }: CardProps) {
   const opts = r.options || [];
   const rec = isQ ? (asked ? askedRec : opts.find((o) => o.primary) || null) : null;
   const heading = r.brief || r.title;
-  const brief = isQ && r.body && (heading === r.body || r.body.startsWith(heading + '\n')) ? 'Question' : heading;
+  const brief = isQ && r.body && (heading === r.body || r.body.startsWith(heading + '\n')) ? tx('ui.request_actions.question') : heading;
   const summary = r.summary && r.summary !== r.body ? r.summary : null;
   const recShort = isQ ? (asked ? rec?.label : r.recShort || r.recommendation) : null; const id = 'qc-' + r.id;
   // "Accept" on a question of ask_owner answers with the recommendation, or records the grant.
@@ -711,7 +711,7 @@ function BriefCard({ s, r: shown, openThread, who }: CardProps) {
         <ol>{(asked ? asked.references : r.refs)!.map((f, i) => <li key={f}><span class="qc-cite">[{i + 1}]</span><span class="mono">{f}</span></li>)}</ol>
       </section>}
   </div>;
-  return <section aria-busy={liveMode.on && chatLive.requestBusy(r)} class={cx('req qc', r.kind, open && 'open', done && 'done')} id={'req-' + r.id} tabindex={-1} aria-label={(done ? 'Answered: ' : isQ ? 'Question: ' : 'Approval: ') + brief}>
+  return <section aria-busy={liveMode.on && chatLive.requestBusy(r)} class={cx('req qc', r.kind, open && 'open', done && 'done')} id={'req-' + r.id} tabindex={-1} aria-label={(done ? (tx('ui.request_block.answered_prefix') + ' ') : isQ ? (tx('ui.request_block.question_prefix') + ' ') : (tx('ui.request_block.approval_prefix') + ' ')) + brief}>
     {liveMode.on && r.kind === 'approval' && r.status === 'open' && r.heldBy && <p class="muted">{tx('ui.brief_card.waiting_on_name', { name: agentOf(s, r.heldBy).name })}</p>}
     {approvalEffect && <p class="qc-sum">{approvalEffect}</p>}
     <div class="qc-top">
@@ -744,8 +744,8 @@ function BriefCard({ s, r: shown, openThread, who }: CardProps) {
       </span>}
       </>}
       {!done && <>
-        {!isQ && liveMode.on && liveSplit('Allow', 'check', 'Always allow', 'allow_once', 'allow_always')}
-        {!isQ && liveMode.on && liveSplit('Deny', 'x', 'Always deny', 'reject_once', 'reject_always')}
+        {!isQ && liveMode.on && liveSplit(tx('ui.request_actions.allow'), 'check', 'Always allow', 'allow_once', 'allow_always')}
+        {!isQ && liveMode.on && liveSplit(tx('ui.request_actions.deny'), 'x', 'Always deny', 'reject_once', 'reject_always')}
         {!isQ && liveMode.on && opts.filter((o) => !['allow_once', 'allow_always', 'reject_once', 'reject_always'].includes(o.kind!)
         || (o.kind === 'allow_always' && !opts.some((x) => x.kind === 'allow_once')) || (o.kind === 'reject_always' && !opts.some((x) => x.kind === 'reject_once')))
         .map((o) => <button key={o.id} disabled={chatLive.requestBusy(r)} type="button" class="btn" onClick={() => answer(o.id)}>{o.label}</button>)}
@@ -754,8 +754,8 @@ function BriefCard({ s, r: shown, openThread, who }: CardProps) {
         {tx('ui.brief_card.accept')}
       </button>}
         {rec && !declined && <button type="button" class="btn" aria-describedby={about} onClick={deny}><Icon name="x" size={14} />{tx('ui.brief_card.deny')}</button>}
-        {!isQ && !liveMode.on && split('Allow', 'check', 'Always allow', 'allow')}
-        {!isQ && !liveMode.on && split('Deny', 'x', 'Always deny', 'deny')}
+        {!isQ && !liveMode.on && split(tx('ui.request_actions.allow'), 'check', 'Always allow', 'allow')}
+        {!isQ && !liveMode.on && split(tx('ui.request_actions.deny'), 'x', 'Always deny', 'deny')}
       </>}
       {toView && <a class="btn" href={href(questionRoute(r))} aria-describedby={about}>{tx('ui.brief_card.details')}<Icon name="chevron-right" size={14} /></a>}
       {!toView && <button type="button" class="btn" aria-expanded={open} aria-controls={id} aria-describedby={about} onClick={() => setOpen(!open)}>
@@ -779,9 +779,9 @@ export function MergeFacts({ s, r }: { s: State; r: Pick<Request, 'evidence' | '
   </div>;
   const cf = ev.conflicts;
   return <dl class="mg-facts">
-    {cell('Tests', ev.tests.ok ? 'ok' : 'warn', ev.tests.value || (ev.tests.ok ? 'Passed' : tx('ui.merge_facts.not_run')), ev.tests.sub)}
-    {cell('Review', ev.review.ok ? 'ok' : 'warn', ev.review.value || (ev.review.ok ? 'Clean' : tx('ui.merge_facts.not_finished')), rv ? rv.name : ev.review.sub)}
-    {cell('Changes', null, `${plural(ev.commits, 'commit')} · ${plural(ev.files, 'file')}`, ev.add != null && <><span class="success-text">+{ev.add}</span> <span class="error-text">−{ev.del}</span></>)}
+    {cell(tx('ui.request_actions.tests'), ev.tests.ok ? 'ok' : 'warn', ev.tests.value || (ev.tests.ok ? tx('ui.request_actions.passed') : tx('ui.merge_facts.not_run')), ev.tests.sub)}
+    {cell(tx('ui.request_actions.review'), ev.review.ok ? 'ok' : 'warn', ev.review.value || (ev.review.ok ? tx('ui.request_actions.clean') : tx('ui.merge_facts.not_finished')), rv ? rv.name : ev.review.sub)}
+    {cell(tx('ui.request_actions.changes'), null, ev.commits === 1 ? tx('ui.merge_evidence.commit_and_files', { commits: ev.commits, count: ev.files }) : tx('ui.merge_evidence.commits_and_files', { commits: ev.commits, count: ev.files }), ev.add != null && <><span class="success-text">+{ev.add}</span> <span class="error-text">−{ev.del}</span></>)}
     {cell(tx('ui.merge_facts.into_target', { target: String(r.target) }), cf == null ? null : cf ? 'warn' : 'ok', cf == null ? tx('ui.merge_facts.not_checked') : cf ? tx('ui.merge_facts.count_conflicts', { count: cf }) : tx('ui.merge_facts.no_conflicts'), <span class="mono">{r.source}</span>)}
   </dl>;
 }
@@ -800,7 +800,7 @@ function MergeBrief({ s, r, openThread }: CardProps) {
   const send = (e: Event) => { e.preventDefault(); if (why.trim()) act.answerRequest(r.id, 'decline', why.trim()); };
   return <section aria-busy={liveMode.on && chatLive.requestBusy(r)} class={cx('req mg', !live && 'closed')} id={'req-' + r.id} tabindex={-1} aria-label={tx('ui.merge_brief.merge_title', { title: r.title })}>
     <p class="mg-brief">{r.brief || r.body}</p>
-    {r.notice && <p class="mg-notice">{tx('ui.merge_brief.users_will_notice', { b: (children) => <b>{children}</b> })}{r.notice}</p>}
+    {r.notice && <p class="mg-notice">{<>{tx('ui.merge_brief.users_will_notice', { b: (children) => <b>{children}</b> })}{" "}</>}{r.notice}</p>}
     <MergeFacts s={s} r={r} />
     {live && !back && <div class="req-actions qc-actions">
       <button type="button" class="btn primary" onClick={() => act.openDialog({ type: 'merge-review', requestId: r.id })}>
@@ -861,7 +861,7 @@ export function RequestBlock({ s, request: r, variant = 'card', openThread = nul
       <h4>{r.title}</h4>
     </>}
     {r.body && <div class="req-body">{variant === 'detail' && <span class="req-label">{tx('ui.request_block.description')}</span>}<p>{r.body}</p></div>}
-    {r.recommendation && <p class="rec"><Icon name="sparkles" size={14} /><span>{tx('ui.request_block.recommended', { b: (children) => <b>{children}</b> })}{r.recommendation}</span></p>}
+    {r.recommendation && <p class="rec"><Icon name="sparkles" size={14} /><span>{<>{tx('ui.request_block.recommended', { b: (children) => <b>{children}</b> })}{" "}</>}{r.recommendation}</span></p>}
     {r.kind === 'approval' && <dl class="kv">
       <dt>{tx('ui.request_block.command')}</dt>
       <dd>{r.command || <span class="muted" style="font-family:var(--font-body)">{tx('ui.request_block.hidden_by_the_harness')}</span>}</dd>
@@ -988,7 +988,7 @@ export function LargeItem({ item }: { item: ThreadItem }) {
       {state === 'closed' && <button type="button" class="btn sm" onClick={() => { setState('loading'); setTimeout(() => setState('open'), 600); }}>{tx('ui.large_item.load')}</button>}
       {state === 'loading' && <span class="muted">{tx('ui.large_item.loading')}</span>}
       {state === 'open' && <>
-        <button type="button" class="btn sm ghost" onClick={() => { navigator.clipboard?.writeText(sample.join('\n')); act.toast('Copied'); }}>
+        <button type="button" class="btn sm ghost" onClick={() => { navigator.clipboard?.writeText(sample.join('\n')); act.toast(tx('ui.request_actions.copied')); }}>
           <Icon name="copy" size={13} />
           {tx('ui.large_item.copy')}
         </button>
@@ -997,11 +997,11 @@ export function LargeItem({ item }: { item: ThreadItem }) {
         </button>
       </>}
     </div>
-    {state === 'open' && <pre class="code" style="border-radius:0;max-height:240px">{sample.join('\n')}… {(item.lines as number) - 12} more lines</pre>}
+    {state === 'open' && <pre class="code" style="border-radius:0;max-height:240px">{sample.join('\n')}{tx('ui.large_item.more_lines', { count: (item.lines as number) - 12 })}</pre>}
   </div>;
 }
-registerDialog('large-item', ({ d }) => <Dialog title={d.title} size="wide" onClose={act.closeDialog} foot={<button type="button" class="btn" onClick={act.closeDialog}>Close</button>}>
-  <pre class="code" style="max-height:60vh">{d.lines.join('\n')}… {d.total - d.lines.length} more lines</pre>
+registerDialog('large-item', ({ d }) => <Dialog title={d.title} size="wide" onClose={act.closeDialog} foot={<button type="button" class="btn" onClick={act.closeDialog}>{tx('ui.large_item.close')}</button>}>
+  <pre class="code" style="max-height:60vh">{d.lines.join('\n')}{tx('ui.large_item.more_lines', { count: d.total - d.lines.length })}</pre>
 </Dialog>);
 
 // Only the project lead takes messages. Another agent's thread is read-only, and gains a
@@ -1108,7 +1108,7 @@ function ContextPicker({ s, agent, withFiles, onAdd, onClose }: { s: State; agen
 const FILE_LIMIT = 100 * 1024 * 1024;
 const EDGE = 2048; const SHRINK_OVER = 2 * 1024 * 1024;
 const HEIC = /image\/hei[cf]|\.hei[cf]$/i;
-export const fileSize = (n: number): string => n < 1024 ? n + ' B' : n < 1024 * 1024 ? Math.round(n / 1024) + ' KB' : (n / 1024 / 1024).toFixed(1) + ' MB';
+export const fileSize = (n: number): string => n < 1024 ? tx('ui.file_size.bytes', { size: n }) : n < 1024 * 1024 ? tx('ui.file_size.kilobytes', { size: Math.round(n / 1024) }) : tx('ui.file_size.megabytes', { size: (n / 1024 / 1024).toFixed(1) });
 async function shrink(file: File): Promise<Blob | null> {
   const bmp = await createImageBitmap(file);
   const k = Math.min(1, EDGE / Math.max(bmp.width, bmp.height));
@@ -1255,7 +1255,7 @@ export function Composer({ s, agentId, center, bare = false, leadActions }: Comp
   const addFiles = (list: FileList | File[]) => {
     if (leadActions && !attach) { unavailable(); return; }
     if (!leadActions && liveMode.on) { refuse(); return; }
-    let ok = [...list].filter((f) => { if (f.size <= FILE_LIMIT) return true; act.toast(`${f.name} is larger than 100 MB`, 'error'); return false; });
+    let ok = [...list].filter((f) => { if (f.size <= FILE_LIMIT) return true; act.toast(tx('ui.attachment.too_large', { name: f.name }), 'error'); return false; });
     if (leadActions && files.length + ok.length > MESSAGE_FILES) {
       act.toast(tx('ui.composer.the_message_holds_too_many_files'), 'error');
       ok = ok.slice(0, Math.max(0, MESSAGE_FILES - files.length));
@@ -1321,7 +1321,7 @@ export function Composer({ s, agentId, center, bare = false, leadActions }: Comp
   const pickLabel = fileRefs ? tx('ui.composer.add_a_task_or_a_file') : statementRefs ? tx('board.composer.add_a_task_or_a_statement') : taskRefs ? tx('board.composer.add_a_task') : tx('ui.composer.add_a_task_or_a_file');
   const h = HARNESSES[a.harness]!;
   const subs = s.subscriptions.filter((x) => x.harness === a.harness);
-  const busyLine = liveMode.on && a.configuration?.status === 'pending' ? tx('ui.composer.model_and_effort_apply_from_the') : liveMode.on && ['refused', 'unsupported', 'unavailable'].includes(a.configuration?.status as string) ? a.configuration!.status + ': ' + (a.configuration!.reason || '') : pending ? tx('ui.composer.working_on_your_message') : (a.state === 'working' || a.state === 'waiting') && a.activity ? a.activity : null;
+  const busyLine = liveMode.on && a.configuration?.status === 'pending' ? tx('ui.composer.model_and_effort_apply_from_the') : liveMode.on && ['refused', 'unsupported', 'unavailable'].includes(a.configuration?.status as string) ? tx('ui.agent_configuration.status_with_reason', { status: a.configuration!.status, reason: a.configuration!.reason || '' }) : pending ? tx('ui.composer.working_on_your_message') : (a.state === 'working' || a.state === 'waiting') && a.activity ? a.activity : null;
   const canStop = a.state === 'working' || a.state === 'waiting';
   const cancelTurn = leadActions?.cancelTurn;
   const canSubmitDraft = leadActions?.canSubmitDraft ?? leadActions?.canSend;
@@ -1419,7 +1419,7 @@ export function Composer({ s, agentId, center, bare = false, leadActions }: Comp
         <Icon name="circle-stop" class="muted" />
         <div class="txt">
           <b>{a.crashed ? a.name + ': ' + a.activity : tx('ui.composer.name_is_stopped', { name: a.name })}</b>
-          <small>{draft ? tx('ui.composer.your_draft_is_kept_2') : ''}{tx('ui.composer.resume_continues_from_its_last_turn')}</small>
+          <small>{draft ? (tx('ui.composer.your_draft_is_kept_2') + " ") : ''}{tx('ui.composer.resume_continues_from_its_last_turn')}</small>
         </div>
         <button type="button" disabled={liveMode.on && chatLive.busy('agent:' + a.id)} class="btn primary" onClick={() => act.resumeAgent(a.id)}>
           <Icon name="play" size={13} />
@@ -1546,11 +1546,11 @@ export function installRowTips(): void {
   document.addEventListener('scroll', hide, true);
   document.addEventListener('pointerdown', hide, true);
 }
-export function Kbd({ k }: { k: string }) { return <kbd>{isMac ? <Icon name="command" size={10} /> : 'Ctrl'} {k}</kbd>; }
+export function Kbd({ k }: { k: string }) { return <kbd>{isMac ? <Icon name="command" size={10} /> : tx('ui.board_tip.ctrl')} {k}</kbd>; }
 export interface EmptyProps { title: ComponentChildren; children?: ComponentChildren; icon?: string | undefined }
 // ---- Back ---------------------------------------------------------------
-const VIEW_NAMES: Record<string, string> = { board: 'Board', sprint: 'Sprint', task: 'Task', questions: 'Questions', status: 'Status', 'end-result': 'End result', actions: 'Actions',
-  design: 'Design', files: 'Files', git: 'Git', settings: 'Settings', conversation: 'Conversation', team: 'Team', 'message-board': 'Message board' };
+const VIEW_NAMES: Record<string, string> = { board: tx('ui.board_tip.board'), sprint: tx('ui.board_tip.sprint'), task: tx('ui.board_tip.task'), questions: tx('ui.board_tip.questions'), status: tx('ui.board_tip.status'), 'end-result': tx('ui.view_names.end_result'), actions: tx('ui.view_names.actions'),
+  design: tx('ui.view_names.design'), files: tx('ui.view_names.files'), git: tx('ui.view_names.git'), settings: tx('ui.view_names.settings'), conversation: tx('ui.view_names.conversation'), team: tx('ui.view_names.team'), 'message-board': tx('ui.view_names.message_board') };
 export const PAGE_NAMES: Record<string, string> = { home: tx('ui.page_names.home'), machines: tx('ui.page_names.machines'), harnesses: tx('ui.page_names.harnesses'), usage: tx('ui.page_names.usage'), notifications: tx('ui.page_names.notifications'), workflows: tx('ui.page_names.workflows'), settings: tx('ui.page_names.settings'), r: tx('ui.page_names.r') };
 /**
  * The Back button of a view's own header. It shows only when the owner followed a link from
@@ -1565,7 +1565,7 @@ export function Back({ path, class: cls, or = null }: { path: string; class?: st
   const a = parts(from), b = parts(path); const view = (x: string[]) => (x[0] === 'p' ? FAMILY[x[2] || ''] || x[2] : x[1]);
   // A move inside one view is not a way back out of it.
   if (a[0] === b[0] && a[1] === b[1] && view(a) === view(b)) return <>{or}</>;
-  const name = a[0] !== 'p' ? PAGE_NAMES[a[0] || ''] : a[2] === 'sprint' && a[4] === 'tasks' && a[5] ? 'Task' : a[2] === 'questions' && a[3] ? 'Question' : VIEW_NAMES[a[2] || ''];
+  const name = a[0] !== 'p' ? PAGE_NAMES[a[0] || ''] : a[2] === 'sprint' && a[4] === 'tasks' && a[5] ? tx('ui.board_tip.task') : a[2] === 'questions' && a[3] ? tx('ui.board_tip.question') : VIEW_NAMES[a[2] || ''];
   return <button type="button" class={cx('btn sm ghost back-btn', cls)} aria-label={name ? tx('ui.back.back_to_name', { name }) : tx('ui.back.back')} onClick={() => history.back()}>
     <Icon name="arrow-left" size={14} />
     <span>{name || tx('ui.back.back')}</span>

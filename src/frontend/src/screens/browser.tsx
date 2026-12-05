@@ -19,9 +19,9 @@ import { t } from '../texts';
 
 // The sizes are words, because the icon set has no tablet.
 const SIZES: { id: string; label: string; w: number; h: number }[] = [
-  { id: 'phone', label: 'Phone', w: 390, h: 844 },
-  { id: 'tablet', label: 'Tablet', w: 820, h: 1180 },
-  { id: 'full', label: 'Full', w: 0, h: 0 },
+  { id: 'phone', label: t('browser.viewport.phone'), w: 390, h: 844 },
+  { id: 'tablet', label: t('browser.viewport.tablet'), w: 820, h: 1180 },
+  { id: 'full', label: t('browser.viewport.full'), w: 0, h: 0 },
 ];
 /** True when the server answers the previews of a project or a repository. */
 export const previewsOffered = (): boolean => offers(PreviewService.typeName);
@@ -30,7 +30,7 @@ export const previewsOffered = (): boolean => offers(PreviewService.typeName);
 // click with the same request is answered from the server's receipt. Any other outcome gives the next click a new key.
 const sessionKeys = new WeakMap<server.SessionScope, Map<string, string>>();
 export async function keyedCall(scope: server.SessionScope | null, intent: string, call: (clients: Api, options: CallOptions) => Promise<unknown>): Promise<void> {
-  if (!scope?.isCurrent()) throw new Error('The website has no server yet.');
+  if (!scope?.isCurrent()) throw new Error(t('browser.labels.the_website_has_no_server_yet'));
   let keys = sessionKeys.get(scope);
   if (!keys) {
     keys = new Map();
@@ -226,7 +226,7 @@ function PreviewRow({ s, project, p, scope }: { s: State; project: Project; p: s
       </button>}
     </td>
   </tr>
-    {refused && <tr class="pv-refused"><td colSpan={6} role="alert"><span><Icon name="circle-alert" size={13} />{refused.text}{refused.field === 'name' ? t('browser.preview_row.give_this_one_another_name') : ''}</span></td></tr>}
+    {refused && <tr class="pv-refused"><td colSpan={6} role="alert"><span><Icon name="circle-alert" size={13} />{refused.text}{refused.field === 'name' ? (" " + t('browser.preview_row.give_this_one_another_name')) : ''}</span></td></tr>}
   </>;
 }
 type PreviewSettingsProps = { s: State; project: Project };

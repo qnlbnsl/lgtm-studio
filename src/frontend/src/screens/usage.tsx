@@ -24,8 +24,8 @@ type Level = 'project' | 'stage' | 'sub' | 'agent';
 
 // Sample prices in dollars for a million tokens, input and output blended. They are invented.
 const PRICE: Record<string, number> = { 'Fable 5.2': 42, 'Opus 5.5': 28, 'Sonnet 5.5': 6, 'Haiku 5.5': 1.6, 'GPT-6.1 Sol': 18, 'GPT-6 Luna': 3.5 };
-const PERIODS: [string, string][] = [['day', 'Today'], ['week', t('usage.periods.this_week')], ['month', '30 days']];
-const BY: [string, string][] = [['project', 'Project'], ['stage', 'Stage'], ['sub', 'Account']];
+const PERIODS: [string, string][] = [['day', t('usage.filters.today')], ['week', t('usage.periods.this_week')], ['month', t('usage.filters.30_days')]];
+const BY: [string, string][] = [['project', t('usage.filters.project')], ['stage', t('usage.filters.stage')], ['sub', t('usage.filters.account')]];
 const LEVELS: Record<string, Level[]> = { project: ['project', 'stage', 'agent'], stage: ['stage', 'project', 'agent'], sub: ['sub', 'project', 'agent'] };
 
 export function seedUsage(state: State): void {

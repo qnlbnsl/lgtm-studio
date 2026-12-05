@@ -42,9 +42,9 @@ export function saveEditor(project: Project, mocks: Loose, file: File | undefine
     body: t('live.mock_controls.save_editor.the_project_returns_to_design_and'),
     onConfirm: () => saveEditor(project, mocks, file, true) });
   return run('mock-editor:' + project.id, async () => {
-    if (!file || file.size < 1 || file.size > 512 * 1024) throw new Error('Choose an editor export of at most 512 KiB.');
+    if (!file || file.size < 1 || file.size > 512 * 1024) throw new Error(t('live.mock_controls.labels.choose_an_editor_export_of_at_most'));
     const design = store.state.design?.[project.repo];
-    if (!design || design.revisionId !== mocks.designRevision || design.projectId !== project.id || !design.worktreeId) throw new Error('The recorded mock design is unavailable.');
+    if (!design || design.revisionId !== mocks.designRevision || design.projectId !== project.id || !design.worktreeId) throw new Error(t('live.mock_controls.labels.the_recorded_mock_design_is_unavailable'));
     const bytes = new Uint8Array(await file.arrayBuffer());
     let binary = '';
     for (let i = 0; i < bytes.length; i += 8192) binary += String.fromCharCode(...bytes.subarray(i, i + 8192));

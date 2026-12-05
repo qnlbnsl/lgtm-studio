@@ -4,7 +4,7 @@
 // The sample is the Define conversation of the project "We're trying issue 940", which ran
 // on 2026-11-19. The owner's and the lead's words are theirs. The lead's two proposal cards
 // are recut here: the proposal sits in the draft, and each decision is its own question.
-import { store, update, uid, live, plural, MIN } from './lib';
+import { store, update, uid, live, MIN } from './lib';
 import { agentOf, projectOf, threadOf } from './data';
 import { sampleLater } from './actions';
 import * as engine from './engine';
@@ -227,7 +227,7 @@ export function agree(pid: Id, startDesign?: (() => void) | null): void {
   update((s) => {
     d.agreedAt = Date.now(); for (const x of d.statements) { x.state = 'agreed'; }
     if (d.screens) p.stage = 'Design'; else { p.stage = 'Plan'; p.phase = 'plan'; }
-    threadOf(s, p.lead).push({ id: uid('m'), type: 'note', ts: Date.now(), icon: 'circle-check', tone: 'success', text: `You agreed to the end result · ${plural(d.statements.length, 'statement')}` });
+    threadOf(s, p.lead).push({ id: uid('m'), type: 'note', ts: Date.now(), icon: 'circle-check', tone: 'success', text: t('define.agree.note', { count: d.statements.length }) });
   });
   leadSays(pid, 1600, () => (d.screens
     ? t('define.agree.the_end_result_is_agreed_and', { count: d.statements.length, screens: d.screens })

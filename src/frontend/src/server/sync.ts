@@ -707,10 +707,10 @@ export function watchMap(projectId: string, onChange: (map: MapView) => void, on
 export const buildMap = (projectId: string) => api().maps.buildMap(place(projectId)).then(() => {});
 export async function openMap(projectId: string): Promise<MapFrame> {
   const scope = captureSession();
-  if (!scope) throw new Error('The website has no server yet.');
+  if (!scope) throw new Error(t('server.sync.labels.the_website_has_no_server_yet'));
   const { frame } = await scope.clients.maps.openMap(place(projectId), { signal: scope.signal });
   scope.signal.throwIfAborted();
-  if (!frame) throw new Error('The server gave no address.');
+  if (!frame) throw new Error(t('server.sync.labels.the_server_gave_no_address'));
   return { id: frame.id, url: onServer(frame.url, scope.url), expiresAt: frame.expiresAt ? timestampMs(frame.expiresAt) : 0 };
 }
 export async function releaseMap(id: string): Promise<void> {
@@ -761,7 +761,7 @@ export async function openPreview(scope: SessionScope, id: string): Promise<Prev
   scope.signal.throwIfAborted();
   const { frame } = await scope.clients.previews.openPreview({ id }, { signal: scope.signal });
   scope.signal.throwIfAborted();
-  if (!frame) throw new Error('The server gave no address for the preview.');
+  if (!frame) throw new Error(t('server.sync.labels.the_server_gave_no_address_for_the'));
   return { id: frame.id, url: onServer(frame.url, scope.url), expiresAt: frame.expiresAt ? timestampMs(frame.expiresAt) : 0 };
 }
 export async function releasePreview(scope: SessionScope, id: string): Promise<void> {

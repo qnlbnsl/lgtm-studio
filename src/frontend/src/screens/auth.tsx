@@ -97,31 +97,31 @@ export function Login({ s }: ScreenProps) {
       {status === 'logout-unconfirmed' && <div class="callout error" role="alert">
         <span>
           <b>{t('auth.login.session_revocation_was_not_confirmed')}</b>
-          {t('auth.login.records_were_removed_from_this_browser')}
-          {live.on && t('auth.login.sign_in_and_try_logging_out')}
+          {(" " + t('auth.login.records_were_removed_from_this_browser'))}
+          {live.on && (" " + t('auth.login.sign_in_and_try_logging_out'))}
         </span>
       </div>}
       {status === 'expired' && !insecure && <div class="callout info" role="status">
         <Icon name="clock" size={14} />
         <span>
           {t('auth.login.you_were_signed_out_because_the')}
-          {!plain && t('auth.login.sign_in_again_and_you_return')}
+          {!plain && (" " + t('auth.login.sign_in_again_and_you_return'))}
         </span>
       </div>}
       {down && !insecure && <div class="callout error" role="alert">
         <Icon name="wifi-off" size={14} />
         <span class="grow">
           <b>{t('auth.login.the_service_is_not_answering')}</b>
-          {t('auth.login.this_page_could_not_reach_address', { address: <span class="mono">{address}</span> })}
-          {!plain && <>{t('auth.login.start_the_service_again_with_code', { code: <span class="mono">lgtm serve --detach</span> })}</>}
+          {<>{" "}{t('auth.login.this_page_could_not_reach_address', { address: <span class="mono">{address}</span> })}</>}
+          {!plain && <>{<>{" "}{t('auth.login.start_the_service_again_with_code', { code: <span class="mono">lgtm serve --detach</span> })}</>}</>}
         </span>
       </div>}
       {insecure && <div class="callout warn" role="alert">
         <Icon name="shield-alert" size={14} />
         <span>
           <b>{t('auth.login.this_page_is_not_on_a')}</b>
-          {t('auth.login.lgtm_studio_accepts_the_password_only')}
-          {!plain && <>{t('auth.login.open_the_https_address_or_forward', { code: <span class="mono">127.0.0.1</span> })}</>}
+          {(" " + t('auth.login.lgtm_studio_accepts_the_password_only'))}
+          {!plain && <>{<>{" "}{t('auth.login.open_the_https_address_or_forward', { code: <span class="mono">127.0.0.1</span> })}</>}</>}
         </span>
       </div>}
       <form class="auth-form" onSubmit={submit} novalidate>
@@ -159,7 +159,7 @@ export function Login({ s }: ScreenProps) {
 
 // ---- first run ------------------------------------------------------------------
 const STEPS = [t('auth.steps.harnesses'), t('auth.steps.repository'), t('auth.steps.first_project')];
-const PLANS: Record<string, string> = { claude: 'Max', codex: 'Pro' };
+const PLANS: Record<string, string> = { claude: t('auth.sample_plans.max'), codex: t('auth.sample_plans.pro') };
 const CODES: Record<string, string> = { claude: 'WXKP-3QHD', codex: 'R7MN-42TC' };
 
 function Steps({ step, go: goTo, reach, locked }: { step: number; go: (i: number) => unknown; reach: number; locked?: boolean }) {
@@ -199,7 +199,7 @@ export function FirstRun({ s }: ScreenProps) {
   const [path, setPath] = useState(master.workspace + '/');
   const [checked, setChecked] = useState<PathCheck | null>(null); // result of the folder check
   const [checking, setChecking] = useState(false);
-  const [gitModel, setGitModel] = useState(s.settings.gitModel || 'Haiku 5.5');
+  const [gitModel, setGitModel] = useState(s.settings.gitModel || t('auth.model_names.haiku_5_5'));
   const [goal, setGoal] = useState('');
   const [tried, setTried] = useState(false);
   // A server that holds the sign-ins signs a harness in through its own dialog (stage 2, part 6).
@@ -267,7 +267,7 @@ export function FirstRun({ s }: ScreenProps) {
             <div class="auth-h">
               <span class="grow"><b>{h.name}</b>{installing === id ? <small>{t('auth.first_run.installing')}</small> : h.version && <small class="num">{t('auth.first_run.version', { version: h.version })}</small>}</span>
               {installing === id ? <Spinner />
-                : state === 'done' ? <span class="success-text auth-ok"><Icon name="circle-check" size={14} />{PLANS[id] ? t('auth.first_run.signed_in_plans', { plans: PLANS[id] }) : t('auth.first_run.signed_in')}</span>
+                : state === 'done' ? <span class="success-text auth-ok"><Icon name="circle-check" size={14} />{PLANS[id] ? (" " + t('auth.first_run.signed_in_plans', { plans: PLANS[id] })) : (" " + t('auth.first_run.signed_in'))}</span>
                 : state === 'waiting' ? <button type="button" class="btn sm ghost" onClick={() => cancelSignin(id)}>{t('auth.first_run.cancel')}</button>
                 : <button type="button" class="btn sm" onClick={() => startSignin(id)}><Icon name="log-in" size={14} /><span>{t('auth.first_run.sign_in')}</span></button>}
             </div>
@@ -295,7 +295,7 @@ export function FirstRun({ s }: ScreenProps) {
               <Icon name="circle-check" size={14} class="success-text" />
               <span>
                 <b>{t('auth.first_run.git_repository_found')}</b>
-                {found.remote ? t('auth.first_run.branch_commits_remote', { branch: <span class="mono">{found.branch}</span>, commits: found.commits, remote: <span class="mono">{found.remote}</span> }) : t('auth.first_run.branch_commits_no_remote', { branch: <span class="mono">{found.branch}</span>, commits: found.commits })}
+                {found.remote ? <>{" "}{t('auth.first_run.branch_commits_remote', { branch: <span class="mono">{found.branch}</span>, commits: found.commits, remote: <span class="mono">{found.remote}</span> })}</> : <>{" "}{t('auth.first_run.branch_commits_no_remote', { branch: <span class="mono">{found.branch}</span>, commits: found.commits })}</>}
               </span>
             </>
             : checked?.error ? <>
@@ -317,7 +317,10 @@ export function FirstRun({ s }: ScreenProps) {
       </div>
     </>;
   } else {
-    const sub = connected.length ? HARNESSES[connected[0]!]!.name + (PLANS[connected[0]!] ? ' · ' + PLANS[connected[0]!] : '') : null;
+    const harness = connected[0];
+    const name = harness ? HARNESSES[harness]!.name : null;
+    const plan = harness && PLANS[harness];
+    const sub = name && plan ? t('auth.first_run.harness_and_plan', { name, plan }) : name;
     body = <>
       <h2>{t('auth.first_run.start_the_first_project')}</h2>
       <div class="field">
@@ -558,8 +561,8 @@ function ServerFirstRun({ s }: ScreenProps) {
               <Icon name="circle-check" size={14} class="success-text" />
               <span>
                 <b>{t('auth.first_run.git_repository_found')}</b>
-                {found.remote ? t('auth.first_run.branch_remote', { branch: <span class="mono">{branch}</span>, remote: <span class="mono">{found.remote}</span> })
-                  : t('auth.first_run.branch_no_remote', { branch: <span class="mono">{branch}</span> })}
+                {found.remote ? <>{" "}{t('auth.first_run.branch_remote', { branch: <span class="mono">{branch}</span>, remote: <span class="mono">{found.remote}</span> })}</>
+                  : <>{" "}{t('auth.first_run.branch_no_remote', { branch: <span class="mono">{branch}</span> })}</>}
               </span>
             </>
             : folderError || (tried && pathError) ? <>
@@ -718,7 +721,7 @@ function LiveFirstRun({ s }: ScreenProps) {
               <input id="setup-path" class="input lg mono" value={path} disabled={working} onInput={(e) => { setPath(e.currentTarget.value); setFound(null); }} />
             </div>
             <div class="auth-check" aria-live="polite">
-              {found ? <span class="success-text">{t('auth.live_first_run.repository_registered')}{found.path}</span> : ''}
+              {found ? <span class="success-text">{(t('auth.live_first_run.repository_registered') + " ")}{found.path}</span> : ''}
             </div>
             <div class="auth-suggest">
               <span class="label">{t('auth.live_first_run.found_in_workspace', { workspace: <span class="mono">{data.workspace}</span> })}</span>
@@ -747,7 +750,11 @@ function LiveFirstRun({ s }: ScreenProps) {
               <dd>{found?.path || <button type="button" class="link" onClick={() => change(1)}>{t('auth.live_first_run.add_a_repository_first')}</button>}</dd>
               <dt>{t('auth.live_first_run.project_lead')}</dt>
               <dd>
-                {data.lead ? `${data.lead.harness} · ${data.lead.account._tag === 'named' ? data.lead.account.accountId : 'Any ready account'}${data.lead.model ? ' · ' + data.lead.model : ''}${data.lead.effort ? ' · ' + data.lead.effort : ''}` : ''}
+                {data.lead ? t(data.lead.model ? (data.lead.effort ? 'auth.first_run.all_choices' : 'auth.first_run.choices_model')
+            : data.lead.effort ? 'auth.first_run.choices_effort' : 'auth.first_run.choices', {
+            harness: data.lead.harness, account: data.lead.account._tag === 'named' ? data.lead.account.accountId : t('auth.first_run.any_ready_account'),
+            model: data.lead.model, effort: data.lead.effort,
+          }) : ''}
               </dd>
               <dt>{t('auth.live_first_run.machine')}</dt>
               <dd>{t('auth.live_first_run.local')}</dd>

@@ -23,7 +23,7 @@ export const loadVersion = (check = false) => run('service-version', async () =>
 export const restart = () => run('service-restart', async () => {
   const connection = engine.connection(), state = store.state;
   const reply = await engine.request('client.service.restart', { confirmed: true });
-  if (!reply.restarting) throw new Error('The service did not confirm the restart.');
+  if (!reply.restarting) throw new Error(t('live.service_settings.labels.the_service_did_not_confirm_the_restart'));
   toast(t('live.service_settings.restart.the_service_is_restarting_running_agents'));
   // A successful session probe keeps the existing sign-in. An expired or
   // revoked session still returns to the existing sign-in flow.

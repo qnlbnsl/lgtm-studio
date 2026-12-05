@@ -1,3 +1,4 @@
+import { t as tx } from './texts';
 // The mock's sample data and the functions that read it.
 // The data is plain objects. It is a design aid, not a contract for the engine.
 // Agents have no personal names: an agent is known by its role and its team.
@@ -20,30 +21,44 @@ const at = (msAgo: number) => T - msAgo;
 export const usableSubscription = (account: Subscription | null | undefined): boolean => !!account && (account.signInKnown === false || account.signedIn === true);
 export const STAGES = ['Define', 'Design', 'Plan', 'Build', 'Review', 'Hand over'];
 export const PHASES = [
-  { id: 'define', n: 1, name: 'Define', stage: null, what: 'Say what to change. Mockups are made if screens change, and the end-result page is written.' },
-  { id: 'design', n: 2, name: 'Design and teams', stage: 'Design', what: 'The code is read, the work is split by domain, and sprints and teams are set.' },
-  { id: 'plan', n: 3, name: 'Plan', stage: 'Plan', what: 'Each team writes its plan. Reviewers score it in rounds until it holds.' },
-  { id: 'build', n: 4, name: 'Build', stage: 'Build', what: 'Tests come first and must fail. Builders write the code. A merge needs a passing report.' },
-  { id: 'verify', n: 5, name: 'Verify', stage: 'Build', what: 'Install, smoke test, full suite and user flows. A failure sends a fix team to Build.' },
-  { id: 'review', n: 6, name: 'Review', stage: 'Review', what: 'The change is reviewed against the end-result page, attacked, and scored.' },
-  { id: 'handover', n: 7, name: 'Hand over', stage: 'Hand over', what: 'The work is merged. You try the product and approve what users would notice.' },
-  { id: 'running', n: 8, name: 'Keep running', stage: null, what: 'A nightly full run. Failures are explained, and you get a one-line summary.' },
+  { id: 'define', n: 1, name: tx('data.phases.name_define'), stage: null, what: tx('data.phases.what_say_what_to_change_mockups_are_made_if') },
+  { id: 'design', n: 2, name: tx('data.phases.name_design_and_teams'), stage: 'Design', what: tx('data.phases.what_the_code_is_read_the_work_is_split') },
+  { id: 'plan', n: 3, name: tx('data.phases.name_plan'), stage: 'Plan', what: tx('data.phases.what_each_team_writes_its_plan_reviewers_score_it') },
+  { id: 'build', n: 4, name: tx('data.phases.name_build'), stage: 'Build', what: tx('data.phases.what_tests_come_first_and_must_fail_builders_write') },
+  { id: 'verify', n: 5, name: tx('data.phases.name_verify'), stage: 'Build', what: tx('data.phases.what_install_smoke_test_full_suite_and_user_flows') },
+  { id: 'review', n: 6, name: tx('data.phases.name_review'), stage: 'Review', what: tx('data.phases.what_the_change_is_reviewed_against_the_end_result') },
+  { id: 'handover', n: 7, name: tx('data.phases.name_hand_over'), stage: 'Hand over', what: tx('data.phases.what_the_work_is_merged_you_try_the_product') },
+  { id: 'running', n: 8, name: tx('data.phases.name_keep_running'), stage: null, what: tx('data.phases.what_a_nightly_full_run_failures_are_explained_and') },
 ];
 export const COLUMNS = ['Backlog', 'Planned', 'In progress', 'Review', 'Done'];
 export const PRIORITIES = ['Urgent', 'High', 'Medium', 'Low'];
-export const ROLES: Record<string, { label: string; icon: string }> = {
-  'repository-agent': { label: 'Repository agent', icon: 'network' },
-  'project-lead': { label: 'Project lead', icon: 'crown' },
-  'team-lead': { label: 'Team lead', icon: 'flag' },
-  builder: { label: 'Builder', icon: 'hammer' },
-  reviewer: { label: 'Reviewer', icon: 'eye' },
-  tester: { label: 'Test runner', icon: 'test-tube-diagonal' },
-  'test-writer': { label: 'Test writer', icon: 'list-checks' },
-  designer: { label: 'Designer', icon: 'pencil-ruler' },
-  planner: { label: 'Planner', icon: 'route' },
+const STAGE_WORDS: Readonly<Record<string, string>> = {
+  Define: tx('data.stages.define'), Design: tx('data.stages.design'), Plan: tx('data.stages.plan'),
+  Build: tx('data.stages.build'), Review: tx('data.stages.review'), 'Hand over': tx('data.stages.hand_over'),
 };
-export const TASK_STATES: Record<string, string> = { queue: 'Queued', active: 'Active', review: 'In review', blocked: 'Blocked', done: 'Done' };
-export const KIND_LABEL: Record<string, string> = { question: 'Question', approval: 'Approval', merge: 'Merge', failed: 'Errored start' };
+const LANE_WORDS: Readonly<Record<string, string>> = {
+  Backlog: tx('data.sprint_lanes.backlog'), Planned: tx('data.sprint_lanes.planned'), 'In progress': tx('data.sprint_lanes.in_progress'),
+  Review: tx('data.sprint_lanes.review'), Done: tx('data.sprint_lanes.done'),
+};
+const PRIORITY_WORDS: Readonly<Record<string, string>> = {
+  Urgent: tx('data.priority.urgent'), High: tx('data.priority.high'), Medium: tx('data.priority.medium'), Low: tx('data.priority.low'),
+};
+export const stageWord = (stage: string): string => Object.hasOwn(STAGE_WORDS, stage) ? STAGE_WORDS[stage]! : stage;
+export const laneWord = (lane: string): string => Object.hasOwn(LANE_WORDS, lane) ? LANE_WORDS[lane]! : lane;
+export const priorityWord = (priority: string): string => Object.hasOwn(PRIORITY_WORDS, priority) ? PRIORITY_WORDS[priority]! : priority;
+export const ROLES: Record<string, { label: string; icon: string }> = {
+  'repository-agent': { label: tx('data.roles.label_repository_agent'), icon: 'network' },
+  'project-lead': { label: tx('data.roles.label_project_lead'), icon: 'crown' },
+  'team-lead': { label: tx('data.roles.label_team_lead'), icon: 'flag' },
+  builder: { label: tx('data.roles.label_builder'), icon: 'hammer' },
+  reviewer: { label: tx('data.roles.label_reviewer'), icon: 'eye' },
+  tester: { label: tx('data.roles.label_test_runner'), icon: 'test-tube-diagonal' },
+  'test-writer': { label: tx('data.roles.label_test_writer'), icon: 'list-checks' },
+  designer: { label: tx('data.roles.label_designer'), icon: 'pencil-ruler' },
+  planner: { label: tx('data.roles.label_planner'), icon: 'route' },
+};
+export const TASK_STATES: Record<string, string> = { queue: tx('data.task_state.queued'), active: tx('data.task_state.active'), review: tx('data.task_state.in_review'), blocked: tx('data.task_state.blocked'), done: tx('data.task_state.done') };
+export const KIND_LABEL: Record<string, string> = { question: tx('data.request_kind.question'), approval: tx('data.request_kind.approval'), merge: tx('data.request_kind.merge'), failed: tx('data.request_kind.errored_start') };
 export const HARNESS_ORDER: readonly string[] = ['claude', 'codex', 'antigravity', 'cursor'];
 
 function createHarnessCatalog(): Record<string, Harness> {
@@ -510,7 +525,12 @@ export const projectOf = (s: State, id: Id | null | undefined): Project => {
 export const agentOf = (s: State, id: Id | null | undefined): Agent => byId(s.agents, id)!;
 export const teamOf = (s: State, id: Id | null | undefined): Team => byId(s.teams, id)!;
 // A team the engine named keeps its own name. A team without one is named by its stage and area.
-export const teamName = (t: Team | null | undefined): string => (!t ? '' : t.name || `${t.stage === 'Plan' ? 'Planning' : t.stage} team${t.area ? ' · ' + t.area : ''}`);
+export function teamName(team: Team | null | undefined): string {
+  if (!team) return '';
+  if (team.name) return team.name;
+  const stage = team.stage === 'Plan' ? tx('data.team_name.planning') : stageWord(team.stage);
+  return team.area ? tx('data.team_name.with_area', { stage, area: team.area }) : tx('data.team_name.without_area', { stage });
+}
 export const teamsOf = (s: State, pid: Id): Team[] => s.teams.filter((t) => t.project === pid);
 export const agentsOfTeam = (s: State, tid: Id | null | undefined): Agent[] => s.agents.filter((a) => a.team === tid);
 export const agentsOfProject = (s: State, pid: Id): Agent[] => s.agents.filter((a) => a.project === pid);
@@ -542,15 +562,15 @@ export const tasksOfSprint = (s: State, sid: Id): Task[] => s.tasks.filter((t) =
 export const tasksOfTeam = (s: State, tid: Id): Task[] => s.tasks.filter((t) => t.team === tid);
 export const machineOf = (s: State, id: Id | null | undefined): Machine => byId(s.machines, id)!;
 export const subOf = (s: State, id: Id | null | undefined): Subscription | undefined => byId(s.subscriptions, id);
-export const subLabel = (s: State, id: Id | null | undefined): string => { const x = subOf(s, id); return x ? `${HARNESSES[x.harness]!.name} · ${x.name}` : 'No subscription'; };
+export const subLabel = (s: State, id: Id | null | undefined): string => { const x = subOf(s, id); return x ? tx('data.subscription.with_harness', { harness: HARNESSES[x.harness]!.name, name: x.name }) : tx('data.subscription.missing'); };
 
 // What an agent is called in a sentence, with its team when that helps.
 export function agentLabel(s: State, a: Agent | null | undefined, { withTeam = false } = {}): string {
-  if (!a) return 'Unknown agent';
+  if (!a) return tx('data.agent_label.unknown');
   // A server's agent names its team, whose record the screens of a server read from the team watch instead.
   const t = withTeam && a.team ? byId(s.teams, a.team) : undefined;
   if (!t) return a.name;
-  return a.role === 'team-lead' && t.area ? `${a.name} · ${t.area}` : `${a.name}${t.area ? ' · ' + t.area : ''}`;
+  return t.area ? tx('data.agent_label.with_team', { name: a.name, team: t.area }) : a.name;
 }
 export const roleIcon = (a: Agent): string => (a.role === 'team-lead' ? 'flag' : (ROLES[a.role] || ROLES.builder!).icon);
 export const roleLabel = (a: Agent): string => (ROLES[a.role] || ROLES.builder!).label;
@@ -573,21 +593,21 @@ export const requestsOfTask = (s: State, tid: Id): Request[] => s.requests.filte
 export const LANE_STAGE: Record<string, string | null> = { Backlog: null, Planned: 'Plan', 'In progress': 'Build', Review: 'Review', Done: null };
 export const LANE_PHASE: Record<string, string> = { Backlog: 'Plan', Planned: 'Plan', 'In progress': 'Build', Review: 'Review', Done: 'Hand over' };
 // The button that moves a sprint into a lane names what the move starts.
-export const LANE_VERB: Record<string, string> = { Planned: 'Start planning', 'In progress': 'Start building', Review: 'Send to review', Done: 'Mark done' };
+export const LANE_VERB: Record<string, string> = { Planned: tx('data.lane_action.start_planning'), 'In progress': tx('data.lane_action.start_building'), Review: tx('data.lane_action.send_to_review'), Done: tx('data.lane_action.mark_done') };
 // What one lane needs before a sprint may enter it. On the sprint page a met need reads `text`
 // and an unmet one reads `lack`. `short` is the word on the board, and `miss` is the sentence in
 // the question before a forced move.
 export interface LaneNeed { sprint?: Sprint; text: string; lack: string; short: string; miss: string; met: boolean }
 function laneNeeds(s: State, sp: Sprint, lane: string): LaneNeed[] {
   if (lane === 'In progress') return [
-    ...sp.dependsOn.map((id) => byId(s.sprints, id)).filter((x): x is Sprint => !!x).map((x) => ({ sprint: x, text: 'done', lack: 'not done', short: x.label, miss: `${x.label} ${x.name} is not done`, met: x.column === 'Done' })),
-    { text: 'Plan approved', lack: 'Plan not approved', short: 'an approved plan', miss: 'The plan is not approved', met: sp.plan?.state === 'Approved' }];
+    ...sp.dependsOn.map((id) => byId(s.sprints, id)).filter((x): x is Sprint => !!x).map((x) => ({ sprint: x, text: tx('data.lane_need.text_done'), lack: tx('data.lane_need.lack_not_done'), short: x.label, miss: tx('data.lane_need.dependency_not_done', { label: x.label, name: x.name }), met: x.column === 'Done' })),
+    { text: tx('data.lane_need.text_plan_approved'), lack: tx('data.lane_need.lack_plan_not_approved'), short: tx('data.lane_need.short_an_approved_plan'), miss: tx('data.lane_need.miss_the_plan_is_not_approved'), met: sp.plan?.state === 'Approved' }];
   if (lane === 'Review') { const pr = sprintProgress(s, sp); return [
-    { text: 'Every task done', lack: pr.total ? `${pr.total - pr.done} of ${pr.total} tasks left` : 'No tasks', short: 'every task done', miss: pr.total ? `${pr.total - pr.done} of ${pr.total} tasks are not done` : 'It has no tasks', met: pr.total > 0 && pr.done === pr.total },
-    { text: 'Full test run passed', lack: 'No passing full test run', short: 'a passing full run', miss: 'The full test run has not passed', met: !!sp.evidence?.tests }]; }
+    { text: tx('data.lane_need.text_every_task_done'), lack: pr.total ? tx('data.lane_need.tasks_left', { left: pr.total - pr.done, total: pr.total }) : tx('data.lane_need.no_tasks'), short: tx('data.lane_need.short_every_task_done'), miss: pr.total ? tx('data.lane_need.tasks_not_done', { left: pr.total - pr.done, total: pr.total }) : tx('data.lane_need.it_has_no_tasks'), met: pr.total > 0 && pr.done === pr.total },
+    { text: tx('data.lane_need.text_full_test_run_passed'), lack: tx('data.lane_need.lack_no_passing_full_test_run'), short: tx('data.lane_need.short_a_passing_full_run'), miss: tx('data.lane_need.miss_the_full_test_run_has_not_passed'), met: !!sp.evidence?.tests }]; }
   if (lane === 'Done') return [
-    { text: 'Review clean', lack: 'Review not clean', short: 'a clean review', miss: 'The review is not clean', met: !!sp.evidence?.review },
-    { text: 'Merged', lack: 'Not merged', short: 'the merge', miss: 'The work is not merged', met: !!sp.evidence?.merged }];
+    { text: tx('data.lane_need.text_review_clean'), lack: tx('data.lane_need.lack_review_not_clean'), short: tx('data.lane_need.short_a_clean_review'), miss: tx('data.lane_need.miss_the_review_is_not_clean'), met: !!sp.evidence?.review },
+    { text: tx('data.lane_need.text_merged'), lack: tx('data.lane_need.lack_not_merged'), short: tx('data.lane_need.short_the_merge'), miss: tx('data.lane_need.miss_the_work_is_not_merged'), met: !!sp.evidence?.merged }];
   return [];
 }
 // The needs of every lane between where the sprint is and where it goes. A move back needs nothing.
@@ -615,17 +635,17 @@ export function agentTerminalPlace(s: State, a: Agent): { repositoryId: Id } | {
 export function agentStatus(s: State, a: Agent): Status {
   const open = openRequests(s, { agent: a.id });
   const need = open[0];
-  const needWord = need ? ({ question: 'Question', approval: 'Approval', merge: 'Merge', failed: 'Errored start' } as Record<string, string>)[need.kind] : null;
-  if (a.crashed) return { dot: 'failed', word: a.activity || 'Crashed', tone: 'error' };
-  if (a.state === 'failed') return { dot: 'failed', word: 'Errored start', tone: 'error' };
-  if (a.state === 'stopped') return need ? { dot: 'stopped waiting', word: 'Stopped · ' + needWord, tone: 'warn' } : { dot: 'stopped', word: 'Stopped', tone: null };
+  const needWord = need ? KIND_LABEL[need.kind] : null;
+  if (a.crashed) return { dot: 'failed', word: a.activity || tx('data.agent_status.crashed'), tone: 'error' };
+  if (a.state === 'failed') return { dot: 'failed', word: tx('data.agent_status.errored_start'), tone: 'error' };
+  if (a.state === 'stopped') return need ? { dot: 'stopped waiting', word: tx('data.agent_status.stopped_with_request', { request: String(needWord) }), tone: 'warn' } : { dot: 'stopped', word: tx('data.agent_status.stopped'), tone: null };
   if (need) return { dot: 'waiting', word: needWord!, tone: 'warn' };
   // A dialog of the program in the agent's terminal waits for the owner like a question (issue 1931).
   if (a.dialog !== undefined) return { dot: 'waiting', word: KIND_LABEL.question!, tone: 'warn' };
   if (a.role === 'project-lead' && defineQuestions(s, a.project)) return { dot: 'waiting', word: 'Question', tone: 'warn' };
   if (a.role === 'project-lead' || a.role === 'team-lead') {
     const scope = a.role === 'project-lead' ? openRequests(s, { project: a.project }) : openRequests(s, { team: a.team });
-    if (scope.length) return { dot: 'waiting', word: `Waiting on ${scope.length} request${scope.length === 1 ? '' : 's'}`, tone: 'warn' };
+    if (scope.length) return { dot: 'waiting', word: tx('data.agent_status.waiting_on_requests', { count: scope.length }), tone: 'warn' };
   }
   if (a.state === 'working') return { dot: 'working pulse', word: a.stalled ? 'May be stuck' : 'Working', tone: a.stalled ? 'warn' : null };
   if (a.state === 'starting') return { dot: 'starting', word: 'Starting', tone: null };
@@ -633,13 +653,13 @@ export function agentStatus(s: State, a: Agent): Status {
   return { dot: 'idle', word: 'Idle', tone: null };
 }
 export function projectStatus(s: State, p: Project): Status {
-  if (p.archived) return { word: 'Archived', tone: null };
-  if (p.archiving) return { word: 'Archiving', tone: 'warn' };
+  if (p.archived) return { word: tx('data.project_status.archived'), tone: null };
+  if (p.archiving) return { word: tx('data.project_status.archiving'), tone: 'warn' };
   const n = answerableRequests(s, { project: p.id }).length + defineQuestions(s, p.id);
-  if (n) return { word: `Open requests · ${n}`, tone: 'warn', n };
+  if (n) return { word: tx('data.project_status.open_requests', { count: n }), tone: 'warn', n };
   const working = agentsOfProject(s, p.id).some((a) => a.state === 'working');
-  if (!working) return { word: 'Idle', tone: null };
-  return { word: ({ Design: 'Designing', Plan: 'Planning', Build: 'Building', Review: 'Reviewing', 'Hand over': 'Handing over' } as Record<string, string>)[p.stage] || 'Working', tone: 'ok' };
+  if (!working) return { word: tx('data.project_status.idle'), tone: null };
+  return { word: ({ Design: tx('data.project_status.designing'), Plan: tx('data.project_status.planning'), Build: tx('data.project_status.building'), Review: tx('data.project_status.reviewing'), 'Hand over': tx('data.project_status.handing_over') } as Record<string, string>)[p.stage] || tx('data.project_status.working'), tone: 'ok' };
 }
 export function sprintProgress(s: State, sp: Sprint): { total: number; done: number; active: number } {
   const ts = tasksOfSprint(s, sp.id);

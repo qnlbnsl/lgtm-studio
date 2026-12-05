@@ -85,14 +85,14 @@ function QuestionDoc({ s, r, declined }: { s: State; r: Request; declined: boole
     : <button type="button" class="btn sm qd-thread" onClick={() => act.openSidePanel(r.agent)}><Icon name="message-square" size={13} />{t('questions.question_doc.discuss')}</button>;
   const blocks = r.blocks && (r.task ? <a class="link mono" href={href(taskPathById(r.project, r.task))}>{r.blocks}</a> : <span class="mono">{r.blocks}</span>);
   const about = st && <a class="link" href={href(`/p/${r.project}/end-result`)}>{r.statement}. {st}</a>;
-  const state: [string, ComponentChildren, string?] = off ? ['Status', 'Cancelled'] : done ? ['Answered', when || 'Yes', 'num']
-    : ['Waiting', ago(r.createdAt, now), cx('num', now - r.createdAt >= HOUR && 'long')];
+  const state: [string, ComponentChildren, string?] = off ? [t('questions.request_state.status'), t('questions.request_state.cancelled')] : done ? [t('questions.question_labels.answered'), when || t('questions.request_state.yes'), 'num']
+    : [t('questions.question_labels.waiting'), ago(r.createdAt, now), cx('num', now - r.createdAt >= HOUR && 'long')];
   // One line of facts under the title. The owner chose it over a list of labelled rows on 2026-11-23.
   const facts = <p class="qd-meta">{asker}{blocks && <span><i>{t('questions.question_doc.blocks')}</i>{blocks}</span>}{isA && r.tool && <span><i>{t('questions.question_doc.tool')}</i>{r.tool}</span>}<span class={state[2]}><i>{state[0]}</i>{state[1]}</span>{about && <span class="qd-about"><i>{t('questions.question_doc.statement')}</i>{about}</span>}</p>;
   // A section is a ruled part of the report.
   const sec = (name: string, body: ComponentChildren) => <section class="qd-sec" key={name}><h3>{name}</h3>{body}</section>;
-  const command = isA && srv ? sec(requestActionWord(srv) || 'Command', <div class="qd-body qd-cmd"><RequestSubject r={srv} /></div>)
-    : isA && sec('Command', <div class="qd-body qd-cmd">
+  const command = isA && srv ? sec(requestActionWord(srv) || t('questions.request_state.command'), <div class="qd-body qd-cmd"><RequestSubject r={srv} /></div>)
+    : isA && sec(t('questions.request_state.command'), <div class="qd-body qd-cmd">
     {r.command ? <CodeBox text={r.command} label={t('questions.question_doc.command')} /> : <p>{t('questions.question_doc.hidden_by_the_harness_you_cannot')}</p>}
     <h4>{t('questions.question_doc.folder')}</h4>
     <CodeBox text={r.folder} label={t('questions.question_doc.folder_2')} />
@@ -115,7 +115,7 @@ function QuestionDoc({ s, r, declined }: { s: State; r: Request; declined: boole
   const outcome = srv && done ? requestOutcomeText(srv) : '';
   const made = srv && done && srv.record.rule ? ruleText(srv.record.rule.match) : '';
   const serverAnswers = srv && (isA
-    ? sec('Decision', done ? <p class="qd-body qd-decided">
+    ? sec(t('questions.question_labels.decision'), done ? <p class="qd-body qd-decided">
       {off ? outcome || t('questions.question_doc.cancelled') : <>{r.answer}{mine}</>}
       {!off && outcome && <span class="muted"> {outcome}</span>}
       {made && <span class="muted"> {t('permissions.rule.made', { rule: made })}</span>}
@@ -123,13 +123,13 @@ function QuestionDoc({ s, r, declined }: { s: State; r: Request; declined: boole
       {srv.action !== 'mode' && <RuleChoice r={srv} value={rule} onChange={setRule} />}
       <div class="qd-decide"><PermissionAnswers r={srv} rule={rule} busy={busy} onAnswer={(o) => run(act.answerRequest(r.id, o))} /></div>
     </div>)
-    : sec('Answers', done ? <p class="qd-body qd-decided">{outcome || r.answer}</p> : <div class="qd-body"><QuestionForm r={srv} /></div>));
+    : sec(t('questions.question_labels.answers'), done ? <p class="qd-body qd-decided">{outcome || r.answer}</p> : <div class="qd-body"><QuestionForm r={srv} /></div>));
   const answers = serverAnswers || (isA
-    ? sec('Decision', done ? <p class="qd-body qd-decided">{off ? t('questions.question_doc.cancelled') : <>{r.answer}{mine}</>}</p> : <div class="qd-body qd-decide">
+    ? sec(t('questions.question_labels.decision'), done ? <p class="qd-body qd-decided">{off ? t('questions.question_doc.cancelled') : <>{r.answer}{mine}</>}</p> : <div class="qd-body qd-decide">
       {split(allowLabel && allowLabel !== 'Allow' ? allowLabel : 'Allow', 'check', 'allow', 'Always allow', 'always')}
       {split('Deny', 'x', 'deny', 'Always deny', 'never')}
     </div>)
-    : (choices.length > 0 || typed || !done) && sec('Answers', <div class="qd-body">
+    : (choices.length > 0 || typed || !done) && sec(t('questions.question_labels.answers'), <div class="qd-body">
       <ul class="qd-choices" role={multi ? 'group' : 'radiogroup'} aria-label={t('questions.question_doc.answers')}>
         {typed && <li><span class="qd-opt"><Icon name="check" size={14} class="qd-tick" /><span class="qd-opt-t"><b>{typed}</b></span></span>{mine}</li>}
         {choices.map(row)}
@@ -142,7 +142,7 @@ function QuestionDoc({ s, r, declined }: { s: State; r: Request; declined: boole
       </ul>
       {!done && <button type="button" class="btn qd-send" disabled={!ready} onClick={send}><Icon name="send" size={13} />{t('questions.question_doc.send_answer')}</button>}
     </div>));
-  const refs = (r.refs?.length ?? 0) > 0 && sec('References', <ol class="qd-refs qd-body">{r.refs!.map((f, i) => <li key={f}><span class="qc-cite">[{i + 1}]</span><a class="link mono" href={href(`/p/${r.project}/files?f=${encodeURIComponent(f)}`)}>{f}</a></li>)}</ol>);
+  const refs = (r.refs?.length ?? 0) > 0 && sec(t('questions.question_labels.references'), <ol class="qd-refs qd-body">{r.refs!.map((f, i) => <li key={f}><span class="qc-cite">[{i + 1}]</span><a class="link mono" href={href(`/p/${r.project}/files?f=${encodeURIComponent(f)}`)}>{f}</a></li>)}</ol>);
   return <article class={cx('qd', done && 'done')} id={'req-' + r.id} aria-labelledby={'qd-' + r.id}>
     <header class="qd-head"><h2 id={'qd-' + r.id}>{title}</h2>{discuss}</header>
     {facts}
@@ -171,7 +171,7 @@ export function QuestionsTab({ s, project, route }: { s: State; project: Project
           {done ? <Icon name={r.status === 'cancelled' ? 'x' : 'check'} size={13} class="qv-done" /> : <Avatar agent={a} s={s} size="sm" status={false} />}
           {done ? <span class="qv-said" title={r.status !== 'cancelled' && (r.answer?.length ?? 0) > 60 ? r.answer : ''}>
           {r.status === 'cancelled' ? t('questions.questions_tab.cancelled') : r.answer}
-        </span> : <span class="truncate">{r.kind === 'approval' && t('questions.questions_tab.approval')}{agentLabel(s, a, { withTeam: true })}</span>}
+        </span> : <span class="truncate">{r.kind === 'approval' && (t('questions.questions_tab.approval') + " ")}{agentLabel(s, a, { withTeam: true })}</span>}
           <time class={cx('num', !done && now - r.createdAt >= HOUR && 'long')}>
             {done ? answeredWhen(r.answeredAt ?? r.createdAt, now) : ago(r.createdAt, now)}
           </time>
@@ -188,8 +188,8 @@ export function QuestionsTab({ s, project, route }: { s: State; project: Project
       <QuestionDoc key={cur.id} s={s} r={cur} declined={declined} />
     </div>}
     {(!phone || !cur) && <nav class="qv-list" aria-label={t('questions.questions_tab.questions_and_approvals_of_this_project')} data-main data-space-waive="empty-pane">
-      {group('Waiting', waiting)}
-      {group('Answered', answered)}
+      {group(t('questions.question_labels.waiting'), waiting)}
+      {group(t('questions.question_labels.answered'), answered)}
     </nav>}
   </div>;
 }

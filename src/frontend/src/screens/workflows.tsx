@@ -180,7 +180,7 @@ function SampleWorkflows({ s }: { s: State }) {
   const save = async () => {
     if (pending || checking || invalid || !dirty || record!.readOnly) return;
     setPending(true); setError('');
-    try { const r = await request('save', { ...location, scope: record!.scope, id: record!.id, definition: draft!, ...(record!.version != null ? { version: record!.version } : {}) }); accept(r.workflow!); await loadList(); setStatus(r.workflow!.version != null ? t('workflows.workflows.saved_as_version', { version: r.workflow!.version }) : 'Saved'); }
+    try { const r = await request('save', { ...location, scope: record!.scope, id: record!.id, definition: draft!, ...(record!.version != null ? { version: record!.version } : {}) }); accept(r.workflow!); await loadList(); setStatus(r.workflow!.version != null ? t('workflows.workflows.saved_as_version', { version: r.workflow!.version }) : t('workflows.actions.saved')); }
     catch (e) { setError(errorText(e)); } finally { setPending(false); }
   };
   const clone = async (name: string, target: string) => {
@@ -270,13 +270,13 @@ function SampleWorkflows({ s }: { s: State }) {
               <input id="wfl-name" class="input" value={draft.name} onInput={(e) => edit((d) => { d.name = e.currentTarget.value; })} />
             </div>
             <div class="wfl-toolbar">
-              <button type="button" class="btn" onClick={() => { const p: WorkflowPhase = { id: id(), name: 'New phase', blocks: [{ id: id(), name: 'New block', role: 'builder', steps: [] }] }; edit((d) => d.phases.push(p)); setSelected(p.blocks[0]!.id); }}>
+              <button type="button" class="btn" onClick={() => { const p: WorkflowPhase = { id: id(), name: t('workflows.actions.new_phase'), blocks: [{ id: id(), name: t('workflows.actions.new_block'), role: 'builder', steps: [] }] }; edit((d) => d.phases.push(p)); setSelected(p.blocks[0]!.id); }}>
                 {t('workflows.workflows.add_phase')}
               </button>
             </div>
           </>}
           {phase && <section class="wfl-section">
-            <h3>{t('workflows.workflows.phase')}{phase.name}</h3>
+            <h3>{(t('workflows.workflows.phase') + " ")}{phase.name}</h3>
             {!record.readOnly && <>
             <div class="field">
               <label for="wfl-phase-name">{t('workflows.workflows.phase_name')}</label>
@@ -287,14 +287,14 @@ function SampleWorkflows({ s }: { s: State }) {
               <button type="button" class="btn" onClick={() => { const ids = new Set(phase.blocks.map((b) => b.id)); edit((d) => { d.phases = d.phases.filter((p) => p.id !== phase.id); d.moves = d.moves.filter((m) => !ids.has(m.from) && !ids.has(m.to)); }); setSelected(null); }}>
                 {t('workflows.workflows.remove_phase')}
               </button>
-              <button type="button" class="btn" onClick={() => { const b: WorkflowBlock = { id: id(), name: 'New block', role: 'builder', steps: [] }; edit((d) => d.phases.find((p) => p.id === phase!.id)!.blocks.push(b)); setSelected(b.id); }}>
+              <button type="button" class="btn" onClick={() => { const b: WorkflowBlock = { id: id(), name: t('workflows.actions.new_block'), role: 'builder', steps: [] }; edit((d) => d.phases.find((p) => p.id === phase!.id)!.blocks.push(b)); setSelected(b.id); }}>
                 {t('workflows.workflows.add_block')}
               </button>
             </div>
           </>}
           </section>}
           {block && <section class="wfl-section">
-            <h3>{t('workflows.workflows.block')}{block.name}</h3>
+            <h3>{(t('workflows.workflows.block') + " ")}{block.name}</h3>
             {!record.readOnly && <>
             <div class="field">
               <label for="wfl-block-name">{t('workflows.workflows.block_name')}</label>
@@ -331,7 +331,7 @@ function SampleWorkflows({ s }: { s: State }) {
             <h3>{t('workflows.workflows.add_a_move')}</h3>
             <div class="wfl-toolbar">
               <label>
-                {t('workflows.workflows.from')}
+                {(t('workflows.workflows.from') + " ")}
                 <select class="input" aria-label={t('workflows.workflows.move_from')} value={from} onChange={(e) => setFrom(e.currentTarget.value)}>
                   <option value="">{t('workflows.workflows.choose_a_block')}</option>
                   {allBlocks.map((b) => <option key={b.id} value={b.id}>{b.phase}: {b.name}</option>)}
@@ -339,7 +339,7 @@ function SampleWorkflows({ s }: { s: State }) {
               </label>
               <span>→</span>
               <label>
-                {t('workflows.workflows.to')}
+                {(t('workflows.workflows.to') + " ")}
                 <select class="input" aria-label={t('workflows.workflows.move_to')} value={to} onChange={(e) => setTo(e.currentTarget.value)}>
                   <option value="">{t('workflows.workflows.choose_a_block')}</option>
                   {allBlocks.map((b) => <option key={b.id} value={b.id}>{b.phase}: {b.name}</option>)}
@@ -635,7 +635,7 @@ function ServerWorkflows({ s }: { s: State }) {
             </div>
           </>}
           {phase && <section class="wfl-section">
-            <h3>{t('workflows.workflows.phase')}{phase.name}</h3>
+            <h3>{(t('workflows.workflows.phase') + " ")}{phase.name}</h3>
             {readOnly ? phase.steps && <pre class="wfl-steps">{phase.steps}</pre> : <>
               <div class="field">
                 <label for="wfl-phase-name">{t('workflows.workflows.phase_name')}</label>
@@ -657,7 +657,7 @@ function ServerWorkflows({ s }: { s: State }) {
             </>}
           </section>}
           {phase && block && <section class="wfl-section">
-            <h3>{t('workflows.workflows.block')}{block.name}</h3>
+            <h3>{(t('workflows.workflows.block') + " ")}{block.name}</h3>
             {readOnly ? <><p>{roleLabel(block.role)}</p>{block.steps && <pre class="wfl-steps">{block.steps}</pre>}</> : <>
               <div class="field">
                 <label for="wfl-block-name">{t('workflows.workflows.block_name')}</label>
@@ -696,7 +696,7 @@ function ServerWorkflows({ s }: { s: State }) {
             <h3>{t('workflows.workflows.add_a_move')}</h3>
             <div class="wfl-toolbar">
               <label>
-                {t('workflows.workflows.from')}
+                {(t('workflows.workflows.from') + " ")}
                 <select class="input" aria-label={t('workflows.workflows.move_from')} value={from} onChange={(e) => setFrom(e.currentTarget.value)}>
                   <option value="">{t('workflows.workflows.choose_a_block')}</option>
                   {sides.map((x) => <option key={x.key} value={x.key}>{x.label}</option>)}
@@ -704,7 +704,7 @@ function ServerWorkflows({ s }: { s: State }) {
               </label>
               <span>→</span>
               <label>
-                {t('workflows.workflows.to')}
+                {(t('workflows.workflows.to') + " ")}
                 <select class="input" aria-label={t('workflows.workflows.move_to')} value={to} onChange={(e) => setTo(e.currentTarget.value)}>
                   <option value="">{t('workflows.workflows.choose_a_block')}</option>
                   {sides.map((x) => <option key={x.key} value={x.key}>{x.label}</option>)}

@@ -25,15 +25,15 @@ export async function readMocks(projectId: Id): Promise<Mocks> {
   const first = await engine.request('client.sequence', {});
   for (;;) {
     const reply = await engine.request('project.mocks.read', { projectId, limit: 200, ...(after ? { after } : {}) });
-    if (!Array.isArray(reply.items)) throw new Error('Mock history is unavailable.');
-    for (const r of reply.items as MockRevision[]) { if (items.some((i) => i.revisionId === r.revisionId)) throw new Error('Mock history changed while loading. Refresh it.'); items.push(r); }
+    if (!Array.isArray(reply.items)) throw new Error(t('live.mocks.labels.mock_history_is_unavailable'));
+    for (const r of reply.items as MockRevision[]) { if (items.some((i) => i.revisionId === r.revisionId)) throw new Error(t('live.mocks.labels.mock_history_changed_while_loading_refresh_it')); items.push(r); }
     approval = reply.approval;
     if (!reply.next) break;
-    if (!reply.items.length || cursors.has(reply.next)) throw new Error('Mock history did not advance.');
+    if (!reply.items.length || cursors.has(reply.next)) throw new Error(t('live.mocks.labels.mock_history_did_not_advance'));
     cursors.add(reply.next); after = reply.next;
   }
   const final = await engine.request('client.sequence', {});
-  if (first.sequence !== final.sequence) throw new Error('Mock history changed while loading. Refresh it.');
+  if (first.sequence !== final.sequence) throw new Error(t('live.mocks.labels.mock_history_changed_while_loading_refresh_it'));
   return maps().mapMocks(items, approval);
 }
 export function loadMocks(projectId: Id): Promise<unknown> {
@@ -52,11 +52,11 @@ export function approveMocks(project: Project): void {
     body: t('live.mocks.approve_mocks.approve_revision_id_its_screens_become', { revision_id: revisionId }),
     onConfirm: () => run('approve-mocks:' + project.id, async () => {
       const current = await readMocks(project.id);
-      if (current.revisionId !== revisionId) throw new Error('The mock revision changed. Refresh and review it before approving.');
+      if (current.revisionId !== revisionId) throw new Error(t('live.mocks.labels.the_mock_revision_changed_refresh_and_review'));
       for (const source of current.sources as { sourceId: string }[]) {
         const reply = await engine.request('project.mocks.artifact', { projectId: project.id, revisionId, sourceId: source.sourceId });
         if (reply.result?._tag !== 'available' || !(current.artifacts as { sourceId: string; fingerprint: string }[]).some((a) => a.sourceId === source.sourceId && a.fingerprint === reply.result.fingerprint))
-          throw new Error('A mock artifact is unavailable or changed. Record a new revision before approving.');
+          throw new Error(t('live.mocks.labels.a_mock_artifact_is_unavailable_or_changed'));
       }
       await engine.request('project.mocks.approve', { projectId: project.id, revisionId });
       await loadMocks(project.id);
@@ -74,7 +74,7 @@ export function loadDesign(repoId: Id): Promise<unknown> {
   return run('read-design:' + repoId, async () => {
     const state = S(), connection = engine.connection();
     const reply = await engine.request('project.design.read', { repoId });
-    if (!reply.result) throw new Error('Repository design is unavailable.');
+    if (!reply.result) throw new Error(t('live.mocks.labels.repository_design_is_unavailable'));
     const d: RepoDesignRecord = maps().mapDesign(reply.result);
     if (valid(state, connection)) engineWrite({ design: { ...S().design, [repoId]: d } });
     return d;

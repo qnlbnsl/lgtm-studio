@@ -7,7 +7,7 @@
 // stays the same between visits.
 import { createContext, type ComponentChildren } from 'preact';
 import { useState, useContext, useEffect } from 'preact/hooks';
-import { Icon, cx, href, ago, plural, useNow, update, DAY } from '../lib';
+import { Icon, cx, href, ago, useNow, update, DAY } from '../lib';
 import {
   PHASES, KIND_LABEL, byId, agentOf, agentLabel, agentsOfProject, answerableRequests, sprintsOf, tasksOfSprint, machineOf,
   projectStatus, roleLabel, routeForAgent, routeForRequest, subLabel, defineQuestions, leadOf, USAGE_WARN_PERCENT, agentWaitWord,
@@ -53,14 +53,21 @@ const lastWeeks = (now: number, n: number) => Array.from({ length: n }, (_, i) =
  * A row of thin bars on one baseline. Each bar names its value on hover. Bars before `from` belong
  * to the window the figure compares with, and they are quieter. The ends of the time axis are named.
  */
-function Bars({ data, labels, unit, label, from = 0, last }: { data: number[]; labels: string[]; unit: string; label: string; from?: number; last: string }) {
+const BAR_TIPS = {
+  task: 'center.bars.task',
+  sprint: 'center.bars.sprint',
+  run: 'center.bars.run',
+  project: 'center.bars.project',
+} as const;
+
+function Bars({ data, labels, unit, label, from = 0, last }: { data: number[]; labels: string[]; unit: keyof typeof BAR_TIPS; label: string; from?: number; last: string }) {
   const max = Math.max(1, ...data); const [table, setTable] = useState(false);
   return <div class="cc-chart">
     {table ? <div class="cc-values" tabindex={0} role="region" aria-label={label}><table>
       <tbody>{data.map((v, i) => <tr key={i}><th scope="row">{labels[i]}</th><td class="num">{v}</td></tr>).reverse()}</tbody>
     </table></div> : <>
       <div class="cc-bars" role="img" aria-label={`${label}: ${data.map((v, i) => `${labels[i]} ${v}`).join(', ')}`}>
-        {data.map((v, i) => <i key={i} class={cx(!v && 'zero', i < from && 'was')} style={{ height: v ? Math.max(6, v / max * 100) + '%' : undefined }} data-tip={`${labels[i]} · ${plural(v, unit)}`} data-tip-side="top" />)}
+        {data.map((v, i) => <i key={i} class={cx(!v && 'zero', i < from && 'was')} style={{ height: v ? Math.max(6, v / max * 100) + '%' : undefined }} data-tip={t(BAR_TIPS[unit], { day: labels[i], count: v })} data-tip-side="top" />)}
       </div>
       <div class="cc-axis" aria-hidden="true"><span>{labels[0]}</span><span>{last}</span></div>
     </>}
@@ -78,7 +85,7 @@ function Spark({ data, label }: { data: number[]; label: string }) {
   </svg>;
 }
 /** One number with its name, and how it moved. */
-function Figure({ name, value, unit, was, than = 'the week before' }: { name: string; value: ComponentChildren; unit?: string; was?: number | undefined; than?: string }) {
+function Figure({ name, value, unit, was, than = t('center.figure.the_week_before') }: { name: string; value: ComponentChildren; unit?: string; was?: number | undefined; than?: string }) {
   return <div class="cc-fig">
     <span class="k">{name}</span>
     <span class="v"><b class="num">{value}</b>{unit && <span class="u">{unit}</span>}</span>
@@ -160,7 +167,8 @@ function OpenRequests({ s, p, reqs, now }: { s: State; p: Project; reqs: Request
 }
 function Working({ s, p, f }: PW) {
   const list = f.lane('working'); const waiting = f.lane('waiting').length; const idle = f.lane('idle').length;
-  const rest = [waiting && `${waiting} waiting`, idle && `${idle} idle`].filter(Boolean).join(' · ');
+  const rest = waiting && idle ? t('center.working.waiting_and_idle', { waiting, idle })
+    : waiting ? t('center.working.waiting', { waiting }) : idle ? t('center.working.idle', { idle }) : '';
   return <Widget title={t('center.working.active_agents')} n={list.length} to={`/p/${p.id}/status`} end={rest && <span class="muted">{rest}</span>} wide>
     {list.length === 0 ? <None>{t('center.working.no_active_agents')}</None> : <ul class="cc-rows">
       {list.map((a: Agent) => <li key={a.id}>
@@ -206,8 +214,8 @@ function Sprints({ s, p, f }: PW) {
 function Throughput({ f, now }: PW) {
   const week = sum(f.daily.slice(7)); const before = sum(f.daily.slice(0, 7));
   return <Widget title={t('center.throughput.completed_tasks')}>
-    <Figure name="Last 7 days" value={week} was={week - before} />
-    <Bars data={f.daily} labels={lastDays(now, 14)} from={7} last="Today" unit="task" label={t('center.throughput.tasks_completed_on_each_of_the')} />
+    <Figure name={t('center.figures.last_7_days')} value={week} was={week - before} />
+    <Bars data={f.daily} labels={lastDays(now, 14)} from={7} last={t('center.figures.today')} unit="task" label={t('center.throughput.tasks_completed_on_each_of_the')} />
   </Widget>;
 }
 function Checks({ p, f, now }: PW) {
@@ -233,7 +241,7 @@ function Spend({ s, f, now }: PW) {
   const total = sum(f.agents.map((a) => a.tokens)); const subs = [...new Set(f.agents.map((a) => a.subscription).filter((x): x is Id => !!x))].map((id) => byId(s.subscriptions, id)!).filter(Boolean);
   return <Widget title={t('center.spend.usage')} to="/usage">
     <div class="cc-split">
-      <Figure name="Tokens used" value={tokens(total)} />
+      <Figure name={t('center.figures.tokens_used')} value={tokens(total)} />
       <Spark data={f.spend} label={t('center.spend.tokens_on_each_of_the_last', { day_name: dayName(now) })} />
     </div>
     <ul class="cc-limits" aria-label={t('center.spend.used_of_each_subscription_s_limit')}>
@@ -266,8 +274,8 @@ function Recent({ s, p, now }: PW) {
 // The owner chose the grid on 2026-11-24, out of three layouts. The order below is the order
 // on the grid. A wide widget takes two columns.
 const PROJECT_WIDGETS: { id: string; name: string }[] = [
-  { id: 'needs', name: 'Open requests' }, { id: 'phase', name: 'Progress' }, { id: 'working', name: 'Active agents' }, { id: 'checks', name: 'Checks' },
-  { id: 'sprints', name: 'Active sprints' }, { id: 'tasks', name: 'Completed tasks' }, { id: 'usage', name: 'Usage' }, { id: 'recent', name: 'Latest commits' },
+  { id: 'needs', name: t('center.figures.open_requests') }, { id: 'phase', name: t('center.figures.progress') }, { id: 'working', name: t('center.figures.active_agents') }, { id: 'checks', name: t('center.figures.checks') },
+  { id: 'sprints', name: t('center.figures.active_sprints') }, { id: 'tasks', name: t('center.figures.completed_tasks') }, { id: 'usage', name: t('center.figures.usage') }, { id: 'recent', name: t('center.figures.latest_commits') },
 ];
 type Named = { id: string; name: string };
 /** The four things the browser remembers about one command center. */
@@ -359,8 +367,8 @@ function ServerThroughput({ p, now }: { p: Project; now: number }) {
   }
   const week = sum(daily.slice(7)); const before = sum(daily.slice(0, 7));
   return <Widget title={t('center.throughput.completed_tasks')}>
-    <Figure name="Last 7 days" value={week} was={week - before} />
-    <Bars data={daily} labels={lastDays(now, 14)} from={7} last="Today" unit="task" label={t('center.throughput.tasks_completed_on_each_of_the')} />
+    <Figure name={t('center.figures.last_7_days')} value={week} was={week - before} />
+    <Bars data={daily} labels={lastDays(now, 14)} from={7} last={t('center.figures.today')} unit="task" label={t('center.throughput.tasks_completed_on_each_of_the')} />
   </Widget>;
 }
 
@@ -552,16 +560,16 @@ function Plan({ s, r }: { s: State; r: Repo }) {
 function Merged({ f, now }: RW) {
   const month = sum(f.weekly.slice(8)); const before = sum(f.weekly.slice(4, 8)); const weeks = lastWeeks(now, 12);
   return <Widget title={t('center.merged.sprints_merged')}>
-    <Figure name="Last 4 weeks" value={month} was={month - before} than="the 4 weeks before" />
-    <Bars data={f.weekly.slice(4)} labels={weeks.slice(4)} from={4} last="This week" unit="sprint" label={t('center.merged.sprints_merged_into_the_base_branch')} />
+    <Figure name={t('center.figures.last_4_weeks')} value={month} was={month - before} than={t('repositories.trends.the_4_weeks_before')} />
+    <Bars data={f.weekly.slice(4)} labels={weeks.slice(4)} from={4} last={t('center.figures.this_week')} unit="sprint" label={t('center.merged.sprints_merged_into_the_base_branch')} />
   </Widget>;
 }
 function UsageBy({ r, f }: RW) {
-  const rows = [...f.rows.map(({ p, f: pf }) => ({ name: p.name, to: `/p/${p.id}/center`, value: sum(pf.agents.map((a) => a.tokens)) })), ...(f.agent ? [{ name: 'Repository agent', to: `/r/${r.id}`, value: f.agent.tokens }] : [])]
+  const rows = [...f.rows.map(({ p, f: pf }) => ({ name: p.name, to: `/p/${p.id}/center`, value: sum(pf.agents.map((a) => a.tokens)) })), ...(f.agent ? [{ name: t('center.figures.repository_agent'), to: `/r/${r.id}`, value: f.agent.tokens }] : [])]
     .sort((a, b) => b.value - a.value).map((x) => ({ ...x, text: tokens(x.value) }));
   return <Widget title={t('center.usage_by.usage_by_project')} to="/usage">
-    <Figure name="Tokens used" value={tokens(sum(rows.map((x) => x.value)))} />
-    <Shares rows={rows} unit="Tokens of each project" />
+    <Figure name={t('center.figures.tokens_used')} value={tokens(sum(rows.map((x) => x.value)))} />
+    <Shares rows={rows} unit={t('center.figures.tokens_of_each_project')} />
   </Widget>;
 }
 function Base({ s, r, f, now }: RW) {
@@ -606,8 +614,8 @@ function RepoNeeds({ s, r, f, now }: RW) {
 function Runs({ f, now }: RW) {
   const all = sum(f.runs); const bad = sum(f.failed);
   return <Widget title={t('center.runs.full_runs')}>
-    <Figure name="Passed, last 12 weeks" value={Math.round((all - bad) / Math.max(1, all) * 100)} unit="%" />
-    <Bars data={f.runs} labels={lastWeeks(now, 12)} last="This week" unit="run" label={t('center.runs.full_runs_of_the_base_branch')} />
+    <Figure name={t('center.figures.passed_last_12_weeks')} value={Math.round((all - bad) / Math.max(1, all) * 100)} unit="%" />
+    <Bars data={f.runs} labels={lastWeeks(now, 12)} last={t('center.figures.this_week')} unit="run" label={t('center.runs.full_runs_of_the_base_branch')} />
   </Widget>;
 }
 
@@ -639,8 +647,8 @@ function ServerFullRuns({ repositoryId }: { repositoryId: string }) {
       : !read.weeks ? <p class="cc-none muted" role="status">{t('app.app.loading')}</p>
       : !all ? <None>{t('center.runs.no_full_runs')}</None>
       : <>
-        <Figure name="Passed, last 12 weeks" value={Math.round(passed / all * 100)} unit="%" />
-        <Bars data={weeks.map((week) => week.finished)} labels={labels} last="This week" unit="run" label={t('center.runs.full_runs_of_projects')} />
+        <Figure name={t('center.figures.passed_last_12_weeks')} value={Math.round(passed / all * 100)} unit="%" />
+        <Bars data={weeks.map((week) => week.finished)} labels={labels} last={t('center.figures.this_week')} unit="run" label={t('center.runs.full_runs_of_projects')} />
       </>}
   </Widget>;
 }
@@ -708,8 +716,8 @@ export function MachineWorktrees({ s }: { s: State }) {
 
 // The order below is the order on the grid: what to open, what waits, the plan, then the numbers.
 const REPO_WIDGETS: { id: string; name: string }[] = [
-  { id: 'projects', name: 'Projects' }, { id: 'needs', name: 'Open requests' }, { id: 'plan', name: 'Plan' }, { id: 'merged', name: 'Sprints merged' },
-  { id: 'runs', name: 'Full runs' }, { id: 'usage', name: 'Usage by project' }, { id: 'base', name: 'Base branch' }, { id: 'about', name: 'Checkouts' },
+  { id: 'projects', name: t('center.figures.projects') }, { id: 'needs', name: t('center.figures.open_requests') }, { id: 'plan', name: t('center.figures.plan') }, { id: 'merged', name: t('center.figures.sprints_merged') },
+  { id: 'runs', name: t('center.figures.full_runs') }, { id: 'usage', name: t('center.figures.usage_by_project') }, { id: 'base', name: t('center.figures.base_branch') }, { id: 'about', name: t('center.figures.checkouts') },
 ];
 
 function SampleRepoCenter({ s, repo: r }: { s: State; repo: Repo }) {
@@ -902,7 +910,7 @@ function byWeek(times: number[], starts: number[]): number[] {
 }
 const weekLabel = (start: number) => t('center.last_weeks.week_of_short', { short: new Date(start).toLocaleDateString('en-US', { day: 'numeric', month: 'short' }) });
 
-function WeeklyTrend({ times, now, unit, label }: { times: number[]; now: number; unit: string; label: string }) {
+function WeeklyTrend({ times, now, unit, label }: { times: number[]; now: number; unit: keyof typeof BAR_TIPS; label: string }) {
   const starts = weekStarts(now, TREND_WEEKS); const weekly = byWeek(times, starts);
   const recent = sum(weekly.slice(4)); const before = sum(weekly.slice(0, 4));
   return <>
@@ -937,7 +945,7 @@ async function readRepositorySprints(scope: SessionScope, repositoryId: Id, sign
   } catch (error) {
     expireSession(scope, error);
     // A watch cut by the deadline becomes a plain error, which `reason` shows as a server that did not answer.
-    throw late ? new Error('The first list of sprints did not arrive.') : error;
+    throw late ? new Error(t('center.labels.the_first_list_of_sprints_did_not')) : error;
   } finally {
     clearTimeout(timer);
     signal.removeEventListener('abort', stop);
@@ -968,7 +976,7 @@ function SprintsMerged({ s, r, now }: { s: State; r: Repo; now: number }) {
   const ids = new Set(trendProjects(s, r));
   const times = read.sprints.flatMap((sp) => (ids.has(sp.projectId) && sp.lane === SprintLane.DONE && sp.phaseEnteredAt ? [timestampMs(sp.phaseEnteredAt)] : []));
   return <Widget title={title}>
-    <WeeklyTrend times={times} now={now} unit={t('repositories.trends.sprint')} label={t('repositories.trends.sprints_done_in_each_week')} />
+    <WeeklyTrend times={times} now={now} unit="sprint" label={t('repositories.trends.sprints_done_in_each_week')} />
   </Widget>;
 }
 
@@ -979,7 +987,7 @@ function ProjectsMerged({ s, r, now }: { s: State; r: Repo; now: number }) {
     return merge?.state === ProjectMergeState.MERGED && merge.mergedAt ? [timestampMs(merge.mergedAt)] : [];
   });
   return <Widget title={t('repositories.trends.projects_merged')}>
-    <WeeklyTrend times={times} now={now} unit={t('repositories.trends.project')} label={t('repositories.trends.projects_merged_in_each_week')} />
+    <WeeklyTrend times={times} now={now} unit="project" label={t('repositories.trends.projects_merged_in_each_week')} />
   </Widget>;
 }
 

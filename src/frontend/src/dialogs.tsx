@@ -6,7 +6,7 @@ import { useState, useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 import { Icon, cx, followed, go, store, update, useKey } from './lib';
 import {
   usableSubscription, projectOf, repoOf, agentOf, teamOf, teamName, machineOf, subOf, byId, HARNESSES, openRequests, agentStatus, projectStatus, routeForAgent,
-  HARNESS_ORDER, PERMISSION_MODES,
+  HARNESS_ORDER, PERMISSION_MODES, stageWord,
 } from './data';
 import { homeTab } from './define';
 import * as act from './actions';
@@ -52,6 +52,13 @@ type SampleFile = GitFile & { 0?: string; 2?: { add?: number; del?: number } };
 const STOP = new Set('a an the of on in at to for and or is was were be been which what who where when how that this it its with from by my me i we our any some all was'.split(' '));
 const KIND_WORDS: Record<string, string> = { repository: 'Repository', repositories: 'Repository', repo: 'Repository', repos: 'Repository', project: 'Project', projects: 'Project', team: 'Team', teams: 'Team', agent: 'Agent', agents: 'Agent' };
 const KIND_ORDER: Record<string, number> = { Repository: 0, Project: 1, Team: 2, Agent: 3, Page: 4 };
+const KIND_LABELS = {
+  Repository: tx('dialogs.switcher.repository'),
+  Project: tx('dialogs.switcher.project'),
+  Team: tx('dialogs.switcher.team'),
+  Agent: tx('dialogs.switcher.agent'),
+  Page: tx('dialogs.switcher.page'),
+};
 const stem = (w: string) => w.replace(/(ing|ed|es|s)$/, '').replace(/(.)\1$/, '$1');
 const words = (t: string | null | undefined) => (t || '').toLowerCase().split(/[^a-z0-9]+/).filter((w) => w && !STOP.has(w));
 /** One row of the quick switcher. */
@@ -59,6 +66,7 @@ export interface SearchItem {
   kind: string; label: string; sub: string; text: string; to: string; icon?: string; mono?: boolean; note?: string; tone?: string | null;
   boost?: number; agent?: Agent; wrapOrigin?: boolean;
 }
+type SwitcherItem = SearchItem & { kind: keyof typeof KIND_LABELS };
 export function searchScore(query: string, item: Pick<SearchItem, 'label' | 'text' | 'kind'> & { boost?: number | undefined }): number {
   const qw = words(query); if (!qw.length) return 0;
   const kinds = qw.filter((w) => KIND_WORDS[w]).map((w) => KIND_WORDS[w]);
@@ -75,10 +83,10 @@ function Switcher({ s }: { s: State }) {
   const [q, setQ] = useState(''); const [i, setI] = useState(0); const list = useRef<HTMLDivElement>(null);
   const [selectedTo, setSelectedTo] = useState<string>();
   const repositoryMode = s.server.repositoryMode;
-  const all: SearchItem[] = [];
+  const all: SwitcherItem[] = [];
   const text = live.on ? mocks.searchText(s) : null;
   for (const r of s.repos) {
-    const missingRemote = live.on ? '' : s.server.repositoryMode && r.remoteOmitted ? '—' : 'No remote';
+    const missingRemote = live.on ? '' : s.server.repositoryMode && r.remoteOmitted ? '—' : tx('dialogs.switcher.no_remote');
     all.push({
       kind: 'Repository', label: r.name, sub: r.remote || missingRemote,
       text: live.on ? text.repositories[r.id] : `${r.description || ''} ${r.remote || ''}`,
@@ -87,7 +95,7 @@ function Switcher({ s }: { s: State }) {
   }
   for (const p of s.projects.filter((x) => !x.archived)) {
     const st = projectStatus(s, p); const sp = s.sprints.filter((x) => x.project === p.id);
-    all.push({ kind: 'Project', label: p.name, sub: repoOf(s, p).name, text: live.on ? text.projects[p.id] : `${repoOf(s, p).name} ${p.goal || ''} ${p.branch || ''} ${sp.map((x) => x.name + ' ' + x.goal).join(' ')}`, note: st.tone === 'warn' ? st.word : p.stage, tone: st.tone, to: `/p/${p.id}/${homeTab()}`, icon: 'kanban' });
+    all.push({ kind: 'Project', label: p.name, sub: repoOf(s, p).name, text: live.on ? text.projects[p.id] : `${repoOf(s, p).name} ${p.goal || ''} ${p.branch || ''} ${sp.map((x) => x.name + ' ' + x.goal).join(' ')}`, note: st.tone === 'warn' ? st.word : stageWord(p.stage), tone: st.tone, to: `/p/${p.id}/${homeTab()}`, icon: 'kanban' });
   }
   for (const a of s.agents) {
     const p = projectOf(s, a.project); if (!p || p.archived) continue; const st = agentStatus(s, a); const t = a.team && teamOf(s, a.team);
@@ -101,16 +109,16 @@ function Switcher({ s }: { s: State }) {
   // The pages are those that the sidebar links in this workspace, Usage and Workflows among them (issue 1551).
   const usagePage = s.server.agentMode ? usageOffered() : !live.on;
   const workflowsPage = live.on || !s.server.repositoryMode;
-  const pages: [string, string, string][] = [['/home', 'Home', 'house'], ['/projects', tx('dialogs.switcher.all_projects'), 'table-2'], ['/machines', 'Machines', 'server'], ['/harnesses', 'Harnesses', 'key-round'],
-    ...(usagePage ? [['/usage', 'Usage', 'gauge'] as [string, string, string]] : []), ...(workflowsPage ? [['/workflows', 'Workflows', 'workflow'] as [string, string, string]] : []),
-    ['/notifications', 'Notifications', 'smartphone'], ['/settings', tx('dialogs.switcher.service_settings'), 'settings']];
+  const pages: [string, string, string][] = [['/home', tx('dialogs.switcher.home'), 'house'], ['/projects', tx('dialogs.switcher.all_projects'), 'table-2'], ['/machines', tx('dialogs.switcher.machines'), 'server'], ['/harnesses', tx('dialogs.switcher.harnesses'), 'key-round'],
+    ...(usagePage ? [['/usage', tx('dialogs.switcher.usage'), 'gauge'] as [string, string, string]] : []), ...(workflowsPage ? [['/workflows', tx('dialogs.switcher.workflows'), 'workflow'] as [string, string, string]] : []),
+    ['/notifications', tx('dialogs.switcher.notifications'), 'smartphone'], ['/settings', tx('dialogs.switcher.service_settings'), 'settings']];
   for (const [to, label, icon] of pages) all.push({ kind: 'Page', label, sub: '', text: '', to, icon });
   if (s.server.agentMode) for (const id of HARNESS_ORDER) {
     all.push({ kind: 'Page', label: HARNESSES[id]?.name ?? id, sub: '', text: tx('service.harnesses.harnesses'), to: `/harnesses?harness=${id}`, icon: 'key-round' });
   }
   const ql = q.trim();
   const found = ql
-    ? all.map((x): [number, SearchItem] => [searchScore(ql, x), x]).filter(([n]) => n > 0).sort((a, b) => b[0] - a[0] || KIND_ORDER[a[1].kind]! - KIND_ORDER[b[1].kind]!).map(([, x]) => x)
+    ? all.map((x): [number, SwitcherItem] => [searchScore(ql, x), x]).filter(([n]) => n > 0).sort((a, b) => b[0] - a[0] || KIND_ORDER[a[1].kind]! - KIND_ORDER[b[1].kind]!).map(([, x]) => x)
     : all.filter((x) => x.kind === 'Repository' || x.kind === 'Project' || (x.kind === 'Agent' && x.tone === 'warn'));
   const limit = 14;
   const watchedIndex = repositoryMode ? found.findIndex((x) => x.to === selectedTo) : -1;
@@ -146,7 +154,7 @@ function Switcher({ s }: { s: State }) {
       <div class="search" style="padding:10px 12px;border-bottom:1px solid var(--color-line)">
         <Icon name="search" size={16} class="faint" />
         <input autofocus class="input lg" style="border:0;box-shadow:none;padding-left:34px;font-size:var(--text-lg)" placeholder={tx('dialogs.switcher.search_repositories_projects_and_agents')} aria-label={tx('dialogs.switcher.find_project_or_agent')} value={q} onInput={(e) => search(e.currentTarget.value)} onKeyDown={key} ref={(el) => { el && setTimeout(() => el.focus(), 0); }} />
-        <kbd>Esc</kbd>
+        <kbd>{tx('terminal.keyboard.esc')}</kbd>
       </div>
       <div ref={list} style="overflow:auto;padding:4px;max-height:min(52vh,460px)" role="listbox">
         {shown.length === 0 && <div class="empty" data-empty><strong>{tx('dialogs.switcher.nothing_matches_q', { q })}</strong></div>}
@@ -160,12 +168,12 @@ function Switcher({ s }: { s: State }) {
           {x.note && <span class={cx(x.tone === 'warn' && 'warn-text', x.tone === 'error' && 'error-text', !x.tone && 'faint')} style="font-size:var(--text-sm)">
             {x.note}
           </span>}
-          <span class="faint" style="font-size:var(--text-xs);width:64px;text-align:right">{x.kind}</span>
+          <span class="faint" style="font-size:var(--text-xs);width:64px;text-align:right">{KIND_LABELS[x.kind]}</span>
         </button>)}
       </div>
       <div class="dialog-foot" style="justify-content:flex-start;color:var(--color-muted);font-size:var(--text-sm);padding-block:8px">
         <span class="row">{tx('dialogs.switcher.code_2_move', { code: <kbd>↑</kbd>, code_2: <kbd>↓</kbd> })}</span>
-        <span class="row">{tx('dialogs.switcher.code_open', { code: <kbd>Enter</kbd> })}</span>
+        <span class="row">{tx('dialogs.switcher.code_open', { code: <kbd>{tx('dialogs.switcher.enter')}</kbd> })}</span>
       </div>
     </div>
   </div>;
@@ -564,14 +572,14 @@ function RealNewProject({ s, d }: DialogProps) {
           {!m && <option value="" />}
           {s.machines.map((x) => <option value={x.id} disabled={x.status !== 'online'}>
             {x.name}
-            {x.status !== 'online' ? tx('dialogs.real_new_project.offline') : x.here ? tx('dialogs.real_new_project.this_computer') : ''}
+            {x.status !== 'online' ? (" " + tx('dialogs.real_new_project.offline')) : x.here ? (" " + tx('dialogs.real_new_project.this_computer')) : ''}
           </option>)}
         </select>
       </div>
       <div class="field new-project-row">
         <label for="np-repo">{tx('dialogs.real_new_project.repository')}</label>
         <select id="np-repo" class="select" value={repo} onChange={(e) => edit({ repo: e.currentTarget.value })}>
-          {s.repos.map((x) => <option value={x.id}>{x.name}{m && !x.folders[clientId] ? tx('dialogs.real_new_project.not_on_name', { name: m.name }) : ''}</option>)}
+          {s.repos.map((x) => <option value={x.id}>{x.name}{m && !x.folders[clientId] ? (" " + tx('dialogs.real_new_project.not_on_name', { name: m.name })) : ''}</option>)}
           <option value={NEW_REPOSITORY}>{tx('dialogs.real_new_project.new_repository')}</option>
         </select>
       </div>
@@ -582,7 +590,7 @@ function RealNewProject({ s, d }: DialogProps) {
     </div>}
     <div class="field new-project-row">
       <label for="np-merge">{tx('repositories.code.merge_into')}</label>
-      <input id="np-merge" class="input mono" value={mergeTarget} placeholder={r?.main || 'main'} autocomplete="off" spellcheck={false}
+      <input id="np-merge" class="input mono" value={mergeTarget} placeholder={r?.main || tx('dialogs.real_new_project.main')} autocomplete="off" spellcheck={false}
         onInput={(e) => edit({ mergeTarget: e.currentTarget.value })} />
     </div>
     {!hasRepo && r && m && <div class="callout warn" style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
@@ -601,11 +609,11 @@ function RealNewProject({ s, d }: DialogProps) {
         <Menu class="pick" label={tx('dialogs.real_new_project.harness')} disabled={!options.length} trigger={trigger(harnessName)} items={options.map((c) => (
           { label: harnessLabel(c.harness), checked: c.harness === harness, onSelect: () => { if (c.harness !== harness) pickLead({ harness: c.harness }); } }
         ))} />
-        <Menu class="pick" label={tx('dialogs.real_new_project.model')} disabled={!canChooseModel} trigger={trigger(shown(models, lead.modelId, lead.modelLabel, 'Model'))} items={[
+        <Menu class="pick" label={tx('dialogs.real_new_project.model')} disabled={!canChooseModel} trigger={trigger(shown(models, lead.modelId, lead.modelLabel, tx('dialogs.lead_setup.model')))} items={[
           { label: tx('dialogs.real_new_project.harness_default'), checked: lead.modelId === undefined, onSelect: () => pickLead(sameHarness) },
           ...models.map((o) => ({ label: o.label || o.id, checked: o.id === lead.modelId, onSelect: () => pickLead({ ...sameHarness, modelId: o.id, modelLabel: o.label || o.id }) })),
         ]} />
-        <Menu class="pick" label={tx('dialogs.real_new_project.effort')} disabled={!description || !efforts.length} trigger={trigger(shown(efforts, lead.effortId, lead.effortLabel, 'Effort'))} items={[
+        <Menu class="pick" label={tx('dialogs.real_new_project.effort')} disabled={!description || !efforts.length} trigger={trigger(shown(efforts, lead.effortId, lead.effortLabel, tx('dialogs.lead_setup.effort')))} items={[
           { label: tx('dialogs.real_new_project.harness_default'), checked: lead.effortId === undefined, onSelect: () => pickLead({ ...lead, effortId: undefined, effortLabel: undefined }) },
           ...efforts.map((o) => ({ label: o.label || o.id, checked: o.id === lead.effortId, onSelect: () => pickLead({ ...lead, effortId: o.id, effortLabel: o.label || o.id }) })),
         ]} />
@@ -675,14 +683,14 @@ function CompatibilityNewProject({ s, d }: DialogProps) {
           {repositoryMode && !machine && <option value="" />}
           {s.machines.filter((x) => !live.on || x.id === 'local').map((x) => <option value={x.id} disabled={x.status !== 'online'}>
             {x.name}
-            {x.status !== 'online' ? tx('dialogs.compatibility_new_project.offline') : x.here ? tx('dialogs.compatibility_new_project.this_computer') : ''}
+            {x.status !== 'online' ? (" " + tx('dialogs.compatibility_new_project.offline')) : x.here ? (" " + tx('dialogs.compatibility_new_project.this_computer')) : ''}
           </option>)}
         </select>
       </div>
       <div class="field new-project-row">
         <label for="np-repo">{tx('dialogs.compatibility_new_project.repository')}</label>
         <select id="np-repo" class="select" value={repo} onChange={(e) => { setRepo(e.currentTarget.value); setUnavailable(false); }}>
-          {s.repos.map((x) => <option value={x.id}>{x.name}{m && !x.folders[machine] ? tx('dialogs.compatibility_new_project.not_on_name', { name: m.name }) : ''}</option>)}
+          {s.repos.map((x) => <option value={x.id}>{x.name}{m && !x.folders[machine] ? (" " + tx('dialogs.compatibility_new_project.not_on_name', { name: m.name })) : ''}</option>)}
           <option value="__new">{tx('dialogs.compatibility_new_project.new_repository')}</option>
         </select>
       </div>
@@ -799,7 +807,7 @@ function MergeReview({ s, d }: DialogProps) {
       </button>
     </>}>
     <p class="mg-brief">{r.brief || r.body}</p>
-    {r.notice && <p class="mg-notice">{tx('dialogs.merge_review.user_visible_change', { b: (children) => <b>{children}</b> })}{r.notice}</p>}
+    {r.notice && <p class="mg-notice">{<>{tx('dialogs.merge_review.user_visible_change', { b: (children) => <b>{children}</b> })}{" "}</>}{r.notice}</p>}
     {r.delivery && <p class="mg-brief">
       {r.delivery.mode === 'github' ? <>
       {tx('dialogs.merge_review.github_pull_request_a_state', { a: <a class="link" href={r.delivery.url} target="_blank" rel="noopener noreferrer">#{r.delivery.number}</a>, state: r.delivery.state })}
@@ -839,7 +847,7 @@ function MergeReview({ s, d }: DialogProps) {
         <td class="num success-text">{add === '' ? '' : '+' + add}</td>
         <td class="num error-text">{del === '' ? '' : '−' + del}</td>
       </tr>)}
-          {ev.files > files.length && <tr><td class="muted">{files.length ? tx('dialogs.merge_review.and') : ''}{ev.files - files.length}{files.length ? tx('dialogs.merge_review.more') : tx('dialogs.merge_review.files')}</td><td /><td /></tr>}
+          {ev.files > files.length && <tr><td class="muted">{files.length ? (tx('dialogs.merge_review.and') + " ") : ''}{ev.files - files.length}{files.length ? (" " + tx('dialogs.merge_review.more')) : (" " + tx('dialogs.merge_review.files'))}</td><td /><td /></tr>}
         </tbody>
       </table>
     </div>
@@ -874,8 +882,8 @@ function SignIn({ s, d }: DialogProps) {
       {`you@${m.name.toLowerCase()} ~ $ ${cmd}\n`}
       {tx('dialogs.sign_in.open_this_link_in_a_browser')}
       <span style="color:var(--color-term-amber)">{tx('dialogs.sign_in.qtrx_7h2m')}</span>
-      {step >= 1 ? tx('dialogs.sign_in.waiting_for_the_browser_2') : ''}
-      {step >= 2 ? <>{tx('dialogs.sign_in.signed_in_as_owner_example_com', { span: (children) => <span style="color:var(--color-term-green)">{children}</span>, name: m.name.toLowerCase() })}</> : ''}
+      {step >= 1 ? ("\n\n" + tx('dialogs.sign_in.waiting_for_the_browser_2')) : ''}
+      {step >= 2 ? <>{<>{tx('dialogs.sign_in.signed_in_as_owner_example_com', { span: (children) => <span style="color:var(--color-term-green)">{children}</span>, name: m.name.toLowerCase() })}{" "}</>}</> : ''}
     </pre>
   </Dialog>;
 }

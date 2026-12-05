@@ -20,9 +20,9 @@
 //
 // The script never guesses silently. A string that it cannot convert safely, or that it is not sure
 // is a screen text, goes into the report with its file, line, text and reason. `--dry-run` writes
-// nothing except the report. `--verify` re-plans the targets from the base revision and checks that
-// the files on disk are exactly the plan, and that every string the plan moved stands in the catalog
-// exactly as it stood in the source.
+// nothing except the report. `--verify` checks the working tree for uncatalogued texts and catalog
+// entries with edge whitespace. With `--base`, it re-plans the targets from that revision and checks
+// that the files on disk are exactly the plan and that the catalog matches the original strings.
 //
 // Two environment variables help a person who changes the script. TEXTS_EXTRACT_DEBUG=1 stops at the
 // first error inside a file instead of reporting it, and prints the fragments of a failed check in
@@ -62,9 +62,12 @@ const EXCLUDED = [
 const SAMPLE_DECLARATIONS = [
   { file: 'actions.ts', names: ['ACTIVITY'] },
   { file: 'define.ts', names: ['EFFECTS'] },
+  { file: 'screens/auth.tsx', names: ['CODES'] },
   { file: 'screens/design.tsx', names: ['Demo'] },
-  { file: 'screens/git.tsx', names: ['POOL'] },
-  { file: 'screens/terminal.tsx', names: ['VimScreen'] },
+  { file: 'screens/git.tsx', names: ['DIFFS', 'POOL', 'synth'] },
+  { file: 'screens/mocks.tsx', names: ['seedMocks'] },
+  { file: 'screens/service.tsx', names: ['seedService'] },
+  { file: 'screens/terminal.tsx', names: ['promptLine', 'testSteps', 'HELP', 'LOG', 'gitCmd', 'exec', 'vimKey', 'ensure', 'VimScreen'] },
   { file: 'screens/workflow.tsx', names: ['seedWorkflow'] },
 ];
 
@@ -73,7 +76,12 @@ const SAMPLE_DECLARATIONS = [
  * They stay in the code until the contract carries a code for each sentence.
  */
 const PROTOCOL = [
+  { file: 'live/terminal.tsx', names: ['OUTPUT_ELSEWHERE'] },
   { file: 'server/agent-copy.ts', names: ['agentRefusals', 'notTaken'] },
+  { file: 'server/attachments.ts', names: ['attachmentRefusals'] },
+  { file: 'server/checkouts.ts', names: ['SENTENCES'] },
+  { file: 'server/folders.ts', names: ['folderRefusals', 'folderWait'] },
+  { file: 'server/requests.ts', names: ['requestRefusals'] },
 ];
 
 /**
@@ -84,6 +92,55 @@ const PROTOCOL = [
 const DECISIONS = [
   { file: 'server/agent-copy.ts', name: 'refused', decision: 'move', why: 'the website writes this sentence; it is compared only with what this file returns' },
   { file: 'server/agent-copy.ts', name: 'noAnswer', decision: 'move', why: 'the website writes this sentence; it is compared only with what this file returns' },
+  { file: 'agent-files.tsx', within: 'skillTemplate', decision: 'keep', why: 'initial contents of a new skill file' },
+  { file: 'dialogs.tsx', within: 'signIn', decision: 'keep', why: 'the command and prompt of the simulated terminal', match: /^(codex login|claude \/login|`you@)/ },
+  { file: 'harnesses.tsx', decision: 'keep', why: 'shell commands assembled for the clipboard', match: /^(?:'unzip |'tar -xf |'curl --fail |'echo ")/ },
+  { file: 'screens/harness-catalog.tsx', decision: 'keep', why: 'shell commands assembled for the clipboard', match: /^`(?:npm install |curl --fail |echo "|unzip |tar --extract )/ },
+  { file: 'server/client-installer.ts', within: 'installCommand', decision: 'keep', why: 'shell commands and flags for the client installer' },
+  { file: 'server/client-installer.ts', within: 'joinCommand', decision: 'keep', why: 'the shell command that pairs a machine' },
+  { file: 'signins.tsx', decision: 'keep', why: 'shell commands that start a harness sign-in', match: /^(?:claude setup-token|codex login --device-auth|agy acp --login --disable-telemetry|agent login)$/ },
+  { file: 'screens/auth.tsx', text: 'K4TZ-9PLW', decision: 'keep', why: 'a sample device code' },
+  { file: 'screens/auth.tsx', text: "harness + '\\n' + id", decision: 'keep', why: 'a compound identifier for a model choice' },
+  { file: 'screens/service.tsx', text: "harness + '\\n' + model", decision: 'keep', why: 'a compound identifier for a model choice' },
+  { file: 'live/chat.ts', decision: 'keep', why: 'event identifiers from the engine', match: /^(?:PermissionRequested|QuestionAsked|TurnEnded|SessionOpened)$/ },
+  { file: 'server/agent-actions.ts', text: 'Lgtm-Request-Key', decision: 'keep', why: 'the request key header' },
+  { file: 'server/agent-thread.ts', text: 'AbortError', decision: 'keep', why: 'the DOM exception name' },
+  { file: 'server/work-records.ts', text: 'CreatePost', decision: 'keep', why: 'the procedure name stored with a replay' },
+  { file: 'server/work-records.ts', text: 'service:LGTM Studio', decision: 'keep', why: 'the synthetic author identifier' },
+  { file: 'tool-output.tsx', text: 'File: ', decision: 'keep', why: 'the prefix the tool puts in an edit preview' },
+  { file: 'screens/browser.tsx', decision: 'keep', why: 'iframe sandbox permission tokens', match: /^allow-scripts allow-/ },
+  { file: 'screens/service.tsx', decision: 'keep', why: 'example Uniform Resource Locators for address inputs', match: /^https:\/\/(?:ntfy\.example\.com|lgtm\.home\.example)$/ },
+  { file: 'lib.tsx', text: '.tabrow, .sidebar, .crumbs, .wf-nav, .view-tabs', decision: 'keep', why: 'a selector for rows that scroll sideways' },
+  { file: 'ui.tsx', text: '.tabrow [data-tip]', decision: 'keep', why: 'a selector for tab tooltips' },
+  { file: 'screens/design.tsx', text: ':root {', decision: 'keep', why: 'the syntax of a stylesheet exported by the design page' },
+  { file: 'screens/git.tsx', decision: 'keep', why: 'the hunk header format of a unified diff', match: /^`@@ / },
+  { file: 'screens/workflow.tsx', decision: 'keep', why: 'example test commands in the workflow fixture', match: /^(?:pnpm check|pnpm test --related|> pnpm build|`> \$\{cmd\}`)$/ },
+  { file: 'screens/workflow.tsx', decision: 'keep', why: 'a stable end-result statement identifier', match: /^`E\$\{statement\.number\}`$/ },
+  { file: 'screens/workflow.tsx', decision: 'keep', why: 'a simulated test failure line', match: /^`  ✕ / },
+  { file: 'dialogs.tsx', decision: 'keep', why: 'stop words the switcher ignores when ranking search results', match: /^a an the of on in at / },
+  { file: 'dialogs.tsx', within: 'KIND_WORDS', decision: 'keep', why: 'search categories used to rank results' },
+  { file: 'editor.tsx', within: 'look', decision: 'keep', why: 'CodeMirror stylesheet values' },
+  { file: 'screens/project.tsx', text: '4px 20px 48px', decision: 'keep', why: 'stylesheet padding' },
+  { file: 'actions.ts', decision: 'keep', why: 'sample sprint and stage identifiers stored in state', match: /^(?:Done|Define|Design)$/ },
+  { file: 'define.ts', decision: 'keep', why: 'sample stage identifiers stored in state', match: /^(?:Design|Build|Plan)$/ },
+  { file: 'screens/chat.tsx', text: 'In progress', decision: 'keep', why: 'the sprint lane used to select active work' },
+  { file: 'screens/center.tsx', text: 'In progress', decision: 'keep', why: 'the sprint lane used to select active work' },
+  { file: 'screens/workflow.tsx', text: 'In progress', decision: 'keep', why: 'the sprint lane used to select active work' },
+  { file: 'screens/project.tsx', text: 'In progress', decision: 'keep', why: 'the selected sprint lane identifier' },
+  { file: 'screens/mission.tsx', decision: 'keep', why: 'sample stages used to choose the next view', match: /^(?:Design|Plan)$/ },
+  { file: 'screens/mocks.tsx', text: 'Plan', decision: 'keep', why: 'the stage used when advancing the sample project' },
+  { file: 'server/agent-records.ts', text: 'Define', decision: 'keep', why: 'the sample stage identifier used for a newly watched project' },
+  { file: 'server/work-records.ts', within: 'SERVER_LANES', decision: 'keep', why: 'the lane identifiers that the board uses to sort and move sprints' },
+  { file: 'server/work-records.ts', within: 'LANE_COLUMN', decision: 'keep', why: 'the existing board lane identifiers for the server enum' },
+  { file: 'server/work-records.ts', within: 'PRIORITY_VALUE', decision: 'keep', why: 'the existing sort and stylesheet identifiers for the server enum' },
+  { file: 'server/work-records.ts', text: 'Medium', decision: 'keep', why: 'the default priority identifier for a sprint' },
+  { file: 'screens/service.tsx', decision: 'keep', why: 'effort and permission values stored in the sample configuration', match: /^(?:Medium|High|Full access)$/ },
+  { file: 'screens/terminal.tsx', within: 'KEYS', decision: 'keep', why: 'the keyboard event keys sent to the terminal' },
+  { file: 'screens/terminal.tsx', text: 'tc-bl tc-b', decision: 'keep', why: 'terminal output stylesheet classes' },
+  { file: 'screens/terminal.tsx', text: 'btn primary', decision: 'keep', why: 'button stylesheet classes' },
+  { file: 'live/terminal.tsx', decision: 'keep', why: 'button stylesheet classes', match: /^btn (?:primary|sm)$/ },
+  { file: 'terminal-launch.tsx', text: 'btn sm', decision: 'keep', why: 'the default button stylesheet classes' },
+  { file: 'ui.tsx', name: 'sample', decision: 'keep', why: 'example output of the mock review tool' },
 ];
 
 /** Attributes and component properties that a person reads or hears. */
@@ -108,8 +165,10 @@ const CODE_CALLS = new Set([
   'addEventListener', 'removeEventListener', 'dispatchEvent', 'matchMedia', 'setAttribute', 'getAttribute',
   'removeAttribute', 'hasAttribute', 'getItem', 'setItem', 'removeItem', 'postMessage', 'getModifierState',
   'add', 'remove', 'toggle', 'contains', 'has', 'get', 'set', 'delete', 'startsWith', 'endsWith', 'split',
-  'replace', 'replaceAll', 'padStart', 'padEnd', 'join', 'request', 'busy', 'run', 'persist', 'Icon',
+  'replace', 'replaceAll', 'padStart', 'padEnd', 'join', 'request', 'busy', 'run', 'persist', 'Icon', 'useMedia',
 ]);
+/** These properties take stylesheet values. */
+const CSS_KEYS = new Set(['flex', 'gridTemplateColumns', 'gridTemplateRows', 'width', 'height', 'padding', 'margin', 'border', 'borderBottom', 'borderTop', 'outline']);
 /** Elements that sit inside a line of text. */
 const INLINE = new Set(['b', 'strong', 'i', 'em', 'span', 'small', 'mark', 's', 'u', 'sub', 'sup', 'abbr', 'q', 'a', 'time', 'code', 'kbd', 'samp']);
 /** Elements whose content is a literal, such as a command or an address, and stays in the code. */
@@ -127,7 +186,6 @@ const option = (name) => { const i = args.indexOf(name); if (i < 0) return undef
 const dryRun = flag('--dry-run');
 const verify = flag('--verify');
 const baseGiven = option('--base');
-const base = baseGiven || 'HEAD';
 const reportPath = option('--report');
 if (args.some((a) => a.startsWith('--'))) fail(`Unknown option ${args.find((a) => a.startsWith('--'))}.`);
 if (baseGiven && !verify && !dryRun) fail('--base reads the files from a revision, so it needs --verify or --dry-run.');
@@ -170,11 +228,11 @@ const { TypeFlags: F } = await load('typescript/unstable/sync');
 
 /** The base revision of each file in --verify, which the compiler reads instead of the disk. */
 const overrides = new Map();
-if (verify || baseGiven) {
+if (baseGiven) {
   for (const tg of work) {
     const path = relative(ROOT, tg.file);
-    try { overrides.set(tg.file, execFileSync('git', ['show', `${base}:${path}`], { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 26 })); }
-    catch { fail(`${path} is not in revision ${base}.`); }
+    try { overrides.set(tg.file, execFileSync('git', ['show', `${baseGiven}:${path}`], { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 26 })); }
+    catch { fail(`${path} is not in revision ${baseGiven}.`); }
   }
 }
 const useOS = serverFS.useOS;
@@ -193,7 +251,8 @@ const checker = project.checker;
 // ---- the catalog --------------------------------------------------------------------------------
 
 const catalog = existsSync(CATALOG) ? JSON.parse(readFileSync(CATALOG, 'utf8')) : {};
-const catalogBefore = JSON.stringify(sortKeys(catalog));
+const catalogBefore = JSON.stringify(catalog);
+const catalogOnDisk = structuredClone(catalog);
 /** Keys given out in this run, so two new texts never share a key by accident. */
 const taken = new Set(Object.keys(catalog));
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -342,6 +401,7 @@ function planFile(tg) {
 
   function visit(n) {
     if (!n) return;
+    if (keepByDecision(n)) return;
     switch (n.kind) {
       case K.ImportDeclaration: case K.ExportDeclaration: case K.ImportEqualsDeclaration:
       case K.TypeAliasDeclaration: case K.InterfaceDeclaration: case K.EnumDeclaration:
@@ -379,7 +439,7 @@ function planFile(tg) {
         const key = propName(n.name);
         if (n.name.kind === K.ComputedPropertyName) visit(n.name.expression);
         if (TEXT_KEYS.has(key)) return textExpr(n.initializer);
-        if (CODE_KEYS.has(key)) return nonText(n.initializer);
+        if (CODE_KEYS.has(key) || CSS_KEYS.has(key)) return nonText(n.initializer);
         return visit(n.initializer);
       }
       case K.VariableDeclaration: {
@@ -414,18 +474,26 @@ function planFile(tg) {
   /** An operand of a comparison. A sentence there is a sentence that some other value is checked against. */
   function compare(n) {
     const s = strip(n);
+    if (keepByDecision(s)) return;
     if (isStr(s)) { if (TEXT_SHAPES.has(shape(s.text))) say(s, s.text, 'compared with another value; it may be a sentence that the server sends'); else keep(s, s.text, 'compared value'); return; }
     visit(n);
   }
 
   function errorText(n) {
     const s = strip(n);
+    if (keepByDecision(s)) return;
     if (isStr(s) || s.kind === K.TemplateExpression) { const v = isStr(s) ? s.text : src(s); if (!CODE_SHAPES.has(shape(literalOf(s)))) say(s, v, 'error message; it reaches a screen only if a caller shows it'); else keep(s, v, 'error code'); return; }
     visit(n);
   }
 
   function protocol(n) {
-    (function walk(x) { if (isStr(x)) say(x, x.text, 'server sentence: the website compares it with what the server sends', 'protocol'); else x.forEachChild(walk); })(n);
+    (function walk(x) {
+      if (isStr(x)) say(x, x.text, 'server sentence: the website compares it with what the server sends', 'protocol');
+      else if (x.kind === K.CallExpression && calleeName(x) === callName && isStr(x.arguments[0])) {
+        const value = catalog[x.arguments[0].text];
+        if (typeof value === 'string') say(x, value, 'server sentence: the website compares it with what the server sends', 'protocol');
+      } else x.forEachChild(walk);
+    })(n);
   }
 
   /** Strings whose position does not say whether they are texts: their shape and their name decide. */
@@ -433,8 +501,11 @@ function planFile(tg) {
     const lit = literalOf(n);
     const sh = shape(lit);
     const name = declName(n);
-    const decision = decide(n, name);
-    if (decision === 'keep') return keep(n, isStr(n) ? n.text : src(n), 'kept by a decision');
+    const decision = decide(n, name)?.decision;
+    if (!isStr(n) && decision !== 'move') {
+      const parts = templatePieces(n);
+      if (parts.ok && !hasLetters(parts.list)) return keep(n, src(n), 'values joined by spacing or punctuation');
+    }
     if (CODE_SHAPES.has(sh) && decision !== 'move') return keep(n, isStr(n) ? n.text : src(n), `not a text by shape (${sh})`);
     if (name && compared.has(name) && decision !== 'move' && isDirectInit(n)) return say(n, isStr(n) ? n.text : src(n), 'compared with another value; it may be a sentence that the server sends');
     if (decision === 'move' || TEXT_SHAPES.has(sh) || (HINTED_SHAPES.has(sh) && textName(name))) return textExpr(n, { decided: true });
@@ -444,11 +515,22 @@ function planFile(tg) {
   }
 
   function decide(n, name) {
-    const s = isStr(n) ? n.text : undefined;
-    const d = decisions.find((x) => (x.name && x.name === name && isDirectInit(n)) || (x.text !== undefined && x.text === s));
-    return d?.decision;
+    const s = isStr(n) ? n.text : src(n);
+    return decisions.find((d) =>
+      (!d.within || snake(d.within) === scopeName(n)) &&
+      (!d.name || d.name === name) &&
+      (d.text === undefined || d.text === s) &&
+      (!d.match || d.match.test(s)),
+    );
   }
   const isDirectInit = (n) => { const p = n.parent; return p && p.kind === K.VariableDeclaration && strip(p.initializer) === n; };
+  function keepByDecision(n) {
+    if (!isStr(n) && n.kind !== K.TemplateExpression && n.kind !== K.BinaryExpression) return false;
+    const d = decide(n, declName(n));
+    if (d?.decision !== 'keep') return false;
+    keep(n, isStr(n) ? n.text : src(n), d.why);
+    return true;
+  }
 
   /** An object of strings, such as a map from a state to its word, or an array of strings. */
   function stringGroup(node, name) {
@@ -457,7 +539,8 @@ function planFile(tg) {
       if (node.properties.length < 2) return false;
       for (const p of node.properties) {
         // An object with a property named like `label` or `icon` is a record, not a map of texts.
-        if (p.kind !== K.PropertyAssignment || (p.name.kind !== K.ComputedPropertyName && (TEXT_KEYS.has(propName(p.name)) || CODE_KEYS.has(propName(p.name))))) return false;
+        if (p.kind !== K.PropertyAssignment || (p.name.kind !== K.ComputedPropertyName &&
+            (TEXT_KEYS.has(propName(p.name)) || CODE_KEYS.has(propName(p.name)) || CSS_KEYS.has(propName(p.name))))) return false;
         const init = strip(p.initializer);
         if (isStr(init)) entries.push({ node: init, member: propName(p.name), prop: p });
         else if (init.kind === K.ArrayLiteralExpression && init.elements.length > 0 && init.elements.every((e) => isStr(e))) init.elements.forEach((e) => entries.push({ node: e, member: propName(p.name), prop: p, tuple: true }));
@@ -476,8 +559,8 @@ function planFile(tg) {
     entries.forEach((e) => { if (e.member) perMember.set(e.member, (perMember.get(e.member) || 0) + 1); });
     entries.forEach((e, i) => {
       const s = shapes[i];
-      const decision = decide(e.node, null);
-      if (decision === 'keep') return keep(e.node, e.node.text, 'kept by a decision');
+      if (keepByDecision(e.node)) return;
+      const decision = decide(e.node, null)?.decision;
       if (CODE_SHAPES.has(s) && decision !== 'move') return keep(e.node, e.node.text, `not a text by shape (${s})`);
       const textual = decision === 'move' || TEXT_SHAPES.has(s) || (HINTED_SHAPES.has(s) && (hinted || evidence));
       if (!textual) return say(e.node, e.node.text, s === 'lower' ? 'lower-case words in a group of strings' : 'a capitalised word in a group of strings without other texts');
@@ -493,6 +576,7 @@ function planFile(tg) {
   function textExpr(n, opts = {}) {
     if (!n) return;
     const s = strip(n);
+    if (keepByDecision(s)) return;
     switch (s.kind) {
       case K.StringLiteral: case K.NoSubstitutionTemplateLiteral: {
         if (s.text === '') return;
@@ -1074,7 +1158,7 @@ function withImport(plan, body) {
 
 const outputs = plans.map((plan) => ({ plan, next: withImport(plan, applyEdits(plan.text, plan.edits)) }));
 
-if (verify) {
+if (verify && baseGiven) {
   let problems = 0, fragments = 0, messages = 0;
   const problem = (m) => { problems++; console.error(`verify: ${m}`); };
   const disk = JSON.parse(readFileSync(CATALOG, 'utf8'));
@@ -1110,6 +1194,19 @@ if (verify) {
     }
   }
   console.log(`verify: ${outputs.length} files, ${messages} converted texts, ${fragments} source strings checked against the catalog, ${problems} problems`);
+  process.exit(problems ? 1 : 0);
+}
+
+if (verify) {
+  const pending = report.filter((row) => row.kind !== 'protocol');
+  for (const row of pending) console.error(`verify: ${row.file}:${row.line}: ${row.reason}: ${JSON.stringify(row.text)}`);
+  const whitespace = Object.entries(catalogOnDisk).filter(([, value]) =>
+    (typeof value === 'string' ? [value] : Object.values(value)).some((text) => text !== text.trim()),
+  );
+  for (const [key] of whitespace) console.error(`verify: ${key}: text has leading or trailing whitespace`);
+  const conversions = [...stats.values()].reduce((total, stat) => total + stat.sites, 0);
+  const problems = conversions + pending.length + whitespace.length;
+  console.log(`verify: ${outputs.length} files, ${conversions} pending conversions, ${pending.length} unexplained strings, ${whitespace.length} entries with edge whitespace`);
   process.exit(problems ? 1 : 0);
 }
 
@@ -1202,8 +1299,8 @@ function composed(segment, frags) {
 let changedFiles = 0;
 if (!dryRun) {
   for (const { plan, next } of outputs) if (next !== plan.text) { writeFileSync(plan.tg.file, next); changedFiles++; }
-  const after = JSON.stringify(sortKeys(catalog));
-  if (after !== catalogBefore || !existsSync(CATALOG)) writeFileSync(CATALOG, JSON.stringify(sortKeys(catalog), null, 2) + '\n');
+  const after = JSON.stringify(catalog);
+  if (after !== catalogBefore || !existsSync(CATALOG)) writeFileSync(CATALOG, JSON.stringify(catalog, null, 2) + '\n');
   if (!changedFiles && after === catalogBefore) console.log('texts-extract: no change.');
 }
 

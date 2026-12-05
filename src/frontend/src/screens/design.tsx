@@ -4,7 +4,7 @@
 import { useState, useEffect, useLayoutEffect, useMemo, useRef } from 'preact/hooks';
 import { DesignGroup, type DesignFile, type DesignFlow } from '@lgtm/api/mockups';
 import { timestampMs } from '@bufbuild/protobuf/wkt';
-import { Icon, cx, update, go, swap, href, ago, useNow, plural, clamp, FRAMED, live, refuse, uid } from '../lib';
+import { Icon, cx, update, go, swap, href, ago, useNow, clamp, FRAMED, live, refuse, uid } from '../lib';
 import { ICONS } from '../icons';
 import { byId, agentOf, projectOf, routeForAgent } from '../data';
 import * as act from '../actions';
@@ -78,18 +78,18 @@ export function ZoomControls({ c }: { c: CanvasState }) {
 interface FlowFrame { screen: string; state: string | null; addr: string | null }
 const F = (screen: string, state: string | null, addr: string | null): FlowFrame => ({ screen, state, addr });
 const FLOWS: [string, FlowFrame[]][] = [
-  [tx('design.flows.sign_in_and_setup'), [F('Login', null, '/login'), F('Login', 'Rejected', '/login?session=rejected'), F('Login', tx('design.flows.session_expired'), '/login?session=expired'), F('Login', tx('design.flows.service_unavailable'), '/login?session=unavailable'), F('Login', tx('design.flows.insecure_connection'), '/login?insecure=1'),
-    F(tx('design.flows.first_run'), 'Harnesses', '/setup'), F(tx('design.flows.first_run'), 'Repository', null), F(tx('design.flows.first_run'), tx('design.flows.first_project'), null)]],
-  ['Home', [F('Home', null, '/home'), F('Home', 'Questions', '/home/questions'), F(tx('design.flows.all_projects'), null, '/projects'), F(tx('design.flows.bell_menu'), null, null), F('Switcher', null, null)]],
-  ['Project', [F('Board', null, '/p/console/board'), F('Board', 'Table', '/p/console/board/table'), F('Board', 'Roadmap', '/p/console/board/roadmap'), F('Board', 'Empty', '/p/phone/board'),
-    F('Sprint', null, '/p/console/sprint/sp1'), F('Task', null, '/p/console/task/t15'), F('Team', null, '/p/console/team/console-shell'), F(tx('design.flows.new_project'), null, null), F(tx('design.flows.project_settings'), null, '/p/console/settings')]],
-  ['Workflow', [F('Phases', null, '/p/console/status'), F('Phases', tx('design.flows.no_agents'), '/p/phone/status'), F(tx('design.flows.review_rounds'), null, '/p/console/status/review'), F('Actions', null, '/p/console/actions'), F('Actions', 'Empty', '/p/phone/actions'),
+  [tx('design.flows.sign_in_and_setup'), [F(tx('design.flows.login'), null, '/login'), F(tx('design.flows.login'), tx('design.flows.rejected'), '/login?session=rejected'), F(tx('design.flows.login'), tx('design.flows.session_expired'), '/login?session=expired'), F(tx('design.flows.login'), tx('design.flows.service_unavailable'), '/login?session=unavailable'), F(tx('design.flows.login'), tx('design.flows.insecure_connection'), '/login?insecure=1'),
+    F(tx('design.flows.first_run'), tx('design.flows.harnesses'), '/setup'), F(tx('design.flows.first_run'), tx('design.flows.repository'), null), F(tx('design.flows.first_run'), tx('design.flows.first_project'), null)]],
+  [tx('design.flows.home'), [F(tx('design.flows.home'), null, '/home'), F(tx('design.flows.home'), tx('design.flows.questions'), '/home/questions'), F(tx('design.flows.all_projects'), null, '/projects'), F(tx('design.flows.bell_menu'), null, null), F(tx('design.flows.switcher'), null, null)]],
+  [tx('design.flows.project'), [F(tx('design.flows.board'), null, '/p/console/board'), F(tx('design.flows.board'), tx('design.flows.table'), '/p/console/board/table'), F(tx('design.flows.board'), tx('design.flows.roadmap'), '/p/console/board/roadmap'), F(tx('design.flows.board'), tx('design.flows.empty'), '/p/phone/board'),
+    F(tx('design.flows.sprint'), null, '/p/console/sprint/sp1'), F(tx('design.flows.task'), null, '/p/console/task/t15'), F(tx('design.flows.team'), null, '/p/console/team/console-shell'), F(tx('design.flows.new_project'), null, null), F(tx('design.flows.project_settings'), null, '/p/console/settings')]],
+  [tx('design.flows.workflow'), [F(tx('design.flows.phases'), null, '/p/console/status'), F(tx('design.flows.phases'), tx('design.flows.no_agents'), '/p/phone/status'), F(tx('design.flows.review_rounds'), null, '/p/console/status/review'), F(tx('design.flows.actions'), null, '/p/console/actions'), F(tx('design.flows.actions'), tx('design.flows.empty'), '/p/phone/actions'),
     F(tx('design.flows.end_result'), null, '/p/console/end-result'), F(tx('design.flows.workflow_settings'), null, '/p/console/settings/workflow')]],
-  ['Design', [F('Screens', null, '/p/phone/design'), F('Screen', null, '/p/phone/design/screen/requests'), F('Changes', null, '/p/phone/design/changes'), F('Data', null, '/p/phone/design/data'), F('Components', null, '/p/phone/design/components')]],
-  ['Conversations', [F('Chat', null, '/p/console/conversation'), F('Chat', tx('design.flows.another_agent'), '/p/console/conversation/shell-lead'), F('Messages', null, '/p/console/message-board'), F('Messages', tx('design.flows.waiting_for_a_reply'), '/p/console/message-board/waiting'), F('Agents', null, '/p/console/agents')]],
-  ['Code', [F('Terminal', null, '/p/console/terminal'), F('Git', 'Changes', '/p/console/git'), F('Git', 'History', null), F('Git', 'Conflicts', null), F(tx('design.flows.merge_review'), null, null)]],
-  ['Repository', [F('Repository', null, '/r/lgtm'), F(tx('design.flows.repository_design'), null, '/r/lgtm/design/palette/colour')]],
-  ['Service', [F('Machines', null, '/machines'), F(tx('design.flows.pair_machine'), null, null), F(tx('design.flows.add_repository'), null, null), F('Subscriptions', null, '/subscriptions'), F(tx('design.flows.add_subscription'), null, null), F('Notifications', null, '/notifications'), F(tx('design.flows.service_settings'), null, '/settings')]],
+  [tx('design.flows.design'), [F(tx('design.flows.screens'), null, '/p/phone/design'), F(tx('design.flows.screen'), null, '/p/phone/design/screen/requests'), F(tx('design.flows.changes'), null, '/p/phone/design/changes'), F(tx('design.flows.data'), null, '/p/phone/design/data'), F(tx('design.flows.components'), null, '/p/phone/design/components')]],
+  [tx('design.flows.conversations'), [F(tx('design.flows.chat'), null, '/p/console/conversation'), F(tx('design.flows.chat'), tx('design.flows.another_agent'), '/p/console/conversation/shell-lead'), F(tx('design.flows.messages'), null, '/p/console/message-board'), F(tx('design.flows.messages'), tx('design.flows.waiting_for_a_reply'), '/p/console/message-board/waiting'), F(tx('design.flows.agents'), null, '/p/console/agents')]],
+  [tx('design.flows.code'), [F(tx('design.flows.terminal'), null, '/p/console/terminal'), F(tx('design.flows.git'), tx('design.flows.changes'), '/p/console/git'), F(tx('design.flows.git'), tx('design.flows.history'), null), F(tx('design.flows.git'), tx('design.flows.conflicts'), null), F(tx('design.flows.merge_review'), null, null)]],
+  [tx('design.flows.repository'), [F(tx('design.flows.repository'), null, '/r/lgtm'), F(tx('design.flows.repository_design'), null, '/r/lgtm/design/palette/colour')]],
+  [tx('design.flows.service'), [F(tx('design.flows.machines'), null, '/machines'), F(tx('design.flows.pair_machine'), null, null), F(tx('design.flows.add_repository'), null, null), F(tx('design.flows.subscriptions'), null, '/subscriptions'), F(tx('design.flows.add_subscription'), null, null), F(tx('design.flows.notifications'), null, '/notifications'), F(tx('design.flows.service_settings'), null, '/settings')]],
 ];
 // Components by group. "file" marks the components that are in design/lgtm.fig today,
 // with their variants as rows by columns.
@@ -98,21 +98,21 @@ interface VariantGrid { rows: string[]; cols: string[]; prop: [string, string] }
 interface DesignComponent { name: string; demo: string; file?: VariantGrid | null; group?: string }
 const C = (name: string, demo: string, file?: VariantGrid): DesignComponent => ({ name, demo, file });
 const GROUPS: [string, DesignComponent[]][] = [
-  ['Actions', [C('Button', 'button', { rows: ['Primary', 'Secondary'], cols: ['Default', 'Hover', 'Disabled'], prop: ['Kind', 'State'] }), C(tx('design.groups.icon_button'), 'iconbtn'), C(tx('design.groups.inline_link'), 'link', { rows: [''], cols: ['Default', 'Hover'], prop: ['', 'State'] })]],
-  ['Inputs', [C(tx('design.groups.text_input'), 'input'), C(tx('design.groups.text_area'), 'textarea'), C('Select', 'select'), C('Switch', 'switch'), C('Checkbox', 'checkbox'), C(tx('design.groups.segmented_control'), 'seg', { rows: [''], cols: ['First'], prop: ['', 'Selected'] }), C(tx('design.groups.search_field'), 'search')]],
-  ['Navigation', [C(tx('design.groups.sidebar_row'), 'navrow'), C(tx('design.groups.tree_row'), 'treerow'), C('Tabs', 'tabs'), C('Breadcrumbs', 'crumbs'), C(tx('design.groups.top_bar'), 'topbar')]],
-  ['Overlays', [C('Menu', 'menu'), C('Dialog', 'dialog'), C('Toast', 'toast'), C('Tooltip', 'tooltip')]],
-  ['Status', [C(tx('design.groups.status_dot'), 'dot', { rows: [''], cols: ['Working', 'Waiting', 'Idle', 'Errored', 'Stopped'], prop: ['', 'Status'] }), C(tx('design.groups.task_state'), 'taskstate', { rows: [''], cols: ['Up next', 'In progress', 'In review', 'Done', 'Blocked'], prop: ['', 'State'] }),
-    C(tx('design.groups.connection_status'), 'conn', { rows: [''], cols: ['Live', 'Waiting', 'Offline'], prop: ['', 'Status'] }), C(tx('design.groups.attention_number'), 'count', { rows: [''], cols: [''], prop: ['', ''] }),
-    C('Badge', 'badge'), C('Tag', 'tag'), C('Meter', 'meter'), C('Progress', 'progress'), C('Callout', 'callout'), C(tx('design.groups.empty_state'), 'empty')]],
-  ['Data', [C('Table', 'table'), C(tx('design.groups.list_row'), 'listrow'), C(tx('design.groups.description_list'), 'dl'), C(tx('design.groups.keyboard_key'), 'kbd')]],
-  ['Agents', [C('Avatar', 'avatar'), C(tx('design.groups.agent_row'), 'agentrow', { rows: [''], cols: ['Waiting', 'Running', 'Idle'], prop: ['', 'Status'] }), C(tx('design.groups.agent_line'), 'agentline'), C('Message', 'message'), C('Composer', 'composer'), C(tx('design.groups.request_block'), 'request'), C(tx('design.groups.tool_line'), 'toolline')]],
-  ['Code', [C('Diff', 'diff'), C(tx('design.groups.terminal_line'), 'term')]],
+  [tx('design.groups.actions'), [C(tx('design.groups.button'), 'button', { rows: [tx('design.groups.primary'), tx('design.groups.secondary')], cols: [tx('design.groups.default'), tx('design.groups.hover'), tx('design.groups.disabled')], prop: [tx('design.groups.kind'), tx('design.groups.state')] }), C(tx('design.groups.icon_button'), 'iconbtn'), C(tx('design.groups.inline_link'), 'link', { rows: [''], cols: [tx('design.groups.default'), tx('design.groups.hover')], prop: ['', tx('design.groups.state')] })]],
+  [tx('design.groups.inputs'), [C(tx('design.groups.text_input'), 'input'), C(tx('design.groups.text_area'), 'textarea'), C(tx('design.groups.select'), 'select'), C(tx('design.groups.switch'), 'switch'), C(tx('design.groups.checkbox'), 'checkbox'), C(tx('design.groups.segmented_control'), 'seg', { rows: [''], cols: [tx('design.groups.first')], prop: ['', tx('design.groups.selected')] }), C(tx('design.groups.search_field'), 'search')]],
+  [tx('design.groups.navigation'), [C(tx('design.groups.sidebar_row'), 'navrow'), C(tx('design.groups.tree_row'), 'treerow'), C(tx('design.groups.tabs'), 'tabs'), C(tx('design.groups.breadcrumbs'), 'crumbs'), C(tx('design.groups.top_bar'), 'topbar')]],
+  [tx('design.groups.overlays'), [C(tx('design.groups.menu'), 'menu'), C(tx('design.groups.dialog'), 'dialog'), C(tx('design.groups.toast'), 'toast'), C(tx('design.groups.tooltip'), 'tooltip')]],
+  [tx('design.groups.status'), [C(tx('design.groups.status_dot'), 'dot', { rows: [''], cols: [tx('design.groups.working'), tx('design.groups.waiting'), tx('design.groups.idle'), tx('design.groups.errored'), tx('design.groups.stopped')], prop: ['', tx('design.groups.status')] }), C(tx('design.groups.task_state'), 'taskstate', { rows: [''], cols: [tx('design.groups.up_next'), tx('design.groups.in_progress'), tx('design.groups.in_review'), tx('design.groups.done'), tx('design.groups.blocked')], prop: ['', tx('design.groups.state')] }),
+    C(tx('design.groups.connection_status'), 'conn', { rows: [''], cols: [tx('design.groups.live'), tx('design.groups.waiting'), tx('design.groups.offline')], prop: ['', tx('design.groups.status')] }), C(tx('design.groups.attention_number'), 'count', { rows: [''], cols: [''], prop: ['', ''] }),
+    C(tx('design.groups.badge'), 'badge'), C(tx('design.groups.tag'), 'tag'), C(tx('design.groups.meter'), 'meter'), C(tx('design.groups.progress'), 'progress'), C(tx('design.groups.callout'), 'callout'), C(tx('design.groups.empty_state'), 'empty')]],
+  [tx('design.groups.data'), [C(tx('design.groups.table'), 'table'), C(tx('design.groups.list_row'), 'listrow'), C(tx('design.groups.description_list'), 'dl'), C(tx('design.groups.keyboard_key'), 'kbd')]],
+  [tx('design.groups.agents'), [C(tx('design.groups.avatar'), 'avatar'), C(tx('design.groups.agent_row'), 'agentrow', { rows: [''], cols: [tx('design.groups.waiting'), tx('design.groups.running'), tx('design.groups.idle')], prop: ['', tx('design.groups.status')] }), C(tx('design.groups.agent_line'), 'agentline'), C(tx('design.groups.message'), 'message'), C(tx('design.groups.composer'), 'composer'), C(tx('design.groups.request_block'), 'request'), C(tx('design.groups.tool_line'), 'toolline')]],
+  [tx('design.groups.code'), [C(tx('design.groups.diff'), 'diff'), C(tx('design.groups.terminal_line'), 'term')]],
 ];
 // The colours that design/lgtm.fig holds today, and the two whose values still agree.
 const FILE_COLORS = new Set(['bg', 'surface', 'raised', 'sidebar', 'text', 'muted', 'primary', 'primary-contrast', 'accent', 'success', 'warn', 'error', 'focus', 'line', 'selected']);
 const AGREE = new Set(['surface', 'primary-contrast']);
-const COLOUR_GROUPS: [string, RegExp][] = [['Surfaces', /^(sidebar|bg|surface|raised|sunken|line|line-strong|scrim)$/], ['Text', /^(text|muted|faint)$/], ['Action', /^(primary|focus|selected|accent)/], ['States', /^(success|warn|error|info)/], ['Diff', /^(add|del)-/], ['Terminal', /^term-/]];
+const COLOUR_GROUPS: [string, RegExp][] = [[tx('design.colour_groups.surfaces'), /^(sidebar|bg|surface|raised|sunken|line|line-strong|scrim)$/], [tx('design.colour_groups.text'), /^(text|muted|faint)$/], [tx('design.colour_groups.action'), /^(primary|focus|selected|accent)/], [tx('design.colour_groups.states'), /^(success|warn|error|info)/], [tx('design.colour_groups.diff'), /^(add|del)-/], [tx('design.colour_groups.terminal'), /^term-/]];
 const PALETTE = [tx('design.palette.colour'), tx('design.palette.type'), tx('design.palette.space_and_density'), tx('design.palette.shape'), tx('design.palette.motion'), tx('design.palette.icons')];
 const slug = (t: string): string => t.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
@@ -325,7 +325,7 @@ function FlowSheet({ frames, c, page, recorded }: { frames: FlowFrame[]; c: Canv
   const { screens, w, h } = flowLayout(frames.length ? frames : [F(page, null, null)]);
   const [opened, setOpened] = useState<{ cell: string; attempt: number } | null>(null);
   return <div class="dz-flow" style={{ width: w + 'px', height: h + 'px' }}>
-    {screens.map((row, ri) => row.frames.map((f, ci) => { const x = ci * (FW + GX), y = ri * (FH + GY); const name = f.state ? `${f.screen} / ${f.state}` : f.screen;
+    {screens.map((row, ri) => row.frames.map((f, ci) => { const x = ci * (FW + GX), y = ri * (FH + GY); const name = f.state ? tx('design.flow.screen_and_state', { screen: f.screen, state: f.state }) : f.screen;
       const cell = recorded ? JSON.stringify([f.screen, f.state]) : `${ri}:${ci}`;
       return <button type="button" key={cell} class={cx('dz-frame', !f.addr && 'dashed')} style={{ left: x + 'px', top: y + 'px', width: FW + 'px', height: FH + 'px' }} aria-label={name} onClick={() => { setOpened({ cell, attempt: (opened?.attempt ?? 0) + 1 }); c.focus(x, y - 60, FW, FH + 60); }}>
         <span class="dz-fname"><b>{frames.length ? name : page}</b>{f.addr && <span class="mono">{f.addr}</span>}</span>
@@ -432,7 +432,7 @@ function PaletteSheet({ item, t, hasFile }: { item: string; t: TokenModes | null
       </table>
     </div>;
   }
-  if (item === 'Space and density') {
+  if (item === tx('design.palette.space_and_density')) {
     const sp = keys(/^space-/); const dens = ['row', 'control', 'control-lg', 'inset', 'gap-group', 'topbar', 'tabrow'].filter((k) => f[k]);
     return <div class="dz-sheet wide">
       <div class="dz-ruler">
@@ -496,18 +496,22 @@ function PaletteSheet({ item, t, hasFile }: { item: string; t: TokenModes | null
 // ---- the page ----------------------------------------------------------------------------
 interface PickItem { name: string; n: number | null }
 function itemsOf(cat: string, hasFile: boolean, t: TokenModes | null, design: RepoDesignRecord | undefined): PickItem[] {
-  if (live.on) return [{ name: cat === 'Screens' ? 'No flows' : 'Overview', n: cat === 'Components' ? design?.components!.length || 0 : cat === 'Palette' ? design?.tokens!.length || 0 : 0 }];
-  if (cat === 'Screens') return hasFile ? FLOWS.map(([name, fr]) => ({ name, n: fr.length })) : [{ name: 'No flows', n: 0 }];
-  if (cat === 'Components') return [{ name: 'Overview', n: hasFile ? GROUPS.reduce((a, [, cs]) => a + cs.length, 0) : 0 }, ...GROUPS.map(([g, cs]) => ({ name: g, n: hasFile ? cs.length : 0 }))];
+  if (live.on) return [{ name: cat === 'Screens' ? tx('design.sections.no_flows') : tx('design.sections.overview'), n: cat === 'Components' ? design?.components!.length || 0 : cat === 'Palette' ? design?.tokens!.length || 0 : 0 }];
+  if (cat === 'Screens') return hasFile ? FLOWS.map(([name, fr]) => ({ name, n: fr.length })) : [{ name: tx('design.sections.no_flows'), n: 0 }];
+  if (cat === 'Components') return [{ name: tx('design.sections.overview'), n: hasFile ? GROUPS.reduce((a, [, cs]) => a + cs.length, 0) : 0 }, ...GROUPS.map(([g, cs]) => ({ name: g, n: hasFile ? cs.length : 0 }))];
   const f: Record<string, string> = (hasFile && t) ? t.field : {}; const count = (re: RegExp) => Object.keys(f).filter((k) => re.test(k)).length;
-  const n: Record<string, number> = { Colour: count(/^color-/), Type: count(/^(text|weight|leading|font)-|^measure$/), 'Space and density': count(/^(space-|row$|control|inset$|gap-group$|topbar$|tabrow$)/), Shape: count(/^(radius|shadow)-/), Motion: count(/^(motion-|ease$)/), Icons: hasFile ? Object.keys(ICONS).length : 0 };
+  const n: Record<string, number> = { Colour: count(/^color-/), Type: count(/^(text|weight|leading|font)-|^measure$/), [tx('design.palette.space_and_density')]: count(/^(space-|row$|control|inset$|gap-group$|topbar$|tabrow$)/), Shape: count(/^(radius|shadow)-/), Motion: count(/^(motion-|ease$)/), Icons: hasFile ? Object.keys(ICONS).length : 0 };
   return PALETTE.map((name) => ({ name, n: n[name] }));
 }
-const CATS = ['Screens', 'Components', 'Palette'];
-const UNIT: Record<string, string> = { Screens: 'frame', Components: 'component', Palette: 'token' };
-interface PickMenuProps { label: string; value: string; items: PickItem[]; onPick: (name: string) => void; unit?: string }
+const CATS = [tx('design.sections.screens'), tx('design.sections.components'), tx('design.sections.palette')];
+const UNIT = {
+  Screens: 'design.pick_menu.frame',
+  Components: 'design.pick_menu.component',
+  Palette: 'design.pick_menu.token',
+} as const;
+interface PickMenuProps { label: string; value: string; items: PickItem[]; onPick: (name: string) => void; unit?: typeof UNIT[keyof typeof UNIT] }
 function PickMenu({ label, value, items, onPick, unit }: PickMenuProps) {
-  return <Menu class="btn sm filter-btn dz-pick" label={label} width={260} trigger={<><b>{value}</b><Icon name="chevron-down" size={12} /></>} items={items.map((x) => ({ label: x.name, sub: x.n == null ? '' : unit ? plural(x.n, unit) : String(x.n), checked: x.name === value, onSelect: () => onPick(x.name) }))} />;
+  return <Menu class="btn sm filter-btn dz-pick" label={label} width={260} trigger={<><b>{value}</b><Icon name="chevron-down" size={12} /></>} items={items.map((x) => ({ label: x.name, sub: x.n == null ? '' : unit ? tx(unit, { count: x.n }) : String(x.n), checked: x.name === value, onSelect: () => onPick(x.name) }))} />;
 }
 /** `within` puts the design file inside a project's Design view: no repository tabs, and its own addresses. */
 export function RepoDesign({ s, repoId, route, within }: { s: State; repoId: Id; route?: Route; within?: { base: string; cat?: string; item?: string } }) {
@@ -515,7 +519,7 @@ export function RepoDesign({ s, repoId, route, within }: { s: State; repoId: Id;
   const r = byId(s.repos, repoId); const now = useNow(); const t = useTokens();
   s.design = s.design || {}; const d = r && s.design[r.id]; const hasFile = !!d;
   const catSlug = within ? within.cat : route?.parts[3]; const itemSlug = within ? within.item : route?.parts[4];
-  const cat = CATS.find((x) => slug(x) === catSlug) || 'Screens';
+  const cat = CATS.find((x) => slug(x) === catSlug) || tx('design.sections.screens');
   const items = itemsOf(cat, hasFile, t, d);
   const item = (items.find((x) => slug(x.name) === itemSlug) || items[0]!).name;
   const key = useMemo(() => uid('design'), [s, repoId, cat, item, !!t]);
@@ -523,9 +527,9 @@ export function RepoDesign({ s, repoId, route, within }: { s: State; repoId: Id;
   const to = (c: string, i: string) => (within ? swap(`${within.base}/${slug(c)}/${slug(i)}`) : go(`/r/${r!.id}/design/${slug(c)}/${slug(i)}`));
   const ps = r ? s.projects.filter((p) => p.repo === r.id && !p.archived) : [];
   if (!r) return <div class="view-body"><div class="page"><p class="muted">{tx('design.repo_design.this_repository_is_not_known')}</p></div></div>;
-  const create = () => { if (live.on) { refuse(); return; } update(() => { s.design[r.id] = { file: `design/${r.name}.fig`, size: '12 kilobytes', pages: 1, frames: 0, changedAt: Date.now(), changedBy: null, commit: null }; r.design = true; }); act.toast(`Created design/${r.name}.fig`); };
+  const create = () => { if (live.on) { refuse(); return; } update(() => { s.design[r.id] = { file: `design/${r.name}.fig`, size: '12 kilobytes', pages: 1, frames: 0, changedAt: Date.now(), changedBy: null, commit: null }; r.design = true; }); act.toast(tx('design.repo_design.created', { name: r.name })); };
   const by = d && agentOf(s, d.changedBy);
-  const page = cat === 'Palette' ? (item === 'Icons' ? 'Palette / Icons' : tx('design.repo_design.variables_item', { item })) : cat === 'Screens' && item === 'No flows' ? 'Screens / Onboarding' : `${cat} / ${item}`;
+  const page = cat === 'Palette' ? (item === 'Icons' ? tx('design.sections.palette_icons') : tx('design.repo_design.variables_item', { item })) : cat === 'Screens' && item === tx('design.sections.no_flows') ? tx('design.sections.screens_onboarding') : tx('design.page.category_and_item', { category: cat, item });
   const flow = cat === 'Screens' ? (FLOWS.find(([n]) => n === item)?.[1] || []) : null;
   return <DesignCanvas key={key} cat={cat} item={item} page={page} flow={flow} t={t} hasFile={hasFile} design={d} repoId={repoId}
     bar={(c) => <div class={cx('dz-bar', within ? 'dz-in' : 'tabrow')} role={within ? undefined : 'tablist'}>
@@ -536,11 +540,11 @@ export function RepoDesign({ s, repoId, route, within }: { s: State; repoId: Id;
       </>}
       <PickMenu label={tx('design.repo_design.category')} value={cat} items={CATS.map((c) => ({ name: c, n: null }))} onPick={(c) => to(c, itemsOf(c, hasFile, t, d)[0]!.name)} />
       <Icon name="chevron-right" size={13} class="faint" />
-      <PickMenu label={cat} value={item} items={items} unit={UNIT[cat]} onPick={(i) => to(cat, i)} />
+      <PickMenu label={cat} value={item} items={items} unit={UNIT[cat as keyof typeof UNIT]} onPick={(i) => to(cat, i)} />
       <span class="grow" />
       {d && <span class="dz-file muted not-phone" title={d.file}>
         {(ago(d.changedAt, now) === 'now') ? tx('design.repo_design.file_just_now', { file: <span class="mono">{d.file}</span> }) : tx('design.repo_design.file_ago', { file: <span class="mono">{d.file}</span>, ago: ago(d.changedAt, now) })}
-        {by ? ` · ${by.name}` : live.on && d.changedBy ? ` · ${d.changedBy === 'owner' ? 'Owner' : d.changedBy}` : ''}
+        {by ? ` · ${by.name}` : live.on && d.changedBy ? (d.changedBy === 'owner' ? ' ' + tx('design.repo_design.owner') : ` · ${d.changedBy}`) : ''}
       </span>}
       {live.on && <button type="button" class="icon-btn sm" aria-label={tx('design.repo_design.refresh_design')} disabled={mocks.busy('read-design:' + repoId)} onClick={() => mocks.loadDesign(repoId)}>
         <Icon name="refresh-cw" size={13} />
@@ -588,7 +592,7 @@ function RecordedDesign({ cat, design, repoId }: { cat: string; design: RepoDesi
       <td>{c.variants}</td>
       <td>{c.available ? tx('design.recorded_design.matches_recorded_fingerprint') : tx('design.recorded_design.unavailable_or_changed')}</td>
       <td>
-        {c.preview && <button type="button" class="btn sm" disabled={!design!.available || !c.available} onClick={() => mocks.openDisplay({ _tag: 'component', repoId, revisionId: design!.revisionId, componentId: c.id }, c.name + ' preview')}>
+        {c.preview && <button type="button" class="btn sm" disabled={!design!.available || !c.available} onClick={() => mocks.openDisplay({ _tag: 'component', repoId, revisionId: design!.revisionId, componentId: c.id }, tx('design.component_preview.title', { name: c.name }))}>
         {tx('design.recorded_design.view_component')}
       </button>}
       </td>
@@ -677,7 +681,7 @@ function serverItems(cat: string, file?: DesignFile | null): PickItem[] {
     for (const component of file?.components ?? []) {
       if (component.group) counts.set(component.group, (counts.get(component.group) ?? 0) + 1);
     }
-    return [{ name: 'Overview', n: file?.components.length ?? 0 }, ...[...counts].map(([name, n]) => ({ name, n }))];
+    return [{ name: tx('design.sections.overview'), n: file?.components.length ?? 0 }, ...[...counts].map(([name, n]) => ({ name, n }))];
   }
   return PALETTE.map((name, i) => ({ name, n: file?.values.filter((v) => v.group === VALUE_GROUPS[i]).length ?? 0 }));
 }
@@ -703,7 +707,7 @@ export function ServerRepoDesign({ repositoryId, base, catSlug, itemSlug }: {
     <div class="dz-bar dz-in" style={{ flexWrap: 'wrap', height: 'auto', minHeight: 44 }}>
       <PickMenu label={tx('design.repo_design.category')} value={cat} items={CATS.map((name) => ({ name, n: null }))} onPick={(name) => to(name, serverItems(name, file)[0]!.name)} />
       <Icon name="chevron-right" size={13} class="faint" />
-      <PickMenu label={cat} value={item} items={items} unit={UNIT[cat]} onPick={(name) => to(cat, name)} />
+      <PickMenu label={cat} value={item} items={items} unit={UNIT[cat as keyof typeof UNIT]} onPick={(name) => to(cat, name)} />
       <span class="grow" />
       <RefreshDesignButton pending={pending} refresh={refresh} />
       {file?.exists && <span class="dz-file muted" title={file.path}>
@@ -743,7 +747,7 @@ export function RecordedRepositoryFlows({ repositoryId, file, frameVersion }: { 
   const [selection, select] = useState<string>();
   const flowKey = (flow: DesignFlow) => JSON.stringify([flow.screen, flow.state]);
   const opened = file.flows.find((flow) => flowKey(flow) === selection);
-  const title = (flow: DesignFlow) => flow.state ? `${flow.screen} / ${flow.state}` : flow.screen;
+  const title = (flow: DesignFlow) => flow.state ? tx('design.flow.screen_and_state', { screen: flow.screen, state: flow.state }) : flow.screen;
   return <section class="page" aria-label={tx('design.server.recorded_flows')}>
     <h3>{tx('design.server.recorded_flows')}</h3>
     <div class="row" style={{ flexWrap: 'wrap' }}>

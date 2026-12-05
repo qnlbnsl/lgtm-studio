@@ -30,6 +30,7 @@ import { actionOptions, requestKey, withinReplayWindow } from './agent-actions';
 import { agentActionFailure, agentActionUnresolved } from './agent-copy';
 import { offers } from './api';
 import { captureSession, followWatch, reason, type SessionScope, type WatchFeed } from './sync';
+import { t } from '../texts';
 
 export { ChannelKind, MoveActor, PhaseScope, PostKind, PostStatus, SprintLane, SprintPriority, TaskEventKind, TaskKind, TaskOutcome, TaskState, WorkerComplexity };
 export type { ProjectStage, WireChannel, WirePost, WireSprint, WireStatement, WireTask, WireTaskEvent };
@@ -586,7 +587,7 @@ export function createPost(subject: string, draft: PostDraft): Promise<boolean> 
   return storePost(subject, draft).then((reply) => !!reply);
 }
 
-export const nudgeQuestion = 'Status check: what are you on, and is anything in your way?';
+export const nudgeQuestion = t('server.work_records.nudge_question');
 const nudgeSubject = (agent: Agent) => 'nudge:' + agent.id;
 export const nudgePending = (agent: Agent): boolean => workBusy(nudgeSubject(agent));
 
