@@ -24,7 +24,7 @@ import (
 // runs no Stop hook after an interrupt. An escape without a following bracket interrupts. /exit
 // runs SessionEnd and exits. It writes its arguments and the names of its environment next to the hook file.
 const fakeNativeProgram = `
-import json, os, select, subprocess, sys, termios, tty
+import json, os, select, signal, subprocess, sys, termios, tty
 args = sys.argv[1:]
 opening = '--resume' if '--resume' in args else '--session-id'
 sid = args[args.index(opening) + 1]
@@ -43,8 +43,21 @@ answer = b''
 while not answer.endswith(b'R'):
     answer += os.read(0, 1)
 hook('SessionStart', source='resume' if opening == '--resume' else 'startup')
-os.write(1, b'fake program ready\r\n> ')
+signal.signal(signal.SIGWINCH, lambda *_: os.write(1, ('resize %dx%d\r\n' % os.get_terminal_size()).encode()))
+def draw(draft=b'', message=b'', working=False):
+    cols = os.get_terminal_size().columns
+    border = ('─' * cols).encode()
+    out = b'\x1b[2J\x1b[H' + message + b'\r\n' + border + b'\r\n'
+    out += '❯ '.encode() + draft + b'\r\n' + border + b'\r\n'
+    out += '⏵⏵ auto mode on (shift+tab to cycle)'.encode()
+    if working:
+        out += ' · esc to interrupt'.encode()
+    os.write(1, out + ('\x1b[3;%dH' % (len(draft) + 3)).encode())
+draw(message=b'fake program ready')
 line = b''
+message = b'fake program ready'
+working = False
+dialog = False
 while True:
     c = os.read(0, 1)
     if not c:
@@ -55,11 +68,24 @@ while True:
             while not rest.endswith(b'~'):
                 rest += os.read(0, 1)
             continue
+        line, working, dialog = b'', False, False
+        draw(message=b'interrupted')
+        continue
+    if c == b'\x15':
         line = b''
-        os.write(1, b'interrupted\r\n> ')
+        draw(message=message, working=working)
         continue
     if c != b'\r':
         line += c
+        if line == b'DIALOG':
+            os.write(1, b'\x1b[2J\x1b[HQuick safety check: Is this a project you created or one you trust?\r\nEnter to confirm \xc2\xb7 Esc to cancel')
+            line, dialog = b'', True
+        elif not dialog:
+            draw(line, message, working)
+        continue
+    if dialog:
+        dialog = False
+        draw()
         continue
     text, line = line.decode(), b''
     if text == '/exit':
@@ -67,9 +93,11 @@ while True:
         sys.exit(0)
     hook('UserPromptSubmit', prompt=text)
     if 'WAIT' in text:
-        os.write(1, b'working\r\n')
+        working = True
+        draw(message=b'working', working=True)
         continue
-    os.write(1, ('answer to ' + text + '\r\n> ').encode())
+    message, working = ('answer to ' + text).encode(), False
+    draw(message=message)
     hook('StopFailure' if 'FAIL' in text else 'Stop')
 `
 
