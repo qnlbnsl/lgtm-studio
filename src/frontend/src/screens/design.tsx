@@ -102,7 +102,7 @@ const GROUPS: [string, DesignComponent[]][] = [
   ['Inputs', [C(tx('design.groups.text_input'), 'input'), C(tx('design.groups.text_area'), 'textarea'), C('Select', 'select'), C('Switch', 'switch'), C('Checkbox', 'checkbox'), C(tx('design.groups.segmented_control'), 'seg', { rows: [''], cols: ['First'], prop: ['', 'Selected'] }), C(tx('design.groups.search_field'), 'search')]],
   ['Navigation', [C(tx('design.groups.sidebar_row'), 'navrow'), C(tx('design.groups.tree_row'), 'treerow'), C('Tabs', 'tabs'), C('Breadcrumbs', 'crumbs'), C(tx('design.groups.top_bar'), 'topbar')]],
   ['Overlays', [C('Menu', 'menu'), C('Dialog', 'dialog'), C('Toast', 'toast'), C('Tooltip', 'tooltip')]],
-  ['Status', [C(tx('design.groups.status_dot'), 'dot', { rows: [''], cols: ['Working', 'Waiting', 'Idle', 'Failed', 'Stopped'], prop: ['', 'Status'] }), C(tx('design.groups.task_state'), 'taskstate', { rows: [''], cols: ['Up next', 'In progress', 'In review', 'Done', 'Blocked'], prop: ['', 'State'] }),
+  ['Status', [C(tx('design.groups.status_dot'), 'dot', { rows: [''], cols: ['Working', 'Waiting', 'Idle', 'Errored', 'Stopped'], prop: ['', 'Status'] }), C(tx('design.groups.task_state'), 'taskstate', { rows: [''], cols: ['Up next', 'In progress', 'In review', 'Done', 'Blocked'], prop: ['', 'State'] }),
     C(tx('design.groups.connection_status'), 'conn', { rows: [''], cols: ['Live', 'Waiting', 'Offline'], prop: ['', 'Status'] }), C(tx('design.groups.attention_number'), 'count', { rows: [''], cols: [''], prop: ['', ''] }),
     C('Badge', 'badge'), C('Tag', 'tag'), C('Meter', 'meter'), C('Progress', 'progress'), C('Callout', 'callout'), C(tx('design.groups.empty_state'), 'empty')]],
   ['Data', [C('Table', 'table'), C(tx('design.groups.list_row'), 'listrow'), C(tx('design.groups.description_list'), 'dl'), C(tx('design.groups.keyboard_key'), 'kbd')]],
@@ -149,7 +149,7 @@ function Variant({ kind, v }: { kind: string; v: { r: string; c: string } }) {
       <button type="button" tabindex={-1} aria-pressed="false">{tx('design.variant.fixed')}</button>
     </span>;
     case 'dot': return <span class="row" style="gap:6px">
-      <i class={cx('dot', ({ Working: 'working', Waiting: 'waiting', Idle: 'idle', Failed: 'failed', Stopped: 'stopped' } as Record<string, string>)[v.c])} />
+      <i class={cx('dot', ({ Working: 'working', Waiting: 'waiting', Idle: 'idle', Errored: 'failed', Stopped: 'stopped' } as Record<string, string>)[v.c])} />
       {v.c}
     </span>;
     case 'taskstate': return <span class={cx('badge', ({ 'In progress': 'info', 'In review': 'info', Done: 'success', Blocked: 'warn' } as Record<string, string>)[v.c])}>{v.c}</span>;

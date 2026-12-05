@@ -100,7 +100,7 @@ func TestActionReportsAreScreened(t *testing.T) {
 	started := event(&linkv1.Event_ActionRunStarted{ActionRunStarted: &linkv1.ActionRunStarted{RunId: testActionRunID,
 		Jobs: []*linkv1.ActionJobPlan{{Id: "check", Name: "Check", Steps: []string{"Run echo sk-action-secret-value"}}}}})
 	ended := event(&linkv1.Event_ActionRunEnded{ActionRunEnded: &linkv1.ActionRunEnded{RunId: testActionRunID,
-		Outcome: linkv1.RunState_RUN_STATE_FAILED, Reason: "The job Check failed.",
+		Outcome: linkv1.RunState_RUN_STATE_FAILED, Reason: "The job Check errored.",
 		Tests: &linkv1.TestCounts{Passed: 3, Failed: 1, Failures: []*linkv1.TestFailure{{Name: "pkg.TestBad", File: "bad_test.go",
 			Message: "got sk-action-secret-value"}}}}})
 	for _, report := range []*linkv1.Event{started, ended} {

@@ -14,7 +14,7 @@ func TestMissingNodeNamesProgramOnRun(t *testing.T) {
 		{"runner error", `{"jobID":"check","stepID":["0"],"level":"error","msg":"Cannot find: node in PATH"}`,
 			"failure", "Node.js (node) is not on the action's search path.", linkv1.RunState_RUN_STATE_FAILED},
 		{"step output", `{"jobID":"check","level":"info","raw_output":true,"msg":"Cannot find: node in PATH"}`,
-			"failure", "The job check failed.", linkv1.RunState_RUN_STATE_FAILED},
+			"failure", "The job check errored.", linkv1.RunState_RUN_STATE_FAILED},
 		{"continued", `{"jobID":"check","stepID":["0"],"level":"error","msg":"Cannot find: node in PATH"}`,
 			"success", "", linkv1.RunState_RUN_STATE_PASSED},
 	} {

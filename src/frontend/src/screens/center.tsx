@@ -382,7 +382,7 @@ function ServerCenterChecks({ project, now }: { project: Project; now: number })
           <i class={cx('dot', dot)} />
           <span class="who">{t(role === actions.ActionRole.CHECK ? 'action_runs.role.check' : 'action_runs.role.full_run')}</span>
           <span class={cx('what truncate', tone === 'fail' && 'error-text')}>{run
-            ? [actions.stateWord(run.state), count].filter(Boolean).join(' · ')
+            ? [actions.stateWord(run.state, run.tests), count].filter(Boolean).join(' · ')
             : t(ready ? 'center.checks.no_run' : 'app.app.loading')}</span>
           {run && <span class="age num">{t('center.checks.ago', { ago: ago(actions.createdMs(run), now) })}</span>}
         </a></li>;

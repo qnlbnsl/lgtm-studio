@@ -1037,7 +1037,7 @@ function ServerRuns({ s, place, project, folderId, route }: ServerActionsProps) 
         <ul class="wf-runlist" aria-label={tx('workflow.runs.runs')} aria-busy={!ready}>
           {ready && shown.length === 0 && <li class="muted wf-none" data-empty>{tx('workflow.runs.no_runs')}</li>}
           {shown.map((r) => { const t = runTone(r.state); const at = actions.createdMs(r);
-            const values = { tone_word: <span class={t === 'fail' ? 'error-text' : undefined}>{actions.stateWord(r.state)}</span>, kind: <span class="mono">{r.branch}</span>, commit: <span class="mono">{actions.shortCommit(r.commit)}</span> };
+            const values = { tone_word: <span class={t === 'fail' ? 'error-text' : undefined}>{actions.stateWord(r.state, r.tests)}</span>, kind: <span class="mono">{r.branch}</span>, commit: <span class="mono">{actions.shortCommit(r.commit)}</span> };
             return <li key={r.id}>
               <button type="button" aria-current={sel?.id === r.id ? 'true' : undefined} onClick={() => show({ action: chosen, run: r.id })}>
                 <StepIcon tone={t} />
@@ -1142,7 +1142,7 @@ function ServerRunDetail({ r, now, file, openFile, retryLink }: {
   const [open, setOpen] = useState(() => pick(job?.steps ?? [], job?.state));
   const t = r ? runTone(r.state) : 'queued';
   const stateInTitle = t === 'fail' || t === 'cancel';
-  const state = r && <span class={cx('wf-res', t)}>{actions.stateWord(r.state)}</span>;
+  const state = r && <span class={cx('wf-res', t)}>{actions.stateWord(r.state, r.tests)}</span>;
   const took = r ? actions.elapsed(r.startedAt, r.endedAt, now) : undefined;
   const at = r ? actions.createdMs(r) : 0;
   const counts = r?.tests;
@@ -1186,7 +1186,7 @@ function ServerRunDetail({ r, now, file, openFile, retryLink }: {
         {jobs.map((j, k) => <button type="button" key={j.id || k} aria-current={k === ji ? 'true' : undefined} onClick={() => { setJi(k); setOpen(pick(j.steps, j.state)); }}>
           <StepIcon tone={runTone(j.state)} />
           <span class="truncate">{j.name || j.id}</span>
-          {j.state === actions.RunState.CANCELLED && <small class="wf-res cancel">{actions.stateWord(j.state)}</small>}
+          {j.state === actions.RunState.CANCELLED && <small class="wf-res cancel">{actions.stateWord(j.state, undefined)}</small>}
         </button>)}
       </nav>
       <div class="wf-steps">
@@ -1310,7 +1310,7 @@ function ServerChecks({ p }: { p: Project }) {
     const to = run ? `/p/${p.id}/actions?action=${encodeURIComponent(actions.slugOf(run.path))}&run=${encodeURIComponent(run.id)}` : `/p/${p.id}/actions`;
     const counts = run?.tests;
     const parts = run ? [
-      actions.stateWord(run.state),
+      actions.stateWord(run.state, run.tests),
       ...(counts ? [counts.failed ? tx('workflow.run_detail.fmt_failed', { fmt: fmt(counts.failed) }) : tx('workflow.run_detail.fmt_passed', { fmt: fmt(counts.passed) })] : []),
       actions.shortCommit(run.commit),
       ago(actions.createdMs(run), now) === 'now' ? tx('workflow.run_detail.just_now') : tx('workflow.run_detail.ago', { ago: ago(actions.createdMs(run), now) }),
@@ -1647,7 +1647,7 @@ export function ServerFinished({ s, p }: { s: State; p: Project }) {
         <ul class="wf-ev">
           <li>
             {run ? <><StepIcon tone={actions.tone(run.state)} />
-              <span>{tx('workflow.finished.full_run', { state: actions.stateWord(run.state) })}{runHead && <> · {runHead}</>}</span>
+              <span>{tx('workflow.finished.full_run', { state: actions.stateWord(run.state, run.tests) })}{runHead && <> · {runHead}</>}</span>
               <a class="link" href={href(`${base}/actions?run=${encodeURIComponent(run.id)}`)}>{tx('workflow.result.runs')}</a>
             </> : <span class="muted">{tx(!actions.actionsOffered() ? 'workflow.finished.run_unavailable' : runsReady ? 'action_runs.merge.no_full_run' : 'app.app.loading')}</span>}
           </li>

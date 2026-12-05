@@ -188,3 +188,16 @@ sampleTest('Back returns a view to where it was scrolled', async ({ page, web })
   await expect(page).toHaveURL(/#\/p\/console\/status$/);
   await expect.poll(() => body.evaluate((el) => el.scrollTop)).toBe(top);
 });
+
+// Issue 1991: the sample says errored, never failed, for an agent and a start.
+sampleTest('the sample Design file and Git history say errored for an agent and a start', async ({ page, web }) => {
+  await openSample(page, web, '/p/console/design/file/components/status');
+  await expect(page.getByText('Status=Errored', exact)).toBeVisible();
+  await expect(page.getByText('Status=Failed', exact)).toHaveCount(0);
+
+  await navigate(page, '/p/console/git');
+  await page.getByRole('button', { name: 'History', ...exact }).click();
+  await page.getByRole('button', { name: /Count each open request once in the bell/ }).click();
+  await expect(page.getByText(/An errored start is already an open request\./)).toBeVisible();
+  await expect(page.getByText(/failed start/i)).toHaveCount(0);
+});

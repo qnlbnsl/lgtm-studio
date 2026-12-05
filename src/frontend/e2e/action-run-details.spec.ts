@@ -133,7 +133,7 @@ test('A retry is marked in the run list and links to its first run', async ({ pa
   const detail = page.getByRole('region', { name: 'Run', exact: true });
   await detail.getByRole('link', { name: 'Retry of Check' }).click();
   await expect(page).toHaveURL(/\?run=first$/);
-  await expect(detail.locator('header').getByText('Failed', { exact: true })).toBeVisible();
+  await expect(detail.locator('header').getByText('Errored', { exact: true })).toBeVisible();
   await expect(detail.getByRole('link', { name: /Retry of/ })).toHaveCount(0);
 });
 
