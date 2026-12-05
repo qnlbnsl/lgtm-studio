@@ -67,7 +67,7 @@ func TestInteractiveTerminalHasNoHolder(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	wantCode(t, write(2), connect.CodeFailedPrecondition, sentenceAgentHolds)
+	wantCode(t, write(2), connect.CodeFailedPrecondition, sentenceAgentInputClosed)
 	_, err = f.service.RenameTerminal(t.Context(), keyed(f, &webv1.RenameTerminalRequest{TerminalId: id, Name: "Renamed"}))
 	wantCode(t, err, connect.CodeFailedPrecondition, "The terminal belongs to an agent.")
 	_, err = f.service.CloseTerminal(t.Context(), keyed(f, &webv1.CloseTerminalRequest{TerminalId: id}))

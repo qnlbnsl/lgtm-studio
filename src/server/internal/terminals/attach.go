@@ -458,7 +458,7 @@ func (t *live) holderOf(attachID string) (*attachment, error) {
 	case a == nil:
 		return nil, refuse(connect.CodeNotFound, sentenceNotAttached)
 	case t.agentID != nil && t.ownerRevision <= 0:
-		return nil, refuse(connect.CodeFailedPrecondition, sentenceAgentHolds)
+		return nil, refuse(connect.CodeFailedPrecondition, sentenceAgentInputClosed)
 	case t.holder != attachID:
 		return nil, refuse(connect.CodeFailedPrecondition, sentenceNotHolder)
 	}

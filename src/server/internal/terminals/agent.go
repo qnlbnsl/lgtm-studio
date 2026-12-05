@@ -12,7 +12,9 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/watch"
 )
 
-const sentenceAgentHolds = "The agent holds this terminal."
+// sentenceAgentInputClosed refuses a page's input once the owner stopped the agent. Nobody holds an
+// agent's terminal, so the sentence names no holder.
+const sentenceAgentInputClosed = "The agent's terminal no longer takes keys."
 
 var errBelongsToAgent = store.NewDomainError("The terminal belongs to an agent.")
 
@@ -93,7 +95,7 @@ SELECT owner_revision FROM terminals WHERE id = $1 AND agent_id = $2 AND state =
 		}
 		t.applyOwnerRevision(revision)
 		if revision <= 0 {
-			refusal = refuse(connect.CodeFailedPrecondition, sentenceAgentHolds)
+			refusal = refuse(connect.CodeFailedPrecondition, sentenceAgentInputClosed)
 			return nil
 		}
 		refusal = run(ctx)
