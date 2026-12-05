@@ -276,7 +276,11 @@ func (a silentAgent) kind(rules stallRules) (stallKind, time.Duration) {
 	return 0, 0
 }
 
-// watchSilence handles the agents of the machine that work and store no output: a new stall wakes
+// terminalDialogExemption is the predicate where the interactive waiting state will exclude
+// a dialog from the silence watch.
+const terminalDialogExemption = "false"
+
+// watchSilence handles working agents whose output and recorded progress have stopped. A new stall wakes
 // the agent once, or tells at once without a wake, and a woken agent that stays silent for the
 // wait after the wake is told. A worker's stall in a row on the same work may replace it.
 func (s *Service) watchSilence(ctx context.Context, tx *store.Tx, machine machines.Machine, checkedAt time.Time, rules stallRules) error {
@@ -290,6 +294,7 @@ FROM agents a
 LEFT JOIN projects p ON p.id = a.project_id AND p.machine_id = a.machine_id
 LEFT JOIN agent_stalls st ON st.agent_id = a.id AND st.turn = a.active_turn
 WHERE a.machine_id = $1 AND a.state = 'working' AND a.active_turn IS NOT NULL
+    AND NOT (`+terminalDialogExemption+`)
 ORDER BY a.id`, machine.ID)
 	if err != nil {
 		return err

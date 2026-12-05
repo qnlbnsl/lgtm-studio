@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
+	"google.golang.org/protobuf/proto"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
@@ -49,12 +50,36 @@ type savedOutput struct {
 
 // ApplyThreadOutput saves output for the bound start, run and turn under the caller's machine lock.
 func (s *Service) ApplyThreadOutput(ctx context.Context, tx *store.Tx, machineID string, report *linkv1.ThreadOutput) error {
+	if !validLeadReportIDs(report.GetAgentId(), report.GetStartId(), report.GetRunId()) ||
+		!threadIDPattern.MatchString(report.GetItemId()) || report.GetTurn() > math.MaxInt64 ||
+		report.TerminalTurnId != nil && (report.GetTurn() != 0 || !threadIDPattern.MatchString(report.GetTerminalTurnId())) {
+		return nil
+	}
+	if text := report.GetOwnerPrompt(); text != "" {
+		if report.TerminalTurnId == nil || !validMessageText(text) {
+			return nil
+		}
+		return s.openTerminalTurn(ctx, tx, machineID, report)
+	}
+	if report.GetInteractiveProgress() {
+		return applyTerminalProgress(ctx, tx, machineID, report)
+	}
 	kind := validOutputKind(report)
-	if kind == "" || !threadIDPattern.MatchString(report.GetItemId()) || report.GetTurn() == 0 || report.GetTurn() > math.MaxInt64 {
+	if kind == "" {
 		return nil
 	}
 	toolPiece := report.GetToolOutput()
 	agentID, startID, runID, turn := report.GetAgentId(), report.GetStartId(), report.GetRunId(), int64(report.GetTurn())
+	if report.TerminalTurnId != nil || turn == 0 && report.GetNote().GetKind() == linkv1.OutputNoteKind_OUTPUT_NOTE_KIND_COMPACTED {
+		var err error
+		turn, err = terminalThreadTurn(ctx, tx, machineID, agentID, startID, runID, report.TerminalTurnId)
+		if err != nil || turn == 0 {
+			return err
+		}
+	}
+	if turn == 0 {
+		return nil
+	}
 	var lastNumber int64
 	var lastOutputAt *time.Time
 	err := tx.QueryRow(ctx, `
@@ -340,4 +365,106 @@ ON CONFLICT (agent_id, number) DO UPDATE SET
 		return tx.RecordOnce(agentChange)
 	}
 	return nil
+}
+
+// openTerminalTurn gives an already submitted prompt the same thread number and usage-stage
+// binding as a prompt sent by the server. The ordered link may replay the opening.
+func (s *Service) openTerminalTurn(ctx context.Context, tx *store.Tx, machineID string, report *linkv1.ThreadOutput) error {
+	var turn, revision int64
+	err := tx.QueryRow(ctx, `
+UPDATE agents AS a SET last_item_number = last_item_number + 1, last_turn = last_item_number + 1,
+    active_turn = last_item_number + 1, state = 'working', thread_revision = thread_revision + 1,
+    state_thread_revision = thread_revision + 1, last_output_at = clock_timestamp()
+WHERE a.id = $1 AND a.machine_id = $2 AND a.start_id = $3 AND a.run_id = $4
+    AND a.start_mode = $5 AND a.state IN ('idle', 'working')
+    AND NOT EXISTS (SELECT FROM thread_items i WHERE i.agent_id = a.id AND i.start_id = a.start_id AND i.terminal_turn_id = $6)
+    AND (a.active_turn IS NULL OR NOT EXISTS (
+        SELECT FROM thread_items i WHERE i.agent_id = a.id AND i.turn = a.active_turn
+            AND (i.terminal_turn_id IS NOT NULL OR i.kind IN ('agent', 'tools'))))
+RETURNING last_turn, thread_revision`, report.GetAgentId(), machineID, report.GetStartId(), report.GetRunId(),
+		modeInteractive, report.GetTerminalTurnId()).Scan(&turn, &revision)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	agent, start := report.GetAgentId(), report.GetStartId()
+	if err := insertMessageItem(ctx, tx, agent, start, turn, turn, revision,
+		MessageOrigin{Kind: webv1.MessageOrigin_MESSAGE_ORIGIN_OWNER}, report.GetOwnerPrompt()); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE thread_items SET terminal_turn_id = $3 WHERE agent_id = $1 AND number = $2`,
+		agent, turn, report.GetTerminalTurnId()); err != nil {
+		return err
+	}
+	if err := s.openedTurn(ctx, tx, agent, start, turn); err != nil {
+		return err
+	}
+	return recordLeadReference(tx, link.UseFeedRefresh(ctx), "agents", "", agent)
+}
+
+// terminalThreadTurn resolves a terminal prompt to its server turn number. An idle compaction
+// belongs to the last turn in the conversation.
+func terminalThreadTurn(ctx context.Context, tx *store.Tx, machine, agent, start, run string, terminal *string) (int64, error) {
+	var turn int64
+	err := tx.QueryRow(ctx, `
+SELECT CASE WHEN $6::text IS NULL THEN a.last_turn ELSE coalesce(i.number, 0) END
+FROM agents a
+LEFT JOIN thread_items i ON i.agent_id = a.id AND i.start_id = a.start_id AND i.terminal_turn_id = $6
+WHERE a.id = $1 AND a.machine_id = $2 AND a.start_id = $3 AND a.run_id = $4 AND a.start_mode = $5`,
+		agent, machine, start, run, modeInteractive, terminal).Scan(&turn)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, nil
+	}
+	return turn, err
+}
+
+// ResolveTerminalTurnEnded gives the usage observer and the agent-state writer the same canonical
+// turn number. A terminal identifier that never opened a turn has no effect.
+func ResolveTerminalTurnEnded(ctx context.Context, tx *store.Tx, machineID string, report *linkv1.TurnEnded) (*linkv1.TurnEnded, error) {
+	if report == nil || report.TerminalTurnId == nil {
+		return report, nil
+	}
+	if report.GetTurn() != 0 || !threadIDPattern.MatchString(report.GetTerminalTurnId()) {
+		return nil, nil
+	}
+	turn, err := terminalThreadTurn(ctx, tx, machineID, report.GetAgentId(), report.GetStartId(), report.GetRunId(), report.TerminalTurnId)
+	if err != nil || turn == 0 {
+		return nil, err
+	}
+	resolved := proto.CloneOf(report)
+	resolved.Turn, resolved.TerminalTurnId = uint64(turn), nil
+	return resolved, nil
+}
+
+// applyTerminalProgress refreshes the stall clock only for the active turn. Settings can change
+// while the terminal is idle, when an observation changes the agent without moving that clock.
+func applyTerminalProgress(ctx context.Context, tx *store.Tx, machineID string, report *linkv1.ThreadOutput) error {
+	agent, start, run := report.GetAgentId(), report.GetStartId(), report.GetRunId()
+	turn := int64(report.GetTurn())
+	if report.TerminalTurnId != nil {
+		var err error
+		turn, err = terminalThreadTurn(ctx, tx, machineID, agent, start, run, report.TerminalTurnId)
+		if err != nil || turn == 0 {
+			return err
+		}
+	}
+	for _, value := range []*string{report.ObservedModelId, report.ObservedEffortId, report.ObservedModeId} {
+		if !validOptionalLeadReportText(value, 128) {
+			return nil
+		}
+	}
+	tag, err := tx.Exec(ctx, `
+UPDATE agents SET last_output_at = CASE WHEN active_turn = $6 THEN clock_timestamp() ELSE last_output_at END,
+    model_id = coalesce($7, model_id), effort_id = coalesce($8, effort_id), mode_id = coalesce($9, mode_id)
+WHERE id = $1 AND machine_id = $2 AND start_id = $3 AND run_id = $4 AND start_mode = $5
+    AND state IN ('idle', 'working')
+    AND (active_turn = $6 OR ($7::text IS NOT NULL AND model_id IS DISTINCT FROM $7)
+        OR ($8::text IS NOT NULL AND effort_id IS DISTINCT FROM $8) OR ($9::text IS NOT NULL AND mode_id IS DISTINCT FROM $9))`,
+		agent, machineID, start, run, modeInteractive, turn, report.ObservedModelId, report.ObservedEffortId, report.ObservedModeId)
+	if err != nil || tag.RowsAffected() == 0 {
+		return err
+	}
+	return recordLeadReference(tx, link.UseFeedRefresh(ctx), "agents", "", agent)
 }

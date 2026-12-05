@@ -674,8 +674,28 @@ func validOutputNoteKind(kind linkv1.OutputNoteKind) bool {
 
 func validThreadOutput(report *linkv1.ThreadOutput) bool {
 	if report == nil || !validReportAgent(report.AgentId, report.StartId, report.RunId) ||
-		!runUUID.MatchString(report.ItemId) || !validCommandTurn(report.Turn) {
+		!runUUID.MatchString(report.ItemId) ||
+		report.TerminalTurnId != nil && !validReportedTerminalTurn(report.Turn, report.TerminalTurnId) {
 		return false
+	}
+	if part, ok := report.Part.(*linkv1.ThreadOutput_InteractiveProgress); ok {
+		return part != nil && part.InteractiveProgress && report.Kind == linkv1.ThreadOutputKind_THREAD_OUTPUT_KIND_UNSPECIFIED &&
+			(report.Turn == 0 || validCommandTurn(report.Turn)) &&
+			validOptionalReportText(report.ObservedModelId, 128) && validOptionalReportText(report.ObservedEffortId, 128) &&
+			validOptionalReportText(report.ObservedModeId, 128)
+	}
+	if report.ObservedModelId != nil || report.ObservedEffortId != nil || report.ObservedModeId != nil {
+		return false
+	}
+	if part, ok := report.Part.(*linkv1.ThreadOutput_OwnerPrompt); ok {
+		return part != nil && report.TerminalTurnId != nil && report.Kind == linkv1.ThreadOutputKind_THREAD_OUTPUT_KIND_UNSPECIFIED &&
+			strings.TrimSpace(part.OwnerPrompt) != "" && validRequiredReportText(part.OwnerPrompt, 32_768)
+	}
+	if !validReportedTerminalTurn(report.Turn, report.TerminalTurnId) {
+		note, ok := report.Part.(*linkv1.ThreadOutput_Note)
+		if report.Turn != 0 || !ok || note == nil || note.Note.GetKind() != linkv1.OutputNoteKind_OUTPUT_NOTE_KIND_COMPACTED {
+			return false
+		}
 	}
 	switch part := report.Part.(type) {
 	case *linkv1.ThreadOutput_Text:
@@ -702,9 +722,17 @@ func validThreadOutput(report *linkv1.ThreadOutput) bool {
 	}
 }
 
+// validReportedTerminalTurn requires exactly one source of a turn's identity.
+func validReportedTerminalTurn(turn uint64, terminal *string) bool {
+	if terminal != nil {
+		return turn == 0 && runUUID.MatchString(*terminal)
+	}
+	return validCommandTurn(turn)
+}
+
 func validTurnEnded(report *linkv1.TurnEnded) bool {
 	return report != nil && validReportAgent(report.AgentId, report.StartId, report.RunId) &&
-		validCommandTurn(report.Turn) && report.Outcome >= linkv1.TurnOutcome_TURN_OUTCOME_FINISHED &&
+		validReportedTerminalTurn(report.Turn, report.TerminalTurnId) && report.Outcome >= linkv1.TurnOutcome_TURN_OUTCOME_FINISHED &&
 		report.Outcome <= linkv1.TurnOutcome_TURN_OUTCOME_FAILED && validReportText(report.GetErrorMessage(), diagnosticMessageLimit)
 }
 
