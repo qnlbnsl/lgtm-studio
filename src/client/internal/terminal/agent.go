@@ -12,7 +12,9 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/creack/pty"
+	"golang.org/x/sys/unix"
+
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/screen"
 )
 
 // An agent's terminal belongs to the interactive run mode (docs/specs/2026-12-03-agent-terminal-design.md,
@@ -46,6 +48,8 @@ type AgentOptions struct {
 	Folder string
 	// Observe, when set, sees every piece of the program's output after the terminal kept it.
 	Observe func([]byte)
+	// Rules read the native program's drawn screen.
+	Rules *screen.Rules
 }
 
 // AgentHost serves the terminal of an agent's native program.
@@ -61,6 +65,14 @@ type agentTerminal struct {
 	inputMu sync.Mutex
 	// refused drops the input of every attachment (agent_input.go).
 	refused atomic.Bool
+
+	// The keeper's mutex guards the screen and the editor acknowledgement.
+	screen         *screen.Screen
+	rules          *screen.Rules
+	drawn          screen.Observation
+	ownerPending   bool
+	ownerSubmitted bool
+	ownerBlank     bool
 }
 
 // ServeAgent registers the terminal of an agent's native program and serves it until End. An
@@ -81,10 +93,19 @@ func ServeAgent(opts AgentOptions) (*AgentHost, error) {
 	if err != nil {
 		return nil, ErrAgentTerminal
 	}
+	cols, rows := 80, 24
+	if fd, err := opts.Master.SyscallConn(); err == nil {
+		_ = fd.Control(func(raw uintptr) {
+			size, err := unix.IoctlGetWinsize(int(raw), unix.TIOCGWINSZ)
+			if err == nil && ValidSize(uint32(size.Col), uint32(size.Row)) {
+				cols, rows = int(size.Col), int(size.Row)
+			}
+		})
+	}
 	k := &keeper{
 		h:      handoff{ID: opts.ID, Cwd: opts.Folder, Records: opts.Records, Secret: hex.EncodeToString(secret)},
 		secret: secret, master: opts.Master, socket: filepath.Join(dir, socketName),
-		agent: &agentTerminal{id: opts.Agent, observe: opts.Observe},
+		agent: &agentTerminal{id: opts.Agent, observe: opts.Observe, screen: screen.New(cols, rows), rules: opts.Rules},
 		ring:  NewRing(RingBytes), lastSeen: time.Now(),
 		context: ShellContext{Sequence: 1, Directory: directoryLabel(opts.Folder), StartingDirectory: true},
 	}
@@ -134,6 +155,9 @@ func (k *keeper) input(data []byte) {
 	if k.agent.refused.Load() {
 		return
 	}
+	k.mu.Lock()
+	k.agent.noteOwnerInput(data)
+	k.mu.Unlock()
 	_, _ = k.master.Write(data)
 }
 
@@ -142,7 +166,11 @@ func (k *keeper) input(data []byte) {
 func (h *AgentHost) Write(data []byte) error {
 	h.k.agent.inputMu.Lock()
 	defer h.k.agent.inputMu.Unlock()
-	if _, err := h.k.master.Write(data); err != nil {
+	return h.k.writeAgentInput(data)
+}
+
+func (k *keeper) writeAgentInput(data []byte) error {
+	if _, err := k.master.Write(data); err != nil {
 		return ErrDetached
 	}
 	return nil
@@ -153,7 +181,7 @@ func (h *AgentHost) Resize(cols, rows uint16) error {
 	if !ValidSize(uint32(cols), uint32(rows)) {
 		return ErrSize
 	}
-	return pty.Setsize(h.k.master, &pty.Winsize{Cols: cols, Rows: rows})
+	return h.k.resizeAgent(cols, rows)
 }
 
 // Attached says whether an attachment receives the terminal's output now.

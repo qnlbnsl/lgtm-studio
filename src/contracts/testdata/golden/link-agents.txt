@@ -205,6 +205,7 @@ message lgtm.link.v1.AgentTerminalReport
   4 terminal_id string
   5 writer_fence uint64
   6 state lgtm.link.v1.AgentTerminalState
+  7 dialog_text string
 enum lgtm.link.v1.AgentRunMode
   0 AGENT_RUN_MODE_UNSPECIFIED
   1 AGENT_RUN_MODE_ACP
@@ -228,3 +229,4 @@ enum lgtm.link.v1.AgentTerminalState
   2 AGENT_TERMINAL_STATE_WORKING
   3 AGENT_TERMINAL_STATE_IDLE
   4 AGENT_TERMINAL_STATE_EXITED
+  5 AGENT_TERMINAL_STATE_WAITING

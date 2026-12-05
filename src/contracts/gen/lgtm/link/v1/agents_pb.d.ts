@@ -470,6 +470,13 @@ export declare type AgentTerminalReport = Message<"lgtm.link.v1.AgentTerminalRep
    * @generated from field: lgtm.link.v1.AgentTerminalState state = 6;
    */
   state: AgentTerminalState;
+
+  /**
+   * The text of the dialog in the waiting state, up to 2048 bytes.
+   *
+   * @generated from field: string dialog_text = 7;
+   */
+  dialogText: string;
 };
 
 /**
@@ -2001,6 +2008,13 @@ export enum AgentTerminalState {
    * @generated from enum value: AGENT_TERMINAL_STATE_EXITED = 4;
    */
   EXITED = 4,
+
+  /**
+   * The program displays a dialog that needs an answer in the terminal.
+   *
+   * @generated from enum value: AGENT_TERMINAL_STATE_WAITING = 5;
+   */
+  WAITING = 5,
 }
 
 /**

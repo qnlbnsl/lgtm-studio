@@ -6,7 +6,7 @@ ALTER TABLE agents
     ADD COLUMN writer_fence bigint NOT NULL DEFAULT 0 CHECK (writer_fence >= 0),
     ADD COLUMN writer_closed boolean NOT NULL DEFAULT false,
     ADD COLUMN terminal_id text,
-    ADD COLUMN terminal_state integer NOT NULL DEFAULT 0 CHECK (terminal_state BETWEEN 0 AND 4),
+    ADD COLUMN terminal_state integer NOT NULL DEFAULT 0 CHECK (terminal_state BETWEEN 0 AND 5),
     ADD COLUMN terminal_run_id text,
     ADD COLUMN handoff_mode integer CHECK (handoff_mode IN (1, 2)),
     ADD COLUMN handoff_stop_id text,

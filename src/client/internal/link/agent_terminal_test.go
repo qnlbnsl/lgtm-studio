@@ -34,7 +34,7 @@ func TestAgentTerminalReportLeavesTheClient(t *testing.T) {
 	}
 	for name, change := range map[string]func(*linkv1.AgentTerminalReport){
 		"no state":       func(r *linkv1.AgentTerminalReport) { r.State = 0 },
-		"unknown state":  func(r *linkv1.AgentTerminalReport) { r.State = 5 },
+		"unknown state":  func(r *linkv1.AgentTerminalReport) { r.State = 99 },
 		"no fence":       func(r *linkv1.AgentTerminalReport) { r.WriterFence = 0 },
 		"huge fence":     func(r *linkv1.AgentTerminalReport) { r.WriterFence = 1 << 63 },
 		"short terminal": func(r *linkv1.AgentTerminalReport) { r.TerminalId = "t-1" },

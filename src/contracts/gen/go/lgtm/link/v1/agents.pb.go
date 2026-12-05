@@ -130,6 +130,8 @@ const (
 	// The program exited. AgentEnded follows unless a give-back resumes the session in the ACP
 	// adapter.
 	AgentTerminalState_AGENT_TERMINAL_STATE_EXITED AgentTerminalState = 4
+	// The program displays a dialog that needs an answer in the terminal.
+	AgentTerminalState_AGENT_TERMINAL_STATE_WAITING AgentTerminalState = 5
 )
 
 // Enum value maps for AgentTerminalState.
@@ -140,6 +142,7 @@ var (
 		2: "AGENT_TERMINAL_STATE_WORKING",
 		3: "AGENT_TERMINAL_STATE_IDLE",
 		4: "AGENT_TERMINAL_STATE_EXITED",
+		5: "AGENT_TERMINAL_STATE_WAITING",
 	}
 	AgentTerminalState_value = map[string]int32{
 		"AGENT_TERMINAL_STATE_UNSPECIFIED": 0,
@@ -147,6 +150,7 @@ var (
 		"AGENT_TERMINAL_STATE_WORKING":     2,
 		"AGENT_TERMINAL_STATE_IDLE":        3,
 		"AGENT_TERMINAL_STATE_EXITED":      4,
+		"AGENT_TERMINAL_STATE_WAITING":     5,
 	}
 )
 
@@ -1509,7 +1513,9 @@ type AgentTerminalReport struct {
 	// The writer fence from StartAgent.writer_fence.
 	WriterFence uint64 `protobuf:"varint,5,opt,name=writer_fence,json=writerFence,proto3" json:"writer_fence,omitempty"`
 	// What the program is doing.
-	State         AgentTerminalState `protobuf:"varint,6,opt,name=state,proto3,enum=lgtm.link.v1.AgentTerminalState" json:"state,omitempty"`
+	State AgentTerminalState `protobuf:"varint,6,opt,name=state,proto3,enum=lgtm.link.v1.AgentTerminalState" json:"state,omitempty"`
+	// The text of the dialog in the waiting state, up to 2048 bytes.
+	DialogText    string `protobuf:"bytes,7,opt,name=dialog_text,json=dialogText,proto3" json:"dialog_text,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1584,6 +1590,13 @@ func (x *AgentTerminalReport) GetState() AgentTerminalState {
 		return x.State
 	}
 	return AgentTerminalState_AGENT_TERMINAL_STATE_UNSPECIFIED
+}
+
+func (x *AgentTerminalReport) GetDialogText() string {
+	if x != nil {
+		return x.DialogText
+	}
+	return ""
 }
 
 // Prompt sends a message to an idle agent. The command expires after 2 minutes.
@@ -4036,7 +4049,7 @@ const file_lgtm_link_v1_agents_proto_rawDesc = "" +
 	"\v_sign_in_idB\x0f\n" +
 	"\r_git_identityB\x0e\n" +
 	"\f_terminal_idJ\x04\b\n" +
-	"\x10\vR\foffers_tools\"\xde\x01\n" +
+	"\x10\vR\foffers_tools\"\xff\x01\n" +
 	"\x13AgentTerminalReport\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x19\n" +
 	"\bstart_id\x18\x02 \x01(\tR\astartId\x12\x15\n" +
@@ -4044,7 +4057,9 @@ const file_lgtm_link_v1_agents_proto_rawDesc = "" +
 	"\vterminal_id\x18\x04 \x01(\tR\n" +
 	"terminalId\x12!\n" +
 	"\fwriter_fence\x18\x05 \x01(\x04R\vwriterFence\x126\n" +
-	"\x05state\x18\x06 \x01(\x0e2 .lgtm.link.v1.AgentTerminalStateR\x05state\"\xd0\x01\n" +
+	"\x05state\x18\x06 \x01(\x0e2 .lgtm.link.v1.AgentTerminalStateR\x05state\x12\x1f\n" +
+	"\vdialog_text\x18\a \x01(\tR\n" +
+	"dialogText\"\xd0\x01\n" +
 	"\x06Prompt\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x19\n" +
 	"\bstart_id\x18\x02 \x01(\tR\astartId\x12\x12\n" +
@@ -4243,13 +4258,14 @@ const file_lgtm_link_v1_agents_proto_rawDesc = "" +
 	"\fAgentRunMode\x12\x1e\n" +
 	"\x1aAGENT_RUN_MODE_UNSPECIFIED\x10\x00\x12\x16\n" +
 	"\x12AGENT_RUN_MODE_ACP\x10\x01\x12\x1e\n" +
-	"\x1aAGENT_RUN_MODE_INTERACTIVE\x10\x02*\xbc\x01\n" +
+	"\x1aAGENT_RUN_MODE_INTERACTIVE\x10\x02*\xde\x01\n" +
 	"\x12AgentTerminalState\x12$\n" +
 	" AGENT_TERMINAL_STATE_UNSPECIFIED\x10\x00\x12\x1e\n" +
 	"\x1aAGENT_TERMINAL_STATE_READY\x10\x01\x12 \n" +
 	"\x1cAGENT_TERMINAL_STATE_WORKING\x10\x02\x12\x1d\n" +
 	"\x19AGENT_TERMINAL_STATE_IDLE\x10\x03\x12\x1f\n" +
-	"\x1bAGENT_TERMINAL_STATE_EXITED\x10\x04*\x81\x01\n" +
+	"\x1bAGENT_TERMINAL_STATE_EXITED\x10\x04\x12 \n" +
+	"\x1cAGENT_TERMINAL_STATE_WAITING\x10\x05*\x81\x01\n" +
 	"\fAgentToolSet\x12\x1e\n" +
 	"\x1aAGENT_TOOL_SET_UNSPECIFIED\x10\x00\x12\x17\n" +
 	"\x13AGENT_TOOL_SET_LEAD\x10\x01\x12\x19\n" +

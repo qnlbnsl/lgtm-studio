@@ -837,6 +837,9 @@ func (k *keeper) readOutput(done chan<- struct{}) {
 		if n > 0 {
 			k.mu.Lock()
 			k.ring.Write(buffer[:n])
+			if k.agent != nil {
+				k.agent.keep(buffer[:n])
+			}
 			k.cond.Broadcast()
 			k.mu.Unlock()
 			if k.agent != nil && k.agent.observe != nil {
@@ -938,9 +941,16 @@ func (k *keeper) attach(conn net.Conn, offset uint64) {
 	k.current = a
 	start, _ := k.ring.Since(offset, 0)
 	oldest, next := k.ring.Oldest(), k.ring.Next()
+	var replay []byte
+	if k.agent != nil {
+		start = next
+		oldest = max(start, offset)
+		replay = k.agent.screen.Replay()
+		next = oldest + uint64(len(replay))
+	}
 	k.cond.Broadcast()
 	k.mu.Unlock()
-	go k.send(a, start, oldest, next)
+	go k.send(a, start, oldest, next, replay)
 	for {
 		kind, payload, err := readFrame(conn)
 		if err != nil {
@@ -965,12 +975,20 @@ func (k *keeper) detach(a *attached) {
 }
 
 // send writes the attachment's head, then the output from start as it comes, then the end.
-func (k *keeper) send(a *attached, cursor, oldest, next uint64) {
+func (k *keeper) send(a *attached, cursor, oldest, next uint64, replay []byte) {
 	head := binary.BigEndian.AppendUint64(nil, oldest)
 	head = binary.BigEndian.AppendUint64(head, next)
 	if a.write(frameAttached, head) != nil {
 		k.detach(a)
 		return
+	}
+	bias := uint64(0)
+	if replay != nil {
+		bias = next - cursor
+		if err := a.replay(oldest, replay); err != nil {
+			k.detach(a)
+			return
+		}
 	}
 	var sequence uint64
 	for {
@@ -996,7 +1014,7 @@ func (k *keeper) send(a *attached, cursor, oldest, next uint64) {
 			sequence = snapshot.Sequence
 		}
 		if len(data) > 0 {
-			if a.write(frameOutput, append(binary.BigEndian.AppendUint64(nil, start), data...)) != nil {
+			if a.write(frameOutput, append(binary.BigEndian.AppendUint64(nil, start+bias), data...)) != nil {
 				k.detach(a)
 				return
 			}
@@ -1038,7 +1056,11 @@ func (k *keeper) apply(kind byte, payload []byte) {
 		if len(payload) == 4 {
 			cols, rows := binary.BigEndian.Uint16(payload), binary.BigEndian.Uint16(payload[2:])
 			if ValidSize(uint32(cols), uint32(rows)) {
-				_ = pty.Setsize(k.master, &pty.Winsize{Cols: cols, Rows: rows})
+				if k.agent != nil {
+					_ = k.resizeAgent(cols, rows)
+				} else {
+					_ = pty.Setsize(k.master, &pty.Winsize{Cols: cols, Rows: rows})
+				}
 			}
 		}
 	case frameClose:

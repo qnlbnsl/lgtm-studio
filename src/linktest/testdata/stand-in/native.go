@@ -17,7 +17,6 @@ import (
 	"bufio"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -114,12 +113,14 @@ func playNative(dir string, args []string, input io.Reader, output io.Writer) er
 	}
 	record.Started = true
 	write()
-	fmt.Fprint(output, "stand-in program ready\r\n> ")
+	display := openNativeScreen(input, output)
+	defer display.stop()
+	display.show("stand-in program ready")
 
 	reader := bufio.NewReader(input)
 	called := false
 	for {
-		line, err := nativeLine(reader)
+		line, err := display.line(reader)
 		text := strings.TrimSpace(strings.NewReplacer("\x1b[200~", "", "\x1b[201~", "").Replace(line))
 		if text == "/exit" {
 			_ = hook("SessionEnd", map[string]string{"reason": "prompt_input_exit"})
@@ -136,28 +137,17 @@ func playNative(dir string, args []string, input io.Reader, output io.Writer) er
 				write()
 			}
 			hooks.tools(text)
-			fmt.Fprint(output, "answer to "+text+"\r\n> ")
+			if text == "Ask a fixture screen question" {
+				if err := display.ask(reader); err != nil {
+					return err
+				}
+			}
+			display.show("answer to " + text)
 			hooks.stop()
 		}
 		if err != nil {
 			return nil
 		}
-	}
-}
-
-// nativeLine reads one line of the terminal. The keeper submits a prompt with a carriage return,
-// which a terminal in raw mode does not turn into a line feed, so either ends the line.
-func nativeLine(reader *bufio.Reader) (string, error) {
-	var line strings.Builder
-	for {
-		b, err := reader.ReadByte()
-		if err != nil {
-			return line.String(), err
-		}
-		if b == '\r' || b == '\n' {
-			return line.String(), nil
-		}
-		line.WriteByte(b)
 	}
 }
 
