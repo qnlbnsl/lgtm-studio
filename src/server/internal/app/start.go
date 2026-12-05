@@ -27,6 +27,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/auth"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/checkouts"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/clientinstall"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/config"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/connections"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/display"
@@ -888,6 +889,15 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		GitHubAppCallback: http.HandlerFunc(connectionService.AppCallback),
 	})
 	handler = settingsService.WebsiteGateway(handler)
+	// A machine without a checkout installs the client from the files that the image carries. They
+	// stay reachable while the website is off, as the machine link does (issue 1661).
+	if cfg.ClientDownloads != "" {
+		installer, err := clientinstall.Load(cfg.ClientDownloads, log)
+		if err != nil {
+			return nil, []string{err.Error()}
+		}
+		handler = installer.Wrap(handler)
+	}
 
 	// The last probe comes immediately before the listener opens.
 	if err := st.probe(); err != nil {

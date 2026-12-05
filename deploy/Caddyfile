@@ -36,6 +36,12 @@
 		}
 	}
 
+	# The client installer and the client programs hold no secret. A machine without a checkout
+	# fetches them without a sign-in (issue 1661).
+	handle /install/* {
+		reverse_proxy h2c://server:8080
+	}
+
 	# The host checks the upstream before applying a new public mapping.
 	handle /healthz {
 		reverse_proxy h2c://server:8080

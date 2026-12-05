@@ -279,7 +279,8 @@ setup() {
     cp -- "$root/deploy/stack-service.sh" "$root/deploy/lgtm-stack.service" "$work/repo/deploy/" &&
         mv -- "$work/repo/deploy/install-client.sh.fake" "$work/repo/deploy/install-client.sh" || return 1
     mkdir -p -- "$work/installer/deploy" &&
-        cp -- "$root/deploy/install-client.sh" "$root/deploy/lgtm-client.service" "$work/installer/deploy/"
+        cp -- "$root/deploy/install-client.sh" "$root/deploy/lgtm-client.service" "$root/deploy/act.sha256" \
+            "$work/installer/deploy/"
 }
 
 if ! setup; then

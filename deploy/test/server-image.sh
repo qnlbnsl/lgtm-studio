@@ -38,7 +38,8 @@ server_image_bases_are_pinned() {
 server_image_context_is_allow_listed() {
     local actual
     actual=$(sed -E '/^[[:space:]]*(#|$)/d' "$web_root/$dockerfile.dockerignore") || return 1
-    [[ $actual == $'*\n!go.mod\n!go.sum\n!src/server/**\n!src/contracts/gen/go/**\n**/*_test.go' ]]
+    # The client and its installer are built and copied into the image (issue 1661).
+    [[ $actual == $'*\n!go.mod\n!go.sum\n!src/server/**\n!src/contracts/gen/go/**\n!src/client/**\n!deploy/install-client.sh\n!deploy/lgtm-client.service\n!deploy/dev.lgtmstudio.client.plist\n!deploy/act.sha256\n**/*_test.go' ]]
 }
 
 build_images() {
@@ -93,6 +94,19 @@ server_image_leaves_out_state() {
     done <<<"$layers"
 }
 
+# The server program, and the client programs and installer files that the server hands out to
+# machines without a checkout (issue 1661).
+server_image_files=$'usr/local/bin/lgtm-server
+usr/local/share/lgtm-client/dev.lgtmstudio.client.plist
+usr/local/share/lgtm-client/install-client.sh
+usr/local/share/lgtm-client/lgtm-act-darwin-arm64
+usr/local/share/lgtm-client/lgtm-act-linux-amd64
+usr/local/share/lgtm-client/lgtm-act-linux-arm64
+usr/local/share/lgtm-client/lgtm-client-darwin-arm64
+usr/local/share/lgtm-client/lgtm-client-linux-amd64
+usr/local/share/lgtm-client/lgtm-client-linux-arm64
+usr/local/share/lgtm-client/lgtm-client.service'
+
 server_image_adds_only_the_server_program() {
     ((built)) || return 1
     local base_layers runtime_layers added_layers layer entries
@@ -124,8 +138,8 @@ server_image_adds_only_the_server_program() {
             ') || return 1
         [[ -z $entries ]] || paths+="$entries"$'\n'
     done <<<"$added_layers"
-    if [[ $paths != $'usr/local/bin/lgtm-server\n' ]]; then
-        printf '  The server program must be the only file added to the pinned base.\n' >&2
+    if [[ $(sort <<<"${paths%$'\n'}") != "$server_image_files" ]]; then
+        printf '  The server program and the files it hands out must be the only files added to the pinned base.\n' >&2
         return 1
     fi
 }
@@ -134,7 +148,8 @@ server_image_runs_unprivileged() {
     ((built)) && docker image inspect "$server_image" |
         jq -e '.[0].Config |
             .User == "10001:10001" and .Entrypoint == ["/usr/local/bin/lgtm-server"]
-            and ((.Cmd // []) == [])' >/dev/null
+            and ((.Cmd // []) == [])
+            and (.Env | index("LGTM_CLIENT_DOWNLOADS=/usr/local/share/lgtm-client") != null)' >/dev/null
 }
 
 server_image_has_no_shell() {

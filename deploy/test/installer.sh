@@ -1221,7 +1221,7 @@ keep = d.get("KeepAlive")
 env = d.get("EnvironmentVariables")
 checks = [
     d.get("Label") == "dev.lgtmstudio.client",
-    d.get("ProgramArguments") == [binary, "run"],
+    d.get("ProgramArguments") == [binary, "run", "--wait-for-join"],
     isinstance(env, dict) and env.get("LGTM_CLIENT_STATE_DIR") == state and env.get("PATH") == search,
     d.get("RunAtLoad") is True,
     isinstance(keep, dict) and keep.get("SuccessfulExit") is False and len(keep) == 1,
@@ -1256,7 +1256,7 @@ test_unit_template_lines() {
     begin unit_template_lines
     local expected=$WORK/expected-template.service
     printf '%s\n' '[Unit]' 'Description=LGTM Studio client' 'StartLimitIntervalSec=0' '' '[Service]' \
-        'Type=exec' 'ExecStart=@LGTM_CLIENT_BIN@ run' 'Environment=LGTM_CLIENT_STATE_DIR=@LGTM_CLIENT_STATE_DIR@' \
+        'Type=exec' '# A machine that is not joined yet waits for lgtm-client join without holding its state folder.' 'ExecStart=@LGTM_CLIENT_BIN@ run --wait-for-join' 'Environment=LGTM_CLIENT_STATE_DIR=@LGTM_CLIENT_STATE_DIR@' \
         'Environment=PATH=@LGTM_CLIENT_PATH@' 'Restart=on-failure' 'RestartPreventExitStatus=78' 'RestartSec=5' 'TimeoutStopSec=10' \
         '# A stop ends only the client. Each agent'"'"'s keeper lives on, and the next client attaches to it.' \
         'KillMode=process' '' '[Install]' 'WantedBy=default.target' >"$expected"
