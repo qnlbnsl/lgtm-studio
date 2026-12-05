@@ -82,7 +82,8 @@ type nativeAdapter struct {
 	// program's launch.
 	prepare func(plan *nativePlan) error
 	// signal reads one hook record of the program.
-	signal func(line []byte) (nativeSignal, bool)
+	signal     func(line []byte) (nativeSignal, bool)
+	transcript func(*nativePlan) *nativeTranscript
 }
 
 // nativePlan is the launch of one native program.
@@ -128,7 +129,7 @@ type nativeSignal struct {
 var nativeAdapters = map[string]*nativeAdapter{
 	claudeHarness: {
 		harness: claudeHarness, proven: true, platforms: []string{"linux"},
-		prepare: prepareClaudeNative, signal: claudeNativeSignal,
+		prepare: prepareClaudeNative, signal: claudeNativeSignal, transcript: prepareClaudeTranscript,
 	},
 	// Codex resumes with `codex resume <id>` (rule 9 of the agent terminal design). Its preflight
 	// needs the owner's sign-in, so its lifecycle is unproven and nothing launches it.
@@ -356,7 +357,7 @@ func claudeNativeSettings(hooks string, apiKey, removeCredits bool) map[string]a
 		table[event] = command
 	}
 	settings := map[string]any{
-		"hooks": table, "disableRemoteControl": true, "remoteControlAtStartup": false,
+		"hooks": table, "statusLine": nativeTranscriptStatusSetting(hooks), "disableRemoteControl": true, "remoteControlAtStartup": false,
 		"disableClaudeAiConnectors": true, "autoMemoryEnabled": false,
 	}
 	if apiKey {

@@ -66,9 +66,12 @@ type nativeSession struct {
 	// emitMu keeps the session's reports in order.
 	emitMu sync.Mutex
 	// hookOffset and tail belong to the readers of hooks and output.
-	hookOffset int64
-	hookRest   []byte
-	tail       []byte
+	hookOffset   int64
+	hookRest     []byte
+	hooksDone    chan struct{}
+	transcriptMu sync.Mutex
+	transcript   *nativeTranscript
+	tail         []byte
 
 	// Runner.mu guards the fields below.
 	reported linkv1.AgentTerminalState
@@ -79,12 +82,13 @@ type nativeSession struct {
 	turn     *nativeTurn
 }
 
-// nativeTurn is a turn whose prompt the keeper typed.
+// nativeTurn is a turn that began in the program.
 type nativeTurn struct {
-	t         *runnerTurn
-	text      string
-	submitted bool
-	cancelled bool
+	t          *runnerTurn
+	text       string
+	submitted  bool
+	cancelled  bool
+	transcript nativeTranscriptTurn
 }
 
 // runInteractive runs a start in the interactive mode. It launches the program on the chosen or
@@ -212,7 +216,10 @@ func (r *Runner) openNative(ctx context.Context, l *lead, request *linkv1.StartA
 		r: r, l: l, adapter: adapter, id: plan.session, terminal: request.GetTerminalId(),
 		fence: request.GetWriterFence(), hooks: plan.hooks, master: master,
 		ready: make(chan struct{}), exited: make(chan struct{}), drained: make(chan struct{}),
-		served: make(chan struct{}),
+		served: make(chan struct{}), hooksDone: make(chan struct{}),
+	}
+	if adapter.transcript != nil {
+		s.transcript = adapter.transcript(plan)
 	}
 
 	r.mu.Lock()
@@ -304,13 +311,20 @@ func (s *nativeSession) observeOutput(data []byte) {
 
 // watchHooks reads the program's hook file until the program's group is gone, and once more after.
 func (s *nativeSession) watchHooks() {
+	defer close(s.hooksDone)
 	ticker := time.NewTicker(nativeHookPoll)
 	defer ticker.Stop()
 	for {
+		s.transcriptMu.Lock()
 		s.readHooks()
+		s.pollTranscript()
+		s.transcriptMu.Unlock()
 		select {
 		case <-s.exited:
+			s.transcriptMu.Lock()
 			s.readHooks()
+			s.finishTranscriptOnExit()
+			s.transcriptMu.Unlock()
 			return
 		case <-s.r.ctx.Done():
 			return
@@ -348,9 +362,8 @@ func (s *nativeSession) readHooks() {
 		if line = bytes.TrimSpace(line); len(line) == 0 {
 			continue
 		}
-		if signal, ok := s.adapter.signal(line); ok {
-			s.observe(signal)
-		}
+		signal, _ := s.adapter.signal(line)
+		s.readTranscriptHook(line, signal)
 	}
 }
 
@@ -375,10 +388,19 @@ func (s *nativeSession) observe(signal nativeSignal) {
 				interrupted, s.turn = t, nil
 			}
 		}
+		var owner *nativeTurn
+		if s.transcript != nil && (s.turn == nil || !s.turn.submitted) && signal.prompt != "" {
+			owner = &nativeTurn{t: newRunnerTurn(0), text: signal.prompt, submitted: true}
+			s.turn = owner
+		}
 		s.working = true
 		r.mu.Unlock()
 		if interrupted != nil {
+			s.drainTranscript(interrupted)
 			s.finishTurn(interrupted, linkv1.TurnOutcome_TURN_OUTCOME_CANCELLED)
+		}
+		if owner != nil {
+			s.openTranscriptTurn(owner)
 		}
 		s.report(linkv1.AgentTerminalState_AGENT_TERMINAL_STATE_WORKING)
 	case nativeSignalIdle, nativeSignalFailed:
@@ -396,6 +418,8 @@ func (s *nativeSession) observe(signal nativeSignal) {
 			switch {
 			case ended.cancelled:
 				outcome = linkv1.TurnOutcome_TURN_OUTCOME_CANCELLED
+			case ended.transcript.outcome != linkv1.TurnOutcome_TURN_OUTCOME_UNSPECIFIED:
+				outcome = ended.transcript.outcome
 			case signal.kind == nativeSignalFailed:
 				outcome = linkv1.TurnOutcome_TURN_OUTCOME_FAILED
 			}
@@ -405,12 +429,10 @@ func (s *nativeSession) observe(signal nativeSignal) {
 	}
 }
 
-// finishTurn reports the end of a turn that the keeper typed, and frees the session for the next.
+// finishTurn reports the end of a turn after its accepted output.
 func (s *nativeSession) finishTurn(turn *nativeTurn, outcome linkv1.TurnOutcome) {
-	l := s.l
-	s.emit(&linkv1.Event{HappenedAt: timestamppb.Now(), Report: &linkv1.Event_TurnEnded{TurnEnded: &linkv1.TurnEnded{
-		AgentId: l.agent, StartId: l.id, RunId: l.run, Turn: turn.t.number, Outcome: outcome,
-	}}})
+	s.flushTranscriptText(turn)
+	s.emit(&linkv1.Event{HappenedAt: timestamppb.Now(), Report: &linkv1.Event_TurnEnded{TurnEnded: s.transcriptTurnEnd(turn, outcome)}})
 	s.r.mu.Lock()
 	turn.t.finished = true
 	s.r.mu.Unlock()
@@ -470,6 +492,7 @@ func (s *nativeSession) watchExit() {
 	defer close(s.drained)
 	<-s.process.done
 	close(s.exited)
+	<-s.hooksDone
 	r, l := s.r, s.l
 	r.mu.Lock()
 	if l.endReason == 0 && !l.interrupted && !s.stopping {
@@ -691,6 +714,8 @@ func (r *Runner) admitNativeCancel(l *lead, request *linkv1.CancelTurn, canStart
 		case <-ctx.Done():
 			return actionFailed, ctx.Err()
 		}
+		s.transcriptMu.Lock()
+		defer s.transcriptMu.Unlock()
 		r.mu.Lock()
 		open := s.turn == turn
 		if open {
@@ -698,6 +723,7 @@ func (r *Runner) admitNativeCancel(l *lead, request *linkv1.CancelTurn, canStart
 		}
 		r.mu.Unlock()
 		if open {
+			s.drainTranscript(turn)
 			s.finishTurn(turn, linkv1.TurnOutcome_TURN_OUTCOME_CANCELLED)
 			s.report(linkv1.AgentTerminalState_AGENT_TERMINAL_STATE_IDLE)
 		}

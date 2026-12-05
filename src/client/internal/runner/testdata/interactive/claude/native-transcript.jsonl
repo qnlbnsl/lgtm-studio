@@ -1,0 +1,8 @@
+{"type":"user","uuid":"prompt","message":{"role":"user","content":"Explain the fixture."},"permissionMode":"plan"}
+{"type":"assistant","uuid":"call","message":{"id":"message-1","model":"claude-sonnet-4-6","content":[{"type":"tool_use","id":"call-1","name":"Read","input":{"file_path":"notes.txt"}}],"usage":{"input_tokens":10,"cache_read_input_tokens":3,"cache_creation_input_tokens":2,"output_tokens":1}}}
+{"type":"user","uuid":"result","toolUseResult":{"type":"text"},"message":{"content":[{"type":"tool_result","tool_use_id":"call-1","content":[{"type":"text","text":"masked: fixture-secret"}]}]}}
+{broken line
+{"type":"assistant","uuid":"answer","message":{"id":"message-2","model":"claude-sonnet-4-6","content":[{"type":"text","text":"The sample is ready."}],"usage":{"input_tokens":7,"cache_read_input_tokens":6,"cache_creation_input_tokens":2,"output_tokens":4}}}
+{"type":"assistant","uuid":"answer-usage","message":{"id":"message-2","model":"claude-sonnet-4-6","content":[],"usage":{"input_tokens":7,"cache_read_input_tokens":6,"cache_creation_input_tokens":2,"output_tokens":4}}}
+{"type":"system","subtype":"turn_duration","uuid":"duration","durationMs":150}
+{"type":"system","subtype":"compact_boundary","uuid":"compact","compactMetadata":{"trigger":"auto","preTokens":100}}

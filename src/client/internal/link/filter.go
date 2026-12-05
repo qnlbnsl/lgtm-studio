@@ -466,6 +466,12 @@ func (f *OutgoingFilter) filterReport(event *linkv1.Event) (*linkv1.Event, error
 		if output == nil {
 			return nil, errInvalidReport
 		}
+		if owner, ok := output.Part.(*linkv1.ThreadOutput_OwnerPrompt); ok && owner != nil {
+			owner.OwnerPrompt = f.displayText(owner.OwnerPrompt, textItemLimit)
+		}
+		f.omitKey(&output.ObservedModelId, 128)
+		f.omitKey(&output.ObservedEffortId, 128)
+		f.omitKey(&output.ObservedModeId, 128)
 		if tool := output.GetTool(); tool != nil {
 			tool.Title = f.toolTitle(tool.Title)
 			tool.Preview = f.displayText(tool.GetPreview(), 2048)

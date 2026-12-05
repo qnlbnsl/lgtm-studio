@@ -1,0 +1,398 @@
+package runner
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/json"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"time"
+
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"google.golang.org/protobuf/types/known/timestamppb"
+)
+
+const nativeTranscriptSettle = 300 * time.Millisecond
+const nativeTranscriptFlushLimit = 2 * time.Second
+
+// nativeTranscript belongs to the hook reader. The same lock protects its drain on cancellation.
+type nativeTranscript struct {
+	tail       nativeTranscriptTail
+	started    time.Time
+	status     string
+	model      string
+	effort     string
+	mode       string
+	context    contextReading
+	statusHash [sha256.Size]byte
+	end        *nativeTranscriptEnd
+}
+
+type nativeTranscriptEnd struct {
+	at     time.Time
+	hook   nativeTranscriptHook
+	signal nativeSignal
+}
+
+type nativeTranscriptTurn struct {
+	terminalID string
+	promptSeen bool
+	lastAnswer string
+	used       map[string]usageTurnRow
+	blocks     map[[sha256.Size]byte]struct{}
+	sender     *outputSender
+	failure    string
+	outcome    linkv1.TurnOutcome
+}
+
+func prepareClaudeTranscript(plan *nativePlan) *nativeTranscript {
+	t := &nativeTranscript{
+		tail:    nativeTranscriptTail{home: plan.home, path: claudeTranscriptPath(plan.checkout, plan.session)},
+		started: time.Now(), status: plan.hooks + ".status",
+	}
+	t.tail.read(func(nativeTranscriptRecord) {})
+	_ = os.Remove(t.status)
+	return t
+}
+
+type nativeTranscriptHook struct {
+	Event      string `json:"hook_event_name"`
+	Session    string `json:"session_id"`
+	Path       string `json:"transcript_path"`
+	Model      string `json:"model"`
+	ToModel    string `json:"to_model"`
+	Mode       string `json:"permission_mode"`
+	Failure    string `json:"error"`
+	Detail     string `json:"error_details"`
+	LastAnswer string `json:"last_assistant_message"`
+	Effort     struct {
+		Level string `json:"level"`
+	} `json:"effort"`
+}
+
+// readTranscriptHook orders the independent journal and transcript. A Stop can arrive before the
+// last transcript write. A later prompt is a boundary even if both hooks arrived in one poll.
+func (s *nativeSession) readTranscriptHook(line []byte, signal nativeSignal) {
+	t := s.transcript
+	if t == nil {
+		s.observe(signal)
+		return
+	}
+	// A hook of another session identifier still comes from this start's program, so it keeps
+	// its place in the turn's order. Only the transcript path is bound to the session.
+	var hook nativeTranscriptHook
+	if json.Unmarshal(line, &hook) != nil {
+		return
+	}
+	t.tail.useHookPath(hook.Path, s.id)
+	if signal.kind == nativeSignalPrompt || signal.kind == nativeSignalEnding {
+		s.flushTranscriptEnd(true)
+	}
+	switch signal.kind {
+	case nativeSignalIdle, nativeSignalFailed:
+		// The stop's last answer is available even if the asynchronous transcript lags.
+		t.end = &nativeTranscriptEnd{at: time.Now(), hook: hook, signal: signal}
+	default:
+		s.observe(signal)
+	}
+	if hook.Event == "PostModelSwitch" && hook.ToModel != "" {
+		hook.Model = hook.ToModel
+	}
+	turn := s.currentTranscriptTurn()
+	s.transcriptProgress(turn, hook.Model, hook.Effort.Level, hook.Mode, true)
+	if signal.kind == nativeSignalPrompt || signal.kind == nativeSignalIdle || signal.kind == nativeSignalFailed {
+		s.drainTranscript(turn)
+	}
+}
+
+func (s *nativeSession) pollTranscript() {
+	if s.transcript == nil {
+		return
+	}
+	s.drainTranscript(s.currentTranscriptTurn())
+	s.readTranscriptStatus()
+	s.flushTranscriptEnd(false)
+}
+
+func (s *nativeSession) currentTranscriptTurn() *nativeTurn {
+	s.r.mu.Lock()
+	defer s.r.mu.Unlock()
+	if s.turn != nil && s.turn.submitted {
+		return s.turn
+	}
+	return nil
+}
+
+func (s *nativeSession) drainTranscript(turn *nativeTurn) {
+	t := s.transcript
+	if t == nil {
+		return
+	}
+	found, interrupted := false, false
+	t.tail.scan(func(record nativeTranscriptRecord) bool {
+		if record.Sidechain || record.Session != "" && record.Session != s.id ||
+			!record.At.IsZero() && record.At.Before(t.started) {
+			return true
+		}
+		blocks := nativeContentBlocks(record.Message.Content)
+		prompt := record.prompt(blocks)
+		if prompt != "" {
+			if turn == nil || turn.transcript.promptSeen {
+				return false
+			}
+			// A transcript can expand a submitted prompt before saving it. The hook supplies
+			// the original wording, and the first user entry supplies the transcript boundary.
+			turn.transcript.promptSeen = true
+		}
+		found = true
+		model := ""
+		if record.Kind == "assistant" && !record.APIError {
+			model = record.Message.Model
+		}
+		s.transcriptProgress(turn, model, "", record.Mode, false)
+		if record.Kind == "system" && record.Subtype == "compact_boundary" {
+			s.transcriptNote(turn, linkv1.OutputNoteKind_OUTPUT_NOTE_KIND_COMPACTED)
+		}
+		if turn != nil {
+			s.transcriptContent(turn, record, blocks)
+			if record.Kind == "user" && !record.Meta && !record.Summary {
+				switch nativeContentText(blocks) {
+				case "[Request interrupted by user]", "[Request interrupted by user for tool use]":
+					interrupted = true
+				}
+			}
+		}
+		return true
+	})
+	if found && turn != nil {
+		s.transcriptProgress(turn, "", "", "", true)
+	}
+	if interrupted {
+		s.r.mu.Lock()
+		current := s.turn == turn
+		if current {
+			turn.cancelled = true
+		}
+		s.r.mu.Unlock()
+		if current && t.end == nil {
+			s.observe(nativeSignal{kind: nativeSignalIdle, session: s.id})
+		}
+	}
+}
+
+func (s *nativeSession) flushTranscriptEnd(force bool) {
+	t := s.transcript
+	if t == nil || t.end == nil {
+		return
+	}
+	end, turn := t.end, s.currentTranscriptTurn()
+	if turn != nil {
+		s.drainTranscript(turn)
+	}
+	if !force && time.Since(end.at) < nativeTranscriptSettle {
+		return
+	}
+	answer := strings.TrimSpace(end.hook.LastAnswer)
+	if turn != nil && end.signal.kind == nativeSignalIdle && answer != "" &&
+		!strings.HasSuffix(strings.TrimSpace(turn.transcript.lastAnswer), answer) {
+		if !force && time.Since(end.at) < nativeTranscriptFlushLimit {
+			return
+		}
+		if turn.transcript.lastAnswer == "" {
+			s.transcriptText(turn, answer)
+		}
+	}
+	if turn != nil && end.signal.kind == nativeSignalFailed {
+		if end.hook.Detail != "" {
+			turn.transcript.failure = end.hook.Detail
+		} else if answer != "" {
+			turn.transcript.failure = answer
+		}
+		if end.hook.Failure == "authentication_failed" {
+			turn.transcript.outcome = linkv1.TurnOutcome_TURN_OUTCOME_SIGNED_OUT
+		}
+	}
+	t.end = nil
+	s.observe(end.signal)
+}
+
+func (s *nativeSession) transcriptProgress(turn *nativeTurn, model, effort, mode string, activity bool) {
+	t := s.transcript
+	if t == nil {
+		return
+	}
+	changed := func(current *string, value string) *string {
+		if value == *current {
+			return nil
+		}
+		key := s.r.optionalKey(value, 128)
+		if key != nil {
+			*current = value
+		}
+		return key
+	}
+	modelID, effortID, modeID := changed(&t.model, model), changed(&t.effort, effort), changed(&t.mode, mode)
+	if !(activity && turn != nil) && modelID == nil && effortID == nil && modeID == nil {
+		return
+	}
+	report := s.transcriptOutput(turn, newOutputItem(), linkv1.ThreadOutputKind_THREAD_OUTPUT_KIND_UNSPECIFIED)
+	report.ObservedModelId, report.ObservedEffortId, report.ObservedModeId = modelID, effortID, modeID
+	report.Part = &linkv1.ThreadOutput_InteractiveProgress{InteractiveProgress: true}
+	s.emit(nativeTranscriptEvent(report))
+}
+
+func nativeTranscriptStatusSetting(hooks string) map[string]string {
+	path := "'" + hooks + ".status'"
+	// The observational callback publishes one complete reading without writing to the terminal.
+	return map[string]string{"type": "command", "command": "umask 077; p=" + path +
+		`; /bin/cat > "$p.$$" && /bin/mv -f "$p.$$" "$p"`}
+}
+
+func (s *nativeSession) readTranscriptStatus() {
+	t := s.transcript
+	root, err := os.OpenRoot(t.tail.home)
+	if err != nil {
+		return
+	}
+	defer root.Close()
+	file, err := root.OpenFile(filepath.Base(t.status), os.O_RDONLY|syscall.O_NONBLOCK|syscall.O_NOFOLLOW, 0)
+	if err != nil {
+		return
+	}
+	defer file.Close()
+	var status struct {
+		Session string `json:"session_id"`
+		Model   struct {
+			ID string `json:"id"`
+		} `json:"model"`
+		Effort struct {
+			Level string `json:"level"`
+		} `json:"effort"`
+		Context struct {
+			Input   uint64             `json:"total_input_tokens"`
+			Output  uint64             `json:"total_output_tokens"`
+			Size    uint64             `json:"context_window_size"`
+			Current *nativeTokenCounts `json:"current_usage"`
+		} `json:"context_window"`
+	}
+	info, err := file.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		return
+	}
+	const statusLimit = 32 << 10
+	data, err := io.ReadAll(io.LimitReader(file, statusLimit))
+	hash := sha256.Sum256(data)
+	if err != nil || len(data) == statusLimit || hash == t.statusHash ||
+		json.Unmarshal(data, &status) != nil || status.Session != s.id {
+		return
+	}
+	t.statusHash = hash
+	s.transcriptProgress(nil, status.Model.ID, status.Effort.Level, "", false)
+	window := status.Context.Size
+	counts := []*uint64{&status.Context.Input, &status.Context.Output}
+	if current := status.Context.Current; current != nil {
+		counts = []*uint64{current.Input, current.CacheRead, current.CacheWrite, current.Output}
+	}
+	var used uint64
+	for _, count := range counts {
+		if count != nil {
+			if !validContextReading(*count, window) {
+				return
+			}
+			used += *count
+		}
+	}
+	if !validContextReading(used, window) {
+		return
+	}
+	reading := contextReading{used: used, window: window}
+	if t.context == reading {
+		return
+	}
+	t.context = reading
+	s.emit(&linkv1.Event{HappenedAt: timestamppb.Now(), Report: &linkv1.Event_ContextObserved{
+		ContextObserved: &linkv1.ContextObserved{AgentId: s.l.agent, StartId: s.l.id, RunId: s.l.run,
+			UsedTokens: reading.used, WindowTokens: reading.window},
+	}})
+}
+
+func (s *nativeSession) transcriptContent(turn *nativeTurn, record nativeTranscriptRecord, blocks []nativeContent) {
+	if record.APIError {
+		if turn.transcript.failure == "" {
+			turn.transcript.failure = nativeContentText(blocks)
+		}
+		return
+	}
+	if record.Summary || record.Meta && record.Kind != "user" {
+		return
+	}
+	if record.Kind == "assistant" && record.Message.StopReason == "refusal" {
+		turn.transcript.outcome = linkv1.TurnOutcome_TURN_OUTCOME_REFUSED
+	}
+	if message := record.Message; record.Kind == "assistant" && message.Model != "" &&
+		(message.Usage.Input != nil || message.Usage.Output != nil ||
+			message.Usage.CacheRead != nil || message.Usage.CacheWrite != nil) {
+		key := message.ID
+		if key == "" {
+			key = record.ID
+		}
+		if turn.transcript.used == nil {
+			turn.transcript.used = make(map[string]usageTurnRow)
+		}
+		tokens := message.Usage
+		turn.transcript.used[key] = usageTurnRow{model: message.Model, input: tokens.Input,
+			cacheRead: tokens.CacheRead, cacheWrite: tokens.CacheWrite, output: tokens.Output}
+	}
+	for _, block := range blocks {
+		switch {
+		case record.Kind == "assistant" && block.Kind == "text" && block.Text != "":
+			message := record.Message.ID
+			if message == "" {
+				message = record.ID
+			}
+			id := sha256.Sum256(bytes.Join([][]byte{[]byte(message), []byte(block.Text)}, []byte{0}))
+			if turn.transcript.blocks == nil {
+				turn.transcript.blocks = make(map[[sha256.Size]byte]struct{})
+			}
+			if _, seen := turn.transcript.blocks[id]; !seen {
+				turn.transcript.blocks[id] = struct{}{}
+				turn.transcript.lastAnswer = block.Text
+				s.transcriptText(turn, block.Text)
+			}
+		case record.Kind == "assistant" && block.Kind == "tool_use":
+			s.transcriptTool(turn, block)
+		case record.Kind == "user" && block.Kind == "tool_result":
+			s.transcriptToolResult(turn, block)
+		}
+	}
+}
+
+// finishTranscriptOnExit settles accepted output before the program's exit report lets the
+// server release the start. An intentional close cancels the turn.
+func (s *nativeSession) finishTranscriptOnExit() {
+	if s.transcript == nil {
+		return
+	}
+	s.flushTranscriptEnd(true)
+	turn := s.currentTranscriptTurn()
+	if turn == nil {
+		s.drainTranscript(nil)
+		return
+	}
+	s.drainTranscript(turn)
+	s.r.mu.Lock()
+	if s.turn != turn {
+		s.r.mu.Unlock()
+		return
+	}
+	s.turn = nil
+	outcome := linkv1.TurnOutcome_TURN_OUTCOME_FAILED
+	if s.stopping || turn.cancelled {
+		outcome = linkv1.TurnOutcome_TURN_OUTCOME_CANCELLED
+	}
+	s.r.mu.Unlock()
+	s.finishTurn(turn, outcome)
+}
