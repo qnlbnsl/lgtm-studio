@@ -25410,6 +25410,18 @@ It does not block the move.
 
 State: closed on 2026-12-04 as already fixed. `cacheCursorSession` in `src/client/internal/runner/cursor_methods.go` keeps each Cursor sign-in in a folder of its own in the client's state folder, and `prepareCursorHome` links the harness folder of an agent to the sign-in of its start. `cursorEnvironment` in `profile_cursor.go` points Cursor's home, settings and data at that harness folder, so two Cursor sign-ins never share a folder.
 
+## 940. A new project is named after the first words of its goal
+
+Found on 2026-11-14 by the owner, on the real service. State: open.
+The Go server names a new project after the first six words of its goal.
+A goal that opens with filler words gives the project a name that says nothing.
+No call renames a project, because `UpdateProject` changes only the merge target.
+What must hold: a project has a short sensible name, and the owner can change it.
+Where: `nameFromProjectGoal` in `src/server/internal/projects/create_project.go`; `UpdateProject` in `src/contracts/proto/lgtm/v1/projects.proto`.
+It does not block the move.
+
+State: closed on 2026-12-04 as fixed, in commit `8c154772` on the trial branch. The server names a new project after the first sentence of its goal, without leading filler words, and keeps the whole goal, and `UpdateProject` carries a new name, so the owner can rename a project. Issue 1934 holds a small limit of the naming rule.
+
 ## 946. An agent shares the owner's Claude Code memory and hooks
 
 Found on 2026-11-14 by reading a lead's conversation. State: open, for part 6 of stage 2.
@@ -25467,6 +25479,31 @@ State: closed on 2026-12-02 as fixed (s1-issues-cleanup). Point 1 was fixed by s
 
 State: closed on 2026-12-02 as settled by the website (s1-issues-cleanup). The list button shows the list and its "Go to file" again. The owner decided on 2026-12-02 that what the website shows is decided, so the place of the search in `src/frontend/src/screens/files.tsx` stands.
 
+## 1561. The edge of a button is too faint
+
+Found on 2026-11-21 by measuring the sprint page against accessibility rules. State: open.
+The edge of a button, `--color-line-strong`, has a contrast of 1.7 to 1 on a surface in light mode and 1.8 to 1 in dark mode.
+The Web Content Accessibility Guidelines (WCAG) ask 3 to 1 for the edge of a control.
+The label inside the button is readable.
+What must hold: the edge of a control has a contrast of at least 3 to 1 in both themes.
+Where: `src/frontend/src/css/tokens.css`.
+It does not block the move.
+
+State: closed on 2026-12-04 as fixed, in commit `6c5678c1` on the trial branch. `--color-line-strong` has a contrast of at least 3 to 1 against the five surface colours of both themes, and the check `control edges and meter tracks have 3 to 1 contrast` in `src/frontend/e2e/website-access.spec.ts` computes it.
+
+## 1567. A question carries no background and no impact
+
+Found on 2026-11-22 while the Questions view was built. State: open.
+The Questions view shows a question with "Background" and "Impact" as short points.
+The `Question` record has no field for them, because a question comes from the harness's own question tool, and no role text tells an agent to write them.
+A real question therefore shows only its own wording.
+The questions of the Define phase were missing from the list, and this was not checked again.
+What must hold: a question carries its background and its impact, and the questions of Define appear in the Questions view.
+Where: `Question` in `src/contracts/proto/lgtm/v1/requests.proto`; `src/frontend/src/screens/questions.tsx`.
+It does not block the move.
+
+State: closed on 2026-12-04 as fixed, in commit `5bad9e6d` on the trial branch. The server lifts the paragraphs labelled Background and Impact of a question into two optional fields of `Question`, the shipped role texts ask agents to write them, and the Questions view shows them. The browser check `src/frontend/e2e/define-question-context.spec.ts` shows a question of 1 Define in the list with its end-result statement, and issue 1934 holds a small limit of the labels.
+
 ## 1569. The blind review of the row of views and the stage line found fifteen faults
 
 State: closed on 2026-12-02 as settled by the website (s1-issues-cleanup). The stage line was removed on 2026-11-22, and s1-fix-web4 made the row of views a navigation that holds every view from 1000 pixels up ("every view of a project on a server fits the row from 1000 pixels up" in `src/frontend/e2e/project-view-row.spec.ts`). The remaining findings are choices of the row's look, and the owner decided on 2026-12-02 that what the website shows is decided. The six stages beside the eight phases are the question of issue 1545.
@@ -25475,9 +25512,34 @@ State: closed on 2026-12-02 as settled by the website (s1-issues-cleanup). The s
 
 State: closed on 2026-12-02 as settled by the website (s1-issues-cleanup). The 21 changes of the first list are in the website. The eleven questions of the second list and the eight findings of the blind review ask what the screens should show, and the owner decided on 2026-12-02 that what the website mock in `src/frontend/` shows is decided (`docs/specs/2026-12-02-server-holds-every-sign-in-design.md`, line 26). Findings 1 and 5 of the blind review were fixed with issue 1623.
 
+## 1593. The task table of an agent's page may be wider than the page
+
+Found on 2026-11-23 when the Agents tab became the message board. State: open, not measured again.
+With the conversation open at 1440 pixels, the task table on an agent's page was wider than the page.
+Its Points column was out of sight, and the last owner's name was cut.
+The sprint page stacks its rows at that width, and the agent's page did not.
+What must hold: the task table of an agent's page fits at 1440 pixels with the conversation open.
+Where: `AgentPage` in `src/frontend/src/screens/project.tsx`.
+It does not block the move.
+
+State: closed on 2026-12-04 as fixed, in commit `192edc9a` on the trial branch. The task table of an agent's page wraps its titles and its owners' names, and the browser check `src/frontend/e2e/agent-task-width.spec.ts` measures at 1440 pixels that the Points column and the owner cells fit beside the open conversation.
+
 ## 1594. Open points after the row of views was shortened
 
 State: closed on 2026-12-02 as fixed (s1-issues-cleanup). Point 1 was fixed in commit `8de408af`, and points 3 and 7 were fixed with issue 1623. Point 6 was settled by the owner: Files stays in the row. Points 2, 4 and 5 are settled by the website as it stands, by the owner's decision of 2026-12-02 that what the website shows is decided: the terminal shows the sessions of the open project, Status keeps its strip, and Mocks and Design stay two views.
+
+## 1613. The screens of part 9 still show sample data
+
+Found on 2026-11-23 when the product was split into a website, a server and a client. State: open, for part 9 of stage 2.
+The records of stage 1 come from the Go server through the contract.
+Git, Files, the terminal, Actions, the workflow editor, Design, notifications and the settings are still sample data that the page makes itself.
+The page still reads its fonts and the default workflow from `design/mock/`.
+`src/frontend/src/ui.tsx` imports the store and the actions, so its parts cannot be used alone.
+What must hold: every record comes from the server, and the website reads nothing from `design/mock/`.
+Where: `src/frontend/`; `docs/specs/2026-12-02-rest-of-the-website-design.md`.
+It does not block the move.
+
+State: closed on 2026-12-04 as fixed, in commits `6c5678c1` and `61cbf0dc` on the trial branch. The work of part 9 had moved the screens to records of the server, and every line of `docs/website-checklist.md` is ticked. The website now builds with the old design mock absent, has no `@mock` alias, and serves its own sample files and both fonts with their licence files. Issue 1920 holds the licence text that the build still lacks.
 
 ## 1614. Open points of the Map view
 
@@ -25487,13 +25549,74 @@ State: closed on 2026-12-02 as stale (s1-issues-cleanup). The open points were a
 
 State: closed on 2026-12-02 as settled by the website (s1-issues-cleanup). The question was which features of GitHub's Actions tab the view needs. The owner decided on 2026-12-02 that what the website shows is decided, and section F of part 9 of stage 2 builds the Actions view as the website shows it. Open point 1 was fixed with issue 1623, and points 2 and 3 are sample data that part 9 replaces.
 
+## 1616. Mocks and Files lose their place on Back
+
+Found on 2026-11-23 when a view's header got a Back button. State: open.
+Mocks keeps its open change and its filter of the data in the page, so Back to Mocks opens it at its start.
+On a wide screen a file chosen in the tree of Files replaces the open file in the browser's history, so the browser's own Back does not step through the files.
+A move that a screen makes more than one second after a click shows no Back.
+What must hold: a view opens as the owner left it, and the browser's Back steps through the files the owner opened.
+Where: "where the owner came from" in `src/frontend/src/lib.tsx`; `src/frontend/src/screens/mocks.tsx` and `files.tsx`.
+It does not block the move.
+
+State: closed on 2026-12-04 as fixed, in commits `01fcc6f0` and `11e43963` on the trial branch. Mocks keeps its open comparison and its filter of the data in the address, each file chosen in Files is an entry of the browser's history, and a click keeps its origin until the address it leads to comes, so a late move still shows Back. The browser checks are in `src/frontend/e2e/mocks-files-back.spec.ts`.
+
 ## 1617. What the project's Settings does not have yet, after its rework
 
 State: closed on 2026-12-02 as settled by the website (s1-issues-cleanup). The remaining points are additions that the reviewer advised and the website does not show, notes on sample data that part 9 of stage 2 replaces, and the old engine's layout. The owner decided on 2026-12-02 that what the website shows is decided. The one access fault, the select beside "Use for Plan, Build, Review and Test" with no visible name, moved to issue 1619.
 
+## 1619. Five access checks fail on the website
+
+Found on 2026-11-23 by scripted access checks on seven pages. State: open.
+The menus of the message box and of the lead's choices in the new project form are named "Subscription", "Model" and "Effort", while they show their values (WCAG 2.5.3).
+The select beside "Use for Plan, Build, Review and Test" in a project's Settings has no visible name.
+The file editor holds the Tab key, and its focus ring changes too few pixels to be seen (WCAG 2.1.2 and 2.4.7).
+Seven labels of the sidebar and the row of views are cut under the WCAG text spacing (WCAG 1.4.12), and the folder of a worktree is cut in the side of Files.
+What must hold: the website passes these checks.
+Where: `Composer` in `src/frontend/src/ui.tsx`; `src/frontend/src/screens/files.tsx` and `service.tsx`; `src/frontend/src/css/base.css`.
+It does not block the move.
+
+State: closed on 2026-12-04 as fixed, in commits `6c5678c1` and `e6ae277d` on the trial branch. A picker is named by its shown value and its setting, the model select of a project's Settings has a visible label, the Tab key leaves the file editor, whose keyboard focus is visible, and the labels of the sidebar, the row of views and the worktree folder wrap under increased text spacing. The checks are in `src/frontend/e2e/website-access.spec.ts`, `files-git.spec.ts` and `work-messages.spec.ts`.
+
 ## 1620. What the blind review of the Design view left open
 
 State: closed on 2026-12-02 as settled by the website (s1-issues-cleanup). "Approved" once in the Design table was fixed with issue 1623. The other findings are choices of the look of the Design view, and the owner decided on 2026-12-02 that what the website shows is decided. A server shows Design as not connected, and sections G and H of part 9 of stage 2 build it on the Go server.
+
+## 1621. The command centers show made-up trends
+
+Found on 2026-11-23 while the command centers were drawn. State: open.
+The tasks finished each day, the tokens each day, the sprints merged each week and the full runs each week are made from the identifier of the project or the repository.
+They are not records, and the contract has none of them.
+The small line of Usage has no table for a screen reader.
+The contrast of a meter's empty track was estimated at about 1.2 to 1 and never measured.
+What must hold: a chart shows records of the server, offers its numbers as a table, and has measured contrast.
+Where: `src/frontend/src/screens/center.tsx` and `repo.tsx`; `.progress` in `src/frontend/src/css/base.css`.
+It does not block the move.
+
+State: closed on 2026-12-04 as fixed, in commit `6c5678c1` on the trial branch. On a server that runs agents, the command centers already read records of the server and offer the numbers of a chart as a table, and the made-up series remain only on the sample server. The empty track of a meter now has an edge with a contrast of at least 3 to 1 in both themes, which the check in `src/frontend/e2e/website-access.spec.ts` measures.
+
+## 1622. The chosen lead is lost on a reload
+
+Found on 2026-11-24 while the lead menu and the arranged widgets were drawn. State: open.
+The choice of the lead menu is not in the address, so a reload goes back to the project lead.
+The arrow of the lead menu scrolls away in a narrow window.
+While the owner arranges the widgets, the links of a dimmed tile still take the keyboard.
+What must hold: the chosen lead is in the address, the arrow stays in reach, and a dimmed tile takes no focus.
+Where: the lead menu and the arranged widgets in `src/frontend/src/`.
+It does not block the move.
+
+State: closed on 2026-12-04 as fixed, in commit `345be4ba` on the trial branch. The project's address keeps the chosen lead through a reload and through the views of the project, the arrow of the lead menu stays in reach on a narrow screen, and the contents of a dimmed widget take no keyboard focus. The browser checks are in `src/frontend/e2e/chosen-lead.spec.ts`.
+
+## 1624. The Machines table is cut in Settings
+
+Found on 2026-11-24 when Machines moved into Settings. State: open, not measured again.
+At 1440 by 900 pixels the list of Settings takes 208 pixels.
+The "Mem" column of the Machines table is then cut, and the table scrolls sideways.
+What must hold: the Machines table fits Settings at 1440 by 900 pixels.
+Where: `src/frontend/src/screens/service.tsx`.
+It does not block the move.
+
+State: closed on 2026-12-04 as fixed, in commit `6c5678c1` on the trial branch. At 1440 by 900 pixels the Machines table fits beside the list of Settings, with its Memory column and its row actions, and does not scroll sideways, which the check `the Machines table fits in Settings at 1440 by 900 pixels` in `src/frontend/e2e/website-access.spec.ts` measures.
 
 ## 1625. A drag on a repository's board mixes the order of projects
 
@@ -25515,6 +25638,44 @@ State: closed on 2026-12-02 as fixed (s1-issues-cleanup). Point 8 is fixed: `Con
 
 State: closed on 2026-12-02 as settled by the website (s1-issues-cleanup). The new names and the removed sentences are what the website shows, and the owner decided on 2026-12-02 that what the website shows is decided. Point 6, the project's code that the contract does not hold, is the same as issue 1627, which stays open. Point 9 was closed on 2026-11-24, and points 4, 5 and 7 are sample drawings, the old engine and older documents.
 
+## 1641. A database or state folder restored to an earlier state is not supported
+
+Found on 2026-11-26 in the review rounds of the plans of the Go rewrite. State: open, outside the design.
+After a restore of the server's database, a machine's event numbers run ahead of the server's mark, results and events arrive again, and the server refuses the machine.
+A machine removed after the restored state is then known again, and the website can repeat a request that the server once answered.
+After a restore of a client's state folder, or its replacement by one whose numbering looks real, an event number can be used twice and a command can run twice.
+The way out today is to remove the machine and join it again.
+What must hold: a design reconciles history and results across the two stores, or the product states that a restore is not supported.
+Where: `src/server/internal/link/inbox.go`; `src/client/internal/link/replay.go`.
+It does not block the move.
+
+State: closed on 2026-12-04 as fixed, in commit `7a3ab4c5` on the trial branch. The deployment guide states that a restore of the server database or of a client state folder to an earlier point is not supported, and it gives the way out: remove each affected machine and join it again with fresh state. `deploy/test/restore-policy.sh` checks the sentences.
+
+## 1663. The launcher has three faults when a caller overrides Docker Compose
+
+Found on 2026-11-26 by the fourth review of `deploy/up.sh`. State: waits for the owner.
+An override whose service reads the original settings file can print the password when that file is damaged during the launch.
+A `COMPOSE_PROFILES` value of the working folder is displaced by the launcher's own profile.
+A termination signal during a blocking read leaves the private copy on disk until the read ends.
+Each case needs a caller that sets `COMPOSE_FILE`, `COMPOSE_ENV_FILES` or `COMPOSE_PROFILES` in a particular way.
+What must hold: the owner chooses between a repair of each case and a simpler rule, under which the launcher refuses the Compose overrides that it does not support.
+Where: `deploy/up.sh`; `deploy/stack-prepare.sh`.
+It does not block the move.
+
+State: closed on 2026-12-04 as fixed, in commit `bab3c1ea` on the trial branch, by the simpler rule that the entry names. The launcher refuses another `COMPOSE_FILE`, any `COMPOSE_PROFILES` and a `COMPOSE_ENV_FILES` value that is not one regular file, and it names the variable. The launcher and the database helper always use the shipped Compose file and one private copy of the settings file, which `deploy/test/stack-up-overrides.sh` checks, and issue 1927 holds two leftovers.
+
+## 1675. The sign-in screen promises a return that does not happen
+
+Found on 2026-11-27 by reading the website's source for the feature checklist. State: open.
+The sign-in screen says that the owner returns to where they were after an expired session, but the owner lands on Home.
+"Scan harnesses again" was reported to say that nothing changed without comparing the scans, and this was not checked again.
+What must hold: after a sign-in the owner returns to the page they were on, and a rescan reports what changed.
+On 2026-12-04 the sign-in half was fixed with issue 1898: the website returns to the page it was on. The rescan half stays open.
+Where: `src/frontend/src/screens/auth.tsx`; `src/frontend/src/harnesses.tsx`.
+It does not block the move.
+
+State: closed on 2026-12-04 as fixed, in commits `6c5678c1` and `daee0c56` on the trial branch. Issue 1898 made a sign-in return to the requested page. A rescan from Harnesses or Machines acknowledges the request and names each harness that the machine feed shows as added, removed or changed. A scan that changes nothing shows only the acknowledgement, and issue 1921 holds that limit.
+
 ## 1676. A server database set back in time, and a client history that cannot be told from the real one, are not supported
 
 State: closed on 2026-12-02 as a duplicate of issue 1641 (s1-issues-cleanup). Both entries record that a restored server database or client state folder is not supported. Issue 1641 now holds this entry's point that the website can repeat a request that the server once answered.
@@ -25523,9 +25684,57 @@ State: closed on 2026-12-02 as a duplicate of issue 1641 (s1-issues-cleanup). Bo
 
 State: closed on 2026-12-02 as a duplicate of issue 1687 (s1-issues-cleanup). Issue 1687 records the same kind of fault in the other sample screens, and it now holds this one: the unsaved text of the Files editor sits in a map of the page in `src/frontend/src/screens/files.tsx`. Each screen must be bound to its workspace before it reads real data.
 
+## 1687. Sample screens keep state outside the current workspace
+
+Found on 2026-11-27 in items 1 and 2 of the plan `go-s4-web-repositories`. State: open, for part 9 of stage 2.
+Late answers of the Map and Browser screens and of the terminal's copy action can show a message in the current workspace.
+The waiting confirmation dialog and the rename dialog can close the current dialog when an earlier request answers.
+The sample account helper writes to the current workspace, and the Design canvas channel keeps its state after its view is gone.
+The Files editor keeps unsaved text in a map of the page keyed by worktree and path, so another workspace can show it.
+What must hold: each screen is bound to its workspace before it reads real data.
+Where: `src/frontend/src/screens/`, and the unsaved text in `src/frontend/src/screens/files.tsx`.
+It does not block the move.
+
+State: closed on 2026-12-04 as fixed, in commits `11e43963` and `fbd41b30` on the trial branch. A screen's drafts, request keys and late answers belong to the workspace that started them: Files keeps its unsaved text for each workspace, Browser and Architecture bind their calls and answers to their session, the Design canvas holds its own zoom state, and the terminal's copy and rename, the sample sign-in and the dialogs of Files drop an answer that comes after the workspace or the dialog changed. The shared confirmation and rename dialogs close after a reply only when their own dialog is still the open one, and the browser checks in `src/frontend/e2e/workspace-screen-state.spec.ts` and `sign-ins.spec.ts` cover both.
+
 ## 1691. Three more limits of the same rule, in the status of a checkout
 
 State: closed on 2026-12-02 as a duplicate of issue 1685 (s1-issues-cleanup). Points 1 and 2 were fixed by s1-fix-b17, with `TestPrivateStatusReadsNothingOutside` in `src/client/internal/folders/status_reads_linux_test.go`. Point 3, a checkout that changes while Git compares it, shares its repair with issue 1685, which now holds it.
+
+## 1696. A client that cannot use its store restarts without end
+
+Found on 2026-11-27 in the review of item 3 of the plan `go-s4-client-folders`. State: waits for the owner.
+An unsafe `client.db` ends the client with the code `store_unsafe` and a line that names the required owner and mode.
+The service unit sets `StartLimitIntervalSec=0` and `Restart=on-failure`, so the service restarts the client without end, and `deploy/test/installer.sh` checks both lines.
+What must hold: the owner decides on a restart limit, or on an exit status that the unit does not restart on.
+Where: `deploy/lgtm-client.service`; `stopForStore` in `src/client/internal/link/session.go`.
+It does not block the move.
+
+State: closed on 2026-12-04 as fixed, in commit `e6c24352` on the trial branch, by the exit status that the entry names. A client that refuses its store as unsafe exits with status 78, and the systemd unit names that status in `RestartPreventExitStatus`, so the service stays stopped until the file is repaired. The launch agent on macOS still restarts such a client, which is issue 1925.
+
+## 1737. A removed machine's name is lost on a fresh visit
+
+Found on 2026-11-28 by the test writer of item 2 of the plan `go-s5-web-agents`. State: open.
+The owner decided on 2026-11-28 that All projects shows a removed machine's name in muted text.
+The website keeps the name while the session that saw the removal lasts.
+A fresh visit has no name to show, because no record of the server keeps it.
+What must hold: the project record keeps the name of its removed machine, and All projects shows it muted.
+Where: `Project` in `src/contracts/proto/lgtm/v1/projects.proto`; `removedMachineName` in `src/frontend/src/server/sync.ts`.
+It does not block the move.
+
+State: closed on 2026-12-04 as fixed, in commit `20e61b1f` on the trial branch. The removal of a machine stores the machine's last name on its projects, the `Project` record carries it as `removed_machine_name`, and All projects shows it muted on a fresh visit. The browser check is `src/frontend/e2e/removed-project-machine.spec.ts`, and issue 1934 holds a small limit of the trigger.
+
+## 1783. The Git identity of a reopened checkout is not kept across a client restart
+
+Found on 2026-11-29 by the review of the repair of item 1 of the plan `go-s5-client-runner`. State: open, a security limit.
+A start and its release in the same runner compare the `.git` entry, the Git folder and the common folder.
+A checkout that the runner rebuilds from its guard journal after a client restart has no saved identity, so its release reads the metadata afresh.
+A device number can change at a reboot, so a saved identity must not refuse a release after a reboot by itself.
+What must hold: the release after a restart requires the Git identity that the start saw.
+Where: `reopenCheckout` and `Runner.firstCommit` in `src/client/internal/runner/keeper_client.go`; `src/contracts/proto/lgtm/keeper/v1/keeper.proto`.
+It does not block the move.
+
+State: closed on 2026-12-04 as fixed, in commit `01dd360c` on the trial branch. The guard's journal keeps the Git identity that a start saw and the boot of the machine at that moment, and a release after a restart of the client requires that identity. The device numbers are compared only while the machine has not restarted, so a changed device number alone does not refuse, and the unit test `TestReleaseAfterRestartRequiresTheStartsGitIdentity` and the paired check `TestSurvivalFirstCommitAcrossRestart` prove it.
 
 ## 1889. Sign-in in the tests of the server application can exceed the test client's limit of 3 seconds on a busy host
 
@@ -25584,6 +25793,17 @@ It does not block the move.
 
 State: closed on 2026-12-04 as fixed. The fixture in `src/frontend/e2e/agent-transcript.spec.ts` sets the remembered server during startup of the bookmarked document. The test still requires exactly one attempt for each watch. The desktop and phone cases passed with the new fixture.
 
+## 1897. A picture in the thread sometimes never loads in the attachments check
+
+Found on 2026-12-03 in the website suite, and in one of four repeated runs alone. State: open.
+`the thread shows pictures and files, reads a picture when it comes into view, and opens it` waits 5 seconds for the picture `shot.png` to get its `blob:` address after it scrolls into view, and sometimes it never does.
+The batch it failed on changed no file of the website.
+What must hold: a picture that comes into view always loads, and the check passes every time.
+Where: `src/frontend/e2e/attachments.spec.ts`, line 225, and the thread's picture loading in `src/frontend/src/`.
+It does not block the move.
+
+State: closed on 2026-12-04 as fixed, in commits `6c5678c1` and `a1e66872` on the trial branch. A sent picture keeps its observer until its read succeeds, and a picture whose read failed is read again while it stays in view, after waits of 1, 2, 4, 8 and 16 seconds, and after that at its next visit. The intermittent failure was not reproduced, so its cause is not proven, and the check `a picture that stays in view retries after a failed read` in `src/frontend/e2e/attachments.spec.ts` covers the retry.
+
 ## 1898. The sign-in screen forgets the page that was asked for
 
 Found on 2026-12-03 by the real-server check of the live views. State: open.
@@ -25619,6 +25839,16 @@ It does not block the move.
 
 State: closed on 2026-12-04 as fixed. Both waits of the test also wait until the committed merge record names the recorded command. With a pause of 300 milliseconds added to the double, the earlier test failed and the new test passed.
 
+## 1903. A read of the guard's journal sometimes fails while the journal is replaced, under load
+
+Found on 2026-12-04 in the runner package's tests on a host with a load average of 25. State: open.
+`TestGuardJournalReadDuringReplace` saw 5 of 85,927 reads fail with "the file was replaced after it was opened" while newer records replaced the journal.
+The same test passed when it ran alone a minute later, and the change that ran it did not touch the guard's journal.
+What must hold: a read during a replacement returns the old or the new journal, also on a loaded host.
+Where: `src/client/internal/runner/guard_journal_read_test.go`, line 51, and the journal's reader in `src/client/internal/runner/`.
+
+State: closed on 2026-12-04 as fixed, in commit `6131a63e` on the trial branch. A read of the journal opens the name again until the replacements of the record stop, with a pause of one millisecond between its tries and a bound of two seconds, in place of ten quick tries. The new test `TestGuardJournalReadAfterManyReplacements` replaces the journal thirty times in a row between the read's open and its check.
+
 ## 1905. An agent in the interactive mode has none of LGTM Studio's tools
 
 Found on 2026-12-04 by reading the client after the interactive keeper was merged. State: open.
@@ -25632,27 +25862,13 @@ It does not block the move, because the Agent Client Protocol mode stays the def
 
 State: closed on 2026-12-04, first option built. An interactive start gets the tool set of its role through the single-use tool ticket, as an Agent Client Protocol start does. The client launches Claude Code's own program with `--mcp-config` naming LGTM Studio's server `lgtm` alone, the ticket by reference in the program's environment, `--allowedTools mcp__lgtm`, and `--strict-mcp-config` kept. A lead in the interactive mode can start workers, read the board and post, and a worker can claim and report its task. The paired check `TestInteractiveLeadGetsItsTools` proves a lead's call through the server, and `TestInteractiveWorkerUsesItsTools` a worker's claim on the client. Two gaps of the interactive mode were fixed on the way: the client never found Claude Code's companion program outside tests, and the client's link refused every report of the agent's terminal state.
 
-## 1910. A change of run mode can remove ignored files of the worktree
+## 1922. The shared confirmation dropped the wait for its reply
 
-Found on 2026-12-04 by the builder of the server's interactive mode. State: open, in build as item X4 of `docs/specs/2026-12-04-interactive-parity-design.md`.
-A change of run mode stops the running program with `StopAgent`.
-`StopAgent` cannot say that the checkout must stay, so the runner may remove a clean linked worktree.
-The next start builds the worktree again from its branch, without its ignored files, for example installed packages and build output.
-What must hold: the stop of a change of run mode keeps the checkout as it is.
-Where: `StopAgent` in `src/contracts/proto/lgtm/link/v1/agents.proto`, the stop path of `src/client/internal/runner/`, and `src/server/internal/agents/interactive.go`.
-It does not block the move.
+Found on 2026-12-04 by the builder of issue 1687, and fixed on the same day, before this entry was written. State: fixed.
+The shared `confirm()` in `src/frontend/src/actions.ts` dropped the options `waitForReply` and `pendingLabel`.
+Every confirmation that asked to wait therefore closed at once and never showed its pending label: Restart in Settings, the deletion of a team, the archive and the deletion of a project, and the deletion of a workflow.
+What must hold: a confirmation that waits for its reply stays open with its pending label until the reply comes.
+Where: `confirm` in `src/frontend/src/actions.ts`; `ConfirmDialog` in `src/frontend/src/ui.tsx`.
+It did not block the move.
 
-State: closed on 2026-12-04, built as item X4 of the interactive parity design. `StopAgent` carries `keep_checkout`, which the server sets on the stop of a change of run mode, and the client then keeps the checkout as it is, ignored files included. A program that the keeper closes for a change keeps its checkout the same way. The unit test `TestStopOfAChangeKeepsTheCheckout` and the paired check `TestRunModeChangeKeepsTheCheckoutAndWaitsForIdle` prove it.
-
-## 1911. A change to the Agent Client Protocol mode can cut a turn that just began
-
-Found on 2026-12-04 by the builder of the server's interactive mode. State: open, in build as item X4 of `docs/specs/2026-12-04-interactive-parity-design.md`.
-The server waits for the last confirmed idle state of the program before it closes the program.
-Keys that a page already sent can start a turn before the keeper's report of it arrives.
-The server then closes a program that works.
-What must hold: the keeper refuses further keys, confirms that the program is idle, and only then closes it.
-Where: `advanceGiveBack` in `src/server/internal/agents/interactive.go` and `src/client/internal/runner/interactive_session.go`.
-It does not block the move.
-
-State: closed on 2026-12-04, built as item X4 of the interactive parity design. A change to the Agent Client Protocol mode sends the new link command `CloseWhenIdle`. The keeper refuses a page's keys at once, waits for the program's idle moment, reports `AgentIdleClose` with CLOSING and closes the program. A program that is not idle within 90 seconds keeps running, the keeper reports NOT_IDLE and takes keys again, and the change fails with its cause. The server no longer guesses the idle moment. The unit tests `TestCloseWhenIdleWaitsForTheIdleProgram` and `TestCloseWhenIdleKeepsABusyProgram` and the paired check `TestRunModeChangeKeepsTheCheckoutAndWaitsForIdle` prove it.
-
+State: closed on 2026-12-04 as fixed, in commit `21bc0bde` on the trial branch. `confirm()` passes both options on, and the dialog stays open with its pending label until the reply and then closes, also when the caller reported an error. The check `restart stays pending until either reply and closes after it` in `src/frontend/e2e/settings.spec.ts` holds the reply to Restart, once accepted and once refused. Issue 1923 holds the missing time limit of these calls.
