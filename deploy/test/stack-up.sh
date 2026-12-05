@@ -853,6 +853,27 @@ up_until_vault_needs_no_https_settings() {
         [[ $(web_fixture_stat "$LGTM_STACK_STATE_DIR/web") == '10003:10003 700' ]]
 }
 
+# The launcher keeps the website administration key in the state folder: private to the host
+# user, 64 hexadecimal digits long, and given to the server as its digest. Beside the key, the
+# state folder holds only the files named in the arguments.
+state_files_are() {
+    local key=$LGTM_STACK_STATE_DIR/website-admin.key name files expected=''
+    for name in "$@" website-admin.key; do
+        expected+=$LGTM_STACK_STATE_DIR/$name$'\n'
+    done
+    files=$(find "$LGTM_STACK_STATE_DIR" -mindepth 1 -maxdepth 1 ! -type d -print | sort) &&
+        expected=$(sort <<<"${expected%$'\n'}") && [[ $files == "$expected" ]] &&
+        [[ -f $key && ! -L $key && -O $key && $(stat -c '%a' -- "$key") == 600 &&
+            $(<"$key") =~ ^[0-9a-f]{64}$ ]]
+}
+
+server_knows_the_admin_key() {
+    local digest
+    digest=$(sha256sum <"$LGTM_STACK_STATE_DIR/website-admin.key") &&
+        inspect_service server '{{range .Config.Env}}{{println .}}{{end}}' |
+        grep -Fxq -- "LGTM_WEBSITE_ADMIN_DIGEST=${digest%% *}"
+}
+
 # The launcher names the HTTPS address and copies the web server's root certificate, and only
 # that certificate, to a file that the host user can read. The private key stays inside.
 up_prints_the_https_address_and_copies_only_the_root() {
@@ -860,9 +881,9 @@ up_prints_the_https_address_and_copies_only_the_root() {
     run_up && ((rc == 0)) && completed_phases "${full_phases[@]}" && healthy web &&
         website_line && https_lines "$web_https_port" && ! grep -Fq 'PRIVATE KEY' "$output" || return 1
     [[ $(web_fixture_stat "$LGTM_STACK_STATE_DIR/web") == '10003:10003 700' ]] || return 1
-    local root=$LGTM_STACK_STATE_DIR/web-root.crt files id inside version host
-    files=$(find "$LGTM_STACK_STATE_DIR" -mindepth 1 -maxdepth 1 ! -type d -print) &&
-        [[ $files == "$root" && -f $root && ! -L $root && -O $root ]] &&
+    local root=$LGTM_STACK_STATE_DIR/web-root.crt id inside version host
+    state_files_are web-root.crt && server_knows_the_admin_key &&
+        [[ -f $root && ! -L $root && -O $root ]] &&
         [[ $(stat -c '%a' -- "$root") =~ ^[46]00$ ]] &&
         [[ $(grep -c -- '^-----BEGIN CERTIFICATE-----$' "$root") == 1 &&
             $(grep -c -- '^-----BEGIN ' "$root") == 1 ]] &&
@@ -907,11 +928,11 @@ EOF_DOCKER
 
 root_reads() { wc -l <"$WEB_TEST_ROOT_READS"; }
 
-# The state folder holds the copied root and no other file, and the copy is the web server's root.
+# The state folder holds the copied root beside the administration key and no other file, and
+# the copy is the web server's root.
 holds_the_copied_root() {
-    local root=$LGTM_STACK_STATE_DIR/web-root.crt files id inside
-    files=$(find "$LGTM_STACK_STATE_DIR" -mindepth 1 -maxdepth 1 ! -type d -print) &&
-        [[ $files == "$root" && -f $root && ! -L $root && -s $root ]] &&
+    local root=$LGTM_STACK_STATE_DIR/web-root.crt id inside
+    state_files_are web-root.crt && [[ -f $root && ! -L $root && -s $root ]] &&
         [[ $(grep -c -- '^-----BEGIN CERTIFICATE-----$' "$root") == 1 ]] &&
         id=$(cid web) && inside=$(docker exec "$id" cat /data/caddy/pki/authorities/local/root.crt) &&
         [[ -n $inside && $inside == "$(<"$root")" ]]
@@ -927,7 +948,8 @@ up_retries_the_root_copy() {
 }
 
 # When no read gives the root, the launcher fails with its message, names no certificate path,
-# and leaves no copy: neither a partial file nor the copy of an earlier run.
+# and leaves no copy: neither a partial file nor the copy of an earlier run. The administration
+# key of the earlier run stays.
 up_fails_when_the_root_cannot_be_copied() {
     setup && stand_in_server 'exec caddy respond --listen :8080 ok' && root_read_stand_in 0 || return 1
     run_up && ((rc == 0)) && holds_the_copied_root || return 1
@@ -937,7 +959,7 @@ up_fails_when_the_root_cannot_be_copied() {
         grep -Fxq 'Could not copy the website root certificate.' "$output" &&
         ! grep -Fq 'web-root.crt' "$output" && ! address_lines &&
         [[ ! -e $LGTM_STACK_STATE_DIR/web-root.crt && ! -L $LGTM_STACK_STATE_DIR/web-root.crt ]] &&
-        [[ -z $(find "$LGTM_STACK_STATE_DIR" -mindepth 1 -maxdepth 1 ! -type d -print) ]]
+        state_files_are
 }
 
 settings_assertions=(up_keeps_one_project_with_settings_file
