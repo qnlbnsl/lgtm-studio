@@ -362,61 +362,74 @@ func TestInteractiveHookDelivery(t *testing.T) {
 	}
 	redraw()
 
-	// A message whose hand-over ended without a receipt leaves with its turn when the owner types
-	// a prompt; the turn that the owner typed takes a message of its own, and not the one that left
-	// (rule 15); the item's Prompt says that it may be a repeat.
+	// A message whose hand-over ended without a receipt stays with its turn when the owner types a
+	// prompt during it: the program queues that prompt and the turn goes on (finding 7 of the review
+	// of issue 1913, part A). The turn's next hook hands the message over again, and says that it may
+	// be a repeat. The owner's queued turn then takes a message of its own (rule 15).
 	wait(8)
 	fifth := steer(8, 9, "Fifth.", 1)
 	abandon()
 	until("the owed message back in the inbox", func() bool { return inbox() == 1 })
 	call("UserPromptSubmit", map[string]any{"prompt": "Typed by the owner."})
+	time.Sleep(100 * time.Millisecond)
+	select {
+	case <-fifth.done:
+		t.Fatal("the owner's queued prompt sent the running turn's message back")
+	default:
+	}
+	f.runner.mu.Lock()
+	gate := s.gateTurnLocked()
+	f.runner.mu.Unlock()
+	if inbox() != 1 || gate != (nativeGateTurn{number: 8}) {
+		t.Fatalf("after the owner's queued prompt the inbox holds %d and the hooks name %+v", inbox(), gate)
+	}
+	if out := call("Stop", nil); !strings.Contains(out, "Fifth.") || !strings.Contains(out, nativeRepeatLine) {
+		t.Fatalf("the Stop hook of the running turn printed %q", out)
+	}
 	fifth.require(t, runnerDone)
+	if out := call("Stop", nil); out != "" {
+		t.Fatalf("the Stop hook printed %q", out)
+	}
+	ended(8)
+	// The program runs the owner's queued prompt after that turn's Stop, as a turn of its own with
+	// a Stop of its own and no second prompt hook (issue 1913).
+	until("the owner's queued turn", func() bool {
+		f.runner.mu.Lock()
+		defer f.runner.mu.Unlock()
+		return s.gateTurnLocked().terminal != ""
+	})
 	late := steer(8, 10, "Late.", 1)
 	if out := call("Stop", nil); !strings.Contains(out, "Late.") || strings.Contains(out, "Fifth.") {
 		t.Fatalf("the Stop hook of a turn that the owner typed printed %q", out)
 	}
 	late.require(t, runnerDone)
-	if steered(9) != 0 || steered(10) != 1 {
-		t.Fatalf("the messages of the owner's turn were reported %d and %d times", steered(9), steered(10))
+	if steered(9) != 1 || steered(10) != 1 {
+		t.Fatalf("the messages were reported %d and %d times", steered(9), steered(10))
 	}
 	if out := call("Stop", nil); out != "" {
-		t.Fatalf("the Stop hook printed %q", out)
+		t.Fatalf("the Stop hook of the owner's queued turn printed %q", out)
 	}
-	ended(8)
 	redraw()
-	typed(9, "Fifth.")
-	ended(9)
-	var prompts []string
-	data, _ := os.ReadFile(filepath.Join(home, "fake-hooks.jsonl"))
-	for _, row := range bytes.Split(data, []byte("\n")) {
-		var hook struct {
-			Event  string `json:"hook_event_name"`
-			Prompt string `json:"prompt"`
-		}
-		if json.Unmarshal(row, &hook) == nil && hook.Event == "UserPromptSubmit" {
-			prompts = append(prompts, hook.Prompt)
-		}
-	}
-	if last := prompts[len(prompts)-1]; !strings.HasPrefix(last, nativeRepeatLine) || !strings.HasSuffix(last, "Fifth.") {
-		t.Fatalf("the repeated message was typed as %q", last)
-	}
 
 	// A Steer whose turn changes between its check and its enqueue leaves the message with the
-	// server.
+	// server. The turn changes at its Stop: a prompt that the owner types during a turn waits in
+	// the program's queue and leaves the turn open (issue 1913).
 	wait(11)
 	checked := make(chan chan struct{}, 1)
 	paused.Store(&checked)
 	crossing := admitSteer(11, 12, "Crossing.")
 	release := <-checked
 	paused.Store(nil)
-	call("UserPromptSubmit", map[string]any{"prompt": "Typed by the owner again."})
+	if out := call("Stop", nil); out != "" {
+		t.Fatalf("the Stop hook printed %q", out)
+	}
+	ended(11)
 	close(release)
 	refusedOrWaiting(crossing)
-	if out := call("Stop", nil); out != "" || steered(12) != 0 {
-		t.Fatalf("a message crossed into the next turn: %q", out)
-	}
 	crossing.require(t, runnerDone)
-	ended(11)
+	if steered(12) != 0 {
+		t.Fatal("a message crossed into the next turn")
+	}
 	redraw()
 
 	// The cap counts confirmed continuations, and a failed tool call resets it.
@@ -515,7 +528,7 @@ func TestInteractiveHookDelivery(t *testing.T) {
 	waitRow(t, f, "the third request", func(e *linkv1.Event) bool { return e.GetRequestAsked().GetRequest() == 3 })
 	ended(44)
 	var failed bool
-	data, _ = os.ReadFile(filepath.Join(home, "fake-outputs.jsonl"))
+	data, _ := os.ReadFile(filepath.Join(home, "fake-outputs.jsonl"))
 	for _, row := range bytes.Split(data, []byte("\n")) {
 		var output struct{ Event, Failure, Decision string }
 		if json.Unmarshal(row, &output) == nil && output.Event == "PermissionRequest" {

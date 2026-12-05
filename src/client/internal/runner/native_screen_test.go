@@ -102,11 +102,11 @@ func TestNativeStateKeepsHooksAndRecognizesOverlays(t *testing.T) {
 func TestNativeCancelNeedsEvidenceAndReportsTimeoutAsFault(t *testing.T) {
 	turn := &nativeTurn{t: newRunnerTurn(2), cancelled: true, typing: true, cancelDone: make(chan struct{})}
 	for _, next := range []screen.State{screen.Idle, screen.Unknown, screen.Working, screen.Unknown} {
-		if turn.cancelConfirmed(next) {
+		if turn.cancelConfirmed(next, true) {
 			t.Fatalf("a cancel was confirmed by %v", next)
 		}
 	}
-	if !turn.cancelConfirmed(screen.Idle) {
+	if !turn.cancelConfirmed(screen.Idle, true) {
 		t.Fatal("the editor returned after working without confirming the cancellation")
 	}
 	deadline := make(chan time.Time)

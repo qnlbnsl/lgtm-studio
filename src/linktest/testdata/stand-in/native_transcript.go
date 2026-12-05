@@ -89,9 +89,11 @@ func (h *nativeHookSet) clear(transcript *nativeTranscript) error {
 	if err != nil {
 		return err
 	}
+	h.mu.Lock()
 	*transcript, h.session = next, session
 	h.common["transcript_path"] = next.path
 	delete(h.common, "prompt_id")
+	h.mu.Unlock()
 	_, err = h.run("SessionStart", map[string]any{"source": "clear"})
 	return err
 }

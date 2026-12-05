@@ -82,8 +82,10 @@ func (s *Service) deliverStored(ctx context.Context, tx *store.Tx, machineID, ag
 // validDeliveredText accepts a message of the size limit, which may begin with the server's line of
 // a possible repeat on top (issue 194): the line and its message reach the agent as one input.
 func validDeliveredText(text string) bool {
-	if body, marked := strings.CutPrefix(text, repeatLine+"\n"); marked {
-		return validMessageText(body)
+	for _, line := range []string{repeatLine, sentRepeatLine} {
+		if body, marked := strings.CutPrefix(text, line+"\n"); marked {
+			return validMessageText(body)
+		}
 	}
 	return validMessageText(text)
 }
@@ -252,6 +254,11 @@ func (s *Service) ApplyMessageDelivered(ctx context.Context, tx *store.Tx, machi
 		return err
 	}
 	item := int64(report.Item)
+	if delivery == "not_delivered" {
+		if kept, err := s.keepWithheldPrompt(ctx, tx, lead, report.AgentId, report.StartId, item); err != nil || kept {
+			return err
+		}
+	}
 	turn, found, err := settleWaitingMessage(ctx, tx, report.AgentId, report.StartId, item, delivery, delivery == "steered")
 	if err != nil || !found {
 		return err
@@ -277,6 +284,32 @@ func (s *Service) ApplyMessageDelivered(ctx context.Context, tx *store.Tx, machi
 		return s.continueAfterTurn(ctx, tx, report.AgentId, report.StartId, item, lead.holdsFolder)
 	}
 	return nil
+}
+
+// keepWithheldPrompt keeps a prompt that the interactive keeper withheld waiting: the program did
+// not use it for a turn of its own, as when the owner cancelled a turn that the owner typed before
+// the prompt. The prompt was sent and may still be in the program, so it waits as a possible
+// repeat, and the server sends it again by the rules of a waiting message. A prompt of the turn that
+// the server holds as running is not kept: the owner cancelled that turn. It reports false when the
+// prompt is not such a prompt.
+func (s *Service) keepWithheldPrompt(ctx context.Context, tx *store.Tx, lead *leadReportState, agentID, startID string, item int64) (bool, error) {
+	if lead.final() || lead.activeTurn != nil && *lead.activeTurn == item {
+		return false, nil
+	}
+	tag, err := tx.Exec(ctx, `
+UPDATE agent_waiting_messages w SET dispatched = false, repeat = true
+FROM agents a
+WHERE w.agent_id = $1 AND w.item = $2 AND w.start_id = $3 AND w.dispatched
+    AND a.id = w.agent_id AND a.start_id = w.start_id AND a.start_mode = $4`, agentID, item, startID, modeInteractive)
+	if err != nil || tag.RowsAffected() == 0 {
+		return false, err
+	}
+	if lead.activeTurn != nil || lead.state != "idle" {
+		// The running turn's end sends the next waiting message.
+		return true, nil
+	}
+	_, err = s.promptWaitingMessage(ctx, tx, agentID, startID, 0)
+	return true, err
 }
 
 // settleSteer applies the outcome of a Steer to its message while the message still waits.

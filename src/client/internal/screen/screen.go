@@ -71,6 +71,9 @@ func (s *Screen) active() *buffer {
 
 func (s *Screen) Title() string { return s.title }
 
+// Rows returns the number of rows of the screen.
+func (s *Screen) Rows() int { return s.rows }
+
 func lineText(line []cell) string {
 	var out strings.Builder
 	for _, c := range line {

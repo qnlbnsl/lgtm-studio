@@ -1,30 +1,31 @@
 # What the real Claude Code terminal program does, for issue 1913
 
-This document answers the sixteen questions of issue 1913 from runs of the real program.
+This document answers the sixteen questions of issue 1913, and three later questions of the keeper, from runs of the real program.
 Every answer below was observed on Claude Code 2.1.331, which is the companion program of adapter archive 0.113.0.
 The digest of the program (Secure Hash Algorithm 2 with 256 bits, SHA-256) is `4c00839cf46beb2b38ec310105f2d538f7f9321fe46c636299b74bcab94626b1`.
 That digest matches the pin in `src/client/internal/runner/adapter_pins.go`.
-The folder that holds this document is written as `<scratch>`.
+The checks are in `scripts/real-program-check/`, and its `README.md` says how to run them.
+The output folder of a run is written as `<out>`.
 
-All sixteen questions are settled by observation.
+All nineteen questions are settled by observation.
 Four smaller points need a real sign-in, and they are listed near the end.
 
 ## How the checks ran
 
-- The program ran against `<scratch>/mockapi.py`, which is a local substitute of the model's Messages interface on a loopback port.
-- Every run used a throwaway home folder and a throwaway profile folder inside `<scratch>/runs/<check>/`.
+- The program ran against `scripts/real-program-check/mockapi.py`, which is a local substitute of the model's Messages interface on a loopback port.
+- Every run used a throwaway home folder and a throwaway profile folder inside `<out>/runs/<check>/`.
 - Every run happened inside a network namespace that holds only the loopback interface, so no request could leave the machine.
 - No sign-in existed and no token was used.
 - The program was started with the arguments that `prepareClaudeNative` builds: `--session-id`, `--setting-sources ""`, `--strict-mcp-config`, `--settings`, `--model` and `--permission-mode`.
 - The made-up key reached the program through `apiKeyHelper` and the variable `LGTM_CLAUDE_API_KEY`, as `claudeNativeSettings` does it. A made-up `ANTHROPIC_API_KEY` was not used, because it would make the program ask about the key.
 - The program was driven through a pseudo-terminal of 120 columns and 40 rows, and every byte was recorded in `term.bytes`.
-- The scratch folder was mounted at `/mnt/real1913` inside a private mount namespace. The reason is in "Other findings", point 6.
-- `<scratch>/run.sh` re-runs all 33 checks from a clean state. The last full run had no failed check.
+- The output folder was mounted at `/mnt/real-program-check` inside a private mount namespace. The reason is in "Other findings", point 6.
+- `scripts/real-program-check/run.sh` re-runs the checks from a clean state. The first full run of 33 checks had no failed check.
 - The reference worktree was in the middle of a merge while it was read, so this document names functions and not line numbers.
 
-Each run folder `<scratch>/runs/<check>/` holds these files:
+Each run folder `<out>/runs/<check>/` holds these files:
 
-- `result.json` holds what the check observed. `<scratch>/SUMMARY.txt` prints all of them.
+- `result.json` holds what the check observed. `<out>/SUMMARY.txt` prints all of them.
 - `hooks.jsonl` holds the input of every hook, with the time of its start and of its end.
 - `api/requests.jsonl` and `api/req-NNN.json` hold every request that reached the substitute.
 - `api/proxy.jsonl` holds every other host that the program asked for.
@@ -106,7 +107,7 @@ Without the flag and with a `CLAUDE.md`, the five `CLAUDE` and rules files and t
 
 **Program version.** 2.1.331.
 
-**Evidence.** `<scratch>/runs/instr_agents_flag/result.json`, `<scratch>/runs/instr_all_flag/result.json`, and the controls `<scratch>/runs/instr_agents_noflag/result.json` and `<scratch>/runs/instr_all_noflag/result.json`. The requests are in `api/req-NNN.json` of each run.
+**Evidence.** `<out>/runs/instr_agents_flag/result.json`, `<out>/runs/instr_all_flag/result.json`, and the controls `<out>/runs/instr_agents_noflag/result.json` and `<out>/runs/instr_all_noflag/result.json`. The requests are in `api/req-NNN.json` of each run.
 
 **What this means for LGTM Studio's code.** The comment in `prepareClaudeNative` (`runner/interactive.go`) and rule 29 of the interactive parity design are confirmed. No further flag is needed today.
 
@@ -124,7 +125,7 @@ Without the flag and with a `CLAUDE.md`, the five `CLAUDE` and rules files and t
 
 **Program version.** 2.1.331.
 
-**Evidence.** `<scratch>/runs/instr_all_noflag_envoff/result.json`, `<scratch>/runs/instr_agents_noflag_envoff/result.json`, `<scratch>/runs/instr_all_noflag_managed/result.json`, `<scratch>/runs/instr_agents_noflag_claudemd/result.json`, `<scratch>/runs/instr_all_noflag_excludes/result.json` and `<scratch>/runs/instr_all_noflag_sources_user/result.json`.
+**Evidence.** `<out>/runs/instr_all_noflag_envoff/result.json`, `<out>/runs/instr_agents_noflag_envoff/result.json`, `<out>/runs/instr_all_noflag_managed/result.json`, `<out>/runs/instr_agents_noflag_claudemd/result.json`, `<out>/runs/instr_all_noflag_excludes/result.json` and `<out>/runs/instr_all_noflag_sources_user/result.json`.
 
 **What this means for LGTM Studio's code.** `prepareClaudeNative` needs no change. If a later version reads a file in spite of the flag, `CLAUDE_CODE_DISABLE_CLAUDE_MDS=1` is the one switch that stops all of them.
 
@@ -139,7 +140,7 @@ The reference screen reader reads that dialog as "unknown" for the whole wait.
 
 **Program version.** 2.1.331.
 
-**Evidence.** `<scratch>/runs/timeout_day/result.json`, `<scratch>/runs/timeout_huge/result.json`, `<scratch>/runs/timeout_short/result.json`, and `<scratch>/runs/timeout_day/screen-states.txt` for the screen state.
+**Evidence.** `<out>/runs/timeout_day/result.json`, `<out>/runs/timeout_huge/result.json`, `<out>/runs/timeout_short/result.json`, and `<out>/runs/timeout_day/screen-states.txt` for the screen state.
 
 **What this means for LGTM Studio's code.** `nativeGateTimeout` of 24 hours in `runner/native_gate.go` is confirmed. The dialog beside the waiting hook contradicts the design; see contradiction 3. `screen/claude.json` has no rule for "Do you want to proceed?", so `nativeState` in `runner/native_screen.go` falls back to the state of the hooks.
 
@@ -164,7 +165,7 @@ A call of either returns "No such tool available" to the model.
 
 **Program version.** 2.1.331.
 
-**Evidence.** `<scratch>/runs/perm_inputs/result.json` and `<scratch>/runs/perm_inputs/hooks.jsonl`.
+**Evidence.** `<out>/runs/perm_inputs/result.json` and `<out>/runs/perm_inputs/hooks.jsonl`.
 
 **What this means for LGTM Studio's code.** `nativePermissionInput` in `runner/native_gate.go` is contradicted for `mcp_server` (contradiction 8). The kinds for Glob, Grep and LS in `nativePermission` never arrive (contradiction 9). The use of `cwd` in `nativePermission` is confirmed, with the note that `cwd` is the shell's current folder and not always the checkout's root.
 
@@ -184,7 +185,7 @@ In both configurations an allow decision runs the tool.
 
 **Program version.** 2.1.331.
 
-**Evidence.** `<scratch>/runs/onfail_unset/result.json`, `<scratch>/runs/onfail_block/result.json`, `<scratch>/runs/onfail_nostart_unset/result.json` and `<scratch>/runs/onfail_nostart_block/result.json`.
+**Evidence.** `<out>/runs/onfail_unset/result.json`, `<out>/runs/onfail_block/result.json`, `<out>/runs/onfail_nostart_unset/result.json` and `<out>/runs/onfail_nostart_block/result.json`.
 
 **What this means for LGTM Studio's code.** `HookMain` in `runner/native_gate_hook.go` is confirmed: a deny decision with exit status 1 denies. `claudeNativeSettings` in `runner/interactive.go` is contradicted where the design expects a failing hook to deny (contradiction 4). `onFailure: "block"` closes three of the six cases, and its deny text shows the hook's command line to the model (contradiction 2).
 
@@ -202,7 +203,7 @@ The program draws "Exit plan mode?", and the reference screen reader reads it as
 
 **Program version.** 2.1.331.
 
-**Evidence.** `<scratch>/runs/ask_question/result.json`, `<scratch>/runs/ask_plan/result.json`, and `screen-states.txt` in both folders.
+**Evidence.** `<out>/runs/ask_question/result.json`, `<out>/runs/ask_plan/result.json`, and `screen-states.txt` in both folders.
 
 **What this means for LGTM Studio's code.** `nativePermission` in `runner/native_gate.go` is confirmed where it leaves `AskUserQuestion` without a description. Its reading of `plan` is contradicted (contradiction 10). The rule for the question dialog in `screen/claude.json` is confirmed. `screen/claude.json` has no rule for "Exit plan mode?".
 
@@ -226,7 +227,7 @@ In the transcript the feedback is a `user` record with `isMeta: true`, together 
 
 **Program version.** 2.1.331.
 
-**Evidence.** `<scratch>/runs/inject_context/result.json`, `<scratch>/runs/stop_cap_plain/result.json`, `<scratch>/runs/stop_cap_tool/result.json` and `<scratch>/runs/stop_cap_failed_tool/result.json`. The requests are in `api/req-NNN.json` of each run.
+**Evidence.** `<out>/runs/inject_context/result.json`, `<out>/runs/stop_cap_plain/result.json`, `<out>/runs/stop_cap_tool/result.json` and `<out>/runs/stop_cap_failed_tool/result.json`. The requests are in `api/req-NNN.json` of each run.
 
 **What this means for LGTM Studio's code.** `postToolOutput` and `stopBlockOutput` in `runner/native_gate.go` are confirmed: both texts reach the model. `take` in `runner/native_inbox.go` must expect that a ninth block in a row without a tool call is overridden; the message is not lost, but the turn ends. `prompt()` in `runner/native_transcript.go` is confirmed where it skips records with `isMeta`. `nativeHookCommand.command` is contradicted by the command line in the `system` message (contradiction 2).
 
@@ -241,6 +242,11 @@ In the transcript the feedback is a `user` record with `isMeta: true`, together 
 - One line of 700 characters is reported as its text. One line of 900, 1,500 or 6,000 characters is reported wrapped, also when it is written to the terminal as plain keys in one write.
 - A tab typed in a prompt of one line is dropped.
 - A prompt with `@name` of a file is reported unchanged.
+- The program's own code of version 2.1.331 makes a paste a pasted block when it holds more than two line breaks or more than 800 characters. On a screen of fewer than 12 rows, fewer line breaks make a block, and on a screen of 10 rows or fewer, every line break does. This was read in the program and decided on 2026-12-05 as the keeper's rule.
+- The wrapper's identifier is four hexadecimal digits that the program chooses.
+- The editor drops invisible characters, such as a byte order mark or a zero-width space, before it reads a leading `!` or `/`. The keeper drops the same characters before its command guard, so a message that begins with one of them still gets the keeper's first line (finding 1 of the second review, 2026-12-05).
+- The program writes a backslash after the opening bracket of a tag named `pasted_content`, in typed text and inside a wrapped paste, and it reports the escaped text in the hook and in the transcript. It leaves the word alone when no bracket begins a tag with it. The keeper models this exactly for Basic Latin text and for the scripts that hold none of the program's lookalike characters. Near another character, such a delivery stays unconfirmed (finding 9 of the second review, 2026-12-05).
+- The program also wraps a short paste that names `ultraplan`. The keeper does not model this case, so such a delivery stays unconfirmed.
 
 **Answer for texts that are not prompts.**
 
@@ -259,7 +265,7 @@ In the transcript the feedback is a `user` record with `isMeta: true`, together 
 
 **Program version.** 2.1.331.
 
-**Evidence.** `<scratch>/runs/prompt_submit/result.json`, `<scratch>/runs/prompt_edge/result.json`, and `hooks.jsonl` in both folders.
+**Evidence.** `<out>/runs/prompt_submit/result.json`, `<out>/runs/prompt_edge/result.json`, and `hooks.jsonl` in both folders.
 
 **What this means for LGTM Studio's code.** `samePrompt` and `nativeInput` in `runner/interactive.go` are contradicted for long prompts, pastes and tabs (contradiction 1). `nativeInput` is contradicted for a leading `!` or `/` (contradiction 7). `claudeNativeSignal` in `runner/interactive.go` is confirmed for the event names and for `source`. `observe` is confirmed where it accepts hooks of a new identifier after `/clear`; `useHookPath` and `drainTranscript` then read nothing (contradiction 11). `prompt()` in `runner/native_transcript.go` does not skip the records `<bash-input>` and `<bash-stdout>` of a `!command`, so it reads them as prompts.
 
@@ -269,7 +275,7 @@ In the transcript the feedback is a `user` record with `isMeta: true`, together 
 
 **Program version.** 2.1.331.
 
-**Evidence.** The row "timing summary" in `<scratch>/runs/prompt_submit/result.json`.
+**Evidence.** The row "timing summary" in `<out>/runs/prompt_submit/result.json`.
 
 **What this means for LGTM Studio's code.** `nativeSubmitPause` of 500 milliseconds and `nativeHookPoll` of 100 milliseconds in `runner/interactive_session.go` are confirmed as generous. The hook can hold the turn back, which the admission of a prompt may rely on.
 
@@ -287,7 +293,7 @@ The reference screen reader reads "idle, empty" and "idle, occupied" correctly, 
 
 **Program version.** 2.1.331.
 
-**Evidence.** `<scratch>/runs/keys_idle/result.json`, `<scratch>/runs/keys_idle/screens/`, `<scratch>/runs/keys_idle/screen-states.txt`, and the row "idle-two-quick-escapes" in `<scratch>/runs/keys_more/result.json`.
+**Evidence.** `<out>/runs/keys_idle/result.json`, `<out>/runs/keys_idle/screens/`, `<out>/runs/keys_idle/screen-states.txt`, and the row "idle-two-quick-escapes" in `<out>/runs/keys_more/result.json`.
 
 **What this means for LGTM Studio's code.** `EmptyInput` in `terminal/agent_screen.go` is confirmed, because it reads the screen. `mayAddDraft` is contradicted for Ctrl+U on several rows (contradiction 12). The footer rule of `screen/claude.json` is confirmed for the idle footer. The 0.8 seconds of "unknown" after Ctrl+C lie below `nativeCancelLimit` of 3 seconds.
 
@@ -304,7 +310,7 @@ No Stop hook and no other hook fires for an interrupted turn.
 
 **Program version.** 2.1.331.
 
-**Evidence.** `<scratch>/runs/keys_working/result.json`, `<scratch>/runs/keys_more/result.json`, and `screen-states.txt` in both folders.
+**Evidence.** `<out>/runs/keys_working/result.json`, `<out>/runs/keys_more/result.json`, and `screen-states.txt` in both folders.
 
 **What this means for LGTM Studio's code.** The comment in `observe` that an interrupt runs no Stop hook is confirmed. `cancelConfirmed` in `runner/native_screen.go` is confirmed: the screen goes from "working" to "idle". `close` in `runner/interactive_session.go` and the next `typePrompt` are contradicted, because the box is occupied after an early interrupt (contradiction 6).
 
@@ -314,7 +320,7 @@ No Stop hook and no other hook fires for an interrupted turn.
 
 **Program version.** 2.1.331.
 
-**Evidence.** The row "/exit while a turn works" in `<scratch>/runs/keys_working/result.json`, and `<scratch>/runs/keys_exit_text/result.json`.
+**Evidence.** The row "/exit while a turn works" in `<out>/runs/keys_working/result.json`, and `<out>/runs/keys_exit_text/result.json`.
 
 **What this means for LGTM Studio's code.** `close` in `runner/interactive_session.go` does not need the Escape before `/exit`: `/exit` ends a working program by itself. `nativeExitGrace` of 3 seconds is confirmed as enough. `SubmitIfEmpty` in `terminal/agent_screen.go` is confirmed as necessary, because `/exit` behind a draft becomes a prompt.
 
@@ -327,9 +333,11 @@ No Stop hook and no other hook fires for an interrupted turn.
 
 While the box holds a draft during a turn, the footer loses "esc to interrupt", and the reference screen reader reads "idle, occupied".
 
+The prompt hook of the queued text carries the `prompt_id` of the running turn. The transcript records the queued text with a new `promptId` when the queued turn starts, and that turn's Stop carries the new identifier.
+
 **Program version.** 2.1.331.
 
-**Evidence.** The rows "typed-while-working" in `<scratch>/runs/keys_working/result.json`, and `<scratch>/runs/keys_working/screen-states.txt`.
+**Evidence.** The rows "typed-while-working" in `<out>/runs/keys_working/result.json`, and `<out>/runs/keys_working/screen-states.txt`.
 
 **What this means for LGTM Studio's code.** `observe` in `runner/interactive_session.go` is contradicted (contradiction 5). The "working" rule of `screen/claude.json` depends on "esc to interrupt", which is absent while the owner has a draft; `nativeState` covers this only because the state of the hooks wins.
 
@@ -339,7 +347,7 @@ While the box holds a draft during a turn, the footer loses "esc to interrupt", 
 
 **Program version.** 2.1.331.
 
-**Evidence.** The rows "resize" and "SIGWINCH" in `<scratch>/runs/keys_idle/result.json`.
+**Evidence.** The rows "resize" and "SIGWINCH" in `<out>/runs/keys_idle/result.json`.
 
 **What this means for LGTM Studio's code.** `resizeAgent` in `terminal/agent_screen.go` is confirmed. A redraw cannot be forced by the signal alone.
 
@@ -363,7 +371,7 @@ The program writes one more group of records 80 to 120 milliseconds after the St
 
 **Program version.** 2.1.331.
 
-**Evidence.** `<scratch>/runs/transcript/result.json`, `<scratch>/runs/transcript/transcript-growth.jsonl` and `<scratch>/runs/transcript/transcripts/`.
+**Evidence.** `<out>/runs/transcript/result.json`, `<out>/runs/transcript/transcript-growth.jsonl` and `<out>/runs/transcript/transcripts/`.
 
 **What this means for LGTM Studio's code.** `claudeTranscriptPath` and `useHookPath` in `runner/native_transcript.go` are confirmed. The fields of `nativeTranscriptRecord` are confirmed. `flushTranscriptEnd` in `runner/native_transcript_session.go` is confirmed where it takes `last_assistant_message` because the transcript may lag. `nativeTranscriptSettle` of 300 milliseconds covers the lateness that was seen. The counting of usage must keep counting once per `message.id`, because two records repeat the same usage.
 
@@ -375,18 +383,49 @@ The program writes one more group of records 80 to 120 milliseconds after the St
 
 **Program version.** 2.1.331.
 
-**Evidence.** The rows about `/model` and Shift+Tab in `<scratch>/runs/transcript/result.json`, the rows "slash-model" in `<scratch>/runs/prompt_submit/result.json`, and `screen-states.txt` in both folders.
+**Evidence.** The rows about `/model` and Shift+Tab in `<out>/runs/transcript/result.json`, the rows "slash-model" in `<out>/runs/prompt_submit/result.json`, and `screen-states.txt` in both folders.
 
 **What this means for LGTM Studio's code.** `prompt()` in `runner/native_transcript.go` is confirmed where it skips `<local-command-` and `<command-name>`. `transcriptProgress` may rely on the `permission_mode` of a hook and on `permissionMode` of a `user` record. The model picker rule of `screen/claude.json` is confirmed. `screen/claude.json` has no rule for "Switch model?".
 
+## Question 17: In which form is a text that begins with `!` or `/` an ordinary prompt?
+
+**Answer.** A fixed first line `Message:` makes any such text an ordinary prompt.
+The keeper puts that line before a message whose first character after white space is `!` or `/` (decision of 2026-12-05).
+
+- A leading space makes a text of one line that begins with `!` a prompt, but ` /cost` still runs the command `/cost`.
+- A leading line feed in a paste does not help: `\n/cost`, ` \n/cost` and `\n\n/cost` all run `/cost`.
+- A pasted text of four lines, or one long line, that begins with `!` runs as a shell script.
+- A leading tab is dropped, so the `!` after it runs a command.
+- Every text in the form `Message:\n…` fired one `UserPromptSubmit`, reached the substitute as text and ran nothing. The forms that were tried include `/cost`, `/model opus`, `  /model opus`, `\n/exit`, a wrapped paste of four lines and a wrapped line of about 1,000 characters.
+
+**Evidence.** `<out>/runs/command_forms/result.json`, `<out>/runs/command_forms_more/result.json`, and the row "each message reached the model as text, once, and ran nothing" in `<out>/runs/keeper_forms/result.json`.
+
+## Question 18: How does the keeper close the program without Escape?
+
+**Answer.** One Ctrl+C discards a draft, and `/exit` then ends the program with `SessionEnd`.
+
+- On an idle draft of three rows, one Ctrl+C emptied the box, and `/exit` ended the program with the reason `prompt_input_exit` and the exit status 0.
+- During a turn with a draft, the first Ctrl+C interrupted the turn and kept the draft. A second Ctrl+C 1.5 seconds later, after the notice "Press Ctrl-C again to exit" was gone, emptied the box. `/exit` then ended the program with `SessionEnd`, and no Stop fired for the interrupted turn.
+- During a turn with an empty box, `/exit` ended the program at once with `SessionEnd`.
+- A long prompt that an interrupt before any output puts back into the box shows as `[Pasted text #2 +3 lines]`. The number counts the pastes of the session. One Ctrl+C emptied that box after the notice of 0.8 seconds.
+
+**Evidence.** `<out>/runs/close_idle_draft/result.json`, `<out>/runs/close_working_draft/result.json`, `<out>/runs/close_working_empty/result.json`, and `<out>/runs/restored_long_prompt/result.json` with its `screen-states.txt`.
+
+## Question 19: How long does the screen read "idle, empty" inside a turn?
+
+**Answer.** For 10 milliseconds after each permission dialog closes, in a turn with two dialogs.
+The keeper counts a state only when two readings at least 100 milliseconds apart show it, so these readings do not count.
+
+**Evidence.** `<out>/runs/dialog_close/screen-states.txt`, at 5.30 and at 7.46 seconds.
+
 ## Other findings
 
-1. **The program asks for two outside hosts in every run.** With the off switches for the updater, telemetry, error reports and non-essential traffic set, the program still asked the proxy for `downloads.claude.ai:443` and `github.com:443`. It also tried to fetch the official plugin marketplace from GitHub with Git, first over the web and then over Secure Shell (SSH). All of this failed inside the namespace. Evidence: `api/proxy.jsonl` and `debug-1.log` of every run.
-2. **Without `--permission-mode` the program starts in the mode `auto`.** The screen says that the auto mode is the default. `prepareClaudeNative` passes a mode only when `plan.permitted` is not empty. Evidence: `<scratch>/runs/smoke/screens/ready.txt`.
-3. **The auto mode asked no hook.** In the mode `auto` a Bash command that creates a file ran with no `PermissionRequest` hook and with no extra request to the substitute. Evidence: `<scratch>/runs/perm_auto/result.json`. This concerns the fourth entry of `levelModes` in `runner/profiles.go`.
-4. **The dialog appears only when the hook is slow.** A hook that answers within about 0.4 seconds shows no dialog. Evidence: the rows `dialog_after_seconds` in `<scratch>/runs/onfail_block/result.json`.
-5. **The screen reader sees "idle, empty" for an instant inside a turn.** When a permission dialog closes, the reference reader reads "unknown", then "idle, empty" for 10 to 40 milliseconds, then "working". `cancelConfirmed` in `runner/native_screen.go` takes "idle" after "working" as the end of an interrupted turn. Evidence: `<scratch>/runs/perm_inputs/screen-states.txt`.
-6. **The program refuses instruction files below a scratch folder of a session.** Its debug log says that it does not load a file that lies in a folder laid out like a session's scratchpad. The checks therefore ran from a mount at `/mnt/real1913`. A check inside LGTM Studio's own test folders is not affected.
+1. **The program asks for two outside hosts in every run.** With the off switches for the updater, telemetry, error reports and non-essential traffic set, the program still asked the proxy for two outside hosts on the secure web port: the host that serves the program's own downloads, and the code-hosting service that holds the official plugin marketplace. It also tried to fetch that marketplace with Git, first over the web and then over Secure Shell (SSH). The local recordings name both hosts. All of this failed inside the namespace. Evidence: `api/proxy.jsonl` and `debug-1.log` of every run.
+2. **Without `--permission-mode` the program starts in the mode `auto`.** The screen says that the auto mode is the default. `prepareClaudeNative` passes a mode only when `plan.permitted` is not empty. Evidence: `<out>/runs/smoke/screens/ready.txt`.
+3. **The auto mode asked no hook.** In the mode `auto` a Bash command that creates a file ran with no `PermissionRequest` hook and with no extra request to the substitute. Evidence: `<out>/runs/perm_auto/result.json`. This concerns the fourth entry of `levelModes` in `runner/profiles.go`.
+4. **The dialog appears only when the hook is slow.** A hook that answers within about 0.4 seconds shows no dialog. Evidence: the rows `dialog_after_seconds` in `<out>/runs/onfail_block/result.json`.
+5. **The screen reader sees "idle, empty" for an instant inside a turn.** When a permission dialog closes, the reference reader reads "unknown", then "idle, empty" for 10 to 40 milliseconds, then "working". `cancelConfirmed` in `runner/native_screen.go` takes "idle" after "working" as the end of an interrupted turn. Evidence: `<out>/runs/perm_inputs/screen-states.txt`.
+6. **The program refuses instruction files below a scratch folder of a session.** Its debug log says that it does not load a file that lies in a folder laid out like a session's scratchpad. The checks therefore run from a mount at `/mnt/real-program-check`. A check inside LGTM Studio's own test folders is not affected.
 
 ## Added on 2026-12-05: what follows an answer in the program's own permission dialog
 
@@ -405,7 +444,7 @@ The owner's answer was then given in that dialog.
 1. **What the auto mode asks.** The record of the model's answer names a classifier on the service's side. The smallest run is one prompt in the mode `auto` that asks for one risky Bash command, with the `PermissionRequest` hook recording.
 2. **A compaction with a real summary.** The hooks and the identifier were observed, but the summary came from the substitute. The smallest run is `/compact` after two short turns, with a look at the record `isCompactSummary`.
 3. **The real shape of usage and of thinking blocks in the transcript.** The substitute sends plain text and tool calls only. The smallest run is one prompt with one tool call, and a look at the `assistant` records.
-4. **Tools and skills that depend on the account.** The list of offered tools was observed without an account. The smallest run is one prompt, with the `tools` of the first request compared to `<scratch>/runs/perm_inputs/result.json`.
+4. **Tools and skills that depend on the account.** The list of offered tools was observed without an account. The smallest run is one prompt, with the `tools` of the first request compared to `<out>/runs/perm_inputs/result.json`.
 
 ## Proof that nothing left the machine
 
@@ -420,4 +459,4 @@ The owner's answer was then given in that dialog.
 - Each check deletes its throwaway profile and its temporary folder when it ends.
 - `run.sh` deletes its copy of the program when it ends.
 - No process of the checks runs.
-- The scripts, the substitute, the recordings and the logs remain in `<scratch>`.
+- The copy of the scripts, the recordings and the logs remain in `<out>`.

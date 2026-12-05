@@ -120,6 +120,18 @@ func TestRunModeChangeKeepsTheCheckoutAndWaitsForIdle(t *testing.T) {
 	}
 	requireIgnored("after the change to the interactive mode")
 
+	// A message that the program would run as its own command reaches it as a prompt: the program
+	// receives it with the keeper's first line, and it does not end (issue 1913).
+	if _, err := f.agents.SendMessage(t.Context(), keyed(&webv1.SendMessageRequest{AgentId: lead, Text: "/exit"})); err != nil {
+		t.Fatalf("The message /exit to the interactive lead was refused: %v.", err)
+	}
+	waitFor(t, runModeChangeWait, "the program to take /exit as a prompt", func() bool {
+		return slices.Contains(runModePrompts(t, f.scripts), "Message:\n/exit")
+	})
+	if ended := runModeEnded(t, f.scripts); len(ended) != 0 {
+		t.Fatalf("The message /exit ended the program: %q.", ended)
+	}
+
 	const release = "x4-release"
 	if _, err := f.agents.SendMessage(t.Context(), keyed(&webv1.SendMessageRequest{AgentId: lead, Text: "hold " + release})); err != nil {
 		t.Fatalf("The message to the interactive lead was refused: %v.", err)
@@ -148,6 +160,9 @@ func TestRunModeChangeKeepsTheCheckoutAndWaitsForIdle(t *testing.T) {
 		t.Fatalf("The ACP start did not resume the same session with a grown fence: %v.", acp)
 	}
 	requireIgnored("after the change back to the ACP mode")
+	if ended := runModeEnded(t, f.scripts); !slices.Equal(ended, []string{"prompt_input_exit"}) {
+		t.Fatalf("The change closed the program with the session ends %q, want its SessionEnd of /exit.", ended)
+	}
 
 	f.stopAgent(t, lead)
 	f.log.wait(t, runModeChangeWait, "the lead to stop", lead, func(agent *webv1.Agent) bool {
@@ -214,6 +229,20 @@ func runModePrompts(t *testing.T, scripts string) []string {
 		}
 	}
 	return prompts
+}
+
+// runModeEnded returns the reasons of the SessionEnd hooks of the stand-in's interactive programs.
+func runModeEnded(t *testing.T, scripts string) []string {
+	t.Helper()
+	found, _ := filepath.Glob(filepath.Join(scripts, "native-*.json"))
+	var ended []string
+	for _, path := range found {
+		var record interactiveToolsRecord
+		if data, err := os.ReadFile(path); err == nil && json.Unmarshal(data, &record) == nil && record.Ended != "" {
+			ended = append(ended, record.Ended)
+		}
+	}
+	return ended
 }
 
 // runModeCall waits for the answer to the stand-in program's call of a tool.

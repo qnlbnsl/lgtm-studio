@@ -23,7 +23,7 @@ func TestAgentInputRecoversWhenKeysLeaveTheEditorEmpty(t *testing.T) {
 			if h.EmptyInput() {
 				t.Fatal("the keeper accepted an empty screen immediately after input")
 			}
-			a.screen.EditorInput().EmptySince = time.Now().Add(-time.Second)
+			quietEditor(a)
 			if !h.EmptyInput() || a.ownerPending || a.ownerBlank {
 				t.Fatal("the idle, empty editor still holds the prompt")
 			}
@@ -35,12 +35,12 @@ func TestAgentQuietEditorWaitRestartsOnKeysAndUnknownScreens(t *testing.T) {
 	a := reviewAgentTerminal()
 	h := &AgentHost{k: &keeper{agent: a}}
 	a.noteOwnerInput([]byte("\t"))
-	a.screen.EditorInput().EmptySince = time.Now().Add(-time.Second)
+	quietEditor(a)
 	a.noteOwnerInput([]byte("\x1b[B"))
 	if h.EmptyInput() {
 		t.Fatal("the keeper reused the quiet period before the latest key")
 	}
-	a.screen.EditorInput().EmptySince = time.Now().Add(-time.Second)
+	quietEditor(a)
 	a.keep([]byte("\x1b[2J"))
 	a.keep(reviewEmptyEditor())
 	if h.EmptyInput() {
@@ -53,7 +53,7 @@ func TestAgentQuietEditorDoesNotReleaseAKnownWhitespaceDraft(t *testing.T) {
 		a := reviewAgentTerminal()
 		h := &AgentHost{k: &keeper{agent: a}}
 		a.noteOwnerInput([]byte(keys))
-		a.screen.EditorInput().EmptySince = time.Now().Add(-time.Second)
+		quietEditor(a)
 		if h.EmptyInput() {
 			t.Fatalf("the keeper would type over the owner's whitespace draft after %q", keys)
 		}
@@ -68,7 +68,7 @@ func TestAgentQuietEditorForgetsClearedWhitespace(t *testing.T) {
 	a.keep(reviewEmptyEditor())
 	a.noteOwnerInput([]byte("\x1b[A"))
 	a.noteOwnerInput([]byte("\x01"))
-	a.screen.EditorInput().EmptySince = time.Now().Add(-time.Second)
+	quietEditor(a)
 	if !h.EmptyInput() {
 		t.Fatal("a cleared whitespace draft still holds the prompt")
 	}
@@ -84,9 +84,9 @@ func TestAgentQuietEditorForgetsASpaceThatTheOwnerErased(t *testing.T) {
 	}
 	a.noteOwnerInput([]byte("\x7f"))
 	a.keep([]byte("\x1b[2;3H"))
-	a.screen.EditorInput().EmptySince = time.Now().Add(-time.Second)
+	quietEditor(a)
 	a.noteOwnerInput([]byte("\x1b[D"))
-	a.screen.EditorInput().EmptySince = time.Now().Add(-time.Second)
+	quietEditor(a)
 	if !h.EmptyInput() {
 		t.Fatal("a space that the owner erased still holds the prompt")
 	}
@@ -129,7 +129,8 @@ func TestAgentDoesNotClearTextThatTheKeeperTypedAgain(t *testing.T) {
 	a := reviewAgentTerminal()
 	h := &AgentHost{k: &keeper{agent: a, master: master}}
 	cancelled, _ := h.OwnerInput()
-	typed, err := h.SubmitIfEmpty([]byte("Say one word"), func() bool { return true }, func() error { return nil })
+	quietEditor(a)
+	typed, err := h.SubmitIfEmpty(func(int) []byte { return []byte("Say one word") }, func() bool { return true }, func() error { return nil })
 	if !typed || err != nil {
 		t.Fatalf("typed = %t, %v", typed, err)
 	}
@@ -176,6 +177,14 @@ func TestAgentDoesNotClearMatchingTextAfterOwnerInput(t *testing.T) {
 	if h.ClearRestoredInput("Say one word", before) {
 		t.Fatal("the keeper cleared matching text after the owner used the editor")
 	}
+}
+
+// quietEditor makes the editor's last reading and its emptiness a second old, as if the program
+// had drawn nothing since.
+func quietEditor(a *agentTerminal) {
+	input := a.screen.EditorInput()
+	input.EmptySince = time.Now().Add(-time.Second)
+	input.ReadSince = input.EmptySince
 }
 
 func reviewAgentTerminal() *agentTerminal {

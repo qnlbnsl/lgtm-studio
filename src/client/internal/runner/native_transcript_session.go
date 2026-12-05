@@ -139,6 +139,10 @@ func (s *nativeSession) readTranscriptHook(line []byte, signal nativeSignal) {
 	}
 	switch signal.kind {
 	case nativeSignalIdle, nativeSignalFailed:
+		if t.end != nil {
+			// A turn that the program queued ends right after the turn before it (x7a).
+			s.flushTranscriptEnd(true)
+		}
 		// The stop's last answer is available even if the asynchronous transcript lags.
 		t.end = &nativeTranscriptEnd{at: time.Now(), hook: hook, signal: signal}
 	default:
@@ -191,7 +195,7 @@ func (s *nativeSession) drainTranscript(turn *nativeTurn) bool {
 			turn = s.openShellTurn()
 		}
 		if prompt := record.prompt(blocks); prompt != "" &&
-			!t.acceptPrompt(turn, prompt, record.fingerprint) {
+			!s.acceptPrompt(turn, prompt, record) {
 			held = true
 			return false
 		}
@@ -274,19 +278,31 @@ func (s *nativeSession) openShellTurn() *nativeTurn {
 	return turn
 }
 
-func (t *nativeTranscript) acceptPrompt(turn *nativeTurn, prompt string, key [sha256.Size]byte) bool {
-	if turn != nil && !turn.transcript.promptSeen && samePrompt(turn.text, prompt) {
+// acceptPrompt says whether the transcript's record of a prompt belongs to the open turn's output.
+// The record of the open turn's own prompt does: by the program's identifier of the prompt when the
+// turn and the record both carry one, or else by the prompt's exact text. The record of a prompt that
+// the program queued belongs to its own turn, so it waits until that turn opens, however long the
+// earlier turn's end takes. Any other record of a prompt can be a boundary whose hook has not
+// arrived yet, and it progresses after the hold.
+func (s *nativeSession) acceptPrompt(turn *nativeTurn, prompt string, record nativeTranscriptRecord) bool {
+	t := s.transcript
+	s.r.mu.Lock()
+	own := turn != nil && !turn.transcript.promptSeen && turn.namesPromptRecord(prompt, record.PromptID)
+	queued := false
+	for _, waiting := range s.pending {
+		queued = queued || waiting != turn && waiting.namesPrompt(prompt)
+	}
+	s.r.mu.Unlock()
+	if own {
 		turn.transcript.promptSeen = true
 		t.heldSince, t.lateAnswer = time.Time{}, ""
 		return true
 	}
-	if t.nextPrompt != "" && samePrompt(t.nextPrompt, prompt) {
+	if queued || t.nextPrompt != "" && t.nextPrompt == prompt {
 		return false
 	}
-	// A user record can be a boundary whose hook has not arrived yet. An expanded
-	// prompt or other unannounced record still has to progress after the hold.
-	if t.heldSince.IsZero() || t.heldPrompt != key {
-		t.heldPrompt, t.heldSince = key, time.Now()
+	if t.heldSince.IsZero() || t.heldPrompt != record.fingerprint {
+		t.heldPrompt, t.heldSince = record.fingerprint, time.Now()
 	}
 	return time.Since(t.heldSince) >= nativeTranscriptPromptHold
 }
@@ -506,11 +522,12 @@ func (s *nativeSession) finishTranscriptOnExit() {
 		s.r.mu.Unlock()
 		return
 	}
-	s.endTurnLocked()
+	s.endTurnLocked(true)
 	outcome := linkv1.TurnOutcome_TURN_OUTCOME_FAILED
 	if s.stopping || turn.cancelled {
 		outcome = linkv1.TurnOutcome_TURN_OUTCOME_CANCELLED
 	}
 	s.r.mu.Unlock()
 	s.finishTurn(turn, outcome)
+	s.flushQueue()
 }

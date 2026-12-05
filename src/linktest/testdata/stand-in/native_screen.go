@@ -25,7 +25,9 @@ type nativeScreen struct {
 	cols, rows     int
 	message, draft string
 	dialog         bool
-	stop           func()
+	// keys takes each key while the program's own permission dialog shows (native_hooks.go).
+	keys chan byte
+	stop func()
 }
 
 func openNativeScreen(input io.Reader, output io.Writer) *nativeScreen {
@@ -71,9 +73,11 @@ func (d *nativeScreen) draw(note string) {
 		return
 	}
 	border := strings.Repeat("─", d.cols)
-	draft := nativePastedLine(d.draft)
+	draft := d.draft
 	fmt.Fprintf(d.output, "\x1b[2J\x1b[H%s\r\n%s\r\n❯ %s\r\n%s\r\n⏵⏵ auto mode on\x1b[3;%dH",
-		strings.TrimSpace(note+" "+nativePastedLine(d.message)), border, draft, border, 3+utf8.RuneCountInString(draft))
+		// The answer's row is a sketch: an answer of several lines stays on its one row, so that
+		// the editor keeps its place below it, and a pasted input is drawn as its first line.
+		strings.Join(strings.Fields(note+" "+nativePastedLine(d.message)), " "), border, draft, border, 3+utf8.RuneCountInString(draft))
 }
 
 func (d *nativeScreen) show(message string) {
@@ -83,80 +87,100 @@ func (d *nativeScreen) show(message string) {
 	d.draw("")
 }
 
-func (d *nativeScreen) ask(reader *bufio.Reader) error {
+// ask shows the question dialog until answer returns the editor's answer.
+func (d *nativeScreen) ask(answer func() (string, error)) error {
 	d.mu.Lock()
 	d.dialog = true
 	d.draw("")
 	d.mu.Unlock()
-	_, err := d.line(reader)
+	_, err := answer()
 	d.mu.Lock()
 	d.dialog = false
 	d.mu.Unlock()
 	return err
 }
 
-func (d *nativeScreen) line(reader *bufio.Reader) (string, error) {
+// line reads the editor's keys up to a submission. It returns the text and whether any of it was
+// pasted. A paste keeps its line breaks and turns a tab into four spaces; a typed tab is dropped,
+// Ctrl+C erases the draft, and Ctrl+U one row of it, as in the pinned program (native_forms.go).
+func (d *nativeScreen) line(reader *bufio.Reader) (string, bool, error) {
+	var text strings.Builder
+	pasting, pasted := false, false
 	for {
 		b, err := reader.ReadByte()
 		if err != nil {
-			return "", err
+			return "", false, err
 		}
 		d.mu.Lock()
-		switch b {
-		case '\r', '\n':
-			reply := d.draft
-			d.draft = ""
-			d.mu.Unlock()
-			return reply, nil
-		case 0x15:
-			d.draft = ""
-		case '\b', 0x7f:
-			_, size := utf8.DecodeLastRuneInString(d.draft)
-			d.draft = d.draft[:len(d.draft)-size]
-		default:
-			d.draft += string([]byte{b})
-			if strings.HasSuffix(d.draft, nativePasteStart) {
-				d.mu.Unlock()
-				rest, err := nativePaste(reader)
-				d.mu.Lock()
-				d.draft += rest
+		keys := d.keys
+		d.mu.Unlock()
+		if keys != nil {
+			// The program's own permission dialog reads single keys, also Escape.
+			keys <- b
+			continue
+		}
+		if b == 0x1b {
+			// A bracketed paste's marker, or an Escape, which the stand-in ignores.
+			if next, err := reader.Peek(1); err == nil && next[0] == '[' {
+				marker, err := reader.ReadString('~')
 				if err != nil {
-					d.mu.Unlock()
-					return "", err
+					return "", false, err
+				}
+				switch marker {
+				case "[200~":
+					pasting, pasted = true, true
+				case "[201~":
+					pasting = false
 				}
 			}
+			continue
 		}
-		if utf8.ValidString(d.draft) {
+		d.mu.Lock()
+		switch {
+		case (b == '\r' || b == '\n') && !pasting:
+			d.draft = ""
+			d.mu.Unlock()
+			return text.String(), pasted, nil
+		case b == '\r' || b == '\n':
+			text.WriteByte('\n')
+		case b == '\t':
+			if pasting {
+				text.WriteString("    ")
+			}
+		case b == 0x03:
+			text.Reset()
+			pasted = false
+		case b == 0x15:
+			// Ctrl+U erases the row before the cursor, or the line break before an empty row.
+			current := text.String()
+			if strings.HasSuffix(current, "\n") {
+				current = current[:len(current)-1]
+			} else {
+				current = current[:strings.LastIndexByte(current, '\n')+1]
+			}
+			text.Reset()
+			text.WriteString(current)
+		case b == '\b' || b == 0x7f:
+			current := text.String()
+			_, size := utf8.DecodeLastRuneInString(current)
+			text.Reset()
+			text.WriteString(current[:len(current)-size])
+		default:
+			text.WriteByte(b)
+		}
+		if utf8.ValidString(text.String()) {
+			d.draft = nativeDraftView(text.String())
 			d.draw("")
 		}
 		d.mu.Unlock()
 	}
 }
 
-// The markers of a bracketed paste, in which the keeper types an input of several lines.
-const nativePasteStart, nativePasteEnd = "\x1b[200~", "\x1b[201~"
-
-// nativePaste reads the rest of a bracketed paste after its start marker, through its end marker,
-// so that the lines of one pasted input stay one input: a line end inside the paste does not
-// submit it, as in the pinned program. The Enter after the paste submits the whole input.
-func nativePaste(reader *bufio.Reader) (string, error) {
-	var pasted strings.Builder
-	for !strings.HasSuffix(pasted.String(), nativePasteEnd) {
-		b, err := reader.ReadByte()
-		if err != nil {
-			return pasted.String(), err
-		}
-		pasted.WriteByte(b)
-	}
-	return pasted.String(), nil
-}
-
 // nativePastedLine draws a text of several lines on one line of the screen, as the pinned program
 // draws a pasted input, so that a long first input does not move the input box. A text of one line
 // is drawn as it is.
 func nativePastedLine(text string) string {
-	plain := strings.NewReplacer(nativePasteStart, "", nativePasteEnd, "").Replace(text)
-	first, rest, several := strings.Cut(plain, "\n")
+	first, rest, several := strings.Cut(text, "\n")
 	if !several {
 		return text
 	}

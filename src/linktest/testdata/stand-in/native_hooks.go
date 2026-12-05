@@ -19,7 +19,6 @@ package main
 // and the reasons of each continued turn.
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -29,10 +28,9 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
-
-	"golang.org/x/sys/unix"
 )
 
 // nativeGateRecord is native-gate-<session>.json.
@@ -59,6 +57,9 @@ type nativeHookEntry struct {
 
 // nativeHookSet runs the hooks of one session.
 type nativeHookSet struct {
+	// mu runs one hook at a time: the prompt hook of a prompt that the program queued runs beside
+	// the turn (native_forms.go).
+	mu       sync.Mutex
 	commands map[string]nativeHookEntry
 	matchers map[string]*regexp.Regexp
 	session  string
@@ -91,8 +92,19 @@ func newNativeHookSet(dir, settings, session string) *nativeHookSet {
 	return set
 }
 
+// set changes a field that every hook's input carries, between two hooks.
+func (h *nativeHookSet) set(key, value string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.common[key] = value
+}
+
 // run runs the hook of an event with its input and returns its output as JSON, or an empty map.
 func (h *nativeHookSet) run(event string, extra map[string]any) (map[string]any, error) {
+	// The hook of a permission request does not take the lock (runContext): it stays alive while the
+	// owner answers the program's own dialog, and the call's PostToolUse hook runs beside it.
+	h.mu.Lock()
+	defer h.mu.Unlock()
 	return h.runContext(context.Background(), event, extra)
 }
 
@@ -151,7 +163,7 @@ func fixturePermissionAnswer(behavior, message string) map[string]any {
 // its own dialog half a second into a hook that still waits. Enter or 1 allows there, and Escape
 // or 4 refuses. An answer in the dialog leaves the hook's process running: the program neither
 // ends it nor tells it anything. The second result says that the dialog gave the answer.
-func (h *nativeHookSet) permission(extra map[string]any, display *nativeScreen, reader *bufio.Reader) (map[string]any, bool) {
+func (h *nativeHookSet) permission(extra map[string]any, display *nativeScreen) (map[string]any, bool) {
 	result := make(chan map[string]any, 1)
 	go func() {
 		answer, _ := h.runContext(context.Background(), "PermissionRequest", extra)
@@ -167,28 +179,23 @@ func (h *nativeHookSet) permission(extra map[string]any, display *nativeScreen, 
 	if display.terminal == nil {
 		return <-result, false
 	}
+	// The reader of the editor (native_forms.go) passes each key to the dialog while it shows.
+	keys := make(chan byte, 64)
 	display.mu.Lock()
+	display.keys = keys
 	fmt.Fprint(display.output, "\x1b[2J\x1b[H Bash command\r\n Do you want to proceed?\r\n ❯ 1. Yes\r\n   4. No\r\n\r\n Esc to cancel · Tab to amend")
 	display.mu.Unlock()
-	fd := []unix.PollFd{{Fd: int32(display.terminal.Fd()), Events: unix.POLLIN}}
+	defer func() {
+		display.mu.Lock()
+		display.keys = nil
+		display.mu.Unlock()
+	}()
 	for {
+		var key byte
 		select {
 		case answer := <-result:
 			return answer, false
-		default:
-		}
-		if reader.Buffered() == 0 {
-			ready, err := unix.Poll(fd, 20)
-			if err != nil && !errors.Is(err, unix.EINTR) || fd[0].Revents&(unix.POLLHUP|unix.POLLERR) != 0 {
-				return nil, false
-			}
-			if ready == 0 || fd[0].Revents&unix.POLLIN == 0 {
-				continue
-			}
-		}
-		key, err := reader.ReadByte()
-		if err != nil {
-			return nil, false
+		case key = <-keys:
 		}
 		var behavior string
 		switch key {
@@ -205,14 +212,14 @@ func (h *nativeHookSet) permission(extra map[string]any, display *nativeScreen, 
 
 // tools makes the tool calls of a prompt. It reports false when the owner refused a call in the
 // program's own dialog: the pinned program then interrupts the turn and runs no further hook.
-func (h *nativeHookSet) tools(text string, display *nativeScreen, reader *bufio.Reader) bool {
+func (h *nativeHookSet) tools(text string, display *nativeScreen) bool {
 	for _, part := range strings.Split(text, ";") {
 		command, ok := strings.CutPrefix(strings.TrimSpace(part), "ASK ")
 		if !ok || command == "" {
 			continue
 		}
 		tool := map[string]any{"command": command, "description": "Run " + command}
-		answer, terminal := h.permission(map[string]any{"tool_name": "Bash", "tool_input": tool}, display, reader)
+		answer, terminal := h.permission(map[string]any{"tool_name": "Bash", "tool_input": tool}, display)
 		specific, _ := answer["hookSpecificOutput"].(map[string]any)
 		decision, _ := specific["decision"].(map[string]any)
 		behavior, _ := decision["behavior"].(string)

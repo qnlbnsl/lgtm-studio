@@ -531,6 +531,12 @@ func (h *nativeHookState) apply(ctx context.Context, s *nativeSession, input jso
 	}
 	_ = json.Unmarshal(input, &head)
 	switch head.Event {
+	case "PermissionRequest", "PostToolUse", "PostToolUseFailure":
+		// A hook of a tool call after an unblocked Stop belongs to the turn that the program
+		// started from its queue, so the earlier turn ends now, with its transcript.
+		s.turnStartedFromQueue()
+	}
+	switch head.Event {
 	case "PermissionRequest":
 		return h.gate(ctx, s, input, gone, entered), nil, false
 	case "PostToolUse", "PostToolUseFailure":
@@ -539,6 +545,8 @@ func (h *nativeHookState) apply(ctx context.Context, s *nativeSession, input jso
 		h.mu.Lock()
 		h.blocks = 0
 		h.mu.Unlock()
+		// The program delivers the prompts that it queued during the turn beside a tool result (x7a).
+		s.deliveredInTurn()
 		if head.Event == "PostToolUseFailure" {
 			return "", nil, false
 		}
@@ -559,8 +567,14 @@ func (h *nativeHookState) apply(ctx context.Context, s *nativeSession, input jso
 			// next Prompt. A new prompt also resets the program's count of continued turns. The
 			// session applies these hooks whatever session they name (observe), because the program
 			// takes a new identifier when the owner clears the conversation, so the identity
-			// changes with them.
-			h.turnChanged(signal.kind == nativeSignalPrompt)
+			// changes with them. A prompt that the program queues while a turn runs changes no
+			// turn: the running turn keeps what waits for it.
+			if signal.kind != nativeSignalPrompt {
+				s.stopArrived()
+			}
+			if signal.kind != nativeSignalPrompt || !s.turnRunning() {
+				h.turnChanged(signal.kind == nativeSignalPrompt)
+			}
 		}
 		// The hook returns once its signal has its place in the order of the transcript. The end
 		// of a turn is reported when the transcript has settled (flushTranscriptEnd).
@@ -651,6 +665,26 @@ func (t nativeGateTurn) open() bool {
 // holds as running, so such a turn takes the message.
 func (t nativeGateTurn) takes(turn uint64) bool {
 	return t.terminal != "" || t.number != 0 && t.number == turn
+}
+
+// steerTurnLocked returns the identity of the open turn that a message belongs to, or the zero
+// value. A turn whose Stop arrived takes no message, also while its end waits for the transcript:
+// the program may run its next turn already. Runner.mu.
+func (s *nativeSession) steerTurnLocked() nativeGateTurn {
+	if t := s.turn; t != nil && t.stopped {
+		return nativeGateTurn{}
+	}
+	return s.gateTurnLocked()
+}
+
+// stopArrived marks the running turn as stopped before the Stop changes the turn identity, so that a
+// Steer that read the new identity finds the turn closed.
+func (s *nativeSession) stopArrived() {
+	s.r.mu.Lock()
+	defer s.r.mu.Unlock()
+	if t := s.turn; t != nil && t.submitted {
+		t.stopped = true
+	}
 }
 
 // gateTurnLocked returns the identity of the open turn that a request or a message belongs to, or

@@ -43,15 +43,9 @@ func (r *Runner) admitCloseWhenIdle(request *linkv1.CloseWhenIdle, canStart func
 // stand-in programs meet it, and a run of the real program has not measured it.
 var nativeInputSettle = 3 * time.Second
 
-// nativeClearTries bounds how often the keeper erases the input box before it types /exit.
-const nativeClearTries = 8
-
 // causeKeepUnsaved is the cause of NOT_IDLE when the decision to keep the checkout could not be
 // saved, for example on a full disk. Nothing closes then.
 const causeKeepUnsaved = "The machine could not save the decision to keep the checkout."
-
-// errNativeTurnBegan stops the typing of /exit when a turn began after the close was reserved.
-var errNativeTurnBegan = errors.New("a turn of the program began after the close was reserved")
 
 // admitNativeClose refuses the keys of every page at once and saves the decision to keep the
 // checkout where the client's release reads it. It waits until the program is idle by its hooks and
@@ -176,55 +170,23 @@ func (s *nativeSession) turnBegan() bool {
 	return s.screenState.hook == nativeWorking || s.working || drawn.State == screen.Working || drawn.State == screen.Waiting
 }
 
-// exitIdle erases the owner's unsent text in the input box of the idle program whose close
-// reserveIdleClose reserved, types /exit into the empty box, and waits for the program's end or the
-// grace time. Ctrl+U erases the line before the cursor, as the screen's own handling of the owner's
-// keys expects (terminal/agent_screen.go); when it leaves text, Ctrl+E moves to the end of the line
-// first. typePrompt types /exit only into an empty box (rule 12), so a box that stays occupied
-// leaves the program to the stop's grace time, and the start is still released with its checkout
-// kept. It reports false when a turn began before the program ended; the caller then leaves the
-// program running. A /exit that was typed before the turn's hook arrived may then sit in the
-// program's input (issue 1914).
+// exitIdle discards the owner's unsent text in the input box of the idle program whose close
+// reserveIdleClose reserved, with one Ctrl+C, types /exit into the empty box once the screen reads
+// it again, and waits for the program's end or the grace time (typeExit). One Ctrl+C clears a draft
+// of any number of rows in the pinned program; a second one within 0.8 seconds would end the program
+// without its SessionEnd hook. A box that stays occupied leaves the program to the stop's grace
+// time, and the start is still released with its checkout kept. It reports false when a turn began
+// before the program ended; the caller then leaves the program running. A /exit that was typed
+// before the turn's hook arrived may then sit in the program's input (issue 1914).
 func (s *nativeSession) exitIdle(ctx context.Context, wait time.Duration) bool {
 	ctx, cancel := context.WithTimeout(ctx, wait)
 	defer cancel()
 	ticker := time.NewTicker(nativeHookPoll)
 	defer ticker.Stop()
-	pause := func() (bool, bool) {
-		select {
-		case <-s.exited:
-			return true, true
-		case <-ctx.Done():
-			return true, !s.turnBegan()
-		case <-ticker.C:
-			return false, false
-		}
-	}
-	for try := 0; try < nativeClearTries && !s.host.EmptyInput(); try++ {
-		if s.turnBegan() {
-			return false
-		}
-		key := []byte("\x15")
-		if try > 0 {
-			key = []byte("\x05\x15")
-		}
-		if s.host.Write(key) != nil {
-			return true
-		}
-		if done, ended := pause(); done {
-			return ended
-		}
-	}
 	if s.turnBegan() {
 		return false
 	}
-	idle := func() bool { return !s.turnBegan() }
-	_ = s.typePrompt(ctx, "/exit", nil, idle, func() error {
-		if s.turnBegan() {
-			return errNativeTurnBegan
-		}
-		return nil
-	})
+	_ = s.typeExit(ctx, func() bool { return !s.turnBegan() })
 	for {
 		if s.turnBegan() {
 			select {
@@ -234,8 +196,12 @@ func (s *nativeSession) exitIdle(ctx context.Context, wait time.Duration) bool {
 				return false
 			}
 		}
-		if done, ended := pause(); done {
-			return ended
+		select {
+		case <-s.exited:
+			return true
+		case <-ctx.Done():
+			return !s.turnBegan()
+		case <-ticker.C:
 		}
 	}
 }
