@@ -26,9 +26,10 @@ func admissionCall() *linkv1.CallToolRequest {
 // with a ToolRefusal that the agent reads. The whole call stays within the limit of a unary call.
 func TestValidCallToolAdmitsEveryTool(t *testing.T) {
 	arms := admissionCall().ProtoReflect().Descriptor().Oneofs().ByName("tool").Fields()
-	// The five tools of sprint 7, the 26 tools of stage 1, the nine tools of stage 2,
-	// and the tools for reading Actions runs and editing OpenPencil designs.
-	const wantTools = 42
+	// The five tools of sprint 7, the 26 tools of stage 1, the nine tools of stage 2, the tools for
+	// reading Actions runs and editing OpenPencil designs, and answer_worker of issue 1904, whose
+	// caller and request the Requests part checks.
+	const wantTools = 43
 	if arms.Len() != wantTools {
 		t.Fatalf("The contract offers %d tools, want %d. Check that Link admits any new tool on purpose.", arms.Len(), wantTools)
 	}
