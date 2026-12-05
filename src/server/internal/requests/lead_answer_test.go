@@ -11,6 +11,7 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
 )
@@ -304,5 +305,61 @@ func TestLeadAllowNeedsTheWholeSubject(t *testing.T) {
 		if got, _ := judgeLead(leadRequest(t, permission), full, nil); got != leadSubjectIncomplete {
 			t.Errorf("A request with %s is judged %d for a lead at Full access, want the allow to stay with the owner.", name, got)
 		}
+	}
+}
+
+// TestLeadAnswersItsWorkerOnAnotherMachine checks review finding 2 of issue 1904: a lead answers
+// its own worker whose project placed it on a second machine. The lead's call holds the lead's
+// machine, and the answer locks the worker's machine without waiting. A worker's machine that is not
+// connected refuses the answer, and the request stays open for the owner.
+func TestLeadAnswersItsWorkerOnAnotherMachine(t *testing.T) {
+	f := newFixture(t)
+	full := webv1.PermissionLevel_PERMISSION_LEVEL_FULL_ACCESS
+	lead := f.agent(t, "", full)
+	worker := f.agent(t, lead.id, full)
+	f.setLevel(t, lead, full)
+	var second string
+	f.write(t, func(ctx context.Context, tx *store.Tx) error {
+		machine, err := f.registry.CreateWaiting(ctx, tx, machines.NewMachine{PublicKey: make([]byte, 32), HostName: "Second machine", TokenID: newID(t)})
+		if err != nil {
+			return err
+		}
+		second = machine.ID
+		return f.registry.SetApproved(ctx, tx, machine.ID, machine.ID)
+	})
+	f.commands.setHeld(second, true)
+	storetest.Exec(t, f.observer, "UPDATE agents SET machine_id = $2 WHERE id = $1", worker.id, second)
+
+	askOn := func(command string) string {
+		f.numbers[worker.id]++
+		asked := &linkv1.RequestAsked{AgentId: worker.id, StartId: worker.start, RunId: worker.run, Turn: 1, Request: f.numbers[worker.id],
+			Body: &linkv1.RequestAsked_Permission{Permission: &linkv1.PermissionAsked{Action: linkv1.RequestAction_REQUEST_ACTION_EXECUTE,
+				Title: command, Subject: &linkv1.PermissionAsked_Command{Command: command}}}}
+		if err := f.db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+			if _, err := f.registry.Lock(ctx, tx, second); err != nil {
+				return err
+			}
+			return f.service.ApplyRequestAsked(ctx, tx, second, &linkv1.Event{Report: &linkv1.Event_RequestAsked{RequestAsked: asked}})
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return storetest.Scalar[string](t, f.observer, `SELECT id FROM requests WHERE agent_id = $1 AND number = $2`, worker.id, int64(asked.Request))
+	}
+
+	run := askOn("make release")
+	if _, err := f.answerWorker(t, lead, run, linkv1.RequestDecision_REQUEST_DECISION_ALLOW); err != nil {
+		t.Fatalf("The lead's allow of its worker on another machine returned %v.", err)
+	}
+	if got := f.request(t, run); got.GetOutcome() != webv1.RequestOutcome_REQUEST_OUTCOME_ALLOWED ||
+		got.GetAnswer().GetBy() != webv1.RequestAnswerer_REQUEST_ANSWERER_LEAD {
+		t.Fatalf("The request closed as %v by %v, want allowed by the lead.", got.GetOutcome(), got.GetAnswer().GetBy())
+	}
+
+	f.commands.setHeld(second, false)
+	test := askOn("make test")
+	_, err := f.answerWorker(t, lead, test, linkv1.RequestDecision_REQUEST_DECISION_DENY)
+	refusedAs(t, err, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_OTHER)
+	if got := f.request(t, test); got.GetState() != webv1.RequestState_REQUEST_STATE_OPEN {
+		t.Fatal("A request of a worker whose machine is not connected closed on the lead's answer.")
 	}
 }

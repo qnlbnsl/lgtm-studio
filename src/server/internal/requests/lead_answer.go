@@ -182,12 +182,16 @@ var (
 		"The request does not exist, or it is not a request of one of your workers.")
 	errLeadRequestClosed = leadRefusal(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_REQUEST_CLOSED,
 		"The request no longer waits. It was answered or it closed.")
+	errLeadMachineAway = leadRefusal(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_OTHER,
+		"The worker's machine is not connected, so the answer cannot reach it now. The request still waits.")
 )
 
 // AnswerWorker answers the tool answer_worker of a lead: it allows or denies, once, an open
 // permission request of one of the lead's own workers. It runs in Link's write of the call, which
-// holds the lock of the lead's machine, where the lead's workers run. A rule that the call breaks is
-// a *agents.WorkerRefusal.
+// holds the lock of the lead's machine. A worker that its project placed on another machine has its
+// machine locked here without waiting, as start_worker and message_worker do, and that machine must
+// be connected for the answer to reach the worker. A rule that the call breaks is a
+// *agents.WorkerRefusal.
 func (s *Service) AnswerWorker(ctx context.Context, tx *store.Tx, machineID, leadID string, req *linkv1.AnswerWorkerRequest) (*linkv1.AnswerWorkerResult, error) {
 	decision := req.GetDecision()
 	if decision != linkv1.RequestDecision_REQUEST_DECISION_ALLOW && decision != linkv1.RequestDecision_REQUEST_DECISION_DENY {
@@ -197,8 +201,37 @@ func (s *Service) AnswerWorker(ctx context.Context, tx *store.Tx, machineID, lea
 		return nil, leadRefusal(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST,
 			"The argument request_id must be the identifier of a request, as list_workers or read_worker names it.")
 	}
-	rows, err := readStored(ctx, tx, `WHERE q.id = $1 AND q.machine_id = $2 AND `+visibleRequest+` FOR UPDATE OF q`,
-		req.GetRequestId(), machineID)
+	// The worker comes first, so that no other lead's request locks a machine.
+	var workerMachine, workerID string
+	err := tx.QueryRow(ctx, `SELECT q.machine_id, q.agent_id FROM requests q WHERE q.id = $1 AND `+visibleRequest,
+		req.GetRequestId()).Scan(&workerMachine, &workerID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, errLeadUnknownRequest
+	}
+	if err != nil {
+		return nil, err
+	}
+	if lead, err := leadOf(ctx, tx, workerID); err != nil {
+		return nil, err
+	} else if lead == "" || lead != leadID {
+		return nil, errLeadUnknownRequest
+	}
+	if workerMachine != machineID {
+		machine, err := s.registry.TryLock(ctx, tx, workerMachine)
+		if errors.Is(err, machines.ErrNoMachine) {
+			return nil, errLeadUnknownRequest
+		}
+		if err != nil {
+			return nil, err
+		}
+		if held, err := s.machineHeld(ctx, tx, machine); err != nil {
+			return nil, err
+		} else if !held {
+			return nil, errLeadMachineAway
+		}
+	}
+	rows, err := readStored(ctx, tx, `WHERE q.id = $1 AND q.machine_id = $2 AND q.agent_id = $3 AND `+visibleRequest+` FOR UPDATE OF q`,
+		req.GetRequestId(), workerMachine, workerID)
 	if err != nil {
 		return nil, err
 	}
@@ -206,13 +239,6 @@ func (s *Service) AnswerWorker(ctx context.Context, tx *store.Tx, machineID, lea
 		return nil, errLeadUnknownRequest
 	}
 	request := rows[0]
-	lead, err := leadOf(ctx, tx, request.agentID)
-	if err != nil {
-		return nil, err
-	}
-	if lead == "" || lead != leadID {
-		return nil, errLeadUnknownRequest
-	}
 	if !request.open {
 		return nil, errLeadRequestClosed
 	}
