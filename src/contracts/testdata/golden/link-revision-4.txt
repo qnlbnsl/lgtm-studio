@@ -85,6 +85,7 @@ message lgtm.link.v1.CallToolRequest
   50 run_action lgtm.link.v1.RunActionRequest oneof=tool
   51 read_action_run lgtm.link.v1.ReadActionRunRequest oneof=tool
   52 openpencil lgtm.link.v1.OpenPencilRequest oneof=tool
+  53 answer_worker lgtm.link.v1.AnswerWorkerRequest oneof=tool
 message lgtm.link.v1.CallToolResponse
   10 start_worker lgtm.link.v1.StartWorkerResult oneof=result
   11 message_worker lgtm.link.v1.MessageWorkerResult oneof=result
@@ -128,6 +129,7 @@ message lgtm.link.v1.CallToolResponse
   50 run_action lgtm.link.v1.RunActionResult oneof=result
   51 read_action_run lgtm.link.v1.ReadActionRunResult oneof=result
   52 openpencil lgtm.link.v1.OpenPencilResult oneof=result
+  53 answer_worker lgtm.link.v1.AnswerWorkerResult oneof=result
   20 refusal lgtm.link.v1.ToolRefusal oneof=result
 message lgtm.link.v1.StartWorkerRequest
   1 role lgtm.link.v1.WorkerRole
@@ -172,18 +174,27 @@ message lgtm.link.v1.ReadWorkerResult
   6 last_answer string
   7 last_answer_cut bool
   8 wait lgtm.link.v1.WorkerWait
+  9 requests lgtm.link.v1.WorkerWait repeated
 message lgtm.link.v1.StopWorkerRequest
   1 worker_id string
 message lgtm.link.v1.StopWorkerResult
 message lgtm.link.v1.ListWorkersRequest
 message lgtm.link.v1.ListWorkersResult
   1 workers lgtm.link.v1.WorkerSummary repeated
+message lgtm.link.v1.AnswerWorkerRequest
+  1 request_id string
+  2 decision lgtm.link.v1.RequestDecision
+message lgtm.link.v1.AnswerWorkerResult
+  1 worker_id string
+  2 request_id string
+  3 decision lgtm.link.v1.RequestDecision
 message lgtm.link.v1.WorkerSummary
   1 worker_id string
   2 name string
   3 role lgtm.link.v1.WorkerRole
   4 state lgtm.link.v1.WorkerState
   5 wait lgtm.link.v1.WorkerWait
+  6 requests lgtm.link.v1.WorkerWait repeated
 message lgtm.link.v1.WorkerWait
   1 kind lgtm.link.v1.WorkerWaitKind
   2 action lgtm.link.v1.RequestAction
@@ -191,6 +202,7 @@ message lgtm.link.v1.WorkerWait
   4 answerer lgtm.link.v1.WorkerWaitAnswerer
   5 asked_at google.protobuf.Timestamp
   6 open_requests uint32
+  7 request_id string
 enum lgtm.link.v1.WorkerWaitKind
   0 WORKER_WAIT_KIND_UNSPECIFIED
   1 WORKER_WAIT_KIND_PERMISSION
@@ -275,3 +287,6 @@ enum lgtm.link.v1.ToolRefusalKind
   50 TOOL_REFUSAL_KIND_GRANT_NEEDED
   51 TOOL_REFUSAL_KIND_GRANT_DENIED
   52 TOOL_REFUSAL_KIND_UNKNOWN_MOCK_COMMENT
+  53 TOOL_REFUSAL_KIND_UNKNOWN_REQUEST
+  54 TOOL_REFUSAL_KIND_REQUEST_CLOSED
+  55 TOOL_REFUSAL_KIND_REQUEST_FOR_OWNER
