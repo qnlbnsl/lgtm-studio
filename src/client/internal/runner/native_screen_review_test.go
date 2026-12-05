@@ -108,6 +108,54 @@ func TestNativeHooksContinueAfterTheProgramChangesSession(t *testing.T) {
 	}
 }
 
+// TestNativeTurnIdentityFollowsHooksAfterTheProgramChangesSession holds that a turn's start and end
+// begin a new turn identity for the inbox also after /clear, when the program's hooks name another
+// session: the session applies those hooks, so a message that waits leaves at the next prompt, and
+// that prompt resets the count of continued turns.
+func TestNativeTurnIdentityFollowsHooksAfterTheProgramChangesSession(t *testing.T) {
+	host, _, _ := reviewNativeTerminal(t, "")
+	session := reviewNativeSession(t, host)
+	session.id, session.adapter = "original", &nativeAdapter{signal: claudeNativeSignal}
+	h := &nativeHookState{r: session.r, l: session.l, s: session, blocks: 3}
+	hook := func(event string) {
+		t.Helper()
+		input := []byte(`{"hook_event_name":"` + event + `","session_id":"cleared","prompt":"After the clear."}`)
+		if out, taken, _ := h.apply(t.Context(), session, input, nil, time.Now()); out != "" || len(taken) != 0 {
+			t.Fatalf("the %s hook printed %q with %d messages", event, out, len(taken))
+		}
+	}
+	waiting := func() *nativeMessage {
+		t.Helper()
+		m := &nativeMessage{item: 7, epoch: h.turnIdentity(), text: "Waiting.", placed: make(chan struct{})}
+		if queued, delivered := h.enqueue(m); queued != m || delivered {
+			t.Fatal("the message did not wait in the inbox")
+		}
+		return m
+	}
+	returned := func(m *nativeMessage, what string) {
+		t.Helper()
+		select {
+		case <-m.placed:
+			if m.outcome != nativeReturned {
+				t.Fatalf("the message %s was placed as %d", what, m.outcome)
+			}
+		default:
+			t.Fatalf("the message %s still waits", what)
+		}
+	}
+	first, before := waiting(), h.turnIdentity()
+	hook("UserPromptSubmit")
+	if session.screenState.hook != nativeWorking || h.turnIdentity() == before || h.blocks != 0 {
+		t.Fatalf("a prompt hook after /clear left the identity at %d and the count at %d", h.turnIdentity(), h.blocks)
+	}
+	returned(first, "of the turn before the prompt")
+	before = h.turnIdentity()
+	hook("Stop")
+	if session.screenState.hook != nativeIdle || h.turnIdentity() == before {
+		t.Fatal("a stop hook after /clear did not begin a new turn identity")
+	}
+}
+
 func TestNativeCancelAndCloseOnlyEraseARestoredKeeperPrompt(t *testing.T) {
 	for _, tc := range []struct {
 		name, expected, fixture string

@@ -522,10 +522,11 @@ func (h *nativeHookState) apply(ctx context.Context, s *nativeSession, input jso
 		case nativeSignalPrompt, nativeSignalIdle, nativeSignalFailed:
 			// A message belongs to the turn that ran when it came. A turn's start or end begins a
 			// new turn identity and hands back what still waits, and the server keeps it for its
-			// next Prompt. A new prompt also resets the program's count of continued turns.
-			if signal.session == s.id {
-				h.turnChanged(signal.kind == nativeSignalPrompt)
-			}
+			// next Prompt. A new prompt also resets the program's count of continued turns. The
+			// session applies these hooks whatever session they name (observe), because the program
+			// takes a new identifier when the owner clears the conversation, so the identity
+			// changes with them.
+			h.turnChanged(signal.kind == nativeSignalPrompt)
 		}
 		// The hook returns once its signal has its place in the order of the transcript. The end
 		// of a turn is reported when the transcript has settled (flushTranscriptEnd).
