@@ -25,9 +25,12 @@ import { RepoBoard } from './project';
 import { RepoScreens, ServerDesignTab, mocksOf } from './mocks';
 import type { Agent, Id, Repo, Route, State } from '../types';
 import { t } from '../texts';
-import { realLeadChoiceOptions, resolveRealLeadChoice } from '../project-lead';
+import { LeadRunModeField, realLeadChoiceOptions, resolveRealLeadChoice } from '../project-lead';
 import { currentChoices, repositoryAgentOf } from '../server/agent-records';
 import { agentActionFailure, agentActionUnresolved } from '../server/agent-copy';
+import type { RunMode } from '@lgtm/api/harness_settings';
+import { useHarnessSettings } from '../server/harness-settings';
+import { leadRunMode } from '../server/interactive';
 import type { ProjectIntent } from '../server/agent-actions';
 import { repoTracking, repositoryAgentIntent, startRepositoryAgent } from '../server/repositories';
 import { defaultFolderMachine } from '../server/folders';
@@ -239,11 +242,13 @@ function StartRepositoryAgent({ s, r, preferredMachine, onStarted }: {
   s: State; r: Repo; preferredMachine?: Id; onStarted?: () => void;
 }) {
   const [scope] = useState(captureSession);
+  const settings = useHarnessSettings(scope);
   const prefix = useId();
   const machines = s.machines.filter((m) => r.folderRecords?.some((f) => f.clientId === m.id));
   const [goal, setGoal] = useState('');
   const [clientId, setClientId] = useState(() => defaultFolderMachine(machines, preferredMachine) || machines[0]?.id || '');
   const [pick, setPick] = useState<StartPick>({ permissionLevel: PermissionLevel.AUTOMATIC_REVIEW });
+  const [pickedMode, setPickedMode] = useState<RunMode>();
   const [phase, setPhase] = useState<'idle' | 'sending' | 'started'>('idle');
   const [feedback, setFeedback] = useState('');
   const intent = useRef<ProjectIntent | null>(null);
@@ -252,7 +257,9 @@ function StartRepositoryAgent({ s, r, preferredMachine, onStarted }: {
   const choices = scope ? currentChoices(scope) : undefined;
   const options = scope && choices ? realLeadChoiceOptions(scope, clientId) : [];
   const harness = pick.harness ?? (options.some((c) => c.harness === DEFAULT_HARNESS) ? DEFAULT_HARNESS : options[0]?.harness);
-  const offered = options.find((c) => c.harness === harness)?.result;
+  const report = options.find((c) => c.harness === harness);
+  const offered = report?.result;
+  const runMode = leadRunMode(report?.interactiveSupport, settings?.harnesses.find((item) => item.harness === harness)?.runMode, pickedMode);
   const description = offered?.case === 'description' ? offered.value : undefined;
   const models = description?.models ?? [];
   const efforts = !description ? [] : pick.modelId === undefined ? description.defaultModelEfforts : models.find((m) => m.id === pick.modelId)?.efforts ?? [];
@@ -273,7 +280,7 @@ function StartRepositoryAgent({ s, r, preferredMachine, onStarted }: {
     if (!scope || phase !== 'idle' || !goal.trim()) return;
     if (!intent.current) {
       if (!choice) return;
-      intent.current = repositoryAgentIntent({ repositoryId: r.id, clientId, goal, ...choice });
+      intent.current = repositoryAgentIntent({ repositoryId: r.id, clientId, goal, ...choice, runMode });
     }
     const sent = intent.current;
     setPhase('sending'); setFeedback('');
@@ -310,6 +317,8 @@ function StartRepositoryAgent({ s, r, preferredMachine, onStarted }: {
       onChange={(e) => { const value = e.currentTarget.value; edit(() => setPick({ harness: value, permissionLevel: pick.permissionLevel })); }}>
       {options.map((c) => <option key={c.harness} value={c.harness}>{HARNESSES[c.harness]?.name ?? c.harness}</option>)}
     </select>)}
+    <LeadRunModeField id={prefix + '-run-mode'} support={report?.interactiveSupport} value={runMode}
+      onChange={(mode) => edit(() => setPickedMode(mode))} />
     {field(prefix + '-model', t('repositories.page.model'), <select id={prefix + '-model'} class="select" value={pick.modelId ?? ''} disabled={!description}
       onChange={(e) => { const value = e.currentTarget.value; edit(() => setPick({ ...pick, harness, modelId: value || undefined, effortId: undefined } as StartPick)); }}>
       <option value="">{t('repositories.page.harness_default')}</option>

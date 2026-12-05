@@ -19,7 +19,10 @@ import { createProject, projectIntent, type ProjectIntent } from '../server/agen
 import { agentActionFailure, agentActionUnresolved } from '../server/agent-copy';
 import { currentChoices } from '../server/agent-records';
 import { saveServiceSettings, serviceSettings, settingsOffered } from '../server/settings';
-import { realLeadChoiceOptions } from '../project-lead';
+import type { RunMode } from '@lgtm/api/harness_settings';
+import { leadRunMode } from '../server/interactive';
+import { useHarnessSettings } from '../server/harness-settings';
+import { LeadRunModeField, realLeadChoiceOptions } from '../project-lead';
 import { harnessName } from '../harnesses';
 import { SAMPLE, serverUrl } from '../server/address';
 import * as board from '../live/board';
@@ -397,6 +400,7 @@ const modelKey = (harness: string, id: string) => harness + '\n' + id;
 
 function ServerFirstRun({ s }: ScreenProps) {
   const [scope] = useState(captureSession);
+  const defaults = useHarnessSettings(scope);
   const [step, setStep] = useState(0);
   const [reach, setReach] = useState(0);
   const [tried, setTried] = useState(false);
@@ -477,7 +481,9 @@ function ServerFirstRun({ s }: ScreenProps) {
   const creation = useRef<ProjectIntent | null>(null);
   const goalError = !goal.trim() ? t('auth.first_run.write_the_goal') : null;
   const leadOptions = scope && added ? realLeadChoiceOptions(scope, added.clientId) : [];
-  const lead = leadOptions.some((c) => c.harness === 'claude') ? 'claude' : leadOptions[0]?.harness;
+  const lead = leadOptions.find((c) => c.harness === 'claude') ?? leadOptions[0];
+  const [pickedMode, setPickedMode] = useState<RunMode>();
+  const runMode = leadRunMode(lead?.interactiveSupport, defaults?.harnesses.find((item) => item.harness === lead?.harness)?.runMode, pickedMode);
   const markDone = (edit: (next: ServiceSettings) => void = () => {}) => saveServiceSettings((next) => { edit(next); next.firstRunDone = true; });
   const openProject = async (projectId: string) => {
     const [harness = '', modelId = ''] = model.split('\n');
@@ -494,7 +500,7 @@ function ServerFirstRun({ s }: ScreenProps) {
       try { await openProject(createdProject); } finally { setWorking(false); }
       return;
     }
-    const body = { clientId: added.clientId, repositoryId: added.repositoryId, goal: goal.trim(), harness: lead ?? 'claude' };
+    const body = { clientId: added.clientId, repositoryId: added.repositoryId, goal: goal.trim(), harness: lead?.harness ?? 'claude', runMode };
     const known = creation.current;
     const intent = known && JSON.stringify(known.body) === JSON.stringify(body) ? known : projectIntent(body);
     creation.current = intent;
@@ -582,6 +588,7 @@ function ServerFirstRun({ s }: ScreenProps) {
         <textarea id="setup-goal" class={cx('textarea', tried && goalError && 'invalid')} rows={4} value={goal} placeholder={t('auth.first_run.make_a_mock_for_the_lgtm')} onInput={(e) => setGoal(e.currentTarget.value)} autofocus />
         {tried && goalError && <span class="error" role="alert">{goalError}</span>}
       </div>
+      <LeadRunModeField id="setup-run-mode" support={lead?.interactiveSupport} value={runMode} onChange={setPickedMode} />
       <div class="field">
         <label for="setup-git">{t('auth.first_run.model_for_commit_and_pull_request')}</label>
         <select id="setup-git" class="select" value={model} onChange={(e) => setGitModel(e.currentTarget.value)}>
@@ -598,7 +605,7 @@ function ServerFirstRun({ s }: ScreenProps) {
             : <button type="button" class="link" onClick={() => to(1)}>{t('auth.first_run.add_a_repository_first')}</button>}
         </dd>
         <dt>{t('auth.first_run.project_lead')}</dt>
-        <dd>{lead ? harnessName(lead) : <span class="warn-text">{t('auth.first_run.no_subscription')}</span>}</dd>
+        <dd>{lead ? harnessName(lead.harness) : <span class="warn-text">{t('auth.first_run.no_subscription')}</span>}</dd>
         <dt>{t('auth.first_run.machine')}</dt>
         <dd>{machine?.name}</dd>
       </dl>

@@ -1,3 +1,4 @@
+import type { RunMode } from '@lgtm/api/harness_settings';
 import { timestampMs } from '@bufbuild/protobuf/wkt';
 import type { CallOptions } from '@connectrpc/connect';
 import type { PermissionLevel } from '@lgtm/api/agents';
@@ -139,7 +140,7 @@ export async function readBaseBranch(scope: SessionScope, repositoryId: string, 
 
 /** What the owner chose for the repository agent's start. */
 export interface RepositoryAgentStart {
-  repositoryId: string; clientId: string; goal: string; harness: string; modelId?: string; effortId?: string; permissionLevel: PermissionLevel;
+  repositoryId: string; clientId: string; goal: string; harness: string; modelId?: string; effortId?: string; permissionLevel: PermissionLevel; runMode?: RunMode;
 }
 
 /** The frozen request that starts a repository agent, with its key. */
