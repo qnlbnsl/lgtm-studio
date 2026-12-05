@@ -1007,6 +1007,9 @@ type Worker struct {
 	// Wait is the oldest open request of a working worker that waits for an answer, or nil. Only
 	// the Service's ReadWorker and ListWorkers read it.
 	Wait *RequestWait
+	// Requests are every open request of a waiting worker, oldest first, with who may answer each.
+	// Issue 1904.
+	Requests []RequestWait
 }
 
 // Final reports whether the worker has stopped or failed.

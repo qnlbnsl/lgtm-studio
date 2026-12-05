@@ -536,6 +536,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		return agentService.SendNotice(ctx, tx, machineID, agentID, agentID, text)
 	})
 	tools.SetRequests(requestService)
+	tools.SetWorkerAnswers(requestService)
 	tools.SetLeadGrants(projects.ReadLeadGrant)
 	// The Sign-ins part keeps the harness sign-ins with their secrets in OpenBao, hands them to
 	// machines through the two calls beside the stream, and deletes a removed machine's sessions.
