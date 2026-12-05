@@ -2090,7 +2090,7 @@
   "mocks.approve_all.approve_design": "Approve design",
   "mocks.approve_all.approve_the_design": "Approve the design?",
   "mocks.approve_all.count_screens_become_the_reference_for": {
-    "one": "{count} screen become the reference for {name}. The project moves to Plan, and the project lead starts a Planning team.",
+    "one": "{count} screen becomes the reference for {name}. The project moves to Plan, and the project lead starts a Planning team.",
     "other": "{count} screens become the reference for {name}. The project moves to Plan, and the project lead starts a Planning team."
   },
   "mocks.approve_all.design_approved_the_project_moved_to": "Design approved. The project moved to Plan.",
@@ -4952,7 +4952,7 @@
   "mocks.screen_view.approved": "{screen} approved",
   "mocks.changes.rename": "{from} → {to}",
   "mocks.approve.design_note": {
-    "one": "The {count} screen are now the reference. I started a **Planning team** and I am splitting the work into sprints. They appear on the board as they are sized.",
+    "one": "The screen is now the reference. I started a **Planning team** and I am splitting the work into sprints. They appear on the board as they are sized.",
     "other": "The {count} screens are now the reference. I started a **Planning team** and I am splitting the work into sprints. They appear on the board as they are sized."
   },
   "repo.document_title.repository": "{title} · {repo} · LGTM Studio",
