@@ -94,9 +94,7 @@ state settings you used to launch the stack.
 docker compose -f deploy/compose.yaml down
 ```
 
-This command keeps the named PostgreSQL volume and the state directory. If
-you launched with `COMPOSE_FILE` set to a nonempty value, use
-`docker compose down` with that same value instead.
+This command keeps the named PostgreSQL volume and the state directory.
 
 ## Administer OpenBao
 
@@ -137,6 +135,12 @@ other hosts on the same local network.
 
 The launcher reads `deploy/.env` by default. An exported shell setting takes
 precedence over the value in that file.
+
+The launcher always uses `deploy/compose.yaml`. If you set `COMPOSE_FILE` in
+the shell, give it the absolute path of that file. The launcher selects its own
+Compose profiles. To select another settings file, set `COMPOSE_ENV_FILES` in
+the shell to one regular file. Keep `COMPOSE_FILE`, `COMPOSE_ENV_FILES`, and
+`COMPOSE_PROFILES` out of the settings file.
 
 The stack serves Hypertext Transfer Protocol (HTTP) and Hypertext Transfer
 Protocol Secure (HTTPS) on separate loopback ports.
@@ -439,11 +443,9 @@ Its machine may show as offline until the compatible client reconnects.
 3. Verify privately that the candidate resolves the same valid website password
    and the same stores. Build the candidate server and website from the same
    checkout while the old stack serves. Set `LGTM_IMAGE_TAG` to a separate
-   candidate tag and use the installed Compose settings. With the default
-   Compose file, run `docker compose -f deploy/compose.yaml build server web`
-   from the candidate checkout. If the installation sets `COMPOSE_FILE`,
-   select the corresponding candidate files and run
-   `docker compose build server web`.
+   candidate tag and use the installed Compose settings. Run
+   `docker compose -f deploy/compose.yaml build server web` from the candidate
+   checkout.
 4. Record the Sprint 3 migration ledger. Take a consistent backup of
    PostgreSQL and the stack state directory. Stop each installed client
    before backing up its state directory. Keep those clients stopped through
@@ -637,7 +639,5 @@ docker compose -f deploy/compose.yaml port web 8443
 
 The first command reports the HTTP address. The second reports the HTTPS
 address. Compose reads the ports and project name from `deploy/.env` when
-they are set there. If you launched with `COMPOSE_FILE` set, keep its value
-and omit `-f deploy/compose.yaml` from both commands. Run them from the folder
-that you launched from, because Compose reads a relative `COMPOSE_FILE` entry
-and a `.env` file from the current folder.
+they are set there. If you launched with `COMPOSE_ENV_FILES` set, keep its
+value for both commands.

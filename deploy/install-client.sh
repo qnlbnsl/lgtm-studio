@@ -10,8 +10,8 @@ fail() {
     exit 1
 }
 
-# Compose runs in the folder that the installer was started from, as the launcher does, so that a
-# relative COMPOSE_FILE entry and the folder's .env file name the same stack.
+# Compose runs in the folder that the installer was started from, so it can find stacks that were
+# started directly through Compose with a relative COMPOSE_FILE or a local .env file.
 compose() {
     if [[ -n ${COMPOSE_FILE:-} ]]; then
         (cd -- "$caller_dir" && docker compose "$@") 2>/dev/null

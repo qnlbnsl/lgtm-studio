@@ -90,6 +90,27 @@ cleanup() {
     [[ -z ${web_folder:-} ]] || web_fixture_cleanup
 }
 
+# Stand-in services belong to the Docker fixture. The launcher sees the shipped file.
+launch_with_fixture_model() {
+    local base=$web_root/deploy/compose.yaml
+    [[ ${COMPOSE_FILE:-} == "$base:"* ]] || return 0
+    export WEB_TEST_LAUNCH_BASE=$base WEB_TEST_LAUNCH_MODEL=$COMPOSE_FILE
+    local docker_path
+    docker_path=$(command -v docker) || return 1
+    export WEB_TEST_LAUNCH_DOCKER=$docker_path
+    mkdir -p -- "$web_folder/launcher-bin" || return 1
+    cat >"$web_folder/launcher-bin/docker" <<'SH'
+#!/usr/bin/env bash
+if [[ ${1:-} == compose && ${2:-} == -f && ${3:-} == "$WEB_TEST_LAUNCH_BASE" ]]; then
+    shift 3
+    COMPOSE_FILE=$WEB_TEST_LAUNCH_MODEL exec "$WEB_TEST_LAUNCH_DOCKER" compose "$@"
+fi
+exec "$WEB_TEST_LAUNCH_DOCKER" "$@"
+SH
+    chmod +x "$web_folder/launcher-bin/docker" || return 1
+    export PATH="$web_folder/launcher-bin:$PATH" COMPOSE_FILE=$base
+}
+
 # Capture both streams and record when the launcher prints each phase line.
 # The launch runs as a background job, so that a signal to the case runs the case's trap at once
 # instead of after the launch. The case's cleanup then signals timeout, which passes the signal
@@ -112,6 +133,7 @@ launch() {
     {
         trap '' HUP INT TERM
         (cd -- "$launch_dir" && unset -v "${launch_unset[@]}" &&
+            launch_with_fixture_model &&
             printf '%s\n' "$BASHPID" >"$web_folder/launch-pid" &&
             claim_launch_gate start &&
             exec timeout 1000 "$launcher" "$@") 2>&1 |
@@ -700,28 +722,15 @@ EOF_DOCKER
     export PATH=$web_folder/bin:$PATH
 }
 
-up_uses_the_working_folder_settings_with_compose_file() {
+up_keeps_one_project_with_settings_file() {
     setup || return 1
     trap 'rm -rf -- "$web_folder"' EXIT
-    local deployment=$web_folder/deploy working=$web_folder/working
-    local other_project other_port other_https_port other_password expected published https_published
-    other_project=lgtm-s2w-$(web_fixture_random 4) || return 1
-    other_port=$(web_fixture_port "$web_port" "$web_https_port") &&
-        other_https_port=$(web_fixture_port "$web_port" "$web_https_port" "$other_port") || return 1
-    other_password=$(web_fixture_random 16) || return 1
-    [[ $other_project != "$web_project" && $other_password != "$web_password" ]] || return 1
-    mkdir -- "$deployment" "$working" "$web_folder/bin" || return 1
-    cp -- "$web_root"/deploy/{up.sh,stack-prepare.sh,compose.yaml,postgres-init.sql} "$deployment/" || return 1
-    (
-        umask 077
-        printf 'COMPOSE_PROJECT_NAME=%s\nLGTM_WEB_PORT=%s\nLGTM_WEB_HTTPS_PORT=%s\nLGTM_WEB_PASSWORD=%s\n' \
-            "$web_project" "$web_port" "$web_https_port" "$web_password" >"$working/.env" &&
-        printf 'COMPOSE_PROJECT_NAME=%s\nLGTM_WEB_PORT=%s\nLGTM_WEB_HTTPS_PORT=%s\nLGTM_WEB_PASSWORD=%s\n' \
-            "$other_project" "$other_port" "$other_https_port" "$other_password" >"$deployment/.env"
-    ) || return 1
-    launcher=$deployment/up.sh launch_dir=$working
-    export COMPOSE_FILE=../deploy/compose.yaml
-    unset COMPOSE_ENV_FILES COMPOSE_PROJECT_NAME
+    local expected
+    launch_dir=$web_folder/working
+    mkdir -- "$launch_dir" || return 1
+    printf 'COMPOSE_PROJECT_NAME=decoy\n' >"$launch_dir/.env" || return 1
+    printf 'COMPOSE_PROJECT_NAME=%s\n' "$web_project" >>"$COMPOSE_ENV_FILES" || return 1
+    unset COMPOSE_PROJECT_NAME
 
     export WEB_TEST_DOCKER WEB_TEST_MODEL_FILTER WEB_TEST_COMPOSE_CALLS WEB_TEST_EXPECTED_PASSWORD
     WEB_TEST_DOCKER=$(command -v docker) || return 1
@@ -734,53 +743,15 @@ up_uses_the_working_folder_settings_with_compose_file() {
     (.services.server.environment.LGTM_WEB_PASSWORD == env.WEB_TEST_EXPECTED_PASSWORD)] | @tsv
 EOF_JQ
     expected=$(printf '%s\t%s\t%s\ttrue' "$web_project" "$web_port" "$web_https_port")
-    if [[ $(cd -- "$working" && dc config --format json 2>/dev/null |
-        jq -erf "$WEB_TEST_MODEL_FILTER" 2>/dev/null) != "$expected" ]]; then
-        printf '  Direct Compose configuration did not select the working folder settings.\n' >&2
-        return 1
-    fi
 
-    model_recording_docker || return 1
-
-    if ! run_up || ((rc != 0)) || ! completed_phases "${full_phases[@]}"; then
-        printf '  The launcher did not complete its phases with the Compose stand-in.\n' >&2
-        return 1
-    fi
-    published=$(cd -- "$working" && dc port web 8080 2>>"$output") &&
-        https_published=$(cd -- "$working" && dc port web 8443 2>>"$output") || return 1
-    if [[ ! -s $WEB_TEST_COMPOSE_CALLS ]] || grep -Fvxq -- "$expected" "$WEB_TEST_COMPOSE_CALLS"; then
-        printf '  A launcher or port lookup Compose call selected different settings from direct Compose configuration.\n' >&2
-        return 1
-    fi
-    [[ $published == "127.0.0.1:$web_port" && $https_published == "127.0.0.1:$web_https_port" ]] &&
-        website_line && https_lines "$web_https_port"
-}
-
-# Issue 1663: with COMPOSE_FILE and COMPOSE_ENV_FILES both set, an override that names the
-# project decides it for every call, the database helper's included. Without that, the helper
-# would read the base file alone and act on its default project.
-up_keeps_one_project_with_compose_file_and_settings() {
-    setup || return 1
-    # The stand-in creates nothing in the daemon, and the fixture's cleanup would call the stand-in.
-    trap 'rm -rf -- "$web_folder"' EXIT
-    local override=$web_folder/named.yaml expected
-    printf 'name: %s\n' "$web_project" >"$override" && web_fixture_override "$override" || return 1
-    unset COMPOSE_PROJECT_NAME
-    export WEB_TEST_DOCKER WEB_TEST_MODEL_FILTER WEB_TEST_COMPOSE_CALLS WEB_TEST_EXPECTED_PASSWORD
-    WEB_TEST_DOCKER=$(command -v docker) || return 1
-    WEB_TEST_MODEL_FILTER=$web_folder/model.jq
-    WEB_TEST_COMPOSE_CALLS=$web_folder/compose-calls
-    WEB_TEST_EXPECTED_PASSWORD=$web_password
-    printf '%s\n' '[.name] | @tsv' >"$WEB_TEST_MODEL_FILTER" || return 1
-    [[ $(dc config --format json 2>/dev/null | jq -erf "$WEB_TEST_MODEL_FILTER" 2>/dev/null) == "$web_project" ]] ||
-        { printf '  Direct Compose configuration did not take the project from the override.\n' >&2; return 1; }
     model_recording_docker || return 1
     run_up && ((rc == 0)) && completed_phases "${full_phases[@]}" ||
         { printf '  The launcher did not complete its phases with the Compose stand-in.\n' >&2; return 1; }
-    if [[ ! -s $WEB_TEST_COMPOSE_CALLS ]] || grep -Fvxq -- "$web_project" "$WEB_TEST_COMPOSE_CALLS"; then
-        printf '  A Compose call of the launcher or its database helper selected another project.\n' >&2
+    if [[ ! -s $WEB_TEST_COMPOSE_CALLS ]] || grep -Fvxq -- "$expected" "$WEB_TEST_COMPOSE_CALLS"; then
+        printf '  A Compose call of the launcher or its database helper selected different settings.\n' >&2
         return 1
     fi
+    website_line && https_lines "$web_https_port"
 }
 
 start_up_waiting_for_state_lock() {
@@ -969,8 +940,7 @@ up_fails_when_the_root_cannot_be_copied() {
         [[ -z $(find "$LGTM_STACK_STATE_DIR" -mindepth 1 -maxdepth 1 ! -type d -print) ]]
 }
 
-settings_assertions=(up_uses_the_working_folder_settings_with_compose_file
-    up_keeps_one_project_with_compose_file_and_settings
+settings_assertions=(up_keeps_one_project_with_settings_file
     up_cleans_up_settings_when_terminated_while_waiting_for_the_lock
     up_keeps_changed_settings_password_out_of_its_output)
 assertions=(up_until_vault_needs_no_web_settings up_until_vault_needs_no_https_settings
