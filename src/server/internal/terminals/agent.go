@@ -58,7 +58,7 @@ WHERE id = $1 AND agent_id = $2 AND state <> 'ended'`, id, agentID)
 	return tx.RecordOnce(store.ChangeRef{Topic: topic, Key: id, Change: store.Saved})
 }
 
-// applyOwnerRevision revokes the previous holder even when two handoffs arrived between reads.
+// applyOwnerRevision fences writes even when the revision changed between reads.
 func (t *live) applyOwnerRevision(revision int64) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -71,13 +71,13 @@ func (t *live) applyOwnerRevision(revision int64) {
 	}
 	if received > current || revision < t.ownerRevision && received == current {
 		t.ownerRevision = revision
-		t.holder = ""
+		t.lastWriter = ""
 		t.changed()
 	}
 }
 
-// withAgentInput holds the terminal's row across the machine operation. Give-back must revoke
-// that grant before it sends the next prompt or closes the keeper.
+// withAgentInput holds the terminal's row across the machine operation. A stop revokes the grant
+// before closing the keeper.
 func (t *live) withAgentInput(ctx context.Context, run func(context.Context) error) error {
 	if t.agentID == nil {
 		return run(ctx)
@@ -147,7 +147,7 @@ func (s *Service) followAgentTerminals(ctx context.Context) {
 				if t.ownerRevision > 0 {
 					t.ownerRevision = -t.ownerRevision
 				}
-				t.holder = ""
+				t.lastWriter = ""
 				t.changed()
 				t.mu.Unlock()
 			}

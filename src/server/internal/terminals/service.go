@@ -629,7 +629,9 @@ func (s *Service) WriteTerminal(ctx context.Context, req *connect.Request[lgtmv1
 	return connect.NewResponse(&lgtmv1.WriteTerminalResponse{}), nil
 }
 
-// ResizeTerminal sets the size of the page that holds the input.
+type terminalSize struct{ cols, rows uint32 }
+
+// ResizeTerminal uses the shell holder's size or the latest writer's size on an agent terminal.
 func (s *Service) ResizeTerminal(ctx context.Context, req *connect.Request[lgtmv1.ResizeTerminalRequest]) (*connect.Response[lgtmv1.ResizeTerminalResponse], error) {
 	msg := req.Msg
 	if !validSize(msg.GetCols(), msg.GetRows()) {
@@ -639,37 +641,65 @@ func (s *Service) ResizeTerminal(ctx context.Context, req *connect.Request[lgtmv
 	if err != nil {
 		return nil, err
 	}
+	if t.agentID != nil {
+		t.inputMu.Lock()
+		defer t.inputMu.Unlock()
+	}
+	size := terminalSize{cols: msg.GetCols(), rows: msg.GetRows()}
 	if err := t.withAgentInput(ctx, func(ctx context.Context) error {
 		t.mu.Lock()
-		_, err = t.holderOf(msg.GetAttachId())
+		page, err := t.inputPage(msg.GetAttachId())
+		if err != nil {
+			t.mu.Unlock()
+			return err
+		}
+		if t.agentID != nil {
+			page.size = size
+			if t.lastWriter != page.id {
+				t.mu.Unlock()
+				return nil
+			}
+		}
 		t.mu.Unlock()
-		if err != nil {
-			return err
+		if t.agentID != nil {
+			return t.resizeAgent(ctx, size)
 		}
-		result, err := s.hub.Call(ctx, t.machineID, machinecalls.Request{Call: &linkv1.MachineCall{Kind: &linkv1.MachineCall_ResizeTerminal{
-			ResizeTerminal: &linkv1.ResizeTerminal{TerminalId: t.id, Cols: msg.GetCols(), Rows: msg.GetRows()}}}})
-		if err != nil {
-			return err
-		}
-		if failure := result.Reply.GetError(); failure != nil {
-			return machineError(failure)
-		}
-		return nil
+		return t.resizeOnMachine(ctx, size)
 	}); err != nil {
 		return nil, err
 	}
 	return connect.NewResponse(&lgtmv1.ResizeTerminalResponse{}), nil
 }
 
-// TakeOverTerminal gives the input to the asking page.
+// resizeAgent remembers a size only after the machine accepts it. The caller holds inputMu.
+func (t *live) resizeAgent(ctx context.Context, size terminalSize) error {
+	if t.agentSize == size {
+		return nil
+	}
+	if err := t.resizeOnMachine(ctx, size); err != nil {
+		return err
+	}
+	t.agentSize = size
+	return nil
+}
+
+func (t *live) resizeOnMachine(ctx context.Context, size terminalSize) error {
+	result, err := t.s.hub.Call(ctx, t.machineID, machinecalls.Request{Call: &linkv1.MachineCall{Kind: &linkv1.MachineCall_ResizeTerminal{
+		ResizeTerminal: &linkv1.ResizeTerminal{TerminalId: t.id, Cols: size.cols, Rows: size.rows}}}})
+	if err != nil {
+		return err
+	}
+	if failure := result.Reply.GetError(); failure != nil {
+		return machineError(failure)
+	}
+	return nil
+}
+
+// TakeOverTerminal gives the input of an owner shell to the asking page.
 func (s *Service) TakeOverTerminal(ctx context.Context, req *connect.Request[lgtmv1.TakeOverTerminalRequest]) (*connect.Response[lgtmv1.TakeOverTerminalResponse], error) {
 	t, err := s.liveTerminal(ctx, req.Msg.GetTerminalId())
 	if err != nil {
 		return nil, err
-	}
-	if t.agentID != nil {
-		t.inputMu.Lock()
-		defer t.inputMu.Unlock()
 	}
 	if err := t.withAgentInput(ctx, func(context.Context) error { return t.takeOver(req.Msg.GetAttachId()) }); err != nil {
 		return nil, err
