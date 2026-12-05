@@ -132,3 +132,26 @@ func TestAgentSubmitsOnlyAfterTheOwnersDraftClears(t *testing.T) {
 		t.Fatalf("the submitted line was %q", got)
 	}
 }
+
+func TestOnlyTerminalReportsLeaveTheDraftCheckToTheScreen(t *testing.T) {
+	for data, want := range map[string]bool{
+		// Keys that the page gathered into one write still hold the owner's text.
+		"\x1b[Dabcm":   true,
+		"\x1b[Itext c": true,
+		"\x1b[A":       true,
+		"draft":        true,
+		// Mouse and focus reports, answers of the terminal, and Shift+Tab add no text, alone or
+		// gathered into one write.
+		"\x1b[<35;10;20M\x1b[<35;11;20M": false,
+		"\x1b[<0;10;20M\x1b[<0;10;20m":   false,
+		"\x1b[I":                         false,
+		"\x1b[12;40R":                    false,
+		"\x1b[?2026;2$y":                 false,
+		"\x1b[Z":                         false,
+		"":                               false,
+	} {
+		if got := mayAddDraft([]byte(data)); got != want {
+			t.Errorf("mayAddDraft(%q) = %v, want %v", data, got, want)
+		}
+	}
+}

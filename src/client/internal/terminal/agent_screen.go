@@ -55,13 +55,27 @@ func mayAddDraft(data []byte) bool {
 	if len(data) == 1 && (data[0] == 0x1b || bytes.ContainsRune([]byte("\b\x7f\x15\x17\x0b\r\n"), rune(data[0]))) {
 		return false
 	}
-	if len(data) > 2 && data[0] == 0x1b && data[1] == '[' {
-		switch data[len(data)-1] {
-		case 'R', 'c', 'I', 'O', 'M', 'm':
-			return bytes.Count(data, []byte{0x1b}) != 1
+	return !onlyReports(data)
+}
+
+// onlyReports says whether data holds nothing but control sequences that add no text to an
+// editor: mouse and focus reports, answers of the terminal, and Shift+Tab. The page gathers keys
+// into one write, so every byte of data must belong to such a sequence.
+func onlyReports(data []byte) bool {
+	for len(data) != 0 {
+		if len(data) < 3 || data[0] != 0x1b || data[1] != '[' {
+			return false
 		}
+		end := 2
+		for end < len(data) && data[end] >= 0x20 && data[end] <= 0x3f {
+			end++
+		}
+		if end == len(data) || !bytes.ContainsRune([]byte("RcIOMmZy"), rune(data[end])) {
+			return false
+		}
+		data = data[end+1:]
 	}
-	return len(data) != 0
+	return true
 }
 
 func (h *AgentHost) Screen() screen.Observation {
