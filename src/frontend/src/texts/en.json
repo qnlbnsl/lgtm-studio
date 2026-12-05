@@ -2540,6 +2540,7 @@
   "repo.pages.design_file": "Design file",
   "repo.remove.action": "Remove repository",
   "repo.remove.body": "The repository leaves LGTM Studio. If it has its own project, its agents stop and the project is archived. Its folders stay on their machines.",
+  "repo.remove.removed_name": "Removed {name}.",
   "repo.remove.title": "Remove {name}?",
   "repo.repo_view.design_views": "Design views",
   "repo.repo_view.go_to_home": "Go to Home",
