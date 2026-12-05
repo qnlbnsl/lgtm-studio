@@ -345,7 +345,6 @@ func workerWait(wait *agents.RequestWait) *linkv1.WorkerWait {
 	}
 }
 
-
 func workerState(state webv1.AgentState) linkv1.WorkerState {
 	switch state {
 	case webv1.AgentState_AGENT_STATE_STARTING:
