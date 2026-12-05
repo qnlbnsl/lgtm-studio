@@ -27,6 +27,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 )
@@ -54,6 +55,9 @@ type nativeHookEntry struct {
 
 // nativeHookSet runs the hooks of one session.
 type nativeHookSet struct {
+	// mu runs one hook at a time: the prompt hook of a prompt that the program queued runs beside
+	// the turn (native_forms.go).
+	mu       sync.Mutex
 	commands map[string]nativeHookEntry
 	matchers map[string]*regexp.Regexp
 	session  string
@@ -88,6 +92,8 @@ func newNativeHookSet(dir, settings, session string) *nativeHookSet {
 
 // run runs the hook of an event with its input and returns its output as JSON, or an empty map.
 func (h *nativeHookSet) run(event string, extra map[string]any) (map[string]any, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
 	entry, ok := h.commands[event]
 	tool, _ := extra["tool_name"].(string)
 	if matcher := h.matchers[event]; !ok || matcher != nil && !matcher.MatchString(tool) {

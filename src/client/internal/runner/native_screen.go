@@ -40,8 +40,12 @@ type nativeScreenState struct {
 	hook    linkv1.AgentTerminalState
 	dialog  string
 	sawWork bool
-	typed   nativeEditorPrompt
-	restore nativeEditorPrompt
+	// workEscape is the revision of the owner's latest Escape when the screen last showed work, and
+	// idleSince the time since which every reading showed a settled, idle and empty editor.
+	workEscape uint64
+	idleSince  time.Time
+	typed      nativeEditorPrompt
+	restore    nativeEditorPrompt
 }
 
 // watchScreen reads the program's transcript and its drawn screen until the program's group is
@@ -80,17 +84,19 @@ func (s *nativeSession) watchScreen() {
 
 // observeScreen combines the hook journal and the drawn state. A dialog overrides the hook state,
 // and an overlay leaves the last report in place. A screen can confirm an interrupt when it
-// returns from a working screen or dialog to the editor. Its caller holds transcriptMu.
+// returns from a working screen or dialog to the editor, on two readings at least screen.Settle
+// apart. Its caller holds transcriptMu.
 func (s *nativeSession) observeScreen() {
 	var drawn screen.Observation
 	var escape uint64
+	settled := false
 	if s.host != nil {
-		drawn = s.host.Screen()
+		drawn, settled = s.host.SettledScreen()
 		_, escape = s.host.OwnerInput()
 	}
 	r := s.r
 	r.mu.Lock()
-	ended := s.trackNativeScreenLocked(drawn.State, escape)
+	ended, outcome := s.trackNativeScreenLocked(drawn, settled, escape)
 	state := nativeState(s.screenState.hook, drawn)
 	if s.reported == nativeWaiting && drawn.State == screen.Unknown {
 		state = 0
@@ -101,55 +107,77 @@ func (s *nativeSession) observeScreen() {
 	if ended != nil {
 		// What the transcript holds of the turn is reported before the turn's end.
 		s.drainTranscript(ended)
-		s.finishTurn(ended, linkv1.TurnOutcome_TURN_OUTCOME_CANCELLED)
+		s.finishTurn(ended, outcome)
+		s.flushQueue()
 	}
 	s.reportScreen(state, drawn.Dialog)
 	if ended != nil && ended.cancelDone != nil {
 		close(ended.cancelDone)
 	}
 	if drawn.State == screen.Idle && drawn.EditorText != "" {
-		s.clearNativeRestore(false)
+		s.clearNativeRestore()
 	}
 }
 
-// trackNativeScreenLocked runs after reading the hooks. Runner.mu guards the native turn.
-func (s *nativeSession) trackNativeScreenLocked(drawn screen.State, escape uint64) *nativeTurn {
+// nativeQueueSettle is how long a turn that the program queued may stay open while the screen reads
+// an idle, empty editor without a break, before the keeper takes it as delivered inside the turn
+// before it. It is longer than nativeTranscriptFlushLimit, so the Stop of a queued turn that ran
+// always ends it first.
+var nativeQueueSettle = 5 * time.Second
+
+// trackNativeScreenLocked runs after reading the hooks. Runner.mu guards the native turn. It
+// returns the turn that the screen ended, with its outcome. The screen ends a turn only on a
+// settled reading: an idle editor drawn for 10 to 40 milliseconds inside a turn is no return.
+// While the owner has a draft during a turn, the pinned program's footer loses "esc to interrupt",
+// so an occupied editor counts as a return only after an Escape of the owner or the keeper.
+func (s *nativeSession) trackNativeScreenLocked(drawn screen.Observation, settled bool, escape uint64) (*nativeTurn, linkv1.TurnOutcome) {
 	state := &s.screenState
-	returned := drawn == screen.Idle && state.sawWork
-	switch drawn {
-	case screen.Working, screen.Waiting:
-		state.sawWork = true
-	case screen.Idle:
+	idle := drawn.State == screen.Idle && settled
+	returned := idle && state.sawWork && (drawn.Input == screen.Empty || escape > state.workEscape)
+	switch {
+	case drawn.State == screen.Working || drawn.State == screen.Waiting:
+		state.sawWork, state.workEscape = true, escape
+	case returned:
 		state.sawWork = false
+	}
+	if !idle || drawn.Input != screen.Empty {
+		state.idleSince = time.Time{}
+	} else if state.idleSince.IsZero() {
+		state.idleSince = time.Now()
 	}
 	if returned && state.hook == nativeWorking {
 		state.hook = nativeIdle
 	}
 	turn := s.turn
 	if turn == nil {
-		return nil
+		return nil, 0
 	}
-	keeperCancelled := turn.cancelConfirmed(drawn)
+	if turn.fromQueue && !state.idleSince.IsZero() && time.Since(state.idleSince) >= nativeQueueSettle &&
+		time.Since(turn.queuedAt) >= nativeQueueSettle {
+		// The program delivered the text inside the turn before it, beside a tool result that no
+		// hook reported, and runs no turn of its own for it.
+		s.endTurnLocked(false)
+		state.hook = nativeIdle
+		return turn, linkv1.TurnOutcome_TURN_OUTCOME_FINISHED
+	}
+	keeperCancelled := turn.cancelConfirmed(drawn.State, settled)
 	ownerCancelled := returned && turn.submitted && state.typed.turn == turn && escape > state.typed.revision
 	if !keeperCancelled && !ownerCancelled {
-		return nil
+		return nil, 0
 	}
 	if keeperCancelled && state.typed.turn == turn {
 		state.restore = state.typed
 	}
 	// A prompt that waited behind this turn becomes the open turn.
-	s.endTurnLocked()
+	s.endTurnLocked(true)
 	state.hook = nativeIdle
-	return turn
+	return turn, linkv1.TurnOutcome_TURN_OUTCOME_CANCELLED
 }
 
-func (s *nativeSession) clearNativeRestore(closing bool) {
+func (s *nativeSession) clearNativeRestore() {
 	r := s.r
 	r.mu.Lock()
 	prompt := s.screenState.restore
-	if closing && s.closing && prompt.turn == nil {
-		prompt = s.screenState.typed
-	}
 	r.mu.Unlock()
 	if prompt.turn == nil {
 		return
@@ -168,14 +196,16 @@ func (s *nativeSession) clearNativeRestore(closing bool) {
 	r.mu.Unlock()
 }
 
-func (turn *nativeTurn) cancelConfirmed(drawn screen.State) bool {
+// cancelConfirmed says whether the screen confirms the interrupt of a cancelled turn: it returned
+// from a working screen or a dialog to the editor, on a settled reading.
+func (turn *nativeTurn) cancelConfirmed(drawn screen.State, settled bool) bool {
 	if !turn.cancelled || !turn.typing {
 		return false
 	}
 	if drawn == screen.Working || drawn == screen.Waiting {
 		turn.cancelSawWork = true
 	}
-	return turn.cancelSawWork && drawn == screen.Idle
+	return turn.cancelSawWork && drawn == screen.Idle && settled
 }
 
 func nativeState(hook linkv1.AgentTerminalState, drawn screen.Observation) linkv1.AgentTerminalState {
@@ -280,7 +310,8 @@ func (s *nativeSession) typeNativePrompt(ctx, editorWait context.Context, text s
 		r := s.r
 		r.mu.Lock()
 		defer r.mu.Unlock()
-		if s.turn != turn || turn.cancelled || s.closing || s.working || s.l.endReason != 0 {
+		// No prompt is typed while a hook says that a turn is open.
+		if s.turn != turn || turn.cancelled || s.closing || s.working || s.screenState.hook == nativeWorking || s.l.endReason != 0 {
 			return false
 		}
 		turn.typing = true
@@ -326,7 +357,7 @@ func (s *nativeSession) typeNativePrompt(ctx, editorWait context.Context, text s
 				return errNativePromptExpired
 			}
 		}
-		s.clearNativeRestore(turn == nil && text == "/exit")
+		s.clearNativeRestore()
 		if attempted, err := s.host.SubmitIfEmpty(data, allowedToType, submit); attempted {
 			return err
 		}
@@ -400,7 +431,7 @@ func (s *nativeSession) awaitNativeCancel(ctx context.Context, turn *nativeTurn,
 			s.screenState.restore = s.screenState.typed
 		}
 		r.mu.Unlock()
-		s.clearNativeRestore(false)
+		s.clearNativeRestore()
 		return actionDone, nil
 	case <-s.exited:
 		return actionFailed, nil
@@ -419,11 +450,12 @@ func (s *nativeSession) failNativeCancel(turn *nativeTurn) (linkv1.CommandOutcom
 		s.r.mu.Unlock()
 		return actionDone, nil
 	}
-	s.endTurnLocked()
+	s.endTurnLocked(true)
 	s.r.mu.Unlock()
 	// What the transcript holds of the turn is reported before the turn's end.
 	s.drainTranscript(turn)
 	s.finishNativeTurn(turn, linkv1.TurnOutcome_TURN_OUTCOME_FAILED, "The program did not confirm the interruption.")
+	s.flushQueue()
 	return actionFailed, nil
 }
 

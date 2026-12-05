@@ -354,6 +354,11 @@ func TestInteractiveHookDelivery(t *testing.T) {
 		t.Fatalf("the Stop hook printed %q", out)
 	}
 	ended(8)
+	// The program queued the owner's prompt during turn 8 and runs it after that turn's Stop, as
+	// a turn of its own with a Stop of its own and no second prompt hook (issue 1913).
+	if out := call("Stop", nil); out != "" {
+		t.Fatalf("the Stop hook of the owner's queued turn printed %q", out)
+	}
 	redraw()
 	typed(9, "Fifth.")
 	ended(9)
@@ -373,21 +378,24 @@ func TestInteractiveHookDelivery(t *testing.T) {
 	}
 
 	// A Steer whose turn changes between its check and its enqueue leaves the message with the
-	// server.
+	// server. The turn changes at its Stop: a prompt that the owner types during a turn waits in
+	// the program's queue and leaves the turn open (issue 1913).
 	wait(11)
 	checked := make(chan chan struct{}, 1)
 	paused.Store(&checked)
 	crossing := admitSteer(11, 12, "Crossing.")
 	release := <-checked
 	paused.Store(nil)
-	call("UserPromptSubmit", map[string]any{"prompt": "Typed by the owner again."})
+	if out := call("Stop", nil); out != "" {
+		t.Fatalf("the Stop hook printed %q", out)
+	}
+	ended(11)
 	close(release)
 	refusedOrWaiting(crossing)
-	if out := call("Stop", nil); out != "" || steered(12) != 0 {
-		t.Fatalf("a message crossed into the next turn: %q", out)
-	}
 	crossing.require(t, runnerDone)
-	ended(11)
+	if steered(12) != 0 {
+		t.Fatal("a message crossed into the next turn")
+	}
 	redraw()
 
 	// The cap counts confirmed continuations, and a failed tool call resets it.

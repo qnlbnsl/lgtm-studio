@@ -82,40 +82,71 @@ func (d *nativeScreen) show(message string) {
 	d.draw("")
 }
 
-func (d *nativeScreen) ask(reader *bufio.Reader) error {
+// ask shows the question dialog until answer returns the editor's answer.
+func (d *nativeScreen) ask(answer func() (string, error)) error {
 	d.mu.Lock()
 	d.dialog = true
 	d.draw("")
 	d.mu.Unlock()
-	_, err := d.line(reader)
+	_, err := answer()
 	d.mu.Lock()
 	d.dialog = false
 	d.mu.Unlock()
 	return err
 }
 
-func (d *nativeScreen) line(reader *bufio.Reader) (string, error) {
+// line reads the editor's keys up to a submission. It returns the text and whether any of it was
+// pasted. A paste keeps its line breaks and turns a tab into four spaces; a typed tab is dropped,
+// and Ctrl+C or Ctrl+U erase the draft, as in the pinned program (native_forms.go).
+func (d *nativeScreen) line(reader *bufio.Reader) (string, bool, error) {
+	var text strings.Builder
+	pasting, pasted := false, false
 	for {
 		b, err := reader.ReadByte()
 		if err != nil {
-			return "", err
+			return "", false, err
+		}
+		if b == 0x1b {
+			// A bracketed paste's marker, or an Escape, which the stand-in ignores.
+			if next, err := reader.Peek(1); err == nil && next[0] == '[' {
+				marker, err := reader.ReadString('~')
+				if err != nil {
+					return "", false, err
+				}
+				switch marker {
+				case "[200~":
+					pasting, pasted = true, true
+				case "[201~":
+					pasting = false
+				}
+			}
+			continue
 		}
 		d.mu.Lock()
-		switch b {
-		case '\r', '\n':
-			reply := d.draft
+		switch {
+		case (b == '\r' || b == '\n') && !pasting:
 			d.draft = ""
 			d.mu.Unlock()
-			return reply, nil
-		case 0x15:
-			d.draft = ""
-		case '\b', 0x7f:
-			_, size := utf8.DecodeLastRuneInString(d.draft)
-			d.draft = d.draft[:len(d.draft)-size]
+			return text.String(), pasted, nil
+		case b == '\r' || b == '\n':
+			text.WriteByte('\n')
+		case b == '\t':
+			if pasting {
+				text.WriteString("    ")
+			}
+		case b == 0x03 || b == 0x15:
+			text.Reset()
+			pasted = false
+		case b == '\b' || b == 0x7f:
+			current := text.String()
+			_, size := utf8.DecodeLastRuneInString(current)
+			text.Reset()
+			text.WriteString(current[:len(current)-size])
 		default:
-			d.draft += string([]byte{b})
+			text.WriteByte(b)
 		}
-		if utf8.ValidString(d.draft) {
+		if utf8.ValidString(text.String()) {
+			d.draft = nativeDraftView(text.String())
 			d.draw("")
 		}
 		d.mu.Unlock()

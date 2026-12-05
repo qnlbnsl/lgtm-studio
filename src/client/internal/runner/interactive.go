@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/terminal"
@@ -463,43 +464,115 @@ func claudeNativeSignal(line []byte) (nativeSignal, bool) {
 	return signal, true
 }
 
-// nativeInput returns the bytes that type a prompt into a native program, without the carriage
-// return that submits it. Control characters other than line feeds and tabs are dropped, so a
-// prompt cannot press keys or move the program's screen. A prompt of several lines is pasted
-// between the markers of a bracketed paste, so its line feeds stay inside the prompt.
+// nativeCommandLine is the fixed first line that the keeper types before a text whose first
+// character after white space is ! or /. The pinned program runs such a text as a shell command or
+// as a command of its own, with no hook and no permission request, also after a leading space or a
+// leading line break, and also when it is pasted (docs/research/2026-12-05-real-claude-code-findings.md).
+// A first line of other text makes the whole text an ordinary prompt.
+const nativeCommandLine = "Message:"
+
+// nativeTabSpaces is what the keeper types for a tab. The pinned program reports a pasted tab as
+// four spaces and drops a tab that is typed in a prompt of one line.
+const nativeTabSpaces = "    "
+
+// nativeInput returns the bytes that type a message, a prompt, a goal or a notice into a native
+// program, without the carriage return that submits it. Control characters other than line feeds
+// are dropped, so a prompt cannot press keys or move the program's screen, and a tab becomes four
+// spaces. A text that the program would read as a command gets nativeCommandLine before it. A
+// prompt of several lines is pasted between the markers of a bracketed paste, so its line feeds stay
+// inside the prompt. A command that the keeper types on purpose goes through nativeCommand instead.
 func nativeInput(text string) []byte {
-	var out bytes.Buffer
-	lines := false
+	trimmed := []byte(nativeText(text))
+	if len(trimmed) == 0 {
+		return nil
+	}
+	if first := strings.TrimLeftFunc(string(trimmed), unicode.IsSpace); first != "" && (first[0] == '!' || first[0] == '/') {
+		trimmed = append([]byte(nativeCommandLine+"\n"), trimmed...)
+	}
+	if !bytes.ContainsRune(trimmed, '\n') {
+		return trimmed
+	}
+	return append(append([]byte("\x1b[200~"), trimmed...), "\x1b[201~"...)
+}
+
+// nativeCommand returns the bytes that type a command of the program that the keeper sends as a
+// command on purpose, such as /exit of a close: one line of printable text.
+func nativeCommand(command string) []byte {
+	return []byte(strings.ReplaceAll(nativeText(command), "\n", ""))
+}
+
+// nativeText drops the control characters of a text other than line feeds, turns each tab into
+// four spaces, and drops the line feeds at its end.
+func nativeText(text string) string {
+	var out strings.Builder
 	for _, r := range text {
 		switch {
-		case r == utf8.RuneError:
-			continue
-		case r == '\r':
+		case r == utf8.RuneError, r == '\r':
 			continue
 		case r == '\n':
-			lines = true
 			out.WriteRune(r)
 		case r == '\t':
-			out.WriteRune(r)
+			out.WriteString(nativeTabSpaces)
 		case r < 0x20 || r == 0x7f || r >= 0x80 && r < 0xa0:
 			continue
 		default:
 			out.WriteRune(r)
 		}
 	}
-	trimmed := bytes.TrimRight(out.Bytes(), "\n")
-	if !lines || !bytes.ContainsRune(trimmed, '\n') {
-		return bytes.ReplaceAll(trimmed, []byte("\n"), nil)
-	}
-	return append(append([]byte("\x1b[200~"), trimmed...), "\x1b[201~"...)
+	return strings.TrimRight(out.String(), "\n")
 }
 
-// samePrompt says whether a prompt that a hook reported is the one that the keeper typed.
-func samePrompt(typed, reported string) bool {
-	clean := func(s string) string {
-		return strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(s, "\x1b[200~"), "\x1b[201~"))
+// The pinned program reports a prompt of four or more lines, or a long line written at once,
+// wrapped as "\n\n<pasted_content id="…">\n" + text + "\n</pasted_content id="…">\n".
+const (
+	pastedOpen  = `<pasted_content id="`
+	pastedClose = `</pasted_content id="`
+)
+
+// unwrapPasted removes the wrappers of pasted text from a prompt that a hook reported, and keeps
+// the text inside them. A text without a complete wrapper stays as it is.
+func unwrapPasted(prompt string) string {
+	var out strings.Builder
+	rest := prompt
+	for {
+		at := strings.Index(rest, pastedOpen)
+		if at < 0 {
+			break
+		}
+		idEnd := strings.Index(rest[at+len(pastedOpen):], "\">\n")
+		if idEnd < 0 {
+			break
+		}
+		id := rest[at+len(pastedOpen) : at+len(pastedOpen)+idEnd]
+		body := rest[at+len(pastedOpen)+idEnd+len("\">\n"):]
+		closing := "\n" + pastedClose + id + `">`
+		end := strings.Index(body, closing)
+		if id == "" || strings.ContainsAny(id, "\"\n") || end < 0 {
+			break
+		}
+		out.WriteString(rest[:at])
+		out.WriteString(body[:end])
+		rest = body[end+len(closing):]
 	}
-	return clean(string(nativeInput(typed))) == clean(reported)
+	out.WriteString(rest)
+	return out.String()
+}
+
+// ownerPromptText is the text of a prompt that the owner typed, as the server stores it: without
+// the wrappers of pasted text and without white space at its ends.
+func ownerPromptText(reported string) string {
+	return strings.TrimSpace(unwrapPasted(reported))
+}
+
+// samePrompt says whether a prompt that a hook or the transcript reported is the one that the
+// keeper typed for a text, or the same text that the owner typed. The pinned program wraps a long
+// prompt, reports a pasted tab as four spaces, and drops white space at the prompt's ends.
+func samePrompt(typed, reported string) bool {
+	key := func(s string) string {
+		return strings.TrimSpace(nativeText(unwrapPasted(strings.TrimSuffix(strings.TrimPrefix(s, "\x1b[200~"), "\x1b[201~"))))
+	}
+	got := key(reported)
+	return got == key(string(nativeInput(typed))) || got == key(typed)
 }
 
 // The writer fence (link StartAgent.writer_fence): the client keeps the highest fence that it

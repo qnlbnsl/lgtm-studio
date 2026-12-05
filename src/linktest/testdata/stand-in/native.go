@@ -8,7 +8,8 @@ package main
 // of --mcp-config at its start, with the server's environment and references expanded from its own,
 // and lists the server's tools. It then runs the SessionStart hook of its --settings. Each line of
 // its terminal is a prompt: it runs UserPromptSubmit, calls list_workers on the first prompt when a
-// server offers it, writes an answer, and runs Stop. /exit runs SessionEnd and ends the program.
+// server offers it, writes an answer, and runs Stop. /exit runs SessionEnd and ends the program. A
+// prompt's form and a prompt submitted during a turn follow the pinned program (native_forms.go).
 //
 // It writes native-<session>.json beside itself, with what it was given and what it saw, so that a
 // check can read the tools of the interactive agent.
@@ -22,7 +23,6 @@ import (
 	"path/filepath"
 	"slices"
 	"sort"
-	"strings"
 )
 
 // nativeRecord is native-<session>.json.
@@ -124,16 +124,24 @@ func playNative(dir string, args []string, input io.Reader, output io.Writer) er
 	display.show("stand-in program ready")
 
 	reader := bufio.NewReader(input)
+	prompts := readNativePrompts(display, func() (string, bool, error) { return display.line(reader) }, func(text string, pasted bool) {
+		_ = hook("UserPromptSubmit", map[string]string{"prompt": nativeReported(text)})
+	})
 	called := false
 	for {
-		line, err := display.line(reader)
-		text := strings.TrimSpace(strings.NewReplacer("\x1b[200~", "", "\x1b[201~", "").Replace(line))
+		entry, queued := prompts.next()
+		text := entry.text
 		if text == "/exit" {
 			_ = hook("SessionEnd", map[string]string{"reason": "prompt_input_exit"})
 			return nil
 		}
+		if nativeCommandText(text) {
+			refuseNativeCommand(dir, session, text)
+		}
 		if text != "" {
-			_ = hook("UserPromptSubmit", map[string]string{"prompt": text})
+			if !queued {
+				_ = hook("UserPromptSubmit", map[string]string{"prompt": nativeReported(text)})
+			}
 			if err := transcript.prompt(text); err != nil {
 				return err
 			}
@@ -146,8 +154,15 @@ func playNative(dir string, args []string, input io.Reader, output io.Writer) er
 				write()
 			}
 			hooks.tools(text)
+			if nativeToolCalls(text) {
+				// The tool call delivers the prompts that wait inside this turn.
+				for _, inside := range prompts.delivered() {
+					record.Prompts = append(record.Prompts, inside)
+					write()
+				}
+			}
 			if text == "Ask a fixture screen question" {
-				if err := display.ask(reader); err != nil {
+				if err := display.ask(prompts.answer); err != nil {
 					return err
 				}
 			}
@@ -157,7 +172,7 @@ func playNative(dir string, args []string, input io.Reader, output io.Writer) er
 			display.show("answer to " + text)
 			hooks.stop("answer to " + text)
 		}
-		if err != nil {
+		if entry.err != nil {
 			return nil
 		}
 	}

@@ -80,8 +80,8 @@ func TestNativeScreenLeavesTheOwnersTurnAndItsQueuedPrompt(t *testing.T) {
 	owner := &nativeTurn{t: newRunnerTurn(0), text: "The owner typed this.", submitted: true}
 	waiting := &nativeTurn{t: newRunnerTurn(7), text: "The server's prompt.", displaced: true}
 	s := nativeSession{turn: owner, queued: waiting, screenState: nativeScreenState{hook: nativeWorking}}
-	s.trackNativeScreenLocked(screen.Working, 0)
-	if ended := s.trackNativeScreenLocked(screen.Idle, 3); ended != nil || s.turn != owner || s.queued != waiting {
+	s.trackNativeScreenLocked(drawnEmpty(screen.Working), true, 0)
+	if ended, _ := s.trackNativeScreenLocked(drawnEmpty(screen.Idle), true, 3); ended != nil || s.turn != owner || s.queued != waiting {
 		t.Fatalf("The screen ended %p, the open turn is %p and the waiting prompt %p.", ended, s.turn, s.queued)
 	}
 	if s.screenState.hook != nativeIdle || s.screenState.typed.turn != nil || s.screenState.restore.turn != nil {

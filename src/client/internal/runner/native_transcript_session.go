@@ -100,6 +100,10 @@ func (s *nativeSession) readTranscriptHook(line []byte, signal nativeSignal) {
 	}
 	switch signal.kind {
 	case nativeSignalIdle, nativeSignalFailed:
+		if t.end != nil {
+			// A turn that the program queued ends right after the turn before it (x7a).
+			s.flushTranscriptEnd(true)
+		}
 		// The stop's last answer is available even if the asynchronous transcript lags.
 		t.end = &nativeTranscriptEnd{at: time.Now(), hook: hook, signal: signal}
 	default:
@@ -425,11 +429,12 @@ func (s *nativeSession) finishTranscriptOnExit() {
 		s.r.mu.Unlock()
 		return
 	}
-	s.endTurnLocked()
+	s.endTurnLocked(true)
 	outcome := linkv1.TurnOutcome_TURN_OUTCOME_FAILED
 	if s.stopping || turn.cancelled {
 		outcome = linkv1.TurnOutcome_TURN_OUTCOME_CANCELLED
 	}
 	s.r.mu.Unlock()
 	s.finishTurn(turn, outcome)
+	s.flushQueue()
 }

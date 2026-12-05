@@ -505,6 +505,8 @@ func (h *nativeHookState) apply(ctx context.Context, s *nativeSession, input jso
 		h.mu.Lock()
 		h.blocks = 0
 		h.mu.Unlock()
+		// The program delivers the prompts that it queued during the turn beside a tool result (x7a).
+		s.deliveredInTurn()
 		if head.Event == "PostToolUseFailure" {
 			return "", nil, false
 		}

@@ -85,6 +85,17 @@ type nativeSession struct {
 	// is the session's turn again when that turn ends.
 	turn   *nativeTurn
 	queued *nativeTurn
+	// pending are the prompts that the program took while a turn ran: it fired UserPromptSubmit at
+	// once and queued the text. A tool result of the running turn delivers them inside it (they move
+	// to delivered); otherwise each runs as a turn of its own after the turn's Stop, with no
+	// UserPromptSubmit. They run before a prompt of the keeper that waits in queued.
+	pending   []*nativeTurn
+	delivered []*nativeTurn
+	// settled and opened are what the end of a turn changed in the program's queue, which
+	// flushQueue reports: prompts of the keeper that ended with the turn, and the queued turn that
+	// runs now.
+	settled []*nativeTurn
+	opened  *nativeTurn
 }
 
 // nativeTurn is a turn that began in the program.
@@ -102,6 +113,10 @@ type nativeTurn struct {
 	displaced  bool
 	began      bool
 	transcript nativeTranscriptTurn
+	// fromQueue says that the program queued this prompt while another turn ran, and queuedAt is
+	// when it became the open turn.
+	fromQueue bool
+	queuedAt  time.Time
 }
 
 // owned says whether the owner typed the turn in the terminal. The server numbers such a turn, and
@@ -110,10 +125,81 @@ func (t *nativeTurn) owned() bool {
 	return t.t.number == 0
 }
 
-// endTurnLocked takes the session's turn out of the program. A prompt of the keeper that waited
-// behind a turn of the owner is the session's turn again.
-func (s *nativeSession) endTurnLocked() {
+// endTurnLocked takes the session's turn out of the program. A prompt that the program queued
+// during the turn and that no tool result delivered inside it runs next as a turn of its own.
+// Otherwise a prompt of the keeper that waited behind a turn of the owner is the session's turn
+// again. The prompts of the keeper that the turn's tool results delivered end with the turn; after
+// an interrupt, every queued prompt of the keeper ends as cancelled, and the owner's are dropped.
+// flushQueue reports what changed.
+func (s *nativeSession) endTurnLocked(interrupted bool) {
+	ending := s.delivered
+	s.delivered = nil
+	if interrupted {
+		for _, t := range s.pending {
+			t.cancelled = true
+		}
+		ending = append(ending, s.pending...)
+		s.pending = nil
+	}
+	for _, t := range ending {
+		if !t.owned() {
+			s.settled = append(s.settled, t)
+		}
+	}
+	if len(s.pending) > 0 {
+		next := s.pending[0]
+		s.pending = s.pending[1:]
+		next.queuedAt = time.Now()
+		s.turn, s.opened = next, next
+		return
+	}
 	s.turn, s.queued = s.queued, nil
+}
+
+// deliveredInTurn says that a tool result of the running turn arrived: the program delivers the
+// prompts that it queued so far inside that turn, beside the result.
+func (s *nativeSession) deliveredInTurn() {
+	s.r.mu.Lock()
+	defer s.r.mu.Unlock()
+	if t := s.turn; t != nil && t.submitted {
+		s.delivered = append(s.delivered, s.pending...)
+		s.pending = nil
+	}
+}
+
+// flushQueue reports what the end of a turn changed in the program's queue: a prompt of the keeper
+// that ended with the turn, and the beginning of the queued turn that runs now. A prompt of the
+// keeper that the server holds as a waiting message first reports that it began its turn. Its
+// caller holds transcriptMu.
+func (s *nativeSession) flushQueue() {
+	r := s.r
+	r.mu.Lock()
+	settled, opened := s.settled, s.opened
+	s.settled, s.opened = nil, nil
+	var begins []*nativeTurn
+	for _, t := range append(append([]*nativeTurn{}, settled...), opened) {
+		if t != nil && !t.owned() && t.displaced && !t.began {
+			t.began = true
+			begins = append(begins, t)
+		}
+	}
+	if opened != nil {
+		s.screenState.hook = nativeWorking
+	}
+	r.mu.Unlock()
+	for _, t := range begins {
+		_, _ = r.reportMessage(r.ctx, s.l, t.t.number, linkv1.MessageDeliveryOutcome_MESSAGE_DELIVERY_OUTCOME_BEGAN_TURN)
+	}
+	for _, t := range settled {
+		outcome := linkv1.TurnOutcome_TURN_OUTCOME_FINISHED
+		if t.cancelled {
+			outcome = linkv1.TurnOutcome_TURN_OUTCOME_CANCELLED
+		}
+		s.finishTurn(t, outcome)
+	}
+	if opened != nil && opened.owned() {
+		s.openTranscriptTurn(opened)
+	}
 }
 
 // runInteractive runs a start in the interactive mode. It launches the program on the chosen or
@@ -393,50 +479,45 @@ func (s *nativeSession) observe(signal nativeSignal) {
 		s.readyOnce.Do(func() { close(s.ready) })
 	case nativeSignalPrompt:
 		r.mu.Lock()
-		var interrupted, owner, unreported *nativeTurn
+		var owner, unreported *nativeTurn
 		typed := false
+		// The program queues a prompt that arrives while a turn runs, and the turn runs on.
+		running := s.turn != nil && s.turn.submitted
 		if q := s.queued; q != nil && q.typing && !q.submitted && samePrompt(q.text, signal.prompt) {
-			// The program took the keeper's prompt, which was typed as the owner's prompt arrived,
-			// over the owner's turn, which showed no end.
-			interrupted = s.turn
-			s.endTurnLocked()
-			q.submitted, typed = true, true
-		} else if t := s.turn; t != nil {
-			switch {
-			case t.typing && !t.submitted && samePrompt(t.text, signal.prompt):
-				t.submitted, typed = true, true
-			case t.submitted:
-				// The owner submitted a prompt over a turn that never showed its end: the program
-				// was interrupted in its terminal, which runs no Stop hook.
-				interrupted = t
-				s.endTurnLocked()
+			// The keeper's prompt, typed as the owner's prompt arrived, reached the program while
+			// the owner's turn runs, so the program queued it.
+			s.queued = nil
+			q.submitted, q.fromQueue, typed = true, true, true
+			s.pending = append(s.pending, q)
+		} else if t := s.turn; t != nil && t.typing && !t.submitted && samePrompt(t.text, signal.prompt) {
+			t.submitted, typed = true, true
+			if t.displaced && !t.began {
+				// The prompt was typed before the owner's turn was known, so its beginning is
+				// reported now: the server holds it as a message that waits.
+				t.began, unreported = true, t
 			}
-		}
-		if t := s.turn; typed && t.displaced && !t.began {
-			// The prompt was typed before the owner's turn was known, so its beginning is reported
-			// now: the server holds it as a message that waits.
-			t.began, unreported = true, t
 		}
 		if s.transcript != nil && !typed && signal.prompt != "" {
-			// The owner typed this prompt (rule 15). A prompt of the keeper that the program has not
-			// taken waits for the end of the owner's turn, and is typed then.
-			owner = &nativeTurn{t: newRunnerTurn(0), text: signal.prompt, submitted: true,
+			// The owner typed this prompt (rule 15). The server stores it without the wrappers of
+			// pasted text.
+			typedByOwner := &nativeTurn{t: newRunnerTurn(0), text: ownerPromptText(signal.prompt), submitted: true,
 				transcript: nativeTranscriptTurn{terminalID: newOutputItem()}}
-			if waiting := s.turn; waiting != nil {
-				waiting.displaced = true
-				s.queued = waiting
+			if running {
+				typedByOwner.fromQueue = true
+				s.pending = append(s.pending, typedByOwner)
+			} else {
+				// A prompt of the keeper that the program has not taken waits for the end of the
+				// owner's turn, and is typed then.
+				owner = typedByOwner
+				if waiting := s.turn; waiting != nil {
+					waiting.displaced = true
+					s.queued = waiting
+				}
+				s.turn = owner
 			}
-			s.turn = owner
 		}
 		s.screenState.hook = nativeWorking
 		r.mu.Unlock()
-		if interrupted != nil {
-			s.drainTranscript(interrupted)
-			s.finishTurn(interrupted, linkv1.TurnOutcome_TURN_OUTCOME_CANCELLED)
-			if interrupted.cancelDone != nil {
-				close(interrupted.cancelDone)
-			}
-		}
 		if owner != nil {
 			s.openTranscriptTurn(owner)
 		}
@@ -448,7 +529,7 @@ func (s *nativeSession) observe(signal nativeSignal) {
 		r.mu.Lock()
 		ended := s.turn
 		if ended != nil && ended.submitted {
-			s.endTurnLocked()
+			s.endTurnLocked(ended.cancelled)
 		} else {
 			ended = nil
 		}
@@ -465,6 +546,7 @@ func (s *nativeSession) observe(signal nativeSignal) {
 				outcome = linkv1.TurnOutcome_TURN_OUTCOME_FAILED
 			}
 			s.finishTurn(ended, outcome)
+			s.flushQueue()
 		}
 		s.observeScreen()
 		if ended != nil && ended.cancelDone != nil {
@@ -554,12 +636,13 @@ func (s *nativeSession) watchExit() {
 	_ = s.master.Close()
 }
 
-// close asks the program to close its session: an interrupt of a running turn, then /exit. It
-// waits until the program's group is gone or the wait ends.
+// close asks the program to close its session: it discards unsent text in the input box with one
+// Ctrl+C and types /exit, which ends the pinned program also while a turn works. It waits until the
+// program's group is gone or the wait ends.
 func (s *nativeSession) close(ctx context.Context, wait time.Duration) {
 	r := s.r
 	r.mu.Lock()
-	working, closing := s.working, s.closing
+	closing := s.closing
 	s.closing = true
 	r.mu.Unlock()
 	if closing {
@@ -570,15 +653,71 @@ func (s *nativeSession) close(ctx context.Context, wait time.Duration) {
 		return
 	default:
 	}
-	if working {
-		_ = s.host.Write([]byte("\x1b"))
-	}
 	ctx, cancel := context.WithTimeout(ctx, wait)
 	defer cancel()
-	_ = s.typePrompt(ctx, "/exit", nil, nil, nil)
+	_ = s.typeExit(ctx, nil)
 	select {
 	case <-s.exited:
 	case <-ctx.Done():
+	}
+}
+
+// nativeDiscardGap is the least time between two Ctrl+C of the keeper. The pinned program shows
+// "Press Ctrl-C again to exit" for 0.8 seconds after a Ctrl+C, and a second one inside that time
+// ends it without its SessionEnd hook.
+var nativeDiscardGap = 1500 * time.Millisecond
+
+// errNativeExitStopped stops the typing of /exit when its condition no longer holds.
+var errNativeExitStopped = errors.New("the condition of the close no longer holds")
+
+// typeExit types /exit into the program's empty input box. Unsent text in the box is discarded by
+// one Ctrl+C; the keeper then waits until the screen reads the editor again, idle or working, and
+// presses Ctrl+C again only when text is still there and nativeDiscardGap has passed. /exit is a
+// command that the keeper types on purpose, so it never goes through the path of a message
+// (nativeInput). It returns when /exit was submitted, when proceed reports false, or when the
+// context ends.
+func (s *nativeSession) typeExit(ctx context.Context, proceed func() bool) error {
+	ticker := time.NewTicker(nativeHookPoll)
+	defer ticker.Stop()
+	var discarded time.Time
+	allowed := func() bool { return proceed == nil || proceed() }
+	before := func() error {
+		timer := time.NewTimer(nativeSubmitPause)
+		defer timer.Stop()
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-s.exited:
+			return errInteractiveEnded
+		case <-timer.C:
+		}
+		if !allowed() {
+			return errNativeExitStopped
+		}
+		return nil
+	}
+	for {
+		if !allowed() {
+			return errNativeExitStopped
+		}
+		if attempted, err := s.host.SubmitCommandIfEmpty(nativeCommand("/exit"), allowed, before); attempted {
+			return err
+		}
+		drawn, settled := s.host.SettledScreen()
+		if settled && !drawn.Overlay && drawn.Input == screen.Occupied &&
+			(drawn.State == screen.Idle || drawn.State == screen.Working) && time.Since(discarded) >= nativeDiscardGap {
+			if !s.host.DiscardDraft() {
+				return errInteractiveEnded
+			}
+			discarded = time.Now()
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-s.exited:
+			return errInteractiveEnded
+		case <-ticker.C:
+		}
 	}
 }
 

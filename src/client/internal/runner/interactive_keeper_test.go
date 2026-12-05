@@ -38,6 +38,16 @@ import (
 // permission request. Otherwise a JSON output on any exit status other than 2 decides. A Stop hook
 // that blocks continues the turn eight times in a row at most: the program overrides the ninth. A
 // hook whose matcher does not match the tool's name does not run.
+//
+// As the pinned program does (docs/research/2026-12-05-real-claude-code-findings.md), it reports a
+// prompt of four or more lines, or of 900 or more characters, wrapped in <pasted_content>, reports a
+// pasted tab as four spaces and drops a typed one. A prompt submitted during a turn runs
+// UserPromptSubmit at once and waits: a prompt that holds HOLD works for 1.5 seconds, and with TOOL
+// its tool call delivers what waits inside the turn; otherwise each waiting prompt runs as a turn of
+// its own after the Stop, with no UserPromptSubmit. Ctrl+C interrupts a turn and keeps a draft, or
+// erases the draft; a second one within 0.8 seconds ends the program without SessionEnd. A text
+// whose first character after white space is ! or / runs no hook; the program records it in
+// fake-commands.jsonl beside itself, and nativeFixture fails the test then.
 const fakeNativeProgram = `
 import json, os, re, select, signal, subprocess, sys, termios, time, tty
 args = sys.argv[1:]
@@ -98,15 +108,60 @@ def draw(draft=b'', message=b'', working=False):
     out = b'\x1b[2J\x1b[H' + message + b'\r\n' + border + b'\r\n'
     out += '❯ '.encode() + draft + b'\r\n' + border + b'\r\n'
     out += '⏵⏵ auto mode on (shift+tab to cycle)'.encode()
-    if working:
+    # As the pinned program does, the footer loses its interrupt hint while a draft waits.
+    if working and not draft:
         out += ' · esc to interrupt'.encode()
     os.write(1, out + ('\x1b[3;%dH' % (len(draft) + 3)).encode())
+def reported(text, pasted):
+    # The pinned program reports a pasted tab as four spaces and drops a typed one, and wraps a
+    # prompt of four or more lines, or of 900 or more characters.
+    text = text.replace('\t', '    ' if pasted else '')
+    if text.count('\n') >= 3 or len(text) >= 900:
+        return '\n\n<pasted_content id="f1d2">\n' + text + '\n</pasted_content id="f1d2">\n'
+    return text.rstrip()
+def command(text):
+    # The pinned program runs such a text as a shell command or a command of its own, with no hook.
+    return text.lstrip()[:1] in ('!', '/')
+def finish(text):
+    global message, working
+    message, working = ('answer to ' + text.replace('\n', ' ')).encode(), False
+    draw(line, message)
+    if 'FAIL' in text:
+        hook('StopFailure')
+        return
+    for n in range(9):
+        if hook('Stop', stop_hook_active=n > 0).get('decision') != 'block':
+            break
 draw(message=b'fake program ready')
 line = b''
+pasted = False
 message = b'fake program ready'
 working = False
 dialog = False
+# A prompt that holds HOLD works for a while and ends by itself. A prompt submitted during a turn
+# runs UserPromptSubmit at once and waits in queue: a tool call of the turn (HOLD TOOL) delivers it
+# inside the turn, and otherwise each runs as a turn of its own after the turn's Stop, with no
+# UserPromptSubmit, as the pinned program does.
+hold_until, hold_text, queue = None, '', []
+last_interrupt = 0.0
 while True:
+    if hold_until is not None:
+        left = hold_until - time.time()
+        if left > 0 and select.select([0], [], [], left)[0]:
+            pass
+        else:
+            text, hold_until = hold_text, None
+            if 'TOOL' in text:
+                hook('PostToolUse', tool_name='Bash', tool_input={'command': 'make check'}, tool_response={'stdout': 'ok'}, tool_use_id='toolu_2')
+                queue = []
+            finish(text)
+            while queue:
+                queued = queue.pop(0)
+                working = True
+                draw(line, b'working', True)
+                time.sleep(0.2)
+                finish(queued)
+            continue
     c = os.read(0, 1)
     if not c:
         sys.exit(1)
@@ -115,9 +170,25 @@ while True:
             rest = b''
             while not rest.endswith(b'~'):
                 rest += os.read(0, 1)
+            pasted = pasted or rest == b'[200~'
             continue
-        line, working, dialog = b'', False, False
+        line, working, dialog, hold_until, queue = b'', False, False, None, []
         draw(message=b'interrupted')
+        continue
+    if c == b'\x03':
+        # Ctrl+C interrupts a turn and keeps a draft, or else erases the draft. A second one within
+        # 0.8 seconds ends the program without its SessionEnd hook.
+        now = time.time()
+        if now - last_interrupt < 0.8:
+            log('fake-exits.jsonl', {'reason': 'a second ctrl+c'})
+            sys.exit(130)
+        last_interrupt = now
+        if working:
+            working, hold_until, queue = False, None, []
+            draw(line, b'interrupted')
+        else:
+            line, pasted = b'', False
+            draw(message=message)
         continue
     if c == b'\x15':
         line = b''
@@ -135,15 +206,31 @@ while True:
         dialog = False
         draw()
         continue
-    text, line = line.decode(), b''
+    text, was_pasted, line, pasted = line.decode(), pasted, b'', False
     if text == '/exit':
         hook('SessionEnd', reason='prompt_input_exit')
         sys.exit(0)
+    if command(text):
+        log('fake-commands.jsonl', {'text': text})
+        with open(os.path.join(os.path.dirname(os.path.abspath(sys.argv[0])), 'fake-commands.jsonl'), 'a') as f:
+            f.write(json.dumps(text) + '\n')
+        draw(message=b'a command ran', working=working)
+        continue
+    prompt = reported(text, was_pasted)
+    if working:
+        hook('UserPromptSubmit', prompt=prompt)
+        queue.append(text)
+        draw(message=b'queued', working=True)
+        continue
     if 'SLOW' in text:
         time.sleep(1.5)
-    hook('UserPromptSubmit', prompt=text)
+    hook('UserPromptSubmit', prompt=prompt)
     if 'WAIT' in text:
         working = True
+        draw(message=b'working', working=True)
+        continue
+    if 'HOLD' in text:
+        working, hold_until, hold_text = True, time.time() + 1.5, text
         draw(message=b'working', working=True)
         continue
     if 'ASK' in text:
@@ -151,14 +238,7 @@ while True:
         answer = hook('PermissionRequest', tool_name='Bash', tool_input=tool)
         if answer.get('hookSpecificOutput', {}).get('decision', {}).get('behavior') == 'allow':
             hook('PostToolUse', tool_name='Bash', tool_input=tool, tool_response={'stdout': 'ok'}, tool_use_id='toolu_1')
-    message, working = ('answer to ' + text.replace('\n', ' ')).encode(), False
-    draw(message=message)
-    if 'FAIL' in text:
-        hook('StopFailure')
-        continue
-    for n in range(9):
-        if hook('Stop', stop_hook_active=n > 0).get('decision') != 'block':
-            break
+    finish(text)
 `
 
 // nativeFixture writes the stand-in program as a verified member of a launch.
@@ -172,7 +252,12 @@ func nativeFixture(t *testing.T) adapterLaunch {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	t.Cleanup(func() {
+		if data, err := os.ReadFile(filepath.Join(dir, "fake-commands.jsonl")); err == nil {
+			t.Errorf("The keeper typed texts that the program runs as commands: %s", data)
+		}
+		_ = os.RemoveAll(dir)
+	})
 	program := filepath.Join(dir, "claude")
 	source := "#!" + python + " -I\n" + fakeNativeProgram
 	if err := os.WriteFile(program, []byte(source), 0o500); err != nil {

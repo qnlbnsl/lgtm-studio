@@ -227,7 +227,7 @@ func TestNativeInputTypesOnlyText(t *testing.T) {
 		"Say hello\n":           "Say hello",
 		"a\x1b[201~\x03b\x7f\r": "a[201~b",
 		"one\ntwo":              "\x1b[200~one\ntwo\x1b[201~",
-		"café\ttab":             "café\ttab",
+		"café\ttab":             "café    tab",
 		"\x1b":                  "",
 	} {
 		if got := string(nativeInput(text)); got != want {

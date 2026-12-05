@@ -1,0 +1,140 @@
+package terminal
+
+import (
+	"os/exec"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/creack/pty"
+
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/screen"
+)
+
+// The tests below follow what the pinned Claude Code program did in the real-program check of issue
+// 1913 (docs/research/2026-12-05-real-claude-code-findings.md).
+
+// TestAgentEditorCountsOnlyASettledReading checks that an empty editor counts only on two readings
+// at least screen.Settle apart: the pinned program draws an idle, empty editor for 10 to 40
+// milliseconds when a permission dialog closes inside a turn.
+func TestAgentEditorCountsOnlyASettledReading(t *testing.T) {
+	a := reviewAgentTerminal()
+	h := &AgentHost{k: &keeper{agent: a}}
+	if h.EmptyInput() {
+		t.Fatal("an empty editor counted on its first reading")
+	}
+	if _, settled := h.SettledScreen(); settled {
+		t.Fatal("the first reading of the screen counted as settled")
+	}
+	quietEditor(a)
+	if !h.EmptyInput() {
+		t.Fatal("an empty editor that stayed did not count")
+	}
+	a.keep([]byte("\x1b[2J"))
+	a.keep(reviewEmptyEditor())
+	a.screen.EditorInput().EmptySince = time.Now().Add(-time.Second)
+	if h.EmptyInput() {
+		t.Fatal("an empty editor counted right after another state was read")
+	}
+}
+
+// TestAgentCtrlUMayLeaveADraft checks contradiction 12: one Ctrl+U erases one row of a draft of
+// several rows, so it leaves the draft check to the owner's quiet time.
+func TestAgentCtrlUMayLeaveADraft(t *testing.T) {
+	a := reviewAgentTerminal()
+	h := &AgentHost{k: &keeper{agent: a}}
+	a.noteOwnerInput([]byte("row one\nrow two\nrow three"))
+	a.keep(redrawnEditor("⏵⏵ auto mode on", "row one", "row two", "row three"))
+	if a.drawn.Input != screen.Occupied || a.ownerPending {
+		t.Fatalf("the draft of three rows was read as %+v", a.drawn)
+	}
+	a.noteOwnerInput([]byte("\x15"))
+	a.keep(redrawnEditor("⏵⏵ auto mode on", ""))
+	input := a.screen.EditorInput()
+	input.ReadSince, input.EmptySince = time.Now().Add(-200*time.Millisecond), time.Now().Add(-200*time.Millisecond)
+	if h.EmptyInput() {
+		t.Fatal("one Ctrl+U was taken as the erasure of a draft of several rows")
+	}
+	quietEditor(a)
+	if !h.EmptyInput() {
+		t.Fatal("the editor that stayed empty after the owner's quiet time did not count")
+	}
+}
+
+// TestAgentRestoredLongPromptIsItsPlaceholder checks that the keeper recognises its long prompt
+// when the pinned editor draws it as a placeholder after an interrupt.
+func TestAgentRestoredLongPromptIsItsPlaceholder(t *testing.T) {
+	long := "line 1\nline 2\nline 3\nline 4"
+	if !matchesRestoredInput("[Pasted text #1 +3 lines]", long) ||
+		!matchesRestoredInput("[Pasted text #7]", strings.Repeat("word ", 180)) {
+		t.Fatal("the placeholder of a long prompt did not match the prompt")
+	}
+	if matchesRestoredInput("[Pasted text #1 +3 lines]", "Say one word") {
+		t.Fatal("the placeholder matched a short prompt")
+	}
+}
+
+// TestAgentTypesExitIntoAWorkingProgram checks contradictions 6 and 12: /exit, which the keeper
+// types on purpose, goes into an empty editor also during a turn, because the pinned program ends
+// on it then; a message waits for an idle editor. One Ctrl+C discards a draft, and the drawn state
+// counts again only after the program drew it anew, so no second Ctrl+C follows at once.
+func TestAgentTypesExitIntoAWorkingProgram(t *testing.T) {
+	master, program, err := pty.Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer master.Close()
+	defer program.Close()
+	raw := exec.Command("stty", "raw", "-echo")
+	raw.Stdin = program
+	if err := raw.Run(); err != nil {
+		t.Fatal(err)
+	}
+	a := reviewAgentTerminal()
+	h := &AgentHost{k: &keeper{agent: a, master: master}}
+	a.keep(redrawnEditor("⏵⏵ auto mode on · esc to interrupt", ""))
+	quietEditor(a)
+	if a.drawn.State != screen.Working || a.drawn.Input != screen.Empty {
+		t.Fatalf("the working editor was read as %+v", a.drawn)
+	}
+	allowed := func() bool { return true }
+	none := func() error { return nil }
+	if typed, _ := h.SubmitIfEmpty([]byte("A message."), allowed, none); typed {
+		t.Fatal("a message was typed into a working turn")
+	}
+	if typed, err := h.SubmitCommandIfEmpty([]byte("/exit"), allowed, none); !typed || err != nil {
+		t.Fatalf("/exit was not typed into a working turn: %v", err)
+	}
+	if got := readFrom(t, program, "/exit\r"); !strings.HasSuffix(got, "/exit\r") {
+		t.Fatalf("the program read %q", got)
+	}
+	if !h.DiscardDraft() {
+		t.Fatal("the Ctrl+C was not written")
+	}
+	if drawn, settled := h.SettledScreen(); settled || drawn.State != screen.Unknown {
+		t.Fatalf("the screen counted %+v before the program drew it anew", drawn)
+	}
+	if got := readFrom(t, program, "\x03"); got != "\x03" {
+		t.Fatalf("the program read %q", got)
+	}
+}
+
+// redrawnEditor draws the editor over the one that reviewAgentTerminal drew, row by row, with the
+// cursor at the end of the draft's last row.
+func redrawnEditor(footer string, rows ...string) []byte {
+	border := strings.Repeat("─", 28)
+	var b strings.Builder
+	b.WriteString("\x1b[H" + border + "\x1b[K")
+	for i, row := range rows {
+		lead := "  "
+		if i == 0 {
+			lead = "❯\u00a0"
+		}
+		b.WriteString("\r\n" + lead + row + "\x1b[K")
+	}
+	b.WriteString("\r\n" + border + "\x1b[K\r\n" + footer + "\x1b[K\x1b[J")
+	last := rows[len(rows)-1]
+	b.WriteString("\x1b[" + strconv.Itoa(len(rows)+1) + ";" + strconv.Itoa(3+len(last)) + "H")
+	return []byte(b.String())
+}

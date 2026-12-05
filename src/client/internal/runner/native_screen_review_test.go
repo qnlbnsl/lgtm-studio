@@ -35,22 +35,60 @@ func TestNativeScreenEndReleasesWorkingWithoutAStopHook(t *testing.T) {
 				s.screenState.sawWork = true
 			}
 			if name != "unconfirmed cancel" {
-				s.trackNativeScreenLocked(screen.Working, 0)
+				s.trackNativeScreenLocked(drawnEmpty(screen.Working), true, 0)
 			}
-			s.trackNativeScreenLocked(screen.Unknown, escape)
-			if got := s.trackNativeScreenLocked(screen.Idle, escape); got != want || s.screenState.hook != nativeIdle || s.turn != nil {
+			s.trackNativeScreenLocked(drawnEmpty(screen.Unknown), true, escape)
+			if got, _ := s.trackNativeScreenLocked(drawnEmpty(screen.Idle), true, escape); got != want || s.screenState.hook != nativeIdle || s.turn != nil {
 				t.Fatalf("end = %p, want %p, hook = %s, open turn = %p", got, want, s.screenState.hook, s.turn)
 			}
 		})
 	}
 	turn := &nativeTurn{typing: true, submitted: true}
 	s := nativeSession{turn: turn, screenState: nativeScreenState{hook: nativeWorking, typed: nativeEditorPrompt{turn: turn}}}
-	if got := s.trackNativeScreenLocked(screen.Idle, 0); got != nil || s.screenState.hook != nativeWorking {
+	if got, _ := s.trackNativeScreenLocked(drawnEmpty(screen.Idle), true, 0); got != nil || s.screenState.hook != nativeWorking {
 		t.Fatal("an old idle screen ended the working state")
 	}
-	s.trackNativeScreenLocked(screen.Working, 0)
-	if got := s.trackNativeScreenLocked(screen.Idle, 0); got != nil || s.turn != turn {
+	s.trackNativeScreenLocked(drawnEmpty(screen.Working), true, 0)
+	if got, _ := s.trackNativeScreenLocked(drawnEmpty(screen.Idle), true, 0); got != nil || s.turn != turn {
 		t.Fatal("a normal redraw preempted the Stop hook's outcome")
+	}
+}
+
+// drawnEmpty is a reading of the screen with an empty editor.
+func drawnEmpty(state screen.State) screen.Observation {
+	return screen.Observation{State: state, Input: screen.Empty}
+}
+
+// TestNativeScreenCountsOnlySettledReadings checks the two readings of issue 1913: the pinned program
+// draws an idle and empty editor for 10 to 40 milliseconds when a permission dialog closes inside a
+// turn, and its footer loses "esc to interrupt" while the owner has a draft during a turn. Neither
+// ends a turn or confirms a cancel. A settled idle editor does, and an occupied one after an Escape.
+func TestNativeScreenCountsOnlySettledReadings(t *testing.T) {
+	s := nativeSession{screenState: nativeScreenState{hook: nativeWorking}}
+	s.trackNativeScreenLocked(screen.Observation{State: screen.Waiting}, true, 0)
+	s.trackNativeScreenLocked(drawnEmpty(screen.Idle), false, 0)
+	if s.screenState.hook != nativeWorking || !s.screenState.sawWork {
+		t.Fatal("an idle editor that was read once ended the turn")
+	}
+	draft := screen.Observation{State: screen.Idle, Input: screen.Occupied}
+	s.trackNativeScreenLocked(draft, true, 0)
+	if s.screenState.hook != nativeWorking {
+		t.Fatal("an occupied editor during a turn, with no Escape, ended the turn")
+	}
+	s.trackNativeScreenLocked(draft, true, 1)
+	if s.screenState.hook != nativeIdle {
+		t.Fatal("the owner's Escape with a draft did not end the turn")
+	}
+	s = nativeSession{screenState: nativeScreenState{hook: nativeWorking}}
+	s.trackNativeScreenLocked(drawnEmpty(screen.Working), true, 0)
+	s.trackNativeScreenLocked(drawnEmpty(screen.Idle), true, 0)
+	if s.screenState.hook != nativeIdle {
+		t.Fatal("a settled idle editor did not end the turn")
+	}
+	turn := &nativeTurn{t: newRunnerTurn(2), cancelled: true, typing: true}
+	turn.cancelConfirmed(screen.Working, true)
+	if turn.cancelConfirmed(screen.Idle, false) || !turn.cancelConfirmed(screen.Idle, true) {
+		t.Fatal("a cancel was confirmed by an unsettled reading, or not by a settled one")
 	}
 }
 
@@ -156,6 +194,8 @@ func TestNativeTurnIdentityFollowsHooksAfterTheProgramChangesSession(t *testing.
 	}
 }
 
+// TestNativeCancelAndCloseOnlyEraseARestoredKeeperPrompt checks that a cancel erases only the
+// keeper's own restored prompt, and that a close discards whatever the box holds with one Ctrl+C.
 func TestNativeCancelAndCloseOnlyEraseARestoredKeeperPrompt(t *testing.T) {
 	for _, tc := range []struct {
 		name, expected, fixture string
@@ -166,8 +206,9 @@ func TestNativeCancelAndCloseOnlyEraseARestoredKeeperPrompt(t *testing.T) {
 		{name: "multiline cancel", expected: "Keep the first line.\nKeep the second line.", fixture: "restored-multiline", erase: "\x03"},
 		{name: "wrapped cancel", expected: strings.TrimSpace(strings.Repeat("Text that wraps across the terminal. ", 5)), fixture: "restored-wrapped", erase: "\x03"},
 		{name: "different draft on cancel", expected: "Different text"},
-		{name: "close", expected: "Say one word", close: true, erase: "\x15"},
-		{name: "owner draft on close", expected: "Different text", close: true},
+		// A stop or a change of mode discards any unsent text with one Ctrl+C before /exit (issue 1913).
+		{name: "close", expected: "Say one word", close: true, erase: "\x03"},
+		{name: "owner draft on close", expected: "Different text", close: true, erase: "\x03"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			fixture := tc.fixture
