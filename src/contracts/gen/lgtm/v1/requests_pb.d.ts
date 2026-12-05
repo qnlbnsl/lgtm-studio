@@ -1007,6 +1007,20 @@ export declare type Question = Message<"lgtm.v1.Question"> & {
    * @generated from field: bool own_text = 5;
    */
   ownText: boolean;
+
+  /**
+   * The masked context leading to this question, when the agent gives it.
+   *
+   * @generated from field: optional string background = 6;
+   */
+  background?: string | undefined;
+
+  /**
+   * The masked consequences of the answer, when the agent gives them.
+   *
+   * @generated from field: optional string impact = 7;
+   */
+  impact?: string | undefined;
 };
 
 /**

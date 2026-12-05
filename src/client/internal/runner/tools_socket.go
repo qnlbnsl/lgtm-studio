@@ -378,12 +378,7 @@ func (r *Runner) relayTool(ctx context.Context, secret string, call *linkv1.Call
 		// The client names the tree of the finish's commit, for the gate of rule 57 of the testing
 		// client. A commit that the checkout does not hold has no tree, and the server decides.
 		finish := proto.CloneOf(tool.FinishTask)
-		finish.TreeId = nil
-		if commit := finish.GetCommit(); commit != "" && folder != "" {
-			if tree, err := testsource.TreeOf(ctx, folder, commit, testsource.Options{}); err == nil {
-				finish.TreeId = &tree
-			}
-		}
+		finish.TreeId = finishTree(ctx, folder, finish.GetCommit())
 		request.Tool = &linkv1.CallToolRequest_FinishTask{FinishTask: finish}
 	case *linkv1.CallToolRequest_RunTests:
 		// The client packs the source of the agent's checkout before the call leaves, by rules 15
@@ -434,6 +429,27 @@ func (r *Runner) relayTool(ctx context.Context, secret string, call *linkv1.Call
 	default:
 		return nil, cmp.Or(toolRelayError(err), errToolsRefused)
 	}
+}
+
+// finishTree returns the tree of a finish's commit, which the server's gate looks up among the
+// passing test runs (rule 57 of the testing client). The client names a tree only when the commit
+// is the head of the worker's checkout, so that a task finishes with the tested head of its branch
+// and not with an older commit whose tree once passed (issue 1173). Without a tree the server
+// refuses the finish of a sprint with tests.
+func finishTree(ctx context.Context, folder, commit string) *string {
+	git := findWorktreeGit()
+	if commit == "" || folder == "" || git == "" {
+		return nil
+	}
+	head, err := worktreeGitOutput(ctx, git, folder, "rev-parse", "--verify", "--quiet", "HEAD^{commit}")
+	if err != nil || head != commit {
+		return nil
+	}
+	tree, err := testsource.TreeOf(ctx, folder, commit, testsource.Options{Git: git})
+	if err != nil {
+		return nil
+	}
+	return &tree
 }
 
 // testSourceFolder names the runner's folder of packed sources. A source lives there only while

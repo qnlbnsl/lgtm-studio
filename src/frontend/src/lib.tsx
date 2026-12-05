@@ -118,11 +118,23 @@ export function parseRoute(): Route {
   return { parts, query: new URLSearchParams(query), path: '/' + parts.join('/') };
 }
 export function go(path: string): void {
-  const target = '#' + (path.startsWith('/') ? path : '/' + path);
+  const target = href(path);
   if (location.hash === target) return;
+  if (pendingLink?.from === location.hash) pendingLink.to = target;
   location.hash = target;
 }
-export function href(path: string): string { return '#' + (path.startsWith('/') ? path : '/' + path); }
+const hashPath = (path: string) => '#' + (path.startsWith('/') ? path : '/' + path);
+export function href(path: string): string {
+  const target = hashPath(path);
+  const project = /^#\/p\/[^/?]+(?=[/?]|$)/.exec(location.hash)?.[0];
+  if (!project || /^#\/p\/[^/?]+(?=[/?]|$)/.exec(target)?.[0] !== project) return target;
+  const lead = parseRoute().query.get('lead');
+  if (!lead) return target;
+  const [base, query] = target.split('?');
+  const params = new URLSearchParams(query);
+  if (!params.has('lead')) params.set('lead', lead);
+  return base + '?' + params;
+}
 
 // ---- where the owner came from --------------------------------------------
 // A view's Back button returns to the address the owner came from, as the browser's own Back does.
@@ -133,12 +145,19 @@ export function href(path: string): string { return '#' + (path.startsWith('/') 
 type Placed = { i?: number; from?: string } | null;
 const SWITCHES = '.tabrow, .sidebar, .crumbs, .wf-nav, .view-tabs';
 let place = (history.state as Placed)?.i ?? 0; let origin: string | undefined = (history.state as Placed)?.from;
-let last = location.hash; let swapping = false; let carried: string | undefined; let linkedAt = -1e9;
+let last = location.hash; let swapping = false; let carried: string | undefined;
+let pendingLink: { from: string; at: number; to?: string } | undefined;
 const mark = () => { try { history.replaceState({ ...(history.state as object | null), i: place, from: origin }, ''); } catch { /* the place is a convenience */ } };
 mark();
-// Only a click outside the standing lists of places is a link, and only when the address changes
-// right after it. An address typed by hand is not a link.
-addEventListener('click', (e) => { linkedAt = (e.target as Element | null)?.closest?.(SWITCHES) ? -1e9 : performance.now(); }, true);
+// Only a click outside the standing lists of places is a link. The address that changes right after the click
+// is its target. A handler may also call go after a reply, so the click keeps its origin until the next click
+// or change of the address, and the address that go or the clicked link names is its target whenever it comes.
+// An address typed by hand is not a link.
+addEventListener('click', (e) => {
+  const target = e.target as Element | null;
+  const anchor = target?.closest?.('a[href]') as HTMLAnchorElement | null | undefined;
+  pendingLink = target?.closest?.(SWITCHES) ? undefined : { from: location.hash, at: performance.now(), ...(anchor && { to: anchor.hash }) };
+}, true);
 // A view opens where it was scrolled when the owner goes back or forward to it (issue 1616). The page
 // keeps, for each entry of its history, how far each box that the owner scrolled was down. A box is
 // known by its classes and its place among the boxes with the same classes. A conversation keeps its
@@ -190,14 +209,16 @@ addEventListener('hashchange', () => {
   keepScroll(place + last);
   if (typeof st?.i === 'number') { place = st.i; origin = st.from; restoreScroll(place + location.hash); } // the owner went back or forward
   else if (swapping) { origin = carried; mark(); }
-  else { place += 1; origin = performance.now() - linkedAt < 1000 ? last : undefined; mark(); }
-  swapping = false; linkedAt = -1e9; last = location.hash;
+  else { place += 1; origin = pendingLink?.from === last && (pendingLink.to === location.hash || performance.now() - pendingLink.at < 1000) ? last : undefined; mark(); }
+  swapping = false; pendingLink = undefined; last = location.hash;
 });
 /** Makes the next change of the address a link, as a click is. A move chosen by the keyboard calls it. */
-export function followed(): void { linkedAt = performance.now(); }
+export function followed(): void { pendingLink = { from: location.hash, at: performance.now() }; }
 /** Puts a new address in the place of the present one, so Back skips the present one. */
 export function swap(path: string): void {
-  const target = href(path);
+  replaceHash(href(path));
+}
+function replaceHash(target: string): void {
   if (location.hash === target) return;
   swapping = true; carried = origin; location.replace(target);
 }
@@ -209,7 +230,12 @@ export const cameFrom = (): string | null => (place > 0 && origin ? origin.repla
  */
 export function useQuery(key: string): [string | null, (v: string | null | undefined) => void] {
   const route = useRoute();
-  const set = (v: string | null | undefined) => { const now = parseRoute(); if (v) now.query.set(key, v); else now.query.delete(key); const q = now.query.toString(); swap(now.path + (q ? '?' + q : '')); };
+  const set = (v: string | null | undefined) => {
+    const [path = '', query = ''] = location.hash.slice(1).split('?');
+    const params = new URLSearchParams(query);
+    if (v) params.set(key, v); else params.delete(key);
+    replaceHash(hashPath(path + (params.size ? '?' + params : '')));
+  };
   return [route.query.get(key), set];
 }
 export function useRoute() {

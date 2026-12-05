@@ -14,7 +14,7 @@ import (
 
 const projectSelect = `
 SELECT id, repository_id, folder_id, machine_id, lead_agent_id, name, goal, branch,
-    kind, coalesce(merge_target, ''), archived, started_by_agent_id, plan_goal_id, read_only_folders,
+    kind, coalesce(merge_target, ''), archived, started_by_agent_id, plan_goal_id, read_only_folders, removed_machine_name,
     new_agents_machine_id, lead_may_plan, lead_may_plan_granted, lead_may_start, lead_may_start_granted,
     ` + projectSettingsColumns + `
 FROM (SELECT * FROM projects WHERE NOT deleted) AS projects`
@@ -27,7 +27,7 @@ func (s *Service) WatchProjects(
 ) error {
 	source := watch.Source[*webv1.Project]{
 		Topic:      "projects",
-		RefreshKey: "refresh",
+		RefreshKey: projectsRefreshKey,
 		Snapshot:   listProjects,
 		Load:       loadProject,
 	}
@@ -81,7 +81,7 @@ func scanProject(row pgx.Row) (*webv1.Project, error) {
 	if err := row.Scan(append([]any{&project.Id, &project.RepositoryId, &project.FolderId, &project.ClientId,
 		&project.LeadAgentId, &project.Name, &project.Goal, &project.Branch,
 		&kind, &project.MergeTarget, &project.Archived, &project.StartedByAgentId, &project.PlanGoalId,
-		&project.ReadOnlyFolders, &lead.machine, &lead.plan, &lead.planGranted, &lead.start, &lead.startGranted},
+		&project.ReadOnlyFolders, &project.RemovedMachineName, &lead.machine, &lead.plan, &lead.planGranted, &lead.start, &lead.startGranted},
 		settings.targets()...)...); err != nil {
 		return nil, err
 	}

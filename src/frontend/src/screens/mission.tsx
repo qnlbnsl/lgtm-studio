@@ -3,7 +3,7 @@
 // answers. Each question holds one decision. An answered question stays where it was asked.
 import { useState, useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 import { timestampMs } from '@bufbuild/protobuf/wkt';
-import { Icon, cx, href, go, update, clock, ago, useNow, useMedia, plural } from '../lib';
+import { Icon, cx, href, go, update, clock, ago, useNow, useMedia, useQuery, plural } from '../lib';
 import { STAGES, ROLES, agentsOfProject, agentOf, leadOf, threadOf, byId, teamsOf, teamName, agentsOfTeam, agentStatus, agentLabel, answerableRequests, routeForRequest, questionRoute, questionsView, KIND_LABEL } from '../data';
 import { defineOf, openQuestions, answerQuestion, setAbout, agree } from '../define';
 import { Avatar, Paras, RequestBlock, Composer, Resizer, Menu, canMessage, ReadOnlyBar } from '../ui';
@@ -576,10 +576,53 @@ export function TalkToggle({ s, home, locked, who = tx('mission.talk_toggle.proj
  */
 export function TalkPick({ s, project, current }: { s: State; project: Project; current: Agent }) {
   const lead = leadOf(s, project); const leads = agentsOfProject(s, project.id).filter((a) => a.role === 'team-lead');
+  const [selection, setSelection] = useQuery('lead');
+  const selected = leads.find((a) => a.id === selection);
+  const narrow = useMedia('(max-width: 1100px)');
+  const picker = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    if (!narrow) return;
+    const el = picker.current;
+    const toggle = el?.previousElementSibling;
+    if (!el || !toggle) return;
+    const position = () => { el.style.left = toggle.getBoundingClientRect().width + 'px'; };
+    position();
+    const watch = new ResizeObserver(position);
+    watch.observe(toggle);
+    return () => watch.disconnect();
+  }, [narrow, leads.length > 0]);
+
+  // Restore a bookmarked lead through the same panel state used by the two project layouts.
+  const restored = useRef<string | undefined>(undefined);
+  useLayoutEffect(() => {
+    const previous = restored.current;
+    restored.current = selected?.id;
+    if (!selected) {
+      if (previous && s.ui.panelAgent === previous && !s.ui.panelReq) act.closeSidePanel();
+      return;
+    }
+    if (s.ui.panelAgent !== selected.id) act.openSidePanel(selected.id);
+    if (matchMedia('(max-width: 1100px)').matches) setPane('talk');
+    else if (!s.prefs.panelOpen) act.setPref('panelOpen', true);
+  }, [s, project.id, selected?.id]);
+  const displayed = useRef<string | undefined>(undefined);
+  useLayoutEffect(() => {
+    if (selected && displayed.current === selected.id && current.id === lead.id && !s.ui.panelAgent) setSelection(null);
+    displayed.current = current.id;
+  }, [selected?.id, current.id]);
+
   if (!leads.length) return null;
-  const choose = (a: Agent) => { if (a.id === lead.id) act.closeSidePanel(); else act.openSidePanel(a.id); };
-  return <Menu class="icon-btn tab-pick" align="start" width={250} label={tx('mission.talk_pick.switch_lead_current_agent_label', { agent_label: agentLabel(s, current, { withTeam: true }) })} trigger={<Icon name="chevron-down" size={14} />}
-    items={[lead, ...leads].map((a) => ({ label: agentLabel(s, a, { withTeam: true }), icon: ROLES[a.role]?.icon, checked: a.id === current.id, onSelect: () => choose(a) }))} />;
+  const choose = (a: Agent) => {
+    setSelection(a.id === lead.id ? null : a.id);
+    if (a.id === lead.id) act.closeSidePanel();
+    else act.openSidePanel(a.id);
+    if (narrow) setPane('talk');
+    else if (!s.prefs.panelOpen) act.setPref('panelOpen', true);
+  };
+  return <span ref={picker} style={narrow ? { position: 'sticky', zIndex: 2, alignSelf: 'center', flex: 'none', background: 'var(--color-bg)' } : { display: 'contents' }}>
+    <Menu class="icon-btn tab-pick" align="start" width={250} label={tx('mission.talk_pick.switch_lead_current_agent_label', { agent_label: agentLabel(s, current, { withTeam: true }) })} trigger={<Icon name="chevron-down" size={14} />}
+      items={[lead, ...leads].map((a) => ({ label: agentLabel(s, a, { withTeam: true }), icon: ROLES[a.role]?.icon, checked: a.id === current.id, onSelect: () => choose(a) }))} />
+  </span>;
 }
 // Choosing a view on a narrow screen shows the view, also when it is the view already chosen.
 export const showView = () => setPane('doc');

@@ -578,6 +578,22 @@ func (p *commandPeer) assertProcessTitle(t *testing.T, pid int, fromStdin bool) 
 	}
 }
 
+func TestRunCommandUnsafeStoreExitStatus(t *testing.T) {
+	peer := newCommandPeer(t)
+	peer.server = &httptest.Server{URL: "http://127.0.0.1:1"}
+	dir := commandStateDir(t)
+	seedCommandState(t, dir, peer, false, false)
+	if err := os.Chmod(filepath.Join(dir, state.StoreFile), 0o640); err != nil {
+		t.Fatal("could not make the fixture store unsafe", err)
+	}
+
+	process := startLinkCommand(t, dir, "normal", nil, "run")
+	process.exit(t, 78)
+	if process.stderr.count("link_stopped", "store_unsafe") != 1 {
+		t.Error("the command did not report that its store was unsafe")
+	}
+}
+
 func TestRunCommandExitStatus(t *testing.T) {
 	t.Run("version and invalid arguments", func(t *testing.T) {
 		dir := commandStateDir(t)

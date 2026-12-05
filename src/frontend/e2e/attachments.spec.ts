@@ -254,3 +254,22 @@ filesTest('the thread shows pictures and files, reads a picture when it comes in
   expect(tab.url(), 'The picture opens in a tab of its own.').toMatch(/^blob:/);
   await tab.close();
 });
+
+filesTest('a picture that stays in view retries after a failed read', async ({ page, peer }) => {
+  const shot: Stored = { id: 'late-shot', name: 'late.png', size: BigInt(pixel.length), mediaType: 'image/png', kind: AttachmentKind.IMAGE };
+  const message: Item = { ...text(3n, 2n, ThreadItemKind.USER, ''), attachments: [shot] };
+  const later = Array.from({ length: 30 }, (_, i) =>
+    text(BigInt(4 + i), 2n, ThreadItemKind.AGENT, `Answer line ${i + 1} that moves the picture out of view.\n`.repeat(3)));
+  await openLead(page, peer, idle(33n), [goal, answer, message, ...later]);
+
+  const picture = region(page).locator('.att-pic[title="late.png"]');
+  const failure = page.waitForResponse((response) => response.url().endsWith('/ReadAttachmentPart') && response.status() === 404);
+  await picture.scrollIntoViewIfNeeded();
+  await (await failure).finished();
+  await expect(picture.locator('img')).toHaveCount(0);
+
+  await expect(picture).toBeInViewport();
+  peer.stored.set(shot.id!, { bytes: pixel, mediaType: 'image/png' });
+  await expect(picture.locator('img')).toHaveAttribute('src', /^blob:/);
+  await expect(picture).toBeInViewport();
+});

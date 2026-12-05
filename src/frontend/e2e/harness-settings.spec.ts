@@ -35,6 +35,7 @@ async function peer(pageOrigin: string) {
   const documents: SaveDocumentRequest[] = [];
   const resets: SaveModelRowRequest[] = [];
   const installs: string[] = [];
+  const scans: string[] = [];
   const approvals: string[] = [];
   const reads: string[] = [];
   const keys: (string | null)[] = [];
@@ -46,6 +47,7 @@ async function peer(pageOrigin: string) {
         product: 'lgtm-studio', contract: 1, signedIn: true, services: [ProjectService.typeName, AgentService.typeName, HarnessSettingsService.typeName, AgentFilesService.typeName, SignInService.typeName],
       }));
       router.rpc(ClientService.method.watchClients, (_, { signal }) => machines.read(signal));
+      router.rpc(ClientService.method.scanClientHarnesses, ({ id }) => { scans.push(id); return {}; });
       router.rpc(ProjectService.method.watchRepositories, async function* (_, { signal }) {
         yield { change: { case: 'all', value: { repositories: [repo] } } };
         await untilAborted(signal);
@@ -122,7 +124,7 @@ async function peer(pageOrigin: string) {
   });
   // Let the server learn of the change before its watches deliver it to the page.
   const withdrawCodexSupport = () => { codexSupport = InteractiveSupport.HARNESS_UNPROVEN; };
-  return { server, machines, tables, documents, resets, installs, approvals, reads, keys, withdrawCodexSupport };
+  return { server, machines, tables, documents, resets, installs, scans, approvals, reads, keys, withdrawCodexSupport };
 }
 
 const harnessTest = test.extend<{ rig: Awaited<ReturnType<typeof peer>> & { origin: string } }>({
@@ -160,9 +162,9 @@ harnessTest('Harness settings preserve the defaults when an Interactive save use
   await expect(mode).toHaveValue(String(RunMode.ACP));
   await page.evaluate(() => window.lgtm.act.openDialog({ type: 'new-project', machine: 'desk' }));
   const lead = page.getByRole('group', { name: 'Project lead' });
-  await expect(lead.getByRole('button', { name: 'Harness' })).toContainText('Codex');
-  await expect(lead.getByRole('button', { name: 'Model', exact: true })).toContainText('Codex model');
-  await expect(lead.getByRole('button', { name: 'Effort' })).toContainText('High');
+  await expect(lead.getByRole('button', { name: 'Codex (Harness)', exact: true })).toContainText('Codex');
+  await expect(lead.getByRole('button', { name: 'Codex model (Model)', exact: true })).toContainText('Codex model');
+  await expect(lead.getByRole('button', { name: 'High (Effort)', exact: true })).toContainText('High');
   expect(rig.keys).toEqual([expect.stringMatching(/./)]);
 });
 
@@ -209,4 +211,27 @@ harnessTest('A proposed project assignment is shown alongside the active model, 
   expect(rig.approvals).toEqual(['project/codex/builder/medium']);
   expect(rig.resets).toMatchObject([{ projectId: 'project', baseRevision: 10n, row: { ...base, choices: [] } }]);
   expect(rig.keys.every(Boolean)).toBe(true);
+});
+
+harnessTest('Both rescan controls report the changes from the machine feed', async ({ page, rig }) => {
+  await page.goto(rig.origin + '/#/harnesses');
+  await expect.poll(() => rig.machines.attempts.length).toBe(1);
+  const feed = rig.machines.attempts[0]!;
+  feed.send({ change: { case: 'all', value: { clients: [desk, offline] } } });
+  await expect(page.getByText(claude.version, { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Scan harnesses again', exact: true }).click();
+  await expect.poll(() => rig.scans).toEqual([desk.id]);
+  await expect(page.getByText('Scan requested for Studio.', { exact: true })).toBeVisible();
+
+  const upgraded = { ...claude, version: '2.5.0', path: '/fixture/tools/claude' };
+  const codex = { harness: 'codex', version: '0.172.0', path: '/fixture/bin/codex' };
+  feed.send({ change: { case: 'all', value: { clients: [{ ...desk, harnesses: [upgraded, codex] }, offline] } } });
+  await expect(page.getByText('Studio: Claude Code 2.4.1 → 2.5.0. Claude Code installation location changed. Added Codex 0.172.0.', { exact: true })).toBeVisible();
+
+  await page.evaluate(() => { location.hash = '/machines'; });
+  await page.getByRole('button', { name: 'Actions for Studio', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Scan harnesses again', exact: true }).click();
+  await expect.poll(() => rig.scans).toEqual([desk.id, desk.id]);
+  feed.send({ change: { case: 'all', value: { clients: [{ ...desk, harnesses: [codex] }, offline] } } });
+  await expect(page.getByText('Studio: Removed Claude Code.', { exact: true })).toBeVisible();
 });

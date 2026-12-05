@@ -17,10 +17,8 @@ import (
 	"bufio"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -84,18 +82,15 @@ func playNative(dir string, args []string, input io.Reader, output io.Writer) er
 		len(settings.Hooks["SessionStart"]) != 1 || len(settings.Hooks["SessionStart"][0].Hooks) != 1 {
 		return errors.New("The native program needs a session and its hooks.")
 	}
-	command := settings.Hooks["SessionStart"][0].Hooks[0].Command
+	// Each event runs its own hook (native_hooks.go).
+	hooks := newNativeHookSet(dir, nativeFlag(args, "--settings"), session)
 	hook := func(event string, extra map[string]string) error {
-		record := map[string]string{"hook_event_name": event, "session_id": session}
+		values := make(map[string]any, len(extra))
 		for key, value := range extra {
-			record[key] = value
+			values[key] = value
 		}
-		data, _ := json.Marshal(record)
-		run := exec.Command("/bin/sh", "-c", command)
-		run.Stdin = strings.NewReader(string(data))
-		// The hook command runs cat, which the fixture's search path does not hold.
-		run.Env = append(os.Environ(), "PATH="+os.Getenv("PATH")+string(os.PathListSeparator)+"/usr/bin:/bin")
-		return run.Run()
+		_, err := hooks.run(event, values)
+		return err
 	}
 
 	record := nativeRecord{Args: args, Servers: []string{}, Tools: []string{}, Prompts: []string{}, Allowed: nativeFlag(args, "--allowedTools")}
@@ -118,12 +113,14 @@ func playNative(dir string, args []string, input io.Reader, output io.Writer) er
 	}
 	record.Started = true
 	write()
-	fmt.Fprint(output, "stand-in program ready\r\n> ")
+	display := openNativeScreen(input, output)
+	defer display.stop()
+	display.show("stand-in program ready")
 
 	reader := bufio.NewReader(input)
 	called := false
 	for {
-		line, err := nativeLine(reader)
+		line, err := display.line(reader)
 		text := strings.TrimSpace(strings.NewReplacer("\x1b[200~", "", "\x1b[201~", "").Replace(line))
 		if text == "/exit" {
 			_ = hook("SessionEnd", map[string]string{"reason": "prompt_input_exit"})
@@ -133,33 +130,24 @@ func playNative(dir string, args []string, input io.Reader, output io.Writer) er
 			_ = hook("UserPromptSubmit", map[string]string{"prompt": text})
 			record.Prompts = append(record.Prompts, text)
 			write()
+			nativeModeTurn(dir, session, clients["lgtm"], text)
 			if client := clients["lgtm"]; client != nil && !called && slices.Contains(record.Tools, "list_workers") {
 				called = true
 				record.Call = nativeCallTool(client, "list_workers")
 				write()
 			}
-			fmt.Fprint(output, "answer to "+text+"\r\n> ")
-			_ = hook("Stop", nil)
+			hooks.tools(text)
+			if text == "Ask a fixture screen question" {
+				if err := display.ask(reader); err != nil {
+					return err
+				}
+			}
+			display.show("answer to " + text)
+			hooks.stop()
 		}
 		if err != nil {
 			return nil
 		}
-	}
-}
-
-// nativeLine reads one line of the terminal. The keeper submits a prompt with a carriage return,
-// which a terminal in raw mode does not turn into a line feed, so either ends the line.
-func nativeLine(reader *bufio.Reader) (string, error) {
-	var line strings.Builder
-	for {
-		b, err := reader.ReadByte()
-		if err != nil {
-			return line.String(), err
-		}
-		if b == '\r' || b == '\n' {
-			return line.String(), nil
-		}
-		line.WriteByte(b)
 	}
 }
 

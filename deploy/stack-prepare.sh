@@ -108,17 +108,9 @@ prepare_seal_file() {
     publish_file "$key" 10002:10002 0400
 }
 
-# The same files as the launcher's Compose calls: its snapshot, the caller's COMPOSE_FILE list, or
-# the deployment's own file. With -f, Compose would ignore COMPOSE_FILE and could take the project
-# name from another file than the launcher does.
+# The launcher and this helper use the same Compose file and settings.
 compose() {
-    if [ -n "${LGTM_STACK_COMPOSE_SNAPSHOT:-}" ]; then
-        docker compose -f "$LGTM_STACK_COMPOSE_SNAPSHOT" --profile '*' "$@"
-    elif [ -n "${COMPOSE_FILE:-}" ]; then
-        docker compose "$@"
-    else
-        docker compose -f "$here/compose.yaml" "$@"
-    fi
+    docker compose -f "$here/compose.yaml" "$@"
 }
 
 offline_prepare() {

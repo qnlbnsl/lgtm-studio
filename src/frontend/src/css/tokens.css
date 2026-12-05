@@ -1,8 +1,8 @@
-/* LGTM Studio mock tokens. Field is the light mode and Dusk is the dark mode, the pair the
+/* LGTM Studio website tokens. Field is the light mode and Dusk is the dark mode, the pair the
    owner chose on 2026-11-05. This file retunes both for contrast and depth, and adds the
-   four density tokens. Every colour in the mock is written here and nowhere else. */
-@font-face{font-family:'Inter';font-style:normal;font-weight:100 900;font-display:swap;src:url(../../../../design/mock/fonts/inter/InterVariable-latin.woff2) format('woff2')}
-@font-face{font-family:'JetBrains Mono';font-style:normal;font-weight:400 800;font-display:swap;src:url(../../../../design/mock/fonts/jetbrains-mono/JetBrainsMono-latin.woff2) format('woff2')}
+   four density tokens. Every colour in the website is written here and nowhere else. */
+@font-face{font-family:'Inter';font-style:normal;font-weight:100 900;font-display:swap;src:url(/fonts/inter/InterVariable-latin.woff2) format('woff2')}
+@font-face{font-family:'JetBrains Mono';font-style:normal;font-weight:400 800;font-display:swap;src:url(/fonts/jetbrains-mono/JetBrainsMono-latin.woff2) format('woff2')}
 
 :root {
   color-scheme: light;
@@ -13,7 +13,7 @@
   --color-raised: #f0f4ee;
   --color-sunken: #e8ede5;
   --color-line: #dbe3d8;
-  --color-line-strong: #bfccbc;
+  --color-line-strong: #778673;
   /* text */
   --color-text: #15231b;
   --color-muted: #55645a;
@@ -88,7 +88,7 @@
   --color-raised: #2f2832;
   --color-sunken: #151117;
   --color-line: #382f3b;
-  --color-line-strong: #514553;
+  --color-line-strong: #8b7c8f;
   --color-text: #f3ebf0;
   --color-muted: #b6a7b2;
   --color-faint: #9b8e99;

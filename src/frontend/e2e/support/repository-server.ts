@@ -168,7 +168,7 @@ export default async function buildWebsite() {
     const outDir = join(scratch, 'website');
     await mkdir(dirname(config), { recursive: true });
     await copyFile(join(frontend, 'vite.config.ts'), config);
-    for (const entry of ['node_modules', 'src/frontend/node_modules', 'design', 'third_party']) {
+    for (const entry of ['node_modules', 'src/frontend/node_modules', 'third_party']) {
       await symlink(join(root, entry), join(mirror, entry), 'dir');
     }
     try {

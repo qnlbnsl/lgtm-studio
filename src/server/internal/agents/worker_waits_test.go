@@ -364,12 +364,13 @@ func TestWaitNoticeIsNotSentStale(t *testing.T) {
 		return storetest.Rows[string](t, f.observer, `
 SELECT text FROM thread_items WHERE agent_id = $1 AND origin = 'notice' AND text LIKE 'notice: waits%' ORDER BY number`, lead.agent)
 	}
+	// A lead whose run mode is changing cannot receive a notice.
 	busy := func(on bool) {
-		control := controlAgent
 		if on {
-			control = controlOwner
+			storetest.Exec(t, f.observer, "UPDATE agents SET handoff_mode = 2 WHERE id = $1", lead.agent)
+			return
 		}
-		storetest.Exec(t, f.observer, "UPDATE agents SET control = $2 WHERE id = $1", lead.agent, int16(control))
+		storetest.Exec(t, f.observer, "UPDATE agents SET handoff_mode = NULL WHERE id = $1", lead.agent)
 	}
 
 	// The lead cannot receive a notice when the edit's notice is due.

@@ -159,10 +159,10 @@ func TestWatchProjectsSnapshotAndChanges(t *testing.T) {
 		created := requireCreatedProject(t, runCreateProject(guarded, service, request, "watch-project-create-fixture"))
 		want := &webv1.Project{
 			Id: created.GetProjectId(), RepositoryId: repositoryID, FolderId: folder.id,
-			ClientId: f.machine, LeadAgentId: created.GetLeadAgentId(), Name: "Track this project through branch reporting.", Goal: request.Goal,
+			ClientId: f.machine, LeadAgentId: created.GetLeadAgentId(), Name: "Track this project through branch reporting", Goal: request.Goal,
 			// From stage 1 a work project has the server's branch and a merge target from its creation.
 			Kind: webv1.ProjectKind_PROJECT_KIND_WORK, MergeTarget: "main",
-			Branch: proto.String(wantProjectBranch("Track this project through branch reporting.", created.GetProjectId())),
+			Branch: proto.String(wantProjectBranch("Track this project through branch reporting", created.GetProjectId())),
 		}
 		var createdAt uint64
 		if err := f.observer.QueryRow(t.Context(), `
@@ -316,6 +316,25 @@ SELECT position FROM feed WHERE topic = 'projects' AND scope = '' AND key = $1 A
 		reopened := openProjectsWatch(t, client)
 		requireWatchedProjectSnapshot(t, nextWatchedProject(t, reopened, "the replacement project snapshot"), position, changed)
 	})
+}
+
+func TestWatchProjectsRetainsRemovedMachineName(t *testing.T) {
+	f := newRemovalFixture(t, false)
+	project, _ := seedHeldRemovalProject(t, f.reportFixture)
+	sessions := auth.NewSessions(f.db, auth.Password{})
+	base, _ := watchSessionContext(t, sessions)
+	client, _ := serveProjectWatch(t, f.db, sessions, base)
+	watch := openProjectsWatch(t, client)
+	requireWatchedProjectSnapshot(t, nextWatchedProject(t, watch, "the project before machine removal"), projectWatchHead(t, f.db), project)
+
+	const lastName = "Renamed build machine"
+	f.exec(t, "UPDATE machines SET name = $2 WHERE id = $1", f.machine, lastName)
+	requireRemovalSuccess(t, f.remove(t.Context(), f.machine, ""))
+	f.requireRemovedMachine(t, f.machine)
+	reopened := openProjectsWatch(t, client)
+	project.RemovedMachineName = new(lastName)
+	requireWatchedProjectSnapshot(t, nextWatchedProject(t, reopened, "the project with the removed machine name"), projectWatchHead(t, f.db), project)
+	requireProjectsWatchEnd(t, watch, "the machine removal", connect.CodeAborted, "The watch fell behind and must be reopened.")
 }
 
 func TestWatchProjectsSession(t *testing.T) {

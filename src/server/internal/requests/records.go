@@ -142,6 +142,9 @@ func (s stored) public() (*webv1.Request, error) {
 		if err := proto.Unmarshal(s.body, question); err != nil {
 			return nil, err
 		}
+		for _, one := range question.Questions {
+			addQuestionContext(one)
+		}
 		record.Body = &webv1.Request_Question{Question: question}
 	}
 	if s.answer != nil {

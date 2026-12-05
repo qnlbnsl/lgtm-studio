@@ -350,6 +350,8 @@ func (f *OutgoingFilter) folderPathUnsafe(path, home string) bool {
 	return (path == "~" || strings.HasPrefix(path, "~/")) && f.containsSecret(home+path[1:])
 }
 
+const terminalDialogLimit = 2048
+
 // encodeFilteredReport prepares a fresh candidate without changing the pending
 // snapshot. The caller holds the registration lock through durable append.
 func (f *OutgoingFilter) encodeFilteredReport(event *linkv1.Event) ([]byte, error) {
@@ -543,8 +545,23 @@ func (f *OutgoingFilter) filterReport(event *linkv1.Event) (*linkv1.Event, error
 		if !f.screenActionReport(event) {
 			return nil, errInvalidReport
 		}
-	case *linkv1.Event_AgentStarts, *linkv1.Event_MessageDelivered, *linkv1.Event_RequestClosed, *linkv1.Event_AgentTerminal:
+	case *linkv1.Event_AgentTerminal:
+		if report.AgentTerminal == nil {
+			return nil, errInvalidReport
+		}
+		terminal := report.AgentTerminal
+		if raw := terminal.GetDialogText(); raw != "" {
+			terminal.DialogText = f.displayText(normalizeReportString(raw), terminalDialogLimit)
+			if terminal.DialogText == "" {
+				terminal.DialogText = "[redacted]"
+			}
+		}
+	case *linkv1.Event_AgentStarts, *linkv1.Event_MessageDelivered, *linkv1.Event_RequestClosed:
 		// Their strings are exact correlations. The final check refuses a match.
+	case *linkv1.Event_AgentIdleClose:
+		if !validAgentIdleClose(report.AgentIdleClose) {
+			return nil, errInvalidReport
+		}
 	default:
 		return nil, errInvalidReport
 	}

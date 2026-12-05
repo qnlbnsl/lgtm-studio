@@ -268,9 +268,18 @@ func ordinaryReportKind(event *linkv1.Event) ReportKind {
 			if r != nil && validAgentTarget(r.GetAgentId(), r.GetStartId()) && runUUID.MatchString(r.GetRunId()) &&
 				runUUID.MatchString(r.GetTerminalId()) && r.GetWriterFence() > 0 && r.GetWriterFence() <= math.MaxInt64 &&
 				r.GetState() >= linkv1.AgentTerminalState_AGENT_TERMINAL_STATE_READY &&
-				r.GetState() <= linkv1.AgentTerminalState_AGENT_TERMINAL_STATE_EXITED {
+				r.GetState() <= linkv1.AgentTerminalState_AGENT_TERMINAL_STATE_WAITING &&
+				(r.GetState() == linkv1.AgentTerminalState_AGENT_TERMINAL_STATE_WAITING) == (r.GetDialogText() != "") &&
+				len(r.GetDialogText()) <= 2048 && utf8.ValidString(r.GetDialogText()) && !strings.ContainsRune(r.GetDialogText(), 0) {
 				return ReportAgentTerminal
 			}
+		}
+	case *linkv1.Event_AgentIdleClose:
+		if r := report.AgentIdleClose; r != nil && validAgentTarget(r.GetAgentId(), r.GetStartId()) &&
+			runUUID.MatchString(r.GetRunId()) && r.GetWriterFence() > 0 && r.GetWriterFence() <= math.MaxInt64 &&
+			(r.GetOutcome() == linkv1.IdleCloseOutcome_IDLE_CLOSE_OUTCOME_CLOSING ||
+				r.GetOutcome() == linkv1.IdleCloseOutcome_IDLE_CLOSE_OUTCOME_NOT_IDLE) {
+			return ReportAgentIdleClose
 		}
 	case *linkv1.Event_AgentStarted:
 		if report != nil && validAgentStarted(report.AgentStarted) {

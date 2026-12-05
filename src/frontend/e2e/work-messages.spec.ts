@@ -159,6 +159,14 @@ async function openMessages(page: Page, rig: Rig, path: string) {
   await answerBoard(rig);
 }
 
+messageTest('the phone Message board names its channel chooser', async ({ page, rig }, info) => {
+  messageTest.skip(info.project.name !== 'phone', 'The channel chooser is shown on the phone.');
+  await openMessages(page, rig, 'message-board/waiting');
+  await page.getByRole('button', { name: 'Choose a channel', ...exact }).click();
+  await page.getByRole('menuitemradio', { name: /^#Message project/ }).click();
+  await expect(page).toHaveURL(new RegExp(`#${root}/message-board/${team.id}$`));
+});
+
 messageTest('the owner reads, answers and writes posts on the Message board', async ({ page, rig }, info) => {
   messageTest.skip(info.project.name === 'phone', 'The phone shows the same screen in one column; the desktop run covers the records and the calls.');
   await openMessages(page, rig, 'message-board/waiting');
@@ -244,11 +252,11 @@ messageTest('the owner reads, answers and writes posts on the Message board', as
 
   // A new post with its kind, its recipient, its task and a reply needed.
   const composer = stream.locator('.mb-compose');
-  await composer.getByRole('button', { name: 'Kind of post', ...exact }).click();
+  await composer.getByRole('button', { name: /\(Kind of post\)$/ }).click();
   await page.getByRole('menuitemradio', { name: 'Note', ...exact }).click();
-  await composer.getByRole('button', { name: 'Recipients', ...exact }).click();
+  await composer.getByRole('button', { name: /\(Recipients\)$/ }).click();
   await page.getByRole('menuitemradio', { name: new RegExp('^' + builder.name) }).click();
-  await composer.getByRole('button', { name: 'Task of the post', ...exact }).click();
+  await composer.getByRole('button', { name: /\(Task of the post\)$/ }).click();
   await page.getByRole('menuitemradio', { name: '1.2 Draw the cards', ...exact }).click();
   await composer.getByRole('button', { name: 'FYI', ...exact }).click();
   await composer.getByRole('textbox').fill('Draw the cards next, please.');

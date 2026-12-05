@@ -2,10 +2,10 @@ import * as chatLive from './live/chat';
 import { live as liveMode, refuse } from './lib';
 // Shared parts: avatars, menus, dialogs, the request block, the thread and the composer.
 // These are built by hand, because the mock has no build step and so no component library.
-import type { ComponentChildren, ComponentType, HTMLAttributes, VNode } from 'preact';
-import { useState, useEffect, useLayoutEffect, useMemo, useRef } from 'preact/hooks';
+import { isValidElement, type ComponentChildren, type ComponentType, type HTMLAttributes, type VNode } from 'preact';
+import { useState, useEffect, useId, useLayoutEffect, useMemo, useRef } from 'preact/hooks';
 import {
-  Icon, cx, ago, clock, useNow, useStore, update, go, href, useKey, HOUR, clamp, plural, isMac, uid, cameFrom,
+  Icon, cx, ago, clock, useNow, useStore, store, update, go, href, useKey, HOUR, clamp, plural, isMac, uid, cameFrom,
 } from './lib';
 import {
   usableSubscription, agentOf, projectOf, teamOf, teamName, agentStatus, roleIcon, roleLabel, KIND_LABEL, HARNESSES, subOf, subLabel, machineOf,
@@ -251,12 +251,25 @@ export interface MenuProps {
   /** A tooltip on the button while the menu is closed. */
   tip?: string | undefined;
 }
+
+function hasTriggerText(child: ComponentChildren): boolean {
+  if (Array.isArray(child)) return child.some(hasTriggerText);
+  if (typeof child === 'string') return child.trim().length > 0;
+  if (typeof child === 'number' || typeof child === 'bigint') return true;
+  if (!isValidElement(child) || child.type === 'svg') return false;
+  const { children, hidden, 'aria-hidden': ariaHidden }: HTMLAttributes<HTMLElement> = child.props;
+  return !hidden && ariaHidden !== true && ariaHidden !== 'true' && hasTriggerText(children);
+}
+
 export function Menu({ trigger, items, align = 'start', side = 'bottom', class: cls, label, width, header, disabled = false, tip }: MenuProps) {
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
   const [active, setActive] = useState<string | number | null>(null);
   const keyboardSelection = useRef(false);
   const btn = useRef<HTMLButtonElement>(null); const menu = useRef<HTMLDivElement>(null);
+  const id = useId();
+  // A value picker is named by the shown value followed by the name of the setting.
+  const namedByValue = !!label && cls?.split(/\s+/).includes('pick') && hasTriggerText(trigger);
   const list = typeof items === 'function' ? (open ? items() : []) : items;
   const activeIndex = list.findIndex((it, i) => (it.id ?? i) === active);
   const place = () => {
@@ -316,9 +329,11 @@ export function Menu({ trigger, items, align = 'start', side = 'bottom', class: 
     return () => { removeEventListener('pointerdown', away, true); removeEventListener('keydown', key, true); removeEventListener('resize', place); };
   }, [open]);
   return <>
-    <button ref={btn} type="button" class={cls} aria-haspopup="menu" aria-expanded={open} aria-label={label} data-tip={!open && tip ? tip : undefined} disabled={disabled} onClick={(e) => { e.stopPropagation(); setOpen(!open); }}>
+    <button ref={btn} type="button" class={cls} aria-haspopup="menu" aria-expanded={open} id={namedByValue ? id : undefined} aria-label={namedByValue ? undefined : label}
+      aria-labelledby={namedByValue ? id + ' ' + id + '-label' : undefined} data-label={namedByValue ? label : undefined} data-tip={!open && tip ? tip : undefined} disabled={disabled} onClick={(e) => { e.stopPropagation(); setOpen(!open); }}>
       {trigger}
     </button>
+    {namedByValue && <span id={id + '-label'} hidden>({label})</span>}
     {open && <div ref={menu} class="menu" role="menu" tabIndex={-1} style={{ left: (pos?.left ?? -9999) + 'px', top: (pos?.top ?? -9999) + 'px', width: width ? width + 'px' : null }} onClick={(e) => e.stopPropagation()}>
       {header}
       {list.map((it, i) => it.sep ? <div class="menu-sep" key={it.id ?? i} />
@@ -401,7 +416,7 @@ function ConfirmDialog({ d, s }: { d: DialogState; s: State }) {
     if (pending) return;
     if (!d.waitForReply) { act.closeDialog(); d.onConfirm?.(); return; }
     setPending(true);
-    try { if (await d.onConfirm?.()) act.closeDialog(); } finally { setPending(false); }
+    try { if (await d.onConfirm?.() && store.state.dialog === d) act.closeDialog(); } finally { setPending(false); }
   };
   return <Dialog title={d.title} size="narrow" onClose={close} foot={<>
       <button type="button" class="btn" disabled={pending} onClick={close}>{tx('ui.confirm_dialog.cancel')}</button>
@@ -425,7 +440,7 @@ function RenameDialog({ d }: { d: DialogState }) {
     if (bad || pending) return;
     if (!d.waitForReply) { act.closeDialog(); d.onRename(v.trim()); return; }
     setPending(true);
-    try { if (await d.onRename(v.trim())) act.closeDialog(); } finally { setPending(false); }
+    try { if (await d.onRename(v.trim()) && store.state.dialog === d) act.closeDialog(); } finally { setPending(false); }
   };
   return <Dialog title={d.title || tx('ui.rename_dialog.rename')} size="narrow" onClose={close} onSubmit={rename} foot={<>
       <button type="button" class="btn" disabled={pending} onClick={close}>{tx('ui.rename_dialog.cancel')}</button>
@@ -1113,19 +1128,42 @@ function SentPicture({ f }: { f: SentAttachment }) {
   const [read, setRead] = useState<{ id: Id | undefined; url: string } | null>(null);
   const url = f.url ?? (read && read.id === f.id ? read.url : null);
   const box = useRef<HTMLAnchorElement>(null);
-  useEffect(() => {
+  const loader = useRef(f.read);
+  loader.current = f.read;
+  const canRead = !!f.read;
+  useLayoutEffect(() => {
     const el = box.current;
-    if (url || !f.read || !el) return;
-    let shown = true;
-    const load = f.read;
+    if (url || !canRead || !el) return;
+    let mounted = true;
+    let reading = false;
+    let failures = 0;
+    let retry: ReturnType<typeof setTimeout> | undefined;
     const seen = new IntersectionObserver((entries) => {
-      if (!entries.some((e) => e.isIntersecting)) return;
-      seen.disconnect();
-      load().then((u) => { if (shown) setRead({ id: f.id, url: u }); }, () => {});
+      if (!entries.some((e) => e.isIntersecting) || reading || !mounted) return;
+      const load = loader.current;
+      if (!load) return;
+      reading = true;
+      void load().then((u) => {
+        if (!mounted) return;
+        seen.disconnect();
+        setRead({ id: f.id, url: u });
+      }, () => {
+        if (!mounted) return;
+        failures += 1;
+        // After five timed retries the picture stays observed, so only its next visit reads it again.
+        if (failures > 5) { reading = false; return; }
+        // Observing again checks visibility even if the picture has stayed in view.
+        // The waits are 1, 2, 4, 8 and 16 seconds.
+        seen.unobserve(el);
+        retry = setTimeout(() => {
+          reading = false;
+          seen.observe(el);
+        }, 500 * 2 ** failures);
+      });
     });
     seen.observe(el);
-    return () => { shown = false; seen.disconnect(); };
-  }, [f.id, url]);
+    return () => { mounted = false; clearTimeout(retry); seen.disconnect(); };
+  }, [f.id, url, canRead]);
   return <a ref={box} class="att-pic" href={url ?? undefined} target="_blank" rel="noopener" title={f.name} style={url ? undefined : 'width:64px;height:64px'}>
     {url && <img src={url} alt={f.name} />}
   </a>;

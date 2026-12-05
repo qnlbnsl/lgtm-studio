@@ -74,10 +74,10 @@ type TerminalServiceClient interface {
 	WriteTerminal(context.Context, *connect.Request[v1.WriteTerminalRequest]) (*connect.Response[v1.WriteTerminalResponse], error)
 	// ResizeTerminal resizes a terminal.
 	ResizeTerminal(context.Context, *connect.Request[v1.ResizeTerminalRequest]) (*connect.Response[v1.ResizeTerminalResponse], error)
-	// TakeOverTerminal makes an attachment the one that holds the input. On an agent's terminal it
-	// is accepted only while the agent's control is AGENT_CONTROL_OWNER; otherwise it returns
-	// `failed_precondition` with "The agent holds this terminal." While the agent holds it, every
-	// attachment watches, and WriteTerminal and ResizeTerminal are refused the same way.
+	// TakeOverTerminal makes an attachment the one that holds the input among the pages.
+	// Nobody else holds an agent's terminal: it takes the input of a page from its admission. Once
+	// the owner stops the agent, TakeOverTerminal, WriteTerminal and ResizeTerminal of its terminal
+	// return `failed_precondition` with "The agent's terminal no longer takes keys."
 	// RenameTerminal and CloseTerminal of an agent's terminal return `failed_precondition` with
 	// "The terminal belongs to an agent."
 	TakeOverTerminal(context.Context, *connect.Request[v1.TakeOverTerminalRequest]) (*connect.Response[v1.TakeOverTerminalResponse], error)
@@ -214,10 +214,10 @@ type TerminalServiceHandler interface {
 	WriteTerminal(context.Context, *connect.Request[v1.WriteTerminalRequest]) (*connect.Response[v1.WriteTerminalResponse], error)
 	// ResizeTerminal resizes a terminal.
 	ResizeTerminal(context.Context, *connect.Request[v1.ResizeTerminalRequest]) (*connect.Response[v1.ResizeTerminalResponse], error)
-	// TakeOverTerminal makes an attachment the one that holds the input. On an agent's terminal it
-	// is accepted only while the agent's control is AGENT_CONTROL_OWNER; otherwise it returns
-	// `failed_precondition` with "The agent holds this terminal." While the agent holds it, every
-	// attachment watches, and WriteTerminal and ResizeTerminal are refused the same way.
+	// TakeOverTerminal makes an attachment the one that holds the input among the pages.
+	// Nobody else holds an agent's terminal: it takes the input of a page from its admission. Once
+	// the owner stops the agent, TakeOverTerminal, WriteTerminal and ResizeTerminal of its terminal
+	// return `failed_precondition` with "The agent's terminal no longer takes keys."
 	// RenameTerminal and CloseTerminal of an agent's terminal return `failed_precondition` with
 	// "The terminal belongs to an agent."
 	TakeOverTerminal(context.Context, *connect.Request[v1.TakeOverTerminalRequest]) (*connect.Response[v1.TakeOverTerminalResponse], error)
