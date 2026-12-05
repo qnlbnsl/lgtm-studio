@@ -19,9 +19,11 @@ package main
 // and the reasons of each continued turn.
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -29,13 +31,16 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"golang.org/x/sys/unix"
 )
 
 // nativeGateRecord is native-gate-<session>.json.
 type nativeGateRecord struct {
-	Decisions []nativeDecision `json:"decisions"`
-	Context   []string         `json:"context"`
-	Continued []string         `json:"continued"`
+	Decisions         []nativeDecision `json:"decisions"`
+	Context           []string         `json:"context"`
+	Continued         []string         `json:"continued"`
+	ModelHookMessages []string         `json:"model_hook_messages"`
 }
 
 // nativeDecision is the answer of the permission hook to one call.
@@ -88,6 +93,10 @@ func newNativeHookSet(dir, settings, session string) *nativeHookSet {
 
 // run runs the hook of an event with its input and returns its output as JSON, or an empty map.
 func (h *nativeHookSet) run(event string, extra map[string]any) (map[string]any, error) {
+	return h.runContext(context.Background(), event, extra)
+}
+
+func (h *nativeHookSet) runContext(parent context.Context, event string, extra map[string]any) (map[string]any, error) {
 	entry, ok := h.commands[event]
 	tool, _ := extra["tool_name"].(string)
 	if matcher := h.matchers[event]; !ok || matcher != nil && !matcher.MatchString(tool) {
@@ -97,7 +106,7 @@ func (h *nativeHookSet) run(event string, extra map[string]any) (map[string]any,
 	if entry.Timeout > 0 {
 		limit = time.Duration(entry.Timeout) * time.Second
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), limit)
+	ctx, cancel := context.WithTimeout(parent, limit)
 	defer cancel()
 	cwd, _ := os.Getwd()
 	input := map[string]any{"hook_event_name": event, "session_id": h.session, "cwd": cwd}
@@ -118,7 +127,8 @@ func (h *nativeHookSet) run(event string, extra map[string]any) (map[string]any,
 	failed := ctx.Err() != nil || err != nil && code != 2
 	if failed && entry.OnFailure == "block" {
 		if event == "PermissionRequest" {
-			return map[string]any{"hookSpecificOutput": map[string]any{"decision": map[string]any{"behavior": "deny"}}}, nil
+			message := fmt.Sprintf("[%s]: failed; blocking because onFailure is \"block\"", entry.Command)
+			return fixturePermissionAnswer("deny", message), nil
 		}
 		return map[string]any{}, errors.New("The " + event + " hook failed.")
 	}
@@ -132,22 +142,90 @@ func (h *nativeHookSet) run(event string, extra map[string]any) (map[string]any,
 	return answer, nil
 }
 
-// tools makes the tool calls of a prompt.
-func (h *nativeHookSet) tools(text string) {
+func fixturePermissionAnswer(behavior, message string) map[string]any {
+	return map[string]any{"hookSpecificOutput": map[string]any{"decision": map[string]any{"behavior": behavior, "message": message}}}
+}
+
+// permission runs the permission hook of a call. As the pinned program does (the runs
+// x7b_terminal_enter, x7b_terminal_escape and x7b_terminal_no of issue 1913), the stand-in draws
+// its own dialog half a second into a hook that still waits. Enter or 1 allows there, and Escape
+// or 4 refuses. An answer in the dialog leaves the hook's process running: the program neither
+// ends it nor tells it anything. The second result says that the dialog gave the answer.
+func (h *nativeHookSet) permission(extra map[string]any, display *nativeScreen, reader *bufio.Reader) (map[string]any, bool) {
+	result := make(chan map[string]any, 1)
+	go func() {
+		answer, _ := h.runContext(context.Background(), "PermissionRequest", extra)
+		result <- answer
+	}()
+	delay := time.NewTimer(500 * time.Millisecond)
+	defer delay.Stop()
+	select {
+	case answer := <-result:
+		return answer, false
+	case <-delay.C:
+	}
+	if display.terminal == nil {
+		return <-result, false
+	}
+	display.mu.Lock()
+	fmt.Fprint(display.output, "\x1b[2J\x1b[H Bash command\r\n Do you want to proceed?\r\n ❯ 1. Yes\r\n   4. No\r\n\r\n Esc to cancel · Tab to amend")
+	display.mu.Unlock()
+	fd := []unix.PollFd{{Fd: int32(display.terminal.Fd()), Events: unix.POLLIN}}
+	for {
+		select {
+		case answer := <-result:
+			return answer, false
+		default:
+		}
+		if reader.Buffered() == 0 {
+			ready, err := unix.Poll(fd, 20)
+			if err != nil && !errors.Is(err, unix.EINTR) || fd[0].Revents&(unix.POLLHUP|unix.POLLERR) != 0 {
+				return nil, false
+			}
+			if ready == 0 || fd[0].Revents&unix.POLLIN == 0 {
+				continue
+			}
+		}
+		key, err := reader.ReadByte()
+		if err != nil {
+			return nil, false
+		}
+		var behavior string
+		switch key {
+		case '\r', '\n', '1':
+			behavior = "allow"
+		case '\x1b', '4':
+			behavior = "deny"
+		default:
+			continue
+		}
+		return fixturePermissionAnswer(behavior, "Answered in the terminal."), true
+	}
+}
+
+// tools makes the tool calls of a prompt. It reports false when the owner refused a call in the
+// program's own dialog: the pinned program then interrupts the turn and runs no further hook.
+func (h *nativeHookSet) tools(text string, display *nativeScreen, reader *bufio.Reader) bool {
 	for _, part := range strings.Split(text, ";") {
 		command, ok := strings.CutPrefix(strings.TrimSpace(part), "ASK ")
 		if !ok || command == "" {
 			continue
 		}
 		tool := map[string]any{"command": command, "description": "Run " + command}
-		answer, _ := h.run("PermissionRequest", map[string]any{"tool_name": "Bash", "tool_input": tool})
+		answer, terminal := h.permission(map[string]any{"tool_name": "Bash", "tool_input": tool}, display, reader)
 		specific, _ := answer["hookSpecificOutput"].(map[string]any)
 		decision, _ := specific["decision"].(map[string]any)
 		behavior, _ := decision["behavior"].(string)
 		message, _ := decision["message"].(string)
+		if strings.HasPrefix(message, "[") {
+			h.record.ModelHookMessages = append(h.record.ModelHookMessages, message)
+		}
 		h.record.Decisions = append(h.record.Decisions, nativeDecision{Command: command, Behavior: behavior, Message: message})
 		h.write()
 		if behavior != "allow" {
+			if terminal {
+				return false
+			}
 			continue
 		}
 		after, _ := h.run("PostToolUse", map[string]any{
@@ -160,6 +238,7 @@ func (h *nativeHookSet) tools(text string) {
 			}
 		}
 	}
+	return true
 }
 
 // stop runs the Stop hook until it lets the turn end. The pinned program overrides the ninth block
@@ -168,7 +247,13 @@ func (h *nativeHookSet) stop(last string) {
 	for n := range 9 {
 		answer, _ := h.run("Stop", map[string]any{"stop_hook_active": n > 0, "last_assistant_message": last})
 		reason, _ := answer["reason"].(string)
-		if answer["decision"] != "block" || n == 8 {
+		if answer["decision"] != "block" {
+			return
+		}
+		h.record.ModelHookMessages = append(h.record.ModelHookMessages,
+			fmt.Sprintf("Stop hook blocking error from command: %q: %s", h.commands["Stop"].Command, reason))
+		if n == 8 {
+			h.write()
 			return
 		}
 		h.record.Continued = append(h.record.Continued, reason)

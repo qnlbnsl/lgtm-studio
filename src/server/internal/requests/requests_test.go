@@ -262,6 +262,66 @@ func TestClosingRequests(t *testing.T) {
 	}
 }
 
+func TestRequestWithdrawalRejectsLateCardAnswer(t *testing.T) {
+	f := newFixture(t)
+	lead := f.agent(t, "", levelAsk)
+	id := f.ask(t, lead, 1, command("make check"))
+	number := f.number(t, id)
+	withdraw := func(run string) {
+		f.write(t, func(ctx context.Context, tx *store.Tx) error {
+			return f.service.ApplyRequestClosed(ctx, tx, f.machine, &linkv1.Event{Report: &linkv1.Event_RequestClosed{
+				RequestClosed: &linkv1.RequestClosed{AgentId: lead.id, StartId: lead.start, RunId: run, Request: number},
+			}})
+		})
+	}
+	withdraw(newID(t))
+	f.requireOpen(t, id)
+	withdraw(lead.run)
+	f.requireClosed(t, id, webv1.RequestOutcome_REQUEST_OUTCOME_WITHDRAWN)
+	f.requireRefused(t, id, allow(0), errNotWaiting)
+}
+
+// TestTerminalAnswerClosesTheRequestAsTheOwnersAnswer checks contradiction 3 of the findings of
+// issue 1913: the owner's allow in the terminal of an interactive agent's program closes the
+// request as allowed by the owner, with no command for the runner, and a card's answer after it is
+// refused as an answer to a request that no longer waits. A report of another run changes nothing.
+func TestTerminalAnswerClosesTheRequestAsTheOwnersAnswer(t *testing.T) {
+	f := newFixture(t)
+	lead := f.agent(t, "", levelAsk)
+	for _, tc := range []struct {
+		decision linkv1.RequestDecision
+		outcome  webv1.RequestOutcome
+		answer   webv1.RequestDecision
+	}{
+		{linkv1.RequestDecision_REQUEST_DECISION_ALLOW, webv1.RequestOutcome_REQUEST_OUTCOME_ALLOWED, webv1.RequestDecision_REQUEST_DECISION_ALLOW},
+		{linkv1.RequestDecision_REQUEST_DECISION_DENY, webv1.RequestOutcome_REQUEST_OUTCOME_DENIED, webv1.RequestDecision_REQUEST_DECISION_DENY},
+	} {
+		id := f.ask(t, lead, 1, command("make "+tc.decision.String()))
+		number := f.number(t, id)
+		closed := func(run string) {
+			f.write(t, func(ctx context.Context, tx *store.Tx) error {
+				return f.service.ApplyRequestClosed(ctx, tx, f.machine, &linkv1.Event{Report: &linkv1.Event_RequestClosed{
+					RequestClosed: &linkv1.RequestClosed{AgentId: lead.id, StartId: lead.start, RunId: run, Request: number,
+						TerminalDecision: tc.decision.Enum()},
+				}})
+			})
+		}
+		before := f.commands.count()
+		closed(newID(t))
+		f.requireOpen(t, id)
+		closed(lead.run)
+		f.requireClosed(t, id, tc.outcome)
+		record := f.request(t, id)
+		if got := record.GetAnswer(); got.GetBy() != webv1.RequestAnswerer_REQUEST_ANSWERER_OWNER || got.GetDecision() != tc.answer {
+			t.Errorf("The terminal's answer %v is recorded as %v.", tc.decision, got)
+		}
+		if f.commands.count() != before {
+			t.Error("The terminal's answer queued a command for the runner.")
+		}
+		f.requireRefused(t, id, deny(0), errNotWaiting)
+	}
+}
+
 type fixture struct {
 	db       *store.Store
 	observer *pgx.Conn

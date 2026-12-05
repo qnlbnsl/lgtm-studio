@@ -182,21 +182,23 @@ func (s *nativeSession) transcriptTool(turn *nativeTurn, block nativeContent) {
 	if _, exists := sender.tools[key]; exists {
 		return
 	}
-	kind := "other"
+	kind, title, input := "other", block.Name, block.Input
 	switch block.Name {
 	case "Read":
 		kind = "read"
 	case "Edit", "Write", "NotebookEdit":
 		kind = "edit"
-	case "Glob", "Grep", "WebSearch":
+	case "WebSearch":
 		kind = "search"
 	case "Bash":
 		kind = "execute"
 	case "WebFetch":
 		kind = "fetch"
+	case "ExitPlanMode":
+		title, input = nativePlanText, nil
 	}
-	details := nativeToolDetails(sender.ctx, kind, block.Input)
-	if !s.transcriptToolRevision(sender, &visibleOutput{toolKey: key, title: block.Name, hasTitle: true,
+	details := nativeToolDetails(sender.ctx, kind, input)
+	if !s.transcriptToolRevision(sender, &visibleOutput{toolKey: key, title: title, hasTitle: true,
 		status: linkv1.ToolStatus_TOOL_STATUS_IN_PROGRESS, details: details}) {
 		return
 	}

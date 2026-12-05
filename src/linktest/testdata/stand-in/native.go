@@ -17,6 +17,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -132,11 +133,26 @@ func playNative(dir string, args []string, input io.Reader, output io.Writer) er
 			_ = hook("SessionEnd", map[string]string{"reason": "prompt_input_exit"})
 			return nil
 		}
-		if text != "" {
-			_ = hook("UserPromptSubmit", map[string]string{"prompt": text})
-			if err := transcript.prompt(text); err != nil {
+		if text == "/clear" {
+			if err := hooks.clear(&transcript); err != nil {
 				return err
 			}
+			session = transcript.session
+			display.show("stand-in program ready")
+			continue
+		}
+		if text != "" {
+			if command, shell := strings.CutPrefix(text, "!"); shell {
+				if err := transcript.shell(command); err != nil {
+					return err
+				}
+			} else {
+				_ = hook("UserPromptSubmit", map[string]string{"prompt": text})
+				if err := transcript.prompt(text); err != nil {
+					return err
+				}
+			}
+			hooks.common["prompt_id"] = fmt.Sprint(transcript.turn)
 			record.Prompts = append(record.Prompts, text)
 			write()
 			// A first input holds the goal on its first line and the steps of the project's phase
@@ -148,7 +164,10 @@ func playNative(dir string, args []string, input io.Reader, output io.Writer) er
 				record.Call = nativeCallTool(client, "list_workers")
 				write()
 			}
-			hooks.tools(script)
+			if !hooks.tools(script, display, reader) {
+				display.show("stand-in program ready")
+				continue
+			}
 			if script == "Ask a fixture screen question" {
 				if err := display.ask(reader); err != nil {
 					return err

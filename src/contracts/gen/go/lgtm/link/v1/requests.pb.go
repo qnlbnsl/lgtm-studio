@@ -887,8 +887,9 @@ func (x *QuestionOption) GetDescription() string {
 	return ""
 }
 
-// RequestClosed reports that the adapter withdrew a waiting request. It must match the agent,
-// start and producing run, and name a request of that start.
+// RequestClosed reports that a waiting request no longer waits on the machine: the adapter withdrew
+// it, or the owner answered it in the terminal of an interactive agent's program. It must match the
+// agent, start and producing run, and name a request of that start.
 type RequestClosed struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The identifier of the agent.
@@ -898,9 +899,14 @@ type RequestClosed struct {
 	// The producing run, including on replay.
 	RunId string `protobuf:"bytes,3,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
 	// The runner's number of the request within the start.
-	Request       uint64 `protobuf:"varint,4,opt,name=request,proto3" json:"request,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Request uint64 `protobuf:"varint,4,opt,name=request,proto3" json:"request,omitempty"`
+	// The owner's answer in the program's own dialog, when a report of the program tells it. The
+	// pinned Claude Code program reports a tool call that ran, so the runner sets ALLOW after it. A
+	// refusal in the dialog reaches no hook, so such a request closes with its turn. Absent when the
+	// request was withdrawn.
+	TerminalDecision *RequestDecision `protobuf:"varint,5,opt,name=terminal_decision,json=terminalDecision,proto3,enum=lgtm.link.v1.RequestDecision,oneof" json:"terminal_decision,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *RequestClosed) Reset() {
@@ -959,6 +965,13 @@ func (x *RequestClosed) GetRequest() uint64 {
 		return x.Request
 	}
 	return 0
+}
+
+func (x *RequestClosed) GetTerminalDecision() RequestDecision {
+	if x != nil && x.TerminalDecision != nil {
+		return *x.TerminalDecision
+	}
+	return RequestDecision_REQUEST_DECISION_UNSPECIFIED
 }
 
 // AnswerRequest answers one waiting request. The command expires after 2 minutes.
@@ -1321,12 +1334,14 @@ const file_lgtm_link_v1_requests_proto_rawDesc = "" +
 	"\bown_text\x18\x05 \x01(\bR\aownText\"H\n" +
 	"\x0eQuestionOption\x12\x14\n" +
 	"\x05label\x18\x01 \x01(\tR\x05label\x12 \n" +
-	"\vdescription\x18\x02 \x01(\tR\vdescription\"v\n" +
+	"\vdescription\x18\x02 \x01(\tR\vdescription\"\xdd\x01\n" +
 	"\rRequestClosed\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x19\n" +
 	"\bstart_id\x18\x02 \x01(\tR\astartId\x12\x15\n" +
 	"\x06run_id\x18\x03 \x01(\tR\x05runId\x12\x18\n" +
-	"\arequest\x18\x04 \x01(\x04R\arequest\"\xfb\x01\n" +
+	"\arequest\x18\x04 \x01(\x04R\arequest\x12O\n" +
+	"\x11terminal_decision\x18\x05 \x01(\x0e2\x1d.lgtm.link.v1.RequestDecisionH\x00R\x10terminalDecision\x88\x01\x01B\x14\n" +
+	"\x12_terminal_decision\"\xfb\x01\n" +
 	"\rAnswerRequest\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x19\n" +
 	"\bstart_id\x18\x02 \x01(\tR\astartId\x12\x18\n" +
@@ -1402,15 +1417,16 @@ var file_lgtm_link_v1_requests_proto_depIdxs = []int32{
 	15, // 6: lgtm.link.v1.RequestChoice.level:type_name -> lgtm.link.v1.PermissionLevel
 	8,  // 7: lgtm.link.v1.QuestionAsked.questions:type_name -> lgtm.link.v1.Question
 	9,  // 8: lgtm.link.v1.Question.options:type_name -> lgtm.link.v1.QuestionOption
-	0,  // 9: lgtm.link.v1.AnswerRequest.decision:type_name -> lgtm.link.v1.RequestDecision
-	12, // 10: lgtm.link.v1.AnswerRequest.answers:type_name -> lgtm.link.v1.QuestionAnswers
-	13, // 11: lgtm.link.v1.QuestionAnswers.answers:type_name -> lgtm.link.v1.QuestionAnswer
-	15, // 12: lgtm.link.v1.SetLevel.level:type_name -> lgtm.link.v1.PermissionLevel
-	13, // [13:13] is the sub-list for method output_type
-	13, // [13:13] is the sub-list for method input_type
-	13, // [13:13] is the sub-list for extension type_name
-	13, // [13:13] is the sub-list for extension extendee
-	0,  // [0:13] is the sub-list for field type_name
+	0,  // 9: lgtm.link.v1.RequestClosed.terminal_decision:type_name -> lgtm.link.v1.RequestDecision
+	0,  // 10: lgtm.link.v1.AnswerRequest.decision:type_name -> lgtm.link.v1.RequestDecision
+	12, // 11: lgtm.link.v1.AnswerRequest.answers:type_name -> lgtm.link.v1.QuestionAnswers
+	13, // 12: lgtm.link.v1.QuestionAnswers.answers:type_name -> lgtm.link.v1.QuestionAnswer
+	15, // 13: lgtm.link.v1.SetLevel.level:type_name -> lgtm.link.v1.PermissionLevel
+	14, // [14:14] is the sub-list for method output_type
+	14, // [14:14] is the sub-list for method input_type
+	14, // [14:14] is the sub-list for extension type_name
+	14, // [14:14] is the sub-list for extension extendee
+	0,  // [0:14] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_link_v1_requests_proto_init() }
@@ -1429,6 +1445,7 @@ func file_lgtm_link_v1_requests_proto_init() {
 		(*PermissionAsked_Host)(nil),
 		(*PermissionAsked_Tool)(nil),
 	}
+	file_lgtm_link_v1_requests_proto_msgTypes[8].OneofWrappers = []any{}
 	file_lgtm_link_v1_requests_proto_msgTypes[9].OneofWrappers = []any{
 		(*AnswerRequest_Decision)(nil),
 		(*AnswerRequest_Choice)(nil),

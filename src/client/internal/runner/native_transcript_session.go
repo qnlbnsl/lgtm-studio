@@ -2,6 +2,7 @@ package runner
 
 import (
 	"bytes"
+	"cmp"
 	"crypto/sha256"
 	"encoding/json"
 	"io"
@@ -23,6 +24,8 @@ const nativeTranscriptPromptHold = 2 * time.Second
 // transcript and the screen, and a cancellation's drain.
 type nativeTranscript struct {
 	tail       nativeTranscriptTail
+	session    string
+	sessions   map[string]bool
 	started    time.Time
 	status     string
 	model      string
@@ -35,6 +38,9 @@ type nativeTranscript struct {
 	heldPrompt [sha256.Size]byte
 	heldSince  time.Time
 	lateAnswer string
+	shellID    string
+	shellText  string
+	shellReady bool
 }
 
 type nativeTranscriptEnd struct {
@@ -56,7 +62,7 @@ type nativeTranscriptTurn struct {
 
 func prepareClaudeTranscript(plan *nativePlan) *nativeTranscript {
 	t := &nativeTranscript{
-		tail:    nativeTranscriptTail{home: plan.home, path: claudeTranscriptPath(plan.checkout, plan.session)},
+		tail: nativeTranscriptTail{home: plan.home, path: claudeTranscriptPath(plan.checkout, plan.session)}, session: plan.session,
 		started: time.Now(), status: nativeStatusPath(plan.home),
 	}
 	t.tail.read(func(nativeTranscriptRecord) {})
@@ -85,15 +91,48 @@ func (s *nativeSession) readTranscriptHook(line []byte, signal nativeSignal) {
 		s.observe(signal)
 		return
 	}
-	// A hook of another session identifier still comes from this start's program, so it keeps
-	// its place in the turn's order. Only the transcript path is bound to the session.
 	var hook nativeTranscriptHook
 	if json.Unmarshal(line, &hook) != nil {
 		return
 	}
-	t.tail.useHookPath(hook.Path, s.id)
+	session := cmp.Or(t.session, s.id)
+	if signal.kind == nativeSignalReady && signal.source == "clear" && validUUID(signal.session) && signal.session != session {
+		if signal.session == s.id || t.sessions[signal.session] {
+			return
+		}
+		tail := nativeTranscriptTail{home: t.tail.home}
+		if !tail.useHookPath(hook.Path, signal.session) {
+			return
+		}
+		s.flushTranscriptEnd(true)
+		s.drainTranscript(s.currentTranscriptTurn())
+		if turn := s.currentTranscriptTurn(); turn != nil {
+			s.r.mu.Lock()
+			turn.cancelled = true
+			s.r.mu.Unlock()
+			s.observe(nativeSignal{kind: nativeSignalIdle, session: session})
+		}
+		if hooks := s.r.hookStateOf(s.l.id); hooks != nil {
+			hooks.turnChanged(true)
+		}
+		tail.seen = t.tail.seen
+		report := &linkv1.AgentStarted{AgentId: s.l.agent, StartId: s.l.id, RunId: s.l.run, SessionId: signal.session}
+		s.emit(&linkv1.Event{HappenedAt: timestamppb.Now(), Report: &linkv1.Event_AgentStarted{AgentStarted: report}})
+		if t.sessions == nil {
+			t.sessions = make(map[string]bool)
+		}
+		t.sessions[session] = true
+		t.tail, t.session = tail, signal.session
+		t.context = contextReading{}
+		t.heldSince, t.lateAnswer = time.Time{}, ""
+		t.clearShell()
+	}
+	if signal.session == cmp.Or(t.session, s.id) {
+		t.tail.useHookPath(hook.Path, signal.session)
+	}
 	if signal.kind == nativeSignalPrompt {
 		t.nextPrompt = signal.prompt
+		t.clearShell()
 	}
 	if signal.kind == nativeSignalPrompt || signal.kind == nativeSignalEnding {
 		s.flushTranscriptEnd(true)
@@ -139,11 +178,18 @@ func (s *nativeSession) drainTranscript(turn *nativeTurn) bool {
 	}
 	found, interrupted, held := false, false, false
 	t.tail.scan(func(record nativeTranscriptRecord) bool {
-		if record.Sidechain || record.Session != "" && record.Session != s.id ||
+		session := cmp.Or(record.Session, record.SessionAlt)
+		if record.Sidechain || session != "" && session != cmp.Or(t.session, s.id) ||
 			!record.At.IsZero() && record.At.Before(t.started) {
 			return true
 		}
 		blocks := nativeContentBlocks(record.Message.Content)
+		if record.Kind == "user" && record.RowSource == "local" {
+			t.readShell(record.PromptID, nativeContentText(blocks))
+		}
+		if turn == nil && t.shellReady && t.nextPrompt == "" {
+			turn = s.openShellTurn()
+		}
 		if prompt := record.prompt(blocks); prompt != "" &&
 			!t.acceptPrompt(turn, prompt, record.fingerprint) {
 			held = true
@@ -191,6 +237,41 @@ func (s *nativeSession) drainTranscript(turn *nativeTurn) bool {
 		}
 	}
 	return held
+}
+
+// The program writes a local input record and a local output record before starting the model.
+// Its combined copy of those records is context for the model and has no local row source.
+func (t *nativeTranscript) readShell(id, text string) {
+	if id == "" {
+		return
+	}
+	if input, ok := strings.CutPrefix(text, "<bash-input>"); ok {
+		if command, ok := strings.CutSuffix(input, "</bash-input>"); ok && strings.TrimSpace(command) != "" {
+			t.shellID, t.shellText, t.shellReady = id, command, false
+		}
+	}
+	if id == t.shellID && strings.HasPrefix(text, "<bash-stdout>") {
+		t.shellReady = true
+	}
+}
+
+func (t *nativeTranscript) clearShell() {
+	t.shellID, t.shellText, t.shellReady = "", "", false
+}
+
+func (s *nativeSession) openShellTurn() *nativeTurn {
+	t := s.transcript
+	prompt := "!" + t.shellText
+	t.clearShell()
+	if hooks := s.r.hookStateOf(s.l.id); hooks != nil {
+		hooks.turnChanged(true)
+	}
+	s.observe(nativeSignal{kind: nativeSignalPrompt, session: cmp.Or(t.session, s.id), prompt: prompt})
+	turn := s.currentTranscriptTurn()
+	if turn != nil {
+		turn.transcript.promptSeen = true
+	}
+	return turn
 }
 
 func (t *nativeTranscript) acceptPrompt(turn *nativeTurn, prompt string, key [sha256.Size]byte) bool {
@@ -323,7 +404,7 @@ func (s *nativeSession) readTranscriptStatus() {
 	data, err := io.ReadAll(io.LimitReader(file, statusLimit))
 	hash := sha256.Sum256(data)
 	if err != nil || len(data) == statusLimit || hash == t.statusHash ||
-		json.Unmarshal(data, &status) != nil || status.Session != s.id {
+		json.Unmarshal(data, &status) != nil || status.Session != cmp.Or(t.session, s.id) {
 		return
 	}
 	t.statusHash = hash

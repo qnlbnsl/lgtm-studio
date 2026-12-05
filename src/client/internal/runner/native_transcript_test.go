@@ -3,12 +3,109 @@ package runner
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
+
+func TestNativeTranscriptClearFollowsNewFile(t *testing.T) {
+	const oldID = "f02739e4-93f5-4219-8dac-16950f349fe0"
+	const newID = "0b0c1a52-7a43-4c57-9d0e-3f4c5f1f2a77"
+	var events []*linkv1.Event
+	s, home := nativeTranscriptChangeFixture(t, oldID, &events)
+	folder := filepath.Join(home, "projects", "checkout")
+	if err := os.MkdirAll(folder, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(folder, newID+".jsonl")
+	hook := func(fields map[string]string) {
+		fields["session_id"], fields["transcript_path"] = newID, path
+		line, err := json.Marshal(fields)
+		if err != nil {
+			t.Fatal(err)
+		}
+		signal, ok := claudeNativeSignal(line)
+		if !ok {
+			t.Fatal("The fixture hook could not be read.")
+		}
+		s.readTranscriptHook(line, signal)
+	}
+	hook(map[string]string{"hook_event_name": "SessionStart", "source": "clear"})
+	hook(map[string]string{"hook_event_name": "SessionStart", "source": "compact"})
+	hook(map[string]string{"hook_event_name": "UserPromptSubmit", "prompt": "New conversation"})
+	data := `{"type":"user","sessionId":"` + newID + `","message":{"content":"New conversation"}}
+{"type":"assistant","sessionId":"` + newID + `","message":{"content":"Text from the new file"}}
+`
+	if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s.pollTranscript()
+	s.pollTranscript()
+	hook(map[string]string{"hook_event_name": "Stop"})
+	s.flushTranscriptEnd(true)
+	var starts int
+	var answer strings.Builder
+	for _, event := range events {
+		if started := event.GetAgentStarted(); started.GetSessionId() == newID {
+			starts++
+		}
+		answer.WriteString(event.GetThreadOutput().GetText().GetText())
+	}
+	if starts != 1 || answer.String() != "Text from the new file" {
+		t.Fatalf("The clear produced %d session reports and text %q.", starts, answer.String())
+	}
+}
+
+func TestNativeTranscriptReportsOneOwnerShellTurn(t *testing.T) {
+	const session = "f02739e4-93f5-4219-8dac-16950f349fe0"
+	var events []*linkv1.Event
+	s, home := nativeTranscriptChangeFixture(t, session, &events)
+	data := `{"type":"user","promptId":"shell","rowSource":"local","message":{"content":"<bash-input>printf example</bash-input>"}}
+{"type":"user","promptId":"shell","rowSource":"local","message":{"content":"<bash-stdout>example</bash-stdout><bash-stderr></bash-stderr>"}}
+{"type":"user","message":{"content":[{"type":"text","text":"<bash-input>printf example</bash-input>"},{"type":"text","text":"<bash-stdout>example</bash-stdout>"}]}}
+{"type":"assistant","message":{"content":"The shell completed."}}
+`
+	if err := os.WriteFile(filepath.Join(home, "session.jsonl"), []byte(data), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s.pollTranscript()
+	s.pollTranscript()
+	s.readTranscriptHook([]byte(`{"last_assistant_message":"The shell completed."}`), nativeSignal{kind: nativeSignalIdle, session: session})
+	s.flushTranscriptEnd(true)
+	var prompts []string
+	var answer strings.Builder
+	var ended bool
+	for _, event := range events {
+		output := event.GetThreadOutput()
+		if prompt := output.GetOwnerPrompt(); prompt != "" {
+			prompts = append(prompts, prompt)
+		}
+		answer.WriteString(output.GetText().GetText())
+		ended = ended || event.GetTurnEnded().GetTerminalTurnId() != ""
+	}
+	if len(prompts) != 1 || prompts[0] != "!printf example" || answer.String() != "The shell completed." || !ended {
+		t.Fatalf("The shell turn reported prompts %q, answer %q and ended %t.", prompts, answer.String(), ended)
+	}
+}
+
+func nativeTranscriptChangeFixture(t *testing.T, session string, events *[]*linkv1.Event) (*nativeSession, string) {
+	t.Helper()
+	home := t.TempDir()
+	filter := keeperFilter{}
+	r := &Runner{ctx: t.Context(), opts: Options{Filter: filter.outputFilter(), Emit: func(_ context.Context, event *linkv1.Event) (uint64, error) {
+		*events = append(*events, event)
+		return 1, nil
+	}}}
+	l := &lead{startNumber: make(chan struct{}), startAbort: make(chan struct{}), agent: "agent", id: "start", run: "run"}
+	close(l.startNumber)
+	return &nativeSession{r: r, l: l, id: session, transcript: &nativeTranscript{
+		tail: nativeTranscriptTail{home: home, path: "session.jsonl"}, status: filepath.Join(home, "status"),
+	}}, home
+}
 
 func TestNativeTranscriptTail(t *testing.T) {
 	dir := t.TempDir()

@@ -79,6 +79,35 @@ func TestNativeAnswerChecksTurnAndDeadline(t *testing.T) {
 	}
 }
 
+func TestNativePermissionEndsWhenItsToolCompletes(t *testing.T) {
+	const original = `{"session_id":"session","prompt_id":"prompt","tool_name":"Bash","tool_input":{"command":"make check"}}`
+	var hook nativePermissionInput
+	if err := json.Unmarshal([]byte(original), &hook); err != nil {
+		t.Fatal(err)
+	}
+	turn := &nativeTurn{t: newRunnerTurn(2), submitted: true}
+	r := new(Runner)
+	s := &nativeSession{r: r, turn: turn}
+	gone := make(chan struct{})
+	h := &nativeHookState{r: r, s: s, held: map[uint64]*nativeHeld{
+		1: {call: hook.call(), turn: s.gateTurnLocked(), toolDone: make(chan struct{}), answer: make(chan nativeVerdict, 1), deadline: time.Now().Add(time.Minute)},
+		2: {gone: gone, answer: make(chan nativeVerdict, 1)},
+	}}
+	h.finishTerminalPermission([]byte(strings.Replace(original, "make check", "make other", 1)))
+	select {
+	case <-h.held[1].toolDone:
+		t.Fatal("A different tool call closed the pending permission.")
+	default:
+	}
+	h.finishTerminalPermission([]byte(original))
+	close(gone)
+	for _, number := range []uint64{1, 2} {
+		if h.answer(number, nativeVerdict{allow: false}) != nativeAnswerGone {
+			t.Fatalf("The ended permission %d accepted a late answer.", number)
+		}
+	}
+}
+
 // TestInteractiveHookDelivery checks the delivery of messages through hooks and the gate's edges
 // with the real guard, the built client program and the stand-in program. The test plays the
 // program's hooks itself through the hook program while a typed turn runs (a WAIT prompt), and

@@ -2,10 +2,12 @@ package requests
 
 import (
 	"context"
+	"errors"
 	"math"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"google.golang.org/protobuf/proto"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
@@ -35,16 +37,46 @@ WHERE open AND `+condition+` RETURNING id`, append([]any{int16(outcome)}, args..
 	return nil
 }
 
-// ApplyRequestClosed closes a request that the adapter withdrew. A request that is no longer open
-// stays as it is.
+// ApplyRequestClosed closes a request that the adapter withdrew, or that the owner answered in
+// the terminal of an interactive agent's program. The terminal's answer closes a permission request
+// as allowed or denied by the owner, and no command follows, because the program already has the
+// answer. A request that is no longer open stays as it is, so a card's answer that the server
+// stored first stands.
 func (s *Service) ApplyRequestClosed(ctx context.Context, tx *store.Tx, machineID string, event *linkv1.Event) error {
 	closed := event.GetRequestClosed()
 	if closed == nil || closed.GetRequest() > math.MaxInt64 {
 		return nil
 	}
-	return s.closeWhere(ctx, tx, link.UseFeedRefresh(ctx), webv1.RequestOutcome_REQUEST_OUTCOME_WITHDRAWN,
-		`machine_id = $2 AND agent_id = $3 AND start_id = $4 AND number = $5`,
-		machineID, closed.GetAgentId(), closed.GetStartId(), int64(closed.GetRequest()))
+	const condition = `machine_id = $2 AND agent_id = $3 AND start_id = $4 AND number = $5 AND run_id = $6`
+	args := []any{machineID, closed.GetAgentId(), closed.GetStartId(), int64(closed.GetRequest()), closed.GetRunId()}
+	outcome, decision := webv1.RequestOutcome_REQUEST_OUTCOME_WITHDRAWN, webv1.RequestDecision_REQUEST_DECISION_UNSPECIFIED
+	switch closed.GetTerminalDecision() {
+	case linkv1.RequestDecision_REQUEST_DECISION_ALLOW:
+		outcome, decision = webv1.RequestOutcome_REQUEST_OUTCOME_ALLOWED, webv1.RequestDecision_REQUEST_DECISION_ALLOW
+	case linkv1.RequestDecision_REQUEST_DECISION_DENY:
+		outcome, decision = webv1.RequestOutcome_REQUEST_OUTCOME_DENIED, webv1.RequestDecision_REQUEST_DECISION_DENY
+	}
+	if decision == webv1.RequestDecision_REQUEST_DECISION_UNSPECIFIED {
+		return s.closeWhere(ctx, tx, link.UseFeedRefresh(ctx), outcome, condition, args...)
+	}
+	answer, err := proto.Marshal(&webv1.RequestAnswer{
+		By: webv1.RequestAnswerer_REQUEST_ANSWERER_OWNER, Answer: &webv1.RequestAnswer_Decision{Decision: decision},
+	})
+	if err != nil {
+		return err
+	}
+	var id string
+	err = tx.QueryRow(ctx, `
+UPDATE requests SET open = false, outcome = $1, closed_at = transaction_timestamp(), answer = $7
+WHERE open AND kind = $8 AND `+condition+` RETURNING id`, append(append([]any{int16(outcome)}, args...), answer, permissionKind)...).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		// A request of another kind has no decision: it closes as withdrawn.
+		return s.closeWhere(ctx, tx, link.UseFeedRefresh(ctx), webv1.RequestOutcome_REQUEST_OUTCOME_WITHDRAWN, condition, args...)
+	}
+	if err != nil {
+		return err
+	}
+	return recordRequest(ctx, tx, link.UseFeedRefresh(ctx), id)
 }
 
 // TurnEnded closes the open requests of the start's turn as "turn ended". The Agents part calls it

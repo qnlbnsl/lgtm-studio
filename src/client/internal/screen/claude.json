@@ -7,8 +7,11 @@
   },
   "rules": [
     {"region": "footer", "match": "Enter to save · Esc to cancel$", "heading": "^Select model$", "overlay": true},
+    {"region": "footer", "match": "^Enter to confirm · Esc to cancel$", "heading": "^Switch model[?]$", "overlay": true},
     {"region": "footer", "match": "^Enter to confirm · Esc to cancel$", "heading": "^Quick safety check:", "state": "waiting"},
     {"region": "footer", "match": "^Enter to select · .* · Esc to cancel$", "heading": "^☐ ", "state": "waiting"},
+    {"region": "footer", "match": "^Esc to cancel( · .*)?$", "heading": "^Do you want to proceed[?]$", "state": "waiting"},
+    {"region": "footer", "match": "^(?:❯ )?[0-9]+[.] No$", "heading": "^Exit plan mode[?]$", "state": "waiting"},
     {"region": "editor-footer", "match": "(^| · )esc to interrupt($| · )", "state": "working"},
     {"region": "editor", "match": "^❯ ", "state": "idle"}
   ]

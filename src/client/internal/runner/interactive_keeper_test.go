@@ -38,21 +38,60 @@ import (
 // permission request. Otherwise a JSON output on any exit status other than 2 decides. A Stop hook
 // that blocks continues the turn eight times in a row at most: the program overrides the ninth. A
 // hook whose matcher does not match the tool's name does not run.
+//
+// As the pinned program does in the runs of issue 1913, it logs what the model would read of a
+// hook's command line to fake-model.jsonl, draws its own dialog half a second into a permission
+// hook that still waits, and takes the dialog's answer from a key while the hook's process stays:
+// an allow runs the tool and PostToolUse, and a refusal interrupts the turn with no further hook.
+// /clear ends the session and starts a new one with a new identifier and transcript file. A
+// prompt that begins with ! writes the two records of an owner's shell command and runs a model
+// turn without UserPromptSubmit.
 const fakeNativeProgram = `
-import json, os, re, select, signal, subprocess, sys, termios, time, tty
+import json, os, re, select, signal, subprocess, sys, termios, time, tty, uuid
 args = sys.argv[1:]
 opening = '--resume' if '--resume' in args else '--session-id'
 sid = args[args.index(opening) + 1]
 settings = json.loads(args[args.index('--settings') + 1])
 home = os.environ['CLAUDE_CONFIG_DIR']
+turn = 0
+def transcript_path():
+    folder = re.sub(r'[^a-zA-Z0-9]', '-', os.getcwd())
+    path = os.path.join(home, 'projects', folder, sid + '.jsonl')
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    return path
+def transcript(kind, content, **fields):
+    with open(transcript_path(), 'a') as f:
+        f.write(json.dumps(dict(type=kind, sessionId=sid, uuid=str(uuid.uuid4()),
+                                message=dict(content=content), **fields)) + '\n')
 runs = len([n for n in os.listdir(home) if n.startswith('fake-run-')])
 with open(os.path.join(home, 'fake-run-%d.json' % runs), 'w') as f:
     json.dump({'args': args, 'env': sorted(k for k in os.environ)}, f)
 def log(name, value):
     with open(os.path.join(home, name), 'a') as f:
         f.write(json.dumps(value) + '\n')
-def hook(event, **extra):
-    record = dict(hook_event_name=event, session_id=sid, cwd=os.getcwd(), **extra)
+def permission_dialog(run, deadline):
+    os.write(1, ('\x1b[2J\x1b[H Bash command\r\n Do you want to proceed?\r\n'
+                 ' ❯ 1. Yes\r\n   4. No\r\n\r\n Esc to cancel · Tab to amend').encode())
+    while time.monotonic() < deadline:
+        if run.poll() is not None:
+            return run.communicate()[0].decode(), ''
+        if not select.select([0], [], [], min(0.02, max(0, deadline - time.monotonic())))[0]:
+            continue
+        key = os.read(0, 1)
+        if key not in (b'\r', b'\n', b'1', b'4', b'\x1b'):
+            continue
+        return '', 'allow' if key in (b'\r', b'\n', b'1') else 'deny'
+    raise subprocess.TimeoutExpired(run.args, 0)
+def stop_hook(run):
+    try:
+        os.killpg(run.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    run.communicate()
+def hook(event, show_dialog=False, **extra):
+    record = dict(hook_event_name=event, session_id=sid, cwd=os.getcwd(), transcript_path=transcript_path(), **extra)
+    if turn:
+        record['prompt_id'] = str(turn)
     log('fake-hooks.jsonl', record)
     group = settings['hooks'].get(event, [{}])[0]
     if not group.get('hooks') or 'matcher' in group and not re.search(group['matcher'], extra.get('tool_name', '')):
@@ -66,13 +105,21 @@ def hook(event, **extra):
     except OSError:
         pass
     run = subprocess.Popen(['/bin/sh', '-c', entry['command']], stdin=subprocess.PIPE, stdout=subprocess.PIPE, start_new_session=True)
-    failure = ''
+    failure, terminal_answer = '', ''
+    deadline = time.monotonic() + limit
     try:
-        out = run.communicate(json.dumps(record).encode(), timeout=limit)[0].decode()
+        try:
+            out = run.communicate(json.dumps(record).encode(), timeout=min(limit, 0.5) if show_dialog else limit)[0].decode()
+        except subprocess.TimeoutExpired:
+            if not show_dialog or limit <= 0.5:
+                raise
+            out, terminal_answer = permission_dialog(run, deadline)
     except subprocess.TimeoutExpired:
-        os.killpg(run.pid, signal.SIGKILL)
-        run.communicate()
+        stop_hook(run)
         out, failure = '', 'timeout'
+    if terminal_answer:
+        log('fake-outputs.jsonl', {'event': event, 'output': '', 'code': None, 'failure': '', 'decision': terminal_answer, 'terminal': True})
+        return {'terminal': True, 'hookSpecificOutput': {'hookEventName': event, 'decision': {'behavior': terminal_answer}}}
     if not failure and run.returncode not in (0, 2):
         failure = 'exit %d' % run.returncode
     blocks = failure and entry.get('onFailure') == 'block'
@@ -81,7 +128,12 @@ def hook(event, **extra):
     except ValueError:
         answer = {}
     if blocks and event == 'PermissionRequest':
-        answer = {'hookSpecificOutput': {'hookEventName': event, 'decision': {'behavior': 'deny'}}}
+        message = '[%s]: failed; blocking because onFailure is "block"' % entry['command']
+        log('fake-model.jsonl', message)
+        answer = {'hookSpecificOutput': {'hookEventName': event, 'decision': {'behavior': 'deny', 'message': message}}}
+    if event == 'Stop' and answer.get('decision') == 'block':
+        log('fake-model.jsonl', 'Stop hook blocking error from command: %s: %s' %
+            (json.dumps(entry['command']), answer.get('reason', '')))
     decision = answer.get('hookSpecificOutput', {}).get('decision', {}).get('behavior', '')
     log('fake-outputs.jsonl', {'event': event, 'output': out, 'code': run.returncode, 'failure': failure, 'decision': decision})
     return answer
@@ -139,23 +191,41 @@ while True:
     if text == '/exit':
         hook('SessionEnd', reason='prompt_input_exit')
         sys.exit(0)
+    if text == '/clear':
+        hook('SessionEnd', reason='clear')
+        sid, turn = str(uuid.uuid4()), 0
+        hook('SessionStart', source='clear')
+        message, working = b'fake program ready', False
+        draw(message=message)
+        continue
     if 'SLOW' in text:
         time.sleep(1.5)
-    hook('UserPromptSubmit', prompt=text)
+    turn += 1
+    if text.startswith('!'):
+        transcript('user', '<bash-input>' + text[1:] + '</bash-input>', promptId=str(turn), rowSource='local')
+        transcript('user', '<bash-stdout>fixture output</bash-stdout>', promptId=str(turn), rowSource='local')
+    else:
+        hook('UserPromptSubmit', prompt=text)
+        transcript('user', text)
     if 'WAIT' in text:
         working = True
         draw(message=b'working', working=True)
         continue
     if 'ASK' in text:
         tool = {'command': 'make check', 'description': 'Run the checks'}
-        answer = hook('PermissionRequest', tool_name='Bash', tool_input=tool)
+        answer = hook('PermissionRequest', show_dialog=True, tool_name='Bash', tool_input=tool)
         if answer.get('hookSpecificOutput', {}).get('decision', {}).get('behavior') == 'allow':
             hook('PostToolUse', tool_name='Bash', tool_input=tool, tool_response={'stdout': 'ok'}, tool_use_id='toolu_1')
+        elif answer.get('terminal'):
+            message, working = b'interrupted', False
+            draw(message=message)
+            continue
     message, working = ('answer to ' + text.replace('\n', ' ')).encode(), False
     draw(message=message)
     if 'FAIL' in text:
         hook('StopFailure')
         continue
+    transcript('assistant', message.decode())
     for n in range(9):
         if hook('Stop', stop_hook_active=n > 0).get('decision') != 'block':
             break

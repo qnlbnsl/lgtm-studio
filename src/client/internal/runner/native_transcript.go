@@ -146,15 +146,20 @@ func claudeTranscriptPath(checkout, session string) string {
 
 // useHookPath accepts the program's path only within this start's private profile and for this
 // session. The rooted open also prevents a symlink from leaving that profile.
-func (t *nativeTranscriptTail) useHookPath(path, session string) {
+func (t *nativeTranscriptTail) useHookPath(path, session string) bool {
 	if path == "" || !filepath.IsAbs(path) {
-		return
+		return false
 	}
 	rel, err := filepath.Rel(t.home, path)
-	if err == nil && filepath.IsLocal(rel) && filepath.Dir(filepath.Dir(rel)) == "projects" &&
-		filepath.Base(rel) == session+".jsonl" {
-		t.path = rel
+	if err != nil || !filepath.IsLocal(rel) || filepath.Dir(filepath.Dir(rel)) != "projects" ||
+		filepath.Base(rel) != session+".jsonl" {
+		return false
 	}
+	if t.path != rel {
+		t.path = rel
+		t.file, t.offset, t.anchor, t.dropping = nil, 0, nil, false
+	}
+	return true
 }
 
 type nativeTranscriptRecord struct {
@@ -163,6 +168,9 @@ type nativeTranscriptRecord struct {
 	Subtype     string          `json:"subtype"`
 	ID          string          `json:"uuid"`
 	Session     string          `json:"sessionId"`
+	SessionAlt  string          `json:"session_id"`
+	PromptID    string          `json:"promptId"`
+	RowSource   string          `json:"rowSource"`
 	At          time.Time       `json:"timestamp"`
 	Mode        string          `json:"permissionMode"`
 	Sidechain   bool            `json:"isSidechain"`
@@ -234,7 +242,8 @@ func (r nativeTranscriptRecord) prompt(blocks []nativeContent) string {
 	}
 	text := nativeContentText(blocks)
 	if strings.HasPrefix(text, "<local-command-") || strings.HasPrefix(text, "<command-name>") ||
-		strings.HasPrefix(text, "[Request interrupted by user") {
+		strings.HasPrefix(text, "[Request interrupted by user") || strings.HasPrefix(text, "<bash-input>") ||
+		strings.HasPrefix(text, "<bash-stdout>") || strings.HasPrefix(text, "<bash-stderr>") {
 		return ""
 	}
 	return text

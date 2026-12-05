@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-// The hook program: `lgtm-client hook <kind> <socket> <token>`, which each hook of an interactive
+// The hook program: `lgtm-client hook <kind>`, which each hook of an interactive
 // start runs (native_gate.go). It reads the hook's input from its standard input, sends it to the
 // agent's keeper over the socket, and prints the keeper's answer for the program. When the answer
 // holds messages, the hook program confirms that it printed them and ends after the keeper's next
@@ -23,6 +23,10 @@ import (
 // start when no session report arrives within the start's limit. Any other hook exits with 1.
 
 const (
+	// NativeHookSocketVariable and NativeHookTokenVariable carry the keeper's endpoint to hooks.
+	NativeHookSocketVariable = "LGTMHOOK_SOCKET"
+	NativeHookTokenVariable  = "LGTMHOOK_TOKEN"
+
 	// nativeHookDialLimit bounds the connection to the keeper.
 	nativeHookDialLimit = 5 * time.Second
 	// nativeHookReplyLimit bounds the keeper's answer to every hook but the permission hook.
@@ -58,7 +62,7 @@ func HookMain(ctx context.Context, kind, socket, token string, stdin io.Reader, 
 func runHook(ctx context.Context, kind, socket, token string, stdin io.Reader, stdout io.Writer) (bool, error) {
 	started := time.Now()
 	if !validToolsSocket(socket) || !validToolsSecret(token) || kind == "" {
-		return false, fmt.Errorf("its arguments are not a socket and a token")
+		return false, fmt.Errorf("its environment did not supply a valid socket and token")
 	}
 	input, err := io.ReadAll(io.LimitReader(stdin, nativeHookLimit+1))
 	if err != nil || len(input) > nativeHookLimit || !json.Valid(input) {

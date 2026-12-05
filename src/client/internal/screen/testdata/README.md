@@ -17,3 +17,7 @@ After that key the program shows `Press Ctrl-C again to exit` for a short time, 
 `error` shows that an error below the conversation can leave the editor ready.
 `question` shows a question during a turn.
 `dialog` shows the workspace trust dialog before a session starts.
+`permission-proceed` shows the program's own permission dialog, which it draws about half a second into a permission hook that still waits.
+`exit-plan` shows the dialog that asks whether to leave the plan mode.
+`model-switch` shows the confirmation of a change of model in a conversation with history, which the rules read as an overlay.
+These three recordings are the drawn screens of the runs `timeout_day`, `ask_plan` and `transcript` of the investigation of issue 1913.

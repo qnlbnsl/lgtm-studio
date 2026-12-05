@@ -122,7 +122,7 @@ func (s *nativeSession) endTurnLocked() {
 func (r *Runner) runInteractive(ctx, setupCtx context.Context, l *lead, request *linkv1.StartAgent) (linkv1.CommandOutcome, error) {
 	s, repositoryFile, err := r.openNative(setupCtx, l, request)
 	if err != nil {
-		return r.finishStartup(ctx, l, startupReason(err))
+		return r.finishStartupFailure(ctx, l, err)
 	}
 	select {
 	case <-s.ready:
@@ -286,7 +286,7 @@ func (r *Runner) openNative(ctx context.Context, l *lead, request *linkv1.StartA
 	l.spawnAttempted, l.spawnCancel = true, cancelSpawn
 	r.mu.Unlock()
 	process, err := r.opts.StartGuard(spawnCtx, guardSpec{
-		Helper: r.opts.HelperExecutable, Launch: plan.launch, Directory: l.checkout.Dir, Env: r.opts.Env,
+		Helper: r.opts.HelperExecutable, Launch: plan.launch, Directory: l.checkout.Dir, Env: plan.hook.environment(r.opts.Env),
 		JournalPath: r.journalPath(l.id), StartupLimit: r.opts.GuardStartupLimit, Terminal: program,
 	})
 	cancelSpawn()
