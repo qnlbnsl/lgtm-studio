@@ -1,0 +1,15 @@
+{
+  "version": "2.1.331",
+  "editor": {
+    "border": "^─{8,}$",
+    "marker": "❯ ",
+    "footer": "^(?:⏵⏵ |⏸ |◀ |❯ |[?] for shortcuts|· esc to interrupt)"
+  },
+  "rules": [
+    {"region": "footer", "match": "Enter to save · Esc to cancel$", "heading": "^Select model$", "overlay": true},
+    {"region": "footer", "match": "^Enter to confirm · Esc to cancel$", "heading": "^Quick safety check:", "state": "waiting"},
+    {"region": "footer", "match": "^Enter to select · .* · Esc to cancel$", "heading": "^☐ ", "state": "waiting"},
+    {"region": "editor-footer", "match": "(^| · )esc to interrupt($| · )", "state": "working"},
+    {"region": "editor", "match": "^❯ ", "state": "idle"}
+  ]
+}
