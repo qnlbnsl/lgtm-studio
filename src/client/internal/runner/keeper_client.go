@@ -987,13 +987,7 @@ func (r *Runner) takeReport(l *lead, link *keeperLink, report *keeperv1.Report) 
 	run, resuming := l.run, link.resuming
 	r.mu.Unlock()
 	event := keeperEvent(report, run)
-	if err := keepCheckoutOnClose(r, l, event); err != nil {
-		// The report stays with the keeper, untaken, so a later client takes it again.
-		r.mu.Lock()
-		r.fault = err
-		r.mu.Unlock()
-		return false
-	}
+	keepCheckoutOnClose(r, l, event)
 	if resuming && event.GetAgentStarted() != nil {
 		// A keeper of the current build resumed the session of a handover. The start is the same, so
 		// nothing is reported, and the commands that waited go on.

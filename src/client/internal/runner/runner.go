@@ -115,7 +115,10 @@ type Options struct {
 
 	// keeperCheckout is the folder that a keeper's client prepared. A runner with it runs inside a
 	// keeper: it opens no folder and makes or removes no worktree.
-	keeperCheckout  *folders.Reserved
+	keeperCheckout *folders.Reserved
+	// keepMarker is the client's marker of the keeper's start, where a keeper's runner saves the
+	// decision to keep the checkout (native_close.go).
+	keepMarker      string
 	maskAntigravity func(...string)
 	// toolsSocket replaces the path of the tools socket inside a keeper, which keeps it short.
 	toolsSocket string

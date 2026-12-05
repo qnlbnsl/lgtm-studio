@@ -8,9 +8,8 @@ import (
 	"testing"
 	"time"
 
-	keeperv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/keeper/v1"
-	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/terminal"
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
 // The checks of the first review of item X4 of the interactive parity design: the decision to keep
@@ -98,31 +97,115 @@ func TestRecoveryKeepsTheCheckoutOfAChange(t *testing.T) {
 	}
 }
 
-// TestClosingIsDurableBeforeItIsTaken checks that the client saves the decision of a CLOSING report
-// before it numbers the report, and so before it confirms the report to the keeper.
-func TestClosingIsDurableBeforeItIsTaken(t *testing.T) {
-	link := newKeeperLink(newKeeperConn(nil), &keeperv1.Attached{AgentId: "agent-close", StartId: "start-close"}, 0)
-	l := newLead("agent-close", "start-close", "run-client")
-	l.keeper, l.kept = link, true
-	var r *Runner
-	saved := false
-	emit := func(_ context.Context, event *linkv1.Event) (uint64, error) {
-		if event.GetAgentIdleClose() != nil {
-			saved = r.keepsCheckout("start-close")
+// TestKeeperSavesTheDecisionBeforeTheClose checks the second review's finding 2: the keeper's
+// runner saves the decision to keep the checkout in the client's marker of the start, before it
+// reports CLOSING, so a client that dies before it takes the report still keeps the checkout. The
+// keeper's own release does not remove that marker.
+func TestKeeperSavesTheDecisionBeforeTheClose(t *testing.T) {
+	marker := filepath.Join(t.TempDir(), "client-marker.keep")
+	f, _ := newNativeCloseFixture(t, func(o *Options) { o.keepMarker = marker })
+	f.admit(t, &linkv1.Command{Id: "cancel-1", Action: &linkv1.Command_CancelTurn{CancelTurn: &linkv1.CancelTurn{
+		AgentId: runnerAgent, StartId: runnerStart, Turn: 1,
+	}}}, nil).require(t, runnerDone)
+	f.admit(t, closeWhenIdle("close-1"), nil).require(t, runnerDone)
+	row := waitRow(t, f, "AgentIdleClose", func(e *linkv1.Event) bool { return e.GetAgentIdleClose() != nil }).GetAgentIdleClose()
+	if row.GetOutcome() != linkv1.IdleCloseOutcome_IDLE_CLOSE_OUTCOME_CLOSING {
+		t.Fatalf("the keeper reported %v", row.GetOutcome())
+	}
+	waitRow(t, f, "AgentEnded", func(e *linkv1.Event) bool { return e.GetAgentEnded() != nil })
+	if _, err := os.Stat(marker); err != nil {
+		t.Fatal("the keeper's runner did not leave the decision in the client's marker")
+	}
+	if keepMarkerFor(f.runner.journalPath(runnerStart)) != f.runner.keepPath(runnerStart) {
+		t.Fatal("the keeper names a marker that the client's release does not read")
+	}
+}
+
+// TestCloseWhenIdleWithoutTheDecisionClosesNothing checks that a keeper that cannot save the
+// decision, as on a full disk, closes nothing: it reports NOT_IDLE with the cause, and a page's keys
+// reach the program again.
+func TestCloseWhenIdleWithoutTheDecisionClosesNothing(t *testing.T) {
+	marker := filepath.Join(t.TempDir(), "missing", "client-marker.keep")
+	f, _ := newNativeCloseFixture(t, func(o *Options) { o.keepMarker = marker })
+	f.admit(t, &linkv1.Command{Id: "cancel-1", Action: &linkv1.Command_CancelTurn{CancelTurn: &linkv1.CancelTurn{
+		AgentId: runnerAgent, StartId: runnerStart, Turn: 1,
+	}}}, nil).require(t, runnerDone)
+	f.admit(t, closeWhenIdle("close-1"), nil).require(t, runnerDone)
+	row := waitRow(t, f, "AgentIdleClose", func(e *linkv1.Event) bool { return e.GetAgentIdleClose() != nil }).GetAgentIdleClose()
+	if row.GetOutcome() != linkv1.IdleCloseOutcome_IDLE_CLOSE_OUTCOME_NOT_IDLE || row.GetCause() != causeKeepUnsaved {
+		t.Fatalf("the keeper reported %v with the cause %q", row.GetOutcome(), row.GetCause())
+	}
+	l, _ := f.runner.natives.Load(runnerStart)
+	f.runner.mu.Lock()
+	s := l.(*lead).native
+	closing := s.closing || s.stopping
+	f.runner.mu.Unlock()
+	if closing || s.host.InputRefused() {
+		t.Fatal("the keeper kept the program reserved or refused keys after it closed nothing")
+	}
+	for _, row := range f.reports.snapshot() {
+		if row.GetAgentEnded() != nil {
+			t.Fatal("the program was closed without the decision on disk")
 		}
-		return 1, nil
 	}
-	r = &Runner{ctx: t.Context(), dir: t.TempDir(), leads: map[string]*lead{l.id: l}, opts: Options{Keepers: true, Emit: emit}}
-	report := keeperReport(1, &linkv1.Event{Report: &linkv1.Event_AgentIdleClose{AgentIdleClose: &linkv1.AgentIdleClose{
-		AgentId: "agent-close", StartId: "start-close", RunId: "run-keeper", WriterFence: 2,
-		Outcome: linkv1.IdleCloseOutcome_IDLE_CLOSE_OUTCOME_CLOSING,
-	}}})
-	if !r.takeReport(l, link, report) {
-		t.Fatal("the client did not take the CLOSING report")
+	f.stop(t, runnerAgent, runnerStart).require(t, runnerDone)
+}
+
+// TestCloseWhenIdleLeavesATurnWhoseHookCameLate checks the second review's finding 3: a page's
+// Enter whose prompt hook reaches the keeper only after the settle time, when the keeper already
+// reported CLOSING, starts a turn that the keeper leaves alone. It reports NOT_IDLE, takes keys
+// again and does not stop the program.
+func TestCloseWhenIdleLeavesATurnWhoseHookCameLate(t *testing.T) {
+	limit, settle := nativeCloseLimit, nativeInputSettle
+	nativeCloseLimit, nativeInputSettle = 5*time.Second, 300*time.Millisecond
+	t.Cleanup(func() { nativeCloseLimit, nativeInputSettle = limit, settle })
+	f, _ := newNativeCloseFixture(t)
+	f.admit(t, &linkv1.Command{Id: "cancel-1", Action: &linkv1.Command_CancelTurn{CancelTurn: &linkv1.CancelTurn{
+		AgentId: runnerAgent, StartId: runnerStart, Turn: 1,
+	}}}, nil).require(t, runnerDone)
+	waitRow(t, f, "IDLE", terminalState(linkv1.AgentTerminalState_AGENT_TERMINAL_STATE_IDLE))
+	l, _ := f.runner.natives.Load(runnerStart)
+	f.runner.mu.Lock()
+	s := l.(*lead).native
+	f.runner.mu.Unlock()
+	manager := terminal.NewManager(terminal.Options{StateDir: f.root})
+	attachment, err := manager.Attach(f.ctx, interactiveRequest().GetTerminalId(), 0)
+	if err != nil {
+		t.Fatalf("the agent's terminal is not attachable: %v", err)
 	}
-	if !saved || !l.keepCheckout {
-		t.Fatal("the client numbered CLOSING before its decision to keep the checkout was on disk")
+	defer attachment.Close()
+	// The stand-in holds the prompt hook of a SLOW prompt back for 1.5 seconds.
+	if err := attachment.Write([]byte("WAIT SLOW\r")); err != nil {
+		t.Fatal(err)
 	}
+	deadline := time.Now().Add(5 * time.Second)
+	for s.host.LastInput().IsZero() {
+		if time.Now().After(deadline) {
+			t.Fatal("the page's keys did not reach the program")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	f.admit(t, closeWhenIdle("close-1"), nil).require(t, runnerDone)
+	var outcomes []linkv1.IdleCloseOutcome
+	for _, row := range f.reports.snapshot() {
+		if c := row.GetAgentIdleClose(); c != nil {
+			outcomes = append(outcomes, c.GetOutcome())
+		}
+		if row.GetAgentEnded() != nil {
+			t.Fatal("the keeper stopped the program over the turn whose hook came late")
+		}
+	}
+	if len(outcomes) != 2 || outcomes[0] != linkv1.IdleCloseOutcome_IDLE_CLOSE_OUTCOME_CLOSING ||
+		outcomes[1] != linkv1.IdleCloseOutcome_IDLE_CLOSE_OUTCOME_NOT_IDLE {
+		t.Fatalf("the keeper reported %v, want CLOSING held through the settle time and then NOT_IDLE", outcomes)
+	}
+	f.runner.mu.Lock()
+	closing := s.closing || s.stopping
+	f.runner.mu.Unlock()
+	if closing || s.host.InputRefused() {
+		t.Fatal("the keeper kept the program reserved or refused keys after the turn began")
+	}
+	f.stop(t, runnerAgent, runnerStart).require(t, runnerDone)
 }
 
 // TestKeptStopOfAChangeIsDurable checks that the client saves the decision of a stop that keeps the
