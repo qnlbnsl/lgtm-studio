@@ -476,6 +476,10 @@ SELECT EXISTS (SELECT FROM link_connections WHERE machine_id = $1 AND agent_star
 	if err != nil || !received {
 		return err
 	}
+	// A change of run mode whose writer closed while the gate was shut starts here too.
+	if err := s.resumeClosedChanges(ctx, tx, machineID); err != nil {
+		return err
+	}
 	return s.resumeMarkedAgents(ctx, tx, machineID)
 }
 
