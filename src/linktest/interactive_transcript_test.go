@@ -3,6 +3,7 @@ package linktest
 import (
 	"context"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -42,6 +43,18 @@ func TestInteractiveLeadReportsBothTerminalTurns(t *testing.T) {
 		})
 	})
 	f.log.wait(t, 15*time.Second, "the lead to finish the keeper's turn", id, sprintFiveIdle)
+	// The stand-in names the opening input wrapped, as the pinned program names a paste of more
+	// than two line breaks. The keeper confirmed that prompt as its own, so the thread holds the
+	// opening input once, as the message of turn 1 that the server booked, and no turn that the
+	// owner typed in the terminal with the program's wrapped text (issues 1913 and 1968).
+	f.waitThread(t, id, "the opening input as the server's message", func(items []*webv1.ThreadItem) bool {
+		for _, item := range items {
+			if item.GetTurn() > 1 || strings.Contains(item.GetText(), "<pasted_content") {
+				t.Fatalf("The opening input was booked as a turn of the owner: turn %d, %q.", item.GetTurn(), item.GetText())
+			}
+		}
+		return true
+	})
 
 	http := *f.server.HTTPClient
 	http.Timeout = 0
@@ -90,7 +103,7 @@ func TestInteractiveLeadReportsBothTerminalTurns(t *testing.T) {
 	}
 	// The opening input is the goal and the steps of the first phase in one prompt.
 	prompts := runModePrompts(t, f.scripts)
-	if len(prompts) != 2 || goalPart(prompts[0]) != goal || prompts[0] == goal || prompts[1] != owner {
+	if len(prompts) != 2 || goalPart(prompts[0]) != goal || strings.Count(prompts[0], "\n") < 3 || prompts[1] != owner {
 		t.Fatalf("The program read %q, want the goal with the steps of its phase, and the owner's prompt.", prompts)
 	}
 }
