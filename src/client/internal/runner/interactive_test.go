@@ -93,6 +93,7 @@ func TestClaudeNativeLaunch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	plan.hook = testHookCommand
 	if plan.resume || !validUUID(plan.session) || plan.session[14] != '4' {
 		t.Fatalf("a new session got %q (resume %v), want a version 4 UUID", plan.session, plan.resume)
 	}
@@ -131,10 +132,10 @@ func TestClaudeNativeLaunch(t *testing.T) {
 	if err := json.Unmarshal([]byte(flag("--settings")), &settings); err != nil {
 		t.Fatal(err)
 	}
-	for _, event := range []string{"SessionStart", "UserPromptSubmit", "Stop", "StopFailure", "SessionEnd"} {
+	for _, event := range []string{"SessionStart", "UserPromptSubmit", "Stop", "StopFailure", "SessionEnd", "PermissionRequest", "PostToolUse"} {
 		hooks := settings.Hooks[event]
 		if len(hooks) != 1 || len(hooks[0].Hooks) != 1 || hooks[0].Hooks[0].Type != "command" ||
-			!strings.Contains(hooks[0].Hooks[0].Command, "'"+filepath.Join(home, nativeHooksName)+"'") {
+			hooks[0].Hooks[0].Command != testHookCommand.command(event) {
 			t.Fatalf("the hook of %s is %+v", event, hooks)
 		}
 	}
@@ -154,9 +155,6 @@ func TestClaudeNativeLaunch(t *testing.T) {
 		project["hasTrustDialogAccepted"] != true {
 		t.Fatalf("the profile is %s", data)
 	}
-	if info, err := os.Stat(filepath.Join(home, nativeHooksName)); err != nil || info.Size() != 0 {
-		t.Fatalf("the hook file is not ready: %v", err)
-	}
 
 	env, ok := methodEnvironment(launch)
 	if !ok || !slices.Contains(env, nativeKeyVariable+"=sk-test-key") || slices.ContainsFunc(env, func(e string) bool {
@@ -169,6 +167,9 @@ func TestClaudeNativeLaunch(t *testing.T) {
 	resumed.ResumeSessionId = proto.String("0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d")
 	base.SignIn = &harnessSignIn{Home: home, ClaudeToken: "sk-ant-oat-token"}
 	plan, err = planNative(base, resumed, checkout, "")
+	if err == nil {
+		plan.hook = testHookCommand
+	}
 	if err != nil || prepareClaudeNative(plan) != nil {
 		t.Fatal(err)
 	}
@@ -184,6 +185,7 @@ func TestClaudeNativeLaunch(t *testing.T) {
 	missing.ClaudeOverride = ""
 	missing.Members = map[string][32]byte{"/cache/claude-agent-acp": {1}}
 	plan, _ = planNative(missing, request, checkout, "")
+	plan.hook = testHookCommand
 	if err := prepareClaudeNative(plan); !errors.Is(err, errGuardAdapter) {
 		t.Fatalf("a launch without the companion returned %v", err)
 	}

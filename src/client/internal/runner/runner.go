@@ -128,6 +128,9 @@ type Options struct {
 	// terminalRecords replaces the folder of the terminals' records inside a keeper, whose own
 	// state folder is the keeper's: it is the client's (interactive.go).
 	terminalRecords string
+	// nativeGateLimit replaces how long the permission gate of an interactive start waits for an
+	// answer (native_gate.go). Zero means the production limit.
+	nativeGateLimit time.Duration
 }
 
 const (
@@ -182,6 +185,8 @@ type Runner struct {
 	usage runnerUsage
 	// relays is the socket of the usage relays of Codex starts.
 	relays usageRelays
+	// hooks is the socket of the hooks of interactive starts (native_gate.go).
+	hooks nativeHooks
 	// signInAttempts holds the sign-in attempts that run (signin_terminal.go).
 	signInAttempts signInAttempts
 	// agentLimit is the owner's limit of agents for this machine from its standing, or zero for

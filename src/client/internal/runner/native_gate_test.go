@@ -1,0 +1,395 @@
+package runner
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+)
+
+// testHookCommand is the hook command of a plan that a test prepares without a runner.
+var testHookCommand = nativeHookCommand{
+	Program: "/opt/lgtm-client", Socket: "/state/runner/hooks.sock", Token: strings.Repeat("ab", nativeHookTokenBytes),
+}
+
+// TestNativeHooksCallTheClientProgram checks rule 25: every hook of the program runs the client
+// program by its full path with the hook's kind, the keeper's socket and the start's token, and no
+// hook depends on cat or on the search path. The permission hook gets the gate's time limit. A
+// plan without a hook command is not launched.
+func TestNativeHooksCallTheClientProgram(t *testing.T) {
+	home, checkout := t.TempDir(), t.TempDir()
+	base := adapterLaunch{
+		Program: "/cache/claude-agent-acp", ClaudeOverride: "/cache/claude",
+		Members: map[string][32]byte{"/cache/claude-agent-acp": {1}, "/cache/claude": {2}},
+		SignIn:  &harnessSignIn{Home: home},
+	}
+	plan, err := planNative(base, interactiveRequest(), checkout, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := prepareClaudeNative(plan); err == nil {
+		t.Fatal("a plan without a hook command was prepared")
+	}
+	plan.hook = testHookCommand
+	if err := prepareClaudeNative(plan); err != nil {
+		t.Fatal(err)
+	}
+	args := plan.launch.Args
+	var settings struct {
+		Hooks map[string][]struct {
+			Hooks []struct {
+				Type, Command string
+				Timeout       int
+			}
+		}
+	}
+	if err := json.Unmarshal([]byte(args[slices.Index(args, "--settings")+1]), &settings); err != nil {
+		t.Fatal(err)
+	}
+	if len(settings.Hooks) != 7 {
+		t.Fatalf("the program has the hooks %v", settings.Hooks)
+	}
+	for event, entries := range settings.Hooks {
+		hook := entries[0].Hooks[0]
+		want := "'/opt/lgtm-client' hook " + event + " '/state/runner/hooks.sock' " + testHookCommand.Token
+		if hook.Command != want || strings.Contains(hook.Command, "cat") {
+			t.Fatalf("the hook of %s runs %q, want %q", event, hook.Command, want)
+		}
+		if limit := hook.Timeout; event == "PermissionRequest" && limit != 86400 || event != "PermissionRequest" && limit != 0 {
+			t.Fatalf("the hook of %s has the time limit %d", event, limit)
+		}
+	}
+}
+
+// TestHookProgramFailsLoudly checks that a hook that cannot reach its keeper ends at once with
+// status 1 and a cause on its standard error: a permission hook denies the request, and a start hook
+// tells the program to stop. A token that no start holds is refused by a keeper that listens.
+func TestHookProgramFailsLoudly(t *testing.T) {
+	socket := filepath.Join(t.TempDir(), "missing.sock")
+	token := testHookCommand.Token
+	for _, kind := range []string{"PermissionRequest", "SessionStart", "Stop"} {
+		var stdout, stderr bytes.Buffer
+		began := time.Now()
+		code := HookMain(t.Context(), kind, socket, token, strings.NewReader(`{"hook_event_name":"`+kind+`"}`), &stdout, &stderr)
+		if code != 1 || !strings.Contains(stderr.String(), "did not reach the agent's keeper") || time.Since(began) > 5*time.Second {
+			t.Fatalf("the %s hook ended with %d after %v: %q", kind, code, time.Since(began), stderr.String())
+		}
+		var out map[string]any
+		switch kind {
+		case "PermissionRequest":
+			if json.Unmarshal(stdout.Bytes(), &out) != nil || !strings.Contains(stdout.String(), `"behavior":"deny"`) {
+				t.Fatalf("the permission hook printed %q", stdout.String())
+			}
+		case "SessionStart":
+			if json.Unmarshal(stdout.Bytes(), &out) != nil || out["continue"] != false {
+				t.Fatalf("the start hook printed %q", stdout.String())
+			}
+		default:
+			if stdout.Len() != 0 {
+				t.Fatalf("the %s hook printed %q", kind, stdout.String())
+			}
+		}
+	}
+
+	r := &Runner{dir: shortTempDir(t), ctx: t.Context()}
+	listening, err := r.openHookSocket()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	if code := HookMain(t.Context(), "Stop", listening, token, strings.NewReader(`{}`), &stdout, &stderr); code != 1 ||
+		!strings.Contains(stderr.String(), "start has ended") {
+		t.Fatalf("a hook with an unknown token ended with %d: %q", code, stderr.String())
+	}
+}
+
+// shortTempDir returns a temporary folder whose path fits a socket's address.
+func shortTempDir(t *testing.T) string {
+	t.Helper()
+	dir, err := os.MkdirTemp("/tmp", "lgtm-hook-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	return dir
+}
+
+// TestNativePermissionDescribesClaudeTools checks rules 21 and 22: a permission hook's input
+// becomes the request that the ACP runner reports for the same tool, with the folder rules of the
+// permissions design (paths resolved against the agent's folder). A question to the owner and a
+// change of mode are left to the program's own dialog.
+func TestNativePermissionDescribesClaudeTools(t *testing.T) {
+	checkout := t.TempDir()
+	dir, err := os.Open(checkout)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dir.Close()
+	resolved, _ := filepath.EvalSymlinks(checkout)
+	describer := &acpSession{harness: claudeHarness, filter: outputFixtureOptions(&outputEventRecorder{}).Filter, dir: dir}
+	describe := func(input string) *linkv1.PermissionAsked {
+		t.Helper()
+		var hook nativePermissionInput
+		if err := json.Unmarshal([]byte(input), &hook); err != nil {
+			t.Fatal(err)
+		}
+		p, ok := nativePermission(hook)
+		if !ok {
+			return nil
+		}
+		asked, _ := describer.describePermission(p, requestCall{}, linkv1.PermissionLevel_PERMISSION_LEVEL_AUTOMATIC_REVIEW)
+		return asked
+	}
+
+	bash := describe(`{"tool_name":"Bash","tool_input":{"command":"make check","description":"Run the checks"},"cwd":"` + checkout + `"}`)
+	if bash.GetAction() != linkv1.RequestAction_REQUEST_ACTION_EXECUTE || bash.GetCommand() != "make check" ||
+		bash.GetFolder() != checkout || bash.GetPreview() != "Run the checks" {
+		t.Fatalf("Bash is described as %v", bash)
+	}
+	edit := describe(`{"tool_name":"Edit","tool_input":{"file_path":"notes/plan.md","old_string":"a","new_string":"b"}}`)
+	if edit.GetAction() != linkv1.RequestAction_REQUEST_ACTION_EDIT || edit.GetFiles().GetUnresolved() ||
+		!slices.Equal(edit.GetFiles().GetPaths(), []string{filepath.Join(resolved, "notes", "plan.md")}) {
+		t.Fatalf("Edit is described as %v", edit)
+	}
+	search := describe(`{"tool_name":"Grep","tool_input":{"pattern":"TODO"}}`)
+	if search.GetAction() != linkv1.RequestAction_REQUEST_ACTION_READ || !slices.Equal(search.GetFiles().GetPaths(), []string{resolved}) {
+		t.Fatalf("Grep is described as %v", search)
+	}
+	fetch := describe(`{"tool_name":"WebFetch","tool_input":{"url":"https://example.com/page","prompt":"read"}}`)
+	if fetch.GetAction() != linkv1.RequestAction_REQUEST_ACTION_FETCH || fetch.GetHost() != "example.com" {
+		t.Fatalf("WebFetch is described as %v", fetch)
+	}
+	tool := describe(`{"tool_name":"mcp__lgtm__post","tool_input":{"text":"done"},"mcp_server":"lgtm"}`)
+	if tool.GetAction() != linkv1.RequestAction_REQUEST_ACTION_TOOL || tool.GetTool().GetServer() != "lgtm" || tool.GetTool().GetName() != "post" {
+		t.Fatalf("an MCP tool is described as %v", tool)
+	}
+	for _, input := range []string{
+		`{"tool_name":"AskUserQuestion","tool_input":{"questions":[]}}`,
+		`{"tool_name":"ExitPlanMode","tool_input":{"plan":"Do it."}}`,
+		`{"tool_name":"mcp__broken","tool_input":{}}`,
+		`{"tool_name":"","tool_input":{}}`,
+	} {
+		if asked := describe(input); asked != nil {
+			t.Fatalf("%s is described as %v, want the program's own dialog", input, asked)
+		}
+	}
+}
+
+// TestNativeReadsNoUnapprovedInstructionFile checks rule 29. The program starts with the setting
+// sources that the adapter's SDK passes for an ACP session's empty settingSources, which the SDK's
+// documentation says loads no CLAUDE.md, names no further folder, and gets the repository file in
+// its system prompt only when the owner approved it.
+func TestNativeReadsNoUnapprovedInstructionFile(t *testing.T) {
+	home, checkout := t.TempDir(), t.TempDir()
+	if err := os.WriteFile(filepath.Join(checkout, "CLAUDE.md"), []byte("Unapproved rules."), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	base := adapterLaunch{
+		Program: "/cache/claude-agent-acp", ClaudeOverride: "/cache/claude",
+		Members: map[string][32]byte{"/cache/claude-agent-acp": {1}, "/cache/claude": {2}},
+		SignIn:  &harnessSignIn{Home: home},
+	}
+	dir, err := os.Open(checkout)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dir.Close()
+	for _, approved := range []bool{false, true} {
+		var approvals [][]byte
+		if approved {
+			sum := sha256.Sum256([]byte("Unapproved rules."))
+			approvals = [][]byte{sum[:]}
+		}
+		_, given := readRepositoryFile(dir, claudeHarness, approvals)
+		plan, err := planNative(base, interactiveRequest(), checkout, withRepositoryFile("Server instructions.", given))
+		if err != nil {
+			t.Fatal(err)
+		}
+		plan.hook = testHookCommand
+		if err := prepareClaudeNative(plan); err != nil {
+			t.Fatal(err)
+		}
+		args := plan.launch.Args
+		sources := slices.Index(args, "--setting-sources")
+		if sources < 0 || args[sources+1] != "" || slices.Contains(args, "--add-dir") {
+			t.Fatalf("the program reads settings and folders by %q", args)
+		}
+		prompt := args[slices.Index(args, "--append-system-prompt")+1]
+		if strings.Contains(prompt, "Unapproved rules.") != approved {
+			t.Fatalf("approved %v gave the system prompt %q", approved, prompt)
+		}
+	}
+}
+
+// TestInteractiveGateAndInbox checks rules 11, 13, 21 and 23 with the real guard, the built client
+// program as the hooks' program, and the stand-in program. A tool call of a typed turn opens a
+// request; an allowing answer lets the call run; a message steered into the turn arrives through
+// the hook after the tool call; a denying answer reaches the program with its reason, and a message
+// that waits at the end of the turn is handed over there and the turn continues; a request that
+// outlives the gate's limit is denied with a text that says so and closes.
+func TestInteractiveGateAndInbox(t *testing.T) {
+	if !InteractiveHarness(claudeHarness) {
+		t.Skip("the interactive mode is proven on Linux only")
+	}
+	build := buildACPFixture(t)
+	native := nativeFixture(t)
+	f := newRunnerFixture(t, build, 2, func(o *Options) {
+		o.StartGuard = startGuard
+		o.Env = append(o.Env, "PATH=/usr/bin:/bin")
+		o.Launch = func(context.Context, string, *linkv1.StartAgent) (adapterLaunch, error) { return native, nil }
+		o.nativeGateLimit = 2 * time.Second
+	})
+	dir := f.repo(t, "lead")
+	request := interactiveRequest()
+	request.AgentId, request.ResolvedPath, request.Goal = runnerAgent, dir, "Say hello"
+	f.admit(t, &linkv1.Command{Id: runnerStart, Action: &linkv1.Command_StartAgent{StartAgent: request}}, nil).require(t, runnerDone)
+	waitRow(t, f, "the goal's TurnEnded", func(e *linkv1.Event) bool { return e.GetTurnEnded().GetTurn() == 1 })
+	home, err := agentHarnessHome(f.root, runnerAgent)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	asked := func(number uint64) *linkv1.RequestAsked {
+		t.Helper()
+		return waitRow(t, f, "a RequestAsked", func(e *linkv1.Event) bool { return e.GetRequestAsked().GetRequest() == number }).GetRequestAsked()
+	}
+	answer := func(number uint64, decision linkv1.RequestDecision) *runnerAction {
+		return f.admit(t, &linkv1.Command{Id: "answer-" + decision.String() + string(rune('0'+number)), Action: &linkv1.Command_AnswerRequest{
+			AnswerRequest: &linkv1.AnswerRequest{AgentId: runnerAgent, StartId: runnerStart, Request: number,
+				Answer: &linkv1.AnswerRequest_Decision{Decision: decision}},
+		}}, nil)
+	}
+	steer := func(turn, item uint64, text string) *runnerAction {
+		t.Helper()
+		action := f.admit(t, &linkv1.Command{Id: "steer-" + text, Action: &linkv1.Command_Steer{Steer: &linkv1.Steer{
+			AgentId: runnerAgent, StartId: runnerStart, Turn: turn, Item: item, Text: text, SteerOnly: true,
+		}}}, nil)
+		deadline := time.Now().Add(10 * time.Second)
+		for {
+			h := f.runner.hookStateOf(runnerStart)
+			h.mu.Lock()
+			waiting := len(h.inbox)
+			h.mu.Unlock()
+			if waiting == 1 {
+				return action
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("the steered message never waited in the inbox")
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
+	outputs := func(event string) []string {
+		t.Helper()
+		data, _ := os.ReadFile(filepath.Join(home, "fake-outputs.jsonl"))
+		var seen []string
+		scanner := bufio.NewScanner(bytes.NewReader(data))
+		for scanner.Scan() {
+			var row struct{ Event, Output string }
+			if json.Unmarshal(scanner.Bytes(), &row) == nil && row.Event == event {
+				seen = append(seen, row.Output)
+			}
+		}
+		return seen
+	}
+	index := func(match func(*linkv1.Event) bool) int {
+		return slices.IndexFunc(f.reports.snapshot(), match)
+	}
+	// prompt types a prompt once the program waits for one: a turn's end precedes its idle report.
+	prompt := func(turn uint64, text string) {
+		t.Helper()
+		deadline := time.Now().Add(10 * time.Second)
+		for {
+			f.runner.mu.Lock()
+			l := f.runner.leads[runnerStart]
+			idle := l != nil && l.native != nil && l.native.idleLocked()
+			f.runner.mu.Unlock()
+			if idle {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("the program did not become idle")
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		f.prompt(t, runnerStart, turn, text).require(t, runnerDone)
+	}
+
+	// An allowed call, with a message that arrives after it.
+	prompt(2, "ASK first")
+	first := asked(1)
+	permission := first.GetPermission()
+	if first.GetTurn() != 2 || permission.GetAction() != linkv1.RequestAction_REQUEST_ACTION_EXECUTE || permission.GetCommand() != "make check" {
+		t.Fatalf("the first request is %v", first)
+	}
+	notes := steer(2, 3, "Also update the notes.")
+	answer(1, linkv1.RequestDecision_REQUEST_DECISION_ALLOW).require(t, runnerDone)
+	notes.require(t, runnerDone)
+	waitRow(t, f, "the second turn's end", func(e *linkv1.Event) bool { return e.GetTurnEnded().GetTurn() == 2 })
+	steered := index(func(e *linkv1.Event) bool {
+		return e.GetMessageDelivered().GetItem() == 3 &&
+			e.GetMessageDelivered().GetOutcome() == linkv1.MessageDeliveryOutcome_MESSAGE_DELIVERY_OUTCOME_STEERED
+	})
+	if steered < 0 || steered > index(func(e *linkv1.Event) bool { return e.GetTurnEnded().GetTurn() == 2 }) {
+		t.Fatalf("the message was not steered before the turn's end: %v", f.reports.snapshot())
+	}
+	if got := outputs("PermissionRequest"); len(got) != 1 || !strings.Contains(got[0], `"behavior":"allow"`) {
+		t.Fatalf("the permission hook printed %q", got)
+	}
+	if got := outputs("PostToolUse"); len(got) != 1 || !strings.Contains(got[0], "additionalContext") || !strings.Contains(got[0], "Also update the notes.") {
+		t.Fatalf("the hook after the tool call printed %q", got)
+	}
+
+	// A denied call, with a message that waits until the end of the turn.
+	prompt(4, "ASK second")
+	asked(2)
+	tests := steer(4, 5, "Run the tests too.")
+	answer(2, linkv1.RequestDecision_REQUEST_DECISION_DENY).require(t, runnerDone)
+	tests.require(t, runnerDone)
+	ended := waitRow(t, f, "the fourth turn's end", func(e *linkv1.Event) bool { return e.GetTurnEnded().GetTurn() == 4 }).GetTurnEnded()
+	if ended.GetOutcome() != linkv1.TurnOutcome_TURN_OUTCOME_FINISHED {
+		t.Fatalf("the continued turn ended with %v", ended)
+	}
+	if got := outputs("PermissionRequest"); len(got) != 2 || !strings.Contains(got[1], `"behavior":"deny"`) || !strings.Contains(got[1], nativeDeniedText) {
+		t.Fatalf("the permission hook printed %q", got)
+	}
+	stops := outputs("Stop")
+	if len(stops) < 3 || !strings.Contains(stops[len(stops)-2], `"decision":"block"`) ||
+		!strings.Contains(stops[len(stops)-2], "Run the tests too.") || stops[len(stops)-1] != "" {
+		t.Fatalf("the Stop hooks printed %q", stops)
+	}
+	if outputs := outputs("PostToolUse"); len(outputs) != 1 {
+		t.Fatalf("a denied call ran its hook after the tool call: %q", outputs)
+	}
+
+	// A request that outlives the gate's limit.
+	prompt(6, "ASK third")
+	asked(3)
+	waitRow(t, f, "the third request's close", func(e *linkv1.Event) bool { return e.GetRequestClosed().GetRequest() == 3 })
+	waitRow(t, f, "the sixth turn's end", func(e *linkv1.Event) bool { return e.GetTurnEnded().GetTurn() == 6 })
+	if got := outputs("PermissionRequest"); len(got) != 3 || !strings.Contains(got[2], `"behavior":"deny"`) ||
+		!strings.Contains(got[2], "time limit of 2 seconds") {
+		t.Fatalf("the expired request printed %q", got)
+	}
+	answer(3, linkv1.RequestDecision_REQUEST_DECISION_ALLOW).require(t, linkv1.CommandOutcome_COMMAND_OUTCOME_FAILED)
+
+	// A message for a turn that does not run stays with the server.
+	f.admit(t, &linkv1.Command{Id: "steer-idle", Action: &linkv1.Command_Steer{Steer: &linkv1.Steer{
+		AgentId: runnerAgent, StartId: runnerStart, Turn: 6, Item: 7, Text: "Later.", SteerOnly: true,
+	}}}, nil).require(t, runnerDone)
+	if index(func(e *linkv1.Event) bool { return e.GetMessageDelivered().GetItem() == 7 }) >= 0 {
+		t.Fatal("a message for an ended turn was reported as delivered")
+	}
+
+	f.stop(t, runnerAgent, runnerStart).require(t, runnerDone)
+	waitRow(t, f, "AgentEnded", func(e *linkv1.Event) bool { return e.GetAgentEnded() != nil })
+}
