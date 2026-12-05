@@ -507,19 +507,6 @@ What must hold: each of these calls gives up after a time limit, and the dialog 
 Where: `change` in `src/frontend/src/server/settings.ts` and in `src/frontend/src/server/workflows.ts`; `projectCall` in `src/frontend/src/server/sync.ts`; `ConfirmDialog` in `src/frontend/src/ui.tsx`.
 It does not block the move.
 
-## 1924. Two deploy checks fail on the base branch
-
-Found on 2026-12-04 by the host run of the deploy checks for issue 1663. State: open, the fix is planned for a builder of the deploy tests.
-Both checks fail on the base commit `2014284e` too, so the launcher change of issue 1663 did not cause the failures.
-Three cases of `deploy/test/stack-up.sh` expect that the copied root certificate is the only file in the state folder: `up_prints_the_https_address_and_copies_only_the_root`, `up_retries_the_root_copy` and `up_fails_when_the_root_cannot_be_copied`.
-`prepare_website_start` in `deploy/up.sh` also writes `website-admin.key` into that folder, so the three cases fail.
-`deploy/test/sprint4-compose.sh` fails in its database phase.
-`s4_selected_settings` in `deploy/test/sprint4-fixture.sh` requires an empty `LGTM_WEBSITE_ADMIN_FILE`, and the launcher exports that variable.
-This pass confirmed both causes by reading, and it did not run the checks.
-What must hold: both checks know the website's administration key, and they pass on the base branch.
-Where: `deploy/up.sh`; `deploy/test/stack-up.sh`; `deploy/test/sprint4-fixture.sh`; `deploy/test/sprint4-compose.sh`.
-It does not block the move.
-
 ## 1925. The macOS launch agent restarts a client that refuses its store
 
 Found on 2026-12-04 by the fix of issue 1696. State: open.
@@ -642,6 +629,18 @@ A repository with a folder therefore has no button for its removal.
 The four refusals of the removal, for a preview, a terminal, an action run or a test run that has not ended, cannot show on a screen.
 What must hold: the repository's Settings tab has a removal action with a confirmation, which calls the removal and shows the server's refusal sentence.
 Where: `RealRepoSetup` in `src/frontend/src/screens/service.tsx`; `untrackRepository` in `src/frontend/src/server/repositories.ts`; `UntrackRepository` in `src/server/internal/projects/track.go`.
+It does not block the move.
+
+## 1937. The paired check of Cursor's fast models finds no Harness button in the New project dialog
+
+Found on 2026-12-05 by the run of every paired check on the joined tree of the interactive mode. State: open.
+`TestCursorPairedFastModels` in `src/linktest/harnesses_cursor_test.go` opens the New project dialog in a browser against the real server.
+It waits 10 seconds for a button named Harness in that dialog, and the button does not appear.
+The check fails in the same way on the base commit `5676ded3`, so the join did not cause it.
+The check needs the built website, so a run without `LGTM_TEST_POOL_SITE` never reached this step.
+This pass did not find out whether the dialog or the check is wrong.
+What must hold: the check passes, or it names the control that the dialog has today.
+Where: `TestCursorPairedFastModels` in `src/linktest/harnesses_cursor_test.go`; `RealNewProject` in `src/frontend/src/dialogs.tsx`; `src/frontend/src/project-lead.tsx`.
 It does not block the move.
 
 ## Waits for the owner

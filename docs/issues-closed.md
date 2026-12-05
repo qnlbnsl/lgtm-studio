@@ -25916,3 +25916,18 @@ Where: `confirm` in `src/frontend/src/actions.ts`; `ConfirmDialog` in `src/front
 It did not block the move.
 
 State: closed on 2026-12-04 as fixed, in commit `21bc0bde` on the trial branch. `confirm()` passes both options on, and the dialog stays open with its pending label until the reply and then closes, also when the caller reported an error. The check `restart stays pending until either reply and closes after it` in `src/frontend/e2e/settings.spec.ts` holds the reply to Restart, once accepted and once refused. Issue 1923 holds the missing time limit of these calls.
+
+## 1924. Two deploy checks fail on the base branch
+
+Found on 2026-12-04 by the host run of the deploy checks for issue 1663. State: open, the fix is planned for a builder of the deploy tests.
+Both checks fail on the base commit `2014284e` too, so the launcher change of issue 1663 did not cause the failures.
+Three cases of `deploy/test/stack-up.sh` expect that the copied root certificate is the only file in the state folder: `up_prints_the_https_address_and_copies_only_the_root`, `up_retries_the_root_copy` and `up_fails_when_the_root_cannot_be_copied`.
+`prepare_website_start` in `deploy/up.sh` also writes `website-admin.key` into that folder, so the three cases fail.
+`deploy/test/sprint4-compose.sh` fails in its database phase.
+`s4_selected_settings` in `deploy/test/sprint4-fixture.sh` requires an empty `LGTM_WEBSITE_ADMIN_FILE`, and the launcher exports that variable.
+This pass confirmed both causes by reading, and it did not run the checks.
+What must hold: both checks know the website's administration key, and they pass on the base branch.
+Where: `deploy/up.sh`; `deploy/test/stack-up.sh`; `deploy/test/sprint4-fixture.sh`; `deploy/test/sprint4-compose.sh`.
+It does not block the move.
+
+State: closed on 2026-12-05 as fixed, in commit `b0e16b22`. The launcher stays as it is, because it keeps the key in the state folder on purpose. The three cases of `deploy/test/stack-up.sh` require the copied root and the key, and no other file, and `deploy/test/sprint4-fixture.sh` accepts the key file in its own state folder with the matching digest. Both checks ran once on the joined tree and passed.
