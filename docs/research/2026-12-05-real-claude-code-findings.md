@@ -439,6 +439,82 @@ The owner's answer was then given in that dialog.
 
 **What this means for LGTM Studio's code.** The keeper can learn of an allow in the terminal from `PostToolUse`. It cannot learn of a refusal from any hook, which is issue 1970. An answer in the dialog does not end the waiting hook, so the hook's end tells the keeper nothing.
 
+## Added on 2026-12-05: the delivery receipt of issue 1992
+
+The check `receipt_probe` answered four questions about the receipt of a delivery.
+The check `keeper_receipt` then proved the receipt in the keeper's own form.
+Both checks ran on the pinned program 2.1.331 in the same network namespace as the other checks.
+The probe used marker lines of the form `[r 7f3a9c2e]`.
+The keeper uses the form `[lgtm 7f3a9c2e]`.
+
+### When the program assigns a prompt's identifier, and where the keeper reads it first
+
+**At idle.**
+
+- The `UserPromptSubmit` hook fires 0.03 to 0.06 seconds after Enter.
+- Its `prompt_id` is the identifier of the turn.
+- The transcript's `user` record of the prompt follows about 0.1 seconds after the hook.
+- That record carries the same identifier as `promptId`, with `promptSource: "typed"`.
+- The turn's Stop carries the same identifier.
+- So the hook is the first place where the keeper can read the identifier.
+
+**Queued behind a running turn.**
+
+- The program fires the `UserPromptSubmit` hook at once.
+- That hook carries the identifier of the running turn, not an identifier of the queued prompt.
+- About 0.12 seconds later the transcript holds a `queue-operation` record with `operation: "enqueue"` and the text.
+
+**Queued, with no tool call in the running turn.**
+
+- At the running turn's end, the transcript holds a `queue-operation` record with `operation: "dequeue"` and no text.
+- A `user` record of the prompt follows, with `promptSource: "queued"` and a new `promptId`.
+- A second Stop follows, with that new identifier.
+- No second prompt hook fires.
+
+**Queued, with a tool call in the running turn.**
+
+- At the tool's result, the transcript holds a `queue-operation` record with `operation: "remove"` and `reason: "absorbed_mid_turn"`.
+- It also holds an `attachment` record whose `attachment.type` is `queued_command` and whose `attachment.prompt` is the text.
+- Only one Stop fires, with the running turn's identifier.
+
+**Two queued prompts.**
+
+- The program runs both prompts in one turn and one request.
+- The transcript holds one `user` record for each prompt, each with its own `promptId`.
+- One Stop follows, with the identifier of the last prompt.
+
+**A queued prompt, and Escape on the running turn.**
+
+- The queued prompt runs at once as a turn of its own, with a new identifier.
+- No Stop fires for the interrupted turn.
+- The program does not put the queued prompt back into the editor.
+
+**What this means.** At idle, only the text can tell the keeper's hook from a hook of the owner with the same text. For a queued prompt, the hook carries another turn's identifier. The program's identifier alone therefore cannot bind a delivery with certainty.
+
+### Whether a prompt hook can change what the model receives
+
+- `additionalContext` reaches the model as a system message, `UserPromptSubmit hook additional context: …`.
+- Plain standard output reaches the model as `UserPromptSubmit hook success: …`.
+- The program ignores unknown fields, such as `updatedPrompt` or `prompt`, and sends the original prompt.
+- `decision: "block"` with `suppressOriginalPrompt` sends no request and fires no Stop. The prompt stays in the editor.
+
+**What this means.** A hook can add to what the model receives, or block the prompt. It cannot remove a line from the prompt.
+
+### Whether a bracketed marker line stays byte for byte
+
+- The marker line stayed byte for byte in the prompt hook, in the `user` record and in the request to the model.
+- That held for a marker on a line of its own, at the start of a typed line, and inside the `<pasted_content>` wrapper of a five-line paste.
+- The `last-prompt` record joins the lines with a space, so the keeper does not read it.
+
+### The keeper's form, proven
+
+The check `keeper_receipt` typed two kinds of delivery in the keeper's form, each as one bracketed paste with a new marker.
+
+- **At idle**, the prompt hook named the marker line once. Its identifier was the identifier of the `user` record and of the turn's Stop.
+- **Two deliveries queued behind a running turn** each had a prompt hook with the running turn's identifier. Each then had a `user` record with `promptSource: "queued"` and an identifier of its own. The last Stop named the identifier of the second delivery.
+
+The check `keeper_forms` typed each message of question 17 in the keeper's new form, with the marker line first. Each reached the model as an ordinary prompt, with one prompt hook, and none ran as a command. The marker line therefore replaces the earlier first line `Message:`.
+
 ## Needs a real sign-in
 
 1. **What the auto mode asks.** The record of the model's answer names a classifier on the service's side. The smallest run is one prompt in the mode `auto` that asks for one risky Bash command, with the `PermissionRequest` hook recording.

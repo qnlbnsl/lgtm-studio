@@ -131,6 +131,37 @@ The six decisions above.
 4. **Rule 20, the chat page keeps the thread.** The thread is the agent's history, and it continues when the type changes.
 5. **Rule 23, a request that outlives the hook is denied.** The other choice was to let the program show its own dialog.
 
+## Delivery receipt
+
+This section was added on 2026-12-05 for issues 1992 to 1995 and 1999.
+The runs behind it are in `docs/research/2026-12-05-real-claude-code-findings.md`, in the section on the delivery receipt.
+
+**Why a receipt is needed.** The keeper types a message of the server into the program's editor and writes the Return. The owner can type the same text at the same time. The program's identifier of a prompt cannot tell the two apart. At idle the program chooses the identifier. A queued prompt's hook carries the identifier of the running turn.
+
+**The marker.**
+
+- The keeper makes a new marker for each typing of a message.
+- A marker is eight hexadecimal digits from the operating system's random source.
+- The keeper types the marker as the first line of the message, in the form `[lgtm 7f3a9c2e]`.
+- The message's text follows on the next line, and the whole is one bracketed paste.
+- A prompt hook cannot remove a line from a prompt, so the model sees the marker line.
+- The marker line also makes a text that begins with `!` or `/` an ordinary prompt.
+
+**What counts as a receipt.**
+
+- At idle, the receipt is the prompt hook that names the marker as one of its lines. The keeper binds the program's identifier from that hook.
+- A queued delivery's prompt hook only says that the program queued it.
+- The receipt of a queued delivery is the transcript's `user` record that names its marker. That record carries the delivery's own identifier.
+- When a tool result takes a queued delivery into the running turn, the receipt is the transcript's `queued_command` record that names its marker.
+
+**The rules.**
+
+1. A prompt is the keeper's exactly when a receipt names a delivery whose Return the keeper wrote. Every other prompt is the owner's, also one with the same text.
+2. The write of the Return and the handling of a hook happen in one order. A hook that names the marker of a delivery whose Return is being written waits for the write's result.
+3. A delivery is reported as begun only on its receipt. A tool result, a Stop of the owner or a turn's end begins no delivery.
+4. Several queued deliveries that the program runs in one turn each bind the identifier of their own record. Each ends with that turn.
+5. A delivery without a receipt is reported as withheld. The server keeps it waiting and sends it again with the line of a possible repeat. It sends it again at most twice. The third withholding settles it as not delivered, with the note that says so.
+
 ## What this design leaves open
 
 - **Other harnesses and macOS.** The transcript reader and the screen rules are written for one harness behind an interface. Codex and macOS follow when Claude Code on Linux is proven.
