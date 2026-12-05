@@ -19,7 +19,7 @@ func TestShippedTeamLeadInstructions(t *testing.T) {
 		t.Fatalf("The team lead's instructions start with %q, want its own file.", got.Text[:min(len(got.Text), 80)])
 	}
 	for _, tool := range []string{
-		"start_worker", "message_worker", "read_worker", "stop_worker", "list_workers",
+		"start_worker", "message_worker", "read_worker", "stop_worker", "list_workers", "answer_worker",
 		"update_sprint", "move_sprint", "add_tasks", "update_task", "assign_task",
 		"list_tasks", "read_task", "post", "read_posts",
 	} {

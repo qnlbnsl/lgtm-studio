@@ -134,9 +134,9 @@ type RequestOutcome int32
 
 const (
 	RequestOutcome_REQUEST_OUTCOME_UNSPECIFIED RequestOutcome = 0
-	// The owner allowed it once.
+	// The owner, or a worker's lead, allowed it once. RequestAnswer.by names who.
 	RequestOutcome_REQUEST_OUTCOME_ALLOWED RequestOutcome = 1
-	// The owner denied it once.
+	// The owner, or a worker's lead, denied it once. RequestAnswer.by names who.
 	RequestOutcome_REQUEST_OUTCOME_DENIED RequestOutcome = 2
 	// A standing rule allowed it.
 	RequestOutcome_REQUEST_OUTCOME_ALLOWED_BY_RULE RequestOutcome = 3
@@ -236,6 +236,8 @@ const (
 	RequestAnswerer_REQUEST_ANSWERER_RULE RequestAnswerer = 2
 	// The agent's effective level answered.
 	RequestAnswerer_REQUEST_ANSWERER_LEVEL RequestAnswerer = 3
+	// The lead that started the worker answered, once, within the lead's own level. Issue 1904.
+	RequestAnswerer_REQUEST_ANSWERER_LEAD RequestAnswerer = 4
 )
 
 // Enum value maps for RequestAnswerer.
@@ -245,12 +247,14 @@ var (
 		1: "REQUEST_ANSWERER_OWNER",
 		2: "REQUEST_ANSWERER_RULE",
 		3: "REQUEST_ANSWERER_LEVEL",
+		4: "REQUEST_ANSWERER_LEAD",
 	}
 	RequestAnswerer_value = map[string]int32{
 		"REQUEST_ANSWERER_UNSPECIFIED": 0,
 		"REQUEST_ANSWERER_OWNER":       1,
 		"REQUEST_ANSWERER_RULE":        2,
 		"REQUEST_ANSWERER_LEVEL":       3,
+		"REQUEST_ANSWERER_LEAD":        4,
 	}
 )
 
@@ -2681,12 +2685,13 @@ const file_lgtm_v1_requests_proto_rawDesc = "" +
 	"\x12$\n" +
 	" REQUEST_OUTCOME_CLIENT_RESTARTED\x10\v\x12!\n" +
 	"\x1dREQUEST_OUTCOME_NOT_DELIVERED\x10\f\x12\"\n" +
-	"\x1eREQUEST_OUTCOME_NO_ACTIVE_TURN\x10\r*\x86\x01\n" +
+	"\x1eREQUEST_OUTCOME_NO_ACTIVE_TURN\x10\r*\xa1\x01\n" +
 	"\x0fRequestAnswerer\x12 \n" +
 	"\x1cREQUEST_ANSWERER_UNSPECIFIED\x10\x00\x12\x1a\n" +
 	"\x16REQUEST_ANSWERER_OWNER\x10\x01\x12\x19\n" +
 	"\x15REQUEST_ANSWERER_RULE\x10\x02\x12\x1a\n" +
-	"\x16REQUEST_ANSWERER_LEVEL\x10\x03*j\n" +
+	"\x16REQUEST_ANSWERER_LEVEL\x10\x03\x12\x19\n" +
+	"\x15REQUEST_ANSWERER_LEAD\x10\x04*j\n" +
 	"\x0fRequestDecision\x12 \n" +
 	"\x1cREQUEST_DECISION_UNSPECIFIED\x10\x00\x12\x1a\n" +
 	"\x16REQUEST_DECISION_ALLOW\x10\x01\x12\x19\n" +

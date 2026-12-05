@@ -798,7 +798,7 @@ Where: `src/client/internal/runner/guard_journal_read_test.go`, line 51, and the
 
 ## 1904. A lead is not told that its worker waits for the owner's answer
 
-Found on 2026-12-04 by reading the server, after two builders of the Herdr run waited unnoticed at a permission prompt. State: open, decided by the owner on 2026-12-04, first part built on 2026-12-04.
+Found on 2026-12-04 by reading the server, after two builders of the Herdr run waited unnoticed at a permission prompt. State: open, decided by the owner on 2026-12-04, built on 2026-12-04, waits for the owner to confirm the readings below.
 A worker's permission request reaches the owner on the website and as a notification.
 Its lead hears nothing, because a lead hears only of a worker's turn end, its end and its stall.
 The stall watch skips a worker with an open request, so the stall notice does not come either.
@@ -813,8 +813,30 @@ The owner decided on 2026-12-04 what must hold:
 - **The owner gets reminders of a request that stays open,** through ntfy or email, and a reminder counts the waiting requests in one notification.
 
 The first part is built: `list_workers` and `read_worker` show a waiting worker, what it asked and who must answer, and a lead gets one notice that names all its waiting workers 2 minutes after the first wait began and again every 15 minutes while one still waits.
-Until a lead can answer requests, the notice covers requests that only the owner can answer, so that the lead knows why its worker stopped.
-The lead's answers and the owner's reminders are not built.
+
+The second part is built on branch `wt/i1904b`, task `i1904b`:
+
+- **The lead's tool `answer_worker`** allows or denies, once, an open permission request of the lead's own worker, by the request's identifier. The project lead, a team lead and the agent of a repository have it.
+- **An allow is accepted** only when the lead's own level would do the same action without asking, no denying rule of the project matches the request, and the worker's own level still allows it. Otherwise the lead is refused, and the request stays open for the owner.
+- **A deny is always accepted** for a request of reading, changing files, running a command, reaching a host or calling a tool.
+- **A question, and a request of the action Mode, Sandbox or personal file,** stay with the owner. The lead is refused for them.
+- **The first answer counts,** whether it is the lead's or the owner's, and an answer makes no standing rule.
+- **The request's record names the lead as the answerer,** and the owner's card says "Allowed once by the lead." or "Denied once by the lead.".
+- **`list_workers` and `read_worker` name every open request** of a waiting worker with its identifier and its answerer: `lead` when the lead may allow it, and `owner` otherwise.
+- **The notice to a lead counts only the requests that it can answer.** A request that only the owner can answer sends the lead no notice. This replaces the stopgap of the first part.
+- **The owner's reminders** go through the carriers of notifications. The first comes 15 minutes after the oldest open request opened, and the next every 60 minutes after the last one while a request stays open. One reminder counts the waiting agents, as in "3 agents wait for an answer.", and links to the home page. It is made as an approval when a permission request is open, and otherwise as a question, so the settings of those two events turn it off. Quiet hours hold it, and their end sends only the newest reminder. Both times are limits of the server that tests set, and there is no setting screen.
+
+The level rule that the build uses reads the levels as follows:
+
+- Read only and Ask before every change read the files of the worker's folder without asking.
+- Edit without asking and Automatic review also change the files of the worker's folder without asking.
+- Automatic review does not count as running a command without asking, because some harnesses send a command to a reviewer or to the owner at that level.
+- Full access does every action without asking, also outside the worker's folder.
+
+What is left:
+
+- The owner confirms the level rule above, and the choices of the reminders: the event that a reminder is made as, the route to the home page, and that a request opened after a reminder waits for the next repeat when an older request is still open.
+- No check runs a real harness with `answer_worker`. The paired check `TestLeadAnswersItsWaitingWorker` plays the lead and the worker with the stand-in.
 
 A reading of the review session, which the owner has not confirmed: a lead's answer allows or denies once and makes no standing rule; a denying rule of the owner still wins; a request of the action Mode or Sandbox stays with the owner; and a request that a lead leaves unanswered also stays open for the owner.
 The orchestrating session chose the open points on 2026-12-04, and the owner has not confirmed them:
@@ -823,8 +845,7 @@ The orchestrating session chose the open points on 2026-12-04, and the owner has
 - **The first reminder** goes to the owner 15 minutes after a request opened and stayed open.
 - **A later reminder** follows every 60 minutes while a request stays open. Quiet hours hold a reminder as they hold any notification that is not urgent.
 
-The lead's answers and the owner's reminders are in build as task `i1904b`.
-Where: `WorkerChangeKind` in `src/server/internal/agents/workers.go`, `newStall` in `src/server/internal/agents/stall_watch.go`, `WorkerState` in `src/contracts/proto/lgtm/link/v1/tools.proto`, the sources of `src/server/internal/notify/notifier.go`, and the rules "A worker never gets more than its lead" and "The stall of a worker" in `docs/specs/2026-12-01-permissions-design.md`.
+Where: `WorkerChangeKind` in `src/server/internal/agents/workers.go`, `newStall` in `src/server/internal/agents/stall_watch.go`, `WorkerState` in `src/contracts/proto/lgtm/link/v1/tools.proto`, the sources of `src/server/internal/notify/notifier.go`, the rules "A worker never gets more than its lead" and "The stall of a worker" in `docs/specs/2026-12-01-permissions-design.md`, `src/server/internal/requests/lead_answer.go`, and `src/server/internal/notify/reminders.go`.
 It does not block the move.
 
 ## 1913. No check starts the real Claude Code program in the interactive mode

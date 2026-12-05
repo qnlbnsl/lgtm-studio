@@ -35,9 +35,9 @@ type RequestHooks struct {
 	// WorkerLevel returns the worker level of the permission settings, which a worker gets when its
 	// lead names no level. The lead's effective level caps it.
 	WorkerLevel func(ctx context.Context, tx *store.Tx) (webv1.PermissionLevel, error)
-	// Waits returns the oldest open request of each of the agents that has one, with the number of
-	// its open requests. list_workers, read_worker and the wait notices read it. Issue 1904.
-	Waits func(ctx context.Context, q machines.Querier, agentIDs []string) (map[string]RequestWait, error)
+	// Waits returns the open requests of each of the agents that has one, oldest first, with who
+	// may answer each. list_workers, read_worker and the wait notices read it. Issue 1904.
+	Waits func(ctx context.Context, q machines.Querier, agentIDs []string) (map[string][]RequestWait, error)
 }
 
 // RegisterRequestHooks installs the hooks of the Requests part. Call it once, before the server

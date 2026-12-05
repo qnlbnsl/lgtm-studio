@@ -12,7 +12,7 @@ import (
 func TestShippedInstructionsListTheBoardTools(t *testing.T) {
 	library := Library{}
 	leadTools := []string{
-		"start_worker", "message_worker", "read_worker", "stop_worker", "list_workers",
+		"start_worker", "message_worker", "read_worker", "stop_worker", "list_workers", "answer_worker",
 		"plan_sprint", "update_sprint", "move_sprint", "add_tasks", "update_task", "assign_task",
 		"list_tasks", "read_task", "post", "read_posts",
 	}

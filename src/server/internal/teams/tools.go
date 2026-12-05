@@ -245,6 +245,7 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 		result := &linkv1.ReadWorkerResult{
 			State: summaryState(worker), Branch: worker.Branch, Folder: worker.Folder,
 			LastAnswer: answer, LastAnswerCut: cut, Wait: workerWait(worker.Wait),
+			Requests: workerRequests(worker.Requests),
 		}
 		if worker.ActiveTurn != nil && *worker.ActiveTurn > 0 {
 			result.ActiveTurn = proto.Uint64(uint64(*worker.ActiveTurn))
@@ -274,6 +275,9 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 			result.Workers = append(result.Workers, workerSummary(worker))
 		}
 		return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_ListWorkers{ListWorkers: result}}, nil
+
+	case *linkv1.CallToolRequest_AnswerWorker:
+		return p.answerWorker(ctx, tx, machineID, leadID, tool.AnswerWorker)
 
 	default:
 		// Link admits only the tools of the contract, so this is a request that Link would have refused.
@@ -317,7 +321,7 @@ func workerRole(role webv1.AgentRole) linkv1.WorkerRole {
 func workerSummary(worker agents.Worker) *linkv1.WorkerSummary {
 	return &linkv1.WorkerSummary{
 		WorkerId: worker.ID, Name: worker.Name, Role: workerRole(worker.Role), State: summaryState(worker),
-		Wait: workerWait(worker.Wait),
+		Wait: workerWait(worker.Wait), Requests: workerRequests(worker.Requests),
 	}
 }
 
@@ -341,8 +345,17 @@ func workerWait(wait *agents.RequestWait) *linkv1.WorkerWait {
 	}
 	return &linkv1.WorkerWait{
 		Kind: kind, Action: wait.Action, Text: wait.Text, Answerer: wait.Answerer,
-		AskedAt: timestamppb.New(wait.AskedAt), OpenRequests: uint32(wait.Open),
+		AskedAt: timestamppb.New(wait.AskedAt), OpenRequests: uint32(wait.Open), RequestId: wait.ID,
 	}
+}
+
+// workerRequests are every open request of a waiting worker, with who may answer each. Issue 1904.
+func workerRequests(open []agents.RequestWait) []*linkv1.WorkerWait {
+	requests := make([]*linkv1.WorkerWait, 0, len(open))
+	for i := range open {
+		requests = append(requests, workerWait(&open[i]))
+	}
+	return requests
 }
 
 func workerState(state webv1.AgentState) linkv1.WorkerState {
@@ -441,6 +454,8 @@ type withParts struct {
 	grants LeadGrantReader
 	// personalFiles is the Labels part's request_personal_file. Stage 2, part 9, sprint J.
 	personalFiles PersonalFiles
+	// answers is the Requests part's answer_worker. Issue 1904.
+	answers WorkerAnswerer
 }
 
 type mockupTool func(context.Context, *store.Tx, string, *linkv1.CallToolRequest) (*linkv1.CallToolResponse, error)

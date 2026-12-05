@@ -288,6 +288,9 @@ func toolResult(response *linkv1.CallToolResponse) map[string]any {
 		if wait := read.GetWait(); wait != nil {
 			fields["wait"] = workerWaitValue(wait)
 		}
+		if requests := read.GetRequests(); len(requests) > 0 {
+			fields["requests"] = workerRequestsValue(requests)
+		}
 		value = fields
 	case *linkv1.CallToolResponse_StopWorker, *linkv1.CallToolResponse_StopProject:
 		value = map[string]any{"stop": "asked"}
@@ -321,6 +324,9 @@ func toolResult(response *linkv1.CallToolResponse) map[string]any {
 			if wait := worker.GetWait(); wait != nil {
 				fields["wait"] = workerWaitValue(wait)
 			}
+			if requests := worker.GetRequests(); len(requests) > 0 {
+				fields["requests"] = workerRequestsValue(requests)
+			}
 			workers = append(workers, fields)
 		}
 		value = map[string]any{"workers": workers}
@@ -330,7 +336,8 @@ func toolResult(response *linkv1.CallToolResponse) map[string]any {
 		message := response.ProtoReflect()
 		field := message.WhichOneof(message.Descriptor().Oneofs().ByName("result"))
 		if field == nil || !(boardTools[string(field.Name())] || projectTools[string(field.Name())] ||
-			testTools[string(field.Name())] || askTools[string(field.Name())] || mockupTools[string(field.Name())]) || field.Message() == nil {
+			testTools[string(field.Name())] || askTools[string(field.Name())] || mockupTools[string(field.Name())] ||
+			string(field.Name()) == answerWorkerTool) || field.Message() == nil {
 			return toolError("LGTM Studio's server returned no result.")
 		}
 		value = toolValue(message.Get(field).Message())
@@ -355,6 +362,9 @@ func workerWaitValue(wait *linkv1.WorkerWait) map[string]any {
 	}
 	if wait.GetAskedAt() != nil {
 		fields["asked_at"] = wait.GetAskedAt().AsTime().UTC().Format(time.RFC3339)
+	}
+	if wait.GetRequestId() != "" {
+		fields["request_id"] = wait.GetRequestId()
 	}
 	return fields
 }
@@ -477,7 +487,7 @@ func toolRequest(name string, raw json.RawMessage) (*linkv1.CallToolRequest, str
 	if boardTools[name] || mockupTools[name] {
 		return boardToolRequest(name, raw)
 	}
-	if projectTools[name] || testTools[name] || askTools[name] || name == proposeModelsTool {
+	if projectTools[name] || testTools[name] || askTools[name] || name == proposeModelsTool || name == answerWorkerTool {
 		request, refusal := boardToolRequest(name, raw)
 		if refusal == "" {
 			clearEmptyOptionalText(request.ProtoReflect())
@@ -687,6 +697,7 @@ func toolDefinitions() []map[string]any {
 		{"read_worker", object("Read a worker's state, its active turn, its failure, its branch and folder, and its last answer.", worker, "worker_id")},
 		{"stop_worker", object("Ask one of your workers to stop.", worker, "worker_id")},
 		{"list_workers", object("List your workers with their identifier, name, role and state, and what a waiting worker asked and who must answer it.", map[string]any{})},
+		answerWorkerDefinition(str, object),
 	}
 	// The tools of tests and ask_owner stand between the board's and the repository's, so that each
 	// set lists its tools in one order.
@@ -817,7 +828,7 @@ const proposeModelsTool = "propose_models"
 // project and plan tools. Every set has ask_owner, run_action and read_action_run.
 var (
 	leadAndRepositoryToolNames = []string{"start_worker", "message_worker", "read_worker", "stop_worker", "list_workers",
-		"plan_sprint", "update_sprint", "move_sprint", "add_tasks", "update_task", "assign_task",
+		answerWorkerTool, "plan_sprint", "update_sprint", "move_sprint", "add_tasks", "update_task", "assign_task",
 		"list_tasks", "read_task", "post", "read_posts", "write_end_result", "move_project",
 		"start_review_round", "close_review_round", "run_tests", "read_test_run", "ask_owner", "request_personal_file", "record_mocks", "reply_on_mockup", "run_action", "read_action_run", "openpencil"}
 	workerToolNames = []string{"list_tasks", "read_task", "claim_task", "finish_task", "post", "read_posts",

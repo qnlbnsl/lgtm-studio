@@ -358,7 +358,11 @@ ORDER BY d.at, n.id, d.carrier LIMIT $4 FOR UPDATE OF d SKIP LOCKED`, quiet,
 				return err
 			}
 			if !open {
-				if err := finishCarrier(ctx, tx, h.id, h.carrier, deliveryHeld, "The work closed during quiet hours.", now); err != nil {
+				reason := "The work closed during quiet hours."
+				if h.key == reminderKey {
+					reason = "A newer reminder replaced it, or no request waits."
+				}
+				if err := finishCarrier(ctx, tx, h.id, h.carrier, deliveryHeld, reason, now); err != nil {
 					return err
 				}
 				continue

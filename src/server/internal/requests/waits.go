@@ -2,9 +2,7 @@ package requests
 
 import (
 	"context"
-	"time"
 
-	"github.com/jackc/pgx/v5"
 	"google.golang.org/protobuf/proto"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -12,40 +10,34 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 )
 
-// Waits returns the oldest open request of each of the agents that has one, with the number of its
-// open requests and its short text as the website shows it. The Agents part screens the text and
-// names who must answer. Issue 1904.
-func (s *Service) Waits(ctx context.Context, q machines.Querier, agentIDs []string) (map[string]agents.RequestWait, error) {
-	rows, err := q.Query(ctx, `
-SELECT DISTINCT ON (agent_id) agent_id, kind, body, action, asked_at, count(*) OVER (PARTITION BY agent_id)
-FROM requests WHERE open AND agent_id = ANY ($1)
-ORDER BY agent_id, asked_at, id`, agentIDs)
+// Waits returns the open requests of each of the agents that has one, oldest first, with the
+// short text that the website shows and who may answer each: the worker's lead when its own level
+// lets it allow the request (see leadMayAllow), and the owner otherwise. The Agents part screens
+// the text and counts the requests. Issue 1904.
+func (s *Service) Waits(ctx context.Context, q machines.Querier, agentIDs []string) (map[string][]agents.RequestWait, error) {
+	rows, err := readStored(ctx, q, `WHERE q.open AND q.agent_id = ANY ($1) ORDER BY q.agent_id, q.asked_at, q.id`, agentIDs)
 	if err != nil {
 		return nil, err
 	}
-	type openRequest struct {
-		AgentID string
-		Kind    string
-		Body    []byte
-		Action  int16
-		AskedAt time.Time
-		Open    int64
-	}
-	open, err := pgx.CollectRows(rows, pgx.RowToStructByPos[openRequest])
-	if err != nil {
-		return nil, err
-	}
-	waits := make(map[string]agents.RequestWait, len(open))
-	for _, request := range open {
+	answerers := newLeadAnswerers()
+	waits := make(map[string][]agents.RequestWait, len(rows))
+	for _, request := range rows {
 		wait := agents.RequestWait{
-			Question: request.Kind == questionKind, Action: linkv1.RequestAction(request.Action),
-			AskedAt: request.AskedAt, Open: int(request.Open),
+			ID: request.id, Question: request.kind == questionKind, Action: linkv1.RequestAction(request.action),
+			AskedAt: request.askedAt, Answerer: linkv1.WorkerWaitAnswerer_WORKER_WAIT_ANSWERER_OWNER,
 		}
 		if wait.Question {
 			wait.Action = linkv1.RequestAction_REQUEST_ACTION_UNSPECIFIED
 		}
-		wait.Text = waitText(request.Kind, request.Body)
-		waits[request.AgentID] = wait
+		wait.Text = waitText(request.kind, request.body)
+		allow, err := answerers.mayAllow(ctx, q, request)
+		if err != nil {
+			return nil, err
+		}
+		if allow.ok() {
+			wait.Answerer = linkv1.WorkerWaitAnswerer_WORKER_WAIT_ANSWERER_LEAD
+		}
+		waits[request.agentID] = append(waits[request.agentID], wait)
 	}
 	return waits, nil
 }
