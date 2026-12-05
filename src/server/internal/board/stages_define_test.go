@@ -51,7 +51,13 @@ func TestNewProjectEntersItsFirstPhase(t *testing.T) {
 func (f *fixture) addProject(projectID, repositoryID, leadID string) {
 	f.t.Helper()
 	f.write("The project could not be stored", func(ctx context.Context, tx *store.Tx) error {
-		if _, err := tx.Exec(ctx, "INSERT INTO projects VALUES ($1, $2, 'm1', $3)", projectID, repositoryID, leadID); err != nil {
+		// The repository has its letters and the project its code, as the Projects part assigns them.
+		if _, err := tx.Exec(ctx, "INSERT INTO repositories VALUES ($1, 'NW') ON CONFLICT (id) DO NOTHING", repositoryID); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `
+INSERT INTO projects (id, repository_id, machine_id, lead_agent_id, code) VALUES ($1, $2, 'm1', $3, 'C07')`,
+			projectID, repositoryID, leadID); err != nil {
 			return err
 		}
 		_, err := tx.Exec(ctx, `
