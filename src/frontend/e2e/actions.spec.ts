@@ -256,6 +256,23 @@ actionsTest('Actions lists the action files, filters the runs by action, marks a
   expect(site.server.callsOf('listActions').map((c) => c.body)).toContainEqual({ projectId: 'ac-project' });
 });
 
+actionsTest('a run whose command errored and failed no test says Errored, and a failing test result says Failed (issue 1991)', async ({ page, site }) => {
+  await page.goto(`${site.origin}/#${root}/actions`);
+  await expect(runList(page).getByRole('button')).toHaveCount(2);
+  site.server.saveRun({
+    ...passedCheck, id: 'run-build-1', commit: '3333333ccccccc', state: RunState.FAILED, reason: 'The job Check errored.', createdAt: at(0), endedAt: at(0),
+    tests: undefined, jobs: [{ id: 'check', name: 'Check', state: RunState.FAILED, steps: [step('Build', RunState.FAILED, { exitCode: 7 })] }],
+  });
+  const build = runList(page).getByRole('button').filter({ hasText: '3333333' });
+  await expect(build).toContainText('Errored');
+  await expect(build).not.toContainText('Failed');
+  await expect(runList(page).getByRole('button').filter({ hasText: '2222222' }), 'A failing test result still says Failed.').toContainText('Failed');
+  await build.click();
+  await expect(detail(page).locator('header')).toContainText('Errored');
+  await expect(detail(page)).toContainText('The job Check errored.');
+  await expect(detail(page)).not.toContainText('Failed');
+});
+
 actionsTest('Run action starts a run with a request key, and its steps and log grow until it ends', async ({ page, site }) => {
   await page.goto(`${site.origin}/#${root}/actions`);
   await page.getByRole('button', { name: 'Run an action', ...exact }).click();

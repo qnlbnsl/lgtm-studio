@@ -35,7 +35,7 @@ const endResult = '/p/' + project.id + '/end-result';
 // The fixed sentences that the contract and the plan's copy table name for the notes and reasons of item 8.
 const promptRestored = "The machine's history was restored. This message may not have reached the agent.";
 const cancelUnconfirmed = "The machine's history was restored before cancellation could be confirmed.";
-const turnFailed = 'The agent failed before this turn could finish.';
+const turnFailed = 'The agent errored before this turn could finish.';
 const agentStopped = 'The agent stopped. Some output may be missing.';
 const permissionRefused = "The agent's permission request was refused.";
 const startRestored = "The machine's history was restored before the start could be confirmed.";
@@ -459,7 +459,7 @@ transcriptTest('restore effects stay with their action', async ({ page, rig }) =
     });
     await threadSnapshot(peer, 0, 2n, [goal, note(2n, 1n, ThreadNoteKind.AGENT_FAILED, 2n)]);
     await expect(region(page).getByText(startRestored, exact), 'The failed composer gives the reason.').toBeVisible();
-    await expect(region(page).getByText(lead.name + ' failed to start.', exact)).toBeVisible();
+    await expect(region(page).getByText(lead.name + ' errored while starting.', exact)).toBeVisible();
     await expect(shows(page, 'Errored')).toBeVisible();
     await inOrder(page, [project.goal, turnFailed], 'The failure note sits on the goal that began the turn.');
     await controlsClosed(page);

@@ -356,11 +356,13 @@ func TestCursorPairedFastModels(t *testing.T) {
 	f.browser(t, "Only offered models appear in New Project", `
   await page.evaluate((machine) => window.lgtm.act.openDialog({ type: 'new-project', machine }), process.env.CURSOR_FIXTURE_MACHINE);
   const dialog = page.getByRole('dialog', { name: 'New project', ...exact });
-  const harness = dialog.getByRole('button', { name: 'Harness', ...exact });
+  // A value picker is named by its shown value followed by the name of its setting.
+  const harness = dialog.getByRole('button', { name: / \(Harness\)$/ });
   await harness.click();
   await page.getByRole('menuitemradio', { name: 'Cursor', ...exact }).click();
-  await expect(dialog.getByRole('button', { name: 'Effort', ...exact })).toBeDisabled();
-  await dialog.getByRole('button', { name: 'Model', ...exact }).click();
+  await expect(harness).toHaveAccessibleName('Cursor (Harness)');
+  await expect(dialog.getByRole('button', { name: 'Effort (Effort)', ...exact })).toBeDisabled();
+  await dialog.getByRole('button', { name: 'Model (Model)', ...exact }).click();
   await expect(page.getByRole('menuitemradio')).toHaveText(JSON.parse(process.env.CURSOR_OFFERED_MODELS));
   for (const forbidden of JSON.parse(process.env.CURSOR_FAST_MODELS)) {
     await expect(page.getByRole('menuitemradio', { name: forbidden, ...exact })).toHaveCount(0);

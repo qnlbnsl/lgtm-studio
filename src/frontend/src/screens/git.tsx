@@ -230,7 +230,7 @@ const DIFFS = {
   bell: `@@ -9 +9 @@ export function Bell({ requests }: BellProps) {
    const open = requests.filter((r) => r.status === 'open');
 -  const count = open.length + requests.filter((r) => r.kind === 'failed').length;
-+  // A failed start is already an open request. Counting it again doubled the bell.
++  // An errored start is already an open request. Counting it again doubled the bell.
 +  const count = open.length;
    return (
      <button type="button" className="bell" aria-label={label(count)}>`,
@@ -1227,7 +1227,7 @@ function ServerMergeReview({ d, s }: { d: DialogState; s: State }) {
   const reviewOk = !!review && review.verdict.toLowerCase() === 'pass';
   const evidence: MergeEvidence = {
     tests: run ? {
-      ok: testsOk, text: '', value: actions.stateWord(run.state),
+      ok: testsOk, text: '', value: actions.stateWord(run.state, run.tests),
       sub: ev!.fullRunOnHead ? tx('action_runs.merge.on_head', { commit: actions.shortCommit(run.commit) }) : tx('action_runs.merge.not_on_head', { commit: actions.shortCommit(run.commit) }),
     } : { ok: false, text: '', value: tx('action_runs.merge.no_full_run') },
     review: review ? { ok: reviewOk, text: '', value: tx('action_runs.merge.review_value', { verdict: review.verdict, grade: review.grade }), sub: tx('action_runs.merge.round', { round: review.round }) }

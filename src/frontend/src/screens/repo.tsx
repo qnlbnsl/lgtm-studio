@@ -241,7 +241,7 @@ registerDialog('remove-repository', ({ d }) => {
     }
     if (!scope.isCurrent() || store.state.dialog !== d) return;
     act.closeDialog();
-    act.toast(t('repositories.tracking.stopped_tracking_name', { name: d.name }));
+    act.toast(t('repo.remove.removed_name', { name: d.name }));
     go('/home');
   };
   return <Dialog title={t('repo.remove.title', { name: d.name })} size="narrow" onClose={close} foot={<>

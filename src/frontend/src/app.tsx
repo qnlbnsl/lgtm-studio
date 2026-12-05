@@ -456,7 +456,7 @@ function Bell({ s }: { s: State }) {
   const openLabel = waits.length ? tx('app.bell.count_open_requests', { count: waits.length }) : tx('app.bell.no_open_requests');
   const label = [
     lost.length && tx('app.bell.agents_lost_in_count_projects', { count: lost.length }),
-    failed.length && plural(failed.length, 'failed request'),
+    failed.length && plural(failed.length, 'errored request'),
     usage.length && tx('usage.live.bell_accounts_near_limit', { count: usage.length }),
     reviews.stuck && tx('board.reviews.bell.stuck_count', { count: reviews.stuck }),
     reviews.rounds && tx('board.reviews.bell.rounds_count', { count: reviews.rounds }),

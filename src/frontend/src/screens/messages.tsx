@@ -614,8 +614,8 @@ export function situation(s: State, a: Agent, now: number): Situation {
   }
   const reqs = openRequests(s, { agent: a.id });
   const quiet = now - (a.lastOutputAt || now);
-  if (a.crashed) return { lane: 'needs', why: a.failure?.reason || 'Failed to start', tone: 'error' };
-  if (a.state === 'failed') return { lane: 'needs', why: a.failure?.reason || 'Failed to start', tone: 'error' };
+  if (a.crashed) return { lane: 'needs', why: a.failure?.reason || 'Errored while starting', tone: 'error' };
+  if (a.state === 'failed') return { lane: 'needs', why: a.failure?.reason || 'Errored while starting', tone: 'error' };
   if (reqs.length) return { lane: 'needs', why: `${KIND_LABEL[reqs[0]!.kind]}: ${reqs[0]!.title}`, tone: 'warn', req: reqs[0]! };
   if (a.state === 'stopped') return { lane: 'idle', why: a.activity || 'Stopped' };
   if (a.stalled) return { lane: 'blocked', why: `No output for ${live.on && !a.lastOutputAt ? '—' : ago(a.lastOutputAt!, now)}`, tone: 'warn', stalled: true };

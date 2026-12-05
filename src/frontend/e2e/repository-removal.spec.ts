@@ -58,6 +58,7 @@ removalTest('repository removal can be cancelled and a confirmed removal returns
   await dialog.getByRole('button', { name: 'Remove repository', ...exact }).click();
   await expect(page).toHaveURL(/#\/home$/);
   await expect(dialog).toBeHidden();
+  await expect(page.getByText('Removed Removable sample.', exact), 'The toast names the action that the owner pressed.').toBeVisible();
   expect(requests).toEqual([{ repositoryId: 'removal-none' }]);
 
   await page.goto(`${websiteOrigin}/#/r/removal-none`);

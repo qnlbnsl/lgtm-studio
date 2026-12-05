@@ -130,7 +130,7 @@ survivalTest('a lead shows the sentences of a restart of the machine and of an u
   ] } }, position: { value: order++ } });
   await expect(reason(column, machineRestarted)).toBeVisible();
   await expect(noteRow(column, machineRestarted)).toHaveCount(1);
-  await expect(column.getByText('The agent failed.', exact), 'A known reason never falls back to the general sentence.').toHaveCount(0);
+  await expect(column.getByText('The agent errored.', exact), 'A known reason never falls back to the general sentence.').toHaveCount(0);
 
   saveAgent(peer, ended(lead, AgentFailureReason.CLIENT_UPDATED, 3n));
   watch.send({ change: { case: 'saved', value: note(3n, ThreadNoteKind.CLIENT_UPDATED) }, position: { value: order++ } });

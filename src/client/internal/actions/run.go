@@ -1251,7 +1251,7 @@ func (c *run) finish(waitErr error) *linkv1.ActionRunEnded {
 		out.Outcome, out.Reason = linkv1.RunState_RUN_STATE_FAILED, reasonMissingNode
 	case failed != nil:
 		out.Outcome = linkv1.RunState_RUN_STATE_FAILED
-		out.Reason = reasonFailedJobStart + failed.plan.GetName() + " failed."
+		out.Reason = reasonFailedJobStart + failed.plan.GetName() + " errored."
 	case waitErr != nil:
 		// The runner's own last line can name folders of the machine, so it goes to the client's
 		// log and the reason stays a fixed sentence.

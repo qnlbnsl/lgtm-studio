@@ -588,7 +588,7 @@ workspaceTest('real agents keep the history bell limited to machine requests', a
   await expect(status(other.name, 'Offline')).toBeVisible();
   await expect(page.getByText(/Out of sync|This machine's saved history is older than the server's\./i)).toHaveCount(0);
   const bell = page.locator('.topbar button.bell');
-  await expect(bell).toHaveAccessibleName('2 failed requests, No open requests');
+  await expect(bell).toHaveAccessibleName('2 errored requests, No open requests');
   await bell.click();
   const menu = page.getByRole('menu');
   const scanLabel = 'Scan harnesses on ' + worker.name + ' again';
@@ -599,18 +599,18 @@ workspaceTest('real agents keep the history bell limited to machine requests', a
   await expect(row(restartLabel)).toBeVisible();
   await row(scanLabel).click();
   await expect.poll(() => first.scans).toEqual([worker.id]);
-  await expect(bell).toHaveAccessibleName('2 failed requests, No open requests');
+  await expect(bell).toHaveAccessibleName('2 errored requests, No open requests');
 
   const attempt = first.watches.machines.attempts[0]!;
   attempt.send({ change: { case: 'saved', value: { ...worker, failedRequests: [restart, unrelated] } } });
-  await expect(bell).toHaveAccessibleName('1 failed request, No open requests');
+  await expect(bell).toHaveAccessibleName('1 errored request, No open requests');
   await bell.click();
   await expect(row(scanLabel)).toHaveCount(0);
   await expect(row(restartLabel)).toBeVisible();
   await page.clock.setSystemTime(new Date(time.getTime() + 11 * 60_000));
   await page.clock.runFor(60_000);
   await expect(row(restartLabel), 'The browser clock alone cannot expire a watched request.').toBeVisible();
-  await expect(bell).toHaveAccessibleName('1 failed request, No open requests');
+  await expect(bell).toHaveAccessibleName('1 errored request, No open requests');
 
   attempt.send({ change: { case: 'saved', value: { ...worker, failedRequests: [unrelated] } } });
   await expect(bell).toHaveAccessibleName('No open requests');

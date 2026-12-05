@@ -44,8 +44,10 @@ const STATE_WORD: Record<RunState, string> = {
   [RunState.PASSED]: t('action_runs.state.passed'), [RunState.FAILED]: t('action_runs.state.failed'), [RunState.CANCELLED]: t('action_runs.state.cancelled'),
   [RunState.ERRORED]: t('action_runs.state.errored'), [RunState.SKIPPED]: t('action_runs.state.skipped'),
 };
-/** The word of a state. */
-export const stateWord = (state: RunState): string => STATE_WORD[state] ?? '';
+/** The word of a state. "Failed" is kept for a failing test result; a command that ended with an error and failed
+ * no test errored. A job or a step passes no counts. */
+export const stateWord = (state: RunState, tests: { failed: number } | undefined): string =>
+  STATE_WORD[state === RunState.FAILED && !(tests && tests.failed > 0) ? RunState.ERRORED : state] ?? '';
 /** True while a run, a job or a step has not ended. */
 export const open = (state: RunState): boolean => state === RunState.QUEUED || state === RunState.RUNNING || state === RunState.UNSPECIFIED;
 

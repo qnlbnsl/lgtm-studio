@@ -356,7 +356,7 @@ designTest('a previews watch that opens again shows the previews as they are now
 designTest('Browser starts a preview, shows it in a frame with its scripts, reloads, opens a new tab, and stops it', async ({ page, site }) => {
   await page.goto(`${site.origin}/#${root}/design/browser?show=pv-docs`);
   // A failed preview shows its error, and the bar names its machine and port.
-  await expect(page.getByText('Docs failed to start', exact)).toBeVisible();
+  await expect(page.getByText('Docs errored while starting', exact)).toBeVisible();
   await expect(page.getByText('Error: listen EADDRINUSE 4000', exact)).toBeVisible();
   await expect(page.locator('.bw-where')).toHaveText(`${machine.name}:4000`);
   await expect(page.locator('.bw-where')).toHaveAttribute('title', `pnpm docs on ${machine.name}, in lgtm/preview-project`);

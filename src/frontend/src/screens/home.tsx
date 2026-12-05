@@ -286,7 +286,7 @@ const MERGE_STATUS: Partial<Record<ProjectMergeState, Status>> = {
 };
 const LEAD_WORDS: Record<string, string> = {
   starting: tx('mission.state_word.starting'), working: tx('mission.state_word.working'), idle: tx('mission.state_word.idle'),
-  stopped: tx('mission.state_word.stopped'), failed: tx('server.agent_records.failed'),
+  stopped: tx('mission.state_word.stopped'), failed: tx('mission.state_word.failed'),
 };
 const serverProject = (s: State, p: Project): ProjectRecord | undefined => (s.server.agentMode ? server.projectRecord(p.id) : undefined);
 /** The status of a project: an open request first, then its merge, then the state of its agents. */
