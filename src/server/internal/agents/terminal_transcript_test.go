@@ -1,0 +1,152 @@
+package agents
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"google.golang.org/protobuf/proto"
+
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
+)
+
+// newTerminalTranscriptFixture is the thread output fixture on a database that also holds the
+// link's tables, which the end of a turn reads.
+func newTerminalTranscriptFixture(t *testing.T) *threadOutputFixture {
+	t.Helper()
+	base := newLeadReportsFixture(t).leadRecordsFixture
+	machineID := base.machine(t)
+	base.saveChoice(t, machineID)
+	lead := recordsLead(t, machineID)
+	start := recordsID(t)
+	requireRecordsWrite(t, base.create(t, lead, initialRecordsGoal, start), "The fixture could not create the terminal lead.")
+	f := &threadOutputFixture{base, machineID, lead.GetId(), start, recordsID(t)}
+	bindOutputProducerDouble(t, f)
+	return f
+}
+
+func TestTerminalTranscriptStorage(t *testing.T) {
+	f := newTerminalTranscriptFixture(t)
+	write := func(op func(context.Context, *store.Tx) error) {
+		t.Helper()
+		err := f.write(t, f.machine, func(ctx context.Context, tx *store.Tx, _ projects.AgentLifecycle) error {
+			return op(ctx, tx)
+		})
+		requireRecordsWrite(t, err, "The terminal transcript fixture could not write.")
+	}
+	write(func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, "UPDATE agents SET start_mode = $2, state = 'idle', active_turn = NULL WHERE id = $1", f.agentID, modeInteractive)
+		return err
+	})
+	apply := func(report *linkv1.ThreadOutput) {
+		t.Helper()
+		report.AgentId, report.StartId, report.RunId = f.agentID, f.startID, f.runID
+		write(func(ctx context.Context, tx *store.Tx) error {
+			return f.service.ApplyThreadOutput(ctx, tx, f.machine, report)
+		})
+	}
+
+	const prompt = "The owner typed this in the terminal."
+	terminalID, unknownID := recordsID(t), recordsID(t)
+	open := &linkv1.ThreadOutput{ItemId: recordsID(t), TerminalTurnId: &terminalID,
+		Part: &linkv1.ThreadOutput_OwnerPrompt{OwnerPrompt: prompt}}
+	apply(open)
+
+	turn := storetest.Scalar[int64](t, f.observer, "SELECT active_turn FROM agents WHERE id = $1", f.agentID)
+	if turn != 2 || !storetest.Scalar[bool](t, f.observer, `
+SELECT EXISTS (SELECT FROM thread_items WHERE agent_id = $1 AND start_id = $2
+    AND number = $3 AND turn = $3 AND terminal_turn_id = $4 AND text = $5 AND origin = 'owner' AND kind = 'user')
+`, f.agentID, f.startID, turn, terminalID, prompt) {
+		t.Fatalf("The terminal prompt did not open the owner's turn 2. Got %d.", turn)
+	}
+	opened := f.state(t)
+	apply(proto.CloneOf(open))
+	f.requireUnchanged(t, opened)
+
+	unknown := textOutput(recordsID(t), 0, "This text has no open turn.")
+	unknown.TerminalTurnId = &unknownID
+	apply(unknown)
+	f.requireUnchanged(t, opened)
+
+	answer := textOutput(recordsID(t), 0, "The terminal's answer.")
+	answer.TerminalTurnId = &terminalID
+	apply(answer)
+	if !storetest.Scalar[bool](t, f.observer, `
+SELECT EXISTS (SELECT FROM thread_items WHERE agent_id = $1 AND turn = $2 AND kind = 'agent' AND text = $3)
+`, f.agentID, turn, answer.GetText().GetText()) {
+		t.Fatal("Terminal output did not bind to the owner's turn.")
+	}
+
+	before := time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
+	write(func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, "UPDATE agents SET last_output_at = $2 WHERE id = $1", f.agentID, before)
+		return err
+	})
+	progress := &linkv1.ThreadOutput{ItemId: recordsID(t), TerminalTurnId: &unknownID,
+		Part: &linkv1.ThreadOutput_InteractiveProgress{InteractiveProgress: true}}
+	apply(progress)
+	progress.TerminalTurnId, progress.Turn = nil, 1
+	apply(progress)
+	if at := f.state(t).lastOutput; at == nil || !at.Equal(before) {
+		t.Fatalf("Progress for another turn moved the active turn's clock. Got %v.", at)
+	}
+	progress.TerminalTurnId, progress.Turn = &terminalID, 0
+	apply(progress)
+	activeProgress := f.state(t).lastOutput
+	if activeProgress == nil || !activeProgress.After(before) {
+		t.Fatalf("Progress for the active terminal turn did not move its clock. Got %v.", activeProgress)
+	}
+
+	end := &linkv1.TurnEnded{AgentId: f.agentID, StartId: f.startID, RunId: f.runID,
+		TerminalTurnId: &unknownID, Outcome: linkv1.TurnOutcome_TURN_OUTCOME_FINISHED}
+	write(func(ctx context.Context, tx *store.Tx) error {
+		resolved, err := ResolveTerminalTurnEnded(ctx, tx, f.machine, end)
+		if err != nil {
+			return err
+		}
+		if resolved != nil {
+			t.Error("A turn end with an unknown identifier was resolved.")
+		}
+		end.TerminalTurnId = &terminalID
+		resolved, err = ResolveTerminalTurnEnded(ctx, tx, f.machine, end)
+		if err != nil {
+			return err
+		}
+		if resolved.GetTurn() != uint64(turn) || resolved.GetTerminalTurnId() != "" || end.GetTurn() != 0 {
+			t.Errorf("The turn end did not resolve to turn %d without changing the input. Got %v.", turn, resolved)
+			return nil
+		}
+		return f.service.ApplyTurnEnded(ctx, tx, f.machine, resolved)
+	})
+	if !storetest.Scalar[bool](t, f.observer, `
+SELECT state = 'idle' AND active_turn IS NULL AND last_answer_turn = $2 FROM agents WHERE id = $1
+`, f.agentID, turn) {
+		t.Fatal("The turn end did not close the active turn and set the last answer.")
+	}
+	// The link may replay the opening after the turn's end. The identifier opens no second turn.
+	ended := f.state(t)
+	apply(proto.CloneOf(open))
+	f.requireUnchanged(t, ended)
+
+	progress.TerminalTurnId = nil
+	progress.ObservedModelId, progress.ObservedEffortId, progress.ObservedModeId =
+		proto.String("fixture-model"), proto.String("high"), proto.String("plan")
+	apply(progress)
+	if !storetest.Scalar[bool](t, f.observer, `
+SELECT model_id = $2 AND effort_id = $3 AND mode_id = $4 AND last_output_at = $5 FROM agents WHERE id = $1
+`, f.agentID, progress.GetObservedModelId(), progress.GetObservedEffortId(), progress.GetObservedModeId(), *activeProgress) {
+		t.Fatal("Idle progress must save the observed choices without moving the clock.")
+	}
+
+	apply(&linkv1.ThreadOutput{ItemId: recordsID(t), Kind: linkv1.ThreadOutputKind_THREAD_OUTPUT_KIND_NOTE,
+		Part: &linkv1.ThreadOutput_Note{Note: &linkv1.OutputNote{Kind: linkv1.OutputNoteKind_OUTPUT_NOTE_KIND_COMPACTED}}})
+	if !storetest.Scalar[bool](t, f.observer, `
+SELECT EXISTS (SELECT FROM thread_items WHERE agent_id = $1 AND turn = $2 AND kind = 'note' AND note_kind = $3)
+`, f.agentID, turn, int32(webv1.ThreadNoteKind_THREAD_NOTE_KIND_COMPACTED)) {
+		t.Fatal("An idle compaction with turn zero did not bind to the last turn.")
+	}
+}
