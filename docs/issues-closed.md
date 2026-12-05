@@ -26174,3 +26174,63 @@ Where: `RealRepoSetup` in `src/frontend/src/screens/service.tsx`; `untrackReposi
 It does not block the move.
 
 State: closed on 2026-12-05 as fixed, in commit `da01f347`. The Settings tab of a repository with a folder offers the removal in a confirmation dialog. The dialog states the removal, the archiving of the repository's own project, the stopping of its agents, and that the folders stay on their machines. The server's refusal appears in the open dialog. A successful removal returns to Home. The browser spec `src/frontend/e2e/repository-removal.spec.ts` covers the removal and all four refusals on desktop and phone, against the mock server. Issue 1955 holds the wording of the toast.
+
+## 1937. The paired check of Cursor's fast models cannot press the Harness menu of the New project dialog, which is disabled
+
+Found on 2026-12-05 by the run of every paired check on the joined tree of the interactive mode. State: open.
+`TestCursorPairedFastModels` in `src/linktest/harnesses_cursor_test.go` opens the New project dialog in a browser against the real server.
+It clicks a button named Harness in that dialog, and the click times out after 10 seconds.
+The dialog draws the Harness menu with `disabled={!options.length}` in `RealNewProject` in `src/frontend/src/dialogs.tsx`.
+The list `options` holds the signed-in harness choices of the dialog's machine, from `realLeadChoiceOptions` in `src/frontend/src/project-lead.tsx`.
+It is empty while the dialog has no session scope, while the page has not received the harness choices, and when no choice of that machine is signed in.
+A disabled button cannot be clicked, so the check cannot pass while the list is empty.
+The check fails in the same way on the base commit `5676ded3`, and it failed so in the builder's run on the branch of issue 1894, which does not touch the dialog.
+The check needs the built website, so a run without `LGTM_TEST_POOL_SITE` never reached this step.
+The check waits for Cursor's signed-in description on the server before it opens the dialog.
+Why the page's list is still empty at the click is not found out.
+What must hold: the check waits until the dialog offers a harness and then passes, or the dialog is corrected if it drops a choice that the server sends.
+Where: `TestCursorPairedFastModels` in `src/linktest/harnesses_cursor_test.go`; `RealNewProject` in `src/frontend/src/dialogs.tsx`; `realLeadChoiceOptions` in `src/frontend/src/project-lead.tsx`.
+It does not block the move.
+
+State: closed on 2026-12-05 as fixed, in commit `a558ed00`. The menu was not disabled. The dialog drew it enabled, with Cursor as its value, because the page had received the signed-in choice of the machine. Since 2026-12-04 the website names a value picker by its shown value followed by the name of its setting, for example "Cursor (Harness)". The check looked for a button whose exact name was "Harness", so it found nothing and timed out. The check now finds the harness menu by a name that ends in " (Harness)", and it finds the other two menus by the names "Model (Model)" and "Effort (Effort)". It also requires that the harness menu names Cursor after the pick. The dialog and `realLeadChoiceOptions` did not change. `TestCursorPairedFastModels` passed once on the merged tree, with the built website.
+
+## 1955. The toast after "Remove repository" says "Stopped tracking"
+
+Found on 2026-12-05 by the check of the fix of issue 1936. State: open.
+The button and the dialog of a repository's Settings tab say "Remove repository".
+After the removal the toast reads "Stopped tracking {name}.", the text of the older action on Repository setup.
+What must hold: the toast uses the word of the action that the owner pressed.
+Where: the removal in `src/frontend/src/screens/repo.tsx`; `repositories.tracking.stopped_tracking_name` in `src/frontend/src/texts/en.json`.
+It does not block the move.
+
+State: closed on 2026-12-05 as fixed, in commit `24f77567`. After a removal on a repository's Settings tab, the toast says "Removed {name}.", through the new text `repo.remove.removed_name`. The Stop tracking action of Repository setup keeps its toast "Stopped tracking {name}.", because its button says "Stop tracking". The browser case of the removal in `src/frontend/e2e/repository-removal.spec.ts` checks the toast.
+
+## 1968. The opening input of an interactive work-project lead is now always a paste of several lines
+
+Found on 2026-12-05 at the merge of issue 1894 into the trial branch. State: open.
+Since issue 1894 the first input of a work project's lead is its goal, a blank line and the message of the phase's steps.
+For an interactive lead the keeper types it as a bracketed paste (`nativeInput` in `src/client/internal/runner/interactive.go`), and it has more than four lines.
+Contradiction 1 of `docs/research/2026-12-05-real-claude-code-findings.md` shows that Claude Code 2.1.331 reports a paste of four or more lines wrapped in a `pasted_content` element.
+`samePrompt` strips only the markers of the bracketed paste, so the keeper does not recognise the reported prompt as its own.
+Before the merge this needed a long or pasted goal, and now it holds for every new work project whose lead runs in the interactive mode, and for every fresh session of such a lead.
+The stand-in of the paired checks reports the paste unwrapped, so no check shows it.
+This was read from the code and the research document, and it was not run with the real program.
+Issue 1913 holds the fix of the contradiction, and issue 1929 describes what the keeper does with a prompt that it does not recognise.
+What must hold: the keeper recognises its own opening input in the form that the program reports, and the stand-in reports a paste as the real program does.
+Where: `samePrompt` and `nativeInput` in `src/client/internal/runner/interactive.go`; `observe` in `src/client/internal/runner/interactive_session.go`; `src/linktest/testdata/stand-in/native_screen.go`.
+It does not block the move, because the Agent Client Protocol mode stays the default.
+
+State: closed on 2026-12-05 as fixed, in the commits `692b7fc1` and `41d75469` of part A of issue 1913, which the merge commit `43bf8e58` brought into the trial branch. `samePrompt` is gone. `newNativePrompt` in `src/client/internal/runner/interactive.go` decides by the program's own rule whether a typed text becomes a pasted block: more than two line breaks or more than 800 characters, and fewer line breaks on a screen of fewer than 12 rows. `reportedAs` recognises the keeper's prompt in the wrapped form, with any identifier of four hexadecimal digits, and with the backslash that the program writes into a tag named `pasted_content`. Both stand-ins report a paste as the pinned program does. `TestInteractiveKeeperOwnsItsOpeningPaste` types a goal, a blank line and steps into the stand-in program and requires that the goal's turn ends as the keeper's turn and that no turn of the owner opens. The paired check `TestInteractiveLeadReportsBothTerminalTurns` requires the same against the Go server: the opening input stays the message of turn 1, and no later turn holds the wrapped text. The real-program check `keeper_forms` typed such an opening input into Claude Code 2.1.331 on the merged tree, and the hook and the transcript named it in the form that the keeper expects. Issue 1999 holds the texts whose form the keeper still cannot tell.
+
+## 1991. The Home page says "Failed" for an agent that errored
+
+Found on 2026-12-05 by the second review of issue 1931. State: open.
+The rule for screen texts is that an agent errored.
+The project tree, the team's table and the chat header say "Errored" since the merge of issue 1931, through the text `mission.state_word.failed`.
+The Home page still reads the text `server.agent_records.failed`, which says "Failed".
+No other screen uses that text.
+What must hold: the Home page uses `mission.state_word.failed`, and the unused text leaves the catalog.
+Where: the state words in `src/frontend/src/screens/home.tsx`; `src/frontend/src/texts/en.json`.
+It does not block the move.
+
+State: closed on 2026-12-05 as fixed, in the commits `271d3a93` and `31f59ecd`. The list of projects on Home reads the state word `mission.state_word.failed`, which says "Errored", and the text `server.agent_records.failed` is removed from the catalog. The other screen texts that said "failed" for an agent, a start, a reply, a compaction, an installation, a remote operation, a clone or an unanswered sent request now say "errored". These include "Errored start" for the request kind and the Type filter on Home, "{name} errored while starting." in the composer and on the preview page, and "errored request" on the bell. An action run that ended with an error in a command and failed no test reads "Errored" in the Actions list, its detail, Status, Git and the finished page (`stateWord` in `src/frontend/src/server/actions.ts`). The client's reason for such a job says "The job {name} errored." (`src/client/internal/actions/run.go`). Texts about a failed test or a failed full run of the owner's project still say "failed", because those are test results. Browser cases show that an errored lead reads "Errored" on All projects and that an action without a failing test reads "Errored". Texts that use the noun "failure" for an agent were left as they are.

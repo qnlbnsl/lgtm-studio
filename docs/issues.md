@@ -343,6 +343,7 @@ Points for a run with the real program, added on 2026-12-04 by the second review
 - A change to the Agent Client Protocol mode erases the owner's unsent text with Ctrl+U, and with Ctrl+E then Ctrl+U when text stays, before it types `/exit`. Question 10 of `docs/research/2026-12-05-real-claude-code-findings.md` shows that one Ctrl+U erases only to the start of the current row, and that five presses emptied a draft of three rows. `exitIdle` presses up to eight times, so a draft of more rows can stay, and the program then ends after the grace time. A draft with the cursor in its middle was not run.
 - When the prompt hook of a turn arrives after the keeper typed `/exit`, the keeper leaves the turn alone and reports NOT_IDLE. The typed `/exit` may then sit in the program's input box, or wait as the program's next prompt, and close the program after the turn. Question 12 of that document shows that `/exit` and Enter while a turn works end the program in 0.35 seconds with no Stop hook, so the program can end after the keeper reported NOT_IDLE. It also shows that `/exit` behind other text is submitted as an ordinary prompt.
 - Question 8 of that document shows that `/exit` fires `SessionEnd` with the reason `prompt_input_exit`, and that a command of the program fires no `UserPromptSubmit`, with `/init` as the one exception found. The run did not record the hooks of `/exit` alone, so this point is answered by those two facts and not by a run of its own.
+Added on 2026-12-05: part A of issue 1913 is merged, and it changed the close. A stop of the agent and a change of run mode both use `typeExit` in `src/client/internal/runner/interactive_session.go`. It discards unsent text with one Ctrl+C through `DiscardDraft`, waits 1.5 seconds before a second one, and types `/exit` also while a turn works. No Ctrl+U and no Escape remain in the close, so the first point above no longer applies. Question 18 of the research document records the real program's answers. Issue 1998 holds the second point, a typed `/exit` that stays in the input box when its Return is stopped.
 
 ## 1920. The built website ships no licence text for the Effect code in its workflow checks
 
@@ -428,19 +429,20 @@ It does not block the move.
 
 ## 1929. A turn typed in the terminal can collide with a booked prompt of the keeper
 
-Found on 2026-12-04 by the review of item X1 of `docs/specs/2026-12-04-interactive-parity-design.md`. State: open, narrowed on 2026-12-05 after the merge of item X1.
+Found on 2026-12-04 by the review of item X1 of `docs/specs/2026-12-04-interactive-parity-design.md`. State: open, narrowed on 2026-12-05 after the merge of item X1 and again after the merge of part A of issue 1913.
 An interactive agent's terminal has no holder, so the owner can type and send a turn while the keeper holds a booked prompt that it has not submitted yet.
 Item X1 is merged, and the keeper now reports a turn that the owner typed as a turn of its own, which closed issue 1906.
 A booked prompt that the program has not taken when the owner's prompt arrives is displaced: it waits in `queued` and is typed when the owner's turn ends.
 Issue 1941 holds the limits of that wait.
-What is left is the match itself: `observe` still matches a prompt hook to the booked turn only by the prompt's text, through `samePrompt`.
-A prompt of the owner with the same text as the booked prompt is therefore taken for the keeper's prompt.
-A prompt of the keeper that the program reports in another form than it was typed is taken for a turn of the owner.
-The booked turn is then displaced behind its own prompt, and the prompt shows as a message of the owner.
-Contradiction 1 of `docs/research/2026-12-05-real-claude-code-findings.md` lists those forms: a paste of four or more lines, and one line of about 900 or more characters.
-This consequence was read from the code and was not run, and issue 1968 says how often it now applies.
+Since the merge of part A of issue 1913 the match no longer goes by the text alone, and `samePrompt` is gone.
+`observe` takes a prompt hook as the keeper's only when the keeper wrote its Return with no key of the owner since its typing began, and when the program named exactly the form that the keeper typed (`ownsPrompt` and `reportedAs`).
+The keeper knows the program's wrapped form of a paste, so its long prompts and a lead's opening input are its own, which closed issue 1968.
+A record of the transcript is matched by the program's prompt identifier when the turn and the record both carry one.
+A prompt that the keeper typed and cannot prove as its own opens a turn of the owner, and the server keeps the message waiting and sends it again as a possible repeat.
+Two cases are left. A prompt of the owner with exactly the keeper's text, whose hook arrives after the keeper's Return, is still taken for the keeper's prompt, which is issue 1993. A text whose form the keeper cannot tell is never confirmed, which is issue 1999.
+Issue 1992 holds the design that would close both.
 What must hold: an owner's turn and a booked prompt each end as one turn, and a prompt shows once, as the message of its sender.
-Where: `observe`, `admitNativePrompt` and `deliverNative` in `src/client/internal/runner/interactive_session.go`; `samePrompt` in `src/client/internal/runner/interactive.go`.
+Where: `observe`, `ownsPrompt`, `admitNativePrompt` and `deliverNative` in `src/client/internal/runner/interactive_session.go`; `reportedAs` in `src/client/internal/runner/interactive.go`.
 It does not block the move, because the Agent Client Protocol mode stays the default.
 
 ## 1930. Three small limits left by the website fixes of 2026-12-04
@@ -483,23 +485,6 @@ The trigger that keeps a removed machine's name stands on the table of the Machi
 A database in which the Projects part migrates first has no trigger, and nothing reports that.
 What must hold: an abbreviation does not end a project's name, a label in bold is read, and the trigger does not depend on the order of two parts' migrations.
 Where: `nameFromProjectGoal` in `src/server/internal/projects/create_project.go`; `addQuestionContext` in `src/server/internal/requests/question_context.go`; `src/server/internal/projects/migrations/0013_removed_machine_name.sql`.
-It does not block the move.
-
-## 1937. The paired check of Cursor's fast models cannot press the Harness menu of the New project dialog, which is disabled
-
-Found on 2026-12-05 by the run of every paired check on the joined tree of the interactive mode. State: open.
-`TestCursorPairedFastModels` in `src/linktest/harnesses_cursor_test.go` opens the New project dialog in a browser against the real server.
-It clicks a button named Harness in that dialog, and the click times out after 10 seconds.
-The dialog draws the Harness menu with `disabled={!options.length}` in `RealNewProject` in `src/frontend/src/dialogs.tsx`.
-The list `options` holds the signed-in harness choices of the dialog's machine, from `realLeadChoiceOptions` in `src/frontend/src/project-lead.tsx`.
-It is empty while the dialog has no session scope, while the page has not received the harness choices, and when no choice of that machine is signed in.
-A disabled button cannot be clicked, so the check cannot pass while the list is empty.
-The check fails in the same way on the base commit `5676ded3`, and it failed so in the builder's run on the branch of issue 1894, which does not touch the dialog.
-The check needs the built website, so a run without `LGTM_TEST_POOL_SITE` never reached this step.
-The check waits for Cursor's signed-in description on the server before it opens the dialog.
-Why the page's list is still empty at the click is not found out.
-What must hold: the check waits until the dialog offers a harness and then passes, or the dialog is corrected if it drops a choice that the server sends.
-Where: `TestCursorPairedFastModels` in `src/linktest/harnesses_cursor_test.go`; `RealNewProject` in `src/frontend/src/dialogs.tsx`; `realLeadChoiceOptions` in `src/frontend/src/project-lead.tsx`.
 It does not block the move.
 
 ## 1938. A message steered into an interactive agent's turn can be counted without being used, or be used twice
@@ -683,18 +668,9 @@ Found on 2026-12-05 at the join of the two merge lines of the interactive mode. 
 `runPairedBrowser` in `src/linktest/browser_test.go` reads the built website from the folder that `LGTM_TEST_POOL_SITE` names.
 Without the variable it fails the test with "Set LGTM_TEST_POOL_SITE to the absolute path of a fresh website built with VITE_LGTM_SERVER=/."
 A run of every package through `scripts/go-test-pool.sh` without the variable therefore reported 17 failures that were no faults, and 16 of them passed with the variable set.
-The seventeenth is issue 1937.
+The seventeenth was issue 1937, which is closed since 2026-12-05.
 What must hold: the pool builds the website once when the variable is empty, or the paired browser checks are skipped with one line that names the cause, so that a failure of the pool is a fault.
 Where: `runPairedBrowser` in `src/linktest/browser_test.go`; `scripts/go-test-pool.sh`.
-It does not block the move.
-
-## 1955. The toast after "Remove repository" says "Stopped tracking"
-
-Found on 2026-12-05 by the check of the fix of issue 1936. State: open.
-The button and the dialog of a repository's Settings tab say "Remove repository".
-After the removal the toast reads "Stopped tracking {name}.", the text of the older action on Repository setup.
-What must hold: the toast uses the word of the action that the owner pressed.
-Where: the removal in `src/frontend/src/screens/repo.tsx`; `repositories.tracking.stopped_tracking_name` in `src/frontend/src/texts/en.json`.
 It does not block the move.
 
 ## 1956. Creation can accept a first prompt with silently truncated phase instructions
@@ -843,21 +819,6 @@ What must hold: the owner decides whether the thread shows the whole input, or t
 Where: `saveProjectAndStart` in `src/server/internal/projects/create_project.go`; `resumeFolder` in `src/server/internal/agents/resume.go`; the thread in `src/frontend/src/`.
 It does not block the move.
 
-## 1968. The opening input of an interactive work-project lead is now always a paste of several lines
-
-Found on 2026-12-05 at the merge of issue 1894 into the trial branch. State: open.
-Since issue 1894 the first input of a work project's lead is its goal, a blank line and the message of the phase's steps.
-For an interactive lead the keeper types it as a bracketed paste (`nativeInput` in `src/client/internal/runner/interactive.go`), and it has more than four lines.
-Contradiction 1 of `docs/research/2026-12-05-real-claude-code-findings.md` shows that Claude Code 2.1.331 reports a paste of four or more lines wrapped in a `pasted_content` element.
-`samePrompt` strips only the markers of the bracketed paste, so the keeper does not recognise the reported prompt as its own.
-Before the merge this needed a long or pasted goal, and now it holds for every new work project whose lead runs in the interactive mode, and for every fresh session of such a lead.
-The stand-in of the paired checks reports the paste unwrapped, so no check shows it.
-This was read from the code and the research document, and it was not run with the real program.
-Issue 1913 holds the fix of the contradiction, and issue 1929 describes what the keeper does with a prompt that it does not recognise.
-What must hold: the keeper recognises its own opening input in the form that the program reports, and the stand-in reports a paste as the real program does.
-Where: `samePrompt` and `nativeInput` in `src/client/internal/runner/interactive.go`; `observe` in `src/client/internal/runner/interactive_session.go`; `src/linktest/testdata/stand-in/native_screen.go`.
-It does not block the move, because the Agent Client Protocol mode stays the default.
-
 ## 1969. A request that the owner allowed in the terminal reads on the website like a card's answer
 
 Found on 2026-12-05 at the merge of part B of issue 1913 into the trial branch. State: open.
@@ -927,15 +888,18 @@ What must hold: the pool takes a pattern of test names and starts only the tests
 Where: `scripts/go-test-pool.sh`.
 It does not block the move.
 
-## 1975. The check of the real Claude Code program runs the keeper outside its sealed namespace
+## 1975. The check of the real Claude Code program does not run the keeper's own typing code
 
-Found on 2026-12-05 by the checker of part B of issue 1913. State: open.
-By the checker's account, the check could not hold the keeper inside its unprivileged namespace.
-The keeper ran on the host, and only the program and the substitute of the model ran sealed.
-The check's proof that nothing left the machine therefore does not cover the keeper.
-This entry was not confirmed by reading, because the scripts of the check are on the branch of part A and not on the trial branch.
-What must hold: the keeper runs inside the sealed namespace of the check, or the check's document says what the keeper can reach from outside it.
-Where: `scripts/real-program-check/` on the branch of part A of issue 1913; `docs/research/2026-12-05-real-claude-code-findings.md`, "Proof that nothing left the machine".
+Found on 2026-12-05 by the checker of part B of issue 1913. State: open, restated on 2026-12-05 after the merge of part A of issue 1913.
+The scripts of the check are in `scripts/real-program-check/` since the merge of part A, and this entry is now confirmed by reading.
+The program and the substitute of the model run inside a namespace that holds only loopback.
+The keeper does not run in the check at all.
+The check `keeper_forms` types what a copy of the keeper's rule in Python returns (`keeper_prompt` in `checks.py`), which follows `newNativePrompt` line by line.
+A fault in the keeper's own code between that rule and the terminal, such as its pause before the Return or its check of the owner's input, is therefore not seen by the real program.
+By the builder's account, the keeper's guard needs files that the superuser owns, so the keeper cannot run inside the unprivileged namespace.
+The builder's plan is a keeper on the host that starts a wrapper, which enters the loopback namespace with the harness profile folders hidden behind empty folders.
+What must hold: one opening paste goes through the keeper's own typing code into the pinned program, sealed as the other checks are, or the check's document says what the keeper can reach from outside the namespace.
+Where: `keeper_prompt` and `keeper_forms` in `scripts/real-program-check/checks.py`; `typeNativePrompt` in `src/client/internal/runner/native_screen.go`; `docs/research/2026-12-05-real-claude-code-findings.md`, "Proof that nothing left the machine".
 It does not block the move.
 
 ## 1976. Git operations and shell launches open a checked folder again by its path
@@ -1121,15 +1085,157 @@ What must hold: the default start of the mock server serves the builder at its d
 Where: `registerInteractiveSample` in `src/mock-server/src/interactive.ts`; `createEngine` in `src/mock-server/src/engine.ts`; `src/mock-server/src/serve.ts`; `src/frontend/e2e/terminal-dialog.spec.ts`.
 It does not block the move.
 
-## 1991. The Home page says "Failed" for an agent that errored
+## 1992. The keeper has no delivery receipt that is bound to the program's own prompt identifier
 
-Found on 2026-12-05 by the second review of issue 1931. State: open.
-The rule for screen texts is that an agent errored.
-The project tree, the team's table and the chat header say "Errored" since the merge of issue 1931, through the text `mission.state_word.failed`.
-The Home page still reads the text `server.agent_records.failed`, which says "Failed".
-No other screen uses that text.
-What must hold: the Home page uses `mission.state_word.failed`, and the unused text leaves the catalog.
-Where: the state words in `src/frontend/src/screens/home.tsx`; `src/frontend/src/texts/en.json`.
+Found on 2026-12-05 by the second review of part A of issue 1913, with the builder's account of the design. State: open.
+The program gives each prompt an identifier, which is `prompt_id` in the hooks and `promptId` in the transcript.
+The keeper learns it only after the fact, from a hook that may belong to another prompt.
+It therefore decides who submitted a prompt from the order of its own Return and the hooks, and from the prompt's text.
+Issues 1993, 1994 and 1995 are faults of that decision, and this entry holds the design point that would cure them.
+A receipt that is bound to the identifier needs four things.
+First, the keeper must learn the identifier of the prompt that it typed, not of the turn that runs. The hook of a queued prompt carries the running turn's identifier, so the binding can come only from the queued turn's own transcript record or from its second Stop.
+Second, the keeper must record its write of the Return and the program's first sign of that prompt in one order with the hooks, so that a delayed hook of the owner cannot match a write that has not happened.
+Third, a delivery may be settled as begun only when a hook or a record names that identifier, and a tool result may settle only the prompts that its turn's records name.
+Fourth, the link contract carries no such identifier and is frozen, so the client must keep the binding itself and report the existing outcomes from it.
+The server's waiting row, with its mark of a possible repeat, is the place where an unconfirmed prompt waits meanwhile.
+What must hold: a design decides the receipt, and the keeper then settles a delivery only on a receipt that names the prompt.
+Where: `observe`, `ownsPrompt` and `flushQueue` in `src/client/internal/runner/interactive_session.go`; `acceptPrompt` in `src/client/internal/runner/native_transcript_session.go`; `keepWithheldPrompt` in `src/server/internal/agents/steer.go`.
+It does not block the move, because the Agent Client Protocol mode stays the default.
+
+## 1993. A delayed prompt hook of the owner can take the credit for the keeper's Return
+
+Found on 2026-12-05 by the second review of part A of issue 1913, and confirmed by reading at the merge of part A. State: open.
+The owner submits in the terminal exactly the text of a message of the server that waits.
+The owner's prompt hook reaches the keeper only after the editor's quiet time, so the keeper sees an empty editor and types the message.
+`typeNativePrompt` sets `returned` on the turn in the step before the Return is written.
+The delayed hook then satisfies `ownsPrompt`, also when the keeper's Return is still pending or its write fails.
+The owner's submission is credited to the server's message, and the keeper's own prompt hook can then open a turn of the owner.
+The editor gate makes this rare: the keeper types only into an idle editor that stayed empty after the owner's last key.
+A different prompt of the owner that arrives during the pause before the Return also cannot stop the Return, because the last check of the turn is before the typing.
+What must hold: the keeper's receipt is bound to the program's own identifier of the submission, or to a successful write that is recorded in one order with the hooks, as issue 1992 describes.
+Where: `SubmitIfEmpty` in `src/client/internal/terminal/agent_screen.go`; `typeNativePrompt` in `src/client/internal/runner/native_screen.go`; `ownsPrompt` and `observe` in `src/client/internal/runner/interactive_session.go`.
+It does not block the move, because the Agent Client Protocol mode stays the default.
+
+## 1994. A waiting message of the server is reported as begun without proof that the program used it
+
+Found on 2026-12-05 by the second review of part A of issue 1913, and confirmed by reading at the merge of part A. State: open.
+A prompt of the keeper can wait in the program's queue behind a turn of the owner.
+After the owner's Stop, `endTurnLocked` opens the queued prompt as the next turn, and `flushQueue` reports that it began its turn.
+It does so also when no transcript record, no tool hook and no Stop of the queued turn arrived.
+`promptBegins` reports the beginning of a dispatched message in the step before the Return, so a cancel or a failed write after it settles a message that the program never used.
+`deliveredInTurn` moves the whole queue into the running turn at a tool result, before the keeper knows which prompts that result carried.
+In each case the server can drop the waiting row of a message that the program did not use.
+What must hold: a prompt is settled as begun only on evidence of that prompt, such as its own record or its own identifier in a hook, as issue 1992 describes.
+Where: `flushQueue`, `endTurnLocked`, `promptBegins` and `deliveredInTurn` in `src/client/internal/runner/interactive_session.go`; `finishTranscriptOnExit` in `src/client/internal/runner/native_transcript_session.go`; `ApplyMessageDelivered` in `src/server/internal/agents/steer.go`.
+It does not block the move, because the Agent Client Protocol mode stays the default.
+
+## 1995. A queued prompt has no program identifier of its own in the keeper
+
+Found on 2026-12-05 by the second review of part A of issue 1913, and confirmed by reading at the merge of part A. State: open.
+The program's hook for a prompt that it queues carries the prompt identifier of the turn that runs.
+`observe` therefore keeps no identifier for a queued turn, and the transcript reader matches that turn by its text.
+When two turns hold the same text, a record of the other turn can hold the transcript back, or it can become the queued turn's prompt record.
+A record that matches nothing passes after the hold time, so an answer or a tool record of the earlier turn can be filed under the new turn.
+The second Stop carries the new identifier, and the keeper does not read it.
+What must hold: the turn that opens from the queue is bound to the program's new identifier from the transcript and from the second Stop, and the earlier turn is flushed at that boundary.
+Where: `observe` in `src/client/internal/runner/interactive_session.go`; `readTranscriptHook`, `acceptPrompt` and `flushTranscriptEnd` in `src/client/internal/runner/native_transcript_session.go`.
+It does not block the move, because the Agent Client Protocol mode stays the default.
+
+## 1996. An early Escape or Ctrl+C of the owner can leave the next prompt on the cancelled turn
+
+Found on 2026-12-05 by the second review of part A of issue 1913, and confirmed by reading at the merge of part A. State: open.
+The keeper ends a turn of the owner as cancelled when the owner pressed Escape after the turn's submission and the screen returned from work to the editor on a settled reading.
+An Escape before the keeper sampled a working screen leaves `sawWork` unset, so the turn stays open.
+A prompt hook that is handled after the Escape samples an input revision that already holds the Escape, so the turn also stays open.
+The owner's next prompt is then queued behind the cancelled turn.
+A fresh prompt within about 0.2 seconds of the return to the editor can be queued in the same way, because the turn is retired only on the next settled reading.
+Ctrl+C interrupts a working turn as Escape does, and the terminal counts only Escape as the owner's interrupt.
+What must hold: the keeper records the order of the owner's Enter and interrupt keys and applies them with the hooks in that order, apart from the keys of a permission dialog.
+Where: the input revision in `src/client/internal/terminal/agent_screen.go`; `trackNativeScreenLocked` in `src/client/internal/runner/native_screen.go`; `observe` in `src/client/internal/runner/interactive_session.go`.
+It does not block the move, because the Agent Client Protocol mode stays the default.
+
+## 1997. A key in the program's own permission dialog can be taken as the cancel of the whole turn
+
+Found on 2026-12-05 by the second review of part A of issue 1913, and confirmed by reading at the merge of part A. State: open.
+The terminal counts every Escape of the owner as an interrupt, also one that the owner presses in the program's own permission dialog.
+`trackNativeScreenLocked` cancels the turn when such an Escape is followed by a settled return to the editor.
+The cancel drops the prompts that wait in the program's queue and retires the held request as withdrawn.
+The pinned program does interrupt the turn after a refusal in its dialog, so the cancel is right in that case, and issue 1970 holds the request that then never closes as denied.
+The keeper cannot tell that case from a return to the editor that comes before a real boundary of the turn.
+The merge kept part B's rule for an allow: `finishTerminalPermission` matches the call's `PostToolUse` to the one held request of that call.
+A second point is in the screen rules. A dialog rule accepts its heading on any row above a matching last row, also when another region of the screen drew the heading.
+An old heading in the program's output and the footer of another overlay can therefore read as a waiting dialog.
+What must hold: the keys of a dialog are kept apart from the interrupts of a turn, and a dialog is read only when its heading and its footer belong to the same drawn dialog.
+Where: the input revision in `src/client/internal/terminal/agent_screen.go`; `trackNativeScreenLocked` in `src/client/internal/runner/native_screen.go`; `gate` in `src/client/internal/runner/native_gate.go`; the heading search in `src/client/internal/screen/rules.go`.
+It does not block the move, because the Agent Client Protocol mode stays the default.
+
+## 1998. A close whose Return is stopped leaves `/exit` in the owner's input box
+
+Found on 2026-12-05 by the second review of part A of issue 1913, and confirmed by reading at the merge of part A. State: open.
+`typeExit` types `/exit` into the empty input box and then waits for a short pause before the Return.
+When a prompt hook arrives in that pause, the step before the Return returns `errNativeExitStopped`, and the Return is not written.
+The typed `/exit` stays in the input box, and the input box returns to the owner.
+The owner's next Enter then closes the session.
+The same primitive leaves the text of a message of the server in the input box when its step before the Return fails.
+Issue 1914 named this point for a run with the real program, before part A changed the close.
+What must hold: the keeper clears what it typed, under its input revision, before the input box returns to the owner, or the typing and the Return of a command are one step for the guard.
+Where: `submit` in `src/client/internal/terminal/agent_screen.go`; `typeExit` in `src/client/internal/runner/interactive_session.go`; `src/client/internal/runner/native_close.go`.
+It does not block the move, because the Agent Client Protocol mode stays the default.
+
+## 1999. A message whose form the keeper cannot tell is sent again and runs a turn each time
+
+Found on 2026-12-05 by the builder of part A of issue 1913, and confirmed by reading at the merge of part A. State: open.
+The keeper confirms a typed prompt only when the program names exactly the form that the keeper expects.
+For some texts the keeper cannot tell that form, and `reportedAs` then never matches.
+The known cases are these. A character outside the scripts that `nativeKnownRune` names stands where it could decide whether a tag named `pasted_content` is complete. A short paste names `ultraplan`, which the program also wraps. The program changes a text in another way that the keeper does not model.
+The program runs such a prompt as a turn, and the keeper reports that turn as a turn of the owner.
+The keeper reports the message as withheld, and the server sends it again with the line of a possible repeat.
+The next delivery is not confirmed either, so the message runs a turn each time and is never settled.
+What must hold: a message that was delivered without a confirmation is sent again a bounded number of times and then shown to the owner, or the keeper learns the prompt's identity from the program, as issue 1992 describes.
+Where: `nativeEscapeTags` and `reportedAs` in `src/client/internal/runner/interactive.go`; `endTurnLocked` in `src/client/internal/runner/interactive_session.go`; `keepWithheldPrompt` in `src/server/internal/agents/steer.go`; `releaseWaiting` in `src/server/internal/agents/send_now.go`.
+It does not block the move, because the Agent Client Protocol mode stays the default.
+
+## 2000. The check of the real program has gaps in its isolation through launch and cleanup
+
+Found on 2026-12-05 by the second review of part A of issue 1913, and confirmed by reading at the merge of part A. State: open.
+`checked_program` in `drv.py` checks the digest of the program's copy once for each process and then returns its path.
+Each launch opens that path again, so a copy that is replaced between two launches runs unchecked.
+`prove_isolated` requires that the only network interface is named `lo` and that the script runs from the neutral mount.
+It does not read the interface's loopback flag or the identity of the mount.
+The cleanup in `run.sh` ends processes by the path of the copy on the host, and the program ran under the mount's path inside the namespace.
+A process that outlives the driver is therefore outside the cleanup.
+The run of 2026-12-05 on the merged tree left no process, and the launch environment is a fixed list with a throwaway home folder and no sign-in.
+What must hold: each launch runs the checked bytes, the namespace is proven by its flags, and every process of a check is reaped by its group.
+Where: `checked_program`, `prove_isolated` and the launch in `scripts/real-program-check/drv.py`; the cleanup in `scripts/real-program-check/run.sh`.
+It does not block the move.
+
+## 2001. The check of the real program can pass with missing evidence of a delivery
+
+Found on 2026-12-05 by the second review of part A of issue 1913, and confirmed by reading at the merge of part A. State: open.
+The queue case of `keys_working` requires the counts of the hooks, and it can pass with no request to the substitute that holds the queued text.
+`keeper_forms` accepts any request that holds a message's marker, so a request that is sent twice, or a marker from another message, passes.
+`run.sh` does not read the exit status of a check's process. It reads only whether the result file exists and holds no failure mark.
+A process that fails after it wrote its result file therefore passes.
+The checks type a copy of the keeper's rule and not the keeper's own code, which is issue 1975.
+What must hold: each case requires the exact prompt in the intended request and the order of the requests, and a failed process of a check fails the run.
+Where: `keys_working` and `keeper_forms` in `scripts/real-program-check/checks.py`; the run of the checks and the count of failures in `scripts/real-program-check/run.sh`.
+It does not block the move.
+
+## 2002. The stand-ins of the interactive program hide faults of cancellation, of dialogs and of exact paste forms
+
+Found on 2026-12-05 by the second review of part A of issue 1913, and confirmed by reading at the merge of part A. State: open.
+The Go stand-in erases a draft on Ctrl+C and never interrupts a turn with it.
+It ignores Escape outside the program's own permission dialog, and it draws the same footer during a turn as at rest.
+It trims a paste, and it counts code points where the pinned program counts units of UTF-16.
+It records the end of the session also when the `SessionEnd` hook failed, and the paired check of the run mode reads that record.
+The Python stand-in decides the pasted form with a fixed number of line breaks, whatever the rows of the screen are.
+It does not put a submitted prompt back into the input box on an Escape before the first output.
+The merge of part A added one limit. The Go stand-in runs a text that begins with `!` as the owner's shell command, because the paired check of the terminal's answer types one as the owner, and the stand-in cannot tell who typed it.
+It writes such a text into `native-commands-<session>.jsonl`, which no check reads, and it ends with status 3 only on a command other than `/exit`, `/clear` and a shell command.
+A keeper that typed a message beginning with `!` as it is would therefore show as a shell turn of the owner in a paired check, and only the unit tests with the Python stand-in fail on it directly.
+`TestNativeIdleScreenNeverEndsAHookTurn` runs for 30 milliseconds, so it cannot tell the present rule from the removed rule that ended a turn after five seconds.
+What must hold: both stand-ins follow the recorded program in these cases, the paired checks observe them, a paired check fails on a shell command that its owner did not type, and the test of the idle screen spans the removed time.
+Where: `src/linktest/testdata/stand-in/native.go`, `native_forms.go`, `native_hooks.go` and `native_screen.go`; `fakeNativeProgram` in `src/client/internal/runner/interactive_keeper_test.go`; `src/client/internal/runner/native_review_round_test.go`.
 It does not block the move.
 
 ## Waits for the owner
@@ -1276,7 +1382,7 @@ It does not block the move.
 Found on 2026-12-04 by the review of the interactive mode. State: open, waits for the owner for a sign-in.
 The real program, Claude Code 2.1.331, was checked on 2026-12-05 without a sign-in, against a local substitute of the model's interface, inside a network namespace that holds only loopback.
 `docs/research/2026-12-05-real-claude-code-findings.md` answers the sixteen questions of this issue and lists what the program does.
-The run found twelve contradictions with the code, and they are being fixed on the trial branch.
+The run found twelve contradictions with the code. Part A and part B of their fixes are merged on the trial branch, and the issues named below hold what is left of them.
 The largest are these: a long or pasted prompt of the keeper is not recognised as its own; the program draws its own permission dialog while the gate's hook waits; a prompt typed during a turn is queued and does not interrupt; a text that begins with `!` or `/` runs as a command with no hook; and the transcript reader stops after `/clear`.
 Part B of the fixes was merged into the trial branch on 2026-12-05.
 The socket and the token of a hook reach the program through its environment, and a hook's command line holds neither of them.
@@ -1288,10 +1394,21 @@ A start without a known permission level errors with a statement.
 Grep, Glob and LS are no longer gated as tools, because the pinned program does not have them.
 The checker of part B observed each of these points once on the pinned program 2.1.331, against a local substitute of the model and with no sign-in.
 Issues 1969 to 1975 hold what the merge of part B left open.
-Part A is not merged: it covers the keeper's prompts, the turns and the close.
+Part A of the fixes was merged into the trial branch on 2026-12-05, in the merge commit `43bf8e58`. It covers the keeper's prompts, the turns and the close.
+The keeper knows its own prompt in the form that the program names: as it was typed, or wrapped as a pasted block when it holds more than two line breaks or more than 800 characters.
+A prompt hook counts as the keeper's only after the keeper wrote its Return with no key of the owner since the typing began.
+A prompt that the owner or the keeper submits during a turn is queued and ends no turn. A tool result delivers it inside the turn, and otherwise it runs as a turn of its own after the Stop.
+The keeper types the line `Message:` before a message whose first character after white space is `!` or `/`. It first drops the invisible characters that the program's editor drops, so a message never runs as a shell command or as a command of the program.
+The close discards unsent text with Ctrl+C and then types `/exit`, also during a turn, and it uses no Escape.
+The screen counts a state only when two readings at least 100 milliseconds apart show it.
+A message that the program did not show to have used is reported as withheld. The server keeps it waiting and sends it again with the line of a possible repeat, through the column `repeat` of migration 32 of the part agents.
+A message that is steered into a turn whose Stop arrived stays with the server.
+The check of the real program is in `scripts/real-program-check/`. Seven of its checks ran once on the merged tree with no failure, in a namespace that holds only loopback and with no sign-in.
+Issues 1992 to 2002 hold what the two reviews of part A and its merge left open, and issue 1975 holds the check of the keeper's own typing code.
 Question 1 of the document shows that the program reads no instruction file under empty setting sources, which is the interactive half of issue 1935.
 Four small points need a sign-in: what the mode `auto` asks, a compaction with a real summary, the real shape of usage and of thinking blocks in the transcript, and the tools and skills that depend on the account.
-What must hold: the twelve contradictions are fixed with tests, and one check on the host starts the real program on a sign-in that the server holds, runs a turn with a tool call and a permission request to its normal end, and settles the four points.
+What is left of this issue is the four points that need a sign-in and the one check on the host.
+What must hold: one check on the host starts the real program on a sign-in that the server holds, runs a turn with a tool call and a permission request to its normal end, and settles the four points.
 It waits for the owner, because only the owner can make the sign-in.
 Where: `docs/research/2026-12-05-real-claude-code-findings.md`; `docs/specs/2026-12-04-interactive-parity-design.md`, "How this design is proven done"; `src/client/internal/runner/`.
 It does not block the move, because the Agent Client Protocol mode stays the default.
