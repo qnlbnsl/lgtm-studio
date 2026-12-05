@@ -809,14 +809,14 @@ The first part is built: `list_workers` and `read_worker` show a waiting worker,
 The second part is built on branch `wt/i1904b`, task `i1904b`:
 
 - **The lead's tool `answer_worker`** allows or denies, once, an open permission request of the lead's own worker, by the request's identifier. The project lead, a team lead and the agent of a repository have it. A worker on another machine is answered too, while that machine is connected.
-- **An allow is accepted** only when the lead's own level would do the same action without asking, no denying rule of the project matches the request, and the worker's own level still allows it. The request's subject must be whole: a request whose command, host or tool's name was shortened, or whose files were not all resolved, stays with the owner, because no rule can be tested against it. Otherwise the lead is refused, and the request stays open for the owner.
+- **An allow is accepted** only when the lead's own level would do the same action without asking, no denying rule of the project matches the request, and the worker's own level still allows it. The request's subject must be whole. The report marks it whole only when nothing between the harness and the report shortened, dropped, joined or rewrote the command, the files, the host or the tool's server and name. A subject that the report does not mark whole is tested against no rule, so its allow stays with the owner. Otherwise the lead is refused, and the request stays open for the owner.
 - **A deny is always accepted** for a request of reading, changing files, running a command, reaching a host or calling a tool.
 - **A question, and a request of the action Mode, Sandbox or personal file,** stay with the owner. The lead is refused for them.
 - **The first answer counts,** whether it is the lead's or the owner's, and an answer makes no standing rule.
 - **The request's record names the lead as the answerer,** and the owner's card says "Allowed once by the lead." or "Denied once by the lead.".
-- **`list_workers` and `read_worker` name the open requests** of a waiting worker, oldest first, with each identifier and answerer: `lead` when the lead may allow it, and `owner` otherwise. The waits, the notice and `answer_worker` use the same check. A worker lists at most 16 requests, a list of workers stays within the Link's bound of 64 kibibytes, and `requests_left_out` counts the requests that a reply leaves out.
-- **The notice to a lead counts only the requests that it can answer.** A request that only the owner can answer sends the lead no notice. This replaces the stopgap of the first part. A notice that the lead cannot receive at once is not kept: a later sweep makes a new one from the waits as they are then.
-- **The owner's reminders** go through the carriers of notifications. The first comes 15 minutes after the oldest open request opened, and the next every 60 minutes after the last one while a request stays open. One reminder counts the waiting agents and their open requests, as in "2 agents wait for an answer to 3 requests.", and links to the home page. Each attempt, a retry included, is checked when it leaves: a reminder that a newer one replaced, or that no open request needs, does not leave, and the count is taken again. It is made as an approval when a permission request is open, and otherwise as a question, so the settings of those two events turn it off. Quiet hours hold it, and their end sends only the newest reminder. Both times are limits of the server that tests set, and there is no setting screen.
+- **`list_workers` and `read_worker` name the open requests** of a waiting worker, oldest first, with each identifier and answerer: `lead` when the lead may allow it, and `owner` otherwise. The waits, the notice and `answer_worker` use the same check. A worker lists at most 16 requests, a list of workers stays within the Link's bound of 64 kibibytes, and `requests_left_out` counts the requests that a reply leaves out. `read_worker` returns the next requests from the position `requests_from`, so a lead can read every open request.
+- **The notice to a lead counts only the requests that it can answer.** A request that only the owner can answer sends the lead no notice. This replaces the stopgap of the first part. A wait notice is never stored with the other notices: the sweep delivers it after the stored notices of the lead, and when the lead cannot receive it, a later sweep makes a new one from the waits as they are then.
+- **The owner's reminders** go through the carriers of notifications. The first comes 15 minutes after the oldest open request opened, and the next every 60 minutes after the last one while a request stays open. One reminder counts the waiting agents and their open requests, as in "2 agents wait for an answer to 3 requests.", and links to the home page. Each attempt, a retry included, is checked when it leaves: a reminder that a newer one replaced, or that no open request needs, does not leave, and the count is taken again in the same read. It is made as an approval when a permission request is open, and otherwise as a question, so the settings of those two events turn it off. Quiet hours hold it, and their end sends only the newest reminder. Both times are limits of the server that tests set, and there is no setting screen.
 
 The level rule that the build uses reads the levels as follows:
 
@@ -850,3 +850,17 @@ What must hold: one check on the host starts the real program on a sign-in that 
 It waits for the owner, because only the owner can make the sign-in.
 Where: `docs/specs/2026-12-04-interactive-parity-design.md`, "How this design is proven done".
 It does not block the move, because the Agent Client Protocol mode stays the default.
+
+## 1915. The resolver of a request's paths cleans parent components before it follows links
+
+Found on 2026-12-04 by the second review of issue 1904.
+State: open.
+The runner resolves each path of a permission request with `resolveRequestPath`.
+It joins the path to the session's folder and cleans it with `filepath.Clean` first, and only then follows symbolic links with `filepath.EvalSymlinks`.
+Cleaning removes a parent component such as `..` by its text.
+When a component before the `..` is a symbolic link, the operating system goes to the parent of the link's target instead.
+The resolver then reports a different file from the one that the harness opens, and it reports success.
+Every rule that matches a file or a folder reads the resolved path, so this touches every rule, not only a lead's answer.
+What must hold: a path is resolved in the order of the file system, one component after another, so that a parent component follows the link before it.
+The order is older than issue 1904, and the orchestrator decided on 2026-12-04 not to change it there.
+Where: `resolveRequestPath` in `src/client/internal/runner/requests_classify.go`.
