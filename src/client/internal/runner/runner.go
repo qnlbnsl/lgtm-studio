@@ -40,6 +40,8 @@ type Runtime struct {
 	Tools ToolCaller
 	// KeeperTaken is the link's value for Options.KeeperTaken.
 	KeeperTaken KeeperTakenStore
+	// Adopt is the link's value for Options.Adopt.
+	Adopt folders.Adopt
 }
 
 // Options supplies the process, screening and numbering boundaries.
@@ -57,7 +59,10 @@ type Options struct {
 	Filter          OutputFilter
 	RunID           string
 	// Emit tries one append. It calls CommitRelease for cleanup reports.
-	Emit           func(context.Context, *linkv1.Event) (uint64, error)
+	Emit func(context.Context, *linkv1.Event) (uint64, error)
+	// Adopt offers the mark of an attached folder that the server holds without one, and returns
+	// nil when the server accepted it (issue 1718). Nil refuses such a folder.
+	Adopt          folders.Adopt
 	SpaceAvailable func() <-chan struct{}
 	// KeeperTaken keeps the keeper's sequence of each report that Emit numbered, in the same
 	// write. Without it, the client keeps the sequence in a file beside the start's journal.
@@ -704,12 +709,6 @@ func (r *Runner) runStart(ctx context.Context, l *lead, request *linkv1.StartAge
 	return actionDone, nil
 }
 
-// reportAdoption reports the attachment mark that the check of a start's folder adopted, before
-// the start uses the folder (issue 1718).
-func (r *Runner) reportAdoption(ctx context.Context, path, mark string) error {
-	return folders.ReportThrough(r.opts.Emit)(ctx, path, mark)
-}
-
 // refusalSentence is the error message of a start that the check of its folder refused.
 func refusalSentence(err error) string {
 	if err == nil {
@@ -742,12 +741,12 @@ func (r *Runner) prepareStart(ctx context.Context, l *lead, request *linkv1.Star
 		reason = reasonChanged
 	case request.WorktreeBranch != nil:
 		var err error
-		checkout, reason, err = openAttachedWorktree(ctx, r.opts.Workspace, l.agent, request, r.reportAdoption)
+		checkout, reason, err = openAttachedWorktree(ctx, r.opts.Workspace, l.agent, request, r.opts.Adopt)
 		l.folderRefusal = refusalSentence(err)
 	default:
 		// The folder at the path must be the folder that the start's target names (issue 1718).
 		var err error
-		checkout, reason, err = folders.OpenAttached(ctx, request.ResolvedPath, request.FirstCommit, request.GetFolderTarget(), r.reportAdoption)
+		checkout, reason, err = folders.OpenAttached(ctx, request.ResolvedPath, request.FirstCommit, request.GetFolderTarget(), r.opts.Adopt)
 		l.folderRefusal = refusalSentence(err)
 	}
 	if checkout != nil && checkout.Branch != nil && !r.safeKey(*checkout.Branch, 1024) {

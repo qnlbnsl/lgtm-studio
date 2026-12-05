@@ -101,6 +101,7 @@ rpc lgtm.link.v1.LinkService.PutSignIn lgtm.link.v1.PutSignInRequest lgtm.link.v
 rpc lgtm.link.v1.LinkService.ReadAttachment lgtm.link.v1.ReadAttachmentRequest lgtm.link.v1.ReadAttachmentResponse
 rpc lgtm.link.v1.LinkService.Serve stream lgtm.link.v1.ServeRequest stream lgtm.link.v1.ServeResponse
 rpc lgtm.link.v1.LinkService.GetPushToken lgtm.link.v1.GetPushTokenRequest lgtm.link.v1.GetPushTokenResponse
+rpc lgtm.link.v1.LinkService.AdoptAttachmentMark lgtm.link.v1.AdoptAttachmentMarkRequest lgtm.link.v1.AdoptAttachmentMarkResponse
 rpc lgtm.link.v1.LinkService.GetStartFiles lgtm.link.v1.GetStartFilesRequest lgtm.link.v1.GetStartFilesResponse
 rpc lgtm.link.v1.LinkService.GetStartSecrets lgtm.link.v1.GetStartSecretsRequest lgtm.link.v1.GetStartSecretsResponse
 rpc lgtm.link.v1.LinkService.HasTestSource lgtm.link.v1.HasTestSourceRequest lgtm.link.v1.HasTestSourceResponse
@@ -591,11 +592,18 @@ message lgtm.link.v1.OpenTerminal
 message lgtm.link.v1.FolderTarget
   1 kind lgtm.link.v1.FolderTargetKind
   2 attachment_mark string optional
+  3 folder_id string
 enum lgtm.link.v1.FolderTargetKind
   0 FOLDER_TARGET_KIND_UNSPECIFIED
   1 FOLDER_TARGET_KIND_ATTACHED
   2 FOLDER_TARGET_KIND_ATTACHED_WITHOUT_MARK
   3 FOLDER_TARGET_KIND_WORKTREE
+  4 FOLDER_TARGET_KIND_WORKSPACE
+message lgtm.link.v1.AdoptAttachmentMarkRequest
+  1 folder_id string
+  2 resolved_path string
+  3 attachment_mark string
+message lgtm.link.v1.AdoptAttachmentMarkResponse
 message lgtm.link.v1.AttachTerminal
   1 terminal_id string
   2 offset uint64

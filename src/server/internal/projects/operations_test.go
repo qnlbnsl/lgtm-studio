@@ -298,16 +298,15 @@ WHERE o.request_key = $1`, c.key).Scan(&id, &commandID, &machine, &kind, &target
 	}
 	wantLook := &linkv1.LookAtFolder{OperationId: id, Path: c.path, SaveCheckout: c.add}
 	// A look at a folder that the server holds names the folder's stored mark (issue 1718).
-	var saved bool
-	var mark *string
+	var folderID, mark *string
 	if err := f.observer.QueryRow(t.Context(), `
-SELECT EXISTS (SELECT FROM repository_folders WHERE machine_id = $1 AND resolved_path = $2),
+SELECT (SELECT id FROM repository_folders WHERE machine_id = $1 AND resolved_path = $2 ORDER BY id LIMIT 1),
     (SELECT attachment_mark FROM repository_folders WHERE machine_id = $1 AND resolved_path = $2 ORDER BY id LIMIT 1)`,
-		c.machine, c.path).Scan(&saved, &mark); err != nil {
+		c.machine, c.path).Scan(&folderID, &mark); err != nil {
 		t.Fatal("The observer could not read the saved folder at the typed path.")
 	}
-	if saved {
-		wantLook.Attached = foldertarget.Attached(mark)
+	if folderID != nil {
+		wantLook.Attached = foldertarget.Attached(*folderID, mark)
 	}
 	wantCommand := &linkv1.Command{Action: &linkv1.Command_LookAtFolder{LookAtFolder: wantLook}}
 	var command linkv1.Command

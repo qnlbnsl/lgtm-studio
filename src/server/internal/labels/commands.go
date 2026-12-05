@@ -40,7 +40,7 @@ func (s *Service) Register(parts Parts) error {
 // machine knows no folder identifiers.
 func labelsCommand(f folder, revision uint64, list []*lgtmv1.LabeledPath) *linkv1.Command {
 	labels := &linkv1.FileLabels{FolderId: f.id, Revision: revision, CheckoutPath: f.path,
-		Paths: make([]*linkv1.LabeledPath, 0, len(list)), FolderTarget: foldertarget.Attached(f.mark)}
+		Paths: make([]*linkv1.LabeledPath, 0, len(list)), FolderTarget: foldertarget.Attached(f.id, f.mark)}
 	for _, labelled := range list {
 		labels.Paths = append(labels.Paths, &linkv1.LabeledPath{Path: labelled.GetPath(), Label: linkv1.FileLabel(labelled.GetLabel())})
 	}

@@ -73,6 +73,9 @@ type Options struct {
 	// Check resolves the checkout of a preview, which must be a checkout that the client knows. Nil
 	// takes an absolute folder as it is.
 	Check func(ctx context.Context, path string) (string, error)
+	// Adopt offers the mark of an attached folder that the server holds without one, and returns nil
+	// when the server accepted it (issue 1718). Nil refuses such a folder.
+	Adopt folders.Adopt
 	// Logger receives the runner's faults. Nil discards them.
 	Logger *slog.Logger
 	// ReadyLimit replaces the 120 seconds in which a preview must answer. Tests shorten it.
@@ -203,9 +206,9 @@ func (r *Runner) Run(request *linkv1.RunPreview, emit Emit) linkv1.CommandOutcom
 		return linkv1.CommandOutcome_COMMAND_OUTCOME_FAILED
 	}
 	dir := request.GetCheckoutPath()
-	// The preview starts only in the folder that the command names (issue 1718). An adopted mark is
-	// reported before the folder is used.
-	if err := folders.CheckTarget(r.ctx, dir, request.GetFolderTarget(), folders.ReportThrough(emit)); err != nil {
+	// The preview starts only in the folder that the command names (issue 1718). A mark that the
+	// check takes for a folder held without one is accepted by the server first.
+	if err := folders.CheckTarget(r.ctx, dir, request.GetFolderTarget(), r.opts.Adopt); err != nil {
 		return fail(err.Error())
 	}
 	if r.opts.Check != nil {

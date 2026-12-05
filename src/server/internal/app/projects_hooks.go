@@ -30,9 +30,6 @@ func registerProjectHooks(state *link.State, service *projects.Service) error {
 			link.ReportBranchLogSeen: func(ctx context.Context, tx *store.Tx, machineID string, event *linkv1.Event) error {
 				return service.ApplyBranchLogSeen(ctx, tx, machineID, event.GetBranchLogSeen())
 			},
-			link.ReportAttachmentMarkAdopted: func(ctx context.Context, tx *store.Tx, machineID string, event *linkv1.Event) error {
-				return service.ApplyAttachmentMarkAdopted(ctx, tx, machineID, event.GetAttachmentMarkAdopted())
-			},
 		},
 		CommandSettled: map[link.CommandKind]func(context.Context, *store.Tx, link.Settlement) error{
 			link.CommandLookAtFolder:    service.SettleRepositoryCommand,

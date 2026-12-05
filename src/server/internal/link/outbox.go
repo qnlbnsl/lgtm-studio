@@ -59,7 +59,7 @@ SELECT resolved_path, first_commit, attachment_mark FROM repository_folders WHER
 		if err != nil {
 			return "", err
 		}
-		saved.FolderTarget = foldertarget.Attached(mark)
+		saved.FolderTarget = foldertarget.Attached(saved.FolderId, mark)
 		action = &linkv1.Command{Action: &linkv1.Command_PushBranch{PushBranch: saved}}
 	}
 	kind, clean, err := commandAction(action)

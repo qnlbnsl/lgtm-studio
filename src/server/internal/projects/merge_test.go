@@ -274,7 +274,7 @@ func TestMergeIntoWorkingBranch(t *testing.T) {
 		Target: "team/sprint", Branch: branch, Message: "Merge the sprint.",
 		// The fixture's main checkout was attached before the mark, so the merge asks for its
 		// adoption (issue 1718).
-		FolderTarget: foldertarget.Attached(nil),
+		FolderTarget: foldertarget.Attached(f.main, nil),
 	}
 	if !operationUUID.MatchString(got.GetOperationId()) || got.String() != want.String() {
 		t.Fatalf("The command must name the main checkout, the target, the project's branch and the message, got %v.", got)

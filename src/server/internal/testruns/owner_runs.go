@@ -66,15 +66,15 @@ func (p *Part) queueOwnerRun(ctx context.Context, tx *store.Tx, repositoryID str
 	if err := checkRepository(ctx, tx, repositoryID); err != nil {
 		return nil, err
 	}
-	var machineID string
+	var machineID, folderID string
 	var attachmentMark *string
 	pack := &linkv1.PackTestSource{}
 	err := tx.QueryRow(ctx, `
-SELECT f.machine_id, f.resolved_path, f.first_commit, f.attachment_mark, r.main_branch
+SELECT f.id, f.machine_id, f.resolved_path, f.first_commit, f.attachment_mark, r.main_branch
 FROM projects p JOIN repository_folders f ON f.id = p.folder_id AND f.machine_id = p.machine_id
 JOIN repositories r ON r.id = p.repository_id
 WHERE p.repository_id = $1 AND p.kind = 'repository' AND NOT p.archived`, repositoryID).
-		Scan(&machineID, &pack.ResolvedPath, &pack.FirstCommit, &attachmentMark, &pack.Branch)
+		Scan(&folderID, &machineID, &pack.ResolvedPath, &pack.FirstCommit, &attachmentMark, &pack.Branch)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, errMainCheckoutOffline
 	}
@@ -82,7 +82,7 @@ WHERE p.repository_id = $1 AND p.kind = 'repository' AND NOT p.archived`, reposi
 		return nil, err
 	}
 	// The source comes only from the attached folder (issue 1718).
-	pack.FolderTarget = foldertarget.Attached(attachmentMark)
+	pack.FolderTarget = foldertarget.Attached(folderID, attachmentMark)
 	machine, err := p.registry.Lock(ctx, tx, machineID)
 	if errors.Is(err, machines.ErrNoMachine) || (err == nil && machine.Approval != machines.ApprovalApproved) {
 		return nil, errMainCheckoutOffline

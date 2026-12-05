@@ -120,6 +120,9 @@ type commandHandler struct {
 	}
 	remoteLocator *checkout.Locator
 	remoteTokens  func(context.Context, string, string) (*linkv1.GetPushTokenResponse, error)
+	// adopt offers the mark of an attached folder that the server holds without one, and returns
+	// nil when the server accepted it (issue 1718). Without it such a folder is refused.
+	adopt folders.Adopt
 
 	// runner is the boundary of the Sprint 5 actions. work holds their running commands, and
 	// one slot each bounds description and creation.
@@ -445,7 +448,7 @@ func (h *commandHandler) startPush(ctx context.Context, attempt commandAttempt, 
 func (h *commandHandler) pushBranch(ctx context.Context, request *linkv1.PushBranch, machine string) (*linkv1.PushBranchResult, error) {
 	// The push asks for credentials only for the attached folder (issue 1718).
 	checkout, _, err := folders.OpenAttached(ctx, request.GetResolvedPath(), request.FirstCommit,
-		folders.OnlyAttached(request.GetFolderTarget()), adoptionReport(h.required))
+		folders.OnlyAttached(request.GetFolderTarget()), h.adopt)
 	if err != nil {
 		return nil, err
 	}

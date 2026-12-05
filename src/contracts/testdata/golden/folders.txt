@@ -66,6 +66,3 @@ enum lgtm.link.v1.PushFailureReason
   0 PUSH_FAILURE_REASON_UNSPECIFIED
   1 PUSH_FAILURE_REASON_GITHUB_APP_REFUSED
   2 PUSH_FAILURE_REASON_SIGNING_NEEDS_UNLOCK
-message lgtm.link.v1.AttachmentMarkAdopted
-  1 resolved_path string
-  2 attachment_mark string

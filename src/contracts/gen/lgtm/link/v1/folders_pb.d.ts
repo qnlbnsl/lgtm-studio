@@ -239,36 +239,6 @@ export declare type FolderFacts = Message<"lgtm.link.v1.FolderFacts"> & {
 export declare const FolderFactsSchema: GenMessage<FolderFacts>;
 
 /**
- * AttachmentMarkAdopted reports the mark that the client adopted for a command whose target was
- * FOLDER_TARGET_KIND_ATTACHED_WITHOUT_MARK (issue 1718). The client commits it before it uses the
- * folder. The server stores the mark on the machine's folder at resolved_path only while that
- * folder holds no mark, and consumes any other report without effect.
- *
- * @generated from message lgtm.link.v1.AttachmentMarkAdopted
- */
-export declare type AttachmentMarkAdopted = Message<"lgtm.link.v1.AttachmentMarkAdopted"> & {
-  /**
-   * The resolved path of the attached folder, as the command named it.
-   *
-   * @generated from field: string resolved_path = 1;
-   */
-  resolvedPath: string;
-
-  /**
-   * The folder's mark, 32 lowercase hexadecimal characters.
-   *
-   * @generated from field: string attachment_mark = 2;
-   */
-  attachmentMark: string;
-};
-
-/**
- * Describes the message lgtm.link.v1.AttachmentMarkAdopted.
- * Use `create(AttachmentMarkAdoptedSchema)` to create a new message.
- */
-export declare const AttachmentMarkAdoptedSchema: GenMessage<AttachmentMarkAdopted>;
-
-/**
  * MakeRepository creates one empty repository directly under the configured repository root.
  * The command expires after 20 seconds. Done means a success or fixed refusal was buffered.
  * The server snapshots the workspace setting, or the root from fresh approved Facts when the

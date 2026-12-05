@@ -5,14 +5,12 @@ import (
 	"maps"
 	"math"
 	"net/url"
-	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/qnlbnsl/lgtm-studio/src/client/internal/folders"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/runner"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"google.golang.org/protobuf/proto"
@@ -562,14 +560,6 @@ func (f *OutgoingFilter) filterReport(event *linkv1.Event) (*linkv1.Event, error
 		// Their strings are exact correlations. The final check refuses a match.
 	case *linkv1.Event_AgentIdleClose:
 		if !validAgentIdleClose(report.AgentIdleClose) {
-			return nil, errInvalidReport
-		}
-	case *linkv1.Event_AttachmentMarkAdopted:
-		// The path names a folder that the server already holds, and the mark is random (issue 1718).
-		adopted := report.AttachmentMarkAdopted
-		if adopted == nil || !folders.ValidAttachmentMark(adopted.GetAttachmentMark()) ||
-			!commandString(adopted.GetResolvedPath(), resolvedPathLimit) || !filepath.IsAbs(adopted.GetResolvedPath()) ||
-			f.containsSecret(adopted.GetResolvedPath()) {
 			return nil, errInvalidReport
 		}
 	default:

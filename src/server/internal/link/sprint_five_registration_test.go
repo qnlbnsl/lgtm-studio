@@ -49,7 +49,6 @@ func sprintFiveRegistrationParts() (agents, projects PartHooks) {
 		ReportApplied: map[ReportKind]reportHook{
 			ReportRepositoryMade: report, ReportFolderSeen: report,
 			ReportRepositoryCloned: report, ReportBranchMerged: report, ReportBranchLogSeen: report,
-			ReportAttachmentMarkAdopted: report,
 		},
 		InventoryRole:      InventoryProjects,
 		AgentStartsApplied: sprintFiveProjectsInventory,

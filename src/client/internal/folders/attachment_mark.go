@@ -8,10 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
-	"time"
 
 	"golang.org/x/sys/unix"
-	"google.golang.org/protobuf/types/known/timestamppb"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
@@ -67,17 +65,19 @@ func ValidAttachmentMark(mark string) bool {
 	return true
 }
 
-// Adopt reports a mark that the check of a command's folder adopted for the folder at path, before
-// the command uses the folder (issue 1718). A report that fails refuses the folder.
-type Adopt func(ctx context.Context, path, mark string) error
+// Adopt offers the mark that the check of a command's folder took for the attachment row folderID,
+// whose resolved path is path, and returns nil only when the server accepted it (issue 1718). The
+// folder is used only after that. A refusal, or no answer, refuses the folder.
+type Adopt func(ctx context.Context, folderID, path, mark string) error
 
 // CheckTarget proves, before a command uses the checkout whose working-tree root is path, that it
 // is the folder that target names (issue 1718). Every command that runs or writes in a folder
 // checks it: a start, an action, a preview, a terminal, a test source pack, a merge, a push and the
 // labels of files. An unset target is refused. A worktree target passes. An attached target must
-// hold its mark. An attached target without a mark adopts the folder's mark, writing one when the
-// folder has none, and reports it with adopt; without adopt, or when the report fails, the folder
-// is refused. A refusal is ErrNoTarget, ErrNotAttached or ErrGitFolderTrackable.
+// hold its mark. An attached target without a mark takes the folder's mark, writing one when the
+// folder has none, and offers it with adopt for the target's row; without adopt, or when the
+// server does not accept it, the folder is refused. A refusal is ErrNoTarget, ErrNotAttached or
+// ErrGitFolderTrackable.
 func CheckTarget(ctx context.Context, path string, target *linkv1.FolderTarget, adopt Adopt) error {
 	if err := targetShape(target); err != nil {
 		return err
@@ -95,8 +95,9 @@ func CheckTarget(ctx context.Context, path string, target *linkv1.FolderTarget, 
 	return checkMark(ctx, path, paths, target, adopt)
 }
 
-// targetShape refuses an unset target, an attached target without a valid mark and a target
-// without a mark that names one, with ErrNoTarget.
+// targetShape refuses an unset target, an attached target without a valid mark, and a target
+// without a mark that names one or names no row, with ErrNoTarget. A workspace target is a
+// terminal's alone, which checks it itself, so it is refused here.
 func targetShape(target *linkv1.FolderTarget) error {
 	switch target.GetKind() {
 	case linkv1.FolderTargetKind_FOLDER_TARGET_KIND_WORKTREE:
@@ -106,11 +107,29 @@ func targetShape(target *linkv1.FolderTarget) error {
 			return nil
 		}
 	case linkv1.FolderTargetKind_FOLDER_TARGET_KIND_ATTACHED_WITHOUT_MARK:
-		if target.AttachmentMark == nil {
+		if target.AttachmentMark == nil && validFolderID(target.GetFolderId()) {
 			return nil
 		}
 	}
 	return ErrNoTarget
+}
+
+// validFolderID says whether id has the form of a row identifier: a UUID in lowercase.
+func validFolderID(id string) bool {
+	if len(id) != 36 {
+		return false
+	}
+	for i, c := range []byte(id) {
+		switch {
+		case i == 8 || i == 13 || i == 18 || i == 23:
+			if c != '-' {
+				return false
+			}
+		case (c < '0' || c > '9') && (c < 'a' || c > 'f'):
+			return false
+		}
+	}
+	return true
 }
 
 // OnlyAttached returns target when it names an attached folder, and nil otherwise. A command that
@@ -122,34 +141,6 @@ func OnlyAttached(target *linkv1.FolderTarget) *linkv1.FolderTarget {
 		return target
 	}
 	return nil
-}
-
-// adoptionWait bounds the wait for the report of an adopted mark. A command whose report is not
-// numbered in that time is refused, and the next command for the folder adopts the same mark.
-const adoptionWait = 5 * time.Second
-
-// ReportThrough is the Adopt that reports an adopted mark with AdoptionEvent through emit, a
-// durable emitter of the link that returns the report's number. It waits at most adoptionWait,
-// so that a full outbox refuses the command instead of holding its caller.
-func ReportThrough(emit func(context.Context, *linkv1.Event) (uint64, error)) Adopt {
-	if emit == nil {
-		return nil
-	}
-	return func(ctx context.Context, path, mark string) error {
-		ctx, cancel := context.WithTimeout(ctx, adoptionWait)
-		defer cancel()
-		number, err := emit(ctx, AdoptionEvent(path, mark))
-		if err == nil && number == 0 {
-			err = ErrNotAttached
-		}
-		return err
-	}
-}
-
-// AdoptionEvent is the report of a mark that a check adopted for the folder at path.
-func AdoptionEvent(path, mark string) *linkv1.Event {
-	return &linkv1.Event{HappenedAt: timestamppb.Now(), Report: &linkv1.Event_AttachmentMarkAdopted{
-		AttachmentMarkAdopted: &linkv1.AttachmentMarkAdopted{ResolvedPath: path, AttachmentMark: mark}}}
 }
 
 // checkMark is CheckTarget for the checkout at path whose Git association is already resolved.
@@ -165,7 +156,7 @@ func checkMark(ctx context.Context, path string, paths checkoutPaths, target *li
 	}
 	if target.GetKind() == linkv1.FolderTargetKind_FOLDER_TARGET_KIND_ATTACHED_WITHOUT_MARK {
 		mark, err := ensureAttachmentMark(ctx, paths.gitDir)
-		if err != nil || mark == "" || adopt == nil || adopt(ctx, path, mark) != nil {
+		if err != nil || mark == "" || adopt == nil || adopt(ctx, target.GetFolderId(), path, mark) != nil {
 			return ErrNotAttached
 		}
 		return nil

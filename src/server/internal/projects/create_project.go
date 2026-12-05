@@ -447,7 +447,7 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
 	}
 	start := &linkv1.StartAgent{
 		AgentId: leadID, Harness: msg.Harness, ResolvedPath: folder.resolvedPath, FirstCommit: folder.firstCommit,
-		FolderTarget: foldertarget.Attached(folder.attachmentMark),
+		FolderTarget: foldertarget.Attached(folder.id, folder.attachmentMark),
 		Goal:         msg.Goal, ModelId: lead.ModelId, EffortId: lead.EffortId, SignInId: lead.SignInId,
 		PermissionLevel: linkv1.PermissionLevel(linkv1.PermissionLevel_value[permission.String()]),
 		// A new agent's goal is its first thread item, so it opens turn 1.

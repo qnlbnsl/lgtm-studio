@@ -77,9 +77,11 @@ const (
 	sentenceInvalid     = "The request is not valid."
 	sentenceNoPlace     = "The place of the terminal was not found."
 	sentenceNoCheckout  = "The checkout was not found."
-	sentenceMachine     = "The machine could not run the terminal call."
-	sentenceStopping    = "The server is stopping."
-	sentenceSignIn      = "Sign in to continue."
+	// sentenceFolderChanged is the client's sentence for a folder that is not the attached one.
+	sentenceFolderChanged = "The folder at this path is not the folder that was attached."
+	sentenceMachine       = "The machine could not run the terminal call."
+	sentenceStopping      = "The server is stopping."
+	sentenceSignIn        = "Sign in to continue."
 )
 
 // The domain errors of a write, mapped to codes by publicError.
@@ -485,7 +487,12 @@ func (s *Service) start(ctx context.Context, id, cwd string, cols, rows uint32) 
 		if r, err = readRecord(ctx, tx, id); err != nil {
 			return err
 		}
-		// The shell starts only in the folder that the call names, which the machine checks (issue 1718).
+		// The shell starts only in the folder that the call names, which the machine checks (issue
+		// 1718). A terminal of the machine opens in the machine's workspace.
+		if r.placeKind == "machine" {
+			target = foldertarget.Workspace()
+			return nil
+		}
 		target, err = foldertarget.ForPath(ctx, tx, r.machineID, cwd)
 		return err
 	})
@@ -831,6 +838,10 @@ func machineError(failure *linkv1.CallError) error {
 	switch failure.GetKind() {
 	case linkv1.CallErrorKind_CALL_ERROR_KIND_NOT_FOUND:
 		return refuse(connect.CodeNotFound, sentenceNoCheckout)
+	case linkv1.CallErrorKind_CALL_ERROR_KIND_FOLDER_CHANGED:
+		// The folder at the path is not the one that was attached (issue 1718), which is apart from a
+		// checkout that is missing.
+		return refuse(connect.CodeFailedPrecondition, sentenceFolderChanged)
 	case linkv1.CallErrorKind_CALL_ERROR_KIND_BUSY:
 		return refuse(connect.CodeResourceExhausted, sentenceTooMany)
 	case linkv1.CallErrorKind_CALL_ERROR_KIND_UNSUPPORTED:

@@ -7,7 +7,6 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/qnlbnsl/lgtm-studio/src/client/internal/folders"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/runner"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	bolt "go.etcd.io/bbolt"
@@ -482,10 +481,6 @@ func validAgentReport(event *linkv1.Event) bool {
 			delivered.GetItem() != 0 && delivered.GetItem() <= 1<<63-1 &&
 			delivered.GetOutcome() >= linkv1.MessageDeliveryOutcome_MESSAGE_DELIVERY_OUTCOME_STEERED &&
 			delivered.GetOutcome() <= linkv1.MessageDeliveryOutcome_MESSAGE_DELIVERY_OUTCOME_WITHHELD
-	case *linkv1.Event_AttachmentMarkAdopted:
-		adopted := report.AttachmentMarkAdopted
-		return adopted != nil && folders.ValidAttachmentMark(adopted.GetAttachmentMark()) &&
-			validReportString(adopted.GetResolvedPath(), resolvedPathLimit) && path.IsAbs(adopted.GetResolvedPath())
 	default:
 		return false
 	}

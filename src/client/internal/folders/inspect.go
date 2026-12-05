@@ -15,6 +15,9 @@ type Look struct {
 	// Attached is the attached folder that the server holds at the path (LookAtFolder.attached).
 	// The folder must pass its check, and the inspection writes a mark only to adopt one.
 	Attached *linkv1.FolderTarget
+	// Adopt offers a mark for an attached folder that the server holds without one. The
+	// inspection reports the mark only after the server accepted it.
+	Adopt Adopt
 }
 
 // Inspect reports local checkout facts after establishing the working tree's status, with the
@@ -37,9 +40,14 @@ func Inspect(ctx context.Context, path, home string, look Look) (*linkv1.FolderF
 			kind != linkv1.FolderTargetKind_FOLDER_TARGET_KIND_ATTACHED_WITHOUT_MARK {
 			return nil, folderPathNotUsable
 		}
-		// An adopted mark reaches the server in these facts, which store it.
 		facts.AttachmentMark = look.Attached.AttachmentMark
-		err := checkMark(ctx, checkout.root, checkout, look.Attached, func(_ context.Context, _, mark string) error {
+		err := checkMark(ctx, checkout.root, checkout, look.Attached, func(ctx context.Context, folderID, path, mark string) error {
+			if look.Adopt == nil {
+				return ErrNotAttached
+			}
+			if err := look.Adopt(ctx, folderID, path, mark); err != nil {
+				return err
+			}
 			facts.AttachmentMark = &mark
 			return nil
 		})

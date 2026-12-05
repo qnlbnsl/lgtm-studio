@@ -359,7 +359,7 @@ ORDER BY id LIMIT 1`, repositoryID, machineID, checkoutID).Scan(&folderID, &reso
 	// new branch then starts from the lead's commit, and a worker in the lead's checkout shares the
 	// lead's worktree.
 	leadInWorktree := onLeadMachine && lead.branch != nil
-	folderTarget := foldertarget.Attached(attachmentMark)
+	folderTarget := foldertarget.Attached(folderID, attachmentMark)
 	if leadInWorktree {
 		if lead.worktree == nil {
 			return StartedWorker{}, errWorkerLeadWorktree
@@ -1154,7 +1154,7 @@ WHERE a.id = $1 AND a.machine_id = $2`, agentID, machineID).Scan(
 		&role, &startedBy, &task, &branch, &worktree, &leadBranch, &leadWorktree); err != nil {
 		return resumedFolder{}, err
 	}
-	start.FolderTarget = foldertarget.Attached(attachmentMark)
+	start.FolderTarget = foldertarget.Attached(folder.id, attachmentMark)
 	// A team lead resumes with the tools of a lead in its own worktree, and with its task as goal.
 	folder.worker = role != "lead" && role != roleTeamLead
 	folder.repository = folder.repository && role == "lead"

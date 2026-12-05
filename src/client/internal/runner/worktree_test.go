@@ -221,3 +221,45 @@ func TestSprint7WorktreeLeadChecks(t *testing.T) {
 		t.Fatal("a refused lead's checkout must leave no worktree")
 	}
 }
+
+// TestWorkerStartsFromItsLeadsWorktreeOnANewBranch holds issue 1718 for a lead in its own
+// worktree: the server's start of its worker names the lead's worktree as the source with a
+// worktree target, as the server's TestWorkersOfLeadInWorktree sends it, and the worker's worktree
+// is made on a new branch. A worktree target on a folder outside the client's folder of worktrees
+// is refused.
+func TestWorkerStartsFromItsLeadsWorktreeOnANewBranch(t *testing.T) {
+	f := newWorktreeFixture(t)
+	lead, reason := openWorktree(t.Context(), f.workspace, "lead-1", f.request("lead/one"))
+	if lead == nil {
+		t.Fatalf("the lead's worktree was refused, reason %d", reason)
+	}
+	leadPath := lead.Path
+	_ = lead.Dir.Close()
+
+	branch := "worker/one"
+	first := f.first
+	request := &linkv1.StartAgent{AgentId: "worker-1", ResolvedPath: leadPath, FirstCommit: &first, WorktreeBranch: &branch,
+		FolderTarget: &linkv1.FolderTarget{Kind: linkv1.FolderTargetKind_FOLDER_TARGET_KIND_WORKTREE}}
+	worker, reason, err := openAttachedWorktree(t.Context(), f.workspace, "worker-1", request, nil)
+	if worker == nil {
+		t.Fatalf("the worker's start from its lead's worktree was refused with %s and %v", reason, err)
+	}
+	defer worker.Dir.Close()
+	if worker.Branch == nil || *worker.Branch != branch {
+		t.Fatalf("the worker's worktree holds the branch %v, want %q", worker.Branch, branch)
+	}
+	if want := filepath.Join(f.workspace, worktreesFolder, "worker-1"); worker.Path != want {
+		t.Fatalf("the worker's worktree is at %q, want %q", worker.Path, want)
+	}
+
+	// The lead's own checkout is attached, not a worktree of the client, so a worktree target on it
+	// is refused.
+	request.ResolvedPath = f.lead
+	if refused, reason, err := openAttachedWorktree(t.Context(), f.workspace, "worker-2", request, nil); refused != nil ||
+		reason != linkv1.AgentReportReason_AGENT_REPORT_REASON_FOLDER_CHANGED || err == nil {
+		if refused != nil {
+			_ = refused.Dir.Close()
+		}
+		t.Fatalf("a worktree target outside the folder of worktrees gave %s with %v, want FOLDER_CHANGED", reason, err)
+	}
+}

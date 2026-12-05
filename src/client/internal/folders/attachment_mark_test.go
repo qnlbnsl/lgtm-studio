@@ -35,7 +35,13 @@ func attachedTarget(mark string) *linkv1.FolderTarget {
 	return &linkv1.FolderTarget{Kind: linkv1.FolderTargetKind_FOLDER_TARGET_KIND_ATTACHED, AttachmentMark: proto.String(mark)}
 }
 
-var unmarkedTarget = &linkv1.FolderTarget{Kind: linkv1.FolderTargetKind_FOLDER_TARGET_KIND_ATTACHED_WITHOUT_MARK}
+// testFolderID is the attachment row that the unmarked target names.
+const testFolderID = "0b6a9b4e-3f1c-4d2a-9c11-5e7f00a1b2c3"
+
+var unmarkedTarget = &linkv1.FolderTarget{Kind: linkv1.FolderTargetKind_FOLDER_TARGET_KIND_ATTACHED_WITHOUT_MARK, FolderId: testFolderID}
+
+// acceptAll is a server that accepts every offered mark.
+func acceptAll(context.Context, string, string, string) error { return nil }
 
 func requireNoMarkFile(t *testing.T, gitDir, why string) {
 	t.Helper()
@@ -118,8 +124,15 @@ func TestInspectOfAHeldFolderComparesItsMark(t *testing.T) {
 	}
 	requireNoMarkFile(t, filepath.Join(root, ".git"), "the inspection of a replaced folder")
 
-	// A folder held without a mark adopts one, and the next command proves it with that mark.
-	facts, refusal = Inspect(t.Context(), root, f.home, Look{Attach: true, Attached: unmarkedTarget})
+	// A folder held without a mark offers one, and reports it only when the server accepted it.
+	refuse := func(context.Context, string, string, string) error { return errors.New("refused") }
+	if _, refusal := Inspect(t.Context(), root, f.home, Look{Attached: unmarkedTarget, Adopt: refuse}); refusal != linkv1.FolderRefusal_FOLDER_REFUSAL_FOLDER_CHANGED {
+		t.Errorf("an inspection whose offer was refused gave %s, want FOLDER_CHANGED", refusal)
+	}
+	if _, refusal := Inspect(t.Context(), root, f.home, Look{Attached: unmarkedTarget}); refusal != linkv1.FolderRefusal_FOLDER_REFUSAL_FOLDER_CHANGED {
+		t.Errorf("an inspection without an offer gave %s, want FOLDER_CHANGED", refusal)
+	}
+	facts, refusal = Inspect(t.Context(), root, f.home, Look{Attach: true, Attached: unmarkedTarget, Adopt: acceptAll})
 	adopted := facts.GetAttachmentMark()
 	if refusal != folderOK || !ValidAttachmentMark(adopted) || adopted == mark {
 		t.Fatalf("the adoption gave %s and the mark %q", refusal, adopted)
@@ -136,11 +149,14 @@ func TestCheckTargetRefusesAMissingOrWrongTarget(t *testing.T) {
 	mark := attachedCheckout(t, f, root)
 
 	for name, target := range map[string]*linkv1.FolderTarget{
-		"no target":              nil,
-		"an unset kind":          {},
-		"attached without mark":  {Kind: linkv1.FolderTargetKind_FOLDER_TARGET_KIND_ATTACHED},
-		"attached with bad mark": attachedTarget(strings.ToUpper(mark)),
-		"unmarked with a mark":   {Kind: linkv1.FolderTargetKind_FOLDER_TARGET_KIND_ATTACHED_WITHOUT_MARK, AttachmentMark: proto.String(mark)},
+		"no target":               nil,
+		"an unset kind":           {},
+		"attached without mark":   {Kind: linkv1.FolderTargetKind_FOLDER_TARGET_KIND_ATTACHED},
+		"attached with bad mark":  attachedTarget(strings.ToUpper(mark)),
+		"unmarked with a mark":    {Kind: linkv1.FolderTargetKind_FOLDER_TARGET_KIND_ATTACHED_WITHOUT_MARK, AttachmentMark: proto.String(mark), FolderId: testFolderID},
+		"unmarked without a row":  {Kind: linkv1.FolderTargetKind_FOLDER_TARGET_KIND_ATTACHED_WITHOUT_MARK},
+		"unmarked with a bad row": {Kind: linkv1.FolderTargetKind_FOLDER_TARGET_KIND_ATTACHED_WITHOUT_MARK, FolderId: "../row"},
+		"a workspace":             {Kind: linkv1.FolderTargetKind_FOLDER_TARGET_KIND_WORKSPACE},
 	} {
 		if err := CheckTarget(t.Context(), root, target, nil); !errors.Is(err, ErrNoTarget) {
 			t.Errorf("%s gave %v, want ErrNoTarget", name, err)
@@ -170,9 +186,9 @@ func TestCheckTargetAdoptsOneMarkForAFolderHeldWithoutOne(t *testing.T) {
 	root := f.repo(t, "checkout", "main")
 	first := f.commit(t, root, "first")
 	var reports []string
-	adopt := func(_ context.Context, path, mark string) error {
-		if path != root {
-			t.Errorf("the adoption names %q, want %q", path, root)
+	adopt := func(_ context.Context, folderID, path, mark string) error {
+		if path != root || folderID != testFolderID {
+			t.Errorf("the offer names the row %q at %q, want %q at %q", folderID, path, testFolderID, root)
 		}
 		reports = append(reports, mark)
 		return nil
@@ -182,7 +198,7 @@ func TestCheckTargetAdoptsOneMarkForAFolderHeldWithoutOne(t *testing.T) {
 	if err := CheckTarget(t.Context(), root, unmarkedTarget, nil); !errors.Is(err, ErrNotAttached) {
 		t.Errorf("an adoption without a report gave %v, want ErrNotAttached", err)
 	}
-	failing := func(context.Context, string, string) error { return errors.New("the report was not stored") }
+	failing := func(context.Context, string, string, string) error { return errors.New("the server refused the mark") }
 	if err := CheckTarget(t.Context(), root, unmarkedTarget, failing); !errors.Is(err, ErrNotAttached) {
 		t.Errorf("an adoption whose report failed gave %v, want ErrNotAttached", err)
 	}
@@ -300,7 +316,7 @@ func TestAnEntryWithoutAValidMarkIsNeverRepaired(t *testing.T) {
 		if reason != linkv1.AgentReportReason_AGENT_REPORT_REASON_FOLDER_CHANGED || !errors.Is(err, ErrNotAttached) {
 			t.Errorf("a folder whose mark file holds %q gave %s and %v", content, reason, err)
 		}
-		if err := CheckTarget(t.Context(), root, unmarkedTarget, func(context.Context, string, string) error { return nil }); !errors.Is(err, ErrNotAttached) {
+		if err := CheckTarget(t.Context(), root, unmarkedTarget, acceptAll); !errors.Is(err, ErrNotAttached) {
 			t.Errorf("the adoption of a mark file that holds %q gave %v, want ErrNotAttached", content, err)
 		}
 		if facts, refusal := Inspect(t.Context(), root, f.home, Look{Attach: true}); refusal != folderOK || facts.AttachmentMark != nil {
@@ -326,7 +342,7 @@ func TestAGitFolderThatGitCanTrackIsRefused(t *testing.T) {
 	if _, refusal := Inspect(t.Context(), root, f.home, Look{Attached: unmarkedTarget}); refusal != linkv1.FolderRefusal_FOLDER_REFUSAL_GIT_FOLDER_TRACKABLE {
 		t.Errorf("the adoption gave %s, want GIT_FOLDER_TRACKABLE", refusal)
 	}
-	if err := CheckTarget(t.Context(), root, unmarkedTarget, func(context.Context, string, string) error { return nil }); !errors.Is(err, ErrGitFolderTrackable) || err.Error() != gitFolderSentence {
+	if err := CheckTarget(t.Context(), root, unmarkedTarget, acceptAll); !errors.Is(err, ErrGitFolderTrackable) || err.Error() != gitFolderSentence {
 		t.Errorf("the check gave %v, want ErrGitFolderTrackable", err)
 	}
 	requireNoMarkFile(t, filepath.Join(root, "store"), "a refused attachment")
@@ -423,13 +439,13 @@ func TestMergeBranchUsesOnlyTheAttachedFolder(t *testing.T) {
 	}
 	command.FolderTarget = unmarkedTarget
 	result, err := MergeBranch(t.Context(), command, MergeOptions{Workspace: workspace, SafeKey: safeEverything,
-		Adopted: func(context.Context, string, string) error { return errors.New("the report was not stored") }})
+		Adopted: func(context.Context, string, string, string) error { return errors.New("the server refused the mark") }})
 	if err != nil || result.Refusal != linkv1.MergeRefusal_MERGE_REFUSAL_FOLDER_CHANGED {
 		t.Errorf("a merge whose adoption was not reported gave %v and %v, want FOLDER_CHANGED", result, err)
 	}
 	var reported string
 	result, err = MergeBranch(t.Context(), command, MergeOptions{Workspace: workspace, SafeKey: safeEverything,
-		Adopted: func(_ context.Context, path, mark string) error {
+		Adopted: func(_ context.Context, _, path, mark string) error {
 			if path == root {
 				reported = mark
 			}

@@ -83,9 +83,6 @@ const (
 	ReportBranchMerged ReportKind = "branch_merged"
 	// ReportBranchLogSeen is the result of a branch log. Stage 1, part 5.
 	ReportBranchLogSeen ReportKind = "branch_log_seen"
-	// ReportAttachmentMarkAdopted is the mark that a client adopted for a folder that the server
-	// holds without one. Issue 1718.
-	ReportAttachmentMarkAdopted ReportKind = "attachment_mark_adopted"
 	// ReportContextObserved is a reading of an agent's context window. Stage 2, part 8.
 	ReportContextObserved ReportKind = "context_observed"
 	// The reports of test runs. Stage 2, part 11. The Machines part stores ReportTestToolsFound
@@ -261,7 +258,6 @@ var (
 	}
 	projectsReports = []ReportKind{
 		ReportRepositoryMade, ReportFolderSeen, ReportRepositoryCloned, ReportBranchMerged, ReportBranchLogSeen,
-		ReportAttachmentMarkAdopted,
 	}
 )
 
@@ -287,7 +283,7 @@ func requiredReport(kind ReportKind) bool {
 	switch kind {
 	case ReportAgentStarted, ReportAgentStartFailed, ReportThreadOutput, ReportMessageDelivered, ReportTurnEnded, ReportAgentEnded,
 		ReportHarnessDescribed, ReportRepositoryMade, ReportRequestAsked, ReportRequestClosed,
-		ReportRepositoryCloned, ReportBranchMerged, ReportBranchLogSeen, ReportAttachmentMarkAdopted:
+		ReportRepositoryCloned, ReportBranchMerged, ReportBranchLogSeen:
 		return true
 	default:
 		return false

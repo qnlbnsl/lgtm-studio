@@ -200,9 +200,10 @@ func TestCommandAdoptsTheMarkOfAFolderHeldWithoutOne(t *testing.T) {
 	main, _ := repository(t)
 	cmd := command(1, scratch("scratch"))
 	cmd.CheckoutPath = main
-	cmd.FolderTarget = &linkv1.FolderTarget{Kind: linkv1.FolderTargetKind_FOLDER_TARGET_KIND_ATTACHED_WITHOUT_MARK}
+	cmd.FolderTarget = &linkv1.FolderTarget{Kind: linkv1.FolderTargetKind_FOLDER_TARGET_KIND_ATTACHED_WITHOUT_MARK,
+		FolderId: "0b6a9b4e-3f1c-4d2a-9c11-5e7f00a1b2c3"}
 	var reported string
-	err := store.ApplyCommand(ctx, cmd, func(_ context.Context, path, mark string) error {
+	err := store.ApplyCommand(ctx, cmd, func(_ context.Context, _, path, mark string) error {
 		if path == main {
 			reported = mark
 		}

@@ -129,17 +129,6 @@ enum FolderRefusal {
   FOLDER_REFUSAL_GIT_FOLDER_TRACKABLE = 6;
 }
 
-// AttachmentMarkAdopted reports the mark that the client adopted for a command whose target was
-// FOLDER_TARGET_KIND_ATTACHED_WITHOUT_MARK (issue 1718). The client commits it before it uses the
-// folder. The server stores the mark on the machine's folder at resolved_path only while that
-// folder holds no mark, and consumes any other report without effect.
-message AttachmentMarkAdopted {
-  // The resolved path of the attached folder, as the command named it.
-  string resolved_path = 1;
-  // The folder's mark, 32 lowercase hexadecimal characters.
-  string attachment_mark = 2;
-}
-
 // MakeRepository creates one empty repository directly under the configured repository root.
 // The command expires after 20 seconds. Done means a success or fixed refusal was buffered.
 // The server snapshots the workspace setting, or the root from fresh approved Facts when the

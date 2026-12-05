@@ -8,6 +8,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"connectrpc.com/connect"
 	"github.com/jackc/pgx/v5"
 	"google.golang.org/protobuf/proto"
 
@@ -75,13 +76,6 @@ FOR UPDATE`, seen.GetOperationId(), seen.GetCommandId(), machineID).Scan(&id, &k
 	var response proto.Message
 	switch kind {
 	case "inspect":
-		// An inspection of a folder that the server holds without a mark reports the mark that
-		// its client adopted (issue 1718).
-		if mark != "" {
-			if err := s.adoptAttachmentMark(ctx, tx, machineID, facts.GetResolvedPath(), mark); err != nil {
-				return err
-			}
-		}
 		response = &webv1.InspectFolderResponse{Facts: facts}
 	case "add":
 		if mark == "" {
@@ -234,12 +228,10 @@ SELECT remote, first_commit, remote_omitted FROM repositories WHERE id = $1 AND 
 		repositoryID = *targetID
 	}
 
-	switch {
-	case saved && stored == nil:
-		if err := s.adoptAttachmentMark(ctx, tx, machineID, folder.ResolvedPath, mark); err != nil {
-			return nil, err
-		}
-	case saved && *stored != mark:
+	// A saved folder is added again only with the mark that the server holds. A folder held without
+	// a mark takes one only through AdoptAttachmentMark for its row, before its client reports, so a
+	// report by path alone adopts nothing (issue 1718).
+	if saved && (stored == nil || *stored != mark) {
 		return nil, folderChanged
 	}
 	if !saved {
@@ -293,36 +285,43 @@ WHERE id = $1`, repositoryID, facts.GetMainBranch(), facts.FirstCommit); err != 
 	return &webv1.AddRepositoryResponse{Repository: repository, Folder: folder}, nil
 }
 
-// adoptAttachmentMark stores the mark that the machine's client adopted for its folder at path,
-// only while the folder holds no mark, and logs each adoption (issue 1718). A folder that holds a
-// mark keeps it, and a path that the server does not hold changes nothing.
-func (s *Service) adoptAttachmentMark(ctx context.Context, tx *store.Tx, machineID, path, mark string) error {
+// errMarkRefused refuses an offered attachment mark (issue 1718).
+var errMarkRefused = connect.NewError(connect.CodeFailedPrecondition,
+	errors.New("The folder at this path is not the folder that was attached."))
+
+// AdoptAttachmentMark stores the mark that a machine's client offers for the attachment row that a
+// command named, under Link's write and the authenticated machine lock (issue 1718). The row must
+// belong to the machine and lie at the offered path. A row without a mark takes the offered mark,
+// and the adoption is logged. A row with the same mark accepts it again. A row with another mark,
+// or any other row, refuses it, so a folder that replaced the attached one between two commands
+// never takes the attachment.
+func (s *Service) AdoptAttachmentMark(ctx context.Context, tx *store.Tx, machineID string, offer *linkv1.AdoptAttachmentMarkRequest) error {
+	mark := offer.GetAttachmentMark()
 	if reportedAttachmentMark(&linkv1.FolderFacts{AttachmentMark: &mark}) == "" {
-		return nil
+		return errMarkRefused
 	}
-	var folderID string
+	var resolved string
+	var stored *string
 	err := tx.QueryRow(ctx, `
-UPDATE repository_folders SET attachment_mark = $3
-WHERE id = (SELECT id FROM repository_folders WHERE machine_id = $1 AND resolved_path = $2 ORDER BY id LIMIT 1)
-  AND attachment_mark IS NULL
-RETURNING id`, machineID, path, mark).Scan(&folderID)
-	if errors.Is(err, pgx.ErrNoRows) {
+SELECT resolved_path, attachment_mark FROM repository_folders WHERE id = $1 AND machine_id = $2 FOR UPDATE`,
+		offer.GetFolderId(), machineID).Scan(&resolved, &stored)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		return errMarkRefused
+	case err != nil:
+		return err
+	case resolved != offer.GetResolvedPath():
+		return errMarkRefused
+	case stored != nil && *stored == mark:
 		return nil
+	case stored != nil:
+		return errMarkRefused
 	}
-	if err != nil {
+	if _, err := tx.Exec(ctx, `
+UPDATE repository_folders SET attachment_mark = $2 WHERE id = $1 AND attachment_mark IS NULL`, offer.GetFolderId(), mark); err != nil {
 		return err
 	}
-	slog.InfoContext(ctx, "A folder attached before its mark adopted the mark that its machine reported.",
-		"folder_id", folderID, "machine_id", machineID)
+	slog.InfoContext(ctx, "A folder attached before its mark adopted the mark that its machine offered.",
+		"folder_id", offer.GetFolderId(), "machine_id", machineID)
 	return nil
-}
-
-// ApplyAttachmentMarkAdopted applies AttachmentMarkAdopted in Link's write under the authenticated
-// machine lock (issue 1718).
-func (s *Service) ApplyAttachmentMarkAdopted(ctx context.Context, tx *store.Tx, machineID string, adopted *linkv1.AttachmentMarkAdopted) error {
-	resolved := adopted.GetResolvedPath()
-	if !path.IsAbs(resolved) {
-		return nil
-	}
-	return s.adoptAttachmentMark(ctx, tx, machineID, resolved, adopted.GetAttachmentMark())
 }

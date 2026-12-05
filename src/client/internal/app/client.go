@@ -14,7 +14,6 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
-	"sync/atomic"
 	"time"
 
 	"golang.org/x/sys/unix"
@@ -34,7 +33,6 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/sysinfo"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/terminal"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/testrun"
-	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
 // Options configures the client lifecycle.
@@ -208,21 +206,17 @@ func Run(ctx context.Context, opts Options) (status int) {
 	// (part 9 of stage 2). Text leaves the machine through the link's filter.
 	// "Generate" in Git runs on the runner of the current link run (part 9 of stage 2).
 	generator := new(runner.Generator)
-	// A terminal's check reports an adopted attachment mark through the emitter of the current link
-	// run (issue 1718).
-	adoptions := new(adoptionEmitter)
 	if newRunner := linkOptions.NewRunner; newRunner != nil {
 		linkOptions.NewRunner = func(ctx context.Context, runtime runner.Runtime) (*runner.Runner, error) {
 			made, err := newRunner(ctx, runtime)
 			generator.Keep(made)
-			adoptions.bind(runtime.Emit)
 			return made, err
 		}
 	}
 	// The previews of the machine (stage 2, part 9, sprint G). The runner stops the previews that an
 	// earlier client left running, the link reports them as stopped at its start, and this client's
 	// previews stop when it ends.
-	previewRunner, err := newPreviewRunner(opts, paths.Dir, settings, logger)
+	previewRunner, err := newPreviewRunner(opts, paths.Dir, settings, linkOptions.Calls, logger)
 	if err != nil {
 		logger.Error("client_start_failed", "code", "preview_runner_failed", "message", err.Error())
 		return 1
@@ -272,7 +266,9 @@ func Run(ctx context.Context, opts Options) (status int) {
 		ActionLogs:        actions.LogsRoot(paths.Dir),
 		Terminals:         terminals,
 		Archive:           fileLabels,
-		Adopt:             adoptions.report,
+		// A mark taken for a folder that the server holds without one is offered beside the stream
+		// (issue 1718).
+		Adopt: linkOptions.Calls.AdoptAttachmentMark,
 	})
 	linkOptions.Serve = func(ctx context.Context, stream link.ServiceStream) error { return services.Serve(ctx, stream) }
 	// The test runner takes the jobs of a machine with the role Tests (stage 2, part 11).
@@ -290,27 +286,6 @@ func Run(ctx context.Context, opts Options) (status int) {
 	outcome, err = runLink(ctx, linkOptions)
 	stopLimits()
 	return linkExitStatus(outcome, err, logger)
-}
-
-// adoptionEmitter reports the attachment marks that the checks of the service stream adopt,
-// through the durable emitter of the current link run (issue 1718).
-type adoptionEmitter struct {
-	emit atomic.Pointer[func(context.Context, *linkv1.Event) (uint64, error)]
-}
-
-func (a *adoptionEmitter) bind(emit func(context.Context, *linkv1.Event) (uint64, error)) {
-	if emit != nil {
-		a.emit.Store(&emit)
-	}
-}
-
-// report refuses the adoption while no link run numbers reports.
-func (a *adoptionEmitter) report(ctx context.Context, path, mark string) error {
-	emit := a.emit.Load()
-	if emit == nil {
-		return folders.ErrNotAttached
-	}
-	return folders.ReportThrough(*emit)(ctx, path, mark)
 }
 
 func linkExitStatus(outcome link.RunOutcome, err error, logger *slog.Logger) int {
@@ -352,6 +327,7 @@ func newActionRunner(opts Options, stateDir string, settings config.Settings, ca
 			reply, err := calls.GetPushToken(ctx, folderID)
 			return reply.GetToken(), err
 		},
+		Adopt:  calls.AdoptAttachmentMark,
 		Logger: logger,
 	})
 }
@@ -375,7 +351,7 @@ func sweepActionLogs(ctx context.Context, root string, logger *slog.Logger) {
 
 // newPreviewRunner makes the runner of the machine's previews. A preview runs with the agents'
 // environment, in a checkout that the client knows.
-func newPreviewRunner(opts Options, stateDir string, settings config.Settings, logger *slog.Logger) (*previews.Runner, error) {
+func newPreviewRunner(opts Options, stateDir string, settings config.Settings, calls *link.Calls, logger *slog.Logger) (*previews.Runner, error) {
 	locator := checkout.Locator{Workspace: filepath.Clean(settings.RepositoriesFolder), StateDir: stateDir}
 	return previews.New(previews.Options{
 		StateDir: stateDir,
@@ -388,6 +364,7 @@ func newPreviewRunner(opts Options, stateDir string, settings config.Settings, l
 			defer opened.Close()
 			return opened.Path, nil
 		},
+		Adopt:  calls.AdoptAttachmentMark,
 		Logger: logger,
 	})
 }
@@ -584,7 +561,7 @@ func configureRunner(linkOptions *link.RunOptions, opts Options, stateDir string
 		options := settings
 		options.RunID, options.Emit, options.SpaceAvailable = runtime.RunID, runtime.Emit, runtime.SpaceAvailable
 		options.Workspace, options.Instructions, options.Tools = runtime.Workspace, runtime.Instructions, runtime.Tools
-		options.KeeperTaken = runtime.KeeperTaken
+		options.KeeperTaken, options.Adopt = runtime.KeeperTaken, runtime.Adopt
 		// Every launch runs in the machine's sandbox (stage 2, part 12).
 		options.Isolation = linkOptions.Isolation
 		return runner.New(ctx, options)

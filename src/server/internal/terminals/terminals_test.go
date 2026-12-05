@@ -523,3 +523,37 @@ func waitState(t *testing.T, f *fixture, id, state string) {
 		time.Sleep(20 * time.Millisecond)
 	}
 }
+
+// TestOpenNamesItsFolderTarget holds issue 1718 for terminals: a terminal of the machine names the
+// machine's workspace, a terminal of a project names the folder at its path, and a machine's
+// refusal of a changed folder reaches the page with its own sentence, apart from a missing checkout.
+func TestOpenNamesItsFolderTarget(t *testing.T) {
+	f := newFixture(t, Limits{})
+	f.enable(true)
+	stream, _ := f.connect()
+	openAt := func(place *lgtmv1.TerminalPlace, kind linkv1.CallErrorKind) (*linkv1.OpenTerminal, error) {
+		t.Helper()
+		done := make(chan error, 1)
+		go func() {
+			_, err := f.service.OpenTerminal(t.Context(), keyed(f, &lgtmv1.OpenTerminalRequest{Place: place, Cols: 80, Rows: 24}))
+			done <- err
+		}()
+		call := stream.call(t)
+		stream.refuse(call.GetCallId(), kind)
+		return call.GetOpenTerminal(), <-done
+	}
+
+	machinePlace := &lgtmv1.TerminalPlace{Place: &lgtmv1.TerminalPlace_ClientId{ClientId: machine}}
+	open, err := openAt(machinePlace, linkv1.CallErrorKind_CALL_ERROR_KIND_NOT_FOUND)
+	if open.GetFolderTarget().GetKind() != linkv1.FolderTargetKind_FOLDER_TARGET_KIND_WORKSPACE {
+		t.Fatalf("The terminal of the machine named %v, want the workspace.", open.GetFolderTarget())
+	}
+	wantCode(t, err, connect.CodeNotFound, sentenceNoCheckout)
+
+	projectPlace := &lgtmv1.TerminalPlace{Place: &lgtmv1.TerminalPlace_ProjectId{ProjectId: "p1"}}
+	open, err = openAt(projectPlace, linkv1.CallErrorKind_CALL_ERROR_KIND_FOLDER_CHANGED)
+	if open.GetFolderTarget().GetKind() != linkv1.FolderTargetKind_FOLDER_TARGET_KIND_WORKTREE {
+		t.Fatalf("The terminal of the lead's worktree named %v, want a worktree.", open.GetFolderTarget())
+	}
+	wantCode(t, err, connect.CodeFailedPrecondition, "The folder at this path is not the folder that was attached.")
+}

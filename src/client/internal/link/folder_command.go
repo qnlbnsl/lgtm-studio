@@ -52,7 +52,7 @@ func (h *commandHandler) startFolder(ctx context.Context, attempt commandAttempt
 	path, home, filter := action.GetPath(), h.folderHome, h.filter
 	// An Add of a folder that the server does not hold attaches it, and a held folder is compared
 	// with its mark (issue 1718).
-	look := folders.Look{Attach: action.GetSaveCheckout() && action.Attached == nil, Attached: action.Attached}
+	look := folders.Look{Attach: action.GetSaveCheckout() && action.Attached == nil, Attached: action.Attached, Adopt: h.adopt}
 	reads, completed, inspect := h.folderReads, h.folderCompleted, inspectFolder
 	canStart := func() bool { return clock.canStart(admission, expiry) }
 	warnBusy := h.warnFolderBusy
@@ -342,7 +342,7 @@ func (h *commandHandler) runMerge(ctx context.Context, id string, request *linkv
 		result, err := h.mergeOrSync(ctx, id, request, folders.MergeOptions{
 			Workspace: h.runner.repositoryRoot,
 			SafeKey:   func(value string) bool { return !filter.ContainsSecret(value) },
-			Adopted:   adoptionReport(emit),
+			Adopted:   h.adopt,
 		})
 		switch {
 		case ctx.Err() != nil:
@@ -457,7 +457,7 @@ func (h *commandHandler) runPack(ctx context.Context, id string, request *linkv1
 	completion := runnerCompletion{id: id, outcome: outcomeExpired}
 	if canStart() {
 		packCtx, cancel := context.WithTimeout(ctx, packBudget)
-		packed := packTestSource(packCtx, request, h.sources, h.clientStateDir(), adoptionReport(emit))
+		packed := packTestSource(packCtx, request, h.sources, h.clientStateDir(), h.adopt)
 		cancel()
 		if ctx.Err() != nil {
 			// The started receipt stays, and the next run answers it as interrupted.

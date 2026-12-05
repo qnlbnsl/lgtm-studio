@@ -343,10 +343,6 @@ func ordinaryReportKind(event *linkv1.Event) ReportKind {
 		if report != nil && validBranchLogSeen(report.BranchLogSeen) {
 			return ReportBranchLogSeen
 		}
-	case *linkv1.Event_AttachmentMarkAdopted:
-		if report != nil && validAttachmentMarkAdopted(report.AttachmentMarkAdopted) {
-			return ReportAttachmentMarkAdopted
-		}
 	case *linkv1.Event_ContextObserved:
 		if report != nil && ValidContextObserved(report.ContextObserved) {
 			return ReportContextObserved
@@ -1160,7 +1156,8 @@ func ValidSignInCode(report *linkv1.SignInCode) bool {
 // attachmentMark is the form of an attachment mark: 32 lowercase hexadecimal digits. Issue 1718.
 var attachmentMark = regexp.MustCompile(`^[0-9a-f]{32}$`)
 
-// validAttachmentMarkAdopted accepts an adoption that names a clean absolute path and a mark.
-func validAttachmentMarkAdopted(adopted *linkv1.AttachmentMarkAdopted) bool {
-	return adopted != nil && attachmentMark.MatchString(adopted.GetAttachmentMark()) && validResolvedPath(adopted.GetResolvedPath())
+// validAdoptAttachmentMark accepts an offer that names a row, a clean absolute path and a mark.
+func validAdoptAttachmentMark(offer *linkv1.AdoptAttachmentMarkRequest) bool {
+	return offer != nil && runUUID.MatchString(offer.GetFolderId()) && attachmentMark.MatchString(offer.GetAttachmentMark()) &&
+		validResolvedPath(offer.GetResolvedPath())
 }

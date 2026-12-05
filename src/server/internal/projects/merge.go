@@ -316,7 +316,7 @@ func (s *Service) sendMerge(ctx context.Context, tx *store.Tx, projectID string,
 	command := &linkv1.Command{Action: &linkv1.Command_MergeBranch{MergeBranch: &linkv1.MergeBranch{
 		OperationId: operationID, ResolvedPath: checkout.path, FirstCommit: checkout.firstCommit,
 		Target: project.mergeTarget, Branch: *project.branch, Message: deref(message),
-		RemoveCredits: git.RemoveCredits, Identity: git.Identity, FolderTarget: foldertarget.Attached(checkout.attachmentMark),
+		RemoveCredits: git.RemoveCredits, Identity: git.Identity, FolderTarget: foldertarget.Attached(checkout.folderID, checkout.attachmentMark),
 	}}}
 	commandID, err := s.commands.EnqueueCommand(ctx, tx, checkout.machineID, command, folderCommandTTL)
 	if err != nil {

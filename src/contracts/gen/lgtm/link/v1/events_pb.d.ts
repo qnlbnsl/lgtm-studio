@@ -59,7 +59,7 @@
 import type { GenEnum, GenFile, GenMessage } from "@bufbuild/protobuf/codegenv2";
 import type { Message } from "@bufbuild/protobuf";
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
-import type { AttachmentMarkAdopted, BranchLogSeen, BranchMerged, FolderSeen, RepositoryCloned, RepositoryMade } from "./folders_pb.js";
+import type { BranchLogSeen, BranchMerged, FolderSeen, RepositoryCloned, RepositoryMade } from "./folders_pb.js";
 import type { AgentEnded, AgentIdleClose, AgentStarted, AgentStartFailed, AgentStarts, AgentTerminalReport, ContextObserved, HarnessDescribed, MessageDelivered, ThreadOutput, TurnEnded } from "./agents_pb.js";
 import type { RequestAsked, RequestClosed } from "./requests_pb.js";
 import type { AccountUsageObserved } from "./usage_pb.js";
@@ -373,15 +373,6 @@ export declare type Event = Message<"lgtm.link.v1.Event"> & {
      */
     value: AgentIdleClose;
     case: "agentIdleClose";
-  } | {
-    /**
-     * The attachment mark that the client adopted for a folder that the server held without one.
-     * Issue 1718.
-     *
-     * @generated from field: lgtm.link.v1.AttachmentMarkAdopted attachment_mark_adopted = 62;
-     */
-    value: AttachmentMarkAdopted;
-    case: "attachmentMarkAdopted";
   } | { case: undefined; value?: undefined };
 };
 
