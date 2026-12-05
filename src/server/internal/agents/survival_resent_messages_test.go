@@ -18,12 +18,14 @@ import (
 // messages that waited for their delivery. The first does not fit beside the fixed message of a
 // restart, and the second would. Neither is marked as not delivered, and the second does not pass
 // the first: the opening message holds only the fixed message, and once the resumed start reports
-// AgentStarted, both are sent again as messages of their own, in their order and with their origin,
-// each starting with the line that says it may be a repeat.
+// AgentStarted, both are sent again as messages of their own, in their order and with their origin.
+// The line that says it may be a repeat begins the second. It does not fit beside the first, so it
+// goes before it as a message of its own, and the first arrives whole, with its last bytes.
 func TestAutomaticResumeResendsLargeMessages(t *testing.T) {
 	f, _ := newSurvivalFixture(t)
 	lead := f.leadReport
-	large := strings.Repeat("Large message. ", messageTextLimit/15)
+	const ending = "Wait for my approval before making the change."
+	large := strings.Repeat("Large message. ", (messageTextLimit-len(ending))/15) + ending
 	texts := []string{large, survivalWaitingMessage}
 	items := make([]int64, 0, len(texts))
 	for _, text := range texts {
@@ -87,24 +89,29 @@ SELECT payload FROM link_commands WHERE machine_id = $1 AND action = 'steer' AND
 			sent = append(sent, steer)
 		}
 	}
-	if len(sent) != len(texts) {
-		t.Fatalf("The resumed start received %d messages after its opening message, want %d.", len(sent), len(texts))
+	// Issue 194, review round 1: the line has its own allowance, and no message loses its end.
+	want := []string{repeatNextLine, large, repeatLine + "\n" + survivalWaitingMessage}
+	if len(sent) != len(want) {
+		t.Fatalf("The resumed start received %d messages after its opening message, want %d.", len(sent), len(want))
+	}
+	if !strings.HasSuffix(sent[1].GetText(), ending) {
+		t.Error("The large message that was sent again lost its last bytes.")
 	}
 	for i, steer := range sent {
-		// Each message starts with the line of a possible repeat (issue 194). The large one loses
-		// its end so that it fits.
-		want := repeatLine + "\n" + texts[i]
-		want = want[:min(len(want), messageTextLimit)]
-		if steer.GetText() != want || steer.GetTurn() != uint64(opening) || int64(steer.GetItem()) <= opening {
-			t.Errorf("Message %d after the opening one is not the marked waiting message %d in the opening turn.", i+1, i+1)
+		if steer.GetText() != want[i] || steer.GetTurn() != uint64(opening) || int64(steer.GetItem()) <= opening {
+			t.Errorf("Message %d after the opening one is not %.80q in the opening turn.", i+1, want[i])
+		}
+		origin := "owner"
+		if i == 0 {
+			origin = "lgtm_studio"
 		}
 		if !storetest.Scalar[bool](t, f.observer, `
-SELECT EXISTS (SELECT FROM thread_items WHERE agent_id = $1 AND number = $2 AND kind = 'user' AND origin = 'owner'
-    AND start_id = $3)`, lead.agent, int64(steer.GetItem()), resumed.start) {
-			t.Errorf("Message %d that was sent again is not the owner's in the resumed start.", i+1)
+SELECT EXISTS (SELECT FROM thread_items WHERE agent_id = $1 AND number = $2 AND kind = 'user' AND origin = $4
+    AND start_id = $3)`, lead.agent, int64(steer.GetItem()), resumed.start, origin) {
+			t.Errorf("Message %d that was sent again does not have the origin %s in the resumed start.", i+1, origin)
 		}
 	}
-	if i, j := sent[0].GetItem(), sent[1].GetItem(); i >= j {
+	if i, j, k := sent[0].GetItem(), sent[1].GetItem(), sent[2].GetItem(); i >= j || j >= k {
 		t.Error("The messages that were sent again lost their order.")
 	}
 }

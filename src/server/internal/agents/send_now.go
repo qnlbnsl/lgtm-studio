@@ -18,8 +18,21 @@ const sendNowReference = "send-now"
 
 // promptWaitingMessage opens the next turn and enqueues its Prompt in the same write.
 func (s *Service) promptWaitingMessage(ctx context.Context, tx *store.Tx, agentID, startID string, ended int64) (bool, error) {
-	// The next turn of an account that is out of usage waits for its reset. Issue 134.
-	if out, err := s.accountOutOfUsage(ctx, tx, agentID); err != nil || out {
+	// A start that the owner asked to stop opens no queued turn. Issue 134, review round 1.
+	var stopping bool
+	if err := tx.QueryRow(ctx, `
+SELECT EXISTS (SELECT FROM agent_stop_intents WHERE agent_id = $1 AND start_id = $2
+    AND NOT unknown_start AND owner_requested_by IS NOT NULL)`, agentID, startID).Scan(&stopping); err != nil || stopping {
+		return false, err
+	}
+	// The next turn of an account that is out of usage waits for its reset, and the messages that
+	// wait are held for it, also through a restart. Issue 134.
+	if out, _, err := s.accountOutOfUsage(ctx, tx, agentID); err != nil || out {
+		if err == nil {
+			_, err = tx.Exec(ctx, `
+UPDATE agent_waiting_messages SET usage_held = true WHERE agent_id = $1 AND start_id = $2 AND NOT dispatched AND NOT usage_held`,
+				agentID, startID)
+		}
 		return false, err
 	}
 	var item int64

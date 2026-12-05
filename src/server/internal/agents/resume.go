@@ -35,6 +35,9 @@ const (
 	// reached the agent before the restart, because no report proves its delivery (issue 194; the
 	// owner's ruling of 2026-11-25).
 	repeatLine = "LGTM Studio sent this message before the restart, and it may be a repeat."
+	// repeatNextLine is the same line as a message of its own, before a message so large that the
+	// line does not fit beside it. The message then follows whole.
+	repeatNextLine = "LGTM Studio sent the next message before the restart, and it may be a repeat."
 )
 
 var (
@@ -409,6 +412,13 @@ WHERE id = $1 RETURNING start_turn, thread_revision`, agentID, startID, start.Re
 	if err != nil {
 		return 0, err
 	}
+	// The messages that wait for the account's reset stay held, and they move with their files
+	// to the new start, whose release at the reset sends them. Issue 134, review round 1.
+	if !handoff {
+		if err := rebindWaitingMessages(ctx, tx, agentID, startID); err != nil {
+			return 0, err
+		}
+	}
 	if withoutTurn {
 		return 0, recordLeadReference(tx, false, "agents", "", agentID)
 	}
@@ -425,19 +435,20 @@ WHERE id = $1 RETURNING start_turn, thread_revision`, agentID, startID, start.Re
 }
 
 // readCarriedMessages reads the messages of an agent that never reported their delivery, in the
-// order of their items. A message whose Prompt or Steer was queued may have reached the agent, so
-// it starts with the line that says it may be a repeat. A message that waited without being sent,
-// held for usage or for Send now, starts without it. The messages that fit beside
-// the fixed message of a restart are carried in the opening message. From the first message that
-// does not fit on, every message is resent as a message of its own, so that no message passes an
-// earlier one.
+// order of their items. A message that waits for its account's reset is not carried: it stays
+// held, and the resume moves it to the new start (issue 134). A message whose Prompt or Steer was
+// queued may have reached the agent, so it starts with the line that says it may be a repeat. A
+// message that waited for Send now without being sent starts without it. The messages that fit
+// beside the fixed message of a restart are carried in the opening message. From the first
+// message that does not fit on, every message is resent as a message of its own, so that no
+// message passes an earlier one.
 func readCarriedMessages(ctx context.Context, tx *store.Tx, agentID string) (carried, resent []carriedMessage, err error) {
 	rows, err := tx.Query(ctx, `
 SELECT w.item, t.text, t.origin, t.origin_agent_id,
     w.dispatched OR NOT (w.usage_held OR $2 = ANY(t.message_references))
 FROM agent_waiting_messages w
 JOIN thread_items t ON t.agent_id = w.agent_id AND t.number = w.item
-WHERE w.agent_id = $1 ORDER BY w.item`, agentID, sendNowReference)
+WHERE w.agent_id = $1 AND NOT (w.usage_held AND NOT w.dispatched) ORDER BY w.item`, agentID, sendNowReference)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -445,15 +456,13 @@ WHERE w.agent_id = $1 ORDER BY w.item`, agentID, sendNowReference)
 	if err != nil {
 		return nil, nil, err
 	}
-	for i := range waiting {
-		if waiting[i].Sent {
-			waiting[i].Text = markedRepeat(waiting[i].Text)
-		}
-	}
+	waiting = markedRepeats(waiting)
 	size := len(restartMessage)
 	for i, message := range waiting {
 		size += 2 + len(message.Text)
-		if size > messageTextLimit {
+		// The line of a message too large to carry it goes with that message, which never fits
+		// beside the fixed message of a restart.
+		if size > messageTextLimit || message.Text == repeatNextLine {
 			return carried, waiting[i:], nil
 		}
 		carried = append(carried, message)
@@ -461,18 +470,22 @@ WHERE w.agent_id = $1 ORDER BY w.item`, agentID, sendNowReference)
 	return carried, nil, nil
 }
 
-// markedRepeat puts the line of a possible repeat before a message. A message at the limit of a
-// message's size loses its end, cut at the start of a character, so that the marked message fits.
-func markedRepeat(text string) string {
-	marked := repeatLine + "\n" + text
-	if len(marked) <= messageTextLimit {
-		return marked
+// markedRepeats puts the line of a possible repeat before each message that may have reached the
+// agent. A message whose line does not fit beside it keeps its whole text, and the line goes
+// before it as a message of its own, from LGTM Studio, that names the next message.
+func markedRepeats(waiting []carriedMessage) []carriedMessage {
+	marked := make([]carriedMessage, 0, len(waiting))
+	for _, message := range waiting {
+		switch {
+		case !message.Sent:
+		case len(repeatLine)+1+len(message.Text) <= messageTextLimit:
+			message.Text = repeatLine + "\n" + message.Text
+		default:
+			marked = append(marked, carriedMessage{Item: message.Item, Text: repeatNextLine, Origin: "lgtm_studio", Sent: true})
+		}
+		marked = append(marked, message)
 	}
-	end := messageTextLimit
-	for end > 0 && !utf8.RuneStart(marked[end]) {
-		end--
-	}
-	return marked[:end]
+	return marked
 }
 
 // settleCarriedMessages ends the wait of the messages that an automatic resume carried. They keep

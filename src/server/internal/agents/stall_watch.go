@@ -682,8 +682,9 @@ INSERT INTO agent_crash_restarts (agent_id, failed_start_id, at, resumed_start_i
 }
 
 // watchIdleTeams closes each team of the machine whose lead and living workers have all been idle
-// for the idle time, and whose sprints have no queued or claimed task: its agents stop, workers
-// first, and its branch stays. The project lead hears of it. A team lead's start is closed once.
+// for the idle time, whose sprints have no queued or claimed task, and none of whose idle agents
+// has a message or a notice that waits, for example for its account's reset (issue 134): its
+// agents stop, workers first, and its branch stays. The project lead hears of it. A team lead's start is closed once.
 func (s *Service) watchIdleTeams(ctx context.Context, tx *store.Tx, machine machines.Machine, checkedAt time.Time, rules stallRules) error {
 	if rules.teamIdle == 0 {
 		return nil
@@ -695,6 +696,9 @@ WHERE l.machine_id = $1 AND NOT tm.deleted AND l.state = 'idle' AND l.started_by
     AND NOT EXISTS (SELECT FROM team_idle_closes c WHERE c.team_lead_id = tm.id AND c.start_id = l.start_id)
     AND NOT EXISTS (SELECT FROM agents w WHERE w.started_by_agent_id = tm.id AND w.state NOT IN ('idle', 'stopped', 'failed'))
     AND NOT EXISTS (SELECT FROM tasks t WHERE t.sprint_id = ANY (tm.sprint_ids) AND t.state IN ('queued', 'claimed'))
+    AND NOT EXISTS (SELECT FROM agents m WHERE (m.id = tm.id OR m.started_by_agent_id = tm.id) AND m.state = 'idle' AND (
+        EXISTS (SELECT FROM agent_waiting_messages q WHERE q.agent_id = m.id AND NOT q.dispatched)
+        OR EXISTS (SELECT FROM agent_waiting_notices n WHERE n.lead_id = m.id)))
     AND (SELECT max(GREATEST(m.started_at, m.last_output_at,
             (SELECT max(i.began_at) FROM thread_items i WHERE i.agent_id = m.id)))
         FROM agents m WHERE (m.id = tm.id OR m.started_by_agent_id = tm.id) AND m.state = 'idle')

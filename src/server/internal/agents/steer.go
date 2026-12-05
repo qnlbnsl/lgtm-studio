@@ -114,7 +114,19 @@ func (s *Service) deliverMessageWith(ctx context.Context, tx *store.Tx, machineI
 		} else if held {
 			return queueUsageMessage(ctx, tx, lead, origin, text)
 		}
-		return s.promptIdleAgent(ctx, tx, machineID, lead, origin, text, files)
+		// The messages that waited for the reset go first: the oldest opens its turn, and this
+		// message follows into it as it does into any working turn. Issue 134, review round 1.
+		released, err := s.promptWaitingMessage(ctx, tx, lead.agentID, *lead.startID, 0)
+		if err != nil {
+			return DeliveredMessage{}, err
+		}
+		if !released {
+			return s.promptIdleAgent(ctx, tx, machineID, lead, origin, text, files)
+		}
+		lead.state, sendNow = "working", false
+		if err := tx.QueryRow(ctx, "SELECT active_turn FROM agents WHERE id = $1", lead.agentID).Scan(&lead.activeTurn); err != nil {
+			return DeliveredMessage{}, err
+		}
 	}
 	return s.deliverWorkingMessage(ctx, tx, machineID, lead, origin, text, files, sendNow)
 }

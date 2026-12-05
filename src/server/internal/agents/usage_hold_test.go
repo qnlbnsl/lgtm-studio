@@ -31,7 +31,7 @@ func TestOutOfUsageAccountHoldsIdleAgents(t *testing.T) {
 	f := newActionsFixture(t)
 	requireRecordsWrite(t, f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(),
 		projects.Migrations(), Migrations(), usage.Migrations()), "The Usage schema could not be added.")
-	f.service.SetOutOfUsage(usage.StartOutOfUsage)
+	f.service.SetUsageHold(usage.StartUsageHold)
 	lead := f.idleLead(t, f.connected)
 	account := strings.Repeat("b", 64)
 	slot := usage.SlotID(lead.machine, "claude")
