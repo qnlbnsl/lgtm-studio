@@ -5,7 +5,7 @@ import { live as liveMode, refuse } from './lib';
 import { isValidElement, type ComponentChildren, type ComponentType, type HTMLAttributes, type VNode } from 'preact';
 import { useState, useEffect, useId, useLayoutEffect, useMemo, useRef } from 'preact/hooks';
 import {
-  Icon, cx, ago, clock, useNow, useStore, update, go, href, useKey, HOUR, clamp, plural, isMac, uid, cameFrom,
+  Icon, cx, ago, clock, useNow, useStore, store, update, go, href, useKey, HOUR, clamp, plural, isMac, uid, cameFrom,
 } from './lib';
 import {
   usableSubscription, agentOf, projectOf, teamOf, teamName, agentStatus, roleIcon, roleLabel, KIND_LABEL, HARNESSES, subOf, subLabel, machineOf,
@@ -416,7 +416,7 @@ function ConfirmDialog({ d, s }: { d: DialogState; s: State }) {
     if (pending) return;
     if (!d.waitForReply) { act.closeDialog(); d.onConfirm?.(); return; }
     setPending(true);
-    try { if (await d.onConfirm?.()) act.closeDialog(); } finally { setPending(false); }
+    try { if (await d.onConfirm?.() && store.state.dialog === d) act.closeDialog(); } finally { setPending(false); }
   };
   return <Dialog title={d.title} size="narrow" onClose={close} foot={<>
       <button type="button" class="btn" disabled={pending} onClick={close}>{tx('ui.confirm_dialog.cancel')}</button>
@@ -440,7 +440,7 @@ function RenameDialog({ d }: { d: DialogState }) {
     if (bad || pending) return;
     if (!d.waitForReply) { act.closeDialog(); d.onRename(v.trim()); return; }
     setPending(true);
-    try { if (await d.onRename(v.trim())) act.closeDialog(); } finally { setPending(false); }
+    try { if (await d.onRename(v.trim()) && store.state.dialog === d) act.closeDialog(); } finally { setPending(false); }
   };
   return <Dialog title={d.title || tx('ui.rename_dialog.rename')} size="narrow" onClose={close} onSubmit={rename} foot={<>
       <button type="button" class="btn" disabled={pending} onClick={close}>{tx('ui.rename_dialog.cancel')}</button>

@@ -80,6 +80,7 @@ async function peer(pageOrigin: string) {
   const thread = controlledAgentWatch(AgentService.method.watchThread);
   const signIns = controlledWatch<MessageInitShape<typeof WatchSignInsResponseSchema>>();
   const output = controlledWatch<{ offset: bigint; data: Uint8Array }>();
+  const replies = { update: Promise.resolve() };
   const calls = {
     add: [] as Recorded<AddSignInRequest>[], update: [] as Recorded<unknown>[], remove: [] as Recorded<unknown>[],
     preferred: [] as Recorded<unknown>[], start: [] as Recorded<StartMachineSignInRequest>[], input: [] as Recorded<{ sequence: bigint; data: Uint8Array }>[],
@@ -114,7 +115,11 @@ async function peer(pageOrigin: string) {
         calls.add.push({ body, key: key(context.requestHeader) });
         return { signIn: { id: '44444444-4444-4444-8444-444444444444', harness: body.harness, name: body.name, enabled: true, position: 3 } };
       });
-      router.rpc(SignInService.method.updateSignIn, (body, context) => { calls.update.push({ body, key: key(context.requestHeader) }); return {}; });
+      router.rpc(SignInService.method.updateSignIn, async (body, context) => {
+        calls.update.push({ body, key: key(context.requestHeader) });
+        await replies.update;
+        return {};
+      });
       router.rpc(SignInService.method.removeSignIn, (body, context) => { calls.remove.push({ body, key: key(context.requestHeader) }); return {}; });
       router.rpc(SignInService.method.checkSignIn, (body, context) => { calls.check.push({ body, key: key(context.requestHeader) }); return {}; });
       router.rpc(SignInService.method.setMachinePreferred, (body, context) => { calls.preferred.push({ body, key: key(context.requestHeader) }); return {}; });
@@ -133,7 +138,7 @@ async function peer(pageOrigin: string) {
       });
     },
   });
-  return { origin: server.origin, close: server.stop, agents, thread, signIns, output, calls };
+  return { origin: server.origin, close: server.stop, agents, thread, signIns, output, calls, replies };
 }
 
 type Rig = Awaited<ReturnType<typeof peer>> & { websiteOrigin: string };
@@ -175,6 +180,33 @@ async function recorded<T>(list: readonly T[], index: number, label: string): Pr
 }
 const claudeCard = (page: Page) => page.getByRole('region', { name: 'Claude Code', ...exact });
 const row = (page: Page, name: string) => claudeCard(page).getByRole('group', { name, ...exact });
+
+signInTest('a late sign-in rename leaves the newer dialog open', async ({ page, rig }) => {
+  await enter(page, rig, '/harnesses');
+  let releaseReply!: () => void;
+  rig.replies.update = new Promise<void>((resolve) => { releaseReply = resolve; });
+  const switcher = page.getByRole('dialog', { name: 'Find project or agent', ...exact });
+  try {
+    await row(page, 'Max').getByRole('button', { name: 'Actions for Max', ...exact }).click();
+    await page.getByRole('menuitem', { name: 'Rename', ...exact }).click();
+    const rename = page.getByRole('dialog', { name: 'Rename account', ...exact });
+    await rename.getByRole('textbox', { name: 'Name', ...exact }).fill('Primary account');
+    await rename.getByRole('button', { name: 'Rename', ...exact }).click();
+    expect((await recorded(rig.calls.update, 0, 'The rename reached the server.')).body)
+      .toMatchObject({ signInId: MAX, name: 'Primary account' });
+    await expect(rename.getByRole('button', { name: 'Renaming…', ...exact })).toBeDisabled();
+
+    await page.keyboard.press('ControlOrMeta+k');
+    await expect(switcher).toBeVisible();
+    const reply = page.waitForResponse((response) => response.url().endsWith('/UpdateSignIn'));
+    releaseReply();
+    await (await reply).finished();
+    await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+    await expect(switcher).toBeVisible();
+  } finally {
+    releaseReply();
+  }
+});
 
 signInTest('the Harnesses page lists each sign-in with its machines, and a pasted token is sent once and never shown', async ({ page, rig }) => {
   await enter(page, rig, '/harnesses');
