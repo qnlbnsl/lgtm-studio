@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -196,8 +197,22 @@ func (f *restGFixture) watchPreviews(t *testing.T, request *webv1.WatchPreviewsR
 		defer close(done)
 		for stream.Receive() {
 			w.mu.Lock()
-			w.received = true
-			w.latest = stream.Msg().GetPreviews()
+			switch change := stream.Msg().GetChange().(type) {
+			case *webv1.WatchPreviewsResponse_All:
+				w.received = true
+				w.latest = change.All.GetPreviews()
+			case *webv1.WatchPreviewsResponse_Saved:
+				next := slices.Clone(w.latest)
+				at := slices.IndexFunc(next, func(p *webv1.Preview) bool { return p.GetId() == change.Saved.GetId() })
+				if at < 0 {
+					next = append(next, change.Saved)
+				} else {
+					next[at] = change.Saved
+				}
+				w.latest = next
+			case *webv1.WatchPreviewsResponse_RemovedId:
+				w.latest = slices.DeleteFunc(slices.Clone(w.latest), func(p *webv1.Preview) bool { return p.GetId() == change.RemovedId })
+			}
 			for _, preview := range w.latest {
 				states := w.seen[preview.GetId()]
 				if len(states) == 0 || states[len(states)-1] != preview.GetState() {

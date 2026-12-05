@@ -41,7 +41,7 @@
 import type { GenEnum, GenFile, GenMessage } from "@bufbuild/protobuf/codegenv2";
 import type { Message } from "@bufbuild/protobuf";
 import type { PermissionLevel } from "./agents_pb.js";
-import type { QuestionOption, RequestAction } from "./requests_pb.js";
+import type { QuestionOption, RequestAction, RequestDecision } from "./requests_pb.js";
 import type { Timestamp, Value } from "@bufbuild/protobuf/wkt";
 import type { RunState } from "./actions_pb.js";
 import type { TestScope, TestSource } from "./tests_pb.js";
@@ -429,6 +429,14 @@ export declare type CallToolRequest = Message<"lgtm.link.v1.CallToolRequest"> & 
      */
     value: OpenPencilRequest;
     case: "openpencil";
+  } | {
+    /**
+     * Allow or deny a waiting permission request of one of the caller's workers. A lead. Issue 1904.
+     *
+     * @generated from field: lgtm.link.v1.AnswerWorkerRequest answer_worker = 53;
+     */
+    value: AnswerWorkerRequest;
+    case: "answerWorker";
   } | { case: undefined; value?: undefined };
 };
 
@@ -787,6 +795,14 @@ export declare type CallToolResponse = Message<"lgtm.link.v1.CallToolResponse"> 
     case: "openpencil";
   } | {
     /**
+     * The request that the lead answered.
+     *
+     * @generated from field: lgtm.link.v1.AnswerWorkerResult answer_worker = 53;
+     */
+    value: AnswerWorkerResult;
+    case: "answerWorker";
+  } | {
+    /**
      * The server refused the call.
      *
      * @generated from field: lgtm.link.v1.ToolRefusal refusal = 20;
@@ -1115,11 +1131,19 @@ export declare type ReadWorkerResult = Message<"lgtm.link.v1.ReadWorkerResult"> 
   lastAnswerCut: boolean;
 
   /**
-   * What the worker waits for. Present only when its state is waiting.
+   * What the worker waits for: each open request of the worker, oldest first, at most 16, with who
+   * may answer it. Empty when the worker does not wait. Issue 1904.
    *
-   * @generated from field: lgtm.link.v1.WorkerWait wait = 8;
+   * @generated from field: repeated lgtm.link.v1.WorkerWait requests = 9;
    */
-  wait?: WorkerWait | undefined;
+  requests: WorkerWait[];
+
+  /**
+   * The open requests that the reply leaves out: those after the 16th. Issue 1904.
+   *
+   * @generated from field: uint32 requests_left_out = 10;
+   */
+  requestsLeftOut: number;
 };
 
 /**
@@ -1197,6 +1221,77 @@ export declare type ListWorkersResult = Message<"lgtm.link.v1.ListWorkersResult"
 export declare const ListWorkersResultSchema: GenMessage<ListWorkersResult>;
 
 /**
+ * AnswerWorkerRequest allows or denies, once, an open permission request of one of the caller's
+ * workers. Issue 1904. The server accepts a deny of a request of the actions Read, Edit, Execute,
+ * Fetch and Tool. It accepts an allow only when the lead's own effective level would let the lead
+ * do the same action without asking, and no denying rule of the project matches the request:
+ * - Read: every level, for files inside the worker's folder.
+ * - Edit: Edit without asking and above, for files inside the worker's folder.
+ * - Execute, Fetch and Tool: Full access only.
+ * - At Full access, Read and Edit of any file.
+ * A question and a request of the action Mode, Sandbox or personal file stay with the owner. The
+ * answer makes no standing rule. The first answer of the lead or of the owner counts, and the
+ * request's record names who answered.
+ *
+ * @generated from message lgtm.link.v1.AnswerWorkerRequest
+ */
+export declare type AnswerWorkerRequest = Message<"lgtm.link.v1.AnswerWorkerRequest"> & {
+  /**
+   * The server's identifier of the request, as WorkerWait.request_id names it.
+   *
+   * @generated from field: string request_id = 1;
+   */
+  requestId: string;
+
+  /**
+   * Allow or deny once. Unspecified is invalid.
+   *
+   * @generated from field: lgtm.link.v1.RequestDecision decision = 2;
+   */
+  decision: RequestDecision;
+};
+
+/**
+ * Describes the message lgtm.link.v1.AnswerWorkerRequest.
+ * Use `create(AnswerWorkerRequestSchema)` to create a new message.
+ */
+export declare const AnswerWorkerRequestSchema: GenMessage<AnswerWorkerRequest>;
+
+/**
+ * AnswerWorkerResult names the request that the lead answered.
+ *
+ * @generated from message lgtm.link.v1.AnswerWorkerResult
+ */
+export declare type AnswerWorkerResult = Message<"lgtm.link.v1.AnswerWorkerResult"> & {
+  /**
+   * The worker whose request was answered.
+   *
+   * @generated from field: string worker_id = 1;
+   */
+  workerId: string;
+
+  /**
+   * The answered request.
+   *
+   * @generated from field: string request_id = 2;
+   */
+  requestId: string;
+
+  /**
+   * The decision that answered it.
+   *
+   * @generated from field: lgtm.link.v1.RequestDecision decision = 3;
+   */
+  decision: RequestDecision;
+};
+
+/**
+ * Describes the message lgtm.link.v1.AnswerWorkerResult.
+ * Use `create(AnswerWorkerResultSchema)` to create a new message.
+ */
+export declare const AnswerWorkerResultSchema: GenMessage<AnswerWorkerResult>;
+
+/**
  * WorkerSummary is one worker in a list.
  *
  * @generated from message lgtm.link.v1.WorkerSummary
@@ -1231,11 +1326,20 @@ export declare type WorkerSummary = Message<"lgtm.link.v1.WorkerSummary"> & {
   state: WorkerState;
 
   /**
-   * What the worker waits for. Present only when its state is waiting.
+   * What the worker waits for: each open request of the worker, oldest first, at most 16, with who
+   * may answer it. Empty when the worker does not wait. A list of many workers lists fewer, so that
+   * the reply stays within the Link's bound of 64 kibibytes. Issue 1904.
    *
-   * @generated from field: lgtm.link.v1.WorkerWait wait = 5;
+   * @generated from field: repeated lgtm.link.v1.WorkerWait requests = 6;
    */
-  wait?: WorkerWait | undefined;
+  requests: WorkerWait[];
+
+  /**
+   * The open requests of the worker that the list leaves out. read_worker lists them. Issue 1904.
+   *
+   * @generated from field: uint32 requests_left_out = 7;
+   */
+  requestsLeftOut: number;
 };
 
 /**
@@ -1245,7 +1349,7 @@ export declare type WorkerSummary = Message<"lgtm.link.v1.WorkerSummary"> & {
 export declare const WorkerSummarySchema: GenMessage<WorkerSummary>;
 
 /**
- * WorkerWait is the oldest open request of a worker that waits for an answer. Issue 1904.
+ * WorkerWait is an open request of a worker that waits for an answer. Issue 1904.
  *
  * @generated from message lgtm.link.v1.WorkerWait
  */
@@ -1293,6 +1397,13 @@ export declare type WorkerWait = Message<"lgtm.link.v1.WorkerWait"> & {
    * @generated from field: uint32 open_requests = 6;
    */
   openRequests: number;
+
+  /**
+   * The server's identifier of the request, which answer_worker names.
+   *
+   * @generated from field: string request_id = 7;
+   */
+  requestId: string;
 };
 
 /**
@@ -5176,8 +5287,8 @@ export enum WorkerWaitAnswerer {
   OWNER = 1,
 
   /**
-   * The lead may answer the request, because its level allows it. No request has this answerer
-   * until leads can answer requests.
+   * The lead may answer the request with answer_worker, because the lead's own level would let it
+   * do the same action without asking. The owner may still answer it, and the first answer counts.
    *
    * @generated from enum value: WORKER_WAIT_ANSWERER_LEAD = 2;
    */
@@ -5709,6 +5820,30 @@ export enum ToolRefusalKind {
    * @generated from enum value: TOOL_REFUSAL_KIND_UNKNOWN_MOCK_COMMENT = 52;
    */
   UNKNOWN_MOCK_COMMENT = 52,
+
+  /**
+   * The request does not exist, or it is not a request of one of the caller's workers. Issue 1904.
+   *
+   * @generated from enum value: TOOL_REFUSAL_KIND_UNKNOWN_REQUEST = 53;
+   */
+  UNKNOWN_REQUEST = 53,
+
+  /**
+   * The request no longer waits, because the owner, a rule or another answer closed it first.
+   * Issue 1904.
+   *
+   * @generated from enum value: TOOL_REFUSAL_KIND_REQUEST_CLOSED = 54;
+   */
+  REQUEST_CLOSED = 54,
+
+  /**
+   * Only the owner can answer the request: a question, a request of the action Mode, Sandbox or
+   * personal file, an allow that the lead's own level would not do without asking, or an allow
+   * that a denying rule of the project matches. Issue 1904.
+   *
+   * @generated from enum value: TOOL_REFUSAL_KIND_REQUEST_FOR_OWNER = 55;
+   */
+  REQUEST_FOR_OWNER = 55,
 }
 
 /**

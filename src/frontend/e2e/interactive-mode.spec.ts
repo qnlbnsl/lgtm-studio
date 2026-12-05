@@ -93,7 +93,7 @@ async function sampleServer(pageOrigin: string, initialMode: RunMode) {
       await untilAborted(signal);
     });
     router.rpc(TerminalService.method.takeOverTerminal, ({ attachId }) => {
-      if (agent.runMode !== RunMode.INTERACTIVE) throw new ConnectError('The agent holds this terminal.', Code.FailedPrecondition);
+      if (agent.runMode !== RunMode.INTERACTIVE) throw new ConnectError("The agent's terminal no longer takes keys.", Code.FailedPrecondition);
       claims.push(attachId);
       return {};
     });

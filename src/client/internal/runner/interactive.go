@@ -13,6 +13,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/terminal"
@@ -41,9 +42,7 @@ const (
 	// nativeColumns and nativeRows are the size of a new native terminal, the preflight's size.
 	// The owner's page sets its own size when it attaches.
 	nativeColumns, nativeRows = 120, 40
-	// nativeHooksName is the file in the agent's harness folder that the program's hooks append to.
-	nativeHooksName = "lgtm-hooks.jsonl"
-	// nativeHookLimit bounds one hook record that the keeper reads.
+	// nativeHookLimit bounds the input of one hook that the keeper reads.
 	nativeHookLimit = 1 << 20
 	// nativeInstructionsLimit bounds the instructions that travel on the program's command line,
 	// below the system's limit of one argument.
@@ -92,7 +91,7 @@ type nativePlan struct {
 	checkout  string
 	session   string
 	resume    bool
-	hooks     string
+	hook      nativeHookCommand
 	request   *linkv1.StartAgent
 	guidance  string
 	apiKey    bool
@@ -233,7 +232,7 @@ func planNative(launch adapterLaunch, request *linkv1.StartAgent, checkout, guid
 	}
 	plan := &nativePlan{
 		launch: launch, home: signIn.Home, checkout: checkout, request: request, guidance: guidance,
-		hooks: filepath.Join(signIn.Home, nativeHooksName), apiKey: signIn.APIKey != "",
+		apiKey: signIn.APIKey != "",
 	}
 	if request.ResumeSessionId != nil {
 		plan.session, plan.resume = request.GetResumeSessionId(), true
@@ -260,7 +259,12 @@ func planNative(launch adapterLaunch, request *linkv1.StartAgent, checkout, guid
 //   - --session-id starts on the identifier that the keeper chose, and --resume reopens a session
 //     on the same identifier, without --fork-session.
 //   - Hooks given with --settings report the session, each prompt and the end of each turn, also
-//     with --setting-sources "" and --strict-mcp-config.
+//     with --setting-sources "" and --strict-mcp-config. Each hook runs the client program by its
+//     full path, which reaches the keeper over the hook socket (native_gate.go, rule 25).
+//   - --setting-sources "" is what the adapter's SDK passes for the empty settingSources of an ACP
+//     session. The SDK's documentation says that no CLAUDE.md is loaded then, so the program reads
+//     no instruction file of the repository. The approved repository file travels in
+//     --append-system-prompt, as it travels in an ACP session's system prompt (rule 29).
 //
 // A start that the server offers tools to gets the MCP server lgtm through --mcp-config, as an ACP
 // start gets it in session/new (issue 1905). --strict-mcp-config stays, so the program loads that
@@ -278,10 +282,10 @@ func prepareClaudeNative(plan *nativePlan) error {
 	if err := seedClaudeProfile(plan.home, plan.checkout); err != nil {
 		return err
 	}
-	if err := os.WriteFile(plan.hooks, nil, 0o600); err != nil {
-		return errHarnessHome
+	if !filepath.IsAbs(plan.hook.Program) || !filepath.IsAbs(plan.hook.Socket) || !validToolsSecret(plan.hook.Token) {
+		return acpSetupFailed
 	}
-	settings, err := json.Marshal(claudeNativeSettings(plan.hooks, plan.apiKey, plan.request.GetRemoveCredits()))
+	settings, err := json.Marshal(claudeNativeSettings(plan.hook, plan.apiKey, plan.request.GetRemoveCredits()))
 	if err != nil {
 		return acpSetupFailed
 	}
@@ -342,18 +346,23 @@ func claudeNativeServers(tools *acpToolServer) map[string]any {
 	}}}
 }
 
-// claudeNativeHooks are the hooks that report the program's state.
-var claudeNativeHooks = []string{"SessionStart", "UserPromptSubmit", "Stop", "StopFailure", "SessionEnd"}
+// claudeNativeHooks are the hooks of the program: those that report its state, the hook that runs
+// when the program would show its permission dialog (the gate), and the hook after a tool call
+// (the inbox). Stop also hands over the inbox.
+var claudeNativeHooks = []string{
+	"SessionStart", "UserPromptSubmit", "Stop", "StopFailure", "SessionEnd", "PermissionRequest", "PostToolUse",
+}
 
-// claudeNativeSettings returns the settings of the program's command line.
-func claudeNativeSettings(hooks string, apiKey, removeCredits bool) map[string]any {
-	quoted := "'" + hooks + "'"
-	command := []map[string]any{{"hooks": []map[string]any{{
-		"type": "command", "command": "cat >> " + quoted + "; echo >> " + quoted,
-	}}}}
+// claudeNativeSettings returns the settings of the program's command line. Each hook runs the
+// client program by its full path. The permission hook gets the gate's time limit in seconds.
+func claudeNativeSettings(hook nativeHookCommand, apiKey, removeCredits bool) map[string]any {
 	table := make(map[string]any, len(claudeNativeHooks))
 	for _, event := range claudeNativeHooks {
-		table[event] = command
+		entry := map[string]any{"type": "command", "command": hook.command(event)}
+		if event == "PermissionRequest" {
+			entry["timeout"] = int(nativeGateTimeout / time.Second)
+		}
+		table[event] = []map[string]any{{"hooks": []map[string]any{entry}}}
 	}
 	settings := map[string]any{
 		"hooks": table, "disableRemoteControl": true, "remoteControlAtStartup": false,

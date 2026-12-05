@@ -1677,8 +1677,10 @@ type Project struct {
 	// Further folders that the sandbox gives the project's agents to read and not to write, at most
 	// 16. Stage 2, part 12.
 	ReadOnlyFolders []string `protobuf:"bytes,16,rep,name=read_only_folders,json=readOnlyFolders,proto3" json:"read_only_folders,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// The machine's display name at removal. Absent while the machine is registered.
+	RemovedMachineName *string `protobuf:"bytes,17,opt,name=removed_machine_name,json=removedMachineName,proto3,oneof" json:"removed_machine_name,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *Project) Reset() {
@@ -1821,6 +1823,13 @@ func (x *Project) GetReadOnlyFolders() []string {
 		return x.ReadOnlyFolders
 	}
 	return nil
+}
+
+func (x *Project) GetRemovedMachineName() string {
+	if x != nil && x.RemovedMachineName != nil {
+		return *x.RemovedMachineName
+	}
+	return ""
 }
 
 // ProjectMerge is the merge of a project's branch into its merge target.
@@ -4125,7 +4134,7 @@ const file_lgtm_v1_projects_proto_rawDesc = "" +
 	"\bposition\x18\x04 \x01(\v2\x15.lgtm.v1.FeedPositionR\bpositionB\b\n" +
 	"\x06change\";\n" +
 	"\vProjectList\x12,\n" +
-	"\bprojects\x18\x01 \x03(\v2\x10.lgtm.v1.ProjectR\bprojects\"\xf7\x04\n" +
+	"\bprojects\x18\x01 \x03(\v2\x10.lgtm.v1.ProjectR\bprojects\"\xc7\x05\n" +
 	"\aProject\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12#\n" +
 	"\rrepository_id\x18\x02 \x01(\tR\frepositoryId\x12\x1b\n" +
@@ -4144,11 +4153,13 @@ const file_lgtm_v1_projects_proto_rawDesc = "" +
 	"\fplan_goal_id\x18\x0e \x01(\tH\x03R\n" +
 	"planGoalId\x88\x01\x01\x124\n" +
 	"\bsettings\x18\x0f \x01(\v2\x18.lgtm.v1.ProjectSettingsR\bsettings\x12*\n" +
-	"\x11read_only_folders\x18\x10 \x03(\tR\x0freadOnlyFoldersB\t\n" +
+	"\x11read_only_folders\x18\x10 \x03(\tR\x0freadOnlyFolders\x125\n" +
+	"\x14removed_machine_name\x18\x11 \x01(\tH\x04R\x12removedMachineName\x88\x01\x01B\t\n" +
 	"\a_branchB\b\n" +
 	"\x06_mergeB\x16\n" +
 	"\x14_started_by_agent_idB\x0f\n" +
-	"\r_plan_goal_id\"\x8f\b\n" +
+	"\r_plan_goal_idB\x17\n" +
+	"\x15_removed_machine_name\"\x8f\b\n" +
 	"\fProjectMerge\x120\n" +
 	"\x05state\x18\x01 \x01(\x0e2\x1a.lgtm.v1.ProjectMergeStateR\x05state\x12\x16\n" +
 	"\x06target\x18\x02 \x01(\tR\x06target\x12\x1a\n" +

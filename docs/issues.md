@@ -89,47 +89,6 @@ What must hold: the design file holds the website's tokens, and no agent in it h
 Where: `design/lgtm.fig`, `src/frontend/src/css/tokens.css`, and `FILE_COLORS` in `src/frontend/src/screens/design.tsx`.
 It does not block the move.
 
-## 719. A harness description can leave session history in the owner's harness folder
-
-Found on 2026-11-15 by the work on model discovery in the old engine. State: open, for parts 6 and 7 of stage 2.
-The Go client describes a harness through a session in a private working folder, which it removes afterwards.
-The session runs with the account's own harness folder, so Claude Code, Codex and Gemini may keep its history there.
-Whether a session without a prompt leaves such a file needs a run of a real harness.
-Part 6 gives each description a harness folder of its own, which the client removes (its rule 27).
-What must hold: a description leaves nothing in the owner's own harness folders.
-Where: `guarded` in `src/client/internal/runner/describe.go`.
-It does not block the move.
-
-## 857. A picture read through Files must be screened for registered secrets
-
-Found on 2026-11-14 in the review of pull request 47. State: open, for Files in part 9 of stage 2.
-The old engine sent a picture, and the text of a Scalable Vector Graphics (SVG) file, to the page without the check for registered secrets.
-The Go server has no Files read yet, and the design of part 9 names no check of a picture's bytes.
-Known forms that pass a byte check are an SVG file in UTF-16, character entities, a secret split by markup, and compressed data such as a text chunk of a Portable Network Graphics (PNG) file.
-What must hold: the Files read screens a picture and the text of an SVG file as it screens a text file, and it reports a picture that holds a secret as private.
-Where: the Files calls of `docs/specs/2026-12-02-rest-of-the-website-design.md`, and the outgoing filter in `src/client/internal/link/filter.go`.
-It does not block the move.
-
-## 878. A lead's account cannot be changed after it starts
-
-Found on 2026-11-15 by a check of the old engine's live pickers. State: open, for parts 6 and 8 of stage 2.
-The Go server lets the owner change an agent's permission level, and no call moves a lead to another account.
-In stage 1 each harness on each machine has one active sign-in, so there is no other account to move to.
-The design of part 8 leaves the change out for that reason, in its open point 1.
-What must hold: once part 6 gives a harness several sign-ins, the owner can move a lead to another sign-in.
-Where: `src/contracts/proto/lgtm/v1/agents.proto`; `docs/specs/2026-12-02-conversation-extras-design.md`.
-It does not block the move.
-
-## 938. A Cursor account cannot have a sign-in of its own
-
-Found on 2026-11-14 by the owner, while adding a Cursor account. State: open, for part 7 of stage 2.
-The Go client runs no Cursor agent yet.
-The old engine refused a second Cursor account, because no known setting moves Cursor's sign-in out of its shared folder.
-The design of part 7 keeps each Cursor sign-in as a key and gives each agent a folder of its own.
-What must hold: several Cursor accounts work side by side, each with its own sign-in.
-Where: `docs/specs/2026-12-02-cursor-gemini-harnesses-design.md`.
-It does not block the move.
-
 ## 940. A new project is named after the first words of its goal
 
 Found on 2026-11-14 by the owner, on the real service. State: open.
@@ -151,27 +110,6 @@ What must hold: the time from a sent message to the first visible sign of the an
 Where: the start of a turn in `src/client/internal/runner/`.
 It does not block the move.
 
-## 946. An agent shares the owner's Claude Code memory and hooks
-
-Found on 2026-11-14 by reading a lead's conversation. State: open, for part 6 of stage 2.
-The Go client starts a Claude Code agent with the owner's own harness folder.
-The agent can read and write the owner's memory notes and run the owner's hooks, so an agent and a terminal session can change each other's standing rules.
-Part 6 gives each agent a harness folder of its own.
-The owner's ruling of 2026-11-25, one shared source of memories for all agents, is a feature of its own.
-What must hold: an agent gets only the memory, settings and hooks that LGTM Studio gives it.
-Where: `guardEnvironment` in `src/client/internal/runner/guard.go`; `docs/specs/2026-12-02-server-holds-every-sign-in-design.md`.
-It does not block the move.
-
-## 1172. Role texts can be changed only on disk
-
-Found before 2026-11-23, while the old engine's role overrides were built. State: open, for part 10 of stage 2.
-A file of the same name in the folder that `LGTM_ROLES_FOLDER` names replaces a shipped role text.
-No call lists, reads or saves a role's text.
-Sprint A of part 10 adds the role texts to the page "Agent files".
-What must hold: the owner reads and changes each role's text on the website.
-Where: `src/server/internal/teams/roles/roles.go`; `docs/specs/2026-12-02-guardrail-files-design.md`.
-It does not block the move.
-
 ## 1173. A finished task is not tied to a tested branch head
 
 Found before 2026-11-23, while the old engine's roles were built. State: open.
@@ -181,16 +119,6 @@ It does not check that a merge leaves out run notes and scratch files.
 The role texts ask agents to do both.
 What must hold: a task finishes only with a commit that is the tested head of its branch, and a merge holds only product files.
 Where: the finish of a task in `src/server/internal/board/tasks.go`.
-It does not block the move.
-
-## 1195. An agent can write the server's role texts
-
-Found before 2026-11-23, while the old engine's role overrides were built. State: open, for part 12 of stage 2.
-The server reads replacing role texts from the folder that `LGTM_ROLES_FOLDER` names.
-An agent that runs on the server's machine as the same user can write a file there.
-The next agent of that role then takes the file as its instructions.
-What must hold: no agent can write a file that becomes another agent's instructions.
-Where: `src/server/internal/teams/roles/roles.go`; `docs/specs/2026-12-02-isolation-of-agents-design.md`.
 It does not block the move.
 
 ## 1537. A repository with a checkout cannot be removed
@@ -324,16 +252,6 @@ At 1440 by 900 pixels the list of Settings takes 208 pixels.
 The "Mem" column of the Machines table is then cut, and the table scrolls sideways.
 What must hold: the Machines table fits Settings at 1440 by 900 pixels.
 Where: `src/frontend/src/screens/service.tsx`.
-It does not block the move.
-
-## 1625. A drag on a repository's board mixes the order of projects
-
-Found on 2026-11-24 when the board of a repository was drawn. State: open.
-A card dropped between two cards of another project takes a rank among them.
-That project's own board then shows its cards in that order.
-The contract has no call that sends the sprints of every project of a repository in one answer.
-What must hold: a drag orders cards only within their own project, and the server sends a repository's sprints in one answer.
-Where: `src/frontend/src/screens/repo.tsx`; `src/contracts/proto/lgtm/v1/work.proto`.
 It does not block the move.
 
 ## 1626. A project's screens are not tied to the screens of the main checkout
@@ -732,16 +650,6 @@ What must hold: the owner chooses to keep the level for Codex with the meaning "
 Where: `src/client/internal/runner/harness_profile.go`.
 It does not block the move.
 
-## 884. The website's need-to-know switch has no meaning on the server
-
-Found on 2026-11-15 by a check of the old engine's team settings. State: waits for the owner.
-The website shows a switch for need-to-know messages in Settings → Defaults and for each team.
-The Go server has no such setting: every agent of a team reads its team's channel, and no agent reads another team's channel.
-The design of part 3 leaves a finer rule to the owner, at line 815 of `docs/specs/2026-12-01-teams-tasks-build-loop-design.md`.
-What must hold: the owner says what the switch changes, and the server does it.
-Where: `src/frontend/src/screens/service.tsx`; the channels of `src/server/internal/board/`.
-It does not block the move.
-
 ## 984. No recording holds a real tool call, permission request or question
 
 Found on 2026-11-15 while issue 945 was fixed. State: waits for the owner's recordings.
@@ -882,7 +790,7 @@ Where: `src/client/internal/runner/guard_journal_read_test.go`, line 51, and the
 
 ## 1904. A lead is not told that its worker waits for the owner's answer
 
-Found on 2026-12-04 by reading the server, after two builders of the Herdr run waited unnoticed at a permission prompt. State: open, decided by the owner on 2026-12-04, first part built on 2026-12-04.
+Found on 2026-12-04 by reading the server, after two builders of the Herdr run waited unnoticed at a permission prompt. State: open, decided by the owner on 2026-12-04, built on 2026-12-04, waits for the owner to confirm the readings below.
 A worker's permission request reaches the owner on the website and as a notification.
 Its lead hears nothing, because a lead hears only of a worker's turn end, its end and its stall.
 The stall watch skips a worker with an open request, so the stall notice does not come either.
@@ -897,8 +805,30 @@ The owner decided on 2026-12-04 what must hold:
 - **The owner gets reminders of a request that stays open,** through ntfy or email, and a reminder counts the waiting requests in one notification.
 
 The first part is built: `list_workers` and `read_worker` show a waiting worker, what it asked and who must answer, and a lead gets one notice that names all its waiting workers 2 minutes after the first wait began and again every 15 minutes while one still waits.
-Until a lead can answer requests, the notice covers requests that only the owner can answer, so that the lead knows why its worker stopped.
-The lead's answers and the owner's reminders are not built.
+
+The second part is built on branch `wt/i1904b`, task `i1904b`:
+
+- **The lead's tool `answer_worker`** allows or denies, once, an open permission request of the lead's own worker, by the request's identifier. The project lead, a team lead and the agent of a repository have it. A worker on another machine is answered too, while that machine is connected.
+- **An allow is accepted** only when the lead's own level would do the same action without asking, no denying rule of the project matches the request, and the worker's own level still allows it. The request's subject must be whole: a request whose command, host or tool's name was shortened, or whose files were not all resolved, stays with the owner, because no rule can be tested against it. Otherwise the lead is refused, and the request stays open for the owner.
+- **A deny is always accepted** for a request of reading, changing files, running a command, reaching a host or calling a tool.
+- **A question, and a request of the action Mode, Sandbox or personal file,** stay with the owner. The lead is refused for them.
+- **The first answer counts,** whether it is the lead's or the owner's, and an answer makes no standing rule.
+- **The request's record names the lead as the answerer,** and the owner's card says "Allowed once by the lead." or "Denied once by the lead.".
+- **`list_workers` and `read_worker` name the open requests** of a waiting worker, oldest first, with each identifier and answerer: `lead` when the lead may allow it, and `owner` otherwise. The waits, the notice and `answer_worker` use the same check. A worker lists at most 16 requests, a list of workers stays within the Link's bound of 64 kibibytes, and `requests_left_out` counts the requests that a reply leaves out.
+- **The notice to a lead counts only the requests that it can answer.** A request that only the owner can answer sends the lead no notice. This replaces the stopgap of the first part. A notice that the lead cannot receive at once is not kept: a later sweep makes a new one from the waits as they are then.
+- **The owner's reminders** go through the carriers of notifications. The first comes 15 minutes after the oldest open request opened, and the next every 60 minutes after the last one while a request stays open. One reminder counts the waiting agents and their open requests, as in "2 agents wait for an answer to 3 requests.", and links to the home page. Each attempt, a retry included, is checked when it leaves: a reminder that a newer one replaced, or that no open request needs, does not leave, and the count is taken again. It is made as an approval when a permission request is open, and otherwise as a question, so the settings of those two events turn it off. Quiet hours hold it, and their end sends only the newest reminder. Both times are limits of the server that tests set, and there is no setting screen.
+
+The level rule that the build uses reads the levels as follows:
+
+- Read only and Ask before every change read the files of the worker's folder without asking.
+- Edit without asking and Automatic review also change the files of the worker's folder without asking.
+- Automatic review does not count as running a command without asking, because some harnesses send a command to a reviewer or to the owner at that level.
+- Full access does every action without asking, also outside the worker's folder.
+
+What is left:
+
+- The owner confirms the level rule above, and the choices of the reminders: the event that a reminder is made as, the route to the home page, and that a request opened after a reminder waits for the next repeat when an older request is still open.
+- No check runs a real harness with `answer_worker`. The paired check `TestLeadAnswersItsWaitingWorker` plays the lead and the worker with the stand-in.
 
 A reading of the review session, which the owner has not confirmed: a lead's answer allows or denies once and makes no standing rule; a denying rule of the owner still wins; a request of the action Mode or Sandbox stays with the owner; and a request that a lead leaves unanswered also stays open for the owner.
 The orchestrating session chose the open points on 2026-12-04, and the owner has not confirmed them:
@@ -907,8 +837,7 @@ The orchestrating session chose the open points on 2026-12-04, and the owner has
 - **The first reminder** goes to the owner 15 minutes after a request opened and stayed open.
 - **A later reminder** follows every 60 minutes while a request stays open. Quiet hours hold a reminder as they hold any notification that is not urgent.
 
-The lead's answers and the owner's reminders are in build as task `i1904b`.
-Where: `WorkerChangeKind` in `src/server/internal/agents/workers.go`, `newStall` in `src/server/internal/agents/stall_watch.go`, `WorkerState` in `src/contracts/proto/lgtm/link/v1/tools.proto`, the sources of `src/server/internal/notify/notifier.go`, and the rules "A worker never gets more than its lead" and "The stall of a worker" in `docs/specs/2026-12-01-permissions-design.md`.
+Where: `WorkerChangeKind` in `src/server/internal/agents/workers.go`, `newStall` in `src/server/internal/agents/stall_watch.go`, `WorkerState` in `src/contracts/proto/lgtm/link/v1/tools.proto`, the sources of `src/server/internal/notify/notifier.go`, the rules "A worker never gets more than its lead" and "The stall of a worker" in `docs/specs/2026-12-01-permissions-design.md`, `src/server/internal/requests/lead_answer.go`, and `src/server/internal/notify/reminders.go`.
 It does not block the move.
 
 ## 1913. No check starts the real Claude Code program in the interactive mode

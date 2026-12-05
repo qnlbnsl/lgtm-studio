@@ -28,7 +28,6 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/folders"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/sandbox"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/state"
-	"github.com/qnlbnsl/lgtm-studio/src/client/internal/testsource"
 	keeperv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/keeper/v1"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
@@ -1296,11 +1295,7 @@ func (r *Runner) answerKeeperTool(l *lead, link *keeperLink, call *keeperv1.Tool
 				folder = l.checkout.Path
 			}
 			r.mu.Unlock()
-			if folder != "" {
-				if tree, treeErr := testsource.TreeOf(ctx, folder, finish.GetCommit(), testsource.Options{}); treeErr == nil {
-					finish.TreeId = &tree
-				}
-			}
+			finish.TreeId = finishTree(ctx, folder, finish.GetCommit())
 		}
 		if response == nil && err == nil {
 			response, err = r.opts.Tools.CallTool(ctx, request)
@@ -1541,18 +1536,19 @@ func (r *Runner) keeperRecovery(ctx context.Context, record guardJournal) (*lead
 	return l, 0
 }
 
-// reopenCheckout opens the folder of a record again, when it is still the recorded folder.
+// reopenCheckout opens the folder of a record again, when it is still the recorded folder. Its
+// release requires the Git identity that the start saw (issue 1783).
 func reopenCheckout(record guardJournal) *folders.Reserved {
 	fd, err := unix.Open(record.CheckoutPath, unix.O_RDONLY|unix.O_CLOEXEC|unix.O_NOFOLLOW|unix.O_DIRECTORY, 0)
 	if err != nil {
 		return nil
 	}
 	dir := os.NewFile(uintptr(fd), record.CheckoutPath)
-	if !record.matchesDirectory(dir) {
+	if !record.matchesCheckout(dir) {
 		_ = dir.Close()
 		return nil
 	}
-	return &folders.Reserved{Dir: dir, Path: record.CheckoutPath, Unborn: record.Unborn}
+	return folders.ReopenReserved(dir, record.CheckoutPath, nil, record.Unborn, record.GitIdentity, record.devicesKept())
 }
 
 // keeperLeaseHeld reports whether a process holds the lease of a journal, which a living keeper
@@ -1832,6 +1828,7 @@ func (r *Runner) respawnKeeper(l *lead, old *keeperLink) (*keeperLink, error) {
 	pending := guardJournal{
 		AgentID: record.AgentID, StartID: record.StartID, RunID: l.run, Phase: guardPendingLaunch,
 		CheckoutPath: record.CheckoutPath, Device: record.Device, Inode: record.Inode, Unborn: record.Unborn,
+		GitIdentity: record.GitIdentity, CheckoutBoot: record.CheckoutBoot,
 		FirstCommit: record.FirstCommit, Worktree: record.Worktree, SharedClaimAgent: record.SharedClaimAgent,
 		Requests: written.Requests, Handover: true,
 	}

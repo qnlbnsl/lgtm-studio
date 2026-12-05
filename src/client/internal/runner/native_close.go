@@ -136,7 +136,7 @@ func (s *nativeSession) exitIdle(ctx context.Context, wait time.Duration) {
 		return
 	default:
 	}
-	_ = s.typePrompt(ctx, "/exit", nil)
+	_ = s.typePrompt(ctx, "/exit", nil, nil, nil)
 	timer := time.NewTimer(wait)
 	defer timer.Stop()
 	select {

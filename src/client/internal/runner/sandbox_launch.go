@@ -47,6 +47,8 @@ type sandboxLaunch struct {
 	ToolSocket string `json:",omitempty"`
 	// RelaySocket is the usage relay's socket for this Codex launch.
 	RelaySocket string `json:",omitempty"`
+	// HookSocket is the keeper's socket of the hooks of an interactive start (native_gate.go).
+	HookSocket string `json:",omitempty"`
 	// ReadOnlyFolders are the read-only folders of the agent's project (rules 51a to 51d).
 	ReadOnlyFolders []string `json:",omitempty"`
 	// AttachmentsFolder is the agent's folder of attached files in the state folder, which every
@@ -452,7 +454,7 @@ func validSandboxLaunch(launch adapterLaunch) bool {
 			return false
 		}
 	}
-	for _, path := range []string{box.GitFolder, box.ClientProgram, box.ToolSocket, box.RelaySocket} {
+	for _, path := range []string{box.GitFolder, box.ClientProgram, box.ToolSocket, box.RelaySocket, box.HookSocket} {
 		if path != "" && !cleanSandboxPath(path) {
 			return false
 		}
@@ -525,7 +527,7 @@ func sandboxCommand(launch adapterLaunch, env []string, dir *os.File) (*exec.Cmd
 		AgentFolder: box.AgentFolder, AgentFolderFile: dir, GitFolder: box.GitFolder,
 		SearchPath: environmentValue(env, "PATH"), Members: members,
 		ClientProgram: box.ClientProgram, ToolSocket: box.ToolSocket, ReadOnlyFolders: box.ReadOnlyFolders,
-		AttachmentsFolder: box.AttachmentsFolder, RelaySocket: box.RelaySocket,
+		AttachmentsFolder: box.AttachmentsFolder, RelaySocket: box.RelaySocket, HookSocket: box.HookSocket,
 		AntigravityPathFilter: launch.Harness == antigravityHarness,
 	}
 	if signIn := launch.SignIn; signIn != nil {

@@ -13,8 +13,8 @@ import (
 )
 
 // TestWaitsReadOldestOpenRequest checks what list_workers and the wait notices read of the
-// Requests part, issue 1904: the oldest open request of each agent with its count of open
-// requests and the title that the website shows, and no entry once every request closed.
+// Requests part, issue 1904: the open requests of each agent, oldest first, with their identifiers
+// and the title that the website shows, and no entry once every request closed.
 func TestWaitsReadOldestOpenRequest(t *testing.T) {
 	f := newFixture(t)
 	lead := f.agent(t, "", levelAsk)
@@ -28,9 +28,9 @@ func TestWaitsReadOldestOpenRequest(t *testing.T) {
 	f.requireOpen(t, first)
 	f.requireOpen(t, question)
 
-	read := func() map[string]agents.RequestWait {
+	read := func() map[string][]agents.RequestWait {
 		t.Helper()
-		var waits map[string]agents.RequestWait
+		var waits map[string][]agents.RequestWait
 		f.write(t, func(ctx context.Context, tx *store.Tx) error {
 			var err error
 			waits, err = f.service.Waits(ctx, tx, []string{builder.id, reviewer.id, idle.id})
@@ -42,13 +42,13 @@ func TestWaitsReadOldestOpenRequest(t *testing.T) {
 	if len(waits) != 2 {
 		t.Fatalf("Waits returned %d agents, want the builder and the reviewer.", len(waits))
 	}
-	if wait := waits[builder.id]; wait.Question || wait.Action != linkv1.RequestAction_REQUEST_ACTION_EXECUTE ||
-		wait.Text != "Run a command" || wait.Open != 2 || wait.AskedAt.IsZero() {
-		t.Fatalf("The builder's wait is %+v, want its oldest command with 2 open requests.", wait)
+	if open := waits[builder.id]; len(open) != 2 || open[0].Question || open[0].Action != linkv1.RequestAction_REQUEST_ACTION_EXECUTE ||
+		open[0].Text != "Run a command" || open[0].ID != first || open[0].AskedAt.IsZero() || open[1].AskedAt.Before(open[0].AskedAt) {
+		t.Fatalf("The builder's waits are %+v, want its 2 commands, the oldest first.", open)
 	}
-	if wait := waits[reviewer.id]; !wait.Question || wait.Action != linkv1.RequestAction_REQUEST_ACTION_UNSPECIFIED ||
-		wait.Text != "Branch" || wait.Open != 1 {
-		t.Fatalf("The reviewer's wait is %+v, want its question's header.", wait)
+	if open := waits[reviewer.id]; len(open) != 1 || !open[0].Question || open[0].Action != linkv1.RequestAction_REQUEST_ACTION_UNSPECIFIED ||
+		open[0].Text != "Branch" || open[0].ID != question {
+		t.Fatalf("The reviewer's waits are %+v, want its question's header.", open)
 	}
 
 	f.answer(t, "allow", first, allow(0))
@@ -58,8 +58,8 @@ func TestWaitsReadOldestOpenRequest(t *testing.T) {
 	if _, ok := waits[reviewer.id]; ok {
 		t.Fatal("The reviewer still waits after its question was answered.")
 	}
-	if wait := waits[builder.id]; wait.Open != 1 {
-		t.Fatalf("The builder's wait is %+v after one answer, want its second request alone.", wait)
+	if open := waits[builder.id]; len(open) != 1 || open[0].ID == first {
+		t.Fatalf("The builder's waits are %+v after one answer, want its second request alone.", open)
 	}
 }
 

@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"io"
 	"os"
 	"sync"
 	"time"
@@ -12,6 +11,7 @@ import (
 	"github.com/creack/pty"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/screen"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/terminal"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
@@ -21,11 +21,9 @@ const (
 	// nativeSubmitPause is the pause between a prompt's text and the carriage return that submits
 	// it. The preflight typed the text, waited half a second, and then pressed the return.
 	nativeSubmitPause = 500 * time.Millisecond
-	// nativeHookPoll is how often the keeper reads the program's hook file.
+	// nativeHookPoll is how often the keeper reads the program's screen, and how often a waiting
+	// message checks that its turn still runs.
 	nativeHookPoll = 100 * time.Millisecond
-	// nativeCancelSettle is how long a cancelled turn may take to show its end. The program runs no
-	// Stop hook after an interrupt, so the turn ends as cancelled after this wait.
-	nativeCancelSettle = time.Second
 	// nativeExitGrace is how long a program has to close its session after /exit before a stop
 	// ends its group.
 	nativeExitGrace = 3 * time.Second
@@ -48,7 +46,6 @@ type nativeSession struct {
 	id       string
 	terminal string
 	fence    uint64
-	hooks    string
 	master   *os.File
 	host     *terminal.AgentHost
 	process  *guardProcess
@@ -65,15 +62,14 @@ type nativeSession struct {
 
 	// emitMu keeps the session's reports in order.
 	emitMu sync.Mutex
-	// hookOffset and tail belong to the readers of hooks and output.
-	hookOffset int64
-	hookRest   []byte
-	tail       []byte
+	// tail belongs to the reader of output.
+	tail []byte
 
 	// Runner.mu guards the fields below.
-	reported linkv1.AgentTerminalState
-	working  bool
-	closing  bool
+	reported    linkv1.AgentTerminalState
+	screenState nativeScreenState
+	working     bool
+	closing     bool
 	// stopping says that a stop closes the session, so its end is the stop's and not the program's.
 	stopping bool
 	turn     *nativeTurn
@@ -81,10 +77,13 @@ type nativeSession struct {
 
 // nativeTurn is a turn whose prompt the keeper typed.
 type nativeTurn struct {
-	t         *runnerTurn
-	text      string
-	submitted bool
-	cancelled bool
+	t             *runnerTurn
+	text          string
+	submitted     bool
+	cancelled     bool
+	typing        bool
+	cancelDone    chan struct{}
+	cancelSawWork bool
 }
 
 // runInteractive runs a start in the interactive mode. It launches the program on the chosen or
@@ -151,7 +150,7 @@ func (r *Runner) runInteractive(ctx, setupCtx context.Context, l *lead, request 
 	}
 	s.report(linkv1.AgentTerminalState_AGENT_TERMINAL_STATE_READY)
 	if goal != nil {
-		if err := s.typePrompt(ctx, goal.text, nil); err != nil {
+		if err := s.typePrompt(ctx, goal.text, goal, nil, nil); err != nil {
 			s.endAgent(reasonOther)
 			return actionFailed, nil
 		}
@@ -195,6 +194,16 @@ func (r *Runner) openNative(ctx context.Context, l *lead, request *linkv1.StartA
 	if err != nil {
 		return nil, nil, err
 	}
+	hooks, err := r.bindNativeHooks(l, plan)
+	if err != nil {
+		return nil, nil, err
+	}
+	served := false
+	defer func() {
+		if !served {
+			hooks.close()
+		}
+	}()
 	if err := adapter.prepare(plan); err != nil {
 		return nil, nil, err
 	}
@@ -210,7 +219,7 @@ func (r *Runner) openNative(ctx context.Context, l *lead, request *linkv1.StartA
 	_ = pty.Setsize(program, &pty.Winsize{Cols: nativeColumns, Rows: nativeRows})
 	s := &nativeSession{
 		r: r, l: l, adapter: adapter, id: plan.session, terminal: request.GetTerminalId(),
-		fence: request.GetWriterFence(), hooks: plan.hooks, master: master,
+		fence: request.GetWriterFence(), master: master,
 		ready: make(chan struct{}), exited: make(chan struct{}), drained: make(chan struct{}),
 		served: make(chan struct{}),
 	}
@@ -250,7 +259,7 @@ func (r *Runner) openNative(ctx context.Context, l *lead, request *linkv1.StartA
 	s.process = process
 	host, err := terminal.ServeAgent(terminal.AgentOptions{
 		ID: s.terminal, Agent: l.agent, Records: r.nativeTerminalRecords(), Master: master,
-		Folder: l.checkout.Path, Observe: s.observeOutput,
+		Folder: l.checkout.Path, Observe: s.observeOutput, Rules: screen.ForHarness(request.GetHarness()),
 	})
 	if err != nil {
 		r.mu.Lock()
@@ -266,7 +275,9 @@ func (r *Runner) openNative(ctx context.Context, l *lead, request *linkv1.StartA
 	l.native = s
 	r.mu.Unlock()
 	r.natives.Store(l.id, l)
-	r.workers.Go(s.watchHooks)
+	hooks.attach(s)
+	served = true
+	r.workers.Go(s.watchScreen)
 	r.workers.Go(s.watchExit)
 	if err := r.checkpoint(ctx, "after-guard-spawn", l, 0); err != nil {
 		return nil, nil, err
@@ -302,72 +313,21 @@ func (s *nativeSession) observeOutput(data []byte) {
 	}
 }
 
-// watchHooks reads the program's hook file until the program's group is gone, and once more after.
-func (s *nativeSession) watchHooks() {
-	ticker := time.NewTicker(nativeHookPoll)
-	defer ticker.Stop()
-	for {
-		s.readHooks()
-		select {
-		case <-s.exited:
-			s.readHooks()
-			return
-		case <-s.r.ctx.Done():
-			return
-		case <-ticker.C:
-		}
-	}
-}
-
-// readHooks reads the complete records that the hooks appended since the last read.
-func (s *nativeSession) readHooks() {
-	file, err := os.Open(s.hooks)
-	if err != nil {
-		return
-	}
-	defer file.Close()
-	if _, err := file.Seek(s.hookOffset, io.SeekStart); err != nil {
-		return
-	}
-	data, err := io.ReadAll(io.LimitReader(file, nativeHookLimit))
-	if err != nil || len(data) == 0 {
-		return
-	}
-	s.hookOffset += int64(len(data))
-	data = append(s.hookRest, data...)
-	last := bytes.LastIndexByte(data, '\n')
-	if last < 0 {
-		s.hookRest = data
-		if len(s.hookRest) > nativeHookLimit {
-			s.hookRest = nil
-		}
-		return
-	}
-	s.hookRest = append([]byte(nil), data[last+1:]...)
-	for _, line := range bytes.Split(data[:last], []byte("\n")) {
-		if line = bytes.TrimSpace(line); len(line) == 0 {
-			continue
-		}
-		if signal, ok := s.adapter.signal(line); ok {
-			s.observe(signal)
-		}
-	}
-}
-
 // observe applies one signal of the program.
 func (s *nativeSession) observe(signal nativeSignal) {
+	if signal.session != s.id {
+		return
+	}
 	r := s.r
 	switch signal.kind {
 	case nativeSignalReady:
-		if signal.session == s.id {
-			s.readyOnce.Do(func() { close(s.ready) })
-		}
+		s.readyOnce.Do(func() { close(s.ready) })
 	case nativeSignalPrompt:
 		r.mu.Lock()
 		var interrupted *nativeTurn
 		if t := s.turn; t != nil {
 			switch {
-			case !t.submitted && samePrompt(t.text, signal.prompt):
+			case t.typing && !t.submitted && samePrompt(t.text, signal.prompt):
 				t.submitted = true
 			case t.submitted:
 				// The owner submitted a prompt over a turn that never showed its end: the program
@@ -375,12 +335,15 @@ func (s *nativeSession) observe(signal nativeSignal) {
 				interrupted, s.turn = t, nil
 			}
 		}
-		s.working = true
+		s.screenState.hook = nativeWorking
 		r.mu.Unlock()
 		if interrupted != nil {
 			s.finishTurn(interrupted, linkv1.TurnOutcome_TURN_OUTCOME_CANCELLED)
+			if interrupted.cancelDone != nil {
+				close(interrupted.cancelDone)
+			}
 		}
-		s.report(linkv1.AgentTerminalState_AGENT_TERMINAL_STATE_WORKING)
+		s.observeScreen()
 	case nativeSignalIdle, nativeSignalFailed:
 		r.mu.Lock()
 		ended := s.turn
@@ -389,7 +352,7 @@ func (s *nativeSession) observe(signal nativeSignal) {
 		} else {
 			ended = nil
 		}
-		s.working = false
+		s.screenState.hook = nativeIdle
 		r.mu.Unlock()
 		if ended != nil {
 			outcome := linkv1.TurnOutcome_TURN_OUTCOME_FINISHED
@@ -401,35 +364,26 @@ func (s *nativeSession) observe(signal nativeSignal) {
 			}
 			s.finishTurn(ended, outcome)
 		}
-		s.report(linkv1.AgentTerminalState_AGENT_TERMINAL_STATE_IDLE)
+		s.observeScreen()
+		if ended != nil && ended.cancelDone != nil {
+			close(ended.cancelDone)
+		}
 	}
 }
 
 // finishTurn reports the end of a turn that the keeper typed, and frees the session for the next.
 func (s *nativeSession) finishTurn(turn *nativeTurn, outcome linkv1.TurnOutcome) {
+	s.finishNativeTurn(turn, outcome, "")
+}
+
+func (s *nativeSession) finishNativeTurn(turn *nativeTurn, outcome linkv1.TurnOutcome, message string) {
 	l := s.l
 	s.emit(&linkv1.Event{HappenedAt: timestamppb.Now(), Report: &linkv1.Event_TurnEnded{TurnEnded: &linkv1.TurnEnded{
-		AgentId: l.agent, StartId: l.id, RunId: l.run, Turn: turn.t.number, Outcome: outcome,
+		AgentId: l.agent, StartId: l.id, RunId: l.run, Turn: turn.t.number, Outcome: outcome, ErrorMessage: message,
 	}}})
 	s.r.mu.Lock()
 	turn.t.finished = true
 	s.r.mu.Unlock()
-}
-
-// report sends the program's state when it changed.
-func (s *nativeSession) report(state linkv1.AgentTerminalState) {
-	r := s.r
-	r.mu.Lock()
-	same := s.reported == state
-	s.reported = state
-	r.mu.Unlock()
-	if same {
-		return
-	}
-	l := s.l
-	s.emit(&linkv1.Event{HappenedAt: timestamppb.Now(), Report: &linkv1.Event_AgentTerminal{AgentTerminal: &linkv1.AgentTerminalReport{
-		AgentId: l.agent, StartId: l.id, RunId: l.run, TerminalId: s.terminal, WriterFence: s.fence, State: state,
-	}}})
 }
 
 // emit numbers one report of the session after the start's AgentStarted. A report that the link
@@ -489,29 +443,6 @@ func (s *nativeSession) watchExit() {
 	_ = s.master.Close()
 }
 
-// typePrompt types a prompt and submits it. before, when set, runs between the text and the
-// return, so that a report that the prompt began a turn precedes the turn's own reports.
-func (s *nativeSession) typePrompt(ctx context.Context, text string, before func() error) error {
-	if err := s.host.Write(nativeInput(text)); err != nil {
-		return err
-	}
-	timer := time.NewTimer(nativeSubmitPause)
-	defer timer.Stop()
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-s.exited:
-		return errInteractiveEnded
-	case <-timer.C:
-	}
-	if before != nil {
-		if err := before(); err != nil {
-			return err
-		}
-	}
-	return s.host.Write([]byte("\r"))
-}
-
 // close asks the program to close its session: an interrupt of a running turn, then /exit. It
 // waits until the program's group is gone or the wait ends.
 func (s *nativeSession) close(ctx context.Context, wait time.Duration) {
@@ -531,12 +462,11 @@ func (s *nativeSession) close(ctx context.Context, wait time.Duration) {
 	if working {
 		_ = s.host.Write([]byte("\x1b"))
 	}
-	_ = s.typePrompt(ctx, "/exit", nil)
-	timer := time.NewTimer(wait)
-	defer timer.Stop()
+	ctx, cancel := context.WithTimeout(ctx, wait)
+	defer cancel()
+	_ = s.typePrompt(ctx, "/exit", nil, nil, nil)
 	select {
 	case <-s.exited:
-	case <-timer.C:
 	case <-ctx.Done():
 	}
 }
@@ -544,7 +474,7 @@ func (s *nativeSession) close(ctx context.Context, wait time.Duration) {
 // idleLocked says whether the program waits for a prompt with no turn of the keeper's open.
 func (s *nativeSession) idleLocked() bool {
 	return !s.working && !s.closing && s.turn == nil &&
-		(s.reported == linkv1.AgentTerminalState_AGENT_TERMINAL_STATE_READY || s.reported == linkv1.AgentTerminalState_AGENT_TERMINAL_STATE_IDLE)
+		(s.reported == nativeReady || s.reported == nativeIdle) && s.host.EmptyInput()
 }
 
 // nativeLeadOf returns the interactive lead that an agent's command names, or nil. Admission
@@ -561,14 +491,19 @@ func (r *Runner) nativeLeadOf(cmd *linkv1.Command) *lead {
 }
 
 // admitNative admits a command of an interactive start: a prompt is typed, a cancellation
-// interrupts the program, and a stop closes the session before it ends the group. The other
-// commands of an ACP session are not supported.
+// interrupts the program, a steered message waits for a hook of the turn (native_inbox.go), an
+// answer reaches the permission hook that waits for it (native_gate.go), and a stop closes the
+// session before it ends the group. The other commands of an ACP session are not supported.
 func (r *Runner) admitNative(cmd *linkv1.Command, l *lead, canStart func() bool) (action, error) {
 	switch action := cmd.GetAction().(type) {
 	case *linkv1.Command_Prompt:
 		return r.admitNativePrompt(l, action.Prompt, canStart)
 	case *linkv1.Command_CancelTurn:
 		return r.admitNativeCancel(l, action.CancelTurn, canStart), nil
+	case *linkv1.Command_Steer:
+		return r.admitNativeSteer(l, action.Steer, canStart)
+	case *linkv1.Command_AnswerRequest:
+		return r.admitNativeAnswer(l, action.AnswerRequest, canStart)
 	case *linkv1.Command_CloseWhenIdle:
 		return r.admitNativeClose(l, action.CloseWhenIdle, canStart)
 	case *linkv1.Command_StopAgent:
@@ -607,7 +542,7 @@ func (r *Runner) admitNativePrompt(l *lead, request *linkv1.Prompt, canStart fun
 	}
 	s := l.native
 	turn, dispatchOrder := request.GetTurn(), request.GetDispatchOrder()
-	if l.agent != request.GetAgentId() || l.preparing || l.endReason != 0 || l.interrupted || !s.idleLocked() ||
+	if l.agent != request.GetAgentId() || l.preparing || l.endReason != 0 || l.interrupted || s.closing || s.turn != nil ||
 		turn == l.turn.number || dispatchOrder == 0 && turn <= l.latest || dispatchOrder != 0 && dispatchOrder <= l.dispatchOrder {
 		return r.action(func(ctx context.Context) (linkv1.CommandOutcome, error) {
 			return refusedAction(ctx, canStart)
@@ -649,8 +584,11 @@ func (r *Runner) deliverNative(ctx context.Context, l *lead, s *nativeSession, t
 		_, reportErr = r.reportMessage(ctx, l, typed.t.number, linkv1.MessageDeliveryOutcome_MESSAGE_DELIVERY_OUTCOME_BEGAN_TURN)
 		return reportErr
 	}
-	if err := s.typePrompt(ctx, typed.text, before); err != nil {
+	if err := s.typePrompt(ctx, typed.text, typed, canStart, before); err != nil {
 		release()
+		if errors.Is(err, errNativePromptExpired) {
+			return actionExpired, nil
+		}
 		if dispatchOrder != 0 && reportErr == nil {
 			_, _ = r.reportMessage(ctx, l, typed.t.number, linkv1.MessageDeliveryOutcome_MESSAGE_DELIVERY_OUTCOME_WITHHELD)
 		}
@@ -660,49 +598,4 @@ func (r *Runner) deliverNative(ctx context.Context, l *lead, s *nativeSession, t
 		return actionFailed, nil
 	}
 	return actionDone, nil
-}
-
-// admitNativeCancel interrupts the program's running turn when it is the named turn of the keeper.
-// The program runs no Stop hook after an interrupt, so the turn ends as cancelled after a short
-// wait unless it showed its end already. A turn that is not running is done.
-func (r *Runner) admitNativeCancel(l *lead, request *linkv1.CancelTurn, canStart func() bool) action {
-	return r.action(func(ctx context.Context) (linkv1.CommandOutcome, error) {
-		if !allowed(canStart) {
-			return actionExpired, nil
-		}
-		r.mu.Lock()
-		s := l.native
-		turn := s.turn
-		running := turn != nil && turn.t.number == request.GetTurn() && l.agent == request.GetAgentId() && !turn.cancelled
-		if running {
-			turn.cancelled = true
-		}
-		r.mu.Unlock()
-		if !running {
-			return actionDone, nil
-		}
-		if err := s.host.Write([]byte("\x1b")); err != nil {
-			return actionFailed, nil
-		}
-		timer := time.NewTimer(nativeCancelSettle)
-		defer timer.Stop()
-		select {
-		case <-timer.C:
-		case <-s.exited:
-			return actionDone, nil
-		case <-ctx.Done():
-			return actionFailed, ctx.Err()
-		}
-		r.mu.Lock()
-		open := s.turn == turn
-		if open {
-			s.turn, s.working = nil, false
-		}
-		r.mu.Unlock()
-		if open {
-			s.finishTurn(turn, linkv1.TurnOutcome_TURN_OUTCOME_CANCELLED)
-			s.report(linkv1.AgentTerminalState_AGENT_TERMINAL_STATE_IDLE)
-		}
-		return actionDone, nil
-	})
 }

@@ -164,19 +164,19 @@ harnessTest('the harnesses appear in order on the page, in New project, on a mac
     (window as unknown as { lgtm: { act: { openDialog(d: object): void } } }).lgtm.act.openDialog({ type: 'new-project', machine });
   }, desk.id);
   const dialog = page.getByRole('dialog', { name: 'New project', ...exact });
-  await dialog.getByRole('button', { name: 'Harness', ...exact }).click();
+  await dialog.getByRole('button', { name: /\(Harness\)$/ }).click();
   await expect(page.getByRole('menuitemradio')).toHaveText(names);
   await page.getByRole('menuitemradio', { name: 'Antigravity CLI', ...exact }).click();
-  await dialog.getByRole('button', { name: 'Model', ...exact }).click();
+  await dialog.getByRole('button', { name: /\(Model\)$/ }).click();
   await expect(page.getByRole('menuitemradio', { name: 'Gemini 4 Hydrogen', ...exact })).toBeVisible();
   await page.getByRole('menuitemradio', { name: 'Gemini 4 Hydrogen', ...exact }).click();
-  await dialog.getByRole('button', { name: 'Effort', ...exact }).click();
+  await dialog.getByRole('button', { name: /\(Effort\)$/ }).click();
   await expect(page.getByRole('menuitemradio').filter({ hasText: /^(Low|Medium|High|Extra high)$/ })).toHaveText(efforts.map(({ label }) => label));
   await page.keyboard.press('Escape');
-  await dialog.getByRole('button', { name: 'Account', ...exact }).click();
+  await dialog.getByRole('button', { name: /\(Account\)$/ }).click();
   await page.getByRole('menuitemradio', { name: 'Platform work', ...exact }).click();
-  await expect(dialog.getByRole('button', { name: 'Model', ...exact })).toBeDisabled();
-  await expect(dialog.getByRole('button', { name: 'Effort', ...exact })).toBeDisabled();
+  await expect(dialog.getByRole('button', { name: /\(Model\)$/ })).toBeDisabled();
+  await expect(dialog.getByRole('button', { name: /\(Effort\)$/ })).toBeDisabled();
   await dialog.getByRole('button', { name: 'Cancel', ...exact }).click();
 
   await page.evaluate(() => { location.hash = '#/machines'; });

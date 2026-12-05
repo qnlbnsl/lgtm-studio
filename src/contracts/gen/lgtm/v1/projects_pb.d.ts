@@ -726,6 +726,13 @@ export declare type Project = Message<"lgtm.v1.Project"> & {
    * @generated from field: repeated string read_only_folders = 16;
    */
   readOnlyFolders: string[];
+
+  /**
+   * The machine's display name at removal. Absent while the machine is registered.
+   *
+   * @generated from field: optional string removed_machine_name = 17;
+   */
+  removedMachineName?: string | undefined;
 };
 
 /**
@@ -2487,8 +2494,9 @@ export declare const ProjectService: GenService<{
    *
    * The decoded request body limit is 262,144 bytes. The goal is limited to 32,768
    * decoded bytes and must contain nonblank text without a zero byte. The server
-   * preserves the goal verbatim. The project name joins the first six whitespace-delimited
-   * words with one space, capped at 128 bytes at a character boundary.
+   * preserves the goal verbatim. The name uses the goal's first sentence with leading filler
+   * removed and spaces normalized, capped at 128 bytes at a character boundary. A blank line
+   * ends the first sentence as a sentence mark does.
    *
    * After connectivity, the server checks inventory readiness, folder eligibility,
    * reservation, reported capacity and harness choices, in that order. For the machine

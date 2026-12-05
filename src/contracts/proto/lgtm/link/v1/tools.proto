@@ -145,6 +145,8 @@ message CallToolRequest {
     ReadActionRunRequest read_action_run = 51;
     // Run an OpenPencil document tool in the caller's design. A repository lead or design lead.
     OpenPencilRequest openpencil = 52;
+    // Allow or deny a waiting permission request of one of the caller's workers. A lead. Issue 1904.
+    AnswerWorkerRequest answer_worker = 53;
 
     // Leave 20 unassigned, because the result's refusal uses it.
   }
@@ -238,6 +240,8 @@ message CallToolResponse {
     ReadActionRunResult read_action_run = 51;
     // The OpenPencil tool's answer and, when saved, the new file digest.
     OpenPencilResult openpencil = 52;
+    // The request that the lead answered.
+    AnswerWorkerResult answer_worker = 53;
     // The server refused the call.
     ToolRefusal refusal = 20;
   }
@@ -356,8 +360,13 @@ message ReadWorkerResult {
   string last_answer = 6;
   // True when the last answer was cut.
   bool last_answer_cut = 7;
-  // What the worker waits for. Present only when its state is waiting.
-  WorkerWait wait = 8;
+  reserved 8;
+  reserved "wait";
+  // What the worker waits for: each open request of the worker, oldest first, at most 16, with who
+  // may answer it. Empty when the worker does not wait. Issue 1904.
+  repeated WorkerWait requests = 9;
+  // The open requests that the reply leaves out: those after the 16th. Issue 1904.
+  uint32 requests_left_out = 10;
 }
 
 // StopWorkerRequest asks the server to stop one of the caller's workers.
@@ -378,6 +387,34 @@ message ListWorkersResult {
   repeated WorkerSummary workers = 1;
 }
 
+// AnswerWorkerRequest allows or denies, once, an open permission request of one of the caller's
+// workers. Issue 1904. The server accepts a deny of a request of the actions Read, Edit, Execute,
+// Fetch and Tool. It accepts an allow only when the lead's own effective level would let the lead
+// do the same action without asking, and no denying rule of the project matches the request:
+// - Read: every level, for files inside the worker's folder.
+// - Edit: Edit without asking and above, for files inside the worker's folder.
+// - Execute, Fetch and Tool: Full access only.
+// - At Full access, Read and Edit of any file.
+// A question and a request of the action Mode, Sandbox or personal file stay with the owner. The
+// answer makes no standing rule. The first answer of the lead or of the owner counts, and the
+// request's record names who answered.
+message AnswerWorkerRequest {
+  // The server's identifier of the request, as WorkerWait.request_id names it.
+  string request_id = 1;
+  // Allow or deny once. Unspecified is invalid.
+  RequestDecision decision = 2;
+}
+
+// AnswerWorkerResult names the request that the lead answered.
+message AnswerWorkerResult {
+  // The worker whose request was answered.
+  string worker_id = 1;
+  // The answered request.
+  string request_id = 2;
+  // The decision that answered it.
+  RequestDecision decision = 3;
+}
+
 // WorkerSummary is one worker in a list.
 message WorkerSummary {
   // The identifier of the worker.
@@ -388,11 +425,17 @@ message WorkerSummary {
   WorkerRole role = 3;
   // The worker's state.
   WorkerState state = 4;
-  // What the worker waits for. Present only when its state is waiting.
-  WorkerWait wait = 5;
+  reserved 5;
+  reserved "wait";
+  // What the worker waits for: each open request of the worker, oldest first, at most 16, with who
+  // may answer it. Empty when the worker does not wait. A list of many workers lists fewer, so that
+  // the reply stays within the Link's bound of 64 kibibytes. Issue 1904.
+  repeated WorkerWait requests = 6;
+  // The open requests of the worker that the list leaves out. read_worker lists them. Issue 1904.
+  uint32 requests_left_out = 7;
 }
 
-// WorkerWait is the oldest open request of a worker that waits for an answer. Issue 1904.
+// WorkerWait is an open request of a worker that waits for an answer. Issue 1904.
 message WorkerWait {
   // Whether the worker asks for a permission or asks a question.
   WorkerWaitKind kind = 1;
@@ -408,6 +451,8 @@ message WorkerWait {
   google.protobuf.Timestamp asked_at = 5;
   // The number of the worker's open requests, at least 1.
   uint32 open_requests = 6;
+  // The server's identifier of the request, which answer_worker names.
+  string request_id = 7;
 }
 
 // WorkerWaitKind is what a waiting worker asked for.
@@ -424,8 +469,8 @@ enum WorkerWaitAnswerer {
   WORKER_WAIT_ANSWERER_UNSPECIFIED = 0;
   // Only the owner can answer the request.
   WORKER_WAIT_ANSWERER_OWNER = 1;
-  // The lead may answer the request, because its level allows it. No request has this answerer
-  // until leads can answer requests.
+  // The lead may answer the request with answer_worker, because the lead's own level would let it
+  // do the same action without asking. The owner may still answer it, and the first answer counts.
   WORKER_WAIT_ANSWERER_LEAD = 2;
 }
 
@@ -589,6 +634,15 @@ enum ToolRefusalKind {
   TOOL_REFUSAL_KIND_GRANT_DENIED = 51;
   // The comment of the mockups does not exist in the caller's project. Stage 2, part 9, sprint H.
   TOOL_REFUSAL_KIND_UNKNOWN_MOCK_COMMENT = 52;
+  // The request does not exist, or it is not a request of one of the caller's workers. Issue 1904.
+  TOOL_REFUSAL_KIND_UNKNOWN_REQUEST = 53;
+  // The request no longer waits, because the owner, a rule or another answer closed it first.
+  // Issue 1904.
+  TOOL_REFUSAL_KIND_REQUEST_CLOSED = 54;
+  // Only the owner can answer the request: a question, a request of the action Mode, Sandbox or
+  // personal file, an allow that the lead's own level would not do without asking, or an allow
+  // that a denying rule of the project matches. Issue 1904.
+  TOOL_REFUSAL_KIND_REQUEST_FOR_OWNER = 55;
 }
 
 // PlanSprintRequest plans a sprint of the caller's project. A plan is text, the path of a file in

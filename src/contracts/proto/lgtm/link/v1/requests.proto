@@ -69,11 +69,15 @@ message PermissionAsked {
   optional string folder = 7;
   // The masked preview, at most 4,096 bytes: the tool's input or the plan.
   string preview = 8;
-  // True when a text or a list above was shortened.
+  // True when a text or a list above was shortened, for display.
   bool cut = 9;
   // The choices of a Mode request, at most 8, none above the agent's level. Empty for every other
   // action.
   repeated RequestChoice choices = 10;
+  // True when the subject above is not whole: the command, the host or the tool's name was
+  // shortened. No rule is tested against such a subject, and only the owner allows it. A list of
+  // files that is not whole is marked unresolved instead. Issue 1904.
+  bool subject_cut = 11;
 }
 
 // RequestFiles holds the files of a Read or Edit request.

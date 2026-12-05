@@ -1021,6 +1021,8 @@ viewTest('a lead errored by the removal of its machine opens, while open and on 
     failure: { reason: AgentFailureReason.MACHINE_REMOVED, beforeStart: false },
   };
   const projectRow = () => page.getByRole('row').filter({ has: page.getByRole('link', { name: project.name, ...exact }) });
+  // The server stores the machine's name on the project when it removes the machine.
+  const retired = { ...project, removedMachineName: machine.name };
   await page.goto(rig.web);
 
   await test.step('The open project keeps its lead and the name of the removed machine', async () => {
@@ -1030,6 +1032,7 @@ viewTest('a lead errored by the removal of its machine opens, while open and on 
     await expect(region(page).getByText(immediateAnswer, exact)).toBeVisible();
     peer.clients.attempts[0]!.send({ change: { case: 'removedId', value: machine.id } });
     peer.repositories.attempts[0]!.send({ change: { case: 'saved', value: { ...repository, folders: [] } } });
+    peer.projects.attempts[0]!.send({ change: { case: 'saved', value: retired } });
     saveAgent(peer, removed);
     await expect.poll(() => page.evaluate(() => window.lgtm.store.state.machines.length)).toBe(0);
     await expect(region(page).getByText('The machine was removed.', exact)).toBeVisible();
@@ -1048,7 +1051,7 @@ viewTest('a lead errored by the removal of its machine opens, while open and on 
     await waitForCollections(peer);
     peer.clients.attempts[0]!.send({ change: { case: 'all', value: { clients: [] } } });
     peer.repositories.attempts[0]!.send({ change: { case: 'all', value: { repositories: [{ ...repository, folders: [] }] } } });
-    peer.projects.attempts[0]!.send({ change: { case: 'all', value: { projects: [project] } } });
+    peer.projects.attempts[0]!.send({ change: { case: 'all', value: { projects: [retired] } } });
     saveAgent(peer, removed, 0, true);
     await expect.poll(() => page.evaluate(() => window.lgtm.store.state.server.synced)).toBe(true);
     await showLead(page);
@@ -1059,6 +1062,7 @@ viewTest('a lead errored by the removal of its machine opens, while open and on 
     await address(page, endResult);
     await navigate(page, '/projects');
     await expect(projectRow()).toBeVisible();
+    await expect(projectRow().getByRole('cell', { name: machine.name, ...exact })).toHaveClass(/\bmuted\b/);
     expect(errors, 'The fresh visit raises no page error.').toEqual([]);
   });
 });

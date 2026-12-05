@@ -413,7 +413,7 @@ func (s *Service) ReleasePreview(_ context.Context, req *connect.Request[lgtmv1.
 
 var errWatchStopping = errors.New("The server is stopping.")
 
-// WatchPreviews sends the previews of one place, and the whole list again after each change.
+// WatchPreviews sends the previews of one place, followed by individual changes.
 func (s *Service) WatchPreviews(ctx context.Context, req *connect.Request[lgtmv1.WatchPreviewsRequest], stream *connect.ServerStream[lgtmv1.WatchPreviewsResponse]) error {
 	defer transport.BoundLinkEnd(ctx, transport.SendTimeout)
 	where := place{projectID: req.Msg.GetProjectId(), repositoryID: req.Msg.GetRepositoryId()}
@@ -437,21 +437,7 @@ func (s *Service) WatchPreviews(ctx context.Context, req *connect.Request[lgtmv1
 	if s.options.Follower == nil || s.options.Sessions == nil {
 		return watchError(store.ErrFeedUnavailable, false)
 	}
-	load := func(ctx context.Context, tx *store.ReadTx) (*lgtmv1.WatchPreviewsResponse, error) {
-		exists, err := placeExists(ctx, tx, where)
-		if err != nil {
-			return nil, err
-		}
-		if !exists {
-			return nil, errNoPlace
-		}
-		list, err := readList(ctx, tx, where)
-		if err != nil {
-			return nil, err
-		}
-		return &lgtmv1.WatchPreviewsResponse{Previews: list}, nil
-	}
-	source := watch.Source[*lgtmv1.WatchPreviewsResponse]{
+	source := watch.Source[*lgtmv1.Preview]{
 		Topic: topic,
 		Scope: where.scope(),
 		Authorize: func(ctx context.Context, tx *store.ReadTx) error {
@@ -461,38 +447,36 @@ func (s *Service) WatchPreviews(ctx context.Context, req *connect.Request[lgtmv1
 			}
 			return err
 		},
-		Snapshot: func(ctx context.Context, tx *store.ReadTx) ([]*lgtmv1.WatchPreviewsResponse, error) {
-			list, err := load(ctx, tx)
+		Snapshot: func(ctx context.Context, tx *store.ReadTx) ([]*lgtmv1.Preview, error) {
+			exists, err := placeExists(ctx, tx, where)
 			if err != nil {
 				return nil, err
 			}
-			return []*lgtmv1.WatchPreviewsResponse{list}, nil
+			if !exists {
+				return nil, errNoPlace
+			}
+			return readList(ctx, tx, where)
 		},
-		// Each change sends the whole list again, so every key loads the list.
-		Load: func(ctx context.Context, tx *store.ReadTx, _ string) (*lgtmv1.WatchPreviewsResponse, bool, error) {
-			list, err := load(ctx, tx)
-			return list, err == nil, err
+		Load: func(ctx context.Context, tx *store.ReadTx, id string) (*lgtmv1.Preview, bool, error) {
+			preview, err := readOne(ctx, tx, id)
+			if errors.Is(err, errNoPreview) {
+				return nil, false, nil
+			}
+			return preview, err == nil, err
 		},
 	}
 	sentSnapshot := false
-	err := watch.Serve(ctx, s.options.Store, s.options.Follower, source, func(ctx context.Context, message watch.Message[*lgtmv1.WatchPreviewsResponse]) error {
-		var response *lgtmv1.WatchPreviewsResponse
+	err := watch.Serve(ctx, s.options.Store, s.options.Follower, source, func(ctx context.Context, message watch.Message[*lgtmv1.Preview]) error {
+		response := &lgtmv1.WatchPreviewsResponse{
+			Position: &lgtmv1.FeedPosition{Value: uint64(message.Position)},
+		}
 		switch {
-		case message.Snapshot != nil && len(message.Snapshot.Records) == 1:
-			response = message.Snapshot.Records[0]
+		case message.Snapshot != nil:
+			response.Change = &lgtmv1.WatchPreviewsResponse_All{All: &lgtmv1.PreviewList{Previews: message.Snapshot.Records}}
 		case message.Saved != nil:
-			response = *message.Saved
+			response.Change = &lgtmv1.WatchPreviewsResponse_Saved{Saved: *message.Saved}
 		case message.RemovedKey != "":
-			// A removal sends the whole list again too, after the watch authorized the change.
-			if err := s.options.Store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
-				var err error
-				response, err = load(ctx, tx)
-				return err
-			}); err != nil {
-				return err
-			}
-		default:
-			return nil
+			response.Change = &lgtmv1.WatchPreviewsResponse_RemovedId{RemovedId: message.RemovedKey}
 		}
 		err := transport.Send(ctx, func() error { return stream.Send(response) })
 		if err == nil && message.Snapshot != nil {

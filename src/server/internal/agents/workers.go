@@ -913,7 +913,8 @@ const (
 	WorkerStalled
 	// WorkerWaiting is a set of the lead's workers that wait for an answer to a request, which the
 	// sweep reports together on the schedule of the wait notices. WorkerID names the first of them,
-	// and Waiting names them all. Issue 1904.
+	// and Waiting names them all. A wait notice that the lead cannot receive at once is removed, and
+	// a later sweep makes a new one. Issue 1904.
 	WorkerWaiting
 )
 
@@ -996,6 +997,9 @@ type Worker struct {
 	// Wait is the oldest open request of a working worker that waits for an answer, or nil. Only
 	// the Service's ReadWorker and ListWorkers read it.
 	Wait *RequestWait
+	// Requests are every open request of a waiting worker, oldest first, with who may answer each.
+	// Issue 1904.
+	Requests []RequestWait
 }
 
 // Final reports whether the worker has stopped or failed.

@@ -65,6 +65,10 @@ type Limits struct {
 	RetryAfter time.Duration
 	// Attempt bounds one carrier send. 15 seconds.
 	Attempt time.Duration
+	// ReminderFirst is the time from the opening of the oldest open request to the owner's first
+	// reminder, 15 minutes, and ReminderRepeat the time between two reminders while a request
+	// stays open, 60 minutes. Issue 1904.
+	ReminderFirst, ReminderRepeat time.Duration
 }
 
 // Options are what the part needs of the server around it.
@@ -132,6 +136,12 @@ func New(options Options) *Service {
 	}
 	if s.limits.Attempt <= 0 {
 		s.limits.Attempt = 15 * time.Second
+	}
+	if s.limits.ReminderFirst <= 0 {
+		s.limits.ReminderFirst = 15 * time.Minute
+	}
+	if s.limits.ReminderRepeat <= 0 {
+		s.limits.ReminderRepeat = time.Hour
 	}
 	return s
 }

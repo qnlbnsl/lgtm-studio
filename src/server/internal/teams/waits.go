@@ -8,10 +8,11 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
 )
 
-// waitNotice composes the server's fixed notice of a lead's waiting workers, issue 1904. Its first
-// line names the count, and each waiting worker follows on a line of its own with what it asked
-// and who must answer. Only the request's short text comes from a harness, and it passed the
-// client's filter and the Agents part's screen. A notice without waiting workers is empty.
+// waitNotice composes the server's fixed notice of a lead's waiting workers, issue 1904. It names
+// only requests that the lead may answer. Its first line names the count, and each waiting worker
+// follows on a line of its own with the oldest such request and its identifier. Only the request's
+// short text comes from a harness, and it passed the client's filter and the Agents part's screen.
+// A notice without waiting workers is empty.
 func waitNotice(waiting *agents.WaitingWorkers) string {
 	if waiting == nil || len(waiting.Workers) == 0 {
 		return ""
@@ -19,9 +20,9 @@ func waitNotice(waiting *agents.WaitingWorkers) string {
 	count := len(waiting.Workers)
 	var text strings.Builder
 	if count == 1 {
-		text.WriteString("1 of your workers waits for an answer to a request.")
+		text.WriteString("1 of your workers waits for an answer that you can give.")
 	} else {
-		text.WriteString(strconv.Itoa(count) + " of your workers wait for an answer to a request.")
+		text.WriteString(strconv.Itoa(count) + " of your workers wait for an answer that you can give.")
 	}
 	for _, worker := range waiting.Workers {
 		wait := worker.Wait
@@ -33,8 +34,11 @@ func waitNotice(waiting *agents.WaitingWorkers) string {
 			line += "."
 		}
 		text.WriteString("\n- " + line + " " + answererSentence(wait.Answerer))
+		if wait.ID != "" {
+			text.WriteString(" The request is " + wait.ID + ".")
+		}
 		if wait.Open > 1 {
-			text.WriteString(" It has " + strconv.Itoa(wait.Open) + " open requests.")
+			text.WriteString(" It has " + strconv.Itoa(wait.Open) + " requests that you can answer.")
 		}
 	}
 	return text.String()
@@ -70,7 +74,7 @@ func waitPhrase(wait agents.RequestWait) string {
 // answererSentence says who must answer a request.
 func answererSentence(answerer linkv1.WorkerWaitAnswerer) string {
 	if answerer == linkv1.WorkerWaitAnswerer_WORKER_WAIT_ANSWERER_LEAD {
-		return "Your level allows you to answer it."
+		return "Your level allows you to answer it with answer_worker."
 	}
 	return "Only the owner can answer it."
 }

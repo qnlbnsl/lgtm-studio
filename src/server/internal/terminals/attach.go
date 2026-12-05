@@ -42,6 +42,7 @@ type live struct {
 	// synced is true once the server knows the machine's offsets, after the first open or
 	// attachment of this server process.
 	synced          bool
+	viewport        agentViewport
 	shellContext    *lgtmv1.OwnerShellContext
 	contextSequence uint64
 	pages           map[string]*attachment
@@ -85,13 +86,13 @@ func (t *live) end() uint64 { return t.start + uint64(len(t.ring)) }
 
 // attachOffset is the offset from which the server needs output after a new service stream: what
 // follows its ring, or the machine's oldest output when the server has none yet.
-func (t *live) attachOffset() uint64 {
+func (t *live) attachOffset() (uint64, uint64) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if !t.synced {
-		return 0
+		return 0, t.viewport.requested
 	}
-	return t.end()
+	return t.end(), t.viewport.requested
 }
 
 // sync takes the machine's offsets after an open or an attachment from requested. The machine sends
@@ -100,6 +101,10 @@ func (t *live) attachOffset() uint64 {
 func (t *live) sync(requested uint64, offsets *linkv1.TerminalOpened) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	t.syncLocked(requested, offsets)
+}
+
+func (t *live) syncLocked(requested uint64, offsets *linkv1.TerminalOpened) {
 	from := max(requested, offsets.GetOldestOffset())
 	if !t.synced || from > t.end() || offsets.GetNextOffset() < t.end() {
 		t.ring = nil
@@ -126,7 +131,11 @@ func (t *live) add(offset uint64, data []byte) {
 		data = data[end-offset:]
 	}
 	t.ring = append(t.ring, data...)
-	if excess := len(t.ring) - ringBytes; excess > 0 {
+	keep := ringBytes
+	if t.agentID != nil {
+		keep += int(t.viewport.end - t.viewport.from)
+	}
+	if excess := len(t.ring) - keep; excess > 0 {
 		t.ring = append(t.ring[:0:0], t.ring[excess:]...)
 		t.start += uint64(excess)
 	}
@@ -229,13 +238,16 @@ func (t *live) reattach(ctx context.Context) *machinecalls.Long {
 				return nil
 			}
 		} else {
-			offset := t.attachOffset()
+			offset, viewport := t.attachOffset()
 			call, reply, err := t.s.hub.Open(ctx, t.machineID, &linkv1.MachineCall{Kind: &linkv1.MachineCall_AttachTerminal{
 				AttachTerminal: &linkv1.AttachTerminal{TerminalId: t.id, Offset: offset}}})
 			switch {
 			case err == nil && reply.GetError() == nil:
-				t.sync(offset, reply.GetAttachTerminal())
-				return call
+				if t.acceptViewportCall(call, offset, viewport, reply.GetAttachTerminal()) {
+					return call
+				}
+				call.Close()
+				continue
 			case err == nil && reply.GetError().GetKind() == linkv1.CallErrorKind_CALL_ERROR_KIND_NOT_FOUND:
 				// The agent keeper can be registered after its service stream reconnects.
 				if t.agentID == nil || t.agentTerminalEnded(ctx) {
@@ -321,6 +333,7 @@ type attachment struct {
 
 	// The fields below belong to the terminal's mu.
 	cursor       uint64
+	viewport     uint64
 	sentAttached bool
 	holds        bool
 	sentEnd      bool
@@ -346,6 +359,9 @@ func (s *Service) attach(ctx context.Context, id string, offset uint64) (*attach
 		return nil, refuse(connect.CodeFailedPrecondition, sentenceEnded)
 	}
 	t.pages[a.id] = a
+	if t.agentID != nil {
+		t.requestViewport(a)
+	}
 	if t.holder == "" && t.agentID == nil {
 		t.holder = a.id
 	}
@@ -361,11 +377,15 @@ func (a *attachment) next(ctx context.Context) (*lgtmv1.AttachTerminalResponse, 
 	for {
 		t.mu.Lock()
 		switch {
-		case !a.sentAttached && (t.synced || t.ended):
+		case !a.sentAttached && (t.synced && t.viewport.opened >= a.viewport || t.ended):
 			a.sentAttached = true
 			a.holds = t.holder == a.id
 			a.cursor = min(max(a.cursor, t.start), t.end())
 			oldest := t.start
+			if a.viewport != 0 && t.viewport.opened >= a.viewport {
+				oldest = max(oldest, t.viewport.from)
+				a.cursor = oldest
+			}
 			a.sentContext = t.shellContext
 			t.mu.Unlock()
 			return &lgtmv1.AttachTerminalResponse{Change: &lgtmv1.AttachTerminalResponse_Attached{Attached: &lgtmv1.TerminalAttached{
@@ -438,7 +458,7 @@ func (t *live) holderOf(attachID string) (*attachment, error) {
 	case a == nil:
 		return nil, refuse(connect.CodeNotFound, sentenceNotAttached)
 	case t.agentID != nil && t.ownerRevision <= 0:
-		return nil, refuse(connect.CodeFailedPrecondition, sentenceAgentHolds)
+		return nil, refuse(connect.CodeFailedPrecondition, sentenceAgentInputClosed)
 	case t.holder != attachID:
 		return nil, refuse(connect.CodeFailedPrecondition, sentenceNotHolder)
 	}

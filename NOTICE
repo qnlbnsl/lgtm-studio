@@ -25,14 +25,19 @@ where the code lives in LGTM Studio, and where the licence text is.
   Copyright 2016 The Inter Project Authors. SIL Open Font License 1.1.
   In LGTM Studio: third_party/inter/InterVariable-latin.woff2, the Latin subset of
   Inter 4.001, used by the web mock in design/ and the production shell
-  through packages/web/src/tokens.css.
+  through packages/web/src/tokens.css. The website in src/frontend serves it
+  through src/frontend/assets/public/fonts/inter, a symbolic link to that
+  folder, so the built website holds the font and OFL.txt side by side.
   Licence text: third_party/inter/OFL.txt.
 
 - JetBrains Mono (https://github.com/JetBrains/JetBrainsMono)
   Copyright 2020 The JetBrains Mono Project Authors. SIL Open Font License 1.1.
   In LGTM Studio: third_party/jetbrains-mono/JetBrainsMono-latin.woff2, the Latin
   subset of JetBrains Mono 2.211, used by the web mock in design/ and the
-  production shell through packages/web/src/tokens.css.
+  production shell through packages/web/src/tokens.css. The website in
+  src/frontend serves it through src/frontend/assets/public/fonts/jetbrains-mono,
+  a symbolic link to that folder, so the built website holds the font and
+  OFL.txt side by side.
   Licence text: third_party/jetbrains-mono/OFL.txt.
 
 - Lucide (https://lucide.dev)
@@ -77,6 +82,7 @@ where the code lives in LGTM Studio, and where the licence text is.
   In LGTM Studio: third_party/codemirror/codemirror.bundle.js, one unchanged
   bundle of those packages. The web mock in design/mock/ and the web page's
   Files tab (packages/web/src/files/editor.tsx) load it as the file editor.
+  The website's Files tab (src/frontend/src/editor.tsx) imports it too.
   The versions, build command and checksum are listed in
   third_party/codemirror/README.md.
   Licence texts, one for each package: third_party/codemirror/LICENSE.
@@ -114,3 +120,8 @@ portions copyright Cole Bemis 2013–2022, MIT).
   isNoTransactionError from effect/sql/SqlClient, is adapted in
   packages/engine/src/log/EventLog.ts, with its source named above it.
   The licence text ships with the dependency as node_modules/effect/LICENSE.
+  The generated bundle of packages/contracts/src/workflows.ts holds the parts
+  of Effect that the workflow checks use. It is tracked twice, as
+  design/mock/vendor/workflow-contracts.js and as
+  src/frontend/assets/workflow-contracts.js.
+  Licence text for those two files: third_party/effect/LICENSE.

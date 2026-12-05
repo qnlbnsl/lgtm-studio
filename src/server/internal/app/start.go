@@ -182,6 +182,10 @@ type Limits struct {
 	// seconds), and NotifyRetry the pause before the automatic retry of a failed delivery
 	// (production one minute). Stage 2, part 9, sprint E.
 	NotifyPoll, NotifyRetry time.Duration
+	// NotifyReminderFirst is the time from the opening of the oldest open request to the owner's
+	// first reminder (production 15 minutes), and NotifyReminderRepeat the time between two
+	// reminders while a request stays open (production 60 minutes). Issue 1904.
+	NotifyReminderFirst, NotifyReminderRepeat time.Duration
 }
 
 // Start checks the prerequisites in order and returns a listening server, or a *StartupError.
@@ -536,6 +540,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		return agentService.SendNotice(ctx, tx, machineID, agentID, agentID, text)
 	})
 	tools.SetRequests(requestService)
+	tools.SetWorkerAnswers(requestService)
 	tools.SetLeadGrants(projects.ReadLeadGrant)
 	// The Sign-ins part keeps the harness sign-ins with their secrets in OpenBao, hands them to
 	// machines through the two calls beside the stream, and deletes a removed machine's sessions.
@@ -826,7 +831,8 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 			return address, err
 		},
 		Report: report,
-		Limits: notify.Limits{Poll: seams.Limits.NotifyPoll, RetryAfter: seams.Limits.NotifyRetry},
+		Limits: notify.Limits{Poll: seams.Limits.NotifyPoll, RetryAfter: seams.Limits.NotifyRetry,
+			ReminderFirst: seams.Limits.NotifyReminderFirst, ReminderRepeat: seams.Limits.NotifyReminderRepeat},
 	})
 	actionService.SetNightlyNotification(notificationService.RecordNightlyRun)
 	st.workers.Go(func() { actionService.RunLoop(st.life) })

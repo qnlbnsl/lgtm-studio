@@ -112,7 +112,8 @@ func TestInteractiveModeWrittenRules(t *testing.T) {
 		{"a stop of a change keeps the checkout", link, "The release then keeps the checkout as it is"},
 		{"the keeper refuses keys before it waits", link, "the keeper refuses every further key of a page"},
 		{"the terminal names the agent, set by the server", terminals, "Set only by the server."},
-		{"the agent's terminal is read-only while the agent holds it", terminals, `"The agent holds this terminal."`},
+		{"nobody holds the agent's terminal", terminals, "Nobody else holds an agent's terminal"},
+		{"the terminal of a stopped agent refuses keys", terminals, `"The agent's terminal no longer takes keys."`},
 		{"an unproven harness is refused in settings", settings, `"Interactive is not available for this harness."`},
 		{"a start fences earlier writers", link, "closes the writer of an earlier start of the same agent before the new writer opens the session"},
 	} {

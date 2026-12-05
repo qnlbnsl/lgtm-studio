@@ -104,8 +104,8 @@ const extrasTest = test.extend<{ peer: Peer }>({
 
 const region = (page: Page) => page.getByRole('region', { name: lead.name, ...exact });
 const toggle = (page: Page) => page.getByRole('button', { name: /^(Show|Hide) the conversation with the project lead$/i });
-const modelMenu = (page: Page) => region(page).getByRole('button', { name: 'Model', ...exact });
-const effortMenu = (page: Page) => region(page).getByRole('button', { name: 'Effort', ...exact });
+const modelMenu = (page: Page) => region(page).getByRole('button', { name: /\(Model\)$/ });
+const effortMenu = (page: Page) => region(page).getByRole('button', { name: /\(Effort\)$/ });
 const share = (page: Page) => region(page).locator('.ctxuse');
 const actionsMenu = (page: Page) => region(page).getByRole('button', { name: 'Agent actions', ...exact });
 const compactItem = (page: Page) => page.getByRole('menuitem', { name: 'Compact conversation', ...exact });
@@ -166,8 +166,8 @@ extrasTest('the composer shows the share of the context window, and "—" withou
 
 extrasTest('a change of model and effort waits for the next turn and shows its notes', async ({ page, peer }) => {
   await openLead(page, peer, working(2n, 1n), [goal, answer]);
-  await expect(modelMenu(page)).toHaveText('Opus 5.5');
-  await expect(effortMenu(page)).toHaveText('High');
+  await expect(region(page).getByRole('button', { name: 'Opus 5.5 (Model)', ...exact })).toBeVisible();
+  await expect(region(page).getByRole('button', { name: 'High (Effort)', ...exact })).toBeVisible();
 
   await effortMenu(page).click();
   await expect(page.getByText('Effort, from the next turn', exact)).toBeVisible();

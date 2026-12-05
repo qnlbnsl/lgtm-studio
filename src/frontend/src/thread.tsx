@@ -685,8 +685,8 @@ export const requestActionWord = (r: ServerRequest): string => (r.action && ACTI
 export function requestOutcomeText(r: ServerRequest): string {
   const by = answeredBy(r.record);
   switch (r.outcome) {
-    case 'allowed': return tx('permissions.outcome.allowed');
-    case 'denied': return tx('permissions.outcome.denied');
+    case 'allowed': return by === 'lead' ? tx('permissions.outcome.allowed_by_lead') : tx('permissions.outcome.allowed');
+    case 'denied': return by === 'lead' ? tx('permissions.outcome.denied_by_lead') : tx('permissions.outcome.denied');
     case 'allowed-by-rule': return by === 'owner' ? tx('permissions.outcome.allowed_by_owner_rule') : tx('permissions.outcome.allowed_by_rule');
     case 'denied-by-rule': return by === 'owner' ? tx('permissions.outcome.denied_by_owner_rule') : tx('permissions.outcome.denied_by_rule');
     case 'refused-by-level': return tx('permissions.outcome.refused_by_level');

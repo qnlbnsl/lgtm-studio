@@ -552,7 +552,7 @@ func TestSprintFiveProjectRules(t *testing.T) {
 			{"a held or unusable selected folder never falls through to another checkout",
 				`(unusable[^.]*held|held[^.]*unusable)[^.]*(no fallback|without fall(ing)? back|never (choos|select|fall)|does not (choos|select|fall))|(?:never|does not|no) [^.]*(fall back|fallback|second folder)[^.]*(unusable[^.]*held|held[^.]*unusable)`},
 			{"the original goal is preserved exactly", `goal[^.]*(verbatim|exact|unchanged)|(preserve|keep)[^.]*exact[^.]*goal`},
-			{"the name joins the first six whitespace-delimited words with one space", `first six[^.]*whitespace[^.]*words[^.]*(one|single) space`},
+			{"the name is the goal's first sentence without leading filler and with normalized spaces", `name[^.]*first sentence[^.]*filler[^.]*spaces normalized`},
 			{"the name is capped at 128 bytes at a character boundary", `128[- ]byte[^.]*(character boundary|complete (character|utf-8))|(character boundary|complete (character|utf-8))[^.]*128[- ]byte`},
 			{"the goal limit is 32,768 decoded bytes", `goal[^.]*(32,768|32768)[^.]*(decoded )?bytes|(32,768|32768)[^.]*decoded bytes[^.]*goal`},
 			{"the decoded request limit is 262,144 bytes", `(decoded[^.]*request|request[^.]*decoded|body read)[^.]*(262,144|262144)[^.]*bytes|(262,144|262144)[^.]*decoded bytes[^.]*(request|body)`},

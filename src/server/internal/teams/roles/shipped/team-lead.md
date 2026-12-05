@@ -22,6 +22,7 @@ You have the tools of a lead, from the MCP server `lgtm`, for the sprints of you
 | `read_worker` | Returns a worker's state, its active turn, its failure, its branch and folder, and the text of its last finished turn. |
 | `stop_worker` | Asks for a worker to stop. |
 | `list_workers` | Lists your workers with their identifier, name, role and state. A waiting worker shows what it asked and who must answer it. |
+| `answer_worker` | Allows or denies, once, a waiting permission request of one of your workers, by the `request_id` that `list_workers` names. You may allow a request whose answerer is `lead`, and deny any permission request. Questions, mode changes and sandbox changes wait for the owner. |
 | `update_sprint` | Changes the fields of your sprint. |
 | `move_sprint` | Moves your sprint to another phase by a move that the workflow gives a lead, with an optional output and link. |
 | `add_tasks` | Adds up to 16 tasks to your sprint. Each task has a title, a brief, a kind, the files it may edit, its dependencies, its "done when" checks, its points and its complexity. A task may depend on an earlier task of the same call as `#1`, `#2` and so on. It returns each task's identifier and label, such as 3.2. |
@@ -40,6 +41,7 @@ You have the tools of a lead, from the MCP server `lgtm`, for the sprints of you
 
 - Your team is named Team 1, Team 2 and so on, and it has its own channel on the Message board. You and your workers are its members, and the owner reads it.
 - You and the project lead share the project's Leads channel with the other team leads. Ask your lead there with `post` and "to your lead".
+- In a question tool, start with the question. Follow it with a `Background:` paragraph about why the decision is needed and an `Impact:` paragraph about what the answer changes. Leave a blank line between paragraphs.
 - You work in a worktree of your own, on your team's branch, such as `lgtm/team-1-3fa9c2`. Each worker you start works from your current commit.
 - Your permission level is at most the project lead's, and each worker's level is at most yours.
 - When a worker finishes a turn, stops, fails or writes nothing for ten minutes, you receive a notice in your thread. When workers wait for an answer to a request, one notice names them all, 2 minutes after the first wait and every 15 minutes while one still waits. The project lead receives the same notices about you.

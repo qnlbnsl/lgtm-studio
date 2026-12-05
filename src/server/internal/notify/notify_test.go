@@ -130,8 +130,21 @@ type fixture struct {
 
 const publicAddress = "https://studio.example.com"
 
+// newFixture starts the part with limits short enough for a test, and with reminders that never
+// come within a test. newReminderFixture sets the reminders' times.
 func newFixture(t *testing.T, schema string, run bool) *fixture {
 	t.Helper()
+	return newLimitedFixture(t, schema, run, 1000*time.Hour, 1000*time.Hour)
+}
+
+// newLimitedFixture starts the part with the reminders' times, and with the pause before a retry
+// when retryAfter names one.
+func newLimitedFixture(t *testing.T, schema string, run bool, reminderFirst, reminderRepeat time.Duration, retryAfter ...time.Duration) *fixture {
+	t.Helper()
+	retry := 150 * time.Millisecond
+	if len(retryAfter) > 0 {
+		retry = retryAfter[0]
+	}
 	f := &fixture{t: t, secrets: &secrets{}, ntfy: newStandIn(t)}
 	f.db = migrated.NewStore(t, schema, projects.Migrations(), agents.Migrations(), board.Migrations(),
 		requests.Migrations(), usage.Migrations(), settings.Migrations(), notify.Migrations())
@@ -145,7 +158,8 @@ func newFixture(t *testing.T, schema string, run bool) *fixture {
 		Store: f.db, Follower: follower, Shutdown: ctx, Secrets: f.secrets,
 		Address: func(context.Context) (string, error) { return publicAddress, nil },
 		Now:     func() time.Time { return time.Now().Add(time.Duration(f.offset.Load())) },
-		Limits:  notify.Limits{Poll: 20 * time.Millisecond, RetryAfter: 150 * time.Millisecond, Attempt: 2 * time.Second},
+		Limits: notify.Limits{Poll: 20 * time.Millisecond, RetryAfter: retry, Attempt: 2 * time.Second,
+			ReminderFirst: reminderFirst, ReminderRepeat: reminderRepeat},
 	})
 	if run {
 		runCtx, cancel := context.WithCancel(ctx)
@@ -231,8 +245,14 @@ func (f *fixture) exec(changes []store.ChangeRef, sql string, args ...any) {
 	}
 }
 
-// askQuestion records an open question of an agent of the project.
+// askQuestion records an open question of the project's lead.
 func (f *fixture) askQuestion(id, text string) {
+	f.t.Helper()
+	f.askQuestionOf("lead", id, text)
+}
+
+// askQuestionOf records an open question of an agent of the project, asked at the test's clock.
+func (f *fixture) askQuestionOf(agentID, id, text string) {
 	f.t.Helper()
 	body, err := proto.Marshal(&linkv1.QuestionAsked{Message: text})
 	if err != nil {
@@ -240,7 +260,8 @@ func (f *fixture) askQuestion(id, text string) {
 	}
 	f.exec([]store.ChangeRef{{Topic: "requests", Key: id, Change: store.Saved}}, `
 INSERT INTO requests (id, agent_id, project_id, machine_id, start_id, run_id, turn, number, thread_item, asked_at, kind, body, action)
-VALUES ($1, 'lead', 'project', 'machine', 'start', 'run', 1, 1, 1, now(), 'question', $2, 0)`, id, body)
+VALUES ($1, $3, 'project', 'machine', 'start', 'run', 1, 1, 1, $4, 'question', $2, 0)`, id, body, agentID,
+		time.Now().Add(time.Duration(f.offset.Load())))
 }
 
 // closeRequest answers a request.
