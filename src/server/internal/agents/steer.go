@@ -300,15 +300,27 @@ func (s *Service) ApplyMessageDelivered(ctx context.Context, tx *store.Tx, machi
 const messageSendLimit = 3
 
 // keepWithheldPrompt keeps a prompt that the interactive keeper withheld waiting: the program gave
-// no receipt that it used the prompt, as when the owner cancelled a turn that the owner typed before
-// the prompt. The prompt was sent and may still be in the program, so it waits as a possible
-// repeat, and the server sends it again by the rules of a waiting message while its budget of sends
-// lasts. A prompt of the turn that the server holds as running is not kept: the owner cancelled that
-// turn. It reports false when the prompt is not such a prompt, or was sent as often as the budget
-// allows; the caller then settles it as not delivered.
+// no receipt that it used the prompt, as when the owner's turn displaced it or no prompt hook named
+// it before the receipt's deadline. The prompt was sent and may still be in the program, so it waits
+// as a possible repeat, and the server sends it again by the rules of a waiting message while its
+// budget of sends lasts. When the prompt's send opened the message's own turn, that turn ends with no
+// answer, and the message goes out again after any message that Send now put first (finding M1 of
+// the second review of x8). It reports false when the prompt is not such a prompt, or was sent as
+// often as the budget allows; the caller then settles it as not delivered.
 func (s *Service) keepWithheldPrompt(ctx context.Context, tx *store.Tx, lead *leadReportState, agentID, startID string, item int64) (bool, error) {
-	if lead.final() || lead.activeTurn != nil && *lead.activeTurn == item {
+	if lead.final() {
 		return false, nil
+	}
+	if lead.activeTurn != nil && *lead.activeTurn == item {
+		// A prompt that opened the turn of an idle agent went out with no waiting row
+		// (promptIdleAgent). The row begins here, with that send counted.
+		if _, err := tx.Exec(ctx, `
+INSERT INTO agent_waiting_messages (agent_id, item, start_id, dispatched, sends)
+SELECT a.id, $2, a.start_id, true, 1 FROM agents a
+WHERE a.id = $1 AND a.start_id = $3 AND a.start_mode = $4
+ON CONFLICT (agent_id, item) DO NOTHING`, agentID, item, startID, modeInteractive); err != nil {
+			return false, err
+		}
 	}
 	tag, err := tx.Exec(ctx, `
 UPDATE agent_waiting_messages w SET dispatched = false
@@ -317,6 +329,19 @@ WHERE w.agent_id = $1 AND w.item = $2 AND w.start_id = $3 AND w.dispatched AND w
     AND a.id = w.agent_id AND a.start_id = w.start_id AND a.start_mode = $4`, agentID, item, startID, modeInteractive, messageSendLimit)
 	if err != nil || tag.RowsAffected() == 0 {
 		return false, err
+	}
+	if lead.activeTurn != nil && *lead.activeTurn == item {
+		// The send opened the message's own turn, which ends with no answer. releaseWaiting passes
+		// over the turn that ended, so a message that Send now put first goes before this one.
+		if prompted, err := s.promptWaitingMessage(ctx, tx, agentID, startID, item); err != nil || prompted {
+			return true, err
+		}
+		if err := s.finishLeadState(ctx, tx, agentID, "idle", "", false, lead.holdsFolder, item,
+			webv1.ThreadNoteKind_THREAD_NOTE_KIND_UNSPECIFIED, ""); err != nil {
+			return true, err
+		}
+		_, err = s.promptWaitingMessage(ctx, tx, agentID, startID, 0)
+		return true, err
 	}
 	if lead.activeTurn != nil || lead.state != "idle" {
 		// The running turn's end sends the next waiting message.

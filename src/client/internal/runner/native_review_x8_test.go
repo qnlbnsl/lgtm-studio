@@ -146,6 +146,10 @@ func TestNativeLateStopAndClearEndNoLaterTurn(t *testing.T) {
 		if s.turn != nil || !keeper.t.finished {
 			t.Fatalf("The clear opened the old session's queued delivery: %+v.", s.turn)
 		}
+		// The owner's running turn ends, as cancelled, and it is the only turn that ends.
+		if ends, _, _ := reviewOutcomes(f); len(ends) != 1 || ends[0].GetOutcome() != linkv1.TurnOutcome_TURN_OUTCOME_CANCELLED {
+			t.Fatalf("The clear ended the turns %v, want the running turn as cancelled.", ends)
+		}
 		if got := deliveredItems(f, linkv1.MessageDeliveryOutcome_MESSAGE_DELIVERY_OUTCOME_WITHHELD); got[9] != 1 {
 			t.Fatalf("The old session's unused delivery was withheld %v times.", got)
 		}

@@ -14,6 +14,8 @@ package main
 //   - "drop-once <name>" loses the prompt the first time, as a program that lost its input: no hook
 //     runs, no record is written, and a file of that name appears beside the program. The prompt
 //     runs as usual once the file is there (finding 4 of the review of x8).
+//   - "drop-always" loses the prompt each time, so that a check sees the end of the budget of sends
+//     (finding M1 of the second review of x8).
 
 import (
 	"encoding/json"
@@ -28,6 +30,7 @@ var (
 	nativeModeHold = regexp.MustCompile(`hold ([a-z0-9-]+)`)
 	nativeModeDrop = regexp.MustCompile(`drop-once ([a-z0-9-]+)`)
 	nativeModeSlow = regexp.MustCompile(`slow-hook`)
+	nativeModeLose = regexp.MustCompile(`drop-always`)
 )
 
 // nativeSlowHook is the delay of the prompt hook of a prompt that holds "slow-hook".
@@ -35,6 +38,9 @@ const nativeSlowHook = 2 * time.Second
 
 // nativeDropped says whether the program loses a submitted prompt, and marks that it lost it.
 func nativeDropped(dir, text string) bool {
+	if nativeModeLose.MatchString(nativeMessage(text)) {
+		return true
+	}
 	found := nativeModeDrop.FindStringSubmatch(nativeMessage(text))
 	if found == nil {
 		return false

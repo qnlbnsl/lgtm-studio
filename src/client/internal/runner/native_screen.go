@@ -264,11 +264,16 @@ func (s *nativeSession) typePrompt(ctx context.Context, text string, turn *nativ
 // typeInitialGoal types the goal of a start. Its wait for an empty editor has a limit of its own,
 // and the end of that wait ends the goal, while the start that was already reported and its
 // terminal stay. A goal that still waits behind a turn of the owner then is reported as not
-// delivered, as a prompt of the server is (deliverNative).
+// delivered, as a prompt of the server is (deliverNative). A goal whose Return the keeper wrote
+// waits for its receipt as long as a prompt of the server does (expireGoal).
 func (s *nativeSession) typeInitialGoal(ctx context.Context, text string, goal *nativeTurn) error {
 	wait, stop := context.WithTimeoutCause(ctx, nativeGoalLimit, errNativeGoalEditor)
 	defer stop()
 	err := s.typeNativePrompt(ctx, wait, text, goal, nil)
+	if err == nil {
+		time.AfterFunc(nativeReturnReceiptLimit, func() { s.expireGoal(goal) })
+		return nil
+	}
 	if !errors.Is(err, errNativeGoalEditor) {
 		return err
 	}
@@ -294,6 +299,31 @@ func (s *nativeSession) typeInitialGoal(ctx context.Context, text string, goal *
 	}
 	s.finishNativeTurn(goal, linkv1.TurnOutcome_TURN_OUTCOME_FAILED, errNativeGoalEditor.Error())
 	return nil
+}
+
+// expireGoal ends a start whose goal no prompt hook of the program named by the receipt's deadline,
+// also a resumed goal (finding M2 of the second review of x8). The start ends as errored with the
+// reason of a start that did not finish before its local deadline, so that the agent does not stay
+// working for ever, and the server's rules for an errored start settle the messages that the goal
+// carried.
+func (s *nativeSession) expireGoal(goal *nativeTurn) {
+	s.transcriptMu.Lock()
+	r := s.r
+	r.mu.Lock()
+	expired := !s.hooksEnded && !goal.submitted && !goal.t.finished && (s.turn == goal || s.queued == goal)
+	if expired {
+		if s.turn == goal {
+			s.turn = nil
+		} else {
+			s.queued = nil
+		}
+		goal.t.finished = true
+	}
+	r.mu.Unlock()
+	s.transcriptMu.Unlock()
+	if expired {
+		s.endAgent(linkv1.AgentReportReason_AGENT_REPORT_REASON_START_TIMED_OUT)
+	}
 }
 
 // typeNativePrompt types a delivery with a new marker each time it types it, and writes the Return

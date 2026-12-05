@@ -238,3 +238,56 @@ func TestInteractiveDeliveryInsideTheOwnersTurn(t *testing.T) {
 		t.Fatal("The owner's turn ended with an open request.")
 	}
 }
+
+// TestInteractiveIdleMessageGoesOutAgain checks finding M1 of the second review of x8 at idle, with
+// no prompt of the owner. The send of the message opens its own turn on the server. The program
+// loses the first typing with no hook, so the keeper withholds it at the receipt's deadline. The
+// server keeps the message, ends the turn with no answer, and sends it again with the line of a
+// possible repeat, and the program answers it in the message's own turn.
+func TestInteractiveIdleMessageGoesOutAgain(t *testing.T) {
+	const message = "drop-once x8-idle x8 the message lost at idle"
+	f, lead, _ := startDeliveryLead(t, "x8 goal")
+	defer explainDelivery(t, f, lead)()
+	item := sendDelivery(t, f, lead, message)
+	waitFor(t, 30*time.Second, "the message to be answered in its own turn", func() bool {
+		return strings.Contains(turnAnswer(t, f, lead, item), "x8 the message lost at idle")
+	})
+	if _, err := os.Stat(filepath.Join(f.scripts, "x8-idle")); err != nil {
+		t.Fatal("The program did not lose the first copy of the message.")
+	}
+	if got := scalar[string](t, f.db, "SELECT coalesce(delivery, '') FROM thread_items WHERE agent_id = $1 AND number = $2", lead, item); got != "began_turn" {
+		t.Fatalf("The message's delivery is %q, want began_turn.", got)
+	}
+	if scalar[bool](t, f.db, "SELECT EXISTS (SELECT FROM thread_items WHERE agent_id = $1 AND kind = 'note')", lead) {
+		t.Fatal("The thread says that the message was not delivered.")
+	}
+	prompts := runModePrompts(t, f.scripts)
+	if len(prompts) != 2 || !strings.HasSuffix(prompts[1], "\n"+message) || prompts[1] == message {
+		t.Fatalf("The program read %q, want the goal and the message once as a possible repeat.", prompts)
+	}
+}
+
+// TestInteractiveIdleMessageLostThreeTimes checks the end of the budget of sends at idle: the
+// program loses each typing of the message, the server sends it three times, and the third loss
+// settles it as not delivered, with the note that says so, and leaves the lead idle.
+func TestInteractiveIdleMessageLostThreeTimes(t *testing.T) {
+	const message = "drop-always x8 the message that is always lost"
+	f, lead, _ := startDeliveryLead(t, "x8 goal")
+	defer explainDelivery(t, f, lead)()
+	item := sendDelivery(t, f, lead, message)
+	waitFor(t, 45*time.Second, "the message to be settled as not delivered", func() bool {
+		return scalar[string](t, f.db, "SELECT coalesce(delivery, '') FROM thread_items WHERE agent_id = $1 AND number = $2", lead, item) == "not_delivered"
+	})
+	if got := scalar[int64](t, f.db, "SELECT count(*) FROM link_commands WHERE action = 'prompt'"); got != 3 {
+		t.Fatalf("The server sent %d prompts, want the message three times.", got)
+	}
+	if !scalar[bool](t, f.db, "SELECT EXISTS (SELECT FROM thread_items WHERE agent_id = $1 AND kind = 'note')", lead) {
+		t.Fatal("The thread has no note that the message was not delivered.")
+	}
+	waitFor(t, 5*time.Second, "the lead to be idle", func() bool {
+		return scalar[string](t, f.db, "SELECT state FROM agents WHERE id = $1", lead) == "idle"
+	})
+	if prompts := runModePrompts(t, f.scripts); len(prompts) != 1 {
+		t.Fatalf("The program read %q, want only the goal.", prompts)
+	}
+}

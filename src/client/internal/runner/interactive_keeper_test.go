@@ -316,6 +316,10 @@ while True:
         queue.append((text, prompt))
         draw(message=b'queued', working=True)
         continue
+    if 'LOSE' in text:
+        # The program lost its input: no hook runs and no record is written.
+        draw(message=message, working=working)
+        continue
     if 'SLOW' in text:
         time.sleep(1.5)
     turn += 1
