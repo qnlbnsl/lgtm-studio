@@ -150,10 +150,12 @@ ORDER BY id`, machineID, checkedAt)
 		if err := s.watchStalls(ctx, tx, machine, checkedAt, rules); err != nil {
 			return err
 		}
-		if err := s.watchWaits(ctx, tx, machineID, checkedAt); err != nil {
+		// The stored notices go first, so that a wait notice is not held back behind one that this
+		// sweep delivers. Issue 1904.
+		if err := s.sendWaitingNotices(ctx, tx, machineID, ""); err != nil {
 			return err
 		}
-		return s.sendWaitingNotices(ctx, tx, machineID, "")
+		return s.watchWaits(ctx, tx, machineID, checkedAt)
 	})
 }
 

@@ -428,3 +428,27 @@ SELECT EXISTS (SELECT FROM thread_items WHERE agent_id = $1 AND origin = 'notice
 		t.Fatal("The notice of the second builder's finished turn did not reach the lead.")
 	}
 }
+
+// TestWaitNoticeFollowsStoredNoticesInOneSweep checks review round 2 of issue 1904: a sweep first
+// delivers the stored notices of a lead that can receive them, and then its wait notice, so that a
+// stored notice ahead does not hold the wait notice back until the next sweep.
+func TestWaitNoticeFollowsStoredNoticesInOneSweep(t *testing.T) {
+	f, waits, _, workers := waitingFixture(t)
+	lead := f.leadReport
+	f.service.RegisterWaitNotices(func(context.Context, *store.Tx, WorkerChange) (string, error) {
+		return "notice: waits", nil
+	})
+	now := storetest.Scalar[time.Time](t, f.observer, "SELECT clock_timestamp()")
+	waits.set(workers[0].agent, &RequestWait{ID: "e1", Action: linkv1.RequestAction_REQUEST_ACTION_EDIT, AskedAt: now,
+		Answerer: linkv1.WorkerWaitAnswerer_WORKER_WAIT_ANSWERER_LEAD})
+	// A notice from another machine waits for the sweep of the lead's machine.
+	f.apply(t, lead.machine, func(ctx context.Context, tx *store.Tx) error {
+		return f.service.SendNotice(ctx, tx, "elsewhere", lead.agent, workers[1].agent, "notice: the second builder finished")
+	})
+	f.sweepAt(t, now.Add(2*time.Minute))
+	got := storetest.Rows[string](t, f.observer, `
+SELECT text FROM thread_items WHERE agent_id = $1 AND origin = 'notice' ORDER BY number`, lead.agent)
+	if len(got) != 2 || got[0] != "notice: the second builder finished" || got[1] != "notice: waits" {
+		t.Fatalf("One sweep delivered %q, want the stored notice and then the wait notice.", got)
+	}
+}
