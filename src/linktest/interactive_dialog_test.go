@@ -49,7 +49,8 @@ func TestInteractiveWorkerWaitsAtItsDialog(t *testing.T) {
 	f := newAccountUsageFixture(t)
 	f.plan7 = func(_ int, id string, start *linkv1.StartAgent) sprintSevenConfig {
 		config := runModeResumable(f.config(id), start)
-		switch start.GetGoal() {
+		// A lead's opening input is its goal and the steps of its project's phase (issue 1894).
+		switch openingGoal(start) {
 		case goal:
 			// The lead's one turn stays open, so that no notice begins another; each list waits
 			// for the check's go.
