@@ -396,7 +396,7 @@ function TaskState({ t }: { t: Task }) {
   const word = t.state === 'blocked' ? BLOCKED_BY[t.blockedBy!] || tx('project.task_state.blocked') : TASK_STATES[t.state];
   return <span class={cx('badge', tone)}>{word}</span>;
 }
-export function TaskTable({ s, tasks, showSprint = false }: { s: State; tasks: Task[]; showSprint?: boolean }) {
+export function TaskTable({ s, tasks, showSprint = false, wrap = false }: { s: State; tasks: Task[]; showSprint?: boolean; wrap?: boolean }) {
   if (!tasks.length) return <Empty title={tx('project.task_table.no_tasks')} />;
   return <table class="table">
     <thead>
@@ -408,10 +408,10 @@ export function TaskTable({ s, tasks, showSprint = false }: { s: State; tasks: T
         <td class="state-cell">
           <a class="mono" href={href(taskPath(t))} onClick={(e) => e.stopPropagation()}>{t.label}</a>
         </td>
-        <td class="truncate" style="max-width:420px">{t.title}</td>
+        <td class={wrap ? "wrap" : "truncate"} style={wrap ? { overflowWrap: "anywhere" } : { maxWidth: "420px" }}>{t.title}</td>
         <td><TaskState t={t} /></td>
-        <td>
-          {o ? <span class="row" style="gap:6px"><Avatar agent={o} s={s} size="sm" /><span>{o.name}</span></span> : <span class="faint">{tx('project.task_table.unassigned')}</span>}
+        <td class={wrap ? "wrap" : undefined}>
+          {o ? <span class="row" style="gap:6px"><Avatar agent={o} s={s} size="sm" /><span style={wrap ? { minWidth: 0, overflowWrap: "anywhere" } : undefined}>{o.name}</span></span> : <span class="faint">{tx('project.task_table.unassigned')}</span>}
         </td>
         {showSprint && <td class="muted">{sp?.label}</td>}
         <td class="num muted">{t.points}</td>
@@ -1017,7 +1017,7 @@ export function AgentPage({ s, project, agent: a }: { s: State; project: Project
     </>}
     <div class="section-head"><h2>{lead ? tx('project.agent_page.tasks_of_the_team') : tx('project.agent_page.tasks')}</h2><span class="count">{tasks.length}</span></div>
     <div class="table-wrap">
-      {tasks.length ? <TaskTable s={s} tasks={tasks} /> : <p class="muted agp-none" data-empty>{tx('project.agent_page.no_tasks')}</p>}
+      {tasks.length ? <TaskTable s={s} tasks={tasks} wrap /> : <p class="muted agp-none" data-empty>{tx('project.agent_page.no_tasks')}</p>}
     </div>
   </div>;
 }

@@ -5,6 +5,7 @@
 import type { GenEnum, GenFile, GenMessage, GenService } from "@bufbuild/protobuf/codegenv2";
 import type { Message } from "@bufbuild/protobuf";
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
+import type { FeedPosition } from "./common_pb.js";
 
 /**
  * Describes the file lgtm/v1/preview.proto.
@@ -153,9 +154,40 @@ export declare const WatchPreviewsRequestSchema: GenMessage<WatchPreviewsRequest
  */
 export declare type WatchPreviewsResponse = Message<"lgtm.v1.WatchPreviewsResponse"> & {
   /**
-   * @generated from field: repeated lgtm.v1.Preview previews = 1;
+   * @generated from oneof lgtm.v1.WatchPreviewsResponse.change
    */
-  previews: Preview[];
+  change: {
+    /**
+     * Every preview of the place. It is the first message of the stream, and it replaces what the website held.
+     *
+     * @generated from field: lgtm.v1.PreviewList all = 1;
+     */
+    value: PreviewList;
+    case: "all";
+  } | {
+    /**
+     * One preview that is new or that changed.
+     *
+     * @generated from field: lgtm.v1.Preview saved = 2;
+     */
+    value: Preview;
+    case: "saved";
+  } | {
+    /**
+     * The id of one preview that is gone.
+     *
+     * @generated from field: string removed_id = 3;
+     */
+    value: string;
+    case: "removedId";
+  } | { case: undefined; value?: undefined };
+
+  /**
+   * Where this message stands in the server's change feed. See common.proto.
+   *
+   * @generated from field: lgtm.v1.FeedPosition position = 4;
+   */
+  position?: FeedPosition | undefined;
 };
 
 /**
@@ -163,6 +195,22 @@ export declare type WatchPreviewsResponse = Message<"lgtm.v1.WatchPreviewsRespon
  * Use `create(WatchPreviewsResponseSchema)` to create a new message.
  */
 export declare const WatchPreviewsResponseSchema: GenMessage<WatchPreviewsResponse>;
+
+/**
+ * @generated from message lgtm.v1.PreviewList
+ */
+export declare type PreviewList = Message<"lgtm.v1.PreviewList"> & {
+  /**
+   * @generated from field: repeated lgtm.v1.Preview previews = 1;
+   */
+  previews: Preview[];
+};
+
+/**
+ * Describes the message lgtm.v1.PreviewList.
+ * Use `create(PreviewListSchema)` to create a new message.
+ */
+export declare const PreviewListSchema: GenMessage<PreviewList>;
 
 /**
  * @generated from message lgtm.v1.StartPreviewRequest
@@ -437,7 +485,7 @@ export declare const PreviewStateSchema: GenEnum<PreviewState>;
  */
 export declare const PreviewService: GenService<{
   /**
-   * Sends the previews of one project, and sends the whole list again after each change.
+   * Sends the previews of one place, followed by individual changes.
    *
    * @generated from rpc lgtm.v1.PreviewService.WatchPreviews
    */

@@ -2,10 +2,10 @@
 // A preview is a command that a machine runs in a worktree. The server passes the product's
 // pages on, so the owner sees the product from any device. The page comes through the contract
 // only; see src/contracts/proto/lgtm/v1/preview.proto.
-import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { CallOptions } from '@connectrpc/connect';
 import { PreviewService } from '@lgtm/api/preview';
-import { Icon, cx, href, swap } from '../lib';
+import { Icon, cx, href, store, swap, uid } from '../lib';
 import * as act from '../actions';
 import * as server from '../server/sync';
 import { offers, type Api } from '../server/api';
@@ -28,10 +28,14 @@ export const previewsOffered = (): boolean => offers(PreviewService.typeName);
 
 // A call that changes a preview or a map carries a request key. A call that got no answer keeps its key, so a second
 // click with the same request is answered from the server's receipt. Any other outcome gives the next click a new key.
-const keys = new Map<string, string>();
-export async function keyedCall(intent: string, call: (clients: Api, options: CallOptions) => Promise<unknown>): Promise<void> {
-  const scope = server.captureSession();
-  if (!scope) throw new Error('The website has no server yet.');
+const sessionKeys = new WeakMap<server.SessionScope, Map<string, string>>();
+export async function keyedCall(scope: server.SessionScope | null, intent: string, call: (clients: Api, options: CallOptions) => Promise<unknown>): Promise<void> {
+  if (!scope?.isCurrent()) throw new Error('The website has no server yet.');
+  let keys = sessionKeys.get(scope);
+  if (!keys) {
+    keys = new Map();
+    sessionKeys.set(scope, keys);
+  }
   const key = keys.get(intent) ?? requestKey();
   keys.set(intent, key);
   try {
@@ -45,12 +49,12 @@ export async function keyedCall(intent: string, call: (clients: Api, options: Ca
 }
 /** A project, or the main checkout of a repository, as the calls name it. */
 export const placeOf = (id: string) => (id.startsWith(MAIN) ? { projectId: '', repositoryId: id.slice(MAIN.length) } : { projectId: id, repositoryId: '' });
-const startPreview = (id: string) => keyedCall('start-preview:' + id, (c, o) => c.previews.startPreview({ id }, o));
-const stopPreview = (id: string) => keyedCall('stop-preview:' + id, (c, o) => c.previews.stopPreview({ id }, o));
-const removePreview = (id: string) => keyedCall('remove-preview:' + id, (c, o) => c.previews.removePreview({ id }, o));
-function savePreview(p: { id?: string; projectId: string; name: string; command: string; port: number; machineId: string }) {
+const startPreview = (scope: server.SessionScope | null, id: string) => keyedCall(scope, 'start-preview:' + id, (c, o) => c.previews.startPreview({ id }, o));
+const stopPreview = (scope: server.SessionScope | null, id: string) => keyedCall(scope, 'stop-preview:' + id, (c, o) => c.previews.stopPreview({ id }, o));
+const removePreview = (scope: server.SessionScope | null, id: string) => keyedCall(scope, 'remove-preview:' + id, (c, o) => c.previews.removePreview({ id }, o));
+function savePreview(scope: server.SessionScope | null, p: { id?: string; projectId: string; name: string; command: string; port: number; machineId: string }) {
   const request = { id: p.id ?? '', ...placeOf(p.projectId), name: p.name, command: p.command, port: p.port, clientId: p.machineId };
-  return keyedCall('save-preview:' + JSON.stringify(request), (c, o) => c.previews.savePreview(request, o));
+  return keyedCall(scope, 'save-preview:' + JSON.stringify(request), (c, o) => c.previews.savePreview(request, o));
 }
 // A frame on a port of its own is its own origin, so it keeps its cookie apart from the website. A frame on the
 // website's own address never gets that origin, because it would share the session.
@@ -59,12 +63,24 @@ const previewSandbox = (url: string) => /^https?:/.test(url) && new URL(url).ori
 
 const STATE_WORD: Record<server.PreviewView['state'], string> = { running: t('browser.state_word.running'), starting: t('browser.state_word.starting'), stopped: t('browser.state_word.stopped'), failed: t('browser.state_word.failed') };
 
-export function BrowserPage({ project, route }: { s: State; project: Project; route: Route }) {
-  // The list is kept with its project's id, so a change of project never shows the last project's product.
-  const [held, setHeld] = useState<{ project: string; list: server.PreviewView[] } | null>(null);
-  const list = held?.project === project.id ? held.list : null;
+function usePreviews(projectId: string) {
+  const [list, setList] = useState<server.PreviewView[] | null>(null);
   const [error, setError] = useState('');
-  useEffect(() => { setError(''); return server.watchPreviews(project.id, (l) => { setHeld({ project: project.id, list: l }); setError(''); }, setError); }, [project.id]);
+  useEffect(() => server.watchPreviews(projectId, (list) => { setList(list); setError(''); }, setError), [projectId]);
+  return { list, error, setError };
+}
+
+interface BrowserProps { s: State; project: Project; route: Route }
+type Scoped = { scope: server.SessionScope | null };
+export function BrowserPage(props: BrowserProps) {
+  const scope = server.captureSession();
+  const key = useMemo(() => uid('browser'), [props.s, props.project.id, scope]);
+  return <BrowserView key={key} {...props} scope={scope} />;
+}
+
+function BrowserView({ s, project, route, scope }: BrowserProps & Scoped) {
+  const { list, error, setError } = usePreviews(project.id);
+  const current = () => store.state === s && !!scope?.isCurrent();
 
   // The shown preview and the size are in the address. A choice takes the place of the last one.
   const cur = list?.find((p) => p.id === route.query.get('show')) || list?.find((p) => p.state === 'running') || list?.[0] || null;
@@ -77,10 +93,13 @@ export function BrowserPage({ project, route }: { s: State; project: Project; ro
   const running = cur?.state === 'running' ? cur.id : '';
   useEffect(() => {
     setFrame(null);
-    if (!running) return undefined;
+    if (!running || !scope?.isCurrent()) return undefined;
     let closed = false; let opened: server.PreviewFrame | null = null;
-    server.openPreview(running).then((f) => { if (closed) void server.releasePreview(f.id); else { opened = f; setFrame(f); } }, (e) => { if (!closed) setError(server.reason(e)); });
-    return () => { closed = true; if (opened) void server.releasePreview(opened.id); };
+    server.openPreview(scope, running).then((f) => {
+      if (closed || !current()) void server.releasePreview(scope, f.id);
+      else { opened = f; setFrame(f); }
+    }, (e) => { if (!closed && current()) setError(server.reason(e)); });
+    return () => { closed = true; if (opened) void server.releasePreview(scope, opened.id); };
   }, [running, turn]);
 
   // A phone or a tablet is drawn at its own size, and made smaller when the pane is smaller.
@@ -93,8 +112,8 @@ export function BrowserPage({ project, route }: { s: State; project: Project; ro
   }, [!!frame, size.id]);
   const scale = size.w ? Math.min(1, (room.w - 32) / size.w, (room.h - 32) / size.h) : 1;
 
-  const start = () => { if (cur) void startPreview(cur.id).catch((e) => act.toast(server.reason(e), 'error')); };
-  const stop = () => { if (cur) void stopPreview(cur.id).catch((e) => act.toast(server.reason(e), 'error')); };
+  const start = () => { if (cur) void startPreview(scope, cur.id).catch((e) => { if (current()) act.toast(server.reason(e), 'error'); }); };
+  const stop = () => { if (cur) void stopPreview(scope, cur.id).catch((e) => { if (current()) act.toast(server.reason(e), 'error'); }); };
 
   if (error && !list) return <div class="bw"><div class="bw-none"><Icon name="triangle-alert" size={20} class="error-text" /><strong>{error}</strong></div></div>;
   if (!list) return <div class="bw" aria-busy="true" />;
@@ -157,7 +176,8 @@ export function BrowserPage({ project, route }: { s: State; project: Project; ro
 interface Draft { name: string; command: string; port: string; machineId: string }
 // A refused value is named on the field that holds it. The reason comes from the server.
 const fieldOf = (reason: string): 'name' | 'command' | 'port' => /port/i.test(reason) ? 'port' : /command/i.test(reason) ? 'command' : 'name';
-function PreviewRow({ s, project, p, onError }: { s: State; project: Project; p: server.PreviewView | null; onError: (text: string) => void }) {
+function PreviewRow({ s, project, p, scope }: { s: State; project: Project; p: server.PreviewView | null } & Scoped) {
+  const current = () => store.state === s && !!scope?.isCurrent();
   const [refused, setRefused] = useState<{ field: 'name' | 'command' | 'port'; text: string } | null>(null);
   const blank: Draft = { name: '', command: '', port: '', machineId: project.machine };
   const from = (): Draft => p ? { name: p.name, command: p.command, port: String(p.port), machineId: p.machineId } : blank;
@@ -168,8 +188,17 @@ function PreviewRow({ s, project, p, onError }: { s: State; project: Project; p:
   const ready = !!d.name.trim() && !!d.command.trim() && /^\d+$/.test(d.port);
   const save = (next: Draft = d) => {
     if (!next.name.trim() || !next.command.trim() || !/^\d+$/.test(next.port)) { if (p) setD(from()); return; }
-    void savePreview({ ...(p ? { id: p.id } : {}), projectId: project.id, name: next.name.trim(), command: next.command.trim(), port: Number(next.port), machineId: next.machineId })
-      .then(() => { setRefused(null); if (!p) setD(blank); act.toast(p ? t('browser.preview_row.preview_saved') : t('browser.preview_row.added_name', { name: next.name.trim() })); }, (e) => { const text = server.reason(e); setRefused({ field: fieldOf(text), text }); });
+    void savePreview(scope, { ...(p ? { id: p.id } : {}), projectId: project.id, name: next.name.trim(), command: next.command.trim(), port: Number(next.port), machineId: next.machineId })
+      .then(() => {
+        if (!current()) return;
+        setRefused(null);
+        if (!p) setD(blank);
+        act.toast(p ? t('browser.preview_row.preview_saved') : t('browser.preview_row.added_name', { name: next.name.trim() }));
+      }, (e) => {
+        if (!current()) return;
+        const text = server.reason(e);
+        setRefused({ field: fieldOf(text), text });
+      });
   };
   // An existing preview saves a field when the cursor leaves it. A new one waits for its button.
   const field = (k: 'name' | 'command' | 'port', label: string, cls: string, placeholder: string) => <input class={cx('input', cls, refused?.field === k && 'invalid')} aria-invalid={refused?.field === k || undefined} aria-label={p ? t('browser.preview_row.label_of_name', { label, name: p.name }) : t('browser.preview_row.label_of_the_new_preview', { label })} placeholder={p ? undefined : placeholder}
@@ -192,7 +221,7 @@ function PreviewRow({ s, project, p, onError }: { s: State; project: Project; p:
     <td class="c-act">
       {p && <button type="button" class="icon-btn sm" aria-label={t('browser.preview_row.remove_name', { name: p.name })} data-tip={t('browser.preview_row.remove_preview')} data-tip-side="left"
         onClick={() => act.confirm({ title: t('browser.preview_row.remove_name_2', { name: p.name }), body: p.state === 'running' ? t('browser.preview_row.it_stops_first_the_command_and') : t('browser.preview_row.the_command_and_the_port_are'), action: t('browser.preview_row.remove_preview'), danger: true,
-          onConfirm: () => { void removePreview(p.id).catch((e) => onError(server.reason(e))); } })}>
+          onConfirm: () => { void removePreview(scope, p.id).catch((e) => { if (current()) act.toast(server.reason(e), 'error'); }); } })}>
         <Icon name="trash-2" size={14} />
       </button>}
     </td>
@@ -200,20 +229,23 @@ function PreviewRow({ s, project, p, onError }: { s: State; project: Project; p:
     {refused && <tr class="pv-refused"><td colSpan={6} role="alert"><span><Icon name="circle-alert" size={13} />{refused.text}{refused.field === 'name' ? t('browser.preview_row.give_this_one_another_name') : ''}</span></td></tr>}
   </>;
 }
-export function PreviewSettings({ s, project }: { s: State; project: Project }) {
-  const [held, setHeld] = useState<{ project: string; list: server.PreviewView[] } | null>(null);
-  const list = held?.project === project.id ? held.list : null;
-  const [error, setError] = useState('');
-  useEffect(() => { setError(''); return server.watchPreviews(project.id, (l) => { setHeld({ project: project.id, list: l }); setError(''); }, setError); }, [project.id]);
-  const fail = (text: string) => act.toast(text, 'error');
+type PreviewSettingsProps = { s: State; project: Project };
+export function PreviewSettings(props: PreviewSettingsProps) {
+  const scope = server.captureSession();
+  const key = useMemo(() => uid('preview-settings'), [props.s, props.project.id, scope]);
+  return <PreviewSettingsView key={key} {...props} scope={scope} />;
+}
+
+function PreviewSettingsView({ s, project, scope }: PreviewSettingsProps & Scoped) {
+  const { list, error } = usePreviews(project.id);
   return <div class="page svc-project" aria-busy={!list && !error}>
     <Section title={t('browser.preview_settings.previews')} sub={list ? (list.length ? null : t('browser.preview_settings.none')) : error ? <span class="error-text">{error}</span> : null}>
       {list && <div class="table-wrap pv-table">
         <table class="table">
           <thead><tr><th>{t('browser.preview_settings.name')}</th><th>{t('browser.preview_settings.command')}</th><th>{t('browser.preview_settings.port')}</th><th>{t('browser.preview_settings.machine')}</th><th>{t('browser.preview_settings.state')}</th><th class="c-act" aria-label={t('browser.preview_settings.remove')} /></tr></thead>
           <tbody>
-            {list.map((p) => <PreviewRow key={p.id} s={s} project={project} p={p} onError={fail} />)}
-            <PreviewRow key="new" s={s} project={project} p={null} onError={fail} />
+            {list.map((p) => <PreviewRow key={p.id} s={s} project={project} p={p} scope={scope} />)}
+            <PreviewRow key="new" s={s} project={project} p={null} scope={scope} />
           </tbody>
         </table>
       </div>}

@@ -4,7 +4,7 @@
 // a phone read files the same way. The owner can edit a text file, save it, and commit that
 // one file. Anything bigger is work for the project lead.
 import { useState, useEffect, useMemo } from 'preact/hooks';
-import { Icon, cx, go, swap, href, useMedia, plural, update, uid, isMac } from '../lib';
+import { Icon, cx, go, swap, href, useMedia, plural, store, update, uid, isMac } from '../lib';
 import { machineOf, agentOf, byId, placePath } from '../data';
 import * as act from '../actions';
 import { Menu, Dialog, registerDialog, fileSize, ListResizer, Back, type MenuItem } from '../ui';
@@ -15,6 +15,7 @@ import type { Worktree, GitFile, Hunk, GitLine } from './git';
 import { t } from '../texts';
 import { timestampMs } from '@bufbuild/protobuf/wkt';
 import * as co from '../server/checkouts';
+import { captureSession } from '../server/sync';
 
 /** A file in the worktree's folder tree, as the sample lists it. */
 interface ListedFile { path: string; size: number; binary: boolean; image: boolean }
@@ -54,8 +55,13 @@ function changedIn(node: TreeNode, changes: Map<string, string>): boolean {
 // ---- the owner's edits -------------------------------------------------------------
 // A file's committed text is `base`. A save puts the new text in `fileSaves` and records the
 // change in the worktree's changed files, where the Git tab shows its diff. Unsaved text
-// lives only in this page, in `drafts`, and survives opening another file.
-const drafts = new Map<string, string>();
+// belongs to the workspace, and survives opening another file in that workspace.
+const draftsOf = new WeakMap<State, Map<string, string>>();
+function workspaceDrafts(s: State): Map<string, string> {
+  let drafts = draftsOf.get(s);
+  if (!drafts) { drafts = new Map(); draftsOf.set(s, drafts); }
+  return drafts;
+}
 const draftKey = (wid: Id | undefined, path: string | null) => wid + '\u0000' + path;
 const baseText = (s: State, wid: Id, path: string): string => s.fileBase?.[wid]?.[path] ?? fileText(path);
 const savedText = (s: State, wid: Id, path: string): string => s.fileSaves?.[wid]?.[path] ?? baseText(s, wid, path);
@@ -89,7 +95,7 @@ function lineDiff(a: string, b: string): { hunks: Hunk[]; add: number; del: numb
   return { hunks, add, del };
 }
 
-function saveFile(wid: Id, path: string) {
+function saveFile(drafts: Map<string, string>, wid: Id, path: string) {
   const text = drafts.get(draftKey(wid, path)); if (text == null) return;
   let note = '';
   update((s) => {
@@ -204,12 +210,11 @@ export function FilesTab({ s, project, route }: { s: State; project: Project; ro
   // Opening a file folds open its folders. A file on another machine takes a moment.
   useEffect(() => { if (!sel) return; setOpen((o) => { const n = new Set(o); sel.split('/').slice(0, -1).forEach((_, i, a) => n.add(a.slice(0, i + 1).join('/'))); return n; });
     if (remote && !offline) { setLoading(true); const t = setTimeout(() => setLoading(false), 450); return () => clearTimeout(t); } }, [sel, w?.id]);
-  // On a wide screen another file takes the place of the open one, so Back leaves the view in one step.
-  // A phone shows the list and the file as two pages, so there a file is a step of its own.
-  const pick = (p: string) => (phone ? go : swap)(`${placePath(project)}/files?f=${encodeURIComponent(p)}`);
+  const pick = (p: string) => go(`${placePath(project)}/files?f=${encodeURIComponent(p)}`);
   const toggle = (p: string) => setOpen((o) => { const n = new Set(o); n.has(p) ? n.delete(p) : n.add(p); return n; });
   const found = q ? files.filter((f) => f.path.toLowerCase().includes(q.toLowerCase())).slice(0, 40) : null;
   const [, bump] = useState(0);
+  const drafts = workspaceDrafts(s);
   const wid = w?.id; const kd = (p: string | null) => draftKey(wid, p);
   const dirty = new Set([...drafts.keys()].filter((k) => k.startsWith(wid + '\u0000')).map((k) => k.slice(String(wid).length + 1)));
   const textFile = file && !file.binary && file.size <= TEXT_LIMIT && !(file.image && extOf(file.path) === 'svg');
@@ -219,7 +224,7 @@ export function FilesTab({ s, project, route }: { s: State; project: Project; ro
   const readOnly = !w || w.kind === 'base' || offline;
   const isDirty = textFile && dirty.has(file.path);
   const edit = (text: string) => { const was = drafts.has(kd(sel)); if (text === saved) drafts.delete(kd(sel)); else drafts.set(kd(sel), text); if (was !== drafts.has(kd(sel))) bump((n) => n + 1); };
-  const save = () => { if (!readOnly && drafts.has(kd(sel))) { saveFile(wid!, sel!); bump((n) => n + 1); } };
+  const save = () => { if (!readOnly && drafts.has(kd(sel))) { saveFile(drafts, wid!, sel!); bump((n) => n + 1); } };
   const worker = w?.owner && agentOf(s, w.owner);
   const busy = worker && worker.state === 'working' && isDirty;
 
@@ -404,7 +409,7 @@ function ServerTree({ ckey, path, depth, open, toggle, sel, folder, pick, dirty,
 }
 
 // The name of a new entry, or the new path of one that moves. The dialog closes when the server took the change.
-function EntryPath({ d }: { d: DialogState }) {
+function EntryPath({ s, d }: { s: State; d: DialogState }) {
   const [value, setValue] = useState<string>(d.value);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
@@ -413,7 +418,12 @@ function EntryPath({ d }: { d: DialogState }) {
   const submit = async () => {
     if (!path || pending || path === d.from) return;
     setPending(true); setError('');
-    try { await d.onSubmit(path); act.closeDialog(); } catch (e) { setError(co.failure(e)); } finally { setPending(false); }
+    try {
+      await d.onSubmit(path);
+      if (store.state === s && s.dialog === d) act.closeDialog();
+    } catch (e) {
+      if (store.state === s && s.dialog === d) setError(co.failure(e));
+    } finally { setPending(false); }
   };
   return <Dialog title={d.title} size="narrow" onClose={close} onSubmit={submit} foot={<>
       <button type="button" class="btn" disabled={pending} onClick={close}>{t('files.commit_file.cancel')}</button>
@@ -429,7 +439,7 @@ function EntryPath({ d }: { d: DialogState }) {
 registerDialog('checkout-entry', EntryPath);
 
 // The commit of one file in Files. Its message is the owner's.
-function CommitServerFile({ d }: { d: DialogState }) {
+function CommitServerFile({ s, d }: { s: State; d: DialogState }) {
   const [msg, setMsg] = useState(''); const [pending, setPending] = useState(false); const [error, setError] = useState('');
   const ok = msg.trim().length > 0 && !pending;
   const close = () => { if (!pending) act.closeDialog(); };
@@ -438,6 +448,7 @@ function CommitServerFile({ d }: { d: DialogState }) {
     setPending(true); setError('');
     try {
       await co.commitChanges(d.key, msg.trim(), [d.path]);
+      if (store.state !== s || s.dialog !== d) return;
       act.closeDialog(); act.toast(t('files.commit_file.committed_pop', { pop: String(d.path.split('/').pop()) }));
     } catch (e) { setError(co.failure(e)); } finally { setPending(false); }
   };
@@ -459,7 +470,7 @@ registerDialog('checkout-commit-file', CommitServerFile);
 
 // The archive of a repository's scratch files on the machine of its main checkout. "Restore" moves one back to its
 // path when that path is free.
-function ScratchArchive({ d }: { d: DialogState }) {
+function ScratchArchive({ s, d }: { s: State; d: DialogState }) {
   const [files, setFiles] = useState<co.ArchivedFile[] | null>(null);
   const [error, setError] = useState('');
   const [pending, setPending] = useState<string | null>(null);
@@ -472,6 +483,7 @@ function ScratchArchive({ d }: { d: DialogState }) {
     setPending(path); setError('');
     try {
       await co.restoreArchived(d.key, path);
+      if (store.state !== s || s.dialog !== d) return;
       setFiles((list) => (list ?? []).filter((f) => f.path !== path));
       act.toast(t('checkouts.archive.restored', { path }));
     } catch (e) { setError(co.failure(e)); } finally { setPending(null); }
@@ -504,17 +516,30 @@ interface ServerOpen {
 }
 
 async function download(key: string, path: string, machine: string) {
+  const s = store.state;
+  const scope = captureSession();
+  const current = () => store.state === s && !!scope?.isCurrent();
   act.toast(t('files.files_tab.downloading_crumbs_from_name', { crumbs: String(path.split('/').pop()), name: machine }));
   try {
     const file = await co.readFile(key, path, true);
+    if (!current()) return;
     const url = URL.createObjectURL(new Blob([file.bytes as BlobPart], { type: file.details.mediaType || 'application/octet-stream' }));
     const a = document.createElement('a'); a.href = url; a.download = String(path.split('/').pop()); document.body.append(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 60_000);
-  } catch (e) { act.toast(co.failure(e), 'error'); }
+  } catch (e) { if (current()) act.toast(co.failure(e), 'error'); }
 }
 
 /** Files of a server. `base` is the address of the place, such as /p/<id> or /r/<id>. */
-export function ServerFilesTab({ s, place, base, name, route }: { s: State; place: co.Place; base: string; name: string; route: Route }) {
+type ServerFilesProps = { s: State; place: co.Place; base: string; name: string; route: Route };
+export function ServerFilesTab(props: ServerFilesProps) {
+  const scope = captureSession();
+  const key = useMemo(() => uid('files'), [props.s, props.base, scope]);
+  return <ServerFiles key={key} {...props} scope={scope} />;
+}
+
+function ServerFiles({ s, place, base, name, route, scope }: ServerFilesProps & { scope: ReturnType<typeof captureSession> }) {
+  const current = () => store.state === s && !!scope?.isCurrent();
+  const drafts = workspaceDrafts(s);
   const phone = useMedia('(max-width: 860px)');
   const pv = co.placeView(place);
   const list = co.ordered(pv.checkouts);
@@ -547,35 +572,37 @@ export function ServerFilesTab({ s, place, base, name, route }: { s: State; plac
   // A search waits for the owner to stop typing.
   useEffect(() => {
     if (!key || !q.trim()) { setFound(null); return undefined; }
-    const query = q.trim(); let current = true;
+    const query = q.trim(); let searching = true;
     const timer = setTimeout(() => {
-      co.searchFiles(key, query).then((r) => { if (current) setFound({ q: query, paths: r.paths, error: '' }); },
-        (e) => { if (current) setFound({ q: query, paths: [], error: co.failure(e) }); });
+      co.searchFiles(key, query).then((r) => { if (searching && current()) setFound({ q: query, paths: r.paths, error: '' }); },
+        (e) => { if (searching && current()) setFound({ q: query, paths: [], error: co.failure(e) }); });
     }, 250);
-    return () => { current = false; clearTimeout(timer); };
+    return () => { searching = false; clearTimeout(timer); };
   }, [key, q]);
   const openFile = async (path: string, keep?: Partial<ServerOpen>) => {
     setFile((f) => ({ ...(f?.key === key && f.path === path ? f : {}), key, path, reading: true, error: '', ...keep }));
     try {
       const first = await co.readFile(key, path, false);
+      if (!current()) return undefined;
       const { details } = first;
       const opened: ServerOpen = { key, path, reading: false, error: '', details, ...keep };
       if (details.kind === co.FileKind.TEXT && Number(details.size) <= co.TEXT_LIMIT) opened.text = new TextDecoder().decode(first.bytes);
       else if (details.kind === co.FileKind.IMAGE) {
         const whole = first.whole ? first : await co.readFile(key, path, true);
+        if (!current()) return undefined;
         opened.url = URL.createObjectURL(new Blob([whole.bytes as BlobPart], { type: details.mediaType }));
       }
       setFile((f) => (f?.key === key && f.path === path ? opened : f));
       return opened;
     } catch (e) {
-      setFile((f) => (f?.key === key && f.path === path ? { ...f, reading: false, error: co.failure(e) } : f));
+      if (current()) setFile((f) => (f?.key === key && f.path === path ? { ...f, reading: false, error: co.failure(e) } : f));
       return undefined;
     }
   };
   useEffect(() => { if (key && sel) void openFile(sel); else setFile(null); }, [key, sel]);
   useEffect(() => () => { if (file?.url) URL.revokeObjectURL(file.url); }, [file?.url]);
   const address = (path: string) => linked ? co.filePath(base, linked, path) : `${base}/files?f=${encodeURIComponent(path)}`;
-  const pick = (p: string) => { setFolder(null); (phone ? go : swap)(address(p)); };
+  const pick = (p: string) => { setFolder(null); go(address(p)); };
   const toggle = (p: string) => { setFolder(p); setOpen((o) => { const n = new Set(o); n.has(p) ? n.delete(p) : n.add(p); return n; }); };
   const kd = (p: string | null) => draftKey(key, p);
   const dirty = new Set([...drafts.keys()].filter((k) => k.startsWith(key + '\u0000')).map((k) => k.slice(key.length + 1)));
@@ -598,8 +625,8 @@ export function ServerFilesTab({ s, place, base, name, route }: { s: State; plac
     const choose = (label: co.FileLabel) => {
       if (label === own) return;
       co.setFileLabel(key, repositoryId, path, label).then(
-        () => act.toast(label ? t('checkouts.labels.labelled', { path, label: LABEL_WORDS[label]! }) : t('checkouts.labels.removed', { path })),
-        (e) => act.toast(co.failure(e), 'error'));
+        () => current() && act.toast(label ? t('checkouts.labels.labelled', { path, label: LABEL_WORDS[label]! }) : t('checkouts.labels.removed', { path })),
+        (e) => { if (current()) act.toast(co.failure(e), 'error'); });
     };
     return [{ heading: t('checkouts.labels.label') },
       { label: t('checkouts.labels.none'), checked: own === co.FileLabel.UNSPECIFIED, onSelect: () => choose(co.FileLabel.UNSPECIFIED) },
@@ -614,12 +641,14 @@ export function ServerFilesTab({ s, place, base, name, route }: { s: State; plac
     setSaving(true);
     try {
       const sha256 = await co.writeFile(key, path, shownFile.details.sha256, text);
-      drafts.delete(kd(path));
+      if (!current()) return;
+      if (drafts.get(kd(path)) === text) drafts.delete(kd(path));
       setFile((f) => (f?.key === key && f.path === path ? { ...f, text, theirs: undefined, refused: undefined, details: { ...f.details!, sha256 } as co.FileDetails } : f));
       void co.listFolder(key, parentOf(path));
       act.toast(t('files.save_file.saved_pop_note', { pop: String(path.split('/').pop()), note: '' }));
     } catch (e) {
       // A file that changed since it was opened is read again. The owner's text stays in the editor, beside the file on disk.
+      if (!current()) return;
       if (co.changedSince(e)) {
         const again = await openFile(path, { refused: co.failure(e) });
         if (again?.text !== undefined) setFile((f) => (f?.key === key && f.path === path ? { ...f, theirs: again.text } : f));
@@ -635,7 +664,9 @@ export function ServerFilesTab({ s, place, base, name, route }: { s: State; plac
     type: 'checkout-entry', value: here ? here + '/' : '', from: null,
     title: kind === co.FileEntryKind.FOLDER ? t('checkouts.files.new_folder') : t('checkouts.files.new_file'), action: t('checkouts.files.create'),
     onSubmit: async (path: string) => {
-      await co.createEntry(key, path, kind); changed(path);
+      await co.createEntry(key, path, kind);
+      if (!current()) return;
+      changed(path);
       if (kind === co.FileEntryKind.FOLDER) { setOpen((o) => new Set(o).add(path)); setFolder(path); } else pick(path);
       act.toast(t('checkouts.files.created', { path }));
     },
@@ -643,8 +674,11 @@ export function ServerFilesTab({ s, place, base, name, route }: { s: State; plac
   const rename = (from: string) => act.openDialog({
     type: 'checkout-entry', value: from, from, title: t('checkouts.files.rename_name', { name: String(from.split('/').pop()) }), action: t('checkouts.files.rename'),
     onSubmit: async (to: string) => {
-      await co.renameEntry(key, from, to); changed(from, to);
-      for (const k of [...drafts.keys()]) if (k === kd(from)) { drafts.set(kd(to), drafts.get(k)!); drafts.delete(k); }
+      await co.renameEntry(key, from, to);
+      if (!current()) return;
+      changed(from, to);
+      const draft = drafts.get(kd(from));
+      if (draft !== undefined) { drafts.set(kd(to), draft); drafts.delete(kd(from)); }
       if (sel === from) swap(address(to));
       if (folder === from) setFolder(to);
       act.toast(t('checkouts.files.renamed', { from, to }));
@@ -653,23 +687,32 @@ export function ServerFilesTab({ s, place, base, name, route }: { s: State; plac
   const remove = async (path: string, isFolder: boolean) => {
     // A folder's deletion names the number of entries the page showed, so a folder that changed since is kept.
     const listing = isFolder ? co.checkoutView(key).folders.get(path) ?? await co.listFolder(key, path) : undefined;
-    if (isFolder && !listing?.loaded) return;
+    if (!current() || (isFolder && !listing?.loaded)) return;
     const count = listing?.entries.length ?? 0;
-    act.confirm({
+    const dialog: DialogState = {
+      type: 'confirm', danger: true,
       title: t('checkouts.files.delete_name', { name: String(path.split('/').pop()) }),
       body: isFolder ? t('checkouts.files.folder_is_deleted', { path, count }) : t('checkouts.files.file_is_deleted', { path }),
       action: t('checkouts.files.delete'), waitForReply: true,
       onConfirm: async () => {
         try {
-          await co.deleteEntry(key, path, count); changed(path);
+          await co.deleteEntry(key, path, count);
+          if (!current() || s.dialog !== dialog) return false;
+          changed(path);
           drafts.delete(kd(path));
           if (sel === path || (isFolder && sel?.startsWith(path + '/'))) swap(`${base}/files`);
           if (folder === path) setFolder(null);
           act.toast(t('checkouts.files.deleted', { path }));
           return true;
-        } catch (e) { act.toast(co.failure(e), 'error'); if (isFolder) void co.listFolder(key, path); return true; }
+        } catch (e) {
+          if (!current() || s.dialog !== dialog) return false;
+          act.toast(co.failure(e), 'error');
+          if (isFolder) void co.listFolder(key, path);
+          return true;
+        }
       },
-    });
+    };
+    act.openDialog(dialog);
   };
 
   const side = <aside class="fx-side" aria-label={t('files.files_tab.files')}>

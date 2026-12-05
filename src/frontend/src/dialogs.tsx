@@ -838,8 +838,13 @@ function SignIn({ s, d }: DialogProps) {
   const sub = subOf(s, d.subscription)!; const m = machineOf(s, sub.machine); const h = HARNESSES[sub.harness]!;
   const [step, setStep] = useState(0);
   const cmd = sub.harness === 'codex' ? 'codex login' : 'claude /login';
-  useEffect(() => { if (step === 1) { const t = setTimeout(() => setStep(2), 1800); return () => clearTimeout(t); } }, [step]);
+  useEffect(() => {
+    if (step !== 1) return;
+    const timer = act.sampleLater(() => { if (s.dialog === d) setStep(2); }, 1800);
+    return () => clearTimeout(timer);
+  }, [step, s, d]);
   const done = () => {
+    if (store.state !== s || s.dialog !== d) return;
     update((st) => { const x = subOf(st, sub.id)!; x.signInKnown = true; x.signedIn = true; x.usage = x.usage || { pct: 3, resetsAt: Date.now() + 6 * 864e5 }; });
     act.closeDialog(); act.toast(tx('dialogs.sign_in.signed_in_to_name_2_on', { name: h.name, name_2: sub.name, name_3: m.name }));
     if (d.then) act.answerRequest(d.then, 'resume');

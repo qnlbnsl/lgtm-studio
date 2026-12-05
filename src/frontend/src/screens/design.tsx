@@ -1,10 +1,10 @@
 // The repository's Design page: the whole design file on a near full-screen canvas under
 // one thin bar. The two menus follow the Design lead's proposed standard, saved as
 // design/mock/feedback/2026-11-10-design-categories.md. The owner has not approved it.
-import { useState, useEffect, useLayoutEffect, useRef } from 'preact/hooks';
+import { useState, useEffect, useLayoutEffect, useMemo, useRef } from 'preact/hooks';
 import { DesignGroup, type DesignFile, type DesignFlow } from '@lgtm/api/mockups';
 import { timestampMs } from '@bufbuild/protobuf/wkt';
-import { Icon, cx, update, go, swap, href, ago, useNow, plural, clamp, FRAMED, live, refuse } from '../lib';
+import { Icon, cx, update, go, swap, href, ago, useNow, plural, clamp, FRAMED, live, refuse, uid } from '../lib';
 import { ICONS } from '../icons';
 import { byId, agentOf, projectOf, routeForAgent } from '../data';
 import * as act from '../actions';
@@ -518,6 +518,7 @@ export function RepoDesign({ s, repoId, route, within }: { s: State; repoId: Id;
   const cat = CATS.find((x) => slug(x) === catSlug) || 'Screens';
   const items = itemsOf(cat, hasFile, t, d);
   const item = (items.find((x) => slug(x.name) === itemSlug) || items[0]!).name;
+  const key = useMemo(() => uid('design'), [s, repoId, cat, item, !!t]);
   // Inside a project a pick is a choice, so it takes the place of the last one in the browser's history.
   const to = (c: string, i: string) => (within ? swap(`${within.base}/${slug(c)}/${slug(i)}`) : go(`/r/${r!.id}/design/${slug(c)}/${slug(i)}`));
   const ps = r ? s.projects.filter((p) => p.repo === r.id && !p.archived) : [];
@@ -526,8 +527,8 @@ export function RepoDesign({ s, repoId, route, within }: { s: State; repoId: Id;
   const by = d && agentOf(s, d.changedBy);
   const page = cat === 'Palette' ? (item === 'Icons' ? 'Palette / Icons' : tx('design.repo_design.variables_item', { item })) : cat === 'Screens' && item === 'No flows' ? 'Screens / Onboarding' : `${cat} / ${item}`;
   const flow = cat === 'Screens' ? (FLOWS.find(([n]) => n === item)?.[1] || []) : null;
-  return <div class="view dz" aria-busy={live.on && mocks.busy('read-design:' + repoId)}>
-    <div class={cx('dz-bar', within ? 'dz-in' : 'tabrow')} role={within ? undefined : 'tablist'}>
+  return <DesignCanvas key={key} cat={cat} item={item} page={page} flow={flow} t={t} hasFile={hasFile} design={d} repoId={repoId}
+    bar={(c) => <div class={cx('dz-bar', within ? 'dz-in' : 'tabrow')} role={within ? undefined : 'tablist'}>
       {!within && <>
         <a class="tab" role="tab" aria-selected="false" href={href('/r/' + r.id)}>{tx('design.repo_design.projects_ps', { ps: <span class="count">{ps.length}</span> })}</a>
         <a class="tab" role="tab" aria-selected="true" href={href(`/r/${r.id}/design`)}>{tx('design.repo_design.design')}</a>
@@ -544,7 +545,7 @@ export function RepoDesign({ s, repoId, route, within }: { s: State; repoId: Id;
       {live.on && <button type="button" class="icon-btn sm" aria-label={tx('design.repo_design.refresh_design')} disabled={mocks.busy('read-design:' + repoId)} onClick={() => mocks.loadDesign(repoId)}>
         <Icon name="refresh-cw" size={13} />
       </button>}
-      <DesignCanvasControls key={cat + item} />
+      <ZoomControls c={c} />
       {d ? <button type="button" class="btn sm primary" disabled={live.on && (!d.available || mocks.busy('read-design:' + r.id))} onClick={() => live.on ? mocks.openDisplay({ _tag: 'editor', repoId: r.id, projectId: d.projectId, revisionId: d.revisionId }, tx('design.repo_design.repository_design_editor')) : act.toast(tx('design.repo_design.opening_page_in_openpencil', { page }))}>
         <Icon name="pencil-ruler" size={13} />
         <span class="not-phone">{tx('design.repo_design.open_in_openpencil')}</span>
@@ -553,30 +554,24 @@ export function RepoDesign({ s, repoId, route, within }: { s: State; repoId: Id;
           <Icon name="plus" size={13} />
           {tx('design.repo_design.create_design_file')}
         </button>}
-    </div>
-    <DesignCanvas key={cat + item + (t ? 't' : '')} cat={cat} item={item} page={page} flow={flow} t={t} hasFile={hasFile} design={d} repoId={repoId} />
-  </div>;
+    </div>} />;
 }
-// The zoom controls sit in the bar, and the canvas sits under it. They share one canvas
-// state through this small channel, so the bar stays one row.
-const channel: { c: CanvasState | null; listeners: Set<() => void> } = { c: null, listeners: new Set() };
-function DesignCanvasControls() {
-  const [, force] = useState(0);
-  useEffect(() => { const f = () => force((n) => n + 1); channel.listeners.add(f); return () => { channel.listeners.delete(f); }; }, []);
-  return channel.c ? <ZoomControls c={channel.c} /> : null;
+
+interface DesignCanvasProps {
+  cat: string; item: string; page: string; flow: FlowFrame[] | null; t: TokenModes | null; hasFile: boolean;
+  design: RepoDesignRecord | undefined; repoId: Id; bar: (c: CanvasState) => ComponentChildren;
 }
-interface DesignCanvasProps { cat: string; item: string; page: string; flow: FlowFrame[] | null; t: TokenModes | null; hasFile: boolean; design: RepoDesignRecord | undefined; repoId: Id }
-function DesignCanvas({ cat, item, page, flow, t, hasFile, design, repoId }: DesignCanvasProps) {
+function DesignCanvas({ cat, item, page, flow, t, hasFile, design, repoId, bar }: DesignCanvasProps) {
   const c = useCanvas({ initial: cat === 'Screens' ? 0.2 : 1 });
-  channel.c = c;
-  useEffect(() => { for (const f of channel.listeners) f(); });
-  useEffect(() => () => { if (channel.c === c) channel.c = null; }, []);
   const label = <><b>{page}</b>{cat === 'Screens' && hasFile && !live.on && <Only />}</>;
-  return <Canvas c={c} label={label} empty={!hasFile}>
-    {live.on ? <RecordedDesign cat={cat} design={design} repoId={repoId} /> : cat === 'Screens' ? <FlowSheet frames={hasFile ? flow! : []} c={c} page={page} />
-      : cat === 'Components' ? <ComponentSheet items={hasFile ? (GROUPS.find(([g]) => g === item)?.[1] || []) : []} overview={hasFile && item === 'Overview'} group={item} />
-      : <PaletteSheet item={item} t={t} hasFile={hasFile} />}
-  </Canvas>;
+  return <div class="view dz" aria-busy={live.on && mocks.busy('read-design:' + repoId)}>
+    {bar(c)}
+    <Canvas c={c} label={label} empty={!hasFile}>
+      {live.on ? <RecordedDesign cat={cat} design={design} repoId={repoId} /> : cat === 'Screens' ? <FlowSheet frames={hasFile ? flow! : []} c={c} page={page} />
+        : cat === 'Components' ? <ComponentSheet items={hasFile ? (GROUPS.find(([g]) => g === item)?.[1] || []) : []} overview={hasFile && item === 'Overview'} group={item} />
+        : <PaletteSheet item={item} t={t} hasFile={hasFile} />}
+    </Canvas>
+  </div>;
 }
 
 // Registered design records have no flow grid, token modes or component groups.

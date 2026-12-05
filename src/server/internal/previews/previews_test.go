@@ -81,8 +81,8 @@ type fixture struct {
 
 // newFixture holds project p1 with its lead's worktree on the desk, and repository r1 with its main
 // checkout on the laptop.
-func newFixture(t *testing.T) *fixture {
-	db := migrated.NewStore(t, "previews", Migrations())
+func newFixture(t *testing.T, parts ...store.Migrations) *fixture {
+	db := migrated.NewStore(t, "previews", append(parts, Migrations())...)
 	statements := []string{`
 CREATE TABLE machines (id text PRIMARY KEY, host_name text NOT NULL, name text NOT NULL DEFAULT '');
 CREATE TABLE repositories (id text PRIMARY KEY, main_branch text NOT NULL);
