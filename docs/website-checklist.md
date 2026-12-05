@@ -242,6 +242,8 @@ Stage 1 has no unticked lines of its own. Stage 2 holds 17 unticked lines. The o
       Where: New project. When: real today, since 2026-11-29, with an existing folder or a new repository by name.
 - [x] Choose Claude Code or Codex as the lead’s harness.
       Where: New project → Project lead. When: sprint 8, real since 2026-12-01 (commits 0a85fca9 and 9cba192e).
+- [x] Choose a new lead’s run mode, starting with the chosen harness’s saved mode.
+      Where: New project → Run mode, and Start repository agent → Run mode. When: [The interactive parity design](specs/2026-12-04-interactive-parity-design.md), item X5. The browser spec checks the default, an explicit choice, and whether the selected machine offers Interactive.
 - [x] Choose the lead’s permission level, with Automatic review as the default.
       Where: New project → Permission. When: sprint 10, real since 2026-12-01 (commit e7a05624).
 - [x] Choose the lead’s account, model, and effort before starting the project.
@@ -279,6 +281,8 @@ Stage 1 has no unticked lines of its own. Stage 2 holds 17 unticked lines. The o
       Where: Project lead, Agent thread. When: sprint 6, real since 2026-12-01 (commits 0a85fca9 and fb78e60c).
 - [x] See which harness, model, effort and permission level an agent runs.
       Where: Project lead, Agent thread. When: sprints 7 and 8, real since 2026-12-01 (commit 9cba192e).
+- [x] Read an interactive agent’s thread and reported settings, and open its terminal.
+      Where: Agent thread. When: [The interactive parity design](specs/2026-12-04-interactive-parity-design.md), item X5. The browser spec checks the Interactive label, the reported settings, and the terminal button. The composer and compaction control are absent.
 - [x] See a worker’s finish or stop as a short notice in the lead’s conversation, and open the worker’s answer.
       Where: Project lead. When: sprint 7, real since 2026-12-01 (commits 0fad1de1 and 9cba192e).
 - [x] Keep a text draft while switching conversations or reloading.
@@ -556,8 +560,12 @@ Stage 1 has no unticked lines of its own. Stage 2 holds 17 unticked lines. The o
       Where: Project lead, Agent thread, Terminal. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint C.
 - [x] Change terminal text size, copy output, or clear scrollback.
       Where: Terminal. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint C.
-- [x] Watch a read-only session, take it over, or reconnect a lost session.
-      Where: Terminal. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint C. This works for owner-opened shells. Watching and taking over an agent’s own session waits for the agent terminal design.
+- [x] Reconnect to an owner-opened shell, or take over its input from another page.
+      Where: Terminal. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint C. The owner-shell browser spec checks the claim and reconnection.
+- [x] Type into an agent’s terminal as soon as it attaches and see a refusal on its error line.
+      Where: Terminal, on an agent’s session. When: [The interactive parity design](specs/2026-12-04-interactive-parity-design.md), item X5. The browser spec checks direct input and the refusal.
+- [x] Change an agent’s run mode and see the progress or the cause of an error.
+      Where: Terminal → Agent sessions, or the bar of the agent’s terminal. When: [The interactive parity design](specs/2026-12-04-interactive-parity-design.md), item X5. The browser spec checks both confirmations, the changing state, and the retry after an error.
 
 ## Messages and posts
 
