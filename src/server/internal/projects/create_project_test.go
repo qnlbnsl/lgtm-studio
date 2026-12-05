@@ -67,7 +67,8 @@ CREATE TABLE project_test_items (
     agent_id text NOT NULL REFERENCES project_test_leads(id), number bigint NOT NULL,
     turn bigint NOT NULL, goal text NOT NULL, began_at timestamptz NOT NULL,
     PRIMARY KEY (agent_id, number)
-);`)
+);
+CREATE TABLE project_test_stops (project_id text NOT NULL);`)
 	return &createProjectFixture{
 		operationFixture: f,
 		commands:         &createProjectLinkDouble{state: f.state, currentInventory: true, readyMachine: f.machine},
@@ -146,6 +147,12 @@ func (*createProjectAgentsDouble) BindLeadStart(ctx context.Context, tx *store.T
 	if err == nil && tag.RowsAffected() != 1 {
 		return errors.New("The fixture could not bind exactly one lead to its start.")
 	}
+	return err
+}
+
+// StopProjectAgents records the stop in the supplied transaction, so a refused write undoes it.
+func (*createProjectAgentsDouble) StopProjectAgents(ctx context.Context, tx *store.Tx, projectID string) error {
+	_, err := tx.Exec(ctx, "INSERT INTO project_test_stops (project_id) VALUES ($1)", projectID)
 	return err
 }
 

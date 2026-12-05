@@ -112,16 +112,6 @@ Added on 2026-12-04: the first half is fixed in commit `e784dfb8` on the trial b
 Where: the finish of a task in `src/server/internal/board/tasks.go`.
 It does not block the move.
 
-## 1537. A repository with a checkout cannot be removed
-
-Found on 2026-11-20 in review round 1 of unit s32-workspacesetting. State: open.
-`UntrackRepository` removes only a repository with no folder, no project and no running agent.
-A repository whose checkout was added stays in the list after its last project is archived.
-What must hold: the owner can remove a repository, together with its folders on the machines, once no project uses it.
-Added on 2026-12-04: a server change for this entry is built on the branch `wt/ib-contract`, and it is neither committed nor merged. By its builder's report, it removes a repository together with its folder records once the repository has no project, and it leaves the files on the machines. It still refuses a repository that has its own project or a deleted project, it does not look at running previews, terminals, action runs or test runs, and the website has no control for it. The entry waits for two answers of the owner: what it means that no project uses a repository, and what happens to the repository's own project and its agent.
-Where: `UntrackRepository` in `src/server/internal/projects/track.go`.
-It does not block the move.
-
 ## 1547. `design/DESIGN.md` disagrees with the website
 
 Found on 2026-11-20 by the screen reference research. State: open.
@@ -642,6 +632,16 @@ The trigger that keeps a removed machine's name stands on the table of the Machi
 A database in which the Projects part migrates first has no trigger, and nothing reports that.
 What must hold: an abbreviation does not end a project's name, a label in bold is read, and the trigger does not depend on the order of two parts' migrations.
 Where: `nameFromProjectGoal` in `src/server/internal/projects/create_project.go`; `addQuestionContext` in `src/server/internal/requests/question_context.go`; `src/server/internal/projects/migrations/0013_removed_machine_name.sql`.
+It does not block the move.
+
+## 1936. The website offers the removal of a repository only on Repository setup
+
+Found on 2026-12-04 by the orchestrating session, at the merge of the fix of issue 1537. State: open.
+The website calls the removal of a repository only on the Repository setup screen.
+A repository with a folder therefore has no button for its removal.
+The four refusals of the removal, for a preview, a terminal, an action run or a test run that has not ended, cannot show on a screen.
+What must hold: the repository's Settings tab has a removal action with a confirmation, which calls the removal and shows the server's refusal sentence.
+Where: `RealRepoSetup` in `src/frontend/src/screens/service.tsx`; `untrackRepository` in `src/frontend/src/server/repositories.ts`; `UntrackRepository` in `src/server/internal/projects/track.go`.
 It does not block the move.
 
 ## Waits for the owner

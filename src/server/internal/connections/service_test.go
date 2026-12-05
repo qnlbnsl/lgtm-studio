@@ -221,10 +221,12 @@ func TestConnectSearchAndDisconnect(t *testing.T) {
 		repo("Octo", "beta", true, ""),
 		repo("octo-org", "gamma", false, "Alpha's helper"),
 	}
-	// A stored repository whose remote names Octo/alpha without the user name of its SSH link.
+	// A stored repository whose remote names Octo/alpha without the user name of its SSH link. A
+	// removed repository with the same remote and a lower identifier is not stored any more.
 	err := f.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
-		_, err := tx.Exec(ctx, `INSERT INTO repositories (id, name, main_branch, remote, remote_omitted)
-VALUES ('repo-alpha', 'alpha', 'main', 'ssh://github.com/octo/Alpha', false)`)
+		_, err := tx.Exec(ctx, `INSERT INTO repositories (id, name, main_branch, remote, remote_omitted, removed)
+VALUES ('repo-alpha', 'alpha', 'main', 'ssh://github.com/octo/Alpha', false, false),
+       ('repo-aaa', 'alpha', 'main', 'ssh://github.com/octo/Alpha', false, true)`)
 		return err
 	})
 	if err != nil {

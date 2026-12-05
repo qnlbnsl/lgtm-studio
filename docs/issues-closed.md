@@ -25459,6 +25459,18 @@ It does not block the move.
 
 State: closed on 2026-12-04 as already fixed. The setting `LGTM_ROLES_FOLDER` is removed, and the server takes the text of a role from its own program or from the table `role_texts` (`ShippedText` and `replacingText` in `src/server/internal/teams/roles/texts.go`). Only `SaveText` writes that table, through the owner's call `SaveRoleText`.
 
+## 1537. A repository with a checkout cannot be removed
+
+Found on 2026-11-20 in review round 1 of unit s32-workspacesetting. State: open.
+`UntrackRepository` removes only a repository with no folder, no project and no running agent.
+A repository whose checkout was added stays in the list after its last project is archived.
+What must hold: the owner can remove a repository, together with its folders on the machines, once no project uses it.
+Added on 2026-12-04: a server change for this entry is built on the branch `wt/ib-contract`, and it is neither committed nor merged. By its builder's report, it removes a repository together with its folder records once the repository has no project, and it leaves the files on the machines. It still refuses a repository that has its own project or a deleted project, it does not look at running previews, terminals, action runs or test runs, and the website has no control for it. The entry waits for two answers of the owner: what it means that no project uses a repository, and what happens to the repository's own project and its agent.
+Where: `UntrackRepository` in `src/server/internal/projects/track.go`.
+It does not block the move.
+
+State: closed on 2026-12-04 as fixed. `UntrackRepository` removes a tracked repository whose only projects are archived or deleted. The removal stops the agents of the repository's own project and archives that project in the same write. A preview, a terminal, an action run or a test run that has not ended refuses the removal with a statement that names it. The server deletes only its records of the folders, so every checkout stays on its machine's disk.
+
 ## 1546. The mock's Harnesses and Machines pages tie each account to one machine
 
 State: closed on 2026-12-02 as settled by the website (s1-issues-cleanup). The owner decided on 2026-12-02 that what the website mock in `src/frontend/` shows is decided (`docs/specs/2026-12-02-server-holds-every-sign-in-design.md`, line 26). The design of part 6 of stage 2 follows the mock's account rows, which show the machine and "Use for new agents" on that machine, while each sign-in reaches every machine and Usage lists a sign-in once (lines 52 to 60 and rule 8 of that design).

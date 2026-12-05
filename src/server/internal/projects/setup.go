@@ -95,7 +95,7 @@ SELECT r.tracked, r.clone_link,
        EXISTS (SELECT FROM repository_folders f WHERE f.repository_id = r.id AND f.machine_id = $2),
        EXISTS (SELECT FROM projects p WHERE p.repository_id = r.id AND p.kind = 'repository' AND NOT p.archived),
        (SELECT s.state FROM repository_setups s WHERE s.repository_id = r.id)
-FROM repositories r WHERE r.id = $1
+FROM repositories r WHERE r.id = $1 AND NOT r.removed
 FOR UPDATE OF r`, msg.RepositoryId, msg.ClientId).Scan(&tracked, &cloneLink, &onMachine, &hasAgent, &setupState)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
