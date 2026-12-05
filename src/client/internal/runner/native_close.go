@@ -35,15 +35,21 @@ func (r *Runner) admitCloseWhenIdle(request *linkv1.CloseWhenIdle, canStart func
 }
 
 // nativeInputSettle is how long after a page's last key the keeper waits before it takes the
-// program for idle. The program reports a prompt that the key submitted by its hook within this
-// time, and the keeper reads the hook within nativeHookPoll of it. It is an assumption about the
-// harness, measured on the stand-in program and on Claude Code, which runs the hook before it
-// sends the prompt anywhere.
+// program for idle. A prompt that the key submitted starts the program's UserPromptSubmit hook,
+// which reaches the keeper over the hook socket and is applied before the hook program gets its
+// answer (native_gate.go). The screen that turns to a working turn is read every nativeHookPoll.
+// That the hook starts within this time of the Enter is an assumption about the harness: the
+// stand-in programs meet it, and a run of the real program has not measured it.
 var nativeInputSettle = 3 * time.Second
+
+// nativeClearTries bounds how often the keeper erases the input box before it types /exit.
+const nativeClearTries = 8
 
 // admitNativeClose refuses the keys of every page at once, waits until the program is idle with
 // no turn open and no page's key newer than nativeInputSettle, and then reports AgentIdleClose
-// CLOSING, closes the program and releases the start with its checkout kept. A program that is not
+// CLOSING, closes the program and releases the start with its checkout kept. The owner's unsent
+// text in the input box does not hold the change: the owner asked for it, so the text goes with the
+// program (decided by the orchestrator on 2026-12-04, not yet confirmed by the owner). A program that is not
 // idle within nativeCloseLimit keeps running: the keeper reports AgentIdleClose NOT_IDLE and takes
 // keys again.
 func (r *Runner) admitNativeClose(l *lead, request *linkv1.CloseWhenIdle, canStart func() bool) (action, error) {
@@ -95,10 +101,11 @@ func (r *Runner) admitNativeClose(l *lead, request *linkv1.CloseWhenIdle, canSta
 	}), nil
 }
 
-// reserveIdleClose waits until the program waits for a prompt with no turn of the keeper open, by
-// the state that its hooks reported, and no page's key is newer than nativeInputSettle. In the same
-// critical section it reserves the close: the session is closing, so no prompt of the keeper starts,
-// and a stop is its end. It reports false when the wait ended first or the program ended.
+// reserveIdleClose waits until the program waits for a prompt with no turn open, by its hooks and
+// its screen, and no page's key is newer than nativeInputSettle. Unlike idleLocked, it does not need
+// an empty input box. In the same critical section it reserves the close: the session is closing,
+// so no prompt of the keeper starts, and a stop is its end. It reports false when the wait ended
+// first or the program ended.
 func (s *nativeSession) reserveIdleClose(ctx context.Context, limit time.Duration) (bool, error) {
 	ticker := time.NewTicker(nativeHookPoll)
 	defer ticker.Stop()
@@ -108,7 +115,7 @@ func (s *nativeSession) reserveIdleClose(ctx context.Context, limit time.Duratio
 		s.r.mu.Lock()
 		// The keys are refused, so the last one is fixed; the time is read under the lock with the
 		// state, so a hook that the key caused is in the state once the settle time passed.
-		reserved := s.idleLocked() && time.Since(s.host.LastInput()) >= nativeInputSettle
+		reserved := s.closableLocked() && time.Since(s.host.LastInput()) >= nativeInputSettle
 		if reserved {
 			s.closing, s.stopping = true, true
 		}
@@ -128,20 +135,44 @@ func (s *nativeSession) reserveIdleClose(ctx context.Context, limit time.Duratio
 	}
 }
 
-// exitIdle types /exit into the idle program whose close reserveIdleClose reserved, and waits for
-// its end or the grace time. The program has no turn, so nothing is interrupted.
+// closableLocked is idleLocked without the empty input box: no turn of the keeper, none by the
+// hooks or the screen, and the program waits for a prompt.
+func (s *nativeSession) closableLocked() bool {
+	return !s.working && !s.closing && s.turn == nil && (s.reported == nativeReady || s.reported == nativeIdle)
+}
+
+// exitIdle erases the owner's unsent text in the input box of the idle program whose close
+// reserveIdleClose reserved, types /exit into the empty box, and waits for the program's end or the
+// grace time. The program has no turn, so nothing is interrupted. Ctrl+U erases the line before the
+// cursor, as the screen's own handling of the owner's keys expects (terminal/agent_screen.go); when
+// it leaves text, Ctrl+E moves to the end of the line first. typePrompt types /exit only into an
+// empty box (rule 12), so a box that stays occupied leaves the program to the stop's grace time,
+// and the start is still released with its checkout kept.
 func (s *nativeSession) exitIdle(ctx context.Context, wait time.Duration) {
-	select {
-	case <-s.exited:
-		return
-	default:
+	ctx, cancel := context.WithTimeout(ctx, wait)
+	defer cancel()
+	for try := 0; try < nativeClearTries && !s.host.EmptyInput(); try++ {
+		key := []byte("\x15")
+		if try > 0 {
+			key = []byte("\x05\x15")
+		}
+		if s.host.Write(key) != nil {
+			return
+		}
+		timer := time.NewTimer(nativeHookPoll)
+		select {
+		case <-s.exited:
+			timer.Stop()
+			return
+		case <-ctx.Done():
+			timer.Stop()
+			return
+		case <-timer.C:
+		}
 	}
 	_ = s.typePrompt(ctx, "/exit", nil, nil, nil)
-	timer := time.NewTimer(wait)
-	defer timer.Stop()
 	select {
 	case <-s.exited:
-	case <-timer.C:
 	case <-ctx.Done():
 	}
 }

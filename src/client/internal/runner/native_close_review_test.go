@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -187,4 +188,92 @@ func TestCloseWhenIdleWaitsForAPageKey(t *testing.T) {
 		}
 	}
 	f.stop(t, runnerAgent, runnerStart).require(t, runnerDone)
+}
+
+// TestChangeToACPDiscardsTheOwnersDraft checks the decision of 2026-12-04 on a change to the ACP
+// mode while the owner's unsent text is in the program's input box: the change does not wait for an
+// empty box, the keeper reports CLOSING, erases the text, closes the program with /exit, and the
+// start's worktree and its ignored files stay.
+func TestChangeToACPDiscardsTheOwnersDraft(t *testing.T) {
+	if !InteractiveHarness(claudeHarness) {
+		t.Skip("the interactive mode is proven on Linux only")
+	}
+	limit, settle := nativeCloseLimit, nativeInputSettle
+	nativeCloseLimit, nativeInputSettle = 10*time.Second, 300*time.Millisecond
+	t.Cleanup(func() { nativeCloseLimit, nativeInputSettle = limit, settle })
+	build := buildACPFixture(t)
+	native := nativeFixture(t)
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	workspace := filepath.Join(root, "workspace")
+	f := newRunnerFixture(t, build, 2, func(o *Options) {
+		o.StartGuard = startGuard
+		o.Env = append(o.Env, "PATH=/usr/bin:/bin")
+		o.Workspace = workspace
+		o.Launch = func(context.Context, string, *linkv1.StartAgent) (adapterLaunch, error) { return native, nil }
+	})
+	repo := f.repo(t, "lead")
+	exclude := filepath.Join(repo, ".git", "info", "exclude")
+	if os.MkdirAll(filepath.Dir(exclude), 0o700) != nil || os.WriteFile(exclude, []byte("cache\n"), 0o600) != nil {
+		t.Fatal("ignore the cache")
+	}
+	f.git(t, repo, "commit", "--quiet", "--allow-empty", "-m", "The lead's commit.")
+	first, branch := f.git(t, repo, "rev-parse", "HEAD"), "lgtm/builder-1-aaaaaa"
+	request := interactiveRequest()
+	request.AgentId, request.ResolvedPath, request.Goal = runnerAgent, repo, "Say hello"
+	request.FirstCommit, request.WorktreeBranch = &first, &branch
+	f.admit(t, &linkv1.Command{Id: runnerStart, Action: &linkv1.Command_StartAgent{StartAgent: request}}, nil).require(t, runnerDone)
+	waitRow(t, f, "the goal's TurnEnded", func(e *linkv1.Event) bool { return e.GetTurnEnded() != nil })
+	waitRow(t, f, "IDLE", terminalState(linkv1.AgentTerminalState_AGENT_TERMINAL_STATE_IDLE))
+	path := filepath.Join(workspace, worktreesFolder, runnerAgent)
+	if os.WriteFile(filepath.Join(path, "cache"), []byte("kept"), 0o600) != nil {
+		t.Fatal("write an ignored file into the worktree")
+	}
+
+	l, _ := f.runner.natives.Load(runnerStart)
+	f.runner.mu.Lock()
+	s := l.(*lead).native
+	f.runner.mu.Unlock()
+	manager := terminal.NewManager(terminal.Options{StateDir: f.root})
+	attachment, err := manager.Attach(f.ctx, request.GetTerminalId(), 0)
+	if err != nil {
+		t.Fatalf("the agent's terminal is not attachable: %v", err)
+	}
+	defer attachment.Close()
+	if err := attachment.Write([]byte("owner draft")); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for s.host.EmptyInput() || s.host.LastInput().IsZero() {
+		if time.Now().After(deadline) {
+			t.Fatal("the program did not draw the owner's draft")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	f.admit(t, closeWhenIdle("close-1"), nil).require(t, runnerDone)
+	row := waitRow(t, f, "AgentIdleClose", func(e *linkv1.Event) bool { return e.GetAgentIdleClose() != nil }).GetAgentIdleClose()
+	if row.GetOutcome() != linkv1.IdleCloseOutcome_IDLE_CLOSE_OUTCOME_CLOSING {
+		t.Fatalf("the keeper reported %v with the owner's draft in the box", row.GetOutcome())
+	}
+	ended := waitRow(t, f, "AgentEnded", func(e *linkv1.Event) bool { return e.GetAgentEnded() != nil }).GetAgentEnded()
+	if ended.GetReason() != runnerStop || ended.GetWorktreeRemoved() {
+		t.Fatalf("the program ended with %v, worktree removed %v", ended.GetReason(), ended.GetWorktreeRemoved())
+	}
+	if data, err := os.ReadFile(filepath.Join(path, "cache")); err != nil || string(data) != "kept" {
+		t.Fatal("the change lost the worktree's ignored file")
+	}
+	home, err := agentHarnessHome(f.root, runnerAgent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hooks, err := os.ReadFile(filepath.Join(home, "fake-hooks.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(hooks), "owner draft") || !strings.Contains(string(hooks), "prompt_input_exit") {
+		t.Fatalf("the program did not close by /exit in an empty box: %s", hooks)
+	}
 }
