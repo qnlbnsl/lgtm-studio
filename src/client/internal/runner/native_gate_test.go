@@ -301,6 +301,19 @@ func TestInteractiveGateAndInbox(t *testing.T) {
 		}
 		return seen
 	}
+	// settled waits until the program logged the outputs of an event that ok accepts: the keeper
+	// reports a turn's end before the program logs the last hook's output.
+	settled := func(event string, ok func([]string) bool) []string {
+		t.Helper()
+		deadline := time.Now().Add(10 * time.Second)
+		for {
+			got := outputs(event)
+			if ok(got) || time.Now().After(deadline) {
+				return got
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
 	index := func(match func(*linkv1.Event) bool) int {
 		return slices.IndexFunc(f.reports.snapshot(), match)
 	}
@@ -345,7 +358,7 @@ func TestInteractiveGateAndInbox(t *testing.T) {
 	if got := outputs("PermissionRequest"); len(got) != 1 || !strings.Contains(got[0], `"behavior":"allow"`) {
 		t.Fatalf("the permission hook printed %q", got)
 	}
-	if got := outputs("PostToolUse"); len(got) != 1 || !strings.Contains(got[0], "additionalContext") || !strings.Contains(got[0], "Also update the notes.") {
+	if got := settled("PostToolUse", func(got []string) bool { return len(got) >= 1 }); len(got) != 1 || !strings.Contains(got[0], "additionalContext") || !strings.Contains(got[0], "Also update the notes.") {
 		t.Fatalf("the hook after the tool call printed %q", got)
 	}
 
@@ -362,7 +375,7 @@ func TestInteractiveGateAndInbox(t *testing.T) {
 	if got := outputs("PermissionRequest"); len(got) != 2 || !strings.Contains(got[1], `"behavior":"deny"`) || !strings.Contains(got[1], nativeDeniedText) {
 		t.Fatalf("the permission hook printed %q", got)
 	}
-	stops := outputs("Stop")
+	stops := settled("Stop", func(got []string) bool { return len(got) >= 4 })
 	if len(stops) < 3 || !strings.Contains(stops[len(stops)-2], `"decision":"block"`) ||
 		!strings.Contains(stops[len(stops)-2], "Run the tests too.") || stops[len(stops)-1] != "" {
 		t.Fatalf("the Stop hooks printed %q", stops)
