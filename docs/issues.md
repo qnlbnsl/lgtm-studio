@@ -337,18 +337,6 @@ What must hold: the scan runs only programs that it checked, as it checked them.
 Where: `src/client/internal/harness/trust.go`, `scan.go` and `accounts*.go`.
 It does not block the move.
 
-## 1894. A new project enters 1 Define only at the first write that needs its phase
-
-Found on 2026-12-02 by the second conformance review of teams, tasks and the build loop (finding m1). State: open.
-The Board makes a project's stage lazily, in `ensureStage`, at the lead's first `write_end_result`, `plan_sprint` or `move_project`, or at an owner's action on the project.
-The lead's first turn therefore runs without the steps of 1 Define, and the Status view shows no phase for a new project.
-A fix that makes the stage in the write that creates a work project was built and tested on 2026-12-02 and then withdrawn.
-With it, every new lead receives the message with the steps of 1 Define right after its goal, and 16 paired checks in `src/linktest/` failed that pass without it, because they expect the goal to be a new lead's only message.
-Among them, U4 of account usage expects the first turns to count outside a known stage.
-What must hold: a project enters the first project phase of its workflow when it is created, and its lead hears that phase's steps in its first turn.
-Where: `ensureStage` in `src/server/internal/board/stages.go`; `saveProjectAndStart` in `src/server/internal/projects/create_project.go`; the paired checks of sprints 4 to 9, survival and account usage in `src/linktest/`.
-It does not block the move.
-
 ## 1914. The keeper's /exit can join a line that the owner left in the program's input box
 
 Found on 2026-12-04 by the builder of item X4 of `docs/specs/2026-12-04-interactive-parity-design.md`. State: open.
@@ -358,13 +346,13 @@ The keeper closes the program by typing `/exit` and a carriage return, and it do
 The program would then read the owner's text with `/exit` after it as a prompt, start a turn and not close.
 This holds for a stop of an interactive agent and for a change of its run mode to the Agent Client Protocol mode.
 What must hold: the keeper clears the program's input box before it types `/exit`, with the key that Claude Code's own program uses for that, and the stand-ins of the checks accept that key.
-Added on 2026-12-04: the merge of the screen reader of item X3 changed this fault. The keeper now types only into an empty input box (`SubmitIfEmpty` in `typePrompt`, which moved to `src/client/internal/runner/native_screen.go`), so `/exit` no longer joins the owner's line. With unsent text in the box, a stop of the agent waits its grace time and then ends the program's process group. A change to the Agent Client Protocol mode refuses the page's keys first, so the owner cannot clear the box, and after 90 seconds it ends with the outcome NOT_IDLE (`idleLocked` in `interactive_session.go` and `waitIdle` in `native_close.go`). A fix is in build on the branch of the change of run mode: a change needs only that no turn is open, and the unsent text is discarded with the program. The orchestrating session chose this on 2026-12-04, and the owner has not confirmed it.
-Where: `close` and `typePrompt` in `src/client/internal/runner/interactive_session.go`, and the stand-ins in `src/client/internal/runner/interactive_keeper_test.go` and `src/linktest/testdata/stand-in/native.go`.
+Added on 2026-12-04: the merge of the screen reader of item X3 changed this fault. The keeper now types only into an empty input box (`SubmitIfEmpty` in `typePrompt`, which moved to `src/client/internal/runner/native_screen.go`), so `/exit` no longer joins the owner's line. With unsent text in the box, a stop of the agent waits its grace time and then ends the program's process group. The fix for the change of run mode is merged on the trial branch: `reserveIdleClose` in `src/client/internal/runner/native_close.go` needs only that no turn is open, and `exitIdle` erases the unsent text before it types `/exit`. The orchestrating session chose on 2026-12-04 that the unsent text goes with the program, and the owner has not confirmed it. A plain stop of the agent is unchanged: `close` in `interactive_session.go` does not erase the box, so with unsent text the program ends only after the grace time.
+Where: `close` in `src/client/internal/runner/interactive_session.go`, `exitIdle` in `src/client/internal/runner/native_close.go`, `typePrompt` in `src/client/internal/runner/native_screen.go`, and the stand-ins in `src/client/internal/runner/interactive_keeper_test.go` and `src/linktest/testdata/stand-in/native.go`.
 It does not block the move, because the Agent Client Protocol mode stays the default.
 Points for a run with the real program, added on 2026-12-04 by the second review of item X4:
-- A change to the Agent Client Protocol mode erases the owner's unsent text with Ctrl+U, and with Ctrl+E then Ctrl+U when text stays, before it types `/exit`. Whether this clears a draft of several lines, or one with the cursor in its middle, is not known.
-- When the prompt hook of a turn arrives after the keeper typed `/exit`, the keeper leaves the turn alone and reports NOT_IDLE. The typed `/exit` may then sit in the program's input box, or wait as the program's next prompt, and close the program after the turn. What the program does with it is not known.
-- Whether `/exit` itself runs the UserPromptSubmit hook is not known. If it does, the keeper takes it for a turn that began, reports NOT_IDLE, and the program then ends by itself with its checkout kept.
+- A change to the Agent Client Protocol mode erases the owner's unsent text with Ctrl+U, and with Ctrl+E then Ctrl+U when text stays, before it types `/exit`. Question 10 of `docs/research/2026-12-05-real-claude-code-findings.md` shows that one Ctrl+U erases only to the start of the current row, and that five presses emptied a draft of three rows. `exitIdle` presses up to eight times, so a draft of more rows can stay, and the program then ends after the grace time. A draft with the cursor in its middle was not run.
+- When the prompt hook of a turn arrives after the keeper typed `/exit`, the keeper leaves the turn alone and reports NOT_IDLE. The typed `/exit` may then sit in the program's input box, or wait as the program's next prompt, and close the program after the turn. Question 12 of that document shows that `/exit` and Enter while a turn works end the program in 0.35 seconds with no Stop hook, so the program can end after the keeper reported NOT_IDLE. It also shows that `/exit` behind other text is submitted as an ordinary prompt.
+- Question 8 of that document shows that `/exit` fires `SessionEnd` with the reason `prompt_input_exit`, and that a command of the program fires no `UserPromptSubmit`, with `/init` as the one exception found. The run did not record the hooks of `/exit` alone, so this point is answered by those two facts and not by a run of its own.
 
 ## 1920. The built website ships no licence text for the Effect code in its workflow checks
 
@@ -449,14 +437,19 @@ It does not block the move.
 
 ## 1929. A turn typed in the terminal can collide with a booked prompt of the keeper
 
-Found on 2026-12-04 by the review of item X1 of `docs/specs/2026-12-04-interactive-parity-design.md`, on a branch that is not merged. State: open, for the work on the waiting state on the server and for item X6.
+Found on 2026-12-04 by the review of item X1 of `docs/specs/2026-12-04-interactive-parity-design.md`. State: open, narrowed on 2026-12-05 after the merge of item X1.
 An interactive agent's terminal has no holder, so the owner can type and send a turn while the keeper holds a booked prompt that it has not submitted yet.
-On the trial branch the keeper matches a prompt hook to its booked turn only by the prompt's text, and the booked prompt stays booked until the input box is empty.
-The owner's own turn is not reported there at all, which is issue 1906.
-On the branch of item X1, which reports the owner's turns, the review found that the booked turn then never ends, and that its prompt later shows a second time as a message of the owner.
-This pass could not confirm the second finding on the trial branch, because item X1 is not merged.
+Item X1 is merged, and the keeper now reports a turn that the owner typed as a turn of its own, which closed issue 1906.
+A booked prompt that the program has not taken when the owner's prompt arrives is displaced: it waits in `queued` and is typed when the owner's turn ends.
+Issue 1941 holds the limits of that wait.
+What is left is the match itself: `observe` still matches a prompt hook to the booked turn only by the prompt's text, through `samePrompt`.
+A prompt of the owner with the same text as the booked prompt is therefore taken for the keeper's prompt.
+A prompt of the keeper that the program reports in another form than it was typed is taken for a turn of the owner.
+The booked turn is then displaced behind its own prompt, and the prompt shows as a message of the owner.
+Contradiction 1 of `docs/research/2026-12-05-real-claude-code-findings.md` lists those forms: a paste of four or more lines, and one line of about 900 or more characters.
+This consequence was read from the code and was not run, and issue 1968 says how often it now applies.
 What must hold: an owner's turn and a booked prompt each end as one turn, and a prompt shows once, as the message of its sender.
-Where: `observe`, `admitNativePrompt` and `deliverNative` in `src/client/internal/runner/interactive_session.go`; the transcript reader of item X1.
+Where: `observe`, `admitNativePrompt` and `deliverNative` in `src/client/internal/runner/interactive_session.go`; `samePrompt` in `src/client/internal/runner/interactive.go`.
 It does not block the move, because the Agent Client Protocol mode stays the default.
 
 ## 1930. Three small limits left by the website fixes of 2026-12-04
@@ -513,16 +506,21 @@ What must hold: an abbreviation does not end a project's name, a label in bold i
 Where: `nameFromProjectGoal` in `src/server/internal/projects/create_project.go`; `addQuestionContext` in `src/server/internal/requests/question_context.go`; `src/server/internal/projects/migrations/0013_removed_machine_name.sql`.
 It does not block the move.
 
-## 1937. The paired check of Cursor's fast models finds no Harness button in the New project dialog
+## 1937. The paired check of Cursor's fast models cannot press the Harness menu of the New project dialog, which is disabled
 
 Found on 2026-12-05 by the run of every paired check on the joined tree of the interactive mode. State: open.
 `TestCursorPairedFastModels` in `src/linktest/harnesses_cursor_test.go` opens the New project dialog in a browser against the real server.
-It waits 10 seconds for a button named Harness in that dialog, and the button does not appear.
-The check fails in the same way on the base commit `5676ded3`, so the join did not cause it.
+It clicks a button named Harness in that dialog, and the click times out after 10 seconds.
+The dialog draws the Harness menu with `disabled={!options.length}` in `RealNewProject` in `src/frontend/src/dialogs.tsx`.
+The list `options` holds the signed-in harness choices of the dialog's machine, from `realLeadChoiceOptions` in `src/frontend/src/project-lead.tsx`.
+It is empty while the dialog has no session scope, while the page has not received the harness choices, and when no choice of that machine is signed in.
+A disabled button cannot be clicked, so the check cannot pass while the list is empty.
+The check fails in the same way on the base commit `5676ded3`, and it failed so in the builder's run on the branch of issue 1894, which does not touch the dialog.
 The check needs the built website, so a run without `LGTM_TEST_POOL_SITE` never reached this step.
-This pass did not find out whether the dialog or the check is wrong.
-What must hold: the check passes, or it names the control that the dialog has today.
-Where: `TestCursorPairedFastModels` in `src/linktest/harnesses_cursor_test.go`; `RealNewProject` in `src/frontend/src/dialogs.tsx`; `src/frontend/src/project-lead.tsx`.
+The check waits for Cursor's signed-in description on the server before it opens the dialog.
+Why the page's list is still empty at the click is not found out.
+What must hold: the check waits until the dialog offers a harness and then passes, or the dialog is corrected if it drops a choice that the server sends.
+Where: `TestCursorPairedFastModels` in `src/linktest/harnesses_cursor_test.go`; `RealNewProject` in `src/frontend/src/dialogs.tsx`; `realLeadChoiceOptions` in `src/frontend/src/project-lead.tsx`.
 It does not block the move.
 
 ## 1938. A message steered into an interactive agent's turn can be counted without being used, or be used twice
@@ -720,6 +718,167 @@ What must hold: the toast uses the word of the action that the owner pressed.
 Where: the removal in `src/frontend/src/screens/repo.tsx`; `repositories.tracking.stopped_tracking_name` in `src/frontend/src/texts/en.json`.
 It does not block the move.
 
+## 1956. Creation can accept a first prompt with silently truncated phase instructions
+
+Found on 2026-12-05 by the second cross-vendor review of issue 1894 (finding 1). State: open.
+`StepsMessage` in `src/server/internal/workflow/gates.go` cuts the message of a phase's steps to 32,768 bytes on a character boundary, and it does not say that it cut.
+`FirstPrompt` measures the goal and the message after that cut.
+A valid first phase with long steps and many long block names therefore renders a cut message, and a short goal still fits beside it.
+The reviewer's probe in the Workflow package got 32,765 bytes that end before the settings and the moves, and a goal of one byte was accepted with them.
+The project then starts with incomplete instructions, against the rule of issue 1894 that nothing is cut.
+What must hold: creation measures the whole message of the phase, or the renderer reports the cut and creation refuses that first prompt.
+Where: `StepsMessage` and `FirstPrompt` in `src/server/internal/workflow/gates.go`; `saveProjectAndStart` in `src/server/internal/projects/create_project.go`.
+It does not block the move.
+
+## 1957. A valid phase can leave its lead unable to open another session
+
+Found on 2026-12-05 by the second cross-vendor review of issue 1894 (finding 2). State: open.
+A lead that opens a fresh session hears its goal, the steps of its project's current phase and the owner's message in one input.
+`validMessageText` in `src/server/internal/agents/resume.go` refuses that input when it exceeds 32,768 bytes, and nothing is cut.
+A goal that fit beside the steps of 1 Define can fail beside the longer steps of a later phase, and the steps come from the kept workflow, so an edit of the override does not help.
+An owner's message can also push an opening that fit over the limit.
+A manual Resume then leaves the lead ended and shows "The goal or message is invalid.", which names neither the steps nor the limit.
+By the reviewer's reading, an automatic resume clears its retry mark and keeps the earlier failure reason.
+The builder of issue 1894 listed the same point.
+What must hold: the room for the goal and the steps is reserved when a goal is accepted and when a phase is entered, a message that does not fit is delivered after the start, and the refusal names its cause.
+Where: `resumeFolder` and `validMessageText` in `src/server/internal/agents/resume.go`; `OpeningSteps` in `src/server/internal/board/stages.go`; `src/frontend/src/server/agent-actions.ts`; `src/frontend/src/server/agent-copy.ts`.
+It does not block the move.
+
+## 1958. A fresh session can receive the current phase's steps twice
+
+Found on 2026-12-05 by the second cross-vendor review of issue 1894 (finding 3). State: open.
+A move of a project tells the lead the steps of the new phase through a message that waits while the lead is ended.
+When the lead's first start failed before it saved a session, and the owner agrees the end result in that time, the project moves to 2 Design and the message waits.
+The resume then opens a fresh session, and `leadOpeningSteps` adds the steps of 2 Design to its opening input.
+When the new start reports, `sendWaitingNotices` in `src/server/internal/agents/reports.go` delivers the waiting message, which holds the same steps.
+Nothing matches the waiting message to the opening input.
+This was read and not run.
+What must hold: a fresh opening that holds a phase's steps consumes the waiting message of the same entry into that phase, and the owner's agreement still arrives as a notice.
+Where: `src/server/internal/board/end_result.go`; `MoveProject` in `src/server/internal/board/stages.go`; `src/server/internal/agents/resume.go`; `sendWaitingNotices` in `src/server/internal/agents/reports.go`; `src/server/internal/agents/sweep.go`.
+It does not block the move.
+
+## 1959. An existing sprint can be edited while its project still waits to enter a newly available phase
+
+Found on 2026-12-05 by the second cross-vendor review of issue 1894 (finding 4). State: open.
+A project made under a workflow without a project phase has no stage.
+`stageOrLateEntry` in `src/server/internal/board/stages.go` enters the first project phase later, and only five paths call it: the lead's and the owner's move of the project, the write of the end result, the owner's end-result calls, and the planning check.
+`UpdateSprint` in `src/server/internal/board/sprints.go` and the other writes of sprints, tasks and posts do not call it.
+After the override is removed, the lead can therefore rename its sprint while the project still has no stage and the lead has heard no steps.
+What must hold: every write of the Board in a project, by the lead or by the owner, makes the late entry first, reads excluded, and a test edits an existing sprint as the first write after the override is removed.
+Where: `stageOrLateEntry` in `src/server/internal/board/stages.go`; `UpdateSprint` in `src/server/internal/board/sprints.go`; `src/server/internal/board/end_result.go`.
+It does not block the move.
+
+## 1960. First-turn usage can follow the phase at report time when a lead's start is queued again
+
+Found on 2026-12-05 by the second cross-vendor review of issue 1894 (finding 5). State: open.
+`FirstStartQueued` writes the phase of the opening turn into `opening_stages` only for the start that creates the project.
+A fresh session that `resumeFolder` queues has a new start identifier and no row.
+`TurnStage` in `src/server/internal/board/turn_stage.go` then books its first turn to the phase that the project is in when the start reports.
+When the project moves between the queueing and the report, the turn whose input held the steps of 1 Define counts in 2 Design.
+A first start that is queued without a stage has no row either, so an owner's action that creates the stage before the report moves its first turn into a project phase.
+The paired account usage check moves a project only after the first turns, which the builder of issue 1894 listed too.
+Only the Board test `TestOpeningTurnKeepsItsQueuedPhase` covers the order.
+What must hold: every queued fresh opening records its phase, an empty phase included, and the paired account usage check moves a project between the queueing and the report of a start.
+Where: `FirstStartQueued` in `src/server/internal/board/stages.go`; `src/server/internal/agents/resume.go`; `src/server/internal/board/turn_stage.go`; `src/linktest/account_usage_test.go`.
+It does not block the move.
+
+## 1961. Opening-stage rows survive the commands they describe
+
+Found on 2026-12-05 by the second cross-vendor review of issue 1894 (finding 6). State: open.
+The table `opening_stages` gets one row for the first start of every project that has a stage.
+No statement of the server deletes a row.
+The row stays after its turn is booked, after its command is pruned, after a first start that failed, and after its project is deleted.
+The table has no reference to the project or to the agent, so no deletion elsewhere removes the row.
+The builder of issue 1894 listed the same point.
+What must hold: the usage write that reads a row removes it, and a start that is settled or pruned without that write removes its row.
+Where: `src/server/internal/board/migrations/0010_opening_stages.sql`; `src/server/internal/board/turn_stage.go`; `src/server/internal/link/outbox_sweep.go`; `src/server/internal/projects/project_settings.go`.
+It does not block the move.
+
+## 1962. A fresh session in a sprint-only project records different text from its opening input
+
+Found on 2026-12-05 by the second cross-vendor review of issue 1894 (finding 7). State: open.
+`resumeFolder` in `src/server/internal/agents/resume.go` composes the opening input of a fresh session from the goal, the steps and the owner's message.
+It copies the composed text to the opening thread item only when the steps are not empty.
+A work project without a stage has no steps, so its fresh session receives the goal and then the message, and its thread item holds only the message.
+The thread then does not show what the lead received.
+What must hold: the opening item of a fresh session of a work project's lead holds the composed input, also without a stage.
+Where: `resumeFolder` in `src/server/internal/agents/resume.go`.
+It does not block the move.
+
+## 1963. The paired prompt checks accept missing phase text and can strip added text from a team-lead task
+
+Found on 2026-12-05 by the second cross-vendor review of issue 1894 (finding 8). State: open.
+`requireFirstPhaseSteps` in `src/linktest/first_prompt_test.go` checks the goal, the heading and that the phase's raw steps occur once.
+An opening input without the settings and the moves of the phase therefore passes.
+`openingGoal` cuts the goal of every start that has the lead tool set and no saved session.
+A team lead also starts with the lead tool set, so a fixture that uses the helper accepts a team lead's task with phase text behind it.
+By the reviewer's reading, the newline test of the interactive screen check adds nothing, because the compared prefix already holds newlines.
+What must hold: the opening check compares the whole expected message of the phase, and the goal is cut only where the check knows that the agent is the lead of a work project.
+Where: `requireFirstPhaseSteps` and `openingGoal` in `src/linktest/first_prompt_test.go`; `src/linktest/part_three_b_fixture_test.go`; `src/linktest/interactive_screen_test.go`.
+It does not block the move.
+
+## 1964. The stand-in ignores scripted actions after the first line of later pasted prompts
+
+Found on 2026-12-05 by the second cross-vendor review of issue 1894 (finding 9). State: open.
+The stand-in of the interactive program now reads a bracketed paste as one prompt.
+It passes only the first line of every prompt to its script interpreter, because the goal of an opening input is its first line.
+It does so for later prompts too.
+A fixture message of two lines with a scripted action on its second line, such as a hold, is journalled whole and its action never runs.
+What must hold: the stand-in cuts the phase message only from a scripted opening input, and it passes every line of a later prompt to the interpreter.
+Where: `src/linktest/testdata/stand-in/native.go`; `src/linktest/testdata/stand-in/native_mode.go`.
+It does not block the move.
+
+## 1965. A loaded project without a stage opens the Define view
+
+Found on 2026-12-05 by the second cross-vendor review of issue 1894 (finding 10). State: open.
+`inDefine` in `src/frontend/src/server/work-records.ts` returns true for a project without a stage record.
+That covers the time before the stage watch has loaded.
+It also holds after the watch has loaded with no record, which is the state of a project under a workflow without a project phase.
+`homeTab` in `src/frontend/src/define.ts` then sends the owner to an empty End result view, while the All projects table shows a dash for the same project.
+What must hold: the page keeps its loading state until the stage watch has answered, and a project that then has no stage opens on its normal view.
+Where: `inDefine` in `src/frontend/src/server/work-records.ts`; `homeTab` in `src/frontend/src/define.ts`; `src/frontend/src/screens/mission.tsx`.
+It does not block the move.
+
+## 1966. Status can hide valid moves after a project keeps an older workflow
+
+Found on 2026-12-05 by the second cross-vendor review of issue 1894 (finding 11). State: open.
+A project's stage keeps a copy of the workflow that was effective when the project entered its phase, and the Board moves the project by that copy.
+The website reads the phases and the moves from the workflow that is effective now (`phasesOf` and `projectMoves` in `src/frontend/src/server/work-records.ts`).
+When the repository's or the server's workflow changes, the Status view and the All projects table can show the bare identifier of the phase, highlight no phase, and omit a move that the Board still accepts.
+The first review of issue 1894 found the same (finding 9), and the builder left it for this entry.
+What must hold: the website names the phases and offers the moves from the workflow that the stage kept, through the stage watch or through a read by the kept workflow's SHA-256 (Secure Hash Algorithm, 256 bits).
+Where: `src/server/internal/board/stages.go`; `src/server/internal/workflow/service.go`; `ServerOverview` in `src/frontend/src/screens/workflow.tsx`; `src/frontend/src/server/work-records.ts`.
+It does not block the move.
+
+## 1967. The first message of a work project's thread shows the phase's steps below the owner's goal
+
+Found on 2026-12-05 at the merge of issue 1894 into the trial branch. State: open, a choice for the owner.
+The lead of a work project receives its goal and the steps of the first phase in one input.
+The server stores that input as the lead's first thread item, so the thread shows what the lead received.
+The website draws the item as the owner's message.
+The goal therefore now carries the heading of the entry into 1 Define, and the steps, the settings and the moves of that phase, below its own text.
+The opening item of a fresh session carries the steps of the current phase in the same way.
+The project keeps the owner's goal alone, in `projects.goal`.
+The builder of issue 1894 named this as a choice for the owner.
+What must hold: the owner decides whether the thread shows the whole input, or the goal as the owner's message and the steps as a message of LGTM Studio.
+Where: `saveProjectAndStart` in `src/server/internal/projects/create_project.go`; `resumeFolder` in `src/server/internal/agents/resume.go`; the thread in `src/frontend/src/`.
+It does not block the move.
+
+## 1968. The opening input of an interactive work-project lead is now always a paste of several lines
+
+Found on 2026-12-05 at the merge of issue 1894 into the trial branch. State: open.
+Since issue 1894 the first input of a work project's lead is its goal, a blank line and the message of the phase's steps.
+For an interactive lead the keeper types it as a bracketed paste (`nativeInput` in `src/client/internal/runner/interactive.go`), and it has more than four lines.
+Contradiction 1 of `docs/research/2026-12-05-real-claude-code-findings.md` shows that Claude Code 2.1.331 reports a paste of four or more lines wrapped in a `pasted_content` element.
+`samePrompt` strips only the markers of the bracketed paste, so the keeper does not recognise the reported prompt as its own.
+Before the merge this needed a long or pasted goal, and now it holds for every new work project whose lead runs in the interactive mode, and for every fresh session of such a lead.
+The stand-in of the paired checks reports the paste unwrapped, so no check shows it.
+This was read from the code and the research document, and it was not run with the real program.
+Issue 1913 holds the fix of the contradiction, and issue 1929 describes what the keeper does with a prompt that it does not recognise.
+What must hold: the keeper recognises its own opening input in the form that the program reports, and the stand-in reports a paste as the real program does.
+Where: `samePrompt` and `nativeInput` in `src/client/internal/runner/interactive.go`; `observe` in `src/client/internal/runner/interactive_session.go`; `src/linktest/testdata/stand-in/native_screen.go`.
+It does not block the move, because the Agent Client Protocol mode stays the default.
+
 ## Waits for the owner
 
 ## 272. Codex has no mode that asks before every change
@@ -912,17 +1071,20 @@ What must hold: the Prompt of an idle agent is tracked as a message that waits u
 Where: `promptIdleAgent` in `src/server/internal/agents/steer.go`, `readCarriedMessages` in `src/server/internal/agents/resume.go`, and the turn's start in `src/client/internal/runner/turn.go`.
 It does not block the move.
 
-## 1935. Nothing proves that `CLAUDE.local.md` and `AGENTS.md` stay unread under empty setting sources
+## 1935. Nothing proves that `CLAUDE.local.md` and `AGENTS.md` stay unread in the Agent Client Protocol mode
 
-Found on 2026-12-04 by the builder of item X2 of `docs/specs/2026-12-04-interactive-parity-design.md`. State: open, waits for the run of issue 1913.
+Found on 2026-12-04 by the builder of item X2 of `docs/specs/2026-12-04-interactive-parity-design.md`. State: open, half answered on 2026-12-05.
 The interactive mode starts Claude Code with `--setting-sources ""`.
-The Agent Client Protocol mode sends an empty `settingSources` list, or a list with only the user's own settings for a start with agent files.
-By the builder's reading, the documentation of Claude Code says that no `CLAUDE.md` is loaded under empty setting sources.
-It does not say whether a `CLAUDE.local.md` of the working folder and an `AGENTS.md` follow the setting sources.
-If the program reads one of them, an agent takes instructions from a file of the repository that the owner has not approved, against rule 29 of the design.
-`TestNativeReadsNoUnapprovedInstructionFile` pins the flags of the launch, and it cannot prove what the program reads.
-What must hold: one run of the pinned program, with an `AGENTS.md` in a checkout without `CLAUDE.md` and with a `CLAUDE.local.md`, shows that neither file is read, or the launch is changed so that neither is read.
-Where: `prepareClaudeNative` in `src/client/internal/runner/interactive.go`; `claudeAgentSettingSources` in `src/client/internal/runner/agent_files.go`; the session options in `src/client/internal/runner/acp.go`.
+Question 1 of `docs/research/2026-12-05-real-claude-code-findings.md` proves the interactive half for Claude Code 2.1.331.
+With that flag the request to the model holds no text of `AGENTS.md`, `CLAUDE.md`, `CLAUDE.local.md`, the rules files, or the `CLAUDE.md` of the parent folder and of the profile.
+The control runs without the flag received those files, so the check can see a file that is read.
+`TestNativeReadsNoUnapprovedInstructionFile` pins the flags of the launch, so the proof holds while the flags and the pinned version stay.
+The Agent Client Protocol mode is not proven.
+It sends an empty `settingSources` list, or a list with only the user's own settings for a start with agent files, through the adapter and not through the flag.
+No run shows what the adapter's program reads under either list.
+If it reads one of the files, an agent takes instructions from a file of the repository that the owner has not approved, against rule 29 of the design.
+What must hold: one run of the pinned adapter, with an `AGENTS.md` in a checkout without `CLAUDE.md` and with a `CLAUDE.local.md`, shows that neither file is read under both lists, or the session options are changed so that neither is read.
+Where: `claudeAgentSettingSources` in `src/client/internal/runner/agent_files.go`; the session options in `src/client/internal/runner/acp.go`; `prepareClaudeNative` in `src/client/internal/runner/interactive.go`.
 It does not block the move.
 
 ## 1944. Send now to an agent whose account is out of usage joins the queue behind older messages

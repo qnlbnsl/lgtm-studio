@@ -25877,6 +25877,20 @@ It does not block the move.
 
 State: closed on 2026-12-04 as fixed. The paired check `TestPartThreeAPosts` now has the owner answer the builder's question while the stand-in's client is disconnected. The wake of the answer waits in the queue of notices, and no prompt reaches the builder. After the client reconnects, the builder's next turn begins with the answer. With a mutation that drops a waiting wake, the check fails.
 
+## 1894. A new project enters 1 Define only at the first write that needs its phase
+
+Found on 2026-12-02 by the second conformance review of teams, tasks and the build loop (finding m1). State: open.
+The Board makes a project's stage lazily, in `ensureStage`, at the lead's first `write_end_result`, `plan_sprint` or `move_project`, or at an owner's action on the project.
+The lead's first turn therefore runs without the steps of 1 Define, and the Status view shows no phase for a new project.
+A fix that makes the stage in the write that creates a work project was built and tested on 2026-12-02 and then withdrawn.
+With it, every new lead receives the message with the steps of 1 Define right after its goal, and 16 paired checks in `src/linktest/` failed that pass without it, because they expect the goal to be a new lead's only message.
+Among them, U4 of account usage expects the first turns to count outside a known stage.
+What must hold: a project enters the first project phase of its workflow when it is created, and its lead hears that phase's steps in its first turn.
+Where: `ensureStage` in `src/server/internal/board/stages.go`; `saveProjectAndStart` in `src/server/internal/projects/create_project.go`; the paired checks of sprints 4 to 9, survival and account usage in `src/linktest/`.
+It does not block the move.
+
+State: closed on 2026-12-05 as fixed, in commits `dbc648ae` and `0497f270`, which the trial branch holds since their merge. A new project now enters the first project phase of its workflow in the write that creates it, for every way in which a project comes to be. `EnterFirstPhase` in `src/server/internal/board/stages.go` makes the stage inside `saveProjectAndStart`, after the project's row and before its lead. `FirstStartQueued` records the stage's changes and the phase of the opening turn after the lead's start is queued and bound, so a refused start publishes nothing, and the first turn counts in that phase. The table `opening_stages` of the board migration `0010_opening_stages.sql` holds that phase. A work project's lead hears its goal and then the steps of that phase in one input, and its first thread item holds the same text. A goal that leaves no room for the steps is refused with "The goal or message is invalid.", and the goal is not cut. The repository agent hears its own goal alone, while its project keeps its stage. A lead that opens a fresh session hears its goal and the steps of its project's current phase from the kept workflow, in one input. A project made under a workflow without a project phase has no stage. It enters the first project phase at its next move, end-result write or sprint planning once its workflow has one, which is the one late entry that remains. The Status view and the All projects table read the phase from the stage at once, and the All projects table no longer guesses the first phase. The paired check `TestPartThreeBNewProjectEntersDefine` and the website check m9 in `src/frontend/e2e/repository-conformance-web.spec.ts` prove it. Issues 1956 to 1968 hold what the second review and the merge left.
+
 ## 1896. A transcript check counts a second watch of machines
 
 Found on 2026-12-03 in the website suite, and in three of six repeated runs alone. State: open.
