@@ -10,7 +10,7 @@ import { useState, useContext, useEffect } from 'preact/hooks';
 import { Icon, cx, href, ago, plural, useNow, update, DAY } from '../lib';
 import {
   PHASES, KIND_LABEL, byId, agentOf, agentLabel, agentsOfProject, answerableRequests, sprintsOf, tasksOfSprint, machineOf,
-  projectStatus, roleLabel, routeForAgent, routeForRequest, subLabel, defineQuestions, leadOf, USAGE_WARN_PERCENT,
+  projectStatus, roleLabel, routeForAgent, routeForRequest, subLabel, defineQuestions, leadOf, USAGE_WARN_PERCENT, agentWaitWord,
 } from '../data';
 import * as act from '../actions';
 import { Avatar, Menu, NotConnected } from '../ui';
@@ -464,7 +464,7 @@ function WorkerCenter({ s, project }: { s: State; project: Project }) {
                 <strong class="grow truncate" title={worker.name}>{worker.name}</strong>
                 <span class="muted">{roleLabel(worker)}</span>
                 <span class="muted" title={agentRunsLine(s, worker)}>{harnessName(worker.harness)}</span>
-                <span class={worker.state === 'failed' ? 'error-text' : 'muted'}>{workerStateWord(worker)}</span>
+                <span class={worker.state === 'failed' ? 'error-text' : agentWaitWord(s, worker) ? 'warn-text' : 'muted'}>{agentWaitWord(s, worker) ?? workerStateWord(worker)}</span>
               </span>
               {worker.task && <span class="what truncate" title={worker.task}>{worker.task}</span>}
               {worker.branch && <span class="row muted" style="gap:6px"><Icon name="git-branch" size={13} />
@@ -743,7 +743,7 @@ function RealProjects({ s, r }: { s: State; r: Repo }) {
             {/* The link opens the End result itself, also on a phone where a project first shows its conversation. */}
             <a class="what truncate" href={href(`/p/${p.id}/end-result`)} onClick={showView} title={p.name}>{p.name}</a>
             {p.branch && <span class="kind mono truncate" title={p.branch}>{p.branch}</span>}
-            {lead && <span class={cx('tag', lead.state === 'failed' && 'error-text')}>{workerStateWord(lead)}</span>}
+            {lead && <span class={cx('tag', lead.state === 'failed' && 'error-text', agentWaitWord(s, lead) && 'warn-text')}>{agentWaitWord(s, lead) ?? workerStateWord(lead)}</span>}
             {word && <span class={cx('tag', merge?.state === ProjectMergeState.WAITING_FOR_OWNER && 'warn-text')}>{word}</span>}
           </div>
         </li>;

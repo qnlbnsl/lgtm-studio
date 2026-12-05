@@ -8,7 +8,7 @@ import { HarnessSettingsService, InteractiveSupport, RunMode, type HarnessSettin
 import { ProjectService } from '@lgtm/api/projects';
 import { RequestService, type RequestSchema } from '@lgtm/api/requests';
 import { TerminalService, TerminalState, type TerminalSchema } from '@lgtm/api/terminals';
-import { WorkService } from '@lgtm/api/work';
+import { WorkService, type TeamSchema } from '@lgtm/api/work';
 
 /** Sample records for the interactive settings and terminal, with no program behind the terminal. */
 export function interactiveSample() {
@@ -67,7 +67,9 @@ const untilAborted = (signal: AbortSignal) => new Promise<void>((resolve) => {
  * `agents: false`.
  */
 export function registerInteractiveSample(router: ConnectRouter, sample = interactiveSample(),
-  { agents = true, requests = [] }: { agents?: boolean; requests?: MessageInitShape<typeof RequestSchema>[] } = {}): void {
+  { agents = true, requests = [], teams = [] }: {
+    agents?: boolean; requests?: MessageInitShape<typeof RequestSchema>[]; teams?: MessageInitShape<typeof TeamSchema>[];
+  } = {}): void {
   const { repository, project, lead, dialogWorker } = sample;
   router.rpc(ProjectService.method.watchRepositories, async function* (_, { signal }) {
     yield { change: { case: 'all', value: { repositories: [repository] } } };
@@ -98,7 +100,7 @@ export function registerInteractiveSample(router: ConnectRouter, sample = intera
   router.rpc(FileService.method.listCheckouts, () => ({ checkouts: [sample.checkout] }));
   router.rpc(WorkService.method.getWorkflow, () => ({}));
   router.rpc(WorkService.method.watchTeams, async function* (_, { signal }) {
-    yield { change: { case: 'all', value: { teams: [{ id: lead.id, projectId: project.id, name: project.name, leadAgentId: lead.id }] } } };
+    yield { change: { case: 'all', value: { teams: [{ id: lead.id, projectId: project.id, name: project.name, leadAgentId: lead.id }, ...teams] } } };
     await untilAborted(signal);
   });
   for (const [method, field] of [[WorkService.method.watchSprints, 'sprints'], [WorkService.method.watchTasks, 'tasks'],

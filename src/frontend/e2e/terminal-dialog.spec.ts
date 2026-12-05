@@ -1,7 +1,7 @@
 import { create, type MessageInitShape } from '@bufbuild/protobuf';
 import { timestampFromMs } from '@bufbuild/protobuf/wkt';
 import { createClient, createRouterTransport } from '@connectrpc/connect';
-import { AgentRole, AgentSchema, AgentService, type Agent } from '@lgtm/api/agents';
+import { AgentFailureReason, AgentRole, AgentSchema, AgentService, AgentState, type Agent } from '@lgtm/api/agents';
 import { ClientService } from '@lgtm/api/clients';
 import { ProjectKind } from '@lgtm/api/projects';
 import { RequestAction, RequestState, type RequestSchema } from '@lgtm/api/requests';
@@ -24,12 +24,30 @@ interface Variant {
   repositoryProject?: boolean;
   /** The open requests of the lead. */
   requests?: MessageInitShape<typeof RequestSchema>[];
+  /** The builder leads a team of its own, which the End result lists. */
+  teamLead?: boolean;
+  /** The project lead waits at a dialog as well. */
+  leadDialog?: boolean;
+  /** The builder ended with an error before it started. */
+  workerFailed?: boolean;
 }
 
+const dialogTeam = { id: 'dialog-team', name: 'Dialog team' };
+
 function sampleOf(variant: Variant) {
-  const sample = interactiveSample();
-  if (!variant.repositoryProject) return sample;
-  return { ...sample, project: { ...sample.project, kind: ProjectKind.REPOSITORY }, lead: { ...sample.lead, role: AgentRole.REPOSITORY_AGENT } };
+  let sample = interactiveSample();
+  if (variant.repositoryProject) {
+    sample = { ...sample, project: { ...sample.project, kind: ProjectKind.REPOSITORY }, lead: { ...sample.lead, role: AgentRole.REPOSITORY_AGENT } };
+  }
+  if (variant.leadDialog) {
+    sample = { ...sample, lead: { ...sample.lead, terminalDialog: sample.dialogWorker.terminalDialog, terminalDialogSince: sample.dialogWorker.terminalDialogSince } };
+  }
+  if (variant.teamLead) sample = { ...sample, dialogWorker: { ...sample.dialogWorker, role: AgentRole.TEAM_LEAD, teamId: dialogTeam.id } };
+  if (variant.workerFailed) {
+    const { terminalDialog: _text, terminalDialogSince: _since, ...worker } = sample.dialogWorker;
+    sample = { ...sample, dialogWorker: { ...worker, state: AgentState.FAILED, failure: { reason: AgentFailureReason.START_TIMED_OUT, beforeStart: true } } };
+  }
+  return sample;
 }
 
 async function sampleServer(pageOrigin: string, variant: Variant) {
@@ -43,7 +61,8 @@ async function sampleServer(pageOrigin: string, variant: Variant) {
       await untilAborted(signal);
     });
     agents.register(router);
-    registerInteractiveSample(router, sample, { agents: false, requests: variant.requests ?? [] });
+    registerInteractiveSample(router, sample, { agents: false, requests: variant.requests ?? [],
+      teams: variant.teamLead ? [{ ...dialogTeam, projectId: sample.project.id, leadAgentId: sample.dialogWorker.id }] : [] });
   } });
   return {
     server, sample,
@@ -181,4 +200,48 @@ test('The mock server serves the sample builder at its dialog', async () => {
   } finally { controller.abort(); }
   const plain = createClient(SessionService, createRouterTransport(createEngine({ inPage: true, signedIn: true, pace: 0 }).routes));
   expect((await plain.getServer({})).services).toEqual([]);
+});
+
+// Review round 2, finding 6: the command center's Workers and the End result's teams show a worker at a dialog as the
+// roster does, and the repository's command center shows its project lead's dialog on the lead's tag.
+test('The command center shows a worker at a dialog as a question', async ({ page, website }) => {
+  await withSample(page, website, ({ project }) => `/p/${project.id}/center`, async (rig) => {
+    const row = page.locator('.cc-row', { hasText: rig.sample.dialogWorker.name });
+    await expect(row.locator('.warn-text', { hasText: /^Question$/ })).toBeVisible();
+    rig.closeDialog();
+    await expect(row.getByText('Working', exact)).toBeVisible();
+    await expect(row.locator('.warn-text')).toHaveCount(0);
+  });
+});
+
+test('The End result shows a team lead at a dialog as a question', async ({ page, website }) => {
+  await withSample(page, website, ({ project }) => `/p/${project.id}/end-result`, async (rig) => {
+    const row = page.getByRole('list', { name: 'Teams' }).getByRole('listitem').filter({ hasText: dialogTeam.name });
+    await expect(row.locator('.warn-text', { hasText: /^Question$/ })).toBeVisible();
+    rig.closeDialog();
+    await expect(row.getByText('Working', exact)).toBeVisible();
+  }, { teamLead: true });
+});
+
+test('The repository command center shows a project lead at a dialog as a question', async ({ page, website }) => {
+  await withSample(page, website, ({ repository }) => `/r/${repository.id}/center`, async (rig) => {
+    const row = page.locator('.cc-row', { hasText: rig.sample.project.name });
+    await expect(row.locator('.tag.warn-text', { hasText: /^Question$/ })).toBeVisible();
+  }, { leadDialog: true });
+});
+
+// Review round 2, finding 10: a worker that ended with an error errored, in the tree, the team's table and the chat header.
+test('A worker that ended with an error shows as errored', async ({ page, website }, info) => {
+  test.skip(info.project.name === 'phone', 'The phone hides the project tree; the desktop run checks it.');
+  await withSample(page, website, ({ project, lead }) => `/p/${project.id}/team/${lead.id}`, async (rig) => {
+    const name = rig.sample.dialogWorker.name;
+    await page.getByRole('button', { name: `Expand ${rig.sample.repository.name}`, ...exact }).click();
+    const folded = page.getByRole('button', { name: `Expand ${rig.sample.project.name}`, ...exact });
+    if (await folded.isVisible()) await folded.click();
+    await expect(page.locator('.tree-row.agent', { hasText: name }).locator('.state')).toHaveText('Errored');
+    await expect(page.getByRole('table', { name: 'Agents of the team' }).getByRole('row', { name: new RegExp(name) }).getByRole('cell').nth(1)).toHaveText('Errored');
+    await page.evaluate((path) => { location.hash = path; }, `#/p/${rig.sample.project.id}/conversation/${rig.sample.dialogWorker.id}`);
+    await expect(page.locator('.chat-head').getByText('Errored', exact)).toBeVisible();
+    await expect(page.getByText('Failed', exact)).toHaveCount(0);
+  }, { workerFailed: true });
 });

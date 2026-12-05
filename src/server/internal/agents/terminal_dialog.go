@@ -121,6 +121,32 @@ func (s *Service) confirmDialogLater(agentID string, after time.Duration) {
 const dialogConnectionCurrent = `EXISTS (
     SELECT FROM link_connections c WHERE c.machine_id = agents.machine_id AND c.agent_starts_received)`
 
+// ForgetUnconnectedDialogs forgets that a dialog is shown when its agent's machine has no current
+// connection: a restart of the server removes every connection before the link's end of a stream
+// can forget the machine's dialogs, and a stream that replaced another has not caught up yet. The
+// server runs it at its start, before it serves, and each sweep runs it again. The next inventory
+// of the machine confirms a dialog that still waits (issue 1931, review round 2, finding 2).
+func (s *Service) ForgetUnconnectedDialogs(ctx context.Context) error {
+	return s.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+		rows, err := tx.Query(ctx, `
+UPDATE agents SET terminal_dialog_shown = false WHERE terminal_dialog_shown AND NOT `+dialogConnectionCurrent+`
+RETURNING id`)
+		if err != nil {
+			return err
+		}
+		ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		if err != nil {
+			return err
+		}
+		for _, id := range ids {
+			if err := recordLeadReference(tx, false, "agents", "", id); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
 // confirmDialogs marks as shown the dialog of each agent, or of the one agent agentID, whose
 // terminal has been waiting for the limit of a dialog at now, or at the database's clock when now
 // is nil, while its machine's connection is current, and saves the agent on the agents watch. For
@@ -231,7 +257,7 @@ func normalizeDialogText(text string) string {
 		switch {
 		case r == '\r', r == '\u0085', r == '\u2028', r == '\u2029':
 			return '\n'
-		case r == '\u061c', r == '\u200e', r == '\u200f', r >= '\u202a' && r <= '\u202e', r >= '\u2066' && r <= '\u2069':
+		case unicode.Is(unicode.Cf, r):
 			return -1
 		}
 		return r

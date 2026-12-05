@@ -432,6 +432,12 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	if err := registerAgentHooks(state, agentService, agentHookEditFrom(st.ctx)); err != nil {
 		return nil, []string{err.Error()}
 	}
+	// The cleared connections left no machine connected: no dialog counts until its machine's next
+	// inventory confirms it (issue 1931, review round 2, finding 2).
+	if err := agentService.ForgetUnconnectedDialogs(prerequisites); err != nil {
+		log.Error(lineLinkCleanup)
+		return nil, []string{lineLinkCleanup}
+	}
 	if err := registerProjectHooks(state, projectService); err != nil {
 		return nil, []string{err.Error()}
 	}

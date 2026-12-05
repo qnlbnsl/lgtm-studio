@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/runner"
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/screen"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
@@ -557,7 +558,9 @@ func (f *OutgoingFilter) filterReport(event *linkv1.Event) (*linkv1.Event, error
 		}
 		terminal := report.AgentTerminal
 		if raw := terminal.GetDialogText(); raw != "" {
-			terminal.DialogText = f.displayText(normalizeReportString(raw), terminalDialogLimit)
+			// The server's rules first, so that a formatting mark cannot hide a secret from the
+			// screening and the server's normalizing cannot rebuild it (issue 1931).
+			terminal.DialogText = f.displayText(screen.NormalizeDialogText(normalizeReportString(raw)), terminalDialogLimit)
 			if terminal.DialogText == "" {
 				terminal.DialogText = "[redacted]"
 			}

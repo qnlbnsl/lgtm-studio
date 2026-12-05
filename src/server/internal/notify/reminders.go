@@ -121,9 +121,10 @@ func counted(n int, noun string) string {
 
 // reminderEvent is the event that a reminder is made as: an approval when a permission request is
 // open and approvals are on, and otherwise a question when a question is open and questions are on.
-// A dialog at which an agent waits decides the event only when no open request does, as a question,
-// which is how the website shows it, or else as an approval (issue 1931, review round 1, finding 6).
-// With neither, no reminder is made.
+// A dialog at which an agent waits decides the event only when no request is open, as a question,
+// which is how the website shows it, or else as an approval (issue 1931, review rounds 1 and 2): an
+// open request whose event is off makes no reminder, with or without a dialog beside it. With
+// neither, no reminder is made.
 func reminderEvent(settings *lgtmv1.NotificationSettings, open openRequests) (lgtmv1.NotifyEvent, bool) {
 	approvals := eventOn(settings, lgtmv1.NotifyEvent_NOTIFY_EVENT_APPROVAL)
 	questions := eventOn(settings, lgtmv1.NotifyEvent_NOTIFY_EVENT_QUESTION)
@@ -132,6 +133,8 @@ func reminderEvent(settings *lgtmv1.NotificationSettings, open openRequests) (lg
 		return lgtmv1.NotifyEvent_NOTIFY_EVENT_APPROVAL, true
 	case open.questions && questions:
 		return lgtmv1.NotifyEvent_NOTIFY_EVENT_QUESTION, true
+	case open.requests > 0:
+		return 0, false
 	case open.dialogs > 0 && questions:
 		return lgtmv1.NotifyEvent_NOTIFY_EVENT_QUESTION, true
 	case open.dialogs > 0 && approvals:

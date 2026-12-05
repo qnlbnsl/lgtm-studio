@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"golang.org/x/sys/unix"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -206,6 +207,9 @@ func (s *nativeSession) reportScreen(state linkv1.AgentTerminalState, dialog str
 		return
 	}
 	r := s.r
+	if dialog != "" {
+		dialog = screen.NormalizeDialogText(dialog)
+	}
 	if dialog != "" && r.opts.Filter.Display != nil {
 		dialog = screenDialog(r.opts.Filter.Display, dialog)
 	}
@@ -436,21 +440,47 @@ func guardProcessAttrs(handoff guardHandoff) *unix.SysProcAttr {
 }
 
 // screenDialog screens the whole text of a dialog before it cuts it to the report's size, so that a
-// secret across the cut is found. The program wraps a long line over several rows, so a secret can
-// also be broken by a row's end: with the rows joined, without their spaces and the box's borders,
-// such a secret is whole, and a dialog that still holds one after the screening is withheld
-// (issue 1931).
+// secret across the cut is found. The text is normalized by the server's rules first
+// (screen.NormalizeDialogText). The program wraps a long line over several rows, and may mark the
+// wrap with a continuation sign inside its box, so a secret can also be broken by a row's end. The
+// rows are rebuilt as logical lines: joined without their spaces and the box's borders, once as
+// they are and once without one sign at a row's end, at a row's start, or both. A dialog whose
+// rebuilt lines still hold a secret after the screening cannot be shown safely, and its text is
+// withheld (issue 1931, review rounds 1 and 2).
 func screenDialog(display func(string, int) string, dialog string) string {
+	dialog = screen.NormalizeDialogText(dialog)
 	whole := display(dialog, math.MaxInt)
-	var joined strings.Builder
-	for row := range strings.SplitSeq(whole, "\n") {
-		joined.WriteString(strings.TrimFunc(row, func(r rune) bool { return unicode.IsSpace(r) || r >= 0x2500 && r <= 0x257f }))
-	}
-	if whole == "" || display(joined.String(), math.MaxInt) != joined.String() {
+	if whole == "" {
 		return keeperRedacted
+	}
+	for _, drop := range [][2]bool{{false, false}, {true, false}, {false, true}, {true, true}} {
+		joined := joinDialogRows(whole, drop[0], drop[1])
+		if display(joined, math.MaxInt) != joined {
+			return keeperRedacted
+		}
 	}
 	if dialog = display(dialog, screen.DialogLimit); dialog == "" {
 		return keeperRedacted
 	}
 	return dialog
+}
+
+// joinDialogRows joins a dialog's rows without the spaces and box borders at their edges. With
+// dropEnd, one sign that is neither a letter nor a digit is removed from the end of each row, and
+// with dropStart from the start of each row after the first, as a continuation sign would be.
+func joinDialogRows(text string, dropEnd, dropStart bool) string {
+	edge := func(r rune) bool { return unicode.IsSpace(r) || r >= 0x2500 && r <= 0x257f }
+	sign := func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }
+	var joined strings.Builder
+	for i, row := range strings.Split(text, "\n") {
+		row = strings.TrimFunc(row, edge)
+		if last, size := utf8.DecodeLastRuneInString(row); dropEnd && size > 0 && sign(last) {
+			row = strings.TrimFunc(row[:len(row)-size], edge)
+		}
+		if first, size := utf8.DecodeRuneInString(row); dropStart && i > 0 && size > 0 && sign(first) {
+			row = strings.TrimFunc(row[size:], edge)
+		}
+		joined.WriteString(row)
+	}
+	return joined.String()
 }

@@ -210,7 +210,7 @@ export function shownAgent(agent: Agent, record: AgentRecord | undefined): Agent
 function stateWord(record: AgentRecord | undefined, agent: Agent): string | null {
   if (!record) return null;
   if (record.stopping && !isFinal(record)) return tx('mission.state_word.stopping');
-  if (record.state === AgentState.FAILED && agent.role !== 'project-lead') return tx('server.agent_records.failed');
+  if (record.state === AgentState.FAILED && agent.role !== 'project-lead') return tx('mission.state_word.failed');
   // An idle agent with an open run of its own waits for tests (stage 2, part 11, rule 50).
   if (record.state === AgentState.IDLE) { const waiting = waitingWord({ id: agent.id, state: 'idle' }); if (waiting) return waiting; }
   return STATE_WORD[record.state] ?? null;
