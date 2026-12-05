@@ -220,7 +220,7 @@ func TestRunModeChangeStartsTheEarlierModeAgain(t *testing.T) {
 	}
 	startFailed(failing)
 	again, _ := interactiveStart(t, f, failing, 4)
-	f.requireMode(t, again, changeFailed, modeACP, causeStartFailed)
+	f.requireMode(t, again, changeFailed, modeACP, "The start in the new run mode errored.")
 	startFailed(again)
 	if state := storetest.Scalar[string](t, f.observer, "SELECT state FROM agents WHERE id = $1", again.agent); state != "failed" {
 		t.Fatalf("The agent is %s after both modes failed to start, want failed.", state)

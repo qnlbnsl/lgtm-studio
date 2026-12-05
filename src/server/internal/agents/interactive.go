@@ -34,7 +34,7 @@ const (
 const (
 	causeNotIdle      = "The program did not become idle."
 	causeCloseFailed  = "The earlier start did not close."
-	causeStartFailed  = "The start in the new run mode failed."
+	causeStartErrored = "The start in the new run mode errored."
 	causeSessionGone  = "The start in the new run mode did not continue the session."
 	causeCannotResume = "The agent could not start in the new run mode."
 )
@@ -384,7 +384,7 @@ UPDATE agents SET writer_closed = true, state = 'idle', active_turn = NULL, hold
 	}
 	c.closed, c.closing, c.stopID = true, false, nil
 	if c.replacement || startFailed {
-		cause := causeStartFailed
+		cause := causeStartErrored
 		if message != "" && len(message) <= 1024 {
 			cause = message
 		}
