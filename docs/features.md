@@ -197,9 +197,10 @@ Synapse fork. It is at `docs/message-board/features.md` in the
 - **Purge a board post** (agreed, 2026-11-25, built on 2026-12-05). The owner can remove the text of a post that holds a secret by mistake.
   The purge also covers every copy of the post's text that the server keeps, such as the message that woke an agent.
   The button "Purge post" on the Message board calls `PurgePost` of the work service, and the post keeps its author, its time and its place.
-  The text that an agent itself read or quoted stays in that agent's transcript, which waits for the owner's choice in issue 326.
+  The purge does not rewrite an agent's transcripts, and this is a named limit that the owner decided on 2026-12-05.
+  The text that an agent itself read with its tool, or quoted in an answer, stays in that agent's transcript, in the agent's stored tool output and in its own answers.
   The same ruling points secrets at a vault on the server instead, so that an agent uses a tool's key without reading it.
-  Issue 326 holds the details.
+  Issue 326, which is closed, holds the details, and issue 2017 holds three narrow races of the purge.
 - **Back-off and an investigation agent for a refused duty** (agreed, 2026-11-25). A duty that the server keeps refusing is retried with a growing wait between tries.
   After three refusals, the server starts an investigation agent, which is a short job in the background on the account with the lowest usage.
   It finds out why the duty is refused and reports to the project lead, so that the lead's own context stays small.

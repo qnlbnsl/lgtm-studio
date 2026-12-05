@@ -48,23 +48,6 @@ What must hold: the owner is told of this limit, or the website is reached only 
 Where: the listen address in `deploy/Caddyfile` and `src/server/internal/config/`.
 It does not block the move.
 
-## 326. A purged board post stays in the transcript of an agent that read it
-
-Found on 2026-11-03 while the board was planned. State: open, the purge is built on 2026-12-05, and the rest waits for the owner's choice.
-The owner purges a post with the button "Purge post" on the Message board, and the call is `PurgePost` of the work service.
-The server replaces the post's text with "The owner purged this post." in the post, in the messages, the waiting notices and the stored commands that woke agents, in the stored replies of `read_posts` and in the notification.
-The post keeps its author, its time and its place.
-The text that an agent itself read with its tool, or quoted in an answer, stays in that agent's transcript, in `thread_tool_outputs.output`, in `thread_items.tool_preview` and in the agent's own answers, and it waits for the owner's choice between naming this as a limit and a replacement on a best effort.
-The paired check `TestPartThreeAPurgePost` searches every column of the server's database and finds the text only in the agent's own record of its `read_posts` call.
-Three narrow races are open.
-First, `capture` in `src/server/internal/notify/notifier.go` can read a post's title before the purge and insert the notification after it.
-Second, by reading, `PurgePost` takes the lock of the project's own machine only, so a wake or a reply of `read_posts` that is on its way to an agent on a second machine is not fenced against the purge.
-Third, a notification that `claim` in `src/server/internal/notify/carriers.go` holds during the purge leaves with the old title, and `settle` can save an error that repeats it.
-Text that already reached an agent's machine, a carrier of notifications or a backup archive is outside the purge.
-What must hold: the owner chooses what happens to the transcript of an agent that read the post, and the three races are closed or named as limits.
-Where: `PurgePost` in `src/server/internal/board/purge_post.go`; `purgePostWakes` in `src/server/internal/agents/purge_post.go`; the table `thread_tool_outputs`, written in `src/server/internal/agents/output.go`; `src/server/internal/notify/`.
-It does not block the move.
-
 ## 516. Grok runs through Cursor only in its Fast mode
 
 Found on 2026-11-06 while an advisory board was set up. State: open, an upstream limit.
@@ -419,20 +402,17 @@ It does not block the move.
 
 ## 1929. A turn typed in the terminal can collide with a booked prompt of the keeper
 
-Found on 2026-12-04 by the review of item X1 of `docs/specs/2026-12-04-interactive-parity-design.md`. State: open, narrowed on 2026-12-05 after the merge of item X1 and again after the merge of part A of issue 1913.
+Found on 2026-12-04 by the review of item X1 of `docs/specs/2026-12-04-interactive-parity-design.md`. State: open, narrowed on 2026-12-05 after the merge of item X1, after the merge of part A of issue 1913, and after the merge of the delivery receipt.
 An interactive agent's terminal has no holder, so the owner can type and send a turn while the keeper holds a booked prompt that it has not submitted yet.
 Item X1 is merged, and the keeper now reports a turn that the owner typed as a turn of its own, which closed issue 1906.
 A booked prompt that the program has not taken when the owner's prompt arrives is displaced: it waits in `queued` and is typed when the owner's turn ends.
-Issue 1941 holds the limits of that wait.
-Since the merge of part A of issue 1913 the match no longer goes by the text alone, and `samePrompt` is gone.
-`observe` takes a prompt hook as the keeper's only when the keeper wrote its Return with no key of the owner since its typing began, and when the program named exactly the form that the keeper typed (`ownsPrompt` and `reportedAs`).
-The keeper knows the program's wrapped form of a paste, so its long prompts and a lead's opening input are its own, which closed issue 1968.
+The wait ends with the prompt's command, and the server then sends the message again when the owner's turn ends, as issue 1941 says.
+Since the merge of the delivery receipt on 2026-12-05, the keeper types each message after a marker line of its own, and a prompt hook is the keeper's only when its prompt has that marker line as its first line, for a delivery whose Return the keeper wrote.
+A prompt of the owner with exactly the keeper's text therefore stays the owner's, which closed issue 1993, and the keeper no longer models the program's form of a text, which closed issue 1999.
 A record of the transcript is matched by the program's prompt identifier when the turn and the record both carry one.
-A prompt that the keeper typed and cannot prove as its own opens a turn of the owner, and the server keeps the message waiting and sends it again as a possible repeat.
-Two cases are left. A prompt of the owner with exactly the keeper's text, whose hook arrives after the keeper's Return, is still taken for the keeper's prompt, which is issue 1993. A text whose form the keeper cannot tell is never confirmed, which is issue 1999.
-Issue 1992 holds the design that would close both.
+Two cases are left. An owner's prompt that the program runs in a queued turn of the keeper has no text on the server, which is issue 2013. A prompt hook that comes after the receipt's deadline shows the message as a prompt of the owner, which is issue 2014.
 What must hold: an owner's turn and a booked prompt each end as one turn, and a prompt shows once, as the message of its sender.
-Where: `observe`, `ownsPrompt`, `admitNativePrompt` and `deliverNative` in `src/client/internal/runner/interactive_session.go`; `reportedAs` in `src/client/internal/runner/interactive.go`.
+Where: `observe`, `admitNativePrompt`, `deliverNative` and `flushQueue` in `src/client/internal/runner/interactive_session.go`.
 It does not block the move, because the Agent Client Protocol mode stays the default.
 
 ## 1930. Three small limits left by the website fixes of 2026-12-04
@@ -515,18 +495,20 @@ What must hold: an expired stop leaves no marker, the wait for the input lock ha
 Where: `admitKept` in `src/client/internal/runner/keeper_client.go`; `keepMarkerFor` and `reserveIdleClose` in `src/client/internal/runner/native_close.go`; `RefuseInput` in `src/client/internal/terminal/agent_input.go`; `ownerBlank` in `src/client/internal/terminal/agent_screen.go`; `settleChangeStop` in `src/server/internal/agents/interactive.go`; `src/server/internal/agents/change_release.go`.
 It does not block the move, because the Agent Client Protocol mode stays the default.
 
-## 1941. A turn that the owner typed in the terminal has four limits on the server and in the keeper
+## 1941. A turn that the owner typed in the terminal has three limits on the server and in the keeper
 
 Found on 2026-12-05 at the merges of the transcript reader and of the second pass of the screen reader, items X1 and X3 of `docs/specs/2026-12-04-interactive-parity-design.md`. State: open.
 A turn that the owner typed carries a terminal turn identity and no turn number.
 `CancelTurn` names a turn by its number, so the website's cancel cannot name an owner's turn.
 A permission request in an owner's turn whose opening the server refused is dropped, because the server finds no turn for its terminal turn identity.
-A prompt of the keeper that waits behind an owner's turn waits only for the lifetime of its command, and is then reported as withheld.
 A goal that is cancelled before the keeper typed it makes `typeNativePrompt` return the expired error, and `runInteractive` then ends the agent with the reason "other".
-The first three are proven by unit tests only, and no paired check has a displaced prompt or a request in an owner's turn.
+The first two are proven by unit tests only, and no paired check has a request in an owner's turn.
+The merge of the delivery receipt on 2026-12-05 closed a fourth limit, a displaced prompt that waited only for the lifetime of its command.
+Such a prompt is still reported as withheld when its command ends, and the server now sends it again when the owner's turn ends, with the line of a possible repeat, as one more of its three sends.
+The keeper admits that newer dispatch of the same item, and the paired check `TestInteractiveWithheldMessageGoesOutAgain` covers it.
 Issue 1929 describes the collision of an owner's turn with a booked prompt.
-What must hold: the owner can cancel a turn that the owner typed, a request of such a turn reaches the owner, a displaced prompt is delivered when the owner's turn ends, a cancelled goal leaves the agent idle, and a paired check covers the displaced prompt.
-Where: `admitCancel` in `src/client/internal/runner/turn.go`; `validReportedTerminalTurn` in `src/client/internal/link/replay.go`; `src/server/internal/requests/apply.go`; `deliverNative` and `promptBegins` in `src/client/internal/runner/interactive_session.go`; `typeInitialGoal` and `typeNativePrompt` in `src/client/internal/runner/native_screen.go`.
+What must hold: the owner can cancel a turn that the owner typed, a request of such a turn reaches the owner, and a cancelled goal leaves the agent idle.
+Where: `admitCancel` in `src/client/internal/runner/turn.go`; `validReportedTerminalTurn` in `src/client/internal/link/replay.go`; `src/server/internal/requests/apply.go`; `typeInitialGoal` and `typeNativePrompt` in `src/client/internal/runner/native_screen.go`; `runInteractive` in `src/client/internal/runner/interactive_session.go`.
 It does not block the move, because the Agent Client Protocol mode stays the default.
 
 ## 1942. An interactive agent can show the chosen effort beside a model that was read from its terminal
@@ -1075,62 +1057,6 @@ What must hold: the default start of the mock server serves the builder at its d
 Where: `registerInteractiveSample` in `src/mock-server/src/interactive.ts`; `createEngine` in `src/mock-server/src/engine.ts`; `src/mock-server/src/serve.ts`; `src/frontend/e2e/terminal-dialog.spec.ts`.
 It does not block the move.
 
-## 1992. The keeper has no delivery receipt that is bound to the program's own prompt identifier
-
-Found on 2026-12-05 by the second review of part A of issue 1913, with the builder's account of the design. State: open.
-The program gives each prompt an identifier, which is `prompt_id` in the hooks and `promptId` in the transcript.
-The keeper learns it only after the fact, from a hook that may belong to another prompt.
-It therefore decides who submitted a prompt from the order of its own Return and the hooks, and from the prompt's text.
-Issues 1993, 1994 and 1995 are faults of that decision, and this entry holds the design point that would cure them.
-A receipt that is bound to the identifier needs four things.
-First, the keeper must learn the identifier of the prompt that it typed, not of the turn that runs. The hook of a queued prompt carries the running turn's identifier, so the binding can come only from the queued turn's own transcript record or from its second Stop.
-Second, the keeper must record its write of the Return and the program's first sign of that prompt in one order with the hooks, so that a delayed hook of the owner cannot match a write that has not happened.
-Third, a delivery may be settled as begun only when a hook or a record names that identifier, and a tool result may settle only the prompts that its turn's records name.
-Fourth, the link contract carries no such identifier and is frozen, so the client must keep the binding itself and report the existing outcomes from it.
-The server's waiting row, with its mark of a possible repeat, is the place where an unconfirmed prompt waits meanwhile.
-What must hold: a design decides the receipt, and the keeper then settles a delivery only on a receipt that names the prompt.
-Where: `observe`, `ownsPrompt` and `flushQueue` in `src/client/internal/runner/interactive_session.go`; `acceptPrompt` in `src/client/internal/runner/native_transcript_session.go`; `keepWithheldPrompt` in `src/server/internal/agents/steer.go`.
-It does not block the move, because the Agent Client Protocol mode stays the default.
-
-## 1993. A delayed prompt hook of the owner can take the credit for the keeper's Return
-
-Found on 2026-12-05 by the second review of part A of issue 1913, and confirmed by reading at the merge of part A. State: open.
-The owner submits in the terminal exactly the text of a message of the server that waits.
-The owner's prompt hook reaches the keeper only after the editor's quiet time, so the keeper sees an empty editor and types the message.
-`typeNativePrompt` sets `returned` on the turn in the step before the Return is written.
-The delayed hook then satisfies `ownsPrompt`, also when the keeper's Return is still pending or its write fails.
-The owner's submission is credited to the server's message, and the keeper's own prompt hook can then open a turn of the owner.
-The editor gate makes this rare: the keeper types only into an idle editor that stayed empty after the owner's last key.
-A different prompt of the owner that arrives during the pause before the Return also cannot stop the Return, because the last check of the turn is before the typing.
-What must hold: the keeper's receipt is bound to the program's own identifier of the submission, or to a successful write that is recorded in one order with the hooks, as issue 1992 describes.
-Where: `SubmitIfEmpty` in `src/client/internal/terminal/agent_screen.go`; `typeNativePrompt` in `src/client/internal/runner/native_screen.go`; `ownsPrompt` and `observe` in `src/client/internal/runner/interactive_session.go`.
-It does not block the move, because the Agent Client Protocol mode stays the default.
-
-## 1994. A waiting message of the server is reported as begun without proof that the program used it
-
-Found on 2026-12-05 by the second review of part A of issue 1913, and confirmed by reading at the merge of part A. State: open.
-A prompt of the keeper can wait in the program's queue behind a turn of the owner.
-After the owner's Stop, `endTurnLocked` opens the queued prompt as the next turn, and `flushQueue` reports that it began its turn.
-It does so also when no transcript record, no tool hook and no Stop of the queued turn arrived.
-`promptBegins` reports the beginning of a dispatched message in the step before the Return, so a cancel or a failed write after it settles a message that the program never used.
-`deliveredInTurn` moves the whole queue into the running turn at a tool result, before the keeper knows which prompts that result carried.
-In each case the server can drop the waiting row of a message that the program did not use.
-What must hold: a prompt is settled as begun only on evidence of that prompt, such as its own record or its own identifier in a hook, as issue 1992 describes.
-Where: `flushQueue`, `endTurnLocked`, `promptBegins` and `deliveredInTurn` in `src/client/internal/runner/interactive_session.go`; `finishTranscriptOnExit` in `src/client/internal/runner/native_transcript_session.go`; `ApplyMessageDelivered` in `src/server/internal/agents/steer.go`.
-It does not block the move, because the Agent Client Protocol mode stays the default.
-
-## 1995. A queued prompt has no program identifier of its own in the keeper
-
-Found on 2026-12-05 by the second review of part A of issue 1913, and confirmed by reading at the merge of part A. State: open.
-The program's hook for a prompt that it queues carries the prompt identifier of the turn that runs.
-`observe` therefore keeps no identifier for a queued turn, and the transcript reader matches that turn by its text.
-When two turns hold the same text, a record of the other turn can hold the transcript back, or it can become the queued turn's prompt record.
-A record that matches nothing passes after the hold time, so an answer or a tool record of the earlier turn can be filed under the new turn.
-The second Stop carries the new identifier, and the keeper does not read it.
-What must hold: the turn that opens from the queue is bound to the program's new identifier from the transcript and from the second Stop, and the earlier turn is flushed at that boundary.
-Where: `observe` in `src/client/internal/runner/interactive_session.go`; `readTranscriptHook`, `acceptPrompt` and `flushTranscriptEnd` in `src/client/internal/runner/native_transcript_session.go`.
-It does not block the move, because the Agent Client Protocol mode stays the default.
-
 ## 1996. An early Escape or Ctrl+C of the owner can leave the next prompt on the cancelled turn
 
 Found on 2026-12-05 by the second review of part A of issue 1913, and confirmed by reading at the merge of part A. State: open.
@@ -1166,23 +1092,12 @@ Found on 2026-12-05 by the second review of part A of issue 1913, and confirmed 
 When a prompt hook arrives in that pause, the step before the Return returns `errNativeExitStopped`, and the Return is not written.
 The typed `/exit` stays in the input box, and the input box returns to the owner.
 The owner's next Enter then closes the session.
-The same primitive leaves the text of a message of the server in the input box when its step before the Return fails.
 Issue 1914 named this point for a run with the real program, before part A changed the close.
+Since the merge of the delivery receipt on 2026-12-05, a message of the server whose Return the keeper abandons, because of a cancellation or the end of the attempt or of the command's validity, is marked for the restore rule, which erases the paste.
+A message whose command's context ends during the pause before the Return still stays in the input box, because that path marks nothing for the restore rule.
+Issue 2008 holds the paste of a delivery whose receipt expired.
 What must hold: the keeper clears what it typed, under its input revision, before the input box returns to the owner, or the typing and the Return of a command are one step for the guard.
-Where: `submit` in `src/client/internal/terminal/agent_screen.go`; `typeExit` in `src/client/internal/runner/interactive_session.go`; `src/client/internal/runner/native_close.go`.
-It does not block the move, because the Agent Client Protocol mode stays the default.
-
-## 1999. A message whose form the keeper cannot tell is sent again and runs a turn each time
-
-Found on 2026-12-05 by the builder of part A of issue 1913, and confirmed by reading at the merge of part A. State: open.
-The keeper confirms a typed prompt only when the program names exactly the form that the keeper expects.
-For some texts the keeper cannot tell that form, and `reportedAs` then never matches.
-The known cases are these. A character outside the scripts that `nativeKnownRune` names stands where it could decide whether a tag named `pasted_content` is complete. A short paste names `ultraplan`, which the program also wraps. The program changes a text in another way that the keeper does not model.
-The program runs such a prompt as a turn, and the keeper reports that turn as a turn of the owner.
-The keeper reports the message as withheld, and the server sends it again with the line of a possible repeat.
-The next delivery is not confirmed either, so the message runs a turn each time and is never settled.
-What must hold: a message that was delivered without a confirmation is sent again a bounded number of times and then shown to the owner, or the keeper learns the prompt's identity from the program, as issue 1992 describes.
-Where: `nativeEscapeTags` and `reportedAs` in `src/client/internal/runner/interactive.go`; `endTurnLocked` in `src/client/internal/runner/interactive_session.go`; `keepWithheldPrompt` in `src/server/internal/agents/steer.go`; `releaseWaiting` in `src/server/internal/agents/send_now.go`.
+Where: `submit` in `src/client/internal/terminal/agent_screen.go`; `typeExit` in `src/client/internal/runner/interactive_session.go`; `submit` in `typeNativePrompt` in `src/client/internal/runner/native_screen.go`; `src/client/internal/runner/native_close.go`.
 It does not block the move, because the Agent Client Protocol mode stays the default.
 
 ## 2000. The check of the real program has gaps in its isolation through launch and cleanup
@@ -1274,6 +1189,148 @@ The values are equal today, so nothing is wrong on screen.
 A change of wording in one entry, or a second language, would break these comparisons and addresses without any error.
 What must hold: code compares and addresses by identifiers, and catalog texts are only shown.
 Where: `src/frontend/src/screens/workflow.tsx`; `src/frontend/src/screens/service.tsx`; `src/frontend/src/screens/design.tsx`.
+It does not block the move.
+
+## 2007. A carried message that an automatic resume queues again as a notice starts a fresh budget of three sends
+
+Found on 2026-12-05 by the second review of the delivery receipt. State: open.
+The server sends a message to an interactive agent at most three times, and it counts the sends in the column `sends` of `agent_waiting_messages`.
+An automatic resume carries a waiting message in the opening goal, or, when the message does not fit beside the restart message, queues it again as a notice in `agent_waiting_notices`.
+That table has no count of sends, and the notice later becomes a new message whose waiting row starts with no send counted.
+A message that went out twice before the client died can therefore go out up to five times.
+What must hold: the budget of three sends holds for a message that an automatic resume queues again as a notice.
+Where: `settleCarriedMessages` in `src/server/internal/agents/resume.go`; `deliverNotice` in `src/server/internal/agents/sweep.go`; `src/server/internal/agents/steer.go`.
+It does not block the move, because the Agent Client Protocol mode stays the default.
+
+## 2008. A delivery whose receipt expired leaves its paste in the program's editor
+
+Found on 2026-12-05 by the second review of the delivery receipt. State: open.
+`expireReceipt` withholds a delivery that no prompt hook named within ten seconds of the keeper's Return.
+It marks nothing for the restore rule, unlike the path that abandons a Return.
+When the program ignored the Return, the paste with the marker line therefore stays in the editor.
+Every later delivery of the keeper, also the server's next send of the same message, then waits for an empty editor until its command expires.
+When the owner presses Enter, the program runs the old paste as the owner's prompt.
+What must hold: the keeper erases the paste of a delivery whose receipt expired, under the rule that erases an abandoned paste.
+Where: `expireReceipt` in `src/client/internal/runner/interactive_session.go`; `clearNativeRestore` and `typeNativePrompt` in `src/client/internal/runner/native_screen.go`.
+It does not block the move, because the Agent Client Protocol mode stays the default.
+
+## 2009. The keeper's list of ended prompt identifiers survives a clear, so the first turn after a clear can stay open
+
+Found on 2026-12-05 by the second review of the delivery receipt, and seen at its merge. State: open.
+The keeper remembers the program's identifiers of the last 64 ended prompts, and a Stop that names one of them ends nothing.
+A clear of the conversation does not empty that list.
+The Go stand-in starts the new session's identifiers again at 1, so after a clear its first turn can carry an identifier that the list holds, and the keeper then never ends that turn.
+The paired check `TestInteractiveTerminalAnswerAndClear` asserts only that the shell command's answer appears after the clear, and the review found that it can pass with an agent that stays working.
+At the merge into the trial branch the check failed twice, in the run of the paired checks and alone, with the agent working and no answer of the shell command in the thread.
+A copy of the merged tree whose `endForClear` also empties the list passed the check once.
+The real program's identifier is probably unique for each prompt, and the runs do not show its form.
+The unit test `TestNativeLateStopAndClearEndNoLaterTurn` already asserts that a clear ends the running turn as cancelled.
+What must hold: a clear empties the list of ended identifiers or keys it by session, and the paired check waits for the agent to be idle after the shell command's answer.
+Where: `endForClear` in `src/client/internal/runner/native_transcript_session.go`; `endedLocked` and `stopNamesTurn` in `src/client/internal/runner/interactive_session.go`; `src/linktest/testdata/stand-in/native.go` and `native_transcript.go`; `src/linktest/interactive_terminal_answer_test.go`.
+It does not block the move, because the Agent Client Protocol mode stays the default.
+
+## 2010. The stand-in's slow-hook mode forces an order of hooks that the runs do not show
+
+Found on 2026-12-05 by the second review of the delivery receipt. State: open.
+In the mode "slow-hook", the Go stand-in runs a late prompt hook while it holds the lock of its hooks, so the hook of a prompt that the program queued meanwhile waits behind it.
+Nothing in the runs of the real program says that a queued prompt's hook waits for an earlier hook.
+When a queued hook overtakes a late idle hook of the owner, the keeper can take the queued delivery as received at idle, report it as the beginning of a turn under the owner's identifier, and end it with the owner's Stop and answer.
+No paired check can show this order, because the stand-in never produces it.
+What must hold: the stand-in can run a late hook without holding back later hooks, and the keeper takes a hook whose identifier names an ended or a running turn as the hook of a queued prompt, not as a receipt at idle.
+Where: `runLate` in `src/linktest/testdata/stand-in/native_hooks.go`; `src/linktest/testdata/stand-in/native_mode.go`; `observe` in `src/client/internal/runner/interactive_session.go`.
+It does not block the move, because the Agent Client Protocol mode stays the default.
+
+## 2011. An agent that writes its own transcript can make a queued delivery count as steered
+
+Found on 2026-12-05 by the second review of the delivery receipt, by reading. State: open.
+A queued delivery of the keeper counts as steered into the running turn when its queued hook arrived, a `PostToolUse` hook came after the keeper's Return, and a `queued_command` record of the transcript names its marker.
+The transcript lies in a folder that the agent can write, and the program's record of the queue holds the marker.
+An agent can therefore append a `queued_command` record with the marker and then run any tool.
+The keeper then reports the delivery as steered, and the server deletes its waiting row.
+The program later runs the delivery as a queued turn of its own, the keeper has no turn open for it, and that turn's output and Stop are dropped while the server shows the agent idle.
+The agent gains no permission, because its requests still fall to the program's own dialog.
+What must hold: the program's own evidence that the agent cannot write decides whether a queued delivery was steered, or the penetration test settles the point together with issue 1928.
+Where: `absorbQueued` and `toolResultArrived` in `src/client/internal/runner/interactive_session.go`; `drainTranscript` in `src/client/internal/runner/native_transcript_session.go`.
+It does not block the move, because the Agent Client Protocol mode stays the default.
+
+## 2012. Held records of queued prompts are never cleared, and after eight stale ones a true record is dropped
+
+Found on 2026-12-05 by the second review of the delivery receipt. State: open.
+The keeper holds a transcript record of a queued prompt that no queued prompt matches yet, up to eight of them, and applies the held records again after each hook.
+`endTurnLocked` does not empty the held records.
+A record of an owner's queued prompt whose text differs from its hook's text, for example because of a paste wrapper or an image, is therefore held for the life of the session.
+After eight such records, a later record of a keeper's delivery that comes before its `PostToolUse` hook is dropped.
+The delivery then stays waiting in the program's queue in the keeper's view, opens as a queued turn at the Stop, and that turn waits with no end.
+What must hold: the held records end with their turn, and a record of a keeper's delivery is never dropped because of stale records.
+Where: `absorbQueued`, `reconcileAttachments` and `endTurnLocked` in `src/client/internal/runner/interactive_session.go`.
+It does not block the move, because the Agent Client Protocol mode stays the default.
+
+## 2013. An owner's prompt that joins a keeper's queued turn has no text on the server
+
+Found on 2026-12-05 by the builder of the delivery receipt. State: open.
+The pinned program runs every queued prompt in one turn after the Stop.
+When a queued delivery of the keeper opens that turn and a queued prompt of the owner runs in it too, the owner's prompt ends with the turn and opens no turn of its own.
+The owner's text reaches the program, and the server's thread does not show it.
+This was true before the delivery receipt.
+What must hold: an owner's prompt that the program runs in a queued turn of the keeper is stored in the thread.
+Where: `endTurnLocked` and `flushQueue` in `src/client/internal/runner/interactive_session.go`; `openTranscriptTurn` and `acceptPrompt` in `src/client/internal/runner/native_transcript_session.go`.
+It does not block the move, because the Agent Client Protocol mode stays the default.
+
+## 2014. A prompt hook after the receipt's deadline is taken as the owner's, and the program runs the message twice
+
+Found on 2026-12-05 by the builder of the delivery receipt, and confirmed by the second review. State: open.
+The keeper withholds a delivery that no prompt hook named within ten seconds of its Return.
+A prompt hook that names the marker of that delivery later is no receipt, so the keeper opens a turn of the owner whose text begins with the marker line.
+The server meanwhile sends the message again with the line of a possible repeat, so the program runs the message twice.
+The runs of the real program show the prompt hook 0.03 to 0.06 seconds after Enter, so the case needs a hook that is late by seconds.
+What must hold: a late hook that names the marker of a withheld delivery is not shown as a prompt of the owner, and the server does not send a message again that the program ran.
+Where: `observe` and `expireReceipt` in `src/client/internal/runner/interactive_session.go`; `keepWithheldPrompt` in `src/server/internal/agents/steer.go`.
+It does not block the move, because the Agent Client Protocol mode stays the default.
+
+## 2015. A message steered into a later turn of the owner stays under its own item number
+
+Found on 2026-12-05 by the builder of the delivery receipt. State: open.
+When a turn of the owner takes a message of the server, the server records the message's delivery as steered and keeps the running turn active.
+The message stays under its own item number in the thread.
+A thread item's turn cannot be later than its number, through the constraint `thread_items_counters`, so the thread does not show the message inside the owner's turn that took it.
+What must hold: the thread shows a steered message inside the turn that took it, or says in which turn it was taken.
+Where: `settleSteeredPrompt` in `src/server/internal/agents/steer.go`; the constraint `thread_items_counters` in `src/server/internal/agents/migrations/0001_agents.sql`.
+It does not block the move, because the Agent Client Protocol mode stays the default.
+
+## 2016. An undelivered message has no bell entry and no retry
+
+Found on 2026-12-05 by the builder of the delivery receipt. State: open.
+The owner decided on 2026-11-28 that an unanswered sent command errors and shows on the bell with a retry.
+That entry exists only for a machine's scan and restart commands, through `FailedClientRequestKind` in `src/contracts/proto/lgtm/v1/clients.proto`.
+A message to an interactive agent whose three sends are spent is settled as not delivered, and the thread shows the note "This message did not reach the agent."
+Nothing reaches the bell, and the owner cannot send the message again from there.
+The missing piece is a kind of failed request for a message, which the server records when it settles a message as not delivered, and which the bell's existing retry sends again as a new message with the same text.
+What must hold: a message that the server settles as not delivered shows on the bell as errored, with a retry that sends its text again.
+Where: `FailedClientRequestKind` in `src/contracts/proto/lgtm/v1/clients.proto`; the settlement as not delivered in `src/server/internal/agents/steer.go`; the bell in `src/frontend/src/app.tsx`; `docs/specs/2026-11-28-server-authority-on-history-design.md`.
+It does not block the move.
+
+## 2017. Three narrow races of the purge of a board post are open
+
+Found on 2026-11-03 while the board was planned, as part of issue 326, and kept as an entry of its own on 2026-12-05. State: open.
+The owner decided on 2026-12-05 that the purge does not rewrite an agent's transcripts, and issue 326 is closed with that limit.
+Three narrow races of the purge remain.
+First, `capture` in `src/server/internal/notify/notifier.go` can read a post's title before the purge and insert the notification after it.
+Second, by reading, `PurgePost` takes the lock of the project's own machine only, so a wake or a reply of `read_posts` that is on its way to an agent on a second machine is not fenced against the purge.
+Third, a notification that `claim` in `src/server/internal/notify/carriers.go` holds during the purge leaves with the old title, and `settle` can save an error that repeats it.
+What must hold: the three races are closed or named as limits.
+Where: `PurgePost` in `src/server/internal/board/purge_post.go`; `purgePostWakes` in `src/server/internal/agents/purge_post.go`; `src/server/internal/notify/`.
+It does not block the move.
+
+## 2018. Seven checks of the server's composed tests fail, because their fixture reports a new repository with no attachment mark
+
+Found on 2026-12-05 at the merge of the delivery receipt, by the unit tests of the server. State: open.
+Seven tests of `src/server/servertest` fail on the trial branch, also on the tree before that merge: `TestLimitsProjectStart`, `TestLimitsAgentTurn`, `TestLimitsAgentStopAndSweep`, `TestSprintFiveLinkFrameBudgets`, `TestServerLinkRevisionThreeWiring`, `TestServerLinkRevisionThreeFeedBudget` and `TestServerLinkRevisionThreeRepositoryRoot`.
+Each fails alone as well, so the failure is not one of timing.
+Their fixture creates a repository through a `RepositoryMade` report whose `FolderFacts` carries no attachment mark.
+Since the merge of issue 1718, the server refuses such a creation with `folder_not_marked`, and the call returns "The machine could not mark the folder as attached."
+The tests then stop at "The probe repository was not created.", "A backlog repository was not created." or "The correlated creation report did not return the saved repository and folder."
+What must hold: the fixture of these tests reports a new repository with an attachment mark, as the client does, and the seven tests pass.
+Where: `createProbeRepository` and the creations of `TestServerLinkRevisionThreeFeedBudget` and `TestServerLinkRevisionThreeRepositoryRoot` in `src/server/servertest/link_v3_test.go`; `src/server/servertest/limits_test.go`; `src/server/internal/projects/repository_reports.go`.
 It does not block the move.
 
 ## Waits for the owner
@@ -1433,16 +1490,20 @@ Grep, Glob and LS are no longer gated as tools, because the pinned program does 
 The checker of part B observed each of these points once on the pinned program 2.1.331, against a local substitute of the model and with no sign-in.
 Issues 1969 to 1975 hold what the merge of part B left open.
 Part A of the fixes was merged into the trial branch on 2026-12-05, in the merge commit `43bf8e58`. It covers the keeper's prompts, the turns and the close.
-The keeper knows its own prompt in the form that the program names: as it was typed, or wrapped as a pasted block when it holds more than two line breaks or more than 800 characters.
-A prompt hook counts as the keeper's only after the keeper wrote its Return with no key of the owner since the typing began.
-A prompt that the owner or the keeper submits during a turn is queued and ends no turn. A tool result delivers it inside the turn, and otherwise it runs as a turn of its own after the Stop.
-The keeper types the line `Message:` before a message whose first character after white space is `!` or `/`. It first drops the invisible characters that the program's editor drops, so a message never runs as a shell command or as a command of the program.
+A prompt that the owner or the keeper submits during a turn is queued and ends no turn. A tool result delivers it inside the turn, and otherwise every queued prompt runs in one turn after the Stop.
 The close discards unsent text with Ctrl+C and then types `/exit`, also during a turn, and it uses no Escape.
 The screen counts a state only when two readings at least 100 milliseconds apart show it.
-A message that the program did not show to have used is reported as withheld. The server keeps it waiting and sends it again with the line of a possible repeat, through the column `repeat` of migration 32 of the part agents.
 A message that is steered into a turn whose Stop arrived stays with the server.
-The check of the real program is in `scripts/real-program-check/`. Seven of its checks ran once on the merged tree with no failure, in a namespace that holds only loopback and with no sign-in.
-Issues 1992 to 2002 hold what the two reviews of part A and its merge left open, and issue 1975 holds the check of the keeper's own typing code.
+The delivery receipt of issue 1992 was merged into the trial branch on 2026-12-05, in the merge commit `71edd028`, and it replaces part A's way of knowing the keeper's prompts.
+Every message that the keeper types begins with a marker line of `[lgtm ` with eight hexadecimal digits and `]`, which is new for each typing, and the message's text follows on the next line.
+A delivery is settled only on its receipt, which is the program's prompt hook whose prompt has that marker line as its first line, for a delivery whose Return the keeper wrote.
+A transcript record only corroborates the hook of a queued delivery.
+The marker line also keeps a message that begins with `!` or `/` an ordinary prompt, so the first line `Message:` is gone, and the keeper no longer models the program's escaping and wrapping of a paste.
+A delivery that no hook names within ten seconds of its Return is withheld, and an opening goal without a receipt ends its start as timed out.
+The server keeps a withheld message waiting and sends it again with the line of a possible repeat.
+It sends a message at most three times, counted in the column `sends` that migration 33 of the part agents adds, and it then settles the message as not delivered with a note in the thread.
+The check of the real program is in `scripts/real-program-check/`. All 43 of its checks ran once on the tree of the merge of the delivery receipt with no failure, among them `keeper_forms`, `keeper_receipt` and `receipt_probe`, in a namespace that holds only loopback and with no sign-in.
+Issues 1996 to 1998, 2000 to 2002 and 2007 to 2016 hold what the reviews of part A and of the delivery receipt left open, and issue 1975 holds the check of the keeper's own typing code.
 Question 1 of the document shows that the program reads no instruction file under empty setting sources, which is the interactive half of issue 1935.
 Four small points need a sign-in: what the mode `auto` asks, a compaction with a real summary, the real shape of usage and of thinking blocks in the transcript, and the tools and skills that depend on the account.
 What is left of this issue is the four points that need a sign-in and the one check on the host.
