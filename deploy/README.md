@@ -102,6 +102,16 @@ Manual policy administration uses the protected local administrator response
 at `admin/init-response.json` within the state directory. Keep its contents
 out of logs, shell history, and server mounts.
 
+## Keep the website administration key
+
+The launcher keeps the website administration key in the file
+`website-admin.key` in the state directory, beside `web-root.crt`. The first
+full start creates the key, readable only by its owner. The launcher gives the
+server the digest of the key, never the key itself. At each start, the launcher
+uses the key to apply the saved website listener settings. The user service of
+`deploy/stack-service.sh` keeps its key beside its settings file instead. Keep
+the key with the state directory.
+
 ## Rebuild an unfinished disposable installation
 
 Confirm the Compose project and its state directory before deleting any

@@ -592,9 +592,18 @@ s4_selected_settings() {
         ${LGTM_WEB_HTTPS_PORT:-} == "$s4_https_port" &&
         -n ${s4_display:-} && ${LGTM_DISPLAY_PORTS:-} == "$s4_display" &&
         -z ${COMPOSE_PROFILES:-}${COMPOSE_REMOVE_ORPHANS:-}${COMPOSE_IGNORE_ORPHANS:-} &&
-        -z ${LGTM_WEBSITE_ADMIN_FILE:-}${LGTM_WEBSITE_PUBLISHED_PORT:-} &&
+        -z ${LGTM_WEBSITE_PUBLISHED_PORT:-} &&
         -z ${COMPOSE_COMPATIBILITY:-}${COMPOSE_CONVERT_WINDOWS_PATHS:-} ]] &&
-        s4_same_config
+        s4_website_admin && s4_same_config
+}
+
+# The launcher keeps the website administration key in the fixture's state folder and gives the
+# server the digest of that key. Before the launcher has prepared it, neither setting is present.
+s4_website_admin() {
+    local key=$s4_state/website-admin.key digest
+    [[ -n ${LGTM_WEBSITE_ADMIN_FILE:-}${LGTM_WEBSITE_ADMIN_DIGEST:-} ]] || return 0
+    [[ ${LGTM_WEBSITE_ADMIN_FILE:-} == "$key" && -f $key && ! -L $key && -O $key ]] &&
+        digest=$(sha256sum <"$key") && [[ ${LGTM_WEBSITE_ADMIN_DIGEST:-} == "${digest%% *}" ]]
 }
 
 # The wave 1 password check temporarily removes one server environment value.
