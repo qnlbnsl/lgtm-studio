@@ -107,6 +107,7 @@ func (t *nativeTranscriptTail) accept(line []byte, visit func(nativeTranscriptRe
 	if json.Unmarshal(line, &record) != nil || record.Kind == "" {
 		return true
 	}
+	record.fingerprint = key
 	if !visit(record) {
 		return false
 	}
@@ -157,18 +158,19 @@ func (t *nativeTranscriptTail) useHookPath(path, session string) {
 }
 
 type nativeTranscriptRecord struct {
-	Kind       string          `json:"type"`
-	Subtype    string          `json:"subtype"`
-	ID         string          `json:"uuid"`
-	Session    string          `json:"sessionId"`
-	At         time.Time       `json:"timestamp"`
-	Mode       string          `json:"permissionMode"`
-	Sidechain  bool            `json:"isSidechain"`
-	Meta       bool            `json:"isMeta"`
-	Summary    bool            `json:"isCompactSummary"`
-	APIError   bool            `json:"isApiErrorMessage"`
-	ToolResult json.RawMessage `json:"toolUseResult"`
-	Message    struct {
+	fingerprint [sha256.Size]byte
+	Kind        string          `json:"type"`
+	Subtype     string          `json:"subtype"`
+	ID          string          `json:"uuid"`
+	Session     string          `json:"sessionId"`
+	At          time.Time       `json:"timestamp"`
+	Mode        string          `json:"permissionMode"`
+	Sidechain   bool            `json:"isSidechain"`
+	Meta        bool            `json:"isMeta"`
+	Summary     bool            `json:"isCompactSummary"`
+	APIError    bool            `json:"isApiErrorMessage"`
+	ToolResult  json.RawMessage `json:"toolUseResult"`
+	Message     struct {
 		ID         string            `json:"id"`
 		Model      string            `json:"model"`
 		StopReason string            `json:"stop_reason"`
@@ -190,6 +192,7 @@ type nativeContent struct {
 	CallID string          `json:"tool_use_id"`
 	Name   string          `json:"name"`
 	Text   string          `json:"text"`
+	Input  json.RawMessage `json:"input"`
 	Output json.RawMessage `json:"content"`
 	Failed bool            `json:"is_error"`
 }

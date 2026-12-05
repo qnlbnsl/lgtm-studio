@@ -17,6 +17,7 @@ import (
 
 const nativeTranscriptSettle = 300 * time.Millisecond
 const nativeTranscriptFlushLimit = 2 * time.Second
+const nativeTranscriptPromptHold = 2 * time.Second
 
 // nativeTranscript belongs to the hook reader. The same lock protects its drain on cancellation.
 type nativeTranscript struct {
@@ -29,6 +30,10 @@ type nativeTranscript struct {
 	context    contextReading
 	statusHash [sha256.Size]byte
 	end        *nativeTranscriptEnd
+	nextPrompt string
+	heldPrompt [sha256.Size]byte
+	heldSince  time.Time
+	lateAnswer string
 }
 
 type nativeTranscriptEnd struct {
@@ -59,11 +64,8 @@ func prepareClaudeTranscript(plan *nativePlan) *nativeTranscript {
 }
 
 type nativeTranscriptHook struct {
-	Event      string `json:"hook_event_name"`
-	Session    string `json:"session_id"`
 	Path       string `json:"transcript_path"`
 	Model      string `json:"model"`
-	ToModel    string `json:"to_model"`
 	Mode       string `json:"permission_mode"`
 	Failure    string `json:"error"`
 	Detail     string `json:"error_details"`
@@ -88,6 +90,9 @@ func (s *nativeSession) readTranscriptHook(line []byte, signal nativeSignal) {
 		return
 	}
 	t.tail.useHookPath(hook.Path, s.id)
+	if signal.kind == nativeSignalPrompt {
+		t.nextPrompt = signal.prompt
+	}
 	if signal.kind == nativeSignalPrompt || signal.kind == nativeSignalEnding {
 		s.flushTranscriptEnd(true)
 	}
@@ -98,9 +103,7 @@ func (s *nativeSession) readTranscriptHook(line []byte, signal nativeSignal) {
 	default:
 		s.observe(signal)
 	}
-	if hook.Event == "PostModelSwitch" && hook.ToModel != "" {
-		hook.Model = hook.ToModel
-	}
+	t.nextPrompt = ""
 	turn := s.currentTranscriptTurn()
 	s.transcriptProgress(turn, hook.Model, hook.Effort.Level, hook.Mode, true)
 	if signal.kind == nativeSignalPrompt || signal.kind == nativeSignalIdle || signal.kind == nativeSignalFailed {
@@ -126,26 +129,30 @@ func (s *nativeSession) currentTranscriptTurn() *nativeTurn {
 	return nil
 }
 
-func (s *nativeSession) drainTranscript(turn *nativeTurn) {
+// drainTranscript reports whether a possible turn boundary is still being held.
+func (s *nativeSession) drainTranscript(turn *nativeTurn) bool {
 	t := s.transcript
 	if t == nil {
-		return
+		return false
 	}
-	found, interrupted := false, false
+	found, interrupted, held := false, false, false
 	t.tail.scan(func(record nativeTranscriptRecord) bool {
 		if record.Sidechain || record.Session != "" && record.Session != s.id ||
 			!record.At.IsZero() && record.At.Before(t.started) {
 			return true
 		}
 		blocks := nativeContentBlocks(record.Message.Content)
-		prompt := record.prompt(blocks)
-		if prompt != "" {
-			if turn == nil || turn.transcript.promptSeen {
-				return false
-			}
-			// A transcript can expand a submitted prompt before saving it. The hook supplies
-			// the original wording, and the first user entry supplies the transcript boundary.
-			turn.transcript.promptSeen = true
+		if prompt := record.prompt(blocks); prompt != "" &&
+			!t.acceptPrompt(turn, prompt, record.fingerprint) {
+			held = true
+			return false
+		}
+		if t.lateAnswer != "" && record.Kind == "assistant" &&
+			strings.TrimSpace(nativeContentText(blocks)) == t.lateAnswer {
+			// The Stop hook already supplied this answer. A later prompt hook can
+			// arrive before the late record has been read from the previous turn.
+			t.lateAnswer = ""
+			return true
 		}
 		found = true
 		model := ""
@@ -181,6 +188,24 @@ func (s *nativeSession) drainTranscript(turn *nativeTurn) {
 			s.observe(nativeSignal{kind: nativeSignalIdle, session: s.id})
 		}
 	}
+	return held
+}
+
+func (t *nativeTranscript) acceptPrompt(turn *nativeTurn, prompt string, key [sha256.Size]byte) bool {
+	if turn != nil && !turn.transcript.promptSeen && samePrompt(turn.text, prompt) {
+		turn.transcript.promptSeen = true
+		t.heldSince, t.lateAnswer = time.Time{}, ""
+		return true
+	}
+	if t.nextPrompt != "" && samePrompt(t.nextPrompt, prompt) {
+		return false
+	}
+	// A user record can be a boundary whose hook has not arrived yet. An expanded
+	// prompt or other unannounced record still has to progress after the hold.
+	if t.heldSince.IsZero() || t.heldPrompt != key {
+		t.heldPrompt, t.heldSince = key, time.Now()
+	}
+	return time.Since(t.heldSince) >= nativeTranscriptPromptHold
 }
 
 func (s *nativeSession) flushTranscriptEnd(force bool) {
@@ -189,8 +214,8 @@ func (s *nativeSession) flushTranscriptEnd(force bool) {
 		return
 	}
 	end, turn := t.end, s.currentTranscriptTurn()
-	if turn != nil {
-		s.drainTranscript(turn)
+	if turn != nil && s.drainTranscript(turn) && !force {
+		return
 	}
 	if !force && time.Since(end.at) < nativeTranscriptSettle {
 		return
@@ -201,9 +226,14 @@ func (s *nativeSession) flushTranscriptEnd(force bool) {
 		if !force && time.Since(end.at) < nativeTranscriptFlushLimit {
 			return
 		}
-		if turn.transcript.lastAnswer == "" {
-			s.transcriptText(turn, answer)
+		t.lateAnswer = answer
+		// Keep any beginning that the transcript already supplied. Other
+		// assistant text, such as a preamble before a tool call, is separate.
+		remainder := answer
+		if sender := turn.transcript.sender; sender != nil && (sender.item != "" || len(sender.raw) != 0) {
+			remainder = strings.TrimPrefix(answer, strings.TrimSpace(turn.transcript.lastAnswer))
 		}
+		s.transcriptText(turn, remainder)
 	}
 	if turn != nil && end.signal.kind == nativeSignalFailed {
 		if end.hook.Detail != "" {
