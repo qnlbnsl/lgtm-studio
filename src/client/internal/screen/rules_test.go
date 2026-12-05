@@ -32,6 +32,9 @@ func TestClaudeRulesOnRecordedScreens(t *testing.T) {
 		{name: "working", state: Working, input: Empty},
 		{name: "cancelled", state: Idle, input: Occupied},
 		{name: "model", overlay: true},
+		{name: "model-switch", overlay: true},
+		{name: "permission-proceed", state: Waiting, dialog: "Do you want to proceed?"},
+		{name: "exit-plan", state: Waiting, dialog: "Exit plan mode?"},
 		{name: "dialog", state: Waiting, dialog: "Quick safety check: Is this a project you created or one you trust?"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
