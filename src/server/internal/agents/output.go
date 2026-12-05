@@ -1,6 +1,7 @@
 package agents
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"log/slog"
@@ -467,6 +468,12 @@ func ResolveTerminalTurnEnded(ctx context.Context, tx *store.Tx, machineID strin
 
 // applyTerminalProgress refreshes the stall clock only for the active turn. Settings can change
 // while the terminal is idle, when an observation changes the agent without moving that clock.
+//
+// A model or an effort that the keeper read back is an observation of the start: it is saved
+// beside the chosen value, which every start of the agent carries. It also becomes the chosen
+// value when the description of the agent's harness offers it, as SetAgentChoices requires of a
+// choice, so that it survives a change to the ACP mode. The mode of the program is saved as it
+// is, because no start carries it.
 func applyTerminalProgress(ctx context.Context, tx *store.Tx, machineID string, report *linkv1.ThreadOutput) error {
 	agent, start, run := report.GetAgentId(), report.GetStartId(), report.GetRunId()
 	turn := int64(report.GetTurn())
@@ -482,16 +489,63 @@ func applyTerminalProgress(ctx context.Context, tx *store.Tx, machineID string, 
 			return nil
 		}
 	}
+	model, effort, err := offeredObservation(ctx, tx, machineID, report)
+	if err != nil {
+		return err
+	}
 	tag, err := tx.Exec(ctx, `
 UPDATE agents SET last_output_at = CASE WHEN active_turn = $6 THEN clock_timestamp() ELSE last_output_at END,
-    model_id = coalesce($7, model_id), effort_id = coalesce($8, effort_id), mode_id = coalesce($9, mode_id)
+    observed_model_id = coalesce($7, observed_model_id), observed_effort_id = coalesce($8, observed_effort_id),
+    mode_id = coalesce($9, mode_id), model_id = coalesce($10, model_id), effort_id = coalesce($11, effort_id)
 WHERE id = $1 AND machine_id = $2 AND start_id = $3 AND run_id = $4 AND start_mode = $5
     AND state IN ('idle', 'working')
-    AND (active_turn = $6 OR ($7::text IS NOT NULL AND model_id IS DISTINCT FROM $7)
-        OR ($8::text IS NOT NULL AND effort_id IS DISTINCT FROM $8) OR ($9::text IS NOT NULL AND mode_id IS DISTINCT FROM $9))`,
-		agent, machineID, start, run, modeInteractive, turn, report.ObservedModelId, report.ObservedEffortId, report.ObservedModeId)
+    AND (active_turn = $6 OR ($7::text IS NOT NULL AND observed_model_id IS DISTINCT FROM $7)
+        OR ($8::text IS NOT NULL AND observed_effort_id IS DISTINCT FROM $8) OR ($9::text IS NOT NULL AND mode_id IS DISTINCT FROM $9)
+        OR ($10::text IS NOT NULL AND model_id IS DISTINCT FROM $10) OR ($11::text IS NOT NULL AND effort_id IS DISTINCT FROM $11))`,
+		agent, machineID, start, run, modeInteractive, turn, report.ObservedModelId, report.ObservedEffortId, report.ObservedModeId,
+		model, effort)
 	if err != nil || tag.RowsAffected() == 0 {
 		return err
 	}
 	return recordLeadReference(tx, link.UseFeedRefresh(ctx), "agents", "", agent)
+}
+
+// offeredObservation returns the observed model and effort of a progress report that become the
+// agent's chosen values: those with which the agent's choice stays one that its harness offers.
+// An observed pair is taken whole when it is offered. Otherwise each observed value is taken alone
+// when it is offered beside the chosen other one.
+func offeredObservation(ctx context.Context, tx *store.Tx, machineID string, report *linkv1.ThreadOutput) (model, effort *string, err error) {
+	if report.ObservedModelId == nil && report.ObservedEffortId == nil {
+		return nil, nil, nil
+	}
+	var harness, signIn string
+	var chosenModel, chosenEffort *string
+	err = tx.QueryRow(ctx, `
+SELECT harness, coalesce(sign_in_id, ''), model_id, effort_id FROM agents
+WHERE id = $1 AND machine_id = $2 AND start_id = $3 AND run_id = $4 AND start_mode = $5
+    AND state IN ('idle', 'working') FOR UPDATE`,
+		report.GetAgentId(), machineID, report.GetStartId(), report.GetRunId(), modeInteractive).Scan(
+		&harness, &signIn, &chosenModel, &chosenEffort)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil, nil
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	description, err := readStartHarnessDescription(ctx, tx, machineID, harness, signIn)
+	if err != nil {
+		return nil, nil, err
+	}
+	offered := func(model, effort *string) bool {
+		return supportsLeadSelection(harness, description, deref(model), deref(effort))
+	}
+	switch {
+	case offered(cmp.Or(report.ObservedModelId, chosenModel), cmp.Or(report.ObservedEffortId, chosenEffort)):
+		return report.ObservedModelId, report.ObservedEffortId, nil
+	case report.ObservedEffortId != nil && offered(chosenModel, report.ObservedEffortId):
+		return nil, report.ObservedEffortId, nil
+	case report.ObservedModelId != nil && offered(report.ObservedModelId, chosenEffort):
+		return report.ObservedModelId, nil, nil
+	}
+	return nil, nil, nil
 }

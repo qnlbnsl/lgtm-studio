@@ -26,7 +26,11 @@ import (
 const agentCollectionRefreshKey = "!refresh"
 
 const agentCollectionSelect = `
-SELECT a.id, a.project_id, a.machine_id, a.name, a.harness, a.model_id, a.effort_id,
+SELECT a.id, a.project_id, a.machine_id, a.name, a.harness,
+       -- An interactive agent shows the model and the effort that its keeper read back from the
+       -- terminal, where it read one. Any other agent shows the chosen values.
+       CASE WHEN a.run_mode = 2 THEN coalesce(a.observed_model_id, a.model_id) ELSE a.model_id END,
+       CASE WHEN a.run_mode = 2 THEN coalesce(a.observed_effort_id, a.effort_id) ELSE a.effort_id END,
        a.permission_level, a.state, a.active_turn, a.failure_reason, a.failure_before_start,
        a.state_thread_revision, a.started_at, a.last_output_at, a.holds_folder,
        a.state NOT IN ('failed', 'stopped') AND EXISTS (

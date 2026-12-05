@@ -47,6 +47,8 @@ func TestLeadReportLifecycle(t *testing.T) {
 			return f.service.ApplyAgentStarted(ctx, tx, machine, wrong)
 		})
 
+		// The keeper of an earlier start read these back from its terminal.
+		storetest.Exec(t, f.observer, "UPDATE agents SET observed_model_id = 'read-model', observed_effort_id = 'read-effort' WHERE id = $1", lead.agent)
 		before := recordsFeedHead(t, f.observer)
 		var lower, upper time.Time
 		f.apply(t, machine, func(ctx context.Context, tx *store.Tx) error {
@@ -62,8 +64,9 @@ func TestLeadReportLifecycle(t *testing.T) {
 		if !storetest.Scalar[bool](t, f.observer, `
 SELECT EXISTS (SELECT FROM agents WHERE id = $1 AND started_at BETWEEN $2 AND $3
     AND session_id = $4 AND model_id = $5 AND effort_id = $6 AND mode_id = $7
+    AND observed_model_id IS NULL AND observed_effort_id IS NULL
     AND last_output_at IS NULL)`, lead.agent, lower, upper, report.SessionId, *report.ModelId, *report.EffortId, *report.ModeId) {
-			t.Error("The start did not save the server timestamp, session and reported choices.")
+			t.Error("The start did not save the server timestamp, session and reported choices, or it kept the choices read from an earlier terminal.")
 		}
 		f.requireBranch(t, lead, report.CheckedOutBranch)
 		f.requireAgentReferences(t, before, "agents//"+lead.agent)

@@ -132,15 +132,53 @@ SELECT state = 'idle' AND active_turn IS NULL AND last_answer_turn = $2 FROM age
 	apply(proto.CloneOf(open))
 	f.requireUnchanged(t, ended)
 
+	// A model and an effort that the harness does not offer are observations: they are saved beside
+	// the chosen values, which a start carries, and an interactive agent shows them.
+	write(func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, "UPDATE agents SET model_id = 'first', effort_id = 'first-effort', run_mode = $2 WHERE id = $1",
+			f.agentID, modeInteractive)
+		return err
+	})
+	choices := func(model, effort, observedModel, observedEffort, shownModel, shownEffort string) {
+		t.Helper()
+		if !storetest.Scalar[bool](t, f.observer, `
+SELECT model_id = $2 AND effort_id = $3 AND observed_model_id = $4 AND observed_effort_id = $5 FROM agents WHERE id = $1
+`, f.agentID, model, effort, observedModel, observedEffort) {
+			t.Fatalf("The agent does not hold the chosen %s and %s beside the observed %s and %s.", model, effort, observedModel, observedEffort)
+		}
+		record, err := scanAgentCollectionRecord(f.observer.QueryRow(t.Context(), agentCollectionSelect+" WHERE a.id = $1", f.agentID))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if record.GetModelId() != shownModel || record.GetEffortId() != shownEffort {
+			t.Fatalf("The agent shows %s and %s, not %s and %s.", record.GetModelId(), record.GetEffortId(), shownModel, shownEffort)
+		}
+	}
 	progress.TerminalTurnId = nil
 	progress.ObservedModelId, progress.ObservedEffortId, progress.ObservedModeId =
 		proto.String("fixture-model"), proto.String("high"), proto.String("plan")
 	apply(progress)
-	if !storetest.Scalar[bool](t, f.observer, `
-SELECT model_id = $2 AND effort_id = $3 AND mode_id = $4 AND last_output_at = $5 FROM agents WHERE id = $1
-`, f.agentID, progress.GetObservedModelId(), progress.GetObservedEffortId(), progress.GetObservedModeId(), *activeProgress) {
-		t.Fatal("Idle progress must save the observed choices without moving the clock.")
+	if !storetest.Scalar[bool](t, f.observer, "SELECT mode_id = $2 AND last_output_at = $3 FROM agents WHERE id = $1",
+		f.agentID, progress.GetObservedModeId(), *activeProgress) {
+		t.Fatal("Idle progress must save the observed mode without moving the clock.")
 	}
+	choices("first", "first-effort", "fixture-model", "high", "fixture-model", "high")
+
+	// A model and an effort that the harness offers also become the chosen values.
+	progress.ObservedModelId, progress.ObservedEffortId, progress.ObservedModeId = proto.String("second"), proto.String("second-effort"), nil
+	apply(progress)
+	choices("second", "second-effort", "second", "second-effort", "second", "second-effort")
+
+	// A later model that is not offered leaves the adopted choice. The shown value follows the run
+	// mode: an ACP agent shows its chosen values.
+	progress.ObservedModelId, progress.ObservedEffortId = proto.String("fixture-model"), nil
+	apply(progress)
+	choices("second", "second-effort", "fixture-model", "second-effort", "fixture-model", "second-effort")
+	write(func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, "UPDATE agents SET run_mode = $2 WHERE id = $1", f.agentID, modeACP)
+		return err
+	})
+	choices("second", "second-effort", "fixture-model", "second-effort", "second", "second-effort")
 
 	apply(&linkv1.ThreadOutput{ItemId: recordsID(t), Kind: linkv1.ThreadOutputKind_THREAD_OUTPUT_KIND_NOTE,
 		Part: &linkv1.ThreadOutput_Note{Note: &linkv1.OutputNote{Kind: linkv1.OutputNoteKind_OUTPUT_NOTE_KIND_COMPACTED}}})
