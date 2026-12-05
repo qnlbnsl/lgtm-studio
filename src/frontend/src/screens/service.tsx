@@ -19,6 +19,7 @@ import * as board from '../live/board';
 import * as mocks from '../live/mocks';
 import * as server from '../server/sync';
 import { PermissionLevel } from '@lgtm/api/agents';
+import { RunMode } from '@lgtm/api/harness_settings';
 import { ClientIsolationKind, ClientIsolationState, type ClientIsolation } from '@lgtm/api/clients';
 import { GithubAccountKind, GithubMode } from '@lgtm/api/connections';
 import { agentChoicesPending, agentLevelPending, permissionSettingsPending, setAgentChoicesOnServer, setPermissionSettingsOnServer } from '../server/agent-actions';
@@ -1358,7 +1359,8 @@ function RealRepoSetup({ s, repo: r }: { s: State; repo: Repo }) {
   const state = cloning ? tx('service.repo_setup.cloning_on_name', { name: onName })
     : setup?.state === 'failed' ? cloneFailure(setup.failure, r.name, onName) : tx('service.repo_setup.tracked_on_no_machine');
   const folderOn = cloning ? on : m;
-  const held = s.projects.some((p) => p.repo === r.id) || !!r.folderRecords?.length;
+  // An archived project does not keep a repository (issue 1537). The server names what else refuses the removal.
+  const held = s.projects.some((p) => p.repo === r.id && !p.archived);
   const why = feedback || (!agentMachines.some((x) => x.status === 'online') ? tx('repositories.tracking.no_online_machine')
     : m && m.status !== 'online' ? tx('repositories.page.machine_offline', { name: m.name })
     : m && scope && currentChoices(scope) && !description ? tx('repositories.page.no_signed_in_harness') : '');
@@ -3905,6 +3907,7 @@ export function RealProjectSettings({ s, project: p }: { s: State; project: Proj
   const scope = server.captureSession();
   const lead = byId(s.agents, p.lead);
   const record = scope && lead ? retainedAgent(scope, lead.id)?.agent : undefined;
+  const interactive = record?.runMode === RunMode.INTERACTIVE;
   const requested = record?.requestedLevel !== undefined ? permissionMode(record.requestedLevel) : '';
   const pending = !!scope && !!lead && agentLevelPending(scope, lead.id);
   const [draft, setDraft] = useState<string>();
@@ -3954,7 +3957,7 @@ export function RealProjectSettings({ s, project: p }: { s: State; project: Proj
           <thead><tr><th>{tx('service.project_settings.work')}</th><th>{tx('service.project_settings.harness')}</th><th>{tx('service.project_settings.model')}</th><th>{tx('service.project_settings.effort')}</th></tr></thead>
           <tbody><tr>
             <td><b style="font-weight:var(--weight-medium)">{tx('service.project_settings.lead')}</b></td>
-            <td>{showSignIns
+            <td>{showSignIns && !interactive
               ? <select id="ps-sub" class="select" aria-label={tx('service.project_settings.lead_subscription')} value={signInValue}
                   disabled={!machineId || !modelValue || !signIns.ready || choicesBusy}
                   onChange={(e) => {
@@ -3971,15 +3974,15 @@ export function RealProjectSettings({ s, project: p }: { s: State; project: Proj
                   })}
                 </select>
               : harnessLabel}</td>
-            <td>
+            <td>{interactive ? menus?.model?.label || record?.modelId || '—' :
               <select class="select" aria-label={tx('service.project_settings.lead_model')} value={modelValue} disabled={!menus?.models.length || choicesBusy}
                 onChange={(e) => { const model = e.currentTarget.value; e.currentTarget.value = modelValue; if (model !== modelValue) chooseModel(model); }}>
                 {!menus?.models.some((m) => m.id === modelValue) && <option value={modelValue} disabled>{menus?.model?.label ?? ''}</option>}
                 {menus?.models.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
-              </select>
+              </select>}
             </td>
             <td>
-              {efforts.length > 0
+              {interactive ? menus?.effort?.label || record?.effortId || '—' : efforts.length > 0
                 ? <select class="select" aria-label={tx('service.project_settings.lead_effort')} value={effortValue} disabled={!modelValue || choicesBusy}
                   onChange={(e) => { const effort = e.currentTarget.value; e.currentTarget.value = effortValue; if (effort !== effortValue) void choose(modelValue, effort); }}>
                   {!efforts.some((x) => x.id === effortValue) && <option value={effortValue} disabled />}
@@ -3990,19 +3993,19 @@ export function RealProjectSettings({ s, project: p }: { s: State; project: Proj
           </tr></tbody>
         </table>
       </div>
-      {menus?.pending && <span class="muted" role="status">{tx('ui.composer.model_and_effort_apply_from_the')}</span>}
+      {!interactive && menus?.pending && <span class="muted" role="status">{tx('ui.composer.model_and_effort_apply_from_the')}</span>}
     </Section>
     <ModelsOfWork key={p.id} projectId={p.id} />
     <Section title={tx('service.project_settings.permissions')}>
       <div class="svc-rows">
-        <ProjectSettingRow label={tx('permissions.settings.project_lead')} id="ps-lead-level" hint={tx('permissions.settings.project_lead_hint')}>
-          <span class="col" style="gap:4px">
+        <ProjectSettingRow label={tx('permissions.settings.project_lead')} id={interactive ? undefined : "ps-lead-level"} hint={tx('permissions.settings.project_lead_hint')}>
+          {interactive ? lead?.permission : <span class="col" style="gap:4px">
             <select id="ps-lead-level" class="select" value={value} disabled={!lead || pending} onChange={(e) => { const mode = e.currentTarget.value; e.currentTarget.value = value; void change(mode); }}>
               {!value && <option value="" disabled />}
               {PERMISSION_MODES.map((mode) => <option key={mode} value={mode}>{mode}</option>)}
             </select>
             {requested && requested !== lead?.permission && <span class="muted" role="status">{tx('permissions.settings.level_requested', { level: requested })}</span>}
-          </span>
+          </span>}
         </ProjectSettingRow>
         <ServerLeadGrants project={p} />
       </div>

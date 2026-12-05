@@ -1,3 +1,4 @@
+import { RunMode } from '@lgtm/api/harness_settings';
 import * as chatLive from '../live/chat';
 // The Messages tab and the Agents tab.
 // Messages is the board the agents post on: team channels, the leads channel and direct
@@ -622,9 +623,13 @@ function serverAgentMenu(s: State, a: Agent, send: () => void): MenuItem[] {
   const choose = (modelId: string, effortId?: string) => {
     if (scope) void setAgentChoicesOnServer(scope, a.id, { modelId, effortId });
   };
-  return [
+  const actions: MenuItem[] = [
     { label: tx('messages.agent_menu.open_chat'), icon: 'message-square', onSelect: () => go(routeForAgent(s, a)) },
     { label: tx('messages.agent_menu.nudge'), icon: 'bell-ring', disabled: !work.canNudge(s, a), onSelect: send },
+  ];
+  if (record?.runMode === RunMode.INTERACTIVE) return actions;
+  return [
+    ...actions,
     { sep: true }, { heading: tx('messages.agent_menu.permission') },
     ...PERMISSION_MODES.map((permission) => ({
       label: permission, checked: permission === a.permission, disabled: !record || levelBusy,

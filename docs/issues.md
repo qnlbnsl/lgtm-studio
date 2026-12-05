@@ -89,16 +89,6 @@ What must hold: the design file holds the website's tokens, and no agent in it h
 Where: `design/lgtm.fig`, `src/frontend/src/css/tokens.css`, and `FILE_COLORS` in `src/frontend/src/screens/design.tsx`.
 It does not block the move.
 
-## 940. A new project is named after the first words of its goal
-
-Found on 2026-11-14 by the owner, on the real service. State: open.
-The Go server names a new project after the first six words of its goal.
-A goal that opens with filler words gives the project a name that says nothing.
-No call renames a project, because `UpdateProject` changes only the merge target.
-What must hold: a project has a short sensible name, and the owner can change it.
-Where: `nameFromProjectGoal` in `src/server/internal/projects/create_project.go`; `UpdateProject` in `src/contracts/proto/lgtm/v1/projects.proto`.
-It does not block the move.
-
 ## 942. The delay before a lead's first reply was never measured end to end
 
 Found on 2026-11-14 by the owner, on the real service. State: open.
@@ -118,16 +108,8 @@ It does not check that the commit is the head of the team's branch with passing 
 It does not check that a merge leaves out run notes and scratch files.
 The role texts ask agents to do both.
 What must hold: a task finishes only with a commit that is the tested head of its branch, and a merge holds only product files.
+Added on 2026-12-04: the first half is fixed in commit `e784dfb8` on the trial branch. The client names the tree of a finish's commit only when that commit is the head of the worker's checkout (`finishTree` in `src/client/internal/runner/tools_socket.go`), so the server's gate refuses a tested commit that has a later commit above it. The half about a merge that holds only product files is not built, and it waits for the owner's decision.
 Where: the finish of a task in `src/server/internal/board/tasks.go`.
-It does not block the move.
-
-## 1537. A repository with a checkout cannot be removed
-
-Found on 2026-11-20 in review round 1 of unit s32-workspacesetting. State: open.
-`UntrackRepository` removes only a repository with no folder, no project and no running agent.
-A repository whose checkout was added stays in the list after its last project is archived.
-What must hold: the owner can remove a repository, together with its folders on the machines, once no project uses it.
-Where: `UntrackRepository` in `src/server/internal/projects/track.go`.
 It does not block the move.
 
 ## 1547. `design/DESIGN.md` disagrees with the website
@@ -141,58 +123,6 @@ What must hold: `design/DESIGN.md` describes what `src/frontend/` shows.
 Where: `design/DESIGN.md`.
 It does not block the move.
 
-## 1561. The edge of a button is too faint
-
-Found on 2026-11-21 by measuring the sprint page against accessibility rules. State: open.
-The edge of a button, `--color-line-strong`, has a contrast of 1.7 to 1 on a surface in light mode and 1.8 to 1 in dark mode.
-The Web Content Accessibility Guidelines (WCAG) ask 3 to 1 for the edge of a control.
-The label inside the button is readable.
-What must hold: the edge of a control has a contrast of at least 3 to 1 in both themes.
-Where: `src/frontend/src/css/tokens.css`.
-It does not block the move.
-
-## 1567. A question carries no background and no impact
-
-Found on 2026-11-22 while the Questions view was built. State: open.
-The Questions view shows a question with "Background" and "Impact" as short points.
-The `Question` record has no field for them, because a question comes from the harness's own question tool, and no role text tells an agent to write them.
-A real question therefore shows only its own wording.
-The questions of the Define phase were missing from the list, and this was not checked again.
-What must hold: a question carries its background and its impact, and the questions of Define appear in the Questions view.
-Where: `Question` in `src/contracts/proto/lgtm/v1/requests.proto`; `src/frontend/src/screens/questions.tsx`.
-It does not block the move.
-
-## 1593. The task table of an agent's page may be wider than the page
-
-Found on 2026-11-23 when the Agents tab became the message board. State: open, not measured again.
-With the conversation open at 1440 pixels, the task table on an agent's page was wider than the page.
-Its Points column was out of sight, and the last owner's name was cut.
-The sprint page stacks its rows at that width, and the agent's page did not.
-What must hold: the task table of an agent's page fits at 1440 pixels with the conversation open.
-Where: `AgentPage` in `src/frontend/src/screens/project.tsx`.
-It does not block the move.
-
-## 1613. The screens of part 9 still show sample data
-
-Found on 2026-11-23 when the product was split into a website, a server and a client. State: open, for part 9 of stage 2.
-The records of stage 1 come from the Go server through the contract.
-Git, Files, the terminal, Actions, the workflow editor, Design, notifications and the settings are still sample data that the page makes itself.
-The page still reads its fonts and the default workflow from `design/mock/`.
-`src/frontend/src/ui.tsx` imports the store and the actions, so its parts cannot be used alone.
-What must hold: every record comes from the server, and the website reads nothing from `design/mock/`.
-Where: `src/frontend/`; `docs/specs/2026-12-02-rest-of-the-website-design.md`.
-It does not block the move.
-
-## 1616. Mocks and Files lose their place on Back
-
-Found on 2026-11-23 when a view's header got a Back button. State: open.
-Mocks keeps its open change and its filter of the data in the page, so Back to Mocks opens it at its start.
-On a wide screen a file chosen in the tree of Files replaces the open file in the browser's history, so the browser's own Back does not step through the files.
-A move that a screen makes more than one second after a click shows no Back.
-What must hold: a view opens as the owner left it, and the browser's Back steps through the files the owner opened.
-Where: "where the owner came from" in `src/frontend/src/lib.tsx`; `src/frontend/src/screens/mocks.tsx` and `files.tsx`.
-It does not block the move.
-
 ## 1618. The Browser page cannot open a plain address
 
 Found on 2026-11-23 when the Browser page of the Design view was built. State: open.
@@ -200,38 +130,6 @@ The owner asked for the Browser page to load a plain address, with no command.
 A preview still needs a command, a port and a machine, in the website and in section G of the design of part 9.
 What must hold: the Browser page opens an address that the owner types.
 Where: `src/frontend/src/screens/browser.tsx`; `docs/specs/2026-12-02-rest-of-the-website-design.md`.
-It does not block the move.
-
-## 1619. Five access checks fail on the website
-
-Found on 2026-11-23 by scripted access checks on seven pages. State: open.
-The menus of the message box and of the lead's choices in the new project form are named "Subscription", "Model" and "Effort", while they show their values (WCAG 2.5.3).
-The select beside "Use for Plan, Build, Review and Test" in a project's Settings has no visible name.
-The file editor holds the Tab key, and its focus ring changes too few pixels to be seen (WCAG 2.1.2 and 2.4.7).
-Seven labels of the sidebar and the row of views are cut under the WCAG text spacing (WCAG 1.4.12), and the folder of a worktree is cut in the side of Files.
-What must hold: the website passes these checks.
-Where: `Composer` in `src/frontend/src/ui.tsx`; `src/frontend/src/screens/files.tsx` and `service.tsx`; `src/frontend/src/css/base.css`.
-It does not block the move.
-
-## 1621. The command centers show made-up trends
-
-Found on 2026-11-23 while the command centers were drawn. State: open.
-The tasks finished each day, the tokens each day, the sprints merged each week and the full runs each week are made from the identifier of the project or the repository.
-They are not records, and the contract has none of them.
-The small line of Usage has no table for a screen reader.
-The contrast of a meter's empty track was estimated at about 1.2 to 1 and never measured.
-What must hold: a chart shows records of the server, offers its numbers as a table, and has measured contrast.
-Where: `src/frontend/src/screens/center.tsx` and `repo.tsx`; `.progress` in `src/frontend/src/css/base.css`.
-It does not block the move.
-
-## 1622. The chosen lead is lost on a reload
-
-Found on 2026-11-24 while the lead menu and the arranged widgets were drawn. State: open.
-The choice of the lead menu is not in the address, so a reload goes back to the project lead.
-The arrow of the lead menu scrolls away in a narrow window.
-While the owner arranges the widgets, the links of a dimmed tile still take the keyboard.
-What must hold: the chosen lead is in the address, the arrow stays in reach, and a dimmed tile takes no focus.
-Where: the lead menu and the arranged widgets in `src/frontend/src/`.
 It does not block the move.
 
 ## 1623. Adding a repository leaves five points open
@@ -243,15 +141,6 @@ The plus of the folded sidebar still adds a project, and the contract has no wor
 A repository on two machines offers one place for a terminal.
 What must hold: GitHub is reached the way the owner chose, a link is checked from the chosen machine, and each repository and machine offers its own places.
 Where: `src/contracts/proto/lgtm/v1/connections.proto`; `src/frontend/src/dialogs.tsx` and `app.tsx`.
-It does not block the move.
-
-## 1624. The Machines table is cut in Settings
-
-Found on 2026-11-24 when Machines moved into Settings. State: open, not measured again.
-At 1440 by 900 pixels the list of Settings takes 208 pixels.
-The "Mem" column of the Machines table is then cut, and the table scrolls sideways.
-What must hold: the Machines table fits Settings at 1440 by 900 pixels.
-Where: `src/frontend/src/screens/service.tsx`.
 It does not block the move.
 
 ## 1626. A project's screens are not tied to the screens of the main checkout
@@ -292,6 +181,7 @@ Found on 2026-11-25 while the design of the Go rewrite was written. State: open.
 A client on Windows has no terminal library.
 The project has no security document, so nothing tells a person how to report a vulnerability, and the owner writes one when the design has settled.
 What must hold: every watch has one shape, the Windows client has a terminal, and a security document exists.
+Added on 2026-12-04: the previews watch has the shape of the other watches since commit `d3deafb9` on the trial branch. `WatchPreviews` sends every preview of a place once, and then one saved preview or one removed identifier at a time, each with its feed position. `WatchMap`, the terminal library on Windows and the security document stay open.
 Where: `src/contracts/proto/lgtm/v1/map.proto` and `preview.proto`.
 It does not block the move.
 
@@ -302,17 +192,6 @@ A machine keeps the server's signing key and the key of its certificate from the
 Nothing replaces either key, so every machine has to join again after a change.
 What must hold: the owner can replace either key, and the machines follow without joining again.
 Where: `src/server/internal/machines/tokens.go`.
-It does not block the move.
-
-## 1641. A database or state folder restored to an earlier state is not supported
-
-Found on 2026-11-26 in the review rounds of the plans of the Go rewrite. State: open, outside the design.
-After a restore of the server's database, a machine's event numbers run ahead of the server's mark, results and events arrive again, and the server refuses the machine.
-A machine removed after the restored state is then known again, and the website can repeat a request that the server once answered.
-After a restore of a client's state folder, or its replacement by one whose numbering looks real, an event number can be used twice and a command can run twice.
-The way out today is to remove the machine and join it again.
-What must hold: a design reconciles history and results across the two stores, or the product states that a restore is not supported.
-Where: `src/server/internal/link/inbox.go`; `src/client/internal/link/replay.go`.
 It does not block the move.
 
 ## 1642. Two live copies of one machine's state confuse the server
@@ -332,6 +211,7 @@ The installer cannot join a machine again after a removal, a changed port, a res
 Two runs at the same time by one user can join twice, and both write the service file.
 The installer checks no owner and no mode of the parent folders of the program, the service unit and the launch agent.
 What must hold: the installer joins again by itself, runs once at a time, and checks the folders it writes into.
+Added on 2026-12-04: two of the three points are fixed in commit `315ebb1b` on the trial branch. The installer takes a lock in the installing user's home folder, so one install or removal runs at a time, and it refuses an installation folder that is a link, belongs to another account or can be written by others. Joining again by itself stays open, and issue 1926 lists the limits of the new lock and of the new folder check.
 Where: `deploy/install-client.sh`.
 It does not block the move.
 
@@ -375,16 +255,6 @@ What must hold: ending an agent ends every process it started.
 Where: `src/client/internal/runner/guard.go`; `docs/specs/2026-12-02-isolation-of-agents-design.md`.
 It does not block the move.
 
-## 1675. The sign-in screen promises a return that does not happen
-
-Found on 2026-11-27 by reading the website's source for the feature checklist. State: open.
-The sign-in screen says that the owner returns to where they were after an expired session, but the owner lands on Home.
-"Scan harnesses again" was reported to say that nothing changed without comparing the scans, and this was not checked again.
-What must hold: after a sign-in the owner returns to the page they were on, and a rescan reports what changed.
-On 2026-12-04 the sign-in half was fixed with issue 1898: the website returns to the page it was on. The rescan half stays open.
-Where: `src/frontend/src/screens/auth.tsx`; `src/frontend/src/harnesses.tsx`.
-It does not block the move.
-
 ## 1677. A path typed into "Add repository" is stored before any filter sees it
 
 Found on 2026-11-27 in the review of the plan `go-s4-server-projects`. State: open, a security limit.
@@ -405,17 +275,6 @@ What must hold: the client and its Git processes read no file outside a checkout
 Where: `checkObjectFolder`, `checkoutView.prepare` and `checkoutDirectories` in `src/client/internal/folders/checkout.go`; `src/client/internal/folders/status.go`.
 It does not block the move.
 Note: what proves that a Git folder belongs to a checkout is a choice. Git writes a link back only for a linked worktree and for a submodule that `git submodule add` made, so a check by that link would refuse `git init --separate-git-dir` and the status fixture `statusSubmodule`.
-
-## 1687. Sample screens keep state outside the current workspace
-
-Found on 2026-11-27 in items 1 and 2 of the plan `go-s4-web-repositories`. State: open, for part 9 of stage 2.
-Late answers of the Map and Browser screens and of the terminal's copy action can show a message in the current workspace.
-The waiting confirmation dialog and the rename dialog can close the current dialog when an earlier request answers.
-The sample account helper writes to the current workspace, and the Design canvas channel keeps its state after its view is gone.
-The Files editor keeps unsaved text in a map of the page keyed by worktree and path, so another workspace can show it.
-What must hold: each screen is bound to its workspace before it reads real data.
-Where: `src/frontend/src/screens/`, and the unsaved text in `src/frontend/src/screens/files.tsx`.
-It does not block the move.
 
 ## 1715. Nothing says what a machine shows when its event numbers are used up
 
@@ -447,16 +306,6 @@ What must hold: a lead starts only in the folder that was attached, or the start
 Where: `FolderFacts` and `StartAgent` in `src/contracts/proto/lgtm/link/v1/`; `src/client/internal/folders/`; `src/client/internal/runner/`.
 It does not block the move.
 
-## 1737. A removed machine's name is lost on a fresh visit
-
-Found on 2026-11-28 by the test writer of item 2 of the plan `go-s5-web-agents`. State: open.
-The owner decided on 2026-11-28 that All projects shows a removed machine's name in muted text.
-The website keeps the name while the session that saw the removal lasts.
-A fresh visit has no name to show, because no record of the server keeps it.
-What must hold: the project record keeps the name of its removed machine, and All projects shows it muted.
-Where: `Project` in `src/contracts/proto/lgtm/v1/projects.proto`; `removedMachineName` in `src/frontend/src/server/sync.ts`.
-It does not block the move.
-
 ## 1772. Some server sentences still instruct the person
 
 Found on 2026-11-28 by the review of items 4 and 6 of the plan `go-s5-server-agents`. State: open.
@@ -466,16 +315,6 @@ Four refusals of Join end with "Make a new one." or "Make a new token."
 "Sign in to continue." is used in about a dozen places and waits for one decision of the owner.
 What must hold: every sentence of the server is a statement.
 Where: `src/server/internal/store/read_feed.go`; `src/server/internal/watch/watch.go`; `src/server/internal/api/session_check.go`; `src/server/internal/auth/sessions.go`; `src/server/internal/machines/join.go`.
-It does not block the move.
-
-## 1783. The Git identity of a reopened checkout is not kept across a client restart
-
-Found on 2026-11-29 by the review of the repair of item 1 of the plan `go-s5-client-runner`. State: open, a security limit.
-A start and its release in the same runner compare the `.git` entry, the Git folder and the common folder.
-A checkout that the runner rebuilds from its guard journal after a client restart has no saved identity, so its release reads the metadata afresh.
-A device number can change at a reboot, so a saved identity must not refuse a release after a reboot by itself.
-What must hold: the release after a restart requires the Git identity that the start saw.
-Where: `reopenCheckout` and `Runner.firstCommit` in `src/client/internal/runner/keeper_client.go`; `src/contracts/proto/lgtm/keeper/v1/keeper.proto`.
 It does not block the move.
 
 ## 1811. A Mac's client cannot use a Claude Code sign-in made over a remote shell
@@ -516,6 +355,7 @@ Found on 2026-11-30 in one of three runs of the smoke check C12. State: open, no
 Another pool ran on the same machine at the time.
 By the owner's rule of 2026-11-30, a single failure under load is recorded and not chased.
 What must hold: a second failure of this case is examined, and its cause gets an issue of its own.
+Added on 2026-12-04: another case of the same test, `TestSprintFiveTermination/StopOffline`, timed out once while the load average of the host was above 100. By the same rule it was recorded and not examined.
 Where: `src/linktest/sprint_five_lifecycle_test.go`.
 It does not block the move.
 
@@ -613,6 +453,7 @@ Posts and messages to an agent that the owner holds are kept back, so a lead tha
 The run mode of a new agent comes only from the saved setting of its harness, for leads and workers alike.
 The owner decided on 2026-12-04 that the run mode is the type of an agent, that a change between the modes is a change of type, and that an interactive lead runs workers in the Agent Client Protocol mode.
 What must hold: an interactive agent's terminal always takes the owner's keys, messages reach it without a holder, one call changes the run mode, and the mode of a new lead is chosen where the lead is created.
+Added on 2026-12-04: three points of the screens are open after the merges of items X3 and X4. First, the server still gives a page the input of an agent's terminal only after the page calls `TakeOverTerminal`, against rule 9 of the design: `attach` in `src/server/internal/terminals/attach.go` gives the input to the first page only on a terminal that belongs to no agent, so the website claims the terminal with the terminal's own "Take over". The fix is in build as item X5. Second, the screens keep the words of the removed holder: the texts `interactive.take_named`, `interactive.give_back`, `interactive.take_interactive` and `interactive.agent_is_told`, and the unused text `interactive.keep_interactive`, in `src/frontend/src/texts/en.json`. Third, the website does not show the cause of a failed change, the form of a new project offers no run mode, and the mock server has no handler for `ChangeAgentRunMode`. The server's cause "The start in the new run mode failed." is against the owner's wording rule of 2026-11-28, and the branch `wt/ix-mode`, which is not merged, changes the word to "errored".
 Where: `AgentControl`, `TakeOverAgent` and `GiveBackAgent` in `src/contracts/proto/lgtm/v1/agents.proto`, `src/server/internal/agents/interactive.go`, and `DefaultRunMode` in `src/server/internal/harnesssettings/interactive.go`.
 It does not block the move.
 
@@ -625,8 +466,183 @@ The keeper closes the program by typing `/exit` and a carriage return, and it do
 The program would then read the owner's text with `/exit` after it as a prompt, start a turn and not close.
 This holds for a stop of an interactive agent and for a change of its run mode to the Agent Client Protocol mode.
 What must hold: the keeper clears the program's input box before it types `/exit`, with the key that Claude Code's own program uses for that, and the stand-ins of the checks accept that key.
+Added on 2026-12-04: the merge of the screen reader of item X3 changed this fault. The keeper now types only into an empty input box (`SubmitIfEmpty` in `typePrompt`, which moved to `src/client/internal/runner/native_screen.go`), so `/exit` no longer joins the owner's line. With unsent text in the box, a stop of the agent waits its grace time and then ends the program's process group. A change to the Agent Client Protocol mode refuses the page's keys first, so the owner cannot clear the box, and after 90 seconds it ends with the outcome NOT_IDLE (`idleLocked` in `interactive_session.go` and `waitIdle` in `native_close.go`). A fix is in build on the branch of the change of run mode: a change needs only that no turn is open, and the unsent text is discarded with the program. The orchestrating session chose this on 2026-12-04, and the owner has not confirmed it.
 Where: `close` and `typePrompt` in `src/client/internal/runner/interactive_session.go`, and the stand-ins in `src/client/internal/runner/interactive_keeper_test.go` and `src/linktest/testdata/stand-in/native.go`.
 It does not block the move, because the Agent Client Protocol mode stays the default.
+Points for a run with the real program, added on 2026-12-04 by the second review of item X4:
+- A change to the Agent Client Protocol mode erases the owner's unsent text with Ctrl+U, and with Ctrl+E then Ctrl+U when text stays, before it types `/exit`. Whether this clears a draft of several lines, or one with the cursor in its middle, is not known.
+- When the prompt hook of a turn arrives after the keeper typed `/exit`, the keeper leaves the turn alone and reports NOT_IDLE. The typed `/exit` may then sit in the program's input box, or wait as the program's next prompt, and close the program after the turn. What the program does with it is not known.
+- Whether `/exit` itself runs the UserPromptSubmit hook is not known. If it does, the keeper takes it for a turn that began, reports NOT_IDLE, and the program then ends by itself with its checkout kept.
+
+## 1920. The built website ships no licence text for the Effect code in its workflow checks
+
+Found on 2026-12-04 by the builder of the website's look, when the website stopped reading the old design mock. State: open.
+`src/frontend/assets/workflow-contracts.js` is a generated bundle that holds the parts of Effect that the workflow checks use.
+Effect has the licence of the Massachusetts Institute of Technology (MIT), which asks that its copyright notice and its permission notice go with every copy.
+The bundle holds no licence text, and the build puts none beside it.
+`third_party/effect/LICENSE` holds the text in the repository, and the build context of the website image leaves `third_party/effect/` out.
+The two fonts ship their licence files, because `src/frontend/assets/public/fonts/` links to their folders.
+What must hold: the built website carries the licence text of Effect, as it carries the licence files of its fonts.
+Where: `src/frontend/assets/workflow-contracts.js`; `src/frontend/vite.config.ts`; `deploy/website.Dockerfile.dockerignore`; `NOTICE`.
+It does not block the move.
+
+## 1921. A harness scan that finds no change cannot say so
+
+Found on 2026-12-04 by the fix of issue 1675. State: open.
+A rescan from Harnesses or Machines acknowledges the request, and then it names each harness that the machine feed shows as added, removed or changed.
+The machine's record carries `harnesses_scanned`, which says only that the client has looked for harnesses at some time.
+The feed carries no marker for a finished scan.
+A scan that changes nothing is therefore the same on the feed as a scan that has not run yet, and the website shows only the acknowledgement.
+What must hold: the machine's record says when its last scan finished, and the website says that a scan found no change.
+Where: `rescanHarnesses` in `src/frontend/src/harnesses.tsx`; `Client` in `src/contracts/proto/lgtm/v1/clients.proto`.
+It does not block the move.
+
+## 1923. Four calls behind a waiting confirmation have no time limit
+
+Found on 2026-12-04 by the fix of issue 1922. State: open.
+Restart, the archive of a project, the deletion of a project and the deletion of a workflow send their call with no time limit for the attempt.
+While the confirmation waits for its reply, its Cancel button is disabled and the Escape key does nothing.
+A server that never answers therefore keeps the dialog pending until the page is loaded again.
+What must hold: each of these calls gives up after a time limit, and the dialog then shows the error and takes Cancel again.
+Where: `change` in `src/frontend/src/server/settings.ts` and in `src/frontend/src/server/workflows.ts`; `projectCall` in `src/frontend/src/server/sync.ts`; `ConfirmDialog` in `src/frontend/src/ui.tsx`.
+It does not block the move.
+
+## 1924. Two deploy checks fail on the base branch
+
+Found on 2026-12-04 by the host run of the deploy checks for issue 1663. State: open, the fix is planned for a builder of the deploy tests.
+Both checks fail on the base commit `2014284e` too, so the launcher change of issue 1663 did not cause the failures.
+Three cases of `deploy/test/stack-up.sh` expect that the copied root certificate is the only file in the state folder: `up_prints_the_https_address_and_copies_only_the_root`, `up_retries_the_root_copy` and `up_fails_when_the_root_cannot_be_copied`.
+`prepare_website_start` in `deploy/up.sh` also writes `website-admin.key` into that folder, so the three cases fail.
+`deploy/test/sprint4-compose.sh` fails in its database phase.
+`s4_selected_settings` in `deploy/test/sprint4-fixture.sh` requires an empty `LGTM_WEBSITE_ADMIN_FILE`, and the launcher exports that variable.
+This pass confirmed both causes by reading, and it did not run the checks.
+What must hold: both checks know the website's administration key, and they pass on the base branch.
+Where: `deploy/up.sh`; `deploy/test/stack-up.sh`; `deploy/test/sprint4-fixture.sh`; `deploy/test/sprint4-compose.sh`.
+It does not block the move.
+
+## 1925. The macOS launch agent restarts a client that refuses its store
+
+Found on 2026-12-04 by the fix of issue 1696. State: open.
+A client that refuses its store as unsafe exits with status 78.
+The systemd unit on Linux does not restart the client after that status.
+The launch agent on macOS sets `KeepAlive` with `SuccessfulExit` false, so it starts the client again after every exit that is not a success, with a pause of 5 seconds.
+A client on a Mac therefore still restarts without end until its store file is repaired.
+What must hold: the launch agent leaves a client that exited with status 78 stopped.
+Where: `deploy/dev.lgtmstudio.client.plist`; `unsafeStoreExitStatus` in `src/client/internal/app/client.go`.
+It does not block the move.
+
+## 1926. The installer's lock and its folder check have three limits
+
+Found on 2026-12-04 by the review of the fix of issue 1646. State: open.
+The lock is the folder `.lgtm-client-install.lock` in the installing user's home folder, and the installer removes it when it ends.
+An installer that the signal KILL ends leaves the lock behind, and every later run is refused until a person removes the folder by hand.
+The folder check refuses an ancestor of the installation folder that its group can write.
+A home folder with the mode 775 under the user's own private group, which the file mode mask 002 makes, is therefore refused.
+On macOS the check reads the mode with `stat -f '%OLp'`, which leaves out the sticky bit.
+A sticky ancestor that belongs to root and that others can write is therefore accepted on Linux and refused on macOS.
+What must hold: a lock whose installer no longer runs does not block a new run, the check reads the sticky bit on macOS, and the refusal of a folder that only the user's own group can write is decided.
+Where: `check_install_folder` and the lock in `deploy/install-client.sh`; `deploy/test/installer.sh`.
+It does not block the move.
+
+## 1927. Two leftovers of the launcher's rule for Docker Compose overrides
+
+Found on 2026-12-04 by the review of the fix of issue 1663. State: open.
+The launcher refuses another `COMPOSE_FILE` since issue 1663.
+The client's installer still runs Docker Compose with the caller's `COMPOSE_FILE` when it looks for the stack.
+The launcher skipped a `deploy/.env` that is a folder before that fix.
+It now stops with the sentence that the settings cannot be read, which names the quoting in `deploy/.env` as the cause.
+What must hold: the installer and the launcher follow one rule for `COMPOSE_FILE`, and the launcher says that a settings file is not a regular file.
+Where: `compose` in `deploy/install-client.sh`; `settings_copy` in `deploy/up.sh`.
+It does not block the move.
+
+## 1928. Two points of the work of 2026-12-04 for the penetration test
+
+Found on 2026-12-04 by the builders and the reviewers of the interactive hooks and of the lead's answers. State: open, for the penetration testing sprint.
+The hook socket of an interactive agent is bound into the agent's sandbox, and the keeper cannot tell the program's hooks from another process of that sandbox.
+By the builder's account, such a process can read the token of its start and send forged hook inputs for that start.
+A forged prompt hook or stop hook changes the keeper's view of the turn, and a forged permission hook opens a request card.
+Such a process cannot reach another start, and it cannot answer a request.
+A client that lies about its report is outside the server's checks.
+The server tests a lead's allow against the denying rules only on a subject that the client's own report marks as whole, with the field `subject_cut`.
+What must hold: the penetration test tries both points, and each confirmed fault gets an issue of its own.
+Where: `src/client/internal/runner/native_gate.go`; the hook socket in `src/client/internal/sandbox/`; `wholeSubject` in `src/server/internal/requests/rules.go`; `src/client/internal/runner/requests_classify.go`.
+It does not block the move.
+
+## 1929. A turn typed in the terminal can collide with a booked prompt of the keeper
+
+Found on 2026-12-04 by the review of item X1 of `docs/specs/2026-12-04-interactive-parity-design.md`, on a branch that is not merged. State: open, for the work on the waiting state on the server and for item X6.
+An interactive agent's terminal has no holder, so the owner can type and send a turn while the keeper holds a booked prompt that it has not submitted yet.
+On the trial branch the keeper matches a prompt hook to its booked turn only by the prompt's text, and the booked prompt stays booked until the input box is empty.
+The owner's own turn is not reported there at all, which is issue 1906.
+On the branch of item X1, which reports the owner's turns, the review found that the booked turn then never ends, and that its prompt later shows a second time as a message of the owner.
+This pass could not confirm the second finding on the trial branch, because item X1 is not merged.
+What must hold: an owner's turn and a booked prompt each end as one turn, and a prompt shows once, as the message of its sender.
+Where: `observe`, `admitNativePrompt` and `deliverNative` in `src/client/internal/runner/interactive_session.go`; the transcript reader of item X1.
+It does not block the move, because the Agent Client Protocol mode stays the default.
+
+## 1930. Three small limits left by the website fixes of 2026-12-04
+
+Found on 2026-12-04 by the reviews of the fixes of issues 1619, 1632 and 1897. State: open.
+Between two full lists of the previews watch, the website keeps the previews in the order in which they arrived, while the server's list is in the order of their names.
+A new preview therefore shows last until the watch opens again.
+The check of a picture whose read failed now keeps the picture in view, so no check covers a picture that leaves the view after a failed read and comes back.
+`hasTriggerText` reads only the text that is written inside a trigger, so a picker whose shown value comes from a component of its own is not named by that value.
+What must hold: the previews are in the order of their names at all times, the return of a picture has a check, and a picker is named by its value however the value is drawn.
+Where: `watchPreviews` in `src/frontend/src/server/sync.ts`; `src/frontend/e2e/attachments.spec.ts`; `hasTriggerText` in `src/frontend/src/ui.tsx`.
+It does not block the move.
+
+## 1931. The server does nothing with the waiting state of an interactive agent's terminal
+
+Found on 2026-12-04 at the merge of item X3 of `docs/specs/2026-12-04-interactive-parity-design.md`. State: open, queued as the server half of rule 18 of that design.
+The keeper reports the terminal state WAITING with the text of the dialog when the program shows a dialog that no hook covers.
+The server checks the report and stores the state of the terminal.
+It does not store the dialog's text.
+It does not show the agent as waiting in its terminal, it does not list the agent for the agent's lead, and it does not count the agent for the owner's notification.
+The stall watch does not read the state either, which is the last part of issue 1907.
+What must hold: the server keeps the dialog's text and treats a waiting interactive agent as rule 18 says, as issue 1904 describes for a request.
+Where: the terminal report in `src/server/internal/link/inbox.go`; `terminal_state` in `src/server/internal/agents/interactive.go`; `src/server/internal/agents/stall_watch.go`.
+It does not block the move, because the Agent Client Protocol mode stays the default.
+
+## 1932. Two comments in the server's terminal code describe the removed holder
+
+Found on 2026-12-04 at the merge of item X3 of `docs/specs/2026-12-04-interactive-parity-design.md`. State: open.
+The comment above `applyOwnerRevision` says that the function revokes the previous holder when two handoffs arrived between reads.
+The comment above `withAgentInput` says what a give-back must revoke.
+The change of run mode removed the hand-over and the give-back, and nobody holds an agent's terminal.
+What must hold: both comments describe the writer fence of a change of run mode.
+Where: `applyOwnerRevision` and `withAgentInput` in `src/server/internal/terminals/agent.go`.
+It does not block the move.
+
+## 1933. A check of the owner's shell context failed twice under load
+
+Found on 2026-12-04 in two runs of the client's tests by the builder of item X3, while other builders loaded the host. State: open, not examined.
+`TestOwnerShellContextComesFromTheShellAndReplays/bash` failed in both runs.
+What the case waited for was not recorded.
+By the owner's rule of 2026-11-30, a failure under load is recorded and not chased.
+What must hold: a failure of this case on a quiet host is examined, and its cause gets an issue of its own.
+Where: `src/client/internal/terminal/context_test.go`.
+It does not block the move.
+
+## 1934. Three small limits of the fixes of issues 940, 1567 and 1737
+
+Found on 2026-12-04 by the review of those fixes. State: open.
+The name of a new project ends at the first full stop that a space follows, so a goal with an abbreviation such as "e.g." is cut inside its first sentence.
+The server lifts the background and the impact of a question only from paragraphs that begin with the plain labels `Background:` and `Impact:`, so a label in bold Markdown stays in the question's text.
+The trigger that keeps a removed machine's name stands on the table of the Machines part, and migration 0013 of the Projects part makes it only when that table exists at that moment.
+A database in which the Projects part migrates first has no trigger, and nothing reports that.
+What must hold: an abbreviation does not end a project's name, a label in bold is read, and the trigger does not depend on the order of two parts' migrations.
+Where: `nameFromProjectGoal` in `src/server/internal/projects/create_project.go`; `addQuestionContext` in `src/server/internal/requests/question_context.go`; `src/server/internal/projects/migrations/0013_removed_machine_name.sql`.
+It does not block the move.
+
+## 1936. The website offers the removal of a repository only on Repository setup
+
+Found on 2026-12-04 by the orchestrating session, at the merge of the fix of issue 1537. State: open.
+The website calls the removal of a repository only on the Repository setup screen.
+A repository with a folder therefore has no button for its removal.
+The four refusals of the removal, for a preview, a terminal, an action run or a test run that has not ended, cannot show on a screen.
+What must hold: the repository's Settings tab has a removal action with a confirmation, which calls the removal and shows the server's refusal sentence.
+Where: `RealRepoSetup` in `src/frontend/src/screens/service.tsx`; `untrackRepository` in `src/frontend/src/server/repositories.ts`; `UntrackRepository` in `src/server/internal/projects/track.go`.
+It does not block the move.
 
 ## Waits for the owner
 
@@ -690,17 +706,6 @@ What must hold: the owner defines a point, and the role texts and the build loop
 Where: `src/server/internal/workflow/build-loop.json`; `src/contracts/proto/lgtm/v1/work.proto`.
 It does not block the move.
 
-## 1663. The launcher has three faults when a caller overrides Docker Compose
-
-Found on 2026-11-26 by the fourth review of `deploy/up.sh`. State: waits for the owner.
-An override whose service reads the original settings file can print the password when that file is damaged during the launch.
-A `COMPOSE_PROFILES` value of the working folder is displaced by the launcher's own profile.
-A termination signal during a blocking read leaves the private copy on disk until the read ends.
-Each case needs a caller that sets `COMPOSE_FILE`, `COMPOSE_ENV_FILES` or `COMPOSE_PROFILES` in a particular way.
-What must hold: the owner chooses between a repair of each case and a simpler rule, under which the launcher refuses the Compose overrides that it does not support.
-Where: `deploy/up.sh`; `deploy/stack-prepare.sh`.
-It does not block the move.
-
 ## 1666. A lost instance lock leaves two short windows
 
 Found on 2026-11-26 by the review of the server program (finding post-f 4). State: waits for the owner.
@@ -732,15 +737,6 @@ What must hold: the owner decides whether such clones are ever admitted, and how
 Where: `checkObjectFolder` in `src/client/internal/folders/checkout.go`.
 It does not block the move.
 
-## 1696. A client that cannot use its store restarts without end
-
-Found on 2026-11-27 in the review of item 3 of the plan `go-s4-client-folders`. State: waits for the owner.
-An unsafe `client.db` ends the client with the code `store_unsafe` and a line that names the required owner and mode.
-The service unit sets `StartLimitIntervalSec=0` and `Restart=on-failure`, so the service restarts the client without end, and `deploy/test/installer.sh` checks both lines.
-What must hold: the owner decides on a restart limit, or on an exit status that the unit does not restart on.
-Where: `deploy/lgtm-client.service`; `stopForStore` in `src/client/internal/link/session.go`.
-It does not block the move.
-
 ## 1895. The real-browser check of a pending Codex sign-in times out under load
 
 Found on 2026-12-03 in two full runs of the paired checks with eight in parallel. State: open.
@@ -750,15 +746,6 @@ Its browser action now prints each page's address and headings when it fails, so
 On 2026-12-04 a failure of the check printed Home as the open page: sign-in had left the Harnesses address (issue 1898, fixed that day). The check passed after that fix; a full parallel run has not been repeated.
 What must hold: the check passes in a full parallel run.
 Where: `codexDeviceBrowserScript` in `src/linktest/browser_test.go`.
-It does not block the move.
-
-## 1897. A picture in the thread sometimes never loads in the attachments check
-
-Found on 2026-12-03 in the website suite, and in one of four repeated runs alone. State: open.
-`the thread shows pictures and files, reads a picture when it comes into view, and opens it` waits 5 seconds for the picture `shot.png` to get its `blob:` address after it scrolls into view, and sometimes it never does.
-The batch it failed on changed no file of the website.
-What must hold: a picture that comes into view always loads, and the check passes every time.
-Where: `src/frontend/e2e/attachments.spec.ts`, line 225, and the thread's picture loading in `src/frontend/src/`.
 It does not block the move.
 
 ## 1899. The approvals that Codex's own reviewer sends to LGTM Studio are unverified
@@ -779,14 +766,6 @@ The stack serves HTTP/2 on its HTTPS listener, but its plain loopback listener r
 What must hold: on every address the owner can open, a write never waits for a watch to end.
 Where: the plain listeners in `deploy/Caddyfile`, and the number of watches the website opens at once in `src/frontend/src/server/`.
 It does not block the move.
-
-## 1903. A read of the guard's journal sometimes fails while the journal is replaced, under load
-
-Found on 2026-12-04 in the runner package's tests on a host with a load average of 25. State: open.
-`TestGuardJournalReadDuringReplace` saw 5 of 85,927 reads fail with "the file was replaced after it was opened" while newer records replaced the journal.
-The same test passed when it ran alone a minute later, and the change that ran it did not touch the guard's journal.
-What must hold: a read during a replacement returns the old or the new journal, also on a loaded host.
-Where: `src/client/internal/runner/guard_journal_read_test.go`, line 51, and the journal's reader in `src/client/internal/runner/`.
 
 ## 1904. A lead is not told that its worker waits for the owner's answer
 
@@ -809,14 +788,14 @@ The first part is built: `list_workers` and `read_worker` show a waiting worker,
 The second part is built on branch `wt/i1904b`, task `i1904b`:
 
 - **The lead's tool `answer_worker`** allows or denies, once, an open permission request of the lead's own worker, by the request's identifier. The project lead, a team lead and the agent of a repository have it. A worker on another machine is answered too, while that machine is connected.
-- **An allow is accepted** only when the lead's own level would do the same action without asking, no denying rule of the project matches the request, and the worker's own level still allows it. The request's subject must be whole: a request whose command, host or tool's name was shortened, or whose files were not all resolved, stays with the owner, because no rule can be tested against it. Otherwise the lead is refused, and the request stays open for the owner.
+- **An allow is accepted** only when the lead's own level would do the same action without asking, no denying rule of the project matches the request, and the worker's own level still allows it. The request's subject must be whole. The report marks it whole only when nothing between the harness and the report shortened, dropped, joined or rewrote the command, the files, the host or the tool's server and name. A subject that the report does not mark whole is tested against no rule, so its allow stays with the owner. Otherwise the lead is refused, and the request stays open for the owner.
 - **A deny is always accepted** for a request of reading, changing files, running a command, reaching a host or calling a tool.
 - **A question, and a request of the action Mode, Sandbox or personal file,** stay with the owner. The lead is refused for them.
 - **The first answer counts,** whether it is the lead's or the owner's, and an answer makes no standing rule.
 - **The request's record names the lead as the answerer,** and the owner's card says "Allowed once by the lead." or "Denied once by the lead.".
-- **`list_workers` and `read_worker` name the open requests** of a waiting worker, oldest first, with each identifier and answerer: `lead` when the lead may allow it, and `owner` otherwise. The waits, the notice and `answer_worker` use the same check. A worker lists at most 16 requests, a list of workers stays within the Link's bound of 64 kibibytes, and `requests_left_out` counts the requests that a reply leaves out.
-- **The notice to a lead counts only the requests that it can answer.** A request that only the owner can answer sends the lead no notice. This replaces the stopgap of the first part. A notice that the lead cannot receive at once is not kept: a later sweep makes a new one from the waits as they are then.
-- **The owner's reminders** go through the carriers of notifications. The first comes 15 minutes after the oldest open request opened, and the next every 60 minutes after the last one while a request stays open. One reminder counts the waiting agents and their open requests, as in "2 agents wait for an answer to 3 requests.", and links to the home page. Each attempt, a retry included, is checked when it leaves: a reminder that a newer one replaced, or that no open request needs, does not leave, and the count is taken again. It is made as an approval when a permission request is open, and otherwise as a question, so the settings of those two events turn it off. Quiet hours hold it, and their end sends only the newest reminder. Both times are limits of the server that tests set, and there is no setting screen.
+- **`list_workers` and `read_worker` name the open requests** of a waiting worker, oldest first, with each identifier and answerer: `lead` when the lead may allow it, and `owner` otherwise. The waits, the notice and `answer_worker` use the same check. A worker lists at most 16 requests, a list of workers stays within the Link's bound of 64 kibibytes, and `requests_left_out` counts the requests that a reply leaves out. `read_worker` returns the next requests from the position `requests_from`, so a lead can read every open request.
+- **The notice to a lead counts only the requests that it can answer.** A request that only the owner can answer sends the lead no notice. This replaces the stopgap of the first part. A wait notice is never stored with the other notices: the sweep delivers it after the stored notices of the lead, and when the lead cannot receive it, a later sweep makes a new one from the waits as they are then.
+- **The owner's reminders** go through the carriers of notifications. The first comes 15 minutes after the oldest open request opened, and the next every 60 minutes after the last one while a request stays open. One reminder counts the waiting agents and their open requests, as in "2 agents wait for an answer to 3 requests.", and links to the home page. Each attempt, a retry included, is checked when it leaves: a reminder that a newer one replaced, or that no open request needs, does not leave, and the count is taken again in the same read. It is made as an approval when a permission request is open, and otherwise as a question, so the settings of those two events turn it off. Quiet hours hold it, and their end sends only the newest reminder. Both times are limits of the server that tests set, and there is no setting screen.
 
 The level rule that the build uses reads the levels as follows:
 
@@ -848,5 +827,58 @@ The one run with the real program, the preflight of 2026-12-04, never reached th
 The hook kinds, the time limit of a hook, typed input during a turn, the shapes of the transcript and the screen rules are therefore proven against documentation and recorded files only.
 What must hold: one check on the host starts the real program on a sign-in that the server holds, runs a turn with a tool call and a permission request to its normal end, and compares the thread, the request and the terminal states with the stand-in's.
 It waits for the owner, because only the owner can make the sign-in.
+Added on 2026-12-04: the items that were merged on that day add points that only this run can prove. From the screen reader of item X3: the suggestion text in the empty input box, the layouts of a signed-in start and of a resumed session, the timing of a send and of a cancel, the footers that no recording holds, and a secret that wraps across two lines of the screen, which the screening of the dialog's text does not match. From the hooks of item X2: whether the program accepts a hook's time limit of 86,400 seconds without shortening it. From the change of run mode of item X4: whether the program resumes a session that a start in the Agent Client Protocol mode wrote, whether its prompt hook and its stop hook mark every turn that the owner's keys begin, and whether `/exit` closes an idle program within the grace time of a stop. Issue 1935 holds the question of the instruction files.
 Where: `docs/specs/2026-12-04-interactive-parity-design.md`, "How this design is proven done".
 It does not block the move, because the Agent Client Protocol mode stays the default.
+
+## 1915. The resolver of a request's paths cleans parent components before it follows links
+
+Found on 2026-12-04 by the second review of issue 1904.
+State: open.
+The runner resolves each path of a permission request with `resolveRequestPath`.
+It joins the path to the session's folder and cleans it with `filepath.Clean` first, and only then follows symbolic links with `filepath.EvalSymlinks`.
+Cleaning removes a parent component such as `..` by its text.
+When a component before the `..` is a symbolic link, the operating system goes to the parent of the link's target instead.
+The resolver then reports a different file from the one that the harness opens, and it reports success.
+Every rule that matches a file or a folder reads the resolved path, so this touches every rule, not only a lead's answer.
+What must hold: a path is resolved in the order of the file system, one component after another, so that a parent component follows the link before it.
+The order is older than issue 1904, and the orchestrator decided on 2026-12-04 not to change it there.
+Where: `resolveRequestPath` in `src/client/internal/runner/requests_classify.go`.
+
+## 1916. A message whose command never left the server gets the line of a possible repeat
+
+Found on 2026-12-04 by the review of issues 134 and 194. State: open.
+A resume after a restart marks a message as a possible repeat when its Prompt or Steer was queued.
+A queued command may never have left the server, for example when the machine restarted before the sender handed the command to the link.
+Such a message then starts with the line that says it may be a repeat, although it cannot be one.
+The line is true, because it says "may", but it is avoidable.
+A message whose account ran out of usage at the end of its turn also counts as never sent, although its Steer may have been handed over.
+What must hold: the resume decides the line from the command's own evidence of handoff and delivery, and it keeps that evidence when the command settles before the resume.
+A check restarts the machine before the first handoff and expects the whole message without the line.
+Where: `readCarriedMessages` in `src/server/internal/agents/resume.go`, `deliverWorkingMessage` in `src/server/internal/agents/steer.go`, and the handoff flag of the outbox in `src/server/internal/link/outbox_send.go`.
+It does not block the move.
+
+## 1917. A message to an idle agent is missing from the recovery after a restart
+
+Found on 2026-12-04 by the review of issue 194. State: open.
+A message to an idle agent opens a turn at once, and it writes a Prompt but no waiting message.
+The automatic resume after a restart reads only the waiting messages.
+When the machine restarts after the Prompt may have arrived and before any report of delivery or of a turn, the resume therefore does not carry the message.
+The owner's message is then lost without a note.
+This gap is older than issue 194, and it is wider than the line of a possible repeat.
+What must hold: the Prompt of an idle agent is tracked as a message that waits until the server has a report of its delivery or of its turn, and the resume carries it with the line that the evidence of issue 1916 decides.
+Where: `promptIdleAgent` in `src/server/internal/agents/steer.go`, `readCarriedMessages` in `src/server/internal/agents/resume.go`, and the turn's start in `src/client/internal/runner/turn.go`.
+It does not block the move.
+
+## 1935. Nothing proves that `CLAUDE.local.md` and `AGENTS.md` stay unread under empty setting sources
+
+Found on 2026-12-04 by the builder of item X2 of `docs/specs/2026-12-04-interactive-parity-design.md`. State: open, waits for the run of issue 1913.
+The interactive mode starts Claude Code with `--setting-sources ""`.
+The Agent Client Protocol mode sends an empty `settingSources` list, or a list with only the user's own settings for a start with agent files.
+By the builder's reading, the documentation of Claude Code says that no `CLAUDE.md` is loaded under empty setting sources.
+It does not say whether a `CLAUDE.local.md` of the working folder and an `AGENTS.md` follow the setting sources.
+If the program reads one of them, an agent takes instructions from a file of the repository that the owner has not approved, against rule 29 of the design.
+`TestNativeReadsNoUnapprovedInstructionFile` pins the flags of the launch, and it cannot prove what the program reads.
+What must hold: one run of the pinned program, with an `AGENTS.md` in a checkout without `CLAUDE.md` and with a `CLAUDE.local.md`, shows that neither file is read, or the launch is changed so that neither is read.
+Where: `prepareClaudeNative` in `src/client/internal/runner/interactive.go`; `claudeAgentSettingSources` in `src/client/internal/runner/agent_files.go`; the session options in `src/client/internal/runner/acp.go`.
+It does not block the move.

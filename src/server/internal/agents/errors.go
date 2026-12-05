@@ -50,7 +50,8 @@ func agentActionWriteError(err error) error {
 		return connect.NewError(connect.CodeNotFound, errActionNoTurn)
 	case errors.Is(err, errActionOffline):
 		return connect.NewError(connect.CodeUnavailable, errActionOffline)
-	case errors.Is(err, errModeChanging), errors.Is(err, errModeSession), errors.Is(err, harnesssettings.ErrInteractiveUnavailable):
+	case errors.Is(err, errModeChanging), errors.Is(err, errModeSession), errors.Is(err, harnesssettings.ErrInteractiveUnavailable),
+		errors.Is(err, errUsageHeld):
 		return connect.NewError(connect.CodeFailedPrecondition, err)
 	case errors.Is(err, errActionEnded):
 		return connect.NewError(connect.CodeFailedPrecondition, errActionEnded)

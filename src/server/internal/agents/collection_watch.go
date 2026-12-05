@@ -165,10 +165,12 @@ func scanAgentCollectionRecord(row pgx.Row) (*webv1.Agent, error) {
 		return nil, err
 	}
 	// The protocol's zero values represent an ACP agent that never had a writer fence: it never
-	// ran in the interactive mode and its run mode never changed.
+	// ran in the interactive mode. Its first change shows as it runs and when it fails.
 	if writerFence == 0 {
 		agent.RunMode = webv1.RunMode_RUN_MODE_UNSPECIFIED
-		agent.RunModeChange = webv1.RunModeChangeState_RUN_MODE_CHANGE_STATE_UNSPECIFIED
+		if agent.RunModeChange == webv1.RunModeChangeState_RUN_MODE_CHANGE_STATE_NONE {
+			agent.RunModeChange = webv1.RunModeChangeState_RUN_MODE_CHANGE_STATE_UNSPECIFIED
+		}
 	}
 	if contextWindow != nil && contextUsed != nil && contextAt != nil {
 		agent.Context = &webv1.ContextUse{UsedTokens: uint64(*contextUsed), WindowTokens: uint64(*contextWindow),

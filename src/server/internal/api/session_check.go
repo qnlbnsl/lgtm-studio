@@ -79,7 +79,7 @@ const (
 	messageNoSession   = "Sign in to continue."
 	messageUnknown     = publicerr.Unconfirmed
 	messageBusy        = publicerr.Busy
-	messageClock       = "The server could not issue a session, retry sign-in."
+	messageClock       = "The server could not issue a session."
 	messageUnavailable = "Web session storage is unavailable."
 	messageCanceled    = publicerr.Canceled
 	messageTimedOut    = publicerr.TimedOut

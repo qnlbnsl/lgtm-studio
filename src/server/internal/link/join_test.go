@@ -34,10 +34,10 @@ var uuidV7 = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-
 // sentences are the fixed sentences of the five refusals.
 var sentences = map[string]string{
 	"token_unknown":   "The server does not know this join token.",
-	"token_expired":   "This join token has expired. Make a new one.",
-	"token_revoked":   "This join token was revoked. Make a new one.",
-	"token_used":      "This join token was already used. Make a new one.",
-	"machine_removed": "The machine that used this join token was removed. Make a new token.",
+	"token_expired":   "This join token has expired.",
+	"token_revoked":   "This join token was revoked.",
+	"token_used":      "This join token was already used.",
+	"machine_removed": "The machine that used this join token was removed.",
 }
 
 func keyOf(b byte) []byte { return bytes.Repeat([]byte{b}, 32) }

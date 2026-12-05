@@ -1,6 +1,7 @@
 import { useEffect, useMemo } from 'preact/hooks';
 import { timestampMs } from '@bufbuild/protobuf/wkt';
 import { AgentFailureReason, AgentState, MessageOrigin, ThreadItemKind, ThreadNoteKind, ToolStatus, type Agent as AgentRecord, type Attachment as AttachmentRecord, type ThreadItem as AgentItem } from '@lgtm/api/agents';
+import { RunMode } from '@lgtm/api/harness_settings';
 import { live } from '../lib';
 import { compact, busy, watchThread } from '../live/chat';
 // The Chat tab: one agent's thread at full size, with what it is working on beside it.
@@ -14,6 +15,8 @@ import * as act from '../actions';
 import { NoticeAnswer, ThreadView, messageRefs, samplePageThread, type ThreadRow } from '../thread';
 import { Avatar, Composer, Menu, Empty, StateWord, canMessage, ReadOnlyBar, Rich, useRealLeadActions, type SentAttachment } from '../ui';
 import { drawnAsPicture, readPicture } from '../server/attachments';
+import { retainedAgent } from '../server/agent-records';
+import { terminalsOffered } from '../server/terminals';
 import { followLeadThread, messageReferences, type LeadThreadView } from '../server/agent-thread';
 import { refusedAgentSignIn, survivalFailureText, threadNote, threadToolStatus } from '../server/agent-copy';
 import { captureSession, type SessionScope } from '../server/sync';
@@ -21,6 +24,7 @@ import { useBoard, useTeams, workOffered } from '../server/work-records';
 import { agentRunsLine } from '../harnesses';
 import { RefusedStartNote } from '../signins';
 import { agentFilesOffered, openSetup } from '../agent-files';
+import { openServerAgentTerminal } from './terminal';
 import { waitingWord } from './tests';
 import type { Agent, Id, Project, Route, State } from '../types';
 import { t as tx } from '../texts';
@@ -30,6 +34,9 @@ function Aside({ s, project, a }: { s: State; project: Project; a: Agent }) {
   const lead = a.role === 'project-lead'; const now = useNow();
   const peers = lead ? agentsOfProject(s, project.id).filter((x) => x.role === 'team-lead') : a.team ? agentsOfTeam(s, a.team).filter((x) => x.id !== a.id) : [];
   const inFlight = sprintsOf(s, project.id).filter((x) => x.column === 'In progress' || x.column === 'Review');
+  const mode = live.on ? a.runMode : HARNESSES[a.harness].runMode;
+  const modeLabel = typeof mode === 'string' && (mode.toLowerCase() === 'acp' ? tx('interactive.mode_acp')
+    : mode.toLowerCase() === 'interactive' ? tx('interactive.mode_interactive') : mode);
   return <aside class="chat-aside" aria-label={tx('chat.aside.about_this_agent')}>
     {task && <section>
       <h3>{tx('chat.aside.current_task')}</h3>
@@ -60,7 +67,7 @@ function Aside({ s, project, a }: { s: State; project: Project; a: Agent }) {
         <dd>
           {HARNESSES[a.harness].name}
           {' '}
-          <span class="faint">· {live.on ? a.runMode === 'acp' ? 'ACP' : a.runMode || '' : HARNESSES[a.harness].runMode}{tx('chat.aside.mode')}</span>
+          {modeLabel && <span class="faint">· {modeLabel}{tx('chat.aside.mode')}</span>}
         </dd>
         <dt>{tx('chat.aside.subscription')}</dt>
         <dd>{subLabel(s, a.subscription)}</dd>
@@ -138,7 +145,7 @@ function SampleChatTab({ s, project, agentId, route }: ChatTabProps) {
           a.state !== 'stopped' && a.state !== 'failed' && { label: tx('chat.chat_tab.stop_agent'), disabled: busy('agent:' + a.id), icon: 'circle-stop', onSelect: () => act.stopAgent(a.id) },
           (a.state === 'stopped') && { label: tx('chat.chat_tab.resume'), disabled: busy('agent:' + a.id), icon: 'play', onSelect: () => act.resumeAgent(a.id) },
           live.on && { label: tx('chat.chat_tab.compact_context'), disabled: busy('agent:' + a.id), onSelect: () => compact(a.id) },
-          { label: tx('chat.chat_tab.open_its_terminal_read_only'), icon: 'square-terminal', onSelect: () => { location.hash = `#/p/${project.id}/terminal`; } },
+          { label: tx('interactive.open_terminal'), icon: 'square-terminal', onSelect: () => { location.hash = `#/p/${project.id}/terminal`; } },
           { label: tx('chat.chat_tab.open_its_worktree_in_git'), icon: 'git-branch', onSelect: () => { location.hash = `#/p/${project.id}/git`; } },
         ].filter(Boolean)} />
       </header>
@@ -333,13 +340,20 @@ export function RealAgentThread({ s, agent, scope, project }: { s: State; agent:
   const shown = shownAgent(agent, view.eligibleAgent);
   const word = stateWord(view.eligibleAgent, agent);
   const composerState = { ...s, agents: s.agents.map((a) => a.id === agent.id ? shown : a) };
-  const runs = agentRunsLine(s, shown);
+  const interactive = retainedAgent(scope, agent.id)?.agent?.runMode === RunMode.INTERACTIVE;
+  const runs = [interactive && tx('interactive.mode_interactive'), agentRunsLine(s, shown)].filter(Boolean).join(' · ');
+  const place = agent.role === 'repository-agent' && typeof agent.repo === 'string'
+    ? { repositoryId: agent.repo } : { projectId: agent.project };
+  const terminal = interactive && terminalsOffered() &&
+    <button type="button" class="btn sm" onClick={() => openServerAgentTerminal(place, agent.id)}>
+      <Icon name="square-terminal" size={14} /><span>{tx('interactive.open_terminal')}</span>
+    </button>;
   const status = <span class="truncate" style="display:block;min-width:0" title={runs}>{word && <span class="muted">{word}</span>}<span class="faint">{word ? ' · ' + runs : runs}</span></span>;
   // "Setup" shows what the agent's start received, when the server keeps agent files (stage 2, part 10).
   const setup = agentFilesOffered();
   const menu = (actions.showStop || setup) && <Menu class="icon-btn" align="end" label={tx('mission.real_lead_column.agent_actions')} trigger={<Icon name="ellipsis" size={16} />} items={[
     ...(actions.showStop ? [
-      { label: tx('mission.real_lead_column.compact_conversation'), icon: 'minimize-2', disabled: !actions.canCompact, onSelect: actions.compact },
+      ...(!interactive ? [{ label: tx('mission.real_lead_column.compact_conversation'), icon: 'minimize-2', disabled: !actions.canCompact, onSelect: actions.compact }] : []),
       { label: tx('mission.real_lead_column.stop_agent'), icon: 'circle-stop', disabled: !actions.canStop, onSelect: actions.stop },
     ] : []),
     ...(setup ? [{ label: tx('agent_files.menu_setup'), icon: 'file-text', onSelect: () => openSetup(agent.id) }] : []),
@@ -355,19 +369,21 @@ export function RealAgentThread({ s, agent, scope, project }: { s: State; agent:
         </div>
         {status}
       </div>
+      {terminal}
       {menu}
     </header> : <div class="panel-head">
       <Avatar agent={shown} size="sm" status={false} />
       <span class="who truncate">{agent.name}</span>
       <span class="what truncate grow">{status}</span>
+      {terminal}
       {menu}
     </div>}
     <ThreadView layout={project ? 'page' : 'column'} center={!!project} real rows={realRows(s, scope, view, shown, now)} resetKey={agent.id} history={thread}
       label={tx('mission.lead_rows.conversation_with_the_name', { name: agent.name.toLowerCase() })}
       empty={view.ready || view.revision > 0n ? tx('mission.lead_rows.no_messages') : tx('mission.lead_rows.loading_thread')} />
-    {project ? <Composer s={composerState} agentId={agent.id} center leadActions={actions} /> : <div class="mc-box">
+    {!interactive && (project ? <Composer s={composerState} agentId={agent.id} center leadActions={actions} /> : <div class="mc-box">
       <div class="mc-unit"><Composer s={composerState} agentId={agent.id} bare leadActions={actions} /></div>
-    </div>}
+    </div>)}
   </>;
   return project ? <section class="chat-main" aria-label={agent.name}>{content}</section> : content;
 }

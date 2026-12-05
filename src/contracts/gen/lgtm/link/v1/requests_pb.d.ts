@@ -205,13 +205,14 @@ export declare type PermissionAsked = Message<"lgtm.link.v1.PermissionAsked"> & 
   choices: RequestChoice[];
 
   /**
-   * True when the subject above is not whole: the command, the host or the tool's name was
-   * shortened. No rule is tested against such a subject, and only the owner allows it. A list of
-   * files that is not whole is marked unresolved instead. Issue 1904.
+   * True only when the subject above is whole: nothing between the harness and this report
+   * shortened, dropped, joined or rewrote the command, the files, the host or the tool's server
+   * and name that a rule matches. A subject that is not marked whole is tested against no rule,
+   * and only the owner allows it. Issue 1904.
    *
-   * @generated from field: bool subject_cut = 11;
+   * @generated from field: bool subject_whole = 11;
    */
-  subjectCut: boolean;
+  subjectWhole: boolean;
 };
 
 /**

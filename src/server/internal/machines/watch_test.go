@@ -269,9 +269,9 @@ func TestWatchClientsErrorMapping(t *testing.T) {
 		sentence string
 	}{
 		{store.ErrWatchLagged, connect.CodeAborted, "The watch fell behind and must be reopened."},
-		{store.ErrFeedUnavailable, connect.CodeUnavailable, "The change feed is unavailable, try again."},
+		{store.ErrFeedUnavailable, connect.CodeUnavailable, "The change feed is unavailable."},
 		{watch.ErrWatchUnauthorized, connect.CodeUnauthenticated, "Sign in again to reopen this watch."},
-		{watch.ErrAuthorizationUnavailable, connect.CodeUnavailable, "The watch authorization check is unavailable, try again."},
+		{watch.ErrAuthorizationUnavailable, connect.CodeUnavailable, "The watch authorization check is unavailable."},
 	} {
 		t.Run(tc.code.String()+"/"+tc.sentence, func(t *testing.T) {
 			requireClientsWatchError(t, watchError(tc.cause), tc.code, tc.sentence)

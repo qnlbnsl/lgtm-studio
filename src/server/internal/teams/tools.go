@@ -246,7 +246,7 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 			State: summaryState(worker), Branch: worker.Branch, Folder: worker.Folder,
 			LastAnswer: answer, LastAnswerCut: cut,
 		}
-		result.Requests, result.RequestsLeftOut = workerRequests(worker.Requests)
+		result.Requests, result.RequestsLeftOut = workerRequests(worker.Requests, tool.ReadWorker.GetRequestsFrom())
 		if worker.ActiveTurn != nil && *worker.ActiveTurn > 0 {
 			result.ActiveTurn = proto.Uint64(uint64(*worker.ActiveTurn))
 		}

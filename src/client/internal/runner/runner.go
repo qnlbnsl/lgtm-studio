@@ -115,7 +115,10 @@ type Options struct {
 
 	// keeperCheckout is the folder that a keeper's client prepared. A runner with it runs inside a
 	// keeper: it opens no folder and makes or removes no worktree.
-	keeperCheckout  *folders.Reserved
+	keeperCheckout *folders.Reserved
+	// keepMarker is the client's marker of the keeper's start, where a keeper's runner saves the
+	// decision to keep the checkout (native_close.go).
+	keepMarker      string
 	maskAntigravity func(...string)
 	// toolsSocket replaces the path of the tools socket inside a keeper, which keeps it short.
 	toolsSocket string
@@ -131,6 +134,16 @@ type Options struct {
 	// nativeGateLimit replaces how long the permission gate of an interactive start waits for an
 	// answer (native_gate.go). Zero means the production limit.
 	nativeGateLimit time.Duration
+	// nativeReportFault, when set, runs before each report of the hooks of an interactive start
+	// (native_gate.go): an error that it returns fails the report. Tests use it to hold a report
+	// until its context ends, or to fail it.
+	nativeReportFault func(context.Context, *linkv1.Event) error
+	// nativeReportWait replaces how long a delivery report waits for space after a hook's receipt
+	// (native_inbox.go). Zero means the production wait.
+	nativeReportWait time.Duration
+	// nativeSteerChecked, when set, runs in a Steer of an interactive start between its check of
+	// the running turn and its enqueue. Tests use it to change the turn there.
+	nativeSteerChecked func()
 }
 
 const (
@@ -531,6 +544,9 @@ func (r *Runner) admitStart(id string, request *linkv1.StartAgent, canStart func
 	}
 
 	l := newLead(request.AgentId, id, r.opts.RunID)
+	if err := r.keepCheckoutOfStart(l, request); err != nil {
+		return nil, err
+	}
 	l.fence = fence
 	l.preparing, l.held = true, true
 	l.startDone, l.startNumber, l.startAbort = make(chan struct{}), make(chan struct{}), make(chan struct{})
@@ -1189,7 +1205,7 @@ func (r *Runner) sealRelease(l *lead, evidence *releaseEvidence) error {
 	r.mu.Lock()
 	process, session, latch, native := l.process, l.session, l.stopLatch, l.native
 	kept := l.keeper != nil || l.record.kept()
-	keepCheckout := l.keepCheckout
+	keepCheckout := l.keepCheckout || r.keepsCheckout(l.id)
 	r.mu.Unlock()
 	// A keeper ends its agent and lets go of the lease before its proof can be read.
 	limit := acpCleanupLimit
@@ -1407,6 +1423,7 @@ func (r *Runner) CommitRelease(event *linkv1.Event, commit func() (uint64, error
 	if l.record.kept() {
 		r.removeKeeperFiles(l.record)
 	}
+	_ = os.Remove(r.keepPath(start))
 	delete(r.leads, start)
 	return number, nil
 }

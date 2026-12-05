@@ -153,30 +153,60 @@ func (s *Service) remind(ctx context.Context) error {
 	return err
 }
 
+// reminderState is what a reminder reads of the open requests and of newer reminders, in one
+// statement, so that one snapshot answers both. Review round 2 of issue 1904.
+type reminderState struct {
+	// current is false when a newer reminder replaced this one.
+	current bool
+	// created is when the reminder was made.
+	created time.Time
+	open    openRequests
+}
+
+// live reports whether the reminder still has work: no newer reminder replaced it, and a request
+// is still open.
+func (r reminderState) live() bool {
+	return r.current && r.open.requests > 0
+}
+
+// sendable reports whether an attempt of the reminder may leave at now: it is live, and the next
+// reminder is not due yet. A retry that waited past the repeat is replaced by the next reminder,
+// whichever of the two the dispatcher reaches first.
+func (r reminderState) sendable(now time.Time, repeat time.Duration) bool {
+	return r.live() && now.Before(r.created.Add(repeat))
+}
+
+// readReminderState reads, in one statement, whether a newer reminder replaced the reminder of the
+// source and the counts of the open requests.
+func readReminderState(ctx context.Context, q Querier, sourceID string) (reminderState, error) {
+	var state reminderState
+	err := q.QueryRow(ctx, `
+SELECT NOT EXISTS (
+    SELECT 1 FROM notifications n JOIN notifications m ON m.source_key = $1 AND m.source_id = $2
+    WHERE n.source_key = $1 AND n.created_at > m.created_at),
+    coalesce((SELECT created_at FROM notifications WHERE source_key = $1 AND source_id = $2), '-infinity'),
+    count(DISTINCT agent_id), count(*)
+FROM requests WHERE open`, reminderKey, sourceID).Scan(&state.current, &state.created, &state.open.agents, &state.open.requests)
+	return state, err
+}
+
 // reminderOpen reports whether a reminder still has work: a request is still open, and no newer
 // reminder replaced it.
 func reminderOpen(ctx context.Context, q Querier, sourceID string) (bool, error) {
-	var open bool
-	err := q.QueryRow(ctx, `
-SELECT EXISTS (SELECT 1 FROM requests WHERE open) AND NOT EXISTS (
-    SELECT 1 FROM notifications n JOIN notifications m ON m.source_key = $1 AND m.source_id = $2
-    WHERE n.source_key = $1 AND n.created_at > m.created_at)`, reminderKey, sourceID).Scan(&open)
-	return open, err
+	state, err := readReminderState(ctx, q, sourceID)
+	return state.live(), err
 }
 
-// refreshReminder checks a reminder whose attempt is claimed: it reports false when a newer
-// reminder replaced it or no request waits, and otherwise sets its title to the count of now, in
-// the history as well.
-func refreshReminder(ctx context.Context, tx *store.Tx, d *due, sourceID string) (bool, error) {
-	current, err := reminderOpen(ctx, tx, sourceID)
-	if err != nil || !current {
+// refreshReminder checks a reminder whose attempt is claimed at now: it reports false when a newer
+// reminder replaced it, when the next reminder is due, or when no request waits, and otherwise sets
+// its title to the count of now, in the history as well. Whether it is current and its counts come
+// from one read.
+func refreshReminder(ctx context.Context, tx *store.Tx, d *due, sourceID string, now time.Time, repeat time.Duration) (bool, error) {
+	state, err := readReminderState(ctx, tx, sourceID)
+	if err != nil || !state.sendable(now, repeat) {
 		return false, err
 	}
-	open, err := readOpenRequests(ctx, tx)
-	if err != nil {
-		return false, err
-	}
-	title := reminderTitle(open)
+	title := reminderTitle(state.open)
 	if title == d.title {
 		return true, nil
 	}

@@ -53,6 +53,11 @@ func (s *Service) compactAgent(ctx context.Context, tx *store.Tx, machineID stri
 	} else if changing {
 		return 0, errModeChanging
 	}
+	if held, err := s.idleOutOfUsage(ctx, tx, lead.agentID); err != nil {
+		return 0, err
+	} else if held {
+		return 0, errUsageHeld
+	}
 	if lead.state == "starting" {
 		return 0, errActionStarting
 	}

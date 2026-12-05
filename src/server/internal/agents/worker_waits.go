@@ -328,26 +328,20 @@ ON CONFLICT (lead_id) DO UPDATE SET told_at = EXCLUDED.told_at`, lead, checkedAt
 	return nil
 }
 
-// tellWaits passes the wait notice of a lead to the Teams part, and reports whether the lead
-// received it. A wait notice is not kept for later, because the waits that it names may change
-// before the lead can receive it: one that the lead cannot receive now is removed, and the next
-// sweep makes a new one from the waits as they are then. Review finding 6 of issue 1904.
+// tellWaits delivers the wait notice of a lead, which the Teams part composes, and reports whether
+// the lead received it. A wait notice never enters the queue of waiting notices, because the waits
+// that it names may change before the lead can receive it: when the lead cannot receive it now,
+// nothing is stored, and the next sweep makes a new one from the waits as they are then. The queue
+// of other notices is left as it is. Review findings 4 and 6 of issue 1904.
 func (s *Service) tellWaits(ctx context.Context, tx *store.Tx, machineID, lead string, waiting []WaitingWorker) (bool, error) {
-	if s.workerChanges == nil {
+	if s.waitNotices == nil {
 		return true, nil
 	}
-	var before int64
-	if err := tx.QueryRow(ctx, "SELECT coalesce(max(id), 0) FROM agent_waiting_notices WHERE lead_id = $1", lead).Scan(&before); err != nil {
-		return false, err
-	}
-	if err := s.workerChanges(ctx, tx, WorkerChange{
+	text, err := s.waitNotices(ctx, tx, WorkerChange{
 		Kind: WorkerWaiting, MachineID: machineID, WorkerID: waiting[0].ID, LeadID: lead, Waiting: &WaitingWorkers{Workers: waiting},
-	}); err != nil {
-		return false, err
+	})
+	if err != nil || text == "" {
+		return err == nil, err
 	}
-	kept, err := tx.Exec(ctx, "DELETE FROM agent_waiting_notices WHERE lead_id = $1 AND id > $2", lead, before)
-	if err != nil {
-		return false, err
-	}
-	return kept.RowsAffected() == 0, nil
+	return s.deliverNoticeNow(ctx, tx, machineID, waitingNotice{LeadID: lead, WorkerID: waiting[0].ID, Origin: "notice", Text: text})
 }

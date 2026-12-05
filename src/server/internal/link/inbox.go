@@ -277,8 +277,9 @@ func ordinaryReportKind(event *linkv1.Event) ReportKind {
 	case *linkv1.Event_AgentIdleClose:
 		if r := report.AgentIdleClose; r != nil && validAgentTarget(r.GetAgentId(), r.GetStartId()) &&
 			runUUID.MatchString(r.GetRunId()) && r.GetWriterFence() > 0 && r.GetWriterFence() <= math.MaxInt64 &&
-			(r.GetOutcome() == linkv1.IdleCloseOutcome_IDLE_CLOSE_OUTCOME_CLOSING ||
-				r.GetOutcome() == linkv1.IdleCloseOutcome_IDLE_CLOSE_OUTCOME_NOT_IDLE) {
+			(r.GetOutcome() == linkv1.IdleCloseOutcome_IDLE_CLOSE_OUTCOME_CLOSING && r.GetCause() == "" ||
+				r.GetOutcome() == linkv1.IdleCloseOutcome_IDLE_CLOSE_OUTCOME_NOT_IDLE &&
+					len(r.GetCause()) <= 1024 && utf8.ValidString(r.GetCause()) && !strings.ContainsRune(r.GetCause(), 0)) {
 			return ReportAgentIdleClose
 		}
 	case *linkv1.Event_AgentStarted:

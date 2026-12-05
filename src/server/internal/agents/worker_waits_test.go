@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -139,13 +140,12 @@ func waitingFixture(t *testing.T) (*workersFixture, *fakeWaits, *waitNotices, [2
 	waits := &fakeWaits{waits: map[string][]RequestWait{}}
 	f.service.RegisterRequestHooks(waits.hooks())
 	notices := new(waitNotices)
-	f.service.RegisterWorkerChanges(func(_ context.Context, _ *store.Tx, change WorkerChange) error {
+	// The recorder composes no text, so the sweep counts each wait notice as told.
+	f.service.RegisterWaitNotices(func(_ context.Context, _ *store.Tx, change WorkerChange) (string, error) {
 		notices.mu.Lock()
 		defer notices.mu.Unlock()
-		if change.Kind == WorkerWaiting {
-			notices.changes = append(notices.changes, change)
-		}
-		return nil
+		notices.changes = append(notices.changes, change)
+		return "", nil
 	})
 	lead := f.leadReport
 	var workers [2]reportLead
@@ -348,15 +348,12 @@ func TestWaitNoticesOnlyForTheLeadsAnswers(t *testing.T) {
 func TestWaitNoticeIsNotSentStale(t *testing.T) {
 	f, waits, _, workers := waitingFixture(t)
 	lead := f.leadReport
-	f.service.RegisterWorkerChanges(func(ctx context.Context, tx *store.Tx, change WorkerChange) error {
-		if change.Kind != WorkerWaiting {
-			return nil
-		}
+	f.service.RegisterWaitNotices(func(_ context.Context, _ *store.Tx, change WorkerChange) (string, error) {
 		var ids []string
 		for _, worker := range change.Waiting.Workers {
 			ids = append(ids, worker.Wait.ID)
 		}
-		return f.service.SendNotice(ctx, tx, change.MachineID, change.LeadID, change.WorkerID, "notice: waits "+strings.Join(ids, ","))
+		return "notice: waits " + strings.Join(ids, ","), nil
 	})
 	now := storetest.Scalar[time.Time](t, f.observer, "SELECT clock_timestamp()")
 	answerer := linkv1.WorkerWaitAnswerer_WORKER_WAIT_ANSWERER_LEAD
@@ -400,5 +397,107 @@ SELECT text FROM thread_items WHERE agent_id = $1 AND origin = 'notice' AND text
 	f.sweepAt(t, now.Add(24*time.Minute))
 	if got := told(); len(got) != 1 {
 		t.Fatalf("The lead was told %q after its requests closed.", got)
+	}
+}
+
+// TestWaitNoticeDoesNotJoinTheUsageQueue checks issues 1904 and 134 together: a wait notice to an
+// idle lead whose account is out of usage is not stored in the queue of the account's reset, where
+// its text would grow stale. The sweep after the reset tells the lead of the waits as they are then.
+func TestWaitNoticeDoesNotJoinTheUsageQueue(t *testing.T) {
+	f, waits, _, workers := waitingFixture(t)
+	lead := f.leadReport
+	f.service.RegisterWaitNotices(func(_ context.Context, _ *store.Tx, change WorkerChange) (string, error) {
+		var ids []string
+		for _, worker := range change.Waiting.Workers {
+			ids = append(ids, worker.Wait.ID)
+		}
+		return "notice: waits " + strings.Join(ids, ","), nil
+	})
+	now := storetest.Scalar[time.Time](t, f.observer, "SELECT clock_timestamp()")
+	// The account of every start is out of usage until the test says otherwise.
+	var out atomic.Bool
+	out.Store(true)
+	f.service.SetUsageHold(func(context.Context, machines.Querier, string, string) (string, time.Time, bool, error) {
+		if out.Load() {
+			return "account", now.Add(time.Hour), true, nil
+		}
+		return "account", time.Time{}, true, nil
+	})
+	answerer := linkv1.WorkerWaitAnswerer_WORKER_WAIT_ANSWERER_LEAD
+	notices := func() []string {
+		return storetest.Rows[string](t, f.observer, `
+SELECT text FROM thread_items WHERE agent_id = $1 AND text LIKE 'notice: waits%' ORDER BY number`, lead.agent)
+	}
+
+	waits.set(workers[0].agent, &RequestWait{ID: "e1", Action: linkv1.RequestAction_REQUEST_ACTION_EDIT, AskedAt: now, Answerer: answerer})
+	f.sweepAt(t, now.Add(2*time.Minute))
+	if got := notices(); len(got) != 0 {
+		t.Fatalf("The wait notice %q was stored for a lead whose account is out of usage.", got)
+	}
+	if queued := storetest.Scalar[int64](t, f.observer, "SELECT count(*) FROM agent_waiting_messages WHERE agent_id = $1", lead.agent); queued != 0 {
+		t.Fatalf("%d messages wait in the lead's queue of the reset, want none.", queued)
+	}
+	// The edit now waits for the owner, and the other worker asks something that the lead may answer.
+	waits.set(workers[0].agent, &RequestWait{ID: "e1", Action: linkv1.RequestAction_REQUEST_ACTION_EDIT, AskedAt: now,
+		Answerer: linkv1.WorkerWaitAnswerer_WORKER_WAIT_ANSWERER_OWNER})
+	waits.set(workers[1].agent, &RequestWait{ID: "r1", Action: linkv1.RequestAction_REQUEST_ACTION_READ, AskedAt: now.Add(10 * time.Second), Answerer: answerer})
+	out.Store(false)
+	f.sweepAt(t, now.Add(3*time.Minute))
+	if got := notices(); len(got) != 1 || got[0] != "notice: waits r1" {
+		t.Fatalf("After the reset the lead was told %q, want the read alone.", got)
+	}
+}
+
+// TestWaitNoticeKeepsOtherNotices checks review round 2 of issue 1904: a wait notice that the
+// lead cannot receive never removes another notice. A worker's notice of its finished turn that
+// arrives from another machine while the sweep runs reaches the lead once it can receive it.
+func TestWaitNoticeKeepsOtherNotices(t *testing.T) {
+	f, waits, _, workers := waitingFixture(t)
+	lead := f.leadReport
+	arrived := false
+	f.service.RegisterWaitNotices(func(ctx context.Context, tx *store.Tx, change WorkerChange) (string, error) {
+		if !arrived {
+			arrived = true
+			// The notice of another machine commits while the sweep of the lead's machine runs.
+			if err := f.service.SendNotice(ctx, tx, "elsewhere", change.LeadID, workers[1].agent, "notice: the second builder finished"); err != nil {
+				return "", err
+			}
+		}
+		return "notice: waits", nil
+	})
+	now := storetest.Scalar[time.Time](t, f.observer, "SELECT clock_timestamp()")
+	waits.set(workers[0].agent, &RequestWait{ID: "e1", Action: linkv1.RequestAction_REQUEST_ACTION_EDIT, AskedAt: now,
+		Answerer: linkv1.WorkerWaitAnswerer_WORKER_WAIT_ANSWERER_LEAD})
+	storetest.Exec(t, f.observer, "UPDATE agents SET handoff_mode = 2 WHERE id = $1", lead.agent)
+	f.sweepAt(t, now.Add(2*time.Minute))
+	storetest.Exec(t, f.observer, "UPDATE agents SET handoff_mode = NULL WHERE id = $1", lead.agent)
+	f.sweepAt(t, now.Add(3*time.Minute))
+	if !storetest.Scalar[bool](t, f.observer, `
+SELECT EXISTS (SELECT FROM thread_items WHERE agent_id = $1 AND origin = 'notice' AND text = 'notice: the second builder finished')`, lead.agent) {
+		t.Fatal("The notice of the second builder's finished turn did not reach the lead.")
+	}
+}
+
+// TestWaitNoticeFollowsStoredNoticesInOneSweep checks review round 2 of issue 1904: a sweep first
+// delivers the stored notices of a lead that can receive them, and then its wait notice, so that a
+// stored notice ahead does not hold the wait notice back until the next sweep.
+func TestWaitNoticeFollowsStoredNoticesInOneSweep(t *testing.T) {
+	f, waits, _, workers := waitingFixture(t)
+	lead := f.leadReport
+	f.service.RegisterWaitNotices(func(context.Context, *store.Tx, WorkerChange) (string, error) {
+		return "notice: waits", nil
+	})
+	now := storetest.Scalar[time.Time](t, f.observer, "SELECT clock_timestamp()")
+	waits.set(workers[0].agent, &RequestWait{ID: "e1", Action: linkv1.RequestAction_REQUEST_ACTION_EDIT, AskedAt: now,
+		Answerer: linkv1.WorkerWaitAnswerer_WORKER_WAIT_ANSWERER_LEAD})
+	// A notice from another machine waits for the sweep of the lead's machine.
+	f.apply(t, lead.machine, func(ctx context.Context, tx *store.Tx) error {
+		return f.service.SendNotice(ctx, tx, "elsewhere", lead.agent, workers[1].agent, "notice: the second builder finished")
+	})
+	f.sweepAt(t, now.Add(2*time.Minute))
+	got := storetest.Rows[string](t, f.observer, `
+SELECT text FROM thread_items WHERE agent_id = $1 AND origin = 'notice' ORDER BY number`, lead.agent)
+	if len(got) != 2 || got[0] != "notice: the second builder finished" || got[1] != "notice: waits" {
+		t.Fatalf("One sweep delivered %q, want the stored notice and then the wait notice.", got)
 	}
 }

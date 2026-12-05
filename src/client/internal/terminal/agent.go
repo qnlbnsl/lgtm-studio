@@ -63,8 +63,10 @@ type agentTerminal struct {
 	id      string
 	observe func([]byte)
 	inputMu sync.Mutex
-	// refused drops the input of every attachment (agent_input.go).
-	refused atomic.Bool
+	// refused drops the input of every attachment, and lastInput is the time of the last input of
+	// an attachment that reached the program (agent_input.go).
+	refused   atomic.Bool
+	lastInput atomic.Int64
 
 	// The keeper's mutex guards the screen and the editor acknowledgement.
 	screen         *screen.Screen
@@ -159,6 +161,7 @@ func (k *keeper) input(data []byte) {
 	k.agent.noteOwnerInput(data)
 	k.mu.Unlock()
 	_, _ = k.master.Write(data)
+	k.agent.lastInput.Store(time.Now().UnixNano())
 }
 
 // Write types bytes into the program, as the keeper does with a prompt. It is not interleaved with

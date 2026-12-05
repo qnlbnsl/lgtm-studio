@@ -165,6 +165,7 @@ enum lgtm.link.v1.MessageWorkerDelivery
   2 MESSAGE_WORKER_DELIVERY_BEGAN_TURN
 message lgtm.link.v1.ReadWorkerRequest
   1 worker_id string
+  2 requests_from uint32
 message lgtm.link.v1.ReadWorkerResult
   1 state lgtm.link.v1.WorkerState
   2 active_turn uint64 optional

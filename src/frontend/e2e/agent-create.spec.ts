@@ -1,6 +1,7 @@
 import { create, equals, type MessageInitShape } from '@bufbuild/protobuf';
 import { Code, ConnectError, type HandlerContext } from '@connectrpc/connect';
 import { AgentRole, AgentService, AgentState, HarnessDescriptionFailure, PermissionLevel, type HarnessChoiceSchema } from '@lgtm/api/agents';
+import { RunMode } from '@lgtm/api/harness_settings';
 import { ClientService, ClientState } from '@lgtm/api/clients';
 import { CreateProjectRequestSchema, CreateRepositoryRequestSchema, ProjectService } from '@lgtm/api/projects';
 import { SessionService, SignInResult } from '@lgtm/api/session';
@@ -306,7 +307,8 @@ function projectBody(call: ProjectCall, inputs: ProjectInputs = {}) {
   keyed(call);
   const expected = create(CreateProjectRequestSchema, {
     clientId: machine.id, repositoryId: existing.id, goal: goalText, harness: 'claude',
-    permissionLevel: PermissionLevel.AUTOMATIC_REVIEW, ...inputs,
+    // The sample machine reports no support for Interactive, so the form shows and sends the ACP mode.
+    permissionLevel: PermissionLevel.AUTOMATIC_REVIEW, runMode: RunMode.ACP, ...inputs,
   });
   const { goal: actualGoal, ...actualFields } = call.body;
   const { goal: expectedGoal, ...expectedFields } = expected;

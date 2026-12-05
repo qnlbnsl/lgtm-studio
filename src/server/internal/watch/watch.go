@@ -34,7 +34,7 @@ type Snapshot[T any] struct {
 var (
 	ErrInvalidSource            = store.NewDomainError("The watch source is invalid.")
 	ErrWatchUnauthorized        = store.NewDomainError("Sign in again to reopen this watch.")
-	ErrAuthorizationUnavailable = store.NewDomainError("The watch authorization check is unavailable, try again.")
+	ErrAuthorizationUnavailable = store.NewDomainError("The watch authorization check is unavailable.")
 )
 
 // Permit admits the start of one frame of a watch.

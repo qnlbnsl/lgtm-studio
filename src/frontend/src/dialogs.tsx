@@ -13,9 +13,10 @@ import * as act from './actions';
 import * as board from './live/board';
 import * as mocks from './live/mocks';
 import { PermissionLevel } from '@lgtm/api/agents';
+import type { InteractiveSupport, RunMode } from '@lgtm/api/harness_settings';
 import { ClientState } from '@lgtm/api/clients';
 import { ProjectKind } from '@lgtm/api/projects';
-import { realLeadChoiceOptions, resolveRealLeadChoice, useProjectLead } from './project-lead';
+import { LeadRunModeField, realLeadChoiceOptions, resolveRealLeadChoice, useProjectLead } from './project-lead';
 import { LeadSignInMenu, useLeadSignIn } from './signins';
 import { Dialog, registerDialog, Avatar, Empty, MergeFacts, Menu } from './ui';
 import { defaultFolderMachine, folderRejected } from './server/folders';
@@ -25,6 +26,7 @@ import {
 } from './server/agent-actions';
 import { agentActionFailure, agentActionUnresolved } from './server/agent-copy';
 import { currentChoices, currentMachine, projectReady, retainedAgent } from './server/agent-records';
+import { leadRunMode } from './server/interactive';
 import { useHarnessSettings } from './server/harness-settings';
 import * as server from './server/sync';
 import type { SessionScope } from './server/sync';
@@ -218,7 +220,7 @@ interface LeadPick { harness?: string; modelId?: string; modelLabel?: string; ef
 // Once the form was submitted, Run on and Repository each keep their own selection, and only an explicit choice of
 // the person in that selector replaces one. The fact is part of the form, so every path that carries the form carries it.
 // The merge target is a branch name, or empty for the repository's main branch. The line of the plan comes with the dialog.
-interface CreationForm { goal: string; clientId: string; repo: string; name: string; lead: LeadPick; mergeTarget: string; planGoalId?: string; submitted: boolean }
+interface CreationForm { goal: string; clientId: string; repo: string; name: string; lead: LeadPick; runMode?: RunMode; mergeTarget: string; planGoalId?: string; submitted: boolean }
 interface RepositoryStage { intent: RepositoryIntent; confirmed?: { repositoryId: string; folderId: string } }
 interface ProjectStage { intent: ProjectIntent; receipt?: { projectId: string; leadAgentId: string } }
 // What the Add to round trip hands back: the form, and the retained requests with the session that their keys belong to.
@@ -318,7 +320,7 @@ function RealNewProject({ s, d }: DialogProps) {
     const repositoryChanged = next.clientId !== previous.clientId || next.repo !== previous.repo ||
       (next.repo === NEW_REPOSITORY && next.name !== previous.name);
     const projectChanged = repositoryChanged || next.goal !== previous.goal || !sameLead(next.lead, previous.lead) ||
-      next.mergeTarget !== previous.mergeTarget;
+      next.runMode !== previous.runMode || next.mergeTarget !== previous.mergeTarget;
     if (!repositoryChanged && !projectChanged && next.name === previous.name) return;
     form.current = next;
     const waiting = creation.current?.phase === 'joining';
@@ -332,6 +334,8 @@ function RealNewProject({ s, d }: DialogProps) {
     renderForm(next);
   };
 
+  const runModeFor = (harness: string, support: InteractiveSupport | undefined, picked?: RunMode) =>
+    leadRunMode(support, defaults?.harnesses.find((item) => item.harness === harness)?.runMode, picked);
   const freshChoice = (f: CreationForm) => {
     if (!scope || currentMachine(scope, f.clientId)?.state !== ClientState.ONLINE) return undefined;
     const pick = leadFor(f);
@@ -341,10 +345,12 @@ function RealNewProject({ s, d }: DialogProps) {
     if (harness === 'antigravity' && leadSignIn.id &&
         available.find((option) => option.harness === harness)?.signInId !== leadSignIn.id &&
         (modelId !== undefined || effortId !== undefined)) return undefined;
-    return resolveRealLeadChoice(scope, f.clientId, {
+    const choice = resolveRealLeadChoice(scope, f.clientId, {
       harness, ...(modelId !== undefined && { modelId }), ...(effortId !== undefined && { effortId }),
       permissionLevel: permissionLevel ?? defaultLeadLevel(scope),
     });
+    const support = available.find((option) => option.harness === harness)?.interactiveSupport;
+    return choice && { ...choice, runMode: runModeFor(harness, support, f.runMode) };
   };
   const freshProject = (f: CreationForm): ProjectIntent['body'] | undefined => {
     const choice = freshChoice(f);
@@ -362,6 +368,7 @@ function RealNewProject({ s, d }: DialogProps) {
       ...(choice.modelId !== undefined && { modelId: choice.modelId }),
       ...(choice.effortId !== undefined && { effortId: choice.effortId }),
       permissionLevel: choice.permissionLevel,
+      runMode: choice.runMode,
       // The lead's sign-in: the owner's pick, or the preferred sign-in of its harness on its machine (stage 2, part 6, rule 42).
       ...(leadSignIn.id !== undefined && { signInId: leadSignIn.id }),
     };
@@ -606,6 +613,8 @@ function RealNewProject({ s, d }: DialogProps) {
           if (id !== leadSignIn.id) pickLead(harness === 'antigravity' ? { harness, signInId: id } : { ...lead, signInId: id });
         }} />
       </div>
+      <LeadRunModeField id="np-run-mode" className="field new-project-row" support={report?.interactiveSupport}
+        value={runModeFor(harness, report?.interactiveSupport, form.current.runMode)} onChange={(runMode) => edit({ runMode })} />
       <div class="field new-project-row" style="margin-top:var(--space-2)">
         <label for="np-permission">{tx('dialogs.real_new_project.permission')}</label>
         <select id="np-permission" class="select" value={level} onChange={(e) => edit({ lead: { ...lead, permissionLevel: PERMISSION_MODES.indexOf(e.currentTarget.value) + 1 } })}>

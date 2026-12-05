@@ -76,10 +76,11 @@ message PermissionAsked {
   // The choices of a Mode request, at most 8, none above the agent's level. Empty for every other
   // action.
   repeated RequestChoice choices = 10;
-  // True when the subject above is not whole: the command, the host or the tool's name was
-  // shortened. No rule is tested against such a subject, and only the owner allows it. A list of
-  // files that is not whole is marked unresolved instead. Issue 1904.
-  bool subject_cut = 11;
+  // True only when the subject above is whole: nothing between the harness and this report
+  // shortened, dropped, joined or rewrote the command, the files, the host or the tool's server
+  // and name that a rule matches. A subject that is not marked whole is tested against no rule,
+  // and only the owner allows it. Issue 1904.
+  bool subject_whole = 11;
 }
 
 // RequestFiles holds the files of a Read or Edit request.

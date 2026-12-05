@@ -109,16 +109,43 @@ func TestSteerWaitingLimit(t *testing.T) {
 func TestSteerOutcomes(t *testing.T) {
 	notDelivered := webv1.ThreadNoteKind_THREAD_NOTE_KIND_MESSAGE_NOT_DELIVERED
 
-	t.Run("FailedWhileTurnRuns", func(t *testing.T) {
+	// Rule 13 of the interactive parity design: a steering message that the machine did not
+	// deliver stays queued, and the end of the running turn sends it as a prompt.
+	for _, outcome := range []link.SettlementOutcome{link.OutcomeFailed, link.OutcomeExpired, link.OutcomeUnsupported} {
+		t.Run("UndeliveredStaysQueued/"+string(outcome), func(t *testing.T) {
+			f := newSteerFixture(t)
+			lead := f.idleLead(t, f.connected)
+			f.send(t, lead, "Start the work.", 2, 2)
+			f.send(t, lead, "Follow-up.", 2, 3)
+			f.settleSteer(t, lead, 0, outcome)
+			f.requireMessage(t, lead, 3, 2, "owner", "sent")
+			f.requireAgent(t, lead, "working", 2)
+			f.requireWaiting(t, lead, 3)
+			f.turnEnd(t, lead, lead.run, 2, linkv1.TurnOutcome_TURN_OUTCOME_FINISHED)
+			f.requireAgent(t, lead, "working", 3)
+			prompts := f.agentCommands(t, lead, link.CommandPrompt)
+			if len(prompts) != 2 || prompts[1].GetPrompt().GetTurn() != 3 || prompts[1].GetPrompt().GetText() != "Follow-up." {
+				t.Fatal("The end of the turn did not send the undelivered steering message as a prompt.")
+			}
+		})
+	}
+
+	t.Run("UndeliveredToAnIdleAgentIsPrompted", func(t *testing.T) {
 		f := newSteerFixture(t)
 		lead := f.idleLead(t, f.connected)
 		f.send(t, lead, "Start the work.", 2, 2)
 		f.send(t, lead, "Follow-up.", 2, 3)
-		f.settleSteer(t, lead, 0, link.OutcomeFailed)
-		f.requireMessage(t, lead, 3, 2, "owner", "not_delivered")
-		f.requireNote(t, lead, 4, 2, 5, notDelivered)
-		f.requireAgent(t, lead, "working", 2)
-		f.requireWaiting(t, lead)
+		// The turn ended without a prompt of the message, as when a change of run mode held it.
+		f.apply(t, lead.machine, func(ctx context.Context, tx *store.Tx) error {
+			_, err := tx.Exec(ctx, "UPDATE agents SET state = 'idle', active_turn = NULL WHERE id = $1", lead.agent)
+			return err
+		})
+		f.settleSteer(t, lead, 0, link.OutcomeUnsupported)
+		prompts := f.agentCommands(t, lead, link.CommandPrompt)
+		if len(prompts) != 2 || prompts[1].GetPrompt().GetTurn() != 3 {
+			t.Fatal("An idle agent did not get the undelivered steering message as a prompt.")
+		}
+		f.requireAgent(t, lead, "working", 3)
 	})
 
 	for _, test := range []struct {

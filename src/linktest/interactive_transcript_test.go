@@ -55,13 +55,7 @@ func TestInteractiveLeadReportsBothTerminalTurns(t *testing.T) {
 		t.Fatalf("The terminal did not attach: %v.", page.Err())
 	}
 	attach := page.Msg().GetAttached().GetAttachId()
-	// The first page of an agent's terminal claims the input among the pages, as the website does.
-	// This is no change of who holds the agent.
-	if _, err := terminal.TakeOverTerminal(t.Context(), connect.NewRequest(&webv1.TakeOverTerminalRequest{
-		TerminalId: start.GetTerminalId(), AttachId: attach,
-	})); err != nil {
-		t.Fatalf("The page could not type into the agent's terminal: %v.", err)
-	}
+	// The page types into the agent's terminal with no claim (rule 9).
 	if _, err := terminal.WriteTerminal(t.Context(), connect.NewRequest(&webv1.WriteTerminalRequest{
 		TerminalId: start.GetTerminalId(), AttachId: attach, Sequence: 1, Data: []byte(owner + "\r"),
 	})); err != nil {

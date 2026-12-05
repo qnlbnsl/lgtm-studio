@@ -349,10 +349,11 @@ type PermissionAsked struct {
 	// The choices of a Mode request, at most 8, none above the agent's level. Empty for every other
 	// action.
 	Choices []*RequestChoice `protobuf:"bytes,10,rep,name=choices,proto3" json:"choices,omitempty"`
-	// True when the subject above is not whole: the command, the host or the tool's name was
-	// shortened. No rule is tested against such a subject, and only the owner allows it. A list of
-	// files that is not whole is marked unresolved instead. Issue 1904.
-	SubjectCut    bool `protobuf:"varint,11,opt,name=subject_cut,json=subjectCut,proto3" json:"subject_cut,omitempty"`
+	// True only when the subject above is whole: nothing between the harness and this report
+	// shortened, dropped, joined or rewrote the command, the files, the host or the tool's server
+	// and name that a rule matches. A subject that is not marked whole is tested against no rule,
+	// and only the owner allows it. Issue 1904.
+	SubjectWhole  bool `protobuf:"varint,11,opt,name=subject_whole,json=subjectWhole,proto3" json:"subject_whole,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -472,9 +473,9 @@ func (x *PermissionAsked) GetChoices() []*RequestChoice {
 	return nil
 }
 
-func (x *PermissionAsked) GetSubjectCut() bool {
+func (x *PermissionAsked) GetSubjectWhole() bool {
 	if x != nil {
-		return x.SubjectCut
+		return x.SubjectWhole
 	}
 	return false
 }
@@ -1280,7 +1281,7 @@ const file_lgtm_link_v1_requests_proto_rawDesc = "" +
 	"\x04bodyB\n" +
 	"\n" +
 	"\b_item_idB\x13\n" +
-	"\x11_terminal_turn_id\"\xaa\x03\n" +
+	"\x11_terminal_turn_id\"\xae\x03\n" +
 	"\x0fPermissionAsked\x123\n" +
 	"\x06action\x18\x01 \x01(\x0e2\x1b.lgtm.link.v1.RequestActionR\x06action\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x1a\n" +
@@ -1292,9 +1293,8 @@ const file_lgtm_link_v1_requests_proto_rawDesc = "" +
 	"\apreview\x18\b \x01(\tR\apreview\x12\x10\n" +
 	"\x03cut\x18\t \x01(\bR\x03cut\x125\n" +
 	"\achoices\x18\n" +
-	" \x03(\v2\x1b.lgtm.link.v1.RequestChoiceR\achoices\x12\x1f\n" +
-	"\vsubject_cut\x18\v \x01(\bR\n" +
-	"subjectCutB\t\n" +
+	" \x03(\v2\x1b.lgtm.link.v1.RequestChoiceR\achoices\x12#\n" +
+	"\rsubject_whole\x18\v \x01(\bR\fsubjectWholeB\t\n" +
 	"\asubjectB\t\n" +
 	"\a_folder\"D\n" +
 	"\fRequestFiles\x12\x14\n" +

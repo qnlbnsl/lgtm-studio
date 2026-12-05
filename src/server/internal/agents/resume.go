@@ -31,6 +31,10 @@ const (
 	// machine or after a new client program could not keep it.
 	restartMessage = "The machine restarted during your last turn, and LGTM Studio resumed this conversation. " +
 		"Commands and tool calls that were running then were stopped. Check their effects, then continue the work where it stopped."
+	// repeatLine begins each message that a resume after a restart sends again although it may have
+	// reached the agent before the restart, because no report proves its delivery (issue 194; the
+	// owner's ruling of 2026-11-25).
+	repeatLine = "LGTM Studio sent this message before the restart, and it may be a repeat."
 )
 
 var (
@@ -146,6 +150,8 @@ type carriedMessage struct {
 	Text          string
 	Origin        string
 	OriginAgentID *string
+	// Sent is true when the message may have reached the agent: its Prompt or Steer was queued.
+	Sent bool
 }
 
 // resumeLocked starts a final agent again in a write that holds the machine's lock. Every refusal
@@ -212,6 +218,8 @@ FROM agents WHERE id = $1 AND machine_id = $2`, agentID, machineID).Scan(
 		PermissionLevel: linkv1.PermissionLevel(linkv1.PermissionLevel_value[lead.permission.String()]),
 	}
 	modeStart(start, mode, writerRevision, terminalID)
+	// The start of a change keeps the checkout that the earlier start left (rule 5).
+	start.KeepCheckout = handoff
 	// The folder of a worker and the holds that a lead shares with its workers are in workers.go.
 	folder, err := s.resumeFolder(ctx, tx, agentID, machineID, start)
 	if err != nil {
@@ -403,6 +411,13 @@ WHERE id = $1 RETURNING start_turn, thread_revision`, agentID, startID, start.Re
 	if err != nil {
 		return 0, err
 	}
+	// The messages that wait for the account's reset stay held, and they move with their files
+	// to the new start, whose release at the reset sends them. Issue 134, review round 1.
+	if !handoff {
+		if err := rebindWaitingMessages(ctx, tx, agentID, startID); err != nil {
+			return 0, err
+		}
+	}
 	if withoutTurn {
 		return 0, recordLeadReference(tx, false, "agents", "", agentID)
 	}
@@ -419,14 +434,20 @@ WHERE id = $1 RETURNING start_turn, thread_revision`, agentID, startID, start.Re
 }
 
 // readCarriedMessages reads the messages of an agent that never reported their delivery, in the
-// order of their items. The messages that fit beside the fixed message of a restart are carried in
-// the opening message. From the first message that does not fit on, every message is resent as a
-// message of its own, so that no message passes an earlier one.
+// order of their items. A message that waits for its account's reset is not carried: it stays
+// held, and the resume moves it to the new start (issue 134). A message whose Prompt or Steer was
+// queued may have reached the agent, so it starts with the line that says it may be a repeat. A
+// message that waited for Send now without being sent starts without it. The messages that fit
+// beside the fixed message of a restart are carried in the opening message. From the first
+// message that does not fit on, every message is resent as a message of its own, so that no
+// message passes an earlier one.
 func readCarriedMessages(ctx context.Context, tx *store.Tx, agentID string) (carried, resent []carriedMessage, err error) {
 	rows, err := tx.Query(ctx, `
-SELECT w.item, t.text, t.origin, t.origin_agent_id FROM agent_waiting_messages w
+SELECT w.item, t.text, t.origin, t.origin_agent_id,
+    w.dispatched OR NOT (w.usage_held OR $2 = ANY(t.message_references))
+FROM agent_waiting_messages w
 JOIN thread_items t ON t.agent_id = w.agent_id AND t.number = w.item
-WHERE w.agent_id = $1 ORDER BY w.item`, agentID)
+WHERE w.agent_id = $1 AND NOT (w.usage_held AND NOT w.dispatched) ORDER BY w.item`, agentID, sendNowReference)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -434,6 +455,7 @@ WHERE w.agent_id = $1 ORDER BY w.item`, agentID)
 	if err != nil {
 		return nil, nil, err
 	}
+	waiting = markedRepeats(waiting)
 	size := len(restartMessage)
 	for i, message := range waiting {
 		size += 2 + len(message.Text)
@@ -443,6 +465,19 @@ WHERE w.agent_id = $1 ORDER BY w.item`, agentID)
 		carried = append(carried, message)
 	}
 	return carried, nil, nil
+}
+
+// markedRepeats puts the line of a possible repeat before each message that may have reached the
+// agent. The line and the whole message are one input, which the server's own text may make larger
+// than a message by the line (validDeliveredText). A message that already starts with the line, from
+// an earlier restart, keeps it once.
+func markedRepeats(waiting []carriedMessage) []carriedMessage {
+	for i, message := range waiting {
+		if message.Sent && !strings.HasPrefix(message.Text, repeatLine+"\n") {
+			waiting[i].Text = repeatLine + "\n" + message.Text
+		}
+	}
+	return waiting
 }
 
 // settleCarriedMessages ends the wait of the messages that an automatic resume carried. They keep
@@ -474,6 +509,10 @@ func (s *Service) resumeMarkedAgentsWhenReady(ctx context.Context, tx *store.Tx,
 	err := tx.QueryRow(ctx, `
 SELECT EXISTS (SELECT FROM link_connections WHERE machine_id = $1 AND agent_starts_received)`, machineID).Scan(&received)
 	if err != nil || !received {
+		return err
+	}
+	// A change of run mode whose writer closed while the gate was shut starts here too.
+	if err := s.resumeClosedChanges(ctx, tx, machineID); err != nil {
 		return err
 	}
 	return s.resumeMarkedAgents(ctx, tx, machineID)

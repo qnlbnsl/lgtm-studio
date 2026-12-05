@@ -62,11 +62,12 @@ func defaultPort(scheme string) string {
 }
 
 // storedRemotes maps the remote key of every stored repository to its identifier. When two
-// repositories share a key, the one with the lower identifier is kept.
+// repositories share a key, the one with the lower identifier is kept. A removed repository is not
+// stored any more, so its link can be added again.
 func storedRemotes(ctx context.Context, s *store.Store) (map[string]string, error) {
 	found := map[string]string{}
 	err := s.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
-		rows, err := tx.Query(ctx, `SELECT id, remote FROM repositories WHERE remote IS NOT NULL ORDER BY id`)
+		rows, err := tx.Query(ctx, `SELECT id, remote FROM repositories WHERE remote IS NOT NULL AND NOT removed ORDER BY id`)
 		if err != nil {
 			return err
 		}

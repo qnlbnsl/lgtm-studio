@@ -11,9 +11,9 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
-// TestInteractiveTerminalHasNoHolder admits an agent's terminal with its input open to a page, as
-// rule 1 of the interactive parity design says: nobody holds it. A stop of the owner revokes the
-// input, and the owner's rename and close stay refused.
+// Pages send keys without a claim. The latest writer sets the terminal size, and a page that has
+// not typed sets it only while no attached page has typed. A stop revokes input, and the terminal
+// still belongs to the agent.
 func TestInteractiveTerminalHasNoHolder(t *testing.T) {
 	f := newFixture(t, Limits{})
 	f.enable(true)
@@ -40,34 +40,120 @@ func TestInteractiveTerminalHasNoHolder(t *testing.T) {
 	if call.GetAttachTerminal().GetTerminalId() != id {
 		t.Fatalf("The machine got %v, want AttachTerminal for the native keeper.", call)
 	}
-	stream.opened(call.GetCallId(), 0, 0)
+	stream.attached(call.GetCallId(), 0, 0)
 	nextChange(t, page)
 	stream.output(call.GetCallId(), 0, "$ ")
 	wantOutput(t, page, 0, "$ ")
 
-	write := func(seq uint64) error {
+	second, err := f.service.attach(t.Context(), id, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer second.leave()
+	// A new page requests a fresh viewport, so the pump replaces its machine call.
+	for {
+		call = stream.next(t).GetCall()
+		if call != nil {
+			break
+		}
+	}
+	stream.attached(call.GetCallId(), 2, 2)
+	if got := nextChange(t, second).GetAttached(); got == nil || got.GetHoldsInput() {
+		t.Fatalf("The second page got %v, want an attachment with no holder.", got)
+	}
+	third, err := f.service.attach(t.Context(), id, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer third.leave()
+	for {
+		call = stream.next(t).GetCall()
+		if call != nil {
+			break
+		}
+	}
+	stream.attached(call.GetCallId(), 2, 2)
+	nextChange(t, third)
+
+	write := func(a *attachment, seq uint64, data string) error {
 		_, err := f.service.WriteTerminal(t.Context(), connect.NewRequest(&webv1.WriteTerminalRequest{
-			TerminalId: id, AttachId: page.id, Sequence: seq, Data: []byte("hello"),
+			TerminalId: id, AttachId: a.id, Sequence: seq, Data: []byte(data),
 		}))
 		return err
 	}
-	if _, err := f.service.TakeOverTerminal(t.Context(), connect.NewRequest(&webv1.TakeOverTerminalRequest{
-		TerminalId: id, AttachId: page.id,
-	})); err != nil {
-		t.Fatalf("A page could not type into an admitted agent terminal: %v", err)
+	resize := func(a *attachment, cols, rows uint32) error {
+		_, err := f.service.ResizeTerminal(t.Context(), connect.NewRequest(&webv1.ResizeTerminalRequest{
+			TerminalId: id, AttachId: a.id, Cols: cols, Rows: rows,
+		}))
+		return err
 	}
-	stream.send(&linkv1.ServeRequest{Up: &linkv1.ServeRequest_Credit{Credit: &linkv1.CallCredit{CallId: call.GetCallId(), Chunks: 1}}})
-	if err := write(1); err != nil {
+	wantSize := func(cols, rows uint32) {
+		t.Helper()
+		request := stream.call(t)
+		size := request.GetResizeTerminal()
+		if size.GetTerminalId() != id || size.GetCols() != cols || size.GetRows() != rows {
+			t.Fatalf("The machine got %v, want %d columns and %d rows.", request, cols, rows)
+		}
+		stream.done(request.GetCallId())
+	}
+	// Before a page typed, the terminal follows the page that reported its size last.
+	resized := make(chan error, 1)
+	go func() { resized <- resize(second, 90, 28) }()
+	wantSize(90, 28)
+	if err := <-resized; err != nil {
 		t.Fatal(err)
 	}
-	wantInput(t, stream, call.GetCallId(), "hello")
+	stream.send(&linkv1.ServeRequest{Up: &linkv1.ServeRequest_Credit{Credit: &linkv1.CallCredit{CallId: call.GetCallId(), Chunks: 4}}})
+	if err := write(page, 1, "first"); err != nil {
+		t.Fatalf("The first page could not type without a claim: %v", err)
+	}
+	wantInput(t, stream, call.GetCallId(), "first")
+	go func() { resized <- resize(page, 100, 30) }()
+	wantSize(100, 30)
+	if err := <-resized; err != nil {
+		t.Fatal(err)
+	}
+	if err := resize(second, 84, 26); err != nil {
+		t.Fatalf("The second page could not report its size: %v", err)
+	}
+	written := make(chan error, 1)
+	go func() { written <- write(second, 1, "second") }()
+	wantInput(t, stream, call.GetCallId(), "second")
+	wantSize(84, 26)
+	if err := <-written; err != nil {
+		t.Fatal(err)
+	}
+	if err := resize(page, 108, 32); err != nil {
+		t.Fatal(err)
+	}
+	go func() { written <- write(page, 2, "first again") }()
+	wantInput(t, stream, call.GetCallId(), "first again")
+	wantSize(108, 32)
+	if err := <-written; err != nil {
+		t.Fatal(err)
+	}
+	// A page that typed last and left no longer decides the size.
+	if err := write(third, 1, "third"); err != nil {
+		t.Fatal(err)
+	}
+	wantInput(t, stream, call.GetCallId(), "third")
+	if err := resize(second, 86, 27); err != nil {
+		t.Fatal(err)
+	}
+	third.leave()
+	go func() { resized <- resize(second, 92, 29) }()
+	wantSize(92, 29)
+	if err := <-resized; err != nil {
+		t.Fatal(err)
+	}
 
 	if err := f.db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
 		return RevokeAgentInput(ctx, tx, id, lead)
 	}); err != nil {
 		t.Fatal(err)
 	}
-	wantCode(t, write(2), connect.CodeFailedPrecondition, sentenceAgentInputClosed)
+	wantCode(t, write(page, 3, "stopped"), connect.CodeFailedPrecondition, sentenceAgentInputClosed)
+	wantCode(t, write(second, 2, "stopped"), connect.CodeFailedPrecondition, sentenceAgentInputClosed)
 	_, err = f.service.RenameTerminal(t.Context(), keyed(f, &webv1.RenameTerminalRequest{TerminalId: id, Name: "Renamed"}))
 	wantCode(t, err, connect.CodeFailedPrecondition, "The terminal belongs to an agent.")
 	_, err = f.service.CloseTerminal(t.Context(), keyed(f, &webv1.CloseTerminalRequest{TerminalId: id}))

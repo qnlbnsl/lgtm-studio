@@ -34,6 +34,10 @@ const (
 	creationGraceAfter = 5 * time.Second
 )
 
+// messageTextLimit bounds the text of a Prompt or a Steer: a message of commandTextLimit and 128
+// bytes of the server's own text on top, the line of a possible repeat as one input (issue 194).
+const messageTextLimit = commandTextLimit + 128
+
 // runnerCommandOptions is the boundary to the runner and the folder creator. The
 // process composition supplies it. An absent callback answers its actions unsupported.
 type runnerCommandOptions struct {
@@ -438,9 +442,9 @@ func resumeWithoutTurn(start *linkv1.StartAgent) bool {
 // with a text that may be blank (stage 2, part 8).
 func attachedMessage(text string, files []*linkv1.MessageAttachment) bool {
 	if len(files) == 0 {
-		return commandMessage(text)
+		return len(text) <= messageTextLimit && utf8.ValidString(text) && strings.TrimSpace(text) != ""
 	}
-	return len(text) <= commandTextLimit && utf8.ValidString(text) && validMessageAttachments(files)
+	return len(text) <= messageTextLimit && utf8.ValidString(text) && validMessageAttachments(files)
 }
 
 // commandMessage accepts a nonblank goal or prompt. The text reaches the harness unchanged.

@@ -53,6 +53,24 @@ func TestRequestReportsPassTheLink(t *testing.T) {
 			t.Fatalf("the request passed as %v", report)
 		}
 	})
+	t.Run("a command that screening changed is not whole", func(t *testing.T) {
+		// Review round 2 of issue 1904: the runner marked both commands whole, and only the one
+		// that screening left unchanged stays whole.
+		changed := screened(t, requestAskedEvent(&linkv1.PermissionAsked{
+			Action: linkv1.RequestAction_REQUEST_ACTION_EXECUTE, Title: "Run", SubjectWhole: true,
+			Subject: &linkv1.PermissionAsked_Command{Command: "TOKEN=" + secret + " make"},
+		})).GetRequestAsked().GetPermission()
+		if changed.GetCommand() != "TOKEN="+redactedText+" make" || changed.GetSubjectWhole() {
+			t.Fatalf("the screened command passed as %q, whole %t, want it not whole", changed.GetCommand(), changed.GetSubjectWhole())
+		}
+		kept := screened(t, requestAskedEvent(&linkv1.PermissionAsked{
+			Action: linkv1.RequestAction_REQUEST_ACTION_EXECUTE, Title: "Run", SubjectWhole: true,
+			Subject: &linkv1.PermissionAsked_Command{Command: "make"},
+		})).GetRequestAsked().GetPermission()
+		if !kept.GetSubjectWhole() {
+			t.Fatal("a command that screening left unchanged passed as not whole")
+		}
+	})
 	t.Run("keys that hold a secret are left out", func(t *testing.T) {
 		report := screened(t, requestAskedEvent(&linkv1.PermissionAsked{
 			Action: linkv1.RequestAction_REQUEST_ACTION_EXECUTE, Title: "Run",

@@ -40,6 +40,10 @@ const (
 type requestInput struct {
 	command, cwd, url, host, plan, description  string
 	commandCut, cwdCut, planCut, descriptionCut bool
+	// commandJoined says that the command was a list of arguments joined by spaces, which loses
+	// their boundaries. urlCut and hostCut say that the address or the host was longer than the
+	// runner reads. Each leaves the subject not whole. Issue 1904.
+	commandJoined, urlCut, hostCut bool
 	// files are the paths that the input names: file_path, notebook_path and path.
 	files    []string
 	filesCut bool
@@ -88,14 +92,15 @@ func (p *acpPermission) readRequestInput(d *acpDecoder, depth int) error {
 				return false, err
 			}
 			p.serverName, err = d.boundedString(toolNameRead, false)
+			p.serverNameLost = p.serverName == ""
 		case "command", "cmd", "CommandLine":
-			in.command, in.commandCut, err = d.requestCommand(depth + 1)
+			in.command, in.commandCut, in.commandJoined, err = d.requestCommand(depth + 1)
 		case "cwd":
 			in.cwd, in.cwdCut, err = d.requestString(requestFolderLimit, depth+1)
 		case "url":
-			in.url, _, err = d.requestString(requestURLRead, depth+1)
+			in.url, in.urlCut, err = d.requestString(requestURLRead, depth+1)
 		case "host":
-			in.host, _, err = d.requestString(requestHostLimit+1, depth+1)
+			in.host, in.hostCut, err = d.requestString(requestHostLimit+1, depth+1)
 		case "plan":
 			in.plan, in.planCut, err = d.requestString(requestPreviewLimit, depth+1)
 		case "description":
@@ -125,14 +130,16 @@ func (p *acpPermission) readRequestInput(d *acpDecoder, depth int) error {
 }
 
 // requestCommand reads a command line, or the words of a command. A shell given a script names
-// the script.
-func (d *acpDecoder) requestCommand(depth int) (string, bool, error) {
+// the script. It reports whether the command was cut, and whether it joined several words, whose
+// boundaries the joined line no longer shows.
+func (d *acpDecoder) requestCommand(depth int) (string, bool, bool, error) {
 	next, err := d.peek()
 	if err != nil {
-		return "", false, err
+		return "", false, false, err
 	}
 	if next != '[' {
-		return d.requestString(requestCommandLimit, depth)
+		line, cut, err := d.requestString(requestCommandLimit, depth)
+		return line, cut, false, err
 	}
 	var words []string
 	size, cut := 0, false
@@ -150,10 +157,10 @@ func (d *acpDecoder) requestCommand(depth int) (string, bool, error) {
 	if len(words) == 3 && (words[1] == "-c" || words[1] == "-lc") {
 		switch filepath.Base(words[0]) {
 		case "sh", "bash", "zsh":
-			return words[2], cut, err
+			return words[2], cut, false, err
 		}
 	}
-	return strings.Join(words, " "), cut, err
+	return strings.Join(words, " "), cut, len(words) > 1, err
 }
 
 // readRequestLocations reads the paths of the tool call's locations.
@@ -290,40 +297,44 @@ func (s *acpSession) describePermission(p *acpPermission, call requestCall, leve
 		if p.input.command == "" {
 			return nil, nil
 		}
-		command, cut := s.requestDisplay(p.input.command, requestCommandLimit)
+		command, cut, whole := s.requestSubject(p.input.command, requestCommandLimit)
 		asked.Subject = &linkv1.PermissionAsked_Command{Command: command}
-		// A shortened command is not the whole subject, so no rule is tested against it. A
-		// shortened title or preview leaves the command whole.
-		asked.SubjectCut = cut || p.input.commandCut
-		asked.Cut = asked.Cut || asked.SubjectCut
+		// A command that was cut, joined from words or changed by screening is not the whole
+		// subject, so no rule is tested against it. A shortened title or preview leaves the
+		// command whole.
+		asked.SubjectWhole = whole && !p.input.commandCut && !p.input.commandJoined
+		asked.Cut = asked.Cut || cut || p.input.commandCut
 		// The folder is a key: a folder that holds a secret, or that was cut, is left out.
 		if folder := p.input.cwd; folder != "" && !p.input.cwdCut && utf8.ValidString(folder) && s.safeRequestKey(folder) {
 			asked.Folder = proto.String(folder)
 		}
 	case linkv1.RequestAction_REQUEST_ACTION_READ, linkv1.RequestAction_REQUEST_ACTION_EDIT:
-		asked.Subject = &linkv1.PermissionAsked_Files{Files: s.requestFiles(p, call)}
+		files := s.requestFiles(p, call)
+		asked.Subject = &linkv1.PermissionAsked_Files{Files: files}
+		asked.SubjectWhole = !files.Unresolved && len(files.Paths) > 0
 	case linkv1.RequestAction_REQUEST_ACTION_FETCH:
 		// A Fetch whose host cannot be read, such as Claude Code's web search that names only a
 		// query, is reported without a subject. The owner is asked, and no rule for a host
 		// answers it.
-		host := p.input.host
+		host, hostWhole := p.input.host, !p.input.hostCut
 		if host == "" {
 			if parsed, err := url.Parse(p.input.url); err == nil {
 				host = parsed.Hostname()
 			}
+			// An address cut inside its authority names a shorter host than the one fetched.
+			hostWhole = !p.input.urlCut || authorityEnds(p.input.url)
 		}
 		if host != "" && len(host) <= requestHostLimit {
-			var cut bool
-			host, cut = s.requestDisplay(host, requestHostLimit)
-			asked.Subject = &linkv1.PermissionAsked_Host{Host: host}
-			asked.SubjectCut = cut
+			shown, cut, whole := s.requestSubject(host, requestHostLimit)
+			asked.Subject = &linkv1.PermissionAsked_Host{Host: shown}
+			asked.SubjectWhole = whole && hostWhole
 			asked.Cut = asked.Cut || cut
 		}
 	case linkv1.RequestAction_REQUEST_ACTION_TOOL:
-		var tool *linkv1.RequestTool
-		tool, asked.SubjectCut = s.requestTool(p, call, asked.Title)
+		tool, cut, whole := s.requestTool(p, call)
 		asked.Subject = &linkv1.PermissionAsked_Tool{Tool: tool}
-		asked.Cut = asked.Cut || asked.SubjectCut
+		asked.SubjectWhole = whole
+		asked.Cut = asked.Cut || cut
 	case linkv1.RequestAction_REQUEST_ACTION_MODE:
 		held.mode = true
 		allows := false
@@ -380,7 +391,8 @@ func requestDenyOption(options []requestOption) string {
 
 // requestFiles resolves the paths of a request against the session's folder. A path that cannot
 // be resolved, that holds a secret, or that is too long is left out and marks the list unresolved,
-// so that no rule answers the request. A search that names no path searches the session's folder.
+// so that no rule answers the request. A search that names no path searches the session's folder,
+// unless its paths were cut.
 func (s *acpSession) requestFiles(p *acpPermission, call requestCall) *linkv1.RequestFiles {
 	files := &linkv1.RequestFiles{Unresolved: p.pathsCut || p.input.filesCut}
 	base, err := filepath.EvalSymlinks(s.dir.Name())
@@ -389,7 +401,7 @@ func (s *acpSession) requestFiles(p *acpPermission, call requestCall) *linkv1.Re
 		return files
 	}
 	named := append(append([]string{}, p.input.files...), p.paths...)
-	if len(named) == 0 && (p.kind == "search" || p.kind == "" && call.kind == "search") {
+	if len(named) == 0 && !files.Unresolved && (p.kind == "search" || p.kind == "" && call.kind == "search") {
 		named = []string{"."}
 	}
 	if len(named) == 0 {
@@ -450,26 +462,46 @@ func resolveRequestPath(base, path string) (string, bool) {
 // requestTool names the tool of a request. Claude Code marks a tool of a tool server with the
 // server's name and titles it "server: tool". On Codex a request names the call that it approves,
 // whose server and tool the turn's tool update named. A tool of the harness itself is named by its
-// title. It reports whether the server or the name was shortened.
-func (s *acpSession) requestTool(p *acpPermission, call requestCall, title string) (*linkv1.RequestTool, bool) {
+// title. It reports whether the server or the name was shortened for display, and whether both are
+// whole: no decoder cut or lost them, a title that names the tool was read whole, and screening
+// left them unchanged.
+func (s *acpSession) requestTool(p *acpPermission, call requestCall) (*linkv1.RequestTool, bool, bool) {
 	server, name := p.server, ""
+	whole := !p.serverLost
 	if p.mcpApproval {
 		server, name = call.server, call.tool
+		whole = !call.serverCut && !call.toolCut
 		if server == "" {
 			server = p.serverName
+			whole = whole && !p.serverNameLost
 		}
 	}
 	if name == "" {
-		name = title
+		name = p.title
+		whole = whole && p.titleWhole
 		if server != "" {
 			name = strings.TrimPrefix(name, server+": ")
 		}
 	}
 	tool := &linkv1.RequestTool{}
-	var serverCut, nameCut bool
-	tool.Server, serverCut = s.requestDisplay(server, requestToolLimit)
-	tool.Name, nameCut = s.requestDisplay(name, requestToolLimit)
-	return tool, serverCut || nameCut
+	var serverCut, nameCut, serverWhole, nameWhole bool
+	tool.Server, serverCut, serverWhole = s.requestSubject(server, requestToolLimit)
+	tool.Name, nameCut, nameWhole = s.requestSubject(name, requestToolLimit)
+	return tool, serverCut || nameCut, whole && (serverWhole || server == "") && nameWhole
+}
+
+// authorityEnds reports whether an address that was cut still holds the end of its authority, so
+// that its host is whole.
+func authorityEnds(address string) bool {
+	_, rest, found := strings.Cut(address, "//")
+	return found && strings.ContainsAny(rest, "/?#")
+}
+
+// requestSubject masks a subject for display like requestDisplay. It reports whether the text was
+// shortened, and whether it is whole: neither shortened nor changed by the mask.
+func (s *acpSession) requestSubject(text string, limit int) (string, bool, bool) {
+	shown, cut := s.requestDisplay(text, limit)
+	return shown, cut, !cut && shown == text
 }
 
 // requestDisplay masks a text for display and shortens it to the limit. It reports whether the
@@ -499,6 +531,6 @@ func fitRequestAsked(report *linkv1.RequestAsked) {
 	files := permission.GetFiles()
 	for files != nil && len(files.Paths) > 0 && proto.Size(report) > requestAskedLimit {
 		files.Paths = files.Paths[:len(files.Paths)-1]
-		files.Unresolved = true
+		files.Unresolved, permission.SubjectWhole = true, false
 	}
 }

@@ -12,6 +12,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -79,8 +80,17 @@ const (
 	nativeTooManyText  = "This agent already waits on 16 requests, so this request is denied."
 	nativeEndedText    = "This agent's start has ended, so this request is denied."
 	nativeOfferedText  = "LGTM Studio cannot give this answer to the request, so it is denied."
+	nativeTurnText     = "The turn of this request ended before its answer, so it is denied."
 	nativeExpiredStart = "No answer reached this request within its time limit of "
 )
+
+// nativeStopCap is how many times in a row the pinned program lets Stop hooks continue a turn
+// without a tool call. The program overrides the next block and ends the turn, so the keeper hands
+// over no message at that Stop.
+const nativeStopCap = 8
+
+// nativeReceiptLimit bounds the wait for a hook's receipt of the messages in its answer.
+const nativeReceiptLimit = 10 * time.Second
 
 var errNativeHookEnded = errors.New("This agent's start has ended, so its hooks no longer reach LGTM Studio.")
 
@@ -116,14 +126,24 @@ type nativeHookRequest struct {
 type nativeHookReply struct {
 	Output string `json:"output,omitempty"`
 	Error  string `json:"error,omitempty"`
+	// Receipt asks the hook program to confirm that it printed the output, which holds messages.
+	// The keeper counts them as delivered only on that receipt, and the hook program ends after the
+	// keeper's next line, so that their delivery reports precede the program's next hook.
+	Receipt bool `json:"receipt,omitempty"`
+}
+
+// nativeHookReceipt is the hook program's line after it printed an output that holds messages.
+type nativeHookReceipt struct {
+	Taken bool `json:"taken"`
 }
 
 // nativeHookState is the hook channel of one interactive start: its session once attached, its held
 // permission requests and its inbox of messages.
 type nativeHookState struct {
-	r   *Runner
-	l   *lead
-	key toolKey
+	r       *Runner
+	l       *lead
+	key     toolKey
+	command nativeHookCommand
 	// attached is closed when the session is set or the state is closed.
 	attached chan struct{}
 	once     sync.Once
@@ -135,15 +155,42 @@ type nativeHookState struct {
 	// next is the number of the start's last reported request.
 	next uint64
 	held map[uint64]*nativeHeld
-	// inbox holds the messages that wait for a hook of the running turn (native_inbox.go).
-	inbox []*nativeMessage
+	// inbox holds the messages that wait for a hook of the running turn, ordered by item
+	// (native_inbox.go). delivered names the items that a hook took, so that a message is handed
+	// over once.
+	inbox     []*nativeMessage
+	delivered map[uint64]bool
+	// reserved holds the messages of a hook's answer until the hook program confirms them.
+	reserved map[uint64]*nativeMessage
+	// blocks counts the continuations of the turn in a row since the last tool call: the Stop
+	// hooks whose hand-over the hook program confirmed.
+	blocks int
+	// epoch is the turn identity: it changes at every start and end of a turn that a hook shows. A
+	// message waits only for the identity under which it was admitted.
+	epoch uint64
+	// owed names the delivered items whose report has not gone out. A turn's end waits for them.
+	owed map[uint64]bool
+	// repeated names the items whose hand-over ended without a receipt and that left with their
+	// turn. Their next Prompt says that it may be a repeat.
+	repeated map[uint64]bool
 }
 
-// nativeHeld is one permission request that waits for its answer.
+// nativeHeld is one permission request that waits for its answer: its turn and the time when the
+// gate denies it.
 type nativeHeld struct {
-	number uint64
-	// answer receives true for allow and false for deny, once.
-	answer chan bool
+	number   uint64
+	turn     nativeGateTurn
+	deadline time.Time
+	// expired is the denial's text after the deadline.
+	expired string
+	// answer receives the decision once.
+	answer chan nativeVerdict
+}
+
+// nativeVerdict is a decision for the program: allow, or deny with the text that its model reads.
+type nativeVerdict struct {
+	allow   bool
+	message string
 }
 
 // hookProgram returns the client program that the hooks run.
@@ -181,8 +228,9 @@ func (r *Runner) bindNativeHooks(l *lead, plan *nativePlan) (*nativeHookState, e
 		return nil, acpSetupFailed
 	}
 	token := hex.EncodeToString(raw[:])
+	command := nativeHookCommand{Program: program, Socket: socket, Token: token}
 	state := &nativeHookState{
-		r: r, l: l, key: keyOfSecret(token), attached: make(chan struct{}),
+		r: r, l: l, key: keyOfSecret(token), command: command, attached: make(chan struct{}),
 		next: r.opts.requestsBefore,
 	}
 	r.hooks.mu.Lock()
@@ -196,7 +244,7 @@ func (r *Runner) bindNativeHooks(l *lead, plan *nativePlan) (*nativeHookState, e
 	r.hooks.byToken[state.key] = state
 	r.hooks.byStart[l.id] = state
 	r.hooks.mu.Unlock()
-	plan.hook = nativeHookCommand{Program: program, Socket: socket, Token: token}
+	plan.hook = command
 	if box := plan.launch.Sandbox; box != nil {
 		shown := *box
 		shown.HookSocket = socket
@@ -248,10 +296,10 @@ func (h *nativeHookState) close() {
 	h.mu.Unlock()
 	h.once.Do(func() { close(h.attached) })
 	for _, request := range held {
-		request.answer <- false
+		request.answer <- nativeVerdict{message: nativeEndedText}
 	}
 	for _, m := range inbox {
-		m.place(false)
+		m.place(nativeEnded)
 	}
 }
 
@@ -341,6 +389,8 @@ func (r *Runner) serveHooks(listener net.Listener) {
 
 // serveHook reads one hook's input, applies it, and writes the text that the hook prints.
 func (r *Runner) serveHook(conn net.Conn) {
+	// The gate's time limit counts from the hook's start, which its connection marks.
+	entered := time.Now()
 	defer conn.Close()
 	ctx, cancel := context.WithCancel(r.ctx)
 	defer cancel()
@@ -367,14 +417,44 @@ func (r *Runner) serveHook(conn net.Conn) {
 		writeHookReply(conn, nativeHookReply{Error: err.Error()})
 		return
 	}
-	// The hook program sends nothing after its input. Its end, for example when the program
-	// cancels a hook, ends the read.
+	// After its input, the hook program sends only its receipt of messages. Its end, for example
+	// when the program cancels a hook, ends the read.
 	gone := make(chan struct{})
+	receipt := make(chan []byte, 1)
 	go func() {
-		_, _ = reader.ReadByte()
+		if line, err := readHookLine(reader); err == nil {
+			receipt <- line
+		}
 		close(gone)
 	}()
-	writeHookReply(conn, nativeHookReply{Output: state.apply(ctx, s, request.Input, gone)})
+	output, taken, stopped := state.apply(ctx, s, request.Input, gone, entered)
+	if len(taken) == 0 {
+		writeHookReply(conn, nativeHookReply{Output: output})
+		return
+	}
+	// The messages count as delivered once the hook program printed them. Until then they are
+	// owed: a later hook or the next prompt gets them.
+	if !writeHookReply(conn, nativeHookReply{Output: output, Receipt: true}) {
+		state.restore(taken)
+		return
+	}
+	timer := time.NewTimer(nativeReceiptLimit)
+	defer timer.Stop()
+	select {
+	case <-gone:
+	case <-timer.C:
+	}
+	var confirmed nativeHookReceipt
+	select {
+	case line := <-receipt:
+		if json.Unmarshal(line, &confirmed) == nil && confirmed.Taken {
+			state.commit(ctx, taken, stopped)
+			writeHookReply(conn, nativeHookReply{})
+			return
+		}
+	default:
+	}
+	state.restore(taken)
 }
 
 // readHookLine reads one line of at most twice the hook limit: the input inside its JSON frame.
@@ -397,53 +477,118 @@ func readHookLine(reader *bufio.Reader) ([]byte, error) {
 	}
 }
 
-func writeHookReply(conn net.Conn, reply nativeHookReply) {
+// writeHookReply writes one line to the hook program and reports whether it was written.
+func writeHookReply(conn net.Conn, reply nativeHookReply) bool {
 	data, err := json.Marshal(reply)
 	if err != nil {
-		return
+		return false
 	}
 	_ = conn.SetWriteDeadline(time.Now().Add(nativeHookReadLimit))
-	_, _ = conn.Write(append(data, '\n'))
+	_, err = conn.Write(append(data, '\n'))
+	return err == nil
 }
 
-// apply applies one hook of the program and returns the text that the hook prints. The hook's own
+// apply applies one hook of the program and returns the text that the hook prints, with the
+// messages that the text holds and whether the text continues the turn at its Stop. The hook's own
 // event name decides, and the kind of its command only shapes the hook program's own failure.
-func (h *nativeHookState) apply(ctx context.Context, s *nativeSession, input json.RawMessage, gone <-chan struct{}) string {
+func (h *nativeHookState) apply(ctx context.Context, s *nativeSession, input json.RawMessage, gone <-chan struct{}, entered time.Time) (string, []*nativeMessage, bool) {
 	var head struct {
-		Event string `json:"hook_event_name"`
+		Event   string `json:"hook_event_name"`
+		Session string `json:"session_id"`
 	}
 	_ = json.Unmarshal(input, &head)
 	switch head.Event {
 	case "PermissionRequest":
-		return h.gate(ctx, s, input, gone)
-	case "PostToolUse":
-		return postToolOutput(h.take(ctx, s))
+		return h.gate(ctx, s, input, gone, entered), nil, false
+	case "PostToolUse", "PostToolUseFailure":
+		// A tool call resets the program's count of continued turns, whether it ran or failed.
+		h.mu.Lock()
+		h.blocks = 0
+		h.mu.Unlock()
+		if head.Event == "PostToolUseFailure" {
+			return "", nil, false
+		}
+		taken, text := h.take(s, false)
+		return postToolOutput(text), taken, false
 	case "Stop":
-		// What waits is handed over, and the turn continues. The turn ends at the next Stop.
-		if text := h.take(ctx, s); text != "" {
-			return stopBlockOutput(text)
+		// What waits is handed over, and the turn continues. The turn ends at the next Stop. At the
+		// program's cap of continuations nothing is handed over, and the turn ends.
+		if taken, text := h.take(s, true); text != "" {
+			return stopBlockOutput(text), taken, true
 		}
 	}
 	if signal, ok := s.adapter.signal(input); ok {
+		switch signal.kind {
+		case nativeSignalPrompt, nativeSignalIdle, nativeSignalFailed:
+			// A message belongs to the turn that ran when it came. A turn's start or end begins a
+			// new turn identity and hands back what still waits, and the server keeps it for its
+			// next Prompt. A new prompt also resets the program's count of continued turns.
+			if signal.session == s.id {
+				h.turnChanged(signal.kind == nativeSignalPrompt)
+			}
+		}
 		// The hook returns once its signal has its place in the order of the transcript. The end
 		// of a turn is reported when the transcript has settled (flushTranscriptEnd).
 		s.observeHook(input, signal)
 	}
-	return ""
+	return "", nil, false
 }
 
 // nativePermissionInput is what the gate reads of a PermissionRequest hook's input.
 type nativePermissionInput struct {
-	Tool   string          `json:"tool_name"`
-	Input  json.RawMessage `json:"tool_input"`
-	Server string          `json:"mcp_server"`
-	Cwd    string          `json:"cwd"`
+	Tool   string           `json:"tool_name"`
+	Input  json.RawMessage  `json:"tool_input"`
+	Server *nativeMCPServer `json:"mcp_server"`
+	Cwd    string           `json:"cwd"`
+}
+
+// nativeMCPServer is the tool server of a tool, which the pinned program names as an object.
+type nativeMCPServer struct {
+	Name   string `json:"name"`
+	Source string `json:"source"`
+}
+
+// nativeGateTurn is the identity of the turn that is open in the program: the number of a turn of
+// the keeper, or the identifier of the transcript reports of a turn that the owner typed, which has
+// no number in the keeper (rule 15). The zero value says that no turn is open, so the end of an
+// owner's turn changes the identity as the end of a keeper's turn does.
+type nativeGateTurn struct {
+	number   uint64
+	terminal string
+}
+
+// open says whether the identity names a turn.
+func (t nativeGateTurn) open() bool {
+	return t != nativeGateTurn{}
+}
+
+// takes says whether a message that the server steers into its turn of the given number belongs to
+// the turn. The server numbers a turn that the owner typed and steers only into the turn that it
+// holds as running, so such a turn takes the message.
+func (t nativeGateTurn) takes(turn uint64) bool {
+	return t.terminal != "" || t.number != 0 && t.number == turn
+}
+
+// gateTurnLocked returns the identity of the open turn that a request or a message belongs to, or
+// the zero value. Runner.mu.
+func (s *nativeSession) gateTurnLocked() nativeGateTurn {
+	t := s.turn
+	if t == nil || !t.submitted || t.cancelled {
+		return nativeGateTurn{}
+	}
+	if t.owned() {
+		return nativeGateTurn{terminal: t.transcript.terminalID}
+	}
+	return nativeGateTurn{number: t.t.number}
 }
 
 // gate holds a permission request of the program for the owner, as the ACP runner does, and
 // returns the answer as the hook's decision. A request that the gate cannot describe, or that comes
 // while no turn is open in the program, gets no decision, so the program shows its own dialog.
-func (h *nativeHookState) gate(ctx context.Context, s *nativeSession, input json.RawMessage, gone <-chan struct{}) string {
+//
+// The time limit counts from the hook's start. The report of the request runs beside the wait, so
+// that a report held in a full buffer does not hold the denial past the program's own limit.
+func (h *nativeHookState) gate(ctx context.Context, s *nativeSession, input json.RawMessage, gone <-chan struct{}, entered time.Time) string {
 	r, l := h.r, h.l
 	var hook nativePermissionInput
 	if json.Unmarshal(input, &hook) != nil {
@@ -456,23 +601,25 @@ func (h *nativeHookState) gate(ctx context.Context, s *nativeSession, input json
 	// A turn that the owner typed is a turn of the gate too (rule 15). The server numbers it, so
 	// the request names it by the identifier of its transcript reports.
 	r.mu.Lock()
-	var turn uint64
-	var terminalTurn *string
-	if t := s.turn; t != nil && t.submitted && !t.cancelled {
-		turn = t.t.number
-		if id := t.transcript.terminalID; t.owned() && id != "" {
-			terminalTurn = proto.String(id)
-		}
-	}
+	turn := s.gateTurnLocked()
 	r.mu.Unlock()
-	if turn == 0 && terminalTurn == nil {
+	if !turn.open() {
 		return ""
+	}
+	var terminalTurn *string
+	if turn.terminal != "" {
+		terminalTurn = proto.String(turn.terminal)
 	}
 	described := &acpSession{harness: claudeHarness, filter: r.opts.Filter, dir: l.checkout.Dir}
 	asked, _ := described.describePermission(permission, requestCall{}, linkv1.PermissionLevel_PERMISSION_LEVEL_UNSPECIFIED)
 	if asked == nil {
 		return ""
 	}
+	limit := r.opts.nativeGateLimit
+	if limit <= 0 {
+		limit = nativeGateTimeout - nativeGateMargin
+	}
+	expired := nativeExpiredStart + durationText(limit) + ", so it is denied."
 
 	h.mu.Lock()
 	if h.closed {
@@ -484,7 +631,7 @@ func (h *nativeHookState) gate(ctx context.Context, s *nativeSession, input json
 		return permissionDenyOutput(nativeTooManyText)
 	}
 	h.next++
-	held := &nativeHeld{number: h.next, answer: make(chan bool, 1)}
+	held := &nativeHeld{number: h.next, turn: turn, deadline: entered.Add(limit), expired: expired, answer: make(chan nativeVerdict, 1)}
 	if h.held == nil {
 		h.held = make(map[uint64]*nativeHeld)
 	}
@@ -492,51 +639,85 @@ func (h *nativeHookState) gate(ctx context.Context, s *nativeSession, input json
 	h.mu.Unlock()
 
 	report := &linkv1.RequestAsked{
-		AgentId: l.agent, StartId: l.id, RunId: l.run, Turn: turn, TerminalTurnId: terminalTurn, Request: held.number,
+		AgentId: l.agent, StartId: l.id, RunId: l.run, Turn: turn.number, TerminalTurnId: terminalTurn, Request: held.number,
 		Body: &linkv1.RequestAsked_Permission{Permission: asked},
 	}
 	fitRequestAsked(report)
-	if err := s.emitReport(&linkv1.Event{HappenedAt: timestamppb.Now(), Report: &linkv1.Event_RequestAsked{RequestAsked: report}}); err != nil {
-		if h.release(held.number) {
-			return permissionDenyOutput(nativeUnseenText)
-		}
-		return permissionOutput(<-held.answer, nativeDeniedText)
-	}
-
-	limit := r.opts.nativeGateLimit
-	if limit <= 0 {
-		limit = nativeGateTimeout - nativeGateMargin
-	}
-	timer := time.NewTimer(limit)
-	defer timer.Stop()
+	reported := make(chan struct{})
+	var reportErr error
+	r.workers.Go(func() {
+		reportErr = h.report(s, &linkv1.Event{HappenedAt: timestamppb.Now(), Report: &linkv1.Event_RequestAsked{RequestAsked: report}})
+		close(reported)
+	})
+	// closed ends the request on the server once its report went out.
 	closed := func() {
-		if h.release(held.number) {
-			_ = s.emitReport(&linkv1.Event{HappenedAt: timestamppb.Now(), Report: &linkv1.Event_RequestClosed{
-				RequestClosed: &linkv1.RequestClosed{AgentId: l.agent, StartId: l.id, RunId: l.run, Request: held.number},
-			}})
+		if !h.release(held.number) {
+			return
 		}
+		r.workers.Go(func() {
+			<-reported
+			if reportErr == nil {
+				_ = h.report(s, &linkv1.Event{HappenedAt: timestamppb.Now(), Report: &linkv1.Event_RequestClosed{
+					RequestClosed: &linkv1.RequestClosed{AgentId: l.agent, StartId: l.id, RunId: l.run, Request: held.number},
+				}})
+			}
+		})
 	}
-	select {
-	case allow := <-held.answer:
-		return permissionOutput(allow, nativeDeniedText)
-	case <-timer.C:
-		closed()
-	case <-gone:
-		// The program ended the hook: it was interrupted, or it closed. Nobody reads an answer.
-		closed()
-		return ""
-	case <-s.exited:
-		closed()
-	case <-ctx.Done():
-		closed()
+	timer := time.NewTimer(time.Until(held.deadline))
+	defer timer.Stop()
+	ticker := time.NewTicker(nativeHookPoll)
+	defer ticker.Stop()
+	waitReport := (<-chan struct{})(reported)
+	for {
+		select {
+		case verdict := <-held.answer:
+			return permissionOutput(verdict.allow, verdict.message)
+		case <-waitReport:
+			waitReport = nil
+			if reportErr != nil && h.release(held.number) {
+				return permissionDenyOutput(nativeUnseenText)
+			}
+			continue
+		case <-ticker.C:
+			// A request belongs to its turn: a cancelled or ended turn retires it.
+			r.mu.Lock()
+			current := s.gateTurnLocked()
+			r.mu.Unlock()
+			if current == held.turn {
+				continue
+			}
+			closed()
+			if verdict, ok := h.lateVerdict(held); ok {
+				return permissionOutput(verdict.allow, verdict.message)
+			}
+			return permissionDenyOutput(nativeTurnText)
+		case <-timer.C:
+			closed()
+		case <-gone:
+			// The program ended the hook: it was interrupted, or it closed. Nobody reads an answer.
+			closed()
+			return ""
+		case <-s.exited:
+			closed()
+		case <-ctx.Done():
+			closed()
+		}
+		break
 	}
-	// An answer that came at the same moment wins.
+	if verdict, ok := h.lateVerdict(held); ok {
+		return permissionOutput(verdict.allow, verdict.message)
+	}
+	return permissionDenyOutput(expired)
+}
+
+// lateVerdict returns an answer that came at the moment that the gate ended the wait.
+func (h *nativeHookState) lateVerdict(held *nativeHeld) (nativeVerdict, bool) {
 	select {
-	case allow := <-held.answer:
-		return permissionOutput(allow, nativeDeniedText)
+	case verdict := <-held.answer:
+		return verdict, true
 	default:
+		return nativeVerdict{}, false
 	}
-	return permissionDenyOutput(nativeExpiredStart + durationText(limit) + ", so it is denied.")
 }
 
 // release removes a held request. It reports whether the request was still held.
@@ -550,22 +731,62 @@ func (h *nativeHookState) release(number uint64) bool {
 	return true
 }
 
-// answer gives a held request its answer. It reports false when the request no longer waits.
-func (h *nativeHookState) answer(number uint64, allow bool) bool {
+// heldNumbers returns the numbers of the requests that wait for their answer, in ascending order.
+func (h *nativeHookState) heldNumbers() []uint64 {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	numbers := make([]uint64, 0, len(h.held))
+	for number := range h.held {
+		numbers = append(numbers, number)
+	}
+	slices.Sort(numbers)
+	return numbers
+}
+
+// nativeAnswered says what became of an answer.
+type nativeAnswered int
+
+const (
+	// nativeAnswerGiven: the waiting hook received the answer.
+	nativeAnswerGiven nativeAnswered = iota
+	// nativeAnswerGone: the request no longer waits.
+	nativeAnswerGone
+	// nativeAnswerLate: the request's turn ended or its time limit passed, so it is denied.
+	nativeAnswerLate
+)
+
+// answer gives a held request its decision while its turn runs and before its time limit. An
+// answer after either denies the request.
+func (h *nativeHookState) answer(number uint64, verdict nativeVerdict) nativeAnswered {
+	r := h.r
+	r.mu.Lock()
 	h.mu.Lock()
 	held := h.held[number]
 	delete(h.held, number)
-	h.mu.Unlock()
-	if held == nil {
-		return false
+	var current nativeGateTurn
+	if h.s != nil {
+		current = h.s.gateTurnLocked()
 	}
-	held.answer <- allow
-	return true
+	h.mu.Unlock()
+	r.mu.Unlock()
+	switch {
+	case held == nil:
+		return nativeAnswerGone
+	case current != held.turn:
+		held.answer <- nativeVerdict{message: nativeTurnText}
+		return nativeAnswerLate
+	case !time.Now().Before(held.deadline):
+		held.answer <- nativeVerdict{message: held.expired}
+		return nativeAnswerLate
+	}
+	held.answer <- verdict
+	return nativeAnswerGiven
 }
 
 // admitNativeAnswer admits AnswerRequest for an interactive start. It is done once the answer
-// reached the waiting hook, and it fails when the request no longer waits or when the answer is not
-// a decision, which the program's dialog cannot take. Such a request is denied.
+// reached the waiting hook. It fails when the request no longer waits, when its turn ended or its
+// time limit passed, or when the answer is not a decision, which the program's dialog cannot take.
+// Such a request is denied.
 func (r *Runner) admitNativeAnswer(l *lead, request *linkv1.AnswerRequest, canStart func() bool) (action, error) {
 	if !validTarget(request.GetAgentId(), request.GetStartId()) || request.GetRequest() == 0 || request.GetAnswer() == nil {
 		return nil, errRunnerCommand
@@ -578,16 +799,30 @@ func (r *Runner) admitNativeAnswer(l *lead, request *linkv1.AnswerRequest, canSt
 		if !allowed(canStart) {
 			// The server closes the request as not delivered. The program is denied, so that it does
 			// not wait for ever.
-			h.answer(request.GetRequest(), false)
+			h.answer(request.GetRequest(), nativeVerdict{message: nativeDeniedText})
 			return actionExpired, nil
 		}
 		decision := request.GetDecision()
-		offered := decision == linkv1.RequestDecision_REQUEST_DECISION_ALLOW || decision == linkv1.RequestDecision_REQUEST_DECISION_DENY
-		if !h.answer(request.GetRequest(), offered && decision == linkv1.RequestDecision_REQUEST_DECISION_ALLOW) || !offered {
+		verdict := nativeVerdict{allow: decision == linkv1.RequestDecision_REQUEST_DECISION_ALLOW, message: nativeDeniedText}
+		offered := verdict.allow || decision == linkv1.RequestDecision_REQUEST_DECISION_DENY
+		if !offered {
+			verdict.message = nativeOfferedText
+		}
+		if h.answer(request.GetRequest(), verdict) != nativeAnswerGiven || !offered {
 			return actionFailed, nil
 		}
 		return actionDone, nil
 	}), nil
+}
+
+// report sends one report of the hooks of a session in the session's order.
+func (h *nativeHookState) report(s *nativeSession, event *linkv1.Event) error {
+	if fault := h.r.opts.nativeReportFault; fault != nil {
+		if err := fault(h.r.ctx, event); err != nil {
+			return err
+		}
+	}
+	return s.emitReport(event)
 }
 
 // emitReport numbers one report of the session after the start's AgentStarted and returns the
@@ -612,9 +847,23 @@ func (s *nativeSession) emitReport(event *linkv1.Event) error {
 	return nil
 }
 
+// nativePathKeys are the keys of a tool's path. An input that holds more than one of them names more
+// than one target.
+var nativePathKeys = map[string][]string{
+	"Glob": {"path"}, "Grep": {"path", "file_path"}, "LS": {"path"},
+	"Read": {"file_path", "path"}, "Edit": {"file_path", "path"}, "MultiEdit": {"file_path", "path"}, "Write": {"file_path", "path"},
+	"NotebookRead": {"notebook_path"}, "NotebookEdit": {"notebook_path"},
+}
+
 // nativePermission turns a PermissionRequest hook's input into the request that the ACP runner
 // describes. The kinds are those that the pinned adapter of Claude Code gives the same tools. A tool
 // whose request is a question to the owner, or whose shape is unknown, is not described.
+//
+// A folder rule answers a request only for an absolute path, which is resolved with its links
+// followed in the order that the file system follows them. A relative path, a search that names no
+// path, and an input that names more than one target leave the request's files unresolved, so that
+// no folder rule answers it and the owner or the lead is asked. The working directory is not used:
+// the program may change it while the request waits.
 func nativePermission(hook nativePermissionInput) (*acpPermission, bool) {
 	name := hook.Tool
 	if name == "" || len(name) > nativeToolNameLimit {
@@ -636,16 +885,33 @@ func nativePermission(hook nativePermissionInput) (*acpPermission, bool) {
 	in := &p.input
 	in.command, in.commandCut = text("command", requestCommandLimit)
 	in.description, in.descriptionCut = text("description", requestPreviewLimit)
-	in.url, _ = text("url", requestURLRead)
+	// An address that was cut may name a shorter host than the one fetched, so its cut is kept.
+	in.url, in.urlCut = text("url", requestURLRead)
 	in.plan, in.planCut = text("plan", requestPreviewLimit)
 	// A command runs in the program's folder of the moment, which the hook names.
 	n := outputPrefix([]byte(hook.Cwd), requestFolderLimit)
 	in.cwd, in.cwdCut = hook.Cwd[:n], n < len(hook.Cwd)
-	for _, key := range []string{"file_path", "notebook_path", "path"} {
-		if path, cut := text(key, requestPathRead); cut {
+	keys, ok := nativePathKeys[name]
+	if !ok {
+		keys = []string{"file_path"}
+	}
+	var named []string
+	for _, key := range keys {
+		path, cut := text(key, requestPathRead)
+		if cut {
 			in.filesCut = true
 		} else if path != "" {
+			named = append(named, path)
+		}
+	}
+	switch {
+	case len(named) > 1:
+		in.filesCut = true
+	case len(named) == 1:
+		if path, ok := nativeAbsolutePath(named[0]); ok {
 			in.files = append(in.files, path)
+		} else {
+			in.filesCut = true
 		}
 	}
 	switch name {
@@ -661,6 +927,10 @@ func nativePermission(hook nativePermissionInput) (*acpPermission, bool) {
 		p.kind = "read"
 	case "Glob", "Grep", "LS":
 		p.kind = "search"
+		if len(in.files) == 0 {
+			// A search that names no path searches the program's folder of the moment.
+			in.filesCut = true
+		}
 	case "Edit", "MultiEdit", "Write", "NotebookEdit":
 		p.kind = "edit"
 	case "WebFetch", "WebSearch":
@@ -669,16 +939,7 @@ func nativePermission(hook nativePermissionInput) (*acpPermission, bool) {
 		p.kind = "switch_mode"
 	default:
 		if rest, ok := strings.CutPrefix(name, "mcp__"); ok {
-			server, tool, found := strings.Cut(rest, "__")
-			if hook.Server != "" {
-				server = hook.Server
-			}
-			if !found || server == "" || tool == "" {
-				return nil, false
-			}
-			p.server, p.title = server, tool
-			p.kind = "other"
-			return p, true
+			return nativeTool(p, rest, hook.Server)
 		}
 		p.kind = "other"
 	}
@@ -686,6 +947,54 @@ func nativePermission(hook nativePermissionInput) (*acpPermission, bool) {
 		p.title = name + " " + in.files[0]
 	}
 	return p, true
+}
+
+// nativeAbsolutePath returns an absolute path for the shared resolver of request paths, which
+// cleans a path before it follows links. A path with a parent component is resolved here with its
+// links followed in order, as the file system resolves it, and must exist. A relative path is not
+// resolved.
+func nativeAbsolutePath(path string) (string, bool) {
+	if !filepath.IsAbs(path) || strings.ContainsRune(path, 0) {
+		return "", false
+	}
+	if !slices.Contains(strings.Split(path, string(filepath.Separator)), "..") {
+		return path, true
+	}
+	resolved, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return "", false
+	}
+	return resolved, true
+}
+
+// nativeTool describes a tool of a tool server, mcp__<server>__<tool>. The pinned program names
+// the server in the input's mcp_server object. Its name must be the one that the tool's name
+// carries, as the program writes it: other characters than letters, digits, '_' and '-' become '_'.
+func nativeTool(p *acpPermission, rest string, server *nativeMCPServer) (*acpPermission, bool) {
+	named, tool, found := strings.Cut(rest, "__")
+	if !found || named == "" || tool == "" {
+		return nil, false
+	}
+	if server != nil {
+		if server.Name == "" || len(server.Name) > requestToolLimit || nativeToolSegment(server.Name) != named {
+			return nil, false
+		}
+		named = server.Name
+	}
+	// The hook names the tool whole, or the request is not described at all, so a rule for the
+	// tool answers an interactive agent as it answers any other.
+	p.server, p.title, p.titleWhole, p.kind = named, tool, true, "other"
+	return p, true
+}
+
+// nativeToolSegment writes a server's name as a tool's name carries it.
+func nativeToolSegment(name string) string {
+	return strings.Map(func(c rune) rune {
+		if c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '-' {
+			return c
+		}
+		return '_'
+	}, name)
 }
 
 // The outputs of the hooks, in the shapes of the pinned program's documentation.

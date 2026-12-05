@@ -387,13 +387,10 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	// A lead hears of every change of its workers in a notice, stored in the write of the change.
 	// The Board part hears of each change too, so a task shows whether its holder ended.
 	notices := teams.NewNotices(agentService)
+	agentService.RegisterWaitNotices(teams.WaitNotice)
 	agentService.RegisterWorkerChanges(func(ctx context.Context, tx *store.Tx, change agents.WorkerChange) error {
 		if err := notices.WorkerChanged(ctx, tx, change); err != nil {
 			return err
-		}
-		if change.Kind == agents.WorkerWaiting {
-			// A wait changes no task.
-			return nil
 		}
 		return board.WorkerChanged(ctx, tx, change.WorkerID, change.Kind == agents.WorkerEnded)
 	})
@@ -452,6 +449,8 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		account, found, err := usage.ReadAccount(ctx, tx, machineID, harness)
 		return account.AccountID, account, found, err
 	})
+	// An idle agent whose account is out of usage takes no new turn until the reset. Issue 134.
+	agentService.SetUsageHold(usage.StartUsageHold)
 	// A turn's tokens count under the workflow stage that the Board names when the turn begins.
 	agentService.SetTurnOpened(func(ctx context.Context, tx *store.Tx, agentID, startID string, turn int64) error {
 		stage, err := board.TurnStage(ctx, tx, agentID)

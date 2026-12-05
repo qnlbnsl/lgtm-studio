@@ -3801,7 +3801,10 @@ func (x *MessageWorkerResult) GetTurn() uint64 {
 type ReadWorkerRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The identifier of the worker.
-	WorkerId      string `protobuf:"bytes,1,opt,name=worker_id,json=workerId,proto3" json:"worker_id,omitempty"`
+	WorkerId string `protobuf:"bytes,1,opt,name=worker_id,json=workerId,proto3" json:"worker_id,omitempty"`
+	// The position of the first open request to read, oldest first, from 0. A reply that leaves
+	// requests out is continued from the position after its last request. Issue 1904.
+	RequestsFrom  uint32 `protobuf:"varint,2,opt,name=requests_from,json=requestsFrom,proto3" json:"requests_from,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3843,6 +3846,13 @@ func (x *ReadWorkerRequest) GetWorkerId() string {
 	return ""
 }
 
+func (x *ReadWorkerRequest) GetRequestsFrom() uint32 {
+	if x != nil {
+		return x.RequestsFrom
+	}
+	return 0
+}
+
 // ReadWorkerResult is the state of a worker and its last answer.
 type ReadWorkerResult struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -3862,10 +3872,12 @@ type ReadWorkerResult struct {
 	LastAnswer string `protobuf:"bytes,6,opt,name=last_answer,json=lastAnswer,proto3" json:"last_answer,omitempty"`
 	// True when the last answer was cut.
 	LastAnswerCut bool `protobuf:"varint,7,opt,name=last_answer_cut,json=lastAnswerCut,proto3" json:"last_answer_cut,omitempty"`
-	// What the worker waits for: each open request of the worker, oldest first, at most 16, with who
-	// may answer it. Empty when the worker does not wait. Issue 1904.
+	// What the worker waits for: the open requests of the worker, oldest first, from the position
+	// requests_from, at most 16, with who may answer each. Empty when the worker does not wait.
+	// Issue 1904.
 	Requests []*WorkerWait `protobuf:"bytes,9,rep,name=requests,proto3" json:"requests,omitempty"`
-	// The open requests that the reply leaves out: those after the 16th. Issue 1904.
+	// The open requests after the last one of this reply, which a read from the next position
+	// returns. Issue 1904.
 	RequestsLeftOut uint32 `protobuf:"varint,10,opt,name=requests_left_out,json=requestsLeftOut,proto3" json:"requests_left_out,omitempty"`
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
@@ -11532,9 +11544,10 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"\x04text\x18\x02 \x01(\tR\x04text\"j\n" +
 	"\x13MessageWorkerResult\x12?\n" +
 	"\bdelivery\x18\x01 \x01(\x0e2#.lgtm.link.v1.MessageWorkerDeliveryR\bdelivery\x12\x12\n" +
-	"\x04turn\x18\x02 \x01(\x04R\x04turn\"0\n" +
+	"\x04turn\x18\x02 \x01(\x04R\x04turn\"U\n" +
 	"\x11ReadWorkerRequest\x12\x1b\n" +
-	"\tworker_id\x18\x01 \x01(\tR\bworkerId\"\x9b\x03\n" +
+	"\tworker_id\x18\x01 \x01(\tR\bworkerId\x12#\n" +
+	"\rrequests_from\x18\x02 \x01(\rR\frequestsFrom\"\x9b\x03\n" +
 	"\x10ReadWorkerResult\x12/\n" +
 	"\x05state\x18\x01 \x01(\x0e2\x19.lgtm.link.v1.WorkerStateR\x05state\x12$\n" +
 	"\vactive_turn\x18\x02 \x01(\x04H\x00R\n" +

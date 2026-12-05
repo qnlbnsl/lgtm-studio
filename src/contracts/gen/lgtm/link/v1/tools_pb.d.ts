@@ -1065,6 +1065,14 @@ export declare type ReadWorkerRequest = Message<"lgtm.link.v1.ReadWorkerRequest"
    * @generated from field: string worker_id = 1;
    */
   workerId: string;
+
+  /**
+   * The position of the first open request to read, oldest first, from 0. A reply that leaves
+   * requests out is continued from the position after its last request. Issue 1904.
+   *
+   * @generated from field: uint32 requests_from = 2;
+   */
+  requestsFrom: number;
 };
 
 /**
@@ -1131,15 +1139,17 @@ export declare type ReadWorkerResult = Message<"lgtm.link.v1.ReadWorkerResult"> 
   lastAnswerCut: boolean;
 
   /**
-   * What the worker waits for: each open request of the worker, oldest first, at most 16, with who
-   * may answer it. Empty when the worker does not wait. Issue 1904.
+   * What the worker waits for: the open requests of the worker, oldest first, from the position
+   * requests_from, at most 16, with who may answer each. Empty when the worker does not wait.
+   * Issue 1904.
    *
    * @generated from field: repeated lgtm.link.v1.WorkerWait requests = 9;
    */
   requests: WorkerWait[];
 
   /**
-   * The open requests that the reply leaves out: those after the 16th. Issue 1904.
+   * The open requests after the last one of this reply, which a read from the next position
+   * returns. Issue 1904.
    *
    * @generated from field: uint32 requests_left_out = 10;
    */

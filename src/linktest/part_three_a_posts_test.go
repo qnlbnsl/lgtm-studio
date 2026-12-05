@@ -13,8 +13,9 @@ import (
 )
 
 // The check LA4 of sprint A, and the owner's part of LA6 without the browser: agents post to each
-// other and to the owner, only a post that needs a reply wakes an agent, and a message of the owner
-// that names a task gives the agent the task's title and state.
+// other and to the owner, only a post that needs a reply wakes an agent, the wake of the owner's
+// reply waits while the agent's client is disconnected and reaches it after the reconnect (issue
+// 1893), and a message of the owner that names a task gives the agent the task's title and state.
 //
 // The case starts a server, a client, a lead and a worker; it waits for no limit of the product.
 func TestPartThreeAPosts(t *testing.T) {
@@ -142,13 +143,27 @@ func TestPartThreeAPosts(t *testing.T) {
 	}
 	channelID := waiting.GetChannelId()
 	f.idle(t, builder)
+	// Issue 1893. The owner replies while the stand-in's client is disconnected, so the builder
+	// cannot receive the wake. The wake waits in the queue of notices, and the builder's next turn
+	// begins with the answer once the client is back.
+	f.cut(t)
+	waitForClient(t, f.page, f.id, webv1.ClientState_CLIENT_STATE_OFFLINE)
 	reply := connect.NewRequest(&webv1.CreatePostRequest{ProjectId: project, ChannelId: &channelID,
 		Kind: webv1.PostKind_POST_KIND_ANSWER, Text: ownerAnswer, ReplyToPostId: &ownerQuestionID})
 	reply.Header().Set("Lgtm-Request-Key", newPairedID())
 	if _, err := f.work.CreatePost(t.Context(), reply); err != nil {
 		t.Fatalf("The owner could not reply to the builder's question (%s).", connect.CodeOf(err))
 	}
-	f.waitPrompt(t, builderStart, "the builder's turn that the owner's reply begins", ownerAnswer)
+	if waits := scalar[int64](t, f.db, `
+SELECT count(*) FROM agent_waiting_notices WHERE lead_id = $1 AND post_id IS NOT NULL AND strpos(text, $2) > 0`, builder, ownerAnswer); waits != 1 {
+		t.Fatalf("%d wakes of the owner's reply wait for the builder while its client is disconnected, want 1.", waits)
+	}
+	if prompts := sprintSixCalls(f.journal(t, builderStart), "session/prompt"); len(prompts) != 2 {
+		t.Fatalf("The builder received %d prompts while its client was disconnected, want the 2 from before.", len(prompts))
+	}
+	f.reopen(t)
+	waitForClient(t, f.page, f.id, webv1.ClientState_CLIENT_STATE_ONLINE)
+	f.waitPrompt(t, builderStart, "the builder's turn that the owner's reply begins after the reconnect", ownerAnswer)
 	if prompts := sprintSixCalls(f.journal(t, builderStart), "session/prompt"); len(prompts) < 3 ||
 		!strings.Contains(prompts[2].text(t), ownerAnswer) {
 		t.Fatal("The owner's reply did not reach the idle builder as the prompt of its next turn.")

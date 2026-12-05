@@ -20,18 +20,25 @@ func TestCloseWhenIdleCrossesTheLink(t *testing.T) {
 		t.Fatal("the link took CloseWhenIdle without an agent")
 	}
 
-	closing := func(fence uint64, outcome linkv1.IdleCloseOutcome) *linkv1.Event {
-		return &linkv1.Event{Number: 1, Report: &linkv1.Event_AgentIdleClose{AgentIdleClose: &linkv1.AgentIdleClose{
-			AgentId: testAgentID, StartId: testStartID, RunId: testRunID, WriterFence: fence, Outcome: outcome,
-		}}}
+	closing := func(fence uint64, outcome linkv1.IdleCloseOutcome, cause ...string) *linkv1.Event {
+		report := &linkv1.AgentIdleClose{AgentId: testAgentID, StartId: testStartID, RunId: testRunID, WriterFence: fence, Outcome: outcome}
+		if len(cause) != 0 {
+			report.Cause = cause[0]
+		}
+		return &linkv1.Event{Number: 1, Report: &linkv1.Event_AgentIdleClose{AgentIdleClose: report}}
 	}
+	// The second review: NOT_IDLE may name the keeper's cause; CLOSING names none.
+	unsaved := "The machine could not save the decision to keep the checkout."
 	filter := NewOutgoingFilter()
-	for _, valid := range []*linkv1.Event{closing(1, linkv1.IdleCloseOutcome_IDLE_CLOSE_OUTCOME_CLOSING), closing(7, linkv1.IdleCloseOutcome_IDLE_CLOSE_OUTCOME_NOT_IDLE)} {
+	for _, valid := range []*linkv1.Event{closing(1, linkv1.IdleCloseOutcome_IDLE_CLOSE_OUTCOME_CLOSING), closing(7, linkv1.IdleCloseOutcome_IDLE_CLOSE_OUTCOME_NOT_IDLE),
+		closing(7, linkv1.IdleCloseOutcome_IDLE_CLOSE_OUTCOME_NOT_IDLE, unsaved)} {
 		if _, err := filter.filterReport(proto.CloneOf(valid)); err != nil || !validAgentReport(valid) {
 			t.Fatalf("the link refused %v: %v", valid.GetAgentIdleClose(), err)
 		}
 	}
-	for _, invalid := range []*linkv1.Event{closing(0, linkv1.IdleCloseOutcome_IDLE_CLOSE_OUTCOME_CLOSING), closing(1, linkv1.IdleCloseOutcome_IDLE_CLOSE_OUTCOME_UNSPECIFIED)} {
+	for _, invalid := range []*linkv1.Event{closing(0, linkv1.IdleCloseOutcome_IDLE_CLOSE_OUTCOME_CLOSING), closing(1, linkv1.IdleCloseOutcome_IDLE_CLOSE_OUTCOME_UNSPECIFIED),
+		closing(1, linkv1.IdleCloseOutcome_IDLE_CLOSE_OUTCOME_CLOSING, unsaved),
+		closing(1, linkv1.IdleCloseOutcome_IDLE_CLOSE_OUTCOME_NOT_IDLE, string(make([]byte, 1025)))} {
 		if _, err := filter.filterReport(proto.CloneOf(invalid)); err == nil || validAgentReport(invalid) {
 			t.Fatalf("the link took %v", invalid.GetAgentIdleClose())
 		}

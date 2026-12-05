@@ -217,8 +217,24 @@ type ProjectServiceClient interface {
 	// named after the last part of the link without .git, with no folder. A link that is not an
 	// HTTPS or SSH link to a repository, or that holds a password, returns `invalid_argument`.
 	TrackRepository(context.Context, *connect.Request[v1.TrackRepositoryRequest]) (*connect.Response[v1.TrackRepositoryResponse], error)
-	// UntrackRepository removes a tracked repository. A repository with a folder or a project
-	// returns `failed_precondition`.
+	// UntrackRepository removes a tracked repository. The server forgets the repository and its
+	// folders. It deletes no file on a machine: the checkouts stay on the machines' disks. The
+	// removal stops the agents of the repository's own project as StopAgent does, and archives that
+	// project, in the same write. An archived or a deleted project does not keep a repository. An
+	// archived project of a removed repository stays in the projects watch with its repository's
+	// identifier, and it cannot be restored. A removed repository leaves the repositories watch,
+	// and its link is tracked again as a new repository.
+	//
+	// | Condition | Connect code | Display sentence |
+	// | The repository is unknown or removed | not_found | The repository was not found. |
+	// | The repository is not tracked | failed_precondition | The repository is not tracked. |
+	// | A project of the repository is neither archived nor deleted | failed_precondition | The repository has a project that is not archived. |
+	// | A set-up of the repository clones | failed_precondition | The repository is being set up. |
+	// | Another agent of the repository started during the removal | failed_precondition | The repository's agent changed during the removal. |
+	// | A preview of the repository or of one of its projects is starting or running | failed_precondition | A preview of the repository has not stopped. |
+	// | A terminal that the owner opened in the repository or in one of its projects has not ended | failed_precondition | A terminal of the repository has not ended. |
+	// | An action run of the repository is queued or running | failed_precondition | An action run of the repository has not ended. |
+	// | A test run of the repository is queued or running | failed_precondition | A test run of the repository has not ended. |
 	UntrackRepository(context.Context, *connect.Request[v1.UntrackRepositoryRequest]) (*connect.Response[v1.UntrackRepositoryResponse], error)
 	// SetUpRepository clones a tracked repository on a machine and starts its agent there. It
 	// stores an operation and the command CloneRepository under the machine lock and returns at once.
@@ -248,6 +264,8 @@ type ProjectServiceClient interface {
 	// An invalid branch name returns `invalid_argument`, and an unknown repository `not_found`.
 	UpdateRepository(context.Context, *connect.Request[v1.UpdateRepositoryRequest]) (*connect.Response[v1.UpdateRepositoryResponse], error)
 	// RestoreProject requires Lgtm-Request-Key. It restores an archived project. Stage 2, part 9.
+	// An archived project whose repository was removed returns `failed_precondition` with "The
+	// repository of the project was removed."
 	RestoreProject(context.Context, *connect.Request[v1.RestoreProjectRequest]) (*connect.Response[v1.RestoreProjectResponse], error)
 	// DeleteProject requires Lgtm-Request-Key. It deletes an archived project. Stage 2, part 9.
 	DeleteProject(context.Context, *connect.Request[v1.DeleteProjectRequest]) (*connect.Response[v1.DeleteProjectResponse], error)
@@ -616,8 +634,24 @@ type ProjectServiceHandler interface {
 	// named after the last part of the link without .git, with no folder. A link that is not an
 	// HTTPS or SSH link to a repository, or that holds a password, returns `invalid_argument`.
 	TrackRepository(context.Context, *connect.Request[v1.TrackRepositoryRequest]) (*connect.Response[v1.TrackRepositoryResponse], error)
-	// UntrackRepository removes a tracked repository. A repository with a folder or a project
-	// returns `failed_precondition`.
+	// UntrackRepository removes a tracked repository. The server forgets the repository and its
+	// folders. It deletes no file on a machine: the checkouts stay on the machines' disks. The
+	// removal stops the agents of the repository's own project as StopAgent does, and archives that
+	// project, in the same write. An archived or a deleted project does not keep a repository. An
+	// archived project of a removed repository stays in the projects watch with its repository's
+	// identifier, and it cannot be restored. A removed repository leaves the repositories watch,
+	// and its link is tracked again as a new repository.
+	//
+	// | Condition | Connect code | Display sentence |
+	// | The repository is unknown or removed | not_found | The repository was not found. |
+	// | The repository is not tracked | failed_precondition | The repository is not tracked. |
+	// | A project of the repository is neither archived nor deleted | failed_precondition | The repository has a project that is not archived. |
+	// | A set-up of the repository clones | failed_precondition | The repository is being set up. |
+	// | Another agent of the repository started during the removal | failed_precondition | The repository's agent changed during the removal. |
+	// | A preview of the repository or of one of its projects is starting or running | failed_precondition | A preview of the repository has not stopped. |
+	// | A terminal that the owner opened in the repository or in one of its projects has not ended | failed_precondition | A terminal of the repository has not ended. |
+	// | An action run of the repository is queued or running | failed_precondition | An action run of the repository has not ended. |
+	// | A test run of the repository is queued or running | failed_precondition | A test run of the repository has not ended. |
 	UntrackRepository(context.Context, *connect.Request[v1.UntrackRepositoryRequest]) (*connect.Response[v1.UntrackRepositoryResponse], error)
 	// SetUpRepository clones a tracked repository on a machine and starts its agent there. It
 	// stores an operation and the command CloneRepository under the machine lock and returns at once.
@@ -647,6 +681,8 @@ type ProjectServiceHandler interface {
 	// An invalid branch name returns `invalid_argument`, and an unknown repository `not_found`.
 	UpdateRepository(context.Context, *connect.Request[v1.UpdateRepositoryRequest]) (*connect.Response[v1.UpdateRepositoryResponse], error)
 	// RestoreProject requires Lgtm-Request-Key. It restores an archived project. Stage 2, part 9.
+	// An archived project whose repository was removed returns `failed_precondition` with "The
+	// repository of the project was removed."
 	RestoreProject(context.Context, *connect.Request[v1.RestoreProjectRequest]) (*connect.Response[v1.RestoreProjectResponse], error)
 	// DeleteProject requires Lgtm-Request-Key. It deletes an archived project. Stage 2, part 9.
 	DeleteProject(context.Context, *connect.Request[v1.DeleteProjectRequest]) (*connect.Response[v1.DeleteProjectResponse], error)

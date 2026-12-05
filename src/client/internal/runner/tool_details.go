@@ -141,6 +141,9 @@ type toolFrame struct {
 	// rawInput.tool. Together they name a call of an MCP tool, which codexCalls remembers.
 	start, mcp   bool
 	server, tool string
+	// serverCut and toolCut say that the server's or the tool's name was longer than toolNameRead
+	// and was cut, so that it is not the whole subject of a request. Issue 1904.
+	serverCut, toolCut bool
 }
 
 func (f *toolFrame) details() *toolDetails {
@@ -330,6 +333,11 @@ func (d *acpDecoder) toolMeta(frame *toolFrame, sink *outputSink, depth int) err
 
 // toolString reads a string up to the limit and skips any other value.
 func (d *acpDecoder) toolString(value *string, limit, depth int) error {
+	return d.toolStringCut(value, nil, limit, depth)
+}
+
+// toolStringCut reads a string like toolString, and sets cut when it was longer than the limit.
+func (d *acpDecoder) toolStringCut(value *string, cut *bool, limit, depth int) error {
 	next, err := d.peek()
 	if err != nil {
 		return err
@@ -338,13 +346,20 @@ func (d *acpDecoder) toolString(value *string, limit, depth int) error {
 		return d.value(depth)
 	}
 	var read []byte
+	shortened := false
 	err = d.stringValue(func(p []byte) error {
+		n := 0
 		if room := limit - len(read); room > 0 {
-			read = append(read, p[:outputPrefix(p, room)]...)
+			n = outputPrefix(p, room)
+			read = append(read, p[:n]...)
 		}
+		shortened = shortened || n < len(p)
 		return nil
 	})
 	*value = string(read)
+	if cut != nil {
+		*cut = shortened
+	}
 	return err
 }
 
@@ -358,9 +373,9 @@ func (d *acpDecoder) toolInput(frame *toolFrame, depth int) error {
 		case "pattern", "query", "url":
 			return true, d.toolString(&frame.query, toolPlaceRead, depth+1)
 		case "server":
-			return true, d.toolString(&frame.server, toolNameRead, depth+1)
+			return true, d.toolStringCut(&frame.server, &frame.serverCut, toolNameRead, depth+1)
 		case "tool":
-			return true, d.toolString(&frame.tool, toolNameRead, depth+1)
+			return true, d.toolStringCut(&frame.tool, &frame.toolCut, toolNameRead, depth+1)
 		}
 		return false, nil
 	})

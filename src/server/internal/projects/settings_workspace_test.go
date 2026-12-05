@@ -8,11 +8,6 @@ import (
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/auth"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/requests"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/settings"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
@@ -20,8 +15,7 @@ import (
 
 func TestWorkspaceSettingRoutesRepositoryOperations(t *testing.T) {
 	f := newSetupFixture(t)
-	if err := f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(),
-		projects.Migrations(), requests.Migrations(), settings.Migrations()); err != nil {
+	if err := f.db.Migrate(t.Context(), setupParts(settings.Migrations())...); err != nil {
 		t.Fatal(err)
 	}
 	service := settings.NewService(f.db, nil, nil, t.Context(), settings.Options{})

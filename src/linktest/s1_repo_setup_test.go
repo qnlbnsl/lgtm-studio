@@ -19,9 +19,9 @@ import (
 
 // P5. TrackRepository stores a repository with no folder. UntrackRepository removes it. A second
 // tracked repository is set up on a machine: the clone appears in the repository folder, the folder
-// is stored, and the repository agent starts in it with the setup message. UntrackRepository is
-// then refused. A clone into an existing name is refused, and the repository stays tracked with the
-// state "failed".
+// is stored, and the repository agent starts in it with the setup message. UntrackRepository then
+// removes the repository, stops its agent and leaves the clone on the disk. A clone into an
+// existing name is refused, and the repository stays tracked with the state "failed".
 //
 // The "remote" is a bare repository on the same disk. Git's rewriting of a link in the client's own
 // Git settings points the HTTPS link at it. The client runs as a subprocess, because only then are
@@ -81,9 +81,22 @@ func TestS1RepoTrackAndSetUp(t *testing.T) {
 	f.log.wait(t, sprintSixWait, "the repository agent to answer the setup message", agent, func(agent *webv1.Agent) bool {
 		return agent.GetRole() == webv1.AgentRole_AGENT_ROLE_REPOSITORY_AGENT && sprintFiveIdle(agent)
 	})
-	_, err := f.projects.UntrackRepository(t.Context(), s1RepoKeyed(&webv1.UntrackRepositoryRequest{RepositoryId: repository}))
-	if connect.CodeOf(err) != connect.CodeFailedPrecondition {
-		t.Fatalf("UntrackRepository of a set-up repository answered %s, want failed_precondition.", sprintSevenErr(err))
+
+	// The owner removes the set-up repository (issue 1537). The removal stops the repository agent
+	// and archives its project in the same step, the repository leaves the watch, and the clone
+	// stays on the machine's disk.
+	if _, err := f.projects.UntrackRepository(t.Context(), s1RepoKeyed(&webv1.UntrackRepositoryRequest{RepositoryId: repository})); err != nil {
+		t.Fatalf("UntrackRepository refused a set-up repository whose only project is its own (%s).", sprintSevenErr(err))
+	}
+	f.log.wait(t, sprintSixWait, "the repository agent to stop with its repository", agent, func(agent *webv1.Agent) bool {
+		return agent.GetState() == webv1.AgentState_AGENT_STATE_STOPPED
+	})
+	f.project(t, project.GetId(), "the archived project of the removed repository", (*webv1.Project).GetArchived)
+	waitFor(t, sprintSixWait, "the removed repository to leave the watch", func() bool {
+		return !slices.ContainsFunc(f.repositories.all(), func(listed *webv1.Repository) bool { return listed.GetId() == repository })
+	})
+	if head := sprintSevenGit(t, clone, "rev-parse", "HEAD"); head != bareHead {
+		t.Fatal("The removal of the repository changed its clone on the machine's disk.")
 	}
 
 	// A clone into a name that exists is refused, and the repository stays tracked.

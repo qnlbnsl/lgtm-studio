@@ -41,22 +41,26 @@ func NewNotices(service *agents.Service) *Notices {
 	return &Notices{sender: service, stall: service}
 }
 
-// RegisterNotices installs the notices as the Agents part's function for changes of workers. Call
-// it once, before the server serves.
+// RegisterNotices installs the notices as the Agents part's function for changes of workers, and
+// the wait notices. Call it once, before the server serves.
 func RegisterNotices(service *agents.Service) {
 	service.RegisterWorkerChanges(NewNotices(service).WorkerChanged)
+	service.RegisterWaitNotices(WaitNotice)
+}
+
+// WaitNotice composes the notice of a lead's waiting workers, which the Agents part's sweep
+// delivers without storing it. Issue 1904.
+func WaitNotice(_ context.Context, _ *store.Tx, change agents.WorkerChange) (string, error) {
+	text := waitNotice(change.Waiting)
+	if text == "" {
+		return "", nil
+	}
+	return cutNotice(text), nil
 }
 
 // WorkerChanged stores the notice of one change of a worker for its lead. It runs in the write of
 // the change, which holds the lock of the machine.
 func (n *Notices) WorkerChanged(ctx context.Context, tx *store.Tx, change agents.WorkerChange) error {
-	if change.Kind == agents.WorkerWaiting {
-		text := waitNotice(change.Waiting)
-		if text == "" {
-			return nil
-		}
-		return n.sender.SendNotice(ctx, tx, change.MachineID, change.LeadID, change.WorkerID, cutNotice(text))
-	}
 	if change.ProjectLead {
 		return n.projectLeadChanged(ctx, tx, change)
 	}

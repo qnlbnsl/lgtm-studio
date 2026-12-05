@@ -55,10 +55,11 @@ FROM repositories r
 LEFT JOIN repository_setups s ON s.repository_id = r.id
 LEFT JOIN repository_folders f ON f.repository_id = r.id`
 
-// loadRepository reads a complete repository projection from a single database snapshot.
+// loadRepository reads a complete repository projection from a single database snapshot. A removed
+// repository is not found.
 func loadRepository(ctx context.Context, q machines.Querier, id string) (*webv1.Repository, bool, error) {
 	repositories, err := queryRepositories(ctx, q, repositoryColumns+`
-WHERE r.id = $1
+WHERE r.id = $1 AND NOT r.removed
 ORDER BY f.id`, id)
 	if err != nil || len(repositories) == 0 {
 		return nil, false, err

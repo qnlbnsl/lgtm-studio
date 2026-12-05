@@ -480,6 +480,11 @@ func (s *nativeSession) finishTurn(turn *nativeTurn, outcome linkv1.TurnOutcome)
 
 // finishNativeTurn reports the end of a turn with the keeper's own text of a failure, when it has one.
 func (s *nativeSession) finishNativeTurn(turn *nativeTurn, outcome linkv1.TurnOutcome, message string) {
+	// The delivery reports of the messages that the turn's hooks took go out first, so that the
+	// server never sends a steered item as a prompt (native_inbox.go).
+	if h := s.r.hookStateOf(s.l.id); h != nil {
+		h.settleOwed()
+	}
 	s.flushTranscriptText(turn)
 	report := s.transcriptTurnEnd(turn, outcome)
 	if message != "" {
@@ -684,6 +689,14 @@ func (r *Runner) deliverNative(ctx context.Context, l *lead, s *nativeSession, t
 	if !allowed(canStart) {
 		release()
 		return actionExpired, nil
+	}
+	// A message whose hand-over through a hook ended without a receipt says that it may be a
+	// repeat (native_inbox.go).
+	if h := r.hookStateOf(l.id); h != nil {
+		text := h.promptText(typed.t.number, typed.text)
+		r.mu.Lock()
+		typed.text = text
+		r.mu.Unlock()
 	}
 	var reportErr error
 	if err := s.typePrompt(ctx, typed.text, typed, canStart, s.promptBegins(ctx, typed, dispatchOrder != 0, &reportErr)); err != nil {

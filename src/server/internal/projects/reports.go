@@ -60,6 +60,10 @@ FOR UPDATE`, seen.GetOperationId(), seen.GetCommandId(), machineID).Scan(&id, &k
 	if err != nil {
 		return err
 	}
+	// The operation settles in this write, so its command keeps the typed path no longer. Issue 1677.
+	if err := forgetTypedPath(ctx, tx, machineID, seen.GetCommandId()); err != nil {
+		return err
+	}
 	if failure != "" {
 		_, err := tx.Exec(ctx, `UPDATE folder_operations SET state = 'failed', reply = NULL, failure = $2 WHERE id = $1`, id, failure)
 		return err
@@ -179,7 +183,7 @@ WHERE machine_id = $1 AND resolved_path = $2`, machineID, folder.ResolvedPath).S
 		// target gets the same refusal for either path state.
 		var target webv1.Repository
 		err := tx.QueryRow(ctx, `
-SELECT remote, first_commit, remote_omitted FROM repositories WHERE id = $1 FOR UPDATE`, *targetID).
+SELECT remote, first_commit, remote_omitted FROM repositories WHERE id = $1 AND NOT removed FOR UPDATE`, *targetID).
 			Scan(&target.Remote, &target.FirstCommit, &target.RemoteOmitted)
 		if err == pgx.ErrNoRows {
 			return nil, repositoryNotFound
