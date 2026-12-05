@@ -17,15 +17,17 @@ export const activeSession = ({ state, stopping }: Agent): boolean =>
 export const modeChanging = (agent: Agent): boolean => agent.runModeChange === RunModeChangeState.CHANGING;
 export const modeChangeFailed = (agent: Agent): boolean => agent.runModeChange === RunModeChangeState.FAILED;
 
-/** An ACP agent changes to the interactive mode where its machine proved the harness. */
-export function canTakeAgent(agent: Agent, choices: readonly HarnessChoice[]): boolean {
-  const { clientId, harness } = agent;
-  return activeSession(agent) && agent.runMode !== RunMode.INTERACTIVE && !modeChanging(agent) &&
-    choices.some((choice) => choice.clientId === clientId && choice.harness === harness &&
-      choice.interactiveSupport === InteractiveSupport.AVAILABLE);
+export function agentInteractiveSupport(agent: Agent, choices: readonly HarnessChoice[]): InteractiveSupport | undefined {
+  return choices.find((choice) => choice.clientId === agent.clientId && choice.harness === agent.harness)?.interactiveSupport;
 }
 
-/** An interactive agent's terminal takes keys while no change of run mode runs. Item X3 owns the typing path. */
-export function agentInputFence(agent: Agent | undefined): bigint | undefined {
-  return agent && activeSession(agent) && agent.runMode === RunMode.INTERACTIVE && !modeChanging(agent) ? 1n : undefined;
+export function canChangeRunMode(agent: Agent, choices: readonly HarnessChoice[]): boolean {
+  return activeSession(agent) && !modeChanging(agent) && agentInteractiveSupport(agent, choices) === InteractiveSupport.AVAILABLE;
+}
+
+export function leadRunMode(support: InteractiveSupport | undefined, saved: RunMode | undefined, picked?: RunMode): RunMode | undefined {
+  if (support !== InteractiveSupport.AVAILABLE) return RunMode.ACP;
+  // If the settings have not arrived, the server can still use the harness's saved default.
+  const mode = picked ?? saved;
+  return mode === undefined || mode === RunMode.INTERACTIVE ? mode : RunMode.ACP;
 }

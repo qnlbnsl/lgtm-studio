@@ -1,6 +1,6 @@
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import { timestampFromMs } from '@bufbuild/protobuf/wkt';
-import { AgentRole, AgentState, type AgentSchema, type HarnessChoiceSchema } from '@lgtm/api/agents';
+import { AgentRole, AgentState, PermissionLevel, ThreadItemKind, type AgentSchema, type HarnessChoiceSchema } from '@lgtm/api/agents';
 import { CheckoutKind } from '@lgtm/api/checkouts';
 import { ClientState } from '@lgtm/api/clients';
 import { InteractiveSupport, RunMode, type HarnessSettingsSchema } from '@lgtm/api/harness_settings';
@@ -17,7 +17,7 @@ export function interactiveSample() {
     repositoryId: repository.id, folderId: folder.id, leadAgentId: 'interactive-lead', branch: 'interactive-project' };
   const lead = { id: project.leadAgentId, name: 'Project lead', projectId: project.id, clientId: machine.id,
     harness: 'claude', role: AgentRole.PROJECT_LEAD, state: AgentState.WORKING, threadRevision: 1n,
-    runMode: RunMode.ACP } satisfies MessageInitShape<typeof AgentSchema>;
+    runMode: RunMode.ACP, modelId: 'sonnet', effortId: 'high', permissionLevel: PermissionLevel.AUTOMATIC_REVIEW } satisfies MessageInitShape<typeof AgentSchema>;
   const ref = { place: { case: 'agentId', value: lead.id } } as const;
   const checkout = { ref, label: project.branch, kind: CheckoutKind.PROJECT, branch: project.branch,
     clientId: machine.id, clientName: machine.name, agentId: lead.id, online: true, projectId: project.id };
@@ -28,8 +28,10 @@ export function interactiveSample() {
   const choices: MessageInitShape<typeof HarnessChoiceSchema>[] = [
     { id: 'studio-claude', clientId: machine.id, harness: 'claude', interactiveSupport: InteractiveSupport.AVAILABLE, result: { case: 'description', value: description } },
     { id: 'field-claude', clientId: otherMachine.id, harness: 'claude', interactiveSupport: InteractiveSupport.MACHINE_UNSUPPORTED, result: { case: 'description', value: description } },
-    { id: 'studio-codex', clientId: machine.id, harness: 'codex', interactiveSupport: InteractiveSupport.HARNESS_UNPROVEN },
+    { id: 'studio-codex', clientId: machine.id, harness: 'codex', interactiveSupport: InteractiveSupport.HARNESS_UNPROVEN, result: { case: 'description', value: description } },
   ];
+  const thread = [{ number: 1n, turn: 1n, threadRevision: 1n, kind: ThreadItemKind.AGENT,
+    content: { case: 'text', value: 'The sample conversation is still here.' } }] as const;
   const settings = {
     harnesses: [
       { harness: 'claude', modelId: 'sonnet', effortId: 'high', runMode: RunMode.ACP, interactiveSupport: InteractiveSupport.AVAILABLE },
@@ -37,5 +39,5 @@ export function interactiveSample() {
       { harness: 'cursor', runMode: RunMode.INTERACTIVE, interactiveSupport: InteractiveSupport.NO_MACHINE },
     ],
   } satisfies MessageInitShape<typeof HarnessSettingsSchema>;
-  return { machine, otherMachine, repository, project, lead, checkout, terminal, choices, settings };
+  return { machine, otherMachine, repository, project, lead, checkout, terminal, choices, settings, thread };
 }

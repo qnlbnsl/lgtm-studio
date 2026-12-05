@@ -803,6 +803,14 @@ export function pasteServerCommand(projectId: Id, command: string): void {
   act.setPref('termOpen', true);
 }
 
+let wantedAgentTerminal: { scope: ReturnType<typeof captureSession>; key: string; agentId: string } | undefined;
+
+/** Opens the panel and selects the agent's terminal when its record arrives. */
+export function openServerAgentTerminal(place: srv.Place, agentId: string): void {
+  wantedAgentTerminal = { scope: captureSession(), key: srv.placeKey(place), agentId };
+  act.setPref('termOpen', true);
+}
+
 /** Where a new terminal of a place can open, as the control "New session" lists it. */
 interface ServerOption { value: string; label: string; folder: string; reason: string | null; place: srv.Place }
 function serverOptions(s: State, place: srv.Place): ServerOption[] {
@@ -890,7 +898,7 @@ function ServerScreen({ terminal, attachment, active, onSize }: { terminal: srv.
     if (!matchMedia('(max-width: 860px)').matches) xterm.focus();
     return () => observer.disconnect();
   }, [terminal.id, active, ready, termFont, attachment, acceptsInput]);
-  // A page that does not hold the input takes no keys.
+  // Disable keys while the attachment cannot write.
   useEffect(() => { if (screen.xterm) screen.xterm.options.disableStdin = !acceptsInput; });
   return <div ref={host} class="term-host" hidden={!active} aria-label={t('terminal.terminal_tab.terminal_input_for_session_label', { session_label: terminal.name })} />;
 }
@@ -899,7 +907,10 @@ function ServerScreen({ terminal, attachment, active, onSize }: { terminal: srv.
 function ServerTerminals({ s, place }: { s: State; place: srv.Place }) {
   const key = srv.placeKey(place);
   const all = srv.terminalsOf(place);
-  const list = all?.filter((x) => !dismissed.has(x.id));
+  // Repository agents use their project's terminal record even on the repository page.
+  const repoProjectId = 'repositoryId' in place ? byId(s.agents, byId(s.repos, place.repositoryId)?.agent)?.project : undefined;
+  const repositoryAgentTerminals = repoProjectId ? srv.terminalsOf({ projectId: repoProjectId })?.filter((x) => x.agentId) : undefined;
+  const list = all && [...all, ...(repositoryAgentTerminals ?? [])].filter((x) => !dismissed.has(x.id));
   const now = useNow(15_000);
   const phone = useMedia('(max-width: 860px)');
   const [opening, setOpening] = useState(false);
@@ -907,8 +918,15 @@ function ServerTerminals({ s, place }: { s: State; place: srv.Place }) {
   const settingsRecord = settingsOffered() ? serviceSettings() : undefined;
   const off = !!settingsRecord && !settingsRecord.settings.terminalsEnabled;
   const remembered = chosen.get(key) ?? persist<string | null>('termActive:' + key, null);
-  const sess = list?.find((x) => x.id === remembered) ?? list?.find((x) => x.state === srv.TerminalState.OPEN) ?? list?.[0];
+  const wanted = wantedAgentTerminal?.scope === captureSession() && wantedAgentTerminal?.key === key
+    ? list?.find((x) => x.agentId === wantedAgentTerminal?.agentId && x.state === srv.TerminalState.OPEN) : undefined;
+  const sess = wanted ?? list?.find((x) => x.id === remembered) ?? list?.find((x) => x.state === srv.TerminalState.OPEN) ?? list?.[0];
   const select = (id: string) => { chosen.set(key, id); remember('termActive:' + key, id); redraw((n) => n + 1); };
+  useLayoutEffect(() => {
+    if (!wanted) return;
+    wantedAgentTerminal = undefined;
+    select(wanted.id);
+  }, [wanted?.id]);
   const interactive = useAgentSessions(s, place, list, select);
   const openIds = (list ?? []).filter((x) => x.state === srv.TerminalState.OPEN).map((x) => x.id);
 
@@ -1008,7 +1026,7 @@ function ServerTerminals({ s, place }: { s: State; place: srv.Place }) {
   const offline = !ended && !!m && m.status !== 'online';
   const reconnecting = !ended && !offline && att?.state === 'reconnecting';
   const live = !ended && !!att?.acceptsInput();
-  const watching = !ended && att?.state === 'attached' && !live;
+  const watching = !sess.agentId && !ended && att?.state === 'attached' && !live;
   const agentStatus = !ended && interactive.statusOf(sess);
   const running = !ended && !offline && att?.state === 'attached' && shell?.command;
   const dotOf = (x: srv.Terminal) => {
@@ -1107,7 +1125,7 @@ function ServerTerminals({ s, place }: { s: State; place: srv.Place }) {
     </div>
     {interactive.orphaned}
     {agentStatus}
-    {watching && (!sess.agentId || interactive.ownerControls(sess)) && <div class="term-bar watch" role="status">
+    {watching && <div class="term-bar watch" role="status">
       <Icon name="monitor" size={14} />
       <span class="grow">{t('terminals.another_page')}</span>
       <button type="button" class="btn sm" onClick={takeOver}>{t('terminal.terminal_tab.take_over')}</button>
