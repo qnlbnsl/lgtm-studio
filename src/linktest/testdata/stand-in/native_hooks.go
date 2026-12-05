@@ -12,7 +12,8 @@ package main
 // As the pinned program does, the stand-in ends a hook at its time limit, and a hook whose failure
 // blocks (onFailure) denies a permission request when it fails: by its time limit or by an exit
 // status other than 0 and 2. Otherwise a JSON output on any exit status other than 2 decides. Stop
-// hooks continue a turn eight times in a row at most: the ninth block is overridden.
+// hooks continue a turn eight times in a row at most: the ninth block is overridden. A hook whose
+// matcher does not match the tool's name does not run, and the program shows its own dialog.
 //
 // The stand-in writes native-gate-<session>.json beside itself with the decisions, the added context
 // and the reasons of each continued turn.
@@ -24,6 +25,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"syscall"
 	"time"
@@ -53,6 +55,7 @@ type nativeHookEntry struct {
 // nativeHookSet runs the hooks of one session.
 type nativeHookSet struct {
 	commands map[string]nativeHookEntry
+	matchers map[string]*regexp.Regexp
 	session  string
 	path     string
 	record   nativeGateRecord
@@ -61,17 +64,21 @@ type nativeHookSet struct {
 func newNativeHookSet(dir, settings, session string) *nativeHookSet {
 	var parsed struct {
 		Hooks map[string][]struct {
-			Hooks []nativeHookEntry `json:"hooks"`
+			Matcher string            `json:"matcher"`
+			Hooks   []nativeHookEntry `json:"hooks"`
 		} `json:"hooks"`
 	}
 	_ = json.Unmarshal([]byte(settings), &parsed)
 	set := &nativeHookSet{
-		commands: map[string]nativeHookEntry{}, session: session, path: filepath.Join(dir, "native-gate-"+session+".json"),
+		commands: map[string]nativeHookEntry{}, matchers: map[string]*regexp.Regexp{}, session: session, path: filepath.Join(dir, "native-gate-"+session+".json"),
 		record: nativeGateRecord{Decisions: []nativeDecision{}, Context: []string{}, Continued: []string{}},
 	}
 	for event, entries := range parsed.Hooks {
 		if len(entries) == 1 && len(entries[0].Hooks) == 1 {
 			set.commands[event] = entries[0].Hooks[0]
+			if matcher, err := regexp.Compile(entries[0].Matcher); entries[0].Matcher != "" && err == nil {
+				set.matchers[event] = matcher
+			}
 		}
 	}
 	return set
@@ -80,7 +87,8 @@ func newNativeHookSet(dir, settings, session string) *nativeHookSet {
 // run runs the hook of an event with its input and returns its output as JSON, or an empty map.
 func (h *nativeHookSet) run(event string, extra map[string]any) (map[string]any, error) {
 	entry, ok := h.commands[event]
-	if !ok {
+	tool, _ := extra["tool_name"].(string)
+	if matcher := h.matchers[event]; !ok || matcher != nil && !matcher.MatchString(tool) {
 		return map[string]any{}, nil
 	}
 	limit := 600 * time.Second
