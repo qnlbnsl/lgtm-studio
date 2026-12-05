@@ -14,7 +14,6 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/screen"
-	"github.com/qnlbnsl/lgtm-studio/src/client/internal/terminal"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
@@ -157,8 +156,9 @@ func (s *nativeSession) trackNativeScreenLocked(drawn screen.Observation, settle
 	if keeperCancelled && state.typed.turn == turn {
 		state.restore = state.typed
 	}
-	// A prompt that waited behind this turn becomes the open turn.
-	s.endTurnLocked(true)
+	// The prompts that waited behind this turn become the open turn: the pinned program runs its
+	// queue right after an interrupt.
+	s.endTurnLocked(false)
 	state.hook = nativeIdle
 	return turn, linkv1.TurnOutcome_TURN_OUTCOME_CANCELLED
 }
@@ -252,18 +252,18 @@ func (s *nativeSession) reportScreen(state linkv1.AgentTerminalState, dialog str
 }
 
 // typePrompt waits for the editor and submits under the same input lock as the page's keys.
-func (s *nativeSession) typePrompt(ctx context.Context, text string, turn *nativeTurn, canStart func() bool, before func() error) error {
-	return s.typeNativePrompt(ctx, ctx, text, turn, canStart, before)
+func (s *nativeSession) typePrompt(ctx context.Context, text string, turn *nativeTurn, canStart func() bool) error {
+	return s.typeNativePrompt(ctx, ctx, text, turn, canStart)
 }
 
 // typeInitialGoal types the goal of a start. Its wait for an empty editor has a limit of its own,
 // and the end of that wait ends the goal, while the start that was already reported and its
 // terminal stay. A goal that still waits behind a turn of the owner then is reported as not
 // delivered, as a prompt of the server is (deliverNative).
-func (s *nativeSession) typeInitialGoal(ctx context.Context, text string, goal *nativeTurn, before func() error) error {
+func (s *nativeSession) typeInitialGoal(ctx context.Context, text string, goal *nativeTurn) error {
 	wait, stop := context.WithTimeoutCause(ctx, nativeGoalLimit, errNativeGoalEditor)
 	defer stop()
-	err := s.typeNativePrompt(ctx, wait, text, goal, nil, before)
+	err := s.typeNativePrompt(ctx, wait, text, goal, nil)
 	if !errors.Is(err, errNativeGoalEditor) {
 		return err
 	}
@@ -291,7 +291,11 @@ func (s *nativeSession) typeInitialGoal(ctx context.Context, text string, goal *
 	return nil
 }
 
-func (s *nativeSession) typeNativePrompt(ctx, editorWait context.Context, text string, turn *nativeTurn, canStart func() bool, before func() error) error {
+// typeNativePrompt types a delivery with a new marker each time it types it, and writes the Return
+// that submits it. The write of the Return is marked in the turn before it begins (returning), and
+// its result after it ends (returned), so a prompt hook that names the marker is applied after the
+// write (awaitReturn).
+func (s *nativeSession) typeNativePrompt(ctx, editorWait context.Context, text string, turn *nativeTurn, canStart func() bool) error {
 	ticker := time.NewTicker(nativeHookPoll)
 	defer ticker.Stop()
 	allowedToType := func() bool {
@@ -318,31 +322,42 @@ func (s *nativeSession) typeNativePrompt(ctx, editorWait context.Context, text s
 			return errInteractiveEnded
 		case <-timer.C:
 		}
-		if before != nil {
-			if err := before(); err != nil {
-				return err
-			}
-		}
 		if turn != nil {
 			// The Return follows at once, under the same input lock, unless the owner's input
 			// changed since the typing began (terminal.ErrOwnerTyped).
 			revision, _ := s.host.OwnerInput()
 			s.r.mu.Lock()
 			s.screenState.typed = nativeEditorPrompt{turn: turn, revision: revision}
-			turn.returned, turn.submitRevision = true, revision
+			turn.submitRevision, turn.returning = revision, make(chan struct{})
 			s.r.mu.Unlock()
 		}
 		return nil
 	}
-	// The program's handling of a paste depends on the screen's rows when it is typed.
-	data := func(rows int) []byte {
-		prompt := newNativePrompt(text, rows)
+	// Each typing of the delivery carries a marker of its own, so a marker that an earlier typing
+	// left in the editor is never the receipt of a later one.
+	data := func(int) []byte {
+		prompt := newNativePrompt(text, newNativeMarker())
 		if turn != nil {
 			s.r.mu.Lock()
 			turn.prompt = prompt
 			s.r.mu.Unlock()
 		}
 		return prompt.input()
+	}
+	// returnWritten records the end of the write of the Return. A prompt hook that waits for it
+	// learns whether the keeper wrote the Return.
+	returnWritten := func(err error) {
+		if turn == nil {
+			return
+		}
+		s.r.mu.Lock()
+		defer s.r.mu.Unlock()
+		if turn.returning == nil {
+			return
+		}
+		turn.returned = err == nil
+		close(turn.returning)
+		turn.returning = nil
 	}
 	for {
 		if cause := context.Cause(editorWait); cause != nil {
@@ -362,11 +377,7 @@ func (s *nativeSession) typeNativePrompt(ctx, editorWait context.Context, text s
 		}
 		s.clearNativeRestore()
 		if attempted, err := s.host.SubmitIfEmpty(data, allowedToType, submit); attempted {
-			if errors.Is(err, terminal.ErrOwnerTyped) && turn != nil {
-				s.r.mu.Lock()
-				turn.returned = false
-				s.r.mu.Unlock()
-			}
+			returnWritten(err)
 			return err
 		}
 		select {

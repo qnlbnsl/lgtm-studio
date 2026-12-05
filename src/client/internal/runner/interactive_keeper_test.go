@@ -74,6 +74,11 @@ def transcript(kind, content, **fields):
     with open(transcript_path(), 'a') as f:
         f.write(json.dumps(dict(type=kind, sessionId=sid, uuid=str(uuid.uuid4()),
                                 message=dict(content=content), **fields)) + '\n')
+def absorbed(prompt):
+    # The record of a queued prompt that a tool result delivered inside the running turn.
+    with open(transcript_path(), 'a') as f:
+        f.write(json.dumps(dict(type='attachment', sessionId=sid, uuid=str(uuid.uuid4()),
+                                attachment=dict(type='queued_command', prompt=prompt))) + '\n')
 runs = len([n for n in os.listdir(home) if n.startswith('fake-run-')])
 with open(os.path.join(home, 'fake-run-%d.json' % runs), 'w') as f:
     json.dump({'args': args, 'env': sorted(k for k in os.environ)}, f)
@@ -178,9 +183,12 @@ def reported(text, pasted):
 def command(text):
     # The pinned program runs such a text as a shell command or a command of its own, with no hook.
     return text.lstrip()[:1] in ('!', '/')
+def without_marker(text):
+    # The keeper's marker line of a delivery, which the answer leaves out.
+    return re.sub(r'^\[lgtm [0-9a-f]{8}\]\n', '', text)
 def finish(text):
     global message, working
-    message, working = ('answer to ' + text.replace('\n', ' ')).encode(), False
+    message, working = ('answer to ' + without_marker(text).replace('\n', ' ')).encode(), False
     draw(line, message)
     if 'FAIL' in text:
         hook('StopFailure')
@@ -196,11 +204,25 @@ message = b'fake program ready'
 working = False
 dialog = False
 # A prompt that holds HOLD works for a while and ends by itself. A prompt submitted during a turn
-# runs UserPromptSubmit at once and waits in queue: a tool call of the turn (HOLD TOOL) delivers it
-# inside the turn, and otherwise each runs as a turn of its own after the turn's Stop, with no
-# UserPromptSubmit, as the pinned program does.
+# runs UserPromptSubmit at once, with the running turn's prompt identifier, and waits in queue: a
+# tool call of the turn (HOLD TOOL) delivers it inside the turn with a record of the type
+# queued_command, and otherwise all of them run as one turn after the turn's Stop, or right after
+# an interrupt, with no UserPromptSubmit and with a record of each prompt under its own
+# identifier, as the pinned program does (the receipt probe of issue 1992).
 hold_until, hold_text, queue = None, '', []
 last_interrupt = 0.0
+def run_queue():
+    global queue, working, turn
+    if not queue:
+        return
+    taken, queue = queue, []
+    working = True
+    for _, queued_prompt in taken:
+        turn += 1
+        transcript('user', queued_prompt, promptId=str(turn), promptSource='queued')
+    draw(line, b'working', True)
+    time.sleep(0.2)
+    finish(' '.join(without_marker(text) for text, _ in taken))
 while True:
     if hold_until is not None:
         left = hold_until - time.time()
@@ -210,16 +232,11 @@ while True:
             text, hold_until = hold_text, None
             if 'TOOL' in text:
                 hook('PostToolUse', tool_name='Bash', tool_input={'command': 'make check'}, tool_response={'stdout': 'ok'}, tool_use_id='toolu_2')
+                for _, queued_prompt in queue:
+                    absorbed(queued_prompt)
                 queue = []
             finish(text)
-            while queue:
-                queued, queued_prompt = queue.pop(0)
-                working = True
-                turn += 1
-                transcript('user', queued_prompt)
-                draw(line, b'working', True)
-                time.sleep(0.2)
-                finish(queued)
+            run_queue()
             continue
     c = os.read(0, 1)
     if not c:
@@ -231,8 +248,9 @@ while True:
                 rest += os.read(0, 1)
             pasted = pasted or rest == b'[200~'
             continue
-        line, working, dialog, hold_until, queue = b'', False, False, None, []
+        line, working, dialog, hold_until = b'', False, False, None
         draw(message=b'interrupted')
+        run_queue()
         continue
     if c == b'\x03':
         # Ctrl+C interrupts a turn and keeps a draft, or else erases the draft. A second one within
@@ -243,8 +261,9 @@ while True:
             sys.exit(130)
         last_interrupt = now
         if working:
-            working, hold_until, queue = False, None, []
+            working, hold_until = False, None
             draw(line, b'interrupted')
+            run_queue()
         else:
             line, pasted = b'', False
             draw(message=message)
@@ -302,7 +321,7 @@ while True:
         transcript('user', '<bash-stdout>fixture output</bash-stdout>', promptId=str(turn), rowSource='local')
     else:
         hook('UserPromptSubmit', prompt=prompt)
-        transcript('user', prompt)
+        transcript('user', prompt, promptId=str(turn))
     if 'WAIT' in text:
         working = True
         draw(message=b'working', working=True)

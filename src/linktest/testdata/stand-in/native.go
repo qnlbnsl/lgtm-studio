@@ -183,16 +183,25 @@ func playNative(dir string, args []string, input io.Reader, output io.Writer) er
 				if !queued {
 					_ = hook("UserPromptSubmit", map[string]string{"prompt": nativeReported(text)})
 				}
-				if err := transcript.prompt(nativeReported(text)); err != nil {
+				if err := transcript.prompt(nativeReported(text), queued); err != nil {
 					return err
 				}
 			}
+			record.Prompts = append(record.Prompts, nativeMessage(text))
+			if queued {
+				// Every prompt that waited runs in this turn, each with a record of its own.
+				for _, more := range prompts.delivered() {
+					if err := transcript.prompt(nativeReported(more), true); err != nil {
+						return err
+					}
+					record.Prompts = append(record.Prompts, nativeMessage(more))
+				}
+			}
 			hooks.set("prompt_id", fmt.Sprint(transcript.turn))
-			record.Prompts = append(record.Prompts, text)
 			write()
 			// A first input holds the goal on its first line and the steps of the project's phase
 			// after it, in one paste. The fixture's script is the goal.
-			script, _, _ := strings.Cut(text, "\n")
+			script, _, _ := strings.Cut(nativeMessage(text), "\n")
 			nativeModeTurn(dir, session, clients["lgtm"], script)
 			if client := clients["lgtm"]; client != nil && !called && slices.Contains(record.Tools, "list_workers") {
 				called = true
@@ -206,7 +215,10 @@ func playNative(dir string, args []string, input io.Reader, output io.Writer) er
 			if nativeToolCalls(script) {
 				// The tool call delivers the prompts that wait inside this turn.
 				for _, inside := range prompts.delivered() {
-					record.Prompts = append(record.Prompts, inside)
+					if err := transcript.absorbed(nativeReported(inside)); err != nil {
+						return err
+					}
+					record.Prompts = append(record.Prompts, nativeMessage(inside))
 					write()
 				}
 			}
@@ -215,11 +227,11 @@ func playNative(dir string, args []string, input io.Reader, output io.Writer) er
 					return err
 				}
 			}
-			if err := transcript.answer(text); err != nil {
+			if err := transcript.answer(nativeMessage(text)); err != nil {
 				return err
 			}
-			display.show("answer to " + text)
-			hooks.stop("answer to " + text)
+			display.show("answer to " + nativeMessage(text))
+			hooks.stop("answer to " + nativeMessage(text))
 		}
 		if entry.err != nil {
 			return nil

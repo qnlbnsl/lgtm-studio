@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,7 +15,6 @@ import (
 	"strings"
 	"time"
 	"unicode"
-	"unicode/utf16"
 	"unicode/utf8"
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/terminal"
@@ -469,64 +469,74 @@ func claudeNativeSignal(line []byte) (nativeSignal, bool) {
 	return signal, true
 }
 
-// nativeCommandLine is the fixed first line that the keeper types before a text whose first
-// character after white space is ! or /. The pinned program runs such a text as a shell command or
-// as a command of its own, with no hook and no permission request, also after a leading space or a
-// leading line break, and also when it is pasted (docs/research/2026-12-05-real-claude-code-findings.md).
-// A first line of other text makes the whole text an ordinary prompt.
-const nativeCommandLine = "Message:"
-
 // nativeTabSpaces is what the keeper types for a tab. The pinned program reports a pasted tab as
 // four spaces and drops a tab that is typed in a prompt of one line.
 const nativeTabSpaces = "    "
 
-// nativePrompt is what the keeper types for a message, a prompt, a goal or a notice, and what the
-// pinned program makes of it (docs/research/2026-12-05-real-claude-code-findings.md, question 8).
+// nativePrompt is what the keeper types for a message, a prompt, a goal or a notice
+// (docs/research/2026-12-05-real-claude-code-findings.md, question 8, and the section of the
+// delivery receipt).
 //
-// The text is normalised once, by nativeText, and both the command guard and the typed bytes use
-// that one result. Control characters other than line feeds are dropped, so a prompt cannot press
-// keys or move the program's screen; a tab becomes four spaces, as the program makes of a pasted
-// tab; and every character that the program's editor drops as invisible is dropped first, so no
-// removal by the program can expose a leading ! or /. A text that the program would read as a
-// command gets nativeCommandLine before it. A text of several lines is pasted between the markers
-// of a bracketed paste, so its line feeds stay inside the prompt.
+// Every delivery begins with its marker line, "[lgtm " and eight hexadecimal digits and "]", which
+// the keeper makes for that delivery alone (newNativeMarker). The pinned program names the marker
+// line byte for byte in the prompt hook and in the transcript, also inside its wrapper of a pasted
+// block and for a prompt that it queues, and a hook or a record that names it is the delivery's
+// receipt (nativeMarkerIn). A prompt hook cannot take the line out again, so the model reads it.
+// The marker line also makes every text an ordinary prompt: the program runs a text whose first
+// character after white space is ! or / as a command, and a first line of other text prevents that.
 //
-// The program takes a paste of more than two line breaks, or of more than 800 characters, as a
-// pasted block (on a screen of fewer than 12 rows, fewer line breaks do), and the prompt hook and
-// the transcript name such a prompt wrapped as "\n\n<pasted_content id="xxxx">\n" + text +
-// "\n</pasted_content id="xxxx">\n", with four hexadecimal digits that it chooses. The keeper types
-// any other text without white space at its ends. In both forms the program escapes a tag that
-// looks like its wrapper's (nativeEscapeTags).
+// The text is normalised once, by nativeText. Control characters other than line feeds are
+// dropped, so a prompt cannot press keys or move the program's screen; a tab becomes four spaces,
+// as the program makes of a pasted tab; and every character that the program's editor drops as
+// invisible is dropped first. A text of several lines, which every marked text is, is pasted
+// between the markers of a bracketed paste, so its line feeds stay inside the prompt. The program
+// takes a paste of more than two line breaks, or of more than 800 characters, as a pasted block
+// (on a screen of fewer than 12 rows, fewer line breaks do), and then names it inside a wrapper.
 type nativePrompt struct {
-	// text is the text that the program receives, and wrapped says that it names it wrapped.
-	text    string
-	wrapped bool
-	// named is the text as the program names it, after its escaping of tags, and known says that
-	// the keeper could tell the escaping exactly.
-	named string
-	known bool
+	// text is the text that the program receives, and marker the token of its marker line.
+	text   string
+	marker string
 }
 
-// nativePastedLimit and nativePastedRows are the pinned program's limits of a pasted block.
-const (
-	nativePastedLimit = 800
-	nativePastedRows  = 10
-)
+// nativeMarkerDigits is the number of hexadecimal digits of a delivery marker.
+const nativeMarkerDigits = 8
 
-// newNativePrompt returns what the keeper types for a text on a screen of the given rows, or a
-// prompt with no text when nothing would be typed.
-func newNativePrompt(text string, rows int) nativePrompt {
-	p := nativeText(text)
-	if first := strings.TrimLeftFunc(p, unicode.IsSpace); first != "" && (first[0] == '!' || first[0] == '/') {
-		p = nativeCommandLine + "\n" + p
+// newNativeMarker returns a new token for the marker line of one delivery: four random bytes as
+// hexadecimal digits. Nobody can guess the token of a delivery that waits.
+func newNativeMarker() string {
+	var token [nativeMarkerDigits / 2]byte
+	_, _ = rand.Read(token[:])
+	return hex.EncodeToString(token[:])
+}
+
+// nativeMarkerLine is the marker line of a delivery's token.
+func nativeMarkerLine(marker string) string {
+	return "[lgtm " + marker + "]"
+}
+
+// nativeMarkerIn says whether a prompt that a hook or a transcript record names holds the marker
+// line of the token on a line of its own.
+func nativeMarkerIn(reported, marker string) bool {
+	if len(marker) != nativeMarkerDigits {
+		return false
 	}
-	prompt := nativePrompt{text: strings.TrimFunc(p, unicode.IsSpace)}
-	breaks := max(0, min(rows-nativePastedRows, 2))
-	if strings.Count(p, "\n") > breaks || len(utf16.Encode([]rune(p))) > nativePastedLimit {
-		prompt = nativePrompt{text: p, wrapped: true}
+	line := nativeMarkerLine(marker)
+	for row := range strings.SplitSeq(reported, "\n") {
+		if row == line {
+			return true
+		}
 	}
-	prompt.named, prompt.known = nativeEscapeTags(prompt.text)
-	return prompt
+	return false
+}
+
+// newNativePrompt returns what the keeper types for a text with the marker of its delivery, or a
+// prompt with no text when the text is empty.
+func newNativePrompt(text, marker string) nativePrompt {
+	body := strings.TrimLeft(nativeText(text), "\n")
+	if strings.TrimSpace(body) == "" {
+		return nativePrompt{}
+	}
+	return nativePrompt{text: nativeMarkerLine(marker) + "\n" + body, marker: marker}
 }
 
 // nativeHidden says whether the pinned program's editor drops a character as invisible. The
@@ -543,176 +553,8 @@ func (p nativePrompt) input() []byte {
 	if p.text == "" {
 		return nil
 	}
-	if !strings.Contains(p.text, "\n") {
-		return []byte(p.text)
-	}
 	return []byte("\x1b[200~" + p.text + "\x1b[201~")
 }
-
-// reportedAs says whether the program named exactly this prompt in a prompt hook or a transcript
-// record. The identifier of a wrapper is the program's own choice of four hexadecimal digits. A
-// prompt whose escaping the keeper could not tell is never recognised, so its delivery stays
-// unconfirmed.
-func (p nativePrompt) reportedAs(reported string) bool {
-	if p.text == "" || !p.known {
-		return false
-	}
-	if !p.wrapped {
-		return reported == p.named
-	}
-	rest, ok := strings.CutPrefix(reported, "\n\n"+pastedOpen)
-	if !ok || len(rest) < 4 {
-		return false
-	}
-	id := rest[:4]
-	for _, c := range id {
-		if !strings.ContainsRune("0123456789abcdef", c) {
-			return false
-		}
-	}
-	return rest[4:] == "\">\n"+p.named+"\n"+pastedClose+id+"\">\n"
-}
-
-// nativeEscapeTags returns the text as the pinned program names it, and whether the keeper can
-// tell that exactly. The program writes a backslash after an opening angle bracket that is not
-// followed by one, when the bracket begins a tag named pasted_content: after the bracket, any
-// characters other than letters, digits, '_', '-', '<' and '>' (a slash, a space); then the name in
-// either case, with '-' or another dash or connector for its '_'; then no letter, digit, '_' or
-// '-'. The program also counts lookalike brackets and lookalike letters of other scripts, and
-// invisible characters inside the name, from tables of its own. The keeper models the rule exactly
-// for the characters that it knows (nativeKnownRune) and takes every other character as possibly
-// any of those. Where such a character could decide whether a tag is complete, it cannot tell.
-func nativeEscapeTags(text string) (string, bool) {
-	if !strings.ContainsFunc(text, nativeMaybeBracket) {
-		return text, true
-	}
-	t := newNativeTagReader([]rune(text))
-	var out strings.Builder
-	for i, r := range t.runes {
-		if !nativeMaybeBracket(r) || i+1 < len(t.runes) && t.runes[i+1] == '\\' {
-			out.WriteRune(r)
-			continue
-		}
-		certain, possible := t.follows(i + 1)
-		switch {
-		case !possible:
-			out.WriteRune(r)
-		case certain && r == '<':
-			out.WriteString("<\\")
-		default:
-			return "", false
-		}
-	}
-	return out.String(), true
-}
-
-// nativeMaybeBracket says whether a character may open a tag for the pinned program: the angle
-// bracket, or a character outside the Basic Latin block of a kind that the program's lookalike
-// brackets belong to.
-func nativeMaybeBracket(r rune) bool {
-	if nativeKnownRune(r) {
-		return r == '<'
-	}
-	return unicode.In(r, unicode.Sm, unicode.Sk, unicode.So, unicode.Ps, unicode.Pi) ||
-		unicode.Is(unicode.Lo, r) && r >= 0x1400 && r <= 0x16FF
-}
-
-// nativeKnownRune says whether the keeper knows what the program's escaping makes of a character:
-// one of the Basic Latin block, or one of a script whose characters the program takes only as
-// filler (Han, Hiragana, Katakana, Hangul, Thai and Devanagari, which hold no bracket, letter,
-// dash or invisible character of its tables, once the invisible characters are dropped).
-func nativeKnownRune(r rune) bool {
-	return r < 0x80 || !nativeHidden(r) &&
-		unicode.In(r, unicode.Han, unicode.Hiragana, unicode.Katakana, unicode.Hangul, unicode.Thai, unicode.Devanagari)
-}
-
-// nativeTagName is the name of the program's wrapper; its '_' stands for any dash or connector.
-const nativeTagName = "pasted_content"
-
-// nativeTagReader answers, for each position of a text, whether the rest of the tag's name can
-// follow there. possible[i] and certain[i] hold a bit for each count k of the name's letters
-// already read: the remaining letters can follow at i when a character outside the Basic Latin
-// block may stand for a letter or for an invisible character inside the name, and they surely
-// follow when no such character is needed. filler[i] is the first position from i on that the
-// filler between the bracket and the name does not surely take.
-type nativeTagReader struct {
-	runes             []rune
-	possible, certain []uint16
-	filler            []int
-}
-
-func newNativeTagReader(runes []rune) *nativeTagReader {
-	n, done := len(runes), len(nativeTagName)
-	t := &nativeTagReader{runes: runes, possible: make([]uint16, n+1), certain: make([]uint16, n+1), filler: make([]int, n+1)}
-	t.possible[n], t.certain[n], t.filler[n] = 1<<done, 1<<done, n
-	for i := n - 1; i >= 0; i-- {
-		r := runes[i]
-		latin := nativeKnownRune(r)
-		if !latin || !nativeWordByte(r) {
-			// The name ends here: what follows it is no letter, digit, '_' or '-'.
-			t.possible[i] |= 1 << done
-			t.certain[i] |= 1 << done
-		}
-		for k := done - 1; k >= 0; k-- {
-			next := uint16(1) << (k + 1)
-			switch {
-			case !latin:
-				if t.possible[i+1]&next != 0 || k > 0 && t.possible[i+1]&(1<<k) != 0 {
-					t.possible[i] |= 1 << k
-				}
-			case nativeTagLetter(r, nativeTagName[k]):
-				t.possible[i] |= t.possible[i+1] & next >> 1
-				t.certain[i] |= t.certain[i+1] & next >> 1
-			}
-		}
-		if latin && !nativeWordByte(r) && r != '<' && r != '>' {
-			t.filler[i] = t.filler[i+1]
-		} else {
-			t.filler[i] = i
-		}
-	}
-	return t
-}
-
-// follows says whether a tag after a bracket that ends before i surely follows, and whether it
-// can follow. The filler takes the characters that it can take and never gives one back, so a
-// character that the keeper does not know may also end it and begin the name.
-func (t *nativeTagReader) follows(i int) (certain, possible bool) {
-	stop := t.filler[i]
-	certain = (stop == len(t.runes) || nativeKnownRune(t.runes[stop])) && t.certain[stop]&1 != 0
-	for j := stop; ; {
-		if t.possible[j]&1 != 0 {
-			return certain, true
-		}
-		if j == len(t.runes) || nativeKnownRune(t.runes[j]) {
-			return certain, false
-		}
-		// A character that the keeper does not know may be filler: the filler goes on.
-		j = t.filler[j+1]
-	}
-}
-
-// nativeTagLetter says whether a Basic Latin character is the name's letter want.
-func nativeTagLetter(r rune, want byte) bool {
-	if want == '_' {
-		return r == '_' || r == '-'
-	}
-	return unicode.ToLower(r) == rune(want)
-}
-
-// nativeWordByte says whether a Basic Latin character is a letter, a digit, '_' or '-'.
-func nativeWordByte(r rune) bool {
-	return r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '_' || r == '-'
-}
-
-// nativeInput returns the bytes that type a text on a screen of the program's usual size. A
-// command that the keeper types on purpose goes through nativeCommand instead.
-func nativeInput(text string) []byte {
-	return newNativePrompt(text, nativeUsualRows).input()
-}
-
-// nativeUsualRows is a screen size at which a text of three lines is not a pasted block.
-const nativeUsualRows = 24
 
 // nativeCommand returns the bytes that type a command of the program that the keeper sends as a
 // command on purpose, such as /exit of a close: one line of printable text.
@@ -741,12 +583,6 @@ func nativeText(text string) string {
 	}
 	return strings.TrimRight(out.String(), "\n")
 }
-
-// The tags of the program's wrapper of a pasted block.
-const (
-	pastedOpen  = `<pasted_content id="`
-	pastedClose = `</pasted_content id="`
-)
 
 // The writer fence (link StartAgent.writer_fence): the client keeps the highest fence that it
 // accepted for each agent, in a file of its own under the runner's folder.

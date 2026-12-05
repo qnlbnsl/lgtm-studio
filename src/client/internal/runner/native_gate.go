@@ -545,8 +545,8 @@ func (h *nativeHookState) apply(ctx context.Context, s *nativeSession, input jso
 		h.mu.Lock()
 		h.blocks = 0
 		h.mu.Unlock()
-		// The program delivers the prompts that it queued during the turn beside a tool result (x7a).
-		s.deliveredInTurn()
+		// The program delivers prompts that it queued during the turn beside a tool result. The
+		// transcript's record of each names it, and the keeper settles only those (absorbQueued).
 		if head.Event == "PostToolUseFailure" {
 			return "", nil, false
 		}

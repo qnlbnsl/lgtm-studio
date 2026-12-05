@@ -178,7 +178,14 @@ type nativeTranscriptRecord struct {
 	Summary     bool            `json:"isCompactSummary"`
 	APIError    bool            `json:"isApiErrorMessage"`
 	ToolResult  json.RawMessage `json:"toolUseResult"`
-	Message     struct {
+	// Attachment is the content of a record of the type attachment. The pinned program writes one
+	// of the type queued_command, with the queued prompt, when it delivers a prompt that it queued
+	// inside the running turn beside a tool result.
+	Attachment struct {
+		Type   string `json:"type"`
+		Prompt string `json:"prompt"`
+	} `json:"attachment"`
+	Message struct {
 		ID         string            `json:"id"`
 		Model      string            `json:"model"`
 		StopReason string            `json:"stop_reason"`

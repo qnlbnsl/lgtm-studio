@@ -8,9 +8,13 @@ package main
 //   - The prompt hook names a prompt of more than two line breaks, or of more than 800 characters,
 //     wrapped in <pasted_content>.
 //   - /exit ends the program with SessionEnd also while a turn runs.
-//   - A prompt submitted during a turn runs its prompt hook at once and waits. A tool call of the
-//     turn delivers it inside the turn. Otherwise it runs as a turn of its own after the Stop, with
-//     a Stop of its own and no second prompt hook.
+//   - A prompt submitted during a turn runs its prompt hook at once, with the running turn's prompt
+//     identifier, and waits. A tool call of the turn delivers it inside the turn, with a transcript
+//     record of the type attachment and the kind queued_command. Otherwise every prompt that waits
+//     runs in one turn after the Stop, with a transcript record of each under its own identifier and
+//     the source "queued", one Stop with the last identifier, and no second prompt hook.
+//   - The prompt hook and the transcript name the keeper's marker line byte for byte. The stand-in's
+//     own record of the prompts, and the fixture's script, leave it out (nativeMessage).
 //   - A text whose first character after white space is ! or / runs as a command of the program,
 //     with no prompt hook. The stand-in writes such a text, other than /exit and /clear, into
 //     native-commands-<session>.jsonl beside itself. It runs a text that begins with ! as the
@@ -159,6 +163,18 @@ func nativeReported(text string) string {
 		return "\n\n<pasted_content id=\"" + nativePastedID + "\">\n" + text + "\n</pasted_content id=\"" + nativePastedID + "\">\n"
 	}
 	return text
+}
+
+// nativeMessage is a prompt without the keeper's marker line of its delivery, "[lgtm " with eight
+// hexadecimal digits and "]", on its first line.
+func nativeMessage(text string) string {
+	first, rest, ok := strings.Cut(text, "\n")
+	digits, marked := strings.CutPrefix(first, "[lgtm ")
+	digits, closed := strings.CutSuffix(digits, "]")
+	if !ok || !marked || !closed || len(digits) != 8 || strings.Trim(digits, "0123456789abcdef") != "" {
+		return text
+	}
+	return rest
 }
 
 // nativeCommandText says whether the program runs a text as a shell command or as a command of

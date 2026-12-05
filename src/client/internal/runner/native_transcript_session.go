@@ -194,6 +194,13 @@ func (s *nativeSession) drainTranscript(turn *nativeTurn) bool {
 		if turn == nil && t.shellReady && t.nextPrompt == "" {
 			turn = s.openShellTurn()
 		}
+		if record.Kind == "attachment" && record.Attachment.Type == "queued_command" && turn != nil {
+			// A queued prompt that the program delivered inside the running turn.
+			if began := s.absorbQueued(record.Attachment.Prompt); began != nil {
+				s.reportBegan(began)
+			}
+			return true
+		}
 		if prompt := record.prompt(blocks); prompt != "" &&
 			!s.acceptPrompt(turn, prompt, record) {
 			held = true
@@ -279,22 +286,51 @@ func (s *nativeSession) openShellTurn() *nativeTurn {
 }
 
 // acceptPrompt says whether the transcript's record of a prompt belongs to the open turn's output.
-// The record of the open turn's own prompt does: by the program's identifier of the prompt when the
-// turn and the record both carry one, or else by the prompt's exact text. The record of a prompt that
-// the program queued belongs to its own turn, so it waits until that turn opens, however long the
-// earlier turn's end takes. Any other record of a prompt can be a boundary whose hook has not
-// arrived yet, and it progresses after the hold.
+// The record of the open turn's own prompt does: a delivery of the keeper by its marker, and a
+// prompt of the owner by the program's identifier of the prompt when the turn and the record both
+// carry one, or else by its exact text. The record binds a turn that opened from the program's
+// queue to the program's own identifier of its prompt, which the queued prompt's hook did not name,
+// and it is the receipt of a queued delivery of the keeper (useLocked). The record of another
+// prompt that the program took into the same turn belongs to it too. The record of a prompt that
+// still waits in the program's queue belongs to its own turn, so it waits until that turn opens,
+// however long the earlier turn's end takes; a record with the running turn's identifier is never
+// such a record. Any other record of a prompt can be a boundary whose hook has not arrived yet, and
+// it progresses after the hold.
 func (s *nativeSession) acceptPrompt(turn *nativeTurn, prompt string, record nativeTranscriptRecord) bool {
 	t := s.transcript
 	s.r.mu.Lock()
 	own := turn != nil && !turn.transcript.promptSeen && turn.namesPromptRecord(prompt, record.PromptID)
+	var began *nativeTurn
+	accepted := own
+	switch {
+	case own:
+		turn.transcript.promptSeen = true
+		if turn.promptID == "" {
+			turn.promptID = record.PromptID
+		}
+		began = turn.useLocked()
+	case turn != nil:
+		for _, taken := range s.delivered {
+			if !taken.transcript.promptSeen && taken.fromQueue && taken.namesPrompt(prompt) {
+				taken.transcript.promptSeen, taken.promptID = true, record.PromptID
+				began, accepted = taken.useLocked(), true
+				break
+			}
+		}
+	}
 	queued := false
+	running := ""
+	if turn != nil {
+		running = turn.promptID
+	}
 	for _, waiting := range s.pending {
-		queued = queued || waiting != turn && waiting.namesPrompt(prompt)
+		queued = queued || waiting != turn && waiting.namesPrompt(prompt) && (running == "" || record.PromptID != running)
 	}
 	s.r.mu.Unlock()
-	if own {
-		turn.transcript.promptSeen = true
+	if began != nil {
+		s.reportBegan(began)
+	}
+	if accepted {
 		t.heldSince, t.lateAnswer = time.Time{}, ""
 		return true
 	}
@@ -305,6 +341,12 @@ func (s *nativeSession) acceptPrompt(turn *nativeTurn, prompt string, record nat
 		t.heldPrompt, t.heldSince = record.fingerprint, time.Now()
 	}
 	return time.Since(t.heldSince) >= nativeTranscriptPromptHold
+}
+
+// reportBegan reports that a delivery of the keeper began its turn, on its receipt. Its caller holds
+// transcriptMu, so the report comes before the output of the turn.
+func (s *nativeSession) reportBegan(turn *nativeTurn) {
+	_, _ = s.r.reportMessage(s.r.ctx, s.l, turn.t.number, linkv1.MessageDeliveryOutcome_MESSAGE_DELIVERY_OUTCOME_BEGAN_TURN)
 }
 
 func (s *nativeSession) flushTranscriptEnd(force bool) {

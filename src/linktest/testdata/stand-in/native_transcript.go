@@ -60,9 +60,21 @@ func (t *nativeTranscript) appendRow(kind, suffix string, message, fields map[st
 	return closed
 }
 
-func (t *nativeTranscript) prompt(text string) error {
+// prompt writes the record of a prompt under a new prompt identifier. A prompt that waited in the
+// queue has the source "queued".
+func (t *nativeTranscript) prompt(text string, queued bool) error {
 	t.turn++
-	return t.append("user", "prompt", map[string]any{"role": "user", "content": text})
+	fields := map[string]any{"promptId": fmt.Sprint(t.turn)}
+	if queued {
+		fields["promptSource"] = "queued"
+	}
+	return t.appendRow("user", "prompt", map[string]any{"role": "user", "content": text}, fields)
+}
+
+// absorbed writes the record of a queued prompt that a tool call delivered inside the running turn.
+func (t *nativeTranscript) absorbed(text string) error {
+	return t.appendRow("attachment", "queued-"+fmt.Sprint(len(text)), nil,
+		map[string]any{"attachment": map[string]any{"type": "queued_command", "prompt": text}})
 }
 
 func (t *nativeTranscript) shell(command string) error {
