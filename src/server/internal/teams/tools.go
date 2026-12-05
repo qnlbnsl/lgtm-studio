@@ -244,9 +244,9 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 		}
 		result := &linkv1.ReadWorkerResult{
 			State: summaryState(worker), Branch: worker.Branch, Folder: worker.Folder,
-			LastAnswer: answer, LastAnswerCut: cut, Wait: workerWait(worker.Wait),
-			Requests: workerRequests(worker.Requests),
+			LastAnswer: answer, LastAnswerCut: cut,
 		}
+		result.Requests, result.RequestsLeftOut = workerRequests(worker.Requests)
 		if worker.ActiveTurn != nil && *worker.ActiveTurn > 0 {
 			result.ActiveTurn = proto.Uint64(uint64(*worker.ActiveTurn))
 		}
@@ -270,11 +270,7 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 		if err != nil {
 			return nil, err
 		}
-		result := &linkv1.ListWorkersResult{Workers: make([]*linkv1.WorkerSummary, 0, len(workers))}
-		for _, worker := range workers {
-			result.Workers = append(result.Workers, workerSummary(worker))
-		}
-		return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_ListWorkers{ListWorkers: result}}, nil
+		return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_ListWorkers{ListWorkers: workerList(workers)}}, nil
 
 	case *linkv1.CallToolRequest_AnswerWorker:
 		return p.answerWorker(ctx, tx, machineID, leadID, tool.AnswerWorker)
@@ -317,11 +313,11 @@ func workerRole(role webv1.AgentRole) linkv1.WorkerRole {
 	}
 }
 
-// workerSummary is one worker in a list, with what it waits for. Issue 1904.
+// workerSummary is one worker in a list, without its requests, which fitWorkerRequests adds.
 func workerSummary(worker agents.Worker) *linkv1.WorkerSummary {
 	return &linkv1.WorkerSummary{
 		WorkerId: worker.ID, Name: worker.Name, Role: workerRole(worker.Role), State: summaryState(worker),
-		Wait: workerWait(worker.Wait), Requests: workerRequests(worker.Requests),
+		RequestsLeftOut: uint32(len(worker.Requests)),
 	}
 }
 
@@ -349,14 +345,6 @@ func workerWait(wait *agents.RequestWait) *linkv1.WorkerWait {
 	}
 }
 
-// workerRequests are every open request of a waiting worker, with who may answer each. Issue 1904.
-func workerRequests(open []agents.RequestWait) []*linkv1.WorkerWait {
-	requests := make([]*linkv1.WorkerWait, 0, len(open))
-	for i := range open {
-		requests = append(requests, workerWait(&open[i]))
-	}
-	return requests
-}
 
 func workerState(state webv1.AgentState) linkv1.WorkerState {
 	switch state {

@@ -46,7 +46,6 @@ func TestAnswerWorkerTool(t *testing.T) {
 
 	listed := toolResult(&linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_ListWorkers{ListWorkers: &linkv1.ListWorkersResult{
 		Workers: []*linkv1.WorkerSummary{{WorkerId: "w1", State: linkv1.WorkerState_WORKER_STATE_WAITING,
-			Wait: &linkv1.WorkerWait{RequestId: "r1", Answerer: linkv1.WorkerWaitAnswerer_WORKER_WAIT_ANSWERER_OWNER, OpenRequests: 2},
 			Requests: []*linkv1.WorkerWait{
 				{RequestId: "r1", Answerer: linkv1.WorkerWaitAnswerer_WORKER_WAIT_ANSWERER_OWNER, OpenRequests: 2},
 				{RequestId: "r2", Answerer: linkv1.WorkerWaitAnswerer_WORKER_WAIT_ANSWERER_LEAD, OpenRequests: 2},
@@ -54,7 +53,6 @@ func TestAnswerWorkerTool(t *testing.T) {
 	text, _ := listed["content"].([]map[string]string)
 	var fields struct {
 		Workers []struct {
-			Wait     map[string]any   `json:"wait"`
 			Requests []map[string]any `json:"requests"`
 		} `json:"workers"`
 	}
@@ -62,7 +60,7 @@ func TestAnswerWorkerTool(t *testing.T) {
 		t.Fatalf("list_workers wrote %v.", listed)
 	}
 	worker := fields.Workers[0]
-	if worker.Wait["request_id"] != "r1" || len(worker.Requests) != 2 || worker.Requests[1]["request_id"] != "r2" ||
+	if len(worker.Requests) != 2 || worker.Requests[0]["request_id"] != "r1" || worker.Requests[1]["request_id"] != "r2" ||
 		worker.Requests[1]["answerer"] != "lead" {
 		t.Fatalf("list_workers wrote the worker as %+v, want each request with its identifier and answerer.", worker)
 	}

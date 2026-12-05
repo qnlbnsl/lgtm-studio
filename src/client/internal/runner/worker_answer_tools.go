@@ -25,11 +25,17 @@ func answerWorkerDefinition(str func(string) map[string]any,
 	}, "request_id", "decision")}
 }
 
-// workerRequestsValue writes each open request of a waiting worker. Issue 1904.
-func workerRequestsValue(requests []*linkv1.WorkerWait) []map[string]any {
-	values := make([]map[string]any, 0, len(requests))
-	for _, request := range requests {
-		values = append(values, workerWaitValue(request))
+// addWorkerRequests writes each open request of a waiting worker, oldest first, and how many the
+// server's reply left out. Issue 1904.
+func addWorkerRequests(fields map[string]any, requests []*linkv1.WorkerWait, leftOut uint32) {
+	if len(requests) > 0 {
+		values := make([]map[string]any, 0, len(requests))
+		for _, request := range requests {
+			values = append(values, workerWaitValue(request))
+		}
+		fields["requests"] = values
 	}
-	return values
+	if leftOut > 0 {
+		fields["requests_left_out"] = leftOut
+	}
 }

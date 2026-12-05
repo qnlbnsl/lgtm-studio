@@ -399,6 +399,7 @@ func (p *Part) readProject(ctx context.Context, tx *store.Tx, repositories Repos
 	for _, worker := range workers {
 		result.Workers = append(result.Workers, workerSummary(worker))
 	}
+	fitWorkerRequests(proto.Size(result), result.Workers, workers)
 	return result, nil
 }
 

@@ -116,16 +116,15 @@ func TestLeadAnswersItsWaitingWorker(t *testing.T) {
 		Workers []struct {
 			WorkerID string `json:"worker_id"`
 			State    string `json:"state"`
-			Wait     wait   `json:"wait"`
 			Requests []wait `json:"requests"`
 		} `json:"workers"`
 	}
 	if !record.succeeded() || json.Unmarshal([]byte(record.text()), &listed) != nil || len(listed.Workers) != 1 {
 		t.Fatalf("list_workers returned %s %s, want the one builder.", record.Result, record.Error)
 	}
-	if got := listed.Workers[0]; got.WorkerID != worker.GetId() || got.State != "waiting" || got.Wait.Kind != "permission" ||
-		got.Wait.Action != "edit" || got.Wait.Answerer != "lead" || got.Wait.RequestID != asked.GetId() || got.Wait.OpenRequests != 1 ||
-		len(got.Requests) != 1 || got.Requests[0] != got.Wait {
+	if got := listed.Workers[0]; got.WorkerID != worker.GetId() || got.State != "waiting" || len(got.Requests) != 1 ||
+		got.Requests[0].Kind != "permission" || got.Requests[0].Action != "edit" || got.Requests[0].Answerer != "lead" ||
+		got.Requests[0].RequestID != asked.GetId() || got.Requests[0].OpenRequests != 1 {
 		t.Fatalf("list_workers listed the builder as %+v, want it waiting for the lead's answer to the edit.", got)
 	}
 
