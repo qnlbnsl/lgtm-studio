@@ -237,6 +237,9 @@ type lead struct {
 	dispatchOrder  uint64 // Highest server dispatch revision admitted for this start.
 	// accountRefusal is the adapter diagnostic from the start's account check. Only runStart uses it.
 	accountRefusal string
+	// folderRefusal is the error message of a start that prepareStart refused because the folder
+	// at its path is not the attached folder (issue 1718). Only runStart uses it.
+	folderRefusal string
 	// instructions are the start's composed role instructions, fetched before its session opens.
 	instructions string
 	// worktree says that the start holds its agent's place and asked for a worktree of its own,
@@ -596,7 +599,7 @@ func (r *Runner) runStart(ctx context.Context, l *lead, request *linkv1.StartAge
 		return actionExpired, nil
 	}
 	if reason != startPrepared {
-		return r.finishStartup(ctx, l, reason)
+		return r.finishStartupReport(ctx, l, reason, l.folderRefusal)
 	}
 	// A start of a covered harness gets its harness folder and the token of its sign-in first, so
 	// that the check of its account already uses the sign-in (harness_home.go).
@@ -707,6 +710,7 @@ const startPrepared linkv1.AgentReportReason = -1
 func (r *Runner) prepareStart(ctx context.Context, l *lead, request *linkv1.StartAgent, canStart func() bool) linkv1.AgentReportReason {
 	reason := reasonOther
 	var checkout *folders.Reserved
+	l.folderRefusal = ""
 	_, _, isolated := r.opts.Isolation.startIsolation(request)
 	switch {
 	case !l.held:
@@ -722,10 +726,14 @@ func (r *Runner) prepareStart(ctx context.Context, l *lead, request *linkv1.Star
 	case !r.safeKey(request.ResolvedPath, 8192),
 		request.FirstCommit != nil && !r.safeKey(*request.FirstCommit, 128):
 		reason = reasonChanged
+	case request.AttachmentMark != nil && !folders.ValidAttachmentMark(request.GetAttachmentMark()):
+		reason, l.folderRefusal = reasonChanged, folders.NotAttachedSentence
 	case request.WorktreeBranch != nil:
-		checkout, reason = openWorktree(ctx, r.opts.Workspace, l.agent, request)
+		checkout, reason, l.folderRefusal = openAttachedWorktree(ctx, r.opts.Workspace, l.agent, request)
 	default:
-		checkout, reason = folders.OpenReserved(ctx, request.ResolvedPath, request.FirstCommit)
+		// The folder at the path must be the attached folder: a start that names a mark opens only
+		// a folder with that mark (issue 1718).
+		checkout, reason, l.folderRefusal = folders.OpenAttached(ctx, request.ResolvedPath, request.FirstCommit, request.AttachmentMark)
 	}
 	if checkout != nil && checkout.Branch != nil && !r.safeKey(*checkout.Branch, 1024) {
 		_ = checkout.Dir.Close()

@@ -63,7 +63,7 @@ func TestWorkspaceSettingRoutesRepositoryOperations(t *testing.T) {
 			OperationId: admission.operationID, CommandId: admission.commandID,
 			Result: &linkv1.RepositoryMade_Facts{Facts: &linkv1.FolderFacts{
 				ResolvedPath: workspace + "/" + call.name, Name: call.name, MainBranch: "main",
-				CheckedOutBranch: proto.String("main"), Clean: true,
+				CheckedOutBranch: proto.String("main"), Clean: true, AttachmentMark: proto.String(reportAttachmentMark),
 			}},
 		})
 	}); err != nil {

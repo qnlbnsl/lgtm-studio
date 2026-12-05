@@ -318,6 +318,7 @@ func testCommandAction(command *linkv1.Command) (string, *linkv1.Command, bool) 
 		}
 		return string(CommandPackTestSource), &linkv1.Command{Action: &linkv1.Command_PackTestSource{PackTestSource: &linkv1.PackTestSource{
 			RunId: pack.RunId, ResolvedPath: pack.ResolvedPath, FirstCommit: copyOptionalString(pack.FirstCommit), Branch: pack.Branch,
+			AttachmentMark: copyOptionalString(pack.AttachmentMark),
 		}}}, true
 	}
 	return "", nil, false

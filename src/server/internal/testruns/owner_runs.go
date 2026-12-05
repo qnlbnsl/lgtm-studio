@@ -68,11 +68,11 @@ func (p *Part) queueOwnerRun(ctx context.Context, tx *store.Tx, repositoryID str
 	var machineID string
 	pack := &linkv1.PackTestSource{}
 	err := tx.QueryRow(ctx, `
-SELECT f.machine_id, f.resolved_path, f.first_commit, r.main_branch
+SELECT f.machine_id, f.resolved_path, f.first_commit, f.attachment_mark, r.main_branch
 FROM projects p JOIN repository_folders f ON f.id = p.folder_id AND f.machine_id = p.machine_id
 JOIN repositories r ON r.id = p.repository_id
 WHERE p.repository_id = $1 AND p.kind = 'repository' AND NOT p.archived`, repositoryID).
-		Scan(&machineID, &pack.ResolvedPath, &pack.FirstCommit, &pack.Branch)
+		Scan(&machineID, &pack.ResolvedPath, &pack.FirstCommit, &pack.AttachmentMark, &pack.Branch)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, errMainCheckoutOffline
 	}

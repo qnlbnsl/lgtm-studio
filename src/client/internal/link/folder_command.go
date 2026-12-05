@@ -482,7 +482,8 @@ func packCheckout(ctx context.Context, request *linkv1.PackTestSource, sender te
 		packed.Result = &linkv1.TestSourcePacked_Fault{Fault: kind}
 		return packed
 	}
-	main, _ := folders.OpenReserved(ctx, request.GetResolvedPath(), request.FirstCommit)
+	// The source comes only from the attached folder (issue 1718).
+	main, _, _ := folders.OpenAttached(ctx, request.GetResolvedPath(), request.FirstCommit, request.AttachmentMark)
 	if main == nil {
 		return fault(testsource.ErrNotRepository)
 	}

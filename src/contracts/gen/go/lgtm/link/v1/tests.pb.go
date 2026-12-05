@@ -1403,9 +1403,12 @@ type PackTestSource struct {
 	// The saved first commit. Absent for an unborn checkout.
 	FirstCommit *string `protobuf:"bytes,3,opt,name=first_commit,json=firstCommit,proto3,oneof" json:"first_commit,omitempty"`
 	// The branch to pack.
-	Branch        string `protobuf:"bytes,4,opt,name=branch,proto3" json:"branch,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Branch string `protobuf:"bytes,4,opt,name=branch,proto3" json:"branch,omitempty"`
+	// The attachment mark of the saved checkout (FolderFacts.attachment_mark). The client packs no
+	// source from a folder without this mark and reports TEST_JOB_FAULT_SOURCE_UNAVAILABLE. Issue 1718.
+	AttachmentMark *string `protobuf:"bytes,5,opt,name=attachment_mark,json=attachmentMark,proto3,oneof" json:"attachment_mark,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *PackTestSource) Reset() {
@@ -1462,6 +1465,13 @@ func (x *PackTestSource) GetFirstCommit() string {
 func (x *PackTestSource) GetBranch() string {
 	if x != nil {
 		return x.Branch
+	}
+	return ""
+}
+
+func (x *PackTestSource) GetAttachmentMark() string {
+	if x != nil && x.AttachmentMark != nil {
+		return *x.AttachmentMark
 	}
 	return ""
 }
@@ -1996,13 +2006,15 @@ const file_lgtm_link_v1_tests_proto_rawDesc = "" +
 	"\x04item\x18\x01 \x01(\tR\x04item\x12/\n" +
 	"\x13budget_milliseconds\x18\x02 \x01(\rR\x12budgetMilliseconds\"$\n" +
 	"\vStopTestJob\x12\x15\n" +
-	"\x06job_id\x18\x01 \x01(\tR\x05jobId\"\x9d\x01\n" +
+	"\x06job_id\x18\x01 \x01(\tR\x05jobId\"\xdf\x01\n" +
 	"\x0ePackTestSource\x12\x15\n" +
 	"\x06run_id\x18\x01 \x01(\tR\x05runId\x12#\n" +
 	"\rresolved_path\x18\x02 \x01(\tR\fresolvedPath\x12&\n" +
 	"\ffirst_commit\x18\x03 \x01(\tH\x00R\vfirstCommit\x88\x01\x01\x12\x16\n" +
-	"\x06branch\x18\x04 \x01(\tR\x06branchB\x0f\n" +
-	"\r_first_commit\"\xf7\x01\n" +
+	"\x06branch\x18\x04 \x01(\tR\x06branch\x12,\n" +
+	"\x0fattachment_mark\x18\x05 \x01(\tH\x01R\x0eattachmentMark\x88\x01\x01B\x0f\n" +
+	"\r_first_commitB\x12\n" +
+	"\x10_attachment_mark\"\xf7\x01\n" +
 	"\vTestsListed\x12\x15\n" +
 	"\x06job_id\x18\x01 \x01(\tR\x05jobId\x12\x12\n" +
 	"\x04page\x18\x02 \x01(\rR\x04page\x12\x14\n" +

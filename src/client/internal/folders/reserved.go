@@ -105,6 +105,23 @@ func OpenReserved(ctx context.Context, path string, firstCommit *string) (*Reser
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_UNSPECIFIED
 }
 
+// OpenAttached verifies the exact saved checkout as OpenReserved does, and then the attachment
+// mark of its Git folder when mark is present (issue 1718). A folder without a mark, with another
+// mark or with a mark that cannot be read is refused with FOLDER_CHANGED, and the message is
+// NotAttachedSentence. Without mark it is OpenReserved.
+func OpenAttached(ctx context.Context, path string, firstCommit, mark *string) (*Reserved, linkv1.AgentReportReason, string) {
+	reserved, reason := OpenReserved(ctx, path, firstCommit)
+	if reserved == nil || mark == nil {
+		return reserved, reason, ""
+	}
+	found, err := readAttachmentMark(ctx, reserved.start.gitDir)
+	if err != nil || found == "" || found != *mark || !reservedPathMatches(ctx, reserved.Dir, path) {
+		_ = reserved.Dir.Close()
+		return nil, linkv1.AgentReportReason_AGENT_REPORT_REASON_FOLDER_CHANGED, NotAttachedSentence
+	}
+	return reserved, reason, ""
+}
+
 func matchesReservedCommit(actual, expected *string, unborn bool) bool {
 	if expected == nil {
 		return unborn && actual == nil

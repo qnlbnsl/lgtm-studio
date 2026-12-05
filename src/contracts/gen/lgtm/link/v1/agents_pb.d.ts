@@ -207,7 +207,7 @@ export declare const HeldAgentStartSchema: GenMessage<HeldAgentStart>;
  * Open the exact saved checkout. Check its working-tree root and first commit and launch in the
  * same opened directory. For an unborn checkout compare an absent commit to an absent commit.
  * Refuse with FOLDER_MISSING when the checkout is absent. Refuse with FOLDER_CHANGED for a
- * redirected root, a different first commit or an existing claim on the same physical checkout.
+ * redirected root, a different first commit, a different attachment mark or an existing claim on the same physical checkout.
  * From revision 4, an existing claim of the agent named by shared_claim_agent_id is accepted, and
  * the start shares that claim. Any other claim is still refused. Aliases share the claim. Keep that claim through process-group exit and until release
  * confirmation is buffered. Serialize spawn with durable refusal.
@@ -423,6 +423,18 @@ export declare type StartAgent = Message<"lgtm.link.v1.StartAgent"> & {
    * @generated from field: bool keep_checkout = 27;
    */
   keepCheckout: boolean;
+
+  /**
+   * The attachment mark that the server stored when the folder at resolved_path was attached, 32
+   * lowercase hexadecimal characters (FolderFacts.attachment_mark). Present exactly when
+   * resolved_path is the attached folder, and absent for a start in an agent's worktree. The
+   * client refuses a start whose folder at resolved_path has no mark or another mark with
+   * AGENT_REPORT_REASON_FOLDER_CHANGED and the error message "The folder at this path is not the
+   * folder that was attached." A new worktree of the start is made only after the check. Issue 1718.
+   *
+   * @generated from field: optional string attachment_mark = 28;
+   */
+  attachmentMark?: string | undefined;
 };
 
 /**

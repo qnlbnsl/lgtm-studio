@@ -25,7 +25,7 @@ func (s *Service) ApplyFolderSeen(ctx context.Context, tx *store.Tx, machineID s
 		return nil
 	}
 	var facts *webv1.FolderFacts
-	var failure string
+	var failure, mark string
 	switch result := seen.GetResult().(type) {
 	case *linkv1.FolderSeen_Facts:
 		if result == nil {
@@ -35,6 +35,7 @@ func (s *Service) ApplyFolderSeen(ctx context.Context, tx *store.Tx, machineID s
 		if facts == nil {
 			return nil
 		}
+		mark = reportedAttachmentMark(result.Facts)
 	case *linkv1.FolderSeen_Refusal:
 		if result == nil {
 			return nil
@@ -74,7 +75,12 @@ FOR UPDATE`, seen.GetOperationId(), seen.GetCommandId(), machineID).Scan(&id, &k
 	case "inspect":
 		response = &webv1.InspectFolderResponse{Facts: facts}
 	case "add":
-		add, err := s.attachRepository(ctx, tx, machineID, targetID, facts)
+		if mark == "" {
+			// A folder is attached only with its mark, which every start in it names (issue 1718).
+			_, err := tx.Exec(ctx, `UPDATE folder_operations SET state = 'failed', reply = NULL, failure = 'folder_not_marked' WHERE id = $1`, id)
+			return err
+		}
+		add, err := s.attachRepository(ctx, tx, machineID, targetID, facts, mark)
 		if refusal, ok := err.(attachmentRefusal); ok {
 			_, err := tx.Exec(ctx, `UPDATE folder_operations SET state = 'failed', reply = NULL, failure = $2 WHERE id = $1`, id, string(refusal))
 			return err
@@ -162,12 +168,25 @@ func translateFolderFacts(facts *linkv1.FolderFacts) *webv1.FolderFacts {
 	}
 }
 
+// reportedAttachmentMark returns the attachment mark of reported facts, or an empty string when
+// the facts hold none or one of another form (issue 1718).
+func reportedAttachmentMark(facts *linkv1.FolderFacts) string {
+	mark := facts.GetAttachmentMark()
+	if len(mark) != 32 || strings.Trim(mark, "0123456789abcdef") != "" {
+		return ""
+	}
+	return mark
+}
+
 func validFolderFactText(value string) bool {
 	return value != "" && utf8.ValidString(value) && !strings.ContainsRune(value, 0)
 }
 
-// attachRepository reuses or saves a checkout while Link holds the reporting machine lock.
-func (s *Service) attachRepository(ctx context.Context, tx *store.Tx, machineID string, targetID *string, facts *webv1.FolderFacts) (*webv1.AddRepositoryResponse, error) {
+// attachRepository reuses or saves a checkout while Link holds the reporting machine lock. The
+// folder keeps the attachment mark of this report: a saved folder that is added again takes the
+// mark of the folder that is at its path now, which is how a folder attached before its mark, or
+// replaced on purpose, is attached again (issue 1718).
+func (s *Service) attachRepository(ctx context.Context, tx *store.Tx, machineID string, targetID *string, facts *webv1.FolderFacts, mark string) (*webv1.AddRepositoryResponse, error) {
 	folder := &webv1.RepositoryFolder{ClientId: machineID, ResolvedPath: facts.GetResolvedPath()}
 	var repositoryID string
 	err := tx.QueryRow(ctx, `
@@ -200,6 +219,11 @@ SELECT remote, first_commit, remote_omitted FROM repositories WHERE id = $1 AND 
 		repositoryID = *targetID
 	}
 
+	if saved {
+		if _, err := tx.Exec(ctx, `UPDATE repository_folders SET attachment_mark = $2 WHERE id = $1`, folder.Id, mark); err != nil {
+			return nil, err
+		}
+	}
 	if !saved {
 		if targetID == nil {
 			repositoryID, err = insertRepository(ctx, tx, facts)
@@ -212,8 +236,8 @@ SELECT remote, first_commit, remote_omitted FROM repositories WHERE id = $1 AND 
 			return nil, err
 		}
 		_, err = tx.Exec(ctx, `
-INSERT INTO repository_folders (id, repository_id, machine_id, resolved_path, first_commit)
-VALUES ($1, $2, $3, $4, $5)`, folder.Id, repositoryID, folder.ClientId, folder.ResolvedPath, facts.FirstCommit)
+INSERT INTO repository_folders (id, repository_id, machine_id, resolved_path, first_commit, attachment_mark)
+VALUES ($1, $2, $3, $4, $5, $6)`, folder.Id, repositoryID, folder.ClientId, folder.ResolvedPath, facts.FirstCommit, mark)
 		if err != nil {
 			return nil, err
 		}

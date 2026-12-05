@@ -65,7 +65,7 @@ func (op madeOperation) evidence() *linkv1.RepositoryMade {
 		OperationId: op.row.id, CommandId: op.row.command,
 		Result: &linkv1.RepositoryMade_Facts{Facts: &linkv1.FolderFacts{
 			ResolvedPath: op.resolved(), Name: op.call.name, MainBranch: "main",
-			CheckedOutBranch: new("main"), Clean: true,
+			CheckedOutBranch: new("main"), Clean: true, AttachmentMark: new(reportAttachmentMark),
 		}},
 	}
 }

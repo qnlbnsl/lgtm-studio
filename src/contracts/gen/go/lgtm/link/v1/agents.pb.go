@@ -1208,7 +1208,7 @@ func (x *HeldAgentStart) GetOpenRequests() []uint64 {
 // Open the exact saved checkout. Check its working-tree root and first commit and launch in the
 // same opened directory. For an unborn checkout compare an absent commit to an absent commit.
 // Refuse with FOLDER_MISSING when the checkout is absent. Refuse with FOLDER_CHANGED for a
-// redirected root, a different first commit or an existing claim on the same physical checkout.
+// redirected root, a different first commit, a different attachment mark or an existing claim on the same physical checkout.
 // From revision 4, an existing claim of the agent named by shared_claim_agent_id is accepted, and
 // the start shares that claim. Any other claim is still refused. Aliases share the claim. Keep that claim through process-group exit and until release
 // confirmation is buffered. Serialize spawn with durable refusal.
@@ -1292,9 +1292,16 @@ type StartAgent struct {
 	// restores the earlier mode. The client saves the decision before it admits the start, and the
 	// start's release keeps the checkout as it is, after a failed start too. The interactive parity
 	// design, rule 5.
-	KeepCheckout  bool `protobuf:"varint,27,opt,name=keep_checkout,json=keepCheckout,proto3" json:"keep_checkout,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	KeepCheckout bool `protobuf:"varint,27,opt,name=keep_checkout,json=keepCheckout,proto3" json:"keep_checkout,omitempty"`
+	// The attachment mark that the server stored when the folder at resolved_path was attached, 32
+	// lowercase hexadecimal characters (FolderFacts.attachment_mark). Present exactly when
+	// resolved_path is the attached folder, and absent for a start in an agent's worktree. The
+	// client refuses a start whose folder at resolved_path has no mark or another mark with
+	// AGENT_REPORT_REASON_FOLDER_CHANGED and the error message "The folder at this path is not the
+	// folder that was attached." A new worktree of the start is made only after the check. Issue 1718.
+	AttachmentMark *string `protobuf:"bytes,28,opt,name=attachment_mark,json=attachmentMark,proto3,oneof" json:"attachment_mark,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *StartAgent) Reset() {
@@ -1507,6 +1514,13 @@ func (x *StartAgent) GetKeepCheckout() bool {
 		return x.KeepCheckout
 	}
 	return false
+}
+
+func (x *StartAgent) GetAttachmentMark() string {
+	if x != nil && x.AttachmentMark != nil {
+		return *x.AttachmentMark
+	}
+	return ""
 }
 
 // AgentTerminalReport says what an agent's interactive keeper holds. The keeper sends one when the
@@ -4026,8 +4040,7 @@ const file_lgtm_link_v1_agents_proto_rawDesc = "" +
 	"\x06run_id\x18\x03 \x01(\tR\x05runId\x12#\n" +
 	"\rprocess_alive\x18\x04 \x01(\bR\fprocessAlive\x12\x12\n" +
 	"\x04kept\x18\x05 \x01(\bR\x04kept\x12#\n" +
-	"\ropen_requests\x18\x06 \x03(\x04R\fopenRequests\"\xc4\n" +
-	"\n" +
+	"\ropen_requests\x18\x06 \x03(\x04R\fopenRequests\"\x86\v\n" +
 	"\n" +
 	"StartAgent\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x18\n" +
@@ -4059,7 +4072,8 @@ const file_lgtm_link_v1_agents_proto_rawDesc = "" +
 	"R\n" +
 	"terminalId\x88\x01\x01\x12!\n" +
 	"\fwriter_fence\x18\x1a \x01(\x04R\vwriterFence\x12#\n" +
-	"\rkeep_checkout\x18\x1b \x01(\bR\fkeepCheckoutB\x0f\n" +
+	"\rkeep_checkout\x18\x1b \x01(\bR\fkeepCheckout\x12,\n" +
+	"\x0fattachment_mark\x18\x1c \x01(\tH\vR\x0eattachmentMark\x88\x01\x01B\x0f\n" +
 	"\r_first_commitB\v\n" +
 	"\t_model_idB\f\n" +
 	"\n" +
@@ -4071,7 +4085,8 @@ const file_lgtm_link_v1_agents_proto_rawDesc = "" +
 	"\v_account_idB\r\n" +
 	"\v_sign_in_idB\x0f\n" +
 	"\r_git_identityB\x0e\n" +
-	"\f_terminal_idJ\x04\b\n" +
+	"\f_terminal_idB\x12\n" +
+	"\x10_attachment_markJ\x04\b\n" +
 	"\x10\vR\foffers_tools\"\xff\x01\n" +
 	"\x13AgentTerminalReport\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x19\n" +

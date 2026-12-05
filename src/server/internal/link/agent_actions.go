@@ -57,6 +57,8 @@ func agentCommandAction(command *linkv1.Command) (string, *linkv1.Command, error
 				RunMode:                 start.RunMode, TerminalId: copyOptionalString(start.TerminalId), WriterFence: start.WriterFence,
 				// A start of a change of run mode keeps the checkout (rule 5 of the interactive parity design).
 				KeepCheckout: start.KeepCheckout,
+				// The mark of the attached folder in which the start runs (issue 1718).
+				AttachmentMark: copyOptionalString(start.AttachmentMark),
 			}},
 		}, nil
 	case *linkv1.Command_Prompt:

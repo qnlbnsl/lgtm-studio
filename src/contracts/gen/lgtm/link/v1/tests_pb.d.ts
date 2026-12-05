@@ -677,6 +677,14 @@ export declare type PackTestSource = Message<"lgtm.link.v1.PackTestSource"> & {
    * @generated from field: string branch = 4;
    */
   branch: string;
+
+  /**
+   * The attachment mark of the saved checkout (FolderFacts.attachment_mark). The client packs no
+   * source from a folder without this mark and reports TEST_JOB_FAULT_SOURCE_UNAVAILABLE. Issue 1718.
+   *
+   * @generated from field: optional string attachment_mark = 5;
+   */
+  attachmentMark?: string | undefined;
 };
 
 /**

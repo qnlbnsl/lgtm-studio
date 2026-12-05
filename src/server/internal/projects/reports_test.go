@@ -338,9 +338,12 @@ func (op reportOperation) facts() *linkv1.FolderSeen {
 	return &linkv1.FolderSeen{OperationId: op.id, CommandId: op.command, Result: &linkv1.FolderSeen_Facts{Facts: &linkv1.FolderFacts{
 		ResolvedPath: "/workspace/checkout", Name: "checkout", MainBranch: "main",
 		CheckedOutBranch: new("topic"), Remote: new("https://example.test/checkout.git"), FirstCommit: new("first-commit"),
-		CurrentCommit: new("current-commit"),
+		CurrentCommit: new("current-commit"), AttachmentMark: new(reportAttachmentMark),
 	}}}
 }
+
+// reportAttachmentMark is the attachment mark of the fixture's reported folder (issue 1718).
+const reportAttachmentMark = "0123456789abcdef0123456789abcdef"
 
 func expectedReportFacts() *webv1.FolderFacts {
 	return &webv1.FolderFacts{

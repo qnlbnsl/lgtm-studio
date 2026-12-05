@@ -223,6 +223,9 @@ message PackTestSource {
   optional string first_commit = 3;
   // The branch to pack.
   string branch = 4;
+  // The attachment mark of the saved checkout (FolderFacts.attachment_mark). The client packs no
+  // source from a folder without this mark and reports TEST_JOB_FAULT_SOURCE_UNAVAILABLE. Issue 1718.
+  optional string attachment_mark = 5;
 }
 
 // TestsListed reports one page of the items of a suite.

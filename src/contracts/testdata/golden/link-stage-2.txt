@@ -934,6 +934,7 @@ message lgtm.link.v1.PackTestSource
   2 resolved_path string
   3 first_commit string optional
   4 branch string
+  5 attachment_mark string optional
 message lgtm.link.v1.TestsListed
   1 job_id string
   2 page uint32

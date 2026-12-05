@@ -79,6 +79,8 @@ func storedFolderFailure(failure string) error {
 		return projectError(connect.CodeAlreadyExists, "The folder is already saved for another repository.")
 	case "repository_mismatch":
 		return projectError(connect.CodeFailedPrecondition, "The folder does not belong to the selected repository.")
+	case "folder_not_marked":
+		return projectError(connect.CodeFailedPrecondition, "The machine could not mark the folder as attached.")
 	case "no_answer":
 		return projectError(connect.CodeDeadlineExceeded, messageFolderNoAnswer)
 	case "not_taken":

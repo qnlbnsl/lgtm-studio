@@ -22,8 +22,10 @@ export declare const file_lgtm_link_v1_folders: GenFile;
 
 /**
  * LookAtFolder performs read-only inspection of local repository facts without execution of
- * repository-controlled programs. Its only network access is the short lookup of the remote's
- * default branch that FolderFacts.main_branch describes. The client commits FolderSeen before
+ * repository-controlled programs. The one exception is the attachment mark, which it writes into
+ * the Git folder when the checkout has none, as FolderFacts.attachment_mark describes. Its only
+ * network access is the short lookup of the remote's default branch that FolderFacts.main_branch
+ * describes. The client commits FolderSeen before
  * recording its result.
  * Done means it buffered either the facts or a fixed refusal. Failed without a report means
  * it could not buffer a report and carries the unchanged durable watermark.
@@ -200,6 +202,19 @@ export declare type FolderFacts = Message<"lgtm.link.v1.FolderFacts"> & {
    * @generated from field: optional string current_commit = 9;
    */
   currentCommit?: string | undefined;
+
+  /**
+   * The attachment mark of the checkout: 32 lowercase hexadecimal characters, which hold 128 bits
+   * from the system's random source. The client keeps it in the file lgtm-attachment of the
+   * checkout's own Git folder, which is the worktree's own Git folder for a linked worktree, so
+   * Git never tracks it and git status never shows it. An inspection reads the mark and writes a
+   * new one when the folder has none. A new clone at the same path has none, so the mark tells it
+   * from the folder that was attached; a copy that keeps the Git folder keeps the mark. Absent when
+   * the client could not read or write the mark.
+   *
+   * @generated from field: optional string attachment_mark = 10;
+   */
+  attachmentMark?: string | undefined;
 };
 
 /**
