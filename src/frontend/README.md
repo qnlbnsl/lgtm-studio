@@ -66,7 +66,7 @@ The default workflow of the sample data and the generated `workflow-contracts.js
 The sprint plans of the sample data are in `assets/public/plans/`, and Vite serves that folder at the root of the website.
 The fonts are in `assets/public/fonts/`, as symbolic links to `third_party/inter` and `third_party/jetbrains-mono`, so each font is served with its licence file.
 The editor imports the CodeMirror bundle from `third_party/codemirror`.
-Two older import names that start with `@mock/` remain in `src/workflow-contracts.ts` and `src/screens/design.tsx`, and `vite.config.ts` points them at the files above.
+`src/workflow-contracts.ts` and `src/screens/design.tsx` import their files by relative paths, and no import name starts with `@mock/`.
 
 ## Rules for the code
 

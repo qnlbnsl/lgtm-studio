@@ -132,8 +132,6 @@ web_image_context_is_allow_listed() {
 !src/frontend/**
 !src/contracts/**
 !src/mock-server/**
-!design/mock/**
-!design/fonts/**
 !third_party/inter/**
 !third_party/jetbrains-mono/**
 !third_party/codemirror/**
