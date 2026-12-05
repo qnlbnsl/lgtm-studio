@@ -1290,6 +1290,13 @@ export declare type Post = Message<"lgtm.v1.Post"> & {
    * @generated from field: optional google.protobuf.Timestamp answered_at = 16;
    */
   answeredAt?: Timestamp | undefined;
+
+  /**
+   * True when the owner purged the post's text.
+   *
+   * @generated from field: bool purged = 17;
+   */
+  purged: boolean;
 };
 
 /**
@@ -1501,6 +1508,46 @@ export declare type SetPostAnsweredResponse = Message<"lgtm.v1.SetPostAnsweredRe
  * Use `create(SetPostAnsweredResponseSchema)` to create a new message.
  */
 export declare const SetPostAnsweredResponseSchema: GenMessage<SetPostAnsweredResponse>;
+
+/**
+ * PurgePostRequest selects the post whose text the owner confirmed for purge.
+ *
+ * @generated from message lgtm.v1.PurgePostRequest
+ */
+export declare type PurgePostRequest = Message<"lgtm.v1.PurgePostRequest"> & {
+  /**
+   * The identifier of the post.
+   *
+   * @generated from field: string post_id = 1;
+   */
+  postId: string;
+};
+
+/**
+ * Describes the message lgtm.v1.PurgePostRequest.
+ * Use `create(PurgePostRequestSchema)` to create a new message.
+ */
+export declare const PurgePostRequestSchema: GenMessage<PurgePostRequest>;
+
+/**
+ * PurgePostResponse returns the post with its replacement text.
+ *
+ * @generated from message lgtm.v1.PurgePostResponse
+ */
+export declare type PurgePostResponse = Message<"lgtm.v1.PurgePostResponse"> & {
+  /**
+   * The post after the purge.
+   *
+   * @generated from field: lgtm.v1.Post post = 1;
+   */
+  post?: Post | undefined;
+};
+
+/**
+ * Describes the message lgtm.v1.PurgePostResponse.
+ * Use `create(PurgePostResponseSchema)` to create a new message.
+ */
+export declare const PurgePostResponseSchema: GenMessage<PurgePostResponse>;
 
 /**
  * MarkChannelReadRequest sets the owner's read mark of a channel.
@@ -4396,6 +4443,16 @@ export declare const WorkService: GenService<{
     methodKind: "unary";
     input: typeof SetPostAnsweredRequestSchema;
     output: typeof SetPostAnsweredResponseSchema;
+  },
+  /**
+   * PurgePost irreversibly replaces the text of a post and its server-side copies.
+   *
+   * @generated from rpc lgtm.v1.WorkService.PurgePost
+   */
+  purgePost: {
+    methodKind: "unary";
+    input: typeof PurgePostRequestSchema;
+    output: typeof PurgePostResponseSchema;
   },
   /**
    * MarkChannelRead sets the owner's read mark of a channel.

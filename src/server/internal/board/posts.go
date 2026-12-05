@@ -83,6 +83,7 @@ type postRow struct {
 	Author     *string
 	Kind       int32
 	Text       string
+	Purged     bool
 	ToAgents   []string
 	ToOwner    bool
 	NeedsReply bool
@@ -95,7 +96,7 @@ type postRow struct {
 
 const postColumns = `
 SELECT p.id, p.project_id, p.channel_id, p.sequence, p.author_agent_id, p.kind, p.text, p.to_agent_ids, p.to_owner,
-    p.needs_reply, p.status, p.reply_to_post_id, p.task_id, p.sent_at, p.answered_at`
+    p.needs_reply, p.status, p.reply_to_post_id, p.task_id, p.sent_at, p.answered_at, p.purged`
 
 const postSelect = postColumns + `
 FROM posts p JOIN projects project ON project.id = p.project_id AND NOT project.deleted`
@@ -103,7 +104,7 @@ FROM posts p JOIN projects project ON project.id = p.project_id AND NOT project.
 func scanPostRow(row pgx.Row, extra ...any) (postRow, error) {
 	var p postRow
 	err := row.Scan(append([]any{&p.ID, &p.ProjectID, &p.ChannelID, &p.Sequence, &p.Author, &p.Kind, &p.Text,
-		&p.ToAgents, &p.ToOwner, &p.NeedsReply, &p.Status, &p.ReplyTo, &p.TaskID, &p.SentAt, &p.AnsweredAt}, extra...)...)
+		&p.ToAgents, &p.ToOwner, &p.NeedsReply, &p.Status, &p.ReplyTo, &p.TaskID, &p.SentAt, &p.AnsweredAt, &p.Purged}, extra...)...)
 	return p, err
 }
 
@@ -471,19 +472,27 @@ var kindWords = map[int32]string{
 // wakeText composes the message that delivers a post to an agent. It stays within the 32
 // kibibytes of a message, because the text of a post is at most 8 kibibytes.
 func wakeText(postID, authorName string, d draft, answersYours bool) string {
+	prefix, body, reply := PostWakeTextParts(postID, d.text)
 	var text strings.Builder
-	text.WriteString("Post " + postID + " from " + authorName + " in " + d.channel.Name + ", " + kindWords[d.kind])
+	text.WriteString(prefix + authorName + " in " + d.channel.Name + ", " + kindWords[d.kind])
 	if d.task != nil {
 		text.WriteString(" about task " + d.task.label() + ", " + d.task.Title)
 	}
 	if answersYours {
 		text.WriteString(", answers your post " + d.replyTo.ID)
 	}
-	text.WriteString(":\n\n" + d.text)
+	text.WriteString(body)
 	if d.needsReply {
-		text.WriteString("\n\nThe post needs your reply: use the tool post with reply_to_post_id " + postID + ".")
+		text.WriteString(reply)
 	}
 	return text.String()
+}
+
+// PostWakeTextParts returns the fixed prefix, body and optional reply line of the wake.
+// The Agents part uses them to identify a wake carried by an automatic restart.
+func PostWakeTextParts(postID, text string) (prefix, body, reply string) {
+	return "Post " + postID + " from ", ":\n\n" + text,
+		"\n\nThe post needs your reply: use the tool post with reply_to_post_id " + postID + "."
 }
 
 // recordPost records a change of a post for WatchPosts.
@@ -763,7 +772,7 @@ func (b *Board) ownerSetPostAnswered(ctx context.Context, tx *store.Tx, postID s
 func (p postRow) record() *webv1.Post {
 	post := &webv1.Post{
 		Id: p.ID, ProjectId: p.ProjectID, ChannelId: p.ChannelID, Sequence: uint64(p.Sequence),
-		AuthorAgentId: p.Author, FromOwner: p.Author == nil, Kind: webv1.PostKind(p.Kind), Text: p.Text,
+		AuthorAgentId: p.Author, FromOwner: p.Author == nil, Kind: webv1.PostKind(p.Kind), Text: p.Text, Purged: p.Purged,
 		ToAgentIds: p.ToAgents, ToOwner: p.ToOwner, NeedsReply: p.NeedsReply, Status: webv1.PostStatus(p.Status),
 		ReplyToPostId: p.ReplyTo, TaskId: p.TaskID, SentAt: timestamppb.New(p.SentAt),
 	}

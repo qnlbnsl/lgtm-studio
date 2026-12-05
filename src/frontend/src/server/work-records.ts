@@ -621,6 +621,16 @@ export function setPostAnswered(postId: Id, answered: boolean): Promise<boolean>
   });
 }
 
+/** Purges the text of a post. The reply replaces the post that the page holds, also while the watch is not connected. */
+export function purgePost(postId: Id): Promise<boolean> {
+  const mark = deliveryMark();
+  return act('purge-post:' + postId, (client, _, options, body) => client.purgePost(body, options),
+    { procedure: 'PurgePost', body: { postId } }).then((reply) => {
+    if (reply?.post) savePost(reply.post, mark);
+    return !!reply;
+  });
+}
+
 /** Sets the owner's read mark of a channel to its newest post. A mark that names no newer post is not sent. */
 export function markChannelRead(channelId: Id): void {
   const scope = captureSession();

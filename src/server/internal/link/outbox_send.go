@@ -9,6 +9,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
+	"google.golang.org/protobuf/proto"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
@@ -179,19 +180,27 @@ UPDATE link_commands SET handoff_started = true
 			}
 		}
 		var action string
+		var payload []byte
 		var expiresAt, databaseNow time.Time
 		checkedAt := time.Now()
 		err = tx.QueryRow(ctx, `
-SELECT action, expires_at, clock_timestamp()
+SELECT action, expires_at, clock_timestamp(), payload
 FROM link_commands
 `+claimedCommandFence+`
-  AND (action = 'set_state' OR handoff_started)`, claim...).Scan(&action, &expiresAt, &databaseNow)
+  AND (action = 'set_state' OR handoff_started)`, claim...).Scan(&action, &expiresAt, &databaseNow, &payload)
 		if err == pgx.ErrNoRows {
 			return nil
 		}
 		if err != nil {
 			return err
 		}
+		// The command that leaves is the stored one, read under the machine's lock. The purge of a
+		// board post rewrites a stored message under that lock after the claim read its copy.
+		stored := new(linkv1.Command)
+		if err := (proto.UnmarshalOptions{DiscardUnknown: true}).Unmarshal(payload, stored); err != nil || stored.GetAction() == nil {
+			return errStoredCommand
+		}
+		command.Action = stored.GetAction()
 
 		writeContext := ctx
 		if action != "set_state" {

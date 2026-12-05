@@ -13,6 +13,8 @@ import { MapService, MapState, type CodebaseMap } from '@lgtm/api/map';
 import { PreviewService, PreviewState, type Preview, type WatchPreviewsResponse } from '@lgtm/api/preview';
 import { ProjectService, type WatchRepositoriesResponse } from '@lgtm/api/projects';
 import { SessionService, SignInResult } from '@lgtm/api/session';
+import { WorkService } from '@lgtm/api/work';
+import { registerBoard } from './board.ts';
 import { PLACEHOLDER_FACTS, PLACEHOLDER_MAP, PLACEHOLDER_PRODUCT, sampleClients, sampleJoiner, samplePreviews, sampleRepositories } from './sample.ts';
 
 export interface EngineOptions {
@@ -197,11 +199,12 @@ export function createEngine(options: EngineOptions = {}) {
   };
 
   const routes = (router: ConnectRouter): void => {
+    registerBoard(router, needSession);
     router.service(SessionService, {
       getServer(_req, ctx) {
         return {
           product: 'lgtm-studio', version: '0.9.0-sample', contract: CONTRACT, sample: !options.repositoryMode, signedIn: signedIn(ctx),
-          services: options.repositoryMode ? [ProjectService.typeName, PreviewService.typeName] : [],
+          services: options.repositoryMode ? [ProjectService.typeName, PreviewService.typeName] : [WorkService.typeName],
         };
       },
       signIn(req, ctx) {

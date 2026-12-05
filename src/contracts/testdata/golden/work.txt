@@ -5,6 +5,7 @@ rpc lgtm.v1.WorkService.WatchPosts lgtm.v1.WatchPostsRequest stream lgtm.v1.Watc
 rpc lgtm.v1.WorkService.ListPosts lgtm.v1.ListPostsRequest lgtm.v1.ListPostsResponse
 rpc lgtm.v1.WorkService.CreatePost lgtm.v1.CreatePostRequest lgtm.v1.CreatePostResponse
 rpc lgtm.v1.WorkService.SetPostAnswered lgtm.v1.SetPostAnsweredRequest lgtm.v1.SetPostAnsweredResponse
+rpc lgtm.v1.WorkService.PurgePost lgtm.v1.PurgePostRequest lgtm.v1.PurgePostResponse
 rpc lgtm.v1.WorkService.MarkChannelRead lgtm.v1.MarkChannelReadRequest lgtm.v1.MarkChannelReadResponse
 rpc lgtm.v1.WorkService.MoveSprint lgtm.v1.MoveSprintRequest lgtm.v1.MoveSprintResponse
 rpc lgtm.v1.WorkService.RankSprint lgtm.v1.RankSprintRequest lgtm.v1.RankSprintResponse
@@ -179,6 +180,7 @@ message lgtm.v1.Post
   14 task_id string optional
   15 sent_at google.protobuf.Timestamp
   16 answered_at google.protobuf.Timestamp optional
+  17 purged bool
 message lgtm.v1.ListPostsRequest
   1 project_id string
   2 channel_id string
@@ -202,6 +204,10 @@ message lgtm.v1.SetPostAnsweredRequest
   1 post_id string
   2 answered bool
 message lgtm.v1.SetPostAnsweredResponse
+  1 post lgtm.v1.Post
+message lgtm.v1.PurgePostRequest
+  1 post_id string
+message lgtm.v1.PurgePostResponse
   1 post lgtm.v1.Post
 message lgtm.v1.MarkChannelReadRequest
   1 channel_id string
