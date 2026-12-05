@@ -23,7 +23,9 @@ type interactiveToolsRecord struct {
 	Allowed string   `json:"allowed"`
 	Started bool     `json:"started"`
 	Prompts []string `json:"prompts"`
-	Call    *struct {
+	// Ended is the reason of the program's SessionEnd hook when it ended on /exit.
+	Ended string `json:"ended"`
+	Call  *struct {
 		Name    string `json:"name"`
 		IsError bool   `json:"is_error"`
 		Text    string `json:"text"`

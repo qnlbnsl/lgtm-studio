@@ -13,16 +13,19 @@
 #                       archive that src/client/internal/runner/adapter_pins.go pins.
 #   REAL_CHECK_SHA256   its expected SHA-256 digest. Default: the companion digest of linux-x64 in
 #                       adapter_pins.go (adapter 0.113.0). Change both when the pin changes.
-#   REAL_CHECK_OUT      the output folder. Default: a new folder from mktemp. It must lie outside
-#                       the repository, because the runs hold recordings and logs.
+#   REAL_CHECK_OUT      the folder that receives the run. Default: a new folder from mktemp. Its
+#                       resolved path must lie outside the repository, because the runs hold
+#                       recordings and logs. The run gets a new folder of its own inside it, and
+#                       nothing that was there before is changed.
 #   REAL_CHECK_JOBS     how many checks run side by side. Default: 4.
 #
-# Outputs, in the output folder: a copy of these scripts, runs/<check>/ (see drv.py), logs/ and
-# SUMMARY.txt. The copy of the program is deleted at the end, and no process stays.
+# Outputs, in the run's own folder: a copy of these scripts, runs/<check>/ (see drv.py), logs/ and
+# SUMMARY.txt. The copy of the program is deleted at the end, and no process stays. The run fails
+# when a requested check failed or left no result.
 set -euo pipefail
 
-here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-repository=$(cd "$here/../.." && pwd)
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
+repository=$(cd "$here/../.." && pwd -P)
 expected=${REAL_CHECK_SHA256:-4c00839cf46beb2b38ec310105f2d538f7f9321fe46c636299b74bcab94626b1}
 jobs=${REAL_CHECK_JOBS:-4}
 program=${REAL_CHECK_PROGRAM:-}
@@ -30,27 +33,31 @@ if [[ -z "$program" || ! -f "$program" ]]; then
   echo "run.sh: set REAL_CHECK_PROGRAM to the pinned program" >&2
   exit 2
 fi
-if [[ "$(sha256sum "$program" | cut -d' ' -f1)" != "$expected" ]]; then
-  echo "run.sh: the program's digest differs from REAL_CHECK_SHA256" >&2
-  exit 2
-fi
-out=${REAL_CHECK_OUT:-$(mktemp -d)}
-case "$out/" in
-  "$repository"/*) echo "run.sh: the output folder lies inside the repository" >&2; exit 2 ;;
-esac
-mkdir -p "$out"
-out=$(cd "$out" && pwd)
-if pgrep -f "$out/bin/claude" > /dev/null; then
-  echo "run.sh: an earlier check still runs in $out; stop it first" >&2
-  exit 2
-fi
-
-# A clean state: fresh scripts, no earlier runs, a fresh copy of the program.
-rm -rf "$out/runs" "$out/logs" "$out/SUMMARY.txt" "$out/bin"
+inside_repository() {
+  case "$1/" in
+    "$repository"/*) echo "run.sh: the output folder lies inside the repository" >&2; exit 2 ;;
+  esac
+}
+# The path is resolved before it is checked, and again after the folder exists.
+destination=$(realpath -m -- "${REAL_CHECK_OUT:-$(mktemp -d)}")
+inside_repository "$destination"
+mkdir -p "$destination"
+destination=$(cd "$destination" && pwd -P)
+inside_repository "$destination"
+# The run's own folder. Nothing outside it is written or deleted.
+out=$(mktemp -d "$destination/run.XXXXXX")
 mkdir -p "$out/bin" "$out/logs"
+# The copy is checked after it was made, and drv.py checks it again before it starts it.
+install -m 0500 "$program" "$out/bin/claude"
+if [[ "$(sha256sum "$out/bin/claude" | cut -d' ' -f1)" != "$expected" ]]; then
+  echo "run.sh: the program's digest differs from REAL_CHECK_SHA256" >&2
+  rm -f "$out/bin/claude"
+  exit 2
+fi
+export REAL_CHECK_SHA256=$expected
+unset REAL_CHECK_PROGRAM REAL_CHECK_ISOLATED
 cp "$here"/checks.py "$here"/drv.py "$here"/mockapi.py "$here"/hook.sh "$here"/mcp_probe.py "$here"/summary.py "$out/"
 chmod 0755 "$out/hook.sh"
-install -m 0500 "$program" "$out/bin/claude"
 
 # LGTM Studio's own screen reader, built from the repository's copy in a module of its own.
 build=$(mktemp -d)
@@ -80,14 +87,15 @@ else
 fi
 echo "run.sh: ${#checks[@]} checks, $jobs side by side, in $out"
 printf '%s\n' "${checks[@]}" |
-  xargs -P "$jobs" -I{} sh -c 'timeout 600 python3 -B checks.py "$1" > "logs/$1.log" 2>&1 || echo "run.sh: check $1 failed, see logs/$1.log"' sh {}
+  xargs -P "$jobs" -I{} sh -c 'timeout 600 python3 -B checks.py "$1" > "logs/$1.log" 2>&1 || echo "run.sh: check $1 failed, see logs/$1.log"' sh {} || true
 
-# What LGTM Studio's own screen reader says about each recording.
+# What LGTM Studio's own screen reader says about each recording, and the requirements on it.
 if [[ -x bin/screenreplay ]]; then
   for run in runs/*/; do
     bin/screenreplay "$run" > "$run/screen-states.txt" 2>&1 || true
   done
 fi
+python3 -B checks.py --screen "${checks[@]}" || true
 
 python3 -B summary.py 100000 > SUMMARY.txt
 
@@ -95,5 +103,12 @@ python3 -B summary.py 100000 > SUMMARY.txt
 pkill -f "$out/bin/claude" 2> /dev/null || true
 find runs -maxdepth 2 -type d \( -name profile -o -name tmp \) -exec rm -rf {} +
 rm -f bin/claude
-failed=$( (grep -l '"check_failed"' runs/*/result.json 2> /dev/null || true) | wc -l)
-echo "run.sh: done; $(ls runs | wc -l) runs, $failed with a failed check; see $out/SUMMARY.txt"
+# A requested check fails the run when it failed or left no result.
+failed=()
+for check in "${checks[@]}"; do
+  if [[ ! -f "runs/$check/result.json" ]] || grep -q '"check_failed"' "runs/$check/result.json"; then
+    failed+=("$check")
+  fi
+done
+echo "run.sh: done; ${#checks[@]} checks, ${#failed[@]} failed${failed:+: ${failed[*]}}; see $out/SUMMARY.txt"
+(( ${#failed[@]} == 0 ))

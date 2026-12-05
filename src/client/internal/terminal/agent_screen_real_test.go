@@ -100,7 +100,7 @@ func TestAgentTypesExitIntoAWorkingProgram(t *testing.T) {
 	}
 	allowed := func() bool { return true }
 	none := func() error { return nil }
-	if typed, _ := h.SubmitIfEmpty([]byte("A message."), allowed, none); typed {
+	if typed, _ := h.SubmitIfEmpty(func(int) []byte { return []byte("A message.") }, allowed, none); typed {
 		t.Fatal("a message was typed into a working turn")
 	}
 	if typed, err := h.SubmitCommandIfEmpty([]byte("/exit"), allowed, none); !typed || err != nil {
@@ -109,8 +109,11 @@ func TestAgentTypesExitIntoAWorkingProgram(t *testing.T) {
 	if got := readFrom(t, program, "/exit\r"); !strings.HasSuffix(got, "/exit\r") {
 		t.Fatalf("the program read %q", got)
 	}
+	// The owner types a draft during the turn, and the program draws it.
+	a.keep(redrawnEditor("⏵⏵ auto mode on", "a draft"))
+	quietEditor(a)
 	if !h.DiscardDraft() {
-		t.Fatal("the Ctrl+C was not written")
+		t.Fatalf("the Ctrl+C was not written for %+v", a.drawn)
 	}
 	if drawn, settled := h.SettledScreen(); settled || drawn.State != screen.Unknown {
 		t.Fatalf("the screen counted %+v before the program drew it anew", drawn)
@@ -137,4 +140,46 @@ func redrawnEditor(footer string, rows ...string) []byte {
 	last := rows[len(rows)-1]
 	b.WriteString("\x1b[" + strconv.Itoa(len(rows)+1) + ";" + strconv.Itoa(3+len(last)) + "H")
 	return []byte(b.String())
+}
+
+// TestAgentCloseDiscardsAHiddenSpaceDraft checks finding 9 of the review of issue 1913, part A. A
+// space of the owner before a cursor that a cursor key moved to the start of the editor is drawn
+// like an empty editor. The close then discards it with one Ctrl+C, because the terminal knows of
+// the draft, and presses nothing into an editor that holds nothing.
+func TestAgentCloseDiscardsAHiddenSpaceDraft(t *testing.T) {
+	master, program, err := pty.Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer master.Close()
+	defer program.Close()
+	raw := exec.Command("stty", "raw", "-echo")
+	raw.Stdin = program
+	if err := raw.Run(); err != nil {
+		t.Fatal(err)
+	}
+	a := reviewAgentTerminal()
+	h := &AgentHost{k: &keeper{agent: a, master: master}}
+	quietEditor(a)
+	if h.DiscardDraft() {
+		t.Fatal("a Ctrl+C was pressed into an empty editor")
+	}
+	a.noteOwnerInput([]byte(" "))
+	a.noteOwnerInput([]byte("\x01"))
+	a.keep(reviewEmptyEditor())
+	quietEditor(a)
+	if a.drawn.Input != screen.Empty || h.EmptyInput() {
+		t.Fatalf("the hidden draft was read as %+v, and as empty: %t", a.drawn, h.EmptyInput())
+	}
+	if !h.DiscardDraft() {
+		t.Fatal("the hidden draft was not discarded")
+	}
+	if got := readFrom(t, program, "\x03"); got != "\x03" {
+		t.Fatalf("the program read %q", got)
+	}
+	a.keep(reviewEmptyEditor())
+	quietEditor(a)
+	if !h.EmptyInput() {
+		t.Fatal("the editor did not count as empty after the discard")
+	}
 }

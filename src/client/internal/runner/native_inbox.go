@@ -214,6 +214,17 @@ func (h *nativeHookState) returnMessages(messages []*nativeMessage) {
 	}
 }
 
+// markRepeated says that a delivery of the item may have reached the program without a sign that
+// the program used it, so the item's next Prompt says that it may be a repeat.
+func (h *nativeHookState) markRepeated(item uint64) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.repeated == nil {
+		h.repeated = make(map[uint64]bool)
+	}
+	h.repeated[item] = true
+}
+
 // promptText returns the text that the keeper types for the Prompt of an item: the item's text,
 // preceded by the repeat line when a hand-over of the item ended without a receipt.
 func (h *nativeHookState) promptText(item uint64, text string) string {

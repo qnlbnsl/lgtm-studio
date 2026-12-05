@@ -72,7 +72,9 @@ func (d *nativeScreen) draw(note string) {
 	}
 	border := strings.Repeat("─", d.cols)
 	fmt.Fprintf(d.output, "\x1b[2J\x1b[H%s\r\n%s\r\n❯ %s\r\n%s\r\n⏵⏵ auto mode on\x1b[3;%dH",
-		strings.TrimSpace(note+" "+d.message), border, d.draft, border, 3+utf8.RuneCountInString(d.draft))
+		// The answer's row is a sketch: an answer of several lines stays on its one row, so that
+		// the editor keeps its place below it.
+		strings.Join(strings.Fields(note+" "+d.message), " "), border, d.draft, border, 3+utf8.RuneCountInString(d.draft))
 }
 
 func (d *nativeScreen) show(message string) {
@@ -97,7 +99,7 @@ func (d *nativeScreen) ask(answer func() (string, error)) error {
 
 // line reads the editor's keys up to a submission. It returns the text and whether any of it was
 // pasted. A paste keeps its line breaks and turns a tab into four spaces; a typed tab is dropped,
-// and Ctrl+C or Ctrl+U erase the draft, as in the pinned program (native_forms.go).
+// Ctrl+C erases the draft, and Ctrl+U one row of it, as in the pinned program (native_forms.go).
 func (d *nativeScreen) line(reader *bufio.Reader) (string, bool, error) {
 	var text strings.Builder
 	pasting, pasted := false, false
@@ -134,9 +136,19 @@ func (d *nativeScreen) line(reader *bufio.Reader) (string, bool, error) {
 			if pasting {
 				text.WriteString("    ")
 			}
-		case b == 0x03 || b == 0x15:
+		case b == 0x03:
 			text.Reset()
 			pasted = false
+		case b == 0x15:
+			// Ctrl+U erases the row before the cursor, or the line break before an empty row.
+			current := text.String()
+			if strings.HasSuffix(current, "\n") {
+				current = current[:len(current)-1]
+			} else {
+				current = current[:strings.LastIndexByte(current, '\n')+1]
+			}
+			text.Reset()
+			text.WriteString(current)
 		case b == '\b' || b == 0x7f:
 			current := text.String()
 			_, size := utf8.DecodeLastRuneInString(current)

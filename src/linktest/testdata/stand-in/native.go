@@ -23,6 +23,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sort"
+	"sync"
 )
 
 // nativeRecord is native-<session>.json.
@@ -36,6 +37,8 @@ type nativeRecord struct {
 	Started bool        `json:"started"`
 	Prompts []string    `json:"prompts"`
 	Call    *nativeCall `json:"call,omitempty"`
+	// Ended is the reason of the SessionEnd hook, when the program ended on /exit.
+	Ended string `json:"ended,omitempty"`
 }
 
 // nativeCall is the answer to the program's call of list_workers.
@@ -124,15 +127,31 @@ func playNative(dir string, args []string, input io.Reader, output io.Writer) er
 	display.show("stand-in program ready")
 
 	reader := bufio.NewReader(input)
+	var ending sync.Once
+	end := func() {
+		ending.Do(func() {
+			_ = hook("SessionEnd", map[string]string{"reason": "prompt_input_exit"})
+			record.Ended = "prompt_input_exit"
+			write()
+		})
+	}
 	prompts := readNativePrompts(display, func() (string, bool, error) { return display.line(reader) }, func(text string, pasted bool) {
 		_ = hook("UserPromptSubmit", map[string]string{"prompt": nativeReported(text)})
+	}, func() {
+		// /exit during a turn ends the program at once, as the pinned program does.
+		end()
+		for _, client := range clients {
+			client.close()
+		}
+		display.stop()
+		os.Exit(0)
 	})
 	called := false
 	for {
 		entry, queued := prompts.next()
 		text := entry.text
 		if text == "/exit" {
-			_ = hook("SessionEnd", map[string]string{"reason": "prompt_input_exit"})
+			end()
 			return nil
 		}
 		if nativeCommandText(text) {

@@ -942,6 +942,9 @@ def keys_working(c):
     p.snap("queued-done")
     rows = lifecycle(c, hooks_before)
     mains = c.api.mains()[mains_before:]
+    queued_prompts = [h for h in rows if h["hook"] == "UserPromptSubmit" and h.get("prompt") == "typed while the turn works"]
+    require(c, "queue without a tool call: one prompt hook at once, and two Stops",
+            len(queued_prompts) == 1 and len([h for h in rows if h["hook"] == "Stop"]) == 2, rows)
     c.observe("typed-while-working (no tool call)", {"hooks": rows, "main_requests": len(mains),
               "queued_text_in_requests": [bool(drv.find_marker(c.api.body(m["n"]), "typed while the turn works")) for m in mains],
               "where": drv.find_marker(c.api.body(mains[-1]["n"]), "typed while the turn works")[:2],
@@ -962,7 +965,11 @@ def keys_working(c):
         time.sleep(0.2)
     p.snap("queued-tool-done")
     mains = c.api.mains()[mains_before:]
-    c.observe("typed-while-working (tool call follows)", {"hooks": lifecycle(c, hooks_before), "main_requests": len(mains),
+    rows = lifecycle(c, hooks_before)
+    require(c, "queue with a tool call: the tool call delivers the text inside the turn, with one Stop",
+            len([h for h in rows if h["hook"] == "Stop"]) == 1 and
+            len([h for h in rows if h["hook"] == "UserPromptSubmit" and h.get("prompt") == "typed before the tool call"]) == 1, rows)
+    c.observe("typed-while-working (tool call follows)", {"hooks": rows, "main_requests": len(mains),
               "queued_text_in_requests": [bool(drv.find_marker(c.api.body(m["n"]), "typed before the tool call")) for m in mains],
               "where_first": next((drv.find_marker(c.api.body(m["n"]), "typed before the tool call")[:1] for m in mains
                                    if drv.find_marker(c.api.body(m["n"]), "typed before the tool call")), None)})
@@ -984,6 +991,7 @@ def keys_working(c):
               "tail": [l for l in p.lines() if l.strip()][-8:]})
     if code is None:
         p.snap("exit-not-taken")
+    require(c, "/exit while a turn works ends the session", ended({"exit_code": code}, lifecycle(c, hooks_before)), code)
 
 
 @check
@@ -1265,18 +1273,41 @@ def command_forms_more(c):
     c.observe("exit_code", p.exit())
 
 
-def keeper_input(text):
-    """The bytes that the keeper types for a message, as nativeInput in
-    src/client/internal/runner/interactive.go writes them."""
+def require(c, key, holds, detail=None):
+    """Record a requirement of LGTM Studio's keeper on the program, and fail the check when it does not hold."""
+    c.observe(key, {"holds": bool(holds), "detail": detail})
+    if not holds:
+        raise AssertionError(f"{key}: {json.dumps(detail, ensure_ascii=False)[:400]}")
+
+
+def keeper_prompt(text, rows=drv.ROWS):
+    """What the keeper types for a message and whether the program wraps it, as newNativePrompt in
+    src/client/internal/runner/interactive.go decides."""
     text = "".join(ch for ch in text if ch in "\n\t" or not (ord(ch) < 32 or ord(ch) == 127 or 0x80 <= ord(ch) < 0xa0))
     text = text.replace("\t", "    ").rstrip("\n")
-    if not text:
-        return ""
     if text.lstrip()[:1] in ("!", "/"):
         text = "Message:\n" + text
-    if "\n" not in text:
+    breaks = max(0, min(rows - 10, 2))
+    if text.count("\n") > breaks or len(text.encode("utf-16-le")) // 2 > 800:
+        return text, True
+    return text.strip(), False
+
+
+def keeper_input(text):
+    """The bytes that the keeper types for a message."""
+    text, _ = keeper_prompt(text)
+    if not text or "\n" not in text:
         return text
     return "\x1b[200~" + text + "\x1b[201~"
+
+
+def keeper_reported(text, reported):
+    """Whether the program named exactly the keeper's prompt of a message, as reportedAs does."""
+    typed, wrapped = keeper_prompt(text)
+    if not wrapped:
+        return reported == typed
+    match = re.fullmatch(r'\n\n<pasted_content id="([0-9a-f]{4})">\n(.*)\n</pasted_content id="\1">\n', reported or "", re.S)
+    return bool(match) and match.group(2) == typed
 
 
 def empty_box(p):
@@ -1333,11 +1364,19 @@ def keeper_forms(c):
         if p.poll() is not None:
             c.observe(name + ": the program ended", p.status)
             break
-    holds = {name: len(r["UserPromptSubmit prompts"]) == 1 and r["main_requests"] >= 1
-             and bool(r.get("marker_reached_the_model_as")) and not r.get("command_ran") for name, r in rows.items()}
-    c.observe("each message reached the model as text, once, and ran nothing", holds)
+    texts = {name: text for name, text, _, _ in cases}
+    holds = {name: len(r["UserPromptSubmit prompts"]) == 1 and keeper_reported(texts[name], r["UserPromptSubmit prompts"][0])
+             and r["main_requests"] >= 1 and bool(r.get("marker_reached_the_model_as")) and not r.get("command_ran")
+             for name, r in rows.items()}
+    require(c, "each message reached the model as text in the keeper's form, once, and ran nothing",
+            len(rows) == len(cases) and all(holds.values()), holds)
     if p.poll() is None:
         c.observe("exit_code", p.exit())
+
+
+def ended(result, hooks):
+    """Whether the program ended with its SessionEnd hook of /exit."""
+    return result["exit_code"] is not None and any(h["hook"] == "SessionEnd" and h.get("reason") == "prompt_input_exit" for h in hooks)
 
 
 @check
@@ -1350,7 +1389,9 @@ def close_idle_draft(c):
     draft = box(p)
     result = keeper_exit(c, p)
     p.snap("closed")
-    c.observe("idle draft", {"box_before": draft, **result, "hooks": lifecycle(c, hooks_before)})
+    hooks = lifecycle(c, hooks_before)
+    require(c, "idle draft: one Ctrl+C, then /exit ends the session", result["ctrl_c_presses"] == 1 and ended(result, hooks),
+            {"box_before": draft, **result, "hooks": hooks})
 
 
 @check
@@ -1366,7 +1407,10 @@ def close_working_draft(c):
     draft = box(p)
     result = keeper_exit(c, p)
     p.snap("closed")
-    c.observe("working draft", {"box_before": draft, **result, "hooks": lifecycle(c, hooks_before)})
+    hooks = lifecycle(c, hooks_before)
+    require(c, "working draft: two Ctrl+C at least 0.8 seconds apart, then /exit ends the session",
+            result["ctrl_c_presses"] == 2 and all(gap >= 0.8 for gap in result["seconds_between_presses"]) and ended(result, hooks),
+            {"box_before": draft, **result, "hooks": hooks})
 
 
 @check
@@ -1379,7 +1423,9 @@ def close_working_empty(c):
     working(p)
     time.sleep(0.5)
     result = keeper_exit(c, p)
-    c.observe("working, empty box", {**result, "hooks": lifecycle(c, hooks_before)})
+    hooks = lifecycle(c, hooks_before)
+    require(c, "working, empty box: /exit ends the session with no Ctrl+C", result["ctrl_c_presses"] == 0 and ended(result, hooks),
+            {**result, "hooks": hooks})
 
 
 @check
@@ -1405,7 +1451,11 @@ def restored_long_prompt(c):
         pass
     p.quiet(0.4, 3)
     p.snap("cleared")
-    c.observe("restored long prompt", {"box_after_interrupt": restored, "box_after_ctrl_c": box(p), "alive": p.poll() is None})
+    after = box(p)
+    require(c, "restored long prompt: drawn as its placeholder, and one Ctrl+C empties the box",
+            restored is not None and any(re.fullmatch(r"❯\s*\[Pasted text #\d+ \+3 lines\]\s*", row) for row in restored)
+            and after is not None and [r.strip() for r in after] in (["❯"], ["❯", ""]) and p.poll() is None,
+            {"box_after_interrupt": restored, "box_after_ctrl_c": after, "alive": p.poll() is None})
     time.sleep(1.0)
     c.observe("exit_code", p.exit())
 
@@ -1422,12 +1472,56 @@ def dialog_close(c):
     c.wait_hooks("Stop", stops + 1, 60)
     p.wait_idle()
     p.snap("done")
-    c.observe("files created", [os.path.exists(os.path.join(c.work, name)) for name in ("dialog-one.txt", "dialog-two.txt")])
+    created = [os.path.exists(os.path.join(c.work, name)) for name in ("dialog-one.txt", "dialog-two.txt")]
+    require(c, "both commands ran after their dialogs", all(created), created)
     c.observe("exit_code", p.exit())
+    # The screen's requirement is checked on the replay of the recording (screen_requirements).
+
+
+def screen_requirements(names):
+    """Check the requirements on LGTM Studio's screen reader against the replays of the recordings
+    (screen-states.txt), and record a failure in the run's result. In dialog_close, an idle, empty
+    editor that the reader draws while the turn works never lasts screen.Settle (0.1 seconds), so a
+    settled reading of the reader never ends the turn early. Only the last reading of the turn is idle."""
+    failed = 0
+    for name in names:
+        if name != "dialog_close":
+            continue
+        result_path = os.path.join(drv.RUNS, name, "result.json")
+        states_path = os.path.join(drv.RUNS, name, "screen-states.txt")
+        problem = None
+        try:
+            with open(states_path) as handle:
+                lines = [line.split(None, 1) for line in handle if line.strip()]
+            enter = next(i for i, (_, rest) in enumerate(lines) if rest.startswith("KEYS \"\\r\""))
+            done = next(i for i, (_, rest) in enumerate(lines) if rest.startswith("SNAP done"))
+            states = [(float(t), rest) for t, rest in lines[enter + 1:done] if rest.startswith("state=")]
+            settled = [round(states[i + 1][0] - t, 2) for i, (t, rest) in enumerate(states[:-1])
+                       if rest.startswith("state=idle input=empty") and states[i + 1][0] - t >= 0.1]
+            if not states or not states[-1][1].startswith("state=idle"):
+                problem = "the turn did not end on an idle editor"
+            elif settled:
+                problem = f"idle readings inside the turn lasted {settled} seconds"
+        except (OSError, StopIteration, ValueError) as error:
+            problem = f"the replay could not be read: {type(error).__name__}"
+        try:
+            with open(result_path) as handle:
+                result = json.load(handle)
+        except OSError:
+            continue
+        result["observations"]["screen: no settled idle reading inside the turn"] = {"holds": problem is None, "detail": problem}
+        if problem:
+            failed += 1
+            result["observations"]["check_failed"] = f"screen: {problem}"
+        with open(result_path, "w") as handle:
+            json.dump(result, handle, indent=1)
+    return 1 if failed else 0
 
 
 def main():
     names = sys.argv[1:]
+    if names[:1] == ["--screen"]:
+        return screen_requirements(names[1:])
     if not names or names == ["list"]:
         for name, function in CHECKS.items():
             print(f"{name}: {function.__doc__.strip().splitlines()[0]}")

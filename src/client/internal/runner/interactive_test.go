@@ -234,9 +234,6 @@ func TestNativeInputTypesOnlyText(t *testing.T) {
 			t.Errorf("nativeInput(%q) = %q, want %q", text, got, want)
 		}
 	}
-	if !samePrompt("one\ntwo", "one\ntwo") || !samePrompt("Say hello\n", "Say hello") || samePrompt("a", "b") {
-		t.Fatal("samePrompt does not match the typed prompt")
-	}
 }
 
 // TestWriterFenceRefusesALowerFence checks that the client keeps the highest fence of each agent

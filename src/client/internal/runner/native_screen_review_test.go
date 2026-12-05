@@ -217,7 +217,8 @@ func TestNativeCancelAndCloseOnlyEraseARestoredKeeperPrompt(t *testing.T) {
 			}
 			host, program, draw := reviewNativeTerminal(t, fixture)
 			s := reviewNativeSession(t, host)
-			turn := &nativeTurn{t: newRunnerTurn(1), text: tc.expected, cancelled: true, cancelDone: make(chan struct{})}
+			turn := &nativeTurn{t: newRunnerTurn(1), text: tc.expected, prompt: newNativePrompt(tc.expected, nativeUsualRows),
+				cancelled: true, cancelDone: make(chan struct{})}
 			s.screenState.typed = nativeEditorPrompt{turn: turn}
 			if !tc.close {
 				close(turn.cancelDone)

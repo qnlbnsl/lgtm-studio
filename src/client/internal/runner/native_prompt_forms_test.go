@@ -29,29 +29,27 @@ var realProgramPrompts = []struct {
 }
 
 // TestNativePromptOfTheKeeperInTheProgramsForms checks contradiction 1 of issue 1913: the keeper
-// recognises its own prompt in each form that the pinned program reports, and a prompt of the owner
-// is stored without the wrapper of pasted text.
+// recognises its own prompt in each form that the pinned program reports, and only in that form, and
+// a prompt of the owner is stored as the program named it.
 func TestNativePromptOfTheKeeperInTheProgramsForms(t *testing.T) {
 	for _, tc := range realProgramPrompts {
-		if !samePrompt(tc.typed, tc.reported) {
+		keeper := &nativeTurn{t: newRunnerTurn(4), text: tc.typed}
+		keeperReturned(keeper)
+		if !keeper.ownsPrompt(tc.reported) {
 			t.Errorf("The keeper did not recognise its prompt, %s, as %q.", tc.name, tc.reported)
 		}
 	}
-	if samePrompt("line 1\nline 2\nline 3\nline 4", realProgramPrompts[1].reported) {
+	other := &nativeTurn{t: newRunnerTurn(4), text: "line 1\nline 2\nline 3\nline 4"}
+	keeperReturned(other)
+	if other.ownsPrompt(realProgramPrompts[1].reported) {
 		t.Error("The keeper took another wrapped prompt for its own.")
-	}
-	if got := ownerPromptText(realProgramPrompts[0].reported); got != "line 1\nline 2\nline 3\nline 4" {
-		t.Errorf("The owner's wrapped prompt is stored as %q.", got)
-	}
-	mixed := "look at this\n\n<pasted_content id=\"aca4\">\nrow 1\nrow 2\nrow 3\nrow 4\n</pasted_content id=\"aca4\">\n"
-	if got := ownerPromptText(mixed); got != "look at this\n\nrow 1\nrow 2\nrow 3\nrow 4" {
-		t.Errorf("The owner's prompt with a paste inside is stored as %q.", got)
 	}
 
 	// The keeper's long prompt begins and ends its turn as a short prompt does.
 	f := newTranscriptReviewFixture(t)
 	s := f.nativeSession
-	keeper := &nativeTurn{t: newRunnerTurn(4), text: realProgramPrompts[0].typed, typing: true}
+	keeper := &nativeTurn{t: newRunnerTurn(4), text: realProgramPrompts[0].typed}
+	keeperReturned(keeper)
 	s.turn = keeper
 	f.hook(t, `"hook_event_name":"UserPromptSubmit","prompt":"\n\n<pasted_content id=\"c701\">\nline 1\nline 2\nline 3\nline 4\n</pasted_content id=\"c701\">\n"`)
 	if s.turn != keeper || !keeper.submitted || s.queued != nil {
@@ -61,18 +59,6 @@ func TestNativePromptOfTheKeeperInTheProgramsForms(t *testing.T) {
 	f.flushTranscriptEnd(true)
 	if s.turn != nil || len(f.events) == 0 || f.events[len(f.events)-1].GetTurnEnded().GetTurn() != 4 {
 		t.Fatalf("The keeper's long prompt did not end its turn: the open turn is %+v.", s.turn)
-	}
-
-	// The owner's wrapped prompt opens the owner's turn with the text inside the wrapper.
-	f.hook(t, `"hook_event_name":"UserPromptSubmit","prompt":"\n\n<pasted_content id=\"c701\">\nrow 1\nrow 2\nrow 3\nrow 4\n</pasted_content id=\"c701\">\n"`)
-	var stored string
-	for _, event := range f.events {
-		if text := event.GetThreadOutput().GetOwnerPrompt(); text != "" {
-			stored = text
-		}
-	}
-	if stored != "row 1\nrow 2\nrow 3\nrow 4" {
-		t.Fatalf("The owner's wrapped prompt was reported as %q.", stored)
 	}
 }
 
@@ -124,7 +110,8 @@ func TestNativeQueuedPromptsFollowTheProgram(t *testing.T) {
 	}
 	start := func(t *testing.T) (*transcriptReviewFixture, *nativeTurn) {
 		f := newTranscriptReviewFixture(t)
-		keeper := &nativeTurn{t: newRunnerTurn(7), text: "The server's prompt.", typing: true}
+		keeper := &nativeTurn{t: newRunnerTurn(7), text: "The server's prompt."}
+		keeperReturned(keeper)
 		f.nativeSession.turn = keeper
 		f.hook(t, `"hook_event_name":"UserPromptSubmit","prompt":"The server's prompt."`)
 		f.hook(t, `"hook_event_name":"UserPromptSubmit","prompt":"Typed by the owner during the turn."`)
@@ -175,6 +162,7 @@ func TestNativeQueuedPromptsFollowTheProgram(t *testing.T) {
 		if s.queued != waiting || !waiting.displaced {
 			t.Fatalf("The keeper's prompt does not wait behind the owner's turn: %+v.", s.queued)
 		}
+		keeperReturned(waiting)
 		f.hook(t, `"hook_event_name":"UserPromptSubmit","prompt":"The server's prompt."`)
 		if ends, _ := outcomes(f); len(ends) != 0 || !waiting.submitted || s.turn == waiting {
 			t.Fatalf("The keeper's queued prompt ended the owner's turn: %v.", ends)

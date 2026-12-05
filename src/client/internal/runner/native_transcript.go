@@ -162,6 +162,7 @@ type nativeTranscriptRecord struct {
 	Kind        string          `json:"type"`
 	Subtype     string          `json:"subtype"`
 	ID          string          `json:"uuid"`
+	PromptID    string          `json:"promptId"`
 	Session     string          `json:"sessionId"`
 	At          time.Time       `json:"timestamp"`
 	Mode        string          `json:"permissionMode"`

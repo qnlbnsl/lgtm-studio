@@ -73,16 +73,19 @@ func TestNativeOwnerTurnHoldsTheKeepersPrompt(t *testing.T) {
 }
 
 // TestNativeScreenLeavesTheOwnersTurnAndItsQueuedPrompt checks the screen's end of a turn beside a
-// turn that the owner typed: a screen that returns to the editor after the owner's Escape ends
-// the working state and no turn, because the transcript names the end of an owner's turn. The
-// prompt that waits behind it was never typed, so the screen holds no record of it to erase.
+// turn that the owner typed: a screen that returns to the editor after the owner's Escape, which
+// came after the owner's submission, ends the owner's turn as cancelled, because the pinned program
+// sends no Stop then (finding 6 of the review of issue 1913, part A). The prompt that waits behind
+// it was never typed, so it becomes the next prompt to type, and the screen holds no record of it
+// to erase.
 func TestNativeScreenLeavesTheOwnersTurnAndItsQueuedPrompt(t *testing.T) {
 	owner := &nativeTurn{t: newRunnerTurn(0), text: "The owner typed this.", submitted: true}
 	waiting := &nativeTurn{t: newRunnerTurn(7), text: "The server's prompt.", displaced: true}
 	s := nativeSession{turn: owner, queued: waiting, screenState: nativeScreenState{hook: nativeWorking}}
 	s.trackNativeScreenLocked(drawnEmpty(screen.Working), true, 0)
-	if ended, _ := s.trackNativeScreenLocked(drawnEmpty(screen.Idle), true, 3); ended != nil || s.turn != owner || s.queued != waiting {
-		t.Fatalf("The screen ended %p, the open turn is %p and the waiting prompt %p.", ended, s.turn, s.queued)
+	if ended, outcome := s.trackNativeScreenLocked(drawnEmpty(screen.Idle), true, 3); ended != owner ||
+		outcome != linkv1.TurnOutcome_TURN_OUTCOME_CANCELLED || s.turn != waiting || s.queued != nil || waiting.submitted {
+		t.Fatalf("The screen ended %p as %v, the open turn is %p and the waiting prompt %p.", ended, outcome, s.turn, s.queued)
 	}
 	if s.screenState.hook != nativeIdle || s.screenState.typed.turn != nil || s.screenState.restore.turn != nil {
 		t.Fatalf("The hook state is %s with the typed record %+v and the restored record %+v, want idle without a record.",

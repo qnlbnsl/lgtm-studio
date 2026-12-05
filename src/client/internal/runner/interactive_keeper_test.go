@@ -40,8 +40,8 @@ import (
 // hook whose matcher does not match the tool's name does not run.
 //
 // As the pinned program does (docs/research/2026-12-05-real-claude-code-findings.md), it reports a
-// prompt of four or more lines, or of 900 or more characters, wrapped in <pasted_content>, reports a
-// pasted tab as four spaces and drops a typed one. A prompt submitted during a turn runs
+// prompt of more than two line breaks, or of more than 800 characters, wrapped in <pasted_content>,
+// reports a pasted tab as four spaces and drops a typed one. Ctrl+U erases one row of a draft. A prompt submitted during a turn runs
 // UserPromptSubmit at once and waits: a prompt that holds HOLD works for 1.5 seconds, and with TOOL
 // its tool call delivers what waits inside the turn; otherwise each waiting prompt runs as a turn of
 // its own after the Stop, with no UserPromptSubmit. Ctrl+C interrupts a turn and keeps a draft, or
@@ -114,9 +114,9 @@ def draw(draft=b'', message=b'', working=False):
     os.write(1, out + ('\x1b[3;%dH' % (len(draft) + 3)).encode())
 def reported(text, pasted):
     # The pinned program reports a pasted tab as four spaces and drops a typed one, and wraps a
-    # prompt of four or more lines, or of 900 or more characters.
+    # prompt of more than two line breaks, or of more than 800 characters.
     text = text.replace('\t', '    ' if pasted else '')
-    if text.count('\n') >= 3 or len(text) >= 900:
+    if text.count('\n') > 2 or len(text) > 800:
         return '\n\n<pasted_content id="f1d2">\n' + text + '\n</pasted_content id="f1d2">\n'
     return text.rstrip()
 def command(text):
@@ -191,8 +191,12 @@ while True:
             draw(message=message)
         continue
     if c == b'\x15':
-        line = b''
-        draw(message=message, working=working)
+        # Ctrl+U erases the row before the cursor, or the line break before an empty row.
+        if line.endswith(b'\n'):
+            line = line[:-1]
+        else:
+            line = line[:line.rfind(b'\n') + 1]
+        draw(line, message, working)
         continue
     if c != b'\r':
         line += c

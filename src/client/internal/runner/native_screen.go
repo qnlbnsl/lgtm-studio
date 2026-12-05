@@ -3,7 +3,6 @@ package runner
 import (
 	"context"
 	"errors"
-	"strings"
 	"sync"
 	"time"
 
@@ -11,6 +10,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/screen"
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/terminal"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
@@ -40,10 +40,8 @@ type nativeScreenState struct {
 	hook    linkv1.AgentTerminalState
 	dialog  string
 	sawWork bool
-	// workEscape is the revision of the owner's latest Escape when the screen last showed work, and
-	// idleSince the time since which every reading showed a settled, idle and empty editor.
+	// workEscape is the revision of the owner's latest Escape when the screen last showed work.
 	workEscape uint64
-	idleSince  time.Time
 	typed      nativeEditorPrompt
 	restore    nativeEditorPrompt
 }
@@ -119,12 +117,6 @@ func (s *nativeSession) observeScreen() {
 	}
 }
 
-// nativeQueueSettle is how long a turn that the program queued may stay open while the screen reads
-// an idle, empty editor without a break, before the keeper takes it as delivered inside the turn
-// before it. It is longer than nativeTranscriptFlushLimit, so the Stop of a queued turn that ran
-// always ends it first.
-var nativeQueueSettle = 5 * time.Second
-
 // trackNativeScreenLocked runs after reading the hooks. Runner.mu guards the native turn. It
 // returns the turn that the screen ended, with its outcome. The screen ends a turn only on a
 // settled reading: an idle editor drawn for 10 to 40 milliseconds inside a turn is no return.
@@ -140,11 +132,6 @@ func (s *nativeSession) trackNativeScreenLocked(drawn screen.Observation, settle
 	case returned:
 		state.sawWork = false
 	}
-	if !idle || drawn.Input != screen.Empty {
-		state.idleSince = time.Time{}
-	} else if state.idleSince.IsZero() {
-		state.idleSince = time.Now()
-	}
 	if returned && state.hook == nativeWorking {
 		state.hook = nativeIdle
 	}
@@ -152,16 +139,14 @@ func (s *nativeSession) trackNativeScreenLocked(drawn screen.Observation, settle
 	if turn == nil {
 		return nil, 0
 	}
-	if turn.fromQueue && !state.idleSince.IsZero() && time.Since(state.idleSince) >= nativeQueueSettle &&
-		time.Since(turn.queuedAt) >= nativeQueueSettle {
-		// The program delivered the text inside the turn before it, beside a tool result that no
-		// hook reported, and runs no turn of its own for it.
-		s.endTurnLocked(false)
-		state.hook = nativeIdle
-		return turn, linkv1.TurnOutcome_TURN_OUTCOME_FINISHED
-	}
+	// A screen that reads idle never ends a turn that a hook opened: only the turn's Stop, or an
+	// interrupt that the screen confirms, does. The pinned program draws an idle, empty editor also
+	// while a queued prompt waits to run or while a late redraw follows a turn.
 	keeperCancelled := turn.cancelConfirmed(drawn.State, settled)
-	ownerCancelled := returned && turn.submitted && state.typed.turn == turn && escape > state.typed.revision
+	// The owner's Escape after the turn's prompt was submitted, by the keeper's Return or as the
+	// owner's prompt hook showed, interrupts the turn also before its first output, when the program
+	// fires no Stop and writes no interruption into the transcript.
+	ownerCancelled := returned && turn.submitted && escape > turn.submitRevision
 	if !keeperCancelled && !ownerCancelled {
 		return nil, 0
 	}
@@ -182,7 +167,9 @@ func (s *nativeSession) clearNativeRestore() {
 	if prompt.turn == nil {
 		return
 	}
-	typed := strings.TrimSuffix(strings.TrimPrefix(string(nativeInput(prompt.turn.text)), "\x1b[200~"), "\x1b[201~")
+	r.mu.Lock()
+	typed := prompt.turn.prompt.text
+	r.mu.Unlock()
 	if !s.host.ClearRestoredInput(typed, prompt.revision) {
 		return
 	}
@@ -333,14 +320,26 @@ func (s *nativeSession) typeNativePrompt(ctx, editorWait context.Context, text s
 			}
 		}
 		if turn != nil {
+			// The Return follows at once, under the same input lock, unless the owner's input
+			// changed since the typing began (terminal.ErrOwnerTyped).
 			revision, _ := s.host.OwnerInput()
 			s.r.mu.Lock()
 			s.screenState.typed = nativeEditorPrompt{turn: turn, revision: revision}
+			turn.returned, turn.submitRevision = true, revision
 			s.r.mu.Unlock()
 		}
 		return nil
 	}
-	data := nativeInput(text)
+	// The program's handling of a paste depends on the screen's rows when it is typed.
+	data := func(rows int) []byte {
+		prompt := newNativePrompt(text, rows)
+		if turn != nil {
+			s.r.mu.Lock()
+			turn.prompt = prompt
+			s.r.mu.Unlock()
+		}
+		return prompt.input()
+	}
 	for {
 		if cause := context.Cause(editorWait); cause != nil {
 			return cause
@@ -359,6 +358,11 @@ func (s *nativeSession) typeNativePrompt(ctx, editorWait context.Context, text s
 		}
 		s.clearNativeRestore()
 		if attempted, err := s.host.SubmitIfEmpty(data, allowedToType, submit); attempted {
+			if errors.Is(err, terminal.ErrOwnerTyped) && turn != nil {
+				s.r.mu.Lock()
+				turn.returned = false
+				s.r.mu.Unlock()
+			}
 			return err
 		}
 		select {

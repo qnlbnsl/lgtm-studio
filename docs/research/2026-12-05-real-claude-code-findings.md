@@ -242,6 +242,9 @@ In the transcript the feedback is a `user` record with `isMeta: true`, together 
 - One line of 700 characters is reported as its text. One line of 900, 1,500 or 6,000 characters is reported wrapped, also when it is written to the terminal as plain keys in one write.
 - A tab typed in a prompt of one line is dropped.
 - A prompt with `@name` of a file is reported unchanged.
+- The program's own code of version 2.1.331 makes a paste a pasted block when it holds more than two line breaks or more than 800 characters. On a screen of fewer than 12 rows, fewer line breaks make a block, and on a screen of 10 rows or fewer, every line break does. This was read in the program and decided on 2026-12-05 as the keeper's rule.
+- The wrapper's identifier is four hexadecimal digits that the program chooses. Inside the block, the program puts a backslash after the angle bracket of a tag that looks like its wrapper.
+- The program also wraps a short paste that names `ultraplan`, and it drops some invisible characters. The keeper does not model these cases, so such a delivery stays unconfirmed.
 
 **Answer for texts that are not prompts.**
 
@@ -327,6 +330,8 @@ No Stop hook and no other hook fires for an interrupted turn.
 - When a tool call follows, the text is delivered inside the same turn beside the tool result, with the lead "The user sent a new message while you were working:". One Stop fires.
 
 While the box holds a draft during a turn, the footer loses "esc to interrupt", and the reference screen reader reads "idle, occupied".
+
+The prompt hook of the queued text carries the `prompt_id` of the running turn. The transcript records the queued text with a new `promptId` when the queued turn starts, and that turn's Stop carries the new identifier.
 
 **Program version.** 2.1.331.
 

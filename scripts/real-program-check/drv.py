@@ -13,6 +13,7 @@ Every run has a folder runs/<name>/ with:
 """
 import codecs
 import fcntl
+import hashlib
 import json
 import os
 import pty
@@ -20,6 +21,7 @@ import re
 import select
 import shutil
 import signal
+import socket
 import struct
 import sys
 import termios
@@ -31,7 +33,10 @@ import uuid
 import mockapi
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-PROGRAM = os.environ.get("REAL_CHECK_PROGRAM", os.path.join(HERE, "bin", "claude"))
+# The checks run only the copy of the program that run.sh installed in the output folder, and only
+# after its digest was checked again here (checked_program).
+PROGRAM = os.path.join(HERE, "bin", "claude")
+PINNED_SHA256 = "4c00839cf46beb2b38ec310105f2d538f7f9321fe46c636299b74bcab94626b1"
 RUNS = os.path.join(HERE, "runs")
 COLS, ROWS = 120, 40
 FAKE_KEY = "sk-ant-api03-not-a-real-key-real-program-check-00000000000000000"
@@ -51,12 +56,44 @@ def isolate():
     in the output folder, and the mount exists only for the processes of the check.
     """
     if os.environ.get("REAL_CHECK_ISOLATED") == "1":
+        # The marker only says that this is the second run of the script. The isolation itself is
+        # proven before any program starts.
+        prove_isolated()
         return
     env = dict(os.environ, REAL_CHECK_ISOLATED="1", REAL_CHECK_ACCOUNT=os.path.basename(os.path.expanduser("~")))
     inner = ("ip link set lo up && mount -t tmpfs none /mnt && mkdir %s && mount --bind \"$0\" %s && "
              "exec unshare -U --map-user=%d --map-group=%d \"$@\"" % (MOUNT, MOUNT, os.getuid(), os.getgid()))
     script = os.path.join(MOUNT, os.path.basename(sys.argv[0]))
     os.execvpe("unshare", ["unshare", "-rnm", "sh", "-c", inner, HERE, sys.executable, "-B", script, *sys.argv[1:]], env)
+
+
+def prove_isolated():
+    """Stop the check unless this process sees the loopback interface and no other one, and runs
+    from the neutral mount of the output folder. No variable of the environment counts as proof."""
+    names = sorted(name for _, name in socket.if_nameindex())
+    if names != ["lo"]:
+        raise SystemExit(f"drv: the check is not isolated; it sees the network interfaces {names}")
+    if HERE != MOUNT:
+        raise SystemExit(f"drv: the check does not run from {MOUNT}")
+
+
+_checked = None
+
+
+def checked_program():
+    """Return the copy of the program after checking its digest, once for each process."""
+    global _checked
+    prove_isolated()
+    if _checked is None:
+        digest = hashlib.sha256()
+        with open(PROGRAM, "rb") as handle:
+            for block in iter(lambda: handle.read(1 << 20), b""):
+                digest.update(block)
+        expected = os.environ.get("REAL_CHECK_SHA256") or PINNED_SHA256
+        if digest.hexdigest() != expected:
+            raise SystemExit("drv: the copy of the program has another digest than the pinned one")
+        _checked = PROGRAM
+    return _checked
 
 
 class Emulator:
@@ -421,7 +458,7 @@ class Check:
         """Start the program as prepareClaudeNative launches it."""
         session = session or str(uuid.uuid4())
         self.seed_profile(cwd)
-        command = [PROGRAM, "--resume" if resume else "--session-id", session]
+        command = [checked_program(), "--resume" if resume else "--session-id", session]
         if setting_sources_empty:
             command += ["--setting-sources", ""]
         command += ["--strict-mcp-config", "--settings", json.dumps(settings if settings is not None else self.settings())]
@@ -472,7 +509,7 @@ class Check:
 
 def program_version():
     import subprocess
-    out = subprocess.run([PROGRAM, "--version"], capture_output=True, text=True, timeout=60,
+    out = subprocess.run([checked_program(), "--version"], capture_output=True, text=True, timeout=60,
                          env={"PATH": "/usr/bin:/bin", "HOME": "/nonexistent", "DISABLE_AUTOUPDATER": "1"})
     return out.stdout.strip()
 

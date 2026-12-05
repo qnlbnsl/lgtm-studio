@@ -4,9 +4,10 @@ package main
 // and with a prompt that arrives during a turn (docs/research/2026-12-05-real-claude-code-findings.md).
 //
 //   - A paste between "\x1b[200~" and "\x1b[201~" keeps its line breaks, and a tab in it becomes
-//     four spaces. A typed tab is dropped. Ctrl+C and Ctrl+U erase the draft.
-//   - The prompt hook names a prompt of four or more lines, or of 900 or more characters, wrapped
-//     in <pasted_content>.
+//     four spaces. A typed tab is dropped. Ctrl+C erases the draft, and Ctrl+U erases one row of it.
+//   - The prompt hook names a prompt of more than two line breaks, or of more than 800 characters,
+//     wrapped in <pasted_content>.
+//   - /exit ends the program with SessionEnd also while a turn runs.
 //   - A prompt submitted during a turn runs its prompt hook at once and waits. A tool call of the
 //     turn delivers it inside the turn. Otherwise it runs as a turn of its own after the Stop, with
 //     a Stop of its own and no second prompt hook.
@@ -46,7 +47,7 @@ type nativePrompts struct {
 
 // readNativePrompts reads the editor until its input ends. submitted runs the prompt hook of a
 // prompt submitted during a turn.
-func readNativePrompts(d *nativeScreen, next func() (string, bool, error), submitted func(text string, pasted bool)) *nativePrompts {
+func readNativePrompts(d *nativeScreen, next func() (string, bool, error), submitted func(text string, pasted bool), exit func()) *nativePrompts {
 	p := &nativePrompts{lines: make(chan nativeEntry, 16), answers: make(chan nativeEntry, 1)}
 	go func() {
 		for {
@@ -65,6 +66,12 @@ func readNativePrompts(d *nativeScreen, next func() (string, bool, error), submi
 			text := strings.TrimSpace(raw)
 			p.mu.Lock()
 			busy := p.busy
+			if busy && err == nil && text == "/exit" {
+				// The pinned program ends on /exit also while a turn runs.
+				p.mu.Unlock()
+				exit()
+				return
+			}
 			if busy && err == nil && text != "" && text != "/exit" && !nativeCommandText(text) {
 				p.queued = append(p.queued, text)
 				p.mu.Unlock()
@@ -117,7 +124,7 @@ func (p *nativePrompts) answer() (string, error) {
 
 // nativeReported is the prompt as the prompt hook names it.
 func nativeReported(text string) string {
-	if strings.Count(text, "\n") >= 3 || len([]rune(text)) >= 900 {
+	if strings.Count(text, "\n") > 2 || len([]rune(text)) > 800 {
 		return "\n\n<pasted_content id=\"" + nativePastedID + "\">\n" + text + "\n</pasted_content id=\"" + nativePastedID + "\">\n"
 	}
 	return text

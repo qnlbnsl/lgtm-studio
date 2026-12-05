@@ -498,6 +498,12 @@ func (h *nativeHookState) apply(ctx context.Context, s *nativeSession, input jso
 	}
 	_ = json.Unmarshal(input, &head)
 	switch head.Event {
+	case "PermissionRequest", "PostToolUse", "PostToolUseFailure":
+		// A hook of a tool call after an unblocked Stop belongs to the turn that the program
+		// started from its queue, so the earlier turn ends now, with its transcript.
+		s.turnStartedFromQueue()
+	}
+	switch head.Event {
 	case "PermissionRequest":
 		return h.gate(ctx, s, input, gone, entered), nil, false
 	case "PostToolUse", "PostToolUseFailure":
@@ -527,8 +533,11 @@ func (h *nativeHookState) apply(ctx context.Context, s *nativeSession, input jso
 			// next Prompt. A new prompt also resets the program's count of continued turns. The
 			// session applies these hooks whatever session they name (observe), because the program
 			// takes a new identifier when the owner clears the conversation, so the identity
-			// changes with them.
-			h.turnChanged(signal.kind == nativeSignalPrompt)
+			// changes with them. A prompt that the program queues while a turn runs changes no
+			// turn: the running turn keeps what waits for it.
+			if signal.kind != nativeSignalPrompt || !s.turnRunning() {
+				h.turnChanged(signal.kind == nativeSignalPrompt)
+			}
 		}
 		// The hook returns once its signal has its place in the order of the transcript. The end
 		// of a turn is reported when the transcript has settled (flushTranscriptEnd).

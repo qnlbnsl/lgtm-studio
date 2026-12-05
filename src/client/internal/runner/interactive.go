@@ -1,7 +1,6 @@
 package runner
 
 import (
-	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -15,6 +14,7 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf16"
 	"unicode/utf8"
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/terminal"
@@ -126,6 +126,9 @@ type nativeSignal struct {
 	session string
 	source  string
 	prompt  string
+	// promptID is the program's identifier of the prompt whose turn ran when the hook fired. The
+	// transcript's record of a prompt holds it as promptId.
+	promptID string
 }
 
 // nativeAdapters holds the native adapters by harness.
@@ -442,11 +445,12 @@ func claudeNativeSignal(line []byte) (nativeSignal, bool) {
 		Session string `json:"session_id"`
 		Source  string `json:"source"`
 		Prompt  string `json:"prompt"`
+		ID      string `json:"prompt_id"`
 	}
 	if len(line) > nativeHookLimit || json.Unmarshal(line, &record) != nil {
 		return nativeSignal{}, false
 	}
-	signal := nativeSignal{session: record.Session, source: record.Source, prompt: record.Prompt}
+	signal := nativeSignal{session: record.Session, source: record.Source, prompt: record.Prompt, promptID: record.ID}
 	switch record.Event {
 	case "SessionStart":
 		signal.kind = nativeSignalReady
@@ -475,25 +479,96 @@ const nativeCommandLine = "Message:"
 // four spaces and drops a tab that is typed in a prompt of one line.
 const nativeTabSpaces = "    "
 
-// nativeInput returns the bytes that type a message, a prompt, a goal or a notice into a native
-// program, without the carriage return that submits it. Control characters other than line feeds
-// are dropped, so a prompt cannot press keys or move the program's screen, and a tab becomes four
-// spaces. A text that the program would read as a command gets nativeCommandLine before it. A
-// prompt of several lines is pasted between the markers of a bracketed paste, so its line feeds stay
-// inside the prompt. A command that the keeper types on purpose goes through nativeCommand instead.
-func nativeInput(text string) []byte {
-	trimmed := []byte(nativeText(text))
-	if len(trimmed) == 0 {
+// nativePrompt is what the keeper types for a message, a prompt, a goal or a notice, and what the
+// pinned program makes of it (docs/research/2026-12-05-real-claude-code-findings.md, question 8).
+//
+// Control characters other than line feeds are dropped, so a prompt cannot press keys or move the
+// program's screen, and a tab becomes four spaces, as the program makes of a pasted tab. A text that
+// the program would read as a command gets nativeCommandLine before it. A text of several lines is
+// pasted between the markers of a bracketed paste, so its line feeds stay inside the prompt.
+//
+// The program takes a paste of more than two line breaks, or of more than 800 characters, as a
+// pasted block (on a screen of fewer than 12 rows, fewer line breaks do), and the prompt hook and
+// the transcript name such a prompt wrapped as "\n\n<pasted_content id="xxxx">\n" + text +
+// "\n</pasted_content id="xxxx">\n", with four hexadecimal digits that it chooses. The keeper types
+// any other text without white space at its ends, so the program names it as it was typed.
+type nativePrompt struct {
+	// text is the text that the program receives, and wrapped says that it names it wrapped.
+	text    string
+	wrapped bool
+}
+
+// nativePastedLimit and nativePastedRows are the pinned program's limits of a pasted block.
+const (
+	nativePastedLimit = 800
+	nativePastedRows  = 10
+)
+
+// newNativePrompt returns what the keeper types for a text on a screen of the given rows, or a
+// prompt with no text when nothing would be typed.
+func newNativePrompt(text string, rows int) nativePrompt {
+	p := nativeText(text)
+	if first := strings.TrimLeftFunc(p, unicode.IsSpace); first != "" && (first[0] == '!' || first[0] == '/') {
+		p = nativeCommandLine + "\n" + p
+	}
+	breaks := max(0, min(rows-nativePastedRows, 2))
+	if strings.Count(p, "\n") > breaks || len(utf16.Encode([]rune(p))) > nativePastedLimit {
+		return nativePrompt{text: p, wrapped: true}
+	}
+	return nativePrompt{text: strings.TrimFunc(p, nativeSpace)}
+}
+
+// nativeSpace is the white space that the program trims from a prompt's ends.
+func nativeSpace(r rune) bool {
+	return unicode.IsSpace(r) || r == '\uFEFF'
+}
+
+// input returns the bytes that type the prompt, without the carriage return that submits it.
+func (p nativePrompt) input() []byte {
+	if p.text == "" {
 		return nil
 	}
-	if first := strings.TrimLeftFunc(string(trimmed), unicode.IsSpace); first != "" && (first[0] == '!' || first[0] == '/') {
-		trimmed = append([]byte(nativeCommandLine+"\n"), trimmed...)
+	if !strings.Contains(p.text, "\n") {
+		return []byte(p.text)
 	}
-	if !bytes.ContainsRune(trimmed, '\n') {
-		return trimmed
-	}
-	return append(append([]byte("\x1b[200~"), trimmed...), "\x1b[201~"...)
+	return []byte("\x1b[200~" + p.text + "\x1b[201~")
 }
+
+// reportedAs says whether the program named exactly this prompt in a prompt hook or a transcript
+// record. The identifier of a wrapper is the program's own choice of four hexadecimal digits, and
+// the program puts a backslash after the angle bracket of a tag inside the block that looks like
+// its wrapper; a block that holds such a tag is not recognised, so its delivery stays unconfirmed.
+func (p nativePrompt) reportedAs(reported string) bool {
+	if p.text == "" {
+		return false
+	}
+	if !p.wrapped {
+		return reported == p.text
+	}
+	if strings.Contains(strings.ToLower(p.text), "pasted_content") {
+		return false
+	}
+	rest, ok := strings.CutPrefix(reported, "\n\n"+pastedOpen)
+	if !ok || len(rest) < 4 {
+		return false
+	}
+	id := rest[:4]
+	for _, c := range id {
+		if !strings.ContainsRune("0123456789abcdef", c) {
+			return false
+		}
+	}
+	return rest[4:] == "\">\n"+p.text+"\n"+pastedClose+id+"\">\n"
+}
+
+// nativeInput returns the bytes that type a text on a screen of the program's usual size. A
+// command that the keeper types on purpose goes through nativeCommand instead.
+func nativeInput(text string) []byte {
+	return newNativePrompt(text, nativeUsualRows).input()
+}
+
+// nativeUsualRows is a screen size at which a text of three lines is not a pasted block.
+const nativeUsualRows = 24
 
 // nativeCommand returns the bytes that type a command of the program that the keeper sends as a
 // command on purpose, such as /exit of a close: one line of printable text.
@@ -522,58 +597,11 @@ func nativeText(text string) string {
 	return strings.TrimRight(out.String(), "\n")
 }
 
-// The pinned program reports a prompt of four or more lines, or a long line written at once,
-// wrapped as "\n\n<pasted_content id="…">\n" + text + "\n</pasted_content id="…">\n".
+// The tags of the program's wrapper of a pasted block.
 const (
 	pastedOpen  = `<pasted_content id="`
 	pastedClose = `</pasted_content id="`
 )
-
-// unwrapPasted removes the wrappers of pasted text from a prompt that a hook reported, and keeps
-// the text inside them. A text without a complete wrapper stays as it is.
-func unwrapPasted(prompt string) string {
-	var out strings.Builder
-	rest := prompt
-	for {
-		at := strings.Index(rest, pastedOpen)
-		if at < 0 {
-			break
-		}
-		idEnd := strings.Index(rest[at+len(pastedOpen):], "\">\n")
-		if idEnd < 0 {
-			break
-		}
-		id := rest[at+len(pastedOpen) : at+len(pastedOpen)+idEnd]
-		body := rest[at+len(pastedOpen)+idEnd+len("\">\n"):]
-		closing := "\n" + pastedClose + id + `">`
-		end := strings.Index(body, closing)
-		if id == "" || strings.ContainsAny(id, "\"\n") || end < 0 {
-			break
-		}
-		out.WriteString(rest[:at])
-		out.WriteString(body[:end])
-		rest = body[end+len(closing):]
-	}
-	out.WriteString(rest)
-	return out.String()
-}
-
-// ownerPromptText is the text of a prompt that the owner typed, as the server stores it: without
-// the wrappers of pasted text and without white space at its ends.
-func ownerPromptText(reported string) string {
-	return strings.TrimSpace(unwrapPasted(reported))
-}
-
-// samePrompt says whether a prompt that a hook or the transcript reported is the one that the
-// keeper typed for a text, or the same text that the owner typed. The pinned program wraps a long
-// prompt, reports a pasted tab as four spaces, and drops white space at the prompt's ends.
-func samePrompt(typed, reported string) bool {
-	key := func(s string) string {
-		return strings.TrimSpace(nativeText(unwrapPasted(strings.TrimSuffix(strings.TrimPrefix(s, "\x1b[200~"), "\x1b[201~"))))
-	}
-	got := key(reported)
-	return got == key(string(nativeInput(typed))) || got == key(typed)
-}
 
 // The writer fence (link StartAgent.writer_fence): the client keeps the highest fence that it
 // accepted for each agent, in a file of its own under the runner's folder.
