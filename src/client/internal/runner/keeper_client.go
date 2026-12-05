@@ -988,6 +988,7 @@ func (r *Runner) takeReport(l *lead, link *keeperLink, report *keeperv1.Report) 
 	run, resuming := l.run, link.resuming
 	r.mu.Unlock()
 	event := keeperEvent(report, run)
+	keepCheckoutOnClose(r, l, event)
 	if resuming && event.GetAgentStarted() != nil {
 		// A keeper of the current build resumed the session of a handover. The start is the same, so
 		// nothing is reported, and the commands that waited go on.
@@ -1357,6 +1358,8 @@ func (r *Runner) admitKept(cmd *linkv1.Command, canStart func() bool) (action, b
 	case *linkv1.Command_StopAgent:
 		start, command.Command = action.StopAgent.GetStartId(), &keeperv1.AgentCommand_StopAgent{StopAgent: action.StopAgent}
 		stop = true
+	case *linkv1.Command_CloseWhenIdle:
+		start, command.Command = action.CloseWhenIdle.GetStartId(), &keeperv1.AgentCommand_CloseWhenIdle{CloseWhenIdle: action.CloseWhenIdle}
 	case *linkv1.Command_AnswerRequest:
 		start, command.Command = action.AnswerRequest.GetStartId(), &keeperv1.AgentCommand_AnswerRequest{AnswerRequest: action.AnswerRequest}
 	case *linkv1.Command_SetLevel:
@@ -1373,6 +1376,10 @@ func (r *Runner) admitKept(cmd *linkv1.Command, canStart func() bool) (action, b
 	l := r.leads[start]
 	if l == nil || l.keeper == nil || r.closing || l.agent != agentOf(cmd) {
 		return nil, false
+	}
+	if cmd.GetStopAgent().GetKeepCheckout() {
+		// The client releases a kept start, so it keeps the checkout itself (native_close.go).
+		l.keepCheckout = true
 	}
 	link := l.keeper
 	if wait := link.waitHandover(); wait != nil {
@@ -1461,6 +1468,8 @@ func agentOf(cmd *linkv1.Command) string {
 		return action.CancelTurn.GetAgentId()
 	case *linkv1.Command_StopAgent:
 		return action.StopAgent.GetAgentId()
+	case *linkv1.Command_CloseWhenIdle:
+		return action.CloseWhenIdle.GetAgentId()
 	case *linkv1.Command_AnswerRequest:
 		return action.AnswerRequest.GetAgentId()
 	case *linkv1.Command_SetLevel:

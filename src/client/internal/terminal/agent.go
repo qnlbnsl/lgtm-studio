@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/creack/pty"
@@ -58,6 +59,8 @@ type agentTerminal struct {
 	id      string
 	observe func([]byte)
 	inputMu sync.Mutex
+	// refused drops the input of every attachment (agent_input.go).
+	refused atomic.Bool
 }
 
 // ServeAgent registers the terminal of an agent's native program and serves it until End. An
@@ -128,6 +131,9 @@ func (k *keeper) input(data []byte) {
 	}
 	k.agent.inputMu.Lock()
 	defer k.agent.inputMu.Unlock()
+	if k.agent.refused.Load() {
+		return
+	}
 	_, _ = k.master.Write(data)
 }
 
