@@ -2,7 +2,7 @@ import * as chatLive from './live/chat';
 import { live as liveMode, refuse } from './lib';
 // Shared parts: avatars, menus, dialogs, the request block, the thread and the composer.
 // These are built by hand, because the mock has no build step and so no component library.
-import type { ComponentChildren, ComponentType, HTMLAttributes, VNode } from 'preact';
+import { isValidElement, type ComponentChildren, type ComponentType, type HTMLAttributes, type VNode } from 'preact';
 import { useState, useEffect, useId, useLayoutEffect, useMemo, useRef } from 'preact/hooks';
 import {
   Icon, cx, ago, clock, useNow, useStore, update, go, href, useKey, HOUR, clamp, plural, isMac, uid, cameFrom,
@@ -251,6 +251,16 @@ export interface MenuProps {
   /** A tooltip on the button while the menu is closed. */
   tip?: string | undefined;
 }
+
+function hasTriggerText(child: ComponentChildren): boolean {
+  if (Array.isArray(child)) return child.some(hasTriggerText);
+  if (typeof child === 'string') return child.trim().length > 0;
+  if (typeof child === 'number' || typeof child === 'bigint') return true;
+  if (!isValidElement(child) || child.type === 'svg') return false;
+  const { children, hidden, 'aria-hidden': ariaHidden }: HTMLAttributes<HTMLElement> = child.props;
+  return !hidden && ariaHidden !== true && ariaHidden !== 'true' && hasTriggerText(children);
+}
+
 export function Menu({ trigger, items, align = 'start', side = 'bottom', class: cls, label, width, header, disabled = false, tip }: MenuProps) {
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
@@ -259,7 +269,7 @@ export function Menu({ trigger, items, align = 'start', side = 'bottom', class: 
   const btn = useRef<HTMLButtonElement>(null); const menu = useRef<HTMLDivElement>(null);
   const id = useId();
   // A value picker is named by the shown value followed by the name of the setting.
-  const namedByValue = !!label && cls?.split(/\s+/).includes('pick');
+  const namedByValue = !!label && cls?.split(/\s+/).includes('pick') && hasTriggerText(trigger);
   const list = typeof items === 'function' ? (open ? items() : []) : items;
   const activeIndex = list.findIndex((it, i) => (it.id ?? i) === active);
   const place = () => {
