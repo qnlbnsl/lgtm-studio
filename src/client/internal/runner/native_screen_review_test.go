@@ -1,0 +1,233 @@
+package runner
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"os"
+	"os/exec"
+	"strings"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/creack/pty"
+	"golang.org/x/sys/unix"
+
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/screen"
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/terminal"
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+)
+
+func TestNativeScreenEndReleasesWorkingWithoutAStopHook(t *testing.T) {
+	for _, name := range []string{"owner turn", "owner Escape during keeper turn", "unconfirmed cancel"} {
+		t.Run(name, func(t *testing.T) {
+			s := nativeSession{screenState: nativeScreenState{hook: nativeWorking}}
+			var escape uint64
+			var want *nativeTurn
+			if name == "owner Escape during keeper turn" {
+				want = &nativeTurn{typing: true, submitted: true}
+				s.turn = want
+				s.screenState.typed = nativeEditorPrompt{turn: want, revision: 5}
+				escape = 6
+			}
+			if name == "unconfirmed cancel" {
+				s.screenState.sawWork = true
+			}
+			if name != "unconfirmed cancel" {
+				s.trackNativeScreenLocked(screen.Working, 0)
+			}
+			s.trackNativeScreenLocked(screen.Unknown, escape)
+			if got := s.trackNativeScreenLocked(screen.Idle, escape); got != want || s.screenState.hook != nativeIdle || s.turn != nil {
+				t.Fatalf("end = %p, want %p, hook = %s, open turn = %p", got, want, s.screenState.hook, s.turn)
+			}
+		})
+	}
+	turn := &nativeTurn{typing: true, submitted: true}
+	s := nativeSession{turn: turn, screenState: nativeScreenState{hook: nativeWorking, typed: nativeEditorPrompt{turn: turn}}}
+	if got := s.trackNativeScreenLocked(screen.Idle, 0); got != nil || s.screenState.hook != nativeWorking {
+		t.Fatal("an old idle screen ended the working state")
+	}
+	s.trackNativeScreenLocked(screen.Working, 0)
+	if got := s.trackNativeScreenLocked(screen.Idle, 0); got != nil || s.turn != turn {
+		t.Fatal("a normal redraw preempted the Stop hook's outcome")
+	}
+}
+
+func TestNativeGoalTimesOutAsAFailedTurnAndLeavesTheAgentRunning(t *testing.T) {
+	host, _, _ := reviewNativeTerminal(t, "")
+	synctest.Test(t, func(t *testing.T) {
+		var ended *linkv1.TurnEnded
+		s := reviewNativeSession(t, host)
+		s.r.opts.Emit = func(_ context.Context, event *linkv1.Event) (uint64, error) {
+			ended = event.GetTurnEnded()
+			return 1, nil
+		}
+		goal := &nativeTurn{t: newRunnerTurn(1), text: "Open the repository"}
+		s.turn = goal
+		started := time.Now()
+		watchdog, stop := context.WithTimeout(t.Context(), 3*time.Minute)
+		defer stop()
+		if err := s.typePrompt(watchdog, goal.text, goal, nil, nil); err != nil {
+			t.Fatalf("goal timeout ended the start: %v", err)
+		}
+		if time.Since(started) != 2*time.Minute || ended.GetOutcome() != linkv1.TurnOutcome_TURN_OUTCOME_FAILED ||
+			ended.GetTurn() != 1 || !strings.Contains(ended.GetErrorMessage(), "input box did not become empty") ||
+			s.turn != nil || !goal.t.finished || s.l.endReason != 0 {
+			t.Fatalf("goal after %v: report=%v, open=%v, finished=%t, agent end=%s", time.Since(started), ended, s.turn, goal.t.finished, s.l.endReason)
+		}
+	})
+}
+
+func TestNativeCancelAndCloseOnlyEraseARestoredKeeperPrompt(t *testing.T) {
+	for _, tc := range []struct {
+		name, expected, fixture string
+		close                   bool
+		erase                   string
+	}{
+		{name: "confirmed cancel", expected: "Say one word", erase: "\x15"},
+		{name: "multiline cancel", expected: "Keep the first line.\nKeep the second line.", fixture: "restored-multiline", erase: "\x03"},
+		{name: "wrapped cancel", expected: strings.TrimSpace(strings.Repeat("Text that wraps across the terminal. ", 5)), fixture: "restored-wrapped", erase: "\x03"},
+		{name: "different draft on cancel", expected: "Different text"},
+		{name: "close", expected: "Say one word", close: true, erase: "\x15"},
+		{name: "owner draft on close", expected: "Different text", close: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fixture := tc.fixture
+			if fixture == "" {
+				fixture = "cancelled"
+			}
+			host, program, draw := reviewNativeTerminal(t, fixture)
+			s := reviewNativeSession(t, host)
+			turn := &nativeTurn{t: newRunnerTurn(1), text: tc.expected, cancelled: true, cancelDone: make(chan struct{})}
+			s.screenState.typed = nativeEditorPrompt{turn: turn}
+			if !tc.close {
+				close(turn.cancelDone)
+				if result, err := s.awaitNativeCancel(t.Context(), turn, time.Second); err != nil || result != actionDone {
+					t.Fatalf("cancel result = %v, %v", result, err)
+				}
+				assertNativeEditorBytes(t, program, tc.erase)
+				return
+			}
+			if tc.erase == "" {
+				s.close(t.Context(), 10*time.Millisecond)
+				assertNativeEditorBytes(t, program, "")
+				return
+			}
+			closed := make(chan struct{})
+			go func() {
+				defer close(closed)
+				s.close(t.Context(), 3*time.Second)
+			}()
+			assertNativeEditorBytes(t, program, tc.erase)
+			draw("cleared")
+			line := readNativeEditorBytes(t, program, len("/exit\r"))
+			if line != "/exit\r" {
+				t.Fatalf("bytes after clearing = %q, want /exit and Return", line)
+			}
+			close(s.exited)
+			<-closed
+		})
+	}
+}
+
+func assertNativeEditorBytes(t *testing.T, program *os.File, erase string) {
+	t.Helper()
+	if erase != "" {
+		if got := readNativeEditorBytes(t, program, 1); got != erase {
+			t.Fatalf("editor erase = %q, want %q", got, erase)
+		}
+		return
+	}
+	var b [1]byte
+	if fd, err := program.SyscallConn(); err == nil {
+		var n int
+		var readErr error
+		if err := fd.Control(func(raw uintptr) {
+			n, readErr = unix.Read(int(raw), b[:])
+		}); err == nil && n <= 0 && readErr == unix.EAGAIN {
+			return
+		}
+	}
+	t.Fatalf("the keeper sent input over an owner's draft: %q", b[:])
+}
+
+func readNativeEditorBytes(t *testing.T, program *os.File, size int) string {
+	t.Helper()
+	if err := program.SetReadDeadline(time.Now().Add(2 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	defer program.SetReadDeadline(time.Time{})
+	buf := make([]byte, size)
+	if _, err := io.ReadFull(program, buf); err != nil {
+		t.Fatalf("read editor input: %v", err)
+	}
+	return string(buf)
+}
+
+func reviewNativeSession(t *testing.T, host *terminal.AgentHost) *nativeSession {
+	t.Helper()
+	started := make(chan struct{})
+	close(started)
+	return &nativeSession{r: &Runner{ctx: t.Context(), opts: Options{NewCancelTimer: func(wait time.Duration) (<-chan time.Time, func()) {
+		clock := time.NewTimer(wait)
+		return clock.C, func() { clock.Stop() }
+	}}}, l: &lead{startNumber: started}, host: host, exited: make(chan struct{})}
+}
+
+func reviewNativeTerminal(t *testing.T, initial string) (*terminal.AgentHost, *os.File, func(string)) {
+	t.Helper()
+	t.Setenv("XDG_RUNTIME_DIR", os.TempDir())
+	master, tty, err := pty.Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { master.Close(); tty.Close() })
+	if err := pty.Setsize(master, &pty.Winsize{Cols: 120, Rows: 40}); err != nil {
+		t.Fatal(err)
+	}
+	mode := exec.Command("stty", "raw", "-echo")
+	mode.Stdin = tty
+	if err := mode.Run(); err != nil {
+		t.Fatal(err)
+	}
+	program, err := os.OpenFile(tty.Name(), os.O_RDWR|unix.O_NONBLOCK, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { program.Close() })
+	state := t.TempDir()
+	host, err := terminal.ServeAgent(terminal.AgentOptions{ID: "review", Agent: "agent", Records: terminal.RecordsFolder(state),
+		Folder: state, Master: master, Rules: screen.ForHarness("claude")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { host.End(0) })
+	draw := func(name string) {
+		t.Helper()
+		data, err := os.ReadFile("../screen/testdata/" + name + ".json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var recorded string
+		if err := json.Unmarshal(data, &recorded); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := io.WriteString(tty, "\x1bc"+recorded); err != nil {
+			t.Fatal(err)
+		}
+		occupied := name == "cancelled" || strings.HasPrefix(name, "restored-")
+		deadline := time.Now().Add(2 * time.Second)
+		for time.Now().Before(deadline) {
+			if drawn := host.Screen(); drawn.State == screen.Idle && (occupied && drawn.EditorText != "" || !occupied && drawn.Input == screen.Empty) {
+				return
+			}
+			time.Sleep(time.Millisecond)
+		}
+		t.Fatalf("the keeper did not read the %q recording: %+v", name, host.Screen())
+	}
+	if initial != "" {
+		draw(initial)
+	}
+	return host, program, draw
+}

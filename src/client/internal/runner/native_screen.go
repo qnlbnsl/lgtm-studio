@@ -3,6 +3,7 @@ package runner
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 	"time"
 
@@ -20,15 +21,27 @@ const (
 	nativeWaiting     = linkv1.AgentTerminalState_AGENT_TERMINAL_STATE_WAITING
 	nativeExited      = linkv1.AgentTerminalState_AGENT_TERMINAL_STATE_EXITED
 	nativeCancelLimit = 3 * time.Second
+	nativeGoalLimit   = 2 * time.Minute
 )
 
-var errNativePromptExpired = errors.New("the prompt expired before its editor was available")
+var (
+	errNativePromptExpired = errors.New("the prompt expired before its editor was available")
+	errNativeGoalEditor    = errors.New("The program's input box did not become empty before the goal expired.")
+)
+
+type nativeEditorPrompt struct {
+	turn     *nativeTurn
+	revision uint64
+}
 
 type nativeScreenState struct {
 	reportMu sync.Mutex
-	// Runner.mu guards the hook state and the last reported dialog.
-	hook   linkv1.AgentTerminalState
-	dialog string
+	// Runner.mu guards the hook state, the last reported dialog and editor evidence.
+	hook    linkv1.AgentTerminalState
+	dialog  string
+	sawWork bool
+	typed   nativeEditorPrompt
+	restore nativeEditorPrompt
 }
 
 // observeScreen combines the hook journal and the drawn state. A dialog overrides the hook state,
@@ -36,13 +49,10 @@ type nativeScreenState struct {
 // returns from a working screen or dialog to the editor.
 func (s *nativeSession) observeScreen() {
 	drawn := s.host.Screen()
+	_, escape := s.host.OwnerInput()
 	r := s.r
 	r.mu.Lock()
-	var ended *nativeTurn
-	if turn := s.turn; turn != nil && turn.cancelConfirmed(drawn.State) {
-		ended, s.turn = turn, nil
-		s.screenState.hook = nativeIdle
-	}
+	ended := s.trackNativeScreenLocked(drawn.State, escape)
 	state := nativeState(s.screenState.hook, drawn)
 	if s.reported == nativeWaiting && drawn.State == screen.Unknown {
 		state = 0
@@ -54,9 +64,66 @@ func (s *nativeSession) observeScreen() {
 		s.finishTurn(ended, linkv1.TurnOutcome_TURN_OUTCOME_CANCELLED)
 	}
 	s.reportScreen(state, drawn.Dialog)
-	if ended != nil {
+	if ended != nil && ended.cancelDone != nil {
 		close(ended.cancelDone)
 	}
+	if drawn.State == screen.Idle && drawn.EditorText != "" {
+		s.clearNativeRestore(false)
+	}
+}
+
+// trackNativeScreenLocked runs after reading the hooks. Runner.mu guards the native turn.
+func (s *nativeSession) trackNativeScreenLocked(drawn screen.State, escape uint64) *nativeTurn {
+	state := &s.screenState
+	returned := drawn == screen.Idle && state.sawWork
+	switch drawn {
+	case screen.Working, screen.Waiting:
+		state.sawWork = true
+	case screen.Idle:
+		state.sawWork = false
+	}
+	if returned && state.hook == nativeWorking {
+		state.hook = nativeIdle
+	}
+	turn := s.turn
+	if turn == nil {
+		return nil
+	}
+	keeperCancelled := turn.cancelConfirmed(drawn)
+	ownerCancelled := returned && turn.submitted && state.typed.turn == turn && escape > state.typed.revision
+	if !keeperCancelled && !ownerCancelled {
+		return nil
+	}
+	if keeperCancelled && state.typed.turn == turn {
+		state.restore = state.typed
+	}
+	s.turn, state.hook = nil, nativeIdle
+	return turn
+}
+
+func (s *nativeSession) clearNativeRestore(closing bool) {
+	r := s.r
+	r.mu.Lock()
+	prompt := s.screenState.restore
+	if closing && s.closing && prompt.turn == nil {
+		prompt = s.screenState.typed
+	}
+	r.mu.Unlock()
+	if prompt.turn == nil {
+		return
+	}
+	typed := strings.TrimSuffix(strings.TrimPrefix(string(nativeInput(prompt.turn.text)), "\x1b[200~"), "\x1b[201~")
+	if !s.host.ClearRestoredInput(typed, prompt.revision) {
+		return
+	}
+	r.mu.Lock()
+	if s.screenState.restore == prompt {
+		s.screenState.restore = nativeEditorPrompt{}
+	}
+	if s.screenState.typed == prompt {
+		s.screenState.typed = nativeEditorPrompt{}
+	}
+	r.mu.Unlock()
 }
 
 func (turn *nativeTurn) cancelConfirmed(drawn screen.State) bool {
@@ -123,6 +190,34 @@ func (s *nativeSession) reportScreen(state linkv1.AgentTerminalState, dialog str
 
 // typePrompt waits for the editor and submits under the same input lock as the page's keys.
 func (s *nativeSession) typePrompt(ctx context.Context, text string, turn *nativeTurn, canStart func() bool, before func() error) error {
+	// The start's goal is the only turn without a dispatch callback. Its editor deadline
+	// ends the goal, while leaving the already reported start and its terminal available.
+	if turn != nil && before == nil {
+		return s.typeInitialGoal(ctx, text, turn)
+	}
+	return s.typeNativePrompt(ctx, ctx, text, turn, canStart, before)
+}
+
+func (s *nativeSession) typeInitialGoal(ctx context.Context, text string, goal *nativeTurn) error {
+	wait, stop := context.WithTimeoutCause(ctx, nativeGoalLimit, errNativeGoalEditor)
+	defer stop()
+	err := s.typeNativePrompt(ctx, wait, text, goal, nil, nil)
+	if !errors.Is(err, errNativeGoalEditor) {
+		return err
+	}
+	r := s.r
+	r.mu.Lock()
+	if s.turn != goal {
+		r.mu.Unlock()
+		return nil
+	}
+	s.turn = nil
+	r.mu.Unlock()
+	s.finishNativeTurn(goal, linkv1.TurnOutcome_TURN_OUTCOME_FAILED, errNativeGoalEditor.Error())
+	return nil
+}
+
+func (s *nativeSession) typeNativePrompt(ctx, editorWait context.Context, text string, turn *nativeTurn, canStart func() bool, before func() error) error {
 	ticker := time.NewTicker(nativeHookPoll)
 	defer ticker.Stop()
 	allowedToType := func() bool {
@@ -149,14 +244,22 @@ func (s *nativeSession) typePrompt(ctx context.Context, text string, turn *nativ
 		case <-timer.C:
 		}
 		if before != nil {
-			return before()
+			if err := before(); err != nil {
+				return err
+			}
+		}
+		if turn != nil {
+			revision, _ := s.host.OwnerInput()
+			s.r.mu.Lock()
+			s.screenState.typed = nativeEditorPrompt{turn: turn, revision: revision}
+			s.r.mu.Unlock()
 		}
 		return nil
 	}
 	data := nativeInput(text)
 	for {
-		if ctx.Err() != nil {
-			return ctx.Err()
+		if cause := context.Cause(editorWait); cause != nil {
+			return cause
 		}
 		if !allowed(canStart) {
 			return errNativePromptExpired
@@ -169,12 +272,13 @@ func (s *nativeSession) typePrompt(ctx context.Context, text string, turn *nativ
 				return errNativePromptExpired
 			}
 		}
+		s.clearNativeRestore(turn == nil && text == "/exit")
 		if attempted, err := s.host.SubmitIfEmpty(data, allowedToType, submit); attempted {
 			return err
 		}
 		select {
-		case <-ctx.Done():
-			return ctx.Err()
+		case <-editorWait.Done():
+			return context.Cause(editorWait)
 		case <-s.exited:
 			return errInteractiveEnded
 		case <-ticker.C:
@@ -206,6 +310,7 @@ func (r *Runner) admitNativeCancel(l *lead, request *linkv1.CancelTurn, canStart
 		drawn := s.host.Screen()
 		r.mu.Lock()
 		turn.cancelSawWork = turn.cancelSawWork || drawn.State == screen.Working || drawn.State == screen.Waiting
+		s.screenState.sawWork = s.screenState.sawWork || turn.cancelSawWork
 		open := s.turn == turn
 		r.mu.Unlock()
 		if open {
@@ -222,6 +327,13 @@ func (s *nativeSession) awaitNativeCancel(ctx context.Context, turn *nativeTurn,
 	defer stop()
 	select {
 	case <-turn.cancelDone:
+		r := s.r
+		r.mu.Lock()
+		if s.screenState.typed.turn == turn {
+			s.screenState.restore = s.screenState.typed
+		}
+		r.mu.Unlock()
+		s.clearNativeRestore(false)
 		return actionDone, nil
 	case <-s.exited:
 		return actionFailed, nil
