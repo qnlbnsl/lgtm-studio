@@ -133,6 +133,7 @@ func playNative(dir string, args []string, input io.Reader, output io.Writer) er
 			_ = hook("UserPromptSubmit", map[string]string{"prompt": text})
 			record.Prompts = append(record.Prompts, text)
 			write()
+			nativeModeTurn(dir, session, clients["lgtm"], text)
 			if client := clients["lgtm"]; client != nil && !called && slices.Contains(record.Tools, "list_workers") {
 				called = true
 				record.Call = nativeCallTool(client, "list_workers")
