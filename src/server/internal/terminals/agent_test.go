@@ -11,8 +11,9 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
-// Two pages send keys without a claim. The latest writer sets the terminal size. A stop revokes
-// input, and the terminal still belongs to the agent.
+// Pages send keys without a claim. The latest writer sets the terminal size, and a page that has
+// not typed sets it only while no attached page has typed. A stop revokes input, and the terminal
+// still belongs to the agent.
 func TestInteractiveTerminalHasNoHolder(t *testing.T) {
 	f := newFixture(t, Limits{})
 	f.enable(true)
@@ -60,6 +61,19 @@ func TestInteractiveTerminalHasNoHolder(t *testing.T) {
 	if got := nextChange(t, second).GetAttached(); got == nil || got.GetHoldsInput() {
 		t.Fatalf("The second page got %v, want an attachment with no holder.", got)
 	}
+	third, err := f.service.attach(t.Context(), id, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer third.leave()
+	for {
+		call = stream.next(t).GetCall()
+		if call != nil {
+			break
+		}
+	}
+	stream.attached(call.GetCallId(), 2, 2)
+	nextChange(t, third)
 
 	write := func(a *attachment, seq uint64, data string) error {
 		_, err := f.service.WriteTerminal(t.Context(), connect.NewRequest(&webv1.WriteTerminalRequest{
@@ -82,12 +96,18 @@ func TestInteractiveTerminalHasNoHolder(t *testing.T) {
 		}
 		stream.done(request.GetCallId())
 	}
-	stream.send(&linkv1.ServeRequest{Up: &linkv1.ServeRequest_Credit{Credit: &linkv1.CallCredit{CallId: call.GetCallId(), Chunks: 3}}})
+	// Before a page typed, the terminal follows the page that reported its size last.
+	resized := make(chan error, 1)
+	go func() { resized <- resize(second, 90, 28) }()
+	wantSize(90, 28)
+	if err := <-resized; err != nil {
+		t.Fatal(err)
+	}
+	stream.send(&linkv1.ServeRequest{Up: &linkv1.ServeRequest_Credit{Credit: &linkv1.CallCredit{CallId: call.GetCallId(), Chunks: 4}}})
 	if err := write(page, 1, "first"); err != nil {
 		t.Fatalf("The first page could not type without a claim: %v", err)
 	}
 	wantInput(t, stream, call.GetCallId(), "first")
-	resized := make(chan error, 1)
 	go func() { resized <- resize(page, 100, 30) }()
 	wantSize(100, 30)
 	if err := <-resized; err != nil {
@@ -110,6 +130,20 @@ func TestInteractiveTerminalHasNoHolder(t *testing.T) {
 	wantInput(t, stream, call.GetCallId(), "first again")
 	wantSize(108, 32)
 	if err := <-written; err != nil {
+		t.Fatal(err)
+	}
+	// A page that typed last and left no longer decides the size.
+	if err := write(third, 1, "third"); err != nil {
+		t.Fatal(err)
+	}
+	wantInput(t, stream, call.GetCallId(), "third")
+	if err := resize(second, 86, 27); err != nil {
+		t.Fatal(err)
+	}
+	third.leave()
+	go func() { resized <- resize(second, 92, 29) }()
+	wantSize(92, 29)
+	if err := <-resized; err != nil {
 		t.Fatal(err)
 	}
 

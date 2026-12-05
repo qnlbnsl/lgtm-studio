@@ -631,7 +631,8 @@ func (s *Service) WriteTerminal(ctx context.Context, req *connect.Request[lgtmv1
 
 type terminalSize struct{ cols, rows uint32 }
 
-// ResizeTerminal uses the shell holder's size or the latest writer's size on an agent terminal.
+// ResizeTerminal uses the shell holder's size. An agent terminal follows the page that typed last,
+// and the page that reported its size last while no attached page has typed.
 func (s *Service) ResizeTerminal(ctx context.Context, req *connect.Request[lgtmv1.ResizeTerminalRequest]) (*connect.Response[lgtmv1.ResizeTerminalResponse], error) {
 	msg := req.Msg
 	if !validSize(msg.GetCols(), msg.GetRows()) {
@@ -655,7 +656,9 @@ func (s *Service) ResizeTerminal(ctx context.Context, req *connect.Request[lgtmv
 		}
 		if t.agentID != nil {
 			page.size = size
-			if t.lastWriter != page.id {
+			// Until a page types, and after the last writer left, the terminal follows the page
+			// that reported its size last.
+			if t.lastWriter != page.id && t.pages[t.lastWriter] != nil {
 				t.mu.Unlock()
 				return nil
 			}
