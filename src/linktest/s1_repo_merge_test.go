@@ -21,7 +21,7 @@ func TestS1RepoMerges(t *testing.T) {
 	f := newS1RepoFixture(t, lifecycleOptions{})
 	sprintSevenGit(t, f.checkout, "branch", working)
 	f.setTurns(func(start *linkv1.StartAgent, again bool) [][]sprintNineAction {
-		if again || startGoal(start) != agentGoal {
+		if again || openingGoal(start) != agentGoal {
 			return nil
 		}
 		return [][]sprintNineAction{{

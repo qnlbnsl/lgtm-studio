@@ -69,7 +69,7 @@ func (b *Board) WriteEndResult(ctx context.Context, tx *store.Tx, callerID strin
 	if err := checkEndResultWrite(req); err != nil {
 		return nil, err
 	}
-	stage, found, err := readStage(ctx, tx, p.ID)
+	stage, found, err := b.stageOrLateEntry(ctx, tx, p)
 	if err != nil {
 		return nil, err
 	}
@@ -327,7 +327,7 @@ func (b *Board) ownerStage(ctx context.Context, tx *store.Tx, projectID string) 
 	if !found {
 		return p, stageRow{}, notFound
 	}
-	stage, found, err := readStage(ctx, tx, p.ID)
+	stage, found, err := b.stageOrLateEntry(ctx, tx, p)
 	if err == nil && !found {
 		err = ownerError{code: codeFailedPrecondition, sentence: "The project's workflow has no phases of the project."}
 	}
@@ -338,7 +338,7 @@ func (b *Board) ownerStage(ctx context.Context, tx *store.Tx, projectID string) 
 // the project in its workflow: in the build loop, 1 Define. The lead plans sprints after the owner
 // agreed the end result.
 func (b *Board) checkPlanning(ctx context.Context, tx *store.Tx, p project) error {
-	stage, found, err := readStage(ctx, tx, p.ID)
+	stage, found, err := b.stageOrLateEntry(ctx, tx, p)
 	if err != nil || !found {
 		return err
 	}

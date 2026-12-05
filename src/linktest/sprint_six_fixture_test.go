@@ -414,9 +414,17 @@ func sprintSixItem(items []*webv1.ThreadItem, match func(*webv1.ThreadItem) bool
 	return nil
 }
 
+// sprintSixOpening matches a project lead's opening item in its thread by the goal's part, because
+// that item holds the goal and the steps of the project's phase (issue 1894).
+func sprintSixOpening(goal string) func(*webv1.ThreadItem) bool {
+	return func(item *webv1.ThreadItem) bool {
+		return item.GetKind() == webv1.ThreadItemKind_THREAD_ITEM_KIND_USER && item.GetNumber() == item.GetTurn() && goalPart(item.GetText()) == goal
+	}
+}
+
 func sprintSixUser(text string) func(*webv1.ThreadItem) bool {
 	return func(item *webv1.ThreadItem) bool {
-		return item.GetKind() == webv1.ThreadItemKind_THREAD_ITEM_KIND_USER && goalPart(item.GetText()) == text
+		return item.GetKind() == webv1.ThreadItemKind_THREAD_ITEM_KIND_USER && item.GetText() == text
 	}
 }
 

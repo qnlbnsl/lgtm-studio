@@ -1,7 +1,6 @@
 package linktest
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"os"
@@ -134,9 +133,19 @@ func (p pairedConversation) threadWatch(t *testing.T) *connect.ServerStreamForCl
 	return watch
 }
 
+// requirePairedOpening checks a project lead's opening item, whose text is the goal and then the
+// steps of the project's first phase (issue 1894).
+func requirePairedOpening(t *testing.T, item *webv1.ThreadItem, goal string) {
+	t.Helper()
+	if item.GetKind() != webv1.ThreadItemKind_THREAD_ITEM_KIND_USER || item.GetTurn() != 1 || item.GetNumber() != 1 ||
+		goalPart(item.GetText()) != goal || !strings.HasPrefix(item.GetText(), goal+firstPhaseHeading) {
+		t.Fatal("The lead's opening item did not hold its goal and then the steps of the first phase.")
+	}
+}
+
 func requirePairedThreadText(t *testing.T, item *webv1.ThreadItem, kind webv1.ThreadItemKind, turn uint64, text string) {
 	t.Helper()
-	if item.GetKind() != kind || item.GetTurn() != turn || item.GetNumber() == 0 || goalPart(item.GetText()) != text {
+	if item.GetKind() != kind || item.GetTurn() != turn || item.GetNumber() == 0 || item.GetText() != text {
 		t.Fatal("The thread item did not contain the expected kind, turn and text.")
 	}
 }
@@ -214,7 +223,7 @@ func (p pairedConversation) requirePromptAttempts(t *testing.T, turns ...uint64)
 
 // pairedA1Script keeps the frozen scenario's exchange and redirects its files
 // to the lifecycle fixture. The agent remains alive so the owner can stop it.
-func pairedA1Script(t *testing.T, checkout string) func(func(string) string, string) []byte {
+func pairedA1Script(t *testing.T, checkout string) func(func(string) string) []byte {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "a1.json")
 	writeSprintFiveA1Scenario(t, path, checkout)
@@ -225,14 +234,7 @@ func pairedA1Script(t *testing.T, checkout string) func(func(string) string, str
 	if err != nil || json.Unmarshal(raw, &scenario) != nil {
 		t.Fatal("Could not read the frozen growing-answer scenario.")
 	}
-	return func(marker func(string) string, prompt string) []byte {
-		// The lead's first prompt is the goal and then the steps of the project's first phase (issue
-		// 1894), so the scenario expects the whole prompt when its goal's part is the frozen goal.
-		goal, _ := json.Marshal(pairedFirstGoal)
-		whole, _ := json.Marshal(prompt)
-		if goalPart(prompt) != pairedFirstGoal {
-			whole = goal
-		}
+	return func(marker func(string) string) []byte {
 		script := new(itemSevenScript)
 		for _, step := range scenario.Steps {
 			values := make(map[string]any, len(step))
@@ -247,7 +249,7 @@ func pairedA1Script(t *testing.T, checkout string) func(func(string) string, str
 				case "exit":
 					values["wait_file"] = marker("never")
 				default:
-					values[key] = json.RawMessage(bytes.ReplaceAll(value, goal, whole))
+					values[key] = value
 				}
 			}
 			script.steps = append(script.steps, values)
@@ -285,8 +287,8 @@ func testPairedGrowingAnswer(t *testing.T) {
 	p := openPairedConversation(t, f, &webv1.CreateProjectRequest{
 		Goal: pairedFirstGoal, PermissionLevel: &level, ModelId: &model, EffortId: &effort,
 		Kind: webv1.ProjectKind_PROJECT_KIND_REPOSITORY,
-	}, func(id string, start *linkv1.StartAgent) []byte {
-		return scenario(func(name string) string { return f.marker(id, name) }, start.GetGoal())
+	}, func(id string, _ *linkv1.StartAgent) []byte {
+		return scenario(func(name string) string { return f.marker(id, name) })
 	})
 	project := f.projectsSeen.waitItem(t, "the project saved by the protected call", func(project *webv1.Project) bool {
 		return project.GetId() == p.project
@@ -407,7 +409,7 @@ func pairedConversationScript(f *lifecycleFixture, goal string, level linkv1.Per
 		// The script expects the lead's whole first prompt when its goal's part is the goal, which
 		// is then followed by the steps of the project's first phase (issue 1894).
 		prompt := goal
-		if startGoal(actual) == goal {
+		if openingGoal(actual) == goal {
 			prompt = actual.GetGoal()
 		}
 		start := &linkv1.StartAgent{ResolvedPath: f.checkout, Goal: prompt, PermissionLevel: level}
@@ -458,7 +460,7 @@ func testPairedImmediateAnswer(t *testing.T) {
 	if len(items) != 2 {
 		t.Fatal("The immediate answer was not saved as one whole item after the goal.")
 	}
-	requirePairedThreadText(t, items[0], webv1.ThreadItemKind_THREAD_ITEM_KIND_USER, 1, goal)
+	requirePairedOpening(t, items[0], goal)
 	requirePairedThreadText(t, items[1], webv1.ThreadItemKind_THREAD_ITEM_KIND_AGENT, 1, pairedImmediateAnswer)
 }
 
@@ -538,7 +540,7 @@ func testPairedSecondMessage(t *testing.T) {
 		prompts[1].startID != p.start || prompts[1].turn != items[3].GetNumber() {
 		t.Fatal("The relay did not deliver exactly the accepted second prompt and then the waiting message's prompt.")
 	}
-	requirePairedThreadText(t, items[0], webv1.ThreadItemKind_THREAD_ITEM_KIND_USER, 1, goal)
+	requirePairedOpening(t, items[0], goal)
 	requirePairedThreadText(t, items[1], webv1.ThreadItemKind_THREAD_ITEM_KIND_AGENT, 1, pairedImmediateAnswer)
 	requirePairedThreadText(t, items[2], webv1.ThreadItemKind_THREAD_ITEM_KIND_USER, accepted.GetTurn(), pairedSecondMessage)
 	// The stand-in does not advertise steering, so the waiting message begins the next turn.
@@ -792,6 +794,6 @@ func testPairedPermission(t *testing.T, level *webv1.PermissionLevel, mode strin
 		!proto.Equal(items[1].GetNote(), note.GetNote()) {
 		t.Fatal("The saved thread did not retain exactly one observed permission refusal between the goal and answer.")
 	}
-	requirePairedThreadText(t, items[0], webv1.ThreadItemKind_THREAD_ITEM_KIND_USER, 1, goal)
+	requirePairedOpening(t, items[0], goal)
 	requirePairedThreadText(t, items[2], webv1.ThreadItemKind_THREAD_ITEM_KIND_AGENT, 1, pairedImmediateAnswer)
 }

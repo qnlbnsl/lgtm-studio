@@ -63,6 +63,9 @@ type Service struct {
 	accountUsage AccountUsageFunc
 	// turnOpened hears each turn that becomes an agent's active turn. Without it nothing hears.
 	turnOpened TurnOpenedFunc
+	// openingSteps gives a project lead that opens a fresh session the steps of its project's
+	// phase. Without it the lead hears its goal alone.
+	openingSteps OpeningStepsFunc
 	// requests holds the hooks of the Requests part. Without them no request closes here, no
 	// worker waits, and a worker's default level is automatic review.
 	requests RequestHooks

@@ -390,7 +390,7 @@ func TestAgentAppMachineRemoval(t *testing.T) {
 		t.Error("Removing the machine did not keep the project and its goal.")
 	}
 	if !storetest.Scalar[bool](t, f.obs, `SELECT EXISTS (SELECT FROM thread_items
-		WHERE agent_id=$1 AND number=1 AND turn=1 AND kind='user' AND starts_with(text, $2))`, agentID, message.Goal+"\n\nThe project entered ") ||
+		WHERE agent_id=$1 AND number=1 AND turn=1 AND kind='user' AND text=$2)`, agentID, message.Goal) ||
 		storetest.Scalar[int64](t, f.obs, `SELECT count(*) FROM thread_items
 		WHERE agent_id=$1 AND turn=1 AND kind='note' AND note_kind=$2`,
 			agentID, int32(webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_FAILED)) != 1 {

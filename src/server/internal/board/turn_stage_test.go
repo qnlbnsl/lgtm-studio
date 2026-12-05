@@ -17,7 +17,7 @@ func TestTurnStage(t *testing.T) {
 		var got string
 		f.write("The stage could not be read", func(ctx context.Context, tx *store.Tx) error {
 			var err error
-			got, err = TurnStage(ctx, tx, agentID)
+			got, err = TurnStage(ctx, tx, agentID, "start-of-"+agentID, 2)
 			return err
 		})
 		return got

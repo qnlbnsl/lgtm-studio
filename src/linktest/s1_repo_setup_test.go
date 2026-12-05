@@ -17,6 +17,12 @@ import (
 
 // The paired checks P5, P6 and the mounted part of P8 of stage 1, part 5.
 
+// repositorySetupMessage is the whole first input of the repository agent of a set-up: its
+// inspection prompt alone, without the steps of its project's phase (issue 1894, review round 1).
+const repositorySetupMessage = "This repository was just cloned for you. Read the repository and its instructions file. " +
+	"Find out how it is built and how its tests run, and run its tests when that is safe. " +
+	"Then report what you found. Do not change, add or remove any file."
+
 // P5. TrackRepository stores a repository with no folder. UntrackRepository removes it. A second
 // tracked repository is set up on a machine: the clone appears in the repository folder, the folder
 // is stored, and the repository agent starts in it with the setup message. UntrackRepository then
@@ -74,9 +80,9 @@ func TestS1RepoTrackAndSetUp(t *testing.T) {
 	_, start := f.startAgentOf(t, agent)
 	if sprintSevenRealPath(t, start.GetResolvedPath()) != clone || start.WorktreeBranch != nil ||
 		start.GetToolSet() != linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY ||
-		!strings.HasPrefix(startGoal(start), "This repository was just cloned for you.") {
-		t.Fatalf("The repository agent started with the goal %q in %s, want the setup message in the clone.",
-			startGoal(start), filepath.Base(start.GetResolvedPath()))
+		start.GetGoal() != repositorySetupMessage {
+		t.Fatalf("The repository agent started with the goal %q in %s, want the setup message alone in the clone.",
+			start.GetGoal(), filepath.Base(start.GetResolvedPath()))
 	}
 	f.log.wait(t, sprintSixWait, "the repository agent to answer the setup message", agent, func(agent *webv1.Agent) bool {
 		return agent.GetRole() == webv1.AgentRole_AGENT_ROLE_REPOSITORY_AGENT && sprintFiveIdle(agent)
@@ -163,7 +169,7 @@ func TestS1RepoBaseBranchAndPlan(t *testing.T) {
 	s1RepoWriteCommit(t, f.checkout, "first.txt", "the first change\n")
 	s1RepoWriteCommit(t, f.checkout, "second.txt", "the second change\n")
 	f.setTurns(func(start *linkv1.StartAgent, again bool) [][]sprintNineAction {
-		if again || startGoal(start) != agentGoal {
+		if again || openingGoal(start) != agentGoal {
 			return nil
 		}
 		turn := make([]sprintNineAction, 0, len(titles)+2)

@@ -164,7 +164,7 @@ func testAccountUsageExhaustion(t *testing.T) {
 	}
 	f.setClaude(t, accountUsageEmailA, claudeUsage(map[string]claudeWindow{"five_hour": {100, accountUsageHours(2)}}))
 	f.plan = func(_ string, start *linkv1.StartAgent) []accountUsageTurn {
-		if startGoal(start) != goal {
+		if openingGoal(start) != goal {
 			return nil
 		}
 		return []accountUsageTurn{{NoUsageLeft: true}}
@@ -201,7 +201,7 @@ func testAccountUsageHold(t *testing.T) {
 	f := newAccountUsageFixture(t)
 	f.setClaude(t, accountUsageEmailA, claudeUsage(map[string]claudeWindow{"five_hour": {100, accountUsageHours(2)}}))
 	f.plan = func(_ string, start *linkv1.StartAgent) []accountUsageTurn {
-		if startGoal(start) != goal {
+		if openingGoal(start) != goal {
 			return nil
 		}
 		return []accountUsageTurn{{NoUsageLeft: true}}
@@ -430,7 +430,7 @@ func testAccountUsageLedger(t *testing.T) {
 	codexAccount := f.rows(accounts, "codex")[0].GetAccountId()
 	sevenDayReset := accountUsageHours(90)
 	f.plan = func(_ string, start *linkv1.StartAgent) []accountUsageTurn {
-		switch startGoal(start) {
+		switch openingGoal(start) {
 		case claudeGoal:
 			return []accountUsageTurn{{
 				Quota: []map[string]any{quotaRow(accountUsageOpus, 100, 2000, 300, 40), quotaRow(accountUsageUnknown, 10, 0, 0, 5)},

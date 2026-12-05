@@ -151,7 +151,7 @@ func testStageTwoChoicesFinal(t *testing.T) {
 	f := newStageTwoExtrasFixture(t)
 	f.plan7 = func(_ int, id string, start *linkv1.StartAgent) sprintSevenConfig {
 		config := f.config(id, start)
-		if startGoal(start) == goal {
+		if openingGoal(start) == goal {
 			config.Turns = [][]sprintSevenAction{{
 				sevenCall(sprintSevenCall{Tool: "start_worker", Result: "started", Arguments: sprintSevenStartArguments("builder", task, nil)}),
 				sevenText("the worker is started"),

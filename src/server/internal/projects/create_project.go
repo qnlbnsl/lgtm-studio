@@ -24,6 +24,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
 const (
@@ -84,17 +85,28 @@ func (s *Service) SetAgentLifecycle(lifecycle AgentLifecycle) {
 	s.agents = lifecycle
 }
 
-// ProjectCreated runs in the write that creates a project, after the project's row and before its
-// lead. It puts the project into the first project phase of its workflow and returns the lead's
-// first prompt, which carries the goal and the steps of that phase. The write holds the lock of
-// the project's machine.
-type ProjectCreated func(ctx context.Context, tx *store.Tx, projectID, goal string) (string, error)
-
-// SetProjectCreated installs the Board's part of a new project before the service starts serving.
-// Without it a new project has no phase, and its lead's first prompt is its goal.
-func (s *Service) SetProjectCreated(created ProjectCreated) {
-	s.projectCreated = created
+// ProjectStages is the Board's part of a new project. Both calls run in the write that creates the
+// project, which holds the lock of the project's machine.
+type ProjectStages interface {
+	// EnterFirstPhase puts the project into the first project phase of its workflow, after the
+	// project's row and before its lead, and returns the message with that phase's steps. It is
+	// empty when the workflow has no phase of the project.
+	EnterFirstPhase(ctx context.Context, tx *store.Tx, projectID string) (string, error)
+	// FirstStartQueued records the change of the project's stage and the phase of the start's
+	// opening turn, after the lead's start passed every step that can refuse it.
+	FirstStartQueued(ctx context.Context, tx *store.Tx, projectID, agentID, startID string, turn int64) error
 }
+
+// SetProjectStages installs the Board's part of a new project before the service starts serving.
+// Without it a new project has no phase, and its lead's first input is its goal.
+func (s *Service) SetProjectStages(stages ProjectStages) {
+	s.stages = stages
+}
+
+// ErrProjectPromptTooLong refuses a work project whose goal leaves no room for the steps of its
+// first phase in the lead's first input, which a start carries in at most 32,768 bytes. It is the
+// refusal of a goal over its limit.
+var ErrProjectPromptTooLong = store.NewDomainError("The goal or message is invalid.")
 
 // SetRoles installs the role instructions before the service starts serving. The lead's start
 // then carries the hash of its composed instructions, and the text is stored with the start.
@@ -435,12 +447,22 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
 	if err != nil {
 		return nil, err
 	}
-	// The project enters the first phase of its workflow in this write, so its lead hears that
-	// phase's steps after its goal in its first turn, and the turn counts in that phase.
+	// The project enters the first phase of its workflow in this write, and the lead of a work
+	// project hears that phase's steps after its goal in its first input. The repository agent's
+	// project keeps its stage, and the agent hears its own goal alone, which for a set-up is the
+	// inspection of the new checkout. Nothing is cut: a goal that leaves no room for the steps is
+	// refused.
 	prompt := msg.Goal
-	if s.projectCreated != nil {
-		if prompt, err = s.projectCreated(ctx, tx, id, msg.Goal); err != nil {
+	if s.stages != nil {
+		steps, err := s.stages.EnterFirstPhase(ctx, tx, id)
+		if err != nil {
 			return nil, err
+		}
+		if steps != "" && kind == projectKindWork {
+			var fits bool
+			if prompt, fits = workflow.FirstPrompt(msg.Goal, steps); !fits {
+				return nil, ErrProjectPromptTooLong
+			}
 		}
 	}
 	// The server stores the repository agent with the role of a lead. The public interface shows
@@ -544,6 +566,11 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
 	if err := s.agents.BindLeadStart(ctx, tx, leadID, startID); err != nil {
 		return nil, err
 	}
+	if s.stages != nil {
+		if err := s.stages.FirstStartQueued(ctx, tx, id, leadID, startID, int64(start.GetOpeningTurn())); err != nil {
+			return nil, err
+		}
+	}
 	if err := tx.Record(store.ChangeRef{Topic: "projects", Key: id, Change: store.Saved}); err != nil {
 		return nil, err
 	}
@@ -630,6 +657,8 @@ func createProjectError(err error) error {
 		return connect.NewError(connect.CodeFailedPrecondition, err)
 	}
 	switch err {
+	case ErrProjectPromptTooLong:
+		return connect.NewError(connect.CodeInvalidArgument, err)
 	case errProjectRepositoryMissing:
 		return connect.NewError(connect.CodeNotFound, err)
 	case errProjectStartNotReady:

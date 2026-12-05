@@ -218,7 +218,7 @@ func TestStageTwoRestJ2ScratchArchive(t *testing.T) {
 	standIn := &sprintNineFixture{sprintSevenFixture: f.sprintSevenFixture, starts: make(map[string]int)}
 	standIn.plan9 = func(id string, start *linkv1.StartAgent, _ bool) sprintNineConfig {
 		config := standIn.base(id, start)
-		if startGoal(start) == task {
+		if start.GetGoal() == task {
 			config.Turns = [][]sprintNineAction{{
 				nineWriteFile(restore, content), nineWriteFile(expire, content), nineWriteFile(recent, content),
 				nineWriteFile("outside-scratch.txt", "An ordinary change.\n"),

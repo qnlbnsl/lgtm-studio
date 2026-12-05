@@ -192,6 +192,7 @@ func AgentProjectRefusal(err error) (linkv1.ToolRefusalKind, string, bool) {
 		{ErrPlanFull, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_PLAN_FULL},
 		{ErrUnknownPlanGoal, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_UNKNOWN_PLAN_GOAL},
 		{ErrPlanGoalInvalid, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST},
+		{ErrProjectPromptTooLong, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST},
 		{errAgentProjectBranch, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_BRANCH_INVALID},
 		{errProjectAgentLimit, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_MACHINE_FULL},
 		{errProjectHarnessUnsupported, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_CHOICE_UNAVAILABLE},

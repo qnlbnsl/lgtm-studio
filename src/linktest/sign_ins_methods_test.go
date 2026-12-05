@@ -353,7 +353,7 @@ func newMethodMachine(t *testing.T, f *signInFixture, harness string, cases []me
 		if _, written := m.commands[id]; written {
 			return true
 		}
-		index := slices.IndexFunc(cases, func(c methodCase) bool { return c.name == startGoal(start) })
+		index := slices.IndexFunc(cases, func(c methodCase) bool { return c.name == openingGoal(start) })
 		if index < 0 {
 			m.failed = true
 			return true

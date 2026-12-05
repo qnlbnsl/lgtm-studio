@@ -30,7 +30,7 @@ func TestSendMessageTaskReferences(t *testing.T) {
 	var taskID string
 	f.apply(t, lead.machine, func(ctx context.Context, tx *store.Tx) error {
 		// The project enters 1 Define as the write that creates a project makes it enter (issue 1894).
-		if _, err := work.EnterFirstPhase(ctx, tx, lead.project, "The goal of the project."); err != nil {
+		if _, err := work.EnterFirstPhase(ctx, tx, lead.project); err != nil {
 			return err
 		}
 		// The owner agrees the end result, so that the project leaves 1 Define.

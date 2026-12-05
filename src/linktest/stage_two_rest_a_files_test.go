@@ -26,7 +26,7 @@ func TestStageTwoRestA1ReadsCheckouts(t *testing.T) {
 	f := newRestAFixture(t, true)
 	f.setPlan(func(_ int, id string, start *linkv1.StartAgent) sprintSevenConfig {
 		config := f.config(id)
-		if startGoal(start) == goal {
+		if openingGoal(start) == goal {
 			config.Turns = [][]sprintSevenAction{{sevenCall(sprintSevenCall{
 				Tool: "start_worker", Result: "worker",
 				Arguments: sprintSevenStartArguments("builder", task, nil),

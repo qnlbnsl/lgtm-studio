@@ -240,7 +240,7 @@ func TestTestingPoolGatesTheBuildTree(t *testing.T) {
 		config := f.scenario(id, start, again)
 		if !again && start.GetToolSet() == linkv1.AgentToolSet_AGENT_TOOL_SET_WORKER {
 			config.Turns = builderTurns
-			if strings.HasSuffix(startGoal(start), reviewGoal) {
+			if strings.HasSuffix(start.GetGoal(), reviewGoal) {
 				config.Turns = [][]sprintNineAction{{call("finish_task", "verdict")}}
 			}
 		}

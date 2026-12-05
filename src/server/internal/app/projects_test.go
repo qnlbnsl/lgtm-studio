@@ -1449,9 +1449,15 @@ func requireAppLeadStart(t *testing.T, f *projectApp, peer *projectPeer, reply *
 	t.Helper()
 	command := peer.receive(t).GetCommand()
 	start := command.GetStartAgent()
+	// A work project's lead hears its goal and then the steps of the project's first phase, and the
+	// repository agent its goal alone (issue 1894).
+	opening := start.GetGoal() == goal
+	if reply.GetProjectId() != "" && storetest.Scalar[string](t, f.obs, "SELECT kind FROM projects WHERE id=$1", reply.GetProjectId()) == "work" {
+		opening = strings.HasPrefix(start.GetGoal(), goal+"\n\nThe project entered ")
+	}
 	if command.GetId() == "" || command.GetAttempt() != 1 || reply.GetProjectId() == "" || reply.GetLeadAgentId() == "" ||
-		start.GetAgentId() != reply.GetLeadAgentId() || !strings.HasPrefix(start.GetGoal(), goal+"\n\nThe project entered ") {
-		t.Fatal("The create reply did not identify the first queued start with the exact goal and then the steps of the first phase.")
+		start.GetAgentId() != reply.GetLeadAgentId() || !opening {
+		t.Fatal("The create reply did not identify the first queued start with the exact goal, and the steps of the first phase for a work project.")
 	}
 	if !storetest.Scalar[bool](t, f.obs, `SELECT EXISTS (
 		SELECT FROM projects p JOIN agents a ON a.id=p.lead_agent_id AND a.project_id=p.id
@@ -1559,7 +1565,10 @@ func TestCreateProjectProtectedReadLimit(t *testing.T) {
 	} {
 		t.Run(encoding.name, func(t *testing.T) {
 			f := startProjectApp(t)
-			_, peer, message := prepareAppLead(t, f, webv1.ProjectKind_PROJECT_KIND_WORK)
+			// A repository project's agent hears its goal alone, so a goal at the limit reaches the
+			// handler whole. A work project's lead hears the steps of 1 Define after its goal, and
+			// a goal that leaves no room for them is refused (issue 1894, review round 1).
+			_, peer, message := prepareAppLead(t, f, webv1.ProjectKind_PROJECT_KIND_REPOSITORY)
 			client := lgtmv1connect.NewProjectServiceClient(f.http, f.cfg.PublicURL, encoding.opts...)
 			const goalLimit = 32_768
 			const transportLimit = 256 << 10

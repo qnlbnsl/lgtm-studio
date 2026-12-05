@@ -453,7 +453,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	agentService.SetUsageHold(usage.StartUsageHold)
 	// A turn's tokens count under the workflow stage that the Board names when the turn begins.
 	agentService.SetTurnOpened(func(ctx context.Context, tx *store.Tx, agentID, startID string, turn int64) error {
-		stage, err := board.TurnStage(ctx, tx, agentID)
+		stage, err := board.TurnStage(ctx, tx, agentID, startID, turn)
 		if err != nil {
 			return err
 		}
@@ -479,7 +479,10 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	work.SetWake(agentService.WakeAgent)
 	// A new project enters the first project phase of its workflow in the write that creates it,
 	// and its lead hears that phase's steps after its goal in its first turn. Issue 1894.
-	projectService.SetProjectCreated(work.EnterFirstPhase)
+	projectService.SetProjectStages(work)
+	// A project lead that opens a fresh session hears the steps of its project's phase after its
+	// goal, from the project's kept workflow.
+	agentService.SetOpeningSteps(work.OpeningSteps)
 	// The tools of the Board reach its sprints, tasks and posts through the Teams part.
 	tools.SetBoard(work)
 	workService := board.NewService(work, workflows, sessions, follower, st.life)

@@ -268,7 +268,7 @@ func (f *isolationFixture) scenario(id string, start *linkv1.StartAgent) []byte 
 	f.planMu.Lock()
 	again := f.starts[start.GetAgentId()] > 0
 	if _, known := f.goals[start.GetAgentId()]; !known {
-		f.goals[start.GetAgentId()] = startGoal(start)
+		f.goals[start.GetAgentId()] = openingGoal(start)
 	}
 	f.planMu.Unlock()
 	_ = f.sprintNineFixture.scenario(id, start)

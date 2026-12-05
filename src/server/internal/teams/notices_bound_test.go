@@ -64,7 +64,7 @@ INSERT INTO agents (id, project_id, machine_id, name, role, started_by_agent_id,
 	var taskIDs []string
 	write("The lead could not plan", func(ctx context.Context, tx *store.Tx) error {
 		// The project enters 1 Define as the write that creates a project makes it enter (issue 1894).
-		if _, err := work.EnterFirstPhase(ctx, tx, "p1", "The goal of the project."); err != nil {
+		if _, err := work.EnterFirstPhase(ctx, tx, "p1"); err != nil {
 			return err
 		}
 		if err := work.AgreeEndResult(ctx, tx, "p1", 0); err != nil {

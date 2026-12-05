@@ -125,12 +125,18 @@ func TestInteractiveAgentKeepsItsScreenAndDraft(t *testing.T) {
 		t.Fatal(err)
 	}
 	screenShows("resize 100x30", "owner draft")
-	if prompts := runModePrompts(t, f.scripts); !slices.Equal(prompts, []string{goal}) {
-		t.Fatalf("The program read %q while the owner's draft was in the input box, want only the goal.", prompts)
+	// The lead's first input is its goal and then the steps of 1 Define, which the keeper types as one
+	// bracketed paste and the program reads as one input (issue 1894).
+	opening := start.GetGoal()
+	if !strings.HasPrefix(opening, goal+firstPhaseHeading+"1 Define.") || !strings.Contains(opening, "\n") {
+		t.Fatalf("The lead's start carries %q, want its goal and then the steps of 1 Define.", opening)
+	}
+	if prompts := runModePrompts(t, f.scripts); !slices.Equal(prompts, []string{opening}) {
+		t.Fatalf("The program read %q while the owner's draft was in the input box, want only the whole first input.", prompts)
 	}
 	keys("\x15")
 	screenShows("answer to " + queued)
-	if prompts := runModePrompts(t, f.scripts); !slices.Equal(prompts, []string{goal, queued}) {
-		t.Fatalf("The program read %q, want the goal and the queued message without the owner's draft.", prompts)
+	if prompts := runModePrompts(t, f.scripts); !slices.Equal(prompts, []string{opening, queued}) {
+		t.Fatalf("The program read %q, want the whole first input and the queued message without the owner's draft.", prompts)
 	}
 }

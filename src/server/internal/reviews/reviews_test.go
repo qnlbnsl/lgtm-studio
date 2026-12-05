@@ -64,7 +64,7 @@ INSERT INTO agents VALUES
 	f.reviews = New(db, f.work)
 	// The project enters 1 Define as the write that creates a project makes it enter (issue 1894).
 	f.write("The project could not enter 1 Define", func(ctx context.Context, tx *store.Tx) error {
-		_, err := f.work.EnterFirstPhase(ctx, tx, "p1", "The goal of the project.")
+		_, err := f.work.EnterFirstPhase(ctx, tx, "p1")
 		return err
 	})
 	must(f, "The end result could not be written", func(ctx context.Context, tx *store.Tx) (*linkv1.WriteEndResultResult, error) {

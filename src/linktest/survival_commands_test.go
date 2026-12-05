@@ -43,7 +43,7 @@ func testSurvivalSteerHandedToKeeper(t *testing.T) {
 	f := newSprintNineFixture(t, lifecycleOptions{process: true})
 	f.plan9 = func(id string, start *linkv1.StartAgent, again bool) sprintNineConfig {
 		config := f.base(id, start)
-		if !again && startGoal(start) == goal {
+		if !again && openingGoal(start) == goal {
 			config.Turns = [][]sprintNineAction{{nineMark("working"), nine(sevenSteered(1)), nine(sevenEcho(echo))}}
 		}
 		return config
@@ -136,7 +136,7 @@ func testSurvivalToolCallOutage(t *testing.T, clientDown bool) {
 	f := newSprintNineFixture(t, lifecycleOptions{process: clientDown})
 	f.plan9 = func(id string, start *linkv1.StartAgent, again bool) sprintNineConfig {
 		config := f.base(id, start)
-		if !again && startGoal(start) == goal {
+		if !again && openingGoal(start) == goal {
 			config.Turns = [][]sprintNineAction{{
 				nineMark("ready"), nineWait("go"), nineMark("calling"),
 				nineCall(sprintSevenCall{Tool: "start_worker", Result: "started", Arguments: sprintSevenStartArguments("builder", task, nil)}),

@@ -362,7 +362,7 @@ func TestBotIdentityG1VerifiedPush(t *testing.T) {
 	f.connectApp(t)
 	const goal = "Publish the bot worker's changes"
 	f.setTurns(func(start *linkv1.StartAgent, again bool) [][]sprintNineAction {
-		if again || startGoal(start) != goal {
+		if again || openingGoal(start) != goal {
 			return nil
 		}
 		return [][]sprintNineAction{{restBStartWorker("bot-worker")}}
@@ -548,7 +548,7 @@ func TestBotIdentityG4OwnerSigning(t *testing.T) {
 		if again {
 			return nil
 		}
-		switch startGoal(start) {
+		switch openingGoal(start) {
 		case goal:
 			return [][]sprintNineAction{{restBStartWorker("unsigned-worker")}}
 		case "Merge the signed work":

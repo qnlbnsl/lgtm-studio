@@ -130,14 +130,17 @@ func playNative(dir string, args []string, input io.Reader, output io.Writer) er
 			_ = hook("UserPromptSubmit", map[string]string{"prompt": text})
 			record.Prompts = append(record.Prompts, text)
 			write()
-			nativeModeTurn(dir, session, clients["lgtm"], text)
+			// A first input holds the goal on its first line and the steps of the project's phase
+			// after it, in one paste. The fixture's script is the goal.
+			script, _, _ := strings.Cut(text, "\n")
+			nativeModeTurn(dir, session, clients["lgtm"], script)
 			if client := clients["lgtm"]; client != nil && !called && slices.Contains(record.Tools, "list_workers") {
 				called = true
 				record.Call = nativeCallTool(client, "list_workers")
 				write()
 			}
-			hooks.tools(text)
-			if text == "Ask a fixture screen question" {
+			hooks.tools(script)
+			if script == "Ask a fixture screen question" {
 				if err := display.ask(reader); err != nil {
 					return err
 				}

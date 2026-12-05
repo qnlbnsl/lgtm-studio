@@ -156,7 +156,7 @@ func TestStageTwoRestBProjectWorkflow(t *testing.T) {
 		if again {
 			return nil
 		}
-		switch startGoal(start) {
+		switch openingGoal(start) {
 		case goal:
 			return [][]sprintNineAction{{
 				nineWait("agreed"),

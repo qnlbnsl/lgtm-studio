@@ -122,12 +122,13 @@ func count(n int, one, many string) string {
 	return fmt.Sprintf("%d %s", n, many)
 }
 
-// FirstPrompt composes the first prompt of a new project's lead: the goal, a blank line, and the
-// message with the steps of the phase that the project entered, which StepsMessage composes. The
-// lead hears both in one input. The prompt is cut to MaxStepsMessageBytes, the limit of a start's
-// goal, on a character boundary, so a goal at that limit keeps all its text.
-func FirstPrompt(goal, steps string) string {
-	return cutText(goal+"\n\n"+steps, MaxStepsMessageBytes)
+// FirstPrompt composes the first input of a project's lead: the goal, a blank line, and the message
+// with the steps of the phase that the project is in, which StepsMessage composes. The lead hears
+// both in one input. Nothing is cut: it returns false when the whole input exceeds
+// MaxStepsMessageBytes, which is the limit of a start's goal, and the caller refuses the start.
+func FirstPrompt(goal, steps string) (string, bool) {
+	prompt := goal + "\n\n" + steps
+	return prompt, len(prompt) <= MaxStepsMessageBytes
 }
 
 // StepsMessage composes the message that brings a phase's steps to the lead: the heading, the

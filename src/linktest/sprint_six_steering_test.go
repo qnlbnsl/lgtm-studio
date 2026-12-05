@@ -137,10 +137,7 @@ func testSprintSixSteerAsTurnEnds(t *testing.T) {
 	if len(steers) != 1 || steers[0].text(t) != message || steers[0].params(t).Meta.Steering.IdleBehavior != "promptRequired" {
 		t.Fatal("The runner did not steer once with the option that asks for a prompt when no turn runs.")
 	}
-	var prompts []string
-	for _, frame := range sprintSixCalls(journal, "session/prompt") {
-		prompts = append(prompts, goalPart(frame.text(t)))
-	}
+	prompts := openingPrompts(t, journal)
 	if !slices.Equal(prompts, []string{goal, message}) {
 		t.Fatal("The late message was lost or written twice.")
 	}
@@ -191,10 +188,7 @@ func testSprintSixHeldWithoutSteering(t *testing.T) {
 	if sprintSixIndex(journal, "_session/steering") >= 0 {
 		t.Fatal("The runner called the steering method of a harness that does not offer it.")
 	}
-	var prompts []string
-	for _, frame := range sprintSixCalls(journal, "session/prompt") {
-		prompts = append(prompts, goalPart(frame.text(t)))
-	}
+	prompts := openingPrompts(t, journal)
 	if !slices.Equal(prompts, append([]string{goal}, messages...)) {
 		t.Fatal("The held messages were not written once each, in order, after the turn.")
 	}

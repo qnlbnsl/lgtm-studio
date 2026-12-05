@@ -31,7 +31,7 @@ func testSurvivalFirstCommit(t *testing.T, swap bool) {
 	f := newSprintNineFixture(t, lifecycleOptions{process: true})
 	f.plan9 = func(id string, start *linkv1.StartAgent, again bool) sprintNineConfig {
 		config := f.base(id, start)
-		if !again && strings.HasSuffix(startGoal(start), goal) {
+		if !again && strings.HasSuffix(openingGoal(start), goal) {
 			config.Turns = [][]sprintNineAction{{nineMark("working"), nineWait("go"), nineText("The first commit is made.")}}
 		}
 		return config

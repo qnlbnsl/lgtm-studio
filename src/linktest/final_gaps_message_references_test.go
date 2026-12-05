@@ -22,7 +22,7 @@ func TestFinalGapsMessageFileReferences(t *testing.T) {
 	f := newRestAFixture(t, true)
 	f.setPlan(func(_ int, id string, start *linkv1.StartAgent) sprintSevenConfig {
 		config := f.config(id)
-		if startGoal(start) == goal {
+		if openingGoal(start) == goal {
 			config.Turns = [][]sprintSevenAction{{
 				sevenCall(sprintSevenCall{Tool: "write_end_result", Result: "written", Arguments: map[string]any{
 					"statements": []any{map[string]any{"text": statement}},

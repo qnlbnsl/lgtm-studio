@@ -47,13 +47,14 @@ SELECT phase_id, workflow_sha256, end_result_agreed FROM project_stages WHERE pr
 	return s, err == nil, err
 }
 
-// EnterFirstPhase puts a new project into the first project phase of its effective workflow, keeps
-// a copy of that workflow, and returns the first prompt of the project's lead: its goal, then the
-// message with the steps of that phase, which a move into a phase sends too. A workflow without a
-// phase of the project leaves the project without a stage, and the prompt is the goal. It runs in
-// the write that creates the project, after the project's row and before its lead's first turn,
-// and that write holds the lock of the project's machine.
-func (b *Board) EnterFirstPhase(ctx context.Context, tx *store.Tx, projectID, goal string) (string, error) {
+// EnterFirstPhase puts a new project into the first project phase of its effective workflow and
+// keeps a copy of that workflow. It returns the message with the steps of that phase, which a move
+// into a phase sends too, so that the project's lead hears it after its goal in its first turn. A
+// workflow without a phase of the project leaves the project without a stage, and the message is
+// empty. It runs in the write that creates the project, after the project's row and before its
+// lead. It records no change of the feed: FirstStartQueued does, after the lead's start passed
+// every step that can refuse it, so a refused start publishes nothing.
+func (b *Board) EnterFirstPhase(ctx context.Context, tx *store.Tx, projectID string) (string, error) {
 	p, found, err := readProject(ctx, tx, projectID)
 	if err != nil {
 		return "", err
@@ -61,28 +62,99 @@ func (b *Board) EnterFirstPhase(ctx context.Context, tx *store.Tx, projectID, go
 	if !found {
 		return "", errors.New("the new project was not found")
 	}
+	first, steps, err := b.insertFirstPhase(ctx, tx, p, "The project entered ")
+	if err != nil || first == nil {
+		return "", err
+	}
+	return steps, nil
+}
+
+// insertFirstPhase stores a project's stage in the first project phase of its effective workflow
+// and returns that phase with the message of its steps under the heading's start and the phase's
+// name. It returns no phase when the workflow has none of the project.
+func (b *Board) insertFirstPhase(ctx context.Context, tx *store.Tx, p project, heading string) (*webv1.WorkflowPhase, string, error) {
 	effective, err := b.workflows.ForProject(ctx, tx, p.ID)
 	if err != nil {
-		return "", err
+		return nil, "", err
 	}
 	first := workflow.FirstPhase(effective.Workflow, webv1.PhaseScope_PHASE_SCOPE_PROJECT)
 	if first == nil {
-		return goal, nil
+		return nil, "", nil
 	}
 	sum, err := workflow.Keep(ctx, tx, effective)
 	if err != nil {
-		return "", err
+		return nil, "", err
 	}
 	if _, err := tx.Exec(ctx, `
 INSERT INTO project_stages (project_id, repository_id, phase_id, workflow_sha256) VALUES ($1, $2, $3, $4)`,
 		p.ID, p.RepositoryID, first.GetId(), sum); err != nil {
-		return "", err
+		return nil, "", err
+	}
+	return first, workflow.StepsMessage(effective.Workflow, first.GetId(), heading+first.GetName()+"."), nil
+}
+
+// FirstStartQueued runs in the write that creates a project, after its lead's first start was
+// queued and bound. It records the change of the project's stage for both watches of stages, and
+// the phase in which the start's opening turn counts, so the usage of that turn is booked to the
+// phase whose steps the lead read, also when the project moves before the start reports. A project
+// without a stage records nothing.
+func (b *Board) FirstStartQueued(ctx context.Context, tx *store.Tx, projectID, agentID, startID string, turn int64) error {
+	stage, found, err := readStage(ctx, tx, projectID)
+	if err != nil || !found {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `
+INSERT INTO opening_stages (start_id, agent_id, turn, phase_id) VALUES ($1, $2, $3, $4)`,
+		startID, agentID, turn, stage.PhaseID); err != nil {
+		return err
+	}
+	return recordStage(tx, projectID)
+}
+
+// stageOrLateEntry returns a project's stage. A project has its stage from the write that created
+// it, unless its workflow then had no phase of the project. This is the one case of a late entry:
+// when such a project's workflow has a project phase now, because its file changed, the project
+// enters that workflow's first project phase at its next Board write or owner's action, and its
+// lead hears the phase's steps, which it never heard. It returns found false while the workflow
+// still has no project phase. The write holds the lock of the project's machine.
+func (b *Board) stageOrLateEntry(ctx context.Context, tx *store.Tx, p project) (stageRow, bool, error) {
+	s, found, err := readStage(ctx, tx, p.ID)
+	if err != nil || found {
+		return s, found, err
+	}
+	first, steps, err := b.insertFirstPhase(ctx, tx, p, "The project entered ")
+	if err != nil || first == nil {
+		return s, false, err
 	}
 	if err := recordStage(tx, p.ID); err != nil {
+		return s, false, err
+	}
+	if err := b.tellProjectLead(ctx, tx, p, steps); err != nil {
+		return s, false, err
+	}
+	return readStage(ctx, tx, p.ID)
+}
+
+// OpeningSteps returns the message with the steps of the phase that the agent's project is in now,
+// from the project's kept workflow, when the agent is the lead of the project and the project has a
+// stage. A lead that opens a fresh session hears it after its goal in its first input. It is empty
+// for any other agent and for a project without a stage.
+func (b *Board) OpeningSteps(ctx context.Context, tx *store.Tx, agentID string) (string, error) {
+	var stage stageRow
+	err := tx.QueryRow(ctx, `
+SELECT s.phase_id, s.workflow_sha256 FROM projects p JOIN project_stages s ON s.project_id = p.id
+WHERE p.lead_agent_id = $1`, agentID).Scan(&stage.PhaseID, &stage.Workflow)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
 		return "", err
 	}
-	steps := workflow.StepsMessage(effective.Workflow, first.GetId(), "The project entered "+first.GetName()+".")
-	return workflow.FirstPrompt(goal, steps), nil
+	w, err := workflow.Kept(ctx, tx, stage.Workflow)
+	if err != nil {
+		return "", err
+	}
+	return workflow.StepsMessage(w, stage.PhaseID, "The project is in "+phaseName(workflow.Phase(w, stage.PhaseID), stage.PhaseID)+"."), nil
 }
 
 // recordStage records a change of a project's stage for both watches of stages.
@@ -177,7 +249,7 @@ func (b *Board) MoveProject(ctx context.Context, tx *store.Tx, callerID string, 
 	if err := checkOutput(req.GetOutput(), req.OutputUrl); err != nil {
 		return nil, err
 	}
-	stage, found, err := readStage(ctx, tx, p.ID)
+	stage, found, err := b.stageOrLateEntry(ctx, tx, p)
 	if err != nil {
 		return nil, err
 	}
@@ -242,7 +314,7 @@ func (b *Board) ownerMoveProject(ctx context.Context, tx *store.Tx, projectID, t
 	if !found {
 		return "", notFound
 	}
-	stage, found, err := readStage(ctx, tx, p.ID)
+	stage, found, err := b.stageOrLateEntry(ctx, tx, p)
 	if err != nil {
 		return "", err
 	}

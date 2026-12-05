@@ -272,7 +272,7 @@ func TestStageTwoRestF3TriggersAndAgents(t *testing.T) {
 			config.Turns = [][]sprintSevenAction{{
 				sevenCall(sprintSevenCall{Tool: "merge_project", Result: "merge", ArgumentsFile: "merge-args"}),
 				sevenText("the repository agent merged the project")}}
-		case startGoal(start) == leadGoal:
+		case openingGoal(start) == leadGoal:
 			config.Turns = [][]sprintSevenAction{{
 				sevenCall(sprintSevenCall{Tool: "run_action", Result: "run-action", ArgumentsFile: "run-action-args"}),
 				sevenText("the lead queued the check")}}
@@ -447,7 +447,7 @@ func TestStageTwoRestF5MergeEvidence(t *testing.T) {
 		switch {
 		case start.GetToolSet() == linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY:
 			config.Turns = [][]sprintSevenAction{{call("merge_project", "merge"), sevenText("the repository agent asked for the merge")}}
-		case startGoal(start) == leadGoal:
+		case openingGoal(start) == leadGoal:
 			config.Turns = [][]sprintSevenAction{{
 				sevenWait(partThreeAAgreed),
 				sevenCall(sprintSevenCall{Tool: "plan_sprint", Result: "plan", Arguments: map[string]any{

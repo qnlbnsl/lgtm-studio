@@ -120,7 +120,7 @@ func testSprintSevenStartWorker(t *testing.T) {
 		t.Fatal("The worker's start did not share the claim of its lead's folder.")
 	}
 	if start.GetPermissionLevel() != linkv1.PermissionLevel_PERMISSION_LEVEL_AUTOMATIC_REVIEW ||
-		start.GetModelId() != "fixture-model" || start.GetEffortId() != "high" || startGoal(start) != sprintSevenTask {
+		start.GetModelId() != "fixture-model" || start.GetEffortId() != "high" || start.GetGoal() != sprintSevenTask {
 		t.Fatal("The worker's start did not carry the chosen level, model, effort and task.")
 	}
 	if len(start.GetInstructionsSha256()) != 32 || len(leadAgentStart.GetInstructionsSha256()) != 32 ||
