@@ -20,6 +20,7 @@ import (
 //
 //   - A lead may allow a request only when its own effective level would let it do the same action
 //     without asking (leadLevelAllows), and no denying rule of the project matches the request.
+//     The subject must be whole (wholeSubject), so that every denying rule can be tested.
 //   - A lead may always deny a request of the actions Read, Edit, Execute, Fetch and Tool.
 //   - A question, and a request of the action Mode, Sandbox or personal file, stay with the owner.
 //   - An answer counts once and makes no standing rule. The first answer of the lead or of the
@@ -40,6 +41,8 @@ const (
 	leadAboveLevel
 	// leadRuleDenies: a denying rule of the project matches the request.
 	leadRuleDenies
+	// leadSubjectIncomplete: the subject was shortened or could not be read, so no rule can be tested.
+	leadSubjectIncomplete
 )
 
 func (a leadAllow) ok() bool { return a == leadMayAllowIt }
@@ -94,6 +97,11 @@ func judgeLead(request stored, level webv1.PermissionLevel, rules []rule) (leadA
 	s, err := request.subject()
 	if err != nil {
 		return 0, err
+	}
+	// A denying rule of the owner must be tested before a lead allows, so a subject that the server
+	// cannot test in full stays with the owner. Review finding 1 of issue 1904.
+	if !wholeSubject(s) {
+		return leadSubjectIncomplete, nil
 	}
 	if !leadLevelAllows(s, level) {
 		return leadAboveLevel, nil
@@ -262,6 +270,9 @@ func (s *Service) checkLeadAllow(ctx context.Context, tx *store.Tx, leadID strin
 	case judged == leadRuleDenies:
 		return leadRefusal(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_REQUEST_FOR_OWNER,
 			"A rule of the project denies this request, so only the owner can allow it. You may deny it.")
+	case judged == leadSubjectIncomplete:
+		return leadRefusal(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_REQUEST_FOR_OWNER,
+			"The request's subject was shortened, so the rules of the project cannot be tested against it, and only the owner can allow it. You may deny it.")
 	case !judged.ok():
 		return leadRefusal(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_REQUEST_FOR_OWNER,
 			"Your own level would ask before this, so only the owner can allow it. You may deny it.")

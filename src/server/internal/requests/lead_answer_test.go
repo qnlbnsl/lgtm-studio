@@ -277,3 +277,32 @@ func TestFirstAnswerWins(t *testing.T) {
 		t.Errorf("The race queued %d commands for %d requests, want one each.", got, count)
 	}
 }
+
+// TestLeadAllowNeedsTheWholeSubject checks review finding 1 of issue 1904: a lead's allow is tested
+// against the owner's denying rules on the whole subject. A whole command whose preview alone was
+// shortened is still tested, and a subject that the server cannot test in full leaves the allow
+// with the owner.
+func TestLeadAllowNeedsTheWholeSubject(t *testing.T) {
+	full := webv1.PermissionLevel_PERMISSION_LEVEL_FULL_ACCESS
+	deny := []rule{{allow: false, action: actionExecute, kind: matchCommand, text: "make release"}}
+	longPreview := command("make release").Permission
+	longPreview.Preview, longPreview.Cut = "a shortened preview", true
+	if got, _ := judgeLead(leadRequest(t, longPreview), full, deny); got != leadRuleDenies {
+		t.Errorf("A whole command with a shortened preview is judged %d, want the denying rule to win.", got)
+	}
+	incomplete := map[string]*linkv1.PermissionAsked{
+		"unresolved files": {Action: linkv1.RequestAction_REQUEST_ACTION_READ, Subject: &linkv1.PermissionAsked_Files{
+			Files: &linkv1.RequestFiles{Paths: []string{checkout + "/a.go"}, Unresolved: true}}},
+		"no files": {Action: linkv1.RequestAction_REQUEST_ACTION_EDIT},
+		"a shortened command": {Action: linkv1.RequestAction_REQUEST_ACTION_EXECUTE, SubjectCut: true, Cut: true,
+			Subject: &linkv1.PermissionAsked_Command{Command: "make release"}},
+		"no command":   {Action: linkv1.RequestAction_REQUEST_ACTION_EXECUTE},
+		"no host":      {Action: linkv1.RequestAction_REQUEST_ACTION_FETCH},
+		"no tool name": {Action: linkv1.RequestAction_REQUEST_ACTION_TOOL, Subject: &linkv1.PermissionAsked_Tool{Tool: &linkv1.RequestTool{Server: "s"}}},
+	}
+	for name, permission := range incomplete {
+		if got, _ := judgeLead(leadRequest(t, permission), full, nil); got != leadSubjectIncomplete {
+			t.Errorf("A request with %s is judged %d for a lead at Full access, want the allow to stay with the owner.", name, got)
+		}
+	}
+}

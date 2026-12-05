@@ -815,7 +815,7 @@ export declare type PermissionAsked = Message<"lgtm.v1.PermissionAsked"> & {
   preview: string;
 
   /**
-   * True when a text or a list above was shortened.
+   * True when a text or a list above was shortened, for display.
    *
    * @generated from field: bool cut = 9;
    */
@@ -827,6 +827,15 @@ export declare type PermissionAsked = Message<"lgtm.v1.PermissionAsked"> & {
    * @generated from field: repeated lgtm.v1.RequestChoice choices = 10;
    */
   choices: RequestChoice[];
+
+  /**
+   * True when the subject above is not whole: the command, the host or the tool's name was
+   * shortened. No rule is tested against such a subject, and only the owner allows it. A list of
+   * files that is not whole is marked unresolved instead. Issue 1904.
+   *
+   * @generated from field: bool subject_cut = 11;
+   */
+  subjectCut: boolean;
 };
 
 /**
