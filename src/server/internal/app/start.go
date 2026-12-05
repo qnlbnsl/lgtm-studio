@@ -387,13 +387,10 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	// A lead hears of every change of its workers in a notice, stored in the write of the change.
 	// The Board part hears of each change too, so a task shows whether its holder ended.
 	notices := teams.NewNotices(agentService)
+	agentService.RegisterWaitNotices(teams.WaitNotice)
 	agentService.RegisterWorkerChanges(func(ctx context.Context, tx *store.Tx, change agents.WorkerChange) error {
 		if err := notices.WorkerChanged(ctx, tx, change); err != nil {
 			return err
-		}
-		if change.Kind == agents.WorkerWaiting {
-			// A wait changes no task.
-			return nil
 		}
 		return board.WorkerChanged(ctx, tx, change.WorkerID, change.Kind == agents.WorkerEnded)
 	})

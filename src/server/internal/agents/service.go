@@ -55,6 +55,8 @@ type Service struct {
 	limits        Limits
 	// workerChanges hears every change of a worker, for the lead's notices.
 	workerChanges WorkerChangeFunc
+	// waitNotices composes the notice of a lead's waiting workers, which the sweep delivers.
+	waitNotices WaitNoticeFunc
 	// roles composes the role instructions of each start. Without it a start carries none.
 	roles *roles.Library
 	// accountUsage reads an account's usage for a worker's start. Without it nothing is excluded.

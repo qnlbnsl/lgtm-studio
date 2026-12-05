@@ -262,35 +262,77 @@ ORDER BY n.id`, machineID, leadID)
 			blocked[notice.LeadID] = true
 			continue
 		}
-		origin := MessageOrigin{Kind: threadMessageOrigins[notice.Origin], AgentID: notice.WorkerID}
-		delivered, err := s.DeliverMessage(ctx, tx, machineID, notice.LeadID, origin, notice.Text)
-		switch {
-		case noticeWaits(err):
+		done, err := s.deliverNotice(ctx, tx, machineID, notice)
+		if err != nil {
+			return err
+		}
+		if !done {
 			blocked[notice.LeadID] = true
 			continue
-		case errors.Is(err, errActionNoAgent), errors.Is(err, errMessageInvalid):
-			// No lead can ever receive it, so it is dropped.
-		case err != nil:
-			return err
-		default:
-			// A delivered wake keeps its post's identifier.
-			if err := markMessageItem(ctx, tx, notice.LeadID, delivered.Item, nil, notice.PostID); err != nil {
-				return err
-			}
-			// A notice to an idle lead began a turn of its own, which the server knows at once.
-			if delivered.Turn == delivered.Item {
-				if _, err := tx.Exec(ctx, `
-UPDATE thread_items SET delivery = 'began_turn' WHERE agent_id = $1 AND number = $2`,
-					notice.LeadID, int64(delivered.Item)); err != nil {
-					return err
-				}
-			}
 		}
 		if _, err := tx.Exec(ctx, "DELETE FROM agent_waiting_notices WHERE id = $1", notice.ID); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// deliverNotice delivers one notice to its lead. It reports false when the lead cannot receive it
+// now, and true when the notice is done: delivered, or dropped because no lead can ever receive
+// it. The caller's write holds the lock of the machine.
+func (s *Service) deliverNotice(ctx context.Context, tx *store.Tx, machineID string, notice waitingNotice) (bool, error) {
+	origin := MessageOrigin{Kind: threadMessageOrigins[notice.Origin], AgentID: notice.WorkerID}
+	delivered, err := s.DeliverMessage(ctx, tx, machineID, notice.LeadID, origin, notice.Text)
+	switch {
+	case noticeWaits(err):
+		return false, nil
+	case errors.Is(err, errActionNoAgent), errors.Is(err, errMessageInvalid):
+		// No lead can ever receive it, so it is dropped.
+		return true, nil
+	case err != nil:
+		return false, err
+	}
+	// A delivered wake keeps its post's identifier.
+	if err := markMessageItem(ctx, tx, notice.LeadID, delivered.Item, nil, notice.PostID); err != nil {
+		return false, err
+	}
+	// A notice to an idle lead began a turn of its own, which the server knows at once.
+	if delivered.Turn == delivered.Item {
+		if _, err := tx.Exec(ctx, `
+UPDATE thread_items SET delivery = 'began_turn' WHERE agent_id = $1 AND number = $2`,
+			notice.LeadID, int64(delivered.Item)); err != nil {
+			return false, err
+		}
+	}
+	return true, nil
+}
+
+// deliverNoticeNow delivers a notice that is not stored in the queue of waiting notices, and
+// reports whether it is done. It is not delivered while a stored notice of the lead still waits,
+// so that the notices reach the lead in order, while the lead belongs to an older run of the
+// machine, or while the machine is not held. Issue 1904.
+func (s *Service) deliverNoticeNow(ctx context.Context, tx *store.Tx, machineID string, notice waitingNotice) (bool, error) {
+	var waits bool
+	err := tx.QueryRow(ctx, `
+SELECT EXISTS (SELECT FROM agent_waiting_notices WHERE lead_id = $1) OR EXISTS (
+    SELECT FROM agents a
+    JOIN link_runs r ON r.machine_id = $2 AND r.run_id = a.run_id
+    JOIN link_machines m ON m.machine_id = $2
+    WHERE a.id = $1 AND a.run_id IS DISTINCT FROM m.admitted_run_id)`, notice.LeadID, machineID).Scan(&waits)
+	if err != nil || waits {
+		return false, err
+	}
+	machine, err := s.registry.Get(ctx, tx, machineID)
+	if errors.Is(err, machines.ErrNoMachine) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if held, err := s.actionMachineHeld(ctx, tx, machine); err != nil || !held {
+		return false, err
+	}
+	return s.deliverNotice(ctx, tx, machineID, notice)
 }
 
 // noticeWaits reports whether DeliverMessage refused a notice only for now. Each of these
