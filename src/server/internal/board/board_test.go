@@ -48,10 +48,13 @@ func newFixture(t *testing.T) *fixture {
 	f.write("The stand-in tables could not be made", func(ctx context.Context, tx *store.Tx) error {
 		_, err := tx.Exec(ctx, `
 CREATE TABLE projects (id text PRIMARY KEY, repository_id text NOT NULL, machine_id text NOT NULL, lead_agent_id text NOT NULL,
-    goal text NOT NULL DEFAULT 'The goal of the project.', deleted boolean NOT NULL DEFAULT false);
+    goal text NOT NULL DEFAULT 'The goal of the project.', deleted boolean NOT NULL DEFAULT false, code text NOT NULL);
+CREATE TABLE repositories (id text PRIMARY KEY, letters text NOT NULL);
 CREATE TABLE agents (id text PRIMARY KEY, project_id text NOT NULL, machine_id text NOT NULL, name text NOT NULL,
     role text NOT NULL, started_by_agent_id text, harness text NOT NULL, model_id text, effort_id text, state text NOT NULL);
-INSERT INTO projects VALUES ('p1', 'r1', 'm1', 'lead-1'), ('p2', 'r2', 'm1', 'lead-2');
+INSERT INTO repositories VALUES ('r1', 'HT'), ('r2', 'LS');
+INSERT INTO projects (id, repository_id, machine_id, lead_agent_id, code)
+VALUES ('p1', 'r1', 'm1', 'lead-1', 'B03'), ('p2', 'r2', 'm1', 'lead-2', 'A01');
 INSERT INTO agents VALUES
     ('lead-1', 'p1', 'm1', 'Project lead', 'lead', NULL, 'claude-code', 'opus', 'high', 'idle'),
     ('lead-2', 'p2', 'm1', 'Project lead', 'lead', NULL, 'claude-code', 'opus', 'high', 'idle'),
@@ -206,6 +209,20 @@ func lastEvent(task *webv1.Task) *webv1.TaskEvent {
 		return nil
 	}
 	return task.GetHistory()[len(task.GetHistory())-1]
+}
+
+func TestWorkRecordsCarryProjectIdentifiers(t *testing.T) {
+	f := newFixture(t)
+	sprint := f.plan(lead, "Work")
+	refs := f.add(sprint.GetSprintId(), build("the first task", []string{"first.go"}))
+	list := f.sprints("p1")
+	if len(list) != 1 || list[0].GetProjectCode() != "B03" || list[0].GetRepositoryLetters() != "HT" {
+		t.Fatalf("The sprint list does not identify project HT-B03. %v", list)
+	}
+	task := f.task(refs[0].GetTaskId())
+	if task.GetProjectCode() != "B03" || task.GetRepositoryLetters() != "HT" {
+		t.Fatalf("The saved task does not identify project HT-B03. %v", task)
+	}
 }
 
 // LA1 and LA2: a lead plans a sprint with three tasks, one depending on another. The sprint starts

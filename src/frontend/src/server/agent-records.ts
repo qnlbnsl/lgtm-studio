@@ -186,7 +186,7 @@ export function projectAgentRecords(s: State): void {
     projects.push({
       id: project.id, repo: repo.id, lead: lead.id, machine: project.clientId, name: project.name,
       goal: project.goal, branch: project.branch ?? '', stage: 'Define', assignment: { state: '', rows: {} },
-      folder: folder?.resolvedPath ?? '', prefix: '', phase: '', createdAt: 0,
+      folder: folder?.resolvedPath ?? '', prefix: project.code, phase: '', createdAt: 0,
       ...(project.archived && { archived: true }),
     });
     agents.push(displayAgent(lead, 'project-lead'));

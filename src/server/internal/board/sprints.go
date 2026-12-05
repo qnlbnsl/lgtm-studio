@@ -597,18 +597,19 @@ func (b *Board) ownerRankSprint(ctx context.Context, tx *store.Tx, sprintID stri
 const sprintSelect = `
 SELECT s.id, s.project_id, s.number, s.name, s.goal, s.epic, s.priority, s.phase_id, s.lane, s.rank,
     s.depends_on, s.plan, s.plan_path, s.workflow_sha256, s.created_at, s.phase_entered_at, s.fix, s.fix_reason,
-    s.statements,
+    s.statements, p.code, r.letters,
     count(t.id) FILTER (WHERE t.state = 'queued'), count(t.id) FILTER (WHERE t.state = 'claimed'),
     count(t.id) FILTER (WHERE t.state = 'review'), count(t.id) FILTER (WHERE t.state = 'blocked'),
     count(t.id) FILTER (WHERE t.state = 'done'), count(t.id) FILTER (WHERE t.state = 'dropped'),
     coalesce(sum(t.points) FILTER (WHERE t.state <> 'dropped'), 0),
     coalesce(sum(t.points) FILTER (WHERE t.state = 'done'), 0)
 FROM sprints s JOIN projects p ON p.id = s.project_id AND NOT p.deleted
+JOIN repositories r ON r.id = p.repository_id
 LEFT JOIN tasks t ON t.sprint_id = s.id`
 
 // listSprints reads the sprints that match a condition on s, with their outputs and next moves.
 func listSprints(ctx context.Context, q querier, where string, args ...any) ([]*webv1.Sprint, error) {
-	rows, err := q.Query(ctx, sprintSelect+" WHERE "+where+" GROUP BY s.id ORDER BY s.lane, s.rank, s.number", args...)
+	rows, err := q.Query(ctx, sprintSelect+" WHERE "+where+" GROUP BY s.id, p.code, r.letters ORDER BY s.lane, s.rank, s.number", args...)
 	if err != nil {
 		return nil, err
 	}
@@ -620,7 +621,7 @@ func listSprints(ctx context.Context, q querier, where string, args ...any) ([]*
 		var statements []int32
 		err := row.Scan(&s.Id, &s.ProjectId, &number, &s.Name, &s.Goal, &s.Epic, &priority, &s.PhaseId, &lane, &s.Rank,
 			&s.DependsOnSprintIds, &s.Plan, &s.PlanPath, &s.WorkflowSha256, &created, &entered, &s.Fix, &s.FixReason,
-			&statements, &counts.Queued, &counts.Claimed, &counts.Review, &counts.Blocked, &counts.Done, &counts.Dropped,
+			&statements, &s.ProjectCode, &s.RepositoryLetters, &counts.Queued, &counts.Claimed, &counts.Review, &counts.Blocked, &counts.Done, &counts.Dropped,
 			&s.PointsTotal, &s.PointsDone)
 		s.Number, s.Label = uint32(number), strconv.Itoa(int(number))
 		s.Priority, s.Lane = webv1.SprintPriority(priority), webv1.SprintLane(lane)

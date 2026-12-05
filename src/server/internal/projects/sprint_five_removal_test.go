@@ -316,7 +316,7 @@ func testRemovalAgainstLateCreation(t *testing.T, reportFirst bool) {
 		}
 		requireRepositoryFolder(t, reply.GetFolder(), f.machine, op.resolved())
 		requireProjectWatchRecord(t, reply.GetRepository(), &webv1.Repository{
-			Id: reply.GetRepository().GetId(), Name: op.call.name, MainBranch: "main",
+			Id: reply.GetRepository().GetId(), Name: op.call.name, MainBranch: "main", Letters: "NR",
 			Folders: []*webv1.RepositoryFolder{reply.GetFolder()},
 		})
 		f.requireCreationReceipt(t, op)

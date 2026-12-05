@@ -1,6 +1,7 @@
 // The project board, sprint and task pages, the team page, and the repository page.
 import { useState, useRef, useEffect } from 'preact/hooks';
 import { timestampMs } from '@bufbuild/protobuf/wkt';
+import { sampleTaskLabel } from '@lgtm/mock-server/identifiers';
 import { Icon, cx, href, go, swap, useQuery, useMedia, ago, clock, dayLabel, useNow, plural, update, uid, useKey, store, DAY, live } from '../lib';
 import {
   STAGES, PHASES, COLUMNS, PRIORITIES, TASK_STATES, sprintsOf, epicsOf, tasksOfSprint, tasksOfTeam, teamOf, teamName, teamsOf, agentOf, agentsOfTeam, agentsOfProject,
@@ -15,7 +16,7 @@ import { ProjectTable } from './home';
 import { AgentChanges } from './git';
 import type { ComponentChildren, JSX, TargetedDragEvent, TargetedKeyboardEvent } from 'preact';
 import type { LaneNeed } from '../data';
-import { taskPath, nextLabel } from '../data';
+import { taskPath } from '../data';
 import type { Agent, Id, Project, Repo, Route, Sprint, State, Task, TaskEvent, Team } from '../types';
 import { t as tx } from '../texts';
 import * as work from '../server/work-records';
@@ -492,7 +493,9 @@ export function SprintPage({ s, project, sprintId, tab, task }: { s: State; proj
   const add = async (e: Event) => { e.preventDefault(); if (!title.trim()) return;
     if (live.on) { const reply = await board.addTask(project, sp, title); if (reply) { setTitle(''); setAdding(false); } return; }
     update((st) => {
-      st.tasks.push({ id: uid('t'), project: project.id, label: nextLabel(st, project), title: title.trim(), sprint: sp.id, team: sp.team, owner: null, state: 'queue', points: 2, files: [], history: [{ ts: Date.now(), who: 'owner', text: 'You added this task. The project lead was told.' }] }); });
+      const labels = [...st.sprints, ...st.tasks].filter((work) => work.project === project.id).map((work) => work.label);
+      const label = sampleTaskLabel(repoOf(st, project).prefix, project.prefix, labels);
+      st.tasks.push({ id: uid('t'), project: project.id, label, title: title.trim(), sprint: sp.id, team: sp.team, owner: null, state: 'queue', points: 2, files: [], history: [{ ts: Date.now(), who: 'owner', text: 'You added this task. The project lead was told.' }] }); });
     act.toast(tx('project.sprint_page.task_added_the_project_lead_was')); setTitle(''); setAdding(false); };
   // The tabs. Requests is there only while a request waits, and it opens first. Otherwise Tasks opens, or Plan when there is a plan and no task.
   const tabs = ([reqs.length > 0 && ['requests', 'Requests', reqs.length], ['tasks', 'Tasks', null], ['plan', 'Plan', null]] as (false | [string, string, number | null])[]).filter((x): x is [string, string, number | null] => !!x);

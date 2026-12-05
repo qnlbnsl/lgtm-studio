@@ -1561,9 +1561,13 @@ type Sprint struct {
 	// The reason of a fix sprint. Absent for another sprint.
 	FixReason *string `protobuf:"bytes,25,opt,name=fix_reason,json=fixReason,proto3,oneof" json:"fix_reason,omitempty"`
 	// Each move out of the current phase, with whether its gate is met.
-	NextMoves     []*GateState `protobuf:"bytes,26,rep,name=next_moves,json=nextMoves,proto3" json:"next_moves,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	NextMoves []*GateState `protobuf:"bytes,26,rep,name=next_moves,json=nextMoves,proto3" json:"next_moves,omitempty"`
+	// The permanent code of the sprint's project.
+	ProjectCode string `protobuf:"bytes,27,opt,name=project_code,json=projectCode,proto3" json:"project_code,omitempty"`
+	// The permanent letters of the sprint's repository.
+	RepositoryLetters string `protobuf:"bytes,28,opt,name=repository_letters,json=repositoryLetters,proto3" json:"repository_letters,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *Sprint) Reset() {
@@ -1776,6 +1780,20 @@ func (x *Sprint) GetNextMoves() []*GateState {
 		return x.NextMoves
 	}
 	return nil
+}
+
+func (x *Sprint) GetProjectCode() string {
+	if x != nil {
+		return x.ProjectCode
+	}
+	return ""
+}
+
+func (x *Sprint) GetRepositoryLetters() string {
+	if x != nil {
+		return x.RepositoryLetters
+	}
+	return ""
 }
 
 // PhaseOutput is the output that a move carried.
@@ -2319,9 +2337,13 @@ type Task struct {
 	// The round of a review task of a round. Absent otherwise.
 	Round *uint32 `protobuf:"varint,34,opt,name=round,proto3,oneof" json:"round,omitempty"`
 	// The test run that let the task complete. Absent otherwise. Stage 2, part 11.
-	TestRunId     *string `protobuf:"bytes,35,opt,name=test_run_id,json=testRunId,proto3,oneof" json:"test_run_id,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	TestRunId *string `protobuf:"bytes,35,opt,name=test_run_id,json=testRunId,proto3,oneof" json:"test_run_id,omitempty"`
+	// The permanent code of the task's project.
+	ProjectCode string `protobuf:"bytes,36,opt,name=project_code,json=projectCode,proto3" json:"project_code,omitempty"`
+	// The permanent letters of the task's repository.
+	RepositoryLetters string `protobuf:"bytes,37,opt,name=repository_letters,json=repositoryLetters,proto3" json:"repository_letters,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *Task) Reset() {
@@ -2595,6 +2617,20 @@ func (x *Task) GetRound() uint32 {
 func (x *Task) GetTestRunId() string {
 	if x != nil && x.TestRunId != nil {
 		return *x.TestRunId
+	}
+	return ""
+}
+
+func (x *Task) GetProjectCode() string {
+	if x != nil {
+		return x.ProjectCode
+	}
+	return ""
+}
+
+func (x *Task) GetRepositoryLetters() string {
+	if x != nil {
+		return x.RepositoryLetters
 	}
 	return ""
 }
@@ -7504,7 +7540,7 @@ const file_lgtm_v1_work_proto_rawDesc = "" +
 	"\x06change\"7\n" +
 	"\n" +
 	"SprintList\x12)\n" +
-	"\asprints\x18\x01 \x03(\v2\x0f.lgtm.v1.SprintR\asprints\"\xb8\a\n" +
+	"\asprints\x18\x01 \x03(\v2\x0f.lgtm.v1.SprintR\asprints\"\x8a\b\n" +
 	"\x06Sprint\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
 	"\n" +
@@ -7540,7 +7576,9 @@ const file_lgtm_v1_work_proto_rawDesc = "" +
 	"\n" +
 	"fix_reason\x18\x19 \x01(\tH\x02R\tfixReason\x88\x01\x01\x121\n" +
 	"\n" +
-	"next_moves\x18\x1a \x03(\v2\x12.lgtm.v1.GateStateR\tnextMovesB\a\n" +
+	"next_moves\x18\x1a \x03(\v2\x12.lgtm.v1.GateStateR\tnextMoves\x12!\n" +
+	"\fproject_code\x18\x1b \x01(\tR\vprojectCode\x12-\n" +
+	"\x12repository_letters\x18\x1c \x01(\tR\x11repositoryLettersB\a\n" +
 	"\x05_epicB\f\n" +
 	"\n" +
 	"_plan_pathB\r\n" +
@@ -7578,8 +7616,7 @@ const file_lgtm_v1_work_proto_rawDesc = "" +
 	"\bposition\x18\x04 \x01(\v2\x15.lgtm.v1.FeedPositionR\bpositionB\b\n" +
 	"\x06change\"/\n" +
 	"\bTaskList\x12#\n" +
-	"\x05tasks\x18\x01 \x03(\v2\r.lgtm.v1.TaskR\x05tasks\"\xf5\n" +
-	"\n" +
+	"\x05tasks\x18\x01 \x03(\v2\r.lgtm.v1.TaskR\x05tasks\"\xc7\v\n" +
 	"\x04Task\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
 	"\n" +
@@ -7621,7 +7658,9 @@ const file_lgtm_v1_work_proto_rawDesc = "" +
 	"\tseries_id\x18! \x01(\tH\bR\bseriesId\x88\x01\x01\x12\x19\n" +
 	"\x05round\x18\" \x01(\rH\tR\x05round\x88\x01\x01\x12#\n" +
 	"\vtest_run_id\x18# \x01(\tH\n" +
-	"R\ttestRunId\x88\x01\x01B\x0f\n" +
+	"R\ttestRunId\x88\x01\x01\x12!\n" +
+	"\fproject_code\x18$ \x01(\tR\vprojectCode\x12-\n" +
+	"\x12repository_letters\x18% \x01(\tR\x11repositoryLettersB\x0f\n" +
 	"\r_plan_sectionB\x12\n" +
 	"\x10_holder_agent_idB\n" +
 	"\n" +

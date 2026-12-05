@@ -15,6 +15,7 @@ import { ProjectService, type WatchRepositoriesResponse } from '@lgtm/api/projec
 import { SessionService, SignInResult } from '@lgtm/api/session';
 import { WorkService } from '@lgtm/api/work';
 import { registerBoard } from './board.ts';
+import { sampleProjects, sampleRepositories as identifierRepositories } from './identifiers.ts';
 import { PLACEHOLDER_FACTS, PLACEHOLDER_MAP, PLACEHOLDER_PRODUCT, sampleClients, sampleJoiner, samplePreviews, sampleRepositories } from './sample.ts';
 
 export interface EngineOptions {
@@ -257,6 +258,14 @@ export function createEngine(options: EngineOptions = {}) {
         for (const watcher of repositoryWatchers) watcher({ case: 'removedId', value: req.repositoryId });
         return {};
       },
+    });
+    if (!options.repositoryMode) router.rpc(ProjectService.method.watchRepositories, async function* (_req, ctx) {
+      needSession(ctx);
+      yield { change: { case: 'all', value: { repositories: Object.values(identifierRepositories) } } };
+    });
+    if (!options.repositoryMode) router.rpc(ProjectService.method.watchProjects, async function* (_req, ctx) {
+      needSession(ctx);
+      yield { change: { case: 'all', value: { projects: Object.values(sampleProjects) } } };
     });
 
     router.service(ClientService, {

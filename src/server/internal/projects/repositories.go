@@ -48,7 +48,7 @@ VALUES ($1, $2, $3, $4, $5, $6)`, id, facts.Name, facts.MainBranch, facts.Remote
 
 // repositoryColumns selects a repository with its set-up and its folders, one row per folder.
 const repositoryColumns = `
-SELECT r.id, r.name, r.main_branch, r.remote, r.first_commit, r.remote_omitted, r.tracked, r.clone_link,
+SELECT r.id, r.name, r.letters, r.main_branch, r.remote, r.first_commit, r.remote_omitted, r.tracked, r.clone_link,
        s.machine_id, s.state, s.failure, s.started_at,
        f.id, f.machine_id, f.resolved_path
 FROM repositories r
@@ -82,7 +82,7 @@ func queryRepositories(ctx context.Context, q machines.Querier, sql string, args
 		var setupMachine, setupState, setupFailure *string
 		var setupStarted *time.Time
 		var folderID, machineID, resolvedPath *string
-		err := rows.Scan(&repository.Id, &repository.Name, &repository.MainBranch, &repository.Remote,
+		err := rows.Scan(&repository.Id, &repository.Name, &repository.Letters, &repository.MainBranch, &repository.Remote,
 			&repository.FirstCommit, &repository.RemoteOmitted, &repository.Tracked, &repository.CloneLink,
 			&setupMachine, &setupState, &setupFailure, &setupStarted, &folderID, &machineID, &resolvedPath)
 		if err != nil {

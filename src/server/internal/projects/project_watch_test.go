@@ -92,6 +92,7 @@ func watchedProjectSeed(t *testing.T, name string) (*webv1.Project, *webv1.Repos
 		ClientId:     projectMigrationID(t),
 		LeadAgentId:  projectMigrationID(t),
 		Name:         name,
+		Code:         "A01",
 		Goal:         "  Read\tthe\nworkspace notes and preserve spacing.  ",
 	}, repository
 }
@@ -161,7 +162,7 @@ func TestWatchProjectsSnapshotAndChanges(t *testing.T) {
 			Id: created.GetProjectId(), RepositoryId: repositoryID, FolderId: folder.id,
 			ClientId: f.machine, LeadAgentId: created.GetLeadAgentId(), Name: "Track this project through branch reporting", Goal: request.Goal,
 			// From stage 1 a work project has the server's branch and a merge target from its creation.
-			Kind: webv1.ProjectKind_PROJECT_KIND_WORK, MergeTarget: "main",
+			Kind: webv1.ProjectKind_PROJECT_KIND_WORK, MergeTarget: "main", Code: "A01",
 			Branch: proto.String(wantProjectBranch("Track this project through branch reporting", created.GetProjectId())),
 		}
 		var createdAt uint64

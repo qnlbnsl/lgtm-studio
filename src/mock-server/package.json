@@ -6,7 +6,8 @@
   "description": "A server that holds sample data and answers the contract in src/contracts. The website is built against it.",
   "type": "module",
   "exports": {
-    "./engine": "./src/engine.ts"
+    "./engine": "./src/engine.ts",
+    "./identifiers": "./src/identifiers.ts"
   },
   "scripts": {
     "dev": "node --watch src/serve.ts",

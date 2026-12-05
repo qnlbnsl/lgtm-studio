@@ -63,7 +63,7 @@ export interface Repo {
   firstCommit?: string;
   folderRecords?: readonly RepoFolder[];
   /** The letters that start every identifier of the repository's sprints and tasks. */
-  prefix?: string;
+  prefix: string;
   description?: string; describedAt?: Ms; describedBy?: Id;
   /** The repository agent, which works in the main checkout. */
   agent?: Id;

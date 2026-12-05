@@ -750,7 +750,9 @@ type Repository struct {
 	// The set-up while it clones, or after it failed. Absent otherwise.
 	Setup *RepositorySetup `protobuf:"bytes,10,opt,name=setup,proto3,oneof" json:"setup,omitempty"`
 	// The repository's plan, in its order, at most 100 lines.
-	Plan          []*PlanGoal `protobuf:"bytes,11,rep,name=plan,proto3" json:"plan,omitempty"`
+	Plan []*PlanGoal `protobuf:"bytes,11,rep,name=plan,proto3" json:"plan,omitempty"`
+	// The permanent identifier letters assigned by the server, unique across repositories.
+	Letters       string `protobuf:"bytes,12,opt,name=letters,proto3" json:"letters,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -860,6 +862,13 @@ func (x *Repository) GetPlan() []*PlanGoal {
 		return x.Plan
 	}
 	return nil
+}
+
+func (x *Repository) GetLetters() string {
+	if x != nil {
+		return x.Letters
+	}
+	return ""
 }
 
 // RepositorySetup is the state of a set-up of a tracked repository.
@@ -1679,8 +1688,10 @@ type Project struct {
 	ReadOnlyFolders []string `protobuf:"bytes,16,rep,name=read_only_folders,json=readOnlyFolders,proto3" json:"read_only_folders,omitempty"`
 	// The machine's display name at removal. Absent while the machine is registered.
 	RemovedMachineName *string `protobuf:"bytes,17,opt,name=removed_machine_name,json=removedMachineName,proto3,oneof" json:"removed_machine_name,omitempty"`
-	unknownFields      protoimpl.UnknownFields
-	sizeCache          protoimpl.SizeCache
+	// The permanent code assigned by the server, unique within the repository.
+	Code          string `protobuf:"bytes,18,opt,name=code,proto3" json:"code,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Project) Reset() {
@@ -1828,6 +1839,13 @@ func (x *Project) GetReadOnlyFolders() []string {
 func (x *Project) GetRemovedMachineName() string {
 	if x != nil && x.RemovedMachineName != nil {
 		return *x.RemovedMachineName
+	}
+	return ""
+}
+
+func (x *Project) GetCode() string {
+	if x != nil {
+		return x.Code
 	}
 	return ""
 }
@@ -4053,7 +4071,7 @@ const file_lgtm_v1_projects_proto_rawDesc = "" +
 	"\bposition\x18\x04 \x01(\v2\x15.lgtm.v1.FeedPositionR\bpositionB\b\n" +
 	"\x06change\"I\n" +
 	"\x0eRepositoryList\x127\n" +
-	"\frepositories\x18\x01 \x03(\v2\x13.lgtm.v1.RepositoryR\frepositories\"\xc1\x03\n" +
+	"\frepositories\x18\x01 \x03(\v2\x13.lgtm.v1.RepositoryR\frepositories\"\xdb\x03\n" +
 	"\n" +
 	"Repository\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
@@ -4069,7 +4087,8 @@ const file_lgtm_v1_projects_proto_rawDesc = "" +
 	"clone_link\x18\t \x01(\tH\x02R\tcloneLink\x88\x01\x01\x123\n" +
 	"\x05setup\x18\n" +
 	" \x01(\v2\x18.lgtm.v1.RepositorySetupH\x03R\x05setup\x88\x01\x01\x12%\n" +
-	"\x04plan\x18\v \x03(\v2\x11.lgtm.v1.PlanGoalR\x04planB\t\n" +
+	"\x04plan\x18\v \x03(\v2\x11.lgtm.v1.PlanGoalR\x04plan\x12\x18\n" +
+	"\aletters\x18\f \x01(\tR\alettersB\t\n" +
 	"\a_remoteB\x0f\n" +
 	"\r_first_commitB\r\n" +
 	"\v_clone_linkB\b\n" +
@@ -4134,7 +4153,7 @@ const file_lgtm_v1_projects_proto_rawDesc = "" +
 	"\bposition\x18\x04 \x01(\v2\x15.lgtm.v1.FeedPositionR\bpositionB\b\n" +
 	"\x06change\";\n" +
 	"\vProjectList\x12,\n" +
-	"\bprojects\x18\x01 \x03(\v2\x10.lgtm.v1.ProjectR\bprojects\"\xc7\x05\n" +
+	"\bprojects\x18\x01 \x03(\v2\x10.lgtm.v1.ProjectR\bprojects\"\xdb\x05\n" +
 	"\aProject\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12#\n" +
 	"\rrepository_id\x18\x02 \x01(\tR\frepositoryId\x12\x1b\n" +
@@ -4154,7 +4173,8 @@ const file_lgtm_v1_projects_proto_rawDesc = "" +
 	"planGoalId\x88\x01\x01\x124\n" +
 	"\bsettings\x18\x0f \x01(\v2\x18.lgtm.v1.ProjectSettingsR\bsettings\x12*\n" +
 	"\x11read_only_folders\x18\x10 \x03(\tR\x0freadOnlyFolders\x125\n" +
-	"\x14removed_machine_name\x18\x11 \x01(\tH\x04R\x12removedMachineName\x88\x01\x01B\t\n" +
+	"\x14removed_machine_name\x18\x11 \x01(\tH\x04R\x12removedMachineName\x88\x01\x01\x12\x12\n" +
+	"\x04code\x18\x12 \x01(\tR\x04codeB\t\n" +
 	"\a_branchB\b\n" +
 	"\x06_mergeB\x16\n" +
 	"\x14_started_by_agent_idB\x0f\n" +

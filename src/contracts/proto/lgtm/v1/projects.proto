@@ -337,6 +337,8 @@ message Repository {
   optional RepositorySetup setup = 10;
   // The repository's plan, in its order, at most 100 lines.
   repeated PlanGoal plan = 11;
+  // The permanent identifier letters assigned by the server, unique across repositories.
+  string letters = 12;
 }
 
 // RepositorySetup is the state of a set-up of a tracked repository.
@@ -551,6 +553,8 @@ message Project {
   repeated string read_only_folders = 16;
   // The machine's display name at removal. Absent while the machine is registered.
   optional string removed_machine_name = 17;
+  // The permanent code assigned by the server, unique within the repository.
+  string code = 18;
 }
 
 // ProjectKind is whether a project is ordinary work or the repository's own project.

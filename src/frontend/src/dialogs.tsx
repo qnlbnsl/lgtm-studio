@@ -724,6 +724,7 @@ export function ProjectCode({ s, project }: { s: State; project: Project }) {
   const [error, setError] = useState('');
   useEffect(() => { setTarget(saved); }, [saved]);
   const work = record?.kind === ProjectKind.WORK;
+  const letters = byId(s.repos, project.repo)?.prefix;
   const none = <span class="muted">{tx('repositories.code.none')}</span>;
   const changed = target.trim() !== '' && target.trim() !== saved;
   const save = async () => {
@@ -747,6 +748,10 @@ export function ProjectCode({ s, project }: { s: State; project: Project }) {
       <dd class="mono" style="overflow-wrap:anywhere">{(work ? lead?.worktreePath : project.folder) || none}</dd>
       <dt>{tx('repositories.code.machine')}</dt>
       <dd>{byId(s.machines, project.machine)?.name || project.machine}</dd>
+      {letters && project.prefix && <>
+        <dt>{tx('service.project_settings.identifiers')}</dt>
+        <dd class="mono">{letters}-{project.prefix}</dd>
+      </>}
     </dl>
     {work && <form class="field" onSubmit={(e) => { e.preventDefault(); void save(); }}>
       <label for={'merge-target-' + project.id}>{tx('repositories.code.merge_into')}</label>
