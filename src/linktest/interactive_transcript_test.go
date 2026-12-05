@@ -36,7 +36,9 @@ func TestInteractiveLeadReportsBothTerminalTurns(t *testing.T) {
 	}
 	f.waitThread(t, id, "the answer to the keeper's prompt", func(items []*webv1.ThreadItem) bool {
 		return slices.ContainsFunc(items, func(item *webv1.ThreadItem) bool {
-			return item.GetTurn() == 1 && item.GetText() == "answer to "+goal
+			// The stand-in answers with its whole input, which for a new lead is the goal and then
+			// the steps of the project's first phase (issue 1894).
+			return item.GetTurn() == 1 && goalPart(item.GetText()) == "answer to "+goal
 		})
 	})
 	f.log.wait(t, 15*time.Second, "the lead to finish the keeper's turn", id, sprintFiveIdle)
@@ -86,7 +88,9 @@ func TestInteractiveLeadReportsBothTerminalTurns(t *testing.T) {
 	if got := scalar[int64](t, f.db, "SELECT last_answer_turn FROM agents WHERE id = $1", id); got != int64(turn) {
 		t.Fatalf("The last answer belongs to turn %d. Want %d.", got, turn)
 	}
-	if prompts := runModePrompts(t, f.scripts); !slices.Equal(prompts, []string{goal, owner}) {
-		t.Fatalf("The program read %q, want the goal and the owner's prompt.", prompts)
+	// The opening input is the goal and the steps of the first phase in one prompt.
+	prompts := runModePrompts(t, f.scripts)
+	if len(prompts) != 2 || goalPart(prompts[0]) != goal || prompts[0] == goal || prompts[1] != owner {
+		t.Fatalf("The program read %q, want the goal with the steps of its phase, and the owner's prompt.", prompts)
 	}
 }
