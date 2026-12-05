@@ -48,10 +48,10 @@ func (s *Service) compactAgent(ctx context.Context, tx *store.Tx, machineID stri
 			return 0, errActionStopping
 		}
 	}
-	if held, err := messagesHeld(ctx, tx, lead.agentID); err != nil {
+	if changing, err := modeChangeRuns(ctx, tx, lead.agentID); err != nil {
 		return 0, err
-	} else if held {
-		return 0, errControlBusy
+	} else if changing {
+		return 0, errModeChanging
 	}
 	if lead.state == "starting" {
 		return 0, errActionStarting

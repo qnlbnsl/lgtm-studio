@@ -317,7 +317,7 @@ func (s *Service) stopAgent(ctx context.Context, tx *store.Tx, machine machines.
 	if lead.final() {
 		return errActionEnded
 	}
-	c, err := readAgentControl(ctx, tx, lead.agentID)
+	c, err := readModeState(ctx, tx, lead.agentID)
 	if err != nil {
 		return err
 	}
@@ -329,7 +329,7 @@ func (s *Service) stopAgent(ctx context.Context, tx *store.Tx, machine machines.
 		return s.finishLeadState(ctx, tx, lead.agentID, "stopped", "", false, false, turn, webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_STOPPED, "")
 	}
 	if c.terminalID != nil {
-		if err := terminals.SetAgentOwner(ctx, tx, *c.terminalID, lead.agentID, -c.revision); err != nil {
+		if err := terminals.RevokeAgentInput(ctx, tx, *c.terminalID, lead.agentID); err != nil {
 			return err
 		}
 	}
@@ -406,8 +406,7 @@ func (s *Service) writeAgentAction(ctx context.Context, header http.Header, proc
 		FingerprintVersion: version, Fingerprints: map[int16][]byte{version: fingerprint},
 	}
 	isStop := procedure == lgtmv1connect.AgentServiceStopAgentProcedure
-	isHandoff := procedure == lgtmv1connect.AgentServiceTakeOverAgentProcedure ||
-		procedure == lgtmv1connect.AgentServiceGiveBackAgentProcedure
+	isModeChange := procedure == lgtmv1connect.AgentServiceChangeAgentRunModeProcedure
 	reply, err := s.store.WriteOnce(ctx, receipt, func(ctx context.Context, tx *store.Tx) ([]byte, error) {
 		var machineID string
 		err := tx.QueryRow(ctx, "SELECT machine_id FROM agents WHERE id = $1", agentID).Scan(&machineID)
@@ -418,7 +417,7 @@ func (s *Service) writeAgentAction(ctx context.Context, header http.Header, proc
 			return nil, err
 		}
 		machine, lockErr := s.registry.Lock(ctx, tx, machineID)
-		if isHandoff && errors.Is(lockErr, machines.ErrNoMachine) {
+		if isModeChange && errors.Is(lockErr, machines.ErrNoMachine) {
 			return nil, errActionOffline
 		}
 		if lockErr != nil && !(isStop && errors.Is(lockErr, machines.ErrNoMachine)) {
@@ -444,16 +443,7 @@ func (s *Service) writeAgentAction(ctx context.Context, header http.Header, proc
 				return nil, err
 			}
 			if !held {
-				if procedure != lgtmv1connect.AgentServiceSendMessageProcedure || lead.final() {
-					return nil, errActionOffline
-				}
-				wait, err := messagesHeld(ctx, tx, lead.agentID)
-				if err != nil {
-					return nil, err
-				}
-				if !wait {
-					return nil, errActionOffline
-				}
+				return nil, errActionOffline
 			}
 		}
 		if err := apply(ctx, tx, machine, lead); err != nil {

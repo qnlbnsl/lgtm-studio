@@ -26,8 +26,8 @@ SELECT w.item, t.text, a.machine_id, t.message_references
 FROM agent_waiting_messages w
 JOIN thread_items t ON t.agent_id = w.agent_id AND t.number = w.item
 JOIN agents a ON a.id = w.agent_id
-WHERE w.agent_id = $1 AND w.start_id = $2 AND w.item <> $3 AND NOT w.dispatched AND a.control = $5
-ORDER BY w.held_for_control DESC, (NOT w.held_for_control AND $4 = ANY(t.message_references)) DESC, w.item LIMIT 1`, agentID, startID, ended, sendNowReference, controlAgent).Scan(&item, &text, &machineID, &references)
+WHERE w.agent_id = $1 AND w.start_id = $2 AND w.item <> $3 AND NOT w.dispatched AND a.handoff_mode IS NULL
+ORDER BY ($4 = ANY(t.message_references)) DESC, w.item LIMIT 1`, agentID, startID, ended, sendNowReference).Scan(&item, &text, &machineID, &references)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil
 	}
