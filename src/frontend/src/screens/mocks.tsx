@@ -5,7 +5,7 @@ import { useState, useEffect, useRef, useLayoutEffect } from 'preact/hooks';
 import { Fragment, type ComponentChildren } from 'preact';
 import { timestampMs } from '@bufbuild/protobuf/wkt';
 import { FieldMatch, MockStatus, ScreenKind, type DesignFile, type MockComment as RecordedComment, type MockupState } from '@lgtm/api/mockups';
-import { live, refuse, Icon, cx, href, go, ago, clock, useNow, plural, update, uid, MIN, HOUR, DAY } from '../lib';
+import { live, refuse, Icon, cx, href, go, ago, clock, useNow, useQuery, plural, update, uid, MIN, HOUR, DAY } from '../lib';
 import { byId, agentOf, projectOf, repoOf, leadOf, threadOf, routeForAgent, placePath, isMain, MAIN } from '../data';
 import * as act from '../actions';
 import * as mocks from '../live/mocks';
@@ -557,7 +557,7 @@ function Stage({ stage, kind, vp, children }: { stage: PreviewStage; kind: strin
 }
 
 function Changes({ s, p, m, server, frameVersion }: MocksViewProps) {
-  const now = useNow(); const [open, setOpen] = useState<Id | null>(null);
+  const now = useNow(); const [open, setOpen] = useQuery('change');
   return <div class="table-wrap">
     <table class="table mk-changes">
       <thead><tr><th>{t('mocks.changes.screen')}</th><th>{t('mocks.changes.revision')}</th><th>{t('mocks.changes.change')}</th><th>{t('mocks.changes.by')}</th><th class="num">{t('mocks.changes.date')}</th></tr></thead>
@@ -610,11 +610,11 @@ function ComparisonFrame({ place, screenId, sc, rev }: { place: MockupPlace; scr
 
 const SCHEMA: Record<string, [string, string]> = { matches: ['success', 'Matches'], differs: ['warn', 'Differs'], new: ['info', 'New'], unavailable: ['', 'Unavailable'] };
 function Data({ m }: { m: Mocks }) {
-  const [f, setF] = useState('all'); const rows = m.data.filter((d) => f === 'all' || d.schema === f);
+  const [filter, setFilter] = useQuery('filter'); const f = filter && Object.hasOwn(SCHEMA, filter) ? filter : 'all'; const rows = m.data.filter((d) => f === 'all' || d.schema === f);
   return <>
     <div class="wf-bar">
       <div class="seg">
-        {['all', 'new', 'differs', 'matches', 'unavailable'].map((k) => <button type="button" key={k} aria-pressed={f === k} onClick={() => setF(k)}>
+        {['all', 'new', 'differs', 'matches', 'unavailable'].map((k) => <button type="button" key={k} aria-pressed={f === k} onClick={() => setFilter(k === 'all' ? null : k)}>
     {k === 'all' ? t('mocks.data.all') : SCHEMA[k]![1]}
     <span class="faint num">{k === 'all' ? m.data.length : m.data.filter((d) => d.schema === k).length}</span>
   </button>)}
