@@ -32,7 +32,7 @@ import type { RunMode } from '@lgtm/api/harness_settings';
 import { useHarnessSettings } from '../server/harness-settings';
 import { leadRunMode } from '../server/interactive';
 import type { ProjectIntent } from '../server/agent-actions';
-import { repoTracking, repositoryAgentIntent, startRepositoryAgent } from '../server/repositories';
+import { repoTracking, repositoryAgentIntent, startRepositoryAgent, untrackRepository } from '../server/repositories';
 import { defaultFolderMachine } from '../server/folders';
 import { captureSession, expireSession, reason } from '../server/sync';
 import { RepoTests } from './tests';
@@ -72,7 +72,7 @@ function isWatchedRepositoryPage(parts: Route['parts'], child: string): boolean 
     case 'tests':
       return parts.length <= 3 && testsOffered();
     case 'settings':
-      return (parts.length <= 3 || parts.length === 4 && parts[3] === 'agent-files') && agentFilesOffered();
+      return parts.length <= 3 || (parts.length === 4 && parts[3] === 'agent-files' && agentFilesOffered());
     case 'design':
       switch (parts[3]) {
         case undefined:
@@ -99,10 +99,9 @@ export function RepoView({ s, repoId, route, shell: Shell }: { s: State; repoId:
   const terminal = s.server.repositoryMode && child === 'terminal';
   // The Tests view of stage 2, part 11 is a view of a repository on a server that runs tests.
   const testsTab = s.server.repositoryMode && testsOffered();
-  // A repository's Settings hold its level of agent files (stage 2, part 10).
-  const settingsTab = s.server.repositoryMode && agentFilesOffered();
+  const agentFiles = s.server.repositoryMode && agentFilesOffered();
   const actionsTab = s.server.repositoryMode && actionsOffered();
-  const repoTabs = [...REPO_TABS, ...(actionsTab ? [{ id: 'actions', label: TITLES.actions! }] : []), ...(testsTab ? [{ id: 'tests', label: t('tests.view.tab') }] : []), ...(settingsTab ? [{ id: 'settings', label: t('agent_files.settings_tab') }] : [])];
+  const repoTabs = [...REPO_TABS, ...(actionsTab ? [{ id: 'actions', label: TITLES.actions! }] : []), ...(testsTab ? [{ id: 'tests', label: t('tests.view.tab') }] : []), ...(s.server.repositoryMode ? [{ id: 'settings', label: t('agent_files.settings_tab') }] : [])];
   const tab = terminal || repoTabs.some(({ id }) => id === child) ? child : 'center';
   const title = terminal ? t('repo.repo_view.terminal') : tab === 'settings' ? t('agent_files.settings_tab') : TITLES[tab];
   useEffect(() => { if (!r) return undefined; document.title = `${title} · ${r.name} · LGTM Studio`; return () => { document.title = 'LGTM Studio'; }; }, [title, r?.name]);
@@ -129,11 +128,22 @@ export function RepoView({ s, repoId, route, shell: Shell }: { s: State; repoId:
     const serverTerm = terminalsOffered() && (!!s.prefs.termOpen || terminal);
     const withTerm = (view: ComponentChildren) => serverTerm ? <div class="with-term"><div class="wt-view fill">{view}</div><ServerTerminalPanel s={s} place={{ repositoryId: r.id }} /></div> : view;
     const unavailable = terminal && terminalsOffered() ? <RepoCenter s={s} repo={r} /> : <NotConnected what={terminal ? 'The terminal' : tab === 'files' ? 'Files' : 'This page'} />;
-    const settingsBody = tab === 'settings' && settingsTab ? <div class="wf" data-main>
-      <nav class="wf-nav" aria-label={t('agent_files.settings_pages')}>
-        <a class="wf-tab" aria-current="page" href={href(`/r/${r.id}/settings/agent-files`)}>{t('agent_files.nav')}</a>
-      </nav>
-      <AgentFilesPage s={s} levelKey={{ repositoryId: r.id }} repositoryId={r.id} />
+    const settingsBody = tab === 'settings' ? <div class="wf" data-main>
+      {agentFiles && <>
+        <nav class="wf-nav" aria-label={t('agent_files.settings_pages')}>
+          <a class="wf-tab" aria-current="page" href={href(`/r/${r.id}/settings/agent-files`)}>{t('agent_files.nav')}</a>
+        </nav>
+        <AgentFilesPage s={s} levelKey={{ repositoryId: r.id }} repositoryId={r.id} />
+      </>}
+      <div class="page af-page">
+        <div class="row">
+          <span class="grow" />
+          <button type="button" class="btn danger"
+            onClick={() => act.openDialog({ type: 'remove-repository', repositoryId: r.id, name: r.name })}>
+            <Icon name="trash-2" size={13} />{t('repo.remove.action')}
+          </button>
+        </div>
+      </div>
     </div> : null;
     // Actions lists workflows from the same first main checkout as the server.
     const actionFolder = r.folderRecords.reduce((first, folder) => folder.id < first.id ? folder : first);
@@ -211,6 +221,39 @@ export function RepoView({ s, repoId, route, shell: Shell }: { s: State; repoId:
     </div>
   </div>;
 }
+
+registerDialog('remove-repository', ({ d }) => {
+  const [scope] = useState(captureSession);
+  const [pending, setPending] = useState(false);
+  const [feedback, setFeedback] = useState('');
+  const close = () => { if (!pending) act.closeDialog(); };
+  const remove = async () => {
+    if (!scope?.isCurrent() || pending) return;
+    setPending(true);
+    setFeedback('');
+    try {
+      await untrackRepository(scope, d.repositoryId);
+    } catch (e) {
+      if (!scope.isCurrent() || store.state.dialog !== d) return;
+      setFeedback(agentActionUnresolved(e) ? agentActionFailure(e) : reason(e));
+      setPending(false);
+      return;
+    }
+    if (!scope.isCurrent() || store.state.dialog !== d) return;
+    act.closeDialog();
+    act.toast(t('repositories.tracking.stopped_tracking_name', { name: d.name }));
+    go('/home');
+  };
+  return <Dialog title={t('repo.remove.title', { name: d.name })} size="narrow" onClose={close} foot={<>
+    <button type="button" class="btn" disabled={pending} onClick={close}>{t('ui.confirm_dialog.cancel')}</button>
+    <button type="button" class="btn danger" aria-busy={pending} disabled={pending} onClick={remove}>
+      {pending ? t('ui.confirm_dialog.working') : t('repo.remove.action')}
+    </button>
+  </>}>
+    <p style="line-height:1.55">{t('repo.remove.body')}</p>
+    {feedback && <p class="error-text" role="alert">{feedback}</p>}
+  </Dialog>;
+});
 
 // ---- the start of the repository agent ------------------------------------------------
 // A repository without an agent offers its start in the agent's column. The agent works in the folder that the

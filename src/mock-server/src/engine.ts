@@ -11,8 +11,9 @@ import { Code, ConnectError, type ConnectRouter, type HandlerContext } from '@co
 import { ClientSchema, ClientService, ClientState, FailedClientRequestKind, type Client } from '@lgtm/api/clients';
 import { MapService, MapState, type CodebaseMap } from '@lgtm/api/map';
 import { PreviewService, PreviewState, type Preview, type WatchPreviewsResponse } from '@lgtm/api/preview';
+import { ProjectService, type WatchRepositoriesResponse } from '@lgtm/api/projects';
 import { SessionService, SignInResult } from '@lgtm/api/session';
-import { PLACEHOLDER_FACTS, PLACEHOLDER_MAP, PLACEHOLDER_PRODUCT, sampleClients, sampleJoiner, samplePreviews } from './sample.ts';
+import { PLACEHOLDER_FACTS, PLACEHOLDER_MAP, PLACEHOLDER_PRODUCT, sampleClients, sampleJoiner, samplePreviews, sampleRepositories } from './sample.ts';
 
 export interface EngineOptions {
   /** The password SignIn accepts. With none, it accepts any password except "wrong". */
@@ -21,6 +22,8 @@ export interface EngineOptions {
   inPage?: boolean;
   /** Whether that one visitor starts signed in. */
   signedIn?: boolean;
+  /** Exposes the repository contract to the website with sample checkouts. */
+  repositoryMode?: boolean;
   /** How long a made-up event takes, as a factor. Tests pass 0. */
   pace?: number;
   /** Where the sample map's page comes from. With none, the map is a placeholder page inside a data address. */
@@ -131,6 +134,19 @@ export function createEngine(options: EngineOptions = {}) {
   };
   const previewUrl = options.previewUrl ?? (() => 'data:text/html;charset=utf-8,' + encodeURIComponent(PLACEHOLDER_PRODUCT));
 
+  const repositories = new Map((options.repositoryMode ? sampleRepositories() : []).map((sample) => [sample.repository.id, sample]));
+  type RepositoryChange = WatchRepositoriesResponse['change'];
+  const repositoryWatchers = new Set<(change: RepositoryChange) => void>();
+  for (const { repository, activity } of repositories.values()) {
+    const place = 'repository:' + repository.id;
+    previews.set(place, activity === 'preview' ? samplePreviews(place, started) : []);
+  }
+  const removalRefusals = {
+    terminal: 'A terminal of the repository has not ended.',
+    action: 'An action run of the repository has not ended.',
+    test: 'A test run of the repository has not ended.',
+  };
+
   const tell = (change: ClientChange) => { for (const w of watchers) w(change); };
   const failedRequestTimers = new Map<string, Map<string, ReturnType<typeof setTimeout>>>();
   const clearFailedRequestTimers = (clientId: string, retained: Client['failedRequests'] = []) => {
@@ -183,7 +199,10 @@ export function createEngine(options: EngineOptions = {}) {
   const routes = (router: ConnectRouter): void => {
     router.service(SessionService, {
       getServer(_req, ctx) {
-        return { product: 'lgtm-studio', version: '0.9.0-sample', contract: CONTRACT, sample: true, signedIn: signedIn(ctx) };
+        return {
+          product: 'lgtm-studio', version: '0.9.0-sample', contract: CONTRACT, sample: !options.repositoryMode, signedIn: signedIn(ctx),
+          services: options.repositoryMode ? [ProjectService.typeName, PreviewService.typeName] : [],
+        };
       },
       signIn(req, ctx) {
         const ok = options.password === undefined ? req.password.trim().toLowerCase() !== 'wrong' : req.password === options.password;
@@ -195,6 +214,44 @@ export function createEngine(options: EngineOptions = {}) {
         // The sample has one session, so signing out ends every open address of a map.
         frames.clear();
         if (options.inPage) pageSignedIn = false; else setCookie(ctx, '', 0);
+        return {};
+      },
+    });
+
+    if (options.repositoryMode) router.service(ProjectService, {
+      async *watchRepositories(_req, ctx) {
+        needSession(ctx);
+        const queue: RepositoryChange[] = [{
+          case: 'all', value: { $typeName: 'lgtm.v1.RepositoryList', repositories: [...repositories.values()].map(({ repository }) => repository) },
+        }];
+        let wake = () => {};
+        const push = (change: RepositoryChange) => { queue.push(change); wake(); };
+        const stop = () => wake();
+        repositoryWatchers.add(push);
+        ctx.signal.addEventListener('abort', stop);
+        try {
+          while (!ctx.signal.aborted) {
+            while (queue.length) yield { change: queue.shift()! };
+            await new Promise<void>((resolve) => { wake = resolve; if (queue.length || ctx.signal.aborted) resolve(); });
+          }
+        } finally {
+          repositoryWatchers.delete(push);
+          ctx.signal.removeEventListener('abort', stop);
+        }
+      },
+      untrackRepository(req, ctx) {
+        needSession(ctx);
+        const sample = repositories.get(req.repositoryId);
+        if (!sample) throw new ConnectError('The repository was not found.', Code.NotFound);
+        const place = 'repository:' + req.repositoryId;
+        if (previewsOf(place).some((p) => p.state === PreviewState.STARTING || p.state === PreviewState.RUNNING)) {
+          throw new ConnectError('A preview of the repository has not stopped.', Code.FailedPrecondition);
+        }
+        if (sample.activity !== 'preview' && sample.activity !== 'none') {
+          throw new ConnectError(removalRefusals[sample.activity], Code.FailedPrecondition);
+        }
+        repositories.delete(req.repositoryId);
+        for (const watcher of repositoryWatchers) watcher({ case: 'removedId', value: req.repositoryId });
         return {};
       },
     });
