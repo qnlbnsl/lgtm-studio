@@ -356,6 +356,9 @@ func (r *Runner) relayTool(ctx context.Context, secret string, call *linkv1.Call
 		request.Tool = tool
 	case *linkv1.CallToolRequest_ListWorkers:
 		request.Tool = tool
+	case *linkv1.CallToolRequest_AnswerWorker:
+		// A lead answers a request of its worker (issue 1904). The server checks the lead and its level.
+		request.Tool = tool
 	case *linkv1.CallToolRequest_PlanSprint, *linkv1.CallToolRequest_UpdateSprint, *linkv1.CallToolRequest_MoveSprint,
 		*linkv1.CallToolRequest_AddTasks, *linkv1.CallToolRequest_UpdateTask, *linkv1.CallToolRequest_AssignTask,
 		*linkv1.CallToolRequest_ListTasks, *linkv1.CallToolRequest_ReadTask, *linkv1.CallToolRequest_ClaimTask,
