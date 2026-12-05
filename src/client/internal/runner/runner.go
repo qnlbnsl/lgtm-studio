@@ -132,9 +132,15 @@ type Options struct {
 	// answer (native_gate.go). Zero means the production limit.
 	nativeGateLimit time.Duration
 	// nativeReportFault, when set, runs before each report of the hooks of an interactive start
-	// (native_gate.go): an error that it returns fails the report. Tests use it to hold or fail a
-	// report.
-	nativeReportFault func(*linkv1.Event) error
+	// (native_gate.go): an error that it returns fails the report. Tests use it to hold a report
+	// until its context ends, or to fail it.
+	nativeReportFault func(context.Context, *linkv1.Event) error
+	// nativeReportWait replaces how long a delivery report waits for space after a hook's receipt
+	// (native_inbox.go). Zero means the production wait.
+	nativeReportWait time.Duration
+	// nativeSteerChecked, when set, runs in a Steer of an interactive start between its check of
+	// the running turn and its enqueue. Tests use it to change the turn there.
+	nativeSteerChecked func()
 }
 
 const (

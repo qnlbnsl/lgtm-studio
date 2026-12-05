@@ -15,19 +15,23 @@ import (
 // The inbox of an interactive start (rules 11 and 13 of
 // docs/specs/2026-12-04-interactive-parity-design.md).
 //
-// A message that the server steers into a running turn waits in the keeper, ordered by its item,
-// once for each item. The hook after a tool call adds what waits to the conversation, and the hook
-// at the end of a turn hands it over and lets the turn continue. The input box is not touched.
+// A message that the server steers into a running turn of the keeper waits in the keeper, ordered by
+// its item, once for each item. The hook after a tool call adds what waits to the conversation, and
+// the hook at the end of a turn hands it over and lets the turn continue. The input box is not
+// touched.
 //
-// A message counts as delivered only when the hook program confirmed that it printed it. Until then
-// it is owed: a later hook of its turn gets it, or the server's next Prompt. The keeper reports a
-// delivered message as steered before the hook program ends, so its report precedes the turn's end.
-// A report that fails is sent again by its item, and the text is not handed over again.
+// A message is delivered at least once, and a second hand-over says so. The keeper reports a message
+// as delivered only when the hook program confirmed that it printed it. A hand-over that ended
+// without that receipt leaves the message owed: a later hook of its turn gets it, or the server's
+// next Prompt, and that second hand-over begins with a line that says it may be a repeat. A delivery
+// report waits a bounded time for space; one that did not go out is sent again by its item before
+// the turn's end is reported, so the server never sends a steered item as a prompt.
 //
-// A message never waits for an idle program here. While the program is idle the server sends a
-// Prompt, which the keeper types through the one path that types a prompt (typePrompt). A message
-// belongs to the turn that ran when it came: when that turn ends, or another begins, the message
-// leaves the inbox, and the server keeps it for its next Prompt, as Steer's steer_only asks.
+// A message belongs to the turn identity under which it was admitted. Every start and end of a turn
+// that a hook shows begins a new identity and hands back what waits, and the server keeps it for its
+// next Prompt, as Steer's steer_only asks. A Steer is admitted only for the keeper's running turn of
+// the same number, and only while the identity that it read before its check still holds. A turn
+// that the owner typed has no number of the server, so no message waits for it.
 
 // nativePlaced says what became of a message.
 type nativePlaced int
@@ -41,15 +45,22 @@ const (
 	nativeEnded
 )
 
+// nativeRepeatLine begins a message that the keeper hands over a second time.
+const nativeRepeatLine = "LGTM Studio sent this message before, and it may be a repeat."
+
+// nativeReportWait bounds the wait of a delivery report for space after a hook's receipt, so that
+// the hook program ends before its own wait for the keeper.
+const nativeReportWait = 5 * time.Second
+
 // nativeMessage is one message in the inbox.
 type nativeMessage struct {
-	item, turn uint64
-	text       string
-	// placed is closed when the message was placed, and outcome says how. owed says that its
-	// delivery report failed and is sent again.
+	item, turn, epoch uint64
+	text              string
+	// repeat says that a hand-over of the message ended without a receipt.
+	repeat bool
+	// placed is closed when the message was placed, and outcome says how.
 	placed  chan struct{}
 	outcome nativePlaced
-	owed    bool
 	once    sync.Once
 }
 
@@ -64,18 +75,10 @@ func (m *nativeMessage) place(outcome nativePlaced) {
 // nativeMessageLead introduces a message that a hook adds to the conversation.
 const nativeMessageLead = "A message arrived during this turn:\n\n"
 
-// take removes the messages of the running turn for a hook's answer and returns them with their
-// text, or nothing. A message of another turn is handed back. A Stop at the program's cap of
-// continued turns takes nothing, and a Stop that takes something counts as one more continuation.
-// The messages are owed until commit or restore.
+// take removes the messages of the current turn identity for a hook's answer and returns them with
+// their text, or nothing. A Stop at the program's cap of continued turns takes nothing. The messages
+// are owed until commit or restore.
 func (h *nativeHookState) take(s *nativeSession, stop bool) ([]*nativeMessage, string) {
-	r := h.r
-	r.mu.Lock()
-	working, current := s.working, uint64(0)
-	if s.turn != nil {
-		current = s.turn.t.number
-	}
-	r.mu.Unlock()
 	h.mu.Lock()
 	if stop && h.blocks >= nativeStopCap {
 		h.mu.Unlock()
@@ -83,16 +86,13 @@ func (h *nativeHookState) take(s *nativeSession, stop bool) ([]*nativeMessage, s
 	}
 	var taken, returned []*nativeMessage
 	for _, m := range h.inbox {
-		if working && (current == 0 || m.turn == current) {
+		if m.epoch == h.epoch {
 			taken = append(taken, m)
 		} else {
 			returned = append(returned, m)
 		}
 	}
 	h.inbox = nil
-	if stop && len(taken) > 0 {
-		h.blocks++
-	}
 	for _, m := range taken {
 		if h.reserved == nil {
 			h.reserved = make(map[uint64]*nativeMessage)
@@ -100,9 +100,7 @@ func (h *nativeHookState) take(s *nativeSession, stop bool) ([]*nativeMessage, s
 		h.reserved[m.item] = m
 	}
 	h.mu.Unlock()
-	for _, m := range returned {
-		m.place(nativeReturned)
-	}
+	h.returnMessages(returned)
 	if len(taken) == 0 {
 		return nil, ""
 	}
@@ -112,35 +110,54 @@ func (h *nativeHookState) take(s *nativeSession, stop bool) ([]*nativeMessage, s
 			text.WriteString("\n\n")
 		}
 		text.WriteString(nativeMessageLead)
+		if m.repeat {
+			text.WriteString(nativeRepeatLine + "\n\n")
+		}
 		text.WriteString(m.text)
 	}
 	return taken, text.String()
 }
 
-// commit records the messages that the hook program printed as delivered and reports each as
-// steered. A report that fails is owed, and the message's command sends it again.
-func (h *nativeHookState) commit(ctx context.Context, taken []*nativeMessage) {
+// commit records the messages that the hook program printed as delivered, counts a Stop's
+// hand-over as a continuation, and reports each message as steered within nativeReportWait. A
+// report that did not go out is owed: the message's command sends it again, and the turn's end
+// waits for it (settleOwed).
+func (h *nativeHookState) commit(ctx context.Context, taken []*nativeMessage, stop bool) {
 	h.mu.Lock()
 	if h.delivered == nil {
 		h.delivered = make(map[uint64]bool)
+		h.owed = make(map[uint64]bool)
 	}
 	for _, m := range taken {
 		h.delivered[m.item] = true
+		h.owed[m.item] = true
 		delete(h.reserved, m.item)
 	}
+	if stop {
+		h.blocks++
+	}
 	h.mu.Unlock()
+	wait := h.r.opts.nativeReportWait
+	if wait <= 0 {
+		wait = nativeReportWait
+	}
+	bounded, cancel := context.WithTimeout(ctx, wait)
+	defer cancel()
 	for _, m := range taken {
-		m.owed = h.reportSteered(ctx, m.item) != nil
+		if h.reportSteered(bounded, m.item) == nil {
+			h.settled(m.item)
+		}
 		m.place(nativeTaken)
 	}
 }
 
-// restore puts back messages that no hook program printed. They wait for the next hook of their
-// turn, or leave with it.
+// restore puts back messages whose hand-over ended without a receipt. They are marked as possible
+// repeats and wait for the next hook of their turn identity, or leave with it.
 func (h *nativeHookState) restore(taken []*nativeMessage) {
 	h.mu.Lock()
 	for _, m := range taken {
 		delete(h.reserved, m.item)
+		m.repeat = true
 	}
 	if h.closed {
 		h.mu.Unlock()
@@ -149,21 +166,60 @@ func (h *nativeHookState) restore(taken []*nativeMessage) {
 		}
 		return
 	}
+	var returned []*nativeMessage
 	for _, m := range taken {
-		h.insertLocked(m)
+		if m.epoch == h.epoch {
+			h.insertLocked(m)
+		} else {
+			returned = append(returned, m)
+		}
 	}
 	h.mu.Unlock()
+	h.returnMessages(returned)
 }
 
-// handBack returns every waiting message to the server, which keeps it for its next Prompt.
-func (h *nativeHookState) handBack() {
+// turnChanged begins a new turn identity and hands back every waiting message. A new prompt also
+// resets the count of continued turns.
+func (h *nativeHookState) turnChanged(prompt bool) {
 	h.mu.Lock()
+	h.epoch++
+	if prompt {
+		h.blocks = 0
+	}
 	waiting := h.inbox
 	h.inbox = nil
 	h.mu.Unlock()
-	for _, m := range waiting {
+	h.returnMessages(waiting)
+}
+
+// returnMessages hands messages back to the server, which keeps each for its next Prompt. A message
+// whose hand-over ended without a receipt makes that Prompt say that it may be a repeat.
+func (h *nativeHookState) returnMessages(messages []*nativeMessage) {
+	h.mu.Lock()
+	for _, m := range messages {
+		if m.repeat {
+			if h.repeated == nil {
+				h.repeated = make(map[uint64]bool)
+			}
+			h.repeated[m.item] = true
+		}
+	}
+	h.mu.Unlock()
+	for _, m := range messages {
 		m.place(nativeReturned)
 	}
+}
+
+// promptText returns the text that the keeper types for the Prompt of an item: the item's text,
+// preceded by the repeat line when a hand-over of the item ended without a receipt.
+func (h *nativeHookState) promptText(item uint64, text string) string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if !h.repeated[item] {
+		return text
+	}
+	delete(h.repeated, item)
+	return nativeRepeatLine + "\n\n" + text
 }
 
 // reportSteered reports one message as steered.
@@ -173,7 +229,7 @@ func (h *nativeHookState) reportSteered(ctx context.Context, item uint64) error 
 			Outcome: linkv1.MessageDeliveryOutcome_MESSAGE_DELIVERY_OUTCOME_STEERED},
 	}}
 	if fault := h.r.opts.nativeReportFault; fault != nil {
-		if err := fault(event); err != nil {
+		if err := fault(ctx, event); err != nil {
 			return err
 		}
 	}
@@ -181,17 +237,49 @@ func (h *nativeHookState) reportSteered(ctx context.Context, item uint64) error 
 	return err
 }
 
+// settled records that an item's delivery report went out, and isOwed whether it has not.
+func (h *nativeHookState) settled(item uint64) {
+	h.mu.Lock()
+	delete(h.owed, item)
+	h.mu.Unlock()
+}
+
+func (h *nativeHookState) isOwed(item uint64) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.owed[item]
+}
+
+// settleOwed sends the delivery reports that did not go out, before the end of a turn is reported.
+// Each waits for space as the report of the turn's end does. A report that the link refuses is not
+// tried again here: the link then refuses the turn's end too, and the agent ends.
+func (h *nativeHookState) settleOwed() {
+	h.mu.Lock()
+	owed := make([]uint64, 0, len(h.owed))
+	for item := range h.owed {
+		owed = append(owed, item)
+	}
+	h.mu.Unlock()
+	slices.Sort(owed)
+	for _, item := range owed {
+		if h.isOwed(item) && h.reportSteered(h.r.ctx, item) == nil {
+			h.settled(item)
+		}
+	}
+}
+
 // enqueue puts a message into the inbox in the order of items and returns the message that its
 // command waits for: the one already waiting for the same item, or this one. It returns nil when
-// the start's hooks ended, and delivered when a hook took the item already.
+// the start's hooks ended or the turn identity changed since the message's check, and delivered
+// when a hook took the item already.
 func (h *nativeHookState) enqueue(m *nativeMessage) (waiting *nativeMessage, delivered bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if h.closed {
-		return nil, false
-	}
 	if h.delivered[m.item] {
 		return nil, true
+	}
+	if h.closed || m.epoch != h.epoch {
+		return nil, false
 	}
 	if other := h.reserved[m.item]; other != nil {
 		return other, false
@@ -226,7 +314,11 @@ func (h *nativeHookState) withdraw(m *nativeMessage, outcome nativePlaced) bool 
 		if waiting == m {
 			h.inbox = append(h.inbox[:i:i], h.inbox[i+1:]...)
 			h.mu.Unlock()
-			m.place(outcome)
+			if outcome == nativeReturned {
+				h.returnMessages([]*nativeMessage{m})
+			} else {
+				m.place(outcome)
+			}
 			return true
 		}
 	}
@@ -234,11 +326,17 @@ func (h *nativeHookState) withdraw(m *nativeMessage, outcome nativePlaced) bool 
 	return false
 }
 
+// turnIdentity returns the current turn identity.
+func (h *nativeHookState) turnIdentity() uint64 {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.epoch
+}
+
 // admitNativeSteer admits Steer for an interactive start. The message waits in the inbox for a
 // hook of the running turn, and the command is done when a hook took it. A message for a turn that
 // does not run, or whose turn ended without a hook, stays with the server for its next Prompt.
-// A message that a hook took already is reported as steered again and not handed over again.
-// Attached files are not supported, as for a typed prompt.
+// A message that a hook took already is not handed over again. Attached files are not supported, as for a typed prompt.
 func (r *Runner) admitNativeSteer(l *lead, request *linkv1.Steer, canStart func() bool) (action, error) {
 	if !validTarget(request.GetAgentId(), request.GetStartId()) || request.GetTurn() == 0 ||
 		request.GetItem() <= request.GetTurn() || len(request.GetText()) > steerTextLimit ||
@@ -253,30 +351,48 @@ func (r *Runner) admitNativeSteer(l *lead, request *linkv1.Steer, canStart func(
 			return actionExpired, nil
 		}
 		h := r.hookStateOf(l.id)
+		if h == nil {
+			return refusedAction(ctx, canStart)
+		}
+		// The identity is read before the check, so that a turn change after the check refuses
+		// the enqueue.
+		epoch := h.turnIdentity()
 		r.mu.Lock()
 		s := l.native
-		matches := s != nil && h != nil && l.agent == request.GetAgentId()
-		running := matches && s.working && l.endReason == 0 && !l.interrupted &&
-			(s.turn == nil || s.turn.t.number == request.GetTurn())
+		matches := s != nil && l.agent == request.GetAgentId()
+		running := matches && l.endReason == 0 && !l.interrupted && s.gateTurnLocked() == request.GetTurn()
 		r.mu.Unlock()
 		if !matches {
 			return refusedAction(ctx, canStart)
 		}
-		m := &nativeMessage{item: request.GetItem(), turn: request.GetTurn(), text: request.GetText(), placed: make(chan struct{})}
+		if pause := r.opts.nativeSteerChecked; pause != nil {
+			pause()
+		}
+		m := &nativeMessage{item: request.GetItem(), turn: request.GetTurn(), epoch: epoch, text: request.GetText(), placed: make(chan struct{})}
+		if !running {
+			if h.isDelivered(m.item) {
+				return r.awaitNativeReport(ctx, h, m.item)
+			}
+			return actionDone, nil
+		}
 		waiting, delivered := h.enqueue(m)
 		switch {
 		case delivered:
 			return r.awaitNativeReport(ctx, h, m.item)
-		case !running:
-			if waiting == m {
-				h.withdraw(m, nativeReturned)
-			}
-			return actionDone, nil
 		case waiting == nil:
-			return refusedAction(ctx, canStart)
+			// The turn changed after the check, or the start's hooks ended. The server keeps the
+			// message for its next Prompt.
+			return actionDone, nil
 		}
 		return r.awaitNativeMessage(ctx, l, s, h, waiting)
 	}), nil
+}
+
+// isDelivered reports whether a hook took an item.
+func (h *nativeHookState) isDelivered(item uint64) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.delivered[item]
 }
 
 // awaitNativeMessage waits until a hook took the message, its turn ended, or the start ended.
@@ -291,10 +407,7 @@ func (r *Runner) awaitNativeMessage(ctx context.Context, l *lead, s *nativeSessi
 		case <-m.placed:
 			switch m.outcome {
 			case nativeTaken:
-				if m.owed {
-					return r.awaitNativeReport(ctx, h, m.item)
-				}
-				return actionDone, nil
+				return r.awaitNativeReport(ctx, h, m.item)
 			case nativeReturned:
 				return actionDone, nil
 			}
@@ -310,7 +423,7 @@ func (r *Runner) awaitNativeMessage(ctx context.Context, l *lead, s *nativeSessi
 			}
 			r.mu.Lock()
 			ended := l.endReason != 0 || l.interrupted
-			running := s.working && !ended && (s.turn == nil || s.turn.t.number == m.turn)
+			running := !ended && s.gateTurnLocked() == m.turn
 			r.mu.Unlock()
 			switch {
 			case running:
@@ -325,12 +438,24 @@ func (r *Runner) awaitNativeMessage(ctx context.Context, l *lead, s *nativeSessi
 	}
 }
 
-// awaitNativeReport reports a delivered message as steered until the report goes out.
+// awaitNativeReport waits until a delivered message's report went out. A report that did not go
+// out at the hook's receipt is sent again by its item before the end of its turn (settleOwed), so
+// that it precedes that end. When the start's hooks ended first, the command sends it once more.
 func (r *Runner) awaitNativeReport(ctx context.Context, h *nativeHookState, item uint64) (linkv1.CommandOutcome, error) {
 	ticker := time.NewTicker(nativeHookPoll)
 	defer ticker.Stop()
 	for {
-		if h.reportSteered(ctx, item) == nil {
+		if !h.isOwed(item) {
+			return actionDone, nil
+		}
+		h.mu.Lock()
+		closed := h.closed
+		h.mu.Unlock()
+		if closed {
+			if h.reportSteered(ctx, item) != nil {
+				return actionFailed, nil
+			}
+			h.settled(item)
 			return actionDone, nil
 		}
 		select {

@@ -36,9 +36,10 @@ import (
 // fake-timeout of its harness folder caps, and kills its process group. A hook whose failure blocks
 // (onFailure) and that fails, by its time limit or by an exit status other than 0 and 2, denies a
 // permission request. Otherwise a JSON output on any exit status other than 2 decides. A Stop hook
-// that blocks continues the turn eight times in a row at most: the program overrides the ninth.
+// that blocks continues the turn eight times in a row at most: the program overrides the ninth. A
+// hook whose matcher does not match the tool's name does not run.
 const fakeNativeProgram = `
-import json, os, select, signal, subprocess, sys, termios, tty
+import json, os, re, select, signal, subprocess, sys, termios, tty
 args = sys.argv[1:]
 opening = '--resume' if '--resume' in args else '--session-id'
 sid = args[args.index(opening) + 1]
@@ -53,7 +54,11 @@ def log(name, value):
 def hook(event, **extra):
     record = dict(hook_event_name=event, session_id=sid, cwd=os.getcwd(), **extra)
     log('fake-hooks.jsonl', record)
-    entry = settings['hooks'][event][0]['hooks'][0]
+    group = settings['hooks'].get(event, [{}])[0]
+    if not group.get('hooks') or 'matcher' in group and not re.search(group['matcher'], extra.get('tool_name', '')):
+        log('fake-outputs.jsonl', {'event': event, 'output': '', 'code': 0, 'failure': '', 'decision': '', 'unmatched': True})
+        return {}
+    entry = group['hooks'][0]
     limit = entry.get('timeout', 600)
     try:
         with open(os.path.join(home, 'fake-timeout')) as f:
@@ -144,7 +149,7 @@ while True:
         answer = hook('PermissionRequest', tool_name='Bash', tool_input=tool)
         if answer.get('hookSpecificOutput', {}).get('decision', {}).get('behavior') == 'allow':
             hook('PostToolUse', tool_name='Bash', tool_input=tool, tool_response={'stdout': 'ok'}, tool_use_id='toolu_1')
-    message, working = ('answer to ' + text).encode(), False
+    message, working = ('answer to ' + text.replace('\n', ' ')).encode(), False
     draw(message=message)
     if 'FAIL' in text:
         hook('StopFailure')

@@ -161,8 +161,17 @@ type nativeHookState struct {
 	delivered map[uint64]bool
 	// reserved holds the messages of a hook's answer until the hook program confirms them.
 	reserved map[uint64]*nativeMessage
-	// blocks counts the Stop hooks in a row that continued the turn since the last tool call.
+	// blocks counts the continuations of the turn in a row since the last tool call: the Stop
+	// hooks whose hand-over the hook program confirmed.
 	blocks int
+	// epoch is the turn identity: it changes at every start and end of a turn that a hook shows. A
+	// message waits only for the identity under which it was admitted.
+	epoch uint64
+	// owed names the delivered items whose report has not gone out. A turn's end waits for them.
+	owed map[uint64]bool
+	// repeated names the items whose hand-over ended without a receipt and that left with their
+	// turn. Their next Prompt says that it may be a repeat.
+	repeated map[uint64]bool
 }
 
 // nativeHeld is one permission request that waits for its answer: its turn and the time when the
@@ -416,7 +425,7 @@ func (r *Runner) serveHook(conn net.Conn) {
 		}
 		close(gone)
 	}()
-	output, taken := state.apply(ctx, s, request.Input, gone, entered)
+	output, taken, stopped := state.apply(ctx, s, request.Input, gone, entered)
 	if len(taken) == 0 {
 		writeHookReply(conn, nativeHookReply{Output: output})
 		return
@@ -437,7 +446,7 @@ func (r *Runner) serveHook(conn net.Conn) {
 	select {
 	case line := <-receipt:
 		if json.Unmarshal(line, &confirmed) == nil && confirmed.Taken {
-			state.commit(ctx, taken)
+			state.commit(ctx, taken, stopped)
 			writeHookReply(conn, nativeHookReply{})
 			return
 		}
@@ -478,46 +487,47 @@ func writeHookReply(conn net.Conn, reply nativeHookReply) bool {
 }
 
 // apply applies one hook of the program and returns the text that the hook prints, with the
-// messages that the text holds. The hook's own event name decides, and the kind of its command only
-// shapes the hook program's own failure.
-func (h *nativeHookState) apply(ctx context.Context, s *nativeSession, input json.RawMessage, gone <-chan struct{}, entered time.Time) (string, []*nativeMessage) {
+// messages that the text holds and whether the text continues the turn at its Stop. The hook's own
+// event name decides, and the kind of its command only shapes the hook program's own failure.
+func (h *nativeHookState) apply(ctx context.Context, s *nativeSession, input json.RawMessage, gone <-chan struct{}, entered time.Time) (string, []*nativeMessage, bool) {
 	var head struct {
-		Event string `json:"hook_event_name"`
+		Event   string `json:"hook_event_name"`
+		Session string `json:"session_id"`
 	}
 	_ = json.Unmarshal(input, &head)
 	switch head.Event {
 	case "PermissionRequest":
-		return h.gate(ctx, s, input, gone, entered), nil
-	case "PostToolUse":
-		// A tool call resets the program's count of continued turns.
+		return h.gate(ctx, s, input, gone, entered), nil, false
+	case "PostToolUse", "PostToolUseFailure":
+		// A tool call resets the program's count of continued turns, whether it ran or failed.
 		h.mu.Lock()
 		h.blocks = 0
 		h.mu.Unlock()
+		if head.Event == "PostToolUseFailure" {
+			return "", nil, false
+		}
 		taken, text := h.take(s, false)
-		return postToolOutput(text), taken
+		return postToolOutput(text), taken, false
 	case "Stop":
 		// What waits is handed over, and the turn continues. The turn ends at the next Stop. At the
 		// program's cap of continuations nothing is handed over, and the turn ends.
 		if taken, text := h.take(s, true); text != "" {
-			return stopBlockOutput(text), taken
+			return stopBlockOutput(text), taken, true
 		}
 	}
 	if signal, ok := s.adapter.signal(input); ok {
 		switch signal.kind {
 		case nativeSignalPrompt, nativeSignalIdle, nativeSignalFailed:
-			// A message belongs to the turn that ran when it came. A turn's start or end hands back
-			// what still waits, and the server keeps it for its next Prompt. A new prompt also
-			// resets the program's count of continued turns.
-			h.handBack()
-			if signal.kind == nativeSignalPrompt {
-				h.mu.Lock()
-				h.blocks = 0
-				h.mu.Unlock()
+			// A message belongs to the turn that ran when it came. A turn's start or end begins a
+			// new turn identity and hands back what still waits, and the server keeps it for its
+			// next Prompt. A new prompt also resets the program's count of continued turns.
+			if signal.session == s.id {
+				h.turnChanged(signal.kind == nativeSignalPrompt)
 			}
 		}
 		s.observe(signal)
 	}
-	return "", nil
+	return "", nil, false
 }
 
 // nativePermissionInput is what the gate reads of a PermissionRequest hook's input.
@@ -554,7 +564,7 @@ func (h *nativeHookState) gate(ctx context.Context, s *nativeSession, input json
 	if json.Unmarshal(input, &hook) != nil {
 		return ""
 	}
-	permission, ok := nativePermission(hook, l.checkout.Dir.Name())
+	permission, ok := nativePermission(hook)
 	if !ok {
 		return ""
 	}
@@ -772,7 +782,7 @@ func (r *Runner) admitNativeAnswer(l *lead, request *linkv1.AnswerRequest, canSt
 // report sends one report of the hooks of a session in the session's order.
 func (h *nativeHookState) report(s *nativeSession, event *linkv1.Event) error {
 	if fault := h.r.opts.nativeReportFault; fault != nil {
-		if err := fault(event); err != nil {
+		if err := fault(h.r.ctx, event); err != nil {
 			return err
 		}
 	}
@@ -801,32 +811,11 @@ func (s *nativeSession) emitReport(event *linkv1.Event) error {
 	return nil
 }
 
-// nativeFolder returns the hook's working directory with its links followed when it lies in the
-// agent's checkout, where the agent works, and "" otherwise: a folder that is missing, cut, not
-// absolute, outside the checkout or unreadable.
-func nativeFolder(cwd, checkout string) string {
-	if cwd == "" || !filepath.IsAbs(cwd) || len(cwd) > requestFolderLimit || strings.ContainsRune(cwd, 0) || checkout == "" {
-		return ""
-	}
-	folder, err := filepath.EvalSymlinks(cwd)
-	if err != nil {
-		return ""
-	}
-	base, err := filepath.EvalSymlinks(checkout)
-	if err != nil {
-		return ""
-	}
-	rest, err := filepath.Rel(base, folder)
-	if err != nil || rest == ".." || strings.HasPrefix(rest, ".."+string(filepath.Separator)) || filepath.IsAbs(rest) {
-		return ""
-	}
-	return folder
-}
-
-// nativePathKeys are the keys of a tool's path, the tool's own key first. A tool takes the first
-// key that its input holds, as the pinned adapter reads Grep's path before its file_path.
+// nativePathKeys are the keys of a tool's path. An input that holds more than one of them names more
+// than one target.
 var nativePathKeys = map[string][]string{
 	"Glob": {"path"}, "Grep": {"path", "file_path"}, "LS": {"path"},
+	"Read": {"file_path", "path"}, "Edit": {"file_path", "path"}, "MultiEdit": {"file_path", "path"}, "Write": {"file_path", "path"},
 	"NotebookRead": {"notebook_path"}, "NotebookEdit": {"notebook_path"},
 }
 
@@ -834,10 +823,12 @@ var nativePathKeys = map[string][]string{
 // describes. The kinds are those that the pinned adapter of Claude Code gives the same tools. A tool
 // whose request is a question to the owner, or whose shape is unknown, is not described.
 //
-// A relative path, and a search that names no path, resolve against the hook's working directory
-// when it lies in the agent's checkout. Otherwise the request's files are unresolved, so that no
-// folder rule answers it.
-func nativePermission(hook nativePermissionInput, checkout string) (*acpPermission, bool) {
+// A folder rule answers a request only for an absolute path, which is resolved with its links
+// followed in the order that the file system follows them. A relative path, a search that names no
+// path, and an input that names more than one target leave the request's files unresolved, so that
+// no folder rule answers it and the owner or the lead is asked. The working directory is not used:
+// the program may change it while the request waits.
+func nativePermission(hook nativePermissionInput) (*acpPermission, bool) {
 	name := hook.Tool
 	if name == "" || len(name) > nativeToolNameLimit {
 		return nil, false
@@ -863,29 +854,28 @@ func nativePermission(hook nativePermissionInput, checkout string) (*acpPermissi
 	// A command runs in the program's folder of the moment, which the hook names.
 	n := outputPrefix([]byte(hook.Cwd), requestFolderLimit)
 	in.cwd, in.cwdCut = hook.Cwd[:n], n < len(hook.Cwd)
-	folder := nativeFolder(hook.Cwd, checkout)
 	keys, ok := nativePathKeys[name]
 	if !ok {
 		keys = []string{"file_path"}
 	}
+	var named []string
 	for _, key := range keys {
 		path, cut := text(key, requestPathRead)
 		if cut {
 			in.filesCut = true
-			break
+		} else if path != "" {
+			named = append(named, path)
 		}
-		if path == "" {
-			continue
-		}
-		switch {
-		case filepath.IsAbs(path):
+	}
+	switch {
+	case len(named) > 1:
+		in.filesCut = true
+	case len(named) == 1:
+		if path, ok := nativeAbsolutePath(named[0]); ok {
 			in.files = append(in.files, path)
-		case folder != "":
-			in.files = append(in.files, filepath.Join(folder, path))
-		default:
+		} else {
 			in.filesCut = true
 		}
-		break
 	}
 	switch name {
 	case "AskUserQuestion":
@@ -900,13 +890,9 @@ func nativePermission(hook nativePermissionInput, checkout string) (*acpPermissi
 		p.kind = "read"
 	case "Glob", "Grep", "LS":
 		p.kind = "search"
-		if len(in.files) == 0 && !in.filesCut {
+		if len(in.files) == 0 {
 			// A search that names no path searches the program's folder of the moment.
-			if folder == "" {
-				in.filesCut = true
-			} else {
-				in.files = []string{folder}
-			}
+			in.filesCut = true
 		}
 	case "Edit", "MultiEdit", "Write", "NotebookEdit":
 		p.kind = "edit"
@@ -924,6 +910,24 @@ func nativePermission(hook nativePermissionInput, checkout string) (*acpPermissi
 		p.title = name + " " + in.files[0]
 	}
 	return p, true
+}
+
+// nativeAbsolutePath returns an absolute path for the shared resolver of request paths, which
+// cleans a path before it follows links. A path with a parent component is resolved here with its
+// links followed in order, as the file system resolves it, and must exist. A relative path is not
+// resolved.
+func nativeAbsolutePath(path string) (string, bool) {
+	if !filepath.IsAbs(path) || strings.ContainsRune(path, 0) {
+		return "", false
+	}
+	if !slices.Contains(strings.Split(path, string(filepath.Separator)), "..") {
+		return path, true
+	}
+	resolved, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return "", false
+	}
+	return resolved, true
 }
 
 // nativeTool describes a tool of a tool server, mcp__<server>__<tool>. The pinned program names
