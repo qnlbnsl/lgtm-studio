@@ -363,3 +363,37 @@ func TestLeadAnswersItsWorkerOnAnotherMachine(t *testing.T) {
 		t.Fatal("A request of a worker whose machine is not connected closed on the lead's answer.")
 	}
 }
+
+// TestWaitFollowsTheWorkersLevel checks review finding 5 of issue 1904: the waits name the lead as
+// the answerer only when the answer tool would take the lead's allow, so a worker that the owner
+// lowered to Read only waits for the owner for its edit, and the lead's allow is refused.
+func TestWaitFollowsTheWorkersLevel(t *testing.T) {
+	f := newFixture(t)
+	edit := webv1.PermissionLevel_PERMISSION_LEVEL_EDIT_WITHOUT_ASKING
+	lead := f.agent(t, "", edit)
+	worker := f.agent(t, lead.id, edit)
+	f.setLevel(t, lead, edit)
+	change := f.ask(t, worker, 1, &linkv1.RequestAsked_Permission{Permission: filesRequest(linkv1.RequestAction_REQUEST_ACTION_EDIT, checkout+"/src/main.go")})
+	answerer := func() linkv1.WorkerWaitAnswerer {
+		var waits map[string][]agents.RequestWait
+		f.write(t, func(ctx context.Context, tx *store.Tx) error {
+			var err error
+			waits, err = f.service.Waits(ctx, tx, []string{worker.id})
+			return err
+		})
+		if len(waits[worker.id]) != 1 {
+			t.Fatalf("The worker waits for %v, want the edit.", waits[worker.id])
+		}
+		return waits[worker.id][0].Answerer
+	}
+	if got := answerer(); got != linkv1.WorkerWaitAnswerer_WORKER_WAIT_ANSWERER_LEAD {
+		t.Fatalf("The edit waits for %v, want the lead.", got)
+	}
+	f.setLevel(t, worker, webv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY)
+	if got := answerer(); got != linkv1.WorkerWaitAnswerer_WORKER_WAIT_ANSWERER_OWNER {
+		t.Fatalf("The edit of a worker at Read only waits for %v, want the owner.", got)
+	}
+	_, err := f.answerWorker(t, lead, change, linkv1.RequestDecision_REQUEST_DECISION_ALLOW)
+	refusedAs(t, err, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_REQUEST_FOR_OWNER)
+	f.requireOpen(t, change)
+}
