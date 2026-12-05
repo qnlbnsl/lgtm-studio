@@ -1072,6 +1072,10 @@ func seedProjectRemoval(t *testing.T, f *projectApp, count int, removed, remaini
 		repo := &webv1.Repository{Id: id, Name: fmt.Sprintf("Repository %d", i), MainBranch: "main", Folders: []*webv1.RepositoryFolder{folder}}
 		storetest.Exec(t, tx, "INSERT INTO repositories(id, name, main_branch, remote_omitted) VALUES ($1,$2,$3,false)",
 			repo.GetId(), repo.GetName(), repo.GetMainBranch())
+		// The server assigns the letters at the insert (issue 1627), and the watch sends them.
+		if err := tx.QueryRow(t.Context(), "SELECT letters FROM repositories WHERE id = $1", id).Scan(&repo.Letters); err != nil {
+			t.Fatal("The fixture could not read the letters that the server assigned to a repository.")
+		}
 		storetest.Exec(t, tx, "INSERT INTO repository_folders(id, repository_id, machine_id, resolved_path) VALUES ($1,$2,$3,$4)",
 			folder.GetId(), id, removed, folder.GetResolvedPath())
 		all[i] = repo
@@ -1384,6 +1388,7 @@ func testProjectAppSocketLag(t *testing.T) {
 	large := &webv1.Repository{Id: projectTestID(t), Name: "Large repository", MainBranch: "main"}
 	storetest.Exec(t, f.obs, "INSERT INTO repositories(id,name,main_branch,remote_omitted) VALUES ($1,$2,$3,false)",
 		large.GetId(), large.GetName(), large.GetMainBranch())
+	large.Letters = storetest.Scalar[string](t, f.obs, "SELECT letters FROM repositories WHERE id = $1", large.GetId())
 	// This frame exceeds the socket's buffers, even when the peer reads its envelope header.
 	const folderCount = 1536
 	pathPrefix := "/folder/" + strings.Repeat("a", 7900)
