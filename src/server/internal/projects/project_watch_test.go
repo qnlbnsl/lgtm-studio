@@ -318,6 +318,25 @@ SELECT position FROM feed WHERE topic = 'projects' AND scope = '' AND key = $1 A
 	})
 }
 
+func TestWatchProjectsRetainsRemovedMachineName(t *testing.T) {
+	f := newRemovalFixture(t, false)
+	project, _ := seedHeldRemovalProject(t, f.reportFixture)
+	sessions := auth.NewSessions(f.db, auth.Password{})
+	base, _ := watchSessionContext(t, sessions)
+	client, _ := serveProjectWatch(t, f.db, sessions, base)
+	watch := openProjectsWatch(t, client)
+	requireWatchedProjectSnapshot(t, nextWatchedProject(t, watch, "the project before machine removal"), projectWatchHead(t, f.db), project)
+
+	const lastName = "Renamed build machine"
+	f.exec(t, "UPDATE machines SET name = $2 WHERE id = $1", f.machine, lastName)
+	requireRemovalSuccess(t, f.remove(t.Context(), f.machine, ""))
+	f.requireRemovedMachine(t, f.machine)
+	reopened := openProjectsWatch(t, client)
+	project.RemovedMachineName = new(lastName)
+	requireWatchedProjectSnapshot(t, nextWatchedProject(t, reopened, "the project with the removed machine name"), projectWatchHead(t, f.db), project)
+	requireProjectsWatchEnd(t, watch, "the machine removal", connect.CodeAborted, "The watch fell behind and must be reopened.")
+}
+
 func TestWatchProjectsSession(t *testing.T) {
 	t.Run("Unauthenticated", func(t *testing.T) {
 		db := newProjectWatchStore(t, nil)

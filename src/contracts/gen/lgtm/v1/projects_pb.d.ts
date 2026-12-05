@@ -725,6 +725,13 @@ export declare type Project = Message<"lgtm.v1.Project"> & {
    * @generated from field: repeated string read_only_folders = 16;
    */
   readOnlyFolders: string[];
+
+  /**
+   * The machine's display name at removal. Absent while the machine is registered.
+   *
+   * @generated from field: optional string removed_machine_name = 17;
+   */
+  removedMachineName?: string | undefined;
 };
 
 /**

@@ -530,6 +530,8 @@ message Project {
   // Further folders that the sandbox gives the project's agents to read and not to write, at most
   // 16. Stage 2, part 12.
   repeated string read_only_folders = 16;
+  // The machine's display name at removal. Absent while the machine is registered.
+  optional string removed_machine_name = 17;
 }
 
 // ProjectKind is whether a project is ordinary work or the repository's own project.
