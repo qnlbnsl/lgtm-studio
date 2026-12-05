@@ -38,25 +38,46 @@ type subject struct {
 	folder string
 }
 
-// permissionSubject returns what the request acts on. A command of a shortened report is left
-// out, because its text may not be the whole command: no rule answers it and it offers no rule.
-// The report's one flag also marks a shortened title or preview, so a long command whose own text
-// is whole is left out as well, and the owner is asked.
+// permissionSubject returns what the request acts on. A command, host or tool that the report
+// marks as not whole (subject_cut) is left out, because it may not be what the agent acts on: no
+// rule answers it and it offers no rule. A shortened title or preview leaves the subject whole.
 func permissionSubject(permission *linkv1.PermissionAsked, folder string) subject {
 	s := subject{action: permission.GetAction(), folder: folder}
+	whole := !permission.GetSubjectCut()
 	switch body := permission.GetSubject().(type) {
 	case *linkv1.PermissionAsked_Command:
-		if !permission.GetCut() {
+		if whole {
 			s.command = &body.Command
 		}
 	case *linkv1.PermissionAsked_Files:
 		s.files = body.Files
 	case *linkv1.PermissionAsked_Host:
-		s.host = &body.Host
+		if whole {
+			s.host = &body.Host
+		}
 	case *linkv1.PermissionAsked_Tool:
-		s.tool = body.Tool
+		if whole {
+			s.tool = body.Tool
+		}
 	}
 	return s
+}
+
+// wholeSubject reports whether every rule of the request's action can be tested against the
+// subject: a whole command, a list of files that all resolved, a host, or a tool's name.
+func wholeSubject(s subject) bool {
+	switch s.action {
+	case linkv1.RequestAction_REQUEST_ACTION_EXECUTE:
+		return s.command != nil
+	case linkv1.RequestAction_REQUEST_ACTION_READ, linkv1.RequestAction_REQUEST_ACTION_EDIT:
+		return s.files != nil && !s.files.GetUnresolved() && len(s.files.GetPaths()) > 0
+	case linkv1.RequestAction_REQUEST_ACTION_FETCH:
+		return s.host != nil && *s.host != ""
+	case linkv1.RequestAction_REQUEST_ACTION_TOOL:
+		return s.tool != nil && s.tool.GetName() != ""
+	default:
+		return false
+	}
 }
 
 // ruleAction reports whether a rule may answer requests of the action. A rule never answers a

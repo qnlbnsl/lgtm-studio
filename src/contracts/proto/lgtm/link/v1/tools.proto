@@ -360,11 +360,13 @@ message ReadWorkerResult {
   string last_answer = 6;
   // True when the last answer was cut.
   bool last_answer_cut = 7;
-  // What the worker waits for. Present only when its state is waiting.
-  WorkerWait wait = 8;
-  // Each open request of the worker, oldest first, at most 16, with who may answer it. Empty when
-  // the worker does not wait. Issue 1904.
+  reserved 8;
+  reserved "wait";
+  // What the worker waits for: each open request of the worker, oldest first, at most 16, with who
+  // may answer it. Empty when the worker does not wait. Issue 1904.
   repeated WorkerWait requests = 9;
+  // The open requests that the reply leaves out: those after the 16th. Issue 1904.
+  uint32 requests_left_out = 10;
 }
 
 // StopWorkerRequest asks the server to stop one of the caller's workers.
@@ -423,15 +425,17 @@ message WorkerSummary {
   WorkerRole role = 3;
   // The worker's state.
   WorkerState state = 4;
-  // What the worker waits for. Present only when its state is waiting.
-  WorkerWait wait = 5;
-  // Each open request of the worker, oldest first, at most 16, with who may answer it. Empty when
-  // the worker does not wait. Issue 1904.
+  reserved 5;
+  reserved "wait";
+  // What the worker waits for: each open request of the worker, oldest first, at most 16, with who
+  // may answer it. Empty when the worker does not wait. A list of many workers lists fewer, so that
+  // the reply stays within the Link's bound of 64 kibibytes. Issue 1904.
   repeated WorkerWait requests = 6;
+  // The open requests of the worker that the list leaves out. read_worker lists them. Issue 1904.
+  uint32 requests_left_out = 7;
 }
 
-// WorkerWait is an open request of a worker that waits for an answer: in `wait` the oldest one.
-// Issue 1904.
+// WorkerWait is an open request of a worker that waits for an answer. Issue 1904.
 message WorkerWait {
   // Whether the worker asks for a permission or asks a question.
   WorkerWaitKind kind = 1;

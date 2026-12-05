@@ -11,8 +11,8 @@ import (
 
 // The owner's reminders of open requests, issue 1904. The owner decided on 2026-12-04 that an open
 // request reminds the owner through the carriers of notifications 15 minutes after it opened, and
-// again every 60 minutes while any request stays open. One reminder counts every open request's
-// agent, and quiet hours hold it as they hold any notification that is not urgent.
+// again every 60 minutes while any request stays open. One reminder counts the agents that wait and
+// their open requests, and quiet hours hold it as they hold any notification that is not urgent.
 //
 // The reminders keep no state of their own. A reminder is a notification whose source key is
 // reminderKey, so the next one is due:
@@ -23,23 +23,28 @@ const (
 	reminderKey = "reminder"
 	// reminderRoute is the home page, which lists the open requests.
 	reminderRoute = "/home"
+	// reminderStaleReason is why a reminder did not leave.
+	reminderStaleReason = "A newer reminder replaced it, or no request waits."
 )
 
 // openRequests is what the reminders read of the open requests.
 type openRequests struct {
 	agents      int
+	requests    int
 	oldest      time.Time
 	permissions bool
 	questions   bool
 }
 
-// readOpenRequests reads the open requests: how many agents wait, since when, and of which kinds.
+// readOpenRequests reads the open requests: how many, of how many agents, since when, and of which
+// kinds.
 func readOpenRequests(ctx context.Context, q Querier) (openRequests, error) {
 	var open openRequests
 	var oldest *time.Time
 	err := q.QueryRow(ctx, `
-SELECT count(DISTINCT agent_id), min(asked_at), coalesce(bool_or(kind <> 'question'), false), coalesce(bool_or(kind = 'question'), false)
-FROM requests WHERE open`).Scan(&open.agents, &oldest, &open.permissions, &open.questions)
+SELECT count(DISTINCT agent_id), count(*), min(asked_at), coalesce(bool_or(kind <> 'question'), false),
+    coalesce(bool_or(kind = 'question'), false)
+FROM requests WHERE open`).Scan(&open.agents, &open.requests, &oldest, &open.permissions, &open.questions)
 	if oldest != nil {
 		open.oldest = *oldest
 	}
@@ -68,12 +73,17 @@ func reminderDue(open openRequests, newest time.Time, first, repeat time.Duratio
 	return newest.Add(repeat), true
 }
 
-// reminderTitle counts the agents that wait.
-func reminderTitle(agents int) string {
-	if agents == 1 {
-		return "1 agent waits for an answer."
+// reminderTitle counts the agents that wait and their open requests, as in "2 agents wait for an
+// answer to 3 requests.". Review finding 7 of issue 1904.
+func reminderTitle(open openRequests) string {
+	waits, asked := strconv.Itoa(open.agents)+" agents wait", strconv.Itoa(open.requests)+" requests"
+	if open.agents == 1 {
+		waits = "1 agent waits"
 	}
-	return strconv.Itoa(agents) + " agents wait for an answer."
+	if open.requests == 1 {
+		asked = "1 request"
+	}
+	return waits + " for an answer to " + asked + "."
 }
 
 // reminderEvent is the event that a reminder is made as: an approval when a permission request is
@@ -133,7 +143,7 @@ func (s *Service) remind(ctx context.Context) error {
 		}
 		pending, err = insert(ctx, tx, settings, candidate{
 			event: event, sourceID: reminderKey + "/" + now.UTC().Format(time.RFC3339Nano), sourceKey: reminderKey,
-			title: reminderTitle(open.agents), route: reminderRoute,
+			title: reminderTitle(open), route: reminderRoute,
 		}, now)
 		return err
 	})
@@ -143,8 +153,8 @@ func (s *Service) remind(ctx context.Context) error {
 	return err
 }
 
-// reminderOpen reports whether a held reminder still has work when quiet hours end: a request is
-// still open, and no newer reminder replaced it.
+// reminderOpen reports whether a reminder still has work: a request is still open, and no newer
+// reminder replaced it.
 func reminderOpen(ctx context.Context, q Querier, sourceID string) (bool, error) {
 	var open bool
 	err := q.QueryRow(ctx, `
@@ -152,4 +162,27 @@ SELECT EXISTS (SELECT 1 FROM requests WHERE open) AND NOT EXISTS (
     SELECT 1 FROM notifications n JOIN notifications m ON m.source_key = $1 AND m.source_id = $2
     WHERE n.source_key = $1 AND n.created_at > m.created_at)`, reminderKey, sourceID).Scan(&open)
 	return open, err
+}
+
+// refreshReminder checks a reminder whose attempt is claimed: it reports false when a newer
+// reminder replaced it or no request waits, and otherwise sets its title to the count of now, in
+// the history as well.
+func refreshReminder(ctx context.Context, tx *store.Tx, d *due, sourceID string) (bool, error) {
+	current, err := reminderOpen(ctx, tx, sourceID)
+	if err != nil || !current {
+		return false, err
+	}
+	open, err := readOpenRequests(ctx, tx)
+	if err != nil {
+		return false, err
+	}
+	title := reminderTitle(open)
+	if title == d.title {
+		return true, nil
+	}
+	if _, err := tx.Exec(ctx, `UPDATE notifications SET title = $2 WHERE id = $1`, d.id, title); err != nil {
+		return false, err
+	}
+	d.title = title
+	return true, recordNotification(tx, d.id, store.Saved)
 }

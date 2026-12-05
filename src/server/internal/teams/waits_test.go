@@ -45,16 +45,17 @@ func TestWaitNoticeNamesEveryWaitingWorker(t *testing.T) {
 // request as waiting, with its wait, and every other worker by its stored state.
 func TestWorkerSummaryShowsTheWait(t *testing.T) {
 	asked := time.Date(2026, 12, 4, 10, 0, 0, 0, time.UTC)
-	waiting := workerSummary(agents.Worker{ID: "w1", Name: "Builder 1", Role: webv1.AgentRole_AGENT_ROLE_BUILDER,
-		State: webv1.AgentState_AGENT_STATE_WORKING, Wait: &agents.RequestWait{Question: true, Text: "Which branch?", AskedAt: asked,
-			Open: 2, Answerer: linkv1.WorkerWaitAnswerer_WORKER_WAIT_ANSWERER_OWNER}})
-	if waiting.GetState() != linkv1.WorkerState_WORKER_STATE_WAITING || waiting.GetWait().GetKind() != linkv1.WorkerWaitKind_WORKER_WAIT_KIND_QUESTION ||
-		waiting.GetWait().GetText() != "Which branch?" || waiting.GetWait().GetOpenRequests() != 2 ||
-		waiting.GetWait().GetAnswerer() != linkv1.WorkerWaitAnswerer_WORKER_WAIT_ANSWERER_OWNER || !waiting.GetWait().GetAskedAt().AsTime().Equal(asked) {
+	open := []agents.RequestWait{{Question: true, Text: "Which branch?", AskedAt: asked,
+		Open: 1, Answerer: linkv1.WorkerWaitAnswerer_WORKER_WAIT_ANSWERER_OWNER}}
+	list := workerList([]agents.Worker{{ID: "w1", Name: "Builder 1", Role: webv1.AgentRole_AGENT_ROLE_BUILDER,
+		State: webv1.AgentState_AGENT_STATE_WORKING, Wait: &open[0], Requests: open}, {ID: "w2", State: webv1.AgentState_AGENT_STATE_WORKING}})
+	waiting, working := list.GetWorkers()[0], list.GetWorkers()[1]
+	if wait := waiting.GetRequests(); waiting.GetState() != linkv1.WorkerState_WORKER_STATE_WAITING || len(wait) != 1 ||
+		wait[0].GetKind() != linkv1.WorkerWaitKind_WORKER_WAIT_KIND_QUESTION || wait[0].GetText() != "Which branch?" || wait[0].GetOpenRequests() != 1 ||
+		wait[0].GetAnswerer() != linkv1.WorkerWaitAnswerer_WORKER_WAIT_ANSWERER_OWNER || !wait[0].GetAskedAt().AsTime().Equal(asked) {
 		t.Fatalf("The waiting worker is listed as %v.", waiting)
 	}
-	working := workerSummary(agents.Worker{ID: "w2", State: webv1.AgentState_AGENT_STATE_WORKING})
-	if working.GetState() != linkv1.WorkerState_WORKER_STATE_WORKING || working.GetWait() != nil {
+	if working.GetState() != linkv1.WorkerState_WORKER_STATE_WORKING || len(working.GetRequests()) != 0 {
 		t.Fatalf("A worker without a wait is listed as %v.", working)
 	}
 }
@@ -69,9 +70,9 @@ func TestWorkerSummaryListsEveryRequest(t *testing.T) {
 		{ID: "r2", Action: linkv1.RequestAction_REQUEST_ACTION_EDIT, Text: "Edit main.go", AskedAt: asked.Add(time.Second), Open: 2,
 			Answerer: linkv1.WorkerWaitAnswerer_WORKER_WAIT_ANSWERER_LEAD},
 	}
-	summary := workerSummary(agents.Worker{ID: "w1", State: webv1.AgentState_AGENT_STATE_WORKING, Wait: &open[0], Requests: open})
+	summary := workerList([]agents.Worker{{ID: "w1", State: webv1.AgentState_AGENT_STATE_WORKING, Wait: &open[0], Requests: open}}).GetWorkers()[0]
 	requests := summary.GetRequests()
-	if summary.GetWait().GetRequestId() != "r1" || len(requests) != 2 || requests[0].GetRequestId() != "r1" ||
+	if summary.GetRequestsLeftOut() != 0 || len(requests) != 2 || requests[0].GetRequestId() != "r1" ||
 		requests[1].GetRequestId() != "r2" || requests[1].GetAnswerer() != linkv1.WorkerWaitAnswerer_WORKER_WAIT_ANSWERER_LEAD ||
 		requests[1].GetOpenRequests() != 2 {
 		t.Fatalf("The waiting worker is listed as %v.", summary)

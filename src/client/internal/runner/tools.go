@@ -285,12 +285,7 @@ func toolResult(response *linkv1.CallToolResponse) map[string]any {
 		if read.Branch != nil {
 			fields["branch"] = read.GetBranch()
 		}
-		if wait := read.GetWait(); wait != nil {
-			fields["wait"] = workerWaitValue(wait)
-		}
-		if requests := read.GetRequests(); len(requests) > 0 {
-			fields["requests"] = workerRequestsValue(requests)
-		}
+		addWorkerRequests(fields, read.GetRequests(), read.GetRequestsLeftOut())
 		value = fields
 	case *linkv1.CallToolResponse_StopWorker, *linkv1.CallToolResponse_StopProject:
 		value = map[string]any{"stop": "asked"}
@@ -321,12 +316,7 @@ func toolResult(response *linkv1.CallToolResponse) map[string]any {
 				"role":      enumWord(worker.GetRole().String(), "WORKER_ROLE_"),
 				"state":     enumWord(worker.GetState().String(), "WORKER_STATE_"),
 			}
-			if wait := worker.GetWait(); wait != nil {
-				fields["wait"] = workerWaitValue(wait)
-			}
-			if requests := worker.GetRequests(); len(requests) > 0 {
-				fields["requests"] = workerRequestsValue(requests)
-			}
+			addWorkerRequests(fields, worker.GetRequests(), worker.GetRequestsLeftOut())
 			workers = append(workers, fields)
 		}
 		value = map[string]any{"workers": workers}

@@ -161,12 +161,13 @@ func (s *Service) claim(ctx context.Context) (*due, bool, error) {
 			return err
 		}
 		now := s.now()
+		var sourceKey, sourceID string
 		err = tx.QueryRow(ctx, `
-SELECT n.id, n.title, n.route, n.event, d.carrier, d.retries_left
+SELECT n.id, n.title, n.route, n.event, d.carrier, d.retries_left, n.source_key, n.source_id
 FROM notification_carriers d JOIN notifications n ON n.id = d.notification_id
 WHERE d.active AND d.state = 1 AND d.next_attempt_at <= $1 AND d.claimed_until IS NULL
 ORDER BY d.next_attempt_at, n.created_at, n.id, d.carrier LIMIT 1 FOR UPDATE OF d SKIP LOCKED`, now).
-			Scan(&d.id, &d.title, &d.route, &d.event, &d.carrier, &d.retriesLeft)
+			Scan(&d.id, &d.title, &d.route, &d.event, &d.carrier, &d.retriesLeft, &sourceKey, &sourceID)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}
@@ -182,6 +183,17 @@ ORDER BY d.next_attempt_at, n.created_at, n.id, d.carrier LIMIT 1 FOR UPDATE OF 
 				return err
 			}
 			return recordNotification(tx, d.id, store.Saved)
+		}
+		// A reminder, a retry included, leaves only while it is the newest and a request waits, and
+		// it counts the requests as they are now. Review finding 4 of issue 1904.
+		if sourceKey == reminderKey {
+			current, err := refreshReminder(ctx, tx, &d, sourceID)
+			if err != nil {
+				return err
+			}
+			if !current {
+				return finishCarrier(ctx, tx, d.id, d.carrier, deliveryHeld, reminderStaleReason, now)
+			}
 		}
 
 		d.settings = settings
@@ -360,7 +372,7 @@ ORDER BY d.at, n.id, d.carrier LIMIT $4 FOR UPDATE OF d SKIP LOCKED`, quiet,
 			if !open {
 				reason := "The work closed during quiet hours."
 				if h.key == reminderKey {
-					reason = "A newer reminder replaced it, or no request waits."
+					reason = reminderStaleReason
 				}
 				if err := finishCarrier(ctx, tx, h.id, h.carrier, deliveryHeld, reason, now); err != nil {
 					return err

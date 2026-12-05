@@ -217,7 +217,7 @@ func TestRepositoryToolResults(t *testing.T) {
 				State: linkv1.WorkerState_WORKER_STATE_STOPPED}}}}},
 			`{"active_turn":4,"branch":"lgtm/import-abc123","conflicted_paths":["a.go"],"folder":"worktrees/a-1","last_answer":"Done.",` +
 				`"last_answer_cut":false,"lead_state":"working","merge_state":"refused","merge_target":"main","name":"Import",` +
-				`"workers":[{"name":"Builder 1","requests":[],"role":"builder","state":"stopped","worker_id":"w-1"}]}`},
+				`"workers":[{"name":"Builder 1","requests":[],"requests_left_out":0,"role":"builder","state":"stopped","worker_id":"w-1"}]}`},
 		{&linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_MessageProject{MessageProject: &linkv1.MessageProjectResult{
 			Delivery: linkv1.MessageWorkerDelivery_MESSAGE_WORKER_DELIVERY_STEERED, Turn: 2}}},
 			`{"delivery":"steered","turn":2}`},

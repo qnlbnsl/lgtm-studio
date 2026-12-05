@@ -11,6 +11,7 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
 )
@@ -276,4 +277,123 @@ func TestFirstAnswerWins(t *testing.T) {
 	if got := f.commands.count() - before; got != count {
 		t.Errorf("The race queued %d commands for %d requests, want one each.", got, count)
 	}
+}
+
+// TestLeadAllowNeedsTheWholeSubject checks review finding 1 of issue 1904: a lead's allow is tested
+// against the owner's denying rules on the whole subject. A whole command whose preview alone was
+// shortened is still tested, and a subject that the server cannot test in full leaves the allow
+// with the owner.
+func TestLeadAllowNeedsTheWholeSubject(t *testing.T) {
+	full := webv1.PermissionLevel_PERMISSION_LEVEL_FULL_ACCESS
+	deny := []rule{{allow: false, action: actionExecute, kind: matchCommand, text: "make release"}}
+	longPreview := command("make release").Permission
+	longPreview.Preview, longPreview.Cut = "a shortened preview", true
+	if got, _ := judgeLead(leadRequest(t, longPreview), full, deny); got != leadRuleDenies {
+		t.Errorf("A whole command with a shortened preview is judged %d, want the denying rule to win.", got)
+	}
+	incomplete := map[string]*linkv1.PermissionAsked{
+		"unresolved files": {Action: linkv1.RequestAction_REQUEST_ACTION_READ, Subject: &linkv1.PermissionAsked_Files{
+			Files: &linkv1.RequestFiles{Paths: []string{checkout + "/a.go"}, Unresolved: true}}},
+		"no files": {Action: linkv1.RequestAction_REQUEST_ACTION_EDIT},
+		"a shortened command": {Action: linkv1.RequestAction_REQUEST_ACTION_EXECUTE, SubjectCut: true, Cut: true,
+			Subject: &linkv1.PermissionAsked_Command{Command: "make release"}},
+		"no command":   {Action: linkv1.RequestAction_REQUEST_ACTION_EXECUTE},
+		"no host":      {Action: linkv1.RequestAction_REQUEST_ACTION_FETCH},
+		"no tool name": {Action: linkv1.RequestAction_REQUEST_ACTION_TOOL, Subject: &linkv1.PermissionAsked_Tool{Tool: &linkv1.RequestTool{Server: "s"}}},
+	}
+	for name, permission := range incomplete {
+		if got, _ := judgeLead(leadRequest(t, permission), full, nil); got != leadSubjectIncomplete {
+			t.Errorf("A request with %s is judged %d for a lead at Full access, want the allow to stay with the owner.", name, got)
+		}
+	}
+}
+
+// TestLeadAnswersItsWorkerOnAnotherMachine checks review finding 2 of issue 1904: a lead answers
+// its own worker whose project placed it on a second machine. The lead's call holds the lead's
+// machine, and the answer locks the worker's machine without waiting. A worker's machine that is not
+// connected refuses the answer, and the request stays open for the owner.
+func TestLeadAnswersItsWorkerOnAnotherMachine(t *testing.T) {
+	f := newFixture(t)
+	full := webv1.PermissionLevel_PERMISSION_LEVEL_FULL_ACCESS
+	lead := f.agent(t, "", full)
+	worker := f.agent(t, lead.id, full)
+	f.setLevel(t, lead, full)
+	var second string
+	f.write(t, func(ctx context.Context, tx *store.Tx) error {
+		machine, err := f.registry.CreateWaiting(ctx, tx, machines.NewMachine{PublicKey: make([]byte, 32), HostName: "Second machine", TokenID: newID(t)})
+		if err != nil {
+			return err
+		}
+		second = machine.ID
+		return f.registry.SetApproved(ctx, tx, machine.ID, machine.ID)
+	})
+	f.commands.setHeld(second, true)
+	storetest.Exec(t, f.observer, "UPDATE agents SET machine_id = $2 WHERE id = $1", worker.id, second)
+
+	askOn := func(command string) string {
+		f.numbers[worker.id]++
+		asked := &linkv1.RequestAsked{AgentId: worker.id, StartId: worker.start, RunId: worker.run, Turn: 1, Request: f.numbers[worker.id],
+			Body: &linkv1.RequestAsked_Permission{Permission: &linkv1.PermissionAsked{Action: linkv1.RequestAction_REQUEST_ACTION_EXECUTE,
+				Title: command, Subject: &linkv1.PermissionAsked_Command{Command: command}}}}
+		if err := f.db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+			if _, err := f.registry.Lock(ctx, tx, second); err != nil {
+				return err
+			}
+			return f.service.ApplyRequestAsked(ctx, tx, second, &linkv1.Event{Report: &linkv1.Event_RequestAsked{RequestAsked: asked}})
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return storetest.Scalar[string](t, f.observer, `SELECT id FROM requests WHERE agent_id = $1 AND number = $2`, worker.id, int64(asked.Request))
+	}
+
+	run := askOn("make release")
+	if _, err := f.answerWorker(t, lead, run, linkv1.RequestDecision_REQUEST_DECISION_ALLOW); err != nil {
+		t.Fatalf("The lead's allow of its worker on another machine returned %v.", err)
+	}
+	if got := f.request(t, run); got.GetOutcome() != webv1.RequestOutcome_REQUEST_OUTCOME_ALLOWED ||
+		got.GetAnswer().GetBy() != webv1.RequestAnswerer_REQUEST_ANSWERER_LEAD {
+		t.Fatalf("The request closed as %v by %v, want allowed by the lead.", got.GetOutcome(), got.GetAnswer().GetBy())
+	}
+
+	f.commands.setHeld(second, false)
+	test := askOn("make test")
+	_, err := f.answerWorker(t, lead, test, linkv1.RequestDecision_REQUEST_DECISION_DENY)
+	refusedAs(t, err, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_OTHER)
+	if got := f.request(t, test); got.GetState() != webv1.RequestState_REQUEST_STATE_OPEN {
+		t.Fatal("A request of a worker whose machine is not connected closed on the lead's answer.")
+	}
+}
+
+// TestWaitFollowsTheWorkersLevel checks review finding 5 of issue 1904: the waits name the lead as
+// the answerer only when the answer tool would take the lead's allow, so a worker that the owner
+// lowered to Read only waits for the owner for its edit, and the lead's allow is refused.
+func TestWaitFollowsTheWorkersLevel(t *testing.T) {
+	f := newFixture(t)
+	edit := webv1.PermissionLevel_PERMISSION_LEVEL_EDIT_WITHOUT_ASKING
+	lead := f.agent(t, "", edit)
+	worker := f.agent(t, lead.id, edit)
+	f.setLevel(t, lead, edit)
+	change := f.ask(t, worker, 1, &linkv1.RequestAsked_Permission{Permission: filesRequest(linkv1.RequestAction_REQUEST_ACTION_EDIT, checkout+"/src/main.go")})
+	answerer := func() linkv1.WorkerWaitAnswerer {
+		var waits map[string][]agents.RequestWait
+		f.write(t, func(ctx context.Context, tx *store.Tx) error {
+			var err error
+			waits, err = f.service.Waits(ctx, tx, []string{worker.id})
+			return err
+		})
+		if len(waits[worker.id]) != 1 {
+			t.Fatalf("The worker waits for %v, want the edit.", waits[worker.id])
+		}
+		return waits[worker.id][0].Answerer
+	}
+	if got := answerer(); got != linkv1.WorkerWaitAnswerer_WORKER_WAIT_ANSWERER_LEAD {
+		t.Fatalf("The edit waits for %v, want the lead.", got)
+	}
+	f.setLevel(t, worker, webv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY)
+	if got := answerer(); got != linkv1.WorkerWaitAnswerer_WORKER_WAIT_ANSWERER_OWNER {
+		t.Fatalf("The edit of a worker at Read only waits for %v, want the owner.", got)
+	}
+	_, err := f.answerWorker(t, lead, change, linkv1.RequestDecision_REQUEST_DECISION_ALLOW)
+	refusedAs(t, err, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_REQUEST_FOR_OWNER)
+	f.requireOpen(t, change)
 }

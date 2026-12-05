@@ -340,3 +340,65 @@ func TestWaitNoticesOnlyForTheLeadsAnswers(t *testing.T) {
 		t.Fatalf("The notice names %+v, want the first request that the lead can answer, of 2.", told)
 	}
 }
+
+// TestWaitNoticeIsNotSentStale checks review finding 6 of issue 1904: a wait notice that the lead
+// cannot receive when the sweep makes it is not kept with its text. The sweep tells the lead again
+// once it can receive a notice, from the waits as they are then, and tells it nothing when no
+// request that it may answer still waits.
+func TestWaitNoticeIsNotSentStale(t *testing.T) {
+	f, waits, _, workers := waitingFixture(t)
+	lead := f.leadReport
+	f.service.RegisterWorkerChanges(func(ctx context.Context, tx *store.Tx, change WorkerChange) error {
+		if change.Kind != WorkerWaiting {
+			return nil
+		}
+		var ids []string
+		for _, worker := range change.Waiting.Workers {
+			ids = append(ids, worker.Wait.ID)
+		}
+		return f.service.SendNotice(ctx, tx, change.MachineID, change.LeadID, change.WorkerID, "notice: waits "+strings.Join(ids, ","))
+	})
+	now := storetest.Scalar[time.Time](t, f.observer, "SELECT clock_timestamp()")
+	answerer := linkv1.WorkerWaitAnswerer_WORKER_WAIT_ANSWERER_LEAD
+	told := func() []string {
+		return storetest.Rows[string](t, f.observer, `
+SELECT text FROM thread_items WHERE agent_id = $1 AND origin = 'notice' AND text LIKE 'notice: waits%' ORDER BY number`, lead.agent)
+	}
+	// A lead whose run mode is changing cannot receive a notice.
+	busy := func(on bool) {
+		if on {
+			storetest.Exec(t, f.observer, "UPDATE agents SET handoff_mode = 2 WHERE id = $1", lead.agent)
+			return
+		}
+		storetest.Exec(t, f.observer, "UPDATE agents SET handoff_mode = NULL WHERE id = $1", lead.agent)
+	}
+
+	// The lead cannot receive a notice when the edit's notice is due.
+	waits.set(workers[0].agent, &RequestWait{ID: "e1", Action: linkv1.RequestAction_REQUEST_ACTION_EDIT, AskedAt: now, Answerer: answerer})
+	busy(true)
+	f.sweepAt(t, now.Add(2*time.Minute))
+	if queued := storetest.Scalar[int64](t, f.observer, "SELECT count(*) FROM agent_waiting_notices WHERE lead_id = $1", lead.agent); queued != 0 {
+		t.Fatalf("The sweep kept %d wait notices for a lead that cannot receive them.", queued)
+	}
+	// The edit now waits for the owner, and the other worker asks something that the lead may answer.
+	waits.set(workers[0].agent, &RequestWait{ID: "e1", Action: linkv1.RequestAction_REQUEST_ACTION_EDIT, AskedAt: now,
+		Answerer: linkv1.WorkerWaitAnswerer_WORKER_WAIT_ANSWERER_OWNER})
+	waits.set(workers[1].agent, &RequestWait{ID: "r1", Action: linkv1.RequestAction_REQUEST_ACTION_READ, AskedAt: now.Add(10 * time.Second), Answerer: answerer})
+	busy(false)
+	f.sweepAt(t, now.Add(3*time.Minute))
+	if got := told(); len(got) != 1 || got[0] != "notice: waits r1" {
+		t.Fatalf("The lead was told %q, want the read alone.", got)
+	}
+
+	// A notice that waits while no request of the lead's remains is dropped.
+	waits.set(workers[0].agent, &RequestWait{ID: "e2", Action: linkv1.RequestAction_REQUEST_ACTION_EDIT, AskedAt: now.Add(20 * time.Minute), Answerer: answerer})
+	busy(true)
+	f.sweepAt(t, now.Add(23*time.Minute))
+	waits.set(workers[0].agent, nil)
+	waits.set(workers[1].agent, nil)
+	busy(false)
+	f.sweepAt(t, now.Add(24*time.Minute))
+	if got := told(); len(got) != 1 {
+		t.Fatalf("The lead was told %q after its requests closed.", got)
+	}
+}

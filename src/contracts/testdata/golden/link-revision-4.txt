@@ -173,8 +173,10 @@ message lgtm.link.v1.ReadWorkerResult
   5 folder string
   6 last_answer string
   7 last_answer_cut bool
-  8 wait lgtm.link.v1.WorkerWait
   9 requests lgtm.link.v1.WorkerWait repeated
+  10 requests_left_out uint32
+  reserved 8-8
+  reserved wait
 message lgtm.link.v1.StopWorkerRequest
   1 worker_id string
 message lgtm.link.v1.StopWorkerResult
@@ -193,8 +195,10 @@ message lgtm.link.v1.WorkerSummary
   2 name string
   3 role lgtm.link.v1.WorkerRole
   4 state lgtm.link.v1.WorkerState
-  5 wait lgtm.link.v1.WorkerWait
   6 requests lgtm.link.v1.WorkerWait repeated
+  7 requests_left_out uint32
+  reserved 5-5
+  reserved wait
 message lgtm.link.v1.WorkerWait
   1 kind lgtm.link.v1.WorkerWaitKind
   2 action lgtm.link.v1.RequestAction

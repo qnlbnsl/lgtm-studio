@@ -1867,10 +1867,14 @@ type PermissionAsked struct {
 	Folder *string `protobuf:"bytes,7,opt,name=folder,proto3,oneof" json:"folder,omitempty"`
 	// The masked preview, at most 4,096 bytes: the tool's input or the plan.
 	Preview string `protobuf:"bytes,8,opt,name=preview,proto3" json:"preview,omitempty"`
-	// True when a text or a list above was shortened.
+	// True when a text or a list above was shortened, for display.
 	Cut bool `protobuf:"varint,9,opt,name=cut,proto3" json:"cut,omitempty"`
 	// The choices of a Mode request, none above the agent's level.
-	Choices       []*RequestChoice `protobuf:"bytes,10,rep,name=choices,proto3" json:"choices,omitempty"`
+	Choices []*RequestChoice `protobuf:"bytes,10,rep,name=choices,proto3" json:"choices,omitempty"`
+	// True when the subject above is not whole: the command, the host or the tool's name was
+	// shortened. No rule is tested against such a subject, and only the owner allows it. A list of
+	// files that is not whole is marked unresolved instead. Issue 1904.
+	SubjectCut    bool `protobuf:"varint,11,opt,name=subject_cut,json=subjectCut,proto3" json:"subject_cut,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1988,6 +1992,13 @@ func (x *PermissionAsked) GetChoices() []*RequestChoice {
 		return x.Choices
 	}
 	return nil
+}
+
+func (x *PermissionAsked) GetSubjectCut() bool {
+	if x != nil {
+		return x.SubjectCut
+	}
+	return false
 }
 
 type isPermissionAsked_Subject interface {
@@ -2634,7 +2645,7 @@ const file_lgtm_v1_requests_proto_rawDesc = "" +
 	"\x1cSetPermissionSettingsRequest\x127\n" +
 	"\bsettings\x18\x01 \x01(\v2\x1b.lgtm.v1.PermissionSettingsR\bsettings\"X\n" +
 	"\x1dSetPermissionSettingsResponse\x127\n" +
-	"\bsettings\x18\x01 \x01(\v2\x1b.lgtm.v1.PermissionSettingsR\bsettings\"\xf5\x02\n" +
+	"\bsettings\x18\x01 \x01(\v2\x1b.lgtm.v1.PermissionSettingsR\bsettings\"\x96\x03\n" +
 	"\x0fPermissionAsked\x12.\n" +
 	"\x06action\x18\x01 \x01(\x0e2\x16.lgtm.v1.RequestActionR\x06action\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x1a\n" +
@@ -2646,7 +2657,9 @@ const file_lgtm_v1_requests_proto_rawDesc = "" +
 	"\apreview\x18\b \x01(\tR\apreview\x12\x10\n" +
 	"\x03cut\x18\t \x01(\bR\x03cut\x120\n" +
 	"\achoices\x18\n" +
-	" \x03(\v2\x16.lgtm.v1.RequestChoiceR\achoicesB\t\n" +
+	" \x03(\v2\x16.lgtm.v1.RequestChoiceR\achoices\x12\x1f\n" +
+	"\vsubject_cut\x18\v \x01(\bR\n" +
+	"subjectCutB\t\n" +
 	"\asubjectB\t\n" +
 	"\a_folder\"D\n" +
 	"\fRequestFiles\x12\x14\n" +

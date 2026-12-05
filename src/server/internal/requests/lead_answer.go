@@ -20,6 +20,7 @@ import (
 //
 //   - A lead may allow a request only when its own effective level would let it do the same action
 //     without asking (leadLevelAllows), and no denying rule of the project matches the request.
+//     The subject must be whole (wholeSubject), so that every denying rule can be tested.
 //   - A lead may always deny a request of the actions Read, Edit, Execute, Fetch and Tool.
 //   - A question, and a request of the action Mode, Sandbox or personal file, stay with the owner.
 //   - An answer counts once and makes no standing rule. The first answer of the lead or of the
@@ -40,6 +41,10 @@ const (
 	leadAboveLevel
 	// leadRuleDenies: a denying rule of the project matches the request.
 	leadRuleDenies
+	// leadSubjectIncomplete: the subject was shortened or could not be read, so no rule can be tested.
+	leadSubjectIncomplete
+	// leadWorkerLevel: the worker's own effective level no longer allows the request.
+	leadWorkerLevel
 )
 
 func (a leadAllow) ok() bool { return a == leadMayAllowIt }
@@ -95,6 +100,11 @@ func judgeLead(request stored, level webv1.PermissionLevel, rules []rule) (leadA
 	if err != nil {
 		return 0, err
 	}
+	// A denying rule of the owner must be tested before a lead allows, so a subject that the server
+	// cannot test in full stays with the owner. Review finding 1 of issue 1904.
+	if !wholeSubject(s) {
+		return leadSubjectIncomplete, nil
+	}
 	if !leadLevelAllows(s, level) {
 		return leadAboveLevel, nil
 	}
@@ -106,12 +116,42 @@ func judgeLead(request stored, level webv1.PermissionLevel, rules []rule) (leadA
 	return leadMayAllowIt, nil
 }
 
-// leadAnswerers judges the requests of several agents, and reads each lead's level and each
-// project's rules once.
+// judgeLeadAllow is the one check of a lead's allow, which the waits, the wait notice and
+// answer_worker share: the worker's own level must still allow the request, and then judgeLead
+// decides with the lead's level and the project's rules. Review finding 5 of issue 1904.
+func judgeLeadAllow(request stored, workerLevel, leadLevel webv1.PermissionLevel, rules []rule) (leadAllow, error) {
+	if !leadAnswerable(request) {
+		return leadOwnerOnly, nil
+	}
+	permission, err := request.permission()
+	if err != nil {
+		return 0, err
+	}
+	if refusedByLevel(permission, workerLevel) {
+		return leadWorkerLevel, nil
+	}
+	return judgeLead(request, leadLevel, rules)
+}
+
+// leadAnswerers judges the requests of several agents, and reads each agent's lead, each agent's
+// effective level and each project's rules once.
 type leadAnswerers struct {
 	leads  map[string]string
 	levels map[string]webv1.PermissionLevel
 	rules  map[string][]rule
+}
+
+// level returns the agent's effective level, read once.
+func (a *leadAnswerers) level(ctx context.Context, q machines.Querier, agentID string) (webv1.PermissionLevel, error) {
+	if level, known := a.levels[agentID]; known {
+		return level, nil
+	}
+	level, err := agents.EffectiveLevel(ctx, q, agentID)
+	if err != nil {
+		return 0, err
+	}
+	a.levels[agentID] = level
+	return level, nil
 }
 
 func newLeadAnswerers() *leadAnswerers {
@@ -145,23 +185,22 @@ func (a *leadAnswerers) mayAllow(ctx context.Context, q machines.Querier, reques
 	if lead == "" {
 		return leadNoWorker, nil
 	}
-	level, known := a.levels[lead]
-	if !known {
-		var err error
-		if level, err = agents.EffectiveLevel(ctx, q, lead); err != nil {
-			return 0, err
-		}
-		a.levels[lead] = level
+	workerLevel, err := a.level(ctx, q, request.agentID)
+	if err != nil {
+		return 0, err
+	}
+	level, err := a.level(ctx, q, lead)
+	if err != nil {
+		return 0, err
 	}
 	rules, known := a.rules[request.projectID]
 	if !known {
-		var err error
 		if rules, err = loadRules(ctx, q, request.projectID); err != nil {
 			return 0, err
 		}
 		a.rules[request.projectID] = rules
 	}
-	return judgeLead(request, level, rules)
+	return judgeLeadAllow(request, workerLevel, level, rules)
 }
 
 // leadRefusal is a refusal of answer_worker that the lead reads.
@@ -174,12 +213,16 @@ var (
 		"The request does not exist, or it is not a request of one of your workers.")
 	errLeadRequestClosed = leadRefusal(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_REQUEST_CLOSED,
 		"The request no longer waits. It was answered or it closed.")
+	errLeadMachineAway = leadRefusal(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_OTHER,
+		"The worker's machine is not connected, so the answer cannot reach it now. The request still waits.")
 )
 
 // AnswerWorker answers the tool answer_worker of a lead: it allows or denies, once, an open
 // permission request of one of the lead's own workers. It runs in Link's write of the call, which
-// holds the lock of the lead's machine, where the lead's workers run. A rule that the call breaks is
-// a *agents.WorkerRefusal.
+// holds the lock of the lead's machine. A worker that its project placed on another machine has its
+// machine locked here without waiting, as start_worker and message_worker do, and that machine must
+// be connected for the answer to reach the worker. A rule that the call breaks is a
+// *agents.WorkerRefusal.
 func (s *Service) AnswerWorker(ctx context.Context, tx *store.Tx, machineID, leadID string, req *linkv1.AnswerWorkerRequest) (*linkv1.AnswerWorkerResult, error) {
 	decision := req.GetDecision()
 	if decision != linkv1.RequestDecision_REQUEST_DECISION_ALLOW && decision != linkv1.RequestDecision_REQUEST_DECISION_DENY {
@@ -189,8 +232,37 @@ func (s *Service) AnswerWorker(ctx context.Context, tx *store.Tx, machineID, lea
 		return nil, leadRefusal(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST,
 			"The argument request_id must be the identifier of a request, as list_workers or read_worker names it.")
 	}
-	rows, err := readStored(ctx, tx, `WHERE q.id = $1 AND q.machine_id = $2 AND `+visibleRequest+` FOR UPDATE OF q`,
-		req.GetRequestId(), machineID)
+	// The worker comes first, so that no other lead's request locks a machine.
+	var workerMachine, workerID string
+	err := tx.QueryRow(ctx, `SELECT q.machine_id, q.agent_id FROM requests q WHERE q.id = $1 AND `+visibleRequest,
+		req.GetRequestId()).Scan(&workerMachine, &workerID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, errLeadUnknownRequest
+	}
+	if err != nil {
+		return nil, err
+	}
+	if lead, err := leadOf(ctx, tx, workerID); err != nil {
+		return nil, err
+	} else if lead == "" || lead != leadID {
+		return nil, errLeadUnknownRequest
+	}
+	if workerMachine != machineID {
+		machine, err := s.registry.TryLock(ctx, tx, workerMachine)
+		if errors.Is(err, machines.ErrNoMachine) {
+			return nil, errLeadUnknownRequest
+		}
+		if err != nil {
+			return nil, err
+		}
+		if held, err := s.machineHeld(ctx, tx, machine); err != nil {
+			return nil, err
+		} else if !held {
+			return nil, errLeadMachineAway
+		}
+	}
+	rows, err := readStored(ctx, tx, `WHERE q.id = $1 AND q.machine_id = $2 AND q.agent_id = $3 AND `+visibleRequest+` FOR UPDATE OF q`,
+		req.GetRequestId(), workerMachine, workerID)
 	if err != nil {
 		return nil, err
 	}
@@ -198,13 +270,6 @@ func (s *Service) AnswerWorker(ctx context.Context, tx *store.Tx, machineID, lea
 		return nil, errLeadUnknownRequest
 	}
 	request := rows[0]
-	lead, err := leadOf(ctx, tx, request.agentID)
-	if err != nil {
-		return nil, err
-	}
-	if lead == "" || lead != leadID {
-		return nil, errLeadUnknownRequest
-	}
 	if !request.open {
 		return nil, errLeadRequestClosed
 	}
@@ -236,17 +301,9 @@ func (s *Service) AnswerWorker(ctx context.Context, tx *store.Tx, machineID, lea
 // checkLeadAllow refuses a lead's allow that the worker's level, the lead's own level or a denying
 // rule of the project does not let through. The lead may still deny.
 func (s *Service) checkLeadAllow(ctx context.Context, tx *store.Tx, leadID string, request stored) error {
-	permission, err := request.permission()
-	if err != nil {
-		return err
-	}
 	workerLevel, err := agents.EffectiveLevel(ctx, tx, request.agentID)
 	if err != nil {
 		return err
-	}
-	if refusedByLevel(permission, workerLevel) {
-		return leadRefusal(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_REQUEST_FOR_OWNER,
-			"The worker's level no longer allows this request. You may deny it.")
 	}
 	level, err := agents.EffectiveLevel(ctx, tx, leadID)
 	if err != nil {
@@ -256,12 +313,18 @@ func (s *Service) checkLeadAllow(ctx context.Context, tx *store.Tx, leadID strin
 	if err != nil {
 		return err
 	}
-	switch judged, err := judgeLead(request, level, rules); {
+	switch judged, err := judgeLeadAllow(request, workerLevel, level, rules); {
 	case err != nil:
 		return err
+	case judged == leadWorkerLevel:
+		return leadRefusal(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_REQUEST_FOR_OWNER,
+			"The worker's level no longer allows this request. You may deny it.")
 	case judged == leadRuleDenies:
 		return leadRefusal(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_REQUEST_FOR_OWNER,
 			"A rule of the project denies this request, so only the owner can allow it. You may deny it.")
+	case judged == leadSubjectIncomplete:
+		return leadRefusal(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_REQUEST_FOR_OWNER,
+			"The request's subject was shortened, so the rules of the project cannot be tested against it, and only the owner can allow it. You may deny it.")
 	case !judged.ok():
 		return leadRefusal(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_REQUEST_FOR_OWNER,
 			"Your own level would ask before this, so only the owner can allow it. You may deny it.")

@@ -913,7 +913,8 @@ const (
 	WorkerStalled
 	// WorkerWaiting is a set of the lead's workers that wait for an answer to a request, which the
 	// sweep reports together on the schedule of the wait notices. WorkerID names the first of them,
-	// and Waiting names them all. Issue 1904.
+	// and Waiting names them all. A wait notice that the lead cannot receive at once is removed, and
+	// a later sweep makes a new one. Issue 1904.
 	WorkerWaiting
 )
 

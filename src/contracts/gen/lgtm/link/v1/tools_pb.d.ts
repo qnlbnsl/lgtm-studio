@@ -1131,19 +1131,19 @@ export declare type ReadWorkerResult = Message<"lgtm.link.v1.ReadWorkerResult"> 
   lastAnswerCut: boolean;
 
   /**
-   * What the worker waits for. Present only when its state is waiting.
-   *
-   * @generated from field: lgtm.link.v1.WorkerWait wait = 8;
-   */
-  wait?: WorkerWait | undefined;
-
-  /**
-   * Each open request of the worker, oldest first, at most 16, with who may answer it. Empty when
-   * the worker does not wait. Issue 1904.
+   * What the worker waits for: each open request of the worker, oldest first, at most 16, with who
+   * may answer it. Empty when the worker does not wait. Issue 1904.
    *
    * @generated from field: repeated lgtm.link.v1.WorkerWait requests = 9;
    */
   requests: WorkerWait[];
+
+  /**
+   * The open requests that the reply leaves out: those after the 16th. Issue 1904.
+   *
+   * @generated from field: uint32 requests_left_out = 10;
+   */
+  requestsLeftOut: number;
 };
 
 /**
@@ -1326,19 +1326,20 @@ export declare type WorkerSummary = Message<"lgtm.link.v1.WorkerSummary"> & {
   state: WorkerState;
 
   /**
-   * What the worker waits for. Present only when its state is waiting.
-   *
-   * @generated from field: lgtm.link.v1.WorkerWait wait = 5;
-   */
-  wait?: WorkerWait | undefined;
-
-  /**
-   * Each open request of the worker, oldest first, at most 16, with who may answer it. Empty when
-   * the worker does not wait. Issue 1904.
+   * What the worker waits for: each open request of the worker, oldest first, at most 16, with who
+   * may answer it. Empty when the worker does not wait. A list of many workers lists fewer, so that
+   * the reply stays within the Link's bound of 64 kibibytes. Issue 1904.
    *
    * @generated from field: repeated lgtm.link.v1.WorkerWait requests = 6;
    */
   requests: WorkerWait[];
+
+  /**
+   * The open requests of the worker that the list leaves out. read_worker lists them. Issue 1904.
+   *
+   * @generated from field: uint32 requests_left_out = 7;
+   */
+  requestsLeftOut: number;
 };
 
 /**
@@ -1348,8 +1349,7 @@ export declare type WorkerSummary = Message<"lgtm.link.v1.WorkerSummary"> & {
 export declare const WorkerSummarySchema: GenMessage<WorkerSummary>;
 
 /**
- * WorkerWait is an open request of a worker that waits for an answer: in `wait` the oldest one.
- * Issue 1904.
+ * WorkerWait is an open request of a worker that waits for an answer. Issue 1904.
  *
  * @generated from message lgtm.link.v1.WorkerWait
  */

@@ -49,7 +49,8 @@ func TestListWorkersShowsTheWait(t *testing.T) {
 
 	listed := text(toolResult(&linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_ListWorkers{ListWorkers: &linkv1.ListWorkersResult{
 		Workers: []*linkv1.WorkerSummary{
-			{WorkerId: "w1", Name: "Builder 1", Role: linkv1.WorkerRole_WORKER_ROLE_BUILDER, State: linkv1.WorkerState_WORKER_STATE_WAITING, Wait: wait},
+			{WorkerId: "w1", Name: "Builder 1", Role: linkv1.WorkerRole_WORKER_ROLE_BUILDER, State: linkv1.WorkerState_WORKER_STATE_WAITING,
+				Requests: []*linkv1.WorkerWait{wait}, RequestsLeftOut: 1},
 			{WorkerId: "w2", Name: "Builder 2", Role: linkv1.WorkerRole_WORKER_ROLE_BUILDER, State: linkv1.WorkerState_WORKER_STATE_WORKING},
 		}}}}))
 	workers, _ := listed["workers"].([]any)
@@ -58,16 +59,23 @@ func TestListWorkersShowsTheWait(t *testing.T) {
 	}
 	first, _ := workers[0].(map[string]any)
 	second, _ := workers[1].(map[string]any)
-	if first["state"] != "waiting" || !sameWait(first["wait"]) {
-		t.Fatalf("The waiting worker is written as %v, want the state waiting and the wait %v.", first, want)
+	firstWait := func(fields map[string]any) any {
+		requests, _ := fields["requests"].([]any)
+		if len(requests) != 1 {
+			return nil
+		}
+		return requests[0]
 	}
-	if _, ok := second["wait"]; ok || second["state"] != "working" {
+	if first["state"] != "waiting" || !sameWait(firstWait(first)) || first["requests_left_out"] != float64(1) {
+		t.Fatalf("The waiting worker is written as %v, want the state waiting, the wait %v and one request left out.", first, want)
+	}
+	if _, ok := second["requests"]; ok || second["state"] != "working" {
 		t.Fatalf("A worker that does not wait is written as %v.", second)
 	}
 
 	read := text(toolResult(&linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_ReadWorker{ReadWorker: &linkv1.ReadWorkerResult{
-		State: linkv1.WorkerState_WORKER_STATE_WAITING, Wait: wait}}}))
-	if read["state"] != "waiting" || !sameWait(read["wait"]) {
+		State: linkv1.WorkerState_WORKER_STATE_WAITING, Requests: []*linkv1.WorkerWait{wait}}}}))
+	if _, left := read["requests_left_out"]; read["state"] != "waiting" || !sameWait(firstWait(read)) || left {
 		t.Fatalf("read_worker wrote %v.", read)
 	}
 }
