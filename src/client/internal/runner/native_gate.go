@@ -26,8 +26,8 @@ import (
 // The hooks of an interactive start (item X2 of docs/specs/2026-12-04-interactive-parity-design.md,
 // rules 11, 13 and 21 to 25).
 //
-// Each hook of the program runs the client's own program by its full path, `lgtm-client hook <kind>
-// <socket> <token>` (rule 25). The hook program reads the hook's input, sends it to the keeper over
+// Each hook of the program runs `lgtm-client hook <kind>` by its full path (rule 25).
+// The socket and token come from the environment. The hook reads its input, sends it to the keeper over
 // the runner's hook socket, and prints the keeper's answer. The token names the start, so one socket
 // serves every interactive start of the runner. Inside a sandbox the socket is the one path of the
 // channel that the sandbox shows.
@@ -82,6 +82,7 @@ const (
 	nativeOfferedText  = "LGTM Studio cannot give this answer to the request, so it is denied."
 	nativeTurnText     = "The turn of this request ended before its answer, so it is denied."
 	nativeExpiredStart = "No answer reached this request within its time limit of "
+	nativePlanText     = "A plan waits in the terminal."
 )
 
 // nativeStopCap is how many times in a row the pinned program lets Stop hooks continue a turn
@@ -112,7 +113,29 @@ type nativeHookCommand struct {
 
 // command returns the shell command of one hook. The program runs it with its shell.
 func (c nativeHookCommand) command(kind string) string {
-	return shellQuote(c.Program) + " " + HookRole + " " + kind + " " + shellQuote(c.Socket) + " " + c.Token
+	return shellQuote(c.Program) + " " + HookRole + " " + kind
+}
+
+// environment supplies the endpoint through the guard's declared environment. The keeper owns
+// both values and replaces any entries with the same names before the guard reads them.
+func (c nativeHookCommand) environment(source []string) []string {
+	declared := AgentEnvironmentVariable + "="
+	if source == nil {
+		source = os.Environ()
+		source = slices.DeleteFunc(source, func(entry string) bool { return strings.HasPrefix(entry, declared) })
+	}
+	env := make([]string, 0, len(source)+3)
+	names := NativeHookSocketVariable + " " + NativeHookTokenVariable
+	for _, entry := range source {
+		switch {
+		case strings.HasPrefix(entry, declared):
+			names += " " + strings.TrimPrefix(entry, declared)
+		case strings.HasPrefix(entry, NativeHookSocketVariable+"="), strings.HasPrefix(entry, NativeHookTokenVariable+"="):
+		default:
+			env = append(env, entry)
+		}
+	}
+	return append(env, declared+names, NativeHookSocketVariable+"="+c.Socket, NativeHookTokenVariable+"="+c.Token)
 }
 
 // nativeHookRequest is what the hook program sends to the keeper, and nativeHookReply its answer:
@@ -181,6 +204,10 @@ type nativeHeld struct {
 	number   uint64
 	turn     nativeGateTurn
 	deadline time.Time
+	call     nativeGateCall
+	gone     <-chan struct{}
+	// toolDone closes when the program moves on from the call outside the permission hook.
+	toolDone chan struct{}
 	// expired is the denial's text after the deadline.
 	expired string
 	// answer receives the decision once.
@@ -228,6 +255,12 @@ func (r *Runner) bindNativeHooks(l *lead, plan *nativePlan) (*nativeHookState, e
 		return nil, acpSetupFailed
 	}
 	token := hex.EncodeToString(raw[:])
+	if mask := r.opts.maskAntigravity; mask != nil {
+		// The keeper uses this callback to add secrets to the start's output filter.
+		mask(token)
+	} else if r.opts.SignInStore != nil {
+		r.opts.SignInStore.MaskSignIn(token)
+	}
 	command := nativeHookCommand{Program: program, Socket: socket, Token: token}
 	state := &nativeHookState{
 		r: r, l: l, key: keyOfSecret(token), command: command, attached: make(chan struct{}),
@@ -501,6 +534,7 @@ func (h *nativeHookState) apply(ctx context.Context, s *nativeSession, input jso
 	case "PermissionRequest":
 		return h.gate(ctx, s, input, gone, entered), nil, false
 	case "PostToolUse", "PostToolUseFailure":
+		h.finishTerminalPermission(input)
 		// A tool call resets the program's count of continued turns, whether it ran or failed.
 		h.mu.Lock()
 		h.blocks = 0
@@ -537,10 +571,59 @@ func (h *nativeHookState) apply(ctx context.Context, s *nativeSession, input jso
 
 // nativePermissionInput is what the gate reads of a PermissionRequest hook's input.
 type nativePermissionInput struct {
-	Tool   string           `json:"tool_name"`
-	Input  json.RawMessage  `json:"tool_input"`
-	Server *nativeMCPServer `json:"mcp_server"`
-	Cwd    string           `json:"cwd"`
+	Session string           `json:"session_id"`
+	Prompt  string           `json:"prompt_id"`
+	Tool    string           `json:"tool_name"`
+	Input   json.RawMessage  `json:"tool_input"`
+	Server  *nativeMCPServer `json:"mcp_server"`
+	Cwd     string           `json:"cwd"`
+}
+
+// PermissionRequest has no tool-use identifier. A completion can only identify a pending call
+// when the session, prompt, tool and input match exactly one request. PostToolUse and
+// PostToolUseFailure carry the same four values as the permission hook of their call.
+type nativeGateCall struct {
+	session, prompt, tool, input string
+}
+
+func (hook nativePermissionInput) call() nativeGateCall {
+	var input bytes.Buffer
+	if hook.Session == "" || hook.Prompt == "" || hook.Tool == "" || json.Compact(&input, hook.Input) != nil {
+		return nativeGateCall{}
+	}
+	return nativeGateCall{session: hook.Session, prompt: hook.Prompt, tool: hook.Tool, input: input.String()}
+}
+
+// finishTerminalPermission ends the wait of the one held request whose call the program reports
+// as run: the owner allowed it in the program's own dialog (contradiction 3 of the findings of
+// issue 1913). A request that the card answered is no longer held when its tool completes.
+func (h *nativeHookState) finishTerminalPermission(input json.RawMessage) {
+	var hook nativePermissionInput
+	if json.Unmarshal(input, &hook) != nil {
+		return
+	}
+	call := hook.call()
+	if call.session == "" {
+		return
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	var matched *nativeHeld
+	for _, held := range h.held {
+		if held.call == call {
+			if matched != nil {
+				return
+			}
+			matched = held
+		}
+	}
+	if matched != nil {
+		select {
+		case <-matched.toolDone:
+		default:
+			close(matched.toolDone)
+		}
+	}
 }
 
 // nativeMCPServer is the tool server of a tool, which the pinned program names as an object.
@@ -599,6 +682,12 @@ func (h *nativeHookState) gate(ctx context.Context, s *nativeSession, input json
 	if !ok {
 		return ""
 	}
+	if s.transcript != nil && s.currentTranscriptTurn() == nil {
+		// An owner shell command has a transcript but no UserPromptSubmit hook.
+		s.transcriptMu.Lock()
+		s.drainTranscript(s.currentTranscriptTurn())
+		s.transcriptMu.Unlock()
+	}
 	// A turn that the owner typed is a turn of the gate too (rule 15). The server numbers it, so
 	// the request names it by the identifier of its transcript reports.
 	r.mu.Lock()
@@ -632,7 +721,8 @@ func (h *nativeHookState) gate(ctx context.Context, s *nativeSession, input json
 		return permissionDenyOutput(nativeTooManyText)
 	}
 	h.next++
-	held := &nativeHeld{number: h.next, turn: turn, deadline: entered.Add(limit), expired: expired, answer: make(chan nativeVerdict, 1)}
+	held := &nativeHeld{number: h.next, turn: turn, deadline: entered.Add(limit), expired: expired,
+		call: hook.call(), gone: gone, toolDone: make(chan struct{}), answer: make(chan nativeVerdict, 1)}
 	if h.held == nil {
 		h.held = make(map[uint64]*nativeHeld)
 	}
@@ -650,8 +740,9 @@ func (h *nativeHookState) gate(ctx context.Context, s *nativeSession, input json
 		reportErr = h.report(s, &linkv1.Event{HappenedAt: timestamppb.Now(), Report: &linkv1.Event_RequestAsked{RequestAsked: report}})
 		close(reported)
 	})
-	// closed ends the request on the server once its report went out.
-	closed := func() {
+	// closedAs ends the request on the server once its report went out. The decision is the
+	// owner's answer in the program's own dialog, when a report of the program told it.
+	closedAs := func(decision *linkv1.RequestDecision) {
 		if !h.release(held.number) {
 			return
 		}
@@ -659,11 +750,14 @@ func (h *nativeHookState) gate(ctx context.Context, s *nativeSession, input json
 			<-reported
 			if reportErr == nil {
 				_ = h.report(s, &linkv1.Event{HappenedAt: timestamppb.Now(), Report: &linkv1.Event_RequestClosed{
-					RequestClosed: &linkv1.RequestClosed{AgentId: l.agent, StartId: l.id, RunId: l.run, Request: held.number},
+					RequestClosed: &linkv1.RequestClosed{
+						AgentId: l.agent, StartId: l.id, RunId: l.run, Request: held.number, TerminalDecision: decision,
+					},
 				}})
 			}
 		})
 	}
+	closed := func() { closedAs(nil) }
 	timer := time.NewTimer(time.Until(held.deadline))
 	defer timer.Stop()
 	ticker := time.NewTicker(nativeHookPoll)
@@ -695,8 +789,14 @@ func (h *nativeHookState) gate(ctx context.Context, s *nativeSession, input json
 		case <-timer.C:
 			closed()
 		case <-gone:
-			// The program ended the hook: it was interrupted, or it closed. Nobody reads an answer.
+			// The program ended the hook: the turn was interrupted, or the program closed.
 			closed()
+			return ""
+		case <-held.toolDone:
+			// The owner allowed the call in the program's own dialog, and the program ran the tool
+			// while this hook waited. The pinned program neither ends the hook nor runs another
+			// hook when the owner refuses there: such a request closes with its turn.
+			closedAs(linkv1.RequestDecision_REQUEST_DECISION_ALLOW.Enum())
 			return ""
 		case <-s.exited:
 			closed()
@@ -763,7 +863,16 @@ func (h *nativeHookState) answer(number uint64, verdict nativeVerdict) nativeAns
 	r.mu.Lock()
 	h.mu.Lock()
 	held := h.held[number]
-	delete(h.held, number)
+	if held != nil {
+		select {
+		case <-held.gone:
+			held = nil
+		case <-held.toolDone:
+			held = nil
+		default:
+			delete(h.held, number)
+		}
+	}
 	var current nativeGateTurn
 	if h.s != nil {
 		current = h.s.gateTurnLocked()
@@ -851,7 +960,6 @@ func (s *nativeSession) emitReport(event *linkv1.Event) error {
 // nativePathKeys are the keys of a tool's path. An input that holds more than one of them names more
 // than one target.
 var nativePathKeys = map[string][]string{
-	"Glob": {"path"}, "Grep": {"path", "file_path"}, "LS": {"path"},
 	"Read": {"file_path", "path"}, "Edit": {"file_path", "path"}, "MultiEdit": {"file_path", "path"}, "Write": {"file_path", "path"},
 	"NotebookRead": {"notebook_path"}, "NotebookEdit": {"notebook_path"},
 }
@@ -861,8 +969,8 @@ var nativePathKeys = map[string][]string{
 // whose request is a question to the owner, or whose shape is unknown, is not described.
 //
 // A folder rule answers a request only for an absolute path, which is resolved with its links
-// followed in the order that the file system follows them. A relative path, a search that names no
-// path, and an input that names more than one target leave the request's files unresolved, so that
+// followed in the order that the file system follows them. A relative path or an input that names
+// more than one target leaves the request's files unresolved, so that
 // no folder rule answers it and the owner or the lead is asked. The working directory is not used:
 // the program may change it while the request waits.
 func nativePermission(hook nativePermissionInput) (*acpPermission, bool) {
@@ -888,7 +996,6 @@ func nativePermission(hook nativePermissionInput) (*acpPermission, bool) {
 	in.description, in.descriptionCut = text("description", requestPreviewLimit)
 	// An address that was cut may name a shorter host than the one fetched, so its cut is kept.
 	in.url, in.urlCut = text("url", requestURLRead)
-	in.plan, in.planCut = text("plan", requestPreviewLimit)
 	// A command runs in the program's folder of the moment, which the hook names.
 	n := outputPrefix([]byte(hook.Cwd), requestFolderLimit)
 	in.cwd, in.cwdCut = hook.Cwd[:n], n < len(hook.Cwd)
@@ -926,23 +1033,18 @@ func nativePermission(hook nativePermissionInput) (*acpPermission, bool) {
 		}
 	case "Read", "NotebookRead":
 		p.kind = "read"
-	case "Glob", "Grep", "LS":
-		p.kind = "search"
-		if len(in.files) == 0 {
-			// A search that names no path searches the program's folder of the moment.
-			in.filesCut = true
-		}
 	case "Edit", "MultiEdit", "Write", "NotebookEdit":
 		p.kind = "edit"
 	case "WebFetch", "WebSearch":
 		p.kind = "fetch"
 	case "ExitPlanMode":
 		p.kind = "switch_mode"
+		p.text = nativePlanText
 	default:
 		if rest, ok := strings.CutPrefix(name, "mcp__"); ok {
 			return nativeTool(p, rest, hook.Server)
 		}
-		p.kind = "other"
+		return nil, false
 	}
 	if len(in.files) > 0 && p.kind != "execute" && p.kind != "fetch" {
 		p.title = name + " " + in.files[0]

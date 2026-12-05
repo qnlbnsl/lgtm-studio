@@ -79,10 +79,9 @@ func runContext(ctx context.Context, args []string, stdin io.Reader, stdout, std
 			// The harness starts the tool server of one start with the runner's socket.
 			return runner.ToolsMain(ctx, args[1], stdin, stdout, os.Getenv)
 		}
-	case 4:
 		if args[0] == runner.HookRole {
 			// A hook of an interactive agent's program reaches the agent's keeper (native_gate.go).
-			return runner.HookMain(ctx, args[1], args[2], args[3], stdin, stdout, stderr)
+			return runner.HookMain(ctx, args[1], os.Getenv(runner.NativeHookSocketVariable), os.Getenv(runner.NativeHookTokenVariable), stdin, stdout, stderr)
 		}
 	case 3:
 		if args[0] == "join" {

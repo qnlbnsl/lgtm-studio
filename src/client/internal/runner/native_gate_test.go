@@ -23,8 +23,8 @@ var testHookCommand = nativeHookCommand{
 }
 
 // TestNativeHooksCallTheClientProgram checks rule 25: every hook of the program runs the client
-// program by its full path with the hook's kind, the keeper's socket and the start's token, and no
-// hook depends on cat or on the search path. The permission hook gets the gate's time limit, its
+// program by its full path and the hook's kind. Each hook takes its socket and token from the
+// environment. The permission hook gets the gate's time limit, its
 // failure or time-out denies the request (onFailure), and it runs only for the tools that the gate
 // handles, so that a question to the owner and a plan keep the program's own dialog also when the
 // keeper cannot be reached. A plan without a hook command is not launched.
@@ -64,7 +64,7 @@ func TestNativeHooksCallTheClientProgram(t *testing.T) {
 	}
 	for event, entries := range settings.Hooks {
 		hook := entries[0].Hooks[0]
-		want := "'/opt/lgtm-client' hook " + event + " '/state/runner/hooks.sock' " + testHookCommand.Token
+		want := "'/opt/lgtm-client' hook " + event
 		if hook.Command != want || strings.Contains(hook.Command, "cat") {
 			t.Fatalf("the hook of %s runs %q, want %q", event, hook.Command, want)
 		}
@@ -77,6 +77,14 @@ func TestNativeHooksCallTheClientProgram(t *testing.T) {
 		if matcher := entries[0].Matcher; event == "PermissionRequest" && matcher == "" || event != "PermissionRequest" && matcher != "" {
 			t.Fatalf("the hook of %s matches %q", event, matcher)
 		}
+	}
+	env, ok := guardEnvironment(plan.hook.environment(AgentEnvironment([]string{
+		NativeHookTokenVariable + "=ignored", "FIXTURE_ENV=kept",
+	})), plan.launch)
+	if !ok || !slices.Contains(env, NativeHookTokenVariable+"="+testHookCommand.Token) ||
+		!slices.Contains(env, NativeHookSocketVariable+"="+testHookCommand.Socket) ||
+		!slices.Contains(env, "FIXTURE_ENV=kept") || slices.Contains(env, NativeHookTokenVariable+"=ignored") {
+		t.Fatal("The guard did not retain the keeper's hook environment and the unrelated variable.")
 	}
 
 	// The program with the keeper away: it runs the permission hook for a tool that its matcher
@@ -98,7 +106,8 @@ func TestNativeHooksCallTheClientProgram(t *testing.T) {
 	}
 	for tool, want := range map[string]string{
 		"AskUserQuestion": "dialog", "ExitPlanMode": "dialog", "Task": "dialog", "mcp__": "dialog",
-		"Bash": "deny", "Edit": "deny", "Grep": "deny", "WebFetch": "deny", "mcp__lgtm__post": "deny",
+		"Bash": "deny", "Edit": "deny", "WebFetch": "deny", "mcp__lgtm__post": "deny",
+		"Grep": "dialog", "Glob": "dialog", "LS": "dialog",
 	} {
 		if got := decide(tool); got != want {
 			t.Fatalf("with the keeper away, %s ends as %s, want %s", tool, got, want)
@@ -168,7 +177,7 @@ func shortTempDir(t *testing.T) string {
 // TestNativePermissionDescribesClaudeTools checks rules 21 and 22: a permission hook's input
 // becomes the request that the ACP runner reports for the same tool. A folder rule answers only an
 // absolute path, resolved with its links followed in the order that the file system follows them.
-// A relative path, a search without a path and an input with two targets leave the files
+// A relative path and an input with two targets leave the files
 // unresolved, so that no folder rule answers the request. A tool of a tool server names its server
 // in the pinned program's mcp_server object. A question to the owner and a change of mode are left
 // to the program's own dialog.
@@ -222,7 +231,6 @@ func TestNativePermissionDescribesClaudeTools(t *testing.T) {
 	}
 	// Absolute paths resolve, a parent component after a link as the file system follows it.
 	for input, want := range map[string]string{
-		`{"tool_name":"Grep","tool_input":{"pattern":"TODO","path":"` + checkout + `"}}`:               resolved,
 		`{"tool_name":"Read","tool_input":{"file_path":"` + checkout + `/link/../x"}}`:                 filepath.Join(away, "x"),
 		`{"tool_name":"Write","tool_input":{"file_path":"` + filepath.Join(checkout, "new.md") + `"}}`: filepath.Join(resolved, "new.md"),
 	} {
@@ -231,14 +239,11 @@ func TestNativePermissionDescribesClaudeTools(t *testing.T) {
 			t.Fatalf("%s is described with the files %v, want %s", input, files, want)
 		}
 	}
-	// A relative path, a search without a path, two targets, and a parent component that does
+	// A relative path, two targets and a parent component that does
 	// not resolve leave the files unresolved, whatever the hook's working directory.
 	for _, input := range []string{
-		`{"tool_name":"Grep","tool_input":{"pattern":"TODO"},"cwd":"` + checkout + `"}`,
-		`{"tool_name":"LS","tool_input":{},"cwd":"` + checkout + `"}`,
-		`{"tool_name":"Glob","tool_input":{"pattern":"*.go","path":"src"},"cwd":"` + checkout + `"}`,
 		`{"tool_name":"Edit","tool_input":{"file_path":"notes/plan.md"},"cwd":"` + checkout + `"}`,
-		`{"tool_name":"Grep","tool_input":{"pattern":"x","path":"` + checkout + `","file_path":"` + filepath.Join(checkout, "x") + `"}}`,
+		`{"tool_name":"Edit","tool_input":{"file_path":"` + checkout + `/x","path":"` + checkout + `/y"}}`,
 		`{"tool_name":"Write","tool_input":{"file_path":"` + checkout + `/missing/../new.md"}}`,
 	} {
 		files := describe(input).GetFiles()
@@ -272,7 +277,7 @@ func TestNativePermissionDescribesClaudeTools(t *testing.T) {
 	}
 	for _, input := range []string{
 		`{"tool_name":"AskUserQuestion","tool_input":{"questions":[]}}`,
-		`{"tool_name":"ExitPlanMode","tool_input":{"plan":"Do it."}}`,
+		`{"tool_name":"ExitPlanMode","tool_input":{}}`,
 		`{"tool_name":"mcp__broken","tool_input":{}}`,
 		`{"tool_name":"mcp__lgtm__post","tool_input":{},"mcp_server":{"name":"other","source":"user"}}`,
 		`{"tool_name":"mcp__lgtm__post","tool_input":{},"mcp_server":"lgtm"}`,
@@ -481,6 +486,12 @@ func TestInteractiveGateAndInbox(t *testing.T) {
 		!strings.Contains(stops[len(stops)-2], "Run the tests too.") || stops[len(stops)-1] != "" {
 		t.Fatalf("the Stop hooks printed %q", stops)
 	}
+	model, err := os.ReadFile(filepath.Join(home, "fake-model.jsonl"))
+	hook := f.runner.hookStateOf(runnerStart).command
+	if err != nil || !bytes.Contains(model, []byte(" hook Stop")) ||
+		bytes.Contains(model, []byte(hook.Token)) || bytes.Contains(model, []byte(hook.Socket)) {
+		t.Fatal("The model's Stop feedback omitted the hook command or exposed its endpoint.")
+	}
 	if outputs := outputs("PostToolUse"); len(outputs) != 1 {
 		t.Fatalf("a denied call ran its hook after the tool call: %q", outputs)
 	}
@@ -543,4 +554,53 @@ func TestInteractiveGateAndInbox(t *testing.T) {
 
 	f.stop(t, runnerAgent, runnerStart).require(t, runnerDone)
 	waitRow(t, f, "AgentEnded", func(e *linkv1.Event) bool { return e.GetAgentEnded() != nil })
+}
+
+func TestNativeStartRequiresPermissionMode(t *testing.T) {
+	home := t.TempDir()
+	for _, level := range []linkv1.PermissionLevel{0, 99} {
+		request := interactiveRequest()
+		request.PermissionLevel = level
+		plan, err := planNative(adapterLaunch{
+			Program: "/cache/claude-agent-acp", ClaudeOverride: "/cache/claude",
+			Members: map[string][32]byte{"/cache/claude": {1}},
+			SignIn:  &harnessSignIn{Home: home},
+		}, request, home, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		plan.hook = testHookCommand
+		if err := prepareClaudeNative(plan); err == nil {
+			t.Fatalf("a start with level %s was prepared", level)
+		}
+	}
+}
+
+func TestNativePlanDescriptionUsesTerminal(t *testing.T) {
+	permission, ok := nativePermission(nativePermissionInput{Tool: "ExitPlanMode", Input: json.RawMessage(`{"plan":"untrusted text"}`)})
+	if !ok || permission.text != "A plan waits in the terminal." || permission.input.plan != "" {
+		t.Fatalf("unexpected plan description: %+v", permission)
+	}
+}
+
+func TestNativeHookTokenIsScreenedBeforeReporting(t *testing.T) {
+	filter := new(keeperFilter)
+	r := &Runner{dir: shortTempDir(t), ctx: t.Context(), opts: Options{
+		Filter: filter.outputFilter(), maskAntigravity: func(values ...string) { filter.add(stringBytes(values)) },
+	}}
+	hook, err := r.bindNativeHooks(&lead{id: "fixture"}, &nativePlan{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.hooks.listener.Close()
+	defer hook.close()
+	token := hook.command.Token
+	if got := r.opts.Filter.Display("hook output: "+token, 100); got != "hook output: [redacted]" {
+		t.Fatal("The hook token survived display screening.")
+	}
+	stream := r.opts.Filter.NewText()
+	got := stream.Push([]byte(token[:len(token)/2])) + stream.Push([]byte(token[len(token)/2:])) + stream.Flush()
+	if got != keeperRedacted {
+		t.Fatal("The hook token survived stream screening.")
+	}
 }

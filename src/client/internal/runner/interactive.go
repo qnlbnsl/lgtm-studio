@@ -276,6 +276,9 @@ func planNative(launch adapterLaunch, request *linkv1.StartAgent, checkout, guid
 // the ticket into the program's environment (launch.Tools). --allowedTools allows every tool of the
 // server lgtm, as the ACP start's allowedTools does.
 func prepareClaudeNative(plan *nativePlan) error {
+	if plan.permitted == "" {
+		return acpDiagnostic{acpChoiceRefused, "Claude Code needs a known permission level to start in the interactive mode."}
+	}
 	program := claudeCompanion(plan.launch)
 	if program == "" {
 		return errGuardAdapter
@@ -308,9 +311,7 @@ func prepareClaudeNative(plan *nativePlan) error {
 	if model := plan.request.GetModelId(); model != "" {
 		args = append(args, "--model", model)
 	}
-	if plan.permitted != "" {
-		args = append(args, "--permission-mode", plan.permitted)
-	}
+	args = append(args, "--permission-mode", plan.permitted)
 	if plan.guidance != "" {
 		args = append(args, "--append-system-prompt", plan.guidance)
 	}
@@ -362,7 +363,7 @@ var claudeNativeHooks = []string{
 // claudeNativeGateTools matches the tools whose permission requests the gate handles. A question
 // to the owner, a plan and any other tool keep the program's own dialog, also when the keeper
 // cannot be reached, because the blocking permission hook does not run for them.
-const claudeNativeGateTools = "^(Bash|Read|NotebookRead|Glob|Grep|LS|Edit|MultiEdit|Write|NotebookEdit|WebFetch|WebSearch|mcp__.+)$"
+const claudeNativeGateTools = "^(Bash|Read|NotebookRead|Edit|MultiEdit|Write|NotebookEdit|WebFetch|WebSearch|mcp__.+)$"
 
 // claudeNativeSettings returns the settings of the program's command line. Each hook runs the
 // client program by its full path. The permission hook gets the gate's time limit in seconds, and
