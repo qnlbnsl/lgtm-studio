@@ -754,9 +754,11 @@ func (r *Runner) prepareStart(ctx context.Context, l *lead, request *linkv1.Star
 	l.record.CheckoutPath = checkout.Path
 	l.record.Device, l.record.Inode = uint64(stat.Dev), stat.Ino
 	l.record.Unborn = checkout.Unborn
+	l.record.GitIdentity = checkout.GitIdentity()
 	l.record.Phase = guardPendingLaunch
 	// A restart of the machine before any process of the start names itself is proved by the boot.
 	l.record.PendingBoot, _ = nativeGuardBoot()
+	l.record.CheckoutBoot = l.record.PendingBoot
 	if r.saveJournal(l.record) != nil {
 		return reasonOther
 	}
@@ -1292,16 +1294,12 @@ func (r *Runner) firstCommit(ctx context.Context, record guardJournal, checkout 
 		return nil
 	}
 	if checkout == nil {
-		fd, err := unix.Open(record.CheckoutPath, unix.O_RDONLY|unix.O_CLOEXEC|unix.O_NOFOLLOW|unix.O_DIRECTORY, 0)
-		if err != nil {
+		// A client that restarted holds no checkout of the start, and requires the Git identity
+		// that the start saw (issue 1783).
+		if checkout = reopenCheckout(record); checkout == nil {
 			return nil
 		}
-		dir := os.NewFile(uintptr(fd), record.CheckoutPath)
-		defer dir.Close()
-		if !record.matchesDirectory(dir) {
-			return nil
-		}
-		checkout = &folders.Reserved{Dir: dir, Path: record.CheckoutPath, Unborn: true}
+		defer checkout.Dir.Close()
 	}
 	first := checkout.FirstCommitAtRelease(ctx)
 	if first == nil || r.opts.Refresh != nil && r.opts.Refresh() != nil {

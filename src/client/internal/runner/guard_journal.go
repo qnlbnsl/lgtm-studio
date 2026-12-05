@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/folders"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/state"
 	"golang.org/x/sys/unix"
 )
@@ -84,6 +85,12 @@ type guardJournal struct {
 	GroupGone           bool            `json:"group_gone,omitempty"`
 	MemoryLimit         bool            `json:"memory_limit,omitempty"`
 
+	// GitIdentity is the Git association of the checkout that the start saw, and CheckoutBoot is
+	// the boot of the machine when the start saw it and its device numbers. A release after a
+	// restart of the client requires the identity (issue 1783).
+	GitIdentity  *folders.GitIdentity `json:"git_identity,omitempty"`
+	CheckoutBoot string               `json:"checkout_boot,omitempty"`
+
 	// The keeper of the start. KeeperDir holds the keeper's socket and the journal of its guard.
 	KeeperPID       int    `json:"keeper_pid,omitempty"`
 	KeeperStartTime uint64 `json:"keeper_start_time,omitempty"`
@@ -145,6 +152,25 @@ func (r guardJournal) matchesDirectory(dir *os.File) bool {
 	var stat unix.Stat_t
 	return dir != nil && unix.Fstat(int(dir.Fd()), &stat) == nil && stat.Mode&unix.S_IFMT == unix.S_IFDIR &&
 		r.Device == uint64(stat.Dev) && r.Inode == stat.Ino
+}
+
+// matchesCheckout is matchesDirectory for a release after a restart of the client. After a
+// restart of the machine since the start, a device number may have changed, and the inode alone
+// identifies the folder.
+func (r guardJournal) matchesCheckout(dir *os.File) bool {
+	if r.devicesKept() {
+		return r.matchesDirectory(dir)
+	}
+	var stat unix.Stat_t
+	return dir != nil && unix.Fstat(int(dir.Fd()), &stat) == nil && stat.Mode&unix.S_IFMT == unix.S_IFDIR &&
+		r.Inode == stat.Ino
+}
+
+// devicesKept says whether the recorded device numbers still hold: the machine has not restarted
+// since the start saw its checkout. A boot that cannot be read keeps them.
+func (r guardJournal) devicesKept() bool {
+	boot, err := nativeGuardBoot()
+	return r.CheckoutBoot == "" || err != nil || boot == r.CheckoutBoot
 }
 
 // Keep the lock on a separate inode when replacing the journal record.

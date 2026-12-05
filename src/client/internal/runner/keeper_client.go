@@ -1518,18 +1518,19 @@ func (r *Runner) keeperRecovery(ctx context.Context, record guardJournal) (*lead
 	return l, 0
 }
 
-// reopenCheckout opens the folder of a record again, when it is still the recorded folder.
+// reopenCheckout opens the folder of a record again, when it is still the recorded folder. Its
+// release requires the Git identity that the start saw (issue 1783).
 func reopenCheckout(record guardJournal) *folders.Reserved {
 	fd, err := unix.Open(record.CheckoutPath, unix.O_RDONLY|unix.O_CLOEXEC|unix.O_NOFOLLOW|unix.O_DIRECTORY, 0)
 	if err != nil {
 		return nil
 	}
 	dir := os.NewFile(uintptr(fd), record.CheckoutPath)
-	if !record.matchesDirectory(dir) {
+	if !record.matchesCheckout(dir) {
 		_ = dir.Close()
 		return nil
 	}
-	return &folders.Reserved{Dir: dir, Path: record.CheckoutPath, Unborn: record.Unborn}
+	return folders.ReopenReserved(dir, record.CheckoutPath, nil, record.Unborn, record.GitIdentity, record.devicesKept())
 }
 
 // keeperLeaseHeld reports whether a process holds the lease of a journal, which a living keeper
@@ -1809,6 +1810,7 @@ func (r *Runner) respawnKeeper(l *lead, old *keeperLink) (*keeperLink, error) {
 	pending := guardJournal{
 		AgentID: record.AgentID, StartID: record.StartID, RunID: l.run, Phase: guardPendingLaunch,
 		CheckoutPath: record.CheckoutPath, Device: record.Device, Inode: record.Inode, Unborn: record.Unborn,
+		GitIdentity: record.GitIdentity, CheckoutBoot: record.CheckoutBoot,
 		FirstCommit: record.FirstCommit, Worktree: record.Worktree, SharedClaimAgent: record.SharedClaimAgent,
 		Requests: written.Requests, Handover: true,
 	}
