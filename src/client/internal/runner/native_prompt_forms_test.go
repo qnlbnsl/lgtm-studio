@@ -2,56 +2,23 @@ package runner
 
 import (
 	"context"
-	"strings"
 	"testing"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
-// The prompts below are what the pinned program 2.1.331 reported in UserPromptSubmit for the texts
-// that the real-program check typed (scripts/real-program-check, checks prompt_edge and
-// command_forms; docs/research/2026-12-05-real-claude-code-findings.md, question 8).
-var realProgramPrompts = []struct {
-	name, typed, reported string
-}{
-	{"a paste of four lines", "line 1\nline 2\nline 3\nline 4",
-		"\n\n<pasted_content id=\"c701\">\nline 1\nline 2\nline 3\nline 4\n</pasted_content id=\"c701\">\n"},
-	{"a line of 900 characters written at once", strings.TrimSpace(strings.Repeat("word ", 180)),
-		"\n\n<pasted_content id=\"c701\">\n" + strings.TrimSpace(strings.Repeat("word ", 180)) + "\n</pasted_content id=\"c701\">\n"},
-	{"a paste of three lines with tabs", "first line\n\tsecond line begins with a tab\nthird\tline holds a tab",
-		"first line\n    second line begins with a tab\nthird    line holds a tab"},
-	{"a paste with white space at its ends", "  two leading spaces\nand a line\n\n\ntwo empty lines above, spaces after   ",
-		"\n\n<pasted_content id=\"c701\">\n  two leading spaces\nand a line\n\n\ntwo empty lines above, spaces after   \n</pasted_content id=\"c701\">\n"},
-	{"a typed line with a tab, which the keeper types as four spaces", "col1\tcol2 a typed tab", "col1    col2 a typed tab"},
-	{"a text that begins with ! in four lines", "!echo four > four.txt\nline two\nline three\nline four",
-		"\n\n<pasted_content id=\"9271\">\nMessage:\n!echo four > four.txt\nline two\nline three\nline four\n</pasted_content id=\"9271\">\n"},
-	{"a text of one line that begins with /", "/cost", "Message:\n/cost"},
-}
-
-// TestNativePromptOfTheKeeperInTheProgramsForms checks contradiction 1 of issue 1913: the keeper
-// recognises its own prompt in each form that the pinned program reports, and only in that form, and
-// a prompt of the owner is stored as the program named it.
+// TestNativePromptOfTheKeeperInTheProgramsForms checks contradiction 1 of issue 1913 with the
+// receipt of issue 1992: the keeper's long prompt, which the pinned program names wrapped in
+// <pasted_content>, begins and ends its turn as a short prompt does, because the marker line stays
+// byte for byte inside the wrapper.
 func TestNativePromptOfTheKeeperInTheProgramsForms(t *testing.T) {
-	for _, tc := range realProgramPrompts {
-		keeper := &nativeTurn{t: newRunnerTurn(4), text: tc.typed}
-		keeperReturned(keeper)
-		if !keeper.ownsPrompt(tc.reported) {
-			t.Errorf("The keeper did not recognise its prompt, %s, as %q.", tc.name, tc.reported)
-		}
-	}
-	other := &nativeTurn{t: newRunnerTurn(4), text: "line 1\nline 2\nline 3\nline 4"}
-	keeperReturned(other)
-	if other.ownsPrompt(realProgramPrompts[1].reported) {
-		t.Error("The keeper took another wrapped prompt for its own.")
-	}
-
-	// The keeper's long prompt begins and ends its turn as a short prompt does.
 	f := newTranscriptReviewFixture(t)
 	s := f.nativeSession
-	keeper := &nativeTurn{t: newRunnerTurn(4), text: realProgramPrompts[0].typed}
+	keeper := &nativeTurn{t: newRunnerTurn(4), text: "line 1\nline 2\nline 3\nline 4"}
 	keeperReturned(keeper)
 	s.turn = keeper
-	f.hook(t, `"hook_event_name":"UserPromptSubmit","prompt":"\n\n<pasted_content id=\"c701\">\nline 1\nline 2\nline 3\nline 4\n</pasted_content id=\"c701\">\n"`)
+	wrapped := "\n\n<pasted_content id=\"c701\">\n" + keeper.prompt.text + "\n</pasted_content id=\"c701\">\n"
+	f.hook(t, `"hook_event_name":"UserPromptSubmit","prompt":`+hookText(wrapped))
 	if s.turn != keeper || !keeper.submitted || s.queued != nil {
 		t.Fatalf("The keeper's long prompt did not begin its turn: the open turn is %+v.", s.turn)
 	}
@@ -65,27 +32,27 @@ func TestNativePromptOfTheKeeperInTheProgramsForms(t *testing.T) {
 // TestNativeInputNeverTypesACommand checks contradiction 7 of issue 1913: the keeper types no
 // message in a form that the program runs as a shell command or as a command of its own. The pinned
 // program runs a text that begins with ! or / also after a leading space or line break, and also
-// when it is pasted; a fixed first line makes it an ordinary prompt. A command that the keeper sends
-// on purpose is typed as it is.
+// when it is pasted. The marker line of the delivery comes first, so the program reads every
+// message as an ordinary prompt. A command that the keeper sends on purpose is typed as it is.
 func TestNativeInputNeverTypesACommand(t *testing.T) {
-	for _, text := range []string{"!rm -rf build", "/cost", "  /model opus", "\t!echo", "\n/exit", "!a\nb\nc\nd"} {
-		got := string(nativeInput(text))
-		if !strings.HasPrefix(got, "\x1b[200~"+nativeCommandLine+"\n") || !strings.HasSuffix(got, "\x1b[201~") {
-			t.Errorf("The keeper types %q as %q.", text, got)
-		}
-	}
 	for text, want := range map[string]string{
+		"!rm -rf build":           "!rm -rf build",
+		"/cost":                   "/cost",
+		"  /model opus":           "  /model opus",
+		"\t!echo":                 "    !echo",
+		"\n/exit":                 "/exit",
+		"!a\nb\nc\nd":             "!a\nb\nc\nd",
 		"Fix the build.":          "Fix the build.",
-		"a/b and !c":              "a/b and !c",
 		"col1\tcol2":              "col1    col2",
-		"first\nsecond\n\n":       "\x1b[200~first\nsecond\x1b[201~",
-		"# a line with a hash":    "# a line with a hash",
-		"@notes.txt read this":    "@notes.txt read this",
+		"first\nsecond\n\n":       "first\nsecond",
 		"bell\x07 and escape\x1b": "bell and escape",
 	} {
-		if got := string(nativeInput(text)); got != want {
-			t.Errorf("The keeper types %q as %q, want %q.", text, got, want)
+		if got := string(newNativePrompt(text, "0123abcd").input()); got != "\x1b[200~[lgtm 0123abcd]\n"+want+"\x1b[201~" {
+			t.Errorf("The keeper types %q as %q, want the marker line and %q.", text, got, want)
 		}
+	}
+	if got := newNativePrompt(" \x1b\n", "0123abcd").input(); got != nil {
+		t.Errorf("The keeper types an empty message as %q.", got)
 	}
 	if got := string(nativeCommand("/exit")); got != "/exit" {
 		t.Errorf("The keeper types the command /exit as %q.", got)
@@ -113,7 +80,7 @@ func TestNativeQueuedPromptsFollowTheProgram(t *testing.T) {
 		keeper := &nativeTurn{t: newRunnerTurn(7), text: "The server's prompt."}
 		keeperReturned(keeper)
 		f.nativeSession.turn = keeper
-		f.hook(t, `"hook_event_name":"UserPromptSubmit","prompt":"The server's prompt."`)
+		f.hook(t, `"hook_event_name":"UserPromptSubmit","prompt":`+keeperPrompt(keeper))
 		f.hook(t, `"hook_event_name":"UserPromptSubmit","prompt":"Typed by the owner during the turn."`)
 		if ends, _ := outcomes(f); f.nativeSession.turn != keeper || keeper.cancelled || len(ends) != 0 {
 			t.Fatalf("A prompt that the program queued ended the running turn: %v.", ends)
@@ -143,7 +110,8 @@ func TestNativeQueuedPromptsFollowTheProgram(t *testing.T) {
 	t.Run("delivered inside the turn", func(t *testing.T) {
 		f, _ := start(t)
 		s := f.nativeSession
-		s.deliveredInTurn()
+		f.append(t, `{"type":"attachment","uuid":"q1","attachment":{"type":"queued_command","prompt":"Typed by the owner during the turn."}}`)
+		f.pollTranscript()
 		f.hook(t, `"hook_event_name":"Stop","last_assistant_message":"The keeper's answer."`)
 		f.flushTranscriptEnd(true)
 		ends, prompts := outcomes(f)
@@ -163,7 +131,7 @@ func TestNativeQueuedPromptsFollowTheProgram(t *testing.T) {
 			t.Fatalf("The keeper's prompt does not wait behind the owner's turn: %+v.", s.queued)
 		}
 		keeperReturned(waiting)
-		f.hook(t, `"hook_event_name":"UserPromptSubmit","prompt":"The server's prompt."`)
+		f.hook(t, `"hook_event_name":"UserPromptSubmit","prompt":`+keeperPrompt(waiting))
 		if ends, _ := outcomes(f); len(ends) != 0 || !waiting.submitted || s.turn == waiting {
 			t.Fatalf("The keeper's queued prompt ended the owner's turn: %v.", ends)
 		}
@@ -172,16 +140,30 @@ func TestNativeQueuedPromptsFollowTheProgram(t *testing.T) {
 		if s.turn != waiting {
 			t.Fatalf("The keeper's queued prompt is not the turn after the owner's Stop: %+v.", s.turn)
 		}
-		began := false
-		for _, event := range f.events {
-			began = began || event.GetMessageDelivered().GetItem() == 9 &&
-				event.GetMessageDelivered().GetOutcome() == linkv1.MessageDeliveryOutcome_MESSAGE_DELIVERY_OUTCOME_BEGAN_TURN
+		// The owner's Stop is no receipt: the server's prompt has begun only when the transcript
+		// names it under its own prompt identifier (issue 1994).
+		began := func() bool {
+			for _, event := range f.events {
+				if event.GetMessageDelivered().GetItem() == 9 &&
+					event.GetMessageDelivered().GetOutcome() == linkv1.MessageDeliveryOutcome_MESSAGE_DELIVERY_OUTCOME_BEGAN_TURN {
+					return true
+				}
+			}
+			return false
 		}
-		f.hook(t, `"hook_event_name":"Stop","last_assistant_message":"The keeper's answer."`)
+		if began() {
+			t.Fatal("The owner's Stop reported the server's queued prompt as begun.")
+		}
+		f.append(t, `{"type":"user","uuid":"q9","promptId":"p9","promptSource":"queued","message":{"content":`+keeperPrompt(waiting)+`}}`)
+		f.pollTranscript()
+		if !began() || waiting.promptID != "p9" {
+			t.Fatalf("The transcript's record of the server's prompt did not begin it: identifier %q.", waiting.promptID)
+		}
+		f.hook(t, `"hook_event_name":"Stop","last_assistant_message":"The keeper's answer.","prompt_id":"p9"`)
 		f.flushTranscriptEnd(true)
 		ends, _ := outcomes(f)
-		if !began || s.turn != nil || len(ends) != 2 || ends[1].GetTurn() != 9 || ends[1].GetOutcome() != linkv1.TurnOutcome_TURN_OUTCOME_FINISHED {
-			t.Fatalf("The keeper's queued turn began %v and ended as %v.", began, ends)
+		if s.turn != nil || len(ends) != 2 || ends[1].GetTurn() != 9 || ends[1].GetOutcome() != linkv1.TurnOutcome_TURN_OUTCOME_FINISHED {
+			t.Fatalf("The keeper's queued turn ended as %v.", ends)
 		}
 	})
 }

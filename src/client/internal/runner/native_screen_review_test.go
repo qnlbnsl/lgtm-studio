@@ -106,7 +106,7 @@ func TestNativeGoalTimesOutAsAFailedTurnAndLeavesTheAgentRunning(t *testing.T) {
 		started := time.Now()
 		watchdog, stop := context.WithTimeout(t.Context(), 3*time.Minute)
 		defer stop()
-		if err := s.typeInitialGoal(watchdog, goal.text, goal, nil); err != nil {
+		if err := s.typeInitialGoal(watchdog, goal.text, goal); err != nil {
 			t.Fatalf("goal timeout ended the start: %v", err)
 		}
 		if time.Since(started) != 2*time.Minute || ended.GetOutcome() != linkv1.TurnOutcome_TURN_OUTCOME_FAILED ||
@@ -217,7 +217,7 @@ func TestNativeCancelAndCloseOnlyEraseARestoredKeeperPrompt(t *testing.T) {
 			}
 			host, program, draw := reviewNativeTerminal(t, fixture)
 			s := reviewNativeSession(t, host)
-			turn := &nativeTurn{t: newRunnerTurn(1), text: tc.expected, prompt: newNativePrompt(tc.expected, nativeUsualRows),
+			turn := &nativeTurn{t: newRunnerTurn(1), text: tc.expected, prompt: nativePrompt{text: tc.expected},
 				cancelled: true, cancelDone: make(chan struct{})}
 			s.screenState.typed = nativeEditorPrompt{turn: turn}
 			if !tc.close {

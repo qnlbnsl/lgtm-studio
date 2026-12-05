@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"math"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -14,7 +15,6 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/screen"
-	"github.com/qnlbnsl/lgtm-studio/src/client/internal/terminal"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
@@ -31,6 +31,10 @@ const (
 var (
 	errNativePromptExpired = errors.New("the prompt expired before its editor was available")
 	errNativeGoalEditor    = errors.New("The program's input box did not become empty before the goal expired.")
+	// errNativeReturnAbandoned says that the keeper pasted a delivery but did not write its Return,
+	// because a cancellation, the end of the attempt or the end of the command's validity came
+	// during the pause before it. The paste is erased from the editor (clearNativeRestore).
+	errNativeReturnAbandoned = errors.New("the delivery was abandoned before its Return")
 )
 
 type nativeEditorPrompt struct {
@@ -157,8 +161,9 @@ func (s *nativeSession) trackNativeScreenLocked(drawn screen.Observation, settle
 	if keeperCancelled && state.typed.turn == turn {
 		state.restore = state.typed
 	}
-	// A prompt that waited behind this turn becomes the open turn.
-	s.endTurnLocked(true)
+	// The prompts that waited behind this turn become the open turn: the pinned program runs its
+	// queue right after an interrupt.
+	s.endTurnLocked(false)
 	state.hook = nativeIdle
 	return turn, linkv1.TurnOutcome_TURN_OUTCOME_CANCELLED
 }
@@ -252,18 +257,23 @@ func (s *nativeSession) reportScreen(state linkv1.AgentTerminalState, dialog str
 }
 
 // typePrompt waits for the editor and submits under the same input lock as the page's keys.
-func (s *nativeSession) typePrompt(ctx context.Context, text string, turn *nativeTurn, canStart func() bool, before func() error) error {
-	return s.typeNativePrompt(ctx, ctx, text, turn, canStart, before)
+func (s *nativeSession) typePrompt(ctx context.Context, text string, turn *nativeTurn, canStart func() bool) error {
+	return s.typeNativePrompt(ctx, ctx, text, turn, canStart)
 }
 
 // typeInitialGoal types the goal of a start. Its wait for an empty editor has a limit of its own,
 // and the end of that wait ends the goal, while the start that was already reported and its
 // terminal stay. A goal that still waits behind a turn of the owner then is reported as not
-// delivered, as a prompt of the server is (deliverNative).
-func (s *nativeSession) typeInitialGoal(ctx context.Context, text string, goal *nativeTurn, before func() error) error {
+// delivered, as a prompt of the server is (deliverNative). A goal whose Return the keeper wrote
+// waits for its receipt as long as a prompt of the server does (expireGoal).
+func (s *nativeSession) typeInitialGoal(ctx context.Context, text string, goal *nativeTurn) error {
 	wait, stop := context.WithTimeoutCause(ctx, nativeGoalLimit, errNativeGoalEditor)
 	defer stop()
-	err := s.typeNativePrompt(ctx, wait, text, goal, nil, before)
+	err := s.typeNativePrompt(ctx, wait, text, goal, nil)
+	if err == nil {
+		time.AfterFunc(nativeReturnReceiptLimit, func() { s.expireGoal(goal) })
+		return nil
+	}
 	if !errors.Is(err, errNativeGoalEditor) {
 		return err
 	}
@@ -291,7 +301,36 @@ func (s *nativeSession) typeInitialGoal(ctx context.Context, text string, goal *
 	return nil
 }
 
-func (s *nativeSession) typeNativePrompt(ctx, editorWait context.Context, text string, turn *nativeTurn, canStart func() bool, before func() error) error {
+// expireGoal ends a start whose goal no prompt hook of the program named by the receipt's deadline,
+// also a resumed goal (finding M2 of the second review of x8). The start ends as errored with the
+// reason of a start that did not finish before its local deadline, so that the agent does not stay
+// working for ever, and the server's rules for an errored start settle the messages that the goal
+// carried.
+func (s *nativeSession) expireGoal(goal *nativeTurn) {
+	s.transcriptMu.Lock()
+	r := s.r
+	r.mu.Lock()
+	expired := !s.hooksEnded && !goal.submitted && !goal.t.finished && (s.turn == goal || s.queued == goal)
+	if expired {
+		if s.turn == goal {
+			s.turn = nil
+		} else {
+			s.queued = nil
+		}
+		goal.t.finished = true
+	}
+	r.mu.Unlock()
+	s.transcriptMu.Unlock()
+	if expired {
+		s.endAgent(linkv1.AgentReportReason_AGENT_REPORT_REASON_START_TIMED_OUT)
+	}
+}
+
+// typeNativePrompt types a delivery with a new marker each time it types it, and writes the Return
+// that submits it. The write of the Return is marked in the turn before it begins (returning), and
+// its result after it ends (returned), so a prompt hook that names the marker is applied after the
+// write (awaitReturn).
+func (s *nativeSession) typeNativePrompt(ctx, editorWait context.Context, text string, turn *nativeTurn, canStart func() bool) error {
 	ticker := time.NewTicker(nativeHookPoll)
 	defer ticker.Stop()
 	allowedToType := func() bool {
@@ -318,31 +357,51 @@ func (s *nativeSession) typeNativePrompt(ctx, editorWait context.Context, text s
 			return errInteractiveEnded
 		case <-timer.C:
 		}
-		if before != nil {
-			if err := before(); err != nil {
-				return err
-			}
-		}
 		if turn != nil {
 			// The Return follows at once, under the same input lock, unless the owner's input
-			// changed since the typing began (terminal.ErrOwnerTyped).
+			// changed since the typing began (terminal.ErrOwnerTyped). The Return is decided under
+			// Runner.mu, which a cancellation takes too: a cancellation, the end of the attempt, or
+			// the end of the command's validity before this point abandons the delivery, and the
+			// paste is erased. A cancellation after it finds the Return decided and interrupts the
+			// turn that the Return opens.
+			valid := allowed(canStart)
 			revision, _ := s.host.OwnerInput()
 			s.r.mu.Lock()
+			defer s.r.mu.Unlock()
 			s.screenState.typed = nativeEditorPrompt{turn: turn, revision: revision}
-			turn.returned, turn.submitRevision = true, revision
-			s.r.mu.Unlock()
+			if !valid || turn.cancelled || turn.t.finished || s.turn != turn && s.queued != turn || s.closing || s.l.endReason != 0 {
+				s.screenState.restore = s.screenState.typed
+				return errNativeReturnAbandoned
+			}
+			turn.submitRevision, turn.returning = revision, make(chan struct{})
 		}
 		return nil
 	}
-	// The program's handling of a paste depends on the screen's rows when it is typed.
-	data := func(rows int) []byte {
-		prompt := newNativePrompt(text, rows)
+	// Each typing of the delivery carries a marker of its own, so a marker that an earlier typing
+	// left in the editor is never the receipt of a later one.
+	data := func(int) []byte {
+		s.r.mu.Lock()
+		defer s.r.mu.Unlock()
+		prompt := newNativePrompt(text, s.newMarkerLocked())
 		if turn != nil {
-			s.r.mu.Lock()
 			turn.prompt = prompt
-			s.r.mu.Unlock()
 		}
 		return prompt.input()
+	}
+	// returnWritten records the end of the write of the Return. A prompt hook that waits for it
+	// learns whether the keeper wrote the Return.
+	returnWritten := func(err error) {
+		if turn == nil {
+			return
+		}
+		s.r.mu.Lock()
+		defer s.r.mu.Unlock()
+		if turn.returning == nil {
+			return
+		}
+		turn.returned = err == nil
+		close(turn.returning)
+		turn.returning = nil
 	}
 	for {
 		if cause := context.Cause(editorWait); cause != nil {
@@ -362,10 +421,9 @@ func (s *nativeSession) typeNativePrompt(ctx, editorWait context.Context, text s
 		}
 		s.clearNativeRestore()
 		if attempted, err := s.host.SubmitIfEmpty(data, allowedToType, submit); attempted {
-			if errors.Is(err, terminal.ErrOwnerTyped) && turn != nil {
-				s.r.mu.Lock()
-				turn.returned = false
-				s.r.mu.Unlock()
+			returnWritten(err)
+			if errors.Is(err, errNativeReturnAbandoned) {
+				s.clearNativeRestore()
 			}
 			return err
 		}
@@ -375,6 +433,19 @@ func (s *nativeSession) typeNativePrompt(ctx, editorWait context.Context, text s
 		case <-s.exited:
 			return errInteractiveEnded
 		case <-ticker.C:
+		}
+	}
+}
+
+// newMarkerLocked returns a new marker that no delivery of the session holds, so a marker names
+// one delivery (finding 3 of the review of x8). Runner.mu is held.
+func (s *nativeSession) newMarkerLocked() string {
+	for {
+		marker := newNativeMarker()
+		if !slices.ContainsFunc(slices.Concat([]*nativeTurn{s.turn, s.queued}, s.pending, s.delivered), func(t *nativeTurn) bool {
+			return t != nil && t.prompt.marker == marker
+		}) {
+			return marker
 		}
 	}
 }
@@ -397,7 +468,9 @@ func (r *Runner) admitNativeCancel(l *lead, request *linkv1.CancelTurn, canStart
 			return actionDone, nil
 		}
 		turn.cancelled = true
-		if waits || !turn.typing {
+		if waits || !turn.typing || turn.returning == nil && !turn.returned {
+			// A delivery whose Return is not decided yet is abandoned at its Return
+			// (typeNativePrompt), so the program never runs it.
 			// The program does not run this prompt, so nothing is interrupted. A prompt that waits
 			// behind a turn of the owner leaves that turn running.
 			if waits {

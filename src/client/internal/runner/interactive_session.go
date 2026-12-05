@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"slices"
 	"sync"
 	"time"
 
@@ -29,7 +30,17 @@ const (
 	nativeExitGrace = 3 * time.Second
 	// nativeTerminalHold bounds the wait for the terminal's end after the program's end.
 	nativeTerminalHold = 5 * time.Second
+	// nativeHeldAttachments bounds the transcript's records of queued prompts that a tool result
+	// delivered and that wait for the rest of their evidence (absorbQueued), and nativeEndedIDs the
+	// program's identifiers of prompts whose turns ended (stopNamesTurn).
+	nativeHeldAttachments = 8
+	nativeEndedIDs        = 64
 )
+
+// nativeReturnReceiptLimit is how long a delivery whose Return the keeper wrote waits for the program's
+// prompt hook. A delivery with no hook by then stays with the server, which sends it again (finding
+// 4 of the review of x8). The pinned program runs the hook within a second of the Return.
+var nativeReturnReceiptLimit = 10 * time.Second
 
 // cursorQuery is the program's question for the cursor position, and cursorAnswer the answer that
 // the keeper gives. The program waits for an answer at its start.
@@ -86,9 +97,11 @@ type nativeSession struct {
 	turn   *nativeTurn
 	queued *nativeTurn
 	// pending are the prompts that the program took while a turn ran: it fired UserPromptSubmit at
-	// once and queued the text. A tool result of the running turn delivers them inside it (they move
-	// to delivered); otherwise each runs as a turn of its own after the turn's Stop, with no
-	// UserPromptSubmit. They run before a prompt of the keeper that waits in queued.
+	// once and queued the text. A tool result of the running turn delivers a prompt inside it when
+	// the transcript's record of the delivery names it (absorbQueued, which moves it to delivered).
+	// Otherwise the program takes every queued prompt into one turn after the turn's end, with no
+	// UserPromptSubmit: the first opens as the turn, and the others end with it (endTurnLocked).
+	// They run before a prompt of the keeper that waits in queued.
 	pending   []*nativeTurn
 	delivered []*nativeTurn
 	// settled, withheld and opened are what the end of a turn changed in the program's queue,
@@ -98,6 +111,12 @@ type nativeSession struct {
 	settled  []*nativeTurn
 	withheld []*nativeTurn
 	opened   *nativeTurn
+	// attachments are the transcript's records of queued prompts that a tool result delivered,
+	// while the rest of their evidence has not arrived (absorbQueued). endedIDs are the program's
+	// identifiers of the prompts of turns that ended, so a late Stop of such a turn ends no later
+	// turn (stopNamesTurn). transcriptMu guards both.
+	attachments []string
+	endedIDs    []string
 }
 
 // nativeTurn is a turn that began in the program.
@@ -120,11 +139,29 @@ type nativeTurn struct {
 	transcript nativeTranscriptTurn
 	// fromQueue says that the program queued this prompt while another turn ran.
 	fromQueue bool
-	// prompt is what the keeper typed, and returned says that the keeper wrote the Return that
-	// submits it, with no key of the owner between the start of the typing and that Return. Only
-	// then can a prompt hook be the keeper's (ownsPrompt).
-	prompt   nativePrompt
-	returned bool
+	// prompt is what the keeper typed, with the marker of the delivery. returning is closed when the
+	// keeper's write of the Return that submits it has ended, and returned says that the write
+	// succeeded, with no key of the owner between the start of the typing and that Return. A prompt
+	// hook that names the marker waits for returning, so the write and the hooks are in one order,
+	// and only a delivery whose Return the keeper wrote has a receipt (receipt).
+	prompt    nativePrompt
+	returning chan struct{}
+	returned  bool
+	// used says that the program used the delivery in a turn: its prompt hook at idle, or the
+	// transcript's record of a prompt that it had queued, named the marker. Only then does the keeper
+	// report that the delivery began its turn. dispatched says that the server sent the prompt with
+	// a dispatch order, so the server waits for that report.
+	used       bool
+	dispatched bool
+	// steered says that the delivery was used inside a turn that another prompt opened: the keeper
+	// reports it as steered into that turn, which keeps the answer and the end (finding 2 of the
+	// review of x8). queuedUnder is the identifier that the hook of a queued delivery named, which is
+	// the running turn's, and the record of the delivery must name another. toolAfterReturn says that
+	// a PostToolUse hook arrived after the keeper's Return of the delivery, which a record of its
+	// delivery beside a tool result needs.
+	steered         bool
+	queuedUnder     string
+	toolAfterReturn bool
 	// promptID is the program's identifier of the turn's prompt, from the prompt hook of a turn
 	// that no other turn ran before.
 	promptID string
@@ -133,16 +170,20 @@ type nativeTurn struct {
 	submitRevision uint64
 }
 
-// ownsPrompt says whether a prompt that a hook or the transcript named is the keeper's prompt of
-// this turn: the keeper wrote its Return, and the program named exactly what the keeper typed.
-func (t *nativeTurn) ownsPrompt(reported string) bool {
-	return !t.owned() && t.returned && t.prompt.reportedAs(reported)
+// receipt says whether a prompt that a hook or the transcript named is the delivery of this turn
+// of the keeper: its first line is the delivery's marker line, alone, and the keeper wrote the
+// delivery's Return. The owner cannot name a marker that waits, so the owner's text is never taken
+// for it. Only the program's prompt hook is a receipt by itself; a transcript record, which the
+// agent could write, only corroborates a hook (acceptPrompt, absorbQueued).
+func (t *nativeTurn) receipt(reported string) bool {
+	return !t.owned() && t.returned && nativeMarkerFirst(reported, t.prompt.marker)
 }
 
 // namesPromptRecord says whether the transcript's record of a prompt, with the program's
-// identifier of the prompt, is this turn's prompt. The identifiers decide when both are known.
+// identifier of the prompt, is this turn's prompt. A turn of the keeper is named by its marker. A
+// turn of the owner is named by the identifier when both are known, and else by its text.
 func (t *nativeTurn) namesPromptRecord(reported, id string) bool {
-	if t.promptID != "" && id != "" {
+	if t.owned() && t.promptID != "" && id != "" {
 		return t.promptID == id
 	}
 	return t.namesPrompt(reported)
@@ -153,7 +194,7 @@ func (t *nativeTurn) namesPrompt(reported string) bool {
 	if t.owned() {
 		return reported == t.text
 	}
-	return t.ownsPrompt(reported)
+	return t.receipt(reported)
 }
 
 // owned says whether the owner typed the turn in the terminal. The server numbers such a turn, and
@@ -162,49 +203,88 @@ func (t *nativeTurn) owned() bool {
 	return t.t.number == 0
 }
 
-// endTurnLocked takes the session's turn out of the program. A prompt that the program queued
-// during the turn and that no tool result delivered inside it runs next as a turn of its own.
-// Otherwise a prompt of the keeper that waited behind a turn of the owner is the session's turn
-// again. The prompts of the keeper that the turn's tool results delivered end with the turn; after
-// an interrupt, every queued prompt of the keeper ends as cancelled, and the owner's are dropped.
-// flushQueue reports what changed.
-func (s *nativeSession) endTurnLocked(interrupted bool) {
+// endTurnLocked takes the session's turn out of the program. The prompts that the program queued
+// during the turn, and that no tool result delivered inside it, run next as one turn: the pinned
+// program takes all of them at the turn's end, also after an interrupt, and names each in a record
+// of its own. The first opens as the session's turn and the others end with it. Otherwise a prompt
+// of the keeper that waited behind a turn of the owner is the session's turn again. gone says that
+// the program will run nothing more, because it ended or did not confirm an interrupt.
+//
+// A delivery of the keeper that ends with the turn is settled when the program used it (used);
+// every other delivery of the keeper stays with the server, which delivers it again
+// (flushQueue). flushQueue reports what changed.
+func (s *nativeSession) endTurnLocked(gone bool) {
+	if s.turn != nil {
+		s.endedLocked(s.turn.promptID)
+	}
+	for _, t := range s.delivered {
+		s.endedLocked(t.promptID)
+	}
 	ending := s.delivered
 	s.delivered = nil
-	if interrupted {
-		// The program has not shown that it used a prompt that waited in its queue. A prompt of
-		// the keeper that the server holds as a waiting message stays with the server, which
-		// delivers it again; one whose turn the keeper reported as begun ends as cancelled.
-		for _, t := range s.pending {
-			switch {
-			case t.owned():
-			case t.began:
-				t.cancelled = true
-				ending = append(ending, t)
-			default:
-				s.withheld = append(s.withheld, t)
-			}
-		}
+	if gone {
+		ending = append(ending, s.pending...)
 		s.pending = nil
 	}
 	for _, t := range ending {
-		if !t.owned() {
+		switch {
+		case t.owned():
+		case t.used:
 			s.settled = append(s.settled, t)
+		default:
+			s.withheld = append(s.withheld, t)
 		}
 	}
 	if q := s.queued; q != nil && q.returned && !q.submitted {
-		// The keeper typed this prompt, and no prompt hook was proven to be its own, so the
-		// delivery is unconfirmed (ownsPrompt). It stays with the server, which delivers it again.
+		// The keeper typed this prompt, and no prompt hook named its marker, so the delivery has
+		// no receipt. It stays with the server, which delivers it again.
 		s.withheld = append(s.withheld, q)
 		s.queued = nil
 	}
 	if len(s.pending) > 0 {
 		next := s.pending[0]
-		s.pending = s.pending[1:]
+		s.delivered, s.pending = s.pending[1:], nil
 		s.turn, s.opened = next, next
 		return
 	}
 	s.turn, s.queued = s.queued, nil
+}
+
+// endedLocked remembers the identifier of a prompt whose turn ended. Runner.mu is held.
+func (s *nativeSession) endedLocked(id string) {
+	if id == "" {
+		return
+	}
+	s.endedIDs = append(s.endedIDs, id)
+	if len(s.endedIDs) > nativeEndedIDs {
+		s.endedIDs = s.endedIDs[len(s.endedIDs)-nativeEndedIDs:]
+	}
+}
+
+// stopNamesTurn says whether a Stop with the program's prompt identifier closes the turn that runs.
+// A Stop names the last prompt of its turn. A Stop that names a prompt whose turn ended is late, and
+// one that names none of the running turn's prompts, while all of them are known, closes another
+// turn; neither ends the running turn (finding 5 of the review of x8). A Stop with no identifier, or
+// one while a prompt of the running turn has no identifier yet, is matched by its order.
+func (s *nativeSession) stopNamesTurn(id string) bool {
+	s.r.mu.Lock()
+	defer s.r.mu.Unlock()
+	if id == "" {
+		return true
+	}
+	if slices.Contains(s.endedIDs, id) {
+		return false
+	}
+	t := s.turn
+	if t == nil || !t.submitted {
+		return true
+	}
+	for _, prompt := range append([]*nativeTurn{t}, s.delivered...) {
+		if prompt.promptID == "" || prompt.promptID == id {
+			return true
+		}
+	}
+	return false
 }
 
 // turnRunning says whether a turn runs in the program, so a prompt hook now is a prompt that the
@@ -227,21 +307,106 @@ func (s *nativeSession) turnStartedFromQueue() {
 	s.flushTranscriptEnd(true)
 }
 
-// deliveredInTurn says that a tool result of the running turn arrived: the program delivers the
-// prompts that it queued so far inside that turn, beside the result.
-func (s *nativeSession) deliveredInTurn() {
+// absorbQueued applies the transcript's record of a queued prompt that the program delivered inside
+// the running turn, beside a tool result: the queued prompt that the record names ends with that
+// turn. A prompt of the owner is named by its text. A delivery of the keeper is named by its marker
+// on the record's first line, and the record only corroborates the program's own evidence: the
+// queued prompt's hook named the delivery, and a PostToolUse hook arrived after the keeper's Return
+// of it. A record whose evidence is not complete waits, a few at most, until a hook completes it
+// (reconcileAttachments). The delivery is then steered into the running turn. Its caller holds
+// transcriptMu.
+func (s *nativeSession) absorbQueued(prompt string) *nativeUse {
 	s.r.mu.Lock()
 	defer s.r.mu.Unlock()
-	if t := s.turn; t != nil && t.submitted {
-		s.delivered = append(s.delivered, s.pending...)
-		s.pending = nil
+	if t := s.turn; t == nil || !t.submitted {
+		return nil
+	}
+	for i, t := range s.pending {
+		if !t.namesPrompt(prompt) {
+			continue
+		}
+		if !t.owned() && !t.toolAfterReturn {
+			break
+		}
+		s.pending = append(s.pending[:i:i], s.pending[i+1:]...)
+		s.delivered = append(s.delivered, t)
+		return s.useLocked(t)
+	}
+	if len(s.attachments) < nativeHeldAttachments {
+		s.attachments = append(s.attachments, prompt)
+	}
+	return nil
+}
+
+// reconcileAttachments applies the held records of queued prompts again, after a hook added
+// evidence. Its caller holds transcriptMu.
+func (s *nativeSession) reconcileAttachments() {
+	s.r.mu.Lock()
+	held := s.attachments
+	s.attachments = nil
+	s.r.mu.Unlock()
+	for _, prompt := range held {
+		s.reportUse(s.absorbQueued(prompt))
+	}
+}
+
+// toolResultArrived applies a PostToolUse hook of the current session: every delivery of the keeper
+// whose Return was written before it may be delivered beside that tool result.
+func (s *nativeSession) toolResultArrived() {
+	s.transcriptMu.Lock()
+	defer s.transcriptMu.Unlock()
+	if s.hooksEnded {
+		return
+	}
+	s.r.mu.Lock()
+	for _, t := range append([]*nativeTurn{s.queued}, s.pending...) {
+		if t != nil && !t.owned() && t.returned {
+			t.toolAfterReturn = true
+		}
+	}
+	s.r.mu.Unlock()
+	s.reconcileAttachments()
+}
+
+// nativeUse is a delivery of the keeper whose use the keeper reports now.
+type nativeUse struct {
+	turn    *nativeTurn
+	outcome linkv1.MessageDeliveryOutcome
+}
+
+// useLocked marks a delivery of the keeper as used, and returns its report when the server waits for
+// one: the server sent it with a dispatch order, or holds it as a message that waits because a turn
+// of the owner ran first. The delivery that opens the program's turn began that turn. Any other
+// delivery was steered into the turn that runs, which keeps its answer and its end. Runner.mu is
+// held.
+func (s *nativeSession) useLocked(t *nativeTurn) *nativeUse {
+	if t.owned() || t.used {
+		return nil
+	}
+	t.used = true
+	if !t.dispatched && !t.displaced || t.began || t.steered {
+		return nil
+	}
+	if s.turn == t {
+		t.began = true
+		return &nativeUse{turn: t, outcome: linkv1.MessageDeliveryOutcome_MESSAGE_DELIVERY_OUTCOME_BEGAN_TURN}
+	}
+	t.steered = true
+	return &nativeUse{turn: t, outcome: linkv1.MessageDeliveryOutcome_MESSAGE_DELIVERY_OUTCOME_STEERED}
+}
+
+// reportUse reports the use of a delivery of the keeper. Its caller holds transcriptMu, so the report
+// comes before the output of the turn.
+func (s *nativeSession) reportUse(use *nativeUse) {
+	if use != nil {
+		_, _ = s.r.reportMessage(s.r.ctx, s.l, use.turn.t.number, use.outcome)
 	}
 }
 
 // flushQueue reports what the end of a turn changed in the program's queue: a prompt of the keeper
-// that ended with the turn, and the beginning of the queued turn that runs now. A prompt of the
-// keeper that the server holds as a waiting message first reports that it began its turn. Its
-// caller holds transcriptMu.
+// that ended with the turn, and the beginning of the queued turn that runs now. A delivery that the
+// program used inside the turn was reported as steered into it on its receipt, and ends with it with
+// no end of its own. Its caller holds transcriptMu.
 func (s *nativeSession) flushQueue() {
 	r := s.r
 	r.mu.Lock()
@@ -250,12 +415,8 @@ func (s *nativeSession) flushQueue() {
 	for _, t := range withheld {
 		t.t.finished = true
 	}
-	var begins []*nativeTurn
-	for _, t := range append(append([]*nativeTurn{}, settled...), opened) {
-		if t != nil && !t.owned() && t.displaced && !t.began {
-			t.began = true
-			begins = append(begins, t)
-		}
+	for _, t := range settled {
+		t.t.finished = true
 	}
 	if opened != nil {
 		s.screenState.hook = nativeWorking
@@ -265,16 +426,6 @@ func (s *nativeSession) flushQueue() {
 		// The program may still hold the text. The server keeps the message waiting and begins
 		// its next Prompt with the line of a possible repeat.
 		_, _ = r.reportMessage(r.ctx, s.l, t.t.number, linkv1.MessageDeliveryOutcome_MESSAGE_DELIVERY_OUTCOME_WITHHELD)
-	}
-	for _, t := range begins {
-		_, _ = r.reportMessage(r.ctx, s.l, t.t.number, linkv1.MessageDeliveryOutcome_MESSAGE_DELIVERY_OUTCOME_BEGAN_TURN)
-	}
-	for _, t := range settled {
-		outcome := linkv1.TurnOutcome_TURN_OUTCOME_FINISHED
-		if t.cancelled {
-			outcome = linkv1.TurnOutcome_TURN_OUTCOME_CANCELLED
-		}
-		s.finishTurn(t, outcome)
 	}
 	if opened != nil && opened.owned() {
 		s.openTranscriptTurn(opened)
@@ -345,31 +496,12 @@ func (r *Runner) runInteractive(ctx, setupCtx context.Context, l *lead, request 
 	}
 	s.report(linkv1.AgentTerminalState_AGENT_TERMINAL_STATE_READY)
 	if goal != nil {
-		var reportErr error
-		if err := s.typeInitialGoal(ctx, goal.text, goal, s.promptBegins(ctx, goal, false, &reportErr)); err != nil {
+		if err := s.typeInitialGoal(ctx, goal.text, goal); err != nil {
 			s.endAgent(reasonOther)
 			return actionFailed, nil
 		}
 	}
 	return actionDone, nil
-}
-
-// promptBegins returns what runs between a prompt's text and the return that submits it: the
-// report that the prompt begins its turn. A prompt with a dispatch order always reports it. Any
-// other prompt reports it when a turn of the owner ran first, because the server then holds the
-// prompt as a message that waits, and this report makes its turn the running turn again.
-func (s *nativeSession) promptBegins(ctx context.Context, turn *nativeTurn, always bool, reportErr *error) func() error {
-	return func() error {
-		s.r.mu.Lock()
-		reports := always || turn.displaced
-		turn.began = reports
-		s.r.mu.Unlock()
-		if !reports {
-			return nil
-		}
-		_, *reportErr = s.r.reportMessage(ctx, s.l, turn.t.number, linkv1.MessageDeliveryOutcome_MESSAGE_DELIVERY_OUTCOME_BEGAN_TURN)
-		return *reportErr
-	}
 }
 
 // openNative prepares and launches the program of a start, and serves its terminal.
@@ -561,24 +693,27 @@ func (s *nativeSession) observe(signal nativeSignal) {
 		if s.host != nil {
 			revision, _ = s.host.OwnerInput()
 		}
+		s.awaitReturn(signal.prompt)
 		r.mu.Lock()
-		var owner, unreported *nativeTurn
+		var owner *nativeTurn
+		var unreported *nativeUse
 		typed := false
-		// The program queues a prompt that arrives while a turn runs, and the turn runs on.
+		// The program queues a prompt that arrives while a turn runs, and the turn runs on. The
+		// hook of a queued prompt names the running turn's identifier, so the queued delivery is
+		// used only when the transcript's record of it names its marker (acceptPrompt, absorbQueued).
 		running := s.turn != nil && s.turn.submitted
-		if q := s.queued; q != nil && !q.submitted && q.ownsPrompt(signal.prompt) {
+		if q := s.queued; q != nil && !q.submitted && q.receipt(signal.prompt) {
 			// The keeper's prompt, typed as the owner's prompt arrived, reached the program while
 			// the owner's turn runs, so the program queued it.
 			s.queued = nil
 			q.submitted, q.fromQueue, typed = true, true, true
+			q.queuedUnder = signal.promptID
 			s.pending = append(s.pending, q)
-		} else if t := s.turn; t != nil && !t.submitted && t.ownsPrompt(signal.prompt) {
+		} else if t := s.turn; t != nil && !t.submitted && t.receipt(signal.prompt) {
+			// The program took the delivery at idle, and its hook names the delivery's own
+			// identifier: the delivery begins its turn now.
 			t.submitted, typed, t.promptID = true, true, signal.promptID
-			if t.displaced && !t.began {
-				// The prompt was typed before the owner's turn was known, so its beginning is
-				// reported now: the server holds it as a message that waits.
-				t.began, unreported = true, t
-			}
+			unreported = s.useLocked(t)
 		}
 		if s.transcript != nil && !typed && signal.prompt != "" {
 			// The owner typed this prompt (rule 15), or the keeper cannot tell it from the owner's.
@@ -605,15 +740,20 @@ func (s *nativeSession) observe(signal nativeSignal) {
 		if owner != nil {
 			s.openTranscriptTurn(owner)
 		}
-		if unreported != nil {
-			_, _ = r.reportMessage(r.ctx, s.l, unreported.t.number, linkv1.MessageDeliveryOutcome_MESSAGE_DELIVERY_OUTCOME_BEGAN_TURN)
+		s.reportUse(unreported)
+		if typed {
+			// A record of the delivery beside a tool result may have waited for this hook.
+			s.reconcileAttachments()
 		}
 		s.observeScreen()
 	case nativeSignalIdle, nativeSignalFailed:
+		if !s.stopNamesTurn(signal.promptID) {
+			return
+		}
 		r.mu.Lock()
 		ended := s.turn
 		if ended != nil && ended.submitted {
-			s.endTurnLocked(ended.cancelled)
+			s.endTurnLocked(false)
 		} else {
 			ended = nil
 		}
@@ -635,6 +775,26 @@ func (s *nativeSession) observe(signal nativeSignal) {
 		s.observeScreen()
 		if ended != nil && ended.cancelDone != nil {
 			close(ended.cancelDone)
+		}
+	}
+}
+
+// awaitReturn waits, before a prompt hook is applied, for the end of the keeper's write of a Return
+// whose delivery the hook names, so that the hook sees whether the keeper wrote that Return. The
+// write takes no lock of the hooks, and the wait is no longer than the write.
+func (s *nativeSession) awaitReturn(reported string) {
+	s.r.mu.Lock()
+	var wait chan struct{}
+	for _, t := range []*nativeTurn{s.turn, s.queued} {
+		if t != nil && t.returning != nil && nativeMarkerFirst(reported, t.prompt.marker) {
+			wait = t.returning
+		}
+	}
+	s.r.mu.Unlock()
+	if wait != nil {
+		select {
+		case <-wait:
+		case <-s.exited:
 		}
 	}
 }
@@ -873,27 +1033,41 @@ func (r *Runner) admitNativePrompt(l *lead, request *linkv1.Prompt, canStart fun
 	}
 	s := l.native
 	turn, dispatchOrder := request.GetTurn(), request.GetDispatchOrder()
+	// A newer dispatch of the item of the last attempt is a retry of a message that the keeper
+	// withheld, which the server sends again (finding 1 of the review of x8): it is admitted once
+	// that attempt finished and left the session. Only a dispatch that is not newer is refused.
+	retry := turn == l.turn.number && dispatchOrder != 0 && l.turn.finished && !s.holds(l.turn)
 	if l.agent != request.GetAgentId() || l.preparing || l.endReason != 0 || l.interrupted || s.closing || s.turn != nil ||
-		turn == l.turn.number || dispatchOrder == 0 && turn <= l.latest || dispatchOrder != 0 && dispatchOrder <= l.dispatchOrder {
+		turn == l.turn.number && !retry || dispatchOrder == 0 && turn <= l.latest || dispatchOrder != 0 && dispatchOrder <= l.dispatchOrder {
 		return r.action(func(ctx context.Context) (linkv1.CommandOutcome, error) {
 			return refusedAction(ctx, canStart)
 		}), nil
 	}
-	if len(request.GetAttachments()) != 0 || len(nativeInput(request.GetText())) == 0 {
+	if len(request.GetAttachments()) != 0 || newNativePrompt(request.GetText(), "").text == "" {
 		return r.action(func(context.Context) (linkv1.CommandOutcome, error) { return actionUnsupported, nil }), nil
 	}
 	t := newRunnerTurn(turn)
 	l.turn, l.latest = t, max(l.latest, turn)
 	l.dispatchOrder = max(l.dispatchOrder, dispatchOrder)
-	typed := &nativeTurn{t: t, text: request.GetText()}
+	typed := &nativeTurn{t: t, text: request.GetText(), dispatched: dispatchOrder != 0}
 	s.turn = typed
 	return r.action(func(ctx context.Context) (linkv1.CommandOutcome, error) {
 		return r.deliverNative(ctx, l, s, typed, dispatchOrder, canStart)
 	}), nil
 }
 
-// deliverNative types an admitted prompt. A prompt with a dispatch order reports that it began
-// its turn before the return that submits it.
+// holds says whether a delivery of the runner's turn is still in the session. Runner.mu is held.
+func (s *nativeSession) holds(t *runnerTurn) bool {
+	for _, d := range slices.Concat([]*nativeTurn{s.turn, s.queued}, s.pending, s.delivered) {
+		if d != nil && d.t == t {
+			return true
+		}
+	}
+	return false
+}
+
+// deliverNative types an admitted prompt. A prompt with a dispatch order reports that it began its
+// turn on its receipt (observe, acceptPrompt).
 func (r *Runner) deliverNative(ctx context.Context, l *lead, s *nativeSession, typed *nativeTurn, dispatchOrder uint64, canStart func() bool) (linkv1.CommandOutcome, error) {
 	release := func() {
 		r.mu.Lock()
@@ -918,12 +1092,18 @@ func (r *Runner) deliverNative(ctx context.Context, l *lead, s *nativeSession, t
 		typed.text = text
 		r.mu.Unlock()
 	}
-	var reportErr error
-	if err := s.typePrompt(ctx, typed.text, typed, canStart, s.promptBegins(ctx, typed, dispatchOrder != 0, &reportErr)); err != nil {
+	if err := s.typePrompt(ctx, typed.text, typed, canStart); err != nil {
 		release()
 		r.mu.Lock()
-		displaced := typed.displaced
+		displaced, cancelled := typed.displaced, typed.cancelled
 		r.mu.Unlock()
+		if cancelled {
+			// The cancellation ended the turn as cancelled before its Return, and reports it.
+			return actionExpired, nil
+		}
+		if errors.Is(err, errNativeReturnAbandoned) {
+			err = errNativePromptExpired
+		}
 		if errors.Is(err, errNativePromptExpired) {
 			if displaced {
 				// The server no longer expects this prompt's turn, so the command's outcome settles
@@ -932,7 +1112,7 @@ func (r *Runner) deliverNative(ctx context.Context, l *lead, s *nativeSession, t
 			}
 			return actionExpired, nil
 		}
-		if (dispatchOrder != 0 || displaced) && reportErr == nil {
+		if dispatchOrder != 0 || displaced {
 			_, _ = r.reportMessage(ctx, l, typed.t.number, linkv1.MessageDeliveryOutcome_MESSAGE_DELIVERY_OUTCOME_WITHHELD)
 		}
 		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
@@ -940,5 +1120,28 @@ func (r *Runner) deliverNative(ctx context.Context, l *lead, s *nativeSession, t
 		}
 		return actionFailed, nil
 	}
+	time.AfterFunc(nativeReturnReceiptLimit, func() { s.expireReceipt(typed) })
 	return actionDone, nil
+}
+
+// expireReceipt ends the wait for the receipt of a delivery whose Return the keeper wrote: a
+// delivery that no prompt hook of the program named by now stays with the server, which sends it
+// again by its rules (finding 4 of the review of x8). Nothing waits for ever.
+func (s *nativeSession) expireReceipt(typed *nativeTurn) {
+	s.transcriptMu.Lock()
+	defer s.transcriptMu.Unlock()
+	r := s.r
+	r.mu.Lock()
+	if s.hooksEnded || typed.submitted || typed.t.finished || s.turn != typed && s.queued != typed {
+		r.mu.Unlock()
+		return
+	}
+	if s.turn == typed {
+		s.turn = nil
+	} else {
+		s.queued = nil
+	}
+	typed.t.finished = true
+	r.mu.Unlock()
+	_, _ = r.reportMessage(r.ctx, s.l, typed.t.number, linkv1.MessageDeliveryOutcome_MESSAGE_DELIVERY_OUTCOME_WITHHELD)
 }

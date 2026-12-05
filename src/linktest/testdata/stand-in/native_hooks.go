@@ -41,6 +41,12 @@ type nativeGateRecord struct {
 	ModelHookMessages []string         `json:"model_hook_messages"`
 }
 
+// nativeHookTrace is one hook that ran.
+type nativeHookTrace struct {
+	Event    string `json:"event"`
+	PromptID string `json:"prompt_id"`
+}
+
 // nativeDecision is the answer of the permission hook to one call.
 type nativeDecision struct {
 	Command  string `json:"command"`
@@ -67,6 +73,13 @@ type nativeHookSet struct {
 	record   nativeGateRecord
 	// common holds the fields that every hook's input carries beside its own.
 	common map[string]any
+	// trace is the event and the prompt identifier of each hook that ran, in order, which the
+	// stand-in writes to hooks-<session>.json beside itself, so that a check can read the identifiers
+	// that the program gave its hooks (finding 9 of the review of x8). traceMu guards it: a permission
+	// hook runs beside the other hooks.
+	traceMu   sync.Mutex
+	trace     []nativeHookTrace
+	tracePath string
 }
 
 func newNativeHookSet(dir, settings, session string) *nativeHookSet {
@@ -79,7 +92,8 @@ func newNativeHookSet(dir, settings, session string) *nativeHookSet {
 	_ = json.Unmarshal([]byte(settings), &parsed)
 	set := &nativeHookSet{
 		commands: map[string]nativeHookEntry{}, matchers: map[string]*regexp.Regexp{}, session: session, path: filepath.Join(dir, "native-gate-"+session+".json"),
-		record: nativeGateRecord{Decisions: []nativeDecision{}, Context: []string{}, Continued: []string{}},
+		record:    nativeGateRecord{Decisions: []nativeDecision{}, Context: []string{}, Continued: []string{}},
+		tracePath: filepath.Join(dir, "hooks-"+session+".json"),
 	}
 	for event, entries := range parsed.Hooks {
 		if len(entries) == 1 && len(entries[0].Hooks) == 1 {
@@ -108,6 +122,15 @@ func (h *nativeHookSet) run(event string, extra map[string]any) (map[string]any,
 	return h.runContext(context.Background(), event, extra)
 }
 
+// runLate runs the hook of an event after a delay, and no other hook runs before it: the prompt hook
+// of a prompt that the program queued meanwhile waits for it (native_mode.go, "slow-hook").
+func (h *nativeHookSet) runLate(delay time.Duration, event string, extra map[string]any) (map[string]any, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	time.Sleep(delay)
+	return h.runContext(context.Background(), event, extra)
+}
+
 func (h *nativeHookSet) runContext(parent context.Context, event string, extra map[string]any) (map[string]any, error) {
 	entry, ok := h.commands[event]
 	tool, _ := extra["tool_name"].(string)
@@ -129,6 +152,14 @@ func (h *nativeHookSet) runContext(parent context.Context, event string, extra m
 		input[key] = value
 	}
 	data, _ := json.Marshal(input)
+	id, _ := input["prompt_id"].(string)
+	h.traceMu.Lock()
+	h.trace = append(h.trace, nativeHookTrace{Event: event, PromptID: id})
+	if data, err := json.Marshal(h.trace); err == nil {
+		_ = os.WriteFile(h.tracePath+".new", data, 0o600)
+		_ = os.Rename(h.tracePath+".new", h.tracePath)
+	}
+	h.traceMu.Unlock()
 	run := exec.CommandContext(ctx, "/bin/sh", "-c", entry.Command)
 	run.Stdin = strings.NewReader(string(data))
 	run.Stderr = os.Stderr

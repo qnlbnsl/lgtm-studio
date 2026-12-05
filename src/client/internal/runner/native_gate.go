@@ -530,6 +530,11 @@ func (h *nativeHookState) apply(ctx context.Context, s *nativeSession, input jso
 		Session string `json:"session_id"`
 	}
 	_ = json.Unmarshal(input, &head)
+	if s.retiredSession(head.Session) {
+		// A late hook of a session that the owner's clear retired decides and settles nothing
+		// (finding 5 of the review of x8). The program asks the owner in its own dialog then.
+		return "", nil, false
+	}
 	switch head.Event {
 	case "PermissionRequest", "PostToolUse", "PostToolUseFailure":
 		// A hook of a tool call after an unblocked Stop belongs to the turn that the program
@@ -545,8 +550,11 @@ func (h *nativeHookState) apply(ctx context.Context, s *nativeSession, input jso
 		h.mu.Lock()
 		h.blocks = 0
 		h.mu.Unlock()
-		// The program delivers the prompts that it queued during the turn beside a tool result (x7a).
-		s.deliveredInTurn()
+		// A delivery of the keeper whose Return came before this tool result may be delivered
+		// beside it, and the transcript's record of that corroborates its queued prompt's hook.
+		s.toolResultArrived()
+		// The program delivers prompts that it queued during the turn beside a tool result. The
+		// transcript's record of each names it, and the keeper settles only those (absorbQueued).
 		if head.Event == "PostToolUseFailure" {
 			return "", nil, false
 		}

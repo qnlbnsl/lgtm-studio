@@ -13,8 +13,9 @@ import (
 // the findings' numbers in that review.
 
 // TestNativeInputNeverExposesACommand checks finding 1: the pinned program's editor drops invisible
-// characters before it reads a leading ! or /, so the keeper drops them first and puts its guard
-// after that one normalising. The text that it types holds none of them.
+// characters before it reads a leading ! or /, so the keeper drops them first. The marker line of the
+// delivery comes before the text, so no character that the program drops can expose a command, and
+// the text that the keeper types holds none of them.
 func TestNativeInputNeverExposesACommand(t *testing.T) {
 	for text, want := range map[string]string{
 		"\uFEFF/exit":           "/exit",
@@ -24,54 +25,17 @@ func TestNativeInputNeverExposesACommand(t *testing.T) {
 		"\U000E0041/exit":       "/exit",
 		"\u00AD!rm -rf build":   "!rm -rf build",
 		"\uFE0F/model opus":     "/model opus",
-		"\u2028/exit":           "\n/exit",
+		"\u2028/exit":           "/exit",
 		"\u180E\u034F/exit":     "/exit",
 		"\U0001107F!echo again": "!echo again",
 	} {
-		got := string(nativeInput(text))
-		if got != "\x1b[200~"+nativeCommandLine+"\n"+want+"\x1b[201~" {
+		got := string(newNativePrompt(text, "0123abcd").input())
+		if got != "\x1b[200~[lgtm 0123abcd]\n"+want+"\x1b[201~" {
 			t.Errorf("The keeper types %q as %q.", text, got)
 		}
 	}
-	if got := string(nativeInput("a\u200Bb\uFEFFc\u2029d")); got != "\x1b[200~abc\nd\x1b[201~" {
+	if got := string(newNativePrompt("a\u200Bb\uFEFFc\u2029d", "0123abcd").input()); got != "\x1b[200~[lgtm 0123abcd]\nabc\nd\x1b[201~" {
 		t.Errorf("The keeper typed the invisible characters as %q.", got)
-	}
-}
-
-// TestNativeEscapeFollowsTheProgram checks finding 9 against what the pinned program's own escaping
-// made of each text (run on 2026-12-05 for this test): a backslash after the bracket of a tag named
-// pasted_content, and nothing for the literal word. Where a character that the keeper does not know
-// could decide the tag, the keeper says that it cannot tell.
-func TestNativeEscapeFollowsTheProgram(t *testing.T) {
-	const unknown = "(unknown)"
-	for text, want := range map[string]string{
-		"Keep the word pasted_content as it is.":       "Keep the word pasted_content as it is.",
-		`Read <pasted_content id="ab12"> as text.`:     `Read <\pasted_content id="ab12"> as text.`,
-		`Close it with </pasted_content id="ab12">.`:   `Close it with <\/pasted_content id="ab12">.`,
-		"< pasted_content":                             `<\ pasted_content`,
-		"<!-- pasted_content -->":                      "<!-- pasted_content -->",
-		"<pasted-Content>":                             `<\pasted-Content>`,
-		"<PASTED_CONTENT":                              `<\PASTED_CONTENT`,
-		"<pasted_contents>":                            "<pasted_contents>",
-		"<pasted content>":                             "<pasted content>",
-		`<\pasted_content`:                             `<\pasted_content`,
-		"a<b and c>d":                                  "a<b and c>d",
-		"<<pasted_content":                             `<<\pasted_content`,
-		"<中文pasted_content>":                           `<\中文pasted_content>`,
-		"中文 <pasted_content> 中文":                       `中文 <\pasted_content> 中文`,
-		"<épasted_content":                             unknown,
-		"＜pasted_content":                              unknown,
-		"<pаsted_content":                              unknown,
-		"「pasted_content」":                             unknown,
-		"Plain text with no bracket, and émigré café.": "Plain text with no bracket, and émigré café.",
-	} {
-		got, known := nativeEscapeTags(text)
-		if !known {
-			got = unknown
-		}
-		if got != want {
-			t.Errorf("The keeper names %q as %q, want %q.", text, got, want)
-		}
 	}
 }
 
@@ -84,21 +48,19 @@ Steps:
 2. Write the code.
 3. Run the tests.`
 
-// TestNativeOpeningPasteIsTheKeepers checks finding 9: the keeper recognises its opening paste in
-// the form that the pinned program names it, with the escaped tag, and not the same text without
-// the program's escaping.
+// TestNativeOpeningPasteIsTheKeepers checks finding 9: the keeper takes its opening paste as its
+// own in the form in which the pinned program names it, wrapped and with the tag escaped, because
+// the marker line of the delivery stays byte for byte inside the wrapper; the same text without
+// the marker is not its receipt.
 func TestNativeOpeningPasteIsTheKeepers(t *testing.T) {
-	prompt := newNativePrompt(nativeOpening, nativeRows)
-	escaped := strings.Replace(nativeOpening, `<pasted_content id="ab12">`, `<\pasted_content id="ab12">`, 1)
+	keeper := &nativeTurn{t: newRunnerTurn(1), text: nativeOpening}
+	keeperReturned(keeper)
+	escaped := strings.Replace(keeper.prompt.text, `<pasted_content id="ab12">`, `<\pasted_content id="ab12">`, 1)
 	wrap := func(body string) string {
 		return "\n\n" + `<pasted_content id="c3d4">` + "\n" + body + "\n" + `</pasted_content id="c3d4">` + "\n"
 	}
-	if !prompt.wrapped || !prompt.reportedAs(wrap(escaped)) || prompt.reportedAs(wrap(nativeOpening)) {
-		t.Fatalf("The keeper's opening paste %+v is not recognised in the program's form.", prompt)
-	}
-	word := newNativePrompt("Goal: keep pasted_content.\n\nSteps:\n1. One.\n2. Two.", nativeRows)
-	if !word.reportedAs(wrap("Goal: keep pasted_content.\n\nSteps:\n1. One.\n2. Two.")) {
-		t.Fatal("The literal word pasted_content kept the keeper's paste from being its own.")
+	if !keeper.receipt(wrap(escaped)) || keeper.receipt(wrap(nativeOpening)) {
+		t.Fatalf("The keeper's opening paste %+v is not recognised in the program's form.", keeper.prompt)
 	}
 }
 
@@ -146,7 +108,7 @@ func TestNativeSteerDuringAHeldStopStaysWithTheServer(t *testing.T) {
 	keeper := &nativeTurn{t: newRunnerTurn(7), text: "The server's prompt."}
 	keeperReturned(keeper)
 	s.turn = keeper
-	reviewApply(t, h, `"hook_event_name":"UserPromptSubmit","prompt":"The server's prompt."`)
+	reviewApply(t, h, `"hook_event_name":"UserPromptSubmit","prompt":`+keeperPrompt(keeper))
 	reviewApply(t, h, `"hook_event_name":"UserPromptSubmit","prompt":"Queued by the owner."`)
 	reviewApply(t, h, `"hook_event_name":"Stop","last_assistant_message":"First answer."`)
 	if s.transcript.end == nil || s.turn != keeper {

@@ -80,6 +80,15 @@ func (d *nativeScreen) draw(note string) {
 		strings.Join(strings.Fields(note+" "+nativePastedLine(d.message)), " "), border, draft, border, 3+utf8.RuneCountInString(draft))
 }
 
+// redraw draws the screen again with its message and the editor's draft.
+func (d *nativeScreen) redraw() {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if !d.dialog {
+		d.draw("")
+	}
+}
+
 func (d *nativeScreen) show(message string) {
 	d.mu.Lock()
 	defer d.mu.Unlock()

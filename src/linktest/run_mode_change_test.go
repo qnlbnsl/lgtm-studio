@@ -121,12 +121,13 @@ func TestRunModeChangeKeepsTheCheckoutAndWaitsForIdle(t *testing.T) {
 	requireIgnored("after the change to the interactive mode")
 
 	// A message that the program would run as its own command reaches it as a prompt: the program
-	// receives it with the keeper's first line, and it does not end (issue 1913).
+	// receives it after the keeper's marker line of the delivery, which the stand-in's record leaves
+	// out, and it does not end (issues 1913 and 1992).
 	if _, err := f.agents.SendMessage(t.Context(), keyed(&webv1.SendMessageRequest{AgentId: lead, Text: "/exit"})); err != nil {
 		t.Fatalf("The message /exit to the interactive lead was refused: %v.", err)
 	}
 	waitFor(t, runModeChangeWait, "the program to take /exit as a prompt", func() bool {
-		return slices.Contains(runModePrompts(t, f.scripts), "Message:\n/exit")
+		return slices.Contains(runModePrompts(t, f.scripts), "/exit")
 	})
 	if ended := runModeEnded(t, f.scripts); len(ended) != 0 {
 		t.Fatalf("The message /exit ended the program: %q.", ended)

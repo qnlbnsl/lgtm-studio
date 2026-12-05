@@ -260,6 +260,12 @@ func (s *Service) ApplyMessageDelivered(ctx context.Context, tx *store.Tx, machi
 		}
 	}
 	turn, found, err := settleWaitingMessage(ctx, tx, report.AgentId, report.StartId, item, delivery, delivery == "steered")
+	if err == nil && !found && delivery == "steered" {
+		// The interactive program took a prompt of the keeper into a turn that runs, beside a tool
+		// result or with the prompt that opened the turn. The message belongs to that turn, which
+		// keeps its answer and its end (finding 2 of the review of x8).
+		turn, found, err = settleSteeredPrompt(ctx, tx, report.AgentId, report.StartId, item, lead.activeTurn)
+	}
 	if err != nil || !found {
 		return err
 	}
@@ -286,23 +292,56 @@ func (s *Service) ApplyMessageDelivered(ctx context.Context, tx *store.Tx, machi
 	return nil
 }
 
-// keepWithheldPrompt keeps a prompt that the interactive keeper withheld waiting: the program did
-// not use it for a turn of its own, as when the owner cancelled a turn that the owner typed before
-// the prompt. The prompt was sent and may still be in the program, so it waits as a possible
-// repeat, and the server sends it again by the rules of a waiting message. A prompt of the turn that
-// the server holds as running is not kept: the owner cancelled that turn. It reports false when the
-// prompt is not such a prompt.
+// messageSendLimit is how many prompts the server queues for one message (issue 1999 and finding 7
+// of the review of x8). Each dispatch of a waiting message counts one send, as does each copy that
+// an automatic resume carries or queues again as a notice. A prompt that the interactive keeper
+// withholds after the last send, and a message that an automatic resume would send once more, is
+// not delivered.
+const messageSendLimit = 3
+
+// keepWithheldPrompt keeps a prompt that the interactive keeper withheld waiting: the program gave
+// no receipt that it used the prompt, as when the owner's turn displaced it or no prompt hook named
+// it before the receipt's deadline. The prompt was sent and may still be in the program, so it waits
+// as a possible repeat, and the server sends it again by the rules of a waiting message while its
+// budget of sends lasts. When the prompt's send opened the message's own turn, that turn ends with no
+// answer, and the message goes out again after any message that Send now put first (finding M1 of
+// the second review of x8). It reports false when the prompt is not such a prompt, or was sent as
+// often as the budget allows; the caller then settles it as not delivered.
 func (s *Service) keepWithheldPrompt(ctx context.Context, tx *store.Tx, lead *leadReportState, agentID, startID string, item int64) (bool, error) {
-	if lead.final() || lead.activeTurn != nil && *lead.activeTurn == item {
+	if lead.final() {
 		return false, nil
 	}
+	if lead.activeTurn != nil && *lead.activeTurn == item {
+		// A prompt that opened the turn of an idle agent went out with no waiting row
+		// (promptIdleAgent). The row begins here, with that send counted.
+		if _, err := tx.Exec(ctx, `
+INSERT INTO agent_waiting_messages (agent_id, item, start_id, dispatched, sends)
+SELECT a.id, $2, a.start_id, true, 1 FROM agents a
+WHERE a.id = $1 AND a.start_id = $3 AND a.start_mode = $4
+ON CONFLICT (agent_id, item) DO NOTHING`, agentID, item, startID, modeInteractive); err != nil {
+			return false, err
+		}
+	}
 	tag, err := tx.Exec(ctx, `
-UPDATE agent_waiting_messages w SET dispatched = false, repeat = true
+UPDATE agent_waiting_messages w SET dispatched = false
 FROM agents a
-WHERE w.agent_id = $1 AND w.item = $2 AND w.start_id = $3 AND w.dispatched
-    AND a.id = w.agent_id AND a.start_id = w.start_id AND a.start_mode = $4`, agentID, item, startID, modeInteractive)
+WHERE w.agent_id = $1 AND w.item = $2 AND w.start_id = $3 AND w.dispatched AND w.sends < $5
+    AND a.id = w.agent_id AND a.start_id = w.start_id AND a.start_mode = $4`, agentID, item, startID, modeInteractive, messageSendLimit)
 	if err != nil || tag.RowsAffected() == 0 {
 		return false, err
+	}
+	if lead.activeTurn != nil && *lead.activeTurn == item {
+		// The send opened the message's own turn, which ends with no answer. releaseWaiting passes
+		// over the turn that ended, so a message that Send now put first goes before this one.
+		if prompted, err := s.promptWaitingMessage(ctx, tx, agentID, startID, item); err != nil || prompted {
+			return true, err
+		}
+		if err := s.finishLeadState(ctx, tx, agentID, "idle", "", false, lead.holdsFolder, item,
+			webv1.ThreadNoteKind_THREAD_NOTE_KIND_UNSPECIFIED, ""); err != nil {
+			return true, err
+		}
+		_, err = s.promptWaitingMessage(ctx, tx, agentID, startID, 0)
+		return true, err
 	}
 	if lead.activeTurn != nil || lead.state != "idle" {
 		// The running turn's end sends the next waiting message.
@@ -369,6 +408,34 @@ WITH next AS (
 UPDATE thread_items SET delivery = $3, revision = next.thread_revision
 FROM next WHERE agent_id = $1 AND number = $2
 RETURNING turn, revision`, agentID, item, delivery).Scan(&turn, &revision)
+	if err != nil {
+		return 0, false, err
+	}
+	return turn, true, recordThreadItemChange(ctx, tx, agentID, item, revision)
+}
+
+// settleSteeredPrompt settles a message whose prompt the server sent to an interactive agent and
+// that the program took into a turn that runs: the row ends and the message is steered. The running
+// turn stays active and keeps the answer and the end. The message moves into that turn when the turn
+// is not later than the message's item, as a thread item's turn never is; a message that the owner's
+// later turn took keeps its place in the order of items. It reports false when no such row waits.
+func settleSteeredPrompt(ctx context.Context, tx *store.Tx, agentID, startID string, item int64, running *int64) (int64, bool, error) {
+	tag, err := tx.Exec(ctx, `
+DELETE FROM agent_waiting_messages w USING agents a
+WHERE w.agent_id = $1 AND w.item = $2 AND w.start_id = $3 AND w.dispatched
+    AND a.id = w.agent_id AND a.start_id = w.start_id AND a.start_mode = $4`, agentID, item, startID, modeInteractive)
+	if err != nil || tag.RowsAffected() == 0 {
+		return 0, false, err
+	}
+	var turn, revision int64
+	err = tx.QueryRow(ctx, `
+WITH next AS (
+    UPDATE agents SET thread_revision = thread_revision + 1 WHERE id = $1 RETURNING thread_revision
+)
+UPDATE thread_items SET delivery = 'steered', turn = CASE WHEN $3::bigint <= number THEN $3::bigint ELSE turn END,
+    revision = next.thread_revision
+FROM next WHERE agent_id = $1 AND number = $2
+RETURNING turn, revision`, agentID, item, running).Scan(&turn, &revision)
 	if err != nil {
 		return 0, false, err
 	}

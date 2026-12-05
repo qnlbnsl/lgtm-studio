@@ -7,6 +7,7 @@ writes runs/<name>/. docs/research/2026-12-05-real-claude-code-findings.md says 
 import json
 import os
 import re
+import secrets
 import signal
 import subprocess
 import sys
@@ -1289,42 +1290,41 @@ def keeper_hidden(ch):
             or o in (0x34F, 0x115F, 0x1160, 0x17B4, 0x17B5, 0x3164, 0xFFA0, 0x1107F, 0x16FE4))
 
 
-def keeper_escape(text):
-    """The prompt as the program names it: a backslash after the bracket of a tag named
-    pasted_content, as nativeEscapeTags models it for Basic Latin text."""
-    return re.sub(r'<(?!\\)(?=[^A-Za-z0-9_\-<>]*(?i:pasted[_-]content)(?![A-Za-z0-9_-]))', r'<\\', text)
+def keeper_marker():
+    """A new marker of a delivery, as newNativeMarker makes it: eight hexadecimal digits."""
+    return secrets.token_hex(4)
 
 
-def keeper_prompt(text, rows=drv.ROWS):
-    """What the keeper types for a message and whether the program wraps it, as newNativePrompt in
-    src/client/internal/runner/interactive.go decides."""
+def keeper_prompt(text, marker):
+    """What the keeper types for a message, as newNativePrompt in
+    src/client/internal/runner/interactive.go makes it: the marker line of the delivery, a line break
+    and the text, with no control or invisible character, a tab as four spaces and no line break at
+    either end. An empty text gives no prompt."""
     text = text.replace("\u2028", "\n").replace("\u2029", "\n")
     text = "".join(ch for ch in text if ch in "\n\t" or not (ord(ch) < 32 or ord(ch) == 127 or 0x80 <= ord(ch) < 0xa0 or keeper_hidden(ch)))
-    text = text.replace("\t", "    ").rstrip("\n")
-    if text.lstrip()[:1] in ("!", "/"):
-        text = "Message:\n" + text
-    breaks = max(0, min(rows - 10, 2))
-    if text.count("\n") > breaks or len(text.encode("utf-16-le")) // 2 > 800:
-        return text, True
-    return text.strip(), False
+    text = text.replace("\t", "    ").rstrip("\n").lstrip("\n")
+    if not text.strip():
+        return ""
+    return f"[lgtm {marker}]\n" + text
 
 
-def keeper_input(text):
-    """The bytes that the keeper types for a message."""
-    text, _ = keeper_prompt(text)
-    if not text or "\n" not in text:
-        return text
-    return "\x1b[200~" + text + "\x1b[201~"
+def keeper_input(text, marker):
+    """The bytes that the keeper types for a message: its prompt as one bracketed paste."""
+    prompt = keeper_prompt(text, marker)
+    return "\x1b[200~" + prompt + "\x1b[201~" if prompt else ""
 
 
-def keeper_reported(text, reported):
-    """Whether the program named exactly the keeper's prompt of a message, as reportedAs does."""
-    typed, wrapped = keeper_prompt(text)
-    named = keeper_escape(typed)
-    if not wrapped:
-        return reported == named
-    match = re.fullmatch(r'\n\n<pasted_content id="([0-9a-f]{4})">\n(.*)\n</pasted_content id="\1">\n', reported or "", re.S)
-    return bool(match) and match.group(2) == named
+def keeper_unwrapped(reported):
+    """The text of a prompt inside the program's one wrapper of a pasted block, or the prompt as it
+    is, as nativeUnwrapped in src/client/internal/runner/interactive.go returns it."""
+    m = re.fullmatch(r'\n\n<pasted_content id="([0-9a-f]{4})">\n(.*)\n</pasted_content id="\1">\n', reported, re.S)
+    return m.group(2) if m else reported
+
+
+def keeper_receipt_in(reported, marker):
+    """Whether a prompt that the program named is the receipt of a delivery, as nativeMarkerFirst
+    decides it: the first line of the prompt, inside the program's wrapper, is the marker line alone."""
+    return keeper_unwrapped(reported or "").split("\n", 1)[0] == f"[lgtm {marker}]"
 
 
 def empty_box(p):
@@ -1378,17 +1378,18 @@ def keeper_forms(c):
         ("zero-width-bang", "\u200b!echo kzero > kzero.txt", "echo kzero", "kzero.txt"),
         ("line-feed-exit", "\n/exit", "/exit", None),
     ]
-    rows = {}
+    rows, markers = {}, {}
     for name, text, marker, created in cases:
         c.api.push({"text": f"ANSWER-{name}"})
-        data = keeper_input(text)
+        markers[name] = keeper_marker()
+        data = keeper_input(text, markers[name])
         row = submitted_case(c, p, name, lambda: p.type(data, 1.2 if len(data) > 300 else 0.5), marker, created)
         rows[name] = row
         if p.poll() is not None:
             c.observe(name + ": the program ended", p.status)
             break
     texts = {name: text for name, text, _, _ in cases}
-    holds = {name: len(r["UserPromptSubmit prompts"]) == 1 and keeper_reported(texts[name], r["UserPromptSubmit prompts"][0])
+    holds = {name: len(r["UserPromptSubmit prompts"]) == 1 and keeper_receipt_in(r["UserPromptSubmit prompts"][0], markers[name])
              and r["main_requests"] >= 1 and bool(r.get("marker_reached_the_model_as")) and not r.get("command_ran")
              for name, r in rows.items()}
     require(c, "each message reached the model as text in the keeper's form, once, and ran nothing",
@@ -1397,7 +1398,7 @@ def keeper_forms(c):
     named = (opening.get("UserPromptSubmit prompts") or [None])[0]
     _, records = transcript_records(c, p.session)
     require(c, "the opening input with the literal tag name reached the transcript as the hook named it, and its turn stopped",
-            named is not None and keeper_reported(texts["goal-and-steps"], named) and named in user_texts(records)
+            named is not None and keeper_receipt_in(named, markers["goal-and-steps"]) and named in user_texts(records)
             and "Stop" in opening.get("other hooks", []),
             {"hook": named, "transcript_user_texts": user_texts(records)[:1], "other hooks": opening.get("other hooks")})
     if p.poll() is None:
@@ -1463,7 +1464,7 @@ def restored_long_prompt(c):
     """Points 1 and 4: a long prompt that an interrupt before any output puts back in the box, and one Ctrl+C on it."""
     p = c.start(mode="default")
     c.api.push({"pre": 30, "text": "LATE"})
-    p.type(keeper_input("line 1\nline 2\nline 3\nline 4"), 0.5)
+    p.type(keeper_input("line 1\nline 2\nline 3\nline 4", keeper_marker()), 0.5)
     p.send("\r", "enter")
     working(p)
     time.sleep(0.5)
@@ -1483,7 +1484,7 @@ def restored_long_prompt(c):
     p.snap("cleared")
     after = box(p)
     require(c, "restored long prompt: drawn as its placeholder, and one Ctrl+C empties the box",
-            restored is not None and any(re.fullmatch(r"❯\s*\[Pasted text #\d+ \+3 lines\]\s*", row) for row in restored)
+            restored is not None and any(re.fullmatch(r"❯\s*\[Pasted text #\d+ \+4 lines\]\s*", row) for row in restored)
             and after is not None and [r.strip() for r in after] in (["❯"], ["❯", ""]) and p.poll() is None,
             {"box_after_interrupt": restored, "box_after_ctrl_c": after, "alive": p.poll() is None})
     time.sleep(1.0)
@@ -1506,6 +1507,242 @@ def dialog_close(c):
     require(c, "both commands ran after their dialogs", all(created), created)
     c.observe("exit_code", p.exit())
     # The screen's requirement is checked on the replay of the recording (screen_requirements).
+
+
+# ---------------------------------------------------------------- the delivery receipt (issue 1992)
+
+class Records(threading.Thread):
+    """Records each new transcript record of every session file with the time at which it appeared."""
+
+    def __init__(self, c):
+        super().__init__(daemon=True)
+        self.c, self.rows, self.running = c, [], True
+
+    def run(self):
+        offsets = {}
+        root = os.path.join(self.c.config, "projects")
+        while self.running:
+            try:
+                for folder in os.listdir(root):
+                    for name in os.listdir(os.path.join(root, folder)):
+                        if not name.endswith(".jsonl"):
+                            continue
+                        path = os.path.join(root, folder, name)
+                        with open(path, "rb") as handle:
+                            handle.seek(offsets.get(path, 0))
+                            data = handle.read()
+                        complete = data[:data.rfind(b"\n") + 1]
+                        offsets[path] = offsets.get(path, 0) + len(complete)
+                        now = time.time()
+                        for line in complete.splitlines():
+                            try:
+                                self.rows.append({"t": now, "file": name[:8], "record": json.loads(line)})
+                            except ValueError:
+                                pass
+            except OSError:
+                pass
+            time.sleep(0.01)
+
+    def naming(self, marker):
+        """The records whose text names the marker: their time, type, promptId and the text's form."""
+        found = []
+        for row in self.rows:
+            record = row["record"]
+            texts = [t for t in drv.texts_of(record) if marker in t]
+            if texts:
+                found.append({"t": row["t"], "type": record.get("type"), "subtype": record.get("subtype"),
+                              "attachment": (record.get("attachment") or {}).get("type"),
+                              "promptId": record.get("promptId"), "isMeta": record.get("isMeta"),
+                              "origin": record.get("origin"), "promptSource": record.get("promptSource"),
+                              "text": texts[0][:300]})
+        return found
+
+
+def hook_rows(c, since=0):
+    """The hooks after an index, with their time, the prompt identifier and the prompt."""
+    return [{"t": round(h["t"], 3), "hook": h["label"], "prompt_id": h["input"].get("prompt_id"),
+             "prompt": h["input"].get("prompt")} for h in c.hooks()[since:]]
+
+
+def relative(rows, zero):
+    return [{**row, "t": round(row["t"] - zero, 3)} for row in rows]
+
+
+def request_texts(c, marker, mains_before=0):
+    """Where a marker reached the substitute: the request numbers and the text around it."""
+    return [{"request": m["n"], "places": [{k: place.get(k) for k in ("role", "part_type", "around")}
+                                            for place in drv.find_marker(c.api.body(m["n"]), marker)]}
+            for m in c.api.mains()[mains_before:] if drv.find_marker(c.api.body(m["n"]), marker)]
+
+
+@check
+def receipt_probe(c):
+    """Issue 1992, step 1: where the program first names a prompt's identifier, what a prompt hook may change, and a marker line."""
+    c.ctl("PermissionRequest", out=ALLOW)
+    p = c.start(mode="default")
+    records = Records(c)
+    records.start()
+
+    def idle(name, marker, text, hook_out=None, paste=True):
+        """One prompt at idle, with the marker in its text and the prompt hook steered by hook_out."""
+        c.ctl("UserPromptSubmit", out=hook_out)
+        hooks_before, mains_before = len(c.hooks()), len(c.api.mains())
+        stops = len(c.hooks("Stop"))
+        c.api.clear()
+        c.api.push({"text": f"ANSWER-{name}"})
+        if paste:
+            p.paste(text)
+        else:
+            p.type(text)
+        entered = p.send("\r", "enter")
+        try:
+            c.wait_hooks("Stop", stops + 1, 30)
+        except TimeoutError:
+            c.observe(name + ": no Stop", True)
+        time.sleep(1.5)
+        p.quiet()
+        p.snap(name)
+        c.ctl("UserPromptSubmit")
+        row = {"hooks": relative(hook_rows(c, hooks_before), entered), "records": relative(records.naming(marker), entered),
+               "requests": request_texts(c, marker, mains_before), "box_after": box(p)}
+        c.observe(name, row)
+        if not p.idle_box():
+            p.send("\x1b", "escape, to leave what is open")
+            time.sleep(1)
+        clear_box(c, p)
+        return row
+
+    # A marker line of its own before the text, typed as a bracketed paste (the keeper's form of a
+    # text of several lines), and the same marker at the start of one typed line.
+    first = idle("idle-marker-line", "[r 7f3a9c2e]", "[r 7f3a9c2e]\nSay the idle word")
+    named = [h for h in first["hooks"] if h["hook"] == "UserPromptSubmit"]
+    stop = [h for h in first["hooks"] if h["hook"] == "Stop"]
+    user = [r for r in first["records"] if r["type"] == "user"]
+    c.observe("idle: the prompt hook names the marker line byte for byte, with the prompt identifier of the turn's Stop and record",
+              {"hook_prompt_exact": bool(named) and named[0]["prompt"] == "[r 7f3a9c2e]\nSay the idle word",
+               "same_id_in_stop": bool(named and stop) and named[0]["prompt_id"] == stop[-1]["prompt_id"],
+               "same_id_in_record": bool(named and user) and named[0]["prompt_id"] == user[0]["promptId"],
+               "record_text_exact": bool(user) and user[0]["text"] == "[r 7f3a9c2e]\nSay the idle word"})
+    idle("idle-marker-inline", "[r 1b2c3d4e]", "[r 1b2c3d4e] Say the inline word", paste=False)
+    idle("idle-marker-wrapped", "[r 2c3d4e5f]", "[r 2c3d4e5f]\nline 1\nline 2\nline 3\nline 4")
+
+    # What the output of a prompt hook does to what the model receives.
+    idle("hook-additional-context", "[r 3d4e5f60]", "[r 3d4e5f60]\nSay the context word",
+         hook_out={"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": "CONTEXT-FROM-HOOK"}})
+    c.observe("hook-additional-context: where the context reached the model", request_texts(c, "CONTEXT-FROM-HOOK"))
+    idle("hook-plain-stdout", "[r 4e5f6071]", "[r 4e5f6071]\nSay the plain word", hook_out="PLAIN-STDOUT-FROM-HOOK\n")
+    c.observe("hook-plain-stdout: where the text reached the model", request_texts(c, "PLAIN-STDOUT-FROM-HOOK"))
+    idle("hook-unknown-prompt-field", "[r 5f607182]", "[r 5f607182]\nSay the original word",
+         hook_out={"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "updatedPrompt": "REPLACED-PROMPT",
+                                          "prompt": "REPLACED-PROMPT"}})
+    c.observe("hook-unknown-prompt-field: the replacement reached the model", request_texts(c, "REPLACED-PROMPT"))
+    idle("hook-block-suppress", "[r 60718293]", "[r 60718293]\nSay the blocked word",
+         hook_out={"decision": "block", "reason": "BLOCK-REASON",
+                   "hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "suppressOriginalPrompt": True}})
+    c.observe("hook-block-suppress: the reason reached the model", request_texts(c, "BLOCK-REASON"))
+
+    def queued(name, markers, responses, escape_after=None):
+        """A turn, and prompts with markers typed and submitted while it works."""
+        hooks_before, mains_before = len(c.hooks()), len(c.api.mains())
+        c.api.clear()
+        c.api.push(*responses)
+        entered = p.submit(f"The running turn of {name}")
+        working(p)
+        time.sleep(1)
+        for marker in markers:
+            p.paste(f"{marker}\nThe queued prompt {marker}")
+            p.send("\r", "enter while the turn works")
+            time.sleep(0.8)
+        p.snap(name + "-queued")
+        if escape_after is not None:
+            time.sleep(escape_after)
+            p.send("\x1b", "escape during the turn")
+            time.sleep(2.5)
+            p.snap(name + "-after-escape")
+        end = time.time() + 45
+        while time.time() < end and not (p.idle_box() and time.time() - p.changed > 3):
+            time.sleep(0.2)
+        time.sleep(1.5)
+        p.snap(name + "-done")
+        row = {"hooks": relative(hook_rows(c, hooks_before), entered),
+               "records": {m: relative(records.naming(m), entered) for m in markers},
+               "requests": {m: request_texts(c, m, mains_before) for m in markers}, "box_after": box(p)}
+        c.observe(name, row)
+        if not p.idle_box() or box(p) not in (None,) and not empty_box(p):
+            clear_box(c, p)
+        return row
+
+    queued("queued-no-tool", ["[r 8293a4b5]"], [{"pre": 7, "text": "FIRST-DONE"}, {"text": "QUEUED-DONE"}])
+    queued("queued-tool", ["[r 93a4b5c6]"], [dict(bash("echo a-tool-after-the-queue"), pre=6), {"pre": 2, "text": "TOOL-TURN-DONE"},
+                                             {"text": "AFTER"}])
+    queued("queued-two", ["[r a4b5c6d7]", "[r b5c6d7e8]"], [{"pre": 8, "text": "FIRST-OF-TWO"}, {"text": "QUEUED-ONE"},
+                                                             {"text": "QUEUED-TWO"}])
+    queued("queued-escape", ["[r c6d7e8f9]"], [{"pre": 30, "text": "LATE"}, {"text": "AFTER-ESCAPE"}], escape_after=1)
+    records.running = False
+    if p.poll() is None:
+        c.observe("exit_code", p.exit())
+
+
+@check
+def keeper_receipt(c):
+    """Issue 1992: the receipt of a delivery in the keeper's form, at idle and queued behind a running turn."""
+    c.ctl("PermissionRequest", out=ALLOW)
+    p = c.start(mode="default")
+    records = Records(c)
+    records.start()
+
+    # At idle, the prompt hook that names the marker line is the receipt, and its prompt identifier
+    # is the identifier of the turn's record and of its Stop.
+    idle = keeper_marker()
+    stops = len(c.hooks("Stop"))
+    hooks_before = len(c.hooks())
+    c.api.push({"text": "ANSWER-IDLE"})
+    p.type(keeper_input("Say the idle word.", idle), 0.5)
+    p.send("\r", "enter, as the keeper's Return")
+    c.wait_hooks("Stop", stops + 1, 30)
+    time.sleep(1.5)
+    rows = hook_rows(c, hooks_before)
+    named = [h for h in rows if h["hook"] == "UserPromptSubmit" and keeper_receipt_in(h["prompt"], idle)]
+    user = [r for r in records.naming(f"[lgtm {idle}]") if r["type"] == "user"]
+    stop = [h for h in rows if h["hook"] == "Stop"]
+    require(c, "at idle, the prompt hook names the delivery's marker with the identifier of its record and its Stop",
+            len(named) == 1 and named[0]["prompt_id"] and len(user) == 1 and user[0]["promptId"] == named[0]["prompt_id"]
+            and bool(stop) and stop[-1]["prompt_id"] == named[0]["prompt_id"],
+            {"hooks": rows, "records": user})
+    clear_box(c, p)
+
+    # Queued behind a running turn, the prompt hook carries the running turn's identifier, and the
+    # receipt is the record of the prompt under an identifier of its own, which the last Stop names.
+    first, second = keeper_marker(), keeper_marker()
+    hooks_before = len(c.hooks())
+    c.api.clear()
+    c.api.push({"pre": 8, "text": "RUNNING-DONE"}, {"text": "QUEUED-DONE"})
+    p.submit("The running turn of the receipt check")
+    working(p)
+    time.sleep(1)
+    for marker in (first, second):
+        p.type(keeper_input(f"The queued delivery {marker}.", marker), 0.5)
+        p.send("\r", "enter while the turn works")
+        time.sleep(0.8)
+    end = time.time() + 45
+    while time.time() < end and not (p.idle_box() and time.time() - p.changed > 3):
+        time.sleep(0.2)
+    time.sleep(1.5)
+    rows = hook_rows(c, hooks_before)
+    prompts = [h for h in rows if h["hook"] == "UserPromptSubmit"]
+    stop = [h for h in rows if h["hook"] == "Stop"]
+    queued = {m: [r for r in records.naming(f"[lgtm {m}]") if r["type"] == "user"] for m in (first, second)}
+    running = prompts[0]["prompt_id"] if prompts else None
+    ids = [queued[m][0]["promptId"] if len(queued[m]) == 1 else None for m in (first, second)]
+    require(c, "queued, each delivery has a record of its own identifier, not the running turn's, and the last Stop names the last one",
+            len(prompts) == 3 and all(h["prompt_id"] == running for h in prompts)
+            and all(keeper_receipt_in(prompts[i + 1]["prompt"], m) for i, m in enumerate((first, second)))
+            and all(queued[m][0].get("promptSource") == "queued" for m in (first, second) if queued[m])
+            and None not in ids and len({running, *ids}) == 3 and bool(stop) and stop[-1]["prompt_id"] == ids[-1],
+            {"hooks": rows, "records": queued})
+    records.running = False
+    if p.poll() is None:
+        c.observe("exit_code", p.exit())
 
 
 def screen_requirements(names):

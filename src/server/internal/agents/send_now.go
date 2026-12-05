@@ -51,7 +51,7 @@ UPDATE agent_waiting_messages SET usage_held = true WHERE agent_id = $1 AND star
 	var references []string
 	var repeat bool
 	err := tx.QueryRow(ctx, `
-SELECT w.item, t.text, a.machine_id, t.message_references, w.repeat
+SELECT w.item, t.text, a.machine_id, t.message_references, w.sends > 0
 FROM agent_waiting_messages w
 JOIN thread_items t ON t.agent_id = w.agent_id AND t.number = w.item
 JOIN agents a ON a.id = w.agent_id
@@ -90,8 +90,9 @@ ORDER BY ($4 = ANY(t.message_references)) DESC, w.item LIMIT 1`, agentID, startI
 	}, s.messageCommandTTL(files)); err != nil {
 		return false, err
 	}
-	// The prompt owns delivery now. Keep the row for its MessageDelivered report.
-	_, err = tx.Exec(ctx, "UPDATE agent_waiting_messages SET dispatched = true WHERE agent_id = $1 AND item = $2 AND start_id = $3",
+	// The prompt owns delivery now. Keep the row for its MessageDelivered report. The dispatch is
+	// one send of the message's budget (messageSendLimit).
+	_, err = tx.Exec(ctx, "UPDATE agent_waiting_messages SET dispatched = true, sends = sends + 1 WHERE agent_id = $1 AND item = $2 AND start_id = $3",
 		agentID, item, startID)
 	return true, err
 }
