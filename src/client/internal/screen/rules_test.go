@@ -60,3 +60,52 @@ func TestClaudeRulesOnRecordedScreens(t *testing.T) {
 		t.Fatalf("ordinary output gives %+v", got)
 	}
 }
+
+func TestClaudeReadsTheRestoredPrompt(t *testing.T) {
+	for name, want := range map[string]string{
+		"cancelled": "Say one word", "cleared": "", "space-home": "", "model": "", "cleared-multiline": "",
+		"restored-multiline": "Keep the first line.\nKeep the second line.",
+		"restored-wrapped":   "Text that wraps across the terminal. Text that wraps across the terminal. Text that wraps across the terminal. Text\nthat wraps across the terminal. Text that wraps across the terminal.",
+	} {
+		t.Run(name, func(t *testing.T) {
+			data, err := os.ReadFile("testdata/" + name + ".json")
+			if err != nil {
+				t.Fatal(err)
+			}
+			var recorded string
+			if err := json.Unmarshal(data, &recorded); err != nil {
+				t.Fatal(err)
+			}
+			s := New(120, 40)
+			s.Feed([]byte(recorded))
+			if got := ForHarness("claude").Read(s).EditorText; got != want {
+				t.Fatalf("editor text = %q, want %q (cursor %+v)", got, want, s.active().cursor)
+			}
+		})
+	}
+}
+
+func TestClaudeReadsNoPromptUnlessTheCursorEndsIt(t *testing.T) {
+	for name, tc := range map[string]struct{ recording, after string }{
+		"cursor inside the text":        {"cancelled", "\x1b[38;8H"},
+		"space before the cursor":       {"cancelled", " "},
+		"cursor on an earlier row":      {"restored-multiline", "\x1b[37;10H"},
+		"text in a continuation margin": {"restored-multiline", "\x1b[38;1Hx\x1b[38;24H"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			data, err := os.ReadFile("testdata/" + tc.recording + ".json")
+			if err != nil {
+				t.Fatal(err)
+			}
+			var recorded string
+			if err := json.Unmarshal(data, &recorded); err != nil {
+				t.Fatal(err)
+			}
+			s := New(120, 40)
+			s.Feed([]byte(recorded + tc.after))
+			if got := ForHarness("claude").Read(s); got.State != Idle || got.Input != Occupied || got.EditorText != "" {
+				t.Fatalf("observation = %+v, want an occupied editor without a verified text", got)
+			}
+		})
+	}
+}

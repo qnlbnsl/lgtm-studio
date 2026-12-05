@@ -36,6 +36,7 @@ type Screen struct {
 	modes                             map[int]bool
 	pending                           []byte
 	discard, stringEscape             bool
+	input                             EditorInput
 }
 
 func New(cols, rows int) *Screen {

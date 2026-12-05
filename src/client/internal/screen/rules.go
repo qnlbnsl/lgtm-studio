@@ -33,6 +33,7 @@ type Observation struct {
 	BlankDraft bool
 	Overlay    bool
 	Dialog     string
+	EditorText string
 }
 
 //go:embed claude.json
@@ -137,11 +138,41 @@ func (r *Rules) Read(s *Screen) Observation {
 				for _, row := range lines[first+1 : last] {
 					result.BlankDraft = result.BlankDraft && strings.TrimSpace(row) == ""
 				}
+				if !result.BlankDraft {
+					result.EditorText = editorText(s, s.rows-len(lines)+first, s.rows-len(lines)+last)
+				}
 			}
 			return result
 		}
 	}
 	return Observation{}
+}
+
+// editorText keeps the visible row breaks. The cursor must be at the visible end of the draft.
+func editorText(s *Screen, first, end int) string {
+	b := s.active()
+	row := b.lines[end-1]
+	col := b.cursor.col
+	if b.cursor.row != end-1 || col <= 2 || b.cursor.wrap || lineText(row[col:]) != "" {
+		return ""
+	}
+	if row[col-1].text == " " || row[col-1].text == "" && !row[col-1].continuation {
+		return ""
+	}
+	var text strings.Builder
+	for i, line := range b.lines[first:end] {
+		if i != 0 {
+			if lineText(line[:2]) != "" {
+				return ""
+			}
+			text.WriteByte('\n')
+		}
+		if first+i == end-1 {
+			line = line[:col]
+		}
+		text.WriteString(lineText(line[2:]))
+	}
+	return text.String()
 }
 
 func (rule rule) dialog(lines []string) string {
