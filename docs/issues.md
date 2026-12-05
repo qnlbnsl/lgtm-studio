@@ -265,16 +265,6 @@ What must hold: a reset can be found afterwards from the command records that en
 Where: `src/server/internal/link/handshake.go`; the machine record in `src/server/internal/machines/`.
 It does not block the move.
 
-## 1718. A folder replaced at the same path is not noticed before a lead starts
-
-Found on 2026-11-28 in the review of the plan `go-s5-contract`. State: open.
-The client keeps no record of an attachment, and a start carries only the resolved path and the first commit.
-A folder deleted and made again at the same path from a clone with the same first commit passes.
-A device and inode number do not prove identity, because a file system can give them to a new folder.
-What must hold: a lead starts only in the folder that was attached, or the start is refused because the folder changed.
-Where: `FolderFacts` and `StartAgent` in `src/contracts/proto/lgtm/link/v1/`; `src/client/internal/folders/`; `src/client/internal/runner/`.
-It does not block the move.
-
 ## 1811. A Mac's client cannot use a Claude Code sign-in made over a remote shell
 
 Found on 2026-11-29 by the adapter preflight on the macOS host. State: open, for part 6 of stage 2.
@@ -958,6 +948,121 @@ The check's proof that nothing left the machine therefore does not cover the kee
 This entry was not confirmed by reading, because the scripts of the check are on the branch of part A and not on the trial branch.
 What must hold: the keeper runs inside the sealed namespace of the check, or the check's document says what the keeper can reach from outside it.
 Where: `scripts/real-program-check/` on the branch of part A of issue 1913; `docs/research/2026-12-05-real-claude-code-findings.md`, "Proof that nothing left the machine".
+It does not block the move.
+
+## 1976. Git operations and shell launches open a checked folder again by its path
+
+Found on 2026-12-05 by the two reviews of issue 1718. State: open, a security limit.
+The client checks the attachment mark of a folder and then uses the folder by its path.
+A direct start keeps the checked descriptor of the working folder, but `readAttachmentMark` opens the Git folder again by its path.
+The Git folder that was checked and the Git folder whose mark was read can therefore differ.
+The creation of a worktree, the pack of a test run's source, a merge, a push, an action run, the labels of files, a preview and a terminal also open the path again after the check.
+A folder that is replaced between the check and that second open is used.
+This is the class of issue 1685, and it waits for the same repair.
+What must hold: the mark is read through the checked Git association, and every operation uses the folder that was checked, through the checked descriptor or with a second check after it opens the folder.
+Where: `readAttachmentMark` and `checkMark` in `src/client/internal/folders/attachment_mark.go`; `OpenAttached` in `src/client/internal/folders/reserved.go`; `openAttachedWorktree` in `src/client/internal/runner/worktree.go`; `packCheckout` in `src/client/internal/link/folder_command.go`; `src/client/internal/folders/merge.go`; `src/client/internal/link/commands.go`; `src/client/internal/actions/run.go`; `src/client/internal/labels/labels.go`; `src/client/internal/previews/run.go`; `terminalFolder` in `src/client/internal/serve/dispatch.go`.
+It does not block the move.
+
+## 1977. A look at a saved folder through another spelling of its path skips the comparison of the mark
+
+Found on 2026-12-05 by the second review of issue 1718. State: open.
+The server names the stored mark in `LookAtFolder` only when the typed path equals the saved resolved path, character for character.
+The client expands a tilde, follows links and walks up to the root of the checkout.
+An inspection of a replaced folder through another spelling carries no target, and the server does not compare its facts with the saved attachment, so the inspection succeeds.
+An Add through another spelling writes a mark into the folder that is there, before the server refuses the report as a changed folder.
+An Add through another spelling of a folder that the server holds without a mark is refused as a changed folder, although the folder was never replaced.
+What must hold: the client resolves the path before it writes a mark, and the server compares the facts of every inspection and Add with the saved attachment at the resolved path, also when the facts carry no mark.
+Where: `startFolderOperation` in `src/server/internal/projects/operations.go`; `ApplyFolderSeen` and `attachRepository` in `src/server/internal/projects/reports.go`; `Inspect` in `src/client/internal/folders/inspect.go`; `src/client/internal/folders/checkout.go`.
+It does not block the move.
+
+## 1978. A refused preview first shows a generic failure, and keeps it when the detailed report is lost
+
+Found on 2026-12-05 by the second review of issue 1718. State: open.
+The client refuses a preview whose folder fails its target, and it sends the refusal's report beside the command's outcome.
+The link can settle the failed `RunPreview` command before that report has a number.
+The server then stores "The machine did not start the preview.", and the page shows that sentence.
+The page shows "The folder at this path is not the folder that was attached." only when the later report arrives.
+It keeps the generic sentence when the client stops in between.
+An action run reports the changed folder through its durable end record and has no such gap.
+What must hold: the report of a refusal has its number before the command settles.
+Where: `Run` in `src/client/internal/previews/run.go`; `settleRun` in `src/server/internal/previews/service.go`; `src/frontend/src/screens/browser.tsx`.
+It does not block the move.
+
+## 1979. A preview or a label command holds the link loop while its mark is offered
+
+Found on 2026-12-05 by the second review of issue 1718. State: open.
+A command for a folder that the server holds without a mark offers the folder's mark with the call `AdoptAttachmentMark` and waits at most 5 seconds for the answer.
+The handlers of `RunPreview` and `FileLabels` make that offer inside the link's command loop.
+A slow server therefore holds every other command of the machine for up to 5 seconds.
+A push and the pack of a test run's source make the offer outside the loop.
+The wait happens once for each folder that was attached before the mark existed.
+What must hold: the offer and the completion of the command run outside the link loop.
+Where: `previewOutcome` and `fileLabelsOutcome` in `src/client/internal/link/runner_commands.go`; `Run` in `src/client/internal/previews/run.go`; `ApplyCommand` in `src/client/internal/labels/labels.go`; `AdoptAttachmentMark` in `src/client/internal/link/calls.go`.
+It does not block the move.
+
+## 1980. External Git metadata can outlive the working folder that it marks
+
+Found on 2026-12-05 by the second review of issue 1718. State: open.
+The attachment mark lies in the Git folder of a checkout.
+A checkout whose Git folder lies outside its working tree is accepted.
+A working folder that is rebuilt from a backup and still points to the original external Git folder has the same root and first commit, and it finds the old mark, so it passes.
+An external Git folder that lies under an ordinary path of another working tree can also be tracked by that other repository, which `gitFolderTrackable` does not see.
+What must hold: the mark proves the working folder as well as the Git folder, and a Git folder that another working tree can track is refused; or such layouts are refused for attachment.
+Where: `gitFolderTrackable` and `checkMark` in `src/client/internal/folders/attachment_mark.go`; `checkoutAssociationAt` in `src/client/internal/folders/checkout.go`; `src/client/internal/folders/reserved.go`.
+It does not block the move.
+
+## 1981. The calls of the checkout service, a branch log and an agent's test snapshot name no folder target
+
+Found on 2026-12-05 by the second review of issue 1718. State: open.
+Issue 1718 gave a folder target to a start, an action run, a preview, a terminal, the pack of a test run's source, a merge, a push and the labels of files.
+The calls of the checkout service still carry only the path of the checkout.
+These are `WriteFile`, `GitStage`, `GitDiscard`, `GitCommit`, `GitMergeRef`, `GitResolve`, `GitFinishMerge`, `CreateEntry`, `MoveEntry`, `DeleteEntry` and `RestoreArchived`, and the calls that read and list files, Git, actions, the map and the archive.
+Through the website, the owner can therefore read and change a folder that replaced the attached one.
+`ReadBranchLog` opens the folder with the check of the path and the first commit only, so it reads the history of a replacement with the same history.
+The agent's tool `RunTests` snapshots the checkout of its start by its path, with no second check.
+What must hold: every call of the checkout service names the attachment's target at the shared checkout boundary, and the client checks it before it reads or writes; a branch log and a test snapshot do the same, or are shown to need no check.
+Where: `src/server/internal/checkouts/service.go`; `src/contracts/proto/lgtm/link/v1/serve.proto`; `src/client/internal/serve/dispatch.go`; `ReadBranchLog` in `src/client/internal/folders/branch_log.go`; `packTestSource` in `src/client/internal/runner/tools_socket.go`.
+It does not block the move.
+
+## 1982. The first adoption of an older attachment can accept a clone with the same history
+
+Found on 2026-12-05 by the second review of issue 1718. State: open, waits for the owner.
+A folder that was attached before the mark existed has no stored mark.
+Its first command, inspection or Add writes a mark into the folder that is at the path and offers it with `AdoptAttachmentMark`, and the server stores it once for the row.
+If that folder was already replaced by a clone with the same first commit, the clone is adopted.
+The server logs one line for each adoption, with the identifiers of the folder and of the machine.
+Nothing on the website shows an adoption.
+What must hold: the owner decides whether an attachment without a mark must be confirmed, for example by removing the repository and adding it again, before its first command uses it.
+Where: `AdoptAttachmentMark` in `src/server/internal/projects/reports.go`; `Attached` in `src/server/internal/foldertarget/target.go`; `checkMark` in `src/client/internal/folders/attachment_mark.go`.
+It does not block the move.
+
+## 1983. The hook socket of an interactive agent can exceed the length limit of a socket path
+
+Found on 2026-12-05 in the test runs of the merges of issues 1913 and 1718. State: open.
+`openHookSocket` builds the path of the runner's hook socket as the client's state folder, then `runner`, then `hooks.sock`.
+The path of a socket is limited to 108 bytes on Linux and to 104 bytes on macOS.
+When the client's state folder is deep, the listen fails.
+`bindNativeHooks` turns every failure into the same error, so the start of the interactive agent errors with "The agent session could not be set up."
+Neither the log nor the website says that the path was too long.
+The tests showed it under a long temporary folder.
+The tools socket and the usage socket are built the same way, in `src/client/internal/runner/tools_socket.go` and `usage_relay.go`.
+Inside a keeper the sockets lie in a short private folder, and `validKeeperSocketDir` checks their length.
+What must hold: the runner's sockets lie at a path whose length is checked, and a start that fails for the length says so.
+Where: `openHookSocket` and `bindNativeHooks` in `src/client/internal/runner/native_gate.go`; `nativeHookSocketName` in the same file.
+It does not block the move.
+
+## 1984. Sandbox tests and one terminals test fail in the pool for reasons of the test host
+
+Found on 2026-12-05 in the test run of the merge of issue 1718 into the trial branch. State: open.
+Eight tests of `src/client/internal/sandbox` fail when the temporary folder of the run lies under `/var/tmp`.
+Bubblewrap then reports that it cannot make the parents of a folder under that path.
+`TestSandboxedLaunchThroughTheGuard` of the runner fails for the same reason, and it also fails when a parent of the temporary folder is writable by its group, with "guard journal is unavailable".
+All nine pass with a temporary folder whose parents only the user can write and which is not under `/var/tmp`.
+The test host keeps `/tmp` in memory, so a full run needs such a folder on disk.
+`TestReattachAfterNewStream` of the server's terminals failed once in the pool: the machine got a `CloseTerminal` where the test expected the second `OpenTerminal`.
+It passed alone, and the cause was not looked for.
+What must hold: the sandbox tests run with a temporary folder on disk, or their failure names the folder as the cause; `TestReattachAfterNewStream` passes in the pool.
+Where: `src/client/internal/sandbox/`; `src/client/internal/runner/sandbox_launch_test.go`; `src/server/internal/terminals/terminals_test.go`.
 It does not block the move.
 
 ## Waits for the owner

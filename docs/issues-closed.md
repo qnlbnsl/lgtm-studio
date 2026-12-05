@@ -17413,6 +17413,37 @@ A machine that reports a number it never reached harms only its own record. This
 Where: the admission of a stream in `src/server/internal/link/`, once the server plan of `docs/specs/2026-11-28-server-authority-on-history-design.md` is built.
 State: closed on 2026-12-02 as stale (s1-fix-b14): the history plan built every rule of this entry. `BecomeCurrent` in `src/server/internal/link/presence.go` raises the mark only after the Proof verified, for the machine of that stream, under its lock in the admitting write, and `RunAnnouncement.valid` in `admission.go` checks the reported numbers against each other and against the maximum. `TestRevisionThreeProofAndRunAdmission` (cases AcknowledgedAboveLast and AcknowledgedAboveMaximum) and `TestAdmissionRaisesHistoryMark` (with a second machine as an isolation control) hold it. A false number still harms only that machine's own record, as the entry accepts.
 
+## 1718. A folder replaced at the same path is not noticed before a lead starts
+
+Found on 2026-11-28 in the review of the plan `go-s5-contract`. State: open.
+The client keeps no record of an attachment, and a start carries only the resolved path and the first commit.
+A folder deleted and made again at the same path from a clone with the same first commit passes.
+A device and inode number do not prove identity, because a file system can give them to a new folder.
+What must hold: a lead starts only in the folder that was attached, or the start is refused because the folder changed.
+Where: `FolderFacts` and `StartAgent` in `src/contracts/proto/lgtm/link/v1/`; `src/client/internal/folders/`; `src/client/internal/runner/`.
+It does not block the move.
+
+State: closed on 2026-12-05 as fixed, in the merge commit `1ef5d839` on the trial branch.
+When a folder is added, made or cloned, the client writes an attachment mark into the checkout's own Git folder.
+The mark is 128 random bits, written as 32 hexadecimal characters into the file `lgtm-attachment` with mode 0600.
+For a linked worktree, the file lies in the worktree's own Git folder.
+The client reports the mark in `FolderFacts.attachment_mark`, and the server stores it in `repository_folders.attachment_mark`, which migration 16 of the part `projects` adds.
+Every command that uses a folder names it in a `FolderTarget`: a start, an action run, a preview, a terminal, the pack of a test run's source, a merge and its sync, a push, the labels of files, and a look at a saved folder.
+A target names the attached folder with its mark, the attached folder without a mark, a worktree that the client made, or the machine's workspace.
+The client checks the target before it uses the folder, with `folders.CheckTarget` or `folders.OpenAttached`.
+A command without a target is refused with "The command does not say which folder it uses."
+A folder with no mark or with another mark is refused with "The folder at this path is not the folder that was attached.", and a start reports `FOLDER_CHANGED`.
+A clone made again at the same path has no mark, so it is refused.
+A folder that is moved away and back keeps its mark, so it passes.
+A copy of the whole folder with its Git folder also holds the mark, so it passes at the attached path.
+The server never replaces a stored mark: an Add of a saved folder with another mark fails as `folder_changed`, and a folder that was replaced on purpose is attached again by removing its repository and adding it.
+A folder that was attached before the mark existed has no stored mark.
+Its first command names the attachment's row, the client writes a mark and offers it with the link call `AdoptAttachmentMark`, and the client uses the folder only after the server stored the mark for that row.
+The sandbox hides the mark from an agent, also the marks of linked worktrees.
+A Git folder that lies inside its working tree under a name that Git can track is refused.
+The paired checks `TestALeadStartsOnlyInTheAttachedFolder` and `TestATerminalOpensOnlyInTheAttachedFolder` replace an attached folder with a new clone and expect the refusal of the lead's start and of the terminal.
+Issues 1976 to 1982 hold what the two reviews left open: the second open of a checked folder by its path, another spelling of a saved path, the report of a refused preview, the offer inside the link loop, external Git metadata, the calls without a target, and the first adoption of an older attachment.
+
 ## 1729. No browser test observes the session cookie on a request to the agent service
 
 Found on 2026-11-28 by the review of item 1 of the plan `go-s5-web-agents`. The built client of the agent service uses the shared transport with credentials. The frozen tests of item 1 read the capability before sign-in and never observe a signed-in request to the agent service. A client that omitted credentials would pass them.

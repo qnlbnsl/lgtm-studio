@@ -388,6 +388,18 @@ The program writes one more group of records 80 to 120 milliseconds after the St
 5. **The screen reader sees "idle, empty" for an instant inside a turn.** When a permission dialog closes, the reference reader reads "unknown", then "idle, empty" for 10 to 40 milliseconds, then "working". `cancelConfirmed` in `runner/native_screen.go` takes "idle" after "working" as the end of an interrupted turn. Evidence: `<scratch>/runs/perm_inputs/screen-states.txt`.
 6. **The program refuses instruction files below a scratch folder of a session.** Its debug log says that it does not load a file that lies in a folder laid out like a session's scratchpad. The checks therefore ran from a mount at `/mnt/real1913`. A check inside LGTM Studio's own test folders is not affected.
 
+## Added on 2026-12-05: what follows an answer in the program's own permission dialog
+
+The checker of part B of issue 1913 ran the pinned program 2.1.331 three times, with no sign-in.
+In each run a permission hook waited, and the program drew its own permission dialog.
+The owner's answer was then given in that dialog.
+
+1. **The hook process stays alive.** The program does not end the waiting `PermissionRequest` hook when the dialog is answered. This holds for every answer.
+2. **Enter is followed by `PostToolUse`.** After Enter, the `PostToolUse` hook follows after about 0.15 seconds.
+3. **A refusal is followed by no hook at all.** After Escape, or after the choice "No", the program fires no hook.
+
+**What this means for LGTM Studio's code.** The keeper can learn of an allow in the terminal from `PostToolUse`. It cannot learn of a refusal from any hook, which is issue 1970. An answer in the dialog does not end the waiting hook, so the hook's end tells the keeper nothing.
+
 ## Needs a real sign-in
 
 1. **What the auto mode asks.** The record of the model's answer names a classifier on the service's side. The smallest run is one prompt in the mode `auto` that asks for one risky Bash command, with the `PermissionRequest` hook recording.
