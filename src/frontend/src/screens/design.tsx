@@ -12,7 +12,7 @@ import * as mocks from '../live/mocks';
 import { Menu, Avatar, Dialog, registerDialog } from '../ui';
 import { createDesignFile, openDesignEditor, openDesignFlowFrame, openMockFrame, useDesignFile, useMockAction, type MockupPlace, type MockPage } from '../server/mockups';
 import { reason } from '../server/sync';
-import tokensCss from '@mock/css/tokens.css?url';
+import tokensCss from '../css/tokens.css?url';
 import type { ComponentChildren } from 'preact';
 import type { Id, Ms, Route, State } from '../types';
 import { t as tx } from '../texts';

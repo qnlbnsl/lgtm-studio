@@ -51,10 +51,6 @@ export async function serveRepositoryRemount() {
       root: scratch,
       define: { 'import.meta.env.VITE_LGTM_SERVER': JSON.stringify('') },
       publicDir: fileURLToPath(new URL('../../assets/public', import.meta.url)),
-      resolve: { alias: {
-        '@mock/css/tokens.css?url': fileURLToPath(new URL('../../src/css/tokens.css', import.meta.url)) + '?url',
-        '@mock/vendor/workflow-contracts.js': fileURLToPath(new URL('../../assets/workflow-contracts.js', import.meta.url)),
-      } },
       build: { outDir },
       logLevel: 'error',
     });

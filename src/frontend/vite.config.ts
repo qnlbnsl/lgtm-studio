@@ -1,5 +1,5 @@
 // The Vite set-up of the website.
-import { defineConfig, type Plugin } from 'vite';
+import { defineConfig } from 'vite';
 import preact from '@preact/preset-vite';
 import { execFileSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
@@ -9,20 +9,6 @@ import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = resolve(here, '../..');
-function websiteAssets(): Plugin {
-  return {
-    name: 'lgtm-website-assets',
-    config({ root = here }) {
-      return {
-        publicDir: resolve(root, 'assets/public'),
-        resolve: { alias: {
-          '@mock/css/tokens.css?url': resolve(root, 'src/css/tokens.css?url'),
-          '@mock/vendor/workflow-contracts.js': resolve(root, 'assets/workflow-contracts.js'),
-        } },
-      };
-    },
-  };
-}
 
 // The development server speaks HTTPS, so a browser on another computer may send the password.
 // It signs its own certificate with openssl and keeps it in .cert/, which git ignores.
@@ -55,7 +41,8 @@ const server = process.env.LGTM_SERVER_BEHIND || 'http://127.0.0.1:4180';
 const behind = { '/lgtm.v1.': { target: server }, '/frames/': { target: server } };
 
 export default defineConfig({
-  plugins: [preact(), websiteAssets()],
+  plugins: [preact()],
+  publicDir: 'assets/public',
   server: {
     host: '0.0.0.0',
     port: 4179,

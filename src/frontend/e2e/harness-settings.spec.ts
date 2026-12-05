@@ -223,10 +223,10 @@ harnessTest('Both rescan controls report the changes from the machine feed', asy
   await expect.poll(() => rig.scans).toEqual([desk.id]);
   await expect(page.getByText('Scan requested for Studio.', { exact: true })).toBeVisible();
 
-  const upgraded = { ...claude, version: '2.5.0' };
+  const upgraded = { ...claude, version: '2.5.0', path: '/fixture/tools/claude' };
   const codex = { harness: 'codex', version: '0.172.0', path: '/fixture/bin/codex' };
   feed.send({ change: { case: 'all', value: { clients: [{ ...desk, harnesses: [upgraded, codex] }, offline] } } });
-  await expect(page.getByText('Studio: Claude Code 2.4.1 → 2.5.0. Added Codex 0.172.0.', { exact: true })).toBeVisible();
+  await expect(page.getByText('Studio: Claude Code 2.4.1 → 2.5.0. Claude Code installation location changed. Added Codex 0.172.0.', { exact: true })).toBeVisible();
 
   await page.evaluate(() => { location.hash = '/machines'; });
   await page.getByRole('button', { name: 'Actions for Studio', exact: true }).click();
