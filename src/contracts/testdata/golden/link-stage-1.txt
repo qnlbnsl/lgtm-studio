@@ -127,6 +127,7 @@ message lgtm.link.v1.RequestClosed
   2 start_id string
   3 run_id string
   4 request uint64
+  5 terminal_decision lgtm.link.v1.RequestDecision optional
 message lgtm.link.v1.AnswerRequest
   1 agent_id string
   2 start_id string

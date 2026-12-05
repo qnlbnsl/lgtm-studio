@@ -419,8 +419,9 @@ export declare type QuestionOption = Message<"lgtm.link.v1.QuestionOption"> & {
 export declare const QuestionOptionSchema: GenMessage<QuestionOption>;
 
 /**
- * RequestClosed reports that the adapter withdrew a waiting request. It must match the agent,
- * start and producing run, and name a request of that start.
+ * RequestClosed reports that a waiting request no longer waits on the machine: the adapter withdrew
+ * it, or the owner answered it in the terminal of an interactive agent's program. It must match the
+ * agent, start and producing run, and name a request of that start.
  *
  * @generated from message lgtm.link.v1.RequestClosed
  */
@@ -452,6 +453,16 @@ export declare type RequestClosed = Message<"lgtm.link.v1.RequestClosed"> & {
    * @generated from field: uint64 request = 4;
    */
   request: bigint;
+
+  /**
+   * The owner's answer in the program's own dialog, when a report of the program tells it. The
+   * pinned Claude Code program reports a tool call that ran, so the runner sets ALLOW after it. A
+   * refusal in the dialog reaches no hook, so such a request closes with its turn. Absent when the
+   * request was withdrawn.
+   *
+   * @generated from field: optional lgtm.link.v1.RequestDecision terminal_decision = 5;
+   */
+  terminalDecision?: RequestDecision | undefined;
 };
 
 /**
