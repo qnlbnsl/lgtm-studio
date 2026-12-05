@@ -777,8 +777,9 @@ func (p *acpPermission) readToolMark(d *acpDecoder) error {
 				if next, err := d.peek(); err != nil || next != '"' {
 					return false, err
 				}
+				// A name longer than the bound reads as "", which marks the server as lost.
 				name, err := d.boundedString(64, false)
-				p.server = name
+				p.server, p.serverLost = name, name == ""
 				return true, err
 			})
 		})

@@ -377,7 +377,7 @@ VALUES ($1, $2, $3, $4, $5, 'Scripted project', 'The goal.')`, f.project, reposi
 
 func command(text string) *linkv1.RequestAsked_Permission {
 	return &linkv1.RequestAsked_Permission{Permission: &linkv1.PermissionAsked{
-		Action: actionExecute, Title: "Run a command", Subject: &linkv1.PermissionAsked_Command{Command: text}, Folder: proto.String(checkout),
+		Action: actionExecute, Title: "Run a command", SubjectWhole: true, Subject: &linkv1.PermissionAsked_Command{Command: text}, Folder: proto.String(checkout),
 	}}
 }
 

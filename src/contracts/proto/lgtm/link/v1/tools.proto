@@ -340,6 +340,9 @@ enum MessageWorkerDelivery {
 message ReadWorkerRequest {
   // The identifier of the worker.
   string worker_id = 1;
+  // The position of the first open request to read, oldest first, from 0. A reply that leaves
+  // requests out is continued from the position after its last request. Issue 1904.
+  uint32 requests_from = 2;
 }
 
 // ReadWorkerResult is the state of a worker and its last answer.
@@ -362,10 +365,12 @@ message ReadWorkerResult {
   bool last_answer_cut = 7;
   reserved 8;
   reserved "wait";
-  // What the worker waits for: each open request of the worker, oldest first, at most 16, with who
-  // may answer it. Empty when the worker does not wait. Issue 1904.
+  // What the worker waits for: the open requests of the worker, oldest first, from the position
+  // requests_from, at most 16, with who may answer each. Empty when the worker does not wait.
+  // Issue 1904.
   repeated WorkerWait requests = 9;
-  // The open requests that the reply leaves out: those after the 16th. Issue 1904.
+  // The open requests after the last one of this reply, which a read from the next position
+  // returns. Issue 1904.
   uint32 requests_left_out = 10;
 }
 

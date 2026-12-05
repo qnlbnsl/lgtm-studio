@@ -25,7 +25,8 @@ func leadRequest(t *testing.T, permission *linkv1.PermissionAsked) stored {
 }
 
 func filesRequest(action linkv1.RequestAction, paths ...string) *linkv1.PermissionAsked {
-	return &linkv1.PermissionAsked{Action: action, Title: "Files", Subject: &linkv1.PermissionAsked_Files{Files: &linkv1.RequestFiles{Paths: paths}}}
+	return &linkv1.PermissionAsked{Action: action, Title: "Files", SubjectWhole: true,
+		Subject: &linkv1.PermissionAsked_Files{Files: &linkv1.RequestFiles{Paths: paths}}}
 }
 
 // TestLeadLevelRule checks each level of a lead against each action: Read at every level and Edit
@@ -41,8 +42,8 @@ func TestLeadLevelRule(t *testing.T) {
 		"edit":          filesRequest(linkv1.RequestAction_REQUEST_ACTION_EDIT, inside),
 		"edit outside":  filesRequest(linkv1.RequestAction_REQUEST_ACTION_EDIT, inside, outside),
 		"execute":       command("make release").Permission,
-		"fetch":         {Action: linkv1.RequestAction_REQUEST_ACTION_FETCH, Subject: &linkv1.PermissionAsked_Host{Host: "example.com"}},
-		"tool":          {Action: linkv1.RequestAction_REQUEST_ACTION_TOOL, Subject: &linkv1.PermissionAsked_Tool{Tool: &linkv1.RequestTool{Server: "s", Name: "n"}}},
+		"fetch":         {Action: linkv1.RequestAction_REQUEST_ACTION_FETCH, SubjectWhole: true, Subject: &linkv1.PermissionAsked_Host{Host: "example.com"}},
+		"tool":          {Action: linkv1.RequestAction_REQUEST_ACTION_TOOL, SubjectWhole: true, Subject: &linkv1.PermissionAsked_Tool{Tool: &linkv1.RequestTool{Server: "s", Name: "n"}}},
 		"mode":          {Action: linkv1.RequestAction_REQUEST_ACTION_MODE},
 		"sandbox":       {Action: linkv1.RequestAction_REQUEST_ACTION_SANDBOX},
 		"personal file": {Action: linkv1.RequestAction_REQUEST_ACTION_PERSONAL_FILE},
@@ -292,14 +293,21 @@ func TestLeadAllowNeedsTheWholeSubject(t *testing.T) {
 		t.Errorf("A whole command with a shortened preview is judged %d, want the denying rule to win.", got)
 	}
 	incomplete := map[string]*linkv1.PermissionAsked{
-		"unresolved files": {Action: linkv1.RequestAction_REQUEST_ACTION_READ, Subject: &linkv1.PermissionAsked_Files{
+		"unresolved files": {Action: linkv1.RequestAction_REQUEST_ACTION_READ, SubjectWhole: true, Subject: &linkv1.PermissionAsked_Files{
 			Files: &linkv1.RequestFiles{Paths: []string{checkout + "/a.go"}, Unresolved: true}}},
-		"no files": {Action: linkv1.RequestAction_REQUEST_ACTION_EDIT},
-		"a shortened command": {Action: linkv1.RequestAction_REQUEST_ACTION_EXECUTE, SubjectCut: true, Cut: true,
+		"no files": {Action: linkv1.RequestAction_REQUEST_ACTION_EDIT, SubjectWhole: true},
+		"a shortened command": {Action: linkv1.RequestAction_REQUEST_ACTION_EXECUTE, Cut: true,
 			Subject: &linkv1.PermissionAsked_Command{Command: "make release"}},
-		"no command":   {Action: linkv1.RequestAction_REQUEST_ACTION_EXECUTE},
-		"no host":      {Action: linkv1.RequestAction_REQUEST_ACTION_FETCH},
-		"no tool name": {Action: linkv1.RequestAction_REQUEST_ACTION_TOOL, Subject: &linkv1.PermissionAsked_Tool{Tool: &linkv1.RequestTool{Server: "s"}}},
+		"no command":   {Action: linkv1.RequestAction_REQUEST_ACTION_EXECUTE, SubjectWhole: true},
+		"no host":      {Action: linkv1.RequestAction_REQUEST_ACTION_FETCH, SubjectWhole: true},
+		"no tool name": {Action: linkv1.RequestAction_REQUEST_ACTION_TOOL, SubjectWhole: true, Subject: &linkv1.PermissionAsked_Tool{Tool: &linkv1.RequestTool{Server: "s"}}},
+		// A report that does not mark its subject whole, for each kind of subject. Round 2.
+		"files not marked whole": {Action: linkv1.RequestAction_REQUEST_ACTION_READ, Subject: &linkv1.PermissionAsked_Files{
+			Files: &linkv1.RequestFiles{Paths: []string{checkout + "/a.go"}}}},
+		"a command not marked whole": {Action: linkv1.RequestAction_REQUEST_ACTION_EXECUTE, Subject: &linkv1.PermissionAsked_Command{Command: "make release"}},
+		"a host not marked whole":    {Action: linkv1.RequestAction_REQUEST_ACTION_FETCH, Subject: &linkv1.PermissionAsked_Host{Host: "example.com"}},
+		"a tool not marked whole": {Action: linkv1.RequestAction_REQUEST_ACTION_TOOL, Subject: &linkv1.PermissionAsked_Tool{
+			Tool: &linkv1.RequestTool{Server: "s", Name: "n"}}},
 	}
 	for name, permission := range incomplete {
 		if got, _ := judgeLead(leadRequest(t, permission), full, nil); got != leadSubjectIncomplete {
@@ -334,7 +342,7 @@ func TestLeadAnswersItsWorkerOnAnotherMachine(t *testing.T) {
 		f.numbers[worker.id]++
 		asked := &linkv1.RequestAsked{AgentId: worker.id, StartId: worker.start, RunId: worker.run, Turn: 1, Request: f.numbers[worker.id],
 			Body: &linkv1.RequestAsked_Permission{Permission: &linkv1.PermissionAsked{Action: linkv1.RequestAction_REQUEST_ACTION_EXECUTE,
-				Title: command, Subject: &linkv1.PermissionAsked_Command{Command: command}}}}
+				Title: command, SubjectWhole: true, Subject: &linkv1.PermissionAsked_Command{Command: command}}}}
 		if err := f.db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
 			if _, err := f.registry.Lock(ctx, tx, second); err != nil {
 				return err

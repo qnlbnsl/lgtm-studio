@@ -577,8 +577,13 @@ func (f *OutgoingFilter) screenPermissionAsked(asked *linkv1.PermissionAsked) bo
 	switch subject := asked.GetSubject().(type) {
 	case nil:
 	case *linkv1.PermissionAsked_Command:
-		subject.Command, cut = f.requestDisplay(subject.Command, requestCommandLimit)
+		command := subject.Command
+		subject.Command, cut = f.requestDisplay(command, requestCommandLimit)
 		asked.Cut = asked.Cut || cut
+		// A command that screening changed is not the command that runs. Issue 1904.
+		if subject.Command != command {
+			asked.SubjectWhole = false
+		}
 		if subject.Command == "" {
 			asked.Subject = nil
 		}
@@ -599,6 +604,9 @@ func (f *OutgoingFilter) screenPermissionAsked(asked *linkv1.PermissionAsked) bo
 			}
 		}
 		files.Paths = kept
+		if files.Unresolved {
+			asked.SubjectWhole = false
+		}
 	case *linkv1.PermissionAsked_Host:
 		if !f.safeKey(subject.Host, requestHostLimit) {
 			asked.Subject = nil
@@ -611,6 +619,9 @@ func (f *OutgoingFilter) screenPermissionAsked(asked *linkv1.PermissionAsked) bo
 		}
 	default:
 		return false
+	}
+	if asked.Subject == nil {
+		asked.SubjectWhole = false
 	}
 	f.omitKey(&asked.Folder, requestFolderLimit)
 	for _, choice := range asked.GetChoices() {
