@@ -48,7 +48,8 @@ const widget = (page: Page, name: string) => content(page).getByRole('region', {
 const busy = (page: Page) => page.locator('main[aria-busy="true"]');
 const noAgent = '.mc, .mc-talk, .panel, [aria-label*="with the repository agent" i]';
 const noTerminal = '.term, .term-none, [aria-label="Terminal sessions"], [aria-label="Open a terminal in"]';
-const tabLabels = ['Command center', 'Board', 'Design', 'Files', 'Git'];
+// A repository with a folder always has Settings, which holds its removal (issue 1936).
+const tabLabels = ['Command center', 'Board', 'Design', 'Files', 'Git', 'Settings'];
 
 const routeFamilies = [
   { tab: 'Board', child: 'board', subject: 'This page', sample: '.board-page, .board-lanes' },
@@ -172,7 +173,7 @@ async function expectNoSampleShell(page: Page, label: string) {
 async function expectRepositoryTabs(page: Page, repository: Repository, active: string) {
   await expect(tabs(page)).toBeVisible();
   await expect(tabs(page).locator('a.tab')).toHaveCount(tabLabels.length);
-  for (const [index, child] of ['center', 'board', 'design', 'files', 'git'].entries()) {
+  for (const [index, child] of ['center', 'board', 'design', 'files', 'git', 'settings'].entries()) {
     await expect(tabs(page).getByRole('link', { name: tabLabels[index], ...exact }))
       .toHaveAttribute('href', '#' + repoPath(repository, child));
   }

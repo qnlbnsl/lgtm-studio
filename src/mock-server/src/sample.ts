@@ -3,8 +3,32 @@ import { create } from '@bufbuild/protobuf';
 import { timestampFromMs } from '@bufbuild/protobuf/wkt';
 import { PreviewSchema, PreviewState, type Preview } from '@lgtm/api/preview';
 import { ClientSchema, ClientState, FailedClientRequestKind, type Client } from '@lgtm/api/clients';
+import { RepositorySchema, type Repository } from '@lgtm/api/projects';
 
 const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
+
+type RepositoryActivity = 'preview' | 'terminal' | 'action' | 'test' | 'none';
+
+/** Each removal sample has a checkout and at most one activity that keeps it in use. */
+export function sampleRepositories(): { repository: Repository; activity: RepositoryActivity }[] {
+  const cases = [
+    ['preview', 'Preview sample'],
+    ['terminal', 'Terminal sample'],
+    ['action', 'Action sample'],
+    ['test', 'Test sample'],
+    ['none', 'Removable sample'],
+  ] as const;
+  return cases.map(([activity, name]) => {
+    const id = `removal-${activity}`;
+    return {
+      activity,
+      repository: create(RepositorySchema, {
+        id, name, tracked: true, mainBranch: 'main',
+        folders: [{ id: `folder-${id}`, clientId: 'studio', resolvedPath: `/checkouts/${id}` }],
+      }),
+    };
+  });
+}
 
 /** The three clients every sample starts with. `now` is the moment the server started. */
 export function sampleClients(now: number): Client[] {
