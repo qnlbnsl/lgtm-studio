@@ -18,6 +18,7 @@
 
 import type { GenEnum, GenFile, GenMessage } from "@bufbuild/protobuf/codegenv2";
 import type { Message } from "@bufbuild/protobuf";
+import type { FolderTarget } from "./serve_pb.js";
 
 /**
  * Describes the file lgtm/link/v1/tests.proto.
@@ -677,6 +678,14 @@ export declare type PackTestSource = Message<"lgtm.link.v1.PackTestSource"> & {
    * @generated from field: string branch = 4;
    */
   branch: string;
+
+  /**
+   * The saved checkout, which is an attached folder. The client packs no source from a folder that
+   * fails the check and reports TEST_JOB_FAULT_SOURCE_UNAVAILABLE. Issue 1718.
+   *
+   * @generated from field: lgtm.link.v1.FolderTarget folder_target = 5;
+   */
+  folderTarget?: FolderTarget | undefined;
 };
 
 /**

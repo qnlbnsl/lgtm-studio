@@ -85,6 +85,9 @@ const (
 	// LinkServiceGetPushTokenProcedure is the fully-qualified name of the LinkService's GetPushToken
 	// RPC.
 	LinkServiceGetPushTokenProcedure = "/lgtm.link.v1.LinkService/GetPushToken"
+	// LinkServiceAdoptAttachmentMarkProcedure is the fully-qualified name of the LinkService's
+	// AdoptAttachmentMark RPC.
+	LinkServiceAdoptAttachmentMarkProcedure = "/lgtm.link.v1.LinkService/AdoptAttachmentMark"
 	// LinkServiceGetStartFilesProcedure is the fully-qualified name of the LinkService's GetStartFiles
 	// RPC.
 	LinkServiceGetStartFilesProcedure = "/lgtm.link.v1.LinkService/GetStartFiles"
@@ -291,6 +294,10 @@ type LinkServiceClient interface {
 	// GetPushToken returns the credentials and push method for a repository under the rules of
 	// GetSignIn. A GitHub token is valid for at most one hour. The reply is never stored or logged.
 	GetPushToken(context.Context, *connect.Request[v1.GetPushTokenRequest]) (*connect.Response[v1.GetPushTokenResponse], error)
+	// AdoptAttachmentMark stores the mark of an attached folder that the server holds without one,
+	// for the command that named the row, under the rules of GetPushToken (issue 1718). The client
+	// uses the folder only after this call accepted the mark.
+	AdoptAttachmentMark(context.Context, *connect.Request[v1.AdoptAttachmentMarkRequest]) (*connect.Response[v1.AdoptAttachmentMarkResponse], error)
 	// GetStartFiles returns a page of the agent files of one start, a call beside the stream from
 	// stage 2 under the rules of GetStartInstructions. Its reply may be 262,144 bytes.
 	GetStartFiles(context.Context, *connect.Request[v1.GetStartFilesRequest]) (*connect.Response[v1.GetStartFilesResponse], error)
@@ -374,6 +381,12 @@ func NewLinkServiceClient(httpClient connect.HTTPClient, baseURL string, opts ..
 			connect.WithSchema(linkServiceMethods.ByName("GetPushToken")),
 			connect.WithClientOptions(opts...),
 		),
+		adoptAttachmentMark: connect.NewClient[v1.AdoptAttachmentMarkRequest, v1.AdoptAttachmentMarkResponse](
+			httpClient,
+			baseURL+LinkServiceAdoptAttachmentMarkProcedure,
+			connect.WithSchema(linkServiceMethods.ByName("AdoptAttachmentMark")),
+			connect.WithClientOptions(opts...),
+		),
 		getStartFiles: connect.NewClient[v1.GetStartFilesRequest, v1.GetStartFilesResponse](
 			httpClient,
 			baseURL+LinkServiceGetStartFilesProcedure,
@@ -418,6 +431,7 @@ type linkServiceClient struct {
 	readAttachment       *connect.Client[v1.ReadAttachmentRequest, v1.ReadAttachmentResponse]
 	serve                *connect.Client[v1.ServeRequest, v1.ServeResponse]
 	getPushToken         *connect.Client[v1.GetPushTokenRequest, v1.GetPushTokenResponse]
+	adoptAttachmentMark  *connect.Client[v1.AdoptAttachmentMarkRequest, v1.AdoptAttachmentMarkResponse]
 	getStartFiles        *connect.Client[v1.GetStartFilesRequest, v1.GetStartFilesResponse]
 	getStartSecrets      *connect.Client[v1.GetStartSecretsRequest, v1.GetStartSecretsResponse]
 	hasTestSource        *connect.Client[v1.HasTestSourceRequest, v1.HasTestSourceResponse]
@@ -468,6 +482,11 @@ func (c *linkServiceClient) Serve(ctx context.Context) *connect.BidiStreamForCli
 // GetPushToken calls lgtm.link.v1.LinkService.GetPushToken.
 func (c *linkServiceClient) GetPushToken(ctx context.Context, req *connect.Request[v1.GetPushTokenRequest]) (*connect.Response[v1.GetPushTokenResponse], error) {
 	return c.getPushToken.CallUnary(ctx, req)
+}
+
+// AdoptAttachmentMark calls lgtm.link.v1.LinkService.AdoptAttachmentMark.
+func (c *linkServiceClient) AdoptAttachmentMark(ctx context.Context, req *connect.Request[v1.AdoptAttachmentMarkRequest]) (*connect.Response[v1.AdoptAttachmentMarkResponse], error) {
+	return c.adoptAttachmentMark.CallUnary(ctx, req)
 }
 
 // GetStartFiles calls lgtm.link.v1.LinkService.GetStartFiles.
@@ -684,6 +703,10 @@ type LinkServiceHandler interface {
 	// GetPushToken returns the credentials and push method for a repository under the rules of
 	// GetSignIn. A GitHub token is valid for at most one hour. The reply is never stored or logged.
 	GetPushToken(context.Context, *connect.Request[v1.GetPushTokenRequest]) (*connect.Response[v1.GetPushTokenResponse], error)
+	// AdoptAttachmentMark stores the mark of an attached folder that the server holds without one,
+	// for the command that named the row, under the rules of GetPushToken (issue 1718). The client
+	// uses the folder only after this call accepted the mark.
+	AdoptAttachmentMark(context.Context, *connect.Request[v1.AdoptAttachmentMarkRequest]) (*connect.Response[v1.AdoptAttachmentMarkResponse], error)
 	// GetStartFiles returns a page of the agent files of one start, a call beside the stream from
 	// stage 2 under the rules of GetStartInstructions. Its reply may be 262,144 bytes.
 	GetStartFiles(context.Context, *connect.Request[v1.GetStartFilesRequest]) (*connect.Response[v1.GetStartFilesResponse], error)
@@ -763,6 +786,12 @@ func NewLinkServiceHandler(svc LinkServiceHandler, opts ...connect.HandlerOption
 		connect.WithSchema(linkServiceMethods.ByName("GetPushToken")),
 		connect.WithHandlerOptions(opts...),
 	)
+	linkServiceAdoptAttachmentMarkHandler := connect.NewUnaryHandler(
+		LinkServiceAdoptAttachmentMarkProcedure,
+		svc.AdoptAttachmentMark,
+		connect.WithSchema(linkServiceMethods.ByName("AdoptAttachmentMark")),
+		connect.WithHandlerOptions(opts...),
+	)
 	linkServiceGetStartFilesHandler := connect.NewUnaryHandler(
 		LinkServiceGetStartFilesProcedure,
 		svc.GetStartFiles,
@@ -813,6 +842,8 @@ func NewLinkServiceHandler(svc LinkServiceHandler, opts ...connect.HandlerOption
 			linkServiceServeHandler.ServeHTTP(w, r)
 		case LinkServiceGetPushTokenProcedure:
 			linkServiceGetPushTokenHandler.ServeHTTP(w, r)
+		case LinkServiceAdoptAttachmentMarkProcedure:
+			linkServiceAdoptAttachmentMarkHandler.ServeHTTP(w, r)
 		case LinkServiceGetStartFilesProcedure:
 			linkServiceGetStartFilesHandler.ServeHTTP(w, r)
 		case LinkServiceGetStartSecretsProcedure:
@@ -866,6 +897,10 @@ func (UnimplementedLinkServiceHandler) Serve(context.Context, *connect.BidiStrea
 
 func (UnimplementedLinkServiceHandler) GetPushToken(context.Context, *connect.Request[v1.GetPushTokenRequest]) (*connect.Response[v1.GetPushTokenResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.link.v1.LinkService.GetPushToken is not implemented"))
+}
+
+func (UnimplementedLinkServiceHandler) AdoptAttachmentMark(context.Context, *connect.Request[v1.AdoptAttachmentMarkRequest]) (*connect.Response[v1.AdoptAttachmentMarkResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.link.v1.LinkService.AdoptAttachmentMark is not implemented"))
 }
 
 func (UnimplementedLinkServiceHandler) GetStartFiles(context.Context, *connect.Request[v1.GetStartFilesRequest]) (*connect.Response[v1.GetStartFilesResponse], error) {

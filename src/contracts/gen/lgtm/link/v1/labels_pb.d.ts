@@ -9,6 +9,7 @@
 
 import type { GenEnum, GenFile, GenMessage } from "@bufbuild/protobuf/codegenv2";
 import type { Message } from "@bufbuild/protobuf";
+import type { FolderTarget } from "./serve_pb.js";
 
 /**
  * Describes the file lgtm/link/v1/labels.proto.
@@ -51,6 +52,14 @@ export declare type FileLabels = Message<"lgtm.link.v1.FileLabels"> & {
    * @generated from field: string checkout_path = 4;
    */
   checkoutPath: string;
+
+  /**
+   * The attached folder at checkout_path. The client writes info/exclude only after the check,
+   * and fails the command otherwise. Issue 1718.
+   *
+   * @generated from field: lgtm.link.v1.FolderTarget folder_target = 5;
+   */
+  folderTarget?: FolderTarget | undefined;
 };
 
 /**

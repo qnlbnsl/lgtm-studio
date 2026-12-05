@@ -170,7 +170,7 @@ func TestPreviewRunsAndStops(t *testing.T) {
 	port := freePort(t)
 	// The product runs as a child of the shell, so that the stop must reach the whole group.
 	command := "sleep 300 & " + productCommand(t)
-	outcome := runner.Run(&linkv1.RunPreview{PreviewId: previewOne, CheckoutPath: t.TempDir(), Command: command, Port: port}, got.emit)
+	outcome := runner.Run(&linkv1.RunPreview{FolderTarget: inWorktree(), PreviewId: previewOne, CheckoutPath: t.TempDir(), Command: command, Port: port}, got.emit)
 	if outcome != linkv1.CommandOutcome_COMMAND_OUTCOME_DONE {
 		t.Fatalf("outcome %v", outcome)
 	}
@@ -203,7 +203,7 @@ func TestPreviewThatExitsFailsWithItsOutput(t *testing.T) {
 	got := newReports()
 	port := freePort(t)
 	command := `echo "port $PORT is mine" >&2; echo "cannot find module" ; exit 3`
-	if outcome := runner.Run(&linkv1.RunPreview{PreviewId: previewOne, CheckoutPath: t.TempDir(), Command: command, Port: port}, got.emit); outcome != linkv1.CommandOutcome_COMMAND_OUTCOME_DONE {
+	if outcome := runner.Run(&linkv1.RunPreview{FolderTarget: inWorktree(), PreviewId: previewOne, CheckoutPath: t.TempDir(), Command: command, Port: port}, got.emit); outcome != linkv1.CommandOutcome_COMMAND_OUTCOME_DONE {
 		t.Fatalf("outcome %v", outcome)
 	}
 	events := got.wait(t, previewOne, linkv1.PreviewRunState_PREVIEW_RUN_STATE_FAILED)
@@ -239,7 +239,7 @@ func TestPreviewOnATakenPortFails(t *testing.T) {
 	defer listener.Close()
 	got := newReports()
 	port := uint32(listener.Addr().(*net.TCPAddr).Port)
-	if outcome := runner.Run(&linkv1.RunPreview{PreviewId: previewOne, CheckoutPath: t.TempDir(), Command: "sleep 300", Port: port}, got.emit); outcome != linkv1.CommandOutcome_COMMAND_OUTCOME_FAILED {
+	if outcome := runner.Run(&linkv1.RunPreview{FolderTarget: inWorktree(), PreviewId: previewOne, CheckoutPath: t.TempDir(), Command: "sleep 300", Port: port}, got.emit); outcome != linkv1.CommandOutcome_COMMAND_OUTCOME_FAILED {
 		t.Fatalf("outcome %v", outcome)
 	}
 	if events := got.wait(t, previewOne, linkv1.PreviewRunState_PREVIEW_RUN_STATE_FAILED); events[0].GetError() != detailPortTaken {
@@ -256,7 +256,7 @@ func TestRestartStopsPreviewsAndReportsThem(t *testing.T) {
 	const previewTwo = "0190a1b2-c3d4-7e5f-8a9b-000000000002"
 	for _, id := range []string{previewOne, previewTwo} {
 		port := freePort(t)
-		if outcome := first.Run(&linkv1.RunPreview{PreviewId: id, CheckoutPath: t.TempDir(), Command: "sleep 300", Port: port}, got.emit); outcome != linkv1.CommandOutcome_COMMAND_OUTCOME_DONE {
+		if outcome := first.Run(&linkv1.RunPreview{FolderTarget: inWorktree(), PreviewId: id, CheckoutPath: t.TempDir(), Command: "sleep 300", Port: port}, got.emit); outcome != linkv1.CommandOutcome_COMMAND_OUTCOME_DONE {
 			t.Fatalf("outcome %v", outcome)
 		}
 	}
@@ -273,7 +273,7 @@ func TestRestartStopsPreviewsAndReportsThem(t *testing.T) {
 	// A crashed client: its preview's group is recorded and still running.
 	crashedDir := t.TempDir()
 	crashed := newRunner(t, crashedDir)
-	if outcome := crashed.Run(&linkv1.RunPreview{PreviewId: previewOne, CheckoutPath: t.TempDir(), Command: "sleep 300", Port: freePort(t)}, got.emit); outcome != linkv1.CommandOutcome_COMMAND_OUTCOME_DONE {
+	if outcome := crashed.Run(&linkv1.RunPreview{FolderTarget: inWorktree(), PreviewId: previewOne, CheckoutPath: t.TempDir(), Command: "sleep 300", Port: freePort(t)}, got.emit); outcome != linkv1.CommandOutcome_COMMAND_OUTCOME_DONE {
 		t.Fatalf("outcome %v", outcome)
 	}
 	crashed.mu.Lock()

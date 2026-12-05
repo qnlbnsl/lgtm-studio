@@ -127,6 +127,8 @@ func sprint5StartCommand(n, agent int, path string) *linkv1.Command {
 	cmd.Action = &linkv1.Command_StartAgent{StartAgent: &linkv1.StartAgent{
 		AgentId: sprint5ID(agent), Harness: "claude", ResolvedPath: path, Goal: "Inspect the café.\n",
 		PermissionLevel: linkv1.PermissionLevel_PERMISSION_LEVEL_AUTOMATIC_REVIEW,
+		// The fixture's folder is not attached, so the start runs there as in a client's worktree.
+		FolderTarget: &linkv1.FolderTarget{Kind: linkv1.FolderTargetKind_FOLDER_TARGET_KIND_WORKTREE},
 	}}
 	return cmd
 }

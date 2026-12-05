@@ -2,10 +2,13 @@ package projects
 
 import (
 	"context"
+	"errors"
+	"log/slog"
 	"path"
 	"strings"
 	"unicode/utf8"
 
+	"connectrpc.com/connect"
 	"github.com/jackc/pgx/v5"
 	"google.golang.org/protobuf/proto"
 
@@ -25,7 +28,7 @@ func (s *Service) ApplyFolderSeen(ctx context.Context, tx *store.Tx, machineID s
 		return nil
 	}
 	var facts *webv1.FolderFacts
-	var failure string
+	var failure, mark string
 	switch result := seen.GetResult().(type) {
 	case *linkv1.FolderSeen_Facts:
 		if result == nil {
@@ -35,6 +38,7 @@ func (s *Service) ApplyFolderSeen(ctx context.Context, tx *store.Tx, machineID s
 		if facts == nil {
 			return nil
 		}
+		mark = reportedAttachmentMark(result.Facts)
 	case *linkv1.FolderSeen_Refusal:
 		if result == nil {
 			return nil
@@ -74,7 +78,12 @@ FOR UPDATE`, seen.GetOperationId(), seen.GetCommandId(), machineID).Scan(&id, &k
 	case "inspect":
 		response = &webv1.InspectFolderResponse{Facts: facts}
 	case "add":
-		add, err := s.attachRepository(ctx, tx, machineID, targetID, facts)
+		if mark == "" {
+			// A folder is attached only with its mark, which every start in it names (issue 1718).
+			_, err := tx.Exec(ctx, `UPDATE folder_operations SET state = 'failed', reply = NULL, failure = 'folder_not_marked' WHERE id = $1`, id)
+			return err
+		}
+		add, err := s.attachRepository(ctx, tx, machineID, targetID, facts, mark)
 		if refusal, ok := err.(attachmentRefusal); ok {
 			_, err := tx.Exec(ctx, `UPDATE folder_operations SET state = 'failed', reply = NULL, failure = $2 WHERE id = $1`, id, string(refusal))
 			return err
@@ -126,6 +135,10 @@ func folderReportFailure(refusal linkv1.FolderRefusal) string {
 		return "not_readable"
 	case linkv1.FolderRefusal_FOLDER_REFUSAL_PATH_NOT_USABLE:
 		return "path_not_usable"
+	case linkv1.FolderRefusal_FOLDER_REFUSAL_FOLDER_CHANGED:
+		return "folder_changed"
+	case linkv1.FolderRefusal_FOLDER_REFUSAL_GIT_FOLDER_TRACKABLE:
+		return "git_folder_trackable"
 	default:
 		return ""
 	}
@@ -162,17 +175,32 @@ func translateFolderFacts(facts *linkv1.FolderFacts) *webv1.FolderFacts {
 	}
 }
 
+// reportedAttachmentMark returns the attachment mark of reported facts, or an empty string when
+// the facts hold none or one of another form (issue 1718).
+func reportedAttachmentMark(facts *linkv1.FolderFacts) string {
+	mark := facts.GetAttachmentMark()
+	if len(mark) != 32 || strings.Trim(mark, "0123456789abcdef") != "" {
+		return ""
+	}
+	return mark
+}
+
 func validFolderFactText(value string) bool {
 	return value != "" && utf8.ValidString(value) && !strings.ContainsRune(value, 0)
 }
 
-// attachRepository reuses or saves a checkout while Link holds the reporting machine lock.
-func (s *Service) attachRepository(ctx context.Context, tx *store.Tx, machineID string, targetID *string, facts *webv1.FolderFacts) (*webv1.AddRepositoryResponse, error) {
+// attachRepository reuses or saves a checkout while Link holds the reporting machine lock. A new
+// folder keeps the attachment mark of this report. A saved folder keeps the mark that the server
+// stored, and a report with another mark is refused as a changed folder; a folder that is meant to
+// be replaced is removed with its repository and added again. A saved folder without a mark, which
+// was attached before the mark existed, adopts the reported mark once (issue 1718).
+func (s *Service) attachRepository(ctx context.Context, tx *store.Tx, machineID string, targetID *string, facts *webv1.FolderFacts, mark string) (*webv1.AddRepositoryResponse, error) {
 	folder := &webv1.RepositoryFolder{ClientId: machineID, ResolvedPath: facts.GetResolvedPath()}
 	var repositoryID string
+	var stored *string
 	err := tx.QueryRow(ctx, `
-SELECT id, repository_id FROM repository_folders
-WHERE machine_id = $1 AND resolved_path = $2`, machineID, folder.ResolvedPath).Scan(&folder.Id, &repositoryID)
+SELECT id, repository_id, attachment_mark FROM repository_folders
+WHERE machine_id = $1 AND resolved_path = $2`, machineID, folder.ResolvedPath).Scan(&folder.Id, &repositoryID, &stored)
 	if err != nil && err != pgx.ErrNoRows {
 		return nil, err
 	}
@@ -200,6 +228,12 @@ SELECT remote, first_commit, remote_omitted FROM repositories WHERE id = $1 AND 
 		repositoryID = *targetID
 	}
 
+	// A saved folder is added again only with the mark that the server holds. A folder held without
+	// a mark takes one only through AdoptAttachmentMark for its row, before its client reports, so a
+	// report by path alone adopts nothing (issue 1718).
+	if saved && (stored == nil || *stored != mark) {
+		return nil, folderChanged
+	}
 	if !saved {
 		if targetID == nil {
 			repositoryID, err = insertRepository(ctx, tx, facts)
@@ -212,8 +246,8 @@ SELECT remote, first_commit, remote_omitted FROM repositories WHERE id = $1 AND 
 			return nil, err
 		}
 		_, err = tx.Exec(ctx, `
-INSERT INTO repository_folders (id, repository_id, machine_id, resolved_path, first_commit)
-VALUES ($1, $2, $3, $4, $5)`, folder.Id, repositoryID, folder.ClientId, folder.ResolvedPath, facts.FirstCommit)
+INSERT INTO repository_folders (id, repository_id, machine_id, resolved_path, first_commit, attachment_mark)
+VALUES ($1, $2, $3, $4, $5, $6)`, folder.Id, repositoryID, folder.ClientId, folder.ResolvedPath, facts.FirstCommit, mark)
 		if err != nil {
 			return nil, err
 		}
@@ -249,4 +283,45 @@ WHERE id = $1`, repositoryID, facts.GetMainBranch(), facts.FirstCommit); err != 
 		return nil, errInvalidFolderReply
 	}
 	return &webv1.AddRepositoryResponse{Repository: repository, Folder: folder}, nil
+}
+
+// errMarkRefused refuses an offered attachment mark (issue 1718).
+var errMarkRefused = connect.NewError(connect.CodeFailedPrecondition,
+	errors.New("The folder at this path is not the folder that was attached."))
+
+// AdoptAttachmentMark stores the mark that a machine's client offers for the attachment row that a
+// command named, under Link's write and the authenticated machine lock (issue 1718). The row must
+// belong to the machine and lie at the offered path. A row without a mark takes the offered mark,
+// and the adoption is logged. A row with the same mark accepts it again. A row with another mark,
+// or any other row, refuses it, so a folder that replaced the attached one between two commands
+// never takes the attachment.
+func (s *Service) AdoptAttachmentMark(ctx context.Context, tx *store.Tx, machineID string, offer *linkv1.AdoptAttachmentMarkRequest) error {
+	mark := offer.GetAttachmentMark()
+	if reportedAttachmentMark(&linkv1.FolderFacts{AttachmentMark: &mark}) == "" {
+		return errMarkRefused
+	}
+	var resolved string
+	var stored *string
+	err := tx.QueryRow(ctx, `
+SELECT resolved_path, attachment_mark FROM repository_folders WHERE id = $1 AND machine_id = $2 FOR UPDATE`,
+		offer.GetFolderId(), machineID).Scan(&resolved, &stored)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		return errMarkRefused
+	case err != nil:
+		return err
+	case resolved != offer.GetResolvedPath():
+		return errMarkRefused
+	case stored != nil && *stored == mark:
+		return nil
+	case stored != nil:
+		return errMarkRefused
+	}
+	if _, err := tx.Exec(ctx, `
+UPDATE repository_folders SET attachment_mark = $2 WHERE id = $1 AND attachment_mark IS NULL`, offer.GetFolderId(), mark); err != nil {
+		return err
+	}
+	slog.InfoContext(ctx, "A folder attached before its mark adopted the mark that its machine offered.",
+		"folder_id", offer.GetFolderId(), "machine_id", machineID)
+	return nil
 }

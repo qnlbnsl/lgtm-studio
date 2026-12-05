@@ -13,6 +13,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/foldertarget"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
@@ -318,6 +319,7 @@ func testCommandAction(command *linkv1.Command) (string, *linkv1.Command, bool) 
 		}
 		return string(CommandPackTestSource), &linkv1.Command{Action: &linkv1.Command_PackTestSource{PackTestSource: &linkv1.PackTestSource{
 			RunId: pack.RunId, ResolvedPath: pack.ResolvedPath, FirstCommit: copyOptionalString(pack.FirstCommit), Branch: pack.Branch,
+			FolderTarget: foldertarget.Copy(pack.GetFolderTarget()),
 		}}}, true
 	}
 	return "", nil, false

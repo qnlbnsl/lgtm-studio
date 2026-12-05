@@ -8,6 +8,7 @@ import (
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	lgtmv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/foldertarget"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
@@ -16,11 +17,12 @@ import (
 // labels after its next Welcome.
 const commandLife = 2 * time.Minute
 
-// maxFolderID and maxCheckoutPath stand for the longest folder identifier and the longest path of a
-// folder when the size of FileLabels is checked.
+// maxFolderID, maxCheckoutPath and maxMark stand for the longest folder identifier, the longest path
+// of a folder and an attachment mark when the size of FileLabels is checked.
 var (
 	maxFolderID     = strings.Repeat("f", maxIdentifier)
 	maxCheckoutPath = "/" + strings.Repeat("f", 8191)
+	maxMark         = strings.Repeat("f", 32)
 )
 
 // Parts registers the routes of a part with Link.
@@ -38,7 +40,7 @@ func (s *Service) Register(parts Parts) error {
 // machine knows no folder identifiers.
 func labelsCommand(f folder, revision uint64, list []*lgtmv1.LabeledPath) *linkv1.Command {
 	labels := &linkv1.FileLabels{FolderId: f.id, Revision: revision, CheckoutPath: f.path,
-		Paths: make([]*linkv1.LabeledPath, 0, len(list))}
+		Paths: make([]*linkv1.LabeledPath, 0, len(list)), FolderTarget: foldertarget.Attached(f.id, f.mark)}
 	for _, labelled := range list {
 		labels.Paths = append(labels.Paths, &linkv1.LabeledPath{Path: labelled.GetPath(), Label: linkv1.FileLabel(labelled.GetLabel())})
 	}

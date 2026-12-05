@@ -574,7 +574,7 @@ func requireUnbornRepositoryFacts(t *testing.T, facts *linkv1.FolderFacts, path 
 
 func requireInspectableRepository(t *testing.T, f checkoutFixture, path string) {
 	t.Helper()
-	facts, refusal := Inspect(t.Context(), path, f.home)
+	facts, refusal := Inspect(t.Context(), path, f.home, Look{})
 	if facts == nil || refusal != folderOK {
 		t.Fatalf("ordinary folder inspection could not attach the published repository (refusal %s)", refusal)
 	}

@@ -210,7 +210,9 @@ func sprint5Command(n int, action any) *linkv1.Command {
 	return cmd
 }
 
-// sprint5Start names the checkout and the first commit that the server recorded for it.
+// sprint5Start names the checkout and the first commit that the server recorded for it. These
+// checks are about the guard, so the start names its folder as a worktree, which no attachment
+// mark proves (issue 1718).
 func sprint5Start(t *testing.T, home string, n int, dir string) *linkv1.Command {
 	t.Helper()
 	agent := n + 1
@@ -218,6 +220,7 @@ func sprint5Start(t *testing.T, home string, n int, dir string) *linkv1.Command 
 	return sprint5Command(n, &linkv1.StartAgent{
 		AgentId: fmt.Sprintf("%08x-0000-7000-8000-%012x", agent, agent), Harness: "claude", ResolvedPath: dir,
 		FirstCommit: &first, Goal: sprint5Goal, PermissionLevel: linkv1.PermissionLevel_PERMISSION_LEVEL_AUTOMATIC_REVIEW,
+		FolderTarget: &linkv1.FolderTarget{Kind: linkv1.FolderTargetKind_FOLDER_TARGET_KIND_WORKTREE},
 	})
 }
 

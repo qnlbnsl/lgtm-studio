@@ -24,6 +24,7 @@ message lgtm.link.v1.MergeBranch
   7 remove_credits bool
   8 identity lgtm.link.v1.GitIdentity optional
   9 github_sync lgtm.link.v1.GitHubMergeSync
+  10 folder_target lgtm.link.v1.FolderTarget
 message lgtm.link.v1.GitHubMergeSync
   1 folder_id string
   2 commit string

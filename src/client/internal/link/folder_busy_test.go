@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/folders"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
@@ -17,7 +18,7 @@ import (
 func TestBusyFolderReadsGiveACode(t *testing.T) {
 	original := inspectFolder
 	t.Cleanup(func() { inspectFolder = original })
-	inspectFolder = func(context.Context, string, string) (*linkv1.FolderFacts, linkv1.FolderRefusal) {
+	inspectFolder = func(context.Context, string, string, folders.Look) (*linkv1.FolderFacts, linkv1.FolderRefusal) {
 		return &linkv1.FolderFacts{}, linkv1.FolderRefusal_FOLDER_REFUSAL_UNSPECIFIED
 	}
 

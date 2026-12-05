@@ -257,7 +257,8 @@ func TestSprint9WorktreeEndsOfStarts(t *testing.T) {
 	t.Run("the recovery removes the worktree of a start that the restart ended", func(t *testing.T) {
 		f, workspace, lead, first := setup(t)
 		branch := "lgtm/builder-1-aaaaaa"
-		request := &linkv1.StartAgent{AgentId: "worker-1", ResolvedPath: lead, FirstCommit: &first, WorktreeBranch: &branch}
+		request := &linkv1.StartAgent{AgentId: "worker-1", ResolvedPath: lead, FirstCommit: &first, WorktreeBranch: &branch,
+			FolderTarget: attachedTarget(attachForTest(t, lead))}
 		checkout, reason := openWorktree(t.Context(), workspace, "worker-1", request)
 		if checkout == nil {
 			t.Fatalf("make the worktree, reason %d", reason)

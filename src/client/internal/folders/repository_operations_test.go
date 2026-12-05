@@ -45,11 +45,19 @@ func mergeCheckout(t *testing.T) (checkoutFixture, string, string) {
 	f.gitCommand(t, root, "switch", "--quiet", "-c", "work")
 	f.commitFile(t, root, "work.txt", "work\n", "Work of the project")
 	f.gitCommand(t, root, "switch", "--quiet", "main")
+	attachedCheckout(t, f, root)
 	return f, root, first
 }
 
+// mergeCommand names the attached folder at root with the mark in its Git folder, which
+// mergeCheckout wrote, or with a mark that no folder holds.
 func mergeCommand(root, first, target, branch string) *linkv1.MergeBranch {
-	return &linkv1.MergeBranch{OperationId: testOperation, ResolvedPath: root, FirstCommit: &first, Target: target, Branch: branch}
+	mark := strings.Repeat("0", 32)
+	if data, err := os.ReadFile(filepath.Join(root, ".git", attachmentMarkName)); err == nil {
+		mark = strings.TrimSpace(string(data))
+	}
+	return &linkv1.MergeBranch{OperationId: testOperation, ResolvedPath: root, FirstCommit: &first, Target: target, Branch: branch,
+		FolderTarget: attachedTarget(mark)}
 }
 
 func runMerge(t *testing.T, workspace string, command *linkv1.MergeBranch) MergeResult {

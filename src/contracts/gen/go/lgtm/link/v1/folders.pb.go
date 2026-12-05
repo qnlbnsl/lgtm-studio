@@ -44,6 +44,12 @@ const (
 	FolderRefusal_FOLDER_REFUSAL_NOT_READABLE FolderRefusal = 3
 	// The path or resulting facts cannot be used or reported.
 	FolderRefusal_FOLDER_REFUSAL_PATH_NOT_USABLE FolderRefusal = 4
+	// The folder at the path is not the attached folder that LookAtFolder.attached names: it has no
+	// attachment mark, another mark, or an entry that holds no mark. Issue 1718.
+	FolderRefusal_FOLDER_REFUSAL_FOLDER_CHANGED FolderRefusal = 5
+	// The checkout's Git folder lies inside its working tree under a name that Git can track, so the
+	// attachment mark could be committed. Issue 1718.
+	FolderRefusal_FOLDER_REFUSAL_GIT_FOLDER_TRACKABLE FolderRefusal = 6
 )
 
 // Enum value maps for FolderRefusal.
@@ -54,6 +60,8 @@ var (
 		2: "FOLDER_REFUSAL_NOT_A_GIT_REPOSITORY",
 		3: "FOLDER_REFUSAL_NOT_READABLE",
 		4: "FOLDER_REFUSAL_PATH_NOT_USABLE",
+		5: "FOLDER_REFUSAL_FOLDER_CHANGED",
+		6: "FOLDER_REFUSAL_GIT_FOLDER_TRACKABLE",
 	}
 	FolderRefusal_value = map[string]int32{
 		"FOLDER_REFUSAL_UNSPECIFIED":          0,
@@ -61,6 +69,8 @@ var (
 		"FOLDER_REFUSAL_NOT_A_GIT_REPOSITORY": 2,
 		"FOLDER_REFUSAL_NOT_READABLE":         3,
 		"FOLDER_REFUSAL_PATH_NOT_USABLE":      4,
+		"FOLDER_REFUSAL_FOLDER_CHANGED":       5,
+		"FOLDER_REFUSAL_GIT_FOLDER_TRACKABLE": 6,
 	}
 )
 
@@ -352,8 +362,11 @@ func (PushFailureReason) EnumDescriptor() ([]byte, []int) {
 }
 
 // LookAtFolder performs read-only inspection of local repository facts without execution of
-// repository-controlled programs. Its only network access is the short lookup of the remote's
-// default branch that FolderFacts.main_branch describes. The client commits FolderSeen before
+// repository-controlled programs. The one exception is the attachment mark, which an Add of a new
+// folder or an adoption writes into the Git folder when the checkout has none, as
+// FolderFacts.attachment_mark describes. Its only
+// network access is the short lookup of the remote's default branch that FolderFacts.main_branch
+// describes. The client commits FolderSeen before
 // recording its result.
 // Done means it buffered either the facts or a fixed refusal. Failed without a report means
 // it could not buffer a report and carries the unchanged durable watermark.
@@ -365,7 +378,13 @@ type LookAtFolder struct {
 	// starts with a tilde and slash. The website call refuses a longer or invalid path.
 	Path string `protobuf:"bytes,2,opt,name=path,proto3" json:"path,omitempty"`
 	// AddRepository asks the client to remember the resolved checkout when inspection succeeds.
-	SaveCheckout  bool `protobuf:"varint,3,opt,name=save_checkout,json=saveCheckout,proto3" json:"save_checkout,omitempty"`
+	SaveCheckout bool `protobuf:"varint,3,opt,name=save_checkout,json=saveCheckout,proto3" json:"save_checkout,omitempty"`
+	// The attached folder that the server already holds at this path, absent for a folder that it
+	// does not hold. The client compares the folder's mark with it and never writes a mark into a
+	// held folder, except for FOLDER_TARGET_KIND_ATTACHED_WITHOUT_MARK. A folder that fails the
+	// check is refused with FOLDER_REFUSAL_FOLDER_CHANGED, and the server keeps the mark that it
+	// stored. Issue 1718.
+	Attached      *FolderTarget `protobuf:"bytes,4,opt,name=attached,proto3" json:"attached,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -419,6 +438,13 @@ func (x *LookAtFolder) GetSaveCheckout() bool {
 		return x.SaveCheckout
 	}
 	return false
+}
+
+func (x *LookAtFolder) GetAttached() *FolderTarget {
+	if x != nil {
+		return x.Attached
+	}
+	return nil
 }
 
 // FolderSeen reports one folder operation. The authenticated stream identifies the machine.
@@ -569,8 +595,19 @@ type FolderFacts struct {
 	// The opaque Git object identifier of the commit that HEAD names, absent while HEAD names no
 	// commit.
 	CurrentCommit *string `protobuf:"bytes,9,opt,name=current_commit,json=currentCommit,proto3,oneof" json:"current_commit,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	// The attachment mark of the checkout: 32 lowercase hexadecimal characters, which hold 128 bits
+	// from the system's random source. The client keeps it in the file lgtm-attachment of the
+	// checkout's own Git folder, which is the worktree's own Git folder for a linked worktree, so
+	// Git never tracks it and git status never shows it; only the client's user can read it. An Add
+	// of a folder that the server does not hold writes a mark when the folder has none, and so do
+	// MakeRepository and CloneRepository before they publish the folder. A new clone at the same path
+	// has none, so the mark tells it from the folder that was attached; a copy that keeps the Git
+	// folder keeps the mark. A checkout whose Git folder lies inside its working tree under a name
+	// that Git can track is refused with FOLDER_REFUSAL_GIT_FOLDER_TRACKABLE. Absent when an
+	// inspection does not attach the folder and the folder has no mark.
+	AttachmentMark *string `protobuf:"bytes,10,opt,name=attachment_mark,json=attachmentMark,proto3,oneof" json:"attachment_mark,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *FolderFacts) Reset() {
@@ -662,6 +699,13 @@ func (x *FolderFacts) GetRemoteOmitted() bool {
 func (x *FolderFacts) GetCurrentCommit() string {
 	if x != nil && x.CurrentCommit != nil {
 		return *x.CurrentCommit
+	}
+	return ""
+}
+
+func (x *FolderFacts) GetAttachmentMark() string {
+	if x != nil && x.AttachmentMark != nil {
+		return *x.AttachmentMark
 	}
 	return ""
 }
@@ -1105,7 +1149,10 @@ type MergeBranch struct {
 	// Stage 2, part 9.
 	Identity *GitIdentity `protobuf:"bytes,8,opt,name=identity,proto3,oneof" json:"identity,omitempty"`
 	// When present, fetch this GitHub merge commit and fast-forward the local target to it.
-	GithubSync    *GitHubMergeSync `protobuf:"bytes,9,opt,name=github_sync,json=githubSync,proto3" json:"github_sync,omitempty"`
+	GithubSync *GitHubMergeSync `protobuf:"bytes,9,opt,name=github_sync,json=githubSync,proto3" json:"github_sync,omitempty"`
+	// The attached folder at resolved_path. The client checks it before the merge and before a
+	// GitHub sync asks for credentials, and refuses the merge as failed otherwise. Issue 1718.
+	FolderTarget  *FolderTarget `protobuf:"bytes,10,opt,name=folder_target,json=folderTarget,proto3" json:"folder_target,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1199,6 +1246,13 @@ func (x *MergeBranch) GetIdentity() *GitIdentity {
 func (x *MergeBranch) GetGithubSync() *GitHubMergeSync {
 	if x != nil {
 		return x.GithubSync
+	}
+	return nil
+}
+
+func (x *MergeBranch) GetFolderTarget() *FolderTarget {
+	if x != nil {
+		return x.FolderTarget
 	}
 	return nil
 }
@@ -1794,7 +1848,10 @@ type PushBranch struct {
 	// The saved working-tree root of the main checkout, at most 8,192 bytes.
 	ResolvedPath string `protobuf:"bytes,4,opt,name=resolved_path,json=resolvedPath,proto3" json:"resolved_path,omitempty"`
 	// The saved first commit of the checkout, at most 128 bytes.
-	FirstCommit   *string `protobuf:"bytes,5,opt,name=first_commit,json=firstCommit,proto3,oneof" json:"first_commit,omitempty"`
+	FirstCommit *string `protobuf:"bytes,5,opt,name=first_commit,json=firstCommit,proto3,oneof" json:"first_commit,omitempty"`
+	// The attached folder at resolved_path. The client checks it before it asks for credentials, and
+	// fails the push otherwise. Issue 1718.
+	FolderTarget  *FolderTarget `protobuf:"bytes,6,opt,name=folder_target,json=folderTarget,proto3" json:"folder_target,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1862,6 +1919,13 @@ func (x *PushBranch) GetFirstCommit() string {
 		return *x.FirstCommit
 	}
 	return ""
+}
+
+func (x *PushBranch) GetFolderTarget() *FolderTarget {
+	if x != nil {
+		return x.FolderTarget
+	}
+	return nil
 }
 
 // PushCheckout publishes a worktree to its existing upstream through the queued publisher.
@@ -2033,11 +2097,12 @@ var File_lgtm_link_v1_folders_proto protoreflect.FileDescriptor
 
 const file_lgtm_link_v1_folders_proto_rawDesc = "" +
 	"\n" +
-	"\x1algtm/link/v1/folders.proto\x12\flgtm.link.v1\x1a\x18lgtm/link/v1/serve.proto\"j\n" +
+	"\x1algtm/link/v1/folders.proto\x12\flgtm.link.v1\x1a\x18lgtm/link/v1/serve.proto\"\xa2\x01\n" +
 	"\fLookAtFolder\x12!\n" +
 	"\foperation_id\x18\x01 \x01(\tR\voperationId\x12\x12\n" +
 	"\x04path\x18\x02 \x01(\tR\x04path\x12#\n" +
-	"\rsave_checkout\x18\x03 \x01(\bR\fsaveCheckout\"\xc4\x01\n" +
+	"\rsave_checkout\x18\x03 \x01(\bR\fsaveCheckout\x126\n" +
+	"\battached\x18\x04 \x01(\v2\x1a.lgtm.link.v1.FolderTargetR\battached\"\xc4\x01\n" +
 	"\n" +
 	"FolderSeen\x12!\n" +
 	"\foperation_id\x18\x01 \x01(\tR\voperationId\x12\x1d\n" +
@@ -2045,7 +2110,7 @@ const file_lgtm_link_v1_folders_proto_rawDesc = "" +
 	"command_id\x18\x02 \x01(\tR\tcommandId\x121\n" +
 	"\x05facts\x18\x03 \x01(\v2\x19.lgtm.link.v1.FolderFactsH\x00R\x05facts\x127\n" +
 	"\arefusal\x18\x04 \x01(\x0e2\x1b.lgtm.link.v1.FolderRefusalH\x00R\arefusalB\b\n" +
-	"\x06result\"\x8e\x03\n" +
+	"\x06result\"\xd0\x03\n" +
 	"\vFolderFacts\x12#\n" +
 	"\rresolved_path\x18\x01 \x01(\tR\fresolvedPath\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1f\n" +
@@ -2056,11 +2121,14 @@ const file_lgtm_link_v1_folders_proto_rawDesc = "" +
 	"\ffirst_commit\x18\x06 \x01(\tH\x02R\vfirstCommit\x88\x01\x01\x12\x14\n" +
 	"\x05clean\x18\a \x01(\bR\x05clean\x12%\n" +
 	"\x0eremote_omitted\x18\b \x01(\bR\rremoteOmitted\x12*\n" +
-	"\x0ecurrent_commit\x18\t \x01(\tH\x03R\rcurrentCommit\x88\x01\x01B\x15\n" +
+	"\x0ecurrent_commit\x18\t \x01(\tH\x03R\rcurrentCommit\x88\x01\x01\x12,\n" +
+	"\x0fattachment_mark\x18\n" +
+	" \x01(\tH\x04R\x0eattachmentMark\x88\x01\x01B\x15\n" +
 	"\x13_checked_out_branchB\t\n" +
 	"\a_remoteB\x0f\n" +
 	"\r_first_commitB\x11\n" +
-	"\x0f_current_commit\"\x91\x01\n" +
+	"\x0f_current_commitB\x12\n" +
+	"\x10_attachment_mark\"\x91\x01\n" +
 	"\x0eMakeRepository\x12!\n" +
 	"\foperation_id\x18\x01 \x01(\tR\voperationId\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12#\n" +
@@ -2086,7 +2154,7 @@ const file_lgtm_link_v1_folders_proto_rawDesc = "" +
 	"command_id\x18\x02 \x01(\tR\tcommandId\x121\n" +
 	"\x05facts\x18\x03 \x01(\v2\x19.lgtm.link.v1.FolderFactsH\x00R\x05facts\x126\n" +
 	"\arefusal\x18\x04 \x01(\x0e2\x1a.lgtm.link.v1.CloneRefusalH\x00R\arefusalB\b\n" +
-	"\x06result\"\x88\x03\n" +
+	"\x06result\"\xc9\x03\n" +
 	"\vMergeBranch\x12!\n" +
 	"\foperation_id\x18\x01 \x01(\tR\voperationId\x12#\n" +
 	"\rresolved_path\x18\x02 \x01(\tR\fresolvedPath\x12&\n" +
@@ -2097,7 +2165,9 @@ const file_lgtm_link_v1_folders_proto_rawDesc = "" +
 	"\x0eremove_credits\x18\a \x01(\bR\rremoveCredits\x12:\n" +
 	"\bidentity\x18\b \x01(\v2\x19.lgtm.link.v1.GitIdentityH\x01R\bidentity\x88\x01\x01\x12>\n" +
 	"\vgithub_sync\x18\t \x01(\v2\x1d.lgtm.link.v1.GitHubMergeSyncR\n" +
-	"githubSyncB\x0f\n" +
+	"githubSync\x12?\n" +
+	"\rfolder_target\x18\n" +
+	" \x01(\v2\x1a.lgtm.link.v1.FolderTargetR\ffolderTargetB\x0f\n" +
 	"\r_first_commitB\v\n" +
 	"\t_identity\"f\n" +
 	"\x0fGitHubMergeSync\x12\x1b\n" +
@@ -2142,14 +2212,15 @@ const file_lgtm_link_v1_folders_proto_rawDesc = "" +
 	"\x06commit\x18\x01 \x01(\tR\x06commit\x12\x18\n" +
 	"\asubject\x18\x02 \x01(\tR\asubject\x12\x16\n" +
 	"\x06author\x18\x03 \x01(\tR\x06author\x12%\n" +
-	"\x0ecommitted_unix\x18\x04 \x01(\x03R\rcommittedUnix\"\xc4\x01\n" +
+	"\x0ecommitted_unix\x18\x04 \x01(\x03R\rcommittedUnix\"\x85\x02\n" +
 	"\n" +
 	"PushBranch\x12\x1b\n" +
 	"\tfolder_id\x18\x01 \x01(\tR\bfolderId\x12\x16\n" +
 	"\x06branch\x18\x02 \x01(\tR\x06branch\x12#\n" +
 	"\rremote_branch\x18\x03 \x01(\tR\fremoteBranch\x12#\n" +
 	"\rresolved_path\x18\x04 \x01(\tR\fresolvedPath\x12&\n" +
-	"\ffirst_commit\x18\x05 \x01(\tH\x00R\vfirstCommit\x88\x01\x01B\x0f\n" +
+	"\ffirst_commit\x18\x05 \x01(\tH\x00R\vfirstCommit\x88\x01\x01\x12?\n" +
+	"\rfolder_target\x18\x06 \x01(\v2\x1a.lgtm.link.v1.FolderTargetR\ffolderTargetB\x0f\n" +
 	"\r_first_commit\"\xa4\x01\n" +
 	"\fPushCheckout\x12\x1b\n" +
 	"\tfolder_id\x18\x01 \x01(\tR\bfolderId\x12#\n" +
@@ -2163,13 +2234,15 @@ const file_lgtm_link_v1_folders_proto_rawDesc = "" +
 	"\x0efailure_reason\x18\x04 \x01(\x0e2\x1f.lgtm.link.v1.PushFailureReasonR\rfailureReason\x12!\n" +
 	"\flocal_commit\x18\x05 \x01(\tR\vlocalCommit\x12<\n" +
 	"\n" +
-	"git_remote\x18\x06 \x01(\v2\x1d.lgtm.link.v1.GitRemoteResultR\tgitRemote*\xbe\x01\n" +
+	"git_remote\x18\x06 \x01(\v2\x1d.lgtm.link.v1.GitRemoteResultR\tgitRemote*\x8a\x02\n" +
 	"\rFolderRefusal\x12\x1e\n" +
 	"\x1aFOLDER_REFUSAL_UNSPECIFIED\x10\x00\x12\x1f\n" +
 	"\x1bFOLDER_REFUSAL_NOT_A_FOLDER\x10\x01\x12'\n" +
 	"#FOLDER_REFUSAL_NOT_A_GIT_REPOSITORY\x10\x02\x12\x1f\n" +
 	"\x1bFOLDER_REFUSAL_NOT_READABLE\x10\x03\x12\"\n" +
-	"\x1eFOLDER_REFUSAL_PATH_NOT_USABLE\x10\x04*\xd6\x01\n" +
+	"\x1eFOLDER_REFUSAL_PATH_NOT_USABLE\x10\x04\x12!\n" +
+	"\x1dFOLDER_REFUSAL_FOLDER_CHANGED\x10\x05\x12'\n" +
+	"#FOLDER_REFUSAL_GIT_FOLDER_TRACKABLE\x10\x06*\xd6\x01\n" +
 	"\x11RepositoryRefusal\x12\"\n" +
 	"\x1eREPOSITORY_REFUSAL_UNSPECIFIED\x10\x00\x12\"\n" +
 	"\x1eREPOSITORY_REFUSAL_NAME_EXISTS\x10\x01\x12&\n" +
@@ -2237,32 +2310,36 @@ var file_lgtm_link_v1_folders_proto_goTypes = []any{
 	(*PushBranch)(nil),       // 20: lgtm.link.v1.PushBranch
 	(*PushCheckout)(nil),     // 21: lgtm.link.v1.PushCheckout
 	(*PushBranchResult)(nil), // 22: lgtm.link.v1.PushBranchResult
-	(*GitIdentity)(nil),      // 23: lgtm.link.v1.GitIdentity
-	(*GitRemoteSpec)(nil),    // 24: lgtm.link.v1.GitRemoteSpec
-	(*GitRemoteResult)(nil),  // 25: lgtm.link.v1.GitRemoteResult
+	(*FolderTarget)(nil),     // 23: lgtm.link.v1.FolderTarget
+	(*GitIdentity)(nil),      // 24: lgtm.link.v1.GitIdentity
+	(*GitRemoteSpec)(nil),    // 25: lgtm.link.v1.GitRemoteSpec
+	(*GitRemoteResult)(nil),  // 26: lgtm.link.v1.GitRemoteResult
 }
 var file_lgtm_link_v1_folders_proto_depIdxs = []int32{
-	7,  // 0: lgtm.link.v1.FolderSeen.facts:type_name -> lgtm.link.v1.FolderFacts
-	0,  // 1: lgtm.link.v1.FolderSeen.refusal:type_name -> lgtm.link.v1.FolderRefusal
-	7,  // 2: lgtm.link.v1.RepositoryMade.facts:type_name -> lgtm.link.v1.FolderFacts
-	1,  // 3: lgtm.link.v1.RepositoryMade.refusal:type_name -> lgtm.link.v1.RepositoryRefusal
-	7,  // 4: lgtm.link.v1.RepositoryCloned.facts:type_name -> lgtm.link.v1.FolderFacts
-	2,  // 5: lgtm.link.v1.RepositoryCloned.refusal:type_name -> lgtm.link.v1.CloneRefusal
-	23, // 6: lgtm.link.v1.MergeBranch.identity:type_name -> lgtm.link.v1.GitIdentity
-	13, // 7: lgtm.link.v1.MergeBranch.github_sync:type_name -> lgtm.link.v1.GitHubMergeSync
-	15, // 8: lgtm.link.v1.BranchMerged.merged:type_name -> lgtm.link.v1.MergeDone
-	3,  // 9: lgtm.link.v1.BranchMerged.refusal:type_name -> lgtm.link.v1.MergeRefusal
-	18, // 10: lgtm.link.v1.BranchLogSeen.log:type_name -> lgtm.link.v1.BranchLog
-	0,  // 11: lgtm.link.v1.BranchLogSeen.refusal:type_name -> lgtm.link.v1.FolderRefusal
-	19, // 12: lgtm.link.v1.BranchLog.commits:type_name -> lgtm.link.v1.BranchCommit
-	24, // 13: lgtm.link.v1.PushCheckout.spec:type_name -> lgtm.link.v1.GitRemoteSpec
-	4,  // 14: lgtm.link.v1.PushBranchResult.failure_reason:type_name -> lgtm.link.v1.PushFailureReason
-	25, // 15: lgtm.link.v1.PushBranchResult.git_remote:type_name -> lgtm.link.v1.GitRemoteResult
-	16, // [16:16] is the sub-list for method output_type
-	16, // [16:16] is the sub-list for method input_type
-	16, // [16:16] is the sub-list for extension type_name
-	16, // [16:16] is the sub-list for extension extendee
-	0,  // [0:16] is the sub-list for field type_name
+	23, // 0: lgtm.link.v1.LookAtFolder.attached:type_name -> lgtm.link.v1.FolderTarget
+	7,  // 1: lgtm.link.v1.FolderSeen.facts:type_name -> lgtm.link.v1.FolderFacts
+	0,  // 2: lgtm.link.v1.FolderSeen.refusal:type_name -> lgtm.link.v1.FolderRefusal
+	7,  // 3: lgtm.link.v1.RepositoryMade.facts:type_name -> lgtm.link.v1.FolderFacts
+	1,  // 4: lgtm.link.v1.RepositoryMade.refusal:type_name -> lgtm.link.v1.RepositoryRefusal
+	7,  // 5: lgtm.link.v1.RepositoryCloned.facts:type_name -> lgtm.link.v1.FolderFacts
+	2,  // 6: lgtm.link.v1.RepositoryCloned.refusal:type_name -> lgtm.link.v1.CloneRefusal
+	24, // 7: lgtm.link.v1.MergeBranch.identity:type_name -> lgtm.link.v1.GitIdentity
+	13, // 8: lgtm.link.v1.MergeBranch.github_sync:type_name -> lgtm.link.v1.GitHubMergeSync
+	23, // 9: lgtm.link.v1.MergeBranch.folder_target:type_name -> lgtm.link.v1.FolderTarget
+	15, // 10: lgtm.link.v1.BranchMerged.merged:type_name -> lgtm.link.v1.MergeDone
+	3,  // 11: lgtm.link.v1.BranchMerged.refusal:type_name -> lgtm.link.v1.MergeRefusal
+	18, // 12: lgtm.link.v1.BranchLogSeen.log:type_name -> lgtm.link.v1.BranchLog
+	0,  // 13: lgtm.link.v1.BranchLogSeen.refusal:type_name -> lgtm.link.v1.FolderRefusal
+	19, // 14: lgtm.link.v1.BranchLog.commits:type_name -> lgtm.link.v1.BranchCommit
+	23, // 15: lgtm.link.v1.PushBranch.folder_target:type_name -> lgtm.link.v1.FolderTarget
+	25, // 16: lgtm.link.v1.PushCheckout.spec:type_name -> lgtm.link.v1.GitRemoteSpec
+	4,  // 17: lgtm.link.v1.PushBranchResult.failure_reason:type_name -> lgtm.link.v1.PushFailureReason
+	26, // 18: lgtm.link.v1.PushBranchResult.git_remote:type_name -> lgtm.link.v1.GitRemoteResult
+	19, // [19:19] is the sub-list for method output_type
+	19, // [19:19] is the sub-list for method input_type
+	19, // [19:19] is the sub-list for extension type_name
+	19, // [19:19] is the sub-list for extension extendee
+	0,  // [0:19] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_link_v1_folders_proto_init() }

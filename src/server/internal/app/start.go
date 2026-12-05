@@ -742,6 +742,9 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	})
 	tools.SetMockups(mockupService.CallTool)
 	streamService.SetReadAttachment(attachmentService.ReadForMachine)
+	// The mark of a folder attached before the mark existed is stored once, for the row that a
+	// command named (issue 1718).
+	streamService.SetAdoptAttachmentMark(projectService.AdoptAttachmentMark)
 	streamService.SetGetPushToken(func(ctx context.Context, tx *store.Tx, machineID string, request *linkv1.GetPushTokenRequest) (*linkv1.GetPushTokenResponse, error) {
 		if id := request.GetGitRemoteOperationId(); id != "" {
 			projectID, commandID, err := checkouts.RemoteCredentialsScope(ctx, tx, machineID, request.GetFolderId(), id)

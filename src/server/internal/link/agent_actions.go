@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/foldertarget"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
@@ -57,6 +58,8 @@ func agentCommandAction(command *linkv1.Command) (string, *linkv1.Command, error
 				RunMode:                 start.RunMode, TerminalId: copyOptionalString(start.TerminalId), WriterFence: start.WriterFence,
 				// A start of a change of run mode keeps the checkout (rule 5 of the interactive parity design).
 				KeepCheckout: start.KeepCheckout,
+				// The mark of the attached folder in which the start runs (issue 1718).
+				FolderTarget: foldertarget.Copy(start.GetFolderTarget()),
 			}},
 		}, nil
 	case *linkv1.Command_Prompt:

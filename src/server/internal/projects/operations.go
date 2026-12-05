@@ -18,6 +18,7 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/foldertarget"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
@@ -198,9 +199,21 @@ func (s *Service) startFolderOperation(ctx context.Context, tx *store.Tx, key st
 			OperationId: id, Name: request.requestedName, ExpectedRoot: root, UseWorkspace: workspace,
 		}}
 	} else {
-		command.Action = &linkv1.Command_LookAtFolder{LookAtFolder: &linkv1.LookAtFolder{
-			OperationId: id, Path: request.typedPath, SaveCheckout: request.kind == "add",
-		}}
+		look := &linkv1.LookAtFolder{OperationId: id, Path: request.typedPath, SaveCheckout: request.kind == "add"}
+		// A look at a folder that the server holds names its stored mark, so a folder that was
+		// replaced at the path is reported as changed and never takes the attachment (issue 1718).
+		var folderID string
+		var mark *string
+		err := tx.QueryRow(ctx, `
+SELECT id, attachment_mark FROM repository_folders WHERE machine_id = $1 AND resolved_path = $2 ORDER BY id LIMIT 1`,
+			request.machineID, request.typedPath).Scan(&folderID, &mark)
+		switch {
+		case err == nil:
+			look.Attached = foldertarget.Attached(folderID, mark)
+		case !errors.Is(err, pgx.ErrNoRows):
+			return nil, err
+		}
+		command.Action = &linkv1.Command_LookAtFolder{LookAtFolder: look}
 	}
 	commandID, err := s.commands.EnqueueCommand(ctx, tx, request.machineID, &command, folderCommandTTL)
 	if err != nil {

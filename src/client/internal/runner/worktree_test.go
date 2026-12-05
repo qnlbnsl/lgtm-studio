@@ -15,6 +15,8 @@ const worktreeRefused = linkv1.AgentReportReason_AGENT_REPORT_REASON_WORKTREE_RE
 
 type worktreeFixture struct {
 	git, lead, workspace, first, head string
+	// mark is the attachment mark of the lead's checkout (issue 1718).
+	mark string
 }
 
 func newWorktreeFixture(t *testing.T) worktreeFixture {
@@ -36,7 +38,23 @@ func newWorktreeFixture(t *testing.T) worktreeFixture {
 	f.first = f.run(t, f.lead, "rev-parse", "HEAD")
 	f.commit(t, "second")
 	f.head = f.run(t, f.lead, "rev-parse", "HEAD")
+	f.mark = attachForTest(t, f.lead)
 	return f
+}
+
+// attachForTest writes the attachment mark of the checkout at dir as an Add does, and returns it.
+func attachForTest(t *testing.T, dir string) string {
+	t.Helper()
+	facts, refusal := folders.Inspect(t.Context(), dir, "", folders.Look{Attach: true})
+	if !folders.ValidAttachmentMark(facts.GetAttachmentMark()) {
+		t.Fatalf("the Add of the checkout wrote no mark (refusal %s)", refusal)
+	}
+	return facts.GetAttachmentMark()
+}
+
+// attachedTarget names the attached folder with mark.
+func attachedTarget(mark string) *linkv1.FolderTarget {
+	return &linkv1.FolderTarget{Kind: linkv1.FolderTargetKind_FOLDER_TARGET_KIND_ATTACHED, AttachmentMark: &mark}
 }
 
 func (f worktreeFixture) run(t *testing.T, dir string, args ...string) string {
@@ -63,7 +81,8 @@ func (f worktreeFixture) commit(t *testing.T, message string) {
 
 func (f worktreeFixture) request(branch string) *linkv1.StartAgent {
 	first := f.first
-	return &linkv1.StartAgent{AgentId: "worker-1", ResolvedPath: f.lead, FirstCommit: &first, WorktreeBranch: &branch}
+	return &linkv1.StartAgent{AgentId: "worker-1", ResolvedPath: f.lead, FirstCommit: &first, WorktreeBranch: &branch,
+		FolderTarget: attachedTarget(f.mark)}
 }
 
 func (f worktreeFixture) openLead(t *testing.T) *folders.Reserved {
@@ -200,5 +219,47 @@ func TestSprint7WorktreeLeadChecks(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(f.workspace, worktreesFolder, "worker-1")); !os.IsNotExist(err) {
 		t.Fatal("a refused lead's checkout must leave no worktree")
+	}
+}
+
+// TestWorkerStartsFromItsLeadsWorktreeOnANewBranch holds issue 1718 for a lead in its own
+// worktree: the server's start of its worker names the lead's worktree as the source with a
+// worktree target, as the server's TestWorkersOfLeadInWorktree sends it, and the worker's worktree
+// is made on a new branch. A worktree target on a folder outside the client's folder of worktrees
+// is refused.
+func TestWorkerStartsFromItsLeadsWorktreeOnANewBranch(t *testing.T) {
+	f := newWorktreeFixture(t)
+	lead, reason := openWorktree(t.Context(), f.workspace, "lead-1", f.request("lead/one"))
+	if lead == nil {
+		t.Fatalf("the lead's worktree was refused, reason %d", reason)
+	}
+	leadPath := lead.Path
+	_ = lead.Dir.Close()
+
+	branch := "worker/one"
+	first := f.first
+	request := &linkv1.StartAgent{AgentId: "worker-1", ResolvedPath: leadPath, FirstCommit: &first, WorktreeBranch: &branch,
+		FolderTarget: &linkv1.FolderTarget{Kind: linkv1.FolderTargetKind_FOLDER_TARGET_KIND_WORKTREE}}
+	worker, reason, err := openAttachedWorktree(t.Context(), f.workspace, "worker-1", request, nil)
+	if worker == nil {
+		t.Fatalf("the worker's start from its lead's worktree was refused with %s and %v", reason, err)
+	}
+	defer worker.Dir.Close()
+	if worker.Branch == nil || *worker.Branch != branch {
+		t.Fatalf("the worker's worktree holds the branch %v, want %q", worker.Branch, branch)
+	}
+	if want := filepath.Join(f.workspace, worktreesFolder, "worker-1"); worker.Path != want {
+		t.Fatalf("the worker's worktree is at %q, want %q", worker.Path, want)
+	}
+
+	// The lead's own checkout is attached, not a worktree of the client, so a worktree target on it
+	// is refused.
+	request.ResolvedPath = f.lead
+	if refused, reason, err := openAttachedWorktree(t.Context(), f.workspace, "worker-2", request, nil); refused != nil ||
+		reason != linkv1.AgentReportReason_AGENT_REPORT_REASON_FOLDER_CHANGED || err == nil {
+		if refused != nil {
+			_ = refused.Dir.Close()
+		}
+		t.Fatalf("a worktree target outside the folder of worktrees gave %s with %v, want FOLDER_CHANGED", reason, err)
 	}
 }

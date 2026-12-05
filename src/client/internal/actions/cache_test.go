@@ -241,7 +241,7 @@ jobs:
 	var starts []time.Duration
 	for _, id := range []string{"018f0c11-1111-7111-8111-111111111112", "018f0c11-1111-7111-8111-111111111113"} {
 		recorded := newRecorder()
-		request := &linkv1.RunAction{RunId: id, CheckoutPath: repo, Commit: commit, File: file}
+		request := &linkv1.RunAction{FolderTarget: inWorktree(), RunId: id, CheckoutPath: repo, Commit: commit, File: file}
 		start := time.Now()
 		if got := runner.Run(request, recorded.emit); got != linkv1.CommandOutcome_COMMAND_OUTCOME_DONE {
 			t.Fatalf("The runner returned %s.", got)

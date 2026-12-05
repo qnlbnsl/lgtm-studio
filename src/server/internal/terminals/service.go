@@ -29,6 +29,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/api"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/auth"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/foldertarget"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machinecalls"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/publicerr"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/settings"
@@ -76,9 +77,11 @@ const (
 	sentenceInvalid     = "The request is not valid."
 	sentenceNoPlace     = "The place of the terminal was not found."
 	sentenceNoCheckout  = "The checkout was not found."
-	sentenceMachine     = "The machine could not run the terminal call."
-	sentenceStopping    = "The server is stopping."
-	sentenceSignIn      = "Sign in to continue."
+	// sentenceFolderChanged is the client's sentence for a folder that is not the attached one.
+	sentenceFolderChanged = "The folder at this path is not the folder that was attached."
+	sentenceMachine       = "The machine could not run the terminal call."
+	sentenceStopping      = "The server is stopping."
+	sentenceSignIn        = "Sign in to continue."
 )
 
 // The domain errors of a write, mapped to codes by publicError.
@@ -478,9 +481,19 @@ var (
 // terminal open, or asks again for one that is still starting.
 func (s *Service) start(ctx context.Context, id, cwd string, cols, rows uint32) (*lgtmv1.Terminal, error) {
 	var r record
+	var target *linkv1.FolderTarget
 	err := s.store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
 		var err error
-		r, err = readRecord(ctx, tx, id)
+		if r, err = readRecord(ctx, tx, id); err != nil {
+			return err
+		}
+		// The shell starts only in the folder that the call names, which the machine checks (issue
+		// 1718). A terminal of the machine opens in the machine's workspace.
+		if r.placeKind == "machine" {
+			target = foldertarget.Workspace()
+			return nil
+		}
+		target, err = foldertarget.ForPath(ctx, tx, r.machineID, cwd)
 		return err
 	})
 	switch {
@@ -497,7 +510,7 @@ func (s *Service) start(ctx context.Context, id, cwd string, cols, rows uint32) 
 		return s.terminalView(r), nil
 	}
 	call, reply, err := s.hub.Open(ctx, r.machineID, &linkv1.MachineCall{Kind: &linkv1.MachineCall_OpenTerminal{OpenTerminal: &linkv1.OpenTerminal{
-		TerminalId: id, Cwd: cwd, Cols: cols, Rows: rows}}})
+		TerminalId: id, Cwd: cwd, Cols: cols, Rows: rows, FolderTarget: target}}})
 	if err == nil && reply.GetError() != nil {
 		// The machine refused, so no shell runs: the terminal never was.
 		s.discard(t)
@@ -825,6 +838,10 @@ func machineError(failure *linkv1.CallError) error {
 	switch failure.GetKind() {
 	case linkv1.CallErrorKind_CALL_ERROR_KIND_NOT_FOUND:
 		return refuse(connect.CodeNotFound, sentenceNoCheckout)
+	case linkv1.CallErrorKind_CALL_ERROR_KIND_FOLDER_CHANGED:
+		// The folder at the path is not the one that was attached (issue 1718), which is apart from a
+		// checkout that is missing.
+		return refuse(connect.CodeFailedPrecondition, sentenceFolderChanged)
 	case linkv1.CallErrorKind_CALL_ERROR_KIND_BUSY:
 		return refuse(connect.CodeResourceExhausted, sentenceTooMany)
 	case linkv1.CallErrorKind_CALL_ERROR_KIND_UNSUPPORTED:

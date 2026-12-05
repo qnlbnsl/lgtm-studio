@@ -118,8 +118,11 @@ func testS1RepoWorkersOfWorktreeLead(t *testing.T) {
 
 	own := sprintNineAnswer(t, f.started(t, leadStart, "own"))
 	ownStart, start := f.startAgentOf(t, own.WorkerID)
+	// The source is the lead's worktree, which the start names as a worktree, not as the attached
+	// folder (issue 1718).
 	if start.GetWorktreeBranch() == "" || start.SharedClaimAgentId != nil ||
-		sprintSevenRealPath(t, start.GetResolvedPath()) != sprintSevenRealPath(t, worktree) {
+		sprintSevenRealPath(t, start.GetResolvedPath()) != sprintSevenRealPath(t, worktree) ||
+		start.GetFolderTarget().GetKind() != linkv1.FolderTargetKind_FOLDER_TARGET_KIND_WORKTREE {
 		t.Fatal("The worker without a branch did not start from its lead's worktree on a branch of its own.")
 	}
 	ownSeen := f.where(t, ownStart, "where.json")

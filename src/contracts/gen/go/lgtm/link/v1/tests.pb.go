@@ -1403,7 +1403,10 @@ type PackTestSource struct {
 	// The saved first commit. Absent for an unborn checkout.
 	FirstCommit *string `protobuf:"bytes,3,opt,name=first_commit,json=firstCommit,proto3,oneof" json:"first_commit,omitempty"`
 	// The branch to pack.
-	Branch        string `protobuf:"bytes,4,opt,name=branch,proto3" json:"branch,omitempty"`
+	Branch string `protobuf:"bytes,4,opt,name=branch,proto3" json:"branch,omitempty"`
+	// The saved checkout, which is an attached folder. The client packs no source from a folder that
+	// fails the check and reports TEST_JOB_FAULT_SOURCE_UNAVAILABLE. Issue 1718.
+	FolderTarget  *FolderTarget `protobuf:"bytes,5,opt,name=folder_target,json=folderTarget,proto3" json:"folder_target,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1464,6 +1467,13 @@ func (x *PackTestSource) GetBranch() string {
 		return x.Branch
 	}
 	return ""
+}
+
+func (x *PackTestSource) GetFolderTarget() *FolderTarget {
+	if x != nil {
+		return x.FolderTarget
+	}
+	return nil
 }
 
 // TestsListed reports one page of the items of a suite.
@@ -1903,7 +1913,7 @@ var File_lgtm_link_v1_tests_proto protoreflect.FileDescriptor
 
 const file_lgtm_link_v1_tests_proto_rawDesc = "" +
 	"\n" +
-	"\x18lgtm/link/v1/tests.proto\x12\flgtm.link.v1\"I\n" +
+	"\x18lgtm/link/v1/tests.proto\x12\flgtm.link.v1\x1a\x18lgtm/link/v1/serve.proto\"I\n" +
 	"\bTestTool\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1d\n" +
 	"\aversion\x18\x02 \x01(\tH\x00R\aversion\x88\x01\x01B\n" +
@@ -1996,12 +2006,13 @@ const file_lgtm_link_v1_tests_proto_rawDesc = "" +
 	"\x04item\x18\x01 \x01(\tR\x04item\x12/\n" +
 	"\x13budget_milliseconds\x18\x02 \x01(\rR\x12budgetMilliseconds\"$\n" +
 	"\vStopTestJob\x12\x15\n" +
-	"\x06job_id\x18\x01 \x01(\tR\x05jobId\"\x9d\x01\n" +
+	"\x06job_id\x18\x01 \x01(\tR\x05jobId\"\xde\x01\n" +
 	"\x0ePackTestSource\x12\x15\n" +
 	"\x06run_id\x18\x01 \x01(\tR\x05runId\x12#\n" +
 	"\rresolved_path\x18\x02 \x01(\tR\fresolvedPath\x12&\n" +
 	"\ffirst_commit\x18\x03 \x01(\tH\x00R\vfirstCommit\x88\x01\x01\x12\x16\n" +
-	"\x06branch\x18\x04 \x01(\tR\x06branchB\x0f\n" +
+	"\x06branch\x18\x04 \x01(\tR\x06branch\x12?\n" +
+	"\rfolder_target\x18\x05 \x01(\v2\x1a.lgtm.link.v1.FolderTargetR\ffolderTargetB\x0f\n" +
 	"\r_first_commit\"\xf7\x01\n" +
 	"\vTestsListed\x12\x15\n" +
 	"\x06job_id\x18\x01 \x01(\tR\x05jobId\x12\x12\n" +
@@ -2100,6 +2111,7 @@ var file_lgtm_link_v1_tests_proto_goTypes = []any{
 	(*TestItemResult)(nil),        // 21: lgtm.link.v1.TestItemResult
 	(*TestPartEnded)(nil),         // 22: lgtm.link.v1.TestPartEnded
 	(*TestSourcePacked)(nil),      // 23: lgtm.link.v1.TestSourcePacked
+	(*FolderTarget)(nil),          // 24: lgtm.link.v1.FolderTarget
 }
 var file_lgtm_link_v1_tests_proto_depIdxs = []int32{
 	3,  // 0: lgtm.link.v1.TestToolsFound.tools:type_name -> lgtm.link.v1.TestTool
@@ -2109,17 +2121,18 @@ var file_lgtm_link_v1_tests_proto_depIdxs = []int32{
 	6,  // 4: lgtm.link.v1.GetTestSourceResponse.header:type_name -> lgtm.link.v1.TestSourceHeader
 	0,  // 5: lgtm.link.v1.ListTests.scope:type_name -> lgtm.link.v1.TestScope
 	16, // 6: lgtm.link.v1.RunTestPart.exceptions:type_name -> lgtm.link.v1.TestBudgetException
-	2,  // 7: lgtm.link.v1.TestsListed.fault:type_name -> lgtm.link.v1.TestJobFault
-	21, // 8: lgtm.link.v1.TestResults.results:type_name -> lgtm.link.v1.TestItemResult
-	1,  // 9: lgtm.link.v1.TestItemResult.outcome:type_name -> lgtm.link.v1.TestItemOutcome
-	2,  // 10: lgtm.link.v1.TestPartEnded.fault:type_name -> lgtm.link.v1.TestJobFault
-	13, // 11: lgtm.link.v1.TestSourcePacked.source:type_name -> lgtm.link.v1.TestSource
-	2,  // 12: lgtm.link.v1.TestSourcePacked.fault:type_name -> lgtm.link.v1.TestJobFault
-	13, // [13:13] is the sub-list for method output_type
-	13, // [13:13] is the sub-list for method input_type
-	13, // [13:13] is the sub-list for extension type_name
-	13, // [13:13] is the sub-list for extension extendee
-	0,  // [0:13] is the sub-list for field type_name
+	24, // 7: lgtm.link.v1.PackTestSource.folder_target:type_name -> lgtm.link.v1.FolderTarget
+	2,  // 8: lgtm.link.v1.TestsListed.fault:type_name -> lgtm.link.v1.TestJobFault
+	21, // 9: lgtm.link.v1.TestResults.results:type_name -> lgtm.link.v1.TestItemResult
+	1,  // 10: lgtm.link.v1.TestItemResult.outcome:type_name -> lgtm.link.v1.TestItemOutcome
+	2,  // 11: lgtm.link.v1.TestPartEnded.fault:type_name -> lgtm.link.v1.TestJobFault
+	13, // 12: lgtm.link.v1.TestSourcePacked.source:type_name -> lgtm.link.v1.TestSource
+	2,  // 13: lgtm.link.v1.TestSourcePacked.fault:type_name -> lgtm.link.v1.TestJobFault
+	14, // [14:14] is the sub-list for method output_type
+	14, // [14:14] is the sub-list for method input_type
+	14, // [14:14] is the sub-list for extension type_name
+	14, // [14:14] is the sub-list for extension extendee
+	0,  // [0:14] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_link_v1_tests_proto_init() }
@@ -2127,6 +2140,7 @@ func file_lgtm_link_v1_tests_proto_init() {
 	if File_lgtm_link_v1_tests_proto != nil {
 		return
 	}
+	file_lgtm_link_v1_serve_proto_init()
 	file_lgtm_link_v1_tests_proto_msgTypes[0].OneofWrappers = []any{}
 	file_lgtm_link_v1_tests_proto_msgTypes[3].OneofWrappers = []any{
 		(*TestSourceHeader_Agent)(nil),

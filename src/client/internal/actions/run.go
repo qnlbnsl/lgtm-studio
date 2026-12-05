@@ -23,6 +23,7 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/folders"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
@@ -94,6 +95,9 @@ type Options struct {
 	// Check resolves the checkout of a run, which must be a checkout that the client knows. Nil
 	// takes an absolute folder as it is.
 	Check func(ctx context.Context, path string) (string, error)
+	// Adopt offers the mark of an attached folder that the server holds without one, and returns nil
+	// when the server accepted it (issue 1718). Nil refuses such a folder.
+	Adopt folders.Adopt
 	// Token returns GITHUB_TOKEN for the registered folder: the token of the account that pushes.
 	// Nil, or an empty token, leaves the secret empty.
 	Token func(ctx context.Context, folderID string) (string, error)
@@ -266,7 +270,9 @@ func (r *Runner) Run(request *linkv1.RunAction, emit Emit) linkv1.CommandOutcome
 	}
 	r.current = current
 	r.mu.Unlock()
-	if err := r.saveRecord(&record{RunID: id, Main: main, Worktree: current.worktree, Scratch: current.scratch}); err != nil {
+	// The record names the checkout only after the run checked it, so that the cleanup of a refused
+	// run runs no Git there (issue 1718).
+	if err := r.saveRecord(&record{RunID: id, Worktree: current.worktree, Scratch: current.scratch}); err != nil {
 		r.logger.Warn("action_record_failed", "run_id", id, "message", err.Error())
 	}
 	r.wait.Add(1)
@@ -494,6 +500,9 @@ type run struct {
 	worktree string
 	events   *queue
 	request  *linkv1.RunAction
+	// verified is set when the check of the command's folder target passed. Only then is main the
+	// run's repository, in which its worktree is made and removed (issue 1718).
+	verified bool
 
 	mu        sync.Mutex
 	cancelled bool
@@ -555,12 +564,17 @@ func (c *run) execute() {
 		}
 	}()
 	ended := c.runAll()
-	r.removeWorktree(c.main, c.worktree)
+	// A refused run runs no Git in the folder that it refused.
+	main := ""
+	if c.verified {
+		main = c.main
+	}
+	r.removeWorktree(main, c.worktree)
 	_ = os.RemoveAll(c.scratch)
 	// The end is kept in the record before it is reported, so that a stop between the two does not
 	// lose it.
 	data, _ := proto.Marshal(ended)
-	_ = r.saveRecord(&record{RunID: c.id, Main: c.main, Worktree: c.worktree, Scratch: c.scratch, Ended: data})
+	_ = r.saveRecord(&record{RunID: c.id, Main: main, Worktree: c.worktree, Scratch: c.scratch, Ended: data})
 	c.events.close()
 	<-emitted
 	r.mu.Lock()
@@ -582,6 +596,15 @@ func (c *run) runAll() *linkv1.ActionRunEnded {
 	errored := func(reason string) *linkv1.ActionRunEnded { return ended(linkv1.RunState_RUN_STATE_ERRORED, reason) }
 	if c.isCancelled() {
 		return ended(linkv1.RunState_RUN_STATE_CANCELLED, reasonCancelled)
+	}
+	// The run's worktree is made only from the folder that the command names (issue 1718). A
+	// mark that the check takes for a folder held without one is accepted by the server first.
+	if err := folders.CheckTarget(r.ctx, c.request.GetCheckoutPath(), c.request.GetFolderTarget(), r.opts.Adopt); err != nil {
+		return errored(err.Error())
+	}
+	c.verified = true
+	if err := r.saveRecord(&record{RunID: c.id, Main: c.main, Worktree: c.worktree, Scratch: c.scratch}); err != nil {
+		r.logger.Warn("action_record_failed", "run_id", c.id, "message", err.Error())
 	}
 	parent := filepath.Join(r.opts.Workspace, worktreesFolder)
 	if r.opts.Workspace == "" || !filepath.IsAbs(r.opts.Workspace) {

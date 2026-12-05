@@ -84,7 +84,7 @@ func runCompatibility(t *testing.T, program, workspace, checkout, commit string)
 	t.Helper()
 	runner := newTestRunner(t, program, workspace, time.Minute)
 	recorded := newRecorder()
-	req := &linkv1.RunAction{RunId: compatibilityRun, CheckoutPath: checkout, File: compatibilityFile, Commit: commit, Branch: "main"}
+	req := &linkv1.RunAction{FolderTarget: inWorktree(), RunId: compatibilityRun, CheckoutPath: checkout, File: compatibilityFile, Commit: commit, Branch: "main"}
 	if got := runner.Run(req, recorded.emit); got != linkv1.CommandOutcome_COMMAND_OUTCOME_DONE {
 		t.Fatalf("run outcome = %s", got)
 	}
@@ -120,7 +120,7 @@ func TestCompatibilityEventCarriesTypedInputs(t *testing.T) {
 		scratch: t.TempDir(),
 		branch:  "main",
 		commit:  strings.Repeat("1", 40),
-		request: &linkv1.RunAction{EventName: "workflow_dispatch", Attempt: 2,
+		request: &linkv1.RunAction{FolderTarget: inWorktree(), EventName: "workflow_dispatch", Attempt: 2,
 			EventPayload: []byte(`{"inputs":{"publish":true,"count":3}}`)},
 	}
 	event, payload, args, err := c.event(workflow)
@@ -174,7 +174,7 @@ exit 1
 		return "fixture-token", nil
 	}
 	recorded := newRecorder()
-	req := &linkv1.RunAction{RunId: compatibilityRun, CheckoutPath: checkout, File: compatibilityFile,
+	req := &linkv1.RunAction{FolderTarget: inWorktree(), RunId: compatibilityRun, CheckoutPath: checkout, File: compatibilityFile,
 		Commit: commit, Branch: "main", FolderId: folder, EventName: "push"}
 	if got := runner.Run(req, recorded.emit); got != linkv1.CommandOutcome_COMMAND_OUTCOME_DONE {
 		t.Fatalf("run outcome = %s", got)

@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/foldertarget"
 )
 
 // CommandFileLabels sends every label on files of a repository to a machine that holds a folder of
@@ -34,7 +35,7 @@ func labelsCommandAction(command *linkv1.Command) (string, *linkv1.Command, bool
 		return "", nil, false
 	}
 	clean := &linkv1.FileLabels{FolderId: labels.GetFolderId(), Revision: labels.GetRevision(), CheckoutPath: checkout,
-		Paths: make([]*linkv1.LabeledPath, 0, len(labels.GetPaths()))}
+		Paths: make([]*linkv1.LabeledPath, 0, len(labels.GetPaths())), FolderTarget: foldertarget.Copy(labels.GetFolderTarget())}
 	for _, labelled := range labels.GetPaths() {
 		switch labelled.GetLabel() {
 		case linkv1.FileLabel_FILE_LABEL_PERSONAL, linkv1.FileLabel_FILE_LABEL_SCRATCH:

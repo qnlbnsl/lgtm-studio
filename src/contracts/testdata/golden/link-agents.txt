@@ -34,6 +34,7 @@ message lgtm.link.v1.StartAgent
   25 terminal_id string optional
   26 writer_fence uint64
   27 keep_checkout bool
+  28 folder_target lgtm.link.v1.FolderTarget
   reserved 10-10
   reserved offers_tools
 message lgtm.link.v1.Prompt

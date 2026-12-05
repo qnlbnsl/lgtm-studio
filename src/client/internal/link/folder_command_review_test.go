@@ -174,6 +174,10 @@ func TestFolderCommandInspectsCheckoutWithDefaultReader(t *testing.T) {
 			Remote: proto.String(origin), Clean: false, CurrentCommit: proto.String(current),
 		}}
 		result, report := nextFolderResult(t, leg, cmd)
+		// An inspection that saves nothing writes no attachment mark (issue 1718).
+		if _, err := os.Lstat(filepath.Join(root, ".git", "lgtm-attachment")); !os.IsNotExist(err) {
+			t.Fatal("the inspection wrote an attachment mark")
+		}
 		requireFolderCommandResult(t, result, cmd, commandDone, 1)
 		requireFolderWireReport(t, leg, cmd, report, 1, want)
 		requireFolderDiskReport(t, disk, cmd, 1, want)

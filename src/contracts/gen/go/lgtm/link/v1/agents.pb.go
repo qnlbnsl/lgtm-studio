@@ -1208,7 +1208,7 @@ func (x *HeldAgentStart) GetOpenRequests() []uint64 {
 // Open the exact saved checkout. Check its working-tree root and first commit and launch in the
 // same opened directory. For an unborn checkout compare an absent commit to an absent commit.
 // Refuse with FOLDER_MISSING when the checkout is absent. Refuse with FOLDER_CHANGED for a
-// redirected root, a different first commit or an existing claim on the same physical checkout.
+// redirected root, a different first commit, a different attachment mark or an existing claim on the same physical checkout.
 // From revision 4, an existing claim of the agent named by shared_claim_agent_id is accepted, and
 // the start shares that claim. Any other claim is still refused. Aliases share the claim. Keep that claim through process-group exit and until release
 // confirmation is buffered. Serialize spawn with durable refusal.
@@ -1292,7 +1292,13 @@ type StartAgent struct {
 	// restores the earlier mode. The client saves the decision before it admits the start, and the
 	// start's release keeps the checkout as it is, after a failed start too. The interactive parity
 	// design, rule 5.
-	KeepCheckout  bool `protobuf:"varint,27,opt,name=keep_checkout,json=keepCheckout,proto3" json:"keep_checkout,omitempty"`
+	KeepCheckout bool `protobuf:"varint,27,opt,name=keep_checkout,json=keepCheckout,proto3" json:"keep_checkout,omitempty"`
+	// The folder at resolved_path: the attached folder, or an agent's worktree that the client made.
+	// With worktree_branch it is the lead's attached folder, from which the new worktree is made only
+	// after the check. The client refuses a start whose target fails its check with
+	// AGENT_REPORT_REASON_FOLDER_CHANGED and the error message "The folder at this path is not the
+	// folder that was attached." Issue 1718.
+	FolderTarget  *FolderTarget `protobuf:"bytes,28,opt,name=folder_target,json=folderTarget,proto3" json:"folder_target,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1507,6 +1513,13 @@ func (x *StartAgent) GetKeepCheckout() bool {
 		return x.KeepCheckout
 	}
 	return false
+}
+
+func (x *StartAgent) GetFolderTarget() *FolderTarget {
+	if x != nil {
+		return x.FolderTarget
+	}
+	return nil
 }
 
 // AgentTerminalReport says what an agent's interactive keeper holds. The keeper sends one when the
@@ -4103,8 +4116,7 @@ const file_lgtm_link_v1_agents_proto_rawDesc = "" +
 	"\x06run_id\x18\x03 \x01(\tR\x05runId\x12#\n" +
 	"\rprocess_alive\x18\x04 \x01(\bR\fprocessAlive\x12\x12\n" +
 	"\x04kept\x18\x05 \x01(\bR\x04kept\x12#\n" +
-	"\ropen_requests\x18\x06 \x03(\x04R\fopenRequests\"\xc4\n" +
-	"\n" +
+	"\ropen_requests\x18\x06 \x03(\x04R\fopenRequests\"\x85\v\n" +
 	"\n" +
 	"StartAgent\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x18\n" +
@@ -4136,7 +4148,8 @@ const file_lgtm_link_v1_agents_proto_rawDesc = "" +
 	"R\n" +
 	"terminalId\x88\x01\x01\x12!\n" +
 	"\fwriter_fence\x18\x1a \x01(\x04R\vwriterFence\x12#\n" +
-	"\rkeep_checkout\x18\x1b \x01(\bR\fkeepCheckoutB\x0f\n" +
+	"\rkeep_checkout\x18\x1b \x01(\bR\fkeepCheckout\x12?\n" +
+	"\rfolder_target\x18\x1c \x01(\v2\x1a.lgtm.link.v1.FolderTargetR\ffolderTargetB\x0f\n" +
 	"\r_first_commitB\v\n" +
 	"\t_model_idB\f\n" +
 	"\n" +
@@ -4531,8 +4544,9 @@ var file_lgtm_link_v1_agents_proto_goTypes = []any{
 	(*TurnEnded)(nil),              // 42: lgtm.link.v1.TurnEnded
 	(*AgentEnded)(nil),             // 43: lgtm.link.v1.AgentEnded
 	(*GitIdentity)(nil),            // 44: lgtm.link.v1.GitIdentity
-	(*AccountUsageObserved)(nil),   // 45: lgtm.link.v1.AccountUsageObserved
-	(*TurnModelUsage)(nil),         // 46: lgtm.link.v1.TurnModelUsage
+	(*FolderTarget)(nil),           // 45: lgtm.link.v1.FolderTarget
+	(*AccountUsageObserved)(nil),   // 46: lgtm.link.v1.AccountUsageObserved
+	(*TurnModelUsage)(nil),         // 47: lgtm.link.v1.TurnModelUsage
 }
 var file_lgtm_link_v1_agents_proto_depIdxs = []int32{
 	15, // 0: lgtm.link.v1.AgentStarts.starts:type_name -> lgtm.link.v1.HeldAgentStart
@@ -4540,37 +4554,38 @@ var file_lgtm_link_v1_agents_proto_depIdxs = []int32{
 	2,  // 2: lgtm.link.v1.StartAgent.tool_set:type_name -> lgtm.link.v1.AgentToolSet
 	44, // 3: lgtm.link.v1.StartAgent.git_identity:type_name -> lgtm.link.v1.GitIdentity
 	0,  // 4: lgtm.link.v1.StartAgent.run_mode:type_name -> lgtm.link.v1.AgentRunMode
-	1,  // 5: lgtm.link.v1.AgentTerminalReport.state:type_name -> lgtm.link.v1.AgentTerminalState
-	19, // 6: lgtm.link.v1.Prompt.attachments:type_name -> lgtm.link.v1.MessageAttachment
-	3,  // 7: lgtm.link.v1.MessageAttachment.kind:type_name -> lgtm.link.v1.AttachmentKind
-	19, // 8: lgtm.link.v1.Steer.attachments:type_name -> lgtm.link.v1.MessageAttachment
-	4,  // 9: lgtm.link.v1.MessageDelivered.outcome:type_name -> lgtm.link.v1.MessageDeliveryOutcome
-	5,  // 10: lgtm.link.v1.AgentIdleClose.outcome:type_name -> lgtm.link.v1.IdleCloseOutcome
-	31, // 11: lgtm.link.v1.HarnessDescribed.description:type_name -> lgtm.link.v1.HarnessDescription
-	6,  // 12: lgtm.link.v1.HarnessDescribed.failure:type_name -> lgtm.link.v1.HarnessDescriptionFailure
-	32, // 13: lgtm.link.v1.HarnessDescription.modes:type_name -> lgtm.link.v1.HarnessOption
-	32, // 14: lgtm.link.v1.HarnessDescription.default_model_efforts:type_name -> lgtm.link.v1.HarnessOption
-	33, // 15: lgtm.link.v1.HarnessDescription.models:type_name -> lgtm.link.v1.HarnessModel
-	45, // 16: lgtm.link.v1.HarnessDescription.account_usage:type_name -> lgtm.link.v1.AccountUsageObserved
-	32, // 17: lgtm.link.v1.HarnessModel.efforts:type_name -> lgtm.link.v1.HarnessOption
-	35, // 18: lgtm.link.v1.AgentStarted.repository_file:type_name -> lgtm.link.v1.RepositoryFile
-	11, // 19: lgtm.link.v1.AgentStartFailed.reason:type_name -> lgtm.link.v1.AgentReportReason
-	8,  // 20: lgtm.link.v1.ThreadOutput.kind:type_name -> lgtm.link.v1.ThreadOutputKind
-	38, // 21: lgtm.link.v1.ThreadOutput.text:type_name -> lgtm.link.v1.OutputText
-	39, // 22: lgtm.link.v1.ThreadOutput.tool:type_name -> lgtm.link.v1.OutputTool
-	41, // 23: lgtm.link.v1.ThreadOutput.note:type_name -> lgtm.link.v1.OutputNote
-	40, // 24: lgtm.link.v1.ThreadOutput.tool_output:type_name -> lgtm.link.v1.OutputToolOutput
-	13, // 25: lgtm.link.v1.OutputTool.status:type_name -> lgtm.link.v1.ToolStatus
-	7,  // 26: lgtm.link.v1.OutputTool.kind:type_name -> lgtm.link.v1.ToolKind
-	9,  // 27: lgtm.link.v1.OutputNote.kind:type_name -> lgtm.link.v1.OutputNoteKind
-	10, // 28: lgtm.link.v1.TurnEnded.outcome:type_name -> lgtm.link.v1.TurnOutcome
-	46, // 29: lgtm.link.v1.TurnEnded.usage:type_name -> lgtm.link.v1.TurnModelUsage
-	11, // 30: lgtm.link.v1.AgentEnded.reason:type_name -> lgtm.link.v1.AgentReportReason
-	31, // [31:31] is the sub-list for method output_type
-	31, // [31:31] is the sub-list for method input_type
-	31, // [31:31] is the sub-list for extension type_name
-	31, // [31:31] is the sub-list for extension extendee
-	0,  // [0:31] is the sub-list for field type_name
+	45, // 5: lgtm.link.v1.StartAgent.folder_target:type_name -> lgtm.link.v1.FolderTarget
+	1,  // 6: lgtm.link.v1.AgentTerminalReport.state:type_name -> lgtm.link.v1.AgentTerminalState
+	19, // 7: lgtm.link.v1.Prompt.attachments:type_name -> lgtm.link.v1.MessageAttachment
+	3,  // 8: lgtm.link.v1.MessageAttachment.kind:type_name -> lgtm.link.v1.AttachmentKind
+	19, // 9: lgtm.link.v1.Steer.attachments:type_name -> lgtm.link.v1.MessageAttachment
+	4,  // 10: lgtm.link.v1.MessageDelivered.outcome:type_name -> lgtm.link.v1.MessageDeliveryOutcome
+	5,  // 11: lgtm.link.v1.AgentIdleClose.outcome:type_name -> lgtm.link.v1.IdleCloseOutcome
+	31, // 12: lgtm.link.v1.HarnessDescribed.description:type_name -> lgtm.link.v1.HarnessDescription
+	6,  // 13: lgtm.link.v1.HarnessDescribed.failure:type_name -> lgtm.link.v1.HarnessDescriptionFailure
+	32, // 14: lgtm.link.v1.HarnessDescription.modes:type_name -> lgtm.link.v1.HarnessOption
+	32, // 15: lgtm.link.v1.HarnessDescription.default_model_efforts:type_name -> lgtm.link.v1.HarnessOption
+	33, // 16: lgtm.link.v1.HarnessDescription.models:type_name -> lgtm.link.v1.HarnessModel
+	46, // 17: lgtm.link.v1.HarnessDescription.account_usage:type_name -> lgtm.link.v1.AccountUsageObserved
+	32, // 18: lgtm.link.v1.HarnessModel.efforts:type_name -> lgtm.link.v1.HarnessOption
+	35, // 19: lgtm.link.v1.AgentStarted.repository_file:type_name -> lgtm.link.v1.RepositoryFile
+	11, // 20: lgtm.link.v1.AgentStartFailed.reason:type_name -> lgtm.link.v1.AgentReportReason
+	8,  // 21: lgtm.link.v1.ThreadOutput.kind:type_name -> lgtm.link.v1.ThreadOutputKind
+	38, // 22: lgtm.link.v1.ThreadOutput.text:type_name -> lgtm.link.v1.OutputText
+	39, // 23: lgtm.link.v1.ThreadOutput.tool:type_name -> lgtm.link.v1.OutputTool
+	41, // 24: lgtm.link.v1.ThreadOutput.note:type_name -> lgtm.link.v1.OutputNote
+	40, // 25: lgtm.link.v1.ThreadOutput.tool_output:type_name -> lgtm.link.v1.OutputToolOutput
+	13, // 26: lgtm.link.v1.OutputTool.status:type_name -> lgtm.link.v1.ToolStatus
+	7,  // 27: lgtm.link.v1.OutputTool.kind:type_name -> lgtm.link.v1.ToolKind
+	9,  // 28: lgtm.link.v1.OutputNote.kind:type_name -> lgtm.link.v1.OutputNoteKind
+	10, // 29: lgtm.link.v1.TurnEnded.outcome:type_name -> lgtm.link.v1.TurnOutcome
+	47, // 30: lgtm.link.v1.TurnEnded.usage:type_name -> lgtm.link.v1.TurnModelUsage
+	11, // 31: lgtm.link.v1.AgentEnded.reason:type_name -> lgtm.link.v1.AgentReportReason
+	32, // [32:32] is the sub-list for method output_type
+	32, // [32:32] is the sub-list for method input_type
+	32, // [32:32] is the sub-list for extension type_name
+	32, // [32:32] is the sub-list for extension extendee
+	0,  // [0:32] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_link_v1_agents_proto_init() }

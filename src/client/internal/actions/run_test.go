@@ -152,7 +152,7 @@ func TestPinnedActFixture(t *testing.T) {
 	r := newTestRunner(t, program, workspace, time.Minute)
 	rec := newRecorder()
 	const id = "11111111-2222-4333-8444-555555555555"
-	outcome := r.Run(&linkv1.RunAction{RunId: id, CheckoutPath: repo, Commit: commit, File: ".github/workflows/check.yml", Branch: "feature/x"}, rec.emit)
+	outcome := r.Run(&linkv1.RunAction{FolderTarget: inWorktree(), RunId: id, CheckoutPath: repo, Commit: commit, File: ".github/workflows/check.yml", Branch: "feature/x"}, rec.emit)
 	if outcome != linkv1.CommandOutcome_COMMAND_OUTCOME_DONE {
 		t.Fatalf("outcome = %v, want done", outcome)
 	}
@@ -218,7 +218,7 @@ func TestPinnedActFailuresAndRefusal(t *testing.T) {
 	r := newTestRunner(t, program, workspace, time.Minute)
 	rec := newRecorder()
 	const id = "21111111-2222-4333-8444-555555555555"
-	r.Run(&linkv1.RunAction{RunId: id, CheckoutPath: repo, Commit: commit, File: ".github/workflows/edge.yml", Branch: "main"}, rec.emit)
+	r.Run(&linkv1.RunAction{FolderTarget: inWorktree(), RunId: id, CheckoutPath: repo, Commit: commit, File: ".github/workflows/edge.yml", Branch: "main"}, rec.emit)
 	ended := rec.wait(t, 90*time.Second)
 	if ended.GetOutcome() != linkv1.RunState_RUN_STATE_FAILED || !strings.Contains(ended.GetReason(), "services") {
 		t.Fatalf("end = %v, want failed naming services", ended)
@@ -252,7 +252,7 @@ func TestPinnedActCancellation(t *testing.T) {
 	r := newTestRunner(t, program, workspace, time.Minute)
 	rec := newRecorder()
 	const id = "31111111-2222-4333-8444-555555555555"
-	r.Run(&linkv1.RunAction{RunId: id, CheckoutPath: repo, Commit: commit, File: ".github/workflows/slow.yml"}, rec.emit)
+	r.Run(&linkv1.RunAction{FolderTarget: inWorktree(), RunId: id, CheckoutPath: repo, Commit: commit, File: ".github/workflows/slow.yml"}, rec.emit)
 	waitFor(t, func() bool { return len(runProcesses(id)) >= 3 }, "the step's processes did not start")
 	if outcome := r.Cancel(&linkv1.CancelActionRun{RunId: id}); outcome != linkv1.CommandOutcome_COMMAND_OUTCOME_DONE {
 		t.Fatalf("cancel = %v", outcome)
@@ -278,7 +278,7 @@ func TestPinnedActTimeLimit(t *testing.T) {
 	rec := newRecorder()
 	const id = "41111111-2222-4333-8444-555555555555"
 	begun := time.Now()
-	r.Run(&linkv1.RunAction{RunId: id, CheckoutPath: repo, Commit: commit, File: ".github/workflows/slow.yml"}, rec.emit)
+	r.Run(&linkv1.RunAction{FolderTarget: inWorktree(), RunId: id, CheckoutPath: repo, Commit: commit, File: ".github/workflows/slow.yml"}, rec.emit)
 	ended := rec.wait(t, 30*time.Second)
 	if ended.GetOutcome() != linkv1.RunState_RUN_STATE_FAILED || ended.GetReason() != "The job slow ran longer than its limit of 10 minutes." {
 		t.Fatalf("end = %v", ended)
@@ -303,7 +303,7 @@ func TestRunRefusesWithoutThePinnedRunner(t *testing.T) {
 			t.Fatal(err)
 		}
 		rec := newRecorder()
-		outcome := r.Run(&linkv1.RunAction{RunId: testRunID, CheckoutPath: folder, Commit: strings.Repeat("a", 40), File: ".github/workflows/a.yml"}, rec.emit)
+		outcome := r.Run(&linkv1.RunAction{FolderTarget: inWorktree(), RunId: testRunID, CheckoutPath: folder, Commit: strings.Repeat("a", 40), File: ".github/workflows/a.yml"}, rec.emit)
 		if outcome != linkv1.CommandOutcome_COMMAND_OUTCOME_FAILED {
 			t.Errorf("%s: outcome = %v, want failed", program, outcome)
 		}

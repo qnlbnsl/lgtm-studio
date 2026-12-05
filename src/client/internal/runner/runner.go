@@ -40,6 +40,8 @@ type Runtime struct {
 	Tools ToolCaller
 	// KeeperTaken is the link's value for Options.KeeperTaken.
 	KeeperTaken KeeperTakenStore
+	// Adopt is the link's value for Options.Adopt.
+	Adopt folders.Adopt
 }
 
 // Options supplies the process, screening and numbering boundaries.
@@ -57,7 +59,10 @@ type Options struct {
 	Filter          OutputFilter
 	RunID           string
 	// Emit tries one append. It calls CommitRelease for cleanup reports.
-	Emit           func(context.Context, *linkv1.Event) (uint64, error)
+	Emit func(context.Context, *linkv1.Event) (uint64, error)
+	// Adopt offers the mark of an attached folder that the server holds without one, and returns
+	// nil when the server accepted it (issue 1718). Nil refuses such a folder.
+	Adopt          folders.Adopt
 	SpaceAvailable func() <-chan struct{}
 	// KeeperTaken keeps the keeper's sequence of each report that Emit numbered, in the same
 	// write. Without it, the client keeps the sequence in a file beside the start's journal.
@@ -237,6 +242,9 @@ type lead struct {
 	dispatchOrder  uint64 // Highest server dispatch revision admitted for this start.
 	// accountRefusal is the adapter diagnostic from the start's account check. Only runStart uses it.
 	accountRefusal string
+	// folderRefusal is the error message of a start that prepareStart refused because the folder
+	// at its path is not the attached folder (issue 1718). Only runStart uses it.
+	folderRefusal string
 	// instructions are the start's composed role instructions, fetched before its session opens.
 	instructions string
 	// worktree says that the start holds its agent's place and asked for a worktree of its own,
@@ -596,7 +604,7 @@ func (r *Runner) runStart(ctx context.Context, l *lead, request *linkv1.StartAge
 		return actionExpired, nil
 	}
 	if reason != startPrepared {
-		return r.finishStartup(ctx, l, reason)
+		return r.finishStartupReport(ctx, l, reason, l.folderRefusal)
 	}
 	// A start of a covered harness gets its harness folder and the token of its sign-in first, so
 	// that the check of its account already uses the sign-in (harness_home.go).
@@ -701,12 +709,21 @@ func (r *Runner) runStart(ctx context.Context, l *lead, request *linkv1.StartAge
 	return actionDone, nil
 }
 
+// refusalSentence is the error message of a start that the check of its folder refused.
+func refusalSentence(err error) string {
+	if err == nil {
+		return ""
+	}
+	return err.Error()
+}
+
 // startPrepared is internal and is never written to the journal or sent on the link.
 const startPrepared linkv1.AgentReportReason = -1
 
 func (r *Runner) prepareStart(ctx context.Context, l *lead, request *linkv1.StartAgent, canStart func() bool) linkv1.AgentReportReason {
 	reason := reasonOther
 	var checkout *folders.Reserved
+	l.folderRefusal = ""
 	_, _, isolated := r.opts.Isolation.startIsolation(request)
 	switch {
 	case !l.held:
@@ -723,9 +740,14 @@ func (r *Runner) prepareStart(ctx context.Context, l *lead, request *linkv1.Star
 		request.FirstCommit != nil && !r.safeKey(*request.FirstCommit, 128):
 		reason = reasonChanged
 	case request.WorktreeBranch != nil:
-		checkout, reason = openWorktree(ctx, r.opts.Workspace, l.agent, request)
+		var err error
+		checkout, reason, err = openAttachedWorktree(ctx, r.opts.Workspace, l.agent, request, r.opts.Adopt)
+		l.folderRefusal = refusalSentence(err)
 	default:
-		checkout, reason = folders.OpenReserved(ctx, request.ResolvedPath, request.FirstCommit)
+		// The folder at the path must be the folder that the start's target names (issue 1718).
+		var err error
+		checkout, reason, err = folders.OpenAttached(ctx, request.ResolvedPath, request.FirstCommit, request.GetFolderTarget(), r.opts.Adopt)
+		l.folderRefusal = refusalSentence(err)
 	}
 	if checkout != nil && checkout.Branch != nil && !r.safeKey(*checkout.Branch, 1024) {
 		_ = checkout.Dir.Close()

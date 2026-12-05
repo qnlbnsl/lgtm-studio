@@ -13,6 +13,7 @@ import (
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/actions"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/checkout"
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/folders"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/harness"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/terminal"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -690,7 +691,8 @@ func (s *Server) terminalCall(c *call, machineCall *linkv1.MachineCall) bool {
 	switch kind := machineCall.GetKind().(type) {
 	case *linkv1.MachineCall_OpenTerminal:
 		open := kind.OpenTerminal
-		folder, refusal := s.terminalFolder(c.ctx, open.GetCwd())
+		// The shell starts only in the folder that the call names (issue 1718).
+		folder, refusal := s.terminalFolder(c.ctx, open.GetCwd(), open.GetFolderTarget())
 		if refusal != nil {
 			refuse(refusal)
 			return true
@@ -738,26 +740,42 @@ func (s *Server) terminalCall(c *call, machineCall *linkv1.MachineCall) bool {
 	return true
 }
 
-// terminalFolder checks the folder of a new terminal: a checkout that the client knows, or the
-// client's workspace folder for a terminal of the machine.
-func (s *Server) terminalFolder(ctx context.Context, cwd string) (string, *linkv1.CallError) {
+// terminalFolder checks the folder of a new terminal against the call's folder target (issue
+// 1718). A workspace target, which only a terminal of the machine names, must resolve to the
+// client's workspace folder. Any other target must pass CheckTarget, and the folder must be a
+// checkout that the client knows. A folder that fails its target is refused as a changed folder,
+// apart from a checkout that is missing.
+func (s *Server) terminalFolder(ctx context.Context, cwd string, target *linkv1.FolderTarget) (string, *linkv1.CallError) {
 	unknown := &linkv1.CallError{Kind: linkv1.CallErrorKind_CALL_ERROR_KIND_NOT_FOUND, Detail: detailTerminalFolder}
 	if !filepath.IsAbs(cwd) || filepath.Clean(cwd) != cwd {
 		return "", unknown
 	}
-	if opened, err := s.opts.Locator.Open(ctx, cwd); err == nil {
-		path := opened.Path
-		opened.Close()
-		return path, nil
-	}
-	if workspace := s.opts.Locator.Workspace; workspace != "" {
+	if target.GetKind() == linkv1.FolderTargetKind_FOLDER_TARGET_KIND_WORKSPACE {
+		workspace := s.opts.Locator.Workspace
+		if workspace == "" || target.AttachmentMark != nil || target.GetFolderId() != "" {
+			return "", unknown
+		}
 		resolved, err := filepath.EvalSymlinks(cwd)
 		own, ownErr := filepath.EvalSymlinks(workspace)
-		if err == nil && ownErr == nil && resolved == own {
-			return resolved, nil
+		if err != nil || ownErr != nil || resolved != own {
+			return "", unknown
 		}
+		return resolved, nil
 	}
-	return "", unknown
+	if err := folders.CheckTarget(ctx, cwd, target, s.opts.Adopt); err != nil {
+		kind := linkv1.CallErrorKind_CALL_ERROR_KIND_FOLDER_CHANGED
+		if errors.Is(err, folders.ErrNoTarget) {
+			kind = linkv1.CallErrorKind_CALL_ERROR_KIND_OTHER
+		}
+		return "", &linkv1.CallError{Kind: kind, Detail: err.Error()}
+	}
+	opened, err := s.opts.Locator.Open(ctx, cwd)
+	if err != nil {
+		return "", unknown
+	}
+	path := opened.Path
+	opened.Close()
+	return path, nil
 }
 
 // terminalError turns a refusal of the terminals into the error of a call.

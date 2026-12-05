@@ -21,6 +21,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/api"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/auth"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/display"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/foldertarget"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machinecalls"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/publicerr"
@@ -329,9 +330,15 @@ func (s *Service) StartPreview(ctx context.Context, req *connect.Request[lgtmv1.
 			if err := s.requireConnected(ctx, tx, r.machineID); err != nil {
 				return nil, err
 			}
+			// The preview names its folder, which the machine checks before the command starts
+			// (issue 1718).
+			target, err := foldertarget.ForPath(ctx, tx, r.machineID, path)
+			if err != nil {
+				return nil, err
+			}
 			if _, err := s.options.Commands.EnqueueCommand(ctx, tx, r.machineID, &linkv1.Command{
 				Action: &linkv1.Command_RunPreview{RunPreview: &linkv1.RunPreview{
-					PreviewId: r.id, CheckoutPath: path, Command: r.command, Port: uint32(r.port),
+					PreviewId: r.id, CheckoutPath: path, Command: r.command, Port: uint32(r.port), FolderTarget: target,
 				}},
 			}, commandLife); err != nil {
 				return nil, err

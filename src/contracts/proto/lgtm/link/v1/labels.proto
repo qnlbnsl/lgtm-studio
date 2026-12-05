@@ -6,6 +6,8 @@ syntax = "proto3";
 
 package lgtm.link.v1;
 
+import "lgtm/link/v1/serve.proto";
+
 option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1;linkv1";
 
 // FileLabels sends every label of a repository. Done means the client stored the revision and
@@ -21,6 +23,9 @@ message FileLabels {
   // no folder identifiers, so it writes info/exclude and finds the repository's worktrees through
   // this path. Added on 2026-12-02 for item s2-rest-J-C.
   string checkout_path = 4;
+  // The attached folder at checkout_path. The client writes info/exclude only after the check,
+  // and fails the command otherwise. Issue 1718.
+  FolderTarget folder_target = 5;
 }
 
 // LabeledPath is one labelled path.

@@ -216,7 +216,7 @@ func Run(ctx context.Context, opts Options) (status int) {
 	// The previews of the machine (stage 2, part 9, sprint G). The runner stops the previews that an
 	// earlier client left running, the link reports them as stopped at its start, and this client's
 	// previews stop when it ends.
-	previewRunner, err := newPreviewRunner(opts, paths.Dir, settings, logger)
+	previewRunner, err := newPreviewRunner(opts, paths.Dir, settings, linkOptions.Calls, logger)
 	if err != nil {
 		logger.Error("client_start_failed", "code", "preview_runner_failed", "message", err.Error())
 		return 1
@@ -266,6 +266,9 @@ func Run(ctx context.Context, opts Options) (status int) {
 		ActionLogs:        actions.LogsRoot(paths.Dir),
 		Terminals:         terminals,
 		Archive:           fileLabels,
+		// A mark taken for a folder that the server holds without one is offered beside the stream
+		// (issue 1718).
+		Adopt: linkOptions.Calls.AdoptAttachmentMark,
 	})
 	linkOptions.Serve = func(ctx context.Context, stream link.ServiceStream) error { return services.Serve(ctx, stream) }
 	// The test runner takes the jobs of a machine with the role Tests (stage 2, part 11).
@@ -324,6 +327,7 @@ func newActionRunner(opts Options, stateDir string, settings config.Settings, ca
 			reply, err := calls.GetPushToken(ctx, folderID)
 			return reply.GetToken(), err
 		},
+		Adopt:  calls.AdoptAttachmentMark,
 		Logger: logger,
 	})
 }
@@ -347,7 +351,7 @@ func sweepActionLogs(ctx context.Context, root string, logger *slog.Logger) {
 
 // newPreviewRunner makes the runner of the machine's previews. A preview runs with the agents'
 // environment, in a checkout that the client knows.
-func newPreviewRunner(opts Options, stateDir string, settings config.Settings, logger *slog.Logger) (*previews.Runner, error) {
+func newPreviewRunner(opts Options, stateDir string, settings config.Settings, calls *link.Calls, logger *slog.Logger) (*previews.Runner, error) {
 	locator := checkout.Locator{Workspace: filepath.Clean(settings.RepositoriesFolder), StateDir: stateDir}
 	return previews.New(previews.Options{
 		StateDir: stateDir,
@@ -360,6 +364,7 @@ func newPreviewRunner(opts Options, stateDir string, settings config.Settings, l
 			defer opened.Close()
 			return opened.Path, nil
 		},
+		Adopt:  calls.AdoptAttachmentMark,
 		Logger: logger,
 	})
 }
@@ -556,7 +561,7 @@ func configureRunner(linkOptions *link.RunOptions, opts Options, stateDir string
 		options := settings
 		options.RunID, options.Emit, options.SpaceAvailable = runtime.RunID, runtime.Emit, runtime.SpaceAvailable
 		options.Workspace, options.Instructions, options.Tools = runtime.Workspace, runtime.Instructions, runtime.Tools
-		options.KeeperTaken = runtime.KeeperTaken
+		options.KeeperTaken, options.Adopt = runtime.KeeperTaken, runtime.Adopt
 		// Every launch runs in the machine's sandbox (stage 2, part 12).
 		options.Isolation = linkOptions.Isolation
 		return runner.New(ctx, options)

@@ -6,6 +6,8 @@ syntax = "proto3";
 
 package lgtm.link.v1;
 
+import "lgtm/link/v1/serve.proto";
+
 option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1;linkv1";
 
 // RunAction starts one action file. The command expires after 2 minutes. Done means the run started.
@@ -30,6 +32,10 @@ message RunAction {
   // The repository as owner/name, which the run names as GITHUB_REPOSITORY: the owner and name of
   // the repository's GitHub remote, or "local/" and the repository's name without one.
   string repository = 10;
+  // The folder that checkout_path names: the attached folder, or an agent's worktree. The client
+  // checks it before it makes the run's worktree, and refuses the run as errored otherwise.
+  // Issue 1718.
+  FolderTarget folder_target = 11;
 }
 
 // CancelActionRun stops a run. The command expires after 2 minutes.

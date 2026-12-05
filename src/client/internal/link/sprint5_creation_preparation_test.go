@@ -32,9 +32,9 @@ func TestSprint5RepositoryCreationPreparationTimeout(t *testing.T) {
 		var initializations atomic.Int32
 		f.run.commands.setRunnerCommands(runnerCommandOptions{
 			repositoryRoot: root,
-			initRepository: func(ctx context.Context, _ *os.File) error {
+			initRepository: func(ctx context.Context, stage *os.File) error {
 				if initializations.Add(1) != 1 {
-					return nil
+					return stagedGitFolder(ctx, stage)
 				}
 				reached <- struct{}{}
 				<-ctx.Done()

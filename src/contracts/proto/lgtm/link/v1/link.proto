@@ -292,6 +292,11 @@ service LinkService {
   // GetSignIn. A GitHub token is valid for at most one hour. The reply is never stored or logged.
   rpc GetPushToken(GetPushTokenRequest) returns (GetPushTokenResponse);
 
+  // AdoptAttachmentMark stores the mark of an attached folder that the server holds without one,
+  // for the command that named the row, under the rules of GetPushToken (issue 1718). The client
+  // uses the folder only after this call accepted the mark.
+  rpc AdoptAttachmentMark(AdoptAttachmentMarkRequest) returns (AdoptAttachmentMarkResponse);
+
   // GetStartFiles returns a page of the agent files of one start, a call beside the stream from
   // stage 2 under the rules of GetStartInstructions. Its reply may be 262,144 bytes.
   rpc GetStartFiles(GetStartFilesRequest) returns (GetStartFilesResponse);

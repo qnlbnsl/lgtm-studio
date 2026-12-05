@@ -76,7 +76,19 @@ FOR UPDATE`, id, commandID, machineID).Scan(&state, &name, &root, &retentionStar
 		failure = "path_not_usable"
 		return finishRepositoryOperation(ctx, tx, id, "failed", nil, &failure)
 	}
-	added, err := s.attachRepository(ctx, tx, machineID, nil, facts)
+	// A new repository is attached only with its mark (issue 1718).
+	mark := reportedAttachmentMark(reported)
+	if mark == "" {
+		failure = "folder_not_marked"
+		return finishRepositoryOperation(ctx, tx, id, "failed", nil, &failure)
+	}
+	added, err := s.attachRepository(ctx, tx, machineID, nil, facts, mark)
+	if refusal, ok := err.(attachmentRefusal); ok {
+		// A new repository at a path that the server holds for another folder is refused as a
+		// changed folder, and the stored folder keeps its mark (issue 1718).
+		failure = string(refusal)
+		return finishRepositoryOperation(ctx, tx, id, "failed", nil, &failure)
+	}
 	if err != nil {
 		return err
 	}
@@ -196,6 +208,12 @@ FOR UPDATE`, operationID, commandID, machineID).Scan(&repositoryID, &name, &root
 	if facts == nil {
 		return failSetup(ctx, tx, repositoryID, "path_not_usable")
 	}
+	// A clone is attached only with its mark (issue 1718). A clone whose mark could not be written
+	// fails as a folder that cannot be read.
+	mark := reportedAttachmentMark(reported)
+	if mark == "" {
+		return failSetup(ctx, tx, repositoryID, "not_readable")
+	}
 
 	var owner string
 	err = tx.QueryRow(ctx, `
@@ -213,8 +231,8 @@ SELECT repository_id FROM repository_folders WHERE machine_id = $1 AND resolved_
 		return err
 	}
 	if _, err := tx.Exec(ctx, `
-INSERT INTO repository_folders (id, repository_id, machine_id, resolved_path, first_commit)
-VALUES ($1, $2, $3, $4, $5)`, folderID, repositoryID, machineID, facts.GetResolvedPath(), facts.FirstCommit); err != nil {
+INSERT INTO repository_folders (id, repository_id, machine_id, resolved_path, first_commit, attachment_mark)
+VALUES ($1, $2, $3, $4, $5, $6)`, folderID, repositoryID, machineID, facts.GetResolvedPath(), facts.FirstCommit, mark); err != nil {
 		return err
 	}
 	// A tracked repository learns its main branch and first commit from its first clone.

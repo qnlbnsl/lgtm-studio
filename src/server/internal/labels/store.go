@@ -133,11 +133,13 @@ func repositoryExists(ctx context.Context, q machines.Querier, repositoryID stri
 // folder is a folder of a repository on a machine: its main checkout there.
 type folder struct {
 	id, repositoryID, machineID, path string
+	// mark is the folder's attachment mark, nil for a folder attached before the mark (issue 1718).
+	mark *string
 }
 
 func readFolders(ctx context.Context, q machines.Querier, condition string, arg string) ([]folder, error) {
 	rows, err := q.Query(ctx, `
-SELECT id, repository_id, machine_id, resolved_path FROM repository_folders WHERE `+condition+`
+SELECT id, repository_id, machine_id, resolved_path, attachment_mark FROM repository_folders WHERE `+condition+`
 ORDER BY machine_id COLLATE "C", id COLLATE "C"`, arg)
 	if err != nil {
 		return nil, err
@@ -146,7 +148,7 @@ ORDER BY machine_id COLLATE "C", id COLLATE "C"`, arg)
 	var list []folder
 	for rows.Next() {
 		var f folder
-		if err := rows.Scan(&f.id, &f.repositoryID, &f.machineID, &f.path); err != nil {
+		if err := rows.Scan(&f.id, &f.repositoryID, &f.machineID, &f.path, &f.mark); err != nil {
 			return nil, err
 		}
 		list = append(list, f)

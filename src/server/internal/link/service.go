@@ -35,6 +35,8 @@ type Service struct {
 	// readAttachment answers ReadAttachment. Nil answers it with `unimplemented`. Stage 2, part 8.
 	readAttachment ReadAttachmentFunc
 	getPushToken   GetPushTokenFunc
+	// adoptAttachmentMark answers AdoptAttachmentMark. Nil answers it with `unimplemented`.
+	adoptAttachmentMark AdoptAttachmentMarkFunc
 }
 
 type streamingService struct {
@@ -84,6 +86,16 @@ type GetPushTokenFunc func(ctx context.Context, tx *store.Tx, machineID string, 
 
 // SetGetPushToken installs the credential provider before the server serves.
 func (s *Service) SetGetPushToken(get GetPushTokenFunc) { s.getPushToken = get }
+
+// AdoptAttachmentMarkFunc stores the offered mark of an attached folder that the server holds
+// without one, for an authenticated machine (issue 1718). It returns nil when the row holds the
+// offered mark afterwards, and a refusal otherwise.
+type AdoptAttachmentMarkFunc func(ctx context.Context, tx *store.Tx, machineID string, req *linkv1.AdoptAttachmentMarkRequest) error
+
+// SetAdoptAttachmentMark installs the store of offered marks before the server serves.
+func (s *Service) SetAdoptAttachmentMark(adopt AdoptAttachmentMarkFunc) {
+	s.adoptAttachmentMark = adopt
+}
 
 // errServeStreamEnded ends a service stream when the stream of its token ends.
 var errServeStreamEnded = errors.New("The stream of this machine ended.")

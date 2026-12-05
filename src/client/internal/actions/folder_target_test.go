@@ -1,0 +1,61 @@
+package actions
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/folders"
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+)
+
+// inWorktree names the fixture's folder as a worktree that the client made, which no mark proves.
+func inWorktree() *linkv1.FolderTarget {
+	return &linkv1.FolderTarget{Kind: linkv1.FolderTargetKind_FOLDER_TARGET_KIND_WORKTREE}
+}
+
+// TestRunUsesOnlyTheFolderThatItNames holds issue 1718 for an action run: a run without a folder
+// target, or with a mark that the folder does not hold, ends errored with the client's sentence,
+// makes no worktree from the folder and runs no Git there, also not to clean up.
+func TestRunUsesOnlyTheFolderThatItNames(t *testing.T) {
+	program := pinnedAct(t)
+	workspace, repo, commit := fixture(t)
+	r := newTestRunner(t, program, workspace, time.Minute)
+	realGit, err := exec.LookPath("git")
+	if err != nil {
+		t.Skip("Git is not installed")
+	}
+	// The runner's Git notes the folder of each of its commands before it runs.
+	gitLog := filepath.Join(t.TempDir(), "git.log")
+	wrapper := filepath.Join(t.TempDir(), "git")
+	script := "#!/bin/sh\nprintf '%s\\n' \"$PWD\" >> '" + gitLog + "'\nexec '" + realGit + "' \"$@\"\n"
+	if err := os.WriteFile(wrapper, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	r.opts.Git = wrapper
+	other := strings.Repeat("0", 32)
+	for name, c := range map[string]struct {
+		target   *linkv1.FolderTarget
+		sentence string
+	}{
+		"no target":    {nil, folders.ErrNoTarget.Error()},
+		"another mark": {&linkv1.FolderTarget{Kind: linkv1.FolderTargetKind_FOLDER_TARGET_KIND_ATTACHED, AttachmentMark: &other}, folders.NotAttachedSentence},
+	} {
+		rec := newRecorder()
+		r.Run(&linkv1.RunAction{FolderTarget: c.target, RunId: "31111111-2222-4333-8444-555555555555", CheckoutPath: repo,
+			Commit: commit, File: ".github/workflows/check.yml"}, rec.emit)
+		ended := rec.wait(t, 30*time.Second)
+		if ended.GetOutcome() != linkv1.RunState_RUN_STATE_ERRORED || ended.GetReason() != c.sentence {
+			t.Errorf("%s: the run ended %v, want errored with %q", name, ended, c.sentence)
+		}
+		if entries, _ := os.ReadDir(filepath.Join(workspace, worktreesFolder)); len(entries) != 0 {
+			t.Errorf("%s: the refused run made a worktree", name)
+		}
+		if data, err := os.ReadFile(gitLog); err == nil && len(data) > 0 {
+			t.Errorf("%s: the refused run ran Git in %q", name, strings.TrimSpace(string(data)))
+		}
+	}
+}
