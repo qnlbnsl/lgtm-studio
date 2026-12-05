@@ -30,12 +30,24 @@ export function shellArgument(value: string): string {
  * runs that file only after an answer of 200. A failed fetch fails the line with curl's message.
  */
 export function installCommand(url: string): string {
-  const scheme = new URL(url).protocol === 'https:' ? '--proto =https' : '--proto =http --noproxy "*"';
+  const address = new URL(url);
+  const https = address.protocol === 'https:';
+  const flags = [https ? '--proto =https' : '--proto =http'];
+  // A loopback server is reached past the proxy variables, and localhost at 127.0.0.1 with its name
+  // kept, as the installer's own downloads do.
+  if (isLoopbackHost(address.hostname)) flags.push('--noproxy "*"');
+  if (address.hostname.toLowerCase() === 'localhost') flags.push(`--resolve localhost:${address.port || (https ? '443' : '80')}:127.0.0.1`);
+  const scheme = flags.join(' ');
   const script = 'f=$(mktemp) || exit; ' +
     `c=$(curl -q -fsSg ${scheme} --max-time 60 -w "%{http_code}" -o "$f" "$1${scriptPath}") && ` +
     'if [ "$c" = 200 ]; then bash "$f" --server "$1"; else echo "$1 answered HTTP $c." >&2; false; fi; ' +
     's=$?; rm -f "$f"; exit $s';
   return `sh -c '${script}' - ${shellArgument(url)}`;
+}
+
+/** Step 2's line: the program, then the address and the token, each as one shell argument. */
+export function joinCommand(program: string, address: string, token: string): string {
+  return `${program} join ${shellArgument(address)} ${shellArgument(token)}`;
 }
 
 /** The command that fetches the installer from the server and runs it, or null without one. */

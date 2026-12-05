@@ -162,8 +162,9 @@ func TestRoutesServeTheFilesOpenedAtStart(t *testing.T) {
 	if response := get(t, installer, http.MethodGet, Prefix+linked); response.StatusCode != http.StatusNotFound {
 		t.Errorf("a linked file: status %d, want 404", response.StatusCode)
 	}
-	if script, _ := io.ReadAll(get(t, installer, http.MethodGet, Prefix+ScriptName).Body); strings.Contains(string(script), linked+"=") {
-		t.Errorf("the script carries a checksum for the linked file")
+	// An installer without a required file would fail on the machine, so none is served.
+	if response := get(t, installer, http.MethodGet, Prefix+ScriptName); response.StatusCode != http.StatusNotFound {
+		t.Errorf("the installer with a skipped file: status %d, want 404", response.StatusCode)
 	}
 
 	// A replacement after the start, by a new file or by a link, changes nothing that is served.

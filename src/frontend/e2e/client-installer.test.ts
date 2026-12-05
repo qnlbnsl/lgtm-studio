@@ -5,7 +5,7 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
-import { clientInstallCommand, installCommand, installerAddressAllowed, shellArgument } from '../src/server/client-installer';
+import { clientInstallCommand, installCommand, installerAddressAllowed, joinCommand, shellArgument } from '../src/server/client-installer';
 
 // The line that step 1 of "Add machine" shows runs under a real sh, with stand-ins for curl and
 // bash that record what they receive (review round 1 of issue 1661).
@@ -137,5 +137,54 @@ test('the probe refuses a redirect, even to a filled-in installer', async () => 
     expect(await clientInstallCommand(origin + '/elsewhere')).toBe(installCommand(origin + '/elsewhere'));
   } finally {
     await new Promise<void>((done) => server.close(() => done()));
+  }
+});
+
+test('every loopback address goes past the proxies, and localhost connects to 127.0.0.1', () => {
+  const box = scratch();
+  try {
+    const cases: [string, string[], string[]][] = [
+      ['http://localhost:4180', ['--proto', '=http', '--noproxy', '*', '--resolve', 'localhost:4180:127.0.0.1'], []],
+      ['https://localhost', ['--proto', '=https', '--noproxy', '*', '--resolve', 'localhost:443:127.0.0.1'], []],
+      ['http://localhost', ['--resolve', 'localhost:80:127.0.0.1'], []],
+      ['https://127.0.0.1:8443', ['--proto', '=https', '--noproxy', '*'], ['--resolve']],
+      ['https://studio.example.net', ['--proto', '=https'], ['--noproxy', '--resolve']],
+    ];
+    for (const [url, present, absent] of cases) {
+      rmSync(join(box.folder, 'curl'), { force: true });
+      const result = box.run(installCommand(url));
+      expect(result.status, `${url}: ${result.stderr}`).toBe(0);
+      const curl = box.lines('curl');
+      for (let i = 0; i < present.length; i += 2) {
+        const at = curl.indexOf(present[i]!);
+        expect(at, `${url}: ${present[i]}`).toBeGreaterThanOrEqual(0);
+        expect(curl[at + 1], `${url}: the value of ${present[i]}`).toBe(present[i + 1]);
+      }
+      for (const flag of absent) expect(curl, `${url}: ${flag}`).not.toContain(flag);
+      expect(curl.at(-1)).toBe(url + '/install/lgtm-client.sh');
+    }
+  } finally {
+    box.done();
+  }
+});
+
+test('step 2 gives the address and the token as one argument each, and keeps the tilde of the program', () => {
+  const box = scratch();
+  try {
+    const sh = execFileSync('/bin/sh', ['-c', 'command -v sh']).toString().trim();
+    execFileSync('mkdir', ['-p', join(box.folder, 'home/.local/bin')]);
+    const program = join(box.folder, 'home/.local/bin/lgtm-client');
+    writeFileSync(program, `#!${sh}\nfor a in "$@"; do printf '%s\\n' "$a"; done\n`);
+    chmodSync(program, 0o755);
+    const line = joinCommand('~/.local/bin/lgtm-client', 'http://[::1]:8787', "lgtm1_a'b*c");
+    const zsh = spawnSync('/bin/sh', ['-c', 'command -v zsh'], { encoding: 'utf8' }).stdout.trim();
+    for (const shell of [sh, ...(zsh ? [zsh] : [])]) {
+      const result = spawnSync(shell, ['-c', line], { cwd: box.folder, env: { HOME: join(box.folder, 'home'), PATH: '/usr/bin:/bin' }, encoding: 'utf8' });
+      expect(result.status, `${shell}: ${result.stderr}`).toBe(0);
+      expect(result.stdout, shell).toBe("join\nhttp://[::1]:8787\nlgtm1_a'b*c\n");
+    }
+    expect(joinCommand('lgtm-client', 'https://studio.example.net', 'lgtm1_x')).toBe("lgtm-client join 'https://studio.example.net' 'lgtm1_x'");
+  } finally {
+    box.done();
   }
 });

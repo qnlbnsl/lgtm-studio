@@ -66,12 +66,15 @@ var errLink = errors.New("a symbolic link")
 
 // Load opens every file of the folder once, without following a link, and keeps them open for the
 // server's life. A file that is a symbolic link is not served, and log records one line that names
-// it. A missing or unreadable file, or an installer without its marker line, stops the start.
+// it, and the installer itself is then not served. A missing or unreadable file, or an installer
+// without its marker line, stops the start.
 func Load(folder string, log *slog.Logger) (*Installer, error) {
 	incomplete := func(name string) error {
 		return fmt.Errorf("LGTM_CLIENT_DOWNLOADS names a folder without a complete client installer: %s is missing or unreadable.", name)
 	}
+	skipped := false
 	skip := func(name string) {
+		skipped = true
 		if log != nil {
 			log.Warn("client_download_link", "message", "A file of LGTM_CLIENT_DOWNLOADS is a symbolic link and is not served.", "file", name)
 		}
@@ -106,6 +109,11 @@ func Load(folder string, log *slog.Logger) (*Installer, error) {
 		return failed(incomplete(ScriptSource))
 	}
 	defer source.file.Close()
+	if skipped {
+		// An installer without a required file would fail on the machine, so the server hands out
+		// none, and the website shows the build from a checkout.
+		return installer, nil
+	}
 	script, err := io.ReadAll(source.content())
 	if err != nil {
 		return failed(incomplete(ScriptSource))

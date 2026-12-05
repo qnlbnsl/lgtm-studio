@@ -18,7 +18,7 @@ import * as act from '../actions';
 import * as board from '../live/board';
 import * as mocks from '../live/mocks';
 import * as server from '../server/sync';
-import { clientInstallCommand } from '../server/client-installer';
+import { clientInstallCommand, joinCommand } from '../server/client-installer';
 import { PermissionLevel } from '@lgtm/api/agents';
 import { ClientIsolationKind, ClientIsolationState, type ClientIsolation } from '@lgtm/api/clients';
 import { GithubAccountKind, GithubMode } from '@lgtm/api/connections';
@@ -672,7 +672,7 @@ function PairMachine({ s, d }: ScreenProps & { d: DialogState }) {
           <b>{tx('service.pair_machine.run_this_command_there')}</b>
           {/* A sample server gives no address a client could reach, so the page shows an example. */}
           {/* The installer from the server writes the client there, which a shell's search path may lack. */}
-          <Command text={`${installer ? '~/.local/bin/lgtm-client' : 'lgtm-client'} join ${token?.address || 'https://workstation.lan:8787'} ${code}`} />
+          <Command text={joinCommand(installer ? '~/.local/bin/lgtm-client' : 'lgtm-client', token?.address || 'https://workstation.lan:8787', code)} />
         </div>
       </li>
       <li class={step > 0 ? 'now' : ''}>

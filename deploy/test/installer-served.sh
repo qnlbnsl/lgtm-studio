@@ -127,13 +127,16 @@ exit 0
 SHIM
 chmod 755 "$shims/shim" || exit 1
 for name in uname systemctl loginctl; do ln -s shim "$shims/$name" || exit 1; done
-# The local server is the only origin that answers: curl refuses every other address.
+# The local server is the only origin that answers: curl refuses every other address. Each call's
+# arguments are recorded, one line for each call.
+LOCALHOST=http://localhost:${ADDRESS##*:}
 cat >"$shims/curl" <<SHIM
 #!$real_bash
+printf '%s\n' "\$*" >>"\$CALLS_LOG.curl"
 for argument in "\$@"; do
     case \$argument in
         *://*)
-            if [[ \$argument != "$ADDRESS"/* ]]; then
+            if [[ \$argument != "$ADDRESS"/* && \$argument != "$LOCALHOST"/* ]]; then
                 printf 'curl %s\n' "\$argument" >>"\$CALLS_LOG.other-origins"
                 exit 7
             fi ;;
@@ -189,6 +192,20 @@ check 'the refused program is not installed' test ! -e "$H/.local/bin/lgtm-clien
 check 'no service is installed for a refused program' test ! -e "$H/.config/systemd/user/lgtm-client.service"
 check 'no temporary file of the refused program stays' test "$(find "$H/.local/bin" -name 'lgtm-client.*' | wc -l)" -eq 0
 serve_installer || exit 1
+
+# A proxy that no one answers stands in the environment. Every download from a loopback server
+# goes past it, and a download from localhost connects to 127.0.0.1 with the name kept.
+dead_proxy=(http_proxy=http://127.0.0.1:9 HTTP_PROXY=http://127.0.0.1:9 https_proxy=http://127.0.0.1:9
+    HTTPS_PROXY=http://127.0.0.1:9 ALL_PROXY=http://127.0.0.1:9 all_proxy=http://127.0.0.1:9)
+run "${dead_proxy[@]}" -- --server "$ADDRESS"
+check 'a numeric loopback server is reached past the proxy variables' test "$RC" -eq 0
+check 'every download from it ignores the proxy variables' \
+    test "$(grep -c -- "--noproxy \\* " "$T/calls.log.curl")" -eq "$(wc -l <"$T/calls.log.curl")"
+run "${dead_proxy[@]}" -- --server "$LOCALHOST"
+check 'a localhost server is reached past the proxy variables' test "$RC" -eq 0
+check 'it installs the program from localhost' cmp -s "$H/.local/bin/lgtm-client" "$served/install/lgtm-client-linux-amd64"
+check 'every download from localhost connects to 127.0.0.1 and ignores the proxy variables' \
+    test "$(grep -c -- "--noproxy \\* --resolve localhost:${ADDRESS##*:}:127.0.0.1 " "$T/calls.log.curl")" -eq 3
 
 run SHIM_MACHINE=riscv64 -- --server "$ADDRESS"
 check 'a processor that the server hands out no program for is refused' test "$RC" -ne 0

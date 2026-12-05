@@ -136,9 +136,35 @@ download() {
     done
     [[ $want =~ ^[0-9a-f]{64}$ ]] || fail "This installer carries no checksum for $name."
     curl --disable --silent --show-error --fail --proto '=https,http' --max-time 300 \
+        ${server_route[@]+"${server_route[@]}"} \
         --output "$output" "$server/install/$name" || fail "$name could not be downloaded from $server."
     sum=$(sha256_of "$output") || fail "$name could not be checked."
     [[ $sum == "$want" ]] || fail "$name from $server did not match the checksum that this installer carries."
+}
+
+# Every download from a server on this computer's loopback ignores the proxy variables, and a
+# download from localhost connects to 127.0.0.1 while the request keeps the name, so that neither a
+# proxy nor a resolver can send it to another computer. The website's line does the same.
+route_server() {
+    local authority host port lower
+    authority=${server#*://}
+    authority=${authority%%/*}
+    if [[ $authority == \[* ]]; then
+        host=${authority%%]*}]
+    else
+        host=${authority%%:*}
+    fi
+    port=${authority#"$host"}
+    port=${port#:}
+    if [[ -z $port ]]; then
+        if [[ $server == https://* ]]; then port=443; else port=80; fi
+    fi
+    lower=$(printf '%s' "$host" | tr '[:upper:]' '[:lower:]')
+    server_route=()
+    if [[ $lower == localhost || $lower == '[::1]' || $lower =~ ^127(\.[0-9]{1,3}){3}$ ]]; then
+        server_route=(--noproxy '*')
+        if [[ $lower == localhost ]]; then server_route+=(--resolve "$host:$port:127.0.0.1"); fi
+    fi
 }
 
 # The server hands out the client for these systems and processors.
@@ -503,6 +529,8 @@ main() {
             $server =~ ^http://(127\.0\.0\.1|localhost|\[::1\])(:[0-9]{1,5})?(/[A-Za-z0-9._~/-]*)?$ ]]; then
         fail "--server $server: the address is an https address, or an http address of this computer."
     fi
+    local -a server_route=()
+    if [[ -n $server ]]; then route_server; fi
     if [[ -n $repositories_folder || -n $agent_limit || ${#agent_env_names[@]} -gt 0 ]]; then
         command -v jq >/dev/null 2>&1 || fail 'install-client.sh needs jq on PATH for its settings.'
     fi

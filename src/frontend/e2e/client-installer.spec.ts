@@ -70,7 +70,7 @@ test('step 1 shows the command that installs the client from the server', async 
     await expect(opened.dialog.getByText(build, exact)).toHaveCount(0);
     expect(opened.fetched).toContain('/install/lgtm-client.sh');
     // Step 2 names the client where the installer from the server writes it.
-    await expect(steps.nth(1).locator('code')).toHaveText(/^~\/\.local\/bin\/lgtm-client join \S+/);
+    await expect(steps.nth(1).locator('code')).toHaveText(/^~\/\.local\/bin\/lgtm-client join '[^']+' '[^']*'$/);
     expect(opened.trace.errors).toEqual([]);
   } finally {
     await opened.stop();
@@ -83,7 +83,7 @@ test('step 1 shows a build from a checkout when the server hands out no client',
     const steps = opened.dialog.locator('.svc-steps > li');
     await expect(steps.nth(0).locator('code')).toHaveText(build);
     await expect(opened.dialog.getByText('/install/lgtm-client.sh')).toHaveCount(0);
-    await expect(steps.nth(1).locator('code')).toHaveText(/^lgtm-client join \S+/);
+    await expect(steps.nth(1).locator('code')).toHaveText(/^lgtm-client join '[^']+' '[^']*'$/);
     expect(opened.trace.errors).toEqual([]);
   } finally {
     await opened.stop();
