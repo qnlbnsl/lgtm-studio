@@ -274,6 +274,9 @@ RETURNING last_heard_at, address`, machineID, streamID).Scan(&heardAt, &address)
 		if err := s.registry.NoteSeen(ctx, tx, machineID, heardAt, address); err != nil {
 			return err
 		}
+		if err := s.dispatchStreamClosed(ctx, tx, machineID); err != nil {
+			return err
+		}
 		changed = true
 		return s.registry.Touch(ctx, tx, machineID)
 	})

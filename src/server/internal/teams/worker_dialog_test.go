@@ -27,7 +27,7 @@ func (r *recordedAnswers) AnswerWorker(context.Context, *store.Tx, string, strin
 func TestWorkerDialogIsListedAndRefused(t *testing.T) {
 	since := time.Date(2026, 12, 5, 10, 0, 0, 0, time.UTC)
 	wait := agents.RequestWait{ID: testWorker, Dialog: true, Question: true, AskedAt: since, Open: 1,
-		Text: "It is answered in the worker's terminal: Do you trust the files in this folder?", Answerer: linkv1.WorkerWaitAnswerer_WORKER_WAIT_ANSWERER_OWNER}
+		Text: `It is answered in the worker's terminal. The worker's program shows: "Do you trust the files in this folder?".`, Answerer: linkv1.WorkerWaitAnswerer_WORKER_WAIT_ANSWERER_OWNER}
 	worker := agents.Worker{ID: testWorker, Name: "Builder 1", Role: webv1.AgentRole_AGENT_ROLE_BUILDER,
 		State: webv1.AgentState_AGENT_STATE_WORKING, Wait: &wait, Requests: []agents.RequestWait{wait}}
 	workers := &fakeWorkers{worker: worker, workers: []agents.Worker{worker}}
@@ -42,7 +42,7 @@ func TestWorkerDialogIsListedAndRefused(t *testing.T) {
 	summary := listed.GetListWorkers().GetWorkers()[0]
 	if got := summary.GetRequests(); summary.GetState() != linkv1.WorkerState_WORKER_STATE_WAITING || len(got) != 1 ||
 		got[0].GetRequestId() != testWorker || got[0].GetAnswerer() != linkv1.WorkerWaitAnswerer_WORKER_WAIT_ANSWERER_OWNER ||
-		!strings.HasPrefix(got[0].GetText(), "It is answered in the worker's terminal: ") {
+		!strings.HasPrefix(got[0].GetText(), "It is answered in the worker's terminal. ") {
 		t.Fatalf("The worker at its dialog is listed as %v.", summary)
 	}
 
@@ -53,6 +53,19 @@ func TestWorkerDialogIsListedAndRefused(t *testing.T) {
 	if err != nil || refused.GetRefusal().GetKind() != linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_REQUEST_FOR_OWNER ||
 		refused.GetRefusal().GetSentence() != agents.DialogAnswerRefusal || answers.calls != 0 {
 		t.Fatalf("answer_worker of the dialog returned %v, %v after %d answers, want the refusal for the owner.", refused, err, answers.calls)
+	}
+
+	// An idle worker at its dialog is listed as waiting and refused as well (review round 1, finding 5).
+	idle := worker
+	idle.State = webv1.AgentState_AGENT_STATE_IDLE
+	workers.worker, workers.workers = idle, []agents.Worker{idle}
+	listed, err = f.call(t, toolCall(testStart, "list-idle", &linkv1.ListWorkersRequest{}))
+	if err != nil || listed.GetListWorkers().GetWorkers()[0].GetState() != linkv1.WorkerState_WORKER_STATE_WAITING {
+		t.Fatalf("The idle worker at its dialog is listed as %v (%v), want waiting.", listed.GetListWorkers().GetWorkers(), err)
+	}
+	answer.CallId = "answer-idle"
+	if refused, err := f.call(t, answer); err != nil || refused.GetRefusal().GetSentence() != agents.DialogAnswerRefusal || answers.calls != 0 {
+		t.Fatalf("answer_worker of the idle worker's dialog returned %v, %v, want the refusal.", refused, err)
 	}
 
 	// A worker that waits for a request reaches the Requests part.

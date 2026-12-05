@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"regexp"
 	"strings"
-	"unicode/utf8"
 )
 
 type State uint8
@@ -25,6 +24,7 @@ const (
 	Empty
 )
 
+// DialogLimit is the size of a dialog's text in a report, after the keeper screened the whole text.
 const DialogLimit = 2048
 
 type Observation struct {
@@ -185,15 +185,9 @@ func (rule rule) dialog(lines []string) string {
 			body = append(body, line)
 		}
 	}
-	dialog := strings.Join(body, "\n")
-	if len(dialog) > DialogLimit {
-		end := DialogLimit
-		for !utf8.RuneStart(dialog[end]) {
-			end--
-		}
-		dialog = dialog[:end]
-	}
-	return dialog
+	// The text is whole: the keeper screens it for secrets before it cuts it to DialogLimit, so
+	// that a secret across the cut is found (issue 1931).
+	return strings.Join(body, "\n")
 }
 
 func (r *Rules) editor(s *Screen, lines []string, footer int) (first, last int, input Input) {

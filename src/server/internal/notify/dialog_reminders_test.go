@@ -43,7 +43,7 @@ func TestOwnerRemindersCountDialogs(t *testing.T) {
 		got := reminders(list)
 		return len(got) == 1 && got[0].GetState() == lgtmv1.DeliveryState_DELIVERY_STATE_SENT
 	})
-	if n := reminders(first)[0]; n.GetTitle() != "1 agent waits for an answer to 1 dialog." || n.GetEvent() != lgtmv1.NotifyEvent_NOTIFY_EVENT_APPROVAL {
+	if n := reminders(first)[0]; n.GetTitle() != "1 agent waits for an answer to 1 dialog." || n.GetEvent() != lgtmv1.NotifyEvent_NOTIFY_EVENT_QUESTION {
 		t.Fatalf("The reminder of the dialog is %v.", n)
 	}
 
@@ -60,4 +60,30 @@ func TestOwnerRemindersCountDialogs(t *testing.T) {
 	f.closeDialog("dialog-agent")
 	f.offset.Store(int64(5 * time.Hour))
 	f.requireReminders(2, "With no wait open")
+}
+
+// TestDialogKeepsTheReminderOfARequest checks review round 1, finding 6: an open question and a
+// dialog of another agent make one reminder, on the times of issue 1904, as the question that the
+// request makes it, with both counts.
+func TestDialogKeepsTheReminderOfARequest(t *testing.T) {
+	f := newLimitedFixture(t, "notify_dialog_with_request", true, 15*time.Minute, time.Hour)
+	f.turnOn([]lgtmv1.NotifyEvent{lgtmv1.NotifyEvent_NOTIFY_EVENT_APPROVAL, lgtmv1.NotifyEvent_NOTIFY_EVENT_QUESTION}, nil)
+	f.askQuestion("q1", "Which colour?")
+	f.waitAtDialog("dialog-agent")
+	const title = "2 agents wait for an answer to 1 request and 1 dialog."
+
+	f.offset.Store(int64(14 * time.Minute))
+	f.requireReminders(0, "14 minutes after both waits began")
+	f.offset.Store(int64(16 * time.Minute))
+	first := f.waitFor("The first reminder", func(list []*lgtmv1.Notification) bool { return len(reminders(list)) == 1 })
+	if n := reminders(first)[0]; n.GetTitle() != title || n.GetEvent() != lgtmv1.NotifyEvent_NOTIFY_EVENT_QUESTION {
+		t.Fatalf("The first reminder is %q as %v, want %q as a question.", n.GetTitle(), n.GetEvent(), title)
+	}
+	f.offset.Store(int64(16*time.Minute + 59*time.Minute))
+	f.requireReminders(1, "59 minutes after the first reminder")
+	f.offset.Store(int64(16*time.Minute + 61*time.Minute))
+	second := f.waitFor("The second reminder", func(list []*lgtmv1.Notification) bool { return len(reminders(list)) == 2 })
+	if n := reminders(second)[0]; n.GetTitle() != title || n.GetEvent() != lgtmv1.NotifyEvent_NOTIFY_EVENT_QUESTION {
+		t.Fatalf("The second reminder is %q as %v, want %q as a question.", n.GetTitle(), n.GetEvent(), title)
+	}
 }

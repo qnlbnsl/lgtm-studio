@@ -3,9 +3,11 @@ package runner
 import (
 	"context"
 	"errors"
+	"math"
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"golang.org/x/sys/unix"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -205,10 +207,7 @@ func (s *nativeSession) reportScreen(state linkv1.AgentTerminalState, dialog str
 	}
 	r := s.r
 	if dialog != "" && r.opts.Filter.Display != nil {
-		dialog = r.opts.Filter.Display(dialog, screen.DialogLimit)
-		if dialog == "" {
-			dialog = keeperRedacted
-		}
+		dialog = screenDialog(r.opts.Filter.Display, dialog)
 	}
 	s.screenState.reportMu.Lock()
 	defer s.screenState.reportMu.Unlock()
@@ -434,4 +433,24 @@ func guardProcessAttrs(handoff guardHandoff) *unix.SysProcAttr {
 		return &unix.SysProcAttr{Setsid: true, Setctty: true, Ctty: 0}
 	}
 	return &unix.SysProcAttr{Setpgid: true}
+}
+
+// screenDialog screens the whole text of a dialog before it cuts it to the report's size, so that a
+// secret across the cut is found. The program wraps a long line over several rows, so a secret can
+// also be broken by a row's end: with the rows joined, without their spaces and the box's borders,
+// such a secret is whole, and a dialog that still holds one after the screening is withheld
+// (issue 1931).
+func screenDialog(display func(string, int) string, dialog string) string {
+	whole := display(dialog, math.MaxInt)
+	var joined strings.Builder
+	for row := range strings.SplitSeq(whole, "\n") {
+		joined.WriteString(strings.TrimFunc(row, func(r rune) bool { return unicode.IsSpace(r) || r >= 0x2500 && r <= 0x257f }))
+	}
+	if whole == "" || display(joined.String(), math.MaxInt) != joined.String() {
+		return keeperRedacted
+	}
+	if dialog = display(dialog, screen.DialogLimit); dialog == "" {
+		return keeperRedacted
+	}
+	return dialog
 }

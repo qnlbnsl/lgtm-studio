@@ -18,15 +18,15 @@ func TestWaitNoticeNamesAWorkerAtItsDialog(t *testing.T) {
 				Answerer: linkv1.WorkerWaitAnswerer_WORKER_WAIT_ANSWERER_LEAD}},
 		{ID: "w2", Name: "Builder 2", Role: webv1.AgentRole_AGENT_ROLE_BUILDER,
 			Wait: agents.RequestWait{ID: "w2", Dialog: true, Question: true, Open: 1,
-				Text:     "It is answered in the worker's terminal: Do you trust the files in this folder?",
+				Text:     `It is answered in the worker's terminal. The worker's program shows: "Do you trust the files in this folder?".`,
 				Answerer: linkv1.WorkerWaitAnswerer_WORKER_WAIT_ANSWERER_OWNER}},
 	}})
 	if want := "1 of your workers waits for an answer that you can give. " +
 		"1 of your workers waits at a dialog that the owner answers in its terminal.\n" +
 		"- Builder 1 (builder) asks to run a command: make release. Your level allows you to answer it with answer_worker. " +
 		"The request is r1.\n" +
-		"- Builder 2 (builder) waits at a dialog of its program. It is answered in the worker's terminal: " +
-		"Do you trust the files in this folder? Only the owner can answer it, in the worker's terminal."; got != want {
+		"- Builder 2 (builder) waits at a dialog of its program. It is answered in the worker's terminal. " +
+		"The worker's program shows: \"Do you trust the files in this folder?\". Only the owner can answer it."; got != want {
 		t.Fatalf("The notice is\n%s\nwant\n%s", got, want)
 	}
 }

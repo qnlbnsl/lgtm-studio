@@ -62,26 +62,23 @@ type WaitingWorker struct {
 	Wait     RequestWait
 }
 
-// waitsOf reads the open requests of each agent, oldest first and screened, through the Requests
-// part. Each carries the count of the agent's open requests. An agent without an open request
-// waits at the shown dialog of its program when it has one (issue 1931): an agent with an open
-// request is shown by the request and not a second time by its dialog. An agent that waits for
-// neither has no entry. Without the hook only dialogs wait.
-func (s *Service) waitsOf(ctx context.Context, q machines.Querier, agentIDs []string) (map[string][]RequestWait, error) {
-	if len(agentIDs) == 0 {
-		return nil, nil
-	}
+// waitsOf reads the open requests of each agent of requestIDs, oldest first and screened, through
+// the Requests part. Each carries the count of the agent's open requests. An agent of dialogIDs
+// without an open request waits at the shown dialog of its program when it has one (issue 1931):
+// an agent with an open request is shown by the request and not a second time by its dialog. An
+// agent that waits for neither has no entry. Without the hook only dialogs wait.
+func (s *Service) waitsOf(ctx context.Context, q machines.Querier, requestIDs, dialogIDs []string) (map[string][]RequestWait, error) {
 	waits := map[string][]RequestWait{}
-	if s.requests.Waits != nil {
+	if s.requests.Waits != nil && len(requestIDs) > 0 {
 		var err error
-		if waits, err = s.requests.Waits(ctx, q, agentIDs); err != nil {
+		if waits, err = s.requests.Waits(ctx, q, requestIDs); err != nil {
 			return nil, err
 		}
 		if waits == nil {
 			waits = map[string][]RequestWait{}
 		}
 	}
-	dialogs, err := dialogWaits(ctx, q, agentIDs)
+	dialogs, err := dialogWaits(ctx, q, dialogIDs)
 	if err != nil {
 		return nil, err
 	}
@@ -133,20 +130,25 @@ func leadWait(open []RequestWait) (RequestWait, bool) {
 	return first, count > 0
 }
 
-// withWaits adds the wait of each working worker.
+// withWaits adds the wait of each working worker, and the dialog of each living worker, with or
+// without a turn (review round 1, finding 5).
 func (s *Service) withWaits(ctx context.Context, q machines.Querier, workers []Worker) error {
-	var working []string
+	var working, living []string
 	for _, worker := range workers {
-		if worker.State == webv1.AgentState_AGENT_STATE_WORKING {
+		switch worker.State {
+		case webv1.AgentState_AGENT_STATE_WORKING:
 			working = append(working, worker.ID)
+			living = append(living, worker.ID)
+		case webv1.AgentState_AGENT_STATE_STARTING, webv1.AgentState_AGENT_STATE_IDLE:
+			living = append(living, worker.ID)
 		}
 	}
-	waits, err := s.waitsOf(ctx, q, working)
+	waits, err := s.waitsOf(ctx, q, working, living)
 	if err != nil {
 		return err
 	}
 	for i := range workers {
-		if open, ok := waits[workers[i].ID]; ok && workers[i].State == webv1.AgentState_AGENT_STATE_WORKING {
+		if open, ok := waits[workers[i].ID]; ok {
 			oldest := open[0]
 			workers[i].Wait = &oldest
 			workers[i].Requests = open
@@ -216,17 +218,19 @@ func waitNoticeDue(first time.Time, told *time.Time, now time.Time, limits Limit
 	return !now.Before(told.Add(limits.WaitRepeat))
 }
 
-// waitingWorkerRows are the working workers of living leads, which may wait. machineID limits them
-// to the leads of one machine, or is empty for every machine.
+// waitingWorkerRows are the living workers of living leads, which may wait: a working worker for a
+// request, and any living worker at a dialog of its program (issue 1931). machineID limits them to
+// the leads of one machine, or is empty for every machine.
 const waitingWorkerRows = `
-SELECT l.machine_id, w.started_by_agent_id, w.id, w.name, w.role
+SELECT l.machine_id, w.started_by_agent_id, w.id, w.name, w.role, w.state = 'working'
 FROM agents w JOIN agents l ON l.id = w.started_by_agent_id
-WHERE w.role <> 'lead' AND w.state = 'working' AND l.state IN ('starting', 'working', 'idle')
+WHERE w.role <> 'lead' AND w.state IN ('starting', 'working', 'idle') AND l.state IN ('starting', 'working', 'idle')
     AND ($1 = '' OR l.machine_id = $1)
 ORDER BY w.started_by_agent_id, w.id`
 
 type waitCandidate struct {
 	MachineID, LeadID, ID, Name, Role string
+	Working                           bool
 }
 
 // waitingWorkers reads the workers that wait, by lead, on the leads' machine, or on every machine
@@ -240,11 +244,14 @@ func (s *Service) waitingWorkers(ctx context.Context, q machines.Querier, machin
 	if err != nil {
 		return nil, nil, err
 	}
-	ids := make([]string, 0, len(candidates))
+	working, living := make([]string, 0, len(candidates)), make([]string, 0, len(candidates))
 	for _, candidate := range candidates {
-		ids = append(ids, candidate.ID)
+		if candidate.Working {
+			working = append(working, candidate.ID)
+		}
+		living = append(living, candidate.ID)
 	}
-	waits, err := s.waitsOf(ctx, q, ids)
+	waits, err := s.waitsOf(ctx, q, working, living)
 	if err != nil {
 		return nil, nil, err
 	}

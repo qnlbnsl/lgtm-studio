@@ -3,6 +3,7 @@ package agents
 import (
 	"context"
 	"errors"
+	"time"
 
 	"connectrpc.com/connect"
 	"github.com/jackc/pgx/v5"
@@ -451,6 +452,12 @@ func (s *Service) SettleCloseWhenIdle(ctx context.Context, tx *store.Tx, settlem
 // ApplyAgentTerminal matches the machine, start, producer, terminal and writer fence before using
 // a keeper's report.
 func (s *Service) ApplyAgentTerminal(ctx context.Context, tx *store.Tx, machineID string, report *linkv1.AgentTerminalReport) error {
+	return s.ApplyAgentTerminalObserved(ctx, tx, machineID, report, time.Time{})
+}
+
+// ApplyAgentTerminalObserved applies a terminal report as ApplyAgentTerminal does, with the time at
+// which the keeper observed the terminal, by which a dialog's wait is measured (issue 1931).
+func (s *Service) ApplyAgentTerminalObserved(ctx context.Context, tx *store.Tx, machineID string, report *linkv1.AgentTerminalReport, observed time.Time) error {
 	lead, err := readLeadForReport(ctx, tx, machineID, report.GetAgentId(), report.GetStartId())
 	if err != nil || lead == nil || lead.final() {
 		return err
@@ -477,7 +484,7 @@ func (s *Service) ApplyAgentTerminal(ctx context.Context, tx *store.Tx, machineI
 	}
 	c.nativeState, c.terminalRun = report.GetState(), &report.RunId
 	// The state is stored with the dialog's text (issue 1931).
-	if err := s.applyTerminalDialog(ctx, tx, report, c.terminalRun); err != nil {
+	if err := s.applyTerminalDialog(ctx, tx, report, c.terminalRun, observed); err != nil {
 		return err
 	}
 	return s.progressInteractive(ctx, tx, machineID, report.AgentId, report.StartId, lead.runID, c)

@@ -4,7 +4,7 @@ import { timestampMs } from '@bufbuild/protobuf/wkt';
 import { Icon, cx, href, go, swap, useQuery, useMedia, ago, clock, dayLabel, useNow, plural, update, uid, useKey, store, DAY, live } from '../lib';
 import {
   STAGES, PHASES, COLUMNS, PRIORITIES, TASK_STATES, sprintsOf, epicsOf, tasksOfSprint, tasksOfTeam, teamOf, teamName, teamsOf, agentOf, agentsOfTeam, agentsOfProject,
-  requestsOfSprint, requestsOfTask, openRequests, sprintProgress, agentStatus, byId, repoOf, machineOf, leadOf, routeForAgent, agentLabel, HARNESSES, subLabel,
+  requestsOfSprint, requestsOfTask, openRequests, sprintProgress, agentStatus, agentWaitWord, byId, repoOf, machineOf, leadOf, routeForAgent, agentLabel, HARNESSES, subLabel,
   moveNeeds, nextLane, LANE_STAGE, CONTEXT_WARN_PERCENT, threadRouteForRequest,
 } from '../data';
 import * as act from '../actions';
@@ -1193,7 +1193,8 @@ export function ServerTeamPage({ s, project, teamId }: { s: State; project: Proj
           {members.length === 0 ? <tr><td colspan={4} class="muted" data-empty>{tx('board.team.no_agents')}</td></tr>
           : members.map((a) => <tr key={a.id}>
             <td class="wrap"><a href={href(routeForAgent(s, a))} style="font-weight:var(--weight-medium)">{a.name}</a></td>
-            <td class={a.state === 'failed' ? 'error-text' : 'muted'}>{workerStateWord(a)}</td>
+            {/* An open request, or else a dialog of the program in the terminal, shows as the roster shows it (issue 1931). */}
+            {(() => { const wait = agentWaitWord(s, a); return <td class={wait ? 'warn-text' : a.state === 'failed' ? 'error-text' : 'muted'}>{wait ?? workerStateWord(a)}</td>; })()}
             <td class="wrap muted">{a.task || '—'}</td>
             <td class="muted">{HARNESSES[a.harness]?.name || a.harness}{a.model ? ' · ' + a.model : ''}</td>
           </tr>)}

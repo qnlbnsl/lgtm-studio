@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"time"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
@@ -42,7 +43,12 @@ func registerAgentHooks(state *link.State, service *agents.Service, edit func(*l
 	hooks := link.PartHooks{
 		ReportApplied: map[link.ReportKind]func(context.Context, *store.Tx, string, *linkv1.Event) error{
 			link.ReportAgentTerminal: func(ctx context.Context, tx *store.Tx, machineID string, event *linkv1.Event) error {
-				return service.ApplyAgentTerminal(ctx, tx, machineID, event.GetAgentTerminal())
+				// The wait at a dialog is measured by the time at which the keeper observed it (issue 1931).
+				var observed time.Time
+				if at := event.GetHappenedAt(); at != nil && at.IsValid() {
+					observed = at.AsTime()
+				}
+				return service.ApplyAgentTerminalObserved(ctx, tx, machineID, event.GetAgentTerminal(), observed)
 			},
 			link.ReportAgentIdleClose: func(ctx context.Context, tx *store.Tx, machineID string, event *linkv1.Event) error {
 				return service.ApplyAgentIdleClose(ctx, tx, machineID, event.GetAgentIdleClose())
@@ -104,6 +110,7 @@ func registerAgentHooks(state *link.State, service *agents.Service, edit func(*l
 			link.CommandCompact:    service.SettleCompact,
 		},
 		StreamAdmitted: service.StreamAdmitted,
+		StreamClosed:   service.TerminalStreamClosed,
 		RunChanged:     service.RunChanged,
 		MachineRemoved: func(ctx context.Context, tx *store.Tx, machineID string) error {
 			if err := service.RemoveMachine(ctx, tx, machineID); err != nil {

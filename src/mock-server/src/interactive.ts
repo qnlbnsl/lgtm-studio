@@ -1,10 +1,14 @@
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import { timestampFromMs } from '@bufbuild/protobuf/wkt';
-import { AgentRole, AgentState, PermissionLevel, ThreadItemKind, type AgentSchema, type HarnessChoiceSchema } from '@lgtm/api/agents';
-import { CheckoutKind } from '@lgtm/api/checkouts';
+import type { ConnectRouter } from '@connectrpc/connect';
+import { AgentRole, AgentService, AgentState, PermissionLevel, ThreadItemKind, type AgentSchema, type HarnessChoiceSchema } from '@lgtm/api/agents';
+import { CheckoutKind, FileService } from '@lgtm/api/checkouts';
 import { ClientState } from '@lgtm/api/clients';
-import { InteractiveSupport, RunMode, type HarnessSettingsSchema } from '@lgtm/api/harness_settings';
-import { TerminalState, type TerminalSchema } from '@lgtm/api/terminals';
+import { HarnessSettingsService, InteractiveSupport, RunMode, type HarnessSettingsSchema } from '@lgtm/api/harness_settings';
+import { ProjectService } from '@lgtm/api/projects';
+import { RequestService, type RequestSchema } from '@lgtm/api/requests';
+import { TerminalService, TerminalState, type TerminalSchema } from '@lgtm/api/terminals';
+import { WorkService } from '@lgtm/api/work';
 
 /** Sample records for the interactive settings and terminal, with no program behind the terminal. */
 export function interactiveSample() {
@@ -47,4 +51,73 @@ export function interactiveSample() {
   } satisfies MessageInitShape<typeof HarnessSettingsSchema>;
   const dialogTerminal = { ...terminal, id: 'sample-native-builder', agentId: dialogWorker.id, name: dialogWorker.name } satisfies MessageInitShape<typeof TerminalSchema>;
   return { machine, otherMachine, repository, project, lead, dialogWorker, dialogTerminal, checkout, terminal, choices, settings, thread };
+}
+
+/** The services through which the sample shows its agents and their terminals. */
+export const interactiveServices = [ProjectService.typeName, AgentService.typeName, HarnessSettingsService.typeName, TerminalService.typeName,
+  FileService.typeName, WorkService.typeName, RequestService.typeName];
+
+const untilAborted = (signal: AbortSignal) => new Promise<void>((resolve) => {
+  if (signal.aborted) resolve(); else signal.addEventListener('abort', () => resolve(), { once: true });
+});
+
+/**
+ * Serves the sample's repository, project, lead and builder at its dialog, with their terminals and the empty records of
+ * work and requests that the pages of a project read (issue 1931). A caller that controls the agents watch itself passes
+ * `agents: false`.
+ */
+export function registerInteractiveSample(router: ConnectRouter, sample = interactiveSample(),
+  { agents = true, requests = [] }: { agents?: boolean; requests?: MessageInitShape<typeof RequestSchema>[] } = {}): void {
+  const { repository, project, lead, dialogWorker } = sample;
+  router.rpc(ProjectService.method.watchRepositories, async function* (_, { signal }) {
+    yield { change: { case: 'all', value: { repositories: [repository] } } };
+    await untilAborted(signal);
+  });
+  router.rpc(ProjectService.method.watchProjects, async function* (_, { signal }) {
+    yield { change: { case: 'all', value: { projects: [project] } } };
+    await untilAborted(signal);
+  });
+  if (agents) {
+    router.rpc(AgentService.method.watchAgents, async function* (_, { signal }) {
+      yield { change: { case: 'all', value: { agents: [lead, dialogWorker] } } };
+      await untilAborted(signal);
+    });
+  }
+  router.rpc(TerminalService.method.watchTerminals, async function* (_, { signal }) {
+    yield { change: { case: 'all', value: { terminals: [sample.terminal, sample.dialogTerminal] } } };
+    await untilAborted(signal);
+  });
+  router.rpc(AgentService.method.watchHarnessChoices, async function* (_, { signal }) {
+    yield { change: { case: 'all', value: { choices: sample.choices } } };
+    await untilAborted(signal);
+  });
+  router.rpc(AgentService.method.watchThread, async function* (_, { signal }) {
+    yield { change: { case: 'all', value: { threadRevision: 1n, items: [...sample.thread] } } };
+    await untilAborted(signal);
+  });
+  router.rpc(FileService.method.listCheckouts, () => ({ checkouts: [sample.checkout] }));
+  router.rpc(WorkService.method.getWorkflow, () => ({}));
+  router.rpc(WorkService.method.watchTeams, async function* (_, { signal }) {
+    yield { change: { case: 'all', value: { teams: [{ id: lead.id, projectId: project.id, name: project.name, leadAgentId: lead.id }] } } };
+    await untilAborted(signal);
+  });
+  for (const [method, field] of [[WorkService.method.watchSprints, 'sprints'], [WorkService.method.watchTasks, 'tasks'],
+    [WorkService.method.watchChannels, 'channels'], [WorkService.method.watchPosts, 'posts']] as const) {
+    router.rpc(method, async function* (_: unknown, { signal }: { signal: AbortSignal }) {
+      yield { change: { case: 'all', value: { [field]: [] } } };
+      await untilAborted(signal);
+    } as never);
+  }
+  router.rpc(RequestService.method.watchRequests, async function* (_, { signal }) {
+    yield { change: { case: 'all', value: { requests } } };
+    await untilAborted(signal);
+  });
+  router.rpc(RequestService.method.watchPermissionSettings, async function* (_, { signal }) {
+    yield { change: { case: 'all', value: { settings: [{ leadLevel: PermissionLevel.AUTOMATIC_REVIEW, workerLevel: PermissionLevel.AUTOMATIC_REVIEW, rulesAnswer: true }] } } };
+    await untilAborted(signal);
+  });
+  router.rpc(HarnessSettingsService.method.watchHarnessSettings, async function* (_, { signal }) {
+    yield { change: { case: 'all', value: { settings: [sample.settings] } } };
+    await untilAborted(signal);
+  });
 }

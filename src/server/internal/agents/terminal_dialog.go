@@ -3,8 +3,11 @@ package agents
 import (
 	"context"
 	"errors"
+	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 
@@ -32,9 +35,14 @@ const clearTerminalDialog = `terminal_dialog_text = NULL, terminal_waiting_since
 
 // Sentences of the lead's tools about a worker that waits at a dialog.
 const (
-	// dialogWaitStatement opens the short text of a dialog's wait, so that a text that is cut
-	// keeps it.
-	dialogWaitStatement = "It is answered in the worker's terminal:"
+	// dialogWaitStatement opens the short text of a dialog's wait. It is the server's own
+	// statement and stands outside the quoted text of the program.
+	dialogWaitStatement = "It is answered in the worker's terminal."
+	// dialogQuoteLeadIn marks the quoted preview as text that the worker's program shows, so that
+	// a lead never reads it as the server's or the owner's words (review round 1, finding 2).
+	dialogQuoteLeadIn = "The worker's program shows:"
+	// dialogPreviewBytes bounds the quoted preview of a dialog, quotes and escapes included.
+	dialogPreviewBytes = 180
 	// DialogAnswerRefusal is the refusal of answer_worker for a worker that waits at a dialog.
 	DialogAnswerRefusal = "The worker waits at a dialog of its program, which only the owner answers in the worker's terminal."
 )
@@ -44,11 +52,21 @@ const (
 // which the wait began, so that the agent stays one wait. Any other state forgets the dialog. The
 // silence of a turn counts again from the moment at which a dialog closes, because the stall watch
 // left the agent out while it waited (rule 19).
-func (s *Service) applyTerminalDialog(ctx context.Context, tx *store.Tx, report *linkv1.AgentTerminalReport, terminalRun *string) error {
+//
+// The wait begins at the moment at which the keeper observed the dialog, by the report's own time,
+// so that a report that arrived late is not counted from its arrival (review round 1, finding 4).
+// A time ahead of the server's clock counts from the server's clock. observed is zero when the
+// report carries no time.
+func (s *Service) applyTerminalDialog(ctx context.Context, tx *store.Tx, report *linkv1.AgentTerminalReport, terminalRun *string, observed time.Time) error {
 	waiting := linkv1.AgentTerminalState_AGENT_TERMINAL_STATE_WAITING
 	var text *string
 	if report.GetState() == waiting {
-		text = &report.DialogText
+		normalized := normalizeDialogText(report.DialogText)
+		text = &normalized
+	}
+	var at *time.Time
+	if !observed.IsZero() {
+		at = &observed
 	}
 	var wasShown, began bool
 	err := tx.QueryRow(ctx, `
@@ -58,11 +76,12 @@ UPDATE agents a SET terminal_state = $2::integer, terminal_run_id = $3::text,
         THEN clock_timestamp() ELSE a.last_output_at END,
     terminal_dialog_text = $5::text,
     terminal_waiting_since = CASE WHEN $2::integer = $4::integer
-        THEN coalesce(CASE WHEN old.terminal_state = $4::integer THEN a.terminal_waiting_since END, clock_timestamp()) END,
+        THEN coalesce(CASE WHEN old.terminal_state = $4::integer THEN a.terminal_waiting_since END,
+            least(coalesce($6::timestamptz, clock_timestamp()), clock_timestamp())) END,
     terminal_dialog_shown = $2::integer = $4::integer AND old.terminal_state = $4::integer AND a.terminal_dialog_shown
 FROM old WHERE a.id = $1::text
 RETURNING old.terminal_dialog_shown, $2::integer = $4::integer AND old.terminal_state <> $4::integer`,
-		report.AgentId, report.GetState(), terminalRun, waiting, text).Scan(&wasShown, &began)
+		report.AgentId, report.GetState(), terminalRun, waiting, text, at).Scan(&wasShown, &began)
 	if err != nil {
 		return err
 	}
@@ -96,10 +115,16 @@ func (s *Service) confirmDialogLater(agentID string, after time.Duration) {
 	})
 }
 
+// dialogConnectionCurrent holds while the agent's machine is connected and its stream has caught
+// up: the machine's inventory follows every replayed report, so a dialog that a replay closes is
+// closed before it can count (review round 1, findings 3 and 4).
+const dialogConnectionCurrent = `EXISTS (
+    SELECT FROM link_connections c WHERE c.machine_id = agents.machine_id AND c.agent_starts_received)`
+
 // confirmDialogs marks as shown the dialog of each agent, or of the one agent agentID, whose
 // terminal has been waiting for the limit of a dialog at now, or at the database's clock when now
-// is nil, and saves the agent on the agents watch. For the one agent it returns how long its
-// dialog still has to wait, or 0.
+// is nil, while its machine's connection is current, and saves the agent on the agents watch. For
+// the one agent it returns how long its dialog still has to wait, or 0.
 func (s *Service) confirmDialogs(ctx context.Context, agentID string, now *time.Time) (time.Duration, error) {
 	var left time.Duration
 	err := s.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
@@ -108,6 +133,7 @@ func (s *Service) confirmDialogs(ctx context.Context, agentID string, now *time.
 UPDATE agents SET terminal_dialog_shown = true
 WHERE ($1 = '' OR id = $1) AND terminal_state = $2 AND NOT terminal_dialog_shown
     AND terminal_waiting_since <= coalesce($3::timestamptz, clock_timestamp()) - $4::bigint * interval '1 microsecond'
+    AND `+dialogConnectionCurrent+`
 RETURNING id`, agentID, linkv1.AgentTerminalState_AGENT_TERMINAL_STATE_WAITING, now, s.limits.Dialog.Microseconds())
 		if err != nil {
 			return err
@@ -172,15 +198,83 @@ WHERE id = ANY ($1) AND terminal_dialog_shown AND state NOT IN ('stopped', 'fail
 	return waits, nil
 }
 
-// dialogWaitText is the short text of a dialog's wait: the statement that the dialog is answered
-// in the worker's terminal, then the dialog's lines joined into one, screened as a request's text
-// is and cut to its size.
+// dialogWaitText is the short text of a dialog's wait: the server's statement that the dialog is
+// answered in the worker's terminal, then the fixed lead-in and the dialog's lines, joined into
+// one, in quotes and cut to a short preview (review round 1, finding 2).
 func dialogWaitText(text string) string {
 	var lines []string
-	for line := range strings.SplitSeq(text, "\n") {
+	for line := range strings.SplitSeq(normalizeDialogText(text), "\n") {
+		line = strings.Map(func(r rune) rune {
+			if unicode.IsControl(r) {
+				return ' '
+			}
+			return r
+		}, line)
 		if line = strings.TrimSpace(line); line != "" {
 			lines = append(lines, line)
 		}
 	}
-	return waitText(dialogWaitStatement + " " + strings.Join(lines, " · "))
+	preview, ending := strings.Join(lines, " · "), ""
+	for len(strconv.Quote(preview+ending)) > dialogPreviewBytes {
+		_, size := utf8.DecodeLastRuneInString(preview)
+		preview, ending = preview[:len(preview)-size], "…"
+	}
+	return dialogWaitStatement + " " + dialogQuoteLeadIn + " " + strconv.Quote(strings.TrimRight(preview, " ·")+ending) + "."
+}
+
+// normalizeDialogText makes the separators of a dialog's lines plain line breaks and removes the
+// marks that reorder the text's direction, so that the stored text reads as the terminal drew it
+// (review round 1, finding 2).
+func normalizeDialogText(text string) string {
+	text = strings.ToValidUTF8(text, "\ufffd")
+	return strings.Map(func(r rune) rune {
+		switch {
+		case r == '\r', r == '\u0085', r == '\u2028', r == '\u2029':
+			return '\n'
+		case r == '\u061c', r == '\u200e', r == '\u200f', r >= '\u202a' && r <= '\u202e', r >= '\u2066' && r <= '\u2069':
+			return -1
+		}
+		return r
+	}, strings.ReplaceAll(text, "\r\n", "\n"))
+}
+
+// TerminalStreamClosed forgets that the dialogs of the machine's agents are shown when the
+// machine's stream ends: a machine that is not connected shows no wait. The inventory of the next
+// stream, after its replay, confirms each dialog that still waits (review round 1, finding 3).
+func (s *Service) TerminalStreamClosed(ctx context.Context, tx *store.Tx, machineID string) error {
+	rows, err := tx.Query(ctx, `
+UPDATE agents SET terminal_dialog_shown = false WHERE machine_id = $1 AND terminal_dialog_shown RETURNING id`, machineID)
+	if err != nil {
+		return err
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		if err := recordLeadReference(tx, false, "agents", "", id); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// confirmCaughtUpDialogs plans the confirmation of each dialog of the machine that waits, once the
+// machine's stream has caught up with its inventory.
+func (s *Service) confirmCaughtUpDialogs(ctx context.Context, tx *store.Tx, machineID string) error {
+	rows, err := tx.Query(ctx, `
+SELECT id FROM agents WHERE machine_id = $1 AND terminal_state = $2 AND NOT terminal_dialog_shown ORDER BY id`,
+		machineID, linkv1.AgentTerminalState_AGENT_TERMINAL_STATE_WAITING)
+	if err != nil {
+		return err
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		// The timer runs after the inventory's write commits.
+		s.confirmDialogLater(id, s.limits.Dialog)
+	}
+	return nil
 }

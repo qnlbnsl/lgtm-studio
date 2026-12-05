@@ -5,7 +5,7 @@
 // design work with no server at all.
 //
 // The real server is a separate program. It answers the same contract, and nothing here is copied into it.
-import { clone } from '@bufbuild/protobuf';
+import { clone, create } from '@bufbuild/protobuf';
 import { timestampFromMs, timestampMs } from '@bufbuild/protobuf/wkt';
 import { Code, ConnectError, type ConnectRouter, type HandlerContext } from '@connectrpc/connect';
 import { ClientSchema, ClientService, ClientState, FailedClientRequestKind, type Client } from '@lgtm/api/clients';
@@ -13,6 +13,7 @@ import { MapService, MapState, type CodebaseMap } from '@lgtm/api/map';
 import { PreviewService, PreviewState, type Preview, type WatchPreviewsResponse } from '@lgtm/api/preview';
 import { SessionService, SignInResult } from '@lgtm/api/session';
 import { PLACEHOLDER_FACTS, PLACEHOLDER_MAP, PLACEHOLDER_PRODUCT, sampleClients, sampleJoiner, samplePreviews } from './sample.ts';
+import { interactiveSample, interactiveServices, registerInteractiveSample } from './interactive.ts';
 
 export interface EngineOptions {
   /** The password SignIn accepts. With none, it accepts any password except "wrong". */
@@ -29,6 +30,8 @@ export interface EngineOptions {
   mappedProjects?: string[];
   /** The address a running product's sample page is read from, for one frame's token. With none, it is a data address. */
   previewUrl?: ((token: string) => string) | undefined;
+  /** Whether the engine also serves the interactive sample's agents and terminals, with a builder at a dialog. */
+  interactive?: boolean;
 }
 
 /** What the engine needs to know about the sample map's page. The engine itself reads no file. */
@@ -60,6 +63,9 @@ export function createEngine(options: EngineOptions = {}) {
   const pace = options.pace ?? 1;
   let pageSignedIn = options.signedIn ?? false;
   const clients = new Map<string, Client>(sampleClients(Date.now()).map((c) => [c.id, c]));
+  // The interactive sample: a lead and a builder whose program waits at a dialog in its terminal (issue 1931).
+  const interactive = options.interactive ? interactiveSample() : undefined;
+  if (interactive) clients.set(interactive.machine.id, create(ClientSchema, interactive.machine));
   const tokens = new Map<string, Token>();
   const watchers = new Set<(change: ClientChange) => void>();
   let n = 0;
@@ -183,7 +189,8 @@ export function createEngine(options: EngineOptions = {}) {
   const routes = (router: ConnectRouter): void => {
     router.service(SessionService, {
       getServer(_req, ctx) {
-        return { product: 'lgtm-studio', version: '0.9.0-sample', contract: CONTRACT, sample: true, signedIn: signedIn(ctx) };
+        return { product: 'lgtm-studio', version: '0.9.0-sample', contract: CONTRACT, sample: true, signedIn: signedIn(ctx),
+          services: interactive ? interactiveServices : [] };
       },
       signIn(req, ctx) {
         const ok = options.password === undefined ? req.password.trim().toLowerCase() !== 'wrong' : req.password === options.password;
@@ -198,6 +205,8 @@ export function createEngine(options: EngineOptions = {}) {
         return {};
       },
     });
+
+    if (interactive) registerInteractiveSample(router, interactive);
 
     router.service(ClientService, {
       async *watchClients(_req, ctx) {

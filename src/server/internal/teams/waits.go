@@ -46,7 +46,7 @@ func waitNotice(waiting *agents.WaitingWorkers) string {
 			if !strings.HasSuffix(wait.Text, ".") && !strings.HasSuffix(wait.Text, "?") && !strings.HasSuffix(wait.Text, "!") {
 				text.WriteString(".")
 			}
-			text.WriteString(" Only the owner can answer it, in the worker's terminal.")
+			text.WriteString(" Only the owner can answer it.")
 			continue
 		}
 		line := worker.Name + " (" + roleLabel(worker.Role) + ") " + waitPhrase(wait)

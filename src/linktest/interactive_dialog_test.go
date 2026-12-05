@@ -131,7 +131,7 @@ func TestInteractiveWorkerWaitsAtItsDialog(t *testing.T) {
 		t.Fatalf("list_workers listed the builder at its dialog as %+v, want it waiting.", listed)
 	}
 	if wait := listed.Requests[0]; wait.Kind != "question" || wait.Answerer != "owner" || wait.RequestID != worker ||
-		!strings.HasPrefix(wait.Text, "It is answered in the worker's terminal: ") || !strings.Contains(wait.Text, question) {
+		!strings.HasPrefix(wait.Text, `It is answered in the worker's terminal. The worker's program shows: "`) || !strings.Contains(wait.Text, question) {
 		t.Fatalf("list_workers named the dialog as %+v, want a question for the owner with the dialog's text.", wait)
 	}
 
