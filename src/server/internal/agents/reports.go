@@ -430,7 +430,7 @@ func (s *Service) RunChanged(ctx context.Context, tx *store.Tx, change link.RunC
 // becomes its stored level, the Requests part closes the start's requests, and the end of a worker
 // passes to the registered function.
 func (s *Service) finishLeadState(ctx context.Context, tx *store.Tx, agentID, state, reason string, beforeStart, held bool, turn int64, note webv1.ThreadNoteKind, subject string) error {
-	if err := settleLeadState(ctx, tx, agentID, state, reason, beforeStart, held, turn, note, subject); err != nil {
+	if err := settleLeadState(ctx, tx, agentID, state, reason, beforeStart, held, false, turn, note, subject); err != nil {
 		return err
 	}
 	if state != "failed" && state != "stopped" {
@@ -447,10 +447,14 @@ func (s *Service) finishLeadState(ctx context.Context, tx *store.Tx, agentID, st
 // updated", marks the time of the loss, which a resume clears. A failure that resumes by itself
 // also marks the agent to be resumed: with a turn when a turn was active, a message waited or the
 // start never began, and without a turn otherwise. A message that waits for its account's reset
-// does not count, because the resume keeps it held (issue 134). A resume without a turn that never began is
-// marked without a turn again, because its agent was idle in its saved session. Its waiting
-// messages then stay, so that the automatic resume sends them again.
-func settleLeadState(ctx context.Context, tx *store.Tx, agentID, state, reason string, beforeStart, held bool, turn int64, note webv1.ThreadNoteKind, subject string) error {
+// does not count, because the resume keeps it held (issue 134). A resume without a turn that never
+// began is marked without a turn again, because its agent was idle in its saved session. Its
+// waiting messages then stay, so that the automatic resume sends them again.
+//
+// keepWaiting keeps the waiting messages of a start that ends to start again at once, as the
+// renewal of a credential does: its new start takes them, and only a refused new start withholds
+// them (issue 134).
+func settleLeadState(ctx context.Context, tx *store.Tx, agentID, state, reason string, beforeStart, held, keepWaiting bool, turn int64, note webv1.ThreadNoteKind, subject string) error {
 	refresh := link.UseFeedRefresh(ctx)
 	marked := state == "failed" && resumesByItself(reason)
 	if state == "failed" || state == "stopped" {
@@ -464,7 +468,7 @@ func settleLeadState(ctx context.Context, tx *store.Tx, agentID, state, reason s
 			}
 		}
 	}
-	if (state == "failed" || state == "stopped") && !marked {
+	if (state == "failed" || state == "stopped") && !marked && !keepWaiting {
 		if err := withholdWaitingMessages(ctx, tx, agentID); err != nil {
 			return err
 		}

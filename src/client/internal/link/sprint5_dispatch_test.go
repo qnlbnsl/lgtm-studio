@@ -532,7 +532,7 @@ func testSprint5CommandDeclines(t *testing.T) {
 							func(c *linkv1.Command) { c.GetPrompt().StartId = uid(21) },
 							func(c *linkv1.Command) { c.GetPrompt().Turn = 0 },
 							func(c *linkv1.Command) { c.GetPrompt().Text = " \n" },
-							func(c *linkv1.Command) { c.GetPrompt().Text = strings.Repeat("a", 32769) },
+							func(c *linkv1.Command) { c.GetPrompt().Text = strings.Repeat("a", 32768+129) },
 							func(c *linkv1.Command) { c.GetPrompt().Text = strings.Repeat("a", 49152) },
 						} {
 							bad := proto.CloneOf(cmd)

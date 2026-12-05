@@ -52,7 +52,7 @@ func TestRevisionFourCommandShapes(t *testing.T) {
 		{"steer without an item", revisionFourSteer, func(c *linkv1.Command) { c.GetSteer().Item = 0 }},
 		{"steer without a turn", revisionFourSteer, func(c *linkv1.Command) { c.GetSteer().Turn = 0 }},
 		{"blank steer", revisionFourSteer, func(c *linkv1.Command) { c.GetSteer().Text = " \n" }},
-		{"oversize steer", revisionFourSteer, func(c *linkv1.Command) { c.GetSteer().Text = strings.Repeat("a", 32769) }},
+		{"oversize steer", revisionFourSteer, func(c *linkv1.Command) { c.GetSteer().Text = strings.Repeat("a", 32768+129) }},
 		{"steer for no agent", revisionFourSteer, func(c *linkv1.Command) { c.GetSteer().AgentId = "agent" }},
 		{"short instructions hash", revisionFourStart, func(c *linkv1.Command) { c.GetStartAgent().InstructionsSha256 = make([]byte, 31) }},
 		{"empty session to resume", revisionFourStart, func(c *linkv1.Command) { c.GetStartAgent().ResumeSessionId = proto.String("") }},

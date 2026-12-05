@@ -50,8 +50,21 @@ type DeliveredMessage struct {
 // An idle agent receives the message as Prompt, which begins a turn at the message's item.
 // A working agent receives it as Steer, and the message belongs to its active turn until the
 // machine reports how it reached the agent.
+//
+// While the agent's queue of an account's reset is not empty, or its account is out of usage, the
+// message joins that queue in the order of its arrival instead (issue 134).
 func (s *Service) DeliverMessage(ctx context.Context, tx *store.Tx, machineID, agentID string, origin MessageOrigin, text string) (DeliveredMessage, error) {
-	if !validMessageText(text) || !validMessageOrigin(origin) {
+	return s.deliverStored(ctx, tx, machineID, agentID, origin, text, true)
+}
+
+// deliverProbe delivers a message of the stall watch, which asks the agent something now. It never
+// joins the queue of an account's reset: it waits with errUsageHeld, and the watch tries again.
+func (s *Service) deliverProbe(ctx context.Context, tx *store.Tx, machineID, agentID string, origin MessageOrigin, text string) (DeliveredMessage, error) {
+	return s.deliverStored(ctx, tx, machineID, agentID, origin, text, false)
+}
+
+func (s *Service) deliverStored(ctx context.Context, tx *store.Tx, machineID, agentID string, origin MessageOrigin, text string, queue bool) (DeliveredMessage, error) {
+	if !validDeliveredText(text) || !validMessageOrigin(origin) {
 		return DeliveredMessage{}, errMessageInvalid
 	}
 	lead := actionLead{agentID: agentID}
@@ -63,22 +76,22 @@ func (s *Service) DeliverMessage(ctx context.Context, tx *store.Tx, machineID, a
 	if err != nil {
 		return DeliveredMessage{}, err
 	}
-	return s.deliverMessage(ctx, tx, machineID, lead, origin, text)
+	return s.deliverMessageWith(ctx, tx, machineID, lead, origin, text, nil, false, queue)
 }
 
-func (s *Service) deliverMessage(ctx context.Context, tx *store.Tx, machineID string, lead actionLead, origin MessageOrigin, text string) (DeliveredMessage, error) {
-	// A notice or a wake to an idle agent whose account is out of usage waits among the notices.
-	// Issue 134.
-	if held, err := s.idleOutOfUsage(ctx, tx, lead.agentID); err != nil {
-		return DeliveredMessage{}, err
-	} else if held {
-		return DeliveredMessage{}, errUsageHeld
+// validDeliveredText accepts a message of the size limit, which may begin with the server's line of
+// a possible repeat on top (issue 194): the line and its message reach the agent as one input.
+func validDeliveredText(text string) bool {
+	if body, marked := strings.CutPrefix(text, repeatLine+"\n"); marked {
+		return validMessageText(body)
 	}
-	return s.deliverMessageWith(ctx, tx, machineID, lead, origin, text, nil, false)
+	return validMessageText(text)
 }
 
 // deliverMessageWith delivers a message with its attachments and the owner's choice to send now.
-func (s *Service) deliverMessageWith(ctx context.Context, tx *store.Tx, machineID string, lead actionLead, origin MessageOrigin, text string, files []*linkv1.MessageAttachment, sendNow bool) (DeliveredMessage, error) {
+// A message that may queue joins the queue of an account's reset when usageQueue says so; one that
+// may not waits with errUsageHeld.
+func (s *Service) deliverMessageWith(ctx context.Context, tx *store.Tx, machineID string, lead actionLead, origin MessageOrigin, text string, files []*linkv1.MessageAttachment, sendNow, queue bool) (DeliveredMessage, error) {
 	if lead.final() {
 		return DeliveredMessage{}, errActionEnded
 	}
@@ -106,27 +119,17 @@ func (s *Service) deliverMessageWith(ctx context.Context, tx *store.Tx, machineI
 	if lead.startID == nil {
 		return DeliveredMessage{}, errActionInternal
 	}
+	// Issue 134: the queue of an account's reset keeps the order of arrival.
+	if behind, err := s.usageQueue(ctx, tx, lead); err != nil {
+		return DeliveredMessage{}, err
+	} else if behind {
+		if !queue {
+			return DeliveredMessage{}, errUsageHeld
+		}
+		return queueUsageMessage(ctx, tx, lead, origin, text)
+	}
 	if lead.activeTurn == nil {
-		// The owner's message to an idle agent whose account is out of usage waits for the reset.
-		// Issue 134.
-		if held, err := s.idleOutOfUsage(ctx, tx, lead.agentID); err != nil {
-			return DeliveredMessage{}, err
-		} else if held {
-			return queueUsageMessage(ctx, tx, lead, origin, text)
-		}
-		// The messages that waited for the reset go first: the oldest opens its turn, and this
-		// message follows into it as it does into any working turn. Issue 134, review round 1.
-		released, err := s.promptWaitingMessage(ctx, tx, lead.agentID, *lead.startID, 0)
-		if err != nil {
-			return DeliveredMessage{}, err
-		}
-		if !released {
-			return s.promptIdleAgent(ctx, tx, machineID, lead, origin, text, files)
-		}
-		lead.state, sendNow = "working", false
-		if err := tx.QueryRow(ctx, "SELECT active_turn FROM agents WHERE id = $1", lead.agentID).Scan(&lead.activeTurn); err != nil {
-			return DeliveredMessage{}, err
-		}
+		return s.promptIdleAgent(ctx, tx, machineID, lead, origin, text, files)
 	}
 	return s.deliverWorkingMessage(ctx, tx, machineID, lead, origin, text, files, sendNow)
 }

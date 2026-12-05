@@ -35,9 +35,6 @@ const (
 	// reached the agent before the restart, because no report proves its delivery (issue 194; the
 	// owner's ruling of 2026-11-25).
 	repeatLine = "LGTM Studio sent this message before the restart, and it may be a repeat."
-	// repeatNextLine is the same line as a message of its own, before a message so large that the
-	// line does not fit beside it. The message then follows whole.
-	repeatNextLine = "LGTM Studio sent the next message before the restart, and it may be a repeat."
 )
 
 var (
@@ -460,9 +457,7 @@ WHERE w.agent_id = $1 AND NOT (w.usage_held AND NOT w.dispatched) ORDER BY w.ite
 	size := len(restartMessage)
 	for i, message := range waiting {
 		size += 2 + len(message.Text)
-		// The line of a message too large to carry it goes with that message, which never fits
-		// beside the fixed message of a restart.
-		if size > messageTextLimit || message.Text == repeatNextLine {
+		if size > messageTextLimit {
 			return carried, waiting[i:], nil
 		}
 		carried = append(carried, message)
@@ -471,21 +466,16 @@ WHERE w.agent_id = $1 AND NOT (w.usage_held AND NOT w.dispatched) ORDER BY w.ite
 }
 
 // markedRepeats puts the line of a possible repeat before each message that may have reached the
-// agent. A message whose line does not fit beside it keeps its whole text, and the line goes
-// before it as a message of its own, from LGTM Studio, that names the next message.
+// agent. The line and the whole message are one input, which the server's own text may make larger
+// than a message by the line (validDeliveredText). A message that already starts with the line, from
+// an earlier restart, keeps it once.
 func markedRepeats(waiting []carriedMessage) []carriedMessage {
-	marked := make([]carriedMessage, 0, len(waiting))
-	for _, message := range waiting {
-		switch {
-		case !message.Sent:
-		case len(repeatLine)+1+len(message.Text) <= messageTextLimit:
-			message.Text = repeatLine + "\n" + message.Text
-		default:
-			marked = append(marked, carriedMessage{Item: message.Item, Text: repeatNextLine, Origin: "lgtm_studio", Sent: true})
+	for i, message := range waiting {
+		if message.Sent && !strings.HasPrefix(message.Text, repeatLine+"\n") {
+			waiting[i].Text = repeatLine + "\n" + message.Text
 		}
-		marked = append(marked, message)
 	}
-	return marked
+	return waiting
 }
 
 // settleCarriedMessages ends the wait of the messages that an automatic resume carried. They keep

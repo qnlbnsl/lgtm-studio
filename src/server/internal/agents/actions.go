@@ -74,7 +74,7 @@ func (s *Service) SendMessage(ctx context.Context, req *connect.Request[webv1.Se
 			if err != nil {
 				return err
 			}
-			delivered, err := s.deliverMessageWith(ctx, tx, machine.ID, lead, ownerMessage, text, files.Link, sendNow)
+			delivered, err := s.deliverMessageWith(ctx, tx, machine.ID, lead, ownerMessage, text, files.Link, sendNow, true)
 			if err != nil {
 				return err
 			}

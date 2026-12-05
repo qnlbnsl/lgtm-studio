@@ -361,7 +361,7 @@ func (s *Service) newStall(ctx context.Context, tx *store.Tx, machine machines.M
 		return s.tellStall(ctx, tx, machine.ID, agent, kind, silence, checkedAt)
 	}
 	text := "You have written nothing for " + spanText(silence) + ". Say what you are doing."
-	_, err = s.DeliverMessage(ctx, tx, machine.ID, agent.ID, MessageOrigin{Kind: webv1.MessageOrigin_MESSAGE_ORIGIN_LGTM_STUDIO}, text)
+	_, err = s.deliverProbe(ctx, tx, machine.ID, agent.ID, MessageOrigin{Kind: webv1.MessageOrigin_MESSAGE_ORIGIN_LGTM_STUDIO}, text)
 	if noticeWaits(err) {
 		// The agent cannot receive the wake now. Every such refusal comes before a write, and the
 		// next sweep tries again.
@@ -589,7 +589,7 @@ ORDER BY a.id`, machine.ID, checkedAt, rules.usageWait.Microseconds())
 				return err
 			}
 		} else {
-			delivered, err := s.DeliverMessage(ctx, tx, machine.ID, agent.ID,
+			delivered, err := s.deliverProbe(ctx, tx, machine.ID, agent.ID,
 				MessageOrigin{Kind: webv1.MessageOrigin_MESSAGE_ORIGIN_LGTM_STUDIO}, usageTryMessage)
 			if noticeWaits(err) {
 				continue

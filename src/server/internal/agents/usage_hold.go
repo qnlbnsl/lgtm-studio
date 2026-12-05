@@ -12,31 +12,34 @@ import (
 )
 
 // The hold of an out-of-usage account (issue 134). The owner ruled on 2026-11-25 that when one
-// agent hits a usage limit, the idle agents on the same account pause too. Once the account of an
-// agent's start is known to be out of usage until a reset, a message to the idle agent waits
-// instead of beginning a turn: the owner's message among the waiting messages, marked usage_held,
-// and a notice or a wake among the notices, because DeliverMessage refuses it with errUsageHeld,
-// which counts as a wait. A turn that ends while the account is out begins no next turn from the
-// waiting messages. The agent sweep sends the first waiting message once the reset has passed,
-// and the queue of notices follows as it does after any turn.
+// agent hits a usage limit, the idle agents on the same account pause too.
 //
-// The first review round added the following. The waiting messages go before any later message
-// or notice to the idle agent. They stay held through a restart of the machine, and they move with
-// their files to the new start. The hold follows the account that the start recorded, also when
-// the machine's account row is replaced, and a signed-out or removed account marks the queue as
-// not delivered. The denial of a sign-in without usage windows holds for its hour. A start that
-// the owner asked to stop opens no queued turn, and the idle-team watch keeps a team with held
-// work open.
+// The hold has one source of truth: the deadline recorded for the agent's bound account. While a
+// row of that account exists, its windows decide the deadline, and the agent records it with the
+// account's identity. When the row is replaced or missing, the recorded deadline of the same
+// account still holds. A start of the agent on the same account, after a restart, a change of run
+// mode or a renewal of its credential, keeps the hold; a start on another account does not.
+//
+// While the account is out of usage, an idle agent takes no new turn: every message to it, the
+// owner's, a notice or a wake, joins the agent's queue of waiting messages, marked usage_held, in
+// the order of its arrival. Once the deadline has passed, one shared path releases the queue in
+// that order to the agent's current start, one turn per message: the agent sweep, the end of a
+// turn, or the next message to the agent, which joins the queue behind the others. A message is
+// never thrown away because a reading of an account is missing. When the account was really
+// signed out, the start fails with its own sign-in fault, and its messages take the outcome of a
+// failed turn. The queue stays held through a restart of the machine and moves with its files to
+// the new start. A start that the owner asked to stop opens none of it, and the idle-team watch
+// keeps a team with such a queue open.
 
-// errUsageHeld refuses a turn of an idle agent whose account is out of usage. A notice or a wake
-// waits on it, and Compact names it.
+// errUsageHeld refuses a turn of an idle agent whose account is out of usage: a probe of the stall
+// watch waits on it, and Compact names it.
 var errUsageHeld = store.NewDomainError("The agent's account is out of usage until its reset.")
 
-// UsageHoldFunc reports until when the account that an agent's start was bound to is out of
-// usage, for the agent's model; whether a row of that account exists now; and whether the account
-// is gone from the machine, signed out or removed. The app wires the Usage part in
-// (usage.StartUsageHold), so that this package does not import it.
-type UsageHoldFunc func(ctx context.Context, q machines.Querier, startID, modelID string) (until time.Time, present, gone bool, err error)
+// UsageHoldFunc reports the account that an agent's start was bound to, an empty text for a start
+// without one; whether a row of that account exists now; and, while it does, until when the
+// account is out of usage for the agent's model, zero when it is not. The app wires the Usage part
+// in (usage.StartUsageHold), so that this package does not import it.
+type UsageHoldFunc func(ctx context.Context, q machines.Querier, startID, modelID string) (accountID string, until time.Time, present bool, err error)
 
 // usageHoldReaders holds the reader of each service, beside the Service type of the part's shared
 // file, as startGits does.
@@ -46,49 +49,68 @@ var usageHoldReaders sync.Map // *Service → UsageHoldFunc
 // Without it nothing waits for usage.
 func (s *Service) SetUsageHold(read UsageHoldFunc) { usageHoldReaders.Store(s, read) }
 
-// accountOutOfUsage reports whether the account of the agent's current start is out of usage now.
-// While a row of the account exists, its windows and its denial decide, and the agent records the
-// hold's end for its start. When the row was replaced or removed, the recorded hold of the same
-// start lasts until its end, so that the queue does not leave before the reset. A new start of
-// the agent is bound anew and does not inherit the hold. gone reports that the start's account
-// was signed out or removed from the machine.
-func (s *Service) accountOutOfUsage(ctx context.Context, tx *store.Tx, agentID string) (out, gone bool, err error) {
+// accountOutOfUsage reports whether the bound account of the agent's current start is out of
+// usage now, from the deadline that the agent records for that account.
+func (s *Service) accountOutOfUsage(ctx context.Context, tx *store.Tx, agentID string) (bool, error) {
 	read, ok := usageHoldReaders.Load(s)
 	if !ok {
-		return false, false, nil
+		return false, nil
 	}
 	var startID *string
 	var modelID string
-	err = tx.QueryRow(ctx, "SELECT start_id, coalesce(model_id, '') FROM agents WHERE id = $1", agentID).Scan(&startID, &modelID)
+	err := tx.QueryRow(ctx, "SELECT start_id, coalesce(model_id, '') FROM agents WHERE id = $1", agentID).Scan(&startID, &modelID)
 	if err != nil || startID == nil {
-		return false, false, err
+		return false, err
 	}
-	until, present, gone, err := read.(UsageHoldFunc)(ctx, tx, *startID, modelID)
-	if err != nil {
-		return false, false, err
+	accountID, until, present, err := read.(UsageHoldFunc)(ctx, tx, *startID, modelID)
+	if err != nil || accountID == "" {
+		return false, err
 	}
 	if present {
+		// The account's own reading decides, and the agent records it.
 		var end *time.Time
 		if !until.IsZero() {
 			end = &until
 		}
 		_, err := tx.Exec(ctx, `
-UPDATE agents SET usage_hold_start_id = CASE WHEN $2::timestamptz IS NULL THEN NULL ELSE start_id END, usage_hold_until = $2
-WHERE id = $1 AND (usage_hold_until IS DISTINCT FROM $2 OR usage_hold_start_id IS DISTINCT FROM
-    CASE WHEN $2::timestamptz IS NULL THEN NULL ELSE start_id END)`, agentID, end)
-		return end != nil, false, err
+UPDATE agents SET usage_hold_account_id = CASE WHEN $3::timestamptz IS NULL THEN NULL ELSE $2 END, usage_hold_until = $3
+WHERE id = $1 AND (usage_hold_until IS DISTINCT FROM $3
+    OR usage_hold_account_id IS DISTINCT FROM CASE WHEN $3::timestamptz IS NULL THEN NULL ELSE $2 END)`, agentID, accountID, end)
+		return end != nil, err
 	}
+	// No row of the account exists now. Its recorded deadline still holds, and a deadline of
+	// another account is forgotten, because the agent's account changed.
+	var out bool
 	err = tx.QueryRow(ctx, `
-SELECT coalesce(usage_hold_start_id = start_id AND usage_hold_until > clock_timestamp(), false) FROM agents WHERE id = $1`,
-		agentID).Scan(&out)
-	return out, gone, err
+WITH cleared AS (
+    UPDATE agents SET usage_hold_account_id = NULL, usage_hold_until = NULL
+    WHERE id = $1 AND usage_hold_account_id IS DISTINCT FROM $2 AND usage_hold_account_id IS NOT NULL RETURNING id
+)
+SELECT coalesce(usage_hold_account_id = $2 AND usage_hold_until > clock_timestamp(), false) FROM agents WHERE id = $1`,
+		agentID, accountID).Scan(&out)
+	return out, err
 }
 
-// heldForUsage reports whether the agent's queue waited for the account of its current start.
-func heldForUsage(ctx context.Context, tx *store.Tx, agentID string) (bool, error) {
-	var held bool
-	err := tx.QueryRow(ctx, "SELECT coalesce(usage_hold_start_id = start_id, false) FROM agents WHERE id = $1", agentID).Scan(&held)
-	return held, err
+// usageQueue decides whether a new message to the agent joins its queue of an account's reset,
+// with one reading of the account's usage. It does while a message of the agent's current start
+// waits in that queue, so that nothing passes the queue, and while an idle agent's account is out
+// of usage. When the account is no longer out, the queue's first message opens its turn first.
+func (s *Service) usageQueue(ctx context.Context, tx *store.Tx, lead actionLead) (bool, error) {
+	var backlog bool
+	if err := tx.QueryRow(ctx, `
+SELECT EXISTS (SELECT FROM agent_waiting_messages WHERE agent_id = $1 AND start_id = $2 AND usage_held AND NOT dispatched)`,
+		lead.agentID, *lead.startID).Scan(&backlog); err != nil {
+		return false, err
+	}
+	if lead.activeTurn != nil {
+		return backlog, nil
+	}
+	out, err := s.accountOutOfUsage(ctx, tx, lead.agentID)
+	if err != nil || out || !backlog {
+		return out || backlog, err
+	}
+	_, err = s.releaseWaiting(ctx, tx, lead.agentID, *lead.startID, 0, true)
+	return true, err
 }
 
 // idleOutOfUsage reports whether the agent is idle and its account is out of usage, so that a
@@ -100,8 +122,7 @@ SELECT state = 'idle' AND active_turn IS NULL AND start_id IS NOT NULL FROM agen
 	if err != nil || !idle {
 		return false, err
 	}
-	out, _, err := s.accountOutOfUsage(ctx, tx, agentID)
-	return out, err
+	return s.accountOutOfUsage(ctx, tx, agentID)
 }
 
 // queueUsageMessage stores the owner's message to an idle agent whose account is out of usage as
@@ -158,24 +179,6 @@ ORDER BY a.id`, machineID)
 		return err
 	}
 	for _, agent := range waiting {
-		// The queue of a start whose account was signed out or removed while it waited cannot
-		// leave: each of its messages is marked as not delivered, with its note, and the hold
-		// ends. Issue 134, review round 1.
-		_, gone, err := s.accountOutOfUsage(ctx, tx, agent.AgentID)
-		if err != nil {
-			return err
-		}
-		if held, err := heldForUsage(ctx, tx, agent.AgentID); err != nil {
-			return err
-		} else if gone && held {
-			if err := withholdWaitingMessages(ctx, tx, agent.AgentID); err != nil {
-				return err
-			}
-			if _, err := tx.Exec(ctx, "UPDATE agents SET usage_hold_start_id = NULL, usage_hold_until = NULL WHERE id = $1", agent.AgentID); err != nil {
-				return err
-			}
-			continue
-		}
 		if _, err := s.promptWaitingMessage(ctx, tx, agent.AgentID, agent.StartID, 0); err != nil {
 			return err
 		}

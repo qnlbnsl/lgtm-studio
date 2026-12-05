@@ -24,9 +24,9 @@ import (
 
 // TestOutOfUsageAccountHoldsIdleAgents checks issue 134. The account of an idle lead's start is used
 // up until a reset that lies ahead. The owner's message to the lead is accepted and waits in its
-// queue, a notice waits in the queue of notices, and the sweep sends neither while the account is
+// queue, a notice joins the same queue behind it, and the sweep sends neither while the account is
 // out. A window of another model holds nothing. Once the reset has passed, the next sweep sends
-// the owner's message as a turn of its own, and the notice follows into that turn.
+// the owner's message as a turn of its own, and the notice waits for the next turn.
 func TestOutOfUsageAccountHoldsIdleAgents(t *testing.T) {
 	f := newActionsFixture(t)
 	requireRecordsWrite(t, f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(),
@@ -85,10 +85,10 @@ VALUES ($1, 'five_hour', '', 300, 10000, now(), now() + interval '2 hours', $2),
 	if state := storetest.Scalar[string](t, f.observer, "SELECT state FROM agents WHERE id = $1", lead.agent); state != "idle" {
 		t.Fatalf("The lead is %s while its account is out, want idle.", state)
 	}
-	if !storetest.Scalar[bool](t, f.observer, `
-SELECT EXISTS (SELECT FROM agent_waiting_messages WHERE agent_id = $1 AND item = $2 AND NOT dispatched)`,
-		lead.agent, int64(sent.GetItem())) || notices() != 1 {
-		t.Fatal("The owner's message and the notice do not wait in their queues while the account is out.")
+	if storetest.Scalar[int64](t, f.observer, `
+SELECT count(*) FROM agent_waiting_messages WHERE agent_id = $1 AND item >= $2 AND usage_held AND NOT dispatched`,
+		lead.agent, int64(sent.GetItem())) != 2 || notices() != 0 {
+		t.Fatal("The owner's message and the notice do not wait in the queue of the reset while the account is out.")
 	}
 	// Compact names the cause of its refusal.
 	origins, err := auth.NewOriginPolicy("http://127.0.0.1", nil)
@@ -115,9 +115,9 @@ SELECT EXISTS (SELECT FROM agent_waiting_messages WHERE agent_id = $1 AND item =
 	if turn := storetest.Scalar[int64](t, f.observer, "SELECT coalesce(active_turn, 0) FROM agents WHERE id = $1", lead.agent); turn != int64(sent.GetItem()) {
 		t.Fatalf("The lead's active turn is %d after the reset, want the owner's message %d.", turn, sent.GetItem())
 	}
-	if notices() != 0 || !storetest.Scalar[bool](t, f.observer, `
-SELECT EXISTS (SELECT FROM thread_items WHERE agent_id = $1 AND kind = 'user' AND text = $2 AND turn = $3)`,
-		lead.agent, notice, int64(sent.GetItem())) {
-		t.Fatal("The waiting notice did not follow into the turn of the owner's message.")
+	if !storetest.Scalar[bool](t, f.observer, `
+SELECT EXISTS (SELECT FROM agent_waiting_messages w JOIN thread_items i ON i.agent_id = w.agent_id AND i.number = w.item
+WHERE w.agent_id = $1 AND i.text = $2 AND NOT w.dispatched)`, lead.agent, notice) {
+		t.Fatal("The waiting notice did not keep its place in the queue behind the owner's message.")
 	}
 }

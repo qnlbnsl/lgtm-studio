@@ -19,8 +19,8 @@ import (
 // restart, and the second would. Neither is marked as not delivered, and the second does not pass
 // the first: the opening message holds only the fixed message, and once the resumed start reports
 // AgentStarted, both are sent again as messages of their own, in their order and with their origin.
-// The line that says it may be a repeat begins the second. It does not fit beside the first, so it
-// goes before it as a message of its own, and the first arrives whole, with its last bytes.
+// Each begins with the line that says it may be a repeat, as one input with its whole message: the
+// large message keeps its last bytes, and the server's line comes on top of the size limit.
 func TestAutomaticResumeResendsLargeMessages(t *testing.T) {
 	f, _ := newSurvivalFixture(t)
 	lead := f.leadReport
@@ -89,12 +89,12 @@ SELECT payload FROM link_commands WHERE machine_id = $1 AND action = 'steer' AND
 			sent = append(sent, steer)
 		}
 	}
-	// Issue 194, review round 1: the line has its own allowance, and no message loses its end.
-	want := []string{repeatNextLine, large, repeatLine + "\n" + survivalWaitingMessage}
+	// Issue 194, review round 2: the line has its own allowance, and no message loses its end.
+	want := []string{repeatLine + "\n" + large, repeatLine + "\n" + survivalWaitingMessage}
 	if len(sent) != len(want) {
 		t.Fatalf("The resumed start received %d messages after its opening message, want %d.", len(sent), len(want))
 	}
-	if !strings.HasSuffix(sent[1].GetText(), ending) {
+	if !strings.HasSuffix(sent[0].GetText(), ending) || len(sent[0].GetText()) <= messageTextLimit {
 		t.Error("The large message that was sent again lost its last bytes.")
 	}
 	for i, steer := range sent {
@@ -102,16 +102,13 @@ SELECT payload FROM link_commands WHERE machine_id = $1 AND action = 'steer' AND
 			t.Errorf("Message %d after the opening one is not %.80q in the opening turn.", i+1, want[i])
 		}
 		origin := "owner"
-		if i == 0 {
-			origin = "lgtm_studio"
-		}
 		if !storetest.Scalar[bool](t, f.observer, `
 SELECT EXISTS (SELECT FROM thread_items WHERE agent_id = $1 AND number = $2 AND kind = 'user' AND origin = $4
     AND start_id = $3)`, lead.agent, int64(steer.GetItem()), resumed.start, origin) {
 			t.Errorf("Message %d that was sent again does not have the origin %s in the resumed start.", i+1, origin)
 		}
 	}
-	if i, j, k := sent[0].GetItem(), sent[1].GetItem(), sent[2].GetItem(); i >= j || j >= k {
+	if i, j := sent[0].GetItem(), sent[1].GetItem(); i >= j {
 		t.Error("The messages that were sent again lost their order.")
 	}
 }
