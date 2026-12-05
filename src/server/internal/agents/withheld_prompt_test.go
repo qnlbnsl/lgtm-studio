@@ -57,7 +57,7 @@ SELECT EXISTS (SELECT FROM thread_items WHERE agent_id = $1 AND kind = 'note' AN
 		t.Fatal("The withheld prompt was marked as not delivered.")
 	}
 	if !storetest.Scalar[bool](t, f.observer, `
-SELECT a.active_turn = $2 AND w.dispatched AND w.repeat
+SELECT a.active_turn = $2 AND w.dispatched AND w.repeats = 1
 FROM agents a
 JOIN agent_waiting_messages w ON w.agent_id = a.id AND w.item = $2
 WHERE a.id = $1`, native.agent, int64(item)) {
@@ -87,10 +87,57 @@ WHERE a.id = $1`, native.agent, int64(item)) {
 	})
 	if !storetest.Scalar[bool](t, f.observer, `
 SELECT EXISTS (SELECT FROM agent_waiting_messages WHERE agent_id = $1 AND item = $2 AND start_id = 'next-start'
-    AND NOT dispatched AND repeat)`, native.agent, int64(item)) {
+    AND NOT dispatched AND repeats = 2)`, native.agent, int64(item)) {
 		t.Fatal("A run-mode change does not find the withheld prompt.")
 	}
 	if got := len(f.agentCommands(t, native, link.CommandPrompt)); got != 2 || strings.Contains(prompts[1].GetPrompt().GetText(), sentRepeatLine+"\n"+sentRepeatLine) {
 		t.Fatalf("The server sent the prompt during the owner's turn: %d prompts.", got)
+	}
+}
+
+// TestWithheldInteractivePromptStopsAfterTheRepeatLimit checks issue 1999. A prompt that the keeper
+// withholds each time, because the owner's turn runs first and is cancelled, goes out again
+// withheldPromptRepeats times as a possible repeat. The next withholding settles it as not
+// delivered, with the note that says so, and the server sends it no more.
+func TestWithheldInteractivePromptStopsAfterTheRepeatLimit(t *testing.T) {
+	f, _, native, _ := newChangedInteractiveAgent(t)
+	f.apply(t, native.machine, func(ctx context.Context, tx *store.Tx) error {
+		sent, err := f.service.WakeAgent(ctx, tx, native.machine, native.agent, "", recordsID(t), "The server's prompt.")
+		if !sent || err != nil {
+			t.Fatalf("The prompt to the idle interactive agent waited: sent = %t, err = %v", sent, err)
+		}
+		return nil
+	})
+	item := f.agentCommands(t, native, link.CommandPrompt)[0].GetPrompt().GetTurn()
+	notDelivered := func() bool {
+		return storetest.Scalar[bool](t, f.observer, `
+SELECT EXISTS (SELECT FROM thread_items WHERE agent_id = $1 AND kind = 'note' AND note_kind = $2)`,
+			native.agent, int32(webv1.ThreadNoteKind_THREAD_NOTE_KIND_MESSAGE_NOT_DELIVERED))
+	}
+	for round := range withheldPromptRepeats + 1 {
+		terminalID := recordsID(t)
+		f.apply(t, native.machine, func(ctx context.Context, tx *store.Tx) error {
+			return f.service.ApplyThreadOutput(ctx, tx, native.machine, &linkv1.ThreadOutput{
+				AgentId: native.agent, StartId: native.start, RunId: native.run, ItemId: recordsID(t), TerminalTurnId: &terminalID,
+				Part: &linkv1.ThreadOutput_OwnerPrompt{OwnerPrompt: "The owner typed first."}})
+		})
+		owner := storetest.Scalar[int64](t, f.observer, "SELECT active_turn FROM agents WHERE id = $1", native.agent)
+		f.turnEnd(t, native, native.run, uint64(owner), linkv1.TurnOutcome_TURN_OUTCOME_CANCELLED)
+		f.apply(t, native.machine, func(ctx context.Context, tx *store.Tx) error {
+			return f.service.ApplyMessageDelivered(ctx, tx, native.machine, &linkv1.MessageDelivered{
+				AgentId: native.agent, StartId: native.start, RunId: native.run, Item: item,
+				Outcome: linkv1.MessageDeliveryOutcome_MESSAGE_DELIVERY_OUTCOME_WITHHELD})
+		})
+		if round < withheldPromptRepeats && notDelivered() {
+			t.Fatalf("The prompt was settled as not delivered after %d repeats.", round)
+		}
+	}
+	prompts := f.agentCommands(t, native, link.CommandPrompt)
+	if len(prompts) != withheldPromptRepeats+1 {
+		t.Fatalf("The server sent the withheld prompt %d times, want %d.", len(prompts), withheldPromptRepeats+1)
+	}
+	if !notDelivered() || storetest.Scalar[bool](t, f.observer,
+		"SELECT EXISTS (SELECT FROM agent_waiting_messages WHERE agent_id = $1 AND item = $2)", native.agent, int64(item)) {
+		t.Fatal("The prompt still waits after the last repeat.")
 	}
 }

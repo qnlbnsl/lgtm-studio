@@ -286,21 +286,26 @@ func (s *Service) ApplyMessageDelivered(ctx context.Context, tx *store.Tx, machi
 	return nil
 }
 
-// keepWithheldPrompt keeps a prompt that the interactive keeper withheld waiting: the program did
-// not use it for a turn of its own, as when the owner cancelled a turn that the owner typed before
+// withheldPromptRepeats is how many times the server sends a prompt again that the interactive
+// keeper withheld (issue 1999). A prompt that the keeper withholds once more is not delivered.
+const withheldPromptRepeats = 2
+
+// keepWithheldPrompt keeps a prompt that the interactive keeper withheld waiting: the program gave
+// no receipt that it used the prompt, as when the owner cancelled a turn that the owner typed before
 // the prompt. The prompt was sent and may still be in the program, so it waits as a possible
-// repeat, and the server sends it again by the rules of a waiting message. A prompt of the turn that
-// the server holds as running is not kept: the owner cancelled that turn. It reports false when the
-// prompt is not such a prompt.
+// repeat, and the server sends it again by the rules of a waiting message, at most
+// withheldPromptRepeats times. A prompt of the turn that the server holds as running is not kept:
+// the owner cancelled that turn. It reports false when the prompt is not such a prompt, or was sent
+// again as often as the limit allows; the caller then settles it as not delivered.
 func (s *Service) keepWithheldPrompt(ctx context.Context, tx *store.Tx, lead *leadReportState, agentID, startID string, item int64) (bool, error) {
 	if lead.final() || lead.activeTurn != nil && *lead.activeTurn == item {
 		return false, nil
 	}
 	tag, err := tx.Exec(ctx, `
-UPDATE agent_waiting_messages w SET dispatched = false, repeat = true
+UPDATE agent_waiting_messages w SET dispatched = false, repeats = w.repeats + 1
 FROM agents a
-WHERE w.agent_id = $1 AND w.item = $2 AND w.start_id = $3 AND w.dispatched
-    AND a.id = w.agent_id AND a.start_id = w.start_id AND a.start_mode = $4`, agentID, item, startID, modeInteractive)
+WHERE w.agent_id = $1 AND w.item = $2 AND w.start_id = $3 AND w.dispatched AND w.repeats < $5
+    AND a.id = w.agent_id AND a.start_id = w.start_id AND a.start_mode = $4`, agentID, item, startID, modeInteractive, withheldPromptRepeats)
 	if err != nil || tag.RowsAffected() == 0 {
 		return false, err
 	}

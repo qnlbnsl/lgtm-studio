@@ -466,7 +466,7 @@ WHERE id = $1 RETURNING start_turn, thread_revision`, agentID, startID, start.Re
 func readCarriedMessages(ctx context.Context, tx *store.Tx, agentID string) (carried, resent []carriedMessage, err error) {
 	rows, err := tx.Query(ctx, `
 SELECT w.item, t.text, t.origin, t.origin_agent_id,
-    w.dispatched OR w.repeat OR NOT (w.usage_held OR $2 = ANY(t.message_references))
+    w.dispatched OR w.repeats > 0 OR NOT (w.usage_held OR $2 = ANY(t.message_references))
 FROM agent_waiting_messages w
 JOIN thread_items t ON t.agent_id = w.agent_id AND t.number = w.item
 WHERE w.agent_id = $1 AND NOT (w.usage_held AND NOT w.dispatched) ORDER BY w.item`, agentID, sendNowReference)

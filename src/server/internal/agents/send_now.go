@@ -51,7 +51,7 @@ UPDATE agent_waiting_messages SET usage_held = true WHERE agent_id = $1 AND star
 	var references []string
 	var repeat bool
 	err := tx.QueryRow(ctx, `
-SELECT w.item, t.text, a.machine_id, t.message_references, w.repeat
+SELECT w.item, t.text, a.machine_id, t.message_references, w.repeats > 0
 FROM agent_waiting_messages w
 JOIN thread_items t ON t.agent_id = w.agent_id AND t.number = w.item
 JOIN agents a ON a.id = w.agent_id
