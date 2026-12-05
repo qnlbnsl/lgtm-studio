@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/checkout"
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/folders"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/terminal"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
@@ -104,9 +105,28 @@ func TestTerminalCallsCarryAShell(t *testing.T) {
 		t.Fatalf("an open in an unknown folder got %v", refusal)
 	}
 
+	// A shell starts only in the folder that the call names (issue 1718): a call without a target,
+	// or with a mark that the folder does not hold, is refused with the client's sentence.
+	other := strings.Repeat("0", 32)
+	for i, c := range []struct {
+		target   *linkv1.FolderTarget
+		sentence string
+	}{
+		{nil, folders.ErrNoTarget.Error()},
+		{&linkv1.FolderTarget{Kind: linkv1.FolderTargetKind_FOLDER_TARGET_KIND_ATTACHED, AttachmentMark: &other}, folders.NotAttachedSentence},
+	} {
+		stream.call(&linkv1.MachineCall{CallId: callID(10 + i), Kind: &linkv1.MachineCall_OpenTerminal{OpenTerminal: &linkv1.OpenTerminal{
+			TerminalId: "term-1", Cwd: workspace, Cols: 80, Rows: 24, FolderTarget: c.target}}})
+		if refusal := stream.next(t).GetReply().GetError(); refusal.GetKind() != linkv1.CallErrorKind_CALL_ERROR_KIND_NOT_FOUND ||
+			refusal.GetDetail() != c.sentence {
+			t.Fatalf("an open with the target %v got %v, want a refusal with %q", c.target, refusal, c.sentence)
+		}
+	}
+
 	open := callID(2)
 	stream.call(&linkv1.MachineCall{CallId: open, Kind: &linkv1.MachineCall_OpenTerminal{OpenTerminal: &linkv1.OpenTerminal{
-		TerminalId: "term-1", Cwd: workspace, Cols: 80, Rows: 24}}})
+		TerminalId: "term-1", Cwd: workspace, Cols: 80, Rows: 24,
+		FolderTarget: &linkv1.FolderTarget{Kind: linkv1.FolderTargetKind_FOLDER_TARGET_KIND_WORKTREE}}}})
 	if opened := stream.next(t).GetReply().GetOpenTerminal(); opened == nil || opened.GetOldestOffset() != 0 {
 		t.Fatalf("the open was answered with %v", opened)
 	}

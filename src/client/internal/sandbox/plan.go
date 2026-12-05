@@ -9,6 +9,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/folders"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/labels"
 )
 
@@ -249,6 +250,15 @@ func NewPlan(spec Spec) (*Plan, error) {
 				}
 				plan.bind(path, path, false)
 			}
+		}
+		// An agent can neither read nor change the folder's attachment mark, which proves to the
+		// client that a command runs in the folder that was attached (issue 1718).
+		if mark := filepath.Join(spec.GitFolder, folders.AttachmentMarkName); regularFile(mark) {
+			if err := prepareHiddenEntry(HiddenEntry(spec.StateFolder)); err != nil {
+				return nil, err
+			}
+			plan.bind(mark, HiddenEntry(spec.StateFolder), false)
+			plan.Hidden = append(plan.Hidden, mark)
 		}
 	}
 	if err := plan.addPersonalPaths(spec); err != nil {

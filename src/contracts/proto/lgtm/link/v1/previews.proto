@@ -6,6 +6,8 @@ syntax = "proto3";
 
 package lgtm.link.v1;
 
+import "lgtm/link/v1/serve.proto";
+
 option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1;linkv1";
 
 // RunPreview starts a preview. The command expires after 2 minutes. Done means the process started.
@@ -18,6 +20,9 @@ message RunPreview {
   string command = 3;
   // The port on which the preview answers.
   uint32 port = 4;
+  // The folder that checkout_path names: the attached folder, or an agent's worktree. The client
+  // checks it before the command starts, and reports the preview as errored otherwise. Issue 1718.
+  FolderTarget folder_target = 5;
 }
 
 // StopPreviewCommand stops a preview. The command expires after 2 minutes.

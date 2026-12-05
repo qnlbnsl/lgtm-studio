@@ -14,6 +14,7 @@ import (
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	lgtmv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/foldertarget"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
@@ -131,10 +132,15 @@ ORDER BY r.created_at, r.id LIMIT 1 FOR UPDATE`, machineID).Scan(
 	if r.place.projectID != "" {
 		r.place.repositoryID = ""
 	}
+	// The run names its folder, which the machine checks before it makes the run's worktree (issue 1718).
+	target, err := foldertarget.ForPath(ctx, tx, machineID, r.checkoutPath)
+	if err != nil {
+		return err
+	}
 	_, err = p.commands.EnqueueCommand(ctx, tx, machineID, &linkv1.Command{Action: &linkv1.Command_RunAction{RunAction: &linkv1.RunAction{
 		RunId: r.id, CheckoutPath: r.checkoutPath, Commit: r.commit, File: r.path, Branch: r.branch,
 		EventName: eventName, EventPayload: payload, FolderId: folderID, Attempt: uint32(attempt),
-		Repository: runRepository(repositoryName, remote),
+		Repository: runRepository(repositoryName, remote), FolderTarget: target,
 	}}}, commandLife)
 	if errors.Is(err, link.ErrUnknownMachine) {
 		return p.endRun(ctx, tx, r.id, lgtmv1.RunState_RUN_STATE_ERRORED, sentenceMachineRemoved, nil)

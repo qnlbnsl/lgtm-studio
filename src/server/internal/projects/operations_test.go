@@ -29,6 +29,7 @@ import (
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/auth"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/foldertarget"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link/machinetest"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
@@ -295,9 +296,20 @@ WHERE o.request_key = $1`, c.key).Scan(&id, &commandID, &machine, &kind, &target
 		(target == nil) != (c.target == nil) || (target != nil && *target != *c.target) {
 		t.Error("The operation did not preserve the requested machine, kind, target and open state.")
 	}
-	wantCommand := &linkv1.Command{Action: &linkv1.Command_LookAtFolder{LookAtFolder: &linkv1.LookAtFolder{
-		OperationId: id, Path: c.path, SaveCheckout: c.add,
-	}}}
+	wantLook := &linkv1.LookAtFolder{OperationId: id, Path: c.path, SaveCheckout: c.add}
+	// A look at a folder that the server holds names the folder's stored mark (issue 1718).
+	var saved bool
+	var mark *string
+	if err := f.observer.QueryRow(t.Context(), `
+SELECT EXISTS (SELECT FROM repository_folders WHERE machine_id = $1 AND resolved_path = $2),
+    (SELECT attachment_mark FROM repository_folders WHERE machine_id = $1 AND resolved_path = $2 ORDER BY id LIMIT 1)`,
+		c.machine, c.path).Scan(&saved, &mark); err != nil {
+		t.Fatal("The observer could not read the saved folder at the typed path.")
+	}
+	if saved {
+		wantLook.Attached = foldertarget.Attached(mark)
+	}
+	wantCommand := &linkv1.Command{Action: &linkv1.Command_LookAtFolder{LookAtFolder: wantLook}}
 	var command linkv1.Command
 	if action != "look_at_folder" || !pending || proto.Unmarshal(payload, &command) != nil || !proto.Equal(&command, wantCommand) {
 		t.Error("The command did not preserve the exact folder action and pending 20-second expiry.")

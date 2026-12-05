@@ -40,32 +40,34 @@ var worktreeGit = findWorktreeGit
 // The reason is FOLDER_MISSING or FOLDER_CHANGED when the lead's checkout fails its checks,
 // WORKTREE_REFUSED when the worktree cannot be made, and START_TIMED_OUT when ctx ended.
 func openWorktree(ctx context.Context, workspace, agentID string, request *linkv1.StartAgent) (*folders.Reserved, linkv1.AgentReportReason) {
-	checkout, reason, _ := openAttachedWorktree(ctx, workspace, agentID, request)
+	checkout, reason, _ := openAttachedWorktree(ctx, workspace, agentID, request, nil)
 	return checkout, reason
 }
 
-// openAttachedWorktree is openWorktree, and it also returns the error message of a refusal. The
-// lead's checkout must carry StartAgent.attachment_mark when the start names one, and the
-// worktree is made only after that check (issue 1718).
-func openAttachedWorktree(ctx context.Context, workspace, agentID string, request *linkv1.StartAgent) (*folders.Reserved, linkv1.AgentReportReason, string) {
-	lead, reason, message := folders.OpenAttached(ctx, request.GetResolvedPath(), request.FirstCommit, request.AttachmentMark)
+// openAttachedWorktree is openWorktree, and it also returns the error of a refused target. The
+// lead's checkout must be the attached folder that StartAgent.folder_target names, and the
+// worktree is made only after that check (issue 1718). A mark that the check adopted is reported
+// with adopt first; without adopt, or when the report fails, the start is refused.
+func openAttachedWorktree(ctx context.Context, workspace, agentID string, request *linkv1.StartAgent,
+	adopt folders.Adopt) (*folders.Reserved, linkv1.AgentReportReason, error) {
+	lead, reason, err := folders.OpenAttached(ctx, request.GetResolvedPath(), request.FirstCommit, folders.OnlyAttached(request.GetFolderTarget()), adopt)
 	if lead == nil {
-		return nil, reason, message
+		return nil, reason, err
 	}
 	path, err := makeWorktreeFrom(ctx, workspace, agentID, request.GetWorktreeBranch(), request.WorktreeStartPoint, lead)
 	_ = lead.Dir.Close()
 	if err != nil {
-		return nil, startupReason(err), ""
+		return nil, startupReason(err), nil
 	}
 	// The worktree shares the lead's history, so its first commit is the lead's.
 	checkout, reason := folders.OpenReserved(ctx, path, request.FirstCommit)
 	if checkout == nil {
 		if ctx.Err() != nil {
-			return nil, startupReason(ctx.Err()), ""
+			return nil, startupReason(ctx.Err()), nil
 		}
-		return nil, linkv1.AgentReportReason_AGENT_REPORT_REASON_WORKTREE_REFUSED, ""
+		return nil, linkv1.AgentReportReason_AGENT_REPORT_REASON_WORKTREE_REFUSED, nil
 	}
-	return checkout, reason, ""
+	return checkout, reason, nil
 }
 
 // makeWorktree makes the worktree of branch for agentID from the commit that the lead's checkout

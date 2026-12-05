@@ -29,7 +29,7 @@ func checkStatus(t *testing.T, f checkoutFixture, path string, check func(*linkv
 	before := checkoutTree(t, f.base)
 	defer requireCheckoutTree(t, f.base, before)
 	defer requireCaptureTempEmpty(t, scratch)
-	facts, refusal := Inspect(t.Context(), path, f.home)
+	facts, refusal := Inspect(t.Context(), path, f.home, Look{})
 	check(facts, refusal)
 }
 
@@ -410,7 +410,7 @@ func TestInspectFolderNoSideEffects(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
 		ctxWithIndex := &cancelStatusAtIndex{Context: ctx, cancel: cancel, scratch: scratch}
-		facts, refusal := Inspect(ctxWithIndex, root, f.home)
+		facts, refusal := Inspect(ctxWithIndex, root, f.home, Look{})
 		requireStatusRefusal(t, facts, refusal)
 		if !errors.Is(ctx.Err(), context.Canceled) {
 			t.Error("inspection never reached a cancellation point with a private index")

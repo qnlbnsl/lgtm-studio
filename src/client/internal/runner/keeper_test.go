@@ -148,6 +148,7 @@ func keeperAlive(record guardJournal) bool {
 
 func run(t *testing.T, ctx context.Context, r *Runner, cmd *linkv1.Command) linkv1.CommandOutcome {
 	t.Helper()
+	fixtureFolderTarget(t, cmd)
 	execute, err := r.Admit(cmd, func() bool { return true })
 	if err != nil || execute == nil {
 		t.Fatal("the runner did not admit the command")

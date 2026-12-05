@@ -17,7 +17,7 @@ func runningPreview(t *testing.T) *Runner {
 	checkout := t.TempDir()
 	t.Cleanup(runner.Shutdown)
 	got := newReports()
-	if outcome := runner.Run(&linkv1.RunPreview{PreviewId: previewOne, CheckoutPath: checkout, Command: productCommand(t), Port: freePort(t)}, got.emit); outcome != linkv1.CommandOutcome_COMMAND_OUTCOME_DONE {
+	if outcome := runner.Run(&linkv1.RunPreview{FolderTarget: inWorktree(), PreviewId: previewOne, CheckoutPath: checkout, Command: productCommand(t), Port: freePort(t)}, got.emit); outcome != linkv1.CommandOutcome_COMMAND_OUTCOME_DONE {
 		t.Fatalf("outcome %v", outcome)
 	}
 	got.wait(t, previewOne, linkv1.PreviewRunState_PREVIEW_RUN_STATE_RUNNING)

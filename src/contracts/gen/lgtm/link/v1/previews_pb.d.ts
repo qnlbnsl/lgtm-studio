@@ -9,6 +9,7 @@
 
 import type { GenEnum, GenFile, GenMessage } from "@bufbuild/protobuf/codegenv2";
 import type { Message } from "@bufbuild/protobuf";
+import type { FolderTarget } from "./serve_pb.js";
 
 /**
  * Describes the file lgtm/link/v1/previews.proto.
@@ -48,6 +49,14 @@ export declare type RunPreview = Message<"lgtm.link.v1.RunPreview"> & {
    * @generated from field: uint32 port = 4;
    */
   port: number;
+
+  /**
+   * The folder that checkout_path names: the attached folder, or an agent's worktree. The client
+   * checks it before the command starts, and reports the preview as errored otherwise. Issue 1718.
+   *
+   * @generated from field: lgtm.link.v1.FolderTarget folder_target = 5;
+   */
+  folderTarget?: FolderTarget | undefined;
 };
 
 /**

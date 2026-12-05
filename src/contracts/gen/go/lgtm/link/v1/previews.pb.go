@@ -96,7 +96,10 @@ type RunPreview struct {
 	// The command that starts the preview.
 	Command string `protobuf:"bytes,3,opt,name=command,proto3" json:"command,omitempty"`
 	// The port on which the preview answers.
-	Port          uint32 `protobuf:"varint,4,opt,name=port,proto3" json:"port,omitempty"`
+	Port uint32 `protobuf:"varint,4,opt,name=port,proto3" json:"port,omitempty"`
+	// The folder that checkout_path names: the attached folder, or an agent's worktree. The client
+	// checks it before the command starts, and reports the preview as errored otherwise. Issue 1718.
+	FolderTarget  *FolderTarget `protobuf:"bytes,5,opt,name=folder_target,json=folderTarget,proto3" json:"folder_target,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -157,6 +160,13 @@ func (x *RunPreview) GetPort() uint32 {
 		return x.Port
 	}
 	return 0
+}
+
+func (x *RunPreview) GetFolderTarget() *FolderTarget {
+	if x != nil {
+		return x.FolderTarget
+	}
+	return nil
 }
 
 // StopPreviewCommand stops a preview. The command expires after 2 minutes.
@@ -273,14 +283,15 @@ var File_lgtm_link_v1_previews_proto protoreflect.FileDescriptor
 
 const file_lgtm_link_v1_previews_proto_rawDesc = "" +
 	"\n" +
-	"\x1blgtm/link/v1/previews.proto\x12\flgtm.link.v1\"~\n" +
+	"\x1blgtm/link/v1/previews.proto\x12\flgtm.link.v1\x1a\x18lgtm/link/v1/serve.proto\"\xbf\x01\n" +
 	"\n" +
 	"RunPreview\x12\x1d\n" +
 	"\n" +
 	"preview_id\x18\x01 \x01(\tR\tpreviewId\x12#\n" +
 	"\rcheckout_path\x18\x02 \x01(\tR\fcheckoutPath\x12\x18\n" +
 	"\acommand\x18\x03 \x01(\tR\acommand\x12\x12\n" +
-	"\x04port\x18\x04 \x01(\rR\x04port\"3\n" +
+	"\x04port\x18\x04 \x01(\rR\x04port\x12?\n" +
+	"\rfolder_target\x18\x05 \x01(\v2\x1a.lgtm.link.v1.FolderTargetR\ffolderTarget\"3\n" +
 	"\x12StopPreviewCommand\x12\x1d\n" +
 	"\n" +
 	"preview_id\x18\x01 \x01(\tR\tpreviewId\"{\n" +
@@ -315,14 +326,16 @@ var file_lgtm_link_v1_previews_proto_goTypes = []any{
 	(*RunPreview)(nil),         // 1: lgtm.link.v1.RunPreview
 	(*StopPreviewCommand)(nil), // 2: lgtm.link.v1.StopPreviewCommand
 	(*PreviewObserved)(nil),    // 3: lgtm.link.v1.PreviewObserved
+	(*FolderTarget)(nil),       // 4: lgtm.link.v1.FolderTarget
 }
 var file_lgtm_link_v1_previews_proto_depIdxs = []int32{
-	0, // 0: lgtm.link.v1.PreviewObserved.state:type_name -> lgtm.link.v1.PreviewRunState
-	1, // [1:1] is the sub-list for method output_type
-	1, // [1:1] is the sub-list for method input_type
-	1, // [1:1] is the sub-list for extension type_name
-	1, // [1:1] is the sub-list for extension extendee
-	0, // [0:1] is the sub-list for field type_name
+	4, // 0: lgtm.link.v1.RunPreview.folder_target:type_name -> lgtm.link.v1.FolderTarget
+	0, // 1: lgtm.link.v1.PreviewObserved.state:type_name -> lgtm.link.v1.PreviewRunState
+	2, // [2:2] is the sub-list for method output_type
+	2, // [2:2] is the sub-list for method input_type
+	2, // [2:2] is the sub-list for extension type_name
+	2, // [2:2] is the sub-list for extension extendee
+	0, // [0:2] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_link_v1_previews_proto_init() }
@@ -330,6 +343,7 @@ func file_lgtm_link_v1_previews_proto_init() {
 	if File_lgtm_link_v1_previews_proto != nil {
 		return
 	}
+	file_lgtm_link_v1_serve_proto_init()
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{

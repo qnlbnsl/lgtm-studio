@@ -91,7 +91,10 @@ type FileLabels struct {
 	// The absolute, clean path of the folder on the machine, at most 8,192 bytes. The machine knows
 	// no folder identifiers, so it writes info/exclude and finds the repository's worktrees through
 	// this path. Added on 2026-12-02 for item s2-rest-J-C.
-	CheckoutPath  string `protobuf:"bytes,4,opt,name=checkout_path,json=checkoutPath,proto3" json:"checkout_path,omitempty"`
+	CheckoutPath string `protobuf:"bytes,4,opt,name=checkout_path,json=checkoutPath,proto3" json:"checkout_path,omitempty"`
+	// The attached folder at checkout_path. The client writes info/exclude only after the check,
+	// and fails the command otherwise. Issue 1718.
+	FolderTarget  *FolderTarget `protobuf:"bytes,5,opt,name=folder_target,json=folderTarget,proto3" json:"folder_target,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -154,6 +157,13 @@ func (x *FileLabels) GetCheckoutPath() string {
 	return ""
 }
 
+func (x *FileLabels) GetFolderTarget() *FolderTarget {
+	if x != nil {
+		return x.FolderTarget
+	}
+	return nil
+}
+
 // LabeledPath is one labelled path.
 type LabeledPath struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -213,13 +223,14 @@ var File_lgtm_link_v1_labels_proto protoreflect.FileDescriptor
 
 const file_lgtm_link_v1_labels_proto_rawDesc = "" +
 	"\n" +
-	"\x19lgtm/link/v1/labels.proto\x12\flgtm.link.v1\"\x9b\x01\n" +
+	"\x19lgtm/link/v1/labels.proto\x12\flgtm.link.v1\x1a\x18lgtm/link/v1/serve.proto\"\xdc\x01\n" +
 	"\n" +
 	"FileLabels\x12\x1b\n" +
 	"\tfolder_id\x18\x01 \x01(\tR\bfolderId\x12\x1a\n" +
 	"\brevision\x18\x02 \x01(\x04R\brevision\x12/\n" +
 	"\x05paths\x18\x03 \x03(\v2\x19.lgtm.link.v1.LabeledPathR\x05paths\x12#\n" +
-	"\rcheckout_path\x18\x04 \x01(\tR\fcheckoutPath\"P\n" +
+	"\rcheckout_path\x18\x04 \x01(\tR\fcheckoutPath\x12?\n" +
+	"\rfolder_target\x18\x05 \x01(\v2\x1a.lgtm.link.v1.FolderTargetR\ffolderTarget\"P\n" +
 	"\vLabeledPath\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12-\n" +
 	"\x05label\x18\x02 \x01(\x0e2\x17.lgtm.link.v1.FileLabelR\x05label*X\n" +
@@ -243,18 +254,20 @@ func file_lgtm_link_v1_labels_proto_rawDescGZIP() []byte {
 var file_lgtm_link_v1_labels_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
 var file_lgtm_link_v1_labels_proto_msgTypes = make([]protoimpl.MessageInfo, 2)
 var file_lgtm_link_v1_labels_proto_goTypes = []any{
-	(FileLabel)(0),      // 0: lgtm.link.v1.FileLabel
-	(*FileLabels)(nil),  // 1: lgtm.link.v1.FileLabels
-	(*LabeledPath)(nil), // 2: lgtm.link.v1.LabeledPath
+	(FileLabel)(0),       // 0: lgtm.link.v1.FileLabel
+	(*FileLabels)(nil),   // 1: lgtm.link.v1.FileLabels
+	(*LabeledPath)(nil),  // 2: lgtm.link.v1.LabeledPath
+	(*FolderTarget)(nil), // 3: lgtm.link.v1.FolderTarget
 }
 var file_lgtm_link_v1_labels_proto_depIdxs = []int32{
 	2, // 0: lgtm.link.v1.FileLabels.paths:type_name -> lgtm.link.v1.LabeledPath
-	0, // 1: lgtm.link.v1.LabeledPath.label:type_name -> lgtm.link.v1.FileLabel
-	2, // [2:2] is the sub-list for method output_type
-	2, // [2:2] is the sub-list for method input_type
-	2, // [2:2] is the sub-list for extension type_name
-	2, // [2:2] is the sub-list for extension extendee
-	0, // [0:2] is the sub-list for field type_name
+	3, // 1: lgtm.link.v1.FileLabels.folder_target:type_name -> lgtm.link.v1.FolderTarget
+	0, // 2: lgtm.link.v1.LabeledPath.label:type_name -> lgtm.link.v1.FileLabel
+	3, // [3:3] is the sub-list for method output_type
+	3, // [3:3] is the sub-list for method input_type
+	3, // [3:3] is the sub-list for extension type_name
+	3, // [3:3] is the sub-list for extension extendee
+	0, // [0:3] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_link_v1_labels_proto_init() }
@@ -262,6 +275,7 @@ func file_lgtm_link_v1_labels_proto_init() {
 	if File_lgtm_link_v1_labels_proto != nil {
 		return
 	}
+	file_lgtm_link_v1_serve_proto_init()
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{

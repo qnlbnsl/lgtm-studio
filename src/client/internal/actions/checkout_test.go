@@ -192,7 +192,7 @@ func TestUnsupportedTriggersAreListed(t *testing.T) {
 	}
 	runner := newTestRunner(t, program, workspace, time.Minute)
 	recorded := newRecorder()
-	req := &linkv1.RunAction{RunId: compatibilityRun, CheckoutPath: checkout, File: ".github/workflows/listener.yml",
+	req := &linkv1.RunAction{FolderTarget: inWorktree(), RunId: compatibilityRun, CheckoutPath: checkout, File: ".github/workflows/listener.yml",
 		Commit: gitCommand(t, checkout, "rev-parse", "HEAD"), Branch: "main"}
 	if got := runner.Run(req, recorded.emit); got != linkv1.CommandOutcome_COMMAND_OUTCOME_DONE {
 		t.Fatalf("run outcome = %s", got)
@@ -246,7 +246,7 @@ jobs:
 	r := newTestRunner(t, program, workspace, time.Minute)
 	rec := newRecorder()
 	const id = "11111111-2222-4333-8444-666666666666"
-	outcome := r.Run(&linkv1.RunAction{RunId: id, CheckoutPath: repo, Commit: commit, File: ".github/workflows/checkout.yml",
+	outcome := r.Run(&linkv1.RunAction{FolderTarget: inWorktree(), RunId: id, CheckoutPath: repo, Commit: commit, File: ".github/workflows/checkout.yml",
 		Branch: "main", Repository: "local/shop"}, rec.emit)
 	if outcome != linkv1.CommandOutcome_COMMAND_OUTCOME_DONE {
 		t.Fatalf("outcome = %v, want done", outcome)

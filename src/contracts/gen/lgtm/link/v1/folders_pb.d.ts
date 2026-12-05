@@ -13,7 +13,7 @@
 
 import type { GenEnum, GenFile, GenMessage } from "@bufbuild/protobuf/codegenv2";
 import type { Message } from "@bufbuild/protobuf";
-import type { GitIdentity, GitRemoteResult, GitRemoteSpec } from "./serve_pb.js";
+import type { FolderTarget, GitIdentity, GitRemoteResult, GitRemoteSpec } from "./serve_pb.js";
 
 /**
  * Describes the file lgtm/link/v1/folders.proto.
@@ -22,8 +22,9 @@ export declare const file_lgtm_link_v1_folders: GenFile;
 
 /**
  * LookAtFolder performs read-only inspection of local repository facts without execution of
- * repository-controlled programs. The one exception is the attachment mark, which it writes into
- * the Git folder when the checkout has none, as FolderFacts.attachment_mark describes. Its only
+ * repository-controlled programs. The one exception is the attachment mark, which an Add of a new
+ * folder or an adoption writes into the Git folder when the checkout has none, as
+ * FolderFacts.attachment_mark describes. Its only
  * network access is the short lookup of the remote's default branch that FolderFacts.main_branch
  * describes. The client commits FolderSeen before
  * recording its result.
@@ -54,6 +55,17 @@ export declare type LookAtFolder = Message<"lgtm.link.v1.LookAtFolder"> & {
    * @generated from field: bool save_checkout = 3;
    */
   saveCheckout: boolean;
+
+  /**
+   * The attached folder that the server already holds at this path, absent for a folder that it
+   * does not hold. The client compares the folder's mark with it and never writes a mark into a
+   * held folder, except for FOLDER_TARGET_KIND_ATTACHED_WITHOUT_MARK. A folder that fails the
+   * check is refused with FOLDER_REFUSAL_FOLDER_CHANGED, and the server keeps the mark that it
+   * stored. Issue 1718.
+   *
+   * @generated from field: lgtm.link.v1.FolderTarget attached = 4;
+   */
+  attached?: FolderTarget | undefined;
 };
 
 /**
@@ -207,10 +219,13 @@ export declare type FolderFacts = Message<"lgtm.link.v1.FolderFacts"> & {
    * The attachment mark of the checkout: 32 lowercase hexadecimal characters, which hold 128 bits
    * from the system's random source. The client keeps it in the file lgtm-attachment of the
    * checkout's own Git folder, which is the worktree's own Git folder for a linked worktree, so
-   * Git never tracks it and git status never shows it. An inspection reads the mark and writes a
-   * new one when the folder has none. A new clone at the same path has none, so the mark tells it
-   * from the folder that was attached; a copy that keeps the Git folder keeps the mark. Absent when
-   * the client could not read or write the mark.
+   * Git never tracks it and git status never shows it; only the client's user can read it. An Add
+   * of a folder that the server does not hold writes a mark when the folder has none, and so do
+   * MakeRepository and CloneRepository before they publish the folder. A new clone at the same path
+   * has none, so the mark tells it from the folder that was attached; a copy that keeps the Git
+   * folder keeps the mark. A checkout whose Git folder lies inside its working tree under a name
+   * that Git can track is refused with FOLDER_REFUSAL_GIT_FOLDER_TRACKABLE. Absent when an
+   * inspection does not attach the folder and the folder has no mark.
    *
    * @generated from field: optional string attachment_mark = 10;
    */
@@ -222,6 +237,36 @@ export declare type FolderFacts = Message<"lgtm.link.v1.FolderFacts"> & {
  * Use `create(FolderFactsSchema)` to create a new message.
  */
 export declare const FolderFactsSchema: GenMessage<FolderFacts>;
+
+/**
+ * AttachmentMarkAdopted reports the mark that the client adopted for a command whose target was
+ * FOLDER_TARGET_KIND_ATTACHED_WITHOUT_MARK (issue 1718). The client commits it before it uses the
+ * folder. The server stores the mark on the machine's folder at resolved_path only while that
+ * folder holds no mark, and consumes any other report without effect.
+ *
+ * @generated from message lgtm.link.v1.AttachmentMarkAdopted
+ */
+export declare type AttachmentMarkAdopted = Message<"lgtm.link.v1.AttachmentMarkAdopted"> & {
+  /**
+   * The resolved path of the attached folder, as the command named it.
+   *
+   * @generated from field: string resolved_path = 1;
+   */
+  resolvedPath: string;
+
+  /**
+   * The folder's mark, 32 lowercase hexadecimal characters.
+   *
+   * @generated from field: string attachment_mark = 2;
+   */
+  attachmentMark: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.AttachmentMarkAdopted.
+ * Use `create(AttachmentMarkAdoptedSchema)` to create a new message.
+ */
+export declare const AttachmentMarkAdoptedSchema: GenMessage<AttachmentMarkAdopted>;
 
 /**
  * MakeRepository creates one empty repository directly under the configured repository root.
@@ -534,6 +579,14 @@ export declare type MergeBranch = Message<"lgtm.link.v1.MergeBranch"> & {
    * @generated from field: lgtm.link.v1.GitHubMergeSync github_sync = 9;
    */
   githubSync?: GitHubMergeSync | undefined;
+
+  /**
+   * The attached folder at resolved_path. The client checks it before the merge and before a
+   * GitHub sync asks for credentials, and refuses the merge as failed otherwise. Issue 1718.
+   *
+   * @generated from field: lgtm.link.v1.FolderTarget folder_target = 10;
+   */
+  folderTarget?: FolderTarget | undefined;
 };
 
 /**
@@ -891,6 +944,14 @@ export declare type PushBranch = Message<"lgtm.link.v1.PushBranch"> & {
    * @generated from field: optional string first_commit = 5;
    */
   firstCommit?: string | undefined;
+
+  /**
+   * The attached folder at resolved_path. The client checks it before it asks for credentials, and
+   * fails the push otherwise. Issue 1718.
+   *
+   * @generated from field: lgtm.link.v1.FolderTarget folder_target = 6;
+   */
+  folderTarget?: FolderTarget | undefined;
 };
 
 /**
@@ -1036,6 +1097,22 @@ export enum FolderRefusal {
    * @generated from enum value: FOLDER_REFUSAL_PATH_NOT_USABLE = 4;
    */
   PATH_NOT_USABLE = 4,
+
+  /**
+   * The folder at the path is not the attached folder that LookAtFolder.attached names: it has no
+   * attachment mark, another mark, or an entry that holds no mark. Issue 1718.
+   *
+   * @generated from enum value: FOLDER_REFUSAL_FOLDER_CHANGED = 5;
+   */
+  FOLDER_CHANGED = 5,
+
+  /**
+   * The checkout's Git folder lies inside its working tree under a name that Git can track, so the
+   * attachment mark could be committed. Issue 1718.
+   *
+   * @generated from enum value: FOLDER_REFUSAL_GIT_FOLDER_TRACKABLE = 6;
+   */
+  GIT_FOLDER_TRACKABLE = 6,
 }
 
 /**

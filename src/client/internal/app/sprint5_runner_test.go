@@ -147,6 +147,8 @@ func sprint5AppStart(n, agent int, dir string) *linkv1.Command {
 	return sprint5AppCommand(n, &linkv1.StartAgent{
 		AgentId: fmt.Sprintf("%08x-0000-7000-8000-%012x", agent, agent), Harness: "claude", ResolvedPath: dir,
 		Goal: sprint5AppGoal, PermissionLevel: linkv1.PermissionLevel_PERMISSION_LEVEL_AUTOMATIC_REVIEW,
+		// The fixture's folder is not attached, so the start runs there as in a client's worktree.
+		FolderTarget: &linkv1.FolderTarget{Kind: linkv1.FolderTargetKind_FOLDER_TARGET_KIND_WORKTREE},
 	})
 }
 

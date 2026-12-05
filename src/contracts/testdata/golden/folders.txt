@@ -2,6 +2,7 @@ message lgtm.link.v1.LookAtFolder
   1 operation_id string
   2 path string
   3 save_checkout bool
+  4 attached lgtm.link.v1.FolderTarget
 message lgtm.link.v1.FolderSeen
   1 operation_id string
   2 command_id string
@@ -24,6 +25,8 @@ enum lgtm.link.v1.FolderRefusal
   2 FOLDER_REFUSAL_NOT_A_GIT_REPOSITORY
   3 FOLDER_REFUSAL_NOT_READABLE
   4 FOLDER_REFUSAL_PATH_NOT_USABLE
+  5 FOLDER_REFUSAL_FOLDER_CHANGED
+  6 FOLDER_REFUSAL_GIT_FOLDER_TRACKABLE
 message lgtm.link.v1.MakeRepository
   1 operation_id string
   2 name string
@@ -46,6 +49,7 @@ message lgtm.link.v1.PushBranch
   3 remote_branch string
   4 resolved_path string
   5 first_commit string optional
+  6 folder_target lgtm.link.v1.FolderTarget
 message lgtm.link.v1.PushBranchResult
   1 remote_commit string
   2 published uint32
@@ -62,3 +66,6 @@ enum lgtm.link.v1.PushFailureReason
   0 PUSH_FAILURE_REASON_UNSPECIFIED
   1 PUSH_FAILURE_REASON_GITHUB_APP_REFUSED
   2 PUSH_FAILURE_REASON_SIGNING_NEEDS_UNLOCK
+message lgtm.link.v1.AttachmentMarkAdopted
+  1 resolved_path string
+  2 attachment_mark string

@@ -23,6 +23,7 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/folders"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
@@ -582,6 +583,11 @@ func (c *run) runAll() *linkv1.ActionRunEnded {
 	errored := func(reason string) *linkv1.ActionRunEnded { return ended(linkv1.RunState_RUN_STATE_ERRORED, reason) }
 	if c.isCancelled() {
 		return ended(linkv1.RunState_RUN_STATE_CANCELLED, reasonCancelled)
+	}
+	// The run's worktree is made only from the folder that the command names (issue 1718). An
+	// adopted mark is reported before the folder is used.
+	if err := folders.CheckTarget(r.ctx, c.request.GetCheckoutPath(), c.request.GetFolderTarget(), folders.ReportThrough(c.emit)); err != nil {
+		return errored(err.Error())
 	}
 	parent := filepath.Join(r.opts.Workspace, worktreesFolder)
 	if r.opts.Workspace == "" || !filepath.IsAbs(r.opts.Workspace) {

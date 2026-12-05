@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/checkout"
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/folders"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/terminal"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
@@ -80,6 +81,10 @@ type Options struct {
 	// Archive holds the archived scratch files for ListArchive and RestoreArchived (stage 2, part 9,
 	// sprint J). Nil answers them unsupported.
 	Archive Archive
+	// Adopt reports an attachment mark that the check of a terminal's folder adopted, before the
+	// shell starts there (issue 1718). Without it, a folder that the server holds without a mark
+	// is refused.
+	Adopt folders.Adopt
 }
 
 // Server answers machine calls. One Server serves every service stream of the process, so that its

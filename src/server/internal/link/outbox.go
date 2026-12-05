@@ -15,6 +15,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/foldertarget"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
@@ -47,15 +48,18 @@ func (s *State) EnqueueCommand(ctx context.Context, tx *store.Tx, machineID stri
 		if !runUUID.MatchString(saved.FolderId) {
 			return "", ErrInvalidMessage
 		}
+		// The push names the tracked folder by its attachment mark too (issue 1718).
+		var mark *string
 		err := tx.QueryRow(ctx, `
-SELECT resolved_path, first_commit FROM repository_folders WHERE id = $1 AND machine_id = $2`,
-			saved.FolderId, machineID).Scan(&saved.ResolvedPath, &saved.FirstCommit)
+SELECT resolved_path, first_commit, attachment_mark FROM repository_folders WHERE id = $1 AND machine_id = $2`,
+			saved.FolderId, machineID).Scan(&saved.ResolvedPath, &saved.FirstCommit, &mark)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return "", ErrInvalidMessage
 		}
 		if err != nil {
 			return "", err
 		}
+		saved.FolderTarget = foldertarget.Attached(mark)
 		action = &linkv1.Command{Action: &linkv1.Command_PushBranch{PushBranch: saved}}
 	}
 	kind, clean, err := commandAction(action)
@@ -187,6 +191,7 @@ func commandAction(command *linkv1.Command) (string, *linkv1.Command, error) {
 			Action: &linkv1.Command_PushBranch{PushBranch: &linkv1.PushBranch{
 				FolderId: push.GetFolderId(), Branch: push.GetBranch(), RemoteBranch: push.GetRemoteBranch(),
 				ResolvedPath: push.GetResolvedPath(), FirstCommit: copyOptionalString(push.FirstCommit),
+				FolderTarget: foldertarget.Copy(push.GetFolderTarget()),
 			}},
 		}, nil
 	case *linkv1.Command_PushCheckout:
@@ -218,6 +223,7 @@ func commandAction(command *linkv1.Command) (string, *linkv1.Command, error) {
 		return string(CommandLookAtFolder), &linkv1.Command{
 			Action: &linkv1.Command_LookAtFolder{LookAtFolder: &linkv1.LookAtFolder{
 				OperationId: operationID, Path: typedPath, SaveCheckout: action.LookAtFolder.GetSaveCheckout(),
+				Attached: foldertarget.Copy(action.LookAtFolder.GetAttached()),
 			}},
 		}, nil
 	default:

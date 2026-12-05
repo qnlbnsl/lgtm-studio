@@ -83,6 +83,12 @@ FOR UPDATE`, id, commandID, machineID).Scan(&state, &name, &root, &retentionStar
 		return finishRepositoryOperation(ctx, tx, id, "failed", nil, &failure)
 	}
 	added, err := s.attachRepository(ctx, tx, machineID, nil, facts, mark)
+	if refusal, ok := err.(attachmentRefusal); ok {
+		// A new repository at a path that the server holds for another folder is refused as a
+		// changed folder, and the stored folder keeps its mark (issue 1718).
+		failure = string(refusal)
+		return finishRepositoryOperation(ctx, tx, id, "failed", nil, &failure)
+	}
 	if err != nil {
 		return err
 	}

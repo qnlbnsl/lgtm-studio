@@ -9,6 +9,7 @@
 
 import type { GenEnum, GenFile, GenMessage } from "@bufbuild/protobuf/codegenv2";
 import type { Message } from "@bufbuild/protobuf";
+import type { FolderTarget } from "./serve_pb.js";
 
 /**
  * Describes the file lgtm/link/v1/actions.proto.
@@ -89,6 +90,15 @@ export declare type RunAction = Message<"lgtm.link.v1.RunAction"> & {
    * @generated from field: string repository = 10;
    */
   repository: string;
+
+  /**
+   * The folder that checkout_path names: the attached folder, or an agent's worktree. The client
+   * checks it before it makes the run's worktree, and refuses the run as errored otherwise.
+   * Issue 1718.
+   *
+   * @generated from field: lgtm.link.v1.FolderTarget folder_target = 11;
+   */
+  folderTarget?: FolderTarget | undefined;
 };
 
 /**

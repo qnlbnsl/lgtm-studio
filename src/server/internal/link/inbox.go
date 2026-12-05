@@ -14,6 +14,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/foldertarget"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
@@ -342,6 +343,10 @@ func ordinaryReportKind(event *linkv1.Event) ReportKind {
 		if report != nil && validBranchLogSeen(report.BranchLogSeen) {
 			return ReportBranchLogSeen
 		}
+	case *linkv1.Event_AttachmentMarkAdopted:
+		if report != nil && validAttachmentMarkAdopted(report.AttachmentMarkAdopted) {
+			return ReportAttachmentMarkAdopted
+		}
 	case *linkv1.Event_ContextObserved:
 		if report != nil && ValidContextObserved(report.ContextObserved) {
 			return ReportContextObserved
@@ -416,6 +421,7 @@ func previewCommandAction(command *linkv1.Command) (string, *linkv1.Command, boo
 		}
 		return string(CommandRunPreview), &linkv1.Command{Action: &linkv1.Command_RunPreview{RunPreview: &linkv1.RunPreview{
 			PreviewId: run.PreviewId, CheckoutPath: run.CheckoutPath, Command: run.Command, Port: run.Port,
+			FolderTarget: foldertarget.Copy(run.GetFolderTarget()),
 		}}}, true
 	case *linkv1.Command_StopPreview:
 		if action.StopPreview == nil || !runUUID.MatchString(action.StopPreview.GetPreviewId()) {
@@ -541,7 +547,7 @@ func actionCommandAction(command *linkv1.Command) (string, *linkv1.Command, bool
 		return string(CommandRunAction), &linkv1.Command{Action: &linkv1.Command_RunAction{RunAction: &linkv1.RunAction{
 			RunId: run.RunId, CheckoutPath: run.CheckoutPath, Commit: run.Commit, File: run.File, Branch: run.Branch,
 			EventName: run.EventName, EventPayload: run.EventPayload, FolderId: run.FolderId, Attempt: run.Attempt,
-			Repository: run.Repository,
+			Repository: run.Repository, FolderTarget: foldertarget.Copy(run.GetFolderTarget()),
 		}}}, true
 	case *linkv1.Command_CancelActionRun:
 		if action.CancelActionRun == nil || !runUUID.MatchString(action.CancelActionRun.GetRunId()) {
@@ -1149,4 +1155,12 @@ func ValidSignInCode(report *linkv1.SignInCode) bool {
 	parsed, err := url.Parse(address)
 	return err == nil && parsed.Scheme == "https" && parsed.Host != "" && parsed.Hostname() != "" && parsed.User == nil &&
 		parsed.Opaque == ""
+}
+
+// attachmentMark is the form of an attachment mark: 32 lowercase hexadecimal digits. Issue 1718.
+var attachmentMark = regexp.MustCompile(`^[0-9a-f]{32}$`)
+
+// validAttachmentMarkAdopted accepts an adoption that names a clean absolute path and a mark.
+func validAttachmentMarkAdopted(adopted *linkv1.AttachmentMarkAdopted) bool {
+	return adopted != nil && attachmentMark.MatchString(adopted.GetAttachmentMark()) && validResolvedPath(adopted.GetResolvedPath())
 }

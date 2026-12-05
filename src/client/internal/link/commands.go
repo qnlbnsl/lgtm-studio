@@ -443,7 +443,12 @@ func (h *commandHandler) startPush(ctx context.Context, attempt commandAttempt, 
 }
 
 func (h *commandHandler) pushBranch(ctx context.Context, request *linkv1.PushBranch, machine string) (*linkv1.PushBranchResult, error) {
-	checkout, _ := folders.OpenReserved(ctx, request.GetResolvedPath(), request.FirstCommit)
+	// The push asks for credentials only for the attached folder (issue 1718).
+	checkout, _, err := folders.OpenAttached(ctx, request.GetResolvedPath(), request.FirstCommit,
+		folders.OnlyAttached(request.GetFolderTarget()), adoptionReport(h.required))
+	if err != nil {
+		return nil, err
+	}
 	if checkout == nil {
 		return nil, errors.New("The repository folder is missing or changed.")
 	}

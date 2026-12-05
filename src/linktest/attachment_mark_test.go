@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"connectrpc.com/connect"
+
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 )
 
@@ -49,5 +51,39 @@ func TestALeadStartsOnlyInTheAttachedFolder(t *testing.T) {
 	})
 	if _, err := os.Stat(filepath.Join(f.checkout, ".git", "lgtm-attachment")); !os.IsNotExist(err) {
 		t.Error("The refused start wrote a mark into the replaced folder.")
+	}
+}
+
+// TestATerminalOpensOnlyInTheAttachedFolder holds issue 1718 for a terminal between the real server
+// and the real client: a repository's terminal opens in the folder that was attached, and after that
+// folder is replaced at the same path by a new clone, the next open is refused, no shell runs and
+// no mark is written into the replaced folder.
+func TestATerminalOpensOnlyInTheAttachedFolder(t *testing.T) {
+	f := newRestCFixture(t, 0)
+	f.setTerminals(t, true)
+	place := restCRepository(f.repositoryID)
+
+	opened := f.mustOpen(t, place, "")
+	f.close(t, opened.GetId())
+
+	moved := f.checkout + "-moved"
+	if os.Rename(f.checkout, moved) != nil {
+		t.Fatal("Could not move the attached folder away.")
+	}
+	clone := exec.CommandContext(t.Context(), "git", "clone", "--quiet", moved, f.checkout)
+	clone.Env = fixtureGitEnv()
+	if output, err := clone.CombinedOutput(); err != nil {
+		t.Fatalf("Could not clone the folder again at its path: %v. %s", err, output)
+	}
+
+	_, err := f.open(t, place, "")
+	restARequireError(t, err, connect.CodeNotFound, "The checkout was not found.")
+	for _, terminal := range f.list(t) {
+		if terminal.GetState() == webv1.TerminalState_TERMINAL_STATE_OPEN {
+			t.Errorf("The refused open left the open terminal %v.", terminal)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(f.checkout, ".git", "lgtm-attachment")); !os.IsNotExist(err) {
+		t.Error("The refused open wrote a mark into the replaced folder.")
 	}
 }

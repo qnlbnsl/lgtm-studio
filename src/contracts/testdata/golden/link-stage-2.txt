@@ -587,6 +587,15 @@ message lgtm.link.v1.OpenTerminal
   2 cwd string
   3 cols uint32
   4 rows uint32
+  5 folder_target lgtm.link.v1.FolderTarget
+message lgtm.link.v1.FolderTarget
+  1 kind lgtm.link.v1.FolderTargetKind
+  2 attachment_mark string optional
+enum lgtm.link.v1.FolderTargetKind
+  0 FOLDER_TARGET_KIND_UNSPECIFIED
+  1 FOLDER_TARGET_KIND_ATTACHED
+  2 FOLDER_TARGET_KIND_ATTACHED_WITHOUT_MARK
+  3 FOLDER_TARGET_KIND_WORKTREE
 message lgtm.link.v1.AttachTerminal
   1 terminal_id string
   2 offset uint64
@@ -757,6 +766,7 @@ message lgtm.link.v1.RunAction
   7 event_payload bytes
   8 folder_id string
   9 attempt uint32
+  11 folder_target lgtm.link.v1.FolderTarget
 message lgtm.link.v1.CancelActionRun
   1 run_id string
 message lgtm.link.v1.RunActionRequest
@@ -834,6 +844,7 @@ message lgtm.link.v1.RunPreview
   2 checkout_path string
   3 command string
   4 port uint32
+  5 folder_target lgtm.link.v1.FolderTarget
 message lgtm.link.v1.StopPreviewCommand
   1 preview_id string
 message lgtm.link.v1.PreviewObserved
@@ -851,6 +862,7 @@ message lgtm.link.v1.FileLabels
   2 revision uint64
   3 paths lgtm.link.v1.LabeledPath repeated
   4 checkout_path string
+  5 folder_target lgtm.link.v1.FolderTarget
 message lgtm.link.v1.LabeledPath
   1 path string
   2 label lgtm.link.v1.FileLabel
@@ -934,7 +946,7 @@ message lgtm.link.v1.PackTestSource
   2 resolved_path string
   3 first_commit string optional
   4 branch string
-  5 attachment_mark string optional
+  5 folder_target lgtm.link.v1.FolderTarget
 message lgtm.link.v1.TestsListed
   1 job_id string
   2 page uint32

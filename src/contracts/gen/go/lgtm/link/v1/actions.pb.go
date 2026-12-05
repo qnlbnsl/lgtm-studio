@@ -120,7 +120,11 @@ type RunAction struct {
 	Attempt uint32 `protobuf:"varint,9,opt,name=attempt,proto3" json:"attempt,omitempty"`
 	// The repository as owner/name, which the run names as GITHUB_REPOSITORY: the owner and name of
 	// the repository's GitHub remote, or "local/" and the repository's name without one.
-	Repository    string `protobuf:"bytes,10,opt,name=repository,proto3" json:"repository,omitempty"`
+	Repository string `protobuf:"bytes,10,opt,name=repository,proto3" json:"repository,omitempty"`
+	// The folder that checkout_path names: the attached folder, or an agent's worktree. The client
+	// checks it before it makes the run's worktree, and refuses the run as errored otherwise.
+	// Issue 1718.
+	FolderTarget  *FolderTarget `protobuf:"bytes,11,opt,name=folder_target,json=folderTarget,proto3" json:"folder_target,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -223,6 +227,13 @@ func (x *RunAction) GetRepository() string {
 		return x.Repository
 	}
 	return ""
+}
+
+func (x *RunAction) GetFolderTarget() *FolderTarget {
+	if x != nil {
+		return x.FolderTarget
+	}
+	return nil
 }
 
 // CancelActionRun stops a run. The command expires after 2 minutes.
@@ -695,7 +706,7 @@ var File_lgtm_link_v1_actions_proto protoreflect.FileDescriptor
 
 const file_lgtm_link_v1_actions_proto_rawDesc = "" +
 	"\n" +
-	"\x1algtm/link/v1/actions.proto\x12\flgtm.link.v1\"\xa6\x02\n" +
+	"\x1algtm/link/v1/actions.proto\x12\flgtm.link.v1\x1a\x18lgtm/link/v1/serve.proto\"\xe7\x02\n" +
 	"\tRunAction\x12\x15\n" +
 	"\x06run_id\x18\x01 \x01(\tR\x05runId\x12#\n" +
 	"\rcheckout_path\x18\x02 \x01(\tR\fcheckoutPath\x12\x16\n" +
@@ -710,7 +721,8 @@ const file_lgtm_link_v1_actions_proto_rawDesc = "" +
 	"\n" +
 	"repository\x18\n" +
 	" \x01(\tR\n" +
-	"repository\"(\n" +
+	"repository\x12?\n" +
+	"\rfolder_target\x18\v \x01(\v2\x1a.lgtm.link.v1.FolderTargetR\ffolderTarget\"(\n" +
 	"\x0fCancelActionRun\x12\x15\n" +
 	"\x06run_id\x18\x01 \x01(\tR\x05runId\"\x8d\x01\n" +
 	"\x10ActionRunStarted\x12\x15\n" +
@@ -781,18 +793,20 @@ var file_lgtm_link_v1_actions_proto_goTypes = []any{
 	(*ActionRunEnded)(nil),    // 6: lgtm.link.v1.ActionRunEnded
 	(*TestCounts)(nil),        // 7: lgtm.link.v1.TestCounts
 	(*TestFailure)(nil),       // 8: lgtm.link.v1.TestFailure
+	(*FolderTarget)(nil),      // 9: lgtm.link.v1.FolderTarget
 }
 var file_lgtm_link_v1_actions_proto_depIdxs = []int32{
-	4, // 0: lgtm.link.v1.ActionRunStarted.jobs:type_name -> lgtm.link.v1.ActionJobPlan
-	0, // 1: lgtm.link.v1.ActionStepChanged.state:type_name -> lgtm.link.v1.RunState
-	0, // 2: lgtm.link.v1.ActionRunEnded.outcome:type_name -> lgtm.link.v1.RunState
-	7, // 3: lgtm.link.v1.ActionRunEnded.tests:type_name -> lgtm.link.v1.TestCounts
-	8, // 4: lgtm.link.v1.TestCounts.failures:type_name -> lgtm.link.v1.TestFailure
-	5, // [5:5] is the sub-list for method output_type
-	5, // [5:5] is the sub-list for method input_type
-	5, // [5:5] is the sub-list for extension type_name
-	5, // [5:5] is the sub-list for extension extendee
-	0, // [0:5] is the sub-list for field type_name
+	9, // 0: lgtm.link.v1.RunAction.folder_target:type_name -> lgtm.link.v1.FolderTarget
+	4, // 1: lgtm.link.v1.ActionRunStarted.jobs:type_name -> lgtm.link.v1.ActionJobPlan
+	0, // 2: lgtm.link.v1.ActionStepChanged.state:type_name -> lgtm.link.v1.RunState
+	0, // 3: lgtm.link.v1.ActionRunEnded.outcome:type_name -> lgtm.link.v1.RunState
+	7, // 4: lgtm.link.v1.ActionRunEnded.tests:type_name -> lgtm.link.v1.TestCounts
+	8, // 5: lgtm.link.v1.TestCounts.failures:type_name -> lgtm.link.v1.TestFailure
+	6, // [6:6] is the sub-list for method output_type
+	6, // [6:6] is the sub-list for method input_type
+	6, // [6:6] is the sub-list for extension type_name
+	6, // [6:6] is the sub-list for extension extendee
+	0, // [0:6] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_link_v1_actions_proto_init() }
@@ -800,6 +814,7 @@ func file_lgtm_link_v1_actions_proto_init() {
 	if File_lgtm_link_v1_actions_proto != nil {
 		return
 	}
+	file_lgtm_link_v1_serve_proto_init()
 	file_lgtm_link_v1_actions_proto_msgTypes[2].OneofWrappers = []any{}
 	file_lgtm_link_v1_actions_proto_msgTypes[4].OneofWrappers = []any{}
 	file_lgtm_link_v1_actions_proto_msgTypes[5].OneofWrappers = []any{}

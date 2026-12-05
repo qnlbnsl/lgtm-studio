@@ -13,6 +13,7 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/connections"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/foldertarget"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/settings"
@@ -387,7 +388,8 @@ func (s *Service) sendGitHubSync(ctx context.Context, tx *store.Tx, job dueMerge
 		Action: &linkv1.Command_MergeBranch{MergeBranch: &linkv1.MergeBranch{
 			OperationId: operationID, ResolvedPath: checkout.path, FirstCommit: checkout.firstCommit,
 			Target: job.target, Branch: job.branch,
-			GithubSync: &linkv1.GitHubMergeSync{FolderId: checkout.folderID, Commit: job.commit, Repository: owner + "/" + name},
+			GithubSync:   &linkv1.GitHubMergeSync{FolderId: checkout.folderID, Commit: job.commit, Repository: owner + "/" + name},
+			FolderTarget: foldertarget.Attached(checkout.attachmentMark),
 		}},
 	}, folderCommandTTL)
 	if err != nil {

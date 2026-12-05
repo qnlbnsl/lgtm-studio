@@ -15,6 +15,7 @@ import (
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/foldertarget"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/harnesssettings"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
@@ -358,13 +359,14 @@ ORDER BY id LIMIT 1`, repositoryID, machineID, checkoutID).Scan(&folderID, &reso
 	// new branch then starts from the lead's commit, and a worker in the lead's checkout shares the
 	// lead's worktree.
 	leadInWorktree := onLeadMachine && lead.branch != nil
+	folderTarget := foldertarget.Attached(attachmentMark)
 	if leadInWorktree {
 		if lead.worktree == nil {
 			return StartedWorker{}, errWorkerLeadWorktree
 		}
 		resolvedPath = *lead.worktree
-		// The lead's worktree is not the attached folder, so the start names no mark (issue 1718).
-		attachmentMark = nil
+		// The lead's worktree is not the attached folder, so the start names a worktree (issue 1718).
+		folderTarget = foldertarget.Worktree()
 	}
 	var sameRole int
 	if err := tx.QueryRow(ctx, "SELECT count(*) FROM agents WHERE project_id = $1 AND role = $2",
@@ -399,7 +401,7 @@ ORDER BY id LIMIT 1`, repositoryID, machineID, checkoutID).Scan(&folderID, &reso
 
 	start := &linkv1.StartAgent{
 		AgentId: workerID, Harness: launch.Harness, ResolvedPath: resolvedPath, FirstCommit: firstCommit,
-		AttachmentMark: attachmentMark, Goal: request.Task, ModelId: modelID, EffortId: effortID,
+		FolderTarget: folderTarget, Goal: request.Task, ModelId: modelID, EffortId: effortID,
 		PermissionLevel: linkv1.PermissionLevel(linkv1.PermissionLevel_value[permission.String()]),
 		// The task is the worker's first thread item, so it opens turn 1.
 		OpeningTurn: 1,
@@ -1139,7 +1141,7 @@ type resumedFolder struct {
 func (s *Service) resumeFolder(ctx context.Context, tx *store.Tx, agentID, machineID string, start *linkv1.StartAgent) (resumedFolder, error) {
 	var folder resumedFolder
 	var role string
-	var startedBy, task, branch, worktree, leadBranch, leadWorktree, mergeTarget *string
+	var startedBy, task, branch, worktree, leadBranch, leadWorktree, mergeTarget, attachmentMark *string
 	if err := tx.QueryRow(ctx, `
 SELECT f.id, f.resolved_path, f.first_commit, f.attachment_mark, p.goal, coalesce(p.kind = 'repository', false), p.merge_target,
        a.role, a.started_by_agent_id, a.task, a.branch, a.worktree_path, l.branch, l.worktree_path
@@ -1148,10 +1150,11 @@ JOIN projects p ON p.id = a.project_id
 JOIN repository_folders f ON f.id = coalesce(a.checkout_folder_id, p.folder_id) AND f.machine_id = a.machine_id AND f.repository_id = p.repository_id
 LEFT JOIN agents l ON l.id = a.started_by_agent_id AND a.role <> 'lead'
 WHERE a.id = $1 AND a.machine_id = $2`, agentID, machineID).Scan(
-		&folder.id, &start.ResolvedPath, &start.FirstCommit, &start.AttachmentMark, &folder.goal, &folder.repository, &mergeTarget,
+		&folder.id, &start.ResolvedPath, &start.FirstCommit, &attachmentMark, &folder.goal, &folder.repository, &mergeTarget,
 		&role, &startedBy, &task, &branch, &worktree, &leadBranch, &leadWorktree); err != nil {
 		return resumedFolder{}, err
 	}
+	start.FolderTarget = foldertarget.Attached(attachmentMark)
 	// A team lead resumes with the tools of a lead in its own worktree, and with its task as goal.
 	folder.worker = role != "lead" && role != roleTeamLead
 	folder.repository = folder.repository && role == "lead"
@@ -1163,8 +1166,8 @@ WHERE a.id = $1 AND a.machine_id = $2`, agentID, machineID).Scan(
 	}
 	if branch != nil {
 		if worktree != nil {
-			// An agent's own worktree is not the attached folder, so it names no mark (issue 1718).
-			start.ResolvedPath, start.AttachmentMark = *worktree, nil
+			// An agent's own worktree is not the attached folder (issue 1718).
+			start.ResolvedPath, start.FolderTarget = *worktree, foldertarget.Worktree()
 			return folder, nil
 		}
 		held, err := workerBranchHeld(ctx, tx, folder.id, *branch, agentID)
@@ -1188,7 +1191,7 @@ WHERE a.id = $1 AND a.machine_id = $2`, agentID, machineID).Scan(
 			if leadWorktree == nil {
 				return resumedFolder{}, errResumeLeadWorktree
 			}
-			start.ResolvedPath, start.AttachmentMark = *leadWorktree, nil
+			start.ResolvedPath, start.FolderTarget = *leadWorktree, foldertarget.Worktree()
 			return folder, nil
 		}
 	}

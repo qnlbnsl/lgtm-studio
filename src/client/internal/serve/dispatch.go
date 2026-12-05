@@ -13,6 +13,7 @@ import (
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/actions"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/checkout"
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/folders"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/harness"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/terminal"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -690,6 +691,11 @@ func (s *Server) terminalCall(c *call, machineCall *linkv1.MachineCall) bool {
 	switch kind := machineCall.GetKind().(type) {
 	case *linkv1.MachineCall_OpenTerminal:
 		open := kind.OpenTerminal
+		// The shell starts only in the folder that the call names (issue 1718).
+		if err := folders.CheckTarget(c.ctx, open.GetCwd(), open.GetFolderTarget(), s.opts.Adopt); err != nil {
+			refuse(&linkv1.CallError{Kind: linkv1.CallErrorKind_CALL_ERROR_KIND_NOT_FOUND, Detail: err.Error()})
+			return true
+		}
 		folder, refusal := s.terminalFolder(c.ctx, open.GetCwd())
 		if refusal != nil {
 			refuse(refusal)

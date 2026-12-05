@@ -14,6 +14,7 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/foldertarget"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/settings"
@@ -94,18 +95,21 @@ type mainCheckout struct {
 	folderID, machineID, path string
 	firstCommit               *string
 	baseBranch, remote        string
+	// attachmentMark is the folder's mark, nil for a folder attached before the mark (issue 1718).
+	attachmentMark *string
 }
 
 // readMainCheckout finds the main checkout of a repository with an agent that is not archived.
 func readMainCheckout(ctx context.Context, q machines.Querier, repositoryID string) (mainCheckout, bool, error) {
 	var checkout mainCheckout
 	err := q.QueryRow(ctx, `
-SELECT f.id, f.machine_id, f.resolved_path, f.first_commit, r.main_branch, coalesce(r.remote, '')
+SELECT f.id, f.machine_id, f.resolved_path, f.first_commit, r.main_branch, coalesce(r.remote, ''), f.attachment_mark
 FROM projects p
 JOIN repository_folders f ON f.id = p.folder_id AND f.machine_id = p.machine_id
 JOIN repositories r ON r.id = p.repository_id
 WHERE p.repository_id = $1 AND p.kind = 'repository' AND NOT p.archived`, repositoryID).
-		Scan(&checkout.folderID, &checkout.machineID, &checkout.path, &checkout.firstCommit, &checkout.baseBranch, &checkout.remote)
+		Scan(&checkout.folderID, &checkout.machineID, &checkout.path, &checkout.firstCommit, &checkout.baseBranch, &checkout.remote,
+			&checkout.attachmentMark)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return mainCheckout{}, false, nil
 	}
@@ -312,7 +316,7 @@ func (s *Service) sendMerge(ctx context.Context, tx *store.Tx, projectID string,
 	command := &linkv1.Command{Action: &linkv1.Command_MergeBranch{MergeBranch: &linkv1.MergeBranch{
 		OperationId: operationID, ResolvedPath: checkout.path, FirstCommit: checkout.firstCommit,
 		Target: project.mergeTarget, Branch: *project.branch, Message: deref(message),
-		RemoveCredits: git.RemoveCredits, Identity: git.Identity,
+		RemoveCredits: git.RemoveCredits, Identity: git.Identity, FolderTarget: foldertarget.Attached(checkout.attachmentMark),
 	}}}
 	commandID, err := s.commands.EnqueueCommand(ctx, tx, checkout.machineID, command, folderCommandTTL)
 	if err != nil {

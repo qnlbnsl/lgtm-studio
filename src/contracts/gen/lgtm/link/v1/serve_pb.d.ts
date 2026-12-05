@@ -2426,6 +2426,15 @@ export declare type OpenTerminal = Message<"lgtm.link.v1.OpenTerminal"> & {
    * @generated from field: uint32 rows = 4;
    */
   rows: number;
+
+  /**
+   * The folder that cwd names: the attached folder of a repository or a project, or an agent's
+   * worktree. The client checks it before the shell starts and refuses the call as not found
+   * otherwise. Issue 1718.
+   *
+   * @generated from field: lgtm.link.v1.FolderTarget folder_target = 5;
+   */
+  folderTarget?: FolderTarget | undefined;
 };
 
 /**
@@ -3402,6 +3411,37 @@ export declare type OwnSettings = Message<"lgtm.link.v1.OwnSettings"> & {
 export declare const OwnSettingsSchema: GenMessage<OwnSettings>;
 
 /**
+ * FolderTarget says which folder a command uses, and what proves it (issue 1718). Every command
+ * that runs or writes in a folder on the machine names one: StartAgent, RunAction, RunPreview,
+ * OpenTerminal, PackTestSource, MergeBranch, PushBranch and FileLabels. The client checks it with
+ * the folder's attachment mark (FolderFacts.attachment_mark) before it uses the folder, and refuses
+ * the command otherwise. A refusal names the folder as changed, with the sentence "The folder at
+ * this path is not the folder that was attached." An unset target is refused.
+ *
+ * @generated from message lgtm.link.v1.FolderTarget
+ */
+export declare type FolderTarget = Message<"lgtm.link.v1.FolderTarget"> & {
+  /**
+   * @generated from field: lgtm.link.v1.FolderTargetKind kind = 1;
+   */
+  kind: FolderTargetKind;
+
+  /**
+   * The mark that the server stored when the folder was attached, 32 lowercase hexadecimal
+   * characters. Present exactly when kind is FOLDER_TARGET_KIND_ATTACHED.
+   *
+   * @generated from field: optional string attachment_mark = 2;
+   */
+  attachmentMark?: string | undefined;
+};
+
+/**
+ * Describes the message lgtm.link.v1.FolderTarget.
+ * Use `create(FolderTargetSchema)` to create a new message.
+ */
+export declare const FolderTargetSchema: GenMessage<FolderTarget>;
+
+/**
  * CallErrorKind is the fixed kind of a failed call.
  *
  * @generated from enum lgtm.link.v1.CallErrorKind
@@ -3882,4 +3922,49 @@ export enum ConflictChoice {
  * Describes the enum lgtm.link.v1.ConflictChoice.
  */
 export declare const ConflictChoiceSchema: GenEnum<ConflictChoice>;
+
+/**
+ * FolderTargetKind is the kind of folder that a command uses.
+ *
+ * @generated from enum lgtm.link.v1.FolderTargetKind
+ */
+export enum FolderTargetKind {
+  /**
+   * An unset kind is refused.
+   *
+   * @generated from enum value: FOLDER_TARGET_KIND_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * The attached folder, which must hold FolderTarget.attachment_mark. A folder without a mark,
+   * with another mark or with an entry that holds no mark is refused.
+   *
+   * @generated from enum value: FOLDER_TARGET_KIND_ATTACHED = 1;
+   */
+  ATTACHED = 1,
+
+  /**
+   * An attached folder that the server holds without a mark, because it was attached before the
+   * mark existed. The client adopts the folder's mark, writing one when the folder has none, and
+   * reports it once with AttachmentMarkAdopted before it uses the folder. The server stores it only
+   * while it holds no mark, and later commands name it with FOLDER_TARGET_KIND_ATTACHED. An entry
+   * that holds no mark is refused.
+   *
+   * @generated from enum value: FOLDER_TARGET_KIND_ATTACHED_WITHOUT_MARK = 2;
+   */
+  ATTACHED_WITHOUT_MARK = 2,
+
+  /**
+   * A worktree that the client made for an agent. It has no mark of its own.
+   *
+   * @generated from enum value: FOLDER_TARGET_KIND_WORKTREE = 3;
+   */
+  WORKTREE = 3,
+}
+
+/**
+ * Describes the enum lgtm.link.v1.FolderTargetKind.
+ */
+export declare const FolderTargetKindSchema: GenEnum<FolderTargetKind>;
 

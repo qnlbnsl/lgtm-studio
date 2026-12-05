@@ -35,6 +35,7 @@ message lgtm.link.v1.Event
   59 test_source_packed lgtm.link.v1.TestSourcePacked oneof=report
   60 agent_terminal lgtm.link.v1.AgentTerminalReport oneof=report
   61 agent_idle_close lgtm.link.v1.AgentIdleClose oneof=report
+  62 attachment_mark_adopted lgtm.link.v1.AttachmentMarkAdopted oneof=report
 message lgtm.link.v1.EventAck
   1 through uint64
 message lgtm.link.v1.Facts

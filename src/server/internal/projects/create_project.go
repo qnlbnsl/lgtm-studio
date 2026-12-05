@@ -20,6 +20,7 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/foldertarget"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
@@ -344,8 +345,9 @@ type accountStartBinding interface {
 type projectFolder struct {
 	id, resolvedPath string
 	firstCommit      *string
-	// attachmentMark is the mark that the folder's client wrote when it was attached (issue 1718).
-	attachmentMark string
+	// attachmentMark is the mark that the folder's client wrote when it was attached, or nil for a
+	// folder attached before the mark existed (issue 1718).
+	attachmentMark *string
 }
 
 // selectProjectFolder selects the repository's main checkout when it is on the machine, and
@@ -445,8 +447,8 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
 	}
 	start := &linkv1.StartAgent{
 		AgentId: leadID, Harness: msg.Harness, ResolvedPath: folder.resolvedPath, FirstCommit: folder.firstCommit,
-		AttachmentMark: proto.String(folder.attachmentMark),
-		Goal: msg.Goal, ModelId: lead.ModelId, EffortId: lead.EffortId, SignInId: lead.SignInId,
+		FolderTarget: foldertarget.Attached(folder.attachmentMark),
+		Goal:         msg.Goal, ModelId: lead.ModelId, EffortId: lead.EffortId, SignInId: lead.SignInId,
 		PermissionLevel: linkv1.PermissionLevel(linkv1.PermissionLevel_value[permission.String()]),
 		// A new agent's goal is its first thread item, so it opens turn 1.
 		OpeningTurn: 1,

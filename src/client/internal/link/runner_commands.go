@@ -88,7 +88,7 @@ const actionBranchLimit = 255
 // LabelsApplier keeps the labels of a repository. An error fails the command: done means that the
 // client stored the revision and wrote info/exclude.
 type LabelsApplier interface {
-	ApplyCommand(context.Context, *linkv1.FileLabels) error
+	ApplyCommand(context.Context, *linkv1.FileLabels, folders.Adopt) error
 }
 
 // fileLabelsLimit is the most paths of FileLabels, and fileLabelsBudget bounds its Git runs.
@@ -668,7 +668,7 @@ func (h *commandHandler) fileLabelsOutcome(ctx context.Context, labels *linkv1.F
 	}
 	ctx, cancel := context.WithTimeout(ctx, fileLabelsBudget)
 	defer cancel()
-	if h.runner.labels.ApplyCommand(ctx, labels) != nil {
+	if h.runner.labels.ApplyCommand(ctx, labels, adoptionReport(h.required)) != nil {
 		return outcomeFailed
 	}
 	return outcomeDone
@@ -832,6 +832,15 @@ func (h *commandHandler) runCreation(ctx context.Context, id string, request *li
 // requiredEmitter numbers a report that a done result needs. It returns only after the report
 // has a positive durable number or cannot be numbered.
 type requiredEmitter func(context.Context, *linkv1.Event) (uint64, error)
+
+// adoptionReport reports through emit a mark that the check of a command's folder adopted, before
+// the command uses the folder (issue 1718). A report that is not numbered refuses the folder.
+func adoptionReport(emit requiredEmitter) folders.Adopt {
+	if emit == nil {
+		return nil
+	}
+	return folders.ReportThrough(emit)
+}
 
 // errRequiredReportOwner says that no process owner numbers required reports.
 var errRequiredReportOwner = errors.New("link: no owner numbers required reports")

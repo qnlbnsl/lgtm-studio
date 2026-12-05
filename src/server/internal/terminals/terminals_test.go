@@ -142,7 +142,7 @@ func newFixture(t *testing.T, limits Limits) *fixture {
 	statements := []string{`
 CREATE TABLE repositories (id text PRIMARY KEY, name text NOT NULL, main_branch text NOT NULL);
 CREATE TABLE repository_folders (id text PRIMARY KEY, repository_id text NOT NULL, machine_id text NOT NULL,
-    resolved_path text NOT NULL);
+    resolved_path text NOT NULL, attachment_mark text);
 CREATE TABLE machines (id text PRIMARY KEY, host_name text NOT NULL, name text NOT NULL DEFAULT '', facts bytea);
 CREATE TABLE projects (id text PRIMARY KEY, repository_id text NOT NULL, folder_id text NOT NULL,
     machine_id text NOT NULL, lead_agent_id text NOT NULL, name text NOT NULL, kind text,

@@ -838,10 +838,6 @@ func checkoutTree(t *testing.T, root string) map[string]checkoutFileState {
 		if err != nil {
 			return err
 		}
-		// The attachment mark is the one file that an inspection writes (issue 1718).
-		if entry.Name() == attachmentMarkName {
-			return nil
-		}
 		info, err := entry.Info()
 		if err != nil {
 			return err

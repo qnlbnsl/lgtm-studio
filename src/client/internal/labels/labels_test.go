@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/folders"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/labels"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/sandbox"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -151,34 +152,82 @@ func TestApplyRefusesInvalidLabels(t *testing.T) {
 }
 
 // TestCommandNamesItsCheckout checks the command FileLabels: it names the folder's path on the
-// machine, because the client knows no folder identifiers, and the client writes info/exclude there.
-// A command without a path keeps its revision and fails, because done means that info/exclude was
-// written.
+// machine, because the client knows no folder identifiers, and the attached folder there (issue
+// 1718). The client writes info/exclude only into that folder. A command without a target, or for
+// a folder with another mark, keeps nothing and writes nothing.
 func TestCommandNamesItsCheckout(t *testing.T) {
 	ctx := context.Background()
 	store := labels.Open(t.TempDir())
-	err := store.ApplyCommand(ctx, command(4, scratch("scratch")))
-	if !errors.Is(err, labels.ErrNoCheckout) {
-		t.Fatalf("ApplyCommand without a path = %v, want ErrNoCheckout", err)
-	}
-	record, ok, err := store.Record(folderID)
-	if err != nil || !ok || record.Revision != 4 {
-		t.Fatalf("stored record = %+v, %v, %v; want revision 4", record, ok, err)
-	}
 	main, worktree := repository(t)
 	writeFile(t, filepath.Join(worktree, "scratch", "a"), "x")
+	exclude := filepath.Join(main, ".git", "info", "exclude")
+	before, _ := os.ReadFile(exclude)
+
+	unnamed := command(4, scratch("scratch"))
+	unnamed.CheckoutPath = main
+	if err := store.ApplyCommand(ctx, unnamed, nil); !errors.Is(err, folders.ErrNoTarget) {
+		t.Fatalf("ApplyCommand without a target = %v, want ErrNoTarget", err)
+	}
+	other := command(4, scratch("scratch"))
+	other.CheckoutPath = main
+	other.FolderTarget = attachedTarget(strings.Repeat("0", 32))
+	if err := store.ApplyCommand(ctx, other, nil); !errors.Is(err, folders.ErrNotAttached) {
+		t.Fatalf("ApplyCommand for another folder = %v, want ErrNotAttached", err)
+	}
+	if _, ok, err := store.Record(folderID); err != nil || ok {
+		t.Fatalf("a refused command kept a record (%v, %v)", ok, err)
+	}
+	if after, _ := os.ReadFile(exclude); string(after) != string(before) {
+		t.Fatalf("a refused command wrote info/exclude:\n%s", after)
+	}
+
 	named := command(5, scratch("scratch"))
 	named.CheckoutPath = main
-	if err := store.ApplyCommand(ctx, named); err != nil {
-		t.Fatalf("ApplyCommand with its path = %v", err)
+	named.FolderTarget = attachedTarget(markForTest(t, main))
+	if err := store.ApplyCommand(ctx, named, nil); err != nil {
+		t.Fatalf("ApplyCommand for its attached folder = %v", err)
 	}
 	if status := gitRun(t, worktree, "status", "--porcelain", "--untracked-files=all"); strings.Contains(status, "scratch/") {
 		t.Fatalf("git status lists a scratch path:\n%s", status)
 	}
-	// A later command without a path keeps the path that the client learned.
-	if err := store.ApplyCommand(ctx, command(6, scratch("scratch"))); err != nil {
-		t.Fatalf("ApplyCommand after the path was learned = %v", err)
+}
+
+// TestCommandAdoptsTheMarkOfAFolderHeldWithoutOne checks that FileLabels for a folder that the
+// server holds without a mark reports the adopted mark before it writes info/exclude (issue 1718).
+func TestCommandAdoptsTheMarkOfAFolderHeldWithoutOne(t *testing.T) {
+	ctx := context.Background()
+	store := labels.Open(t.TempDir())
+	main, _ := repository(t)
+	cmd := command(1, scratch("scratch"))
+	cmd.CheckoutPath = main
+	cmd.FolderTarget = &linkv1.FolderTarget{Kind: linkv1.FolderTargetKind_FOLDER_TARGET_KIND_ATTACHED_WITHOUT_MARK}
+	var reported string
+	err := store.ApplyCommand(ctx, cmd, func(_ context.Context, path, mark string) error {
+		if path == main {
+			reported = mark
+		}
+		return nil
+	})
+	if err != nil || !folders.ValidAttachmentMark(reported) {
+		t.Fatalf("ApplyCommand with an adoption = %v, reported %q", err, reported)
 	}
+	if err := folders.CheckTarget(ctx, main, attachedTarget(reported), nil); err != nil {
+		t.Fatalf("the reported mark does not prove the folder: %v", err)
+	}
+}
+
+// markForTest writes the attachment mark of the checkout at dir as an Add does, and returns it.
+func markForTest(t *testing.T, dir string) string {
+	t.Helper()
+	facts, refusal := folders.Inspect(t.Context(), dir, "", folders.Look{Attach: true})
+	if !folders.ValidAttachmentMark(facts.GetAttachmentMark()) {
+		t.Fatalf("the Add of the checkout wrote no mark (refusal %s)", refusal)
+	}
+	return facts.GetAttachmentMark()
+}
+
+func attachedTarget(mark string) *linkv1.FolderTarget {
+	return &linkv1.FolderTarget{Kind: linkv1.FolderTargetKind_FOLDER_TARGET_KIND_ATTACHED, AttachmentMark: &mark}
 }
 
 // TestSandboxHidesPersonalPaths checks the rule "Personal hides a path from agents" on the plan of a

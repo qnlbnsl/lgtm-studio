@@ -16,6 +16,7 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/auth"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/foldertarget"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/notify"
@@ -271,6 +272,9 @@ func TestMergeIntoWorkingBranch(t *testing.T) {
 	want := &linkv1.MergeBranch{
 		OperationId: got.GetOperationId(), ResolvedPath: f.mainPath, FirstCommit: &f.mainCommit,
 		Target: "team/sprint", Branch: branch, Message: "Merge the sprint.",
+		// The fixture's main checkout was attached before the mark, so the merge asks for its
+		// adoption (issue 1718).
+		FolderTarget: foldertarget.Attached(nil),
 	}
 	if !operationUUID.MatchString(got.GetOperationId()) || got.String() != want.String() {
 		t.Fatalf("The command must name the main checkout, the target, the project's branch and the message, got %v.", got)

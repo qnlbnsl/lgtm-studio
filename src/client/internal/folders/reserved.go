@@ -105,21 +105,28 @@ func OpenReserved(ctx context.Context, path string, firstCommit *string) (*Reser
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_UNSPECIFIED
 }
 
-// OpenAttached verifies the exact saved checkout as OpenReserved does, and then the attachment
-// mark of its Git folder when mark is present (issue 1718). A folder without a mark, with another
-// mark or with a mark that cannot be read is refused with FOLDER_CHANGED, and the message is
-// NotAttachedSentence. Without mark it is OpenReserved.
-func OpenAttached(ctx context.Context, path string, firstCommit, mark *string) (*Reserved, linkv1.AgentReportReason, string) {
+// OpenAttached verifies the exact saved checkout as OpenReserved does, and then that it is the
+// folder that target names, with the check of CheckTarget and its report of an adopted mark (issue
+// 1718). An unset target is refused before the folder is opened. A refusal of the target is
+// FOLDER_CHANGED with an error whose text is one sentence.
+func OpenAttached(ctx context.Context, path string, firstCommit *string, target *linkv1.FolderTarget, adopt Adopt) (*Reserved, linkv1.AgentReportReason, error) {
+	const changed = linkv1.AgentReportReason_AGENT_REPORT_REASON_FOLDER_CHANGED
+	if err := targetShape(target); err != nil {
+		return nil, changed, err
+	}
 	reserved, reason := OpenReserved(ctx, path, firstCommit)
-	if reserved == nil || mark == nil {
-		return reserved, reason, ""
+	if reserved == nil {
+		return nil, reason, nil
 	}
-	found, err := readAttachmentMark(ctx, reserved.start.gitDir)
-	if err != nil || found == "" || found != *mark || !reservedPathMatches(ctx, reserved.Dir, path) {
+	err := checkMark(ctx, path, reserved.start.checkoutPaths, target, adopt)
+	if err == nil && !reservedPathMatches(ctx, reserved.Dir, path) {
+		err = ErrNotAttached
+	}
+	if err != nil {
 		_ = reserved.Dir.Close()
-		return nil, linkv1.AgentReportReason_AGENT_REPORT_REASON_FOLDER_CHANGED, NotAttachedSentence
+		return nil, changed, err
 	}
-	return reserved, reason, ""
+	return reserved, reason, nil
 }
 
 func matchesReservedCommit(actual, expected *string, unborn bool) bool {

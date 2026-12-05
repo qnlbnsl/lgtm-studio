@@ -41,7 +41,7 @@
 
 import type { GenEnum, GenFile, GenMessage } from "@bufbuild/protobuf/codegenv2";
 import type { Message } from "@bufbuild/protobuf";
-import type { GitIdentity } from "./serve_pb.js";
+import type { FolderTarget, GitIdentity } from "./serve_pb.js";
 import type { AccountUsageObserved, TurnModelUsage } from "./usage_pb.js";
 
 /**
@@ -425,16 +425,15 @@ export declare type StartAgent = Message<"lgtm.link.v1.StartAgent"> & {
   keepCheckout: boolean;
 
   /**
-   * The attachment mark that the server stored when the folder at resolved_path was attached, 32
-   * lowercase hexadecimal characters (FolderFacts.attachment_mark). Present exactly when
-   * resolved_path is the attached folder, and absent for a start in an agent's worktree. The
-   * client refuses a start whose folder at resolved_path has no mark or another mark with
+   * The folder at resolved_path: the attached folder, or an agent's worktree that the client made.
+   * With worktree_branch it is the lead's attached folder, from which the new worktree is made only
+   * after the check. The client refuses a start whose target fails its check with
    * AGENT_REPORT_REASON_FOLDER_CHANGED and the error message "The folder at this path is not the
-   * folder that was attached." A new worktree of the start is made only after the check. Issue 1718.
+   * folder that was attached." Issue 1718.
    *
-   * @generated from field: optional string attachment_mark = 28;
+   * @generated from field: lgtm.link.v1.FolderTarget folder_target = 28;
    */
-  attachmentMark?: string | undefined;
+  folderTarget?: FolderTarget | undefined;
 };
 
 /**

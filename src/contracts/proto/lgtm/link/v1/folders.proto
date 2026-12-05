@@ -15,8 +15,9 @@ import "lgtm/link/v1/serve.proto";
 option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1;linkv1";
 
 // LookAtFolder performs read-only inspection of local repository facts without execution of
-// repository-controlled programs. The one exception is the attachment mark, which it writes into
-// the Git folder when the checkout has none, as FolderFacts.attachment_mark describes. Its only
+// repository-controlled programs. The one exception is the attachment mark, which an Add of a new
+// folder or an adoption writes into the Git folder when the checkout has none, as
+// FolderFacts.attachment_mark describes. Its only
 // network access is the short lookup of the remote's default branch that FolderFacts.main_branch
 // describes. The client commits FolderSeen before
 // recording its result.
@@ -30,6 +31,12 @@ message LookAtFolder {
   string path = 2;
   // AddRepository asks the client to remember the resolved checkout when inspection succeeds.
   bool save_checkout = 3;
+  // The attached folder that the server already holds at this path, absent for a folder that it
+  // does not hold. The client compares the folder's mark with it and never writes a mark into a
+  // held folder, except for FOLDER_TARGET_KIND_ATTACHED_WITHOUT_MARK. A folder that fails the
+  // check is refused with FOLDER_REFUSAL_FOLDER_CHANGED, and the server keeps the mark that it
+  // stored. Issue 1718.
+  FolderTarget attached = 4;
 }
 
 // FolderSeen reports one folder operation. The authenticated stream identifies the machine.
@@ -92,10 +99,13 @@ message FolderFacts {
   // The attachment mark of the checkout: 32 lowercase hexadecimal characters, which hold 128 bits
   // from the system's random source. The client keeps it in the file lgtm-attachment of the
   // checkout's own Git folder, which is the worktree's own Git folder for a linked worktree, so
-  // Git never tracks it and git status never shows it. An inspection reads the mark and writes a
-  // new one when the folder has none. A new clone at the same path has none, so the mark tells it
-  // from the folder that was attached; a copy that keeps the Git folder keeps the mark. Absent when
-  // the client could not read or write the mark.
+  // Git never tracks it and git status never shows it; only the client's user can read it. An Add
+  // of a folder that the server does not hold writes a mark when the folder has none, and so do
+  // MakeRepository and CloneRepository before they publish the folder. A new clone at the same path
+  // has none, so the mark tells it from the folder that was attached; a copy that keeps the Git
+  // folder keeps the mark. A checkout whose Git folder lies inside its working tree under a name
+  // that Git can track is refused with FOLDER_REFUSAL_GIT_FOLDER_TRACKABLE. Absent when an
+  // inspection does not attach the folder and the folder has no mark.
   optional string attachment_mark = 10;
 }
 
@@ -111,6 +121,23 @@ enum FolderRefusal {
   FOLDER_REFUSAL_NOT_READABLE = 3;
   // The path or resulting facts cannot be used or reported.
   FOLDER_REFUSAL_PATH_NOT_USABLE = 4;
+  // The folder at the path is not the attached folder that LookAtFolder.attached names: it has no
+  // attachment mark, another mark, or an entry that holds no mark. Issue 1718.
+  FOLDER_REFUSAL_FOLDER_CHANGED = 5;
+  // The checkout's Git folder lies inside its working tree under a name that Git can track, so the
+  // attachment mark could be committed. Issue 1718.
+  FOLDER_REFUSAL_GIT_FOLDER_TRACKABLE = 6;
+}
+
+// AttachmentMarkAdopted reports the mark that the client adopted for a command whose target was
+// FOLDER_TARGET_KIND_ATTACHED_WITHOUT_MARK (issue 1718). The client commits it before it uses the
+// folder. The server stores the mark on the machine's folder at resolved_path only while that
+// folder holds no mark, and consumes any other report without effect.
+message AttachmentMarkAdopted {
+  // The resolved path of the attached folder, as the command named it.
+  string resolved_path = 1;
+  // The folder's mark, 32 lowercase hexadecimal characters.
+  string attachment_mark = 2;
 }
 
 // MakeRepository creates one empty repository directly under the configured repository root.
@@ -273,6 +300,9 @@ message MergeBranch {
   optional GitIdentity identity = 8;
   // When present, fetch this GitHub merge commit and fast-forward the local target to it.
   GitHubMergeSync github_sync = 9;
+  // The attached folder at resolved_path. The client checks it before the merge and before a
+  // GitHub sync asks for credentials, and refuses the merge as failed otherwise. Issue 1718.
+  FolderTarget folder_target = 10;
 }
 
 // GitHubMergeSync names the exact remote commit that the local target may fast-forward to.
@@ -405,6 +435,9 @@ message PushBranch {
   string resolved_path = 4;
   // The saved first commit of the checkout, at most 128 bytes.
   optional string first_commit = 5;
+  // The attached folder at resolved_path. The client checks it before it asks for credentials, and
+  // fails the push otherwise. Issue 1718.
+  FolderTarget folder_target = 6;
 }
 
 // PushCheckout publishes a worktree to its existing upstream through the queued publisher.

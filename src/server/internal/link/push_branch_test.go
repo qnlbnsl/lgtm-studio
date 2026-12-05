@@ -21,9 +21,10 @@ func TestPushBranchRetainsTheDispatchedResult(t *testing.T) {
 	stream := f.admit(t, machine.ID, 1)
 	folder := fixtureStreamID(t)
 	outboxFixtureExec(t, f.obs, `
-CREATE TABLE repository_folders (id text PRIMARY KEY, machine_id text, resolved_path text, first_commit text)`)
+CREATE TABLE repository_folders (id text PRIMARY KEY, machine_id text, resolved_path text, first_commit text,
+    attachment_mark text)`)
 	outboxFixtureExec(t, f.obs, `
-INSERT INTO repository_folders VALUES ($1, $2, '/work/checked-out', NULL)`, folder, machine.ID)
+INSERT INTO repository_folders VALUES ($1, $2, '/work/checked-out', NULL, '0123456789abcdef0123456789abcdef')`, folder, machine.ID)
 	dispatch := func() string {
 		t.Helper()
 		var id string
@@ -51,6 +52,11 @@ UPDATE link_commands SET sent_stream_id = $2, attempt = 1, dispatched = true WHE
 	var queued linkv1.Command
 	if err := proto.Unmarshal(payload, &queued); err != nil || queued.GetPushBranch().GetResolvedPath() != "/work/checked-out" {
 		t.Fatal("The push did not bind the saved checkout.")
+	}
+	// The push names the saved checkout by its attachment mark (issue 1718).
+	if target := queued.GetPushBranch().GetFolderTarget(); target.GetKind() != linkv1.FolderTargetKind_FOLDER_TARGET_KIND_ATTACHED ||
+		target.GetAttachmentMark() != "0123456789abcdef0123456789abcdef" {
+		t.Fatalf("The push named the folder %v, want the saved checkout's mark.", target)
 	}
 	result := &linkv1.CommandResult{
 		CommandId: id, Attempt: 1, Outcome: linkv1.CommandOutcome_COMMAND_OUTCOME_DONE,

@@ -833,6 +833,10 @@ message OpenTerminal {
   uint32 cols = 3;
   // The rows of the terminal.
   uint32 rows = 4;
+  // The folder that cwd names: the attached folder of a repository or a project, or an agent's
+  // worktree. The client checks it before the shell starts and refuses the call as not found
+  // otherwise. Issue 1718.
+  FolderTarget folder_target = 5;
 }
 
 // AttachTerminal takes the place of a terminal's open call after a new service stream. Sprint C.
@@ -1119,4 +1123,34 @@ message OwnSettings {
   bytes document = 2;
   // The file's name under the owner's harness folder.
   string source = 3;
+}
+
+// FolderTarget says which folder a command uses, and what proves it (issue 1718). Every command
+// that runs or writes in a folder on the machine names one: StartAgent, RunAction, RunPreview,
+// OpenTerminal, PackTestSource, MergeBranch, PushBranch and FileLabels. The client checks it with
+// the folder's attachment mark (FolderFacts.attachment_mark) before it uses the folder, and refuses
+// the command otherwise. A refusal names the folder as changed, with the sentence "The folder at
+// this path is not the folder that was attached." An unset target is refused.
+message FolderTarget {
+  FolderTargetKind kind = 1;
+  // The mark that the server stored when the folder was attached, 32 lowercase hexadecimal
+  // characters. Present exactly when kind is FOLDER_TARGET_KIND_ATTACHED.
+  optional string attachment_mark = 2;
+}
+
+// FolderTargetKind is the kind of folder that a command uses.
+enum FolderTargetKind {
+  // An unset kind is refused.
+  FOLDER_TARGET_KIND_UNSPECIFIED = 0;
+  // The attached folder, which must hold FolderTarget.attachment_mark. A folder without a mark,
+  // with another mark or with an entry that holds no mark is refused.
+  FOLDER_TARGET_KIND_ATTACHED = 1;
+  // An attached folder that the server holds without a mark, because it was attached before the
+  // mark existed. The client adopts the folder's mark, writing one when the folder has none, and
+  // reports it once with AttachmentMarkAdopted before it uses the folder. The server stores it only
+  // while it holds no mark, and later commands name it with FOLDER_TARGET_KIND_ATTACHED. An entry
+  // that holds no mark is refused.
+  FOLDER_TARGET_KIND_ATTACHED_WITHOUT_MARK = 2;
+  // A worktree that the client made for an agent. It has no mark of its own.
+  FOLDER_TARGET_KIND_WORKTREE = 3;
 }

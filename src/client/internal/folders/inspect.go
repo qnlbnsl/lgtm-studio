@@ -2,14 +2,25 @@ package folders
 
 import (
 	"context"
+	"errors"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
-// Inspect reports local checkout facts after establishing the working tree's status. It reports
-// the checkout's attachment mark and writes one first when the checkout has none (issue 1718).
-// A mark that cannot be read or written leaves FolderFacts.attachment_mark absent.
-func Inspect(ctx context.Context, path, home string) (*linkv1.FolderFacts, linkv1.FolderRefusal) {
+// Look says what an inspection does with the attachment mark (issue 1718).
+type Look struct {
+	// Attach is an Add of a folder that the server does not hold: the inspection writes a mark
+	// when the folder has none. A folder whose entry holds no mark reports no mark.
+	Attach bool
+	// Attached is the attached folder that the server holds at the path (LookAtFolder.attached).
+	// The folder must pass its check, and the inspection writes a mark only to adopt one.
+	Attached *linkv1.FolderTarget
+}
+
+// Inspect reports local checkout facts after establishing the working tree's status, with the
+// checkout's attachment mark as look asks (issue 1718). Without Attach or Attached it only reads a
+// mark that the folder holds.
+func Inspect(ctx context.Context, path, home string, look Look) (*linkv1.FolderFacts, linkv1.FolderRefusal) {
 	checkout, facts, refusal := readCheckout(ctx, path, home)
 	if refusal != folderOK {
 		return nil, refusal
@@ -19,8 +30,37 @@ func Inspect(ctx context.Context, path, home string) (*linkv1.FolderFacts, linkv
 		return nil, folderNotReadable
 	}
 	facts.Clean = clean
-	if mark, err := ensureAttachmentMark(ctx, checkout.gitDir); err == nil && mark != "" {
-		facts.AttachmentMark = &mark
+	switch {
+	case look.Attached != nil:
+		kind := look.Attached.GetKind()
+		if kind != linkv1.FolderTargetKind_FOLDER_TARGET_KIND_ATTACHED &&
+			kind != linkv1.FolderTargetKind_FOLDER_TARGET_KIND_ATTACHED_WITHOUT_MARK {
+			return nil, folderPathNotUsable
+		}
+		// An adopted mark reaches the server in these facts, which store it.
+		facts.AttachmentMark = look.Attached.AttachmentMark
+		err := checkMark(ctx, checkout.root, checkout, look.Attached, func(_ context.Context, _, mark string) error {
+			facts.AttachmentMark = &mark
+			return nil
+		})
+		switch {
+		case errors.Is(err, ErrGitFolderTrackable):
+			return nil, linkv1.FolderRefusal_FOLDER_REFUSAL_GIT_FOLDER_TRACKABLE
+		case err != nil:
+			return nil, linkv1.FolderRefusal_FOLDER_REFUSAL_FOLDER_CHANGED
+		}
+	case gitFolderTrackable(checkout.root, checkout.gitDir):
+		if look.Attach {
+			return nil, linkv1.FolderRefusal_FOLDER_REFUSAL_GIT_FOLDER_TRACKABLE
+		}
+	case look.Attach:
+		if mark, err := ensureAttachmentMark(ctx, checkout.gitDir); err == nil && mark != "" {
+			facts.AttachmentMark = &mark
+		}
+	default:
+		if mark, err := readAttachmentMark(ctx, checkout.gitDir); err == nil && mark != "" {
+			facts.AttachmentMark = &mark
+		}
 	}
 	return facts, folderOK
 }

@@ -14,6 +14,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"golang.org/x/sys/unix"
@@ -33,6 +34,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/sysinfo"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/terminal"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/testrun"
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
 // Options configures the client lifecycle.
@@ -206,10 +208,14 @@ func Run(ctx context.Context, opts Options) (status int) {
 	// (part 9 of stage 2). Text leaves the machine through the link's filter.
 	// "Generate" in Git runs on the runner of the current link run (part 9 of stage 2).
 	generator := new(runner.Generator)
+	// A terminal's check reports an adopted attachment mark through the emitter of the current link
+	// run (issue 1718).
+	adoptions := new(adoptionEmitter)
 	if newRunner := linkOptions.NewRunner; newRunner != nil {
 		linkOptions.NewRunner = func(ctx context.Context, runtime runner.Runtime) (*runner.Runner, error) {
 			made, err := newRunner(ctx, runtime)
 			generator.Keep(made)
+			adoptions.bind(runtime.Emit)
 			return made, err
 		}
 	}
@@ -266,6 +272,7 @@ func Run(ctx context.Context, opts Options) (status int) {
 		ActionLogs:        actions.LogsRoot(paths.Dir),
 		Terminals:         terminals,
 		Archive:           fileLabels,
+		Adopt:             adoptions.report,
 	})
 	linkOptions.Serve = func(ctx context.Context, stream link.ServiceStream) error { return services.Serve(ctx, stream) }
 	// The test runner takes the jobs of a machine with the role Tests (stage 2, part 11).
@@ -283,6 +290,27 @@ func Run(ctx context.Context, opts Options) (status int) {
 	outcome, err = runLink(ctx, linkOptions)
 	stopLimits()
 	return linkExitStatus(outcome, err, logger)
+}
+
+// adoptionEmitter reports the attachment marks that the checks of the service stream adopt,
+// through the durable emitter of the current link run (issue 1718).
+type adoptionEmitter struct {
+	emit atomic.Pointer[func(context.Context, *linkv1.Event) (uint64, error)]
+}
+
+func (a *adoptionEmitter) bind(emit func(context.Context, *linkv1.Event) (uint64, error)) {
+	if emit != nil {
+		a.emit.Store(&emit)
+	}
+}
+
+// report refuses the adoption while no link run numbers reports.
+func (a *adoptionEmitter) report(ctx context.Context, path, mark string) error {
+	emit := a.emit.Load()
+	if emit == nil {
+		return folders.ErrNotAttached
+	}
+	return folders.ReportThrough(*emit)(ctx, path, mark)
 }
 
 func linkExitStatus(outcome link.RunOutcome, err error, logger *slog.Logger) int {

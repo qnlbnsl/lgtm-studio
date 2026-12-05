@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/foldertarget"
 )
 
 // The bounds of the repository commands and their reports. Stage 1, part 5.
@@ -95,6 +96,7 @@ func cleanMergeBranch(merge *linkv1.MergeBranch) *linkv1.MergeBranch {
 		OperationId: merge.OperationId, ResolvedPath: merge.ResolvedPath, FirstCommit: copyOptionalString(merge.FirstCommit),
 		Target: merge.Target, Branch: merge.Branch, Message: merge.Message,
 		Identity: copyGitIdentity(merge.Identity), RemoveCredits: merge.RemoveCredits, GithubSync: savedSync,
+		FolderTarget: foldertarget.Copy(merge.GetFolderTarget()),
 	}
 }
 

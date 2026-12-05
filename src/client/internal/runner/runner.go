@@ -704,6 +704,20 @@ func (r *Runner) runStart(ctx context.Context, l *lead, request *linkv1.StartAge
 	return actionDone, nil
 }
 
+// reportAdoption reports the attachment mark that the check of a start's folder adopted, before
+// the start uses the folder (issue 1718).
+func (r *Runner) reportAdoption(ctx context.Context, path, mark string) error {
+	return folders.ReportThrough(r.opts.Emit)(ctx, path, mark)
+}
+
+// refusalSentence is the error message of a start that the check of its folder refused.
+func refusalSentence(err error) string {
+	if err == nil {
+		return ""
+	}
+	return err.Error()
+}
+
 // startPrepared is internal and is never written to the journal or sent on the link.
 const startPrepared linkv1.AgentReportReason = -1
 
@@ -726,14 +740,15 @@ func (r *Runner) prepareStart(ctx context.Context, l *lead, request *linkv1.Star
 	case !r.safeKey(request.ResolvedPath, 8192),
 		request.FirstCommit != nil && !r.safeKey(*request.FirstCommit, 128):
 		reason = reasonChanged
-	case request.AttachmentMark != nil && !folders.ValidAttachmentMark(request.GetAttachmentMark()):
-		reason, l.folderRefusal = reasonChanged, folders.NotAttachedSentence
 	case request.WorktreeBranch != nil:
-		checkout, reason, l.folderRefusal = openAttachedWorktree(ctx, r.opts.Workspace, l.agent, request)
+		var err error
+		checkout, reason, err = openAttachedWorktree(ctx, r.opts.Workspace, l.agent, request, r.reportAdoption)
+		l.folderRefusal = refusalSentence(err)
 	default:
-		// The folder at the path must be the attached folder: a start that names a mark opens only
-		// a folder with that mark (issue 1718).
-		checkout, reason, l.folderRefusal = folders.OpenAttached(ctx, request.ResolvedPath, request.FirstCommit, request.AttachmentMark)
+		// The folder at the path must be the folder that the start's target names (issue 1718).
+		var err error
+		checkout, reason, err = folders.OpenAttached(ctx, request.ResolvedPath, request.FirstCommit, request.GetFolderTarget(), r.reportAdoption)
+		l.folderRefusal = refusalSentence(err)
 	}
 	if checkout != nil && checkout.Branch != nil && !r.safeKey(*checkout.Branch, 1024) {
 		_ = checkout.Dir.Close()

@@ -29,6 +29,7 @@ import (
 
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/folders"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
@@ -202,6 +203,11 @@ func (r *Runner) Run(request *linkv1.RunPreview, emit Emit) linkv1.CommandOutcom
 		return linkv1.CommandOutcome_COMMAND_OUTCOME_FAILED
 	}
 	dir := request.GetCheckoutPath()
+	// The preview starts only in the folder that the command names (issue 1718). An adopted mark is
+	// reported before the folder is used.
+	if err := folders.CheckTarget(r.ctx, dir, request.GetFolderTarget(), folders.ReportThrough(emit)); err != nil {
+		return fail(err.Error())
+	}
 	if r.opts.Check != nil {
 		resolved, err := r.opts.Check(r.ctx, dir)
 		if err != nil {

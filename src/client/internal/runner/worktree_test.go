@@ -15,6 +15,8 @@ const worktreeRefused = linkv1.AgentReportReason_AGENT_REPORT_REASON_WORKTREE_RE
 
 type worktreeFixture struct {
 	git, lead, workspace, first, head string
+	// mark is the attachment mark of the lead's checkout (issue 1718).
+	mark string
 }
 
 func newWorktreeFixture(t *testing.T) worktreeFixture {
@@ -36,7 +38,23 @@ func newWorktreeFixture(t *testing.T) worktreeFixture {
 	f.first = f.run(t, f.lead, "rev-parse", "HEAD")
 	f.commit(t, "second")
 	f.head = f.run(t, f.lead, "rev-parse", "HEAD")
+	f.mark = attachForTest(t, f.lead)
 	return f
+}
+
+// attachForTest writes the attachment mark of the checkout at dir as an Add does, and returns it.
+func attachForTest(t *testing.T, dir string) string {
+	t.Helper()
+	facts, refusal := folders.Inspect(t.Context(), dir, "", folders.Look{Attach: true})
+	if !folders.ValidAttachmentMark(facts.GetAttachmentMark()) {
+		t.Fatalf("the Add of the checkout wrote no mark (refusal %s)", refusal)
+	}
+	return facts.GetAttachmentMark()
+}
+
+// attachedTarget names the attached folder with mark.
+func attachedTarget(mark string) *linkv1.FolderTarget {
+	return &linkv1.FolderTarget{Kind: linkv1.FolderTargetKind_FOLDER_TARGET_KIND_ATTACHED, AttachmentMark: &mark}
 }
 
 func (f worktreeFixture) run(t *testing.T, dir string, args ...string) string {
@@ -63,7 +81,8 @@ func (f worktreeFixture) commit(t *testing.T, message string) {
 
 func (f worktreeFixture) request(branch string) *linkv1.StartAgent {
 	first := f.first
-	return &linkv1.StartAgent{AgentId: "worker-1", ResolvedPath: f.lead, FirstCommit: &first, WorktreeBranch: &branch}
+	return &linkv1.StartAgent{AgentId: "worker-1", ResolvedPath: f.lead, FirstCommit: &first, WorktreeBranch: &branch,
+		FolderTarget: attachedTarget(f.mark)}
 }
 
 func (f worktreeFixture) openLead(t *testing.T) *folders.Reserved {
