@@ -9,6 +9,7 @@ import type { Message } from "@bufbuild/protobuf";
 import type { FeedPosition } from "./common_pb.js";
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
 import type { PermissionLevel } from "./agents_pb.js";
+import type { RunMode } from "./harness_settings_pb.js";
 
 /**
  * Describes the file lgtm/v1/projects.proto.
@@ -1067,6 +1068,16 @@ export declare type CreateProjectRequest = Message<"lgtm.v1.CreateProjectRequest
    * @generated from field: optional string sign_in_id = 11;
    */
   signInId?: string | undefined;
+
+  /**
+   * The run mode of the lead. Absent for the saved run mode of the harness. RUN_MODE_INTERACTIVE
+   * on a machine whose HarnessChoice for the harness is not INTERACTIVE_SUPPORT_AVAILABLE returns
+   * `failed_precondition` with "Interactive is not available on this machine." The interactive
+   * parity design, rule 7.
+   *
+   * @generated from field: optional lgtm.v1.RunMode run_mode = 12;
+   */
+  runMode?: RunMode | undefined;
 };
 
 /**

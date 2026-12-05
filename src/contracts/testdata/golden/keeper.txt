@@ -46,6 +46,7 @@ message lgtm.keeper.v1.AgentCommand
   7 set_level lgtm.link.v1.SetLevel oneof=command
   8 set_choices lgtm.link.v1.SetChoices oneof=command
   9 compact lgtm.link.v1.Compact oneof=command
+  10 close_when_idle lgtm.link.v1.CloseWhenIdle oneof=command
 message lgtm.keeper.v1.CommandDone
   1 command_id string
   2 outcome lgtm.link.v1.CommandOutcome
@@ -60,6 +61,7 @@ message lgtm.keeper.v1.Report
   8 account_usage_observed lgtm.link.v1.AccountUsageObserved oneof=report
   10 context_observed lgtm.link.v1.ContextObserved oneof=report
   11 agent_terminal lgtm.link.v1.AgentTerminalReport oneof=report
+  12 agent_idle_close lgtm.link.v1.AgentIdleClose oneof=report
   9 secret_frames uint64
 message lgtm.keeper.v1.ReportsTaken
   1 through_sequence uint64

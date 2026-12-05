@@ -60,7 +60,7 @@ import type { GenEnum, GenFile, GenMessage } from "@bufbuild/protobuf/codegenv2"
 import type { Message } from "@bufbuild/protobuf";
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
 import type { BranchLogSeen, BranchMerged, FolderSeen, RepositoryCloned, RepositoryMade } from "./folders_pb.js";
-import type { AgentEnded, AgentStarted, AgentStartFailed, AgentStarts, AgentTerminalReport, ContextObserved, HarnessDescribed, MessageDelivered, ThreadOutput, TurnEnded } from "./agents_pb.js";
+import type { AgentEnded, AgentIdleClose, AgentStarted, AgentStartFailed, AgentStarts, AgentTerminalReport, ContextObserved, HarnessDescribed, MessageDelivered, ThreadOutput, TurnEnded } from "./agents_pb.js";
 import type { RequestAsked, RequestClosed } from "./requests_pb.js";
 import type { AccountUsageObserved } from "./usage_pb.js";
 import type { SignInCode, SignInFinished, SignInOutput } from "./signins_pb.js";
@@ -365,6 +365,14 @@ export declare type Event = Message<"lgtm.link.v1.Event"> & {
      */
     value: AgentTerminalReport;
     case: "agentTerminal";
+  } | {
+    /**
+     * The keeper's answer to CloseWhenIdle. The interactive parity design.
+     *
+     * @generated from field: lgtm.link.v1.AgentIdleClose agent_idle_close = 61;
+     */
+    value: AgentIdleClose;
+    case: "agentIdleClose";
   } | { case: undefined; value?: undefined };
 };
 

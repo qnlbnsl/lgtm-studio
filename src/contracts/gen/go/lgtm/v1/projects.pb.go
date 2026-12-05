@@ -2145,7 +2145,12 @@ type CreateProjectRequest struct {
 	PlanGoalId *string `protobuf:"bytes,10,opt,name=plan_goal_id,json=planGoalId,proto3,oneof" json:"plan_goal_id,omitempty"`
 	// The sign-in of the lead, a sign-in of part 6 of the harness. Absent for the preferred sign-in
 	// on the machine. Stage 2, part 6.
-	SignInId      *string `protobuf:"bytes,11,opt,name=sign_in_id,json=signInId,proto3,oneof" json:"sign_in_id,omitempty"`
+	SignInId *string `protobuf:"bytes,11,opt,name=sign_in_id,json=signInId,proto3,oneof" json:"sign_in_id,omitempty"`
+	// The run mode of the lead. Absent for the saved run mode of the harness. RUN_MODE_INTERACTIVE
+	// on a machine whose HarnessChoice for the harness is not INTERACTIVE_SUPPORT_AVAILABLE returns
+	// `failed_precondition` with "Interactive is not available on this machine." The interactive
+	// parity design, rule 7.
+	RunMode       *RunMode `protobuf:"varint,12,opt,name=run_mode,json=runMode,proto3,enum=lgtm.v1.RunMode,oneof" json:"run_mode,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2255,6 +2260,13 @@ func (x *CreateProjectRequest) GetSignInId() string {
 		return *x.SignInId
 	}
 	return ""
+}
+
+func (x *CreateProjectRequest) GetRunMode() RunMode {
+	if x != nil && x.RunMode != nil {
+		return *x.RunMode
+	}
+	return RunMode_RUN_MODE_UNSPECIFIED
 }
 
 // CreateProjectResponse returns the saved identifiers used by the project and agent watches.
@@ -4022,7 +4034,7 @@ var File_lgtm_v1_projects_proto protoreflect.FileDescriptor
 
 const file_lgtm_v1_projects_proto_rawDesc = "" +
 	"\n" +
-	"\x16lgtm/v1/projects.proto\x12\algtm.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x14lgtm/v1/agents.proto\x1a\x14lgtm/v1/common.proto\"\x1a\n" +
+	"\x16lgtm/v1/projects.proto\x12\algtm.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x14lgtm/v1/agents.proto\x1a\x14lgtm/v1/common.proto\x1a\x1elgtm/v1/harness_settings.proto\"\x1a\n" +
 	"\x18WatchRepositoriesRequest\"\xd3\x01\n" +
 	"\x19WatchRepositoriesResponse\x12+\n" +
 	"\x03all\x18\x01 \x01(\v2\x17.lgtm.v1.RepositoryListH\x00R\x03all\x12+\n" +
@@ -4179,7 +4191,7 @@ const file_lgtm_v1_projects_proto_rawDesc = "" +
 	"\n" +
 	"repository\x18\x01 \x01(\v2\x13.lgtm.v1.RepositoryR\n" +
 	"repository\x121\n" +
-	"\x06folder\x18\x02 \x01(\v2\x19.lgtm.v1.RepositoryFolderR\x06folder\"\x8f\x04\n" +
+	"\x06folder\x18\x02 \x01(\v2\x19.lgtm.v1.RepositoryFolderR\x06folder\"\xce\x04\n" +
 	"\x14CreateProjectRequest\x12\x1b\n" +
 	"\tclient_id\x18\x01 \x01(\tR\bclientId\x12#\n" +
 	"\rrepository_id\x18\x02 \x01(\tR\frepositoryId\x12\x12\n" +
@@ -4194,14 +4206,16 @@ const file_lgtm_v1_projects_proto_rawDesc = "" +
 	" \x01(\tH\x04R\n" +
 	"planGoalId\x88\x01\x01\x12!\n" +
 	"\n" +
-	"sign_in_id\x18\v \x01(\tH\x05R\bsignInId\x88\x01\x01B\v\n" +
+	"sign_in_id\x18\v \x01(\tH\x05R\bsignInId\x88\x01\x01\x120\n" +
+	"\brun_mode\x18\f \x01(\x0e2\x10.lgtm.v1.RunModeH\x06R\arunMode\x88\x01\x01B\v\n" +
 	"\t_model_idB\f\n" +
 	"\n" +
 	"_effort_idB\x13\n" +
 	"\x11_permission_levelB\x0f\n" +
 	"\r_merge_targetB\x0f\n" +
 	"\r_plan_goal_idB\r\n" +
-	"\v_sign_in_id\"Z\n" +
+	"\v_sign_in_idB\v\n" +
+	"\t_run_mode\"Z\n" +
 	"\x15CreateProjectResponse\x12\x1d\n" +
 	"\n" +
 	"project_id\x18\x01 \x01(\tR\tprojectId\x12\"\n" +
@@ -4473,6 +4487,7 @@ var file_lgtm_v1_projects_proto_goTypes = []any{
 	(*FeedPosition)(nil),               // 59: lgtm.v1.FeedPosition
 	(*timestamppb.Timestamp)(nil),      // 60: google.protobuf.Timestamp
 	(PermissionLevel)(0),               // 61: lgtm.v1.PermissionLevel
+	(RunMode)(0),                       // 62: lgtm.v1.RunMode
 }
 var file_lgtm_v1_projects_proto_depIdxs = []int32{
 	10, // 0: lgtm.v1.WatchRepositoriesResponse.all:type_name -> lgtm.v1.RepositoryList
@@ -4507,65 +4522,66 @@ var file_lgtm_v1_projects_proto_depIdxs = []int32{
 	14, // 29: lgtm.v1.CreateRepositoryResponse.folder:type_name -> lgtm.v1.RepositoryFolder
 	61, // 30: lgtm.v1.CreateProjectRequest.permission_level:type_name -> lgtm.v1.PermissionLevel
 	3,  // 31: lgtm.v1.CreateProjectRequest.kind:type_name -> lgtm.v1.ProjectKind
-	11, // 32: lgtm.v1.TrackRepositoryResponse.repository:type_name -> lgtm.v1.Repository
-	61, // 33: lgtm.v1.SetUpRepositoryRequest.permission_level:type_name -> lgtm.v1.PermissionLevel
-	36, // 34: lgtm.v1.UpdateProjectRequest.read_only_folders:type_name -> lgtm.v1.ReadOnlyFolders
-	23, // 35: lgtm.v1.UpdateProjectResponse.project:type_name -> lgtm.v1.Project
-	23, // 36: lgtm.v1.ArchiveProjectResponse.project:type_name -> lgtm.v1.Project
-	23, // 37: lgtm.v1.ApproveMergeResponse.project:type_name -> lgtm.v1.Project
-	23, // 38: lgtm.v1.DeclineMergeResponse.project:type_name -> lgtm.v1.Project
-	48, // 39: lgtm.v1.ReadBaseBranchResponse.commits:type_name -> lgtm.v1.BaseBranchCommit
-	11, // 40: lgtm.v1.UpdateRepositoryResponse.repository:type_name -> lgtm.v1.Repository
-	60, // 41: lgtm.v1.BaseBranchCommit.committed_at:type_name -> google.protobuf.Timestamp
-	23, // 42: lgtm.v1.RestoreProjectResponse.project:type_name -> lgtm.v1.Project
-	55, // 43: lgtm.v1.SetProjectSettingsRequest.settings:type_name -> lgtm.v1.ProjectSettings
-	23, // 44: lgtm.v1.SetProjectSettingsResponse.project:type_name -> lgtm.v1.Project
-	7,  // 45: lgtm.v1.ProjectSettings.github_as:type_name -> lgtm.v1.GithubAs
-	56, // 46: lgtm.v1.ProjectSettings.lead_may_plan:type_name -> lgtm.v1.LeadGrant
-	56, // 47: lgtm.v1.ProjectSettings.lead_may_start:type_name -> lgtm.v1.LeadGrant
-	6,  // 48: lgtm.v1.LeadGrant.setting:type_name -> lgtm.v1.LeadGrantSetting
-	58, // 49: lgtm.v1.ProjectMerge.Delivery.github:type_name -> lgtm.v1.ProjectMerge.GitHub
-	8,  // 50: lgtm.v1.ProjectService.WatchRepositories:input_type -> lgtm.v1.WatchRepositoriesRequest
-	15, // 51: lgtm.v1.ProjectService.InspectFolder:input_type -> lgtm.v1.InspectFolderRequest
-	18, // 52: lgtm.v1.ProjectService.AddRepository:input_type -> lgtm.v1.AddRepositoryRequest
-	20, // 53: lgtm.v1.ProjectService.WatchProjects:input_type -> lgtm.v1.WatchProjectsRequest
-	25, // 54: lgtm.v1.ProjectService.CreateRepository:input_type -> lgtm.v1.CreateRepositoryRequest
-	27, // 55: lgtm.v1.ProjectService.CreateProject:input_type -> lgtm.v1.CreateProjectRequest
-	29, // 56: lgtm.v1.ProjectService.TrackRepository:input_type -> lgtm.v1.TrackRepositoryRequest
-	31, // 57: lgtm.v1.ProjectService.UntrackRepository:input_type -> lgtm.v1.UntrackRepositoryRequest
-	33, // 58: lgtm.v1.ProjectService.SetUpRepository:input_type -> lgtm.v1.SetUpRepositoryRequest
-	35, // 59: lgtm.v1.ProjectService.UpdateProject:input_type -> lgtm.v1.UpdateProjectRequest
-	38, // 60: lgtm.v1.ProjectService.ArchiveProject:input_type -> lgtm.v1.ArchiveProjectRequest
-	40, // 61: lgtm.v1.ProjectService.ApproveMerge:input_type -> lgtm.v1.ApproveMergeRequest
-	42, // 62: lgtm.v1.ProjectService.DeclineMerge:input_type -> lgtm.v1.DeclineMergeRequest
-	44, // 63: lgtm.v1.ProjectService.ReadBaseBranch:input_type -> lgtm.v1.ReadBaseBranchRequest
-	46, // 64: lgtm.v1.ProjectService.UpdateRepository:input_type -> lgtm.v1.UpdateRepositoryRequest
-	49, // 65: lgtm.v1.ProjectService.RestoreProject:input_type -> lgtm.v1.RestoreProjectRequest
-	51, // 66: lgtm.v1.ProjectService.DeleteProject:input_type -> lgtm.v1.DeleteProjectRequest
-	53, // 67: lgtm.v1.ProjectService.SetProjectSettings:input_type -> lgtm.v1.SetProjectSettingsRequest
-	9,  // 68: lgtm.v1.ProjectService.WatchRepositories:output_type -> lgtm.v1.WatchRepositoriesResponse
-	16, // 69: lgtm.v1.ProjectService.InspectFolder:output_type -> lgtm.v1.InspectFolderResponse
-	19, // 70: lgtm.v1.ProjectService.AddRepository:output_type -> lgtm.v1.AddRepositoryResponse
-	21, // 71: lgtm.v1.ProjectService.WatchProjects:output_type -> lgtm.v1.WatchProjectsResponse
-	26, // 72: lgtm.v1.ProjectService.CreateRepository:output_type -> lgtm.v1.CreateRepositoryResponse
-	28, // 73: lgtm.v1.ProjectService.CreateProject:output_type -> lgtm.v1.CreateProjectResponse
-	30, // 74: lgtm.v1.ProjectService.TrackRepository:output_type -> lgtm.v1.TrackRepositoryResponse
-	32, // 75: lgtm.v1.ProjectService.UntrackRepository:output_type -> lgtm.v1.UntrackRepositoryResponse
-	34, // 76: lgtm.v1.ProjectService.SetUpRepository:output_type -> lgtm.v1.SetUpRepositoryResponse
-	37, // 77: lgtm.v1.ProjectService.UpdateProject:output_type -> lgtm.v1.UpdateProjectResponse
-	39, // 78: lgtm.v1.ProjectService.ArchiveProject:output_type -> lgtm.v1.ArchiveProjectResponse
-	41, // 79: lgtm.v1.ProjectService.ApproveMerge:output_type -> lgtm.v1.ApproveMergeResponse
-	43, // 80: lgtm.v1.ProjectService.DeclineMerge:output_type -> lgtm.v1.DeclineMergeResponse
-	45, // 81: lgtm.v1.ProjectService.ReadBaseBranch:output_type -> lgtm.v1.ReadBaseBranchResponse
-	47, // 82: lgtm.v1.ProjectService.UpdateRepository:output_type -> lgtm.v1.UpdateRepositoryResponse
-	50, // 83: lgtm.v1.ProjectService.RestoreProject:output_type -> lgtm.v1.RestoreProjectResponse
-	52, // 84: lgtm.v1.ProjectService.DeleteProject:output_type -> lgtm.v1.DeleteProjectResponse
-	54, // 85: lgtm.v1.ProjectService.SetProjectSettings:output_type -> lgtm.v1.SetProjectSettingsResponse
-	68, // [68:86] is the sub-list for method output_type
-	50, // [50:68] is the sub-list for method input_type
-	50, // [50:50] is the sub-list for extension type_name
-	50, // [50:50] is the sub-list for extension extendee
-	0,  // [0:50] is the sub-list for field type_name
+	62, // 32: lgtm.v1.CreateProjectRequest.run_mode:type_name -> lgtm.v1.RunMode
+	11, // 33: lgtm.v1.TrackRepositoryResponse.repository:type_name -> lgtm.v1.Repository
+	61, // 34: lgtm.v1.SetUpRepositoryRequest.permission_level:type_name -> lgtm.v1.PermissionLevel
+	36, // 35: lgtm.v1.UpdateProjectRequest.read_only_folders:type_name -> lgtm.v1.ReadOnlyFolders
+	23, // 36: lgtm.v1.UpdateProjectResponse.project:type_name -> lgtm.v1.Project
+	23, // 37: lgtm.v1.ArchiveProjectResponse.project:type_name -> lgtm.v1.Project
+	23, // 38: lgtm.v1.ApproveMergeResponse.project:type_name -> lgtm.v1.Project
+	23, // 39: lgtm.v1.DeclineMergeResponse.project:type_name -> lgtm.v1.Project
+	48, // 40: lgtm.v1.ReadBaseBranchResponse.commits:type_name -> lgtm.v1.BaseBranchCommit
+	11, // 41: lgtm.v1.UpdateRepositoryResponse.repository:type_name -> lgtm.v1.Repository
+	60, // 42: lgtm.v1.BaseBranchCommit.committed_at:type_name -> google.protobuf.Timestamp
+	23, // 43: lgtm.v1.RestoreProjectResponse.project:type_name -> lgtm.v1.Project
+	55, // 44: lgtm.v1.SetProjectSettingsRequest.settings:type_name -> lgtm.v1.ProjectSettings
+	23, // 45: lgtm.v1.SetProjectSettingsResponse.project:type_name -> lgtm.v1.Project
+	7,  // 46: lgtm.v1.ProjectSettings.github_as:type_name -> lgtm.v1.GithubAs
+	56, // 47: lgtm.v1.ProjectSettings.lead_may_plan:type_name -> lgtm.v1.LeadGrant
+	56, // 48: lgtm.v1.ProjectSettings.lead_may_start:type_name -> lgtm.v1.LeadGrant
+	6,  // 49: lgtm.v1.LeadGrant.setting:type_name -> lgtm.v1.LeadGrantSetting
+	58, // 50: lgtm.v1.ProjectMerge.Delivery.github:type_name -> lgtm.v1.ProjectMerge.GitHub
+	8,  // 51: lgtm.v1.ProjectService.WatchRepositories:input_type -> lgtm.v1.WatchRepositoriesRequest
+	15, // 52: lgtm.v1.ProjectService.InspectFolder:input_type -> lgtm.v1.InspectFolderRequest
+	18, // 53: lgtm.v1.ProjectService.AddRepository:input_type -> lgtm.v1.AddRepositoryRequest
+	20, // 54: lgtm.v1.ProjectService.WatchProjects:input_type -> lgtm.v1.WatchProjectsRequest
+	25, // 55: lgtm.v1.ProjectService.CreateRepository:input_type -> lgtm.v1.CreateRepositoryRequest
+	27, // 56: lgtm.v1.ProjectService.CreateProject:input_type -> lgtm.v1.CreateProjectRequest
+	29, // 57: lgtm.v1.ProjectService.TrackRepository:input_type -> lgtm.v1.TrackRepositoryRequest
+	31, // 58: lgtm.v1.ProjectService.UntrackRepository:input_type -> lgtm.v1.UntrackRepositoryRequest
+	33, // 59: lgtm.v1.ProjectService.SetUpRepository:input_type -> lgtm.v1.SetUpRepositoryRequest
+	35, // 60: lgtm.v1.ProjectService.UpdateProject:input_type -> lgtm.v1.UpdateProjectRequest
+	38, // 61: lgtm.v1.ProjectService.ArchiveProject:input_type -> lgtm.v1.ArchiveProjectRequest
+	40, // 62: lgtm.v1.ProjectService.ApproveMerge:input_type -> lgtm.v1.ApproveMergeRequest
+	42, // 63: lgtm.v1.ProjectService.DeclineMerge:input_type -> lgtm.v1.DeclineMergeRequest
+	44, // 64: lgtm.v1.ProjectService.ReadBaseBranch:input_type -> lgtm.v1.ReadBaseBranchRequest
+	46, // 65: lgtm.v1.ProjectService.UpdateRepository:input_type -> lgtm.v1.UpdateRepositoryRequest
+	49, // 66: lgtm.v1.ProjectService.RestoreProject:input_type -> lgtm.v1.RestoreProjectRequest
+	51, // 67: lgtm.v1.ProjectService.DeleteProject:input_type -> lgtm.v1.DeleteProjectRequest
+	53, // 68: lgtm.v1.ProjectService.SetProjectSettings:input_type -> lgtm.v1.SetProjectSettingsRequest
+	9,  // 69: lgtm.v1.ProjectService.WatchRepositories:output_type -> lgtm.v1.WatchRepositoriesResponse
+	16, // 70: lgtm.v1.ProjectService.InspectFolder:output_type -> lgtm.v1.InspectFolderResponse
+	19, // 71: lgtm.v1.ProjectService.AddRepository:output_type -> lgtm.v1.AddRepositoryResponse
+	21, // 72: lgtm.v1.ProjectService.WatchProjects:output_type -> lgtm.v1.WatchProjectsResponse
+	26, // 73: lgtm.v1.ProjectService.CreateRepository:output_type -> lgtm.v1.CreateRepositoryResponse
+	28, // 74: lgtm.v1.ProjectService.CreateProject:output_type -> lgtm.v1.CreateProjectResponse
+	30, // 75: lgtm.v1.ProjectService.TrackRepository:output_type -> lgtm.v1.TrackRepositoryResponse
+	32, // 76: lgtm.v1.ProjectService.UntrackRepository:output_type -> lgtm.v1.UntrackRepositoryResponse
+	34, // 77: lgtm.v1.ProjectService.SetUpRepository:output_type -> lgtm.v1.SetUpRepositoryResponse
+	37, // 78: lgtm.v1.ProjectService.UpdateProject:output_type -> lgtm.v1.UpdateProjectResponse
+	39, // 79: lgtm.v1.ProjectService.ArchiveProject:output_type -> lgtm.v1.ArchiveProjectResponse
+	41, // 80: lgtm.v1.ProjectService.ApproveMerge:output_type -> lgtm.v1.ApproveMergeResponse
+	43, // 81: lgtm.v1.ProjectService.DeclineMerge:output_type -> lgtm.v1.DeclineMergeResponse
+	45, // 82: lgtm.v1.ProjectService.ReadBaseBranch:output_type -> lgtm.v1.ReadBaseBranchResponse
+	47, // 83: lgtm.v1.ProjectService.UpdateRepository:output_type -> lgtm.v1.UpdateRepositoryResponse
+	50, // 84: lgtm.v1.ProjectService.RestoreProject:output_type -> lgtm.v1.RestoreProjectResponse
+	52, // 85: lgtm.v1.ProjectService.DeleteProject:output_type -> lgtm.v1.DeleteProjectResponse
+	54, // 86: lgtm.v1.ProjectService.SetProjectSettings:output_type -> lgtm.v1.SetProjectSettingsResponse
+	69, // [69:87] is the sub-list for method output_type
+	51, // [51:69] is the sub-list for method input_type
+	51, // [51:51] is the sub-list for extension type_name
+	51, // [51:51] is the sub-list for extension extendee
+	0,  // [0:51] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_v1_projects_proto_init() }
@@ -4575,6 +4591,7 @@ func file_lgtm_v1_projects_proto_init() {
 	}
 	file_lgtm_v1_agents_proto_init()
 	file_lgtm_v1_common_proto_init()
+	file_lgtm_v1_harness_settings_proto_init()
 	file_lgtm_v1_projects_proto_msgTypes[1].OneofWrappers = []any{
 		(*WatchRepositoriesResponse_All)(nil),
 		(*WatchRepositoriesResponse_Saved)(nil),

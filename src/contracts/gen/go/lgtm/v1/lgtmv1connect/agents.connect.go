@@ -70,12 +70,9 @@ const (
 	// AgentServiceCompactAgentProcedure is the fully-qualified name of the AgentService's CompactAgent
 	// RPC.
 	AgentServiceCompactAgentProcedure = "/lgtm.v1.AgentService/CompactAgent"
-	// AgentServiceTakeOverAgentProcedure is the fully-qualified name of the AgentService's
-	// TakeOverAgent RPC.
-	AgentServiceTakeOverAgentProcedure = "/lgtm.v1.AgentService/TakeOverAgent"
-	// AgentServiceGiveBackAgentProcedure is the fully-qualified name of the AgentService's
-	// GiveBackAgent RPC.
-	AgentServiceGiveBackAgentProcedure = "/lgtm.v1.AgentService/GiveBackAgent"
+	// AgentServiceChangeAgentRunModeProcedure is the fully-qualified name of the AgentService's
+	// ChangeAgentRunMode RPC.
+	AgentServiceChangeAgentRunModeProcedure = "/lgtm.v1.AgentService/ChangeAgentRunMode"
 )
 
 // AgentServiceClient is a client for the lgtm.v1.AgentService service.
@@ -104,9 +101,9 @@ type AgentServiceClient interface {
 	// From stage 1 a message may name up to 16 tasks of the agent's project, and from sprint B of
 	// part 3 statements of the project's end result. The server adds a fixed block with each one's
 	// label, title, state and holder, or number and text, to the delivered text.
-	// From the interactive run mode slice, a message to an agent whose control is not
-	// AGENT_CONTROL_AGENT waits, under the same limit of eight, and is delivered after the agent is
-	// given back.
+	// From the interactive parity design, a message reaches an interactive agent as it reaches an
+	// ACP agent. A message during a change of run mode waits, under the same limit of eight, and is
+	// delivered in order once the agent runs in its new mode or in its earlier one.
 	SendMessage(context.Context, *connect.Request[v1.SendMessageRequest]) (*connect.Response[v1.SendMessageResponse], error)
 	// CancelReply requires Lgtm-Request-Key. It resolves the agent and checks connectivity
 	// before checking the turn. An offline machine returns `unavailable` with
@@ -170,37 +167,28 @@ type AgentServiceClient interface {
 	// CompactAgent requires Lgtm-Request-Key. It asks the harness of an idle agent to compact its
 	// conversation, as a turn, and returns the turn's number. Stage 2, part 8.
 	CompactAgent(context.Context, *connect.Request[v1.CompactAgentRequest]) (*connect.Response[v1.CompactAgentResponse], error)
-	// TakeOverAgent requires Lgtm-Request-Key. It hands the agent's conversation to the owner in
-	// the harness's own program, on the same session. The interactive run mode slice.
-	// In RUN_MODE_ACP the server cancels the active turn, closes the ACP writer, and starts the
-	// native program resumed on the agent's session in a keeper, with the same sign-in, worktree and
-	// sandbox. In RUN_MODE_INTERACTIVE it only moves the input to the owner. Either way the control
-	// becomes AGENT_CONTROL_TAKING_OVER and then AGENT_CONTROL_OWNER, and the agent's terminal names
-	// it with Terminal.agent_id. The page that called takes the input with TakeOverTerminal.
-	// A fresh call checks in this order. An offline machine returns `unavailable` with
-	// "The machine is not connected." A stopped or failed agent returns `failed_precondition` with
-	// "The agent has ended." A machine whose HarnessChoice for the agent's harness is not
+	// ChangeAgentRunMode requires Lgtm-Request-Key. It changes the run mode of an agent on the same
+	// session, the same sign-in and the same checkout. The run mode is the type of the agent, and
+	// nobody holds its conversation. The interactive parity design, rules 1 to 8.
+	// From RUN_MODE_ACP to RUN_MODE_INTERACTIVE the server cancels the running turn, closes the ACP
+	// session, and starts the harness's own program resumed on the session. From
+	// RUN_MODE_INTERACTIVE to RUN_MODE_ACP the agent's keeper refuses further keys, waits until the
+	// program is idle, closes it, and the server starts the agent in the ACP mode on the session,
+	// idle and without a turn. Neither change removes the checkout. The writer fence grows with each
+	// start. The agent's run_mode_change is RUN_MODE_CHANGE_STATE_CHANGING until the new start runs.
+	// A change that fails leaves the agent in its earlier mode when that mode can run again, with
+	// RUN_MODE_CHANGE_STATE_FAILED and the cause; otherwise the agent fails with the cause.
+	// A fresh call checks in this order. A run_mode other than RUN_MODE_ACP or RUN_MODE_INTERACTIVE
+	// returns `invalid_argument` with "The identifier, turn, or agent choice is invalid." An offline
+	// machine returns `unavailable` with "The machine is not connected." A stopped or failed agent
+	// returns `failed_precondition` with "The agent has ended." An agent already in the requested
+	// mode, or already changing to it, returns without a change. An agent that changes to the other
+	// mode returns `failed_precondition` with "The agent's run mode is changing." A change to
+	// RUN_MODE_INTERACTIVE on a machine whose HarnessChoice for the agent's harness is not
 	// INTERACTIVE_SUPPORT_AVAILABLE returns `failed_precondition` with
-	// "Interactive is not available on this machine." A control_revision that is not the agent's
-	// current one returns `failed_precondition` with "The agent changed." An agent already in
-	// AGENT_CONTROL_OWNER returns its current revision without a change. After
-	// AGENT_CONTROL_TAKE_OVER_FAILED or AGENT_CONTROL_GIVE_BACK_FAILED, a call with the current
-	// revision tries the take-over again.
-	TakeOverAgent(context.Context, *connect.Request[v1.TakeOverAgentRequest]) (*connect.Response[v1.TakeOverAgentResponse], error)
-	// GiveBackAgent requires Lgtm-Request-Key. It returns the conversation from the owner to the
-	// agent. The interactive run mode slice.
-	// The control becomes AGENT_CONTROL_GIVING_BACK, and no page holds the input. The server waits
-	// until the keeper reports the program idle. With RUN_MODE_ACP it then closes the native
-	// program and resumes the same session in the ACP adapter, idle and without a turn. With
-	// RUN_MODE_INTERACTIVE the program keeps running and the agent's keeper takes the input. The
-	// agent's run_mode becomes the requested mode, the control becomes AGENT_CONTROL_AGENT, and the
-	// messages that waited are delivered in order.
-	// A fresh call checks connectivity, the agent's end and the revision as TakeOverAgent does. An
-	// agent whose control is not AGENT_CONTROL_OWNER or AGENT_CONTROL_GIVE_BACK_FAILED returns
-	// `failed_precondition` with "The owner does not hold the agent." A run_mode other than
-	// RUN_MODE_ACP or RUN_MODE_INTERACTIVE returns `invalid_argument` with
-	// "The identifier, turn, or agent choice is invalid."
-	GiveBackAgent(context.Context, *connect.Request[v1.GiveBackAgentRequest]) (*connect.Response[v1.GiveBackAgentResponse], error)
+	// "Interactive is not available on this machine." An agent without a saved session returns
+	// `failed_precondition` with "The agent has no saved session."
+	ChangeAgentRunMode(context.Context, *connect.Request[v1.ChangeAgentRunModeRequest]) (*connect.Response[v1.ChangeAgentRunModeResponse], error)
 }
 
 // NewAgentServiceClient constructs a client for the lgtm.v1.AgentService service. By default, it
@@ -286,16 +274,10 @@ func NewAgentServiceClient(httpClient connect.HTTPClient, baseURL string, opts .
 			connect.WithSchema(agentServiceMethods.ByName("CompactAgent")),
 			connect.WithClientOptions(opts...),
 		),
-		takeOverAgent: connect.NewClient[v1.TakeOverAgentRequest, v1.TakeOverAgentResponse](
+		changeAgentRunMode: connect.NewClient[v1.ChangeAgentRunModeRequest, v1.ChangeAgentRunModeResponse](
 			httpClient,
-			baseURL+AgentServiceTakeOverAgentProcedure,
-			connect.WithSchema(agentServiceMethods.ByName("TakeOverAgent")),
-			connect.WithClientOptions(opts...),
-		),
-		giveBackAgent: connect.NewClient[v1.GiveBackAgentRequest, v1.GiveBackAgentResponse](
-			httpClient,
-			baseURL+AgentServiceGiveBackAgentProcedure,
-			connect.WithSchema(agentServiceMethods.ByName("GiveBackAgent")),
+			baseURL+AgentServiceChangeAgentRunModeProcedure,
+			connect.WithSchema(agentServiceMethods.ByName("ChangeAgentRunMode")),
 			connect.WithClientOptions(opts...),
 		),
 	}
@@ -315,8 +297,7 @@ type agentServiceClient struct {
 	setAgentLevel       *connect.Client[v1.SetAgentLevelRequest, v1.SetAgentLevelResponse]
 	setAgentChoices     *connect.Client[v1.SetAgentChoicesRequest, v1.SetAgentChoicesResponse]
 	compactAgent        *connect.Client[v1.CompactAgentRequest, v1.CompactAgentResponse]
-	takeOverAgent       *connect.Client[v1.TakeOverAgentRequest, v1.TakeOverAgentResponse]
-	giveBackAgent       *connect.Client[v1.GiveBackAgentRequest, v1.GiveBackAgentResponse]
+	changeAgentRunMode  *connect.Client[v1.ChangeAgentRunModeRequest, v1.ChangeAgentRunModeResponse]
 }
 
 // WatchAgents calls lgtm.v1.AgentService.WatchAgents.
@@ -379,14 +360,9 @@ func (c *agentServiceClient) CompactAgent(ctx context.Context, req *connect.Requ
 	return c.compactAgent.CallUnary(ctx, req)
 }
 
-// TakeOverAgent calls lgtm.v1.AgentService.TakeOverAgent.
-func (c *agentServiceClient) TakeOverAgent(ctx context.Context, req *connect.Request[v1.TakeOverAgentRequest]) (*connect.Response[v1.TakeOverAgentResponse], error) {
-	return c.takeOverAgent.CallUnary(ctx, req)
-}
-
-// GiveBackAgent calls lgtm.v1.AgentService.GiveBackAgent.
-func (c *agentServiceClient) GiveBackAgent(ctx context.Context, req *connect.Request[v1.GiveBackAgentRequest]) (*connect.Response[v1.GiveBackAgentResponse], error) {
-	return c.giveBackAgent.CallUnary(ctx, req)
+// ChangeAgentRunMode calls lgtm.v1.AgentService.ChangeAgentRunMode.
+func (c *agentServiceClient) ChangeAgentRunMode(ctx context.Context, req *connect.Request[v1.ChangeAgentRunModeRequest]) (*connect.Response[v1.ChangeAgentRunModeResponse], error) {
+	return c.changeAgentRunMode.CallUnary(ctx, req)
 }
 
 // AgentServiceHandler is an implementation of the lgtm.v1.AgentService service.
@@ -415,9 +391,9 @@ type AgentServiceHandler interface {
 	// From stage 1 a message may name up to 16 tasks of the agent's project, and from sprint B of
 	// part 3 statements of the project's end result. The server adds a fixed block with each one's
 	// label, title, state and holder, or number and text, to the delivered text.
-	// From the interactive run mode slice, a message to an agent whose control is not
-	// AGENT_CONTROL_AGENT waits, under the same limit of eight, and is delivered after the agent is
-	// given back.
+	// From the interactive parity design, a message reaches an interactive agent as it reaches an
+	// ACP agent. A message during a change of run mode waits, under the same limit of eight, and is
+	// delivered in order once the agent runs in its new mode or in its earlier one.
 	SendMessage(context.Context, *connect.Request[v1.SendMessageRequest]) (*connect.Response[v1.SendMessageResponse], error)
 	// CancelReply requires Lgtm-Request-Key. It resolves the agent and checks connectivity
 	// before checking the turn. An offline machine returns `unavailable` with
@@ -481,37 +457,28 @@ type AgentServiceHandler interface {
 	// CompactAgent requires Lgtm-Request-Key. It asks the harness of an idle agent to compact its
 	// conversation, as a turn, and returns the turn's number. Stage 2, part 8.
 	CompactAgent(context.Context, *connect.Request[v1.CompactAgentRequest]) (*connect.Response[v1.CompactAgentResponse], error)
-	// TakeOverAgent requires Lgtm-Request-Key. It hands the agent's conversation to the owner in
-	// the harness's own program, on the same session. The interactive run mode slice.
-	// In RUN_MODE_ACP the server cancels the active turn, closes the ACP writer, and starts the
-	// native program resumed on the agent's session in a keeper, with the same sign-in, worktree and
-	// sandbox. In RUN_MODE_INTERACTIVE it only moves the input to the owner. Either way the control
-	// becomes AGENT_CONTROL_TAKING_OVER and then AGENT_CONTROL_OWNER, and the agent's terminal names
-	// it with Terminal.agent_id. The page that called takes the input with TakeOverTerminal.
-	// A fresh call checks in this order. An offline machine returns `unavailable` with
-	// "The machine is not connected." A stopped or failed agent returns `failed_precondition` with
-	// "The agent has ended." A machine whose HarnessChoice for the agent's harness is not
+	// ChangeAgentRunMode requires Lgtm-Request-Key. It changes the run mode of an agent on the same
+	// session, the same sign-in and the same checkout. The run mode is the type of the agent, and
+	// nobody holds its conversation. The interactive parity design, rules 1 to 8.
+	// From RUN_MODE_ACP to RUN_MODE_INTERACTIVE the server cancels the running turn, closes the ACP
+	// session, and starts the harness's own program resumed on the session. From
+	// RUN_MODE_INTERACTIVE to RUN_MODE_ACP the agent's keeper refuses further keys, waits until the
+	// program is idle, closes it, and the server starts the agent in the ACP mode on the session,
+	// idle and without a turn. Neither change removes the checkout. The writer fence grows with each
+	// start. The agent's run_mode_change is RUN_MODE_CHANGE_STATE_CHANGING until the new start runs.
+	// A change that fails leaves the agent in its earlier mode when that mode can run again, with
+	// RUN_MODE_CHANGE_STATE_FAILED and the cause; otherwise the agent fails with the cause.
+	// A fresh call checks in this order. A run_mode other than RUN_MODE_ACP or RUN_MODE_INTERACTIVE
+	// returns `invalid_argument` with "The identifier, turn, or agent choice is invalid." An offline
+	// machine returns `unavailable` with "The machine is not connected." A stopped or failed agent
+	// returns `failed_precondition` with "The agent has ended." An agent already in the requested
+	// mode, or already changing to it, returns without a change. An agent that changes to the other
+	// mode returns `failed_precondition` with "The agent's run mode is changing." A change to
+	// RUN_MODE_INTERACTIVE on a machine whose HarnessChoice for the agent's harness is not
 	// INTERACTIVE_SUPPORT_AVAILABLE returns `failed_precondition` with
-	// "Interactive is not available on this machine." A control_revision that is not the agent's
-	// current one returns `failed_precondition` with "The agent changed." An agent already in
-	// AGENT_CONTROL_OWNER returns its current revision without a change. After
-	// AGENT_CONTROL_TAKE_OVER_FAILED or AGENT_CONTROL_GIVE_BACK_FAILED, a call with the current
-	// revision tries the take-over again.
-	TakeOverAgent(context.Context, *connect.Request[v1.TakeOverAgentRequest]) (*connect.Response[v1.TakeOverAgentResponse], error)
-	// GiveBackAgent requires Lgtm-Request-Key. It returns the conversation from the owner to the
-	// agent. The interactive run mode slice.
-	// The control becomes AGENT_CONTROL_GIVING_BACK, and no page holds the input. The server waits
-	// until the keeper reports the program idle. With RUN_MODE_ACP it then closes the native
-	// program and resumes the same session in the ACP adapter, idle and without a turn. With
-	// RUN_MODE_INTERACTIVE the program keeps running and the agent's keeper takes the input. The
-	// agent's run_mode becomes the requested mode, the control becomes AGENT_CONTROL_AGENT, and the
-	// messages that waited are delivered in order.
-	// A fresh call checks connectivity, the agent's end and the revision as TakeOverAgent does. An
-	// agent whose control is not AGENT_CONTROL_OWNER or AGENT_CONTROL_GIVE_BACK_FAILED returns
-	// `failed_precondition` with "The owner does not hold the agent." A run_mode other than
-	// RUN_MODE_ACP or RUN_MODE_INTERACTIVE returns `invalid_argument` with
-	// "The identifier, turn, or agent choice is invalid."
-	GiveBackAgent(context.Context, *connect.Request[v1.GiveBackAgentRequest]) (*connect.Response[v1.GiveBackAgentResponse], error)
+	// "Interactive is not available on this machine." An agent without a saved session returns
+	// `failed_precondition` with "The agent has no saved session."
+	ChangeAgentRunMode(context.Context, *connect.Request[v1.ChangeAgentRunModeRequest]) (*connect.Response[v1.ChangeAgentRunModeResponse], error)
 }
 
 // NewAgentServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -593,16 +560,10 @@ func NewAgentServiceHandler(svc AgentServiceHandler, opts ...connect.HandlerOpti
 		connect.WithSchema(agentServiceMethods.ByName("CompactAgent")),
 		connect.WithHandlerOptions(opts...),
 	)
-	agentServiceTakeOverAgentHandler := connect.NewUnaryHandler(
-		AgentServiceTakeOverAgentProcedure,
-		svc.TakeOverAgent,
-		connect.WithSchema(agentServiceMethods.ByName("TakeOverAgent")),
-		connect.WithHandlerOptions(opts...),
-	)
-	agentServiceGiveBackAgentHandler := connect.NewUnaryHandler(
-		AgentServiceGiveBackAgentProcedure,
-		svc.GiveBackAgent,
-		connect.WithSchema(agentServiceMethods.ByName("GiveBackAgent")),
+	agentServiceChangeAgentRunModeHandler := connect.NewUnaryHandler(
+		AgentServiceChangeAgentRunModeProcedure,
+		svc.ChangeAgentRunMode,
+		connect.WithSchema(agentServiceMethods.ByName("ChangeAgentRunMode")),
 		connect.WithHandlerOptions(opts...),
 	)
 	return "/lgtm.v1.AgentService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -631,10 +592,8 @@ func NewAgentServiceHandler(svc AgentServiceHandler, opts ...connect.HandlerOpti
 			agentServiceSetAgentChoicesHandler.ServeHTTP(w, r)
 		case AgentServiceCompactAgentProcedure:
 			agentServiceCompactAgentHandler.ServeHTTP(w, r)
-		case AgentServiceTakeOverAgentProcedure:
-			agentServiceTakeOverAgentHandler.ServeHTTP(w, r)
-		case AgentServiceGiveBackAgentProcedure:
-			agentServiceGiveBackAgentHandler.ServeHTTP(w, r)
+		case AgentServiceChangeAgentRunModeProcedure:
+			agentServiceChangeAgentRunModeHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -692,10 +651,6 @@ func (UnimplementedAgentServiceHandler) CompactAgent(context.Context, *connect.R
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.AgentService.CompactAgent is not implemented"))
 }
 
-func (UnimplementedAgentServiceHandler) TakeOverAgent(context.Context, *connect.Request[v1.TakeOverAgentRequest]) (*connect.Response[v1.TakeOverAgentResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.AgentService.TakeOverAgent is not implemented"))
-}
-
-func (UnimplementedAgentServiceHandler) GiveBackAgent(context.Context, *connect.Request[v1.GiveBackAgentRequest]) (*connect.Response[v1.GiveBackAgentResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.AgentService.GiveBackAgent is not implemented"))
+func (UnimplementedAgentServiceHandler) ChangeAgentRunMode(context.Context, *connect.Request[v1.ChangeAgentRunModeRequest]) (*connect.Response[v1.ChangeAgentRunModeResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.AgentService.ChangeAgentRunMode is not implemented"))
 }

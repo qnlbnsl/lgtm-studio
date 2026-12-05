@@ -944,6 +944,15 @@ export declare type StopAgent = Message<"lgtm.link.v1.StopAgent"> & {
    * @generated from field: string start_id = 2;
    */
   startId: string;
+
+  /**
+   * True for a stop that belongs to a change of run mode. The release then keeps the checkout as
+   * it is, a clean linked worktree with ignored files included, and AgentEnded reports no removed
+   * worktree. The interactive parity design, rule 5.
+   *
+   * @generated from field: bool keep_checkout = 3;
+   */
+  keepCheckout: boolean;
 };
 
 /**
@@ -951,6 +960,89 @@ export declare type StopAgent = Message<"lgtm.link.v1.StopAgent"> & {
  * Use `create(StopAgentSchema)` to create a new message.
  */
 export declare const StopAgentSchema: GenMessage<StopAgent>;
+
+/**
+ * CloseWhenIdle closes the program of an interactive start at its next idle moment, for a change
+ * to the ACP mode. The interactive parity design, rule 4. The command expires after 2 minutes.
+ * From the command, the keeper refuses every further key of a page, and types no prompt. It waits
+ * until the program is idle, by its hooks first and its screen second, with no turn open. Then it
+ * reports AgentIdleClose with IDLE_CLOSE_OUTCOME_CLOSING, closes the program, and releases the
+ * start as a stop with keep_checkout does. When the program is not idle within its time limit, the
+ * keeper reports AgentIdleClose with IDLE_CLOSE_OUTCOME_NOT_IDLE and takes keys again. Done means
+ * that one of the two reports was buffered. A start that is not interactive answers failed.
+ *
+ * @generated from message lgtm.link.v1.CloseWhenIdle
+ */
+export declare type CloseWhenIdle = Message<"lgtm.link.v1.CloseWhenIdle"> & {
+  /**
+   * The identifier of the agent.
+   *
+   * @generated from field: string agent_id = 1;
+   */
+  agentId: string;
+
+  /**
+   * The interactive start whose program closes.
+   *
+   * @generated from field: string start_id = 2;
+   */
+  startId: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.CloseWhenIdle.
+ * Use `create(CloseWhenIdleSchema)` to create a new message.
+ */
+export declare const CloseWhenIdleSchema: GenMessage<CloseWhenIdle>;
+
+/**
+ * AgentIdleClose is the keeper's answer to CloseWhenIdle. It is ordered before the start's
+ * AgentEnded. The interactive parity design, rule 4.
+ *
+ * @generated from message lgtm.link.v1.AgentIdleClose
+ */
+export declare type AgentIdleClose = Message<"lgtm.link.v1.AgentIdleClose"> & {
+  /**
+   * The identifier of the agent.
+   *
+   * @generated from field: string agent_id = 1;
+   */
+  agentId: string;
+
+  /**
+   * The start whose program the keeper closes or keeps.
+   *
+   * @generated from field: string start_id = 2;
+   */
+  startId: string;
+
+  /**
+   * The run that produced the report.
+   *
+   * @generated from field: string run_id = 3;
+   */
+  runId: string;
+
+  /**
+   * The writer fence of the start.
+   *
+   * @generated from field: uint64 writer_fence = 4;
+   */
+  writerFence: bigint;
+
+  /**
+   * What the keeper did.
+   *
+   * @generated from field: lgtm.link.v1.IdleCloseOutcome outcome = 5;
+   */
+  outcome: IdleCloseOutcome;
+};
+
+/**
+ * Describes the message lgtm.link.v1.AgentIdleClose.
+ * Use `create(AgentIdleCloseSchema)` to create a new message.
+ */
+export declare const AgentIdleCloseSchema: GenMessage<AgentIdleClose>;
 
 /**
  * DescribeHarness asks for a machine's available harness choices. The command expires after
@@ -2025,6 +2117,38 @@ export enum MessageDeliveryOutcome {
  * Describes the enum lgtm.link.v1.MessageDeliveryOutcome.
  */
 export declare const MessageDeliveryOutcomeSchema: GenEnum<MessageDeliveryOutcome>;
+
+/**
+ * IdleCloseOutcome is what the keeper did for CloseWhenIdle.
+ *
+ * @generated from enum lgtm.link.v1.IdleCloseOutcome
+ */
+export enum IdleCloseOutcome {
+  /**
+   * @generated from enum value: IDLE_CLOSE_OUTCOME_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * The program was idle, refuses keys, and closes now. AgentEnded follows with the checkout kept.
+   *
+   * @generated from enum value: IDLE_CLOSE_OUTCOME_CLOSING = 1;
+   */
+  CLOSING = 1,
+
+  /**
+   * The program did not become idle within the keeper's time limit. It keeps running, and pages
+   * type into it again.
+   *
+   * @generated from enum value: IDLE_CLOSE_OUTCOME_NOT_IDLE = 2;
+   */
+  NOT_IDLE = 2,
+}
+
+/**
+ * Describes the enum lgtm.link.v1.IdleCloseOutcome.
+ */
+export declare const IdleCloseOutcomeSchema: GenEnum<IdleCloseOutcome>;
 
 /**
  * HarnessDescriptionFailure gives the server a fixed reason for an unavailable description.

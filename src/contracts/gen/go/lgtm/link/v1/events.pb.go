@@ -231,6 +231,7 @@ type Event struct {
 	//	*Event_TestPartEnded
 	//	*Event_TestSourcePacked
 	//	*Event_AgentTerminal
+	//	*Event_AgentIdleClose
 	Report        isEvent_Report `protobuf_oneof:"report"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -584,6 +585,15 @@ func (x *Event) GetAgentTerminal() *AgentTerminalReport {
 	return nil
 }
 
+func (x *Event) GetAgentIdleClose() *AgentIdleClose {
+	if x != nil {
+		if x, ok := x.Report.(*Event_AgentIdleClose); ok {
+			return x.AgentIdleClose
+		}
+	}
+	return nil
+}
+
 type isEvent_Report interface {
 	isEvent_Report()
 }
@@ -753,6 +763,11 @@ type Event_AgentTerminal struct {
 	AgentTerminal *AgentTerminalReport `protobuf:"bytes,60,opt,name=agent_terminal,json=agentTerminal,proto3,oneof"`
 }
 
+type Event_AgentIdleClose struct {
+	// The keeper's answer to CloseWhenIdle. The interactive parity design.
+	AgentIdleClose *AgentIdleClose `protobuf:"bytes,61,opt,name=agent_idle_close,json=agentIdleClose,proto3,oneof"`
+}
+
 func (*Event_Facts) isEvent_Report() {}
 
 func (*Event_HarnessesFound) isEvent_Report() {}
@@ -818,6 +833,8 @@ func (*Event_TestPartEnded) isEvent_Report() {}
 func (*Event_TestSourcePacked) isEvent_Report() {}
 
 func (*Event_AgentTerminal) isEvent_Report() {}
+
+func (*Event_AgentIdleClose) isEvent_Report() {}
 
 // EventAck tells the machine which events it may forget.
 //
@@ -1432,7 +1449,7 @@ var File_lgtm_link_v1_events_proto protoreflect.FileDescriptor
 
 const file_lgtm_link_v1_events_proto_rawDesc = "" +
 	"\n" +
-	"\x19lgtm/link/v1/events.proto\x12\flgtm.link.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1algtm/link/v1/actions.proto\x1a\x19lgtm/link/v1/agents.proto\x1a\x1algtm/link/v1/folders.proto\x1a\x1blgtm/link/v1/previews.proto\x1a\x1blgtm/link/v1/requests.proto\x1a\x1algtm/link/v1/signins.proto\x1a\x18lgtm/link/v1/tests.proto\x1a\x18lgtm/link/v1/usage.proto\"\xa5\x13\n" +
+	"\x19lgtm/link/v1/events.proto\x12\flgtm.link.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1algtm/link/v1/actions.proto\x1a\x19lgtm/link/v1/agents.proto\x1a\x1algtm/link/v1/folders.proto\x1a\x1blgtm/link/v1/previews.proto\x1a\x1blgtm/link/v1/requests.proto\x1a\x1algtm/link/v1/signins.proto\x1a\x18lgtm/link/v1/tests.proto\x1a\x18lgtm/link/v1/usage.proto\"\xef\x13\n" +
 	"\x05Event\x12\x16\n" +
 	"\x06number\x18\x01 \x01(\x04R\x06number\x12;\n" +
 	"\vhappened_at\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
@@ -1474,7 +1491,8 @@ const file_lgtm_link_v1_events_proto_rawDesc = "" +
 	"\ftest_results\x189 \x01(\v2\x19.lgtm.link.v1.TestResultsH\x00R\vtestResults\x12E\n" +
 	"\x0ftest_part_ended\x18: \x01(\v2\x1b.lgtm.link.v1.TestPartEndedH\x00R\rtestPartEnded\x12N\n" +
 	"\x12test_source_packed\x18; \x01(\v2\x1e.lgtm.link.v1.TestSourcePackedH\x00R\x10testSourcePacked\x12J\n" +
-	"\x0eagent_terminal\x18< \x01(\v2!.lgtm.link.v1.AgentTerminalReportH\x00R\ragentTerminalB\b\n" +
+	"\x0eagent_terminal\x18< \x01(\v2!.lgtm.link.v1.AgentTerminalReportH\x00R\ragentTerminal\x12H\n" +
+	"\x10agent_idle_close\x18= \x01(\v2\x1c.lgtm.link.v1.AgentIdleCloseH\x00R\x0eagentIdleCloseB\b\n" +
 	"\x06report\"$\n" +
 	"\bEventAck\x12\x18\n" +
 	"\athrough\x18\x01 \x01(\x04R\athrough\"\xe4\x02\n" +
@@ -1597,6 +1615,7 @@ var file_lgtm_link_v1_events_proto_goTypes = []any{
 	(*TestPartEnded)(nil),         // 40: lgtm.link.v1.TestPartEnded
 	(*TestSourcePacked)(nil),      // 41: lgtm.link.v1.TestSourcePacked
 	(*AgentTerminalReport)(nil),   // 42: lgtm.link.v1.AgentTerminalReport
+	(*AgentIdleClose)(nil),        // 43: lgtm.link.v1.AgentIdleClose
 }
 var file_lgtm_link_v1_events_proto_depIdxs = []int32{
 	12, // 0: lgtm.link.v1.Event.happened_at:type_name -> google.protobuf.Timestamp
@@ -1633,17 +1652,18 @@ var file_lgtm_link_v1_events_proto_depIdxs = []int32{
 	40, // 31: lgtm.link.v1.Event.test_part_ended:type_name -> lgtm.link.v1.TestPartEnded
 	41, // 32: lgtm.link.v1.Event.test_source_packed:type_name -> lgtm.link.v1.TestSourcePacked
 	42, // 33: lgtm.link.v1.Event.agent_terminal:type_name -> lgtm.link.v1.AgentTerminalReport
-	5,  // 34: lgtm.link.v1.Facts.isolation:type_name -> lgtm.link.v1.Isolation
-	0,  // 35: lgtm.link.v1.Isolation.kind:type_name -> lgtm.link.v1.IsolationKind
-	1,  // 36: lgtm.link.v1.Isolation.state:type_name -> lgtm.link.v1.IsolationState
-	6,  // 37: lgtm.link.v1.Isolation.limits:type_name -> lgtm.link.v1.IsolationLimits
-	1,  // 38: lgtm.link.v1.Isolation.private_network:type_name -> lgtm.link.v1.IsolationState
-	9,  // 39: lgtm.link.v1.HarnessesFound.harnesses:type_name -> lgtm.link.v1.Harness
-	40, // [40:40] is the sub-list for method output_type
-	40, // [40:40] is the sub-list for method input_type
-	40, // [40:40] is the sub-list for extension type_name
-	40, // [40:40] is the sub-list for extension extendee
-	0,  // [0:40] is the sub-list for field type_name
+	43, // 34: lgtm.link.v1.Event.agent_idle_close:type_name -> lgtm.link.v1.AgentIdleClose
+	5,  // 35: lgtm.link.v1.Facts.isolation:type_name -> lgtm.link.v1.Isolation
+	0,  // 36: lgtm.link.v1.Isolation.kind:type_name -> lgtm.link.v1.IsolationKind
+	1,  // 37: lgtm.link.v1.Isolation.state:type_name -> lgtm.link.v1.IsolationState
+	6,  // 38: lgtm.link.v1.Isolation.limits:type_name -> lgtm.link.v1.IsolationLimits
+	1,  // 39: lgtm.link.v1.Isolation.private_network:type_name -> lgtm.link.v1.IsolationState
+	9,  // 40: lgtm.link.v1.HarnessesFound.harnesses:type_name -> lgtm.link.v1.Harness
+	41, // [41:41] is the sub-list for method output_type
+	41, // [41:41] is the sub-list for method input_type
+	41, // [41:41] is the sub-list for extension type_name
+	41, // [41:41] is the sub-list for extension extendee
+	0,  // [0:41] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_link_v1_events_proto_init() }
@@ -1693,6 +1713,7 @@ func file_lgtm_link_v1_events_proto_init() {
 		(*Event_TestPartEnded)(nil),
 		(*Event_TestSourcePacked)(nil),
 		(*Event_AgentTerminal)(nil),
+		(*Event_AgentIdleClose)(nil),
 	}
 	file_lgtm_link_v1_events_proto_msgTypes[2].OneofWrappers = []any{}
 	file_lgtm_link_v1_events_proto_msgTypes[3].OneofWrappers = []any{}

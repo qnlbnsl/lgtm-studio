@@ -101,6 +101,7 @@ message lgtm.v1.CreateProjectRequest
   9 merge_target string optional
   10 plan_goal_id string optional
   11 sign_in_id string optional
+  12 run_mode lgtm.v1.RunMode optional
 message lgtm.v1.CreateProjectResponse
   1 project_id string
   2 lead_agent_id string
