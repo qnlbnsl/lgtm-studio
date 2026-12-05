@@ -4,7 +4,7 @@
 // a phone read files the same way. The owner can edit a text file, save it, and commit that
 // one file. Anything bigger is work for the project lead.
 import { useState, useEffect, useMemo } from 'preact/hooks';
-import { Icon, cx, go, swap, href, useMedia, plural, store, update, uid, isMac } from '../lib';
+import { Icon, cx, go, swap, href, useMedia, store, update, uid, isMac } from '../lib';
 import { machineOf, agentOf, byId, placePath } from '../data';
 import * as act from '../actions';
 import { Menu, Dialog, registerDialog, fileSize, ListResizer, Back, type MenuItem } from '../ui';
@@ -112,7 +112,7 @@ function saveFile(drafts: Map<string, string>, wid: Id, path: string) {
       if (at >= 0) w.files[at] = entry; else w.files.push(entry);
     }
     const a = w.owner && agentOf(s, w.owner);
-    if (a && a.state === 'working') note = `. ${a.name} is told which file you changed`;
+    if (a && a.state === 'working') note = '. ' + t('files.save_file.agent_notice', { name: a.name });
   });
   drafts.delete(draftKey(wid, path));
   act.toast(t('files.save_file.saved_pop_note', { pop: String(path.split('/').pop()), note }));
@@ -277,7 +277,7 @@ export function FilesTab({ s, project, route }: { s: State; project: Project; ro
     </div>
     {c && STATUS[c] && <span class={cx('fx-st', STATUS[c][0])}>{STATUS[c][1]}</span>}
     <span class="fx-gap" />
-    {file && <span class="fx-size muted">{lines ? t('files.files_tab.count_lines', { count: lines }) : ''}{fileSize(file.size)}</span>}
+    {file && <span class="fx-size muted">{lines ? (t('files.files_tab.count_lines', { count: lines }) + " ") : ''}{fileSize(file.size)}</span>}
     {textFile && readOnly && !offline && <span class="fx-ro muted" title={t('files.files_tab.agents_never_edit_the_base_branch')}><Icon name="lock" size={12} />{t('files.files_tab.read_only')}</span>}
     {c && <a class="btn sm" href={href(`${placePath(project)}/git`)} aria-label={t('files.files_tab.open_in_git')} title={t('files.files_tab.open_in_git')}>
       <Icon name="git-branch" size={13} />
@@ -784,7 +784,7 @@ function ServerFiles({ s, place, base, name, route, scope }: ServerFilesProps & 
       title={selLabel.from !== sel ? t('checkouts.labels.label_of', { path: selLabel.from }) : undefined}>{LABEL_WORDS[selLabel.label]}</span>}
     {selLabel && entry?.tracked && <span class="badge warn fx-tracked" title={t('checkouts.labels.tracked_title')}>{t('checkouts.labels.in_git')}</span>}
     <span class="fx-gap" />
-    {details && <span class="fx-size muted" title={modified}>{lines ? t('files.files_tab.count_lines', { count: lines }) : ''}{fileSize(Number(details.size))}</span>}
+    {details && <span class="fx-size muted" title={modified}>{lines ? (t('files.files_tab.count_lines', { count: lines }) + " ") : ''}{fileSize(Number(details.size))}</span>}
     {textFile && c?.readOnly && <span class="fx-ro muted" title={t('files.files_tab.agents_never_edit_the_base_branch')}><Icon name="lock" size={12} />{t('files.files_tab.read_only')}</span>}
     {letter && <a class="btn sm" href={href(`${base}/git`)} aria-label={t('files.files_tab.open_in_git')} title={t('files.files_tab.open_in_git')}>
       <Icon name="git-branch" size={13} />

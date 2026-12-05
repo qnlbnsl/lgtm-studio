@@ -1,3 +1,4 @@
+import { t } from '../texts';
 // The owner's GitHub App and personal token connections. Replies carry account metadata and setup information.
 import { timestampMs } from '@bufbuild/protobuf/wkt';
 import { createClient, type CallOptions, type Client } from '@connectrpc/connect';
@@ -16,7 +17,7 @@ export function connectionsOffered(): boolean { return offers(ConnectionService.
 // api.ts makes for a real server: the session is a cookie of the server, so each call sends the server's cookies.
 const clients = new Map<string, Client<typeof ConnectionService>>();
 function connections(scope: SessionScope): Client<typeof ConnectionService> {
-  if (scope.url === SAMPLE) throw new Error('The sample has no connections.');
+  if (scope.url === SAMPLE) throw new Error(t('server.connections.labels.the_sample_has_no_connections'));
   let client = clients.get(scope.url);
   if (!client) {
     client = createClient(ConnectionService, createConnectTransport({

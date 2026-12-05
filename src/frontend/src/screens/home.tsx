@@ -5,7 +5,7 @@ import { useState, useEffect } from 'preact/hooks';
 import { Icon, cx, href, go, ago, clock, useNow, HOUR, live } from '../lib';
 import {
   answerableRequests, projectOf, repoOf, agentOf, teamOf, machineOf, KIND_LABEL, projectStatus, leadOf, agentStatus,
-  agentsOfProject, byId, threadRouteForRequest, questionRoute, inQuestionsView, STAGES,
+  agentsOfProject, byId, threadRouteForRequest, questionRoute, inQuestionsView, STAGES, stageWord,
 } from '../data';
 import { homeTab } from '../define';
 import * as act from '../actions';
@@ -34,13 +34,13 @@ function stageOf(s: State, r: Request): string {
 }
 interface Col { id: string; label: string; key: (s: State, r: Request) => string | number; num?: boolean }
 const COLS: Col[] = [
-  { id: 'title', label: 'Title', key: (s, r) => r.title.toLowerCase() },
-  { id: 'type', label: 'Type', key: (s, r) => KINDS.indexOf(r.kind) },
-  { id: 'repo', label: 'Repository', key: (s, r) => repoOf(s, projectOf(s, r.project)).name },
-  { id: 'project', label: 'Project', key: (s, r) => projectOf(s, r.project).name },
-  { id: 'stage', label: 'Stage', key: (s, r) => STAGES.indexOf(stageOf(s, r)) },
-  { id: 'agent', label: 'Agent', key: (s, r) => agentOf(s, r.agent).name },
-  { id: 'waiting', label: 'Waiting', key: (s, r) => -r.createdAt, num: true },
+  { id: 'title', label: tx('home.request_columns.title'), key: (s, r) => r.title.toLowerCase() },
+  { id: 'type', label: tx('home.request_columns.type'), key: (s, r) => KINDS.indexOf(r.kind) },
+  { id: 'repo', label: tx('home.request_columns.repository'), key: (s, r) => repoOf(s, projectOf(s, r.project)).name },
+  { id: 'project', label: tx('home.request_columns.project'), key: (s, r) => projectOf(s, r.project).name },
+  { id: 'stage', label: tx('home.request_columns.stage'), key: (s, r) => STAGES.indexOf(stageOf(s, r)) },
+  { id: 'agent', label: tx('home.request_columns.agent'), key: (s, r) => agentOf(s, r.agent).name },
+  { id: 'waiting', label: tx('home.request_columns.waiting'), key: (s, r) => -r.createdAt, num: true },
 ];
 
 function PhoneOffer({ s }: { s: State }) {
@@ -86,7 +86,7 @@ function RequestRow({ s, r, now, ex, onToggle: toggle }: { s: State; r: Request;
   return <>
     <tr class={cx('click rq', isOpen ? (r.kind === 'failed' ? 's-error' : 's-warn') : 'closed', ex && 'expanded')} aria-expanded={inQuestionsView(r) ? undefined : ex} onClick={toggle}>
       <td class="state-cell rq-title">
-        <button type="button" class="rq-toggle" aria-expanded={inQuestionsView(r) ? undefined : ex} aria-label={(inQuestionsView(r) ? 'Open ' : ex ? 'Hide ' : 'Show ') + r.title} onClick={(e) => { e.stopPropagation(); toggle(); }}>
+        <button type="button" class="rq-toggle" aria-expanded={inQuestionsView(r) ? undefined : ex} aria-label={tx('home.request_row.toggle_label', { action: inQuestionsView(r) ? tx('home.request_row.open') : ex ? tx('home.request_row.hide') : tx('home.request_row.show'), title: r.title })} onClick={(e) => { e.stopPropagation(); toggle(); }}>
           <Icon name="chevron-right" size={14} />
         </button>
         <span class="truncate">{r.title}</span>
@@ -94,7 +94,7 @@ function RequestRow({ s, r, now, ex, onToggle: toggle }: { s: State; r: Request;
       <td><span class={cx('kind', isOpen ? r.kind : 'closed')}>{KIND_LABEL[r.kind]}</span></td>
       <td class="mono muted">{repoOf(s, p).name}</td>
       <td class="truncate rq-project">{p.name}</td>
-      <td class="muted">{stageOf(s, r)}</td>
+      <td class="muted">{stageWord(stageOf(s, r))}</td>
       <td>
         <span class="row" style="gap:6px">
           <Avatar agent={a} s={s} size="sm" status={false} />
@@ -119,7 +119,7 @@ function RepositoryFileRow({ file, ex, toggle }: { file: RepositoryFileBellEntry
   return <>
     <tr class={cx('click rq s-warn', ex && 'expanded')} aria-expanded={ex} onClick={toggle}>
       <td class="state-cell rq-title">
-        <button type="button" class="rq-toggle" aria-expanded={ex} aria-label={(ex ? 'Hide ' : 'Show ') + file.label} onClick={(e) => { e.stopPropagation(); toggle(); }}>
+        <button type="button" class="rq-toggle" aria-expanded={ex} aria-label={ex ? tx('home.repository_file_row.hide', { title: file.label }) : tx('home.repository_file_row.show', { title: file.label })} onClick={(e) => { e.stopPropagation(); toggle(); }}>
           <Icon name="chevron-right" size={14} />
         </button>
         <span class="truncate">{file.label}</span>
@@ -246,7 +246,7 @@ export function Home({ s, route }: { s: State; route: Route }) {
           {rows.length === 0 && <tr class="rq-none">
             <td colspan={COLS.length} data-empty>
               {anyFilter ? <>
-            {tx('home.home.no_open_request_matches')}
+            {(tx('home.home.no_open_request_matches') + " ")}
             <button type="button" class="link" onClick={() => { setF({ repo: null, project: null }); setQ(''); setKind(null); }}>
               {tx('home.home.clear_the_filters')}
             </button>
@@ -269,9 +269,9 @@ export function Home({ s, route }: { s: State; route: Route }) {
 // ---- All projects ------------------------------------------------------------------
 export function StageDots({ stage }: { stage: string }) {
   const i = STAGES.indexOf(stage);
-  return <span class="stage-dots" title={tx('home.stage_dots.stage', { stage })}>
+  return <span class="stage-dots" title={tx('home.stage_dots.stage', { stage: stageWord(stage) })}>
     {STAGES.map((x, n) => <i key={x} class={cx(n < i && 'done', n === i && 'now')} />)}
-    <span>{stage}</span>
+    <span>{stageWord(stage)}</span>
   </span>;
 }
 // ---- projects of the server --------------------------------------------------------
@@ -422,7 +422,7 @@ export function AllProjects({ s }: { s: State }) {
         <input class="input" placeholder={tx('home.all_projects.search')} aria-label={tx('home.all_projects.search_projects')} value={q} onInput={(e) => setQ(e.currentTarget.value)} />
       </div>
       <div class="seg" role="group" aria-label={tx('home.all_projects.status')}>
-        {[['all', 'All'], ['needs', tx('home.all_projects.open_requests')], ['archived', 'Archived']].map(([k, l]) => <button type="button" key={k} aria-pressed={status === k} onClick={() => setStatus(k)}>
+        {[['all', tx('home.project_filter.all')], ['needs', tx('home.all_projects.open_requests')], ['archived', tx('home.project_filter.archived')]].map(([k, l]) => <button type="button" key={k} aria-pressed={status === k} onClick={() => setStatus(k)}>
           {l}
           <span class="seg-n">{counts[k]}</span>
         </button>)}

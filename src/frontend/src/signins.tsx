@@ -350,7 +350,7 @@ function SignInRow({ s, scope, x, list, first, last, now, account }: {
       <div class="c-agents" data-label={t('service.harnesses.agents')}>
         {agents.length ? <>
           <button type="button" class="link" onClick={() => setOpen(true)}>{t('signins.used_by', { count: agents.length })}</button>
-          <span class="muted">{t('service.sub_row.active_running', { active })}</span>
+          <span class="muted">{(" " + t('service.sub_row.active_running', { active }))}</span>
         </> : <span class="faint">{t('service.sub_row.none')}</span>}
       </div>
       <div class="c-model" data-label={t('service.harnesses.model_for_new_agents')}>
@@ -659,7 +659,7 @@ function AddSignIn({ s, d }: { s: State; d: DialogState }) {
       <label for="si-machine">{t('service.add_subscription.machine')}</label>
       <select id="si-machine" class="select" value={machine} disabled={pending || attemptBusy} onChange={(e) => setMachine(e.currentTarget.value)}>
         {!m && <option value="" />}
-        {candidates.map((x) => <option key={x.id} value={x.id} disabled={x.status !== 'online'}>{x.name}{x.status !== 'online' ? t('service.add_subscription.offline') : ''}</option>)}
+        {candidates.map((x) => <option key={x.id} value={x.id} disabled={x.status !== 'online'}>{x.name}{x.status !== 'online' ? (" " + t('service.add_subscription.offline')) : ''}</option>)}
       </select>
     </div>
     {loginFolder && <fieldset class="signin-folders" disabled={pending || terminal.running}>
@@ -792,7 +792,7 @@ function SubscriptionSignIn({ s, d, scope, x }: { s: State; d: DialogState; scop
       <label for="si-machine">{t('service.add_subscription.machine')}</label>
       <select id="si-machine" class="select" value={machine} disabled={pending || attemptBusy} onChange={(e) => setMachine(e.currentTarget.value)}>
         {!m && <option value="" />}
-        {candidates.map((y) => <option key={y.id} value={y.id} disabled={y.status !== 'online'}>{y.name}{y.status !== 'online' ? t('service.add_subscription.offline') : ''}</option>)}
+        {candidates.map((y) => <option key={y.id} value={y.id} disabled={y.status !== 'online'}>{y.name}{y.status !== 'online' ? (" " + t('service.add_subscription.offline')) : ''}</option>)}
       </select>
     </div>}
     {!antigravity && <p>{t('service.harness_sign_in.sign_in_here_or_run_this')}</p>}
@@ -904,7 +904,7 @@ export function FirstRunSignIns({ s, waitingMachines }: { s: State; waitingMachi
         return <li key={h} class={cx('auth-option', works && 'done')}>
           <div class="auth-h">
             <span class="grow"><b>{harnessName(h)}</b></span>
-            {works ? <span class="success-text auth-ok"><Icon name="circle-check" size={14} />{t('auth.first_run.signed_in')}</span>
+            {works ? <span class="success-text auth-ok"><Icon name="circle-check" size={14} />{(" " + t('auth.first_run.signed_in'))}</span>
               : <button type="button" class="btn sm" onClick={() => act.openDialog({ type: 'sign-in-add', harness: h })}><Icon name="log-in" size={14} /><span>{t('auth.first_run.sign_in')}</span></button>}
           </div>
         </li>;

@@ -67,7 +67,7 @@ export function onServer(address: string, base = current?.url): string { return 
 
 /** The typed clients of the server the website is connected to. */
 export function api(): Api {
-  if (!current) throw new Error('The website has no server yet.');
+  if (!current) throw new Error(t('server.api.labels.the_website_has_no_server_yet'));
   return current.clients;
 }
 

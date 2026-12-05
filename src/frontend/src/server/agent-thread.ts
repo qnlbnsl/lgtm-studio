@@ -5,6 +5,7 @@ import { notify } from '../lib';
 import type { ThreadItem as DisplayThreadItem } from '../types';
 import { currentLead, type WatchDelivery } from './agent-records';
 import { captureSession, expireSession, followWatch, observeWatchUpdates, refreshAgents, type SessionScope, type WatchFeed } from './sync';
+import { t } from '../texts';
 
 /**
  * The card of a request in a thread from the server, as the item that the thread of the screens draws. The item
@@ -177,7 +178,7 @@ export function followLeadThread(scope: SessionScope, agentId: string, deliver?:
 
   async function getToolOutput(item: bigint, panelSignal: AbortSignal): Promise<GetToolOutputResponse> {
     const signal = AbortSignal.any([lifetime, history.signal, panelSignal]);
-    if (!isOpen()) throw new DOMException('The thread has closed.', 'AbortError');
+    if (!isOpen()) throw new DOMException(t('server.agent_thread.follow_lead_thread.the_thread_has_closed'), 'AbortError');
     signal.throwIfAborted();
     try {
       const output = await scope.clients.agents.getToolOutput({ agentId, item }, { signal });

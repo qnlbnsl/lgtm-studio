@@ -1,3 +1,4 @@
+import { t } from '../texts';
 // Carries the page's watches over one shared stream of the server (issue 1864).
 //
 // A browser keeps at most six HTTP/1.1 connections to one server, and a loopback address speaks
@@ -30,7 +31,7 @@ interface Watch {
   wake?: () => void;
 }
 
-const canceled = () => new ConnectError('The watch was canceled.', Code.Canceled);
+const canceled = () => new ConnectError(t('server.shared_streams.labels.the_watch_was_canceled'), Code.Canceled);
 
 /** Waits for a promise unless the signal aborts first. */
 function unlessAborted<T>(promise: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
@@ -96,7 +97,7 @@ class SharedStreams {
         error = ConnectError.from(e);
       }
       if (this.run === run) this.run = undefined;
-      const end = error ?? new ConnectError('The shared stream ended.', Code.Unavailable);
+      const end = error ?? new ConnectError(t('server.shared_streams.labels.the_shared_stream_ended'), Code.Unavailable);
       refused(end);
       for (const watch of this.watches.values()) {
         if (watch.run !== run || watch.ended) continue;

@@ -5,7 +5,7 @@ import { useState, useEffect, useRef, useLayoutEffect } from 'preact/hooks';
 import { Fragment, type ComponentChildren } from 'preact';
 import { timestampMs } from '@bufbuild/protobuf/wkt';
 import { FieldMatch, MockStatus, ScreenKind, type DesignFile, type MockComment as RecordedComment, type MockupState } from '@lgtm/api/mockups';
-import { live, refuse, Icon, cx, href, go, ago, clock, useNow, useQuery, plural, update, uid, MIN, HOUR, DAY } from '../lib';
+import { live, refuse, Icon, cx, href, go, ago, clock, useNow, useQuery, update, uid, MIN, HOUR, DAY } from '../lib';
 import { byId, agentOf, projectOf, repoOf, leadOf, threadOf, routeForAgent, placePath, isMain, MAIN } from '../data';
 import * as act from '../actions';
 import * as mocks from '../live/mocks';
@@ -45,15 +45,15 @@ const STATUS: Record<string, [string, string]> = { draft: ['', t('mocks.status.d
 
 // ---- the drawn screens ---------------------------------------------------------------
 const ROWS = [
-  ['Question', t('mocks.rows.where_should_an_agent_s_thread'), t('mocks.rows.build_lead_agent_console'), '18 min'],
-  ['Approval', t('mocks.rows.run_the_web_tests'), t('mocks.rows.builder_2_agent_console'), '6 min'],
-  ['Approval', t('mocks.rows.read_the_review_trace'), t('mocks.rows.reviewer_agent_console'), '2 min'],
-  ['Merge', t('mocks.rows.merge_docs_api_reference_into_main'), t('mocks.rows.project_lead_api_reference'), '1 hr 25 min'],
-  ['Question', t('mocks.rows.statement_7_is_stuck_keep_change'), t('mocks.rows.planning_lead_standing_permission_rules'), '34 min'],
+  [t('mocks.rows.question'), t('mocks.rows.where_should_an_agent_s_thread'), t('mocks.rows.build_lead_agent_console'), t('mocks.rows.18_min')],
+  [t('mocks.rows.approval'), t('mocks.rows.run_the_web_tests'), t('mocks.rows.builder_2_agent_console'), t('mocks.rows.6_min')],
+  [t('mocks.rows.approval'), t('mocks.rows.read_the_review_trace'), t('mocks.rows.reviewer_agent_console'), t('mocks.rows.2_min')],
+  [t('mocks.rows.merge'), t('mocks.rows.merge_docs_api_reference_into_main'), t('mocks.rows.project_lead_api_reference'), t('mocks.rows.1_hr_25_min')],
+  [t('mocks.rows.question'), t('mocks.rows.statement_7_is_stuck_keep_change'), t('mocks.rows.planning_lead_standing_permission_rules'), t('mocks.rows.34_min')],
 ];
 function PhoneTabs({ at }: { at: string }) {
   return <nav class="mu-tabs">
-    {[['bell', 'Requests'], ['kanban', 'Projects'], ['settings', 'Settings']].map(([i, l]) => <span key={l} class={cx(at === l && 'on')}><Icon name={i} size={18} />{l}</span>)}
+    {[['bell', t('mocks.phone_tabs.requests')], ['kanban', t('mocks.phone_tabs.projects')], ['settings', t('mocks.phone_tabs.settings')]].map(([i, l]) => <span key={l} class={cx(at === l && 'on')}><Icon name={i} size={18} />{l}</span>)}
   </nav>;
 }
 function RequestBody({ before }: { before?: boolean }) {
@@ -93,7 +93,7 @@ function ListUI({ before }: { before?: boolean }) {
         <span>{r[2]}</span>
       </li>)}
       </ul>
-      <PhoneTabs at="Requests" />
+      <PhoneTabs at={t('mocks.phone_tabs.requests')} />
     </div>
     <div class="mu-side"><RequestBody before={before} /></div>
   </div>;
@@ -108,7 +108,7 @@ function RequestUI({ before }: { before?: boolean }) {
         <span class="mu-of">{t('mocks.request_ui.2_of_5')}</span>
       </header>
       <RequestBody before={before} />
-      <PhoneTabs at="Requests" />
+      <PhoneTabs at={t('mocks.phone_tabs.requests')} />
     </div>
   </div>;
 }
@@ -131,12 +131,12 @@ function SettingsUI() {
           <span class="badge success">{t('mocks.settings_ui.connected')}</span>
         </div>
       </div>
-      <PhoneTabs at="Settings" />
+      <PhoneTabs at={t('mocks.phone_tabs.settings')} />
     </div>
   </div>;
 }
 function BoardUI() {
-  const cols: [string, [string, string][]][] = [['Planned', [['LS-A01-5', t('mocks.board_ui.cols.project_board')], ['LS-A01-6', t('mocks.board_ui.cols.git_and_merge_review')]]], [t('mocks.board_ui.in_progress'), [['LS-A01-9', t('mocks.board_ui.cols.fix_the_flaky_reconnect_test')], ['LS-A01-3', t('mocks.board_ui.cols.sidebar_and_attention')], ['LS-A01-2', t('mocks.board_ui.cols.thread_view')]]], ['Review', [['LS-A01-4', t('mocks.board_ui.cols.narrow_screen_pass')]]], ['Done', [['LS-A01-1', t('mocks.board_ui.cols.navigation_foundation')]]]];
+  const cols: [string, [string, string][]][] = [[t('mocks.board_ui.planned'), [['LS-A01-5', t('mocks.board_ui.cols.project_board')], ['LS-A01-6', t('mocks.board_ui.cols.git_and_merge_review')]]], [t('mocks.board_ui.in_progress'), [['LS-A01-9', t('mocks.board_ui.cols.fix_the_flaky_reconnect_test')], ['LS-A01-3', t('mocks.board_ui.cols.sidebar_and_attention')], ['LS-A01-2', t('mocks.board_ui.cols.thread_view')]]], [t('mocks.board_ui.review'), [['LS-A01-4', t('mocks.board_ui.cols.narrow_screen_pass')]]], [t('mocks.board_ui.done'), [['LS-A01-1', t('mocks.board_ui.cols.navigation_foundation')]]]];
   return <div class="mu">
     <div class="mu-main">
       <header class="mu-bar">
@@ -155,7 +155,7 @@ function BoardUI() {
     </div>)}
     </section>)}
       </div>
-      <PhoneTabs at="Projects" />
+      <PhoneTabs at={t('mocks.phone_tabs.projects')} />
     </div>
   </div>;
 }
@@ -323,7 +323,7 @@ function approveAll(s: State, p: Project): void {
         st.expanded['team:' + tid] = true;
       }
       const lead = leadOf(st, pr); lead.state = 'working'; lead.activity = t('mocks.approve_all.splitting_the_work_into_sprints');
-      threadOf(st, lead.id).push({ id: uid('m'), type: 'note', ts: Date.now(), text: 'You approved the design.' }, { id: uid('m'), type: 'agent', ts: Date.now() + 1, text: `The ${plural(m.screens.length, 'screen')} are now the reference. I started a **Planning team** and I am splitting the work into sprints. They appear on the board as they are sized.` });
+      threadOf(st, lead.id).push({ id: uid('m'), type: 'note', ts: Date.now(), text: t('mocks.approve_all.owner_approved') }, { id: uid('m'), type: 'agent', ts: Date.now() + 1, text: t('mocks.approve.design_note', { count: m.screens.length }) });
     }); act.toast(t('mocks.approve_all.design_approved_the_project_moved_to')); go(`/p/${p.id}/design`); } });
 }
 registerDialog('mock-changes', ({ d, s }) => {
@@ -331,32 +331,32 @@ registerDialog('mock-changes', ({ d, s }) => {
   const [text, setText] = useState(''); const [sid, setSid] = useState(d.screen || '');
   const send = () => { if (!text.trim()) return; const sc = byId(m.screens, sid); if (live.on) return mocks.requestChanges(p, sc, text, des); act.closeDialog();
     if (sc) comment(s, p, sc, text.trim());
-    act.sendMessage(des.id, sc ? `Change the ${sc.name} screen: ${text.trim()}` : `Change the mocks: ${text.trim()}`);
-    act.toast(`Sent to the ${des.name}`); };
-  return <Dialog title="Request changes" onClose={act.closeDialog} onSubmit={send} foot={<>
-      <span class="why">Goes to the {des.name} as a message.</span>
-      <button type="button" class="btn" onClick={act.closeDialog}>Cancel</button>
+    act.sendMessage(des.id, sc ? t('live.mocks.request_changes.change_the_name_screen_text', { name: sc.name, text: text.trim() }) : t('live.mocks.request_changes.change_the_mocks_text', { text: text.trim() }));
+    act.toast(t('mocks.change_dialog.sent', { name: des.name })); };
+  return <Dialog title={t('mocks.design_tab.request_changes')} onClose={act.closeDialog} onSubmit={send} foot={<>
+      <span class="why">{t('mocks.change_dialog.destination', { name: des.name })}</span>
+      <button type="button" class="btn" onClick={act.closeDialog}>{t('mocks.change_dialog.cancel')}</button>
       <button type="submit" class="btn primary" disabled={!text.trim() || live.on && mocks.busy('mock-changes:' + p.id)}>
-        {live.on && mocks.busy('mock-changes:' + p.id) ? 'Sending…' : 'Send'}
+        {live.on && mocks.busy('mock-changes:' + p.id) ? t('mocks.change_dialog.sending') : t('mocks.change_dialog.send')}
       </button>
     </>}>
     <div class="field">
-      <label for="mc-screen">Screen</label>
+      <label for="mc-screen">{t('mocks.change_dialog.screen')}</label>
       <select id="mc-screen" class="select" value={sid} onChange={(e) => setSid((e.target as HTMLSelectElement).value)}>
-        <option value="">All screens</option>
+        <option value="">{t('mocks.change_dialog.all_screens')}</option>
         {m.screens.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
       </select>
     </div>
     <div class="field">
-      <label for="mc-text">Requested change</label>
-      <textarea id="mc-text" class="textarea" rows={4} autofocus placeholder="Say what is wrong, or what you expected to see." value={text} onInput={(e) => setText((e.target as HTMLTextAreaElement).value)} />
+      <label for="mc-text">{t('mocks.change_dialog.requested_change')}</label>
+      <textarea id="mc-text" class="textarea" rows={4} autofocus placeholder={t('mocks.change_dialog.placeholder')} value={text} onInput={(e) => setText((e.target as HTMLTextAreaElement).value)} />
     </div>
   </Dialog>;
 });
 
 // ---- views ---------------------------------------------------------------------------
 function Status({ sc }: { sc: MockScreen }) { const [tone, word] = STATUS[sc.status]!; return <span class={cx('badge', tone)}>{sc.status === 'approved' && <Icon name="check" size={11} />}{word}</span>; }
-const since = (ts: Ms, now: Ms): string => (ago(ts, now) === 'now' ? 'just now' : ago(ts, now) + ' ago');
+const since = (ts: Ms, now: Ms): string => (ago(ts, now) === 'now' ? t('mocks.since.just_now') : t('mocks.since.ago', { age: ago(ts, now) }));
 
 interface MocksViewProps { s: State; p: Project; m: Mocks; server?: MockupPlace; frameVersion?: number }
 // The projects of a repository that are changing a screen of its main checkout.
@@ -436,7 +436,7 @@ function ScreenView({ s, p, m, id, server, frameVersion }: MocksViewProps & { id
     } else if (live.on) refuse();
     else {
       update(() => { sc.status = 'approved'; for (const c of m.changes) if (c.screen === sc.id) c.seen = true; });
-      act.toast(`${sc.name} approved`);
+      act.toast(t('mocks.screen_view.approved', { screen: sc.name }));
     }
   };
   const frameTitle = t('mocks.screen_view.name_preview', { name: sc.name });
@@ -454,7 +454,7 @@ function ScreenView({ s, p, m, id, server, frameVersion }: MocksViewProps & { id
           {sc.states.map((name) => <option value={name} key={name}>{name}</option>)}
         </select>}
         <div class="seg">
-          {[['phone', 'smartphone', 'Phone'], ['desktop', 'monitor', 'Desktop']].map(([v, ic, l]: string[]) => <button type="button" key={v} aria-pressed={vp === v} aria-label={l} data-tip={l} onClick={() => setVp(v!)}>
+          {[['phone', 'smartphone', t('mocks.viewports.phone')], ['desktop', 'monitor', t('mocks.viewports.desktop')]].map(([v, ic, l]: string[]) => <button type="button" key={v} aria-pressed={vp === v} aria-label={l} data-tip={l} onClick={() => setVp(v!)}>
           <Icon name={ic!} size={13} />
         </button>)}
         </div>
@@ -572,7 +572,7 @@ function Changes({ s, p, m, server, frameVersion }: MocksViewProps) {
             </a>
             {!live.on && !c.seen && <> <span class="badge warn">{t('mocks.changes.new')}</span></>}
           </td>
-          <td class="mono muted">{live.on ? c.to : c.from ? `${c.from} → ${c.to}` : '1'}</td>
+          <td class="mono muted">{live.on ? c.to : c.from ? t('mocks.changes.rename', { from: c.from, to: c.to }) : '1'}</td>
           <td class="wrap">{c.text}{c.compare && (server
             ? <button type="button" class="btn sm ghost" aria-expanded={ex} onClick={(e) => { e.stopPropagation(); setOpen(ex ? null : c.id); }}>
               {ex ? t('mocks.changes.hide') : t('mocks.changes.compare')}
@@ -608,7 +608,7 @@ function ComparisonFrame({ place, screenId, sc, rev }: { place: MockupPlace; scr
   </ScaledFrame>;
 }
 
-const SCHEMA: Record<string, [string, string]> = { matches: ['success', 'Matches'], differs: ['warn', 'Differs'], new: ['info', 'New'], unavailable: ['', 'Unavailable'] };
+const SCHEMA: Record<string, [string, string]> = { matches: ['success', t('mocks.schema.matches')], differs: ['warn', t('mocks.schema.differs')], new: ['info', t('mocks.schema.new')], unavailable: ['', t('mocks.schema.unavailable')] };
 function Data({ m }: { m: Mocks }) {
   const [filter, setFilter] = useQuery('filter'); const f = filter && Object.hasOwn(SCHEMA, filter) ? filter : 'all'; const rows = m.data.filter((d) => f === 'all' || d.schema === f);
   return <>
@@ -840,8 +840,8 @@ export function ServerDesignTab({ s, place, base, route, back = false }: { s: St
       ['components', t('mocks.server.components'), m.components.length], ['data', t('mocks.server.data'), m.data.length]);
     tabs.push(['file', t('repo.pages.design_file')]);
   }
-  if (previewsOffered()) tabs.push(['browser', 'Browser']);
-  if (mapsOffered()) tabs.push(['architecture', 'Architecture']);
+  if (previewsOffered()) tabs.push(['browser', t('mocks.repository_tabs.browser')]);
+  if (mapsOffered()) tabs.push(['architecture', t('mocks.repository_tabs.architecture')]);
   const row = useRef<HTMLElement>(null);
   useEffect(() => { row.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }, [view]);
   const nav = <nav class="wf-nav mk-nav" aria-label={t('mocks.design_tab.design_views')} ref={row}>
@@ -876,7 +876,7 @@ export function DesignTab({ s, project: p, route }: { s: State; project: Project
   // The first four pages are the drawn design. The design file is the whole file on a canvas. The
   // browser shows the product as it runs, and the architecture is the map of its code.
   const tabs: [string, string, number, string?][] = [['screens', 'Screens', m.screens.length], ['changes', 'Changes', unseen, 'warn'], ['components', 'Components', m.components.length], ['data', 'Data', m.data.length],
-    ...(live.on ? [] : [['file', 'Design file', 0], ['browser', 'Browser', 0], ['architecture', 'Architecture', 0]] as [string, string, number][])];
+    ...(live.on ? [] : [['file', 'Design file', 0], ['browser', t('mocks.repository_tabs.browser'), 0], ['architecture', t('mocks.repository_tabs.architecture'), 0]] as [string, string, number][])];
   const open = m.screens.filter((x) => x.status !== 'approved').length;
   const row = useRef<HTMLElement>(null);
   useEffect(() => { row.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }, [view]);

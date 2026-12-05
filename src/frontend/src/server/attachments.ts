@@ -1,3 +1,4 @@
+import { t } from '../texts';
 // The files and pictures that the owner attaches to a message of an agent on the server. Stage 2, part 8.
 //
 // The page uploads a file in parts of at most 1 mebibyte when the owner sends, and then names the uploaded files in
@@ -96,7 +97,7 @@ async function uploadOne(scope: SessionScope, client: Client<typeof AttachmentSe
     const reply = await retried(() => client.putAttachmentPart({ attachmentId: created.attachmentId, offset: BigInt(offset), data }, callOptions(scope)));
     complete = reply.attachment;
   }
-  if (!complete) throw new ConnectError('The part does not match the upload.', Code.FailedPrecondition);
+  if (!complete) throw new ConnectError(t('server.attachments.upload.part_mismatch'), Code.FailedPrecondition);
   return created.attachmentId;
 }
 
@@ -137,7 +138,7 @@ async function readAll(scope: SessionScope, client: Client<typeof AttachmentServ
     if (reply.data.length) parts.push(new Uint8Array(reply.data));
     offset += BigInt(reply.data.length);
     if (offset >= reply.size) break;
-    if (!reply.data.length) throw new ConnectError('The read of the attachment stopped early.', Code.DataLoss);
+    if (!reply.data.length) throw new ConnectError(t('server.attachments.labels.the_read_of_the_attachment_stopped_early'), Code.DataLoss);
   }
   // The blob takes the stored type only when it is one of the four raster types, so no other type reaches a tab.
   return URL.createObjectURL(new Blob(parts, { type: RASTER.has(type) ? type : 'application/octet-stream' }));
@@ -146,7 +147,7 @@ async function readAll(scope: SessionScope, client: Client<typeof AttachmentServ
 /** Reads a sent picture in parts once per session, and returns the object address of its blob. */
 export function readPicture(scope: SessionScope, attachmentId: string): Promise<string> {
   const client = attachmentClient(scope);
-  if (!client) return Promise.reject(new Error('The website has no server for attachments.'));
+  if (!client) return Promise.reject(new Error(t('server.attachments.labels.the_website_has_no_server_for_attachments')));
   let pictures = picturesBySession.get(scope);
   if (!pictures) {
     const cache = pictures = new Map();

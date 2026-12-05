@@ -106,7 +106,7 @@ export function receive(item: StreamItem | null | undefined): void {
 async function source(sequence: number): Promise<Envelope> {
   if (sources.has(sequence)) return sources.get(sequence)!;
   const reply = await engine.request('client.event', { sequence });
-  if (!reply.envelope || reply.envelope.sequence !== sequence) throw new Error('The request source is unavailable.');
+  if (!reply.envelope || reply.envelope.sequence !== sequence) throw new Error(t('live.chat.requests.unavailable'));
   return reply.envelope;
 }
 export async function loadRequest(id: Id): Promise<boolean | undefined> {
@@ -133,7 +133,7 @@ async function readRequests(): Promise<void> {
         if (epoch !== generation) return;
         rows.push(...reply.items);
         if (reply.next === undefined) break;
-        if (reply.next <= after) throw new Error('The request cursor did not advance.');
+        if (reply.next <= after) throw new Error(t('live.chat.requests.cursor_stalled'));
         after = reply.next;
       }
       if (version !== requestVersion) continue;
@@ -159,10 +159,10 @@ export function watchThread(agentId: Id): (() => void) | undefined {
     for (;;) {
       const reply = await engine.request('client.thread', { agentId, after, limit: 100 });
       if (epoch !== generation) return;
-      if (!reply.items) throw new Error('The agent thread is unavailable.');
+      if (!reply.items) throw new Error(t('live.chat.thread.unavailable'));
       for (const item of reply.items) put(item);
       if (reply.next === undefined) break;
-      if (reply.next <= after) throw new Error('The thread cursor did not advance.');
+      if (reply.next <= after) throw new Error(t('live.chat.thread.cursor_stalled'));
       after = reply.next;
     }
     await readRequests();
@@ -200,7 +200,7 @@ export function watchRoster(projectId: Id): (() => void) | undefined {
         if (!active || epoch !== generation) return;
         collected.push(...reply.items);
         if (reply.next === undefined) break;
-        if (after !== undefined && reply.next >= after) throw new Error('The actions cursor did not advance.');
+        if (after !== undefined && reply.next >= after) throw new Error(t('live.chat.actions.cursor_stalled'));
         after = reply.next;
       }
       actions = collected; engineWrite(enrich({ agents: S().agents }));
@@ -211,10 +211,10 @@ export function watchRoster(projectId: Id): (() => void) | undefined {
         for (;;) {
           const reply = await engine.request('client.thread', { agentId: a.id, after: cursor, limit: 100 });
           if (!active || epoch !== generation) return;
-          if (!reply.items) throw new Error('The agent thread is unavailable.');
+          if (!reply.items) throw new Error(t('live.chat.thread.unavailable'));
           for (const item of reply.items) put(item);
           if (reply.next === undefined) break;
-          if (reply.next <= cursor) throw new Error('The thread cursor did not advance.');
+          if (reply.next <= cursor) throw new Error(t('live.chat.thread.cursor_stalled'));
           cursor = reply.next;
         }
       }));
@@ -239,7 +239,7 @@ export function stopAgent(agentId: Id): Promise<boolean> | void {
   const send = () => attempt('agent:' + agentId, () => engine.request('stop', { agentId }));
   if (agent?.state === 'working' || approvals.length) return confirm({ title: t('live.chat.stop_agent.stop_name', { name: agent!.name }),
     body: t('live.chat.stop_agent.the_agent_stops_where_it_is'),
-    lost: approvals.length ? [`${approvals.length} waiting approvals will be cancelled`] : [], action: t('live.chat.stop_agent.stop_agent'), onConfirm: send });
+    lost: approvals.length ? [t('live.chat.stop_agent.cancelled_approvals', { count: approvals.length })] : [], action: t('live.chat.stop_agent.stop_agent'), onConfirm: send });
   return send();
 }
 export function resumeAgent(agentId: Id): Promise<boolean> {
@@ -314,7 +314,7 @@ async function readAgentActions(agentId: Id): Promise<void> {
       if (epoch !== generation) return;
       rows.push(...reply.items);
       if (reply.next === undefined) break;
-      if (after !== undefined && reply.next >= after) throw new Error('The actions cursor did not advance.');
+      if (after !== undefined && reply.next >= after) throw new Error(t('live.chat.actions.cursor_stalled'));
       after = reply.next;
     }
     const bySequence = new Map([...rows, ...actions].map((a) => [a.sequence, a] as const));

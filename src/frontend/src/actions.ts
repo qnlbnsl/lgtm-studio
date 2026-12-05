@@ -123,7 +123,10 @@ function replyFor(a: Agent, text: string): string {
     const s = S();
     const open = openRequests(s, { project: a.project }).length;
     const working = s.agents.filter((x) => x.project === a.project && x.state === 'working').length;
-    return `${working} agent${working === 1 ? ' is' : 's are'} working. ${open ? `${open} request${open === 1 ? '' : 's'} wait for you.` : 'Nothing waits for you.'}`;
+    if (!open) return tx('actions.reply_for.working_no_requests', { count: working });
+    return working === 1
+      ? tx('actions.reply_for.one_working_with_requests', { working, count: open })
+      : tx('actions.reply_for.many_working_with_requests', { working, count: open });
   }
   if (a.role === 'repository-agent' && /goal|plan|project/.test(t)) {
     const s = S(); const r = s.repos.find((x) => x.agent === a.id); const open = (r?.plan || []).filter((g) => g.state === 'open');
@@ -157,11 +160,11 @@ export function sendMessage(agentId: Id, text: string, context: MessageContext[]
     update((s) => {
       if (!s.pending[agentId]) return;
       delete s.pending[agentId];
-      const got = files.length ? tx('actions.send_message.i_have_count_files', { count: files.length, name: files[0]!.name }) : '';
-      const reply: ThreadItem = { id: uid('m'), type: 'agent', ts: Date.now(), text: text ? got + replyFor(a, text) : got + 'What should I do with ' + (files.length === 1 ? 'it' : 'them') + '?' };
+      const got = files.length ? (tx('actions.send_message.i_have_count_files', { count: files.length, name: files[0]!.name }) + " ") : '';
+      const reply: ThreadItem = { id: uid('m'), type: 'agent', ts: Date.now(), text: text ? got + replyFor(a, text) : got + tx('actions.send_message.what_to_do', { count: files.length }) };
       engine.push('agent.message', { agentId, message: reply });
       threadOf(s, agentId).push(reply);
-      if (a.activity === 'Working on your message') { a.state = 'idle'; a.activity = ''; }
+      if (a.activity === tx('actions.send_message.working_on_your_message')) { a.state = 'idle'; a.activity = ''; }
       a.turns += 1; a.context = Math.min(96, a.context + 1);
     });
   }, 1600 + Math.random() * 900);
@@ -174,7 +177,7 @@ export function stopReply(agentId: Id): unknown {
   update((s) => {
     clearTimeout(s.pending[agentId]); delete s.pending[agentId];
     const a = agentOf(s, agentId);
-    if (a.activity === 'Working on your message') { a.state = 'idle'; a.activity = ''; }
+    if (a.activity === tx('actions.send_message.working_on_your_message')) { a.state = 'idle'; a.activity = ''; }
     threadOf(s, agentId).push({ id: uid('m'), type: 'note', ts: Date.now(), text: 'You stopped this reply.' });
   });
 }
@@ -186,15 +189,15 @@ export function stopAgent(agentId: Id): unknown {
     engine.call('stop', { agentId });
     const ag = agentOf(st, agentId);
     ag.prevState = ag.state; ag.prevActivity = ag.activity; ag.state = 'stopped'; ag.activity = tx('actions.stop_agent.stopped_by_you');
-    for (const r of approvals) { r.status = 'answered'; r.answer = 'Cancelled'; r.answeredAt = Date.now(); }
+    for (const r of approvals) { r.status = 'answered'; r.answer = tx('actions.labels.cancelled'); r.answeredAt = Date.now(); }
     clearTimeout(st.pending[agentId]); delete st.pending[agentId];
-    threadOf(st, agentId).push({ id: uid('m'), type: 'note', ts: Date.now(), text: `You stopped ${ag.name}.${approvals.length ? ' Its approvals were cancelled. Its questions stay open.' : ''}` });
+    threadOf(st, agentId).push({ id: uid('m'), type: 'note', ts: Date.now(), text: approvals.length ? tx('actions.stop_agent.note_with_approvals', { agent: ag.name }) : tx('actions.stop_agent.note', { agent: ag.name }) });
   });
   if (a.state === 'working' || approvals.length) {
     confirm({
       title: tx('actions.stop_agent.stop_name', { name: a.name }),
       body: tx('actions.stop_agent.the_agent_stops_where_it_is'),
-      lost: [a.state === 'working' && a.activity ? tx('actions.stop_agent.running_work_activity', { activity: a.activity }) : null, approvals.length ? `${approvals.length} waiting approval${approvals.length === 1 ? '' : 's'} will be cancelled` : null].filter((x): x is string => !!x),
+      lost: [a.state === 'working' && a.activity ? tx('actions.stop_agent.running_work_activity', { activity: a.activity }) : null, approvals.length ? tx('actions.stop_agent.cancelled_approvals', { count: approvals.length }) : null].filter((x): x is string => !!x),
       action: tx('actions.stop_agent.stop_agent'), onConfirm: doStop,
     });
   } else doStop();
@@ -229,10 +232,10 @@ export function answerRequest(requestId: Id, optionId: string | null, text?: str
   const s = S(); const r = byId(s.requests, requestId); if (!r || r.status !== 'open') return;
   const a = agentOf(s, r.agent); const opt = (r.options || []).find((o) => o.id === optionId);
   let answer: string;
-  if (r.kind === 'approval') answer = optionId === 'deny' ? 'Denied' : optionId === 'never' ? tx('actions.answer_request.denied_always') : optionId === 'always' ? tx('actions.answer_request.allowed_always') : 'Allowed';
-  else if (r.kind === 'merge') answer = optionId === 'decline' ? tx('actions.answer_request.sent_back') : 'Merged';
-  else if (r.kind === 'failed') answer = 'Resumed';
-  else answer = text ? text : (opt ? opt.label : 'Answered');
+  if (r.kind === 'approval') answer = optionId === 'deny' ? tx('actions.labels.denied') : optionId === 'never' ? tx('actions.answer_request.denied_always') : optionId === 'always' ? tx('actions.answer_request.allowed_always') : tx('actions.labels.allowed');
+  else if (r.kind === 'merge') answer = optionId === 'decline' ? tx('actions.answer_request.sent_back') : tx('actions.labels.merged');
+  else if (r.kind === 'failed') answer = tx('actions.labels.resumed');
+  else answer = text ? text : (opt ? opt.label : tx('actions.labels.answered'));
   if (r.kind === 'approval') engine.call('answer', { kind: 'permission', id: requestId, optionId });
   else if (r.kind === 'question') engine.call('answer', { kind: 'question', id: requestId, text: answer });
   else if (r.kind === 'merge') engine.call(optionId === 'decline' ? 'review.report' : 'integrate', { requestId, source: r.source, target: r.target, ...(text ? { reason: text } : {}) });
@@ -254,21 +257,25 @@ export function answerRequest(requestId: Id, optionId: string | null, text?: str
     const lead = agentOf(st, projectOf(st, r.project).lead);
     const left = openRequests(st, { project: r.project }).length;
     if (lead && lead.id !== a.id) {
-      threadOf(st, lead.id).push({ id: uid('m'), type: 'agent', ts: Date.now() + 1, text: `You ${r.kind === 'question' ? 'answered' : r.kind === 'failed' ? 'fixed' : answer.toLowerCase()} "${r.brief || r.title}". ${left ? `${left} request${left === 1 ? '' : 's'} still wait${left === 1 ? 's' : ''} for you.` : 'Nothing else waits for you on this project.'}` });
+      const title = r.brief || r.title;
+      const action = r.kind === 'question' ? tx('actions.answer_request.answered_verb') : r.kind === 'failed' ? tx('actions.answer_request.fixed_verb') : answer.toLowerCase();
+      threadOf(st, lead.id).push({ id: uid('m'), type: 'agent', ts: Date.now() + 1, text: left
+        ? tx('actions.answer_request.lead_more_requests', { action, title, count: left })
+        : tx('actions.answer_request.lead_no_more_requests', { action, title }) });
       if (!left && lead.state === 'waiting') { lead.state = 'working'; lead.activity = tx('actions.answer_request.checking_in_with_the_team_leads'); }
       else if (left && /^Waiting on \d+ request/.test(lead.activity || '')) lead.activity = tx('actions.answer_request.waiting_on_left_requests', { count: left, left });
     }
   });
   // The side panel goes back to the project lead once the question it opened for is answered.
   if (s.ui?.panelReq === requestId) sampleLater(() => { if (S().ui.panelReq === requestId) closeSidePanel(); }, 1200);
-  toast(({ approval: `${answer}: ${r.title}`, question: tx('actions.answer_request.answer_sent'), merge: answer === 'Merged' ? tx('actions.answer_request.merged_source_into_target', { source: String(r.source), target: String(r.target) }) : tx('actions.answer_request.sent_back_to_the_project_lead'), failed: tx('actions.answer_request.agent_resumed') } as Record<string, string>)[r.kind]);
+  toast(({ approval: tx('actions.answer_request.approval_result', { answer, title: r.title }), question: tx('actions.answer_request.answer_sent'), merge: answer === tx('actions.labels.merged') ? tx('actions.answer_request.merged_source_into_target', { source: String(r.source), target: String(r.target) }) : tx('actions.answer_request.sent_back_to_the_project_lead'), failed: tx('actions.answer_request.agent_resumed') } as Record<string, string>)[r.kind]);
   // The agent reacts a moment later.
   sampleLater(() => update((st) => {
     const ag = agentOf(st, r.agent); if (ag.state === 'stopped') return;
     const lines: Record<string, string> = {
       approval: optionId === 'deny' ? tx('actions.answer_request.denied_i_will_look_for_a') : r.command ? tx('actions.answer_request.allowed_the_command_ran_and_exited') : tx('actions.answer_request.allowed_i_have_read_it_carrying'),
       question: tx('actions.answer_request.thanks_going_with_answer', { answer }),
-      merge: answer === 'Merged' ? tx('actions.answer_request.merged_into_target_i_am_writing', { target: String(r.target) }) : tx('actions.answer_request.understood_i_will_ask_what_to'),
+      merge: answer === tx('actions.labels.merged') ? tx('actions.answer_request.merged_into_target_i_am_writing', { target: String(r.target) }) : tx('actions.answer_request.understood_i_will_ask_what_to'),
       failed: tx('actions.answer_request.signed_in_and_started_reading_the'),
     };
     const message: ThreadItem = { id: uid('m'), type: 'agent', ts: Date.now(), text: lines[r.kind] };
@@ -318,8 +325,8 @@ export function createProject({ repo, goal, machine, subscription, newRepo, lead
   const sub = (byId(s.subscriptions, subscription) || s.subscriptions[0])!;
   engine.call('create', { repositoryId: repoId, goal, machineId: machine, subscriptionId: sub.id, ...(newRepo ? { newRepository: newRepo } : {}) });
   update((st) => {
-    st.projects.push({ id, repo: repoId, name: 'Naming…', naming: true, prefix: sampleIdentifiers.createProject(r.prefix), goal, stage: 'Define', phase: 'define', branch: '', folder: '', machine, lead: leadId, shell: 'zsh', createdAt: Date.now(), hasMocks: false, tests: 'on', agentReview: 'on', fresh: true });
-    st.agents.push({ id: leadId, project: id, team: null, role: 'project-lead', name: 'Project lead', harness: sub.harness, subscription: sub.id, model: lead?.model || HARNESSES[sub.harness]!.models[0]!, effort: lead?.effort || '', permission: st.settings.defaultPermission || 'Automatic review', state: 'working', activity: 'Reading the goal', task: null, context: 2, turns: 1, tokens: 0, workState: 'working', startedAt: Date.now() });
+    st.projects.push({ id, repo: repoId, name: tx('actions.project_creation.naming'), naming: true, prefix: sampleIdentifiers.createProject(r.prefix), goal, stage: 'Define', phase: 'define', branch: '', folder: '', machine, lead: leadId, shell: 'zsh', createdAt: Date.now(), hasMocks: false, tests: 'on', agentReview: 'on', fresh: true });
+    st.agents.push({ id: leadId, project: id, team: null, role: 'project-lead', name: tx('actions.project_creation.project_lead'), harness: sub.harness, subscription: sub.id, model: lead?.model || HARNESSES[sub.harness]!.models[0]!, effort: lead?.effort || '', permission: st.settings.defaultPermission || 'Automatic review', state: 'working', activity: tx('actions.project_creation.reading_the_goal'), task: null, context: 2, turns: 1, tokens: 0, workState: 'working', startedAt: Date.now() });
     st.threads[leadId] = [{ id: uid('m'), type: 'user', ts: Date.now(), text: goal }];
     st.pending[leadId] = true;
     st.expanded['repo:' + repoId] = true; st.expanded['project:' + id] = true;
@@ -334,8 +341,8 @@ export function createProject({ repo, goal, machine, subscription, newRepo, lead
     delete st.pending[leadId];
     lead.state = 'waiting'; lead.activity = tx('actions.create_project.waiting_for_your_answer');
     threadOf(st, leadId).push(
-      { id: uid('m'), type: 'tools', ts: Date.now(), summary: 'Named the project', verb: tx('actions.create_project.name_verb'), arg: tx('actions.create_project.name_argument'), raw: 'project.name', status: 'completed', details: [{ label: 'Name', text: name }] },
-      { id: uid('m'), type: 'tools', ts: Date.now(), summary: 'Created worktree', verb: tx('actions.create_project.worktree_verb'), arg: tx('actions.create_project.worktree_argument'), raw: 'project.worktree.create', status: 'completed', details: [{ label: 'Branch', text: 'feat/' + sl }, { label: 'Base', text: r.main }] },
+      { id: uid('m'), type: 'tools', ts: Date.now(), summary: tx('actions.project_creation.named_the_project'), verb: tx('actions.create_project.name_verb'), arg: tx('actions.create_project.name_argument'), raw: 'project.name', status: 'completed', details: [{ label: tx('actions.project_creation.name'), text: name }] },
+      { id: uid('m'), type: 'tools', ts: Date.now(), summary: tx('actions.project_creation.created_worktree'), verb: tx('actions.create_project.worktree_verb'), arg: tx('actions.create_project.worktree_argument'), raw: 'project.worktree.create', status: 'completed', details: [{ label: tx('actions.project_creation.branch'), text: 'feat/' + sl }, { label: tx('actions.project_creation.base'), text: r.main }] },
       { id: uid('m'), type: 'agent', ts: Date.now(), text: `I named this project **${name}**.\n\nTwo questions before I plan. Who uses this? Does it change any screens? If it does, a Design team draws them first.` });
   }), 2600);
   return id;
@@ -345,7 +352,7 @@ export function archiveProject(pid: Id, archived = true): unknown {
   engine.call(archived ? 'archive' : 'restore', { projectId: pid });
   update((s) => {
     const p = projectOf(s, pid); p.archived = archived;
-    if (archived) for (const a of s.agents) if (a.project === pid && a.state !== 'stopped') { a.prevState = a.state; a.state = 'stopped'; a.activity = 'Archived'; }
+    if (archived) for (const a of s.agents) if (a.project === pid && a.state !== 'stopped') { a.prevState = a.state; a.state = 'stopped'; a.activity = tx('actions.labels.archived'); }
   });
   toast(archived ? tx('actions.archive_project.project_archived') : tx('actions.archive_project.project_restored'));
 }
@@ -361,14 +368,14 @@ export function moveSprint(id: Id, lane: string, { forced = false } = {}): void 
     sp.column = lane; sp.phase = LANE_PHASE[lane]; let said = '';
     // A team that was started for this sprint alone ends with its lane.
     const end = () => { if (old?.forSprint === sp.id) { s.agents = s.agents.filter((x) => x.team !== old.id); s.teams = s.teams.filter((t) => t.id !== old.id); } };
-    if (lane === 'Backlog') { if (old) said = tx('actions.move_sprint.team_name_stopped', { team_name: teamName(old) }); end(); sp.team = null; }
+    if (lane === 'Backlog') { if (old) said = (" " + tx('actions.move_sprint.team_name_stopped', { team_name: teamName(old) })); end(); sp.team = null; }
     else if (stage && (!old || old.stage !== stage)) {
       end();
       const tid = `${sp.id}-${stage.toLowerCase()}`; const [leadName, role, name, doing] = TEAM_CAST[stage]!;
       const team: Team = { id: tid, project: p.id, stage, area: sp.name, branch: `${p.branch}/${sp.label.toLowerCase()}`, needToKnow: false, forSprint: sp.id };
       const mk = (aid: Id, r: string, n: string): Agent => ({ id: aid, project: p.id, team: tid, role: r, name: n, harness: 'claude', subscription: 'sub-max', model: 'Sonnet 5.5', effort: 'Medium', permission: 'Edit files without asking', state: 'working', activity: doing, task: null, context: 3, turns: 1, tokens: 0.1, workState: 'working', startedAt: Date.now() });
       s.teams.push(team); s.agents.push(mk(tid + '-lead', 'team-lead', leadName), mk(tid + '-1', role, name));
-      sp.team = tid; said = tx('actions.move_sprint.team_name_started', { team_name: teamName(team) });
+      sp.team = tid; said = (" " + tx('actions.move_sprint.team_name_started', { team_name: teamName(team) }));
     }
     const lead = leadOf(s, p);
     if (lead) threadOf(s, lead.id).push({ id: uid('m'), type: 'note', ts: Date.now(), icon: 'kanban',
@@ -384,7 +391,7 @@ export function startDesignTeam(pid: Id): void {
     p.hasMocks = true; p.stage = 'Design';
     const tid = pid + '-design';
     s.teams.push({ id: tid, project: pid, stage: 'Design', area: null, branch: p.branch + '/design', needToKnow: false });
-    const mk = (id: Id, role: string, name: string): Agent => ({ id, project: pid, team: tid, role, name, harness: 'claude', subscription: 'sub-max', model: 'Sonnet 5.5', effort: 'Medium', permission: 'Edit files without asking', state: 'working', activity: 'Drawing the first screen', task: null, context: 6, turns: 2, tokens: 0.1, workState: 'working', startedAt: Date.now() });
+    const mk = (id: Id, role: string, name: string): Agent => ({ id, project: pid, team: tid, role, name, harness: 'claude', subscription: 'sub-max', model: 'Sonnet 5.5', effort: 'Medium', permission: 'Edit files without asking', state: 'working', activity: tx('actions.project_creation.drawing_the_first_screen'), task: null, context: 6, turns: 2, tokens: 0.1, workState: 'working', startedAt: Date.now() });
     s.agents.push(mk(pid + '-dl', 'team-lead', 'Design lead'), mk(pid + '-d1', 'designer', 'Designer'));
     s.channels.push({ id: 'ch-' + tid, project: pid, kind: 'team', team: tid, name: 'design', members: [pid + '-dl', pid + '-d1'] });
   });
@@ -493,15 +500,15 @@ export function commitMessage(paths: string[]): string {
   const type = typeOf(paths); const scope = scopeOf(paths);
   const seen = new Set<string>(); const names = paths.map(stemName).filter((n) => !seen.has(n.toLowerCase()) && seen.add(n.toLowerCase()));
   const verb = ({ test: 'cover', docs: 'update', style: 'restyle', fix: 'fix', feat: 'update' } as Record<string, string>)[type];
-  const what = names.length <= 2 ? names.join(' and ') : `${names.slice(0, 2).join(', ')} and ${names.length - 2} more`;
-  return `${type}${scope ? `(${scope})` : ''}: ${verb} ${what}`.slice(0, PR_TITLE_LIMIT);
+  const what = names.length <= 2 ? names.join(' and ') : tx('actions.suggest_commit.more_paths', { paths: names.slice(0, 2).join(', '), count: names.length - 2 });
+  return tx('actions.suggest_commit.subject', { kind: scope ? `${type}(${scope})` : type, verb, what }).slice(0, PR_TITLE_LIMIT);
 }
 export function pullRequestText(subjects: string[], evidence: { tests: { text: string }; review: { text: string } }): { title: string; body: string } {
-  const lead = subjects.find((x) => !/^merge /i.test(x)) || subjects[0] || 'Changes';
+  const lead = subjects.find((x) => !/^merge /i.test(x)) || subjects[0] || tx('actions.labels.changes');
   const scope = /^\w+(\([^)]*\))?:/.test(lead) ? '' : 'feat: ';
   let title = (scope + lead[0]!.toLowerCase() + lead.slice(1)).replace(/\.$/, '');
   if (title.length > PR_TITLE_LIMIT) title = title.slice(0, PR_TITLE_LIMIT - 1).replace(/\s+\S*$/, '') + '…';
-  const body = ['## Summary', '', ...subjects.slice(0, 8).map((x) => `- ${x}`), ...(subjects.length > 8 ? [`- and ${subjects.length - 8} more commits`] : []),
-    '', '## Evidence', '', `- ${evidence.tests.text}`, `- ${evidence.review.text}`].join('\n');
+  const body = [tx('actions.pull_request.summary_heading'), '', ...subjects.slice(0, 8).map((x) => `- ${x}`), ...(subjects.length > 8 ? [`- and ${subjects.length - 8} more commits`] : []),
+    '', tx('actions.pull_request.evidence_heading'), '', `- ${evidence.tests.text}`, `- ${evidence.review.text}`].join('\n');
   return { title, body };
 }

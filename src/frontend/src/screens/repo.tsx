@@ -47,14 +47,14 @@ export type AgentShell = ComponentType<{
   tabrow: ComponentChildren; flush: boolean; children: ComponentChildren;
 }>;
 
-const PAGES: [string, string][] = [['screens', 'Screens'], ['file', t('repo.pages.design_file')], ['browser', 'Browser'], ['architecture', 'Architecture']];
+const PAGES: [string, string][] = [['screens', t('repo.navigation.screens')], ['file', t('repo.pages.design_file')], ['browser', t('repo.navigation.browser')], ['architecture', t('repo.navigation.architecture')]];
 const TITLES: Record<string, string> = { center: t('repo.titles.center'), board: t('repo.titles.board'), design: t('repo.titles.design'), files: t('repo.titles.files'), git: t('repo.titles.git'), tests: t('tests.view.title'), actions: t('workflow.runs.actions') };
 const REPO_TABS: TabItem[] = [
-  { id: 'center', label: 'Command center', icon: 'layout-dashboard', short: true },
-  { id: 'board', label: 'Board' },
-  { id: 'design', label: 'Design' },
-  { id: 'files', label: 'Files' },
-  { id: 'git', label: 'Git' },
+  { id: 'center', label: t('repo.navigation.command_center'), icon: 'layout-dashboard', short: true },
+  { id: 'board', label: t('repo.navigation.board') },
+  { id: 'design', label: t('repo.navigation.design') },
+  { id: 'files', label: t('repo.navigation.files') },
+  { id: 'git', label: t('repo.navigation.git') },
 ];
 
 function isWatchedRepositoryPage(parts: Route['parts'], child: string): boolean {
@@ -104,7 +104,7 @@ export function RepoView({ s, repoId, route, shell: Shell }: { s: State; repoId:
   const repoTabs = [...REPO_TABS, ...(actionsTab ? [{ id: 'actions', label: TITLES.actions! }] : []), ...(testsTab ? [{ id: 'tests', label: t('tests.view.tab') }] : []), ...(s.server.repositoryMode ? [{ id: 'settings', label: t('agent_files.settings_tab') }] : [])];
   const tab = terminal || repoTabs.some(({ id }) => id === child) ? child : 'center';
   const title = terminal ? t('repo.repo_view.terminal') : tab === 'settings' ? t('agent_files.settings_tab') : TITLES[tab];
-  useEffect(() => { if (!r) return undefined; document.title = `${title} · ${r.name} · LGTM Studio`; return () => { document.title = 'LGTM Studio'; }; }, [title, r?.name]);
+  useEffect(() => { if (!r) return undefined; document.title = t('repo.document_title.repository', { title, repo: r.name }); return () => { document.title = t('repo.document_title.default'); }; }, [title, r?.name]);
   const row = useRef<HTMLElement>(null);
   if (!r) return <div class="view-body"><div class="page"><div class="empty" data-empty><strong>{t('repo.repo_view.this_repository_is_not_known')}</strong><span><a class="link" href={href('/home')}>{t('repo.repo_view.go_to_home')}</a></span></div></div></div>;
   // The Design view of a repository: its design file, its running product, and the map of its code.

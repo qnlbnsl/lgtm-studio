@@ -1,3 +1,4 @@
+import { t } from '../texts';
 // Live actions for projects, the board and first run. Transport stays in the connection.
 import { store, update, engineWrite, live, refuse, go } from '../lib';
 import * as engine from '../engine';
@@ -27,10 +28,10 @@ export async function pages(tag: string, payload: Record<string, unknown> = {}):
   const rows: any[] = [], cursors = new Set<unknown>(); let after: unknown;
   for (;;) {
     const reply = await engine.request(tag, { ...payload, limit: 200, ...(after ? { after } : {}) });
-    if (!Array.isArray(reply.items)) throw new Error('The service did not return the requested records.');
+    if (!Array.isArray(reply.items)) throw new Error(t('live.board.labels.the_service_did_not_return_the_requested'));
     rows.push(...reply.items);
     if (!reply.next) return rows;
-    if (!reply.items.length || cursors.has(reply.next)) throw new Error('The service returned a repeated page.');
+    if (!reply.items.length || cursors.has(reply.next)) throw new Error(t('live.board.labels.the_service_returned_a_repeated_page'));
     cursors.add(reply.next); after = reply.next;
   }
 }
@@ -67,7 +68,7 @@ export async function addRepository({ path, name, repo, back }: { path: string; 
 export function addTask(project: Project, sprint: Sprint, title: string, teamId?: Id | null) {
   return run('task:' + sprint.id, async () => {
     const team = S().teams.find((t) => t.id === (teamId || sprint.team)) || S().teams.find((t) => t.project === project.id);
-    if (!team?.worktreeId) throw new Error('A team with a worktree is needed before adding a task.');
+    if (!team?.worktreeId) throw new Error(t('live.board.labels.a_team_with_a_worktree_is_needed'));
     return engine.request('project.task.create', { projectId: project.id, sprintId: sprint.id, title: title.trim(),
       owner: project.lead, teamId: team.id, worktreeId: team.worktreeId, state: 'queue' });
   }, 'Task added. The project lead was told.');
