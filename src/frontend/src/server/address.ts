@@ -18,6 +18,8 @@ export function rememberAddress(text: string | null): void {
 }
 
 const LOOPBACK = /^(localhost|127(\.\d{1,3}){3}|\[::1\])$/i;
+/** True when the host name is this computer's loopback name, as the rule of the server address reads it. */
+export function isLoopbackHost(hostname: string): boolean { return LOOPBACK.test(hostname); }
 /** Thrown with a sentence the page can show, when the text is not an address. */
 export class BadAddress extends Error {}
 

@@ -63,6 +63,12 @@ case \${1:-} in
 esac
 PROGRAM
 printf 'not the program for this machine\n' >"$served/install/lgtm-client-linux-arm64"
+cat >"$served/install/lgtm-act-linux-amd64" <<PROGRAM
+#!$real_bash
+printf '%s\n' 'act version 0.2.82'
+PROGRAM
+printf 'not the runner for this machine\n' >"$served/install/lgtm-act-linux-arm64"
+printf 'not the runner for this machine\n' >"$served/install/lgtm-act-darwin-arm64"
 printf 'not the program for this machine\n' >"$served/install/lgtm-client-darwin-arm64"
 cp -- "$root/deploy/lgtm-client.service" "$root/deploy/dev.lgtmstudio.client.plist" "$served/install/" || exit 1
 
@@ -73,8 +79,8 @@ sum() { local s; s=$(sha256sum <"$1") || return 1; printf '%s' "${s%% *}"; }
 # sum of the program for this machine.
 serve_installer() {
     local pairs='' name value
-    for name in dev.lgtmstudio.client.plist lgtm-client-darwin-arm64 lgtm-client-linux-amd64 \
-        lgtm-client-linux-arm64 lgtm-client.service; do
+    for name in dev.lgtmstudio.client.plist lgtm-act-darwin-arm64 lgtm-act-linux-amd64 lgtm-act-linux-arm64 \
+        lgtm-client-darwin-arm64 lgtm-client-linux-amd64 lgtm-client-linux-arm64 lgtm-client.service; do
         value=$(sum "$served/install/$name") || return 1
         if [[ $name == lgtm-client-linux-amd64 && -n ${1:-} ]]; then value=$1; fi
         pairs+=${pairs:+ }$name=$value
@@ -121,6 +127,21 @@ exit 0
 SHIM
 chmod 755 "$shims/shim" || exit 1
 for name in uname systemctl loginctl; do ln -s shim "$shims/$name" || exit 1; done
+# The local server is the only origin that answers: curl refuses every other address.
+cat >"$shims/curl" <<SHIM
+#!$real_bash
+for argument in "\$@"; do
+    case \$argument in
+        *://*)
+            if [[ \$argument != "$ADDRESS"/* ]]; then
+                printf 'curl %s\n' "\$argument" >>"\$CALLS_LOG.other-origins"
+                exit 7
+            fi ;;
+    esac
+done
+exec "$real_curl" "\$@"
+SHIM
+chmod 755 "$shims/curl" || exit 1
 
 T='' H='' OUT='' RC=0
 # run [NAME=value ...] -- [argument ...] fetches the served installer with curl and runs it through
@@ -131,10 +152,8 @@ run() {
     shift
     T=$(mktemp -d "$WORK/t.XXXXXX") || return 1
     H=$T/home
-    mkdir -p "$H/.local/bin" || return 1
-    # The runner of Actions is the pinned one already, so the installer downloads nothing else.
-    printf '#!%s\nprintf "%%s\\n" "act version 0.2.82"\n' "$real_bash" >"$H/.local/bin/lgtm-act"
-    chmod 755 "$H/.local/bin/lgtm-act"
+    # A first install: no program, no runner and no service are present.
+    mkdir -p "$H" || return 1
     OUT=$T/out
     RC=0
     (
@@ -150,13 +169,15 @@ serve_installer || { printf 'FAIL the served installer could not be written\n'; 
 run -- --server "$ADDRESS"
 check 'the served installer finishes on a machine without a checkout' test "$RC" -eq 0
 check 'it installs the program that the server hands out' cmp -s "$H/.local/bin/lgtm-client" "$served/install/lgtm-client-linux-amd64"
+check 'it installs the Actions runner that the server hands out' cmp -s "$H/.local/bin/lgtm-act" "$served/install/lgtm-act-linux-amd64"
+check 'it asks no origin but the server' test ! -e "$T/calls.log.other-origins"
 check 'it names the version of the downloaded program' grep -qx 'installed lgtm-client 0.0.0-served' "$OUT"
 check 'it installs the user service for the downloaded program' \
-    grep -qx "ExecStart=$H/.local/bin/lgtm-client run" "$H/.config/systemd/user/lgtm-client.service"
+    grep -qx "ExecStart=$H/.local/bin/lgtm-client run --wait-for-join" "$H/.config/systemd/user/lgtm-client.service"
 check 'the service names the state folder that lgtm-client join uses' \
     grep -qx "Environment=LGTM_CLIENT_STATE_DIR=$H/.local/state/lgtm-client" "$H/.config/systemd/user/lgtm-client.service"
 check 'it enables and starts the service' grep -q '^systemctl --user restart lgtm-client.service$' "$T/calls.log"
-check 'it leaves the join to step 2' grep -q 'it connects after lgtm-client join' "$OUT"
+check 'it leaves the join to step 2' grep -q 'waits for lgtm-client join' "$OUT"
 check 'it leaves no temporary file beside the program' test "$(find "$H/.local/bin" -name 'lgtm-client.*' | wc -l)" -eq 0
 
 serve_installer 0000000000000000000000000000000000000000000000000000000000000000 ||

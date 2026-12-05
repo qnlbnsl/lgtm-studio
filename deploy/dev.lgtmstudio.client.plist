@@ -8,6 +8,7 @@
     <array>
         <string>@LGTM_CLIENT_BIN@</string>
         <string>run</string>
+        <string>--wait-for-join</string>
     </array>
     <key>EnvironmentVariables</key>
     <dict>

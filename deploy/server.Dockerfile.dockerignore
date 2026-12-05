@@ -9,4 +9,5 @@
 !deploy/install-client.sh
 !deploy/lgtm-client.service
 !deploy/dev.lgtmstudio.client.plist
+!deploy/act.sha256
 **/*_test.go

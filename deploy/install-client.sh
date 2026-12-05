@@ -153,31 +153,49 @@ client_platform() {
     esac
 }
 
-# The installed client finds its pinned runner beside its own program.
-install_act() {
-    local version=0.2.82 arch digest checksum archive
-    if [[ -x $act_bin && $(ACT_DISABLE_VERSION_CHECK=1 "$act_bin" --version 2>/dev/null) == "act version $version" ]]; then
+# A served installer takes the pinned runner from the server that served it, never from GitHub. The
+# server's image fetched it with the pins of deploy/act.sha256, and the installer checks it against
+# the checksum it carries.
+install_served_act() {
+    local sum
+    if [[ -f $act_bin && -x $act_bin ]] && sum=$(sha256_of "$act_bin") &&
+        [[ " $served_sha256 " == *" lgtm-act-$platform=$sum "* ]]; then
         return 0
     fi
+    tmp_act_bin=$(mktemp -- "${act_bin}.XXXXXX") ||
+        fail 'A temporary file for the Actions runner could not be created.'
+    download "lgtm-act-$platform" "$tmp_act_bin"
+    chmod 0755 -- "$tmp_act_bin" &&
+        replace_file "$tmp_act_bin" "$act_bin" || fail 'The Actions runner could not be installed.'
+    tmp_act_bin=''
+}
+
+# The installed client finds its pinned runner beside its own program. deploy/act.sha256 pins the
+# release archive of each platform in the layout of sha256sum, and the server's image reads the same
+# file (deploy/server.Dockerfile).
+install_act() {
+    local arch digest='' path='' sum name checksum archive version
     arch=$(uname -m) || fail 'The processor for the Actions runner could not be identified.'
     case $arch in
         amd64) arch=x86_64 ;;
         aarch64) arch=arm64 ;;
     esac
-    case "$os/$arch" in
-        Linux/x86_64) digest=76645c0bbe4bb69a8f0ba3caefa681b2f4c04babd4679c67861af9a276a3561f ;;
-        Linux/arm64) digest=ebf375e700f6f2c139fe3c5508af2ec85032a75e7d29f6a388a58c0fab76e951 ;;
-        Darwin/x86_64) digest=cdfcc8b15c55f936287626e13c8b31fa576257133b6595642cda9b32fa3b17b6 ;;
-        Darwin/arm64) digest=c4cc7d34f497eb15f51f8f6e1d25571e18b4909ceceb40933f4a26a8e7293cfb ;;
-        *) fail 'The Actions runner is unavailable for this processor.' ;;
-    esac
     archive=act_${os}_${arch}.tar.gz
+    while read -r sum name; do
+        if [[ $name == v*/"$archive" && $sum =~ ^[0-9a-f]{64}$ ]]; then digest=$sum path=$name; fi
+    done <"$repo/deploy/act.sha256" || fail 'The pins of the Actions runner could not be read.'
+    [[ -n $digest ]] || fail 'The Actions runner is unavailable for this processor.'
+    version=${path%%/*}
+    version=${version#v}
+    if [[ -x $act_bin && $(ACT_DISABLE_VERSION_CHECK=1 "$act_bin" --version 2>/dev/null) == "act version $version" ]]; then
+        return 0
+    fi
     tmp_act_archive=$(mktemp -- "${act_bin}.archive.XXXXXX") ||
         fail 'A temporary file for the Actions runner archive could not be created.'
     tmp_act_bin=$(mktemp -- "${act_bin}.XXXXXX") ||
         fail 'A temporary file for the Actions runner could not be created.'
     curl --disable --silent --show-error --fail --location --max-time 120 \
-        --output "$tmp_act_archive" "https://github.com/nektos/act/releases/download/v$version/$archive" ||
+        --output "$tmp_act_archive" "https://github.com/nektos/act/releases/download/$path" ||
         fail 'The pinned Actions runner could not be downloaded.'
     if [[ $os == Darwin ]]; then
         checksum=$(shasum -a 256 <"$tmp_act_archive") || fail 'The Actions runner archive could not be checked.'
@@ -373,7 +391,7 @@ install_systemd_unit() {
         fail 'The systemd user service folder could not be created.'
     tmp_unit=$(mktemp -- "${unit_file}.XXXXXX" 2>/dev/null) ||
         fail 'A temporary systemd user service file could not be created.'
-    sed -e "s|^ExecStart=@LGTM_CLIENT_BIN@ run\$|ExecStart=$bin run|" \
+    sed -e "s|^ExecStart=@LGTM_CLIENT_BIN@ run --wait-for-join\$|ExecStart=$bin run --wait-for-join|" \
         -e "s|^Environment=LGTM_CLIENT_STATE_DIR=@LGTM_CLIENT_STATE_DIR@\$|Environment=LGTM_CLIENT_STATE_DIR=$state_dir|" \
         -e "s|^Environment=PATH=@LGTM_CLIENT_PATH@\$|Environment=PATH=$(service_path)|" \
         "$template" >"$tmp_unit" 2>/dev/null &&
@@ -642,7 +660,7 @@ main() {
             -o "$tmp_bin" ./src/client/cmd/lgtm-client >/dev/null 2>&1 &&
             version=$("$tmp_bin" version 2>/dev/null) || fail 'go build of lgtm-client failed.'
     fi
-    install_act
+    if [[ -n $server ]]; then install_served_act; else install_act; fi
 
     if (( joined )); then
         printf '%s\n' 'lgtm-client is already joined.'
@@ -671,7 +689,7 @@ main() {
     if [[ $os == Darwin ]]; then
         install_launch_agent
         if (( ! joined )) && [[ -n $server ]]; then
-            printf '%s\n' 'lgtm-client is installed as the launch agent dev.lgtmstudio.client; it connects after lgtm-client join.'
+            printf '%s\n' 'lgtm-client is installed as the launch agent dev.lgtmstudio.client and waits for lgtm-client join.'
             exit 0
         fi
         wait_for_launch_agent
@@ -683,7 +701,7 @@ main() {
     local status=0
     enable_linger || status=1
     if (( ! joined )) && [[ -n $server ]]; then
-        printf '%s\n' 'lgtm-client is installed as the user service lgtm-client.service; it connects after lgtm-client join.'
+        printf '%s\n' 'lgtm-client is installed as the user service lgtm-client.service and waits for lgtm-client join.'
         exit "$status"
     fi
     wait_for_service

@@ -1,9 +1,11 @@
 package clientinstall
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -25,12 +27,16 @@ func fillFolder(t *testing.T) string {
 	if err := os.WriteFile(filepath.Join(folder, ScriptSource), script, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range append(append([]string(nil), Programs...), Templates...) {
+	for _, name := range allNames() {
 		if err := os.WriteFile(filepath.Join(folder, name), []byte("stand-in "+name+"\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
 	return folder
+}
+
+func allNames() []string {
+	return append(append(append([]string(nil), Programs...), Runners...), Templates...)
 }
 
 func get(t *testing.T, handler http.Handler, method, path string) *http.Response {
@@ -42,10 +48,11 @@ func get(t *testing.T, handler http.Handler, method, path string) *http.Response
 
 func TestRoutesServeTheScriptAndTheProgramsItChecks(t *testing.T) {
 	folder := fillFolder(t)
-	installer, err := Load(folder)
+	installer, err := Load(folder, nil)
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
+	t.Cleanup(func() { _ = installer.Close() })
 	passed := 0
 	handler := installer.Wrap(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		passed++
@@ -73,11 +80,11 @@ func TestRoutesServeTheScriptAndTheProgramsItChecks(t *testing.T) {
 		name, sum, _ := strings.Cut(pair, "=")
 		carried[name] = sum
 	}
-	if len(carried) != len(Programs)+len(Templates) {
-		t.Errorf("script carries %d checksums, want %d", len(carried), len(Programs)+len(Templates))
+	if len(carried) != len(allNames()) {
+		t.Errorf("script carries %d checksums, want %d", len(carried), len(allNames()))
 	}
 
-	for _, name := range append(append([]string(nil), Programs...), Templates...) {
+	for _, name := range allNames() {
 		response := get(t, handler, http.MethodGet, Prefix+name)
 		content, _ := io.ReadAll(response.Body)
 		if response.StatusCode != http.StatusOK {
@@ -115,7 +122,7 @@ func TestLoadRefusesAnIncompleteFolder(t *testing.T) {
 		if err := os.Remove(filepath.Join(folder, missing)); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := Load(folder); err == nil || !strings.Contains(err.Error(), missing) {
+		if _, err := Load(folder, nil); err == nil || !strings.Contains(err.Error(), missing) {
 			t.Errorf("without %s: Load returned %v", missing, err)
 		}
 	}
@@ -123,7 +130,65 @@ func TestLoadRefusesAnIncompleteFolder(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(folder, ScriptSource), []byte("#!/usr/bin/env bash\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Load(folder); err == nil {
+	if _, err := Load(folder, nil); err == nil {
 		t.Errorf("an installer without its checksum line was accepted")
+	}
+}
+
+// The server serves the bytes it checked at start, and never a file that a link names (review
+// round 1 of issue 1661).
+func TestRoutesServeTheFilesOpenedAtStart(t *testing.T) {
+	folder := fillFolder(t)
+	elsewhere := filepath.Join(t.TempDir(), "secret")
+	if err := os.WriteFile(elsewhere, []byte("not for download\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	linked := Runners[0]
+	if err := os.Remove(filepath.Join(folder, linked)); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(elsewhere, filepath.Join(folder, linked)); err != nil {
+		t.Fatal(err)
+	}
+	var log bytes.Buffer
+	installer, err := Load(folder, slog.New(slog.NewTextHandler(&log, nil)))
+	if err != nil {
+		t.Fatalf("Load with a link: %v", err)
+	}
+	t.Cleanup(func() { _ = installer.Close() })
+	if lines := strings.Count(log.String(), "\n"); lines != 1 || !strings.Contains(log.String(), linked) {
+		t.Errorf("the start logged %q, want one line that names %s", log.String(), linked)
+	}
+	if response := get(t, installer, http.MethodGet, Prefix+linked); response.StatusCode != http.StatusNotFound {
+		t.Errorf("a linked file: status %d, want 404", response.StatusCode)
+	}
+	if script, _ := io.ReadAll(get(t, installer, http.MethodGet, Prefix+ScriptName).Body); strings.Contains(string(script), linked+"=") {
+		t.Errorf("the script carries a checksum for the linked file")
+	}
+
+	// A replacement after the start, by a new file or by a link, changes nothing that is served.
+	program := filepath.Join(folder, Programs[1])
+	original, _ := os.ReadFile(program)
+	sum, _ := installer.Sum(Programs[1])
+	replacement := program + ".new"
+	if err := os.WriteFile(replacement, []byte("replaced\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(replacement, program); err != nil {
+		t.Fatal(err)
+	}
+	content, _ := io.ReadAll(get(t, installer, http.MethodGet, Prefix+Programs[1]).Body)
+	if string(content) != string(original) {
+		t.Errorf("a file replaced after the start served %q", content)
+	}
+	if err := os.Remove(program); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(elsewhere, program); err != nil {
+		t.Fatal(err)
+	}
+	content, _ = io.ReadAll(get(t, installer, http.MethodGet, Prefix+Programs[1]).Body)
+	if got := sha256.Sum256(content); hex.EncodeToString(got[:]) != sum {
+		t.Errorf("a file replaced by a link after the start served %q", content)
 	}
 }

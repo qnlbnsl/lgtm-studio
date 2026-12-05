@@ -893,7 +893,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	// A machine without a checkout installs the client from the files that the image carries. They
 	// stay reachable while the website is off, as the machine link does (issue 1661).
 	if cfg.ClientDownloads != "" {
-		installer, err := clientinstall.Load(cfg.ClientDownloads)
+		installer, err := clientinstall.Load(cfg.ClientDownloads, log)
 		if err != nil {
 			return nil, []string{err.Error()}
 		}

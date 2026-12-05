@@ -9,6 +9,18 @@ FROM golang:1.26.11-alpine@sha256:ecb67f987aa1a57794c91d19ade7ae0209f2f0f5496aae
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN --mount=type=cache,target=/go/pkg/mod go mod download
+# The pinned Actions runner of each platform that the server hands out, from the release archives
+# that deploy/act.sha256 pins for deploy/install-client.sh too (issue 1661).
+COPY deploy/act.sha256 deploy/act.sha256
+RUN mkdir -p /out/client /tmp/act && cd /tmp/act && \
+    for pair in Linux_x86_64:linux-amd64 Linux_arm64:linux-arm64 Darwin_arm64:darwin-arm64; do \
+        pin=$(grep "/act_${pair%%:*}.tar.gz\$" /src/deploy/act.sha256) && path=${pin##* } && \
+        mkdir -p "${path%/*}" && \
+        wget -q -O "$path" "https://github.com/nektos/act/releases/download/$path" && \
+        printf '%s\n' "$pin" | sha256sum -c - && \
+        tar -xzOf "$path" act >"/out/client/lgtm-act-${pair#*:}" && \
+        chmod 0755 "/out/client/lgtm-act-${pair#*:}" || exit 1; \
+    done && rm -rf /tmp/act
 COPY . .
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
     CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldflags='-s -w' -o /out/lgtm-server ./src/server/cmd/lgtm-server

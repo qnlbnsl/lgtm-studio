@@ -671,7 +671,8 @@ function PairMachine({ s, d }: ScreenProps & { d: DialogState }) {
         <div>
           <b>{tx('service.pair_machine.run_this_command_there')}</b>
           {/* A sample server gives no address a client could reach, so the page shows an example. */}
-          <Command text={`lgtm-client join ${token?.address || 'https://workstation.lan:8787'} ${code}`} />
+          {/* The installer from the server writes the client there, which a shell's search path may lack. */}
+          <Command text={`${installer ? '~/.local/bin/lgtm-client' : 'lgtm-client'} join ${token?.address || 'https://workstation.lan:8787'} ${code}`} />
         </div>
       </li>
       <li class={step > 0 ? 'now' : ''}>

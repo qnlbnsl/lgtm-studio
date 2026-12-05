@@ -39,7 +39,7 @@ server_image_context_is_allow_listed() {
     local actual
     actual=$(sed -E '/^[[:space:]]*(#|$)/d' "$web_root/$dockerfile.dockerignore") || return 1
     # The client and its installer are built and copied into the image (issue 1661).
-    [[ $actual == $'*\n!go.mod\n!go.sum\n!src/server/**\n!src/contracts/gen/go/**\n!src/client/**\n!deploy/install-client.sh\n!deploy/lgtm-client.service\n!deploy/dev.lgtmstudio.client.plist\n**/*_test.go' ]]
+    [[ $actual == $'*\n!go.mod\n!go.sum\n!src/server/**\n!src/contracts/gen/go/**\n!src/client/**\n!deploy/install-client.sh\n!deploy/lgtm-client.service\n!deploy/dev.lgtmstudio.client.plist\n!deploy/act.sha256\n**/*_test.go' ]]
 }
 
 build_images() {
@@ -99,6 +99,9 @@ server_image_leaves_out_state() {
 server_image_files=$'usr/local/bin/lgtm-server
 usr/local/share/lgtm-client/dev.lgtmstudio.client.plist
 usr/local/share/lgtm-client/install-client.sh
+usr/local/share/lgtm-client/lgtm-act-darwin-arm64
+usr/local/share/lgtm-client/lgtm-act-linux-amd64
+usr/local/share/lgtm-client/lgtm-act-linux-arm64
 usr/local/share/lgtm-client/lgtm-client-darwin-arm64
 usr/local/share/lgtm-client/lgtm-client-linux-amd64
 usr/local/share/lgtm-client/lgtm-client-linux-arm64

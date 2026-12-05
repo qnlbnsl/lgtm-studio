@@ -7,6 +7,7 @@ trap 'rm -rf -- "$scratch"' EXIT
 
 # Load the provisioning function without joining a client or managing a service.
 source <(sed -n '/^install_act() {$/,/^}$/p' "$root/deploy/install-client.sh")
+repo=$root
 
 mkdir "$scratch/archive"
 cat >"$scratch/archive/act" <<'PROGRAM'

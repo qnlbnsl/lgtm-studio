@@ -10,11 +10,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -31,17 +33,27 @@ const ScriptSource = "install-client.sh"
 // asks for lgtm-client-<system>-<processor>.
 var Programs = []string{"lgtm-client-darwin-arm64", "lgtm-client-linux-amd64", "lgtm-client-linux-arm64"}
 
+// Runners names the pinned Actions runner of each platform, which the image fetched with the pins of
+// deploy/act.sha256. The installer asks for lgtm-act-<system>-<processor>.
+var Runners = []string{"lgtm-act-darwin-arm64", "lgtm-act-linux-amd64", "lgtm-act-linux-arm64"}
+
 // Templates names the service files that the installer fills in, as in a checkout's deploy folder.
 var Templates = []string{"dev.lgtmstudio.client.plist", "lgtm-client.service"}
 
 // marker is the one line of the installer that the server replaces with the checksums of the
-// files it hands out. A copy in a checkout keeps the line empty.
+// files it hands out. A copy in a checkout keeps it empty.
 const marker = "served_sha256=''\n"
 
+// served is one file that Load opened. Every request reads the same open file, so a later change
+// of the folder cannot pair the checksum in the installer with other bytes.
 type served struct {
-	path string
-	sum  string
+	file    *os.File
+	size    int64
+	modTime time.Time
+	sum     string
 }
+
+func (f served) content() *io.SectionReader { return io.NewSectionReader(f.file, 0, f.size) }
 
 // Installer serves the installer and the files it downloads from one folder.
 type Installer struct {
@@ -50,60 +62,103 @@ type Installer struct {
 	files   map[string]served
 }
 
-// Load reads the folder that the server's image fills. Every program, both templates and the
-// installer must be there, and the installer must hold its marker line once.
-func Load(folder string) (*Installer, error) {
+var errLink = errors.New("a symbolic link")
+
+// Load opens every file of the folder once, without following a link, and keeps them open for the
+// server's life. A file that is a symbolic link is not served, and log records one line that names
+// it. A missing or unreadable file, or an installer without its marker line, stops the start.
+func Load(folder string, log *slog.Logger) (*Installer, error) {
 	incomplete := func(name string) error {
 		return fmt.Errorf("LGTM_CLIENT_DOWNLOADS names a folder without a complete client installer: %s is missing or unreadable.", name)
 	}
-	installer := &Installer{files: make(map[string]served)}
-	names := append(append([]string(nil), Programs...), Templates...)
-	for _, name := range names {
-		path := filepath.Join(folder, name)
-		sum, err := fileSum(path)
-		if err != nil {
-			return nil, incomplete(name)
+	skip := func(name string) {
+		if log != nil {
+			log.Warn("client_download_link", "message", "A file of LGTM_CLIENT_DOWNLOADS is a symbolic link and is not served.", "file", name)
 		}
-		installer.files[name] = served{path: path, sum: sum}
 	}
-	source := filepath.Join(folder, ScriptSource)
-	info, err := os.Lstat(source)
-	if err != nil || !info.Mode().IsRegular() {
-		return nil, incomplete(ScriptSource)
+	installer := &Installer{files: make(map[string]served)}
+	opened := []*os.File{}
+	failed := func(err error) (*Installer, error) {
+		for _, file := range opened {
+			_ = file.Close()
+		}
+		return nil, err
 	}
-	script, err := os.ReadFile(source)
+	names := append(append(append([]string(nil), Programs...), Runners...), Templates...)
+	for _, name := range names {
+		file, err := openSnapshot(filepath.Join(folder, name))
+		if errors.Is(err, errLink) {
+			skip(name)
+			continue
+		}
+		if err != nil {
+			return failed(incomplete(name))
+		}
+		opened = append(opened, file.file)
+		installer.files[name] = file
+	}
+	source, err := openSnapshot(filepath.Join(folder, ScriptSource))
+	if errors.Is(err, errLink) {
+		skip(ScriptSource)
+		return installer, nil
+	}
 	if err != nil {
-		return nil, incomplete(ScriptSource)
+		return failed(incomplete(ScriptSource))
+	}
+	defer source.file.Close()
+	script, err := io.ReadAll(source.content())
+	if err != nil {
+		return failed(incomplete(ScriptSource))
 	}
 	if bytes.Count(script, []byte(marker)) != 1 || !bytes.HasPrefix(script, []byte("#!")) {
-		return nil, errors.New("LGTM_CLIENT_DOWNLOADS holds an install-client.sh without its one line for the checksums.")
+		return failed(errors.New("LGTM_CLIENT_DOWNLOADS holds an install-client.sh without its one line for the checksums."))
 	}
-	sort.Strings(names)
-	pairs := make([]string, 0, len(names))
-	for _, name := range names {
+	present := make([]string, 0, len(installer.files))
+	for name := range installer.files {
+		present = append(present, name)
+	}
+	sort.Strings(present)
+	pairs := make([]string, 0, len(present))
+	for _, name := range present {
 		pairs = append(pairs, name+"="+installer.files[name].sum)
 	}
 	line := "served_sha256='" + strings.Join(pairs, " ") + "'\n"
 	installer.script = bytes.Replace(script, []byte(marker), []byte(line), 1)
-	installer.modTime = info.ModTime()
+	installer.modTime = source.modTime
 	return installer, nil
 }
 
-func fileSum(path string) (string, error) {
-	info, err := os.Lstat(path)
-	if err != nil || !info.Mode().IsRegular() {
-		return "", errors.New("not a regular file")
+// openSnapshot opens a regular file without following a link and computes its SHA-256 from the
+// open file.
+func openSnapshot(path string) (served, error) {
+	file, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if errors.Is(err, syscall.ELOOP) {
+		return served{}, errLink
 	}
-	file, err := os.Open(path)
 	if err != nil {
-		return "", err
+		return served{}, err
 	}
-	defer file.Close()
+	info, err := file.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		_ = file.Close()
+		return served{}, errors.New("not a regular file")
+	}
+	snapshot := served{file: file, size: info.Size(), modTime: info.ModTime()}
 	hash := sha256.New()
-	if _, err := io.Copy(hash, file); err != nil {
-		return "", err
+	if _, err := io.Copy(hash, snapshot.content()); err != nil {
+		_ = file.Close()
+		return served{}, err
 	}
-	return hex.EncodeToString(hash.Sum(nil)), nil
+	snapshot.sum = hex.EncodeToString(hash.Sum(nil))
+	return snapshot, nil
+}
+
+// Close closes the files that Load opened.
+func (i *Installer) Close() error {
+	for _, file := range i.files {
+		_ = file.file.Close()
+	}
+	return nil
 }
 
 // Sum returns the SHA-256 of a file that the server hands out, as the installer carries it.
@@ -146,21 +201,14 @@ func (i *Installer) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	header.Set("Cache-Control", "no-cache")
 	header.Set("X-Content-Type-Options", "nosniff")
 	if name == ScriptName {
+		if i.script == nil {
+			http.NotFound(w, req)
+			return
+		}
 		header.Set("Content-Type", "text/plain; charset=utf-8")
 		http.ServeContent(w, req, name, i.modTime, bytes.NewReader(i.script))
 		return
 	}
-	opened, err := os.Open(file.path)
-	if err != nil {
-		http.Error(w, "The file is unavailable.", http.StatusInternalServerError)
-		return
-	}
-	defer opened.Close()
-	info, err := opened.Stat()
-	if err != nil {
-		http.Error(w, "The file is unavailable.", http.StatusInternalServerError)
-		return
-	}
 	header.Set("Content-Type", "application/octet-stream")
-	http.ServeContent(w, req, name, info.ModTime(), opened)
+	http.ServeContent(w, req, name, file.modTime, file.content())
 }
