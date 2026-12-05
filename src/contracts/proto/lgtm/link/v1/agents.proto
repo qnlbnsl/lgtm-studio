@@ -260,6 +260,8 @@ message AgentTerminalReport {
   uint64 writer_fence = 5;
   // What the program is doing.
   AgentTerminalState state = 6;
+  // The text of the dialog in the waiting state, up to 2048 bytes.
+  string dialog_text = 7;
 }
 
 // AgentTerminalState is the observed state of the native program in an interactive keeper. The
@@ -276,6 +278,8 @@ enum AgentTerminalState {
   // The program exited. AgentEnded follows unless a give-back resumes the session in the ACP
   // adapter.
   AGENT_TERMINAL_STATE_EXITED = 4;
+  // The program displays a dialog that needs an answer in the terminal.
+  AGENT_TERMINAL_STATE_WAITING = 5;
 }
 
 // AgentToolSet is the set of LGTM Studio's tools that a start offers.

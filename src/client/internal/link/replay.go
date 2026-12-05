@@ -467,7 +467,9 @@ func validAgentReport(event *linkv1.Event) bool {
 		return terminal != nil && validAgentIdentity(terminal.GetAgentId(), terminal.GetStartId(), terminal.GetRunId()) &&
 			validCommandID(terminal.GetTerminalId()) && terminal.GetWriterFence() != 0 && terminal.GetWriterFence() <= 1<<63-1 &&
 			terminal.GetState() >= linkv1.AgentTerminalState_AGENT_TERMINAL_STATE_READY &&
-			terminal.GetState() <= linkv1.AgentTerminalState_AGENT_TERMINAL_STATE_EXITED
+			terminal.GetState() <= linkv1.AgentTerminalState_AGENT_TERMINAL_STATE_WAITING &&
+			(terminal.GetState() == linkv1.AgentTerminalState_AGENT_TERMINAL_STATE_WAITING) == (terminal.GetDialogText() != "") &&
+			validReportString(terminal.GetDialogText(), terminalDialogLimit)
 	case *linkv1.Event_MessageDelivered:
 		if report == nil {
 			return false
