@@ -1,6 +1,7 @@
 // The harnesses of a real workspace: what each machine found, and what each harness described about itself.
 // Every harness is shown the same way. The server sends one choice record for each machine and harness pair.
 import { HarnessDescriptionFailure, type HarnessChoice, type HarnessOption } from '@lgtm/api/agents';
+import { FailedClientRequestKind } from '@lgtm/api/clients';
 import { LevelMode } from '@lgtm/api/agent_files';
 import { HarnessInstallState, type ReadOwnSettingsResponse } from '@lgtm/api/harness_settings';
 import { useEffect, useRef, useState } from 'preact/hooks';
@@ -104,12 +105,71 @@ export function agentRunsLine(s: State, agent: Agent): string {
   ].filter(Boolean).join(' · ');
 }
 
-function scanAll(s: State): void {
+const scans = new WeakMap<server.SessionScope, Map<string, () => void>>();
+
+function scanInventory(scope: server.SessionScope, machine: Machine) {
+  const record = currentMachine(scope, machine.id);
+  return new Map(record?.harnessesScanned
+    ? record.harnesses.map(({ harness, version, path }) => [harness, { version, path }] as const)
+    : Object.entries(machine.harnesses ?? {}).map(([harness, version]) => [harness, { version: version ?? undefined, path: undefined }] as const));
+}
+
+/** Reports the changes published for a machine after a scan is requested. */
+export async function rescanHarnesses(machine: Machine): Promise<void> {
   const scope = server.captureSession();
-  if (!scope) return;
-  for (const machine of s.machines) {
-    if (machine.status !== 'online') continue;
-    void server.scanClientHarnesses(scope, machine.id).catch((e) => { if (scope.isCurrent()) act.toast(server.reason(e), 'error'); });
+  if (!scope || machine.status !== 'online') return;
+  const pending = scans.get(scope) ?? new Map<string, () => void>();
+  scans.set(scope, pending);
+  pending.get(machine.id)?.();
+  const before = scanInventory(scope, machine);
+  const priorFailures = new Set(machine.failedRequests?.map(({ id }) => id));
+  let queued = false;
+  const stop = () => {
+    unwatch();
+    clearTimeout(timer);
+    scope.signal.removeEventListener('abort', stop);
+    pending.delete(machine.id);
+  };
+  const report = () => {
+    if (!queued || !scope.isCurrent() || !server.machineWatchReady(scope)) return;
+    const later = store.state.machines.find(({ id }) => id === machine.id);
+    if (!later || later.status !== 'online' || later.failedRequests?.some(({ id, kind }) =>
+      kind === FailedClientRequestKind.SCAN_HARNESSES && !priorFailures.has(id))) {
+      stop();
+      return;
+    }
+    const after = scanInventory(scope, later);
+    const changes: string[] = [];
+    for (const harness of ordered([...before.keys(), ...after.keys()])) {
+      const old = before.get(harness);
+      const latest = after.get(harness);
+      const name = harnessName(harness);
+      if (!latest) changes.push(`Removed ${name}.`);
+      else if (!old) changes.push(`Added ${[name, latest.version].filter(Boolean).join(' ')}.`);
+      else {
+        if (old.version !== latest.version) changes.push(`${name} ${old.version ?? 'unknown'} → ${latest.version ?? 'unknown'}.`);
+        if (old.path !== latest.path) changes.push(`${name} installation location changed.`);
+      }
+    }
+    if (!changes.length) return;
+    stop();
+    act.toast(`${later.name}: ${changes.join(' ')}`);
+  };
+  const unwatch = server.observeWatchUpdates(scope, report);
+  // The command is queued for up to two minutes. The feed does not identify an unchanged scan.
+  const timer = setTimeout(stop, 120_000);
+  pending.set(machine.id, stop);
+  scope.signal.addEventListener('abort', stop, { once: true });
+  try {
+    await server.scanClientHarnesses(scope, machine.id);
+    if (!scope.isCurrent() || pending.get(machine.id) !== stop) return;
+    queued = true;
+    act.toast(`Scan requested for ${machine.name}.`);
+    report();
+  } catch (error) {
+    if (pending.get(machine.id) !== stop) return;
+    stop();
+    if (scope.isCurrent()) act.toast(server.reason(error), 'error');
   }
 }
 
@@ -187,7 +247,7 @@ export function RealHarnesses({ s }: { s: State }) {
       <div class="page-head">
         <h1 class="page-title">{t('service.harnesses.harnesses')}</h1>
         <span class="grow" />
-        <button type="button" class="btn" disabled={!online} onClick={() => scanAll(s)}>
+        <button type="button" class="btn" disabled={!online} onClick={() => { for (const machine of s.machines) void rescanHarnesses(machine); }}>
           <Icon name="refresh-cw" size={14} />
           {t('service.machines.scan_harnesses_again')}
         </button>

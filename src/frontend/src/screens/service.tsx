@@ -49,7 +49,7 @@ import type { Agent, DialogState, Harness, HarnessRecipe, Id, JoiningClient, Loo
 import type { SignInCheck } from '../live/signin';
 import type * as liveSettings from '../live/project-settings';
 import { t as tx } from '../texts';
-import { harnessName, machineHarnessLine, machineHarnesses } from '../harnesses';
+import { harnessName, machineHarnessLine, machineHarnesses, rescanHarnesses } from '../harnesses';
 import { ModelsOfWork } from '../models';
 import * as settings from '../server/settings';
 import * as notify from '../server/notifications';
@@ -532,7 +532,7 @@ export function Machines({ s }: ScreenProps) {
               <Menu class="icon-btn sm" label={tx('service.machines.actions_for_name', { name: m.name })} align="end" width={230} trigger={<Icon name="ellipsis" size={15} />} items={[
                 { label: tx('service.machines.rename'), icon: 'pencil', onSelect: () => rename(m) },
                 { label: tx('service.machines.scan_harnesses_again'), icon: 'scan-search', disabled: off || live.on && mocks.busy('read-machines'), why: off ? `${m.name} is offline.` : null,
-                  onSelect: () => live.on ? mocks.loadMachines() : machineAction(server.captureSession(), (scope) => server.scanClientHarnesses(scope, m.id), s.server.repositoryMode ? undefined : () => act.toast(`Scanned ${m.name}. Nothing changed.`)) },
+                  onSelect: () => live.on ? mocks.loadMachines() : rescanHarnesses(m) },
                 runsAgents(m) && { label: tx('service.machines.add_repository'), icon: 'folder-git-2', disabled: off, why: off ? `${m.name} is offline.` : null, onSelect: () => act.openDialog({ type: 'add-repository', machine: m.id }) },
                 off && !s.server.repositoryMode && { label: tx('service.machines.try_to_reconnect'), icon: 'refresh-cw', onSelect: () => { if (act.refused()) return; act.toast(`Calling ${m.name}…`); machineAction(server.captureSession(), (scope) => server.reconnectClient(scope, m.id)); } },
                 { sep: true },
@@ -3807,8 +3807,9 @@ export function ProjectSettings({ s, project: p, page }: { s: State; project: Pr
           </tbody>
         </table>
       </div>
-      {!live.on && <div class="svc-assign-all row">
-        <select id="ps-all" class="select" aria-label={tx('service.project_settings.a_model_for_every_kind_of')} value={allModel} onChange={(e) => setAllModel(e.currentTarget.value)}>
+      {!live.on && <div class="svc-assign-all row" style={{ flexWrap: 'wrap' }}>
+        <label class="label" for="ps-all">{tx('service.project_settings.a_model_for_every_kind_of')}</label>
+        <select id="ps-all" class="select" value={allModel} onChange={(e) => setAllModel(e.currentTarget.value)}>
           {Object.entries(HARNESSES).filter(([id]) => signed.has(id)).map(([id, x]) => <optgroup label={x.name}>{x.models.map((mo) => <option value={mo}>{mo}</option>)}</optgroup>)}
         </select>
         <button type="button" class="btn sm" onClick={applyAll}>{tx('service.project_settings.use_for_plan_build_review_and')}</button>

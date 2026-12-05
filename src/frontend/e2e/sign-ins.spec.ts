@@ -311,7 +311,7 @@ signInTest('New project chooses the preferred sign-in, and a refused start names
   await page.evaluate((opener) => (window as unknown as { lgtm: { act: { openDialog(d: object): void } } }).lgtm.act.openDialog(opener), { type: 'new-project', machine: desk.id, repo: repository.id });
   const dialog = page.getByRole('dialog', { name: 'New project', ...exact });
   await dialog.getByRole('textbox', { name: 'Goal', ...exact }).fill('Start with the spare sign-in.');
-  const account = dialog.getByRole('button', { name: 'Account', ...exact });
+  const account = dialog.getByRole('button', { name: /\(Account\)$/ });
   await expect(account, 'The preferred sign-in on the machine is chosen.').toHaveText('Max');
   await account.click();
   // A sign-in that is signed out on the machine is not offered.

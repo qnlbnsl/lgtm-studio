@@ -3,7 +3,7 @@ import { live as liveMode, refuse } from './lib';
 // Shared parts: avatars, menus, dialogs, the request block, the thread and the composer.
 // These are built by hand, because the mock has no build step and so no component library.
 import type { ComponentChildren, ComponentType, HTMLAttributes, VNode } from 'preact';
-import { useState, useEffect, useLayoutEffect, useMemo, useRef } from 'preact/hooks';
+import { useState, useEffect, useId, useLayoutEffect, useMemo, useRef } from 'preact/hooks';
 import {
   Icon, cx, ago, clock, useNow, useStore, update, go, href, useKey, HOUR, clamp, plural, isMac, uid, cameFrom,
 } from './lib';
@@ -257,6 +257,9 @@ export function Menu({ trigger, items, align = 'start', side = 'bottom', class: 
   const [active, setActive] = useState<string | number | null>(null);
   const keyboardSelection = useRef(false);
   const btn = useRef<HTMLButtonElement>(null); const menu = useRef<HTMLDivElement>(null);
+  const id = useId();
+  // A value picker is named by the shown value followed by the name of the setting.
+  const namedByValue = !!label && cls?.split(/\s+/).includes('pick');
   const list = typeof items === 'function' ? (open ? items() : []) : items;
   const activeIndex = list.findIndex((it, i) => (it.id ?? i) === active);
   const place = () => {
@@ -316,9 +319,11 @@ export function Menu({ trigger, items, align = 'start', side = 'bottom', class: 
     return () => { removeEventListener('pointerdown', away, true); removeEventListener('keydown', key, true); removeEventListener('resize', place); };
   }, [open]);
   return <>
-    <button ref={btn} type="button" class={cls} aria-haspopup="menu" aria-expanded={open} aria-label={label} data-tip={!open && tip ? tip : undefined} disabled={disabled} onClick={(e) => { e.stopPropagation(); setOpen(!open); }}>
+    <button ref={btn} type="button" class={cls} aria-haspopup="menu" aria-expanded={open} id={namedByValue ? id : undefined} aria-label={namedByValue ? undefined : label}
+      aria-labelledby={namedByValue ? id + ' ' + id + '-label' : undefined} data-label={namedByValue ? label : undefined} data-tip={!open && tip ? tip : undefined} disabled={disabled} onClick={(e) => { e.stopPropagation(); setOpen(!open); }}>
       {trigger}
     </button>
+    {namedByValue && <span id={id + '-label'} hidden>({label})</span>}
     {open && <div ref={menu} class="menu" role="menu" tabIndex={-1} style={{ left: (pos?.left ?? -9999) + 'px', top: (pos?.top ?? -9999) + 'px', width: width ? width + 'px' : null }} onClick={(e) => e.stopPropagation()}>
       {header}
       {list.map((it, i) => it.sep ? <div class="menu-sep" key={it.id ?? i} />
@@ -1113,19 +1118,29 @@ function SentPicture({ f }: { f: SentAttachment }) {
   const [read, setRead] = useState<{ id: Id | undefined; url: string } | null>(null);
   const url = f.url ?? (read && read.id === f.id ? read.url : null);
   const box = useRef<HTMLAnchorElement>(null);
-  useEffect(() => {
+  const loader = useRef(f.read);
+  loader.current = f.read;
+  const canRead = !!f.read;
+  useLayoutEffect(() => {
     const el = box.current;
-    if (url || !f.read || !el) return;
-    let shown = true;
-    const load = f.read;
+    if (url || !canRead || !el) return;
+    let mounted = true;
+    let reading = false;
     const seen = new IntersectionObserver((entries) => {
-      if (!entries.some((e) => e.isIntersecting)) return;
-      seen.disconnect();
-      load().then((u) => { if (shown) setRead({ id: f.id, url: u }); }, () => {});
+      if (!entries.some((e) => e.isIntersecting) || reading || !mounted) return;
+      const load = loader.current;
+      if (!load) return;
+      reading = true;
+      // Keep observing after a failed read so a later visit can read the picture again.
+      void load().then((u) => {
+        if (!mounted) return;
+        seen.disconnect();
+        setRead({ id: f.id, url: u });
+      }, () => { reading = false; });
     });
     seen.observe(el);
-    return () => { shown = false; seen.disconnect(); };
-  }, [f.id, url]);
+    return () => { mounted = false; seen.disconnect(); };
+  }, [f.id, url, canRead]);
   return <a ref={box} class="att-pic" href={url ?? undefined} target="_blank" rel="noopener" title={f.name} style={url ? undefined : 'width:64px;height:64px'}>
     {url && <img src={url} alt={f.name} />}
   </a>;
