@@ -185,3 +185,76 @@ func (f interactiveActionsFixture) closeCommandIDs(t *testing.T, lead reportLead
 	}
 	return commands, ids
 }
+
+// TestClosingProgramErrorsAfterThreeStops checks the second review's finding 4: a closing start
+// whose release never arrives gets three stops, and after the deadline of the third the change
+// errors with its cause, keeps the writer fence and sends nothing more. The start stays the agent's
+// start, and its later release ends the agent without a replacement.
+func TestClosingProgramErrorsAfterThreeStops(t *testing.T) {
+	f, client, native, start := newChangedInteractiveAgent(t)
+	if _, err := callAction(t, f.actionsFixture, client.ChangeAgentRunMode,
+		&webv1.ChangeAgentRunModeRequest{AgentId: native.agent, RunMode: modeACP}, actionKey(t)); err != nil {
+		t.Fatal(err)
+	}
+	idleClose(t, f, native, start.GetWriterFence(), linkv1.IdleCloseOutcome_IDLE_CLOSE_OUTCOME_CLOSING)
+	deadline := storetest.Scalar[time.Time](t, f.observer, "SELECT handoff_release_by FROM agents WHERE id = $1", native.agent)
+	fence := storetest.Scalar[int64](t, f.observer, "SELECT writer_fence FROM agents WHERE id = $1", native.agent)
+	stops := func() int {
+		count := 0
+		for _, command := range f.agentCommands(t, native, link.CommandStopAgent) {
+			if command.GetStopAgent().GetStartId() == native.start {
+				count++
+			}
+		}
+		return count
+	}
+	for i := 1; i <= 3; i++ {
+		requireRecordsWrite(t, f.service.Sweep(t.Context(), deadline.Add(time.Duration(i)*10*time.Minute)), "The sweep failed.")
+		if got := stops(); got != i {
+			t.Fatalf("After sweep %d the closing start had %d stops.", i, got)
+		}
+		f.requireMode(t, native, changeChanging, modeInteractive, "")
+	}
+	requireRecordsWrite(t, f.service.Sweep(t.Context(), deadline.Add(40*time.Minute)), "The sweep after the last deadline failed.")
+	f.requireMode(t, native, changeFailed, modeInteractive, "The earlier program did not confirm its release.")
+	requireRecordsWrite(t, f.service.Sweep(t.Context(), deadline.Add(80*time.Minute)), "A later sweep failed.")
+	if got := stops(); got != 3 {
+		t.Fatalf("The closing start had %d stops after the limit, want 3.", got)
+	}
+	if got := storetest.Scalar[int64](t, f.observer, "SELECT writer_fence FROM agents WHERE id = $1", native.agent); got != fence {
+		t.Fatalf("The writer fence moved from %d to %d.", fence, got)
+	}
+	f.apply(t, native.machine, func(ctx context.Context, tx *store.Tx) error {
+		return f.service.ApplyAgentEnded(ctx, tx, native.machine, native.ended(native.run, linkv1.AgentReportReason_AGENT_REPORT_REASON_STOPPED))
+	})
+	if len(f.resumeStarts(t, native.machine)) != 1 {
+		t.Fatal("The late release of an errored change started a replacement.")
+	}
+	// The server did not ask for this end any more, so it is an ordinary end of the agent.
+	if state := storetest.Scalar[string](t, f.observer, "SELECT state FROM agents WHERE id = $1", native.agent); state != "stopped" && state != "failed" {
+		t.Fatalf("The late release left the agent %s, want it ended.", state)
+	}
+}
+
+// TestNotIdleAfterClosingKeepsTheProgram checks the server's half of finding 3 and the cause of
+// finding 2: a keeper that reports NOT_IDLE after CLOSING keeps the program in the interactive mode,
+// the change errors with the keeper's cause, and no deadline stays behind.
+func TestNotIdleAfterClosingKeepsTheProgram(t *testing.T) {
+	f, client, native, start := newChangedInteractiveAgent(t)
+	if _, err := callAction(t, f.actionsFixture, client.ChangeAgentRunMode,
+		&webv1.ChangeAgentRunModeRequest{AgentId: native.agent, RunMode: modeACP}, actionKey(t)); err != nil {
+		t.Fatal(err)
+	}
+	idleClose(t, f, native, start.GetWriterFence(), linkv1.IdleCloseOutcome_IDLE_CLOSE_OUTCOME_CLOSING)
+	const cause = "The machine could not save the decision to keep the checkout."
+	f.apply(t, native.machine, func(ctx context.Context, tx *store.Tx) error {
+		return f.service.ApplyAgentIdleClose(ctx, tx, native.machine, &linkv1.AgentIdleClose{
+			AgentId: native.agent, StartId: native.start, RunId: native.run, WriterFence: start.GetWriterFence(),
+			Outcome: linkv1.IdleCloseOutcome_IDLE_CLOSE_OUTCOME_NOT_IDLE, Cause: cause,
+		})
+	})
+	f.requireMode(t, native, changeFailed, modeInteractive, cause)
+	if storetest.Scalar[bool](t, f.observer, "SELECT handoff_release_start IS NOT NULL FROM agents WHERE id = $1", native.agent) {
+		t.Fatal("The deadline of the release stayed after NOT_IDLE.")
+	}
+}

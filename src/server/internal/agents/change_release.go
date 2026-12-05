@@ -18,7 +18,7 @@ import (
 // markClosing records that the program of the start closes, with the deadline of its release.
 func (s *Service) markClosing(ctx context.Context, tx *store.Tx, id, startID string) error {
 	_, err := tx.Exec(ctx, `
-UPDATE agents SET handoff_stop_id = NULL, handoff_release_start = $2,
+UPDATE agents SET handoff_stop_id = NULL, handoff_release_start = $2, handoff_release_stops = 0,
     handoff_release_by = transaction_timestamp() + $3::bigint * interval '1 microsecond'
 WHERE id = $1`, id, startID, s.limits.Stop.Microseconds())
 	return err
@@ -40,22 +40,41 @@ SELECT machine_id FROM agents
 WHERE handoff_mode IS NOT NULL AND NOT writer_closed AND start_id = handoff_release_start
     AND handoff_release_by <= COALESCE($1::timestamptz, statement_timestamp())`
 
-// sweepClosingChanges sends each closing start past its deadline a stop that keeps its checkout,
-// and sets the next deadline.
+// changeReleaseStops is how many stops a change sends its closing start. Item X4, second review.
+const changeReleaseStops = 3
+
+// sweepClosingChanges sends each closing start past its deadline a stop that keeps its checkout, and
+// sets the next deadline. After the deadline of the last stop, the change errors with
+// causeReleaseUnconfirmed and sends nothing more. The writer fence stays, and the start stays the
+// agent's start, so its release is applied whenever the client reports it.
 func (s *Service) sweepClosingChanges(ctx context.Context, tx *store.Tx, machineID string, checkedAt time.Time) error {
 	rows, err := tx.Query(ctx, `
-SELECT id, start_id FROM agents
+SELECT id, start_id, handoff_release_stops FROM agents
 WHERE machine_id = $1 AND handoff_mode IS NOT NULL AND NOT writer_closed AND start_id = handoff_release_start
     AND handoff_release_by <= $2
 ORDER BY id`, machineID, checkedAt)
 	if err != nil {
 		return err
 	}
-	overdue, err := pgx.CollectRows(rows, pgx.RowToStructByPos[stopTarget])
+	type closing struct {
+		AgentID, StartID string
+		Stops            int
+	}
+	overdue, err := pgx.CollectRows(rows, pgx.RowToStructByPos[closing])
 	if err != nil {
 		return err
 	}
 	for _, lead := range overdue {
+		if lead.Stops >= changeReleaseStops {
+			c, err := readModeState(ctx, tx, lead.AgentID)
+			if err != nil {
+				return err
+			}
+			if err := s.failChange(ctx, tx, machineID, lead.AgentID, c, causeReleaseUnconfirmed); err != nil {
+				return err
+			}
+			continue
+		}
 		commandID, err := s.commands.EnqueueCommand(ctx, tx, machineID, &linkv1.Command{
 			Action: &linkv1.Command_StopAgent{StopAgent: &linkv1.StopAgent{AgentId: lead.AgentID, StartId: lead.StartID, KeepCheckout: true}},
 		}, s.limits.Stop)
@@ -63,7 +82,8 @@ ORDER BY id`, machineID, checkedAt)
 			return err
 		}
 		if _, err := tx.Exec(ctx, `
-UPDATE agents SET handoff_stop_id = $2, handoff_release_by = $3::timestamptz + $4::bigint * interval '1 microsecond'
+UPDATE agents SET handoff_stop_id = $2, handoff_release_stops = handoff_release_stops + 1,
+    handoff_release_by = $3::timestamptz + $4::bigint * interval '1 microsecond'
 WHERE id = $1`, lead.AgentID, commandID, checkedAt, s.limits.Stop.Microseconds()); err != nil {
 			return err
 		}
