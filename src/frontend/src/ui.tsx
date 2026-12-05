@@ -1126,20 +1126,33 @@ function SentPicture({ f }: { f: SentAttachment }) {
     if (url || !canRead || !el) return;
     let mounted = true;
     let reading = false;
+    let failures = 0;
+    let retry: ReturnType<typeof setTimeout> | undefined;
     const seen = new IntersectionObserver((entries) => {
       if (!entries.some((e) => e.isIntersecting) || reading || !mounted) return;
       const load = loader.current;
       if (!load) return;
       reading = true;
-      // Keep observing after a failed read so a later visit can read the picture again.
       void load().then((u) => {
         if (!mounted) return;
         seen.disconnect();
         setRead({ id: f.id, url: u });
-      }, () => { reading = false; });
+      }, () => {
+        if (!mounted) return;
+        failures += 1;
+        // After five timed retries the picture stays observed, so only its next visit reads it again.
+        if (failures > 5) { reading = false; return; }
+        // Observing again checks visibility even if the picture has stayed in view.
+        // The waits are 1, 2, 4, 8 and 16 seconds.
+        seen.unobserve(el);
+        retry = setTimeout(() => {
+          reading = false;
+          seen.observe(el);
+        }, 500 * 2 ** failures);
+      });
     });
     seen.observe(el);
-    return () => { mounted = false; seen.disconnect(); };
+    return () => { mounted = false; clearTimeout(retry); seen.disconnect(); };
   }, [f.id, url, canRead]);
   return <a ref={box} class="att-pic" href={url ?? undefined} target="_blank" rel="noopener" title={f.name} style={url ? undefined : 'width:64px;height:64px'}>
     {url && <img src={url} alt={f.name} />}

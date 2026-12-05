@@ -255,7 +255,7 @@ filesTest('the thread shows pictures and files, reads a picture when it comes in
   await tab.close();
 });
 
-filesTest('a picture with a failed read can load when it comes into view again', async ({ page, peer }) => {
+filesTest('a picture that stays in view retries after a failed read', async ({ page, peer }) => {
   const shot: Stored = { id: 'late-shot', name: 'late.png', size: BigInt(pixel.length), mediaType: 'image/png', kind: AttachmentKind.IMAGE };
   const message: Item = { ...text(3n, 2n, ThreadItemKind.USER, ''), attachments: [shot] };
   const later = Array.from({ length: 30 }, (_, i) =>
@@ -268,10 +268,8 @@ filesTest('a picture with a failed read can load when it comes into view again',
   await (await failure).finished();
   await expect(picture.locator('img')).toHaveCount(0);
 
-  await region(page).getByText('Answer line 30', { exact: false }).first().scrollIntoViewIfNeeded();
-  await expect(picture).not.toBeInViewport();
-  await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+  await expect(picture).toBeInViewport();
   peer.stored.set(shot.id!, { bytes: pixel, mediaType: 'image/png' });
-  await picture.scrollIntoViewIfNeeded();
   await expect(picture.locator('img')).toHaveAttribute('src', /^blob:/);
+  await expect(picture).toBeInViewport();
 });
