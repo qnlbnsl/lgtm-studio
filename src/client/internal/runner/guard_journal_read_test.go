@@ -52,3 +52,34 @@ func TestGuardJournalReadDuringReplace(t *testing.T) {
 			failures, reads, writes, first)
 	}
 }
+
+// TestGuardJournalReadAfterManyReplacements is issue 1903: on a loaded host, newer records can
+// replace the journal between the open and the check of many reads in a row. Each such read opens
+// the name again, and the read returns the record that the name holds when the replacements stop.
+func TestGuardJournalReadAfterManyReplacements(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "start.json")
+	record := guardJournal{Phase: guardPendingLaunch, CheckoutPath: "/checkout", Device: 1, Inode: 1}
+	if writeGuardJournal(path, record) != nil {
+		t.Fatal("could not write the first journal record")
+	}
+	const replacements = 30
+	opens := 0
+	guardFileOpened = func(opened string) {
+		if opened != path || opens >= replacements {
+			return
+		}
+		opens++
+		record.Inode++
+		if writeGuardJournal(path, record) != nil {
+			t.Error("could not replace the journal")
+		}
+	}
+	t.Cleanup(func() { guardFileOpened = nil })
+	read, err := readGuardJournal(path)
+	if err != nil {
+		t.Fatalf("the read failed after %d replacements between its opens and their checks: %v", opens, err)
+	}
+	if read.Inode != record.Inode {
+		t.Fatalf("the read returned the record with inode %d, want the newest record with inode %d", read.Inode, record.Inode)
+	}
+}
