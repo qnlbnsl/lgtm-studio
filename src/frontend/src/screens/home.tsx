@@ -380,7 +380,7 @@ export function ProjectTable({ s, projects, showRepo = true }: { s: State; proje
         <td><StateWord status={st} /></td>
         <td class="muted truncate" style="max-width:260px">{p.archived ? '—' : real ? leadActivity(lead, now) : (lead.activity || agentStatus(s, lead).word)}</td>
         <td class="num muted">{p.archived ? '—' : tx('home.project_table.working_of_ags', { working, ags: ags.length })}</td>
-        <td class="muted">{machineOf(s, p.machine)?.name ?? server.removedMachineName(p.machine)}</td>
+        <td class="muted">{machineOf(s, p.machine)?.name ?? record?.removedMachineName}</td>
         <td class="mono muted">{real && p.branch ? <button type="button" class="link mono" aria-label={tx('repositories.code.code_of_name', { name: p.name })}
           onClick={(e) => { e.stopPropagation(); act.openDialog({ type: 'project-code', project: p.id }); }}>{p.branch}</button> : p.branch}</td>
         <td style="text-align:right">

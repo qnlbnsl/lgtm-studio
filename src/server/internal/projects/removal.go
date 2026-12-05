@@ -39,7 +39,7 @@ FOR UPDATE`, machineID)
 	if err := failMachineSetups(ctx, tx, machineID); err != nil {
 		return err
 	}
-	if err := archiveMachineRepositoryProjects(ctx, tx, machineID); err != nil {
+	if err := recordMachineProjectRemoval(ctx, tx, machineID); err != nil {
 		return err
 	}
 	if len(repositoryIDs) == 0 {
@@ -82,25 +82,21 @@ WHERE machine_id = $1 AND (state = 'cloning' OR failure = 'unknown')`, machineID
 	return tx.RecordOnce(store.ChangeRef{Topic: "repositories", Key: repositoryRefreshKey, Change: store.Saved})
 }
 
-// archiveMachineRepositoryProjects archives the repository projects whose main checkout was on the
-// removed machine. Their agents fail with "machine removed" and cannot run again, and the
-// repository can then be set up, or given an agent, on another machine.
-func archiveMachineRepositoryProjects(ctx context.Context, tx *store.Tx, machineID string) error {
-	rows, err := tx.Query(ctx, `
-UPDATE projects SET archived = true
-WHERE machine_id = $1 AND kind = 'repository' AND NOT archived
-RETURNING id`, machineID)
-	if err != nil {
+// recordMachineProjectRemoval archives repository projects so another machine can host their
+// repositories. One refresh publishes their archival and the display names captured at deletion.
+func recordMachineProjectRemoval(ctx context.Context, tx *store.Tx, machineID string) error {
+	var changed bool
+	err := tx.QueryRow(ctx, `
+WITH archived AS (
+    UPDATE projects SET archived = true
+    WHERE machine_id = $1 AND kind = 'repository' AND NOT archived
+    RETURNING id
+)
+SELECT EXISTS (SELECT FROM archived) OR EXISTS (
+    SELECT FROM projects WHERE machine_id = $1 AND NOT deleted AND removed_machine_name IS NOT NULL
+)`, machineID).Scan(&changed)
+	if err != nil || !changed {
 		return err
 	}
-	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
-	if err != nil {
-		return err
-	}
-	for _, id := range ids {
-		if err := tx.Record(store.ChangeRef{Topic: "projects", Key: id, Change: store.Saved}); err != nil {
-			return err
-		}
-	}
-	return nil
+	return tx.RecordOnce(store.ChangeRef{Topic: "projects", Key: projectsRefreshKey, Change: store.Saved})
 }

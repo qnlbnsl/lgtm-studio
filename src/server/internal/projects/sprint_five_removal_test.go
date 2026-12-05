@@ -117,7 +117,8 @@ func testRemovalRetainsHeldProject(t *testing.T) {
 	f.requireRemovedMachine(t, f.machine)
 	requireRetainedRemovalProject(t, f.reportFixture, project)
 	requireRepositoryCounts(t, f.reportFixture, 1, 0)
-	f.requireFeed(t, head, removalMachineRef(f.machine), removalRepositoryRef("refresh", store.Saved))
+	f.requireFeed(t, head, removalMachineRef(f.machine), store.ChangeRef{Topic: "projects", Key: "refresh", Change: store.Saved},
+		removalRepositoryRef("refresh", store.Saved))
 }
 
 func sprintFiveRemovalFixture(t *testing.T, f *reportFixture, projectsHooks link.PartHooks, earlier ...link.PartHooks) *removalFixture {
@@ -271,6 +272,9 @@ FOR EACH ROW EXECUTE FUNCTION fail_removal_after_projects()`)
 	if !repositoryObserve[bool](t, f.reportFixture, "SELECT is_called FROM removal_fault_reached") {
 		t.Fatal("Removal failed before reaching the fault after staged Projects cleanup.")
 	}
+	if repositoryObserve[bool](t, f.reportFixture, "SELECT removed_machine_name IS NOT NULL FROM projects WHERE id = $1", project.Id) {
+		t.Fatal("The failed removal left a removed machine name on the project.")
+	}
 	after := removal.rollbackSnapshot(t)
 	for relation, digest := range before {
 		if after[relation] != digest {
@@ -283,7 +287,8 @@ FOR EACH ROW EXECUTE FUNCTION fail_removal_after_projects()`)
 	requireRemovalSuccess(t, removal.remove(t.Context(), f.machine, removalKey))
 	f.requireCreationFailure(t, unknown, "failed", connect.CodeNotFound, removalMachineMessage)
 	requireRetainedRemovalProject(t, f.reportFixture, project)
-	removal.requireFeed(t, head, removalMachineRef(f.machine), removalRepositoryRef("refresh", store.Saved))
+	removal.requireFeed(t, head, removalMachineRef(f.machine), store.ChangeRef{Topic: "projects", Key: "refresh", Change: store.Saved},
+		removalRepositoryRef("refresh", store.Saved))
 }
 
 func testRemovalAgainstLateCreation(t *testing.T, reportFirst bool) {

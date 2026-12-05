@@ -398,6 +398,10 @@ message Question {
   bool multiple = 4;
   // True when the owner may write an answer of their own.
   bool own_text = 5;
+  // The masked context leading to this question, when the agent gives it.
+  optional string background = 6;
+  // The masked consequences of the answer, when the agent gives them.
+  optional string impact = 7;
 }
 
 // QuestionOption is one option of a question.
