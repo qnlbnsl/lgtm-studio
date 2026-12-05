@@ -18,6 +18,12 @@ export function interactiveSample() {
   const lead = { id: project.leadAgentId, name: 'Project lead', projectId: project.id, clientId: machine.id,
     harness: 'claude', role: AgentRole.PROJECT_LEAD, state: AgentState.WORKING, threadRevision: 1n,
     runMode: RunMode.ACP, modelId: 'sonnet', effortId: 'high', permissionLevel: PermissionLevel.AUTOMATIC_REVIEW } satisfies MessageInitShape<typeof AgentSchema>;
+  // A builder of the lead whose program waits at a dialog in its terminal, which the owner answers there (issue 1931).
+  const dialogWorker = { id: 'interactive-builder', name: 'Builder 1', projectId: project.id, clientId: machine.id,
+    harness: 'claude', role: AgentRole.BUILDER, state: AgentState.WORKING, threadRevision: 1n, startedByAgentId: lead.id,
+    teamId: lead.id, runMode: RunMode.INTERACTIVE, modelId: 'sonnet', effortId: 'high', permissionLevel: PermissionLevel.AUTOMATIC_REVIEW,
+    terminalDialog: 'Do you trust the files in this folder?\n❯ 1. Yes, proceed\n  2. No, exit',
+    terminalDialogSince: timestampFromMs(Date.now() - 4 * 60_000) } satisfies MessageInitShape<typeof AgentSchema>;
   const ref = { place: { case: 'agentId', value: lead.id } } as const;
   const checkout = { ref, label: project.branch, kind: CheckoutKind.PROJECT, branch: project.branch,
     clientId: machine.id, clientName: machine.name, agentId: lead.id, online: true, projectId: project.id };
@@ -39,5 +45,6 @@ export function interactiveSample() {
       { harness: 'cursor', runMode: RunMode.INTERACTIVE, interactiveSupport: InteractiveSupport.NO_MACHINE },
     ],
   } satisfies MessageInitShape<typeof HarnessSettingsSchema>;
-  return { machine, otherMachine, repository, project, lead, checkout, terminal, choices, settings, thread };
+  const dialogTerminal = { ...terminal, id: 'sample-native-builder', agentId: dialogWorker.id, name: dialogWorker.name } satisfies MessageInitShape<typeof TerminalSchema>;
+  return { machine, otherMachine, repository, project, lead, dialogWorker, dialogTerminal, checkout, terminal, choices, settings, thread };
 }

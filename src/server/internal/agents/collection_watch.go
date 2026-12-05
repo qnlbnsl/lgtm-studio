@@ -75,7 +75,10 @@ SELECT a.id, a.project_id, a.machine_id, a.name, a.harness,
        -- An agent without the record of its project has no team.
        CASE WHEN pk.id IS NULL THEN NULL WHEN a.role IN ('lead', 'team_lead') THEN a.id ELSE a.started_by_agent_id END,
        a.requested_model_id, a.requested_effort_id, a.context_used_tokens, a.context_window_tokens,
-       a.context_observed_at, a.sign_in_id, m.isolation, a.run_mode, a.run_mode_change, a.run_mode_change_cause, a.writer_fence, m.harnesses
+       a.context_observed_at, a.sign_in_id, m.isolation, a.run_mode, a.run_mode_change, a.run_mode_change_cause, a.writer_fence, m.harnesses,
+       -- The dialog at which an interactive agent waits, once it counts (issue 1931).
+       CASE WHEN a.terminal_dialog_shown AND a.state NOT IN ('stopped', 'failed') THEN a.terminal_dialog_text END,
+       CASE WHEN a.terminal_dialog_shown AND a.state NOT IN ('stopped', 'failed') THEN a.terminal_waiting_since END
 FROM (SELECT a.* FROM agents a WHERE NOT EXISTS (
     SELECT FROM projects p WHERE p.id = a.project_id AND p.deleted
 )) AS a
@@ -154,13 +157,15 @@ func scanAgentCollectionRecord(row pgx.Row) (*webv1.Agent, error) {
 	var contextUsed, contextWindow *int64
 	var contextAt *time.Time
 	var writerFence int64
+	var dialogSince *time.Time
 	err := row.Scan(&agent.Id, &agent.ProjectId, &agent.ClientId, &agent.Name, &agent.Harness, &agent.ModelId,
 		&agent.EffortId, &agent.PermissionLevel, &state, &agent.ActiveTurn, &failure, &beforeStart,
 		&agent.ThreadRevision, &started, &lastOutput, &agent.HoldsFolder, &agent.Stopping,
 		&opensNewSession, &choice, &folderFree,
 		&role, &agent.StartedByAgentId, &agent.Task, &agent.Branch, &agent.WorktreePath, &lost,
 		&repositoryProject, &archived, &agent.RequestedLevel, &agent.TeamId,
-		&agent.RequestedModelId, &agent.RequestedEffortId, &contextUsed, &contextWindow, &contextAt, &agent.SignInId, &machine.Isolation, &agent.RunMode, &agent.RunModeChange, &agent.RunModeChangeCause, &writerFence, &machine.Harnesses)
+		&agent.RequestedModelId, &agent.RequestedEffortId, &contextUsed, &contextWindow, &contextAt, &agent.SignInId, &machine.Isolation, &agent.RunMode, &agent.RunModeChange, &agent.RunModeChangeCause, &writerFence, &machine.Harnesses,
+		&agent.TerminalDialog, &dialogSince)
 	if err != nil {
 		return nil, err
 	}
@@ -204,6 +209,11 @@ func scanAgentCollectionRecord(row pgx.Row) (*webv1.Agent, error) {
 	}
 	if lost != nil {
 		agent.LostAt = timestamppb.New(*lost)
+	}
+	if agent.TerminalDialog != nil && dialogSince != nil {
+		agent.TerminalDialogSince = timestamppb.New(*dialogSince)
+	} else {
+		agent.TerminalDialog = nil
 	}
 	return agent, nil
 }

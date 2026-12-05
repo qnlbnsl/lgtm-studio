@@ -589,6 +589,7 @@ export function situation(s: State, a: Agent, now: number): Situation {
       return { lane: 'blocked', why: record ? agentFailure(record) : a.failure?.reason || workerStateWord(a), tone: 'error' };
     }
     if (req) return { lane: 'needs', why: req.title, tone: 'warn', req };
+    if (a.dialog !== undefined) return { lane: 'needs', why: a.dialog, tone: 'warn' };
     if (a.state === 'stopped') return { lane: 'idle', why: workerStateWord(a) };
     if (task?.state === 'blocked') return { lane: 'blocked', why: task.title, tone: 'error' };
     if (a.state === 'working') return { lane: 'working', why: a.activity || workerStateWord(a) };

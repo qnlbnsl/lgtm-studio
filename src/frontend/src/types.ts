@@ -98,6 +98,8 @@ export interface Agent {
   prevState?: string; prevActivity?: string;
   /** Live mode: the model and effort change the engine is applying, and the choices it offers. */
   configuration?: { status: string; reason?: string }; models?: (string | { id: string; label?: string })[]; efforts?: (string | { id: string; label?: string })[];
+  /** The dialog at which the program of an interactive agent waits in its terminal, and since when (issue 1931). */
+  dialog?: string; dialogSince?: Ms;
   [more: string]: unknown;
 }
 

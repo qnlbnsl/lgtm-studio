@@ -469,6 +469,10 @@ func settleLeadState(ctx context.Context, tx *store.Tx, agentID, state, reason s
 				return err
 			}
 		}
+		// A stopped or failed agent waits at no dialog (issue 1931).
+		if _, err := tx.Exec(ctx, "UPDATE agents SET "+clearTerminalDialog+" WHERE id = $1 AND terminal_waiting_since IS NOT NULL", agentID); err != nil {
+			return err
+		}
 	}
 	if (state == "failed" || state == "stopped") && !marked && !keepWaiting {
 		if err := withholdWaitingMessages(ctx, tx, agentID); err != nil {

@@ -348,6 +348,24 @@ export declare type Agent = Message<"lgtm.v1.Agent"> & {
    * @generated from field: optional string run_mode_change_cause = 35;
    */
   runModeChangeCause?: string | undefined;
+
+  /**
+   * The text of the dialog at which the program of an interactive agent waits in its terminal, at
+   * most 2,048 bytes, as the client screened it. Present only while the agent waits there, after
+   * the terminal has waited without a break for the server's limit of a dialog. The owner answers
+   * the dialog in the agent's terminal. Issue 1931, rule 18 of the interactive parity design.
+   *
+   * @generated from field: optional string terminal_dialog = 36;
+   */
+  terminalDialog?: string | undefined;
+
+  /**
+   * The server time at which the terminal began to wait at the dialog. Present exactly when
+   * terminal_dialog is present.
+   *
+   * @generated from field: google.protobuf.Timestamp terminal_dialog_since = 37;
+   */
+  terminalDialogSince?: Timestamp | undefined;
 };
 
 /**

@@ -3,6 +3,7 @@ package notify
 import (
 	"context"
 	"strconv"
+	"strings"
 	"time"
 
 	lgtmv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
@@ -27,24 +28,42 @@ const (
 	reminderStaleReason = "A newer reminder replaced it, or no request waits."
 )
 
-// openRequests is what the reminders read of the open requests.
+// openRequests is what the reminders read of the open requests and of the dialogs at which
+// interactive agents wait.
 type openRequests struct {
 	agents      int
 	requests    int
+	dialogs     int
 	oldest      time.Time
 	permissions bool
 	questions   bool
 }
 
-// readOpenRequests reads the open requests: how many, of how many agents, since when, and of which
-// kinds.
+// waits returns the number of open requests and dialogs.
+func (o openRequests) waits() int { return o.requests + o.dialogs }
+
+// openWaits are the open requests, and the shown dialog of each interactive agent that has no open
+// request, which the owner answers in the agent's terminal (issue 1931): an agent with an open
+// request counts by the request and not a second time by its dialog. Its columns are the agent,
+// when the wait began, and its kind: permission, question or dialog.
+const openWaits = `(
+    SELECT agent_id, asked_at AS began, CASE WHEN kind = 'question' THEN 'question' ELSE 'permission' END AS kind
+    FROM requests WHERE open
+    UNION ALL
+    SELECT a.id, a.terminal_waiting_since, 'dialog' FROM agents a
+    WHERE a.terminal_dialog_shown AND a.state NOT IN ('stopped', 'failed')
+        AND NOT EXISTS (SELECT FROM requests q WHERE q.open AND q.agent_id = a.id)
+) AS w`
+
+// readOpenRequests reads the open requests and dialogs: how many, of how many agents, since when,
+// and of which kinds.
 func readOpenRequests(ctx context.Context, q Querier) (openRequests, error) {
 	var open openRequests
 	var oldest *time.Time
 	err := q.QueryRow(ctx, `
-SELECT count(DISTINCT agent_id), count(*), min(asked_at), coalesce(bool_or(kind <> 'question'), false),
-    coalesce(bool_or(kind = 'question'), false)
-FROM requests WHERE open`).Scan(&open.agents, &open.requests, &oldest, &open.permissions, &open.questions)
+SELECT count(DISTINCT agent_id), count(*) FILTER (WHERE kind <> 'dialog'), count(*) FILTER (WHERE kind = 'dialog'),
+    min(began), coalesce(bool_or(kind = 'permission'), false), coalesce(bool_or(kind = 'question'), false)
+FROM `+openWaits).Scan(&open.agents, &open.requests, &open.dialogs, &oldest, &open.permissions, &open.questions)
 	if oldest != nil {
 		open.oldest = *oldest
 	}
@@ -74,26 +93,42 @@ func reminderDue(open openRequests, newest time.Time, first, repeat time.Duratio
 }
 
 // reminderTitle counts the agents that wait and their open requests, as in "2 agents wait for an
-// answer to 3 requests.". Review finding 7 of issue 1904.
+// answer to 3 requests.". Review finding 7 of issue 1904. The dialogs at which agents wait in
+// their terminals are counted after the requests, as in "2 agents wait for an answer to 1 request
+// and 1 dialog." (issue 1931).
 func reminderTitle(open openRequests) string {
-	waits, asked := strconv.Itoa(open.agents)+" agents wait", strconv.Itoa(open.requests)+" requests"
+	waits := strconv.Itoa(open.agents) + " agents wait"
 	if open.agents == 1 {
 		waits = "1 agent waits"
 	}
-	if open.requests == 1 {
-		asked = "1 request"
+	var asked []string
+	if open.requests > 0 || open.dialogs == 0 {
+		asked = append(asked, counted(open.requests, "request"))
 	}
-	return waits + " for an answer to " + asked + "."
+	if open.dialogs > 0 {
+		asked = append(asked, counted(open.dialogs, "dialog"))
+	}
+	return waits + " for an answer to " + strings.Join(asked, " and ") + "."
+}
+
+// counted writes a count with its noun, as in "1 request" and "3 requests".
+func counted(n int, noun string) string {
+	if n == 1 {
+		return "1 " + noun
+	}
+	return strconv.Itoa(n) + " " + noun + "s"
 }
 
 // reminderEvent is the event that a reminder is made as: an approval when a permission request is
 // open and approvals are on, and otherwise a question when a question is open and questions are on.
-// With neither, no reminder is made.
+// A dialog at which an agent waits counts as either, because the program asks for a permission or a
+// choice there (issue 1931). With neither, no reminder is made.
 func reminderEvent(settings *lgtmv1.NotificationSettings, open openRequests) (lgtmv1.NotifyEvent, bool) {
-	if open.permissions && eventOn(settings, lgtmv1.NotifyEvent_NOTIFY_EVENT_APPROVAL) {
+	dialog := open.dialogs > 0
+	if (open.permissions || dialog) && eventOn(settings, lgtmv1.NotifyEvent_NOTIFY_EVENT_APPROVAL) {
 		return lgtmv1.NotifyEvent_NOTIFY_EVENT_APPROVAL, true
 	}
-	if open.questions && eventOn(settings, lgtmv1.NotifyEvent_NOTIFY_EVENT_QUESTION) {
+	if (open.questions || dialog) && eventOn(settings, lgtmv1.NotifyEvent_NOTIFY_EVENT_QUESTION) {
 		return lgtmv1.NotifyEvent_NOTIFY_EVENT_QUESTION, true
 	}
 	return 0, false
@@ -166,7 +201,7 @@ type reminderState struct {
 // live reports whether the reminder still has work: no newer reminder replaced it, and a request
 // is still open.
 func (r reminderState) live() bool {
-	return r.current && r.open.requests > 0
+	return r.current && r.open.waits() > 0
 }
 
 // sendable reports whether an attempt of the reminder may leave at now: it is live, and the next
@@ -185,8 +220,8 @@ SELECT NOT EXISTS (
     SELECT 1 FROM notifications n JOIN notifications m ON m.source_key = $1 AND m.source_id = $2
     WHERE n.source_key = $1 AND n.created_at > m.created_at),
     coalesce((SELECT created_at FROM notifications WHERE source_key = $1 AND source_id = $2), '-infinity'),
-    count(DISTINCT agent_id), count(*)
-FROM requests WHERE open`, reminderKey, sourceID).Scan(&state.current, &state.created, &state.open.agents, &state.open.requests)
+    count(DISTINCT agent_id), count(*) FILTER (WHERE kind <> 'dialog'), count(*) FILTER (WHERE kind = 'dialog')
+FROM `+openWaits, reminderKey, sourceID).Scan(&state.current, &state.created, &state.open.agents, &state.open.requests, &state.open.dialogs)
 	return state, err
 }
 

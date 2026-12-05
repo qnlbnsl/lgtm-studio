@@ -603,6 +603,8 @@ export function agentStatus(s: State, a: Agent): Status {
   if (a.state === 'failed') return { dot: 'failed', word: 'Failed start', tone: 'error' };
   if (a.state === 'stopped') return need ? { dot: 'stopped waiting', word: 'Stopped · ' + needWord, tone: 'warn' } : { dot: 'stopped', word: 'Stopped', tone: null };
   if (need) return { dot: 'waiting', word: needWord!, tone: 'warn' };
+  // A dialog of the program in the agent's terminal waits for the owner like a question (issue 1931).
+  if (a.dialog !== undefined) return { dot: 'waiting', word: KIND_LABEL.question!, tone: 'warn' };
   if (a.role === 'project-lead' && defineQuestions(s, a.project)) return { dot: 'waiting', word: 'Question', tone: 'warn' };
   if (a.role === 'project-lead' || a.role === 'team-lead') {
     const scope = a.role === 'project-lead' ? openRequests(s, { project: a.project }) : openRequests(s, { team: a.team });

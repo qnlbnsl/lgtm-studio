@@ -344,10 +344,20 @@ export function RealAgentThread({ s, agent, scope, project }: { s: State; agent:
   const runs = [interactive && tx('interactive.mode_interactive'), agentRunsLine(s, shown)].filter(Boolean).join(' · ');
   const place = agent.role === 'repository-agent' && typeof agent.repo === 'string'
     ? { repositoryId: agent.repo } : { projectId: agent.project };
-  const terminal = interactive && terminalsOffered() &&
+  const terminalButton = interactive && terminalsOffered() &&
     <button type="button" class="btn sm" onClick={() => openServerAgentTerminal(place, agent.id)}>
       <Icon name="square-terminal" size={14} /><span>{tx('interactive.open_terminal')}</span>
     </button>;
+  // The dialog at which the program waits in the terminal stands above the button to the terminal. An agent with an
+  // open request shows by the request (issue 1931).
+  const dialog = interactive && agent.dialog !== undefined && !openRequests(s, { agent: agent.id }, true).length
+    ? agent.dialog.split('\n').map((line) => line.trim()).filter(Boolean).join(' · ') : null;
+  const terminal = terminalButton && dialog
+    ? <div class="col" style="align-items:flex-end;gap:2px;min-width:0;max-width:50%">
+      <span class="warn-text truncate" role="status" title={dialog} style="max-width:100%">{dialog}</span>
+      {terminalButton}
+    </div>
+    : terminalButton;
   const status = <span class="truncate" style="display:block;min-width:0" title={runs}>{word && <span class="muted">{word}</span>}<span class="faint">{word ? ' · ' + runs : runs}</span></span>;
   // "Setup" shows what the agent's start received, when the server keeps agent files (stage 2, part 10).
   const setup = agentFilesOffered();

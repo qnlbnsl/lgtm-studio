@@ -28,7 +28,7 @@ import { seedDefine, homeTab } from './define';
 import { GitTab, seedGit } from './screens/git';
 import { FilesTab, ServerFilesTab } from './screens/files';
 import { filesOffered, gitOffered } from './server/checkouts';
-import { TerminalTab, TerminalPanel, termPlace, seedTerminal, ServerTerminalPanel, serverTermPlace } from './screens/terminal';
+import { TerminalTab, TerminalPanel, termPlace, seedTerminal, ServerTerminalPanel, serverTermPlace, openServerAgentTerminal } from './screens/terminal';
 import { terminalsOffered, type Place as TerminalPlace } from './server/terminals';
 import { DesignTab, ServerDesignTab, seedMocks } from './screens/mocks';
 import { RepoDesign } from './screens/design';
@@ -434,8 +434,19 @@ function Bell({ s }: { s: State }) {
   const testBell = useTestBellEntries(s);
   // One entry for each repository file that waits for the owner's approval (stage 2, part 10, rule 34b).
   const repositoryFiles = useRepositoryFileBellEntries(s);
-  const count = lost.length + open.length + failed.length + usage.length + reviews.entries.length + testBell.entries.length + repositoryFiles.length;
-  const openLabel = open.length ? tx('app.bell.count_open_requests', { count: open.length }) : tx('app.bell.no_open_requests');
+  // One entry for each agent whose program waits at a dialog in its terminal, beside the open requests, longest wait
+  // first. It opens the agent's terminal. An agent with an open request shows by the request (issue 1931).
+  const waits = [
+    ...open.map((r) => ({ at: r.createdAt, entry: { id: `open:${r.id}`, label: <><span class={cx('kind', r.kind)} style="margin-right:6px">{KIND_LABEL[r.kind]}</span>{r.title}</>, sub: <span class={now - r.createdAt >= HOUR ? 'warn-text' : ''}>{ago(r.createdAt, now)}</span>, onSelect: () => go(routeForRequest(s, r)) } })),
+    ...s.agents.filter((a) => a.dialog !== undefined && !open.some((r) => r.agent === a.id)).map((a) => {
+      const at = a.dialogSince ?? now;
+      const place: TerminalPlace = a.role === 'repository-agent' && typeof a.repo === 'string' ? { repositoryId: a.repo } : { projectId: a.project };
+      return { at, entry: { id: `dialog:${a.id}`, label: <><span class="kind question" style="margin-right:6px">{KIND_LABEL.question}</span>{a.name}: {a.dialog!.split('\n').map((line) => line.trim()).filter(Boolean).join(' · ')}</>,
+        sub: <span class={now - at >= HOUR ? 'warn-text' : ''}>{ago(at, now)}</span>, onSelect: () => { go(routeForAgent(s, a)); openServerAgentTerminal(place, a.id); } } };
+    }),
+  ].sort((x, y) => x.at - y.at).map((w) => w.entry);
+  const count = lost.length + waits.length + failed.length + usage.length + reviews.entries.length + testBell.entries.length + repositoryFiles.length;
+  const openLabel = waits.length ? tx('app.bell.count_open_requests', { count: waits.length }) : tx('app.bell.no_open_requests');
   const label = [
     lost.length && tx('app.bell.agents_lost_in_count_projects', { count: lost.length }),
     failed.length && plural(failed.length, 'failed request'),
@@ -456,10 +467,10 @@ function Bell({ s }: { s: State }) {
       ...reviews.entries,
       ...testBell.entries,
       ...repositoryFiles,
-      { id: 'open-requests', heading: open.length ? 'Open requests, longest wait first' : 'No open requests' },
-      ...open.slice(0, 6).map((r) => ({ id: `open:${r.id}`, label: <><span class={cx('kind', r.kind)} style="margin-right:6px">{KIND_LABEL[r.kind]}</span>{r.title}</>, sub: <span class={now - r.createdAt >= HOUR ? 'warn-text' : ''}>{ago(r.createdAt, now)}</span>, onSelect: () => go(routeForRequest(s, r)) })),
+      { id: 'open-requests', heading: waits.length ? 'Open requests, longest wait first' : 'No open requests' },
+      ...waits.slice(0, 6),
       { sep: true },
-      { id: 'home', label: open.length > 6 ? `View all ${open.length}` : 'Open Home', icon: 'house', onSelect: () => go('/home') },
+      { id: 'home', label: waits.length > 6 ? `View all ${waits.length}` : 'Open Home', icon: 'house', onSelect: () => go('/home') },
     ]} />;
 }
 function Live({ s }: { s: State }) {
