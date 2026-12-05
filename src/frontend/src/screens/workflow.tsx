@@ -235,7 +235,7 @@ export function seedWorkflow(state: State): void {
     w.result.statements = [
       st('A month of invoices exports as one CSV file.', 'building'),
       st('Voided invoices are in the export, and are marked as voided.', 'building'),
-      st('Month boundaries follow the account time zone.', 'building', 'Its builder failed to start on Buildbox.'),
+      st('Month boundaries follow the account time zone.', 'building', 'Its builder errored while starting on Buildbox.'),
       st('The same month exports as one PDF, with one invoice on each page.'),
       st('A large export downloads as a stream.'),
     ];

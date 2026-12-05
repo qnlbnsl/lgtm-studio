@@ -156,6 +156,13 @@ projectsTest('All projects lists active projects, archives a finished one, and k
   await expect(row(page, 'Checkout fix')).toBeVisible();
 });
 
+projectsTest('All projects says that an errored lead errored (issue 1991)', async ({ page, peer }) => {
+  await open(page, peer, '/projects', [finished], [lead(finished, AgentState.FAILED)]);
+  const checkoutRow = row(page, 'Checkout fix');
+  await expect(checkoutRow.getByText('Errored', exact)).toBeVisible();
+  await expect(checkoutRow.getByText('Failed', exact)).toHaveCount(0);
+});
+
 projectsTest('a refused archive keeps the project and shows the server sentence', async ({ page, peer }) => {
   await open(page, peer, '/projects', [finished]);
   await row(page, 'Checkout fix').getByRole('button', { name: 'Archive Checkout fix', ...exact }).click();

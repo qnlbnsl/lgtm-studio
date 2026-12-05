@@ -198,7 +198,7 @@ resumeTest('Resume waits for the server and the machine, and names a missing ses
     failure: { beforeStart: true, reason: AgentFailureReason.SIGNED_OUT },
   };
   await openLead(page, peer, signedOut, [goal]);
-  await expect(region(page).getByText(lead.name + ' failed to start.', exact)).toBeVisible();
+  await expect(region(page).getByText(lead.name + ' errored while starting.', exact)).toBeVisible();
   await expect(resumeButton(page), 'Resume is off while the server would refuse it.').toBeDisabled();
 
   saveAgent(peer, { ...signedOut, canResume: true });

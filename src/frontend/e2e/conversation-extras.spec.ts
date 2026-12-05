@@ -228,7 +228,7 @@ extrasTest('Compact conversation is offered to an idle lead and shows the compac
 
   saveItem(peer, note(5n, 5n, 5n, ThreadNoteKind.COMPACTION_FAILED));
   saveAgent(peer, idle(5n));
-  await expect(region(page).getByText('The compaction failed.', exact)).toBeVisible();
+  await expect(region(page).getByText('The compaction errored.', exact)).toBeVisible();
 
   await actionsMenu(page).click();
   await expect(compactItem(page)).toBeEnabled();

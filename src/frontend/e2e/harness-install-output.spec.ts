@@ -111,7 +111,7 @@ installTest('a failed installation keeps the output and offers another attempt',
   rig.install.attempts[0]!.send({
     state: HarnessInstallState.FAILED, output: new TextEncoder().encode('The archive check failed.\n'),
   });
-  await expect(dialog.getByRole('alert')).toHaveText('The installation failed.');
+  await expect(dialog.getByRole('alert')).toHaveText('The installation errored.');
   await expect(dialog.getByText('The archive check failed.', exact)).toBeVisible();
   await expect(dialog.getByRole('button', { name: 'Install', ...exact })).toBeEnabled();
 });

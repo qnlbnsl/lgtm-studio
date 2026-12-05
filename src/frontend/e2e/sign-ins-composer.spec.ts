@@ -192,7 +192,7 @@ composerTest('a lead whose start was refused for its sign-in offers "Sign in on 
   const refused: Agent = { ...lead, state: AgentState.FAILED, threadRevision: 1n, failure: { beforeStart: true, reason: AgentFailureReason.SIGNED_OUT } };
   await openLead(page, rig, refused, [max, team, spare]);
   const state = composer(page).locator('.composer-state');
-  await expect(state).toContainText(lead.name + ' failed to start.');
+  await expect(state).toContainText(lead.name + ' errored while starting.');
   // The failed lead keeps the Subscription menu, so the owner can pick another sign-in for its next start.
   await expect(subscription(page)).toHaveText('Max');
   await state.getByRole('button', { name: 'Sign in on Desk machine', ...exact }).click();

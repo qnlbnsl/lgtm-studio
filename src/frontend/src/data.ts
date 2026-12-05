@@ -43,7 +43,7 @@ export const ROLES: Record<string, { label: string; icon: string }> = {
   planner: { label: 'Planner', icon: 'route' },
 };
 export const TASK_STATES: Record<string, string> = { queue: 'Queued', active: 'Active', review: 'In review', blocked: 'Blocked', done: 'Done' };
-export const KIND_LABEL: Record<string, string> = { question: 'Question', approval: 'Approval', merge: 'Merge', failed: 'Failed start' };
+export const KIND_LABEL: Record<string, string> = { question: 'Question', approval: 'Approval', merge: 'Merge', failed: 'Errored start' };
 export const HARNESS_ORDER: readonly string[] = ['claude', 'codex', 'antigravity', 'cursor'];
 
 function createHarnessCatalog(): Record<string, Harness> {
@@ -368,7 +368,7 @@ export function seed(): Omit<State, SeededSlices> {
     post('p16', 'dm-shell-threads', 'shell-lead', 'note', 'fyi', 'Yes. It is in 5e12347.', 41 * MIN, { replyTo: 'p15' }),
     post('p20', 'ch-rules-plan', 'plan-lead', 'note', 'fyi', 'Round 3 scored: 31 points. Statement 7 is stuck and went to the owner.', 34 * MIN),
     post('p21', 'ch-rules-plan', 'plan-p1', 'note', 'fyi', 'Drafting two versions of statement 7 so either answer can land fast.', 20 * MIN),
-    post('p30', 'ch-exports-build', 'exports-bl', 'blocked', 'needs-reply', 'Builder 2 failed to start: Codex is signed out on Buildbox. BA-A01-5 waits.', 41 * MIN, { to: ['exports-lead'] }),
+    post('p30', 'ch-exports-build', 'exports-bl', 'blocked', 'needs-reply', 'Builder 2 errored while starting: Codex is signed out on Buildbox. BA-A01-5 waits.', 41 * MIN, { to: ['exports-lead'] }),
     post('p31', 'ch-exports-build', 'exports-b1', 'note', 'fyi', 'CSV writer handles voided invoices. Query next.', 15 * MIN),
     post('p40', 'ch-phone-design', 'design-d1', 'done', 'fyi', 'Three screens recorded: Requests, Request, Notification settings.', 4 * HOUR),
     post('p50', 'ch-apiref-review', 'apiref-rl', 'done', 'fyi', 'Round 2 clean. No blockers, no majors.', 2 * HOUR),
@@ -555,7 +555,7 @@ export function agentLabel(s: State, a: Agent | null | undefined, { withTeam = f
 export const roleIcon = (a: Agent): string => (a.role === 'team-lead' ? 'flag' : (ROLES[a.role] || ROLES.builder!).icon);
 export const roleLabel = (a: Agent): string => (ROLES[a.role] || ROLES.builder!).label;
 
-// Order used by Home and the bell: failed starts first, then the longest wait.
+// Order used by Home and the bell: errored starts first, then the longest wait.
 export const byAttention = (a: Request, b: Request): number => (a.kind === 'failed' ? 0 : 1) - (b.kind === 'failed' ? 0 : 1) || a.createdAt - b.createdAt;
 export interface RequestFilter { project?: Id; agent?: Id; team?: Id | null; kind?: string }
 export function openRequests(s: State, filter: RequestFilter = {}, includeHeld = false): Request[] {
@@ -615,9 +615,9 @@ export function agentTerminalPlace(s: State, a: Agent): { repositoryId: Id } | {
 export function agentStatus(s: State, a: Agent): Status {
   const open = openRequests(s, { agent: a.id });
   const need = open[0];
-  const needWord = need ? ({ question: 'Question', approval: 'Approval', merge: 'Merge', failed: 'Failed start' } as Record<string, string>)[need.kind] : null;
+  const needWord = need ? ({ question: 'Question', approval: 'Approval', merge: 'Merge', failed: 'Errored start' } as Record<string, string>)[need.kind] : null;
   if (a.crashed) return { dot: 'failed', word: a.activity || 'Crashed', tone: 'error' };
-  if (a.state === 'failed') return { dot: 'failed', word: 'Failed start', tone: 'error' };
+  if (a.state === 'failed') return { dot: 'failed', word: 'Errored start', tone: 'error' };
   if (a.state === 'stopped') return need ? { dot: 'stopped waiting', word: 'Stopped · ' + needWord, tone: 'warn' } : { dot: 'stopped', word: 'Stopped', tone: null };
   if (need) return { dot: 'waiting', word: needWord!, tone: 'warn' };
   // A dialog of the program in the agent's terminal waits for the owner like a question (issue 1931).

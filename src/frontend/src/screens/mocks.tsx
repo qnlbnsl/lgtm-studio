@@ -261,7 +261,7 @@ export function seedMocks(state: Omit<State, SeededSlices> & { mocks?: Record<Id
       { id: 'home', name: 'Home', kind: 'list', status: 'approved', rev: 4, updatedAt: at(3 * DAY + 3 * HOUR), note: 'Requests across every project, oldest first, with the wait on every row.', comments: [{ from: 'owner', ts: at(3 * DAY + 5 * HOUR), text: 'Put the wait on every row. I want to see the oldest request first.' }, { from: 'console-lead', ts: at(3 * DAY + 3 * HOUR), text: 'Done in revision 4. Every row shows its wait, and the oldest is first.' }] },
       { id: 'board', name: 'Project board', kind: 'board', status: 'approved', rev: 3, updatedAt: at(3 * DAY + 4 * HOUR), note: 'Sprints in four columns, with the lead beside them.', comments: [] },
       { id: 'thread', name: 'Agent thread', kind: 'chat', status: 'approved', rev: 2, updatedAt: at(3 * DAY + 6 * HOUR), note: 'One thread for each agent, with requests in line.', comments: [] },
-      { id: 'request', name: 'Request', kind: 'request', status: 'approved', rev: 2, updatedAt: at(3 * DAY + 6 * HOUR), note: 'One block for questions, approvals, merges and failed starts.', comments: [] },
+      { id: 'request', name: 'Request', kind: 'request', status: 'approved', rev: 2, updatedAt: at(3 * DAY + 6 * HOUR), note: 'One block for questions, approvals, merges and errored starts.', comments: [] },
     ],
     changes: [
       { id: 'c1', screen: 'home', from: 3, to: 4, ts: at(3 * DAY + 3 * HOUR), by: 'console-lead', seen: true, compare: true, text: 'Request rows show their wait, and filters sit above the list.' },
@@ -283,7 +283,7 @@ export function seedMocks(state: Omit<State, SeededSlices> & { mocks?: Record<Id
     { id: 'home', name: 'Home', kind: 'list', status: 'approved', rev: 4, updatedAt: merged, note: 'Requests across every project, oldest first, with the wait on every row.', comments: [] },
     { id: 'board', name: 'Project board', kind: 'board', status: 'approved', rev: 3, updatedAt: merged, note: 'Sprints in four columns, with the lead beside them.', comments: [] },
     { id: 'thread', name: 'Agent thread', kind: 'chat', status: 'approved', rev: 2, updatedAt: merged, note: 'One thread for each agent, with requests in line.', comments: [] },
-    { id: 'request', name: 'Request', kind: 'request', status: 'approved', rev: 1, updatedAt: at(9 * DAY), note: 'One block for questions, approvals, merges and failed starts.', comments: [] },
+    { id: 'request', name: 'Request', kind: 'request', status: 'approved', rev: 1, updatedAt: at(9 * DAY), note: 'One block for questions, approvals, merges and errored starts.', comments: [] },
     { id: 'messages', name: 'Message board', kind: 'chat', status: 'approved', rev: 2, updatedAt: at(11 * DAY), note: 'One channel for each team, and one for the whole project.', comments: [] },
     { id: 'settings', name: 'Service settings', kind: 'settings', status: 'approved', rev: 1, updatedAt: at(14 * DAY), note: 'Appearance, defaults and remote access.', comments: [] },
   ] };
