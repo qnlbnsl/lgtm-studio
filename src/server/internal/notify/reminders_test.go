@@ -45,26 +45,29 @@ func TestOwnerReminders(t *testing.T) {
 		got := reminders(list)
 		return len(got) == 1 && got[0].GetState() == lgtmv1.DeliveryState_DELIVERY_STATE_SENT
 	})
-	if n := reminders(first)[0]; n.GetTitle() != "1 agent waits for an answer." || n.GetEvent() != lgtmv1.NotifyEvent_NOTIFY_EVENT_QUESTION {
+	if n := reminders(first)[0]; n.GetTitle() != reminderTitleOf(1, 1) || n.GetEvent() != lgtmv1.NotifyEvent_NOTIFY_EVENT_QUESTION {
 		t.Fatalf("The first reminder is %v.", n)
 	}
-	if got := f.ntfy.messages(); len(got) != 2 || got[1].Title != "1 agent waits for an answer." || got[1].Click != publicAddress+"/#/home" {
+	if got := f.ntfy.messages(); len(got) != 2 || got[1].Title != reminderTitleOf(1, 1) || got[1].Click != publicAddress+"/#/home" {
 		t.Fatalf("The stand-in took %+v.", got)
 	}
 
-	// A second agent asks. The next reminder comes 60 minutes after the first and counts both.
+	// A second agent asks twice. The next reminder comes 60 minutes after the first and counts both
+	// agents and their three requests.
 	f.askQuestionOf("worker-1", "q2", "Which font?")
+	f.askQuestionOf("worker-1", "q2b", "Which size?")
 	f.offset.Store(int64(16*time.Minute + 50*time.Minute))
 	f.requireReminders(1, "50 minutes after the first reminder")
 	f.offset.Store(int64(16*time.Minute + 61*time.Minute))
 	f.waitFor("The second reminder", func(list []*lgtmv1.Notification) bool {
 		got := reminders(list)
-		return len(got) == 2 && got[0].GetTitle() == "2 agents wait for an answer."
+		return len(got) == 2 && got[0].GetTitle() == reminderTitleOf(2, 3)
 	})
 
 	// With no request open, no reminder comes.
 	f.closeRequest("q1")
 	f.closeRequest("q2")
+	f.closeRequest("q2b")
 	f.offset.Store(int64(5 * time.Hour))
 	f.requireReminders(2, "With no request open")
 
@@ -203,8 +206,12 @@ func TestStaleReminderIsNotSent(t *testing.T) {
 
 // reminderTitleOf is the title of a reminder of the agents that wait with their open requests.
 func reminderTitleOf(agents, requests int) string {
+	waits, asked := fmt.Sprintf("%d agents wait", agents), fmt.Sprintf("%d requests", requests)
 	if agents == 1 {
-		return "1 agent waits for an answer."
+		waits = "1 agent waits"
 	}
-	return fmt.Sprintf("%d agents wait for an answer.", agents)
+	if requests == 1 {
+		asked = "1 request"
+	}
+	return waits + " for an answer to " + asked + "."
 }
