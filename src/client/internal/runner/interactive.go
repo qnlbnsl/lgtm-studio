@@ -354,13 +354,16 @@ var claudeNativeHooks = []string{
 }
 
 // claudeNativeSettings returns the settings of the program's command line. Each hook runs the
-// client program by its full path. The permission hook gets the gate's time limit in seconds.
+// client program by its full path. The permission hook gets the gate's time limit in seconds, and
+// its failure blocks the call.
 func claudeNativeSettings(hook nativeHookCommand, apiKey, removeCredits bool) map[string]any {
 	table := make(map[string]any, len(claudeNativeHooks))
 	for _, event := range claudeNativeHooks {
 		entry := map[string]any{"type": "command", "command": hook.command(event)}
 		if event == "PermissionRequest" {
+			// A permission hook that fails or outlives its limit denies the request.
 			entry["timeout"] = int(nativeGateTimeout / time.Second)
+			entry["onFailure"] = "block"
 		}
 		table[event] = []map[string]any{{"hooks": []map[string]any{entry}}}
 	}

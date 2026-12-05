@@ -23,8 +23,9 @@ var testHookCommand = nativeHookCommand{
 
 // TestNativeHooksCallTheClientProgram checks rule 25: every hook of the program runs the client
 // program by its full path with the hook's kind, the keeper's socket and the start's token, and no
-// hook depends on cat or on the search path. The permission hook gets the gate's time limit. A
-// plan without a hook command is not launched.
+// hook depends on cat or on the search path. The permission hook gets the gate's time limit, and
+// its failure or time-out denies the request (onFailure). A plan without a hook command is not
+// launched.
 func TestNativeHooksCallTheClientProgram(t *testing.T) {
 	home, checkout := t.TempDir(), t.TempDir()
 	base := adapterLaunch{
@@ -47,8 +48,8 @@ func TestNativeHooksCallTheClientProgram(t *testing.T) {
 	var settings struct {
 		Hooks map[string][]struct {
 			Hooks []struct {
-				Type, Command string
-				Timeout       int
+				Type, Command, OnFailure string
+				Timeout                  int
 			}
 		}
 	}
@@ -67,12 +68,17 @@ func TestNativeHooksCallTheClientProgram(t *testing.T) {
 		if limit := hook.Timeout; event == "PermissionRequest" && limit != 86400 || event != "PermissionRequest" && limit != 0 {
 			t.Fatalf("the hook of %s has the time limit %d", event, limit)
 		}
+		if failure := hook.OnFailure; event == "PermissionRequest" && failure != "block" || event != "PermissionRequest" && failure != "" {
+			t.Fatalf("the hook of %s has the failure handling %q", event, failure)
+		}
 	}
 }
 
-// TestHookProgramFailsLoudly checks that a hook that cannot reach its keeper ends at once with
-// status 1 and a cause on its standard error: a permission hook denies the request, and a start hook
-// tells the program to stop. A token that no start holds is refused by a keeper that listens.
+// TestHookProgramFailsLoudly checks that a hook that cannot reach its keeper ends at once with a
+// cause on its standard error. A permission hook prints a denial and ends with status 0, because the
+// program reads no output of a failed hook whose failure blocks. A start hook tells the program to
+// stop and ends with 1, as any other hook does. A token that no start holds is refused by a keeper
+// that listens.
 func TestHookProgramFailsLoudly(t *testing.T) {
 	socket := filepath.Join(t.TempDir(), "missing.sock")
 	token := testHookCommand.Token
@@ -80,7 +86,11 @@ func TestHookProgramFailsLoudly(t *testing.T) {
 		var stdout, stderr bytes.Buffer
 		began := time.Now()
 		code := HookMain(t.Context(), kind, socket, token, strings.NewReader(`{"hook_event_name":"`+kind+`"}`), &stdout, &stderr)
-		if code != 1 || !strings.Contains(stderr.String(), "did not reach the agent's keeper") || time.Since(began) > 5*time.Second {
+		want := 1
+		if kind == "PermissionRequest" {
+			want = 0
+		}
+		if code != want || !strings.Contains(stderr.String(), "did not reach the agent's keeper") || time.Since(began) > 5*time.Second {
 			t.Fatalf("the %s hook ended with %d after %v: %q", kind, code, time.Since(began), stderr.String())
 		}
 		var out map[string]any
@@ -125,8 +135,11 @@ func shortTempDir(t *testing.T) string {
 
 // TestNativePermissionDescribesClaudeTools checks rules 21 and 22: a permission hook's input
 // becomes the request that the ACP runner reports for the same tool, with the folder rules of the
-// permissions design (paths resolved against the agent's folder). A question to the owner and a
-// change of mode are left to the program's own dialog.
+// permissions design. A relative path, and a search without a path, resolve against the hook's
+// working directory when it lies in the agent's checkout; otherwise the files are unresolved, so
+// that no folder rule answers the request. A tool of a tool server names its server in the
+// pinned program's mcp_server object. A question to the owner and a change of mode are left to
+// the program's own dialog.
 func TestNativePermissionDescribesClaudeTools(t *testing.T) {
 	checkout := t.TempDir()
 	dir, err := os.Open(checkout)
@@ -135,14 +148,19 @@ func TestNativePermissionDescribesClaudeTools(t *testing.T) {
 	}
 	defer dir.Close()
 	resolved, _ := filepath.EvalSymlinks(checkout)
+	if err := os.Mkdir(filepath.Join(checkout, "sub"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	sub, outside := filepath.Join(resolved, "sub"), t.TempDir()
 	describer := &acpSession{harness: claudeHarness, filter: outputFixtureOptions(&outputEventRecorder{}).Filter, dir: dir}
 	describe := func(input string) *linkv1.PermissionAsked {
 		t.Helper()
+		// An input that the gate cannot read gets no decision, as the gate gives none.
 		var hook nativePermissionInput
 		if err := json.Unmarshal([]byte(input), &hook); err != nil {
-			t.Fatal(err)
+			return nil
 		}
-		p, ok := nativePermission(hook)
+		p, ok := nativePermission(hook, checkout)
 		if !ok {
 			return nil
 		}
@@ -155,27 +173,59 @@ func TestNativePermissionDescribesClaudeTools(t *testing.T) {
 		bash.GetFolder() != checkout || bash.GetPreview() != "Run the checks" {
 		t.Fatalf("Bash is described as %v", bash)
 	}
-	edit := describe(`{"tool_name":"Edit","tool_input":{"file_path":"notes/plan.md","old_string":"a","new_string":"b"}}`)
+	edit := describe(`{"tool_name":"Edit","tool_input":{"file_path":"notes/plan.md","old_string":"a","new_string":"b"},"cwd":"` + checkout + `"}`)
 	if edit.GetAction() != linkv1.RequestAction_REQUEST_ACTION_EDIT || edit.GetFiles().GetUnresolved() ||
 		!slices.Equal(edit.GetFiles().GetPaths(), []string{filepath.Join(resolved, "notes", "plan.md")}) {
 		t.Fatalf("Edit is described as %v", edit)
 	}
-	search := describe(`{"tool_name":"Grep","tool_input":{"pattern":"TODO"}}`)
+	search := describe(`{"tool_name":"Grep","tool_input":{"pattern":"TODO"},"cwd":"` + checkout + `"}`)
 	if search.GetAction() != linkv1.RequestAction_REQUEST_ACTION_READ || !slices.Equal(search.GetFiles().GetPaths(), []string{resolved}) {
 		t.Fatalf("Grep is described as %v", search)
+	}
+	// The program changed its folder: its paths resolve there, and Grep's path wins over file_path.
+	for input, want := range map[string]string{
+		`{"tool_name":"Grep","tool_input":{"pattern":"TODO"},"cwd":"` + sub + `"}`:                                          sub,
+		`{"tool_name":"Glob","tool_input":{"pattern":"*.go","path":"src"},"cwd":"` + sub + `"}`:                             filepath.Join(sub, "src"),
+		`{"tool_name":"Grep","tool_input":{"pattern":"x","path":"a","file_path":"b"},"cwd":"` + sub + `"}`:                  filepath.Join(sub, "a"),
+		`{"tool_name":"Write","tool_input":{"file_path":"new.md","content":"x"},"cwd":"` + sub + `"}`:                       filepath.Join(sub, "new.md"),
+		`{"tool_name":"Read","tool_input":{"file_path":"` + filepath.Join(resolved, "x.md") + `"},"cwd":"` + outside + `"}`: filepath.Join(resolved, "x.md"),
+	} {
+		files := describe(input).GetFiles()
+		if files.GetUnresolved() || !slices.Equal(files.GetPaths(), []string{want}) {
+			t.Fatalf("%s is described with the files %v, want %s", input, files, want)
+		}
+	}
+	// A folder that is missing, outside the checkout, or relative leaves the files unresolved.
+	for _, input := range []string{
+		`{"tool_name":"Grep","tool_input":{"pattern":"TODO"}}`,
+		`{"tool_name":"Grep","tool_input":{"pattern":"TODO"},"cwd":"` + outside + `"}`,
+		`{"tool_name":"Edit","tool_input":{"file_path":"notes/plan.md"},"cwd":"` + outside + `"}`,
+		`{"tool_name":"Edit","tool_input":{"file_path":"notes/plan.md"},"cwd":"sub"}`,
+		`{"tool_name":"LS","tool_input":{},"cwd":"` + filepath.Join(resolved, "missing") + `"}`,
+	} {
+		files := describe(input).GetFiles()
+		if !files.GetUnresolved() || len(files.GetPaths()) != 0 {
+			t.Fatalf("%s is described with the files %v, want unresolved", input, files)
+		}
 	}
 	fetch := describe(`{"tool_name":"WebFetch","tool_input":{"url":"https://example.com/page","prompt":"read"}}`)
 	if fetch.GetAction() != linkv1.RequestAction_REQUEST_ACTION_FETCH || fetch.GetHost() != "example.com" {
 		t.Fatalf("WebFetch is described as %v", fetch)
 	}
-	tool := describe(`{"tool_name":"mcp__lgtm__post","tool_input":{"text":"done"},"mcp_server":"lgtm"}`)
+	tool := describe(`{"tool_name":"mcp__lgtm__post","tool_input":{"text":"done"},"mcp_server":{"name":"lgtm","source":"sdk"}}`)
 	if tool.GetAction() != linkv1.RequestAction_REQUEST_ACTION_TOOL || tool.GetTool().GetServer() != "lgtm" || tool.GetTool().GetName() != "post" {
 		t.Fatalf("an MCP tool is described as %v", tool)
+	}
+	dotted := describe(`{"tool_name":"mcp__my_tools__post","tool_input":{},"mcp_server":{"name":"my.tools","source":"project"}}`)
+	if dotted.GetTool().GetServer() != "my.tools" || dotted.GetTool().GetName() != "post" {
+		t.Fatalf("a tool of a server with a dot in its name is described as %v", dotted)
 	}
 	for _, input := range []string{
 		`{"tool_name":"AskUserQuestion","tool_input":{"questions":[]}}`,
 		`{"tool_name":"ExitPlanMode","tool_input":{"plan":"Do it."}}`,
 		`{"tool_name":"mcp__broken","tool_input":{}}`,
+		`{"tool_name":"mcp__lgtm__post","tool_input":{},"mcp_server":{"name":"other","source":"user"}}`,
+		`{"tool_name":"mcp__lgtm__post","tool_input":{},"mcp_server":"lgtm"}`,
 		`{"tool_name":"","tool_input":{}}`,
 	} {
 		if asked := describe(input); asked != nil {

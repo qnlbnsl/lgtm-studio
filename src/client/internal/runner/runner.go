@@ -131,6 +131,10 @@ type Options struct {
 	// nativeGateLimit replaces how long the permission gate of an interactive start waits for an
 	// answer (native_gate.go). Zero means the production limit.
 	nativeGateLimit time.Duration
+	// nativeReportFault, when set, runs before each report of the hooks of an interactive start
+	// (native_gate.go): an error that it returns fails the report. Tests use it to hold or fail a
+	// report.
+	nativeReportFault func(*linkv1.Event) error
 }
 
 const (
