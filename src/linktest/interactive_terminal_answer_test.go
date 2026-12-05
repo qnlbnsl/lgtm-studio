@@ -92,4 +92,7 @@ func TestInteractiveTerminalAnswerAndClear(t *testing.T) {
 		}
 		return false
 	})
+	// The shell command's turn ends: a Stop of the new session ends it even when it reuses an
+	// identifier of the old session's prompts (issue 2009).
+	f.log.wait(t, 15*time.Second, "the lead to be idle after the shell command's answer", lead, sprintFiveIdle)
 }

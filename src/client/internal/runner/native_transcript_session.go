@@ -173,18 +173,22 @@ func (s *nativeSession) retiredSession(session string) bool {
 // endForClear ends the running turn as cancelled when the owner clears the conversation, with the
 // program's queue: a prompt that the old session queued opens no turn, and a delivery of the keeper
 // that it took and did not show to have used stays with the server. A delivery of the keeper that
-// waits behind the turn and was not typed is typed into the new session. Its caller holds
-// transcriptMu.
+// waits behind the turn and was not typed is typed into the new session. The new session names its
+// prompts afresh and may reuse an identifier of the old one, so the clear forgets the identifiers of
+// ended prompts, also at idle; a late Stop of the old session is dropped as a hook of a retired
+// session (issue 2009). Its caller holds transcriptMu.
 func (s *nativeSession) endForClear() {
 	r := s.r
 	r.mu.Lock()
 	ended := s.turn
 	if ended == nil || !ended.submitted {
+		s.endedIDs = nil
 		r.mu.Unlock()
 		return
 	}
 	ended.cancelled = true
 	s.endTurnLocked(true)
+	s.endedIDs = nil
 	s.screenState.hook = nativeIdle
 	r.mu.Unlock()
 	s.finishTurn(ended, linkv1.TurnOutcome_TURN_OUTCOME_CANCELLED)

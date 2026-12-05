@@ -1,6 +1,8 @@
 package runner
 
 import (
+	"encoding/json"
+	"path/filepath"
 	"testing"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -158,6 +160,62 @@ func TestNativeLateStopAndClearEndNoLaterTurn(t *testing.T) {
 		f.hook(t, `"hook_event_name":"UserPromptSubmit","prompt":"A late prompt.","session_id":"old"`)
 		if len(f.events) != before || s.turn != nil {
 			t.Fatal("A late hook of the retired session opened a turn.")
+		}
+	})
+
+	t.Run("a clear at idle and identifiers that start again", func(t *testing.T) {
+		// Issue 2009: the new session can name its first prompt with an identifier that a turn of
+		// the old session ended with. The clear forgets the old identifiers, and the retired-session
+		// rule still drops a late Stop of the old session.
+		const oldID = "f02739e4-93f5-4219-8dac-16950f349fe0"
+		const newID = "0b0c1a52-7a43-4c57-9d0e-3f4c5f1f2a77"
+		var events []*linkv1.Event
+		s, home := nativeTranscriptChangeFixture(t, oldID, &events)
+		path := filepath.Join(home, "projects", "checkout", newID+".jsonl")
+		hook := func(session string, fields map[string]string) {
+			t.Helper()
+			fields["session_id"] = session
+			if session == newID {
+				fields["transcript_path"] = path
+			}
+			line, err := json.Marshal(fields)
+			if err != nil {
+				t.Fatal(err)
+			}
+			signal, ok := claudeNativeSignal(line)
+			if !ok {
+				t.Fatal("The fixture hook could not be read.")
+			}
+			s.readTranscriptHook(line, signal)
+			s.flushTranscriptEnd(true)
+		}
+		ends := func() int {
+			count := 0
+			for _, event := range events {
+				if event.GetTurnEnded() != nil {
+					count++
+				}
+			}
+			return count
+		}
+		hook(oldID, map[string]string{"hook_event_name": "UserPromptSubmit", "prompt": "The old question.", "prompt_id": "1"})
+		hook(oldID, map[string]string{"hook_event_name": "Stop", "last_assistant_message": "The old answer.", "prompt_id": "1"})
+		if ends() != 1 || s.turn != nil {
+			t.Fatalf("The old session's turn did not end: %d ends, turn %+v.", ends(), s.turn)
+		}
+		hook(newID, map[string]string{"hook_event_name": "SessionStart", "source": "clear"})
+		hook(newID, map[string]string{"hook_event_name": "UserPromptSubmit", "prompt": "The new question.", "prompt_id": "1"})
+		opened := s.turn
+		if opened == nil || !opened.submitted {
+			t.Fatal("The new session's prompt opened no turn.")
+		}
+		hook(oldID, map[string]string{"hook_event_name": "Stop", "last_assistant_message": "The old answer.", "prompt_id": "1"})
+		if ends() != 1 || s.turn != opened {
+			t.Fatal("A late Stop of the retired session ended the new session's turn.")
+		}
+		hook(newID, map[string]string{"hook_event_name": "Stop", "last_assistant_message": "The new answer.", "prompt_id": "1"})
+		if ends() != 2 || s.turn != nil {
+			t.Fatalf("The new session's Stop did not end its turn: %d ends, turn %+v.", ends(), s.turn)
 		}
 	})
 }
