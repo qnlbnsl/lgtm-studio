@@ -20,7 +20,8 @@ import (
 func TestInteractiveWorkerReportsBothTerminalTurns(t *testing.T) {
 	const goal = "The keeper types the first prompt."
 	const owner = "Continue the terminal transcript check."
-	const silence = 2 * time.Second
+	// The storage test drives the stall clock directly. Keep stall wakes out of this two-turn check.
+	const silence = time.Hour
 
 	f := newSprintSevenFixture(t, lifecycleOptions{server: func(options *servertest.Options) {
 		options.Limits.AgentSweep = 250 * time.Millisecond
@@ -119,7 +120,7 @@ func TestInteractiveWorkerReportsBothTerminalTurns(t *testing.T) {
 		})
 	})
 	if scalar[bool](t, f.db, "SELECT EXISTS (SELECT FROM agent_stalls WHERE agent_id = $1 AND turn = $2)", worker, turn) {
-		t.Fatal("The stall watch acted while the worker's transcript grew.")
+		t.Fatal("A stall wake interrupted the paired transcript check.")
 	}
 	if got := scalar[int](t, f.db, "SELECT count(*) FROM usage_turns WHERE agent_id = $1 AND has_counts", worker); got != 2 {
 		t.Fatalf("The ledger has %d turns with counts. Want both worker turns.", got)
