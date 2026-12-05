@@ -53,6 +53,8 @@ const (
 	// WorkServiceSetPostAnsweredProcedure is the fully-qualified name of the WorkService's
 	// SetPostAnswered RPC.
 	WorkServiceSetPostAnsweredProcedure = "/lgtm.v1.WorkService/SetPostAnswered"
+	// WorkServicePurgePostProcedure is the fully-qualified name of the WorkService's PurgePost RPC.
+	WorkServicePurgePostProcedure = "/lgtm.v1.WorkService/PurgePost"
 	// WorkServiceMarkChannelReadProcedure is the fully-qualified name of the WorkService's
 	// MarkChannelRead RPC.
 	WorkServiceMarkChannelReadProcedure = "/lgtm.v1.WorkService/MarkChannelRead"
@@ -113,6 +115,8 @@ type WorkServiceClient interface {
 	CreatePost(context.Context, *connect.Request[v1.CreatePostRequest]) (*connect.Response[v1.CreatePostResponse], error)
 	// SetPostAnswered marks a post answered, or reopens a post that the owner closed.
 	SetPostAnswered(context.Context, *connect.Request[v1.SetPostAnsweredRequest]) (*connect.Response[v1.SetPostAnsweredResponse], error)
+	// PurgePost irreversibly replaces the text of a post and its server-side copies.
+	PurgePost(context.Context, *connect.Request[v1.PurgePostRequest]) (*connect.Response[v1.PurgePostResponse], error)
 	// MarkChannelRead sets the owner's read mark of a channel.
 	MarkChannelRead(context.Context, *connect.Request[v1.MarkChannelReadRequest]) (*connect.Response[v1.MarkChannelReadResponse], error)
 	// MoveSprint moves a sprint by any move of its workflow. Without override_gate, an unmet gate
@@ -207,6 +211,12 @@ func NewWorkServiceClient(httpClient connect.HTTPClient, baseURL string, opts ..
 			httpClient,
 			baseURL+WorkServiceSetPostAnsweredProcedure,
 			connect.WithSchema(workServiceMethods.ByName("SetPostAnswered")),
+			connect.WithClientOptions(opts...),
+		),
+		purgePost: connect.NewClient[v1.PurgePostRequest, v1.PurgePostResponse](
+			httpClient,
+			baseURL+WorkServicePurgePostProcedure,
+			connect.WithSchema(workServiceMethods.ByName("PurgePost")),
 			connect.WithClientOptions(opts...),
 		),
 		markChannelRead: connect.NewClient[v1.MarkChannelReadRequest, v1.MarkChannelReadResponse](
@@ -311,6 +321,7 @@ type workServiceClient struct {
 	listPosts          *connect.Client[v1.ListPostsRequest, v1.ListPostsResponse]
 	createPost         *connect.Client[v1.CreatePostRequest, v1.CreatePostResponse]
 	setPostAnswered    *connect.Client[v1.SetPostAnsweredRequest, v1.SetPostAnsweredResponse]
+	purgePost          *connect.Client[v1.PurgePostRequest, v1.PurgePostResponse]
 	markChannelRead    *connect.Client[v1.MarkChannelReadRequest, v1.MarkChannelReadResponse]
 	moveSprint         *connect.Client[v1.MoveSprintRequest, v1.MoveSprintResponse]
 	rankSprint         *connect.Client[v1.RankSprintRequest, v1.RankSprintResponse]
@@ -361,6 +372,11 @@ func (c *workServiceClient) CreatePost(ctx context.Context, req *connect.Request
 // SetPostAnswered calls lgtm.v1.WorkService.SetPostAnswered.
 func (c *workServiceClient) SetPostAnswered(ctx context.Context, req *connect.Request[v1.SetPostAnsweredRequest]) (*connect.Response[v1.SetPostAnsweredResponse], error) {
 	return c.setPostAnswered.CallUnary(ctx, req)
+}
+
+// PurgePost calls lgtm.v1.WorkService.PurgePost.
+func (c *workServiceClient) PurgePost(ctx context.Context, req *connect.Request[v1.PurgePostRequest]) (*connect.Response[v1.PurgePostResponse], error) {
+	return c.purgePost.CallUnary(ctx, req)
 }
 
 // MarkChannelRead calls lgtm.v1.WorkService.MarkChannelRead.
@@ -458,6 +474,8 @@ type WorkServiceHandler interface {
 	CreatePost(context.Context, *connect.Request[v1.CreatePostRequest]) (*connect.Response[v1.CreatePostResponse], error)
 	// SetPostAnswered marks a post answered, or reopens a post that the owner closed.
 	SetPostAnswered(context.Context, *connect.Request[v1.SetPostAnsweredRequest]) (*connect.Response[v1.SetPostAnsweredResponse], error)
+	// PurgePost irreversibly replaces the text of a post and its server-side copies.
+	PurgePost(context.Context, *connect.Request[v1.PurgePostRequest]) (*connect.Response[v1.PurgePostResponse], error)
 	// MarkChannelRead sets the owner's read mark of a channel.
 	MarkChannelRead(context.Context, *connect.Request[v1.MarkChannelReadRequest]) (*connect.Response[v1.MarkChannelReadResponse], error)
 	// MoveSprint moves a sprint by any move of its workflow. Without override_gate, an unmet gate
@@ -548,6 +566,12 @@ func NewWorkServiceHandler(svc WorkServiceHandler, opts ...connect.HandlerOption
 		WorkServiceSetPostAnsweredProcedure,
 		svc.SetPostAnswered,
 		connect.WithSchema(workServiceMethods.ByName("SetPostAnswered")),
+		connect.WithHandlerOptions(opts...),
+	)
+	workServicePurgePostHandler := connect.NewUnaryHandler(
+		WorkServicePurgePostProcedure,
+		svc.PurgePost,
+		connect.WithSchema(workServiceMethods.ByName("PurgePost")),
 		connect.WithHandlerOptions(opts...),
 	)
 	workServiceMarkChannelReadHandler := connect.NewUnaryHandler(
@@ -656,6 +680,8 @@ func NewWorkServiceHandler(svc WorkServiceHandler, opts ...connect.HandlerOption
 			workServiceCreatePostHandler.ServeHTTP(w, r)
 		case WorkServiceSetPostAnsweredProcedure:
 			workServiceSetPostAnsweredHandler.ServeHTTP(w, r)
+		case WorkServicePurgePostProcedure:
+			workServicePurgePostHandler.ServeHTTP(w, r)
 		case WorkServiceMarkChannelReadProcedure:
 			workServiceMarkChannelReadHandler.ServeHTTP(w, r)
 		case WorkServiceMoveSprintProcedure:
@@ -721,6 +747,10 @@ func (UnimplementedWorkServiceHandler) CreatePost(context.Context, *connect.Requ
 
 func (UnimplementedWorkServiceHandler) SetPostAnswered(context.Context, *connect.Request[v1.SetPostAnsweredRequest]) (*connect.Response[v1.SetPostAnsweredResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.WorkService.SetPostAnswered is not implemented"))
+}
+
+func (UnimplementedWorkServiceHandler) PurgePost(context.Context, *connect.Request[v1.PurgePostRequest]) (*connect.Response[v1.PurgePostResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.WorkService.PurgePost is not implemented"))
 }
 
 func (UnimplementedWorkServiceHandler) MarkChannelRead(context.Context, *connect.Request[v1.MarkChannelReadRequest]) (*connect.Response[v1.MarkChannelReadResponse], error) {

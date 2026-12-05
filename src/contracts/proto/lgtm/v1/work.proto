@@ -47,6 +47,9 @@ service WorkService {
   // SetPostAnswered marks a post answered, or reopens a post that the owner closed.
   rpc SetPostAnswered(SetPostAnsweredRequest) returns (SetPostAnsweredResponse);
 
+  // PurgePost irreversibly replaces the text of a post and its server-side copies.
+  rpc PurgePost(PurgePostRequest) returns (PurgePostResponse);
+
   // MarkChannelRead sets the owner's read mark of a channel.
   rpc MarkChannelRead(MarkChannelReadRequest) returns (MarkChannelReadResponse);
 
@@ -507,6 +510,8 @@ message Post {
   google.protobuf.Timestamp sent_at = 15;
   // The server time at which the post was answered. Absent otherwise.
   optional google.protobuf.Timestamp answered_at = 16;
+  // True when the owner purged the post's text.
+  bool purged = 17;
 }
 
 // PostStatus is whether a post waits for a reply.
@@ -579,6 +584,18 @@ message SetPostAnsweredRequest {
 // SetPostAnsweredResponse returns the post as it is now.
 message SetPostAnsweredResponse {
   // The post after the change.
+  Post post = 1;
+}
+
+// PurgePostRequest selects the post whose text the owner confirmed for purge.
+message PurgePostRequest {
+  // The identifier of the post.
+  string post_id = 1;
+}
+
+// PurgePostResponse returns the post with its replacement text.
+message PurgePostResponse {
+  // The post after the purge.
   Post post = 1;
 }
 
