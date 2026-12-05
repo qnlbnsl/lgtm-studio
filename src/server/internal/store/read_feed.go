@@ -18,7 +18,7 @@ const (
 )
 
 // ErrFeedUnavailable reports that the change feed cannot be read now.
-var ErrFeedUnavailable = NewDomainError("The change feed is unavailable, try again.")
+var ErrFeedUnavailable = NewDomainError("The change feed is unavailable.")
 
 // ErrFeedListenerLost reports that the notification listener of the feed is down.
 // The reader still polls the feed every two seconds until the listener is back.
