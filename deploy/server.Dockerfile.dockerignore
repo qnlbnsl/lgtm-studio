@@ -5,4 +5,8 @@
 !go.sum
 !src/server/**
 !src/contracts/gen/go/**
+!src/client/**
+!deploy/install-client.sh
+!deploy/lgtm-client.service
+!deploy/dev.lgtmstudio.client.plist
 **/*_test.go

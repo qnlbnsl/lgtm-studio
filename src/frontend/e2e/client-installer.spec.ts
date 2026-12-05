@@ -1,0 +1,95 @@
+import type { MessageInitShape } from '@bufbuild/protobuf';
+import { ClientState, type WatchClientsResponseSchema } from '@lgtm/api/clients';
+import { ProjectService, type WatchRepositoriesResponseSchema } from '@lgtm/api/projects';
+import { expect, type Page } from '@playwright/test';
+import { controlledWatch, observeWebsite, serveRepositorySession, serveWebsite, sessionRegistry, test } from './support/repository-server';
+
+// Step 1 of "Add machine" shows the installer that the server hands out, and a build from a
+// checkout when the server carries no client (issue 1661).
+const exact = { exact: true };
+const build = 'go build -o ~/.local/bin/lgtm-client ./src/client/cmd/lgtm-client';
+const filled = "#!/usr/bin/env bash\nserved_sha256='lgtm-client-linux-amd64=" + 'a'.repeat(64) + "'\nmain \"$@\"\n";
+
+test.use({ timezoneId: 'UTC' });
+
+async function openAddMachine(page: Page, website: string, installer: { status: number; body: string }) {
+  const web = await serveWebsite(website);
+  const machines = controlledWatch<MessageInitShape<typeof WatchClientsResponseSchema>>();
+  const repositories = controlledWatch<MessageInitShape<typeof WatchRepositoriesResponseSchema>>();
+  const server = await serveRepositorySession({
+    pageOrigin: web.origin, hostname: '127.0.0.1', listener: 'client-installer', registry: sessionRegistry(),
+    controlled: { services: [ProjectService.typeName], machines: machines.read, repositories: repositories.read },
+  });
+  const stop = async () => { await server.stop(); await web.stop(); };
+  try {
+    const trace = await observeWebsite(page, [web.origin, server.origin]);
+    const fetched: string[] = [];
+    await page.route(`${server.origin}/install/**`, (route) => {
+      fetched.push(new URL(route.request().url()).pathname);
+      return route.fulfill({ status: installer.status, body: installer.body, contentType: 'text/plain; charset=utf-8',
+        headers: { 'Access-Control-Allow-Origin': '*' } });
+    });
+    await page.goto(web.origin + '/#/home');
+    await page.getByLabel('Server address', exact).fill(server.origin);
+    await page.getByRole('button', { name: 'Connect', ...exact }).click();
+    await page.getByLabel('Password', exact).fill('browser fixture input');
+    await page.getByRole('button', { name: 'Sign in', ...exact }).click();
+    await expect.poll(() => machines.attempts.length).toBe(1);
+    await expect.poll(() => repositories.attempts.length).toBe(1);
+    machines.attempts[0]!.send({ change: { case: 'all', value: { clients: [
+      { id: 'host', name: 'Service host', state: ClientState.ONLINE, hostsServer: true },
+    ] } }, position: { value: 1n } });
+    repositories.attempts[0]!.send({ change: { case: 'all', value: { repositories: [] } }, position: { value: 1n } });
+    await expect(page.getByRole('button', { name: 'Connection: Live', ...exact })).toBeVisible();
+    await page.evaluate(() => { location.hash = '/machines'; });
+    await page.getByRole('button', { name: 'Add machine', ...exact }).click();
+    const dialog = page.getByRole('dialog', { name: 'Add a machine', ...exact });
+    await expect(dialog).toBeVisible();
+    // The page's clock is paused; the dialog's calls settle while it runs.
+    await expect.poll(async () => {
+      await page.clock.runFor(16);
+      return dialog.locator('.svc-steps > li').nth(0).locator('code').count();
+    }).toBe(1);
+    return { dialog, server: server.origin, fetched, trace, stop };
+  } catch (error) {
+    await stop();
+    throw error;
+  }
+}
+
+test('step 1 shows the command that installs the client from the server', async ({ page, website }) => {
+  const opened = await openAddMachine(page, website, { status: 200, body: filled });
+  try {
+    const steps = opened.dialog.locator('.svc-steps > li');
+    const command = `curl -fsSL ${opened.server}/install/lgtm-client.sh | bash -s -- --server ${opened.server}`;
+    await expect(steps.nth(0).locator('code')).toHaveText(command);
+    await expect(opened.dialog.getByText(build, exact)).toHaveCount(0);
+    expect(opened.fetched).toContain('/install/lgtm-client.sh');
+    // Step 2 is unchanged: it joins with the address that the server gave for the token.
+    await expect(steps.nth(1).locator('code')).toHaveText(/^lgtm-client join \S+ /);
+    expect(opened.trace.errors).toEqual([]);
+  } finally {
+    await opened.stop();
+  }
+});
+
+test('step 1 shows a build from a checkout when the server hands out no client', async ({ page, website }) => {
+  const opened = await openAddMachine(page, website, { status: 404, body: '' });
+  try {
+    const steps = opened.dialog.locator('.svc-steps > li');
+    await expect(steps.nth(0).locator('code')).toHaveText(build);
+    await expect(opened.dialog.getByText('/install/lgtm-client.sh')).toHaveCount(0);
+    expect(opened.trace.errors).toEqual([]);
+  } finally {
+    await opened.stop();
+  }
+});
+
+test('step 1 counts only a filled-in installer, not a page at the same path', async ({ page, website }) => {
+  const opened = await openAddMachine(page, website, { status: 200, body: '<!doctype html><title>LGTM Studio</title>' });
+  try {
+    await expect(opened.dialog.locator('.svc-steps > li').nth(0).locator('code')).toHaveText(build);
+  } finally {
+    await opened.stop();
+  }
+});

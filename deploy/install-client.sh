@@ -5,6 +5,11 @@ set -u
 umask 077
 export LC_ALL=C
 
+# The server fills this line in when it hands the installer out: the SHA-256 of each file that the
+# installer then downloads from the same server. A copy in a checkout keeps it empty and builds the
+# client from the checkout (issue 1661).
+served_sha256=''
+
 fail() {
     printf '%s\n' "$1" >&2
     exit 1
@@ -100,6 +105,7 @@ cleanup() {
     if [[ -n $tmp_settings ]]; then rm -f -- "$tmp_settings"; fi
     if [[ -n $tmp_act_archive ]]; then rm -f -- "$tmp_act_archive"; fi
     if [[ -n $tmp_act_bin ]]; then rm -f -- "$tmp_act_bin"; fi
+    if [[ -n $tmp_template ]]; then rm -f -- "$tmp_template"; fi
     if [[ -n $install_lock ]]; then rmdir -- "$install_lock"; fi
 }
 
@@ -109,6 +115,42 @@ replace_file() {
     else
         mv -fT -- "$1" "$2"
     fi
+}
+
+sha256_of() {
+    local sum
+    if [[ $os == Darwin ]]; then
+        sum=$(shasum -a 256 <"$1") || return 1
+    else
+        sum=$(sha256sum <"$1") || return 1
+    fi
+    printf '%s' "${sum%% *}"
+}
+
+# A served installer downloads a file from the server that served it, and keeps it only when it
+# matches the checksum that the installer carries.
+download() {
+    local name=$1 output=$2 pair want='' sum
+    for pair in $served_sha256; do
+        if [[ ${pair%%=*} == "$name" ]]; then want=${pair#*=}; fi
+    done
+    [[ $want =~ ^[0-9a-f]{64}$ ]] || fail "This installer carries no checksum for $name."
+    curl --disable --silent --show-error --fail --proto '=https,http' --max-time 300 \
+        --output "$output" "$server/install/$name" || fail "$name could not be downloaded from $server."
+    sum=$(sha256_of "$output") || fail "$name could not be checked."
+    [[ $sum == "$want" ]] || fail "$name from $server did not match the checksum that this installer carries."
+}
+
+# The server hands out the client for these systems and processors.
+client_platform() {
+    local arch
+    arch=$(uname -m 2>/dev/null) || return 1
+    case "$os/$arch" in
+        Linux/x86_64 | Linux/amd64) printf '%s' linux-amd64 ;;
+        Linux/aarch64 | Linux/arm64) printf '%s' linux-arm64 ;;
+        Darwin/arm64) printf '%s' darwin-arm64 ;;
+        *) return 1 ;;
+    esac
 }
 
 # The installed client finds its pinned runner beside its own program.
@@ -150,7 +192,7 @@ install_act() {
 }
 
 usage() {
-    printf '%s\n' 'Usage: deploy/install-client.sh [--remove | [--repositories-folder PATH] [--agent-env NAME]... [--agent-limit N]]' >&2
+    printf '%s\n' 'Usage: deploy/install-client.sh [--remove | [--server ADDRESS] [--repositories-folder PATH] [--agent-env NAME]... [--agent-limit N]]' >&2
     exit 2
 }
 
@@ -334,7 +376,7 @@ install_systemd_unit() {
     sed -e "s|^ExecStart=@LGTM_CLIENT_BIN@ run\$|ExecStart=$bin run|" \
         -e "s|^Environment=LGTM_CLIENT_STATE_DIR=@LGTM_CLIENT_STATE_DIR@\$|Environment=LGTM_CLIENT_STATE_DIR=$state_dir|" \
         -e "s|^Environment=PATH=@LGTM_CLIENT_PATH@\$|Environment=PATH=$(service_path)|" \
-        "$repo/deploy/lgtm-client.service" >"$tmp_unit" 2>/dev/null &&
+        "$template" >"$tmp_unit" 2>/dev/null &&
         replace_file "$tmp_unit" "$unit_file" 2>/dev/null ||
         fail 'The systemd user service could not be installed.'
     tmp_unit=''
@@ -354,7 +396,7 @@ install_launch_agent() {
         -e "s|<string>@LGTM_CLIENT_STATE_DIR@</string>|<string>$state_dir</string>|" \
         -e "s|<string>@LGTM_CLIENT_PATH@</string>|<string>$(service_path)</string>|" \
         -e "s|<string>@LGTM_CLIENT_LOG@</string>|<string>$log_file</string>|" \
-        "$repo/deploy/dev.lgtmstudio.client.plist" >"$tmp_unit" 2>/dev/null &&
+        "$template" >"$tmp_unit" 2>/dev/null &&
         replace_file "$tmp_unit" "$unit_file" 2>/dev/null ||
         fail 'The launch agent could not be installed.'
     tmp_unit=''
@@ -398,10 +440,14 @@ wait_for_launch_agent() {
 }
 
 main() {
-    local repositories_folder='' agent_limit='' remove=0 name
+    local repositories_folder='' agent_limit='' remove=0 name server=''
     local -a agent_env_names=()
     while (( $# > 0 )); do
         case $1 in
+            --server)
+                (( $# >= 2 )) && [[ -z $server ]] || usage
+                server=${2%/}
+                shift 2 ;;
             --remove)
                 (( remove == 0 )) || usage
                 remove=1
@@ -423,8 +469,24 @@ main() {
             *) usage ;;
         esac
     done
-    if (( remove )) && [[ -n $repositories_folder || -n $agent_limit || ${#agent_env_names[@]} -gt 0 ]]; then
+    if (( remove )) && [[ -n $server || -n $repositories_folder || -n $agent_limit || ${#agent_env_names[@]} -gt 0 ]]; then
         usage
+    fi
+    # The installer that the server hands out downloads the client from that server; a copy in a
+    # checkout builds it. The address is the server's address as the website shows it.
+    if [[ -n $served_sha256 ]]; then
+        (( remove )) || [[ -n $server ]] || usage
+    elif [[ -n $server ]]; then
+        fail 'This copy of install-client.sh carries no checksums; use the installer that the server hands out.'
+    fi
+    if [[ -n $server ]] &&
+        ! [[ $server =~ ^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/[A-Za-z0-9._~/-]*)?$ ||
+            $server =~ ^https://\[[0-9A-Fa-f:]+\](:[0-9]{1,5})?(/[A-Za-z0-9._~/-]*)?$ ||
+            $server =~ ^http://(127\.0\.0\.1|localhost|\[::1\])(:[0-9]{1,5})?(/[A-Za-z0-9._~/-]*)?$ ]]; then
+        fail "--server $server: the address is an https address, or an http address of this computer."
+    fi
+    if [[ -n $repositories_folder || -n $agent_limit || ${#agent_env_names[@]} -gt 0 ]]; then
+        command -v jq >/dev/null 2>&1 || fail 'install-client.sh needs jq on PATH for its settings.'
     fi
     # Bash 3.2 of macOS treats an empty array as unset, so the loop runs over a guarded list.
     for name in ${agent_env_names[@]+"${agent_env_names[@]}"}; do
@@ -432,12 +494,14 @@ main() {
     done
 
     local repo uid os bin act_bin unit_file state_dir address tmp_bin='' tmp_unit='' tmp_settings=''
-    local tmp_act_archive='' tmp_act_bin='' install_lock=''
+    local tmp_act_archive='' tmp_act_bin='' install_lock='' tmp_template='' template platform=''
     local launch_domain launch_target caller_dir
     caller_dir=$(pwd -P) || fail 'The current folder could not be read.'
-    repo=$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P) ||
-        fail 'The repository folder could not be found.'
-    cd -- "$repo" || fail 'The repository folder could not be opened.'
+    if [[ -z $served_sha256 ]]; then
+        repo=$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P) ||
+            fail 'The repository folder could not be found.'
+        cd -- "$repo" || fail 'The repository folder could not be opened.'
+    fi
 
     uid=$(id -u 2>/dev/null) || fail 'The current user identifier could not be read.'
     [[ $uid != 0 ]] || fail 'install-client.sh must run as the user who runs the harnesses, not as root.'
@@ -455,6 +519,9 @@ main() {
             ;;
         *) fail 'install-client.sh supports Linux and macOS only.' ;;
     esac
+    if [[ -n $server ]]; then
+        platform=$(client_platform) || fail "$server hands out no lgtm-client for this system and processor."
+    fi
     safe_absolute_path "${HOME:-}" ||
         fail 'The home folder path holds a character that a service file cannot carry.'
     check_install_folder "$HOME"
@@ -522,27 +589,33 @@ main() {
     fi
     check_install_folder "$state_dir"
 
-    local tool
-    for tool in go docker curl jq; do
+    local tool tools=(go docker curl jq)
+    if [[ -n $server ]]; then tools=(curl); fi
+    for tool in "${tools[@]}"; do
         command -v "$tool" >/dev/null 2>&1 || fail "install-client.sh needs $tool on PATH."
     done
 
     local published port
-    published=$(compose port web 8080 && printf '.') ||
-        fail 'docker compose could not read the stack; check that this user may run docker.'
-    published=${published%.}
-    published=${published%$'\n'}
-    port=${published#127.0.0.1:}
-    if [[ $published != 127.0.0.1:* || ! $port =~ ^[0-9]{1,5}$ ]] ||
-        (( 10#$port < 1 || 10#$port > 65535 )); then
-        fail "The stack's web service publishes no loopback port. Start it with deploy/up.sh."
+    if [[ -z $server ]]; then
+        published=$(compose port web 8080 && printf '.') ||
+            fail 'docker compose could not read the stack; check that this user may run docker.'
+        published=${published%.}
+        published=${published%$'\n'}
+        port=${published#127.0.0.1:}
+        if [[ $published != 127.0.0.1:* || ! $port =~ ^[0-9]{1,5}$ ]] ||
+            (( 10#$port < 1 || 10#$port > 65535 )); then
+            fail "The stack's web service publishes no loopback port. Start it with deploy/up.sh."
+        fi
+        address=http://$published
+        get_server || fail "The stack does not answer at $address. Start it with deploy/up.sh."
     fi
-    address=http://$published
-    get_server || fail "The stack does not answer at $address. Start it with deploy/up.sh."
 
     local joined=0
     if [[ -f $state_dir/identity.json ]]; then
         joined=1
+    elif [[ -n $server ]]; then
+        # Step 2 of "Add machine" joins the machine with lgtm-client join.
+        :
     elif [[ -e $unit_file ]]; then
         fail "The installed service's folder $state_dir holds no identity; restore it, or run install-client.sh --remove and install again."
     elif [[ -e $state_dir/machine.key ]]; then
@@ -553,15 +626,27 @@ main() {
     tmp_bin=$(mktemp -- "${bin}.XXXXXX" 2>/dev/null) ||
         fail 'A temporary file for the program could not be created.'
     local version
-    version=$(build_version)
-    CGO_ENABLED=0 go build -trimpath -ldflags "-X main.version=$version" \
-        -o "$tmp_bin" ./src/client/cmd/lgtm-client >/dev/null 2>&1 &&
-        version=$("$tmp_bin" version 2>/dev/null) || fail 'go build of lgtm-client failed.'
+    if [[ $os == Darwin ]]; then template=dev.lgtmstudio.client.plist; else template=lgtm-client.service; fi
+    if [[ -n $server ]]; then
+        download "lgtm-client-$platform" "$tmp_bin"
+        chmod 0700 -- "$tmp_bin" && version=$("$tmp_bin" version 2>/dev/null) ||
+            fail 'The downloaded lgtm-client does not run on this machine.'
+        tmp_template=$(mktemp -- "${bin}.template.XXXXXX" 2>/dev/null) ||
+            fail 'A temporary file for the service template could not be created.'
+        download "$template" "$tmp_template"
+        template=$tmp_template
+    else
+        template=$repo/deploy/$template
+        version=$(build_version)
+        CGO_ENABLED=0 go build -trimpath -ldflags "-X main.version=$version" \
+            -o "$tmp_bin" ./src/client/cmd/lgtm-client >/dev/null 2>&1 &&
+            version=$("$tmp_bin" version 2>/dev/null) || fail 'go build of lgtm-client failed.'
+    fi
     install_act
 
     if (( joined )); then
         printf '%s\n' 'lgtm-client is already joined.'
-    else
+    elif [[ -z $server ]]; then
         join_stack
     fi
 
@@ -572,10 +657,23 @@ main() {
     chmod 0755 -- "$tmp_bin" 2>/dev/null &&
         replace_file "$tmp_bin" "$bin" 2>/dev/null || fail 'The program could not be installed.'
     tmp_bin=''
-    printf 'built lgtm-client %s\n' "$version"
+    if [[ -n $server ]]; then
+        printf 'installed lgtm-client %s\n' "$version"
+        if [[ :${PATH:-}: != *:"${bin%/*}":* ]]; then
+            printf '%s is not on the search path of this shell.\n' "${bin%/*}"
+        fi
+    else
+        printf 'built lgtm-client %s\n' "$version"
+    fi
 
+    # A machine that is not joined yet starts its service now; the service connects once
+    # lgtm-client join has joined the machine.
     if [[ $os == Darwin ]]; then
         install_launch_agent
+        if (( ! joined )) && [[ -n $server ]]; then
+            printf '%s\n' 'lgtm-client is installed as the launch agent dev.lgtmstudio.client; it connects after lgtm-client join.'
+            exit 0
+        fi
         wait_for_launch_agent
         printf '%s\n' 'lgtm-client runs as the launch agent dev.lgtmstudio.client; the Machines page shows whether it connects.'
         exit 0
@@ -584,6 +682,10 @@ main() {
     install_systemd_unit
     local status=0
     enable_linger || status=1
+    if (( ! joined )) && [[ -n $server ]]; then
+        printf '%s\n' 'lgtm-client is installed as the user service lgtm-client.service; it connects after lgtm-client join.'
+        exit "$status"
+    fi
     wait_for_service
     printf '%s\n' 'lgtm-client runs as the user service lgtm-client.service; the Machines page shows whether it connects.'
     exit "$status"

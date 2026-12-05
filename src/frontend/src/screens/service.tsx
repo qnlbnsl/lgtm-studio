@@ -18,6 +18,7 @@ import * as act from '../actions';
 import * as board from '../live/board';
 import * as mocks from '../live/mocks';
 import * as server from '../server/sync';
+import { clientInstallCommand } from '../server/client-installer';
 import { PermissionLevel } from '@lgtm/api/agents';
 import { ClientIsolationKind, ClientIsolationState, type ClientIsolation } from '@lgtm/api/clients';
 import { GithubAccountKind, GithubMode } from '@lgtm/api/connections';
@@ -621,6 +622,15 @@ function PairMachine({ s, d }: ScreenProps & { d: DialogState }) {
     // A token that is still open when the dialog closes is ended. An approved client has used its token up.
     return () => { closed = true; if (made && scope.isCurrent()) void server.revokeClientToken(scope, made); };
   }, [d, scope]);
+  // A server whose image carries the client hands out its installer; without it, the client is
+  // built from a checkout of the repository (issue 1661).
+  const [installer, setInstaller] = useState<string | null | undefined>(undefined);
+  useEffect(() => {
+    if (!scope) return;
+    const stop = new AbortController();
+    void clientInstallCommand(scope.url, stop.signal).then((command) => { if (!stop.signal.aborted) setInstaller(command); });
+    return () => stop.abort();
+  }, [scope]);
   const found = token ? s.joining.find((j) => j.tokenId === token.id) : undefined;
   const step = found ? 1 : 0; const code = token?.secret || '';
   const offered = found ? offeredName(found.host) : '';
@@ -654,8 +664,7 @@ function PairMachine({ s, d }: ScreenProps & { d: DialogState }) {
       <li class="done">
         <span class="n">1</span>
         <div><b>{tx('service.pair_machine.install_lgtm_studio_on_the_other')}</b>
-          {/* The Go client has no published installer yet. It is built from a checkout of the repository. */}
-          <Command text="go build -o ~/.local/bin/lgtm-client ./src/client/cmd/lgtm-client" /></div>
+          {installer !== undefined && <Command text={installer ?? 'go build -o ~/.local/bin/lgtm-client ./src/client/cmd/lgtm-client'} />}</div>
       </li>
       <li class={step > 0 ? 'done' : 'now'}>
         <span class="n">2</span>

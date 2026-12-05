@@ -1,0 +1,191 @@
+#!/usr/bin/env bash
+set +x
+set +a
+# Tests of the installer that the server hands out to a machine without a checkout (issue 1661).
+#
+# A local web server stands in for the LGTM Studio server: it serves a copy of
+# deploy/install-client.sh with its checksum line filled in, a stand-in client program and the
+# service template, as the server's /install/ routes do. Each run fetches the installer with the
+# real curl and runs it through bash, as step 1 of "Add machine" shows. Stand-ins cover the service
+# managers and the processor name. The home folder and every file sit inside one folder made by
+# mktemp -d; nothing here touches the real home folder, a real service manager or Docker.
+#
+# One PASS or FAIL line is printed for each check, then a count. The exit status is nonzero when a
+# check fails.
+
+set -u
+set -o pipefail
+umask 077
+export LC_ALL=C
+
+root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
+WORK=$(mktemp -d) || exit 1
+WORK=$(cd -- "$WORK" && pwd -P) || exit 1
+server_pid=''
+cleanup() {
+    if [[ -n $server_pid ]]; then kill "$server_pid" 2>/dev/null; wait "$server_pid" 2>/dev/null; fi
+    rm -rf -- "$WORK"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+PASSED=0
+FAILED=0
+check() {
+    local description=$1
+    shift
+    if "$@" >/dev/null 2>&1; then
+        PASSED=$((PASSED + 1))
+        printf 'PASS %s\n' "$description"
+    else
+        FAILED=$((FAILED + 1))
+        printf 'FAIL %s\n' "$description"
+    fi
+}
+
+real_bash=$(command -v bash)
+real_python=$(command -v python3)
+real_curl=$(command -v curl)
+for need in "$real_python" "$real_curl" "$(command -v sha256sum)"; do
+    [[ -n $need ]] || { printf 'FAIL a tool the tests need is missing\n'; exit 1; }
+done
+
+# The files that the server hands out. The stand-in client answers its version and its run.
+served=$WORK/served
+mkdir -p "$served/install" || exit 1
+cat >"$served/install/lgtm-client-linux-amd64" <<PROGRAM
+#!$real_bash
+case \${1:-} in
+    version) printf '%s\n' 0.0.0-served ;;
+    run) exit 0 ;;
+    *) exit 2 ;;
+esac
+PROGRAM
+printf 'not the program for this machine\n' >"$served/install/lgtm-client-linux-arm64"
+printf 'not the program for this machine\n' >"$served/install/lgtm-client-darwin-arm64"
+cp -- "$root/deploy/lgtm-client.service" "$root/deploy/dev.lgtmstudio.client.plist" "$served/install/" || exit 1
+
+sum() { local s; s=$(sha256sum <"$1") || return 1; printf '%s' "${s%% *}"; }
+
+# serve_installer [program-sum] writes the installer with its checksum line, in the layout that
+# the server's clientinstall part writes: name=sum pairs sorted by name. A given sum replaces the
+# sum of the program for this machine.
+serve_installer() {
+    local pairs='' name value
+    for name in dev.lgtmstudio.client.plist lgtm-client-darwin-arm64 lgtm-client-linux-amd64 \
+        lgtm-client-linux-arm64 lgtm-client.service; do
+        value=$(sum "$served/install/$name") || return 1
+        if [[ $name == lgtm-client-linux-amd64 && -n ${1:-} ]]; then value=$1; fi
+        pairs+=${pairs:+ }$name=$value
+    done
+    [[ $(grep -c "^served_sha256=''\$" "$root/deploy/install-client.sh") == 1 ]] || return 1
+    sed "s/^served_sha256=''\$/served_sha256='$pairs'/" "$root/deploy/install-client.sh" \
+        >"$served/install/lgtm-client.sh"
+}
+
+"$real_python" -I -c '
+import functools, http.server, sys
+handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=sys.argv[1])
+handler.func.log_message = lambda *args: None
+server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+with open(sys.argv[2], "w") as port:
+    port.write(str(server.server_address[1]))
+server.serve_forever()
+' "$served" "$WORK/port" &
+server_pid=$!
+for _ in $(seq 50); do [[ -s $WORK/port ]] && break; sleep 0.1; done
+[[ -s $WORK/port ]] || { printf 'FAIL the local server did not start\n'; exit 1; }
+ADDRESS=http://127.0.0.1:$(<"$WORK/port")
+
+# The stand-ins of the service managers and the processor name.
+shims=$WORK/shims
+mkdir -p "$shims" || exit 1
+cat >"$shims/shim" <<SHIM
+#!$real_bash
+name=\${0##*/}
+printf '%s %s\n' "\$name" "\$*" >>"\$CALLS_LOG"
+case \$name in
+    uname)
+        case \${1:-} in
+            -s) printf '%s\n' Linux ;;
+            -m) printf '%s\n' "\${SHIM_MACHINE:-x86_64}" ;;
+            *) exit 1 ;;
+        esac ;;
+    systemctl)
+        [[ \$* != '--user is-active '* ]] || printf '%s\n' active ;;
+    loginctl)
+        [[ \${1:-} != show-user ]] || printf '%s\n' yes ;;
+esac
+exit 0
+SHIM
+chmod 755 "$shims/shim" || exit 1
+for name in uname systemctl loginctl; do ln -s shim "$shims/$name" || exit 1; done
+
+T='' H='' OUT='' RC=0
+# run [NAME=value ...] -- [argument ...] fetches the served installer with curl and runs it through
+# bash in a fresh home folder, as the command of step 1 does.
+run() {
+    local -a settings=()
+    while (($#)) && [[ $1 != -- ]]; do settings+=("$1"); shift; done
+    shift
+    T=$(mktemp -d "$WORK/t.XXXXXX") || return 1
+    H=$T/home
+    mkdir -p "$H/.local/bin" || return 1
+    # The runner of Actions is the pinned one already, so the installer downloads nothing else.
+    printf '#!%s\nprintf "%%s\\n" "act version 0.2.82"\n' "$real_bash" >"$H/.local/bin/lgtm-act"
+    chmod 755 "$H/.local/bin/lgtm-act"
+    OUT=$T/out
+    RC=0
+    (
+        cd -- "$T" &&
+            "$real_curl" -fsSL "$ADDRESS/install/lgtm-client.sh" |
+            env -i HOME="$H" PATH="$shims:/usr/bin:/bin" CALLS_LOG="$T/calls.log" ${settings[@]+"${settings[@]}"} \
+                "$real_bash" -s -- "$@"
+    ) >"$OUT" 2>&1 || RC=$?
+}
+
+serve_installer || { printf 'FAIL the served installer could not be written\n'; exit 1; }
+
+run -- --server "$ADDRESS"
+check 'the served installer finishes on a machine without a checkout' test "$RC" -eq 0
+check 'it installs the program that the server hands out' cmp -s "$H/.local/bin/lgtm-client" "$served/install/lgtm-client-linux-amd64"
+check 'it names the version of the downloaded program' grep -qx 'installed lgtm-client 0.0.0-served' "$OUT"
+check 'it installs the user service for the downloaded program' \
+    grep -qx "ExecStart=$H/.local/bin/lgtm-client run" "$H/.config/systemd/user/lgtm-client.service"
+check 'the service names the state folder that lgtm-client join uses' \
+    grep -qx "Environment=LGTM_CLIENT_STATE_DIR=$H/.local/state/lgtm-client" "$H/.config/systemd/user/lgtm-client.service"
+check 'it enables and starts the service' grep -q '^systemctl --user restart lgtm-client.service$' "$T/calls.log"
+check 'it leaves the join to step 2' grep -q 'it connects after lgtm-client join' "$OUT"
+check 'it leaves no temporary file beside the program' test "$(find "$H/.local/bin" -name 'lgtm-client.*' | wc -l)" -eq 0
+
+serve_installer 0000000000000000000000000000000000000000000000000000000000000000 ||
+    { printf 'FAIL the served installer could not be written\n'; exit 1; }
+run -- --server "$ADDRESS"
+check 'a program that does not match its checksum is refused' test "$RC" -ne 0
+check 'the refusal names the checksum' grep -q 'lgtm-client-linux-amd64 from .* did not match the checksum that this installer carries' "$OUT"
+check 'the refused program is not installed' test ! -e "$H/.local/bin/lgtm-client"
+check 'no service is installed for a refused program' test ! -e "$H/.config/systemd/user/lgtm-client.service"
+check 'no temporary file of the refused program stays' test "$(find "$H/.local/bin" -name 'lgtm-client.*' | wc -l)" -eq 0
+serve_installer || exit 1
+
+run SHIM_MACHINE=riscv64 -- --server "$ADDRESS"
+check 'a processor that the server hands out no program for is refused' test "$RC" -ne 0
+check 'the refusal names the system and processor' grep -q 'hands out no lgtm-client for this system and processor' "$OUT"
+
+run -- --server http://studio.example.net:8080
+check 'an http address of another computer is refused' test "$RC" -ne 0
+check 'the refusal names the address' grep -q 'the address is an https address, or an http address of this computer' "$OUT"
+
+run --
+check 'the served installer without an address is refused' test "$RC" -eq 2
+
+T=$(mktemp -d "$WORK/t.XXXXXX") && H=$T/home && mkdir -p "$H" && RC=0
+env -i HOME="$H" PATH="$shims:/usr/bin:/bin" CALLS_LOG="$T/calls.log" \
+    "$real_bash" "$root/deploy/install-client.sh" --server "$ADDRESS" >"$T/out" 2>&1 || RC=$?
+check 'a copy in a checkout refuses an address' test "$RC" -ne 0
+check 'the refusal names the missing checksums' grep -q 'carries no checksums' "$T/out"
+check 'the copy in a checkout downloads nothing' test ! -e "$H/.local/bin/lgtm-client"
+
+printf '%s passed, %s failed\n' "$PASSED" "$FAILED"
+((FAILED == 0))
