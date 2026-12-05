@@ -28,7 +28,6 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/folders"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/sandbox"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/state"
-	"github.com/qnlbnsl/lgtm-studio/src/client/internal/testsource"
 	keeperv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/keeper/v1"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
@@ -1289,11 +1288,7 @@ func (r *Runner) answerKeeperTool(l *lead, link *keeperLink, call *keeperv1.Tool
 				folder = l.checkout.Path
 			}
 			r.mu.Unlock()
-			if folder != "" {
-				if tree, treeErr := testsource.TreeOf(ctx, folder, finish.GetCommit(), testsource.Options{}); treeErr == nil {
-					finish.TreeId = &tree
-				}
-			}
+			finish.TreeId = finishTree(ctx, folder, finish.GetCommit())
 		}
 		if response == nil && err == nil {
 			response, err = r.opts.Tools.CallTool(ctx, request)
