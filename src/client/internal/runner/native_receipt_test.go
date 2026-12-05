@@ -14,14 +14,19 @@ import (
 
 // beganItems returns the items that the fixture reported as having begun a turn.
 func beganItems(f *transcriptReviewFixture) map[uint64]int {
-	began := map[uint64]int{}
+	return deliveredItems(f, linkv1.MessageDeliveryOutcome_MESSAGE_DELIVERY_OUTCOME_BEGAN_TURN)
+}
+
+// deliveredItems returns the items that the fixture reported with an outcome.
+func deliveredItems(f *transcriptReviewFixture, outcome linkv1.MessageDeliveryOutcome) map[uint64]int {
+	found := map[uint64]int{}
 	_, _, deliveries := reviewOutcomes(f)
 	for _, d := range deliveries {
-		if d.GetOutcome() == linkv1.MessageDeliveryOutcome_MESSAGE_DELIVERY_OUTCOME_BEGAN_TURN {
-			began[d.GetItem()]++
+		if d.GetOutcome() == outcome {
+			found[d.GetItem()]++
 		}
 	}
-	return began
+	return found
 }
 
 // queueBehindTheOwner opens a turn of the owner, with the prompt identifier p1, and lets the
@@ -70,8 +75,9 @@ func TestNativeReceiptOwnersDelayedSameTextIsTheOwners(t *testing.T) {
 
 // TestNativeReceiptOwnersStopBeginsNoQueuedDelivery checks issue 1994. A Stop of the owner while a
 // prompt of the server waits in the program's queue does not report that prompt as begun, and a
-// tool result settles only the prompts that its turn's records name. The record of the prompt is
-// its receipt.
+// tool result settles only the prompts that its turn's records name. The record of the prompt
+// corroborates its queued prompt's hook. A prompt that a tool result delivered inside the owner's
+// turn is steered into that turn (finding 2 of the review of x8).
 func TestNativeReceiptOwnersStopBeginsNoQueuedDelivery(t *testing.T) {
 	t.Run("a Stop of the owner", func(t *testing.T) {
 		f := newTranscriptReviewFixture(t)
@@ -101,21 +107,24 @@ func TestNativeReceiptOwnersStopBeginsNoQueuedDelivery(t *testing.T) {
 		reviewApply(t, h, `"hook_event_name":"PostToolUse","tool_name":"Bash","prompt_id":"p1"`)
 		f.append(t, `{"type":"attachment","uuid":"a1","attachment":{"type":"queued_command","prompt":"The owner's second prompt."}}`)
 		f.pollTranscript()
-		if got := beganItems(f); got[9] != 0 {
+		_, _, deliveries := reviewOutcomes(f)
+		if len(deliveries) != 0 {
 			t.Fatal("A tool result settled the server's prompt that its records did not name.")
 		}
 		f.append(t, `{"type":"attachment","uuid":"a2","attachment":{"type":"queued_command","prompt":`+keeperPrompt(keeper)+`}}`)
 		f.pollTranscript()
-		if got := beganItems(f); got[9] != 1 {
-			t.Fatalf("The record of the server's prompt inside the turn did not settle it: %v.", got)
+		if got := deliveredItems(f, linkv1.MessageDeliveryOutcome_MESSAGE_DELIVERY_OUTCOME_STEERED); got[9] != 1 || len(beganItems(f)) != 0 {
+			t.Fatalf("The record of the server's prompt inside the owner's turn did not steer it into that turn: %v.", got)
 		}
 	})
 }
 
-// TestNativeReceiptTwoQueuedDeliveries checks issue 1995. Two prompts of the server wait in the
-// program's queue behind a turn of the owner. After its Stop the program runs both in one turn, and
-// writes a record of each under its own prompt identifier. Each delivery binds its own identifier,
-// not the running turn's, and the Stop with the last identifier ends the turns of both.
+// TestNativeReceiptTwoQueuedDeliveries checks issue 1995 and finding 2 of the review of x8. Two
+// prompts of the server wait in the program's queue behind a turn of the owner. After its Stop the
+// program runs both in one turn, and writes a record of each under its own prompt identifier. Each
+// delivery binds its own identifier, not the running turn's. The first began the program's turn,
+// which holds the answer; the second was steered into it and has no turn of its own. The Stop with
+// the last identifier ends that one turn.
 func TestNativeReceiptTwoQueuedDeliveries(t *testing.T) {
 	f := newTranscriptReviewFixture(t)
 	s := f.nativeSession
@@ -131,16 +140,26 @@ func TestNativeReceiptTwoQueuedDeliveries(t *testing.T) {
 	if first.promptID != "p2" || second.promptID != "p3" {
 		t.Fatalf("The queued deliveries bound the identifiers %q and %q.", first.promptID, second.promptID)
 	}
-	if got := beganItems(f); got[8] != 1 || got[9] != 1 {
-		t.Fatalf("The queued deliveries began as %v.", got)
+	if got, steered := beganItems(f), deliveredItems(f, linkv1.MessageDeliveryOutcome_MESSAGE_DELIVERY_OUTCOME_STEERED); got[8] != 1 || got[9] != 0 || steered[9] != 1 {
+		t.Fatalf("The queued deliveries began as %v and were steered as %v.", got, steered)
 	}
 	f.hook(t, `"hook_event_name":"Stop","last_assistant_message":"Both answered.","prompt_id":"p3"`)
 	f.flushTranscriptEnd(true)
 	ends, _, deliveries := reviewOutcomes(f)
-	// Each delivery is a turn of the server, so each ends, with the program's one turn.
-	if s.turn != nil || len(ends) != 3 || ends[1].GetTurn() != 8 || ends[1].GetOutcome() != linkv1.TurnOutcome_TURN_OUTCOME_FINISHED ||
-		ends[2].GetTurn() != 9 || ends[2].GetOutcome() != linkv1.TurnOutcome_TURN_OUTCOME_FINISHED {
+	// The program's one turn is turn 8 of the server, and it ends once, with its answer.
+	if s.turn != nil || len(ends) != 2 || ends[1].GetTurn() != 8 || ends[1].GetOutcome() != linkv1.TurnOutcome_TURN_OUTCOME_FINISHED {
 		t.Fatalf("The queued deliveries' turn ended as %v; the open turn is %+v.", ends, s.turn)
+	}
+	var answer string
+	for _, event := range f.events {
+		if output := event.GetThreadOutput(); output.GetTurn() == 8 {
+			answer += output.GetText().GetText()
+		} else if output.GetTurn() == 9 && output.GetText().GetText() != "" {
+			t.Fatalf("Turn 9 of the server holds output: %v.", output)
+		}
+	}
+	if answer != "Both answered." {
+		t.Fatalf("The turn of the server's first prompt holds the answer %q.", answer)
 	}
 	for _, d := range deliveries {
 		if d.GetOutcome() == linkv1.MessageDeliveryOutcome_MESSAGE_DELIVERY_OUTCOME_WITHHELD {

@@ -8,6 +8,12 @@ package main
 //     appends the answer to native-calls-<session>.jsonl beside the program.
 //   - "hold <name>" keeps the turn open, with no Stop hook, until a file of that name appears beside
 //     the program, so that a check sees the program at work.
+//   - "slow-hook" draws the idle editor and runs the prompt hook two seconds late, as a program whose
+//     hook and screen lag, and works two seconds more. A delivery of the keeper that arrives meanwhile
+//     is queued, and its prompt hook runs after the late one (findings 2 and 9 of the review of x8).
+//   - "drop-once <name>" loses the prompt the first time, as a program that lost its input: no hook
+//     runs, no record is written, and a file of that name appears beside the program. The prompt
+//     runs as usual once the file is there (finding 4 of the review of x8).
 
 import (
 	"encoding/json"
@@ -20,7 +26,25 @@ import (
 var (
 	nativeModeCall = regexp.MustCompile(`call ([a-z_]+) (\{.*\})`)
 	nativeModeHold = regexp.MustCompile(`hold ([a-z0-9-]+)`)
+	nativeModeDrop = regexp.MustCompile(`drop-once ([a-z0-9-]+)`)
+	nativeModeSlow = regexp.MustCompile(`slow-hook`)
 )
+
+// nativeSlowHook is the delay of the prompt hook of a prompt that holds "slow-hook".
+const nativeSlowHook = 2 * time.Second
+
+// nativeDropped says whether the program loses a submitted prompt, and marks that it lost it.
+func nativeDropped(dir, text string) bool {
+	found := nativeModeDrop.FindStringSubmatch(nativeMessage(text))
+	if found == nil {
+		return false
+	}
+	marker := filepath.Join(dir, found[1])
+	if _, err := os.Stat(marker); err == nil {
+		return false
+	}
+	return os.WriteFile(marker, nil, 0o600) == nil
+}
 
 // nativeModeAnswer is one line of native-calls-<session>.jsonl.
 type nativeModeAnswer struct {

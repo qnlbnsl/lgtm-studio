@@ -402,10 +402,10 @@ RETURNING a.last_turn, a.thread_revision, held.active_turn`, report.GetAgentId()
 	agent, start := report.GetAgentId(), report.GetStartId()
 	if displaced != nil {
 		if _, err := tx.Exec(ctx, `
-INSERT INTO agent_waiting_messages (agent_id, item, start_id, dispatched)
-SELECT agent_id, number, $3, true FROM thread_items
+INSERT INTO agent_waiting_messages (agent_id, item, start_id, dispatched, sends)
+SELECT agent_id, number, $3, true, 1 FROM thread_items
 WHERE agent_id = $1 AND number = $2 AND start_id = $3 AND kind = 'user'
-ON CONFLICT (agent_id, item) DO UPDATE SET dispatched = true`, agent, *displaced, start); err != nil {
+ON CONFLICT (agent_id, item) DO UPDATE SET dispatched = true, sends = greatest(agent_waiting_messages.sends, 1)`, agent, *displaced, start); err != nil {
 			return err
 		}
 	}

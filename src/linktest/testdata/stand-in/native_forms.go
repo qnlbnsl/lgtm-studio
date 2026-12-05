@@ -107,6 +107,8 @@ func readNativePrompts(d *nativeScreen, next func() (string, bool, error), submi
 			if busy && err == nil && text != "" && text != "/exit" && !nativeCommandText(text) {
 				p.queued = append(p.queued, text)
 				p.mu.Unlock()
+				// The program shows a queued prompt above an empty editor.
+				d.redraw()
 				submitted(text, pasted)
 				continue
 			}

@@ -164,12 +164,15 @@ def draw(draft=b'', message=b'', working=False):
     cols = os.get_terminal_size().columns
     border = ('─' * cols).encode()
     out = b'\x1b[2J\x1b[H' + message + b'\r\n' + border + b'\r\n'
-    out += '❯ '.encode() + draft + b'\r\n' + border + b'\r\n'
+    # As the pinned program does, a draft of several lines takes a row for each line, indented
+    # under the prompt sign, and the cursor stands after its last character.
+    rows = draft.split(b'\n')
+    out += '❯ '.encode() + b'\r\n  '.join(rows) + b'\r\n' + border + b'\r\n'
     out += '⏵⏵ auto mode on (shift+tab to cycle)'.encode()
     # As the pinned program does, the footer loses its interrupt hint while a draft waits.
     if working and not draft:
         out += ' · esc to interrupt'.encode()
-    os.write(1, out + ('\x1b[3;%dH' % (len(draft) + 3)).encode())
+    os.write(1, out + ('\x1b[%d;%dH' % (2 + len(rows), len(rows[-1]) + 3)).encode())
 def reported(text, pasted):
     # The pinned program reports a pasted tab as four spaces and drops a typed one, writes a
     # backslash after an opening angle bracket that begins a tag named pasted_content (the stand-in

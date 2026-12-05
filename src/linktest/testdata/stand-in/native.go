@@ -26,6 +26,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 )
 
 // nativeRecord is native-<session>.json.
@@ -174,6 +175,10 @@ func playNative(dir string, args []string, input io.Reader, output io.Writer) er
 		} else if nativeCommandText(text) {
 			refuseNativeCommand(dir, session, text)
 		}
+		if !queued && nativeDropped(dir, text) {
+			display.show("stand-in program ready")
+			continue
+		}
 		if text != "" {
 			if shell {
 				if err := transcript.shell(command); err != nil {
@@ -181,7 +186,19 @@ func playNative(dir string, args []string, input io.Reader, output io.Writer) er
 				}
 			} else {
 				if !queued {
-					_ = hook("UserPromptSubmit", map[string]string{"prompt": nativeReported(text)})
+					// At idle the program gives the prompt a new identifier, which its hook, the
+					// record of the prompt and the turn's Stop name. The hook of a prompt that the
+					// program queued during a turn named the running turn's identifier.
+					hooks.set("prompt_id", fmt.Sprint(transcript.turn+1))
+					if nativeModeSlow.MatchString(nativeMessage(text)) {
+						display.show("stand-in program ready")
+						_, _ = hooks.runLate(nativeSlowHook, "UserPromptSubmit", map[string]any{"prompt": nativeReported(text)})
+						// The turn works on, so the prompt hooks of what the program queued meanwhile
+						// run before its Stop, as the pinned program runs them at once.
+						time.Sleep(nativeSlowHook)
+					} else {
+						_ = hook("UserPromptSubmit", map[string]string{"prompt": nativeReported(text)})
+					}
 				}
 				if err := transcript.prompt(nativeReported(text), queued); err != nil {
 					return err

@@ -481,7 +481,7 @@ const nativeTabSpaces = "    "
 // the keeper makes for that delivery alone (newNativeMarker). The pinned program names the marker
 // line byte for byte in the prompt hook and in the transcript, also inside its wrapper of a pasted
 // block and for a prompt that it queues, and a hook or a record that names it is the delivery's
-// receipt (nativeMarkerIn). A prompt hook cannot take the line out again, so the model reads it.
+// receipt (nativeMarkerFirst). A prompt hook cannot take the line out again, so the model reads it.
 // The marker line also makes every text an ordinary prompt: the program runs a text whose first
 // character after white space is ! or / as a command, and a first line of other text prevents that.
 //
@@ -514,19 +514,37 @@ func nativeMarkerLine(marker string) string {
 	return "[lgtm " + marker + "]"
 }
 
-// nativeMarkerIn says whether a prompt that a hook or a transcript record names holds the marker
-// line of the token on a line of its own.
-func nativeMarkerIn(reported, marker string) bool {
+// nativeMarkerFirst says whether a prompt that a hook or a transcript record names begins with the
+// marker line of the token, alone on its first line. The pinned program names a long paste inside
+// one wrapper of its own, "\n\n<pasted_content id=\"…\">\n", the text, and the closing tag with the
+// same identifier and a line feed; the first line inside that wrapper counts then. A marker line
+// anywhere else is no receipt.
+func nativeMarkerFirst(reported, marker string) bool {
 	if len(marker) != nativeMarkerDigits {
 		return false
 	}
-	line := nativeMarkerLine(marker)
-	for row := range strings.SplitSeq(reported, "\n") {
-		if row == line {
-			return true
-		}
+	first, _, _ := strings.Cut(nativeUnwrapped(reported), "\n")
+	return first == nativeMarkerLine(marker)
+}
+
+// nativeUnwrapped returns the text of a prompt that the pinned program names inside its one
+// wrapper of a pasted block, or the prompt as it is. The wrapper's identifier is four lowercase
+// hexadecimal digits, and the opening and closing tags name the same one.
+func nativeUnwrapped(reported string) string {
+	rest, ok := strings.CutPrefix(reported, "\n\n<pasted_content id=\"")
+	if !ok || len(rest) < 6 || strings.Trim(rest[:4], "0123456789abcdef") != "" || rest[4:6] != "\">" {
+		return reported
 	}
-	return false
+	id, body := rest[:4], rest[6:]
+	body, ok = strings.CutPrefix(body, "\n")
+	if !ok {
+		return reported
+	}
+	inner, ok := strings.CutSuffix(body, "\n</pasted_content id=\""+id+"\">\n")
+	if !ok {
+		return reported
+	}
+	return inner
 }
 
 // newNativePrompt returns what the keeper types for a text with the marker of its delivery, or a

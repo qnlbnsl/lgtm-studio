@@ -133,7 +133,7 @@ The six decisions above.
 
 ## Delivery receipt
 
-This section was added on 2026-12-05 for issues 1992 to 1995 and 1999.
+This section was added on 2026-12-05 for issues 1992 to 1995 and 1999, and changed the same day for the review of that work.
 The runs behind it are in `docs/research/2026-12-05-real-claude-code-findings.md`, in the section on the delivery receipt.
 
 **Why a receipt is needed.** The keeper types a message of the server into the program's editor and writes the Return. The owner can type the same text at the same time. The program's identifier of a prompt cannot tell the two apart. At idle the program chooses the identifier. A queued prompt's hook carries the identifier of the running turn.
@@ -148,19 +148,37 @@ The runs behind it are in `docs/research/2026-12-05-real-claude-code-findings.md
 - The marker line also makes a text that begins with `!` or `/` an ordinary prompt.
 
 **What counts as a receipt.**
+The review of 2026-12-05 decided that what the agent can write is never a receipt by itself.
+The agent can write into its harness folder, so a transcript record is only corroboration.
 
-- At idle, the receipt is the prompt hook that names the marker as one of its lines. The keeper binds the program's identifier from that hook.
-- A queued delivery's prompt hook only says that the program queued it.
-- The receipt of a queued delivery is the transcript's `user` record that names its marker. That record carries the delivery's own identifier.
-- When a tool result takes a queued delivery into the running turn, the receipt is the transcript's `queued_command` record that names its marker.
+- The receipt is the program's prompt hook, which reaches the keeper over the keeper's own hook socket.
+- The marker counts only as the first line of the prompt, alone. A long paste counts inside the program's one wrapper `<pasted_content id="…">`, whose first line must be the marker.
+- At idle, the prompt hook that names the marker is the receipt. The keeper binds the program's identifier from that hook.
+- A queued delivery's prompt hook says that the program queued it, and names the running turn's identifier.
+- The pinned program runs no second hook when it takes a queued prompt into a turn. The runs show this. The program-side evidence is then the queued hook together with the transcript's `user` record of the prompt.
+- That record must have the source `queued`, an identifier of its own that is not the one the hook named, and the marker on its first line.
+- When a tool result takes a queued delivery into the running turn, the evidence is the queued hook, a `PostToolUse` hook that arrived after the keeper's Return, and the transcript's `queued_command` record with the marker on its first line.
+- A `queued_command` record whose hooks have not arrived yet waits, eight at most, until a hook completes its evidence.
+- No two deliveries of a session hold the same marker.
+
+**The hook socket's token.**
+The hook socket is protected by a token, and the token is in the agent's environment (issue 1928).
+The agent's own shell could therefore send a hook that names a marker.
+That case is left to the penetration test.
 
 **The rules.**
 
-1. A prompt is the keeper's exactly when a receipt names a delivery whose Return the keeper wrote. Every other prompt is the owner's, also one with the same text.
+1. A prompt is the keeper's exactly when its evidence names a delivery whose Return the keeper wrote. Every other prompt is the owner's, also one with the same text.
 2. The write of the Return and the handling of a hook happen in one order. A hook that names the marker of a delivery whose Return is being written waits for the write's result.
-3. A delivery is reported as begun only on its receipt. A tool result, a Stop of the owner or a turn's end begins no delivery.
-4. Several queued deliveries that the program runs in one turn each bind the identifier of their own record. Each ends with that turn.
-5. A delivery without a receipt is reported as withheld. The server keeps it waiting and sends it again with the line of a possible repeat. It sends it again at most twice. The third withholding settles it as not delivered, with the note that says so.
+3. The Return is decided under the same lock as a cancellation. A cancellation, the end of the attempt or the end of the command's validity before the Return abandons the delivery, and the keeper erases its paste from the editor.
+4. A delivery is reported only on its evidence. A tool result, a Stop of the owner or a turn's end reports no delivery by itself.
+5. One turn of the program is one turn of the server. The delivery that opens the turn is reported as having begun it, and that turn holds the answer and ends once. Every other delivery that the program takes into a running turn is reported as steered into it. A turn of the owner keeps its end, its requests and its notice.
+6. A delivery whose Return the keeper wrote and that no hook named within ten seconds is reported as withheld. Nothing waits for ever.
+7. A Stop names the last prompt of its turn. A Stop whose identifier belongs to a turn that ended, or to none of the running turn's prompts, ends nothing.
+8. A clear of the conversation ends the running turn as cancelled. The deliveries that the old session queued and did not use are withheld, and none opens a turn. A late hook of the old session changes nothing.
+9. A withheld delivery waits at the server, which sends it again with the line of a possible repeat. The keeper admits a newer dispatch of the same item once the earlier attempt left the session.
+10. The server sends one message as a prompt at most three times. Each dispatch counts, and so does each copy that an automatic resume carries or queues again as a notice. A message whose sends are spent is settled as not delivered, with the note that says so.
+11. A steered message stays at its place in the thread when the running turn is later than the message's item. A thread item's turn is never later than its number.
 
 ## What this design leaves open
 

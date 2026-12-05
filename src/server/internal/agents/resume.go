@@ -332,6 +332,10 @@ FROM agents WHERE id = $1 AND machine_id = $2`, agentID, machineID).Scan(
 		if err != nil {
 			return 0, err
 		}
+		// A message that was sent as often as its budget allows is not carried (messageSendLimit).
+		if err := settleExhaustedMessages(ctx, tx, agentID); err != nil {
+			return 0, err
+		}
 		start.Goal = restartMessage
 		for _, waiting := range carried {
 			start.Goal += "\n\n" + waiting.Text
@@ -466,10 +470,10 @@ WHERE id = $1 RETURNING start_turn, thread_revision`, agentID, startID, start.Re
 func readCarriedMessages(ctx context.Context, tx *store.Tx, agentID string) (carried, resent []carriedMessage, err error) {
 	rows, err := tx.Query(ctx, `
 SELECT w.item, t.text, t.origin, t.origin_agent_id,
-    w.dispatched OR w.repeats > 0 OR NOT (w.usage_held OR $2 = ANY(t.message_references))
+    w.dispatched OR w.sends > 0 OR NOT (w.usage_held OR $2 = ANY(t.message_references))
 FROM agent_waiting_messages w
 JOIN thread_items t ON t.agent_id = w.agent_id AND t.number = w.item
-WHERE w.agent_id = $1 AND NOT (w.usage_held AND NOT w.dispatched) ORDER BY w.item`, agentID, sendNowReference)
+WHERE w.agent_id = $1 AND NOT (w.usage_held AND NOT w.dispatched) AND w.sends < $3 ORDER BY w.item`, agentID, sendNowReference, messageSendLimit)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -489,6 +493,40 @@ WHERE w.agent_id = $1 AND NOT (w.usage_held AND NOT w.dispatched) ORDER BY w.ite
 	return carried, nil, nil
 }
 
+// settleExhaustedMessages settles every waiting message of an agent that the server sent as often as
+// messageSendLimit allows as not delivered, with the note that says so. An automatic resume carries
+// the other messages (readCarriedMessages), so such a message is neither sent again in the opening
+// message nor queued again as a notice.
+func settleExhaustedMessages(ctx context.Context, tx *store.Tx, agentID string) error {
+	rows, err := tx.Query(ctx, `
+SELECT item, start_id FROM agent_waiting_messages WHERE agent_id = $1 AND sends >= $2 ORDER BY item`, agentID, messageSendLimit)
+	if err != nil {
+		return err
+	}
+	type exhausted struct {
+		Item    int64
+		StartID string
+	}
+	messages, err := pgx.CollectRows(rows, pgx.RowToStructByPos[exhausted])
+	if err != nil {
+		return err
+	}
+	for _, message := range messages {
+		turn, found, err := settleWaitingMessage(ctx, tx, agentID, message.StartID, message.Item, "not_delivered", false)
+		if err != nil {
+			return err
+		}
+		if !found {
+			continue
+		}
+		if err := appendLeadNote(ctx, tx, agentID, turn,
+			webv1.ThreadNoteKind_THREAD_NOTE_KIND_MESSAGE_NOT_DELIVERED, link.UseFeedRefresh(ctx)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // markedRepeats puts the line of a possible repeat before each message that may have reached the
 // agent. The line and the whole message are one input, which the server's own text may make larger
 // than a message by the line (validDeliveredText). A message that already starts with the line, from
@@ -503,7 +541,8 @@ func markedRepeats(waiting []carriedMessage) []carriedMessage {
 }
 
 // settleCarriedMessages ends the wait of the messages that an automatic resume carried. They keep
-// their delivery, because the resumed start sends them again. A message that did not fit into the
+// their delivery, because the resumed start sends them again, which is one more send of each
+// message's budget (messageSendLimit); readCarriedMessages left out a message whose budget is spent. A message that did not fit into the
 // opening message waits in the queue of notices with its origin, in the order of its item. The
 // server sends it as a message of its own once the resumed agent can receive it, which is first
 // when AgentStarted is applied.

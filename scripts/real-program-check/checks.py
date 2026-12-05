@@ -1314,10 +1314,17 @@ def keeper_input(text, marker):
     return "\x1b[200~" + prompt + "\x1b[201~" if prompt else ""
 
 
+def keeper_unwrapped(reported):
+    """The text of a prompt inside the program's one wrapper of a pasted block, or the prompt as it
+    is, as nativeUnwrapped in src/client/internal/runner/interactive.go returns it."""
+    m = re.fullmatch(r'\n\n<pasted_content id="([0-9a-f]{4})">\n(.*)\n</pasted_content id="\1">\n', reported, re.S)
+    return m.group(2) if m else reported
+
+
 def keeper_receipt_in(reported, marker):
-    """Whether a prompt that the program named is the receipt of a delivery, as receipt does: one of
-    its lines is the delivery's marker line."""
-    return f"[lgtm {marker}]" in (reported or "").split("\n")
+    """Whether a prompt that the program named is the receipt of a delivery, as nativeMarkerFirst
+    decides it: the first line of the prompt, inside the program's wrapper, is the marker line alone."""
+    return keeper_unwrapped(reported or "").split("\n", 1)[0] == f"[lgtm {marker}]"
 
 
 def empty_box(p):

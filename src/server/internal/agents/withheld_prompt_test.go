@@ -57,7 +57,7 @@ SELECT EXISTS (SELECT FROM thread_items WHERE agent_id = $1 AND kind = 'note' AN
 		t.Fatal("The withheld prompt was marked as not delivered.")
 	}
 	if !storetest.Scalar[bool](t, f.observer, `
-SELECT a.active_turn = $2 AND w.dispatched AND w.repeats = 1
+SELECT a.active_turn = $2 AND w.dispatched AND w.sends = 2
 FROM agents a
 JOIN agent_waiting_messages w ON w.agent_id = a.id AND w.item = $2
 WHERE a.id = $1`, native.agent, int64(item)) {
@@ -87,7 +87,7 @@ WHERE a.id = $1`, native.agent, int64(item)) {
 	})
 	if !storetest.Scalar[bool](t, f.observer, `
 SELECT EXISTS (SELECT FROM agent_waiting_messages WHERE agent_id = $1 AND item = $2 AND start_id = 'next-start'
-    AND NOT dispatched AND repeats = 2)`, native.agent, int64(item)) {
+    AND NOT dispatched AND sends = 2)`, native.agent, int64(item)) {
 		t.Fatal("A run-mode change does not find the withheld prompt.")
 	}
 	if got := len(f.agentCommands(t, native, link.CommandPrompt)); got != 2 || strings.Contains(prompts[1].GetPrompt().GetText(), sentRepeatLine+"\n"+sentRepeatLine) {
@@ -96,9 +96,9 @@ SELECT EXISTS (SELECT FROM agent_waiting_messages WHERE agent_id = $1 AND item =
 }
 
 // TestWithheldInteractivePromptStopsAfterTheRepeatLimit checks issue 1999. A prompt that the keeper
-// withholds each time, because the owner's turn runs first and is cancelled, goes out again
-// withheldPromptRepeats times as a possible repeat. The next withholding settles it as not
-// delivered, with the note that says so, and the server sends it no more.
+// withholds each time, because the owner's turn runs first and is cancelled, goes out as often as
+// messageSendLimit allows, the later sends as a possible repeat. The withholding of the last send
+// settles it as not delivered, with the note that says so, and the server sends it no more.
 func TestWithheldInteractivePromptStopsAfterTheRepeatLimit(t *testing.T) {
 	f, _, native, _ := newChangedInteractiveAgent(t)
 	f.apply(t, native.machine, func(ctx context.Context, tx *store.Tx) error {
@@ -114,7 +114,7 @@ func TestWithheldInteractivePromptStopsAfterTheRepeatLimit(t *testing.T) {
 SELECT EXISTS (SELECT FROM thread_items WHERE agent_id = $1 AND kind = 'note' AND note_kind = $2)`,
 			native.agent, int32(webv1.ThreadNoteKind_THREAD_NOTE_KIND_MESSAGE_NOT_DELIVERED))
 	}
-	for round := range withheldPromptRepeats + 1 {
+	for round := range messageSendLimit {
 		terminalID := recordsID(t)
 		f.apply(t, native.machine, func(ctx context.Context, tx *store.Tx) error {
 			return f.service.ApplyThreadOutput(ctx, tx, native.machine, &linkv1.ThreadOutput{
@@ -128,13 +128,13 @@ SELECT EXISTS (SELECT FROM thread_items WHERE agent_id = $1 AND kind = 'note' AN
 				AgentId: native.agent, StartId: native.start, RunId: native.run, Item: item,
 				Outcome: linkv1.MessageDeliveryOutcome_MESSAGE_DELIVERY_OUTCOME_WITHHELD})
 		})
-		if round < withheldPromptRepeats && notDelivered() {
+		if round < messageSendLimit-1 && notDelivered() {
 			t.Fatalf("The prompt was settled as not delivered after %d repeats.", round)
 		}
 	}
 	prompts := f.agentCommands(t, native, link.CommandPrompt)
-	if len(prompts) != withheldPromptRepeats+1 {
-		t.Fatalf("The server sent the withheld prompt %d times, want %d.", len(prompts), withheldPromptRepeats+1)
+	if len(prompts) != messageSendLimit {
+		t.Fatalf("The server sent the withheld prompt %d times, want %d.", len(prompts), messageSendLimit)
 	}
 	if !notDelivered() || storetest.Scalar[bool](t, f.observer,
 		"SELECT EXISTS (SELECT FROM agent_waiting_messages WHERE agent_id = $1 AND item = $2)", native.agent, int64(item)) {
