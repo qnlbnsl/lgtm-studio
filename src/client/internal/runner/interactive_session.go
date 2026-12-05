@@ -378,6 +378,11 @@ func (s *nativeSession) finishTurn(turn *nativeTurn, outcome linkv1.TurnOutcome)
 
 func (s *nativeSession) finishNativeTurn(turn *nativeTurn, outcome linkv1.TurnOutcome, message string) {
 	l := s.l
+	// The delivery reports of the messages that the turn's hooks took go out first, so that the
+	// server never sends a steered item as a prompt (native_inbox.go).
+	if h := s.r.hookStateOf(l.id); h != nil {
+		h.settleOwed()
+	}
 	s.emit(&linkv1.Event{HappenedAt: timestamppb.Now(), Report: &linkv1.Event_TurnEnded{TurnEnded: &linkv1.TurnEnded{
 		AgentId: l.agent, StartId: l.id, RunId: l.run, Turn: turn.t.number, Outcome: outcome, ErrorMessage: message,
 	}}})
@@ -575,6 +580,14 @@ func (r *Runner) deliverNative(ctx context.Context, l *lead, s *nativeSession, t
 	if !allowed(canStart) {
 		release()
 		return actionExpired, nil
+	}
+	// A message whose hand-over through a hook ended without a receipt says that it may be a
+	// repeat (native_inbox.go).
+	if h := r.hookStateOf(l.id); h != nil {
+		text := h.promptText(typed.t.number, typed.text)
+		r.mu.Lock()
+		typed.text = text
+		r.mu.Unlock()
 	}
 	var reportErr error
 	before := func() error {

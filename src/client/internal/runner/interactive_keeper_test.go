@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -30,8 +31,15 @@ import (
 // PermissionRequest hook decides, an allowed call runs PostToolUse, and a Stop hook that blocks
 // continues the turn. The program appends each hook's input to fake-hooks.jsonl and each hook's
 // output to fake-outputs.jsonl in its harness folder.
+//
+// As the pinned program does, it ends a hook at the hook's time limit, which a number in the file
+// fake-timeout of its harness folder caps, and kills its process group. A hook whose failure blocks
+// (onFailure) and that fails, by its time limit or by an exit status other than 0 and 2, denies a
+// permission request. Otherwise a JSON output on any exit status other than 2 decides. A Stop hook
+// that blocks continues the turn eight times in a row at most: the program overrides the ninth. A
+// hook whose matcher does not match the tool's name does not run.
 const fakeNativeProgram = `
-import json, os, select, signal, subprocess, sys, termios, time, tty
+import json, os, re, select, signal, subprocess, sys, termios, time, tty
 args = sys.argv[1:]
 opening = '--resume' if '--resume' in args else '--session-id'
 sid = args[args.index(opening) + 1]
@@ -46,11 +54,37 @@ def log(name, value):
 def hook(event, **extra):
     record = dict(hook_event_name=event, session_id=sid, cwd=os.getcwd(), **extra)
     log('fake-hooks.jsonl', record)
-    command = settings['hooks'][event][0]['hooks'][0]['command']
-    done = subprocess.run(['/bin/sh', '-c', command], input=json.dumps(record).encode(), stdout=subprocess.PIPE, check=True)
-    out = done.stdout.decode()
-    log('fake-outputs.jsonl', {'event': event, 'output': out})
-    return json.loads(out) if out.strip() else {}
+    group = settings['hooks'].get(event, [{}])[0]
+    if not group.get('hooks') or 'matcher' in group and not re.search(group['matcher'], extra.get('tool_name', '')):
+        log('fake-outputs.jsonl', {'event': event, 'output': '', 'code': 0, 'failure': '', 'decision': '', 'unmatched': True})
+        return {}
+    entry = group['hooks'][0]
+    limit = entry.get('timeout', 600)
+    try:
+        with open(os.path.join(home, 'fake-timeout')) as f:
+            limit = min(limit, float(f.read()))
+    except OSError:
+        pass
+    run = subprocess.Popen(['/bin/sh', '-c', entry['command']], stdin=subprocess.PIPE, stdout=subprocess.PIPE, start_new_session=True)
+    failure = ''
+    try:
+        out = run.communicate(json.dumps(record).encode(), timeout=limit)[0].decode()
+    except subprocess.TimeoutExpired:
+        os.killpg(run.pid, signal.SIGKILL)
+        run.communicate()
+        out, failure = '', 'timeout'
+    if not failure and run.returncode not in (0, 2):
+        failure = 'exit %d' % run.returncode
+    blocks = failure and entry.get('onFailure') == 'block'
+    try:
+        answer = json.loads(out) if out.strip() and not blocks and run.returncode != 2 else {}
+    except ValueError:
+        answer = {}
+    if blocks and event == 'PermissionRequest':
+        answer = {'hookSpecificOutput': {'hookEventName': event, 'decision': {'behavior': 'deny'}}}
+    decision = answer.get('hookSpecificOutput', {}).get('decision', {}).get('behavior', '')
+    log('fake-outputs.jsonl', {'event': event, 'output': out, 'code': run.returncode, 'failure': failure, 'decision': decision})
+    return answer
 tty.setraw(0)
 os.write(1, b'\x1b[6n')
 answer = b''
@@ -117,13 +151,14 @@ while True:
         answer = hook('PermissionRequest', tool_name='Bash', tool_input=tool)
         if answer.get('hookSpecificOutput', {}).get('decision', {}).get('behavior') == 'allow':
             hook('PostToolUse', tool_name='Bash', tool_input=tool, tool_response={'stdout': 'ok'}, tool_use_id='toolu_1')
-    message, working = ('answer to ' + text).encode(), False
+    message, working = ('answer to ' + text.replace('\n', ' ')).encode(), False
     draw(message=message)
     if 'FAIL' in text:
         hook('StopFailure')
         continue
-    while hook('Stop', stop_hook_active=False).get('decision') == 'block':
-        pass
+    for n in range(9):
+        if hook('Stop', stop_hook_active=n > 0).get('decision') != 'block':
+            break
 `
 
 // nativeFixture writes the stand-in program as a verified member of a launch.
@@ -316,9 +351,11 @@ func TestInteractiveKeeperRunsTheNativeProgram(t *testing.T) {
 
 // TestInteractiveKeeperOutlivesTheClient checks the production path: the client hands an
 // interactive start to a keeper process, which registers the program's terminal in the client's
-// folder of terminals and reports through the keeper protocol. The client ends, the keeper and its
-// program stay, and the next client attaches the same keeper: it types a prompt, reads the turn's
-// end with its own run, and its stop ends the agent once.
+// folder of terminals and reports through the keeper protocol. The client ends while a permission
+// request of the program waits, the keeper and its program stay, and the next client attaches the
+// same keeper: its inventory names the waiting request, so that the server keeps it open, and the
+// owner's answer reaches the program. The client types a prompt, reads the turn's end with its own
+// run, and its stop ends the agent once.
 func TestInteractiveKeeperOutlivesTheClient(t *testing.T) {
 	if !InteractiveHarness(claudeHarness) {
 		t.Skip("the interactive mode is proven on Linux only")
@@ -348,6 +385,13 @@ func TestInteractiveKeeperOutlivesTheClient(t *testing.T) {
 	if err != nil || json.Unmarshal(data, &held) != nil || held.PID != record.KeeperPID || held.Agent != runnerAgent {
 		t.Fatalf("the terminal's record is %s (%v), want the keeper %d", data, err, record.KeeperPID)
 	}
+	ask := &linkv1.Command{Id: "prompt-ask", Action: &linkv1.Command_Prompt{Prompt: &linkv1.Prompt{
+		AgentId: runnerAgent, StartId: runnerStart, Turn: 2, Text: "ASK across the restart",
+	}}}
+	if outcome := run(t, f.ctx, first, ask); outcome != runnerDone {
+		t.Fatalf("the prompt ended with %s", outcome)
+	}
+	f.buffer.wait(t, f.ctx, "the request", func(e *linkv1.Event) bool { return e.GetRequestAsked().GetRequest() == 1 })
 
 	shutdown, done := context.WithTimeout(f.ctx, 10*time.Second)
 	if err := first.Shutdown(shutdown); err != nil {
@@ -361,19 +405,36 @@ func TestInteractiveKeeperOutlivesTheClient(t *testing.T) {
 
 	second, cancelSecond := f.open(t, "client-run-two")
 	defer cancelSecond()
+	var open []uint64
+	if err := second.WithInventory(func(starts *linkv1.AgentStarts) error {
+		for _, start := range starts.GetStarts() {
+			open = append(open, start.GetOpenRequests()...)
+		}
+		return nil
+	}); err != nil || !slices.Equal(open, []uint64{1}) {
+		t.Fatalf("the inventory after the restart names the requests %v (%v), want the waiting one", open, err)
+	}
+	allow := &linkv1.Command{Id: "answer-kept", Action: &linkv1.Command_AnswerRequest{AnswerRequest: &linkv1.AnswerRequest{
+		AgentId: runnerAgent, StartId: runnerStart, Request: 1,
+		Answer: &linkv1.AnswerRequest_Decision{Decision: linkv1.RequestDecision_REQUEST_DECISION_ALLOW},
+	}}}
+	if outcome := run(t, f.ctx, second, allow); outcome != runnerDone {
+		t.Fatalf("the answer after the restart ended with %s", outcome)
+	}
+	f.buffer.wait(t, f.ctx, "the asking turn's end", func(e *linkv1.Event) bool { return e.GetTurnEnded().GetTurn() == 2 })
 	manager := terminal.NewManager(terminal.Options{StateDir: f.root})
 	attachment, err := manager.Attach(f.ctx, terminalID, 0)
 	if err != nil {
 		t.Fatalf("the agent's terminal is not attachable after the restart: %v", err)
 	}
 	defer attachment.Close()
-	prompt := &linkv1.Command{Id: "prompt-2", Action: &linkv1.Command_Prompt{Prompt: &linkv1.Prompt{
-		AgentId: runnerAgent, StartId: runnerStart, Turn: 2, Text: "After the restart",
+	prompt := &linkv1.Command{Id: "prompt-3", Action: &linkv1.Command_Prompt{Prompt: &linkv1.Prompt{
+		AgentId: runnerAgent, StartId: runnerStart, Turn: 3, Text: "After the restart",
 	}}}
 	if outcome := run(t, f.ctx, second, prompt); outcome != runnerDone {
 		t.Fatalf("the prompt ended with %s", outcome)
 	}
-	ended := f.buffer.wait(t, f.ctx, "the second turn's end", func(e *linkv1.Event) bool { return e.GetTurnEnded().GetTurn() == 2 })
+	ended := f.buffer.wait(t, f.ctx, "the third turn's end", func(e *linkv1.Event) bool { return e.GetTurnEnded().GetTurn() == 3 })
 	if ended.GetTurnEnded().GetRunId() != "client-run-two" {
 		t.Fatalf("the turn ended with the run %q", ended.GetTurnEnded().GetRunId())
 	}

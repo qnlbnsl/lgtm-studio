@@ -391,7 +391,8 @@ func requestDenyOption(options []requestOption) string {
 
 // requestFiles resolves the paths of a request against the session's folder. A path that cannot
 // be resolved, that holds a secret, or that is too long is left out and marks the list unresolved,
-// so that no rule answers the request. A search that names no path searches the session's folder.
+// so that no rule answers the request. A search that names no path searches the session's folder,
+// unless its paths were cut.
 func (s *acpSession) requestFiles(p *acpPermission, call requestCall) *linkv1.RequestFiles {
 	files := &linkv1.RequestFiles{Unresolved: p.pathsCut || p.input.filesCut}
 	base, err := filepath.EvalSymlinks(s.dir.Name())
@@ -400,7 +401,7 @@ func (s *acpSession) requestFiles(p *acpPermission, call requestCall) *linkv1.Re
 		return files
 	}
 	named := append(append([]string{}, p.input.files...), p.paths...)
-	if len(named) == 0 && (p.kind == "search" || p.kind == "" && call.kind == "search") {
+	if len(named) == 0 && !files.Unresolved && (p.kind == "search" || p.kind == "" && call.kind == "search") {
 		named = []string{"."}
 	}
 	if len(named) == 0 {

@@ -622,9 +622,15 @@ func (k *keeper) innerState() (*string, bool, []uint64) {
 		return nil, false, nil
 	}
 	r := k.inner
+	// The hook channel of an interactive start holds its requests (native_gate.go). The runner's
+	// map of hook channels is read before the runner's lock, which the socket's opening takes after it.
+	hooks := r.hookStateOf(k.handoff.StartID)
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	l := r.leads[k.handoff.StartID]
+	if l != nil && l.native != nil && hooks != nil {
+		return nil, false, hooks.heldNumbers()
+	}
 	if l == nil || l.session == nil {
 		return nil, false, nil
 	}

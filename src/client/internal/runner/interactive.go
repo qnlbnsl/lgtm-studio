@@ -347,22 +347,35 @@ func claudeNativeServers(tools *acpToolServer) map[string]any {
 }
 
 // claudeNativeHooks are the hooks of the program: those that report its state, the hook that runs
-// when the program would show its permission dialog (the gate), and the hook after a tool call
-// (the inbox). Stop also hands over the inbox.
+// when the program would show its permission dialog (the gate), the hook after a tool call (the
+// inbox), and the hook after a failed tool call, which resets the count of continued turns. Stop
+// also hands over the inbox.
 var claudeNativeHooks = []string{
 	"SessionStart", "UserPromptSubmit", "Stop", "StopFailure", "SessionEnd", "PermissionRequest", "PostToolUse",
+	"PostToolUseFailure",
 }
 
+// claudeNativeGateTools matches the tools whose permission requests the gate handles. A question
+// to the owner, a plan and any other tool keep the program's own dialog, also when the keeper
+// cannot be reached, because the blocking permission hook does not run for them.
+const claudeNativeGateTools = "^(Bash|Read|NotebookRead|Glob|Grep|LS|Edit|MultiEdit|Write|NotebookEdit|WebFetch|WebSearch|mcp__.+)$"
+
 // claudeNativeSettings returns the settings of the program's command line. Each hook runs the
-// client program by its full path. The permission hook gets the gate's time limit in seconds.
+// client program by its full path. The permission hook gets the gate's time limit in seconds, and
+// its failure blocks the call.
 func claudeNativeSettings(hook nativeHookCommand, apiKey, removeCredits bool) map[string]any {
 	table := make(map[string]any, len(claudeNativeHooks))
 	for _, event := range claudeNativeHooks {
 		entry := map[string]any{"type": "command", "command": hook.command(event)}
+		matched := map[string]any{"hooks": []map[string]any{entry}}
 		if event == "PermissionRequest" {
+			// A permission hook that fails or outlives its limit denies the request. It runs only
+			// for the tools that the gate handles.
 			entry["timeout"] = int(nativeGateTimeout / time.Second)
+			entry["onFailure"] = "block"
+			matched["matcher"] = claudeNativeGateTools
 		}
-		table[event] = []map[string]any{{"hooks": []map[string]any{entry}}}
+		table[event] = []map[string]any{matched}
 	}
 	settings := map[string]any{
 		"hooks": table, "disableRemoteControl": true, "remoteControlAtStartup": false,
