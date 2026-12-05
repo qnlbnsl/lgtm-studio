@@ -6,12 +6,13 @@
 // with that cookie. The paired checks G1 to G4 run the real server and client; these checks cover the website's half.
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { equals } from '@bufbuild/protobuf';
 import { timestampFromMs } from '@bufbuild/protobuf/wkt';
 import { Code, ConnectError, type ConnectRouter, type HandlerContext } from '@connectrpc/connect';
 import { AgentRole, AgentService, AgentState } from '@lgtm/api/agents';
 import { ClientService, ClientState } from '@lgtm/api/clients';
 import { MapService, MapState } from '@lgtm/api/map';
-import { PreviewService, PreviewState, type Preview } from '@lgtm/api/preview';
+import { PreviewSchema, PreviewService, PreviewState, type Preview } from '@lgtm/api/preview';
 import { ProjectService } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
 import { WorkService } from '@lgtm/api/work';
@@ -73,6 +74,7 @@ function fixture(display: Display) {
   const maps = new Map<string, MapRecord>();
   const listeners = new Set<() => void>();
   const changed = () => { for (const l of listeners) l(); };
+  const openWatches = new Set<AbortController>();
   const placeOf = (r: { projectId: string; repositoryId: string }) => r.repositoryId ? 'r:' + r.repositoryId : 'p:' + r.projectId;
   const preview = (place: string, p: Partial<Preview> & { id: string; name: string }) => ({
     projectId: place.startsWith('p:') ? place.slice(2) : '', repositoryId: place.startsWith('r:') ? place.slice(2) : '',
@@ -137,9 +139,29 @@ function fixture(display: Display) {
     }
 
     router.service(PreviewService, {
-      watchPreviews: (request, { signal }) => {
+      async *watchPreviews(request, context) {
         record('watchPreviews', { requestHeader: new Headers() } as HandlerContext, { projectId: request.projectId, repositoryId: request.repositoryId });
-        return watch(signal, () => ({ previews: previews.get(placeOf(request)) ?? [] }));
+        let previous: Preview[] | undefined;
+        const ended = new AbortController();
+        openWatches.add(ended);
+        context.signal.addEventListener('abort', () => openWatches.delete(ended), { once: true });
+        const signal = AbortSignal.any([context.signal, ended.signal]);
+        for await (const current of watch(signal, () => (previews.get(placeOf(request)) ?? []).map((p) => ({ ...p })))) {
+          if (!previous) {
+            yield { change: { case: 'all', value: { previews: current } } };
+          } else {
+            for (const p of current) {
+              const old = previous.find((old) => old.id === p.id);
+              if (!old || !equals(PreviewSchema, old, p)) yield { change: { case: 'saved', value: p } };
+            }
+            for (const p of previous) {
+              if (!current.some((item) => item.id === p.id)) yield { change: { case: 'removedId', value: p.id } };
+            }
+          }
+          previous = current;
+        }
+        // A watch that the server ends, as it ends one whose caller fell behind.
+        if (ended.signal.aborted && !context.signal.aborted) throw new ConnectError('The watch fell behind.', Code.Aborted);
       },
       savePreview: (request, context) => {
         record('savePreview', context, { id: request.id, projectId: request.projectId, repositoryId: request.repositoryId, name: request.name, command: request.command, port: request.port, clientId: request.clientId });
@@ -210,6 +232,12 @@ function fixture(display: Display) {
     routes, calls, state, previews, maps,
     callsOf: (method: string) => calls.filter((c) => c.method === method),
     setPreview(id: string, change: Partial<Preview>) { Object.assign(find(id)!, change); changed(); },
+    /** Ends every open previews watch, and changes the previews of a place while no watch is open. */
+    endPreviewWatches(place: string, next: (list: Preview[], make: typeof preview) => Preview[]) {
+      for (const ended of openWatches) ended.abort();
+      openWatches.clear();
+      previews.set(place, next(previews.get(place) ?? [], preview));
+    },
     setMap(place: string, change: Partial<MapRecord>) { Object.assign(maps.get(place)!, change); changed(); },
   };
 }
@@ -297,9 +325,32 @@ designTest('Settings → Previews adds, changes and removes previews with reques
   await page.getByRole('dialog').getByRole('button', { name: 'Remove preview', ...exact }).click();
   await expect(page.getByRole('textbox', { name: 'Name of Storybook', ...exact })).toHaveCount(0);
   keyed(site.server.callsOf('removePreview')[0]);
+  await expect(page.getByRole('textbox', { name: 'Name of Website', ...exact })).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Name of Docs', ...exact })).toBeVisible();
   // A preview's state opens it in Browser.
   await page.getByRole('link', { name: /Stopped/ }).first().click();
   await expect(page).toHaveURL(/\/design\/browser\?show=pv-web$/);
+});
+
+// Issue 1632: the watch sends one change at a time, so a watch that opens again must not add to the list it held.
+designTest('a previews watch that opens again shows the previews as they are now', async ({ page, site }) => {
+  await page.goto(`${site.origin}/#${root}/settings/previews`);
+  await expect(page.getByRole('textbox', { name: 'Name of Website', ...exact })).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Name of Docs', ...exact })).toBeVisible();
+  const opened = site.server.callsOf('watchPreviews').length;
+  // While no watch is open, one preview is removed, one is added, and one changes.
+  site.server.endPreviewWatches('p:' + project.id, (list, make) => [
+    ...list.filter((p) => p.id !== 'pv-docs').map((p) => ({ ...p, command: 'pnpm dev --host' })),
+    make('p:' + project.id, { id: 'pv-story', name: 'Storybook', command: 'pnpm storybook', port: 6006 }),
+  ]);
+  await expect(page.getByRole('textbox', { name: 'Name of Storybook', ...exact })).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole('textbox', { name: 'Name of Docs', ...exact })).toHaveCount(0);
+  await expect(page.getByRole('textbox', { name: 'Command of Website', ...exact })).toHaveValue('pnpm dev --host');
+  expect(site.server.callsOf('watchPreviews').length).toBeGreaterThan(opened);
+  // The watch that opened again still takes one change at a time.
+  site.server.setPreview('pv-story', { name: 'Stories' });
+  await expect(page.getByRole('textbox', { name: 'Name of Stories', ...exact })).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Name of Website', ...exact })).toBeVisible();
 });
 
 designTest('Browser starts a preview, shows it in a frame with its scripts, reloads, opens a new tab, and stops it', async ({ page, site }) => {

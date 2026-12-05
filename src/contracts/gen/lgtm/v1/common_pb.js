@@ -14,7 +14,7 @@
 // Other snapshot lists carry just their repeated records.
 //
 // The test src/contracts/watchshape_test.go checks every Watch call against this shape.
-// WatchMap and WatchPreviews do not follow it yet. They change when their services are built,
+// WatchMap does not follow it yet. It changes when its service is built,
 // and that raises the contract revision.
 //
 // A server ends a Watch call whose caller fell too far behind with the code `aborted`.

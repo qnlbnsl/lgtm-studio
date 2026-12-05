@@ -7,7 +7,7 @@ import { timestampMs } from '@bufbuild/protobuf/wkt';
 import { AgentService } from '@lgtm/api/agents';
 import { ClientState, FailedClientRequestKind, type Client, type WatchClientsResponse } from '@lgtm/api/clients';
 import { MapState } from '@lgtm/api/map';
-import { PreviewState } from '@lgtm/api/preview';
+import { PreviewState, type Preview } from '@lgtm/api/preview';
 import { ProjectService, WatchProjectsResponseSchema, type Project as ProjectRecord, type WatchProjectsResponse } from '@lgtm/api/projects';
 import { SignInResult } from '@lgtm/api/session';
 import { SettingsService } from '@lgtm/api/settings';
@@ -748,10 +748,16 @@ export function watchPreviews(projectId: string, onChange: (list: PreviewView[])
   const signal = AbortSignal.any([scope.signal, stop.signal]);
   void (async () => {
     while (!signal.aborted) {
+      let list: Map<string, Preview> | undefined;
       try {
-        for await (const { previews } of scope.clients.previews.watchPreviews(place(projectId), { signal })) {
+        for await (const { change } of scope.clients.previews.watchPreviews(place(projectId), { signal })) {
           if (signal.aborted) return;
-          onChange(previews.map((p) => ({
+          if (change.case === 'all') list = new Map(change.value.previews.map((p) => [p.id, p]));
+          else if (!list) continue;
+          else if (change.case === 'saved') list.set(change.value.id, change.value);
+          else if (change.case === 'removedId') list.delete(change.value);
+          else continue;
+          onChange([...list.values()].map((p) => ({
             id: p.id, name: p.name, command: p.command, port: p.port, machine: p.clientName, machineId: p.clientId, branch: p.branch,
             state: PREVIEW_STATES[p.state] ?? 'stopped', error: p.error, startedAt: p.startedAt ? timestampMs(p.startedAt) : 0,
           })));

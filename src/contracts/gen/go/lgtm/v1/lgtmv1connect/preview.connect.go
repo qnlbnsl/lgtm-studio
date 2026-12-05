@@ -58,7 +58,7 @@ const (
 
 // PreviewServiceClient is a client for the lgtm.v1.PreviewService service.
 type PreviewServiceClient interface {
-	// Sends the previews of one project, and sends the whole list again after each change.
+	// Sends the previews of one place, followed by individual changes.
 	WatchPreviews(context.Context, *connect.Request[v1.WatchPreviewsRequest]) (*connect.ServerStreamForClient[v1.WatchPreviewsResponse], error)
 	// Asks the preview's machine to run its command.
 	StartPreview(context.Context, *connect.Request[v1.StartPreviewRequest]) (*connect.Response[v1.StartPreviewResponse], error)
@@ -179,7 +179,7 @@ func (c *previewServiceClient) RemovePreview(ctx context.Context, req *connect.R
 
 // PreviewServiceHandler is an implementation of the lgtm.v1.PreviewService service.
 type PreviewServiceHandler interface {
-	// Sends the previews of one project, and sends the whole list again after each change.
+	// Sends the previews of one place, followed by individual changes.
 	WatchPreviews(context.Context, *connect.Request[v1.WatchPreviewsRequest], *connect.ServerStream[v1.WatchPreviewsResponse]) error
 	// Asks the preview's machine to run its command.
 	StartPreview(context.Context, *connect.Request[v1.StartPreviewRequest]) (*connect.Response[v1.StartPreviewResponse], error)
