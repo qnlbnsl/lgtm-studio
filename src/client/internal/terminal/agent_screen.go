@@ -334,11 +334,15 @@ func (h *AgentHost) submit(data func(rows int) []byte, working bool, allowed fun
 	return true, k.writeAgentInput([]byte("\r"))
 }
 
+// resizeAgent sets the size of the program's terminal. It waits for a prompt that the keeper is
+// typing, whose form the program decides by the rows that it had when the typing began.
 func (k *keeper) resizeAgent(cols, rows uint16) error {
 	fd, err := k.master.SyscallConn()
 	if err != nil {
 		return ErrDetached
 	}
+	k.agent.inputMu.Lock()
+	defer k.agent.inputMu.Unlock()
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	var resizeErr error

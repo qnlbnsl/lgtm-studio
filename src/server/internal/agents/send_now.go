@@ -49,13 +49,14 @@ UPDATE agent_waiting_messages SET usage_held = true WHERE agent_id = $1 AND star
 	var item int64
 	var text, machineID string
 	var references []string
+	var repeat bool
 	err := tx.QueryRow(ctx, `
-SELECT w.item, t.text, a.machine_id, t.message_references
+SELECT w.item, t.text, a.machine_id, t.message_references, w.repeat
 FROM agent_waiting_messages w
 JOIN thread_items t ON t.agent_id = w.agent_id AND t.number = w.item
 JOIN agents a ON a.id = w.agent_id
 WHERE w.agent_id = $1 AND w.start_id = $2 AND w.item <> $3 AND NOT w.dispatched AND a.handoff_mode IS NULL
-ORDER BY ($4 = ANY(t.message_references)) DESC, w.item LIMIT 1`, agentID, startID, ended, sendNowReference).Scan(&item, &text, &machineID, &references)
+ORDER BY ($4 = ANY(t.message_references)) DESC, w.item LIMIT 1`, agentID, startID, ended, sendNowReference).Scan(&item, &text, &machineID, &references, &repeat)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil
 	}
@@ -72,6 +73,10 @@ ORDER BY ($4 = ANY(t.message_references)) DESC, w.item LIMIT 1`, agentID, startI
 	}
 	if err := s.beginMessageTurn(ctx, tx, agentID, startID, item); err != nil {
 		return false, err
+	}
+	if repeat {
+		// An earlier prompt of the message may have reached the program (keepWithheldPrompt).
+		text = sentRepeatLine + "\n" + text
 	}
 	var dispatchOrder uint64
 	if err := tx.QueryRow(ctx, "SELECT state_thread_revision FROM agents WHERE id = $1", agentID).Scan(&dispatchOrder); err != nil {

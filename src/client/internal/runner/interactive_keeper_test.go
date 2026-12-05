@@ -113,9 +113,12 @@ def draw(draft=b'', message=b'', working=False):
         out += ' · esc to interrupt'.encode()
     os.write(1, out + ('\x1b[3;%dH' % (len(draft) + 3)).encode())
 def reported(text, pasted):
-    # The pinned program reports a pasted tab as four spaces and drops a typed one, and wraps a
-    # prompt of more than two line breaks, or of more than 800 characters.
+    # The pinned program reports a pasted tab as four spaces and drops a typed one, writes a
+    # backslash after an opening angle bracket that begins a tag named pasted_content (the stand-in
+    # knows Basic Latin text only), and wraps a prompt of more than two line breaks, or of more
+    # than 800 characters.
     text = text.replace('\t', '    ' if pasted else '')
+    text = re.sub(r'<(?!\\)(?=[^A-Za-z0-9_\-<>]*(?i:pasted[_-]content)(?![A-Za-z0-9_-]))', r'<\\', text)
     if text.count('\n') > 2 or len(text) > 800:
         return '\n\n<pasted_content id="f1d2">\n' + text + '\n</pasted_content id="f1d2">\n'
     return text.rstrip()

@@ -243,8 +243,10 @@ In the transcript the feedback is a `user` record with `isMeta: true`, together 
 - A tab typed in a prompt of one line is dropped.
 - A prompt with `@name` of a file is reported unchanged.
 - The program's own code of version 2.1.331 makes a paste a pasted block when it holds more than two line breaks or more than 800 characters. On a screen of fewer than 12 rows, fewer line breaks make a block, and on a screen of 10 rows or fewer, every line break does. This was read in the program and decided on 2026-12-05 as the keeper's rule.
-- The wrapper's identifier is four hexadecimal digits that the program chooses. Inside the block, the program puts a backslash after the angle bracket of a tag that looks like its wrapper.
-- The program also wraps a short paste that names `ultraplan`, and it drops some invisible characters. The keeper does not model these cases, so such a delivery stays unconfirmed.
+- The wrapper's identifier is four hexadecimal digits that the program chooses.
+- The editor drops invisible characters, such as a byte order mark or a zero-width space, before it reads a leading `!` or `/`. The keeper drops the same characters before its command guard, so a message that begins with one of them still gets the keeper's first line (finding 1 of the second review, 2026-12-05).
+- The program writes a backslash after the opening bracket of a tag named `pasted_content`, in typed text and inside a wrapped paste, and it reports the escaped text in the hook and in the transcript. It leaves the word alone when no bracket begins a tag with it. The keeper models this exactly for Basic Latin text and for the scripts that hold none of the program's lookalike characters. Near another character, such a delivery stays unconfirmed (finding 9 of the second review, 2026-12-05).
+- The program also wraps a short paste that names `ultraplan`. The keeper does not model this case, so such a delivery stays unconfirmed.
 
 **Answer for texts that are not prompts.**
 
@@ -418,7 +420,7 @@ The keeper counts a state only when two readings at least 100 milliseconds apart
 
 ## Other findings
 
-1. **The program asks for two outside hosts in every run.** With the off switches for the updater, telemetry, error reports and non-essential traffic set, the program still asked the proxy for `downloads.claude.ai:443` and `github.com:443`. It also tried to fetch the official plugin marketplace from GitHub with Git, first over the web and then over Secure Shell (SSH). All of this failed inside the namespace. Evidence: `api/proxy.jsonl` and `debug-1.log` of every run.
+1. **The program asks for two outside hosts in every run.** With the off switches for the updater, telemetry, error reports and non-essential traffic set, the program still asked the proxy for two outside hosts on the secure web port: the host that serves the program's own downloads, and the code-hosting service that holds the official plugin marketplace. It also tried to fetch that marketplace with Git, first over the web and then over Secure Shell (SSH). The local recordings name both hosts. All of this failed inside the namespace. Evidence: `api/proxy.jsonl` and `debug-1.log` of every run.
 2. **Without `--permission-mode` the program starts in the mode `auto`.** The screen says that the auto mode is the default. `prepareClaudeNative` passes a mode only when `plan.permitted` is not empty. Evidence: `<out>/runs/smoke/screens/ready.txt`.
 3. **The auto mode asked no hook.** In the mode `auto` a Bash command that creates a file ran with no `PermissionRequest` hook and with no extra request to the substitute. Evidence: `<out>/runs/perm_auto/result.json`. This concerns the fourth entry of `levelModes` in `runner/profiles.go`.
 4. **The dialog appears only when the hook is slow.** A hook that answers within about 0.4 seconds shows no dialog. Evidence: the rows `dialog_after_seconds` in `<out>/runs/onfail_block/result.json`.

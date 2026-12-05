@@ -183,3 +183,57 @@ func TestAgentCloseDiscardsAHiddenSpaceDraft(t *testing.T) {
 		t.Fatal("the editor did not count as empty after the discard")
 	}
 }
+
+// TestAgentResizeWaitsForTheKeepersTyping checks finding 9 of the second review of issue 1913, part
+// A: the program decides the form of a paste by its rows, so a resize that arrives while the keeper
+// types a prompt waits until the prompt's Return, and the rows that chose the form stay the rows of
+// the program's screen until then.
+func TestAgentResizeWaitsForTheKeepersTyping(t *testing.T) {
+	master, program, err := pty.Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer master.Close()
+	defer program.Close()
+	raw := exec.Command("stty", "raw", "-echo")
+	raw.Stdin = program
+	if err := raw.Run(); err != nil {
+		t.Fatal(err)
+	}
+	a := reviewAgentTerminal()
+	h := &AgentHost{k: &keeper{agent: a, master: master}}
+	quietEditor(a)
+	before := a.screen.Rows()
+	resized := make(chan error, 1)
+	typed, err := h.SubmitIfEmpty(func(rows int) []byte {
+		if rows != before {
+			t.Errorf("the form was chosen for %d rows, want %d", rows, before)
+		}
+		return []byte("A message.")
+	}, func() bool { return true }, func() error {
+		go func() { resized <- h.Resize(100, MinRows) }()
+		select {
+		case <-resized:
+			t.Error("the terminal was resized while the keeper typed its prompt")
+		case <-time.After(100 * time.Millisecond):
+		}
+		return nil
+	})
+	if !typed || err != nil {
+		t.Fatalf("the prompt was typed %t: %v", typed, err)
+	}
+	if got := readFrom(t, program, "A message.\r"); got != "A message.\r" {
+		t.Fatalf("the program read %q", got)
+	}
+	select {
+	case err := <-resized:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("the resize did not follow the prompt's Return")
+	}
+	if a.screen.Rows() != MinRows {
+		t.Fatalf("the screen has %d rows after the resize", a.screen.Rows())
+	}
+}

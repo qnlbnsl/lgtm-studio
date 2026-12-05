@@ -161,7 +161,7 @@ func playNative(dir string, args []string, input io.Reader, output io.Writer) er
 			if !queued {
 				_ = hook("UserPromptSubmit", map[string]string{"prompt": nativeReported(text)})
 			}
-			if err := transcript.prompt(text); err != nil {
+			if err := transcript.prompt(nativeReported(text)); err != nil {
 				return err
 			}
 			record.Prompts = append(record.Prompts, text)

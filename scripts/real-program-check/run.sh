@@ -38,6 +38,26 @@ inside_repository() {
     "$repository"/*) echo "run.sh: the output folder lies inside the repository" >&2; exit 2 ;;
   esac
 }
+# Every requested check is one of the table's, once, before any output is opened: a name becomes a
+# path of a log and of a run folder.
+known=$(cd "$here" && python3 -B checks.py list | cut -d: -f1)
+if (( $# > 0 )); then
+  checks=("$@")
+else
+  mapfile -t checks <<< "$known"
+fi
+declare -A requested=()
+for check in "${checks[@]}"; do
+  if ! grep -qxF -- "$check" <<< "$known"; then
+    echo "run.sh: there is no check named $check" >&2
+    exit 2
+  fi
+  if [[ -n "${requested[$check]:-}" ]]; then
+    echo "run.sh: the check $check is named twice" >&2
+    exit 2
+  fi
+  requested[$check]=1
+done
 # The path is resolved before it is checked, and again after the folder exists.
 destination=$(realpath -m -- "${REAL_CHECK_OUT:-$(mktemp -d)}")
 inside_repository "$destination"
@@ -80,11 +100,6 @@ while (( $(cut -d. -f1 /proc/loadavg) > 60 )); do
 done
 
 cd "$out"
-if (( $# > 0 )); then
-  checks=("$@")
-else
-  mapfile -t checks < <(python3 -B checks.py list | cut -d: -f1)
-fi
 echo "run.sh: ${#checks[@]} checks, $jobs side by side, in $out"
 printf '%s\n' "${checks[@]}" |
   xargs -P "$jobs" -I{} sh -c 'timeout 600 python3 -B checks.py "$1" > "logs/$1.log" 2>&1 || echo "run.sh: check $1 failed, see logs/$1.log"' sh {} || true

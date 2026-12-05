@@ -45,6 +45,7 @@ The findings of the first runs are in `docs/research/2026-12-05-real-claude-code
 - The text files of a run name the output folder `<out>` and the account `<account>`.
 - A recording `term.bytes` keeps its length, so it holds the account's name as a row of the letter x.
 - `run.sh` deletes its copy of the program at the end, and no process of the checks keeps running.
+- `run.sh` refuses a check that the table does not name, or a check named twice, before it writes anything. Each check's folder is new in the run, and no folder from before is deleted.
 
 ## The files in this folder
 

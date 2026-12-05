@@ -112,8 +112,11 @@ type nativeTurn struct {
 	// displaced says that a turn that the owner typed ran before this prompt of the keeper reached
 	// the program, so the server no longer expects its turn. began says that the keeper reported
 	// that the prompt begins its turn.
-	displaced  bool
-	began      bool
+	displaced bool
+	began     bool
+	// stopped says that the program's Stop of the turn arrived. The turn takes no message after it,
+	// also while its end waits for the transcript.
+	stopped    bool
 	transcript nativeTranscriptTurn
 	// fromQueue says that the program queued this prompt while another turn ran.
 	fromQueue bool
@@ -258,16 +261,10 @@ func (s *nativeSession) flushQueue() {
 		s.screenState.hook = nativeWorking
 	}
 	r.mu.Unlock()
-	if len(withheld) > 0 {
-		h := r.hookStateOf(s.l.id)
-		for _, t := range withheld {
-			// The program may still hold the text, so the next delivery says that it may be a
-			// repeat.
-			if h != nil {
-				h.markRepeated(t.t.number)
-			}
-			_, _ = r.reportMessage(r.ctx, s.l, t.t.number, linkv1.MessageDeliveryOutcome_MESSAGE_DELIVERY_OUTCOME_WITHHELD)
-		}
+	for _, t := range withheld {
+		// The program may still hold the text. The server keeps the message waiting and begins
+		// its next Prompt with the line of a possible repeat.
+		_, _ = r.reportMessage(r.ctx, s.l, t.t.number, linkv1.MessageDeliveryOutcome_MESSAGE_DELIVERY_OUTCOME_WITHHELD)
 	}
 	for _, t := range begins {
 		_, _ = r.reportMessage(r.ctx, s.l, t.t.number, linkv1.MessageDeliveryOutcome_MESSAGE_DELIVERY_OUTCOME_BEGAN_TURN)

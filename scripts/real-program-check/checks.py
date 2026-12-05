@@ -13,6 +13,7 @@ import sys
 import threading
 import time
 import traceback
+import unicodedata
 
 import drv
 
@@ -1280,10 +1281,25 @@ def require(c, key, holds, detail=None):
         raise AssertionError(f"{key}: {json.dumps(detail, ensure_ascii=False)[:400]}")
 
 
+def keeper_hidden(ch):
+    """Whether the keeper drops a character as invisible, as nativeHidden does: format characters,
+    variation selectors and the default-ignorable letters (enough for the texts of these checks)."""
+    o = ord(ch)
+    return (unicodedata.category(ch) == "Cf" or 0xFE00 <= o <= 0xFE0F or 0xE0100 <= o <= 0xE01EF or 0x180B <= o <= 0x180F
+            or o in (0x34F, 0x115F, 0x1160, 0x17B4, 0x17B5, 0x3164, 0xFFA0, 0x1107F, 0x16FE4))
+
+
+def keeper_escape(text):
+    """The prompt as the program names it: a backslash after the bracket of a tag named
+    pasted_content, as nativeEscapeTags models it for Basic Latin text."""
+    return re.sub(r'<(?!\\)(?=[^A-Za-z0-9_\-<>]*(?i:pasted[_-]content)(?![A-Za-z0-9_-]))', r'<\\', text)
+
+
 def keeper_prompt(text, rows=drv.ROWS):
     """What the keeper types for a message and whether the program wraps it, as newNativePrompt in
     src/client/internal/runner/interactive.go decides."""
-    text = "".join(ch for ch in text if ch in "\n\t" or not (ord(ch) < 32 or ord(ch) == 127 or 0x80 <= ord(ch) < 0xa0))
+    text = text.replace("\u2028", "\n").replace("\u2029", "\n")
+    text = "".join(ch for ch in text if ch in "\n\t" or not (ord(ch) < 32 or ord(ch) == 127 or 0x80 <= ord(ch) < 0xa0 or keeper_hidden(ch)))
     text = text.replace("\t", "    ").rstrip("\n")
     if text.lstrip()[:1] in ("!", "/"):
         text = "Message:\n" + text
@@ -1304,10 +1320,11 @@ def keeper_input(text):
 def keeper_reported(text, reported):
     """Whether the program named exactly the keeper's prompt of a message, as reportedAs does."""
     typed, wrapped = keeper_prompt(text)
+    named = keeper_escape(typed)
     if not wrapped:
-        return reported == typed
+        return reported == named
     match = re.fullmatch(r'\n\n<pasted_content id="([0-9a-f]{4})">\n(.*)\n</pasted_content id="\1">\n', reported or "", re.S)
-    return bool(match) and match.group(2) == typed
+    return bool(match) and match.group(2) == named
 
 
 def empty_box(p):
@@ -1343,6 +1360,10 @@ def keeper_forms(c):
     c.ctl("PermissionRequest", out=ALLOW)
     p = c.start(mode="default")
     cases = [
+        # A lead's opening input, its goal, a blank line and the phase's steps, as the program's
+        # first prompt (finding 9 of the second review).
+        ("goal-and-steps", 'Import the records. Keep the word pasted_content, and the text <pasted_content id="ab12">, as they are.\n\n'
+         "Steps:\n1. Read the plan.\n2. Write the code.\n3. Run the tests.", "Run the tests.", None),
         ("four-lines", "line 1\nline 2\nline 3\nline 4", "line 4", None),
         ("long-line", "long " + "word " * 180 + "END-LONG", "END-LONG", None),
         ("pasted-tabs", "first line\n\tsecond line begins with a tab\nthird\tline", "second line begins", None),
@@ -1353,6 +1374,8 @@ def keeper_forms(c):
         ("tab-bang", "\t!echo ktab > ktab.txt", "echo ktab", "ktab.txt"),
         ("bang-four-lines", "!echo kfour > kfour.txt\nline two\nline three\nline four", "echo kfour", "kfour.txt"),
         ("slash-long", "/cost " + "word " * 200, "/cost", None),
+        ("byte-order-mark-exit", "\ufeff/exit", "/exit", None),
+        ("zero-width-bang", "\u200b!echo kzero > kzero.txt", "echo kzero", "kzero.txt"),
         ("line-feed-exit", "\n/exit", "/exit", None),
     ]
     rows = {}
@@ -1370,6 +1393,13 @@ def keeper_forms(c):
              for name, r in rows.items()}
     require(c, "each message reached the model as text in the keeper's form, once, and ran nothing",
             len(rows) == len(cases) and all(holds.values()), holds)
+    opening = rows.get("goal-and-steps", {})
+    named = (opening.get("UserPromptSubmit prompts") or [None])[0]
+    _, records = transcript_records(c, p.session)
+    require(c, "the opening input with the literal tag name reached the transcript as the hook named it, and its turn stopped",
+            named is not None and keeper_reported(texts["goal-and-steps"], named) and named in user_texts(records)
+            and "Stop" in opening.get("other hooks", []),
+            {"hook": named, "transcript_user_texts": user_texts(records)[:1], "other hooks": opening.get("other hooks")})
     if p.poll() is None:
         c.observe("exit_code", p.exit())
 
@@ -1520,12 +1550,20 @@ def screen_requirements(names):
 
 def main():
     names = sys.argv[1:]
-    if names[:1] == ["--screen"]:
-        return screen_requirements(names[1:])
     if not names or names == ["list"]:
         for name, function in CHECKS.items():
             print(f"{name}: {function.__doc__.strip().splitlines()[0]}")
         return 0
+    screen = names[:1] == ["--screen"]
+    if screen:
+        names = names[1:]
+    unknown = [name for name in names if name not in CHECKS]
+    if unknown or len(set(names)) != len(names):
+        # A name becomes the path of the check's run folder, so only the table's names, once each.
+        print(f"checks.py: unknown or repeated checks: {' '.join(unknown) or 'a repeated name'}", file=sys.stderr)
+        return 2
+    if screen:
+        return screen_requirements(names)
     drv.isolate()
     failed = 0
     for name in names:

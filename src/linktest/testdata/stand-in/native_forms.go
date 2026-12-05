@@ -27,6 +27,33 @@ import (
 
 const nativePastedID = "5a1d"
 
+// nativeEscape writes a backslash after each opening angle bracket that begins a tag named
+// pasted_content, as the pinned program does for Basic Latin text: the bracket, characters that are
+// no letter, digit, '_', '-' or bracket, the name with '_' or '-' in any case, and then no letter,
+// digit, '_' or '-'. A bracket that a backslash follows is not one.
+func nativeEscape(text string) string {
+	word := func(c byte) bool {
+		return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '-'
+	}
+	var out strings.Builder
+	for i := 0; i < len(text); i++ {
+		out.WriteByte(text[i])
+		if text[i] != '<' || i+1 < len(text) && text[i+1] == '\\' {
+			continue
+		}
+		j := i + 1
+		for j < len(text) && !word(text[j]) && text[j] != '<' && text[j] != '>' {
+			j++
+		}
+		name := j + len("pasted_content")
+		if name <= len(text) && strings.EqualFold(text[j:j+6], "pasted") && (text[j+6] == '_' || text[j+6] == '-') &&
+			strings.EqualFold(text[j+7:name], "content") && (name == len(text) || !word(text[name])) {
+			out.WriteByte('\\')
+		}
+	}
+	return out.String()
+}
+
 // nativeEntry is a text that the program's editor submitted.
 type nativeEntry struct {
 	text   string
@@ -122,8 +149,11 @@ func (p *nativePrompts) answer() (string, error) {
 	return entry.text, entry.err
 }
 
-// nativeReported is the prompt as the prompt hook names it.
+// nativeReported is the prompt as the prompt hook and the transcript name it. As the pinned
+// program does, the stand-in writes a backslash after an opening angle bracket that begins a tag
+// named pasted_content (the stand-in knows Basic Latin text only).
 func nativeReported(text string) string {
+	text = nativeEscape(text)
 	if strings.Count(text, "\n") > 2 || len([]rune(text)) > 800 {
 		return "\n\n<pasted_content id=\"" + nativePastedID + "\">\n" + text + "\n</pasted_content id=\"" + nativePastedID + "\">\n"
 	}

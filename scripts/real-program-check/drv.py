@@ -2,7 +2,7 @@
 pseudo-terminal of 120 columns and 40 rows against the local substitute (mockapi.py), in a network
 namespace that has only the loopback interface, with a throwaway profile.
 
-Every run has a folder runs/<name>/ with:
+Every run has a folder runs/<name>/, new in the run, whose name is one of the table's, with:
   term.bytes       every byte that the program wrote to its terminal
   timeline.jsonl   the output chunks, the keys sent, the screens read and notes, each with its time
   hooks.jsonl      every hook that ran, with its start time and its input (written by hook.sh)
@@ -316,9 +316,14 @@ class Check:
     """One run folder, its substitute and its profile."""
 
     def __init__(self, name):
+        if not re.fullmatch(r"[a-z][a-z0-9_]*", name):
+            raise ValueError(f"the check name {name!r} is no name of the table")
         self.name = name
         self.dir = os.path.join(RUNS, name)
-        shutil.rmtree(self.dir, ignore_errors=True)
+        # The folder is new in this run: a folder of the same name fails the check, and nothing is
+        # deleted.
+        os.makedirs(RUNS, exist_ok=True)
+        os.mkdir(self.dir)
         for sub in ("ctl", "screens", "profile/.claude", "tree/work"):
             os.makedirs(os.path.join(self.dir, sub))
         self.home = os.path.join(self.dir, "profile")

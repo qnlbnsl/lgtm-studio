@@ -234,7 +234,7 @@ func TestNativeQueuedPromptKeepsTheRunningTurnsMessage(t *testing.T) {
 	keeperReturned(keeper)
 	s.turn = keeper
 	reviewApply(t, h, `"hook_event_name":"UserPromptSubmit","prompt":"The server's prompt."`)
-	m := &nativeMessage{item: 9, epoch: h.turnIdentity(), text: "Steered into the turn.", placed: make(chan struct{})}
+	m := &nativeMessage{item: 9, epoch: h.turnIdentity(), open: nativeGateTurn{number: 7}, text: "Steered into the turn.", placed: make(chan struct{})}
 	if queued, delivered := h.enqueue(m); queued != m || delivered {
 		t.Fatal("The message did not wait in the inbox.")
 	}
@@ -252,8 +252,8 @@ func TestNativeQueuedPromptKeepsTheRunningTurnsMessage(t *testing.T) {
 
 // TestNativeCancelKeepsAQueuedMessageWaiting checks finding 8. A prompt of the server that the
 // program queued behind the owner's turn has not reached the model when the owner cancels that turn.
-// The keeper reports it neither as begun nor as cancelled: it stays waiting on the server, and its
-// next delivery says that it may be a repeat.
+// The keeper reports it neither as begun nor as cancelled but as withheld, which keeps it waiting on
+// the server (src/server/internal/agents/withheld_prompt_test.go).
 func TestNativeCancelKeepsAQueuedMessageWaiting(t *testing.T) {
 	f := newTranscriptReviewFixture(t)
 	s := f.nativeSession
@@ -284,7 +284,9 @@ func TestNativeCancelKeepsAQueuedMessageWaiting(t *testing.T) {
 			t.Fatalf("The queued message's turn ended as %v.", end)
 		}
 	}
-	if !withheld || s.turn != nil || !strings.HasPrefix(h.promptText(9, "The server's prompt."), nativeRepeatLine) {
+	// The server keeps the message waiting and begins its next Prompt with the line of a possible
+	// repeat, so the keeper adds no line of its own.
+	if !withheld || s.turn != nil || h.promptText(9, "The server's prompt.") != "The server's prompt." {
 		t.Fatalf("The queued message does not wait on the server: withheld %t, open %+v.", withheld, s.turn)
 	}
 }

@@ -80,9 +80,13 @@ func (m *nativeMessage) place(outcome nativePlaced) {
 const nativeMessageLead = "A message arrived during this turn:\n\n"
 
 // take removes the messages of the current turn identity for a hook's answer and returns them with
-// their text, or nothing. A Stop at the program's cap of continued turns takes nothing. The messages
-// are owed until commit or restore.
+// their text, or nothing. A message is taken only for the turn that runs in the program now, and a
+// message of another turn goes back to the server. A Stop at the program's cap of continued turns
+// takes nothing. The messages are owed until commit or restore.
 func (h *nativeHookState) take(s *nativeSession, stop bool) ([]*nativeMessage, string) {
+	h.r.mu.Lock()
+	current := s.steerTurnLocked()
+	h.r.mu.Unlock()
 	h.mu.Lock()
 	if stop && h.blocks >= nativeStopCap {
 		h.mu.Unlock()
@@ -90,7 +94,7 @@ func (h *nativeHookState) take(s *nativeSession, stop bool) ([]*nativeMessage, s
 	}
 	var taken, returned []*nativeMessage
 	for _, m := range h.inbox {
-		if m.epoch == h.epoch {
+		if m.epoch == h.epoch && current.open() && m.open == current {
 			taken = append(taken, m)
 		} else {
 			returned = append(returned, m)
@@ -212,17 +216,6 @@ func (h *nativeHookState) returnMessages(messages []*nativeMessage) {
 	for _, m := range messages {
 		m.place(nativeReturned)
 	}
-}
-
-// markRepeated says that a delivery of the item may have reached the program without a sign that
-// the program used it, so the item's next Prompt says that it may be a repeat.
-func (h *nativeHookState) markRepeated(item uint64) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	if h.repeated == nil {
-		h.repeated = make(map[uint64]bool)
-	}
-	h.repeated[item] = true
 }
 
 // promptText returns the text that the keeper types for the Prompt of an item: the item's text,
@@ -379,7 +372,7 @@ func (r *Runner) admitNativeSteer(l *lead, request *linkv1.Steer, canStart func(
 		matches := s != nil && l.agent == request.GetAgentId()
 		var open nativeGateTurn
 		if matches {
-			open = s.gateTurnLocked()
+			open = s.steerTurnLocked()
 		}
 		running := matches && l.endReason == 0 && !l.interrupted && open.takes(request.GetTurn())
 		r.mu.Unlock()
@@ -444,7 +437,7 @@ func (r *Runner) awaitNativeMessage(ctx context.Context, l *lead, s *nativeSessi
 			}
 			r.mu.Lock()
 			ended := l.endReason != 0 || l.interrupted
-			running := !ended && s.gateTurnLocked() == m.open
+			running := !ended && s.steerTurnLocked() == m.open
 			r.mu.Unlock()
 			switch {
 			case running:
