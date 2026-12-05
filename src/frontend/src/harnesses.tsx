@@ -144,16 +144,21 @@ export async function rescanHarnesses(machine: Machine): Promise<void> {
       const old = before.get(harness);
       const latest = after.get(harness);
       const name = harnessName(harness);
-      if (!latest) changes.push(`Removed ${name}.`);
-      else if (!old) changes.push(`Added ${[name, latest.version].filter(Boolean).join(' ')}.`);
+      if (!latest) changes.push(t('harnesses.scan.removed', { harness: name }));
+      else if (!old) changes.push(latest.version
+        ? t('harnesses.scan.added_with_version', { harness: name, version: latest.version })
+        : t('harnesses.scan.added', { harness: name }));
       else {
-        if (old.version !== latest.version) changes.push(`${name} ${old.version ?? 'unknown'} → ${latest.version ?? 'unknown'}.`);
-        if (old.path !== latest.path) changes.push(`${name} installation location changed.`);
+        if (old.version !== latest.version) {
+          const unknown = t('harnesses.scan.unknown_version');
+          changes.push(t('harnesses.scan.version_changed', { harness: name, before: old.version ?? unknown, after: latest.version ?? unknown }));
+        }
+        if (old.path !== latest.path) changes.push(t('harnesses.scan.location_changed', { harness: name }));
       }
     }
     if (!changes.length) return;
     stop();
-    act.toast(`${later.name}: ${changes.join(' ')}`);
+    act.toast(t('harnesses.scan.changes_for_machine', { machine: later.name, changes: changes.join(' ') }));
   };
   const unwatch = server.observeWatchUpdates(scope, report);
   // The command is queued for up to two minutes. The feed does not identify an unchanged scan.
@@ -164,7 +169,7 @@ export async function rescanHarnesses(machine: Machine): Promise<void> {
     await server.scanClientHarnesses(scope, machine.id);
     if (!scope.isCurrent() || pending.get(machine.id) !== stop) return;
     queued = true;
-    act.toast(`Scan requested for ${machine.name}.`);
+    act.toast(t('harnesses.scan.requested_for_machine', { machine: machine.name }));
     report();
   } catch (error) {
     if (pending.get(machine.id) !== stop) return;
