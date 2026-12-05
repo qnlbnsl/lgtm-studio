@@ -31,6 +31,10 @@ const (
 	// machine or after a new client program could not keep it.
 	restartMessage = "The machine restarted during your last turn, and LGTM Studio resumed this conversation. " +
 		"Commands and tool calls that were running then were stopped. Check their effects, then continue the work where it stopped."
+	// repeatLine begins each message that a resume after a restart sends again although it may have
+	// reached the agent before the restart, because no report proves its delivery (issue 194; the
+	// owner's ruling of 2026-11-25).
+	repeatLine = "LGTM Studio sent this message before the restart, and it may be a repeat."
 )
 
 var (
@@ -146,6 +150,8 @@ type carriedMessage struct {
 	Text          string
 	Origin        string
 	OriginAgentID *string
+	// Sent is true when the message may have reached the agent: its Prompt or Steer was queued.
+	Sent bool
 }
 
 // resumeLocked starts a final agent again in a write that holds the machine's lock. Every refusal
@@ -422,20 +428,30 @@ WHERE id = $1 RETURNING start_turn, thread_revision`, agentID, startID, start.Re
 }
 
 // readCarriedMessages reads the messages of an agent that never reported their delivery, in the
-// order of their items. The messages that fit beside the fixed message of a restart are carried in
-// the opening message. From the first message that does not fit on, every message is resent as a
-// message of its own, so that no message passes an earlier one.
+// order of their items. A message whose Prompt or Steer was queued may have reached the agent, so
+// it starts with the line that says it may be a repeat. A message that waited without being sent,
+// held for the owner, for usage or for Send now, starts without it. The messages that fit beside
+// the fixed message of a restart are carried in the opening message. From the first message that
+// does not fit on, every message is resent as a message of its own, so that no message passes an
+// earlier one.
 func readCarriedMessages(ctx context.Context, tx *store.Tx, agentID string) (carried, resent []carriedMessage, err error) {
 	rows, err := tx.Query(ctx, `
-SELECT w.item, t.text, t.origin, t.origin_agent_id FROM agent_waiting_messages w
+SELECT w.item, t.text, t.origin, t.origin_agent_id,
+    w.dispatched OR NOT (w.held_for_control OR $2 = ANY(t.message_references))
+FROM agent_waiting_messages w
 JOIN thread_items t ON t.agent_id = w.agent_id AND t.number = w.item
-WHERE w.agent_id = $1 ORDER BY w.item`, agentID)
+WHERE w.agent_id = $1 ORDER BY w.item`, agentID, sendNowReference)
 	if err != nil {
 		return nil, nil, err
 	}
 	waiting, err := pgx.CollectRows(rows, pgx.RowToStructByPos[carriedMessage])
 	if err != nil {
 		return nil, nil, err
+	}
+	for i := range waiting {
+		if waiting[i].Sent {
+			waiting[i].Text = markedRepeat(waiting[i].Text)
+		}
 	}
 	size := len(restartMessage)
 	for i, message := range waiting {
@@ -446,6 +462,20 @@ WHERE w.agent_id = $1 ORDER BY w.item`, agentID)
 		carried = append(carried, message)
 	}
 	return carried, nil, nil
+}
+
+// markedRepeat puts the line of a possible repeat before a message. A message at the limit of a
+// message's size loses its end, cut at the start of a character, so that the marked message fits.
+func markedRepeat(text string) string {
+	marked := repeatLine + "\n" + text
+	if len(marked) <= messageTextLimit {
+		return marked
+	}
+	end := messageTextLimit
+	for end > 0 && !utf8.RuneStart(marked[end]) {
+		end--
+	}
+	return marked[:end]
 }
 
 // settleCarriedMessages ends the wait of the messages that an automatic resume carried. They keep

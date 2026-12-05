@@ -18,7 +18,8 @@ import (
 // messages that waited for their delivery. The first does not fit beside the fixed message of a
 // restart, and the second would. Neither is marked as not delivered, and the second does not pass
 // the first: the opening message holds only the fixed message, and once the resumed start reports
-// AgentStarted, both are sent again as messages of their own, in their order and with their origin.
+// AgentStarted, both are sent again as messages of their own, in their order and with their origin,
+// each starting with the line that says it may be a repeat.
 func TestAutomaticResumeResendsLargeMessages(t *testing.T) {
 	f, _ := newSurvivalFixture(t)
 	lead := f.leadReport
@@ -90,8 +91,12 @@ SELECT payload FROM link_commands WHERE machine_id = $1 AND action = 'steer' AND
 		t.Fatalf("The resumed start received %d messages after its opening message, want %d.", len(sent), len(texts))
 	}
 	for i, steer := range sent {
-		if steer.GetText() != texts[i] || steer.GetTurn() != uint64(opening) || int64(steer.GetItem()) <= opening {
-			t.Errorf("Message %d after the opening one is not the waiting message %d in the opening turn.", i+1, i+1)
+		// Each message starts with the line of a possible repeat (issue 194). The large one loses
+		// its end so that it fits.
+		want := repeatLine + "\n" + texts[i]
+		want = want[:min(len(want), messageTextLimit)]
+		if steer.GetText() != want || steer.GetTurn() != uint64(opening) || int64(steer.GetItem()) <= opening {
+			t.Errorf("Message %d after the opening one is not the marked waiting message %d in the opening turn.", i+1, i+1)
 		}
 		if !storetest.Scalar[bool](t, f.observer, `
 SELECT EXISTS (SELECT FROM thread_items WHERE agent_id = $1 AND number = $2 AND kind = 'user' AND origin = 'owner'
