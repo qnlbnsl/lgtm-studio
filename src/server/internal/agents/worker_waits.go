@@ -312,19 +312,42 @@ WHERE l.machine_id = $1 ORDER BY n.lead_id`, machineID)
 		if !waitNoticeDue(first, last, checkedAt, s.limits) {
 			continue
 		}
+		delivered, err := s.tellWaits(ctx, tx, machineID, lead, waiting)
+		if err != nil {
+			return err
+		}
+		if !delivered {
+			continue
+		}
 		if _, err := tx.Exec(ctx, `
 INSERT INTO lead_wait_notices (lead_id, told_at) VALUES ($1, $2)
 ON CONFLICT (lead_id) DO UPDATE SET told_at = EXCLUDED.told_at`, lead, checkedAt); err != nil {
 			return err
 		}
-		if s.workerChanges == nil {
-			continue
-		}
-		if err := s.workerChanges(ctx, tx, WorkerChange{
-			Kind: WorkerWaiting, MachineID: machineID, WorkerID: waiting[0].ID, LeadID: lead, Waiting: &WaitingWorkers{Workers: waiting},
-		}); err != nil {
-			return err
-		}
 	}
 	return nil
+}
+
+// tellWaits passes the wait notice of a lead to the Teams part, and reports whether the lead
+// received it. A wait notice is not kept for later, because the waits that it names may change
+// before the lead can receive it: one that the lead cannot receive now is removed, and the next
+// sweep makes a new one from the waits as they are then. Review finding 6 of issue 1904.
+func (s *Service) tellWaits(ctx context.Context, tx *store.Tx, machineID, lead string, waiting []WaitingWorker) (bool, error) {
+	if s.workerChanges == nil {
+		return true, nil
+	}
+	var before int64
+	if err := tx.QueryRow(ctx, "SELECT coalesce(max(id), 0) FROM agent_waiting_notices WHERE lead_id = $1", lead).Scan(&before); err != nil {
+		return false, err
+	}
+	if err := s.workerChanges(ctx, tx, WorkerChange{
+		Kind: WorkerWaiting, MachineID: machineID, WorkerID: waiting[0].ID, LeadID: lead, Waiting: &WaitingWorkers{Workers: waiting},
+	}); err != nil {
+		return false, err
+	}
+	kept, err := tx.Exec(ctx, "DELETE FROM agent_waiting_notices WHERE lead_id = $1 AND id > $2", lead, before)
+	if err != nil {
+		return false, err
+	}
+	return kept.RowsAffected() == 0, nil
 }
