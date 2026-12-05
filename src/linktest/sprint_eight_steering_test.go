@@ -49,7 +49,7 @@ func testSprintEightCodexSteered(t *testing.T) {
 	if len(steers) != 1 || steers[0].text(t) != message || steers[0].params(t).Meta.Steering.IdleBehavior != "promptRequired" {
 		t.Fatal("The message did not reach the Codex stand-in once through the steering method with idleBehavior promptRequired.")
 	}
-	if prompts := sprintSixCalls(journal, "session/prompt"); len(prompts) != 1 || prompts[0].text(t) != goal {
+	if prompts := sprintSixCalls(journal, "session/prompt"); len(prompts) != 1 || goalPart(prompts[0].text(t)) != goal {
 		t.Fatal("The steered message was also written as a prompt.")
 	}
 	items := f.thread(t, lead)

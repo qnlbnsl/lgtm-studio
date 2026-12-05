@@ -39,7 +39,7 @@ func testSurvivalUpdateHandover(t *testing.T) {
 	f := newSprintNineFixture(t, lifecycleOptions{process: true})
 	f.plan9 = func(id string, start *linkv1.StartAgent, again bool) sprintNineConfig {
 		config := f.base(id, start)
-		if !again && start.GetGoal() == goal {
+		if !again && openingGoal(start) == goal {
 			config.Turns = [][]sprintNineAction{{nineMark("working"), nineWait("go"), nineText(first)}}
 		}
 		return config

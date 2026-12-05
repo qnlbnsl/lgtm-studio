@@ -797,14 +797,12 @@ export function useEveryStage(s: State, projectIds: readonly Id[]): void {
 }
 
 /**
- * The name of the phase that a project is in, or undefined while it is not known. A project gets its stage on the
- * server's first write that needs it, so a project without one is in the first project phase of its workflow.
+ * The name of the phase that a project is in, or undefined while it is not known. A project has its stage from the
+ * write that created it, so a project without one has no phase of the project in its workflow.
  */
 export function projectPhaseName(projectId: Id): string | undefined {
   const stage = projectStage(projectId) ?? everyStage?.stages.get(projectId);
-  if (stage) return phaseName(projectId, stage.phaseId);
-  if (!everyStage?.feed.attempt?.initialized) return undefined;
-  return workflowOf(projectId)?.phases.find((p) => p.scope === PhaseScope.PROJECT && p.first)?.name;
+  return stage ? phaseName(projectId, stage.phaseId) : undefined;
 }
 
 function saveStage(stage: ProjectStage | undefined, mark: number): void {

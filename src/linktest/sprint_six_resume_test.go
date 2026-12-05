@@ -48,13 +48,28 @@ func (s *sprintSixFixture) requireOpened(t *testing.T, startID, method, session 
 	return journal
 }
 
+// sprintSixPromptTexts returns the texts of prompt frames.
+func sprintSixPromptTexts(t *testing.T, frames []sprintSixFrame) []string {
+	t.Helper()
+	texts := make([]string, 0, len(frames))
+	for _, frame := range frames {
+		texts = append(texts, frame.text(t))
+	}
+	return texts
+}
+
 // requireSprintSixPrompts checks the prompts that the stand-in of a start received, and that
 // they came after the session was opened.
 func requireSprintSixPrompts(t *testing.T, journal []sprintSixFrame, opened string, want ...string) {
 	t.Helper()
+	// A start that opens a new session is a lead's opening, whose first input holds the steps of
+	// the project's phase after the goal; a resumed session's prompts are compared whole.
 	var prompts []string
 	for _, frame := range sprintSixCalls(journal, "session/prompt") {
 		prompts = append(prompts, frame.text(t))
+	}
+	if opened == "session/new" {
+		prompts = openingPrompts(t, journal)
 	}
 	if !slices.Equal(prompts, want) {
 		t.Fatalf("The stand-in received the prompts %q, want %q.", prompts, want)
@@ -113,7 +128,7 @@ func testSprintSixResumeStopped(t *testing.T) {
 	if sprintSixItem(items, sprintSixNote(webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_RESUMED)) == nil {
 		t.Fatal("The thread did not show that the lead was resumed.")
 	}
-	if sprintSixItem(items, sprintSixUser(goal)) == nil || sprintSixItem(items, sprintSixAgentText(1, sprintSixAnswer+goal)) == nil {
+	if sprintSixItem(items, sprintSixOpening(goal)) == nil || sprintSixItem(items, sprintSixAgentText(1, sprintSixAnswer+goal)) == nil {
 		t.Fatal("The thread lost the conversation before the resume.")
 	}
 	if f.startedSession(second) != sprintSixSession {
@@ -232,10 +247,18 @@ func testSprintSixResumeSessionMissing(t *testing.T) {
 		}
 		return config
 	}
-	lead, _, _ := f.createLead(t, goal)
+	lead, first, _ := f.createLead(t, goal)
 	f.idle(t, lead)
 	f.stopAgent(t, lead)
 	f.log.wait(t, sprintSixWait, "the lead to stop", lead, lifecycleStopped)
+	opening := sprintSixCalls(f.journal(t, first), "session/prompt")
+	if len(opening) != 1 {
+		t.Fatal("The lead's first start did not receive one opening input.")
+	}
+	steps, found := strings.CutPrefix(opening[0].text(t), goal+firstPhaseHeading+"1 Define.")
+	if !found {
+		t.Fatalf("The lead's first input is %q, want its goal and then the steps of 1 Define.", opening[0].text(t))
+	}
 
 	if _, err := f.resume(t, lead, nil); err != nil {
 		t.Fatalf("The resume of the stopped lead was refused (%s).", connect.CodeOf(err))
@@ -259,10 +282,18 @@ func testSprintSixResumeSessionMissing(t *testing.T) {
 		return sprintSixItem(items, sprintSixAgentText(reply.GetTurn(), sprintSixAnswer+goal)) != nil
 	})
 	f.idle(t, lead)
+	// Issue 1894, review round 1: the fresh session's one input is the goal, the steps of the phase
+	// that the project is in now, and the owner's message, and the opening item holds the same text.
 	journal := f.requireOpened(t, third, "session/new", "")
 	prompts := sprintSixCalls(journal, "session/prompt")
-	if len(prompts) != 1 || !strings.HasPrefix(prompts[0].text(t), goal) || !strings.Contains(prompts[0].text(t), message) {
-		t.Fatal("The new session did not begin with the original goal followed by the owner's message.")
+	want := goal + currentPhaseHeading + "1 Define." + steps + "\n\n" + message
+	if len(prompts) != 1 || prompts[0].text(t) != want {
+		t.Fatalf("The new session began with %q, want the original goal, the steps of 1 Define and the owner's message.", sprintSixPromptTexts(t, prompts))
+	}
+	if item := sprintSixItem(f.thread(t, lead), func(item *webv1.ThreadItem) bool {
+		return item.GetKind() == webv1.ThreadItemKind_THREAD_ITEM_KIND_USER && item.GetTurn() == reply.GetTurn()
+	}); item.GetText() != want {
+		t.Fatalf("The opening item of the new session holds %q, want the input that the lead received.", item.GetText())
 	}
 	if f.startedSession(third) != sprintSixFresh {
 		t.Fatal("The start after the missing session did not report its new session.")

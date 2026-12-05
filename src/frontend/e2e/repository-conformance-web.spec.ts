@@ -152,7 +152,7 @@ conformTest('m8: an archived project\'s Board offers no restore on a server', as
   await expect(page.getByRole('button', { name: 'Restore', ...exact })).toHaveCount(0);
 });
 
-conformTest('m9: All projects names each project\'s phase from its stage, and a dash until it is known', async ({ page, peer }) => {
+conformTest('m9: All projects names each project\'s phase from its stage record, and a dash without one', async ({ page, peer }) => {
   await open(page, peer, '/projects', [defining, designing], [
     agent(defining, AgentRole.PROJECT_LEAD, AgentState.IDLE), agent(designing, AgentRole.PROJECT_LEAD, AgentState.WORKING),
   ]);
@@ -163,9 +163,12 @@ conformTest('m9: All projects names each project\'s phase from its stage, and a 
   await expect(stageCell(page, 'Search page')).toHaveText('—');
   await expect(stageCell(page, 'Cart totals')).toHaveText('—');
 
-  // A project without a stage record is in the first project phase of its workflow, as the server puts it there.
+  // A project has its stage from the write that created it (issue 1894), so a row names only the phase of a stage record.
   peer.stages.attempts.at(-1)!.send({ change: { case: 'all', value: { stages: [{ id: designing.id!, phaseId: 'design' }] } } });
   await expect(stageCell(page, 'Cart totals')).toHaveText('2 Design and teams');
+  await expect(stageCell(page, 'Search page')).toHaveText('—');
+
+  peer.stages.attempts.at(-1)!.send({ change: { case: 'saved', value: { id: defining.id!, phaseId: 'define' } } });
   await expect(stageCell(page, 'Search page')).toHaveText('1 Define');
   expect(peer.workflowReads, 'The phases get their names from each project\'s workflow.').toEqual(expect.arrayContaining([defining.id, designing.id]));
 

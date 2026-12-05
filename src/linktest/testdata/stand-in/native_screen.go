@@ -71,8 +71,9 @@ func (d *nativeScreen) draw(note string) {
 		return
 	}
 	border := strings.Repeat("─", d.cols)
+	draft := nativePastedLine(d.draft)
 	fmt.Fprintf(d.output, "\x1b[2J\x1b[H%s\r\n%s\r\n❯ %s\r\n%s\r\n⏵⏵ auto mode on\x1b[3;%dH",
-		strings.TrimSpace(note+" "+d.message), border, d.draft, border, 3+utf8.RuneCountInString(d.draft))
+		strings.TrimSpace(note+" "+nativePastedLine(d.message)), border, draft, border, 3+utf8.RuneCountInString(draft))
 }
 
 func (d *nativeScreen) show(message string) {
@@ -114,10 +115,50 @@ func (d *nativeScreen) line(reader *bufio.Reader) (string, error) {
 			d.draft = d.draft[:len(d.draft)-size]
 		default:
 			d.draft += string([]byte{b})
+			if strings.HasSuffix(d.draft, nativePasteStart) {
+				d.mu.Unlock()
+				rest, err := nativePaste(reader)
+				d.mu.Lock()
+				d.draft += rest
+				if err != nil {
+					d.mu.Unlock()
+					return "", err
+				}
+			}
 		}
 		if utf8.ValidString(d.draft) {
 			d.draw("")
 		}
 		d.mu.Unlock()
 	}
+}
+
+// The markers of a bracketed paste, in which the keeper types an input of several lines.
+const nativePasteStart, nativePasteEnd = "\x1b[200~", "\x1b[201~"
+
+// nativePaste reads the rest of a bracketed paste after its start marker, through its end marker,
+// so that the lines of one pasted input stay one input: a line end inside the paste does not
+// submit it, as in the pinned program. The Enter after the paste submits the whole input.
+func nativePaste(reader *bufio.Reader) (string, error) {
+	var pasted strings.Builder
+	for !strings.HasSuffix(pasted.String(), nativePasteEnd) {
+		b, err := reader.ReadByte()
+		if err != nil {
+			return pasted.String(), err
+		}
+		pasted.WriteByte(b)
+	}
+	return pasted.String(), nil
+}
+
+// nativePastedLine draws a text of several lines on one line of the screen, as the pinned program
+// draws a pasted input, so that a long first input does not move the input box. A text of one line
+// is drawn as it is.
+func nativePastedLine(text string) string {
+	plain := strings.NewReplacer(nativePasteStart, "", nativePasteEnd, "").Replace(text)
+	first, rest, several := strings.Cut(plain, "\n")
+	if !several {
+		return text
+	}
+	return fmt.Sprintf("%s [Pasted text +%d lines]", strings.TrimSpace(first), strings.Count(rest, "\n")+1)
 }

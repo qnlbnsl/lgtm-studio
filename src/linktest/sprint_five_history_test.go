@@ -180,7 +180,7 @@ func historyScript(start *linkv1.StartAgent, marker func(string) string) []byte 
 	script.expect("session/prompt", map[string]any{"sessionId": itemSevenSessionID,
 		"prompt": []map[string]string{{"type": "text", "text": historyPrompt}}})
 	script.step("mark_file", marker("prompt-read"))
-	if start.GetGoal() == historyCancelGoal {
+	if openingGoal(start) == historyCancelGoal {
 		script.expect("session/cancel", map[string]string{"sessionId": itemSevenSessionID})
 		script.step("mark_file", marker("cancel-read"))
 		script.step("wait_file", marker("end-prompt"))

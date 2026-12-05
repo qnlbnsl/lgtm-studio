@@ -133,6 +133,16 @@ func (p pairedConversation) threadWatch(t *testing.T) *connect.ServerStreamForCl
 	return watch
 }
 
+// requirePairedOpening checks a project lead's opening item, whose text is the goal and then the
+// steps of the project's first phase (issue 1894).
+func requirePairedOpening(t *testing.T, item *webv1.ThreadItem, goal string) {
+	t.Helper()
+	if item.GetKind() != webv1.ThreadItemKind_THREAD_ITEM_KIND_USER || item.GetTurn() != 1 || item.GetNumber() != 1 ||
+		goalPart(item.GetText()) != goal || !strings.HasPrefix(item.GetText(), goal+firstPhaseHeading) {
+		t.Fatal("The lead's opening item did not hold its goal and then the steps of the first phase.")
+	}
+}
+
 func requirePairedThreadText(t *testing.T, item *webv1.ThreadItem, kind webv1.ThreadItemKind, turn uint64, text string) {
 	t.Helper()
 	if item.GetKind() != kind || item.GetTurn() != turn || item.GetNumber() == 0 || item.GetText() != text {
@@ -394,9 +404,15 @@ func advertisePairedEffort(t *testing.T, f *lifecycleFixture, model, effort stri
 func pairedConversationScript(f *lifecycleFixture, goal string, level linkv1.PermissionLevel,
 	play func(*itemSevenScript, func(string) string),
 ) func(string, *linkv1.StartAgent) []byte {
-	return func(id string, _ *linkv1.StartAgent) []byte {
+	return func(id string, actual *linkv1.StartAgent) []byte {
 		marker := func(name string) string { return f.marker(id, name) }
-		start := &linkv1.StartAgent{ResolvedPath: f.checkout, Goal: goal, PermissionLevel: level}
+		// The script expects the lead's whole first prompt when its goal's part is the goal, which
+		// is then followed by the steps of the project's first phase (issue 1894).
+		prompt := goal
+		if openingGoal(actual) == goal {
+			prompt = actual.GetGoal()
+		}
+		start := &linkv1.StartAgent{ResolvedPath: f.checkout, Goal: prompt, PermissionLevel: level}
 		script := lifecycleScript(start, marker, false)
 		play(script, marker)
 		script.step("wait_file", marker("never"))
@@ -444,7 +460,7 @@ func testPairedImmediateAnswer(t *testing.T) {
 	if len(items) != 2 {
 		t.Fatal("The immediate answer was not saved as one whole item after the goal.")
 	}
-	requirePairedThreadText(t, items[0], webv1.ThreadItemKind_THREAD_ITEM_KIND_USER, 1, goal)
+	requirePairedOpening(t, items[0], goal)
 	requirePairedThreadText(t, items[1], webv1.ThreadItemKind_THREAD_ITEM_KIND_AGENT, 1, pairedImmediateAnswer)
 }
 
@@ -524,7 +540,7 @@ func testPairedSecondMessage(t *testing.T) {
 		prompts[1].startID != p.start || prompts[1].turn != items[3].GetNumber() {
 		t.Fatal("The relay did not deliver exactly the accepted second prompt and then the waiting message's prompt.")
 	}
-	requirePairedThreadText(t, items[0], webv1.ThreadItemKind_THREAD_ITEM_KIND_USER, 1, goal)
+	requirePairedOpening(t, items[0], goal)
 	requirePairedThreadText(t, items[1], webv1.ThreadItemKind_THREAD_ITEM_KIND_AGENT, 1, pairedImmediateAnswer)
 	requirePairedThreadText(t, items[2], webv1.ThreadItemKind_THREAD_ITEM_KIND_USER, accepted.GetTurn(), pairedSecondMessage)
 	// The stand-in does not advertise steering, so the waiting message begins the next turn.
@@ -778,6 +794,6 @@ func testPairedPermission(t *testing.T, level *webv1.PermissionLevel, mode strin
 		!proto.Equal(items[1].GetNote(), note.GetNote()) {
 		t.Fatal("The saved thread did not retain exactly one observed permission refusal between the goal and answer.")
 	}
-	requirePairedThreadText(t, items[0], webv1.ThreadItemKind_THREAD_ITEM_KIND_USER, 1, goal)
+	requirePairedOpening(t, items[0], goal)
 	requirePairedThreadText(t, items[2], webv1.ThreadItemKind_THREAD_ITEM_KIND_AGENT, 1, pairedImmediateAnswer)
 }

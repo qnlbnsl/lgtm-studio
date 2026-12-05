@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"reflect"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -1066,5 +1067,136 @@ INSERT INTO permission_settings (id, lead_level, worker_level, rules_answer) VAL
 	if lead, start := create(t, "level-named", &named); lead != named ||
 		start != linkv1.PermissionLevel_PERMISSION_LEVEL_FULL_ACCESS {
 		t.Errorf("With a named level, the lead got %v and its start %v, want full access.", lead, start)
+	}
+}
+
+// createStagesDouble stands in for the Board's part of a new project. It checks that the entry
+// into the first phase runs before the lead is stored, and that the queued start is reported after
+// the lead's start is bound, and it records the order of both calls.
+type createStagesDouble struct {
+	t     *testing.T
+	steps string
+	calls []string
+}
+
+func (d *createStagesDouble) EnterFirstPhase(ctx context.Context, tx *store.Tx, projectID string) (string, error) {
+	var leads int
+	if err := tx.QueryRow(ctx, `
+SELECT count(*) FROM project_test_leads l JOIN projects p ON p.lead_agent_id = l.id WHERE p.id = $1`, projectID).Scan(&leads); err != nil {
+		return "", err
+	}
+	if leads != 0 {
+		d.t.Errorf("The Board's entry ran after the lead of %s was stored.", projectID)
+	}
+	d.calls = append(d.calls, "enter")
+	return d.steps, nil
+}
+
+func (d *createStagesDouble) FirstStartQueued(ctx context.Context, tx *store.Tx, projectID, agentID, startID string, turn int64) error {
+	var bound bool
+	if err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT FROM project_test_leads WHERE id = $1 AND start_id = $2)", agentID, startID).Scan(&bound); err != nil {
+		return err
+	}
+	if !bound || turn != 1 {
+		d.t.Errorf("The queued start was reported with turn %d before the lead's start was bound (%t).", turn, bound)
+	}
+	d.calls = append(d.calls, "queued")
+	return nil
+}
+
+// firstPhaseFixture is a machine with a folder and a service whose Board's part is the double.
+func firstPhaseFixture(t *testing.T, steps string) (*createProjectFixture, *projects.Service, string, *createStagesDouble) {
+	t.Helper()
+	base := newOperationFixture(t)
+	base.approve(t)
+	f := newCreateProjectFixture(t, base)
+	f.applyLimit(t, f.machine, 4)
+	repo := seedSprintFiveRepository(t, f.observer)
+	f.addFolder(t, f.machine, repo, "/work/first-phase", nil)
+	s := f.projectService(t, f.db, f.commands)
+	stages := &createStagesDouble{t: t, steps: steps}
+	s.SetProjectStages(stages)
+	return f, s, repo, stages
+}
+
+// leadInput reads the goal of a lead's start and its first thread item.
+func (f *createProjectFixture) leadInput(t *testing.T, leadID string) (startGoal, item string) {
+	t.Helper()
+	payload := observeCreateProject[[]byte](t, f, `
+SELECT c.payload FROM link_commands c JOIN project_test_leads a ON a.start_id = c.id WHERE a.id = $1`, leadID)
+	var command linkv1.Command
+	if err := proto.Unmarshal(payload, &command); err != nil {
+		t.Fatal(err)
+	}
+	return command.GetStartAgent().GetGoal(),
+		observeCreateProject[string](t, f, "SELECT goal FROM project_test_items WHERE agent_id = $1 AND number = 1", leadID)
+}
+
+// TestCreateProjectEntersFirstPhase covers issue 1894. The write that creates a work project enters
+// the first phase after the project's row and before its lead, and reports the queued start after
+// the start is bound. The lead's start and first thread item carry the goal and then the steps,
+// and the project keeps the owner's goal.
+func TestCreateProjectEntersFirstPhase(t *testing.T) {
+	const steps = "The project entered 1 Define."
+	f, s, repo, stages := firstPhaseFixture(t, steps)
+	request := createProjectRequest(f.machine, repo)
+	reply := requireCreatedProject(t, runCreateProject(t.Context(), s, request, "first-phase"))
+	if !slices.Equal(stages.calls, []string{"enter", "queued"}) {
+		t.Fatalf("The Board's part was called %q, want the entry and then the queued start.", stages.calls)
+	}
+	want := request.GetGoal() + "\n\n" + steps
+	if start, item := f.leadInput(t, reply.GetLeadAgentId()); start != want || item != want {
+		t.Fatalf("The lead's start carries %q and its first item %q, want the goal and the steps.", start, item)
+	}
+	if got := observeCreateProject[string](t, f, "SELECT goal FROM projects WHERE id = $1", reply.GetProjectId()); got != request.GetGoal() {
+		t.Fatalf("The project's goal is %q, want the owner's goal.", got)
+	}
+}
+
+// Issue 1894, review round 1, finding 8. A start that is refused after the entry into the first
+// phase never reports a queued start, so the Board records no change for it.
+func TestCreateProjectRefusedStartReportsNoQueuedStart(t *testing.T) {
+	f, s, repo, stages := firstPhaseFixture(t, "The project entered 1 Define.")
+	f.agents.rejectChoices = true
+	if result := runCreateProject(t.Context(), s, createProjectRequest(f.machine, repo), "refused-start"); result.err == nil {
+		t.Fatal("The start with an unavailable choice was accepted.")
+	}
+	if !slices.Equal(stages.calls, []string{"enter"}) {
+		t.Fatalf("The Board's part was called %q for a refused start, want the entry only.", stages.calls)
+	}
+}
+
+// Issue 1894, review round 1, finding 1. Nothing is cut from the lead's first input: the largest
+// goal whose input fits the limit of a start's goal is accepted, and a goal one byte longer is
+// refused as a goal over its limit.
+func TestCreateProjectRefusesAGoalWithoutRoomForTheSteps(t *testing.T) {
+	steps := "The project entered 1 Define.\n\nThe steps of 1 Define:\n" + strings.Repeat("s", 1000)
+	f, s, repo, _ := firstPhaseFixture(t, steps)
+	largest := strings.Repeat("g", 32_768-len(steps)-2)
+	request := createProjectRequest(f.machine, repo)
+	request.Goal = largest + "g"
+	result := runCreateProject(t.Context(), s, request, "goal-too-long")
+	if connect.CodeOf(result.err) != connect.CodeInvalidArgument || !strings.Contains(result.err.Error(), "The goal or message is invalid.") {
+		t.Fatalf("A goal one byte over the room for the steps returned %v, want the refusal of an input over its limit.", result.err)
+	}
+	request.Goal = largest
+	reply := requireCreatedProject(t, runCreateProject(t.Context(), s, request, "goal-fits"))
+	if start, _ := f.leadInput(t, reply.GetLeadAgentId()); start != largest+"\n\n"+steps || len(start) != 32_768 {
+		t.Fatalf("The largest goal that fits gave a first input of %d bytes, want the whole input of 32,768 bytes.", len(start))
+	}
+}
+
+// Issue 1894, review round 1, finding 4. A repository project enters its first phase too, and its
+// agent hears its own goal alone, which for a set-up is the inspection of the new checkout.
+func TestCreateRepositoryProjectKeepsItsGoalAlone(t *testing.T) {
+	f, s, repo, stages := firstPhaseFixture(t, "The project entered 1 Define.")
+	request := createProjectRequest(f.machine, repo)
+	request.Kind = webv1.ProjectKind_PROJECT_KIND_REPOSITORY
+	reply := requireCreatedProject(t, runCreateProject(t.Context(), s, request, "repository-agent"))
+	if !slices.Equal(stages.calls, []string{"enter", "queued"}) {
+		t.Fatalf("The Board's part was called %q, want the entry and then the queued start.", stages.calls)
+	}
+	if start, item := f.leadInput(t, reply.GetLeadAgentId()); start != request.GetGoal() || item != request.GetGoal() {
+		t.Fatalf("The repository agent's start carries %q and its first item %q, want its goal alone.", start, item)
 	}
 }

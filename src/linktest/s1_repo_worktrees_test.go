@@ -90,7 +90,7 @@ func testS1RepoWorkersOfWorktreeLead(t *testing.T) {
 		switch {
 		case again:
 			return nil
-		case start.GetGoal() == goal:
+		case openingGoal(start) == goal:
 			return [][]sprintNineAction{{
 				nineWhere("lead-where.json"),
 				nineWait("committed"),
@@ -99,9 +99,9 @@ func testS1RepoWorkersOfWorktreeLead(t *testing.T) {
 					Arguments: sprintSevenStartArguments("builder", besideTask, map[string]any{"in_lead_checkout": true})}),
 				nineText("the lead started two builders"),
 			}}
-		case start.GetGoal() == ownTask:
+		case openingGoal(start) == ownTask:
 			return [][]sprintNineAction{{nineWhere("where.json"), nineText("the builder looked at its folder")}}
-		case start.GetGoal() == besideTask:
+		case openingGoal(start) == besideTask:
 			return [][]sprintNineAction{{nineWhere("where.json"), nineWait("finish"), nineText("the builder beside its lead finished")}}
 		}
 		return nil

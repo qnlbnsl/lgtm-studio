@@ -718,7 +718,7 @@ func testDeployedLead(t *testing.T, stack *deployedStack, tools itemSevenRunner)
 			a.GetRole() == webv1.AgentRole_AGENT_ROLE_PROJECT_LEAD
 	})
 	start := m.wire.waitCommand(t, "the StartAgent command of the new lead", itemSevenStartOf(agentID))
-	if start.start.GetResolvedPath() != checkout || start.start.GetGoal() != deployedGoal {
+	if start.start.GetResolvedPath() != checkout || openingGoal(start.start) != deployedGoal {
 		t.Fatal("The start of the lead did not name the created checkout and the goal.")
 	}
 	marker := func(name string) string { return m.marker(start.id + "-" + name) }

@@ -200,7 +200,7 @@ func testSprintSixOlderPages(t *testing.T) {
 			t.Fatal("An item appeared twice or out of order.")
 		}
 	}
-	if seen[0].GetKind() != webv1.ThreadItemKind_THREAD_ITEM_KIND_USER || seen[0].GetText() != goal ||
+	if seen[0].GetKind() != webv1.ThreadItemKind_THREAD_ITEM_KIND_USER || goalPart(seen[0].GetText()) != goal ||
 		!sprintSixAgentText(1, answer)(seen[len(seen)-1]) {
 		t.Fatal("The pages did not begin with the goal and end with the answer.")
 	}

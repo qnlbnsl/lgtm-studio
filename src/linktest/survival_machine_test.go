@@ -52,7 +52,7 @@ func testSurvivalMachineRestart(t *testing.T, signedIn bool) {
 	f := newSprintNineFixture(t, lifecycleOptions{process: true})
 	f.plan9 = func(id string, start *linkv1.StartAgent, again bool) sprintNineConfig {
 		config := f.base(id, start)
-		if !again && start.GetGoal() == goal {
+		if !again && openingGoal(start) == goal {
 			config.Turns = [][]sprintNineAction{{
 				nineCall(sprintSevenCall{Tool: "start_worker", Result: "started", Arguments: sprintSevenStartArguments("builder", task, nil)}),
 				nineMark("working"), nineWait("never"),

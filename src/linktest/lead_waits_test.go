@@ -58,7 +58,7 @@ func TestLeadAnswersItsWaitingWorker(t *testing.T) {
 	}})
 	f.plan7 = func(_ int, id string, start *linkv1.StartAgent) sprintSevenConfig {
 		config := f.permissionConfig(id, start)
-		switch start.GetGoal() {
+		switch openingGoal(start) {
 		case goal:
 			config.Turns = [][]sprintSevenAction{
 				{

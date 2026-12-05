@@ -8,8 +8,8 @@ import (
 )
 
 // TestTurnStage covers finding M2 of review s1-conform-account-usage. A turn begins in the phase of
-// the sprint whose task its agent holds, or else in the phase of the agent's project, and outside
-// a known stage before the project has a phase.
+// the sprint whose task its agent holds, or else in the phase of the agent's project. A project
+// has its phase from the write that created it, so the first turns begin in 1 Define (issue 1894).
 func TestTurnStage(t *testing.T) {
 	f := newFixture(t)
 	stage := func(agentID string) string {
@@ -17,13 +17,13 @@ func TestTurnStage(t *testing.T) {
 		var got string
 		f.write("The stage could not be read", func(ctx context.Context, tx *store.Tx) error {
 			var err error
-			got, err = TurnStage(ctx, tx, agentID)
+			got, err = TurnStage(ctx, tx, agentID, "start-of-"+agentID, 2)
 			return err
 		})
 		return got
 	}
-	if got := stage(builder1); got != "" {
-		t.Errorf("A turn before the project has a phase begins in %q, want no stage.", got)
+	if got := stage(builder1); got != "define" {
+		t.Errorf("A turn before the project's first write begins in %q, want define.", got)
 	}
 
 	sprint := f.plan(lead, "Stages").GetSprintId()

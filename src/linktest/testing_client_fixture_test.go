@@ -292,7 +292,7 @@ func (f *testingFixture) commitSuites(t *testing.T, suites ...testingSuite) stri
 func (f *testingFixture) scenario(id string, start *linkv1.StartAgent, again bool) sprintNineConfig {
 	config := f.base(id, start)
 	f.planMu.Lock()
-	turns, found := f.plans[start.GetGoal()]
+	turns, found := f.plans[openingGoal(start)]
 	f.planMu.Unlock()
 	if found && !again {
 		config.Turns = turns

@@ -34,7 +34,7 @@ func testSprintNineTwoWorkers(t *testing.T) {
 	head := sprintSevenGit(t, f.checkout, "rev-parse", "HEAD")
 	f.plan9 = func(id string, start *linkv1.StartAgent, _ bool) sprintNineConfig {
 		config := f.base(id, start)
-		switch start.GetGoal() {
+		switch openingGoal(start) {
 		case goal:
 			config.Turns = [][]sprintNineAction{{
 				nineCall(sprintSevenCall{Tool: "start_worker", Result: results[0], Arguments: sprintSevenStartArguments("builder", tasks[0], nil)}),
@@ -42,7 +42,7 @@ func testSprintNineTwoWorkers(t *testing.T) {
 				nineText("the lead started two builders"),
 			}}
 		case tasks[0], tasks[1]:
-			index := slices.Index(tasks, start.GetGoal())
+			index := slices.Index(tasks, openingGoal(start))
 			config.Turns = [][]sprintNineAction{{nineWhere("where.json"), nineWriteFile(file, texts[index]), nineText("the builder wrote its file")}}
 		}
 		return config
@@ -104,7 +104,7 @@ func testSprintNineLeadCheckout(t *testing.T) {
 	f := newSprintNineFixture(t, lifecycleOptions{})
 	f.plan9 = func(id string, start *linkv1.StartAgent, _ bool) sprintNineConfig {
 		config := f.base(id, start)
-		if start.GetGoal() == goal {
+		if openingGoal(start) == goal {
 			config.Turns = [][]sprintNineAction{{
 				nineCall(sprintSevenCall{Tool: "start_worker", Result: "beside",
 					Arguments: sprintSevenStartArguments("builder", task, map[string]any{"in_lead_checkout": true})}),
@@ -163,15 +163,15 @@ func testSprintNineRemovedWorktree(t *testing.T) {
 		config := f.base(id, start)
 		switch {
 		case again:
-		case start.GetGoal() == goal:
+		case openingGoal(start) == goal:
 			config.Turns = [][]sprintNineAction{{
 				nineCall(sprintSevenCall{Tool: "start_worker", Result: "committed", Arguments: sprintSevenStartArguments("builder", committedTask, nil)}),
 				nineCall(sprintSevenCall{Tool: "start_worker", Result: "untracked", Arguments: sprintSevenStartArguments("builder", untrackedTask, nil)}),
 				nineText("the lead started two builders"),
 			}}
-		case start.GetGoal() == committedTask:
+		case openingGoal(start) == committedTask:
 			config.Turns = [][]sprintNineAction{{nineWriteFile("work.txt", "committed work\n"), nineText("the builder wrote its work")}}
-		case start.GetGoal() == untrackedTask:
+		case openingGoal(start) == untrackedTask:
 			config.Turns = [][]sprintNineAction{{nineWriteFile("scratch.txt", "left behind\n"), nineText("the builder left a file")}}
 		}
 		return config

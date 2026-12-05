@@ -112,8 +112,11 @@ func TestEndResult(t *testing.T) {
 	if three.GetNumber() != 3 || !three.GetRemoved() || !three.GetExclusion() {
 		t.Errorf("Statement 3 is %v, want a removed exclusion.", three)
 	}
+	// Each project has its stage from the write that created it (issue 1894), so the watch of
+	// every project's stage lists p2 too, in its first phase without an end result.
 	stages, err := listStagesFor(t, f, "")
-	if err != nil || len(stages) != 1 || stages[0].GetId() != "p1" {
+	if err != nil || len(stages) != 2 || stages[0].GetId() != "p1" || stages[1].GetId() != "p2" ||
+		stages[1].GetPhaseId() != "define" || stages[1].GetEndResult().GetRevision() != 0 {
 		t.Errorf("The watch of every project's stage lists %v (%v).", stages, err)
 	}
 

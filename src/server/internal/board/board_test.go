@@ -33,6 +33,10 @@ type fixture struct {
 	db    *store.Store
 	board *Board
 	told  []string
+	// steps are the messages of the first phase that the projects' leads hear, by project.
+	steps map[string]string
+	// folder is the folder of workflow files of the fixture's server.
+	folder string
 }
 
 // newFixture migrates the Workflow and Board parts over stand-ins of the tables of the Projects
@@ -88,11 +92,21 @@ INSERT INTO agents VALUES
 		t.Fatal(err)
 	}
 
+	f.folder = folder
 	f.board = New(db, nil, workflow.NewService(db, workflow.New(folder, nil)))
 	f.board.SetLeadMessages(func(_ context.Context, _ *store.Tx, machineID, leadID, text string) error {
 		f.told = append(f.told, leadID+": "+text)
 		return nil
 	})
+	// Each project enters the first project phase of its workflow in the write that creates it.
+	f.steps = map[string]string{}
+	for _, project := range []string{"p1", "p2"} {
+		f.write("The project could not enter its first phase", func(ctx context.Context, tx *store.Tx) error {
+			steps, err := f.board.EnterFirstPhase(ctx, tx, project)
+			f.steps[project] = steps
+			return err
+		})
+	}
 	return f
 }
 

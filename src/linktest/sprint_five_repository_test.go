@@ -1435,7 +1435,7 @@ func testItemSevenStartScriptControl(t *testing.T) {
 	}
 	d.next++
 	prompt := fmt.Sprintf(`{"jsonrpc":"2.0","id":"driver-%d","method":"session/prompt","params":{"sessionId":%q,"prompt":[{"type":"text","text":%q}]}}`+"\n",
-		d.next, itemSevenSessionID, start.GetGoal())
+		d.next, itemSevenSessionID, openingGoal(start))
 	if _, err := io.WriteString(d.stdin, prompt); err != nil {
 		t.Fatal("Could not write the goal.")
 	}

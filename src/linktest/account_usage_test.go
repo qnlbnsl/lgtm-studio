@@ -164,7 +164,7 @@ func testAccountUsageExhaustion(t *testing.T) {
 	}
 	f.setClaude(t, accountUsageEmailA, claudeUsage(map[string]claudeWindow{"five_hour": {100, accountUsageHours(2)}}))
 	f.plan = func(_ string, start *linkv1.StartAgent) []accountUsageTurn {
-		if start.GetGoal() != goal {
+		if openingGoal(start) != goal {
 			return nil
 		}
 		return []accountUsageTurn{{NoUsageLeft: true}}
@@ -201,7 +201,7 @@ func testAccountUsageHold(t *testing.T) {
 	f := newAccountUsageFixture(t)
 	f.setClaude(t, accountUsageEmailA, claudeUsage(map[string]claudeWindow{"five_hour": {100, accountUsageHours(2)}}))
 	f.plan = func(_ string, start *linkv1.StartAgent) []accountUsageTurn {
-		if start.GetGoal() != goal {
+		if openingGoal(start) != goal {
 			return nil
 		}
 		return []accountUsageTurn{{NoUsageLeft: true}}
@@ -418,11 +418,10 @@ func testAccountUsageReviewer(t *testing.T) {
 // finish turns for two projects. The totals and the account shares match the counts they sent, and
 // drilling through project, stage, account and agent shows the same counts. An unknown model counts
 // its tokens with a partial price. A reconnect changes none of them. A live rate-limit event of
-// Claude Code changes its window and keeps the other. The first turns begin before either project
-// has a phase and count outside a known stage. The owner's agreement of the Claude Code project's
-// end result puts the project into 1 Define, which prompts its lead, and moves it on to 2 Design,
-// whose message the lead reads in a turn after that. Each of those turns counts under the phase
-// in which it began, so the stages show three groups.
+// Claude Code changes its window and keeps the other. Each project enters 1 Define when it is
+// created, so the first turns count in 1 Define (issue 1894). The owner's agreement of the Claude
+// Code project's end result moves the project on to 2 Design, whose message the lead reads in a
+// turn after that. That turn counts under 2 Design, so the stages show two groups.
 func testAccountUsageLedger(t *testing.T) {
 	const claudeGoal, codexGoal = "account usage claude ledger goal", "account usage codex ledger goal"
 	f := newAccountUsageFixture(t)
@@ -431,15 +430,12 @@ func testAccountUsageLedger(t *testing.T) {
 	codexAccount := f.rows(accounts, "codex")[0].GetAccountId()
 	sevenDayReset := accountUsageHours(90)
 	f.plan = func(_ string, start *linkv1.StartAgent) []accountUsageTurn {
-		switch start.GetGoal() {
+		switch openingGoal(start) {
 		case claudeGoal:
 			return []accountUsageTurn{{
 				Quota: []map[string]any{quotaRow(accountUsageOpus, 100, 2000, 300, 40), quotaRow(accountUsageUnknown, 10, 0, 0, 5)},
 				RateLimits: []map[string]any{claudeRateLimit("overage", "rejected", 1, sevenDayReset),
 					claudeRateLimit("seven_day", "allowed_warning", 0.93, sevenDayReset)},
-			}, {
-				// The turn that the project's entry into 1 Define began: 40 tokens, all priced.
-				Quota: []map[string]any{quotaRow(accountUsageOpus, 30, 0, 0, 10)},
 			}, {
 				// The turn of the message that the project entered 2 Design: 25 tokens.
 				Quota: []map[string]any{quotaRow(accountUsageOpus, 20, 0, 0, 5)},
@@ -450,10 +446,10 @@ func testAccountUsageLedger(t *testing.T) {
 		}
 		return nil
 	}
-	const codexTokens, defineTokens, designTokens = 1060, 40, 25
+	const codexTokens, designTokens = 1060, 25
 	claudeTokens, claudePriced := uint64(2455), uint64(2440)
-	// stages are the expected tokens of each stage key; the empty key is outside a known stage.
-	stages := map[string]uint64{"": claudeTokens + codexTokens}
+	// stages are the expected tokens of each stage key. Both first turns begin in 1 Define.
+	stages := map[string]uint64{"define": claudeTokens + codexTokens}
 	claudeLead, _, claudeProject := f.createLead(t, claudeGoal)
 	codexLead, _ := f.createCodexLead(t, codexGoal)
 	codexProject := f.log.wait(t, sprintSixWait, "the Codex lead's project", codexLead, func(agent *webv1.Agent) bool {
@@ -520,20 +516,19 @@ func testAccountUsageLedger(t *testing.T) {
 		t.Fatalf("The live reading shows %v, want seven_day warned at 93 percent, five_hour kept and no overage.", claude.GetLimits())
 	}
 
-	// The owner agrees the Claude Code project's end result. The project enters the first phase of
-	// the shipped build loop, 1 Define, where its lead's next turn begins, and then 2 Design, where
-	// the turn after it begins.
+	// The owner agrees the Claude Code project's end result. The project moves from 1 Define to
+	// 2 Design, where its lead's next turn begins.
 	work := lgtmv1connect.NewWorkServiceClient(copyProjectHTTPClient(f.server.HTTPClient), f.server.URL)
 	if _, err := work.AgreeEndResult(t.Context(), partThreeBKeyed(&webv1.AgreeEndResultRequest{ProjectId: claudeProject})); err != nil {
 		t.Fatalf("The owner could not agree the Claude Code project's end result (%s).", connect.CodeOf(err))
 	}
-	claudeTokens, claudePriced = claudeTokens+defineTokens+designTokens, claudePriced+defineTokens+designTokens
-	stages["define"], stages["design"] = defineTokens, designTokens
-	waitFor(t, sprintSixWait, "the ledger to hold the turns in known phases", func() bool {
+	claudeTokens, claudePriced = claudeTokens+designTokens, claudePriced+designTokens
+	stages["design"] = designTokens
+	waitFor(t, sprintSixWait, "the ledger to hold the turn in 2 Design", func() bool {
 		return f.breakdown(t, webv1.UsageDimension_USAGE_DIMENSION_UNSPECIFIED).GetPeriodTotal().GetTokens() == claudeTokens+codexTokens
 	})
 	f.log.wait(t, sprintSixWait, "the Claude Code lead to answer the agreement", claudeLead, sprintFiveIdle)
-	check("After the turns in known phases")
+	check("After the turn in 2 Design")
 
 	f.cut(t)
 	f.reopen(t)

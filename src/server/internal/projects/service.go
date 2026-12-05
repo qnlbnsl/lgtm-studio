@@ -45,6 +45,9 @@ type Service struct {
 	mergeDeliveryBell func(context.Context, *store.Tx, string) error
 	// signingFailures records the bell entry of a merge that failed on a locked signing key.
 	signingFailures func(ctx context.Context, tx *store.Tx, machine string) error
+	// stages puts a new project into the first project phase of its workflow, in the write that
+	// creates it, and records the phase of its lead's opening turn.
+	stages ProjectStages
 }
 
 // NewService creates a Projects service for one server with an optional set of limits.

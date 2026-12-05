@@ -285,14 +285,30 @@ FROM agents WHERE id = $1 AND machine_id = $2`, agentID, machineID).Scan(
 	}
 	withoutTurn := handoff || req.automatic && req.withoutTurn && !lead.resumeOpensNewSession()
 	var carried, resent []carriedMessage
+	// opening is the whole first input of a fresh session that carries the steps of the project's
+	// phase. The opening thread item then holds the same text.
+	var opening string
 	start.Goal = message
 	switch {
 	case !handoff && lead.resumeOpensNewSession():
 		// A start that never began, or whose session is gone, opens a new session with the
-		// original goal, also when it resumes by itself.
+		// original goal, also when it resumes by itself. A project lead hears the steps of the
+		// phase that its project is in now after its goal, in the same input (issue 1894).
 		start.Goal = originalGoal
+		var steps string
+		if !folder.worker && !folder.repository {
+			if steps, err = s.leadOpeningSteps(ctx, tx, agentID); err != nil {
+				return 0, err
+			}
+		}
+		if steps != "" {
+			start.Goal += "\n\n" + steps
+		}
 		if message != "" {
 			start.Goal += "\n\n" + message
+		}
+		if steps != "" {
+			opening = start.Goal
 		}
 	case withoutTurn:
 		// The runner resumes the session and writes nothing, so the start opens no turn.
@@ -328,6 +344,9 @@ FROM agents WHERE id = $1 AND machine_id = $2`, agentID, machineID).Scan(
 	}
 	if message == "" {
 		message = carryOnMessage
+	}
+	if opening != "" {
+		message = opening
 	}
 
 	// The resumed note comes first, and the opening message's item follows it, so the command

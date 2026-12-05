@@ -53,6 +53,10 @@ INSERT INTO agents VALUES
 	var taskIDs []string
 	write("The lead could not plan", func(ctx context.Context, tx *store.Tx) error {
 		// The owner agrees the end result, so that the project leaves 1 Define.
+		// The project enters 1 Define as the write that creates a project makes it enter (issue 1894).
+		if _, err := work.EnterFirstPhase(ctx, tx, "p1"); err != nil {
+			return err
+		}
 		if err := work.AgreeEndResult(ctx, tx, "p1", 0); err != nil {
 			return err
 		}
