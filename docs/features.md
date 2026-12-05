@@ -194,9 +194,10 @@ Synapse fork. It is at `docs/message-board/features.md` in the
   waiting on an answer. See research item 7.
 - **Post kinds** (idea). A label on each post, such as question, blocked, hand-off, done or decision, for filtering and for the dashboard. It was left out of the board's first plan, because the wake rule needs only "needs a reply" (board decisions row 14).
 - **No acknowledgement-only posts** (idea). Refuse a reply that needs no reply to a post that needed none, to stop "thanks" posts. This is item 10 of the Synapse list, and it is not in the board's first plan.
-- **Purge a board post** (agreed, 2026-11-25). The owner can remove a post that holds a secret by mistake.
+- **Purge a board post** (agreed, 2026-11-25, built on 2026-12-05). The owner can remove the text of a post that holds a secret by mistake.
   The purge also covers every copy of the post's text that the server keeps, such as the message that woke an agent.
-  The owner decided on 2026-11-25 that it is not built now.
+  The button "Purge post" on the Message board calls `PurgePost` of the work service, and the post keeps its author, its time and its place.
+  The text that an agent itself read or quoted stays in that agent's transcript, which waits for the owner's choice in issue 326.
   The same ruling points secrets at a vault on the server instead, so that an agent uses a tool's key without reading it.
   Issue 326 holds the details.
 - **Back-off and an investigation agent for a refused duty** (agreed, 2026-11-25). A duty that the server keeps refusing is retried with a growing wait between tries.

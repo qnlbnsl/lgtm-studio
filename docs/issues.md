@@ -38,16 +38,6 @@ Nothing blocks the move.
 Stage 2 is the work after the move, in parts 6 to 12 of `.plans/epics/go-rewrite/epic.md`.
 Its designs are the files of 2026-12-02 in `docs/specs/`.
 
-## 134. An out-of-usage account still sends work to its idle agents
-
-Found on 2026-11-01 by the review of unit 6b of the old engine. State: open.
-The owner ruled on 2026-11-25 that when one agent hits a usage limit, the idle agents on the same account pause too.
-The Go server only refuses new workers on an exhausted account.
-The account usage design leaves the agents that already run alone, so an idle agent on that account still takes its next message and spends a turn on the limit.
-What must hold: once an account is known to be out of usage, its idle agents and their queued work wait until the account resets.
-Where: `src/server/internal/usage/accounts.go`, `src/server/internal/usage/ledger.go`, and the delivery of messages in `src/server/internal/agents/`.
-It does not block the move.
-
 ## 320. Another local user can hold the website's loopback port while the stack is down
 
 Found on 2026-11-03 while the old client interface was planned. State: open, for the penetration testing sprint.
@@ -58,14 +48,21 @@ What must hold: the owner is told of this limit, or the website is reached only 
 Where: the listen address in `deploy/Caddyfile` and `src/server/internal/config/`.
 It does not block the move.
 
-## 326. A board post cannot be purged
+## 326. A purged board post stays in the transcript of an agent that read it
 
-Found on 2026-11-03 while the board was planned. State: open.
-A post's text stays on the server for good, also in the message that woke an agent.
-A secret posted by mistake therefore cannot be removed.
-The owner agreed on 2026-11-25 to a purge, and `docs/features.md` records it under "Purge a board post".
-What must hold: the owner can purge a post, and the purge reaches every copy of its text that the server keeps.
-Where: `src/server/internal/board/posts.go`.
+Found on 2026-11-03 while the board was planned. State: open, the purge is built on 2026-12-05, and the rest waits for the owner's choice.
+The owner purges a post with the button "Purge post" on the Message board, and the call is `PurgePost` of the work service.
+The server replaces the post's text with "The owner purged this post." in the post, in the messages, the waiting notices and the stored commands that woke agents, in the stored replies of `read_posts` and in the notification.
+The post keeps its author, its time and its place.
+The text that an agent itself read with its tool, or quoted in an answer, stays in that agent's transcript, in `thread_tool_outputs.output`, in `thread_items.tool_preview` and in the agent's own answers, and it waits for the owner's choice between naming this as a limit and a replacement on a best effort.
+The paired check `TestPartThreeAPurgePost` searches every column of the server's database and finds the text only in the agent's own record of its `read_posts` call.
+Three narrow races are open.
+First, `capture` in `src/server/internal/notify/notifier.go` can read a post's title before the purge and insert the notification after it.
+Second, by reading, `PurgePost` takes the lock of the project's own machine only, so a wake or a reply of `read_posts` that is on its way to an agent on a second machine is not fenced against the purge.
+Third, a notification that `claim` in `src/server/internal/notify/carriers.go` holds during the purge leaves with the old title, and `settle` can save an error that repeats it.
+Text that already reached an agent's machine, a carrier of notifications or a backup archive is outside the purge.
+What must hold: the owner chooses what happens to the transcript of an agent that read the post, and the three races are closed or named as limits.
+Where: `PurgePost` in `src/server/internal/board/purge_post.go`; `purgePostWakes` in `src/server/internal/agents/purge_post.go`; the table `thread_tool_outputs`, written in `src/server/internal/agents/output.go`; `src/server/internal/notify/`.
 It does not block the move.
 
 ## 516. Grok runs through Cursor only in its Fast mode
@@ -112,17 +109,6 @@ Added on 2026-12-04: the first half is fixed in commit `e784dfb8` on the trial b
 Where: the finish of a task in `src/server/internal/board/tasks.go`.
 It does not block the move.
 
-## 1547. `design/DESIGN.md` disagrees with the website
-
-Found on 2026-11-20 by the screen reference research. State: open.
-The research found thirteen places where `design/DESIGN.md` and the old mock disagree.
-They are in the sidebar, the top bar, Home, the first run, New project, the Board, the sprint page, Git, the terminal, the thread, Machines, Service settings and Notifications.
-The owner decided on 2026-12-02 that what the website shows is decided, so the document follows the website.
-The places were measured against the retired mock, so each needs a look at `src/frontend/`.
-What must hold: `design/DESIGN.md` describes what `src/frontend/` shows.
-Where: `design/DESIGN.md`.
-It does not block the move.
-
 ## 1618. The Browser page cannot open a plain address
 
 Found on 2026-11-23 when the Browser page of the Design view was built. State: open.
@@ -153,14 +139,15 @@ What must hold: a project's screen names the screen of the main checkout that it
 Where: `src/frontend/src/screens/mocks.tsx` and `design.tsx`; the Design part of `docs/specs/2026-12-02-rest-of-the-website-design.md`.
 It does not block the move.
 
-## 1627. Repository letters and project codes are not in the contract
+## 1627. A repository cannot hold sprints and tasks of its own
 
 Found on 2026-11-24 when identifiers changed to the form "LS-A01-12". State: open.
-An identifier holds the repository's letters, the project's code and a number.
-The server gives the numbers of sprints and tasks, but the contract has no repository letters and no project code, so the website makes both.
-A repository's own sprints and tasks, in the form "LS-12", are not drawn and not in the contract.
-What must hold: the server gives each repository its letters and each project its code in order, and a repository can hold sprints of its own.
-Where: `src/contracts/proto/lgtm/v1/projects.proto` and `work.proto`; `src/frontend/src/data.ts`.
+The first half is built on 2026-12-05: the server assigns a repository's letters and a project's code once, when it creates the row, in migration `0015_identifiers.sql` of the Projects part.
+The web contract carries the stored values for repositories, projects, sprints and tasks, and the website shows them in the project's identifier.
+A repository's own sprints and tasks, in the form "LS-12", still have no screen and no place in the contract.
+Every stored project consumes a code, also the internal project that holds a repository's agent, so the first work project of a repository can be A02.
+What must hold: a repository can hold sprints and tasks of its own, and their identifiers use the repository's letters and a number. The owner decides whether the repository's own project keeps a code.
+Where: `src/contracts/proto/lgtm/v1/work.proto`; `src/server/internal/projects/migrations/0015_identifiers.sql`; the repository's board in `src/frontend/src/screens/`.
 It does not block the move.
 
 ## 1630. The list of harnesses and their install recipes live in the website
@@ -225,15 +212,6 @@ What must hold: the installer passes its checks on a real Mac.
 Where: `deploy/install-client.sh`; `deploy/dev.lgtmstudio.client.plist`; `deploy/test/installer.sh`.
 It does not block the move.
 
-## 1661. "Add machine" shows a build from a checkout
-
-Found on 2026-11-26 when Machines was opened against the Go server. State: open.
-Step 1 of "Add machine" shows a `go build` command that needs a checkout of the repository, because no installer exists for another machine.
-Step 2 shows the right `lgtm-client join` command.
-What must hold: step 1 shows an installer that runs on a machine without a checkout.
-Where: `src/frontend/src/screens/service.tsx`; `deploy/install-client.sh`.
-It does not block the move.
-
 ## 1670. The output filter does not know a Claude Code sign-in in the macOS keychain
 
 Found on 2026-11-27 in the second review round of the design for running an agent. State: open, for part 6 of stage 2.
@@ -253,15 +231,6 @@ The client's service units leave an agent's processes running at a stop, by the 
 A process namespace of the agent's own would end such a process on Linux, and macOS has none.
 What must hold: ending an agent ends every process it started.
 Where: `src/client/internal/runner/guard.go`; `docs/specs/2026-12-02-isolation-of-agents-design.md`.
-It does not block the move.
-
-## 1677. A path typed into "Add repository" is stored before any filter sees it
-
-Found on 2026-11-27 in the review of the plan `go-s4-server-projects`. State: open, a security limit.
-The website sends the path to the server, which stores it in the folder operation and the waiting command before the client's filter sees it.
-A credential pasted into the field by mistake stays until the operation is retired, one day after it settles.
-What must hold: such a credential is kept no longer than the operation needs it, and never reaches a log or a watch.
-Where: `src/server/internal/projects/operations.go`.
 It does not block the move.
 
 ## 1685. Git can read outside a checkout while the client checks it
@@ -304,17 +273,6 @@ A folder deleted and made again at the same path from a clone with the same firs
 A device and inode number do not prove identity, because a file system can give them to a new folder.
 What must hold: a lead starts only in the folder that was attached, or the start is refused because the folder changed.
 Where: `FolderFacts` and `StartAgent` in `src/contracts/proto/lgtm/link/v1/`; `src/client/internal/folders/`; `src/client/internal/runner/`.
-It does not block the move.
-
-## 1772. Some server sentences still instruct the person
-
-Found on 2026-11-28 by the review of items 4 and 6 of the plan `go-s5-server-agents`. State: open.
-Screen texts are statements, by the owner's decision of 2026-11-20.
-"The change feed is unavailable, try again." and "The watch authorization check is unavailable, try again." still instruct, and so does "The server could not issue a session, retry sign-in."
-Four refusals of Join end with "Make a new one." or "Make a new token."
-"Sign in to continue." is used in about a dozen places and waits for one decision of the owner.
-What must hold: every sentence of the server is a statement.
-Where: `src/server/internal/store/read_feed.go`; `src/server/internal/watch/watch.go`; `src/server/internal/api/session_check.go`; `src/server/internal/auth/sessions.go`; `src/server/internal/machines/join.go`.
 It does not block the move.
 
 ## 1811. A Mac's client cannot use a Claude Code sign-in made over a remote shell
@@ -379,16 +337,6 @@ What must hold: the scan runs only programs that it checked, as it checked them.
 Where: `src/client/internal/harness/trust.go`, `scan.go` and `accounts*.go`.
 It does not block the move.
 
-## 1893. No paired check proves that the wake of a post waits for an agent that cannot receive it
-
-Found on 2026-12-02 by the fix of the second conformance review of teams, tasks and the build loop (finding M2). State: open.
-The wake of a post now waits in the queue of notices when its agent cannot receive a message, and the server delivers it once the agent can.
-The unit test `TestWakeWaitsForTheAgent` in `src/server/internal/agents/post_wake_waits_test.go` proves this against a scripted machine.
-No check in `src/linktest/` proves it with the real server and client, because the fix could not edit that suite.
-What must hold: a paired check in which the owner answers a worker's question while the stand-in's client is disconnected, and the worker's next turn begins with the answer after the client reconnects.
-Where: `src/linktest/part_three_a_posts_test.go`; `WakeAgent` in `src/server/internal/agents/worker_tools.go`.
-It does not block the move.
-
 ## 1894. A new project enters 1 Define only at the first write that needs its phase
 
 Found on 2026-12-02 by the second conformance review of teams, tasks and the build loop (finding m1). State: open.
@@ -399,62 +347,6 @@ With it, every new lead receives the message with the steps of 1 Define right af
 Among them, U4 of account usage expects the first turns to count outside a known stage.
 What must hold: a project enters the first project phase of its workflow when it is created, and its lead hears that phase's steps in its first turn.
 Where: `ensureStage` in `src/server/internal/board/stages.go`; `saveProjectAndStart` in `src/server/internal/projects/create_project.go`; the paired checks of sprints 4 to 9, survival and account usage in `src/linktest/`.
-It does not block the move.
-
-## 1906. The server stores nothing that an interactive agent says or does
-
-Found on 2026-12-04 by reading the client and the server. State: open, in build as item X1 of `docs/specs/2026-12-04-interactive-parity-design.md`.
-The interactive keeper reports the program's state and the end of a turn that it typed, and nothing else.
-No message, tool call, change of files or answer of the agent reaches the thread.
-A lead's notice of an interactive worker's finished turn therefore carries no answer.
-The context use and the usage of a turn are not reported either.
-What must hold: the keeper reads the program's transcript file, whose place the preflight recorded, and reports a turn's items through the same screening as the Agent Client Protocol path.
-Where: `finishTurn` and `observe` in `src/client/internal/runner/interactive_session.go`, and `LastAnswer` in `src/server/internal/agents/workers.go`.
-It does not block the move.
-
-## 1907. The stall watch counts an interactive agent as silent
-
-Found on 2026-12-04 by reading the server. State: open, not observed in a run, in build as items X1 and X3 of `docs/specs/2026-12-04-interactive-parity-design.md`.
-The time of an agent's last output changes only when output of its thread is stored.
-An interactive agent stores none, so the watch sees a working interactive worker as silent for its whole turn.
-The watch then wakes the worker, tells its lead, and can stop and replace it.
-What must hold: an interactive agent is stalled when it works, its transcript and its hooks have been still for the stall time, and it does not wait at a dialog.
-Where: `last_output_at` in `src/server/internal/agents/output.go` and the sweep in `src/server/internal/agents/stall_watch.go`.
-It does not block the move.
-
-## 1908. A permission prompt of an interactive agent is seen only in its terminal
-
-Found on 2026-12-04 by reading the client. State: open, in build as items X2 and X3 of `docs/specs/2026-12-04-interactive-parity-design.md`.
-The native program asks for permission on its own screen.
-The keeper installs five hooks, and none of them reports a permission prompt.
-The server therefore makes no request card, no notification and no answer by a standing rule, and the agent stays working.
-A page watches the terminal read-only, so the owner must take the agent over to answer.
-The commands that answer a request, set the level, set the model, compact and steer are refused as unsupported for an interactive start.
-What must hold: the keeper reports the program's permission prompt as a request, and the owner's, a rule's or a lead's answer reaches the program.
-Issue 1904 depends on this for interactive workers.
-Where: `claudeNativeHooks` in `src/client/internal/runner/interactive.go` and `admitNative` in `src/client/internal/runner/interactive_session.go`.
-It does not block the move.
-
-## 1909. The hooks of an interactive start need `cat` on the search path
-
-Found on 2026-12-04 by the builder of issue 1905, in the paired fixture. State: open, in build as item X2 of `docs/specs/2026-12-04-interactive-parity-design.md`.
-The keeper's hooks run `cat` to append the hook's record to a file.
-Without `cat` on the program's search path, each hook writes an empty line.
-The start then waits in the starting state with no error.
-What must hold: the hooks call the client's own program by its full path, and a hook that cannot write its record fails the start with a cause.
-Where: `claudeNativeHooks` and `prepareClaudeNative` in `src/client/internal/runner/interactive.go`.
-It does not block the move.
-
-## 1912. The interactive mode gives the terminal one holder, and a team cannot mix the modes
-
-Found on 2026-12-04 by the owner's review of the interactive mode. State: open, decided by the owner on 2026-12-04, in build as items X4 and X5 of `docs/specs/2026-12-04-interactive-parity-design.md`. The server half is built as item X4 on 2026-12-04: `ChangeAgentRunMode` replaces the holder, a message or a post reaches an interactive agent without one, a new lead takes the mode of its request, and a new worker starts in the Agent Client Protocol mode. The screens are item X5.
-The agent or the owner holds an interactive agent's conversation, and the other side waits.
-Posts and messages to an agent that the owner holds are kept back, so a lead that the owner works in hears nothing from its workers.
-The run mode of a new agent comes only from the saved setting of its harness, for leads and workers alike.
-The owner decided on 2026-12-04 that the run mode is the type of an agent, that a change between the modes is a change of type, and that an interactive lead runs workers in the Agent Client Protocol mode.
-What must hold: an interactive agent's terminal always takes the owner's keys, messages reach it without a holder, one call changes the run mode, and the mode of a new lead is chosen where the lead is created.
-Added on 2026-12-04: three points of the screens are open after the merges of items X3 and X4. First, the server still gives a page the input of an agent's terminal only after the page calls `TakeOverTerminal`, against rule 9 of the design: `attach` in `src/server/internal/terminals/attach.go` gives the input to the first page only on a terminal that belongs to no agent, so the website claims the terminal with the terminal's own "Take over". The fix is in build as item X5. Second, the screens keep the words of the removed holder: the texts `interactive.take_named`, `interactive.give_back`, `interactive.take_interactive` and `interactive.agent_is_told`, and the unused text `interactive.keep_interactive`, in `src/frontend/src/texts/en.json`. Third, the website does not show the cause of a failed change, the form of a new project offers no run mode, and the mock server has no handler for `ChangeAgentRunMode`. The server's cause "The start in the new run mode failed." is against the owner's wording rule of 2026-11-28, and the branch `wt/ix-mode`, which is not merged, changes the word to "errored".
-Where: `AgentControl`, `TakeOverAgent` and `GiveBackAgent` in `src/contracts/proto/lgtm/v1/agents.proto`, `src/server/internal/agents/interactive.go`, and `DefaultRunMode` in `src/server/internal/harnesssettings/interactive.go`.
 It does not block the move.
 
 ## 1914. The keeper's /exit can join a line that the owner left in the program's input box
@@ -578,16 +470,16 @@ What must hold: the previews are in the order of their names at all times, the r
 Where: `watchPreviews` in `src/frontend/src/server/sync.ts`; `src/frontend/e2e/attachments.spec.ts`; `hasTriggerText` in `src/frontend/src/ui.tsx`.
 It does not block the move.
 
-## 1931. The server does nothing with the waiting state of an interactive agent's terminal
+## 1931. The server neither stores nor shows the dialog of a waiting interactive agent
 
 Found on 2026-12-04 at the merge of item X3 of `docs/specs/2026-12-04-interactive-parity-design.md`. State: open, queued as the server half of rule 18 of that design.
 The keeper reports the terminal state WAITING with the text of the dialog when the program shows a dialog that no hook covers.
 The server checks the report and stores the state of the terminal.
-It does not store the dialog's text.
+The silence watch reads that state since 2026-12-04, with `terminalDialogExemption`, which closed issue 1907.
+The server does not store the dialog's text.
 It does not show the agent as waiting in its terminal, it does not list the agent for the agent's lead, and it does not count the agent for the owner's notification.
-The stall watch does not read the state either, which is the last part of issue 1907.
 What must hold: the server keeps the dialog's text and treats a waiting interactive agent as rule 18 says, as issue 1904 describes for a request.
-Where: the terminal report in `src/server/internal/link/inbox.go`; `terminal_state` in `src/server/internal/agents/interactive.go`; `src/server/internal/agents/stall_watch.go`.
+Where: the terminal report in `src/server/internal/link/inbox.go`; `terminal_state` in `src/server/internal/agents/interactive.go`.
 It does not block the move, because the Agent Client Protocol mode stays the default.
 
 ## 1932. Two comments in the server's terminal code describe the removed holder
@@ -621,16 +513,6 @@ What must hold: an abbreviation does not end a project's name, a label in bold i
 Where: `nameFromProjectGoal` in `src/server/internal/projects/create_project.go`; `addQuestionContext` in `src/server/internal/requests/question_context.go`; `src/server/internal/projects/migrations/0013_removed_machine_name.sql`.
 It does not block the move.
 
-## 1936. The website offers the removal of a repository only on Repository setup
-
-Found on 2026-12-04 by the orchestrating session, at the merge of the fix of issue 1537. State: open.
-The website calls the removal of a repository only on the Repository setup screen.
-A repository with a folder therefore has no button for its removal.
-The four refusals of the removal, for a preview, a terminal, an action run or a test run that has not ended, cannot show on a screen.
-What must hold: the repository's Settings tab has a removal action with a confirmation, which calls the removal and shows the server's refusal sentence.
-Where: `RealRepoSetup` in `src/frontend/src/screens/service.tsx`; `untrackRepository` in `src/frontend/src/server/repositories.ts`; `UntrackRepository` in `src/server/internal/projects/track.go`.
-It does not block the move.
-
 ## 1937. The paired check of Cursor's fast models finds no Harness button in the New project dialog
 
 Found on 2026-12-05 by the run of every paired check on the joined tree of the interactive mode. State: open.
@@ -643,17 +525,202 @@ What must hold: the check passes, or it names the control that the dialog has to
 Where: `TestCursorPairedFastModels` in `src/linktest/harnesses_cursor_test.go`; `RealNewProject` in `src/frontend/src/dialogs.tsx`; `src/frontend/src/project-lead.tsx`.
 It does not block the move.
 
-## Waits for the owner
+## 1938. A message steered into an interactive agent's turn can be counted without being used, or be used twice
 
-## 194. A message resent after a restart is not marked as a possible repeat
+Found on 2026-12-04 by the second review of item X2 of `docs/specs/2026-12-04-interactive-parity-design.md`. State: open.
+The keeper hands a steered message to the program as the output of a hook, and the hook program confirms the hand-over with a receipt.
+A receipt can arrive while the program afterwards discards the hook's output.
+The keeper then reports a message as steered that the program never used.
+When a receipt is lost after the program used the output, the keeper hands the message over a second time with the line "LGTM Studio sent this message before, and it may be a repeat."
+The repeat is marked, and it is not prevented.
+The repeat mark and the reports that the keeper still owes live in the keeper's memory, so they do not survive the death of the keeper.
+What must hold: a steered message is reported as delivered only when the program used it, or the limit is named in the design, and the marks survive a new keeper.
+Where: `nativeHookReceipt` in `src/client/internal/runner/native_gate.go`; `settleOwed` and `nativeRepeatLine` in `src/client/internal/runner/native_inbox.go`.
+It does not block the move, because the Agent Client Protocol mode stays the default.
 
-Found on 2026-11-02 while the acceptance suite of the old engine was written. State: waits for the owner.
-The owner ruled on 2026-11-25 that a prompt that may be a repeat is marked as such when the transcript cannot prove its delivery, so that the agent does not act twice.
-Open default 8 of the full survival design sends such a message again without a mark, because a lost message is worse than a repeat.
-No mark exists in the code.
-What must hold: the owner chooses between the ruling and the default, and the client follows it.
-Where: open default 8 of `docs/specs/2026-12-01-full-survival-design.md`; the resend in `src/client/internal/runner/`.
+## 1939. Three limits of the permission hook of an interactive agent
+
+Found on 2026-12-04 by the second review of item X2 of `docs/specs/2026-12-04-interactive-parity-design.md`, and on 2026-12-05 at the merge of that item with the lead's answers. State: open.
+The hook program has a deadline of its own, and it can run out before the keeper's when the connection to the keeper takes longer than the margin of 30 seconds.
+The gate handles only the tools that the matcher `claudeNativeGateTools` names, so a tool that a later release of the program adds keeps the program's own dialog until the matcher names it.
+The merge marks a tool of a tool server that an interactive agent asks for as whole, so a standing rule of the owner can now answer it, which widens what an allow rule answers and had no second look.
+What must hold: the hook's deadline never ends before the keeper's, a tool that the matcher does not know is reported and not silently left to the program, and the rule for tool-server tools of an interactive agent has a review.
+Where: `nativeHookAttachLimit`, `nativeTool` and `gate` in `src/client/internal/runner/native_gate.go`; `src/client/internal/runner/native_gate_hook.go`; `claudeNativeGateTools` in `src/client/internal/runner/interactive.go`.
+It does not block the move, because the Agent Client Protocol mode stays the default.
+
+## 1940. Five limits of the close of an interactive program at a change of run mode
+
+Found on 2026-12-04 by the second review of item X4 of `docs/specs/2026-12-04-interactive-parity-design.md`, and on 2026-12-05 at the merge of the transcript reader. State: open.
+First, `admitKept` saves the marker that keeps the checkout before it checks whether the stop has expired, and a marker lasts until the client's committed release removes it.
+A later ordinary stop of the same start then keeps a clean worktree in place of removing it, which errs on the safe side and leaves the worktree behind.
+Second, `RefuseInput` waits for the input lock during the admission of `CloseWhenIdle`.
+When a page's write to the pseudo-terminal blocks because the program stopped reading, the admission waits too, and the keeper reads no further command, not even a stop.
+Third, after three stops without a confirmation the agent shows idle in the interactive mode while its program may be gone, and a message to it then errors at the keeper.
+Fourth, a draft of one space with the cursor at its start keeps the screen's mark `ownerBlank`, so the keeper never types `/exit`, and the grace time and the stop end the program.
+Fifth, the client answers the command `CloseWhenIdle` as failed when the keeper's connection closes before the keeper's answer, which is the normal end of a close.
+The server ignores that outcome, because `ApplyAgentIdleClose` with CLOSING has already cleared the stop that `settleChangeStop` would settle, so the answer has no effect and is wrong in the record.
+What must hold: an expired stop leaves no marker, the wait for the input lock has a bound, an agent whose release never came is shown as it is, a blank draft does not stop the close, and a close that succeeded answers as done.
+Where: `admitKept` in `src/client/internal/runner/keeper_client.go`; `keepMarkerFor` and `reserveIdleClose` in `src/client/internal/runner/native_close.go`; `RefuseInput` in `src/client/internal/terminal/agent_input.go`; `ownerBlank` in `src/client/internal/terminal/agent_screen.go`; `settleChangeStop` in `src/server/internal/agents/interactive.go`; `src/server/internal/agents/change_release.go`.
+It does not block the move, because the Agent Client Protocol mode stays the default.
+
+## 1941. A turn that the owner typed in the terminal has four limits on the server and in the keeper
+
+Found on 2026-12-05 at the merges of the transcript reader and of the second pass of the screen reader, items X1 and X3 of `docs/specs/2026-12-04-interactive-parity-design.md`. State: open.
+A turn that the owner typed carries a terminal turn identity and no turn number.
+`CancelTurn` names a turn by its number, so the website's cancel cannot name an owner's turn.
+A permission request in an owner's turn whose opening the server refused is dropped, because the server finds no turn for its terminal turn identity.
+A prompt of the keeper that waits behind an owner's turn waits only for the lifetime of its command, and is then reported as withheld.
+A goal that is cancelled before the keeper typed it makes `typeNativePrompt` return the expired error, and `runInteractive` then ends the agent with the reason "other".
+The first three are proven by unit tests only, and no paired check has a displaced prompt or a request in an owner's turn.
+Issue 1929 describes the collision of an owner's turn with a booked prompt.
+What must hold: the owner can cancel a turn that the owner typed, a request of such a turn reaches the owner, a displaced prompt is delivered when the owner's turn ends, a cancelled goal leaves the agent idle, and a paired check covers the displaced prompt.
+Where: `admitCancel` in `src/client/internal/runner/turn.go`; `validReportedTerminalTurn` in `src/client/internal/link/replay.go`; `src/server/internal/requests/apply.go`; `deliverNative` and `promptBegins` in `src/client/internal/runner/interactive_session.go`; `typeInitialGoal` and `typeNativePrompt` in `src/client/internal/runner/native_screen.go`.
+It does not block the move, because the Agent Client Protocol mode stays the default.
+
+## 1942. An interactive agent can show the chosen effort beside a model that was read from its terminal
+
+Found on 2026-12-05 at the merge of the transcript reader. State: open.
+The keeper reads the model and the effort back from the program, and the server keeps them as observations in columns of their own.
+The agent's record gives an interactive agent the observed value where one exists and the chosen value otherwise, for each of the two fields alone.
+An agent with an observed model and no observed effort therefore shows the chosen effort beside the observed model, a pair that the program may not run.
+What must hold: the shown effort belongs to the shown model, or it is left empty.
+Where: `agentCollectionSelect` in `src/server/internal/agents/collection_watch.go`; `applyTerminalProgress` in `src/server/internal/agents/output.go`.
 It does not block the move.
+
+## 1943. Four limits of a lead's answers to its workers
+
+Found on 2026-12-04 by the second review of issue 1904. State: open.
+`requests_from` of `read_worker` is a position in the list of open requests.
+When an earlier request closes between two reads, the later ones move forward by one, and a lead that continues from the old position skips one request until its next read from 0.
+A tool that is named by its title counts as whole only when the title was read whole and screening left it unchanged.
+Under the streaming filter, a title of exactly 1,024 bytes and some long titles read as not whole, so the owner's standing rules for such a tool stop matching and the request asks the owner.
+The race of a reminder with a count of zero is tested through its rule and not through a forced interleaving, because no test seam pauses between the two statements.
+A wait notice waits for the next sweep when a lead becomes able to receive between two sweeps.
+What must hold: a lead reads every open request once also while requests close, a whole title of any length is read as whole, the reminder race has a test with a forced order, and a wait notice leaves when its lead can receive.
+Where: `workerRequests` in `src/server/internal/teams/worker_requests.go`; `titleWhole` in `src/client/internal/runner/acp_wire.go` and `src/client/internal/runner/requests_classify.go`; `reminderDue` in `src/server/internal/notify/reminders.go`; `deliverNoticeNow` in `src/server/internal/agents/sweep.go`.
+It does not block the move.
+
+## 1945. "Add machine" offers addresses that the installer refuses
+
+Found on 2026-12-05 by the second review of the fix of issue 1661. State: open.
+The website treats every address that begins with `127.` as loopback and accepts any path that the address parser keeps, for example one with a percent-encoded space.
+The installer accepts only `127.0.0.1`, `localhost` and `[::1]` over plain Hypertext Transfer Protocol, and a smaller set of path characters.
+Step 1 can therefore show a line whose installer then refuses its own address before it downloads the client.
+The sign-in screen keeps a separate test for HTTPS or loopback.
+What must hold: one address rule decides which addresses step 1 offers, the installer accepts every address that step 1 offers, and a test passes the website's line through the installer's own address check.
+Where: `src/frontend/src/server/address.ts`; `installerAddressAllowed` in `src/frontend/src/server/client-installer.ts`; `src/frontend/src/screens/auth.tsx`; `deploy/install-client.sh`.
+It does not block the move.
+
+## 1946. A download that is overwritten in place keeps its old checksum
+
+Found on 2026-12-05 by the second review of the fix of issue 1661. State: open.
+The server opens each file of the folder named by `LGTM_CLIENT_DOWNLOADS` once at its start and serves every request from that open file.
+A tool that overwrites a file in place, without a rename, changes the bytes that the open file reads.
+The installer that the server hands out still carries the checksum from the start, so the machine refuses the download.
+The image's read-only folder prevents this, and a writable folder named by the setting does not.
+What must hold: a running server serves exactly the bytes whose checksum it hands out, for example from a private copy made at its start, or it refuses a folder that can change. A test overwrites a served file in place.
+Where: `src/server/internal/clientinstall/clientinstall.go`; `deploy/compose.yaml`.
+It does not block the move.
+
+## 1947. The wait for the join hides a state folder that the client cannot read
+
+Found on 2026-12-05 by the second review of the fix of issue 1661. State: open.
+The client started with `run --wait-for-join` treats every error of its look for `identity.json` as a missing identity.
+When the service's user cannot search a parent folder of the state folder, the client logs that it waits for the join and waits without end.
+The ordinary start would have reported the folder as unusable.
+What must hold: the wait continues only while the identity file does not exist, and any other error goes to the ordinary start and its message.
+Where: `WaitForJoin` in `src/client/internal/app/wait_join.go`.
+It does not block the move.
+
+## 1948. The installer's open files stay open after the server stops
+
+Found on 2026-12-05 by the second review of the fix of issue 1661. State: open.
+The server's start opens the nine files that it hands out under `/install/` and never closes them.
+When the listener cannot open after that point, or a caller stops the server and keeps the process alive, the files stay open until the process ends.
+Tests that start the server many times in one process can collect such files.
+What must hold: the start closes the installer's files when it fails after loading them, and the server closes them after its requests have drained.
+Where: `src/server/internal/app/start.go`; `src/server/internal/clientinstall/clientinstall.go`.
+It does not block the move.
+
+## 1949. The sprint 10 stack-service test depends on the caller's file mode mask
+
+Found on 2026-12-05 while the test ran for issue 1661, and seen again at the merge. State: open.
+`deploy/test/stack-service-sprint10.sh` creates its scratch home folders with the file mode mask of the calling shell.
+Under the mask 002 the home folder is writable by its group, the installer refuses it, and the cases `installer_writes_agent_environment_and_limit` and `installer_refuses_more_than_32_pairs` fail.
+Under the mask 022 all nine cases pass.
+The same test and `deploy/test/installer-served.sh` also fail when the folder for temporary files lies below a folder that its group can write.
+Issue 1926 holds the decision about such a home folder.
+What must hold: the test sets its own mask, as `deploy/test/installer.sh` does, and passes under any mask of the caller.
+Where: `deploy/test/stack-service-sprint10.sh`; `check_install_folder` in `deploy/install-client.sh`.
+It does not block the move.
+
+## 1950. The served installer has not run on another machine, and the image check has not run whole
+
+Found on 2026-12-05 by the builder of the fix of issue 1661. State: open.
+`deploy/test/server-image.sh` builds the server's image with the three client programs and the three files of the Actions runner and checks the exact list of added files.
+It has not run as a whole since the image gained the runner layer.
+No install has run from the line that step 1 shows, over HTTPS through the web stack, on a second Linux computer or on a Mac.
+No real `lgtm-client join` has run while the installed service waits for it.
+`deploy/test/installer-live.sh` and the browser suite against the real server need the host's stack and have not run with the served installer.
+What must hold: the image check passes once on the host, and one install from the served line on another machine ends with a joined client.
+Where: `deploy/test/server-image.sh`; `deploy/test/installer-live.sh`; `deploy/server.Dockerfile`; `deploy/install-client.sh`.
+It does not block the move, because the build from a checkout still installs a client.
+
+## 1951. A repository's set-up errors when the chosen machine has no keeper for the interactive mode
+
+Found on 2026-12-04 by the check of item X5 of `docs/specs/2026-12-04-interactive-parity-design.md`. State: open, read from the code and not run.
+A set-up clones the repository and then starts the repository's agent in the write of the clone's report.
+`startSetupAgent` undoes a refused start and keeps the new folder for each refusal in `setupAgentRefusals`.
+`ErrLeadInteractiveUnavailable`, the refusal of the interactive mode on a machine without a keeper, is not in that list.
+A set-up that asks for the interactive mode on such a machine therefore errors in the write of the clone's report, in place of keeping the folder without an agent.
+What must hold: the refusal is in the list, and a test sets up a repository in the interactive mode on a machine without a keeper and finds the folder stored.
+Where: `setupAgentRefusals` and `startSetupAgent` in `src/server/internal/projects/setup.go`; `ErrLeadInteractiveUnavailable` in `src/server/internal/projects/create_project.go`.
+It does not block the move, because the Agent Client Protocol mode stays the default.
+
+## 1952. Four leftovers of the screens of the run mode
+
+Found on 2026-12-04 by the check of item X5 of `docs/specs/2026-12-04-interactive-parity-design.md`. State: open.
+During a change to the Agent Client Protocol mode the keeper refuses the keys of every page, and the keys are dropped without a word while the bar reads "Run mode is changing…".
+The comment of `TakeOverTerminal` in the contract does not say that the call is refused on a live agent's terminal with "The agent's terminal takes keys from every attached page."
+The mock server has no handler for `ChangeAgentRunMode`, so the change of run mode has no sample.
+The counts at the top of `docs/website-checklist.md` name 294 lines, and the list holds 301 after the lines of items X5 and of 2026-12-05.
+What must hold: the terminal says that it takes no keys during a change, or the server takes the input away for that time; the comment states the refusal; the mock server answers the change; and the counts are taken again.
+Where: `interactive.mode_changing` in `src/frontend/src/texts/en.json`; `src/frontend/src/screens/agent-session.tsx`; `TakeOverTerminal` in `src/contracts/proto/lgtm/v1/terminals.proto`; `src/mock-server/src/engine.ts`; `docs/website-checklist.md`.
+It does not block the move.
+
+## 1953. Five limits of the reader of an interactive agent's transcript
+
+Found on 2026-12-04 by the check of item X1 of `docs/specs/2026-12-04-interactive-parity-design.md`, and on 2026-12-05 at its merges. State: open.
+When the screen ends a cancelled turn before the program has written "[Request interrupted by user]", the reader can apply that record to the next turn and end it as cancelled.
+The Stop hook's `last_assistant_message` is taken as the turn's answer, and when it is not the last text block of the transcript the answer can show twice.
+Only the tool Edit gets a difference of the file in the thread.
+The end of a turn is reported 0.3 to 2 seconds after the Stop hook, and in that time the screen can already report the terminal as idle.
+The status line command that the reader installs calls `/bin/cat` and `/bin/mv` by fixed paths and replaces the program's own status line.
+What must hold: an interrupt marker ends only the turn whose prompt precedes it, an answer shows once, every tool that changes a file shows its difference, and the status line command needs no program of the system at a fixed path, as issue 1909 asked of the hooks.
+Where: `drainTranscript` in `src/client/internal/runner/native_transcript_session.go`; `nativeTranscriptStatusSetting` in the same file; `src/client/internal/runner/native_transcript_tool.go`; `src/client/internal/runner/native_transcript.go`.
+It does not block the move, because the Agent Client Protocol mode stays the default.
+
+## 1954. The paired browser checks fail with a setup sentence when the pool runs without the built website
+
+Found on 2026-12-05 at the join of the two merge lines of the interactive mode. State: open.
+`runPairedBrowser` in `src/linktest/browser_test.go` reads the built website from the folder that `LGTM_TEST_POOL_SITE` names.
+Without the variable it fails the test with "Set LGTM_TEST_POOL_SITE to the absolute path of a fresh website built with VITE_LGTM_SERVER=/."
+A run of every package through `scripts/go-test-pool.sh` without the variable therefore reported 17 failures that were no faults, and 16 of them passed with the variable set.
+The seventeenth is issue 1937.
+What must hold: the pool builds the website once when the variable is empty, or the paired browser checks are skipped with one line that names the cause, so that a failure of the pool is a fault.
+Where: `runPairedBrowser` in `src/linktest/browser_test.go`; `scripts/go-test-pool.sh`.
+It does not block the move.
+
+## 1955. The toast after "Remove repository" says "Stopped tracking"
+
+Found on 2026-12-05 by the check of the fix of issue 1936. State: open.
+The button and the dialog of a repository's Settings tab say "Remove repository".
+After the removal the toast reads "Stopped tracking {name}.", the text of the older action on Repository setup.
+What must hold: the toast uses the word of the action that the owner pressed.
+Where: the removal in `src/frontend/src/screens/repo.tsx`; `repositories.tracking.stopped_tracking_name` in `src/frontend/src/texts/en.json`.
+It does not block the move.
+
+## Waits for the owner
 
 ## 272. Codex has no mode that asks before every change
 
@@ -766,68 +833,44 @@ What must hold: on every address the owner can open, a write never waits for a w
 Where: the plain listeners in `deploy/Caddyfile`, and the number of watches the website opens at once in `src/frontend/src/server/`.
 It does not block the move.
 
-## 1904. A lead is not told that its worker waits for the owner's answer
+## 1904. The owner has not confirmed the readings of a lead's answers and of the reminders
 
-Found on 2026-12-04 by reading the server, after two builders of the Herdr run waited unnoticed at a permission prompt. State: open, decided by the owner on 2026-12-04, built on 2026-12-04, waits for the owner to confirm the readings below.
-A worker's permission request reaches the owner on the website and as a notification.
-Its lead hears nothing, because a lead hears only of a worker's turn end, its end and its stall.
-The stall watch skips a worker with an open request, so the stall notice does not come either.
-`list_workers` reports such a worker as working, because the worker states have no state for a wait.
-No reminder follows a request that stays open, so a request asked while the owner is away waits without end.
-The owner decided on 2026-12-04 what must hold:
+Found on 2026-12-04 by reading the server, after two builders of the Herdr run waited unnoticed at a permission prompt. State: built on 2026-12-04 and merged, waits for the owner to confirm the readings below.
+The owner decided on 2026-12-04 that a lead can always read the state of its workers, that a lead may answer a worker's request that its own level allows, that a lead gets a notice only for a request that it can answer itself, that waiting workers are told together, and that the owner gets reminders of a request that stays open.
+All five are in the merged tree.
+`list_workers` and `read_worker` show a waiting worker, its open requests and who must answer each.
+The lead's tool `answer_worker` allows or denies one open permission request of the lead's own worker, once, and the first answer counts.
+One notice to a lead names its waiting workers and counts only the requests that the lead can answer.
+The owner's reminder goes through the carriers of notifications and counts the waiting agents and their requests.
+The unit tests of `src/server/internal/requests/lead_answer.go` and `src/server/internal/notify/reminders.go` and the paired check `TestLeadAnswersItsWaitingWorker` prove it with the stand-in.
+A permission request of an interactive worker reaches the same path since issue 1908 closed.
 
-- **A lead can always read the state of its workers.** `list_workers` shows a worker that waits, what it asked, and whether the owner or the lead must answer.
-- **A lead may answer a worker's request that its own level allows.** This replaces the rule of the permissions design that only the owner or a standing rule answers.
-- **A lead gets a notice only for a request that it can answer itself.** A request that only the owner can answer sends the lead no notice.
-- **Waiting workers are told together.** One notice names the count and the workers, in place of one notice for each worker.
-- **The owner gets reminders of a request that stays open,** through ntfy or email, and a reminder counts the waiting requests in one notification.
+The owner has not confirmed these readings of the build:
 
-The first part is built: `list_workers` and `read_worker` show a waiting worker, what it asked and who must answer, and a lead gets one notice that names all its waiting workers 2 minutes after the first wait began and again every 15 minutes while one still waits.
+- **The levels.** Read only and Ask before every change read the files of the worker's folder without asking. Edit without asking and Automatic review also change those files without asking. Automatic review does not count as running a command without asking. Full access does every action without asking, also outside the worker's folder.
+- **An allow.** It is accepted only when the lead's own level would do the same action without asking, no denying rule of the project matches, the worker's own level still allows it, and the client's report marks the request's subject as whole.
+- **A deny** is always accepted for a request of reading, changing files, running a command, reaching a host or calling a tool.
+- **What stays with the owner.** A question, and a request of the action Mode, Sandbox or personal file. A request that a lead leaves unanswered also stays open for the owner.
+- **The reminders.** The first comes 15 minutes after the oldest open request opened, and the next every 60 minutes while a request stays open. A reminder is made as an approval when a permission request is open and otherwise as a question, it links to the home page, quiet hours hold it, and a request opened after a reminder waits for the next repeat.
+- **The notice to a lead** comes 2 minutes after the first wait began and again every 15 minutes while a worker still waits.
 
-The second part is built on branch `wt/i1904b`, task `i1904b`:
-
-- **The lead's tool `answer_worker`** allows or denies, once, an open permission request of the lead's own worker, by the request's identifier. The project lead, a team lead and the agent of a repository have it. A worker on another machine is answered too, while that machine is connected.
-- **An allow is accepted** only when the lead's own level would do the same action without asking, no denying rule of the project matches the request, and the worker's own level still allows it. The request's subject must be whole. The report marks it whole only when nothing between the harness and the report shortened, dropped, joined or rewrote the command, the files, the host or the tool's server and name. A subject that the report does not mark whole is tested against no rule, so its allow stays with the owner. Otherwise the lead is refused, and the request stays open for the owner.
-- **A deny is always accepted** for a request of reading, changing files, running a command, reaching a host or calling a tool.
-- **A question, and a request of the action Mode, Sandbox or personal file,** stay with the owner. The lead is refused for them.
-- **The first answer counts,** whether it is the lead's or the owner's, and an answer makes no standing rule.
-- **The request's record names the lead as the answerer,** and the owner's card says "Allowed once by the lead." or "Denied once by the lead.".
-- **`list_workers` and `read_worker` name the open requests** of a waiting worker, oldest first, with each identifier and answerer: `lead` when the lead may allow it, and `owner` otherwise. The waits, the notice and `answer_worker` use the same check. A worker lists at most 16 requests, a list of workers stays within the Link's bound of 64 kibibytes, and `requests_left_out` counts the requests that a reply leaves out. `read_worker` returns the next requests from the position `requests_from`, so a lead can read every open request.
-- **The notice to a lead counts only the requests that it can answer.** A request that only the owner can answer sends the lead no notice. This replaces the stopgap of the first part. A wait notice is never stored with the other notices: the sweep delivers it after the stored notices of the lead, and when the lead cannot receive it, a later sweep makes a new one from the waits as they are then.
-- **The owner's reminders** go through the carriers of notifications. The first comes 15 minutes after the oldest open request opened, and the next every 60 minutes after the last one while a request stays open. One reminder counts the waiting agents and their open requests, as in "2 agents wait for an answer to 3 requests.", and links to the home page. Each attempt, a retry included, is checked when it leaves: a reminder that a newer one replaced, or that no open request needs, does not leave, and the count is taken again in the same read. It is made as an approval when a permission request is open, and otherwise as a question, so the settings of those two events turn it off. Quiet hours hold it, and their end sends only the newest reminder. Both times are limits of the server that tests set, and there is no setting screen.
-
-The level rule that the build uses reads the levels as follows:
-
-- Read only and Ask before every change read the files of the worker's folder without asking.
-- Edit without asking and Automatic review also change the files of the worker's folder without asking.
-- Automatic review does not count as running a command without asking, because some harnesses send a command to a reviewer or to the owner at that level.
-- Full access does every action without asking, also outside the worker's folder.
-
-What is left:
-
-- The owner confirms the level rule above, and the choices of the reminders: the event that a reminder is made as, the route to the home page, and that a request opened after a reminder waits for the next repeat when an older request is still open.
-- No check runs a real harness with `answer_worker`. The paired check `TestLeadAnswersItsWaitingWorker` plays the lead and the worker with the stand-in.
-
-A reading of the review session, which the owner has not confirmed: a lead's answer allows or denies once and makes no standing rule; a denying rule of the owner still wins; a request of the action Mode or Sandbox stays with the owner; and a request that a lead leaves unanswered also stays open for the owner.
-The orchestrating session chose the open points on 2026-12-04, and the owner has not confirmed them:
-
-- **Which requests a lead answers.** A lead answers a permission request of its own worker when the lead's own level would let the lead do the same action without asking. A lead may always deny.
-- **The first reminder** goes to the owner 15 minutes after a request opened and stayed open.
-- **A later reminder** follows every 60 minutes while a request stays open. Quiet hours hold a reminder as they hold any notification that is not urgent.
-
-Where: `WorkerChangeKind` in `src/server/internal/agents/workers.go`, `newStall` in `src/server/internal/agents/stall_watch.go`, `WorkerState` in `src/contracts/proto/lgtm/link/v1/tools.proto`, the sources of `src/server/internal/notify/notifier.go`, the rules "A worker never gets more than its lead" and "The stall of a worker" in `docs/specs/2026-12-01-permissions-design.md`, `src/server/internal/requests/lead_answer.go`, and `src/server/internal/notify/reminders.go`.
+What must hold: the owner confirms or changes these readings, and one check runs a real harness with `answer_worker`.
+Issue 1943 holds four smaller limits of the build, issue 1915 the order of the path resolver, and issue 1928 a client that lies about its report.
+Where: `src/server/internal/requests/lead_answer.go`; `src/server/internal/notify/reminders.go`; `src/server/internal/agents/worker_waits.go`; the rules "A worker never gets more than its lead" and "The stall of a worker" in `docs/specs/2026-12-01-permissions-design.md`.
 It does not block the move.
 
-## 1913. No check starts the real Claude Code program in the interactive mode
+## 1913. Four points of the real Claude Code program need a sign-in, and twelve contradictions are being fixed
 
-Found on 2026-12-04 by the review of the interactive mode. State: open, waits for the owner.
-Every check of the interactive mode plays the program with the stand-in.
-The one run with the real program, the preflight of 2026-12-04, never reached the normal end of a turn, because the test key had no credit.
-The hook kinds, the time limit of a hook, typed input during a turn, the shapes of the transcript and the screen rules are therefore proven against documentation and recorded files only.
-What must hold: one check on the host starts the real program on a sign-in that the server holds, runs a turn with a tool call and a permission request to its normal end, and compares the thread, the request and the terminal states with the stand-in's.
+Found on 2026-12-04 by the review of the interactive mode. State: open, waits for the owner for a sign-in.
+The real program, Claude Code 2.1.331, was checked on 2026-12-05 without a sign-in, against a local substitute of the model's interface, inside a network namespace that holds only loopback.
+`docs/research/2026-12-05-real-claude-code-findings.md` answers the sixteen questions of this issue and lists what the program does.
+The run found twelve contradictions with the code, and they are being fixed on the trial branch.
+The largest are these: a long or pasted prompt of the keeper is not recognised as its own; the program draws its own permission dialog while the gate's hook waits; a prompt typed during a turn is queued and does not interrupt; a text that begins with `!` or `/` runs as a command with no hook; and the transcript reader stops after `/clear`.
+Question 1 of the document shows that the program reads no instruction file under empty setting sources, which is the interactive half of issue 1935.
+Four small points need a sign-in: what the mode `auto` asks, a compaction with a real summary, the real shape of usage and of thinking blocks in the transcript, and the tools and skills that depend on the account.
+What must hold: the twelve contradictions are fixed with tests, and one check on the host starts the real program on a sign-in that the server holds, runs a turn with a tool call and a permission request to its normal end, and settles the four points.
 It waits for the owner, because only the owner can make the sign-in.
-Added on 2026-12-04: the items that were merged on that day add points that only this run can prove. From the screen reader of item X3: the suggestion text in the empty input box, the layouts of a signed-in start and of a resumed session, the timing of a send and of a cancel, the footers that no recording holds, and a secret that wraps across two lines of the screen, which the screening of the dialog's text does not match. From the hooks of item X2: whether the program accepts a hook's time limit of 86,400 seconds without shortening it. From the change of run mode of item X4: whether the program resumes a session that a start in the Agent Client Protocol mode wrote, whether its prompt hook and its stop hook mark every turn that the owner's keys begin, and whether `/exit` closes an idle program within the grace time of a stop. Issue 1935 holds the question of the instruction files.
-Where: `docs/specs/2026-12-04-interactive-parity-design.md`, "How this design is proven done".
+Where: `docs/research/2026-12-05-real-claude-code-findings.md`; `docs/specs/2026-12-04-interactive-parity-design.md`, "How this design is proven done"; `src/client/internal/runner/`.
 It does not block the move, because the Agent Client Protocol mode stays the default.
 
 ## 1915. The resolver of a request's paths cleans parent components before it follows links
@@ -880,4 +923,15 @@ If the program reads one of them, an agent takes instructions from a file of the
 `TestNativeReadsNoUnapprovedInstructionFile` pins the flags of the launch, and it cannot prove what the program reads.
 What must hold: one run of the pinned program, with an `AGENTS.md` in a checkout without `CLAUDE.md` and with a `CLAUDE.local.md`, shows that neither file is read, or the launch is changed so that neither is read.
 Where: `prepareClaudeNative` in `src/client/internal/runner/interactive.go`; `claudeAgentSettingSources` in `src/client/internal/runner/agent_files.go`; the session options in `src/client/internal/runner/acp.go`.
+It does not block the move.
+
+## 1944. Send now to an agent whose account is out of usage joins the queue behind older messages
+
+Found on 2026-12-04 by the builder of the fix of issue 134. State: waits for the owner.
+The messages to an agent whose account is out of usage wait in one queue until the account resets, in the order of their arrival.
+Send now to such an agent joins that queue behind the older messages and does not jump it.
+This follows the rule of the order.
+On every other agent, Send now puts a message ahead of the waiting ones.
+What must hold: the owner chooses whether Send now goes ahead of the held queue, and the server follows the choice.
+Where: `releaseWaiting` in `src/server/internal/agents/send_now.go`; `releaseUsageHolds` in `src/server/internal/agents/usage_hold.go`.
 It does not block the move.

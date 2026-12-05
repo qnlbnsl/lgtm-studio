@@ -31,6 +31,7 @@ Stage 2, parts 6 to 12, was built on 2026-12-02 and 2026-12-03 through commit bf
 The first pass on 2026-12-03 ticked 106 existing lines and added 33 ticked lines after reading the website, the Go server, the browser specifications, and the paired checks (commit 77e71a1b).
 The next pass on 2026-12-03 reviewed the 29 open lines through commits e3178820 and 1b25bb1a. All 29 lines remain open.
 On 2026-12-03, twelve lines of part 9 were ticked for the bot identity, the GitHub delivery of a merge review, saved settings and live views, through commit a93b0603. Two lines were ticked as sample mode by design. Fifteen lines remain open.
+On 2026-12-05 three lines were added and ticked: the installer command of "Add a machine", the removal of a repository with a folder, and the purge of a post. The table below was not taken again (issue 1952).
 No line is marked "Not assigned yet".
 A line is counted under the last part after the move that it names.
 On 2026-12-01 the owner sorted the 82 lines that no design named: 80 are kept and 2 wait for later. A kept line goes to the part after the move that it builds on, and otherwise to the rest of the website.
@@ -131,6 +132,8 @@ Stage 1 has no unticked lines of its own. Stage 2 holds 17 unticked lines. The o
       Where: Add a machine. When: real today.
 - [x] Cancel pairing and revoke its unused code.
       Where: Add a machine. When: real today.
+- [x] Copy the command that installs the client from this server on a machine without a checkout.
+      Where: Add a machine → step 1. When: issue 1661, real since 2026-12-05. The server checks in `src/server/internal/clientinstall/clientinstall_test.go` and the shell check `deploy/test/installer-served.sh` prove that the server hands out the installer and that it installs. The step shows the build from a checkout when the server carries no client. No install on another machine has run (issue 1950).
 - [x] Approve a machine that the installer joined under a name, or remove it while it waits.
       Where: Settings → Machines → Waiting for approval. When: sprint 10, real since 2026-12-01 (commit e7a05624).
 - [x] Rename a registered machine.
@@ -221,6 +224,8 @@ Stage 1 has no unticked lines of its own. Stage 2 holds 17 unticked lines. The o
       Where: Repository setup. When: After the move: repositories in full. Placed by the order of 2026-12-01. Real since 2026-12-02 (item s1-repo-W3).
 - [x] Stop tracking a repository that has yet to be set up.
       Where: Repository setup. When: After the move: repositories in full. Real since 2026-12-02 (item s1-repo-W3).
+- [x] Remove a repository that has a folder, after a confirmation that states what happens, and see the server's refusal.
+      Where: Repository → Settings → Remove repository. When: issues 1537 and 1936, real since 2026-12-05. The server checks `TestUntrackRepositoryStopsAndRetiresItsAgent` and `TestUntrackRepositoryRefusedWhileSomethingRuns` prove the removal and its four refusals, and the browser spec `repository-removal.spec.ts` proves the screen against the mock server.
 - [x] Approve a project's merge into the base branch, or decline it with a note.
       Where: Repository → Command center. When: After the move: repositories in full. Real since 2026-12-01 (commit 690f8925, item s1-repo-W2).
 - [x] Talk to the repository agent beside the main checkout’s views.
@@ -585,6 +590,8 @@ Stage 1 has no unticked lines of its own. Stage 2 holds 17 unticked lines. The o
       Where: Message board → Thread. When: After the move: teams, tasks and the build loop. Real since 2026-12-01 (commit 9ee234a0, item s1-loop-A-W2).
 - [x] Mark a post answered or reopen a manually closed post.
       Where: Message board → Post. When: After the move: teams, tasks and the build loop. Real since 2026-12-01 (commit 9ee234a0, item s1-loop-A-W2).
+- [x] Purge a post's text after a confirmation, and see the purge on every open page.
+      Where: Message board → Post → Purge post. When: issue 326, real since 2026-12-05. The paired check `TestPartThreeAPurgePost` proves the purge through the real server and client. The text that an agent itself read stays in that agent's transcript (issue 326).
 
 ## The architecture map
 
