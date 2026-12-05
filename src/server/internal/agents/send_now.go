@@ -18,6 +18,34 @@ const sendNowReference = "send-now"
 
 // promptWaitingMessage opens the next turn and enqueues its Prompt in the same write.
 func (s *Service) promptWaitingMessage(ctx context.Context, tx *store.Tx, agentID, startID string, ended int64) (bool, error) {
+	return s.releaseWaiting(ctx, tx, agentID, startID, ended, false)
+}
+
+// releaseWaiting is the one path that opens a waiting message's turn. usageDecided is true when
+// the caller has just read the account's usage in the same write and found it not out, so that
+// one reading decides (issue 134).
+func (s *Service) releaseWaiting(ctx context.Context, tx *store.Tx, agentID, startID string, ended int64, usageDecided bool) (bool, error) {
+	// A start that the owner asked to stop opens no queued turn. Issue 134, review round 1.
+	var stopping bool
+	if err := tx.QueryRow(ctx, `
+SELECT EXISTS (SELECT FROM agent_stop_intents WHERE agent_id = $1 AND start_id = $2
+    AND NOT unknown_start AND owner_requested_by IS NOT NULL)`, agentID, startID).Scan(&stopping); err != nil || stopping {
+		return false, err
+	}
+	// The next turn of an account that is out of usage waits for its reset, and the messages that
+	// wait are held for it, also through a restart. Issue 134.
+	if !usageDecided {
+		out, err := s.accountOutOfUsage(ctx, tx, agentID)
+		if err != nil {
+			return false, err
+		}
+		if out {
+			_, err := tx.Exec(ctx, `
+UPDATE agent_waiting_messages SET usage_held = true WHERE agent_id = $1 AND start_id = $2 AND NOT dispatched AND NOT usage_held`,
+				agentID, startID)
+			return false, err
+		}
+	}
 	var item int64
 	var text, machineID string
 	var references []string

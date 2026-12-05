@@ -539,10 +539,10 @@ func TestRefusalOf(t *testing.T) {
 	}
 	sentences := map[machines.Refusal]string{
 		machines.RefusalUnknown:        "The server does not know this join token.",
-		machines.RefusalExpired:        "This join token has expired. Make a new one.",
-		machines.RefusalRevoked:        "This join token was revoked. Make a new one.",
-		machines.RefusalUsed:           "This join token was already used. Make a new one.",
-		machines.RefusalMachineRemoved: "The machine that used this join token was removed. Make a new token.",
+		machines.RefusalExpired:        "This join token has expired.",
+		machines.RefusalRevoked:        "This join token was revoked.",
+		machines.RefusalUsed:           "This join token was already used.",
+		machines.RefusalMachineRemoved: "The machine that used this join token was removed.",
 	}
 	for err, refusal := range want {
 		got, ok := machines.RefusalOf(err)

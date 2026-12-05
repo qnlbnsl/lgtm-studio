@@ -16,6 +16,10 @@ import (
 const (
 	agentTextLimit    = 32_768
 	resolvedPathLimit = 8_192
+	// messageCommandLimit bounds the text of a Prompt or a Steer: a message of agentTextLimit and
+	// 128 bytes of the server's own text on top, the line of a possible repeat that a resume after a
+	// restart puts before a message it sends again, as one input (issue 194).
+	messageCommandLimit = agentTextLimit + 128
 )
 
 func agentCommandAction(command *linkv1.Command) (string, *linkv1.Command, error) {
@@ -62,7 +66,7 @@ func agentCommandAction(command *linkv1.Command) (string, *linkv1.Command, error
 		prompt := action.Prompt
 		if !validAgentTarget(prompt.AgentId, prompt.StartId) || !validCommandTurn(prompt.Turn) ||
 			prompt.DispatchOrder > math.MaxInt64 ||
-			!validReportText(prompt.Text, agentTextLimit) || !validMessageBody(prompt.Text, prompt.Attachments) {
+			!validReportText(prompt.Text, messageCommandLimit) || !validMessageBody(prompt.Text, prompt.Attachments) {
 			break
 		}
 		return string(CommandPrompt), &linkv1.Command{
@@ -77,7 +81,7 @@ func agentCommandAction(command *linkv1.Command) (string, *linkv1.Command, error
 		}
 		steer := action.Steer
 		if !validAgentTarget(steer.AgentId, steer.StartId) || !validCommandTurn(steer.Turn) ||
-			!validCommandTurn(steer.Item) || !validReportText(steer.Text, agentTextLimit) || !validMessageBody(steer.Text, steer.Attachments) {
+			!validCommandTurn(steer.Item) || !validReportText(steer.Text, messageCommandLimit) || !validMessageBody(steer.Text, steer.Attachments) {
 			break
 		}
 		return string(CommandSteer), &linkv1.Command{

@@ -19,10 +19,13 @@ import (
 // restart, and the second would. Neither is marked as not delivered, and the second does not pass
 // the first: the opening message holds only the fixed message, and once the resumed start reports
 // AgentStarted, both are sent again as messages of their own, in their order and with their origin.
+// Each begins with the line that says it may be a repeat, as one input with its whole message: the
+// large message keeps its last bytes, and the server's line comes on top of the size limit.
 func TestAutomaticResumeResendsLargeMessages(t *testing.T) {
 	f, _ := newSurvivalFixture(t)
 	lead := f.leadReport
-	large := strings.Repeat("Large message. ", messageTextLimit/15)
+	const ending = "Wait for my approval before making the change."
+	large := strings.Repeat("Large message. ", (messageTextLimit-len(ending))/15) + ending
 	texts := []string{large, survivalWaitingMessage}
 	items := make([]int64, 0, len(texts))
 	for _, text := range texts {
@@ -86,17 +89,23 @@ SELECT payload FROM link_commands WHERE machine_id = $1 AND action = 'steer' AND
 			sent = append(sent, steer)
 		}
 	}
-	if len(sent) != len(texts) {
-		t.Fatalf("The resumed start received %d messages after its opening message, want %d.", len(sent), len(texts))
+	// Issue 194, review round 2: the line has its own allowance, and no message loses its end.
+	want := []string{repeatLine + "\n" + large, repeatLine + "\n" + survivalWaitingMessage}
+	if len(sent) != len(want) {
+		t.Fatalf("The resumed start received %d messages after its opening message, want %d.", len(sent), len(want))
+	}
+	if !strings.HasSuffix(sent[0].GetText(), ending) || len(sent[0].GetText()) <= messageTextLimit {
+		t.Error("The large message that was sent again lost its last bytes.")
 	}
 	for i, steer := range sent {
-		if steer.GetText() != texts[i] || steer.GetTurn() != uint64(opening) || int64(steer.GetItem()) <= opening {
-			t.Errorf("Message %d after the opening one is not the waiting message %d in the opening turn.", i+1, i+1)
+		if steer.GetText() != want[i] || steer.GetTurn() != uint64(opening) || int64(steer.GetItem()) <= opening {
+			t.Errorf("Message %d after the opening one is not %.80q in the opening turn.", i+1, want[i])
 		}
+		origin := "owner"
 		if !storetest.Scalar[bool](t, f.observer, `
-SELECT EXISTS (SELECT FROM thread_items WHERE agent_id = $1 AND number = $2 AND kind = 'user' AND origin = 'owner'
-    AND start_id = $3)`, lead.agent, int64(steer.GetItem()), resumed.start) {
-			t.Errorf("Message %d that was sent again is not the owner's in the resumed start.", i+1)
+SELECT EXISTS (SELECT FROM thread_items WHERE agent_id = $1 AND number = $2 AND kind = 'user' AND origin = $4
+    AND start_id = $3)`, lead.agent, int64(steer.GetItem()), resumed.start, origin) {
+			t.Errorf("Message %d that was sent again does not have the origin %s in the resumed start.", i+1, origin)
 		}
 	}
 	if i, j := sent[0].GetItem(), sent[1].GetItem(); i >= j {

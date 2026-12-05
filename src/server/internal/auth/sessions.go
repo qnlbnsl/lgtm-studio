@@ -45,7 +45,7 @@ const SessionLimit = 8
 const SessionMaxAgeSeconds = 30 * 24 * 60 * 60
 
 // ErrSessionClock indicates that the next creation time would be too far ahead of the database clock.
-var ErrSessionClock = store.NewDomainError("The server could not issue a session, retry sign-in.")
+var ErrSessionClock = store.NewDomainError("The server could not issue a session.")
 
 // ErrNoSession indicates that the session is absent or its binding is invalid.
 var ErrNoSession = store.NewDomainError("Sign in to continue.")

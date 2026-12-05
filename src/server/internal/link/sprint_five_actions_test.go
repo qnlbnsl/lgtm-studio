@@ -232,8 +232,15 @@ func testSprintFiveFieldBoundaries(t *testing.T, command *linkv1.Command) {
 	}
 	for _, name := range []protoreflect.Name{"goal", "text"} {
 		if message.Descriptor().Fields().ByName(name) != nil {
-			ascii := strings.Repeat("a", 32768)
-			multibyte := strings.Repeat("é", 16384)
+			// The text of a Prompt or a Steer has 128 bytes of the server's own text on top of a
+			// message (issue 194).
+			limit := agentTextLimit
+			switch command.GetAction().(type) {
+			case *linkv1.Command_Prompt, *linkv1.Command_Steer:
+				limit = 32_768 + 128
+			}
+			ascii := strings.Repeat("a", limit)
+			multibyte := strings.Repeat("é", limit/2)
 			check(name,
 				sprintFiveStringCase("Empty", "", false),
 				sprintFiveStringCase("Blank", " \t\n\u2003", false),

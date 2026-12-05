@@ -25,8 +25,9 @@ import (
 // for its boot identity, so the check rewrites the records after the kill.
 //
 //   - Resumed (V6): after the start of the client, the lead works in a resumed session whose first
-//     turn opens with the fixed message of a restart and then the waiting message. The worker is
-//     idle in its resumed session, with its worktree kept. The lead receives no notice of the
+//     turn opens with the fixed message of a restart and then the waiting message, which starts
+//     with the line that says it may be a repeat (issue 194). The worker is idle in its resumed
+//     session, with its worktree kept. The lead receives no notice of the
 //     worker's failure, and no agent carries lost_at.
 //   - SignedOut (V7): the stand-in is described as signed out. The automatic resume is refused, the
 //     agents are failed with "machine restarted" and carry lost_at, and the lead's notice of its
@@ -38,6 +39,10 @@ func TestSurvivalMachineRestart(t *testing.T) {
 
 // survivalRestartText is the start of the fixed message of a restart, choice 7 of the design.
 const survivalRestartText = "The machine restarted during your last turn"
+
+// survivalRepeatText is the line before a message that a resume sends again although it may have
+// reached the agent before the restart (issue 194).
+const survivalRepeatText = "LGTM Studio sent this message before the restart, and it may be a repeat."
 
 func testSurvivalMachineRestart(t *testing.T, signedIn bool) {
 	goal, task, message := "survival machine goal", "survival machine builder task", "survival machine waiting message"
@@ -167,6 +172,9 @@ func testSurvivalResumedByItself(t *testing.T, f *sprintNineFixture, lead, worke
 	if fixed, waiting := strings.Index(text, survivalRestartText), strings.Index(text, message); fixed < 0 || waiting < fixed ||
 		strings.Count(text, message) != 1 {
 		t.Fatal("The resumed lead's first turn does not open with the fixed message of a restart and then the waiting message.")
+	}
+	if !strings.Contains(text, survivalRepeatText+"\n"+message) {
+		t.Fatal("The waiting message that the resume sent again does not start with the line that says it may be a repeat.")
 	}
 	items := f.thread(t, lead)
 	if sprintSixItem(items, func(item *webv1.ThreadItem) bool {

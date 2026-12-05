@@ -634,7 +634,7 @@ func TestSessionClockRefusal(t *testing.T) {
 	res := serveRequest(handler, signInRequest(t, testPassword))
 	requireNoCookie(t, res.Header())
 	requireNoStore(t, res.Header())
-	requireConnectJSONError(t, res, http.StatusConflict, connect.CodeAborted, "The server could not issue a session, retry sign-in.")
+	requireConnectJSONError(t, res, http.StatusConflict, connect.CodeAborted, "The server could not issue a session.")
 	verifier := verifierOf(t, token)
 	if got := sessionRows(t, fixture.observer); !slices.EqualFunc(got, [][]byte{verifier[:]}, bytes.Equal) ||
 		!storetest.Scalar[bool](t, fixture.observer, "SELECT created_at = $1 FROM web_sessions WHERE verifier = $2", at.Add(time.Minute), verifier[:]) ||

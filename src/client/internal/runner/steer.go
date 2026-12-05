@@ -23,8 +23,9 @@ type acpCapabilities struct {
 const (
 	// acpSteerMethod puts a message into the running turn of the pinned adapter.
 	acpSteerMethod = "_session/steering"
-	// steerTextLimit is the largest message of a Steer in bytes.
-	steerTextLimit = 32768
+	// steerTextLimit is the largest message of a Steer in bytes: a message of 32768 bytes and 128
+	// bytes of the server's line of a possible repeat on top, as one input.
+	steerTextLimit = 32768 + 128
 	// steerAnswerLimit bounds the wait for the adapter's answer to one steering call.
 	// The terminal report of the running turn waits for that answer.
 	steerAnswerLimit = 30 * time.Second

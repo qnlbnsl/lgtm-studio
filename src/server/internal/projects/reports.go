@@ -60,6 +60,10 @@ FOR UPDATE`, seen.GetOperationId(), seen.GetCommandId(), machineID).Scan(&id, &k
 	if err != nil {
 		return err
 	}
+	// The operation settles in this write, so its command keeps the typed path no longer. Issue 1677.
+	if err := forgetTypedPath(ctx, tx, machineID, seen.GetCommandId()); err != nil {
+		return err
+	}
 	if failure != "" {
 		_, err := tx.Exec(ctx, `UPDATE folder_operations SET state = 'failed', reply = NULL, failure = $2 WHERE id = $1`, id, failure)
 		return err

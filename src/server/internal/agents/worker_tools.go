@@ -171,7 +171,8 @@ func CheckToolAgent(ctx context.Context, q machines.Querier, machineID, agentID 
 // exist. These refusals come before anything is written, so the caller's write stays usable.
 func CannotReceive(err error) bool {
 	return errors.Is(err, errActionEnded) || errors.Is(err, errActionStarting) || errors.Is(err, errActionStopping) ||
-		errors.Is(err, errActionMessagesWaiting) || errors.Is(err, errActionNoAgent) || errors.Is(err, errModeChanging)
+		errors.Is(err, errActionMessagesWaiting) || errors.Is(err, errActionNoAgent) || errors.Is(err, errModeChanging) ||
+		errors.Is(err, errUsageHeld)
 }
 
 // WakeAgent delivers the text of a post that needs a reply to one of its addressees, as a message

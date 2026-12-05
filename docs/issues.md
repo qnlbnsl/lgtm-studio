@@ -868,3 +868,28 @@ Every rule that matches a file or a folder reads the resolved path, so this touc
 What must hold: a path is resolved in the order of the file system, one component after another, so that a parent component follows the link before it.
 The order is older than issue 1904, and the orchestrator decided on 2026-12-04 not to change it there.
 Where: `resolveRequestPath` in `src/client/internal/runner/requests_classify.go`.
+
+## 1916. A message whose command never left the server gets the line of a possible repeat
+
+Found on 2026-12-04 by the review of issues 134 and 194. State: open.
+A resume after a restart marks a message as a possible repeat when its Prompt or Steer was queued.
+A queued command may never have left the server, for example when the machine restarted before the sender handed the command to the link.
+Such a message then starts with the line that says it may be a repeat, although it cannot be one.
+The line is true, because it says "may", but it is avoidable.
+A message whose account ran out of usage at the end of its turn also counts as never sent, although its Steer may have been handed over.
+What must hold: the resume decides the line from the command's own evidence of handoff and delivery, and it keeps that evidence when the command settles before the resume.
+A check restarts the machine before the first handoff and expects the whole message without the line.
+Where: `readCarriedMessages` in `src/server/internal/agents/resume.go`, `deliverWorkingMessage` in `src/server/internal/agents/steer.go`, and the handoff flag of the outbox in `src/server/internal/link/outbox_send.go`.
+It does not block the move.
+
+## 1917. A message to an idle agent is missing from the recovery after a restart
+
+Found on 2026-12-04 by the review of issue 194. State: open.
+A message to an idle agent opens a turn at once, and it writes a Prompt but no waiting message.
+The automatic resume after a restart reads only the waiting messages.
+When the machine restarts after the Prompt may have arrived and before any report of delivery or of a turn, the resume therefore does not carry the message.
+The owner's message is then lost without a note.
+This gap is older than issue 194, and it is wider than the line of a possible repeat.
+What must hold: the Prompt of an idle agent is tracked as a message that waits until the server has a report of its delivery or of its turn, and the resume carries it with the line that the evidence of issue 1916 decides.
+Where: `promptIdleAgent` in `src/server/internal/agents/steer.go`, `readCarriedMessages` in `src/server/internal/agents/resume.go`, and the turn's start in `src/client/internal/runner/turn.go`.
+It does not block the move.

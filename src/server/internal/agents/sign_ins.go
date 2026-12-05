@@ -319,7 +319,8 @@ func renewalStopping(ctx context.Context, tx *store.Tx, agentID string) (bool, e
 // nothing, because the worker goes on. An agent without a saved conversation, or one whose new start
 // is refused, stays stopped, and the owner resumes it.
 func (s *Service) finishRenewal(ctx context.Context, tx *store.Tx, machineID, agentID string, lastTurn int64) error {
-	if err := settleLeadState(ctx, tx, agentID, "stopped", "", false, false, lastTurn, webv1.ThreadNoteKind_THREAD_NOTE_KIND_UNSPECIFIED, ""); err != nil {
+	// The waiting messages stay for the new start, as a resume keeps them (issue 134).
+	if err := settleLeadState(ctx, tx, agentID, "stopped", "", false, false, true, lastTurn, webv1.ThreadNoteKind_THREAD_NOTE_KIND_UNSPECIFIED, ""); err != nil {
 		return err
 	}
 	if err := s.startEnded(ctx, tx, agentID, "stopped", ""); err != nil {
@@ -340,6 +341,9 @@ UPDATE agents SET sign_in_renewal = NULL WHERE id = $1 RETURNING sign_in_id, ses
 	// An agent that cannot start again stays stopped, as after the owner's Stop, and a worker's
 	// lead hears of its end.
 	stayStopped := func() error {
+		if err := withholdWaitingMessages(ctx, tx, agentID); err != nil {
+			return err
+		}
 		if err := appendLeadNote(ctx, tx, agentID, lastTurn, webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_STOPPED, refresh); err != nil {
 			return err
 		}

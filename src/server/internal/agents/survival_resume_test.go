@@ -84,7 +84,7 @@ SELECT EXISTS (SELECT FROM thread_items WHERE agent_id = $1 AND kind = 'note' AN
 
 	t.Run("LeadResumesWithATurn", func(t *testing.T) {
 		if leadStart.GetAgentId() != lead.agent || leadStart.GetResumeSessionId() != "scripted-session" ||
-			leadStart.GetGoal() != restartMessage+"\n\n"+survivalWaitingMessage {
+			leadStart.GetGoal() != restartMessage+"\n\n"+repeatLine+"\n"+survivalWaitingMessage {
 			t.Fatalf("The first start resumed %s with goal %q, want the lead's session with the fixed message and the waiting message.",
 				leadStart.GetAgentId(), leadStart.GetGoal())
 		}

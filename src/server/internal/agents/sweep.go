@@ -344,7 +344,7 @@ SELECT EXISTS (SELECT FROM agent_waiting_notices WHERE lead_id = $1) OR EXISTS (
 // noticeWaits reports whether DeliverMessage refused a notice only for now. Each of these
 // refusals comes before DeliverMessage writes anything, so the write continues.
 func noticeWaits(err error) bool {
-	for _, wait := range []error{errActionEnded, errActionStopping, errActionStarting, errActionMessagesWaiting, errActionInternal, errModeChanging} {
+	for _, wait := range []error{errActionEnded, errActionStopping, errActionStarting, errActionMessagesWaiting, errActionInternal, errModeChanging, errUsageHeld} {
 		if errors.Is(err, wait) {
 			return true
 		}

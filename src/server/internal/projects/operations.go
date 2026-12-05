@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"connectrpc.com/connect"
+	"github.com/jackc/pgx/v5"
 	"google.golang.org/protobuf/proto"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -251,4 +252,37 @@ func (s *Service) waitFolderOperation(ctx context.Context, id string) (folderRes
 		case <-ticker.C:
 		}
 	}
+}
+
+// forgetTypedPath blanks the typed path in the stored command of a folder operation that settles in
+// the caller's write, while the command still waits for its outcome. A credential pasted into "Add
+// repository" by mistake then stays no longer than the operation needs it (issue 1677). The
+// operation's row never holds the typed path, the request's receipt keeps only a digest of it, a
+// settled command keeps no payload, and no log or watch carries it. A command that is sent again
+// after a reconnect names no path, and the client refuses it, which no open operation awaits.
+func forgetTypedPath(ctx context.Context, tx *store.Tx, machineID, commandID string) error {
+	var payload []byte
+	err := tx.QueryRow(ctx, `
+SELECT payload FROM link_commands WHERE id = $1 AND machine_id = $2 AND outcome IS NULL FOR UPDATE`,
+		commandID, machineID).Scan(&payload)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var command linkv1.Command
+	if err := proto.Unmarshal(payload, &command); err != nil {
+		return err
+	}
+	look := command.GetLookAtFolder()
+	if look == nil || look.GetPath() == "" {
+		return nil
+	}
+	look.Path = ""
+	if payload, err = proto.Marshal(&command); err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, "UPDATE link_commands SET payload = $2 WHERE id = $1", commandID, payload)
+	return err
 }

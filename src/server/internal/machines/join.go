@@ -28,10 +28,10 @@ const (
 // The sentinels of the refusals. Each crosses the store unwrapped, and RefusalOf maps it back.
 var (
 	ErrTokenUnknown    = store.NewDomainError("The server does not know this join token.")
-	ErrTokenExpired    = store.NewDomainError("This join token has expired. Make a new one.")
-	ErrTokenRevoked    = store.NewDomainError("This join token was revoked. Make a new one.")
-	ErrTokenUsed       = store.NewDomainError("This join token was already used. Make a new one.")
-	ErrMachineRemoved  = store.NewDomainError("The machine that used this join token was removed. Make a new token.")
+	ErrTokenExpired    = store.NewDomainError("This join token has expired.")
+	ErrTokenRevoked    = store.NewDomainError("This join token was revoked.")
+	ErrTokenUsed       = store.NewDomainError("This join token was already used.")
+	ErrMachineRemoved  = store.NewDomainError("The machine that used this join token was removed.")
 	ErrInvalidHostName = store.NewDomainError("The host name is not valid.")
 )
 
