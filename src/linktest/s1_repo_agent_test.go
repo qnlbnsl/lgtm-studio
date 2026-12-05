@@ -26,7 +26,7 @@ func TestS1RepoAgentCoordinates(t *testing.T) {
 		switch {
 		case again:
 			return nil
-		case start.GetGoal() == agentGoal:
+		case startGoal(start) == agentGoal:
 			return [][]sprintNineAction{{
 				nineCall(sprintSevenCall{Tool: "start_project", Result: "start-project", Arguments: map[string]any{
 					"goal": projectGoal, "harness": "claude", "complexity": "medium", "merge_target": target}}),
@@ -37,7 +37,7 @@ func TestS1RepoAgentCoordinates(t *testing.T) {
 				nineCall(sprintSevenCall{Tool: "stop_project", Result: "stop-project", ArgumentsFile: "stop-arguments"}),
 				nineText("the repository agent coordinated its project"),
 			}}
-		case start.GetGoal() == projectGoal:
+		case startGoal(start) == projectGoal:
 			return [][]sprintNineAction{{
 				nineCall(sprintSevenCall{Tool: "list_workers", Result: "lead-list-workers"}),
 				nineCall(sprintSevenCall{Tool: "start_project", Result: "lead-start-project", Arguments: map[string]any{
@@ -63,11 +63,11 @@ func TestS1RepoAgentCoordinates(t *testing.T) {
 		t.Fatalf("The started project is %v, want a work project on %q with the answered branch and lead.", project, target)
 	}
 	leadStart, start := f.startAgentOf(t, lead)
-	if start.GetGoal() != projectGoal || start.GetWorktreeBranch() != branch || start.GetWorktreeStartPoint() != target ||
+	if startGoal(start) != projectGoal || start.GetWorktreeBranch() != branch || start.GetWorktreeStartPoint() != target ||
 		start.GetModelId() != s1RepoLeadModel || start.GetEffortId() != s1RepoLeadEffort ||
 		start.GetToolSet() != linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD {
 		t.Fatalf("The project's lead started with the goal %q from %q on %s at %s, want the project's goal, merge target and the registry's choice.",
-			start.GetGoal(), start.GetWorktreeStartPoint(), start.GetModelId(), start.GetEffortId())
+			startGoal(start), start.GetWorktreeStartPoint(), start.GetModelId(), start.GetEffortId())
 	}
 	if f.log.wait(t, sprintSixWait, "the lead in the watch", lead, func(*webv1.Agent) bool { return true }).GetStartedByAgentId() != agent {
 		t.Fatal("The lead's record does not name the repository agent as the agent that started it.")

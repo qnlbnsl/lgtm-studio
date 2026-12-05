@@ -860,7 +860,7 @@ func TestStageTwoRestC5PasteFromAMessage(t *testing.T) {
 	f := newRestCFixture(t, 0)
 	f.setPlan(func(_ int, id string, start *linkv1.StartAgent) sprintSevenConfig {
 		config := f.config(id)
-		if start.GetGoal() == goal {
+		if startGoal(start) == goal {
 			config.Turns = [][]sprintSevenAction{{sevenText("Run this in the worktree:\n\n```sh\n" + command + "\n```\n")}}
 		}
 		return config

@@ -31,7 +31,7 @@ func TestInteractiveLeadStartsAnACPWorker(t *testing.T) {
 	runModeSaveInteractive(t, f)
 	f.plan7 = func(_ int, id string, start *linkv1.StartAgent) sprintSevenConfig {
 		config := runModeResumable(f.config(id), start)
-		if start.GetGoal() == task {
+		if startGoal(start) == task {
 			config.Turns = [][]sprintSevenAction{{
 				sevenCall(sprintSevenCall{Tool: "post", Result: "posted", Arguments: map[string]any{"to_lead": true, "kind": "question", "text": posted, "needs_reply": true}}),
 				sevenText("the worker posted"),

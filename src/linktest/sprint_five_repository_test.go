@@ -1435,7 +1435,7 @@ func testItemSevenStartScriptControl(t *testing.T) {
 	}
 	d.next++
 	prompt := fmt.Sprintf(`{"jsonrpc":"2.0","id":"driver-%d","method":"session/prompt","params":{"sessionId":%q,"prompt":[{"type":"text","text":%q}]}}`+"\n",
-		d.next, itemSevenSessionID, start.GetGoal())
+		d.next, itemSevenSessionID, startGoal(start))
 	if _, err := io.WriteString(d.stdin, prompt); err != nil {
 		t.Fatal("Could not write the goal.")
 	}
@@ -1805,7 +1805,8 @@ func testItemSevenSelection(t *testing.T) {
 	if itemSevenCount(t, f.db, "SELECT count(*) FROM projects WHERE repository_id=$1", otherRepo) != 1 ||
 		itemSevenCount(t, f.db, "SELECT count(*) FROM projects WHERE id=$1 AND lead_agent_id=$2 AND goal=$3", retry.GetProjectId(), agentID, goal) != 1 ||
 		itemSevenCount(t, f.db, "SELECT count(*) FROM agents WHERE project_id=$1", retry.GetProjectId()) != 1 ||
-		itemSevenCount(t, f.db, "SELECT count(*) FROM thread_items WHERE agent_id=$1 AND kind='user' AND text=$2", agentID, goal) != 1 ||
+		itemSevenCount(t, f.db, "SELECT count(*) FROM thread_items WHERE agent_id=$1 AND kind='user' AND starts_with(text, $2)",
+			agentID, goal+firstPhaseHeading) != 1 ||
 		itemSevenCount(t, f.db, "SELECT count(*) FROM repository_folders WHERE held_by_agent_id=$1", agentID) != 1 ||
 		itemSevenCount(t, f.db, "SELECT count(*) FROM link_commands WHERE id=(SELECT start_id FROM agents WHERE id=$1)", agentID) != 1 {
 		t.Fatal("The lost reply did not leave exactly one project, lead, goal, hold and start.")

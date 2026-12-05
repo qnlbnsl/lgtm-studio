@@ -45,7 +45,7 @@ func TestAgentFilesGuardrailReachesEveryAgent(t *testing.T) {
 	codexOwner := folderDigest(t, filepath.Join(m.home, ".codex"))
 	f.saveText(t, globalLevel, rule, levelGlobal)
 	m.setPlan(func(_ string, start *linkv1.StartAgent) [][]sprintSevenAction {
-		if start.GetGoal() != goal || start.GetResumeSessionId() != "" {
+		if startGoal(start) != goal || start.GetResumeSessionId() != "" {
 			return nil
 		}
 		return [][]sprintSevenAction{{
@@ -462,7 +462,7 @@ func TestAgentFilesSetupShowsWhatTheStartReceived(t *testing.T) {
 	var observerMu sync.Mutex
 	m.mu.Lock()
 	m.onStart = func(_ string, start *linkv1.StartAgent) {
-		if start.GetGoal() != unserved {
+		if startGoal(start) != unserved {
 			return
 		}
 		observerMu.Lock()
@@ -497,7 +497,7 @@ func TestAgentFilesOwnerEditsARole(t *testing.T) {
 		t.Fatalf("SaveRoleText failed (%s: %v).", connect.CodeOf(err), err)
 	}
 	m.setPlan(func(_ string, start *linkv1.StartAgent) [][]sprintSevenAction {
-		if start.GetGoal() != goal || start.GetResumeSessionId() != "" {
+		if startGoal(start) != goal || start.GetResumeSessionId() != "" {
 			return nil
 		}
 		return [][]sprintSevenAction{{
@@ -866,12 +866,12 @@ func TestAgentFilesRestartChangedAgents(t *testing.T) {
 			return nil
 		}
 		switch {
-		case start.GetGoal() == goal:
+		case startGoal(start) == goal:
 			return [][]sprintSevenAction{{
 				sevenCall(sprintSevenCall{Tool: "start_worker", Result: "started", Arguments: sprintSevenStartArguments("builder", task, nil)}),
 				sevenText("the lead started its worker"),
 			}}
-		case start.GetGoal() == task:
+		case startGoal(start) == task:
 			return [][]sprintSevenAction{{sevenMark("working"), sevenWait("release"), sevenText("the worker finished")}}
 		}
 		return nil

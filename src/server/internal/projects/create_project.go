@@ -84,6 +84,18 @@ func (s *Service) SetAgentLifecycle(lifecycle AgentLifecycle) {
 	s.agents = lifecycle
 }
 
+// ProjectCreated runs in the write that creates a project, after the project's row and before its
+// lead. It puts the project into the first project phase of its workflow and returns the lead's
+// first prompt, which carries the goal and the steps of that phase. The write holds the lock of
+// the project's machine.
+type ProjectCreated func(ctx context.Context, tx *store.Tx, projectID, goal string) (string, error)
+
+// SetProjectCreated installs the Board's part of a new project before the service starts serving.
+// Without it a new project has no phase, and its lead's first prompt is its goal.
+func (s *Service) SetProjectCreated(created ProjectCreated) {
+	s.projectCreated = created
+}
+
 // SetRoles installs the role instructions before the service starts serving. The lead's start
 // then carries the hash of its composed instructions, and the text is stored with the start.
 func (s *Service) SetRoles(library *roles.Library) {
@@ -423,6 +435,14 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
 	if err != nil {
 		return nil, err
 	}
+	// The project enters the first phase of its workflow in this write, so its lead hears that
+	// phase's steps after its goal in its first turn, and the turn counts in that phase.
+	prompt := msg.Goal
+	if s.projectCreated != nil {
+		if prompt, err = s.projectCreated(ctx, tx, id, msg.Goal); err != nil {
+			return nil, err
+		}
+	}
 	// The server stores the repository agent with the role of a lead. The public interface shows
 	// its role from the kind of its project.
 	lead := &webv1.Agent{
@@ -432,7 +452,7 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
 		PermissionLevel: permission, Branch: branch, SignInId: msg.SignInId, RunMode: msg.GetRunMode(),
 	}
 	// CreateLead chooses the lead's sign-in and may give the lead its model for new agents.
-	if err := s.agents.CreateLead(ctx, tx, lead, msg.Goal); err != nil {
+	if err := s.agents.CreateLead(ctx, tx, lead, prompt); err != nil {
 		if errors.Is(err, ErrLeadChoiceUnavailable) {
 			return nil, ErrLeadChoiceUnavailable
 		}
@@ -443,7 +463,7 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
 	}
 	start := &linkv1.StartAgent{
 		AgentId: leadID, Harness: msg.Harness, ResolvedPath: folder.resolvedPath, FirstCommit: folder.firstCommit,
-		Goal: msg.Goal, ModelId: lead.ModelId, EffortId: lead.EffortId, SignInId: lead.SignInId,
+		Goal: prompt, ModelId: lead.ModelId, EffortId: lead.EffortId, SignInId: lead.SignInId,
 		PermissionLevel: linkv1.PermissionLevel(linkv1.PermissionLevel_value[permission.String()]),
 		// A new agent's goal is its first thread item, so it opens turn 1.
 		OpeningTurn: 1,

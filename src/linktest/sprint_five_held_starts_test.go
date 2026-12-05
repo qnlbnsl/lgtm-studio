@@ -424,7 +424,7 @@ func (f *heldStartsFixture) requireFailure(t *testing.T, start sprintFiveRelayRe
 	}
 	items, ok := f.web.thread(t, start.agentID)
 	if !ok || !slices.ContainsFunc(items, func(item *webv1.ThreadItem) bool {
-		return item.GetKind() == webv1.ThreadItemKind_THREAD_ITEM_KIND_USER && item.GetTurn() == 1 && item.GetText() == heldStartsGoal
+		return item.GetKind() == webv1.ThreadItemKind_THREAD_ITEM_KIND_USER && item.GetTurn() == 1 && goalPart(item.GetText()) == heldStartsGoal
 	}) {
 		t.Fatal("The saved first goal was missing after reconciliation.")
 	}

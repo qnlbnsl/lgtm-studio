@@ -41,7 +41,7 @@ func TestBotIdentityMergeReview(t *testing.T) {
 
 	const ownerGoal = "Prepare a GitHub merge review"
 	f.setTurns(func(start *linkv1.StartAgent, again bool) [][]sprintNineAction {
-		if again || start.GetGoal() != ownerGoal {
+		if again || startGoal(start) != ownerGoal {
 			return nil
 		}
 		return [][]sprintNineAction{{nineCall(sprintSevenCall{Tool: "merge_project", Result: "merge", ArgumentsFile: "merge-arguments"})}}

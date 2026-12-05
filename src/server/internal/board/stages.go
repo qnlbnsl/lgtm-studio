@@ -47,40 +47,42 @@ SELECT phase_id, workflow_sha256, end_result_agreed FROM project_stages WHERE pr
 	return s, err == nil, err
 }
 
-// ensureStage returns a project's stage. A project without one gets it now, in the first project
-// phase of its effective workflow, and keeps a copy of that workflow. The project enters that
-// phase now, so the project lead receives its steps in the same write. It returns found false when
-// the workflow has no phase of the project. The write holds the lock of the project's machine.
-func (b *Board) ensureStage(ctx context.Context, tx *store.Tx, p project) (stageRow, bool, error) {
-	s, found, err := readStage(ctx, tx, p.ID)
-	if err != nil || found {
-		return s, found, err
+// EnterFirstPhase puts a new project into the first project phase of its effective workflow, keeps
+// a copy of that workflow, and returns the first prompt of the project's lead: its goal, then the
+// message with the steps of that phase, which a move into a phase sends too. A workflow without a
+// phase of the project leaves the project without a stage, and the prompt is the goal. It runs in
+// the write that creates the project, after the project's row and before its lead's first turn,
+// and that write holds the lock of the project's machine.
+func (b *Board) EnterFirstPhase(ctx context.Context, tx *store.Tx, projectID, goal string) (string, error) {
+	p, found, err := readProject(ctx, tx, projectID)
+	if err != nil {
+		return "", err
+	}
+	if !found {
+		return "", errors.New("the new project was not found")
 	}
 	effective, err := b.workflows.ForProject(ctx, tx, p.ID)
 	if err != nil {
-		return s, false, err
+		return "", err
 	}
 	first := workflow.FirstPhase(effective.Workflow, webv1.PhaseScope_PHASE_SCOPE_PROJECT)
 	if first == nil {
-		return s, false, nil
+		return goal, nil
 	}
 	sum, err := workflow.Keep(ctx, tx, effective)
 	if err != nil {
-		return s, false, err
+		return "", err
 	}
 	if _, err := tx.Exec(ctx, `
 INSERT INTO project_stages (project_id, repository_id, phase_id, workflow_sha256) VALUES ($1, $2, $3, $4)`,
 		p.ID, p.RepositoryID, first.GetId(), sum); err != nil {
-		return s, false, err
+		return "", err
 	}
 	if err := recordStage(tx, p.ID); err != nil {
-		return s, false, err
+		return "", err
 	}
 	steps := workflow.StepsMessage(effective.Workflow, first.GetId(), "The project entered "+first.GetName()+".")
-	if err := b.tellProjectLead(ctx, tx, p, steps); err != nil {
-		return s, false, err
-	}
-	return stageRow{ProjectID: p.ID, PhaseID: first.GetId(), Workflow: sum}, true, nil
+	return workflow.FirstPrompt(goal, steps), nil
 }
 
 // recordStage records a change of a project's stage for both watches of stages.
@@ -175,7 +177,7 @@ func (b *Board) MoveProject(ctx context.Context, tx *store.Tx, callerID string, 
 	if err := checkOutput(req.GetOutput(), req.OutputUrl); err != nil {
 		return nil, err
 	}
-	stage, found, err := b.ensureStage(ctx, tx, p)
+	stage, found, err := readStage(ctx, tx, p.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -240,7 +242,7 @@ func (b *Board) ownerMoveProject(ctx context.Context, tx *store.Tx, projectID, t
 	if !found {
 		return "", notFound
 	}
-	stage, found, err := b.ensureStage(ctx, tx, p)
+	stage, found, err := readStage(ctx, tx, p.ID)
 	if err != nil {
 		return "", err
 	}
@@ -332,7 +334,7 @@ WHERE $1 = '' OR s.project_id = $1 ORDER BY s.project_id`, projectID)
 }
 
 // WatchProjectStages sends the phase and end result of one project, or of every project, then
-// each change. A project has a stage from the first write that needs its phase.
+// each change. A project has its stage from the write that created it.
 func (s *Service) WatchProjectStages(ctx context.Context, req *connect.Request[webv1.WatchProjectStagesRequest], stream *connect.ServerStream[webv1.WatchProjectStagesResponse]) error {
 	projectID := req.Msg.GetProjectId()
 	source := watch.Source[*webv1.ProjectStage]{

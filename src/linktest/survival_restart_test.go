@@ -32,7 +32,7 @@ func testSurvivalClientRestart(t *testing.T, groupKill bool) {
 		config := f.base(id, start)
 		switch {
 		case again:
-		case start.GetGoal() == goal:
+		case startGoal(start) == goal:
 			config.Turns = [][]sprintNineAction{{
 				nineText(lead1),
 				nineCall(sprintSevenCall{Tool: "start_worker", Result: "started", Arguments: sprintSevenStartArguments("builder", task, nil)}),
@@ -40,7 +40,7 @@ func testSurvivalClientRestart(t *testing.T, groupKill bool) {
 				nineText(lead2), nineMark("two"), nineWait("go-on"),
 				nineText(lead3),
 			}}
-		case start.GetGoal() == task:
+		case startGoal(start) == task:
 			config.Turns = [][]sprintNineAction{{nineText(worker1), nineMark("busy"), nineWait("go"), nineText(worker2)}}
 		}
 		return config

@@ -72,7 +72,7 @@ func restBWorkerIdentityPushAndMerge(t *testing.T) {
 		if again {
 			return nil
 		}
-		switch start.GetGoal() {
+		switch startGoal(start) {
 		case workGoal:
 			return [][]sprintNineAction{{restBStartWorker("owner-worker"), nineWait("use-bot"),
 				restBStartWorker("bot-worker"), nineText("The workers have started.")}}
@@ -333,7 +333,7 @@ func TestStageTwoRestBMachineLimit(t *testing.T) {
 		if again {
 			return nil
 		}
-		switch start.GetGoal() {
+		switch startGoal(start) {
 		case goal:
 			return [][]sprintNineAction{{restBStartWorker("first"), nineWait("try-second"), restBStartWorker("second")}}
 		case "first":

@@ -477,6 +477,9 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	// now, or whose machine is not connected, waits as a notice does. The message's thread item
 	// keeps the post's identifier.
 	work.SetWake(agentService.WakeAgent)
+	// A new project enters the first project phase of its workflow in the write that creates it,
+	// and its lead hears that phase's steps after its goal in its first turn. Issue 1894.
+	projectService.SetProjectCreated(work.EnterFirstPhase)
 	// The tools of the Board reach its sprints, tasks and posts through the Teams part.
 	tools.SetBoard(work)
 	workService := board.NewService(work, workflows, sessions, follower, st.life)

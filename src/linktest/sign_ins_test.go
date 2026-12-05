@@ -217,7 +217,7 @@ func TestSignInRefusedAndRepaired(t *testing.T) {
 
 	// The second lead's first turn waits for the check, so that it works while the token changes.
 	f.plan = func(_ *signInMachine, _ string, start *linkv1.StartAgent) [][]sprintSevenAction {
-		if start.GetGoal() == "working lead goal" && start.GetResumeSessionId() == "" {
+		if startGoal(start) == "working lead goal" && start.GetResumeSessionId() == "" {
 			return [][]sprintSevenAction{{sevenMark("turn-began"), sevenWait("turn-may-end"), sevenText("the working lead's turn ended")}}
 		}
 		return nil
@@ -326,7 +326,7 @@ func TestSignInOwnerManagesSignIns(t *testing.T) {
 	studio.waitChoiceWithSignIn(t, true, second)
 
 	f.plan = func(_ *signInMachine, _ string, start *linkv1.StartAgent) [][]sprintSevenAction {
-		if start.GetGoal() != "manage goal" || start.GetResumeSessionId() != "" {
+		if startGoal(start) != "manage goal" || start.GetResumeSessionId() != "" {
 			return nil
 		}
 		return [][]sprintSevenAction{{

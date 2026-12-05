@@ -86,7 +86,7 @@ func testSprintSixSteerRunningTurn(t *testing.T) {
 		t.Fatal("The message did not reach the stand-in once through the steering method of its session.")
 	}
 	prompts := sprintSixCalls(journal, "session/prompt")
-	if len(prompts) != 1 || prompts[0].text(t) != goal {
+	if len(prompts) != 1 || goalPart(prompts[0].text(t)) != goal {
 		t.Fatal("The steered message was also written as a prompt.")
 	}
 	items := f.thread(t, lead)
@@ -139,7 +139,7 @@ func testSprintSixSteerAsTurnEnds(t *testing.T) {
 	}
 	var prompts []string
 	for _, frame := range sprintSixCalls(journal, "session/prompt") {
-		prompts = append(prompts, frame.text(t))
+		prompts = append(prompts, goalPart(frame.text(t)))
 	}
 	if !slices.Equal(prompts, []string{goal, message}) {
 		t.Fatal("The late message was lost or written twice.")
@@ -193,7 +193,7 @@ func testSprintSixHeldWithoutSteering(t *testing.T) {
 	}
 	var prompts []string
 	for _, frame := range sprintSixCalls(journal, "session/prompt") {
-		prompts = append(prompts, frame.text(t))
+		prompts = append(prompts, goalPart(frame.text(t)))
 	}
 	if !slices.Equal(prompts, append([]string{goal}, messages...)) {
 		t.Fatal("The held messages were not written once each, in order, after the turn.")

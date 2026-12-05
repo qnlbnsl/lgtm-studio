@@ -1068,3 +1068,52 @@ INSERT INTO permission_settings (id, lead_level, worker_level, rules_answer) VAL
 		t.Errorf("With a named level, the lead got %v and its start %v, want full access.", lead, start)
 	}
 }
+
+// TestCreateProjectEntersFirstPhase covers issue 1894. The write that creates a project calls the
+// Board's part after the project's row and before its lead, and the lead's first thread item and
+// its start carry the prompt that the Board composes. The project keeps the owner's goal.
+func TestCreateProjectEntersFirstPhase(t *testing.T) {
+	base := newOperationFixture(t)
+	base.approve(t)
+	f := newCreateProjectFixture(t, base)
+	f.applyLimit(t, f.machine, 2)
+	repo := seedSprintFiveRepository(t, f.observer)
+	f.addFolder(t, f.machine, repo, "/work/first-phase", nil)
+	s := f.projectService(t, f.db, f.commands)
+	const steps = "The project entered 1 Define."
+	calls := 0
+	s.SetProjectCreated(func(ctx context.Context, tx *store.Tx, projectID, goal string) (string, error) {
+		calls++
+		var leads int
+		if err := tx.QueryRow(ctx, `
+SELECT count(*) FROM project_test_leads l JOIN projects p ON p.lead_agent_id = l.id WHERE p.id = $1`, projectID).Scan(&leads); err != nil {
+			return "", err
+		}
+		if leads != 0 {
+			t.Errorf("The Board's part ran after the lead of %s was stored.", projectID)
+		}
+		return goal + "\n\n" + steps, nil
+	})
+	request := createProjectRequest(f.machine, repo)
+	reply := requireCreatedProject(t, runCreateProject(t.Context(), s, request, "first-phase"))
+	if calls != 1 {
+		t.Fatalf("The Board's part ran %d times, want once.", calls)
+	}
+	want := request.GetGoal() + "\n\n" + steps
+	payload := observeCreateProject[[]byte](t, f, `
+SELECT c.payload FROM link_commands c JOIN project_test_leads a ON a.start_id = c.id WHERE a.id = $1`, reply.GetLeadAgentId())
+	var command linkv1.Command
+	if err := proto.Unmarshal(payload, &command); err != nil {
+		t.Fatal(err)
+	}
+	if got := command.GetStartAgent().GetGoal(); got != want {
+		t.Fatalf("The lead's start carries %q, want the goal and the steps.", got)
+	}
+	if got := observeCreateProject[string](t, f, `
+SELECT goal FROM project_test_items WHERE agent_id = $1 AND number = 1`, reply.GetLeadAgentId()); got != want {
+		t.Fatalf("The lead's first thread item is %q, want the goal and the steps.", got)
+	}
+	if got := observeCreateProject[string](t, f, "SELECT goal FROM projects WHERE id = $1", reply.GetProjectId()); got != request.GetGoal() {
+		t.Fatalf("The project's goal is %q, want the owner's goal.", got)
+	}
+}

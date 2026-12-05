@@ -139,7 +139,7 @@ func TestHarnessSettingsModelAssignments(t *testing.T) {
 			return sevenCall(sprintSevenCall{Tool: "start_worker", Result: name,
 				Arguments: sprintSevenStartArguments("builder", name, map[string]any{"complexity": "medium"})})
 		}
-		switch start.GetGoal() {
+		switch startGoal(start) {
 		case "Change the builder assignment":
 			return [][]sprintSevenAction{{
 				worker("shipped"), sevenWait("release-global"), worker("global"), sevenWait("release-local"), worker("local"),
@@ -243,7 +243,7 @@ func requireSettingsStart(t *testing.T, m *filesMachine, agent, harness, model, 
 	t.Helper()
 	id, start := m.latestStart(t, agent, 0)
 	if start.GetHarness() != harness || start.GetModelId() != model || start.GetEffortId() != effort {
-		t.Fatalf("Start for %q chose %q/%q/%q, want %q/%q/%q.", start.GetGoal(),
+		t.Fatalf("Start for %q chose %q/%q/%q, want %q/%q/%q.", startGoal(start),
 			start.GetHarness(), start.GetModelId(), start.GetEffortId(), harness, model, effort)
 	}
 	return id, start

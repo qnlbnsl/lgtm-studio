@@ -1450,8 +1450,8 @@ func requireAppLeadStart(t *testing.T, f *projectApp, peer *projectPeer, reply *
 	command := peer.receive(t).GetCommand()
 	start := command.GetStartAgent()
 	if command.GetId() == "" || command.GetAttempt() != 1 || reply.GetProjectId() == "" || reply.GetLeadAgentId() == "" ||
-		start.GetAgentId() != reply.GetLeadAgentId() || start.GetGoal() != goal {
-		t.Fatal("The create reply did not identify the first queued start with the exact goal.")
+		start.GetAgentId() != reply.GetLeadAgentId() || !strings.HasPrefix(start.GetGoal(), goal+"\n\nThe project entered ") {
+		t.Fatal("The create reply did not identify the first queued start with the exact goal and then the steps of the first phase.")
 	}
 	if !storetest.Scalar[bool](t, f.obs, `SELECT EXISTS (
 		SELECT FROM projects p JOIN agents a ON a.id=p.lead_agent_id AND a.project_id=p.id
@@ -1460,7 +1460,7 @@ func requireAppLeadStart(t *testing.T, f *projectApp, peer *projectPeer, reply *
 		JOIN thread_items i ON i.agent_id=a.id
 		JOIN link_commands c ON c.id=a.start_id AND c.machine_id=a.machine_id
 		WHERE p.id=$1 AND a.id=$2 AND c.id=$3 AND c.action='start_agent'
-		  AND a.holds_folder AND i.number=1 AND i.turn=1 AND i.kind='user' AND i.text=$4 AND p.goal=$4
+		  AND a.holds_folder AND i.number=1 AND i.turn=1 AND i.kind='user' AND i.text=$9 AND p.goal=$4
 		  AND f.resolved_path=$5
 		  AND CASE p.kind
 		      WHEN 'repository' THEN f.held_by_agent_id=a.id AND p.branch IS NULL AND NOT $6
@@ -1469,7 +1469,7 @@ func requireAppLeadStart(t *testing.T, f *projectApp, peer *projectPeer, reply *
 		          AND $6 AND p.branch=$7 AND p.merge_target=r.main_branch AND p.merge_target=$8
 		      ELSE false END
 	)`, reply.GetProjectId(), reply.GetLeadAgentId(), command.GetId(), goal, start.GetResolvedPath(),
-		start.WorktreeBranch != nil && start.WorktreeStartPoint != nil, start.GetWorktreeBranch(), start.GetWorktreeStartPoint()) {
+		start.WorktreeBranch != nil && start.WorktreeStartPoint != nil, start.GetWorktreeBranch(), start.GetWorktreeStartPoint(), start.GetGoal()) {
 		t.Fatal("The reply and command did not identify the same committed project, lead, saved goal and folder hold or worktree.")
 	}
 	return command.GetId()
@@ -1488,7 +1488,7 @@ CREATE SEQUENCE fixture_project_start_bind_witness;
 CREATE FUNCTION fixture_project_start_bind() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
     IF EXISTS (SELECT FROM thread_items WHERE agent_id=NEW.id AND number=1 AND turn=1 AND kind='user'
-               AND text='Keep this exact goal across the failed bind and retry.')
+               AND text LIKE 'Keep this exact goal across the failed bind and retry.' || E'\n\nThe project entered %')
        AND EXISTS (SELECT FROM link_commands WHERE id=NEW.start_id AND machine_id=NEW.machine_id
                    AND action='start_agent' AND outcome IS NULL) THEN
         IF nextval('fixture_project_start_bind_witness') = 1 THEN

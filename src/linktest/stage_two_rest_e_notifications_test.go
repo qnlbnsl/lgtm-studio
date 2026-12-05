@@ -120,7 +120,7 @@ func TestStageTwoRestENtfy(t *testing.T) {
 			approval = "git status --short"
 		)
 		machine := f.machine(t, func(start *linkv1.StartAgent) [][]sprintSevenAction {
-			if start.GetGoal() == question {
+			if startGoal(start) == question {
 				return [][]sprintSevenAction{{restEQuestion("first-question", question)}}
 			}
 			return [][]sprintSevenAction{{stageOneAsk("approval", stageOneClaudeCommand("approval", approval))}}
@@ -175,7 +175,7 @@ func TestStageTwoRestEQuietHours(t *testing.T) {
 	f.saveService(t, service)
 
 	machine := f.machine(t, func(start *linkv1.StartAgent) [][]sprintSevenAction {
-		if start.GetGoal() == crashGoal {
+		if startGoal(start) == crashGoal {
 			exit := 1
 			return [][]sprintSevenAction{{{sprintSixAction: sprintSixAction{Exit: &exit}}}}
 		}
@@ -252,7 +252,7 @@ func TestStageTwoRestERetries(t *testing.T) {
 	f.saveNotifications(t, settings, &token)
 
 	machine := f.machine(t, func(start *linkv1.StartAgent) [][]sprintSevenAction {
-		return [][]sprintSevenAction{{restEQuestion("retry-question", start.GetGoal())}}
+		return [][]sprintSevenAction{{restEQuestion("retry-question", startGoal(start))}}
 	})
 	f.addFirstRepository(t, machine, "")
 	lead, _, _ := machine.createLead(t, once)

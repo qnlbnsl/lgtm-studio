@@ -2448,7 +2448,7 @@ func testLifecycleRemoveWorkingMachine(t *testing.T) {
 		return strings.Contains(sprintFiveJoinedText(sprintFiveAgentItems(items, 0)), lifecycleAnswer)
 	})
 	if !slices.ContainsFunc(items, func(item *webv1.ThreadItem) bool {
-		return item.GetKind() == webv1.ThreadItemKind_THREAD_ITEM_KIND_USER && item.GetText() == "paired removal goal"
+		return item.GetKind() == webv1.ThreadItemKind_THREAD_ITEM_KIND_USER && goalPart(item.GetText()) == "paired removal goal"
 	}) {
 		t.Fatal("The retained thread lost the goal.")
 	}

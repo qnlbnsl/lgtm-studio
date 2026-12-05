@@ -24,7 +24,7 @@ func TestS1RepoOwnerScreens(t *testing.T) {
 	const agentAnswers = "I asked to merge the gift card page."
 	f := newS1RepoFixture(t, lifecycleOptions{})
 	f.setTurns(func(start *linkv1.StartAgent, again bool) [][]sprintNineAction {
-		if again || start.GetGoal() != agentGoal {
+		if again || startGoal(start) != agentGoal {
 			return nil
 		}
 		return [][]sprintNineAction{

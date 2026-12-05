@@ -33,6 +33,8 @@ type fixture struct {
 	db    *store.Store
 	board *Board
 	told  []string
+	// prompts are the first prompts of the projects' leads, by project.
+	prompts map[string]string
 }
 
 // newFixture migrates the Workflow and Board parts over stand-ins of the tables of the Projects
@@ -90,6 +92,15 @@ INSERT INTO agents VALUES
 		f.told = append(f.told, leadID+": "+text)
 		return nil
 	})
+	// Each project enters the first project phase of its workflow in the write that creates it.
+	f.prompts = map[string]string{}
+	for _, project := range []string{"p1", "p2"} {
+		f.write("The project could not enter its first phase", func(ctx context.Context, tx *store.Tx) error {
+			prompt, err := f.board.EnterFirstPhase(ctx, tx, project, "The goal of "+project+".")
+			f.prompts[project] = prompt
+			return err
+		})
+	}
 	return f
 }
 

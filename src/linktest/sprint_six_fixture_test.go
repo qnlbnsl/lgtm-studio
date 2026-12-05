@@ -416,7 +416,7 @@ func sprintSixItem(items []*webv1.ThreadItem, match func(*webv1.ThreadItem) bool
 
 func sprintSixUser(text string) func(*webv1.ThreadItem) bool {
 	return func(item *webv1.ThreadItem) bool {
-		return item.GetKind() == webv1.ThreadItemKind_THREAD_ITEM_KIND_USER && item.GetText() == text
+		return item.GetKind() == webv1.ThreadItemKind_THREAD_ITEM_KIND_USER && goalPart(item.GetText()) == text
 	}
 }
 

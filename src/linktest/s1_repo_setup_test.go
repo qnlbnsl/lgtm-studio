@@ -74,9 +74,9 @@ func TestS1RepoTrackAndSetUp(t *testing.T) {
 	_, start := f.startAgentOf(t, agent)
 	if sprintSevenRealPath(t, start.GetResolvedPath()) != clone || start.WorktreeBranch != nil ||
 		start.GetToolSet() != linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY ||
-		!strings.HasPrefix(start.GetGoal(), "This repository was just cloned for you.") {
+		!strings.HasPrefix(startGoal(start), "This repository was just cloned for you.") {
 		t.Fatalf("The repository agent started with the goal %q in %s, want the setup message in the clone.",
-			start.GetGoal(), filepath.Base(start.GetResolvedPath()))
+			startGoal(start), filepath.Base(start.GetResolvedPath()))
 	}
 	f.log.wait(t, sprintSixWait, "the repository agent to answer the setup message", agent, func(agent *webv1.Agent) bool {
 		return agent.GetRole() == webv1.AgentRole_AGENT_ROLE_REPOSITORY_AGENT && sprintFiveIdle(agent)
@@ -163,7 +163,7 @@ func TestS1RepoBaseBranchAndPlan(t *testing.T) {
 	s1RepoWriteCommit(t, f.checkout, "first.txt", "the first change\n")
 	s1RepoWriteCommit(t, f.checkout, "second.txt", "the second change\n")
 	f.setTurns(func(start *linkv1.StartAgent, again bool) [][]sprintNineAction {
-		if again || start.GetGoal() != agentGoal {
+		if again || startGoal(start) != agentGoal {
 			return nil
 		}
 		turn := make([]sprintNineAction, 0, len(titles)+2)

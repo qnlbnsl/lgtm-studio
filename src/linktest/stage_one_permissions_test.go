@@ -93,7 +93,7 @@ func testStageOneStandingRules(t *testing.T) {
 	f := newStageOnePermissionsFixture(t, lifecycleOptions{})
 	f.plan7 = func(_ int, id string, start *linkv1.StartAgent) sprintSevenConfig {
 		config := f.permissionConfig(id, start)
-		switch start.GetGoal() {
+		switch startGoal(start) {
 		case goal:
 			config.Turns = [][]sprintSevenAction{{
 				sevenCall(sprintSevenCall{Tool: "start_worker", Result: "started", Arguments: sprintSevenStartArguments("builder", task,
@@ -203,7 +203,7 @@ func testStageOneWorkerWithinLead(t *testing.T) {
 	f := newStageOnePermissionsFixture(t, lifecycleOptions{})
 	f.plan7 = func(_ int, id string, start *linkv1.StartAgent) sprintSevenConfig {
 		config := f.permissionConfig(id, start)
-		switch start.GetGoal() {
+		switch startGoal(start) {
 		case goal:
 			config.Turns = [][]sprintSevenAction{{
 				sevenCall(sprintSevenCall{Tool: "start_worker", Result: "reader", Arguments: sprintSevenStartArguments("builder", reader,
@@ -426,7 +426,7 @@ func testStageOneRequestsClose(t *testing.T) {
 	}})
 	f.plan7 = func(_ int, id string, start *linkv1.StartAgent) sprintSevenConfig {
 		config := f.permissionConfig(id, start)
-		switch start.GetGoal() {
+		switch startGoal(start) {
 		case goal:
 			config.Turns = [][]sprintSevenAction{
 				{

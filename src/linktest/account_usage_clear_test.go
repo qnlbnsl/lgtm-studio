@@ -20,7 +20,7 @@ func TestAccountUsageOwnerClear(t *testing.T) {
 	f := newAccountUsageFixture(t)
 	reset := accountUsageHours(2)
 	f.plan = func(_ string, start *linkv1.StartAgent) []accountUsageTurn {
-		if start.GetGoal() == goal {
+		if startGoal(start) == goal {
 			return nil
 		}
 		return []accountUsageTurn{{RateLimits: []map[string]any{claudeRateLimit("five_hour", "rejected", 1, reset)}}}

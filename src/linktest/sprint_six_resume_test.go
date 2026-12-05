@@ -54,7 +54,7 @@ func requireSprintSixPrompts(t *testing.T, journal []sprintSixFrame, opened stri
 	t.Helper()
 	var prompts []string
 	for _, frame := range sprintSixCalls(journal, "session/prompt") {
-		prompts = append(prompts, frame.text(t))
+		prompts = append(prompts, goalPart(frame.text(t)))
 	}
 	if !slices.Equal(prompts, want) {
 		t.Fatalf("The stand-in received the prompts %q, want %q.", prompts, want)

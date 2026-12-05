@@ -1,6 +1,7 @@
 package linktest
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"os"
@@ -135,7 +136,7 @@ func (p pairedConversation) threadWatch(t *testing.T) *connect.ServerStreamForCl
 
 func requirePairedThreadText(t *testing.T, item *webv1.ThreadItem, kind webv1.ThreadItemKind, turn uint64, text string) {
 	t.Helper()
-	if item.GetKind() != kind || item.GetTurn() != turn || item.GetNumber() == 0 || item.GetText() != text {
+	if item.GetKind() != kind || item.GetTurn() != turn || item.GetNumber() == 0 || goalPart(item.GetText()) != text {
 		t.Fatal("The thread item did not contain the expected kind, turn and text.")
 	}
 }
@@ -213,7 +214,7 @@ func (p pairedConversation) requirePromptAttempts(t *testing.T, turns ...uint64)
 
 // pairedA1Script keeps the frozen scenario's exchange and redirects its files
 // to the lifecycle fixture. The agent remains alive so the owner can stop it.
-func pairedA1Script(t *testing.T, checkout string) func(func(string) string) []byte {
+func pairedA1Script(t *testing.T, checkout string) func(func(string) string, string) []byte {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "a1.json")
 	writeSprintFiveA1Scenario(t, path, checkout)
@@ -224,7 +225,14 @@ func pairedA1Script(t *testing.T, checkout string) func(func(string) string) []b
 	if err != nil || json.Unmarshal(raw, &scenario) != nil {
 		t.Fatal("Could not read the frozen growing-answer scenario.")
 	}
-	return func(marker func(string) string) []byte {
+	return func(marker func(string) string, prompt string) []byte {
+		// The lead's first prompt is the goal and then the steps of the project's first phase (issue
+		// 1894), so the scenario expects the whole prompt when its goal's part is the frozen goal.
+		goal, _ := json.Marshal(pairedFirstGoal)
+		whole, _ := json.Marshal(prompt)
+		if goalPart(prompt) != pairedFirstGoal {
+			whole = goal
+		}
 		script := new(itemSevenScript)
 		for _, step := range scenario.Steps {
 			values := make(map[string]any, len(step))
@@ -239,7 +247,7 @@ func pairedA1Script(t *testing.T, checkout string) func(func(string) string) []b
 				case "exit":
 					values["wait_file"] = marker("never")
 				default:
-					values[key] = value
+					values[key] = json.RawMessage(bytes.ReplaceAll(value, goal, whole))
 				}
 			}
 			script.steps = append(script.steps, values)
@@ -277,8 +285,8 @@ func testPairedGrowingAnswer(t *testing.T) {
 	p := openPairedConversation(t, f, &webv1.CreateProjectRequest{
 		Goal: pairedFirstGoal, PermissionLevel: &level, ModelId: &model, EffortId: &effort,
 		Kind: webv1.ProjectKind_PROJECT_KIND_REPOSITORY,
-	}, func(id string, _ *linkv1.StartAgent) []byte {
-		return scenario(func(name string) string { return f.marker(id, name) })
+	}, func(id string, start *linkv1.StartAgent) []byte {
+		return scenario(func(name string) string { return f.marker(id, name) }, start.GetGoal())
 	})
 	project := f.projectsSeen.waitItem(t, "the project saved by the protected call", func(project *webv1.Project) bool {
 		return project.GetId() == p.project
@@ -394,9 +402,15 @@ func advertisePairedEffort(t *testing.T, f *lifecycleFixture, model, effort stri
 func pairedConversationScript(f *lifecycleFixture, goal string, level linkv1.PermissionLevel,
 	play func(*itemSevenScript, func(string) string),
 ) func(string, *linkv1.StartAgent) []byte {
-	return func(id string, _ *linkv1.StartAgent) []byte {
+	return func(id string, actual *linkv1.StartAgent) []byte {
 		marker := func(name string) string { return f.marker(id, name) }
-		start := &linkv1.StartAgent{ResolvedPath: f.checkout, Goal: goal, PermissionLevel: level}
+		// The script expects the lead's whole first prompt when its goal's part is the goal, which
+		// is then followed by the steps of the project's first phase (issue 1894).
+		prompt := goal
+		if startGoal(actual) == goal {
+			prompt = actual.GetGoal()
+		}
+		start := &linkv1.StartAgent{ResolvedPath: f.checkout, Goal: prompt, PermissionLevel: level}
 		script := lifecycleScript(start, marker, false)
 		play(script, marker)
 		script.step("wait_file", marker("never"))

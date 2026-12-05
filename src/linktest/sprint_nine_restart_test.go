@@ -63,13 +63,13 @@ func testSprintNineLostAgents(t *testing.T) {
 		config := f.base(id, start)
 		switch {
 		case again:
-		case start.GetGoal() == goal:
+		case startGoal(start) == goal:
 			config.Turns = [][]sprintNineAction{{
 				nineCall(sprintSevenCall{Tool: "start_worker", Result: "first", Arguments: sprintSevenStartArguments("builder", tasks[0], nil)}),
 				nineCall(sprintSevenCall{Tool: "start_worker", Result: "second", Arguments: sprintSevenStartArguments("builder", tasks[1], nil)}),
 				nineMark("working"), nineWait("never"),
 			}}
-		case slices.Contains(tasks, start.GetGoal()):
+		case slices.Contains(tasks, startGoal(start)):
 			config.Turns = [][]sprintNineAction{{nineText("the builder begins"), nineMark("busy"), nineWait("never")}}
 		}
 		return config
@@ -215,13 +215,13 @@ func (f *sprintNineFixture) runningTeam(t *testing.T, goal string) (lead, worker
 		config := f.base(id, start)
 		switch {
 		case again:
-		case start.GetGoal() == goal:
+		case startGoal(start) == goal:
 			config.Turns = [][]sprintNineAction{{
 				nineLinger(),
 				nineCall(sprintSevenCall{Tool: "start_worker", Result: "started", Arguments: sprintSevenStartArguments("builder", task, nil)}),
 				nineMark("working"), nineWait("never"),
 			}}
-		case start.GetGoal() == task:
+		case startGoal(start) == task:
 			config.Turns = [][]sprintNineAction{{nineLinger(), nineMark("busy"), nineWait("never")}}
 		}
 		return config

@@ -65,8 +65,12 @@ INSERT INTO agents VALUES ($2, 'p1', $1, 'Project lead', 'lead', NULL, 'claude',
 	part := teams.NewWithWorkers(boardWorkers{workers})
 	work := board.New(db, nil, workflow.NewService(db, workflow.New("", nil)))
 	part.SetBoard(work)
+	// The project enters 1 Define as the write that creates a project makes it enter (issue 1894).
 	// The owner agrees the end result, so that the project leaves 1 Define and its lead may plan.
 	if err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+		if _, err := work.EnterFirstPhase(ctx, tx, "p1", "The goal of the project."); err != nil {
+			return err
+		}
 		return work.AgreeEndResult(ctx, tx, "p1", 0)
 	}); err != nil {
 		t.Fatalf("The end result could not be agreed: %v", err)

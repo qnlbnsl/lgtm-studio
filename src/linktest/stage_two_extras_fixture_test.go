@@ -149,7 +149,7 @@ func stageTwoPair(choices []stageTwoChoice, model, effort string) bool {
 func stageTwoPrompt(t *testing.T, journal []sprintSixFrame, text string) int {
 	t.Helper()
 	return slices.IndexFunc(journal, func(frame sprintSixFrame) bool {
-		return frame.Method == "session/prompt" && frame.text(t) == text
+		return frame.Method == "session/prompt" && goalPart(frame.text(t)) == text
 	})
 }
 
