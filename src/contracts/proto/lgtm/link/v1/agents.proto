@@ -540,6 +540,9 @@ message AgentIdleClose {
   uint64 writer_fence = 4;
   // What the keeper did.
   IdleCloseOutcome outcome = 5;
+  // For NOT_IDLE, why the keeper did not close, when it is not the program's turn: a statement of at
+  // most 1024 bytes. Empty otherwise. The second review of the interactive parity design.
+  string cause = 6;
 }
 
 // IdleCloseOutcome is what the keeper did for CloseWhenIdle.

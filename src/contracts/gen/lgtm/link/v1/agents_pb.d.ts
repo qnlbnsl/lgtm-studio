@@ -1053,6 +1053,14 @@ export declare type AgentIdleClose = Message<"lgtm.link.v1.AgentIdleClose"> & {
    * @generated from field: lgtm.link.v1.IdleCloseOutcome outcome = 5;
    */
   outcome: IdleCloseOutcome;
+
+  /**
+   * For NOT_IDLE, why the keeper did not close, when it is not the program's turn: a statement of at
+   * most 1024 bytes. Empty otherwise. The second review of the interactive parity design.
+   *
+   * @generated from field: string cause = 6;
+   */
+  cause: string;
 };
 
 /**

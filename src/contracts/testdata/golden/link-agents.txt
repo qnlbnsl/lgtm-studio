@@ -220,6 +220,7 @@ message lgtm.link.v1.AgentIdleClose
   3 run_id string
   4 writer_fence uint64
   5 outcome lgtm.link.v1.IdleCloseOutcome
+  6 cause string
 enum lgtm.link.v1.IdleCloseOutcome
   0 IDLE_CLOSE_OUTCOME_UNSPECIFIED
   1 IDLE_CLOSE_OUTCOME_CLOSING

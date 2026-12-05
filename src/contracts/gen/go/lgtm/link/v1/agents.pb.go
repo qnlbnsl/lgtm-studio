@@ -2469,7 +2469,10 @@ type AgentIdleClose struct {
 	// The writer fence of the start.
 	WriterFence uint64 `protobuf:"varint,4,opt,name=writer_fence,json=writerFence,proto3" json:"writer_fence,omitempty"`
 	// What the keeper did.
-	Outcome       IdleCloseOutcome `protobuf:"varint,5,opt,name=outcome,proto3,enum=lgtm.link.v1.IdleCloseOutcome" json:"outcome,omitempty"`
+	Outcome IdleCloseOutcome `protobuf:"varint,5,opt,name=outcome,proto3,enum=lgtm.link.v1.IdleCloseOutcome" json:"outcome,omitempty"`
+	// For NOT_IDLE, why the keeper did not close, when it is not the program's turn: a statement of at
+	// most 1024 bytes. Empty otherwise. The second review of the interactive parity design.
+	Cause         string `protobuf:"bytes,6,opt,name=cause,proto3" json:"cause,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2537,6 +2540,13 @@ func (x *AgentIdleClose) GetOutcome() IdleCloseOutcome {
 		return x.Outcome
 	}
 	return IdleCloseOutcome_IDLE_CLOSE_OUTCOME_UNSPECIFIED
+}
+
+func (x *AgentIdleClose) GetCause() string {
+	if x != nil {
+		return x.Cause
+	}
+	return ""
 }
 
 // DescribeHarness asks for a machine's available harness choices. The command expires after
@@ -4133,13 +4143,14 @@ const file_lgtm_link_v1_agents_proto_rawDesc = "" +
 	"\rkeep_checkout\x18\x03 \x01(\bR\fkeepCheckout\"E\n" +
 	"\rCloseWhenIdle\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x19\n" +
-	"\bstart_id\x18\x02 \x01(\tR\astartId\"\xba\x01\n" +
+	"\bstart_id\x18\x02 \x01(\tR\astartId\"\xd0\x01\n" +
 	"\x0eAgentIdleClose\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x19\n" +
 	"\bstart_id\x18\x02 \x01(\tR\astartId\x12\x15\n" +
 	"\x06run_id\x18\x03 \x01(\tR\x05runId\x12!\n" +
 	"\fwriter_fence\x18\x04 \x01(\x04R\vwriterFence\x128\n" +
-	"\aoutcome\x18\x05 \x01(\x0e2\x1e.lgtm.link.v1.IdleCloseOutcomeR\aoutcome\"w\n" +
+	"\aoutcome\x18\x05 \x01(\x0e2\x1e.lgtm.link.v1.IdleCloseOutcomeR\aoutcome\x12\x14\n" +
+	"\x05cause\x18\x06 \x01(\tR\x05cause\"w\n" +
 	"\x0fDescribeHarness\x12\x18\n" +
 	"\aharness\x18\x01 \x01(\tR\aharness\x12!\n" +
 	"\n" +

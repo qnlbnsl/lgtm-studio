@@ -44,3 +44,26 @@ func TestRunModeCommandsSurviveTheCopy(t *testing.T) {
 		})
 	}
 }
+
+// TestIdleCloseReportNamesItsCause checks that the inbox takes NOT_IDLE with the keeper's cause, and
+// refuses a cause on CLOSING or one longer than 1024 bytes.
+func TestIdleCloseReportNamesItsCause(t *testing.T) {
+	const agent, start, run = "019ae900-0000-7aba-8000-000000000001", "019ae900-0000-7aba-8000-000000000002", "019ae900-0000-7aba-8000-000000000005"
+	report := func(outcome linkv1.IdleCloseOutcome, cause string) *linkv1.Event {
+		return &linkv1.Event{Report: &linkv1.Event_AgentIdleClose{AgentIdleClose: &linkv1.AgentIdleClose{
+			AgentId: agent, StartId: start, RunId: run, WriterFence: 2, Outcome: outcome, Cause: cause,
+		}}}
+	}
+	const unsaved = "The machine could not save the decision to keep the checkout."
+	if ordinaryReportKind(report(linkv1.IdleCloseOutcome_IDLE_CLOSE_OUTCOME_NOT_IDLE, unsaved)) != ReportAgentIdleClose {
+		t.Fatal("The inbox refused NOT_IDLE with the keeper's cause.")
+	}
+	for name, refused := range map[string]*linkv1.Event{
+		"CausedClosing": report(linkv1.IdleCloseOutcome_IDLE_CLOSE_OUTCOME_CLOSING, unsaved),
+		"LongCause":     report(linkv1.IdleCloseOutcome_IDLE_CLOSE_OUTCOME_NOT_IDLE, string(make([]byte, 1025))),
+	} {
+		if ordinaryReportKind(refused) == ReportAgentIdleClose {
+			t.Errorf("The inbox took the report %s.", name)
+		}
+	}
+}
