@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"io"
 	"os"
 	"sync"
 	"time"
@@ -21,7 +20,7 @@ const (
 	// nativeSubmitPause is the pause between a prompt's text and the carriage return that submits
 	// it. The preflight typed the text, waited half a second, and then pressed the return.
 	nativeSubmitPause = 500 * time.Millisecond
-	// nativeHookPoll is how often the keeper reads the program's hook file.
+	// nativeHookPoll is how often a waiting message checks that its turn still runs.
 	nativeHookPoll = 100 * time.Millisecond
 	// nativeCancelSettle is how long a cancelled turn may take to show its end. The program runs no
 	// Stop hook after an interrupt, so the turn ends as cancelled after this wait.
@@ -48,7 +47,6 @@ type nativeSession struct {
 	id       string
 	terminal string
 	fence    uint64
-	hooks    string
 	master   *os.File
 	host     *terminal.AgentHost
 	process  *guardProcess
@@ -65,10 +63,8 @@ type nativeSession struct {
 
 	// emitMu keeps the session's reports in order.
 	emitMu sync.Mutex
-	// hookOffset and tail belong to the readers of hooks and output.
-	hookOffset int64
-	hookRest   []byte
-	tail       []byte
+	// tail belongs to the reader of output.
+	tail []byte
 
 	// Runner.mu guards the fields below.
 	reported linkv1.AgentTerminalState
@@ -195,6 +191,16 @@ func (r *Runner) openNative(ctx context.Context, l *lead, request *linkv1.StartA
 	if err != nil {
 		return nil, nil, err
 	}
+	hooks, err := r.bindNativeHooks(l, plan)
+	if err != nil {
+		return nil, nil, err
+	}
+	served := false
+	defer func() {
+		if !served {
+			hooks.close()
+		}
+	}()
 	if err := adapter.prepare(plan); err != nil {
 		return nil, nil, err
 	}
@@ -210,7 +216,7 @@ func (r *Runner) openNative(ctx context.Context, l *lead, request *linkv1.StartA
 	_ = pty.Setsize(program, &pty.Winsize{Cols: nativeColumns, Rows: nativeRows})
 	s := &nativeSession{
 		r: r, l: l, adapter: adapter, id: plan.session, terminal: request.GetTerminalId(),
-		fence: request.GetWriterFence(), hooks: plan.hooks, master: master,
+		fence: request.GetWriterFence(), master: master,
 		ready: make(chan struct{}), exited: make(chan struct{}), drained: make(chan struct{}),
 		served: make(chan struct{}),
 	}
@@ -266,7 +272,8 @@ func (r *Runner) openNative(ctx context.Context, l *lead, request *linkv1.StartA
 	l.native = s
 	r.mu.Unlock()
 	r.natives.Store(l.id, l)
-	r.workers.Go(s.watchHooks)
+	hooks.attach(s)
+	served = true
 	r.workers.Go(s.watchExit)
 	if err := r.checkpoint(ctx, "after-guard-spawn", l, 0); err != nil {
 		return nil, nil, err
@@ -299,58 +306,6 @@ func (s *nativeSession) observeOutput(data []byte) {
 			case <-s.exited:
 			}
 		}()
-	}
-}
-
-// watchHooks reads the program's hook file until the program's group is gone, and once more after.
-func (s *nativeSession) watchHooks() {
-	ticker := time.NewTicker(nativeHookPoll)
-	defer ticker.Stop()
-	for {
-		s.readHooks()
-		select {
-		case <-s.exited:
-			s.readHooks()
-			return
-		case <-s.r.ctx.Done():
-			return
-		case <-ticker.C:
-		}
-	}
-}
-
-// readHooks reads the complete records that the hooks appended since the last read.
-func (s *nativeSession) readHooks() {
-	file, err := os.Open(s.hooks)
-	if err != nil {
-		return
-	}
-	defer file.Close()
-	if _, err := file.Seek(s.hookOffset, io.SeekStart); err != nil {
-		return
-	}
-	data, err := io.ReadAll(io.LimitReader(file, nativeHookLimit))
-	if err != nil || len(data) == 0 {
-		return
-	}
-	s.hookOffset += int64(len(data))
-	data = append(s.hookRest, data...)
-	last := bytes.LastIndexByte(data, '\n')
-	if last < 0 {
-		s.hookRest = data
-		if len(s.hookRest) > nativeHookLimit {
-			s.hookRest = nil
-		}
-		return
-	}
-	s.hookRest = append([]byte(nil), data[last+1:]...)
-	for _, line := range bytes.Split(data[:last], []byte("\n")) {
-		if line = bytes.TrimSpace(line); len(line) == 0 {
-			continue
-		}
-		if signal, ok := s.adapter.signal(line); ok {
-			s.observe(signal)
-		}
 	}
 }
 
@@ -561,14 +516,19 @@ func (r *Runner) nativeLeadOf(cmd *linkv1.Command) *lead {
 }
 
 // admitNative admits a command of an interactive start: a prompt is typed, a cancellation
-// interrupts the program, and a stop closes the session before it ends the group. The other
-// commands of an ACP session are not supported.
+// interrupts the program, a steered message waits for a hook of the turn (native_inbox.go), an
+// answer reaches the permission hook that waits for it (native_gate.go), and a stop closes the
+// session before it ends the group. The other commands of an ACP session are not supported.
 func (r *Runner) admitNative(cmd *linkv1.Command, l *lead, canStart func() bool) (action, error) {
 	switch action := cmd.GetAction().(type) {
 	case *linkv1.Command_Prompt:
 		return r.admitNativePrompt(l, action.Prompt, canStart)
 	case *linkv1.Command_CancelTurn:
 		return r.admitNativeCancel(l, action.CancelTurn, canStart), nil
+	case *linkv1.Command_Steer:
+		return r.admitNativeSteer(l, action.Steer, canStart)
+	case *linkv1.Command_AnswerRequest:
+		return r.admitNativeAnswer(l, action.AnswerRequest, canStart)
 	case *linkv1.Command_StopAgent:
 		request := action.StopAgent
 		return r.action(func(ctx context.Context) (linkv1.CommandOutcome, error) {
