@@ -155,7 +155,7 @@ func closeWhenIdle(id string) *linkv1.Command {
 }
 
 // newNativeCloseFixture starts the stand-in program on a turn that runs until it is cancelled.
-func newNativeCloseFixture(t *testing.T) (*runnerFixture, *linkv1.AgentStarted) {
+func newNativeCloseFixture(t *testing.T, options ...func(*Options)) (*runnerFixture, *linkv1.AgentStarted) {
 	t.Helper()
 	if !InteractiveHarness(claudeHarness) {
 		t.Skip("the interactive mode is proven on Linux only")
@@ -166,6 +166,9 @@ func newNativeCloseFixture(t *testing.T) (*runnerFixture, *linkv1.AgentStarted) 
 		o.StartGuard = startGuard
 		o.Env = append(o.Env, "PATH=/usr/bin:/bin")
 		o.Launch = func(context.Context, string, *linkv1.StartAgent) (adapterLaunch, error) { return native, nil }
+		for _, option := range options {
+			option(o)
+		}
 	})
 	request := interactiveRequest()
 	request.AgentId, request.ResolvedPath, request.Goal = runnerAgent, f.repo(t, "lead"), "WAIT here"

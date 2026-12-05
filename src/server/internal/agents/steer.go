@@ -254,7 +254,11 @@ func (s *Service) ApplyMessageDelivered(ctx context.Context, tx *store.Tx, machi
 func (s *Service) settleSteer(ctx context.Context, tx *store.Tx, machineID string, target settlementTarget, outcome link.SettlementOutcome, cutoff bool) error {
 	note := webv1.ThreadNoteKind_THREAD_NOTE_KIND_MESSAGE_NOT_DELIVERED
 	switch outcome {
-	case link.OutcomeFailed, link.OutcomeExpired, link.OutcomeUnsupported, link.OutcomeTimedOut:
+	case link.OutcomeFailed, link.OutcomeExpired, link.OutcomeUnsupported:
+		// Rule 13 of the interactive parity design: a steering message that the machine did not
+		// deliver stays queued and goes out as a prompt once the agent is idle.
+		return s.keepUndeliveredSteer(ctx, tx, machineID, target)
+	case link.OutcomeTimedOut:
 	case link.OutcomeHistoryRestored:
 		if !cutoff {
 			return nil

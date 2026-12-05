@@ -354,6 +354,7 @@ func (k *keeper) run() int {
 		attachmentsRoot: k.handoff.Attachments, terminalRecords: k.handoff.TerminalRecords,
 		keeperCheckout: folders.ReopenReserved(k.checkout, k.handoff.Checkout, k.handoff.Branch, k.handoff.Unborn,
 			k.gitIdentity, true),
+		keepMarker: keepMarkerFor(k.handoff.JournalPath),
 	})
 	if err != nil {
 		logger.Warn("Keeper could not prepare the agent runner", "cause", err)

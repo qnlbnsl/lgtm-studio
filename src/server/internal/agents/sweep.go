@@ -67,6 +67,7 @@ SELECT machine_id FROM agent_stop_intents WHERE command_id IS NULL
 UNION
 SELECT n.machine_id FROM agent_waiting_notices n JOIN agents l ON l.id = n.lead_id
 WHERE l.state IN ('working', 'idle')
+UNION`+closingDeadlineMachines+`
 ORDER BY machine_id`, now)
 		if err != nil {
 			return err
@@ -145,6 +146,9 @@ ORDER BY id`, machineID, checkedAt)
 		}
 		held, err := s.actionMachineHeld(ctx, tx, machine)
 		if err != nil || !held {
+			return err
+		}
+		if err := s.sweepClosingChanges(ctx, tx, machineID, checkedAt); err != nil {
 			return err
 		}
 		if err := s.watchStalls(ctx, tx, machine, checkedAt, rules); err != nil {

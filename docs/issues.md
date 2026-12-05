@@ -627,6 +627,10 @@ This holds for a stop of an interactive agent and for a change of its run mode t
 What must hold: the keeper clears the program's input box before it types `/exit`, with the key that Claude Code's own program uses for that, and the stand-ins of the checks accept that key.
 Where: `close` and `typePrompt` in `src/client/internal/runner/interactive_session.go`, and the stand-ins in `src/client/internal/runner/interactive_keeper_test.go` and `src/linktest/testdata/stand-in/native.go`.
 It does not block the move, because the Agent Client Protocol mode stays the default.
+Points for a run with the real program, added on 2026-12-04 by the second review of item X4:
+- A change to the Agent Client Protocol mode erases the owner's unsent text with Ctrl+U, and with Ctrl+E then Ctrl+U when text stays, before it types `/exit`. Whether this clears a draft of several lines, or one with the cursor in its middle, is not known.
+- When the prompt hook of a turn arrives after the keeper typed `/exit`, the keeper leaves the turn alone and reports NOT_IDLE. The typed `/exit` may then sit in the program's input box, or wait as the program's next prompt, and close the program after the turn. What the program does with it is not known.
+- Whether `/exit` itself runs the UserPromptSubmit hook is not known. If it does, the keeper takes it for a turn that began, reports NOT_IDLE, and the program then ends by itself with its checkout kept.
 
 ## Waits for the owner
 

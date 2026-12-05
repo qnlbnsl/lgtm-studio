@@ -1374,6 +1374,9 @@ func (r *Runner) admitKept(cmd *linkv1.Command, canStart func() bool) (action, b
 	}
 	if cmd.GetStopAgent().GetKeepCheckout() {
 		// The client releases a kept start, so it keeps the checkout itself (native_close.go).
+		if err := r.saveKeepCheckout(l.id); err != nil {
+			return r.action(func(context.Context) (linkv1.CommandOutcome, error) { return actionFailed, err }), true
+		}
 		l.keepCheckout = true
 	}
 	link := l.keeper

@@ -31,7 +31,7 @@ import (
 // continues the turn. The program appends each hook's input to fake-hooks.jsonl and each hook's
 // output to fake-outputs.jsonl in its harness folder.
 const fakeNativeProgram = `
-import json, os, select, signal, subprocess, sys, termios, tty
+import json, os, select, signal, subprocess, sys, termios, time, tty
 args = sys.argv[1:]
 opening = '--resume' if '--resume' in args else '--session-id'
 sid = args[args.index(opening) + 1]
@@ -105,6 +105,8 @@ while True:
     if text == '/exit':
         hook('SessionEnd', reason='prompt_input_exit')
         sys.exit(0)
+    if 'SLOW' in text:
+        time.sleep(1.5)
     hook('UserPromptSubmit', prompt=text)
     if 'WAIT' in text:
         working = True

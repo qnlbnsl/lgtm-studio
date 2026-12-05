@@ -34,9 +34,11 @@ const (
 const (
 	causeNotIdle      = "The program did not become idle."
 	causeCloseFailed  = "The earlier start did not close."
-	causeStartFailed  = "The start in the new run mode failed."
+	causeStartErrored = "The start in the new run mode errored."
 	causeSessionGone  = "The start in the new run mode did not continue the session."
 	causeCannotResume = "The agent could not start in the new run mode."
+	// The closing start of a change got changeReleaseStops stops and never reported its release.
+	causeReleaseUnconfirmed = "The earlier program did not confirm its release."
 )
 
 var (
@@ -238,7 +240,7 @@ func (s *Service) failChange(ctx context.Context, tx *store.Tx, machineID, id st
 	if !c.closed || restoring {
 		if _, err := tx.Exec(ctx, `
 UPDATE agents SET run_mode_change = $2, run_mode_change_cause = coalesce(run_mode_change_cause, $3), handoff_mode = NULL,
-    handoff_stop_id = NULL, handoff_closing = false, handoff_replacement = false WHERE id = $1`, id, changeFailed, cause); err != nil {
+    handoff_stop_id = NULL, handoff_release_start = NULL, handoff_release_by = NULL, handoff_release_stops = 0, handoff_closing = false, handoff_replacement = false WHERE id = $1`, id, changeFailed, cause); err != nil {
 			return err
 		}
 		if err := recordLeadReference(tx, link.UseFeedRefresh(ctx), "agents", "", id); err != nil {
@@ -253,7 +255,7 @@ UPDATE agents SET run_mode_change = $2, run_mode_change_cause = coalesce(run_mod
 	c.change, c.targetMode = changeFailed, &earlier
 	if _, err := tx.Exec(ctx, `
 UPDATE agents SET run_mode_change = $2, run_mode_change_cause = $3, handoff_mode = $4,
-    handoff_stop_id = NULL, handoff_closing = false WHERE id = $1`, id, changeFailed, cause, earlier); err != nil {
+    handoff_stop_id = NULL, handoff_release_start = NULL, handoff_release_by = NULL, handoff_release_stops = 0, handoff_closing = false WHERE id = $1`, id, changeFailed, cause, earlier); err != nil {
 		return err
 	}
 	if err := recordLeadReference(tx, link.UseFeedRefresh(ctx), "agents", "", id); err != nil {
@@ -282,7 +284,7 @@ func (s *Service) completeChange(ctx context.Context, tx *store.Tx, machineID, i
 	if _, err := tx.Exec(ctx, `
 UPDATE agents SET run_mode = start_mode, run_mode_change = $2,
     run_mode_change_cause = CASE WHEN $2 = 3 THEN run_mode_change_cause END, handoff_mode = NULL,
-    handoff_stop_id = NULL, handoff_closing = false, handoff_replacement = false WHERE id = $1`, id, next); err != nil {
+    handoff_stop_id = NULL, handoff_release_start = NULL, handoff_release_by = NULL, handoff_release_stops = 0, handoff_closing = false, handoff_replacement = false WHERE id = $1`, id, next); err != nil {
 		return err
 	}
 	if err := recordLeadReference(tx, link.UseFeedRefresh(ctx), "agents", "", id); err != nil {
@@ -356,7 +358,7 @@ func (s *Service) changeReleased(ctx context.Context, tx *store.Tx, machineID, i
 	if c.change == changeFailed && c.replacement {
 		// The earlier mode could not start again either: the ordinary release fails the agent.
 		_, err := tx.Exec(ctx, `
-UPDATE agents SET handoff_mode = NULL, handoff_stop_id = NULL, handoff_closing = false, handoff_replacement = false
+UPDATE agents SET handoff_mode = NULL, handoff_stop_id = NULL, handoff_release_start = NULL, handoff_release_by = NULL, handoff_release_stops = 0, handoff_closing = false, handoff_replacement = false
 WHERE id = $1`, id)
 		return false, err
 	}
@@ -376,7 +378,7 @@ WHERE id = $1`, id)
 	}
 	if _, err := tx.Exec(ctx, `
 UPDATE agents SET writer_closed = true, state = 'idle', active_turn = NULL, holds_folder = false,
-    handoff_stop_id = NULL, handoff_closing = false, state_thread_revision = thread_revision WHERE id = $1`, id); err != nil {
+    handoff_stop_id = NULL, handoff_release_start = NULL, handoff_release_by = NULL, handoff_release_stops = 0, handoff_closing = false, state_thread_revision = thread_revision WHERE id = $1`, id); err != nil {
 		return true, err
 	}
 	if err := recordLeadReference(tx, link.UseFeedRefresh(ctx), "agents", "", id); err != nil {
@@ -384,7 +386,7 @@ UPDATE agents SET writer_closed = true, state = 'idle', active_turn = NULL, hold
 	}
 	c.closed, c.closing, c.stopID = true, false, nil
 	if c.replacement || startFailed {
-		cause := causeStartFailed
+		cause := causeStartErrored
 		if message != "" && len(message) <= 1024 {
 			cause = message
 		}
@@ -407,11 +409,15 @@ func (s *Service) ApplyAgentIdleClose(ctx context.Context, tx *store.Tx, machine
 	}
 	switch report.GetOutcome() {
 	case linkv1.IdleCloseOutcome_IDLE_CLOSE_OUTCOME_CLOSING:
-		// The program closes. Its AgentEnded opens the next start, whatever the command's result.
-		_, err := tx.Exec(ctx, "UPDATE agents SET handoff_stop_id = NULL WHERE id = $1", report.AgentId)
-		return err
+		// The program closes. Its AgentEnded opens the next start, and a deadline bounds the wait.
+		return s.markClosing(ctx, tx, report.AgentId, report.GetStartId())
 	case linkv1.IdleCloseOutcome_IDLE_CLOSE_OUTCOME_NOT_IDLE:
-		return s.failChange(ctx, tx, machineID, report.AgentId, c, causeNotIdle)
+		// The keeper names its cause when it is not the program's turn, as a decision it could not save.
+		cause := causeNotIdle
+		if report.GetCause() != "" {
+			cause = report.GetCause()
+		}
+		return s.failChange(ctx, tx, machineID, report.AgentId, c, cause)
 	}
 	return nil
 }
@@ -428,6 +434,9 @@ func (s *Service) settleChangeStop(ctx context.Context, tx *store.Tx, settlement
 	}
 	c, err := readModeState(ctx, tx, id)
 	if err != nil || c.stopID == nil || *c.stopID != settlement.Command.GetId() || c.closed {
+		return err
+	}
+	if closing, err := closingConfirmed(ctx, tx, id, startID); err != nil || closing {
 		return err
 	}
 	return s.failChange(ctx, tx, settlement.MachineID, id, c, causeCloseFailed)

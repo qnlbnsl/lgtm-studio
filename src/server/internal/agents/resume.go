@@ -212,6 +212,8 @@ FROM agents WHERE id = $1 AND machine_id = $2`, agentID, machineID).Scan(
 		PermissionLevel: linkv1.PermissionLevel(linkv1.PermissionLevel_value[lead.permission.String()]),
 	}
 	modeStart(start, mode, writerRevision, terminalID)
+	// The start of a change keeps the checkout that the earlier start left (rule 5).
+	start.KeepCheckout = handoff
 	// The folder of a worker and the holds that a lead shares with its workers are in workers.go.
 	folder, err := s.resumeFolder(ctx, tx, agentID, machineID, start)
 	if err != nil {
@@ -474,6 +476,10 @@ func (s *Service) resumeMarkedAgentsWhenReady(ctx context.Context, tx *store.Tx,
 	err := tx.QueryRow(ctx, `
 SELECT EXISTS (SELECT FROM link_connections WHERE machine_id = $1 AND agent_starts_received)`, machineID).Scan(&received)
 	if err != nil || !received {
+		return err
+	}
+	// A change of run mode whose writer closed while the gate was shut starts here too.
+	if err := s.resumeClosedChanges(ctx, tx, machineID); err != nil {
 		return err
 	}
 	return s.resumeMarkedAgents(ctx, tx, machineID)

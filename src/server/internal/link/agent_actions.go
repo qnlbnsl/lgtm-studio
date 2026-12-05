@@ -51,6 +51,8 @@ func agentCommandAction(command *linkv1.Command) (string, *linkv1.Command, error
 				FilesSha256:             bytes.Clone(start.FilesSha256),
 				ApprovedRepositoryFiles: cloneHashes(start.ApprovedRepositoryFiles),
 				RunMode:                 start.RunMode, TerminalId: copyOptionalString(start.TerminalId), WriterFence: start.WriterFence,
+				// A start of a change of run mode keeps the checkout (rule 5 of the interactive parity design).
+				KeepCheckout: start.KeepCheckout,
 			}},
 		}, nil
 	case *linkv1.Command_Prompt:
