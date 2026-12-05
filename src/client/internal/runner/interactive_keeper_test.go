@@ -22,21 +22,35 @@ import (
 // return, runs UserPromptSubmit, writes an answer, and runs Stop, or StopFailure for a prompt that
 // holds FAIL. A prompt that holds WAIT runs until an interrupt, which runs no hook, as Claude Code
 // runs no Stop hook after an interrupt. An escape without a following bracket interrupts. /exit
-// runs SessionEnd and exits. It writes its arguments and the names of its environment next to the hook file.
+// runs SessionEnd and exits. It writes its arguments and the names of its environment into its
+// harness folder.
+//
+// Each event runs its own hook command, and the program honours the hook's output as the pinned
+// program's documentation describes it (item X2). A prompt that holds ASK calls the tool Bash: the
+// PermissionRequest hook decides, an allowed call runs PostToolUse, and a Stop hook that blocks
+// continues the turn. The program appends each hook's input to fake-hooks.jsonl and each hook's
+// output to fake-outputs.jsonl in its harness folder.
 const fakeNativeProgram = `
 import json, os, select, subprocess, sys, termios, tty
 args = sys.argv[1:]
 opening = '--resume' if '--resume' in args else '--session-id'
 sid = args[args.index(opening) + 1]
 settings = json.loads(args[args.index('--settings') + 1])
-command = settings['hooks']['SessionStart'][0]['hooks'][0]['command']
 home = os.environ['CLAUDE_CONFIG_DIR']
 runs = len([n for n in os.listdir(home) if n.startswith('fake-run-')])
 with open(os.path.join(home, 'fake-run-%d.json' % runs), 'w') as f:
     json.dump({'args': args, 'env': sorted(k for k in os.environ)}, f)
+def log(name, value):
+    with open(os.path.join(home, name), 'a') as f:
+        f.write(json.dumps(value) + '\n')
 def hook(event, **extra):
-    record = dict(hook_event_name=event, session_id=sid, **extra)
-    subprocess.run(['/bin/sh', '-c', command], input=json.dumps(record).encode(), check=True)
+    record = dict(hook_event_name=event, session_id=sid, cwd=os.getcwd(), **extra)
+    log('fake-hooks.jsonl', record)
+    command = settings['hooks'][event][0]['hooks'][0]['command']
+    done = subprocess.run(['/bin/sh', '-c', command], input=json.dumps(record).encode(), stdout=subprocess.PIPE, check=True)
+    out = done.stdout.decode()
+    log('fake-outputs.jsonl', {'event': event, 'output': out})
+    return json.loads(out) if out.strip() else {}
 tty.setraw(0)
 os.write(1, b'\x1b[6n')
 answer = b''
@@ -69,8 +83,17 @@ while True:
     if 'WAIT' in text:
         os.write(1, b'working\r\n')
         continue
+    if 'ASK' in text:
+        tool = {'command': 'make check', 'description': 'Run the checks'}
+        answer = hook('PermissionRequest', tool_name='Bash', tool_input=tool)
+        if answer.get('hookSpecificOutput', {}).get('decision', {}).get('behavior') == 'allow':
+            hook('PostToolUse', tool_name='Bash', tool_input=tool, tool_response={'stdout': 'ok'}, tool_use_id='toolu_1')
     os.write(1, ('answer to ' + text + '\r\n> ').encode())
-    hook('StopFailure' if 'FAIL' in text else 'Stop')
+    if 'FAIL' in text:
+        hook('StopFailure')
+        continue
+    while hook('Stop', stop_hook_active=False).get('decision') == 'block':
+        pass
 `
 
 // nativeFixture writes the stand-in program as a verified member of a launch.
@@ -238,7 +261,7 @@ func TestInteractiveKeeperRunsTheNativeProgram(t *testing.T) {
 	if exited < 0 || exited > endedAt {
 		t.Fatalf("EXITED is at %d and AgentEnded at %d", exited, endedAt)
 	}
-	hooks, _ := os.ReadFile(filepath.Join(home, nativeHooksName))
+	hooks, _ := os.ReadFile(filepath.Join(home, "fake-hooks.jsonl"))
 	if !strings.Contains(string(hooks), `"reason": "prompt_input_exit"`) {
 		t.Fatalf("the stop did not close the session with /exit: %s", hooks)
 	}
@@ -388,7 +411,7 @@ func TestInteractiveHandoverClosesAnIdleProgram(t *testing.T) {
 		t.Fatalf("the handed program ended with %v, want the program's own end", ended.GetReason())
 	}
 	home, _ := agentHarnessHome(f.root, runnerAgent)
-	if hooks, _ := os.ReadFile(filepath.Join(home, nativeHooksName)); !strings.Contains(string(hooks), "prompt_input_exit") {
+	if hooks, _ := os.ReadFile(filepath.Join(home, "fake-hooks.jsonl")); !strings.Contains(string(hooks), "prompt_input_exit") {
 		t.Fatalf("the program did not close its session with /exit: %s", hooks)
 	}
 }

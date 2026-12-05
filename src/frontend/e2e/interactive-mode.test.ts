@@ -1,6 +1,6 @@
 import { create } from '@bufbuild/protobuf';
-import { AgentControl, AgentSchema, AgentState, HarnessChoiceSchema } from '@lgtm/api/agents';
-import { InteractiveSupport } from '@lgtm/api/harness_settings';
+import { AgentSchema, AgentState, HarnessChoiceSchema, RunModeChangeState } from '@lgtm/api/agents';
+import { InteractiveSupport, RunMode } from '@lgtm/api/harness_settings';
 import { expect, test } from '@playwright/test';
 import { canTakeAgent, agentInputFence, interactiveSupportText } from '../src/server/interactive';
 
@@ -10,24 +10,20 @@ test('only the agent’s own proven machine and harness enable agent takeover', 
   expect(canTakeAgent(agent, [available])).toBe(true);
   expect(canTakeAgent(agent, [{ ...available, clientId: 'field' }, { ...available, harness: 'codex' }])).toBe(false);
   expect(canTakeAgent(agent, [{ ...available, interactiveSupport: InteractiveSupport.MACHINE_UNSUPPORTED }])).toBe(false);
-  for (const control of [AgentControl.TAKING_OVER, AgentControl.OWNER, AgentControl.GIVING_BACK]) {
-    expect(canTakeAgent({ ...agent, control }, [available])).toBe(false);
-  }
-  for (const control of [AgentControl.TAKE_OVER_FAILED, AgentControl.GIVE_BACK_FAILED]) {
-    expect(canTakeAgent({ ...agent, control }, [available])).toBe(true);
-  }
+  expect(canTakeAgent({ ...agent, runMode: RunMode.INTERACTIVE }, [available])).toBe(false);
+  expect(canTakeAgent({ ...agent, runModeChange: RunModeChangeState.CHANGING }, [available])).toBe(false);
+  expect(canTakeAgent({ ...agent, runModeChange: RunModeChangeState.FAILED, runModeChangeCause: 'The program did not become idle.' }, [available])).toBe(true);
   expect(canTakeAgent({ ...agent, stopping: true }, [available])).toBe(false);
   expect(canTakeAgent({ ...agent, state: AgentState.STOPPED }, [available])).toBe(false);
 });
 
-test('terminal input is fenced by the owner control revision', () => {
-  const agent = create(AgentSchema, { state: AgentState.WORKING, controlRevision: 4n });
-  for (const control of [AgentControl.AGENT, AgentControl.TAKING_OVER, AgentControl.GIVING_BACK, AgentControl.GIVE_BACK_FAILED, AgentControl.TAKE_OVER_FAILED]) {
-    expect(agentInputFence({ ...agent, control })).toBeUndefined();
-  }
-  const owner = { ...agent, control: AgentControl.OWNER };
-  expect(agentInputFence(owner)).toBe(4n);
-  expect(agentInputFence({ ...owner, state: AgentState.FAILED })).toBeUndefined();
+test('an interactive agent’s terminal takes keys while no change of run mode runs', () => {
+  const agent = create(AgentSchema, { state: AgentState.WORKING, runMode: RunMode.INTERACTIVE });
+  expect(agentInputFence(agent)).toBeDefined();
+  expect(agentInputFence({ ...agent, runModeChange: RunModeChangeState.FAILED })).toBeDefined();
+  expect(agentInputFence({ ...agent, runMode: RunMode.ACP })).toBeUndefined();
+  expect(agentInputFence({ ...agent, runModeChange: RunModeChangeState.CHANGING })).toBeUndefined();
+  expect(agentInputFence({ ...agent, state: AgentState.FAILED })).toBeUndefined();
   expect(agentInputFence(undefined)).toBeUndefined();
 });
 

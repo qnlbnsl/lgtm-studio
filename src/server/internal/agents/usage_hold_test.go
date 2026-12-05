@@ -2,12 +2,17 @@ package agents
 
 import (
 	"context"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
+	"connectrpc.com/connect"
+
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/api"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/auth"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
@@ -85,6 +90,16 @@ SELECT EXISTS (SELECT FROM agent_waiting_messages WHERE agent_id = $1 AND item =
 		lead.agent, int64(sent.GetItem())) || notices() != 1 {
 		t.Fatal("The owner's message and the notice do not wait in their queues while the account is out.")
 	}
+	// Compact names the cause of its refusal.
+	origins, err := auth.NewOriginPolicy("http://127.0.0.1", nil)
+	if err != nil {
+		t.Fatal("The route fixture could not create its origin policy.")
+	}
+	server := httptest.NewServer(api.NewHandler(api.Options{Origins: origins, Sessions: f.service.sessions, Agents: f.service}))
+	t.Cleanup(server.Close)
+	routes := lgtmv1connect.NewAgentServiceClient(server.Client(), server.URL)
+	_, err = callAction(t, f, routes.CompactAgent, &webv1.CompactAgentRequest{AgentId: lead.agent}, actionKey(t))
+	requireActionRefusal(t, err, connect.CodeFailedPrecondition, "The agent's account is out of usage until its reset.")
 
 	// The reset of the account's window passes. The used-up window of another model does not hold
 	// the lead's model.

@@ -67,12 +67,12 @@ func (s *Service) DeliverMessage(ctx context.Context, tx *store.Tx, machineID, a
 }
 
 func (s *Service) deliverMessage(ctx context.Context, tx *store.Tx, machineID string, lead actionLead, origin MessageOrigin, text string) (DeliveredMessage, error) {
-	held, err := s.messagesHeld(ctx, tx, lead.agentID)
-	if err != nil {
+	// A notice or a wake to an idle agent whose account is out of usage waits among the notices.
+	// Issue 134.
+	if held, err := s.idleOutOfUsage(ctx, tx, lead.agentID); err != nil {
 		return DeliveredMessage{}, err
-	}
-	if held && !lead.final() {
-		return DeliveredMessage{}, errControlBusy
+	} else if held {
+		return DeliveredMessage{}, errUsageHeld
 	}
 	return s.deliverMessageWith(ctx, tx, machineID, lead, origin, text, nil, false)
 }
@@ -91,12 +91,14 @@ func (s *Service) deliverMessageWith(ctx context.Context, tx *store.Tx, machineI
 			return DeliveredMessage{}, errActionStopping
 		}
 	}
-	held, err := s.messagesHeld(ctx, tx, lead.agentID)
+	// A message reaches an interactive agent as it reaches an ACP agent (rule 10). During a change
+	// of run mode the earlier writer closes, and the message waits for the change's end.
+	changing, err := modeChangeRuns(ctx, tx, lead.agentID)
 	if err != nil {
 		return DeliveredMessage{}, err
 	}
-	if held && lead.startID != nil {
-		return queueHeldMessage(ctx, tx, lead, origin, text, true)
+	if changing {
+		return DeliveredMessage{}, errModeChanging
 	}
 	if lead.state == "starting" {
 		return DeliveredMessage{}, errActionStarting
@@ -105,6 +107,13 @@ func (s *Service) deliverMessageWith(ctx context.Context, tx *store.Tx, machineI
 		return DeliveredMessage{}, errActionInternal
 	}
 	if lead.activeTurn == nil {
+		// The owner's message to an idle agent whose account is out of usage waits for the reset.
+		// Issue 134.
+		if held, err := s.idleOutOfUsage(ctx, tx, lead.agentID); err != nil {
+			return DeliveredMessage{}, err
+		} else if held {
+			return queueUsageMessage(ctx, tx, lead, origin, text)
+		}
 		return s.promptIdleAgent(ctx, tx, machineID, lead, origin, text, files)
 	}
 	return s.deliverWorkingMessage(ctx, tx, machineID, lead, origin, text, files, sendNow)

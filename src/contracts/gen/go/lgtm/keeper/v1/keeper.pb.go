@@ -679,6 +679,7 @@ type AgentCommand struct {
 	//	*AgentCommand_SetLevel
 	//	*AgentCommand_SetChoices
 	//	*AgentCommand_Compact
+	//	*AgentCommand_CloseWhenIdle
 	Command       isAgentCommand_Command `protobuf_oneof:"command"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -800,6 +801,15 @@ func (x *AgentCommand) GetCompact() *v1.Compact {
 	return nil
 }
 
+func (x *AgentCommand) GetCloseWhenIdle() *v1.CloseWhenIdle {
+	if x != nil {
+		if x, ok := x.Command.(*AgentCommand_CloseWhenIdle); ok {
+			return x.CloseWhenIdle
+		}
+	}
+	return nil
+}
+
 type isAgentCommand_Command interface {
 	isAgentCommand_Command()
 }
@@ -844,6 +854,11 @@ type AgentCommand_Compact struct {
 	Compact *v1.Compact `protobuf:"bytes,9,opt,name=compact,proto3,oneof"`
 }
 
+type AgentCommand_CloseWhenIdle struct {
+	// Close the interactive program at its next idle moment. The interactive parity design.
+	CloseWhenIdle *v1.CloseWhenIdle `protobuf:"bytes,10,opt,name=close_when_idle,json=closeWhenIdle,proto3,oneof"`
+}
+
 func (*AgentCommand_Prompt) isAgentCommand_Command() {}
 
 func (*AgentCommand_Steer) isAgentCommand_Command() {}
@@ -859,6 +874,8 @@ func (*AgentCommand_SetLevel) isAgentCommand_Command() {}
 func (*AgentCommand_SetChoices) isAgentCommand_Command() {}
 
 func (*AgentCommand_Compact) isAgentCommand_Command() {}
+
+func (*AgentCommand_CloseWhenIdle) isAgentCommand_Command() {}
 
 // CommandDone gives the outcome of a command that the keeper took, after the reports that the
 // command caused.
@@ -934,6 +951,7 @@ type Report struct {
 	//	*Report_AccountUsageObserved
 	//	*Report_ContextObserved
 	//	*Report_AgentTerminal
+	//	*Report_AgentIdleClose
 	Report isReport_Report `protobuf_oneof:"report"`
 	// For a text piece or a piece of a tool's output: the last frame of secrets of the attached client
 	// that the keeper had added when it screened the piece. Zero says that the keeper screened it
@@ -1069,6 +1087,15 @@ func (x *Report) GetAgentTerminal() *v1.AgentTerminalReport {
 	return nil
 }
 
+func (x *Report) GetAgentIdleClose() *v1.AgentIdleClose {
+	if x != nil {
+		if x, ok := x.Report.(*Report_AgentIdleClose); ok {
+			return x.AgentIdleClose
+		}
+	}
+	return nil
+}
+
 func (x *Report) GetSecretFrames() uint64 {
 	if x != nil {
 		return x.SecretFrames
@@ -1126,6 +1153,11 @@ type Report_AgentTerminal struct {
 	AgentTerminal *v1.AgentTerminalReport `protobuf:"bytes,11,opt,name=agent_terminal,json=agentTerminal,proto3,oneof"`
 }
 
+type Report_AgentIdleClose struct {
+	// The keeper's answer to CloseWhenIdle. The interactive parity design.
+	AgentIdleClose *v1.AgentIdleClose `protobuf:"bytes,12,opt,name=agent_idle_close,json=agentIdleClose,proto3,oneof"`
+}
+
 func (*Report_AgentStarted) isReport_Report() {}
 
 func (*Report_ThreadOutput) isReport_Report() {}
@@ -1143,6 +1175,8 @@ func (*Report_AccountUsageObserved) isReport_Report() {}
 func (*Report_ContextObserved) isReport_Report() {}
 
 func (*Report_AgentTerminal) isReport_Report() {}
+
+func (*Report_AgentIdleClose) isReport_Report() {}
 
 // ReportsTaken says that the client wrote every report through a sequence into its buffer.
 type ReportsTaken struct {
@@ -1981,7 +2015,7 @@ const file_lgtm_keeper_v1_keeper_proto_rawDesc = "" +
 	"command_id\x18\x01 \x01(\tR\tcommandId\x12;\n" +
 	"\aoutcome\x18\x02 \x01(\x0e2\x1c.lgtm.link.v1.CommandOutcomeH\x00R\aoutcome\x88\x01\x01B\n" +
 	"\n" +
-	"\b_outcome\"\xf9\x03\n" +
+	"\b_outcome\"\xc0\x04\n" +
 	"\fAgentCommand\x12\x1d\n" +
 	"\n" +
 	"command_id\x18\x01 \x01(\tR\tcommandId\x12.\n" +
@@ -1995,12 +2029,14 @@ const file_lgtm_keeper_v1_keeper_proto_rawDesc = "" +
 	"\tset_level\x18\a \x01(\v2\x16.lgtm.link.v1.SetLevelH\x00R\bsetLevel\x12;\n" +
 	"\vset_choices\x18\b \x01(\v2\x18.lgtm.link.v1.SetChoicesH\x00R\n" +
 	"setChoices\x121\n" +
-	"\acompact\x18\t \x01(\v2\x15.lgtm.link.v1.CompactH\x00R\acompactB\t\n" +
+	"\acompact\x18\t \x01(\v2\x15.lgtm.link.v1.CompactH\x00R\acompact\x12E\n" +
+	"\x0fclose_when_idle\x18\n" +
+	" \x01(\v2\x1b.lgtm.link.v1.CloseWhenIdleH\x00R\rcloseWhenIdleB\t\n" +
 	"\acommand\"d\n" +
 	"\vCommandDone\x12\x1d\n" +
 	"\n" +
 	"command_id\x18\x01 \x01(\tR\tcommandId\x126\n" +
-	"\aoutcome\x18\x02 \x01(\x0e2\x1c.lgtm.link.v1.CommandOutcomeR\aoutcome\"\xdf\x05\n" +
+	"\aoutcome\x18\x02 \x01(\x0e2\x1c.lgtm.link.v1.CommandOutcomeR\aoutcome\"\xa9\x06\n" +
 	"\x06Report\x12\x1a\n" +
 	"\bsequence\x18\x01 \x01(\x04R\bsequence\x12A\n" +
 	"\ragent_started\x18\x02 \x01(\v2\x1a.lgtm.link.v1.AgentStartedH\x00R\fagentStarted\x12A\n" +
@@ -2013,7 +2049,8 @@ const file_lgtm_keeper_v1_keeper_proto_rawDesc = "" +
 	"\x16account_usage_observed\x18\b \x01(\v2\".lgtm.link.v1.AccountUsageObservedH\x00R\x14accountUsageObserved\x12J\n" +
 	"\x10context_observed\x18\n" +
 	" \x01(\v2\x1d.lgtm.link.v1.ContextObservedH\x00R\x0fcontextObserved\x12J\n" +
-	"\x0eagent_terminal\x18\v \x01(\v2!.lgtm.link.v1.AgentTerminalReportH\x00R\ragentTerminal\x12#\n" +
+	"\x0eagent_terminal\x18\v \x01(\v2!.lgtm.link.v1.AgentTerminalReportH\x00R\ragentTerminal\x12H\n" +
+	"\x10agent_idle_close\x18\f \x01(\v2\x1c.lgtm.link.v1.AgentIdleCloseH\x00R\x0eagentIdleClose\x12#\n" +
 	"\rsecret_frames\x18\t \x01(\x04R\fsecretFramesB\b\n" +
 	"\x06report\"9\n" +
 	"\fReportsTaken\x12)\n" +
@@ -2103,19 +2140,21 @@ var file_lgtm_keeper_v1_keeper_proto_goTypes = []any{
 	(*v1.SetLevel)(nil),                     // 27: lgtm.link.v1.SetLevel
 	(*v1.SetChoices)(nil),                   // 28: lgtm.link.v1.SetChoices
 	(*v1.Compact)(nil),                      // 29: lgtm.link.v1.Compact
-	(*v1.AgentStarted)(nil),                 // 30: lgtm.link.v1.AgentStarted
-	(*v1.ThreadOutput)(nil),                 // 31: lgtm.link.v1.ThreadOutput
-	(*v1.TurnEnded)(nil),                    // 32: lgtm.link.v1.TurnEnded
-	(*v1.MessageDelivered)(nil),             // 33: lgtm.link.v1.MessageDelivered
-	(*v1.RequestAsked)(nil),                 // 34: lgtm.link.v1.RequestAsked
-	(*v1.RequestClosed)(nil),                // 35: lgtm.link.v1.RequestClosed
-	(*v1.AccountUsageObserved)(nil),         // 36: lgtm.link.v1.AccountUsageObserved
-	(*v1.ContextObserved)(nil),              // 37: lgtm.link.v1.ContextObserved
-	(*v1.AgentTerminalReport)(nil),          // 38: lgtm.link.v1.AgentTerminalReport
-	(*v1.CallToolRequest)(nil),              // 39: lgtm.link.v1.CallToolRequest
-	(*v1.CallToolResponse)(nil),             // 40: lgtm.link.v1.CallToolResponse
-	(*v1.GetStartInstructionsResponse)(nil), // 41: lgtm.link.v1.GetStartInstructionsResponse
-	(v1.AgentReportReason)(0),               // 42: lgtm.link.v1.AgentReportReason
+	(*v1.CloseWhenIdle)(nil),                // 30: lgtm.link.v1.CloseWhenIdle
+	(*v1.AgentStarted)(nil),                 // 31: lgtm.link.v1.AgentStarted
+	(*v1.ThreadOutput)(nil),                 // 32: lgtm.link.v1.ThreadOutput
+	(*v1.TurnEnded)(nil),                    // 33: lgtm.link.v1.TurnEnded
+	(*v1.MessageDelivered)(nil),             // 34: lgtm.link.v1.MessageDelivered
+	(*v1.RequestAsked)(nil),                 // 35: lgtm.link.v1.RequestAsked
+	(*v1.RequestClosed)(nil),                // 36: lgtm.link.v1.RequestClosed
+	(*v1.AccountUsageObserved)(nil),         // 37: lgtm.link.v1.AccountUsageObserved
+	(*v1.ContextObserved)(nil),              // 38: lgtm.link.v1.ContextObserved
+	(*v1.AgentTerminalReport)(nil),          // 39: lgtm.link.v1.AgentTerminalReport
+	(*v1.AgentIdleClose)(nil),               // 40: lgtm.link.v1.AgentIdleClose
+	(*v1.CallToolRequest)(nil),              // 41: lgtm.link.v1.CallToolRequest
+	(*v1.CallToolResponse)(nil),             // 42: lgtm.link.v1.CallToolResponse
+	(*v1.GetStartInstructionsResponse)(nil), // 43: lgtm.link.v1.GetStartInstructionsResponse
+	(v1.AgentReportReason)(0),               // 44: lgtm.link.v1.AgentReportReason
 }
 var file_lgtm_keeper_v1_keeper_proto_depIdxs = []int32{
 	1,  // 0: lgtm.keeper.v1.KeeperFrame.attach:type_name -> lgtm.keeper.v1.Attach
@@ -2146,27 +2185,29 @@ var file_lgtm_keeper_v1_keeper_proto_depIdxs = []int32{
 	27, // 25: lgtm.keeper.v1.AgentCommand.set_level:type_name -> lgtm.link.v1.SetLevel
 	28, // 26: lgtm.keeper.v1.AgentCommand.set_choices:type_name -> lgtm.link.v1.SetChoices
 	29, // 27: lgtm.keeper.v1.AgentCommand.compact:type_name -> lgtm.link.v1.Compact
-	21, // 28: lgtm.keeper.v1.CommandDone.outcome:type_name -> lgtm.link.v1.CommandOutcome
-	30, // 29: lgtm.keeper.v1.Report.agent_started:type_name -> lgtm.link.v1.AgentStarted
-	31, // 30: lgtm.keeper.v1.Report.thread_output:type_name -> lgtm.link.v1.ThreadOutput
-	32, // 31: lgtm.keeper.v1.Report.turn_ended:type_name -> lgtm.link.v1.TurnEnded
-	33, // 32: lgtm.keeper.v1.Report.message_delivered:type_name -> lgtm.link.v1.MessageDelivered
-	34, // 33: lgtm.keeper.v1.Report.request_asked:type_name -> lgtm.link.v1.RequestAsked
-	35, // 34: lgtm.keeper.v1.Report.request_closed:type_name -> lgtm.link.v1.RequestClosed
-	36, // 35: lgtm.keeper.v1.Report.account_usage_observed:type_name -> lgtm.link.v1.AccountUsageObserved
-	37, // 36: lgtm.keeper.v1.Report.context_observed:type_name -> lgtm.link.v1.ContextObserved
-	38, // 37: lgtm.keeper.v1.Report.agent_terminal:type_name -> lgtm.link.v1.AgentTerminalReport
-	39, // 38: lgtm.keeper.v1.ToolCall.request:type_name -> lgtm.link.v1.CallToolRequest
-	40, // 39: lgtm.keeper.v1.ToolAnswer.response:type_name -> lgtm.link.v1.CallToolResponse
-	10, // 40: lgtm.keeper.v1.ToolAnswer.unavailable:type_name -> lgtm.keeper.v1.ToolUnavailable
-	41, // 41: lgtm.keeper.v1.Instructions.response:type_name -> lgtm.link.v1.GetStartInstructionsResponse
-	13, // 42: lgtm.keeper.v1.Instructions.unavailable:type_name -> lgtm.keeper.v1.InstructionsUnavailable
-	42, // 43: lgtm.keeper.v1.GroupGone.reason:type_name -> lgtm.link.v1.AgentReportReason
-	44, // [44:44] is the sub-list for method output_type
-	44, // [44:44] is the sub-list for method input_type
-	44, // [44:44] is the sub-list for extension type_name
-	44, // [44:44] is the sub-list for extension extendee
-	0,  // [0:44] is the sub-list for field type_name
+	30, // 28: lgtm.keeper.v1.AgentCommand.close_when_idle:type_name -> lgtm.link.v1.CloseWhenIdle
+	21, // 29: lgtm.keeper.v1.CommandDone.outcome:type_name -> lgtm.link.v1.CommandOutcome
+	31, // 30: lgtm.keeper.v1.Report.agent_started:type_name -> lgtm.link.v1.AgentStarted
+	32, // 31: lgtm.keeper.v1.Report.thread_output:type_name -> lgtm.link.v1.ThreadOutput
+	33, // 32: lgtm.keeper.v1.Report.turn_ended:type_name -> lgtm.link.v1.TurnEnded
+	34, // 33: lgtm.keeper.v1.Report.message_delivered:type_name -> lgtm.link.v1.MessageDelivered
+	35, // 34: lgtm.keeper.v1.Report.request_asked:type_name -> lgtm.link.v1.RequestAsked
+	36, // 35: lgtm.keeper.v1.Report.request_closed:type_name -> lgtm.link.v1.RequestClosed
+	37, // 36: lgtm.keeper.v1.Report.account_usage_observed:type_name -> lgtm.link.v1.AccountUsageObserved
+	38, // 37: lgtm.keeper.v1.Report.context_observed:type_name -> lgtm.link.v1.ContextObserved
+	39, // 38: lgtm.keeper.v1.Report.agent_terminal:type_name -> lgtm.link.v1.AgentTerminalReport
+	40, // 39: lgtm.keeper.v1.Report.agent_idle_close:type_name -> lgtm.link.v1.AgentIdleClose
+	41, // 40: lgtm.keeper.v1.ToolCall.request:type_name -> lgtm.link.v1.CallToolRequest
+	42, // 41: lgtm.keeper.v1.ToolAnswer.response:type_name -> lgtm.link.v1.CallToolResponse
+	10, // 42: lgtm.keeper.v1.ToolAnswer.unavailable:type_name -> lgtm.keeper.v1.ToolUnavailable
+	43, // 43: lgtm.keeper.v1.Instructions.response:type_name -> lgtm.link.v1.GetStartInstructionsResponse
+	13, // 44: lgtm.keeper.v1.Instructions.unavailable:type_name -> lgtm.keeper.v1.InstructionsUnavailable
+	44, // 45: lgtm.keeper.v1.GroupGone.reason:type_name -> lgtm.link.v1.AgentReportReason
+	46, // [46:46] is the sub-list for method output_type
+	46, // [46:46] is the sub-list for method input_type
+	46, // [46:46] is the sub-list for extension type_name
+	46, // [46:46] is the sub-list for extension extendee
+	0,  // [0:46] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_keeper_v1_keeper_proto_init() }
@@ -2204,6 +2245,7 @@ func file_lgtm_keeper_v1_keeper_proto_init() {
 		(*AgentCommand_SetLevel)(nil),
 		(*AgentCommand_SetChoices)(nil),
 		(*AgentCommand_Compact)(nil),
+		(*AgentCommand_CloseWhenIdle)(nil),
 	}
 	file_lgtm_keeper_v1_keeper_proto_msgTypes[6].OneofWrappers = []any{
 		(*Report_AgentStarted)(nil),
@@ -2215,6 +2257,7 @@ func file_lgtm_keeper_v1_keeper_proto_init() {
 		(*Report_AccountUsageObserved)(nil),
 		(*Report_ContextObserved)(nil),
 		(*Report_AgentTerminal)(nil),
+		(*Report_AgentIdleClose)(nil),
 	}
 	file_lgtm_keeper_v1_keeper_proto_msgTypes[9].OneofWrappers = []any{
 		(*ToolAnswer_Response)(nil),

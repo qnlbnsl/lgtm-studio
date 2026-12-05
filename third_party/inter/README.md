@@ -26,3 +26,7 @@ to this folder, so the preview server can serve it.
 The production shell imports this same font from
 `packages/web/src/tokens.css`.
 Vite emits the unchanged font file into the production static assets.
+
+The website in `src/frontend/` serves it through
+`src/frontend/assets/public/fonts/inter`, a symbolic link to this folder.
+The built website therefore holds the font and `OFL.txt` in `fonts/inter/`.

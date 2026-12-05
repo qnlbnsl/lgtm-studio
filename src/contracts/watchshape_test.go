@@ -11,10 +11,9 @@ import (
 )
 
 // waitingForTheShape is the list of Watch calls that do not follow the shared shape yet.
-// The design moves them later, and the list must shrink when either one moves.
+// The design moves the call later, and the list must be empty when it moves.
 var waitingForTheShape = map[string]bool{
-	"lgtm.v1.MapService.WatchMap":          true,
-	"lgtm.v1.PreviewService.WatchPreviews": true,
+	"lgtm.v1.MapService.WatchMap": true,
 }
 
 // watchMethods returns every method of the package lgtm.v1 whose name starts with Watch.
@@ -106,6 +105,9 @@ func TestEveryWatchCallHasTheSharedShape(t *testing.T) {
 	if !checked["lgtm.v1.ClientService.WatchClients"] {
 		t.Errorf("lgtm.v1.ClientService.WatchClients was not among the methods checked: %v", checked)
 	}
+	if !checked["lgtm.v1.PreviewService.WatchPreviews"] {
+		t.Errorf("lgtm.v1.PreviewService.WatchPreviews was not among the methods checked: %v", checked)
+	}
 	if !checked["lgtm.v1.ProjectService.WatchRepositories"] {
 		t.Errorf("lgtm.v1.ProjectService.WatchRepositories was not among the methods checked: %v", checked)
 	}
@@ -117,15 +119,15 @@ func TestEveryWatchCallHasTheSharedShape(t *testing.T) {
 	}
 }
 
-// TestOnlyMapAndPreviewsWaitForTheShape holds the waiting list to exactly two calls (item 3).
-func TestOnlyMapAndPreviewsWaitForTheShape(t *testing.T) {
+// TestOnlyMapWaitsForTheShape holds the waiting list to exactly one call (item 3, and issue 1632 for the previews).
+func TestOnlyMapWaitsForTheShape(t *testing.T) {
 	var without []string
 	for _, m := range watchMethods() {
 		if m.Output().Oneofs().ByName("change") == nil {
 			without = append(without, string(m.FullName()))
 		}
 	}
-	want := "lgtm.v1.MapService.WatchMap lgtm.v1.PreviewService.WatchPreviews"
+	want := "lgtm.v1.MapService.WatchMap"
 	if got := strings.Join(without, " "); got != want {
 		t.Errorf("the Watch calls without a oneof change are %q, want exactly %q", got, want)
 	}

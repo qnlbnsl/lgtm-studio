@@ -2,7 +2,6 @@ package agents
 
 import (
 	"context"
-	"strconv"
 	"sync"
 
 	"github.com/jackc/pgx/v5"
@@ -13,11 +12,16 @@ import (
 
 // The hold of an out-of-usage account (issue 134). The owner ruled on 2026-11-25 that when one
 // agent hits a usage limit, the idle agents on the same account pause too. Once the account of an
-// agent's start is known to be out of usage until a reset, a message to the idle agent waits in
-// its queue instead of beginning a turn: the owner's message in the queue of waiting messages, a
-// notice or a wake in the queue of notices. A turn that ends while the account is out begins no
-// next turn from the queue. The agent sweep sends the first waiting message once the reset has
-// passed, and the queue of notices follows as it does after any turn.
+// agent's start is known to be out of usage until a reset, a message to the idle agent waits
+// instead of beginning a turn: the owner's message among the waiting messages, marked usage_held,
+// and a notice or a wake among the notices, because DeliverMessage refuses it with errUsageHeld,
+// which counts as a wait. A turn that ends while the account is out begins no next turn from the
+// waiting messages. The agent sweep sends the first waiting message once the reset has passed,
+// and the queue of notices follows as it does after any turn.
+
+// errUsageHeld refuses a turn of an idle agent whose account is out of usage. A notice or a wake
+// waits on it, and Compact names it.
+var errUsageHeld = store.NewDomainError("The agent's account is out of usage until its reset.")
 
 // OutOfUsageFunc reports whether the account that an agent's start was bound to is out of usage
 // now, for the agent's model. The app wires the Usage part in, so that this package does not
@@ -59,10 +63,35 @@ SELECT state = 'idle' AND active_turn IS NULL AND start_id IS NOT NULL FROM agen
 	return s.accountOutOfUsage(ctx, tx, agentID)
 }
 
-// usageWaitingAgents holds for an idle agent, aliased a, that the owner does not hold and that
+// queueUsageMessage stores the owner's message to an idle agent whose account is out of usage as
+// a waiting message of its own turn, which the release at the reset begins. At most
+// maxWaitingMessages wait.
+func queueUsageMessage(ctx context.Context, tx *store.Tx, lead actionLead, origin MessageOrigin, text string) (DeliveredMessage, error) {
+	var waiting int
+	if err := tx.QueryRow(ctx, "SELECT count(*) FROM agent_waiting_messages WHERE agent_id = $1", lead.agentID).Scan(&waiting); err != nil {
+		return DeliveredMessage{}, err
+	}
+	if waiting >= maxWaitingMessages {
+		return DeliveredMessage{}, errActionMessagesWaiting
+	}
+	var item, revision int64
+	if err := tx.QueryRow(ctx, `
+UPDATE agents SET last_item_number = last_item_number + 1, thread_revision = thread_revision + 1
+WHERE id = $1 RETURNING last_item_number, thread_revision`, lead.agentID).Scan(&item, &revision); err != nil {
+		return DeliveredMessage{}, err
+	}
+	if err := insertMessageItem(ctx, tx, lead.agentID, *lead.startID, item, item, revision, origin, text); err != nil {
+		return DeliveredMessage{}, err
+	}
+	_, err := tx.Exec(ctx, `
+INSERT INTO agent_waiting_messages (agent_id, item, start_id, usage_held) VALUES ($1, $2, $3, true)`,
+		lead.agentID, item, *lead.startID)
+	return DeliveredMessage{Turn: uint64(item), Item: uint64(item)}, err
+}
+
+// usageWaitingAgents holds for an idle agent, aliased a, whose run mode does not change and that
 // has a message of its current start that waits and was not sent.
-var usageWaitingAgents = `a.state = 'idle' AND a.active_turn IS NULL AND a.control = ` +
-	strconv.Itoa(int(controlAgent)) + `
+const usageWaitingAgents = `a.state = 'idle' AND a.active_turn IS NULL AND a.handoff_mode IS NULL
     AND EXISTS (SELECT FROM agent_waiting_messages w WHERE w.agent_id = a.id AND w.start_id = a.start_id AND NOT w.dispatched)`
 
 // releaseUsageHolds sends the first waiting message of each idle agent of the machine whose

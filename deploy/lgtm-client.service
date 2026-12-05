@@ -8,6 +8,7 @@ ExecStart=@LGTM_CLIENT_BIN@ run
 Environment=LGTM_CLIENT_STATE_DIR=@LGTM_CLIENT_STATE_DIR@
 Environment=PATH=@LGTM_CLIENT_PATH@
 Restart=on-failure
+RestartPreventExitStatus=78
 RestartSec=5
 TimeoutStopSec=10
 # A stop ends only the client. Each agent's keeper lives on, and the next client attaches to it.

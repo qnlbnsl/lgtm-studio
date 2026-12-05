@@ -32,8 +32,10 @@ const (
 // waitTextBytes is the most bytes of a wait's short text.
 const waitTextBytes = 256
 
-// RequestWait is the oldest open request of an agent, as the Requests part reads it.
+// RequestWait is an open request of an agent, as the Requests part reads it.
 type RequestWait struct {
+	// ID is the server's identifier of the request, which answer_worker names.
+	ID string
 	// Question is true for a question and false for a permission request.
 	Question bool
 	// Action is the action of a permission request, and unspecified for a question.
@@ -44,20 +46,23 @@ type RequestWait struct {
 	AskedAt time.Time
 	// Open is the number of the agent's open requests, at least 1.
 	Open int
-	// Answerer is who must answer the request. Until a lead can answer requests, it is the owner.
+	// Answerer is who may answer the request: the lead when the lead's own level would let it do the
+	// same action without asking, and the owner otherwise. The Requests part decides it.
 	Answerer linkv1.WorkerWaitAnswerer
 }
 
-// WaitingWorker is one waiting worker that a notice to its lead names.
+// WaitingWorker is one waiting worker that a notice to its lead names. Wait is the oldest of its
+// requests that the lead may answer, and Wait.Open counts those requests.
 type WaitingWorker struct {
 	ID, Name string
 	Role     webv1.AgentRole
 	Wait     RequestWait
 }
 
-// waitsOf reads the oldest open request of each agent, screened, through the Requests part. An
-// agent without an open request has no entry. Without the hook no agent waits.
-func (s *Service) waitsOf(ctx context.Context, q machines.Querier, agentIDs []string) (map[string]RequestWait, error) {
+// waitsOf reads the open requests of each agent, oldest first and screened, through the Requests
+// part. Each carries the count of the agent's open requests. An agent without an open request has
+// no entry. Without the hook no agent waits.
+func (s *Service) waitsOf(ctx context.Context, q machines.Querier, agentIDs []string) (map[string][]RequestWait, error) {
 	if s.requests.Waits == nil || len(agentIDs) == 0 {
 		return nil, nil
 	}
@@ -65,14 +70,39 @@ func (s *Service) waitsOf(ctx context.Context, q machines.Querier, agentIDs []st
 	if err != nil {
 		return nil, err
 	}
-	for id, wait := range waits {
-		wait.Text = waitText(wait.Text)
-		wait.Open = max(wait.Open, 1)
-		// Until a lead can answer a request, only the owner can (issue 1904).
-		wait.Answerer = linkv1.WorkerWaitAnswerer_WORKER_WAIT_ANSWERER_OWNER
-		waits[id] = wait
+	for id, open := range waits {
+		if len(open) == 0 {
+			delete(waits, id)
+			continue
+		}
+		for i := range open {
+			open[i].Text = waitText(open[i].Text)
+			open[i].Open = len(open)
+			if open[i].Answerer != linkv1.WorkerWaitAnswerer_WORKER_WAIT_ANSWERER_LEAD {
+				open[i].Answerer = linkv1.WorkerWaitAnswerer_WORKER_WAIT_ANSWERER_OWNER
+			}
+		}
 	}
 	return waits, nil
+}
+
+// leadWait is what a notice to the lead names of a waiting worker: the oldest of the requests
+// that the lead may answer, with their count. It returns false when the lead may answer none, so
+// that a request that only the owner can answer sends the lead no notice (issue 1904).
+func leadWait(open []RequestWait) (RequestWait, bool) {
+	var first RequestWait
+	count := 0
+	for _, wait := range open {
+		if wait.Answerer != linkv1.WorkerWaitAnswerer_WORKER_WAIT_ANSWERER_LEAD {
+			continue
+		}
+		if count == 0 {
+			first = wait
+		}
+		count++
+	}
+	first.Open = count
+	return first, count > 0
 }
 
 // withWaits adds the wait of each working worker.
@@ -88,8 +118,10 @@ func (s *Service) withWaits(ctx context.Context, q machines.Querier, workers []W
 		return err
 	}
 	for i := range workers {
-		if wait, ok := waits[workers[i].ID]; ok && workers[i].State == webv1.AgentState_AGENT_STATE_WORKING {
-			workers[i].Wait = &wait
+		if open, ok := waits[workers[i].ID]; ok && workers[i].State == webv1.AgentState_AGENT_STATE_WORKING {
+			oldest := open[0]
+			workers[i].Wait = &oldest
+			workers[i].Requests = open
 		}
 	}
 	return nil
@@ -193,7 +225,7 @@ func (s *Service) waitingWorkers(ctx context.Context, q machines.Querier, machin
 	}
 	byLead, leadMachines := map[string][]WaitingWorker{}, map[string]string{}
 	for _, candidate := range candidates {
-		wait, ok := waits[candidate.ID]
+		wait, ok := leadWait(waits[candidate.ID])
 		if !ok {
 			continue
 		}
@@ -229,7 +261,8 @@ SELECT DISTINCT l.machine_id FROM lead_wait_notices n JOIN agents l ON l.id = n.
 }
 
 // watchWaits tells each lead of the machine of its waiting workers together, on the schedule of
-// waitNoticeDue. A lead whose workers no longer wait ends its run of waits, and gets no notice.
+// waitNoticeDue. Only a request that the lead may answer counts. A lead whose workers no longer
+// wait for such a request ends its run of waits, and gets no notice.
 // The caller's write holds the machine's lock.
 func (s *Service) watchWaits(ctx context.Context, tx *store.Tx, machineID string, checkedAt time.Time) error {
 	byLead, _, err := s.waitingWorkers(ctx, tx, machineID)

@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"connectrpc.com/connect"
@@ -100,7 +101,8 @@ func (s *Service) CreateProject(ctx context.Context, req *connect.Request[webv1.
 		!validOptionalProjectText(msg.ModelId, maxProjectChoiceBytes) ||
 		!validOptionalProjectText(msg.EffortId, maxProjectChoiceBytes) ||
 		(msg.PermissionLevel != nil && !validProjectPermission(permission)) ||
-		!validProjectKindChoices(msg) || (msg.SignInId != nil && !leadSignInID.MatchString(msg.GetSignInId())) {
+		!validProjectKindChoices(msg) || (msg.SignInId != nil && !leadSignInID.MatchString(msg.GetSignInId())) ||
+		(msg.RunMode != nil && msg.GetRunMode() != webv1.RunMode_RUN_MODE_ACP && msg.GetRunMode() != webv1.RunMode_RUN_MODE_INTERACTIVE) {
 		return nil, projectError(connect.CodeInvalidArgument, "The identifier, turn, or agent choice is invalid.")
 	}
 	if msg.MergeTarget != nil && !validBranchName(*msg.MergeTarget) {
@@ -203,6 +205,10 @@ func createProjectReceipt(msg *webv1.CreateProjectRequest, key string) store.Req
 	if msg.SignInId != nil {
 		// A sign-in is never empty, so a request with one never shares a fingerprint with one without.
 		fields = append(fields, msg.GetSignInId())
+	}
+	if msg.RunMode != nil {
+		// A sign-in identifier never holds an equals sign, so the run mode never reads as one.
+		fields = append(fields, "run_mode="+strconv.FormatInt(int64(msg.GetRunMode()), 10))
 	}
 	var fingerprint []byte
 	for _, field := range fields {
@@ -410,7 +416,7 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
 		Id: leadID, ProjectId: id, ClientId: msg.ClientId, Name: leadName,
 		Role: webv1.AgentRole_AGENT_ROLE_PROJECT_LEAD, State: webv1.AgentState_AGENT_STATE_STARTING,
 		HoldsFolder: true, Harness: msg.Harness, ModelId: msg.ModelId, EffortId: msg.EffortId,
-		PermissionLevel: permission, Branch: branch, SignInId: msg.SignInId,
+		PermissionLevel: permission, Branch: branch, SignInId: msg.SignInId, RunMode: msg.GetRunMode(),
 	}
 	// CreateLead chooses the lead's sign-in and may give the lead its model for new agents.
 	if err := s.agents.CreateLead(ctx, tx, lead, msg.Goal); err != nil {
@@ -437,7 +443,7 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
 	if lead.GetRunMode() == webv1.RunMode_RUN_MODE_INTERACTIVE {
 		start.RunMode = linkv1.AgentRunMode_AGENT_RUN_MODE_INTERACTIVE
 		start.TerminalId = &lead.Id
-		start.WriterFence = lead.GetControlRevision()
+		start.WriterFence = 1
 	}
 	var instructions roles.Instructions
 	var plan roles.StartPlan
@@ -511,9 +517,53 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
 	return proto.Marshal(&webv1.CreateProjectResponse{ProjectId: id, LeadAgentId: leadID})
 }
 
+var projectGoalParagraphBreak = regexp.MustCompile(`\r?\n[\t ]*\r?\n`)
+
 func nameFromProjectGoal(goal string) string {
-	words := strings.Fields(goal)
-	return projectNameText(strings.Join(words[:min(6, len(words))], " "))
+	// A blank line ends the first sentence, as a sentence mark does.
+	goal = strings.TrimSpace(goal)
+	if at := projectGoalParagraphBreak.FindStringIndex(goal); at != nil {
+		goal = goal[:at[0]]
+	}
+	name := strings.Join(strings.Fields(goal), " ")
+	for i, r := range name {
+		if strings.ContainsRune(".!?。！？", r) &&
+			(r != '.' || i+1 == len(name) || name[i+1] == ' ') {
+			name = strings.TrimSpace(name[:i])
+			break
+		}
+	}
+	if name == "" {
+		return projectNameText(strings.Join(strings.Fields(goal), " "))
+	}
+	trimmed := name
+	for {
+		start := trimmed
+		for _, filler := range []string{
+			"please", "i would like to", "i'd like to", "we would like to", "we'd like to",
+			"i want to", "we want to", "i need to", "we need to",
+			"could you", "can you", "could we", "can we", "let's",
+		} {
+			if len(trimmed) > len(filler) && strings.EqualFold(trimmed[:len(filler)], filler) {
+				rest := trimmed[len(filler):]
+				if strings.ContainsRune(" ,", rune(rest[0])) {
+					trimmed = strings.TrimLeft(rest, " ,")
+					break
+				}
+			}
+		}
+		if trimmed == start || trimmed == "" {
+			break
+		}
+	}
+	if trimmed == "" {
+		trimmed = name
+	}
+	if trimmed != name {
+		first, size := utf8.DecodeRuneInString(trimmed)
+		trimmed = string(unicode.ToUpper(first)) + trimmed[size:]
+	}
+	return projectNameText(trimmed)
 }
 
 // projectNameText caps a project's name at 128 bytes, at a character boundary.

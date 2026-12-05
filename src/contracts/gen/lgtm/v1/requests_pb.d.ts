@@ -997,6 +997,20 @@ export declare type Question = Message<"lgtm.v1.Question"> & {
    * @generated from field: bool own_text = 5;
    */
   ownText: boolean;
+
+  /**
+   * The masked context leading to this question, when the agent gives it.
+   *
+   * @generated from field: optional string background = 6;
+   */
+  background?: string | undefined;
+
+  /**
+   * The masked consequences of the answer, when the agent gives them.
+   *
+   * @generated from field: optional string impact = 7;
+   */
+  impact?: string | undefined;
 };
 
 /**
@@ -1153,14 +1167,14 @@ export enum RequestOutcome {
   UNSPECIFIED = 0,
 
   /**
-   * The owner allowed it once.
+   * The owner, or a worker's lead, allowed it once. RequestAnswer.by names who.
    *
    * @generated from enum value: REQUEST_OUTCOME_ALLOWED = 1;
    */
   ALLOWED = 1,
 
   /**
-   * The owner denied it once.
+   * The owner, or a worker's lead, denied it once. RequestAnswer.by names who.
    *
    * @generated from enum value: REQUEST_OUTCOME_DENIED = 2;
    */
@@ -1280,6 +1294,13 @@ export enum RequestAnswerer {
    * @generated from enum value: REQUEST_ANSWERER_LEVEL = 3;
    */
   LEVEL = 3,
+
+  /**
+   * The lead that started the worker answered, once, within the lead's own level. Issue 1904.
+   *
+   * @generated from enum value: REQUEST_ANSWERER_LEAD = 4;
+   */
+  LEAD = 4,
 }
 
 /**

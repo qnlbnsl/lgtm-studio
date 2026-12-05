@@ -158,6 +158,10 @@ type keeper struct {
 	ctx      context.Context
 	stop     context.CancelFunc
 
+	// gitIdentity is the Git association of the checkout that the client's start saw, from the
+	// prepared record. The release of the keeper's runner requires it (issue 1783).
+	gitIdentity *folders.GitIdentity
+
 	mu          sync.Mutex
 	conn        *keeperConn
 	reports     []*keeperv1.Report
@@ -271,7 +275,7 @@ func openKeeper(handoff keeperHandoff, lease, dir *os.File) (*keeper, error) {
 	ctx, stop := context.WithCancel(context.Background())
 	k := &keeper{
 		handoff: handoff, request: request, secret: secret, program: programSHA256(),
-		listener: listener, socket: socket, lease: lease, checkout: dir, ctx: ctx, stop: stop,
+		listener: listener, socket: socket, lease: lease, checkout: dir, gitIdentity: record.GitIdentity, ctx: ctx, stop: stop,
 		space: make(chan struct{}), byCommand: make(map[string]*keeperv1.TakenCommand),
 		tools: make(map[string]*keeperWait[*keeperv1.ToolAnswer]), changed: make(chan struct{}, 1),
 		requests: record.Requests,
@@ -348,9 +352,8 @@ func (k *keeper) run() int {
 		Logger:      logger,
 		toolsSocket: filepath.Join(k.handoff.SocketDir, keeperToolsSocketName), requestsBefore: k.requests,
 		attachmentsRoot: k.handoff.Attachments, terminalRecords: k.handoff.TerminalRecords,
-		keeperCheckout: &folders.Reserved{
-			Dir: k.checkout, Path: k.handoff.Checkout, Branch: k.handoff.Branch, Unborn: k.handoff.Unborn,
-		},
+		keeperCheckout: folders.ReopenReserved(k.checkout, k.handoff.Checkout, k.handoff.Branch, k.handoff.Unborn,
+			k.gitIdentity, true),
 	})
 	if err != nil {
 		logger.Warn("Keeper could not prepare the agent runner", "cause", err)
@@ -933,6 +936,8 @@ func (k *keeper) command(command *keeperv1.AgentCommand) {
 		cmd.Action = &linkv1.Command_SetChoices{SetChoices: c.SetChoices}
 	case *keeperv1.AgentCommand_Compact:
 		cmd.Action = &linkv1.Command_Compact{Compact: c.Compact}
+	case *keeperv1.AgentCommand_CloseWhenIdle:
+		cmd.Action = &linkv1.Command_CloseWhenIdle{CloseWhenIdle: c.CloseWhenIdle}
 	}
 	run, err := k.inner.Admit(cmd, nil)
 	if err != nil || run == nil {

@@ -35,6 +35,7 @@ func TestClaudeNativeToolServer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	plan.hook = testHookCommand
 	if err := prepareClaudeNative(plan); err != nil {
 		t.Fatal(err)
 	}
@@ -81,6 +82,9 @@ func TestClaudeNativeToolServer(t *testing.T) {
 	without := base
 	without.Tools = nil
 	plan, err = planNative(without, interactiveRequest(), t.TempDir(), "")
+	if err == nil {
+		plan.hook = testHookCommand
+	}
 	if err != nil || prepareClaudeNative(plan) != nil {
 		t.Fatal(err)
 	}

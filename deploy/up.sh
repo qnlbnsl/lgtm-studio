@@ -19,14 +19,6 @@ prepare_website_start() {
     local digest
     digest=$(sha256sum <"$LGTM_WEBSITE_ADMIN_FILE") || return 1
     export LGTM_WEBSITE_ADMIN_DIGEST=${digest%% *}
-    if [[ -n $compose_snapshot ]]; then
-        cat >"$settings/website-admin.yaml" <<YAML
-services:
-  server:
-    environment:
-      LGTM_WEBSITE_ADMIN_DIGEST: "$LGTM_WEBSITE_ADMIN_DIGEST"
-YAML
-    fi
 }
 
 website_start_credential() {
@@ -41,20 +33,8 @@ website_start_admin() {
 
 start_website_relay() {
     local port=$1
-    if [[ -n $compose_snapshot ]]; then
-        # The resolved Compose model no longer interpolates ports from the environment.
-        cat >"$settings/website-port.yaml" <<YAML
-services:
-  website-port:
-    ports: !override
-      - "127.0.0.1:$port:8080"
-YAML
-        docker compose -f "$compose_snapshot" -f "$settings/website-port.yaml" --profile '*' \
-            up -d --wait --wait-timeout 45 --no-deps --no-build website-port
-    else
-        LGTM_WEBSITE_PUBLISHED_PORT=$port compose --profile website-port \
-            up -d --wait --wait-timeout 45 --no-deps --no-build website-port
-    fi
+    LGTM_WEBSITE_PUBLISHED_PORT=$port compose --profile website-port \
+        up -d --wait --wait-timeout 45 --no-deps --no-build website-port
 }
 
 start_effective_website() {
@@ -137,6 +117,28 @@ while (($#)); do
 done
 
 here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+reject_override() {
+    printf 'The launcher does not support this %s override.\n' "$1" >&2
+    exit 2
+}
+
+if [[ -n ${COMPOSE_FILE:-} && $COMPOSE_FILE != "$here/compose.yaml" ]]; then
+    reject_override COMPOSE_FILE
+fi
+if [[ -n ${COMPOSE_PROFILES:-} ]]; then
+    reject_override COMPOSE_PROFILES
+fi
+
+settings_source=${COMPOSE_ENV_FILES:-}
+if [[ -n $settings_source ]]; then
+    [[ $settings_source != *,* && -f $settings_source ]] || reject_override COMPOSE_ENV_FILES
+else
+    case ${COMPOSE_DISABLE_ENV_FILE:-} in
+        1|t|T|true|TRUE|True) ;;
+        *) if [[ -e $here/.env || -L $here/.env ]]; then settings_source=$here/.env; fi ;;
+    esac
+fi
+
 state=${LGTM_STACK_STATE_DIR:-"$here/.state"}
 if [[ $state != /* ]]; then
     printf '%s\n' 'LGTM_STACK_STATE_DIR must be absolute.' >&2
@@ -152,61 +154,30 @@ elif ! command -v jq >/dev/null 2>&1; then
     exit 1
 fi
 
-# With -f, Compose reads deploy/.env and takes the project name from it, whatever folder the
-# launcher runs from. A list of files in COMPOSE_FILE replaces -f, so a test's overrides reach
-# every call.
 compose() {
-    if [[ -n $compose_snapshot ]]; then
-        local -a model=(-f "$compose_snapshot")
-        if [[ -f $settings/website-admin.yaml ]]; then
-            model+=(-f "$settings/website-admin.yaml")
-        fi
-        docker compose "${model[@]}" --profile '*' "$@"
-    elif [[ -n ${COMPOSE_FILE:-} ]]; then
-        docker compose "$@"
-    else
-        docker compose -f "$here/compose.yaml" "$@"
-    fi
+    docker compose -f "$here/compose.yaml" "$@"
 }
 
 # The settings can change while the launcher waits for the lock. The launcher
 # and stack-prepare.sh share one private copy until the launcher exits.
 settings_copy() {
-    local -a files
-    local file n=0 list=''
-    if [[ -n ${COMPOSE_ENV_FILES:-} ]]; then
-        IFS=, read -r -a files <<<"$COMPOSE_ENV_FILES"
+    local override
+    if [[ -n $settings_source ]]; then
+        [[ -f $settings_source ]] || return 1
+        # A file replaced with a pipe after the type check must not block startup.
+        dd if="$settings_source" iflag=nonblock status=none >"$settings/env" 2>/dev/null || return 1
     else
-        case ${COMPOSE_DISABLE_ENV_FILE:-} in
-            1|t|T|true|TRUE|True) files=() ;;
-            *) files=()
-               [[ ! -e $here/.env || -d $here/.env ]] || files+=("$here/.env") ;;
-        esac
+        : >"$settings/env" || return 1
     fi
-    : >"$settings/0" || return 1
-    list=$settings/0
-    for file in "${files[@]}"; do
-        n=$((n + 1))
-        cat -- "$file" >"$settings/$n" 2>/dev/null || return 1
-        list=$list,$settings/$n
+    for override in COMPOSE_FILE COMPOSE_ENV_FILES COMPOSE_PROFILES; do
+        if grep -Eq "^[[:blank:]]*(export[[:blank:]]+)?$override[[:blank:]]*([=:]|$)" "$settings/env"; then
+            reject_override "$override"
+        fi
     done
-    export COMPOSE_ENV_FILES=$list
+    export COMPOSE_ENV_FILES=$settings/env COMPOSE_PROFILES=''
 }
 
-# With COMPOSE_FILE and no explicit settings list, Compose can read both the
-# working folder and project settings. Save the model it resolves with those
-# defaults, including setup services for the later profile-specific calls.
 preflight() {
-    if [[ -n ${COMPOSE_FILE:-} && -z ${COMPOSE_ENV_FILES:-} ]]; then
-        state=$(realpath -m -- "$state") || return 1
-        export LGTM_STACK_STATE_DIR=$state
-        compose --profile setup --profile website-port config >"$settings/compose.yaml" || return 1
-        compose_snapshot=$settings/compose.yaml
-        : >"$settings/0" || return 1
-        export COMPOSE_ENV_FILES=$settings/0
-    else
-        settings_copy || return 1
-    fi
     compose config --quiet || return 1
     if ((!until_vault)); then
         # Compose resolves the port defaults, settings files and shell overrides.
@@ -224,7 +195,6 @@ preflight() {
 }
 
 settings=''
-compose_snapshot=''
 web_ports_equal=false
 website_published_port=''
 web_root_temp=''
@@ -250,7 +220,7 @@ trap 'exit 143' TERM
 settings=$(mktemp -d)
 
 # Compose's own message for a malformed settings file can print the password, so it is discarded.
-if ! preflight >/dev/null 2>&1; then
+if ! settings_copy || ! preflight >/dev/null 2>&1; then
     printf '%s\n' 'the settings cannot be read; check the quoting in deploy/.env' >&2
     exit 2
 fi
@@ -297,7 +267,7 @@ wait_healthy() {
 }
 
 prepare() {
-    LGTM_STACK_COMPOSE_SNAPSHOT=$compose_snapshot "$here/stack-prepare.sh" "$1"
+    "$here/stack-prepare.sh" "$1"
 }
 
 prepare_database() {

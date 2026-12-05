@@ -296,7 +296,7 @@ UPDATE thread_items SET delivery = 'began_turn' WHERE agent_id = $1 AND number =
 // noticeWaits reports whether DeliverMessage refused a notice only for now. Each of these
 // refusals comes before DeliverMessage writes anything, so the write continues.
 func noticeWaits(err error) bool {
-	for _, wait := range []error{errActionEnded, errActionStopping, errActionStarting, errActionMessagesWaiting, errActionInternal, errControlBusy} {
+	for _, wait := range []error{errActionEnded, errActionStopping, errActionStarting, errActionMessagesWaiting, errActionInternal, errModeChanging, errUsageHeld} {
 		if errors.Is(err, wait) {
 			return true
 		}

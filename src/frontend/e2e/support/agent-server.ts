@@ -63,7 +63,7 @@ export async function serveAgentProbe(entry: string, plugins: Plugin[] = []): Pr
       envDir: false,
       cacheDir: join(directory, 'vite-cache'),
       define: { 'import.meta.env.VITE_LGTM_SERVER': '""' },
-      resolve: { alias: { '@mock': resolve(frontend, '../../design/mock') } },
+      publicDir: resolve(frontend, 'assets/public'),
       plugins: [
         preact(),
         ...plugins,

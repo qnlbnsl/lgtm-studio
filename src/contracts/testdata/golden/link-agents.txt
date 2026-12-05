@@ -49,6 +49,7 @@ message lgtm.link.v1.CancelTurn
 message lgtm.link.v1.StopAgent
   1 agent_id string
   2 start_id string
+  3 keep_checkout bool
 message lgtm.link.v1.DescribeHarness
   1 harness string
   2 sign_in_id string optional
@@ -208,6 +209,19 @@ enum lgtm.link.v1.AgentRunMode
   0 AGENT_RUN_MODE_UNSPECIFIED
   1 AGENT_RUN_MODE_ACP
   2 AGENT_RUN_MODE_INTERACTIVE
+message lgtm.link.v1.CloseWhenIdle
+  1 agent_id string
+  2 start_id string
+message lgtm.link.v1.AgentIdleClose
+  1 agent_id string
+  2 start_id string
+  3 run_id string
+  4 writer_fence uint64
+  5 outcome lgtm.link.v1.IdleCloseOutcome
+enum lgtm.link.v1.IdleCloseOutcome
+  0 IDLE_CLOSE_OUTCOME_UNSPECIFIED
+  1 IDLE_CLOSE_OUTCOME_CLOSING
+  2 IDLE_CLOSE_OUTCOME_NOT_IDLE
 enum lgtm.link.v1.AgentTerminalState
   0 AGENT_TERMINAL_STATE_UNSPECIFIED
   1 AGENT_TERMINAL_STATE_READY

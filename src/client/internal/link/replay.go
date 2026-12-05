@@ -468,6 +468,8 @@ func validAgentReport(event *linkv1.Event) bool {
 			validCommandID(terminal.GetTerminalId()) && terminal.GetWriterFence() != 0 && terminal.GetWriterFence() <= 1<<63-1 &&
 			terminal.GetState() >= linkv1.AgentTerminalState_AGENT_TERMINAL_STATE_READY &&
 			terminal.GetState() <= linkv1.AgentTerminalState_AGENT_TERMINAL_STATE_EXITED
+	case *linkv1.Event_AgentIdleClose:
+		return report != nil && validAgentIdleClose(report.AgentIdleClose)
 	case *linkv1.Event_MessageDelivered:
 		if report == nil {
 			return false

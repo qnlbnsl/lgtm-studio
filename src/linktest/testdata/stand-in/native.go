@@ -20,7 +20,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -84,18 +83,15 @@ func playNative(dir string, args []string, input io.Reader, output io.Writer) er
 		len(settings.Hooks["SessionStart"]) != 1 || len(settings.Hooks["SessionStart"][0].Hooks) != 1 {
 		return errors.New("The native program needs a session and its hooks.")
 	}
-	command := settings.Hooks["SessionStart"][0].Hooks[0].Command
+	// Each event runs its own hook (native_hooks.go).
+	hooks := newNativeHookSet(dir, nativeFlag(args, "--settings"), session)
 	hook := func(event string, extra map[string]string) error {
-		record := map[string]string{"hook_event_name": event, "session_id": session}
+		values := make(map[string]any, len(extra))
 		for key, value := range extra {
-			record[key] = value
+			values[key] = value
 		}
-		data, _ := json.Marshal(record)
-		run := exec.Command("/bin/sh", "-c", command)
-		run.Stdin = strings.NewReader(string(data))
-		// The hook command runs cat, which the fixture's search path does not hold.
-		run.Env = append(os.Environ(), "PATH="+os.Getenv("PATH")+string(os.PathListSeparator)+"/usr/bin:/bin")
-		return run.Run()
+		_, err := hooks.run(event, values)
+		return err
 	}
 
 	record := nativeRecord{Args: args, Servers: []string{}, Tools: []string{}, Prompts: []string{}, Allowed: nativeFlag(args, "--allowedTools")}
@@ -133,13 +129,15 @@ func playNative(dir string, args []string, input io.Reader, output io.Writer) er
 			_ = hook("UserPromptSubmit", map[string]string{"prompt": text})
 			record.Prompts = append(record.Prompts, text)
 			write()
+			nativeModeTurn(dir, session, clients["lgtm"], text)
 			if client := clients["lgtm"]; client != nil && !called && slices.Contains(record.Tools, "list_workers") {
 				called = true
 				record.Call = nativeCallTool(client, "list_workers")
 				write()
 			}
+			hooks.tools(text)
 			fmt.Fprint(output, "answer to "+text+"\r\n> ")
-			_ = hook("Stop", nil)
+			hooks.stop()
 		}
 		if err != nil {
 			return nil

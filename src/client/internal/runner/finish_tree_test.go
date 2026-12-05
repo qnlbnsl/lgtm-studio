@@ -1,0 +1,62 @@
+package runner
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// TestFinishTreeOnlyForTheHead is issue 1173: the client names the tree of a finish's commit only
+// when the commit is the head of the worker's checkout. A commit that the checkout holds but that
+// is not its head gets no tree, so the server's gate refuses the finish, even when that older tree
+// passed its tests.
+func TestFinishTreeOnlyForTheHead(t *testing.T) {
+	root := t.TempDir()
+	git := func(args ...string) string {
+		t.Helper()
+		cmd := exec.CommandContext(t.Context(), "git", args...)
+		cmd.Dir = root
+		cmd.Env = []string{
+			"PATH=" + os.Getenv("PATH"), "HOME=" + root, "XDG_CONFIG_HOME=" + root, "GIT_CONFIG_NOSYSTEM=1",
+			"GIT_CONFIG_GLOBAL=" + os.DevNull, "GIT_CONFIG_SYSTEM=" + os.DevNull,
+			"GIT_AUTHOR_NAME=Fixture", "GIT_AUTHOR_EMAIL=fixture@example.invalid",
+			"GIT_COMMITTER_NAME=Fixture", "GIT_COMMITTER_EMAIL=fixture@example.invalid",
+		}
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatalf("the fixture Git command %q failed: %v", args, err)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	commit := func(name string) string {
+		t.Helper()
+		if os.WriteFile(filepath.Join(root, name), []byte(name+"\n"), 0o600) != nil {
+			t.Fatal("could not write the fixture file")
+		}
+		git("add", "--all")
+		git("commit", "--quiet", "--no-gpg-sign", "-m", name)
+		return git("rev-parse", "HEAD")
+	}
+	git("init", "--quiet", "--template=", "--initial-branch=main")
+	tested := commit("tested.txt")
+	head := commit("later.txt")
+
+	if tree := finishTree(t.Context(), root, head); tree == nil || *tree != git("rev-parse", head+"^{tree}") {
+		t.Fatalf("the head's finish named the tree %v, want the head's tree", tree)
+	}
+	if tree := finishTree(t.Context(), root, tested); tree != nil {
+		t.Fatalf("a commit below the head named the tree %s; only the head of the checkout names one", *tree)
+	}
+	git("checkout", "--quiet", "--detach", tested)
+	if tree := finishTree(t.Context(), root, tested); tree == nil {
+		t.Fatal("the commit that the checkout holds as its detached head named no tree")
+	}
+	if tree := finishTree(t.Context(), root, head); tree != nil {
+		t.Fatalf("a commit that is no longer the head named the tree %s", *tree)
+	}
+	if tree := finishTree(t.Context(), root, ""); tree != nil {
+		t.Fatal("a finish without a commit named a tree")
+	}
+}

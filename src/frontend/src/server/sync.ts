@@ -7,7 +7,7 @@ import { timestampMs } from '@bufbuild/protobuf/wkt';
 import { AgentService } from '@lgtm/api/agents';
 import { ClientState, FailedClientRequestKind, type Client, type WatchClientsResponse } from '@lgtm/api/clients';
 import { MapState } from '@lgtm/api/map';
-import { PreviewState } from '@lgtm/api/preview';
+import { PreviewState, type Preview } from '@lgtm/api/preview';
 import { ProjectService, WatchProjectsResponseSchema, type Project as ProjectRecord, type WatchProjectsResponse } from '@lgtm/api/projects';
 import { SignInResult } from '@lgtm/api/session';
 import { SettingsService } from '@lgtm/api/settings';
@@ -209,7 +209,6 @@ function stopWatching(): void {
   stopRequestRecords = undefined;
   stopWorkRecords();
   projectRecords = new Map();
-  removedMachines = new Map();
   projectKeys.clear();
   controller?.abort();
   controller = null;
@@ -275,19 +274,8 @@ export function waitForRetry(signal: AbortSignal, delay?: number): Promise<void>
   });
 }
 
-// The names of the machines that left the machine watch in this session. A project keeps its machine after the
-// removal, and its row shows the name muted (owner, 2026-11-28). A fresh visit has no name for a removed machine,
-// because no record of the server keeps it.
-let removedMachines = new Map<string, string>();
-
-/** The name of a machine that the server removed while this session watched it. */
-export function removedMachineName(id: string): string | undefined {
-  return removedMachines.get(id);
-}
-
 function applyClientChange(s: State, frame: WatchClientsResponse): void {
   const { change } = frame;
-  const before = s.machines;
   if (change.case === 'all') {
     s.machines = change.value.clients.filter((c) => !waits(c)).map((c) => toMachine(c, s.server.repositoryMode));
     s.joining = change.value.clients.filter(waits).map(toJoining);
@@ -301,10 +289,6 @@ function applyClientChange(s: State, frame: WatchClientsResponse): void {
     s.machines = s.machines.filter((m) => m.id !== change.value);
     s.joining = s.joining.filter((j) => j.id !== change.value);
   }
-  for (const machine of before) {
-    if (!s.machines.some((m) => m.id === machine.id)) removedMachines.set(machine.id, machine.name);
-  }
-  for (const machine of s.machines) removedMachines.delete(machine.id);
   if (s.server.agentMode) applyAgentMachineChange(s, frame);
 }
 
@@ -748,10 +732,16 @@ export function watchPreviews(projectId: string, onChange: (list: PreviewView[])
   const signal = AbortSignal.any([scope.signal, stop.signal]);
   void (async () => {
     while (!signal.aborted) {
+      let list: Map<string, Preview> | undefined;
       try {
-        for await (const { previews } of scope.clients.previews.watchPreviews(place(projectId), { signal })) {
+        for await (const { change } of scope.clients.previews.watchPreviews(place(projectId), { signal })) {
           if (signal.aborted) return;
-          onChange(previews.map((p) => ({
+          if (change.case === 'all') list = new Map(change.value.previews.map((p) => [p.id, p]));
+          else if (!list) continue;
+          else if (change.case === 'saved') list.set(change.value.id, change.value);
+          else if (change.case === 'removedId') list.delete(change.value);
+          else continue;
+          onChange([...list.values()].map((p) => ({
             id: p.id, name: p.name, command: p.command, port: p.port, machine: p.clientName, machineId: p.clientId, branch: p.branch,
             state: PREVIEW_STATES[p.state] ?? 'stopped', error: p.error, startedAt: p.startedAt ? timestampMs(p.startedAt) : 0,
           })));
@@ -767,16 +757,16 @@ export function watchPreviews(projectId: string, onChange: (list: PreviewView[])
 }
 export const startPreview = (id: string) => api().previews.startPreview({ id }).then(() => {});
 export const stopPreview = (id: string) => api().previews.stopPreview({ id }).then(() => {});
-export async function openPreview(id: string): Promise<PreviewFrame> {
-  const scope = captureSession();
-  if (!scope) throw new Error('The website has no server yet.');
+export async function openPreview(scope: SessionScope, id: string): Promise<PreviewFrame> {
+  scope.signal.throwIfAborted();
   const { frame } = await scope.clients.previews.openPreview({ id }, { signal: scope.signal });
   scope.signal.throwIfAborted();
   if (!frame) throw new Error('The server gave no address for the preview.');
   return { id: frame.id, url: onServer(frame.url, scope.url), expiresAt: frame.expiresAt ? timestampMs(frame.expiresAt) : 0 };
 }
-export async function releasePreview(id: string): Promise<void> {
-  try { await captureSession()?.clients.previews.releasePreview({ id }); } catch { /* The frame can expire on the server. */ }
+export async function releasePreview(scope: SessionScope, id: string): Promise<void> {
+  if (!scope.isCurrent()) return;
+  try { await scope.clients.previews.releasePreview({ id }, { signal: scope.signal }); } catch { /* The frame can expire on the server. */ }
 }
 /** Adds a preview when `id` is empty, and changes one otherwise. */
 export const savePreview = (p: { id?: string; projectId: string; name: string; command: string; port: number; machineId?: string }) =>

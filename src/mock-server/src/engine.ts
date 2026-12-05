@@ -10,7 +10,7 @@ import { timestampFromMs, timestampMs } from '@bufbuild/protobuf/wkt';
 import { Code, ConnectError, type ConnectRouter, type HandlerContext } from '@connectrpc/connect';
 import { ClientSchema, ClientService, ClientState, FailedClientRequestKind, type Client } from '@lgtm/api/clients';
 import { MapService, MapState, type CodebaseMap } from '@lgtm/api/map';
-import { PreviewService, PreviewState, type Preview } from '@lgtm/api/preview';
+import { PreviewService, PreviewState, type Preview, type WatchPreviewsResponse } from '@lgtm/api/preview';
 import { SessionService, SignInResult } from '@lgtm/api/session';
 import { PLACEHOLDER_FACTS, PLACEHOLDER_MAP, PLACEHOLDER_PRODUCT, sampleClients, sampleJoiner, samplePreviews } from './sample.ts';
 
@@ -113,12 +113,18 @@ export function createEngine(options: EngineOptions = {}) {
   // ---- the running product ---------------------------------------------------------
   // The sample has two previews for every project: one that runs, and one that is stopped.
   const previews = new Map<string, Preview[]>();
-  const previewWatchers = new Map<string, Set<(list: Preview[]) => void>>();
+  type PreviewChange = WatchPreviewsResponse['change'];
+  const previewWatchers = new Map<string, Set<(message: Pick<WatchPreviewsResponse, 'change' | 'position'>) => void>>();
+  let previewPosition = 0n;
   const previewsOf = (projectId: string): Preview[] => {
     if (!previews.has(projectId)) previews.set(projectId, samplePreviews(projectId, Date.now()));
     return previews.get(projectId)!;
   };
-  const tellPreviews = (projectId: string) => { for (const w of previewWatchers.get(projectId) ?? []) w(previewsOf(projectId).map((p) => ({ ...p }))); };
+  const tellPreviews = (projectId: string, change: PreviewChange) => {
+    const position = { $typeName: 'lgtm.v1.FeedPosition' as const, value: ++previewPosition };
+    for (const w of previewWatchers.get(projectId) ?? []) w({ change, position });
+  };
+  const previewSaved = (p: Preview) => tellPreviews(placeOf(p), { case: 'saved', value: { ...p } });
   const needPreview = (previewId: string): Preview => {
     for (const list of previews.values()) { const p = list.find((x) => x.id === previewId); if (p) return p; }
     throw new ConnectError(`No preview has the id "${previewId}".`, Code.NotFound);
@@ -339,16 +345,19 @@ export function createEngine(options: EngineOptions = {}) {
     router.service(PreviewService, {
       async *watchPreviews(req, ctx) {
         needSession(ctx);
-        const queue: Preview[][] = [previewsOf(placeOf(req)).map((p) => ({ ...p }))];
+        const queue: Pick<WatchPreviewsResponse, 'change' | 'position'>[] = [{
+          change: { case: 'all', value: { $typeName: 'lgtm.v1.PreviewList', previews: previewsOf(placeOf(req)).map((p) => ({ ...p })) } },
+          position: { $typeName: 'lgtm.v1.FeedPosition', value: previewPosition },
+        }];
         let wake = () => {};
-        const push = (list: Preview[]) => { queue.push(list); wake(); };
+        const push = (message: typeof queue[number]) => { queue.push(message); wake(); };
         const stop = () => wake();
         const set = previewWatchers.get(placeOf(req)) ?? new Set();
         previewWatchers.set(placeOf(req), set); set.add(push);
         ctx.signal.addEventListener('abort', stop);
         try {
           while (!ctx.signal.aborted) {
-            while (queue.length) yield { previews: queue.shift()! };
+            while (queue.length) yield queue.shift()!;
             await new Promise<void>((resolve) => { wake = resolve; if (queue.length || ctx.signal.aborted) resolve(); });
           }
         } finally {
@@ -360,9 +369,9 @@ export function createEngine(options: EngineOptions = {}) {
         needSession(ctx);
         const p = needPreview(req.id);
         if (p.state === PreviewState.RUNNING || p.state === PreviewState.STARTING) return {};
-        p.state = PreviewState.STARTING; p.error = ''; tellPreviews(placeOf(p));
+        p.state = PreviewState.STARTING; p.error = ''; previewSaved(p);
         // The sample runs no command. The preview "runs" a moment later.
-        later(2500, () => { if (p.state !== PreviewState.STARTING) return; p.state = PreviewState.RUNNING; p.startedAt = timestampFromMs(Date.now()); tellPreviews(placeOf(p)); });
+        later(2500, () => { if (p.state !== PreviewState.STARTING) return; p.state = PreviewState.RUNNING; p.startedAt = timestampFromMs(Date.now()); previewSaved(p); });
         return {};
       },
       stopPreview(req, ctx) {
@@ -370,7 +379,7 @@ export function createEngine(options: EngineOptions = {}) {
         const p = needPreview(req.id);
         p.state = PreviewState.STOPPED; p.error = ''; delete p.startedAt;
         for (const [frameId, f] of frames) if (f.preview === p.id) frames.delete(frameId);
-        tellPreviews(placeOf(p));
+        previewSaved(p);
         return {};
       },
       openPreview(req, ctx) {
@@ -405,12 +414,12 @@ export function createEngine(options: EngineOptions = {}) {
           if (machine) { old.clientId = machine.id; old.clientName = machine.name; }
           // The command that runs is the old one, so the preview stops and its addresses end.
           if (moved && old.state !== PreviewState.STOPPED) { old.state = PreviewState.STOPPED; old.error = ''; delete old.startedAt; for (const [frameId, f] of frames) if (f.preview === old.id) frames.delete(frameId); }
-          tellPreviews(projectId);
+          previewSaved(old);
           return { preview: { ...old } };
         }
         const first = list[0];
         const made: Preview = { $typeName: 'lgtm.v1.Preview', id: id('pv'), ...idsOf(projectId), name, command, port: req.port, clientId: machine?.id ?? first?.clientId ?? '', clientName: machine?.name ?? first?.clientName ?? '', branch: first?.branch ?? '', state: PreviewState.STOPPED, error: '' };
-        list.push(made); tellPreviews(projectId);
+        list.push(made); previewSaved(made);
         return { preview: { ...made } };
       },
       removePreview(req, ctx) {
@@ -418,7 +427,7 @@ export function createEngine(options: EngineOptions = {}) {
         const p = needPreview(req.id);
         for (const [frameId, f] of frames) if (f.preview === p.id) frames.delete(frameId);
         previews.set(placeOf(p), previewsOf(placeOf(p)).filter((x) => x.id !== p.id));
-        tellPreviews(placeOf(p));
+        tellPreviews(placeOf(p), { case: 'removedId', value: p.id });
         return {};
       },
     });

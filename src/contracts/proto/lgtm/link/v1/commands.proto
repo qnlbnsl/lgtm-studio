@@ -163,9 +163,11 @@ message Command {
     PushBranch push_branch = 60;
     // Publish a worktree to its configured upstream with an accepted source head.
     PushCheckout push_checkout = 61;
+    // Close an interactive program at its next idle moment. The interactive parity design.
+    CloseWhenIdle close_when_idle = 62;
 
     // Leave 14–15, 22–23 and 25–39 unassigned. Revision 4 used 24 for steering. Stage 1 used 40
-    // to 44. Stage 2 uses 45 to 61. Leave 62 onward open.
+    // to 44. Stage 2 uses 45 to 61. The interactive parity design uses 62. Leave 63 onward open.
   }
 }
 

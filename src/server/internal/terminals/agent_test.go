@@ -11,7 +11,10 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
-func TestInteractiveTerminalRequiresAnExplicitCurrentInputGrant(t *testing.T) {
+// TestInteractiveTerminalHasNoHolder admits an agent's terminal with its input open to a page, as
+// rule 1 of the interactive parity design says: nobody holds it. A stop of the owner revokes the
+// input, and the owner's rename and close stay refused.
+func TestInteractiveTerminalHasNoHolder(t *testing.T) {
 	f := newFixture(t, Limits{})
 	f.enable(true)
 	stream, _ := f.connect()
@@ -23,7 +26,7 @@ func TestInteractiveTerminalRequiresAnExplicitCurrentInputGrant(t *testing.T) {
 		if _, err := tx.Exec(ctx, "UPDATE agents SET terminal_id = $1 WHERE id = $2", id, lead); err != nil {
 			return err
 		}
-		return AdmitAgent(ctx, tx, id, lead, machine)
+		return AdmitAgent(ctx, tx, id, lead, machine, 2)
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -38,45 +41,20 @@ func TestInteractiveTerminalRequiresAnExplicitCurrentInputGrant(t *testing.T) {
 		t.Fatalf("The machine got %v, want AttachTerminal for the native keeper.", call)
 	}
 	stream.opened(call.GetCallId(), 0, 0)
-	if got := nextChange(t, page).GetAttached(); got == nil || got.GetHoldsInput() {
-		t.Fatalf("The page did not attach read-only: %v", got)
-	}
+	nextChange(t, page)
 	stream.output(call.GetCallId(), 0, "$ ")
 	wantOutput(t, page, 0, "$ ")
 
-	take := func() error {
-		_, err := f.service.TakeOverTerminal(t.Context(), connect.NewRequest(&webv1.TakeOverTerminalRequest{
-			TerminalId: id, AttachId: page.id,
-		}))
-		return err
-	}
 	write := func(seq uint64) error {
 		_, err := f.service.WriteTerminal(t.Context(), connect.NewRequest(&webv1.WriteTerminalRequest{
 			TerminalId: id, AttachId: page.id, Sequence: seq, Data: []byte("hello"),
 		}))
 		return err
 	}
-	setOwner := func(revision int64) {
-		t.Helper()
-		if err := f.db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
-			return SetAgentOwner(ctx, tx, id, lead, revision)
-		}); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	wantCode(t, take(), connect.CodeFailedPrecondition, sentenceAgentHolds)
-	wantCode(t, write(1), connect.CodeFailedPrecondition, sentenceAgentHolds)
-	_, err = f.service.ResizeTerminal(t.Context(), connect.NewRequest(&webv1.ResizeTerminalRequest{
-		TerminalId: id, AttachId: page.id, Cols: 80, Rows: 24,
-	}))
-	wantCode(t, err, connect.CodeFailedPrecondition, sentenceAgentHolds)
-	setOwner(2)
-	if err := take(); err != nil {
-		t.Fatal(err)
-	}
-	if !nextChange(t, page).GetHoldsInput() {
-		t.Fatal("The page did not receive its input grant.")
+	if _, err := f.service.TakeOverTerminal(t.Context(), connect.NewRequest(&webv1.TakeOverTerminalRequest{
+		TerminalId: id, AttachId: page.id,
+	})); err != nil {
+		t.Fatalf("A page could not type into an admitted agent terminal: %v", err)
 	}
 	stream.send(&linkv1.ServeRequest{Up: &linkv1.ServeRequest_Credit{Credit: &linkv1.CallCredit{CallId: call.GetCallId(), Chunks: 1}}})
 	if err := write(1); err != nil {
@@ -84,13 +62,12 @@ func TestInteractiveTerminalRequiresAnExplicitCurrentInputGrant(t *testing.T) {
 	}
 	wantInput(t, stream, call.GetCallId(), "hello")
 
-	setOwner(-3)
-	wantCode(t, write(2), connect.CodeFailedPrecondition, sentenceAgentHolds)
-	if nextChange(t, page).GetHoldsInput() {
-		t.Fatal("The attachment kept its input grant after give-back.")
+	if err := f.db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+		return RevokeAgentInput(ctx, tx, id, lead)
+	}); err != nil {
+		t.Fatal(err)
 	}
-	setOwner(4)
-	wantCode(t, write(2), connect.CodeFailedPrecondition, "")
+	wantCode(t, write(2), connect.CodeFailedPrecondition, sentenceAgentHolds)
 	_, err = f.service.RenameTerminal(t.Context(), keyed(f, &webv1.RenameTerminalRequest{TerminalId: id, Name: "Renamed"}))
 	wantCode(t, err, connect.CodeFailedPrecondition, "The terminal belongs to an agent.")
 	_, err = f.service.CloseTerminal(t.Context(), keyed(f, &webv1.CloseTerminalRequest{TerminalId: id}))

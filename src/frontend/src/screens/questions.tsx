@@ -8,6 +8,7 @@ import { PermissionAnswers, QuestionForm, RequestSubject, RuleChoice, isServerRe
 import * as act from '../actions';
 import { Avatar, Back, Empty, Cited, CodeBox, ListResizer, Menu } from '../ui';
 import { defineOf } from '../define';
+import { projectStage } from '../server/work-records';
 import type { Id, Project, Request, Route, State } from '../types';
 import { t } from '../texts';
 
@@ -36,6 +37,8 @@ function QuestionDoc({ s, r, declined }: { s: State; r: Request; declined: boole
   const now = useNow(); const a = agentOf(s, r.agent); const own = useRef<HTMLInputElement>(null);
   // A request from the server answers through its own record: its rule choices, the choices of a Mode request, and a form.
   const srv = isServerRequest(r) ? r : null;
+  const wireBody = srv?.record.body;
+  const wireQuestions = wireBody?.case === 'question' ? wireBody.value.questions : undefined;
   const [rule, setRule] = useState<number>(); const [busy, setBusy] = useState(false);
   const run = (sent: unknown) => { if (sent instanceof Promise) { setBusy(true); void sent.finally(() => setBusy(false)); } };
   const [pick, setPick] = useState<string[]>([]); const [text, setText] = useState('');
@@ -74,8 +77,8 @@ function QuestionDoc({ s, r, declined }: { s: State; r: Request; declined: boole
       </label>
       {isMine && mine}
     </li>; };
-  const background = r.what || (r.body && r.body !== title ? r.body : undefined);
-  const st = r.statement ? defineOf(s, r.project)?.statements.find((x) => x.n === r.statement)?.lead || s.workflow?.[r.project]?.result.statements[r.statement - 1]?.text : null;
+  const st = r.statement ? (srv ? projectStage(r.project)?.endResult?.statements.find((x) => x.number === r.statement && !x.removed)?.text
+    : defineOf(s, r.project)?.statements.find((x) => x.n === r.statement)?.lead || s.workflow?.[r.project]?.result.statements[r.statement - 1]?.text) : null;
   const asker = <span>{agentLabel(s, a, { withTeam: true })}</span>;
   const discuss = srv
     ? <a class="btn sm qd-thread" href={href(threadRouteForRequest(s, r))}><Icon name="message-square" size={13} />{t('questions.question_doc.discuss')}</a>
@@ -94,7 +97,15 @@ function QuestionDoc({ s, r, declined }: { s: State; r: Request; declined: boole
     <h4>{t('questions.question_doc.folder')}</h4>
     <CodeBox text={r.folder} label={t('questions.question_doc.folder_2')} />
   </div>);
-  const reasons = [background !== undefined && sec(t('questions.question_doc.background'), <Points list={r.what || r.body} />), why && sec(t('questions.question_doc.impact'), <Points list={why} />)];
+  const context = (background: string | string[] | undefined, impact: string | string[] | undefined) => <>
+    {background && sec(t('questions.question_doc.background'), <Points list={background} />)}
+    {impact && sec(t('questions.question_doc.impact'), <Points list={impact} />)}
+  </>;
+  const reasons = wireQuestions ? (wireQuestions.length === 1 ? context(wireQuestions[0]?.background, wireQuestions[0]?.impact)
+    : wireQuestions.map((q, i) => (q.background || q.impact) && <div key={i}>
+      <h3 class="qd-body">{q.header || q.text}</h3>
+      {context(q.background, q.impact)}
+    </div>)) : context(r.what || (r.body && r.body !== title ? r.body : undefined), why);
   // An approval is allowed or denied once. The arrow beside each button makes the answer a standing one.
   const allowLabel = opts.find((o) => o.id === 'allow')?.label;
   const split = (label: string, icon: string, o: string, always: string, alwaysId: string) => <span class="split">
@@ -135,6 +146,7 @@ function QuestionDoc({ s, r, declined }: { s: State; r: Request; declined: boole
   return <article class={cx('qd', done && 'done')} id={'req-' + r.id} aria-labelledby={'qd-' + r.id}>
     <header class="qd-head"><h2 id={'qd-' + r.id}>{title}</h2>{discuss}</header>
     {facts}
+    {done && wireQuestions?.length === 1 && r.body && r.body !== title && <p class="qd-body"><Cited text={r.body} /></p>}
     {command}
     {reasons}
     {answers}

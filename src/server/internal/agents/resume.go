@@ -139,7 +139,7 @@ type resumeRequest struct {
 	// crash is a restart of the stall watch after the agent's harness process died. Its turn opens
 	// with the fixed message of a crash. Stage 2, part 9, sprint D.
 	crash bool
-	// A handoff starts the same saved session without opening a turn.
+	// A change of run mode starts the same saved session in this mode without opening a turn.
 	handoffMode *webv1.RunMode
 }
 
@@ -169,7 +169,7 @@ SELECT state, holds_folder, session_id, coalesce(failure_reason, ''), failure_be
        coalesce((SELECT p.archived FROM projects p WHERE p.id = agents.project_id FOR SHARE), false),
        (SELECT m.isolation FROM machines m WHERE m.id = agents.machine_id),
        (SELECT m.harnesses FROM machines m WHERE m.id = agents.machine_id),
-       run_mode, control_revision, coalesce(sign_in_id, '')
+       run_mode, writer_fence, coalesce(sign_in_id, '')
 FROM agents WHERE id = $1 AND machine_id = $2`, agentID, machineID).Scan(
 		&lead.state, &lead.holdsFolder, &lead.sessionID, &lead.failureReason, &lead.beforeStart,
 		&lead.harness, &lead.modelID, &lead.effortID, &lead.permission, &lead.lastTurn, &lead.projectID,
@@ -191,7 +191,7 @@ FROM agents WHERE id = $1 AND machine_id = $2`, agentID, machineID).Scan(
 	mode := savedMode
 	if handoff {
 		if lead.sessionID == nil {
-			return 0, errControlSession
+			return 0, errModeSession
 		}
 		mode = *req.handoffMode
 	}
@@ -206,7 +206,9 @@ FROM agents WHERE id = $1 AND machine_id = $2`, agentID, machineID).Scan(
 		}
 		terminalID = &id
 	}
-	if !handoff && (mode == modeInteractive || writerRevision > 0) {
+	// The writer fence grows with each start of a change and with each start of an agent that has
+	// one (rule 2).
+	if handoff || mode == modeInteractive || writerRevision > 0 {
 		writerRevision++
 	}
 
@@ -382,11 +384,6 @@ FROM agents WHERE id = $1 AND machine_id = $2`, agentID, machineID).Scan(
 			return 0, err
 		}
 	}
-	if handoff || (mode == modeInteractive && withoutTurn) {
-		if err := rebindWaitingMessages(ctx, tx, agentID, startID); err != nil {
-			return 0, err
-		}
-	}
 
 	// The saved session stays until AgentStarted names the session of the new start. A stop that
 	// reaches the start before then leaves it for the next Resume. A start that opens a new
@@ -398,10 +395,10 @@ UPDATE agents SET state = 'starting', start_id = $2, run_id = NULL,
     failure_reason = NULL, failure_before_start = false, holds_folder = true, lost_at = NULL,
     resume_mark = NULL, start_without_turn = $4, model_id = $5, effort_id = $6,
     created_at = clock_timestamp(), started_at = NULL, last_output_at = NULL,
-    start_mode = $7, writer_fence = $8, control_revision = $8,
+    start_mode = $7, writer_fence = $8,
     terminal_id = $9, terminal_state = 0, terminal_run_id = NULL, writer_closed = false,
     handoff_replacement = $10, handoff_stop_id = NULL, handoff_closing = false,
-    control = CASE WHEN $10 THEN control ELSE 1 END,
+    run_mode = CASE WHEN $10 THEN run_mode ELSE $7 END,
     handoff_mode = CASE WHEN $10 THEN handoff_mode ELSE NULL END,
     start_turn = CASE WHEN $4 THEN start_turn ELSE last_item_number + 1 END,
     last_turn = CASE WHEN $4 THEN last_turn ELSE last_item_number + 1 END,
@@ -430,14 +427,14 @@ WHERE id = $1 RETURNING start_turn, thread_revision`, agentID, startID, start.Re
 // readCarriedMessages reads the messages of an agent that never reported their delivery, in the
 // order of their items. A message whose Prompt or Steer was queued may have reached the agent, so
 // it starts with the line that says it may be a repeat. A message that waited without being sent,
-// held for the owner, for usage or for Send now, starts without it. The messages that fit beside
+// held for usage or for Send now, starts without it. The messages that fit beside
 // the fixed message of a restart are carried in the opening message. From the first message that
 // does not fit on, every message is resent as a message of its own, so that no message passes an
 // earlier one.
 func readCarriedMessages(ctx context.Context, tx *store.Tx, agentID string) (carried, resent []carriedMessage, err error) {
 	rows, err := tx.Query(ctx, `
 SELECT w.item, t.text, t.origin, t.origin_agent_id,
-    w.dispatched OR NOT (w.held_for_control OR $2 = ANY(t.message_references))
+    w.dispatched OR NOT (w.usage_held OR $2 = ANY(t.message_references))
 FROM agent_waiting_messages w
 JOIN thread_items t ON t.agent_id = w.agent_id AND t.number = w.item
 WHERE w.agent_id = $1 ORDER BY w.item`, agentID, sendNowReference)

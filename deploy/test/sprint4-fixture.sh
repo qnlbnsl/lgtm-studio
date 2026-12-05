@@ -615,12 +615,15 @@ s4_guard_compose() {
     local base=$s4_tree/deploy/compose.yaml settings command arg status=0
     local profiles=()
     settings=$base:$s4_dir/ownership.yaml
-    # The database helper passes the base file explicitly. Supply the same
-    # ownership overlay as the launcher before it can create the first volume.
+    # The launcher and database helper pass the shipped file explicitly. Apply the fixture's
+    # ownership overlay inside the guard before either can create the first volume.
     while (($#)); do
         case $1 in
             -f)
                 [[ $# -ge 2 && $2 == "$base" ]] || return 1
+                if [[ ${COMPOSE_FILE:-} == "$base" ]]; then
+                    export COMPOSE_FILE=$settings
+                fi
                 shift 2
                 ;;
             --profile)
@@ -770,6 +773,9 @@ sprint4_fixture_run() (
     export s4_run s4_project s4_port s4_https_port s4_display s4_tree s4_tag s4_candidate
     export BUILDX_CONFIG=$s4_dir/buildx
     unset BUILDX_BUILDER
+    if [[ ${1:-} == bash && ${2:-} == "$s4_tree/deploy/up.sh" ]]; then
+        export COMPOSE_FILE=$s4_tree/deploy/compose.yaml
+    fi
     PATH="$s4_dir/bin:$PATH" "$@" || status=$?
     s4_source_clean >/dev/null 2>&1 ||
         { s4_fail 'The command changed tracked or untracked candidate source.'; exit 1; }

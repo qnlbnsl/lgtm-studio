@@ -134,9 +134,9 @@ type RequestOutcome int32
 
 const (
 	RequestOutcome_REQUEST_OUTCOME_UNSPECIFIED RequestOutcome = 0
-	// The owner allowed it once.
+	// The owner, or a worker's lead, allowed it once. RequestAnswer.by names who.
 	RequestOutcome_REQUEST_OUTCOME_ALLOWED RequestOutcome = 1
-	// The owner denied it once.
+	// The owner, or a worker's lead, denied it once. RequestAnswer.by names who.
 	RequestOutcome_REQUEST_OUTCOME_DENIED RequestOutcome = 2
 	// A standing rule allowed it.
 	RequestOutcome_REQUEST_OUTCOME_ALLOWED_BY_RULE RequestOutcome = 3
@@ -236,6 +236,8 @@ const (
 	RequestAnswerer_REQUEST_ANSWERER_RULE RequestAnswerer = 2
 	// The agent's effective level answered.
 	RequestAnswerer_REQUEST_ANSWERER_LEVEL RequestAnswerer = 3
+	// The lead that started the worker answered, once, within the lead's own level. Issue 1904.
+	RequestAnswerer_REQUEST_ANSWERER_LEAD RequestAnswerer = 4
 )
 
 // Enum value maps for RequestAnswerer.
@@ -245,12 +247,14 @@ var (
 		1: "REQUEST_ANSWERER_OWNER",
 		2: "REQUEST_ANSWERER_RULE",
 		3: "REQUEST_ANSWERER_LEVEL",
+		4: "REQUEST_ANSWERER_LEAD",
 	}
 	RequestAnswerer_value = map[string]int32{
 		"REQUEST_ANSWERER_UNSPECIFIED": 0,
 		"REQUEST_ANSWERER_OWNER":       1,
 		"REQUEST_ANSWERER_RULE":        2,
 		"REQUEST_ANSWERER_LEVEL":       3,
+		"REQUEST_ANSWERER_LEAD":        4,
 	}
 )
 
@@ -2268,7 +2272,11 @@ type Question struct {
 	// True when several options may be chosen.
 	Multiple bool `protobuf:"varint,4,opt,name=multiple,proto3" json:"multiple,omitempty"`
 	// True when the owner may write an answer of their own.
-	OwnText       bool `protobuf:"varint,5,opt,name=own_text,json=ownText,proto3" json:"own_text,omitempty"`
+	OwnText bool `protobuf:"varint,5,opt,name=own_text,json=ownText,proto3" json:"own_text,omitempty"`
+	// The masked context leading to this question, when the agent gives it.
+	Background *string `protobuf:"bytes,6,opt,name=background,proto3,oneof" json:"background,omitempty"`
+	// The masked consequences of the answer, when the agent gives them.
+	Impact        *string `protobuf:"bytes,7,opt,name=impact,proto3,oneof" json:"impact,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2336,6 +2344,20 @@ func (x *Question) GetOwnText() bool {
 		return x.OwnText
 	}
 	return false
+}
+
+func (x *Question) GetBackground() string {
+	if x != nil && x.Background != nil {
+		return *x.Background
+	}
+	return ""
+}
+
+func (x *Question) GetImpact() string {
+	if x != nil && x.Impact != nil {
+		return *x.Impact
+	}
+	return ""
 }
 
 // QuestionOption is one option of a question.
@@ -2642,13 +2664,19 @@ const file_lgtm_v1_requests_proto_rawDesc = "" +
 	"\x05level\x18\x04 \x01(\x0e2\x18.lgtm.v1.PermissionLevelR\x05level\"Z\n" +
 	"\rQuestionAsked\x12\x18\n" +
 	"\amessage\x18\x01 \x01(\tR\amessage\x12/\n" +
-	"\tquestions\x18\x02 \x03(\v2\x11.lgtm.v1.QuestionR\tquestions\"\xa0\x01\n" +
+	"\tquestions\x18\x02 \x03(\v2\x11.lgtm.v1.QuestionR\tquestions\"\xfc\x01\n" +
 	"\bQuestion\x12\x16\n" +
 	"\x06header\x18\x01 \x01(\tR\x06header\x12\x12\n" +
 	"\x04text\x18\x02 \x01(\tR\x04text\x121\n" +
 	"\aoptions\x18\x03 \x03(\v2\x17.lgtm.v1.QuestionOptionR\aoptions\x12\x1a\n" +
 	"\bmultiple\x18\x04 \x01(\bR\bmultiple\x12\x19\n" +
-	"\bown_text\x18\x05 \x01(\bR\aownText\"H\n" +
+	"\bown_text\x18\x05 \x01(\bR\aownText\x12#\n" +
+	"\n" +
+	"background\x18\x06 \x01(\tH\x00R\n" +
+	"background\x88\x01\x01\x12\x1b\n" +
+	"\x06impact\x18\a \x01(\tH\x01R\x06impact\x88\x01\x01B\r\n" +
+	"\v_backgroundB\t\n" +
+	"\a_impact\"H\n" +
 	"\x0eQuestionOption\x12\x14\n" +
 	"\x05label\x18\x01 \x01(\tR\x05label\x12 \n" +
 	"\vdescription\x18\x02 \x01(\tR\vdescription\"D\n" +
@@ -2681,12 +2709,13 @@ const file_lgtm_v1_requests_proto_rawDesc = "" +
 	"\x12$\n" +
 	" REQUEST_OUTCOME_CLIENT_RESTARTED\x10\v\x12!\n" +
 	"\x1dREQUEST_OUTCOME_NOT_DELIVERED\x10\f\x12\"\n" +
-	"\x1eREQUEST_OUTCOME_NO_ACTIVE_TURN\x10\r*\x86\x01\n" +
+	"\x1eREQUEST_OUTCOME_NO_ACTIVE_TURN\x10\r*\xa1\x01\n" +
 	"\x0fRequestAnswerer\x12 \n" +
 	"\x1cREQUEST_ANSWERER_UNSPECIFIED\x10\x00\x12\x1a\n" +
 	"\x16REQUEST_ANSWERER_OWNER\x10\x01\x12\x19\n" +
 	"\x15REQUEST_ANSWERER_RULE\x10\x02\x12\x1a\n" +
-	"\x16REQUEST_ANSWERER_LEVEL\x10\x03*j\n" +
+	"\x16REQUEST_ANSWERER_LEVEL\x10\x03\x12\x19\n" +
+	"\x15REQUEST_ANSWERER_LEAD\x10\x04*j\n" +
 	"\x0fRequestDecision\x12 \n" +
 	"\x1cREQUEST_DECISION_UNSPECIFIED\x10\x00\x12\x1a\n" +
 	"\x16REQUEST_DECISION_ALLOW\x10\x01\x12\x19\n" +
@@ -2860,6 +2889,7 @@ func file_lgtm_v1_requests_proto_init() {
 		(*PermissionAsked_Host)(nil),
 		(*PermissionAsked_Tool)(nil),
 	}
+	file_lgtm_v1_requests_proto_msgTypes[21].OneofWrappers = []any{}
 	file_lgtm_v1_requests_proto_msgTypes[24].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{

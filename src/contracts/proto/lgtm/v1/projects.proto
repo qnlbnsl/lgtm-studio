@@ -6,6 +6,7 @@ package lgtm.v1;
 import "google/protobuf/timestamp.proto";
 import "lgtm/v1/agents.proto";
 import "lgtm/v1/common.proto";
+import "lgtm/v1/harness_settings.proto";
 
 option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1;lgtmv1";
 
@@ -173,8 +174,9 @@ service ProjectService {
   //
   // The decoded request body limit is 262,144 bytes. The goal is limited to 32,768
   // decoded bytes and must contain nonblank text without a zero byte. The server
-  // preserves the goal verbatim. The project name joins the first six whitespace-delimited
-  // words with one space, capped at 128 bytes at a character boundary.
+  // preserves the goal verbatim. The name uses the goal's first sentence with leading filler
+  // removed and spaces normalized, capped at 128 bytes at a character boundary. A blank line
+  // ends the first sentence as a sentence mark does.
   //
   // After connectivity, the server checks inventory readiness, folder eligibility,
   // reservation, reported capacity and harness choices, in that order. For the machine
@@ -529,6 +531,8 @@ message Project {
   // Further folders that the sandbox gives the project's agents to read and not to write, at most
   // 16. Stage 2, part 12.
   repeated string read_only_folders = 16;
+  // The machine's display name at removal. Absent while the machine is registered.
+  optional string removed_machine_name = 17;
 }
 
 // ProjectKind is whether a project is ordinary work or the repository's own project.
@@ -684,6 +688,11 @@ message CreateProjectRequest {
   // The sign-in of the lead, a sign-in of part 6 of the harness. Absent for the preferred sign-in
   // on the machine. Stage 2, part 6.
   optional string sign_in_id = 11;
+  // The run mode of the lead. Absent for the saved run mode of the harness. RUN_MODE_INTERACTIVE
+  // on a machine whose HarnessChoice for the harness is not INTERACTIVE_SUPPORT_AVAILABLE returns
+  // `failed_precondition` with "Interactive is not available on this machine." The interactive
+  // parity design, rule 7.
+  optional RunMode run_mode = 12;
 }
 
 // CreateProjectResponse returns the saved identifiers used by the project and agent watches.

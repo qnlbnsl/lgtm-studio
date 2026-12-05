@@ -39,7 +39,9 @@ func WithSelectedLeadChoice(ctx context.Context) context.Context {
 }
 
 // CreateLead saves a starting lead and its first user item under the caller's machine lock.
-// It returns the selected model, effort and sign-in in lead.
+// It returns the selected model, effort and sign-in in lead. The lead runs in lead.RunMode when
+// it is set, and otherwise in the saved run mode of the harness (rule 7 of the interactive parity
+// design). The interactive mode needs a machine that proves it (rule 8).
 func (s *Service) CreateLead(ctx context.Context, tx *store.Tx, lead *webv1.Agent, goal string) error {
 	if !leadHarness(lead.GetHarness()) {
 		return projects.ErrLeadChoiceUnavailable
@@ -91,16 +93,16 @@ func (s *Service) CreateLead(ctx context.Context, tx *store.Tx, lead *webv1.Agen
 	if signIn != nil {
 		signInRevision = &signIn.Revision
 	}
-	mode, err := harnesssettings.DefaultRunMode(ctx, tx, lead.GetClientId(), lead.GetHarness())
+	mode, err := leadRunMode(ctx, tx, lead.GetClientId(), lead.GetHarness(), lead.GetRunMode())
 	if err != nil {
 		if errors.Is(err, harnesssettings.ErrInteractiveUnavailable) {
 			return projects.ErrLeadInteractiveUnavailable
 		}
 		return err
 	}
+	lead.RunMode = webv1.RunMode_RUN_MODE_UNSPECIFIED
 	if mode == modeInteractive {
 		lead.RunMode = mode
-		lead.ControlRevision = 1
 	}
 	const firstTurn, firstRevision int64 = 1, 1
 	_, err = tx.Exec(ctx, `

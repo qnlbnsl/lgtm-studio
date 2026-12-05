@@ -17,26 +17,28 @@ const sentenceAgentHolds = "The agent holds this terminal."
 var errBelongsToAgent = store.NewDomainError("The terminal belongs to an agent.")
 
 // AdmitAgent records a native terminal only after the server's current start proved readiness.
-func AdmitAgent(ctx context.Context, tx *store.Tx, id, agentID, machineID string) error {
+// Nobody holds an agent's terminal: it takes the input of a page from its admission, under the
+// writer fence of its start (rule 1 of the interactive parity design).
+func AdmitAgent(ctx context.Context, tx *store.Tx, id, agentID, machineID string, fence int64) error {
 	tag, err := tx.Exec(ctx, `
 INSERT INTO terminals (id, name, place_kind, place_id, checkout_kind, checkout_id, machine_id,
-    folder_label, state, opened_at, agent_id)
+    folder_label, state, opened_at, agent_id, owner_revision)
 SELECT $1, left(a.name, 16), 'project', a.project_id, 'agent', a.id, a.machine_id,
-    a.name, 'open', clock_timestamp(), a.id
+    a.name, 'open', clock_timestamp(), a.id, $4
 FROM agents a JOIN projects p ON a.project_id = p.id AND NOT p.deleted
 WHERE a.id = $2 AND a.machine_id = $3 AND a.terminal_id = $1
-ON CONFLICT (id) DO NOTHING`, id, agentID, machineID)
+ON CONFLICT (id) DO NOTHING`, id, agentID, machineID, fence)
 	if err != nil || tag.RowsAffected() == 0 {
 		return err
 	}
 	return tx.RecordOnce(store.ChangeRef{Topic: topic, Key: id, Change: store.Saved})
 }
 
-// SetAgentOwner changes input eligibility in the same write as the agent's control change.
-func SetAgentOwner(ctx context.Context, tx *store.Tx, id, agentID string, revision int64) error {
+// RevokeAgentInput refuses the input of every page from now, when the owner stops the agent.
+func RevokeAgentInput(ctx context.Context, tx *store.Tx, id, agentID string) error {
 	tag, err := tx.Exec(ctx, `
-UPDATE terminals SET owner_revision = $3
-WHERE id = $1 AND agent_id = $2 AND state = 'open' AND owner_revision <> $3`, id, agentID, revision)
+UPDATE terminals SET owner_revision = -abs(owner_revision)
+WHERE id = $1 AND agent_id = $2 AND state = 'open' AND owner_revision > 0`, id, agentID)
 	if err != nil || tag.RowsAffected() == 0 {
 		return err
 	}

@@ -702,6 +702,9 @@ func (r *Runner) stopAgent(ctx context.Context, request *linkv1.StopAgent, canSt
 		r.mu.Unlock()
 		return actionFailed, nil
 	}
+	if request.GetKeepCheckout() {
+		l.keepCheckout = true
+	}
 	var latch chan struct{}
 	switch {
 	case l.interrupted && l.startDone != nil && l.release == nil:

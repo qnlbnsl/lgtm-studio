@@ -611,37 +611,14 @@ const levelTarget = (agentId: string) => 'level:' + agentId;
 const choicesTarget = (agentId: string) => 'choices:' + agentId;
 const settingsTarget = 'permission-settings';
 const handoffTarget = (agentId: string) => 'handoff:' + agentId;
-const giveBackRevisions = new WeakMap<SessionScope, Map<string, bigint>>();
 
-export function takeOverAgentOnServer(scope: SessionScope, agentId: string, controlRevision: bigint) {
-  const body = { agentId, controlRevision };
-  return retainedServerCall(scope, handoffTarget(agentId), body, (options) => scope.clients.agents.takeOverAgent(body, options));
-}
-
-export function giveBackAgentOnServer(scope: SessionScope, agentId: string, controlRevision: bigint, runMode: RunMode) {
-  const body = { agentId, controlRevision, runMode };
-  return retainedServerCall(scope, handoffTarget(agentId), body, async (options) => {
-    const reply = await scope.clients.agents.giveBackAgent(body, options);
-    const revisions = giveBackRevisions.get(scope) ?? new Map<string, bigint>();
-    revisions.set(agentId, reply.controlRevision);
-    giveBackRevisions.set(scope, revisions);
-    return reply;
-  });
+export function changeAgentRunModeOnServer(scope: SessionScope, agentId: string, runMode: RunMode) {
+  const body = { agentId, runMode };
+  return retainedServerCall(scope, handoffTarget(agentId), body, (options) => scope.clients.agents.changeAgentRunMode(body, options));
 }
 
 export function agentHandoffPending(scope: SessionScope, agentId: string): boolean {
   return !!serverIntentsBySession.get(scope)?.get(handoffTarget(agentId))?.pending;
-}
-
-/** Keep terminal input paused until the agent watch reaches the receipt for Give back. */
-export function agentHandoffBlocksInput(scope: SessionScope, agentId: string, revision: bigint): boolean {
-  if (agentHandoffPending(scope, agentId)) return true;
-  const revisions = giveBackRevisions.get(scope);
-  const expected = revisions?.get(agentId);
-  if (expected === undefined) return false;
-  if (revision < expected) return true;
-  revisions?.delete(agentId);
-  return false;
 }
 
 /** Answers one open request. True when the server stored the answer. */

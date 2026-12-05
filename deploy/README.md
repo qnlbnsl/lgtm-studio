@@ -42,7 +42,9 @@ deploy/stack-service.sh client
   stack's passwords and keys, so keep it private. Remove an old backup
   folder by hand.
 - **restore**: It replaces the volume and the state folder with the backup and
-  starts the service. It also works after both were removed.
+  starts the service. Use it to recover the matching stack files after a loss.
+  See [Recover when saved history has rolled back](#recover-when-saved-history-has-rolled-back)
+  if machines have connected since the backup was taken.
 - **client**: It runs `deploy/install-client.sh` against the everyday stack,
   with any arguments you add. Run it again to update the client. An update
   keeps the client's state folder, its machine key, its repositories and its
@@ -92,9 +94,7 @@ state settings you used to launch the stack.
 docker compose -f deploy/compose.yaml down
 ```
 
-This command keeps the named PostgreSQL volume and the state directory. If
-you launched with `COMPOSE_FILE` set to a nonempty value, use
-`docker compose down` with that same value instead.
+This command keeps the named PostgreSQL volume and the state directory.
 
 ## Administer OpenBao
 
@@ -111,8 +111,18 @@ state setting. Remove that project's state directory as its owner or an
 administrator, then run `deploy/up.sh` again.
 
 Keep both the PostgreSQL volume and the state directory after the stack has
-held data. Deleting either can make the data unusable. This version has no
-rollback procedure.
+held data. Deleting either can make the data unusable.
+
+## Recover when saved history has rolled back
+
+Restoring the server database or a client state folder to an earlier point is unsupported.
+The server and client record the events and commands they have already processed.
+Rolling back either history can cause a refusal to connect or repeat work that already ran.
+
+After a server rollback, remove and re-enroll every affected machine.
+Review the restored machine list and remove any enrollment that had already been revoked.
+After a client rollback, remove and re-enroll that machine with fresh state.
+Follow [Remove the client or join again](#remove-the-client-or-join-again) for each affected machine.
 
 ## What the host needs
 
@@ -125,6 +135,12 @@ other hosts on the same local network.
 
 The launcher reads `deploy/.env` by default. An exported shell setting takes
 precedence over the value in that file.
+
+The launcher always uses `deploy/compose.yaml`. If you set `COMPOSE_FILE` in
+the shell, give it the absolute path of that file. The launcher selects its own
+Compose profiles. To select another settings file, set `COMPOSE_ENV_FILES` in
+the shell to one regular file. Keep `COMPOSE_FILE`, `COMPOSE_ENV_FILES`, and
+`COMPOSE_PROFILES` out of the settings file.
 
 The stack serves Hypertext Transfer Protocol (HTTP) and Hypertext Transfer
 Protocol Secure (HTTPS) on separate loopback ports.
@@ -242,7 +258,14 @@ Import `web-root.crt` and choose to trust it to identify websites.
 
 Run `deploy/install-client.sh` from the repository root with the stack
 running on this computer. Use one account per computer.
-Run one installer at a time. Run it as the user who runs the coding agents.
+Run the installer as the user who runs the coding agents. The installer refuses
+to start while another install or removal for the same user holds the lock.
+If an interrupted installer left the lock behind, confirm that no installer
+is running and remove the empty directory `$HOME/.lgtm-client-install.lock`.
+The installation paths must use directories owned by you or root and protected
+from writes by other users. A root-owned sticky directory such as `/tmp` may
+be an ancestor of a protected directory. Use the physical paths of directories
+with symbolic links in their paths.
 On Linux, that user needs a running systemd user manager.
 On macOS, run it from a logged-in desktop session.
 
@@ -420,11 +443,9 @@ Its machine may show as offline until the compatible client reconnects.
 3. Verify privately that the candidate resolves the same valid website password
    and the same stores. Build the candidate server and website from the same
    checkout while the old stack serves. Set `LGTM_IMAGE_TAG` to a separate
-   candidate tag and use the installed Compose settings. With the default
-   Compose file, run `docker compose -f deploy/compose.yaml build server web`
-   from the candidate checkout. If the installation sets `COMPOSE_FILE`,
-   select the corresponding candidate files and run
-   `docker compose build server web`.
+   candidate tag and use the installed Compose settings. Run
+   `docker compose -f deploy/compose.yaml build server web` from the candidate
+   checkout.
 4. Record the Sprint 3 migration ledger. Take a consistent backup of
    PostgreSQL and the stack state directory. Stop each installed client
    before backing up its state directory. Keep those clients stopped through
@@ -466,9 +487,9 @@ compatible client with the saved state once it has written revision 2
 receipts.
 
 For a revision mismatch, install a compatible client and keep its state.
-For damaged client history, restore the original saved client history or
-remove the machine and enroll it again with fresh state. Keep backups and
-credentials private throughout recovery.
+For damaged client history, recover the complete history from immediately before
+the damage or remove the machine and enroll it again with fresh state. Keep backups
+and credentials private throughout recovery.
 
 ### Linux service and logs
 
@@ -478,6 +499,10 @@ If `XDG_CONFIG_HOME` is set to an absolute path, the unit is installed under
 that directory at `systemd/user/lgtm-client.service`. The installer ignores a
 relative value, as the Base Directory Specification of the X Desktop Group (XDG) asks.
 Read the client's output with `journalctl --user -u lgtm-client.service`.
+
+If the client refuses an unsafe `client.db`, it exits with status 78 and
+systemd leaves it stopped. Repair the file as described in the journal, then
+run `systemctl --user start lgtm-client.service`.
 
 The unit sets `KillMode=process`, so a stop or a restart of the service ends
 only the client. The agents' keepers keep running, and the next client
@@ -618,7 +643,5 @@ docker compose -f deploy/compose.yaml port web 8443
 
 The first command reports the HTTP address. The second reports the HTTPS
 address. Compose reads the ports and project name from `deploy/.env` when
-they are set there. If you launched with `COMPOSE_FILE` set, keep its value
-and omit `-f deploy/compose.yaml` from both commands. Run them from the folder
-that you launched from, because Compose reads a relative `COMPOSE_FILE` entry
-and a `.env` file from the current folder.
+they are set there. If you launched with `COMPOSE_ENV_FILES` set, keep its
+value for both commands.

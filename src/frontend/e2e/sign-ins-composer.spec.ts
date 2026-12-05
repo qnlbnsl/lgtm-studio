@@ -144,12 +144,12 @@ async function call<T>(calls: readonly T[], index: number, label: string): Promi
   return calls[index]!;
 }
 const composer = (page: Page) => page.locator('.composer-wrap');
-const subscription = (page: Page) => composer(page).getByRole('button', { name: 'Subscription', ...exact });
+const subscription = (page: Page) => composer(page).getByRole('button', { name: /\(Subscription\)$/ });
 const option = (page: Page, name: string) => page.getByRole('menuitemradio', { name: new RegExp('^Claude Code · ' + name) });
 
 composerTest('the Subscription menu lists the sign-ins of the harness and sends the pick with the model and effort', async ({ page, rig }) => {
   await openLead(page, rig, lead, [max, team, spare, off, codex]);
-  await expect(subscription(page), 'The menu names the sign-in of the agent.').toHaveText('Max');
+  await expect(composer(page).getByRole('button', { name: 'Max (Subscription)', ...exact })).toBeVisible();
 
   await subscription(page).click();
   await expect(page.locator('.menu .menu-label').filter({ hasText: 'Subscription' })).toBeVisible();
@@ -181,7 +181,7 @@ composerTest('the Subscription menu lists the sign-ins of the harness and sends 
   await expect(subscription(page), 'The menu follows the stored sign-in.').toHaveText('Spare');
 
   // A change of model keeps the sign-in out of the request.
-  await composer(page).getByRole('button', { name: 'Effort', ...exact }).click();
+  await composer(page).getByRole('button', { name: /\(Effort\)$/ }).click();
   await page.getByRole('menuitemradio', { name: 'Low', ...exact }).click();
   const third = await call(rig.choices.calls, 2, 'SetAgentChoices with a new effort');
   expect(third.body).toMatchObject({ agentId: lead.id, modelId: 'opus', effortId: 'low' });

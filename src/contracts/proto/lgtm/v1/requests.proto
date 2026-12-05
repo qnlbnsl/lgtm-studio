@@ -146,9 +146,9 @@ enum RequestState {
 // RequestOutcome is how a request closed.
 enum RequestOutcome {
   REQUEST_OUTCOME_UNSPECIFIED = 0;
-  // The owner allowed it once.
+  // The owner, or a worker's lead, allowed it once. RequestAnswer.by names who.
   REQUEST_OUTCOME_ALLOWED = 1;
-  // The owner denied it once.
+  // The owner, or a worker's lead, denied it once. RequestAnswer.by names who.
   REQUEST_OUTCOME_DENIED = 2;
   // A standing rule allowed it.
   REQUEST_OUTCOME_ALLOWED_BY_RULE = 3;
@@ -200,6 +200,8 @@ enum RequestAnswerer {
   REQUEST_ANSWERER_RULE = 2;
   // The agent's effective level answered.
   REQUEST_ANSWERER_LEVEL = 3;
+  // The lead that started the worker answered, once, within the lead's own level. Issue 1904.
+  REQUEST_ANSWERER_LEAD = 4;
 }
 
 // RuleOption is one choice of "always for this project" that a request offers.
@@ -396,6 +398,10 @@ message Question {
   bool multiple = 4;
   // True when the owner may write an answer of their own.
   bool own_text = 5;
+  // The masked context leading to this question, when the agent gives it.
+  optional string background = 6;
+  // The masked consequences of the answer, when the agent gives them.
+  optional string impact = 7;
 }
 
 // QuestionOption is one option of a question.

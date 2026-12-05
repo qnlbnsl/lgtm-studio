@@ -1,13 +1,12 @@
 // The Files tab's editor. It is CodeMirror 6, from third_party/codemirror (MIT License),
-// loaded as one bundle because the mock has no build step. Colours come from the mock's
-// tokens, so the editor follows the light and dark modes without a theme of its own.
+// loaded as one bundle. The editor uses the website's light and dark tokens.
 import { useRef, useEffect } from 'preact/hooks';
 import {
   EditorView, EditorState, Compartment, keymap, lineNumbers, highlightActiveLine, highlightActiveLineGutter,
-  drawSelection, highlightSpecialChars, history, defaultKeymap, historyKeymap, indentWithTab,
+  drawSelection, highlightSpecialChars, history, defaultKeymap, historyKeymap,
   syntaxHighlighting, HighlightStyle, bracketMatching, indentOnInput, searchKeymap, highlightSelectionMatches,
   tags as t, javascript, markdown, css, json, yaml,
-} from '@mock/vendor/codemirror/codemirror.bundle.js';
+} from '../../../third_party/codemirror/codemirror.bundle.js';
 import { t as tx } from './texts';
 
 const colours = HighlightStyle.define([
@@ -27,7 +26,7 @@ const colours = HighlightStyle.define([
 
 const look = EditorView.theme({
   '&': { height: '100%', fontSize: 'var(--text-sm)', color: 'var(--color-text)', backgroundColor: 'var(--color-bg)' },
-  '&.cm-focused': { outline: 'none' },
+  '&.cm-focused': { outline: '2px solid var(--color-focus)', outlineOffset: '-2px' },
   '.cm-scroller': { fontFamily: 'var(--font-mono)', lineHeight: '1.6', fontVariantLigatures: 'none' },
   '.cm-content': { padding: '8px 0 var(--space-6)', caretColor: 'var(--color-text)' },
   '.cm-line': { paddingRight: 'var(--space-6)' },
@@ -86,7 +85,7 @@ export function CodeEditor({ doc, path, readOnly = false, wrap = false, onChange
           indentOnInput(), bracketMatching(), highlightActiveLine(), highlightSelectionMatches(),
           syntaxHighlighting(colours), look, languageFor(path),
           keymap.of([{ key: 'Mod-s', preventDefault: true, run: () => { calls.current.onSave?.(); return true; } },
-            ...defaultKeymap, ...historyKeymap, ...searchKeymap, indentWithTab]),
+            ...defaultKeymap, ...historyKeymap, ...searchKeymap]),
           p.lock.of(lockOf(readOnly)), p.wrap.of(wrap ? EditorView.lineWrapping : []),
           EditorView.contentAttributes.of({ 'aria-label': tx('editor.code_editor.contents_of_path', { path }) }),
           EditorView.updateListener.of((u: ViewUpdate) => { if (u.docChanged) calls.current.onChange?.(u.state.doc.toString()); }),

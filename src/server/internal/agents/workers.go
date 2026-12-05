@@ -340,13 +340,6 @@ ORDER BY id LIMIT 1`, repositoryID, machineID, checkoutID).Scan(&folderID, &reso
 	if err != nil {
 		return StartedWorker{}, err
 	}
-	mode, err := harnesssettings.DefaultRunMode(ctx, tx, machineID, launch.Harness)
-	if errors.Is(err, harnesssettings.ErrInteractiveUnavailable) {
-		return StartedWorker{}, refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_CHOICE_UNAVAILABLE, err.Error())
-	}
-	if err != nil {
-		return StartedWorker{}, err
-	}
 	modelID, effortID := optionalChoice(launch.Model), optionalChoice(launch.Effort)
 
 	var facts linkv1.Facts
@@ -411,9 +404,6 @@ ORDER BY id LIMIT 1`, repositoryID, machineID, checkoutID).Scan(&folderID, &reso
 		// From stage 1 a worker has the tools of a worker: the tasks of the board and the posts.
 		ToolSet: linkv1.AgentToolSet_AGENT_TOOL_SET_WORKER,
 	}
-	if mode == modeInteractive {
-		modeStart(start, mode, 1, &workerID)
-	}
 	if teamLead {
 		// A team lead has the tools of a lead, which the Teams part scopes to its team's sprints.
 		start.ToolSet = linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD
@@ -467,9 +457,8 @@ INSERT INTO agents (
 		signInID, signInRevision, folderID); err != nil {
 		return StartedWorker{}, err
 	}
-	if err := saveInitialRunMode(ctx, tx, workerID, mode); err != nil {
-		return StartedWorker{}, err
-	}
+	// A new worker starts in the ACP mode, also under an interactive lead (rule 7 of the
+	// interactive parity design). The owner can change its run mode afterwards.
 	command := &linkv1.Command{Action: &linkv1.Command_StartAgent{StartAgent: start}}
 	worker.StartID, err = s.commands.EnqueueCommand(ctx, tx, machineID, command, workerStartTTL)
 	if err != nil {
@@ -1007,6 +996,9 @@ type Worker struct {
 	// Wait is the oldest open request of a working worker that waits for an answer, or nil. Only
 	// the Service's ReadWorker and ListWorkers read it.
 	Wait *RequestWait
+	// Requests are every open request of a waiting worker, oldest first, with who may answer each.
+	// Issue 1904.
+	Requests []RequestWait
 }
 
 // Final reports whether the worker has stopped or failed.

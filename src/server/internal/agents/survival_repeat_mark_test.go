@@ -9,15 +9,15 @@ import (
 
 // TestCarriedMessagesMarkPossibleRepeats checks the choice of issue 194: a message that a resume
 // after a restart sends again starts with one line that says it may be a repeat, when its Steer
-// was queued before the restart. A message that waited without being sent, held for the owner,
+// was queued before the restart. A message that waited without being sent, held for usage,
 // cannot be a repeat and is carried as it was written.
 func TestCarriedMessagesMarkPossibleRepeats(t *testing.T) {
 	f, _ := newSurvivalFixture(t)
 	lead := f.leadReport
 	f.waitingMessage(t, lead)
-	const held = "A message that waited for the owner and was never sent."
+	const held = "A message that waited for usage and was never sent."
 	f.apply(t, lead.machine, func(ctx context.Context, tx *store.Tx) error {
-		_, err := queueHeldMessage(ctx, tx, actionLead{agentID: lead.agent, startID: &lead.start}, ownerMessage, held, false)
+		_, err := queueUsageMessage(ctx, tx, actionLead{agentID: lead.agent, startID: &lead.start}, ownerMessage, held)
 		return err
 	})
 	var carried, resent []carriedMessage

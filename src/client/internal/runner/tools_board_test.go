@@ -18,7 +18,7 @@ import (
 
 // The tools of a set, in the order of the tool server's list (item s1-loop-A-C1).
 var (
-	wantLeadToolsBeforeMockups = []string{"start_worker", "message_worker", "read_worker", "stop_worker", "list_workers",
+	wantLeadToolsBeforeMockups = []string{"start_worker", "message_worker", "read_worker", "stop_worker", "list_workers", "answer_worker",
 		"plan_sprint", "update_sprint", "move_sprint", "add_tasks", "update_task", "assign_task",
 		"list_tasks", "read_task", "post", "read_posts", "write_end_result", "move_project",
 		"start_review_round", "close_review_round", "run_tests", "read_test_run", "ask_owner", "request_personal_file"}

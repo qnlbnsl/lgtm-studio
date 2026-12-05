@@ -112,6 +112,8 @@ message lgtm.v1.Question
   3 options lgtm.v1.QuestionOption repeated
   4 multiple bool
   5 own_text bool
+  6 background string optional
+  7 impact string optional
 message lgtm.v1.QuestionOption
   1 label string
   2 description string
@@ -148,6 +150,7 @@ enum lgtm.v1.RequestAnswerer
   1 REQUEST_ANSWERER_OWNER
   2 REQUEST_ANSWERER_RULE
   3 REQUEST_ANSWERER_LEVEL
+  4 REQUEST_ANSWERER_LEAD
 enum lgtm.v1.RequestDecision
   0 REQUEST_DECISION_UNSPECIFIED
   1 REQUEST_DECISION_ALLOW
