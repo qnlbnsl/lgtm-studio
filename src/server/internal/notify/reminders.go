@@ -23,6 +23,8 @@ const (
 	reminderKey = "reminder"
 	// reminderRoute is the home page, which lists the open requests.
 	reminderRoute = "/home"
+	// reminderStaleReason is why a reminder did not leave.
+	reminderStaleReason = "A newer reminder replaced it, or no request waits."
 )
 
 // openRequests is what the reminders read of the open requests.
@@ -143,8 +145,8 @@ func (s *Service) remind(ctx context.Context) error {
 	return err
 }
 
-// reminderOpen reports whether a held reminder still has work when quiet hours end: a request is
-// still open, and no newer reminder replaced it.
+// reminderOpen reports whether a reminder still has work: a request is still open, and no newer
+// reminder replaced it.
 func reminderOpen(ctx context.Context, q Querier, sourceID string) (bool, error) {
 	var open bool
 	err := q.QueryRow(ctx, `
@@ -152,4 +154,27 @@ SELECT EXISTS (SELECT 1 FROM requests WHERE open) AND NOT EXISTS (
     SELECT 1 FROM notifications n JOIN notifications m ON m.source_key = $1 AND m.source_id = $2
     WHERE n.source_key = $1 AND n.created_at > m.created_at)`, reminderKey, sourceID).Scan(&open)
 	return open, err
+}
+
+// refreshReminder checks a reminder whose attempt is claimed: it reports false when a newer
+// reminder replaced it or no request waits, and otherwise sets its title to the count of now, in
+// the history as well.
+func refreshReminder(ctx context.Context, tx *store.Tx, d *due, sourceID string) (bool, error) {
+	current, err := reminderOpen(ctx, tx, sourceID)
+	if err != nil || !current {
+		return false, err
+	}
+	open, err := readOpenRequests(ctx, tx)
+	if err != nil {
+		return false, err
+	}
+	title := reminderTitle(open.agents)
+	if title == d.title {
+		return true, nil
+	}
+	if _, err := tx.Exec(ctx, `UPDATE notifications SET title = $2 WHERE id = $1`, d.id, title); err != nil {
+		return false, err
+	}
+	d.title = title
+	return true, recordNotification(tx, d.id, store.Saved)
 }

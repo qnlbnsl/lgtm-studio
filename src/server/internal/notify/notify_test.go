@@ -137,8 +137,14 @@ func newFixture(t *testing.T, schema string, run bool) *fixture {
 	return newLimitedFixture(t, schema, run, 1000*time.Hour, 1000*time.Hour)
 }
 
-func newLimitedFixture(t *testing.T, schema string, run bool, reminderFirst, reminderRepeat time.Duration) *fixture {
+// newLimitedFixture starts the part with the reminders' times, and with the pause before a retry
+// when retryAfter names one.
+func newLimitedFixture(t *testing.T, schema string, run bool, reminderFirst, reminderRepeat time.Duration, retryAfter ...time.Duration) *fixture {
 	t.Helper()
+	retry := 150 * time.Millisecond
+	if len(retryAfter) > 0 {
+		retry = retryAfter[0]
+	}
 	f := &fixture{t: t, secrets: &secrets{}, ntfy: newStandIn(t)}
 	f.db = migrated.NewStore(t, schema, projects.Migrations(), agents.Migrations(), board.Migrations(),
 		requests.Migrations(), usage.Migrations(), settings.Migrations(), notify.Migrations())
@@ -152,7 +158,7 @@ func newLimitedFixture(t *testing.T, schema string, run bool, reminderFirst, rem
 		Store: f.db, Follower: follower, Shutdown: ctx, Secrets: f.secrets,
 		Address: func(context.Context) (string, error) { return publicAddress, nil },
 		Now:     func() time.Time { return time.Now().Add(time.Duration(f.offset.Load())) },
-		Limits: notify.Limits{Poll: 20 * time.Millisecond, RetryAfter: 150 * time.Millisecond, Attempt: 2 * time.Second,
+		Limits: notify.Limits{Poll: 20 * time.Millisecond, RetryAfter: retry, Attempt: 2 * time.Second,
 			ReminderFirst: reminderFirst, ReminderRepeat: reminderRepeat},
 	})
 	if run {
