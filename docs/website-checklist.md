@@ -336,7 +336,7 @@ Stage 1 has no unticked lines of its own. Stage 2 holds 17 unticked lines. The o
       Where: Project lead → Waiting. When: After the move: permissions. Real since 2026-12-02 (commits 8e9755e5, 4b1b4bd3 and 4363cc16), proven by the paired checks of item s1-perm-X1.
 - [x] See evidence for a merge request and approve it or send it back with a note.
       Where: Git → Review merge, Repository → Command center. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint F. Git shows the evidence and approves the merge. A decline with a note is on the repository’s Command center.
-- [x] See a failed start, run the sign-in flow, or resume once the account is ready.
+- [x] See an errored start, run the sign-in flow, or resume once the account is ready.
       Where: Needs attention, Agent thread, Sign in. When: Stage 2, part 6, [The server holds every sign-in of a harness](specs/2026-12-02-server-holds-every-sign-in-design.md).
 - [x] Allow or deny a request for a Personal file and see its path before deciding.
       Where: Open requests (the bell), Questions. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint J.

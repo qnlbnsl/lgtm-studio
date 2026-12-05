@@ -17785,6 +17785,18 @@ Where: `check_c12` in `deploy/test/checks.sh`.
 Repaired on 2026-11-29 by a limit of sixty minutes in that command. The issue closes when C12 has passed on a quiet computer. In the run that found it, one timing case of the server's startup tests also failed while three workers used the computer, which is the known effect of load.
 Closed on 2026-11-30: C12 runs every test in its own process side by side and finishes in about 100 seconds, far inside its limit, and it passed in six of nine runs on 2026-11-30 after the repairs of issues 1828, 1829, 1831 and 1832. The single failures of the other runs are tracked as issues 1830, 1835 and 1836.
 
+## 1813. 654 texts are not in the text catalog
+
+Found on 2026-11-29 by the first run of `scripts/texts-extract.mjs`. State: open.
+Every text is right on screen, but a second language would leave these texts in English.
+They are about 550 single words and grouped strings, 39 messages of thrown errors, 36 server sentences that the website compares, 18 texts with two counts or plurals, and 88 entries with a leading or trailing space.
+`node scripts/texts-extract.mjs --dry-run --report <file>` lists each with its file and line.
+What must hold: before a second language starts, every text that a person reads is in the catalog, and the website picks a server's sentence by a reason code.
+Where: `src/frontend/src/texts/`; `src/frontend/src/server/agent-copy.ts`.
+It does not block the move.
+
+State: closed on 2026-12-05 as fixed, in commit `186d532c`, which the merge commit `921dad49` brought into the trial branch. The catalog `src/frontend/src/texts/en.json` grew from 4,151 to 4,912 entries. No entry has a leading or trailing space, and each such space now stands at the call site or inside a whole sentence of the catalog. The single words, the grouped strings, the messages of thrown errors and the texts with counts that this entry named are in the catalog, and each text with a number has a whole sentence for one and for several. The engine's sentence about output that is open in another connection stays in code as the named constant `OUTPUT_ELSEWHERE` in `src/frontend/src/live/terminal.tsx`, because the website compares it. `node scripts/texts-extract.mjs --verify` now fails on a pending conversion, on an unexplained string and on an entry with edge whitespace, also without `--base`. Before, it only planned the conversions again from a base revision and compared them with the catalog. The verify run passed on the merged tree, over 91 files. What is left is in new issues. The 85 sentences that the website still compares are issue 2003. The visible texts that are still in code are issue 2004. The exclusion rules of the extraction script that match a whole file are issue 2005. The code that compares an identifier with a catalog text is issue 2006.
+
 ## 1814. No test proves that a normal Describe installs the adapter into the cache
 
 Found on 2026-11-29 by the review of the adapter cache (finding post-runner-3b1 1, minor). The code is right: a normal harness scan installs the pinned adapter, and a normal start reads the cache without a fetch. The tests prove the installation only through a describer that the test builds by hand, and they prove only the start through the normal client. The reviewer removed the wiring of the normal scan in a scratch copy, and both tests still passed.

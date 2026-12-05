@@ -276,16 +276,6 @@ What must hold: a lead on a Mac runs without a sign-in made on that Mac.
 Where: `deploy/README.md`; `docs/specs/2026-12-02-server-holds-every-sign-in-design.md`.
 It does not block the move.
 
-## 1813. 654 texts are not in the text catalog
-
-Found on 2026-11-29 by the first run of `scripts/texts-extract.mjs`. State: open.
-Every text is right on screen, but a second language would leave these texts in English.
-They are about 550 single words and grouped strings, 39 messages of thrown errors, 36 server sentences that the website compares, 18 texts with two counts or plurals, and 88 entries with a leading or trailing space.
-`node scripts/texts-extract.mjs --dry-run --report <file>` lists each with its file and line.
-What must hold: before a second language starts, every text that a person reads is in the catalog, and the website picks a server's sentence by a reason code.
-Where: `src/frontend/src/texts/`; `src/frontend/src/server/agent-copy.ts`.
-It does not block the move.
-
 ## 1827. On macOS, a process of the same agent can rejoin its group after the proof that the group is gone
 
 Found on 2026-11-30 by the third review of the macOS guard. State: open, for part 12 of stage 2 and the penetration testing sprint.
@@ -1236,6 +1226,54 @@ A keeper that typed a message beginning with `!` as it is would therefore show a
 `TestNativeIdleScreenNeverEndsAHookTurn` runs for 30 milliseconds, so it cannot tell the present rule from the removed rule that ended a turn after five seconds.
 What must hold: both stand-ins follow the recorded program in these cases, the paired checks observe them, a paired check fails on a shell command that its owner did not type, and the test of the idle screen spans the removed time.
 Where: `src/linktest/testdata/stand-in/native.go`, `native_forms.go`, `native_hooks.go` and `native_screen.go`; `fakeNativeProgram` in `src/client/internal/runner/interactive_keeper_test.go`; `src/client/internal/runner/native_review_round_test.go`.
+It does not block the move.
+
+## 2003. The website picks 85 refusals of the server and the engine by their English sentence
+
+Found on 2026-12-05 by the handoff of the text catalog work of issue 1813. State: open.
+The website compares 85 sentences that the server or the engine sends with fixed English strings, and it shows its own catalog text for each match.
+These are 47 sentences in `server/agent-copy.ts`, 15 in `server/folders.ts`, 14 in `server/checkouts.ts`, 5 in `server/attachments.ts`, 3 in `server/requests.ts` and 1 in `live/terminal.tsx`, all under `src/frontend/src/`.
+Three more refusals are parsed from their sentence: the unavailable isolation in `server/agent-copy.ts`, the attachment that is larger than 100 megabytes in `server/attachments.ts`, and the reserved configuration key in `server/agent-files.ts`, also under `src/frontend/src/`.
+A public refusal of the contract carries only a Connect status and a sentence, and one status such as `NotFound` stands for several causes.
+The link-level enums `FolderRefusal` and `RepositoryRefusal` in `src/contracts/proto/lgtm/link/v1/folders.proto` do not reach the website.
+A change of wording on the server therefore drops the website's text without any error, and a second language cannot be added.
+The section "Needs a reason code" of `.foundry/go-rewrite/results/w4-texts.md` lists each sentence with its line and a proposed reason value.
+What must hold: a refusal that the website shows carries a reason code and the values of its sentence in a Connect error detail of the contract, and the website picks its catalog text by that code.
+Where: `src/contracts/proto/lgtm/v1/`; the seven files of the website named above; the server's refusals in `src/server/`.
+It does not block the move.
+
+## 2004. Some visible texts of the website are still in code
+
+Found on 2026-12-05 by the check of the text catalog work of issue 1813. State: open.
+The extraction script classifies some texts that a person reads as not texts, so they stay in code.
+Examples are "End-result page", "Not written" and "Not fixed {n}" in `screens/workflow.tsx`, and "Always allow" and "Always deny" in `ui.tsx`.
+The title "LGTM Studio" and the sentence shown without JavaScript are written in `src/frontend/index.html`, outside the catalog.
+Every text is right on screen today, but a second language would leave these texts in English.
+What must hold: every text that a person reads or hears is in the catalog, and the static page takes its texts from the catalog when the website is built.
+Where: `src/frontend/src/screens/workflow.tsx`; `src/frontend/src/ui.tsx`; `src/frontend/index.html`; the rules of `scripts/texts-extract.mjs`.
+It does not block the move.
+
+## 2005. Exclusion rules of the extraction script that match a whole file can hide a new screen text
+
+Found on 2026-12-05 by the check of the text catalog work of issue 1813. State: open.
+Some decision rules in `scripts/texts-extract.mjs` exclude a word or a pattern everywhere in a file, not at one place.
+Examples are `/^(?:Done|Define|Design)$/` in `actions.ts`, `/^(?:Design|Build|Plan)$/` in `define.ts`, `/^(?:Design|Plan)$/` in `screens/mission.tsx`, `/^(?:Medium|High|Full access)$/` in `screens/service.tsx`, and "In progress" in four screens.
+The rules that exclude whole declarations of the terminal sample, such as `exec`, `gitCmd`, `HELP` and `LOG` in `screens/terminal.tsx`, have the same reach.
+A new screen text with the same words in such a file passes the verify run without entering the catalog.
+What must hold: an exclusion rule names the place or the use that it explains, so that a new text with the same words is reported.
+Where: the decision rules in `scripts/texts-extract.mjs`.
+It does not block the move.
+
+## 2006. Some code compares an identifier with a catalog text
+
+Found on 2026-12-05 by the check of the text catalog work of issue 1813. State: open.
+`screens/workflow.tsx` compares the kind of a run with the texts `workflow.action_labels.build` and `workflow.action_labels.check`.
+`screens/service.tsx` compares a status word, set from `service.sub_state.limit_reached`, with the different text `service.subscriptions.limit_reached`.
+In `screens/design.tsx`, the categories, flows and groups use catalog texts as identifiers and as parts of an address.
+The values are equal today, so nothing is wrong on screen.
+A change of wording in one entry, or a second language, would break these comparisons and addresses without any error.
+What must hold: code compares and addresses by identifiers, and catalog texts are only shown.
+Where: `src/frontend/src/screens/workflow.tsx`; `src/frontend/src/screens/service.tsx`; `src/frontend/src/screens/design.tsx`.
 It does not block the move.
 
 ## Waits for the owner
