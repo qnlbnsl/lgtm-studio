@@ -1214,21 +1214,6 @@ What must hold: the keeper erases the paste of a delivery whose receipt expired,
 Where: `expireReceipt` in `src/client/internal/runner/interactive_session.go`; `clearNativeRestore` and `typeNativePrompt` in `src/client/internal/runner/native_screen.go`.
 It does not block the move, because the Agent Client Protocol mode stays the default.
 
-## 2009. The keeper's list of ended prompt identifiers survives a clear, so the first turn after a clear can stay open
-
-Found on 2026-12-05 by the second review of the delivery receipt, and seen at its merge. State: open.
-The keeper remembers the program's identifiers of the last 64 ended prompts, and a Stop that names one of them ends nothing.
-A clear of the conversation does not empty that list.
-The Go stand-in starts the new session's identifiers again at 1, so after a clear its first turn can carry an identifier that the list holds, and the keeper then never ends that turn.
-The paired check `TestInteractiveTerminalAnswerAndClear` asserts only that the shell command's answer appears after the clear, and the review found that it can pass with an agent that stays working.
-At the merge into the trial branch the check failed twice, in the run of the paired checks and alone, with the agent working and no answer of the shell command in the thread.
-A copy of the merged tree whose `endForClear` also empties the list passed the check once.
-The real program's identifier is probably unique for each prompt, and the runs do not show its form.
-The unit test `TestNativeLateStopAndClearEndNoLaterTurn` already asserts that a clear ends the running turn as cancelled.
-What must hold: a clear empties the list of ended identifiers or keys it by session, and the paired check waits for the agent to be idle after the shell command's answer.
-Where: `endForClear` in `src/client/internal/runner/native_transcript_session.go`; `endedLocked` and `stopNamesTurn` in `src/client/internal/runner/interactive_session.go`; `src/linktest/testdata/stand-in/native.go` and `native_transcript.go`; `src/linktest/interactive_terminal_answer_test.go`.
-It does not block the move, because the Agent Client Protocol mode stays the default.
-
 ## 2010. The stand-in's slow-hook mode forces an order of hooks that the runs do not show
 
 Found on 2026-12-05 by the second review of the delivery receipt. State: open.
@@ -1319,18 +1304,6 @@ Second, by reading, `PurgePost` takes the lock of the project's own machine only
 Third, a notification that `claim` in `src/server/internal/notify/carriers.go` holds during the purge leaves with the old title, and `settle` can save an error that repeats it.
 What must hold: the three races are closed or named as limits.
 Where: `PurgePost` in `src/server/internal/board/purge_post.go`; `purgePostWakes` in `src/server/internal/agents/purge_post.go`; `src/server/internal/notify/`.
-It does not block the move.
-
-## 2018. Seven checks of the server's composed tests fail, because their fixture reports a new repository with no attachment mark
-
-Found on 2026-12-05 at the merge of the delivery receipt, by the unit tests of the server. State: open.
-Seven tests of `src/server/servertest` fail on the trial branch, also on the tree before that merge: `TestLimitsProjectStart`, `TestLimitsAgentTurn`, `TestLimitsAgentStopAndSweep`, `TestSprintFiveLinkFrameBudgets`, `TestServerLinkRevisionThreeWiring`, `TestServerLinkRevisionThreeFeedBudget` and `TestServerLinkRevisionThreeRepositoryRoot`.
-Each fails alone as well, so the failure is not one of timing.
-Their fixture creates a repository through a `RepositoryMade` report whose `FolderFacts` carries no attachment mark.
-Since the merge of issue 1718, the server refuses such a creation with `folder_not_marked`, and the call returns "The machine could not mark the folder as attached."
-The tests then stop at "The probe repository was not created.", "A backlog repository was not created." or "The correlated creation report did not return the saved repository and folder."
-What must hold: the fixture of these tests reports a new repository with an attachment mark, as the client does, and the seven tests pass.
-Where: `createProbeRepository` and the creations of `TestServerLinkRevisionThreeFeedBudget` and `TestServerLinkRevisionThreeRepositoryRoot` in `src/server/servertest/link_v3_test.go`; `src/server/servertest/limits_test.go`; `src/server/internal/projects/repository_reports.go`.
 It does not block the move.
 
 ## Waits for the owner

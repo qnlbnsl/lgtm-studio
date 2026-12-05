@@ -26344,3 +26344,34 @@ Where: `nativeEscapeTags` and `reportedAs` in `src/client/internal/runner/intera
 It does not block the move, because the Agent Client Protocol mode stays the default.
 
 State: closed on 2026-12-05 as fixed, in the commits `3344ea33`, `2480b503`, `62da1060` and `751b2e14`, which the merge commit `71edd028` brought into the trial branch. The keeper no longer models the program's form of a message. The marker line stays byte for byte in every form, also inside the program's wrapper of a paste, so a delivered message always has its receipt, and `nativeEscapeTags`, `nativeKnownRune` and `reportedAs` are removed. A message without a receipt is still reported as withheld. The server sends a message at most three times (`messageSendLimit` in `src/server/internal/agents/steer.go`), and it counts each send when it dispatches it, in the column `sends` that migration `0033_waiting_message_sends.sql` adds to `agent_waiting_messages`. A message that is withheld after its third send, or that an automatic resume would send a fourth time, is settled as not delivered, and the thread shows the note "This message did not reach the agent." A message whose send opened its own turn at idle ends that turn with no answer and goes out again with the line of a possible repeat. `TestWithheldInteractivePromptStopsAfterTheRepeatLimit` and `TestAutomaticResumeKeepsTheSendBudget` prove the budget, and the paired checks `TestInteractiveIdleMessageGoesOutAgain` and `TestInteractiveIdleMessageLostThreeTimes` prove the second send and the end of the budget at idle. Issue 2016 holds the missing entry on the bell, and issue 2007 holds a carried message that is queued again as a notice.
+
+## 2009. The keeper's list of ended prompt identifiers survives a clear, so the first turn after a clear can stay open
+
+Found on 2026-12-05 by the second review of the delivery receipt, and seen at its merge. State: open.
+The keeper remembers the program's identifiers of the last 64 ended prompts, and a Stop that names one of them ends nothing.
+A clear of the conversation does not empty that list.
+The Go stand-in starts the new session's identifiers again at 1, so after a clear its first turn can carry an identifier that the list holds, and the keeper then never ends that turn.
+The paired check `TestInteractiveTerminalAnswerAndClear` asserts only that the shell command's answer appears after the clear, and the review found that it can pass with an agent that stays working.
+At the merge into the trial branch the check failed twice, in the run of the paired checks and alone, with the agent working and no answer of the shell command in the thread.
+A copy of the merged tree whose `endForClear` also empties the list passed the check once.
+The real program's identifier is probably unique for each prompt, and the runs do not show its form.
+The unit test `TestNativeLateStopAndClearEndNoLaterTurn` already asserts that a clear ends the running turn as cancelled.
+What must hold: a clear empties the list of ended identifiers or keys it by session, and the paired check waits for the agent to be idle after the shell command's answer.
+Where: `endForClear` in `src/client/internal/runner/native_transcript_session.go`; `endedLocked` and `stopNamesTurn` in `src/client/internal/runner/interactive_session.go`; `src/linktest/testdata/stand-in/native.go` and `native_transcript.go`; `src/linktest/interactive_terminal_answer_test.go`.
+It does not block the move, because the Agent Client Protocol mode stays the default.
+
+State: closed on 2026-12-05 as fixed, in the commit `4fbb9121`. A clear of the conversation empties the keeper's list of ended prompt identifiers in `endForClear`, also when no turn runs at the clear. A late Stop of the old session still ends nothing, because the clear retires the old session and `readTranscriptHook` drops every later hook that names it. The case "a clear at idle and identifiers that start again" of `TestNativeLateStopAndClearEndNoLaterTurn` failed before the change and passes after it, and it also proves that the late Stop of the old session is dropped. The paired check `TestInteractiveTerminalAnswerAndClear` now waits for the agent to be idle after the shell command's answer, and it passed once alone. The cause was the one that this entry names: the stand-in's new session numbers its prompts from 1 again, and the list still held identifier 1 from the old session, so the keeper refused the Stop of the new session's shell turn. In the check, the agent was idle at the clear, so the early return of `endForClear` for an idle session also had to empty the list.
+
+## 2018. Seven checks of the server's composed tests fail, because their fixture reports a new repository with no attachment mark
+
+Found on 2026-12-05 at the merge of the delivery receipt, by the unit tests of the server. State: open.
+Seven tests of `src/server/servertest` fail on the trial branch, also on the tree before that merge: `TestLimitsProjectStart`, `TestLimitsAgentTurn`, `TestLimitsAgentStopAndSweep`, `TestSprintFiveLinkFrameBudgets`, `TestServerLinkRevisionThreeWiring`, `TestServerLinkRevisionThreeFeedBudget` and `TestServerLinkRevisionThreeRepositoryRoot`.
+Each fails alone as well, so the failure is not one of timing.
+Their fixture creates a repository through a `RepositoryMade` report whose `FolderFacts` carries no attachment mark.
+Since the merge of issue 1718, the server refuses such a creation with `folder_not_marked`, and the call returns "The machine could not mark the folder as attached."
+The tests then stop at "The probe repository was not created.", "A backlog repository was not created." or "The correlated creation report did not return the saved repository and folder."
+What must hold: the fixture of these tests reports a new repository with an attachment mark, as the client does, and the seven tests pass.
+Where: `createProbeRepository` and the creations of `TestServerLinkRevisionThreeFeedBudget` and `TestServerLinkRevisionThreeRepositoryRoot` in `src/server/servertest/link_v3_test.go`; `src/server/servertest/limits_test.go`; `src/server/internal/projects/repository_reports.go`.
+It does not block the move.
+
+State: closed on 2026-12-05 as fixed, in the commit `0d42d502`. The three creations of `src/server/servertest/link_v3_test.go` report each new repository with an attachment mark, as the client does when it makes a repository. The mark is 32 lowercase hexadecimal characters from 128 random bits, new for each repository (`fixtureAttachmentMark`). The server's refusal of a new repository without a mark is unchanged, and no assertion was weakened. The seven tests passed once together under PostgreSQL, and the whole package `src/server/servertest` passed once. `TestServerLinkRevisionThreeRepositoryRoot` failed without the change, with the sentence that this entry names.
