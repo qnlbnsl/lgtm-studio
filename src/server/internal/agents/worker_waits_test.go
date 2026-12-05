@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -396,6 +397,54 @@ SELECT text FROM thread_items WHERE agent_id = $1 AND origin = 'notice' AND text
 	f.sweepAt(t, now.Add(24*time.Minute))
 	if got := told(); len(got) != 1 {
 		t.Fatalf("The lead was told %q after its requests closed.", got)
+	}
+}
+
+// TestWaitNoticeDoesNotJoinTheUsageQueue checks issues 1904 and 134 together: a wait notice to an
+// idle lead whose account is out of usage is not stored in the queue of the account's reset, where
+// its text would grow stale. The sweep after the reset tells the lead of the waits as they are then.
+func TestWaitNoticeDoesNotJoinTheUsageQueue(t *testing.T) {
+	f, waits, _, workers := waitingFixture(t)
+	lead := f.leadReport
+	f.service.RegisterWaitNotices(func(_ context.Context, _ *store.Tx, change WorkerChange) (string, error) {
+		var ids []string
+		for _, worker := range change.Waiting.Workers {
+			ids = append(ids, worker.Wait.ID)
+		}
+		return "notice: waits " + strings.Join(ids, ","), nil
+	})
+	now := storetest.Scalar[time.Time](t, f.observer, "SELECT clock_timestamp()")
+	// The account of every start is out of usage until the test says otherwise.
+	var out atomic.Bool
+	out.Store(true)
+	f.service.SetUsageHold(func(context.Context, machines.Querier, string, string) (string, time.Time, bool, error) {
+		if out.Load() {
+			return "account", now.Add(time.Hour), true, nil
+		}
+		return "account", time.Time{}, true, nil
+	})
+	answerer := linkv1.WorkerWaitAnswerer_WORKER_WAIT_ANSWERER_LEAD
+	notices := func() []string {
+		return storetest.Rows[string](t, f.observer, `
+SELECT text FROM thread_items WHERE agent_id = $1 AND text LIKE 'notice: waits%' ORDER BY number`, lead.agent)
+	}
+
+	waits.set(workers[0].agent, &RequestWait{ID: "e1", Action: linkv1.RequestAction_REQUEST_ACTION_EDIT, AskedAt: now, Answerer: answerer})
+	f.sweepAt(t, now.Add(2*time.Minute))
+	if got := notices(); len(got) != 0 {
+		t.Fatalf("The wait notice %q was stored for a lead whose account is out of usage.", got)
+	}
+	if queued := storetest.Scalar[int64](t, f.observer, "SELECT count(*) FROM agent_waiting_messages WHERE agent_id = $1", lead.agent); queued != 0 {
+		t.Fatalf("%d messages wait in the lead's queue of the reset, want none.", queued)
+	}
+	// The edit now waits for the owner, and the other worker asks something that the lead may answer.
+	waits.set(workers[0].agent, &RequestWait{ID: "e1", Action: linkv1.RequestAction_REQUEST_ACTION_EDIT, AskedAt: now,
+		Answerer: linkv1.WorkerWaitAnswerer_WORKER_WAIT_ANSWERER_OWNER})
+	waits.set(workers[1].agent, &RequestWait{ID: "r1", Action: linkv1.RequestAction_REQUEST_ACTION_READ, AskedAt: now.Add(10 * time.Second), Answerer: answerer})
+	out.Store(false)
+	f.sweepAt(t, now.Add(3*time.Minute))
+	if got := notices(); len(got) != 1 || got[0] != "notice: waits r1" {
+		t.Fatalf("After the reset the lead was told %q, want the read alone.", got)
 	}
 }
 

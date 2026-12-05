@@ -268,7 +268,7 @@ ORDER BY n.id`, machineID, leadID)
 			blocked[notice.LeadID] = true
 			continue
 		}
-		done, err := s.deliverNotice(ctx, tx, machineID, notice)
+		done, err := s.deliverNotice(ctx, tx, machineID, notice, true)
 		if err != nil {
 			return err
 		}
@@ -285,10 +285,11 @@ ORDER BY n.id`, machineID, leadID)
 
 // deliverNotice delivers one notice to its lead. It reports false when the lead cannot receive it
 // now, and true when the notice is done: delivered, or dropped because no lead can ever receive
-// it. The caller's write holds the lock of the machine.
-func (s *Service) deliverNotice(ctx context.Context, tx *store.Tx, machineID string, notice waitingNotice) (bool, error) {
+// it. A stored notice may join the lead's queue of an account's reset (issue 134), and queue says
+// so. The caller's write holds the lock of the machine.
+func (s *Service) deliverNotice(ctx context.Context, tx *store.Tx, machineID string, notice waitingNotice, queue bool) (bool, error) {
 	origin := MessageOrigin{Kind: threadMessageOrigins[notice.Origin], AgentID: notice.WorkerID}
-	delivered, err := s.DeliverMessage(ctx, tx, machineID, notice.LeadID, origin, notice.Text)
+	delivered, err := s.deliverStored(ctx, tx, machineID, notice.LeadID, origin, notice.Text, queue)
 	switch {
 	case noticeWaits(err):
 		return false, nil
@@ -316,7 +317,9 @@ UPDATE thread_items SET delivery = 'began_turn' WHERE agent_id = $1 AND number =
 // deliverNoticeNow delivers a notice that is not stored in the queue of waiting notices, and
 // reports whether it is done. It is not delivered while a stored notice of the lead still waits,
 // so that the notices reach the lead in order, while the lead belongs to an older run of the
-// machine, or while the machine is not held. Issue 1904.
+// machine, or while the machine is not held. It never joins the queue of an account's reset,
+// where its text would wait and grow stale: a lead whose account is out of usage cannot receive it
+// now, and the caller makes a new notice later. Issues 1904 and 134.
 func (s *Service) deliverNoticeNow(ctx context.Context, tx *store.Tx, machineID string, notice waitingNotice) (bool, error) {
 	var waits bool
 	err := tx.QueryRow(ctx, `
@@ -338,7 +341,7 @@ SELECT EXISTS (SELECT FROM agent_waiting_notices WHERE lead_id = $1) OR EXISTS (
 	if held, err := s.actionMachineHeld(ctx, tx, machine); err != nil || !held {
 		return false, err
 	}
-	return s.deliverNotice(ctx, tx, machineID, notice)
+	return s.deliverNotice(ctx, tx, machineID, notice, false)
 }
 
 // noticeWaits reports whether DeliverMessage refused a notice only for now. Each of these
