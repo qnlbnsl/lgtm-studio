@@ -10,14 +10,21 @@ import (
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/actions"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/auth"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/previews"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/requests"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/terminals"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/testruns"
 )
 
 const (
 	trackInvalidLink   = "The link is not an HTTPS or SSH link to a repository."
-	trackHasFolder     = "The repository has a folder or a project."
+	trackHasProject    = "The repository has a project that is not archived."
 	trackNotTracked    = "The repository is not tracked."
 	trackSettingUp     = "The repository is being set up."
 	setupFolderOnHost  = "The repository already has a folder on this machine."
@@ -63,10 +70,20 @@ func newSetupFixture(t *testing.T) *setupFixture {
 	base := newOperationFixture(t)
 	base.approve(t)
 	f := newCreateProjectFixture(t, base)
+	// A removal of a repository reads the previews, terminals, action runs and test runs.
+	if err := f.db.Migrate(t.Context(), setupParts()...); err != nil {
+		t.Fatal("The set-up fixture could not apply the migrations of the parts that a removal reads.")
+	}
 	f.applyLimit(t, f.machine, 4)
 	execProjectMigrationSQL(t, f.observer,
 		"CREATE TABLE project_test_clones (id text PRIMARY KEY, machine_id text NOT NULL, payload bytea NOT NULL)")
 	return &setupFixture{createProjectFixture: f, service: f.projectService(t, f.db, &setupLinkDouble{f.commands})}
+}
+
+// setupParts names every part that the database of a set-up fixture holds.
+func setupParts(more ...store.Migrations) []store.Migrations {
+	return append([]store.Migrations{auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(),
+		requests.Migrations(), previews.Migrations(), terminals.Migrations(), actions.Migrations(), testruns.Migrations()}, more...)
 }
 
 func (f *setupFixture) track(t *testing.T, link, key string) *webv1.Repository {
@@ -182,7 +199,18 @@ func TestTrackAndUntrackRepository(t *testing.T) {
 	untrack := func(id, key string) operationResult {
 		return runProjectCall(t.Context(), f.service.UntrackRepository, &webv1.UntrackRepositoryRequest{RepositoryId: id}, key)
 	}
-	requireOperationRefusal(t, untrack(existing, "untrack-existing"), connect.CodeFailedPrecondition, trackHasFolder)
+	f.addFolder(t, f.machine, existing, "/work/tool-second", nil)
+	if result := untrack(existing, "untrack-existing"); result.err != nil {
+		t.Fatalf("A repository with folders and no project must be removed, got %v.", result.err)
+	}
+	if observeCreateProject[bool](t, f.createProjectFixture, `
+SELECT EXISTS (SELECT FROM repositories WHERE id = $1)
+    OR EXISTS (SELECT FROM repository_folders WHERE repository_id = $1)`, existing) {
+		t.Error("Untracking must remove the repository and its folder records.")
+	}
+	if result := untrack(existing, "untrack-existing"); result.err != nil {
+		t.Errorf("Replaying a successful removal must return its receipt, got %v.", result.err)
+	}
 	untracked := seedSprintFiveRepository(t, f.observer)
 	requireOperationRefusal(t, untrack(untracked, "untrack-untracked"), connect.CodeFailedPrecondition, trackNotTracked)
 	if result := untrack(repository.GetId(), "untrack-notes"); result.err != nil {
@@ -220,6 +248,8 @@ func TestSetUpRepository(t *testing.T) {
 		t.Error("The repository must show the machine and the state cloning while it clones.")
 	}
 	requireOperationRefusal(t, f.setUp(t, repository, "setup-twice"), connect.CodeFailedPrecondition, trackSettingUp)
+	requireOperationRefusal(t, runProjectCall(t.Context(), f.service.UntrackRepository,
+		&webv1.UntrackRepositoryRequest{RepositoryId: repository}, "untrack-cloning"), connect.CodeFailedPrecondition, trackSettingUp)
 
 	// A refused clone leaves the repository tracked with the reason. A late report of another
 	// command changes nothing.
@@ -266,8 +296,6 @@ SELECT lead_agent_id FROM projects WHERE repository_id = $1 AND kind = 'reposito
 		t.Error("The lead of the set-up must be the repository agent.")
 	}
 
-	requireOperationRefusal(t, runProjectCall(t.Context(), f.service.UntrackRepository,
-		&webv1.UntrackRepositoryRequest{RepositoryId: repository}, "untrack-set-up"), connect.CodeFailedPrecondition, trackHasFolder)
 	requireOperationRefusal(t, f.setUp(t, repository, "setup-again"), connect.CodeAlreadyExists, setupFolderOnHost)
 
 	// A repository named like a folder that the client keeps beside its repositories is tracked,

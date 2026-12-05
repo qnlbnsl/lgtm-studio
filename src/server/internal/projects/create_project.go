@@ -64,6 +64,9 @@ type AgentLifecycle interface {
 	CountHeldLeads(ctx context.Context, tx *store.Tx, machineID string) (uint32, error)
 	CreateLead(ctx context.Context, tx *store.Tx, lead *webv1.Agent, goal string) error
 	BindLeadStart(ctx context.Context, tx *store.Tx, agentID, startID string) error
+	// StopProjectAgents stops every living agent of the project as the owner's Stop does. It
+	// locks the machines of the agents, so the caller holds no repository lock yet.
+	StopProjectAgents(ctx context.Context, tx *store.Tx, projectID string) error
 }
 
 // ErrLeadChoiceUnavailable reports that the requested harness choice is unavailable.
@@ -227,9 +230,15 @@ func (s *Service) startProject(ctx context.Context, tx *store.Tx, msg *webv1.Cre
 	if err != nil {
 		return nil, err
 	}
+	// A work project takes a key lock on its repository, so a removal of the repository waits for
+	// this start, or this start finds no repository. A repository project locks the row below.
+	kind := projectKind(msg.Kind)
+	read := "SELECT name, main_branch FROM repositories WHERE id = $1 AND NOT removed"
+	if kind != projectKindRepository {
+		read += " FOR KEY SHARE"
+	}
 	var repository projectRepository
-	err = tx.QueryRow(ctx, "SELECT name, main_branch FROM repositories WHERE id = $1", msg.RepositoryId).
-		Scan(&repository.name, &repository.mainBranch)
+	err = tx.QueryRow(ctx, read, msg.RepositoryId).Scan(&repository.name, &repository.mainBranch)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, errProjectRepositoryMissing
 	}
@@ -257,7 +266,6 @@ func (s *Service) startProject(ctx context.Context, tx *store.Tx, msg *webv1.Cre
 	if !ready {
 		return nil, errProjectStartNotReady
 	}
-	kind := projectKind(msg.Kind)
 	if kind == projectKindRepository {
 		if err := lockRepositoryAgent(ctx, tx, msg.RepositoryId); err != nil {
 			return nil, err
@@ -309,10 +317,15 @@ type projectRepository struct {
 // lock is taken first, as machine removal does before it locks repositories.
 func lockRepositoryAgent(ctx context.Context, tx *store.Tx, repositoryID string) error {
 	var exists bool
-	if err := tx.QueryRow(ctx, `
+	err := tx.QueryRow(ctx, `
 SELECT EXISTS (SELECT FROM projects p WHERE p.repository_id = r.id AND p.kind = 'repository' AND NOT p.archived)
-FROM repositories r WHERE r.id = $1
-FOR UPDATE OF r`, repositoryID).Scan(&exists); err != nil {
+FROM repositories r WHERE r.id = $1 AND NOT r.removed
+FOR UPDATE OF r`, repositoryID).Scan(&exists)
+	// The repository was removed after this start read it.
+	if errors.Is(err, pgx.ErrNoRows) {
+		return errProjectRepositoryMissing
+	}
+	if err != nil {
 		return err
 	}
 	if exists {

@@ -179,7 +179,7 @@ WHERE machine_id = $1 AND resolved_path = $2`, machineID, folder.ResolvedPath).S
 		// target gets the same refusal for either path state.
 		var target webv1.Repository
 		err := tx.QueryRow(ctx, `
-SELECT remote, first_commit, remote_omitted FROM repositories WHERE id = $1 FOR UPDATE`, *targetID).
+SELECT remote, first_commit, remote_omitted FROM repositories WHERE id = $1 AND NOT removed FOR UPDATE`, *targetID).
 			Scan(&target.Remote, &target.FirstCommit, &target.RemoteOmitted)
 		if err == pgx.ErrNoRows {
 			return nil, repositoryNotFound

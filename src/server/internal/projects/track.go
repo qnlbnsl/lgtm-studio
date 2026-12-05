@@ -22,8 +22,16 @@ const maxCloneLinkBytes = 2048
 var (
 	errTrackRepositoryMissing = store.NewDomainError("The repository was not found.")
 	errTrackNotTracked        = store.NewDomainError("The repository is not tracked.")
-	errTrackHasFolder         = store.NewDomainError("The repository has a folder or a project.")
+	errTrackHasProject        = store.NewDomainError("The repository has a project that is not archived.")
 	errTrackSettingUp         = store.NewDomainError("The repository is being set up.")
+	// errTrackAgentChanged refuses a removal during which another agent of the repository started.
+	// Its machine was not locked before the repository, so this write cannot stop it.
+	errTrackAgentChanged = store.NewDomainError("The repository's agent changed during the removal.")
+	// The refusals of a removal while something of the repository runs on a machine.
+	errTrackPreviewRuns   = store.NewDomainError("A preview of the repository has not stopped.")
+	errTrackTerminalOpen  = store.NewDomainError("A terminal of the repository has not ended.")
+	errTrackActionRunOpen = store.NewDomainError("An action run of the repository has not ended.")
+	errTrackTestRunOpen   = store.NewDomainError("A test run of the repository has not ended.")
 )
 
 // trackedLink is a link that the owner pasted, read under the rules of tracking.
@@ -121,7 +129,8 @@ func trackRepository(ctx context.Context, tx *store.Tx, link trackedLink) (*webv
 	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended('lgtm-track:' || $1, 0))", link.origin); err != nil {
 		return nil, err
 	}
-	rows, err := tx.Query(ctx, "SELECT id, remote FROM repositories WHERE remote IS NOT NULL ORDER BY id")
+	// A removed repository is not found again: its link is stored as a new repository.
+	rows, err := tx.Query(ctx, "SELECT id, remote FROM repositories WHERE remote IS NOT NULL AND NOT removed ORDER BY id")
 	if err != nil {
 		return nil, err
 	}
@@ -166,8 +175,11 @@ VALUES ($1, $2, '', $3, false, true, $4)`, id, link.name, link.origin, link.clon
 	return repository, nil
 }
 
-// UntrackRepository removes a tracked repository that has no folder, no project and no running
-// set-up, in one keyed write.
+// UntrackRepository removes a tracked repository in one keyed write. The server forgets the
+// repository and its folders, and no file on a machine is deleted. The removal stops the agents of
+// the repository's own project as the owner's Stop does, and archives that project, so that its
+// agent is never resumed. A project that is neither archived nor deleted, a running set-up, and a
+// preview, a terminal, an action run or a test run that has not ended each refuse the removal.
 func (s *Service) UntrackRepository(ctx context.Context, req *connect.Request[webv1.UntrackRepositoryRequest]) (*connect.Response[webv1.UntrackRepositoryResponse], error) {
 	id := req.Msg.GetRepositoryId()
 	if !projectID.MatchString(id) {
@@ -179,7 +191,7 @@ func (s *Service) UntrackRepository(ctx context.Context, req *connect.Request[we
 	}
 	_, err = s.store.WriteOnce(ctx, receipt,
 		func(ctx context.Context, tx *store.Tx) ([]byte, error) {
-			return []byte{}, untrackRepository(ctx, tx, id)
+			return []byte{}, s.untrackRepository(ctx, tx, id)
 		})
 	if err != nil {
 		return nil, trackError(err)
@@ -187,16 +199,33 @@ func (s *Service) UntrackRepository(ctx context.Context, req *connect.Request[we
 	return connect.NewResponse(&webv1.UntrackRepositoryResponse{}), nil
 }
 
-func untrackRepository(ctx context.Context, tx *store.Tx, id string) error {
-	var tracked, used bool
-	var setupState *string
+// repositoryOwnProject returns the repository's own project that is not archived, or "".
+func repositoryOwnProject(ctx context.Context, tx *store.Tx, repositoryID string) (string, error) {
+	var id string
 	err := tx.QueryRow(ctx, `
-SELECT r.tracked,
-       EXISTS (SELECT FROM repository_folders f WHERE f.repository_id = r.id)
-           OR EXISTS (SELECT FROM projects p WHERE p.repository_id = r.id),
-       (SELECT s.state FROM repository_setups s WHERE s.repository_id = r.id)
-FROM repositories r WHERE r.id = $1
-FOR UPDATE OF r`, id).Scan(&tracked, &used, &setupState)
+SELECT id FROM projects WHERE repository_id = $1 AND kind = 'repository' AND NOT archived`, repositoryID).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil
+	}
+	return id, err
+}
+
+func (s *Service) untrackRepository(ctx context.Context, tx *store.Tx, id string) error {
+	// The stop locks the machines of the agents. A machine is locked before a repository, as in
+	// machine removal and in a set-up, so the agents stop before the repository is locked. A
+	// refusal below undoes the stop with the write.
+	ownProject, err := repositoryOwnProject(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	if ownProject != "" && s.agents != nil {
+		if err := s.agents.StopProjectAgents(ctx, tx, ownProject); err != nil {
+			return err
+		}
+	}
+	var tracked bool
+	err = tx.QueryRow(ctx, `
+SELECT tracked FROM repositories WHERE id = $1 AND NOT removed FOR UPDATE`, id).Scan(&tracked)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 		return errTrackRepositoryMissing
@@ -204,16 +233,86 @@ FOR UPDATE OF r`, id).Scan(&tracked, &used, &setupState)
 		return err
 	case !tracked:
 		return errTrackNotTracked
-	case used:
-		return errTrackHasFolder
-	case setupState != nil && *setupState == setupStateCloning:
-		return errTrackSettingUp
 	}
-	// The set-up row goes with the repository.
-	if _, err := tx.Exec(ctx, "DELETE FROM repositories WHERE id = $1", id); err != nil {
+	// Read after taking the lock, so a project, a set-up or an agent committed while this write
+	// waited is visible. An archived or a deleted project does not keep the repository.
+	var used, cloning bool
+	var running string
+	if err := tx.QueryRow(ctx, `
+SELECT EXISTS (SELECT FROM projects WHERE repository_id = $1
+           AND kind IS DISTINCT FROM 'repository' AND NOT archived AND NOT deleted),
+       EXISTS (SELECT FROM repository_setups WHERE repository_id = $1 AND state = 'cloning'),
+       `+repositoryRunning, id).Scan(&used, &cloning, &running); err != nil {
+		return err
+	}
+	current, err := repositoryOwnProject(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	switch {
+	case used:
+		return errTrackHasProject
+	case cloning:
+		return errTrackSettingUp
+	case current != ownProject:
+		return errTrackAgentChanged
+	}
+	if refusal, runs := repositoryRunningRefusals[running]; runs {
+		return refusal
+	}
+	if ownProject != "" {
+		// An archived project's agents are never resumed. The agents watch publishes that.
+		if _, err := tx.Exec(ctx, "UPDATE projects SET archived = true WHERE id = $1", ownProject); err != nil {
+			return err
+		}
+		if err := tx.Record(store.ChangeRef{Topic: "projects", Key: ownProject, Change: store.Saved}); err != nil {
+			return err
+		}
+		if err := tx.RecordOnce(store.ChangeRef{Topic: "agents", Key: agentsRefreshKey, Change: store.Saved}); err != nil {
+			return err
+		}
+	}
+	// Only the records of the folders go. The server sends no command about the checkouts.
+	if _, err := tx.Exec(ctx, "DELETE FROM repository_folders WHERE repository_id = $1", id); err != nil {
+		return err
+	}
+	var named bool
+	if err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT FROM projects WHERE repository_id = $1)", id).Scan(&named); err != nil {
+		return err
+	}
+	if named {
+		// Archived and deleted projects still name the repository, so its row stays, out of every
+		// list, and those projects stay readable. A failed set-up has no repository to show it.
+		if _, err := tx.Exec(ctx, "DELETE FROM repository_setups WHERE repository_id = $1", id); err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, "UPDATE repositories SET removed = true WHERE id = $1", id)
+	} else {
+		// The set-up row goes with the repository.
+		_, err = tx.Exec(ctx, "DELETE FROM repositories WHERE id = $1", id)
+	}
+	if err != nil {
 		return err
 	}
 	return tx.Record(store.ChangeRef{Topic: "repositories", Key: id, Change: store.Removed})
+}
+
+// repositoryRunning selects what of a repository has not ended on a machine: "preview",
+// "terminal", "action_run", "test_run" or "". It covers the repository's main checkouts and its
+// projects. The terminal of an interactive agent ends with its agent, so it does not count.
+const repositoryRunning = `CASE
+    WHEN EXISTS (SELECT FROM previews v WHERE v.state IN ('starting', 'running') AND (v.repository_id = $1
+        OR v.project_id IN (SELECT id FROM projects WHERE repository_id = $1))) THEN 'preview'
+    WHEN EXISTS (SELECT FROM terminals t WHERE t.state <> 'ended' AND t.agent_id IS NULL AND (
+        (t.place_kind = 'repository' AND t.place_id = $1)
+        OR (t.place_kind = 'project' AND t.place_id IN (SELECT id FROM projects WHERE repository_id = $1)))) THEN 'terminal'
+    WHEN EXISTS (SELECT FROM action_runs WHERE repository_id = $1 AND state <= 2) THEN 'action_run'
+    WHEN EXISTS (SELECT FROM test_runs WHERE repository_id = $1 AND finished_at IS NULL) THEN 'test_run'
+    ELSE '' END`
+
+var repositoryRunningRefusals = map[string]error{
+	"preview": errTrackPreviewRuns, "terminal": errTrackTerminalOpen,
+	"action_run": errTrackActionRunOpen, "test_run": errTrackTestRunOpen,
 }
 
 // trackError maps the refusals of tracking, untracking and set-up to their codes.
@@ -221,7 +320,9 @@ func trackError(err error) error {
 	switch {
 	case errors.Is(err, errTrackRepositoryMissing):
 		return connect.NewError(connect.CodeNotFound, err)
-	case errors.Is(err, errTrackNotTracked), errors.Is(err, errTrackHasFolder), errors.Is(err, errTrackSettingUp),
+	case errors.Is(err, errTrackNotTracked), errors.Is(err, errTrackHasProject), errors.Is(err, errTrackSettingUp),
+		errors.Is(err, errTrackAgentChanged), errors.Is(err, errTrackPreviewRuns), errors.Is(err, errTrackTerminalOpen),
+		errors.Is(err, errTrackActionRunOpen), errors.Is(err, errTrackTestRunOpen),
 		errors.Is(err, errRepositoryRootUnusable), errors.Is(err, errProjectHarnessUnsupported),
 		errors.Is(err, errRepositoryNameReserved):
 		return connect.NewError(connect.CodeFailedPrecondition, err)

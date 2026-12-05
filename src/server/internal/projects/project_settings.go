@@ -288,7 +288,7 @@ func projectSettingsError(err error) error {
 		return connect.NewError(connect.CodeNotFound, err)
 	case errProjectNoMergeTarget, errProjectRepositoryKind, errProjectRepositoryRestore:
 		return connect.NewError(connect.CodeInvalidArgument, err)
-	case errProjectAgentsNotStopped, errProjectMergeOpen, errProjectNotArchived:
+	case errProjectAgentsNotStopped, errProjectMergeOpen, errProjectNotArchived, errProjectRepositoryRemoved:
 		return connect.NewError(connect.CodeFailedPrecondition, err)
 	default:
 		return folderOperationError(err)
@@ -308,6 +308,9 @@ var (
 	// errProjectRepositoryRestore refuses to restore a repository's own project, which only the
 	// removal of its machine archives.
 	errProjectRepositoryRestore = store.NewDomainError("The repository's own project cannot be restored.")
+	// errProjectRepositoryRemoved refuses to restore a project whose repository the owner removed.
+	// The project stays readable in the archive.
+	errProjectRepositoryRemoved = store.NewDomainError("The repository of the project was removed.")
 )
 
 // projectName checks a new name: 1 to 80 characters of text after trimming. It returns the trimmed
@@ -402,6 +405,17 @@ func (s *Service) RestoreProject(ctx context.Context, req *connect.Request[webv1
 			return nil, errProjectRepositoryRestore
 		}
 		if archived {
+			// The key lock makes a removal of the repository wait for this restore, or shows the
+			// removal to it. A project of a removed repository stays archived.
+			var removed bool
+			if err := tx.QueryRow(ctx, `
+SELECT r.removed FROM repositories r JOIN projects p ON p.repository_id = r.id
+WHERE p.id = $1 FOR KEY SHARE OF r`, msg.ProjectId).Scan(&removed); err != nil {
+				return nil, err
+			}
+			if removed {
+				return nil, errProjectRepositoryRemoved
+			}
 			if _, err := tx.Exec(ctx, "UPDATE projects SET archived = false WHERE id = $1", msg.ProjectId); err != nil {
 				return nil, err
 			}
