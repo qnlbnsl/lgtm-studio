@@ -610,15 +610,15 @@ const answerTarget = (requestId: string) => 'answer:' + requestId;
 const levelTarget = (agentId: string) => 'level:' + agentId;
 const choicesTarget = (agentId: string) => 'choices:' + agentId;
 const settingsTarget = 'permission-settings';
-const handoffTarget = (agentId: string) => 'handoff:' + agentId;
+const runModeTarget = (agentId: string) => 'run-mode:' + agentId;
 
 export function changeAgentRunModeOnServer(scope: SessionScope, agentId: string, runMode: RunMode) {
   const body = { agentId, runMode };
-  return retainedServerCall(scope, handoffTarget(agentId), body, (options) => scope.clients.agents.changeAgentRunMode(body, options));
+  return retainedServerCall(scope, runModeTarget(agentId), body, (options) => scope.clients.agents.changeAgentRunMode(body, options));
 }
 
-export function agentHandoffPending(scope: SessionScope, agentId: string): boolean {
-  return !!serverIntentsBySession.get(scope)?.get(handoffTarget(agentId))?.pending;
+export function agentRunModePending(scope: SessionScope, agentId: string): boolean {
+  return !!serverIntentsBySession.get(scope)?.get(runModeTarget(agentId))?.pending;
 }
 
 /** Answers one open request. True when the server stored the answer. */

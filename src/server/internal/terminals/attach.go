@@ -28,7 +28,7 @@ const (
 )
 
 // live is a terminal that the server holds in memory: the output that it keeps, the pages that
-// are attached, the page that holds the input, and the open call of its machine.
+// are attached, the input holder of an owner shell, and the open call of its machine.
 type live struct {
 	s         *Service
 	id        string
@@ -47,6 +47,7 @@ type live struct {
 	contextSequence uint64
 	pages           map[string]*attachment
 	holder          string
+	lastWriter      string
 	ownerRevision   int64
 	ended           bool
 	exitCode        *int32
@@ -59,8 +60,9 @@ type live struct {
 	// endedCh closes when the terminal ended.
 	endedCh chan struct{}
 
-	// inputMu keeps one write at a time, so that input reaches the machine in order.
-	inputMu sync.Mutex
+	// inputMu serializes writes and agent resizes. agentSize is the last confirmed size.
+	inputMu   sync.Mutex
+	agentSize terminalSize
 }
 
 func newLive(s *Service, r record) *live {
@@ -338,6 +340,7 @@ type attachment struct {
 	holds        bool
 	sentEnd      bool
 	sentContext  *lgtmv1.OwnerShellContext
+	size         terminalSize
 	// sequence is the last input of the page that reached the machine.
 	sequence uint64
 }
@@ -449,8 +452,8 @@ func (a *attachment) leave() {
 	t.changed()
 }
 
-// holderOf returns the page of an attachment that holds the input.
-func (t *live) holderOf(attachID string) (*attachment, error) {
+// inputPage checks that an attached page may write. Only owner shells have a holder.
+func (t *live) inputPage(attachID string) (*attachment, error) {
 	a := t.pages[attachID]
 	switch {
 	case t.ended:
@@ -459,7 +462,7 @@ func (t *live) holderOf(attachID string) (*attachment, error) {
 		return nil, refuse(connect.CodeNotFound, sentenceNotAttached)
 	case t.agentID != nil && t.ownerRevision <= 0:
 		return nil, refuse(connect.CodeFailedPrecondition, sentenceAgentInputClosed)
-	case t.holder != attachID:
+	case t.agentID == nil && t.holder != attachID:
 		return nil, refuse(connect.CodeFailedPrecondition, sentenceNotHolder)
 	}
 	return a, nil
@@ -473,7 +476,7 @@ func (t *live) write(ctx context.Context, attachID string, sequence uint64, data
 	var grant int64
 	for {
 		t.mu.Lock()
-		a, err := t.holderOf(attachID)
+		a, err := t.inputPage(attachID)
 		if err != nil {
 			t.mu.Unlock()
 			return err
@@ -483,7 +486,7 @@ func (t *live) write(ctx context.Context, attachID string, sequence uint64, data
 		}
 		if grant != t.ownerRevision {
 			t.mu.Unlock()
-			return refuse(connect.CodeFailedPrecondition, sentenceNotHolder)
+			return refuse(connect.CodeFailedPrecondition, sentenceAgentInputClosed)
 		}
 		last, wake := a.sequence, t.wake
 		t.mu.Unlock()
@@ -503,16 +506,17 @@ func (t *live) write(ctx context.Context, attachID string, sequence uint64, data
 	}
 	t.inputMu.Lock()
 	defer t.inputMu.Unlock()
-	return t.withAgentInput(ctx, func(ctx context.Context) error {
+	var size terminalSize
+	err := t.withAgentInput(ctx, func(ctx context.Context) error {
 		t.mu.Lock()
-		a, err := t.holderOf(attachID)
+		a, err := t.inputPage(attachID)
 		if err != nil {
 			t.mu.Unlock()
 			return err
 		}
 		if grant != t.ownerRevision {
 			t.mu.Unlock()
-			return refuse(connect.CodeFailedPrecondition, sentenceNotHolder)
+			return refuse(connect.CodeFailedPrecondition, sentenceAgentInputClosed)
 		}
 		if sequence <= a.sequence {
 			t.mu.Unlock()
@@ -528,10 +532,21 @@ func (t *live) write(ctx context.Context, attachID string, sequence uint64, data
 		}
 		t.mu.Lock()
 		a.sequence = sequence
+		if t.agentID != nil {
+			t.lastWriter = a.id
+			size = a.size
+		}
 		t.changed()
 		t.mu.Unlock()
 		return nil
 	})
+	// A resize refusal cannot undo the input that already reached the machine.
+	if err == nil && size.cols != 0 {
+		ctx, cancel := context.WithTimeout(ctx, t.s.limits.InputOrder)
+		defer cancel()
+		_ = t.resizeAgent(ctx, size)
+	}
+	return err
 }
 
 // takeOver gives the input to a page.
@@ -543,6 +558,9 @@ func (t *live) takeOver(attachID string) error {
 	}
 	if t.pages[attachID] == nil {
 		return refuse(connect.CodeNotFound, sentenceNotAttached)
+	}
+	if t.agentID != nil {
+		return refuse(connect.CodeFailedPrecondition, "The agent's terminal takes keys from every attached page.")
 	}
 	if t.holder != attachID {
 		t.holder = attachID

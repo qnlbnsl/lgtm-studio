@@ -5,8 +5,10 @@ import { HARNESSES, usableSubscription } from './data';
 import { Menu } from './ui';
 import * as liveGit from './live/git';
 import { loadProjectLeadChoices, loadSetup } from './live/board';
+import { InteractiveSupport, RunMode } from '@lgtm/api/harness_settings';
 import { PermissionLevel, type HarnessChoice } from '@lgtm/api/agents';
 import type { ComponentChildren } from 'preact';
+import { interactiveSupportText } from './server/interactive';
 import { currentChoices } from './server/agent-records';
 import { LEAD_HARNESSES } from './harnesses';
 import type { SessionScope } from './server/sync';
@@ -51,6 +53,25 @@ export function resolveRealLeadChoice(
     ...(effortId !== undefined && { effortId }),
     permissionLevel,
   };
+}
+
+export function LeadRunModeField({ id, value, support, onChange, className = 'field' }: {
+  id: string; value: RunMode | undefined; support?: InteractiveSupport; className?: string; onChange: (mode: RunMode) => void;
+}) {
+  const available = support === InteractiveSupport.AVAILABLE;
+  const reasonId = id + '-support';
+  return <div class={className}>
+    <label for={id}>{t('interactive.run_mode')}</label>
+    <div class="col" style="min-width:0;gap:var(--space-1)">
+      <select id={id} class="select" value={value === undefined ? '' : String(value)} aria-describedby={available ? undefined : reasonId}
+        onChange={(event) => onChange(Number(event.currentTarget.value) as RunMode)}>
+        {value === undefined && <option value="" disabled>{t('project_lead.use_project_lead.harness_default')}</option>}
+        <option value={String(RunMode.ACP)}>{t('interactive.mode_acp')}</option>
+        {available && <option value={String(RunMode.INTERACTIVE)}>{t('interactive.mode_interactive')}</option>}
+      </select>
+      {!available && <span class="muted" id={reasonId}>{interactiveSupportText(support)}</span>}
+    </div>
+  </div>;
 }
 
 export function useProjectLead(s: State, machine: Id): ProjectLeadPick {

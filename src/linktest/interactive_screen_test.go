@@ -104,13 +104,7 @@ func TestInteractiveAgentKeepsItsScreenAndDraft(t *testing.T) {
 	}
 	// Rule 28: the page gets the current screen first, which is the dialog.
 	screenShows(question)
-	// The first page of an agent's terminal claims the input among the pages, as the website does.
-	// This is no change of who holds the agent, and it happens once.
-	if _, err := terminal.TakeOverTerminal(t.Context(), connect.NewRequest(&webv1.TakeOverTerminalRequest{
-		TerminalId: start.GetTerminalId(), AttachId: attach,
-	})); err != nil {
-		t.Fatalf("The page could not type into the agent's terminal: %v.", err)
-	}
+	// Rule 9: the page types into the agent's terminal with no claim.
 	keys("\r")
 	f.log.wait(t, 15*time.Second, "the lead to finish after the dialog", id, sprintFiveIdle)
 	keys("owner draft")

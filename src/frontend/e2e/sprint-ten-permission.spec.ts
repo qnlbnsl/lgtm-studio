@@ -1,6 +1,7 @@
 import { create } from '@bufbuild/protobuf';
 import { AgentService, PermissionLevel } from '@lgtm/api/agents';
 import { ClientService, ClientState } from '@lgtm/api/clients';
+import { RunMode } from '@lgtm/api/harness_settings';
 import { CreateProjectRequestSchema, ProjectService } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
 import { expect, type Page } from '@playwright/test';
@@ -81,7 +82,7 @@ levelTest('New project offers the five levels and sends the chosen one', async (
   await expect.poll(() => rig.peer.makeProject.calls.length).toBe(1);
   expect(rig.peer.makeProject.calls[0]!.body).toEqual(create(CreateProjectRequestSchema, {
     clientId: machine.id, repositoryId: repository.id, goal: 'Build the level.', harness: 'claude',
-    permissionLevel: PermissionLevel.FULL_ACCESS,
+    permissionLevel: PermissionLevel.FULL_ACCESS, runMode: RunMode.ACP,
   }));
 });
 

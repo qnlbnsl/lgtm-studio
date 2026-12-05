@@ -1,7 +1,7 @@
 // The terminals on the Go server (sprint C of docs/specs/2026-12-02-rest-of-the-website-design.md).
 //
 // The server lists every terminal through one watch for the session. A page attaches to a terminal with the offset of
-// the output it already has, and the server sends the output from there. One attachment holds the input. Input travels
+// the output it already has, and the server sends the output from there. One attachment holds the input of an owner shell. Every attached page can write to an agent terminal. Input travels
 // in short calls of at most 4,096 bytes, gathered for at most 10 milliseconds, each with the next sequence number of
 // its attachment. A broken attachment is opened again with the offset the page reached, so a reload, a restart of the
 // server or a short break of the network returns to the same shell.
@@ -17,9 +17,7 @@ import {
 import { notify, update } from '../lib';
 import { t } from '../texts';
 import { offers } from './api';
-import { actionOptions, agentHandoffPending, requestKey } from './agent-actions';
-import { currentLead } from './agent-records';
-import { agentInputFence } from './interactive';
+import { actionOptions, requestKey } from './agent-actions';
 import { captureSession, expireSession, followWatch, reason, type SessionScope, type WatchFeed } from './sync';
 
 export { TerminalState };
@@ -182,9 +180,9 @@ export interface Attachment {
   error: string;
   /** True while this attachment may send input. */
   acceptsInput(): boolean;
-  /** Sends input, gathered for 10 milliseconds. Input without the hold is dropped. */
+  /** Sends input, gathered for 10 milliseconds. */
   write(data: string | Uint8Array): void;
-  /** Sends the page's size when the page holds the input. */
+  /** Reports the size of an agent terminal page or an owner shell holder. */
   resize(cols: number, rows: number): void;
   /** Moves the input to this page. */
   takeOver(): Promise<void>;
@@ -231,22 +229,12 @@ export function attach(terminalId: string, offset: bigint, sink: Sink): Attachme
   const controller = new AbortController();
   let sequence = 0n;
   let gathered: Uint8Array[] = [];
-  let gatheredFence: bigint | null | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let sending: Promise<void> = Promise.resolve();
   let size: { cols: number; rows: number } | undefined;
   let sentSize = '';
 
-  // An owner shell has no agent fence. An agent terminal needs both the attachment and the current owner revision.
-  const inputFence = () => {
-    const terminal = held?.terminals.get(terminalId);
-    if (!scope?.isCurrent() || held?.scope !== scope || !terminal) return undefined;
-    const agentId = terminal.agentId;
-    if (!agentId) return null;
-    const agent = currentLead(scope, agentId)?.agent;
-    if (!agent || agentHandoffPending(scope, agentId)) return undefined;
-    return agentInputFence(agent);
-  };
+  const currentTerminal = () => scope?.isCurrent() && held?.scope === scope ? held.terminals.get(terminalId) : undefined;
 
   const sendSize = () => {
     if (!scope || !size || !me.acceptsInput() || !me.attachId) return;
@@ -267,17 +255,21 @@ export function attach(terminalId: string, offset: bigint, sink: Sink): Attachme
     for (const x of gathered) { bytes.set(x, at); at += x.length; }
     gathered = [];
     const attachId = me.attachId;
-    const fence = gatheredFence;
     for (const part of chunks(bytes)) {
       sending = sending.then(async () => {
-        if (me.attachId !== attachId || controller.signal.aborted || !me.acceptsInput() || inputFence() !== fence) return;
+        if (me.attachId !== attachId || controller.signal.aborted || !me.acceptsInput()) return;
         const number = ++sequence;
+        const agent = !!currentTerminal()?.agentId;
         try {
           await scope.clients.terminals.writeTerminal({ terminalId, attachId, sequence: number, data: part }, { signal: AbortSignal.any([scope.signal, controller.signal]) });
+          if (agent && me.attachId === attachId && me.error) { me.error = ''; notify(); }
         } catch (error) {
-          if (expireSession(scope, error) || controller.signal.aborted) return;
-          // Another page took the input: the keys of this page are not sent.
-          if (error instanceof ConnectError && error.code === Code.FailedPrecondition) { me.holdsInput = false; me.error = ''; gathered = []; notify(); return; }
+          if (expireSession(scope, error) || controller.signal.aborted || me.attachId !== attachId) return;
+          if (error instanceof ConnectError && error.code === Code.FailedPrecondition) {
+            if (!agent) { me.holdsInput = false; me.error = ''; gathered = []; notify(); return; }
+            // The agent refused these keys. A later write can reuse the sequence.
+            sequence--;
+          }
           me.error = failure(error); notify();
         }
       });
@@ -287,14 +279,13 @@ export function attach(terminalId: string, offset: bigint, sink: Sink): Attachme
   const me: Attachment = {
     terminalId, attachId: '', holdsInput: false, state: 'attaching', offset, error: '',
     acceptsInput() {
-      return !controller.signal.aborted && me.holdsInput && me.state === 'attached' && inputFence() !== undefined;
+      const terminal = currentTerminal();
+      return !controller.signal.aborted && terminal?.state === TerminalState.OPEN && me.state === 'attached' && (!!terminal.agentId || me.holdsInput);
     },
     write(data) {
       if (!me.acceptsInput()) return;
       const bytes = typeof data === 'string' ? encoder.encode(data) : data;
       if (!bytes.length) return;
-      const fence = inputFence();
-      if (gatheredFence !== fence) { gathered = []; gatheredFence = fence; }
       gathered.push(bytes);
       timer ??= setTimeout(flush, GATHER_MS);
     },
@@ -303,11 +294,11 @@ export function attach(terminalId: string, offset: bigint, sink: Sink): Attachme
       sendSize();
     },
     async takeOver() {
-      const fence = inputFence();
-      if (!scope || !me.attachId || me.state !== 'attached' || fence === undefined) return;
+      const terminal = currentTerminal();
+      if (!scope || !terminal || terminal.agentId || !me.attachId || me.state !== 'attached') return;
       try {
         await scope.clients.terminals.takeOverTerminal({ terminalId, attachId: me.attachId }, { signal: AbortSignal.any([scope.signal, controller.signal]) });
-        if (controller.signal.aborted || inputFence() !== fence) return;
+        if (controller.signal.aborted) return;
         me.holdsInput = true; me.error = ''; sentSize = '';
         sendSize();
       } catch (error) {
@@ -335,6 +326,7 @@ export function attach(terminalId: string, offset: bigint, sink: Sink): Attachme
             // A new attachment counts its input from 1 again.
             me.attachId = change.value.attachId; me.holdsInput = change.value.holdsInput; me.state = 'attached'; me.error = '';
             me.ownerShellContext = change.value.ownerShellContext;
+            gathered = [];
             sequence = 0n; sentSize = ''; wait = 500;
             if (change.value.oldestOffset > me.offset) { sink.lost(); me.offset = change.value.oldestOffset; }
             sendSize();

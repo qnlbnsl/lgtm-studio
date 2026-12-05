@@ -236,8 +236,6 @@ export function LiveTerminalTab({ s, project }: { s: State; project: Project }) 
       { label: t('live.terminal.live_terminal_tab.rename_session'), icon: 'pencil', onSelect: () => rename(session) },
       { label: t('live.terminal.live_terminal_tab.copy_all_output'), icon: 'copy', onSelect: () => navigator.clipboard.writeText(textOf(session.terminal)).catch(() => setNotice('Copying is blocked in this browser')) },
       { label: t('live.terminal.live_terminal_tab.clear_scrollback'), icon: 'rotate-ccw', disabled: session.terminal.buffer.active.type === 'alternate', onSelect: () => session.terminal.clear() },
-      { label: t('live.terminal.live_terminal_tab.watch_agent_session'), icon: 'eye', disabled: true, why: 'Engine work needed' },
-      { label: t('live.terminal.live_terminal_tab.take_over_agent_session'), disabled: true, why: t('live.terminal.live_terminal_tab.engine_work_needed') },
       { label: t('live.terminal.live_terminal_tab.larger_text'), icon: 'plus', disabled: fontSize >= 18, onSelect: () => font(fontSize + 1) },
       { label: t('live.terminal.live_terminal_tab.smaller_text'), icon: 'minus', disabled: fontSize <= 11, onSelect: () => font(fontSize - 1) },
       { sep: true }, { label: t('live.terminal.live_terminal_tab.close_session'), icon: 'x', danger: true, onSelect: () => close(session) }
