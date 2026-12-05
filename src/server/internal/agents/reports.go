@@ -52,7 +52,8 @@ WHERE machine_id = $1 AND id = $2 AND start_id = $3`, machineID, agentID, startI
 	return &lead, nil
 }
 
-// ApplyAgentStarted binds the producer once, inside the machine-locked report write.
+// ApplyAgentStarted binds the producer once, inside the machine-locked report write. The same
+// interactive producer reports a new session when the owner clears the conversation.
 func (s *Service) ApplyAgentStarted(ctx context.Context, tx *store.Tx, machineID string, report *linkv1.AgentStarted) error {
 	if !validLeadReportIDs(report.GetAgentId(), report.GetStartId(), report.GetRunId()) ||
 		!validLeadReportText(report.GetSessionId(), 256) ||
@@ -64,8 +65,22 @@ func (s *Service) ApplyAgentStarted(ctx context.Context, tx *store.Tx, machineID
 		return nil
 	}
 	lead, err := readLeadForReport(ctx, tx, machineID, report.AgentId, report.StartId)
-	if err != nil || lead == nil || lead.runID != nil {
+	if err != nil || lead == nil {
 		return err
+	}
+	if lead.runID != nil {
+		if *lead.runID != report.RunId || lead.final() {
+			return nil
+		}
+		updated, err := tx.Exec(ctx, `
+UPDATE agents SET session_id = $2, context_used_tokens = NULL, context_window_tokens = NULL,
+    context_observed_at = NULL, context_event_number = NULL
+WHERE id = $1 AND start_mode = $3 AND NOT writer_closed AND session_id IS DISTINCT FROM $2`,
+			report.AgentId, report.SessionId, modeInteractive)
+		if err != nil || updated.RowsAffected() == 0 {
+			return err
+		}
+		return recordLeadReference(tx, link.UseFeedRefresh(ctx), "agents", "", report.AgentId)
 	}
 	if lead.final() {
 		// The opening turn already has a saved user item. The run lets late output match it.
