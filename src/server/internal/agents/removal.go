@@ -42,7 +42,7 @@ SELECT id, active_turn, terminal_id FROM agents WHERE machine_id = $1 AND (activ
 		}
 	}
 	changed, err := tx.Exec(ctx, `
-UPDATE agents SET state = CASE WHEN state = 'stopped' THEN state ELSE 'failed' END,
+UPDATE agents SET state = CASE WHEN state = 'stopped' THEN state ELSE 'failed' END, `+clearTerminalDialog+`,
     failure_reason = CASE WHEN state <> 'stopped' THEN 'machine_removed' END,
     failure_before_start = CASE
         WHEN state IN ('failed', 'stopped') THEN failure_before_start

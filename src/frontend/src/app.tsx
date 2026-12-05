@@ -13,6 +13,7 @@ import {
 import {
   seed, emptyState, projectOf, repoOf, agentOf, teamOf, teamName, teamsOf, agentsOfTeam, leadOf, answerableRequests, agentStatus, projectStatus,
   KIND_LABEL, routeForRequest, routeForAgent, legacyChatPath, byId, agentLabel, machineOf, HARNESSES, selectHarnessCatalog, questionsView, MAIN, isMain,
+  agentTerminalPlace,
 } from './data';
 import * as act from './actions';
 import * as engine from './engine';
@@ -28,7 +29,7 @@ import { seedDefine, homeTab } from './define';
 import { GitTab, seedGit } from './screens/git';
 import { FilesTab, ServerFilesTab } from './screens/files';
 import { filesOffered, gitOffered } from './server/checkouts';
-import { TerminalTab, TerminalPanel, termPlace, seedTerminal, ServerTerminalPanel, serverTermPlace } from './screens/terminal';
+import { TerminalTab, TerminalPanel, termPlace, seedTerminal, ServerTerminalPanel, serverTermPlace, openServerAgentTerminal } from './screens/terminal';
 import { terminalsOffered, type Place as TerminalPlace } from './server/terminals';
 import { DesignTab, ServerDesignTab, seedMocks } from './screens/mocks';
 import { RepoDesign } from './screens/design';
@@ -98,7 +99,10 @@ function TreeRow({ kind, depth, open, onToggle, to, current, icon, label, state,
 // A worker of a server that waits on the owner shows the count of its open requests in place of its state.
 function workerTreeState(s: State, worker: ReturnType<typeof projectWorkers>[number]): { state: ComponentChildren; tone: string | null } {
   const waiting = answerableRequests(s, { agent: worker.id }).length;
+  // A worker whose program waits at a dialog shows as the roster shows it (issue 1931).
+  const dialog = worker.dialog !== undefined && worker.state !== 'stopped' && worker.state !== 'failed';
   return waiting ? { state: tx('permissions.tree.count_requests', { count: waiting }), tone: 'warn' }
+    : dialog ? { state: KIND_LABEL.question, tone: 'warn' }
     : { state: waitingWord(worker) ?? workerStateWord(worker), tone: worker.state === 'failed' ? 'error' : null };
 }
 // The repository agent stands first under its repository. On a server it shows its state, as a worker does.
@@ -434,8 +438,22 @@ function Bell({ s }: { s: State }) {
   const testBell = useTestBellEntries(s);
   // One entry for each repository file that waits for the owner's approval (stage 2, part 10, rule 34b).
   const repositoryFiles = useRepositoryFileBellEntries(s);
-  const count = lost.length + open.length + failed.length + usage.length + reviews.entries.length + testBell.entries.length + repositoryFiles.length;
-  const openLabel = open.length ? tx('app.bell.count_open_requests', { count: open.length }) : tx('app.bell.no_open_requests');
+  // One entry for each agent whose program waits at a dialog in its terminal, beside the open requests, longest wait
+  // first. It opens the agent's terminal in the place that shows it. An agent with an open request shows by the request
+  // (issue 1931). The requests keep their cap and Home lists the rest; every dialog stays selectable here, because Home
+  // has no row for it.
+  const requestWaits = open.map((r) => ({ at: r.createdAt, entry: { id: `open:${r.id}`, label: <><span class={cx('kind', r.kind)} style="margin-right:6px">{KIND_LABEL[r.kind]}</span>{r.title}</>, sub: <span class={now - r.createdAt >= HOUR ? 'warn-text' : ''}>{ago(r.createdAt, now)}</span>, onSelect: () => go(routeForRequest(s, r)) } }))
+    .sort((x, y) => x.at - y.at);
+  const dialogWaits = s.agents.filter((a) => a.dialog !== undefined && a.state !== 'stopped' && a.state !== 'failed' && !open.some((r) => r.agent === a.id)).map((a) => {
+    const at = a.dialogSince ?? now;
+    const place: TerminalPlace = agentTerminalPlace(s, a);
+    return { at, entry: { id: `dialog:${a.id}`, label: <><span class="kind question" style="margin-right:6px">{KIND_LABEL.question}</span>{a.name}: {a.dialog!.split('\n').map((line) => line.trim()).filter(Boolean).join(' · ')}</>,
+      sub: <span class={now - at >= HOUR ? 'warn-text' : ''}>{ago(at, now)}</span>, onSelect: () => { go(routeForAgent(s, a)); openServerAgentTerminal(place, a.id); } } };
+  });
+  const waits = [...requestWaits, ...dialogWaits].sort((x, y) => x.at - y.at).map((w) => w.entry);
+  const shownWaits = [...requestWaits.slice(0, 6), ...dialogWaits].sort((x, y) => x.at - y.at).map((w) => w.entry);
+  const count = lost.length + waits.length + failed.length + usage.length + reviews.entries.length + testBell.entries.length + repositoryFiles.length;
+  const openLabel = waits.length ? tx('app.bell.count_open_requests', { count: waits.length }) : tx('app.bell.no_open_requests');
   const label = [
     lost.length && tx('app.bell.agents_lost_in_count_projects', { count: lost.length }),
     failed.length && plural(failed.length, 'failed request'),
@@ -456,10 +474,10 @@ function Bell({ s }: { s: State }) {
       ...reviews.entries,
       ...testBell.entries,
       ...repositoryFiles,
-      { id: 'open-requests', heading: open.length ? 'Open requests, longest wait first' : 'No open requests' },
-      ...open.slice(0, 6).map((r) => ({ id: `open:${r.id}`, label: <><span class={cx('kind', r.kind)} style="margin-right:6px">{KIND_LABEL[r.kind]}</span>{r.title}</>, sub: <span class={now - r.createdAt >= HOUR ? 'warn-text' : ''}>{ago(r.createdAt, now)}</span>, onSelect: () => go(routeForRequest(s, r)) })),
+      { id: 'open-requests', heading: waits.length ? 'Open requests, longest wait first' : 'No open requests' },
+      ...shownWaits,
       { sep: true },
-      { id: 'home', label: open.length > 6 ? `View all ${open.length}` : 'Open Home', icon: 'house', onSelect: () => go('/home') },
+      { id: 'home', label: requestWaits.length > 6 ? `View all ${requestWaits.length}` : 'Open Home', icon: 'house', onSelect: () => go('/home') },
     ]} />;
 }
 function Live({ s }: { s: State }) {

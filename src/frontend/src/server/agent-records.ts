@@ -91,7 +91,8 @@ const stateWords: Record<string, string> = {
   idle: t('mission.state_word.idle'),
   stopping: t('mission.state_word.stopping'),
   stopped: t('mission.state_word.stopped'),
-  failed: t('server.agent_records.failed'),
+  // An agent that ended with an error errored (issue 1931, review round 2, finding 10).
+  failed: t('mission.state_word.failed'),
 };
 
 export function workerStateWord(worker: Pick<DisplayAgent, 'state'>): string {
@@ -133,6 +134,7 @@ function displayAgent(agent: Agent, role: DisplayAgent['role']): DisplayAgent {
     turns: 0, tokens: 0,
     workState: '', startedAt: agent.startedAt ? timestampMs(agent.startedAt) : 0,
     ...(agent.lastOutputAt && { lastOutputAt: timestampMs(agent.lastOutputAt) }),
+    ...(agent.terminalDialog !== undefined && agent.terminalDialogSince && { dialog: agent.terminalDialog, dialogSince: timestampMs(agent.terminalDialogSince) }),
     clientId: agent.clientId,
     ...(agent.branch && { branch: agent.branch }),
     ...(agent.worktreePath && { worktreePath: agent.worktreePath }),

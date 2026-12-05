@@ -1,0 +1,15 @@
+{
+  "comment": "Issue 1931, review round 2, finding 1. The client's screen.NormalizeDialogText and the server's normalizeDialogText are both tested against normalize. The client screens each dialog of screened with the made-up credential registered and must send outgoing; the server stores outgoing and its lead's preview without the credential.",
+  "credential": "fixture-credential-7Q3xK9mZ2p",
+  "normalize": [
+    {"name": "plain text stays", "text": "Do you trust the files in this folder?\n❯ 1. Yes", "want": "Do you trust the files in this folder?\n❯ 1. Yes"},
+    {"name": "line and paragraph separators", "text": "one two three\r\nfour\rfive\u0085six", "want": "one\ntwo\nthree\nfour\nfive\nsix"},
+    {"name": "bidirectional marks", "text": "a؜b‎c‏d‪e‮f⁦g⁩h", "want": "abcdefgh"},
+    {"name": "zero-width marks", "text": "a​b‌c‍d⁠e﻿f­g", "want": "abcdefg"},
+    {"name": "invalid encoding", "text": "aÿb", "want": "aÿb"}
+  ],
+  "screened": [
+    {"name": "split by a formatting mark", "dialog": "Use the key fixture-credential-‎7Q3xK9mZ2p?\n❯ 1. Yes\n  2. No", "outgoing": "Use the key [redacted]?\n❯ 1. Yes\n  2. No"},
+    {"name": "wrapped with a continuation marker", "dialog": "│ Use the key fixture-creden↩ │\n│ tial-7Q3xK9mZ2p now? │\n│ ❯ 1. Yes │", "outgoing": "[redacted]"}
+  ]
+}

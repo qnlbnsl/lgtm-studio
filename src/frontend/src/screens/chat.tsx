@@ -9,7 +9,7 @@ import { Icon, cx, dayLabel, href, useMedia, ago, useNow } from '../lib';
 import {
   agentOf, teamOf, teamName, agentStatus, HARNESSES, subLabel, machineOf, sprintsOf, sprintProgress, agentsOfTeam, agentsOfProject, routeForAgent,
   openRequests, PERMISSION_MODES, roleLabel,
-  taskPath, CONTEXT_WARN_PERCENT,
+  taskPath, CONTEXT_WARN_PERCENT, agentWaitWord, agentTerminalPlace,
 } from '../data';
 import * as act from '../actions';
 import { NoticeAnswer, ThreadView, messageRefs, samplePageThread, type ThreadRow } from '../thread';
@@ -210,7 +210,7 @@ export function shownAgent(agent: Agent, record: AgentRecord | undefined): Agent
 function stateWord(record: AgentRecord | undefined, agent: Agent): string | null {
   if (!record) return null;
   if (record.stopping && !isFinal(record)) return tx('mission.state_word.stopping');
-  if (record.state === AgentState.FAILED && agent.role !== 'project-lead') return tx('server.agent_records.failed');
+  if (record.state === AgentState.FAILED && agent.role !== 'project-lead') return tx('mission.state_word.failed');
   // An idle agent with an open run of its own waits for tests (stage 2, part 11, rule 50).
   if (record.state === AgentState.IDLE) { const waiting = waitingWord({ id: agent.id, state: 'idle' }); if (waiting) return waiting; }
   return STATE_WORD[record.state] ?? null;
@@ -338,17 +338,28 @@ export function RealAgentThread({ s, agent, scope, project }: { s: State; agent:
   const now = useNow();
   const actions = useRealLeadActions(scope, agent.id, thread);
   const shown = shownAgent(agent, view.eligibleAgent);
-  const word = stateWord(view.eligibleAgent, agent);
+  // An open request, or else a dialog of the program in the terminal, names the state as the roster does (issue 1931).
+  const wait = view.eligibleAgent ? agentWaitWord(s, agent) : null;
+  const word = wait ?? stateWord(view.eligibleAgent, agent);
   const composerState = { ...s, agents: s.agents.map((a) => a.id === agent.id ? shown : a) };
   const interactive = retainedAgent(scope, agent.id)?.agent?.runMode === RunMode.INTERACTIVE;
   const runs = [interactive && tx('interactive.mode_interactive'), agentRunsLine(s, shown)].filter(Boolean).join(' · ');
-  const place = agent.role === 'repository-agent' && typeof agent.repo === 'string'
-    ? { repositoryId: agent.repo } : { projectId: agent.project };
-  const terminal = interactive && terminalsOffered() &&
+  const place = agentTerminalPlace(s, agent);
+  const terminalButton = interactive && terminalsOffered() &&
     <button type="button" class="btn sm" onClick={() => openServerAgentTerminal(place, agent.id)}>
       <Icon name="square-terminal" size={14} /><span>{tx('interactive.open_terminal')}</span>
     </button>;
-  const status = <span class="truncate" style="display:block;min-width:0" title={runs}>{word && <span class="muted">{word}</span>}<span class="faint">{word ? ' · ' + runs : runs}</span></span>;
+  // The dialog at which the program waits in the terminal stands above the button to the terminal. An agent with an
+  // open request shows by the request (issue 1931).
+  const dialog = interactive && agent.dialog !== undefined && !openRequests(s, { agent: agent.id }, true).length
+    ? agent.dialog.split('\n').map((line) => line.trim()).filter(Boolean).join(' · ') : null;
+  const terminal = terminalButton && dialog
+    ? <div class="col" style="align-items:flex-end;gap:2px;min-width:0;max-width:50%">
+      <span class="warn-text truncate" role="status" title={dialog} style="max-width:100%">{dialog}</span>
+      {terminalButton}
+    </div>
+    : terminalButton;
+  const status = <span class="truncate" style="display:block;min-width:0" title={runs}>{word && <span class={wait ? 'warn-text' : 'muted'}>{word}</span>}<span class="faint">{word ? ' · ' + runs : runs}</span></span>;
   // "Setup" shows what the agent's start received, when the server keeps agent files (stage 2, part 10).
   const setup = agentFilesOffered();
   const menu = (actions.showStop || setup) && <Menu class="icon-btn" align="end" label={tx('mission.real_lead_column.agent_actions')} trigger={<Icon name="ellipsis" size={16} />} items={[

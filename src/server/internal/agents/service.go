@@ -39,6 +39,9 @@ type Limits struct {
 	// WaitFirst is the time from the beginning of a worker's wait to the first notice to its lead,
 	// and WaitRepeat the time between later notices while a worker still waits. Issue 1904.
 	WaitFirst, WaitRepeat time.Duration
+	// Dialog is how long the terminal of an interactive agent must wait at a dialog without a break
+	// before the dialog counts as a wait. Issue 1931.
+	Dialog time.Duration
 }
 
 // Service owns lead, thread, and harness choice records.
@@ -192,6 +195,7 @@ func NewService(db *store.Store, sessions *auth.Sessions, registry *machines.Reg
 	configured.Stall = cmp.Or(configured.Stall, workerStallAfter)
 	configured.WaitFirst = cmp.Or(configured.WaitFirst, waitNoticeFirst)
 	configured.WaitRepeat = cmp.Or(configured.WaitRepeat, waitNoticeRepeat)
+	configured.Dialog = cmp.Or(configured.Dialog, terminalDialogWait)
 	return &Service{
 		store: db, sessions: sessions, registry: registry, commands: commands,
 		projects: projects, follower: follower, watchShutdown: shutdown, limits: configured,

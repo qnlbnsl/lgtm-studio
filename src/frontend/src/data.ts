@@ -598,6 +598,20 @@ export const requestsOfSprint = (s: State, sid: Id): Request[] => { const ids = 
 // The open questions of a project's Define record wait for the owner like requests do.
 export const defineQuestions = (s: State, pid: Id): number => ((s.define?.[pid]?.questions || []) as { status: string }[]).filter((q) => q.status === 'open').length;
 // The dot and the short words for an agent, from its state and its open requests.
+/** The word of what a living agent waits for: its oldest open request, or else the dialog of its program in its terminal
+ * as a question (issue 1931). Null when it waits for neither. */
+export function agentWaitWord(s: State, a: Agent): string | null {
+  if (a.state === 'stopped' || a.state === 'failed') return null;
+  const need = openRequests(s, { agent: a.id })[0];
+  if (need) return KIND_LABEL[need.kind] ?? null;
+  return a.dialog !== undefined ? KIND_LABEL.question! : null;
+}
+/** Where the terminal of an agent shows: the repository of a repository's own project, or else the agent's project. */
+export function agentTerminalPlace(s: State, a: Agent): { repositoryId: Id } | { projectId: Id } {
+  const repo = a.role === 'repository-agent' && typeof (a as Agent & { repo?: unknown }).repo === 'string'
+    ? (a as Agent & { repo: Id }).repo : a.project.startsWith(MAIN) ? a.project.slice(MAIN.length) : repositoryOfProject(s, a.project);
+  return repo ? { repositoryId: repo } : { projectId: a.project };
+}
 export function agentStatus(s: State, a: Agent): Status {
   const open = openRequests(s, { agent: a.id });
   const need = open[0];
@@ -606,6 +620,8 @@ export function agentStatus(s: State, a: Agent): Status {
   if (a.state === 'failed') return { dot: 'failed', word: 'Failed start', tone: 'error' };
   if (a.state === 'stopped') return need ? { dot: 'stopped waiting', word: 'Stopped · ' + needWord, tone: 'warn' } : { dot: 'stopped', word: 'Stopped', tone: null };
   if (need) return { dot: 'waiting', word: needWord!, tone: 'warn' };
+  // A dialog of the program in the agent's terminal waits for the owner like a question (issue 1931).
+  if (a.dialog !== undefined) return { dot: 'waiting', word: KIND_LABEL.question!, tone: 'warn' };
   if (a.role === 'project-lead' && defineQuestions(s, a.project)) return { dot: 'waiting', word: 'Question', tone: 'warn' };
   if (a.role === 'project-lead' || a.role === 'team-lead') {
     const scope = a.role === 'project-lead' ? openRequests(s, { project: a.project }) : openRequests(s, { team: a.team });

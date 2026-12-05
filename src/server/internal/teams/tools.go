@@ -322,9 +322,10 @@ func workerSummary(worker agents.Worker) *linkv1.WorkerSummary {
 }
 
 // summaryState is the state of the tools of a worker: waiting while a working worker waits for an
-// answer, and its stored state otherwise.
+// answer, or a living worker waits at a dialog of its program (issue 1931), and its stored state
+// otherwise.
 func summaryState(worker agents.Worker) linkv1.WorkerState {
-	if worker.Wait != nil && worker.State == webv1.AgentState_AGENT_STATE_WORKING {
+	if worker.Wait != nil && (worker.State == webv1.AgentState_AGENT_STATE_WORKING || worker.Wait.Dialog) {
 		return linkv1.WorkerState_WORKER_STATE_WAITING
 	}
 	return workerState(worker.State)

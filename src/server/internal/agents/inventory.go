@@ -37,6 +37,10 @@ func (s *Service) AgentStartsApplied(ctx context.Context, tx *store.Tx, machineI
 	if err := s.resumeClosedChanges(ctx, tx, machineID); err != nil {
 		return err
 	}
+	// The stream has caught up: a dialog that still waits counts again (issue 1931).
+	if err := s.confirmCaughtUpDialogs(ctx, tx, machineID); err != nil {
+		return err
+	}
 	// Every report of the client's recovery has applied before its inventory, so each agent that a
 	// restart of the machine or a new client program ended is marked by now. The start gate opens
 	// in this write, and the marked agents resume in it.

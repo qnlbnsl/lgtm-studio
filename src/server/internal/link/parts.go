@@ -170,6 +170,8 @@ type PartHooks struct {
 	StreamAdmitted func(context.Context, *store.Tx, Admission) error
 	RunChanged     func(context.Context, *store.Tx, RunChange) error
 	MachineRemoved func(context.Context, *store.Tx, string) error
+	// StreamClosed runs in the write that ends the machine's current stream (issue 1931).
+	StreamClosed func(context.Context, *store.Tx, string) error
 	// AllowAgentStart is the single provider of cleanup readiness for a machine.
 	AllowAgentStart    func(context.Context, *store.Tx, string) (bool, error)
 	AgentStartsApplied func(context.Context, *store.Tx, string, *linkv1.AgentStarts) error
@@ -359,6 +361,7 @@ func (s *State) RegisterPart(hooks PartHooks) error {
 		StreamAdmitted:     hooks.StreamAdmitted,
 		RunChanged:         hooks.RunChanged,
 		MachineRemoved:     hooks.MachineRemoved,
+		StreamClosed:       hooks.StreamClosed,
 		AllowAgentStart:    hooks.AllowAgentStart,
 		AgentStartsApplied: hooks.AgentStartsApplied,
 		InventoryRole:      hooks.InventoryRole,
@@ -447,6 +450,17 @@ func (s *State) dispatchReport(ctx context.Context, tx *store.Tx, kind ReportKin
 	}
 	if requiredReport(kind) {
 		return errMissingPartOwner
+	}
+	return nil
+}
+
+func (s *State) dispatchStreamClosed(ctx context.Context, tx *store.Tx, machineID string) error {
+	for _, hooks := range s.lifecycleHooks {
+		if hooks.StreamClosed != nil {
+			if err := hooks.StreamClosed(ctx, tx, machineID); err != nil {
+				return err
+			}
+		}
 	}
 	return nil
 }

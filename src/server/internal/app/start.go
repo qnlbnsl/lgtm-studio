@@ -169,6 +169,9 @@ type Limits struct {
 	// notice to its lead (production two minutes), and WorkerWaitRepeat the time between later
 	// notices while a worker still waits (production fifteen minutes). Issue 1904.
 	WorkerWaitFirst, WorkerWaitRepeat time.Duration
+	// TerminalDialog is how long the terminal of an interactive agent must wait at a dialog without
+	// a break before the dialog counts as a wait (production three seconds). Issue 1931.
+	TerminalDialog time.Duration
 	// MachineCallReply is how long a machine call waits for its reply (production 20 seconds), and
 	// MachineCallIdle how long a call that carries bytes waits for its next message (production 60
 	// seconds). Stage 2, part 9.
@@ -383,6 +386,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		Sweep:     seams.Limits.AgentSweep,
 		Stall:     seams.Limits.WorkerStall,
 		WaitFirst: seams.Limits.WorkerWaitFirst, WaitRepeat: seams.Limits.WorkerWaitRepeat,
+		Dialog: seams.Limits.TerminalDialog,
 	})
 	projectService.SetAgentLifecycle(agentService)
 	// A lead hears of every change of its workers in a notice, stored in the write of the change.
@@ -428,6 +432,12 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	}
 	if err := registerAgentHooks(state, agentService, agentHookEditFrom(st.ctx)); err != nil {
 		return nil, []string{err.Error()}
+	}
+	// The cleared connections left no machine connected: no dialog counts until its machine's next
+	// inventory confirms it (issue 1931, review round 2, finding 2).
+	if err := agentService.ForgetUnconnectedDialogs(prerequisites); err != nil {
+		log.Error(lineLinkCleanup)
+		return nil, []string{lineLinkCleanup}
 	}
 	if err := registerProjectHooks(state, projectService); err != nil {
 		return nil, []string{err.Error()}

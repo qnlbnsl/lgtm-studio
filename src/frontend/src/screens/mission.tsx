@@ -4,7 +4,7 @@
 import { useState, useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 import { timestampMs } from '@bufbuild/protobuf/wkt';
 import { Icon, cx, href, go, update, clock, ago, useNow, useMedia, useQuery, plural } from '../lib';
-import { STAGES, ROLES, agentsOfProject, agentOf, leadOf, threadOf, byId, teamsOf, teamName, agentsOfTeam, agentStatus, agentLabel, answerableRequests, routeForRequest, questionRoute, questionsView, KIND_LABEL } from '../data';
+import { STAGES, ROLES, agentsOfProject, agentOf, leadOf, threadOf, byId, teamsOf, teamName, agentsOfTeam, agentStatus, agentLabel, answerableRequests, routeForRequest, questionRoute, questionsView, KIND_LABEL, agentWaitWord } from '../data';
 import { defineOf, openQuestions, answerQuestion, setAbout, agree } from '../define';
 import { Avatar, Paras, RequestBlock, Composer, Resizer, Menu, canMessage, ReadOnlyBar } from '../ui';
 import { pasteCommand } from './terminal';
@@ -542,7 +542,7 @@ function ServerResultTeams({ s, project }: { s: State; project: Project }) {
         <a href={href(`/p/${project.id}/team/${t.id}`)}>
           {tl && <Avatar agent={tl} s={s} size="sm" status={false} />}
           <span class="truncate grow">{teamName(t)}</span>
-          <span class={cx('truncate', n ? 'warn-text' : 'faint')}>{n ? tx('mission.end_result.count_requests', { count: n }) : tl ? workerStateWord(tl) : ''}</span>
+          <span class={cx('truncate', n || (tl && agentWaitWord(s, tl)) ? 'warn-text' : 'faint')}>{n ? tx('mission.end_result.count_requests', { count: n }) : tl ? agentWaitWord(s, tl) ?? workerStateWord(tl) : ''}</span>
         </a>
       </li>; })}
     </ul>

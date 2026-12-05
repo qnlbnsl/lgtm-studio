@@ -9,7 +9,7 @@ import (
 )
 
 // waitNotice composes the server's fixed notice of a lead's waiting workers, issue 1904. It names
-// only requests that the lead may answer. Its first line names the count, and each waiting worker
+// only requests that the lead may answer, and the dialogs at which workers wait (issue 1931). Its first line names the count, and each waiting worker
 // follows on a line of its own with the oldest such request and its identifier. Only the request's
 // short text comes from a harness, and it passed the client's filter and the Agents part's screen.
 // A notice without waiting workers is empty.
@@ -17,15 +17,38 @@ func waitNotice(waiting *agents.WaitingWorkers) string {
 	if waiting == nil || len(waiting.Workers) == 0 {
 		return ""
 	}
-	count := len(waiting.Workers)
-	var text strings.Builder
-	if count == 1 {
-		text.WriteString("1 of your workers waits for an answer that you can give.")
-	} else {
-		text.WriteString(strconv.Itoa(count) + " of your workers wait for an answer that you can give.")
+	answers, dialogs := 0, 0
+	for _, worker := range waiting.Workers {
+		if worker.Wait.Dialog {
+			dialogs++
+		} else {
+			answers++
+		}
 	}
+	var heading []string
+	if answers == 1 {
+		heading = append(heading, "1 of your workers waits for an answer that you can give.")
+	} else if answers > 1 {
+		heading = append(heading, strconv.Itoa(answers)+" of your workers wait for an answer that you can give.")
+	}
+	// A worker that waits at a dialog of its program is named too, issue 1931.
+	if dialogs == 1 {
+		heading = append(heading, "1 of your workers waits at a dialog that the owner answers in its terminal.")
+	} else if dialogs > 1 {
+		heading = append(heading, strconv.Itoa(dialogs)+" of your workers wait at a dialog that the owner answers in their terminals.")
+	}
+	var text strings.Builder
+	text.WriteString(strings.Join(heading, " "))
 	for _, worker := range waiting.Workers {
 		wait := worker.Wait
+		if wait.Dialog {
+			text.WriteString("\n- " + worker.Name + " (" + roleLabel(worker.Role) + ") waits at a dialog of its program. " + wait.Text)
+			if !strings.HasSuffix(wait.Text, ".") && !strings.HasSuffix(wait.Text, "?") && !strings.HasSuffix(wait.Text, "!") {
+				text.WriteString(".")
+			}
+			text.WriteString(" Only the owner can answer it.")
+			continue
+		}
 		line := worker.Name + " (" + roleLabel(worker.Role) + ") " + waitPhrase(wait)
 		if wait.Text != "" {
 			line += ": " + wait.Text

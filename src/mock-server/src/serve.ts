@@ -5,6 +5,7 @@
 //   LGTM_WEB_PASSWORD    the password to sign in with; any password except "wrong" when not set
 //   LGTM_WEBSITE_ORIGIN  more origins a website may call from, separated by commas
 //   LGTM_MOCK_MAP        a `floorplan` folder whose map the sample shows; a placeholder page when not set
+//   LGTM_MOCK_INTERACTIVE  1 to serve the interactive sample's agents and terminals as well
 import { createReadStream, lstatSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { join, resolve } from 'node:path';
@@ -50,7 +51,8 @@ const mapInfo = (): MapInfo | undefined => {
   return file && { sizeBytes: file.size, modifiedAt: file.mtime, facts: graphFacts() };
 };
 
-const engine = createEngine({ password: process.env.LGTM_WEB_PASSWORD || undefined, map: { info: mapInfo, url: (token) => `/frames/${token}` }, previewUrl: (token) => `/frames/${token}` });
+const engine = createEngine({ password: process.env.LGTM_WEB_PASSWORD || undefined, map: { info: mapInfo, url: (token) => `/frames/${token}` }, previewUrl: (token) => `/frames/${token}`,
+  interactive: process.env.LGTM_MOCK_INTERACTIVE === '1' });
 const handler = connectNodeAdapter({ routes: engine.routes });
 
 // A website on another origin may call this server only when it is on the same host or on

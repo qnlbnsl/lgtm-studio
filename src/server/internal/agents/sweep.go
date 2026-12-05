@@ -46,6 +46,15 @@ func (s *Service) RunSweep(ctx context.Context, report func(error)) {
 }
 
 func (s *Service) sweep(ctx context.Context, now *time.Time) error {
+	// A dialog whose machine has no current connection no longer counts, and a dialog whose
+	// confirmation a restart of the server lost counts from here, before the waits of the leads are
+	// read (issue 1931).
+	if err := s.ForgetUnconnectedDialogs(ctx); err != nil {
+		return errAgentSweep
+	}
+	if _, err := s.confirmDialogs(ctx, "", now); err != nil {
+		return errAgentSweep
+	}
 	var machineIDs []string
 	var rules stallRules
 	if err := s.store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
