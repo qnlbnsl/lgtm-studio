@@ -1545,7 +1545,47 @@ export declare type ThreadOutput = Message<"lgtm.link.v1.ThreadOutput"> & {
      */
     value: OutputToolOutput;
     case: "toolOutput";
+  } | {
+    /**
+     * The terminal owner's submitted prompt. The server allocates its thread number.
+     *
+     * @generated from field: string owner_prompt = 12;
+     */
+    value: string;
+    case: "ownerPrompt";
+  } | {
+    /**
+     * The transcript or a hook advanced. This part adds no item to the thread.
+     *
+     * @generated from field: bool interactive_progress = 13;
+     */
+    value: boolean;
+    case: "interactiveProgress";
   } | { case: undefined; value?: undefined };
+
+  /**
+   * The terminal turn's identifier when the server did not send its prompt. Turn is zero.
+   *
+   * @generated from field: optional string terminal_turn_id = 11;
+   */
+  terminalTurnId?: string | undefined;
+
+  /**
+   * The settings observed by the interactive keeper. Only the progress part carries them.
+   *
+   * @generated from field: optional string observed_model_id = 14;
+   */
+  observedModelId?: string | undefined;
+
+  /**
+   * @generated from field: optional string observed_effort_id = 15;
+   */
+  observedEffortId?: string | undefined;
+
+  /**
+   * @generated from field: optional string observed_mode_id = 16;
+   */
+  observedModeId?: string | undefined;
 };
 
 /**
@@ -1759,6 +1799,13 @@ export declare type TurnEnded = Message<"lgtm.link.v1.TurnEnded"> & {
    * @generated from field: string error_message = 7;
    */
   errorMessage: string;
+
+  /**
+   * The terminal turn's identifier when the server did not send its prompt. Turn is zero.
+   *
+   * @generated from field: optional string terminal_turn_id = 8;
+   */
+  terminalTurnId?: string | undefined;
 };
 
 /**

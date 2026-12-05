@@ -735,7 +735,17 @@ message ThreadOutput {
     OutputNote note = 9;
     // A piece of the whole output of a tool call.
     OutputToolOutput tool_output = 10;
+    // The terminal owner's submitted prompt. The server allocates its thread number.
+    string owner_prompt = 12;
+    // The transcript or a hook advanced. This part adds no item to the thread.
+    bool interactive_progress = 13;
   }
+  // The terminal turn's identifier when the server did not send its prompt. Turn is zero.
+  optional string terminal_turn_id = 11;
+  // The settings observed by the interactive keeper. Only the progress part carries them.
+  optional string observed_model_id = 14;
+  optional string observed_effort_id = 15;
+  optional string observed_mode_id = 16;
 }
 
 // OutputText appends one complete character sequence to an agent text item.
@@ -856,6 +866,8 @@ message TurnEnded {
   repeated TurnModelUsage usage = 6;
   // The adapter’s error message, screened for secrets, at most 1,024 bytes.
   string error_message = 7;
+  // The terminal turn's identifier when the server did not send its prompt. Turn is zero.
+  optional string terminal_turn_id = 8;
 }
 
 // TurnOutcome gives the observed end of a turn.
