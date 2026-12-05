@@ -276,9 +276,10 @@ func (a silentAgent) kind(rules stallRules) (stallKind, time.Duration) {
 	return 0, 0
 }
 
-// terminalDialogExemption is the predicate where the interactive waiting state will exclude
-// a dialog from the silence watch.
-const terminalDialogExemption = "false"
+// terminalDialogExemption keeps an interactive agent out of the silence watch while its program
+// waits in a dialog: such an agent waits, and is not stalled (rule 19 of the interactive parity
+// design of 2026-12-04). 5 is AGENT_TERMINAL_STATE_WAITING, which only an interactive start reports.
+const terminalDialogExemption = "a.terminal_state = 5"
 
 // watchSilence handles working agents whose output and recorded progress have stopped. A new stall wakes
 // the agent once, or tells at once without a wake, and a woken agent that stays silent for the

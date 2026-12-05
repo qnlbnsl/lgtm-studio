@@ -164,6 +164,37 @@ SELECT count(*) FROM thread_items WHERE agent_id = $1 AND origin = 'notice' AND 
 	}
 }
 
+// TestStallWatchSkipsATerminalDialog covers rule 19 of the interactive parity design of 2026-12-04:
+// an agent whose program waits in a dialog of its terminal is not stalled, however long the dialog
+// stays open, and the silence counts again once the program works.
+func TestStallWatchSkipsATerminalDialog(t *testing.T) {
+	f := newWorkersFixture(t, 4)
+	installStallWatch(t, f, mockStallWatch(nil))
+	worker := stallWorker(t, f, webv1.AgentRole_AGENT_ROLE_BUILDER)
+	wakes := func() int64 {
+		return storetest.Scalar[int64](t, f.observer, "SELECT count(*) FROM agent_stalls WHERE agent_id = $1 AND woken_at IS NOT NULL", worker.agent)
+	}
+	report := func(state linkv1.AgentTerminalState) {
+		t.Helper()
+		f.apply(t, worker.machine, func(ctx context.Context, tx *store.Tx) error {
+			_, err := tx.Exec(ctx, "UPDATE agents SET terminal_state = $2 WHERE id = $1", worker.agent, int32(state))
+			return err
+		})
+	}
+	now := storetest.Scalar[time.Time](t, f.observer, "SELECT clock_timestamp()")
+	report(linkv1.AgentTerminalState_AGENT_TERMINAL_STATE_WAITING)
+	f.sweepAt(t, now.Add(11*time.Minute))
+	f.sweepAt(t, now.Add(45*time.Minute))
+	if wakes() != 0 {
+		t.Fatal("The sweep called an agent stalled while its program waited in a dialog.")
+	}
+	report(linkv1.AgentTerminalState_AGENT_TERMINAL_STATE_WORKING)
+	f.sweepAt(t, now.Add(46*time.Minute))
+	if wakes() != 1 {
+		t.Fatalf("The silent agent got %d wakes after its dialog closed, want 1.", wakes())
+	}
+}
+
 // TestStallWatchReplacesWorker covers rule "A replacement": the second stall in a row with
 // replacement at 2 stops the worker, returns its task and tells the lead.
 func TestStallWatchReplacesWorker(t *testing.T) {
