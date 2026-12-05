@@ -32,6 +32,7 @@ The first pass on 2026-12-03 ticked 106 existing lines and added 33 ticked lines
 The next pass on 2026-12-03 reviewed the 29 open lines through commits e3178820 and 1b25bb1a. All 29 lines remain open.
 On 2026-12-03, twelve lines of part 9 were ticked for the bot identity, the GitHub delivery of a merge review, saved settings and live views, through commit a93b0603. Two lines were ticked as sample mode by design. Fifteen lines remain open.
 On 2026-12-05 three lines were added and ticked: the installer command of "Add a machine", the removal of a repository with a folder, and the purge of a post. The table below was not taken again (issue 1952).
+On 2026-12-05 a fourth line was added and ticked: the dialog of an interactive agent’s program (issue 1931). The table below was not taken again (issue 1952).
 No line is marked "Not assigned yet".
 A line is counted under the last part after the move that it names.
 On 2026-12-01 the owner sorted the 82 lines that no design named: 80 are kept and 2 wait for later. A kept line goes to the part after the move that it builds on, and otherwise to the rest of the website.
@@ -288,6 +289,8 @@ Stage 1 has no unticked lines of its own. Stage 2 holds 17 unticked lines. The o
       Where: Project lead, Agent thread. When: sprints 7 and 8, real since 2026-12-01 (commit 9cba192e).
 - [x] Read an interactive agent’s thread and reported settings, and open its terminal.
       Where: Agent thread. When: [The interactive parity design](specs/2026-12-04-interactive-parity-design.md), item X5. The browser spec checks the Interactive label, the reported settings, and the terminal button. The composer and compaction control are absent.
+- [x] See an interactive agent that waits at a dialog of its program as a question, read the dialog’s text on its chat page, and open its terminal from the bell.
+      Where: Open requests (the bell), Agent thread, Messages, the project tree, the command center, End result. When: [The interactive parity design](specs/2026-12-04-interactive-parity-design.md), rule 18, real since 2026-12-05 (issue 1931). The browser spec `terminal-dialog.spec.ts` checks the bell’s entry, the statement on the chat page and the word Question on each list, and the paired check `TestInteractiveWorkerWaitsAtItsDialog` checks them against the Go server.
 - [x] See a worker’s finish or stop as a short notice in the lead’s conversation, and open the worker’s answer.
       Where: Project lead. When: sprint 7, real since 2026-12-01 (commits 0fad1de1 and 9cba192e).
 - [x] Keep a text draft while switching conversations or reloading.

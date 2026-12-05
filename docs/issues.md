@@ -454,18 +454,6 @@ What must hold: the previews are in the order of their names at all times, the r
 Where: `watchPreviews` in `src/frontend/src/server/sync.ts`; `src/frontend/e2e/attachments.spec.ts`; `hasTriggerText` in `src/frontend/src/ui.tsx`.
 It does not block the move.
 
-## 1931. The server neither stores nor shows the dialog of a waiting interactive agent
-
-Found on 2026-12-04 at the merge of item X3 of `docs/specs/2026-12-04-interactive-parity-design.md`. State: open, queued as the server half of rule 18 of that design.
-The keeper reports the terminal state WAITING with the text of the dialog when the program shows a dialog that no hook covers.
-The server checks the report and stores the state of the terminal.
-The silence watch reads that state since 2026-12-04, with `terminalDialogExemption`, which closed issue 1907.
-The server does not store the dialog's text.
-It does not show the agent as waiting in its terminal, it does not list the agent for the agent's lead, and it does not count the agent for the owner's notification.
-What must hold: the server keeps the dialog's text and treats a waiting interactive agent as rule 18 says, as issue 1904 describes for a request.
-Where: the terminal report in `src/server/internal/link/inbox.go`; `terminal_state` in `src/server/internal/agents/interactive.go`.
-It does not block the move, because the Agent Client Protocol mode stays the default.
-
 ## 1932. Two comments in the server's terminal code describe the removed holder
 
 Found on 2026-12-04 at the merge of item X3 of `docs/specs/2026-12-04-interactive-parity-design.md`. State: open.
@@ -1063,6 +1051,85 @@ The test host keeps `/tmp` in memory, so a full run needs such a folder on disk.
 It passed alone, and the cause was not looked for.
 What must hold: the sandbox tests run with a temporary folder on disk, or their failure names the folder as the cause; `TestReattachAfterNewStream` passes in the pool.
 Where: `src/client/internal/sandbox/`; `src/client/internal/runner/sandbox_launch_test.go`; `src/server/internal/terminals/terminals_test.go`.
+It does not block the move.
+
+## 1985. A shown dialog is read without a check of the machine's connection
+
+Found on 2026-12-05 by the second review of issue 1931. State: open.
+The server marks the dialog of an interactive agent as shown, and the agent's record, the lead's list of waits, the wait notice and the owner's reminders read only that mark.
+A machine that connects again before the server sees its old stream end replaces the connection's row.
+`Disconnect` of the old stream then finds no row and returns before it runs the part hook `StreamClosed`, so the machine's shown dialogs stay shown while the new stream replays.
+A confirmation that runs while a disconnect deletes the connection can also commit the mark after the disconnect.
+Both marks last until the next sweep, whose `ForgetUnconnectedDialogs` forgets them.
+The unit test of the connection sets the readiness directly and calls the hook without removing the connection.
+What must hold: every read of a dialog requires a connection of the machine that has caught up; a stream that replaces another saves the machine's agents on the watch; a test shows both cases through the entry points of the link.
+Where: `Disconnect` in `src/server/internal/link/presence.go`; `confirmDialogs`, `dialogWaits` and `TerminalStreamClosed` in `src/server/internal/agents/terminal_dialog.go`; `src/server/internal/agents/collection_watch.go`; `readOpenRequests` in `src/server/internal/notify/reminders.go`.
+It does not block the move.
+
+## 1986. A close that arrives late shows a dialog that lasted less than three seconds
+
+Found on 2026-12-05 by the second review of issue 1931. State: open.
+The keeper reports the state of a terminal only when the state changes, and a heartbeat carries no time of the terminal.
+On a stream that has caught up, the server's timer marks a dialog as shown three seconds after the open report.
+A dialog that closed after one second, whose close report reaches the server after five seconds, is therefore shown on the bell and to the lead for two seconds.
+What must hold: the keeper sends a second waiting report after three seconds of waiting without a break, and the server shows a dialog for the first time only after that report.
+Where: `reportScreen` in `src/client/internal/runner/native_screen.go`; `applyTerminalDialog` and `confirmDialogLater` in `src/server/internal/agents/terminal_dialog.go`.
+It does not block the move.
+
+## 1987. A slow clock of a machine makes a new dialog count and remind the owner at once
+
+Found on 2026-12-05 by the second review of issue 1931. State: open.
+The wait at a dialog begins at the time at which the keeper observed it, by the machine's clock.
+A time ahead of the server's clock is replaced by the server's clock, and a time behind it is kept.
+A machine whose clock is one hour slow therefore reports a dialog that the next sweep counts at once.
+The lead's notice and the owner's first reminder, which is due after 15 minutes, are then due at once as well.
+What must hold: the three seconds are measured on the machine as elapsed time, and the age of a wait for the notice and the reminders is counted by the server's clock or by a known difference of the clocks; a test covers a slow clock for the first showing and for the first reminder.
+Where: `applyTerminalDialog` and `confirmDialogs` in `src/server/internal/agents/terminal_dialog.go`; `src/server/internal/agents/sweep.go`; `src/server/internal/agents/worker_waits.go`; `readOpenRequests` and `reminderDue` in `src/server/internal/notify/reminders.go`.
+It does not block the move.
+
+## 1988. A reminder that is held or sent again keeps the event that it was made with
+
+Found on 2026-12-05 by the second review of issue 1931. State: open.
+A reminder for a dialog alone is made as a question.
+When it waits for its delivery, for example in quiet hours, and a permission request opens before it leaves, `refreshReminder` writes the new counts into the title.
+The stored event stays the question, and the decision about quiet hours stays the one of a question.
+With reminders for approvals turned off, the owner is then reminded of a permission request that would make no reminder by itself.
+What must hold: before a held or repeated reminder leaves, its event is chosen again from the open requests and dialogs, and a reminder whose event is turned off does not leave.
+Where: `refreshReminder` and `reminderEvent` in `src/server/internal/notify/reminders.go`; the claim of a delivery in `src/server/internal/notify/carriers.go`.
+It does not block the move.
+
+## 1989. A dialog whose rows join into a registered secret is withheld for its whole wait
+
+Found on 2026-12-05 by the second review of issue 1931. State: open.
+The keeper joins the rows of a dialog without the spaces and box borders at their edges, and withholds the whole text as `[redacted]` when the joined rows hold a registered secret.
+It cannot mask the secret alone, because the screen does not record where the program wrapped a line.
+Two separate rows give the same result: an option that ends in the first half of a registered value, followed by a row that begins with the second half.
+The owner then sees no text of the dialog on the bell and on the chat page until the dialog changes.
+What must hold: the screen records for each row whether it continues the row before it, the keeper joins only such rows, and a secret that a wrap divides is masked in its place.
+Where: `screenDialog` and `joinDialogRows` in `src/client/internal/runner/native_screen.go`; `dialog` in `src/client/internal/screen/rules.go`; `src/client/internal/screen/screen.go`.
+It does not block the move.
+
+## 1990. The interactive sample of the mock server is outside the default start and checks no session
+
+Found on 2026-12-05 by the second review of issue 1931 and at its merge into the trial branch. State: open.
+The mock server serves the sample builder at its dialog only when it runs with `LGTM_MOCK_INTERACTIVE=1`.
+With that option, the sample answers the project and work services itself, and the engine leaves out the board's sample and the sample repositories with their letters.
+The watches that `registerInteractiveSample` registers do not call the engine's `needSession`.
+With a password set, a page that is not signed in can therefore read the sample's agents, terminals and dialog.
+The data is the fixed sample.
+What must hold: the default start of the mock server serves the builder at its dialog beside the board's sample, every interactive watch refuses a caller without a session, and a test shows the refusal.
+Where: `registerInteractiveSample` in `src/mock-server/src/interactive.ts`; `createEngine` in `src/mock-server/src/engine.ts`; `src/mock-server/src/serve.ts`; `src/frontend/e2e/terminal-dialog.spec.ts`.
+It does not block the move.
+
+## 1991. The Home page says "Failed" for an agent that errored
+
+Found on 2026-12-05 by the second review of issue 1931. State: open.
+The rule for screen texts is that an agent errored.
+The project tree, the team's table and the chat header say "Errored" since the merge of issue 1931, through the text `mission.state_word.failed`.
+The Home page still reads the text `server.agent_records.failed`, which says "Failed".
+No other screen uses that text.
+What must hold: the Home page uses `mission.state_word.failed`, and the unused text leaves the catalog.
+Where: the state words in `src/frontend/src/screens/home.tsx`; `src/frontend/src/texts/en.json`.
 It does not block the move.
 
 ## Waits for the owner

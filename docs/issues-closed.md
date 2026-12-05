@@ -26127,6 +26127,42 @@ It does not block the move.
 
 State: closed on 2026-12-05 as fixed, in commit `b0e16b22`. The launcher stays as it is, because it keeps the key in the state folder on purpose. The three cases of `deploy/test/stack-up.sh` require the copied root and the key, and no other file, and `deploy/test/sprint4-fixture.sh` accepts the key file in its own state folder with the matching digest. Both checks ran once on the joined tree and passed.
 
+## 1931. The server neither stores nor shows the dialog of a waiting interactive agent
+
+Found on 2026-12-04 at the merge of item X3 of `docs/specs/2026-12-04-interactive-parity-design.md`. State: open, queued as the server half of rule 18 of that design.
+The keeper reports the terminal state WAITING with the text of the dialog when the program shows a dialog that no hook covers.
+The server checks the report and stores the state of the terminal.
+The silence watch reads that state since 2026-12-04, with `terminalDialogExemption`, which closed issue 1907.
+The server does not store the dialog's text.
+It does not show the agent as waiting in its terminal, it does not list the agent for the agent's lead, and it does not count the agent for the owner's notification.
+What must hold: the server keeps the dialog's text and treats a waiting interactive agent as rule 18 says, as issue 1904 describes for a request.
+Where: the terminal report in `src/server/internal/link/inbox.go`; `terminal_state` in `src/server/internal/agents/interactive.go`.
+It does not block the move, because the Agent Client Protocol mode stays the default.
+
+State: closed on 2026-12-05 as fixed, in the merge commit `a63a2378` on the trial branch.
+The server keeps the dialog's text with the moment at which the terminal began to wait, in the columns `terminal_dialog_text`, `terminal_waiting_since` and `terminal_dialog_shown`, which migration 31 of the part `agents` adds.
+A second report of WAITING is a redraw: it replaces the text and keeps the moment.
+The dialog is forgotten when the state leaves WAITING, when the agent stops or errors, when a new start begins, when the writer of a change of run mode closes, and when the machine is removed.
+A dialog counts only after 3 seconds of waiting without a break, measured from the keeper's time of observation, and only while the machine's stream has caught up with its inventory.
+The end of a machine's stream, the start of the server and each sweep forget the mark of a dialog whose machine has no such connection.
+The record of the agent then carries `terminal_dialog` and `terminal_dialog_since`, fields 36 and 37 of `Agent` in `lgtm/v1/agents.proto`.
+The website shows the agent with the word "Question" and the look of an open request in Messages, the project tree, the team's table, the chat header, the command center and End result.
+The bell has one entry for each agent at a dialog, which opens the agent's terminal, beside at most six requests.
+The chat page states the dialog's text above the button to the terminal.
+The lead's `list_workers`, `read_worker` and wait notice name the worker, also an idle one, as a question that the owner answers in the worker's terminal, with the dialog's text in quotes and cut to 180 bytes.
+`answer_worker` refuses it with the sentence "The worker waits at a dialog of its program, which only the owner answers in the worker's terminal."
+The owner's reminders count the dialog with the times of issue 1904, as a question when no open request decides the event.
+An agent with an open request of the gate is shown by the request alone.
+The client screens the dialog's text for registered secrets before it cuts the text to 2,048 bytes.
+It first removes every formatting mark, as the server does, and it withholds the whole text as `[redacted]` when the joined rows still hold a secret.
+`TestPermissionDialogKeepsARegisteredSecret` shows this for the recorded permission dialog of the pinned program, with a secret over two rows and a secret that a zero-width mark divides.
+The worker displays say "Errored" for an agent that errored.
+The mock server serves a sample builder at its dialog when it runs with `LGTM_MOCK_INTERACTIVE=1`.
+The stall part was already done by `terminalDialogExemption`.
+The paired check `TestInteractiveWorkerWaitsAtItsDialog` and the browser spec `src/frontend/e2e/terminal-dialog.spec.ts` cover the whole path.
+Issues 1985 to 1991 hold what the two reviews left open: a shown dialog without a check of the connection, a close that arrives late, a slow clock of a machine, the event of a held reminder, a dialog withheld for its whole wait, the mock server's interactive sample, and the word "Failed" on the Home page.
+It did not block the move.
+
 ## 1936. The website offers the removal of a repository only on Repository setup
 
 Found on 2026-12-04 by the orchestrating session, at the merge of the fix of issue 1537. State: open.
