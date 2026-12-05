@@ -175,3 +175,69 @@ func TestProjectIdentifiersConcurrentAndRolledBack(t *testing.T) {
 		t.Fatalf("The third committed project received code %q, want A03.", got)
 	}
 }
+
+// TestIdentifiersWaitForAnOpenCreation holds one creation open in its transaction and starts a second
+// one that wants the same letters or the next code of the same repository. The second waits for the
+// first. It takes the next identifier when the first commits, and the same one when the first rolls back.
+// A row written past the assigning trigger with an identifier that is in use is refused by the database.
+func TestIdentifiersWaitForAnOpenCreation(t *testing.T) {
+	db, observer, _ := authtest.ClockStore(t, time.Now(), projects.Migrations())
+	type result struct {
+		value string
+		err   error
+	}
+	type creation struct{ sql, id, of, want string }
+	const waiting = "SELECT count(*) FROM pg_stat_activity WHERE pg_backend_pid() = ANY (pg_blocking_pids(pid))"
+	behind := func(held, second creation, commit bool) {
+		t.Helper()
+		storetest.Exec(t, observer, "BEGIN")
+		if got := storetest.Scalar[string](t, observer, held.sql, held.id, held.of); got != held.want {
+			t.Fatalf("The open creation of %q received %q, want %q.", held.id, got, held.want)
+		}
+		task := storetest.Start(t, func() result {
+			var r result
+			r.err = db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+				return tx.QueryRow(ctx, second.sql, second.id, second.of).Scan(&r.value)
+			})
+			return r
+		})
+		for deadline := time.Now().Add(20 * time.Second); storetest.Scalar[int](t, observer, waiting) != 1; {
+			if time.Now().After(deadline) {
+				t.Fatalf("The creation of %q did not wait for the open creation of %q.", second.id, held.id)
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		if commit {
+			storetest.Exec(t, observer, "COMMIT")
+		} else {
+			storetest.Exec(t, observer, "ROLLBACK")
+		}
+		if got := task.Wait(t); got.err != nil || got.value != second.want {
+			t.Fatalf("The creation of %q behind %q received %q, want %q. %v", second.id, held.id, got.value, second.want, got.err)
+		}
+	}
+	repository := func(id, name, want string) creation { return creation{insertIdentifierRepository, id, name, want} }
+	project := func(id, want string) creation { return creation{insertIdentifierProject, id, "first", want} }
+
+	if got := storetest.Scalar[string](t, observer, insertIdentifierRepository, "first", "map-site"); got != "MS" {
+		t.Fatalf("The first repository received letters %q, want MS.", got)
+	}
+	behind(repository("second", "mill-stream", "MA"), repository("third", "mud-slide", "MB"), true)
+	behind(repository("fourth", "moss-side", "MC"), repository("fifth", "main-street", "MC"), false)
+	behind(project("work-first", "A01"), project("work-second", "A02"), true)
+	behind(project("work-third", "A03"), project("work-fourth", "A03"), false)
+
+	storetest.Exec(t, observer, "ALTER TABLE repositories DISABLE TRIGGER repository_letters")
+	storetest.Exec(t, observer, "ALTER TABLE projects DISABLE TRIGGER project_code")
+	for _, duplicate := range []string{
+		"INSERT INTO repositories (id, name, main_branch, remote_omitted, letters) VALUES ('copy', 'map-site', 'main', false, 'MS')",
+		`INSERT INTO projects (id, repository_id, folder_id, machine_id, lead_agent_id, name, goal, code)
+VALUES ('work-copy', 'first', 'folder', 'machine', 'work-copy', 'Project', 'A goal.', 'A02')`,
+	} {
+		_, err := observer.Exec(t.Context(), duplicate)
+		var pgErr *pgconn.PgError
+		if !errors.As(err, &pgErr) || pgErr.Code != "23505" {
+			t.Fatalf("The database accepted an identifier that is in use, or returned the wrong error. %v", err)
+		}
+	}
+}
