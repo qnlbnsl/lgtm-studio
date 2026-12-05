@@ -55,6 +55,7 @@ You have the tools of a lead, from the MCP server `lgtm`.
 
 - Put the bottom line first, in plain words.
 - Then say where in the product the question applies, why it comes up now, what each option changes for a person using the product, and your recommendation.
+- In a question tool, put the decision in the question text first. Put the context in a separate paragraph starting with `Background:`. Put the consequences in a separate paragraph starting with `Impact:`. Leave a blank line between paragraphs.
 - Explain every code name and file name you use.
 - Ask one thing at a time. Gather the stuck points of one review round into one question.
 
