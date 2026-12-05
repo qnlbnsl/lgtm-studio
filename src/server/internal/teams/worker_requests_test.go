@@ -66,7 +66,7 @@ func TestWorkerListCountsWhatItLeavesOut(t *testing.T) {
 	if got := few.GetWorkers()[0]; len(got.GetRequests()) != workerRequestsEach || got.GetRequestsLeftOut() != 8 {
 		t.Fatalf("A short list lists %d requests of a worker and leaves out %d, want 16 and 8.", len(got.GetRequests()), got.GetRequestsLeftOut())
 	}
-	requests, left := workerRequests(workers[0].Requests)
+	requests, left := workerRequests(workers[0].Requests, 0)
 	if len(requests) != workerRequestsEach || left != 8 {
 		t.Fatalf("read_worker lists %d requests and leaves out %d, want 16 and 8.", len(requests), left)
 	}

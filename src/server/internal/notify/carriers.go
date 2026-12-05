@@ -187,7 +187,7 @@ ORDER BY d.next_attempt_at, n.created_at, n.id, d.carrier LIMIT 1 FOR UPDATE OF 
 		// A reminder, a retry included, leaves only while it is the newest and a request waits, and
 		// it counts the requests as they are now. Review finding 4 of issue 1904.
 		if sourceKey == reminderKey {
-			current, err := refreshReminder(ctx, tx, &d, sourceID)
+			current, err := refreshReminder(ctx, tx, &d, sourceID, now, s.limits.ReminderRepeat)
 			if err != nil {
 				return err
 			}

@@ -19,15 +19,17 @@ const (
 	workerWaitFrame = 6
 )
 
-// workerRequests are a worker's open requests for read_worker, oldest first, at most
-// workerRequestsEach, with the number left out.
-func workerRequests(open []agents.RequestWait) ([]*linkv1.WorkerWait, uint32) {
-	listed := min(len(open), workerRequestsEach)
-	requests := make([]*linkv1.WorkerWait, 0, listed)
-	for i := range listed {
+// workerRequests are a worker's open requests for read_worker, oldest first, from the position
+// from, at most workerRequestsEach, with the number after them, which a read from the next
+// position returns. Review round 2 of issue 1904.
+func workerRequests(open []agents.RequestWait, from uint32) ([]*linkv1.WorkerWait, uint32) {
+	start := min(int(from), len(open))
+	end := min(len(open), start+workerRequestsEach)
+	requests := make([]*linkv1.WorkerWait, 0, end-start)
+	for i := start; i < end; i++ {
 		requests = append(requests, workerWait(&open[i]))
 	}
-	return requests, uint32(len(open) - listed)
+	return requests, uint32(len(open) - end)
 }
 
 // workerList is the reply of list_workers.

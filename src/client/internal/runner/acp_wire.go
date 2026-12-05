@@ -819,6 +819,11 @@ type acpPermission struct {
 	// Claude Code marks the tool with. Only the tools of the runner's own server lgtm are allowed.
 	allow  string
 	server string
+	// serverLost says that the mark of the MCP server was present but could not be read whole, and
+	// serverNameLost the same of serverName. titleWhole says that the title was read whole and
+	// screening left it unchanged. A tool named from a lost or changed text is not whole.
+	// Issue 1904.
+	serverLost, serverNameLost, titleWhole bool
 	// The pinned Codex adapter marks an approval of an MCP tool with _meta.is_mcp_tool_approval.
 	// callID is the toolCallId of its toolCall, and serverName the rawInput.serverName of a
 	// request that names no call. codexCalls decides with them.
@@ -897,8 +902,8 @@ func (p *acpPermission) read(d *acpDecoder, pending *acpPending) error {
 				if next, err := d.peek(); err != nil || next != '"' {
 					return false, err
 				}
-				title, err := readACPPermissionTitle(d, pending.output.filter)
-				p.title = title
+				title, whole, err := readACPPermissionTitle(d, pending.output.filter)
+				p.title, p.titleWhole = title, whole
 				return true, err
 			})
 		default:
@@ -952,7 +957,10 @@ func (p *acpPermission) readOptions(d *acpDecoder) error {
 	return err
 }
 
-func readACPPermissionTitle(d *acpDecoder, filter OutputFilter) (string, error) {
+// readACPPermissionTitle reads the title of a permission request, screened and at most 1,024
+// bytes. It reports whether the title is whole: read in full and left unchanged by screening, so
+// that a tool named by its title is the tool that the harness calls. Issue 1904.
+func readACPPermissionTitle(d *acpDecoder, filter OutputFilter) (string, bool, error) {
 	const subjectLimit = 1024
 	if filter.NewText == nil {
 		// Keep a whole short title so Display can screen it in one call.
@@ -970,16 +978,21 @@ func readACPPermissionTitle(d *acpDecoder, filter OutputFilter) (string, error) 
 		})
 		if filter.Display != nil {
 			if overflow {
-				return "", err
+				return "", false, err
 			}
 			screened := filter.Display(string(title), subjectLimit)
-			return screened[:outputPrefix([]byte(screened), subjectLimit)], err
+			kept := screened[:outputPrefix([]byte(screened), subjectLimit)]
+			return kept, kept == string(title), err
 		}
-		return string(title[:outputPrefix(title, subjectLimit)]), err
+		kept := title[:outputPrefix(title, subjectLimit)]
+		return string(kept), !overflow && len(kept) == len(title), err
 	}
 
 	stream := filter.NewText()
 	title := make([]byte, 0, subjectLimit)
+	// raw keeps the title as read, so that a change of screening shows.
+	raw := make([]byte, 0, subjectLimit)
+	rawLong := false
 	var input [acpTextChunk]byte
 	used, full := 0, false
 	keep := func(screened string) {
@@ -989,6 +1002,11 @@ func readACPPermissionTitle(d *acpDecoder, filter OutputFilter) (string, error) 
 		full = len(title) == subjectLimit || n < len(screened)
 	}
 	err := d.stringValue(func(chunk []byte) error {
+		if len(raw)+len(chunk) > subjectLimit {
+			rawLong = true
+		} else {
+			raw = append(raw, chunk...)
+		}
 		if full {
 			return nil
 		}
@@ -1009,7 +1027,7 @@ func readACPPermissionTitle(d *acpDecoder, filter OutputFilter) (string, error) 
 			keep(stream.Flush())
 		}
 	}
-	return string(title), err
+	return string(title), !full && !rawLong && string(raw) == string(title), err
 }
 
 func (s *acpSession) readPermission(ctx context.Context, reader *bufio.Reader, pending *acpPending) error {

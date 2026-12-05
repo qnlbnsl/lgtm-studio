@@ -2,6 +2,7 @@ package runner
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -77,5 +78,24 @@ func TestListWorkersShowsTheWait(t *testing.T) {
 		State: linkv1.WorkerState_WORKER_STATE_WAITING, Requests: []*linkv1.WorkerWait{wait}}}}))
 	if _, left := read["requests_left_out"]; read["state"] != "waiting" || !sameWait(firstWait(read)) || left {
 		t.Fatalf("read_worker wrote %v.", read)
+	}
+}
+
+// TestReadWorkerTakesRequestsFrom checks review round 2 of issue 1904: read_worker takes the
+// position requests_from, so that a lead reads every open request of a worker, and list_workers
+// sends the lead there when a worker leaves requests out.
+func TestReadWorkerTakesRequestsFrom(t *testing.T) {
+	request, refusal := toolRequest("read_worker", json.RawMessage(`{"worker_id":"w1","requests_from":16}`))
+	if refusal != "" || request.GetReadWorker().GetRequestsFrom() != 16 || request.GetReadWorker().GetWorkerId() != "w1" {
+		t.Fatalf("read_worker with requests_from became %v, %q, want the position 16.", request, refusal)
+	}
+	if _, refusal := toolRequest("read_worker", json.RawMessage(`{"worker_id":"w1","requests_from":-1}`)); refusal == "" {
+		t.Fatal("read_worker took a negative position.")
+	}
+	if description, _ := requireToolDefinition(t, "list_workers")["description"].(string); !strings.Contains(description, "read_worker") {
+		t.Fatalf("list_workers says %q, which does not send the lead to read_worker.", description)
+	}
+	if description, _ := requireToolDefinition(t, "read_worker")["description"].(string); !strings.Contains(description, "requests_from") {
+		t.Fatalf("read_worker says %q, which does not name requests_from.", description)
 	}
 }

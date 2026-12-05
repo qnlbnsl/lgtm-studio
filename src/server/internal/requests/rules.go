@@ -38,27 +38,24 @@ type subject struct {
 	folder string
 }
 
-// permissionSubject returns what the request acts on. A command, host or tool that the report
-// marks as not whole (subject_cut) is left out, because it may not be what the agent acts on: no
-// rule answers it and it offers no rule. A shortened title or preview leaves the subject whole.
+// permissionSubject returns what the request acts on. A subject that the report does not mark
+// whole (subject_whole) is left out, because it may not be what the agent acts on: no rule answers
+// it and it offers no rule. An unset mark reads as not whole, so the safe side is the default. A
+// shortened title or preview leaves the subject whole. Review round 2 of issue 1904.
 func permissionSubject(permission *linkv1.PermissionAsked, folder string) subject {
 	s := subject{action: permission.GetAction(), folder: folder}
-	whole := !permission.GetSubjectCut()
+	if !permission.GetSubjectWhole() {
+		return s
+	}
 	switch body := permission.GetSubject().(type) {
 	case *linkv1.PermissionAsked_Command:
-		if whole {
-			s.command = &body.Command
-		}
+		s.command = &body.Command
 	case *linkv1.PermissionAsked_Files:
 		s.files = body.Files
 	case *linkv1.PermissionAsked_Host:
-		if whole {
-			s.host = &body.Host
-		}
+		s.host = &body.Host
 	case *linkv1.PermissionAsked_Tool:
-		if whole {
-			s.tool = body.Tool
-		}
+		s.tool = body.Tool
 	}
 	return s
 }

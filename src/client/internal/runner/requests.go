@@ -54,6 +54,8 @@ type requestTurn struct {
 // requestCall is what a tool update of the turn said about one call.
 type requestCall struct {
 	kind, server, tool string
+	// serverCut and toolCut say that the tool update cut the server's or the tool's name.
+	serverCut, toolCut bool
 }
 
 // heldRequest is one request that waits for the owner.
@@ -110,10 +112,10 @@ func (q *acpRequests) observe(f *toolFrame) {
 		call.kind = f.kind
 	}
 	if f.server != "" {
-		call.server = f.server
+		call.server, call.serverCut = f.server, f.serverCut
 	}
 	if f.tool != "" {
-		call.tool = f.tool
+		call.tool, call.toolCut = f.tool, f.toolCut
 	}
 	if !known {
 		if len(q.order) >= requestCallLimit {

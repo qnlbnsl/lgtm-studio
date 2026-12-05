@@ -913,8 +913,8 @@ const (
 	WorkerStalled
 	// WorkerWaiting is a set of the lead's workers that wait for an answer to a request, which the
 	// sweep reports together on the schedule of the wait notices. WorkerID names the first of them,
-	// and Waiting names them all. A wait notice that the lead cannot receive at once is removed, and
-	// a later sweep makes a new one. Issue 1904.
+	// and Waiting names them all. It goes to the WaitNoticeFunc, never to the WorkerChangeFunc.
+	// Issue 1904.
 	WorkerWaiting
 )
 
@@ -951,6 +951,16 @@ type WaitingWorkers struct {
 // WorkerChangeFunc receives the changes of workers in the write that applies each one. An error
 // rolls the write back.
 type WorkerChangeFunc func(ctx context.Context, tx *store.Tx, change WorkerChange) error
+
+// WaitNoticeFunc composes the text of the notice of a lead's waiting workers, a change of the kind
+// WorkerWaiting. An empty text sends no notice. Issue 1904.
+type WaitNoticeFunc func(ctx context.Context, tx *store.Tx, change WorkerChange) (string, error)
+
+// RegisterWaitNotices installs the function that composes the wait notices. Call it once, before
+// the server serves.
+func (s *Service) RegisterWaitNotices(compose WaitNoticeFunc) {
+	s.waitNotices = compose
+}
 
 // RegisterWorkerChanges installs the function that hears every change of a worker. Call it once,
 // before the server serves.
