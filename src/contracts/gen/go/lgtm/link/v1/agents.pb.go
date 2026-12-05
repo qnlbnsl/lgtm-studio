@@ -3365,9 +3365,17 @@ type ThreadOutput struct {
 	//	*ThreadOutput_Tool
 	//	*ThreadOutput_Note
 	//	*ThreadOutput_ToolOutput
-	Part          isThreadOutput_Part `protobuf_oneof:"part"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	//	*ThreadOutput_OwnerPrompt
+	//	*ThreadOutput_InteractiveProgress
+	Part isThreadOutput_Part `protobuf_oneof:"part"`
+	// The terminal turn's identifier when the server did not send its prompt. Turn is zero.
+	TerminalTurnId *string `protobuf:"bytes,11,opt,name=terminal_turn_id,json=terminalTurnId,proto3,oneof" json:"terminal_turn_id,omitempty"`
+	// The settings observed by the interactive keeper. Only the progress part carries them.
+	ObservedModelId  *string `protobuf:"bytes,14,opt,name=observed_model_id,json=observedModelId,proto3,oneof" json:"observed_model_id,omitempty"`
+	ObservedEffortId *string `protobuf:"bytes,15,opt,name=observed_effort_id,json=observedEffortId,proto3,oneof" json:"observed_effort_id,omitempty"`
+	ObservedModeId   *string `protobuf:"bytes,16,opt,name=observed_mode_id,json=observedModeId,proto3,oneof" json:"observed_mode_id,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *ThreadOutput) Reset() {
@@ -3485,6 +3493,52 @@ func (x *ThreadOutput) GetToolOutput() *OutputToolOutput {
 	return nil
 }
 
+func (x *ThreadOutput) GetOwnerPrompt() string {
+	if x != nil {
+		if x, ok := x.Part.(*ThreadOutput_OwnerPrompt); ok {
+			return x.OwnerPrompt
+		}
+	}
+	return ""
+}
+
+func (x *ThreadOutput) GetInteractiveProgress() bool {
+	if x != nil {
+		if x, ok := x.Part.(*ThreadOutput_InteractiveProgress); ok {
+			return x.InteractiveProgress
+		}
+	}
+	return false
+}
+
+func (x *ThreadOutput) GetTerminalTurnId() string {
+	if x != nil && x.TerminalTurnId != nil {
+		return *x.TerminalTurnId
+	}
+	return ""
+}
+
+func (x *ThreadOutput) GetObservedModelId() string {
+	if x != nil && x.ObservedModelId != nil {
+		return *x.ObservedModelId
+	}
+	return ""
+}
+
+func (x *ThreadOutput) GetObservedEffortId() string {
+	if x != nil && x.ObservedEffortId != nil {
+		return *x.ObservedEffortId
+	}
+	return ""
+}
+
+func (x *ThreadOutput) GetObservedModeId() string {
+	if x != nil && x.ObservedModeId != nil {
+		return *x.ObservedModeId
+	}
+	return ""
+}
+
 type isThreadOutput_Part interface {
 	isThreadOutput_Part()
 }
@@ -3509,6 +3563,16 @@ type ThreadOutput_ToolOutput struct {
 	ToolOutput *OutputToolOutput `protobuf:"bytes,10,opt,name=tool_output,json=toolOutput,proto3,oneof"`
 }
 
+type ThreadOutput_OwnerPrompt struct {
+	// The terminal owner's submitted prompt. The server allocates its thread number.
+	OwnerPrompt string `protobuf:"bytes,12,opt,name=owner_prompt,json=ownerPrompt,proto3,oneof"`
+}
+
+type ThreadOutput_InteractiveProgress struct {
+	// The transcript or a hook advanced. This part adds no item to the thread.
+	InteractiveProgress bool `protobuf:"varint,13,opt,name=interactive_progress,json=interactiveProgress,proto3,oneof"`
+}
+
 func (*ThreadOutput_Text) isThreadOutput_Part() {}
 
 func (*ThreadOutput_Tool) isThreadOutput_Part() {}
@@ -3516,6 +3580,10 @@ func (*ThreadOutput_Tool) isThreadOutput_Part() {}
 func (*ThreadOutput_Note) isThreadOutput_Part() {}
 
 func (*ThreadOutput_ToolOutput) isThreadOutput_Part() {}
+
+func (*ThreadOutput_OwnerPrompt) isThreadOutput_Part() {}
+
+func (*ThreadOutput_InteractiveProgress) isThreadOutput_Part() {}
 
 // OutputText appends one complete character sequence to an agent text item.
 type OutputText struct {
@@ -3806,9 +3874,11 @@ type TurnEnded struct {
 	// reported no counts.
 	Usage []*TurnModelUsage `protobuf:"bytes,6,rep,name=usage,proto3" json:"usage,omitempty"`
 	// The adapter’s error message, screened for secrets, at most 1,024 bytes.
-	ErrorMessage  string `protobuf:"bytes,7,opt,name=error_message,json=errorMessage,proto3" json:"error_message,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	ErrorMessage string `protobuf:"bytes,7,opt,name=error_message,json=errorMessage,proto3" json:"error_message,omitempty"`
+	// The terminal turn's identifier when the server did not send its prompt. Turn is zero.
+	TerminalTurnId *string `protobuf:"bytes,8,opt,name=terminal_turn_id,json=terminalTurnId,proto3,oneof" json:"terminal_turn_id,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *TurnEnded) Reset() {
@@ -3886,6 +3956,13 @@ func (x *TurnEnded) GetUsage() []*TurnModelUsage {
 func (x *TurnEnded) GetErrorMessage() string {
 	if x != nil {
 		return x.ErrorMessage
+	}
+	return ""
+}
+
+func (x *TurnEnded) GetTerminalTurnId() string {
+	if x != nil && x.TerminalTurnId != nil {
+		return *x.TerminalTurnId
 	}
 	return ""
 }
@@ -4200,7 +4277,7 @@ const file_lgtm_link_v1_agents_proto_rawDesc = "" +
 	"\x10worktree_removed\x18\x06 \x01(\bR\x0fworktreeRemoved\x12#\n" +
 	"\rerror_message\x18\a \x01(\tR\ferrorMessage\x12'\n" +
 	"\x0fadapter_refusal\x18\b \x01(\tR\x0eadapterRefusalB\x0f\n" +
-	"\r_first_commit\"\x97\x03\n" +
+	"\r_first_commit\"\x8a\x06\n" +
 	"\fThreadOutput\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x19\n" +
 	"\bstart_id\x18\x02 \x01(\tR\astartId\x12\x15\n" +
@@ -4213,8 +4290,18 @@ const file_lgtm_link_v1_agents_proto_rawDesc = "" +
 	"\x04note\x18\t \x01(\v2\x18.lgtm.link.v1.OutputNoteH\x00R\x04note\x12A\n" +
 	"\vtool_output\x18\n" +
 	" \x01(\v2\x1e.lgtm.link.v1.OutputToolOutputH\x00R\n" +
-	"toolOutputB\x06\n" +
-	"\x04part\"<\n" +
+	"toolOutput\x12#\n" +
+	"\fowner_prompt\x18\f \x01(\tH\x00R\vownerPrompt\x123\n" +
+	"\x14interactive_progress\x18\r \x01(\bH\x00R\x13interactiveProgress\x12-\n" +
+	"\x10terminal_turn_id\x18\v \x01(\tH\x01R\x0eterminalTurnId\x88\x01\x01\x12/\n" +
+	"\x11observed_model_id\x18\x0e \x01(\tH\x02R\x0fobservedModelId\x88\x01\x01\x121\n" +
+	"\x12observed_effort_id\x18\x0f \x01(\tH\x03R\x10observedEffortId\x88\x01\x01\x12-\n" +
+	"\x10observed_mode_id\x18\x10 \x01(\tH\x04R\x0eobservedModeId\x88\x01\x01B\x06\n" +
+	"\x04partB\x13\n" +
+	"\x11_terminal_turn_idB\x14\n" +
+	"\x12_observed_model_idB\x15\n" +
+	"\x13_observed_effort_idB\x13\n" +
+	"\x11_observed_mode_id\"<\n" +
 	"\n" +
 	"OutputText\x12\x1a\n" +
 	"\bposition\x18\x01 \x01(\rR\bposition\x12\x12\n" +
@@ -4237,7 +4324,7 @@ const file_lgtm_link_v1_agents_proto_rawDesc = "" +
 	"\x04kind\x18\x01 \x01(\x0e2\x1c.lgtm.link.v1.OutputNoteKindR\x04kind\x12\x1d\n" +
 	"\asubject\x18\x02 \x01(\tH\x00R\asubject\x88\x01\x01B\n" +
 	"\n" +
-	"\b_subject\"\xfa\x01\n" +
+	"\b_subject\"\xbe\x02\n" +
 	"\tTurnEnded\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x19\n" +
 	"\bstart_id\x18\x02 \x01(\tR\astartId\x12\x15\n" +
@@ -4245,7 +4332,9 @@ const file_lgtm_link_v1_agents_proto_rawDesc = "" +
 	"\x04turn\x18\x04 \x01(\x04R\x04turn\x123\n" +
 	"\aoutcome\x18\x05 \x01(\x0e2\x19.lgtm.link.v1.TurnOutcomeR\aoutcome\x122\n" +
 	"\x05usage\x18\x06 \x03(\v2\x1c.lgtm.link.v1.TurnModelUsageR\x05usage\x12#\n" +
-	"\rerror_message\x18\a \x01(\tR\ferrorMessage\"\xf6\x01\n" +
+	"\rerror_message\x18\a \x01(\tR\ferrorMessage\x12-\n" +
+	"\x10terminal_turn_id\x18\b \x01(\tH\x00R\x0eterminalTurnId\x88\x01\x01B\x13\n" +
+	"\x11_terminal_turn_id\"\xf6\x01\n" +
 	"\n" +
 	"AgentEnded\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x19\n" +
@@ -4483,8 +4572,11 @@ func file_lgtm_link_v1_agents_proto_init() {
 		(*ThreadOutput_Tool)(nil),
 		(*ThreadOutput_Note)(nil),
 		(*ThreadOutput_ToolOutput)(nil),
+		(*ThreadOutput_OwnerPrompt)(nil),
+		(*ThreadOutput_InteractiveProgress)(nil),
 	}
 	file_lgtm_link_v1_agents_proto_msgTypes[27].OneofWrappers = []any{}
+	file_lgtm_link_v1_agents_proto_msgTypes[28].OneofWrappers = []any{}
 	file_lgtm_link_v1_agents_proto_msgTypes[29].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{

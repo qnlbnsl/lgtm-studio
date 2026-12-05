@@ -414,7 +414,7 @@ func validAgentReport(event *linkv1.Event) bool {
 		}
 		ended := report.TurnEnded
 		return ended != nil && validAgentIdentity(ended.GetAgentId(), ended.GetStartId(), ended.GetRunId()) &&
-			ended.GetTurn() != 0 && ended.GetOutcome() >= linkv1.TurnOutcome_TURN_OUTCOME_FINISHED &&
+			validReportedTerminalTurn(ended.GetTurn(), ended.TerminalTurnId) && ended.GetOutcome() >= linkv1.TurnOutcome_TURN_OUTCOME_FINISHED &&
 			ended.GetOutcome() <= linkv1.TurnOutcome_TURN_OUTCOME_FAILED && validTurnUsage(ended.GetUsage()) &&
 			validReportString(ended.GetErrorMessage(), runner.DiagnosticMessageLimit)
 	case *linkv1.Event_AccountUsageObserved:
@@ -585,7 +585,7 @@ func validReportNumber(number uint64) bool {
 // turn, a request number from 1, an optional item, and exactly one body within the contract.
 func validRequestAsked(asked *linkv1.RequestAsked) bool {
 	if asked == nil || !validAgentIdentity(asked.GetAgentId(), asked.GetStartId(), asked.GetRunId()) ||
-		!validReportNumber(asked.GetTurn()) || !validReportNumber(asked.GetRequest()) ||
+		!validReportedTerminalTurn(asked.GetTurn(), asked.TerminalTurnId) || !validReportNumber(asked.GetRequest()) ||
 		asked.ItemId != nil && !validLinkCommandID(asked.GetItemId()) {
 		return false
 	}
@@ -710,10 +710,37 @@ func validQuestionAsked(asked *linkv1.QuestionAsked) bool {
 	return true
 }
 
+// validReportedTerminalTurn requires exactly one source of a turn's identity.
+func validReportedTerminalTurn(turn uint64, terminal *string) bool {
+	if terminal != nil {
+		return turn == 0 && validLinkCommandID(*terminal)
+	}
+	return turn != 0 && turn <= 1<<63-1
+}
+
 func validThreadOutput(output *linkv1.ThreadOutput) bool {
 	if !validAgentIdentity(output.GetAgentId(), output.GetStartId(), output.GetRunId()) ||
-		output.GetTurn() == 0 || !validLinkCommandID(output.GetItemId()) {
+		!validLinkCommandID(output.GetItemId()) ||
+		output.TerminalTurnId != nil && !validReportedTerminalTurn(output.GetTurn(), output.TerminalTurnId) {
 		return false
+	}
+	if part, ok := output.GetPart().(*linkv1.ThreadOutput_InteractiveProgress); ok {
+		return part != nil && part.InteractiveProgress && output.GetTurn() <= 1<<63-1 && output.GetKind() == linkv1.ThreadOutputKind_THREAD_OUTPUT_KIND_UNSPECIFIED &&
+			validOptionalReportString(output.ObservedModelId, 128) && validOptionalReportString(output.ObservedEffortId, 128) &&
+			validOptionalReportString(output.ObservedModeId, 128)
+	}
+	if output.ObservedModelId != nil || output.ObservedEffortId != nil || output.ObservedModeId != nil {
+		return false
+	}
+	if part, ok := output.GetPart().(*linkv1.ThreadOutput_OwnerPrompt); ok {
+		return part != nil && output.TerminalTurnId != nil && output.GetKind() == linkv1.ThreadOutputKind_THREAD_OUTPUT_KIND_UNSPECIFIED &&
+			strings.TrimSpace(part.OwnerPrompt) != "" && validReportString(part.OwnerPrompt, textItemLimit)
+	}
+	if !validReportedTerminalTurn(output.GetTurn(), output.TerminalTurnId) {
+		note, ok := output.GetPart().(*linkv1.ThreadOutput_Note)
+		if output.GetTurn() != 0 || !ok || note == nil || note.Note.GetKind() != linkv1.OutputNoteKind_OUTPUT_NOTE_KIND_COMPACTED {
+			return false
+		}
 	}
 	switch part := output.GetPart().(type) {
 	case *linkv1.ThreadOutput_Text:

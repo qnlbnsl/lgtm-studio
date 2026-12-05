@@ -100,7 +100,9 @@ func (h *nativeHookState) withdraw(m *nativeMessage) bool {
 
 // admitNativeSteer admits Steer for an interactive start. The message waits in the inbox for a
 // hook of the running turn, and the command is done when a hook took it. A message for a turn that
-// does not run, or whose turn ended without a hook, stays with the server for its next Prompt.
+// does not run, or whose turn ended without a hook, stays with the server for its next Prompt. A
+// turn that the owner typed takes a message as any other turn (rule 15): the server numbers that
+// turn, and it steers only into the turn that it holds as running.
 // Attached files are not supported, as for a typed prompt.
 func (r *Runner) admitNativeSteer(l *lead, request *linkv1.Steer, canStart func() bool) (action, error) {
 	if !validTarget(request.GetAgentId(), request.GetStartId()) || request.GetTurn() == 0 ||
@@ -120,7 +122,7 @@ func (r *Runner) admitNativeSteer(l *lead, request *linkv1.Steer, canStart func(
 		s := l.native
 		matches := s != nil && h != nil && l.agent == request.GetAgentId()
 		running := matches && s.working && l.endReason == 0 && !l.interrupted &&
-			(s.turn == nil || s.turn.t.number == request.GetTurn())
+			(s.turn == nil || s.turn.owned() || s.turn.t.number == request.GetTurn())
 		r.mu.Unlock()
 		if !matches {
 			return refusedAction(ctx, canStart)

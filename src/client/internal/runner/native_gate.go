@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -424,7 +425,9 @@ func (h *nativeHookState) apply(ctx context.Context, s *nativeSession, input jso
 		}
 	}
 	if signal, ok := s.adapter.signal(input); ok {
-		s.observe(signal)
+		// The hook returns once its signal has its place in the order of the transcript. The end
+		// of a turn is reported when the transcript has settled (flushTranscriptEnd).
+		s.observeHook(input, signal)
 	}
 	return ""
 }
@@ -439,7 +442,7 @@ type nativePermissionInput struct {
 
 // gate holds a permission request of the program for the owner, as the ACP runner does, and
 // returns the answer as the hook's decision. A request that the gate cannot describe, or that comes
-// while no turn of the keeper is open, gets no decision, so the program shows its own dialog.
+// while no turn is open in the program, gets no decision, so the program shows its own dialog.
 func (h *nativeHookState) gate(ctx context.Context, s *nativeSession, input json.RawMessage, gone <-chan struct{}) string {
 	r, l := h.r, h.l
 	var hook nativePermissionInput
@@ -450,13 +453,19 @@ func (h *nativeHookState) gate(ctx context.Context, s *nativeSession, input json
 	if !ok {
 		return ""
 	}
+	// A turn that the owner typed is a turn of the gate too (rule 15). The server numbers it, so
+	// the request names it by the identifier of its transcript reports.
 	r.mu.Lock()
 	var turn uint64
+	var terminalTurn *string
 	if t := s.turn; t != nil && t.submitted && !t.cancelled {
 		turn = t.t.number
+		if id := t.transcript.terminalID; t.owned() && id != "" {
+			terminalTurn = proto.String(id)
+		}
 	}
 	r.mu.Unlock()
-	if turn == 0 {
+	if turn == 0 && terminalTurn == nil {
 		return ""
 	}
 	described := &acpSession{harness: claudeHarness, filter: r.opts.Filter, dir: l.checkout.Dir}
@@ -483,7 +492,7 @@ func (h *nativeHookState) gate(ctx context.Context, s *nativeSession, input json
 	h.mu.Unlock()
 
 	report := &linkv1.RequestAsked{
-		AgentId: l.agent, StartId: l.id, RunId: l.run, Turn: turn, Request: held.number,
+		AgentId: l.agent, StartId: l.id, RunId: l.run, Turn: turn, TerminalTurnId: terminalTurn, Request: held.number,
 		Body: &linkv1.RequestAsked_Permission{Permission: asked},
 	}
 	fitRequestAsked(report)

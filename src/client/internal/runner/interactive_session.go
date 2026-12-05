@@ -64,6 +64,14 @@ type nativeSession struct {
 	emitMu sync.Mutex
 	// tail belongs to the reader of output.
 	tail []byte
+	// transcriptMu puts the program's hooks, the reading of its transcript and of its screen, and
+	// the end of a turn in one order. It guards transcript and hooksEnded.
+	transcriptMu sync.Mutex
+	transcript   *nativeTranscript
+	// hooksEnded says that the last reading after the program's end was made, so no later hook
+	// reports anything. hooksDone is closed then.
+	hooksEnded bool
+	hooksDone  chan struct{}
 
 	// Runner.mu guards the fields below.
 	reported    linkv1.AgentTerminalState
@@ -72,10 +80,14 @@ type nativeSession struct {
 	closing     bool
 	// stopping says that a stop closes the session, so its end is the stop's and not the program's.
 	stopping bool
-	turn     *nativeTurn
+	// turn is the turn that runs in the program, or the prompt of the keeper that waits to be typed.
+	// queued is a prompt of the keeper that waits behind a turn that the owner typed (rule 15): it
+	// is the session's turn again when that turn ends.
+	turn   *nativeTurn
+	queued *nativeTurn
 }
 
-// nativeTurn is a turn whose prompt the keeper typed.
+// nativeTurn is a turn that began in the program.
 type nativeTurn struct {
 	t             *runnerTurn
 	text          string
@@ -84,6 +96,24 @@ type nativeTurn struct {
 	typing        bool
 	cancelDone    chan struct{}
 	cancelSawWork bool
+	// displaced says that a turn that the owner typed ran before this prompt of the keeper reached
+	// the program, so the server no longer expects its turn. began says that the keeper reported
+	// that the prompt begins its turn.
+	displaced  bool
+	began      bool
+	transcript nativeTranscriptTurn
+}
+
+// owned says whether the owner typed the turn in the terminal. The server numbers such a turn, and
+// the keeper names it by the identifier of its transcript reports.
+func (t *nativeTurn) owned() bool {
+	return t.t.number == 0
+}
+
+// endTurnLocked takes the session's turn out of the program. A prompt of the keeper that waited
+// behind a turn of the owner is the session's turn again.
+func (s *nativeSession) endTurnLocked() {
+	s.turn, s.queued = s.queued, nil
 }
 
 // runInteractive runs a start in the interactive mode. It launches the program on the chosen or
@@ -150,12 +180,31 @@ func (r *Runner) runInteractive(ctx, setupCtx context.Context, l *lead, request 
 	}
 	s.report(linkv1.AgentTerminalState_AGENT_TERMINAL_STATE_READY)
 	if goal != nil {
-		if err := s.typePrompt(ctx, goal.text, goal, nil, nil); err != nil {
+		var reportErr error
+		if err := s.typePrompt(ctx, goal.text, goal, nil, s.promptBegins(ctx, goal, false, &reportErr)); err != nil {
 			s.endAgent(reasonOther)
 			return actionFailed, nil
 		}
 	}
 	return actionDone, nil
+}
+
+// promptBegins returns what runs between a prompt's text and the return that submits it: the
+// report that the prompt begins its turn. A prompt with a dispatch order always reports it. Any
+// other prompt reports it when a turn of the owner ran first, because the server then holds the
+// prompt as a message that waits, and this report makes its turn the running turn again.
+func (s *nativeSession) promptBegins(ctx context.Context, turn *nativeTurn, always bool, reportErr *error) func() error {
+	return func() error {
+		s.r.mu.Lock()
+		reports := always || turn.displaced
+		turn.began = reports
+		s.r.mu.Unlock()
+		if !reports {
+			return nil
+		}
+		_, *reportErr = s.r.reportMessage(ctx, s.l, turn.t.number, linkv1.MessageDeliveryOutcome_MESSAGE_DELIVERY_OUTCOME_BEGAN_TURN)
+		return *reportErr
+	}
 }
 
 // openNative prepares and launches the program of a start, and serves its terminal.
@@ -221,7 +270,10 @@ func (r *Runner) openNative(ctx context.Context, l *lead, request *linkv1.StartA
 		r: r, l: l, adapter: adapter, id: plan.session, terminal: request.GetTerminalId(),
 		fence: request.GetWriterFence(), master: master,
 		ready: make(chan struct{}), exited: make(chan struct{}), drained: make(chan struct{}),
-		served: make(chan struct{}),
+		served: make(chan struct{}), hooksDone: make(chan struct{}),
+	}
+	if adapter.transcript != nil {
+		s.transcript = adapter.transcript(plan)
 	}
 
 	r.mu.Lock()
@@ -313,9 +365,26 @@ func (s *nativeSession) observeOutput(data []byte) {
 	}
 }
 
-// observe applies one signal of the program.
+// observeHook applies one hook of the program in the order of its transcript. The hook that names
+// the session opens the start before anything waits for the start's first report.
+func (s *nativeSession) observeHook(input []byte, signal nativeSignal) {
+	if signal.kind == nativeSignalReady {
+		s.observe(signal)
+	}
+	s.transcriptMu.Lock()
+	defer s.transcriptMu.Unlock()
+	if s.hooksEnded {
+		return
+	}
+	s.readTranscriptHook(input, signal)
+}
+
+// observe applies one signal of the program. Its caller holds transcriptMu, except for the signal
+// that names the session. Only that signal is bound to the session's identifier: the program takes
+// a new identifier when the owner clears the conversation in the terminal, and its turns stay turns
+// of this start, whose hook token no other program has.
 func (s *nativeSession) observe(signal nativeSignal) {
-	if signal.session != s.id {
+	if signal.kind == nativeSignalReady && signal.session != s.id {
 		return
 	}
 	r := s.r
@@ -324,31 +393,62 @@ func (s *nativeSession) observe(signal nativeSignal) {
 		s.readyOnce.Do(func() { close(s.ready) })
 	case nativeSignalPrompt:
 		r.mu.Lock()
-		var interrupted *nativeTurn
-		if t := s.turn; t != nil {
+		var interrupted, owner, unreported *nativeTurn
+		typed := false
+		if q := s.queued; q != nil && q.typing && !q.submitted && samePrompt(q.text, signal.prompt) {
+			// The program took the keeper's prompt, which was typed as the owner's prompt arrived,
+			// over the owner's turn, which showed no end.
+			interrupted = s.turn
+			s.endTurnLocked()
+			q.submitted, typed = true, true
+		} else if t := s.turn; t != nil {
 			switch {
 			case t.typing && !t.submitted && samePrompt(t.text, signal.prompt):
-				t.submitted = true
+				t.submitted, typed = true, true
 			case t.submitted:
 				// The owner submitted a prompt over a turn that never showed its end: the program
 				// was interrupted in its terminal, which runs no Stop hook.
-				interrupted, s.turn = t, nil
+				interrupted = t
+				s.endTurnLocked()
 			}
+		}
+		if t := s.turn; typed && t.displaced && !t.began {
+			// The prompt was typed before the owner's turn was known, so its beginning is reported
+			// now: the server holds it as a message that waits.
+			t.began, unreported = true, t
+		}
+		if s.transcript != nil && !typed && signal.prompt != "" {
+			// The owner typed this prompt (rule 15). A prompt of the keeper that the program has not
+			// taken waits for the end of the owner's turn, and is typed then.
+			owner = &nativeTurn{t: newRunnerTurn(0), text: signal.prompt, submitted: true,
+				transcript: nativeTranscriptTurn{terminalID: newOutputItem()}}
+			if waiting := s.turn; waiting != nil {
+				waiting.displaced = true
+				s.queued = waiting
+			}
+			s.turn = owner
 		}
 		s.screenState.hook = nativeWorking
 		r.mu.Unlock()
 		if interrupted != nil {
+			s.drainTranscript(interrupted)
 			s.finishTurn(interrupted, linkv1.TurnOutcome_TURN_OUTCOME_CANCELLED)
 			if interrupted.cancelDone != nil {
 				close(interrupted.cancelDone)
 			}
+		}
+		if owner != nil {
+			s.openTranscriptTurn(owner)
+		}
+		if unreported != nil {
+			_, _ = r.reportMessage(r.ctx, s.l, unreported.t.number, linkv1.MessageDeliveryOutcome_MESSAGE_DELIVERY_OUTCOME_BEGAN_TURN)
 		}
 		s.observeScreen()
 	case nativeSignalIdle, nativeSignalFailed:
 		r.mu.Lock()
 		ended := s.turn
 		if ended != nil && ended.submitted {
-			s.turn = nil
+			s.endTurnLocked()
 		} else {
 			ended = nil
 		}
@@ -359,6 +459,8 @@ func (s *nativeSession) observe(signal nativeSignal) {
 			switch {
 			case ended.cancelled:
 				outcome = linkv1.TurnOutcome_TURN_OUTCOME_CANCELLED
+			case ended.transcript.outcome != linkv1.TurnOutcome_TURN_OUTCOME_UNSPECIFIED:
+				outcome = ended.transcript.outcome
 			case signal.kind == nativeSignalFailed:
 				outcome = linkv1.TurnOutcome_TURN_OUTCOME_FAILED
 			}
@@ -371,16 +473,19 @@ func (s *nativeSession) observe(signal nativeSignal) {
 	}
 }
 
-// finishTurn reports the end of a turn that the keeper typed, and frees the session for the next.
+// finishTurn reports the end of a turn after its accepted output. Its caller holds transcriptMu.
 func (s *nativeSession) finishTurn(turn *nativeTurn, outcome linkv1.TurnOutcome) {
 	s.finishNativeTurn(turn, outcome, "")
 }
 
+// finishNativeTurn reports the end of a turn with the keeper's own text of a failure, when it has one.
 func (s *nativeSession) finishNativeTurn(turn *nativeTurn, outcome linkv1.TurnOutcome, message string) {
-	l := s.l
-	s.emit(&linkv1.Event{HappenedAt: timestamppb.Now(), Report: &linkv1.Event_TurnEnded{TurnEnded: &linkv1.TurnEnded{
-		AgentId: l.agent, StartId: l.id, RunId: l.run, Turn: turn.t.number, Outcome: outcome, ErrorMessage: message,
-	}}})
+	s.flushTranscriptText(turn)
+	report := s.transcriptTurnEnd(turn, outcome)
+	if message != "" {
+		report.ErrorMessage = message
+	}
+	s.emit(&linkv1.Event{HappenedAt: timestamppb.Now(), Report: &linkv1.Event_TurnEnded{TurnEnded: report}})
 	s.r.mu.Lock()
 	turn.t.finished = true
 	s.r.mu.Unlock()
@@ -424,6 +529,7 @@ func (s *nativeSession) watchExit() {
 	defer close(s.drained)
 	<-s.process.done
 	close(s.exited)
+	<-s.hooksDone
 	r, l := s.r, s.l
 	r.mu.Lock()
 	if l.endReason == 0 && !l.interrupted && !s.stopping {
@@ -569,6 +675,9 @@ func (r *Runner) deliverNative(ctx context.Context, l *lead, s *nativeSession, t
 		if s.turn == typed {
 			s.turn = nil
 		}
+		if s.queued == typed {
+			s.queued = nil
+		}
 		typed.t.finished = true
 		r.mu.Unlock()
 	}
@@ -577,19 +686,20 @@ func (r *Runner) deliverNative(ctx context.Context, l *lead, s *nativeSession, t
 		return actionExpired, nil
 	}
 	var reportErr error
-	before := func() error {
-		if dispatchOrder == 0 {
-			return nil
-		}
-		_, reportErr = r.reportMessage(ctx, l, typed.t.number, linkv1.MessageDeliveryOutcome_MESSAGE_DELIVERY_OUTCOME_BEGAN_TURN)
-		return reportErr
-	}
-	if err := s.typePrompt(ctx, typed.text, typed, canStart, before); err != nil {
+	if err := s.typePrompt(ctx, typed.text, typed, canStart, s.promptBegins(ctx, typed, dispatchOrder != 0, &reportErr)); err != nil {
 		release()
+		r.mu.Lock()
+		displaced := typed.displaced
+		r.mu.Unlock()
 		if errors.Is(err, errNativePromptExpired) {
+			if displaced {
+				// The server no longer expects this prompt's turn, so the command's outcome settles
+				// nothing there. The report says that the message was not delivered.
+				_, _ = r.reportMessage(ctx, l, typed.t.number, linkv1.MessageDeliveryOutcome_MESSAGE_DELIVERY_OUTCOME_WITHHELD)
+			}
 			return actionExpired, nil
 		}
-		if dispatchOrder != 0 && reportErr == nil {
+		if (dispatchOrder != 0 || displaced) && reportErr == nil {
 			_, _ = r.reportMessage(ctx, l, typed.t.number, linkv1.MessageDeliveryOutcome_MESSAGE_DELIVERY_OUTCOME_WITHHELD)
 		}
 		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {

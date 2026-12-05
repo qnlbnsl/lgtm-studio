@@ -86,6 +86,7 @@ message lgtm.link.v1.RequestAsked
   6 item_id string optional
   7 permission lgtm.link.v1.PermissionAsked oneof=body
   8 question lgtm.link.v1.QuestionAsked oneof=body
+  9 terminal_turn_id string optional
 message lgtm.link.v1.PermissionAsked
   1 action lgtm.link.v1.RequestAction
   2 title string

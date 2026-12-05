@@ -114,6 +114,12 @@ message lgtm.link.v1.ThreadOutput
   8 tool lgtm.link.v1.OutputTool oneof=part
   9 note lgtm.link.v1.OutputNote oneof=part
   10 tool_output lgtm.link.v1.OutputToolOutput oneof=part
+  12 owner_prompt string oneof=part
+  13 interactive_progress bool oneof=part
+  11 terminal_turn_id string optional
+  14 observed_model_id string optional
+  15 observed_effort_id string optional
+  16 observed_mode_id string optional
 message lgtm.link.v1.OutputText
   1 position uint32
   2 text string
@@ -148,6 +154,7 @@ message lgtm.link.v1.TurnEnded
   5 outcome lgtm.link.v1.TurnOutcome
   6 usage lgtm.link.v1.TurnModelUsage repeated
   7 error_message string
+  8 terminal_turn_id string optional
 enum lgtm.link.v1.TurnOutcome
   0 TURN_OUTCOME_UNSPECIFIED
   1 TURN_OUTCOME_FINISHED

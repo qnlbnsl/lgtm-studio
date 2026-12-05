@@ -29,6 +29,14 @@ func (s *Service) ApplyRequestAsked(ctx context.Context, tx *store.Tx, machineID
 	}
 	refresh := link.UseFeedRefresh(ctx)
 	number, turn := int64(asked.GetRequest()), int64(asked.GetTurn())
+	if asked.TerminalTurnId != nil {
+		// The owner typed the turn's prompt in the terminal, and the server numbered the turn. A
+		// request of a turn that never opened has no effect, as the turn's other reports have none.
+		turn, err = agents.ResolveTerminalTurn(ctx, tx, machineID, agent.ID, agent.StartID, asked.GetRunId(), asked.GetTerminalTurnId())
+		if err != nil || turn == 0 {
+			return err
+		}
+	}
 	// A runner numbers its requests from 1 in each session, so an open request of the start with
 	// the same number belongs to a session that no longer holds it.
 	if err := s.closeWhere(ctx, tx, refresh, webv1.RequestOutcome_REQUEST_OUTCOME_AGENT_ENDED,

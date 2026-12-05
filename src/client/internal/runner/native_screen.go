@@ -31,16 +31,32 @@ type nativeScreenState struct {
 	dialog string
 }
 
-// watchScreen reads the program's drawn screen until the program's group is gone. The hooks reach
-// the keeper through the hook socket (native_gate.go) and call observeScreen themselves. A dialog
-// and the editor's return after an interrupt show only on the screen, so the screen is also polled.
+// watchScreen reads the program's transcript and its drawn screen until the program's group is
+// gone, and the transcript once more after. The hooks reach the keeper through the hook socket
+// (native_gate.go) and take the same lock (observeHook), so a hook, a record of the transcript and
+// a state of the screen are applied one at a time. A dialog and the editor's return after an
+// interrupt show only on the screen, and the output of a turn only in the transcript, so both are
+// polled. The last reading closes hooksDone, and the report of the program's end waits for it.
 func (s *nativeSession) watchScreen() {
+	defer close(s.hooksDone)
 	ticker := time.NewTicker(nativeHookPoll)
 	defer ticker.Stop()
 	for {
+		s.transcriptMu.Lock()
+		select {
+		case <-s.ready:
+			// Before the program named its session, no report of the start has a number to follow.
+			s.pollTranscript()
+		default:
+		}
 		s.observeScreen()
+		s.transcriptMu.Unlock()
 		select {
 		case <-s.exited:
+			s.transcriptMu.Lock()
+			s.finishTranscriptOnExit()
+			s.hooksEnded = true
+			s.transcriptMu.Unlock()
 			return
 		case <-s.r.ctx.Done():
 			return
@@ -51,14 +67,18 @@ func (s *nativeSession) watchScreen() {
 
 // observeScreen combines the hook journal and the drawn state. A dialog overrides the hook state,
 // and an overlay leaves the last report in place. A screen can confirm an interrupt when it
-// returns from a working screen or dialog to the editor.
+// returns from a working screen or dialog to the editor. Its caller holds transcriptMu.
 func (s *nativeSession) observeScreen() {
-	drawn := s.host.Screen()
+	var drawn screen.Observation
+	if s.host != nil {
+		drawn = s.host.Screen()
+	}
 	r := s.r
 	r.mu.Lock()
 	var ended *nativeTurn
 	if turn := s.turn; turn != nil && turn.cancelConfirmed(drawn.State) {
-		ended, s.turn = turn, nil
+		ended = turn
+		s.endTurnLocked()
 		s.screenState.hook = nativeIdle
 	}
 	state := nativeState(s.screenState.hook, drawn)
@@ -69,6 +89,8 @@ func (s *nativeSession) observeScreen() {
 		state == 0 && s.working
 	r.mu.Unlock()
 	if ended != nil {
+		// What the transcript holds of the turn is reported before the turn's end.
+		s.drainTranscript(ended)
 		s.finishTurn(ended, linkv1.TurnOutcome_TURN_OUTCOME_CANCELLED)
 	}
 	s.reportScreen(state, drawn.Dialog)
@@ -180,8 +202,9 @@ func (s *nativeSession) typePrompt(ctx context.Context, text string, turn *nativ
 			return errNativePromptExpired
 		}
 		if turn != nil {
+			// A prompt that waits behind a turn of the owner is still the keeper's to type.
 			s.r.mu.Lock()
-			removed := s.turn != turn
+			removed := s.turn != turn && s.queued != turn
 			s.r.mu.Unlock()
 			if removed {
 				return errNativePromptExpired
@@ -208,15 +231,28 @@ func (r *Runner) admitNativeCancel(l *lead, request *linkv1.CancelTurn, canStart
 		r.mu.Lock()
 		s := l.native
 		turn := s.turn
-		if turn == nil || turn.t.number != request.GetTurn() || l.agent != request.GetAgentId() || turn.cancelled {
+		waits := s.queued != nil && s.queued.t.number == request.GetTurn()
+		if waits {
+			turn = s.queued
+		}
+		// A turn that the owner typed has no number of the keeper, so no cancellation names it.
+		if turn == nil || turn.owned() || turn.t.number != request.GetTurn() || l.agent != request.GetAgentId() || turn.cancelled {
 			r.mu.Unlock()
 			return actionDone, nil
 		}
 		turn.cancelled = true
-		if !turn.typing {
-			s.turn = nil
+		if waits || !turn.typing {
+			// The program does not run this prompt, so nothing is interrupted. A prompt that waits
+			// behind a turn of the owner leaves that turn running.
+			if waits {
+				s.queued = nil
+			} else {
+				s.turn = nil
+			}
 			r.mu.Unlock()
+			s.transcriptMu.Lock()
 			s.finishTurn(turn, linkv1.TurnOutcome_TURN_OUTCOME_CANCELLED)
+			s.transcriptMu.Unlock()
 			return actionDone, nil
 		}
 		turn.cancelDone = make(chan struct{})
@@ -251,13 +287,17 @@ func (s *nativeSession) awaitNativeCancel(ctx context.Context, turn *nativeTurn,
 }
 
 func (s *nativeSession) failNativeCancel(turn *nativeTurn) (linkv1.CommandOutcome, error) {
+	s.transcriptMu.Lock()
+	defer s.transcriptMu.Unlock()
 	s.r.mu.Lock()
 	if s.turn != turn {
 		s.r.mu.Unlock()
 		return actionDone, nil
 	}
-	s.turn = nil
+	s.endTurnLocked()
 	s.r.mu.Unlock()
+	// What the transcript holds of the turn is reported before the turn's end.
+	s.drainTranscript(turn)
 	s.finishNativeTurn(turn, linkv1.TurnOutcome_TURN_OUTCOME_FAILED, "The program did not confirm the interruption.")
 	return actionFailed, nil
 }

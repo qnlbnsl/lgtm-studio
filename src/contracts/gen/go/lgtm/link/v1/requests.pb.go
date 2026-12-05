@@ -194,9 +194,11 @@ type RequestAsked struct {
 	//
 	//	*RequestAsked_Permission
 	//	*RequestAsked_Question
-	Body          isRequestAsked_Body `protobuf_oneof:"body"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Body isRequestAsked_Body `protobuf_oneof:"body"`
+	// The terminal turn's identifier when the server did not send the turn's prompt. Turn is zero.
+	TerminalTurnId *string `protobuf:"bytes,9,opt,name=terminal_turn_id,json=terminalTurnId,proto3,oneof" json:"terminal_turn_id,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *RequestAsked) Reset() {
@@ -294,6 +296,13 @@ func (x *RequestAsked) GetQuestion() *QuestionAsked {
 		}
 	}
 	return nil
+}
+
+func (x *RequestAsked) GetTerminalTurnId() string {
+	if x != nil && x.TerminalTurnId != nil {
+		return *x.TerminalTurnId
+	}
+	return ""
 }
 
 type isRequestAsked_Body interface {
@@ -1255,7 +1264,7 @@ var File_lgtm_link_v1_requests_proto protoreflect.FileDescriptor
 
 const file_lgtm_link_v1_requests_proto_rawDesc = "" +
 	"\n" +
-	"\x1blgtm/link/v1/requests.proto\x12\flgtm.link.v1\x1a\x19lgtm/link/v1/agents.proto\"\xb7\x02\n" +
+	"\x1blgtm/link/v1/requests.proto\x12\flgtm.link.v1\x1a\x19lgtm/link/v1/agents.proto\"\xfb\x02\n" +
 	"\fRequestAsked\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x19\n" +
 	"\bstart_id\x18\x02 \x01(\tR\astartId\x12\x15\n" +
@@ -1266,10 +1275,12 @@ const file_lgtm_link_v1_requests_proto_rawDesc = "" +
 	"\n" +
 	"permission\x18\a \x01(\v2\x1d.lgtm.link.v1.PermissionAskedH\x00R\n" +
 	"permission\x129\n" +
-	"\bquestion\x18\b \x01(\v2\x1b.lgtm.link.v1.QuestionAskedH\x00R\bquestionB\x06\n" +
+	"\bquestion\x18\b \x01(\v2\x1b.lgtm.link.v1.QuestionAskedH\x00R\bquestion\x12-\n" +
+	"\x10terminal_turn_id\x18\t \x01(\tH\x02R\x0eterminalTurnId\x88\x01\x01B\x06\n" +
 	"\x04bodyB\n" +
 	"\n" +
-	"\b_item_id\"\xaa\x03\n" +
+	"\b_item_idB\x13\n" +
+	"\x11_terminal_turn_id\"\xaa\x03\n" +
 	"\x0fPermissionAsked\x123\n" +
 	"\x06action\x18\x01 \x01(\x0e2\x1b.lgtm.link.v1.RequestActionR\x06action\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x1a\n" +

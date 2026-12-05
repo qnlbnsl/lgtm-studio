@@ -45,6 +45,8 @@ message RequestAsked {
     // A question of the harness to the owner.
     QuestionAsked question = 8;
   }
+  // The terminal turn's identifier when the server did not send the turn's prompt. Turn is zero.
+  optional string terminal_turn_id = 9;
 }
 
 // PermissionAsked is a request for permission to act.

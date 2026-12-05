@@ -100,6 +100,13 @@ export declare type RequestAsked = Message<"lgtm.link.v1.RequestAsked"> & {
     value: QuestionAsked;
     case: "question";
   } | { case: undefined; value?: undefined };
+
+  /**
+   * The terminal turn's identifier when the server did not send the turn's prompt. Turn is zero.
+   *
+   * @generated from field: optional string terminal_turn_id = 9;
+   */
+  terminalTurnId?: string | undefined;
 };
 
 /**

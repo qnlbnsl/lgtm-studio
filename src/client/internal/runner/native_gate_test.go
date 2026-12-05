@@ -235,7 +235,8 @@ func TestNativeReadsNoUnapprovedInstructionFile(t *testing.T) {
 // request; an allowing answer lets the call run; a message steered into the turn arrives through
 // the hook after the tool call; a denying answer reaches the program with its reason, and a message
 // that waits at the end of the turn is handed over there and the turn continues; a request that
-// outlives the gate's limit is denied with a text that says so and closes.
+// outlives the gate's limit is denied with a text that says so and closes. A turn that the owner
+// types in the terminal opens a request and takes a steered message as a typed turn does.
 func TestInteractiveGateAndInbox(t *testing.T) {
 	if !InteractiveHarness(claudeHarness) {
 		t.Skip("the interactive mode is proven on Linux only")
@@ -394,6 +395,43 @@ func TestInteractiveGateAndInbox(t *testing.T) {
 		t.Fatalf("the expired request printed %q", got)
 	}
 	answer(3, linkv1.RequestDecision_REQUEST_DECISION_ALLOW).require(t, linkv1.CommandOutcome_COMMAND_OUTCOME_FAILED)
+
+	// A turn that the owner types in the terminal is a turn for the gate and for the inbox (rule 15).
+	// The server numbers that turn, so the request names it by the identifier of its opening report.
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		f.runner.mu.Lock()
+		session := f.runner.leads[runnerStart].native
+		idle := session.idleLocked()
+		f.runner.mu.Unlock()
+		if idle {
+			if err := session.host.Write([]byte("ASK owner\r")); err != nil {
+				t.Fatal(err)
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the program did not become idle before the owner's prompt")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	opened := waitRow(t, f, "the opening of the owner's turn", func(e *linkv1.Event) bool {
+		return e.GetThreadOutput().GetOwnerPrompt() == "ASK owner"
+	}).GetThreadOutput().GetTerminalTurnId()
+	fourth := asked(4)
+	if opened == "" || fourth.GetTurn() != 0 || fourth.GetTerminalTurnId() != opened {
+		t.Fatalf("the request of the owner's turn %q is %v", opened, fourth)
+	}
+	owners := steer(8, 9, "And the owner's notes.")
+	answer(4, linkv1.RequestDecision_REQUEST_DECISION_ALLOW).require(t, runnerDone)
+	owners.require(t, runnerDone)
+	waitRow(t, f, "the end of the owner's turn", func(e *linkv1.Event) bool { return e.GetTurnEnded().GetTerminalTurnId() == opened })
+	if index(func(e *linkv1.Event) bool {
+		return e.GetMessageDelivered().GetItem() == 9 &&
+			e.GetMessageDelivered().GetOutcome() == linkv1.MessageDeliveryOutcome_MESSAGE_DELIVERY_OUTCOME_STEERED
+	}) < 0 {
+		t.Fatalf("the message was not steered into the owner's turn: %v", f.reports.snapshot())
+	}
 
 	// A message for a turn that does not run stays with the server.
 	f.admit(t, &linkv1.Command{Id: "steer-idle", Action: &linkv1.Command_Steer{Steer: &linkv1.Steer{

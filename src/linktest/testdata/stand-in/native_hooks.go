@@ -41,6 +41,8 @@ type nativeHookSet struct {
 	session  string
 	path     string
 	record   nativeGateRecord
+	// common holds the fields that every hook's input carries beside its own.
+	common map[string]any
 }
 
 func newNativeHookSet(dir, settings, session string) *nativeHookSet {
@@ -72,6 +74,9 @@ func (h *nativeHookSet) run(event string, extra map[string]any) (map[string]any,
 	}
 	cwd, _ := os.Getwd()
 	input := map[string]any{"hook_event_name": event, "session_id": h.session, "cwd": cwd}
+	for key, value := range h.common {
+		input[key] = value
+	}
 	for key, value := range extra {
 		input[key] = value
 	}
@@ -121,10 +126,10 @@ func (h *nativeHookSet) tools(text string) {
 }
 
 // stop runs the Stop hook until it lets the turn end. The pinned program ends the turn after eight
-// continuations in a row; so does the stand-in.
-func (h *nativeHookSet) stop() {
+// continuations in a row; so does the stand-in. Each Stop hook names the turn's last answer.
+func (h *nativeHookSet) stop(last string) {
 	for range 8 {
-		answer, _ := h.run("Stop", map[string]any{"stop_hook_active": false})
+		answer, _ := h.run("Stop", map[string]any{"stop_hook_active": false, "last_assistant_message": last})
 		reason, _ := answer["reason"].(string)
 		if answer["decision"] != "block" {
 			return

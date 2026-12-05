@@ -62,12 +62,16 @@ func registerAgentHooks(state *link.State, service *agents.Service, edit func(*l
 				return service.ApplyThreadOutput(ctx, tx, machineID, event.GetThreadOutput())
 			},
 			link.ReportTurnEnded: func(ctx context.Context, tx *store.Tx, machineID string, event *linkv1.Event) error {
-				// A change of model and effort that waited for the turn's end goes out before any
-				// command of the next turn. Stage 2, part 8.
-				if err := service.SendChoicesAtTurnEnd(ctx, tx, machineID, event.GetTurnEnded()); err != nil {
+				report, err := agents.ResolveTerminalTurnEnded(ctx, tx, machineID, event.GetTurnEnded())
+				if err != nil || report == nil {
 					return err
 				}
-				return service.ApplyTurnEnded(ctx, tx, machineID, event.GetTurnEnded())
+				// A change of model and effort that waited for the turn's end goes out before any
+				// command of the next turn. Stage 2, part 8.
+				if err := service.SendChoicesAtTurnEnd(ctx, tx, machineID, report); err != nil {
+					return err
+				}
+				return service.ApplyTurnEnded(ctx, tx, machineID, report)
 			},
 			link.ReportAgentEnded: func(ctx context.Context, tx *store.Tx, machineID string, event *linkv1.Event) error {
 				return service.ApplyAgentEnded(ctx, tx, machineID, event.GetAgentEnded())
@@ -144,7 +148,11 @@ func registerUsageHooks(state *link.State, service *usage.Service) error {
 				return service.ApplyHarnessesFound(ctx, tx, machineID, event.GetHarnessesFound())
 			},
 			link.ReportTurnEnded: func(ctx context.Context, tx *store.Tx, machineID string, event *linkv1.Event) error {
-				return service.ApplyTurnEnded(ctx, tx, machineID, event.GetTurnEnded())
+				report, err := agents.ResolveTerminalTurnEnded(ctx, tx, machineID, event.GetTurnEnded())
+				if err != nil || report == nil {
+					return err
+				}
+				return service.ApplyTurnEnded(ctx, tx, machineID, report)
 			},
 		},
 		PrepareAgentStart:  service.PrepareAgentStart,

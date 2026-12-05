@@ -82,8 +82,14 @@ func playNative(dir string, args []string, input io.Reader, output io.Writer) er
 		len(settings.Hooks["SessionStart"]) != 1 || len(settings.Hooks["SessionStart"][0].Hooks) != 1 {
 		return errors.New("The native program needs a session and its hooks.")
 	}
-	// Each event runs its own hook (native_hooks.go).
+	transcript, err := openNativeTranscript(session)
+	if err != nil {
+		return err
+	}
+	// Each event runs its own hook (native_hooks.go). Every hook names the transcript and the
+	// permission mode, as the pinned program's hooks do.
 	hooks := newNativeHookSet(dir, nativeFlag(args, "--settings"), session)
+	hooks.common = map[string]any{"transcript_path": transcript.path, "permission_mode": nativeFlag(args, "--permission-mode")}
 	hook := func(event string, extra map[string]string) error {
 		values := make(map[string]any, len(extra))
 		for key, value := range extra {
@@ -128,6 +134,9 @@ func playNative(dir string, args []string, input io.Reader, output io.Writer) er
 		}
 		if text != "" {
 			_ = hook("UserPromptSubmit", map[string]string{"prompt": text})
+			if err := transcript.prompt(text); err != nil {
+				return err
+			}
 			record.Prompts = append(record.Prompts, text)
 			write()
 			nativeModeTurn(dir, session, clients["lgtm"], text)
@@ -142,8 +151,11 @@ func playNative(dir string, args []string, input io.Reader, output io.Writer) er
 					return err
 				}
 			}
+			if err := transcript.answer(text); err != nil {
+				return err
+			}
 			display.show("answer to " + text)
-			hooks.stop()
+			hooks.stop("answer to " + text)
 		}
 		if err != nil {
 			return nil

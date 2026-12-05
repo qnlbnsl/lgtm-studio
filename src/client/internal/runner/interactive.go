@@ -50,6 +50,9 @@ const (
 	// nativeKeyVariable carries the key of an API-key sign-in to a native Claude Code program, which
 	// reads it through apiKeyHelper. ANTHROPIC_API_KEY would make the program ask about the key.
 	nativeKeyVariable = "LGTM_CLAUDE_API_KEY"
+	// nativeStatusName is the file in the agent's harness folder that holds the program's last
+	// reading of its model, its effort and its context. The program's status line replaces it.
+	nativeStatusName = "lgtm-status.json"
 	// nativeFencesFolder holds the highest writer fence that the client accepted for each agent.
 	nativeFencesFolder = "fences"
 )
@@ -81,7 +84,8 @@ type nativeAdapter struct {
 	// program's launch.
 	prepare func(plan *nativePlan) error
 	// signal reads one hook record of the program.
-	signal func(line []byte) (nativeSignal, bool)
+	signal     func(line []byte) (nativeSignal, bool)
+	transcript func(*nativePlan) *nativeTranscript
 }
 
 // nativePlan is the launch of one native program.
@@ -127,7 +131,7 @@ type nativeSignal struct {
 var nativeAdapters = map[string]*nativeAdapter{
 	claudeHarness: {
 		harness: claudeHarness, proven: true, platforms: []string{"linux"},
-		prepare: prepareClaudeNative, signal: claudeNativeSignal,
+		prepare: prepareClaudeNative, signal: claudeNativeSignal, transcript: prepareClaudeTranscript,
 	},
 	// Codex resumes with `codex resume <id>` (rule 9 of the agent terminal design). Its preflight
 	// needs the owner's sign-in, so its lifecycle is unproven and nothing launches it.
@@ -285,7 +289,7 @@ func prepareClaudeNative(plan *nativePlan) error {
 	if !filepath.IsAbs(plan.hook.Program) || !filepath.IsAbs(plan.hook.Socket) || !validToolsSecret(plan.hook.Token) {
 		return acpSetupFailed
 	}
-	settings, err := json.Marshal(claudeNativeSettings(plan.hook, plan.apiKey, plan.request.GetRemoveCredits()))
+	settings, err := json.Marshal(claudeNativeSettings(plan.hook, nativeStatusPath(plan.home), plan.apiKey, plan.request.GetRemoveCredits()))
 	if err != nil {
 		return acpSetupFailed
 	}
@@ -354,8 +358,9 @@ var claudeNativeHooks = []string{
 }
 
 // claudeNativeSettings returns the settings of the program's command line. Each hook runs the
-// client program by its full path. The permission hook gets the gate's time limit in seconds.
-func claudeNativeSettings(hook nativeHookCommand, apiKey, removeCredits bool) map[string]any {
+// client program by its full path. The permission hook gets the gate's time limit in seconds. The
+// status line writes the program's reading into the status file and shows nothing.
+func claudeNativeSettings(hook nativeHookCommand, status string, apiKey, removeCredits bool) map[string]any {
 	table := make(map[string]any, len(claudeNativeHooks))
 	for _, event := range claudeNativeHooks {
 		entry := map[string]any{"type": "command", "command": hook.command(event)}
@@ -365,7 +370,7 @@ func claudeNativeSettings(hook nativeHookCommand, apiKey, removeCredits bool) ma
 		table[event] = []map[string]any{{"hooks": []map[string]any{entry}}}
 	}
 	settings := map[string]any{
-		"hooks": table, "disableRemoteControl": true, "remoteControlAtStartup": false,
+		"hooks": table, "statusLine": nativeTranscriptStatusSetting(status), "disableRemoteControl": true, "remoteControlAtStartup": false,
 		"disableClaudeAiConnectors": true, "autoMemoryEnabled": false,
 	}
 	if apiKey {
