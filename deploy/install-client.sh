@@ -2,6 +2,7 @@
 set +x
 set +a
 set -u
+umask 077
 export LC_ALL=C
 
 fail() {
@@ -34,6 +35,35 @@ get_server() {
 
 safe_absolute_path() {
     [[ $1 == /* && $1 =~ ^[a-zA-Z0-9._/+@-]+$ ]]
+}
+
+check_install_folder() {
+    local folder='' remaining=${1#/} part info owner mode
+    case $1/ in
+        */../*|*/./*) fail "Use an absolute folder without dot components: $1." ;;
+    esac
+    while [[ -n $remaining ]]; do
+        part=${remaining%%/*}
+        if [[ $remaining == */* ]]; then remaining=${remaining#*/}; else remaining=''; fi
+        [[ -n $part ]] || continue
+        folder+=/$part
+        [[ ! -L $folder ]] || fail "The installation folder $folder must not be a symbolic link."
+        [[ -e $folder ]] || return 0
+        [[ -d $folder ]] || fail "The installation path $folder must be a directory."
+        if [[ $os == Darwin ]]; then
+            info=$(stat -f '%u %OLp' "$folder") || fail "Could not check $folder."
+        else
+            info=$(stat -c '%u %a' -- "$folder") || fail "Could not check $folder."
+        fi
+        read -r owner mode <<< "$info"
+        [[ $owner == 0 || $owner == "$EUID" ]] && [[ $mode =~ ^[0-7]{3,4}$ ]] ||
+            fail "The installation folder $folder must belong to this user or root."
+        # A root-owned sticky ancestor protects each checked child from other users.
+        if (( (8#$mode & 0022) != 0 )) &&
+            { [[ $owner != 0 || -z ${remaining//\//} ]] || (( (8#$mode & 01000) == 0 )); }; then
+            fail "The installation folder $folder must not be writable by its group or other users."
+        fi
+    done
 }
 
 # The service's search path keeps the absolute entries that a service file can carry. An empty or
@@ -70,6 +100,7 @@ cleanup() {
     if [[ -n $tmp_settings ]]; then rm -f -- "$tmp_settings"; fi
     if [[ -n $tmp_act_archive ]]; then rm -f -- "$tmp_act_archive"; fi
     if [[ -n $tmp_act_bin ]]; then rm -f -- "$tmp_act_bin"; fi
+    if [[ -n $install_lock ]]; then rmdir -- "$install_lock"; fi
 }
 
 replace_file() {
@@ -401,7 +432,7 @@ main() {
     done
 
     local repo uid os bin act_bin unit_file state_dir address tmp_bin='' tmp_unit='' tmp_settings=''
-    local tmp_act_archive='' tmp_act_bin=''
+    local tmp_act_archive='' tmp_act_bin='' install_lock=''
     local launch_domain launch_target caller_dir
     caller_dir=$(pwd -P) || fail 'The current folder could not be read.'
     repo=$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P) ||
@@ -426,6 +457,21 @@ main() {
     esac
     safe_absolute_path "${HOME:-}" ||
         fail 'The home folder path holds a character that a service file cannot carry.'
+    check_install_folder "$HOME"
+    [[ -d $HOME && -O $HOME ]] || fail 'The home folder must belong to the installing user.'
+
+    trap cleanup EXIT
+    trap 'exit 129' HUP
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    local lock_path=${HOME%/}/.lgtm-client-install.lock
+    if ! mkdir -m 0700 -- "$lock_path" 2>/dev/null; then
+        if [[ -d $lock_path && ! -L $lock_path ]]; then
+            fail 'The client installer is already running or left a lock after an interruption.'
+        fi
+        fail 'Could not create the client installer lock.'
+    fi
+    install_lock=$lock_path
 
     bin=$HOME/.local/bin/lgtm-client
     act_bin=$HOME/.local/bin/lgtm-act
@@ -441,13 +487,18 @@ main() {
             unit_file=$HOME/.config/systemd/user/lgtm-client.service
         fi
     fi
+    check_install_folder "${bin%/*}"
+    check_install_folder "${unit_file%/*}"
     if (( remove )); then
         if [[ $os == Darwin ]]; then
             remove_launch_agent
         else
             remove_client
         fi
-        return
+        exit 0
+    fi
+    if [[ $os == Darwin ]]; then
+        check_install_folder "$HOME/Library/Logs"
     fi
 
     local requested_state=${LGTM_CLIENT_STATE_DIR:-}
@@ -469,6 +520,7 @@ main() {
         safe_absolute_path "$state_dir" ||
             fail 'LGTM_CLIENT_STATE_DIR must be an absolute path of letters, digits and the characters . _ / + @ -.'
     fi
+    check_install_folder "$state_dir"
 
     local tool
     for tool in go docker curl jq; do
@@ -497,10 +549,6 @@ main() {
         fail "A join into $state_dir did not finish. Remove its waiting machine on the Machines page if one is shown, move $state_dir aside, and run install-client.sh again."
     fi
 
-    trap cleanup EXIT
-    trap 'exit 129' HUP
-    trap 'exit 130' INT
-    trap 'exit 143' TERM
     mkdir -p -- "${bin%/*}" 2>/dev/null || fail 'The program folder could not be created.'
     tmp_bin=$(mktemp -- "${bin}.XXXXXX" 2>/dev/null) ||
         fail 'A temporary file for the program could not be created.'

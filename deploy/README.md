@@ -254,7 +254,14 @@ Import `web-root.crt` and choose to trust it to identify websites.
 
 Run `deploy/install-client.sh` from the repository root with the stack
 running on this computer. Use one account per computer.
-Run one installer at a time. Run it as the user who runs the coding agents.
+Run the installer as the user who runs the coding agents. The installer refuses
+to start while another install or removal for the same user holds the lock.
+If an interrupted installer left the lock behind, confirm that no installer
+is running and remove the empty directory `$HOME/.lgtm-client-install.lock`.
+The installation paths must use directories owned by you or root and protected
+from writes by other users. A root-owned sticky directory such as `/tmp` may
+be an ancestor of a protected directory. Use the physical paths of directories
+with symbolic links in their paths.
 On Linux, that user needs a running systemd user manager.
 On macOS, run it from a logged-in desktop session.
 
