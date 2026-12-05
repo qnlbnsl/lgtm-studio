@@ -429,6 +429,7 @@ The hook socket of an interactive agent is bound into the agent's sandbox, and t
 By the builder's account, such a process can read the token of its start and send forged hook inputs for that start.
 A forged prompt hook or stop hook changes the keeper's view of the turn, and a forged permission hook opens a request card.
 Such a process cannot reach another start, and it cannot answer a request.
+Since part B of issue 1913 the hook socket and the start's token reach the program and every process that it starts through the environment (`LGTMHOOK_SOCKET` and `LGTMHOOK_TOKEN`), so the penetration test should include a shell process of the agent that tries to forge a hook of that start.
 A client that lies about its report is outside the server's checks.
 The server tests a lead's allow against the denying rules only on a subject that the client's own report marks as whole, with the field `subject_cut`.
 What must hold: the penetration test tries both points, and each confirmed fault gets an issue of its own.
@@ -879,6 +880,86 @@ What must hold: the keeper recognises its own opening input in the form that the
 Where: `samePrompt` and `nativeInput` in `src/client/internal/runner/interactive.go`; `observe` in `src/client/internal/runner/interactive_session.go`; `src/linktest/testdata/stand-in/native_screen.go`.
 It does not block the move, because the Agent Client Protocol mode stays the default.
 
+## 1969. A request that the owner allowed in the terminal reads on the website like a card's answer
+
+Found on 2026-12-05 at the merge of part B of issue 1913 into the trial branch. State: open.
+When the owner allows a tool call in the program's own dialog, the keeper closes the request with the terminal's decision.
+`ApplyRequestClosed` stores the request with the outcome "allowed" and with an answer of the owner.
+The website draws that outcome as "Allowed once by you.", which is the sentence of an answer on a card.
+Neither the stored request nor the website's contract says that the answer was given in the terminal.
+What must hold: the stored request tells an answer in the terminal from an answer on a card, and the owner decides whether the website says so.
+Where: `ApplyRequestClosed` in `src/server/internal/requests/close.go`; `RequestAnswer` in `src/contracts/proto/lgtm/v1/requests.proto`; `requestOutcomeText` in `src/frontend/src/thread.tsx`.
+It does not block the move.
+
+## 1970. A request that the owner refused in the program's own dialog never closes as denied
+
+Found on 2026-12-05 at the merge of part B of issue 1913 into the trial branch. State: open.
+By the checker's run of the pinned program 2.1.331, a refusal in the program's dialog, with Escape or with the choice "No", is followed by no hook at all, and the waiting permission hook keeps running.
+The keeper therefore learns nothing of the refusal.
+The request stays open until the gate sees that its turn is over.
+It then closes as withdrawn, or as "turn ended" when the server applied the end of the turn first.
+The server can store a denial from the terminal, but no keeper sends one.
+The tool did not run, so the fault is in the record and in a card that stays open after the owner's answer.
+What must hold: a request that the owner refused in the terminal closes soon after the refusal, as denied by the owner.
+Where: `gate` and `finishTerminalPermission` in `src/client/internal/runner/native_gate.go`; `ApplyRequestClosed` in `src/server/internal/requests/close.go`.
+It does not block the move.
+
+## 1971. A card's answer in the instant before a terminal allow arrives ends as not delivered although the tool ran
+
+Found on 2026-12-05 at the merge of part B of issue 1913 into the trial branch. State: open.
+The server stores a card's answer and closes the request before the command AnswerRequest reaches the machine.
+When the owner allowed the same call in the terminal in that instant, the keeper's report of the close finds the request closed and changes nothing.
+The keeper then fails the command, because the request no longer waits (`nativeAnswerGone`).
+`SettleAnswer` marks the request as not delivered.
+The tool ran on the terminal's allow, and the record does not say so.
+What must hold: a request whose call ran on an allow in the terminal is recorded as allowed by the owner, also when a card's answer was stored first.
+Where: `ApplyRequestClosed` and `SettleAnswer` in `src/server/internal/requests/close.go`; `answer` and `admitNativeAnswer` in `src/client/internal/runner/native_gate.go`.
+It does not block the move.
+
+## 1972. Two waiting calls with the same input in one prompt cannot be told apart
+
+Found on 2026-12-05 at the merge of part B of issue 1913 into the trial branch. State: open.
+The input of the program's permission hook holds no identifier of the tool call.
+The keeper matches a call that ran to a waiting request by the session, the prompt, the tool and the tool's input.
+`finishTerminalPermission` closes nothing when two waiting requests match.
+An allow in the terminal for one of two such calls therefore closes neither request, and both stay open until a card answers them or their turn ends.
+What must hold: each allow in the terminal closes one of the matching requests, for example the oldest.
+Where: `finishTerminalPermission` and `nativeGateCall` in `src/client/internal/runner/native_gate.go`.
+It does not block the move.
+
+## 1973. The hook token is masked through an option whose name speaks of another harness
+
+Found on 2026-12-05 at the merge of part B of issue 1913 into the trial branch. State: open.
+`bindNativeHooks` adds the token of a start's hooks to the start's output filter through the option `maskAntigravity`.
+That option was made for the secrets of the Antigravity harness, and the keeper sets it for every start.
+Without the option, `bindNativeHooks` falls back to `MaskSignIn` of the sign-in store.
+The name hides that the option masks a secret of every interactive start.
+What must hold: the option has a name that says that it masks the secrets of a start, and both users call it by that name.
+Where: `bindNativeHooks` in `src/client/internal/runner/native_gate.go`; `maskAntigravity` in `src/client/internal/runner/acp.go` and `src/client/internal/runner/keeper.go`.
+It does not block the move.
+
+## 1974. The test pool cannot run a subset of a package's tests
+
+Found on 2026-12-05 at the merge of part B of issue 1913 into the trial branch. State: open.
+`scripts/go-test-pool.sh` starts one process for each top-level test of a package, with `-test.run` set to that test's name.
+The flags after `--` follow that flag on the command line.
+A `-test.run` after `--` therefore replaces the name in every process, so each process runs the whole subset, and the subset runs once for each test of the package.
+A subset of the paired checks needs a test binary that is compiled by hand and one process for each test.
+What must hold: the pool takes a pattern of test names and starts only the tests that match it.
+Where: `scripts/go-test-pool.sh`.
+It does not block the move.
+
+## 1975. The check of the real Claude Code program runs the keeper outside its sealed namespace
+
+Found on 2026-12-05 by the checker of part B of issue 1913. State: open.
+By the checker's account, the check could not hold the keeper inside its unprivileged namespace.
+The keeper ran on the host, and only the program and the substitute of the model ran sealed.
+The check's proof that nothing left the machine therefore does not cover the keeper.
+This entry was not confirmed by reading, because the scripts of the check are on the branch of part A and not on the trial branch.
+What must hold: the keeper runs inside the sealed namespace of the check, or the check's document says what the keeper can reach from outside it.
+Where: `scripts/real-program-check/` on the branch of part A of issue 1913; `docs/research/2026-12-05-real-claude-code-findings.md`, "Proof that nothing left the machine".
+It does not block the move.
+
 ## Waits for the owner
 
 ## 272. Codex has no mode that asks before every change
@@ -1025,6 +1106,17 @@ The real program, Claude Code 2.1.331, was checked on 2026-12-05 without a sign-
 `docs/research/2026-12-05-real-claude-code-findings.md` answers the sixteen questions of this issue and lists what the program does.
 The run found twelve contradictions with the code, and they are being fixed on the trial branch.
 The largest are these: a long or pasted prompt of the keeper is not recognised as its own; the program draws its own permission dialog while the gate's hook waits; a prompt typed during a turn is queued and does not interrupt; a text that begins with `!` or `/` runs as a command with no hook; and the transcript reader stops after `/clear`.
+Part B of the fixes was merged into the trial branch on 2026-12-05.
+The socket and the token of a hook reach the program through its environment, and a hook's command line holds neither of them.
+The screen rules read the program's permission dialog and its dialog that leaves the plan mode as waiting, and they read the confirmation of a change of model as an overlay.
+A request that the owner allows in the terminal closes as allowed by the owner.
+The transcript reader follows the new session after a clear, and the server saves that session for a later resume.
+A shell command of the owner is a turn of the owner.
+A start without a known permission level errors with a statement.
+Grep, Glob and LS are no longer gated as tools, because the pinned program does not have them.
+The checker of part B observed each of these points once on the pinned program 2.1.331, against a local substitute of the model and with no sign-in.
+Issues 1969 to 1975 hold what the merge of part B left open.
+Part A is not merged: it covers the keeper's prompts, the turns and the close.
 Question 1 of the document shows that the program reads no instruction file under empty setting sources, which is the interactive half of issue 1935.
 Four small points need a sign-in: what the mode `auto` asks, a compaction with a real summary, the real shape of usage and of thinking blocks in the transcript, and the tools and skills that depend on the account.
 What must hold: the twelve contradictions are fixed with tests, and one check on the host starts the real program on a sign-in that the server holds, runs a turn with a tool call and a permission request to its normal end, and settles the four points.
