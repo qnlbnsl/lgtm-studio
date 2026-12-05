@@ -10,7 +10,6 @@ trap 'rm -rf -- "$fixture"' EXIT
 umask 077
 unset LGTM_WEBSITE_ADMIN_FILE LGTM_WEBSITE_ADMIN_DIGEST
 export LGTM_STACK_STATE_DIR=$fixture
-compose_snapshot=''
 website_published_port=''
 prepare_website_start
 [[ $LGTM_WEBSITE_ADMIN_FILE == "$fixture/website-admin.key" && $(stat -c '%a' "$LGTM_WEBSITE_ADMIN_FILE") == 600 ]]

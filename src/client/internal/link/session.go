@@ -788,7 +788,7 @@ func stopForStore(logger *slog.Logger, err error) (RunOutcome, error) {
 		return RunStopped, nil
 	}
 	if errors.Is(err, ErrStoreUnsafe) {
-		// The file stays refused at every start until its owner or mode changes (issue 1696).
+		// The client command uses this error to stop service restarts until the file is repaired.
 		logger.Error("link_stopped", "code", "store_unsafe", "message", "client.db must be a regular file of this user that no other account can read or write (mode 0600).")
 		return RunStopped, fmt.Errorf("%s: %w", state.StoreFile, ErrStoreUnsafe)
 	}
