@@ -1,0 +1,138 @@
+# The interactive mode offers what the Agent Client Protocol mode offers
+
+Date: 2026-12-04.
+Status: decided in its main lines by the owner on 2026-12-04, written by the orchestrating session, in build.
+
+This design replaces rules 7 to 12 of [the agent terminal design](2026-12-03-agent-terminal-design.md) and items K5 to K8 of [the final gaps design](2026-12-04-final-gaps-design.md).
+Where they disagree with this file, this file wins.
+
+## Why this design exists
+
+An agent can run in two ways.
+In the Agent Client Protocol (ACP) mode, the client talks to the harness through an adapter, and the server sees every message, tool call and permission request.
+In the interactive mode, the client runs the harness's own terminal program under a pseudo-terminal, and the owner can type in it.
+
+The interactive mode that was merged on 2026-12-04 starts, takes a prompt, and stops.
+The server stores nothing of what the agent says, a permission prompt is seen only in the terminal, the stall watch counts the agent as silent, and the terminal has one holder at a time.
+Issues 1906, 1907 and 1908 record these gaps.
+
+## Words used in this design
+
+- **The program** is the harness's own terminal program, for example Claude Code's `claude`.
+- **The keeper** is the client process that holds the pseudo-terminal of one interactive agent.
+- **The transcript** is the file in which the program records the conversation of a session, one record in each line.
+- **A hook** is a command that the program runs at a fixed point, for example before a tool call or when a turn ends.
+- **The screen** is the text that the program displays now, as a terminal would draw it. It is not the stream of bytes.
+- **The stand-in** is the test program in `src/linktest/testdata/stand-in/` that plays a harness.
+
+## Decisions of the owner on 2026-12-04
+
+1. The interactive mode offers the same features as the ACP mode.
+2. The run mode is the type of an agent. A change between the modes is a change of type. It is not a hand-over of a terminal, and nothing is given back.
+3. An interactive lead can run ACP workers. An interactive agent has every tool of its role, knows its lead and its workers, and exchanges messages with them.
+4. The state of an interactive agent is read from what the program displays, from a tail of 30 to 40 lines, and not from the frame buffer.
+5. The model, the effort, the permission level and the compaction of an interactive agent are worked in the terminal. The chat page of an interactive agent shows the mode and a button to the terminal.
+6. The smaller gaps of the first build are closed in the same work: the signal of a resize, the confirmation of a cancelled turn, and the others in "The rules".
+
+## What the owner observes when this design is built
+
+- A lead in the interactive mode starts workers, reads the board and posts. Its workers run in the ACP mode.
+- A worker's finished turn reaches its interactive lead while the owner has the lead's terminal open.
+- The thread of an interactive agent holds its messages and tool calls, also for a turn that the owner typed.
+- A permission request of an interactive agent shows as a card, is answered by a standing rule, and notifies the owner, as for an ACP agent.
+- An interactive agent that waits at a dialog of its program shows as waiting. The stall watch leaves it alone.
+- "Change run mode" on an agent moves it between the modes on the same conversation. The worktree and its ignored files stay.
+
+## The rules
+
+### The type of an agent and its change
+
+1. **An agent has a run mode, ACP or interactive, and no holder.** The record of who holds the conversation (`AgentControl` and its fields) is removed. In its place an agent carries the state of a change of run mode: none, changing, or failed with a cause.
+2. **One call changes the run mode.** `ChangeAgentRunMode` replaces `TakeOverAgent` and `GiveBackAgent`. The writer fence grows with each change, as today.
+3. **A change from ACP to interactive** cancels the running turn, closes the ACP session, and starts the program resumed on the same session. The website asks first, because the running turn stops.
+4. **A change from interactive to ACP** makes the keeper refuse further keys, wait until the program is idle by rule 17, close the program, and start the agent in the ACP mode on the same session, idle and without a turn. The wait happens in the keeper, which sees both the keys and the program's state. The server does not guess it.
+5. **A change of run mode never removes the checkout.** The stop that a change sends says that the checkout stays. A clean linked worktree with ignored files is kept as it is.
+6. **A failed change** leaves the agent in its earlier mode when the earlier mode can be started again. Otherwise the agent is failed with the cause, as a failed start is.
+7. **The mode of a new lead is chosen where the lead is created.** Its default is the saved run mode of the harness. A new worker starts in the ACP mode. The owner can change the run mode of any agent afterwards. A team can therefore mix the modes.
+8. **The interactive mode is offered only where it is proven,** as `InteractiveSupport` says today.
+
+### One conversation with two writers
+
+9. **The owner's page always sends its keys to an interactive agent's terminal.** There is no read-only watch and no take-over of the input.
+10. **Posts, messages, notices and prompts reach an interactive agent as they reach an ACP agent.** Nothing is held because the owner is at the terminal.
+11. **During a turn, a message arrives through a hook.** The hook after a tool call adds the message to the conversation, and the hook at the end of a turn hands over what waits and lets the turn continue. The input box is not touched.
+12. **While the program is idle, the keeper types the message and submits it, but only when the input box is empty** by rule 16. Text that the owner has typed and not sent is never changed. The message waits until the box is empty or a hook of rule 11 runs.
+13. **A steering message uses rules 11 and 12.** It is delivered or it stays queued. It is no longer refused as unsupported.
+
+### What the server knows
+
+14. **The keeper reads the transcript of the session and reports what the ACP runner reports,** through the same screening: `ThreadOutput` for text, tool calls, tool output and notes, `TurnEnded` with its outcome, `TurnModelUsage`, and `ContextObserved`.
+15. **A turn that the owner typed is a turn.** Its prompt is stored as the owner's message, and its end is reported as any other. The answer of an interactive worker therefore reaches its lead's notice.
+16. **The keeper keeps the screen.** A terminal emulator in the client reads the same bytes as the page and holds the displayed lines. Rules of one file for each harness, kept with the pinned version of the harness, read regions of the bottom 40 lines and name a state: working, waiting, idle, or unknown. A rule can say that the screen shows an overlay, for example a transcript viewer, a model picker or a recap line, and then the last state stays. The same rules say whether the input box is empty.
+17. **The state of the program comes from its hooks first and from its screen second.** Hooks say when a turn starts and ends. The screen is the only source for "waiting" and for "the input box is empty".
+18. **"Waiting" is a state of the terminal report.** It carries the text of the dialog. The server shows the agent as waiting in its terminal, lists it for the agent's lead, and counts it for the owner's notification, as issue 1904 describes for a request.
+19. **The stall watch reads real progress.** An interactive agent is stalled when it works, its transcript and its hooks have been still for the stall time, and it does not wait. A redraw of a spinner or a timer is not progress.
+20. **The model, the effort, the permission mode and a compaction that the owner sets in the terminal are read back** from the transcript and the hooks, and the server shows them. The website offers no control for them on an interactive agent, and offers no composer. The chat page shows the thread, the word "Interactive", and a button to the terminal.
+
+### Permission requests
+
+21. **A permission prompt of the program is a request.** The hook that the program runs when it would show a permission dialog asks the keeper. The keeper reports `RequestAsked`, and the server answers it by a standing rule, by the owner's card, or by a lead under issue 1904. The answer returns through the hook as allow or deny with its reason.
+22. **The level of the agent binds in both modes.** The program starts in the permission mode of the agent's level, as today, and the folder rules of the permissions design apply to a request of an interactive agent as to any other.
+23. **A request that outlives the hook's time limit is denied with a text that says so,** and the request closes. The time limit is the longest that the pinned program allows.
+24. **A dialog that no hook covers shows as waiting by rule 18** and is answered in the terminal.
+
+### Smaller gaps
+
+25. **The hooks call the client's own program,** not `cat`, so a start does not depend on the search path.
+26. **A resize sends the window-size signal to the program.**
+27. **A cancelled turn is reported when the program confirms it** by its hook or by its screen, not after a fixed second. A cancel that is not confirmed in its time limit is reported as a fault.
+28. **A page that attaches to a terminal gets the current screen first** and the live bytes after it.
+29. **An interactive agent reads the same instruction files as an ACP agent,** and no file that the owner has not approved.
+
+## Contract changes
+
+- `lgtm/v1/agents.proto`: `ChangeAgentRunMode` and the state of a change replace `TakeOverAgent`, `GiveBackAgent` and `AgentControl`. The request that creates a lead carries a run mode.
+- `lgtm/link/v1/agents.proto`: `AgentTerminalState` gains "waiting", and the report carries the dialog's text. `StopAgent` says whether the checkout stays. The link gains the command and the report of rule 4.
+- No new message for output, usage, context or requests: the interactive keeper sends the messages of the ACP runner.
+
+## Work items
+
+Each item has its own builder and its own worktree. The files named are the item's own; another item touches them only where the table says so.
+
+| Item | What | Owns | Rules |
+|---|---|---|---|
+| X1 | The transcript reader, the owner's turns, read-back of model, effort and mode, and real progress for the stall watch. | New files `native_transcript*.go` in `src/client/internal/runner/`; the server's `agents/output.go` and `agents/stall_watch.go`. | 14, 15, 19, 20 |
+| X2 | The hook program, the permission gate, and delivery during a turn. | The `hook` command in `src/client/cmd/lgtm-client/`; new files `native_gate*.go` and `native_inbox*.go` in the runner; the hook list in `interactive.go`. | 11, 13, 21 to 25 |
+| X3 | The screen, the state rules, "waiting", typed delivery into an empty box, resize, cancel and replay. | A new package `src/client/internal/screen/`; `src/client/internal/terminal/agent.go`; `AgentTerminalState` in the link contract. | 12, 16, 17, 18 (client), 24, 26, 27, 28 |
+| X4 | The change of run mode, the mode of a new agent, delivery without a holder, the kept checkout, and "waiting" on the server. | `lgtm/v1/agents.proto`; the server's `agents/interactive.go`, `lead.go`, `workers.go`; `StopAgent` and the command of rule 4 on the link and in the keeper. | 1 to 8, 10, 18 (server) |
+| X5 | The website: the chat page of an interactive agent, the terminal that always takes keys, "Change run mode", and the mode in the form of a new lead. | `src/frontend/`. It starts when X4 has merged. | 3, 9, 20 |
+| X6 | The paired check of the whole mode and the rewritten check C6. | `src/linktest/`. It starts when X1 to X4 have merged. | all |
+
+## How this design is proven done
+
+- Each rule has a unit test in its item.
+- The stand-in plays the program: it writes a transcript, runs its hooks, and draws recorded screens.
+- A paired check proves an interactive lead with two ACP workers: the lead starts them, a worker's finished turn reaches the lead with its answer while keys arrive from a page, a worker's permission request is answered by a rule, and the lead changes to ACP and back with its ignored files kept.
+- Check C6 is rewritten from rules 9 to 13 and is no longer skipped.
+- No check starts the real program. That is issue 1913, and it waits for a sign-in that only the owner can make.
+
+## What the owner asked for, and what this design adds
+
+### What the owner asked for
+
+The six decisions above.
+
+### Choices of the orchestrating session, which the owner has not confirmed
+
+1. **Rule 7, a worker starts in the ACP mode.** The saved run mode of a harness is the default of a new lead only. A lead has no use for a worker's terminal, and the owner can change one worker when wanted.
+2. **Rule 9, no read-only watch.** A key reaches the program only as typed text until the owner submits it, so an open terminal does no harm.
+3. **Rule 12, a message waits for an empty input box.** The other choice was to type into the owner's unsent text.
+4. **Rule 20, the chat page keeps the thread.** The thread is the agent's history, and it continues when the type changes.
+5. **Rule 23, a request that outlives the hook is denied.** The other choice was to let the program show its own dialog.
+
+## What this design leaves open
+
+- **Other harnesses and macOS.** The transcript reader and the screen rules are written for one harness behind an interface. Codex and macOS follow when Claude Code on Linux is proven.
+- **A question that the program asks in its own dialog** shows as waiting by rule 18 and is answered in the terminal. It gets no card with options.
+- **The real program.** Hook kinds, the time limit of a hook, typed input during a turn, and the shapes of the transcript are taken from the pinned version's documentation and its recorded files. Issue 1913 keeps the check with the real program.
+- **The idea of screen rules in one file for each harness** comes from the terminal manager Herdr. No code of it is used.

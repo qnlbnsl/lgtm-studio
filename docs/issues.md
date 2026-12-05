@@ -643,6 +643,81 @@ What must hold: a project enters the first project phase of its workflow when it
 Where: `ensureStage` in `src/server/internal/board/stages.go`; `saveProjectAndStart` in `src/server/internal/projects/create_project.go`; the paired checks of sprints 4 to 9, survival and account usage in `src/linktest/`.
 It does not block the move.
 
+## 1906. The server stores nothing that an interactive agent says or does
+
+Found on 2026-12-04 by reading the client and the server. State: open, in build as item X1 of `docs/specs/2026-12-04-interactive-parity-design.md`.
+The interactive keeper reports the program's state and the end of a turn that it typed, and nothing else.
+No message, tool call, change of files or answer of the agent reaches the thread.
+A lead's notice of an interactive worker's finished turn therefore carries no answer.
+The context use and the usage of a turn are not reported either.
+What must hold: the keeper reads the program's transcript file, whose place the preflight recorded, and reports a turn's items through the same screening as the Agent Client Protocol path.
+Where: `finishTurn` and `observe` in `src/client/internal/runner/interactive_session.go`, and `LastAnswer` in `src/server/internal/agents/workers.go`.
+It does not block the move.
+
+## 1907. The stall watch counts an interactive agent as silent
+
+Found on 2026-12-04 by reading the server. State: open, not observed in a run, in build as items X1 and X3 of `docs/specs/2026-12-04-interactive-parity-design.md`.
+The time of an agent's last output changes only when output of its thread is stored.
+An interactive agent stores none, so the watch sees a working interactive worker as silent for its whole turn.
+The watch then wakes the worker, tells its lead, and can stop and replace it.
+What must hold: an interactive agent is stalled when it works, its transcript and its hooks have been still for the stall time, and it does not wait at a dialog.
+Where: `last_output_at` in `src/server/internal/agents/output.go` and the sweep in `src/server/internal/agents/stall_watch.go`.
+It does not block the move.
+
+## 1908. A permission prompt of an interactive agent is seen only in its terminal
+
+Found on 2026-12-04 by reading the client. State: open, in build as items X2 and X3 of `docs/specs/2026-12-04-interactive-parity-design.md`.
+The native program asks for permission on its own screen.
+The keeper installs five hooks, and none of them reports a permission prompt.
+The server therefore makes no request card, no notification and no answer by a standing rule, and the agent stays working.
+A page watches the terminal read-only, so the owner must take the agent over to answer.
+The commands that answer a request, set the level, set the model, compact and steer are refused as unsupported for an interactive start.
+What must hold: the keeper reports the program's permission prompt as a request, and the owner's, a rule's or a lead's answer reaches the program.
+Issue 1904 depends on this for interactive workers.
+Where: `claudeNativeHooks` in `src/client/internal/runner/interactive.go` and `admitNative` in `src/client/internal/runner/interactive_session.go`.
+It does not block the move.
+
+## 1909. The hooks of an interactive start need `cat` on the search path
+
+Found on 2026-12-04 by the builder of issue 1905, in the paired fixture. State: open, in build as item X2 of `docs/specs/2026-12-04-interactive-parity-design.md`.
+The keeper's hooks run `cat` to append the hook's record to a file.
+Without `cat` on the program's search path, each hook writes an empty line.
+The start then waits in the starting state with no error.
+What must hold: the hooks call the client's own program by its full path, and a hook that cannot write its record fails the start with a cause.
+Where: `claudeNativeHooks` and `prepareClaudeNative` in `src/client/internal/runner/interactive.go`.
+It does not block the move.
+
+## 1910. A change of run mode can remove ignored files of the worktree
+
+Found on 2026-12-04 by the builder of the server's interactive mode. State: open, in build as item X4 of `docs/specs/2026-12-04-interactive-parity-design.md`.
+A change of run mode stops the running program with `StopAgent`.
+`StopAgent` cannot say that the checkout must stay, so the runner may remove a clean linked worktree.
+The next start builds the worktree again from its branch, without its ignored files, for example installed packages and build output.
+What must hold: the stop of a change of run mode keeps the checkout as it is.
+Where: `StopAgent` in `src/contracts/proto/lgtm/link/v1/agents.proto`, the stop path of `src/client/internal/runner/`, and `src/server/internal/agents/interactive.go`.
+It does not block the move.
+
+## 1911. A change to the Agent Client Protocol mode can cut a turn that just began
+
+Found on 2026-12-04 by the builder of the server's interactive mode. State: open, in build as item X4 of `docs/specs/2026-12-04-interactive-parity-design.md`.
+The server waits for the last confirmed idle state of the program before it closes the program.
+Keys that a page already sent can start a turn before the keeper's report of it arrives.
+The server then closes a program that works.
+What must hold: the keeper refuses further keys, confirms that the program is idle, and only then closes it.
+Where: `advanceGiveBack` in `src/server/internal/agents/interactive.go` and `src/client/internal/runner/interactive_session.go`.
+It does not block the move.
+
+## 1912. The interactive mode gives the terminal one holder, and a team cannot mix the modes
+
+Found on 2026-12-04 by the owner's review of the interactive mode. State: open, decided by the owner on 2026-12-04, in build as items X4 and X5 of `docs/specs/2026-12-04-interactive-parity-design.md`.
+The agent or the owner holds an interactive agent's conversation, and the other side waits.
+Posts and messages to an agent that the owner holds are kept back, so a lead that the owner works in hears nothing from its workers.
+The run mode of a new agent comes only from the saved setting of its harness, for leads and workers alike.
+The owner decided on 2026-12-04 that the run mode is the type of an agent, that a change between the modes is a change of type, and that an interactive lead runs workers in the Agent Client Protocol mode.
+What must hold: an interactive agent's terminal always takes the owner's keys, messages reach it without a holder, one call changes the run mode, and the mode of a new lead is chosen where the lead is created.
+Where: `AgentControl`, `TakeOverAgent` and `GiveBackAgent` in `src/contracts/proto/lgtm/v1/agents.proto`, `src/server/internal/agents/interactive.go`, and `DefaultRunMode` in `src/server/internal/harnesssettings/interactive.go`.
+It does not block the move.
+
 ## Waits for the owner
 
 ## 194. A message resent after a restart is not marked as a possible repeat
@@ -834,6 +909,23 @@ Until a lead can answer requests, the notice covers requests that only the owner
 The lead's answers and the owner's reminders are not built.
 
 A reading of the review session, which the owner has not confirmed: a lead's answer allows or denies once and makes no standing rule; a denying rule of the owner still wins; a request of the action Mode or Sandbox stays with the owner; and a request that a lead leaves unanswered also stays open for the owner.
-A design must still name which requests a level lets a lead answer, the time before the first reminder, and the time between reminders.
+The orchestrating session chose the open points on 2026-12-04, and the owner has not confirmed them:
+
+- **Which requests a lead answers.** A lead answers a permission request of its own worker when the lead's own level would let the lead do the same action without asking. A lead may always deny.
+- **The first reminder** goes to the owner 15 minutes after a request opened and stayed open.
+- **A later reminder** follows every 60 minutes while a request stays open. Quiet hours hold a reminder as they hold any notification that is not urgent.
+
+The lead's answers and the owner's reminders are in build as task `i1904b`.
 Where: `WorkerChangeKind` in `src/server/internal/agents/workers.go`, `newStall` in `src/server/internal/agents/stall_watch.go`, `WorkerState` in `src/contracts/proto/lgtm/link/v1/tools.proto`, the sources of `src/server/internal/notify/notifier.go`, and the rules "A worker never gets more than its lead" and "The stall of a worker" in `docs/specs/2026-12-01-permissions-design.md`.
 It does not block the move.
+
+## 1913. No check starts the real Claude Code program in the interactive mode
+
+Found on 2026-12-04 by the review of the interactive mode. State: open, waits for the owner.
+Every check of the interactive mode plays the program with the stand-in.
+The one run with the real program, the preflight of 2026-12-04, never reached the normal end of a turn, because the test key had no credit.
+The hook kinds, the time limit of a hook, typed input during a turn, the shapes of the transcript and the screen rules are therefore proven against documentation and recorded files only.
+What must hold: one check on the host starts the real program on a sign-in that the server holds, runs a turn with a tool call and a permission request to its normal end, and compares the thread, the request and the terminal states with the stand-in's.
+It waits for the owner, because only the owner can make the sign-in.
+Where: `docs/specs/2026-12-04-interactive-parity-design.md`, "How this design is proven done".
+It does not block the move, because the Agent Client Protocol mode stays the default.

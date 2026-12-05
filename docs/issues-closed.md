@@ -25508,3 +25508,16 @@ Where: `src/server/internal/projects/merge_delivery_test.go`.
 It does not block the move.
 
 State: closed on 2026-12-04 as fixed. Both waits of the test also wait until the committed merge record names the recorded command. With a pause of 300 milliseconds added to the double, the earlier test failed and the new test passed.
+
+## 1905. An agent in the interactive mode has none of LGTM Studio's tools
+
+Found on 2026-12-04 by reading the client after the interactive keeper was merged. State: open.
+An interactive start launches Claude Code with `--strict-mcp-config` and no tool server.
+The saved run mode of a harness applies to every new lead and every new worker on that harness.
+A lead in the interactive mode therefore cannot start a worker, read the board or post.
+A worker in the interactive mode cannot claim a task or report it.
+What must hold: an interactive start gets the tool set of its role through the single-use tool ticket, or the server refuses the interactive mode for a role that needs tools.
+Where: `prepareClaudeNative` in `src/client/internal/runner/interactive.go`, `DefaultRunMode` in `src/server/internal/harnesssettings/interactive.go`, and its callers in `src/server/internal/agents/lead.go` and `src/server/internal/agents/workers.go`.
+It does not block the move, because the Agent Client Protocol mode stays the default.
+
+State: closed on 2026-12-04, first option built. An interactive start gets the tool set of its role through the single-use tool ticket, as an Agent Client Protocol start does. The client launches Claude Code's own program with `--mcp-config` naming LGTM Studio's server `lgtm` alone, the ticket by reference in the program's environment, `--allowedTools mcp__lgtm`, and `--strict-mcp-config` kept. A lead in the interactive mode can start workers, read the board and post, and a worker can claim and report its task. The paired check `TestInteractiveLeadGetsItsTools` proves a lead's call through the server, and `TestInteractiveWorkerUsesItsTools` a worker's claim on the client. Two gaps of the interactive mode were fixed on the way: the client never found Claude Code's companion program outside tests, and the client's link refused every report of the agent's terminal state.
