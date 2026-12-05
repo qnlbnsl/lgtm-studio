@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
@@ -78,6 +79,28 @@ func TestRunModeChangeToInteractive(t *testing.T) {
 	if got := storetest.Scalar[int64](t, f.observer, "SELECT owner_revision FROM terminals WHERE id = $1 AND agent_id = $2",
 		start.GetTerminalId(), native.agent); got <= 0 {
 		t.Fatal("The terminal of the interactive agent does not take keys (rule 1).")
+	}
+}
+
+// TestClosedDialogRestartsTheStallClock checks rule 19 beside the stall watch's exemption: the
+// silence of a turn counts from the moment at which a dialog of the program closes, and not from
+// the last progress before it.
+func TestClosedDialogRestartsTheStallClock(t *testing.T) {
+	f, _, native, start := newChangedInteractiveAgent(t)
+	before := time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
+	storetest.Exec(t, f.observer, "UPDATE agents SET state = 'working', active_turn = last_turn, last_output_at = $2 WHERE id = $1",
+		native.agent, before)
+	clock := func() time.Time {
+		return storetest.Scalar[time.Time](t, f.observer, "SELECT last_output_at FROM agents WHERE id = $1", native.agent)
+	}
+	reportTerminal(t, f, native, start.GetTerminalId(), start.GetWriterFence(), linkv1.AgentTerminalState_AGENT_TERMINAL_STATE_WORKING)
+	reportTerminal(t, f, native, start.GetTerminalId(), start.GetWriterFence(), linkv1.AgentTerminalState_AGENT_TERMINAL_STATE_WAITING)
+	if !clock().Equal(before) {
+		t.Fatal("A report that closed no dialog moved the stall clock.")
+	}
+	reportTerminal(t, f, native, start.GetTerminalId(), start.GetWriterFence(), linkv1.AgentTerminalState_AGENT_TERMINAL_STATE_WORKING)
+	if !clock().After(before) {
+		t.Fatal("The closed dialog did not restart the stall clock.")
 	}
 }
 

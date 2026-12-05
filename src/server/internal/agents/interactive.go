@@ -467,8 +467,13 @@ func (s *Service) ApplyAgentTerminal(ctx context.Context, tx *store.Tx, machineI
 		return nil
 	}
 	c.nativeState, c.terminalRun = report.GetState(), &report.RunId
-	if _, err := tx.Exec(ctx, "UPDATE agents SET terminal_state = $2, terminal_run_id = $3 WHERE id = $1",
-		report.AgentId, c.nativeState, c.terminalRun); err != nil {
+	// The silence of a turn counts again from the moment at which a dialog of the program closes:
+	// the stall watch left the agent out while it waited (rule 19).
+	if _, err := tx.Exec(ctx, `
+UPDATE agents SET terminal_state = $2, terminal_run_id = $3,
+    last_output_at = CASE WHEN terminal_state = $4 AND $2 <> $4 AND active_turn IS NOT NULL
+        THEN clock_timestamp() ELSE last_output_at END
+WHERE id = $1`, report.AgentId, c.nativeState, c.terminalRun, linkv1.AgentTerminalState_AGENT_TERMINAL_STATE_WAITING); err != nil {
 		return err
 	}
 	return s.progressInteractive(ctx, tx, machineID, report.AgentId, report.StartId, lead.runID, c)
