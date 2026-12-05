@@ -176,7 +176,11 @@ func TestRunModeChangeStartsTheEarlierModeAgain(t *testing.T) {
 	f.apply(t, acp.machine, func(ctx context.Context, tx *store.Tx) error {
 		return f.service.ApplyAgentEnded(ctx, tx, acp.machine, acp.ended(acp.run, linkv1.AgentReportReason_AGENT_REPORT_REASON_STOPPED))
 	})
-	native, _ := interactiveStart(t, f, acp, 1)
+	native, replacement := interactiveStart(t, f, acp, 1)
+	// Rule 5: the replacement keeps the checkout that the earlier start left, a failed start too.
+	if !replacement.GetKeepCheckout() {
+		t.Fatal("The replacement start of a change does not keep the checkout.")
+	}
 	f.apply(t, native.machine, func(ctx context.Context, tx *store.Tx) error {
 		return f.service.ApplyAgentStartFailed(ctx, tx, native.machine, &linkv1.AgentStartFailed{
 			AgentId: native.agent, StartId: native.start, RunId: native.run,
@@ -185,7 +189,7 @@ func TestRunModeChangeStartsTheEarlierModeAgain(t *testing.T) {
 	})
 	restored, start := interactiveStart(t, f, native, 2)
 	if start.GetRunMode() != linkv1.AgentRunMode_AGENT_RUN_MODE_ACP || start.GetResumeSessionId() != "scripted-session" ||
-		start.GetGoal() != "" || start.GetWriterFence() != 2 {
+		start.GetGoal() != "" || start.GetWriterFence() != 2 || !start.GetKeepCheckout() {
 		t.Fatalf("The earlier mode did not start again on the session: %v", start)
 	}
 	f.requireMode(t, restored, changeFailed, modeACP, "The program refused the session.")

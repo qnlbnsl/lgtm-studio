@@ -1283,7 +1283,12 @@ type StartAgent struct {
 	// the highest fence that it accepted for each agent. It refuses a start with a lower fence, and
 	// it closes the writer of an earlier start of the same agent before the new writer opens the
 	// session. Zero for a start that names no fence. The interactive run mode slice.
-	WriterFence   uint64 `protobuf:"varint,26,opt,name=writer_fence,json=writerFence,proto3" json:"writer_fence,omitempty"`
+	WriterFence uint64 `protobuf:"varint,26,opt,name=writer_fence,json=writerFence,proto3" json:"writer_fence,omitempty"`
+	// True for a start that belongs to a change of run mode: the replacement start and the start that
+	// restores the earlier mode. The client saves the decision before it admits the start, and the
+	// start's release keeps the checkout as it is, after a failed start too. The interactive parity
+	// design, rule 5.
+	KeepCheckout  bool `protobuf:"varint,27,opt,name=keep_checkout,json=keepCheckout,proto3" json:"keep_checkout,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1491,6 +1496,13 @@ func (x *StartAgent) GetWriterFence() uint64 {
 		return x.WriterFence
 	}
 	return 0
+}
+
+func (x *StartAgent) GetKeepCheckout() bool {
+	if x != nil {
+		return x.KeepCheckout
+	}
+	return false
 }
 
 // AgentTerminalReport says what an agent's interactive keeper holds. The keeper sends one when the
@@ -3991,7 +4003,7 @@ const file_lgtm_link_v1_agents_proto_rawDesc = "" +
 	"\x06run_id\x18\x03 \x01(\tR\x05runId\x12#\n" +
 	"\rprocess_alive\x18\x04 \x01(\bR\fprocessAlive\x12\x12\n" +
 	"\x04kept\x18\x05 \x01(\bR\x04kept\x12#\n" +
-	"\ropen_requests\x18\x06 \x03(\x04R\fopenRequests\"\x9f\n" +
+	"\ropen_requests\x18\x06 \x03(\x04R\fopenRequests\"\xc4\n" +
 	"\n" +
 	"\n" +
 	"StartAgent\x12\x19\n" +
@@ -4023,7 +4035,8 @@ const file_lgtm_link_v1_agents_proto_rawDesc = "" +
 	"\vterminal_id\x18\x19 \x01(\tH\n" +
 	"R\n" +
 	"terminalId\x88\x01\x01\x12!\n" +
-	"\fwriter_fence\x18\x1a \x01(\x04R\vwriterFenceB\x0f\n" +
+	"\fwriter_fence\x18\x1a \x01(\x04R\vwriterFence\x12#\n" +
+	"\rkeep_checkout\x18\x1b \x01(\bR\fkeepCheckoutB\x0f\n" +
 	"\r_first_commitB\v\n" +
 	"\t_model_idB\f\n" +
 	"\n" +

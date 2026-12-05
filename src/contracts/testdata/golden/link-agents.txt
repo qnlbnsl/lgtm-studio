@@ -33,6 +33,7 @@ message lgtm.link.v1.StartAgent
   24 run_mode lgtm.link.v1.AgentRunMode
   25 terminal_id string optional
   26 writer_fence uint64
+  27 keep_checkout bool
   reserved 10-10
   reserved offers_tools
 message lgtm.link.v1.Prompt

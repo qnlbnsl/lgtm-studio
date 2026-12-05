@@ -413,6 +413,16 @@ export declare type StartAgent = Message<"lgtm.link.v1.StartAgent"> & {
    * @generated from field: uint64 writer_fence = 26;
    */
   writerFence: bigint;
+
+  /**
+   * True for a start that belongs to a change of run mode: the replacement start and the start that
+   * restores the earlier mode. The client saves the decision before it admits the start, and the
+   * start's release keeps the checkout as it is, after a failed start too. The interactive parity
+   * design, rule 5.
+   *
+   * @generated from field: bool keep_checkout = 27;
+   */
+  keepCheckout: boolean;
 };
 
 /**

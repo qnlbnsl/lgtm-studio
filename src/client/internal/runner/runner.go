@@ -526,6 +526,9 @@ func (r *Runner) admitStart(id string, request *linkv1.StartAgent, canStart func
 	}
 
 	l := newLead(request.AgentId, id, r.opts.RunID)
+	if err := r.keepCheckoutOfStart(l, request); err != nil {
+		return nil, err
+	}
 	l.fence = fence
 	l.preparing, l.held = true, true
 	l.startDone, l.startNumber, l.startAbort = make(chan struct{}), make(chan struct{}), make(chan struct{})
@@ -1182,7 +1185,7 @@ func (r *Runner) sealRelease(l *lead, evidence *releaseEvidence) error {
 	r.mu.Lock()
 	process, session, latch, native := l.process, l.session, l.stopLatch, l.native
 	kept := l.keeper != nil || l.record.kept()
-	keepCheckout := l.keepCheckout
+	keepCheckout := l.keepCheckout || r.keepsCheckout(l.id)
 	r.mu.Unlock()
 	// A keeper ends its agent and lets go of the lease before its proof can be read.
 	limit := acpCleanupLimit
@@ -1404,6 +1407,7 @@ func (r *Runner) CommitRelease(event *linkv1.Event, commit func() (uint64, error
 	if l.record.kept() {
 		r.removeKeeperFiles(l.record)
 	}
+	_ = os.Remove(r.keepPath(start))
 	delete(r.leads, start)
 	return number, nil
 }

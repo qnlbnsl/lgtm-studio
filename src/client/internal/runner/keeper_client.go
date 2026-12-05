@@ -988,7 +988,13 @@ func (r *Runner) takeReport(l *lead, link *keeperLink, report *keeperv1.Report) 
 	run, resuming := l.run, link.resuming
 	r.mu.Unlock()
 	event := keeperEvent(report, run)
-	keepCheckoutOnClose(r, l, event)
+	if err := keepCheckoutOnClose(r, l, event); err != nil {
+		// The report stays with the keeper, untaken, so a later client takes it again.
+		r.mu.Lock()
+		r.fault = err
+		r.mu.Unlock()
+		return false
+	}
 	if resuming && event.GetAgentStarted() != nil {
 		// A keeper of the current build resumed the session of a handover. The start is the same, so
 		// nothing is reported, and the commands that waited go on.
@@ -1379,6 +1385,9 @@ func (r *Runner) admitKept(cmd *linkv1.Command, canStart func() bool) (action, b
 	}
 	if cmd.GetStopAgent().GetKeepCheckout() {
 		// The client releases a kept start, so it keeps the checkout itself (native_close.go).
+		if err := r.saveKeepCheckout(l.id); err != nil {
+			return r.action(func(context.Context) (linkv1.CommandOutcome, error) { return actionFailed, err }), true
+		}
 		l.keepCheckout = true
 	}
 	link := l.keeper

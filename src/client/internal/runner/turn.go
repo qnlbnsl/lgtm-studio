@@ -703,6 +703,10 @@ func (r *Runner) stopAgent(ctx context.Context, request *linkv1.StopAgent, canSt
 		return actionFailed, nil
 	}
 	if request.GetKeepCheckout() {
+		if err := r.saveKeepCheckout(l.id); err != nil {
+			r.mu.Unlock()
+			return actionFailed, err
+		}
 		l.keepCheckout = true
 	}
 	var latch chan struct{}

@@ -1,0 +1,142 @@
+package runner
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	keeperv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/keeper/v1"
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+)
+
+// The checks of the first review of item X4 of the interactive parity design: the decision to keep
+// the checkout belongs to the change, and it is durable on the client.
+
+// TestStartOfAChangeKeepsTheCheckout checks that a start that belongs to a change of run mode keeps
+// the worktree when it fails, and that its decision is on disk while it runs.
+func TestStartOfAChangeKeepsTheCheckout(t *testing.T) {
+	build := buildACPFixture(t)
+	setup := func(t *testing.T) (*runnerFixture, string, string, string) {
+		root, err := filepath.EvalSymlinks(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		workspace := filepath.Join(root, "workspace")
+		f := newRunnerFixture(t, build, 2, func(opts *Options) { opts.Workspace = workspace })
+		lead := f.repo(t, "lead")
+		exclude := filepath.Join(lead, ".git", "info", "exclude")
+		if os.MkdirAll(filepath.Dir(exclude), 0o700) != nil || os.WriteFile(exclude, []byte("started\nstay\n"), 0o600) != nil {
+			t.Fatal("ignore the markers")
+		}
+		f.git(t, lead, "commit", "--quiet", "--allow-empty", "-m", "The lead's commit.")
+		return f, workspace, lead, f.git(t, lead, "rev-parse", "HEAD")
+	}
+	command := func(lead, first string) *linkv1.Command {
+		branch := "lgtm/builder-1-aaaaaa"
+		cmd := runnerStartCommand("worker-1", "start-1", lead, &first)
+		cmd.GetStartAgent().WorktreeBranch, cmd.GetStartAgent().KeepCheckout = &branch, true
+		return cmd
+	}
+
+	t.Run("a failed start of a change keeps the worktree", func(t *testing.T) {
+		f, workspace, lead, first := setup(t)
+		f.admit(t, command(lead, first), nil).require(t, runnerFail)
+		row := f.failedStart(t, "worker-1", "start-1", runnerRun, linkv1.AgentReportReason_AGENT_REPORT_REASON_ADAPTER_MISSING)
+		if row.GetWorktreeRemoved() {
+			t.Fatal("the failed start of a change reported its worktree as removed")
+		}
+		requireFolder(t, filepath.Join(workspace, worktreesFolder, "worker-1"), true)
+	})
+
+	t.Run("the decision is on disk while the start runs", func(t *testing.T) {
+		f, _, lead, first := setup(t)
+		f.script(t, "start-1", acpAutoScript().turn(runnerGoal).mark("started").reply(acpFields{"stopReason": "end_turn"}).wait("stay"), false)
+		f.admit(t, command(lead, first), nil).require(t, runnerDone)
+		if !f.runner.keepsCheckout("start-1") {
+			t.Fatal("the client admitted the start of a change without saving its decision")
+		}
+	})
+}
+
+// TestRecoveryKeepsTheCheckoutOfAChange checks that a client that restarts after it took CLOSING
+// keeps the worktree when it releases the start, and that the same release without the decision
+// removes it.
+func TestRecoveryKeepsTheCheckoutOfAChange(t *testing.T) {
+	boot, err := nativeGuardBoot()
+	if err != nil {
+		t.Skip("the boot identity is proven on Linux only")
+	}
+	for _, keep := range []bool{true, false} {
+		w := newWorktreeFixture(t)
+		worktree := w.worktreeOf(t, "worker-kept", "lgtm/builder-1-cccccc")
+		root := claimTestRoot(t)
+		buffer := &keeperBuffer{}
+		r := survivalRunner(t, root, w.workspace, buffer)
+		secret := make([]byte, keeperSecretBytes)
+		socket := filepath.Join(os.TempDir(), keeperSocketPrefix+"gone", keeperSocketName)
+		keptRecord(t, r, "worker-kept", "start-kept", worktree, boot, socket, secret, 3, true)
+		if keep && r.saveKeepCheckout("start-kept") != nil {
+			t.Fatal("save the earlier client's decision")
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+		if err := r.Recover(ctx); err != nil {
+			cancel()
+			t.Fatalf("the client did not recover: %v", err)
+		}
+		ended := buffer.wait(t, ctx, "the end of the kept agent", func(e *linkv1.Event) bool {
+			return e.GetAgentEnded().GetStartId() == "start-kept"
+		}).GetAgentEnded()
+		cancel()
+		if ended.GetWorktreeRemoved() == keep {
+			t.Fatalf("with the decision %v, the release reported the worktree removed: %v", keep, ended.GetWorktreeRemoved())
+		}
+		requireFolder(t, worktree, keep)
+	}
+}
+
+// TestClosingIsDurableBeforeItIsTaken checks that the client saves the decision of a CLOSING report
+// before it numbers the report, and so before it confirms the report to the keeper.
+func TestClosingIsDurableBeforeItIsTaken(t *testing.T) {
+	link := newKeeperLink(newKeeperConn(nil), &keeperv1.Attached{AgentId: "agent-close", StartId: "start-close"}, 0)
+	l := newLead("agent-close", "start-close", "run-client")
+	l.keeper, l.kept = link, true
+	var r *Runner
+	saved := false
+	emit := func(_ context.Context, event *linkv1.Event) (uint64, error) {
+		if event.GetAgentIdleClose() != nil {
+			saved = r.keepsCheckout("start-close")
+		}
+		return 1, nil
+	}
+	r = &Runner{ctx: t.Context(), dir: t.TempDir(), leads: map[string]*lead{l.id: l}, opts: Options{Keepers: true, Emit: emit}}
+	report := keeperReport(1, &linkv1.Event{Report: &linkv1.Event_AgentIdleClose{AgentIdleClose: &linkv1.AgentIdleClose{
+		AgentId: "agent-close", StartId: "start-close", RunId: "run-keeper", WriterFence: 2,
+		Outcome: linkv1.IdleCloseOutcome_IDLE_CLOSE_OUTCOME_CLOSING,
+	}}})
+	if !r.takeReport(l, link, report) {
+		t.Fatal("the client did not take the CLOSING report")
+	}
+	if !saved || !l.keepCheckout {
+		t.Fatal("the client numbered CLOSING before its decision to keep the checkout was on disk")
+	}
+}
+
+// TestKeptStopOfAChangeIsDurable checks that the client saves the decision of a stop that keeps the
+// checkout before it hands the stop to the keeper.
+func TestKeptStopOfAChangeIsDurable(t *testing.T) {
+	r, link := keptRunner(t, "agent-stop", "start-stop")
+	r.dir = t.TempDir()
+	if _, kept := r.admitKept(&linkv1.Command{Id: "stop-1", Action: &linkv1.Command_StopAgent{StopAgent: &linkv1.StopAgent{
+		AgentId: "agent-stop", StartId: "start-stop", KeepCheckout: true,
+	}}}, nil); !kept {
+		t.Fatal("the client did not hand the stop to the keeper")
+	}
+	if !r.keepsCheckout("start-stop") {
+		t.Fatal("the client admitted a stop that keeps the checkout without saving its decision")
+	}
+	if len(pushedCommands(link)) != 1 {
+		t.Fatal("the stop did not reach the keeper")
+	}
+}

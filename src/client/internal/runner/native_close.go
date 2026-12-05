@@ -2,11 +2,16 @@ package runner
 
 import (
 	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
 	"time"
 
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/state"
 )
 
 // A change of an interactive agent to the ACP mode closes its program at an idle moment that the
@@ -113,12 +118,57 @@ func (s *nativeSession) emitIdleClose(outcome linkv1.IdleCloseOutcome) {
 }
 
 // keepCheckoutOnClose marks a kept start whose keeper closes the program for a change, so that the
-// client's release keeps its checkout.
-func keepCheckoutOnClose(r *Runner, l *lead, event *linkv1.Event) {
+// client's release keeps its checkout. The mark is durable before the client takes the report.
+func keepCheckoutOnClose(r *Runner, l *lead, event *linkv1.Event) error {
 	if event.GetAgentIdleClose().GetOutcome() != linkv1.IdleCloseOutcome_IDLE_CLOSE_OUTCOME_CLOSING {
-		return
+		return nil
+	}
+	if err := r.saveKeepCheckout(l.id); err != nil {
+		return err
 	}
 	r.mu.Lock()
 	l.keepCheckout = true
 	r.mu.Unlock()
+	return nil
+}
+
+// The decision to keep the checkout belongs to the change, not to one process of the client. A
+// file beside the start's journal holds it, because the start's guard and keeper rewrite the
+// journal from their own copies while the start runs. The client writes the file before it admits a
+// start or a stop that keeps the checkout, and before it takes the keeper's CLOSING report, so that
+// a client that restarts in between releases the start with its checkout kept. The release of the
+// start removes the file once it is numbered. Item X4 of the interactive parity design, first review.
+
+// keepPath is the file whose presence says that the start's release keeps its checkout.
+func (r *Runner) keepPath(start string) string {
+	return strings.TrimSuffix(r.journalPath(start), ".json") + ".keep"
+}
+
+func (r *Runner) saveKeepCheckout(start string) error {
+	path := r.keepPath(start)
+	if state.WriteAtomic(filepath.Dir(path), filepath.Base(path), []byte("keep\n")) != nil {
+		return errGuardJournal
+	}
+	return nil
+}
+
+// keepsCheckout says whether a decision to keep the start's checkout is on disk. A file that cannot
+// be read counts as a decision, so that a fault never removes a checkout.
+func (r *Runner) keepsCheckout(start string) bool {
+	_, err := os.Lstat(r.keepPath(start))
+	return !errors.Is(err, os.ErrNotExist)
+}
+
+// keepCheckoutOfStart marks a start whose StartAgent asks to keep the checkout: the replacement and
+// the restoring start of a change, and the client's recovery of either. Its release keeps the
+// checkout whatever the reason, a failed start included (rule 5).
+func (r *Runner) keepCheckoutOfStart(l *lead, request *linkv1.StartAgent) error {
+	if !request.GetKeepCheckout() {
+		return nil
+	}
+	if err := r.saveKeepCheckout(l.id); err != nil {
+		return err
+	}
+	l.keepCheckout = true
+	return nil
 }

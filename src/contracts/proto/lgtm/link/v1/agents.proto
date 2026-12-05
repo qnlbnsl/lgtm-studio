@@ -229,6 +229,11 @@ message StartAgent {
   // it closes the writer of an earlier start of the same agent before the new writer opens the
   // session. Zero for a start that names no fence. The interactive run mode slice.
   uint64 writer_fence = 26;
+  // True for a start that belongs to a change of run mode: the replacement start and the start that
+  // restores the earlier mode. The client saves the decision before it admits the start, and the
+  // start's release keeps the checkout as it is, after a failed start too. The interactive parity
+  // design, rule 5.
+  bool keep_checkout = 27;
 }
 
 // AgentRunMode is how the client runs a harness for one start. The interactive run mode slice.
