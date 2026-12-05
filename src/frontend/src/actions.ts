@@ -59,8 +59,13 @@ export function closeDialog(): void { update((s) => { s.dialog = null; }); }
 // Asks before a destructive change. `onConfirm` runs only after the owner agrees.
 /** `second` is another way to do the same thing, drawn as a second button before the first. */
 export interface ConfirmOptions { title: string; body?: string | ((s: State) => string); lost?: string[]; action: string; danger?: boolean; waitForReply?: boolean; pendingLabel?: string; onConfirm: () => unknown; second?: { action: string; onConfirm: () => unknown } }
-export function confirm({ title, body, lost = [], action, danger = true, onConfirm, second }: ConfirmOptions): void {
-  openDialog({ type: 'confirm', title, body, lost, action, danger, onConfirm, second });
+export function confirm({ title, body, lost = [], action, danger = true, waitForReply, pendingLabel, onConfirm, second }: ConfirmOptions): void {
+  // A caller can report an error and return false. The confirmation still closes when it finishes.
+  const confirmAction = waitForReply ? async () => {
+    await onConfirm();
+    return true;
+  } : onConfirm;
+  openDialog({ type: 'confirm', title, body, lost, action, danger, waitForReply, pendingLabel, onConfirm: confirmAction, second });
 }
 
 // ---- preferences ---------------------------------------------------------------
