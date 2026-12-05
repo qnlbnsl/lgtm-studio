@@ -2,7 +2,7 @@
 // pretend one, with a file tree, a few commands that print believable output, a command
 // that streams, and a modal editor that takes over the whole grid.
 import { useState, useEffect, useLayoutEffect, useRef } from 'preact/hooks';
-import { Icon, cx, update, notify, href, ago, useNow, persist, remember, uid, clamp, useMedia } from '../lib';
+import { Icon, cx, update, notify, href, ago, store, useNow, persist, remember, uid, clamp, useMedia } from '../lib';
 import { teamsOf, teamName, agentsOfTeam, machineOf, repoOf, mainOf, byId, MAIN } from '../data';
 import * as act from '../actions';
 import { Menu, Avatar, Dialog, registerDialog } from '../ui';
@@ -12,6 +12,7 @@ import type { SeededSlices } from '../data';
 import { t } from '../texts';
 import type { Terminal as XTerminal } from '@xterm/xterm';
 import * as srv from '../server/terminals';
+import { captureSession } from '../server/sync';
 import { filesOffered, ordered, placeView, refKey } from '../server/checkouts';
 import { serviceSettings, settingsOffered } from '../server/settings';
 import { useAgentSessions } from './agent-session';
@@ -523,6 +524,15 @@ export function pasteCommand(s: State, project: Project, text: string): void {
   });
 }
 
+function copyOutput(s: State, text: string): void {
+  const scope = captureSession();
+  const current = () => store.state === s && (!scope || scope.isCurrent());
+  (navigator.clipboard?.writeText(text) || Promise.reject()).then(
+    () => { if (current()) act.toast(t('terminal.terminal_tab.copied_the_session_output')); },
+    () => { if (current()) act.toast(t('terminal.terminal_tab.copying_is_blocked_in_this_browser'), 'error'); },
+  );
+}
+
 export function TerminalTab({ s, project }: { s: State; project: Project; route?: Route }) {
   const term = ensure(s, project);
   const sess: TermSession | undefined = term.sessions.find((x) => x.id === term.active) || term.sessions[0];
@@ -572,7 +582,7 @@ export function TerminalTab({ s, project }: { s: State; project: Project; route?
   };
   const copyAll = (x: TermSession) => {
     const text = x.lines.map((l) => l.map(([t]) => t).join('')).join('\n');
-    (navigator.clipboard?.writeText(text) || Promise.reject()).then(() => act.toast(t('terminal.terminal_tab.copied_the_session_output')), () => act.toast(t('terminal.terminal_tab.copying_is_blocked_in_this_browser'), 'error'));
+    copyOutput(s, text);
   };
 
   const focus = () => { if (!String(getSelection())) input.current?.focus({ preventScroll: true }); };
@@ -1025,14 +1035,28 @@ function ServerTerminals({ s, place }: { s: State; place: srv.Place }) {
     screens.get(x.id)?.xterm?.dispose(); screens.delete(x.id);
     if (after) select(after.id); else redraw((k) => k + 1);
   };
-  const rename = (x: srv.Terminal) => act.openDialog({
-    type: 'rename', title: t('terminal.terminal_tab.rename_session'), value: x.name, waitForReply: true,
-    taken: list.filter((y) => y !== x).map((y) => y.name),
-    onRename: (v: string) => srv.renameTerminal(x.id, v).then(() => true, (error) => { act.toast(srv.failure(error), 'error'); return false; }),
-  });
+  const rename = (x: srv.Terminal) => {
+    const scope = captureSession();
+    const current = () => store.state === s && !!scope?.isCurrent() && s.dialog === dialog;
+    const dialog = {
+      type: 'rename', title: t('terminal.terminal_tab.rename_session'), value: x.name, waitForReply: true,
+      taken: list.filter((y) => y !== x).map((y) => y.name),
+      onRename: async (name: string) => {
+        if (!current()) return false;
+        try {
+          await srv.renameTerminal(x.id, name);
+          return current();
+        } catch (error) {
+          if (current()) act.toast(srv.failure(error), 'error');
+          return false;
+        }
+      },
+    };
+    act.openDialog(dialog);
+  };
   const copyAll = () => {
     const text = screen.xterm ? screenText(screen.xterm) : '';
-    (navigator.clipboard?.writeText(text) || Promise.reject()).then(() => act.toast(t('terminal.terminal_tab.copied_the_session_output')), () => act.toast(t('terminal.terminal_tab.copying_is_blocked_in_this_browser'), 'error'));
+    copyOutput(s, text);
   };
   // The keyboard goes to the terminal once the input is this page's.
   const takeOver = () => {

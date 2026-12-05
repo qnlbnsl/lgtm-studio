@@ -773,16 +773,16 @@ export function watchPreviews(projectId: string, onChange: (list: PreviewView[])
 }
 export const startPreview = (id: string) => api().previews.startPreview({ id }).then(() => {});
 export const stopPreview = (id: string) => api().previews.stopPreview({ id }).then(() => {});
-export async function openPreview(id: string): Promise<PreviewFrame> {
-  const scope = captureSession();
-  if (!scope) throw new Error('The website has no server yet.');
+export async function openPreview(scope: SessionScope, id: string): Promise<PreviewFrame> {
+  scope.signal.throwIfAborted();
   const { frame } = await scope.clients.previews.openPreview({ id }, { signal: scope.signal });
   scope.signal.throwIfAborted();
   if (!frame) throw new Error('The server gave no address for the preview.');
   return { id: frame.id, url: onServer(frame.url, scope.url), expiresAt: frame.expiresAt ? timestampMs(frame.expiresAt) : 0 };
 }
-export async function releasePreview(id: string): Promise<void> {
-  try { await captureSession()?.clients.previews.releasePreview({ id }); } catch { /* The frame can expire on the server. */ }
+export async function releasePreview(scope: SessionScope, id: string): Promise<void> {
+  if (!scope.isCurrent()) return;
+  try { await scope.clients.previews.releasePreview({ id }, { signal: scope.signal }); } catch { /* The frame can expire on the server. */ }
 }
 /** Adds a preview when `id` is empty, and changes one otherwise. */
 export const savePreview = (p: { id?: string; projectId: string; name: string; command: string; port: number; machineId?: string }) =>
