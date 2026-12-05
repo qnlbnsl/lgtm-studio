@@ -258,6 +258,18 @@ func TestNativePermissionDescribesClaudeTools(t *testing.T) {
 	if dotted.GetTool().GetServer() != "my.tools" || dotted.GetTool().GetName() != "post" {
 		t.Fatalf("a tool of a server with a dot in its name is described as %v", dotted)
 	}
+	// A rule is tested only against a subject that the report marks whole (subject_whole): a
+	// command, resolved files, a host and a tool of a tool server are whole as the hook names them.
+	for name, asked := range map[string]*linkv1.PermissionAsked{"Bash": bash, "Edit": edit, "WebFetch": fetch, "an MCP tool": tool, "a tool of a server with a dot": dotted} {
+		if !asked.GetSubjectWhole() {
+			t.Fatalf("the subject of %s is not marked whole: %v", name, asked)
+		}
+	}
+	// An address cut inside its authority names a shorter host than the one fetched.
+	long := describe(`{"tool_name":"WebFetch","tool_input":{"url":"https://example.com:` + strings.Repeat("1", requestURLRead) + `@other.example/page"}}`)
+	if long.GetHost() != "" && long.GetSubjectWhole() {
+		t.Fatalf("the host %q of an address cut inside its authority is marked whole", long.GetHost())
+	}
 	for _, input := range []string{
 		`{"tool_name":"AskUserQuestion","tool_input":{"questions":[]}}`,
 		`{"tool_name":"ExitPlanMode","tool_input":{"plan":"Do it."}}`,

@@ -849,7 +849,8 @@ func nativePermission(hook nativePermissionInput) (*acpPermission, bool) {
 	in := &p.input
 	in.command, in.commandCut = text("command", requestCommandLimit)
 	in.description, in.descriptionCut = text("description", requestPreviewLimit)
-	in.url, _ = text("url", requestURLRead)
+	// An address that was cut may name a shorter host than the one fetched, so its cut is kept.
+	in.url, in.urlCut = text("url", requestURLRead)
 	in.plan, in.planCut = text("plan", requestPreviewLimit)
 	// A command runs in the program's folder of the moment, which the hook names.
 	n := outputPrefix([]byte(hook.Cwd), requestFolderLimit)
@@ -944,7 +945,9 @@ func nativeTool(p *acpPermission, rest string, server *nativeMCPServer) (*acpPer
 		}
 		named = server.Name
 	}
-	p.server, p.title, p.kind = named, tool, "other"
+	// The hook names the tool whole, or the request is not described at all, so a rule for the
+	// tool answers an interactive agent as it answers any other.
+	p.server, p.title, p.titleWhole, p.kind = named, tool, true, "other"
 	return p, true
 }
 
