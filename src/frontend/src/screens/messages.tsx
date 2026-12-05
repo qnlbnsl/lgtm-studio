@@ -182,6 +182,17 @@ function sendPost({ channel, kind, action, to, text, replyTo }: NewPost): Promis
 const setClosed = (id: Id, closed: boolean) => live.on ? board.setClosed(id, closed) : fromServer(store.state) ? work.setPostAnswered(id, closed)
   : update((s) => { byId(s.posts, id)!.closed = closed; });
 const closeBusy = (id: Id): boolean => live.on ? board.busy('close-post:' + id) : fromServer(store.state) && work.workBusy('close-post:' + id);
+
+function confirmPurgePost(postId: Id): void {
+  act.confirm({
+    title: tx('messages.post.purge_title'),
+    body: tx('messages.post.purge_body'),
+    action: tx('messages.post.purge'),
+    pendingLabel: tx('messages.post.purging'),
+    waitForReply: true,
+    onConfirm: () => work.purgePost(postId),
+  });
+}
 function nudge(agentId: Id): unknown {
   if (live.on) return chatLive.nudge(agentId);
   const s0 = store.state; const a = agentOf(s0, agentId);
@@ -248,7 +259,12 @@ function Post({ s, p, ch, pid, now, grouped, selected, onThread, inThread, showC
         </a>}
         {grouped && <ReplyWord s={s} p={p} now={now} />}
       </div>}
-      <div class="post-text"><Rich mode="active" text={linkify(s, pid, p.text)} pid={pid} /></div>
+      <div class="row">
+        <div class="post-text grow"><Rich mode="active" text={linkify(s, pid, p.text)} pid={pid} /></div>
+        {srv && !work.wirePost(p.id)?.purged && <button type="button" class="icon-btn sm" aria-label={tx('messages.post.purge')} data-tip={tx('messages.post.purge')} data-tip-side="top" onClick={() => confirmPurgePost(p.id)}>
+          <Icon name="trash-2" size={14} />
+        </button>}
+      </div>
       {(p.blocks || req) && p.kind !== 'done' && <div class={cx('post-block', reqOpen && 'needs-you')}>
         <Icon name={reqOpen ? 'bell-ring' : 'lock'} size={13} />
         {p.blocks && <span>{tx('messages.post.blocks')}<Rich mode="active" text={linkify(s, pid, p.blocks)} pid={pid} /></span>}
