@@ -181,7 +181,7 @@ func (r *Runner) runInteractive(ctx, setupCtx context.Context, l *lead, request 
 	s.report(linkv1.AgentTerminalState_AGENT_TERMINAL_STATE_READY)
 	if goal != nil {
 		var reportErr error
-		if err := s.typePrompt(ctx, goal.text, goal, nil, s.promptBegins(ctx, goal, false, &reportErr)); err != nil {
+		if err := s.typeInitialGoal(ctx, goal.text, goal, s.promptBegins(ctx, goal, false, &reportErr)); err != nil {
 			s.endAgent(reasonOther)
 			return actionFailed, nil
 		}

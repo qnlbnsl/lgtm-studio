@@ -3,6 +3,7 @@ package runner
 import (
 	"testing"
 
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/screen"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
@@ -68,5 +69,23 @@ func TestNativeOwnerTurnHoldsTheKeepersPrompt(t *testing.T) {
 	last := f.events[len(f.events)-1].GetTurnEnded()
 	if last.GetTurn() != 7 || last.GetOutcome() != linkv1.TurnOutcome_TURN_OUTCOME_CANCELLED {
 		t.Fatalf("The waiting prompt ended as %v, want the cancelled turn 7.", last)
+	}
+}
+
+// TestNativeScreenLeavesTheOwnersTurnAndItsQueuedPrompt checks the screen's end of a turn beside a
+// turn that the owner typed: a screen that returns to the editor after the owner's Escape ends
+// the working state and no turn, because the transcript names the end of an owner's turn. The
+// prompt that waits behind it was never typed, so the screen holds no record of it to erase.
+func TestNativeScreenLeavesTheOwnersTurnAndItsQueuedPrompt(t *testing.T) {
+	owner := &nativeTurn{t: newRunnerTurn(0), text: "The owner typed this.", submitted: true}
+	waiting := &nativeTurn{t: newRunnerTurn(7), text: "The server's prompt.", displaced: true}
+	s := nativeSession{turn: owner, queued: waiting, screenState: nativeScreenState{hook: nativeWorking}}
+	s.trackNativeScreenLocked(screen.Working, 0)
+	if ended := s.trackNativeScreenLocked(screen.Idle, 3); ended != nil || s.turn != owner || s.queued != waiting {
+		t.Fatalf("The screen ended %p, the open turn is %p and the waiting prompt %p.", ended, s.turn, s.queued)
+	}
+	if s.screenState.hook != nativeIdle || s.screenState.typed.turn != nil || s.screenState.restore.turn != nil {
+		t.Fatalf("The hook state is %s with the typed record %+v and the restored record %+v, want idle without a record.",
+			s.screenState.hook, s.screenState.typed, s.screenState.restore)
 	}
 }
