@@ -175,7 +175,7 @@ export async function trackRepository(scope: SessionScope, link: string): Promis
   return reply.repository;
 }
 
-/** Removes a tracked repository that has no folder and no project. */
+/** Removes a tracked repository. A project that is not archived, or a preview, terminal or run that has not ended, refuses it. */
 export async function untrackRepository(scope: SessionScope, repositoryId: string): Promise<void> {
   await keyedCall(scope, 'untrack:' + repositoryId, (options) => scope.clients.projects.untrackRepository({ repositoryId }, options));
   if (scope.isCurrent()) update((s) => { s.repos = s.repos.filter((r) => r.id !== repositoryId); });

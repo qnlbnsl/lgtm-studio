@@ -1358,7 +1358,8 @@ function RealRepoSetup({ s, repo: r }: { s: State; repo: Repo }) {
   const state = cloning ? tx('service.repo_setup.cloning_on_name', { name: onName })
     : setup?.state === 'failed' ? cloneFailure(setup.failure, r.name, onName) : tx('service.repo_setup.tracked_on_no_machine');
   const folderOn = cloning ? on : m;
-  const held = s.projects.some((p) => p.repo === r.id) || !!r.folderRecords?.length;
+  // An archived project does not keep a repository (issue 1537). The server names what else refuses the removal.
+  const held = s.projects.some((p) => p.repo === r.id && !p.archived);
   const why = feedback || (!agentMachines.some((x) => x.status === 'online') ? tx('repositories.tracking.no_online_machine')
     : m && m.status !== 'online' ? tx('repositories.page.machine_offline', { name: m.name })
     : m && scope && currentChoices(scope) && !description ? tx('repositories.page.no_signed_in_harness') : '');
