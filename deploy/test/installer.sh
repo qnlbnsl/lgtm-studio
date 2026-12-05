@@ -527,6 +527,7 @@ test_installs_linux_user_service() {
     check 'the unit file equals the template with the placeholders replaced' \
         unit_text_equals_template "$(default_state)" "$T/shims:$T/tools" "$(unit)"
     check 'the unit holds Restart=on-failure' grep -qxF 'Restart=on-failure' "$(unit)"
+    check 'the unit prevents a restart after an unsafe store exit' grep -qxF 'RestartPreventExitStatus=78' "$(unit)"
     check 'the unit holds RestartSec=5' grep -qxF 'RestartSec=5' "$(unit)"
     check 'the unit holds StartLimitIntervalSec=0' grep -qxF 'StartLimitIntervalSec=0' "$(unit)"
     check 'the unit holds KillMode=process, so a stop keeps the keepers' grep -qxF 'KillMode=process' "$(unit)"
@@ -1256,7 +1257,7 @@ test_unit_template_lines() {
     local expected=$WORK/expected-template.service
     printf '%s\n' '[Unit]' 'Description=LGTM Studio client' 'StartLimitIntervalSec=0' '' '[Service]' \
         'Type=exec' 'ExecStart=@LGTM_CLIENT_BIN@ run' 'Environment=LGTM_CLIENT_STATE_DIR=@LGTM_CLIENT_STATE_DIR@' \
-        'Environment=PATH=@LGTM_CLIENT_PATH@' 'Restart=on-failure' 'RestartSec=5' 'TimeoutStopSec=10' \
+        'Environment=PATH=@LGTM_CLIENT_PATH@' 'Restart=on-failure' 'RestartPreventExitStatus=78' 'RestartSec=5' 'TimeoutStopSec=10' \
         '# A stop ends only the client. Each agent'"'"'s keeper lives on, and the next client attaches to it.' \
         'KillMode=process' '' '[Install]' 'WantedBy=default.target' >"$expected"
     check 'the unit template holds exactly the reviewed lines' cmp -s "$expected" "$template"

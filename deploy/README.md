@@ -500,6 +500,10 @@ that directory at `systemd/user/lgtm-client.service`. The installer ignores a
 relative value, as the Base Directory Specification of the X Desktop Group (XDG) asks.
 Read the client's output with `journalctl --user -u lgtm-client.service`.
 
+If the client refuses an unsafe `client.db`, it exits with status 78 and
+systemd leaves it stopped. Repair the file as described in the journal, then
+run `systemctl --user start lgtm-client.service`.
+
 The unit sets `KillMode=process`, so a stop or a restart of the service ends
 only the client. The agents' keepers keep running, and the next client
 attaches to them. Each keeper runs its agent's processes below it, and they

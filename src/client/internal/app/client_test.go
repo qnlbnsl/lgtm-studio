@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"errors"
+	"log/slog"
 	"math"
 	"net/http"
 	"net/http/httptest"
@@ -682,6 +683,17 @@ func TestAppRefusesUnsyncedIdentity(t *testing.T) {
 		t.Error("Run did not check the saved identity's durability and direct the owner to join")
 	}
 	p.checkRedaction(t, log.String(), appFile(t, state.PathsIn(opts.StateDir).Key))
+}
+
+func TestLinkExitStatusForUnsafeStore(t *testing.T) {
+	logger := slog.New(slog.DiscardHandler)
+	err := errors.Join(errors.New("runner shutdown failed"), link.ErrStoreUnsafe)
+	if got := linkExitStatus(link.RunStopped, err, logger); got != 78 {
+		t.Errorf("unsafe store returned %d, want 78", got)
+	}
+	if got := linkExitStatus(link.RunStopped, link.ErrStoreFailed, logger); got != 1 {
+		t.Errorf("retryable store failure returned %d, want 1", got)
+	}
 }
 
 func TestAppRunStoreStatus(t *testing.T) {
