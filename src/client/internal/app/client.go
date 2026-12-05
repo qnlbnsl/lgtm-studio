@@ -126,6 +126,9 @@ func Join(ctx context.Context, opts Options, address, token string) (result erro
 	return nil
 }
 
+// The systemd unit leaves the client stopped after this status.
+const unsafeStoreExitStatus = 78
+
 // Run connects a previously enrolled machine and returns its process status.
 func Run(ctx context.Context, opts Options) (status int) {
 	opts = withDefaults(opts)
@@ -140,7 +143,9 @@ func Run(ctx context.Context, opts Options) (status int) {
 	defer func() {
 		if err := folder.Close(); err != nil && outcome != link.RunRecoveryStop {
 			logger.Error("client_stop_failed", "message", "Could not close the client state folder.")
-			status = 1
+			if status != unsafeStoreExitStatus {
+				status = 1
+			}
 		}
 	}()
 
@@ -277,6 +282,13 @@ func Run(ctx context.Context, opts Options) (status int) {
 	go linkOptions.Isolation.RunLimits(limits)
 	outcome, err = runLink(ctx, linkOptions)
 	stopLimits()
+	return linkExitStatus(outcome, err, logger)
+}
+
+func linkExitStatus(outcome link.RunOutcome, err error, logger *slog.Logger) int {
+	if errors.Is(err, link.ErrStoreUnsafe) {
+		return unsafeStoreExitStatus
+	}
 	if err != nil {
 		return 1
 	}

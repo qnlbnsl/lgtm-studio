@@ -50,7 +50,7 @@ export async function serveRepositoryRemount() {
       envDir: false,
       root: scratch,
       define: { 'import.meta.env.VITE_LGTM_SERVER': JSON.stringify('') },
-      resolve: { alias: { '@mock': fileURLToPath(new URL('../../../../design/mock', import.meta.url)) } },
+      publicDir: fileURLToPath(new URL('../../assets/public', import.meta.url)),
       build: { outDir },
       logLevel: 'error',
     });

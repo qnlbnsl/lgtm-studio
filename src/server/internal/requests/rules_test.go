@@ -205,7 +205,7 @@ func TestCutCommandHasNoRule(t *testing.T) {
 	kept = kept[:8192]
 	asked := func(cut bool) subject {
 		return permissionSubject(&linkv1.PermissionAsked{
-			Action: linkv1.RequestAction_REQUEST_ACTION_EXECUTE, Subject: &linkv1.PermissionAsked_Command{Command: kept}, Cut: cut,
+			Action: linkv1.RequestAction_REQUEST_ACTION_EXECUTE, Subject: &linkv1.PermissionAsked_Command{Command: kept}, Cut: cut, SubjectCut: cut,
 		}, folder)
 	}
 	prefix := rule{allow: true, action: linkv1.RequestAction_REQUEST_ACTION_EXECUTE, kind: matchCommandPrefix, text: "go test"}

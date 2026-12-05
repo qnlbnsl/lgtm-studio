@@ -44,7 +44,7 @@ func (s *Service) SettleCommand(ctx context.Context, tx *store.Tx, settlement li
 		turn = steer.GetItem()
 	case command.GetStopAgent() != nil:
 		stop := command.GetStopAgent()
-		if err := s.settleHandoffStop(ctx, tx, machineID, stop.GetAgentId(), stop.GetStartId(), command.GetId()); err != nil {
+		if err := s.settleChangeStop(ctx, tx, settlement, stop.GetAgentId(), stop.GetStartId()); err != nil {
 			return err
 		}
 		return s.retireStopCommand(ctx, tx, machineID, stop.GetAgentId(), stop.GetStartId(), command.GetId())
@@ -155,15 +155,13 @@ func (s *Service) failSettledLead(ctx context.Context, tx *store.Tx, machineID s
 }
 
 func (s *Service) failHeldLead(ctx context.Context, tx *store.Tx, machineID, agentID, startID, reason string, beforeStart, held bool, turn int64) error {
-	c, err := readAgentControl(ctx, tx, agentID)
+	c, err := readModeState(ctx, tx, agentID)
 	if err != nil {
 		return err
 	}
-	if c.replacement {
-		if err := failHandoff(ctx, tx, agentID, c); err != nil {
-			return err
-		}
-		return s.stopForHandoff(ctx, tx, machineID, agentID, startID, c)
+	if c.changing() && c.replacement {
+		// The start of a change stops, and its release fails the change (rule 6).
+		return s.stopForChange(ctx, tx, machineID, agentID, startID, c)
 	}
 	if err := s.finishLeadState(ctx, tx, agentID, "failed", reason, beforeStart, held, turn,
 		webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_FAILED, ""); err != nil || !held {

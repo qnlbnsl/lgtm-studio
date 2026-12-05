@@ -39,7 +39,7 @@ const (
 	createHarness       = "This harness cannot start a lead yet."
 	createChoice        = "The selected agent choice is not available on this machine."
 	createGoal          = "  Review\tthe\nchosen  checkout before writing anything.  "
-	createName          = "Review the chosen checkout before writing"
+	createName          = "Review the chosen checkout before writing anything"
 )
 
 type createProjectFixture struct {

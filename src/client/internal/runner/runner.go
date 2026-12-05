@@ -261,6 +261,9 @@ type lead struct {
 	native *nativeSession
 	fence  uint64
 	fenced []*lead
+	// keepCheckout says that the start's release keeps its worktree as it is, because a change of
+	// run mode stopped it (native_close.go). Runner.mu guards it.
+	keepCheckout bool
 }
 
 type releaseEvidence struct {
@@ -398,6 +401,8 @@ func (r *Runner) Admit(cmd *linkv1.Command, canStart func() bool) (func(context.
 		return r.admitSetChoices(cmd.GetSetChoices(), canStart)
 	case *linkv1.Command_Compact:
 		return r.admitCompact(cmd.GetCompact(), canStart)
+	case *linkv1.Command_CloseWhenIdle:
+		return r.admitCloseWhenIdle(cmd.GetCloseWhenIdle(), canStart)
 	default:
 		return nil, errRunnerCommand
 	}
@@ -423,6 +428,8 @@ func validKeptCommand(cmd *linkv1.Command) bool {
 		return validChoices(action.SetChoices)
 	case *linkv1.Command_Compact:
 		return validCompact(action.Compact)
+	case *linkv1.Command_CloseWhenIdle:
+		return validTarget(action.CloseWhenIdle.GetAgentId(), action.CloseWhenIdle.GetStartId())
 	}
 	return false
 }
@@ -763,9 +770,11 @@ func (r *Runner) prepareStart(ctx context.Context, l *lead, request *linkv1.Star
 	l.record.CheckoutPath = checkout.Path
 	l.record.Device, l.record.Inode = uint64(stat.Dev), stat.Ino
 	l.record.Unborn = checkout.Unborn
+	l.record.GitIdentity = checkout.GitIdentity()
 	l.record.Phase = guardPendingLaunch
 	// A restart of the machine before any process of the start names itself is proved by the boot.
 	l.record.PendingBoot, _ = nativeGuardBoot()
+	l.record.CheckoutBoot = l.record.PendingBoot
 	if r.saveJournal(l.record) != nil {
 		return reasonOther
 	}
@@ -1184,6 +1193,7 @@ func (r *Runner) sealRelease(l *lead, evidence *releaseEvidence) error {
 	r.mu.Lock()
 	process, session, latch, native := l.process, l.session, l.stopLatch, l.native
 	kept := l.keeper != nil || l.record.kept()
+	keepCheckout := l.keepCheckout
 	r.mu.Unlock()
 	// A keeper ends its agent and lets go of the lease before its proof can be read.
 	limit := acpCleanupLimit
@@ -1261,7 +1271,7 @@ func (r *Runner) sealRelease(l *lead, evidence *releaseEvidence) error {
 				evidence.ErrorMessage = saved.ErrorMessage
 				evidence.AdapterRefusal = saved.AdapterRefusal
 			}
-		} else if !evidence.Unheld && r.opts.keeperCheckout == nil {
+		} else if !evidence.Unheld && r.opts.keeperCheckout == nil && !keepCheckout {
 			// The group is gone, and the start's claim lasts until its report is numbered, so no
 			// other start can claim the folder during the removal.
 			path := record.CheckoutPath
@@ -1301,16 +1311,12 @@ func (r *Runner) firstCommit(ctx context.Context, record guardJournal, checkout 
 		return nil
 	}
 	if checkout == nil {
-		fd, err := unix.Open(record.CheckoutPath, unix.O_RDONLY|unix.O_CLOEXEC|unix.O_NOFOLLOW|unix.O_DIRECTORY, 0)
-		if err != nil {
+		// A client that restarted holds no checkout of the start, and requires the Git identity
+		// that the start saw (issue 1783).
+		if checkout = reopenCheckout(record); checkout == nil {
 			return nil
 		}
-		dir := os.NewFile(uintptr(fd), record.CheckoutPath)
-		defer dir.Close()
-		if !record.matchesDirectory(dir) {
-			return nil
-		}
-		checkout = &folders.Reserved{Dir: dir, Path: record.CheckoutPath, Unborn: true}
+		defer checkout.Dir.Close()
 	}
 	first := checkout.FirstCommitAtRelease(ctx)
 	if first == nil || r.opts.Refresh != nil && r.opts.Refresh() != nil {

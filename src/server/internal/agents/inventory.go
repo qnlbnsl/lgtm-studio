@@ -34,7 +34,7 @@ func (s *Service) AgentStartsApplied(ctx context.Context, tx *store.Tx, machineI
 	if err := s.queueApprovedStops(ctx, tx, machineID); err != nil {
 		return err
 	}
-	if err := s.resumeClosedHandoffs(ctx, tx, machineID); err != nil {
+	if err := s.resumeClosedChanges(ctx, tx, machineID); err != nil {
 		return err
 	}
 	// Every report of the client's recovery has applied before its inventory, so each agent that a
@@ -116,22 +116,19 @@ ORDER BY id`, machineID)
 					return err
 				}
 			}
-			c, err := readAgentControl(ctx, tx, lead.AgentID)
+			c, err := readModeState(ctx, tx, lead.AgentID)
 			if err != nil {
 				return err
 			}
-			switch c.control {
-			case controlTakingOver, controlGivingBack, controlTakeOverFailed, controlGiveBackFailed:
+			if c.changing() {
 				intent, err := readStopIntent(ctx, tx, machineID, lead.AgentID, lead.StartID)
 				if err != nil {
 					return err
 				}
 				if intent == nil && lead.HoldsFolder {
-					// Inventory lost the writer. Preserve the handoff and require its exact cleanup report.
-					if err := failHandoff(ctx, tx, lead.AgentID, c); err != nil {
-						return err
-					}
-					if err := s.stopForHandoff(ctx, tx, machineID, lead.AgentID, lead.StartID, c); err != nil {
+					// Inventory lost the writer. The change requires its exact cleanup report, which
+					// opens the next start or fails the change.
+					if err := s.stopForChange(ctx, tx, machineID, lead.AgentID, lead.StartID, c); err != nil {
 						return err
 					}
 					continue

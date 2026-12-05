@@ -12,12 +12,15 @@ import (
 type CommandKind string
 
 const (
-	CommandLookAtFolder    CommandKind = "look_at_folder"
-	CommandStartAgent      CommandKind = "start_agent"
-	CommandPrompt          CommandKind = "prompt"
-	CommandSteer           CommandKind = "steer"
-	CommandCancelTurn      CommandKind = "cancel_turn"
-	CommandStopAgent       CommandKind = "stop_agent"
+	CommandLookAtFolder CommandKind = "look_at_folder"
+	CommandStartAgent   CommandKind = "start_agent"
+	CommandPrompt       CommandKind = "prompt"
+	CommandSteer        CommandKind = "steer"
+	CommandCancelTurn   CommandKind = "cancel_turn"
+	CommandStopAgent    CommandKind = "stop_agent"
+	// CommandCloseWhenIdle closes an interactive program at its next idle moment. The interactive
+	// parity design, rule 4.
+	CommandCloseWhenIdle   CommandKind = "close_when_idle"
 	CommandDescribeHarness CommandKind = "describe_harness"
 	CommandMakeRepository  CommandKind = "make_repository"
 	// CommandAnswerRequest answers a request that an agent waits on. Stage 1, part 2.
@@ -53,8 +56,10 @@ const (
 type ReportKind string
 
 const (
-	ReportFolderSeen       ReportKind = "folder_seen"
-	ReportAgentTerminal    ReportKind = "agent_terminal"
+	ReportFolderSeen    ReportKind = "folder_seen"
+	ReportAgentTerminal ReportKind = "agent_terminal"
+	// ReportAgentIdleClose is the keeper's answer to CloseWhenIdle. The interactive parity design.
+	ReportAgentIdleClose   ReportKind = "agent_idle_close"
 	ReportAgentStarted     ReportKind = "agent_started"
 	ReportAgentStartFailed ReportKind = "agent_start_failed"
 	ReportThreadOutput     ReportKind = "thread_output"

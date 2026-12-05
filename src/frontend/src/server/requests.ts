@@ -397,7 +397,8 @@ export function requestActionFailure(error: unknown): string {
 }
 
 /** Who answered a closed request, for the screens of part 2. */
-export function answeredBy(record: RequestRecord): 'owner' | 'rule' | 'level' | undefined {
+export function answeredBy(record: RequestRecord): 'owner' | 'rule' | 'level' | 'lead' | undefined {
   const by = record.answer?.by;
-  return by === RequestAnswerer.OWNER ? 'owner' : by === RequestAnswerer.RULE ? 'rule' : by === RequestAnswerer.LEVEL ? 'level' : undefined;
+  return by === RequestAnswerer.OWNER ? 'owner' : by === RequestAnswerer.RULE ? 'rule' : by === RequestAnswerer.LEVEL ? 'level'
+    : by === RequestAnswerer.LEAD ? 'lead' : undefined;
 }

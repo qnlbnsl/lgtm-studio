@@ -48,8 +48,12 @@ message lgtm.v1.Agent
   29 requested_effort_id string optional
   30 context lgtm.v1.ContextUse
   31 run_mode lgtm.v1.RunMode
-  32 control lgtm.v1.AgentControl
-  33 control_revision uint64
+  34 run_mode_change lgtm.v1.RunModeChangeState
+  35 run_mode_change_cause string optional
+  reserved 32-32
+  reserved 33-33
+  reserved control
+  reserved control_revision
 enum lgtm.v1.AgentRole
   0 AGENT_ROLE_UNSPECIFIED
   1 AGENT_ROLE_PROJECT_LEAD
@@ -314,27 +318,16 @@ enum lgtm.v1.AttachmentKind
   2 ATTACHMENT_KIND_FILE
 rpc lgtm.v1.AgentService.SetAgentChoices lgtm.v1.SetAgentChoicesRequest lgtm.v1.SetAgentChoicesResponse
 rpc lgtm.v1.AgentService.CompactAgent lgtm.v1.CompactAgentRequest lgtm.v1.CompactAgentResponse
-rpc lgtm.v1.AgentService.TakeOverAgent lgtm.v1.TakeOverAgentRequest lgtm.v1.TakeOverAgentResponse
-rpc lgtm.v1.AgentService.GiveBackAgent lgtm.v1.GiveBackAgentRequest lgtm.v1.GiveBackAgentResponse
-message lgtm.v1.TakeOverAgentRequest
+rpc lgtm.v1.AgentService.ChangeAgentRunMode lgtm.v1.ChangeAgentRunModeRequest lgtm.v1.ChangeAgentRunModeResponse
+message lgtm.v1.ChangeAgentRunModeRequest
   1 agent_id string
-  2 control_revision uint64
-message lgtm.v1.TakeOverAgentResponse
-  1 control_revision uint64
-message lgtm.v1.GiveBackAgentRequest
-  1 agent_id string
-  2 control_revision uint64
-  3 run_mode lgtm.v1.RunMode
-message lgtm.v1.GiveBackAgentResponse
-  1 control_revision uint64
-enum lgtm.v1.AgentControl
-  0 AGENT_CONTROL_UNSPECIFIED
-  1 AGENT_CONTROL_AGENT
-  2 AGENT_CONTROL_TAKING_OVER
-  3 AGENT_CONTROL_OWNER
-  4 AGENT_CONTROL_GIVING_BACK
-  5 AGENT_CONTROL_TAKE_OVER_FAILED
-  6 AGENT_CONTROL_GIVE_BACK_FAILED
+  2 run_mode lgtm.v1.RunMode
+message lgtm.v1.ChangeAgentRunModeResponse
+enum lgtm.v1.RunModeChangeState
+  0 RUN_MODE_CHANGE_STATE_UNSPECIFIED
+  1 RUN_MODE_CHANGE_STATE_NONE
+  2 RUN_MODE_CHANGE_STATE_CHANGING
+  3 RUN_MODE_CHANGE_STATE_FAILED
 enum lgtm.v1.InteractiveSupport
   0 INTERACTIVE_SUPPORT_UNSPECIFIED
   1 INTERACTIVE_SUPPORT_AVAILABLE
@@ -353,5 +346,4 @@ connect AgentServiceGetToolOutputProcedure /lgtm.v1.AgentService/GetToolOutput
 connect AgentServiceSetAgentLevelProcedure /lgtm.v1.AgentService/SetAgentLevel
 connect AgentServiceSetAgentChoicesProcedure /lgtm.v1.AgentService/SetAgentChoices
 connect AgentServiceCompactAgentProcedure /lgtm.v1.AgentService/CompactAgent
-connect AgentServiceTakeOverAgentProcedure /lgtm.v1.AgentService/TakeOverAgent
-connect AgentServiceGiveBackAgentProcedure /lgtm.v1.AgentService/GiveBackAgent
+connect AgentServiceChangeAgentRunModeProcedure /lgtm.v1.AgentService/ChangeAgentRunMode

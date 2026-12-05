@@ -2,6 +2,7 @@ package agents
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -67,31 +68,41 @@ func TestWaitNoticeSchedule(t *testing.T) {
 	}
 }
 
-// fakeWaits stands in for the Requests part: the open requests of each agent.
+// fakeWaits stands in for the Requests part: the open requests of each agent, oldest first.
 type fakeWaits struct {
 	mu    sync.Mutex
-	waits map[string]RequestWait
+	waits map[string][]RequestWait
 }
 
+// set makes wait the agent's one open request, or closes its requests when wait is nil.
 func (w *fakeWaits) set(agentID string, wait *RequestWait) {
+	if wait == nil {
+		w.setAll(agentID)
+		return
+	}
+	w.setAll(agentID, *wait)
+}
+
+// setAll makes open the agent's open requests.
+func (w *fakeWaits) setAll(agentID string, open ...RequestWait) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	if wait == nil {
+	if len(open) == 0 {
 		delete(w.waits, agentID)
 		return
 	}
-	w.waits[agentID] = *wait
+	w.waits[agentID] = open
 }
 
 func (w *fakeWaits) hooks() RequestHooks {
 	return RequestHooks{
-		Waits: func(_ context.Context, _ machines.Querier, ids []string) (map[string]RequestWait, error) {
+		Waits: func(_ context.Context, _ machines.Querier, ids []string) (map[string][]RequestWait, error) {
 			w.mu.Lock()
 			defer w.mu.Unlock()
-			found := map[string]RequestWait{}
+			found := map[string][]RequestWait{}
 			for _, id := range ids {
-				if wait, ok := w.waits[id]; ok {
-					found[id] = wait
+				if open, ok := w.waits[id]; ok {
+					found[id] = slices.Clone(open)
 				}
 			}
 			return found, nil
@@ -125,7 +136,7 @@ func (n *waitNotices) take() []WorkerChange {
 func waitingFixture(t *testing.T) (*workersFixture, *fakeWaits, *waitNotices, [2]reportLead) {
 	t.Helper()
 	f := newWorkersFixture(t, 4)
-	waits := &fakeWaits{waits: map[string]RequestWait{}}
+	waits := &fakeWaits{waits: map[string][]RequestWait{}}
 	f.service.RegisterRequestHooks(waits.hooks())
 	notices := new(waitNotices)
 	f.service.RegisterWorkerChanges(func(_ context.Context, _ *store.Tx, change WorkerChange) error {
@@ -166,23 +177,29 @@ func (f *workersFixture) listWorkers(t *testing.T) map[string]Worker {
 }
 
 // TestWorkerWaitShowsInList checks that list_workers and read_worker carry a working worker's
-// oldest open request, screened, with the owner as the one who must answer, and nothing for a
-// worker that does not wait.
+// oldest open request, screened, and each of its open requests with who may answer it, and
+// nothing for a worker that does not wait.
 func TestWorkerWaitShowsInList(t *testing.T) {
 	f, waits, _, workers := waitingFixture(t)
 	asked := storetest.Scalar[time.Time](t, f.observer, "SELECT clock_timestamp()")
-	waits.set(workers[0].agent, &RequestWait{Action: linkv1.RequestAction_REQUEST_ACTION_EXECUTE,
-		Text: "make release\nsecond line", AskedAt: asked, Open: 2})
+	lead := linkv1.WorkerWaitAnswerer_WORKER_WAIT_ANSWERER_LEAD
+	waits.setAll(workers[0].agent,
+		RequestWait{ID: "r1", Action: linkv1.RequestAction_REQUEST_ACTION_EXECUTE, Text: "make release\nsecond line", AskedAt: asked},
+		RequestWait{ID: "r2", Action: linkv1.RequestAction_REQUEST_ACTION_EDIT, Text: "Edit main.go", AskedAt: asked.Add(time.Second), Answerer: lead})
 
 	listed := f.listWorkers(t)
 	wait := listed[workers[0].agent].Wait
 	if wait == nil {
 		t.Fatal("The waiting worker is listed without its wait.")
 	}
-	want := RequestWait{Action: linkv1.RequestAction_REQUEST_ACTION_EXECUTE, Text: "make release", AskedAt: asked, Open: 2,
+	want := RequestWait{ID: "r1", Action: linkv1.RequestAction_REQUEST_ACTION_EXECUTE, Text: "make release", AskedAt: asked, Open: 2,
 		Answerer: linkv1.WorkerWaitAnswerer_WORKER_WAIT_ANSWERER_OWNER}
 	if *wait != want {
 		t.Fatalf("The wait is %+v, want %+v.", *wait, want)
+	}
+	if open := listed[workers[0].agent].Requests; len(open) != 2 || open[0] != want || open[1].ID != "r2" ||
+		open[1].Answerer != lead || open[1].Open != 2 {
+		t.Fatalf("The open requests are %+v, want both with their answerers.", open)
 	}
 	if listed[workers[1].agent].Wait != nil {
 		t.Fatal("A worker without an open request is listed as waiting.")
@@ -206,8 +223,9 @@ func TestWaitNoticesBatchAndRepeat(t *testing.T) {
 	f, waits, notices, workers := waitingFixture(t)
 	lead := f.leadReport
 	now := storetest.Scalar[time.Time](t, f.observer, "SELECT clock_timestamp()")
-	waits.set(workers[0].agent, &RequestWait{Action: linkv1.RequestAction_REQUEST_ACTION_EXECUTE, Text: "make release", AskedAt: now, Open: 1})
-	waits.set(workers[1].agent, &RequestWait{Question: true, Text: "Which branch?", AskedAt: now.Add(30 * time.Second), Open: 1})
+	lead2 := linkv1.WorkerWaitAnswerer_WORKER_WAIT_ANSWERER_LEAD
+	waits.set(workers[0].agent, &RequestWait{Action: linkv1.RequestAction_REQUEST_ACTION_EXECUTE, Text: "make release", AskedAt: now, Answerer: lead2})
+	waits.set(workers[1].agent, &RequestWait{Action: linkv1.RequestAction_REQUEST_ACTION_READ, Text: "Read notes.md", AskedAt: now.Add(30 * time.Second), Answerer: lead2})
 	told := func() int64 {
 		return storetest.Scalar[int64](t, f.observer, "SELECT count(*) FROM lead_wait_notices WHERE lead_id = $1", lead.agent)
 	}
@@ -232,8 +250,8 @@ func TestWaitNoticesBatchAndRepeat(t *testing.T) {
 		strings.Join(names(change), ",") != workers[0].agent+","+workers[1].agent {
 		t.Fatalf("The notice is for %s about %v, want the lead about both workers.", change.LeadID, names(change))
 	}
-	if wait := got[0].Waiting.Workers[1]; !wait.Wait.Question || wait.Wait.Text != "Which branch?" || wait.Name == "" ||
-		wait.Wait.Answerer != linkv1.WorkerWaitAnswerer_WORKER_WAIT_ANSWERER_OWNER {
+	if wait := got[0].Waiting.Workers[1]; wait.Wait.Action != linkv1.RequestAction_REQUEST_ACTION_READ || wait.Wait.Text != "Read notes.md" ||
+		wait.Name == "" || wait.Wait.Answerer != lead2 {
 		t.Fatalf("The second waiting worker is %+v.", wait)
 	}
 
@@ -258,14 +276,14 @@ func TestWaitNoticesBatchAndRepeat(t *testing.T) {
 
 	// A wait answered within two minutes sends nothing, and a new wait starts its own run.
 	later := now.Add(41 * time.Minute)
-	waits.set(workers[0].agent, &RequestWait{Action: linkv1.RequestAction_REQUEST_ACTION_EDIT, Text: "edit", AskedAt: later, Open: 1})
+	waits.set(workers[0].agent, &RequestWait{Action: linkv1.RequestAction_REQUEST_ACTION_EDIT, Text: "edit", AskedAt: later, Answerer: lead2})
 	f.sweepAt(t, later.Add(time.Minute))
 	waits.set(workers[0].agent, nil)
 	f.sweepAt(t, later.Add(3*time.Minute))
 	if got := notices.take(); len(got) != 0 {
 		t.Fatalf("A wait answered within two minutes sent %d notices.", len(got))
 	}
-	waits.set(workers[1].agent, &RequestWait{Action: linkv1.RequestAction_REQUEST_ACTION_FETCH, AskedAt: later.Add(4 * time.Minute), Open: 1})
+	waits.set(workers[1].agent, &RequestWait{Action: linkv1.RequestAction_REQUEST_ACTION_FETCH, AskedAt: later.Add(4 * time.Minute), Answerer: lead2})
 	f.sweepAt(t, later.Add(5*time.Minute))
 	if got := notices.take(); len(got) != 0 {
 		t.Fatal("A new wait was told before its own two minutes.")
@@ -280,10 +298,107 @@ func TestWaitNoticesBatchAndRepeat(t *testing.T) {
 func TestWaitNoticesSkipEndedLead(t *testing.T) {
 	f, waits, notices, workers := waitingFixture(t)
 	now := storetest.Scalar[time.Time](t, f.observer, "SELECT clock_timestamp()")
-	waits.set(workers[0].agent, &RequestWait{Action: linkv1.RequestAction_REQUEST_ACTION_EXECUTE, AskedAt: now, Open: 1})
+	waits.set(workers[0].agent, &RequestWait{Action: linkv1.RequestAction_REQUEST_ACTION_EXECUTE, AskedAt: now,
+		Answerer: linkv1.WorkerWaitAnswerer_WORKER_WAIT_ANSWERER_LEAD})
 	storetest.Exec(t, f.observer, "UPDATE agents SET state = 'stopped' WHERE id = $1", f.leadReport.agent)
 	f.sweepAt(t, now.Add(3*time.Minute))
 	if got := notices.take(); len(got) != 0 {
 		t.Fatalf("A stopped lead got %d wait notices.", len(got))
+	}
+}
+
+// TestWaitNoticesOnlyForTheLeadsAnswers checks the owner's decision of 2026-12-04 that a lead gets
+// a notice only for a request that it can answer itself: a worker whose requests only the owner
+// can answer sends no notice, and a worker with both kinds is told by the oldest that the lead can
+// answer, with their count and from when that request was asked.
+func TestWaitNoticesOnlyForTheLeadsAnswers(t *testing.T) {
+	f, waits, notices, workers := waitingFixture(t)
+	now := storetest.Scalar[time.Time](t, f.observer, "SELECT clock_timestamp()")
+	lead := linkv1.WorkerWaitAnswerer_WORKER_WAIT_ANSWERER_LEAD
+	owner := linkv1.WorkerWaitAnswerer_WORKER_WAIT_ANSWERER_OWNER
+	waits.set(workers[0].agent, &RequestWait{ID: "o1", Action: linkv1.RequestAction_REQUEST_ACTION_EXECUTE, AskedAt: now, Answerer: owner})
+	waits.set(workers[1].agent, &RequestWait{ID: "q1", Question: true, Text: "Which branch?", AskedAt: now})
+	f.sweepAt(t, now.Add(30*time.Minute))
+	if got := notices.take(); len(got) != 0 {
+		t.Fatalf("Requests that only the owner can answer sent the lead %d notices.", len(got))
+	}
+
+	waits.setAll(workers[0].agent,
+		RequestWait{ID: "o1", Action: linkv1.RequestAction_REQUEST_ACTION_EXECUTE, AskedAt: now, Answerer: owner},
+		RequestWait{ID: "l1", Action: linkv1.RequestAction_REQUEST_ACTION_EDIT, Text: "Edit main.go", AskedAt: now.Add(31 * time.Minute), Answerer: lead},
+		RequestWait{ID: "l2", Action: linkv1.RequestAction_REQUEST_ACTION_READ, AskedAt: now.Add(32 * time.Minute), Answerer: lead})
+	f.sweepAt(t, now.Add(32*time.Minute))
+	if got := notices.take(); len(got) != 0 {
+		t.Fatal("A request of the lead was told before its own two minutes, counted from an older request of the owner.")
+	}
+	f.sweepAt(t, now.Add(33*time.Minute))
+	got := notices.take()
+	if len(got) != 1 || len(got[0].Waiting.Workers) != 1 {
+		t.Fatalf("The sweep passed %d notices, want 1 about one worker.", len(got))
+	}
+	if told := got[0].Waiting.Workers[0]; told.ID != workers[0].agent || told.Wait.ID != "l1" || told.Wait.Open != 2 || told.Wait.Answerer != lead {
+		t.Fatalf("The notice names %+v, want the first request that the lead can answer, of 2.", told)
+	}
+}
+
+// TestWaitNoticeIsNotSentStale checks review finding 6 of issue 1904: a wait notice that the lead
+// cannot receive when the sweep makes it is not kept with its text. The sweep tells the lead again
+// once it can receive a notice, from the waits as they are then, and tells it nothing when no
+// request that it may answer still waits.
+func TestWaitNoticeIsNotSentStale(t *testing.T) {
+	f, waits, _, workers := waitingFixture(t)
+	lead := f.leadReport
+	f.service.RegisterWorkerChanges(func(ctx context.Context, tx *store.Tx, change WorkerChange) error {
+		if change.Kind != WorkerWaiting {
+			return nil
+		}
+		var ids []string
+		for _, worker := range change.Waiting.Workers {
+			ids = append(ids, worker.Wait.ID)
+		}
+		return f.service.SendNotice(ctx, tx, change.MachineID, change.LeadID, change.WorkerID, "notice: waits "+strings.Join(ids, ","))
+	})
+	now := storetest.Scalar[time.Time](t, f.observer, "SELECT clock_timestamp()")
+	answerer := linkv1.WorkerWaitAnswerer_WORKER_WAIT_ANSWERER_LEAD
+	told := func() []string {
+		return storetest.Rows[string](t, f.observer, `
+SELECT text FROM thread_items WHERE agent_id = $1 AND origin = 'notice' AND text LIKE 'notice: waits%' ORDER BY number`, lead.agent)
+	}
+	// A lead whose run mode is changing cannot receive a notice.
+	busy := func(on bool) {
+		if on {
+			storetest.Exec(t, f.observer, "UPDATE agents SET handoff_mode = 2 WHERE id = $1", lead.agent)
+			return
+		}
+		storetest.Exec(t, f.observer, "UPDATE agents SET handoff_mode = NULL WHERE id = $1", lead.agent)
+	}
+
+	// The lead cannot receive a notice when the edit's notice is due.
+	waits.set(workers[0].agent, &RequestWait{ID: "e1", Action: linkv1.RequestAction_REQUEST_ACTION_EDIT, AskedAt: now, Answerer: answerer})
+	busy(true)
+	f.sweepAt(t, now.Add(2*time.Minute))
+	if queued := storetest.Scalar[int64](t, f.observer, "SELECT count(*) FROM agent_waiting_notices WHERE lead_id = $1", lead.agent); queued != 0 {
+		t.Fatalf("The sweep kept %d wait notices for a lead that cannot receive them.", queued)
+	}
+	// The edit now waits for the owner, and the other worker asks something that the lead may answer.
+	waits.set(workers[0].agent, &RequestWait{ID: "e1", Action: linkv1.RequestAction_REQUEST_ACTION_EDIT, AskedAt: now,
+		Answerer: linkv1.WorkerWaitAnswerer_WORKER_WAIT_ANSWERER_OWNER})
+	waits.set(workers[1].agent, &RequestWait{ID: "r1", Action: linkv1.RequestAction_REQUEST_ACTION_READ, AskedAt: now.Add(10 * time.Second), Answerer: answerer})
+	busy(false)
+	f.sweepAt(t, now.Add(3*time.Minute))
+	if got := told(); len(got) != 1 || got[0] != "notice: waits r1" {
+		t.Fatalf("The lead was told %q, want the read alone.", got)
+	}
+
+	// A notice that waits while no request of the lead's remains is dropped.
+	waits.set(workers[0].agent, &RequestWait{ID: "e2", Action: linkv1.RequestAction_REQUEST_ACTION_EDIT, AskedAt: now.Add(20 * time.Minute), Answerer: answerer})
+	busy(true)
+	f.sweepAt(t, now.Add(23*time.Minute))
+	waits.set(workers[0].agent, nil)
+	waits.set(workers[1].agent, nil)
+	busy(false)
+	f.sweepAt(t, now.Add(24*time.Minute))
+	if got := told(); len(got) != 1 {
+		t.Fatalf("The lead was told %q after its requests closed.", got)
 	}
 }

@@ -243,7 +243,7 @@ const runOn = (page: Page) => dialog(page).getByRole('combobox', { name: 'Run on
 const name = (page: Page) => dialog(page).getByRole('textbox', { name: 'New repository name', ...exact });
 const submit = (page: Page) => dialog(page).getByRole('button', { name: 'Create project', ...exact });
 const close = (page: Page) => dialog(page).getByRole('button', { name: 'Close', ...exact });
-const pick = (page: Page, label: 'Model' | 'Effort') => dialog(page).getByRole('button', { name: label, ...exact });
+const pick = (page: Page, label: 'Model' | 'Effort') => dialog(page).getByRole('button', { name: new RegExp('\\(' + label + '\\)$') });
 const navigationCount = (page: Page) => page.evaluate((path) =>
   window.creationObservation.paths.filter((value) => value === path).length, projectRoute);
 
@@ -970,8 +970,8 @@ for (const [state, unavailableChoice] of [
     await visit(page, rig);
     const { peer } = rig;
     await openProject(page);
-    const subscription = dialog(page).getByRole('button', { name: 'Subscription', ...exact });
-    await expect(dialog(page).getByRole('button', { name: 'Harness', ...exact })).toHaveText('Claude Code');
+    const subscription = dialog(page).getByRole('button', { name: /\(Subscription\)$/ });
+    await expect(dialog(page).getByRole('button', { name: /\(Harness\)$/ })).toHaveText('Claude Code');
     await expect(subscription).toHaveCount(0);
     await publishChoice(page, peer, unavailableChoice);
     await expect(subscription).toHaveCount(0);
@@ -1499,8 +1499,8 @@ creationTest('real New project names Claude Code while harness choices reconnect
   rig.peer.harnesses.attempts[0]!.send(Code.Aborted);
   await expect.poll(() => rig.peer.harnesses.attempts.length).toBe(2);
   await render(page);
-  await expect(dialog(page).getByRole('button', { name: 'Harness', ...exact })).toHaveText('Claude Code');
-  await expect(dialog(page).getByRole('button', { name: 'Subscription', ...exact })).toHaveCount(0);
+  await expect(dialog(page).getByRole('button', { name: /\(Harness\)$/ })).toHaveText('Claude Code');
+  await expect(dialog(page).getByRole('button', { name: /\(Subscription\)$/ })).toHaveCount(0);
 });
 
 creationTest('real New project leaves Goal and repository name without examples', async ({ page, rig }) => {
@@ -1517,8 +1517,8 @@ test('sample New project names the selected harness and account and leaves both 
     await page.getByRole('button', { name: 'Use sample data', ...exact }).click();
     await expect(page.getByRole('navigation', { name: 'Where you are', ...exact })).toBeVisible();
     await openProject(page, { text: '' });
-    const harness = dialog(page).getByRole('button', { name: 'Harness', ...exact });
-    const subscription = dialog(page).getByRole('button', { name: 'Subscription', ...exact });
+    const harness = dialog(page).getByRole('button', { name: /\(Harness\)$/ });
+    const subscription = dialog(page).getByRole('button', { name: /\(Subscription\)$/ });
     await expect.soft(harness, 'Harness displays Claude Code.').toHaveText('Claude Code');
     await expect.soft(subscription, 'Subscription displays the selected Claude Code account.').toHaveText('Max');
 

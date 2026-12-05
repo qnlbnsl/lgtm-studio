@@ -233,7 +233,8 @@ func TestTestingPoolGatesTheBuildTree(t *testing.T) {
 	builderTurns := [][]sprintNineAction{{
 		nineWhere("builder-where"), call("finish_task", "refused"), nineWait("edit"),
 		nineWriteFile("tested.txt", "These are the tested changes.\n"),
-		testingRun("uncommitted", nil), call("finish_task", "wrong-tree"), call("finish_task", "accepted"),
+		testingRun("uncommitted", nil), call("finish_task", "wrong-tree"), call("finish_task", "not-head"),
+		call("finish_task", "accepted"),
 	}}
 	f.plan9 = func(id string, start *linkv1.StartAgent, again bool) sprintNineConfig {
 		config := f.scenario(id, start, again)
@@ -284,6 +285,18 @@ func TestTestingPoolGatesTheBuildTree(t *testing.T) {
 		run.GetRun().GetTreeId() != sprintSevenGit(t, where.Folder, "rev-parse", commit+"^{tree}") {
 		t.Fatalf("The run does not identify the uncommitted tree that became the new commit. Got %v.", run.GetRun())
 	}
+	// Issue 1173. A commit whose tree passed is refused once it is no longer the head of the
+	// worker's checkout, because the client names a tree only for the head.
+	if os.WriteFile(filepath.Join(where.Folder, "untested.txt"), []byte("This change was never tested.\n"), 0o600) != nil {
+		t.Fatal("Could not write the untested change.")
+	}
+	sprintNineCommit(t, where.Folder, "Commit an untested change on top")
+	finish("not-head", commit)
+	board.refusedWith(t, start, worker, "not-head", linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_TESTS_NOT_PASSED,
+		func(req *linkv1.CallToolRequest) bool {
+			return req.GetFinishTask().GetCommit() == commit
+		})
+	sprintSevenGit(t, where.Folder, "reset", "--quiet", "--hard", commit)
 	finish("accepted", commit)
 	if state := partThreeAText(board.succeeded(t, start, "accepted"), "state"); state != "review" {
 		t.Fatalf("The task with a passing tree entered %q. Want review.", state)

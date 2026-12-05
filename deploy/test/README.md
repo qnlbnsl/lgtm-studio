@@ -165,7 +165,7 @@ harness before it is frozen.
 
 | Item | Name or observation | Source |
 | --- | --- | --- |
-| Compose file | The script uses `deploy/compose.yaml` when `COMPOSE_FILE` is unset or empty. Otherwise, it uses the files in `COMPOSE_FILE`. C2 adds its temporary override after those files. | Stack web plan |
+| Compose file | The script uses `deploy/compose.yaml` when `COMPOSE_FILE` is unset or empty. Otherwise, it uses the files in `COMPOSE_FILE`. C2 adds its temporary override after those files. The launcher accepts only the shipped file, so C1 needs `COMPOSE_FILE` unset or set to the absolute path of `deploy/compose.yaml`. | Stack web plan |
 | Stack start command | The script runs the executable `deploy/up.sh`. | Assignment |
 | Compose services | The script uses `postgres`, `openbao`, `server`, and `web`. | Design |
 | Website addresses | The web server serves the website over Hypertext Transfer Protocol (HTTP) and Hypertext Transfer Protocol Secure (HTTPS) on loopback. The default HTTP address is `http://127.0.0.1:8787/`. The default HTTPS address is `https://127.0.0.1:8788/`. The [stack guide](../README.md#trust-the-local-root-certificate-once) explains how to trust the local root certificate for a browser check. | Design |

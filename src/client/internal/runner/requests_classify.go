@@ -292,7 +292,10 @@ func (s *acpSession) describePermission(p *acpPermission, call requestCall, leve
 		}
 		command, cut := s.requestDisplay(p.input.command, requestCommandLimit)
 		asked.Subject = &linkv1.PermissionAsked_Command{Command: command}
-		asked.Cut = asked.Cut || cut || p.input.commandCut
+		// A shortened command is not the whole subject, so no rule is tested against it. A
+		// shortened title or preview leaves the command whole.
+		asked.SubjectCut = cut || p.input.commandCut
+		asked.Cut = asked.Cut || asked.SubjectCut
 		// The folder is a key: a folder that holds a secret, or that was cut, is left out.
 		if folder := p.input.cwd; folder != "" && !p.input.cwdCut && utf8.ValidString(folder) && s.safeRequestKey(folder) {
 			asked.Folder = proto.String(folder)
@@ -310,11 +313,17 @@ func (s *acpSession) describePermission(p *acpPermission, call requestCall, leve
 			}
 		}
 		if host != "" && len(host) <= requestHostLimit {
-			host, _ = s.requestDisplay(host, requestHostLimit)
+			var cut bool
+			host, cut = s.requestDisplay(host, requestHostLimit)
 			asked.Subject = &linkv1.PermissionAsked_Host{Host: host}
+			asked.SubjectCut = cut
+			asked.Cut = asked.Cut || cut
 		}
 	case linkv1.RequestAction_REQUEST_ACTION_TOOL:
-		asked.Subject = &linkv1.PermissionAsked_Tool{Tool: s.requestTool(p, call, asked.Title)}
+		var tool *linkv1.RequestTool
+		tool, asked.SubjectCut = s.requestTool(p, call, asked.Title)
+		asked.Subject = &linkv1.PermissionAsked_Tool{Tool: tool}
+		asked.Cut = asked.Cut || asked.SubjectCut
 	case linkv1.RequestAction_REQUEST_ACTION_MODE:
 		held.mode = true
 		allows := false
@@ -442,8 +451,8 @@ func resolveRequestPath(base, path string) (string, bool) {
 // requestTool names the tool of a request. Claude Code marks a tool of a tool server with the
 // server's name and titles it "server: tool". On Codex a request names the call that it approves,
 // whose server and tool the turn's tool update named. A tool of the harness itself is named by its
-// title.
-func (s *acpSession) requestTool(p *acpPermission, call requestCall, title string) *linkv1.RequestTool {
+// title. It reports whether the server or the name was shortened.
+func (s *acpSession) requestTool(p *acpPermission, call requestCall, title string) (*linkv1.RequestTool, bool) {
 	server, name := p.server, ""
 	if p.mcpApproval {
 		server, name = call.server, call.tool
@@ -458,9 +467,10 @@ func (s *acpSession) requestTool(p *acpPermission, call requestCall, title strin
 		}
 	}
 	tool := &linkv1.RequestTool{}
-	tool.Server, _ = s.requestDisplay(server, requestToolLimit)
-	tool.Name, _ = s.requestDisplay(name, requestToolLimit)
-	return tool
+	var serverCut, nameCut bool
+	tool.Server, serverCut = s.requestDisplay(server, requestToolLimit)
+	tool.Name, nameCut = s.requestDisplay(name, requestToolLimit)
+	return tool, serverCut || nameCut
 }
 
 // requestDisplay masks a text for display and shortens it to the limit. It reports whether the

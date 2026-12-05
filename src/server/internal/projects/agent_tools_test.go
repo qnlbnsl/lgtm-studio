@@ -113,7 +113,7 @@ CREATE TABLE agents (id text PRIMARY KEY, project_id text NOT NULL, state text N
 	}); err != nil {
 		t.Fatalf("The repository agent's project did not start: %v", err)
 	}
-	if started.Name != "Import the customer data into the" || started.Branch != wantProjectBranch(started.Name, started.ProjectID) {
+	if started.Name != "Import the customer data into the new tables" || started.Branch != wantProjectBranch(started.Name, started.ProjectID) {
 		t.Errorf("The started project is named %q on %q, want its name from the goal and the server's branch.", started.Name, started.Branch)
 	}
 	if !observeCreateProject[bool](t, f, `

@@ -41,7 +41,7 @@ const label = (role: string) => role.split('-').map((s) => s[0]!.toUpperCase() +
 async function sample(tag: string, p: WorkflowParams): Promise<WorkflowReply | undefined> {
   const workspace = store.state;
   const scope = captureSession();
-  const defaultDefinition: WorkflowDefinition = await fetch(new URL('../../../../design/mock/workflows/build-loop.json', import.meta.url)).then((r) => { if (!r.ok) throw Error(t('workflows.sample.the_default_workflow_is_unavailable')); return r.json(); });
+  const defaultDefinition: WorkflowDefinition = await fetch(new URL('../../assets/build-loop.json', import.meta.url)).then((r) => { if (!r.ok) throw Error(t('workflows.sample.the_default_workflow_is_unavailable')); return r.json(); });
   if (store.state !== workspace || live.on || (scope && !scope.isCurrent())) throw Error(t('workflows.sample.the_workflow_is_unavailable'));
   const data: Record<string, WorkflowDefinition> = JSON.parse(localStorage.getItem(key) || '{}');
   const kept: Record<string, Kept> = JSON.parse(localStorage.getItem(historyKey) || '{}');

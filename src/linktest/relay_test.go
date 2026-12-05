@@ -175,6 +175,7 @@ type reportDelivery struct {
 	facts     bool
 	harnesses bool
 	folder    folderReport
+	terminal  *linkv1.AgentTerminalReport
 }
 
 type folderReport struct {
@@ -436,7 +437,7 @@ func (l *relayLeg) recordRequest(frame *linkv1.OpenRequest) (reportDelivery, not
 		l.trace.proofs++
 	case frame.GetEvent() != nil:
 		event := frame.GetEvent()
-		report = reportDelivery{facts: event.GetFacts() != nil, harnesses: event.GetHarnessesFound() != nil}
+		report = reportDelivery{facts: event.GetFacts() != nil, harnesses: event.GetHarnessesFound() != nil, terminal: event.GetAgentTerminal()}
 		if folder := event.GetFolderSeen(); folder != nil {
 			report.folder = folderReport{event.GetNumber(), folder.GetOperationId(), folder.GetCommandId()}
 		}

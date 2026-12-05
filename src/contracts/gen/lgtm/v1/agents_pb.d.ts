@@ -334,21 +334,20 @@ export declare type Agent = Message<"lgtm.v1.Agent"> & {
   runMode: RunMode;
 
   /**
-   * Who holds the agent's conversation. Unspecified reads as AGENT_CONTROL_AGENT. The
-   * interactive run mode slice.
+   * The state of a change of run_mode. Unspecified reads as RUN_MODE_CHANGE_STATE_NONE. The
+   * interactive parity design, rule 1.
    *
-   * @generated from field: lgtm.v1.AgentControl control = 32;
+   * @generated from field: lgtm.v1.RunModeChangeState run_mode_change = 34;
    */
-  control: AgentControl;
+  runModeChange: RunModeChangeState;
 
   /**
-   * The writer fence of the agent's conversation. It grows with each change of run_mode or
-   * control, and TakeOverAgent and GiveBackAgent name the revision that the page read. A failed
-   * handoff keeps the revision and the session. The interactive run mode slice.
+   * Why the last change of run_mode failed, at most 1,024 bytes. Present exactly when
+   * run_mode_change is RUN_MODE_CHANGE_STATE_FAILED.
    *
-   * @generated from field: uint64 control_revision = 33;
+   * @generated from field: optional string run_mode_change_cause = 35;
    */
-  controlRevision: bigint;
+  runModeChangeCause?: string | undefined;
 };
 
 /**
@@ -1595,12 +1594,12 @@ export declare type CompactAgentResponse = Message<"lgtm.v1.CompactAgentResponse
 export declare const CompactAgentResponseSchema: GenMessage<CompactAgentResponse>;
 
 /**
- * TakeOverAgentRequest names the agent whose conversation the owner takes over. The interactive
- * run mode slice.
+ * ChangeAgentRunModeRequest names an agent and the run mode that it changes to. The interactive
+ * parity design, rule 2.
  *
- * @generated from message lgtm.v1.TakeOverAgentRequest
+ * @generated from message lgtm.v1.ChangeAgentRunModeRequest
  */
-export declare type TakeOverAgentRequest = Message<"lgtm.v1.TakeOverAgentRequest"> & {
+export declare type ChangeAgentRunModeRequest = Message<"lgtm.v1.ChangeAgentRunModeRequest"> & {
   /**
    * The identifier of the agent.
    *
@@ -1609,165 +1608,76 @@ export declare type TakeOverAgentRequest = Message<"lgtm.v1.TakeOverAgentRequest
   agentId: string;
 
   /**
-   * The agent's control_revision that the page read.
+   * RUN_MODE_ACP or RUN_MODE_INTERACTIVE.
    *
-   * @generated from field: uint64 control_revision = 2;
-   */
-  controlRevision: bigint;
-};
-
-/**
- * Describes the message lgtm.v1.TakeOverAgentRequest.
- * Use `create(TakeOverAgentRequestSchema)` to create a new message.
- */
-export declare const TakeOverAgentRequestSchema: GenMessage<TakeOverAgentRequest>;
-
-/**
- * TakeOverAgentResponse is the receipt of a take-over. The agent watch and the terminal watch
- * carry its progress. The interactive run mode slice.
- *
- * @generated from message lgtm.v1.TakeOverAgentResponse
- */
-export declare type TakeOverAgentResponse = Message<"lgtm.v1.TakeOverAgentResponse"> & {
-  /**
-   * The agent's control_revision after the call.
-   *
-   * @generated from field: uint64 control_revision = 1;
-   */
-  controlRevision: bigint;
-};
-
-/**
- * Describes the message lgtm.v1.TakeOverAgentResponse.
- * Use `create(TakeOverAgentResponseSchema)` to create a new message.
- */
-export declare const TakeOverAgentResponseSchema: GenMessage<TakeOverAgentResponse>;
-
-/**
- * GiveBackAgentRequest names the agent that the owner gives back and the mode in which it goes
- * on. The interactive run mode slice.
- *
- * @generated from message lgtm.v1.GiveBackAgentRequest
- */
-export declare type GiveBackAgentRequest = Message<"lgtm.v1.GiveBackAgentRequest"> & {
-  /**
-   * The identifier of the agent.
-   *
-   * @generated from field: string agent_id = 1;
-   */
-  agentId: string;
-
-  /**
-   * The agent's control_revision that the page read.
-   *
-   * @generated from field: uint64 control_revision = 2;
-   */
-  controlRevision: bigint;
-
-  /**
-   * RUN_MODE_ACP to resume the agent through the ACP adapter, or RUN_MODE_INTERACTIVE to leave it
-   * in the harness's own program.
-   *
-   * @generated from field: lgtm.v1.RunMode run_mode = 3;
+   * @generated from field: lgtm.v1.RunMode run_mode = 2;
    */
   runMode: RunMode;
 };
 
 /**
- * Describes the message lgtm.v1.GiveBackAgentRequest.
- * Use `create(GiveBackAgentRequestSchema)` to create a new message.
+ * Describes the message lgtm.v1.ChangeAgentRunModeRequest.
+ * Use `create(ChangeAgentRunModeRequestSchema)` to create a new message.
  */
-export declare const GiveBackAgentRequestSchema: GenMessage<GiveBackAgentRequest>;
+export declare const ChangeAgentRunModeRequestSchema: GenMessage<ChangeAgentRunModeRequest>;
 
 /**
- * GiveBackAgentResponse is the receipt of a give-back. The agent watch carries its progress. The
- * interactive run mode slice.
+ * ChangeAgentRunModeResponse is the empty receipt of a change. The agent watch carries its
+ * progress.
  *
- * @generated from message lgtm.v1.GiveBackAgentResponse
+ * @generated from message lgtm.v1.ChangeAgentRunModeResponse
  */
-export declare type GiveBackAgentResponse = Message<"lgtm.v1.GiveBackAgentResponse"> & {
-  /**
-   * The agent's control_revision after the call.
-   *
-   * @generated from field: uint64 control_revision = 1;
-   */
-  controlRevision: bigint;
+export declare type ChangeAgentRunModeResponse = Message<"lgtm.v1.ChangeAgentRunModeResponse"> & {
 };
 
 /**
- * Describes the message lgtm.v1.GiveBackAgentResponse.
- * Use `create(GiveBackAgentResponseSchema)` to create a new message.
+ * Describes the message lgtm.v1.ChangeAgentRunModeResponse.
+ * Use `create(ChangeAgentRunModeResponseSchema)` to create a new message.
  */
-export declare const GiveBackAgentResponseSchema: GenMessage<GiveBackAgentResponse>;
+export declare const ChangeAgentRunModeResponseSchema: GenMessage<ChangeAgentRunModeResponse>;
 
 /**
- * AgentControl says who holds an agent's conversation. Exactly one writer holds a session at a
- * time: the ACP adapter, or the native program in a keeper. The interactive run mode slice.
+ * RunModeChangeState is the state of a change of an agent's run mode. The interactive parity
+ * design, rule 1.
  *
- * The transitions are these. AGENT takes TakeOverAgent to TAKING_OVER, which ends in OWNER or
- * TAKE_OVER_FAILED. OWNER takes GiveBackAgent to GIVING_BACK, which ends in AGENT or
- * GIVE_BACK_FAILED. A failed state keeps the last known session and writer, and accepts the
- * call that failed again. A stop or a failure of the agent ends every state.
+ * NONE takes ChangeAgentRunMode to CHANGING, which ends in NONE with the new run_mode, or in
+ * FAILED with the cause. FAILED keeps the earlier run_mode and accepts another change. A stop or
+ * a failure of the agent ends a change.
  *
- * @generated from enum lgtm.v1.AgentControl
+ * @generated from enum lgtm.v1.RunModeChangeState
  */
-export enum AgentControl {
+export enum RunModeChangeState {
   /**
-   * @generated from enum value: AGENT_CONTROL_UNSPECIFIED = 0;
+   * @generated from enum value: RUN_MODE_CHANGE_STATE_UNSPECIFIED = 0;
    */
   UNSPECIFIED = 0,
 
   /**
-   * The agent's own run holds the conversation: the ACP adapter in RUN_MODE_ACP, or the agent's
-   * keeper in RUN_MODE_INTERACTIVE. Pages watch an agent's terminal read-only.
+   * No change runs, and the last one, if any, finished.
    *
-   * @generated from enum value: AGENT_CONTROL_AGENT = 1;
+   * @generated from enum value: RUN_MODE_CHANGE_STATE_NONE = 1;
    */
-  AGENT = 1,
+  NONE = 1,
 
   /**
-   * The server cancelled the turn and moves the conversation to the native program. Messages
-   * wait.
+   * The earlier start closes, or the start in the requested mode begins. Messages wait.
    *
-   * @generated from enum value: AGENT_CONTROL_TAKING_OVER = 2;
+   * @generated from enum value: RUN_MODE_CHANGE_STATE_CHANGING = 2;
    */
-  TAKING_OVER = 2,
+  CHANGING = 2,
 
   /**
-   * The owner holds the conversation in the native program. Messages wait.
+   * The last change did not finish. The agent runs in its earlier mode.
    *
-   * @generated from enum value: AGENT_CONTROL_OWNER = 3;
+   * @generated from enum value: RUN_MODE_CHANGE_STATE_FAILED = 3;
    */
-  OWNER = 3,
-
-  /**
-   * The server waits for the program's work to end, then returns the conversation to the agent.
-   * No page holds the input. Messages wait.
-   *
-   * @generated from enum value: AGENT_CONTROL_GIVING_BACK = 4;
-   */
-  GIVING_BACK = 4,
-
-  /**
-   * The take-over did not finish. The writer that held the session before still holds it, or none
-   * does when it was already closed. Messages wait.
-   *
-   * @generated from enum value: AGENT_CONTROL_TAKE_OVER_FAILED = 5;
-   */
-  TAKE_OVER_FAILED = 5,
-
-  /**
-   * The give-back did not finish. The native program may still hold the session. Messages wait.
-   *
-   * @generated from enum value: AGENT_CONTROL_GIVE_BACK_FAILED = 6;
-   */
-  GIVE_BACK_FAILED = 6,
+  FAILED = 3,
 }
 
 /**
- * Describes the enum lgtm.v1.AgentControl.
+ * Describes the enum lgtm.v1.RunModeChangeState.
  */
-export declare const AgentControlSchema: GenEnum<AgentControl>;
+export declare const RunModeChangeStateSchema: GenEnum<RunModeChangeState>;
 
 /**
  * AgentRole describes what an agent does for a project.
@@ -2631,8 +2541,8 @@ export declare const ToolStatusSchema: GenEnum<ToolStatus>;
  * "The identifier, turn, or agent choice is invalid."
  * An unknown agent returns `not_found` with "The agent was not found."
  * The actions are SendMessage, CancelReply, StopAgent, ResumeAgent, SetAgentLevel and, from
- * stage 2, SetAgentChoices and CompactAgent, and from the interactive run mode slice
- * TakeOverAgent and GiveBackAgent.
+ * stage 2, SetAgentChoices and CompactAgent, and from the interactive parity design
+ * ChangeAgentRunMode.
  * ListThreadItems and GetToolOutput only read, and take no request key.
  * From sprint 7 every call works for a worker as it does for a lead.
  *
@@ -2688,9 +2598,10 @@ export declare const AgentService: GenService<{
    * From stage 1 a message may name up to 16 tasks of the agent's project, and from sprint B of
    * part 3 statements of the project's end result. The server adds a fixed block with each one's
    * label, title, state and holder, or number and text, to the delivered text.
-   * From the interactive run mode slice, a message to an agent whose control is not
-   * AGENT_CONTROL_AGENT waits, under the same limit of eight, and is delivered after the agent is
-   * given back.
+   * From the interactive parity design, a message reaches an interactive agent as it reaches an
+   * ACP agent. A message during a change of run mode returns `failed_precondition` with "The
+   * agent's run mode is changing."; a post or a notice waits and reaches the agent once it runs in
+   * its new mode or in its earlier one.
    *
    * @generated from rpc lgtm.v1.AgentService.SendMessage
    */
@@ -2826,51 +2737,34 @@ export declare const AgentService: GenService<{
     output: typeof CompactAgentResponseSchema;
   },
   /**
-   * TakeOverAgent requires Lgtm-Request-Key. It hands the agent's conversation to the owner in
-   * the harness's own program, on the same session. The interactive run mode slice.
-   * In RUN_MODE_ACP the server cancels the active turn, closes the ACP writer, and starts the
-   * native program resumed on the agent's session in a keeper, with the same sign-in, worktree and
-   * sandbox. In RUN_MODE_INTERACTIVE it only moves the input to the owner. Either way the control
-   * becomes AGENT_CONTROL_TAKING_OVER and then AGENT_CONTROL_OWNER, and the agent's terminal names
-   * it with Terminal.agent_id. The page that called takes the input with TakeOverTerminal.
-   * A fresh call checks in this order. An offline machine returns `unavailable` with
-   * "The machine is not connected." A stopped or failed agent returns `failed_precondition` with
-   * "The agent has ended." A machine whose HarnessChoice for the agent's harness is not
+   * ChangeAgentRunMode requires Lgtm-Request-Key. It changes the run mode of an agent on the same
+   * session, the same sign-in and the same checkout. The run mode is the type of the agent, and
+   * nobody holds its conversation. The interactive parity design, rules 1 to 8.
+   * From RUN_MODE_ACP to RUN_MODE_INTERACTIVE the server cancels the running turn, closes the ACP
+   * session, and starts the harness's own program resumed on the session. From
+   * RUN_MODE_INTERACTIVE to RUN_MODE_ACP the agent's keeper refuses further keys, waits until the
+   * program is idle, closes it, and the server starts the agent in the ACP mode on the session,
+   * idle and without a turn. Neither change removes the checkout. The writer fence grows with each
+   * start. The agent's run_mode_change is RUN_MODE_CHANGE_STATE_CHANGING until the new start runs.
+   * A change that fails leaves the agent in its earlier mode when that mode can run again, with
+   * RUN_MODE_CHANGE_STATE_FAILED and the cause; otherwise the agent fails with the cause.
+   * A fresh call checks in this order. A run_mode other than RUN_MODE_ACP or RUN_MODE_INTERACTIVE
+   * returns `invalid_argument` with "The identifier, turn, or agent choice is invalid." An offline
+   * machine returns `unavailable` with "The machine is not connected." A stopped or failed agent
+   * returns `failed_precondition` with "The agent has ended." An agent already in the requested
+   * mode, or already changing to it, returns without a change. An agent that changes to the other
+   * mode returns `failed_precondition` with "The agent's run mode is changing." A change to
+   * RUN_MODE_INTERACTIVE on a machine whose HarnessChoice for the agent's harness is not
    * INTERACTIVE_SUPPORT_AVAILABLE returns `failed_precondition` with
-   * "Interactive is not available on this machine." A control_revision that is not the agent's
-   * current one returns `failed_precondition` with "The agent changed." An agent already in
-   * AGENT_CONTROL_OWNER returns its current revision without a change. After
-   * AGENT_CONTROL_TAKE_OVER_FAILED or AGENT_CONTROL_GIVE_BACK_FAILED, a call with the current
-   * revision tries the take-over again.
+   * "Interactive is not available on this machine." An agent without a saved session returns
+   * `failed_precondition` with "The agent has no saved session."
    *
-   * @generated from rpc lgtm.v1.AgentService.TakeOverAgent
+   * @generated from rpc lgtm.v1.AgentService.ChangeAgentRunMode
    */
-  takeOverAgent: {
+  changeAgentRunMode: {
     methodKind: "unary";
-    input: typeof TakeOverAgentRequestSchema;
-    output: typeof TakeOverAgentResponseSchema;
-  },
-  /**
-   * GiveBackAgent requires Lgtm-Request-Key. It returns the conversation from the owner to the
-   * agent. The interactive run mode slice.
-   * The control becomes AGENT_CONTROL_GIVING_BACK, and no page holds the input. The server waits
-   * until the keeper reports the program idle. With RUN_MODE_ACP it then closes the native
-   * program and resumes the same session in the ACP adapter, idle and without a turn. With
-   * RUN_MODE_INTERACTIVE the program keeps running and the agent's keeper takes the input. The
-   * agent's run_mode becomes the requested mode, the control becomes AGENT_CONTROL_AGENT, and the
-   * messages that waited are delivered in order.
-   * A fresh call checks connectivity, the agent's end and the revision as TakeOverAgent does. An
-   * agent whose control is not AGENT_CONTROL_OWNER or AGENT_CONTROL_GIVE_BACK_FAILED returns
-   * `failed_precondition` with "The owner does not hold the agent." A run_mode other than
-   * RUN_MODE_ACP or RUN_MODE_INTERACTIVE returns `invalid_argument` with
-   * "The identifier, turn, or agent choice is invalid."
-   *
-   * @generated from rpc lgtm.v1.AgentService.GiveBackAgent
-   */
-  giveBackAgent: {
-    methodKind: "unary";
-    input: typeof GiveBackAgentRequestSchema;
-    output: typeof GiveBackAgentResponseSchema;
+    input: typeof ChangeAgentRunModeRequestSchema;
+    output: typeof ChangeAgentRunModeResponseSchema;
   },
 }>;
 

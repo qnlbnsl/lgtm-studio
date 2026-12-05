@@ -67,13 +67,6 @@ func (s *Service) DeliverMessage(ctx context.Context, tx *store.Tx, machineID, a
 }
 
 func (s *Service) deliverMessage(ctx context.Context, tx *store.Tx, machineID string, lead actionLead, origin MessageOrigin, text string) (DeliveredMessage, error) {
-	held, err := messagesHeld(ctx, tx, lead.agentID)
-	if err != nil {
-		return DeliveredMessage{}, err
-	}
-	if held && !lead.final() {
-		return DeliveredMessage{}, errControlBusy
-	}
 	return s.deliverMessageWith(ctx, tx, machineID, lead, origin, text, nil, false)
 }
 
@@ -91,12 +84,14 @@ func (s *Service) deliverMessageWith(ctx context.Context, tx *store.Tx, machineI
 			return DeliveredMessage{}, errActionStopping
 		}
 	}
-	held, err := messagesHeld(ctx, tx, lead.agentID)
+	// A message reaches an interactive agent as it reaches an ACP agent (rule 10). During a change
+	// of run mode the earlier writer closes, and the message waits for the change's end.
+	changing, err := modeChangeRuns(ctx, tx, lead.agentID)
 	if err != nil {
 		return DeliveredMessage{}, err
 	}
-	if held && lead.startID != nil {
-		return queueHeldMessage(ctx, tx, lead, origin, text, true)
+	if changing {
+		return DeliveredMessage{}, errModeChanging
 	}
 	if lead.state == "starting" {
 		return DeliveredMessage{}, errActionStarting

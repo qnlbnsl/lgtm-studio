@@ -2,6 +2,7 @@ package agents
 
 import (
 	"context"
+	"errors"
 	"net/http/httptest"
 	"testing"
 
@@ -13,6 +14,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/api"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/auth"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/harnesssettings"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
@@ -21,162 +23,320 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/terminals"
 )
 
-func TestInteractiveControlMovesOneSavedSession(t *testing.T) {
+// The checks of rules 1 to 8 and 10 of docs/specs/2026-12-04-interactive-parity-design.md on the
+// server.
+
+// TestRunModeChangeToInteractive checks rules 2, 3 and 5: one call cancels the running turn, stops
+// the ACP writer with its checkout kept, and resumes the same session in the program with a grown
+// fence. A message during the change is refused, and the agent's terminal takes keys at once.
+func TestRunModeChangeToInteractive(t *testing.T) {
 	f, client, acp := newInteractiveAgent(t)
 	key := actionKey(t)
-	request := &webv1.TakeOverAgentRequest{AgentId: acp.agent}
-	first, err := callAction(t, f.actionsFixture, client.TakeOverAgent, request, key)
-	if err != nil {
+	request := &webv1.ChangeAgentRunModeRequest{AgentId: acp.agent, RunMode: modeInteractive}
+	if _, err := callAction(t, f.actionsFixture, client.ChangeAgentRunMode, request, key); err != nil {
 		t.Fatal(err)
 	}
-	f.requireControl(t, acp, controlTakingOver, modeACP)
-	if len(f.agentCommands(t, acp, link.CommandCancelTurn)) != 1 || len(f.agentCommands(t, acp, link.CommandStopAgent)) != 1 ||
-		len(f.resumeStarts(t, acp.machine)) != 0 {
-		t.Fatal("Takeover must cancel and stop the old writer before it starts a new one.")
+	f.requireMode(t, acp, changeChanging, modeACP, "")
+	stops := f.agentCommands(t, acp, link.CommandStopAgent)
+	if len(f.agentCommands(t, acp, link.CommandCancelTurn)) != 1 || len(stops) != 1 || len(f.resumeStarts(t, acp.machine)) != 0 {
+		t.Fatal("The change must cancel the turn and stop the ACP writer before it starts the program.")
 	}
-	retry, err := callAction(t, f.actionsFixture, client.TakeOverAgent, request, key)
-	if err != nil || retry.GetControlRevision() != first.GetControlRevision() {
-		t.Fatalf("Takeover replay = %v, %v", retry, err)
+	if !stops[0].GetStopAgent().GetKeepCheckout() {
+		t.Fatal("The stop of a change did not keep the checkout (rule 5).")
 	}
-	_, err = callAction(t, f.actionsFixture, client.TakeOverAgent, request, actionKey(t))
-	requireActionRefusal(t, err, connect.CodeFailedPrecondition, "The agent changed.")
+	if _, err := callAction(t, f.actionsFixture, client.ChangeAgentRunMode, request, key); err != nil {
+		t.Fatalf("The replay of the change was refused: %v", err)
+	}
+	if _, err := callAction(t, f.actionsFixture, client.ChangeAgentRunMode, request, actionKey(t)); err != nil {
+		t.Fatalf("A second call for the same mode was refused: %v", err)
+	}
+	if len(f.agentCommands(t, acp, link.CommandStopAgent)) != 1 {
+		t.Fatal("A repeated call stopped the writer again.")
+	}
+	_, err := callAction(t, f.actionsFixture, client.ChangeAgentRunMode,
+		&webv1.ChangeAgentRunModeRequest{AgentId: acp.agent, RunMode: modeACP}, actionKey(t))
+	requireActionRefusal(t, err, connect.CodeFailedPrecondition, "The agent's run mode is changing.")
+	_, err = callAction(t, f.actionsFixture, client.SendMessage, &webv1.SendMessageRequest{AgentId: acp.agent, Text: "Too early."}, actionKey(t))
+	requireActionRefusal(t, err, connect.CodeFailedPrecondition, "The agent's run mode is changing.")
 
 	f.apply(t, acp.machine, func(ctx context.Context, tx *store.Tx) error {
 		return f.service.ApplyAgentEnded(ctx, tx, acp.machine, acp.ended(acp.run, linkv1.AgentReportReason_AGENT_REPORT_REASON_STOPPED))
 	})
 	native, start := interactiveStart(t, f, acp, 1)
 	if start.GetRunMode() != linkv1.AgentRunMode_AGENT_RUN_MODE_INTERACTIVE || start.GetTerminalId() == "" ||
-		start.GetWriterFence() != first.GetControlRevision() || start.GetResumeSessionId() != "scripted-session" ||
+		start.GetWriterFence() != 1 || start.GetResumeSessionId() != "scripted-session" ||
 		start.GetGoal() != "" || start.GetOpeningTurn() != 0 {
-		t.Fatalf("The native replacement did not resume the exact session and fence without a turn: %v", start)
+		t.Fatalf("The program did not resume the exact session with a grown fence and without a turn: %v", start)
 	}
 	f.apply(t, native.machine, func(ctx context.Context, tx *store.Tx) error {
 		return f.service.ApplyAgentStarted(ctx, tx, native.machine, native.started(native.run))
 	})
-	stale := start.GetWriterFence() + 1
-	reportTerminal(t, f, native, start.GetTerminalId(), stale, linkv1.AgentTerminalState_AGENT_TERMINAL_STATE_READY)
-	f.requireControl(t, native, controlTakingOver, modeACP)
+	reportTerminal(t, f, native, start.GetTerminalId(), start.GetWriterFence()+1, linkv1.AgentTerminalState_AGENT_TERMINAL_STATE_READY)
+	f.requireMode(t, native, changeChanging, modeACP, "")
 	reportTerminal(t, f, native, start.GetTerminalId(), start.GetWriterFence(), linkv1.AgentTerminalState_AGENT_TERMINAL_STATE_READY)
-	revision := f.requireControl(t, native, controlOwner, modeInteractive)
-	if got := storetest.Scalar[string](t, f.observer, "SELECT agent_id FROM terminals WHERE id = $1", start.GetTerminalId()); got != native.agent {
-		t.Fatalf("The terminal belongs to %q, want %q.", got, native.agent)
+	f.requireMode(t, native, changeNone, modeInteractive, "")
+	if got := storetest.Scalar[int64](t, f.observer, "SELECT owner_revision FROM terminals WHERE id = $1 AND agent_id = $2",
+		start.GetTerminalId(), native.agent); got <= 0 {
+		t.Fatal("The terminal of the interactive agent does not take keys (rule 1).")
 	}
+}
 
+// TestRunModeChangeToACP checks rule 4: the server asks the keeper to close the program when it is
+// idle and sends no stop, and only the program's end opens the ACP start, idle and without a turn.
+// Rule 10: a post and a message reach the interactive agent as they reach an ACP agent.
+func TestRunModeChangeToACP(t *testing.T) {
+	f, client, native, start := newChangedInteractiveAgent(t)
 	postID := recordsID(t)
 	f.apply(t, native.machine, func(ctx context.Context, tx *store.Tx) error {
-		sent, err := f.service.WakeAgent(ctx, tx, native.machine, native.agent, "", postID, "The post arrived first.")
-		if sent || err != nil {
-			t.Fatalf("The post should have waited: sent = %t, err = %v", sent, err)
+		sent, err := f.service.WakeAgent(ctx, tx, native.machine, native.agent, "", postID, "The post reaches the program.")
+		if !sent || err != nil {
+			t.Fatalf("The post to an idle interactive agent waited: sent = %t, err = %v", sent, err)
 		}
 		return nil
 	})
-	msg, err := callAction(t, f.actionsFixture, client.SendMessage, &webv1.SendMessageRequest{AgentId: native.agent, Text: "The message arrived second."}, actionKey(t))
-	if err != nil || msg.GetItem() == 0 || len(f.agentCommands(t, native, link.CommandPrompt)) != 0 {
-		t.Fatalf("The owner-held message should wait: %v, %v", msg, err)
+	prompts := f.agentCommands(t, native, link.CommandPrompt)
+	if len(prompts) != 1 || prompts[0].GetPrompt().GetText() != "The post reaches the program." {
+		t.Fatalf("The post did not go to the interactive agent at once (rule 10): %v", prompts)
 	}
+	f.turnEnd(t, native, native.run, prompts[0].GetPrompt().GetTurn(), linkv1.TurnOutcome_TURN_OUTCOME_FINISHED)
 
-	reportTerminal(t, f, native, start.GetTerminalId(), start.GetWriterFence(), linkv1.AgentTerminalState_AGENT_TERMINAL_STATE_WORKING)
-	back, err := callAction(t, f.actionsFixture, client.GiveBackAgent,
-		&webv1.GiveBackAgentRequest{AgentId: native.agent, ControlRevision: revision, RunMode: modeACP}, actionKey(t))
-	if err != nil {
+	stops := len(f.agentCommands(t, native, link.CommandStopAgent))
+	if _, err := callAction(t, f.actionsFixture, client.ChangeAgentRunMode,
+		&webv1.ChangeAgentRunModeRequest{AgentId: native.agent, RunMode: modeACP}, actionKey(t)); err != nil {
 		t.Fatal(err)
 	}
-	f.requireControl(t, native, controlGivingBack, modeInteractive)
-	if len(f.agentCommands(t, native, link.CommandStopAgent)) != 1 {
-		t.Fatal("Give-back should wait for the owner to finish working.")
+	f.requireMode(t, native, changeChanging, modeInteractive, "")
+	closes := f.closeCommands(t, native)
+	if len(closes) != 1 || closes[0].GetStartId() != native.start || len(f.agentCommands(t, native, link.CommandStopAgent)) != stops {
+		t.Fatalf("The change to ACP did not ask the keeper to close the program when idle: %v", closes)
 	}
-	if grant := storetest.Scalar[int64](t, f.observer, "SELECT owner_revision FROM terminals WHERE id = $1", start.GetTerminalId()); grant >= 0 {
-		t.Fatal("Give-back left the owner's input grant in place.")
+	if len(f.resumeStarts(t, native.machine)) != 1 {
+		t.Fatal("The ACP start was sent before the program closed.")
 	}
-	reportTerminal(t, f, native, start.GetTerminalId(), start.GetWriterFence(), linkv1.AgentTerminalState_AGENT_TERMINAL_STATE_IDLE)
-	if len(f.resumeStarts(t, native.machine)) != 1 || len(f.agentCommands(t, native, link.CommandStopAgent)) != 2 {
-		t.Fatal("Give-back must close the native writer before enqueuing the ACP start.")
-	}
+	idleClose(t, f, native, start.GetWriterFence(), linkv1.IdleCloseOutcome_IDLE_CLOSE_OUTCOME_CLOSING)
+	f.requireMode(t, native, changeChanging, modeInteractive, "")
 	f.apply(t, native.machine, func(ctx context.Context, tx *store.Tx) error {
 		return f.service.ApplyAgentEnded(ctx, tx, native.machine, native.ended(native.run, linkv1.AgentReportReason_AGENT_REPORT_REASON_STOPPED))
 	})
-	returned, start := interactiveStart(t, f, native, 2)
-	if start.GetRunMode() != linkv1.AgentRunMode_AGENT_RUN_MODE_ACP || start.GetTerminalId() != "" ||
-		start.GetWriterFence() != back.GetControlRevision() || start.GetResumeSessionId() != "scripted-session" ||
-		start.GetGoal() != "" || start.GetOpeningTurn() != 0 {
-		t.Fatalf("The ACP replacement did not resume the exact session without a turn: %v", start)
+	returned, acpStart := interactiveStart(t, f, native, 2)
+	if acpStart.GetRunMode() != linkv1.AgentRunMode_AGENT_RUN_MODE_ACP || acpStart.GetTerminalId() != "" ||
+		acpStart.GetWriterFence() != start.GetWriterFence()+1 || acpStart.GetResumeSessionId() != "scripted-session" ||
+		acpStart.GetGoal() != "" || acpStart.GetOpeningTurn() != 0 {
+		t.Fatalf("The ACP start did not resume the session idle, without a turn, with a grown fence: %v", acpStart)
 	}
 	f.apply(t, returned.machine, func(ctx context.Context, tx *store.Tx) error {
 		return f.service.ApplyAgentStarted(ctx, tx, returned.machine, returned.started(returned.run))
 	})
-	f.requireControl(t, returned, controlAgent, modeACP)
-	prompts := f.agentCommands(t, returned, link.CommandPrompt)
-	if len(prompts) != 1 || prompts[0].GetPrompt().GetText() != "The post arrived first." {
-		t.Fatalf("The queue did not send its first post after give-back: %v", prompts)
-	}
-	f.turnEnd(t, returned, returned.run, prompts[0].GetPrompt().GetTurn(), linkv1.TurnOutcome_TURN_OUTCOME_FINISHED)
-	prompts = f.agentCommands(t, returned, link.CommandPrompt)
-	if len(prompts) != 2 || prompts[1].GetPrompt().GetTurn() != msg.GetItem() {
-		t.Fatalf("The queue did not deliver the next message in order: %v", prompts)
+	f.requireMode(t, returned, changeNone, modeACP, "")
+	if state := storetest.Scalar[string](t, f.observer, "SELECT state FROM agents WHERE id = $1", returned.agent); state != "idle" {
+		t.Fatalf("The agent is %s after the change to ACP, want idle.", state)
 	}
 }
 
-func TestInteractiveStartFailureRetainsTheSession(t *testing.T) {
+// TestRunModeChangeKeepsTheProgramWhenItIsNotIdle checks rule 6: a program that does not become
+// idle keeps running, the change fails with its cause, and the agent takes messages and another
+// change.
+func TestRunModeChangeKeepsTheProgramWhenItIsNotIdle(t *testing.T) {
+	f, client, native, start := newChangedInteractiveAgent(t)
+	if _, err := callAction(t, f.actionsFixture, client.ChangeAgentRunMode,
+		&webv1.ChangeAgentRunModeRequest{AgentId: native.agent, RunMode: modeACP}, actionKey(t)); err != nil {
+		t.Fatal(err)
+	}
+	idleClose(t, f, native, start.GetWriterFence(), linkv1.IdleCloseOutcome_IDLE_CLOSE_OUTCOME_NOT_IDLE)
+	f.requireMode(t, native, changeFailed, modeInteractive, causeNotIdle)
+	if len(f.resumeStarts(t, native.machine)) != 1 {
+		t.Fatal("A program that did not close was replaced.")
+	}
+	if _, err := callAction(t, f.actionsFixture, client.SendMessage,
+		&webv1.SendMessageRequest{AgentId: native.agent, Text: "Still here."}, actionKey(t)); err != nil {
+		t.Fatalf("The agent refused a message after a failed change: %v", err)
+	}
+	if len(f.agentCommands(t, native, link.CommandPrompt)) != 1 {
+		t.Fatal("The message did not go to the program that kept running.")
+	}
+	f.turnEnd(t, native, native.run, f.agentCommands(t, native, link.CommandPrompt)[0].GetPrompt().GetTurn(), linkv1.TurnOutcome_TURN_OUTCOME_FINISHED)
+	if _, err := callAction(t, f.actionsFixture, client.ChangeAgentRunMode,
+		&webv1.ChangeAgentRunModeRequest{AgentId: native.agent, RunMode: modeACP}, actionKey(t)); err != nil {
+		t.Fatalf("A new change after a failed one was refused: %v", err)
+	}
+	f.requireMode(t, native, changeChanging, modeInteractive, "")
+	if len(f.closeCommands(t, native)) != 2 {
+		t.Fatal("The new change did not ask the keeper again.")
+	}
+}
+
+// TestRunModeChangeStartsTheEarlierModeAgain checks rule 6 when the start in the new mode fails:
+// the earlier mode starts again on the session, and when that start fails too, the agent fails.
+func TestRunModeChangeStartsTheEarlierModeAgain(t *testing.T) {
 	f, client, acp := newInteractiveAgent(t)
-	_, err := callAction(t, f.actionsFixture, client.TakeOverAgent, &webv1.TakeOverAgentRequest{AgentId: acp.agent}, actionKey(t))
-	if err != nil {
+	if _, err := callAction(t, f.actionsFixture, client.ChangeAgentRunMode,
+		&webv1.ChangeAgentRunModeRequest{AgentId: acp.agent, RunMode: modeInteractive}, actionKey(t)); err != nil {
 		t.Fatal(err)
 	}
 	f.apply(t, acp.machine, func(ctx context.Context, tx *store.Tx) error {
 		return f.service.ApplyAgentEnded(ctx, tx, acp.machine, acp.ended(acp.run, linkv1.AgentReportReason_AGENT_REPORT_REASON_STOPPED))
 	})
-	native, start := interactiveStart(t, f, acp, 1)
+	native, _ := interactiveStart(t, f, acp, 1)
 	f.apply(t, native.machine, func(ctx context.Context, tx *store.Tx) error {
 		return f.service.ApplyAgentStartFailed(ctx, tx, native.machine, &linkv1.AgentStartFailed{
 			AgentId: native.agent, StartId: native.start, RunId: native.run,
-			Reason: linkv1.AgentReportReason_AGENT_REPORT_REASON_SESSION_MISSING,
+			Reason: linkv1.AgentReportReason_AGENT_REPORT_REASON_OTHER, ErrorMessage: "The program refused the session.",
 		})
 	})
-	revision := f.requireControl(t, native, controlTakeOverFailed, modeACP)
-	if revision != start.GetWriterFence() {
-		t.Fatal("The failed handoff advanced its fence.")
+	restored, start := interactiveStart(t, f, native, 2)
+	if start.GetRunMode() != linkv1.AgentRunMode_AGENT_RUN_MODE_ACP || start.GetResumeSessionId() != "scripted-session" ||
+		start.GetGoal() != "" || start.GetWriterFence() != 2 {
+		t.Fatalf("The earlier mode did not start again on the session: %v", start)
 	}
-	reply, err := callAction(t, f.actionsFixture, client.TakeOverAgent,
-		&webv1.TakeOverAgentRequest{AgentId: native.agent, ControlRevision: revision}, actionKey(t))
-	if err != nil {
+	f.requireMode(t, restored, changeFailed, modeACP, "The program refused the session.")
+	f.apply(t, restored.machine, func(ctx context.Context, tx *store.Tx) error {
+		return f.service.ApplyAgentStarted(ctx, tx, restored.machine, restored.started(restored.run))
+	})
+	f.requireMode(t, restored, changeFailed, modeACP, "The program refused the session.")
+	if state := storetest.Scalar[string](t, f.observer, "SELECT state FROM agents WHERE id = $1", restored.agent); state != "idle" {
+		t.Fatalf("The agent is %s in its earlier mode, want idle.", state)
+	}
+
+	// A second change whose start fails, and whose earlier mode fails to start too.
+	if _, err := callAction(t, f.actionsFixture, client.ChangeAgentRunMode,
+		&webv1.ChangeAgentRunModeRequest{AgentId: restored.agent, RunMode: modeInteractive}, actionKey(t)); err != nil {
 		t.Fatal(err)
 	}
-	_, retried := interactiveStart(t, f, native, 2)
-	if retried.GetResumeSessionId() != "scripted-session" || retried.GetTerminalId() == start.GetTerminalId() ||
-		retried.GetWriterFence() != reply.GetControlRevision() || retried.GetWriterFence() <= start.GetWriterFence() {
-		t.Fatalf("The retry forgot the saved session or reused an earlier writer: %v", retried)
+	f.requireMode(t, restored, changeChanging, modeACP, "")
+	f.apply(t, restored.machine, func(ctx context.Context, tx *store.Tx) error {
+		return f.service.ApplyAgentEnded(ctx, tx, restored.machine, restored.ended(restored.run, linkv1.AgentReportReason_AGENT_REPORT_REASON_STOPPED))
+	})
+	failing, _ := interactiveStart(t, f, restored, 3)
+	startFailed := func(lead reportLead) {
+		f.apply(t, lead.machine, func(ctx context.Context, tx *store.Tx) error {
+			return f.service.ApplyAgentStartFailed(ctx, tx, lead.machine, &linkv1.AgentStartFailed{
+				AgentId: lead.agent, StartId: lead.start, RunId: lead.run, Reason: linkv1.AgentReportReason_AGENT_REPORT_REASON_OTHER,
+			})
+		})
+	}
+	startFailed(failing)
+	again, _ := interactiveStart(t, f, failing, 4)
+	f.requireMode(t, again, changeFailed, modeACP, causeStartFailed)
+	startFailed(again)
+	if state := storetest.Scalar[string](t, f.observer, "SELECT state FROM agents WHERE id = $1", again.agent); state != "failed" {
+		t.Fatalf("The agent is %s after both modes failed to start, want failed.", state)
+	}
+	if len(f.resumeStarts(t, again.machine)) != 4 {
+		t.Fatal("A failed restart of the earlier mode started again.")
 	}
 }
 
-func TestInteractiveGiveBackCanKeepTheNativeWriter(t *testing.T) {
+// TestRunModeChangeOnlyWhereProven checks rule 8 and the shape of the call.
+func TestRunModeChangeOnlyWhereProven(t *testing.T) {
 	f, client, acp := newInteractiveAgent(t)
-	_, err := callAction(t, f.actionsFixture, client.TakeOverAgent, &webv1.TakeOverAgentRequest{AgentId: acp.agent}, actionKey(t))
-	if err != nil {
-		t.Fatal(err)
-	}
+	_, err := callAction(t, f.actionsFixture, client.ChangeAgentRunMode,
+		&webv1.ChangeAgentRunModeRequest{AgentId: acp.agent}, actionKey(t))
+	requireActionRefusal(t, err, connect.CodeInvalidArgument, "The identifier, turn, or agent choice is invalid.")
 	f.apply(t, acp.machine, func(ctx context.Context, tx *store.Tx) error {
-		return f.service.ApplyAgentEnded(ctx, tx, acp.machine, acp.ended(acp.run, linkv1.AgentReportReason_AGENT_REPORT_REASON_STOPPED))
+		return f.registry.ApplyHarnesses(ctx, tx, acp.machine, &linkv1.HarnessesFound{Harnesses: []*linkv1.Harness{
+			{Name: "claude", Version: proto.String("2.1.331")},
+		}})
 	})
-	native, start := interactiveStart(t, f, acp, 1)
-	f.apply(t, native.machine, func(ctx context.Context, tx *store.Tx) error {
-		return f.service.ApplyAgentStarted(ctx, tx, native.machine, native.started(native.run))
-	})
-	reportTerminal(t, f, native, start.GetTerminalId(), start.GetWriterFence(), linkv1.AgentTerminalState_AGENT_TERMINAL_STATE_READY)
-	revision := f.requireControl(t, native, controlOwner, modeInteractive)
-	back, err := callAction(t, f.actionsFixture, client.GiveBackAgent,
-		&webv1.GiveBackAgentRequest{AgentId: native.agent, ControlRevision: revision, RunMode: modeInteractive}, actionKey(t))
-	if err != nil || back.GetControlRevision() != f.requireControl(t, native, controlAgent, modeInteractive) {
-		t.Fatalf("Giving back to the native writer returned %v, %v.", back, err)
+	_, err = callAction(t, f.actionsFixture, client.ChangeAgentRunMode,
+		&webv1.ChangeAgentRunModeRequest{AgentId: acp.agent, RunMode: modeInteractive}, actionKey(t))
+	requireActionRefusal(t, err, connect.CodeFailedPrecondition, "Interactive is not available on this machine.")
+	f.requireMode(t, acp, changeNone, modeACP, "")
+	if _, err := callAction(t, f.actionsFixture, client.ChangeAgentRunMode,
+		&webv1.ChangeAgentRunModeRequest{AgentId: acp.agent, RunMode: modeACP}, actionKey(t)); err != nil {
+		t.Fatalf("A change to the agent's own mode was refused: %v", err)
 	}
-	_, err = callAction(t, f.actionsFixture, client.TakeOverAgent,
-		&webv1.TakeOverAgentRequest{AgentId: native.agent, ControlRevision: back.GetControlRevision()}, actionKey(t))
+	if len(f.agentCommands(t, acp, link.CommandStopAgent)) != 0 {
+		t.Fatal("A change to the agent's own mode stopped it.")
+	}
+}
+
+// TestNewLeadRunMode checks rule 7 for a lead: the requested mode wins, an absent one reads the
+// saved run mode of the harness, and the interactive mode needs a proven machine.
+func TestNewLeadRunMode(t *testing.T) {
+	f, _, lead := newInteractiveAgent(t)
+	mode := func(requested webv1.RunMode) (webv1.RunMode, error) {
+		var got webv1.RunMode
+		var refused error
+		f.apply(t, lead.machine, func(ctx context.Context, tx *store.Tx) error {
+			var err error
+			got, err = leadRunMode(ctx, tx, lead.machine, "claude", requested)
+			if errors.Is(err, harnesssettings.ErrInteractiveUnavailable) {
+				refused = err
+				return nil
+			}
+			return err
+		})
+		return got, refused
+	}
+	if got, err := mode(modeInteractive); got != modeInteractive || err != nil {
+		t.Fatalf("A requested interactive lead runs in %v (%v).", got, err)
+	}
+	if got, err := mode(modeACP); got != modeACP || err != nil {
+		t.Fatalf("A requested ACP lead runs in %v (%v).", got, err)
+	}
+	if got, err := mode(webv1.RunMode_RUN_MODE_UNSPECIFIED); got != modeACP || err != nil {
+		t.Fatalf("A lead without a request runs in %v (%v), want the saved default ACP.", got, err)
+	}
+	f.apply(t, lead.machine, func(ctx context.Context, tx *store.Tx) error {
+		return f.registry.ApplyHarnesses(ctx, tx, lead.machine, &linkv1.HarnessesFound{Harnesses: []*linkv1.Harness{
+			{Name: "claude", Version: proto.String("2.1.331")},
+		}})
+	})
+	if _, err := mode(modeInteractive); !errors.Is(err, harnesssettings.ErrInteractiveUnavailable) {
+		t.Fatalf("An interactive lead on an unproven machine was accepted: %v", err)
+	}
+}
+
+// TestNewWorkerStartsInACP checks rule 7 for a worker: it starts in the ACP mode even when the
+// saved run mode of its harness is interactive.
+func TestNewWorkerStartsInACP(t *testing.T) {
+	f := newWorkersFixture(t, 4)
+	settings, err := proto.Marshal(&webv1.HarnessSettings{Harnesses: []*webv1.HarnessDefault{
+		{Harness: "claude", RunMode: modeInteractive},
+	}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.requireControl(t, native, controlOwner, modeInteractive)
-	if len(f.resumeStarts(t, native.machine)) != 1 || len(f.agentCommands(t, native, link.CommandStopAgent)) != 1 {
-		t.Fatal("Moving input control restarted the native writer.")
+	f.apply(t, f.connected, func(ctx context.Context, tx *store.Tx) error {
+		if err := f.registry.ApplyHarnesses(ctx, tx, f.connected, &linkv1.HarnessesFound{Harnesses: []*linkv1.Harness{
+			{Name: "claude", Version: proto.String("2.1.331"), Interactive: true},
+		}}); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, "CREATE TABLE IF NOT EXISTS harness_settings (id smallint PRIMARY KEY, settings bytea NOT NULL)"); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, "INSERT INTO harness_settings (id, settings) VALUES (1, $1) ON CONFLICT (id) DO UPDATE SET settings = $1", settings)
+		return err
+	})
+	if got, err := f.savedLeadMode(t); got != modeInteractive || err != nil {
+		t.Fatalf("The saved default of the fixture is %v (%v), want interactive.", got, err)
 	}
+	worker, err := f.start(t, WorkerStart{LeadID: f.leadReport.agent, Role: webv1.AgentRole_AGENT_ROLE_BUILDER, Task: workerTestTask, Harness: "claude", InLeadCheckout: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := f.lastStart(t)
+	if start.GetRunMode() == linkv1.AgentRunMode_AGENT_RUN_MODE_INTERACTIVE || start.TerminalId != nil {
+		t.Fatalf("The worker starts in the interactive mode: %v", start)
+	}
+	if mode := storetest.Scalar[webv1.RunMode](t, f.observer, "SELECT run_mode FROM agents WHERE id = $1", worker.ID); mode != modeACP {
+		t.Fatalf("The worker is stored in %v, want ACP.", mode)
+	}
+}
+
+// savedLeadMode reads the saved run mode of the harness as a new lead would.
+func (f *workersFixture) savedLeadMode(t *testing.T) (webv1.RunMode, error) {
+	t.Helper()
+	var mode webv1.RunMode
+	var refused error
+	f.apply(t, f.connected, func(ctx context.Context, tx *store.Tx) error {
+		var err error
+		mode, err = leadRunMode(ctx, tx, f.connected, "claude", webv1.RunMode_RUN_MODE_UNSPECIFIED)
+		refused = err
+		return nil
+	})
+	return mode, refused
 }
 
 type interactiveActionsFixture struct{ *actionsFixture }
@@ -205,16 +365,54 @@ func newInteractiveAgent(t *testing.T) (interactiveActionsFixture, lgtmv1connect
 	return interactiveActionsFixture{f}, client, lead
 }
 
-func (f interactiveActionsFixture) requireControl(t *testing.T, lead reportLead, control webv1.AgentControl, mode webv1.RunMode) uint64 {
+// newChangedInteractiveAgent changes a working ACP agent to the interactive mode and returns it
+// idle, with its program ready.
+func newChangedInteractiveAgent(t *testing.T) (interactiveActionsFixture, lgtmv1connect.AgentServiceClient, reportLead, *linkv1.StartAgent) {
 	t.Helper()
-	var c webv1.AgentControl
-	var m webv1.RunMode
-	var revision uint64
-	err := f.observer.QueryRow(t.Context(), "SELECT control, run_mode, control_revision FROM agents WHERE id = $1", lead.agent).Scan(&c, &m, &revision)
-	if err != nil || c != control || m != mode {
-		t.Fatalf("Agent control = %v, mode = %v, err = %v, want %v and %v.", c, m, err, control, mode)
+	f, client, acp := newInteractiveAgent(t)
+	if _, err := callAction(t, f.actionsFixture, client.ChangeAgentRunMode,
+		&webv1.ChangeAgentRunModeRequest{AgentId: acp.agent, RunMode: modeInteractive}, actionKey(t)); err != nil {
+		t.Fatal(err)
 	}
-	return revision
+	f.apply(t, acp.machine, func(ctx context.Context, tx *store.Tx) error {
+		return f.service.ApplyAgentEnded(ctx, tx, acp.machine, acp.ended(acp.run, linkv1.AgentReportReason_AGENT_REPORT_REASON_STOPPED))
+	})
+	native, start := interactiveStart(t, f, acp, 1)
+	f.apply(t, native.machine, func(ctx context.Context, tx *store.Tx) error {
+		return f.service.ApplyAgentStarted(ctx, tx, native.machine, native.started(native.run))
+	})
+	reportTerminal(t, f, native, start.GetTerminalId(), start.GetWriterFence(), linkv1.AgentTerminalState_AGENT_TERMINAL_STATE_READY)
+	f.requireMode(t, native, changeNone, modeInteractive, "")
+	return f, client, native, start
+}
+
+func (f interactiveActionsFixture) requireMode(t *testing.T, lead reportLead, change webv1.RunModeChangeState, mode webv1.RunMode, cause string) {
+	t.Helper()
+	var c webv1.RunModeChangeState
+	var m webv1.RunMode
+	var got *string
+	err := f.observer.QueryRow(t.Context(), "SELECT run_mode_change, run_mode, run_mode_change_cause FROM agents WHERE id = $1", lead.agent).Scan(&c, &m, &got)
+	if err != nil || c != change || m != mode || (cause == "") != (got == nil) || got != nil && *got != cause {
+		t.Fatalf("The change is %v, the mode %v, the cause %v (%v), want %v, %v and %q.", c, m, got, err, change, mode, cause)
+	}
+}
+
+// closeCommands returns the CloseWhenIdle commands of the agent in their order.
+func (f interactiveActionsFixture) closeCommands(t *testing.T, lead reportLead) []*linkv1.CloseWhenIdle {
+	t.Helper()
+	payloads := storetest.Rows[[]byte](t, f.observer, `
+SELECT payload FROM link_commands WHERE machine_id = $1 AND action = 'close_when_idle' ORDER BY seq`, lead.machine)
+	var found []*linkv1.CloseWhenIdle
+	for _, payload := range payloads {
+		command := new(linkv1.Command)
+		if err := proto.Unmarshal(payload, command); err != nil {
+			t.Fatal(err)
+		}
+		if command.GetCloseWhenIdle().GetAgentId() == lead.agent {
+			found = append(found, command.GetCloseWhenIdle())
+		}
+	}
+	return found
 }
 
 func interactiveStart(t *testing.T, f interactiveActionsFixture, previous reportLead, want int) (reportLead, *linkv1.StartAgent) {
@@ -233,6 +431,15 @@ func reportTerminal(t *testing.T, f interactiveActionsFixture, lead reportLead, 
 	f.apply(t, lead.machine, func(ctx context.Context, tx *store.Tx) error {
 		return f.service.ApplyAgentTerminal(ctx, tx, lead.machine, &linkv1.AgentTerminalReport{
 			AgentId: lead.agent, StartId: lead.start, RunId: lead.run, TerminalId: terminal, WriterFence: fence, State: state,
+		})
+	})
+}
+
+func idleClose(t *testing.T, f interactiveActionsFixture, lead reportLead, fence uint64, outcome linkv1.IdleCloseOutcome) {
+	t.Helper()
+	f.apply(t, lead.machine, func(ctx context.Context, tx *store.Tx) error {
+		return f.service.ApplyAgentIdleClose(ctx, tx, lead.machine, &linkv1.AgentIdleClose{
+			AgentId: lead.agent, StartId: lead.start, RunId: lead.run, WriterFence: fence, Outcome: outcome,
 		})
 	})
 }

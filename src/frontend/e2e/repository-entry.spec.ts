@@ -384,7 +384,7 @@ entryTest('new project keeps the goal and reports unavailable', async ({ page, r
 
   const lead = form.getByRole('group', { name: 'Project lead', ...exact });
   for (const name of ['Harness', 'Model', 'Effort']) {
-    await expect(lead.getByRole('button', { name, ...exact })).toBeDisabled();
+    await expect(lead.getByRole('button', { name: new RegExp('\\(' + name + '\\)$') })).toBeDisabled();
   }
   await expect(createButton(form), 'An attached repository and goal are sufficient without a lead.').toBeEnabled();
   await createButton(form).click();

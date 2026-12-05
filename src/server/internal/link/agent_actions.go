@@ -107,7 +107,20 @@ func agentCommandAction(command *linkv1.Command) (string, *linkv1.Command, error
 		}
 		return string(CommandStopAgent), &linkv1.Command{
 			Action: &linkv1.Command_StopAgent{StopAgent: &linkv1.StopAgent{
-				AgentId: stop.AgentId, StartId: stop.StartId,
+				AgentId: stop.AgentId, StartId: stop.StartId, KeepCheckout: stop.KeepCheckout,
+			}},
+		}, nil
+	case *linkv1.Command_CloseWhenIdle:
+		if action == nil || action.CloseWhenIdle == nil {
+			break
+		}
+		closeIdle := action.CloseWhenIdle
+		if !validAgentTarget(closeIdle.AgentId, closeIdle.StartId) {
+			break
+		}
+		return string(CommandCloseWhenIdle), &linkv1.Command{
+			Action: &linkv1.Command_CloseWhenIdle{CloseWhenIdle: &linkv1.CloseWhenIdle{
+				AgentId: closeIdle.AgentId, StartId: closeIdle.StartId,
 			}},
 		}, nil
 	case *linkv1.Command_DescribeHarness:

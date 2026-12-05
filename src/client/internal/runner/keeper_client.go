@@ -28,7 +28,6 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/folders"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/sandbox"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/state"
-	"github.com/qnlbnsl/lgtm-studio/src/client/internal/testsource"
 	keeperv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/keeper/v1"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
@@ -988,6 +987,7 @@ func (r *Runner) takeReport(l *lead, link *keeperLink, report *keeperv1.Report) 
 	run, resuming := l.run, link.resuming
 	r.mu.Unlock()
 	event := keeperEvent(report, run)
+	keepCheckoutOnClose(r, l, event)
 	if resuming && event.GetAgentStarted() != nil {
 		// A keeper of the current build resumed the session of a handover. The start is the same, so
 		// nothing is reported, and the commands that waited go on.
@@ -1289,11 +1289,7 @@ func (r *Runner) answerKeeperTool(l *lead, link *keeperLink, call *keeperv1.Tool
 				folder = l.checkout.Path
 			}
 			r.mu.Unlock()
-			if folder != "" {
-				if tree, treeErr := testsource.TreeOf(ctx, folder, finish.GetCommit(), testsource.Options{}); treeErr == nil {
-					finish.TreeId = &tree
-				}
-			}
+			finish.TreeId = finishTree(ctx, folder, finish.GetCommit())
 		}
 		if response == nil && err == nil {
 			response, err = r.opts.Tools.CallTool(ctx, request)
@@ -1357,6 +1353,8 @@ func (r *Runner) admitKept(cmd *linkv1.Command, canStart func() bool) (action, b
 	case *linkv1.Command_StopAgent:
 		start, command.Command = action.StopAgent.GetStartId(), &keeperv1.AgentCommand_StopAgent{StopAgent: action.StopAgent}
 		stop = true
+	case *linkv1.Command_CloseWhenIdle:
+		start, command.Command = action.CloseWhenIdle.GetStartId(), &keeperv1.AgentCommand_CloseWhenIdle{CloseWhenIdle: action.CloseWhenIdle}
 	case *linkv1.Command_AnswerRequest:
 		start, command.Command = action.AnswerRequest.GetStartId(), &keeperv1.AgentCommand_AnswerRequest{AnswerRequest: action.AnswerRequest}
 	case *linkv1.Command_SetLevel:
@@ -1373,6 +1371,10 @@ func (r *Runner) admitKept(cmd *linkv1.Command, canStart func() bool) (action, b
 	l := r.leads[start]
 	if l == nil || l.keeper == nil || r.closing || l.agent != agentOf(cmd) {
 		return nil, false
+	}
+	if cmd.GetStopAgent().GetKeepCheckout() {
+		// The client releases a kept start, so it keeps the checkout itself (native_close.go).
+		l.keepCheckout = true
 	}
 	link := l.keeper
 	if wait := link.waitHandover(); wait != nil {
@@ -1461,6 +1463,8 @@ func agentOf(cmd *linkv1.Command) string {
 		return action.CancelTurn.GetAgentId()
 	case *linkv1.Command_StopAgent:
 		return action.StopAgent.GetAgentId()
+	case *linkv1.Command_CloseWhenIdle:
+		return action.CloseWhenIdle.GetAgentId()
 	case *linkv1.Command_AnswerRequest:
 		return action.AnswerRequest.GetAgentId()
 	case *linkv1.Command_SetLevel:
@@ -1523,18 +1527,19 @@ func (r *Runner) keeperRecovery(ctx context.Context, record guardJournal) (*lead
 	return l, 0
 }
 
-// reopenCheckout opens the folder of a record again, when it is still the recorded folder.
+// reopenCheckout opens the folder of a record again, when it is still the recorded folder. Its
+// release requires the Git identity that the start saw (issue 1783).
 func reopenCheckout(record guardJournal) *folders.Reserved {
 	fd, err := unix.Open(record.CheckoutPath, unix.O_RDONLY|unix.O_CLOEXEC|unix.O_NOFOLLOW|unix.O_DIRECTORY, 0)
 	if err != nil {
 		return nil
 	}
 	dir := os.NewFile(uintptr(fd), record.CheckoutPath)
-	if !record.matchesDirectory(dir) {
+	if !record.matchesCheckout(dir) {
 		_ = dir.Close()
 		return nil
 	}
-	return &folders.Reserved{Dir: dir, Path: record.CheckoutPath, Unborn: record.Unborn}
+	return folders.ReopenReserved(dir, record.CheckoutPath, nil, record.Unborn, record.GitIdentity, record.devicesKept())
 }
 
 // keeperLeaseHeld reports whether a process holds the lease of a journal, which a living keeper
@@ -1814,6 +1819,7 @@ func (r *Runner) respawnKeeper(l *lead, old *keeperLink) (*keeperLink, error) {
 	pending := guardJournal{
 		AgentID: record.AgentID, StartID: record.StartID, RunID: l.run, Phase: guardPendingLaunch,
 		CheckoutPath: record.CheckoutPath, Device: record.Device, Inode: record.Inode, Unborn: record.Unborn,
+		GitIdentity: record.GitIdentity, CheckoutBoot: record.CheckoutBoot,
 		FirstCommit: record.FirstCommit, Worktree: record.Worktree, SharedClaimAgent: record.SharedClaimAgent,
 		Requests: written.Requests, Handover: true,
 	}

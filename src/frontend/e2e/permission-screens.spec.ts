@@ -78,6 +78,12 @@ const refused = request({
   body: { case: 'permission', value: { action: RequestAction.EXECUTE, title: 'Remove the cache', subject: { case: 'command', value: 'rm -rf cache' } } },
   outcome: RequestOutcome.REFUSED_BY_LEVEL, answer: { by: RequestAnswerer.LEVEL, answer: { case: 'decision', value: RequestDecision.DENY } },
 });
+// Issue 1904: the builder's lead answered this request.
+const byLead = request({
+  id: 'req-by-lead', agentId: builder.id, state: RequestState.CLOSED, closedAt: timestampFromMs(now - minute),
+  body: { case: 'permission', value: { action: RequestAction.EDIT, title: 'Change the notes', subject: { case: 'files', value: { paths: ['notes.md'] } } } },
+  outcome: RequestOutcome.ALLOWED, answer: { by: RequestAnswerer.LEAD, answer: { case: 'decision', value: RequestDecision.ALLOW } },
+});
 
 const pull = request({
   id: 'req-pull', agentId: repoAgent.id, projectId: own.id, threadItem: 2n,
@@ -255,7 +261,7 @@ cardTest('the tree counts open requests and its filter keeps the projects that w
 
 cardTest('Questions, Needs attention, the Command center and the Waiting dock answer every kind of request', async ({ page, rig }, info) => {
   test.skip(info.project.name === 'phone', 'The views are checked at the width where they stand side by side.');
-  await open(page, rig, `/p/${project.id}/center`, [command, edit, mode, form, refused]);
+  await open(page, rig, `/p/${project.id}/center`, [command, edit, mode, form, refused, byLead]);
 
   // The Command center lists the project's open requests, and the lead's column has the Waiting dock above its box.
   const widget = page.locator('.cc-grid').getByRole('link', { name: /Run the tests/ });
@@ -286,6 +292,9 @@ cardTest('Questions, Needs attention, the Command center and the Waiting dock an
   // A refusal by the level is a closed card that says so.
   await page.goto(`${rig.web}/#/p/${project.id}/questions/${refused.id}`);
   await expect(doc.getByText("Refused by the agent's permission level.")).toBeVisible();
+  // An answer of the builder's lead is a closed card that names the lead.
+  await page.goto(`${rig.web}/#/p/${project.id}/questions/${byLead.id}`);
+  await expect(doc.getByText('Allowed once by the lead.')).toBeVisible();
 
   // Needs attention opens a request's card in place, and Deny answers it once.
   await page.goto(`${rig.web}/#/home`);

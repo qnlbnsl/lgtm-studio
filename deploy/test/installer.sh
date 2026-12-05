@@ -13,6 +13,7 @@ set +a
 
 set -u
 set -o pipefail
+umask 077
 export LC_ALL=C
 
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
@@ -21,6 +22,7 @@ template=$root/deploy/lgtm-client.service
 plist_template=$root/deploy/dev.lgtmstudio.client.plist
 
 WORK=$(mktemp -d) || exit 1
+WORK=$(cd -- "$WORK" && pwd -P) || exit 1
 cleanup() { rm -rf -- "$WORK"; }
 trap cleanup EXIT
 trap 'exit 130' INT
@@ -40,6 +42,7 @@ ME=$(id -un)
 real_bash=$(command -v bash)
 real_jq=$(command -v jq)
 real_id=$(command -v id)
+real_stat=$(command -v stat)
 real_uname=$(command -v uname)
 real_python=$(command -v python3)
 real_sha256sum=$(command -v sha256sum)
@@ -102,12 +105,14 @@ name=\${0##*/}
 } >>"\$CALLS_LOG"
 REAL_JQ=$real_jq
 REAL_ID=$real_id
+REAL_STAT=$real_stat
 REAL_UNAME=$real_uname
 REAL_BASH=$real_bash
 REAL_PYTHON=$real_python
 REAL_SHA256SUM=$real_sha256sum
 ACT_FIXTURES=$act_fixtures
 ACT_FIXTURE_DIGEST=${act_fixture_digest%% *}
+FIXTURE_PARENT=${WORK%/*}
 SHIM
 cat >>"$SHIMDIR/shim" <<'SHIM'
 home_unit=${HOME:-/nonexistent}/.config/systemd/user/lgtm-client.service
@@ -138,6 +143,24 @@ print(value)
             exit 0
         fi
         exec "$REAL_ID" "$@"
+        ;;
+    stat)
+        path=${!#}
+        if [[ $1 == -f || ${2:-} == '%u %a' ]]; then
+            if [[ $path == "${SHIM_FOREIGN_FOLDER:-}" ]]; then
+                printf '%s\n' '12345 755'
+                exit 0
+            fi
+            # The stand-in for Darwin uses the same modes as the Linux fixture.
+            info=$("$REAL_STAT" -c '%u %a' -- "$path") || exit 1
+            # The sandbox can map the host root account to the overflow identifier.
+            if [[ $info == '65534 '* && ( $path == / || $path == "$FIXTURE_PARENT" ) ]]; then
+                info="0 ${info#* }"
+            fi
+            printf '%s\n' "$info"
+            exit 0
+        fi
+        exec "$REAL_STAT" "$@"
         ;;
     uname)
         case ${1:-} in
@@ -230,6 +253,10 @@ print(value)
         ;;
     go)
         [[ -z ${SHIM_GO_FAIL:-} ]] || { printf 'go: stand-in build failed\n' >&2; exit 1; }
+        if [[ ${SHIM_HOLD_BUILD:-} == 1 ]]; then
+            printf '\n' >&8
+            read -r -t 10 -u 9 || exit 1
+        fi
         out=''
         prev=''
         for a in "$@"; do
@@ -366,7 +393,7 @@ tool_names=(bash env cat mktemp mv rm mkdir rmdir chmod stat sed grep awk tr hea
     basename readlink realpath cp ln ls tar gzip od cut wc uniq tee xargs find git printf true false test
     expr touch install diff cmp dd hostname timeout seq flock whoami logname printenv groups base64 tty
     getconf nproc nohup sync mkfifo shuf)
-shim_names=(go docker systemctl loginctl launchctl uname id curl jq plutil sha256sum shasum)
+shim_names=(go docker systemctl loginctl launchctl uname id stat curl jq plutil sha256sum shasum)
 
 # ---------------------------------------------------------------------------
 # One folder for each run of a scenario
@@ -404,7 +431,7 @@ run() {
     done
     OUT=$(
         cd "$T" &&
-            umask 077 &&
+            umask "${RUN_UMASK:-077}" &&
             env -i HOME="$H" PATH="$T/shims:$T/tools" TMPDIR="$T/tmp" USER="$ME" LOGNAME="$ME" LANG=C \
                 GIT_OPTIONAL_LOCKS=0 CALLS_LOG="$LOG" SHIM_STATE="$T/state" \
                 SHIM_SECRET_MARKER="$MARKER" "${envs[@]}" "$installer" "${args[@]}" 2>&1 </dev/null
@@ -500,6 +527,7 @@ test_installs_linux_user_service() {
     check 'the unit file equals the template with the placeholders replaced' \
         unit_text_equals_template "$(default_state)" "$T/shims:$T/tools" "$(unit)"
     check 'the unit holds Restart=on-failure' grep -qxF 'Restart=on-failure' "$(unit)"
+    check 'the unit prevents a restart after an unsafe store exit' grep -qxF 'RestartPreventExitStatus=78' "$(unit)"
     check 'the unit holds RestartSec=5' grep -qxF 'RestartSec=5' "$(unit)"
     check 'the unit holds StartLimitIntervalSec=0' grep -qxF 'StartLimitIntervalSec=0' "$(unit)"
     check 'the unit holds KillMode=process, so a stop keeps the keepers' grep -qxF 'KillMode=process' "$(unit)"
@@ -756,6 +784,81 @@ test_refuses_unsafe_home() {
         check "[$bad] nothing is built" no_re '^go '
         check "[$bad] nothing is joined" no_re '^client join '
     done
+    end
+}
+
+test_refuses_unsafe_install_folders() {
+    begin refuses_unsafe_install_folders
+    fresh
+    mkdir -p "$H/.local/bin"
+    chmod 0770 "$H/.local"
+    run SHIM_UNAME=Linux
+    check 'a group-writable program ancestor is refused' rc_is 1
+    check 'the refusal names the unsafe ancestor' out_has "$H/.local"
+    check 'the refusal happens before the build and join' no_re '^(go|client join) '
+
+    fresh
+    mkdir -p "$H/config/systemd/user"
+    chmod 0777 "$H/config/systemd"
+    run SHIM_UNAME=Linux XDG_CONFIG_HOME="$H/config"
+    check 'a world-writable service ancestor under XDG_CONFIG_HOME is refused' rc_is 1
+    check 'the refusal names the unsafe service ancestor' out_has "$H/config/systemd"
+    check 'the install writes nothing through the unsafe service path' nothing_installed
+    run SHIM_UNAME=Linux XDG_CONFIG_HOME="$H/config" -- --remove
+    check 'a removal through an unsafe service path is refused' rc_is 1
+    check 'the unsafe removal leaves the service manager alone' no_re '^systemctl --user (disable|daemon-reload)'
+
+    fresh
+    mkdir -p "$H/.local/bin"
+    run SHIM_UNAME=Linux SHIM_FOREIGN_FOLDER="$H/.local/bin"
+    check 'a program folder owned by another account is refused' rc_is 1
+    check 'the refusal names the foreign folder' out_has "$H/.local/bin"
+
+    fresh
+    mkdir -p "$H/elsewhere/LaunchAgents"
+    ln -s "$H/elsewhere" "$H/Library"
+    run SHIM_UNAME=Darwin SHIM_UID=501
+    check 'a launch agent under a linked ancestor is refused' rc_is 1
+    check 'the refusal names the linked ancestor' out_has "$H/Library"
+    check 'no launch agent is written through the link' nothing_installed
+    end
+}
+
+test_serializes_install_and_remove() {
+    begin serializes_install_and_remove
+    fresh
+    mkfifo "$T/ready" "$T/release"
+    exec 8<>"$T/ready" 9<>"$T/release"
+    (run SHIM_UNAME=Linux SHIM_HOLD_BUILD=1; exit "$RC") &
+    local first=$!
+    check 'the first install reaches the build' read -r -t 10 -u 8
+
+    run SHIM_UNAME=Linux -- --remove
+    check 'a simultaneous removal is refused' rc_is 1
+    check 'the removal says that the installer is already running' out_has 'already running'
+    run SHIM_UNAME=Linux XDG_CONFIG_HOME="$H/another-config"
+    check 'another install is refused even with another service folder' rc_is 1
+    check 'the competing install does not build or join' test "$(count_re '^(go|client join) ')" = 1
+
+    printf '\n' >&9
+    check 'the first installation succeeds' wait "$first"
+    exec 8>&- 9>&-
+    check 'only one machine joins' test "$(count_re '^client join ')" = 1
+    run SHIM_UNAME=Linux -- --remove
+    check 'a later removal succeeds after the lock is released' rc_is 0
+    end
+}
+
+test_creates_safe_install_folders() {
+    begin creates_safe_install_folders
+    fresh
+    RUN_UMASK=002 run SHIM_UNAME=Linux
+    check 'the install succeeds with a umask that permits group writes' rc_is 0
+    check 'the program folder is private' mode_is "$H/.local/bin" 700
+    check 'the service folder is private' mode_is "$H/.config/systemd/user" 700
+    RUN_UMASK=002 run SHIM_UNAME=Linux
+    check 'the installer can update the folders it created' rc_is 0
+    check 'the update keeps the enrollment' test "$(count_re '^client join ')" = 1
     end
 }
 
@@ -1154,7 +1257,7 @@ test_unit_template_lines() {
     local expected=$WORK/expected-template.service
     printf '%s\n' '[Unit]' 'Description=LGTM Studio client' 'StartLimitIntervalSec=0' '' '[Service]' \
         'Type=exec' 'ExecStart=@LGTM_CLIENT_BIN@ run' 'Environment=LGTM_CLIENT_STATE_DIR=@LGTM_CLIENT_STATE_DIR@' \
-        'Environment=PATH=@LGTM_CLIENT_PATH@' 'Restart=on-failure' 'RestartSec=5' 'TimeoutStopSec=10' \
+        'Environment=PATH=@LGTM_CLIENT_PATH@' 'Restart=on-failure' 'RestartPreventExitStatus=78' 'RestartSec=5' 'TimeoutStopSec=10' \
         '# A stop ends only the client. Each agent'"'"'s keeper lives on, and the next client attaches to it.' \
         'KillMode=process' '' '[Install]' 'WantedBy=default.target' >"$expected"
     check 'the unit template holds exactly the reviewed lines' cmp -s "$expected" "$template"
@@ -1342,7 +1445,17 @@ if [[ $# == 1 && $1 == --join-transport ]]; then
     exit "$?"
 fi
 
-printf '1..35\n'
+if [[ $# == 1 && $1 == --lock-and-folders ]]; then
+    printf '1..3\n'
+    test_refuses_unsafe_install_folders
+    test_serializes_install_and_remove
+    test_creates_safe_install_folders
+    printf '%s passed, %s failed\n' "$PASSED" "$FAILCOUNT"
+    ((FAILCOUNT == 0))
+    exit
+fi
+
+printf '1..38\n'
 test_installs_linux_user_service
 test_asks_server_for_hosts_server_token
 test_joins_before_service_starts
@@ -1355,6 +1468,9 @@ test_refuses_stack_not_answering
 test_refuses_malformed_token
 test_refuses_missing_user_manager
 test_refuses_unsafe_home
+test_refuses_unsafe_install_folders
+test_serializes_install_and_remove
+test_creates_safe_install_folders
 test_refuses_unfinished_join
 test_build_failure_stops_installer
 test_refuses_wrong_act_digest

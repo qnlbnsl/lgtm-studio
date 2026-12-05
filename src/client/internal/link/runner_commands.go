@@ -144,6 +144,7 @@ const (
 	runnerActionRun
 	runnerActionCancel
 	runnerDeleteSignInCredentials
+	runnerCloseWhenIdle
 )
 
 // runnerWork is a command of Sprint 5 that runs outside the owner. The owner alone reads and
@@ -242,6 +243,12 @@ func runnerCommandKind(msg *linkv1.Command) (runnerKind, error) {
 			return 0, ErrInvalidCommand
 		}
 		return runnerCompact, nil
+	case *linkv1.Command_CloseWhenIdle:
+		closing := action.CloseWhenIdle
+		if action == nil || closing == nil || !validLinkCommandID(closing.GetAgentId()) || !validLinkCommandID(closing.GetStartId()) {
+			return 0, ErrInvalidCommand
+		}
+		return runnerCloseWhenIdle, nil
 	case *linkv1.Command_DescribeHarness:
 		if action == nil || action.DescribeHarness == nil || !commandString(action.DescribeHarness.GetHarness(), harnessSlugLimit) ||
 			!optionalSignInID(action.DescribeHarness.SignInId) {
@@ -474,6 +481,8 @@ func (h *commandHandler) runnerKeysUnsafe(msg *linkv1.Command) bool {
 		}
 	case *linkv1.Command_Compact:
 		keys = []string{action.Compact.GetAgentId(), action.Compact.GetStartId()}
+	case *linkv1.Command_CloseWhenIdle:
+		keys = []string{action.CloseWhenIdle.GetAgentId(), action.CloseWhenIdle.GetStartId()}
 	case *linkv1.Command_MakeRepository:
 		keys = []string{action.MakeRepository.GetOperationId()}
 	case *linkv1.Command_BeginSignIn:
@@ -515,7 +524,8 @@ func (h *commandHandler) startRunner(ctx context.Context, attempt commandAttempt
 	canStart := func() bool { return clock.canStart(admission, expiry) }
 	work := &runnerWork{attempt: attempt, kind: kind}
 	switch kind {
-	case runnerStart, runnerPrompt, runnerSteer, runnerCancel, runnerStop, runnerAnswer, runnerSetLevel, runnerSetChoices, runnerCompact:
+	case runnerStart, runnerPrompt, runnerSteer, runnerCancel, runnerStop, runnerAnswer, runnerSetLevel, runnerSetChoices, runnerCompact,
+		runnerCloseWhenIdle:
 		if h.runner.admit == nil {
 			return h.finishCommand(ctx, attempt, outcomeUnsupported)
 		}

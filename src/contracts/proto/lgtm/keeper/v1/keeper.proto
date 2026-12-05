@@ -153,6 +153,8 @@ message AgentCommand {
     lgtm.link.v1.SetChoices set_choices = 8;
     // Compact the conversation. Stage 2, part 8.
     lgtm.link.v1.Compact compact = 9;
+    // Close the interactive program at its next idle moment. The interactive parity design.
+    lgtm.link.v1.CloseWhenIdle close_when_idle = 10;
   }
 }
 
@@ -190,6 +192,8 @@ message Report {
     // The terminal and state of an interactive keeper's native program. The interactive run mode
     // slice.
     lgtm.link.v1.AgentTerminalReport agent_terminal = 11;
+    // The keeper's answer to CloseWhenIdle. The interactive parity design.
+    lgtm.link.v1.AgentIdleClose agent_idle_close = 12;
   }
   // For a text piece or a piece of a tool's output: the last frame of secrets of the attached client
   // that the keeper had added when it screened the piece. Zero says that the keeper screened it

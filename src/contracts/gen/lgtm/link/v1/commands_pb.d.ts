@@ -79,7 +79,7 @@ import type { GenEnum, GenFile, GenMessage } from "@bufbuild/protobuf/codegenv2"
 import type { Message } from "@bufbuild/protobuf";
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
 import type { CloneRepository, LookAtFolder, MakeRepository, MergeBranch, PushBranch, PushBranchResult, PushCheckout, ReadBranchLog } from "./folders_pb.js";
-import type { CancelTurn, Compact, DescribeHarness, Prompt, SetChoices, StartAgent, Steer, StopAgent } from "./agents_pb.js";
+import type { CancelTurn, CloseWhenIdle, Compact, DescribeHarness, Prompt, SetChoices, StartAgent, Steer, StopAgent } from "./agents_pb.js";
 import type { AnswerRequest, SetLevel } from "./requests_pb.js";
 import type { BeginSignIn, CancelSignIn, DeleteSignInCredentials, SignInInput } from "./signins_pb.js";
 import type { CancelActionRun, RunAction } from "./actions_pb.js";
@@ -389,6 +389,14 @@ export declare type Command = Message<"lgtm.link.v1.Command"> & {
      */
     value: PushCheckout;
     case: "pushCheckout";
+  } | {
+    /**
+     * Close an interactive program at its next idle moment. The interactive parity design.
+     *
+     * @generated from field: lgtm.link.v1.CloseWhenIdle close_when_idle = 62;
+     */
+    value: CloseWhenIdle;
+    case: "closeWhenIdle";
   } | { case: undefined; value?: undefined };
 };
 

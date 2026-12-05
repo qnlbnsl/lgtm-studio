@@ -15,11 +15,7 @@
     "verbatimModuleSyntax": true,
     "skipLibCheck": true,
     "forceConsistentCasingInFileNames": true,
-    "resolveJsonModule": true,
-    "paths": {
-      "@mock/vendor/workflow-contracts.js": ["./src/types/workflow-contracts.d.ts"],
-      "@mock/*": ["../../design/mock/*"]
-    }
+    "resolveJsonModule": true
   },
   "include": ["src", "vite.config.ts"]
 }

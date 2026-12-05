@@ -177,11 +177,15 @@ func TestRepositoryWatchRemovalRefresh(t *testing.T) {
 
 			requireRemovalSuccess(t, f.remove(t.Context(), f.machine, ""))
 			requireProjectWatchAborted(t, repositories, "machine removal")
+			requireProjectsWatchEnd(t, projects, "machine removal", connect.CodeAborted, "The watch fell behind and must be reopened.")
 			reopened := openProjectWatch(t, client)
 			retained := proto.CloneOf(repository)
 			retained.Folders = []*webv1.RepositoryFolder{survivor}
 			requireProjectWatchSnapshot(t, nextProjectWatch(t, reopened, "the replacement snapshot after machine removal"),
 				projectWatchHead(t, f.db), retained)
+			projects = openProjectsWatch(t, client)
+			project.RemovedMachineName = new("Report fixture")
+			requireWatchedProjectSnapshot(t, nextWatchedProject(t, projects, "the replacement project snapshot"), projectWatchHead(t, f.db), project)
 
 			project.Branch = new("work/later-save")
 			position := writeWatchSeed(t, f.db, func(ctx context.Context, tx *store.Tx) error {
@@ -190,7 +194,7 @@ func TestRepositoryWatchRemovalRefresh(t *testing.T) {
 				}
 				return tx.Record(store.ChangeRef{Topic: watchedProjectTopic, Key: project.Id, Change: store.Saved})
 			})
-			requireWatchedProjectSave(t, nextWatchedProject(t, projects, "a later save on the original project stream"), position, project)
+			requireWatchedProjectSave(t, nextWatchedProject(t, projects, "a later save on the reopened project stream"), position, project)
 		})
 	}
 }

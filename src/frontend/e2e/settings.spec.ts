@@ -65,6 +65,8 @@ function fixture() {
     settings: { revision: 3n, removeAgentCredits: false, publicAddress: '', githubAs: GithubAs.UNSPECIFIED } as Record<string, unknown> & { revision: bigint },
     effective: 'https://127.0.0.1:8443',
     updates: [UpdateCheck.NO_SOURCE, UpdateCheck.NEWER],
+    restartReply: Promise.resolve(),
+    restartRefused: false,
     generateRefused: false,
     projects: new Map<string, ProjectRow>([
       ['st-project', { id: 'st-project', name: 'Settings project', goal: 'Make the settings real.', leadAgentId: 'st-lead', repositoryId: repository.id, folderId: folder.id,
@@ -138,7 +140,12 @@ function fixture() {
         const result = state.updates.shift() ?? UpdateCheck.UP_TO_DATE;
         return { result, newestVersion: result === UpdateCheck.NEWER ? '1.0.0' : '' };
       },
-      restartServer: (_, context) => { record('restartServer', context, {}); return {}; },
+      restartServer: async (_, context) => {
+        record('restartServer', context, {});
+        await state.restartReply;
+        if (state.restartRefused) throw new ConnectError('The server could not restart.', Code.FailedPrecondition);
+        return {};
+      },
     });
 
     router.rpc(ProjectService.method.updateProject, (request, context) => {
@@ -279,6 +286,27 @@ settingsTest('About shows the server, checks for an update and restarts the serv
   await page.getByRole('dialog').getByRole('button', { name: 'Restart', ...exact }).click();
   await expect(toast(page)).toContainText('The server is restarting.');
   expect(site.server.callsOf('restartServer')).toHaveLength(1);
+});
+
+settingsTest('restart stays pending until either reply and closes after it', async ({ page, site }) => {
+  await page.goto(`${site.origin}/#/settings?section=about`);
+  const dialog = page.getByRole('dialog', { name: 'Restart the service?', ...exact });
+  const restart = page.getByRole('button', { name: 'Restart', ...exact });
+  for (const refused of [false, true]) {
+    let releaseReply!: () => void;
+    site.server.state.restartRefused = refused;
+    site.server.state.restartReply = new Promise<void>((resolve) => { releaseReply = resolve; });
+    try {
+      await restart.click();
+      await dialog.getByRole('button', { name: 'Restart', ...exact }).click();
+      await expect.poll(() => site.server.callsOf('restartServer').length).toBe(refused ? 2 : 1);
+      await expect(dialog.getByRole('button', { name: 'The server is restarting.', ...exact })).toBeDisabled();
+    } finally {
+      releaseReply();
+    }
+    await expect(dialog).toHaveCount(0);
+    await expect(toast(page)).toContainText(refused ? 'The server could not restart.' : 'The server is restarting.');
+  }
 });
 
 settingsTest('a machine’s agent limit is set and cleared on Machines', async ({ page, site }) => {

@@ -487,6 +487,9 @@ func (s *Service) Wake() {
 func (s *Service) dispatch(ctx context.Context) {
 	var lastPrune time.Time
 	for ctx.Err() == nil {
+		if err := s.remind(ctx); err != nil && ctx.Err() == nil {
+			s.report(err)
+		}
 		if err := s.dispatchOnce(ctx); err != nil && ctx.Err() == nil {
 			s.report(err)
 		}
@@ -539,6 +542,9 @@ func (s *Service) carrier(ctx context.Context, settings *lgtmv1.NotificationSett
 func stillOpen(ctx context.Context, q Querier, event lgtmv1.NotifyEvent, key, sourceID string, now time.Time) (bool, error) {
 	if event == lgtmv1.NotifyEvent_NOTIFY_EVENT_NIGHTLY_RUN {
 		return true, nil
+	}
+	if key == reminderKey {
+		return reminderOpen(ctx, q, sourceID)
 	}
 	src, ok := sourceOf(eventSource(event))
 	if !ok {

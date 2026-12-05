@@ -97,6 +97,7 @@ message lgtm.link.v1.PermissionAsked
   8 preview string
   9 cut bool
   10 choices lgtm.link.v1.RequestChoice repeated
+  11 subject_cut bool
 message lgtm.link.v1.RequestFiles
   1 paths string repeated
   2 unresolved bool

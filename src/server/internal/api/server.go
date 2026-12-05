@@ -269,8 +269,8 @@ var webProcedures = map[string]bool{
 	// The extras of a conversation, stage 2, part 8.
 	lgtmv1connect.AgentServiceSetAgentChoicesProcedure: true,
 	lgtmv1connect.AgentServiceCompactAgentProcedure:    true,
-	lgtmv1connect.AgentServiceTakeOverAgentProcedure:   true,
-	lgtmv1connect.AgentServiceGiveBackAgentProcedure:   true,
+	// The change of run mode, the interactive parity design.
+	lgtmv1connect.AgentServiceChangeAgentRunModeProcedure: true,
 
 	lgtmv1connect.MapServiceWatchMapProcedure:   true,
 	lgtmv1connect.MapServiceBuildMapProcedure:   true,
@@ -621,8 +621,7 @@ func NewHandler(options Options) http.Handler {
 			lgtmv1connect.AgentServiceSetAgentLevelProcedure,
 			lgtmv1connect.AgentServiceSetAgentChoicesProcedure,
 			lgtmv1connect.AgentServiceCompactAgentProcedure,
-			lgtmv1connect.AgentServiceTakeOverAgentProcedure,
-			lgtmv1connect.AgentServiceGiveBackAgentProcedure)
+			lgtmv1connect.AgentServiceChangeAgentRunModeProcedure)
 	}
 	if options.Connections != nil {
 		// The redacting decoder keeps a token in a malformed body out of the error's sentence.

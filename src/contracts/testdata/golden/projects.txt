@@ -83,6 +83,7 @@ message lgtm.v1.Project
   14 plan_goal_id string optional
   15 settings lgtm.v1.ProjectSettings
   16 read_only_folders string repeated
+  17 removed_machine_name string optional
 message lgtm.v1.CreateRepositoryRequest
   1 client_id string
   2 name string
@@ -101,6 +102,7 @@ message lgtm.v1.CreateProjectRequest
   9 merge_target string optional
   10 plan_goal_id string optional
   11 sign_in_id string optional
+  12 run_mode lgtm.v1.RunMode optional
 message lgtm.v1.CreateProjectResponse
   1 project_id string
   2 lead_agent_id string
