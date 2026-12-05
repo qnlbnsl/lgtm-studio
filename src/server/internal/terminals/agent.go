@@ -58,7 +58,8 @@ WHERE id = $1 AND agent_id = $2 AND state <> 'ended'`, id, agentID)
 	return tx.RecordOnce(store.ChangeRef{Topic: topic, Key: id, Change: store.Saved})
 }
 
-// applyOwnerRevision revokes the previous holder even when two handoffs arrived between reads.
+// applyOwnerRevision takes the input from the page that held it when the terminal's revision moved,
+// even when two changes of the revision arrived between reads.
 func (t *live) applyOwnerRevision(revision int64) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -76,8 +77,9 @@ func (t *live) applyOwnerRevision(revision int64) {
 	}
 }
 
-// withAgentInput holds the terminal's row across the machine operation. Give-back must revoke
-// that grant before it sends the next prompt or closes the keeper.
+// withAgentInput holds the terminal's row across the machine operation. A stop of the agent and
+// the end of its keeper revoke the input (RevokeAgentInput, EndAgent). Each waits for an operation
+// that is under way, and no later operation passes it.
 func (t *live) withAgentInput(ctx context.Context, run func(context.Context) error) error {
 	if t.agentID == nil {
 		return run(ctx)

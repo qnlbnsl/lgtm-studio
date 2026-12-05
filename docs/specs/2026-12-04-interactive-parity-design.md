@@ -93,6 +93,7 @@ Issues 1906, 1907 and 1908 record these gaps.
 
 - `lgtm/v1/agents.proto`: `ChangeAgentRunMode` and the state of a change replace `TakeOverAgent`, `GiveBackAgent` and `AgentControl`. The request that creates a lead carries a run mode.
 - `lgtm/link/v1/agents.proto`: `AgentTerminalState` gains "waiting", and the report carries the dialog's text. `StopAgent` says whether the checkout stays. The link gains the command and the report of rule 4.
+- `lgtm/link/v1/agents.proto`, for rules 14, 15, 19 and 20: `ThreadOutput` gains the optional field `terminal_turn_id` (tag 11), the parts `owner_prompt` (tag 12) and `interactive_progress` (tag 13), and the optional fields `observed_model_id` (tag 14), `observed_effort_id` (tag 15) and `observed_mode_id` (tag 16). `TurnEnded` gains the optional field `terminal_turn_id` (tag 8). `RequestAsked` in `lgtm/link/v1/requests.proto` gains the optional field `terminal_turn_id` (tag 9). A turn that the owner typed has no number on the client, so its reports name it by this identifier, and the server gives it the next number of the thread. The part `owner_prompt` opens such a turn. The part `interactive_progress` adds no item to the thread: it moves the stall clock of the running turn and carries the settings that the keeper read back. The field of `RequestAsked` lets the permission gate of rule 21 ask in a turn that the owner typed.
 - No new message for output, usage, context or requests: the interactive keeper sends the messages of the ACP runner.
 
 ## Work items
