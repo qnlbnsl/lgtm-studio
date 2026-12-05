@@ -115,7 +115,7 @@ function Widget({ title, n, tone, to, end, wide, children }: WidgetProps) {
         <button type="button" class="icon-btn" aria-label={t('center.widget.hide_title', { title })} data-tip={t('center.widget.hide')} onClick={slot.hide}><Icon name="eye-off" size={14} /></button>
       </span> : end && <span class="cc-end">{end}</span>}
     </header>
-    {children}
+    <div inert={edit} style={edit ? { display: 'grid', gap: '6px' } : { display: 'contents' }}>{children}</div>
   </section>;
 }
 const None = ({ children }: { children: ComponentChildren }) => <p class="cc-none muted" data-empty>{children}</p>;
