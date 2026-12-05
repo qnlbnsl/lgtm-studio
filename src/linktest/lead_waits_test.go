@@ -150,10 +150,11 @@ func TestLeadAnswersItsWaitingWorker(t *testing.T) {
 	}
 	f.requireOpenRequest(t, run.GetId())
 
-	// The command, which only the owner can allow, sends the lead no notice past the first interval.
+	// The command, which only the owner can allow, sends the lead no notice of any wording past the
+	// first interval. The builder's call holds its turn open, so no notice of a finished turn comes.
 	time.Sleep(leadWaitsFirst + 4*leadWaitsSweep)
-	if again := leadWaitNotices(f.notices(t, lead, worker.GetId(), "the lead's notices")); len(again) != 1 {
-		t.Fatalf("The lead got %d notices of waits of its builder, want 1.", len(again))
+	if again := f.notices(t, lead, worker.GetId(), "the lead's notices"); len(again) != 1 {
+		t.Fatalf("The lead got %d notices about its builder, want the one of the edit.", len(again))
 	}
 	answered := f.decide(t, run, webv1.RequestDecision_REQUEST_DECISION_ALLOW, nil)
 	if answered.GetOutcome() != webv1.RequestOutcome_REQUEST_OUTCOME_ALLOWED || answered.GetAnswer().GetBy() != webv1.RequestAnswerer_REQUEST_ANSWERER_OWNER {
@@ -165,17 +166,6 @@ func TestLeadAnswersItsWaitingWorker(t *testing.T) {
 	f.waitThread(t, worker.GetId(), "the builder's text after both answers", func(items []*webv1.ThreadItem) bool {
 		return stageOneThreadItem(items, stageOneText("the builder is done")) != nil
 	})
-}
-
-// leadWaitNotices keeps the notices of waits, without the notice of the worker's finished turn.
-func leadWaitNotices(notices []*webv1.ThreadItem) []*webv1.ThreadItem {
-	var waits []*webv1.ThreadItem
-	for _, notice := range notices {
-		if strings.Contains(notice.GetText(), "for an answer that you can give") {
-			waits = append(waits, notice)
-		}
-	}
-	return waits
 }
 
 // requireOpenRequest fails when the request is not open in the snapshot of requests.
