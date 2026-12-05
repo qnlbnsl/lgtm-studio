@@ -25301,6 +25301,19 @@ State: closed on 2026-12-02 as a duplicate of issue 984 (s1-issues-cleanup). Bot
 
 State: closed on 2026-12-02 as stale (s1-issues-cleanup). The rule lived in `packages/engine/src/identity/ceiling.ts` of the old engine. The Go client has no rule that sends an edit to the owner by its path; a request waits for the owner by the agent's permission level and the standing rules of `docs/specs/2026-12-01-permissions-design.md`. The runner opens a Claude Code session with empty `settingSources`, so an agent reads no settings file of a harness folder, and part 10 of stage 2 (`docs/specs/2026-12-02-guardrail-files-design.md`) owns the harness settings that an agent gets.
 
+## 719. A harness description can leave session history in the owner's harness folder
+
+Found on 2026-11-15 by the work on model discovery in the old engine. State: open, for parts 6 and 7 of stage 2.
+The Go client describes a harness through a session in a private working folder, which it removes afterwards.
+The session runs with the account's own harness folder, so Claude Code, Codex and Gemini may keep its history there.
+Whether a session without a prompt leaves such a file needs a run of a real harness.
+Part 6 gives each description a harness folder of its own, which the client removes (its rule 27).
+What must hold: a description leaves nothing in the owner's own harness folders.
+Where: `guarded` in `src/client/internal/runner/describe.go`.
+It does not block the move.
+
+State: closed on 2026-12-04 as already fixed. `guarded` in `src/client/internal/runner/describe.go` runs every description in a new harness folder, which `withDescriptionHome` in `harness_home.go` makes in the client's state folder and removes afterwards. `guardEnvironment` in `guard.go` takes the harness folder of Claude Code, Codex, Cursor and Antigravity only from that launch, never from the service's environment.
+
 ## 728. Workflow actions have no event or receipt.
 
 State: closed on 2026-12-02 as stale (s1-issues-cleanup). The workflow actions of the old engine wrote configuration files with no record. The owner ruled on 2026-11-23 that a change of a workflow is kept as a version beside its file. The Go server has no workflow save yet, and part 9 of stage 2 builds the ruling: "Each save is a version", and the server keeps the last 20 versions of each override (`docs/specs/2026-12-02-rest-of-the-website-design.md`, section D, line 388).
@@ -25329,9 +25342,33 @@ State: closed on 2026-12-02 as stale (s1-issues-cleanup). The limit of 512 kilob
 
 State: closed on 2026-12-02 as stale (s1-issues-cleanup). On a Go server the Files view is not connected yet, so it offers no download that fails. Part 9 of stage 2 builds the download: a larger text file and a binary file show their size, type and a download, read in parts of 1 mebibyte up to 64 mebibytes (`docs/specs/2026-12-02-rest-of-the-website-design.md`, lines 289 and 290).
 
+## 857. A picture read through Files must be screened for registered secrets
+
+Found on 2026-11-14 in the review of pull request 47. State: open, for Files in part 9 of stage 2.
+The old engine sent a picture, and the text of a Scalable Vector Graphics (SVG) file, to the page without the check for registered secrets.
+The Go server has no Files read yet, and the design of part 9 names no check of a picture's bytes.
+Known forms that pass a byte check are an SVG file in UTF-16, character entities, a secret split by markup, and compressed data such as a text chunk of a Portable Network Graphics (PNG) file.
+What must hold: the Files read screens a picture and the text of an SVG file as it screens a text file, and it reports a picture that holds a secret as private.
+Where: the Files calls of `docs/specs/2026-12-02-rest-of-the-website-design.md`, and the outgoing filter in `src/client/internal/link/filter.go`.
+It does not block the move.
+
+State: closed on 2026-12-04 as no longer applying. The owner decided on 2026-12-02 against a screening of pictures for registered secrets, and the decision is recorded in `docs/specs/2026-12-02-rest-of-the-website-design.md` and at `ScreenServeText` in `src/client/internal/link/filter.go`. A text file still passes `ScreenServeText`, and `describe` in `src/client/internal/checkout/files.go` reports a Scalable Vector Graphics file as a binary file, so the page does not draw it.
+
 ## 865. Cursor has no established variable for isolating its login credentials.
 
 State: closed on 2026-12-02 as a duplicate of issue 938 (s1-issues-cleanup). Both entries record that a Cursor account cannot have a sign-in of its own. The design of part 7 of stage 2 names the two issues together and closes them with one change (`docs/specs/2026-12-02-cursor-gemini-harnesses-design.md`, line 280).
+
+## 878. A lead's account cannot be changed after it starts
+
+Found on 2026-11-15 by a check of the old engine's live pickers. State: open, for parts 6 and 8 of stage 2.
+The Go server lets the owner change an agent's permission level, and no call moves a lead to another account.
+In stage 1 each harness on each machine has one active sign-in, so there is no other account to move to.
+The design of part 8 leaves the change out for that reason, in its open point 1.
+What must hold: once part 6 gives a harness several sign-ins, the owner can move a lead to another sign-in.
+Where: `src/contracts/proto/lgtm/v1/agents.proto`; `docs/specs/2026-12-02-conversation-extras-design.md`.
+It does not block the move.
+
+State: closed on 2026-12-04 as already fixed. `SetAgentChoicesRequest` in `src/contracts/proto/lgtm/v1/agents.proto` carries `sign_in_id`, and `changeAgentSignIn` in `src/server/internal/agents/sign_ins.go` gives the agent that sign-in: a stopped agent keeps it for its next start, and a living agent starts again with it after its current turn. The Subscription menu of `Composer` in `src/frontend/src/ui.tsx` sends the change.
 
 ## 882. A project cannot choose to remove agent credits when merging.
 
@@ -25341,6 +25378,18 @@ State: closed on 2026-12-02 as stale (s1-issues-cleanup). The disabled switch be
 
 State: closed on 2026-12-02 as stale (s1-issues-cleanup). The disabled controls belonged to the old engine's live website. Part 10 of stage 2 builds the table as "Models of each kind of work", and its choice 13 makes the owner's change the approval (`docs/specs/2026-12-02-guardrail-files-design.md`, lines 294 and 323).
 
+## 884. The website's need-to-know switch has no meaning on the server
+
+Found on 2026-11-15 by a check of the old engine's team settings. State: waits for the owner.
+The website shows a switch for need-to-know messages in Settings → Defaults and for each team.
+The Go server has no such setting: every agent of a team reads its team's channel, and no agent reads another team's channel.
+The design of part 3 leaves a finer rule to the owner, at line 815 of `docs/specs/2026-12-01-teams-tasks-build-loop-design.md`.
+What must hold: the owner says what the switch changes, and the server does it.
+Where: `src/frontend/src/screens/service.tsx`; the channels of `src/server/internal/board/`.
+It does not block the move.
+
+State: closed on 2026-12-04 as already fixed. The design of part 9 of stage 2 settles what the switch changes, and `checkNeedToKnow` in `src/server/internal/board/need_to_know.go` does it: a worker of a need-to-know team posts only to its lead, to its paired worker or to the owner. `SetTeamNeedToKnow` sets the switch of a team, and `need_to_know` of `ServiceSettings` in `src/contracts/proto/lgtm/v1/settings.proto` is the default of a new team.
+
 ## 899. File conflict detection depends on an English engine refusal.
 
 State: closed on 2026-12-02 as stale (s1-issues-cleanup). The match of the sentence is in `src/frontend/src/live/files.tsx`, the Files screen of the old engine. Part 9 of stage 2 refuses a save of a changed file with the code `aborted`, by the Secure Hash Algorithm 256 (SHA-256) digest of the text that the owner opened, so the website can tell the case by its code (`docs/specs/2026-12-02-rest-of-the-website-design.md`, line 292).
@@ -25348,6 +25397,55 @@ State: closed on 2026-12-02 as stale (s1-issues-cleanup). The match of the sente
 ## 906. Agent terminal watching and takeover need engine support.
 
 State: closed on 2026-12-02 as stale (s1-issues-cleanup). The owner decided on 2026-11-25 that version one runs agents over the Agent Client Protocol only, so a Go agent has no terminal to watch or take over. The two disabled entries are drawn only in `src/frontend/src/live/terminal.tsx`, the terminal of the old engine. The terminal of part 9 of stage 2 is a shell of a place, with its own "Take over" between pages (`docs/specs/2026-12-02-rest-of-the-website-design.md`, line 363).
+
+## 938. A Cursor account cannot have a sign-in of its own
+
+Found on 2026-11-14 by the owner, while adding a Cursor account. State: open, for part 7 of stage 2.
+The Go client runs no Cursor agent yet.
+The old engine refused a second Cursor account, because no known setting moves Cursor's sign-in out of its shared folder.
+The design of part 7 keeps each Cursor sign-in as a key and gives each agent a folder of its own.
+What must hold: several Cursor accounts work side by side, each with its own sign-in.
+Where: `docs/specs/2026-12-02-cursor-gemini-harnesses-design.md`.
+It does not block the move.
+
+State: closed on 2026-12-04 as already fixed. `cacheCursorSession` in `src/client/internal/runner/cursor_methods.go` keeps each Cursor sign-in in a folder of its own in the client's state folder, and `prepareCursorHome` links the harness folder of an agent to the sign-in of its start. `cursorEnvironment` in `profile_cursor.go` points Cursor's home, settings and data at that harness folder, so two Cursor sign-ins never share a folder.
+
+## 946. An agent shares the owner's Claude Code memory and hooks
+
+Found on 2026-11-14 by reading a lead's conversation. State: open, for part 6 of stage 2.
+The Go client starts a Claude Code agent with the owner's own harness folder.
+The agent can read and write the owner's memory notes and run the owner's hooks, so an agent and a terminal session can change each other's standing rules.
+Part 6 gives each agent a harness folder of its own.
+The owner's ruling of 2026-11-25, one shared source of memories for all agents, is a feature of its own.
+What must hold: an agent gets only the memory, settings and hooks that LGTM Studio gives it.
+Where: `guardEnvironment` in `src/client/internal/runner/guard.go`; `docs/specs/2026-12-02-server-holds-every-sign-in-design.md`.
+It does not block the move.
+
+State: closed on 2026-12-04 as already fixed. `leadSignIn` in `src/client/internal/runner/harness_home.go` gives every start a harness folder of its own, and `claudeEnvironment` in `harness_profile.go` names it as `CLAUDE_CONFIG_DIR` and turns the automatic memory of Claude Code off. `guardEnvironment` in `guard.go` drops a harness folder that the service's environment names, and a Claude Code session reads no settings source, or only the source of the agent's own folder (`claudeAgentSettingSources` in `agent_files.go`).
+
+## 1172. Role texts can be changed only on disk
+
+Found before 2026-11-23, while the old engine's role overrides were built. State: open, for part 10 of stage 2.
+A file of the same name in the folder that `LGTM_ROLES_FOLDER` names replaces a shipped role text.
+No call lists, reads or saves a role's text.
+Sprint A of part 10 adds the role texts to the page "Agent files".
+What must hold: the owner reads and changes each role's text on the website.
+Where: `src/server/internal/teams/roles/roles.go`; `docs/specs/2026-12-02-guardrail-files-design.md`.
+It does not block the move.
+
+State: closed on 2026-12-04 as already fixed. `WatchRoleTexts` and `SaveRoleText` of `AgentFilesService` in `src/contracts/proto/lgtm/v1/agent_files.proto` read and save the text of each role, and `ReadTexts` and `SaveText` in `src/server/internal/teams/roles/texts.go` serve them. `RoleEditor` in `src/frontend/src/agent-files.tsx` shows each text on the page "Agent files" and saves the owner's change.
+
+## 1195. An agent can write the server's role texts
+
+Found before 2026-11-23, while the old engine's role overrides were built. State: open, for part 12 of stage 2.
+The server reads replacing role texts from the folder that `LGTM_ROLES_FOLDER` names.
+An agent that runs on the server's machine as the same user can write a file there.
+The next agent of that role then takes the file as its instructions.
+What must hold: no agent can write a file that becomes another agent's instructions.
+Where: `src/server/internal/teams/roles/roles.go`; `docs/specs/2026-12-02-isolation-of-agents-design.md`.
+It does not block the move.
+
+State: closed on 2026-12-04 as already fixed. The setting `LGTM_ROLES_FOLDER` is removed, and the server takes the text of a role from its own program or from the table `role_texts` (`ShippedText` and `replacingText` in `src/server/internal/teams/roles/texts.go`). Only `SaveText` writes that table, through the owner's call `SaveRoleText`.
 
 ## 1546. The mock's Harnesses and Machines pages tie each account to one machine
 
@@ -25396,6 +25494,18 @@ State: closed on 2026-12-02 as settled by the website (s1-issues-cleanup). The r
 ## 1620. What the blind review of the Design view left open
 
 State: closed on 2026-12-02 as settled by the website (s1-issues-cleanup). "Approved" once in the Design table was fixed with issue 1623. The other findings are choices of the look of the Design view, and the owner decided on 2026-12-02 that what the website shows is decided. A server shows Design as not connected, and sections G and H of part 9 of stage 2 build it on the Go server.
+
+## 1625. A drag on a repository's board mixes the order of projects
+
+Found on 2026-11-24 when the board of a repository was drawn. State: open.
+A card dropped between two cards of another project takes a rank among them.
+That project's own board then shows its cards in that order.
+The contract has no call that sends the sprints of every project of a repository in one answer.
+What must hold: a drag orders cards only within their own project, and the server sends a repository's sprints in one answer.
+Where: `src/frontend/src/screens/repo.tsx`; `src/contracts/proto/lgtm/v1/work.proto`.
+It does not block the move.
+
+State: closed on 2026-12-04 as already fixed. `ownerRankSprint` in `src/server/internal/board/sprints.go` orders a card only among the cards of its own project and lane, and it refuses a place before a card of another project with "The other sprint is not in the same lane of the same project." `WatchSprintsRequest` in `src/contracts/proto/lgtm/v1/work.proto` takes a `repository_id`, and the server then sends the sprints of every project of that repository in one snapshot.
 
 ## 1628. What the new "Add a repository" dialog and Connections leave open
 
