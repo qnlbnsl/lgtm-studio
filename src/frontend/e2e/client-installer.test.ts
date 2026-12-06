@@ -119,20 +119,30 @@ test('every address and scheme gets the line when the server serves the installe
   }
 });
 
-test('the probe refuses a redirect, even to a filled-in installer', async () => {
+test('a redirect on the same origin to a filled-in installer gets the served line, and one to another origin does not', async () => {
+  // A proxy may redirect the installer to a canonical path of the same origin, which curl -L of the
+  // shown line follows (review round 2 of the four decisions, finding 3).
   const filled = "#!/usr/bin/env bash\nserved_sha256='lgtm-client-linux-amd64=" + 'a'.repeat(64) + "'\n";
+  const other = createServer((_request, response) => response.writeHead(200, { 'Content-Type': 'text/plain' }).end(filled));
+  await new Promise<void>((done) => other.listen(0, '127.0.0.1', done));
+  const elsewhere = `http://127.0.0.1:${(other.address() as AddressInfo).port}`;
   const server = createServer((request, response) => {
-    if (request.url === '/install/lgtm-client.sh') response.writeHead(302, { Location: '/elsewhere/lgtm-client.sh' }).end();
+    if (request.url === '/install/lgtm-client.sh') response.writeHead(302, { Location: '/canonical/lgtm-client.sh' }).end();
+    else if (request.url === '/away/install/lgtm-client.sh') response.writeHead(302, { Location: elsewhere + '/lgtm-client.sh' }).end();
+    else if (request.url === '/empty/install/lgtm-client.sh') response.writeHead(302, { Location: '/blank.sh' }).end();
+    else if (request.url === '/blank.sh') response.writeHead(200, { 'Content-Type': 'text/plain' }).end('#!/usr/bin/env bash\nserved_sha256=\'\'\n');
     else response.writeHead(200, { 'Content-Type': 'text/plain' }).end(filled);
   });
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
   const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   try {
-    expect(await clientInstallCommand(origin)).toBeNull();
-    // The same server without the redirect gets the line, so the refusal is the redirect's.
-    expect(await clientInstallCommand(origin + '/elsewhere')).toBe(installCommand(origin + '/elsewhere'));
+    expect(await clientInstallCommand(origin)).toBe(installCommand(origin));
+    expect(await clientInstallCommand(origin + '/away')).toBeNull();
+    // The final script is checked as a direct answer is, so an installer without checksums gets none.
+    expect(await clientInstallCommand(origin + '/empty')).toBeNull();
   } finally {
     await new Promise<void>((done) => server.close(() => done()));
+    await new Promise<void>((done) => other.close(() => done()));
   }
 });
 

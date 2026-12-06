@@ -29,7 +29,10 @@ export function joinCommand(program: string, address: string, token: string): st
   return `${program} join ${shellArgument(address)} ${shellArgument(token)}`;
 }
 
-/** The command that fetches the installer from the server and runs it, or null without one. */
+/**
+ * The command that fetches the installer from the server and runs it, or null without one. A redirect
+ * on the server's own origin is followed, and one to another origin gives null.
+ */
 export async function clientInstallCommand(url: string, signal?: AbortSignal): Promise<string | null> {
   if (url === SAMPLE) return null;
   const stop = new AbortController();
@@ -37,8 +40,11 @@ export async function clientInstallCommand(url: string, signal?: AbortSignal): P
   const abort = () => stop.abort();
   signal?.addEventListener('abort', abort);
   try {
-    const response = await fetch(url + scriptPath, { credentials: 'omit', cache: 'no-store', redirect: 'error', signal: stop.signal });
+    // A proxy may redirect the installer to another path of the same origin, which curl -L of the
+    // shown line follows too. The final script is checked as a direct answer is.
+    const response = await fetch(url + scriptPath, { credentials: 'omit', cache: 'no-store', redirect: 'follow', signal: stop.signal });
     if (!response.ok) return null;
+    if (response.redirected && new URL(response.url).origin !== new URL(url).origin) return null;
     const script = await response.text();
     if (!script.startsWith('#!') || !/^served_sha256='[^']+'$/m.test(script)) return null;
     return installCommand(url);
