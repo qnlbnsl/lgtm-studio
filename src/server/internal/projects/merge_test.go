@@ -692,7 +692,8 @@ func TestReadBaseBranch(t *testing.T) {
 	task := read("log-1")
 	sent := awaitSent(1)
 	got := sent.command.GetReadBranchLog()
-	want := &linkv1.ReadBranchLog{OperationId: got.GetOperationId(), ResolvedPath: f.mainPath, FirstCommit: &f.mainCommit, Branch: "main", Limit: 20}
+	want := &linkv1.ReadBranchLog{OperationId: got.GetOperationId(), ResolvedPath: f.mainPath, Branch: "main", Limit: 20,
+		FolderTarget: foldertarget.Attached(f.main, []string{f.mainCommit})}
 	if sent.machine != f.machine || got.String() != want.String() {
 		t.Fatalf("The command must read 20 commits of the base branch in the main checkout, got %v.", got)
 	}

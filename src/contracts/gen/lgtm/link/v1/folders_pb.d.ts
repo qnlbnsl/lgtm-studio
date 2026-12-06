@@ -718,13 +718,6 @@ export declare type ReadBranchLog = Message<"lgtm.link.v1.ReadBranchLog"> & {
   resolvedPath: string;
 
   /**
-   * The saved first commit of the main checkout, at most 128 bytes. Absent for an unborn checkout.
-   *
-   * @generated from field: optional string first_commit = 3;
-   */
-  firstCommit?: string | undefined;
-
-  /**
    * The branch to read, at most 255 bytes.
    *
    * @generated from field: string branch = 4;
@@ -737,6 +730,14 @@ export declare type ReadBranchLog = Message<"lgtm.link.v1.ReadBranchLog"> & {
    * @generated from field: uint32 limit = 5;
    */
   limit: number;
+
+  /**
+   * The attached folder at resolved_path, with its whole set of roots. The client opens the main
+   * checkout only when it passes the rule of identity for it (review 2 of issue 2033).
+   *
+   * @generated from field: lgtm.link.v1.FolderTarget folder_target = 6;
+   */
+  folderTarget?: FolderTarget | undefined;
 };
 
 /**

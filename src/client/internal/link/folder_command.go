@@ -208,7 +208,7 @@ func folderOperationKind(msg *linkv1.Command) (runnerKind, error) {
 	case *linkv1.Command_ReadBranchLog:
 		read := action.ReadBranchLog
 		if action == nil || read == nil || !validLinkCommandID(read.GetOperationId()) ||
-			!commandString(read.GetResolvedPath(), resolvedPathLimit) || !optionalCommandString(read.FirstCommit, commitLimit) ||
+			!commandString(read.GetResolvedPath(), resolvedPathLimit) ||
 			!commandString(read.GetBranch(), worktreeBranchMax) || read.GetLimit() == 0 || read.GetLimit() > logLimitMax {
 			return 0, ErrInvalidCommand
 		}

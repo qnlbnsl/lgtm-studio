@@ -1154,7 +1154,8 @@ message FolderTarget {
   // The identifier of the attachment's row on the server, for an attached folder.
   string folder_id = 3;
   // The root commits that the server stored for the attached folder, as FolderFacts.root_commits
-  // describes them. Empty while the server knows none, and for the other kinds.
+  // describes them, for an attached folder and for a worktree made from it. Empty while the server
+  // knows none, and for the workspace.
   repeated string root_commits = 4;
 }
 
@@ -1169,8 +1170,9 @@ enum FolderTargetKind {
   // 2026-12-06 (issue 2033).
   reserved 2;
   reserved "FOLDER_TARGET_KIND_ATTACHED_WITHOUT_MARK";
-  // A worktree that the client made for an agent. As the source of a
-  // new worktree, it must be a worktree in the client's own folder of worktrees.
+  // A worktree that the client made for an agent, which shares a root with
+  // FolderTarget.root_commits. As the source of a new worktree, it must be a worktree in the
+  // client's own folder of worktrees.
   FOLDER_TARGET_KIND_WORKTREE = 3;
   // The machine's workspace folder. Only the terminal of a machine names it, and the client
   // checks that the folder resolves to its configured workspace.

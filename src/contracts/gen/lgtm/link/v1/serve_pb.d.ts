@@ -3458,7 +3458,8 @@ export declare type FolderTarget = Message<"lgtm.link.v1.FolderTarget"> & {
 
   /**
    * The root commits that the server stored for the attached folder, as FolderFacts.root_commits
-   * describes them. Empty while the server knows none, and for the other kinds.
+   * describes them, for an attached folder and for a worktree made from it. Empty while the server
+   * knows none, and for the workspace.
    *
    * @generated from field: repeated string root_commits = 4;
    */
@@ -3975,8 +3976,9 @@ export enum FolderTargetKind {
   ATTACHED = 1,
 
   /**
-   * A worktree that the client made for an agent. As the source of a
-   * new worktree, it must be a worktree in the client's own folder of worktrees.
+   * A worktree that the client made for an agent, which shares a root with
+   * FolderTarget.root_commits. As the source of a new worktree, it must be a worktree in the
+   * client's own folder of worktrees.
    *
    * @generated from enum value: FOLDER_TARGET_KIND_WORKTREE = 3;
    */

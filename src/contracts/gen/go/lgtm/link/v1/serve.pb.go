@@ -626,8 +626,9 @@ const (
 	// The attached folder, which must be a Git repository that shares a root with
 	// FolderTarget.root_commits.
 	FolderTargetKind_FOLDER_TARGET_KIND_ATTACHED FolderTargetKind = 1
-	// A worktree that the client made for an agent. As the source of a
-	// new worktree, it must be a worktree in the client's own folder of worktrees.
+	// A worktree that the client made for an agent, which shares a root with
+	// FolderTarget.root_commits. As the source of a new worktree, it must be a worktree in the
+	// client's own folder of worktrees.
 	FolderTargetKind_FOLDER_TARGET_KIND_WORKTREE FolderTargetKind = 3
 	// The machine's workspace folder. Only the terminal of a machine names it, and the client
 	// checks that the folder resolves to its configured workspace.
@@ -7398,7 +7399,8 @@ type FolderTarget struct {
 	// The identifier of the attachment's row on the server, for an attached folder.
 	FolderId string `protobuf:"bytes,3,opt,name=folder_id,json=folderId,proto3" json:"folder_id,omitempty"`
 	// The root commits that the server stored for the attached folder, as FolderFacts.root_commits
-	// describes them. Empty while the server knows none, and for the other kinds.
+	// describes them, for an attached folder and for a worktree made from it. Empty while the server
+	// knows none, and for the workspace.
 	RootCommits   []string `protobuf:"bytes,4,rep,name=root_commits,json=rootCommits,proto3" json:"root_commits,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

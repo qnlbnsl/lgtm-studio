@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -31,7 +32,7 @@ var worktreeGit = findWorktreeGit
 
 // openWorktree prepares the checkout of a start with StartAgent.worktree_branch.
 //
-// It opens the lead's checkout that resolved_path and first_commit name, with the checks of
+// It opens the lead's checkout that resolved_path and folder_target name, with the checks of
 // sprint 5, and reads it without claiming it. It then makes the worktree of the branch in the
 // folder named after the agent under the workspace, closes the lead's checkout, and opens the
 // worktree with the same checks. The caller claims the returned checkout as the start's own, and
@@ -50,38 +51,34 @@ var errNotClientWorktree = errors.New("The folder at this path is not a worktree
 
 // openAttachedWorktree is openWorktree, and it also returns the error of a refused target. The
 // source of the worktree is the folder that StartAgent.folder_target names, and the worktree is
-// made only after its check (issues 1718 and 2033). An attached source must hold the start's first
-// commit. A worktree source, the lead's own worktree, must be a worktree in the client's folder of
-// worktrees.
+// made only after its check (issues 1718 and 2033). The source and the new worktree must both
+// share a root with the target's whole set. A worktree source, the lead's own worktree, must also
+// be a worktree in the client's folder of worktrees. The returned checkout carries the roots
+// observed in the source, which the start reports.
 func openAttachedWorktree(ctx context.Context, workspace, agentID string, request *linkv1.StartAgent) (*folders.Reserved, linkv1.AgentReportReason, error) {
-	var lead *folders.Reserved
-	var reason linkv1.AgentReportReason
-	var err error
-	if request.GetFolderTarget().GetKind() == linkv1.FolderTargetKind_FOLDER_TARGET_KIND_WORKTREE {
-		lead, reason = folders.OpenReserved(ctx, request.GetResolvedPath(), request.FirstCommit)
-		if lead != nil && !clientWorktree(workspace, lead.Path) {
-			_ = lead.Dir.Close()
-			lead, reason, err = nil, linkv1.AgentReportReason_AGENT_REPORT_REASON_FOLDER_CHANGED, errNotClientWorktree
-		}
-	} else {
-		lead, reason, err = folders.OpenAttached(ctx, request.GetResolvedPath(), folders.OnlyAttached(request.GetFolderTarget()))
+	target := request.GetFolderTarget()
+	lead, reason, err := folders.OpenAttached(ctx, request.GetResolvedPath(), target)
+	if lead != nil && target.GetKind() == linkv1.FolderTargetKind_FOLDER_TARGET_KIND_WORKTREE && !clientWorktree(workspace, lead.Path) {
+		_ = lead.Dir.Close()
+		lead, reason, err = nil, linkv1.AgentReportReason_AGENT_REPORT_REASON_FOLDER_CHANGED, errNotClientWorktree
 	}
 	if lead == nil {
 		return nil, reason, err
 	}
+	roots := slices.Clone(lead.Roots)
 	path, err := makeWorktreeFrom(ctx, workspace, agentID, request.GetWorktreeBranch(), request.WorktreeStartPoint, lead)
 	_ = lead.Dir.Close()
 	if err != nil {
 		return nil, startupReason(err), nil
 	}
-	// The worktree shares the lead's history, so its first commit is the lead's.
-	checkout, reason := folders.OpenReserved(ctx, path, request.FirstCommit)
+	checkout, reason, _ := folders.OpenAttached(ctx, path, target)
 	if checkout == nil {
 		if ctx.Err() != nil {
 			return nil, startupReason(ctx.Err()), nil
 		}
 		return nil, linkv1.AgentReportReason_AGENT_REPORT_REASON_WORKTREE_REFUSED, nil
 	}
+	checkout.Roots = roots
 	return checkout, reason, nil
 }
 

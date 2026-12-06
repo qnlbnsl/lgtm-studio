@@ -111,13 +111,12 @@ func copyGitIdentity(identity *linkv1.GitIdentity) *linkv1.GitIdentity {
 // nil. The limit is from 1 through 50.
 func cleanReadBranchLog(read *linkv1.ReadBranchLog) *linkv1.ReadBranchLog {
 	if read == nil || !runUUID.MatchString(read.OperationId) || !validResolvedPath(read.ResolvedPath) ||
-		!validOptionalReportText(read.FirstCommit, firstCommitTextLimit) || !validWorktreeBranch(read.Branch) ||
-		read.Limit == 0 || read.Limit > branchLogLimit {
+		!validWorktreeBranch(read.Branch) || read.Limit == 0 || read.Limit > branchLogLimit {
 		return nil
 	}
 	return &linkv1.ReadBranchLog{
-		OperationId: read.OperationId, ResolvedPath: read.ResolvedPath, FirstCommit: copyOptionalString(read.FirstCommit),
-		Branch: read.Branch, Limit: read.Limit,
+		OperationId: read.OperationId, ResolvedPath: read.ResolvedPath, Branch: read.Branch, Limit: read.Limit,
+		FolderTarget: foldertarget.Copy(read.GetFolderTarget()),
 	}
 }
 

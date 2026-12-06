@@ -86,13 +86,6 @@ func ReopenReserved(dir *os.File, path string, branch *string, unborn bool, save
 	return reserved
 }
 
-// OpenReserved verifies the exact saved checkout and keeps its directory open for launch. A command
-// that names the folder only by its first commit compares the set of that one root.
-func OpenReserved(ctx context.Context, path string, firstCommit *string) (*Reserved, linkv1.AgentReportReason) {
-	reserved, reason, _ := openReserved(ctx, path, savedRoots(firstCommit))
-	return reserved, reason
-}
-
 // OpenBound opens the checkout at path for a change that cannot be undone, such as the scratch
 // sweep, which moves and deletes files. It is stricter than the rule of identity: the saved roots
 // and the checkout's roots must both be known and share a root, and the checkout's own Git
@@ -128,11 +121,6 @@ func resolvedFolder(path string) string {
 		return real
 	}
 	return filepath.Clean(path)
-}
-
-// OpenReservedSentence is OpenReserved with the error whose text is the sentence of a refusal.
-func OpenReservedSentence(ctx context.Context, path string, firstCommit *string) (*Reserved, linkv1.AgentReportReason, error) {
-	return openReserved(ctx, path, savedRoots(firstCommit))
 }
 
 // openReserved is OpenReserved with the sentence of a refusal (issue 2033). A path that names no

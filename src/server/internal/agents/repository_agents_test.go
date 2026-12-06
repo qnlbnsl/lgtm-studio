@@ -4,6 +4,8 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"slices"
+	"strings"
 	"testing"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -79,6 +81,9 @@ func TestWorkersOfLeadInWorktree(t *testing.T) {
 		t.Fatalf("The agents watch showed the lead with branch %q and worktree %q, want its own.", record.GetBranch(), record.GetWorktreePath())
 	}
 
+	storetest.Exec(t, f.observer, `
+UPDATE repository_folders f SET root_commits = ARRAY[$2], first_commit = $2
+FROM agents a JOIN projects p ON p.id = a.project_id WHERE a.id = $1 AND f.id = p.folder_id`, lead.agent, strings.Repeat("a", 40))
 	builder, err := f.start(t, WorkerStart{LeadID: lead.agent, Role: webv1.AgentRole_AGENT_ROLE_BUILDER, Task: workerTestTask, Harness: "claude"})
 	if err != nil {
 		t.Fatalf("A builder of a lead in a worktree was refused: %v", err)
@@ -87,6 +92,15 @@ func TestWorkersOfLeadInWorktree(t *testing.T) {
 	if start.GetResolvedPath() != worktree || builder.Branch == nil || start.GetWorktreeBranch() != *builder.Branch ||
 		start.SharedClaimAgentId != nil {
 		t.Fatalf("The builder started in %q, want a new worktree made from the lead's worktree.", start.GetResolvedPath())
+	}
+	// The worktree target carries the attached folder's whole set of roots, which both sides of the
+	// worktree's creation compare (review 2 of issue 2033).
+	roots := storetest.Scalar[[]string](t, f.observer, `
+SELECT f.root_commits FROM agents a JOIN projects p ON p.id = a.project_id JOIN repository_folders f ON f.id = p.folder_id
+WHERE a.id = $1`, lead.agent)
+	if target := start.GetFolderTarget(); target.GetKind() != linkv1.FolderTargetKind_FOLDER_TARGET_KIND_WORKTREE ||
+		len(roots) == 0 || !slices.Equal(target.GetRootCommits(), roots) {
+		t.Fatalf("The builder's start named %v, want a worktree target with the roots %v.", target, roots)
 	}
 
 	started, err := f.start(t, WorkerStart{LeadID: lead.agent, Role: webv1.AgentRole_AGENT_ROLE_REVIEWER, Task: workerTestTask,

@@ -505,7 +505,10 @@ func TestReadBranchLog(t *testing.T) {
 		}
 		return text
 	}
-	command := &linkv1.ReadBranchLog{OperationId: testOperation, ResolvedPath: root, FirstCommit: &first, Branch: "main", Limit: 2}
+	// The saved set names a root that the checkout does not hold first, and the checkout's root
+	// second: the log takes the whole set (review 2 of issue 2033).
+	command := &linkv1.ReadBranchLog{OperationId: testOperation, ResolvedPath: root, Branch: "main", Limit: 2,
+		FolderTarget: attachedTarget(strings.Repeat("0", 40), first)}
 	log, refusal := ReadBranchLog(t.Context(), command, BranchLogOptions{Display: mask})
 	if refusal != folderOK || log == nil || log.GetBranchMissing() || len(log.GetCommits()) != 2 {
 		t.Fatalf("log = %v, %s; want two commits", log, refusal)
@@ -532,8 +535,7 @@ func TestReadBranchLog(t *testing.T) {
 	if _, refusal := ReadBranchLog(t.Context(), command, BranchLogOptions{Display: mask}); refusal != folderNotRepository {
 		t.Fatalf("plain folder refusal = %s, want NOT_A_GIT_REPOSITORY", refusal)
 	}
-	other := strings.Repeat("0", 40)
-	command.ResolvedPath, command.FirstCommit = root, &other
+	command.ResolvedPath, command.FolderTarget = root, attachedTarget(strings.Repeat("0", 40), strings.Repeat("1", 40))
 	if _, refusal := ReadBranchLog(t.Context(), command, BranchLogOptions{Display: mask}); refusal != linkv1.FolderRefusal_FOLDER_REFUSAL_OTHER_REPOSITORY {
 		t.Fatalf("another repository's refusal = %s, want OTHER_REPOSITORY", refusal)
 	}

@@ -26,8 +26,8 @@ type BranchLogOptions struct {
 }
 
 // ReadBranchLog reads the latest commits of the command's branch in the repository of the main
-// checkout, newest first. It opens the main checkout with the checks of a start and changes
-// nothing. A subject and an author are display text, masked by opts.Display.
+// checkout, newest first. It opens the main checkout with the checks of a start, for the command's
+// attached target and its whole set of roots, and changes nothing. A subject and an author are display text, masked by opts.Display.
 //
 // The refusal is FOLDER_REFUSAL_NOT_A_FOLDER when the main checkout is gone,
 // FOLDER_REFUSAL_NOT_A_GIT_REPOSITORY when it is not a Git repository,
@@ -35,7 +35,7 @@ type BranchLogOptions struct {
 // FOLDER_REFUSAL_PATH_NOT_USABLE when it fails its other checks. FOLDER_REFUSAL_NOT_READABLE means
 // Git could not read the log.
 func ReadBranchLog(ctx context.Context, command *linkv1.ReadBranchLog, opts BranchLogOptions) (*linkv1.BranchLog, linkv1.FolderRefusal) {
-	main, _, err := OpenReservedSentence(ctx, command.GetResolvedPath(), command.FirstCommit)
+	main, _, err := OpenAttached(ctx, command.GetResolvedPath(), OnlyAttached(command.GetFolderTarget()))
 	if main == nil {
 		switch {
 		case errors.Is(err, ErrFolderGone):

@@ -1520,12 +1520,13 @@ type ReadBranchLog struct {
 	OperationId string `protobuf:"bytes,1,opt,name=operation_id,json=operationId,proto3" json:"operation_id,omitempty"`
 	// The saved working-tree root of the main checkout, at most 8,192 bytes.
 	ResolvedPath string `protobuf:"bytes,2,opt,name=resolved_path,json=resolvedPath,proto3" json:"resolved_path,omitempty"`
-	// The saved first commit of the main checkout, at most 128 bytes. Absent for an unborn checkout.
-	FirstCommit *string `protobuf:"bytes,3,opt,name=first_commit,json=firstCommit,proto3,oneof" json:"first_commit,omitempty"`
 	// The branch to read, at most 255 bytes.
 	Branch string `protobuf:"bytes,4,opt,name=branch,proto3" json:"branch,omitempty"`
 	// The number of commits to read, from 1 through 50.
-	Limit         uint32 `protobuf:"varint,5,opt,name=limit,proto3" json:"limit,omitempty"`
+	Limit uint32 `protobuf:"varint,5,opt,name=limit,proto3" json:"limit,omitempty"`
+	// The attached folder at resolved_path, with its whole set of roots. The client opens the main
+	// checkout only when it passes the rule of identity for it (review 2 of issue 2033).
+	FolderTarget  *FolderTarget `protobuf:"bytes,6,opt,name=folder_target,json=folderTarget,proto3" json:"folder_target,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1574,13 +1575,6 @@ func (x *ReadBranchLog) GetResolvedPath() string {
 	return ""
 }
 
-func (x *ReadBranchLog) GetFirstCommit() string {
-	if x != nil && x.FirstCommit != nil {
-		return *x.FirstCommit
-	}
-	return ""
-}
-
 func (x *ReadBranchLog) GetBranch() string {
 	if x != nil {
 		return x.Branch
@@ -1593,6 +1587,13 @@ func (x *ReadBranchLog) GetLimit() uint32 {
 		return x.Limit
 	}
 	return 0
+}
+
+func (x *ReadBranchLog) GetFolderTarget() *FolderTarget {
+	if x != nil {
+		return x.FolderTarget
+	}
+	return nil
 }
 
 // BranchLogSeen reports the result of one branch log command. The server checks the machine,
@@ -2182,14 +2183,13 @@ const file_lgtm_link_v1_folders_proto_rawDesc = "" +
 	"\fmerge_commit\x18\x01 \x01(\tR\vmergeCommit\x12\x1f\n" +
 	"\vbranch_head\x18\x02 \x01(\tR\n" +
 	"branchHead\x12%\n" +
-	"\x0ealready_merged\x18\x03 \x01(\bR\ralreadyMerged\"\xbe\x01\n" +
+	"\x0ealready_merged\x18\x03 \x01(\bR\ralreadyMerged\"\xda\x01\n" +
 	"\rReadBranchLog\x12!\n" +
 	"\foperation_id\x18\x01 \x01(\tR\voperationId\x12#\n" +
-	"\rresolved_path\x18\x02 \x01(\tR\fresolvedPath\x12&\n" +
-	"\ffirst_commit\x18\x03 \x01(\tH\x00R\vfirstCommit\x88\x01\x01\x12\x16\n" +
+	"\rresolved_path\x18\x02 \x01(\tR\fresolvedPath\x12\x16\n" +
 	"\x06branch\x18\x04 \x01(\tR\x06branch\x12\x14\n" +
-	"\x05limit\x18\x05 \x01(\rR\x05limitB\x0f\n" +
-	"\r_first_commit\"\xc1\x01\n" +
+	"\x05limit\x18\x05 \x01(\rR\x05limit\x12?\n" +
+	"\rfolder_target\x18\x06 \x01(\v2\x1a.lgtm.link.v1.FolderTargetR\ffolderTargetJ\x04\b\x03\x10\x04R\ffirst_commit\"\xc1\x01\n" +
 	"\rBranchLogSeen\x12!\n" +
 	"\foperation_id\x18\x01 \x01(\tR\voperationId\x12\x1d\n" +
 	"\n" +
@@ -2321,18 +2321,19 @@ var file_lgtm_link_v1_folders_proto_depIdxs = []int32{
 	24, // 8: lgtm.link.v1.MergeBranch.folder_target:type_name -> lgtm.link.v1.FolderTarget
 	15, // 9: lgtm.link.v1.BranchMerged.merged:type_name -> lgtm.link.v1.MergeDone
 	3,  // 10: lgtm.link.v1.BranchMerged.refusal:type_name -> lgtm.link.v1.MergeRefusal
-	18, // 11: lgtm.link.v1.BranchLogSeen.log:type_name -> lgtm.link.v1.BranchLog
-	0,  // 12: lgtm.link.v1.BranchLogSeen.refusal:type_name -> lgtm.link.v1.FolderRefusal
-	19, // 13: lgtm.link.v1.BranchLog.commits:type_name -> lgtm.link.v1.BranchCommit
-	24, // 14: lgtm.link.v1.PushBranch.folder_target:type_name -> lgtm.link.v1.FolderTarget
-	25, // 15: lgtm.link.v1.PushCheckout.spec:type_name -> lgtm.link.v1.GitRemoteSpec
-	4,  // 16: lgtm.link.v1.PushBranchResult.failure_reason:type_name -> lgtm.link.v1.PushFailureReason
-	26, // 17: lgtm.link.v1.PushBranchResult.git_remote:type_name -> lgtm.link.v1.GitRemoteResult
-	18, // [18:18] is the sub-list for method output_type
-	18, // [18:18] is the sub-list for method input_type
-	18, // [18:18] is the sub-list for extension type_name
-	18, // [18:18] is the sub-list for extension extendee
-	0,  // [0:18] is the sub-list for field type_name
+	24, // 11: lgtm.link.v1.ReadBranchLog.folder_target:type_name -> lgtm.link.v1.FolderTarget
+	18, // 12: lgtm.link.v1.BranchLogSeen.log:type_name -> lgtm.link.v1.BranchLog
+	0,  // 13: lgtm.link.v1.BranchLogSeen.refusal:type_name -> lgtm.link.v1.FolderRefusal
+	19, // 14: lgtm.link.v1.BranchLog.commits:type_name -> lgtm.link.v1.BranchCommit
+	24, // 15: lgtm.link.v1.PushBranch.folder_target:type_name -> lgtm.link.v1.FolderTarget
+	25, // 16: lgtm.link.v1.PushCheckout.spec:type_name -> lgtm.link.v1.GitRemoteSpec
+	4,  // 17: lgtm.link.v1.PushBranchResult.failure_reason:type_name -> lgtm.link.v1.PushFailureReason
+	26, // 18: lgtm.link.v1.PushBranchResult.git_remote:type_name -> lgtm.link.v1.GitRemoteResult
+	19, // [19:19] is the sub-list for method output_type
+	19, // [19:19] is the sub-list for method input_type
+	19, // [19:19] is the sub-list for extension type_name
+	19, // [19:19] is the sub-list for extension extendee
+	0,  // [0:19] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_link_v1_folders_proto_init() }
@@ -2359,7 +2360,6 @@ func file_lgtm_link_v1_folders_proto_init() {
 		(*BranchMerged_Merged)(nil),
 		(*BranchMerged_Refusal)(nil),
 	}
-	file_lgtm_link_v1_folders_proto_msgTypes[11].OneofWrappers = []any{}
 	file_lgtm_link_v1_folders_proto_msgTypes[12].OneofWrappers = []any{
 		(*BranchLogSeen_Log)(nil),
 		(*BranchLogSeen_Refusal)(nil),

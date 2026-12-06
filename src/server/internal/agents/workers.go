@@ -376,7 +376,7 @@ ORDER BY id LIMIT 1`, repositoryID, machineID, checkoutID).Scan(&folderID, &reso
 		}
 		resolvedPath = *lead.worktree
 		// The lead's worktree is not the attached folder, so the start names a worktree (issue 1718).
-		folderTarget = foldertarget.Worktree()
+		folderTarget = foldertarget.Worktree(roots)
 	}
 	var sameRole int
 	if err := tx.QueryRow(ctx, "SELECT count(*) FROM agents WHERE project_id = $1 AND role = $2",
@@ -1178,7 +1178,7 @@ WHERE a.id = $1 AND a.machine_id = $2`, agentID, machineID).Scan(
 	if branch != nil {
 		if worktree != nil {
 			// An agent's own worktree is not the attached folder (issue 1718).
-			start.ResolvedPath, start.FolderTarget = *worktree, foldertarget.Worktree()
+			start.ResolvedPath, start.FolderTarget = *worktree, foldertarget.Worktree(roots)
 			return folder, nil
 		}
 		held, err := workerBranchHeld(ctx, tx, folder.id, *branch, agentID)
@@ -1202,7 +1202,7 @@ WHERE a.id = $1 AND a.machine_id = $2`, agentID, machineID).Scan(
 			if leadWorktree == nil {
 				return resumedFolder{}, errResumeLeadWorktree
 			}
-			start.ResolvedPath, start.FolderTarget = *leadWorktree, foldertarget.Worktree()
+			start.ResolvedPath, start.FolderTarget = *leadWorktree, foldertarget.Worktree(roots)
 			return folder, nil
 		}
 	}

@@ -104,7 +104,7 @@ func TestSprint5ReservedCheckout(t *testing.T) {
 					root := newReservedSeparateGitCheckout(t, f, "checkout")
 					first := f.commit(t, root, "original first commit")
 					ctx := reservedCheckoutVerificationContext(t, f, root, first, check.substitute)
-					held, reason := OpenReserved(ctx, root, &first)
+					held, reason := openWithFirst(ctx, root, &first)
 					if held != nil && held.Dir != nil {
 						t.Cleanup(func() { _ = held.Dir.Close() })
 					}
@@ -331,7 +331,7 @@ func renameReservedTestDirectory(t *testing.T, from, to string) {
 
 func requireReservedCheckout(t *testing.T, path string, firstCommit *string) *Reserved {
 	t.Helper()
-	held, reason := OpenReserved(t.Context(), path, firstCommit)
+	held, reason := openWithFirst(t.Context(), path, firstCommit)
 	if held != nil && held.Dir != nil {
 		t.Cleanup(func() { _ = held.Dir.Close() })
 	}
@@ -376,11 +376,22 @@ func requireReservedBranch(t *testing.T, held *Reserved, branch string, unborn b
 
 func requireReservedRefusal(t *testing.T, path string, firstCommit *string, want linkv1.AgentReportReason) {
 	t.Helper()
-	held, reason := OpenReserved(t.Context(), path, firstCommit)
+	held, reason := openWithFirst(t.Context(), path, firstCommit)
 	if held != nil && held.Dir != nil {
 		t.Cleanup(func() { _ = held.Dir.Close() })
 	}
 	if held != nil || reason != want {
 		t.Fatalf("refused with reason %d and checkout present %t, want reason %d without a checkout", reason, held != nil, want)
 	}
+}
+
+// openWithFirst opens the checkout at path for an attached target whose saved set is the one root
+// firstCommit, or no root.
+func openWithFirst(ctx context.Context, path string, firstCommit *string) (*Reserved, linkv1.AgentReportReason) {
+	var roots []string
+	if firstCommit != nil {
+		roots = []string{*firstCommit}
+	}
+	held, reason, _ := OpenAttached(ctx, path, &linkv1.FolderTarget{Kind: linkv1.FolderTargetKind_FOLDER_TARGET_KIND_ATTACHED, RootCommits: roots})
+	return held, reason
 }

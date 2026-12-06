@@ -44,9 +44,11 @@ message lgtm.link.v1.MergeDone
 message lgtm.link.v1.ReadBranchLog
   1 operation_id string
   2 resolved_path string
-  3 first_commit string optional
   4 branch string
   5 limit uint32
+  6 folder_target lgtm.link.v1.FolderTarget
+  reserved 3-3
+  reserved first_commit
 message lgtm.link.v1.BranchLogSeen
   1 operation_id string
   2 command_id string

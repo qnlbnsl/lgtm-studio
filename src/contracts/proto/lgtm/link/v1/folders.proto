@@ -372,12 +372,16 @@ message ReadBranchLog {
   string operation_id = 1;
   // The saved working-tree root of the main checkout, at most 8,192 bytes.
   string resolved_path = 2;
-  // The saved first commit of the main checkout, at most 128 bytes. Absent for an unborn checkout.
-  optional string first_commit = 3;
+  // The first commit was the folder's identity before the rule of identity (issue 2033).
+  reserved 3;
+  reserved "first_commit";
   // The branch to read, at most 255 bytes.
   string branch = 4;
   // The number of commits to read, from 1 through 50.
   uint32 limit = 5;
+  // The attached folder at resolved_path, with its whole set of roots. The client opens the main
+  // checkout only when it passes the rule of identity for it (review 2 of issue 2033).
+  FolderTarget folder_target = 6;
 }
 
 // BranchLogSeen reports the result of one branch log command. The server checks the machine,

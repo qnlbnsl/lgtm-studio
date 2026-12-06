@@ -100,12 +100,3 @@ func sharesRoot(saved, folder []string) bool {
 	}
 	return false
 }
-
-// savedRoots returns the saved set of a command that names its folder only by a first commit,
-// such as a branch log or the lead's checkout of a worktree start.
-func savedRoots(firstCommit *string) []string {
-	if firstCommit == nil || *firstCommit == "" {
-		return nil
-	}
-	return []string{*firstCommit}
-}

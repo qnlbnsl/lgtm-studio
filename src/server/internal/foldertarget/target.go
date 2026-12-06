@@ -152,9 +152,11 @@ func Workspace() *linkv1.FolderTarget {
 	return &linkv1.FolderTarget{Kind: linkv1.FolderTargetKind_FOLDER_TARGET_KIND_WORKSPACE}
 }
 
-// Worktree names a worktree that the client made for an agent.
-func Worktree() *linkv1.FolderTarget {
-	return &linkv1.FolderTarget{Kind: linkv1.FolderTargetKind_FOLDER_TARGET_KIND_WORKTREE}
+// Worktree names a worktree that the client made for an agent from the attached folder whose roots
+// are roots. The worktree shares that history, so the client checks it with the whole set (review 2
+// of issue 2033).
+func Worktree(roots []string) *linkv1.FolderTarget {
+	return &linkv1.FolderTarget{Kind: linkv1.FolderTargetKind_FOLDER_TARGET_KIND_WORKTREE, RootCommits: slices.Clone(roots)}
 }
 
 // Copy copies a target for the clean copy of a command. Nil stays nil.
@@ -196,5 +198,5 @@ func ForPath(ctx context.Context, q Querier, machineID, path string) (*linkv1.Fo
 		machineID, path).Scan(&worktree); err != nil || !worktree {
 		return nil, err
 	}
-	return Worktree(), nil
+	return Worktree(nil), nil
 }

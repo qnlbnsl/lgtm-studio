@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -89,7 +90,7 @@ func (f worktreeFixture) request(branch string) *linkv1.StartAgent {
 
 func (f worktreeFixture) openLead(t *testing.T) *folders.Reserved {
 	t.Helper()
-	lead, reason := folders.OpenReserved(t.Context(), f.lead, &f.first)
+	lead, reason, _ := folders.OpenAttached(t.Context(), f.lead, attachedTarget(&f.first))
 	if lead == nil {
 		t.Fatalf("open the lead's checkout, reason %d", reason)
 	}
@@ -264,4 +265,36 @@ func TestWorkerStartsFromItsLeadsWorktreeOnANewBranch(t *testing.T) {
 		}
 		t.Fatalf("a worktree target outside the folder of worktrees gave %s with %v, want FOLDER_CHANGED", reason, err)
 	}
+}
+
+// TestAWorktreeStartTakesTheWholeSetOfRoots is the review's scenario of issue 2033: the saved set
+// holds a root A that sorts first and the checkout's root B, and the checkout holds only B. Both
+// sides of the worktree's creation compare the whole set, and the start carries the roots observed
+// in the source.
+func TestAWorktreeStartTakesTheWholeSetOfRoots(t *testing.T) {
+	f := newWorktreeFixture(t)
+	other := strings.Repeat("0", 40)
+	request := f.request("topic")
+	request.FirstCommit = &other
+	request.FolderTarget = &linkv1.FolderTarget{Kind: linkv1.FolderTargetKind_FOLDER_TARGET_KIND_ATTACHED,
+		RootCommits: []string{other, f.first}}
+	lead, reason, err := openAttachedWorktree(t.Context(), f.workspace, "lead-1", request)
+	if lead == nil {
+		t.Fatalf("the start of a worktree was refused with %s and %v", reason, err)
+	}
+	leadPath := lead.Path
+	_ = lead.Dir.Close()
+	if !slices.Equal(lead.Roots, []string{f.first}) {
+		t.Fatalf("the start carries the roots %v, want the source's %v", lead.Roots, f.first)
+	}
+
+	branch := "worker/one"
+	worker, reason, err := openAttachedWorktree(t.Context(), f.workspace, "worker-1", &linkv1.StartAgent{
+		AgentId: "worker-1", ResolvedPath: leadPath, FirstCommit: &other, WorktreeBranch: &branch,
+		FolderTarget: &linkv1.FolderTarget{Kind: linkv1.FolderTargetKind_FOLDER_TARGET_KIND_WORKTREE, RootCommits: []string{other, f.first}},
+	})
+	if worker == nil {
+		t.Fatalf("the worker's start from the lead's worktree was refused with %s and %v", reason, err)
+	}
+	_ = worker.Dir.Close()
 }
