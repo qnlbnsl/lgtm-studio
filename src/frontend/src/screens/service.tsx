@@ -19,7 +19,7 @@ import * as act from '../actions';
 import * as board from '../live/board';
 import * as mocks from '../live/mocks';
 import * as server from '../server/sync';
-import { clientInstallCommand, joinCommand } from '../server/client-installer';
+import { clientInstallCommand, installCommand, installerAddressAllowed, joinCommand } from '../server/client-installer';
 import { PermissionLevel } from '@lgtm/api/agents';
 import { RunMode } from '@lgtm/api/harness_settings';
 import { ClientIsolationKind, ClientIsolationState, type ClientIsolation } from '@lgtm/api/clients';
@@ -625,14 +625,17 @@ function PairMachine({ s, d }: ScreenProps & { d: DialogState }) {
     return () => { closed = true; if (made && scope.isCurrent()) void server.revokeClientToken(scope, made); };
   }, [d, scope]);
   // A server whose image carries the client hands out its installer; without it, the client is
-  // built from a checkout of the repository (issue 1661).
-  const [installer, setInstaller] = useState<string | null | undefined>(undefined);
+  // built from a checkout of the repository (issue 1661). The page asks its own address whether the
+  // installer is served, and both lines name the token's address, which the other machine reaches.
+  const [served, setServed] = useState<boolean | undefined>(undefined);
   useEffect(() => {
     if (!scope) return;
     const stop = new AbortController();
-    void clientInstallCommand(scope.url, stop.signal).then((command) => { if (!stop.signal.aborted) setInstaller(command); });
+    void clientInstallCommand(scope.url, stop.signal).then((command) => { if (!stop.signal.aborted) setServed(command !== null); });
     return () => stop.abort();
   }, [scope]);
+  const installer = !served ? served === undefined ? undefined : null
+    : !token ? undefined : installerAddressAllowed(token.address) ? installCommand(token.address) : null;
   const found = token ? s.joining.find((j) => j.tokenId === token.id) : undefined;
   const step = found ? 1 : 0; const code = token?.secret || '';
   const offered = found ? offeredName(found.host) : '';
